@@ -28,7 +28,6 @@ import {
   type RecordFilter,
   type RecordRow
 } from '../api/parser'
-import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
 import FieldPanel from '../components/parser/FieldPanel.vue'
 
@@ -57,8 +56,6 @@ const FILTERS: { id: RecordFilter; label: string }[] = [
 const FAST_LIMIT = 800
 const fastMode = computed(() => records.value.length > FAST_LIMIT)
 const fastText = computed(() => records.value.map((r) => r.plain).join('') + '\n' + (batch.value?.summary ?? ''))
-
-const markedCount = computed(() => records.value.filter((r) => r.batchMarked).length)
 
 let searchTimer = 0
 

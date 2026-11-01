@@ -24,7 +24,6 @@ import {
   type PagePayload,
   type TableRow
 } from '../api/pages'
-import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
 import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
@@ -44,7 +43,6 @@ let saveTimer = 0
 
 const page = computed(() => payload.value?.page ?? null)
 const entries = computed(() => page.value?.条目 ?? [])
-const activeEntry = computed(() => entries.value.find((entry) => entry.id === activeId.value) ?? null)
 
 /** 这一条生效的表列（模板「列不固定」时是条目自己的）。 */
 const columns = computed<ColumnDef[]>(() => {

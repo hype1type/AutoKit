@@ -11,7 +11,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 
 import { pdfCropToSlot, pdfLast, pdfOpen, pdfRender, pdfSetOffset, type PageRect } from '../api/pdf'
-import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()

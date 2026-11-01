@@ -17,7 +17,7 @@ import '@virt-table/vanilla/core.css'
 import { vtCellEditor } from '@virt-table/vanilla/plugins/cell-editor'
 import '@virt-table/vanilla/plugins/cell-editor.css'
 
-import type { ColumnDef, TableRow } from '../../api/pages'
+import type { ColumnDef, TableRow } from '../api/pages'
 
 const props = defineProps<{
   columns: ColumnDef[]
@@ -50,7 +50,7 @@ const DEFAULT_COL_WIDTH = 90
 /** 表头文字：多段用空格连（`specs::columns` 与 `ColumnDef::header_text` 的规则一致）。 */
 function headerText(column: ColumnDef): string {
   const parts = column.表头?.length ? column.表头 : [column.键]
-  const text = parts.filter((p) => p && p.trim()).join(' ')
+  const text = parts.filter((part: string) => part && part.trim()).join(' ')
   return column.单位 ? `${text}（${column.单位}）` : text
 }
 

@@ -27,7 +27,6 @@ import {
   type Template,
   type TemplateMeta
 } from '../api/pages'
-import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()

@@ -20,7 +20,6 @@ import {
   swapImageSlots,
   type SlotInfo
 } from '../../api/image'
-import { errorText } from '../../api/ipc'
 import { useAppStore } from '../../stores/app'
 import ImageCanvas from '../ImageCanvas.vue'
 
