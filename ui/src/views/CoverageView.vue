@@ -146,6 +146,11 @@ onMounted(() => void reload())
   gap: 10px;
 }
 
+/* 汇总卡片不能被下面的分组网格挤扁（flex 列里的 auto 项会 shrink 到 0） */
+.summary {
+  flex: none;
+}
+
 .summary :deep(.el-card__body) {
   display: flex;
   align-items: center;
@@ -221,6 +226,7 @@ onMounted(() => void reload())
 }
 
 .grid {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 8px;
