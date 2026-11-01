@@ -1,17 +1,22 @@
 //! 标准件目录：列表 / 搜索 / 分组 / 规格视图 / 体检。
 //!
-//! 全部直接调 core：`catalog::get_catalog()` 与 `specs::get_specs()` 是全局只读
-//! 实例（core 自己用 `OnceLock` 缓存），所以这里不持有状态、不做缓存。
+//! 数据来自 [`AppState`](crate::state::AppState) 里的只读快照（不是 core 的
+//! `get_catalog()`）：挂图、改分组之后要能重读，见 state.rs 的说明。
+//!
+//! 每个 `#[tauri::command]` 都只是「取 State → 调同名内部函数」的两行壳，
+//! 内部函数吃 `&AppState`，这样单元测试不用构造 Tauri 的 `State`。
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use tauri::State;
 
-use carre_core::catalog::{CatalogEntry, get_catalog};
-use carre_core::specs::{self, SpecBook, SpecView, get_specs};
+use carre_core::catalog::{Catalog, CatalogEntry};
+use carre_core::specs::{self, SpecBook, SpecView};
 use carre_core::standards::{self, CatalogGroup};
 
 use crate::error::{CmdResult, invalid};
+use crate::state::AppState;
 
 /// 目录里的一条 + 它在界面列表里要显示的分组与挂图状态。
 #[derive(Serialize)]
@@ -33,7 +38,7 @@ pub struct CatalogRow {
     pub slots: [bool; 3],
 }
 
-/// 一个分组（目录页左侧那排「同组」按钮 / 挂图看板的卡片）。
+/// 一个分组（目录页的「同组」/ 挂图看板的卡片）。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupRow {
@@ -43,7 +48,7 @@ pub struct GroupRow {
     pub page: i64,
     /// 组里有编号是手动并进来的。
     pub manual: bool,
-    /// 组标题：取组里第一条的产品名称，去掉「A型和B型」这类前缀后显示。
+    /// 组标题：取组里第一条的产品名称。
     pub title: String,
 }
 
@@ -54,30 +59,34 @@ pub struct GroupRow {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogListing {
     pub total: usize,
-    /// 图片槽位名字（`标准件` / `技术条件` / `规格`），前端表格表头直接用。
+    /// 图片槽位名字（`标准件` / `技术条件` / `规格`），前端表头直接用。
     pub slot_names: Vec<String>,
     pub rows: Vec<CatalogRow>,
     pub groups: Vec<GroupRow>,
 }
 
 #[tauri::command]
-pub fn list_catalog() -> CatalogListing {
-    let catalog = get_catalog();
-    let book = get_specs();
+pub fn list_catalog(state: State<'_, AppState>) -> CatalogListing {
+    listing(&state)
+}
+
+pub fn listing(state: &AppState) -> CatalogListing {
+    let catalog = state.catalog();
+    let book = state.specs();
     let rows: Vec<CatalogRow> = catalog
         .entries
         .values()
-        .map(|entry| row_of(entry, catalog, book))
+        .map(|entry| row_of(entry, &catalog, &book))
         .collect();
     CatalogListing {
         total: rows.len(),
         slot_names: specs::IMAGE_SLOTS.iter().map(|s| s.to_string()).collect(),
         rows,
-        groups: group_rows(&standards::groups(catalog)),
+        groups: group_rows(&catalog, &standards::groups(&catalog)),
     }
 }
 
-fn row_of(entry: &CatalogEntry, catalog: &carre_core::Catalog, book: &SpecBook) -> CatalogRow {
+fn row_of(entry: &CatalogEntry, catalog: &Catalog, book: &SpecBook) -> CatalogRow {
     let slots = standards::effective_slots(catalog, book, &entry.code);
     CatalogRow {
         code: entry.code.clone(),
@@ -90,8 +99,7 @@ fn row_of(entry: &CatalogEntry, catalog: &carre_core::Catalog, book: &SpecBook) 
     }
 }
 
-fn group_rows(groups: &[CatalogGroup]) -> Vec<GroupRow> {
-    let catalog = get_catalog();
+fn group_rows(catalog: &Catalog, groups: &[CatalogGroup]) -> Vec<GroupRow> {
     groups
         .iter()
         .map(|group| {
@@ -113,19 +121,27 @@ fn group_rows(groups: &[CatalogGroup]) -> Vec<GroupRow> {
         .collect()
 }
 
-/// 带关键字的搜索（编号 / 名称 / 标准 / 备注都算）。
+/// 带关键字的搜索（编号 / 名称 / 标准 / 备注都算，多词 AND）。
 #[tauri::command]
-pub fn search_catalog(keyword: String, limit: Option<usize>) -> Vec<CatalogRow> {
-    let catalog = get_catalog();
-    let book = get_specs();
+pub fn search_catalog(
+    state: State<'_, AppState>,
+    keyword: String,
+    limit: Option<usize>,
+) -> Vec<CatalogRow> {
+    search(&state, &keyword, limit)
+}
+
+pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<CatalogRow> {
+    let catalog = state.catalog();
+    let book = state.specs();
     catalog
-        .search(&keyword, limit)
+        .search(keyword, limit)
         .into_iter()
-        .map(|entry| row_of(entry, catalog, book))
+        .map(|entry| row_of(entry, &catalog, &book))
         .collect()
 }
 
-/// 目录详情：条目 + 规格视图 + 借用来源（同组/同标准借了谁的图）。
+/// 目录详情：条目 + 规格视图 + 借用来源 + 每栏有没有文件。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogDetail {
@@ -139,18 +155,22 @@ pub struct CatalogDetail {
 }
 
 #[tauri::command]
-pub fn get_catalog_detail(code: String) -> CmdResult<CatalogDetail> {
-    let code = carre_core::normalize_code(&code);
+pub fn get_catalog_detail(state: State<'_, AppState>, code: String) -> CmdResult<CatalogDetail> {
+    detail(&state, &code)
+}
+
+pub fn detail(state: &AppState, code: &str) -> CmdResult<CatalogDetail> {
+    let code = carre_core::normalize_code(code);
     if code.is_empty() {
         return Err(invalid("编号为空"));
     }
-    let catalog = get_catalog();
-    let book = get_specs();
+    let catalog = state.catalog();
+    let book = state.specs();
     let entry = catalog
         .get(&code)
         .ok_or_else(|| format!("目录里没有编号 {code}"))?;
 
-    let sources = standards::sources_for(catalog, book, &code);
+    let sources = standards::sources_for(&catalog, &book, &code);
     let mut source_map = BTreeMap::new();
     for slot in specs::IMAGE_SLOTS {
         if let Some(from) = sources.slot_source(slot) {
@@ -159,23 +179,24 @@ pub fn get_catalog_detail(code: String) -> CmdResult<CatalogDetail> {
     }
 
     let mut has_file = [false; 3];
-    if let Some(part) = standards::effective_part(book, catalog, &code) {
+    if let Some(part) = standards::effective_part(&book, &catalog, &code) {
         for (index, slot) in specs::IMAGE_SLOTS.iter().enumerate() {
             has_file[index] = specs::part_image_path(part, slot, Some(&code)).is_some();
         }
     }
 
     Ok(CatalogDetail {
-        row: row_of(entry, catalog, book),
-        spec: spec_of(&code, book),
+        row: row_of(entry, &catalog, &book),
+        spec: spec_of(&code, &catalog, &book),
         sources: source_map,
         has_file,
     })
 }
 
-/// 编号 → 规格视图。解析走 core 的 `parser::parse_code`（与旧版逐字段一致）。
-fn spec_of(code: &str, book: &SpecBook) -> Option<SpecViewDto> {
-    let parsed = carre_core::parse_code(code, Some(get_catalog()));
+/// 编号 → 规格视图。解析走 core 的 `parser::parse_code`（与旧版逐字段一致：
+/// 传 `Some(catalog)`，品种名称/采用标准才查得出来）。
+fn spec_of(code: &str, catalog: &Catalog, book: &SpecBook) -> Option<SpecViewDto> {
+    let parsed = carre_core::parser::parse_code(code, Some(catalog));
     if parsed.is_error() {
         return None;
     }
@@ -224,10 +245,14 @@ pub struct IssueDto {
 }
 
 #[tauri::command]
-pub fn catalog_audit() -> Vec<IssueDto> {
-    let catalog = get_catalog();
-    let book = get_specs();
-    carre_core::audit::audit(catalog, book)
+pub fn catalog_audit(state: State<'_, AppState>) -> Vec<IssueDto> {
+    audit(&state)
+}
+
+pub fn audit(state: &AppState) -> Vec<IssueDto> {
+    let catalog = state.catalog();
+    let book = state.specs();
+    carre_core::audit::audit(&catalog, &book)
         .into_iter()
         .map(|issue| IssueDto {
             code: issue.code,
@@ -245,16 +270,20 @@ mod tests {
     /// 目录本身由 core 提供，这里只验证「薄包装」没把字段搞丢。
     #[test]
     fn listing_carries_every_entry_and_keeps_slot_names() {
-        let listing = list_catalog();
-        let catalog = get_catalog();
-        assert_eq!(listing.total, catalog.len());
+        let state = AppState::new();
+        let listing = listing(&state);
+        assert_eq!(listing.total, state.catalog().len());
         assert_eq!(listing.slot_names, vec!["标准件", "技术条件", "规格"]);
-        assert_eq!(listing.groups.iter().map(|g| g.codes.len()).sum::<usize>(), catalog.len());
+        assert_eq!(
+            listing.groups.iter().map(|g| g.codes.len()).sum::<usize>(),
+            state.catalog().len()
+        );
     }
 
     #[test]
     fn every_row_has_a_group_and_three_slot_flags() {
-        for row in list_catalog().rows {
+        let state = AppState::new();
+        for row in listing(&state).rows {
             assert!(!row.group.is_empty(), "{} 没有分组键", row.code);
             assert_eq!(row.slots.len(), 3);
         }
@@ -265,27 +294,37 @@ mod tests {
         // 目录详情是目录页的「点一下就看」，任何一个编号都不能报错（更不许 panic）。
         // 注意：只有带尺寸代号的完整编号才有 `SpecView`，光秃秃的 Q676 解析会失败、
         // 规格视图为 None —— 这是 core 的既有语义，command 层不额外造一个。
-        for entry in get_catalog().entries.values() {
-            let detail = get_catalog_detail(entry.code.clone())
+        let state = AppState::new();
+        for entry in state.catalog().entries.values() {
+            let opened = detail(&state, &entry.code)
                 .unwrap_or_else(|err| panic!("{} 打不开：{err}", entry.code));
-            assert_eq!(detail.row.code, entry.code);
-            assert_eq!(detail.sources.len(), detail.sources.len());
+            assert_eq!(opened.row.code, entry.code);
         }
     }
 
     #[test]
     fn spec_view_shows_up_for_a_full_code() {
-        let book = get_specs();
+        let state = AppState::new();
         // Q32012T13F61 是 core 解析用例里的完整编号（品种 320 / 规格 12）
-        let spec = spec_of("Q32012T13F61", book);
+        let spec = spec_of("Q32012T13F61", &state.catalog(), &state.specs());
         assert!(spec.is_some(), "完整编号应该能出规格视图");
-        let spec = spec.unwrap();
-        assert_eq!(spec.size_code, "12");
+        assert_eq!(spec.unwrap().size_code, "12");
+    }
+
+    #[test]
+    fn search_finds_by_code_and_by_name() {
+        let state = AppState::new();
+        let by_code = search(&state, "Q320", Some(20));
+        assert!(!by_code.is_empty(), "按编号前缀应该搜得到");
+        assert!(by_code.iter().all(|row| row.code.starts_with("Q320")));
+        // 空关键字 = 全部（core 的语义），不是一个都不给
+        assert_eq!(search(&state, "", None).len(), state.catalog().len());
     }
 
     #[test]
     fn unknown_code_is_an_error_not_a_panic() {
-        assert!(get_catalog_detail("QQQQQQQ".to_string()).is_err());
-        assert!(get_catalog_detail("  ".to_string()).is_err());
+        let state = AppState::new();
+        assert!(detail(&state, "QQQQQQQ").is_err());
+        assert!(detail(&state, "  ").is_err());
     }
 }

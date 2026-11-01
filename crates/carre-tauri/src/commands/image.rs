@@ -1,0 +1,484 @@
+//! 图片：读字节给 canvas、三个槽位的元信息、旋转持久化、挂图/摘图、回收站。
+//!
+//! 一条硬规则：**字节走二进制 IPC**（`tauri::ipc::Response`），不走 base64。
+//! 扫描件动辄 2~3 MB，base64 要多花 33% 体积和一次编解码，滚图时会肉眼看出来。
+//!
+//! 另一条：**任何写盘动作之后都 `state.reload_specs()`**。core 的全局
+//! `get_specs()` 是 `OnceLock`，不重读就会出现「文件已经挂上了、界面还是缺图」。
+
+use std::io::Cursor;
+
+use serde::Serialize;
+use tauri::ipc::Response;
+use tauri::State;
+
+use carre_core::specs::{self};
+use carre_core::{imaging, standards};
+
+use crate::error::{CmdResult, context, invalid};
+use crate::state::AppState;
+
+/// 一张图给前端的元信息（不含字节）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotInfo {
+    /// 槽位名：标准件 / 技术条件 / 规格。
+    pub slot: String,
+    /// 真实文件路径（`None` = 这个槽位还没有图）。
+    pub path: Option<String>,
+    /// 图实际属于哪个编号（同组/同标准借用时不是自己）。
+    pub owner: Option<String>,
+    /// 文件大小（字节）。
+    pub bytes: u64,
+    /// 旋转角度（0/90/180/270），存在 core 的 `image_rotation.json` 里。
+    pub rotation: u32,
+    /// 图片声明的备注（「PDF 裁剪（1 块 · P504）」这类）。
+    pub note: String,
+    /// 声明里的页次。
+    pub page: i64,
+}
+
+/// 一个编号的三个槽位。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotBundle {
+    pub code: String,
+    pub slots: Vec<SlotInfo>,
+}
+
+/// 把磁盘上的图读成前端能直接喂给 canvas 的字节。
+///
+/// WebView2 只认 PNG/JPEG/BMP/GIF/WebP。TIFF 这类（扫描仪常见）先在 Rust 侧
+/// 解一次再编码成 PNG —— 前端拿到的永远是「浏览器认识的格式」。
+#[tauri::command]
+pub fn read_image(path: String) -> CmdResult<Response> {
+    let file = std::path::PathBuf::from(&path);
+    let bytes = std::fs::read(&file).map_err(|e| context(&format!("读取图片 {path} 失败"), e))?;
+    let format = imaging::sniff(&bytes);
+    let friendly = matches!(
+        format,
+        Some(image::ImageFormat::Png)
+            | Some(image::ImageFormat::Jpeg)
+            | Some(image::ImageFormat::Bmp)
+            | Some(image::ImageFormat::Gif)
+            | Some(image::ImageFormat::WebP)
+    );
+    if friendly {
+        return Ok(Response::new(bytes));
+    }
+    let format_name = format.map(imaging::format_label).unwrap_or("未知格式");
+    let decoded = imaging::decode(&bytes, Some(&file))
+        .map_err(|e| context(&format!("解码 {format_name} 图片失败"), e))?;
+    let mut out = Cursor::new(Vec::new());
+    decoded
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| context("转 PNG 失败", e))?;
+    crate::log_info!("{path} 是 {format_name}，已转 PNG 交给前端");
+    Ok(Response::new(out.into_inner()))
+}
+
+/// 三个槽位的元信息（含「借用」来源与旋转角）。
+#[tauri::command]
+pub fn slot_images(state: State<'_, AppState>, code: String) -> SlotBundle {
+    slots(&state, &code)
+}
+
+pub fn slots(state: &AppState, code: &str) -> SlotBundle {
+    let code = carre_core::normalize_code(code);
+    let catalog = state.catalog();
+    let book = state.specs();
+    let sources = standards::sources_for(&catalog, &book, &code);
+    let part = standards::effective_part(&book, &catalog, &code);
+
+    let slots = specs::IMAGE_SLOTS
+        .iter()
+        .map(|slot| slot_info(&code, slot, part, &sources))
+        .collect();
+
+    SlotBundle { code, slots }
+}
+
+fn slot_info(
+    code: &str,
+    slot: &str,
+    part: Option<&serde_json::Value>,
+    sources: &standards::Sources,
+) -> SlotInfo {
+    let path = part.and_then(|p| specs::part_image_path(p, slot, Some(code)));
+    let decl = part.and_then(|p| specs::part_image_decl(p, slot));
+    SlotInfo {
+        slot: slot.to_string(),
+        bytes: path
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len())
+            .unwrap_or(0),
+        rotation: path.as_deref().and_then(specs::rotation_of).unwrap_or(0),
+        owner: sources
+            .slot_source(slot)
+            .cloned()
+            .or_else(|| Some(code.to_string())),
+        path: path.map(|p| p.display().to_string()),
+        note: decl
+            .map(|d| specs::text_of(d.get("说明")))
+            .unwrap_or_default(),
+        page: decl
+            .and_then(|d| d.get("页次"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+    }
+}
+
+/// 读某个槽位当前的旋转角（重启后保持）。
+#[tauri::command]
+pub fn get_rotation(path: String) -> u32 {
+    specs::rotation_of(std::path::Path::new(&path)).unwrap_or(0)
+}
+
+/// 写旋转角（90° 步进：0/90/180/270）。
+#[tauri::command]
+pub fn set_rotation(path: String, degrees: u32) -> CmdResult<u32> {
+    let degrees = degrees % 360;
+    if degrees % 90 != 0 {
+        return Err(invalid("旋转角必须是 90 的整数倍"));
+    }
+    specs::set_rotation(std::path::Path::new(&path), degrees)?;
+    Ok(degrees)
+}
+
+/// 把一张已经存在的文件挂到某个槽位（文件由前端 dialog 插件选出来）。
+#[tauri::command]
+pub fn attach_image_file(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+    path: String,
+) -> CmdResult<String> {
+    attach_file(&state, &code, &slot, &path)
+}
+
+pub fn attach_file(state: &AppState, code: &str, slot: &str, path: &str) -> CmdResult<String> {
+    let source = std::path::PathBuf::from(path);
+    if !source.is_file() {
+        return Err(invalid(&format!("文件不存在：{path}")));
+    }
+    check_slot(slot)?;
+    let result = specs::attach_image(code, slot, &source, None, None, None, None)?;
+    state.reload_specs();
+    crate::log_info!("挂图：{code} · {slot} ← {}", source.display());
+    Ok(result.name)
+}
+
+/// 把一段内存里的图（剪贴板粘贴）存成临时文件再挂上去。
+///
+/// `data_base64` 是前端 `navigator.clipboard.read()` 拿到的 PNG 字节。
+#[tauri::command]
+pub fn attach_image_data(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+    data_base64: String,
+    file_name: Option<String>,
+) -> CmdResult<String> {
+    attach_data(&state, &code, &slot, &data_base64, file_name.as_deref())
+}
+
+pub fn attach_data(
+    state: &AppState,
+    code: &str,
+    slot: &str,
+    data_base64: &str,
+    file_name: Option<&str>,
+) -> CmdResult<String> {
+    use base64::Engine;
+    check_slot(slot)?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|e| invalid(&format!("图片数据解不开：{e}")))?;
+    if bytes.is_empty() {
+        return Err(invalid("图片数据是空的"));
+    }
+    // 临时文件必须带**真实**扩展名：core 挂图时按内容认格式，扩展名只影响文件名
+    let ext = imaging::extension_of(&bytes).unwrap_or("png");
+    let temp = std::env::temp_dir().join(format!(
+        "carre-paste-{}-{}.{ext}",
+        std::process::id(),
+        chrono::Local::now().format("%H%M%S%3f")
+    ));
+    std::fs::write(&temp, &bytes).map_err(|e| context("写临时图片失败", e))?;
+    let result = specs::attach_image(code, slot, &temp, file_name, None, None, None);
+    let _ = std::fs::remove_file(&temp);
+    let attached = result?;
+    state.reload_specs();
+    crate::log_info!("粘贴挂图：{code} · {slot} → {}", attached.name);
+    Ok(attached.name)
+}
+
+fn check_slot(slot: &str) -> CmdResult<()> {
+    if specs::IMAGE_SLOTS.contains(&slot) {
+        Ok(())
+    } else {
+        Err(invalid(&format!("未知的图片槽位：{slot}")))
+    }
+}
+
+/// 摘掉某个槽位的图（文件进回收站，不真删）。
+#[tauri::command]
+pub fn detach_image(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+) -> CmdResult<Option<String>> {
+    detach(&state, &code, &slot)
+}
+
+pub fn detach(state: &AppState, code: &str, slot: &str) -> CmdResult<Option<String>> {
+    check_slot(slot)?;
+    let moved = specs::detach_image(code, slot)?;
+    state.reload_specs();
+    if let Some(path) = &moved {
+        crate::log_info!("摘图：{code} · {slot} → {}", path.display());
+    }
+    Ok(moved.map(|p| p.display().to_string()))
+}
+
+/// 交换两个槽位的图（技术条件 ↔ 规格 挂反了的时候用）。
+#[tauri::command]
+pub fn swap_image_slots(
+    state: State<'_, AppState>,
+    code: String,
+    a: String,
+    b: String,
+) -> CmdResult<bool> {
+    swap_slots(&state, &code, &a, &b)
+}
+
+pub fn swap_slots(state: &AppState, code: &str, a: &str, b: &str) -> CmdResult<bool> {
+    check_slot(a)?;
+    check_slot(b)?;
+    let swapped = specs::swap_slots(code, a, b)?;
+    state.reload_specs();
+    if swapped {
+        crate::log_info!("交换槽位：{code} · {a} ↔ {b}");
+    }
+    Ok(swapped)
+}
+
+/// 裁剪框（显示坐标系里的像素矩形，左上角原点）。
+#[derive(serde::Deserialize)]
+pub struct CropRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// 从一张图里框选一块，存成该编号某个槽位的新图（挂上去）。
+///
+/// **在 Rust 侧裁**，因为要按用户看到的画面来：先把图按 `rotation` 转正，
+/// 再按矩形裁 —— 这样「转 90° 之后框的那一块」和结果严格一致。前端只回传
+/// 框选矩形与旋转角，不自己生成图片（省一次 PNG 编解码，也免得缩放画质下降）。
+#[tauri::command]
+pub fn crop_to_slot(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+    source: String,
+    rect: CropRect,
+    rotation: u32,
+    note: Option<String>,
+) -> CmdResult<String> {
+    crop(&state, &code, &slot, &source, &rect, rotation, note.as_deref())
+}
+
+pub fn crop(
+    state: &AppState,
+    code: &str,
+    slot: &str,
+    source: &str,
+    rect: &CropRect,
+    rotation: u32,
+    note: Option<&str>,
+) -> CmdResult<String> {
+    check_slot(slot)?;
+    let from = std::path::PathBuf::from(source);
+    if !from.is_file() {
+        return Err(invalid(&format!("源图不存在：{source}")));
+    }
+    let mut img = imaging::load(&from)?;
+    img = match rotation % 360 {
+        90 => img.rotate90(),
+        180 => img.rotate180(),
+        270 => img.rotate270(),
+        _ => img,
+    };
+    let (iw, ih) = (img.width(), img.height());
+    // 夹在画面内：鼠标划到窗外时矩形会越界，这里不能直接信前端
+    let x = rect.x.round().clamp(0.0, iw as f64) as u32;
+    let y = rect.y.round().clamp(0.0, ih as f64) as u32;
+    let w = (rect.w.round().max(0.0) as u32).min(iw.saturating_sub(x));
+    let h = (rect.h.round().max(0.0) as u32).min(ih.saturating_sub(y));
+    if w < 4 || h < 4 {
+        return Err(invalid("裁剪区域太小（至少 4×4 像素）"));
+    }
+    let cropped = img.crop_imm(x, y, w, h);
+
+    let ext = imaging::actual_extension(&from).unwrap_or("png");
+    let temp = std::env::temp_dir().join(format!(
+        "carre-crop-{}-{}.{ext}",
+        std::process::id(),
+        chrono::Local::now().format("%H%M%S%3f")
+    ));
+    cropped
+        .save_with_format(&temp, image::ImageFormat::Png)
+        .map_err(|e| context("写裁剪结果失败", e))?;
+
+    // 默认文件名 + 「-裁剪」，跟旧版一致（Q677-规格-裁剪.png）
+    let base = specs::default_image_name(code, slot, &from);
+    let name = with_suffix(&base, "-裁剪");
+    let detail_note = note.map(|n| n.to_string()).unwrap_or_else(|| {
+        format!("裁剪（{w}×{h} · 来自 {}）", from.display())
+    });
+    let result = specs::attach_image(
+        code,
+        slot,
+        &temp,
+        Some(&name),
+        None,
+        Some(&detail_note),
+        None,
+    );
+    let _ = std::fs::remove_file(&temp);
+    let attached = result?;
+    state.reload_specs();
+    crate::log_info!("裁剪挂图：{code} · {slot} → {}", attached.name);
+    Ok(attached.name)
+}
+
+/// `Q677-规格.png` + `-裁剪` → `Q677-规格-裁剪.png`
+fn with_suffix(file_name: &str, suffix: &str) -> String {
+    match file_name.rsplit_once('.') {
+        Some((stem, ext)) => format!("{stem}{suffix}.{ext}"),
+        None => format!("{file_name}{suffix}"),
+    }
+}
+
+/// 缩略图字节（列表里一眼看出是哪张图）。core 的 `thumb` 会缓存到磁盘。
+#[tauri::command]
+pub fn thumb_image(path: String) -> CmdResult<Response> {
+    let source = std::path::PathBuf::from(&path);
+    if let Some(thumb) = carre_core::thumb::ensure_thumb(&source) {
+        if let Ok(bytes) = std::fs::read(&thumb) {
+            return Ok(Response::new(bytes));
+        }
+    }
+    // 缩略图生成失败（格式怪）就退回原图：前端只显示小图，能看就行
+    read_image(path)
+}
+
+/// 图片回收站里的一条（文件还在 `.trash/`，只是已经从槽位摘下来了）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashRow {
+    /// `.trash/` 里的文件名 —— 唯一标识，挂回/彻底删除都按它找。
+    pub file: String,
+    pub code: String,
+    pub slot: String,
+    pub time: String,
+    /// 摘下来之前的原文件名。
+    pub original: String,
+    pub size_text: String,
+    pub can_restore: bool,
+    /// 文件路径（前端用 `thumb_image` 取缩略图字节）。
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn image_trash() -> Vec<TrashRow> {
+    specs::trash_items()
+        .iter()
+        .map(|item| TrashRow {
+            file: item.file.clone(),
+            code: item.code.clone(),
+            slot: item.slot.clone(),
+            time: item.time.clone(),
+            original: item.original.clone(),
+            size_text: item.size_text(),
+            can_restore: item.can_restore(),
+            path: item.path().display().to_string(),
+        })
+        .collect()
+}
+
+fn find_trash(file: &str) -> CmdResult<specs::TrashItem> {
+    specs::trash_items()
+        .into_iter()
+        .find(|item| item.file == file)
+        .ok_or_else(|| format!("回收站里没有这一条：{file}"))
+}
+
+#[tauri::command]
+pub fn restore_trashed_image(state: State<'_, AppState>, file: String) -> CmdResult<String> {
+    restore_trashed(&state, &file)
+}
+
+pub fn restore_trashed(state: &AppState, file: &str) -> CmdResult<String> {
+    let item = find_trash(file)?;
+    let restored = specs::restore_from_trash(&item)?;
+    state.reload_specs();
+    crate::log_info!("从回收站挂回：{file} → {restored}");
+    Ok(restored)
+}
+
+#[tauri::command]
+pub fn purge_trashed_image(state: State<'_, AppState>, file: String) -> CmdResult<()> {
+    purge_trashed(&state, &file)
+}
+
+pub fn purge_trashed(state: &AppState, file: &str) -> CmdResult<()> {
+    let item = find_trash(file)?;
+    specs::purge_trash_item(&item)?;
+    state.reload_specs();
+    Ok(())
+}
+
+/// 把一张图写进系统剪贴板（CF_DIB），供粘贴到微信 / Word。
+///
+/// 优先在前端用 `navigator.clipboard.write` 写图片；这个 command 是兜底
+/// （迁移文档 §2.3 的保留项），逻辑从旧版 `platform::clipboard_write_image` 移植。
+#[tauri::command]
+pub fn copy_image_to_clipboard(path: String) -> CmdResult<()> {
+    crate::clipboard::write_image_file(std::path::Path::new(&path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_slot_is_rejected() {
+        assert!(check_slot("图纸").is_err());
+        assert!(check_slot("标准件").is_ok());
+    }
+
+    #[test]
+    fn crop_suffix_keeps_the_extension() {
+        assert_eq!(with_suffix("Q677-规格.png", "-裁剪"), "Q677-规格-裁剪.png");
+        assert_eq!(with_suffix("无扩展名", "-裁剪"), "无扩展名-裁剪");
+    }
+
+    #[test]
+    fn rotation_must_be_a_quarter_turn_multiple() {
+        let path = std::env::temp_dir().join("carre-rotation-test.png");
+        assert!(set_rotation(path.display().to_string(), 45).is_err());
+    }
+
+    #[test]
+    fn slot_images_always_reports_three_slots() {
+        let state = AppState::new();
+        let bundle = slots(&state, "Q110");
+        assert_eq!(bundle.slots.len(), 3);
+        assert_eq!(bundle.slots[0].slot, "标准件");
+        assert_eq!(bundle.code, "Q110");
+    }
+}

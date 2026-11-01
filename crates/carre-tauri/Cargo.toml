@@ -13,6 +13,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[dev-dependencies]
+# 集成测试要自己生成/解码 PNG（例如校验裁剪后的尺寸）
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [dependencies]
 carre-core = { path = "../carre-core" }
 tauri = { version = "2", features = [] }

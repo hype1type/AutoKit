@@ -19,6 +19,7 @@ import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
 import CatalogDetailView from '../components/catalog/CatalogDetail.vue'
 import CatalogList from '../components/catalog/CatalogList.vue'
+import SlotPanel from '../components/catalog/SlotPanel.vue'
 
 const app = useAppStore()
 
@@ -156,7 +157,10 @@ onMounted(() => void loadListing())
       </div>
       <div class="splitter" @mousedown.prevent="startDrag" />
       <div class="pane-right">
-        <CatalogDetailView :detail="detail" :slot-names="slotNames" :loading="loadingDetail" />
+        <div class="detail-wrap">
+          <CatalogDetailView :detail="detail" :slot-names="slotNames" :loading="loadingDetail" />
+        </div>
+        <SlotPanel v-if="active" :code="active" @changed="selectCode(active)" />
       </div>
     </div>
   </div>
@@ -200,7 +204,16 @@ onMounted(() => void loadListing())
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-direction: column;
   background: var(--panel);
+}
+
+.detail-wrap {
+  flex: none;
+  max-height: 42%;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
 }
 
 .fill {

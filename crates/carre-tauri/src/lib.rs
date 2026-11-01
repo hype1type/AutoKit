@@ -15,6 +15,7 @@
 
 #![deny(clippy::too_many_lines, clippy::too_many_arguments)]
 
+pub mod clipboard;
 pub mod commands;
 pub mod error;
 pub mod logging;

@@ -1,11 +1,20 @@
 //! 应用状态与窗口几何。
 //!
-//! 状态只有三样「可变」的东西：配置（每次读盘）、剪贴板/历史（内存 + 落盘）、标记。
-//! **core 的数据结构是唯一真源**，这里不做业务缓存 —— 目录（`Catalog`）、规格
-//! （`SpecBook`）由 core 的 `get_catalog()` / `get_specs()` 提供全局只读实例。
+//! 状态里放四类东西（迁移文档 §5.6）：
+//!
+//! - `ConfigManager`：配置（`load()` 每次读盘，`save*()` 每次写盘）；
+//! - `HistoryManager` / `MarkManager`：要 `&mut` 才能改，套 Mutex；
+//! - **目录与规格的只读快照**（`Arc<Catalog>` / `Arc<SpecBook>`）。
+//!
+//! 为什么要自己持有一份快照，而不是用 core 的 `get_catalog()` / `get_specs()`：
+//! 那两个是 `OnceLock`，挂图 / 裁剪 / 摘图 / 改分组之后**不会重读**，界面就成了
+//! 「文件已经变了、显示还是旧的」。旧 gpui 版也是这么干的（`reload_specs()`），
+//! 这里保持一致：任何写盘动作做完就调 [`AppState::reload`]。
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
+use carre_core::catalog::Catalog;
+use carre_core::specs::SpecBook;
 use carre_core::storage::{AppConfig, ConfigManager, HistoryManager, MarkManager, UiState};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Window};
 
@@ -17,6 +26,10 @@ pub struct AppState {
     pub history: Mutex<HistoryManager>,
     /// 录入标记（同上）。
     pub marks: Mutex<MarkManager>,
+    /// 目录快照（写盘后 [`Self::reload`] 换掉）。
+    catalog: RwLock<Arc<Catalog>>,
+    /// 规格快照（同上）。
+    specs: RwLock<Arc<SpecBook>>,
 }
 
 impl AppState {
@@ -29,6 +42,8 @@ impl AppState {
             config: ConfigManager::default(),
             history: Mutex::new(history),
             marks: Mutex::new(marks),
+            catalog: RwLock::new(Arc::new(Catalog::load_default())),
+            specs: RwLock::new(Arc::new(SpecBook::load_default())),
         }
     }
 
@@ -43,6 +58,33 @@ impl AppState {
 
     pub fn marks(&self) -> MutexGuard<'_, MarkManager> {
         self.marks.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn catalog(&self) -> Arc<Catalog> {
+        self.catalog
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn specs(&self) -> Arc<SpecBook> {
+        self.specs.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// 重读目录与规格（任何写盘动作之后都要调）。
+    pub fn reload(&self) {
+        self.reload_catalog();
+        self.reload_specs();
+    }
+
+    pub fn reload_catalog(&self) {
+        let mut slot = self.catalog.write().unwrap_or_else(|e| e.into_inner());
+        *slot = Arc::new(Catalog::load_default());
+    }
+
+    pub fn reload_specs(&self) {
+        let mut slot = self.specs.write().unwrap_or_else(|e| e.into_inner());
+        *slot = Arc::new(SpecBook::load_default());
     }
 
     /// 只改 ui 段并落盘（`ConfigManager::save_ui` 会把其它键原样保留）。
@@ -189,5 +231,15 @@ mod tests {
         let negative = geometry_string(860.4, 520.6, -12.0, -3.0);
         assert_eq!(negative, "860x521-12-3");
         assert_eq!(parse_geometry(&negative), Some((860.0, 521.0, -12.0, -3.0)));
+    }
+
+    #[test]
+    fn state_starts_with_snapshots_loaded() {
+        let state = AppState::new();
+        // 真实数据目录里一定有对照表；重载之后还是同一份（不是空壳）
+        assert!(state.catalog().len() > 0);
+        let before = state.specs().len();
+        state.reload();
+        assert_eq!(state.specs().len(), before);
     }
 }

@@ -1,0 +1,512 @@
+<script setup lang="ts">
+/**
+ * 图片查看器（旧版 image_view/ 的 canvas 版）。
+ *
+ * 迁移文档 §5.1：原生 <canvas> + 手写交互，不引重型图片库。旋转角仍然存在
+ * core（`image_rotation.json`）—— 组件只负责「显示成什么样」和「用户想转多少」，
+ * 落盘由父组件调 `set_rotation`。
+ *
+ * 交互：
+ *  - Ctrl + 滚轮缩放（以光标为中心）；滚轮平移
+ *  - 左键拖动平移；双击适应窗口
+ *  - 旋转 90° 步进 / 适应窗口 / 1:1
+ *  - 放大镜：跟随光标，3 倍
+ *  - 裁剪：进入裁剪模式后拖框，回传**显示坐标系**里的矩形（后端按同一旋转角裁）
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+
+import { imageBytes } from '../api/image'
+import { errorText } from '../api/ipc'
+
+const props = defineProps<{
+  /** 图片文件路径；空 = 这个槽位还没有图。 */
+  src: string | null
+  /** 存在 core 里的旋转角（0/90/180/270）。 */
+  rotation: number
+  title: string
+  /** 是否显示放大镜（小图不用）。 */
+  magnifier?: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'rotate', degrees: number): void
+  (e: 'crop', rect: { x: number; y: number; w: number; h: number }): void
+  (e: 'error', message: string): void
+}>()
+
+const host = ref<HTMLDivElement | null>(null)
+const canvas = ref<HTMLCanvasElement | null>(null)
+
+let bitmap: ImageBitmap | null = null
+let ctx: CanvasRenderingContext2D | null = null
+let observer: ResizeObserver | null = null
+let frame = 0
+
+const cw = ref(1)
+const ch = ref(1)
+const scale = ref(1)
+const tx = ref(0)
+const ty = ref(0)
+const rot = ref(props.rotation || 0)
+const loading = ref(false)
+const error = ref('')
+
+const cropMode = ref(false)
+const dragging = ref(false)
+const selecting = ref(false)
+const selStart = ref<{ x: number; y: number } | null>(null)
+const selEnd = ref<{ x: number; y: number } | null>(null)
+const pointer = ref<{ x: number; y: number } | null>(null)
+
+const hasImage = computed(() => bitmap !== null)
+const zoomText = computed(() => `${Math.round(scale.value * 100)}%`)
+
+const selRect = computed(() => {
+  const a = selStart.value
+  const b = selEnd.value
+  if (!a || !b) return null
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.abs(a.x - b.x),
+    h: Math.abs(a.y - b.y)
+  }
+})
+
+function rotatedSize() {
+  const w = bitmap?.width ?? 0
+  const h = bitmap?.height ?? 0
+  return rot.value % 180 === 0 ? { w, h } : { w: h, h: w }
+}
+
+function fit() {
+  if (!bitmap) return
+  const { w, h } = rotatedSize()
+  if (w === 0 || h === 0) return
+  scale.value = Math.min(cw.value / w, ch.value / h) * 0.96
+  tx.value = 0
+  ty.value = 0
+  schedule()
+}
+
+function actualSize() {
+  scale.value = 1
+  tx.value = 0
+  ty.value = 0
+  schedule()
+}
+
+function zoomAt(factor: number, atX: number, atY: number) {
+  const next = Math.min(16, Math.max(0.05, scale.value * factor))
+  const k = next / scale.value
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  // 让光标下面那个点缩放前后不动：t' = p - (p - t) * k
+  tx.value = atX - (atX - cx) * k - cw.value / 2
+  ty.value = atY - (atY - cy) * k - ch.value / 2
+  scale.value = next
+  schedule()
+}
+
+/** 屏幕坐标 → 源图像素坐标（已按旋转角反算）。 */
+function screenToSource(sx: number, sy: number) {
+  if (!bitmap) return { x: 0, y: 0 }
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  const rad = (-rot.value * Math.PI) / 180
+  const dx = sx - cx
+  const dy = sy - cy
+  const rx = dx * Math.cos(rad) - dy * Math.sin(rad)
+  const ry = dx * Math.sin(rad) + dy * Math.cos(rad)
+  return { x: rx / scale.value + bitmap.width / 2, y: ry / scale.value + bitmap.height / 2 }
+}
+
+function schedule() {
+  if (frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    draw()
+  })
+}
+
+function draw() {
+  if (!canvas.value || !ctx) return
+  const dpr = window.devicePixelRatio || 1
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, cw.value, ch.value)
+
+  if (!bitmap) {
+    ctx.fillStyle = 'transparent'
+    return
+  }
+
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  const rad = (rot.value * Math.PI) / 180
+
+  ctx.imageSmoothingEnabled = scale.value < 2
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(rad)
+  ctx.scale(scale.value, scale.value)
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2, bitmap.width, bitmap.height)
+  ctx.restore()
+
+  drawCropSelection()
+  if (props.magnifier !== false) drawMagnifier()
+}
+
+function drawCropSelection() {
+  if (!ctx || !selRect.value) return
+  const rect = selRect.value
+  ctx.save()
+  ctx.fillStyle = 'rgba(74,105,189,0.12)'
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+  ctx.strokeStyle = '#4a69bd'
+  ctx.lineWidth = 1
+  ctx.setLineDash([5, 3])
+  ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w, rect.h)
+  ctx.restore()
+}
+
+function drawMagnifier() {
+  if (!ctx || !bitmap || !pointer.value || cropMode.value || dragging.value || selecting.value) return
+  const size = 128
+  const m = 3
+  const { x: mx, y: my } = pointer.value
+  if (mx < 0 || my < 0 || mx > cw.value || my > ch.value) return
+  const p = screenToSource(mx, my)
+  if (p.x < 0 || p.y < 0 || p.x > bitmap.width || p.y > bitmap.height) return
+
+  const left = Math.min(Math.max(mx - size / 2, 2), cw.value - size - 2)
+  const top = Math.min(Math.max(my - size / 2, 2), ch.value - size - 2)
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(left, top, size, size)
+  ctx.clip()
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(left, top, size, size)
+  ctx.translate(mx, my)
+  ctx.rotate((rot.value * Math.PI) / 180)
+  ctx.scale(m * scale.value, m * scale.value)
+  ctx.translate(-p.x, -p.y)
+  ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height)
+  ctx.restore()
+
+  ctx.save()
+  ctx.strokeStyle = '#212121'
+  ctx.lineWidth = 1
+  ctx.strokeRect(left + 0.5, top + 0.5, size, size)
+  // 中心十字，说明放大镜在看哪个像素
+  ctx.strokeStyle = 'rgba(217,59,48,0.8)'
+  ctx.beginPath()
+  ctx.moveTo(mx - 6, my)
+  ctx.lineTo(mx + 6, my)
+  ctx.moveTo(mx, my - 6)
+  ctx.lineTo(mx, my + 6)
+  ctx.stroke()
+  ctx.restore()
+}
+
+async function load() {
+  error.value = ''
+  if (bitmap) {
+    bitmap.close()
+    bitmap = null
+  }
+  if (!props.src) {
+    schedule()
+    return
+  }
+  loading.value = true
+  try {
+    const bytes = await imageBytes(props.src)
+    bitmap = await createImageBitmap(new Blob([bytes]))
+    rot.value = props.rotation || 0
+    fit()
+  } catch (err) {
+    error.value = errorText(err)
+    emit('error', error.value)
+  } finally {
+    loading.value = false
+    schedule()
+  }
+}
+
+function localPoint(event: MouseEvent) {
+  const rect = canvas.value?.getBoundingClientRect()
+  return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
+}
+
+function onWheel(event: WheelEvent) {
+  if (!bitmap) return
+  event.preventDefault()
+  const p = localPoint(event)
+  if (event.ctrlKey) {
+    zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y)
+    return
+  }
+  tx.value -= event.deltaX
+  ty.value -= event.deltaY
+  schedule()
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (!bitmap) return
+  const p = localPoint(event)
+  if (event.button === 0 && cropMode.value) {
+    selecting.value = true
+    selStart.value = p
+    selEnd.value = p
+  } else if (event.button === 0) {
+    dragging.value = true
+  } else {
+    return
+  }
+  canvas.value?.setPointerCapture(event.pointerId)
+}
+
+function onPointerMove(event: PointerEvent) {
+  const p = localPoint(event)
+  pointer.value = p
+  if (selecting.value) {
+    selEnd.value = p
+  } else if (dragging.value) {
+    tx.value += event.movementX
+    ty.value += event.movementY
+  }
+  schedule()
+}
+
+function onPointerUp(event: PointerEvent) {
+  canvas.value?.releasePointerCapture(event.pointerId)
+  dragging.value = false
+  if (selecting.value) {
+    selecting.value = false
+    const rect = selRect.value
+    if (rect && rect.w >= 4 && rect.h >= 4) {
+      const a = screenToSource(rect.x, rect.y)
+      const b = screenToSource(rect.x + rect.w, rect.y + rect.h)
+      // 显示坐标系里的矩形 → 源图坐标（按同一旋转角反算，后端再转回去裁）
+      const box = {
+        x: Math.min(a.x, b.x),
+        y: Math.min(a.y, b.y),
+        w: Math.abs(b.x - a.x),
+        h: Math.abs(b.y - a.y)
+      }
+      emit('crop', box)
+    }
+  }
+  schedule()
+}
+
+function onLeave() {
+  pointer.value = null
+  schedule()
+}
+
+function rotateBy(delta: number) {
+  const next = ((rot.value + delta) % 360 + 360) % 360
+  rot.value = next
+  emit('rotate', next)
+  fit()
+}
+
+function toggleCrop() {
+  cropMode.value = !cropMode.value
+  selStart.value = null
+  selEnd.value = null
+  schedule()
+}
+
+function resetSelection() {
+  selStart.value = null
+  selEnd.value = null
+  schedule()
+}
+
+function resize() {
+  const el = host.value
+  const cv = canvas.value
+  if (!el || !cv) return
+  const rect = el.getBoundingClientRect()
+  cw.value = Math.max(1, Math.floor(rect.width))
+  ch.value = Math.max(1, Math.floor(rect.height))
+  const dpr = window.devicePixelRatio || 1
+  cv.width = Math.floor(cw.value * dpr)
+  cv.height = Math.floor(ch.value * dpr)
+  cv.style.width = `${cw.value}px`
+  cv.style.height = `${ch.value}px`
+  schedule()
+}
+
+onMounted(() => {
+  const cv = canvas.value
+  if (cv) ctx = cv.getContext('2d')
+  resize()
+  observer = new ResizeObserver(resize)
+  if (host.value) observer.observe(host.value)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  bitmap?.close()
+  if (frame) cancelAnimationFrame(frame)
+})
+
+watch(() => props.src, () => void load())
+watch(
+  () => props.rotation,
+  (value) => {
+    if (value !== rot.value) {
+      rot.value = value
+      fit()
+    }
+  }
+)
+
+defineExpose({ fit, actualSize, toggleCrop, resetSelection })
+</script>
+
+<template>
+  <div ref="host" class="viewer">
+    <canvas
+      ref="canvas"
+      :class="{ crop: cropMode }"
+      @wheel="onWheel"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointerleave="onLeave"
+      @dblclick="fit()"
+      @contextmenu.prevent
+    />
+
+    <div v-if="!src" class="empty hint">
+      <span>{{ title }}没有图</span>
+      <slot name="empty" />
+    </div>
+    <div v-else-if="loading" class="empty hint">读取中…</div>
+    <div v-else-if="error" class="empty err">{{ error }}</div>
+
+    <div class="hud">
+      <span class="tag">{{ title }}</span>
+      <span class="zoom mono">{{ zoomText }}</span>
+      <span class="fill" />
+      <button class="hbtn" title="逆时针转 90°" :disabled="!hasImage" @click="rotateBy(-90)">↺</button>
+      <button class="hbtn" title="顺时针转 90°" :disabled="!hasImage" @click="rotateBy(90)">↻</button>
+      <button class="hbtn" title="适应窗口（双击画布同效）" :disabled="!hasImage" @click="fit()">⤢</button>
+      <button class="hbtn" title="原始大小 100%" :disabled="!hasImage" @click="actualSize()">1:1</button>
+      <button
+        class="hbtn"
+        :class="{ on: cropMode }"
+        title="框选裁剪（拖出方框后松手即裁剪并挂图）"
+        :disabled="!hasImage"
+        @click="toggleCrop()"
+      >
+        ⛶
+      </button>
+      <slot name="tools" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.viewer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sheet-bg);
+}
+
+canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+
+canvas:active {
+  cursor: grabbing;
+}
+
+canvas.crop {
+  cursor: crosshair;
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.empty.err {
+  color: var(--danger);
+  font-size: 12px;
+  padding: 20px;
+  text-align: center;
+}
+
+.hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.tag {
+  color: var(--muted);
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.zoom {
+  color: var(--accent-deep);
+}
+
+.fill {
+  flex: 1;
+}
+
+.hbtn {
+  height: 18px;
+  min-width: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 3px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+
+.hbtn:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+.hbtn.on {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border-color: var(--accent);
+}
+</style>
