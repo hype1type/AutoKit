@@ -1,4 +1,4 @@
-# Smoke-test screenshot helper for the migration.
+﻿# Smoke-test screenshot helper for the migration.
 #
 # Why: several acceptance criteria are "manual smoke tests", but the agent
 # driving the migration cannot see the GUI. This launches the built app,

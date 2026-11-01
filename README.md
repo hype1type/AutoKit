@@ -65,6 +65,22 @@ cargo run -p carre-tauri
 ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 ```
 
+最近一次构建产物（`scripts\build.ps1` 实测）：
+
+| 产物 | 大小 |
+|---|---|
+| `target\release\carre-tauri.exe` | 14.1 MB |
+| `target\release\bundle\nsis\CarRe_1.3.0_x64-setup.exe` | 5.01 MB |
+| 前端 `ui/dist` | JS 1.09 MB（gzip 358 KB）+ CSS 377 KB（gzip 52 KB） |
+
+> Windows PowerShell 5.1 的两个坑写进了 `scripts/build.ps1` 的注释里：
+> ① `.ps1` 必须存成 **UTF-8 BOM**（否则中文注释按 ANSI 读、语法直接崩）；
+> ② `$ErrorActionPreference='Stop'` 下原生程序往 stderr 写一行就会被当终止错误，
+> 所以脚本里所有外部命令都走 `Invoke-Native`，只认退出码。
+>
+> 另外：构建前要确认没有正在运行的 `carre-tauri.exe` —— 否则链接器会报
+> `failed to remove file ... 拒绝访问 (os error 5)`。
+
 改了前端之后**必须重新 `cargo build`**：`crates/carre-tauri/build.rs` 盯着
 `ui/dist`，src 没变也会触发重编译 —— 否则窗口里还是上一次内嵌的旧界面。
 

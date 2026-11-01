@@ -1,4 +1,4 @@
-# Set one field under `ui` in carre/config/config.json, then print the result.
+﻿# Set one field under `ui` in carre/config/config.json, then print the result.
 #
 # Why a helper: the agent cannot click reliably in the WebView (DPI offsets), but
 # the app restores `ui.active_tool` at startup -- so writing this file is the
