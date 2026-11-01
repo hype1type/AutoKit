@@ -1,0 +1,560 @@
+//! 模板里「一个块」的类型与取值解释。
+//!
+//! 设计上把**声明**和**值**分开：模板声明块是什么类型（文字 / 长文本 / 图片 /
+//! 链接 / 数值 / 日期 / 下拉），数据里只存 `键 → 值`，值是原样的 JSON。
+//!
+//! 分开的好处是「模板随便改，数据不丢」：
+//!
+//! - 一块从「文字」改成「长文本」，值还是同一个字符串，不用迁移；
+//! - 把块从表单里删掉，值仍然躺在数据里（体检会报孤儿，见 `page::Page::orphans`）；
+//! - 类型认不出来时按文字渲染并给提示，不因为一个笔误让整份模板打不开。
+//!
+//! 表格不在这里：一条数据一张表，列定义走 `template::TableDef`，
+//! 与现有零件规格的 `表.列` 完全同构，可以直接互转。
+
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+/// 界面上能选的块类型。前七种是「要录入的字段」，后两种是排版用的静态块。
+pub const BLOCK_KINDS: &[&str] = &[
+    "文字",
+    "长文本",
+    "数值",
+    "日期",
+    "下拉",
+    "链接",
+    "图片",
+    "小标题",
+    "分隔线",
+];
+
+/// 块类型。
+///
+/// `Unknown` 保留原串：模板是手写/别人的，出现没见过的类型时宁可原样留着、
+/// 按文字显示，也不要静默改写成「文字」——那样下次保存就把人家的定义冲掉了。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum BlockKind {
+    #[default]
+    Text,
+    LongText,
+    Number,
+    Date,
+    Select,
+    Link,
+    Image,
+    /// 标准件引用：一条记录里挂几个**目录编号**（输入框搜「Q3」加一条，可以一直加）。
+    ///
+    /// 值是字符数组（`["Q320", "Q324"]`），跟图片 / 链接一样按列表处理；
+    /// 只是录入界面不是文本框，而是「搜索 + 点一条 + 芯片列表」。
+    Parts,
+    /// 排版块：只显示 `label` 作为分节标题，不占数据键、不进录入表单。
+    Heading,
+    /// 排版块：一条横线，把表单分成上下两段。
+    Divider,
+    Unknown(String),
+}
+
+impl BlockKind {
+    /// 认字符串。空串按文字处理（老模板可能没写类型）。
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "" | "文字" | "文本" => Self::Text,
+            "长文本" | "多行文字" => Self::LongText,
+            "数值" | "数字" => Self::Number,
+            "日期" => Self::Date,
+            "下拉" | "单选" => Self::Select,
+            "链接" | "网址" => Self::Link,
+            "图片" | "图片组" => Self::Image,
+            "标准件" | "标准件引用" | "零件" | "零件清单" => Self::Parts,
+            "小标题" | "标题" | "分节" => Self::Heading,
+            "分隔线" | "分割线" | "横线" => Self::Divider,
+            other => Self::Unknown(other.to_string()),
+        }
+    }
+
+    /// 写回模板文件时用的名字。
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Text => "文字",
+            Self::LongText => "长文本",
+            Self::Number => "数值",
+            Self::Date => "日期",
+            Self::Select => "下拉",
+            Self::Link => "链接",
+            Self::Image => "图片",
+            Self::Parts => "标准件",
+            Self::Heading => "小标题",
+            Self::Divider => "分隔线",
+            Self::Unknown(raw) => raw,
+        }
+    }
+
+    /// 要录入的字段（有输入框、有数据落点）。
+    ///
+    /// 小标题与分隔线是排版块：只影响长什么样，不占键、不进数据。
+    pub fn is_input(&self) -> bool {
+        !matches!(self, Self::Heading | Self::Divider)
+    }
+
+    /// 录入时要给一块高的多行输入框。
+    pub fn is_multiline(&self) -> bool {
+        matches!(self, Self::LongText)
+    }
+
+    /// 值天然是一个列表（可以放多张图 / 多个链接 / 多个标准件）。
+    pub fn is_list(&self) -> bool {
+        matches!(self, Self::Image | Self::Link | Self::Parts)
+    }
+
+    /// 是不是认得的类型（认不出的校验时提示一句）。
+    pub fn is_known(&self) -> bool {
+        !matches!(self, Self::Unknown(_))
+    }
+}
+
+impl Serialize for BlockKind {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for BlockKind {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(d).map_err(D::Error::custom)?;
+        Ok(Self::parse(&raw))
+    }
+}
+
+/// 块在表单里占多宽。长文本、图片、表格一般是整栏，其余半栏两列排。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlockWidth {
+    #[default]
+    Half,
+    Full,
+}
+
+impl BlockWidth {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "整栏" | "全宽" | "整行" => Self::Full,
+            _ => Self::Half,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Half => "半栏",
+            Self::Full => "整栏",
+        }
+    }
+}
+
+impl Serialize for BlockWidth {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for BlockWidth {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(d).map_err(D::Error::custom)?;
+        Ok(Self::parse(&raw))
+    }
+}
+
+/// 内容的水平对齐。
+///
+/// 排版最常用的一项：标准号、数值常常居右，小标题居中，正文左对齐。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+impl Align {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "中" | "居中" | "中对齐" | "center" => Self::Center,
+            "右" | "右对齐" | "靠右" | "右端" | "right" => Self::Right,
+            "左" | "左对齐" | "靠左" | "left" => Self::Left,
+            _ => Self::Left,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "左",
+            Self::Center => "中",
+            Self::Right => "右",
+        }
+    }
+}
+
+impl Serialize for Align {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Align {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(d).map_err(D::Error::custom)?;
+        Ok(Self::parse(&raw))
+    }
+}
+
+/// 字号档位。不直接存像素：换主题 / 换字体后按同一档位重算更稳。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontScale {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl FontScale {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "小" | "小字" => Self::Small,
+            "大" | "大字" => Self::Large,
+            _ => Self::Normal,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "小",
+            Self::Normal => "正常",
+            Self::Large => "大",
+        }
+    }
+
+    /// 界面上用的像素字号。
+    pub fn px(self) -> f32 {
+        match self {
+            Self::Small => 12.0,
+            Self::Normal => 13.5,
+            Self::Large => 17.0,
+        }
+    }
+
+    /// 单行输入框的高度：字大了框也要高，不然字被切。
+    pub fn row_height(self) -> f32 {
+        match self {
+            Self::Small => 24.0,
+            Self::Normal => 28.0,
+            Self::Large => 34.0,
+        }
+    }
+
+    /// 标签那一行的字号。比输入框里的字略小一档 —— 标签是给眼睛定位用的，
+    /// 跟正文一样大反而糊成一片。但「小/正常/大」的比例要跟着走，
+    /// 否则把一块改成大字，只有框里变大、上面的标签还是原样，看着像没生效。
+    pub fn label_px(self) -> f32 {
+        match self {
+            Self::Small => 11.0,
+            Self::Normal => 12.0,
+            Self::Large => 14.5,
+        }
+    }
+}
+
+impl Serialize for FontScale {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for FontScale {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(d).map_err(D::Error::custom)?;
+        Ok(Self::parse(&raw))
+    }
+}
+
+/// 一个块的声明。对应模板 JSON 里 `块` 数组的一项。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlockDef {
+    /// 数据落点，模板内唯一。**定下就不该改**：改键等于迁移存量数据。
+    #[serde(rename = "键", default)]
+    pub key: String,
+    /// 表单上与列表上显示的名字；空则用键。
+    #[serde(rename = "显示名", default)]
+    pub label: String,
+    #[serde(rename = "类型", default)]
+    pub kind: BlockKind,
+    /// 分节标题，同一组的块在表单里排在一块。
+    #[serde(rename = "分组", default)]
+    pub group: String,
+    #[serde(rename = "占宽", default)]
+    pub width: BlockWidth,
+    #[serde(rename = "必填", default)]
+    pub required: bool,
+    /// 数值 / 文字的附带单位，如 `mm`。
+    #[serde(rename = "单位", default)]
+    pub unit: String,
+    /// 下拉的候选值。
+    #[serde(rename = "选项", default)]
+    pub options: Vec<String>,
+    /// 表单里输入框下方的灰色小字。
+    #[serde(rename = "说明", default)]
+    pub hint: String,
+    /// 水平对齐（左 / 中 / 右）。表单里的输入框和只读显示都跟着走。
+    #[serde(rename = "对齐", default)]
+    pub align: Align,
+    /// 字号档位（小 / 正常 / 大）。
+    #[serde(rename = "字号", default)]
+    pub size: FontScale,
+    /// 加粗（小标题默认就该粗，所以放在块上而不是类型上）。
+    #[serde(rename = "加粗", default)]
+    pub bold: bool,
+}
+
+impl BlockDef {
+    pub fn new(key: &str, kind: BlockKind) -> Self {
+        Self {
+            key: key.to_string(),
+            label: String::new(),
+            kind,
+            ..Self::default()
+        }
+    }
+
+    /// 显示名，没填就用键。
+    pub fn title(&self) -> &str {
+        let label = self.label.trim();
+        if label.is_empty() {
+            &self.key
+        } else {
+            label
+        }
+    }
+
+    /// 这个块要不要录入（标题 / 分隔线只排版）。
+    pub fn is_input(&self) -> bool {
+        self.kind.is_input()
+    }
+
+    /// 新建块时按类型给一套合适的排版默认值。
+    ///
+    /// 这些默认值只是「省一次点击」，改模板时随时能改回去。
+    pub fn with_layout_defaults(mut self) -> Self {
+        match self.kind {
+            BlockKind::Heading => {
+                self.bold = true;
+                self.size = FontScale::Large;
+                self.width = BlockWidth::Full;
+            }
+            BlockKind::Divider => {
+                self.width = BlockWidth::Full;
+            }
+            BlockKind::LongText | BlockKind::Image => {
+                self.width = BlockWidth::Full;
+            }
+            // 数字靠右对齐是图纸表格里的老习惯（位数对得齐，一眼看得出量级）
+            BlockKind::Number => self.align = Align::Right,
+            _ => {}
+        }
+        self
+    }
+
+    /// 键是否合法。
+    ///
+    /// 键是 JSON 的落点，也是将来「块.子键」路径寻址的分隔依据，所以：
+    /// 不能空、不能有首尾空格、不能带 `/` `\` `.` `:`（会让人误以为是路径）。
+    pub fn check_key(key: &str) -> Result<(), String> {
+        if key.trim().is_empty() {
+            return Err("键不能为空".to_string());
+        }
+        if key != key.trim() {
+            return Err("键的开头和结尾不能有空格".to_string());
+        }
+        if let Some(bad) = key
+            .chars()
+            .find(|c| matches!(c, '/' | '\\' | '.' | ':' | '\0') || c.is_control())
+        {
+            return Err(format!("键里不能出现「{bad}」"));
+        }
+        Ok(())
+    }
+}
+
+/// 把存下来的值读成一行文字。
+///
+/// 列表标题、只读渲染、导出都走它：不假设类型，什么值都能读出一段人话。
+pub fn as_text(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        // 16.0 显示成「16」：表里 13.5 和 16 混着看才顺眼
+        Some(Value::Number(n)) => number_text(n),
+        Some(Value::Bool(true)) => "是".to_string(),
+        Some(Value::Bool(false)) => "否".to_string(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| as_text(Some(v)))
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("、"),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// 数字转文本：整数不带 `.0`，小数照原样。
+fn number_text(number: &serde_json::Number) -> String {
+    if let Some(value) = number.as_i64() {
+        return value.to_string();
+    }
+    if let Some(value) = number.as_u64() {
+        return value.to_string();
+    }
+    if let Some(value) = number.as_f64() {
+        if value.fract() == 0.0 && value.abs() < 1e15 {
+            return format!("{value:.0}");
+        }
+    }
+    number.to_string()
+}
+
+/// 把值读成一组文字（图片、链接这类列表型块用）。
+pub fn as_texts(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| as_text(Some(v)))
+            .filter(|s| !s.is_empty())
+            .collect(),
+        other => {
+            let text = as_text(other);
+            if text.is_empty() {
+                Vec::new()
+            } else {
+                vec![text]
+            }
+        }
+    }
+}
+
+/// 把值读成数字。字符串形式的 `"12.5"` 也算 —— 老数据里常是手填的字符串。
+pub fn as_number(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => s.trim().replace(',', "").parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+/// 值是否算「没填」。
+///
+/// 数值 0 不算空（0 往往是有意义的尺寸），空数组、纯空白字符串才算。
+pub fn is_empty_value(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.trim().is_empty(),
+        Some(Value::Array(list)) => list.iter().all(|v| is_empty_value(Some(v))),
+        Some(Value::Object(map)) => map.is_empty(),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 认不出的类型原样保留：不许被静默改写成「文字」。
+    #[test]
+    fn unknown_kind_round_trips_verbatim() {
+        let raw = "\"富文本\"";
+        let kind: BlockKind = serde_json::from_str(raw).unwrap();
+        assert_eq!(kind, BlockKind::Unknown("富文本".to_string()));
+        assert!(!kind.is_known());
+        assert_eq!(serde_json::to_string(&kind).unwrap(), raw);
+    }
+
+    #[test]
+    fn empty_kind_reads_as_text() {
+        let kind: BlockKind = serde_json::from_str("\"\"").unwrap();
+        assert_eq!(kind, BlockKind::Text);
+    }
+
+    /// 数组值读成「甲、乙」：列表里一行显示得下。
+    #[test]
+    fn arrays_join_for_display() {
+        let value = json!(["a.png", "b.png"]);
+        assert_eq!(as_text(Some(&value)), "a.png、b.png");
+        assert_eq!(as_texts(Some(&value)).len(), 2);
+    }
+
+    /// 0 不是空，空数组才是空 —— 必填判断靠它。
+    #[test]
+    fn zero_is_not_empty() {
+        assert!(!is_empty_value(Some(&json!(0))));
+        assert!(is_empty_value(Some(&json!([]))));
+        assert!(is_empty_value(Some(&json!("   "))));
+        assert!(!is_empty_value(Some(&json!({"a": 1}))));
+    }
+
+    /// 字符串里的数字也算数值（老数据常是手填的）。
+    #[test]
+    fn whole_numbers_print_without_decimal_point() {
+        // 表里 13.5 与 16 混排时，别出现「16.0」
+        assert_eq!(as_text(Some(&json!(16.0))), "16");
+        assert_eq!(as_text(Some(&json!(13.5))), "13.5");
+        assert_eq!(as_text(Some(&json!(16))), "16");
+    }
+
+    #[test]
+    fn numbers_from_strings() {
+        assert_eq!(as_number(Some(&json!("12.5"))), Some(12.5));
+        assert_eq!(as_number(Some(&json!(8))), Some(8.0));
+        assert_eq!(as_number(Some(&json!("由工艺控制"))), None);
+    }
+
+    /// 键是 JSON 落点：空、带空格、带点的都不收。
+    #[test]
+    fn key_rules() {
+        assert!(BlockDef::check_key("标准号").is_ok());
+        assert!(BlockDef::check_key("").is_err());
+        assert!(BlockDef::check_key(" 标准号 ").is_err());
+        assert!(BlockDef::check_key("标准.号").is_err());
+        assert!(BlockDef::check_key("标准/号").is_err());
+    }
+
+    /// 排版块（小标题 / 分隔线）不录入数据；其余都要。
+    #[test]
+    fn layout_blocks_have_no_value() {
+        assert!(!BlockKind::parse("小标题").is_input());
+        assert!(!BlockKind::parse("分隔线").is_input());
+        assert!(BlockKind::parse("图片").is_input());
+        assert!(BlockKind::parse("").is_input());
+    }
+
+    /// 对齐 / 字号存成中文，人改文件时读得懂；认不出的按默认值。
+    #[test]
+    fn layout_enums_round_trip() {
+        assert_eq!(serde_json::to_string(&Align::Center).unwrap(), "\"中\"");
+        assert_eq!(Align::parse("右对齐"), Align::Right);
+        assert_eq!(Align::parse("乱写"), Align::Left);
+        assert_eq!(serde_json::to_string(&FontScale::Large).unwrap(), "\"大\"");
+        assert_eq!(FontScale::parse("小字"), FontScale::Small);
+        assert_eq!(FontScale::parse(""), FontScale::Normal);
+    }
+
+    /// 新块按类型带默认排版：小标题又大又粗又整栏，数值靠右。
+    #[test]
+    fn layout_defaults_follow_kind() {
+        let heading = BlockDef::new("分节", BlockKind::Heading).with_layout_defaults();
+        assert!(heading.bold);
+        assert_eq!(heading.size, FontScale::Large);
+        assert_eq!(heading.width, BlockWidth::Full);
+
+        let number = BlockDef::new("厚度", BlockKind::Number).with_layout_defaults();
+        assert_eq!(number.align, Align::Right);
+        // 数值默认还是半栏：两列并排看尺寸表更省地方
+        assert_eq!(number.width, BlockWidth::Half);
+    }
+}

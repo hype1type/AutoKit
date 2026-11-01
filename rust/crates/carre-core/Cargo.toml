@@ -1,0 +1,24 @@
+[package]
+name = "carre-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "CarRe 汽车标准件工具箱核心逻辑（解析 / 目录 / 存储 / 表格 / 规格）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# preserve_order：改一条目录条目再写回时，保持文件里原有的键顺序与字段位置
+serde_json = { version = "1", features = ["preserve_order"] }
+csv = "1"
+encoding_rs = "0.8"
+calamine = "0.36"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# 只用来生成缩略图（历史 / 回收站列表要一眼看出是哪张图）
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+
+# PDF 渲染（纯 Rust，无 MuPDF/Poppler 之类的外部依赖）
+hayro = { version = "0.8", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+
+# 只为了取卷序列号（注册用的机器码），别的平台用不到
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }

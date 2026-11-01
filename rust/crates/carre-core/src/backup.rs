@@ -1,0 +1,346 @@
+//! 整库备份 / 还原。
+//!
+//! 配置丢了顶多重设一次，但 `carre/data/` 里是几百张**手工挂上去**的图、
+//! 321 份规格分片、录好的工具页条目 —— 这些丢了就得重新扫 PDF 裁一遍。
+//! 所以这里备份的是「整库」，不是某一个文件。
+//!
+//! ## 备份范围
+//!
+//! ```text
+//! carre/backups/20261031-053000/
+//! ├── data/      ← carre/data/ 整棵（规格分片、图片、页面、模板、分组）
+//! └── config/    ← carre/config/ 整棵（界面设置、录入标记、历史库、注册码）
+//! ```
+//!
+//! ## 几条刻意的取舍
+//!
+//! - 备份**放在 `carre/backups/`**，跟 data/config 平级而不是塞进它们里面 ——
+//!   否则下一次备份会把上一次的备份也包进去，一次比一次大。
+//! - **跳过 `.trash`**：那是删图后的回收站，备份它等于把垃圾也存一份。
+//!   还原之后回收站是空的，但不影响任何在用的数据。
+//! - 还原前**先把当前库也备一份**（`还原前-…`），选错备份也能退回来。
+//! - 还原是「覆盖」不是「清空重建」：备份里没有的文件保持原样。这样从旧备份
+//!   还原不会顺手删掉你后来新挂的图之外的东西 —— 该删的自己在界面上删。
+//!
+//! 所有函数都接受 `base`（项目根）参数而不是直接读全局路径，
+//! 单测才能用临时目录跑，不会碰到真实数据。
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// 一起备份的两棵子树（`carre/<name>` → `<备份目录>/<name>`）。
+const TREES: [&str; 2] = ["data", "config"];
+
+/// 1.3.x 的备份把这三个文件摊在备份目录顶层；还原时照样认。
+const LEGACY_ROOT_FILES: [&str; 3] = ["config.json", "marks.json", "history.json"];
+
+/// 复制时整目录跳过的名字。
+const SKIP_DIRS: [&str; 2] = [".trash", "backups"];
+
+/// 复制时跳过的文件后缀：写到一半的临时文件没有备份价值。
+const SKIP_SUFFIX: [&str; 2] = [".tmp", ".importing"];
+
+/// 一次备份的结果。
+#[derive(Debug, Clone)]
+pub struct BackupInfo {
+    /// 备份目录本身。
+    pub dir: PathBuf,
+    /// 备份名（目录名，界面上显示这个）。
+    pub name: String,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+impl BackupInfo {
+    /// 「12.3 MB / 486 个文件」这种给人看的一行。
+    pub fn summary(&self) -> String {
+        format!("{} 个文件 · {}", self.files, human_bytes(self.bytes))
+    }
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// 备份放在 `carre/backups/`。
+pub fn backup_root(base: &Path) -> PathBuf {
+    base.join("carre").join("backups")
+}
+
+fn stamp() -> String {
+    chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
+}
+
+/// 做一次备份。`tag` 用作目录名前缀（`"库"`、`"还原前"`）。
+///
+/// 同名目录已存在时加 `-2`、`-3`：同秒钟点两次也不会互相覆盖。
+pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
+    let root = backup_root(base);
+    fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
+
+    let mut name = format!("{tag}-{}", stamp());
+    let mut dir = root.join(&name);
+    let mut n = 2;
+    while dir.exists() {
+        name = format!("{tag}-{}-{n}", stamp());
+        dir = root.join(&name);
+        n += 1;
+    }
+
+    let mut stats = Stats::default();
+    fs::create_dir_all(&dir).map_err(|e| format!("备份目录建不出来：{e}"))?;
+
+    // 内容数据 + 设置，两棵子树各自整棵复制
+    for tree in TREES {
+        let src = base.join("carre").join(tree);
+        if src.is_dir() {
+            let dst = dir.join(tree);
+            copy_tree(&src, &dst, &mut stats).map_err(|e| format!("复制 {tree} 失败：{e}"))?;
+        }
+    }
+
+    Ok(BackupInfo {
+        dir,
+        name,
+        files: stats.files,
+        bytes: stats.bytes,
+    })
+}
+
+/// 列出已有备份（按名字倒序＝最新在前）。
+pub fn list(base: &Path) -> Vec<BackupInfo> {
+    let root = backup_root(base);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut out: Vec<BackupInfo> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| {
+            let path = e.path();
+            let (files, bytes) = measure(&path);
+            BackupInfo {
+                name: e.file_name().to_string_lossy().to_string(),
+                dir: path,
+                files,
+                bytes,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| b.name.cmp(&a.name));
+    out
+}
+
+/// 从某个备份还原。返回 `(还原了多少文件, 还原前的安全备份目录)`。
+///
+/// 顺序是「先备份当前 → 再覆盖」，中途失败至少还有还原前那份。
+pub fn restore(backup: &Path, base: &Path) -> Result<(usize, PathBuf), String> {
+    if !backup.is_dir() {
+        return Err("这个备份目录不存在".into());
+    }
+    if !backup.join("data").is_dir() && !backup.join("config").is_dir() {
+        return Err("不像是一个备份目录（既没有 data/ 也没有 config/）".into());
+    }
+
+    let safety = make(base, "还原前")?;
+
+    let mut stats = Stats::default();
+    for tree in TREES {
+        let src = backup.join(tree);
+        if src.is_dir() {
+            let dst = base.join("carre").join(tree);
+            copy_tree(&src, &dst, &mut stats).map_err(|e| format!("还原 {tree} 失败：{e}"))?;
+        }
+    }
+    // 1.3.x 的备份：三个 json 摊在顶层，还原时落回 carre/config/
+    for file in LEGACY_ROOT_FILES {
+        let src = backup.join(file);
+        if src.is_file() {
+            let dst = base.join("carre").join("config").join(file);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("建 config 目录失败：{e}"))?;
+            }
+            fs::copy(&src, &dst).map_err(|e| format!("还原本 {file} 失败：{e}"))?;
+            stats.files += 1;
+        }
+    }
+
+    Ok((stats.files, safety.dir))
+}
+
+#[derive(Default)]
+struct Stats {
+    files: usize,
+    bytes: u64,
+}
+
+/// 递归复制目录。`dst` 不存在就建。
+fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let ty = entry.file_type()?;
+
+        if ty.is_dir() {
+            if SKIP_DIRS.iter().any(|s| *s == name_str) {
+                continue;
+            }
+            copy_tree(&entry.path(), &dst.join(&name), stats)?;
+        } else if ty.is_file() {
+            if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s)) {
+                continue;
+            }
+            let from = entry.path();
+            let to = dst.join(&name);
+            fs::copy(&from, &to)?;
+            stats.files += 1;
+            stats.bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+        // 符号链接等一律不碰
+    }
+    Ok(())
+}
+
+/// 只数不复制（列表里显示大小用）。
+fn measure(dir: &Path) -> (usize, u64) {
+    let mut stats = Stats::default();
+    let _ = measure_into(dir, &mut stats);
+    (stats.files, stats.bytes)
+}
+
+fn measure_into(dir: &Path, stats: &mut Stats) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            measure_into(&entry.path(), stats)?;
+        } else if ty.is_file() {
+            stats.files += 1;
+            stats.bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 造一个假的库：data 下有分片与图，config 下有 marks。
+    fn fake_library(root: &Path) {
+        let data = root.join("carre").join("data");
+        let config = root.join("carre").join("config");
+        fs::create_dir_all(data.join("specs").join("parts")).unwrap();
+        fs::create_dir_all(data.join("specs").join("images").join("Q320")).unwrap();
+        fs::create_dir_all(data.join(".trash")).unwrap();
+        fs::create_dir_all(&config).unwrap();
+        fs::write(
+            data.join("specs").join("parts").join("Q320.json"),
+            "{\"部件\":{}}",
+        )
+        .unwrap();
+        fs::write(
+            data.join("specs").join("images").join("Q320").join("a.png"),
+            b"png",
+        )
+        .unwrap();
+        fs::write(data.join(".trash").join("dead.png"), b"x").unwrap();
+        fs::write(config.join("marks.json"), "{\"marked\":[]}").unwrap();
+        fs::write(config.join("config.json"), "{}").unwrap();
+    }
+
+    #[test]
+    fn backup_copies_data_and_config_but_not_trash() {
+        let tmp = std::env::temp_dir().join(format!("carre-bk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+
+        let info = make(&tmp, "库").unwrap();
+        assert!(
+            info.files >= 3,
+            "至少要备到分片、图片、marks，实际 {}",
+            info.files
+        );
+        assert!(info.dir.join("data/specs/parts/Q320.json").is_file());
+        assert!(info.dir.join("data/specs/images/Q320/a.png").is_file());
+        assert!(info.dir.join("config/marks.json").is_file());
+        assert!(
+            !info.dir.join("data/.trash/dead.png").exists(),
+            "回收站里的删除文件不该进备份"
+        );
+
+        // 备份目录不能落进 data 里（否则下次备份会把自己包进去）
+        assert!(info.dir.starts_with(backup_root(&tmp)));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn restore_puts_content_back_and_keeps_safety_copy() {
+        let tmp = std::env::temp_dir().join(format!("carre-rs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+
+        let info = make(&tmp, "库").unwrap();
+
+        // 改坏现场：覆盖一个分片、删掉 marks
+        let shard = tmp.join("carre/data/specs/parts/Q320.json");
+        let marks = tmp.join("carre/config/marks.json");
+        fs::write(&shard, "{\"部件\":{\"Q320\":{}}}").unwrap();
+        fs::remove_file(&marks).unwrap();
+
+        let (count, safety) = restore(&info.dir, &tmp).unwrap();
+        assert!(count > 0);
+        assert_eq!(
+            fs::read_to_string(&shard).unwrap(),
+            "{\"部件\":{}}",
+            "分片要还原成备份时的内容"
+        );
+        assert!(marks.is_file(), "配置文件要一起还原");
+        assert!(safety.is_dir(), "还原前必须留一份当前库的备份");
+        assert!(
+            safety
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("还原前"),
+            "安全备份要能一眼认出来"
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn empty_library_backs_up_without_panicking() {
+        // 全新机器：data 还没建出来，备份也不该报错
+        let tmp = std::env::temp_dir().join(format!("carre-empty-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let info = make(&tmp, "库").unwrap();
+        assert_eq!(info.files, 0);
+        assert!(info.dir.is_dir());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn restore_rejects_a_directory_that_is_not_a_backup() {
+        let tmp = std::env::temp_dir().join(format!("carre-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("随便一个目录")).unwrap();
+        let err = restore(&tmp.join("随便一个目录"), &tmp).unwrap_err();
+        assert!(err.contains("不像是一个备份目录"), "实际：{err}");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

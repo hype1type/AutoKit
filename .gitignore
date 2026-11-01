@@ -1,0 +1,18 @@
+# 构建产物
+/target
+/rust/target
+/crates/*/target
+/crates/carre-tauri/gen/schemas
+
+# 前端
+/ui/node_modules
+/ui/dist
+/ui/.vite
+
+# 用户数据（运行期产生，不进版本库）
+/carre
+
+# 杂项
+*.log
+.DS_Store
+Thumbs.db
