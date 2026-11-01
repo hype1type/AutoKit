@@ -9,12 +9,13 @@
  */
 import { computed, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
-import { importMedia } from '../../api/pages'
+import { importMedia, resolveMedia } from '../../api/pages'
 import { imageBytes } from '../../api/image'
-import { errorText } from '../../api/ipc'
 import { useAppStore } from '../../stores/app'
+import { toastError, toastOk } from '../../ui/feedback'
 
 const props = defineProps<{
   pageName: string
@@ -27,7 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'change'): void }>()
 
 const app = useAppStore()
-const thumbnails = ref<Record<string, string>>({})
+const thumbs = ref<Record<string, string>>({})
 
 const groups = computed(() => {
   const map = new Map<string, BlockDef[]>()
@@ -64,8 +65,7 @@ function setText(key: string, text: string) {
 
 function setNumber(key: string, text: string) {
   if (!props.entry.块) props.entry.块 = {}
-  // 数值块存数字（core 的 as_number 两种都认，但存数字更干净）
-  const trimmed = text.trim()
+  const trimmed = String(text ?? '').trim()
   if (!trimmed) {
     props.entry.块[key] = ''
   } else {
@@ -92,9 +92,9 @@ async function addImage(block: BlockDef) {
     const list = listOf(block.键)
     list.push(stored)
     setImages(block.键, list)
-    app.setStatus(`已把图片拷进页面目录：${stored}`, 'ok')
+    toastOk(`已把图片拷进页面目录：${stored}`)
   } catch (err) {
-    app.fail(err, '选图失败')
+    toastError(err, '选图失败')
   }
 }
 
@@ -105,29 +105,31 @@ function removeImage(block: BlockDef, stored: string) {
   )
 }
 
-/** 缩略图：走 core 的 `thumb`（96px，缓存到磁盘），只有 image 块才取。 */
+/** 缩略图：走 core 的 `thumb`（96px，缓存到磁盘）。 */
 async function loadThumbs() {
-  const paths: string[] = []
+  const stored: string[] = []
   for (const block of props.blocks) {
     if (block.类型 !== '图片') continue
-    for (const stored of listOf(block.键)) paths.push(stored)
+    stored.push(...listOf(block.键))
   }
-  if (paths.length === 0) return
-  const { resolveMedia } = await import('../../api/pages')
-  for (const stored of paths) {
-    if (thumbnails.value[stored]) continue
+  for (const item of stored) {
+    if (thumbs.value[item] !== undefined) continue
     try {
-      const absolute = await resolveMedia(stored)
+      const absolute = await resolveMedia(item)
       const bytes = await imageBytes(absolute)
-      thumbnails.value[stored] = URL.createObjectURL(new Blob([bytes]))
+      thumbs.value[item] = URL.createObjectURL(new Blob([bytes]))
     } catch (err) {
-      thumbnails.value[stored] = ''
-      app.setStatus(`缩略图读取失败：${errorText(err)}`, 'error')
+      thumbs.value[item] = ''
+      app.setStatus(`缩略图读取失败：${err}`, 'error')
     }
   }
 }
 
-watch(() => [props.entry.id, props.blocks.length], () => void loadThumbs(), { immediate: true })
+watch(
+  () => [props.entry.id, props.blocks.length],
+  () => void loadThumbs(),
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -144,63 +146,82 @@ watch(() => [props.entry.id, props.blocks.length], () => void loadThumbs(), { im
           <label class="label">
             <span>{{ block.显示名 || block.键 }}</span>
             <span v-if="block.必填" class="req">*</span>
-            <span v-if="block.单位" class="unit">{{ block.单位 }}</span>
+            <span v-if="block.单位" class="unit">（{{ block.单位 }}）</span>
+            <el-tooltip v-if="block.说明" :content="block.说明" placement="top">
+              <span class="q">?</span>
+            </el-tooltip>
           </label>
 
           <div v-if="block.类型 === '小标题'" class="sub-title">{{ textOf(block.键) || '（小标题）' }}</div>
 
-          <select
+          <el-select
             v-else-if="block.类型 === '下拉'"
-            :value="textOf(block.键)"
-            @change="setText(block.键, ($event.target as HTMLSelectElement).value)"
+            :model-value="textOf(block.键)"
+            clearable
+            filterable
+            placeholder="（未选）"
+            @update:model-value="setText(block.键, String($event ?? ''))"
           >
-            <option value="">（未选）</option>
-            <option v-for="option in block.选项" :key="option" :value="option">{{ option }}</option>
-          </select>
+            <el-option v-for="option in block.选项" :key="option" :label="option" :value="option" />
+          </el-select>
 
-          <textarea
+          <el-input
             v-else-if="block.类型 === '长文本'"
-            class="tall"
-            :value="textOf(block.键)"
-            spellcheck="false"
-            @input="setText(block.键, ($event.target as HTMLTextAreaElement).value)"
+            :model-value="textOf(block.键)"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 8 }"
+            @update:model-value="setText(block.键, String($event ?? ''))"
           />
 
-          <input
+          <el-input
             v-else-if="block.类型 === '数值'"
+            :model-value="textOf(block.键)"
             type="number"
-            :value="textOf(block.键)"
-            @input="setNumber(block.键, ($event.target as HTMLInputElement).value)"
+            @update:model-value="setNumber(block.键, String($event ?? ''))"
           />
 
-          <input
+          <el-date-picker
             v-else-if="block.类型 === '日期'"
+            :model-value="textOf(block.键)"
             type="date"
-            :value="textOf(block.键)"
-            @input="setText(block.键, ($event.target as HTMLInputElement).value)"
+            value-format="YYYY-MM-DD"
+            placeholder="选日期"
+            @update:model-value="setText(block.键, String($event ?? ''))"
           />
 
           <div v-else-if="block.类型 === '图片'" class="images">
             <div v-for="stored in listOf(block.键)" :key="stored" class="thumb">
-              <img v-if="thumbnails[stored]" :src="thumbnails[stored]" :alt="stored" />
+              <el-image
+                v-if="thumbs[stored]"
+                :src="thumbs[stored]"
+                :preview-src-list="[thumbs[stored]]"
+                fit="contain"
+                class="thumb-img"
+                preview-teleported
+              />
               <div v-else class="thumb-empty hint">无预览</div>
-              <button class="mini danger" title="从条目里去掉这张图（文件仍留在页面目录）" @click="removeImage(block, stored)">
+              <el-button
+                class="thumb-del"
+                size="small"
+                circle
+                type="danger"
+                text
+                title="从条目里去掉这张图（文件仍留在页面目录）"
+                @click="removeImage(block, stored)"
+              >
                 ×
-              </button>
-              <span class="thumb-name mono">{{ stored.split('/').pop() }}</span>
+              </el-button>
+              <span class="thumb-name mono" :title="stored">{{ stored.split('/').pop() }}</span>
             </div>
-            <button class="mini" @click="addImage(block)">＋ 选图</button>
+            <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
           </div>
 
-          <input
+          <el-input
             v-else
-            :value="textOf(block.键)"
-            spellcheck="false"
+            :model-value="textOf(block.键)"
             :placeholder="block.类型 === '链接' ? 'https://… 或本地路径' : ''"
-            @input="setText(block.键, ($event.target as HTMLInputElement).value)"
+            @update:model-value="setText(block.键, String($event ?? ''))"
           />
-
-          <div v-if="block.说明" class="hint">{{ block.说明 }}</div>
         </div>
       </div>
     </section>
@@ -236,7 +257,7 @@ watch(() => [props.entry.id, props.blocks.length], () => void loadThumbs(), { im
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 8px 14px;
 }
 
@@ -267,14 +288,23 @@ watch(() => [props.entry.id, props.blocks.length], () => void loadThumbs(), { im
   color: var(--hint-text);
 }
 
+.q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--hint-text);
+  font-size: 10px;
+  cursor: help;
+}
+
 .sub-title {
   font-size: 13px;
   font-weight: 600;
   padding: 2px 0;
-}
-
-textarea.tall {
-  min-height: 64px;
 }
 
 .images {
@@ -286,7 +316,7 @@ textarea.tall {
 
 .thumb {
   position: relative;
-  width: 96px;
+  width: 100px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -297,16 +327,15 @@ textarea.tall {
   background: var(--sheet-bg);
 }
 
-.thumb img {
-  width: 88px;
-  height: 88px;
-  object-fit: contain;
+.thumb-img {
+  width: 90px;
+  height: 90px;
   background: #fff;
 }
 
 .thumb-empty {
-  width: 88px;
-  height: 88px;
+  width: 90px;
+  height: 90px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -315,31 +344,22 @@ textarea.tall {
 .thumb-name {
   font-size: 9px;
   color: var(--muted);
-  max-width: 88px;
+  max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.thumb .mini {
+.thumb-del {
   position: absolute;
   top: -6px;
   right: -6px;
   width: 18px;
   height: 18px;
+  min-height: 18px;
   padding: 0;
   border-radius: 50%;
   background: var(--panel);
-}
-
-.mini {
-  font-size: 11px;
-  padding: 1px 8px;
-}
-
-.mini.danger {
-  color: var(--danger);
-  border-color: var(--card-duplicate);
 }
 
 .orphans {

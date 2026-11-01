@@ -474,6 +474,29 @@ pub fn export_page_json(page_name: String) -> CmdResult<String> {
     carre_core::export::export_json(&page, template.as_ref())
 }
 
+/// 只导出某一条（旧版条目右键菜单的「导出这一条…」）。
+#[tauri::command]
+pub fn export_single_entry(
+    page_name: String,
+    entry_id: String,
+    path: String,
+) -> CmdResult<usize> {
+    let page = page::load_page(&page_name)?;
+    let entry = page
+        .entry(&entry_id)
+        .cloned()
+        .ok_or_else(|| format!("这一页里没有条目 {entry_id}"))?;
+    let template = if page.template.trim().is_empty() {
+        None
+    } else {
+        template::load_template(&page.template).ok()
+    };
+    let text = carre_core::export::export_single_entry(&entry, template.as_ref())?;
+    std::fs::write(&path, &text).map_err(|e| context(&format!("写 {path} 失败"), e))?;
+    crate::log_info!("导出条目：{page_name} / {} → {path}", entry.title);
+    Ok(text.len())
+}
+
 /// 从文件导入一页数据（`carre-page` 格式），落盘后返回新页面名。
 #[tauri::command]
 pub fn import_page_file(path: String) -> CmdResult<String> {

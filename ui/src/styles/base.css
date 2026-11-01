@@ -1,8 +1,10 @@
-/* CarRe 设计令牌 + 基础样式。
+/* CarRe 设计令牌 + Element Plus 主题对齐。
  *
- * 颜色全部来自旧 gpui 版 theme.rs 的调色板（浅色一栏），深色主题按 DARK_MAP
- * 逐项给出 —— 迁移不换配色，用户换回来不用重新适应。
- * 禁止引入重型 UI 库（迁移文档 §1.1）：所有控件都是这里的原生 CSS。
+ * 颜色仍然来自旧 gpui 版 theme.rs 的调色板（浅色一栏 + DARK_MAP 的深色一栏），
+ * 只是现在把 Element Plus 的 CSS 变量指到同一套值上 —— 组件库接管控件外观，
+ * 配色还是 CarRe 本来的配色，用户不会觉得「换了个软件」。
+ *
+ * 表格（数据页）不走 Element Plus：那是 @virt-table/vanilla，见 DataTable.vue。
  */
 
 :root {
@@ -57,9 +59,9 @@
   /* 尺寸 */
   --radius: 6px;
   --radius-sm: 4px;
-  --titlebar-h: 34px;
-  --sidebar-w: 188px;
-  --sidebar-w-mini: 52px;
+  --titlebar-h: 36px;
+  --sidebar-w: 190px;
+  --sidebar-w-mini: 56px;
   --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: Consolas, 'Courier New', monospace;
 }
@@ -111,6 +113,77 @@
   --spec-attention: #b98ce0;
 }
 
+/* ---------- Element Plus 变量对齐 CarRe 配色 ---------- */
+
+:root {
+  --el-color-primary: #4a69bd;
+  --el-color-primary-light-3: #7d92d1;
+  --el-color-primary-light-5: #a3b3de;
+  --el-color-primary-light-7: #c8d2ec;
+  --el-color-primary-light-8: #dbe1f2;
+  --el-color-primary-light-9: #e8edf9;
+  --el-color-primary-dark-2: #3b58a5;
+  --el-color-success: #2e7d32;
+  --el-color-warning: #ef9a00;
+  --el-color-danger: #d93b30;
+  --el-color-error: #d93b30;
+  --el-color-info: #6b7280;
+
+  --el-text-color-primary: #1f2430;
+  --el-text-color-regular: #333a47;
+  --el-text-color-secondary: #6b7280;
+  --el-text-color-placeholder: #aab1bd;
+  --el-border-color: #d9dee5;
+  --el-border-color-light: #e3e7ec;
+  --el-border-color-lighter: #edf0f4;
+  --el-fill-color: #f5f6f8;
+  --el-fill-color-light: #fafbfc;
+  --el-fill-color-lighter: #fbfcfd;
+  --el-fill-color-blank: #ffffff;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f5f6f8;
+  --el-bg-color-overlay: #ffffff;
+
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 3px;
+  --el-font-size-base: 13px;
+  --el-font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --el-box-shadow-light: 0 2px 8px rgba(20, 22, 26, 0.08);
+  --el-box-shadow: 0 6px 20px rgba(20, 22, 26, 0.12);
+}
+
+:root[data-theme='dark'] {
+  --el-color-primary: #7f9be0;
+  --el-color-primary-light-3: #5f78b4;
+  --el-color-primary-light-5: #46598a;
+  --el-color-primary-light-7: #2f3d5f;
+  --el-color-primary-light-8: #283350;
+  --el-color-primary-light-9: #212a42;
+  --el-color-primary-dark-2: #9ab0e8;
+  --el-color-success: #6cc070;
+  --el-color-warning: #f2b544;
+  --el-color-danger: #ef6b68;
+  --el-color-error: #ef6b68;
+  --el-color-info: #9aa3b2;
+
+  --el-text-color-primary: #e6e9ef;
+  --el-text-color-regular: #d3d9e2;
+  --el-text-color-secondary: #9aa3b2;
+  --el-text-color-placeholder: #8b93a1;
+  --el-border-color: #3a4048;
+  --el-border-color-light: #2f353d;
+  --el-border-color-lighter: #2a2f37;
+  --el-fill-color: #24282f;
+  --el-fill-color-light: #1e2126;
+  --el-fill-color-lighter: #1a1d22;
+  --el-fill-color-blank: #1e2126;
+  --el-bg-color: #1e2126;
+  --el-bg-color-page: #14161a;
+  --el-bg-color-overlay: #24282f;
+  --el-box-shadow-light: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --el-box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -137,99 +210,13 @@ body {
 input,
 textarea,
 [contenteditable='true'],
-.selectable {
+.selectable,
+.el-input__inner,
+.el-textarea__inner {
   user-select: text;
 }
 
-/* ---------- 通用控件 ---------- */
-
-button {
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 4px 10px;
-  cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
-}
-
-button:hover:not(:disabled) {
-  background: var(--row-hover);
-}
-
-button:active:not(:disabled) {
-  background: var(--accent-soft);
-}
-
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-on-accent);
-}
-
-button.primary:hover:not(:disabled) {
-  background: var(--accent-deep);
-}
-
-button.danger {
-  color: var(--danger);
-  border-color: var(--card-duplicate);
-}
-
-button.ghost {
-  background: transparent;
-  border-color: transparent;
-}
-
-button.ghost:hover:not(:disabled) {
-  background: var(--row-hover);
-}
-
-input[type='text'],
-input[type='search'],
-input[type='number'],
-textarea,
-select {
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 4px 8px;
-  outline: none;
-  width: 100%;
-}
-
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--card-focus);
-}
-
-textarea {
-  resize: none;
-  line-height: 1.55;
-}
-
-label.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  /* 勾选框右边的说明不换行：否则「必填」这种两个字会被挤成竖排 */
-  white-space: nowrap;
-  flex: none;
-}
-
-/* ---------- 布局小工具 ---------- */
+/* ---------- 布局小工具（视图层共用） ---------- */
 
 .row {
   display: flex;
@@ -271,6 +258,7 @@ label.check {
   border-radius: var(--radius);
 }
 
+/* 每个视图顶部那条工具栏（组件库按钮 + 分隔线 + 右侧提示） */
 .toolbar {
   display: flex;
   align-items: center;
@@ -279,13 +267,24 @@ label.check {
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   flex: none;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
-.sep {
+.toolbar .sep {
   width: 1px;
   height: 18px;
   background: var(--border);
-  margin: 0 2px;
+  margin: 0 4px;
+  flex: none;
+}
+
+/* 视图根节点：竖向 flex，工具栏 + 自适应主体 */
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
 /* 滚动条：WebView 自带的太细太浅，统一一下（旧版是自绘，这里交给浏览器原生） */
@@ -309,4 +308,27 @@ label.check {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Element Plus 细节微调：桌面软件不需要那么大的留白 */
+.el-button {
+  font-weight: 400;
+}
+
+.el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-message-box {
+  max-width: 420px;
+}
+
+.el-dialog__body {
+  padding-top: 8px;
+}
+
+.el-table {
+  --el-table-border-color: var(--border);
+  --el-table-header-bg-color: var(--toolbar-bg);
+  --el-table-row-hover-bg-color: var(--row-hover);
 }

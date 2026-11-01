@@ -16,3 +16,5 @@
 .DS_Store
 Thumbs.db
 .codemap
+# 临时 git worktree（对照旧版源码用）
+.ref/

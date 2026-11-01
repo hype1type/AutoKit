@@ -4,9 +4,14 @@
  *
  * 界面只负责「摆」：拆行、查重、组记录、筛选、导出全在 Rust 侧
  * （迁移文档 §1 铁律 2）。这里调 command 拿卡片数据，画出来。
+ *
+ * 快捷键（与旧版 keys.rs 一致）：
+ *   Ctrl+Enter 解析 · Ctrl+S 导出 TXT · Ctrl+Shift+S 导出 CSV ·
+ *   Ctrl+A 全部标记（无焦点）· Ctrl+Z 撤销标记（无焦点）· Ctrl+I 收起输入栏
  */
-import { computed, onMounted, ref } from 'vue'
-import { open, save } from '@tauri-apps/plugin-dialog'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { Delete, Download, Refresh, Upload } from '@element-plus/icons-vue'
 
 import {
   clearMarks,
@@ -29,7 +34,10 @@ import {
   type RecordRow
 } from '../api/parser'
 import { useAppStore } from '../stores/app'
+import { confirmAction, toast, toastError, toastOk } from '../ui/feedback'
+import { useHotkeys } from '../ui/hotkeys'
 import FieldPanel from '../components/parser/FieldPanel.vue'
+import HistoryPanel from '../components/parser/HistoryPanel.vue'
 
 const app = useAppStore()
 
@@ -41,7 +49,9 @@ const keyword = ref('')
 const busy = ref(false)
 const config = ref<ParserConfig | null>(null)
 const showFields = ref(false)
+const showHistory = ref(false)
 const inputWidth = ref(app.parserInputWidth || 420)
+const focusedIndex = ref(-1)
 
 const FILTERS: { id: RecordFilter; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -55,7 +65,11 @@ const FILTERS: { id: RecordFilter; label: string }[] = [
 /** 条目太多时切「极速文本模式」（旧版阈值 800，这里照搬）。 */
 const FAST_LIMIT = 800
 const fastMode = computed(() => records.value.length > FAST_LIMIT)
-const fastText = computed(() => records.value.map((r) => r.plain).join('') + '\n' + (batch.value?.summary ?? ''))
+const fastText = computed(
+  () => records.value.map((r) => r.plain).join('') + '\n' + (batch.value?.summary ?? '')
+)
+const markedCount = computed(() => records.value.filter((r) => r.batchMarked).length)
+const inputVisible = computed(() => app.inputPaneVisible)
 
 let searchTimer = 0
 
@@ -63,7 +77,7 @@ async function loadConfig() {
   try {
     config.value = await parserConfig()
   } catch (err) {
-    app.fail(err, '读取解析设置失败')
+    toastError(err, '读取解析设置失败')
   }
 }
 
@@ -71,7 +85,7 @@ async function runParse() {
   if (busy.value) return
   const text = input.value.trim()
   if (!text) {
-    app.setStatus('请输入至少一个编号', 'error')
+    toast('请输入至少一个编号', 'error')
     return
   }
   busy.value = true
@@ -79,10 +93,10 @@ async function runParse() {
     const result = await parseCodes(input.value)
     batch.value = result
     records.value = result.records
-    app.setStatus(result.summary, result.fail > 0 ? 'error' : 'ok')
+    toast(result.summary, result.fail > 0 ? 'error' : 'ok')
     await refreshFiltered()
   } catch (err) {
-    app.fail(err, '解析失败')
+    toastError(err, '解析失败')
   } finally {
     busy.value = false
   }
@@ -91,13 +105,13 @@ async function runParse() {
 async function refreshFiltered() {
   try {
     records.value = await filterRecords(filter.value, keyword.value.trim())
+    focusedIndex.value = -1
   } catch (err) {
-    app.fail(err, '筛选失败')
+    toastError(err, '筛选失败')
   }
 }
 
-function switchFilter(id: RecordFilter) {
-  filter.value = id
+function switchFilter() {
   void refreshFiltered()
 }
 
@@ -108,16 +122,16 @@ function onSearch() {
 
 async function toggleMark(record: RecordRow) {
   if (record.kind === 'error') {
-    app.setStatus('错误记录不能标记为已录入', 'error')
+    toast('错误记录不能标记为已录入', 'error')
     return
   }
+  const next = !record.batchMarked
   try {
-    await setMarked([record.code], !record.batchMarked)
-    // 重新解析一次让「重复 / 历史」结论跟着标记走（与旧版一致：只重画，不重算）
-    records.value = await filterRecords(filter.value, keyword.value.trim())
-    markLocal(record.code, !record.batchMarked)
+    await setMarked([record.code], next)
+    markLocal(record.code, next)
+    app.setStatus(next ? `已标记「${record.code}」为已录入` : `已取消「${record.code}」的标记`, 'ok')
   } catch (err) {
-    app.fail(err, '标记失败')
+    toastError(err, '标记失败')
   }
 }
 
@@ -133,15 +147,15 @@ function markLocal(code: string, marked: boolean) {
 async function markAll() {
   const codes = records.value.filter((r) => r.kind !== 'error' && !r.batchMarked).map((r) => r.code)
   if (codes.length === 0) {
-    app.setStatus('没有需要标记的记录')
+    toast('没有需要标记的记录')
     return
   }
   try {
     await setMarked(codes, true)
     for (const code of codes) markLocal(code, true)
-    app.setStatus(`本批已标记 ${codes.length} 条为已录入`, 'ok')
+    toastOk(`本批已标记 ${codes.length} 条为已录入`)
   } catch (err) {
-    app.fail(err, '标记失败')
+    toastError(err, '标记失败')
   }
 }
 
@@ -149,7 +163,7 @@ async function doUndo() {
   try {
     const label = await undoMarks()
     if (!label) {
-      app.setStatus('没有可撤销的操作')
+      toast('没有可撤销的操作')
       return
     }
     const marked = new Set(await markedCodes())
@@ -157,23 +171,28 @@ async function doUndo() {
       record.batchMarked = marked.has(record.code)
       record.historyMarked = marked.has(record.code)
     }
-    app.setStatus(`已撤销：${label}`, 'ok')
+    toastOk(`已撤销：${label}`)
   } catch (err) {
-    app.fail(err, '撤销失败')
+    toastError(err, '撤销失败')
   }
 }
 
 async function doClearMarks() {
-  if (!window.confirm('确定要清除全部录入标记吗？（可以用「撤销」恢复）')) return
+  const ok = await confirmAction('清除全部录入标记？\n（可以用「撤销」恢复）', {
+    title: '清除标记',
+    danger: true,
+    confirmText: '清除'
+  })
+  if (!ok) return
   try {
     await clearMarks()
     for (const record of records.value) {
       record.batchMarked = false
       record.historyMarked = false
     }
-    app.setStatus('已清除全部录入标记', 'ok')
+    toastOk('已清除全部录入标记')
   } catch (err) {
-    app.fail(err, '清除标记失败')
+    toastError(err, '清除标记失败')
   }
 }
 
@@ -186,12 +205,12 @@ async function doClear() {
   } catch {
     /* 清空失败不重要：界面已经空了 */
   }
-  app.setStatus('已清空')
+  toast('已清空')
 }
 
 async function doImport() {
   try {
-    const picked = await open({
+    const picked = await openDialog({
       multiple: false,
       filters: [
         { name: '表格文件', extensions: ['csv', 'xlsx', 'xlsm', 'xls'] },
@@ -202,16 +221,18 @@ async function doImport() {
     const entries = await importEntries(picked)
     const text = entries.map((e) => (e.remark ? `${e.code} ${e.remark}` : e.code)).join('\n') + '\n'
     if (input.value.trim()) {
-      const replace = window.confirm(
-        `共读取到 ${entries.length} 条编号。\n\n确定 = 替换当前输入；取消 = 追加到现有输入之后`
+      const replace = await confirmAction(
+        `共读取到 ${entries.length} 条编号。\n\n确定 = 替换当前输入；取消 = 追加到现有输入之后`,
+        { title: '导入方式', confirmText: '替换' }
       )
       input.value = replace ? text : input.value.replace(/\n*$/, '\n') + text
     } else {
       input.value = text
     }
-    app.setStatus(`已导入 ${entries.length} 条编号`, 'ok')
+    if (!app.inputPaneVisible) await app.toggleInputPane()
+    toastOk(`已导入 ${entries.length} 条编号`)
   } catch (err) {
-    app.fail(err, '导入失败')
+    toastError(err, '导入失败')
   }
 }
 
@@ -219,26 +240,32 @@ async function doExportText() {
   try {
     const content = await exportText(filter.value, keyword.value.trim())
     if (!content.trim()) {
-      app.setStatus('没有可导出的结果', 'error')
+      toast('没有可导出的结果', 'error')
       return
     }
-    const path = await save({ defaultPath: '解析结果.txt', filters: [{ name: '文本文件', extensions: ['txt'] }] })
+    const path = await saveDialog({
+      defaultPath: '解析结果.txt',
+      filters: [{ name: '文本文件', extensions: ['txt'] }]
+    })
     if (!path) return
     const count = await exportTextFile(path, filter.value, keyword.value.trim())
-    app.setStatus(`已导出 TXT（${count} 条）：${path}`, 'ok')
+    toastOk(`已导出 TXT（${count} 条）：${path}`)
   } catch (err) {
-    app.fail(err, '导出失败')
+    toastError(err, '导出失败')
   }
 }
 
 async function doExportCsv() {
   try {
-    const path = await save({ defaultPath: '解析结果.csv', filters: [{ name: 'CSV 文件', extensions: ['csv'] }] })
+    const path = await saveDialog({
+      defaultPath: '解析结果.csv',
+      filters: [{ name: 'CSV 文件', extensions: ['csv'] }]
+    })
     if (!path) return
     const count = await exportCsv(path, filter.value, keyword.value.trim())
-    app.setStatus(`已导出 CSV（${count} 条）：${path}`, 'ok')
+    toastOk(`已导出 CSV（${count} 条）：${path}`)
   } catch (err) {
-    app.fail(err, '导出失败')
+    toastError(err, '导出失败')
   }
 }
 
@@ -246,13 +273,13 @@ async function doCopy() {
   try {
     const content = await exportText(filter.value, keyword.value.trim())
     if (!content.trim()) {
-      app.setStatus('没有可复制的结果', 'error')
+      toast('没有可复制的结果', 'error')
       return
     }
     await navigator.clipboard.writeText(content.trim())
-    app.setStatus('已复制解析结果', 'ok')
+    toastOk('已复制解析结果')
   } catch (err) {
-    app.fail(err, '复制失败')
+    toastError(err, '复制失败')
   }
 }
 
@@ -266,10 +293,25 @@ async function onSaveFields(payload: {
     await saveParserConfig(payload)
     showFields.value = false
     await loadConfig()
-    app.setStatus('输出字段已保存（下次解析生效）', 'ok')
+    toastOk('输出字段已保存（下次解析生效）')
   } catch (err) {
-    app.fail(err, '保存设置失败')
+    toastError(err, '保存设置失败')
   }
+}
+
+/** 结果卡片上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。 */
+function moveFocus(delta: number) {
+  if (records.value.length === 0) return
+  focusedIndex.value = Math.min(Math.max(0, focusedIndex.value + delta), records.value.length - 1)
+  document
+    .querySelector(`.card[data-index="${focusedIndex.value}"]`)
+    ?.scrollIntoView({ block: 'nearest' })
+}
+
+function focusSearchInput() {
+  const el = document.querySelector<HTMLInputElement>('.result-search input')
+  el?.focus()
+  el?.select()
 }
 
 function startDrag(event: MouseEvent) {
@@ -279,12 +321,35 @@ function startDrag(event: MouseEvent) {
     inputWidth.value = Math.min(900, Math.max(240, startWidth + (e.clientX - startX)))
   }
   const up = () => {
+    void app.persistInputWidth(inputWidth.value)
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', up)
   }
   window.addEventListener('mousemove', move)
   window.addEventListener('mouseup', up)
 }
+
+useHotkeys(() => [
+  { key: 'enter', ctrl: true, inEditable: true, handler: () => void runParse() },
+  { key: 's', ctrl: true, inEditable: true, handler: () => void doExportText() },
+  { key: 's', ctrl: true, shift: true, inEditable: true, handler: () => void doExportCsv() },
+  { key: 'a', ctrl: true, inEditable: true, handler: () => void markAll() },
+  { key: 'z', ctrl: true, inEditable: true, handler: () => void doUndo() },
+  { key: 'i', ctrl: true, inEditable: true, handler: () => void app.toggleInputPane() },
+  { key: 'c', ctrl: true, inEditable: true, handler: () => undefined },
+  { key: 'arrowdown', handler: () => moveFocus(1) },
+  { key: 'arrowup', handler: () => moveFocus(-1) },
+  { key: 'f', ctrl: true, handler: () => focusSearchInput() },
+  {
+    key: 'space',
+    handler: () => {
+      const record = records.value[focusedIndex.value]
+      if (record) void toggleMark(record)
+    }
+  }
+])
+
+watch(keyword, onSearch)
 
 onMounted(async () => {
   await loadConfig()
@@ -298,71 +363,93 @@ onMounted(async () => {
     /* 首次启动没有上一批，正常 */
   }
 })
+
+onBeforeUnmount(() => window.clearTimeout(searchTimer))
 </script>
 
 <template>
   <div class="view">
-    <div class="toolbar wrap">
-      <button class="primary" :disabled="busy" @click="runParse">解析</button>
-      <button @click="doClear">清空</button>
-      <button @click="doImport">导入清单</button>
+    <div class="toolbar">
+      <el-button type="primary" :loading="busy" @click="runParse">解析</el-button>
+      <el-button @click="doClear">清空</el-button>
+      <el-button :icon="Upload" @click="doImport">导入清单</el-button>
       <span class="sep" />
-      <button @click="showFields = true">输出字段</button>
+      <el-button @click="showFields = true">输出字段</el-button>
+      <el-button @click="showHistory = true">历史库</el-button>
+      <el-button :icon="Refresh" @click="app.toggleInputPane()">
+        {{ inputVisible ? '收起输入栏' : '展开输入栏' }}
+      </el-button>
       <span class="sep" />
-      <button :disabled="records.length === 0" @click="doExportText">导出 TXT</button>
-      <button :disabled="records.length === 0" @click="doExportCsv">导出 CSV</button>
-      <button :disabled="records.length === 0" @click="doCopy">复制</button>
+      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportText">
+        导出 TXT
+      </el-button>
+      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportCsv">
+        导出 CSV
+      </el-button>
+      <el-button :disabled="records.length === 0" @click="doCopy">复制</el-button>
       <span class="sep" />
-      <button :disabled="records.length === 0" @click="markAll">全部标记</button>
-      <button @click="doUndo">撤销</button>
-      <button :disabled="records.length === 0" @click="doClearMarks">清除标记</button>
+      <el-button :disabled="records.length === 0" @click="markAll">全部标记</el-button>
+      <el-button :disabled="records.length === 0" @click="doUndo">撤销</el-button>
+      <el-button :icon="Delete" :disabled="records.length === 0" @click="doClearMarks">
+        清除标记
+      </el-button>
       <span class="fill" />
-      <span v-if="config" class="hint">
-        查重 {{ config.enableDupCheck ? '开' : '关' }} · 自动记历史 {{ config.autoAddHistory ? '开' : '关' }}
+      <span class="hint">
+        查重 {{ config?.enableDupCheck ? '开' : '关' }} · 自动记历史
+        {{ config?.autoAddHistory ? '开' : '关' }} · 已录入 {{ markedCount }}
       </span>
     </div>
 
     <div class="body">
-      <div class="input-pane" :style="{ width: `${inputWidth}px` }">
+      <div v-show="inputVisible" class="input-pane" :style="{ width: `${inputWidth}px` }">
         <div class="pane-head">
           <span>输入编号（一行一条，行内空格后是备注）</span>
+          <span class="fill" />
+          <span class="hint">Ctrl+Enter 解析</span>
         </div>
-        <textarea
+        <el-input
           v-model="input"
-          class="input"
+          type="textarea"
+          class="input mono"
+          resize="none"
           spellcheck="false"
           placeholder="Q32012T13F61&#10;Q150B0650 备注写在这里&#10;Q614B14"
-          @keydown.ctrl.enter.prevent="runParse"
         />
       </div>
-      <div class="splitter" @mousedown.prevent="startDrag" />
+      <div v-show="inputVisible" class="splitter" @mousedown.prevent="startDrag" />
+
       <div class="result-pane">
         <div class="result-head">
-          <div class="chips">
-            <button
-              v-for="item in FILTERS"
-              :key="item.id"
-              class="chip"
-              :class="{ on: filter === item.id }"
-              @click="switchFilter(item.id)"
-            >
+          <el-radio-group v-model="filter" size="small" @change="switchFilter">
+            <el-radio-button v-for="item in FILTERS" :key="item.id" :value="item.id">
               {{ item.label }}
-            </button>
-          </div>
-          <input v-model="keyword" type="search" class="search" placeholder="在结果里搜" @input="onSearch" />
+            </el-radio-button>
+          </el-radio-group>
+          <el-input
+            v-model="keyword"
+            class="result-search"
+            size="small"
+            placeholder="在结果里搜"
+            clearable
+          />
           <span class="fill" />
-          <span class="hint">{{ batch?.summary || '还没有解析结果' }}</span>
+          <span class="hint ellipsis">{{ batch?.summary || '还没有解析结果' }}</span>
         </div>
+
         <div class="result-body">
-          <pre v-if="fastMode" class="fast selectable">{{ fastText }}</pre>
+          <pre v-if="fastMode" class="fast mono selectable">{{ fastText }}</pre>
           <div v-else class="cards scroll">
             <article
-              v-for="record in records"
+              v-for="(record, index) in records"
               :key="record.index"
               class="card"
-              :class="[record.kind, { marked: record.batchMarked || record.historyMarked }]"
-              @click="toggleMark(record)"
+              :class="[
+                record.kind,
+                { marked: record.batchMarked || record.historyMarked, focus: index === focusedIndex }
+              ]"
+              :data-index="index"
               :title="record.batchMarked ? '点一下取消「已录入」' : '点一下标记为「已录入」'"
+              @click="toggleMark(record)"
             >
               <header>
                 <span class="idx">{{ record.index }}</span>
@@ -378,9 +465,11 @@ onMounted(async () => {
                 </div>
               </div>
             </article>
-            <div v-if="records.length === 0" class="empty hint">
-              {{ batch ? '当前筛选下没有记录' : '把编号粘到左边，点「解析」（Ctrl+Enter）' }}
-            </div>
+            <el-empty
+              v-if="records.length === 0"
+              :description="batch ? '当前筛选下没有记录' : '把编号粘到左边，点「解析」（Ctrl+Enter）'"
+              :image-size="70"
+            />
           </div>
         </div>
       </div>
@@ -392,22 +481,11 @@ onMounted(async () => {
       @close="showFields = false"
       @save="onSaveFields"
     />
+    <HistoryPanel v-model="showHistory" @updated="loadConfig()" />
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
-.toolbar.wrap {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
 .body {
   flex: 1;
   display: flex;
@@ -418,14 +496,17 @@ onMounted(async () => {
   flex: none;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  min-width: 240px;
   background: var(--panel);
   border-right: 1px solid var(--border);
 }
 
 .pane-head {
   flex: none;
-  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
   font-size: 11px;
   color: var(--muted);
   border-bottom: 1px solid var(--border);
@@ -434,11 +515,18 @@ onMounted(async () => {
 
 .input {
   flex: 1;
+  min-height: 0;
+}
+
+.input :deep(.el-textarea__inner) {
+  height: 100%;
   border: none;
   border-radius: 0;
+  box-shadow: none;
   padding: 8px 10px;
   font-family: var(--font-mono);
   font-size: 13px;
+  line-height: 1.6;
   resize: none;
   background: var(--panel);
 }
@@ -470,39 +558,26 @@ onMounted(async () => {
   border-bottom: 1px solid var(--border);
 }
 
-/* 汇总那句话不能被挤成竖排：最多占一半宽，超了省略 */
-.result-head .hint {
+.result-search {
+  width: 190px;
+  flex: none;
+}
+
+/* 筛选按钮不许换行（挤成两行会顶掉结果区的第一行） */
+.result-head :deep(.el-radio-group) {
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.result-head :deep(.el-radio-button__inner) {
+  padding: 4px 9px;
+}
+
+.ellipsis {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 46%;
-}
-
-.chips {
-  display: flex;
-  gap: 4px;
-  flex: none;
-}
-
-.chip {
-  font-size: 11px;
-  padding: 2px 9px;
-  border-radius: 10px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  flex: none;
-  white-space: nowrap;
-}
-
-.chip.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-deep);
-}
-
-.search {
-  width: 180px;
+  max-width: 45%;
 }
 
 .result-body {
@@ -540,21 +615,26 @@ onMounted(async () => {
   cursor: pointer;
 }
 
+.card:hover {
+  box-shadow: var(--el-box-shadow-light);
+}
+
+.card.focus {
+  outline: 1px solid var(--card-focus);
+}
+
 .card.dup {
   border-color: var(--card-duplicate);
-  border-left-color: var(--card-duplicate);
   background: var(--card-bg-duplicate);
 }
 
 .card.warn {
   border-color: var(--card-warn);
-  border-left-color: var(--card-warn);
   background: var(--card-bg-warn);
 }
 
 .card.error {
   border-color: var(--card-error);
-  border-left-color: var(--card-error);
   background: var(--card-bg-error);
   cursor: default;
 }
@@ -640,14 +720,5 @@ header {
 .value {
   flex: 1;
   word-break: break-all;
-}
-
-.empty {
-  margin: auto;
-  padding: 30px;
-}
-
-.fill {
-  flex: 1;
 }
 </style>

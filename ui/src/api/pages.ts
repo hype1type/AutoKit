@@ -202,6 +202,8 @@ export const exportPageMarkdownFile = (page_name: string, path: string) =>
   call<number>('export_page_markdown_file', { page_name, path })
 export const exportPageJsonFile = (page_name: string, path: string) =>
   call<number>('export_page_json_file', { page_name, path })
+export const exportSingleEntry = (page_name: string, entry_id: string, path: string) =>
+  call<number>('export_single_entry', { page_name, entry_id, path })
 export const importPageFile = (path: string) => call<string>('import_page_file', { path })
 export const importMedia = (page_name: string, source: string) =>
   call<string>('import_media', { page_name, source })

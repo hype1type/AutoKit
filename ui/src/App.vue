@@ -1,13 +1,56 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+/**
+ * 应用外壳：标题栏 + 侧栏 + 当前工具页 + 状态栏。
+ *
+ * 这里挂**外壳级快捷键**（旧版 state/keys.rs 的第一层）：
+ *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 全库搜索。
+ * 各工具自己的快捷键在各自视图里用 `useHotkeys` 注册。
+ */
+import { computed, onMounted, ref } from 'vue'
 
+import FindDialog from './components/FindDialog.vue'
+import HelpDialog from './components/HelpDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
+import { useHotkeys } from './ui/hotkeys'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
 const current = computed(() => findTool(app.activeTool) ?? null)
+const showHelp = ref(false)
+const showFind = ref(false)
+
+useHotkeys(() => [
+  {
+    key: 't',
+    ctrl: true,
+    inEditable: true,
+    handler: () => void app.toggleTopmost()
+  },
+  {
+    key: 'comma',
+    ctrl: true,
+    inEditable: true,
+    handler: () => app.setTool('settings')
+  },
+  {
+    key: 'f1',
+    inEditable: true,
+    handler: () => {
+      showHelp.value = !showHelp.value
+    }
+  },
+  {
+    key: 'f',
+    ctrl: true,
+    shift: true,
+    inEditable: true,
+    handler: () => {
+      showFind.value = !showFind.value
+    }
+  }
+])
 
 onMounted(() => void app.boot())
 </script>
@@ -24,14 +67,20 @@ onMounted(() => void app.boot())
           :key="app.activeTool"
           v-bind="current.props ?? {}"
         />
-        <div v-else class="empty">这个工具还没实现</div>
+        <el-empty v-else description="这个工具还没实现" />
       </main>
     </div>
     <footer class="statusbar" :class="app.statusKind">
-      <span class="text">{{ app.status }}</span>
+      <span class="text" :title="app.status">{{ app.status }}</span>
       <span class="fill" />
-      <span v-if="app.info" class="hint mono">{{ app.info.dataDir }}</span>
+      <span class="tip">F1 快捷键</span>
+      <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
+        {{ app.info.dataDir }}
+      </span>
     </footer>
+
+    <HelpDialog v-model="showHelp" />
+    <FindDialog v-model="showFind" />
   </div>
 </template>
 
@@ -56,19 +105,15 @@ onMounted(() => void app.boot())
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.empty {
-  margin: auto;
-  color: var(--muted);
+  background: var(--panel);
 }
 
 .statusbar {
-  height: 24px;
+  height: 26px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 0 10px;
   font-size: 11px;
   color: var(--muted);
@@ -84,13 +129,22 @@ onMounted(() => void app.boot())
   color: var(--danger);
 }
 
-.fill {
-  flex: 1;
-}
-
 .text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  max-width: 70%;
+}
+
+.tip {
+  color: var(--hint-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 45%;
+}
+
+.fill {
+  flex: 1;
 }
 </style>

@@ -163,10 +163,14 @@ pub fn attach_file(state: &AppState, code: &str, slot: &str, path: &str) -> CmdR
         return Err(invalid(&format!("文件不存在：{path}")));
     }
     check_slot(slot)?;
-    let result = specs::attach_image(code, slot, &source, None, None, None, None)?;
+    // 改之前先备份、改之后落一条历史：Ctrl+Z 撤销图片操作的依据
+    let pending = crate::commands::image_history::begin(code, slot);
+    let result = specs::attach_image(code, slot, &source, None, None, None, None);
+    crate::commands::image_history::end(code, slot, "挂图", &source.display().to_string(), pending);
     state.reload_specs();
+    let attached = result?;
     crate::log_info!("挂图：{code} · {slot} ← {}", source.display());
-    Ok(result.name)
+    Ok(attached.name)
 }
 
 /// 把一段内存里的图（剪贴板粘贴）存成临时文件再挂上去。
@@ -206,7 +210,9 @@ pub fn attach_data(
         chrono::Local::now().format("%H%M%S%3f")
     ));
     std::fs::write(&temp, &bytes).map_err(|e| context("写临时图片失败", e))?;
+    let pending = crate::commands::image_history::begin(code, slot);
     let result = specs::attach_image(code, slot, &temp, file_name, None, None, None);
+    crate::commands::image_history::end(code, slot, "粘贴挂图", "剪贴板", pending);
     let _ = std::fs::remove_file(&temp);
     let attached = result?;
     state.reload_specs();
@@ -234,7 +240,10 @@ pub fn detach_image(
 
 pub fn detach(state: &AppState, code: &str, slot: &str) -> CmdResult<Option<String>> {
     check_slot(slot)?;
-    let moved = specs::detach_image(code, slot)?;
+    let pending = crate::commands::image_history::begin(code, slot);
+    let moved = specs::detach_image(code, slot);
+    crate::commands::image_history::end(code, slot, "移除", "摘图", pending);
+    let moved = moved?;
     state.reload_specs();
     if let Some(path) = &moved {
         crate::log_info!("摘图：{code} · {slot} → {}", path.display());
@@ -339,6 +348,7 @@ pub fn crop(
     let detail_note = note.map(|n| n.to_string()).unwrap_or_else(|| {
         format!("裁剪（{w}×{h} · 来自 {}）", from.display())
     });
+    let pending = crate::commands::image_history::begin(code, slot);
     let result = specs::attach_image(
         code,
         slot,
@@ -348,6 +358,7 @@ pub fn crop(
         Some(&detail_note),
         None,
     );
+    crate::commands::image_history::end(code, slot, "裁剪", &detail_note, pending);
     let _ = std::fs::remove_file(&temp);
     let attached = result?;
     state.reload_specs();

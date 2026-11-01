@@ -6,11 +6,12 @@
  * 备份/还原、孤儿清理、日志读取全部走 command（§4 数据目录兼容）。
  */
 import { computed, onMounted, ref } from 'vue'
+import { Delete, FolderOpened, Refresh } from '@element-plus/icons-vue'
 
 import {
-  makeBackup,
   licenseStatus,
   listBackups,
+  makeBackup,
   openDir,
   pathsView,
   recentLogs,
@@ -25,9 +26,16 @@ import {
   type PathsView
 } from '../api/maintenance'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
-import { imageTrash, purgeTrashedImage, restoreTrashedImage, thumbBytes, type TrashRow } from '../api/image'
-import { errorText } from '../api/ipc'
+import {
+  imageTrash,
+  purgeTrashedImage,
+  restoreTrashedImage,
+  thumbBytes,
+  type TrashRow
+} from '../api/image'
+import { imageHistoryUsage } from '../api/imageHistory'
 import { useAppStore } from '../stores/app'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
 
 const app = useAppStore()
 
@@ -39,6 +47,7 @@ const thumbs = ref<Record<string, string>>({})
 const paths = ref<PathsView | null>(null)
 const license = ref<LicenseView | null>(null)
 const licenseInput = ref('')
+const historyUsage = ref('')
 const busy = ref(false)
 const tab = ref<'ui' | 'data' | 'clean' | 'about'>('ui')
 
@@ -51,8 +60,9 @@ async function reload() {
     paths.value = await pathsView()
     license.value = await licenseStatus()
     licenseInput.value = license.value.code
+    historyUsage.value = await imageHistoryUsage().catch(() => '')
   } catch (err) {
-    app.fail(err, '读取设置失败')
+    toastError(err, '读取设置失败')
   }
 }
 
@@ -63,7 +73,7 @@ async function reloadBackups() {
 async function reloadTrash() {
   trash.value = await imageTrash().catch(() => [])
   for (const item of trash.value) {
-    if (thumbs.value[item.file]) continue
+    if (thumbs.value[item.file] !== undefined) continue
     try {
       const bytes = await thumbBytes(item.path)
       thumbs.value[item.file] = URL.createObjectURL(new Blob([bytes]))
@@ -73,68 +83,63 @@ async function reloadTrash() {
   }
 }
 
-// ---- 界面 ----
-
 async function updateUi(patch: Record<string, unknown>) {
   try {
     const next = await saveUi(patch)
     if (settings.value) settings.value.ui = next
-    app.dark = next.themeDark
-    document.documentElement.dataset.theme = next.themeDark ? 'dark' : ''
-    app.setStatus('设置已保存', 'ok')
+    app.applyTheme(next.themeDark)
+    toastOk('设置已保存')
   } catch (err) {
-    app.fail(err, '保存设置失败')
+    toastError(err, '保存设置失败')
   }
-}
-
-async function toggleTopmost(event: Event) {
-  const checked = (event.target as HTMLInputElement).checked
-  await updateUi({ windowTopmost: checked })
-  app.topmost = checked
 }
 
 async function doResetUi() {
-  if (!window.confirm('把界面设置恢复成默认？（输出字段与历史库不动）')) return
+  const ok = await confirmAction('把界面设置恢复成默认？（输出字段与历史库不动）', {
+    title: '恢复默认',
+    confirmText: '恢复'
+  })
+  if (!ok) return
   try {
     await resetUi()
     await reload()
-    app.setStatus('界面设置已恢复默认', 'ok')
+    toastOk('界面设置已恢复默认')
   } catch (err) {
-    app.fail(err, '恢复默认失败')
+    toastError(err, '恢复默认失败')
   }
 }
-
-// ---- 备份 ----
 
 async function doBackup() {
   busy.value = true
   try {
     const row = await makeBackup('手动')
     await reloadBackups()
-    app.setStatus(`备份完成：${row.name}（${row.summary}）`, 'ok')
+    toastOk(`备份完成：${row.name}（${row.summary}）`)
   } catch (err) {
-    app.fail(err, '备份失败')
+    toastError(err, '备份失败')
   } finally {
     busy.value = false
   }
 }
 
 async function doRestore(row: BackupRow) {
-  if (!window.confirm(`还原备份「${row.name}」？\n\n当前的数据会被备份内容覆盖（建议先做一次新备份）。`)) return
+  const ok = await confirmAction(
+    `还原备份「${row.name}」？\n\n当前的数据会被备份内容覆盖（建议先做一次新备份）。`,
+    { title: '还原备份', danger: true, confirmText: '还原' }
+  )
+  if (!ok) return
   busy.value = true
   try {
     const result = await restoreBackup(row.name)
     await reload()
-    await reloadBackups()
-    app.setStatus(`已还原 ${result.files} 个文件 → ${result.dir}`, 'ok')
+    await app.loadPageTools()
+    toastOk(`已还原 ${result.files} 个文件 → ${result.dir}`)
   } catch (err) {
-    app.fail(err, '还原失败')
+    toastError(err, '还原失败')
   } finally {
     busy.value = false
   }
 }
-
-// ---- 清理 ----
 
 async function doScanOrphans() {
   busy.value = true
@@ -142,7 +147,7 @@ async function doScanOrphans() {
     orphans.value = await scanOrphans()
     app.setStatus(`扫到 ${orphans.value.length} 个没人用的图片文件`)
   } catch (err) {
-    app.fail(err, '扫描失败')
+    toastError(err, '扫描失败')
   } finally {
     busy.value = false
   }
@@ -152,21 +157,26 @@ async function doTrashOrphan(row: OrphanRow) {
   try {
     await trashOrphan(row.path)
     orphans.value = orphans.value.filter((item) => item.path !== row.path)
-    app.setStatus(`已移入回收站：${row.rel}`, 'ok')
+    toastOk(`已移入回收站：${row.rel}`)
   } catch (err) {
-    app.fail(err, '移入回收站失败')
+    toastError(err, '移入回收站失败')
   }
 }
 
 async function doTrashAll() {
-  if (!window.confirm(`把 ${orphans.value.length} 个孤儿图片全部移入回收站？`)) return
+  const ok = await confirmAction(`把 ${orphans.value.length} 个孤儿图片全部移入回收站？`, {
+    title: '清理孤儿图片',
+    danger: true,
+    confirmText: '全部移入'
+  })
+  if (!ok) return
   busy.value = true
   try {
     const [count, bytes] = await trashAllOrphans()
     orphans.value = []
-    app.setStatus(`已移入回收站 ${count} 个文件（${(bytes / 1024 / 1024).toFixed(1)} MB）`, 'ok')
+    toastOk(`已移入回收站 ${count} 个文件（${(bytes / 1024 / 1024).toFixed(1)} MB）`)
   } catch (err) {
-    app.fail(err, '清理失败')
+    toastError(err, '清理失败')
   } finally {
     busy.value = false
   }
@@ -176,32 +186,35 @@ async function doRestoreImage(row: TrashRow) {
   try {
     await restoreTrashedImage(row.file)
     await reloadTrash()
-    app.setStatus(`已挂回：${row.code} · ${row.slot}`, 'ok')
+    toastOk(`已挂回：${row.code} · ${row.slot}`)
   } catch (err) {
-    app.fail(err, '挂回失败')
+    toastError(err, '挂回失败')
   }
 }
 
 async function doPurgeImage(row: TrashRow) {
-  if (!window.confirm(`彻底删除「${row.original}」？不可恢复。`)) return
+  const ok = await confirmAction(`彻底删除「${row.original}」？不可恢复。`, {
+    title: '彻底删除',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
   try {
     await purgeTrashedImage(row.file)
     await reloadTrash()
-    app.setStatus('已彻底删除', 'ok')
+    toastOk('已彻底删除')
   } catch (err) {
-    app.fail(err, '删除失败')
+    toastError(err, '删除失败')
   }
 }
-
-// ---- 日志 / 注册 ----
 
 async function copyLogs() {
   try {
     const text = await recentLogs(150)
     await navigator.clipboard.writeText(text || '（没有日志）')
-    app.setStatus('已复制最近日志到剪贴板', 'ok')
+    toastOk('已复制最近日志到剪贴板')
   } catch (err) {
-    app.fail(err, '复制日志失败')
+    toastError(err, '复制日志失败')
   }
 }
 
@@ -210,7 +223,7 @@ async function doSaveLicense() {
     license.value = await saveLicense(licenseInput.value)
     app.setStatus(license.value.hint, license.value.ok ? 'ok' : 'error')
   } catch (err) {
-    app.setStatus(errorText(err), 'error')
+    app.setStatus(String(err), 'error')
   }
 }
 
@@ -226,142 +239,159 @@ onMounted(async () => {
     <div class="toolbar">
       <strong>设置</strong>
       <span class="sep" />
-      <button :class="{ primary: tab === 'ui' }" @click="tab = 'ui'">界面</button>
-      <button :class="{ primary: tab === 'data' }" @click="tab = 'data'">备份与还原</button>
-      <button :class="{ primary: tab === 'clean' }" @click="tab = 'clean'">清理</button>
-      <button :class="{ primary: tab === 'about' }" @click="tab = 'about'">关于 / 日志</button>
+      <el-radio-group v-model="tab" size="small">
+        <el-radio-button value="ui">界面</el-radio-button>
+        <el-radio-button value="data">备份与还原</el-radio-button>
+        <el-radio-button value="clean">清理</el-radio-button>
+        <el-radio-button value="about">关于 / 日志</el-radio-button>
+      </el-radio-group>
       <span class="fill" />
-      <button @click="doResetUi">恢复默认界面</button>
+      <el-button @click="doResetUi">恢复默认界面</el-button>
     </div>
 
     <div class="body scroll">
       <!-- 界面 -->
-      <section v-if="tab === 'ui' && settings && ui" class="panel card">
-        <h3>界面</h3>
+      <el-card v-if="tab === 'ui' && settings && ui" shadow="never">
+        <template #header><span class="card-title">界面</span></template>
         <div class="grid">
           <label class="field">
             <span>目录两栏比例：左栏 {{ Math.round((ui.catalogSplit ?? 0) * 100) }}%</span>
-            <input
-              type="range"
-              :min="limits?.splitMin"
-              :max="limits?.splitMax"
-              step="0.01"
-              :value="ui.catalogSplit"
-              @change="updateUi({ catalogSplit: Number(($event.target as HTMLInputElement).value) })"
+            <el-slider
+              :model-value="ui.catalogSplit"
+              :min="limits?.splitMin ?? 0.15"
+              :max="limits?.splitMax ?? 0.85"
+              :step="0.01"
+              @change="updateUi({ catalogSplit: Number($event) })"
             />
           </label>
           <label class="field">
             <span>选型夹占左栏：{{ Math.round((ui.pickRatio ?? 0) * 100) }}%</span>
-            <input
-              type="range"
-              :min="limits?.pickMin"
-              :max="limits?.pickMax"
-              step="0.01"
-              :value="ui.pickRatio"
-              @change="updateUi({ pickRatio: Number(($event.target as HTMLInputElement).value) })"
+            <el-slider
+              :model-value="ui.pickRatio"
+              :min="limits?.pickMin ?? 0.1"
+              :max="limits?.pickMax ?? 0.6"
+              :step="0.01"
+              @change="updateUi({ pickRatio: Number($event) })"
             />
           </label>
           <label class="field">
             <span>解析输入栏宽度：{{ Math.round(ui.parserInputWidth ?? 0) }} px</span>
-            <input
-              type="range"
-              :min="limits?.inputMin"
-              :max="limits?.inputMax"
-              step="10"
-              :value="ui.parserInputWidth"
-              @change="updateUi({ parserInputWidth: Number(($event.target as HTMLInputElement).value) })"
+            <el-slider
+              :model-value="ui.parserInputWidth"
+              :min="limits?.inputMin ?? 240"
+              :max="limits?.inputMax ?? 900"
+              :step="10"
+              @change="updateUi({ parserInputWidth: Number($event) })"
             />
           </label>
-          <div class="checks">
-            <label class="check">
-              <input
-                type="checkbox"
-                :checked="ui.themeDark"
-                @change="updateUi({ themeDark: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>深色主题</span>
-            </label>
-            <label class="check">
-              <input type="checkbox" :checked="ui.windowTopmost" @change="toggleTopmost" />
-              <span>窗口置顶</span>
-            </label>
-            <label class="check">
-              <input
-                type="checkbox"
-                :checked="ui.inputPaneVisible"
-                @change="updateUi({ inputPaneVisible: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>显示解析输入栏</span>
-            </label>
-            <label class="check">
-              <input
-                type="checkbox"
-                :checked="ui.clipboardWatch"
-                @change="updateUi({ clipboardWatch: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>监听剪贴板里的编号</span>
-            </label>
+          <div class="switches">
+            <el-switch
+              :model-value="ui.themeDark"
+              active-text="深色主题"
+              @change="updateUi({ themeDark: Boolean($event) })"
+            />
+            <el-switch
+              :model-value="ui.windowTopmost"
+              active-text="窗口置顶"
+              @change="app.toggleTopmost()"
+            />
+            <el-switch
+              :model-value="ui.inputPaneVisible"
+              active-text="显示解析输入栏"
+              @change="updateUi({ inputPaneVisible: Boolean($event) })"
+            />
+            <el-switch
+              :model-value="ui.clipboardWatch"
+              active-text="监听剪贴板里的编号"
+              @change="updateUi({ clipboardWatch: Boolean($event) })"
+            />
           </div>
         </div>
-        <p class="hint">
+        <div class="hint note">
           这些值都存在 <code>config.json</code> 的 <code>ui</code> 段里（与旧版同一份数据），
           重启后原样回来。
-        </p>
-      </section>
+        </div>
+      </el-card>
 
       <!-- 备份 -->
-      <section v-if="tab === 'data'" class="panel card">
-        <h3>备份与还原</h3>
-        <div class="row">
-          <button class="primary" :disabled="busy" @click="doBackup">立即备份</button>
-          <button @click="openDir('backups')">打开备份目录</button>
-          <span class="fill" />
-          <span class="hint">{{ backups.length }} 份备份</span>
-        </div>
-        <div class="table">
-          <div v-for="row in backups" :key="row.name" class="tr">
-            <span class="mono name">{{ row.name }}</span>
-            <span class="hint">{{ row.summary }}</span>
+      <el-card v-if="tab === 'data'" shadow="never">
+        <template #header>
+          <div class="card-head">
+            <span class="card-title">备份与还原</span>
             <span class="fill" />
-            <button class="mini" :disabled="busy" @click="doRestore(row)">还原</button>
+            <el-button size="small" :icon="FolderOpened" @click="openDir('backups')">
+              打开备份目录
+            </el-button>
           </div>
-          <div v-if="backups.length === 0" class="hint">还没有备份</div>
+        </template>
+        <div class="bar">
+          <el-button type="primary" :loading="busy" @click="doBackup">立即备份</el-button>
+          <span class="hint">共 {{ backups.length }} 份备份</span>
         </div>
-        <p class="hint">
+        <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
+          <el-table-column prop="name" label="备份" min-width="200" />
+          <el-table-column prop="summary" label="大小" width="160" />
+          <el-table-column width="90" align="right">
+            <template #default="{ row }">
+              <el-button size="small" :disabled="busy" @click="doRestore(row)">还原</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="hint note">
           备份是整库复制（<code>carre/backups/&lt;时间戳&gt;/</code>），还原会用备份内容覆盖当前数据目录。
-        </p>
-      </section>
+        </div>
+      </el-card>
 
       <!-- 清理 -->
-      <section v-if="tab === 'clean'" class="panel card">
-        <h3>孤儿图片（没有被任何页面引用的文件）</h3>
-        <div class="row">
-          <button :disabled="busy" @click="doScanOrphans">扫描</button>
-          <button :disabled="busy || orphans.length === 0" @click="doTrashAll">全部移入回收站</button>
-          <span class="fill" />
-          <span class="hint">{{ orphans.length }} 个</span>
-        </div>
-        <div class="table">
-          <div v-for="row in orphans" :key="row.path" class="tr">
-            <span class="mono name">{{ row.rel }}</span>
-            <span class="hint">{{ row.sizeText }}</span>
+      <el-card v-if="tab === 'clean'" shadow="never">
+        <template #header>
+          <div class="card-head">
+            <span class="card-title">孤儿图片（没有被任何页面引用的文件）</span>
             <span class="fill" />
-            <button class="mini" @click="doTrashOrphan(row)">移入回收站</button>
+            <el-button size="small" :icon="Refresh" :loading="busy" @click="doScanOrphans">
+              扫描
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              :disabled="busy || orphans.length === 0"
+              @click="doTrashAll"
+            >
+              全部移入回收站
+            </el-button>
           </div>
-          <div v-if="orphans.length === 0" class="hint">还没扫（或没有孤儿）</div>
-        </div>
-      </section>
+        </template>
+        <el-table :data="orphans" size="small" height="260" empty-text="还没扫（或没有孤儿）">
+          <el-table-column prop="rel" label="文件" min-width="320" />
+          <el-table-column prop="sizeText" label="大小" width="100" />
+          <el-table-column width="120" align="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="doTrashOrphan(row)">移入回收站</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-card>
 
-      <section v-if="tab === 'clean'" class="panel card">
-        <h3>图片回收站（摘图 / 换图留下的旧图）</h3>
-        <div class="row">
-          <button @click="reloadTrash">刷新</button>
-          <span class="fill" />
-          <span class="hint">{{ trash.length }} 条</span>
-        </div>
-        <div class="trash">
+      <el-card v-if="tab === 'clean'" shadow="never">
+        <template #header>
+          <div class="card-head">
+            <span class="card-title">图片回收站（摘图 / 换图留下的旧图）</span>
+            <span class="fill" />
+            <span class="hint">图片编辑历史占用：{{ historyUsage }}</span>
+            <el-button size="small" :icon="Refresh" @click="reloadTrash">刷新</el-button>
+          </div>
+        </template>
+        <div class="trash scroll">
           <div v-for="row in trash" :key="row.file" class="trash-item">
-            <img v-if="thumbs[row.file]" :src="thumbs[row.file]" alt="" />
+            <el-image
+              v-if="thumbs[row.file]"
+              :src="thumbs[row.file]"
+              fit="contain"
+              class="trash-img"
+              :preview-src-list="[thumbs[row.file]]"
+              preview-teleported
+            />
             <div v-else class="thumb-empty hint">无预览</div>
             <div class="trash-info">
               <span class="mono">{{ row.code }} · {{ row.slot }}</span>
@@ -369,53 +399,68 @@ onMounted(async () => {
               <span class="hint">{{ row.sizeText }} · {{ row.time }}</span>
             </div>
             <div class="trash-actions">
-              <button class="mini" :disabled="!row.canRestore" @click="doRestoreImage(row)">挂回</button>
-              <button class="mini danger" @click="doPurgeImage(row)">彻底删</button>
+              <el-button size="small" :disabled="!row.canRestore" @click="doRestoreImage(row)">
+                挂回
+              </el-button>
+              <el-button size="small" type="danger" plain :icon="Delete" @click="doPurgeImage(row)">
+                彻底删
+              </el-button>
             </div>
           </div>
-          <div v-if="trash.length === 0" class="hint">回收站是空的</div>
+          <el-empty v-if="trash.length === 0" description="回收站是空的" :image-size="60" />
         </div>
-      </section>
+      </el-card>
 
       <!-- 关于 -->
-      <section v-if="tab === 'about'" class="panel card">
-        <h3>关于</h3>
-        <div class="kv">
-          <span class="k">版本</span><span class="v mono">{{ app.info?.version }}</span>
-          <span class="k">项目根</span><span class="v mono selectable">{{ paths?.baseDir }}</span>
-          <span class="k">配置</span><span class="v mono selectable">{{ paths?.configDir }}</span>
-          <span class="k">数据</span><span class="v mono selectable">{{ paths?.dataDir }}</span>
-          <span class="k">日志</span><span class="v mono selectable">{{ paths?.logsDir }}</span>
-          <span class="k">备份</span><span class="v mono selectable">{{ paths?.backupsDir }}</span>
+      <el-card v-if="tab === 'about'" shadow="never">
+        <template #header><span class="card-title">关于</span></template>
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item label="版本">{{ app.info?.version }}</el-descriptions-item>
+          <el-descriptions-item label="项目根">
+            <span class="mono selectable">{{ paths?.baseDir }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="配置">
+            <span class="mono selectable">{{ paths?.configDir }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="数据">
+            <span class="mono selectable">{{ paths?.dataDir }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="日志">
+            <span class="mono selectable">{{ paths?.logsDir }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="备份">
+            <span class="mono selectable">{{ paths?.backupsDir }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="bar">
+          <el-button :icon="FolderOpened" @click="openDir('config')">打开配置目录</el-button>
+          <el-button :icon="FolderOpened" @click="openDir('logs')">打开日志目录</el-button>
+          <el-button @click="copyLogs">复制最近日志</el-button>
         </div>
-        <div class="row">
-          <button @click="openDir('config')">打开配置目录</button>
-          <button @click="openDir('logs')">打开日志目录</button>
-          <button @click="copyLogs">复制最近日志</button>
+      </el-card>
+
+      <el-card v-if="tab === 'about'" shadow="never">
+        <template #header><span class="card-title">注册</span></template>
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item label="机器码">
+            <span class="mono selectable">{{ license?.machine }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag size="small" :type="license?.ok ? 'success' : 'warning'" effect="plain">
+              {{ license?.hint }}
+            </el-tag>
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="bar">
+          <el-input v-model="licenseInput" placeholder="粘贴注册码" class="mono license-input" />
+          <el-button @click="doSaveLicense">保存注册码</el-button>
         </div>
-        <h3>注册</h3>
-        <div class="kv">
-          <span class="k">机器码</span><span class="v mono selectable">{{ license?.machine }}</span>
-          <span class="k">状态</span>
-          <span class="v" :class="license?.ok ? 'ok' : 'warn'">{{ license?.hint }}</span>
-        </div>
-        <div class="row">
-          <input v-model="licenseInput" placeholder="粘贴注册码" class="license-input mono" />
-          <button @click="doSaveLicense">保存注册码</button>
-        </div>
-      </section>
+      </el-card>
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
 .body {
   flex: 1;
   padding: 10px;
@@ -425,18 +470,16 @@ onMounted(async () => {
   overflow: auto;
 }
 
-.card {
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
-.card h3 {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .grid {
@@ -448,65 +491,40 @@ onMounted(async () => {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   font-size: 12px;
 }
 
-.field input[type='range'] {
-  width: 100%;
-}
-
-.checks {
+.switches {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 18px;
   align-items: center;
 }
 
-.table {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  max-height: 320px;
-  overflow: auto;
-}
-
-.tr {
+.bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 8px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  margin: 6px 0;
 }
 
-.tr:last-child {
-  border-bottom: none;
+.note {
+  margin-top: 8px;
+  line-height: 1.7;
 }
 
-.name {
-  max-width: 55%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mini {
-  font-size: 11px;
-  padding: 1px 8px;
-}
-
-.mini.danger {
-  color: var(--danger);
+code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
 .trash {
+  max-height: 340px;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 360px;
-  overflow: auto;
 }
 
 .trash-item {
@@ -518,10 +536,9 @@ onMounted(async () => {
   padding: 6px;
 }
 
-.trash-item img {
+.trash-img {
   width: 56px;
   height: 56px;
-  object-fit: contain;
   background: #fff;
   border: 1px solid var(--border);
 }
@@ -548,25 +565,6 @@ onMounted(async () => {
 .trash-actions {
   display: flex;
   gap: 6px;
-}
-
-.kv {
-  display: grid;
-  grid-template-columns: 70px 1fr;
-  gap: 4px 10px;
-  font-size: 12px;
-}
-
-.k {
-  color: var(--muted);
-}
-
-.v.ok {
-  color: var(--spec-ok);
-}
-
-.v.warn {
-  color: var(--spec-attention);
 }
 
 .license-input {

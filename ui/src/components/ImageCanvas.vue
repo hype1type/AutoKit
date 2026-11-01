@@ -31,8 +31,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
   (e: 'crop', rect: { x: number; y: number; w: number; h: number }): void
+  (e: 'preview'): void
   (e: 'error', message: string): void
 }>()
+
+/** 双击 = 看大图（旧版是图片栏标题上的「看大图」按钮，这里两种都留）。 */
+function onDoubleClick() {
+  if (bitmap) emit('preview')
+}
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -380,7 +386,7 @@ defineExpose({ fit, actualSize, toggleCrop, resetSelection })
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointerleave="onLeave"
-      @dblclick="fit()"
+      @dblclick="onDoubleClick"
       @contextmenu.prevent
     />
 
@@ -397,7 +403,8 @@ defineExpose({ fit, actualSize, toggleCrop, resetSelection })
       <span class="fill" />
       <button class="hbtn" title="逆时针转 90°" :disabled="!hasImage" @click="rotateBy(-90)">↺</button>
       <button class="hbtn" title="顺时针转 90°" :disabled="!hasImage" @click="rotateBy(90)">↻</button>
-      <button class="hbtn" title="适应窗口（双击画布同效）" :disabled="!hasImage" @click="fit()">⤢</button>
+      <button class="hbtn" title="适应窗口" :disabled="!hasImage" @click="fit()">⤢</button>
+      <button class="hbtn" title="看大图" :disabled="!hasImage" @click="emit('preview')">⤡</button>
       <button class="hbtn" title="原始大小 100%" :disabled="!hasImage" @click="actualSize()">1:1</button>
       <button
         class="hbtn"

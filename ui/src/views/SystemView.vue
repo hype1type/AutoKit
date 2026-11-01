@@ -1,10 +1,12 @@
 <script setup lang="ts">
-/** 阶段 0 的自检页：证明「窗口 → invoke → Rust → core → 前端」这条链路是通的。 */
+/** 自检 / 关于（阶段 0 的连通性自检保留在这里）。 */
 import { computed } from 'vue'
+import { FolderOpened, Refresh } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
+
 const rows = computed(() => {
   const info = app.info
   return [
@@ -24,63 +26,42 @@ const rows = computed(() => {
     <div class="toolbar">
       <strong>自检 / 关于</strong>
       <span class="sep" />
-      <span class="hint">迁移阶段 0：骨架可运行</span>
+      <el-button :icon="FolderOpened" @click="app.openDataDir()">打开数据目录</el-button>
+      <el-button :icon="Refresh" @click="app.boot()">重新连接</el-button>
       <span class="fill" />
-      <button @click="app.openDataDir()">打开数据目录</button>
+      <span class="hint">F1 看快捷键</span>
     </div>
+
     <div class="body scroll">
-      <div class="panel card">
-        <div v-for="row in rows" :key="row.label" class="row-item">
-          <span class="label">{{ row.label }}</span>
-          <span class="value mono selectable">{{ row.value }}</span>
-        </div>
-      </div>
-      <p class="hint">
+      <el-card shadow="never">
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item v-for="row in rows" :key="row.label" :label="row.label">
+            <span class="mono selectable">{{ row.value }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+      </el-card>
+
+      <el-alert type="info" :closable="false" show-icon>
         数据目录布局与旧版完全兼容（迁移文档 §4）：配置在 <code>carre/config/</code>，内容在
         <code>carre/data/</code>，全部由 <code>carre-core::paths</code> 解析。
-      </p>
+      </el-alert>
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
 .body {
-  padding: 12px;
+  flex: 1;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: auto;
 }
 
-.card {
-  padding: 4px 0;
-}
-
-.row-item {
-  display: flex;
-  gap: 12px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.row-item:last-child {
-  border-bottom: none;
-}
-
-.label {
-  width: 210px;
-  flex: none;
-  color: var(--muted);
-}
-
-.value {
-  flex: 1;
-  word-break: break-all;
+code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
 .fill {

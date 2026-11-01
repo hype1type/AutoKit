@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * 输出字段 / 查重设置弹层（旧版 tools/parser/settings.rs 的极简版）。
+ * 输出字段 / 查重设置弹层（旧版 tools/parser/settings.rs）。
  *
  * 顺序用上下箭头调，勾选直接点；保存走 `save_parser_config`（写 config.json，
  * 与旧版同一份数据 —— 迁移后老用户的选择还在）。
  */
 import { computed, ref } from 'vue'
+import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 
 import type { ParserConfig } from '../../api/parser'
 
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   ): void
 }>()
 
+const visible = ref(true)
 const order = ref<string[]>([...props.config.order])
 const checked = ref<Record<string, boolean>>({ ...props.config.checked })
 const enableDupCheck = ref(props.config.enableDupCheck)
@@ -39,10 +41,16 @@ function move(index: number, delta: number) {
 }
 
 function resetDefaults() {
-  checked.value = {}
+  const map: Record<string, boolean> = {}
   for (const field of props.config.all) {
-    checked.value[field] = props.config.defaults.includes(field)
+    map[field] = props.config.defaults.includes(field)
   }
+  checked.value = map
+}
+
+function close() {
+  visible.value = false
+  emit('close')
 }
 
 function save() {
@@ -56,115 +64,91 @@ function save() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <div class="panel-dialog">
-      <header>
-        <strong>输出字段与查重</strong>
-        <span class="hint">已选 {{ selectedCount }} / {{ order.length }}</span>
+  <el-dialog
+    v-model="visible"
+    title="输出字段与查重"
+    width="520px"
+    align-center
+    append-to-body
+    @closed="emit('close')"
+  >
+    <div class="head">
+      <span class="hint">已选 {{ selectedCount }} / {{ order.length }} 个字段</span>
+      <span class="fill" />
+      <el-button size="small" @click="resetDefaults">恢复默认勾选</el-button>
+    </div>
+
+    <div class="list scroll">
+      <div v-for="(field, index) in order" :key="field" class="item">
+        <el-checkbox v-model="checked[field]">{{ field }}</el-checkbox>
         <span class="fill" />
-        <button class="mini" @click="resetDefaults">恢复默认勾选</button>
-      </header>
-      <div class="list scroll">
-        <div v-for="(field, index) in order" :key="field" class="item">
-          <label class="check">
-            <input v-model="checked[field]" type="checkbox" />
-            <span>{{ field }}</span>
-          </label>
-          <span class="fill" />
-          <button class="mini ghost" title="上移" :disabled="index === 0" @click="move(index, -1)">↑</button>
-          <button class="mini ghost" title="下移" :disabled="index === order.length - 1" @click="move(index, 1)">↓</button>
-        </div>
+        <el-button
+          size="small"
+          text
+          :icon="ArrowUp"
+          :disabled="index === 0"
+          @click="move(index, -1)"
+        />
+        <el-button
+          size="small"
+          text
+          :icon="ArrowDown"
+          :disabled="index === order.length - 1"
+          @click="move(index, 1)"
+        />
       </div>
-      <div class="opts">
-        <label class="check">
-          <input v-model="enableDupCheck" type="checkbox" />
-          <span>启用查重（历史库 + 本批）</span>
-        </label>
-        <label class="check">
-          <input v-model="autoAddHistory" type="checkbox" />
-          <span>解析后自动把新编号记进历史库</span>
-        </label>
-      </div>
-      <footer>
+    </div>
+
+    <div class="opts">
+      <el-checkbox v-model="enableDupCheck">启用查重（历史库 + 本批）</el-checkbox>
+      <el-checkbox v-model="autoAddHistory">解析后自动把新编号记进历史库</el-checkbox>
+    </div>
+
+    <template #footer>
+      <div class="foot">
         <span class="hint">保存后下次「解析」生效</span>
         <span class="fill" />
-        <button @click="emit('close')">取消</button>
-        <button class="primary" @click="save">保存</button>
-      </footer>
-    </div>
-  </div>
+        <el-button @click="close">取消</el-button>
+        <el-button type="primary" @click="save">保存</el-button>
+      </div>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
-.scrim {
-  position: absolute;
-  inset: 0;
-  background: rgba(20, 22, 26, 0.28);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 20;
-}
-
-.panel-dialog {
-  width: 460px;
-  max-height: 78%;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-  padding: 10px 12px;
-  gap: 8px;
-}
-
-header,
-footer,
-.opts {
+.head,
+.foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
-}
-
-.opts {
-  flex-direction: column;
-  align-items: flex-start;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
 }
 
 .list {
-  flex: 1;
-  min-height: 0;
+  max-height: 44vh;
+  overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  overflow: auto;
+  margin: 8px 0;
 }
 
 .item {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  font-size: 12px;
+  padding: 1px 8px;
+  font-size: 12.5px;
 }
 
 .item:nth-child(odd) {
   background: var(--sheet-bg);
 }
 
-.mini {
-  font-size: 11px;
-  padding: 0 6px;
-  height: 20px;
-}
-
-.mini.ghost {
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
+.opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
 }
 
 .fill {

@@ -6,22 +6,32 @@
  * 「标准件 / 技术条件 / 规格」三栏里各自算不算有图，含同组借用。
  */
 import { computed, onMounted, ref } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 
 import { coverageBoard, type CoverageBoard } from '../api/parser'
 import { useAppStore } from '../stores/app'
+import { toastError } from '../ui/feedback'
 
 const app = useAppStore()
 const board = ref<CoverageBoard | null>(null)
 const loading = ref(false)
 const onlyMissing = ref(false)
+const keyword = ref('')
 
 const groups = computed(() => {
   const list = board.value?.groups ?? []
-  return onlyMissing.value ? list.filter((g) => g.missing > 0) : list
+  const text = keyword.value.trim().toUpperCase()
+  return list.filter((group) => {
+    if (onlyMissing.value && group.missing === 0) return false
+    if (!text) return true
+    return (
+      group.title.toUpperCase().includes(text) ||
+      group.codes.some((code) => code.toUpperCase().includes(text))
+    )
+  })
 })
 
-const percent = (have: number, total: number) =>
-  total === 0 ? 0 : Math.round((have / total) * 100)
+const percent = (have: number, total: number) => (total === 0 ? 0 : Math.round((have / total) * 100))
 
 async function reload() {
   loading.value = true
@@ -32,7 +42,7 @@ async function reload() {
       'ok'
     )
   } catch (err) {
-    app.fail(err, '读取挂图进度失败')
+    toastError(err, '读取挂图进度失败')
   } finally {
     loading.value = false
   }
@@ -44,76 +54,88 @@ onMounted(() => void reload())
 <template>
   <div class="view">
     <div class="toolbar">
-      <button :disabled="loading" @click="reload">刷新</button>
-      <label class="check">
-        <input v-model="onlyMissing" type="checkbox" />
-        <span>只看有缺口的组</span>
-      </label>
+      <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      <el-input v-model="keyword" size="small" placeholder="按编号 / 名称筛分组" clearable class="search" />
+      <el-checkbox v-model="onlyMissing">只看有缺口的组</el-checkbox>
       <span class="fill" />
       <span class="hint">{{ groups.length }} 个分组</span>
     </div>
 
-    <div v-if="!board" class="empty hint">读取中…</div>
+    <el-skeleton v-if="!board" :rows="4" animated class="pad" />
     <div v-else class="content scroll">
-      <div class="summary panel">
-        <div class="stat">
-          <span class="num">{{ board.total }}</span>
-          <span class="label">目录编号</span>
-        </div>
-        <div class="stat">
-          <span class="num">{{ board.any }}</span>
-          <span class="label">至少有一张图</span>
-        </div>
-        <div class="stat">
-          <span class="num warn">{{ board.missing }}</span>
-          <span class="label">一张都没有</span>
-        </div>
-        <div class="stat">
-          <span class="num">{{ Math.round(board.ratio * 100) }}%</span>
-          <span class="label">三栏完成度</span>
+      <el-card shadow="never" class="summary">
+        <div class="stats">
+          <div class="stat">
+            <span class="num">{{ board.total }}</span>
+            <span class="label">目录编号</span>
+          </div>
+          <div class="stat">
+            <span class="num ok">{{ board.any }}</span>
+            <span class="label">至少有一张图</span>
+          </div>
+          <div class="stat">
+            <span class="num warn">{{ board.missing }}</span>
+            <span class="label">一张都没有</span>
+          </div>
+          <div class="stat">
+            <span class="num">{{ Math.round(board.ratio * 100) }}%</span>
+            <span class="label">三栏完成度</span>
+          </div>
         </div>
         <div class="slots">
           <div v-for="(slot, i) in board.slotNames" :key="slot" class="slot">
             <span class="slot-name">{{ slot }}</span>
-            <div class="bar">
-              <i :style="{ width: `${percent(board.slotHave[i], board.total)}%` }" />
-            </div>
+            <el-progress
+              :percentage="percent(board.slotHave[i], board.total)"
+              :stroke-width="8"
+              :show-text="false"
+              class="bar"
+            />
             <span class="slot-num mono">{{ board.slotHave[i] }} / {{ board.total }}</span>
           </div>
         </div>
-      </div>
+      </el-card>
 
       <div class="grid">
-        <div v-for="group in groups" :key="group.key" class="card panel">
-          <header>
+        <el-card v-for="group in groups" :key="group.key" shadow="hover" class="card">
+          <div class="card-head">
             <span class="key mono">P{{ group.page || '—' }}</span>
             <span class="title">{{ group.title }}</span>
             <span class="fill" />
-            <span v-if="group.missing > 0" class="badge warn">缺 {{ group.missing }}</span>
-            <span v-else class="badge ok">齐了</span>
-          </header>
-          <div class="codes mono">{{ group.codes.slice(0, 6).join(' ') }}{{ group.codes.length > 6 ? ' …' : '' }}</div>
+            <el-tag v-if="group.missing > 0" size="small" type="warning" effect="plain">
+              缺 {{ group.missing }}
+            </el-tag>
+            <el-tag v-else size="small" type="success" effect="plain">齐了</el-tag>
+          </div>
+          <div class="codes mono">
+            {{ group.codes.slice(0, 6).join(' ') }}{{ group.codes.length > 6 ? ' …' : '' }}
+          </div>
           <div class="slots compact">
             <div v-for="(slot, i) in board.slotNames" :key="slot" class="slot">
               <span class="slot-name">{{ slot }}</span>
-              <div class="bar">
-                <i :style="{ width: `${percent(group.slotHave[i], group.total)}%` }" />
-              </div>
+              <el-progress
+                :percentage="percent(group.slotHave[i], group.total)"
+                :stroke-width="6"
+                :show-text="false"
+                class="bar"
+              />
               <span class="slot-num mono">{{ group.slotHave[i] }}/{{ group.total }}</span>
             </div>
           </div>
-        </div>
+        </el-card>
       </div>
+      <el-empty v-if="groups.length === 0" description="没有符合条件的分组" :image-size="70" />
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
+.search {
+  width: 220px;
+}
+
+.pad {
+  padding: 16px;
 }
 
 .content {
@@ -124,12 +146,17 @@ onMounted(() => void reload())
   gap: 10px;
 }
 
-.summary {
+.summary :deep(.el-card__body) {
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 10px 14px;
+  gap: 24px;
   flex-wrap: wrap;
+  padding: 10px 14px;
+}
+
+.stats {
+  display: flex;
+  gap: 22px;
 }
 
 .stat {
@@ -143,6 +170,10 @@ onMounted(() => void reload())
   color: var(--accent-deep);
 }
 
+.stat .num.ok {
+  color: var(--spec-ok);
+}
+
 .stat .num.warn {
   color: var(--card-warn);
 }
@@ -154,10 +185,15 @@ onMounted(() => void reload())
 
 .slots {
   flex: 1;
-  min-width: 240px;
+  min-width: 260px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.slots.compact {
+  gap: 3px;
+  min-width: 0;
 }
 
 .slot {
@@ -168,28 +204,17 @@ onMounted(() => void reload())
 }
 
 .slot-name {
-  width: 52px;
+  width: 56px;
   flex: none;
   color: var(--muted);
 }
 
 .bar {
   flex: 1;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--sheet-bg);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.bar i {
-  display: block;
-  height: 100%;
-  background: var(--spec-ok);
 }
 
 .slot-num {
-  width: 72px;
+  width: 74px;
   flex: none;
   text-align: right;
   color: var(--muted);
@@ -197,18 +222,18 @@ onMounted(() => void reload())
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 8px;
 }
 
-.card {
+.card :deep(.el-card__body) {
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-header {
+.card-head {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -232,26 +257,6 @@ header {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.badge {
-  font-size: 10px;
-  padding: 0 6px;
-  border-radius: 8px;
-}
-
-.badge.ok {
-  background: var(--card-bg-marked);
-  color: var(--spec-ok);
-}
-
-.badge.warn {
-  background: var(--card-bg-warn);
-  color: var(--spec-attention);
-}
-
-.empty {
-  margin: auto;
 }
 
 .fill {

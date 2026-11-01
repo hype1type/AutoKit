@@ -1,7 +1,7 @@
 /**
  * 全局 UI 状态。
  *
- * 只放「界面自己的事」（当前在哪个工具页、状态栏说什么、侧栏折叠没）。
+ * 只放「界面自己的事」（当前在哪个工具页、状态栏说什么、侧栏折叠没、待跳转的意图）。
  * 业务数据一律在 core 里，这里不缓存任何真源（迁移文档 §5.6）。
  *
  * 与旧版的关系：`activeTool` / `catalogSplit` / `parserInputWidth` / `themeDark`
@@ -12,13 +12,23 @@ import { defineStore } from 'pinia'
 
 import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
 import { saveUi, uiState } from '../api/settings'
+import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
 import { findTool, setPageTools } from '../views/registry'
-import { listPages } from '../api/pages'
 
 /** 这个 id 在这版里有没有对应的工具页。 */
 function resolveTool(id: string): boolean {
   return Boolean(findTool(id))
+}
+
+/** 跨工具跳转意图（全库搜索 / 目录跳转用）。 */
+export interface NavIntent {
+  tool: string
+  /** 目录命中：要选中的编号 */
+  code?: string
+  /** 数据页命中：页面名 + 条目 id */
+  pageName?: string
+  entryId?: string
 }
 
 export const useAppStore = defineStore('app', {
@@ -41,7 +51,11 @@ export const useAppStore = defineStore('app', {
     /** 解析工具输入栏宽度（像素）。 */
     parserInputWidth: 420,
     /** 窗口置顶。 */
-    topmost: false
+    topmost: false,
+    /** 解析页输入栏是否展开（旧版 Ctrl+I 切换，存 ui.input_pane_visible）。 */
+    inputPaneVisible: true,
+    /** 待处理的跳转意图（目标视图 onMounted 时消费）。 */
+    pendingNav: null as NavIntent | null
   }),
   actions: {
     async boot() {
@@ -55,11 +69,11 @@ export const useAppStore = defineStore('app', {
         await this.loadPageTools()
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
         this.activeTool = resolveTool(ui.activeTool) ? ui.activeTool : 'parser'
-        this.dark = ui.themeDark
+        this.applyTheme(ui.themeDark)
         this.catalogSplit = ui.catalogSplit
         this.parserInputWidth = ui.parserInputWidth
         this.topmost = ui.windowTopmost
-        document.documentElement.dataset.theme = this.dark ? 'dark' : ''
+        this.inputPaneVisible = ui.inputPaneVisible
         this.setStatus(`已连接后端 · v${this.info.version}`, 'ok')
       } catch (err) {
         this.ready = false
@@ -87,24 +101,51 @@ export const useAppStore = defineStore('app', {
     fail(err: unknown, what: string) {
       this.setStatus(`${what}：${errorText(err)}`, 'error')
     },
+    /** 主题：同时切 CarRe 的 data-theme 与 Element Plus 的 .dark。 */
+    applyTheme(dark: boolean) {
+      this.dark = dark
+      document.documentElement.dataset.theme = dark ? 'dark' : ''
+      document.documentElement.classList.toggle('dark', dark)
+    },
     setTool(id: string) {
       if (this.activeTool === id) return
       this.activeTool = id
       // 记到 core 里（下次启动回到这一页）；失败不影响使用
       void saveUi({ activeTool: id }).catch(() => undefined)
     },
+    /** 跨工具跳转：切工具 + 留下意图给目标视图。 */
+    requestNav(intent: NavIntent) {
+      this.pendingNav = intent
+      this.setTool(intent.tool)
+    },
+    /** 目标视图取走意图（取不到返回 null）。 */
+    consumeNav(tool: string): NavIntent | null {
+      if (!this.pendingNav || this.pendingNav.tool !== tool) return null
+      const intent = this.pendingNav
+      this.pendingNav = null
+      return intent
+    },
     toggleDark() {
-      this.dark = !this.dark
-      document.documentElement.dataset.theme = this.dark ? 'dark' : ''
+      this.applyTheme(!this.dark)
       void saveUi({ themeDark: this.dark }).catch((err) => this.fail(err, '保存主题失败'))
     },
     toggleSidebar() {
       this.sidebarMini = !this.sidebarMini
     },
+    /** 解析页输入栏展开/收起（Ctrl+I）。 */
+    async toggleInputPane() {
+      this.inputPaneVisible = !this.inputPaneVisible
+      try {
+        await saveUi({ inputPaneVisible: this.inputPaneVisible })
+      } catch {
+        /* 保存失败不影响本次切换 */
+      }
+    },
     async toggleTopmost() {
       this.topmost = !this.topmost
       try {
         await saveUi({ windowTopmost: this.topmost })
+        this.setStatus(this.topmost ? '窗口已置顶（Ctrl+T 取消）' : '已取消置顶', 'ok')
       } catch (err) {
         this.fail(err, '保存置顶设置失败')
       }

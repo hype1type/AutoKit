@@ -2,17 +2,21 @@
 /**
  * 数据页（旧版 tools/pages）。
  *
- * 左：条目列表（标题 + 更新时间），右：条目表单 + 表格。
+ * 左：条目列表，右：条目表单 + 表格。
  * 表单和表格都是「改本地草稿 → 落盘」，落盘一律走 command（save_entry），
  * 前端不直接碰文件，也不复制 core 的校验/默认值规则。
+ *
+ * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：编辑 / 导出这一条 / 删除。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { open, save } from '@tauri-apps/plugin-dialog'
+import { save as saveDialogFn, open as openDialogFn } from '@tauri-apps/plugin-dialog'
+import { Delete, Download, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 
 import {
   deletePage,
   exportPageJsonFile,
   exportPageMarkdownFile,
+  exportSingleEntry,
   getPage,
   importPageFile,
   moveEntry,
@@ -25,6 +29,8 @@ import {
   type TableRow
 } from '../api/pages'
 import { useAppStore } from '../stores/app'
+import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { useHotkeys } from '../ui/hotkeys'
 import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
 
@@ -44,21 +50,20 @@ let saveTimer = 0
 const page = computed(() => payload.value?.page ?? null)
 const entries = computed(() => page.value?.条目 ?? [])
 
-/** 这一条生效的表列（模板「列不固定」时是条目自己的）。 */
 const columns = computed<ColumnDef[]>(() => {
   if (!draft.value || !payload.value) return []
   return payload.value.columns[draft.value.id] ?? []
 })
 
-/** 表行：`表.行` 直接是数组，core 就是这么存的。 */
 const rows = computed<TableRow[]>(() => draft.value?.表?.行 ?? [])
 
-/** 各列最终宽度：后端按 core 的 `layout::table_widths` 算好给的。 */
 const widths = computed<number[]>(() =>
   draft.value ? (payload.value?.widths[draft.value.id] ?? []) : []
 )
 
-const tableKeyColumn = computed(() => draft.value?.行键列 || payload.value?.template?.表?.行键列 || '')
+const tableKeyColumn = computed(
+  () => draft.value?.行键列 || payload.value?.template?.表?.行键列 || ''
+)
 const tableDef = computed(() => payload.value?.template?.表 ?? null)
 const colWidth = computed(() => draft.value?.表列宽 || tableDef.value?.统一列宽 || 0)
 const rowHeight = computed(() => draft.value?.表行高 || tableDef.value?.行高 || 0)
@@ -67,25 +72,27 @@ const showBorders = computed(() => tableDef.value?.显示表格线 !== false)
 const autoWidth = computed(() => draft.value?.表自适应列宽 ?? tableDef.value?.列宽自适应 ?? false)
 const mergeByValue = computed(() => tableDef.value?.默认合并单元格 !== false)
 const openColumns = computed(() => tableDef.value?.列不固定 === true)
-
 const canTable = computed(() => columns.value.length > 0)
 
-async function load(keepActive = false) {
+async function load(intentEntryId?: string) {
   loading.value = true
   try {
     const next = await getPage(props.pageName)
     payload.value = next
     const list = next.page.条目
-    if (!keepActive || !list.some((entry) => entry.id === activeId.value)) {
-      activeId.value = list[0]?.id ?? ''
-    }
-    selectEntry(activeId.value)
+    const target =
+      (intentEntryId && list.find((entry) => entry.id === intentEntryId)?.id) ||
+      (list.some((entry) => entry.id === activeId.value) ? activeId.value : '') ||
+      list[0]?.id ||
+      ''
+    activeId.value = target
+    selectEntry(target)
     app.setStatus(
       `页面「${next.page.名称}」：${list.length} 条${next.template ? ` · 模板 ${next.template.名称}` : ' · 无模板'}`
     )
   } catch (err) {
     payload.value = null
-    app.fail(err, '读取页面失败')
+    toastError(err, '读取页面失败')
   } finally {
     loading.value = false
   }
@@ -94,7 +101,6 @@ async function load(keepActive = false) {
 function selectEntry(id: string) {
   activeId.value = id
   const entry = entries.value.find((item) => item.id === id)
-  // 深拷贝：改表单不直接影响已加载的列表，保存后才回填
   draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
   dirty.value = false
 }
@@ -111,13 +117,12 @@ async function commit(silent = false) {
   try {
     const next = await saveEntry(props.pageName, draft.value)
     payload.value = next
-    // 用服务端回来的那份刷新草稿（core 会补 更新时间 等字段）
     const fresh = next.page.条目.find((entry) => entry.id === draft.value?.id)
     if (fresh) draft.value = JSON.parse(JSON.stringify(fresh)) as Entry
     dirty.value = false
-    if (!silent) app.setStatus(`已保存：${draft.value.标题}`, 'ok')
+    if (!silent) toastOk(`已保存：${draft.value.标题}`)
   } catch (err) {
-    app.fail(err, '保存失败')
+    toastError(err, '保存失败')
   }
 }
 
@@ -127,22 +132,27 @@ async function addEntry() {
     payload.value = await saveEntry(props.pageName, entry)
     activeId.value = entry.id
     selectEntry(entry.id)
-    app.setStatus('已新增一条（改完记得保存）', 'ok')
+    toastOk('已新增一条（改完记得保存）')
   } catch (err) {
-    app.fail(err, '新增条目失败')
+    toastError(err, '新增条目失败')
   }
 }
 
 async function removeActive() {
   if (!draft.value) return
-  if (!window.confirm(`删除条目「${draft.value.标题}」？\n（会先进条目回收站，可以还原）`)) return
+  const ok = await confirmAction(`删除条目「${draft.value.标题}」？\n（会先进条目回收站，可以还原）`, {
+    title: '删除条目',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
   try {
     payload.value = await removeEntry(props.pageName, draft.value.id)
     activeId.value = payload.value.page.条目[0]?.id ?? ''
     selectEntry(activeId.value)
-    app.setStatus('条目已删除（在回收站里）', 'ok')
+    toastOk('条目已删除（在回收站里）')
   } catch (err) {
-    app.fail(err, '删除失败')
+    toastError(err, '删除失败')
   }
 }
 
@@ -152,18 +162,17 @@ async function move(delta: number) {
     payload.value = await moveEntry(props.pageName, draft.value.id, delta)
     selectEntry(draft.value.id)
   } catch (err) {
-    app.fail(err, '移动失败')
+    toastError(err, '移动失败')
   }
 }
 
-/** 表格单元格编辑：只改本地草稿，然后走同一套自动保存。 */
-function onCellEdit(payloadEdit: { rowIndex: number; key: string; value: string }) {
+function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
   if (!draft.value) return
   const list = draft.value.表?.行
   if (!list) return
-  const row = list[payloadEdit.rowIndex]
+  const row = list[edit.rowIndex]
   if (!row) return
-  row[payloadEdit.key] = payloadEdit.value
+  row[edit.key] = edit.value
   markDirty()
 }
 
@@ -183,9 +192,9 @@ function removeRow() {
   markDirty()
 }
 
-function addColumn() {
+async function addColumn() {
   if (!draft.value) return
-  const key = window.prompt('新列的键（就是这一列数据的名字）', '新列')
+  const key = await promptText('新列的键（就是这一列数据的名字）', '新列', { title: '加一列' })
   if (!key) return
   if (!draft.value.表列) draft.value.表列 = []
   draft.value.表列.push({ 键: key, 表头: [key], 单位: '', 类型: '文字', 对齐: '', 宽度: 0 })
@@ -193,10 +202,15 @@ function addColumn() {
   markDirty()
 }
 
-function removeColumn() {
+async function removeColumn() {
   if (!draft.value?.表列?.length) return
   const last = draft.value.表列[draft.value.表列.length - 1]
-  if (!window.confirm(`删掉最后一列「${last.键}」？这一列的数据会一起丢掉。`)) return
+  const ok = await confirmAction(`删掉最后一列「${last.键}」？这一列的数据会一起丢掉。`, {
+    title: '删列',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
   draft.value.表列.pop()
   for (const row of draft.value.表?.行 ?? []) delete row[last.键]
   markDirty()
@@ -204,8 +218,7 @@ function removeColumn() {
 
 async function doExport(markdown: boolean) {
   try {
-    // 内容由 core 生成（`export_markdown` / `export_json`），前端只挑落地路径
-    const path = await save({
+    const path = await saveDialogFn({
       defaultPath: markdown ? `${props.pageName}.md` : `${props.pageName}.json`,
       filters: markdown
         ? [{ name: 'Markdown', extensions: ['md'] }]
@@ -215,15 +228,29 @@ async function doExport(markdown: boolean) {
     const bytes = markdown
       ? await exportPageMarkdownFile(props.pageName, path)
       : await exportPageJsonFile(props.pageName, path)
-    app.setStatus(`已导出：${path}（${bytes} 字节）`, 'ok')
+    toastOk(`已导出：${path}（${bytes} 字节）`)
   } catch (err) {
-    app.fail(err, '导出失败')
+    toastError(err, '导出失败')
+  }
+}
+
+async function doExportEntry(entry: Entry) {
+  try {
+    const path = await saveDialogFn({
+      defaultPath: `${entry.标题 || '条目'}.json`,
+      filters: [{ name: '条目 JSON', extensions: ['json'] }]
+    })
+    if (!path) return
+    const bytes = await exportSingleEntry(props.pageName, entry.id, path)
+    toastOk(`已导出这一条：${path}（${bytes} 字节）`)
+  } catch (err) {
+    toastError(err, '导出条目失败')
   }
 }
 
 async function doImport() {
   try {
-    const picked = await open({
+    const picked = await openDialogFn({
       multiple: false,
       filters: [
         { name: '页面 JSON', extensions: ['json'] },
@@ -232,106 +259,138 @@ async function doImport() {
     })
     if (!picked || Array.isArray(picked)) return
     const name = await importPageFile(picked)
-    app.setStatus(`已导入页面：${name}`, 'ok')
-    window.location.reload()
+    await app.loadPageTools()
+    toastOk(`已导入页面：${name}`)
+    app.setTool(`page:${name}`)
   } catch (err) {
-    app.fail(err, '导入失败')
+    toastError(err, '导入失败')
   }
 }
 
 async function removePage() {
   if (!page.value) return
-  if (!window.confirm(`删除整页「${page.value.名称}」？\n（页面、图片、模板都会进回收站）`)) return
+  const ok = await confirmAction(
+    `删除整页「${page.value.名称}」？\n（页面、图片、模板都会进回收站）`,
+    { title: '删除整页', danger: true, confirmText: '删除' }
+  )
+  if (!ok) return
   try {
     const message = await deletePage(page.value.名称)
-    app.setStatus(message, 'ok')
-    window.location.reload()
+    await app.loadPageTools()
+    app.setTool('parser')
+    toastOk(message)
   } catch (err) {
-    app.fail(err, '删除页面失败')
+    toastError(err, '删除页面失败')
   }
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key === 's') {
-    event.preventDefault()
-    void commit()
-  }
+const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
+
+function onEntryContext(entry: Entry, event: MouseEvent) {
+  menu.value = { entry, x: event.clientX, y: event.clientY }
 }
 
-watch(() => props.pageName, () => void load())
+function closeMenu() {
+  menu.value = null
+}
 
-onMounted(() => {
-  void load()
-  window.addEventListener('keydown', onKeydown)
+async function menuAct(kind: 'edit' | 'delete' | 'export') {
+  const target = menu.value
+  menu.value = null
+  if (!target) return
+  if (kind === 'edit') {
+    selectEntry(target.entry.id)
+    return
+  }
+  if (kind === 'export') {
+    await doExportEntry(target.entry)
+    return
+  }
+  selectEntry(target.entry.id)
+  await removeActive()
+}
+
+useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void commit() }])
+
+watch(
+  () => props.pageName,
+  () => void load()
+)
+
+onMounted(async () => {
+  const intent = app.consumeNav(`page:${props.pageName}`)
+  await load(intent?.entryId)
 })
 
-onBeforeUnmount(() => {
-  window.clearTimeout(saveTimer)
-  window.removeEventListener('keydown', onKeydown)
-})
+onBeforeUnmount(() => window.clearTimeout(saveTimer))
 </script>
 
 <template>
   <div class="view">
     <div class="toolbar">
       <strong>{{ page?.名称 ?? props.pageName }}</strong>
-      <span v-if="payload?.template" class="badge ghost">模板 {{ payload.template.名称 }}</span>
-      <span v-if="payload?.template?.锁定" class="badge">锁定</span>
+      <el-tag v-if="payload?.template" size="small" effect="plain" type="info">
+        模板 {{ payload.template.名称 }}
+      </el-tag>
+      <el-tag v-if="payload?.template?.锁定" size="small" effect="plain">锁定</el-tag>
       <span class="sep" />
-      <button @click="addEntry">新建条目</button>
-      <button :disabled="!draft" @click="removeActive">删除条目</button>
-      <button :disabled="!draft" @click="move(-1)">上移</button>
-      <button :disabled="!draft" @click="move(1)">下移</button>
+      <el-button type="primary" :icon="Plus" @click="addEntry">新建条目</el-button>
+      <el-button :icon="Delete" :disabled="!draft" @click="removeActive">删除条目</el-button>
+      <el-button :disabled="!draft" @click="move(-1)">上移</el-button>
+      <el-button :disabled="!draft" @click="move(1)">下移</el-button>
       <span class="sep" />
-      <button :disabled="!draft" @click="commit()">保存</button>
+      <el-button :disabled="!draft" @click="commit()">
+        保存{{ dirty ? '（未保存）' : '' }}
+      </el-button>
       <span class="sep" />
-      <button @click="doExport(true)">导出 Markdown</button>
-      <button @click="doExport(false)">导出 JSON</button>
-      <button @click="doImport">导入页面</button>
+      <el-button :icon="Download" @click="doExport(true)">导出 Markdown</el-button>
+      <el-button :icon="Download" @click="doExport(false)">导出 JSON</el-button>
+      <el-button :icon="Upload" @click="doImport">导入页面</el-button>
       <span class="fill" />
-      <button class="danger" @click="removePage">删除整页</button>
+      <el-button :icon="Refresh" @click="load()">刷新</el-button>
+      <el-button type="danger" plain @click="removePage">删除整页</el-button>
     </div>
 
-    <div v-if="loading" class="empty hint">读取中…</div>
-    <div v-else-if="!payload" class="empty hint">读不出这一页</div>
+    <el-skeleton v-if="loading" :rows="4" animated class="pad" />
+    <el-empty v-else-if="!payload" description="读不出这一页" />
     <div v-else class="body">
-      <aside class="entry-list">
+      <aside class="entry-list" @click="closeMenu">
         <div class="list-head">
           <span>条目 {{ entries.length }}</span>
           <span class="fill" />
-          <span v-if="dirty" class="dirty">未保存</span>
+          <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
         </div>
         <div class="list scroll">
-          <button
+          <div
             v-for="entry in entries"
             :key="entry.id"
             class="entry"
             :class="{ active: entry.id === activeId }"
             @click="selectEntry(entry.id)"
+            @contextmenu.prevent="onEntryContext(entry, $event)"
           >
             <span class="title">{{ entry.标题 || '（无标题）' }}</span>
             <span class="time hint">{{ entry.更新时间 }}</span>
-          </button>
-          <div v-if="entries.length === 0" class="hint empty-list">
-            这一页还没有条目{{ payload.template ? '，点「新建条目」开始' : '；先给它指定一个模板' }}
           </div>
+          <el-empty
+            v-if="entries.length === 0"
+            :description="payload.template ? '还没有条目，点「新建条目」开始' : '先给它指定一个模板'"
+            :image-size="56"
+          />
         </div>
       </aside>
 
       <section v-if="draft" class="editor">
         <div class="editor-head">
-          <input
+          <el-input
             v-model="draft.标题"
             class="title-input"
             placeholder="条目标题"
-            @input="markDirty()"
+            @update:model-value="markDirty()"
           />
           <span class="hint">更新于 {{ draft.更新时间 }}</span>
           <span class="fill" />
-          <label v-if="canTable" class="check">
-            <input v-model="showTable" type="checkbox" />
-            <span>显示表格</span>
-          </label>
+          <el-checkbox v-if="canTable" v-model="showTable">显示表格</el-checkbox>
         </div>
 
         <div class="editor-body scroll">
@@ -339,7 +398,7 @@ onBeforeUnmount(() => {
             :page-name="props.pageName"
             :entry="draft"
             :blocks="payload.blocks"
-            :orphans="payload.orphans.filter((o) => o.entry === draft?.id || o.title === draft?.标题)"
+            :orphans="payload.orphans.filter((o) => o.entry === draft?.id)"
             @change="markDirty()"
           />
 
@@ -351,11 +410,11 @@ onBeforeUnmount(() => {
               </span>
               <span class="fill" />
               <template v-if="openColumns">
-                <button class="mini" @click="addColumn">＋列</button>
-                <button class="mini" @click="removeColumn">－列</button>
+                <el-button size="small" @click="addColumn">＋列</el-button>
+                <el-button size="small" @click="removeColumn">－列</el-button>
               </template>
-              <button class="mini" @click="addRow">＋行</button>
-              <button class="mini" @click="removeRow">－行</button>
+              <el-button size="small" @click="addRow">＋行</el-button>
+              <el-button size="small" @click="removeRow">－行</el-button>
             </div>
             <DataTable
               :columns="columns"
@@ -371,25 +430,31 @@ onBeforeUnmount(() => {
               @edit="onCellEdit"
             />
           </div>
-          <div v-else-if="payload.blocks.length === 0" class="hint no-template">
-            <p>这一页的模板里没有任何块，也没有表。</p>
-            <p>到「数据模板」里改模板，或者新建一个带块的工具页。</p>
-          </div>
+          <el-empty
+            v-else-if="payload.blocks.length === 0"
+            description="这一页的模板里没有块也没有表；到「数据模板」里改，或新建一个带块的工具页"
+            :image-size="70"
+          />
         </div>
       </section>
-      <section v-else class="editor empty">
-        <div class="hint">左边挑一条条目</div>
-      </section>
+      <el-empty v-else description="左边挑一条条目" class="center" />
+
+      <teleport to="body">
+        <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
+        <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+          <li @click="menuAct('edit')">编辑</li>
+          <li @click="menuAct('export')">导出这一条…</li>
+          <li class="sep" />
+          <li class="danger" @click="menuAct('delete')">删除…</li>
+        </ul>
+      </teleport>
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
+.pad {
+  padding: 16px;
 }
 
 .body {
@@ -399,7 +464,7 @@ onBeforeUnmount(() => {
 }
 
 .entry-list {
-  width: 210px;
+  width: 215px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -412,15 +477,12 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   font-size: 11px;
   color: var(--muted);
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
-}
-
-.dirty {
-  color: var(--card-warn);
 }
 
 .list {
@@ -440,8 +502,7 @@ onBeforeUnmount(() => {
   margin-bottom: 2px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: transparent;
-  text-align: left;
+  cursor: default;
 }
 
 .entry:hover {
@@ -465,11 +526,6 @@ onBeforeUnmount(() => {
   font-size: 10px;
 }
 
-.empty-list {
-  padding: 12px 8px;
-  line-height: 1.6;
-}
-
 .editor {
   flex: 1;
   min-width: 0;
@@ -478,9 +534,8 @@ onBeforeUnmount(() => {
   background: var(--panel);
 }
 
-.editor.empty {
-  align-items: center;
-  justify-content: center;
+.center {
+  flex: 1;
 }
 
 .editor-head {
@@ -495,6 +550,9 @@ onBeforeUnmount(() => {
 
 .title-input {
   max-width: 340px;
+}
+
+.title-input :deep(.el-input__inner) {
   font-size: 14px;
   font-weight: 600;
 }
@@ -526,33 +584,52 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--border);
 }
 
-.mini {
-  font-size: 11px;
-  padding: 1px 8px;
+.ctx-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
 }
 
-.no-template {
-  padding: 20px;
-  line-height: 1.8;
+.ctx {
+  position: fixed;
+  z-index: 4001;
+  margin: 0;
+  padding: 4px;
+  min-width: 168px;
+  list-style: none;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--el-box-shadow);
+  font-size: 12.5px;
 }
 
-.badge {
-  font-size: 10px;
-  padding: 0 6px;
-  border-radius: 8px;
+.ctx li {
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.ctx li:hover {
   background: var(--accent-soft);
   color: var(--accent-deep);
 }
 
-.badge.ghost {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
+.ctx li.sep {
+  height: 1px;
+  padding: 0;
+  margin: 3px 6px;
+  background: var(--border);
+  cursor: default;
 }
 
-.empty {
-  margin: auto;
-  padding: 30px;
+.ctx li.danger {
+  color: var(--danger);
+}
+
+.ctx li.danger:hover {
+  background: var(--card-bg-duplicate);
 }
 
 .fill {

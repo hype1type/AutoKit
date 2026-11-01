@@ -3,10 +3,13 @@
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
 pub mod catalog;
+pub mod catalog_group;
 pub mod image;
+pub mod image_history;
 pub mod pages;
 pub mod maintenance;
 pub mod parser;
+pub mod search;
 pub mod pdf;
 pub mod settings;
 pub mod system;
@@ -24,7 +27,25 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         catalog::list_catalog,
         catalog::search_catalog,
         catalog::get_catalog_detail,
-        catalog::catalog_audit,
+catalog::catalog_audit,
+        catalog::catalog_entry,
+        catalog_group::merge_group,
+        catalog_group::split_group,
+        catalog_group::clear_group,
+        catalog_group::set_group_share,
+        catalog_group::clear_group_share,
+        catalog_group::group_context,
+        catalog_group::update_catalog_entry,
+        image_history::image_history,
+        image_history::image_history_stats,
+        image_history::image_history_usage,
+        image_history::image_history_dir,
+        image_history::image_history_backup,
+        image_history::rollback_image,
+        image_history::undo_last_image_edit,
+        image_history::forget_image,
+        image_history::forget_all_images,
+        search::find_all,
         image::read_image,
         image::thumb_image,
         image::crop_to_slot,
@@ -80,6 +101,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         pages::export_page_markdown_file,
         pages::export_page_json_file,
         pages::import_page_file,
+        pages::export_single_entry,
         pages::import_media,
         pages::page_media,
         pages::resolve_media,

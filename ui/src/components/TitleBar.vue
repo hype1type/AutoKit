@@ -1,14 +1,18 @@
-/**
- * 自绘标题栏（旧版是 Win32 的 install_frame_hook 补丁，这里靠 Tauri 的
- * `decorations: false` + `data-tauri-drag-region`）。
- *
- * 拖动区只打在最外层的空白条上：按钮上不能再打，否则点按钮会被当成拖窗口。
- */
-
 <script setup lang="ts">
+/**
+ * 自绘标题栏（Tauri 无边框窗口必需）。
+ *
+ * 旧版是 Win32 的 install_frame_hook 补丁；这里靠 `decorations: false` +
+ * `data-tauri-drag-region`。拖动区只打在外层空白条上：按钮上不能再打，
+ * 否则点按钮会被当成拖窗口。
+ */
 import { onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { Close, FullScreen, Minus } from '@element-plus/icons-vue'
 
+import { useAppStore } from '../stores/app'
+
+const app = useAppStore()
 const win = getCurrentWindow()
 const maximized = ref(false)
 
@@ -18,28 +22,34 @@ async function refresh() {
 
 onMounted(() => {
   void refresh()
-  // 最大化状态会随双击标题栏 / 贴边分屏变化，跟着刷新图标
   void win.onResized(() => void refresh())
 })
-
-const minimize = () => void win.minimize()
-const toggleMax = () => void win.toggleMaximize()
-const close = () => void win.close()
 </script>
 
 <template>
   <header class="titlebar" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
       <span class="logo">CR</span>
-      <span class="name">CarRe 汽车标准件工具箱</span>
+      <span class="name">{{ app.info?.title ?? 'CarRe 汽车标准件工具箱' }}</span>
+      <span v-if="app.info" class="ver">v{{ app.info.version }}</span>
     </div>
-    <div class="spacer" data-tauri-drag-region />
+
+    <div class="spacer" data-tauri-drag-region>
+      <span class="tip" data-tauri-drag-region>
+        {{ app.topmost ? '已置顶 · Ctrl+T 取消' : 'Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键' }}
+      </span>
+    </div>
+
     <div class="controls">
-      <button class="ctl" title="最小化" @click="minimize">—</button>
-      <button class="ctl" :title="maximized ? '还原' : '最大化'" @click="toggleMax">
-        {{ maximized ? '❒' : '□' }}
+      <button class="ctl" title="最小化" @click="win.minimize()">
+        <el-icon><Minus /></el-icon>
       </button>
-      <button class="ctl close" title="关闭" @click="close">✕</button>
+      <button class="ctl" :title="maximized ? '还原' : '最大化'" @click="win.toggleMaximize()">
+        <el-icon><FullScreen /></el-icon>
+      </button>
+      <button class="ctl close" title="关闭" @click="win.close()">
+        <el-icon><Close /></el-icon>
+      </button>
     </div>
   </header>
 </template>
@@ -53,7 +63,7 @@ const close = () => void win.close()
   gap: 8px;
   background: var(--sidebar-bg);
   border-bottom: 1px solid var(--border);
-  padding-left: 10px;
+  padding-left: 12px;
   user-select: none;
 }
 
@@ -68,24 +78,42 @@ const close = () => void win.close()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  background: var(--accent);
-  color: var(--text-on-accent);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  color: #fff;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.3px;
 }
 
 .name {
   font-size: 12px;
+  font-weight: 600;
   color: var(--sidebar-fg);
+}
+
+.ver {
+  font-size: 10px;
+  color: var(--hint-text);
 }
 
 .spacer {
   flex: 1;
   height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.tip {
+  font-size: 11px;
+  color: var(--hint-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .controls {
@@ -94,14 +122,16 @@ const close = () => void win.close()
 }
 
 .ctl {
-  width: 44px;
+  width: 46px;
   height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-radius: 0;
   background: transparent;
   color: var(--sidebar-fg);
-  font-size: 13px;
-  line-height: 1;
+  cursor: pointer;
 }
 
 .ctl:hover {

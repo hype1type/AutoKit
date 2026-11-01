@@ -9,11 +9,10 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { ArrowLeft, ArrowRight, Crop, Document } from '@element-plus/icons-vue'
 
 import { pdfCropToSlot, pdfLast, pdfOpen, pdfRender, pdfSetOffset, type PageRect } from '../api/pdf'
-import { useAppStore } from '../stores/app'
-
-const app = useAppStore()
+import { toastError, toastOk } from '../ui/feedback'
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -128,7 +127,7 @@ async function renderPage() {
     scheduleDraw()
   } catch (err) {
     bitmap = null
-    app.fail(err, 'PDF 渲染失败')
+    toastError(err, 'PDF 渲染失败')
     scheduleDraw()
   } finally {
     rendering.value = false
@@ -144,7 +143,7 @@ async function pickPdf() {
     if (!picked || Array.isArray(picked)) return
     await loadPdf(picked)
   } catch (err) {
-    app.fail(err, '打开 PDF 失败')
+    toastError(err, '打开 PDF 失败')
   }
 }
 
@@ -157,9 +156,9 @@ async function loadPdf(target: string) {
     offset.value = info.offset
     index.value = 0
     await renderPage()
-    app.setStatus(`已打开 PDF：${info.path}（${info.pages} 页）`, 'ok')
+    toastOk(`已打开 PDF：${info.path}（${info.pages} 页）`)
   } catch (err) {
-    app.fail(err, '打开 PDF 失败')
+    toastError(err, '打开 PDF 失败')
   } finally {
     loading.value = false
   }
@@ -183,20 +182,20 @@ async function applyOffset(value: number) {
   if (!path.value) return
   try {
     offset.value = await pdfSetOffset(path.value, value)
-    app.setStatus(`页码偏移已记为 ${offset.value}`, 'ok')
+    toastOk(`页码偏移已记为 ${offset.value}`)
   } catch (err) {
-    app.fail(err, '保存页码偏移失败')
+    toastError(err, '保存页码偏移失败')
   }
 }
 
 async function doCrop(full = false) {
   if (!path.value || !bitmap) {
-    app.setStatus('先打开一份 PDF', 'error')
+    toastError('先打开一份 PDF', '打开 PDF')
     return
   }
   const target = code.value.trim().toUpperCase()
   if (!target) {
-    app.setStatus('填一下要挂到哪个编号上', 'error')
+    toastError('编号不能为空', '裁剪挂图')
     return
   }
   const rect: PageRect = full
@@ -205,7 +204,7 @@ async function doCrop(full = false) {
       ? toPageRect(selection.value)
       : { x: 0, y: 0, w: 1, h: 1 }
   if (rect.w < 0.002 || rect.h < 0.002) {
-    app.setStatus('框选区域太小了', 'error')
+    toastError('框选区域太小了', '裁剪挂图')
     return
   }
   try {
@@ -217,9 +216,9 @@ async function doCrop(full = false) {
       rect,
       note: note.value.trim() || undefined
     })
-    app.setStatus(`${target} · ${slot.value} 已挂图：${name}`, 'ok')
+    toastOk(`${target} · ${slot.value} 已挂图：${name}`)
   } catch (err) {
-    app.fail(err, '裁剪挂图失败')
+    toastError(err, '裁剪挂图失败')
   }
 }
 
@@ -296,9 +295,9 @@ watch(scale, () => void renderPage())
 <template>
   <div class="view">
     <div class="toolbar wrap">
-      <button class="primary" :disabled="loading" @click="pickPdf">打开 PDF</button>
+      <el-button type="primary" :icon="Document" :loading="loading" @click="pickPdf">打开 PDF</el-button>
       <span class="sep" />
-      <button :disabled="index <= 0 || rendering" @click="go(-1)">上一页</button>
+      <el-button :icon="ArrowLeft" :disabled="index <= 0 || rendering" @click="go(-1)">上一页</el-button>
       <input
         class="page-input mono"
         type="number"
@@ -308,7 +307,7 @@ watch(scale, () => void renderPage())
         @change="jump(Number(($event.target as HTMLInputElement).value) - 1)"
       />
       <span class="hint">/ {{ pages || '—' }}</span>
-      <button :disabled="index >= pages - 1 || rendering" @click="go(1)">下一页</button>
+      <el-button :icon="ArrowRight" :disabled="index >= pages - 1 || rendering" @click="go(1)">下一页</el-button>
       <span class="sep" />
       <label class="hint">缩放</label>
       <select v-model.number="scale" class="scale">
@@ -337,8 +336,8 @@ watch(scale, () => void renderPage())
         <option v-for="item in slots" :key="item" :value="item">{{ item }}</option>
       </select>
       <input v-model="note" class="note-input" placeholder="说明（可空）" />
-      <button class="primary" :disabled="!path || rendering" @click="doCrop(false)">裁剪并挂图</button>
-      <button :disabled="!path || rendering" @click="doCrop(true)">整页挂图</button>
+      <el-button type="primary" :icon="Crop" :disabled="!path || rendering" @click="doCrop(false)">裁剪并挂图</el-button>
+      <el-button :disabled="!path || rendering" @click="doCrop(true)">整页挂图</el-button>
       <span class="fill" />
       <span class="hint">{{ pageRectText }}</span>
     </div>

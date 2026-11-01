@@ -193,6 +193,17 @@ pub fn detail(state: &AppState, code: &str) -> CmdResult<CatalogDetail> {
     })
 }
 
+/// 单个目录条目（「编辑目录条目」弹窗用；与 `CatalogEntry` 同形，直接序列化）。
+#[tauri::command]
+pub fn catalog_entry(state: State<'_, AppState>, code: String) -> CmdResult<CatalogEntry> {
+    let code = carre_core::normalize_code(&code);
+    state
+        .catalog()
+        .get(&code)
+        .cloned()
+        .ok_or_else(|| format!("目录里没有编号 {code}"))
+}
+
 /// 编号 → 规格视图。解析走 core 的 `parser::parse_code`（与旧版逐字段一致：
 /// 传 `Some(catalog)`，品种名称/采用标准才查得出来）。
 fn spec_of(code: &str, catalog: &Catalog, book: &SpecBook) -> Option<SpecViewDto> {

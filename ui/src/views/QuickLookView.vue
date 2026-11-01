@@ -1,14 +1,22 @@
 <script setup lang="ts">
 /** 编号查询（旧版 tools/quicklook）：单条即时拆解，只查看、不查重、不写历史库。 */
 import { ref } from 'vue'
+import { CopyDocument, Delete, Search } from '@element-plus/icons-vue'
 
 import { quickLookup, type QuickResult } from '../api/parser'
-import { useAppStore } from '../stores/app'
+import { toast, toastError, toastOk } from '../ui/feedback'
+import { useHotkeys } from '../ui/hotkeys'
 
-const app = useAppStore()
 const code = ref('HGQ32012T13F61')
 const result = ref<QuickResult | null>(null)
 const busy = ref(false)
+
+const KIND_TAG: Record<string, { text: string; type: 'success' | 'warning' | 'danger' | 'info' }> = {
+  normal: { text: '正常', type: 'success' },
+  warn: { text: '告警', type: 'warning' },
+  dup: { text: '重复', type: 'info' },
+  error: { text: '错误', type: 'danger' }
+}
 
 async function lookup() {
   if (busy.value) return
@@ -16,7 +24,7 @@ async function lookup() {
   try {
     result.value = await quickLookup(code.value)
     const kind = result.value.kind
-    app.setStatus(
+    toast(
       kind === 'error'
         ? `无法解析：${result.value.code}`
         : kind === 'warn'
@@ -26,7 +34,7 @@ async function lookup() {
     )
   } catch (err) {
     result.value = null
-    app.fail(err, '速查失败')
+    toastError(err, '速查失败')
   } finally {
     busy.value = false
   }
@@ -34,68 +42,82 @@ async function lookup() {
 
 async function copyResult() {
   if (!result.value?.text.trim()) {
-    app.setStatus('还没有解析结果，先点「速查」', 'error')
+    toast('还没有解析结果，先点「速查」', 'error')
     return
   }
   try {
     await navigator.clipboard.writeText(result.value.text.trim())
-    app.setStatus('已复制解析结果', 'ok')
+    toastOk('已复制解析结果')
   } catch (err) {
-    app.fail(err, '复制失败')
+    toastError(err, '复制失败')
   }
 }
 
 function clear() {
   code.value = ''
   result.value = null
-  app.setStatus('已清空')
+  toast('已清空')
 }
+
+useHotkeys(() => [
+  { key: 'enter', ctrl: true, inEditable: true, handler: () => void lookup() }
+])
 </script>
 
 <template>
   <div class="view">
     <div class="toolbar">
       <span class="hint">编号</span>
-      <input
+      <el-input
         v-model="code"
         class="input mono"
-        spellcheck="false"
         placeholder="例如 HGQ32012T13F61"
-        @keydown.enter.prevent="lookup"
+        clearable
+        :prefix-icon="Search"
+        @keydown.enter="lookup()"
       />
-      <button class="primary" :disabled="busy" @click="lookup">速查</button>
-      <button @click="clear">清空</button>
-      <button :disabled="!result" @click="copyResult">复制结果</button>
+      <el-button type="primary" :loading="busy" @click="lookup">速查</el-button>
+      <el-button :icon="Delete" @click="clear">清空</el-button>
+      <el-button :icon="CopyDocument" :disabled="!result" @click="copyResult">复制结果</el-button>
       <span class="fill" />
-      <span class="hint">（只查看；不查重、不写历史库）</span>
+      <span class="hint">（只查看；不查重、不写历史库）Ctrl+Enter 速查</span>
     </div>
+
     <div class="body">
-      <div class="panel result">
-        <div class="head">
-          <span class="hint">解析结果</span>
-          <span class="fill" />
-          <span v-if="result" class="badge" :class="result.kind">{{ result.kind === 'normal' ? '正常' : result.kind === 'warn' ? '告警' : result.kind === 'dup' ? '重复' : '错误' }}</span>
-        </div>
-        <pre v-if="result" class="text selectable">{{ result.text }}</pre>
-        <div v-else class="empty hint">
-          <div>还没有查询结果</div>
-          <div>在上方输入编号，点「速查」或按回车</div>
-        </div>
-      </div>
+      <el-card shadow="never" class="result">
+        <template #header>
+          <div class="head">
+            <span>解析结果</span>
+            <span v-if="result" class="mono code">{{ result.code }}</span>
+            <span class="fill" />
+            <el-tag
+              v-if="result"
+              size="small"
+              :type="KIND_TAG[result.kind]?.type ?? 'info'"
+              effect="plain"
+            >
+              {{ KIND_TAG[result.kind]?.text ?? result.kind }}
+            </el-tag>
+          </div>
+        </template>
+        <pre v-if="result" class="text mono selectable">{{ result.text }}</pre>
+        <el-empty
+          v-else
+          description="还没有查询结果：在上方输入编号，点「速查」或按回车"
+          :image-size="80"
+        />
+      </el-card>
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
+.input {
+  width: 320px;
+  flex: none;
 }
 
-.input {
-  width: 300px;
+.input :deep(.el-input__inner) {
   font-family: var(--font-mono);
 }
 
@@ -113,57 +135,34 @@ function clear() {
   min-height: 0;
 }
 
+.result :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0;
+}
+
 .head {
-  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+  gap: 10px;
+  font-size: 12px;
+}
+
+.code {
+  color: var(--accent-deep);
+  font-weight: 600;
 }
 
 .text {
   flex: 1;
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 14px;
   overflow: auto;
-  font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-all;
-}
-
-.empty {
-  margin: auto;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.badge {
-  font-size: 11px;
-  padding: 0 7px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-}
-
-.badge.normal {
-  color: var(--spec-ok);
-  border-color: var(--card-marked);
-}
-
-.badge.warn {
-  color: var(--spec-attention);
-  border-color: var(--card-warn);
-}
-
-.badge.error {
-  color: var(--danger);
-  border-color: var(--card-duplicate);
 }
 
 .fill {

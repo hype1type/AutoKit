@@ -5,6 +5,15 @@ import { call } from './ipc'
 /** 三个图片槽位：标准件 / 技术条件 / 规格。 */
 export type SlotFlags = [boolean, boolean, boolean]
 
+/** 目录条目本体（core 的 `CatalogEntry` 直接序列化）。 */
+export interface CatalogEntry {
+  code: string
+  name: string
+  standard: string
+  remark: string
+  page: number
+}
+
 export interface CatalogRow {
   code: string
   name: string
