@@ -158,6 +158,13 @@ export const useAppStore = defineStore('app', {
         /* 拖分隔条时不要为了一次保存失败打断操作 */
       }
     },
+    async persistPickRatio(value: number) {
+      try {
+        await saveUi({ pickRatio: value })
+      } catch {
+        /* 拖边界时不要为一次保存失败打断操作 */
+      }
+    },
     async persistInputWidth(value: number) {
       this.parserInputWidth = value
       try {

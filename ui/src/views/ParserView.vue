@@ -348,10 +348,11 @@ useHotkeys(() => [
   { key: 'enter', ctrl: true, inEditable: true, handler: () => void runParse() },
   { key: 's', ctrl: true, inEditable: true, handler: () => void doExportText() },
   { key: 's', ctrl: true, shift: true, inEditable: true, handler: () => void doExportCsv() },
-  { key: 'a', ctrl: true, inEditable: true, handler: () => void markAll() },
-  { key: 'z', ctrl: true, inEditable: true, handler: () => void doUndo() },
+  // Ctrl+A / Ctrl+Z 在输入框里要留给浏览器（全选 / 撤销输入）；只有「没在打字」时
+  // 才是旧版的「全部标记 / 撤销标记」。旧版 keys.rs 的语义就是这样。
+  { key: 'a', ctrl: true, handler: () => void markAll() },
+  { key: 'z', ctrl: true, handler: () => void doUndo() },
   { key: 'i', ctrl: true, inEditable: true, handler: () => void app.toggleInputPane() },
-  { key: 'c', ctrl: true, inEditable: true, handler: () => undefined },
   { key: 'arrowdown', handler: () => moveFocus(1) },
   { key: 'arrowup', handler: () => moveFocus(-1) },
   { key: 'f', ctrl: true, handler: () => focusSearchInput() },

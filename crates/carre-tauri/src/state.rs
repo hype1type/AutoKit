@@ -288,7 +288,14 @@ pub fn restore_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std:
 }
 
 /// 关窗前把窗口几何写回 `ui.geometry`（重启后保持）。
+///
+/// **最大化时不写**：最大化窗口的矩形是整块屏幕（`-8-8` 这种），存下去下次启动
+/// 就会开成一个「铺满屏幕但不是最大化」的窗口 —— 想最大化就点最大化，别把
+/// 「上次的普通尺寸」冲掉。
 pub fn remember_geometry<R: Runtime>(window: &Window<R>) {
+    if !should_save_geometry(window.is_maximized().unwrap_or(false)) {
+        return;
+    }
     let scale = window.scale_factor().unwrap_or(1.0);
     let Ok(size) = window.inner_size() else {
         return;
@@ -310,9 +317,23 @@ pub fn remember_geometry<R: Runtime>(window: &Window<R>) {
     }
 }
 
+/// 最大化时要不要把这个矩形存成「上次的窗口位置」。
+///
+/// 不存：最大化窗口的矩形是整块屏幕（`-8-8` 这种），存下去下次启动会开成
+/// 「铺满屏幕但不是最大化」的窗口，把用户原本的普通尺寸冲掉。
+pub fn should_save_geometry(maximized: bool) -> bool {
+    !maximized
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maximized_window_does_not_overwrite_geometry() {
+        assert!(!should_save_geometry(true));
+        assert!(should_save_geometry(false));
+    }
 
     #[test]
     fn parse_geometry_reads_the_old_format() {

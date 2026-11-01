@@ -41,6 +41,9 @@ const active = ref('')
 const detail = ref<CatalogDetail | null>(null)
 const loadingDetail = ref(false)
 const split = ref(app.catalogSplit || 0.34)
+/** 选型夹占左栏的高度比例（旧版 UiState.pick_ratio，拖下边界调整）。 */
+const pickRatio = ref(0.42)
+const pickOpen = ref(true)
 const picks = ref<string[]>([])
 const filter = ref<'all' | 'missing' | 'picked'>('all')
 
@@ -313,6 +316,24 @@ function startDrag(event: MouseEvent) {
   window.addEventListener('mouseup', up)
 }
 
+/** 拖选型夹的下边界（比例存 core 的 ui.pick_ratio）。 */
+function startPickDrag(event: MouseEvent) {
+  const startY = event.clientY
+  const startRatio = pickRatio.value
+  const pane = (event.currentTarget as HTMLElement).parentElement?.parentElement
+  const height = pane?.getBoundingClientRect().height ?? 1
+  const move = (e: MouseEvent) => {
+    pickRatio.value = Math.min(0.75, Math.max(0.12, startRatio + (e.clientY - startY) / height))
+  }
+  const up = () => {
+    void app.persistPickRatio(pickRatio.value)
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
 useHotkeys(() => [
   { key: 'arrowdown', handler: () => moveSelection(1) },
   { key: 'arrowup', handler: () => moveSelection(-1) },
@@ -321,7 +342,16 @@ useHotkeys(() => [
   { key: 'z', ctrl: true, handler: () => void undoImage() }
 ])
 
-onMounted(() => void loadListing())
+onMounted(async () => {
+  try {
+    const { uiState } = await import('../api/settings')
+    const ui = await uiState()
+    if (ui.pickRatio > 0) pickRatio.value = ui.pickRatio
+  } catch {
+    /* 读不到就用默认比例 */
+  }
+  void loadListing()
+})
 
 // 已经在本页时，全库搜索再跳一次也要动（工具页没换，onMounted 不会再跑）
 watch(
@@ -360,6 +390,34 @@ watch(
 
     <div class="body">
       <div class="pane-left" :style="{ width: `${split * 100}%` }">
+        <!-- 选型夹（旧版占左栏 pick_ratio 高度；拖下边界调比例） -->
+        <div v-if="picks.length > 0 && pickOpen" class="pick" :style="{ height: `${pickRatio * 100}%` }">
+          <div class="pick-head">
+            <span class="pick-title">选型夹 {{ picks.length }} 条</span>
+            <span class="fill" />
+            <el-button size="small" text @click="copyPicks">复制清单</el-button>
+            <el-button size="small" text type="danger" @click="picks = []">清空</el-button>
+            <el-button size="small" text @click="pickOpen = false">收起</el-button>
+          </div>
+          <div class="pick-list scroll">
+            <div
+              v-for="item in pickNames"
+              :key="item.code"
+              class="pick-row"
+              @click="selectCode(item.code)"
+            >
+              <span class="mono code">{{ item.code }}</span>
+              <span class="name">{{ item.name }}</span>
+              <span class="fill" />
+              <el-button size="small" text @click.stop="togglePick(item.code)">×</el-button>
+            </div>
+          </div>
+          <div class="pick-drag" @mousedown.prevent="startPickDrag" title="拖动调整选型夹高度" />
+        </div>
+        <div v-else-if="picks.length > 0" class="pick-collapsed" @click="pickOpen = true">
+          选型夹 {{ picks.length }} 条（点开）
+        </div>
+
         <div class="chips">
           <el-radio-group v-model="filter" size="small">
             <el-radio-button value="all">全部 {{ rows.length }}</el-radio-button>
@@ -531,6 +589,84 @@ watch(
   flex-direction: column;
   background: var(--panel);
   border-right: 1px solid var(--border);
+}
+
+.pick {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--sheet-bg);
+}
+
+.pick-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pick-title {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.pick-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 4px;
+}
+
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: default;
+}
+
+.pick-row:hover {
+  background: var(--accent-soft);
+}
+
+.pick-row .code {
+  color: var(--accent-deep);
+  font-weight: 600;
+  flex: none;
+}
+
+.pick-row .name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pick-drag {
+  flex: none;
+  height: 5px;
+  cursor: row-resize;
+}
+
+.pick-drag:hover {
+  background: var(--accent-soft);
+}
+
+.pick-collapsed {
+  flex: none;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
 }
 
 .chips {
