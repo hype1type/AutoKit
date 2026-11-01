@@ -37,6 +37,26 @@ export interface PathsView {
   backupsDir: string
 }
 
+/** 回收站里的一份文件（页面 / 模板共用这个形状）。 */
+export interface TrashFileRow {
+  path: string
+  name: string
+  time: string
+  sizeText: string
+  note: string
+}
+
+export const pageTrash = () => call<TrashFileRow[]>('page_trash')
+export const restorePageTrash = (path: string) => call<string>('restore_page_trash', { path })
+export const purgePageTrash = (path: string) => call<void>('purge_page_trash', { path })
+export const purgeAllPageTrash = () => call<[number, number]>('purge_all_page_trash')
+
+export const templateTrash = () => call<TrashFileRow[]>('template_trash')
+export const restoreTemplateTrash = (path: string) =>
+  call<string>('restore_template_trash', { path })
+export const purgeTemplateTrash = (path: string) => call<void>('purge_template_trash', { path })
+export const purgeAllTemplateTrash = () => call<[number, number]>('purge_all_template_trash')
+
 export const listBackups = () => call<BackupRow[]>('list_backups')
 export const makeBackup = (tag?: string) => call<BackupRow>('make_backup', { tag: tag ?? null })
 export const restoreBackup = (name: string) => call<RestoreResult>('restore_backup', { name })

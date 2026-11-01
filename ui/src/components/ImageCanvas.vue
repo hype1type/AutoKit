@@ -32,6 +32,7 @@ const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
   (e: 'crop', rect: { x: number; y: number; w: number; h: number }): void
   (e: 'preview'): void
+  (e: 'status', message: string): void
   (e: 'error', message: string): void
 }>()
 
@@ -58,6 +59,11 @@ const loading = ref(false)
 const error = ref('')
 
 const cropMode = ref(false)
+/** 参考线（旧版 H 加横线 / V 加竖线 / C 清）：画在鼠标位置，用来比尺寸。 */
+const guideH = ref<number | null>(null)
+const guideV = ref<number | null>(null)
+/** 光标在源图上的坐标（旧版每栏底部的读数）。 */
+const readout = ref('')
 const dragging = ref(false)
 const selecting = ref(false)
 const selStart = ref<{ x: number; y: number } | null>(null)
@@ -158,8 +164,50 @@ function draw() {
   ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2, bitmap.width, bitmap.height)
   ctx.restore()
 
+  drawGuides()
   drawCropSelection()
   if (props.magnifier !== false) drawMagnifier()
+}
+
+/** 参考线：横线跟着水平参考走、竖线跟着竖直参考走。 */
+function drawGuides() {
+  if (!ctx) return
+  const f = frameOfBitmap()
+  ctx.save()
+  ctx.strokeStyle = 'rgba(0,137,123,0.9)'
+  ctx.lineWidth = 1
+  ctx.setLineDash([6, 3])
+  if (guideH.value !== null) {
+    // guideH 存的是**源图** y 坐标
+    const y = f.y + (guideH.value / (bitmap?.height || 1)) * f.h
+    ctx.beginPath()
+    ctx.moveTo(f.x, y)
+    ctx.lineTo(f.x + f.w, y)
+    ctx.stroke()
+  }
+  if (guideV.value !== null) {
+    const x = f.x + (guideV.value / (bitmap?.width || 1)) * f.w
+    ctx.beginPath()
+    ctx.moveTo(x, f.y)
+    ctx.lineTo(x, f.y + f.h)
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  ctx.restore()
+}
+
+/** 当前图片在画布上的绘制矩形。 */
+function frameOfBitmap() {
+  if (!bitmap) return { x: 0, y: 0, w: 0, h: 0 }
+  const { w, h } = rotatedSize()
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  return {
+    x: cx - (w * scale.value) / 2,
+    y: cy - (h * scale.value) / 2,
+    w: w * scale.value,
+    h: h * scale.value
+  }
 }
 
 function drawCropSelection() {
@@ -276,6 +324,10 @@ function onPointerDown(event: PointerEvent) {
 function onPointerMove(event: PointerEvent) {
   const p = localPoint(event)
   pointer.value = p
+  if (bitmap) {
+    const at = screenToSource(p.x, p.y)
+    readout.value = `x ${Math.round(at.x)}  y ${Math.round(at.y)}`
+  }
   if (selecting.value) {
     selEnd.value = p
   } else if (dragging.value) {
@@ -317,6 +369,30 @@ function rotateBy(delta: number) {
   rot.value = next
   emit('rotate', next)
   fit()
+}
+
+/** 加一条参考线（位置取鼠标当前点；没有光标就放正中）。 */
+function addGuide(horizontal: boolean) {
+  if (!bitmap) return
+  const p = pointer.value
+    ? screenToSource(pointer.value.x, pointer.value.y)
+    : { x: bitmap.width / 2, y: bitmap.height / 2 }
+  if (horizontal) guideH.value = Math.round(p.y)
+  else guideV.value = Math.round(p.x)
+  schedule()
+  emit('status', `${horizontal ? '水平' : '竖直'}参考线：${Math.round(horizontal ? p.y : p.x)} px（C 清）`)
+}
+
+function clearGuides() {
+  guideH.value = null
+  guideV.value = null
+  schedule()
+  emit('status', '参考线已清除')
+}
+
+/** 缩放（+ / -）。 */
+function zoomBy(delta: number) {
+  zoomAt(delta > 0 ? 1.25 : 1 / 1.25, cw.value / 2, ch.value / 2)
 }
 
 function toggleCrop() {
@@ -373,7 +449,7 @@ watch(
   }
 )
 
-defineExpose({ fit, actualSize, toggleCrop, resetSelection })
+defineExpose({ fit, actualSize, toggleCrop, resetSelection, addGuide, clearGuides, zoomBy, rotateBy })
 </script>
 
 <template>
@@ -400,6 +476,7 @@ defineExpose({ fit, actualSize, toggleCrop, resetSelection })
     <div class="hud">
       <span class="tag">{{ title }}</span>
       <span class="zoom mono">{{ zoomText }}</span>
+      <span v-if="readout" class="zoom mono readout">{{ readout }}</span>
       <span class="fill" />
       <button class="hbtn" title="逆时针转 90°" :disabled="!hasImage" @click="rotateBy(-90)">↺</button>
       <button class="hbtn" title="顺时针转 90°" :disabled="!hasImage" @click="rotateBy(90)">↻</button>

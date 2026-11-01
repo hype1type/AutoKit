@@ -767,6 +767,52 @@ fn filter_note(filter: &str, keyword: &str, shown: usize, total: usize) -> Optio
     ))
 }
 
+/// 缺图清单（旧版 coverage.rs 的 `export_missing_list`）：一行一个「三个槽位都缺」的编号。
+///
+/// 格式与旧版一致：`编号\t产品名称\t页次\t缺什么`，Tab 分隔，粘进 Excel 正好四列。
+#[tauri::command]
+pub fn missing_list_text(state: State<'_, AppState>) -> String {
+    let catalog = state.catalog();
+    let book = state.specs();
+    let codes: Vec<String> = catalog.entries.keys().cloned().collect();
+    let mut lines: Vec<String> = Vec::new();
+    for group in carre_core::standards::groups(&catalog) {
+        let page = if group.page > 0 {
+            format!("P{}", group.page)
+        } else {
+            "无页次".to_string()
+        };
+        for code in &group.codes {
+            let has_any = carre_core::standards::effective_slots(&catalog, &book, code)
+                .iter()
+                .any(|on| *on);
+            if has_any {
+                continue;
+            }
+            let name = catalog.get(code).map(|e| e.name.clone()).unwrap_or_default();
+            lines.push(format!("{code}\t{name}\t{page}\t标准件/规格/技术条件 都缺"));
+        }
+    }
+    let _ = codes;
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("编号\t产品名称\t页次\t缺什么\n{}\n", lines.join("\n"))
+}
+
+/// 把缺图清单写到文件（前端选路径）。
+#[tauri::command]
+pub fn export_missing_list(path: String, state: State<'_, AppState>) -> CmdResult<usize> {
+    let text = missing_list_text(state);
+    if text.trim().is_empty() {
+        return Err(invalid("没有缺图的条目（每个组三个槽位至少都挂了一张）"));
+    }
+    std::fs::write(&path, &text).map_err(|e| context(&format!("写 {path} 失败"), e))?;
+    let count = text.lines().count().saturating_sub(2);
+    crate::log_info!("导出缺图清单：{count} 条 → {path}");
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

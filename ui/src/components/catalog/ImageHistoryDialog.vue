@@ -17,7 +17,7 @@ import {
 } from '../../api/imageHistory'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 
-const props = defineProps<{ modelValue: boolean }>()
+const props = defineProps<{ modelValue: boolean; code?: string }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'changed'): void
@@ -29,6 +29,13 @@ const visible = computed({
 })
 
 const rows = ref<ImageEditRow[]>([])
+/** 只看当前编号（旧版默认这样）/ 看全部。 */
+const onlyCurrent = ref(true)
+const shown = computed(() => {
+  if (!onlyCurrent.value || !props.code) return rows.value
+  const code = props.code.toUpperCase()
+  return rows.value.filter((row) => row.code.toUpperCase() === code)
+})
 const usage = ref('')
 const loading = ref(false)
 
@@ -93,7 +100,14 @@ watch(visible, (open) => {
 <template>
   <el-dialog v-model="visible" title="图片编辑历史" width="760px" align-center append-to-body>
     <div class="bar">
-      <span class="hint">{{ rows.length }} 条 · {{ usage }}</span>
+      <span class="hint">{{ shown.length }} / {{ rows.length }} 条 · {{ usage }}</span>
+      <el-switch
+        v-model="onlyCurrent"
+        size="small"
+        active-text="只看当前编号"
+        :disabled="!props.code"
+        style="margin-left: 8px"
+      />
       <span class="fill" />
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       <el-button size="small" :icon="Delete" :disabled="rows.length === 0" @click="clearAll">
@@ -102,7 +116,7 @@ watch(visible, (open) => {
     </div>
 
     <div class="list scroll">
-      <div v-for="row in rows" :key="row.index" class="row">
+      <div v-for="row in shown" :key="row.index" class="row">
         <div class="main">
           <div class="line1">
             <el-tag size="small" :type="row.action === '移除' ? 'danger' : 'primary'" effect="plain">
@@ -124,7 +138,7 @@ watch(visible, (open) => {
         </div>
       </div>
       <el-empty
-        v-if="rows.length === 0 && !loading"
+        v-if="shown.length === 0 && !loading"
         description="还没有图片编辑记录（挂图 / 裁剪 / 摘图之后就会出现在这里）"
         :image-size="70"
       />

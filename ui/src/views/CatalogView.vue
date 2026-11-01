@@ -13,11 +13,13 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Delete, Edit, Picture, Refresh, Search, View } from '@element-plus/icons-vue'
 
 import {
+  catalogCategories,
   catalogDetail,
   listCatalog,
   searchCatalog,
   type CatalogDetail,
   type CatalogRow,
+  type CategoryRow,
   type GroupRow
 } from '../api/catalog'
 import { clearGroup, mergeGroup, splitGroup, updateCatalogEntry } from '../api/catalogGroup'
@@ -26,6 +28,8 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import AuditDialog from '../components/catalog/AuditDialog.vue'
+import DedupeDialog from '../components/catalog/DedupeDialog.vue'
+import TrashDialog from '../components/catalog/TrashDialog.vue'
 import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
@@ -46,6 +50,11 @@ const pickRatio = ref(0.42)
 const pickOpen = ref(true)
 const picks = ref<string[]>([])
 const filter = ref<'all' | 'missing' | 'picked'>('all')
+/** 类别筛选（旧版：编号第 2 个字符，Q1xx…Q9xx）。 */
+const categories = ref<CategoryRow[]>([])
+const category = ref<string | null>(null)
+const showDedupe = ref(false)
+const showTrash = ref(false)
 
 const showAudit = ref(false)
 const showHistory = ref(false)
@@ -58,9 +67,11 @@ const preview = ref<{ open: boolean; paths: string[]; start: number }>({
 const slotPanel = ref<InstanceType<typeof SlotPanel> | null>(null)
 
 const shown = computed(() => {
-  if (filter.value === 'missing') return rows.value.filter((row) => row.slots.some((on) => !on))
-  if (filter.value === 'picked') return rows.value.filter((row) => picks.value.includes(row.code))
-  return rows.value
+  let list = rows.value
+  if (category.value) list = list.filter((row) => row.category === category.value)
+  if (filter.value === 'missing') return list.filter((row) => row.slots.some((on) => !on))
+  if (filter.value === 'picked') return list.filter((row) => picks.value.includes(row.code))
+  return list
 })
 
 const pickSet = computed(() => new Set(picks.value))
@@ -76,6 +87,7 @@ async function loadListing() {
   try {
     const listing = await listCatalog()
     rows.value = listing.rows
+    categories.value = await catalogCategories().catch(() => [])
     groups.value = listing.groups
     slotNames.value = listing.slotNames
     app.setStatus(`目录已载入：${listing.total} 条（缺图 ${missingCount.value} 条）`, 'ok')
@@ -227,7 +239,7 @@ async function editEntry(row: CatalogRow) {
   }
 }
 
-async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview' | 'share') {
+async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview' | 'share' | 'dedupe') {
   const target = menu.value
   menu.value = null
   if (!target) return
@@ -283,6 +295,11 @@ async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'cop
     case 'share': {
       await selectCode(row.code)
       showGroupShare.value = true
+      return
+    }
+    case 'dedupe': {
+      await selectCode(row.code)
+      showDedupe.value = true
       return
     }
     case 'auto': {
@@ -380,6 +397,7 @@ watch(
       <el-button :icon="View" @click="showAudit = true">体检</el-button>
       <el-button :icon="Picture" @click="previewActive">看大图</el-button>
       <el-button @click="showHistory = true">图片历史</el-button>
+      <el-button :icon="Delete" @click="showTrash = true">回收站</el-button>
       <span class="sep" />
       <span class="hint">选型夹 {{ picks.length }}</span>
       <el-button :disabled="picks.length === 0" @click="copyPicks">复制清单</el-button>
@@ -418,6 +436,24 @@ watch(
           选型夹 {{ picks.length }} 条（点开）
         </div>
 
+        <div v-if="categories.length > 1" class="cats">
+          <span class="hint">类别</span>
+          <el-button size="small" text :type="category === null ? 'primary' : 'default'" @click="category = null">
+            全部
+          </el-button>
+          <el-button
+            v-for="cat in categories"
+            :key="cat.key"
+            size="small"
+            text
+            :type="category === cat.key ? 'primary' : 'default'"
+            :title="cat.name ? `${cat.name} · ${cat.count} 条` : `${cat.count} 条`"
+            @click="category = cat.key"
+          >
+            {{ cat.label }}<span class="count">{{ cat.count }}</span>
+          </el-button>
+        </div>
+
         <div class="chips">
           <el-radio-group v-model="filter" size="small">
             <el-radio-button value="all">全部 {{ rows.length }}</el-radio-button>
@@ -431,7 +467,7 @@ watch(
           <span class="c-check" />
           <span class="c-code">编号</span>
           <span class="c-name">产品名称</span>
-          <span class="c-dots">三栏</span>
+          <span class="c-dots">挂图</span>
         </div>
 
         <div class="list scroll" @click="closeMenu">
@@ -541,7 +577,9 @@ watch(
       :title="`看大图 · ${active}`"
     />
     <AuditDialog v-model="showAudit" @changed="loadListing()" @locate="selectCode" />
-    <ImageHistoryDialog v-model="showHistory" @changed="active && selectCode(active)" />
+    <ImageHistoryDialog v-model="showHistory" :code="active" @changed="active && selectCode(active)" />
+    <TrashDialog v-model="showTrash" @changed="loadListing()" />
+    <DedupeDialog v-model="showDedupe" :code="active" @changed="active && selectCode(active)" />
     <GroupShareDialog
       v-model="showGroupShare"
       :code="active"
@@ -565,6 +603,7 @@ watch(
         <li @click="menuAct('split')">各自拆成单条</li>
         <li @click="menuAct('auto')">恢复按页次自动分组</li>
         <li @click="menuAct('share')">组共用…</li>
+        <li @click="menuAct('dedupe')">组内去重…</li>
       </ul>
     </teleport>
   </div>
@@ -667,6 +706,24 @@ watch(
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
+}
+
+.cats {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.cats .count {
+  margin-left: 3px;
+  font-size: 10px;
+  color: var(--hint-text);
 }
 
 .chips {

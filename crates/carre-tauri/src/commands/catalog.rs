@@ -36,6 +36,8 @@ pub struct CatalogRow {
     pub group: String,
     /// 三个图片槽位是否有效（自己或同组借用），顺序同 `specs::IMAGE_SLOTS`。
     pub slots: [bool; 3],
+    /// 类别：编号第 2 个字符（`Q110` → `1`）。旧版目录页那一排「Q1 / Q2 …」筛选就是它。
+    pub category: String,
 }
 
 /// 一个分组（目录页的「同组」/ 挂图看板的卡片）。
@@ -86,9 +88,18 @@ pub fn listing(state: &AppState) -> CatalogListing {
     }
 }
 
+/// 类别 = 编号第 2 个字符（与旧版 `category_of` 一致；`Q` 后面那一位）。
+fn category_of(code: &str) -> String {
+    code.chars()
+        .nth(1)
+        .map(|ch| ch.to_string())
+        .unwrap_or_else(|| "?".to_string())
+}
+
 fn row_of(entry: &CatalogEntry, catalog: &Catalog, book: &SpecBook) -> CatalogRow {
     let slots = standards::effective_slots(catalog, book, &entry.code);
     CatalogRow {
+        category: category_of(&entry.code),
         code: entry.code.clone(),
         name: entry.name.clone(),
         standard: entry.standard.clone(),
@@ -117,6 +128,38 @@ fn group_rows(catalog: &Catalog, groups: &[CatalogGroup]) -> Vec<GroupRow> {
                 manual: group.manual,
                 title,
             }
+        })
+        .collect()
+}
+
+/// 目录里出现过的类别（编号第 2 个字符，升序），带中文名与条数。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRow {
+    /// `1` / `2` … `A`（编号第 2 个字符）。
+    pub key: String,
+    /// 旧版按钮上的字：`Q1`。
+    pub label: String,
+    /// core 里的类别名（「螺栓」「螺母」…），没有就空。
+    pub name: String,
+    pub count: usize,
+}
+
+#[tauri::command]
+pub fn catalog_categories(state: State<'_, AppState>) -> Vec<CategoryRow> {
+    let catalog = state.catalog();
+    let mut map: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for entry in catalog.entries.values() {
+        *map.entry(category_of(&entry.code)).or_insert(0) += 1;
+    }
+    map.into_iter()
+        .map(|(key, count)| CategoryRow {
+            label: format!("Q{key}"),
+            name: carre_core::constants::category_name(&key)
+                .unwrap_or("")
+                .to_string(),
+            key,
+            count,
         })
         .collect()
 }

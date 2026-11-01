@@ -6,11 +6,13 @@
  * 「标准件 / 技术条件 / 规格」三栏里各自算不算有图，含同组借用。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { Refresh, Upload } from '@element-plus/icons-vue'
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
-import { coverageBoard, type CoverageBoard } from '../api/parser'
+import { coverageBoard, exportMissingList, type CoverageBoard } from '../api/parser'
+import { clearGroup, mergeGroup, splitGroup } from '../api/catalogGroup'
 import { useAppStore } from '../stores/app'
-import { toastError } from '../ui/feedback'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
 
 const app = useAppStore()
 const board = ref<CoverageBoard | null>(null)
@@ -48,6 +50,41 @@ async function reload() {
   }
 }
 
+/** 导出缺图清单（旧版 coverage.rs 的「导出缺图清单」）。 */
+async function doExportMissing() {
+  try {
+    const path = await saveDialog({
+      defaultPath: '缺图清单.txt',
+      filters: [{ name: '文本文件', extensions: ['txt'] }]
+    })
+    if (!path) return
+    const count = await exportMissingList(path)
+    toastOk(`已导出 ${count} 条缺图清单：${path}`)
+  } catch (err) {
+    toastError(err, '导出缺图清单失败')
+  }
+}
+
+/** 看板里直接改组（旧版 coverage_group_actions）。 */
+async function groupAction(codes: string[], kind: 'merge' | 'split' | 'auto') {
+  if (codes.length === 0) return
+  const label = kind === 'merge' ? '并成一组' : kind === 'split' ? '各自独立' : '恢复自动分组'
+  const ok = await confirmAction(`对 ${codes.length} 个编号「${label}」？`, {
+    title: label,
+    confirmText: label
+  })
+  if (!ok) return
+  try {
+    if (kind === 'merge') await mergeGroup(codes)
+    else if (kind === 'split') await splitGroup(codes)
+    else await clearGroup(codes)
+    await reload()
+    toastOk(`已${label}：${codes.join('、')}`)
+  } catch (err) {
+    toastError(err, `${label}失败`)
+  }
+}
+
 onMounted(() => void reload())
 </script>
 
@@ -57,6 +94,7 @@ onMounted(() => void reload())
       <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       <el-input v-model="keyword" size="small" placeholder="按编号 / 名称筛分组" clearable class="search" />
       <el-checkbox v-model="onlyMissing">只看有缺口的组</el-checkbox>
+      <el-button :icon="Upload" @click="doExportMissing">导出缺图清单</el-button>
       <span class="fill" />
       <span class="hint">{{ groups.length }} 个分组</span>
     </div>
@@ -106,6 +144,22 @@ onMounted(() => void reload())
               缺 {{ group.missing }}
             </el-tag>
             <el-tag v-else size="small" type="success" effect="plain">齐了</el-tag>
+          </div>
+          <div class="group-actions">
+            <el-button
+              size="small"
+              text
+              :disabled="group.codes.length < 2"
+              @click="groupAction(group.codes, 'merge')"
+            >
+              并成一组
+            </el-button>
+            <el-button size="small" text @click="groupAction(group.codes, 'split')">
+              各自独立
+            </el-button>
+            <el-button size="small" text @click="groupAction(group.codes, 'auto')">
+              恢复自动
+            </el-button>
           </div>
           <div class="codes mono">
             {{ group.codes.slice(0, 6).join(' ') }}{{ group.codes.length > 6 ? ' …' : '' }}
@@ -237,6 +291,22 @@ onMounted(() => void reload())
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.group-actions {
+  display: flex;
+  gap: 2px;
+  margin: -4px 0 2px;
+}
+
+.group-actions :deep(.el-button) {
+  font-size: 11px;
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.group-actions :deep(.el-button:not(:disabled):hover) {
+  color: var(--accent-deep);
 }
 
 .card-head {

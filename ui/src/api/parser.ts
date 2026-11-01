@@ -126,3 +126,6 @@ export const quickLookup = (code: string) => call<QuickResult>('quick_lookup', {
 export const importEntries = (path: string) => call<ImportedEntry[]>('import_entries', { path })
 
 export const coverageBoard = () => call<CoverageBoard>('coverage_board')
+export const missingListText = () => call<string>('missing_list_text')
+export const exportMissingList = (path: string) =>
+  call<number>('export_missing_list', { path })

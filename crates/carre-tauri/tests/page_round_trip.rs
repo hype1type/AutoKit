@@ -8,6 +8,23 @@ use std::path::PathBuf;
 use carre_tauri_lib::commands::pages;
 use carre_tauri_lib::state::AppState;
 
+/// 这个文件里的用例共用**同一个**临时数据目录。
+///
+/// 为什么必须共用：`paths::base_dir()` 是 `OnceLock`，进程里第一次解析就定死了；
+/// 两个用例各设一个 `CARRE_HOME` 只会互相踩（谁先跑谁决定整个进程用哪个目录）。
+/// 再加一把锁串行执行，避免并行线程同时建/删同一批文件。
+static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn shared_home() -> PathBuf {
+    HOME.get_or_init(|| {
+        let base = temp_home("shared");
+        std::env::set_var("CARRE_HOME", &base);
+        base
+    })
+    .clone()
+}
+
 fn temp_home(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("carre-page-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -24,8 +41,8 @@ fn temp_home(tag: &str) -> PathBuf {
 
 #[test]
 fn page_and_template_round_trip() {
-    let base = temp_home("round-trip");
-    std::env::set_var("CARRE_HOME", &base);
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let base = shared_home();
     let _state = AppState::new();
 
     // 1) 建模板：一个文字块 + 一张 3 列的表
@@ -139,14 +156,13 @@ fn page_and_template_round_trip() {
     assert!(pages::load_payload("没有这一页").is_err());
     assert!(pages::get_template("没有这个模板".to_string()).is_err());
 
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// 新建工具页（旧版向导的等价路径）：页面 + 随页锁定的模板一次建好。
 #[test]
 fn create_tool_page_locks_its_template() {
-    let base = temp_home("tool-page");
-    std::env::set_var("CARRE_HOME", &base);
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _base = shared_home();
     let _state = AppState::new();
 
     // 向导里就是这么拼 blocks 的：键 = 显示名（重名加序号）
@@ -192,6 +208,4 @@ fn create_tool_page_locks_its_template() {
 
     // 重名要报错而不是盖掉
     assert!(pages::create_tool_page("检验记录".to_string(), None, vec![], None).is_err());
-
-    let _ = std::fs::remove_dir_all(&base);
 }

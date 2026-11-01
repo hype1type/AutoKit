@@ -22,6 +22,19 @@ export const clearGroupShare = (code: string, purpose?: string) =>
 
 export const catalogEntry = (code: string) => call<CatalogEntry>('catalog_entry', { code })
 
+/** 组内去重：先看看有哪几份是逐字节相同的副本。 */
+export interface DedupeRow {
+  member: string
+  slot: string
+  duplicateOf: string
+  file: string
+  size: number
+}
+
+export const groupDedupePlan = (code: string) =>
+  call<DedupeRow[]>('group_dedupe_plan', { code })
+export const groupDedupeApply = (code: string) => call<number>('group_dedupe_apply', { code })
+
 export const updateCatalogEntry = (input: {
   code: string
   name: string

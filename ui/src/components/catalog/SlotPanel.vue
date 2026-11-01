@@ -1,20 +1,21 @@
 <script setup lang="ts">
 /**
- * 目录详情的三栏图片区（标准件 / 技术条件 / 规格）。
+ * 目录详情的图片区 —— 与旧版一致的**两栏**布局（旧版 pane.rs / state.rs）：
  *
- * 每个槽位一张 ImageCanvas，共用下面这套操作：
- *  挂图（选文件）· 粘贴（剪贴板）· 复制到剪贴板 · 摘图 · 交换 · 裁剪 · 看大图
- * 所有落盘动作都走 command，前端不碰文件系统（迁移文档 §1 铁律 2）。
+ *   左栏：标准件
+ *   右栏：技术条件 ↔ 规格（顶部切换；有图的槽位后面点一颗绿点）
  *
- * 右键菜单（旧版 pane.rs 的图片栏右键）：粘贴 / 换图 / 复制图片 / 看大图 / 撤销 / 摘图。
+ * 「当前栏」（旧版 `active_pane`）用标题左侧的竖条标示：Ctrl+V 贴图、
+ * H/V/C 参考线、+/-/0 缩放都作用在当前栏上。
+ *
+ * 落盘动作全走 command；前端不碰文件系统（迁移文档 §1 铁律 2）。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
-import { CopyDocument, Plus, Refresh, Switch } from '@element-plus/icons-vue'
+import { CopyDocument, Picture, Plus, Refresh, Switch } from '@element-plus/icons-vue'
 
 import {
   attachImageData,
-  attachImageFile,
   copyImageToClipboard,
   cropToSlot,
   detachImage,
@@ -26,6 +27,8 @@ import {
 import { undoLastImageEdit } from '../../api/imageHistory'
 import { useAppStore } from '../../stores/app'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { useHotkeys } from '../../ui/hotkeys'
+import AttachDialog from './AttachDialog.vue'
 import ImageCanvas from '../ImageCanvas.vue'
 
 const props = defineProps<{ code: string }>()
@@ -37,12 +40,36 @@ const emit = defineEmits<{
 const app = useAppStore()
 const slots = ref<SlotInfo[]>([])
 const loading = ref(false)
-/** 当前槽位（Ctrl+V 贴图贴到哪儿，旧版的 active_pane） */
-const activeSlot = ref(0)
+/** 右栏显示哪个槽位（旧版 `right_slot`，默认规格）。 */
+const rightSlot = ref('规格')
+/** 当前栏：0 = 左（标准件），1 = 右（技术条件 / 规格）。 */
+const activePane = ref(0)
+
+const leftCanvas = ref<InstanceType<typeof ImageCanvas> | null>(null)
+const rightCanvas = ref<InstanceType<typeof ImageCanvas> | null>(null)
+
+/** 待挂的文件（打开「导入图片」对话框用）。 */
+const pending = ref<{ slot: SlotInfo; source: string } | null>(null)
 
 const IMAGE_FILTERS = [
   { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] }
 ]
+
+const leftSlot = computed(() => slots.value.find((slot) => slot.slot === '标准件') ?? null)
+const rightSlotInfo = computed(
+  () => slots.value.find((slot) => slot.slot === rightSlot.value) ?? null
+)
+const filled = computed(() => slots.value.filter((slot) => slot.path).length)
+const activeSlotInfo = computed(() =>
+  activePane.value === 0 ? leftSlot.value : rightSlotInfo.value
+)
+const allPaths = computed(() =>
+  slots.value.map((slot) => slot.path).filter((p): p is string => !!p)
+)
+
+function slotHas(name: string): boolean {
+  return Boolean(slots.value.find((slot) => slot.slot === name)?.path)
+}
 
 async function reload() {
   if (!props.code) return
@@ -57,12 +84,9 @@ async function reload() {
   }
 }
 
-const filled = computed(() => slots.value.filter((slot) => slot.path).length)
-const allPaths = computed(() =>
-  slots.value.map((slot) => slot.path).filter((p): p is string => !!p)
-)
-
-async function pickFile(slot: SlotInfo) {
+/** 选文件 → 打开「导入图片」对话框（旧版流程：先选图，再填文件名/页次/说明）。 */
+async function pickFile(slot: SlotInfo | null) {
+  if (!slot) return
   try {
     const picked = await open({
       multiple: false,
@@ -70,12 +94,9 @@ async function pickFile(slot: SlotInfo) {
       title: `给 ${props.code} 挂「${slot.slot}」图`
     })
     if (!picked || Array.isArray(picked)) return
-    const name = await attachImageFile(props.code, slot.slot, picked)
-    toastOk(`${props.code} · ${slot.slot} 已挂图：${name}`)
-    await reload()
-    emit('changed')
+    pending.value = { slot, source: picked }
   } catch (err) {
-    toastError(err, '挂图失败')
+    toastError(err, '选图失败')
   }
 }
 
@@ -91,8 +112,10 @@ function blobToBase64(blob: Blob): Promise<string> {
   })
 }
 
-/** 把剪贴板里的图贴到某个槽位（旧版 Ctrl+V / 右键「粘贴图片」）。 */
-async function pasteImage(slot: SlotInfo) {
+/** 把剪贴板里的图贴到**当前栏**（旧版 Ctrl+V）。 */
+async function pasteToActive() {
+  const slot = activeSlotInfo.value
+  if (!slot) return
   try {
     const items = await navigator.clipboard.read()
     const item = items.find((entry) => entry.types.includes('image/png'))
@@ -153,7 +176,6 @@ async function detach(slot: SlotInfo) {
 
 async function copyImage(slot: SlotInfo) {
   if (!slot.path) return
-  // Chromium 只接受 image/png：不是 PNG 就直接走后端 CF_DIB 兜底
   try {
     const { imageBytes } = await import('../../api/image')
     const bytes = await imageBytes(slot.path)
@@ -199,71 +221,54 @@ async function undo() {
   }
 }
 
-// ---- 右键菜单（图片栏） ----
-const menu = ref<{ slot: SlotInfo; x: number; y: number } | null>(null)
-
-function onContextMenu(slot: SlotInfo, event: MouseEvent) {
-  activeSlot.value = slots.value.indexOf(slot)
-  menu.value = { slot, x: event.clientX, y: event.clientY }
-}
-
-function closeMenu() {
-  menu.value = null
-}
-
-function previewSlot(slot: SlotInfo) {
+function previewSlot(slot: SlotInfo | null) {
+  if (!slot) return
   const index = allPaths.value.indexOf(slot.path ?? '')
   emit('preview', allPaths.value, Math.max(0, index))
 }
 
-async function act(kind: 'paste' | 'pick' | 'copy' | 'detach' | 'preview' | 'undo') {
-  const target = menu.value
-  menu.value = null
-  if (!target) return
-  switch (kind) {
-    case 'paste':
-      await pasteImage(target.slot)
-      break
-    case 'pick':
-      await pickFile(target.slot)
-      break
-    case 'copy':
-      await copyImage(target.slot)
-      break
-    case 'detach':
-      await detach(target.slot)
-      break
-    case 'preview':
-      previewSlot(target.slot)
-      break
-    case 'undo':
-      await undo()
-      break
-  }
+function setActive(pane: number) {
+  activePane.value = pane
 }
 
-/** 供父组件调用的「贴图到当前槽位」（Ctrl+V）。 */
-async function pasteToActive() {
-  const slot = slots.value[activeSlot.value]
-  if (slot) await pasteImage(slot)
+/** 当前栏的 canvas（快捷键作用对象）。 */
+function activeCanvas(): InstanceType<typeof ImageCanvas> | null {
+  return activePane.value === 0 ? leftCanvas.value : rightCanvas.value
 }
 
-/** 三个槽位里有图的绝对路径（大图预览用）。 */
-function paths(): string[] {
-  return allPaths.value
-}
-
-defineExpose({ pasteToActive, undo, paths })
+// 旧版目录专用按键：H 横线 / V 竖线 / C 清线 / R 旋转 / +-= 放大 / - 缩小 / 0 适应
+useHotkeys(() => [
+  { key: 'h', handler: () => activeCanvas()?.addGuide(true) },
+  { key: 'v', handler: () => activeCanvas()?.addGuide(false) },
+  { key: 'c', handler: () => activeCanvas()?.clearGuides() },
+  { key: 'r', handler: () => activeCanvas()?.rotateBy(90) },
+  { key: '=', handler: () => activeCanvas()?.zoomBy(1) },
+  { key: '+', handler: () => activeCanvas()?.zoomBy(1) },
+  { key: '-', handler: () => activeCanvas()?.zoomBy(-1) },
+  { key: '0', handler: () => activeCanvas()?.fit() }
+])
 
 onMounted(() => void reload())
-watch(() => props.code, () => void reload())
-onBeforeUnmount(() => closeMenu())
+watch(
+  () => props.code,
+  async () => {
+    await reload()
+    await nextTick()
+  }
+)
+onBeforeUnmount(() => {
+  pending.value = null
+})
+
+defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
 </script>
 
 <template>
   <div class="slots">
     <div class="head">
       <span class="hint">图片 {{ filled }} / {{ slots.length }}</span>
+      <span class="sep" />
+      <span class="hint">H/V 参考线 · C 清除 · R 旋转 · +/- 缩放 · 0 适应窗口</span>
       <span class="fill" />
       <el-button size="small" :icon="Switch" title="技术条件和规格挂反了时对调" @click="swap">
         交换 技术条件 ↔ 规格
@@ -271,55 +276,153 @@ onBeforeUnmount(() => closeMenu())
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
     </div>
 
-    <div class="grid" @click="closeMenu">
-      <div
-        v-for="slot in slots"
-        :key="slot.slot"
-        class="cell"
-        @contextmenu.prevent="onContextMenu(slot, $event)"
-      >
+    <div class="grid">
+      <!-- 左栏：标准件 -->
+      <div class="cell" :class="{ active: activePane === 0 }" @click="setActive(0)">
+        <div class="pane-head">
+          <span class="bar" />
+          <span class="label">标准件</span>
+          <i v-if="leftSlot?.path" class="dot ok" title="已挂图" />
+          <span class="fill" />
+          <el-button
+            size="small"
+            text
+            :icon="Picture"
+            :disabled="!leftSlot?.path"
+            @click.stop="previewSlot(leftSlot)"
+          >
+            看大图
+          </el-button>
+        </div>
         <ImageCanvas
-          :src="slot.path"
-          :rotation="slot.rotation"
-          :title="slot.note ? `${slot.slot} · ${slot.note}` : slot.slot"
-          @rotate="rotate(slot, $event)"
-          @crop="crop(slot, $event)"
-          @preview="previewSlot(slot)"
+          ref="leftCanvas"
+          :src="leftSlot?.path ?? null"
+          :rotation="leftSlot?.rotation ?? 0"
+          :title="leftSlot?.note ? `标准件 · ${leftSlot.note}` : '标准件'"
+          @rotate="leftSlot && rotate(leftSlot, $event)"
+          @crop="leftSlot && crop(leftSlot, $event)"
+          @preview="previewSlot(leftSlot)"
+          @status="app.setStatus($event, 'ok')"
           @error="app.setStatus($event, 'error')"
         >
           <template #empty>
             <div class="empty-actions">
-              <el-button size="small" type="primary" plain :icon="Plus" @click="pickFile(slot)">
+              <el-button size="small" type="primary" plain :icon="Plus" @click.stop="pickFile(leftSlot)">
                 选文件挂图
               </el-button>
-              <el-button size="small" :icon="CopyDocument" @click="pasteImage(slot)">粘贴</el-button>
+              <el-button size="small" :icon="CopyDocument" @click.stop="pasteToActive">粘贴</el-button>
             </div>
           </template>
           <template #tools>
-            <button class="hbtn" title="复制这张图到剪贴板" :disabled="!slot.path" @click="copyImage(slot)">⧉</button>
-            <button class="hbtn" title="换一张（选文件）" @click="pickFile(slot)">＋</button>
-            <button class="hbtn danger" title="摘图（进回收站）" :disabled="!slot.path" @click="detach(slot)">－</button>
+            <button
+              class="hbtn"
+              title="复制这张图到剪贴板"
+              :disabled="!leftSlot?.path"
+              @click.stop="leftSlot && copyImage(leftSlot)"
+            >
+              ⧉
+            </button>
+            <button class="hbtn" title="换一张（选文件）" @click.stop="pickFile(leftSlot)">＋</button>
+            <button
+              class="hbtn danger"
+              title="摘图（进回收站）"
+              :disabled="!leftSlot?.path"
+              @click.stop="leftSlot && detach(leftSlot)"
+            >
+              －
+            </button>
           </template>
         </ImageCanvas>
-        <div v-if="slot.owner && slot.owner !== code" class="borrow hint">借用 {{ slot.owner }} 的图</div>
+        <div v-if="leftSlot?.owner && leftSlot.owner !== code" class="borrow hint">
+          借用 {{ leftSlot.owner }} 的图
+        </div>
+      </div>
+
+      <!-- 右栏：技术条件 ↔ 规格 切换 -->
+      <div class="cell" :class="{ active: activePane === 1 }" @click="setActive(1)">
+        <div class="pane-head">
+          <span class="bar" />
+          <el-radio-group v-model="rightSlot" size="small" class="switch" @change="setActive(1)">
+            <el-radio-button value="技术条件">
+              技术条件<i v-if="slotHas('技术条件')" class="dot ok inline" />
+            </el-radio-button>
+            <el-radio-button value="规格">
+              规格<i v-if="slotHas('规格')" class="dot ok inline" />
+            </el-radio-button>
+          </el-radio-group>
+          <span class="fill" />
+          <el-button
+            size="small"
+            text
+            :icon="Picture"
+            :disabled="!rightSlotInfo?.path"
+            @click.stop="previewSlot(rightSlotInfo)"
+          >
+            看大图
+          </el-button>
+        </div>
+        <ImageCanvas
+          ref="rightCanvas"
+          :src="rightSlotInfo?.path ?? null"
+          :rotation="rightSlotInfo?.rotation ?? 0"
+          :title="rightSlotInfo?.note ? `${rightSlotInfo.slot} · ${rightSlotInfo.note}` : rightSlot"
+          @rotate="rightSlotInfo && rotate(rightSlotInfo, $event)"
+          @crop="rightSlotInfo && crop(rightSlotInfo, $event)"
+          @preview="previewSlot(rightSlotInfo)"
+          @status="app.setStatus($event, 'ok')"
+          @error="app.setStatus($event, 'error')"
+        >
+          <template #empty>
+            <div class="empty-actions">
+              <el-button size="small" type="primary" plain :icon="Plus" @click.stop="pickFile(rightSlotInfo)">
+                选文件挂图
+              </el-button>
+              <el-button size="small" :icon="CopyDocument" @click.stop="pasteToActive">粘贴</el-button>
+            </div>
+          </template>
+          <template #tools>
+            <button
+              class="hbtn"
+              title="复制这张图到剪贴板"
+              :disabled="!rightSlotInfo?.path"
+              @click.stop="rightSlotInfo && copyImage(rightSlotInfo)"
+            >
+              ⧉
+            </button>
+            <button class="hbtn" title="换一张（选文件）" @click.stop="pickFile(rightSlotInfo)">＋</button>
+            <button
+              class="hbtn danger"
+              title="摘图（进回收站）"
+              :disabled="!rightSlotInfo?.path"
+              @click.stop="rightSlotInfo && detach(rightSlotInfo)"
+            >
+              －
+            </button>
+          </template>
+        </ImageCanvas>
+        <div v-if="rightSlotInfo?.owner && rightSlotInfo.owner !== code" class="borrow hint">
+          借用 {{ rightSlotInfo.owner }} 的图
+        </div>
       </div>
     </div>
 
-    <teleport to="body">
-      <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
-      <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
-        <li @click="act('paste')">粘贴图片（剪贴板）</li>
-        <li @click="act('pick')">换一张（选文件）…</li>
-        <li @click="act('copy')">复制这张图</li>
-        <li class="sep" />
-        <li :class="{ disabled: !menu.slot.path }" @click="act('preview')">看大图</li>
-        <li class="sep" />
-        <li @click="act('undo')">撤销上一步图片操作</li>
-        <li class="danger" :class="{ disabled: !menu.slot.path }" @click="act('detach')">
-          摘掉这张图（进回收站）
-        </li>
-      </ul>
-    </teleport>
+    <AttachDialog
+      v-if="pending"
+      :model-value="true"
+      :code="code"
+      :slot="pending.slot.slot"
+      :source="pending.source"
+      :current-page="pending.slot.page"
+      :current-note="pending.slot.note"
+      @update:model-value="(open: boolean) => !open && (pending = null)"
+      @done="
+        () => {
+          pending = null
+          reload()
+          emit('changed')
+        }
+      "
+    />
   </div>
 </template>
 
@@ -336,7 +439,7 @@ onBeforeUnmount(() => closeMenu())
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 4px 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
@@ -358,6 +461,61 @@ onBeforeUnmount(() => closeMenu())
 
 .cell:last-child {
   border-right: none;
+}
+
+/* 当前栏：标题左侧一根竖条（旧版就是这么标的，比 ▶ 这类字符更稳） */
+.pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.bar {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--border);
+  flex: none;
+}
+
+.cell.active .bar {
+  background: var(--accent);
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cell.active .label {
+  color: var(--accent-deep);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--border);
+}
+
+.dot.ok {
+  background: var(--spec-ok);
+}
+
+.dot.inline {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.switch :deep(.el-radio-button__inner) {
+  padding: 2px 10px;
 }
 
 .borrow {
@@ -395,59 +553,6 @@ onBeforeUnmount(() => closeMenu())
 .hbtn.danger:hover:not(:disabled) {
   color: var(--danger);
   border-color: var(--card-duplicate);
-}
-
-.ctx-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-}
-
-.ctx {
-  position: fixed;
-  z-index: 4001;
-  margin: 0;
-  padding: 4px;
-  min-width: 186px;
-  list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12.5px;
-}
-
-.ctx li {
-  padding: 6px 10px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.ctx li.disabled {
-  opacity: 0.4;
-  pointer-events: none;
-}
-
-.ctx li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 3px 6px;
-  background: var(--border);
-  cursor: default;
-}
-
-.ctx li.danger {
-  color: var(--danger);
-}
-
-.ctx li.danger:hover {
-  background: var(--card-bg-duplicate);
 }
 
 .fill {

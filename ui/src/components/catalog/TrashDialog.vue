@@ -1,0 +1,294 @@
+<script setup lang="ts">
+/**
+ * 回收站（旧版 history/trash.rs 的 4 个页签）：
+ * 图片 / 页面 / 模板 / 条目 —— 各自还原、彻底删、清空。
+ *
+ * 「彻底删」和「清空」不可恢复，都会先确认；还原走 core 的 restore，
+ * 还原之后要重读目录/页面列表（父组件负责）。
+ */
+import { computed, ref, watch } from 'vue'
+import { Delete, Refresh, RefreshLeft } from '@element-plus/icons-vue'
+
+import { imageTrash, purgeTrashedImage, restoreTrashedImage, type TrashRow } from '../../api/image'
+import {
+  entryTrash,
+  purgeEntryTrash,
+  restoreEntry,
+  type EntryTrashRow
+} from '../../api/pages'
+import {
+  pageTrash,
+  purgeAllPageTrash,
+  purgeAllTemplateTrash,
+  purgePageTrash,
+  purgeTemplateTrash,
+  restorePageTrash,
+  restoreTemplateTrash,
+  templateTrash,
+  type TrashFileRow
+} from '../../api/maintenance'
+import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+
+type Tab = 'images' | 'pages' | 'templates' | 'entries'
+
+const props = defineProps<{ modelValue: boolean }>()
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: boolean): void
+  (e: 'changed'): void
+}>()
+
+const visible = computed({
+  get: () => props.modelValue,
+  set: (value: boolean) => emit('update:modelValue', value)
+})
+
+const tab = ref<Tab>('images')
+const loading = ref(false)
+const images = ref<TrashRow[]>([])
+const pages = ref<TrashFileRow[]>([])
+const templates = ref<TrashFileRow[]>([])
+const entries = ref<EntryTrashRow[]>([])
+
+const TABS: { id: Tab; label: string; count: () => number }[] = [
+  { id: 'images', label: '图片', count: () => images.value.length },
+  { id: 'pages', label: '页面', count: () => pages.value.length },
+  { id: 'templates', label: '模板', count: () => templates.value.length },
+  { id: 'entries', label: '条目', count: () => entries.value.length }
+]
+
+async function reload() {
+  loading.value = true
+  try {
+    const [img, pg, tpl, ent] = await Promise.all([
+      imageTrash().catch(() => []),
+      pageTrash().catch(() => []),
+      templateTrash().catch(() => []),
+      entryTrash().catch(() => [])
+    ])
+    images.value = img
+    pages.value = pg
+    templates.value = tpl
+    entries.value = ent
+  } catch (err) {
+    toastError(err, '读取回收站失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function restoreImage(row: TrashRow) {
+  try {
+    await restoreTrashedImage(row.file)
+    await reload()
+    emit('changed')
+    toastOk(`已挂回：${row.code} · ${row.slot}`)
+  } catch (err) {
+    toastError(err, '挂回失败')
+  }
+}
+
+async function purgeImage(row: TrashRow) {
+  const ok = await confirmAction(`彻底删除「${row.original}」？不可恢复。`, {
+    title: '彻底删除',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    await purgeTrashedImage(row.file)
+    await reload()
+    toastOk('已彻底删除')
+  } catch (err) {
+    toastError(err, '删除失败')
+  }
+}
+
+async function restoreFile(kind: 'pages' | 'templates', row: TrashFileRow) {
+  try {
+    const text =
+      kind === 'pages' ? await restorePageTrash(row.path) : await restoreTemplateTrash(row.path)
+    await reload()
+    emit('changed')
+    toastOk(`已还原：${text}`)
+  } catch (err) {
+    toastError(err, '还原失败')
+  }
+}
+
+async function purgeFile(kind: 'pages' | 'templates', row: TrashFileRow) {
+  const ok = await confirmAction(`彻底删除「${row.name}」？不可恢复。`, {
+    title: '彻底删除',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    if (kind === 'pages') await purgePageTrash(row.path)
+    else await purgeTemplateTrash(row.path)
+    await reload()
+    toastOk('已彻底删除')
+  } catch (err) {
+    toastError(err, '删除失败')
+  }
+}
+
+async function restoreEntryRow(row: EntryTrashRow) {
+  try {
+    const text = await restoreEntry(row.file)
+    await reload()
+    emit('changed')
+    toastOk(`已还原条目：${text}`)
+  } catch (err) {
+    toastError(err, '还原条目失败')
+  }
+}
+
+async function emptyTab() {
+  const labels: Record<Tab, string> = {
+    images: '全部图片',
+    pages: '全部页面',
+    templates: '全部模板',
+    entries: '全部条目'
+  }
+  const ok = await confirmAction(`清空${labels[tab.value]}？不可恢复。`, {
+    title: '清空回收站',
+    danger: true,
+    confirmText: '清空'
+  })
+  if (!ok) return
+  try {
+    if (tab.value === 'images') {
+      for (const row of images.value) await purgeTrashedImage(row.file)
+    } else if (tab.value === 'pages') {
+      await purgeAllPageTrash()
+    } else if (tab.value === 'templates') {
+      await purgeAllTemplateTrash()
+    } else {
+      await purgeEntryTrash()
+    }
+    await reload()
+    emit('changed')
+    toastOk('已清空这一栏')
+  } catch (err) {
+    toastError(err, '清空失败')
+  }
+}
+
+watch(visible, (open) => {
+  if (open) void reload()
+})
+</script>
+
+<template>
+  <el-dialog v-model="visible" title="回收站" width="760px" align-center append-to-body>
+    <div class="bar">
+      <el-radio-group v-model="tab" size="small">
+        <el-radio-button v-for="item in TABS" :key="item.id" :value="item.id">
+          {{ item.label }} {{ item.count() }}
+        </el-radio-button>
+      </el-radio-group>
+      <span class="fill" />
+      <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      <el-button size="small" type="danger" plain @click="emptyTab">清空这一栏</el-button>
+    </div>
+
+    <div class="body scroll">
+      <!-- 图片 -->
+      <template v-if="tab === 'images'">
+        <div v-for="row in images" :key="row.file" class="row">
+          <span class="mono main">{{ row.code }} · {{ row.slot }}</span>
+          <span class="hint">{{ row.original }}</span>
+          <span class="hint">{{ row.sizeText }} · {{ row.time }}</span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" :disabled="!row.canRestore" @click="restoreImage(row)">
+            挂回
+          </el-button>
+          <el-button size="small" text type="danger" :icon="Delete" @click="purgeImage(row)" />
+        </div>
+        <el-empty v-if="images.length === 0" description="图片回收站是空的" :image-size="60" />
+      </template>
+
+      <!-- 页面 -->
+      <template v-else-if="tab === 'pages'">
+        <div v-for="row in pages" :key="row.path" class="row">
+          <span class="mono main">{{ row.name }}</span>
+          <span class="hint">{{ row.note }}</span>
+          <span class="hint">{{ row.sizeText }} · {{ row.time }}</span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" @click="restoreFile('pages', row)">还原</el-button>
+          <el-button size="small" text type="danger" :icon="Delete" @click="purgeFile('pages', row)" />
+        </div>
+        <el-empty v-if="pages.length === 0" description="页面回收站是空的" :image-size="60" />
+      </template>
+
+      <!-- 模板 -->
+      <template v-else-if="tab === 'templates'">
+        <div v-for="row in templates" :key="row.path" class="row">
+          <span class="mono main">{{ row.name }}</span>
+          <span class="hint">{{ row.note }}</span>
+          <span class="hint">{{ row.sizeText }} · {{ row.time }}</span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" @click="restoreFile('templates', row)">还原</el-button>
+          <el-button size="small" text type="danger" :icon="Delete" @click="purgeFile('templates', row)" />
+        </div>
+        <el-empty v-if="templates.length === 0" description="模板回收站是空的" :image-size="60" />
+      </template>
+
+      <!-- 条目 -->
+      <template v-else>
+        <div v-for="row in entries" :key="row.path" class="row">
+          <span class="mono main">{{ row.file }}</span>
+          <span class="hint">{{ row.note }}</span>
+          <span class="hint">{{ row.sizeText }} · {{ row.time }}</span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" @click="restoreEntryRow(row)">还原</el-button>
+        </div>
+        <el-empty v-if="entries.length === 0" description="条目回收站是空的" :image-size="60" />
+      </template>
+    </div>
+
+    <template #footer>
+      <span class="hint">还原会放回原来的位置；「清空这一栏」不可恢复</span>
+      <el-button @click="visible = false">关闭</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<style scoped>
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.body {
+  max-height: 56vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--sheet-bg);
+  font-size: 12px;
+}
+
+.main {
+  flex: none;
+  min-width: 150px;
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.fill {
+  flex: 1;
+}
+</style>

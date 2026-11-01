@@ -58,8 +58,27 @@ export const getRotation = (path: string) => call<number>('get_rotation', { path
 export const setRotation = (path: string, degrees: number) =>
   call<number>('set_rotation', { path, degrees })
 
-export const attachImageFile = (code: string, slot: string, path: string) =>
-  call<string>('attach_image_file', { code, slot, path })
+/** 挂图（可选：文件名 / 页次 / 说明 —— 对应旧版「导入图片」对话框）。 */
+export const attachImageFile = (
+  code: string,
+  slot: string,
+  path: string,
+  fileName?: string,
+  page?: number,
+  note?: string
+) =>
+  call<string>('attach_image_file', {
+    code,
+    slot,
+    path,
+    file_name: fileName ?? null,
+    page: page ?? null,
+    note: note ?? null
+  })
+
+/** 默认文件名（对话框预填用，规则在 core 的 `specs::default_image_name`）。 */
+export const defaultImageName = (code: string, slot: string, source: string) =>
+  call<string>('default_image_name', { code, slot, source })
 
 export const attachImageData = (code: string, slot: string, dataBase64: string, fileName?: string) =>
   call<string>('attach_image_data', {

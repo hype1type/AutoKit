@@ -129,6 +129,13 @@ fn slot_info(
     }
 }
 
+/// 挂图时的默认文件名（旧版「导入图片」对话框预填的就是它）。
+#[tauri::command]
+pub fn default_image_name(code: String, slot: String, source: String) -> String {
+    check_slot(&slot).ok();
+    specs::default_image_name(&code, &slot, std::path::Path::new(&source))
+}
+
 /// 读某个槽位当前的旋转角（重启后保持）。
 #[tauri::command]
 pub fn get_rotation(path: String) -> u32 {
@@ -147,17 +154,32 @@ pub fn set_rotation(path: String, degrees: u32) -> CmdResult<u32> {
 }
 
 /// 把一张已经存在的文件挂到某个槽位（文件由前端 dialog 插件选出来）。
+///
+/// `file_name` / `page` / `note` 对应旧版「导入图片」对话框的三个字段：
+/// 文件名留空就用 core 的默认名（`Q676-规格.png` 这种）。
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn attach_image_file(
     state: State<'_, AppState>,
     code: String,
     slot: String,
     path: String,
+    file_name: Option<String>,
+    page: Option<i64>,
+    note: Option<String>,
 ) -> CmdResult<String> {
-    attach_file(&state, &code, &slot, &path)
+    attach_file(&state, &code, &slot, &path, file_name.as_deref(), page, note.as_deref())
 }
 
-pub fn attach_file(state: &AppState, code: &str, slot: &str, path: &str) -> CmdResult<String> {
+pub fn attach_file(
+    state: &AppState,
+    code: &str,
+    slot: &str,
+    path: &str,
+    file_name: Option<&str>,
+    page: Option<i64>,
+    note: Option<&str>,
+) -> CmdResult<String> {
     let source = std::path::PathBuf::from(path);
     if !source.is_file() {
         return Err(invalid(&format!("文件不存在：{path}")));
@@ -165,8 +187,9 @@ pub fn attach_file(state: &AppState, code: &str, slot: &str, path: &str) -> CmdR
     check_slot(slot)?;
     // 改之前先备份、改之后落一条历史：Ctrl+Z 撤销图片操作的依据
     let pending = crate::commands::image_history::begin(code, slot);
-    let result = specs::attach_image(code, slot, &source, None, None, None, None);
-    crate::commands::image_history::end(code, slot, "挂图", &source.display().to_string(), pending);
+    let result = specs::attach_image(code, slot, &source, file_name, page, note, None);
+    let label = note.unwrap_or("").to_string();
+    crate::commands::image_history::end(code, slot, "挂图", &label, pending);
     state.reload_specs();
     let attached = result?;
     crate::log_info!("挂图：{code} · {slot} ← {}", source.display());

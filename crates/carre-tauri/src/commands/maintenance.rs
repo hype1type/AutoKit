@@ -147,6 +147,98 @@ fn human_bytes(bytes: u64) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// 回收站：页面 / 模板（旧版回收站的 4 个页签：图片 / 页面 / 模板 / 条目）
+// ---------------------------------------------------------------------------
+
+/// 回收站里的一份文件（页面 / 模板都用这个形状）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashFileRow {
+    /// `.trash/` 里的真实路径 —— 还原/彻底删除都按它找。
+    pub path: String,
+    pub name: String,
+    pub time: String,
+    pub size_text: String,
+    pub note: String,
+}
+
+fn trash_rows(items: &[carre_core::trash::FileItem]) -> Vec<TrashFileRow> {
+    items
+        .iter()
+        .map(|item| TrashFileRow {
+            path: item.path.display().to_string(),
+            name: item.name.clone(),
+            time: item.time.clone(),
+            size_text: item.size_text(),
+            note: item.note.clone(),
+        })
+        .collect()
+}
+
+fn find_trash_item(
+    items: Vec<carre_core::trash::FileItem>,
+    path: &str,
+) -> CmdResult<carre_core::trash::FileItem> {
+    items
+        .into_iter()
+        .find(|item| item.path.display().to_string() == path)
+        .ok_or_else(|| format!("回收站里没有这一条：{path}"))
+}
+
+#[tauri::command]
+pub fn page_trash() -> Vec<TrashFileRow> {
+    trash_rows(&carre_core::page::trash_list())
+}
+
+#[tauri::command]
+pub fn restore_page_trash(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    let item = find_trash_item(carre_core::page::trash_list(), &path)?;
+    let (name, warn) = carre_core::page::restore_from_trash(&item)?;
+    state.reload();
+    crate::log_info!("从回收站还原页面：{name}");
+    Ok(match warn {
+        Some(warn) => format!("{name}（{warn}）"),
+        None => name,
+    })
+}
+
+#[tauri::command]
+pub fn purge_page_trash(path: String) -> CmdResult<()> {
+    let item = find_trash_item(carre_core::page::trash_list(), &path)?;
+    carre_core::page::purge_from_trash(&item)
+}
+
+#[tauri::command]
+pub fn purge_all_page_trash() -> CmdResult<(usize, u64)> {
+    carre_core::page::purge_all()
+}
+
+#[tauri::command]
+pub fn template_trash() -> Vec<TrashFileRow> {
+    trash_rows(&carre_core::template::trash_list())
+}
+
+#[tauri::command]
+pub fn restore_template_trash(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    let item = find_trash_item(carre_core::template::trash_list(), &path)?;
+    let name = carre_core::template::restore_from_trash(&item)?;
+    state.reload();
+    crate::log_info!("从回收站还原模板：{name}");
+    Ok(name)
+}
+
+#[tauri::command]
+pub fn purge_template_trash(path: String) -> CmdResult<()> {
+    let item = find_trash_item(carre_core::template::trash_list(), &path)?;
+    carre_core::template::purge_from_trash(&item)
+}
+
+#[tauri::command]
+pub fn purge_all_template_trash() -> CmdResult<(usize, u64)> {
+    carre_core::template::purge_all()
+}
+
+// ---------------------------------------------------------------------------
 // 日志 / 注册
 // ---------------------------------------------------------------------------
 

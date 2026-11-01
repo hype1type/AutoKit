@@ -31,6 +31,41 @@ const index = ref(props.start ?? 0)
 const url = ref('')
 const zoom = ref(1)
 const rotate = ref(0)
+/** 平移（旧版 preview_drag）：放大到超过窗口时拖动看图。 */
+const offset = ref({ x: 0, y: 0 })
+const dragging = ref(false)
+let dragFrom = { x: 0, y: 0 }
+let dragOrigin = { x: 0, y: 0 }
+
+function startDrag(event: MouseEvent) {
+  dragging.value = true
+  dragFrom = { x: event.clientX, y: event.clientY }
+  dragOrigin = { ...offset.value }
+}
+
+function onDrag(event: MouseEvent) {
+  if (!dragging.value) return
+  offset.value = {
+    x: dragOrigin.x + (event.clientX - dragFrom.x),
+    y: dragOrigin.y + (event.clientY - dragFrom.y)
+  }
+}
+
+function endDrag() {
+  dragging.value = false
+}
+
+/** 1:1（旧版 preview_actual）。 */
+function actualSize() {
+  zoom.value = 1
+  offset.value = { x: 0, y: 0 }
+}
+
+/** 适应窗口（旧版 preview_fit）。 */
+function fitWindow() {
+  zoom.value = 1
+  offset.value = { x: 0, y: 0 }
+}
 
 const current = computed(() => props.paths[index.value] ?? '')
 const counter = computed(() =>
@@ -48,6 +83,7 @@ async function load() {
     url.value = URL.createObjectURL(new Blob([bytes]))
     zoom.value = 1
     rotate.value = 0
+    offset.value = { x: 0, y: 0 }
   } catch (err) {
     toastError(err, '读取大图失败')
   }
@@ -94,12 +130,19 @@ watch(index, () => void load())
       <img
         v-if="url"
         :src="url"
-        :style="{ transform: `scale(${zoom}) rotate(${rotate}deg)` }"
+        :class="{ dragging }"
+        :style="{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom}) rotate(${rotate}deg)`
+        }"
         alt=""
+        @mousedown.prevent="startDrag"
+        @mousemove="onDrag"
+        @mouseup="endDrag"
+        @mouseleave="endDrag"
         @wheel.prevent="
           zoom = Math.min(6, Math.max(0.2, zoom + (($event as WheelEvent).deltaY < 0 ? 0.15 : -0.15)))
         "
-        @dblclick="zoom = 1"
+        @dblclick="actualSize()"
       />
       <div v-else class="hint">没有图</div>
     </div>
@@ -118,7 +161,9 @@ watch(index, () => void load())
         <span class="zoom mono">{{ Math.round(zoom * 100) }}%</span>
         <el-button :icon="ZoomIn" @click="zoom = Math.min(6, zoom + 0.2)" />
         <el-button @click="rotate = (rotate + 90) % 360">旋转 90°</el-button>
-        <el-button @click="zoom = 1; rotate = 0">复位</el-button>
+        <el-button @click="actualSize">1:1</el-button>
+        <el-button @click="fitWindow">适应窗口</el-button>
+        <el-button @click="rotate = (rotate + 90) % 360; offset = { x: 0, y: 0 }">复位</el-button>
         <span class="fill" />
         <span class="hint mono path">{{ current }}</span>
         <el-button type="primary" @click="visible = false">关闭（Esc）</el-button>
@@ -145,6 +190,12 @@ watch(index, () => void load())
   transition: transform 0.08s ease-out;
   background: #fff;
   user-select: none;
+  cursor: grab;
+}
+
+.stage img.dragging {
+  cursor: grabbing;
+  transition: none;
 }
 
 .foot {

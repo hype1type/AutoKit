@@ -135,6 +135,126 @@ pub fn update_catalog_entry(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// 组内去重（旧版 group.rs 的 plan_group_dedupe / confirm_dedupe）
+// ---------------------------------------------------------------------------
+
+/// 一条「可以删掉的重复副本」。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DedupeRow {
+    /// 这份副本挂在哪个编号上。
+    pub member: String,
+    pub slot: String,
+    /// 内容与谁的完全一样（逐字节相同）。
+    pub duplicate_of: String,
+    /// 文件名。
+    pub file: String,
+    pub size: u64,
+}
+
+/// 扫一遍组内三个槽位，列出**逐字节相同**的副本。
+///
+/// 只清内容完全一样的：同一页扫描件的不同区域（内容不同）一张都不动。
+/// 每个槽位保留谁：有显式「组共用」就听它的，否则按组内顺序（短编号在前）
+/// 留第一个真的挂了图的。
+#[tauri::command]
+pub fn group_dedupe_plan(state: State<'_, AppState>, code: String) -> Vec<DedupeRow> {
+    let catalog = state.catalog();
+    let book = state.specs();
+    let code = carre_core::normalize_code(&code);
+    let members = carre_core::standards::group_members_of(&catalog, &code);
+    let mut rows = Vec::new();
+
+    for slot in carre_core::specs::IMAGE_SLOTS {
+        let path_of = |member: &String| {
+            book.get(member)
+                .and_then(|part| carre_core::specs::part_image_path(part, slot, Some(member)))
+        };
+        // 先定这一槽位留谁
+        let explicit = catalog
+            .group_share(&code, slot)
+            .filter(|source| members.contains(source))
+            .cloned();
+        let keeper = explicit
+            .filter(|source| path_of(source).is_some())
+            .or_else(|| members.iter().find(|m| path_of(m).is_some()).cloned());
+        let Some(keeper) = keeper else { continue };
+        let Some(keeper_path) = path_of(&keeper) else { continue };
+
+        for member in &members {
+            if member == &keeper {
+                continue;
+            }
+            let Some(path) = path_of(member) else { continue };
+            if !carre_core::specs::same_file_content(&path, &keeper_path) {
+                continue;
+            }
+            rows.push(DedupeRow {
+                member: member.clone(),
+                slot: slot.to_string(),
+                duplicate_of: keeper.clone(),
+                file: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                size: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+            });
+        }
+    }
+    rows
+}
+
+/// 执行去重：把列出来的副本逐个摘掉（进回收站，可还原）。
+#[tauri::command]
+pub fn group_dedupe_apply(state: State<'_, AppState>, code: String) -> CmdResult<usize> {
+    let catalog = state.catalog();
+    let book = state.specs();
+    let plan = {
+        let code = carre_core::normalize_code(&code);
+        let members = carre_core::standards::group_members_of(&catalog, &code);
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for slot in carre_core::specs::IMAGE_SLOTS {
+            let path_of = |member: &String| {
+                book.get(member)
+                    .and_then(|part| carre_core::specs::part_image_path(part, slot, Some(member)))
+            };
+            let explicit = catalog
+                .group_share(&code, slot)
+                .filter(|source| members.contains(source))
+                .cloned();
+            let keeper = explicit
+                .filter(|source| path_of(source).is_some())
+                .or_else(|| members.iter().find(|m| path_of(m).is_some()).cloned());
+            let Some(keeper) = keeper else { continue };
+            let Some(keeper_path) = path_of(&keeper) else { continue };
+            for member in &members {
+                if member == &keeper {
+                    continue;
+                }
+                let Some(path) = path_of(member) else { continue };
+                if carre_core::specs::same_file_content(&path, &keeper_path) {
+                    rows.push((member.clone(), slot.to_string()));
+                }
+            }
+        }
+        rows
+    };
+
+    let mut removed = 0usize;
+    for (member, slot) in &plan {
+        match carre_core::specs::detach_image(member, slot) {
+            Ok(_) => removed += 1,
+            Err(err) => crate::log_warn!("去重摘图失败：{member} · {slot} · {err}"),
+        }
+    }
+    if removed > 0 {
+        state.reload_specs();
+        crate::log_info!("组内去重：{code} 摘掉 {removed} 份重复副本");
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

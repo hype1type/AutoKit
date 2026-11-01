@@ -21,6 +21,8 @@ export interface CatalogRow {
   remark: string
   page: number
   group: string
+  /** 类别：编号第 2 个字符（Q1xx → 1） */
+  category: string
   slots: SlotFlags
 }
 
@@ -30,6 +32,14 @@ export interface GroupRow {
   page: number
   manual: boolean
   title: string
+}
+
+/** 类别（编号第 2 个字符）：旧版目录页那一排「Q1 / Q2 …」筛选。 */
+export interface CategoryRow {
+  key: string
+  label: string
+  name: string
+  count: number
 }
 
 export interface CatalogListing {
@@ -66,6 +76,7 @@ export interface Issue {
 }
 
 export const listCatalog = () => call<CatalogListing>('list_catalog')
+export const catalogCategories = () => call<CategoryRow[]>('catalog_categories')
 
 export const searchCatalog = (keyword: string, limit?: number) =>
   call<CatalogRow[]>('search_catalog', { keyword, limit: limit ?? null })

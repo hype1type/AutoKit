@@ -149,7 +149,7 @@ fn image_pipeline_round_trip() {
     assert!(api::swap_slots(&state, "Q676", "标准件", "技术条件").is_ok());
 
     // 7) 不存在的槽位 / 太小的框 都要报错而不是 panic
-    assert!(api::attach_file(&state, "Q676", "图纸", &key).is_err());
+    assert!(api::attach_file(&state, "Q676", "图纸", &key, None, None, None).is_err());
     assert!(api::detach(&state, "Q676", "图纸").is_err());
     assert!(api::read_image(base.join("nope.png").display().to_string()).is_err());
     assert!(
