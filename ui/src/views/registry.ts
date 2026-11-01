@@ -33,6 +33,13 @@ export const GROUP_DATA = '数据工具'
 /** 内置的「汽车标准件」工具（写死在这里是对的 —— 它们是程序本体）。 */
 const builtinTools: ToolDef[] = [
   {
+    id: 'catalog',
+    title: '标准件目录',
+    icon: '目',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('../views/CatalogView.vue'))
+  },
+  {
     id: 'system',
     title: '自检 / 关于',
     icon: '检',

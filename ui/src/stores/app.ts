@@ -15,7 +15,7 @@ export const useAppStore = defineStore('app', {
     /** 启动时从后端取一次的应用信息（标题/版本/数据目录）。 */
     info: null as AppInfo | null,
     /** 当前工具 id，见 views/registry.ts。 */
-    activeTool: 'system',
+    activeTool: 'catalog',
     /** 状态栏那句话（成功/失败都走这里，跟旧版一致）。 */
     status: '就绪',
     statusKind: 'info' as 'info' | 'ok' | 'error',

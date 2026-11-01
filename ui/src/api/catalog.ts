@@ -1,0 +1,66 @@
+/** 标准件目录接口（对应 carre-tauri 的 commands/catalog.rs）。 */
+
+import { call } from './ipc'
+
+/** 三个图片槽位：标准件 / 技术条件 / 规格。 */
+export type SlotFlags = [boolean, boolean, boolean]
+
+export interface CatalogRow {
+  code: string
+  name: string
+  standard: string
+  remark: string
+  page: number
+  group: string
+  slots: SlotFlags
+}
+
+export interface GroupRow {
+  key: string
+  codes: string[]
+  page: number
+  manual: boolean
+  title: string
+}
+
+export interface CatalogListing {
+  total: number
+  slotNames: string[]
+  rows: CatalogRow[]
+  groups: GroupRow[]
+}
+
+export interface SpecView {
+  partKey: string
+  sizeCode: string
+  segments: Record<string, string>
+  summary: string
+  checkStatus: string
+  checkText: string
+  found: boolean
+  empty: boolean
+}
+
+export interface CatalogDetail {
+  row: CatalogRow
+  spec: SpecView | null
+  /** 槽位 → 实际读的是谁的图（同组/同标准借用）。 */
+  sources: Record<string, string>
+  hasFile: SlotFlags
+}
+
+export interface Issue {
+  code: string
+  title: string
+  detail: string
+  fix: string | null
+}
+
+export const listCatalog = () => call<CatalogListing>('list_catalog')
+
+export const searchCatalog = (keyword: string, limit?: number) =>
+  call<CatalogRow[]>('search_catalog', { keyword, limit: limit ?? null })
+
+export const catalogDetail = (code: string) => call<CatalogDetail>('get_catalog_detail', { code })
+
+export const catalogAudit = () => call<Issue[]>('catalog_audit')

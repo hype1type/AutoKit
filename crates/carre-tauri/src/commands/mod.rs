@@ -2,6 +2,7 @@
 //!
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
+pub mod catalog;
 pub mod system;
 
 /// 全部 command 的注册表。
@@ -14,5 +15,9 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         system::ping,
         system::app_info,
         system::open_data_dir,
+        catalog::list_catalog,
+        catalog::search_catalog,
+        catalog::get_catalog_detail,
+        catalog::catalog_audit,
     ]
 }
