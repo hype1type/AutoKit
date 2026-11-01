@@ -5,7 +5,8 @@ import { useAppStore } from '../stores/app'
 import { toolGroups } from '../views/registry'
 
 const app = useAppStore()
-const groups = toolGroups()
+// 数据页是运行时注册的，所以分组要跟着注册表变
+const groups = computed(() => toolGroups())
 const mini = computed(() => app.sidebarMini)
 </script>
 

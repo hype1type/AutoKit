@@ -1,9 +1,10 @@
-﻿//! command 层：每个文件对应 carre-core 的一个领域。
+//! command 层：每个文件对应 carre-core 的一个领域。
 //!
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
 pub mod catalog;
 pub mod image;
+pub mod pages;
 pub mod parser;
 pub mod settings;
 pub mod system;
@@ -53,6 +54,38 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         parser::export_text_file,
         parser::export_csv,
         parser::quick_lookup,
+        pages::list_pages,
+        pages::get_page,
+        pages::create_page,
+        pages::create_tool_page,
+        pages::rename_page,
+        pages::delete_page,
+        pages::save_page_meta,
+        pages::new_entry,
+        pages::save_entry,
+        pages::remove_entry,
+        pages::move_entry,
+        pages::list_templates,
+        pages::get_template,
+        pages::save_template,
+        pages::new_template,
+        pages::rename_template,
+        pages::delete_template,
+        pages::validate_template,
+        pages::pages_using_template,
+        pages::export_page_markdown,
+        pages::export_page_json,
+        pages::export_page_markdown_file,
+        pages::export_page_json_file,
+        pages::import_page_file,
+        pages::import_media,
+        pages::page_media,
+        pages::resolve_media,
+        pages::entry_trash,
+        pages::restore_entry,
+        pages::purge_entry_trash,
+        pages::page_titles,
+        pages::block_kinds,
         parser::import_entries,
         parser::coverage_board,
         settings::ui_state,

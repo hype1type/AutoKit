@@ -4,12 +4,12 @@
  * 与旧 gpui 版侧栏一一对应：
  *  - 汽车标准件：标准件解析 / 编号查询 / 标准件目录 / 挂图进度
  *  - 数据工具：数据模板 + 用户自建的「工具页」（扫 carre/data/pages/*.json 得到，
- *    加一页不用改代码）
+ *    加一页不用改代码 —— 这就是为什么工具页是运行时注册的 `pageTools`）
  *
- * 每阶段只往这里加一项；路由是「纯状态切换」，不引 vue-router（少一个依赖）。
+ * 路由是「纯状态切换」，不引 vue-router（少一个依赖）。
  */
 
-import { defineAsyncComponent, type Component } from 'vue'
+import { defineAsyncComponent, ref, type Component } from 'vue'
 
 export interface ToolDef {
   /** 与 core 里 tools::TOOL_* 一致的 id（数据页是 `page:<名字>`）。 */
@@ -20,6 +20,8 @@ export interface ToolDef {
   /** 所属一级目录。 */
   group: string
   component: Component
+  /** 传给组件的额外 props（数据页要告诉 PageView 是哪一页）。 */
+  props?: Record<string, unknown>
 }
 
 export interface ToolGroup {
@@ -30,6 +32,8 @@ export interface ToolGroup {
 export const GROUP_PARTS = '汽车标准件'
 export const GROUP_DATA = '数据工具'
 
+const PageView = defineAsyncComponent(() => import('./PageView.vue'))
+
 /** 内置的「汽车标准件」工具（写死在这里是对的 —— 它们是程序本体）。 */
 const builtinTools: ToolDef[] = [
   {
@@ -37,45 +41,76 @@ const builtinTools: ToolDef[] = [
     title: '标准件解析',
     icon: '析',
     group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('../views/ParserView.vue'))
+    component: defineAsyncComponent(() => import('./ParserView.vue'))
   },
   {
     id: 'quicklook',
     title: '编号查询',
     icon: '查',
     group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('../views/QuickLookView.vue'))
+    component: defineAsyncComponent(() => import('./QuickLookView.vue'))
   },
   {
     id: 'catalog',
     title: '标准件目录',
     icon: '目',
     group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('../views/CatalogView.vue'))
+    component: defineAsyncComponent(() => import('./CatalogView.vue'))
   },
   {
     id: 'coverage',
     title: '挂图进度',
     icon: '图',
     group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('../views/CoverageView.vue'))
+    component: defineAsyncComponent(() => import('./CoverageView.vue'))
   },
   {
     id: 'system',
     title: '自检 / 关于',
     icon: '检',
     group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('../views/SystemView.vue'))
+    component: defineAsyncComponent(() => import('./SystemView.vue'))
+  },
+  {
+    id: 'template',
+    title: '数据模板',
+    icon: '模',
+    group: GROUP_DATA,
+    component: defineAsyncComponent(() => import('./TemplateView.vue'))
   }
 ]
 
+/** 运行时注册的数据页（扫 `carre/data/pages/*.json`）。 */
+export const pageTools = ref<ToolDef[]>([])
+
+export const PAGE_PREFIX = 'page:'
+
+export function setPageTools(
+  pages: { name: string; title: string; icon: string }[]
+): void {
+  pageTools.value = pages.map((page) => ({
+    id: `${PAGE_PREFIX}${page.name}`,
+    title: page.title,
+    icon: page.icon?.trim() || page.title.slice(0, 1) || '页',
+    group: GROUP_DATA,
+    component: PageView,
+    props: { pageName: page.name }
+  }))
+}
+
 export function toolGroups(): ToolGroup[] {
   return [
-    { title: GROUP_PARTS, tools: builtinTools.filter((t) => t.group === GROUP_PARTS) },
-    { title: GROUP_DATA, tools: builtinTools.filter((t) => t.group === GROUP_DATA) }
+    { title: GROUP_PARTS, tools: builtinTools.filter((tool) => tool.group === GROUP_PARTS) },
+    {
+      title: GROUP_DATA,
+      tools: [
+        ...builtinTools.filter((tool) => tool.group === GROUP_DATA),
+        ...pageTools.value
+      ]
+    }
   ]
 }
 
 export function findTool(id: string): ToolDef | undefined {
-  return builtinTools.find((t) => t.id === id)
+  return builtinTools.find((tool) => tool.id === id) ?? pageTools.value.find((tool) => tool.id === id)
 }

@@ -1,0 +1,215 @@
+/**
+ * 数据页 / 模板接口（对应 carre-tauri 的 commands/pages.rs）。
+ *
+ * 注意类型里那些中文键名：core 的 `Page` / `Entry` / `Template` 是直接序列化的
+ * （磁盘上就是这个格式，迁移文档 §5.7 明确要求不另造 DTO），所以这里照抄键名。
+ * 改一个键 = 改数据格式 = 老数据读不出来，都不要动。
+ */
+
+import { call } from './ipc'
+
+export type BlockKind =
+  | '文字'
+  | '长文本'
+  | '数值'
+  | '日期'
+  | '下拉'
+  | '链接'
+  | '图片'
+  | '小标题'
+  | '分隔线'
+  | string
+
+export interface BlockDef {
+  键: string
+  显示名: string
+  类型: BlockKind
+  分组: string
+  占宽: string
+  必填: boolean
+  单位: string
+  选项: string[]
+  说明: string
+  对齐: string
+  字号: string
+}
+
+export interface ColumnDef {
+  键: string
+  表头: string[]
+  单位: string
+  类型: string
+  对齐: string
+  宽度: number
+}
+
+export interface TableDef {
+  键: string
+  行键列: string
+  列不固定: boolean
+  列: ColumnDef[]
+  统一列宽: number
+  行高: number
+  整栏?: boolean
+  显示表格线?: boolean
+  内容对齐?: string
+  列宽自适应?: boolean
+  默认合并单元格?: boolean
+}
+
+/** 表里的一行：列键 → 值。 */
+export type TableRow = Record<string, string>
+
+export interface Entry {
+  id: string
+  标题: string
+  块: Record<string, unknown>
+  表?: { 行?: TableRow[] }
+  表列?: ColumnDef[]
+  行键列?: string
+  更新时间: string
+  表整栏?: boolean
+  表列宽?: number
+  表行高?: number
+  表对齐?: string
+  表自适应列宽?: boolean
+}
+
+export interface Page {
+  格式版本: number
+  名称: string
+  模板: string
+  图标: string
+  说明: string
+  条目: Entry[]
+}
+
+export interface Template {
+  格式版本: number
+  名称: string
+  说明: string
+  单位: string
+  块: BlockDef[]
+  表?: TableDef
+  锁定?: boolean
+}
+
+export interface Problem {
+  text: string
+  error: boolean
+}
+
+export interface Orphan {
+  entry: string
+  title: string
+  key: string
+}
+
+export interface PageMeta {
+  name: string
+  title: string
+  template: string
+  icon: string
+  entries: number
+  modified: string
+  error: string | null
+}
+
+export interface PagePayload {
+  page: Page
+  template: Template | null
+  blocks: BlockDef[]
+  /** 条目 id → 这一条生效的表列 */
+  columns: Record<string, ColumnDef[]>
+  /** 条目 id → 表各列最终宽度（core 的 layout::table_widths 算的） */
+  widths: Record<string, number[]>
+  orphans: Orphan[]
+  problems: Problem[]
+}
+
+export interface TemplateMeta {
+  name: string
+  title: string
+  blocks: number
+  hasTable: boolean
+  note: string
+  locked: boolean
+  error: string | null
+}
+
+export interface EntryTrashRow {
+  file: string
+  note: string
+  time: string
+  sizeText: string
+  path: string
+}
+
+export const listPages = () => call<PageMeta[]>('list_pages')
+export const pageTitles = () => call<[string, string][]>('page_titles')
+export const getPage = (name: string) => call<PagePayload>('get_page', { name })
+
+export const createPage = (name: string, template_name: string, icon?: string, note?: string) =>
+  call<PageMeta>('create_page', { name, template_name, icon: icon ?? null, note: note ?? null })
+
+export const createToolPage = (payload: {
+  name: string
+  note: string
+  blocks: BlockDef[]
+  table: TableDef | null
+}) =>
+  call<string>('create_tool_page', {
+    name: payload.name,
+    note: payload.note,
+    blocks: payload.blocks,
+    table: payload.table
+  })
+
+export const renamePage = (old_name: string, new_name: string) =>
+  call<string>('rename_page', { old_name, new_name })
+export const deletePage = (name: string) => call<string>('delete_page', { name })
+export const savePageMeta = (name: string, title?: string, icon?: string, note?: string) =>
+  call<PageMeta>('save_page_meta', {
+    name,
+    title: title ?? null,
+    icon: icon ?? null,
+    note: note ?? null
+  })
+
+export const newEntry = (title?: string) => call<Entry>('new_entry', { title: title ?? null })
+export const saveEntry = (page_name: string, entry: Entry) =>
+  call<PagePayload>('save_entry', { page_name, entry })
+export const removeEntry = (page_name: string, entry_id: string) =>
+  call<PagePayload>('remove_entry', { page_name, entry_id })
+export const moveEntry = (page_name: string, entry_id: string, delta: number) =>
+  call<PagePayload>('move_entry', { page_name, entry_id, delta })
+
+export const listTemplates = () => call<TemplateMeta[]>('list_templates')
+export const getTemplate = (name: string) => call<Template>('get_template', { name })
+export const saveTemplate = (template: Template) => call<string>('save_template', { template })
+export const newTemplate = (name: string, starter?: string) =>
+  call<Template>('new_template', { name, starter: starter ?? null })
+export const renameTemplate = (old_name: string, new_name: string) =>
+  call<string>('rename_template', { old_name, new_name })
+export const deleteTemplate = (name: string) => call<string>('delete_template', { name })
+export const validateTemplate = (template: Template) => call<Problem[]>('validate_template', { template })
+export const pagesUsingTemplate = (name: string) => call<string[]>('pages_using_template', { name })
+
+export const exportPageMarkdown = (page_name: string) =>
+  call<string>('export_page_markdown', { page_name })
+export const exportPageJson = (page_name: string) => call<string>('export_page_json', { page_name })
+export const exportPageMarkdownFile = (page_name: string, path: string) =>
+  call<number>('export_page_markdown_file', { page_name, path })
+export const exportPageJsonFile = (page_name: string, path: string) =>
+  call<number>('export_page_json_file', { page_name, path })
+export const importPageFile = (path: string) => call<string>('import_page_file', { path })
+export const importMedia = (page_name: string, source: string) =>
+  call<string>('import_media', { page_name, source })
+export const pageMedia = (page_name: string) => call<string[]>('page_media', { page_name })
+/** 把 media/... 相对路径解析成绝对路径（规则在 core 的 media::resolve）。 */
+export const resolveMedia = (stored: string) => call<string>('resolve_media', { stored })
+
+export const entryTrash = () => call<EntryTrashRow[]>('entry_trash')
+export const restoreEntry = (file: string) => call<string>('restore_entry', { file })
+export const purgeEntryTrash = () => call<number>('purge_entry_trash')
+export const blockKinds = () => call<string[]>('block_kinds')

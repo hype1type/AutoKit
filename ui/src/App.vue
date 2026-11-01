@@ -7,7 +7,7 @@ import { useAppStore } from './stores/app'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
-const current = computed(() => findTool(app.activeTool)?.component ?? null)
+const current = computed(() => findTool(app.activeTool) ?? null)
 
 onMounted(() => void app.boot())
 </script>
@@ -18,7 +18,12 @@ onMounted(() => void app.boot())
     <div class="body">
       <Sidebar />
       <main class="content">
-        <component :is="current" v-if="current" :key="app.activeTool" />
+        <component
+          :is="current.component"
+          v-if="current"
+          :key="app.activeTool"
+          v-bind="current.props ?? {}"
+        />
         <div v-else class="empty">这个工具还没实现</div>
       </main>
     </div>

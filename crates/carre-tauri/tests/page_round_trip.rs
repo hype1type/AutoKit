@@ -1,0 +1,143 @@
+//! 数据页 / 模板的端到端往返测试：新建 → 改块与表 → 存 → 重读 → 一致。
+//!
+//! 阶段 4 的验收标准是「能增删改条目、编辑表格、保存后重开数据一致」。
+//! 这里用临时的 CARRE_HOME（独立进程），所以不会碰真实的 `carre/data/`。
+
+use std::path::PathBuf;
+
+use carre_tauri_lib::commands::pages;
+use carre_tauri_lib::state::AppState;
+
+fn temp_home(tag: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("carre-page-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("carre").join("data")).unwrap();
+    std::fs::create_dir_all(
+        base.join("carre")
+            .join("data")
+            .join("templates"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(base.join("carre").join("pages")).unwrap();
+    base
+}
+
+#[test]
+fn page_and_template_round_trip() {
+    let base = temp_home("round-trip");
+    std::env::set_var("CARRE_HOME", &base);
+    let _state = AppState::new();
+
+    // 1) 建模板：一个文字块 + 一张 3 列的表
+    let template = pages::new_template("测试模板".to_string(), Some("blank".to_string()))
+        .expect("新建模板失败");
+    let mut template = template;
+    template.blocks.push(carre_core::block::BlockDef::new(
+        "名称",
+        carre_core::block::BlockKind::Text,
+    ));
+    let mut table = carre_core::template::TableDef {
+        key: "尺寸".to_string(),
+        key_column: "规格".to_string(),
+        ..Default::default()
+    };
+    table.columns.push(carre_core::template::ColumnDef::new("规格"));
+    table.columns.push(carre_core::template::ColumnDef::new("直径"));
+    template.table = Some(table);
+    pages::save_template(template.clone()).expect("保存模板失败");
+
+    // 2) 建页面并挂上模板
+    pages::create_page(
+        "测试页".to_string(),
+        "测试模板".to_string(),
+        Some("测".to_string()),
+        None,
+    )
+    .expect("新建页面失败");
+
+    // 3) 加一条条目，改块、改表，存盘
+    let mut entry = pages::new_entry(Some("第一条".to_string()));
+    entry.set("名称", serde_json::json!("螺母"));
+    entry.table = Some(serde_json::json!({
+        "行": [
+            { "规格": "M8", "直径": "8" },
+            { "规格": "M10", "直径": "10" }
+        ]
+    }));
+    let payload = pages::save_entry("测试页".to_string(), entry.clone()).expect("保存条目失败");
+    assert_eq!(payload.page.entries.len(), 1);
+
+    // 4) 重读：块值、表、列、列宽都要还在
+    let reloaded = pages::load_payload("测试页").expect("重读页面失败");
+    let saved = &reloaded.page.entries[0];
+    assert_eq!(saved.title, "第一条");
+    assert_eq!(
+        saved.value("名称").and_then(|v| v.as_str()),
+        Some("螺母"),
+        "块的值丢了"
+    );
+    let rows = saved
+        .table
+        .as_ref()
+        .and_then(|t| t.get("行"))
+        .and_then(|r| r.as_array())
+        .expect("表行丢了");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].get("直径").and_then(|v| v.as_str()), Some("10"));
+
+    // 生效列来自模板，宽度由 core 的排版规则给出
+    assert_eq!(reloaded.columns[&saved.id].len(), 2);
+    let widths = &reloaded.widths[&saved.id];
+    assert_eq!(widths.len(), 2);
+    assert!(widths.iter().all(|w| *w > 0.0), "列宽不该是 0");
+
+    // 5) 再改一次（模拟编辑器里改单元格），确认是 upsert 而不是新增
+    let mut edited = saved.clone();
+    edited.set("名称", serde_json::json!("螺栓"));
+    if let Some(list) = edited
+        .table
+        .as_mut()
+        .and_then(|t| t.get_mut("行"))
+        .and_then(|r| r.as_array_mut())
+    {
+        list[0]["直径"] = serde_json::json!("8.5");
+    }
+    let payload = pages::save_entry("测试页".to_string(), edited).expect("更新条目失败");
+    assert_eq!(payload.page.entries.len(), 1, "同 id 保存应该覆盖，不是新增");
+    assert_eq!(
+        payload.page.entries[0]
+            .table
+            .as_ref()
+            .and_then(|t| t.get("行"))
+            .and_then(|r| r.as_array())
+            .and_then(|r| r[0].get("直径"))
+            .and_then(|v| v.as_str()),
+        Some("8.5")
+    );
+
+    // 6) 删除条目 → 进回收站 → 还原回来
+    let entry_id = payload.page.entries[0].id.clone();
+    let after = pages::remove_entry("测试页".to_string(), entry_id).expect("删除条目失败");
+    assert_eq!(after.page.entries.len(), 0);
+    let trash = pages::entry_trash();
+    assert_eq!(trash.len(), 1, "删掉的条目应该在回收站里");
+    let restored = pages::restore_entry(trash[0].file.clone()).expect("还原条目失败");
+    assert!(restored.contains("第一条") || restored.contains("测试页") || !restored.is_empty());
+    assert_eq!(
+        pages::load_payload("测试页").unwrap().page.entries.len(),
+        1,
+        "还原之后应该回到页面上"
+    );
+
+    // 7) 导出内容非空
+    let markdown = pages::export_page_markdown("测试页".to_string()).expect("导出 Markdown 失败");
+    assert!(markdown.contains("测试页") || markdown.contains("螺栓"));
+    let json = pages::export_page_json("测试页".to_string()).expect("导出 JSON 失败");
+    assert!(json.contains("carre-page"));
+
+    // 8) 坏输入要报错，不 panic
+    assert!(pages::load_payload("没有这一页").is_err());
+    assert!(pages::get_template("没有这个模板".to_string()).is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+}

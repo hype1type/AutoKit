@@ -1,0 +1,220 @@
+<script setup lang="ts">
+/**
+ * 数据页表格 —— `@virt-table/vanilla` 的**薄桥接**（迁移文档 §1.1、§5.2）。
+ *
+ * 这里只做三件事：
+ *  1. 把 core 的 `ColumnDef` 翻译成 VirtTable 的列配置；
+ *  2. 把 Vue 的生命周期 / 数据变化翻译成 VirtTable 的命令式 API；
+ *  3. 把单元格编辑写回行对象（业务规则一概不碰）。
+ *
+ * 虚拟滚动、冻结表头（sticky）、固定首列、合并单元格、列宽拖拽全交给 VirtTable，
+ * 前端**不**用 CSS sticky 手写冻结、**不**自己写虚拟滚动。
+ */
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { VirtTable, type VirtTableColumn } from '@virt-table/vanilla'
+import '@virt-table/vanilla/core.css'
+// 单元格编辑只引这一个插件（按需引入，用不到的连 CSS 一起摇掉）
+import { vtCellEditor } from '@virt-table/vanilla/plugins/cell-editor'
+import '@virt-table/vanilla/plugins/cell-editor.css'
+
+import type { ColumnDef, TableRow } from '../../api/pages'
+
+const props = defineProps<{
+  columns: ColumnDef[]
+  rows: TableRow[]
+  /** 行键列（哪一列是规格代号 / 首列），会被固定在最左边。 */
+  keyColumn: string
+  /** 统一列宽（像素，0 = 默认 90）。 */
+  colWidth: number
+  /** 行高（像素，0 = 默认）。 */
+  rowHeight: number
+  /** 内容对齐：left / center / right。 */
+  align: string
+  /** 显示单元格分隔线。 */
+  showBorders: boolean
+  /** 列宽自适应：按表头与内容最长的算。 */
+  autoWidth: boolean
+  /** 按值自动合并相邻单元格。 */
+  mergeByValue: boolean
+  /** 后端按 core 的排版规则算好的列宽（优先于 colWidth/列自己的宽度）。 */
+  widths?: number[]
+}>()
+
+const emit = defineEmits<{ (e: 'edit', payload: { rowIndex: number; key: string; value: string }): void }>()
+
+const host = ref<HTMLDivElement | null>(null)
+let table: VirtTable<TableRow> | null = null
+
+const DEFAULT_COL_WIDTH = 90
+
+/** 表头文字：多段用空格连（`specs::columns` 与 `ColumnDef::header_text` 的规则一致）。 */
+function headerText(column: ColumnDef): string {
+  const parts = column.表头?.length ? column.表头 : [column.键]
+  const text = parts.filter((p) => p && p.trim()).join(' ')
+  return column.单位 ? `${text}（${column.单位}）` : text
+}
+
+/**
+ * 列宽：优先用后端算好的（`layout::table_widths`：首列自适应内容、其余跟随
+ * 列宽设置），拿不到才退回「列自己的 > 统一列宽 > 90」这条同样的回退链。
+ */
+function widthOf(column: ColumnDef, index: number): number {
+  const planned = props.widths?.[index]
+  if (planned && planned > 0) return Math.round(planned)
+  if (column.宽度 && column.宽度 > 0) return Math.round(column.宽度)
+  if (props.colWidth && props.colWidth > 0) return Math.round(props.colWidth)
+  return DEFAULT_COL_WIDTH
+}
+
+/** 内容对齐：列自己的设置优先，其次表格的。core 存的是「居左/居中/居右」。 */
+function alignOf(column: ColumnDef): 'left' | 'center' | 'right' | undefined {
+  const raw = (column.对齐 || props.align || '').trim()
+  if (raw === '居中' || raw === '中' || raw === 'center') return 'center'
+  if (raw === '居右' || raw === '右' || raw === 'right') return 'right'
+  if (raw === '居左' || raw === '左' || raw === 'left') return 'left'
+  return undefined
+}
+
+/**
+ * 行数据的副本 + 一个内部行键。
+ *
+ * 为什么要 `__idx`：VirtTable 的 `itemKey` 必须是**唯一**字段，而业务表里
+ * 「行键列」的值未必唯一（比如两行都叫「最大值」）。内部键不参与存档，
+ * 编辑时靠它反查真实行，所以列里看不到它。
+ */
+function indexedRows(): TableRow[] {
+  return props.rows.map((row, index) => ({ ...row, __idx: String(index) }))
+}
+
+const internalKey = '__idx'
+
+function buildColumns(): VirtTableColumn<TableRow>[] {
+  return props.columns.map((column, index) => {
+    const fixedFirst = column.键 === props.keyColumn
+    return {
+      key: column.键,
+      title: headerText(column),
+      width: widthOf(column, index),
+      // 固定首列 = 行键列（规格代号）：横向滚动时它不动
+      fixed: fixedFirst ? 'left' : undefined,
+      // 固定列不参与 mergeKey（库的坐标系里固定列不合并），这条对 key 列也成立
+      mergeKey: !fixedFirst && props.mergeByValue ? true : undefined,
+      align: alignOf(column),
+      resizable: props.autoWidth ? false : true,
+      renderEditor: (ctx: { value: unknown; row: TableRow }) => {
+        const input = document.createElement('input')
+        input.type = 'text'
+        input.className = 'cell-input'
+        input.value = ctx.value == null ? '' : String(ctx.value)
+        const commit = () => {
+          const rowIndex = Number(ctx.row[internalKey] ?? -1)
+          if (rowIndex < 0) return
+          emit('edit', { rowIndex, key: column.键, value: input.value })
+        }
+        input.addEventListener('change', commit)
+        input.addEventListener('blur', commit)
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commit()
+            input.blur()
+          }
+          if (event.key === 'Escape') input.blur()
+        })
+        // 让编辑浮层自己聚焦（库只负责把返回的元素挂进去）
+        setTimeout(() => input.focus(), 0)
+        return input
+      }
+    }
+  })
+}
+
+function ensureTable() {
+  if (table || !host.value) return
+  const columns = buildColumns()
+  table = new VirtTable<TableRow>(host.value, {
+    list: indexedRows(),
+    columns,
+    itemKey: internalKey,
+    estimatedSize: props.rowHeight && props.rowHeight > 0 ? props.rowHeight : 26,
+    buffer: 6,
+    border: props.showBorders,
+    stripe: false,
+    showHeader: true,
+    textOverflow: 'ellipsis',
+    plugins: [vtCellEditor({ trigger: 'click' })]
+  })
+}
+
+function sync() {
+  if (!table) return
+  table.setColumns(buildColumns())
+  table.setList(indexedRows())
+  if (props.rowHeight && props.rowHeight > 0) table.setRowHeight(Math.round(props.rowHeight))
+  table.refresh()
+}
+
+onMounted(() => {
+  ensureTable()
+  // 第一帧之后如果行数据换了（父组件异步加载），再同步一次
+  sync()
+})
+
+onBeforeUnmount(() => {
+  table?.destroy()
+  table = null
+})
+
+watch(
+  () => props.columns,
+  () => sync(),
+  { deep: true }
+)
+
+watch(
+  () => props.rows,
+  () => {
+    if (!table) ensureTable()
+    else table.setList(indexedRows())
+  },
+  { deep: true }
+)
+
+watch(
+  () => [props.rowHeight, props.showBorders, props.mergeByValue, props.autoWidth, props.align, props.widths],
+  () => sync()
+)
+
+defineExpose({
+  /** 外部改了行数据后强制重画。 */
+  refresh: () => table?.refresh(),
+  scrollToTop: () => table?.scrollToTop()
+})
+</script>
+
+<template>
+  <div ref="host" class="grid" />
+</template>
+
+<style scoped>
+.grid {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  /* VirtTable 要求容器有明确的宽高 */
+  height: 100%;
+  width: 100%;
+  background: var(--panel);
+}
+
+:deep(.cell-input) {
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  padding: 0 4px;
+}
+</style>

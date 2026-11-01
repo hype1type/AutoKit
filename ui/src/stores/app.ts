@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 全局 UI 状态。
  *
  * 只放「界面自己的事」（当前在哪个工具页、状态栏说什么、侧栏折叠没）。
@@ -13,7 +13,8 @@ import { defineStore } from 'pinia'
 import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
 import { saveUi, uiState } from '../api/settings'
 import { errorText } from '../api/ipc'
-import { findTool } from '../views/registry'
+import { findTool, setPageTools } from '../views/registry'
+import { listPages } from '../api/pages'
 
 /** 这个 id 在这版里有没有对应的工具页。 */
 function resolveTool(id: string): boolean {
@@ -50,6 +51,8 @@ export const useAppStore = defineStore('app', {
         this.ready = pong === 'pong'
         // 界面状态来自 core（config.json 的 ui 段）
         const ui = await uiState()
+        // 数据页是扫目录得到的：必须先注册，否则「上次停在某个数据页」会认不出来
+        await this.loadPageTools()
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
         this.activeTool = resolveTool(ui.activeTool) ? ui.activeTool : 'parser'
         this.dark = ui.themeDark
@@ -61,6 +64,20 @@ export const useAppStore = defineStore('app', {
       } catch (err) {
         this.ready = false
         this.setStatus(`后端未就绪：${errorText(err)}`, 'error')
+      }
+    },
+    async loadPageTools() {
+      try {
+        const pages = await listPages()
+        setPageTools(
+          pages.map((page) => ({
+            name: page.name,
+            title: page.title || page.name,
+            icon: page.icon
+          }))
+        )
+      } catch (err) {
+        this.fail(err, '读取数据页失败')
       }
     },
     setStatus(text: string, kind: 'info' | 'ok' | 'error' = 'info') {

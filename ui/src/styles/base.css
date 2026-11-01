@@ -224,6 +224,9 @@ label.check {
   align-items: center;
   gap: 6px;
   cursor: pointer;
+  /* 勾选框右边的说明不换行：否则「必填」这种两个字会被挤成竖排 */
+  white-space: nowrap;
+  flex: none;
 }
 
 /* ---------- 布局小工具 ---------- */
