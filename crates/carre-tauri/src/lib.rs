@@ -20,6 +20,7 @@ pub mod commands;
 pub mod error;
 pub mod logging;
 pub mod state;
+pub mod xlsx;
 
 use tauri::Manager;
 

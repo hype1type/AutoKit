@@ -532,6 +532,42 @@ fn export_csv_impl(state: &AppState, path: &str, filter: &str, keyword: &str) ->
     Ok(count)
 }
 
+/// 导出 XLSX（Excel 直接打开；表头加粗、冻结首行）。
+#[tauri::command]
+pub fn export_xlsx(
+    state: State<'_, AppState>,
+    path: String,
+    filter: String,
+    keyword: String,
+) -> CmdResult<usize> {
+    export_xlsx_impl(&state, &path, &filter, keyword.trim())
+}
+
+fn export_xlsx_impl(state: &AppState, path: &str, filter: &str, keyword: &str) -> CmdResult<usize> {
+    let indices = visible_indices(state, filter, keyword);
+    if indices.is_empty() {
+        return Err(invalid("没有可导出的结果"));
+    }
+    let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
+    let fields = parser.fields.clone();
+    let mut headers: Vec<String> = fields.clone();
+    headers.push(MARK_COLUMN.to_string());
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for &index in &indices {
+        if let Some(record) = parser.records.get(index) {
+            let mut row: Vec<String> = fields
+                .iter()
+                .map(|f| record.values.get(f).cloned().unwrap_or_default())
+                .collect();
+            row.push(record.mark_text().to_string());
+            rows.push(row);
+        }
+    }
+    let count = rows.len();
+    crate::xlsx::write(std::path::Path::new(path), "解析结果", &headers, &rows)?;
+    Ok(count)
+}
+
 /// 导出纯文本到文件。
 #[tauri::command]
 pub fn export_text_file(

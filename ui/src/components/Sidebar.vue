@@ -27,6 +27,7 @@ import {
 import { useAppStore } from '../stores/app'
 import { PAGE_PREFIX, toolGroups, type ToolDef } from '../views/registry'
 import { deletePage, exportPageJsonFile, importPageFile, renamePage } from '../api/pages'
+import NewPageWizard from './pages/NewPageWizard.vue'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 
 const app = useAppStore()
@@ -132,9 +133,10 @@ async function act(kind: 'open' | 'rename' | 'export' | 'import' | 'delete') {
   }
 }
 
+const showWizard = ref(false)
+
 function newToolPage() {
-  app.setTool('template')
-  toastOk('新建工具页：在「数据模板」里新建模板后，用数据页向导建页（完整向导下一轮补）')
+  showWizard.value = true
 }
 </script>
 
@@ -201,6 +203,8 @@ function newToolPage() {
         <li class="danger" @click="act('delete')">删除这一页…</li>
       </ul>
     </teleport>
+
+    <NewPageWizard v-model="showWizard" />
   </aside>
 </template>
 

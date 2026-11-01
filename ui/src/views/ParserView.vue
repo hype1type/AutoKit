@@ -18,6 +18,7 @@ import {
   exportCsv,
   exportText,
   exportTextFile,
+  exportXlsx,
   filterRecords,
   importEntries,
   markedCodes,
@@ -269,6 +270,20 @@ async function doExportCsv() {
   }
 }
 
+async function doExportXlsx() {
+  try {
+    const path = await saveDialog({
+      defaultPath: '解析结果.xlsx',
+      filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+    })
+    if (!path) return
+    const count = await exportXlsx(path, filter.value, keyword.value.trim())
+    toastOk(`已导出 Excel（${count} 条）：${path}`)
+  } catch (err) {
+    toastError(err, '导出失败')
+  }
+}
+
 async function doCopy() {
   try {
     const content = await exportText(filter.value, keyword.value.trim())
@@ -385,6 +400,9 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       </el-button>
       <el-button :icon="Download" :disabled="records.length === 0" @click="doExportCsv">
         导出 CSV
+      </el-button>
+      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportXlsx">
+        导出 Excel
       </el-button>
       <el-button :disabled="records.length === 0" @click="doCopy">复制</el-button>
       <span class="sep" />

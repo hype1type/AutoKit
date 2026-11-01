@@ -113,6 +113,8 @@ export const filterRecords = (filter: RecordFilter, keyword: string) =>
 export const exportText = (filter: RecordFilter, keyword: string) =>
   call<string>('export_text', { filter, keyword })
 
+export const exportXlsx = (path: string, filter: RecordFilter, keyword: string) =>
+  call<number>('export_xlsx', { path, filter, keyword })
 export const exportTextFile = (path: string, filter: RecordFilter, keyword: string) =>
   call<number>('export_text_file', { path, filter, keyword })
 

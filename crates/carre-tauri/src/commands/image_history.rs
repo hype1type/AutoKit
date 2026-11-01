@@ -9,7 +9,7 @@ use tauri::State;
 
 use carre_core::history::{self, ImageEdit};
 
-use crate::error::{CmdResult, context};
+use crate::error::CmdResult;
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -162,6 +162,7 @@ pub fn with_history<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::context;
 
     #[test]
     fn empty_history_is_an_empty_list_not_an_error() {

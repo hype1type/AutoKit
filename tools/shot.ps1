@@ -87,6 +87,16 @@ function Run-Steps($proc, [string]$steps) {
                 [Win]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
                 "click $($parts[1]),$($parts[2])"
             }
+            'rightclick' {
+                $x = $rect.Left + [int]$parts[1] + $OffsetX
+                $y = $rect.Top + [int]$parts[2] + $OffsetY
+                [void][Win]::SetCursorPos($x, $y)
+                Start-Sleep -Milliseconds 60
+                [Win]::mouse_event(0x0008, 0, 0, 0, [IntPtr]::Zero)
+                Start-Sleep -Milliseconds 40
+                [Win]::mouse_event(0x0010, 0, 0, 0, [IntPtr]::Zero)
+                "rightclick $($parts[1]),$($parts[2])"
+            }
             'keys' {
                 $text = $step.Substring(5)
                 [System.Windows.Forms.SendKeys]::SendWait($text)

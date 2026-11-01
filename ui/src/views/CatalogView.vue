@@ -26,6 +26,7 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import AuditDialog from '../components/catalog/AuditDialog.vue'
+import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
@@ -45,6 +46,7 @@ const filter = ref<'all' | 'missing' | 'picked'>('all')
 
 const showAudit = ref(false)
 const showHistory = ref(false)
+const showGroupShare = ref(false)
 const preview = ref<{ open: boolean; paths: string[]; start: number }>({
   open: false,
   paths: [],
@@ -222,7 +224,7 @@ async function editEntry(row: CatalogRow) {
   }
 }
 
-async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview') {
+async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview' | 'share') {
   const target = menu.value
   menu.value = null
   if (!target) return
@@ -273,6 +275,11 @@ async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'cop
       } catch (err) {
         toastError(err, '拆组失败')
       }
+      return
+    }
+    case 'share': {
+      await selectCode(row.code)
+      showGroupShare.value = true
       return
     }
     case 'auto': {
@@ -477,6 +484,11 @@ watch(
     />
     <AuditDialog v-model="showAudit" @changed="loadListing()" @locate="selectCode" />
     <ImageHistoryDialog v-model="showHistory" @changed="active && selectCode(active)" />
+    <GroupShareDialog
+      v-model="showGroupShare"
+      :code="active"
+      @changed="active && selectCode(active)"
+    />
 
     <teleport to="body">
       <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
@@ -494,6 +506,7 @@ watch(
         </li>
         <li @click="menuAct('split')">各自拆成单条</li>
         <li @click="menuAct('auto')">恢复按页次自动分组</li>
+        <li @click="menuAct('share')">组共用…</li>
       </ul>
     </teleport>
   </div>

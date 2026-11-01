@@ -141,3 +141,57 @@ fn page_and_template_round_trip() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// 新建工具页（旧版向导的等价路径）：页面 + 随页锁定的模板一次建好。
+#[test]
+fn create_tool_page_locks_its_template() {
+    let base = temp_home("tool-page");
+    std::env::set_var("CARRE_HOME", &base);
+    let _state = AppState::new();
+
+    // 向导里就是这么拼 blocks 的：键 = 显示名（重名加序号）
+    let mut blocks = vec![
+        carre_core::block::BlockDef::new("名称", carre_core::block::BlockKind::Text),
+        carre_core::block::BlockDef::new("备注", carre_core::block::BlockKind::LongText),
+    ];
+    blocks[0].required = true;
+    blocks[0].label = "名称".to_string();
+    blocks[1].label = "备注".to_string();
+    // 带一张「列不固定」的空表
+    let table = carre_core::template::TableDef {
+        key: "尺寸".to_string(),
+        open_columns: true,
+        ..Default::default()
+    };
+
+    let name = pages::create_tool_page(
+        "检验记录".to_string(),
+        Some("向导建的页".to_string()),
+        blocks,
+        Some(table),
+    )
+    .expect("建工具页失败");
+    assert_eq!(name, "检验记录");
+
+    // 页面列得出来、模板跟着建好并且是锁定的
+    let metas = carre_core::page::list_pages();
+    let meta = metas
+        .iter()
+        .find(|meta| meta.name == "检验记录")
+        .expect("新建的页应该出现在列表里");
+    assert_eq!(meta.template, "检验记录");
+    let template = carre_core::template::load_template(&meta.template).expect("模板应该建出来了");
+    assert!(template.locked, "工具页的模板必须是锁定的");
+    assert_eq!(template.blocks.len(), 2);
+    assert!(template.table.as_ref().map(|t| t.open_columns).unwrap_or(false));
+
+    // 新页能直接加条目
+    let payload = pages::load_payload("检验记录").expect("新页应该能读出来");
+    assert_eq!(payload.page.entries.len(), 0);
+    assert!(payload.problems.iter().all(|p| !p.error), "不该有校验错误");
+
+    // 重名要报错而不是盖掉
+    assert!(pages::create_tool_page("检验记录".to_string(), None, vec![], None).is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+}
