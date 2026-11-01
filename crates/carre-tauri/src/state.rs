@@ -11,12 +11,38 @@
 //! 「文件已经变了、显示还是旧的」。旧 gpui 版也是这么干的（`reload_specs()`），
 //! 这里保持一致：任何写盘动作做完就调 [`AppState::reload`]。
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use carre_core::catalog::Catalog;
+use carre_core::report::Record;
 use carre_core::specs::SpecBook;
 use carre_core::storage::{AppConfig, ConfigManager, HistoryManager, MarkManager, UiState};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Window};
+
+/// 最近一次解析的结果。
+///
+/// 为什么留在 Rust 侧：筛选、导出、复制都要按同一份结果算（迁移文档 §1 铁律 2
+/// 「前端不复制业务逻辑」）。前端只拿序列化好的卡片去画。
+#[derive(Default)]
+pub struct ParseState {
+    pub records: Vec<Record>,
+    pub summary: String,
+    pub total: usize,
+    pub success: usize,
+    pub fail: usize,
+    pub dup: usize,
+    pub new_count: usize,
+    /// 这一批用的输出字段（CSV 表头就是它）。
+    pub fields: Vec<String>,
+}
+
+/// 「已录入」标记的一步历史（Ctrl+Z 撤销用）。
+struct MarksUndo {
+    label: String,
+    batch: BTreeSet<String>,
+    marks: BTreeSet<String>,
+}
 
 /// 交给 `app.manage()` 的应用状态。
 pub struct AppState {
@@ -26,6 +52,12 @@ pub struct AppState {
     pub history: Mutex<HistoryManager>,
     /// 录入标记（同上）。
     pub marks: Mutex<MarkManager>,
+    /// 最近一次解析结果。
+    pub parser: Mutex<ParseState>,
+    /// 本批已录入的编号（内存态，跟旧版一致：关掉程序就不再算「本批」）。
+    batch_marks: Mutex<BTreeSet<String>>,
+    /// 标记 / 撤销的栈（最多 20 步）。
+    undo: Mutex<Vec<MarksUndo>>,
     /// 目录快照（写盘后 [`Self::reload`] 换掉）。
     catalog: RwLock<Arc<Catalog>>,
     /// 规格快照（同上）。
@@ -42,9 +74,78 @@ impl AppState {
             config: ConfigManager::default(),
             history: Mutex::new(history),
             marks: Mutex::new(marks),
+            parser: Mutex::new(ParseState::default()),
+            batch_marks: Mutex::new(BTreeSet::new()),
+            undo: Mutex::new(Vec::new()),
             catalog: RwLock::new(Arc::new(Catalog::load_default())),
             specs: RwLock::new(Arc::new(SpecBook::load_default())),
         }
+    }
+
+    // ---- 录入标记（本批 + 持久化 + 撤销） ----
+
+    pub fn batch_marks(&self) -> BTreeSet<String> {
+        self.batch_marks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// 标记 / 取消标记一批编号，并落盘。返回 MarkManager 的错误（存盘失败不该中断操作）。
+    pub fn apply_marks(&self, codes: &[String], marked: bool, label: &str) -> Result<(), String> {
+        if codes.is_empty() {
+            return Ok(());
+        }
+        {
+            let mut undo = self.undo.lock().unwrap_or_else(|e| e.into_inner());
+            undo.push(MarksUndo {
+                label: label.to_string(),
+                batch: self.batch_marks(),
+                marks: self.marks().marks.clone(),
+            });
+            if undo.len() > 20 {
+                undo.remove(0);
+            }
+        }
+        {
+            let mut batch = self.batch_marks.lock().unwrap_or_else(|e| e.into_inner());
+            for code in codes {
+                if marked {
+                    batch.insert(code.clone());
+                } else {
+                    batch.remove(code);
+                }
+            }
+        }
+        self.marks().mark_many(codes, marked)
+    }
+
+    /// 撤销上一步标记操作；返回被撤销那一步的名字。
+    pub fn undo_marks(&self) -> Option<String> {
+        let step = self.undo.lock().ok()?.pop()?;
+        *self.batch_marks.lock().unwrap_or_else(|e| e.into_inner()) = step.batch;
+        let _ = self.marks().replace_all(&step.marks);
+        Some(step.label)
+    }
+
+    /// 清空全部标记（本批 + 持久化）。
+    pub fn clear_marks(&self) -> Result<(), String> {
+        {
+            let mut undo = self.undo.lock().unwrap_or_else(|e| e.into_inner());
+            undo.push(MarksUndo {
+                label: "清除全部录入标记".to_string(),
+                batch: self.batch_marks(),
+                marks: self.marks().marks.clone(),
+            });
+            if undo.len() > 20 {
+                undo.remove(0);
+            }
+        }
+        self.batch_marks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.marks().clear()
     }
 
     /// 读一份最新配置（不缓存：设置面板随时可能被另一个窗口改掉）。

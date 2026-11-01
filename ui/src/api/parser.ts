@@ -1,0 +1,126 @@
+/** 编号解析接口（对应 carre-tauri 的 commands/parser.rs）。 */
+
+import { call } from './ipc'
+
+export interface RecordRow {
+  index: number
+  code: string
+  kind: 'normal' | 'dup' | 'warn' | 'error'
+  title: string
+  rows: [string, string][]
+  plain: string
+  values: Record<string, string>
+  markText: string
+  historyMarked: boolean
+  batchMarked: boolean
+}
+
+export interface ParseBatch {
+  total: number
+  success: number
+  fail: number
+  dup: number
+  newCount: number
+  summary: string
+  fields: string[]
+  records: RecordRow[]
+}
+
+export interface ParserConfig {
+  all: string[]
+  defaults: string[]
+  order: string[]
+  checked: Record<string, boolean>
+  selected: string[]
+  enableDupCheck: boolean
+  autoAddHistory: boolean
+}
+
+export interface HistoryRow {
+  code: string
+  count: number
+  first: string
+  last: string
+}
+
+export interface QuickResult {
+  code: string
+  kind: 'normal' | 'dup' | 'warn' | 'error'
+  text: string
+  title: string
+  rows: [string, string][]
+}
+
+export interface ImportedEntry {
+  code: string
+  remark: string
+}
+
+export interface GroupCoverage {
+  key: string
+  title: string
+  page: number
+  codes: string[]
+  total: number
+  slotHave: number[]
+  missing: number
+}
+
+export interface CoverageBoard {
+  total: number
+  slotNames: string[]
+  slotHave: number[]
+  any: number
+  missing: number
+  ratio: number
+  groups: GroupCoverage[]
+}
+
+export type RecordFilter = 'all' | 'dup' | 'warn' | 'error' | 'unmarked' | 'marked'
+
+export const parseCodes = (text: string) => call<ParseBatch>('parse_codes', { text })
+export const parserBatch = () => call<ParseBatch>('parser_batch')
+export const parserClear = () => call<void>('parser_clear')
+
+export const parserConfig = () => call<ParserConfig>('parser_config')
+
+export const saveParserConfig = (input: {
+  order: string[]
+  checked: Record<string, boolean>
+  enableDupCheck: boolean
+  autoAddHistory: boolean
+}) =>
+  call<string[]>('save_parser_config', {
+    order: input.order,
+    checked: input.checked,
+    enable_dup_check: input.enableDupCheck,
+    auto_add_history: input.autoAddHistory
+  })
+
+export const parserHistory = () => call<HistoryRow[]>('parser_history')
+export const removeHistory = (code: string) => call<boolean>('remove_history', { code })
+export const clearHistory = () => call<void>('clear_history')
+
+export const markedCodes = () => call<string[]>('marked_codes')
+export const setMarked = (codes: string[], marked: boolean) =>
+  call<void>('set_marked', { codes, marked })
+export const undoMarks = () => call<string | null>('undo_marks')
+export const clearMarks = () => call<void>('clear_marks')
+
+export const filterRecords = (filter: RecordFilter, keyword: string) =>
+  call<RecordRow[]>('filter_records', { filter, keyword })
+
+export const exportText = (filter: RecordFilter, keyword: string) =>
+  call<string>('export_text', { filter, keyword })
+
+export const exportTextFile = (path: string, filter: RecordFilter, keyword: string) =>
+  call<number>('export_text_file', { path, filter, keyword })
+
+export const exportCsv = (path: string, filter: RecordFilter, keyword: string) =>
+  call<number>('export_csv', { path, filter, keyword })
+
+export const quickLookup = (code: string) => call<QuickResult>('quick_lookup', { code })
+
+export const importEntries = (path: string) => call<ImportedEntry[]>('import_entries', { path })
+
+export const coverageBoard = () => call<CoverageBoard>('coverage_board')

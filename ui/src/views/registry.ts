@@ -33,11 +33,32 @@ export const GROUP_DATA = '数据工具'
 /** 内置的「汽车标准件」工具（写死在这里是对的 —— 它们是程序本体）。 */
 const builtinTools: ToolDef[] = [
   {
+    id: 'parser',
+    title: '标准件解析',
+    icon: '析',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('../views/ParserView.vue'))
+  },
+  {
+    id: 'quicklook',
+    title: '编号查询',
+    icon: '查',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('../views/QuickLookView.vue'))
+  },
+  {
     id: 'catalog',
     title: '标准件目录',
     icon: '目',
     group: GROUP_PARTS,
     component: defineAsyncComponent(() => import('../views/CatalogView.vue'))
+  },
+  {
+    id: 'coverage',
+    title: '挂图进度',
+    icon: '图',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('../views/CoverageView.vue'))
   },
   {
     id: 'system',

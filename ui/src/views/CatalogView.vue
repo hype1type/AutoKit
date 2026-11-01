@@ -32,7 +32,7 @@ const searching = computed(() => keyword.value.trim().length > 0)
 const active = ref('')
 const detail = ref<CatalogDetail | null>(null)
 const loadingDetail = ref(false)
-const split = ref(0.34)
+const split = ref(app.catalogSplit || 0.34)
 /** 选型夹：勾中的编号（纯界面状态，不落盘 —— 旧版也是内存态）。 */
 const picks = ref<string[]>([])
 
@@ -109,7 +109,7 @@ async function runSearch(value: string) {
   }
 }
 
-// ---- 两栏比例（阶段 5 接进 core 的 UiState.catalog_split） ----
+// ---- 两栏比例（存 core 的 UiState.catalog_split，重启保持） ----
 function startDrag(event: MouseEvent) {
   const startX = event.clientX
   const startSplit = split.value
@@ -118,6 +118,8 @@ function startDrag(event: MouseEvent) {
     split.value = Math.min(0.7, Math.max(0.16, startSplit + (e.clientX - startX) / width))
   }
   const up = () => {
+    // 松手才落盘：拖动过程中每帧写一次 config.json 没必要
+    void app.persistSplit(split.value)
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', up)
   }

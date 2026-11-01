@@ -4,6 +4,8 @@
 
 pub mod catalog;
 pub mod image;
+pub mod parser;
+pub mod settings;
 pub mod system;
 
 /// 全部 command 的注册表。
@@ -34,5 +36,31 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         image::restore_trashed_image,
         image::purge_trashed_image,
         image::copy_image_to_clipboard,
+        parser::parse_codes,
+        parser::parser_batch,
+        parser::parser_clear,
+        parser::parser_config,
+        parser::save_parser_config,
+        parser::parser_history,
+        parser::remove_history,
+        parser::clear_history,
+        parser::marked_codes,
+        parser::set_marked,
+        parser::undo_marks,
+        parser::clear_marks,
+        parser::filter_records,
+        parser::export_text,
+        parser::export_text_file,
+        parser::export_csv,
+        parser::quick_lookup,
+        parser::import_entries,
+        parser::coverage_board,
+        settings::ui_state,
+        settings::save_ui,
+        settings::settings_view,
+        settings::reset_ui,
+        settings::set_topmost,
+        settings::config_text,
+        settings::backup_config,
     ]
 }
