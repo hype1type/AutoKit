@@ -68,6 +68,16 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 改了前端之后**必须重新 `cargo build`**：`crates/carre-tauri/build.rs` 盯着
 `ui/dist`，src 没变也会触发重编译 —— 否则窗口里还是上一次内嵌的旧界面。
 
+### 数据目录怎么找（打包后尤其要注意）
+
+路径规则全在 `carre_core::paths`，**与旧版一致**：从可执行文件所在目录向上找
+「包含 `carre/data/standard_parts.json` 的目录」当项目根；找不到就退回 exe 所在目录。
+
+- 开发时：exe 在 `target/debug`，向上走到仓库根，数据就是仓库里的 `carre/`。
+- 打包/便携使用时：把 `carre/` 放在 exe 旁边，或者设环境变量 `CARRE_HOME=D:\某个目录`
+  （该目录下要有 `carre/`）。装到 Program Files 里又没有 `CARRE_HOME` 时，
+  程序会往安装目录里写数据，这是旧的既有行为，没有为了迁移去改 core。
+
 ### 测试
 
 ```powershell
