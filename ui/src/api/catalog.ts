@@ -78,6 +78,20 @@ export interface Issue {
 export const listCatalog = () => call<CatalogListing>('list_catalog')
 export const catalogCategories = () => call<CategoryRow[]>('catalog_categories')
 
+/** 选型夹里一格的候选（规格 / 机械性能 / 表面处理）。 */
+export interface PickOption {
+  value: string
+  note: string
+}
+
+export interface PickOptions {
+  sizes: PickOption[]
+  materials: PickOption[]
+  surfaces: PickOption[]
+}
+
+export const pickOptions = (code: string) => call<PickOptions>('pick_options', { code })
+
 export const searchCatalog = (keyword: string, limit?: number) =>
   call<CatalogRow[]>('search_catalog', { keyword, limit: limit ?? null })
 

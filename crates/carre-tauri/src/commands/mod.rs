@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod catalog_group;
+pub mod clipboard;
 pub mod image;
 pub mod image_history;
 pub mod pages;
@@ -30,6 +31,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
 catalog::catalog_audit,
         catalog::catalog_entry,
         catalog::catalog_categories,
+        catalog::pick_options,
         catalog_group::merge_group,
         catalog_group::split_group,
         catalog_group::clear_group,
@@ -49,6 +51,8 @@ catalog::catalog_audit,
         image_history::forget_image,
         image_history::forget_all_images,
         search::find_all,
+        clipboard::copy_text,
+        clipboard::attach_clipboard_image,
         image::read_image,
         image::thumb_image,
         image::crop_to_slot,
@@ -125,6 +129,8 @@ catalog::catalog_audit,
         pdf::pdf_crop_to_slot,
         pdf::pdf_set_offset,
         pdf::pdf_page_index,
+        pdf::open_pdf_window,
+        pdf::pdf_window_context,
         maintenance::list_backups,
         maintenance::make_backup,
         maintenance::restore_backup,

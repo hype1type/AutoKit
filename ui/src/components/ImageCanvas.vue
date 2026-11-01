@@ -70,7 +70,14 @@ const selStart = ref<{ x: number; y: number } | null>(null)
 const selEnd = ref<{ x: number; y: number } | null>(null)
 const pointer = ref<{ x: number; y: number } | null>(null)
 
-const hasImage = computed(() => bitmap !== null)
+/**
+ * 有没有图。
+ *
+ * **必须是 ref**：`bitmap` 是普通变量（ImageBitmap 不需要响应式），computed 读它
+ * 不会建立依赖 —— 一开始是 false 就永远是 false，HUD 上的旋转/适应按钮会被
+ * 永久禁用（用户看到的就是「按钮在那儿但没功能」）。
+ */
+const hasImage = ref(false)
 const zoomText = computed(() => `${Math.round(scale.value * 100)}%`)
 
 const selRect = computed(() => {
@@ -269,7 +276,9 @@ async function load() {
     bitmap.close()
     bitmap = null
   }
+  hasImage.value = false
   if (!props.src) {
+    hasImage.value = false
     schedule()
     return
   }
@@ -277,10 +286,12 @@ async function load() {
   try {
     const bytes = await imageBytes(props.src)
     bitmap = await createImageBitmap(new Blob([bytes]))
+    hasImage.value = true
     rot.value = props.rotation || 0
     fit()
   } catch (err) {
     error.value = errorText(err)
+    hasImage.value = false
     emit('error', error.value)
   } finally {
     loading.value = false

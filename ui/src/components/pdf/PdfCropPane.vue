@@ -1,24 +1,41 @@
 <script setup lang="ts">
 /**
- * PDF 取图（旧版 pdf_window/）。
+ * PDF 取图面板（旧版 pdf_window/）。
  *
  * 渲染在 Rust 侧（core 的 hayro），这里只做三件事：把 PNG 画到 canvas、
  * 让人拖一个框、把**页面比例矩形**回传（`pdf_crop_to_slot`）。
  * 用比例而不是像素：屏幕上缩放多少都不影响裁剪结果，后端还会按 2.6 倍重渲染
  * 再裁，所以裁出来的图比屏幕上看到的更清晰。
+ *
+ * 这个组件跑在**独立窗口**里（`?window=pdf`），不是侧栏工具页；窗口由
+ * 目录页的「PDF 取图…」按钮开出来，编号从 URL 带进来。挂完图广播
+ * `carre:image-attached`，目录页收到后自动刷新挂图状态（旧版也是这样）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { ArrowLeft, ArrowRight, Crop, Document } from '@element-plus/icons-vue'
 
-import { pdfCropToSlot, pdfLast, pdfOpen, pdfRender, pdfSetOffset, type PageRect } from '../api/pdf'
-import { toastError, toastOk } from '../ui/feedback'
+import { pdfCropToSlot, pdfLast, pdfOpen, pdfRender, pdfSetOffset, type PageRect } from '../../api/pdf'
+import { toastError, toastOk } from '../../ui/feedback'
+
+const props = defineProps<{
+  /** 从目录页带进来的编号（窗口 URL 的 code 参数）。 */
+  code?: string
+  /** 默认槽位（目录页传当前激活的那一栏）。 */
+  slot?: string
+}>()
+
+const emitLocal = defineEmits<{
+  (e: 'attached', payload: { code: string; slot: string; name: string }): void
+}>()
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 let ctx: CanvasRenderingContext2D | null = null
 let bitmap: ImageBitmap | null = null
 let observer: ResizeObserver | null = null
+let unlisten: UnlistenFn | null = null
 
 const path = ref('')
 const pages = ref(0)
@@ -28,8 +45,8 @@ const offset = ref(0)
 const loading = ref(false)
 const rendering = ref(false)
 
-const code = ref('')
-const slot = ref('标准件')
+const code = ref((props.code ?? '').toUpperCase())
+const slot = ref(props.slot || '标准件')
 const note = ref('')
 const slots = ['标准件', '技术条件', '规格']
 
@@ -216,7 +233,11 @@ async function doCrop(full = false) {
       rect,
       note: note.value.trim() || undefined
     })
+    code.value = target
     toastOk(`${target} · ${slot.value} 已挂图：${name}`)
+    emitLocal('attached', { code: target, slot: slot.value, name })
+    // 广播给目录窗口，它收到后重新读这一条的挂图状态
+    void emit('carre:image-attached', { code: target, slot: slot.value, name })
   } catch (err) {
     toastError(err, '裁剪挂图失败')
   }
@@ -269,12 +290,26 @@ function resize() {
   scheduleDraw()
 }
 
+/** 目录页换了编号、窗口已经开着时后端会广播这个事件，这里跟着换。 */
+async function listenCode() {
+  try {
+    unlisten = await listen<{ code?: string; slot?: string }>('carre:pdf-code', (event) => {
+      const next = (event.payload?.code ?? '').trim().toUpperCase()
+      if (next) code.value = next
+      if (event.payload?.slot) slot.value = event.payload.slot
+    })
+  } catch {
+    /* 事件不可用就只靠输入框 */
+  }
+}
+
 onMounted(async () => {
   const cv = canvas.value
   if (cv) ctx = cv.getContext('2d')
   resize()
   observer = new ResizeObserver(resize)
   if (host.value) observer.observe(host.value)
+  void listenCode()
   // 上次打开过哪份 PDF：直接接着用（旧版也是这个行为）
   try {
     const last = await pdfLast()
@@ -287,17 +322,38 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   bitmap?.close()
+  unlisten?.()
+  unlisten = null
 })
 
 watch(scale, () => void renderPage())
+watch(
+  () => props.code,
+  (value) => {
+    const next = (value ?? '').trim().toUpperCase()
+    if (next) code.value = next
+  }
+)
+watch(
+  () => props.slot,
+  (value) => {
+    if (value) slot.value = value
+  }
+)
+
+defineExpose({ loadPdf })
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar wrap">
-      <el-button type="primary" :icon="Document" :loading="loading" @click="pickPdf">打开 PDF</el-button>
+  <div class="pane">
+    <div class="bar wrap">
+      <el-button type="primary" :icon="Document" :loading="loading" @click="pickPdf">
+        打开 PDF
+      </el-button>
       <span class="sep" />
-      <el-button :icon="ArrowLeft" :disabled="index <= 0 || rendering" @click="go(-1)">上一页</el-button>
+      <el-button :icon="ArrowLeft" :disabled="index <= 0 || rendering" @click="go(-1)">
+        上一页
+      </el-button>
       <input
         class="page-input mono"
         type="number"
@@ -307,7 +363,9 @@ watch(scale, () => void renderPage())
         @change="jump(Number(($event.target as HTMLInputElement).value) - 1)"
       />
       <span class="hint">/ {{ pages || '—' }}</span>
-      <el-button :icon="ArrowRight" :disabled="index >= pages - 1 || rendering" @click="go(1)">下一页</el-button>
+      <el-button :icon="ArrowRight" :disabled="index >= pages - 1 || rendering" @click="go(1)">
+        下一页
+      </el-button>
       <span class="sep" />
       <label class="hint">缩放</label>
       <select v-model.number="scale" class="scale">
@@ -328,7 +386,7 @@ watch(scale, () => void renderPage())
       <span v-if="rendering" class="hint">渲染中…</span>
     </div>
 
-    <div class="toolbar wrap crop-bar">
+    <div class="bar wrap crop-bar">
       <label class="hint">挂到编号</label>
       <input v-model="code" class="code-input mono" placeholder="Q676B" spellcheck="false" />
       <label class="hint">槽位</label>
@@ -336,7 +394,9 @@ watch(scale, () => void renderPage())
         <option v-for="item in slots" :key="item" :value="item">{{ item }}</option>
       </select>
       <input v-model="note" class="note-input" placeholder="说明（可空）" />
-      <el-button type="primary" :icon="Crop" :disabled="!path || rendering" @click="doCrop(false)">裁剪并挂图</el-button>
+      <el-button type="primary" :icon="Crop" :disabled="!path || rendering" @click="doCrop(false)">
+        裁剪并挂图
+      </el-button>
       <el-button :disabled="!path || rendering" @click="doCrop(true)">整页挂图</el-button>
       <span class="fill" />
       <span class="hint">{{ pageRectText }}</span>
@@ -360,14 +420,23 @@ watch(scale, () => void renderPage())
 </template>
 
 <style scoped>
-.view {
+.pane {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
 
-.toolbar.wrap {
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.bar.wrap {
   flex-wrap: wrap;
   row-gap: 4px;
 }

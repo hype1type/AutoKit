@@ -62,8 +62,14 @@ pub fn run(moved: Vec<String>) {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // 关窗前把窗口几何写回 core 的 UiState（数据目录兼容：还是 ui.json 里的 geometry）
-                state::remember_geometry(window);
+                // 关窗前把窗口几何写回 core 的 UiState（数据目录兼容：还是 ui.json 里的 geometry）。
+                // 只记主窗口：PDF 取图是临时窗口，它的尺寸不该覆盖主窗口的位置。
+                if window.label() == "main" {
+                    state::remember_geometry(window);
+                    // 主窗口就是程序本体：连同 PDF 取图窗口一起退出，
+                    // 否则会留下一个没有外壳的孤儿窗口（进程还在，却看不到主界面）。
+                    window.app_handle().exit(0);
+                }
             }
         })
         .run(tauri::generate_context!())

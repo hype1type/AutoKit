@@ -15,7 +15,6 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { CopyDocument, Picture, Plus, Refresh, Switch } from '@element-plus/icons-vue'
 
 import {
-  attachImageData,
   copyImageToClipboard,
   cropToSlot,
   detachImage,
@@ -24,6 +23,7 @@ import {
   swapImageSlots,
   type SlotInfo
 } from '../../api/image'
+import { attachClipboardImage } from '../../api/clipboard'
 import { undoLastImageEdit } from '../../api/imageHistory'
 import { useAppStore } from '../../stores/app'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
@@ -100,32 +100,12 @@ async function pickFile(slot: SlotInfo | null) {
   }
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const text = String(reader.result ?? '')
-      resolve(text.slice(text.indexOf(',') + 1))
-    }
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-}
-
-/** 把剪贴板里的图贴到**当前栏**（旧版 Ctrl+V）。 */
+/** 把剪贴板里的图贴到**当前栏**（旧版 Ctrl+V）。读剪贴板交给后端，见 api/clipboard.ts。 */
 async function pasteToActive() {
   const slot = activeSlotInfo.value
   if (!slot) return
   try {
-    const items = await navigator.clipboard.read()
-    const item = items.find((entry) => entry.types.includes('image/png'))
-    if (!item) {
-      app.setStatus('剪贴板里没有图片', 'error')
-      return
-    }
-    const blob = await item.getType('image/png')
-    const base64 = await blobToBase64(blob)
-    const name = await attachImageData(props.code, slot.slot, base64)
+    const name = await attachClipboardImage(props.code, slot.slot)
     toastOk(`${props.code} · ${slot.slot} 已粘贴挂图：${name}`)
     await reload()
     emit('changed')

@@ -62,6 +62,12 @@ pub struct AppState {
     catalog: RwLock<Arc<Catalog>>,
     /// 规格快照（同上）。
     specs: RwLock<Arc<SpecBook>>,
+    /// PDF 取图窗口要用的「编号 + 槽位」。
+    ///
+    /// 为什么不走 URL 参数：`WebviewUrl::App` 收的是 **PathBuf**，`?window=pdf` 这种
+    /// 查询串会被当成文件名的一部分（实测新窗口停在 `about:blank`）。改成窗口建好
+    /// 之后由前端用 `pdf_window_context` 命令来取，顺手也就没有转义问题了。
+    pdf_context: Mutex<(String, String)>,
 }
 
 impl AppState {
@@ -79,7 +85,24 @@ impl AppState {
             undo: Mutex::new(Vec::new()),
             catalog: RwLock::new(Arc::new(Catalog::load_default())),
             specs: RwLock::new(Arc::new(SpecBook::load_default())),
+            pdf_context: Mutex::new((String::new(), carre_core::specs::IMAGE_SLOTS[0].to_string())),
         }
+    }
+
+    // ---- PDF 取图窗口的上下文 ----
+
+    pub fn set_pdf_context(&self, code: &str, slot: Option<&str>) {
+        let slot = slot
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| carre_core::specs::IMAGE_SLOTS[0].to_string());
+        *self.pdf_context.lock().unwrap_or_else(|e| e.into_inner()) = (code.to_string(), slot);
+    }
+
+    pub fn pdf_context(&self) -> (String, String) {
+        self.pdf_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     // ---- 录入标记（本批 + 持久化 + 撤销） ----

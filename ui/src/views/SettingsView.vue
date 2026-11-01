@@ -26,6 +26,7 @@ import {
   type PathsView
 } from '../api/maintenance'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
+import { copyText } from '../api/clipboard'
 import {
   imageTrash,
   purgeTrashedImage,
@@ -211,7 +212,7 @@ async function doPurgeImage(row: TrashRow) {
 async function copyLogs() {
   try {
     const text = await recentLogs(150)
-    await navigator.clipboard.writeText(text || '（没有日志）')
+    await copyText(text || '（没有日志）')
     toastOk('已复制最近日志到剪贴板')
   } catch (err) {
     toastError(err, '复制日志失败')

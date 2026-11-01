@@ -287,6 +287,77 @@ impl From<&SpecView> for SpecViewDto {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 选型夹：给一个编号填 规格 / 机械性能 / 表面处理（旧版 pick.rs 的三格代号）
+// ---------------------------------------------------------------------------
+
+/// 下拉里的一个候选：代号 + 中文说明。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickOption {
+    pub value: String,
+    pub note: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickOptions {
+    /// 规格代号：这一件规格表「行键列」那一列里印着的一档档尺寸。
+    pub sizes: Vec<PickOption>,
+    /// 机械性能/材料代号（core 的 `MATERIAL_MAP`）。
+    pub materials: Vec<PickOption>,
+    /// 表面处理代号（core 的 `SURFACE_MAP`）。
+    pub surfaces: Vec<PickOption>,
+}
+
+/// 选型夹一格能填什么（旧版 pick_options）。
+#[tauri::command]
+pub fn pick_options(state: State<'_, AppState>, code: String) -> PickOptions {
+    let catalog = state.catalog();
+    let book = state.specs();
+    let code = carre_core::normalize_code(&code);
+
+    // 规格：部件尺寸表的行键列（与旧版 size_options_of 同一个口径）
+    let mut sizes: Vec<PickOption> = Vec::new();
+    if let Some(part) = standards::effective_part(&book, &catalog, &code) {
+        if let Some(table) = specs::part_size_table(part) {
+            if let Some(key) = specs::key_column(table) {
+                if let Some(rows) = table.get("行").and_then(|v| v.as_array()) {
+                    for row in rows {
+                        let value = specs::text_of(row.get(&key));
+                        let value = value.trim().to_string();
+                        if value.is_empty() || sizes.iter().any(|item| item.value == value) {
+                            continue;
+                        }
+                        sizes.push(PickOption { value, note: String::new() });
+                    }
+                }
+            }
+        }
+    }
+
+    let materials = carre_core::constants::MATERIAL_MAP
+        .iter()
+        .map(|(value, note)| PickOption {
+            value: value.to_string(),
+            note: note.to_string(),
+        })
+        .collect();
+    let surfaces = carre_core::constants::SURFACE_MAP
+        .iter()
+        .map(|(value, note)| PickOption {
+            value: value.to_string(),
+            note: note.to_string(),
+        })
+        .collect();
+
+    PickOptions {
+        sizes,
+        materials,
+        surfaces,
+    }
+}
+
 /// 全量体检（体检面板）。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

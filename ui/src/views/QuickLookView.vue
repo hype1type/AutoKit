@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { CopyDocument, Delete, Search } from '@element-plus/icons-vue'
 
 import { quickLookup, type QuickResult } from '../api/parser'
+import { copyText } from '../api/clipboard'
 import { toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 
@@ -46,7 +47,7 @@ async function copyResult() {
     return
   }
   try {
-    await navigator.clipboard.writeText(result.value.text.trim())
+    await copyText(result.value.text.trim())
     toastOk('已复制解析结果')
   } catch (err) {
     toastError(err, '复制失败')

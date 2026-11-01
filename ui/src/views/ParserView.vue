@@ -34,6 +34,7 @@ import {
   type RecordFilter,
   type RecordRow
 } from '../api/parser'
+import { copyText } from '../api/clipboard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -291,7 +292,7 @@ async function doCopy() {
       toast('没有可复制的结果', 'error')
       return
     }
-    await navigator.clipboard.writeText(content.trim())
+    await copyText(content.trim())
     toastOk('已复制解析结果')
   } catch (err) {
     toastError(err, '复制失败')

@@ -10,7 +10,7 @@ use std::io::Cursor;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindowBuilder};
 
 use carre_core::pdf::{PdfDoc, PdfPrefs};
 use carre_core::specs;
@@ -20,6 +20,111 @@ use crate::state::AppState;
 
 /// 裁剪时重新渲染用的倍率：屏幕上按 1.2 倍看，裁的时候按 2.6 倍出图。
 const CROP_SCALE: f32 = 2.6;
+
+/// PDF 取图窗口的 label（单例：再点一次只是把它叫到前面）。
+const PDF_WINDOW: &str = "pdf";
+
+/// PDF 窗口占屏幕的比例（旧版同样是 74% × 88%，不是铺满）。
+const PDF_WIDTH_RATIO: f64 = 0.74;
+const PDF_HEIGHT_RATIO: f64 = 0.88;
+
+/// 「目录页换了编号」这个广播的载荷。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PdfCodeEvent {
+    code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slot: Option<String>,
+}
+
+/// PDF 取图窗口的初始上下文（编号 + 槽位）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfWindowContext {
+    pub code: String,
+    pub slot: String,
+}
+
+/// 新窗口的尺寸：按主显示器 74% × 88%（旧版 pdf_window 就是这么大）。
+fn pdf_window_size<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
+    let fallback = (1100.0, 900.0);
+    app.primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| {
+            let logical = monitor.size().to_logical::<f64>(monitor.scale_factor());
+            (
+                (logical.width * PDF_WIDTH_RATIO).max(760.0),
+                (logical.height * PDF_HEIGHT_RATIO).max(560.0),
+            )
+        })
+        .unwrap_or(fallback)
+}
+
+/// PDF 取图窗口挂哪个编号 / 哪个槽位（窗口刚建好时前端来问一次）。
+#[tauri::command]
+pub fn pdf_window_context(state: State<'_, AppState>) -> PdfWindowContext {
+    let (code, slot) = state.pdf_context();
+    PdfWindowContext { code, slot }
+}
+
+/// 打开 PDF 取图**独立窗口**（旧版 pdf_window 也是一个单独窗口，不是工具页）。
+///
+/// 窗口已经开着时不再开第二个：把它叫到前面，并把编号换成本次传的这个
+/// （通过 `carre:pdf-code` 广播，窗口里的面板监听着）。
+///
+/// 返回值：`true` = 这次新建了窗口，`false` = 复用了已经开着的那个。
+///
+/// **必须是 `async`**：同步 command 跑在主线程上，而 `WebviewWindowBuilder::build()`
+/// 要把建窗任务投递到主线程再等它回来 —— 在同一个线程上等自己，就死锁了。
+/// 症状很迷惑：窗口出来了、标题也对，但里面是 `about:blank`，而且前端 invoke 永远不返回。
+#[tauri::command]
+pub async fn open_pdf_window<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    code: String,
+    slot: Option<String>,
+) -> CmdResult<bool> {
+    let code = code.trim().to_uppercase();
+    if code.is_empty() {
+        return Err(invalid("编号不能为空"));
+    }
+    // 窗口里的前端用 `pdf_window_context` 取这份上下文（URL 上不放参数，见 state.rs）
+    state.set_pdf_context(&code, slot.as_deref());
+
+    if let Some(window) = app.get_webview_window(PDF_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.emit(
+            "carre:pdf-code",
+            PdfCodeEvent {
+                code: code.clone(),
+                slot: slot.clone(),
+            },
+        );
+        return Ok(false);
+    }
+
+    // 直接复用主窗口当前地址：同一份产物、同一个 origin（`tauri.localhost`）。
+    // 自己拼 `index.html` 有过先例：资源协议只认根路径，拼出来的地址加载不出来。
+    let url = app
+        .get_webview_window("main")
+        .and_then(|window| window.url().ok())
+        .map(WebviewUrl::External)
+        .unwrap_or_default();
+
+    let (width, height) = pdf_window_size(&app);
+    WebviewWindowBuilder::new(&app, PDF_WINDOW, url)
+        .title(format!("PDF 取图 · {code}"))
+        .inner_size(width, height)
+        .min_inner_size(760.0, 560.0)
+        .center()
+        .build()
+        .map_err(|e| context("创建 PDF 取图窗口失败", e))?;
+    crate::log_info!("打开 PDF 取图窗口：{code}");
+    Ok(true)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -204,8 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn page_index_maps_print_numbers() {
-        // 印刷页 24、偏移 0、共 500 页 → 下标 23
+    fn page_index_maps_print_numbers() {        // 印刷页 24、偏移 0、共 500 页 → 下标 23
         assert_eq!(pdf_page_index(24, 0, 500), Some(23));
         // 页码 0 或超范围 → 没有对应页
         assert_eq!(pdf_page_index(0, 0, 500), None);

@@ -79,13 +79,6 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./TemplateView.vue'))
   },
   {
-    id: 'pdf',
-    title: 'PDF 取图',
-    icon: 'P',
-    group: GROUP_DATA,
-    component: defineAsyncComponent(() => import('./PdfView.vue'))
-  },
-  {
     id: 'settings',
     title: '设置',
     icon: '设',

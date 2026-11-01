@@ -54,11 +54,16 @@ export async function confirmAction(
   }
 }
 
-/** 单行输入框（替代 window.prompt）。取消返回 null。 */
+/**
+ * 单行输入框（替代 window.prompt）。取消返回 null。
+ *
+ * `allowEmpty`：可选字段（备注、说明这类）必须能清空 —— 以前这里写死了
+ * 「不能为空」的校验，于是「编辑条目」永远改不掉备注（用户报过）。
+ */
 export async function promptText(
   message: string,
   defaultValue = '',
-  options: { title?: string; placeholder?: string } = {}
+  options: { title?: string; placeholder?: string; allowEmpty?: boolean } = {}
 ): Promise<string | null> {
   try {
     const result = await ElMessageBox.prompt(message, options.title ?? '请输入', {
@@ -67,7 +72,9 @@ export async function promptText(
       inputValue: defaultValue,
       inputPlaceholder: options.placeholder,
       draggable: true,
-      inputValidator: (value: string) => (value && value.trim() ? true : '不能为空')
+      inputValidator: options.allowEmpty
+        ? undefined
+        : (value: string) => (value && value.trim() ? true : '不能为空')
     })
     return result.value ?? null
   } catch {

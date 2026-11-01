@@ -8,34 +8,55 @@
  *  - 双击图片 / 右键「看大图」→ 大图预览（Esc 关、←→ 换图）；
  *  - 列表右键：选型 / 并组 / 拆组 / 恢复自动分组 / 编辑条目 / 复制编号；
  *  - 体检面板、图片编辑历史面板。
+ *
+ * 布局对齐旧版：
+ *  - **类别 chips 横跨一整行**在最上面（编号第 2 个字符：Q1xx…Q9xx）；
+ *  - 选型夹里每个编号都能填 规格 / 机械性能 / 表面处理 三段代号，
+ *    拼成完整型号（旧版 `Pick::model`），复制清单用的就是它；
+ *  - PDF 取图是**独立窗口**（旧版也是单独一个 Wry 窗口），不占侧栏。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Delete, Edit, Picture, Refresh, Search, View } from '@element-plus/icons-vue'
 
 import {
   catalogCategories,
   catalogDetail,
   listCatalog,
+  pickOptions,
   searchCatalog,
   type CatalogDetail,
   type CatalogRow,
   type CategoryRow,
-  type GroupRow
+  type GroupRow,
+  type PickOptions
 } from '../api/catalog'
-import { clearGroup, mergeGroup, splitGroup, updateCatalogEntry } from '../api/catalogGroup'
+import { clearGroup, mergeGroup, splitGroup } from '../api/catalogGroup'
 import { undoLastImageEdit } from '../api/imageHistory'
+import { copyText } from '../api/clipboard'
+import { openPdfWindow } from '../api/pdf'
 import { useAppStore } from '../stores/app'
-import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import AuditDialog from '../components/catalog/AuditDialog.vue'
 import DedupeDialog from '../components/catalog/DedupeDialog.vue'
-import TrashDialog from '../components/catalog/TrashDialog.vue'
+import EditEntryDialog from '../components/catalog/EditEntryDialog.vue'
 import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
+import TrashDialog from '../components/catalog/TrashDialog.vue'
 
 const app = useAppStore()
+
+/** 选型夹里的一条：编号 + 三段代号（旧版 `Pick`）。 */
+interface PickItem {
+  code: string
+  name: string
+  size: string
+  material: string
+  surface: string
+}
 
 const rows = ref<CatalogRow[]>([])
 const groups = ref<GroupRow[]>([])
@@ -48,13 +69,17 @@ const split = ref(app.catalogSplit || 0.34)
 /** 选型夹占左栏的高度比例（旧版 UiState.pick_ratio，拖下边界调整）。 */
 const pickRatio = ref(0.42)
 const pickOpen = ref(true)
-const picks = ref<string[]>([])
+const picks = ref<PickItem[]>([])
 const filter = ref<'all' | 'missing' | 'picked'>('all')
 /** 类别筛选（旧版：编号第 2 个字符，Q1xx…Q9xx）。 */
 const categories = ref<CategoryRow[]>([])
 const category = ref<string | null>(null)
+/** 编号 → 三段候选（规格表 + 材料/表面处理常量表），按需取一次。 */
+const pickCache = ref<Record<string, PickOptions>>({})
 const showDedupe = ref(false)
 const showTrash = ref(false)
+const editing = ref(false)
+const editingRow = ref<CatalogRow | null>(null)
 
 const showAudit = ref(false)
 const showHistory = ref(false)
@@ -65,21 +90,28 @@ const preview = ref<{ open: boolean; paths: string[]; start: number }>({
   start: 0
 })
 const slotPanel = ref<InstanceType<typeof SlotPanel> | null>(null)
+let unlisten: UnlistenFn | null = null
 
 const shown = computed(() => {
   let list = rows.value
   if (category.value) list = list.filter((row) => row.category === category.value)
   if (filter.value === 'missing') return list.filter((row) => row.slots.some((on) => !on))
-  if (filter.value === 'picked') return list.filter((row) => picks.value.includes(row.code))
+  if (filter.value === 'picked') return list.filter((row) => pickSet.value.has(row.code))
   return list
 })
 
-const pickSet = computed(() => new Set(picks.value))
+const pickCodes = computed(() => picks.value.map((item) => item.code))
+const pickSet = computed(() => new Set(pickCodes.value))
 const missingCount = computed(() => rows.value.filter((row) => row.slots.some((on) => !on)).length)
-const pickNames = computed(() => {
-  const byCode = new Map(rows.value.map((row) => [row.code, row.name]))
-  return picks.value.map((code) => ({ code, name: byCode.get(code) ?? '' }))
-})
+
+/** 完整型号：编号 + 规格 + 机械性能 + 表面处理（旧版 `Pick::model`）。 */
+function modelOf(item: PickItem): string {
+  return `${item.code}${item.size.trim()}${item.material.trim()}${item.surface.trim()}`
+}
+
+const pickModels = computed(() =>
+  picks.value.map((item) => ({ ...item, model: modelOf(item) }))
+)
 
 let searchTimer = 0
 
@@ -91,6 +123,8 @@ async function loadListing() {
     groups.value = listing.groups
     slotNames.value = listing.slotNames
     app.setStatus(`目录已载入：${listing.total} 条（缺图 ${missingCount.value} 条）`, 'ok')
+    // 选型夹里指向已不存在的编号（换过数据目录）就丢掉
+    picks.value = picks.value.filter((item) => rows.value.some((row) => row.code === item.code))
     // 从全库搜索跳过来时，直接定位到那一条
     const intent = app.consumeNav('catalog')
     if (intent?.code) {
@@ -117,18 +151,42 @@ async function selectCode(code: string) {
 }
 
 function togglePick(code: string) {
-  const index = picks.value.indexOf(code)
-  if (index >= 0) picks.value.splice(index, 1)
-  else picks.value.push(code)
+  const index = picks.value.findIndex((item) => item.code === code)
+  if (index >= 0) {
+    picks.value.splice(index, 1)
+  } else {
+    const name = rows.value.find((row) => row.code === code)?.name ?? ''
+    picks.value.push({ code, name, size: '', material: '', surface: '' })
+    void loadPickOptions(code)
+  }
   app.setStatus(`选型夹：${picks.value.length} 条`)
+}
+
+/** 三段候选：规格来自规格表 key 列，材料 / 表面处理来自 core 的常量表。 */
+async function loadPickOptions(code: string) {
+  if (pickCache.value[code]) return
+  try {
+    const options = await pickOptions(code)
+    pickCache.value = { ...pickCache.value, [code]: options }
+  } catch {
+    // 取不到候选也还能手打（下面 allow-create），所以静默降级
+    pickCache.value = {
+      ...pickCache.value,
+      [code]: { sizes: [], materials: [], surfaces: [] }
+    }
+  }
+}
+
+function optionsOf(code: string): PickOptions {
+  return pickCache.value[code] ?? { sizes: [], materials: [], surfaces: [] }
 }
 
 async function copyPicks() {
   if (picks.value.length === 0) return
-  // 旧版格式：一行一个「编号<Tab>产品名称」，粘进 Excel 正好两列
-  const text = pickNames.value.map((item) => `${item.code}\t${item.name}`).join('\r\n')
+  // 旧版格式：一行一个「完整型号<Tab>产品名称」，粘进 Excel 正好两列
+  const text = pickModels.value.map((item) => `${item.model}\t${item.name}`).join('\r\n')
   try {
-    await navigator.clipboard.writeText(text)
+    await copyText(text)
     toastOk(`已复制 ${picks.value.length} 条选型清单`)
   } catch (err) {
     toastError(err, '复制失败')
@@ -205,7 +263,7 @@ function closeMenu() {
 
 /** 并组/拆组的目标：当前行 + 选型夹里勾上的（旧版是把勾选的并成一组）。 */
 function groupTargets(row: CatalogRow): string[] {
-  const picked = picks.value.filter((code) => code !== row.code)
+  const picked = pickCodes.value.filter((code) => code !== row.code)
   return picked.length > 0 ? [row.code, ...picked] : [row.code]
 }
 
@@ -222,24 +280,33 @@ function previewActive() {
   openPreview(paths, 0)
 }
 
-async function editEntry(row: CatalogRow) {
-  const name = await promptText('产品名称', row.name, { title: `编辑 ${row.code}` })
-  if (name === null) return
-  const standard = await promptText('采用标准', row.standard, { title: `编辑 ${row.code}` })
-  if (standard === null) return
-  const remark = await promptText('备注（可空）', row.remark, { title: `编辑 ${row.code}` })
-  if (remark === null) return
+function openEdit(row: CatalogRow) {
+  editingRow.value = row
+  editing.value = true
+}
+
+async function onEdited(code: string) {
+  await loadListing()
+  await selectCode(code)
+}
+
+/** PDF 取图走独立窗口（旧版就是单独一个窗口，尺寸按屏幕 74%×88%）。 */
+async function openPdf() {
+  if (!active.value) {
+    app.setStatus('先在左边挑一个编号，再从 PDF 取图', 'error')
+    return
+  }
   try {
-    await updateCatalogEntry({ code: row.code, name, standard, remark, page: row.page })
-    toastOk(`已更新目录条目：${row.code}`)
-    await loadListing()
-    await selectCode(row.code)
+    await openPdfWindow(active.value)
+    app.setStatus(`PDF 取图窗口已打开：${active.value}`, 'ok')
   } catch (err) {
-    toastError(err, '保存目录条目失败')
+    toastError(err, '打开 PDF 取图窗口失败')
   }
 }
 
-async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview' | 'share' | 'dedupe') {
+async function menuAct(
+  kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'copy' | 'preview' | 'share' | 'dedupe'
+) {
   const target = menu.value
   menu.value = null
   if (!target) return
@@ -249,7 +316,7 @@ async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'cop
       togglePick(row.code)
       return
     case 'copy':
-      await navigator.clipboard.writeText(row.code)
+      await copyText(row.code)
       toastOk(`已复制编号 ${row.code}`)
       return
     case 'preview':
@@ -257,7 +324,7 @@ async function menuAct(kind: 'pick' | 'merge' | 'split' | 'auto' | 'edit' | 'cop
       void nextTick(previewActive)
       return
     case 'edit':
-      await editEntry(row)
+      openEdit(row)
       return
     case 'merge': {
       const codes = groupTargets(row)
@@ -368,6 +435,22 @@ onMounted(async () => {
     /* 读不到就用默认比例 */
   }
   void loadListing()
+  // PDF 取图窗口挂完图会广播一声，这里刷新挂图状态（旧版也是挂完自动刷新）
+  try {
+    unlisten = await listen<{ code: string }>('carre:image-attached', (event) => {
+      if (!event.payload?.code || event.payload.code === active.value) {
+        void loadListing()
+        if (active.value) void selectCode(active.value)
+      }
+    })
+  } catch {
+    /* 事件插件不可用也不影响其它功能 */
+  }
+})
+
+onBeforeUnmount(() => {
+  unlisten?.()
+  unlisten = null
 })
 
 // 已经在本页时，全库搜索再跳一次也要动（工具页没换，onMounted 不会再跑）
@@ -384,6 +467,29 @@ watch(
 
 <template>
   <div class="view">
+    <!-- 类别：横跨一整行，放在最上面（旧版就是这个位置） -->
+    <div v-if="categories.length > 0" class="cats">
+      <span class="hint cat-label">类别</span>
+      <el-button
+        size="small"
+        :type="category === null ? 'primary' : 'default'"
+        @click="category = null"
+      >
+        全部<span class="count">{{ rows.length }}</span>
+      </el-button>
+      <el-button
+        v-for="cat in categories"
+        :key="cat.key"
+        size="small"
+        :type="category === cat.key ? 'primary' : 'default'"
+        :title="cat.name ? `${cat.name} · ${cat.count} 条` : `${cat.count} 条`"
+        @click="category = cat.key"
+      >
+        {{ cat.label }}<span v-if="cat.name" class="cat-name">{{ cat.name }}</span
+        ><span class="count">{{ cat.count }}</span>
+      </el-button>
+    </div>
+
     <div class="toolbar">
       <el-input
         v-model="keyword"
@@ -399,9 +505,7 @@ watch(
       <el-button @click="showHistory = true">图片历史</el-button>
       <el-button :icon="Delete" @click="showTrash = true">回收站</el-button>
       <span class="sep" />
-      <span class="hint">选型夹 {{ picks.length }}</span>
-      <el-button :disabled="picks.length === 0" @click="copyPicks">复制清单</el-button>
-      <el-button :icon="Delete" :disabled="picks.length === 0" @click="picks = []">清空</el-button>
+      <el-button :disabled="!active" @click="openPdf">PDF 取图…</el-button>
       <span class="fill" />
       <span class="hint">↑↓ 选择 · Ctrl+F 搜索 · Ctrl+V 贴图 · Ctrl+Z 撤销图片操作</span>
     </div>
@@ -418,40 +522,74 @@ watch(
             <el-button size="small" text @click="pickOpen = false">收起</el-button>
           </div>
           <div class="pick-list scroll">
-            <div
-              v-for="item in pickNames"
-              :key="item.code"
-              class="pick-row"
-              @click="selectCode(item.code)"
-            >
-              <span class="mono code">{{ item.code }}</span>
-              <span class="name">{{ item.name }}</span>
-              <span class="fill" />
-              <el-button size="small" text @click.stop="togglePick(item.code)">×</el-button>
+            <div v-for="item in picks" :key="item.code" class="pick-row">
+              <div class="pick-line1">
+                <span class="mono model" title="点编号回到目录" @click="selectCode(item.code)">
+                  {{ modelOf(item) }}
+                </span>
+                <span class="name" :title="item.name">{{ item.name }}</span>
+                <span class="fill" />
+                <el-button size="small" text @click="togglePick(item.code)">×</el-button>
+              </div>
+              <div class="pick-line2">
+                <el-select
+                  v-model="item.size"
+                  size="small"
+                  class="pick-size"
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="规格"
+                  title="规格代号：这件规格表里的一档"
+                >
+                  <el-option
+                    v-for="option in optionsOf(item.code).sizes"
+                    :key="option.value"
+                    :label="option.value"
+                    :value="option.value"
+                  />
+                </el-select>
+                <el-select
+                  v-model="item.material"
+                  size="small"
+                  class="pick-code"
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="T"
+                  title="机械性能 / 材料代号"
+                >
+                  <el-option
+                    v-for="option in optionsOf(item.code).materials"
+                    :key="option.value"
+                    :label="`${option.value} · ${option.note}`"
+                    :value="option.value"
+                  />
+                </el-select>
+                <el-select
+                  v-model="item.surface"
+                  size="small"
+                  class="pick-code"
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="F"
+                  title="表面处理代号"
+                >
+                  <el-option
+                    v-for="option in optionsOf(item.code).surfaces"
+                    :key="option.value"
+                    :label="`${option.value} · ${option.note}`"
+                    :value="option.value"
+                  />
+                </el-select>
+              </div>
             </div>
           </div>
           <div class="pick-drag" @mousedown.prevent="startPickDrag" title="拖动调整选型夹高度" />
         </div>
         <div v-else-if="picks.length > 0" class="pick-collapsed" @click="pickOpen = true">
           选型夹 {{ picks.length }} 条（点开）
-        </div>
-
-        <div v-if="categories.length > 1" class="cats">
-          <span class="hint">类别</span>
-          <el-button size="small" text :type="category === null ? 'primary' : 'default'" @click="category = null">
-            全部
-          </el-button>
-          <el-button
-            v-for="cat in categories"
-            :key="cat.key"
-            size="small"
-            text
-            :type="category === cat.key ? 'primary' : 'default'"
-            :title="cat.name ? `${cat.name} · ${cat.count} 条` : `${cat.count} 条`"
-            @click="category = cat.key"
-          >
-            {{ cat.label }}<span class="count">{{ cat.count }}</span>
-          </el-button>
         </div>
 
         <div class="chips">
@@ -515,7 +653,7 @@ watch(
               </el-tag>
               <el-tag size="small" effect="plain" type="info">分组 {{ detail.row.group }}</el-tag>
               <span class="fill" />
-              <el-button size="small" :icon="Edit" @click="editEntry(detail.row)">编辑条目</el-button>
+              <el-button size="small" :icon="Edit" @click="openEdit(detail.row)">编辑条目</el-button>
             </div>
 
             <el-descriptions :column="2" size="small" border class="desc">
@@ -576,6 +714,7 @@ watch(
       :start="preview.start"
       :title="`看大图 · ${active}`"
     />
+    <EditEntryDialog v-model="editing" :row="editingRow" @saved="onEdited" />
     <AuditDialog v-model="showAudit" @changed="loadListing()" @locate="selectCode" />
     <ImageHistoryDialog v-model="showHistory" :code="active" @changed="active && selectCode(active)" />
     <TrashDialog v-model="showTrash" @changed="loadListing()" />
@@ -602,6 +741,7 @@ watch(
         </li>
         <li @click="menuAct('split')">各自拆成单条</li>
         <li @click="menuAct('auto')">恢复按页次自动分组</li>
+        <li class="sep" />
         <li @click="menuAct('share')">组共用…</li>
         <li @click="menuAct('dedupe')">组内去重…</li>
       </ul>
@@ -610,6 +750,36 @@ watch(
 </template>
 
 <style scoped>
+/* 类别：一整行横跨工具页宽度，放不下就横向滚动 */
+.cats {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.cat-label {
+  flex: none;
+  margin-right: 4px;
+}
+
+.cats .count {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--hint-text);
+}
+
+.cats .cat-name {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--hint-text);
+}
+
 .catalog-search {
   max-width: 380px;
 }
@@ -649,9 +819,11 @@ watch(
 }
 
 .pick-title {
+  flex: none;
   font-size: 11px;
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .pick-list {
@@ -663,29 +835,55 @@ watch(
 
 .pick-row {
   display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.pick-row:last-child {
+  border-bottom: none;
+}
+
+.pick-line1 {
+  display: flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 4px;
-  border-radius: 3px;
   font-size: 12px;
-  cursor: default;
+  min-width: 0;
 }
 
-.pick-row:hover {
-  background: var(--accent-soft);
-}
-
-.pick-row .code {
+.pick-line1 .model {
+  flex: none;
   color: var(--accent-deep);
   font-weight: 600;
-  flex: none;
+  cursor: pointer;
 }
 
-.pick-row .name {
+.pick-line1 .model:hover {
+  text-decoration: underline;
+}
+
+.pick-line1 .name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pick-line2 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pick-size {
+  width: 96px;
+}
+
+.pick-code {
+  width: 88px;
 }
 
 .pick-drag {
@@ -706,24 +904,6 @@ watch(
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-}
-
-.cats {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-  overflow-x: auto;
-  white-space: nowrap;
-}
-
-.cats .count {
-  margin-left: 3px;
-  font-size: 10px;
-  color: var(--hint-text);
 }
 
 .chips {

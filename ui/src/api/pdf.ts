@@ -16,6 +16,22 @@ export interface PageRect {
   h: number
 }
 
+/**
+ * 开一个**独立的 PDF 取图窗口**（旧版也是单独一个窗口，不是工具页）。
+ *
+ * 窗口已经开着时后端只把它叫到前面，并把编号换成本次传的这个。
+ */
+export const openPdfWindow = (code: string, slot?: string) =>
+  call<boolean>('open_pdf_window', { code, slot: slot ?? null })
+
+/** PDF 窗口的初始上下文（窗口刚建好时问一次：挂哪个编号、哪个槽位）。 */
+export interface PdfWindowContext {
+  code: string
+  slot: string
+}
+
+export const pdfWindowContext = () => call<PdfWindowContext>('pdf_window_context')
+
 export const pdfOpen = (path: string) => call<PdfInfo>('pdf_open', { path })
 export const pdfLast = () => call<string | null>('pdf_last')
 

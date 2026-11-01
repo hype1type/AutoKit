@@ -37,9 +37,10 @@ crates/
 ui/                         ← 前端（Vue 3 + TS + Vite + Element Plus；表格另用 @virt-table/vanilla）
 └── src/
     ├── api/                每域一个文件，只包 invoke()
-    ├── components/         ImageCanvas / DataTable / 表单 / 槽位面板 …
+    ├── components/         ImageCanvas / DataTable / 表单 / 槽位面板 / pdf/PdfCropPane …
     ├── stores/app.ts       纯 UI 缓存（真源在 core）
     ├── views/              各工具页 + registry.ts（侧栏注册表）
+    ├── PdfWindow.vue       PDF 取图**独立窗口**的根组件（`?window=pdf`，不在侧栏）
     └── styles/base.css     设计令牌（配色沿用 gpui 版 theme.rs）
 ```
 
@@ -196,16 +197,30 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
 | 侧栏 | 右键数据页工具项 | 打开 / 改名 / 导出 JSON / 导入 JSON / 删除这一页 |
 
 已补齐的旧版面板与流程：**历史库**（解析页）、**体检**、**图片编辑历史回滚**、**图片回收站**
-（设置 → 清理）、**选型夹面板**（占左栏 `pick_ratio` 高度，可拖边界，含复制清单/清空/收起）、
+（设置 → 清理）、**选型夹面板**（占左栏 `pick_ratio` 高度，可拖边界，含复制清单/清空/收起；
+每条能填**规格 / 机械性能 / 表面处理**三段代号，合成完整型号后再复制）、
 **大图预览**、**全库搜索**、**新建工具页向导**（侧栏「＋ 新建工具页」，建完模板即锁定）、
-**组共用**（目录右键）、**并组 / 拆组 / 恢复自动分组**、**导出 Excel**。
+**组共用**（目录右键）、**并组 / 拆组 / 恢复自动分组**、**导出 Excel**、
+**编辑目录条目弹窗**（名称 / 标准 / 备注 / 页次一次改完）、
+**PDF 取图独立窗口**（目录页「PDF 取图…」开，尺寸按屏幕 74%×88%，挂完图目录自动刷新，
+不占侧栏、不占工具页）、**图片 HUD**（图下方 ⤢ 适应 / ↺↻ 旋转 / 1:1 / 看大图 / 框选裁剪，
+不用先点开大图）。
 
-两个已知的「坑」也已经堵上（都是自测时暴露的）：
+**类别筛选**（编号第 2 个字符：Q1…Q9）放在目录页最上面，横跨一整行。
+
+四个已知的「坑」也已经堵上（都是自测时暴露的）：
 
 - **`Ctrl+A` / `Ctrl+Z` 在输入框里必须留给浏览器**（全选文字 / 撤销输入），只有
   焦点不在输入框时才是旧版的「全部标记 / 撤销标记」；
 - **最大化窗口不写 `ui.geometry`**：最大化矩形是整块屏幕（`-8-8`），写下去下次启动
-  会开成「铺满但没最大化」的窗口，把用户原来的普通尺寸冲掉（`should_save_geometry`）。
+  会开成「铺满但没最大化」的窗口，把用户原来的普通尺寸冲掉（`should_save_geometry`）；
+- **建窗口的 command 必须 `async`**：同步 command 跑在主线程，而
+  `WebviewWindowBuilder::build()` 要把建窗任务投递到主线程再等回来 —— 在同一个线程上
+  等自己就死锁。症状很迷惑：窗口出来了、标题也对，里面却是 `about:blank`，前端
+  invoke 永远不返回（`open_pdf_window` 因此是 `async fn`）；
+- **`navigator.clipboard` 不可靠**：`tauri.localhost` 不是安全上下文，部分机器上它是
+  `undefined`，「复制编号 / 复制清单 / 复制解析结果」会静默失败。文本一律走
+  `copy_text`（clipboard-manager 插件），粘贴图片走 `attach_clipboard_image`。
 
 ---
 
