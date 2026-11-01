@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod image;
 pub mod pages;
+pub mod maintenance;
 pub mod parser;
 pub mod settings;
 pub mod system;
@@ -88,6 +89,17 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         pages::block_kinds,
         parser::import_entries,
         parser::coverage_board,
+        maintenance::list_backups,
+        maintenance::make_backup,
+        maintenance::restore_backup,
+        maintenance::scan_orphans,
+        maintenance::trash_orphan,
+        maintenance::trash_all_orphans,
+        maintenance::recent_logs,
+        maintenance::license_status,
+        maintenance::save_license,
+        maintenance::paths_view,
+        maintenance::open_dir,
         settings::ui_state,
         settings::save_ui,
         settings::settings_view,

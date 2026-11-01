@@ -77,6 +77,13 @@ const builtinTools: ToolDef[] = [
     icon: '模',
     group: GROUP_DATA,
     component: defineAsyncComponent(() => import('./TemplateView.vue'))
+  },
+  {
+    id: 'settings',
+    title: '设置',
+    icon: '设',
+    group: GROUP_DATA,
+    component: defineAsyncComponent(() => import('./SettingsView.vue'))
   }
 ]
 
