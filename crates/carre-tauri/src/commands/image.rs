@@ -402,6 +402,112 @@ pub fn crop_file_name(file_name: &str) -> String {
     format!("{stem}-裁剪.png")
 }
 
+/// 多框裁剪里的一块：**自带源图**（技术条件和规格可能一起裁，各自从自己那张图上抠）。
+#[derive(serde::Deserialize)]
+pub struct SourcedCropRect {
+    /// 源图绝对路径。
+    pub source: String,
+    /// 这张图在 core 里记的旋转角（0/90/180/270）。
+    pub rotation: u32,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// 多框裁剪：几块**上下拼成一张**，挂到 `slot`。
+///
+/// 这是旧版 `tools/catalog/crop.rs` 的「生成并挂图」：一个槽位的多块拼成一张，
+/// 文件名固定 `{code}-{slot}-裁剪.png` —— 重裁就是**换掉这一张**，不会越裁越多。
+/// 一块可能来自技术条件那张图、另一块来自规格那张图（旧版允许两张图一起裁），
+/// 所以每块自己带源图和旋转角，同源图只读一次。
+/// 挂完把整组的这一槽位指过来（同组兄弟立刻读到同一张图）。
+#[tauri::command]
+pub fn crop_rects_to_slot(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+    rects: Vec<SourcedCropRect>,
+) -> CmdResult<String> {
+    crop_rects(&state, &code, &slot, &rects)
+}
+
+pub fn crop_rects(
+    state: &AppState,
+    code: &str,
+    slot: &str,
+    rects: &[SourcedCropRect],
+) -> CmdResult<String> {
+    check_slot(slot)?;
+    if rects.is_empty() {
+        return Err(invalid("还没有框任何区域"));
+    }
+    // 同一张源图只读一次（一页扫描件可能 5000×8800）
+    let mut rasters: std::collections::BTreeMap<String, ::image::RgbaImage> =
+        std::collections::BTreeMap::new();
+    let mut pieces = Vec::with_capacity(rects.len());
+    for rect in rects {
+        if !rasters.contains_key(&rect.source) {
+            let from = std::path::PathBuf::from(&rect.source);
+            if !from.is_file() {
+                return Err(invalid(&format!("源图不存在：{}", rect.source)));
+            }
+            // 按用户看到的画面裁：先转正，再按矩形抠
+            let mut img = imaging::load(&from)?;
+            img = match rect.rotation % 360 {
+                90 => img.rotate90(),
+                180 => img.rotate180(),
+                270 => img.rotate270(),
+                _ => img,
+            };
+            rasters.insert(rect.source.clone(), img.to_rgba8());
+        }
+        let raster = &rasters[&rect.source];
+        let (iw, ih) = raster.dimensions();
+        // 夹在画面内：鼠标划到窗外时矩形会越界，这里不能直接信前端
+        let x = rect.x.round().clamp(0.0, iw as f64) as f32;
+        let y = rect.y.round().clamp(0.0, ih as f64) as f32;
+        let w = rect.w.round().max(0.0).min(iw as f64 - x as f64) as f32;
+        let h = rect.h.round().max(0.0).min(ih as f64 - y as f64) as f32;
+        if w < 4.0 || h < 4.0 {
+            return Err(invalid("裁剪区域太小（至少 4×4 像素）"));
+        }
+        pieces.push(crate::stitch::piece(raster, x, y, w, h));
+    }
+    let merged = crate::stitch::stitch(pieces);
+    let (mw, mh) = merged.dimensions();
+
+    let temp = std::env::temp_dir().join(format!(
+        "carre-crop-{}-{}.png",
+        std::process::id(),
+        chrono::Local::now().format("%H%M%S%3f")
+    ));
+    merged
+        .save_with_format(&temp, image::ImageFormat::Png)
+        .map_err(|e| context("写裁剪结果失败", e))?;
+
+    // 固定文件名：重裁同一槽位就是覆盖上一张
+    let name = format!("{code}-{slot}-裁剪.png");
+    let note = format!("裁剪合并（{} 块）", rects.len());
+    let pending = crate::commands::image_history::begin(code, slot);
+    let result = specs::attach_image(code, slot, &temp, Some(&name), None, Some(&note), None);
+    let _ = std::fs::remove_file(&temp);
+    crate::commands::image_history::end(code, slot, "裁剪", &note, pending);
+    let attached = result?;
+    state.reload_specs();
+
+    // 整组共用这一份：同组其它编号马上读同一张图（旧版 apply_crops 最后一步）
+    let mut catalog = (*state.catalog()).clone();
+    catalog.set_group_share(code, slot);
+    if let Err(err) = catalog.save_groups() {
+        crate::log_warn!("组共用来源没写进 page_groups.json：{err}");
+    }
+    state.reload_catalog();
+
+    crate::log_info!("多框裁剪挂图：{code} · {slot}（{} 块 → {mw}×{mh}）", rects.len());
+    Ok(attached.name)
+}
+
 /// 缩略图字节（列表里一眼看出是哪张图）。core 的 `thumb` 会缓存到磁盘。
 #[tauri::command]
 pub fn thumb_image(path: String) -> CmdResult<Response> {

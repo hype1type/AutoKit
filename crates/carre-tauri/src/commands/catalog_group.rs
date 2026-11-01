@@ -112,6 +112,9 @@ pub fn group_context(state: State<'_, AppState>, code: String) -> GroupContext {
 }
 
 /// 改一条目录条目（名称 / 标准 / 备注 / 页次）。改完重读目录。
+///
+/// 改动会落一条**编辑历史**（`carre/data/catalog_edits.json`）：旧版改错就没处查
+/// 原值，只能翻备份；这里记下「改了哪个字段、从什么改成什么」和改动前的快照。
 #[tauri::command]
 pub fn update_catalog_entry(
     state: State<'_, AppState>,
@@ -129,8 +132,32 @@ pub fn update_catalog_entry(
         return Err("产品名称不能为空".to_string());
     }
     let mut catalog = (*state.catalog()).clone();
+    let before = catalog.get(&code).map(|entry| crate::catalog_edits::EntrySnapshot {
+        name: entry.name.clone(),
+        standard: entry.standard.clone(),
+        remark: entry.remark.clone(),
+        page: entry.page,
+    });
     catalog.update_entry(&code, &name, &standard, &remark, page)?;
     state.reload_catalog();
+
+    if let Some(before) = before {
+        let after = crate::catalog_edits::EntrySnapshot {
+            name: name.trim().to_string(),
+            standard: standard.trim().to_string(),
+            remark: remark.trim().to_string(),
+            page,
+        };
+        let changes = crate::catalog_edits::diff(&before, &after);
+        if !changes.is_empty() {
+            let _ = crate::catalog_edits::record(crate::catalog_edits::EntryEdit {
+                at: crate::catalog_edits::now(),
+                code: code.clone(),
+                changes,
+                before,
+            });
+        }
+    }
     crate::log_info!("改目录条目：{code} → {name}");
     Ok(())
 }

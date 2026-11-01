@@ -29,9 +29,17 @@ import {
   type CatalogRow,
   type CategoryRow,
   type GroupRow,
+  type PickOption,
   type PickOptions
 } from '../api/catalog'
-import { clearGroup, mergeGroup, splitGroup } from '../api/catalogGroup'
+import {
+  clearGroup,
+  groupContext,
+  mergeGroup,
+  setGroupShare,
+  splitGroup,
+  type GroupContext
+} from '../api/catalogGroup'
 import { undoLastImageEdit } from '../api/imageHistory'
 import { copyText } from '../api/clipboard'
 import { openPdfWindow } from '../api/pdf'
@@ -41,6 +49,7 @@ import { useHotkeys } from '../ui/hotkeys'
 import AuditDialog from '../components/catalog/AuditDialog.vue'
 import DedupeDialog from '../components/catalog/DedupeDialog.vue'
 import EditEntryDialog from '../components/catalog/EditEntryDialog.vue'
+import EntryHistoryDialog from '../components/catalog/EntryHistoryDialog.vue'
 import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
@@ -84,6 +93,9 @@ const editingRow = ref<CatalogRow | null>(null)
 const showAudit = ref(false)
 const showHistory = ref(false)
 const showGroupShare = ref(false)
+const showEditHistory = ref(false)
+/** 当前编号的同组上下文（成员跳转 / 「整组用本编号」）。 */
+const groupCtx = ref<GroupContext | null>(null)
 const preview = ref<{ open: boolean; paths: string[]; start: number }>({
   open: false,
   paths: [],
@@ -112,6 +124,37 @@ function modelOf(item: PickItem): string {
 const pickModels = computed(() =>
   picks.value.map((item) => ({ ...item, model: modelOf(item) }))
 )
+
+/** 同组成员里「提供了数据」的那些编号（图 / 表是借的，标一下免得找错人）。 */
+const groupDataSources = computed(() => {
+  const codes = new Set<string>()
+  const detailSources = detail.value?.sources ?? {}
+  for (const value of Object.values(detailSources)) {
+    if (value) codes.add(value)
+  }
+  for (const value of Object.values(groupCtx.value?.shares ?? {})) {
+    if (value) codes.add(value)
+  }
+  return codes
+})
+
+/** 选型夹一格的候选：按打了的字过滤（旧版「记得开头一个 T」也能缩下去）。 */
+function suggest(
+  code: string,
+  field: 'sizes' | 'materials' | 'surfaces',
+  query: string,
+  done: (items: PickOption[]) => void
+) {
+  const typed = query.trim().toUpperCase()
+  const list = optionsOf(code)[field].filter((option) => {
+    if (!typed) return true
+    return (
+      option.value.toUpperCase().includes(typed) ||
+      option.note.toUpperCase().includes(typed)
+    )
+  })
+  done(list.slice(0, 60))
+}
 
 let searchTimer = 0
 
@@ -142,11 +185,35 @@ async function selectCode(code: string) {
   loadingDetail.value = true
   try {
     detail.value = await catalogDetail(code)
+    groupCtx.value = await groupContext(code).catch(() => null)
   } catch (err) {
     detail.value = null
+    groupCtx.value = null
     toastError(err, `打开 ${code}`)
   } finally {
     loadingDetail.value = false
+  }
+}
+
+/** 点同组的另一个编号：直接跳过去（旧版点 chip 就是切到那一条）。 */
+async function jumpMember(code: string) {
+  if (code === active.value) return
+  await selectCode(code)
+  document.querySelector(`.row[data-code="${code}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
+/** 「整组用本编号」：把三个用途的组共用都指到当前编号。 */
+async function shareGroupWithActive() {
+  if (!active.value) return
+  try {
+    for (const slot of slotNames.value) {
+      await setGroupShare(active.value, slot)
+    }
+    toastOk(`整组改用「${active.value}」这一套图`)
+    await selectCode(active.value)
+    await loadListing()
+  } catch (err) {
+    toastError(err, '设置组共用失败')
   }
 }
 
@@ -467,7 +534,24 @@ watch(
 
 <template>
   <div class="view">
-    <!-- 类别：横跨一整行，放在最上面（旧版就是这个位置） -->
+    <div class="toolbar">
+      <el-input
+        v-model="keyword"
+        class="catalog-search"
+        :prefix-icon="Search"
+        placeholder="搜编号 / 名称 / 标准 / 备注（空格分隔多个词）"
+        clearable
+      />
+      <span class="sep" />
+      <el-button :icon="Refresh" @click="loadListing()">刷新</el-button>
+      <el-button :icon="View" @click="showAudit = true">体检</el-button>
+      <el-button :icon="Picture" @click="previewActive">看大图</el-button>
+      <el-button @click="showHistory = true">图片历史</el-button>
+      <el-button @click="showEditHistory = true">条目历史</el-button>
+      <el-button :icon="Delete" @click="showTrash = true">回收站</el-button>
+    </div>
+
+    <!-- 类别：紧跟在搜索框下面一行（旧版 catalog_filters 就在搜索行下面） -->
     <div v-if="categories.length > 0" class="cats">
       <span class="hint cat-label">类别</span>
       <el-button
@@ -488,26 +572,6 @@ watch(
         {{ cat.label }}<span v-if="cat.name" class="cat-name">{{ cat.name }}</span
         ><span class="count">{{ cat.count }}</span>
       </el-button>
-    </div>
-
-    <div class="toolbar">
-      <el-input
-        v-model="keyword"
-        class="catalog-search"
-        :prefix-icon="Search"
-        placeholder="搜编号 / 名称 / 标准 / 备注（空格分隔多个词）"
-        clearable
-      />
-      <span class="sep" />
-      <el-button :icon="Refresh" @click="loadListing()">刷新</el-button>
-      <el-button :icon="View" @click="showAudit = true">体检</el-button>
-      <el-button :icon="Picture" @click="previewActive">看大图</el-button>
-      <el-button @click="showHistory = true">图片历史</el-button>
-      <el-button :icon="Delete" @click="showTrash = true">回收站</el-button>
-      <span class="sep" />
-      <el-button :disabled="!active" @click="openPdf">PDF 取图…</el-button>
-      <span class="fill" />
-      <span class="hint">↑↓ 选择 · Ctrl+F 搜索 · Ctrl+V 贴图 · Ctrl+Z 撤销图片操作</span>
     </div>
 
     <div class="body">
@@ -532,57 +596,59 @@ watch(
                 <el-button size="small" text @click="togglePick(item.code)">×</el-button>
               </div>
               <div class="pick-line2">
-                <el-select
+                <span class="pick-label">规格</span>
+                <el-autocomplete
                   v-model="item.size"
                   size="small"
                   class="pick-size"
-                  filterable
-                  allow-create
-                  default-first-option
-                  placeholder="规格"
-                  title="规格代号：这件规格表里的一档"
+                  placeholder="1016"
+                  value-key="value"
+                  :trigger-on-focus="true"
+                  :fetch-suggestions="
+                    (query: string, done: (items: PickOption[]) => void) =>
+                      suggest(item.code, 'sizes', query, done)
+                  "
                 >
-                  <el-option
-                    v-for="option in optionsOf(item.code).sizes"
-                    :key="option.value"
-                    :label="option.value"
-                    :value="option.value"
-                  />
-                </el-select>
-                <el-select
+                  <template #default="{ item: option }">
+                    <span class="mono">{{ option.value }}</span>
+                  </template>
+                </el-autocomplete>
+                <span class="pick-label">T</span>
+                <el-autocomplete
                   v-model="item.material"
                   size="small"
                   class="pick-code"
-                  filterable
-                  allow-create
-                  default-first-option
-                  placeholder="T"
-                  title="机械性能 / 材料代号"
+                  placeholder="T13"
+                  value-key="value"
+                  :trigger-on-focus="true"
+                  :fetch-suggestions="
+                    (query: string, done: (items: PickOption[]) => void) =>
+                      suggest(item.code, 'materials', query, done)
+                  "
                 >
-                  <el-option
-                    v-for="option in optionsOf(item.code).materials"
-                    :key="option.value"
-                    :label="`${option.value} · ${option.note}`"
-                    :value="option.value"
-                  />
-                </el-select>
-                <el-select
+                  <template #default="{ item: option }">
+                    <span class="mono">{{ option.value }}</span>
+                    <span class="pick-note">{{ option.note }}</span>
+                  </template>
+                </el-autocomplete>
+                <span class="pick-label">F</span>
+                <el-autocomplete
                   v-model="item.surface"
                   size="small"
                   class="pick-code"
-                  filterable
-                  allow-create
-                  default-first-option
-                  placeholder="F"
-                  title="表面处理代号"
+                  placeholder="F61"
+                  value-key="value"
+                  :trigger-on-focus="true"
+                  :fetch-suggestions="
+                    (query: string, done: (items: PickOption[]) => void) =>
+                      suggest(item.code, 'surfaces', query, done)
+                  "
                 >
-                  <el-option
-                    v-for="option in optionsOf(item.code).surfaces"
-                    :key="option.value"
-                    :label="`${option.value} · ${option.note}`"
-                    :value="option.value"
-                  />
-                </el-select>
+                  <template #default="{ item: option }">
+                    <span class="mono">{{ option.value }}</span>
+                    <span class="pick-note">{{ option.note }}</span>
+                  </template>
+                </el-autocomplete>
               </div>
             </div>
           </div>
@@ -656,6 +722,37 @@ watch(
               <el-button size="small" :icon="Edit" @click="openEdit(detail.row)">编辑条目</el-button>
             </div>
 
+            <!-- 同组零件：同一组 = 同一个规格，共用一套图与表（旧版 catalog_group_bar） -->
+            <div v-if="(groupCtx?.members.length ?? 0) > 1" class="group-row">
+              <span class="group-page mono">
+                {{ detail.row.page > 0 ? `P${detail.row.page}` : '无页次' }}
+              </span>
+              <span class="hint">同组 {{ groupCtx?.members.length }} 个：</span>
+              <span
+                v-for="member in groupCtx?.members ?? []"
+                :key="member"
+                class="member mono"
+                :class="{ current: member === active }"
+                :title="member === active ? '当前编号' : `跳到 ${member}`"
+                @click="jumpMember(member)"
+              >
+                {{ member }}<span v-if="groupDataSources.has(member)" class="data-tag">（数据）</span>
+              </span>
+              <el-tag v-if="groupCtx?.manual" size="small" effect="plain" class="manual-tag">
+                手动分组
+              </el-tag>
+              <span class="fill" />
+              <el-button
+                size="small"
+                text
+                :disabled="!groupCtx?.members.length"
+                title="这一组三个槽位都改用本编号的图（真借用）"
+                @click="shareGroupWithActive"
+              >
+                整组用本编号
+              </el-button>
+            </div>
+
             <el-descriptions :column="2" size="small" border class="desc">
               <el-descriptions-item label="采用标准" :span="2">
                 {{ detail.row.standard || '—' }}
@@ -704,6 +801,7 @@ watch(
           :code="active"
           @changed="selectCode(active)"
           @preview="openPreview"
+          @pdf="openPdf"
         />
       </div>
     </div>
@@ -715,6 +813,11 @@ watch(
       :title="`看大图 · ${active}`"
     />
     <EditEntryDialog v-model="editing" :row="editingRow" @saved="onEdited" />
+    <EntryHistoryDialog
+      v-model="showEditHistory"
+      :code="active"
+      @changed="(code: string) => onEdited(code)"
+    />
     <AuditDialog v-model="showAudit" @changed="loadListing()" @locate="selectCode" />
     <ImageHistoryDialog v-model="showHistory" :code="active" @changed="active && selectCode(active)" />
     <TrashDialog v-model="showTrash" @changed="loadListing()" />
@@ -781,7 +884,7 @@ watch(
 }
 
 .catalog-search {
-  max-width: 380px;
+  max-width: 300px;
 }
 
 .body {
@@ -876,6 +979,74 @@ watch(
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.pick-label {
+  flex: none;
+  font-size: 10px;
+  color: var(--hint-text);
+}
+
+.pick-note {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 同组零件那一行（旧版 catalog_group_bar） */
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--toolbar-bg);
+  border: 1px solid var(--border);
+}
+
+.group-page {
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.member {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.member:hover {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.member.current {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-deep);
+  font-weight: 600;
+  cursor: default;
+}
+
+.data-tag {
+  font-size: 10px;
+  color: var(--spec-attention);
+}
+
+.manual-tag {
+  margin-left: 2px;
 }
 
 .pick-size {

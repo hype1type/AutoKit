@@ -16,7 +16,7 @@ import { CopyDocument, Picture, Plus, Refresh, Switch } from '@element-plus/icon
 
 import {
   copyImageToClipboard,
-  cropToSlot,
+  cropRectsToSlot,
   detachImage,
   setRotation,
   slotImages,
@@ -29,12 +29,14 @@ import { useAppStore } from '../../stores/app'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { useHotkeys } from '../../ui/hotkeys'
 import AttachDialog from './AttachDialog.vue'
-import ImageCanvas from '../ImageCanvas.vue'
+import ImageCanvas, { type CropMark } from '../ImageCanvas.vue'
 
 const props = defineProps<{ code: string }>()
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'preview', paths: string[], start: number): void
+  /** 「PDF 取图…」：开独立窗口是目录页的事，这里只把意图传上去。 */
+  (e: 'pdf'): void
 }>()
 
 const app = useAppStore()
@@ -50,6 +52,40 @@ const rightCanvas = ref<InstanceType<typeof ImageCanvas> | null>(null)
 
 /** 待挂的文件（打开「导入图片」对话框用）。 */
 const pending = ref<{ slot: SlotInfo; source: string } | null>(null)
+
+const SLOT_NAMES = ['标准件', '技术条件', '规格']
+/** 三个槽位的标记色：框、徽章、组标签都用它，一眼看出这块要挂哪。 */
+const SLOT_COLORS: Record<string, string> = {
+  标准件: '#4a69bd',
+  技术条件: '#2f9e6f',
+  规格: '#c8863c'
+}
+
+/** 裁剪会话里的一块（坐标是**转正后**源图的像素，后端按同一坐标系裁）。 */
+interface CropBox {
+  id: number
+  /** 这块来自哪个槽位的那张图（技术条件 / 规格可以一起裁）。 */
+  srcSlot: string
+  /** 目标组号。 */
+  group: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+interface CropGroup {
+  id: number
+  /** 这一组挂到哪个槽位。 */
+  slot: string
+}
+
+const cropOn = ref(false)
+const cropBoxes = ref<CropBox[]>([])
+const cropGroups = ref<CropGroup[]>([])
+const activeGroup = ref(1)
+const cropBusy = ref(false)
+let boxSeed = 0
 
 const IMAGE_FILTERS = [
   { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] }
@@ -69,6 +105,41 @@ const allPaths = computed(() =>
 
 function slotHas(name: string): boolean {
   return Boolean(slots.value.find((slot) => slot.slot === name)?.path)
+}
+
+/** 当前这一栏显示的是哪个槽位的图（裁剪时用来判断「这块来自哪张图」）。 */
+const activeSlotName = computed(() => activeSlotInfo.value?.slot ?? '标准件')
+
+function colorOf(slot: string): string {
+  return SLOT_COLORS[slot] ?? SLOT_COLORS['标准件']
+}
+
+function groupSlot(id: number): string {
+  return cropGroups.value.find((group) => group.id === id)?.slot ?? '标准件'
+}
+
+function boxesOf(id: number): number {
+  return cropBoxes.value.filter((box) => box.group === id).length
+}
+
+/** 某个槽位的图上有几块（「哪张图」标签上显示，切过去不会漏）。 */
+function boxesFrom(slot: string): number {
+  return cropBoxes.value.filter((box) => box.srcSlot === slot).length
+}
+
+/** 当前这张图上该画的框（别的图上的框不画，免得串位）。 */
+function marksFor(slot: string): CropMark[] {
+  const order = new Map(cropGroups.value.map((group, index) => [group.id, index + 1]))
+  return cropBoxes.value
+    .filter((box) => box.srcSlot === slot)
+    .map((box) => ({
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+      color: colorOf(groupSlot(box.group)),
+      label: String(order.get(box.group) ?? box.group)
+    }))
 }
 
 async function reload() {
@@ -124,16 +195,148 @@ async function rotate(slot: SlotInfo, degrees: number) {
   }
 }
 
-async function crop(slot: SlotInfo, rect: { x: number; y: number; w: number; h: number }) {
-  if (!slot.path) return
+// ---- 裁剪会话（旧版 tools/catalog/crop.rs）----
+//
+// 旧版不是「拖一下立刻裁一张」：进裁剪模式后可以**框很多块**，每块归一个「组」，
+// 组再指派到槽位；最后按一次「生成并挂图」，同一个槽位的几块**上下拼成一张**。
+// 技术条件和规格可以一起裁（两块各来自各的图，各挂各的槽位）。
+
+/** 进 / 出裁剪模式。默认裁当前栏；那栏是空的就自动挪到有图的那栏。 */
+function toggleCrop() {
+  if (cropOn.value) {
+    cropOn.value = false
+    cropBoxes.value = []
+    cropGroups.value = []
+    app.setStatus('已退出裁剪模式')
+    return
+  }
+  if (!activeSlotInfo.value?.path) {
+    const other = slots.value.find((slot) => slot.path)
+    if (!other) {
+      app.setStatus('两张图都还没挂，先挂图再裁', 'error')
+      return
+    }
+    if (other.slot === '标准件') {
+      activePane.value = 0
+    } else {
+      rightSlot.value = other.slot
+      activePane.value = 1
+    }
+  }
+  cropOn.value = true
+  cropBoxes.value = []
+  cropGroups.value = [{ id: 1, slot: activeSlotName.value }]
+  activeGroup.value = 1
+  app.setStatus(`裁剪模式：在「${activeSlotName.value}」上左键拖出要裁的区域，可以拖很多块`)
+}
+
+/** 拖完一块：按当前组号记下来（组号由「＋ 新组」推进）。 */
+function addCropRect(slot: string, rect: { x: number; y: number; w: number; h: number }) {
+  if (!slots.value.find((item) => item.slot === slot)?.path) return
+  cropBoxes.value.push({
+    id: ++boxSeed,
+    srcSlot: slot,
+    group: activeGroup.value,
+    ...rect
+  })
+  app.setStatus(
+    `第 ${cropBoxes.value.length} 块 → 组 ${activeGroup.value}（${groupSlot(activeGroup.value)}）· ` +
+      `${Math.round(rect.w)}×${Math.round(rect.h)} · 同一槽位的多块会上下拼成一张`
+  )
+}
+
+function newCropGroup() {
+  const id = cropGroups.value.reduce((max, group) => Math.max(max, group.id), 0) + 1
+  // 新组的默认槽位跟上一组错开，少改一次下拉
+  const previous = groupSlot(activeGroup.value)
+  const slot = previous === '技术条件' ? '规格' : '技术条件'
+  cropGroups.value.push({ id, slot })
+  activeGroup.value = id
+  app.setStatus(`新组 ${id} → ${slot}（之后画的框归这一组）`)
+}
+
+function focusCropGroup(id: number) {
+  activeGroup.value = id
+  app.setStatus(`之后画的框归组 ${id}（${groupSlot(id)}）`)
+}
+
+function setCropGroupSlot(id: number, slot: string) {
+  const group = cropGroups.value.find((item) => item.id === id)
+  if (!group) return
+  group.slot = slot
+  app.setStatus(`组 ${id} → ${slot}`)
+}
+
+/** 点框上的组号徽章：在几组之间循环（区域归错组时不用重画）。 */
+function cycleCropBox(index: number) {
+  const box = cropBoxes.value[index]
+  if (!box || cropGroups.value.length < 2) return
+  const ids = cropGroups.value.map((group) => group.id)
+  const next = ids[(ids.indexOf(box.group) + 1) % ids.length]
+  box.group = next
+  app.setStatus(`第 ${index + 1} 块 → 组 ${next}（${groupSlot(next)}）`)
+}
+
+function undoCropBox() {
+  const removed = cropBoxes.value.pop()
+  app.setStatus(removed ? `已撤回最后一块（${removed.srcSlot}）` : '还没有框过区域')
+}
+
+function clearCropBoxes() {
+  cropBoxes.value = []
+  app.setStatus('已清空裁剪框')
+}
+
+/** 把框出来的区域合并成图，挂到各自的槽位（旧版 apply_crops）。 */
+async function applyCrops() {
+  if (cropBoxes.value.length === 0) {
+    app.setStatus('还没有框任何区域：在图上拖一下', 'error')
+    return
+  }
+  cropBusy.value = true
   try {
-    const name = await cropToSlot(props.code, slot.slot, slot.path, rect, slot.rotation)
-    toastOk(`裁剪完成并挂图：${name}`)
+    // 按**目标槽位**合并（不是按组）：同一个槽位的几组本来就该拼成一张；
+    // 同一组内按画框顺序，组与组之间按组号顺序 —— 和旧版一致。
+    const bySlot = new Map<string, CropBox[]>()
+    for (const box of [...cropBoxes.value].sort((a, b) => a.group - b.group)) {
+      const slot = groupSlot(box.group)
+      const list = bySlot.get(slot) ?? []
+      list.push(box)
+      bySlot.set(slot, list)
+    }
+    const done: string[] = []
+    for (const [slot, boxes] of bySlot) {
+      const rects = boxes.map((box) => {
+        const source = slots.value.find((item) => item.slot === box.srcSlot)
+        return {
+          source: source?.path ?? '',
+          rotation: source?.rotation ?? 0,
+          x: box.x,
+          y: box.y,
+          w: box.w,
+          h: box.h
+        }
+      })
+      const name = await cropRectsToSlot(props.code, slot, rects)
+      done.push(`${slot} ← ${name}（${boxes.length} 块）`)
+    }
+    toastOk(`裁剪完成：${done.join(' · ')}`)
+    cropOn.value = false
+    cropBoxes.value = []
+    cropGroups.value = []
     await reload()
     emit('changed')
   } catch (err) {
-    toastError(err, '裁剪失败')
+    toastError(err, '裁剪挂图失败')
+  } finally {
+    cropBusy.value = false
   }
+}
+
+/** 把某张图切到右栏来接着框（旁边写着那张图上已有几块）。 */
+function switchCropSource(slot: string) {
+  rightSlot.value = slot
+  activePane.value = 1
 }
 
 async function detach(slot: SlotInfo) {
@@ -232,6 +435,10 @@ onMounted(() => void reload())
 watch(
   () => props.code,
   async () => {
+    // 换了一条编号：裁剪框是上一件的，留着只会挂错地方
+    cropOn.value = false
+    cropBoxes.value = []
+    cropGroups.value = []
     await reload()
     await nextTick()
   }
@@ -240,20 +447,90 @@ onBeforeUnmount(() => {
   pending.value = null
 })
 
-defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
+defineExpose({ pasteToActive, undo, toggleCrop, paths: () => allPaths.value })
 </script>
 
 <template>
   <div class="slots">
     <div class="head">
-      <span class="hint">图片 {{ filled }} / {{ slots.length }}</span>
+      <span class="hint nowrap">图片 {{ filled }} / {{ slots.length }}</span>
       <span class="sep" />
-      <span class="hint">H/V 参考线 · C 清除 · R 旋转 · +/- 缩放 · 0 适应窗口</span>
-      <span class="fill" />
+      <!-- 旧版的图片工具条：裁剪 / PDF 取图 / 交换 / 刷新 都在这一排 -->
+      <el-button size="small" :type="cropOn ? 'primary' : 'default'" @click="toggleCrop">
+        {{ cropOn ? '退出裁剪' : '框选裁剪' }}
+      </el-button>
+      <el-button size="small" @click="emit('pdf')">PDF 取图…</el-button>
       <el-button size="small" :icon="Switch" title="技术条件和规格挂反了时对调" @click="swap">
-        交换 技术条件 ↔ 规格
+        交换
       </el-button>
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      <span class="fill" />
+      <span class="hint nowrap" title="H/V 加参考线 · C 清除参考线 · R 旋转 · +/- 缩放 · 0 适应窗口">
+        H/V 参考线 · C 清除 · R 旋转 · +/- 缩放 · 0 适应窗口
+      </span>
+    </div>
+
+    <!-- 裁剪条：旧版放在工具栏下面（弹窗会挡住要框的区域，所以不做弹窗） -->
+    <div v-if="cropOn" class="crop-bar">
+      <div class="crop-row">
+        <span class="crop-hint">
+          左键拖出区域（可拖多块）· 点框左上角组号换组 · 同一槽位的多块会上下拼成一张
+        </span>
+        <span class="fill" />
+        <span class="crop-count">已框 {{ cropBoxes.length }} 块</span>
+        <el-button size="small" @click="newCropGroup">＋ 新组</el-button>
+        <el-button size="small" :disabled="cropBoxes.length === 0" @click="undoCropBox">
+          撤回一块
+        </el-button>
+        <el-button size="small" :disabled="cropBoxes.length === 0" @click="clearCropBoxes">
+          清空
+        </el-button>
+        <el-button
+          size="small"
+          type="primary"
+          :loading="cropBusy"
+          :disabled="cropBoxes.length === 0"
+          @click="applyCrops"
+        >
+          生成并挂图
+        </el-button>
+        <el-button size="small" text @click="toggleCrop">退出裁剪</el-button>
+      </div>
+      <div class="crop-row">
+        <span class="crop-sub">组</span>
+        <div
+          v-for="group in cropGroups"
+          :key="group.id"
+          class="group-chip"
+          :class="{ on: group.id === activeGroup }"
+          :style="{ borderColor: group.id === activeGroup ? colorOf(group.slot) : undefined }"
+          @click="focusCropGroup(group.id)"
+        >
+          <i class="group-dot" :style="{ background: colorOf(group.slot) }" />
+          <span class="group-name">组 {{ group.id }}</span>
+          <span class="group-count">{{ boxesOf(group.id) }} 块</span>
+          <el-select
+            :model-value="group.slot"
+            size="small"
+            class="group-slot"
+            @update:model-value="(value: string) => setCropGroupSlot(group.id, value)"
+            @click.stop
+          >
+            <el-option v-for="name in SLOT_NAMES" :key="name" :label="name" :value="name" />
+          </el-select>
+        </div>
+        <span class="fill" />
+        <span class="crop-sub">哪张图</span>
+        <el-button
+          v-for="name in ['技术条件', '规格']"
+          :key="name"
+          size="small"
+          :type="activePane === 1 && rightSlot === name ? 'primary' : 'default'"
+          @click="switchCropSource(name)"
+        >
+          {{ name }}<span v-if="boxesFrom(name)"> {{ boxesFrom(name) }}</span>
+        </el-button>
+      </div>
     </div>
 
     <div class="grid">
@@ -279,8 +556,12 @@ defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
           :src="leftSlot?.path ?? null"
           :rotation="leftSlot?.rotation ?? 0"
           :title="leftSlot?.note ? `标准件 · ${leftSlot.note}` : '标准件'"
+          :crop-mode="cropOn"
+          :crop-marks="marksFor('标准件')"
           @rotate="leftSlot && rotate(leftSlot, $event)"
-          @crop="leftSlot && crop(leftSlot, $event)"
+          @crop="addCropRect('标准件', $event)"
+          @crop-badge="cycleCropBox"
+          @toggle-crop="toggleCrop"
           @preview="previewSlot(leftSlot)"
           @status="app.setStatus($event, 'ok')"
           @error="app.setStatus($event, 'error')"
@@ -346,8 +627,12 @@ defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
           :src="rightSlotInfo?.path ?? null"
           :rotation="rightSlotInfo?.rotation ?? 0"
           :title="rightSlotInfo?.note ? `${rightSlotInfo.slot} · ${rightSlotInfo.note}` : rightSlot"
+          :crop-mode="cropOn"
+          :crop-marks="marksFor(rightSlot)"
           @rotate="rightSlotInfo && rotate(rightSlotInfo, $event)"
-          @crop="rightSlotInfo && crop(rightSlotInfo, $event)"
+          @crop="addCropRect(rightSlot, $event)"
+          @crop-badge="cycleCropBox"
+          @toggle-crop="toggleCrop"
           @preview="previewSlot(rightSlotInfo)"
           @status="app.setStatus($event, 'ok')"
           @error="app.setStatus($event, 'error')"
@@ -423,6 +708,18 @@ defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
   padding: 4px 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
+  /* 右栏可能被拖得很窄：这一排不折行，放不下的提示直接裁掉（按钮不能被挤成两行） */
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.head .nowrap {
+  white-space: nowrap;
+  flex: none;
+}
+
+.head :deep(.el-button) {
+  flex: none;
 }
 
 .grid {
@@ -430,7 +727,79 @@ defineExpose({ pasteToActive, undo, paths: () => allPaths.value })
   display: flex;
   min-height: 0;
 }
+/* 裁剪条 */
+.crop-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 8px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+}
 
+.crop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.crop-hint,
+.crop-sub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.crop-count {
+  font-size: 11px;
+  color: var(--accent-deep);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.group-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.group-chip.on {
+  background: var(--accent-soft);
+}
+
+.group-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.group-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.group-count {
+  color: var(--hint-text);
+}
+
+.group-slot {
+  width: 88px;
+}
+
+.group-slot :deep(.el-select__wrapper) {
+  min-height: 20px;
+  padding: 0 6px;
+}
 .cell {
   flex: 1;
   min-width: 0;

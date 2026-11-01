@@ -150,7 +150,7 @@ export const pageTitles = () => call<[string, string][]>('page_titles')
 export const getPage = (name: string) => call<PagePayload>('get_page', { name })
 
 export const createPage = (name: string, template_name: string, icon?: string, note?: string) =>
-  call<PageMeta>('create_page', { name, template_name, icon: icon ?? null, note: note ?? null })
+  call<PageMeta>('create_page', { name, templateName: template_name, icon: icon ?? null, note: note ?? null })
 
 export const createToolPage = (payload: {
   name: string
@@ -166,7 +166,7 @@ export const createToolPage = (payload: {
   })
 
 export const renamePage = (old_name: string, new_name: string) =>
-  call<string>('rename_page', { old_name, new_name })
+  call<string>('rename_page', { oldName: old_name, newName: new_name })
 export const deletePage = (name: string) => call<string>('delete_page', { name })
 export const savePageMeta = (name: string, title?: string, icon?: string, note?: string) =>
   call<PageMeta>('save_page_meta', {
@@ -178,11 +178,11 @@ export const savePageMeta = (name: string, title?: string, icon?: string, note?:
 
 export const newEntry = (title?: string) => call<Entry>('new_entry', { title: title ?? null })
 export const saveEntry = (page_name: string, entry: Entry) =>
-  call<PagePayload>('save_entry', { page_name, entry })
+  call<PagePayload>('save_entry', { pageName: page_name, entry })
 export const removeEntry = (page_name: string, entry_id: string) =>
-  call<PagePayload>('remove_entry', { page_name, entry_id })
+  call<PagePayload>('remove_entry', { pageName: page_name, entryId: entry_id })
 export const moveEntry = (page_name: string, entry_id: string, delta: number) =>
-  call<PagePayload>('move_entry', { page_name, entry_id, delta })
+  call<PagePayload>('move_entry', { pageName: page_name, entryId: entry_id, delta })
 
 export const listTemplates = () => call<TemplateMeta[]>('list_templates')
 export const getTemplate = (name: string) => call<Template>('get_template', { name })
@@ -190,24 +190,24 @@ export const saveTemplate = (template: Template) => call<string>('save_template'
 export const newTemplate = (name: string, starter?: string) =>
   call<Template>('new_template', { name, starter: starter ?? null })
 export const renameTemplate = (old_name: string, new_name: string) =>
-  call<string>('rename_template', { old_name, new_name })
+  call<string>('rename_template', { oldName: old_name, newName: new_name })
 export const deleteTemplate = (name: string) => call<string>('delete_template', { name })
 export const validateTemplate = (template: Template) => call<Problem[]>('validate_template', { template })
 export const pagesUsingTemplate = (name: string) => call<string[]>('pages_using_template', { name })
 
 export const exportPageMarkdown = (page_name: string) =>
-  call<string>('export_page_markdown', { page_name })
-export const exportPageJson = (page_name: string) => call<string>('export_page_json', { page_name })
+  call<string>('export_page_markdown', { pageName: page_name })
+export const exportPageJson = (page_name: string) => call<string>('export_page_json', { pageName: page_name })
 export const exportPageMarkdownFile = (page_name: string, path: string) =>
-  call<number>('export_page_markdown_file', { page_name, path })
+  call<number>('export_page_markdown_file', { pageName: page_name, path })
 export const exportPageJsonFile = (page_name: string, path: string) =>
-  call<number>('export_page_json_file', { page_name, path })
+  call<number>('export_page_json_file', { pageName: page_name, path })
 export const exportSingleEntry = (page_name: string, entry_id: string, path: string) =>
-  call<number>('export_single_entry', { page_name, entry_id, path })
+  call<number>('export_single_entry', { pageName: page_name, entryId: entry_id, path })
 export const importPageFile = (path: string) => call<string>('import_page_file', { path })
 export const importMedia = (page_name: string, source: string) =>
-  call<string>('import_media', { page_name, source })
-export const pageMedia = (page_name: string) => call<string[]>('page_media', { page_name })
+  call<string>('import_media', { pageName: page_name, source })
+export const pageMedia = (page_name: string) => call<string[]>('page_media', { pageName: page_name })
 /** 把 media/... 相对路径解析成绝对路径（规则在 core 的 media::resolve）。 */
 export const resolveMedia = (stored: string) => call<string>('resolve_media', { stored })
 

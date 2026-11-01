@@ -116,6 +116,39 @@ fn pdf_render_and_crop_to_slot() {
     assert!(pdf::pdf_open(missing.display().to_string()).is_err());
     assert!(pdf::pdf_render(missing.display().to_string(), 0, 1.0).is_err());
 
+    // 7) 多框挂图：同一个槽位的两块拼成一张（跨页也行），另一个槽位一块
+    let other_page = if info.pages > 1 { 1 } else { 0 };
+    let batches = vec![
+        pdf::PdfSlotBatch {
+            slot: "技术条件".to_string(),
+            rects: vec![
+                pdf::PdfPageRect { page: 0, x: 0.05, y: 0.05, w: 0.5, h: 0.2 },
+                pdf::PdfPageRect { page: other_page, x: 0.05, y: 0.35, w: 0.5, h: 0.2 },
+            ],
+        },
+        pdf::PdfSlotBatch {
+            slot: "规格".to_string(),
+            rects: vec![pdf::PdfPageRect { page: 0, x: 0.5, y: 0.6, w: 0.3, h: 0.2 }],
+        },
+    ];
+    let rows = pdf::attach_rects(&state, "Q676", &info.path, Some(503), &batches)
+        .expect("多框挂图失败");
+    assert_eq!(rows.len(), 2, "两个槽位各出一行结果");
+    assert_eq!(rows[0].slot, "技术条件");
+    assert_eq!(rows[0].count, 2);
+    assert_eq!(rows[1].count, 1);
+    assert!(
+        rows[0].height > rows[1].height,
+        "两块拼起来应该比一块高：{} vs {}",
+        rows[0].height,
+        rows[1].height
+    );
+    assert!(rows[0].name.contains("技术条件") && rows[0].name.contains("裁剪"));
+    // 挂完两个槽位都应该有图
+    let after = carre_tauri_lib::commands::image::slots(&state, "Q676");
+    assert!(after.slots[1].path.is_some(), "技术条件应该挂上了");
+    assert!(after.slots[2].path.is_some(), "规格应该挂上了");
+
     let _ = std::fs::remove_dir_all(&base);
     let _ = Path::new(&source);
 }

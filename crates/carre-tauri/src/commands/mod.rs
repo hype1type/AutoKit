@@ -3,6 +3,7 @@
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
 pub mod catalog;
+pub mod catalog_edits;
 pub mod catalog_group;
 pub mod clipboard;
 pub mod image;
@@ -41,6 +42,9 @@ catalog::catalog_audit,
         catalog_group::update_catalog_entry,
         catalog_group::group_dedupe_plan,
         catalog_group::group_dedupe_apply,
+        catalog_edits::catalog_edits,
+        catalog_edits::revert_catalog_edit,
+        catalog_edits::clear_catalog_edits,
         image_history::image_history,
         image_history::image_history_stats,
         image_history::image_history_usage,
@@ -56,6 +60,7 @@ catalog::catalog_audit,
         image::read_image,
         image::thumb_image,
         image::crop_to_slot,
+        image::crop_rects_to_slot,
         image::slot_images,
         image::get_rotation,
         image::set_rotation,
@@ -127,6 +132,7 @@ catalog::catalog_audit,
         pdf::pdf_last,
         pdf::pdf_render,
         pdf::pdf_crop_to_slot,
+        pdf::pdf_attach_rects,
         pdf::pdf_set_offset,
         pdf::pdf_page_index,
         pdf::open_pdf_window,

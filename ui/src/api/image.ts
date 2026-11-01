@@ -71,7 +71,7 @@ export const attachImageFile = (
     code,
     slot,
     path,
-    file_name: fileName ?? null,
+    fileName: fileName ?? null,
     page: page ?? null,
     note: note ?? null
   })
@@ -84,8 +84,8 @@ export const attachImageData = (code: string, slot: string, dataBase64: string, 
   call<string>('attach_image_data', {
     code,
     slot,
-    data_base64: dataBase64,
-    file_name: fileName ?? null
+    dataBase64: dataBase64,
+    fileName: fileName ?? null
   })
 
 export const detachImage = (code: string, slot: string) =>
@@ -111,8 +111,26 @@ export const cropToSlot = (
     note: note ?? null
   })
 
-export const imageTrash = () => call<TrashRow[]>('image_trash')
+/** 多框裁剪里的一块：自带源图（技术条件 / 规格可能一起裁）。坐标是**转正后**的像素。 */
+export interface SourcedCropRect {
+  source: string
+  rotation: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
+/**
+ * 多框裁剪挂图：同一个槽位的几块上下拼成一张（旧版「生成并挂图」）。
+ *
+ * 文件名固定 `{编号}-{槽位}-裁剪.png`，重裁就是覆盖上一张；挂完把整组的这一槽位
+ * 指到这个编号（同组兄弟立刻读到同一张图）。
+ */
+export const cropRectsToSlot = (code: string, slot: string, rects: SourcedCropRect[]) =>
+  call<string>('crop_rects_to_slot', { code, slot, rects })
+
+export const imageTrash = () => call<TrashRow[]>('image_trash')
 export const restoreTrashedImage = (file: string) =>
   call<string>('restore_trashed_image', { file })
 

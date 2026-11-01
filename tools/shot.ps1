@@ -1,4 +1,4 @@
-﻿# Smoke-test screenshot helper for the migration.
+# Smoke-test screenshot helper for the migration.
 #
 # Why: several acceptance criteria are "manual smoke tests", but the agent
 # driving the migration cannot see the GUI. This launches the built app,
@@ -96,6 +96,26 @@ function Run-Steps($proc, [string]$steps) {
                 Start-Sleep -Milliseconds 40
                 [Win]::mouse_event(0x0010, 0, 0, 0, [IntPtr]::Zero)
                 "rightclick $($parts[1]),$($parts[2])"
+            }
+            'drag' {
+                # drag X1 Y1 X2 Y2 - left-button drag (crop rectangles, splitters)
+                $x1 = $rect.Left + [int]$parts[1] + $OffsetX
+                $y1 = $rect.Top + [int]$parts[2] + $OffsetY
+                $x2 = $rect.Left + [int]$parts[3] + $OffsetX
+                $y2 = $rect.Top + [int]$parts[4] + $OffsetY
+                [void][Win]::SetCursorPos($x1, $y1)
+                Start-Sleep -Milliseconds 80
+                [Win]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+                Start-Sleep -Milliseconds 80
+                # move in a few steps so pointermove handlers see it
+                for ($i = 1; $i -le 6; $i++) {
+                    $mx = $x1 + [int](($x2 - $x1) * $i / 6)
+                    $my = $y1 + [int](($y2 - $y1) * $i / 6)
+                    [void][Win]::SetCursorPos($mx, $my)
+                    Start-Sleep -Milliseconds 40
+                }
+                [Win]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+                "drag $($parts[1]),$($parts[2]) -> $($parts[3]),$($parts[4])"
             }
             'keys' {
                 $text = $step.Substring(5)

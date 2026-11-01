@@ -9,11 +9,33 @@ export interface PdfInfo {
   offset: number
 }
 
+/** 旧的单框裁剪用的矩形（页面比例 0~1）。 */
 export interface PageRect {
   x: number
   y: number
   w: number
   h: number
+}
+
+/** 多框挂图里的一块：哪一页 + 页面比例矩形。 */
+export interface PdfPageRect extends PageRect {
+  /** 0-based 页下标。 */
+  page: number
+}
+
+/** 一个槽位要挂的那一批框。 */
+export interface PdfSlotBatch {
+  slot: string
+  rects: PdfPageRect[]
+}
+
+/** 挂完一个槽位的结果（界面显示「哪个槽位 ← 多大（几块）」）。 */
+export interface PdfAttachRow {
+  slot: string
+  name: string
+  width: number
+  height: number
+  count: number
 }
 
 /**
@@ -27,6 +49,9 @@ export const openPdfWindow = (code: string, slot?: string) =>
 /** PDF 窗口的初始上下文（窗口刚建好时问一次：挂哪个编号、哪个槽位）。 */
 export interface PdfWindowContext {
   code: string
+  name: string
+  /** 手册上的页次（0 = 没录）。 */
+  pageNo: number
   slot: string
 }
 
@@ -40,6 +65,7 @@ export async function pdfRender(path: string, index: number, scale: number): Pro
   return await call<ArrayBuffer>('pdf_render', { path, index, scale })
 }
 
+/** 单框裁剪挂图（保留给旧调用点；多框走 [pdfAttachRects]）。 */
 export const pdfCropToSlot = (input: {
   code: string
   slot: string
@@ -57,8 +83,20 @@ export const pdfCropToSlot = (input: {
     note: input.note ?? null
   })
 
+/**
+ * 多框挂图：每个槽位把它的几块**上下拼成一张**再挂（旧版「生成并挂图」）。
+ *
+ * 同一页只渲染一次；文件名固定 `{编号}-{槽位}-裁剪.png`，重裁就是覆盖上一张。
+ */
+export const pdfAttachRects = (
+  code: string,
+  path: string,
+  pageNo: number | null,
+  batches: PdfSlotBatch[]
+) => call<PdfAttachRow[]>('pdf_attach_rects', { code, path, pageNo, batches })
+
 export const pdfSetOffset = (path: string, offset: number) =>
   call<number>('pdf_set_offset', { path, offset })
 
 export const pdfPageIndex = (pageNo: number, offset: number, pages: number) =>
-  call<number | null>('pdf_page_index', { page_no: pageNo, offset, pages })
+  call<number | null>('pdf_page_index', { pageNo, offset, pages })

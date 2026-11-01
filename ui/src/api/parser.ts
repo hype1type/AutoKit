@@ -93,8 +93,8 @@ export const saveParserConfig = (input: {
   call<string[]>('save_parser_config', {
     order: input.order,
     checked: input.checked,
-    enable_dup_check: input.enableDupCheck,
-    auto_add_history: input.autoAddHistory
+    enableDupCheck: input.enableDupCheck,
+    autoAddHistory: input.autoAddHistory
   })
 
 export const parserHistory = () => call<HistoryRow[]>('parser_history')

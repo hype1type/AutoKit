@@ -15,11 +15,13 @@
 
 #![deny(clippy::too_many_lines, clippy::too_many_arguments)]
 
+pub mod catalog_edits;
 pub mod clipboard;
 pub mod commands;
 pub mod error;
 pub mod logging;
 pub mod state;
+pub mod stitch;
 pub mod xlsx;
 
 use tauri::Manager;

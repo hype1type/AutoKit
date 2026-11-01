@@ -171,5 +171,46 @@ fn image_pipeline_round_trip() {
         "1×1 的框太小，应该拒绝"
     );
 
+    // 8) 多框裁剪：同一个槽位的几块上下拼成一张（旧版「生成并挂图」）
+    let rects = vec![
+        api::SourcedCropRect {
+            source: key.clone(),
+            rotation: 0,
+            x: 0.0,
+            y: 0.0,
+            w: 20.0,
+            h: 10.0,
+        },
+        api::SourcedCropRect {
+            source: key.clone(),
+            rotation: 0,
+            x: 0.0,
+            y: 12.0,
+            w: 20.0,
+            h: 8.0,
+        },
+        // 同一槽位的第三块故意窄一点：拼接后宽度按最宽的走，窄的居中
+        api::SourcedCropRect {
+            source: key.clone(),
+            rotation: 0,
+            x: 0.0,
+            y: 20.0,
+            w: 10.0,
+            h: 6.0,
+        },
+    ];
+    let stitched = api::crop_rects(&state, "Q676", "技术条件", &rects).expect("多框裁剪失败");
+    assert!(
+        stitched.contains("技术条件") && stitched.contains("裁剪"),
+        "多框裁剪的文件名应该固定成 xxx-技术条件-裁剪.png：{stitched}"
+    );
+    let stitched_path = api::slots(&state, "Q676").slots[1]
+        .path
+        .clone()
+        .expect("技术条件槽位应该有图");
+    let merged = raw(api::read_image(stitched_path).unwrap());
+    // 20 宽、10+6+8 高 + 两道 6px 白缝 = 36
+    assert_eq!(png_size(&merged), (20, 36), "几块应该上下拼成一张");
+
     let _ = std::fs::remove_dir_all(&base);
 }

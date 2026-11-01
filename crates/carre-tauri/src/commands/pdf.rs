@@ -37,11 +37,14 @@ struct PdfCodeEvent {
     slot: Option<String>,
 }
 
-/// PDF 取图窗口的初始上下文（编号 + 槽位）。
+/// PDF 取图窗口的初始上下文（编号 + 名称 + 页次 + 槽位）。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfWindowContext {
     pub code: String,
+    pub name: String,
+    /// 手册上的页次（0 = 没录）。
+    pub page_no: i64,
     pub slot: String,
 }
 
@@ -65,7 +68,13 @@ fn pdf_window_size<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
 #[tauri::command]
 pub fn pdf_window_context(state: State<'_, AppState>) -> PdfWindowContext {
     let (code, slot) = state.pdf_context();
-    PdfWindowContext { code, slot }
+    let entry = state.catalog().get(&code).cloned();
+    PdfWindowContext {
+        name: entry.as_ref().map(|e| e.name.clone()).unwrap_or_default(),
+        page_no: entry.as_ref().map(|e| e.page).unwrap_or(0),
+        code,
+        slot,
+    }
 }
 
 /// 打开 PDF 取图**独立窗口**（旧版 pdf_window 也是一个单独窗口，不是工具页）。
@@ -296,12 +305,170 @@ pub fn pdf_page_index(page_no: i64, offset: i64, pages: usize) -> Option<usize> 
     carre_core::pdf::index_of_page(page_no, offset, pages)
 }
 
+/// PDF 里框出来的一块：坐标是**页面比例**（0~1，左上原点）+ 它属于哪一页。
+///
+/// 用比例而不是像素：屏幕上按什么缩放看都不影响裁剪结果，后端按 2.6 倍重渲染
+/// 再裁，出来的图比屏幕上更清晰（旧版 pdf_window 也一样）。
+#[derive(Deserialize)]
+pub struct PdfPageRect {
+    /// 0-based 页下标。
+    pub page: usize,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// 一个槽位要挂的那一批框。
+#[derive(Deserialize)]
+pub struct PdfSlotBatch {
+    pub slot: String,
+    pub rects: Vec<PdfPageRect>,
+}
+
+/// 一次挂图的结果：一行一句话，给界面显示「哪个槽位 ← 多大（几块）」。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfAttachRow {
+    pub slot: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub count: usize,
+}
+
+/// 多框挂图：每个槽位把它的几块**上下拼成一张**再挂上去（旧版 pdf_window 的
+/// 「生成并挂图」）。同一页只渲染一次，几块共用。
+#[tauri::command]
+pub fn pdf_attach_rects(
+    state: State<'_, AppState>,
+    code: String,
+    path: String,
+    page_no: Option<i64>,
+    batches: Vec<PdfSlotBatch>,
+) -> CmdResult<Vec<PdfAttachRow>> {
+    attach_rects(&state, &code, &path, page_no, &batches)
+}
+
+/// [`pdf_attach_rects`] 的实现（测试直接调这个，不用起 Tauri 应用）。
+pub fn attach_rects(
+    state: &AppState,
+    code: &str,
+    path: &str,
+    page_no: Option<i64>,
+    batches: &[PdfSlotBatch],
+) -> CmdResult<Vec<PdfAttachRow>> {
+    let code = carre_core::normalize_code(code);
+    if code.is_empty() {
+        return Err(invalid("编号不能为空"));
+    }
+    let doc = PdfDoc::open(path)?;
+    let page = page_no.filter(|value| *value > 0);
+
+    // 同一页只渲染一次：一页扫描件 2.6 倍下可能是 5000×8800
+    let mut rasters: std::collections::BTreeMap<usize, ::image::RgbaImage> =
+        std::collections::BTreeMap::new();
+    let mut out: Vec<PdfAttachRow> = Vec::new();
+
+    for batch in batches {
+        if batch.rects.is_empty() {
+            continue;
+        }
+        if !specs::IMAGE_SLOTS.contains(&batch.slot.as_str()) {
+            return Err(invalid(&format!("未知的图片槽位：{}", batch.slot)));
+        }
+        let mut pieces = Vec::with_capacity(batch.rects.len());
+        for rect in &batch.rects {
+            if let std::collections::btree_map::Entry::Vacant(entry) = rasters.entry(rect.page) {
+                let rendered = doc.render(rect.page, CROP_SCALE)?;
+                entry.insert(rendered.image);
+            }
+            let raster = &rasters[&rect.page];
+            let (iw, ih) = (raster.width() as f64, raster.height() as f64);
+            // 比例夹在 0~1：鼠标拖到画面外时不能信前端给的数
+            let fx = rect.x.clamp(0.0, 1.0);
+            let fy = rect.y.clamp(0.0, 1.0);
+            let fw = rect.w.clamp(0.0, 1.0 - fx);
+            let fh = rect.h.clamp(0.0, 1.0 - fy);
+            let x = (fx * iw) as f32;
+            let y = (fy * ih) as f32;
+            let w = (fw * iw) as f32;
+            let h = (fh * ih) as f32;
+            if w < 6.0 || h < 6.0 {
+                return Err(invalid("框选区域太小（至少 6×6 像素）"));
+            }
+            pieces.push(crate::stitch::piece(raster, x, y, w, h));
+        }
+        let merged = crate::stitch::stitch(pieces);
+        let (width, height) = merged.dimensions();
+
+        let temp = std::env::temp_dir().join(format!(
+            "carre-pdfcrop-{}-{}-{}.png",
+            std::process::id(),
+            code,
+            chrono::Local::now().format("%H%M%S%3f")
+        ));
+        merged
+            .save_with_format(&temp, ::image::ImageFormat::Png)
+            .map_err(|e| context("写裁剪结果失败", e))?;
+
+        let mut pages: Vec<usize> = batch.rects.iter().map(|rect| rect.page + 1).collect();
+        pages.sort_unstable();
+        pages.dedup();
+        let note = format!(
+            "PDF 裁剪（{} 块 · P{}）",
+            batch.rects.len(),
+            pages
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+                .join("/")
+        );
+        // 文件名固定：重裁同一槽位就是覆盖上一张（和目录页的多框裁剪一致）
+        let name = format!("{code}-{}-裁剪.png", batch.slot);
+        let pending = crate::commands::image_history::begin(&code, &batch.slot);
+        let result = specs::attach_image(
+            &code,
+            &batch.slot,
+            &temp,
+            Some(&name),
+            page,
+            Some(&note),
+            None,
+        );
+        let _ = std::fs::remove_file(&temp);
+        crate::commands::image_history::end(&code, &batch.slot, "PDF 裁剪", &note, pending);
+        let attached = result?;
+        crate::log_info!(
+            "PDF 多框挂图：{code} · {} ← {}×{}（{} 块）",
+            batch.slot,
+            width,
+            height,
+            batch.rects.len()
+        );
+        // 整组共用这一份：同组兄弟马上读到同一张图
+        let mut catalog = (*state.catalog()).clone();
+        catalog.set_group_share(&code, &batch.slot);
+        if let Err(err) = catalog.save_groups() {
+            crate::log_warn!("组共用来源没写进 page_groups.json：{err}");
+        }
+        out.push(PdfAttachRow {
+            slot: batch.slot.clone(),
+            name: attached.name,
+            width,
+            height,
+            count: batch.rects.len(),
+        });
+    }
+
+    state.reload_specs();
+    state.reload_catalog();
+    Ok(out)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-
 
     #[test]
     fn bad_pdf_path_is_an_error() {
@@ -309,7 +476,8 @@ mod tests {
     }
 
     #[test]
-    fn page_index_maps_print_numbers() {        // 印刷页 24、偏移 0、共 500 页 → 下标 23
+    fn page_index_maps_print_numbers() {
+        // 印刷页 24、偏移 0、共 500 页 → 下标 23
         assert_eq!(pdf_page_index(24, 0, 500), Some(23));
         // 页码 0 或超范围 → 没有对应页
         assert_eq!(pdf_page_index(0, 0, 500), None);

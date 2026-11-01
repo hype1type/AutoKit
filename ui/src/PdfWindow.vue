@@ -2,18 +2,14 @@
 /**
  * PDF 取图**独立窗口**的根组件（旧版 pdf_window 同样是一个单独窗口）。
  *
- * 由目录页的「PDF 取图…」打开：后端建窗口前把「编号 + 槽位」放在应用状态里，
- * 这里挂载后调 `pdf_window_context` 取回来（URL 上不带参数，见 main.ts 的说明）。
- * 窗口里没有侧栏、没有工具页切换，只有取图需要的东西。
+ * 这里只管窗口自己的事：跟主窗口对齐深浅主题。编号 / 名称 / 页次、PDF 的
+ * 打开与裁剪框全在 `PdfCropPane` 里 —— 面板自己问 `pdf_window_context`
+ * 并监听 `carre:pdf-code`，这样它在别的宿主里也能直接用，不必依赖这一层。
  */
-import { onMounted, ref } from 'vue'
+import { onMounted } from 'vue'
 
 import PdfCropPane from './components/pdf/PdfCropPane.vue'
-import { pdfWindowContext } from './api/pdf'
 import { uiState } from './api/settings'
-
-const code = ref('')
-const slot = ref('')
 
 onMounted(async () => {
   // 跟主窗口一个主题（旧版的窗口也是跟着主题走）
@@ -24,20 +20,12 @@ onMounted(async () => {
   } catch {
     /* 读不到主题就用默认亮色 */
   }
-  try {
-    const context = await pdfWindowContext()
-    code.value = context.code
-    slot.value = context.slot
-    document.title = context.code ? `PDF 取图 · ${context.code}` : 'PDF 取图'
-  } catch {
-    /* 取不到上下文就等用户自己填编号 */
-  }
 })
 </script>
 
 <template>
   <div class="window">
-    <PdfCropPane :code="code" :slot="slot" />
+    <PdfCropPane />
   </div>
 </template>
 

@@ -26,11 +26,37 @@ const props = defineProps<{
   title: string
   /** 是否显示放大镜（小图不用）。 */
   magnifier?: boolean
+  /**
+   * 是否处于裁剪模式（由父组件拥有的「裁剪会话」，旧版 `CatalogState::crop`）。
+   *
+   * 裁剪模式是**跨栏**的（技术条件和规格可以一起裁），所以模式开关放父组件，
+   * 这里只负责「拖一块出来，把框交给父组件」。
+   */
+  cropMode?: boolean
+  /** 已经提交的裁剪框（**转正后**的像素坐标），画在图上，带组号徽章。 */
+  cropMarks?: CropMark[]
 }>()
+
+/** 一个已提交的裁剪框（画在图上的标记）。 */
+export interface CropMark {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** 边框颜色（按目标槽位区分）。 */
+  color: string
+  /** 徽章上的字（组号）。 */
+  label: string
+}
 
 const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
+  /** 框完一块：矩形用**转正后**的像素坐标（后端也按转正后的图裁）。 */
   (e: 'crop', rect: { x: number; y: number; w: number; h: number }): void
+  /** 点框左上角的组号徽章：把这块轮到下一组。 */
+  (e: 'crop-badge', index: number): void
+  /** HUD 上的裁剪按钮：进出裁剪模式。 */
+  (e: 'toggle-crop'): void
   (e: 'preview'): void
   (e: 'status', message: string): void
   (e: 'error', message: string): void
@@ -58,7 +84,7 @@ const rot = ref(props.rotation || 0)
 const loading = ref(false)
 const error = ref('')
 
-const cropMode = ref(false)
+const cropMode = computed(() => props.cropMode === true)
 /** 参考线（旧版 H 加横线 / V 加竖线 / C 清）：画在鼠标位置，用来比尺寸。 */
 const guideH = ref<number | null>(null)
 const guideV = ref<number | null>(null)
@@ -172,8 +198,76 @@ function draw() {
   ctx.restore()
 
   drawGuides()
+  drawMarks()
   drawCropSelection()
   if (props.magnifier !== false) drawMagnifier()
+}
+
+/** 屏幕坐标 → **转正后**位图的像素坐标（裁剪框按这个坐标交给后端）。 */
+function screenToRotatedPx(sx: number, sy: number) {
+  const { w, h } = rotatedSize()
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  return {
+    x: (sx - cx) / scale.value + w / 2,
+    y: (sy - cy) / scale.value + h / 2
+  }
+}
+
+/** 转正后位图的第 (x,y) 个像素 → 画布上的屏幕坐标。 */
+function rotatedToScreen(x: number, y: number) {
+  const { w, h } = rotatedSize()
+  const cx = cw.value / 2 + tx.value
+  const cy = ch.value / 2 + ty.value
+  return {
+    x: cx + (x - w / 2) * scale.value,
+    y: cy + (y - h / 2) * scale.value
+  }
+}
+
+/** 徽章（组号）在屏幕上的矩形：点它就是「换组」。 */
+let badgeBoxes: { index: number; x: number; y: number; w: number; h: number }[] = []
+
+/** 已经提交的裁剪框：半透明填充 + 虚线边框 + 左上角组号徽章。 */
+function drawMarks() {
+  if (!ctx) return
+  badgeBoxes = []
+  const marks = props.cropMarks ?? []
+  if (marks.length === 0) return
+  ctx.save()
+  marks.forEach((mark, index) => {
+    const at = rotatedToScreen(mark.x, mark.y)
+    const w = mark.w * scale.value
+    const h = mark.h * scale.value
+    if (w < 1 || h < 1) return
+    ctx!.fillStyle = `${mark.color}22`
+    ctx!.fillRect(at.x, at.y, w, h)
+    ctx!.strokeStyle = mark.color
+    ctx!.lineWidth = 1
+    ctx!.setLineDash([5, 3])
+    ctx!.strokeRect(at.x + 0.5, at.y + 0.5, w, h)
+    ctx!.setLineDash([])
+
+    // 组号徽章：宽高按字数算，够放「12」这种两位组号
+    const text = mark.label
+    ctx!.font = 'bold 10px var(--font-mono, monospace)'
+    const bw = Math.max(16, ctx!.measureText(text).width + 8)
+    ctx!.fillStyle = mark.color
+    ctx!.fillRect(at.x, at.y, bw, 14)
+    ctx!.fillStyle = '#ffffff'
+    ctx!.textBaseline = 'middle'
+    ctx!.fillText(text, at.x + 4, at.y + 7.5)
+    badgeBoxes.push({ index, x: at.x, y: at.y, w: bw, h: 14 })
+  })
+  ctx.restore()
+}
+
+/** 点到了哪个组号徽章（没点到就是 -1）。 */
+function badgeAt(x: number, y: number): number {
+  const hit = badgeBoxes.find(
+    (box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h
+  )
+  return hit ? hit.index : -1
 }
 
 /** 参考线：横线跟着水平参考走、竖线跟着竖直参考走。 */
@@ -321,6 +415,13 @@ function onPointerDown(event: PointerEvent) {
   if (!bitmap) return
   const p = localPoint(event)
   if (event.button === 0 && cropMode.value) {
+    // 点在组号徽章上 = 换组，不另起一个框
+    const badge = badgeAt(p.x, p.y)
+    if (badge >= 0) {
+      emit('crop-badge', badge)
+      schedule()
+      return
+    }
     selecting.value = true
     selStart.value = p
     selEnd.value = p
@@ -354,17 +455,19 @@ function onPointerUp(event: PointerEvent) {
   if (selecting.value) {
     selecting.value = false
     const rect = selRect.value
+    // 框完立刻把「正在框」的选区清掉：框已经交给父组件记成一块了，
+    // 再留一圈虚线会让人以为还没框完（以前就是这个毛病）。
+    selStart.value = null
+    selEnd.value = null
     if (rect && rect.w >= 4 && rect.h >= 4) {
-      const a = screenToSource(rect.x, rect.y)
-      const b = screenToSource(rect.x + rect.w, rect.y + rect.h)
-      // 显示坐标系里的矩形 → 源图坐标（按同一旋转角反算，后端再转回去裁）
-      const box = {
+      const a = screenToRotatedPx(rect.x, rect.y)
+      const b = screenToRotatedPx(rect.x + rect.w, rect.y + rect.h)
+      emit('crop', {
         x: Math.min(a.x, b.x),
         y: Math.min(a.y, b.y),
         w: Math.abs(b.x - a.x),
         h: Math.abs(b.y - a.y)
-      }
-      emit('crop', box)
+      })
     }
   }
   schedule()
@@ -404,13 +507,6 @@ function clearGuides() {
 /** 缩放（+ / -）。 */
 function zoomBy(delta: number) {
   zoomAt(delta > 0 ? 1.25 : 1 / 1.25, cw.value / 2, ch.value / 2)
-}
-
-function toggleCrop() {
-  cropMode.value = !cropMode.value
-  selStart.value = null
-  selEnd.value = null
-  schedule()
 }
 
 function resetSelection() {
@@ -460,7 +556,7 @@ watch(
   }
 )
 
-defineExpose({ fit, actualSize, toggleCrop, resetSelection, addGuide, clearGuides, zoomBy, rotateBy })
+defineExpose({ fit, actualSize, resetSelection, addGuide, clearGuides, zoomBy, rotateBy })
 </script>
 
 <template>
@@ -497,9 +593,9 @@ defineExpose({ fit, actualSize, toggleCrop, resetSelection, addGuide, clearGuide
       <button
         class="hbtn"
         :class="{ on: cropMode }"
-        title="框选裁剪（拖出方框后松手即裁剪并挂图）"
+        title="框选裁剪：进裁剪模式后拖几块，再「生成并挂图」"
         :disabled="!hasImage"
-        @click="toggleCrop()"
+        @click="emit('toggle-crop')"
       >
         ⛶
       </button>
