@@ -30,6 +30,14 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     ]
   },
   {
+    title: '搜索语法（所有搜索框都一样）',
+    rows: [
+      { keys: '空格', what: '且：两个词都出现才算命中（Q1 螺柱）' },
+      { keys: '中文逗号 ，', what: '或：任意一组命中就算（Q120，Q121）' },
+      { keys: '混着用', what: '（Q1 且螺柱）或（Q2 且螺钉）→ Q1 螺柱，Q2 螺钉' }
+    ]
+  },
+  {
     title: '标准件解析',
     rows: [
       { keys: 'Ctrl + Enter', what: '解析输入栏里的编号' },

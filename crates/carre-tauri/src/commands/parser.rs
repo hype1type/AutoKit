@@ -413,7 +413,8 @@ fn matches_filter(record: &Record, filter: &str) -> bool {
     }
 }
 
-fn matches_search(record: &Record, keyword: &str) -> bool {
+/// 结果里搜：空格 = 且，中文逗号 = 或（见 [`crate::query`]）。
+fn matches_search(record: &Record, keyword: &str, query: &crate::query::Query) -> bool {
     if keyword.is_empty() {
         return true;
     }
@@ -422,17 +423,19 @@ fn matches_search(record: &Record, keyword: &str) -> bool {
         haystack.push(' ');
         haystack.push_str(value);
     }
-    haystack.to_uppercase().contains(&keyword.to_uppercase())
+    query.matches(&haystack)
 }
 
 /// 这一批里被筛出来的记录下标。
 fn visible_indices(state: &AppState, filter: &str, keyword: &str) -> Vec<usize> {
     let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
+    // 解析一次，整批判定共用（几百条记录一次搜索，别每条都重新切词）
+    let query = crate::query::parse(keyword);
     parser
         .records
         .iter()
         .enumerate()
-        .filter(|(_, record)| matches_filter(record, filter) && matches_search(record, keyword))
+        .filter(|(_, record)| matches_filter(record, filter) && matches_search(record, keyword, &query))
         .map(|(index, _)| index)
         .collect()
 }

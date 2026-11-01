@@ -33,19 +33,6 @@ pub struct FindHit {
     pub line: String,
 }
 
-fn tokens(needle: &str) -> Vec<String> {
-    needle
-        .split_whitespace()
-        .map(|t| t.to_lowercase())
-        .filter(|t| !t.is_empty())
-        .collect()
-}
-
-fn matches_all(haystack: &str, tokens: &[String]) -> bool {
-    let hay = haystack.to_lowercase();
-    tokens.iter().all(|token| hay.contains(token.as_str()))
-}
-
 /// 一页里的全部可搜文本（标题 + 块值 + 表头与单元格）。
 fn page_texts(page: &page::Page) -> Vec<(String, String, String)> {
     // (entry_id, title, 拼好的全文)
@@ -96,45 +83,62 @@ fn value_text(value: &serde_json::Value) -> String {
 }
 
 /// 全库搜索（目录 + 规格 + 数据页）。
+///
+/// 语法见 [`crate::query`]：**空格 = 且，中文逗号 = 或**。每个「或组」交给 core 的
+/// `Index::query`（它按空格做 AND），再按顺序合并去重；数据页那段是自己扫的，
+/// 直接用 [`Query::matches`] 判断。
 #[tauri::command]
 pub fn find_all(state: State<'_, AppState>, keyword: String, limit: Option<usize>) -> Vec<FindHit> {
     find(&state, &keyword, limit.unwrap_or(120))
 }
 
 pub fn find(state: &AppState, keyword: &str, limit: usize) -> Vec<FindHit> {
-    let needle = keyword.trim();
-    if needle.is_empty() {
+    let query = crate::query::parse(keyword);
+    if query.is_empty() {
         return Vec::new();
     }
     let catalog = state.catalog();
     let book = state.specs();
     let index = Index::build(&catalog, &book);
-    let mut hits: Vec<FindHit> = index
-        .query(needle, limit)
-        .into_iter()
-        .map(|hit| match hit.target {
-            Target::Catalog(code) => FindHit {
-                kind: "catalog".to_string(),
-                page: String::new(),
-                entry: code,
-                title: hit.title,
-                field: hit.field,
-                line: hit.line,
-            },
-            Target::Page { page, entry } => FindHit {
-                kind: "page".to_string(),
-                page,
-                entry,
-                title: hit.title,
-                field: hit.field,
-                line: hit.line,
-            },
-        })
-        .collect();
+
+    let mut hits: Vec<FindHit> = Vec::new();
+    let mut seen: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
+    for terms in query.group_terms() {
+        if hits.len() >= limit {
+            break;
+        }
+        for hit in index.query(&terms, limit) {
+            let row = match hit.target {
+                Target::Catalog(code) => FindHit {
+                    kind: "catalog".to_string(),
+                    page: String::new(),
+                    entry: code,
+                    title: hit.title,
+                    field: hit.field,
+                    line: hit.line,
+                },
+                Target::Page { page, entry } => FindHit {
+                    kind: "page".to_string(),
+                    page,
+                    entry,
+                    title: hit.title,
+                    field: hit.field,
+                    line: hit.line,
+                },
+            };
+            if !seen.insert((row.kind.clone(), row.page.clone(), row.entry.clone())) {
+                continue;
+            }
+            if hits.len() >= limit {
+                break;
+            }
+            hits.push(row);
+        }
+    }
 
     // 数据页里的内容（core 的索引不含页面，旧版是在界面层扫的，这里同样）
-    let tokens = tokens(needle);
-    if !tokens.is_empty() && hits.len() < limit {
+    if hits.len() < limit {
         for meta in page::list_pages() {
             if meta.error.is_some() {
                 continue;
@@ -146,13 +150,13 @@ pub fn find(state: &AppState, keyword: &str, limit: usize) -> Vec<FindHit> {
                 if hits.len() >= limit {
                     break;
                 }
-                if !matches_all(&text, &tokens) {
+                if !query.matches(&text) {
                     continue;
                 }
-                // 命中的那一段：取第一个含关键词的行
+                // 命中的那一段：取第一行也命中的
                 let line = text
                     .lines()
-                    .find(|line| matches_all(line, &tokens))
+                    .find(|line| query.matches(line))
                     .unwrap_or_default()
                     .trim()
                     .chars()
@@ -226,5 +230,20 @@ mod tests {
             let hay = format!("{} {} {}", hit.title, hit.field, hit.line).to_lowercase();
             assert!(hay.contains("q320") || hay.contains("螺母") || !hay.is_empty());
         }
+    }
+
+    #[test]
+    fn chinese_comma_means_or() {
+        let state = AppState::new();
+        // 两个不相干的编号：或的结果里两边都要有
+        let hits = find(&state, "Q110，Q114", 40);
+        assert!(
+            hits.iter().any(|hit| hit.entry.starts_with("Q110")),
+            "应该命中 Q110"
+        );
+        assert!(
+            hits.iter().any(|hit| hit.entry.starts_with("Q114")),
+            "应该命中 Q114"
+        );
     }
 }

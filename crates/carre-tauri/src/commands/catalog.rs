@@ -164,7 +164,10 @@ pub fn catalog_categories(state: State<'_, AppState>) -> Vec<CategoryRow> {
         .collect()
 }
 
-/// 带关键字的搜索（编号 / 名称 / 标准 / 备注都算，多词 AND）。
+/// 带关键字的搜索（编号 / 名称 / 标准 / 备注都算）。
+///
+/// 语法见 [`crate::query`]：**空格 = 且，中文逗号 = 或**。每组交给 core 的
+/// `Catalog::search`（它按空格做 AND），这里负责把各组的命中按顺序合并去重。
 #[tauri::command]
 pub fn search_catalog(
     state: State<'_, AppState>,
@@ -177,11 +180,30 @@ pub fn search_catalog(
 pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<CatalogRow> {
     let catalog = state.catalog();
     let book = state.specs();
-    catalog
-        .search(keyword, limit)
-        .into_iter()
-        .map(|entry| row_of(entry, &catalog, &book))
-        .collect()
+    let query = crate::query::parse(keyword);
+    if query.is_empty() {
+        // 空关键字 = 全部（沿用 core 的语义，前端清空搜索框时会用到）
+        return catalog
+            .search("", limit)
+            .into_iter()
+            .map(|entry| row_of(entry, &catalog, &book))
+            .collect();
+    }
+    let cap = limit.unwrap_or(usize::MAX);
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out: Vec<CatalogRow> = Vec::new();
+    for terms in query.group_terms() {
+        for entry in catalog.search(&terms, limit) {
+            if out.len() >= cap {
+                return out;
+            }
+            if !seen.insert(entry.code.clone()) {
+                continue;
+            }
+            out.push(row_of(entry, &catalog, &book));
+        }
+    }
+    out
 }
 
 /// 目录详情：条目 + 规格视图 + 借用来源 + 每栏有没有文件。
@@ -444,6 +466,43 @@ mod tests {
         assert!(by_code.iter().all(|row| row.code.starts_with("Q320")));
         // 空关键字 = 全部（core 的语义），不是一个都不给
         assert_eq!(search(&state, "", None).len(), state.catalog().len());
+    }
+
+    #[test]
+    fn search_or_with_chinese_comma() {
+        let state = AppState::new();
+        // 两个不相关的编号用中文逗号连起来：两个都要出现（或）
+        let rows = search(&state, "Q110，Q114", None);
+        let codes: Vec<&str> = rows.iter().map(|row| row.code.as_str()).collect();
+        assert!(codes.contains(&"Q110"), "应该含 Q110：{codes:?}");
+        assert!(codes.contains(&"Q114"), "应该含 Q114：{codes:?}");
+        // 只有逗号里提到的两类，不会把整个目录都端出来
+        assert!(rows.len() < state.catalog().len());
+    }
+
+    #[test]
+    fn search_space_is_still_and() {
+        let state = AppState::new();
+        // Q110 是「焊接螺柱」：带上「螺柱」还能命中，带「螺钉」就不行
+        assert!(!search(&state, "Q110 螺柱", None).is_empty());
+        assert!(search(&state, "Q110 螺钉", None).is_empty());
+    }
+
+    #[test]
+    fn search_mixes_and_or() {
+        let state = AppState::new();
+        // （含 Q110 且含螺柱）或（含 Q114）
+        let rows = search(&state, "Q110 螺柱，Q114", None);
+        let codes: Vec<&str> = rows.iter().map(|row| row.code.as_str()).collect();
+        assert!(codes.contains(&"Q110"));
+        assert!(codes.contains(&"Q114"));
+        // 结果只来自这两组，不会把不相干的编号也带出来
+        assert!(
+            codes
+                .iter()
+                .all(|code| code.starts_with("Q110") || code.starts_with("Q114")),
+            "多出来的编号：{codes:?}"
+        );
     }
 
     #[test]

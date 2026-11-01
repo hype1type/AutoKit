@@ -20,6 +20,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod error;
 pub mod logging;
+pub mod query;
 pub mod state;
 pub mod stitch;
 pub mod xlsx;

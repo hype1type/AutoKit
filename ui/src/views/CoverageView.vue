@@ -13,6 +13,7 @@ import { coverageBoard, exportMissingList, type CoverageBoard } from '../api/par
 import { clearGroup, mergeGroup, splitGroup } from '../api/catalogGroup'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { matchesQuery, parseQuery } from '../ui/query'
 
 const app = useAppStore()
 const board = ref<CoverageBoard | null>(null)
@@ -22,14 +23,12 @@ const keyword = ref('')
 
 const groups = computed(() => {
   const list = board.value?.groups ?? []
-  const text = keyword.value.trim().toUpperCase()
+  // 空格 = 且，中文逗号 = 或（和目录/全库搜索同一套规则）
+  const query = parseQuery(keyword.value)
   return list.filter((group) => {
     if (onlyMissing.value && group.missing === 0) return false
-    if (!text) return true
-    return (
-      group.title.toUpperCase().includes(text) ||
-      group.codes.some((code) => code.toUpperCase().includes(text))
-    )
+    if (query.length === 0) return true
+    return matchesQuery(`${group.title} ${group.codes.join(' ')}`, query)
   })
 })
 
@@ -92,7 +91,13 @@ onMounted(() => void reload())
   <div class="view">
     <div class="toolbar">
       <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-      <el-input v-model="keyword" size="small" placeholder="按编号 / 名称筛分组" clearable class="search" />
+      <el-input
+        v-model="keyword"
+        size="small"
+        placeholder="按编号 / 名称筛分组（空格=且，中文逗号=或）"
+        clearable
+        class="search"
+      />
       <el-checkbox v-model="onlyMissing">只看有缺口的组</el-checkbox>
       <el-button :icon="Upload" @click="doExportMissing">导出缺图清单</el-button>
       <span class="fill" />

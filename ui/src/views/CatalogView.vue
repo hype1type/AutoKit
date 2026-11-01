@@ -539,7 +539,7 @@ watch(
         v-model="keyword"
         class="catalog-search"
         :prefix-icon="Search"
-        placeholder="搜编号 / 名称 / 标准 / 备注（空格分隔多个词）"
+        placeholder="搜编号 / 名称 / 标准 / 备注（空格=且，中文逗号=或）"
         clearable
       />
       <span class="sep" />

@@ -124,7 +124,7 @@ function onKeydown(event: KeyboardEvent) {
       <el-input
         ref="inputEl"
         v-model="keyword"
-        placeholder="编号 / 产品名称 / 采用标准 / 备注 / 规格明细 / 数据页内容（空格分隔多个词，全部命中才算）"
+        placeholder="编号 / 名称 / 标准 / 备注 / 规格明细 / 数据页内容（空格=且，中文逗号=或）"
         clearable
         :prefix-icon="Search"
         @keydown="onKeydown"

@@ -449,7 +449,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
             v-model="keyword"
             class="result-search"
             size="small"
-            placeholder="在结果里搜"
+            placeholder="在结果里搜（空格=且，中文逗号=或）"
             clearable
           />
           <span class="fill" />

@@ -15,6 +15,7 @@ import {
   type HistoryRow
 } from '../../api/parser'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { matchesQuery, parseQuery } from '../../ui/query'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
@@ -32,11 +33,10 @@ const keyword = ref('')
 const loading = ref(false)
 
 const shown = computed(() => {
-  const text = keyword.value.trim().toUpperCase()
-  if (!text) return rows.value
-  return rows.value.filter(
-    (row) => row.code.toUpperCase().includes(text) || row.first.includes(text)
-  )
+  // 空格 = 且，中文逗号 = 或（和目录/全库搜索同一套规则）
+  const query = parseQuery(keyword.value)
+  if (query.length === 0) return rows.value
+  return rows.value.filter((row) => matchesQuery(`${row.code} ${row.first}`, query))
 })
 
 async function reload() {
@@ -86,7 +86,13 @@ watch(visible, (open) => {
 <template>
   <el-dialog v-model="visible" title="历史库（查重依据）" width="620px" align-center append-to-body>
     <div class="bar">
-      <el-input v-model="keyword" size="small" placeholder="搜编号" clearable style="width: 200px" />
+      <el-input
+        v-model="keyword"
+        size="small"
+        placeholder="搜编号 / 名称（空格=且，中文逗号=或）"
+        clearable
+        style="width: 260px"
+      />
       <span class="hint">共 {{ rows.length }} 条</span>
       <span class="fill" />
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
