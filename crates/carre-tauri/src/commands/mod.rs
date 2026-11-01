@@ -7,6 +7,7 @@ pub mod image;
 pub mod pages;
 pub mod maintenance;
 pub mod parser;
+pub mod pdf;
 pub mod settings;
 pub mod system;
 
@@ -89,6 +90,12 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         pages::block_kinds,
         parser::import_entries,
         parser::coverage_board,
+        pdf::pdf_open,
+        pdf::pdf_last,
+        pdf::pdf_render,
+        pdf::pdf_crop_to_slot,
+        pdf::pdf_set_offset,
+        pdf::pdf_page_index,
         maintenance::list_backups,
         maintenance::make_backup,
         maintenance::restore_backup,

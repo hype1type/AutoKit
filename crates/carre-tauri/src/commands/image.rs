@@ -335,7 +335,7 @@ pub fn crop(
 
     // 默认文件名 + 「-裁剪」，跟旧版一致（Q677-规格-裁剪.png）
     let base = specs::default_image_name(code, slot, &from);
-    let name = with_suffix(&base, "-裁剪");
+    let name = crop_file_name(&base);
     let detail_note = note.map(|n| n.to_string()).unwrap_or_else(|| {
         format!("裁剪（{w}×{h} · 来自 {}）", from.display())
     });
@@ -355,12 +355,17 @@ pub fn crop(
     Ok(attached.name)
 }
 
-/// `Q677-规格.png` + `-裁剪` → `Q677-规格-裁剪.png`
-fn with_suffix(file_name: &str, suffix: &str) -> String {
-    match file_name.rsplit_once('.') {
-        Some((stem, ext)) => format!("{stem}{suffix}.{ext}"),
-        None => format!("{file_name}{suffix}"),
-    }
+/// 裁剪结果的文件名：`Q677-规格.jpg` → `Q677-规格-裁剪.png`。
+///
+/// 扩展名**必须**改成 png：裁剪结果是 PNG 编码的字节，名字要是还留着 `.jpg`，
+/// 浏览器和别的看图软件就会当作损坏的 jpeg（core 的 imaging 文档里专门写过
+/// 这个坑：「把文件存成它真正的格式」）。
+pub fn crop_file_name(file_name: &str) -> String {
+    let stem = match file_name.rsplit_once('.') {
+        Some((stem, _ext)) => stem,
+        None => file_name,
+    };
+    format!("{stem}-裁剪.png")
 }
 
 /// 缩略图字节（列表里一眼看出是哪张图）。core 的 `thumb` 会缓存到磁盘。
@@ -462,9 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn crop_suffix_keeps_the_extension() {
-        assert_eq!(with_suffix("Q677-规格.png", "-裁剪"), "Q677-规格-裁剪.png");
-        assert_eq!(with_suffix("无扩展名", "-裁剪"), "无扩展名-裁剪");
+    fn crop_name_is_always_png() {
+        assert_eq!(crop_file_name("Q677-规格.png"), "Q677-规格-裁剪.png");
+        // 源图是 jpg 也要存成 png 的名字：内容是 PNG 字节
+        assert_eq!(crop_file_name("Q677-规格.jpg"), "Q677-规格-裁剪.png");
+        assert_eq!(crop_file_name("无扩展名"), "无扩展名-裁剪.png");
     }
 
     #[test]

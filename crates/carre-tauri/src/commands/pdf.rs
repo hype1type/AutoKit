@@ -1,0 +1,214 @@
+//! PDF 取图（旧版 pdf_window/）。
+//!
+//! 迁移文档 §5.5 把「PDF 窗口」列为最高风险项，给了两条路：前端 pdf.js，或
+//! 降级成「用系统阅读器打开」。这里走的是**第三条、也是最省事的一条**：
+//! core 自己就有纯 Rust 的 PDF 渲染（`carre_core::pdf`，hayro），页面渲染成
+//! 位图交给 canvas，框选后回传**页面比例矩形**，由 Rust 侧重新按高倍率渲染再裁
+//! —— 既没有前端 PDF 依赖，裁出来的图也比屏幕上看到的更清晰。
+
+use std::io::Cursor;
+
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Response;
+use tauri::State;
+
+use carre_core::pdf::{PdfDoc, PdfPrefs};
+use carre_core::specs;
+
+use crate::error::{CmdResult, context, invalid};
+use crate::state::AppState;
+
+/// 裁剪时重新渲染用的倍率：屏幕上按 1.2 倍看，裁的时候按 2.6 倍出图。
+const CROP_SCALE: f32 = 2.6;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfInfo {
+    pub path: String,
+    /// 总页数。
+    pub pages: usize,
+    /// 上次看到第几页（core 的 `pdf_prefs`）。
+    pub last_page: usize,
+    /// 这份文件记的页码偏移（印刷页次 = PDF 页序号 + 偏移）。
+    pub offset: i64,
+}
+
+/// 打开一份 PDF（只读页数，不渲染）。
+#[tauri::command]
+pub fn pdf_open(path: String) -> CmdResult<PdfInfo> {
+    let doc = PdfDoc::open(&path)?;
+    let pages = doc.pages();
+    let mut prefs = PdfPrefs::load();
+    let offset = prefs.offset_for(std::path::Path::new(&path));
+    // 记住这份文件（下次「打开 PDF」直接落在它上面）
+    prefs.remember(std::path::Path::new(&path));
+    let _ = prefs.save();
+    // core 的 `pdf_prefs` 只记「看过哪份文件 + 页码偏移」，不记「看到第几页」，
+    // 所以这里从第 1 页起（与旧版一致：打开就是第 1 页）。
+    let last_page = 0usize;
+    crate::log_info!("打开 PDF：{path}（{pages} 页，偏移 {offset}）");
+    Ok(PdfInfo {
+        path,
+        pages,
+        last_page,
+        offset,
+    })
+}
+
+/// 上次打开过的那份 PDF（启动时尝试恢复）。
+#[tauri::command]
+pub fn pdf_last() -> Option<String> {
+    PdfPrefs::load()
+        .last_existing()
+        .map(|path| path.display().to_string())
+}
+
+/// 渲染某一页成 PNG 字节（0-based 下标）。
+#[tauri::command]
+pub fn pdf_render(path: String, index: usize, scale: f32) -> CmdResult<Response> {
+    let doc = PdfDoc::open(&path)?;
+    let scale = if scale.is_finite() && scale > 0.1 {
+        scale.clamp(0.2, 4.0)
+    } else {
+        1.2
+    };
+    let rendered = doc.render(index, scale)?;
+    let mut out = Cursor::new(Vec::new());
+    rendered
+        .image
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| context("PDF 页面转 PNG 失败", e))?;
+    Ok(Response::new(out.into_inner()))
+}
+
+/// 页面比例矩形（0~1，左上原点）。用比例而不是像素，前端换什么缩放都不影响裁剪。
+#[derive(Deserialize)]
+pub struct PageRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// 把 PDF 某一页框选的区域存成标准件某槽位的图。
+#[tauri::command]
+pub fn pdf_crop_to_slot(
+    state: State<'_, AppState>,
+    code: String,
+    slot: String,
+    path: String,
+    index: usize,
+    rect: PageRect,
+    note: Option<String>,
+) -> CmdResult<String> {
+    crop_to_slot_impl(&state, &code, &slot, &path, index, &rect, note.as_deref())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn crop_to_slot_impl(
+    state: &AppState,
+    code: &str,
+    slot: &str,
+    path: &str,
+    index: usize,
+    rect: &PageRect,
+    note: Option<&str>,
+) -> CmdResult<String> {
+    if !specs::IMAGE_SLOTS.contains(&slot) {
+        return Err(invalid(&format!("未知的图片槽位：{slot}")));
+    }
+    let doc = PdfDoc::open(&path)?;
+    let rendered = doc.render(index, CROP_SCALE)?;
+    let (iw, ih) = (rendered.image.width() as f64, rendered.image.height() as f64);
+
+    // 比例夹在 0~1：鼠标拖到画面外时不能信前端给的数
+    let fx = rect.x.clamp(0.0, 1.0);
+    let fy = rect.y.clamp(0.0, 1.0);
+    let fw = rect.w.clamp(0.0, 1.0 - fx);
+    let fh = rect.h.clamp(0.0, 1.0 - fy);
+    let x = (fx * iw).round() as u32;
+    let y = (fy * ih).round() as u32;
+    let w = (fw * iw).round() as u32;
+    let h = (fh * ih).round() as u32;
+    if w < 6 || h < 6 {
+        return Err(invalid("框选区域太小（至少 6×6 像素）"));
+    }
+    let cw = w.min(iw as u32 - x);
+    let ch = h.min(ih as u32 - y);
+    let cropped = image::imageops::crop_imm(&rendered.image, x, y, cw, ch).to_image();
+
+    let source = std::path::PathBuf::from(path);
+    let temp = std::env::temp_dir().join(format!(
+        "carre-pdf-{}-{}.png",
+        std::process::id(),
+        chrono::Local::now().format("%H%M%S%3f")
+    ));
+    cropped
+        .save_with_format(&temp, image::ImageFormat::Png)
+        .map_err(|e| context("写裁剪结果失败", e))?;
+
+    let name = crate::commands::image::crop_file_name(&specs::default_image_name(
+        code, slot, &source,
+    ));
+    let detail = note.map(|n| n.to_string()).unwrap_or_else(|| {
+        format!(
+            "PDF 裁剪（{cw}×{ch} · {} 第 {} 页）",
+            source
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            index + 1
+        )
+    });
+    let result = specs::attach_image(
+        code,
+        slot,
+        &temp,
+        Some(&name),
+        Some(index as i64 + 1),
+        Some(&detail),
+        None,
+    );
+    let _ = std::fs::remove_file(&temp);
+    let attached = result?;
+    state.reload_specs();
+    crate::log_info!("PDF 取图：{code} · {slot} ← 第 {} 页", index + 1);
+    Ok(attached.name)
+}
+
+/// 记住页码偏移（印刷页次和 PDF 页序号对不上时校准一次）。
+#[tauri::command]
+pub fn pdf_set_offset(path: String, offset: i64) -> CmdResult<i64> {
+    let mut prefs = PdfPrefs::load();
+    prefs.set_offset(std::path::Path::new(&path), offset);
+    prefs.save()?;
+    Ok(offset)
+}
+
+/// 印刷页次 → 0-based 页下标（对不上就 None）。
+#[tauri::command]
+pub fn pdf_page_index(page_no: i64, offset: i64, pages: usize) -> Option<usize> {
+    carre_core::pdf::index_of_page(page_no, offset, pages)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+
+
+    #[test]
+    fn bad_pdf_path_is_an_error() {
+        assert!(PdfDoc::open(std::env::temp_dir().join("没有这个文件.pdf")).is_err());
+    }
+
+    #[test]
+    fn page_index_maps_print_numbers() {
+        // 印刷页 24、偏移 0、共 500 页 → 下标 23
+        assert_eq!(pdf_page_index(24, 0, 500), Some(23));
+        // 页码 0 或超范围 → 没有对应页
+        assert_eq!(pdf_page_index(0, 0, 500), None);
+        assert_eq!(pdf_page_index(501, 0, 500), None);
+    }
+}
