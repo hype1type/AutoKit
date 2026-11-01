@@ -1,5 +1,7 @@
 [workspace]
-members = ["crates/carre-core", "crates/carre-app"]
+members = ["crates/carre-core", "crates/carre-tauri"]
+# rust/ 是 gpui 旧版界面，迁移期间只作参考实现保留（阶段 7 删除），不进 workspace。
+exclude = ["rust"]
 resolver = "2"
 
 [profile.release]

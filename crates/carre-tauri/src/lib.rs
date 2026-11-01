@@ -1,0 +1,69 @@
+//! Tauri 后端：薄薄一层 command，业务逻辑一律来自 `carre-core`。
+//!
+//! 分层约定（见迁移文档 §1、§5.7）：
+//!
+//! ```text
+//! ui/（Vue 3 + @virt-table/vanilla）
+//!   ⇅ invoke() / 二进制 IPC
+//! carre-tauri::commands（本 crate：参数校验 + 序列化边界，不放业务规则）
+//!   ⇅ 直接调用
+//! carre-core（唯一真源，零改动）
+//! ```
+//!
+//! 铁律：本 crate 不实现业务规则，只做「取参数 → 调 core → 序列化」；
+//! core 缺能力时在这里包一层，不进去改 core。
+
+#![deny(clippy::too_many_lines, clippy::too_many_arguments)]
+
+pub mod commands;
+pub mod error;
+pub mod logging;
+pub mod state;
+
+use tauri::Manager;
+
+use crate::state::AppState;
+
+/// 启动 Tauri 应用。
+///
+/// `moved` 是 `paths::migrate_legacy()` 的返回值，只在启动日志里用。
+pub fn run(moved: Vec<String>) {
+    let builder = tauri::Builder::default();
+
+    // 单实例：两个进程一起写 config / specs / history，后写的会把先写的盖掉。
+    // 第二个实例负责把已经开着的窗口叫到前面，然后自己退出。
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+
+    builder
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(AppState::new())
+        .invoke_handler(commands::handler())
+        .setup(move |app| {
+            log_info!(
+                "启动 · 版本 {} · 数据目录 {}",
+                env!("CARGO_PKG_VERSION"),
+                carre_core::paths::base_dir().display()
+            );
+            if !moved.is_empty() {
+                log_info!("老布局已迁移：{}", moved.join("、"));
+            }
+            state::restore_window(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                // 关窗前把窗口几何写回 core 的 UiState（数据目录兼容：还是 ui.json 里的 geometry）
+                state::remember_geometry(window);
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("CarRe 启动失败");
+}

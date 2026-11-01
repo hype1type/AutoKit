@@ -1,0 +1,309 @@
+/* CarRe 设计令牌 + 基础样式。
+ *
+ * 颜色全部来自旧 gpui 版 theme.rs 的调色板（浅色一栏），深色主题按 DARK_MAP
+ * 逐项给出 —— 迁移不换配色，用户换回来不用重新适应。
+ * 禁止引入重型 UI 库（迁移文档 §1.1）：所有控件都是这里的原生 CSS。
+ */
+
+:root {
+  /* 外壳 */
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --border: #d9dee5;
+  --text: #1f2430;
+  --muted: #6b7280;
+  --accent: #4a69bd;
+  --accent-deep: #3b58a5;
+  --accent-soft: #e8edf9;
+  --selection: #b9d1f2;
+  --toolbar-bg: #fafbfc;
+  --sheet-bg: #fbfcfd;
+  --row-hover: #eef2f8;
+  --sep-text: #c4cad4;
+  --hint-text: #aab1bd;
+  --text-on-accent: #ffffff;
+  --danger: #d93b30;
+  --danger-deep: #b32b22;
+  --guide: #00897b;
+
+  /* 侧栏 */
+  --sidebar-bg: #fdfdfe;
+  --sidebar-fg: #333a47;
+  --sidebar-active-bg: #e8ebf0;
+  --sidebar-active-fg: #2b2f34;
+  --sidebar-sep: #e3e7ec;
+  --sidebar-hover: #f1f3f7;
+  --sidebar-muted: #69707d;
+
+  /* 状态色（解析卡片 / 规格核对） */
+  --card-border: #c0c0c0;
+  --card-duplicate: #e53935;
+  --card-warn: #ef9a00;
+  --card-error: #b00020;
+  --card-marked: #2e7d32;
+  --card-history-marked: #7a9a7a;
+  --card-title-duplicate: #c62828;
+  --card-title-warn: #b26a00;
+  --card-focus: #1976d2;
+  --card-bg: #ffffff;
+  --card-bg-duplicate: #fff5f5;
+  --card-bg-warn: #fffbf0;
+  --card-bg-error: #fdf2f2;
+  --card-bg-marked: #e8f5e9;
+  --card-bg-history-marked: #f4f8f4;
+  --spec-ok: #2e7d32;
+  --spec-attention: #6a1b9a;
+
+  /* 尺寸 */
+  --radius: 6px;
+  --radius-sm: 4px;
+  --titlebar-h: 34px;
+  --sidebar-w: 188px;
+  --sidebar-w-mini: 52px;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: Consolas, 'Courier New', monospace;
+}
+
+:root[data-theme='dark'] {
+  --bg: #14161a;
+  --panel: #1e2126;
+  --border: #3a4048;
+  --text: #e6e9ef;
+  --muted: #9aa3b2;
+  --accent: #7f9be0;
+  --accent-deep: #35406a;
+  --accent-soft: #2a3550;
+  --selection: #33528c;
+  --toolbar-bg: #24282f;
+  --sheet-bg: #1a1d22;
+  --row-hover: #2a2e36;
+  --sep-text: #848c99;
+  --hint-text: #8b93a1;
+  --text-on-accent: #ffffff;
+  --danger: #ef6b68;
+  --danger-deep: #b32b22;
+  --guide: #4fd1c5;
+
+  --sidebar-bg: #1c1f24;
+  --sidebar-fg: #d3d9e2;
+  --sidebar-active-bg: #2b3038;
+  --sidebar-active-fg: #e6e9ef;
+  --sidebar-sep: #2a2f37;
+  --sidebar-hover: #252a31;
+  --sidebar-muted: #8b93a1;
+
+  --card-border: #4a5058;
+  --card-duplicate: #ef6b68;
+  --card-warn: #f2b544;
+  --card-error: #e05a70;
+  --card-marked: #5cb85c;
+  --card-history-marked: #7f9c7f;
+  --card-title-duplicate: #ff7b72;
+  --card-title-warn: #f0b55b;
+  --card-focus: #5aa9ff;
+  --card-bg: #1e2126;
+  --card-bg-duplicate: #33201f;
+  --card-bg-warn: #332c1c;
+  --card-bg-error: #33201f;
+  --card-bg-marked: #1e2c1f;
+  --card-bg-history-marked: #222722;
+  --spec-ok: #6cc070;
+  --spec-attention: #b98ce0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  /* 桌面软件不该有网页那种「选中一片蓝」的观感，只有输入框和明确的文本区可选 */
+  user-select: none;
+  overflow: hidden;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+.selectable {
+  user-select: text;
+}
+
+/* ---------- 通用控件 ---------- */
+
+button {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+button:active:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-accent);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-deep);
+}
+
+button.danger {
+  color: var(--danger);
+  border-color: var(--card-duplicate);
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+input[type='text'],
+input[type='search'],
+input[type='number'],
+textarea,
+select {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  outline: none;
+  width: 100%;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--card-focus);
+}
+
+textarea {
+  resize: none;
+  line-height: 1.55;
+}
+
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+/* ---------- 布局小工具 ---------- */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+}
+
+.fill {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.scroll {
+  overflow: auto;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint {
+  color: var(--hint-text);
+  font-size: 12px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+/* 滚动条：WebView 自带的太细太浅，统一一下（旧版是自绘，这里交给浏览器原生） */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--sep-text);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

@@ -1,12 +1,13 @@
 [package]
 name = "carre-app"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-description = "CarRe 汽车标准件工具箱（Rust + gpui 界面）"
+# 旧 gpui 界面：迁移期间仅作参考实现保留，已从 workspace 摘出，阶段 7 删除。
+version = "1.3.0"
+edition = "2021"
+rust-version = "1.85"
+description = "CarRe 汽车标准件工具箱（Rust + gpui 界面，已停止维护）"
 
 [dependencies]
-carre-core = { path = "../carre-core" }
+carre-core = { path = "../../../crates/carre-core" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 gpui = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }

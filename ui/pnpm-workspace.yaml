@@ -1,0 +1,10 @@
+# pnpm 12 起，构建脚本白名单与依赖检查开关都放在这里（package.json 的 "pnpm" 字段已不再读取）。
+#
+# - allowBuilds: esbuild 的 postinstall 放行（vite 要用它的原生二进制）。
+# - verifyDepsBeforeRun: 每次 `pnpm run` 前重新校验依赖太慢，关掉。
+# - minimumReleaseAge: 桌面工具不是 npm 库，不需要「最小发布年龄」门槛；
+#   开着会让 lockfile 里的新版本被拒，构建直接失败。
+allowBuilds:
+  esbuild: true
+verifyDepsBeforeRun: false
+minimumReleaseAge: 0

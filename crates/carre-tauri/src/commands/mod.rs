@@ -1,0 +1,18 @@
+//! command 层：每个文件对应 carre-core 的一个领域。
+//!
+//! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
+
+pub mod system;
+
+/// 全部 command 的注册表。
+///
+/// `generate_handler!` 只能写在一个地方，但它会把 lib.rs 变成一个每次加
+/// command 都要改的文件 —— 收敛到这里，lib.rs 就再也不用动了。
+pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
+    tauri::generate_handler![
+        system::ping,
+        system::app_info,
+        system::open_data_dir,
+    ]
+}
