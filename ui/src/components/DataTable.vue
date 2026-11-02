@@ -40,7 +40,11 @@ const props = defineProps<{
   widths?: number[]
 }>()
 
-const emit = defineEmits<{ (e: 'edit', payload: { rowIndex: number; key: string; value: string }): void }>()
+const emit = defineEmits<{
+  (e: 'edit', payload: { rowIndex: number; key: string; value: string }): void
+  /** 右键单元格 / 表头：父组件弹「插入行 / 删除这列…」的菜单。 */
+  (e: 'cell-context', payload: { rowIndex: number; colKey: string; header: boolean; x: number; y: number }): void
+}>()
 
 const host = ref<HTMLDivElement | null>(null)
 let table: VirtTable<TableRow> | null = null
@@ -143,7 +147,9 @@ function ensureTable() {
     stripe: false,
     showHeader: true,
     textOverflow: 'ellipsis',
-    plugins: [vtCellEditor({ trigger: 'click' })]
+    // 只读：完全不装编辑器（装了的话双击就会开编辑框、进而把表标脏）
+    // 编辑：**双击**进入 —— 单击只负责选中，扫一眼数据时不会莫名其妙进入编辑态
+    plugins: props.readonly ? [] : [vtCellEditor({ trigger: 'dblclick', activeCell: true })]
   })
 }
 
@@ -155,13 +161,40 @@ function sync() {
   table.refresh()
 }
 
+/**
+ * 右键菜单：虚拟表格每个 `<tr data-row-key>` / `<td data-col-key>` 都带着身份，
+ * 用事件委托读出来交给父组件 —— 插入行、删列这些操作改的是「这一条数据」，
+ * 不该由表格组件自己动。
+ */
+function onContextMenu(event: MouseEvent) {
+  if (props.readonly) return
+  const target = event.target as HTMLElement | null
+  const cell = target?.closest('td[data-col-key], th[data-col-key]')
+  if (!cell) return
+  const colKey = cell.getAttribute('data-col-key') ?? ''
+  const row = cell.closest('tr')
+  const header = cell.tagName === 'TH'
+  const rowIndex = row?.getAttribute('data-row-key')
+  if (!colKey && rowIndex == null) return
+  event.preventDefault()
+  emit('cell-context', {
+    rowIndex: rowIndex == null ? -1 : Number(rowIndex),
+    colKey,
+    header,
+    x: event.clientX,
+    y: event.clientY
+  })
+}
+
 onMounted(() => {
+  host.value?.addEventListener('contextmenu', onContextMenu)
   ensureTable()
   // 第一帧之后如果行数据换了（父组件异步加载），再同步一次
   sync()
 })
 
 onBeforeUnmount(() => {
+  host.value?.removeEventListener('contextmenu', onContextMenu)
   table?.destroy()
   table = null
 })

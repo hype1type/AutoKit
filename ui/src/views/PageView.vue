@@ -32,7 +32,7 @@ import {
   type TableRow
 } from '../api/pages'
 import { useAppStore } from '../stores/app'
-import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
@@ -204,7 +204,8 @@ async function move(delta: number) {
 }
 
 function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
-  if (!draft.value) return
+  // 只读态（或者刚切回查看）不该再改数据：表格已经重建过，这里是兜底
+  if (!draft.value || mode.value !== 'edit') return
   const list = draft.value.表?.行
   if (!list) return
   const row = list[edit.rowIndex]
@@ -213,44 +214,190 @@ function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
   markDirty()
 }
 
-function addRow() {
-  if (!draft.value) return
+// ---- 表格行 ----
+/** 表格里当前「有身份」的那一行：右键过的，或最近点过的那一行。 */
+const activeRow = ref(-1)
+
+function tableRows(): TableRow[] {
+  if (!draft.value) return []
   if (!draft.value.表) draft.value.表 = { 行: [] }
   if (!draft.value.表.行) draft.value.表.行 = []
+  return draft.value.表.行
+}
+
+/** 在 `index` 位置插一行（-1 / 超界 = 追加到末尾）。 */
+function insertRowAt(index: number) {
+  if (!draft.value || mode.value !== 'edit') return
+  const list = tableRows()
   const row: TableRow = {}
   for (const column of columns.value) row[column.键] = ''
-  draft.value.表.行.push(row)
+  const at = index < 0 || index > list.length ? list.length : index
+  list.splice(at, 0, row)
+  activeRow.value = at
   markDirty()
+}
+
+/** 复制这一行（整行的值照抄）。 */
+function duplicateRowAt(index: number) {
+  if (!draft.value || mode.value !== 'edit') return
+  const list = tableRows()
+  const source = list[index]
+  if (!source) return
+  const copy: TableRow = { ...source }
+  list.splice(index + 1, 0, copy)
+  activeRow.value = index + 1
+  markDirty()
+}
+
+function deleteRowAt(index: number) {
+  if (!draft.value || mode.value !== 'edit') return
+  const list = tableRows()
+  if (index < 0 || index >= list.length) return
+  list.splice(index, 1)
+  activeRow.value = -1
+  markDirty()
+}
+
+/** 「＋行」：追加到末尾；「－行」：删掉当前选中的那一行（没选就删最后一行）。 */
+function addRow() {
+  insertRowAt(-1)
 }
 
 function removeRow() {
-  if (!draft.value?.表?.行?.length) return
-  draft.value.表.行.pop()
-  markDirty()
+  const list = tableRows()
+  if (list.length === 0) return
+  const index = activeRow.value >= 0 && activeRow.value < list.length ? activeRow.value : list.length - 1
+  deleteRowAt(index)
 }
 
-async function addColumn() {
-  if (!draft.value) return
-  const key = await promptText('新列的键（就是这一列数据的名字）', '新列', { title: '加一列' })
-  if (!key) return
+// ---- 表格列（只有模板开了「列不固定」才能改） ----
+const columnDialog = ref<{ open: boolean; index: number; form: ColumnForm | null }>({
+  open: false,
+  index: -1,
+  form: null
+})
+
+interface ColumnForm extends ColumnDef {
+  /** 表头在弹窗里写一行，多段用 `/` 分隔。 */
+  表头文本: string
+}
+
+const columnAligns = ['', '居左', '居中', '居右']
+
+function openColumnDialog(index = -1) {
+  if (!draft.value || mode.value !== 'edit') return
+  const existing = index >= 0 ? draft.value.表列?.[index] : undefined
+  if (existing) {
+    columnDialog.value = {
+      open: true,
+      index,
+      form: {
+        ...JSON.parse(JSON.stringify(existing)),
+        表头文本: (existing.表头 ?? []).join(' / ')
+      }
+    }
+    return
+  }
+  const used = new Set((draft.value.表列 ?? []).map((column) => column.键))
+  let key = '新列'
+  let n = 2
+  while (used.has(key)) key = `新列${n++}`
+  columnDialog.value = {
+    open: true,
+    index: -1,
+    form: { 键: key, 表头: [key], 表头文本: key, 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }
+  }
+}
+
+function confirmColumn() {
+  const { index, form } = columnDialog.value
+  if (!draft.value || !form) return
+  const column: ColumnDef = {
+    键: form.键.trim(),
+    表头: form.表头文本
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean),
+    单位: form.单位.trim(),
+    类型: form.类型,
+    对齐: form.对齐,
+    宽度: Number(form.宽度) || 0
+  }
+  if (!column.键) {
+    app.setStatus('列的「键」不能空', 'error')
+    return
+  }
+  if (!column.表头.length) column.表头 = [column.键]
   if (!draft.value.表列) draft.value.表列 = []
-  draft.value.表列.push({ 键: key, 表头: [key], 单位: '', 类型: '文字', 对齐: '', 宽度: 0 })
-  for (const row of draft.value.表?.行 ?? []) row[key] = ''
+  const duplicate = draft.value.表列.some((item, at) => item.键 === column.键 && at !== index)
+  if (duplicate) {
+    app.setStatus(`列键「${column.键}」已经有一列用了`, 'error')
+    return
+  }
+  if (index >= 0) {
+    // 改键要连数据一起搬（否则原来的值全变孤儿）
+    const previous = draft.value.表列[index]
+    draft.value.表列[index] = column
+    if (previous && previous.键 !== column.键) {
+      for (const row of tableRows()) {
+        if (row[previous.键] !== undefined) {
+          row[column.键] = row[previous.键]
+          delete row[previous.键]
+        }
+      }
+    }
+  } else {
+    draft.value.表列.push(column)
+    for (const row of tableRows()) row[column.键] = ''
+  }
+  columnDialog.value = { open: false, index: -1, form: null }
   markDirty()
 }
 
-async function removeColumn() {
-  if (!draft.value?.表列?.length) return
-  const last = draft.value.表列[draft.value.表列.length - 1]
-  const ok = await confirmAction(`删掉最后一列「${last.键}」？这一列的数据会一起丢掉。`, {
+async function deleteColumnAt(index: number) {
+  if (!draft.value?.表列 || mode.value !== 'edit') return
+  const column = draft.value.表列[index]
+  if (!column) return
+  const ok = await confirmAction(`删掉列「${column.键}」？这一列的数据会一起丢掉。`, {
     title: '删列',
     danger: true,
     confirmText: '删除'
   })
   if (!ok) return
-  draft.value.表列.pop()
-  for (const row of draft.value.表?.行 ?? []) delete row[last.键]
+  draft.value.表列.splice(index, 1)
+  for (const row of tableRows()) delete row[column.键]
   markDirty()
+}
+
+// ---- 表格右键菜单 ----
+const cellMenu = ref<{ rowIndex: number; colKey: string; header: boolean; x: number; y: number } | null>(null)
+
+function onCellContext(payload: { rowIndex: number; colKey: string; header: boolean; x: number; y: number }) {
+  if (mode.value !== 'edit') return
+  activeRow.value = payload.rowIndex
+  cellMenu.value = payload
+}
+
+function closeCellMenu() {
+  cellMenu.value = null
+}
+
+/** 右键菜单里的动作：行操作 + 列操作（列操作只在「列不固定」时出现）。 */
+async function cellMenuAct(kind: 'insert-above' | 'insert-below' | 'duplicate' | 'delete-row' | 'edit-column' | 'delete-column') {
+  const target = cellMenu.value
+  cellMenu.value = null
+  if (!target) return
+  const index = target.rowIndex
+  if (kind === 'insert-above') return insertRowAt(index)
+  if (kind === 'insert-below') return insertRowAt(index + 1)
+  if (kind === 'duplicate') return duplicateRowAt(index)
+  if (kind === 'delete-row') return deleteRowAt(index)
+  const colIndex = (draft.value?.表列 ?? []).findIndex((column) => column.键 === target.colKey)
+  if (kind === 'edit-column') {
+    if (colIndex >= 0) openColumnDialog(colIndex)
+    return
+  }
+  if (colIndex >= 0) await deleteColumnAt(colIndex)
 }
 
 async function doExport(markdown: boolean) {
@@ -548,14 +695,18 @@ onMounted(async () => {
               <span class="fill" />
               <template v-if="mode === 'edit'">
                 <template v-if="openColumns">
-                  <el-button size="small" @click="addColumn">＋列</el-button>
-                  <el-button size="small" @click="removeColumn">－列</el-button>
+                  <el-button size="small" @click="openColumnDialog(-1)">＋列</el-button>
                 </template>
                 <el-button size="small" @click="addRow">＋行</el-button>
-                <el-button size="small" @click="removeRow">－行</el-button>
+                <el-button size="small" :disabled="rows.length === 0" @click="removeRow">
+                  －行
+                </el-button>
+                <span class="hint small">双击单元格改；右键插入 / 删除行列</span>
               </template>
             </div>
+            <!-- key 跟着模式走：查看 / 编辑切换时整表重建，只读那套不会残留编辑器 -->
             <DataTable
+              :key="mode"
               :columns="columns"
               :rows="rows"
               :key-column="tableKeyColumn"
@@ -567,6 +718,7 @@ onMounted(async () => {
               :readonly="mode === 'view'"
               :widths="widths"
               @edit="onCellEdit"
+              @cell-context="onCellContext"
             />
           </div>
           <el-empty
@@ -591,7 +743,76 @@ onMounted(async () => {
           <li class="sep" />
           <li class="danger" @click="menuAct('delete')">删除…</li>
         </ul>
+
+        <!-- 表格右键：行操作 + 列操作（列操作只在「列不固定」时出现） -->
+        <div
+          v-if="cellMenu"
+          class="ctx-mask"
+          @click="closeCellMenu"
+          @contextmenu.prevent="closeCellMenu"
+        />
+        <ul
+          v-if="cellMenu"
+          class="ctx"
+          :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }"
+        >
+          <li @click="cellMenuAct('insert-above')">在上面插一行</li>
+          <li @click="cellMenuAct('insert-below')">在下面插一行</li>
+          <li @click="cellMenuAct('duplicate')">复制这一行</li>
+          <li class="danger" @click="cellMenuAct('delete-row')">删除这一行</li>
+          <template v-if="openColumns">
+            <li class="sep" />
+            <li @click="cellMenuAct('edit-column')">设置这一列…</li>
+            <li class="danger" @click="cellMenuAct('delete-column')">删除这一列…</li>
+          </template>
+        </ul>
       </teleport>
+
+      <!-- 列定义弹窗（只有「列不固定」的模板才会用到） -->
+      <el-dialog
+        v-model="columnDialog.open"
+        :title="columnDialog.index >= 0 ? '设置这一列' : '加一列'"
+        width="460px"
+        align-center
+      >
+        <el-form v-if="columnDialog.form" label-width="72px" size="small" class="col-form">
+          <el-form-item label="键">
+            <el-input v-model="columnDialog.form.键" class="mono" placeholder="数据的落点，表内唯一" />
+          </el-form-item>
+          <el-form-item label="表头">
+            <el-input v-model="columnDialog.form.表头文本" placeholder="多段用 / 分隔，如：对边 / s max" />
+          </el-form-item>
+          <el-form-item label="单位">
+            <el-input v-model="columnDialog.form.单位" placeholder="mm（可空）" />
+          </el-form-item>
+          <el-form-item label="类型">
+            <el-radio-group v-model="columnDialog.form.类型">
+              <el-radio value="文字">文字</el-radio>
+              <el-radio value="数值">数值</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="对齐">
+            <el-radio-group v-model="columnDialog.form.对齐">
+              <el-radio v-for="item in columnAligns" :key="item" :value="item">
+                {{ item || '跟随表' }}
+              </el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="宽度">
+            <el-input-number
+              v-model="columnDialog.form.宽度"
+              :min="0"
+              :step="10"
+              controls-position="right"
+            />
+            <span class="hint inline">0 = 用统一列宽 / 默认 90px</span>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="columnDialog.open = false">取消</el-button>
+          <el-button type="primary" @click="confirmColumn">确定</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -690,6 +911,14 @@ onMounted(async () => {
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
+}
+
+.col-form :deep(.el-form-item) {
+  margin-bottom: 10px;
+}
+
+.inline {
+  margin-left: 8px;
 }
 
 .title-text {

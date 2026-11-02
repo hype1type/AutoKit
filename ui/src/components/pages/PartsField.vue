@@ -6,14 +6,15 @@
  * 页面上跟着变）；带名称的是「这一条自己的叫法」（比如螺纹生成器拼出来的
  * `螺母-M05*0.8`）。规则全在 core（`partcode` / `thread`），这里只排界面。
  *
- * 布局也照旧：左边搜型号 → 已加列表；右边看选中件的**标准件图**（没有图就摊规格表）；
- * 下面一条螺纹名生成器（公称直径 + 螺距 chips + 件名 → 预览 → 用这个名称）。
+ * 布局：左边搜型号 → 已加列表；右边看选中件的**标准件图**（点图放大）。
+ * 只读态也是这个布局（图照样能看），只是没有搜索框和螺纹生成器。
+ * 编辑态多一条螺纹名生成器：公称直径 + 螺距 chips + 件名 → 预览 → 用这个名称。
  */
-import { computed, ref, watch } from 'vue'
-import { CopyDocument, DocumentCopy, Plus } from '@element-plus/icons-vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { CopyDocument, DocumentCopy } from '@element-plus/icons-vue'
 
 import { searchCatalog, type CatalogRow } from '../../api/catalog'
-import { copyText } from '../../api/clipboard'
+import { copyText, readClipboardText } from '../../api/clipboard'
 import { imageBytes, slotImages } from '../../api/image'
 import {
   parsePartsText,
@@ -69,6 +70,8 @@ watch(
   rows,
   (list) => {
     for (const row of list) void loadAssist(row.model)
+    // 只读态没有搜索框，进来就把第一条的图显示出来
+    if (!picked.value && list[0]) picked.value = list[0].model
   },
   { immediate: true, deep: true }
 )
@@ -140,15 +143,23 @@ function removeModel(model: string) {
   if (picked.value === model) picked.value = ''
 }
 
-/** 粘贴选型：整段文本交给 core 解析，去重后追加。 */
-const pasteOpen = ref(false)
-const pasteText = ref('')
-
-async function applyPaste() {
-  const text = pasteText.value.trim()
-  if (!text) return
+/**
+ * 粘贴选型：**直接读剪贴板**，不再弹框让人把同样的东西再粘一遍。
+ *
+ * 解析仍走 core 的 `partcode::parse_parts_text`（一行一个，空格/Tab 分隔都认）。
+ */
+async function pasteFromClipboard() {
   try {
+    const text = (await readClipboardText()).trim()
+    if (!text) {
+      app.setStatus('剪贴板里没有文本', 'error')
+      return
+    }
     const lines = await parsePartsText(text)
+    if (lines.length === 0) {
+      app.setStatus('剪贴板的内容里没认出型号', 'error')
+      return
+    }
     const existing = new Set(rows.value.map((row) => row.model))
     const next = [...(props.modelValue ?? [])]
     let added = 0
@@ -160,19 +171,38 @@ async function applyPaste() {
       added += 1
     }
     write(next)
-    pasteOpen.value = false
-    pasteText.value = ''
-    toastOk(added > 0 ? `已加入 ${added} 条` : '这些型号都已经在清单里了')
+    if (added > 0) {
+      if (!picked.value) picked.value = lines[0]?.model ?? ''
+      toastOk(`已从剪贴板加入 ${added} 条`)
+    } else {
+      app.setStatus('剪贴板里的型号都已经在清单里了', 'error')
+    }
   } catch (err) {
-    toastError(err, '解析选型文本失败')
+    toastError(err, '读取剪贴板失败')
+  }
+}
+
+/** 全部复制：一件一行 `型号 名称`（报料 / 写记录就照这个贴）。 */
+async function copyAll() {
+  if (rows.value.length === 0) return
+  const text = rows.value
+    .map((row) => `${row.model} ${nameOf(row)}`.trim())
+    .join('\n')
+  try {
+    await copyText(text)
+    toastOk(`已复制 ${rows.value.length} 条：型号 + 名称`)
+  } catch (err) {
+    toastError(err, '复制失败')
   }
 }
 
 // ---------------------------------------------------------------------------
-// 右栏：选中件的标准件图 / 规格表
+// 右栏：选中件的标准件图
 // ---------------------------------------------------------------------------
 const picked = ref('')
 const imageUrl = ref('')
+/** 点图放大：自己的浮层（el-image 的 viewer 要真鼠标点才开，这里给一个确定的行为）。 */
+const previewOpen = ref(false)
 
 watch(picked, (model) => {
   void showPicked(model)
@@ -189,7 +219,7 @@ async function showPicked(model: string) {
     const bytes = await imageBytes(part.path)
     imageUrl.value = URL.createObjectURL(new Blob([bytes]))
   } catch {
-    /* 没有标准件图就留空，界面会退化成规格摘要 */
+    /* 没有标准件图就留空，界面会退化成一句提示 */
   }
 }
 
@@ -280,74 +310,75 @@ async function useThreadName() {
   )
   toastOk(`已把这一行改名为「${preview.value}」`)
 }
+
+onMounted(() => {
+  if (!picked.value && rows.value[0]) picked.value = rows.value[0].model
+})
 </script>
 
 <template>
-  <!-- 只读：一行一条，点行跳目录，另给「复制名称」 -->
-  <div v-if="readonly" class="parts-readonly">
-    <div v-if="rows.length === 0" class="hint">（还没挂标准件）</div>
-    <div
-      v-for="row in rows"
-      :key="`ro-${row.model}`"
-      class="ro-row"
-      :title="`去目录看 ${codeOf(row)}`"
-      @click="jumpToCatalog(row)"
-    >
-      <span class="mono code">{{ row.model }}</span>
-      <span class="hint name">{{ nameOf(row) }}</span>
-      <span class="fill" />
-      <el-button size="small" text :icon="CopyDocument" @click.stop="copyName(row)">
-        复制名称
-      </el-button>
-      <span class="hint jump">查看 ↗</span>
-    </div>
-  </div>
-
-  <!-- 编辑 -->
-  <div v-else class="parts">
+  <div class="parts">
     <div class="head">
       <span class="hint">
-        <template v-if="rows.length === 0">还没有：左边输型号，点一条加进来</template>
+        <template v-if="readonly">
+          已挂 {{ rows.length }} 个 · 点一行右边看标准件图（点图放大）
+        </template>
+        <template v-else-if="rows.length === 0">还没有：左边输型号，点一条加进来</template>
         <template v-else>已加 {{ rows.length }} 个 · 点一行右边看规格</template>
       </span>
       <span class="fill" />
-      <el-button size="small" :icon="DocumentCopy" @click="pasteOpen = true">粘贴选型…</el-button>
+      <el-button
+        size="small"
+        :icon="DocumentCopy"
+        :disabled="rows.length === 0"
+        title="把清单里每一件的「型号 名称」都复制下来"
+        @click="copyAll"
+      >
+        全部复制
+      </el-button>
+      <el-button v-if="!readonly" size="small" :icon="DocumentCopy" @click="pasteFromClipboard">
+        粘贴选型
+      </el-button>
     </div>
 
     <div class="cols">
       <div class="left">
-        <el-input
-          :model-value="keyword"
-          size="small"
-          placeholder="输型号（Q3）或名称（螺栓），回车加第一条"
-          clearable
-          @update:model-value="search(String($event ?? ''))"
-          @keyup.enter="addFirstHit"
-        />
-        <div v-if="hits.length" class="hits">
-          <div
-            v-for="hit in hits"
-            :key="hit.code"
-            class="hit"
-            :title="`加入 ${hit.code}`"
-            @click="addModel(hit.code)"
-          >
-            <span class="mono code">{{ hit.code }}</span>
-            <span class="hint name">{{ hit.name }}</span>
-            <el-icon class="plus"><Plus /></el-icon>
+        <template v-if="!readonly">
+          <el-input
+            :model-value="keyword"
+            size="small"
+            placeholder="输型号（Q3）或名称（螺栓），回车加第一条"
+            clearable
+            @update:model-value="search(String($event ?? ''))"
+            @keyup.enter="addFirstHit"
+          />
+          <div v-if="hits.length" class="hits">
+            <div
+              v-for="hit in hits"
+              :key="hit.code"
+              class="hit"
+              :title="`加入 ${hit.code}`"
+              @click="addModel(hit.code)"
+            >
+              <span class="mono code">{{ hit.code }}</span>
+              <span class="hint name">{{ hit.name }}</span>
+              <span class="plus">＋</span>
+            </div>
           </div>
-        </div>
+        </template>
 
         <div class="added">
           <div v-if="rows.length === 0" class="hint empty">
-            空的：上面搜型号，点一条就进来
+            {{ readonly ? '（还没挂标准件）' : '空的：上面搜型号，点一条就进来' }}
           </div>
           <div
             v-for="row in rows"
             :key="`add-${row.model}`"
             class="added-row"
             :class="{ active: row.model === picked }"
+            :title="readonly ? `看这一件的图 / 双击去目录` : '点一行选中'"
             @click="picked = row.model"
+            @dblclick="jumpToCatalog(row)"
           >
             <span class="mono code">{{ row.model }}</span>
             <span class="hint name">{{ nameOf(row) }}</span>
@@ -361,6 +392,7 @@ async function useThreadName() {
               ↗
             </el-button>
             <el-button
+              v-if="!readonly"
               size="small"
               text
               type="danger"
@@ -387,24 +419,31 @@ async function useThreadName() {
             <template v-if="pickedAssist?.standard">{{ pickedAssist.standard }} · </template>
             页次 {{ pickedAssist?.page || '—' }}
           </div>
-          <div class="thumb">
-            <el-image v-if="imageUrl" :src="imageUrl" fit="contain" class="thumb-img" preview-teleported />
+          <div class="thumb" :class="{ clickable: Boolean(imageUrl) }">
+            <img
+              v-if="imageUrl"
+              :src="imageUrl"
+              class="thumb-img"
+              :title="`点一下放大：${pickedRow.model}`"
+              @click="previewOpen = true"
+            />
             <span v-else class="hint small">这件还没有标准件图（去目录挂「标准件」图）</span>
           </div>
+          <div v-if="imageUrl" class="hint small center">点图放大</div>
         </template>
         <div v-else class="hint small empty-right">点左边一条，这里显示它的标准件图</div>
       </div>
     </div>
 
-    <!-- 螺纹名生成器 -->
-    <div v-if="pickedRow" class="thread">
+    <!-- 螺纹名生成器（只读态不显示：它的作用是改这一行的叫法） -->
+    <div v-if="!readonly && pickedRow" class="thread">
       <div class="thread-line">
         <span class="hint">公称直径</span>
         <el-input
           v-model="dia"
           size="small"
           class="dia"
-          placeholder="M5"
+          placeholder="如 5"
           @input="diaManual = true"
         />
         <span class="hint small">{{ diaManual ? '手填' : '自动' }}</span>
@@ -424,7 +463,7 @@ async function useThreadName() {
           {{ item.pitch }}<template v-if="item.coarse">（粗）</template>
         </el-tag>
         <span v-if="pitches.length === 0" class="hint small">
-          {{ dia ? '这个直径没有螺距档位' : '型号里看不出直径，手填一个（如 M5）' }}
+          {{ dia ? '这个直径没有螺距档位' : '型号里看不出直径，手填一个（如 5）' }}
         </span>
       </div>
       <div class="preview mono">{{ preview || '—' }}</div>
@@ -436,18 +475,13 @@ async function useThreadName() {
       </div>
     </div>
 
-    <el-dialog v-model="pasteOpen" title="粘贴选型" width="480px" align-center>
-      <el-input
-        v-model="pasteText"
-        type="textarea"
-        :autosize="{ minRows: 6, maxRows: 14 }"
-        placeholder="把选型文本整段贴进来（一行一个，型号和名称用空格或 Tab 分隔都行）"
-      />
-      <template #footer>
-        <el-button @click="pasteOpen = false">取消</el-button>
-        <el-button type="primary" @click="applyPaste">加入清单</el-button>
-      </template>
-    </el-dialog>
+    <!-- 放大看标准件图：点任意处 / Esc 关闭 -->
+    <teleport to="body">
+      <div v-if="previewOpen && imageUrl" class="zoom-mask" @click="previewOpen = false">
+        <img :src="imageUrl" class="zoom-img" :alt="pickedRow?.model" />
+        <div class="zoom-tip">{{ pickedRow?.model }} · 点任意处关闭</div>
+      </div>
+    </teleport>
   </div>
 </template>
 
@@ -463,6 +497,7 @@ async function useThreadName() {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .cols {
@@ -494,8 +529,7 @@ async function useThreadName() {
 }
 
 .hit,
-.added-row,
-.ro-row {
+.added-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -505,19 +539,12 @@ async function useThreadName() {
 }
 
 .hit:hover,
-.added-row:hover,
-.ro-row:hover {
+.added-row:hover {
   background: var(--row-hover);
 }
 
 .added-row.active {
   background: var(--accent-soft);
-}
-
-.ro-row {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  margin-bottom: 3px;
 }
 
 .code {
@@ -532,11 +559,6 @@ async function useThreadName() {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.jump {
-  flex: none;
-  color: var(--accent);
 }
 
 .plus {
@@ -570,7 +592,7 @@ async function useThreadName() {
 }
 
 .thumb {
-  height: 140px;
+  height: 150px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -580,13 +602,51 @@ async function useThreadName() {
   overflow: hidden;
 }
 
+.thumb.clickable {
+  cursor: zoom-in;
+}
+
 .thumb-img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+.zoom-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  cursor: zoom-out;
+}
+
+.zoom-img {
+  max-width: 92vw;
+  max-height: 88vh;
+  background: #fff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+
+.zoom-tip {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 12px;
+  opacity: 0.85;
 }
 
 .small {
   font-size: 10.5px;
+}
+
+.center {
+  text-align: center;
 }
 
 .empty-right {

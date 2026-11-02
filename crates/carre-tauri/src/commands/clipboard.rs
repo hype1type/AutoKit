@@ -21,6 +21,14 @@ pub fn copy_text<R: Runtime>(app: AppHandle<R>, text: String) -> CmdResult<()> {
         .map_err(|e| context("写剪贴板失败", e))
 }
 
+/// 读系统剪贴板里的文本：「粘贴选型…」直接读剪贴板，不用先弹框让人再粘一遍。
+#[tauri::command]
+pub fn read_clipboard_text<R: Runtime>(app: AppHandle<R>) -> CmdResult<String> {
+    app.clipboard()
+        .read_text()
+        .map_err(|e| context("剪贴板里没有可读的文本", e))
+}
+
 /// 把系统剪贴板里的位图挂到某编号的某槽位（旧版 Ctrl+V 的粘贴挂图）。
 #[tauri::command]
 pub fn attach_clipboard_image<R: Runtime>(

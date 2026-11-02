@@ -10,6 +10,9 @@ import { call } from './ipc'
  */
 export const copyText = (text: string) => call<void>('copy_text', { text })
 
+/** 读剪贴板里的文本（「粘贴选型…」用：不用先弹框让人再粘一遍）。 */
+export const readClipboardText = () => call<string>('read_clipboard_text')
+
 /** 把剪贴板里的图挂到某编号的某槽位（先 Ctrl+V 粘贴）。 */
 export const attachClipboardImage = (code: string, slot: string) =>
   call<string>('attach_clipboard_image', { code, slot })
