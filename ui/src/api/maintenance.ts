@@ -63,6 +63,21 @@ export const restoreBackup = (name: string) => call<RestoreResult>('restore_back
 
 export const scanOrphans = () => call<OrphanRow[]>('scan_orphans')
 export const trashOrphan = (path: string) => call<string>('trash_orphan', { path })
+
+/** 孤儿图片回收站里的一行（清理面板挪进来的图，回收站里要能看到 / 还原）。 */
+export interface OrphanTrashRow {
+  file: string
+  name: string
+  /** 挪进来之前在哪个路径（空的表示老文件、不知道原处）。 */
+  original: string
+  at: string
+  sizeText: string
+}
+
+export const orphanTrash = () => call<OrphanTrashRow[]>('orphan_trash')
+export const restoreOrphanTrash = (file: string) =>
+  call<string>('restore_orphan_trash', { file })
+export const purgeOrphanTrash = (file: string) => call<void>('purge_orphan_trash', { file })
 export const trashAllOrphans = () => call<[number, number]>('trash_all_orphans')
 
 export const recentLogs = (lines?: number) => call<string>('recent_logs', { lines: lines ?? null })

@@ -1,17 +1,23 @@
 <script setup lang="ts">
 /**
- * 数据模板（旧版 tools/template）。
+ * 数据模板（对齐旧版 `tools/template`）。
  *
- * 模板决定「一页能录什么」：块（表单字段）+ 可选的一张表。校验一律走 core 的
- * `Template::validate`（键重复、类型未知、表列为空…），前端不重写规则。
+ * 布局照旧版：**左边模板清单 + 右边这个模板的定义**；块与列都是「只读列表，点一行弹窗
+ * 才改」，不是常驻一堆输入框 —— 旧版是这么定的（录入时字段多、每行都放编辑框会花掉
+ * 半屏，还会让「现在改的是哪一条」看不出来）。前端这边照搬这套交互，只是把旧版手画的
+ * 表格换成了 Element Plus 的表格与弹窗。
  *
- * 快捷键：Ctrl+S 保存模板（与旧版一致）。
+ * 规则也照旧版守着（校验一律走 core 的 `Template::validate`）：
+ * - 键能改，但改键不搬数据 —— 旧键的值仍留在条目里（体检会报孤儿）；
+ * - 删块不删数据，只是不再出现在录入表单上；
+ * - 「随工具页锁定」的模板只读（这一页录什么已经定死，改了历史条目就对不上表单）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Delete, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, DocumentAdd, Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
   blockKinds,
+  createPage,
   deleteTemplate,
   getTemplate,
   listTemplates,
@@ -30,134 +36,253 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 
+/** 纯 JSON 克隆：`structuredClone` 不能克隆 Vue 的响应式代理（会抛 DataCloneError）。 */
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 const app = useAppStore()
 
+/** 模板清单（只有摘要，点开才读整份定义）。 */
 const metas = ref<TemplateMeta[]>([])
-const current = ref<Template | null>(null)
-const selected = ref('')
+/** 打开时的样子（判断「有没有没存的东西」）。 */
+const saved = ref<Template | null>(null)
+/** 正在编的副本：所有改动都落这里，点保存才写盘。 */
 const draft = ref<Template | null>(null)
+const selected = ref('')
 const problems = ref<Problem[]>([])
 const kinds = ref<string[]>([])
-const dirty = ref(false)
+/** 正用着这个模板的工具页（删之前要拦）。 */
+const usedBy = ref<string[]>([])
 
-const locked = computed(() => current.value?.锁定 === true)
+const locked = computed(() => draft.value?.锁定 === true)
 const table = computed(() => draft.value?.表 ?? null)
+const dirty = computed(() => {
+  if (!draft.value) return false
+  if (!saved.value) return true
+  return JSON.stringify(draft.value) !== JSON.stringify(saved.value)
+})
+const errorCount = computed(() => problems.value.filter((item) => item.error).length)
+const warnCount = computed(() => problems.value.length - errorCount.value)
 
-async function loadList() {
+/** 名称是否改过：改过就要连文件名一起改（页面按名称引用模板）。 */
+const renamed = computed(
+  () => Boolean(draft.value && saved.value && draft.value.名称 !== saved.value.名称)
+)
+
+// ---------------------------------------------------------------------------
+// 清单 / 打开 / 保存
+// ---------------------------------------------------------------------------
+async function loadList(keep?: string) {
   try {
     metas.value = await listTemplates()
-    if (!selected.value && metas.value[0]) await select(metas.value[0].name)
+    if (keep) {
+      if (metas.value.some((meta) => meta.name === keep)) await open(keep)
+      return
+    }
+    if (!selected.value && metas.value[0]) await open(metas.value[0].name)
   } catch (err) {
     toastError(err, '读取模板列表失败')
   }
 }
 
-async function select(name: string) {
+async function open(name: string) {
   selected.value = name
   try {
     const template = await getTemplate(name)
-    current.value = template
+    saved.value = template
     draft.value = JSON.parse(JSON.stringify(template)) as Template
+    dirtySnapshot()
     problems.value = await validateTemplate(draft.value).catch(() => [])
-    dirty.value = false
+    usedBy.value = await pagesUsingTemplate(name).catch(() => [])
   } catch (err) {
-    current.value = null
+    saved.value = null
     draft.value = null
+    usedBy.value = []
     toastError(err, '读取模板失败')
   }
 }
 
-function touch() {
-  dirty.value = true
+/** 保存后刷新「脏」判断的基准。 */
+function dirtySnapshot() {
+  saved.value = draft.value
+    ? (JSON.parse(JSON.stringify(draft.value)) as Template)
+    : null
 }
 
-async function refreshProblems() {
+async function revalidate() {
   if (!draft.value) return
   try {
     problems.value = await validateTemplate(draft.value)
-  } catch {
-    /* 校验失败不影响编辑 */
+  } catch (err) {
+    toastError(err, '校验失败（不影响继续编辑）')
   }
 }
 
-async function saveCurrent() {
+async function save() {
   if (!draft.value) return
+  if (locked.value) {
+    app.setStatus('这个模板随工具页锁定，字段不可改', 'error')
+    return
+  }
   try {
+    // 先校验：有错就不写盘（旧版也是这么做的，免得存进去一份用不了的模板）
+    problems.value = await validateTemplate(draft.value)
+    const first = problems.value.find((item) => item.error)
+    if (first) {
+      app.setStatus(`没保存：${first.text}`, 'error')
+      return
+    }
+    if (renamed.value && saved.value) {
+      // 改名 = 连文件名一起改，否则工具页里的引用会指向不存在的模板
+      await renameTemplate(saved.value.名称, draft.value.名称)
+    }
     const path = await saveTemplate(draft.value)
-    current.value = JSON.parse(JSON.stringify(draft.value)) as Template
-    dirty.value = false
-    await refreshProblems()
-    await loadList()
-    toastOk(`模板已保存：${path}`)
+    dirtySnapshot()
+    await loadList(draft.value.名称)
+    toastOk(`已保存：${path}`)
   } catch (err) {
     toastError(err, '保存模板失败')
   }
 }
 
-async function createTemplate() {
-  const name = await promptText('新模板的名字', '新模板', { title: '新建模板' })
-  if (!name) return
+async function refreshAll() {
+  await loadList(selected.value || undefined)
+  await revalidate()
+}
+
+// ---------------------------------------------------------------------------
+// 新建 / 另存副本 / 建页 / 删除
+// ---------------------------------------------------------------------------
+const starter = ref<{ open: boolean; name: string; kind: 'blank' | 'clause' | 'part' }>({
+  open: false,
+  name: '',
+  kind: 'blank'
+})
+
+const STARTERS: { id: 'blank' | 'clause' | 'part'; label: string; note: string }[] = [
+  { id: 'clause', label: '标准条文', note: '标准号 + 名称 + 正文 + 示意图 + 出处' },
+  { id: 'part', label: '零件数据', note: '名称 / 材料 / 备注 + 一张尺寸表' },
+  { id: 'blank', label: '空模板', note: '什么都没有，自己一块一块加' }
+]
+
+function openStarter() {
+  starter.value = { open: true, name: '', kind: 'clause' }
+}
+
+/** 名字重了就加 2、3…（旧版同样的规则）。 */
+function uniqueName(base: string) {
+  let candidate = base
+  let index = 2
+  while (metas.value.some((meta) => meta.name === candidate)) candidate = `${base}${index++}`
+  return candidate
+}
+
+async function create() {
+  const name = starter.value.name.trim() || STARTERS.find((s) => s.id === starter.value.kind)!.label
   try {
-    const template = await newTemplate(name)
+    const template = await newTemplate(uniqueName(name), starter.value.kind)
+    starter.value.open = false
     selected.value = ''
-    await loadList()
-    await select(template.名称)
+    await loadList(template.名称)
     toastOk(`已新建模板：${template.名称}`)
   } catch (err) {
     toastError(err, '新建模板失败')
   }
 }
 
-async function renameCurrent() {
-  if (!current.value) return
-  const name = await promptText('新的模板名', current.value.名称, { title: '模板改名' })
-  if (!name || name === current.value.名称) return
+/** 另存为副本：内容照抄，名字换一个，锁定状态清掉（副本是拿来改的）。 */
+async function duplicate() {
+  if (!draft.value) return
+  const name = await promptText('副本的模板名', uniqueName(`${draft.value.名称} 副本`), {
+    title: '另存为副本'
+  })
+  if (!name) return
   try {
-    await renameTemplate(current.value.名称, name)
-    selected.value = name
-    await loadList()
-    await select(name)
-    toastOk(`模板已改名：${name}`)
+    const copy: Template = JSON.parse(JSON.stringify(draft.value)) as Template
+    copy.名称 = uniqueName(name)
+    delete copy.锁定
+    const path = await saveTemplate(copy)
+    selected.value = ''
+    await loadList(copy.名称)
+    toastOk(`已另存为「${copy.名称}」：${path}`)
   } catch (err) {
-    toastError(err, '模板改名失败')
+    toastError(err, '另存副本失败')
   }
 }
 
-async function removeCurrent() {
-  if (!current.value) return
+/** 用它建一页：模板定字段，工具页是长期录数据的壳。 */
+async function makePage() {
+  if (!draft.value) return
+  if (dirty.value) {
+    app.setStatus('先保存模板，再拿它建页（否则页面锁的是磁盘上的旧版本）', 'error')
+    return
+  }
+  const name = await promptText('新工具页的名字', draft.value.名称, { title: '用它建一页' })
+  if (!name) return
   try {
-    const used = await pagesUsingTemplate(current.value.名称)
-    if (used.length > 0) {
-      app.setStatus(`模板「${current.value.名称}」被这些页面用着：${used.join('、')}，不能删`, 'error')
-      return
-    }
-    const ok = await confirmAction(`删除模板「${current.value.名称}」？（进回收站，可还原）`, {
-      title: '删除模板',
-      danger: true,
-      confirmText: '删除'
-    })
-    if (!ok) return
-    await deleteTemplate(current.value.名称)
+    const meta = await createPage(name, draft.value.名称)
+    await app.loadPageTools()
+    app.setTool(`page:${meta.name}`)
+    toastOk(`已建工具页：${meta.title}（模板随之锁定）`)
+  } catch (err) {
+    toastError(err, '建页失败')
+  }
+}
+
+async function remove() {
+  if (!draft.value) return
+  if (locked.value) {
+    app.setStatus('这个模板随工具页锁定，先删掉用它的工具页再删模板', 'error')
+    return
+  }
+  const used = await pagesUsingTemplate(draft.value.名称).catch(() => [])
+  if (used.length > 0) {
+    app.setStatus(`模板被这些工具页用着：${used.join('、')} —— 不能删`, 'error')
+    return
+  }
+  const ok = await confirmAction(
+    `删除模板「${draft.value.名称}」？\n模板文件会进回收站，可以还原。`,
+    { title: '删除模板', danger: true, confirmText: '删除' }
+  )
+  if (!ok) return
+  try {
+    await deleteTemplate(draft.value.名称)
     selected.value = ''
-    current.value = null
+    saved.value = null
     draft.value = null
     await loadList()
-    toastOk('模板已删除')
+    toastOk('模板已删除（在回收站里）')
   } catch (err) {
     toastError(err, '删除模板失败')
   }
 }
 
-// ---- 块编辑 ----
-function addBlock() {
-  if (!draft.value) return
-  const base = '新块'
-  let key = base
+// ---------------------------------------------------------------------------
+// 块：加 / 改（弹窗）/ 挪 / 删
+// ---------------------------------------------------------------------------
+interface BlockForm extends BlockDef {
+  /** 下拉候选值在弹窗里用一个输入框编辑，`、` 分隔。 */
+  选项文本: string
+}
+
+const blockDialog = ref<{ open: boolean; index: number; form: BlockForm | null }>({
+  open: false,
+  index: -1,
+  form: null
+})
+
+const alignOptions = ['居左', '居中', '居右']
+const sizeOptions = ['小', '正常', '大']
+
+function blankBlock(): BlockForm {
+  const keys = new Set((draft.value?.块 ?? []).map((block) => block.键))
+  let key = '新块'
   let index = 2
-  while (draft.value.块.some((block) => block.键 === key)) key = `${base}${index++}`
-  const block: BlockDef = {
+  while (keys.has(key)) key = `新块${index++}`
+  return {
     键: key,
-    显示名: key,
+    显示名: '',
     类型: '文字',
     分组: '',
     占宽: '半栏',
@@ -166,37 +291,103 @@ function addBlock() {
     选项: [],
     说明: '',
     对齐: '居左',
-    字号: '正常'
+    字号: '正常',
+    加粗: false,
+    选项文本: ''
   }
-  draft.value.块.push(block)
-  touch()
+}
+
+function addBlock() {
+  if (!draft.value || locked.value) return
+  blockDialog.value = { open: true, index: -1, form: blankBlock() }
+}
+
+function editBlock(index: number) {
+  const block = draft.value?.块[index]
+  if (!block || locked.value) return
+  blockDialog.value = {
+    open: true,
+    index,
+    form: { ...clone(block), 选项文本: (block.选项 ?? []).join('、') }
+  }
+}
+
+function confirmBlock() {
+  const { index, form } = blockDialog.value
+  if (!draft.value || !form) return
+  const block: BlockDef = {
+    键: form.键.trim(),
+    显示名: form.显示名.trim(),
+    类型: form.类型,
+    分组: form.分组.trim(),
+    占宽: form.占宽,
+    必填: form.必填,
+    单位: form.单位.trim(),
+    选项:
+      form.类型 === '下拉'
+        ? form.选项文本
+            .split(/[、,，]/)
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : [],
+    说明: form.说明.trim(),
+    对齐: form.对齐,
+    字号: form.字号,
+    加粗: form.加粗
+  }
+  if (!block.键) {
+    app.setStatus('块的「键」不能空（数据的落点）', 'error')
+    return
+  }
+  const duplicate = draft.value.块.some(
+    (item, at) => item.键 === block.键 && at !== index
+  )
+  if (duplicate) {
+    app.setStatus(`键「${block.键}」已经有一个块用了`, 'error')
+    return
+  }
+  if (index >= 0) draft.value.块[index] = block
+  else draft.value.块.push(block)
+  blockDialog.value = { open: false, index: -1, form: null }
+  void revalidate()
 }
 
 async function removeBlock(index: number) {
-  if (!draft.value) return
-  const block = draft.value.块[index]
+  const block = draft.value?.块[index]
+  if (!draft.value || !block || locked.value) return
   const ok = await confirmAction(
-    `删掉块「${block.显示名 || block.键}」？\n（页面上已经录的值会变成孤儿数据，仍然保留在文件里）`,
-    { title: '删块', danger: true, confirmText: '删除' }
+    `删掉块「${block.显示名 || block.键}」？\n页面上已经录的值会变成孤儿数据，仍然保留在文件里。`,
+    { title: '删除块', danger: true, confirmText: '删除' }
   )
   if (!ok) return
   draft.value.块.splice(index, 1)
-  touch()
+  void revalidate()
 }
 
 function moveBlock(index: number, delta: number) {
-  if (!draft.value) return
+  if (!draft.value || locked.value) return
   const next = index + delta
   if (next < 0 || next >= draft.value.块.length) return
-  const list = draft.value.块
-  const [item] = list.splice(index, 1)
-  list.splice(next, 0, item)
-  touch()
+  const [item] = draft.value.块.splice(index, 1)
+  draft.value.块.splice(next, 0, item)
 }
 
-// ---- 表编辑 ----
+// ---------------------------------------------------------------------------
+// 表与列
+// ---------------------------------------------------------------------------
+const columnDialog = ref<{ open: boolean; index: number; form: ColumnForm | null }>({
+  open: false,
+  index: -1,
+  form: null
+})
+
+interface ColumnForm extends ColumnDef {
+  /** 表头在弹窗里写一行，多段用 `/` 分隔。 */
+  表头文本: string
+}
+
 async function toggleTable() {
-  if (!draft.value) return
+  if (!draft.value || locked.value) return
   if (draft.value.表) {
     const ok = await confirmAction(
       '去掉这张表？表定义会丢，页面上已经录的表数据仍保留在条目里。',
@@ -218,49 +409,103 @@ async function toggleTable() {
       默认合并单元格: true
     }
   }
-  touch()
+  void revalidate()
 }
 
-async function addColumn() {
-  if (!table.value) return
-  const key = await promptText('新列的键', '新列', { title: '加一列' })
-  if (!key) return
-  const column: ColumnDef = { 键: key, 表头: [key], 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }
-  table.value.列.push(column)
-  touch()
+function addColumn() {
+  if (!table.value || locked.value) return
+  const keys = new Set(table.value.列.map((column) => column.键))
+  let key = '新列'
+  let index = 2
+  while (keys.has(key)) key = `新列${index++}`
+  columnDialog.value = {
+    open: true,
+    index: -1,
+    form: { 键: key, 表头: [key], 表头文本: key, 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }
+  }
+}
+
+function editColumn(index: number) {
+  const column = table.value?.列[index]
+  if (!column || locked.value) return
+  columnDialog.value = {
+    open: true,
+    index,
+    form: {
+      ...clone(column),
+      表头文本: (column.表头 ?? []).join(' / ')
+    }
+  }
+}
+
+function confirmColumn() {
+  const { index, form } = columnDialog.value
+  const target = table.value
+  if (!target || !form) return
+  const column: ColumnDef = {
+    键: form.键.trim(),
+    表头: form.表头文本
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean),
+    单位: form.单位.trim(),
+    类型: form.类型,
+    对齐: form.对齐,
+    宽度: Number(form.宽度) || 0
+  }
+  if (!column.键) {
+    app.setStatus('列的「键」不能空', 'error')
+    return
+  }
+  if (!column.表头.length) column.表头 = [column.键]
+  const duplicate = target.列.some((item, at) => item.键 === column.键 && at !== index)
+  if (duplicate) {
+    app.setStatus(`列键「${column.键}」已经有一个列用了`, 'error')
+    return
+  }
+  if (index >= 0) target.列[index] = column
+  else target.列.push(column)
+  columnDialog.value = { open: false, index: -1, form: null }
+  void revalidate()
 }
 
 async function removeColumn(index: number) {
-  if (!table.value) return
-  const column = table.value.列[index]
+  const column = table.value?.列[index]
+  if (!table.value || !column || locked.value) return
   const ok = await confirmAction(`删掉列「${column.键}」？`, {
-    title: '删列',
+    title: '删除列',
     danger: true,
     confirmText: '删除'
   })
   if (!ok) return
   table.value.列.splice(index, 1)
-  touch()
+  void revalidate()
 }
 
-function setHeader(column: ColumnDef, text: string) {
-  column.表头 = text.split('/').map((part) => part.trim())
-  touch()
+function moveColumn(index: number, delta: number) {
+  const target = table.value
+  if (!target || locked.value) return
+  const next = index + delta
+  if (next < 0 || next >= target.列.length) return
+  const [item] = target.列.splice(index, 1)
+  target.列.splice(next, 0, item)
 }
 
-function headerOf(column: ColumnDef): string {
-  return (column.表头 ?? []).join(' / ')
-}
+/** 表格里「表头」一列的显示文本。 */
+const headerText = (column: ColumnDef) => (column.表头 ?? []).join(' / ') || '—'
+/** 块列表里「排版」一列的显示文本（对齐 · 字号 · 粗）。 */
+const layoutText = (block: BlockDef) =>
+  [block.对齐 || '居左', block.字号 || '正常', block.加粗 ? '粗' : ''].filter(Boolean).join(' · ')
 
-function setOptions(block: BlockDef, text: string) {
-  block.选项 = text
-    .split(/[、,，]/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-  touch()
-}
+/** 表格行带上真实下标：`el-table` 回调给的是行对象，在响应式数组上 indexOf 找不到。 */
+const blockRows = computed(() =>
+  (draft.value?.块 ?? []).map((block, index) => ({ block, index }))
+)
+const columnRows = computed(() =>
+  (table.value?.列 ?? []).map((column, index) => ({ column, index }))
+)
 
-useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void saveCurrent() }])
+useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void save() }])
 
 onMounted(async () => {
   kinds.value = await blockKinds().catch(() => [
@@ -283,20 +528,25 @@ onMounted(async () => {
     <div class="toolbar">
       <strong>数据模板</strong>
       <span class="sep" />
-      <el-button type="primary" :icon="Plus" @click="createTemplate">新建模板</el-button>
-      <el-button :disabled="!current" @click="renameCurrent">改名</el-button>
-      <el-button :icon="Delete" :disabled="!current" @click="removeCurrent">删除</el-button>
+      <el-button :icon="Refresh" @click="refreshAll">重读</el-button>
+      <el-button type="primary" :icon="Plus" @click="openStarter">新建</el-button>
       <span class="sep" />
-      <el-button :disabled="!draft || locked" @click="saveCurrent">
+      <el-button :disabled="!draft || locked" @click="save">
         保存{{ dirty ? '（未保存）' : '' }}
       </el-button>
-      <el-button :icon="Refresh" @click="draft && refreshProblems()">重新校验</el-button>
+      <el-button :icon="DocumentAdd" :disabled="!draft" @click="duplicate">另存为副本</el-button>
+      <el-button :disabled="!draft || dirty" @click="makePage">用它建一页</el-button>
+      <el-button :icon="Delete" :disabled="!draft || locked" @click="remove">删除</el-button>
       <span class="fill" />
-      <el-tag v-if="locked" size="small" type="info" effect="plain">随工具页锁定，不能改</el-tag>
+      <el-tag v-if="draft && locked" size="small" type="warning" effect="plain">
+        随工具页锁定 · 字段不可改
+      </el-tag>
+      <el-tag v-else-if="dirty" size="small" effect="plain">● 有改动没保存</el-tag>
       <span class="hint">Ctrl+S 保存</span>
     </div>
 
     <div class="body">
+      <!-- 左：模板清单（点一行打开） -->
       <aside class="tpl-list">
         <div class="list-head">模板 {{ metas.length }}</div>
         <div class="list scroll">
@@ -305,108 +555,124 @@ onMounted(async () => {
             :key="meta.name"
             class="item"
             :class="{ active: meta.name === selected }"
-            @click="select(meta.name)"
+            :title="meta.error ? `读不出来：${meta.error}` : meta.note || meta.name"
+            @click="open(meta.name)"
           >
-            <span class="name">{{ meta.title }}</span>
+            <span class="name" :class="{ broken: Boolean(meta.error) }">{{ meta.title }}</span>
             <span class="meta hint">
-              {{ meta.blocks }} 块{{ meta.hasTable ? ' · 有表' : '' }}{{ meta.locked ? ' · 锁定' : '' }}
+              <template v-if="meta.error">读不出来：{{ meta.error }}</template>
+              <template v-else>
+                {{ meta.blocks }} 块<template v-if="meta.hasTable"> · 带表</template>
+                <template v-if="meta.locked"> · 随页锁定</template>
+              </template>
             </span>
-            <span v-if="meta.error" class="err">{{ meta.error }}</span>
           </div>
-          <el-empty v-if="metas.length === 0" description="还没有模板" :image-size="56" />
+          <el-empty v-if="metas.length === 0" description="还没有模板，点「新建」" :image-size="56" />
         </div>
       </aside>
 
-      <section v-if="draft" class="editor scroll">
+      <!-- 右：这个模板的定义 -->
+      <section v-if="draft" class="detail scroll">
         <div class="basic">
           <label class="field">
             <span>名称</span>
-            <el-input v-model="draft.名称" size="small" @input="touch()" />
+            <el-input
+              v-model="draft.名称"
+              size="small"
+              :disabled="locked"
+              placeholder="也是模板文件名"
+            />
           </label>
           <label class="field">
             <span>默认单位</span>
-            <el-input v-model="draft.单位" size="small" placeholder="mm" @input="touch()" />
+            <el-input v-model="draft.单位" size="small" :disabled="locked" placeholder="mm" />
           </label>
           <label class="field wide">
             <span>说明</span>
-            <el-input v-model="draft.说明" size="small" @input="touch()" />
+            <el-input
+              v-model="draft.说明"
+              size="small"
+              :disabled="locked"
+              placeholder="这个模板是干什么用的"
+            />
           </label>
         </div>
 
-        <el-alert
-          v-if="problems.length"
-          :title="`校验：${problems.length} 个问题`"
-          type="warning"
-          :closable="false"
-          show-icon
-        >
-          <div v-for="(problem, index) in problems" :key="index" class="problem">
-            {{ problem.error ? '✕' : '!' }} {{ problem.text }}
-          </div>
-        </el-alert>
+        <div class="hint">
+          {{ saved ? `模板文件：${saved.名称}.json` : '还没保存过' }}
+          <template v-if="usedBy.length"> · 有 {{ usedBy.length }} 个工具页在用：{{ usedBy.join('、') }}</template>
+        </div>
 
-        <section class="block-section">
+        <!-- 块 -->
+        <section class="section">
           <header>
             <h4>块（表单字段）{{ draft.块.length }}</h4>
             <span class="fill" />
             <el-button size="small" :icon="Plus" :disabled="locked" @click="addBlock">加块</el-button>
           </header>
-          <div class="blocks">
-            <div v-for="(block, index) in draft.块" :key="index" class="block">
-              <div class="block-row">
-                <el-input v-model="block.键" class="w-key mono" size="small" placeholder="键" :disabled="locked" @input="touch()" />
-                <el-input v-model="block.显示名" class="w-label" size="small" placeholder="显示名" :disabled="locked" @input="touch()" />
-                <el-select v-model="block.类型" class="w-kind" size="small" :disabled="locked" @change="touch()">
-                  <el-option v-for="kind in kinds" :key="kind" :label="kind" :value="kind" />
-                </el-select>
-                <el-input v-model="block.分组" class="w-group" size="small" placeholder="分组" :disabled="locked" @input="touch()" />
-                <el-input v-model="block.单位" class="w-unit" size="small" placeholder="单位" :disabled="locked" @input="touch()" />
-                <el-select v-model="block.占宽" class="w-width" size="small" :disabled="locked" @change="touch()">
-                  <el-option label="半栏" value="半栏" />
-                  <el-option label="整栏" value="整栏" />
-                </el-select>
-                <el-checkbox v-model="block.必填" :disabled="locked" @change="touch()">必填</el-checkbox>
-                <span class="fill" />
-                <el-button size="small" text :disabled="locked || index === 0" @click="moveBlock(index, -1)">↑</el-button>
+          <el-table
+            :data="blockRows"
+            size="small"
+            class="tbl"
+            empty-text="还没有块，点「加块」"
+            @row-click="(row: { block: BlockDef; index: number }) => editBlock(row.index)"
+          >
+            <el-table-column label="显示名" min-width="140">
+              <template #default="{ row }">
+                <span>{{ row.block.显示名 || '—' }}</span>
+                <span class="hint mono key-under">{{ row.block.键 }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="类型" width="86">
+              <template #default="{ row }">{{ row.block.类型 }}</template>
+            </el-table-column>
+            <el-table-column label="分组" width="90">
+              <template #default="{ row }">{{ row.block.分组 || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="排版" width="132">
+              <template #default="{ row }">{{ layoutText(row.block) }}</template>
+            </el-table-column>
+            <el-table-column label="占宽" width="62">
+              <template #default="{ row }">{{ row.block.占宽 }}</template>
+            </el-table-column>
+            <el-table-column label="必填" width="56">
+              <template #default="{ row }">{{ row.block.必填 ? '是' : '—' }}</template>
+            </el-table-column>
+            <el-table-column width="104" align="right">
+              <template #default="{ row }">
                 <el-button
                   size="small"
                   text
-                  :disabled="locked || index === draft.块.length - 1"
-                  @click="moveBlock(index, 1)"
+                  :disabled="locked || row.index === 0"
+                  @click.stop="moveBlock(row.index, -1)"
+                >
+                  ↑
+                </el-button>
+                <el-button
+                  size="small"
+                  text
+                  :disabled="locked || row.index === draft!.块.length - 1"
+                  @click.stop="moveBlock(row.index, 1)"
                 >
                   ↓
                 </el-button>
-                <el-button size="small" text type="danger" :disabled="locked" @click="removeBlock(index)">
+                <el-button
+                  size="small"
+                  text
+                  type="danger"
+                  :disabled="locked"
+                  @click.stop="removeBlock(row.index)"
+                >
                   ×
                 </el-button>
-              </div>
-              <div v-if="block.类型 === '下拉'" class="block-row second">
-                <el-input
-                  size="small"
-                  :model-value="block.选项.join('、')"
-                  placeholder="候选值，用「、」或逗号分隔"
-                  :disabled="locked"
-                  @update:model-value="setOptions(block, String($event ?? ''))"
-                />
-              </div>
-              <div
-                v-else-if="block.类型 !== '小标题' && block.类型 !== '分隔线'"
-                class="block-row second"
-              >
-                <el-input
-                  v-model="block.说明"
-                  size="small"
-                  placeholder="表单里输入框下方的灰色小字（可空）"
-                  :disabled="locked"
-                  @input="touch()"
-                />
-              </div>
-            </div>
-            <el-empty v-if="draft.块.length === 0" description="还没有块，点「加块」" :image-size="56" />
-          </div>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="hint">点一行改它；键定下就别改（改键等于让存量数据变成孤儿）。</div>
         </section>
 
-        <section class="block-section">
+        <!-- 表 -->
+        <section class="section">
           <header>
             <h4>表</h4>
             <span class="fill" />
@@ -414,114 +680,269 @@ onMounted(async () => {
               {{ draft.表 ? '去掉表' : '加一张表' }}
             </el-button>
           </header>
-          <div v-if="!draft.表" class="hint">这个模板没有表（只用块录文字/数值）。</div>
+
+          <div v-if="!draft.表" class="hint">这个模板没有表（只用块录文字 / 数值）。</div>
           <template v-else-if="table">
             <div class="basic">
               <label class="field">
                 <span>表名（键）</span>
-                <el-input v-model="table.键" size="small" :disabled="locked" @input="touch()" />
+                <el-input v-model="table.键" size="small" :disabled="locked" />
               </label>
               <label class="field">
                 <span>行键列</span>
                 <el-input
                   v-model="table.行键列"
                   size="small"
-                  placeholder="留空 = 每条自己选"
                   :disabled="locked"
-                  @input="touch()"
+                  placeholder="留空 = 每条自己选"
                 />
               </label>
-              <label class="field">
-                <span>统一列宽（px，0=默认 90）</span>
+              <label class="field narrow">
+                <span>统一列宽</span>
                 <el-input-number
                   v-model="table.统一列宽"
                   size="small"
                   :min="0"
                   :step="10"
                   :disabled="locked"
-                  @change="touch()"
+                  controls-position="right"
                 />
               </label>
-              <label class="field">
-                <span>行高（px，0=默认）</span>
+              <label class="field narrow">
+                <span>行高</span>
                 <el-input-number
                   v-model="table.行高"
                   size="small"
                   :min="0"
                   :step="2"
                   :disabled="locked"
-                  @change="touch()"
+                  controls-position="right"
                 />
               </label>
               <label class="field">
                 <span>内容对齐</span>
-                <el-select v-model="table.内容对齐" size="small" :disabled="locked" @change="touch()">
-                  <el-option label="居左" value="居左" />
-                  <el-option label="居中" value="居中" />
-                  <el-option label="居右" value="居右" />
+                <el-select v-model="table.内容对齐" size="small" :disabled="locked">
+                  <el-option v-for="item in alignOptions" :key="item" :label="item" :value="item" />
                 </el-select>
               </label>
             </div>
 
             <div class="switches">
-              <el-checkbox v-model="table.列不固定" :disabled="locked" @change="touch()">
+              <el-checkbox v-model="table.列不固定" :disabled="locked">
                 列不固定（每条自己定列）
               </el-checkbox>
-              <el-checkbox v-model="table.显示表格线" :disabled="locked" @change="touch()">
-                显示表格线
-              </el-checkbox>
-              <el-checkbox v-model="table.列宽自适应" :disabled="locked" @change="touch()">
-                列宽自适应内容
-              </el-checkbox>
-              <el-checkbox v-model="table.默认合并单元格" :disabled="locked" @change="touch()">
+              <el-checkbox v-model="table.显示表格线" :disabled="locked">显示表格线</el-checkbox>
+              <el-checkbox v-model="table.列宽自适应" :disabled="locked">列宽自适应内容</el-checkbox>
+              <el-checkbox v-model="table.默认合并单元格" :disabled="locked">
                 按值合并相邻单元格
               </el-checkbox>
             </div>
 
-            <div class="columns">
-              <div class="col-head">
-                <span class="w-key">键</span>
-                <span class="w-label">表头（多段用 / 分隔）</span>
-                <span class="w-unit">单位</span>
-                <span class="w-unit">宽度</span>
-                <span class="fill" />
-                <el-button size="small" :icon="Plus" :disabled="locked" @click="addColumn">列</el-button>
-              </div>
-              <div v-for="(column, index) in table.列" :key="index" class="col-row">
-                <el-input v-model="column.键" class="w-key mono" size="small" :disabled="locked" @input="touch()" />
-                <el-input
-                  class="w-label"
-                  size="small"
-                  :model-value="headerOf(column)"
-                  :disabled="locked"
-                  @update:model-value="setHeader(column, String($event ?? ''))"
-                />
-                <el-input v-model="column.单位" class="w-unit" size="small" :disabled="locked" @input="touch()" />
-                <el-input-number
-                  v-model="column.宽度"
-                  class="w-unit"
-                  size="small"
-                  :min="0"
-                  :step="10"
-                  :disabled="locked"
-                  @change="touch()"
-                />
-                <span class="fill" />
-                <el-button size="small" text type="danger" :disabled="locked" @click="removeColumn(index)">
-                  ×
-                </el-button>
-              </div>
-              <el-empty v-if="table.列.length === 0" description="还没有列" :image-size="48" />
-            </div>
+            <header class="sub">
+              <h4>列 {{ table.列.length }}</h4>
+              <span class="fill" />
+              <el-button size="small" :icon="Plus" :disabled="locked" @click="addColumn">加列</el-button>
+            </header>
+            <el-table
+              :data="columnRows"
+              size="small"
+              class="tbl"
+              empty-text="还没有列，点「加列」"
+              @row-click="(row: { column: ColumnDef; index: number }) => editColumn(row.index)"
+            >
+              <el-table-column label="键" width="120">
+                <template #default="{ row }"><span class="mono">{{ row.column.键 }}</span></template>
+              </el-table-column>
+              <el-table-column label="表头（多段用 / 分隔）" min-width="180">
+                <template #default="{ row }">{{ headerText(row.column) }}</template>
+              </el-table-column>
+              <el-table-column label="单位" width="70">
+                <template #default="{ row }">{{ row.column.单位 || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="类型" width="70">
+                <template #default="{ row }">{{ row.column.类型 || '文字' }}</template>
+              </el-table-column>
+              <el-table-column label="宽度" width="70">
+                <template #default="{ row }">
+                  {{ row.column.宽度 > 0 ? `${row.column.宽度}px` : '默认' }}
+                </template>
+              </el-table-column>
+              <el-table-column width="104" align="right">
+                <template #default="{ row }">
+                  <el-button
+                    size="small"
+                    text
+                    :disabled="locked || row.index === 0"
+                    @click.stop="moveColumn(row.index, -1)"
+                  >
+                    ←
+                  </el-button>
+                  <el-button
+                    size="small"
+                    text
+                    :disabled="locked || row.index === table!.列.length - 1"
+                    @click.stop="moveColumn(row.index, 1)"
+                  >
+                    →
+                  </el-button>
+                  <el-button
+                    size="small"
+                    text
+                    type="danger"
+                    :disabled="locked"
+                    @click.stop="removeColumn(row.index)"
+                  >
+                    ×
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
           </template>
         </section>
 
-        <div class="footer-hint hint">
-          块键定下就别改（改键等于迁移存量数据）；想换字段就新建一个模板 / 工具页。
-        </div>
+        <!-- 校验 -->
+        <section class="section">
+          <header>
+            <h4>
+              校验
+              <template v-if="problems.length">
+                ：{{ errorCount }} 个错误 · {{ warnCount }} 个提醒
+              </template>
+              <template v-else>：没问题</template>
+            </h4>
+            <span class="fill" />
+            <el-button size="small" @click="revalidate">重新校验</el-button>
+          </header>
+          <ul v-if="problems.length" class="problems">
+            <li v-for="(problem, index) in problems" :key="index" :class="{ err: problem.error }">
+              {{ problem.error ? '✕' : '!' }} {{ problem.text }}
+            </li>
+          </ul>
+          <div v-else class="hint">有错误时「保存」会拒绝写盘（旧版同样口径）。</div>
+        </section>
       </section>
-      <el-empty v-else description="左边挑一个模板，或者「新建模板」" class="center" />
+      <el-empty v-else description="左边挑一个模板，或者点「新建」" class="center" />
     </div>
+
+    <!-- 新建：先挑起点 -->
+    <el-dialog v-model="starter.open" title="新建模板" width="420px" align-center>
+      <el-radio-group v-model="starter.kind" class="starters">
+        <el-radio v-for="item in STARTERS" :key="item.id" :value="item.id" class="starter">
+          <span class="starter-label">{{ item.label }}</span>
+          <span class="hint">{{ item.note }}</span>
+        </el-radio>
+      </el-radio-group>
+      <el-input
+        v-model="starter.name"
+        size="default"
+        placeholder="模板名（留空就用起点的名字）"
+        class="starter-name"
+      />
+      <template #footer>
+        <el-button @click="starter.open = false">取消</el-button>
+        <el-button type="primary" @click="create">新建</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 编辑块 -->
+    <el-dialog v-model="blockDialog.open" :title="blockDialog.index >= 0 ? '编辑块' : '加一个块'" width="520px" align-center>
+      <el-form v-if="blockDialog.form" label-width="72px" size="small" class="form">
+        <el-form-item label="显示名">
+          <el-input v-model="blockDialog.form.显示名" placeholder="表单上写什么，空则用键" />
+        </el-form-item>
+        <el-form-item label="键">
+          <el-input v-model="blockDialog.form.键" class="mono" placeholder="数据的落点，模板内唯一" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="blockDialog.form.类型" class="fill-w">
+            <el-option v-for="kind in kinds" :key="kind" :label="kind" :value="kind" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="分组">
+          <el-input v-model="blockDialog.form.分组" placeholder="分节标题，同组排在一起（可空）" />
+        </el-form-item>
+        <el-form-item label="占宽">
+          <el-radio-group v-model="blockDialog.form.占宽">
+            <el-radio value="半栏">半栏</el-radio>
+            <el-radio value="整栏">整栏</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="单位">
+          <el-input v-model="blockDialog.form.单位" placeholder="mm / °（可空）" />
+        </el-form-item>
+        <el-form-item v-if="blockDialog.form.类型 === '下拉'" label="候选值">
+          <el-input v-model="blockDialog.form.选项文本" placeholder="用「、」或逗号分隔" />
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="blockDialog.form.说明" placeholder="输入框下面的灰色小字（可空）" />
+        </el-form-item>
+        <el-form-item label="对齐">
+          <el-radio-group v-model="blockDialog.form.对齐">
+            <el-radio v-for="item in alignOptions" :key="item" :value="item">{{ item }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="字号">
+          <el-radio-group v-model="blockDialog.form.字号">
+            <el-radio v-for="item in sizeOptions" :key="item" :value="item">{{ item }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="加粗">
+          <el-checkbox v-model="blockDialog.form.加粗">显示时加粗</el-checkbox>
+        </el-form-item>
+        <el-form-item label="必填">
+          <el-checkbox v-model="blockDialog.form.必填">没填就不让存</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="blockDialog.open = false">取消</el-button>
+        <el-button type="primary" @click="confirmBlock">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 编辑列 -->
+    <el-dialog
+      v-model="columnDialog.open"
+      :title="columnDialog.index >= 0 ? '编辑列' : '加一列'"
+      width="460px"
+      align-center
+    >
+      <el-form v-if="columnDialog.form" label-width="72px" size="small" class="form">
+        <el-form-item label="键">
+          <el-input v-model="columnDialog.form.键" class="mono" placeholder="数据的落点，表内唯一" />
+        </el-form-item>
+        <el-form-item label="表头">
+          <el-input v-model="columnDialog.form.表头文本" placeholder="多段用 / 分隔，如：对边 / s max" />
+        </el-form-item>
+        <el-form-item label="单位">
+          <el-input v-model="columnDialog.form.单位" placeholder="mm（可空）" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="columnDialog.form.类型">
+            <el-radio value="文字">文字</el-radio>
+            <el-radio value="数值">数值</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="对齐">
+          <el-radio-group v-model="columnDialog.form.对齐">
+            <el-radio value="">跟随表</el-radio>
+            <el-radio v-for="item in alignOptions" :key="item" :value="item">{{ item }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="宽度">
+          <el-input-number
+            v-model="columnDialog.form.宽度"
+            :min="0"
+            :step="10"
+            controls-position="right"
+          />
+          <span class="hint inline">0 = 用统一列宽 / 默认 90px</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="columnDialog.open = false">取消</el-button>
+        <el-button type="primary" @click="confirmColumn">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -532,8 +953,9 @@ onMounted(async () => {
   min-height: 0;
 }
 
+/* 左栏：模板清单（旧版 236px） */
 .tpl-list {
-  width: 205px;
+  width: 236px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -544,7 +966,7 @@ onMounted(async () => {
 
 .list-head {
   flex: none;
-  padding: 4px 8px;
+  padding: 5px 9px;
   font-size: 11px;
   color: var(--muted);
   border-bottom: 1px solid var(--border);
@@ -555,7 +977,7 @@ onMounted(async () => {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px;
+  padding: 5px;
 }
 
 .item {
@@ -565,14 +987,16 @@ onMounted(async () => {
   gap: 1px;
   width: 100%;
   padding: 5px 8px;
-  margin-bottom: 2px;
-  border: 1px solid transparent;
+  margin-bottom: 3px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  cursor: default;
+  background: var(--panel);
+  cursor: pointer;
 }
 
 .item:hover {
   background: var(--row-hover);
+  border-color: var(--accent);
 }
 
 .item.active {
@@ -581,26 +1005,36 @@ onMounted(async () => {
 }
 
 .item .name {
-  font-size: 12px;
+  font-size: 12.5px;
+  color: var(--text);
 }
 
-.item .meta {
-  font-size: 10px;
+.item.active .name {
+  font-weight: 700;
+  color: var(--accent-deep);
 }
 
-.item .err {
-  font-size: 10px;
+.item .name.broken {
   color: var(--danger);
 }
 
-.editor {
+.item .meta {
+  font-size: 10.5px;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 右栏：模板定义 */
+.detail {
   flex: 1;
   min-width: 0;
   overflow: auto;
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   background: var(--panel);
 }
 
@@ -622,6 +1056,11 @@ onMounted(async () => {
   min-width: 150px;
 }
 
+.field.narrow {
+  min-width: 110px;
+  width: 110px;
+}
+
 .field > span {
   font-size: 11px;
   color: var(--muted);
@@ -632,109 +1071,127 @@ onMounted(async () => {
   min-width: 240px;
 }
 
-.problem {
-  font-size: 12px;
-}
-
-.block-section {
+.section {
   border-top: 1px solid var(--border);
   padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.block-section header {
+.section header,
+header.sub {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin: 0;
 }
 
-.block-section h4 {
+header.sub {
+  margin-top: 4px;
+}
+
+.section h4 {
   margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.tbl {
+  --el-table-border-color: var(--border);
+  font-size: 12px;
+}
+
+.tbl :deep(.el-table__row) {
+  cursor: pointer;
+}
+
+/* 紧凑一点：这些表动辄十几行，默认 40~48px 行高太吃屏幕（旧版就是 20 来像素一行） */
+.tbl :deep(.el-table .el-table__cell),
+.tbl :deep(td.el-table__cell),
+.tbl :deep(th.el-table__cell) {
+  padding: 1px 0;
+}
+
+.tbl :deep(.el-table .cell) {
+  padding: 0 8px;
+  line-height: 18px;
+}
+
+/* 行尾的 ↑↓× 也压到 18px，否则按钮本身把行撑高 */
+.tbl :deep(.el-button) {
+  height: 18px;
+  min-height: 18px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.key-under {
+  margin-left: 6px;
+  font-size: 10.5px;
+}
+
+.problems {
+  margin: 0;
+  padding-left: 18px;
   font-size: 12px;
   color: var(--muted);
 }
 
-.blocks,
-.columns {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.block {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 4px 6px;
-  background: var(--sheet-bg);
-}
-
-.block-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.block-row.second {
-  margin-top: 4px;
-}
-
-.w-key {
-  width: 110px;
-  flex: none;
-}
-
-.w-label {
-  width: 150px;
-  flex: none;
-}
-
-.w-group {
-  width: 90px;
-  flex: none;
-}
-
-.w-unit {
-  width: 78px;
-  flex: none;
-}
-
-.w-width {
-  width: 86px;
-  flex: none;
-}
-
-.w-kind {
-  width: 96px;
-  flex: none;
-}
-
-.col-head,
-.col-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.col-head {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 0 2px;
-}
-
-.col-head .w-label {
-  width: 230px;
+.problems li.err {
+  color: var(--danger);
 }
 
 .switches {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 4px 0 8px;
+  gap: 2px 18px;
 }
 
-.footer-hint {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
+.starters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.starter {
+  height: auto;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: flex-start;
+}
+
+.starter :deep(.el-radio__label) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.4;
+}
+
+.starter-label {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.starter-name {
+  margin-top: 10px;
+}
+
+.form :deep(.el-form-item) {
+  margin-bottom: 10px;
+}
+
+.fill-w {
+  width: 100%;
+}
+
+.inline {
+  margin-left: 8px;
 }
 
 .fill {

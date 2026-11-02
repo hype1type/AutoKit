@@ -114,11 +114,61 @@ pub fn scan_orphans() -> Vec<OrphanRow> {
 }
 
 /// 把孤儿图片移进回收站（不是直接删：`trash_file` 会留一份）。
+///
+/// 挪到哪个目录由 core 决定（`images/.trash` 或 `media/.trash`），这里再登记一笔
+/// 原路径 —— 回收站要能列出它、还要能还原回原来的位置。
 #[tauri::command]
 pub fn trash_orphan(path: String) -> CmdResult<String> {
-    let moved = carre_core::media::trash_file(std::path::Path::new(&path))?;
-    crate::log_info!("孤儿图片进回收站：{path}");
+    let source = std::path::Path::new(&path);
+    let moved = carre_core::media::trash_file(source)?;
+    crate::orphan_trash::record(&moved, source)?;
+    crate::log_info!("孤儿图片进回收站：{path} → {}", moved.display());
     Ok(moved.display().to_string())
+}
+
+/// 孤儿图片回收站里的一行。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrphanTrashRow {
+    pub file: String,
+    pub name: String,
+    pub original: String,
+    pub at: String,
+    pub size_text: String,
+}
+
+/// 回收站「图片」页用：孤儿图片（`images/.trash` 与 `media/.trash`）。
+#[tauri::command]
+pub fn orphan_trash() -> Vec<OrphanTrashRow> {
+    crate::orphan_trash::list()
+        .into_iter()
+        .map(|item| {
+            let size = std::fs::metadata(&item.file).map(|m| m.len()).unwrap_or(0);
+            let name = std::path::Path::new(&item.file)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            OrphanTrashRow {
+                file: item.file,
+                name,
+                original: item.original,
+                at: item.at,
+                size_text: human_bytes(size),
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn restore_orphan_trash(file: String) -> CmdResult<String> {
+    let landed = crate::orphan_trash::restore(&file)?;
+    crate::log_info!("从回收站还原孤儿图片：{file} → {landed}");
+    Ok(landed)
+}
+
+#[tauri::command]
+pub fn purge_orphan_trash(file: String) -> CmdResult<()> {
+    crate::orphan_trash::purge(&file)
 }
 
 /// 一次清理全部孤儿图片；返回（移走个数, 释放字节）。
@@ -128,7 +178,9 @@ pub fn trash_all_orphans() -> CmdResult<(usize, u64)> {
     let mut count = 0usize;
     let mut bytes = 0u64;
     for file in &orphans {
-        if carre_core::media::trash_file(&file.path).is_ok() {
+        // 挪成功了还要登记原路径，否则回收站里看不到、也还原不回去
+        if let Ok(moved) = carre_core::media::trash_file(&file.path) {
+            let _ = crate::orphan_trash::record(&moved, &file.path);
             count += 1;
             bytes += file.size;
         }

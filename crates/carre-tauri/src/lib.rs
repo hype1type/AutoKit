@@ -21,6 +21,7 @@ pub mod commands;
 pub mod error;
 pub mod history_trash;
 pub mod logging;
+pub mod orphan_trash;
 pub mod query;
 pub mod state;
 pub mod stitch;

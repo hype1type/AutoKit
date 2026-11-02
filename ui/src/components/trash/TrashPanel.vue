@@ -23,14 +23,18 @@ import {
   type HistoryTrashRow
 } from '../../api/parser'
 import {
+  orphanTrash,
   pageTrash,
   purgeAllPageTrash,
   purgeAllTemplateTrash,
+  purgeOrphanTrash,
   purgePageTrash,
   purgeTemplateTrash,
+  restoreOrphanTrash,
   restorePageTrash,
   restoreTemplateTrash,
   templateTrash,
+  type OrphanTrashRow,
   type TrashFileRow
 } from '../../api/maintenance'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
@@ -46,9 +50,11 @@ const pages = ref<TrashFileRow[]>([])
 const templates = ref<TrashFileRow[]>([])
 const entries = ref<EntryTrashRow[]>([])
 const historyRows = ref<HistoryTrashRow[]>([])
+/** 孤儿图片（清理面板挪进 `images/.trash` / `media/.trash` 的那种）。 */
+const orphans = ref<OrphanTrashRow[]>([])
 
 const TABS: { id: Tab; label: string; count: () => number }[] = [
-  { id: 'images', label: '图片', count: () => images.value.length },
+  { id: 'images', label: '图片', count: () => images.value.length + orphans.value.length },
   { id: 'pages', label: '页面', count: () => pages.value.length },
   { id: 'templates', label: '模板', count: () => templates.value.length },
   { id: 'entries', label: '条目', count: () => entries.value.length },
@@ -58,14 +64,16 @@ const TABS: { id: Tab; label: string; count: () => number }[] = [
 async function reload() {
   loading.value = true
   try {
-    const [img, pg, tpl, ent, hist] = await Promise.all([
+    const [img, orph, pg, tpl, ent, hist] = await Promise.all([
       imageTrash().catch(() => []),
+      orphanTrash().catch(() => []),
       pageTrash().catch(() => []),
       templateTrash().catch(() => []),
       entryTrash().catch(() => []),
       historyTrash().catch(() => [])
     ])
     images.value = img
+    orphans.value = orph
     pages.value = pg
     templates.value = tpl
     entries.value = ent
@@ -144,8 +152,34 @@ async function restoreEntryRow(row: EntryTrashRow) {
   }
 }
 
-async function restoreHistoryRow(row: HistoryTrashRow) {
+async function restoreOrphanRow(row: OrphanTrashRow) {
   try {
+    const landed = await restoreOrphanTrash(row.file)
+    await reload()
+    emit('changed')
+    toastOk(`已还原：${landed}`)
+  } catch (err) {
+    toastError(err, '还原失败')
+  }
+}
+
+async function purgeOrphanRow(row: OrphanTrashRow) {
+  const ok = await confirmAction(`彻底删除「${row.name}」？不可恢复。`, {
+    title: '彻底删除',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    await purgeOrphanTrash(row.file)
+    await reload()
+    toastOk('已彻底删除')
+  } catch (err) {
+    toastError(err, '删除失败')
+  }
+}
+
+async function restoreHistoryRow(row: HistoryTrashRow) {  try {
     await restoreHistoryTrash(row.code)
     await reload()
     emit('changed')
@@ -188,6 +222,7 @@ async function emptyTab() {
   try {
     if (tab.value === 'images') {
       for (const row of images.value) await purgeTrashedImage(row.file)
+      for (const row of orphans.value) await purgeOrphanTrash(row.file)
     } else if (tab.value === 'pages') {
       await purgeAllPageTrash()
     } else if (tab.value === 'templates') {
@@ -224,7 +259,7 @@ defineExpose({ reload })
     </div>
 
     <div class="body scroll">
-      <!-- 图片 -->
+      <!-- 图片：挂图移除的（能「挂回」）+ 清理面板挪进来的孤儿图（放回原处） -->
       <template v-if="tab === 'images'">
         <div v-for="row in images" :key="row.file" class="row">
           <span class="mono main">{{ row.code }} · {{ row.slot }}</span>
@@ -236,7 +271,22 @@ defineExpose({ reload })
           </el-button>
           <el-button size="small" text type="danger" :icon="Delete" @click="purgeImage(row)" />
         </div>
-        <el-empty v-if="images.length === 0" description="图片回收站是空的" :image-size="60" />
+        <div v-for="row in orphans" :key="row.file" class="row">
+          <span class="main">孤儿图片</span>
+          <span class="hint mono">{{ row.name }}</span>
+          <span class="hint" :title="row.original || row.file">
+            {{ row.original ? `原在 ${row.original}` : '原位置未知' }}
+          </span>
+          <span class="hint">{{ row.sizeText }}<template v-if="row.at"> · {{ row.at }}</template></span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" @click="restoreOrphanRow(row)">还原</el-button>
+          <el-button size="small" text type="danger" :icon="Delete" @click="purgeOrphanRow(row)" />
+        </div>
+        <el-empty
+          v-if="images.length === 0 && orphans.length === 0"
+          description="图片回收站是空的"
+          :image-size="60"
+        />
       </template>
 
       <!-- 页面 -->

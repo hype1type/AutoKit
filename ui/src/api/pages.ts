@@ -32,6 +32,8 @@ export interface BlockDef {
   说明: string
   对齐: string
   字号: string
+  /** 显示时加粗（旧版块上的「加粗」，小标题常用）。 */
+  加粗?: boolean
 }
 
 export interface ColumnDef {
