@@ -55,6 +55,14 @@ export interface PdfWindowContext {
   slot: string
 }
 
+/**
+ * 目录里换了编号：让**已经开着的**取图窗口跟着换页（窗口没开就什么都不做）。
+ *
+ * 返回 `true` 表示窗口开着并已通知；`false` 表示窗口没开。
+ */
+export const syncPdfWindow = (code: string, slot?: string) =>
+  call<boolean>('pdf_sync_window', { code, slot: slot ?? null })
+
 export const pdfWindowContext = () => call<PdfWindowContext>('pdf_window_context')
 
 export const pdfOpen = (path: string) => call<PdfInfo>('pdf_open', { path })

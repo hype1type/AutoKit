@@ -38,13 +38,33 @@ function Invoke-Native {
     }
 }
 
+# pnpm 不一定在全局 PATH 上（换过 Node 版本、只装了 corepack 的机器很常见）。
+# 依次找：PATH 上的 pnpm -> corepack 里的 pnpm -> 直接说清楚缺什么。
+$pnpmPrefix = @()
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+    if (Get-Command corepack -ErrorAction SilentlyContinue) {
+        $pnpmPrefix = @('corepack', 'pnpm')
+        Write-Host '==> PATH 上没有 pnpm，改用 corepack pnpm' -ForegroundColor Yellow
+    } else {
+        throw '找不到 pnpm：请先装 Node 20+（自带 corepack）或执行 npm i -g pnpm'
+    }
+}
+
+function Invoke-Pnpm {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+    if ($pnpmPrefix.Count -eq 0) {
+        return (Invoke-Native pnpm @Arguments)
+    }
+    return (Invoke-Native $pnpmPrefix[0] @($pnpmPrefix[1..($pnpmPrefix.Count - 1)]) @Arguments)
+}
+
 Write-Host '==> 构建前端（ui/dist）' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'ui')
 try {
     if (-not (Test-Path 'node_modules')) {
-        if ((Invoke-Native pnpm install) -ne 0) { throw 'pnpm install 失败' }
+        if ((Invoke-Pnpm install) -ne 0) { throw 'pnpm install 失败' }
     }
-    if ((Invoke-Native pnpm build) -ne 0) { throw '前端构建失败' }
+    if ((Invoke-Pnpm build) -ne 0) { throw '前端构建失败' }
 } finally {
     Pop-Location
 }

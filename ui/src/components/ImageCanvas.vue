@@ -92,6 +92,13 @@ const guideV = ref<number | null>(null)
 const readout = ref('')
 const dragging = ref(false)
 const selecting = ref(false)
+/**
+ * 正在拖的裁剪框：两端都存在**转正后位图的像素坐标**里（不是屏幕坐标）。
+ *
+ * 为什么不能存屏幕坐标：长图要一边滚一边拉，滚轮会把画面挪走，屏幕坐标锚不住
+ * 一开始点的那一点 —— 框会跟着画面漂，长图根本框不准。存像素坐标以后，
+ * 滚轮滚到哪儿，框的上沿都还钉在原处，松手算出来的就是那一整段。
+ */
 const selStart = ref<{ x: number; y: number } | null>(null)
 const selEnd = ref<{ x: number; y: number } | null>(null)
 const pointer = ref<{ x: number; y: number } | null>(null)
@@ -106,6 +113,7 @@ const pointer = ref<{ x: number; y: number } | null>(null)
 const hasImage = ref(false)
 const zoomText = computed(() => `${Math.round(scale.value * 100)}%`)
 
+/** 正在拖的裁剪框（**转正后位图的像素坐标**）。 */
 const selRect = computed(() => {
   const a = selStart.value
   const b = selEnd.value
@@ -124,20 +132,42 @@ function rotatedSize() {
   return rot.value % 180 === 0 ? { w, h } : { w: h, h: w }
 }
 
+/**
+ * 默认视图：**按宽度适应**（旧版 `ImagePane` 的基准就是 `min(视宽/图宽, 1) * zoom`）。
+ *
+ * 为什么不是「整页装进窗口」：标准件手册的图多是竖长条 + 高清扫描，整页装下来字小到
+ * 看不清；按宽度铺满、纵向超出的部分靠滚轮上下看，才是看扫描件的正常姿势。
+ * 纵向超出时**贴顶**（先看页首），没超出才居中。
+ */
 function fit() {
   if (!bitmap) return
   const { w, h } = rotatedSize()
   if (w === 0 || h === 0) return
-  scale.value = Math.min(cw.value / w, ch.value / h) * 0.96
+  scale.value = Math.min(cw.value / w, 1) * 0.98
   tx.value = 0
-  ty.value = 0
+  const shownH = h * scale.value
+  ty.value = shownH <= ch.value ? 0 : (shownH - ch.value) / 2
   schedule()
+}
+
+/** 别让图被拖出视野：允许拖到「只剩一小条」的程度，再多就拉回来。 */
+function clampPan() {
+  const { w, h } = rotatedSize()
+  if (w === 0 || h === 0) return
+  const shownW = w * scale.value
+  const shownH = h * scale.value
+  // 图比画布大时，最多拖到边对齐；图比画布小时不允许拖（留白就好）
+  const maxX = Math.max(0, (shownW - cw.value) / 2) + 40
+  const maxY = Math.max(0, (shownH - ch.value) / 2) + 40
+  tx.value = Math.min(maxX, Math.max(-maxX, tx.value))
+  ty.value = Math.min(maxY, Math.max(-maxY, ty.value))
 }
 
 function actualSize() {
   scale.value = 1
   tx.value = 0
   ty.value = 0
+  clampPan()
   schedule()
 }
 
@@ -150,6 +180,7 @@ function zoomAt(factor: number, atX: number, atY: number) {
   tx.value = atX - (atX - cx) * k - cw.value / 2
   ty.value = atY - (atY - cy) * k - ch.value / 2
   scale.value = next
+  clampPan()
   schedule()
 }
 
@@ -313,7 +344,13 @@ function frameOfBitmap() {
 
 function drawCropSelection() {
   if (!ctx || !selRect.value) return
-  const rect = selRect.value
+  // 框存的是像素坐标：画的时候再换成屏幕坐标（滚轮挪了画面也不会画错）
+  const a = rotatedToScreen(selRect.value.x, selRect.value.y)
+  const b = rotatedToScreen(
+    selRect.value.x + selRect.value.w,
+    selRect.value.y + selRect.value.h
+  )
+  const rect = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
   ctx.save()
   ctx.fillStyle = 'rgba(74,105,189,0.12)'
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
@@ -408,6 +445,7 @@ function onWheel(event: WheelEvent) {
   }
   tx.value -= event.deltaX
   ty.value -= event.deltaY
+  clampPan()
   schedule()
 }
 
@@ -423,8 +461,9 @@ function onPointerDown(event: PointerEvent) {
       return
     }
     selecting.value = true
-    selStart.value = p
-    selEnd.value = p
+    const at = screenToRotatedPx(p.x, p.y)
+    selStart.value = at
+    selEnd.value = at
   } else if (event.button === 0) {
     dragging.value = true
   } else {
@@ -441,12 +480,24 @@ function onPointerMove(event: PointerEvent) {
     readout.value = `x ${Math.round(at.x)}  y ${Math.round(at.y)}`
   }
   if (selecting.value) {
-    selEnd.value = p
+    // 每次移动都按**当前**的缩放/平移换算：滚轮挪了画面，框的端点也跟着落在
+    // 新的像素位置上（起点不动，等于把框拉长）
+    selEnd.value = clampToImage(screenToRotatedPx(p.x, p.y))
   } else if (dragging.value) {
     tx.value += event.movementX
     ty.value += event.movementY
+    clampPan()
   }
   schedule()
+}
+
+/** 把像素坐标夹进图内（框拖出图外时不能留下负坐标）。 */
+function clampToImage(point: { x: number; y: number }) {
+  const { w, h } = rotatedSize()
+  return {
+    x: Math.min(w, Math.max(0, point.x)),
+    y: Math.min(h, Math.max(0, point.y))
+  }
 }
 
 function onPointerUp(event: PointerEvent) {
@@ -459,15 +510,9 @@ function onPointerUp(event: PointerEvent) {
     // 再留一圈虚线会让人以为还没框完（以前就是这个毛病）。
     selStart.value = null
     selEnd.value = null
-    if (rect && rect.w >= 4 && rect.h >= 4) {
-      const a = screenToRotatedPx(rect.x, rect.y)
-      const b = screenToRotatedPx(rect.x + rect.w, rect.y + rect.h)
-      emit('crop', {
-        x: Math.min(a.x, b.x),
-        y: Math.min(a.y, b.y),
-        w: Math.abs(b.x - a.x),
-        h: Math.abs(b.y - a.y)
-      })
+    // 像素坐标下至少要有 4 像素，而且屏幕上也得拖开一点，免得手抖点一下就出一块
+    if (rect && rect.w * scale.value >= 4 && rect.h * scale.value >= 4 && rect.w >= 2 && rect.h >= 2) {
+      emit('crop', rect)
     }
   }
   schedule()

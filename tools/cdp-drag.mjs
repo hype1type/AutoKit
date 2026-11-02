@@ -41,17 +41,31 @@ await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, butto
 await sleep(60);
 await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1, buttons: 1 });
 await sleep(80);
+// --wheel=DY：拖到一半滚一下滚轮（验证「长图一边滚一边框」）
+const wheelStep = Number((args.find((a) => a.startsWith('--wheel=')) || '').split('=')[1] ?? 0);
 for (let i = 1; i <= 8; i++) {
+  const px = x1 + ((x2 - x1) * i) / 8;
+  const py = y1 + ((y2 - y1) * i) / 8;
   await send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
-    x: x1 + ((x2 - x1) * i) / 8,
-    y: y1 + ((y2 - y1) * i) / 8,
+    x: px,
+    y: py,
     button: 'left',
     buttons: 1
   });
   await sleep(40);
+  if (wheelStep !== 0 && i === 4) {
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: px,
+      y: py,
+      deltaX: 0,
+      deltaY: wheelStep
+    });
+    await sleep(150);
+  }
 }
 await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1, buttons: 0 });
 await sleep(200);
-console.log('dragged', x1, y1, '->', x2, y2);
+console.log('dragged', x1, y1, '->', x2, y2, wheelStep ? `(wheel ${wheelStep})` : '');
 ws.close();

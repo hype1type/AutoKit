@@ -42,7 +42,7 @@ import {
 } from '../api/catalogGroup'
 import { undoLastImageEdit } from '../api/imageHistory'
 import { copyText } from '../api/clipboard'
-import { openPdfWindow } from '../api/pdf'
+import { openPdfWindow, syncPdfWindow } from '../api/pdf'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -157,6 +157,22 @@ function suggest(
 }
 
 let searchTimer = 0
+/** PDF 取图窗口同步的防抖句柄：按住 ↓ 连续翻编号时不要每一条都发事件。 */
+let pdfSyncTimer = 0
+
+/**
+ * 换了编号就通知**已经开着**的 PDF 取图窗口（窗口没开时后端直接返回，不会开窗）。
+ *
+ * 防抖 160ms：↑↓ 连按时只有最后停下来的那一条会同步过去。
+ */
+function syncPdfWindowWith(code: string) {
+  window.clearTimeout(pdfSyncTimer)
+  pdfSyncTimer = window.setTimeout(() => {
+    void syncPdfWindow(code).catch(() => {
+      /* 窗口没开或事件不可用都不影响目录本身 */
+    })
+  }, 160)
+}
 
 async function loadListing() {
   try {
@@ -186,6 +202,8 @@ async function selectCode(code: string) {
   try {
     detail.value = await catalogDetail(code)
     groupCtx.value = await groupContext(code).catch(() => null)
+    // 右边开着的 PDF 取图窗口跟着换（换完自己跳到这一条的手册页）
+    syncPdfWindowWith(code)
   } catch (err) {
     detail.value = null
     groupCtx.value = null
@@ -753,14 +771,15 @@ watch(
               </el-button>
             </div>
 
+            <!-- 2×2 紧凑表：以前每个字段独占一整行，四条信息就吃掉半屏 -->
             <el-descriptions :column="2" size="small" border class="desc">
-              <el-descriptions-item label="采用标准" :span="2">
+              <el-descriptions-item label="采用标准">
                 {{ detail.row.standard || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="备注" :span="2">
+              <el-descriptions-item label="备注">
                 {{ detail.row.remark || '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="挂图状态" :span="2">
+              <el-descriptions-item label="挂图状态">
                 <el-tag
                   v-for="(slot, i) in slotNames"
                   :key="slot"
@@ -772,26 +791,25 @@ watch(
                   {{ slot }}{{ detail.hasFile[i] ? ' 已挂' : ' 缺图' }}
                 </el-tag>
               </el-descriptions-item>
-              <template v-if="detail.spec">
-                <el-descriptions-item label="规格部件">
-                  <span class="mono">{{ detail.spec.partKey }}</span>
-                </el-descriptions-item>
-                <el-descriptions-item label="尺寸代号">
-                  <span class="mono">{{ detail.spec.sizeCode || '—' }}</span>
-                </el-descriptions-item>
-                <el-descriptions-item label="规格核对" :span="2">
+              <el-descriptions-item label="规格核对">
+                <template v-if="detail.spec">
                   <span :class="detail.spec.checkStatus === '符合' ? 'ok' : 'warn'">
                     {{ detail.spec.checkStatus || '—' }}
-                    <span v-if="detail.spec.checkText" class="hint">
-                      · {{ detail.spec.checkText }}
+                  </span>
+                  <span class="hint spec-extra">
+                    <span v-if="detail.spec.summary">{{ detail.spec.summary }}</span>
+                    <span v-else class="mono">
+                      {{ detail.spec.partKey || '—' }}<template v-if="detail.spec.sizeCode">
+                        · 尺寸 {{ detail.spec.sizeCode }}</template>
                     </span>
                   </span>
-                </el-descriptions-item>
-                <el-descriptions-item v-if="detail.spec.summary" label="规格明细" :span="2">
-                  <span class="selectable">{{ detail.spec.summary }}</span>
-                </el-descriptions-item>
-              </template>
+                </template>
+                <span v-else class="hint">—</span>
+              </el-descriptions-item>
             </el-descriptions>
+            <div v-if="detail.spec?.checkText" class="check-text hint">
+              规格核对说明：{{ detail.spec.checkText }}
+            </div>
           </div>
         </div>
 
@@ -1245,6 +1263,22 @@ watch(
 
 .slot-tag {
   margin-right: 6px;
+}
+
+/* 规格核对那一格：状态后面跟一句缩小的明细/部件·尺寸，别把 2×2 撑开 */
+.spec-extra {
+  display: inline-block;
+  max-width: 78%;
+  margin-left: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.check-text {
+  padding: 0 2px;
+  font-size: 11px;
 }
 
 .desc :deep(.el-descriptions__label) {

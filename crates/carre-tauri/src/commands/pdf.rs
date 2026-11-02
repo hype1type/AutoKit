@@ -135,6 +135,38 @@ pub async fn open_pdf_window<R: Runtime>(
     Ok(true)
 }
 
+/// 目录里换了编号：**已经开着的** PDF 取图窗口跟着换（编号 / 名称 / 页次 / 页面）。
+///
+/// 为什么要有这条：以前只有再点一次「PDF 取图…」才会通知窗口，用户在左边一条条翻
+/// 编号时，右边窗口还停在上一个编号的页上，得手动点回去。返回 `false` 表示窗口没开
+/// （那就什么都不做，别为了同步去开窗口）。
+#[tauri::command]
+pub fn pdf_sync_window<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    code: String,
+    slot: Option<String>,
+) -> bool {
+    let code = code.trim().to_uppercase();
+    if code.is_empty() {
+        return false;
+    }
+    let Some(window) = app.get_webview_window(PDF_WINDOW) else {
+        return false;
+    };
+    // 窗口里的前端收到事件后会重新问一次 `pdf_window_context`（拿名称和页次）
+    state.set_pdf_context(&code, slot.as_deref());
+    let _ = window.set_title(&format!("PDF 取图 · {code}"));
+    let _ = window.emit(
+        "carre:pdf-code",
+        PdfCodeEvent {
+            code: code.clone(),
+            slot,
+        },
+    );
+    true
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfInfo {
