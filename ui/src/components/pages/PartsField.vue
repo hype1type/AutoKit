@@ -239,11 +239,16 @@ async function copyModel(row: Row) {
   }
 }
 
+/** 只复制名称（不含型号）。要「型号 名称」就用「全部复制」。 */
 async function copyName(row: Row) {
-  const text = `${row.model} ${nameOf(row)}`.trim()
+  const text = nameOf(row).trim()
+  if (!text) {
+    app.setStatus('这一件还没有名称可复制', 'error')
+    return
+  }
   try {
     await copyText(text)
-    toastOk(`已复制：${text}`)
+    toastOk(`已复制名称：${text}`)
   } catch (err) {
     toastError(err, '复制失败')
   }
@@ -266,7 +271,9 @@ async function syncThread() {
   const assist = assists.value[model] ?? (await partAssist(model).catch(() => null))
   if (assist) assists.value[model] = assist
   if (!diaManual.value) dia.value = assist?.autoDiameter ?? ''
-  if (!noun.value) noun.value = nameOf(pickedRow.value ?? { model, own: '' })
+  // 件名默认取**目录里的标准件名称**（不是「粘贴选型」里带的那个名字）：
+  // 生成的名字应该是「标准件名称-螺纹」，粘贴进来的叫法只属于这一条数据。
+  if (!noun.value) noun.value = assist?.name ?? ''
   try {
     pitches.value = dia.value ? await threadPitches(dia.value) : []
   } catch {
@@ -305,7 +312,12 @@ watch(noun, () => {
   void refreshPreview()
 })
 
-/** 「用这个名称」：把预览写进这一行的「自己起的名字」里。 */
+/**
+ * 「用这个名称」：把「标准件名称 + 螺纹写法」写进这一行的「自己起的名字」。
+ *
+ * 预览本身就是 `thread::part_name(件名, 直径, 螺距)` —— 件名默认取目录里的
+ * 标准件名称，所以结果长成 `双头螺柱-M5*0.8` 这种；粘贴文本里带的叫法不参与。
+ */
 async function useThreadName() {
   const row = pickedRow.value
   if (!row || !preview.value) return

@@ -11,7 +11,7 @@
 import { defineStore } from 'pinia'
 
 import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
-import { saveUi, uiState } from '../api/settings'
+import { saveUi, setTopmost, uiState } from '../api/settings'
 import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
 import { findTool, setPageTools } from '../views/registry'
@@ -142,12 +142,15 @@ export const useAppStore = defineStore('app', {
       }
     },
     async toggleTopmost() {
-      this.topmost = !this.topmost
+      const next = !this.topmost
       try {
-        await saveUi({ windowTopmost: this.topmost })
-        this.setStatus(this.topmost ? '窗口已置顶（Ctrl+T 取消）' : '已取消置顶', 'ok')
+        // 必须走 `set_topmost`：它既调 Tauri 的 `set_always_on_top`，也把值写进 config。
+        // 以前这里只调了 `saveUi`，设置存下来了、窗口却没真的置顶（看着就是「置顶失效」）。
+        await setTopmost(next)
+        this.topmost = next
+        this.setStatus(next ? '窗口已置顶（Ctrl+T 取消）' : '已取消置顶', 'ok')
       } catch (err) {
-        this.fail(err, '保存置顶设置失败')
+        this.fail(err, '切换置顶失败')
       }
     },
     async persistSplit(value: number) {

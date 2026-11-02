@@ -97,17 +97,31 @@ function indexedRows(): TableRow[] {
 
 const internalKey = '__idx'
 
+/**
+ * 容器宽度（列宽之和要铺满它）。
+ *
+ * 为什么需要：这个库在「列宽之和 < 容器宽」时会**等比放大所有列**
+ * （`.vt-table` 带 `min-width:100%`，内部再乘一个拉伸系数），于是界面上看到的
+ * 列宽永远跟设置对不上 ——「列宽自适应」自然也就看不出效果。
+ * 末尾补一列空白把差值吃掉，拉伸系数就恒等于 1，设置多少就是多少。
+ */
+const containerWidth = ref(0)
+let resizeObserver: ResizeObserver | null = null
+
 function buildColumns(): VirtTableColumn<TableRow>[] {
   const columns: VirtTableColumn<TableRow>[] = [
     // 序号列：功能列由库自己画（不参与框选复制）
     { key: '__no', title: '#', width: 44, type: 'index', fixed: 'left' } as VirtTableColumn<TableRow>
   ]
+  const dataWidths = props.columns.map((column, index) => widthOf(column, index))
+  const used = 44 + dataWidths.reduce((sum, width) => sum + width, 0)
+  const fill = Math.max(0, Math.round(containerWidth.value) - used - 2)
   columns.push(...props.columns.map((column, index) => {
     const fixedFirst = column.键 === props.keyColumn
     return {
       key: column.键,
       title: headerText(column),
-      width: widthOf(column, index),
+      width: dataWidths[index],
       // 固定首列 = 行键列（规格代号）：横向滚动时它不动
       fixed: (fixedFirst ? 'left' : undefined) as 'left' | undefined,
       // 相邻同值合并：只在显式开着时合并（固定列不参与，库的坐标系里固定列不合并）
@@ -143,6 +157,15 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
           }
     }
   }))
+  if (fill > 8) {
+    // 补白列：只负责把剩余宽度吃掉，让数据列拿到「设置多少就是多少」的宽度
+    columns.push({
+      key: '__fill',
+      title: '',
+      width: fill,
+      resizable: false
+    } as VirtTableColumn<TableRow>)
+  }
   return columns
 }
 
@@ -207,12 +230,25 @@ function onContextMenu(event: MouseEvent) {
 
 onMounted(() => {
   host.value?.addEventListener('contextmenu', onContextMenu)
+  // 容器宽度的变化要跟着改「补白列」的宽度，否则库又会等比放大列宽
+  if (host.value) {
+    containerWidth.value = host.value.clientWidth
+    resizeObserver = new ResizeObserver(() => {
+      const width = host.value?.clientWidth ?? 0
+      if (Math.abs(width - containerWidth.value) < 2) return
+      containerWidth.value = width
+      sync()
+    })
+    resizeObserver.observe(host.value)
+  }
   ensureTable()
   // 第一帧之后如果行数据换了（父组件异步加载），再同步一次
   sync()
 })
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
   host.value?.removeEventListener('contextmenu', onContextMenu)
   table?.destroy()
   table = null

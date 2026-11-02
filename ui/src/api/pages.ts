@@ -179,6 +179,9 @@ export const savePageMeta = (name: string, title?: string, icon?: string, note?:
   })
 
 export const newEntry = (title?: string) => call<Entry>('new_entry', { title: title ?? null })
+/** 编辑态当场重算一条草稿的表列宽（切「列宽自适应」时用）。 */
+export const entryWidths = (pageName: string, entry: Entry) =>
+  call<number[]>('entry_widths', { pageName, entry })
 export const saveEntry = (page_name: string, entry: Entry) =>
   call<PagePayload>('save_entry', { pageName: page_name, entry })
 export const removeEntry = (page_name: string, entry_id: string) =>

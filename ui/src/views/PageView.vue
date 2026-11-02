@@ -17,6 +17,7 @@ import {
   exportPageJsonFile,
   exportPageMarkdownFile,
   exportPageFill,
+  entryWidths,
   exportSingleEntry,
   getPage,
   importEntryFile,
@@ -63,9 +64,32 @@ const columns = computed<ColumnDef[]>(() => {
 
 const rows = computed<TableRow[]>(() => draft.value?.表?.行 ?? [])
 
-const widths = computed<number[]>(() =>
-  draft.value ? (payload.value?.widths[draft.value.id] ?? []) : []
-)
+/**
+ * 编辑态当场重算的列宽。
+ *
+ * payload.widths 是按**已保存**的条目算的；编辑态刚拨「列宽自适应」还没保存时，
+ * 那份不会变，看着就像开关没反应。所以切开关 / 进编辑态时用 entry_widths 重算一份。
+ */
+const draftWidths = ref<number[] | null>(null)
+
+const widths = computed<number[]>(() => {
+  if (!draft.value) return []
+  if (mode.value === 'edit' && draftWidths.value) return draftWidths.value
+  return payload.value?.widths[draft.value.id] ?? []
+})
+
+/** 按当前草稿重算列宽（切「列宽自适应」、进编辑态时调）。 */
+async function refreshDraftWidths() {
+  if (!draft.value || mode.value !== 'edit') {
+    draftWidths.value = null
+    return
+  }
+  try {
+    draftWidths.value = await entryWidths(props.pageName, draft.value)
+  } catch {
+    draftWidths.value = null
+  }
+}
 
 const tableKeyColumn = computed(
   () => draft.value?.行键列 || payload.value?.template?.表?.行键列 || ''
@@ -130,6 +154,7 @@ function selectEntry(id: string) {
 function startEdit() {
   if (!draft.value) return
   mode.value = 'edit'
+  void refreshDraftWidths()
 }
 
 /** 放弃这一轮的改动（回到 payload 里那一份）。 */
@@ -152,6 +177,7 @@ function toggleAutoWidth(value: boolean) {
   if (!draft.value) return
   draft.value.表自适应列宽 = value
   markDirty()
+  void refreshDraftWidths()
 }
 
 /**

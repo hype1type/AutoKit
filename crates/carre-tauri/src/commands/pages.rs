@@ -329,6 +329,22 @@ pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
     load_payload(&page_name)
 }
 
+/// 一条**草稿**的表列宽（编辑态切「列宽自适应」时当场重算用）。
+///
+/// 为什么单独开一个：`load_payload` 里的 widths 是按**已保存**的条目算的，
+/// 编辑态刚把开关拨过去、还没保存，列宽不会跟着变 —— 看起来就像「自适应没生效」。
+#[tauri::command]
+pub fn entry_widths(page_name: String, entry: Entry) -> CmdResult<Vec<f32>> {
+    let page = page::load_page(&page_name)?;
+    let template = if page.template.trim().is_empty() {
+        None
+    } else {
+        template::load_template(&page.template).ok()
+    };
+    let columns = entry.effective_columns(template.as_ref());
+    Ok(layout_widths(&entry, template.as_ref(), &columns))
+}
+
 /// 删一条条目（进条目回收站，不真删）。
 #[tauri::command]
 pub fn remove_entry(page_name: String, entry_id: String) -> CmdResult<PagePayload> {
