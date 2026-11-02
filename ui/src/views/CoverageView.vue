@@ -275,15 +275,15 @@ onMounted(() => void reload())
           <div class="card-head">
             <span class="page mono">{{ group.page > 0 ? `P${group.page}` : '无页次' }}</span>
             <span class="count">{{ group.codes.length }} 个编号</span>
-            <span v-if="group.manual" class="manual mono">手动 · {{ group.key }}</span>
+            <span v-if="group.manual" class="manual">手动</span>
             <span class="fill" />
             <span class="marks" :title="`标准件 / 技术条件 / 规格`">
               <i v-for="(slot, i) in board.slotNames" :key="slot" :class="{ on: hasSlot(group, i) }">
                 {{ hasSlot(group, i) ? '✓' : '·' }}
               </i>
             </span>
-            <span v-if="group.from.length" class="from" :title="group.from.join('、')">
-              图来自 {{ group.from.join('、') }}
+            <span v-if="group.source" class="from" :title="`这一组的图存在 ${group.source} 的目录里`">
+              图来自 {{ group.source }}
             </span>
             <el-button size="small" text @click="dedupe(group)">去重…</el-button>
           </div>
@@ -294,12 +294,12 @@ onMounted(() => void reload())
               class="code-chip mono"
               :class="{
                 picked: picked.has(code),
-                source: group.from.includes(code)
+                source: group.source === code
               }"
               :title="
                 groupMode
                   ? '勾选这个编号（再点一次取消）'
-                  : `打开目录看 ${code}${group.from.includes(code) ? '（这一组的数据来自它）' : ''}`
+                  : `打开目录看 ${code}${group.source === code ? '（这一组的图存在它目录里）' : ''}`
               "
               @click="onCode(code)"
             >

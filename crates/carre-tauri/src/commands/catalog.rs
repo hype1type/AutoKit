@@ -217,6 +217,10 @@ pub struct CatalogDetail {
     pub sources: BTreeMap<String, String>,
     /// 三个槽位各自是否真有图片文件（不看声明，看磁盘）。
     pub has_file: [bool; 3],
+    /// 表 / 图是从哪些编号借来的（旧版信息区那行「借用来源」）。
+    pub borrowed: Vec<String>,
+    /// 这一条用的规格表实际来自哪个编号（旧版「表/图借自」里的表那一半）。
+    pub table_source: Option<String>,
 }
 
 #[tauri::command]
@@ -255,6 +259,9 @@ pub fn detail(state: &AppState, code: &str) -> CmdResult<CatalogDetail> {
         spec: spec_of(&code, &catalog, &book),
         sources: source_map,
         has_file,
+        // 旧版信息区那行「借用来源：表/图借自 X、Y」
+        borrowed: standards::borrowed_from(&sources, &code),
+        table_source: sources.table.clone(),
     })
 }
 

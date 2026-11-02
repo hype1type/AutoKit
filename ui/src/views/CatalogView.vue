@@ -17,7 +17,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { Delete, Edit, Picture, Refresh, Search, View } from '@element-plus/icons-vue'
+import { Edit, Picture, Refresh, Search, View } from '@element-plus/icons-vue'
 
 import {
   catalogCategories,
@@ -54,7 +54,6 @@ import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
-import TrashDialog from '../components/catalog/TrashDialog.vue'
 
 const app = useAppStore()
 
@@ -86,7 +85,6 @@ const category = ref<string | null>(null)
 /** 编号 → 三段候选（规格表 + 材料/表面处理常量表），按需取一次。 */
 const pickCache = ref<Record<string, PickOptions>>({})
 const showDedupe = ref(false)
-const showTrash = ref(false)
 const editing = ref(false)
 const editingRow = ref<CatalogRow | null>(null)
 
@@ -125,13 +123,19 @@ const pickModels = computed(() =>
   picks.value.map((item) => ({ ...item, model: modelOf(item) }))
 )
 
-/** 同组成员里「提供了数据」的那些编号（图 / 表是借的，标一下免得找错人）。 */
+/**
+ * 同组成员里「提供了数据」的那些编号（图 / 表是借的，标一下免得找错人）。
+ *
+ * 口径跟旧版 `catalog_group_bar` 一致：**三个槽位 + 表**各自的来源编号（含自己，
+ * 因为自己也可能就是全组的数据来源），再加上组共用里显式指到的编号。
+ */
 const groupDataSources = computed(() => {
   const codes = new Set<string>()
-  const detailSources = detail.value?.sources ?? {}
-  for (const value of Object.values(detailSources)) {
+  for (const value of Object.values(detail.value?.sources ?? {})) {
     if (value) codes.add(value)
   }
+  if (detail.value?.tableSource) codes.add(detail.value.tableSource)
+  for (const value of detail.value?.borrowed ?? []) codes.add(value)
   for (const value of Object.values(groupCtx.value?.shares ?? {})) {
     if (value) codes.add(value)
   }
@@ -225,11 +229,6 @@ async function refreshDetail() {
   await slotPanel.value?.refresh()
 }
 
-/** 回收站里有还原/清空：列表和图片都可能变了，两样都刷。 */
-async function onTrashChanged() {
-  await loadListing()
-  if (active.value) await refreshDetail()
-}
 
 /** 点同组的另一个编号：直接跳过去（旧版点 chip 就是切到那一条）。 */
 async function jumpMember(code: string) {
@@ -586,7 +585,6 @@ watch(
       <el-button :icon="Picture" @click="previewActive">看大图</el-button>
       <el-button @click="showHistory = true">图片历史</el-button>
       <el-button @click="showEditHistory = true">条目历史</el-button>
-      <el-button :icon="Delete" @click="showTrash = true">回收站</el-button>
     </div>
 
     <!-- 类别：紧跟在搜索框下面一行（旧版 catalog_filters 就在搜索行下面） -->
@@ -755,7 +753,10 @@ watch(
               <el-tag v-if="detail.row.page > 0" size="small" effect="plain">
                 页次 {{ detail.row.page }}
               </el-tag>
-              <el-tag size="small" effect="plain" type="info">分组 {{ detail.row.group }}</el-tag>
+              <!-- 分组就是「同一页」：显示页次，手动并组再单独标一个「手动分组」 -->
+              <el-tag size="small" effect="plain" type="info">
+                分组 {{ detail.row.page > 0 ? `P${detail.row.page}` : '无页次' }}
+              </el-tag>
               <el-tag v-if="groupCtx?.manual" size="small" effect="plain" type="warning">
                 手动分组
               </el-tag>
@@ -830,6 +831,10 @@ watch(
             <div v-if="detail.spec?.checkText" class="check-text hint">
               规格核对说明：{{ detail.spec.checkText }}
             </div>
+            <!-- 旧版信息区那行「借用来源：表/图借自 X、Y」 -->
+            <div v-if="detail.borrowed.length" class="check-text hint">
+              借用来源：表/图借自 {{ detail.borrowed.join('、') }}
+            </div>
           </div>
         </div>
 
@@ -858,7 +863,6 @@ watch(
     />
     <AuditDialog v-model="showAudit" @changed="loadListing()" @locate="selectCode" />
     <ImageHistoryDialog v-model="showHistory" :code="active" @changed="refreshDetail" />
-    <TrashDialog v-model="showTrash" @changed="onTrashChanged" />
     <DedupeDialog v-model="showDedupe" :code="active" @changed="refreshDetail" />
     <GroupShareDialog
       v-model="showGroupShare"

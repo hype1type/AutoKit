@@ -84,6 +84,15 @@ const builtinTools: ToolDef[] = [
     icon: '设',
     group: GROUP_DATA,
     component: defineAsyncComponent(() => import('./SettingsView.vue'))
+  },
+  {
+    // 全局回收站（图片 / 页面 / 模板 / 条目）—— 以前塞在标准件目录的弹窗里，
+    // 但它是全库的东西，放侧栏当独立工具页更好找。
+    id: 'recycle',
+    title: '回收站',
+    icon: '收',
+    group: GROUP_DATA,
+    component: defineAsyncComponent(() => import('./RecycleView.vue'))
   }
 ]
 

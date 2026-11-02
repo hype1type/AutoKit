@@ -109,6 +109,14 @@ const selecting = ref(false)
 const selStart = ref<{ x: number; y: number } | null>(null)
 const selEnd = ref<{ x: number; y: number } | null>(null)
 const pointer = ref<{ x: number; y: number } | null>(null)
+/** 钉住的十字（转正后位图像素）：单击图片钉住、再点一次松开（旧版「单击固定」）。 */
+const pinnedPoint = ref<{ x: number; y: number } | null>(null)
+/** 十字参考带的半宽（旧版 18px 宽的带，所以半宽 9）。 */
+const BAND_HALF = 9
+/** 定位方框的半边长（旧版 LOCATOR = 11）。 */
+const LOCATOR = 11
+/** 这次按下累计移动了多少像素（用来区分「拖动平移」和「单击钉十字」，旧版阈值 3px）。 */
+let dragDist = 0
 
 /**
  * 有没有图。
@@ -235,6 +243,9 @@ function draw() {
   ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2, bitmap.width, bitmap.height)
   ctx.restore()
 
+  // 顺序和旧版一致：十字带 → 参考线 → 已提交的裁剪框 → 正在拖的选区 → 放大镜。
+  // 裁剪框必须压在十字带上面，不然边界被高亮带盖住就判断不了。
+  drawCrosshair()
   drawGuides()
   drawMarks()
   drawCropSelection()
@@ -308,30 +319,79 @@ function badgeAt(x: number, y: number): number {
   return hit ? hit.index : -1
 }
 
-/** 参考线：横线跟着水平参考走、竖线跟着竖直参考走。 */
+/** 读一个 CSS 变量（画布拿不到 var()，只能算一次颜色）。 */
+function cssVar(name: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
+/**
+ * 十字参考带（旧版 `image_view::paint_snapshot` 的做法）。
+ *
+ * 为什么要「带」不是「线」：扫描件上本来就横一道竖一道，1px 虚线压在图上根本找不到；
+ * 旧版是两条 18px 宽、12% 透明的色带跟着光标走，把所在那一行/那一列**高亮**出来，
+ * 中间再套一个定位小方框 —— 比尺寸、对位都靠它。
+ *
+ * 钉住（单击）之后带子固定在那个点上（颜色变成提醒色、带四个小刻度），
+ * 两只手分别在不同图上定位时互不干扰：每张图有自己的光标 / 钉住点。
+ */
+function drawCrosshair() {
+  if (!ctx || !bitmap) return
+  const pinned = pinnedPoint.value
+  const at = pinned ? rotatedToScreen(pinned.x, pinned.y) : pointer.value
+  if (!at) return
+  const half = BAND_HALF
+  const accent = cssVar('--accent', '#4a69bd')
+  const attention = cssVar('--spec-attention', '#d93b30')
+  const tint = pinned ? attention : accent
+  // 12% 透明（旧版 BAND_ALPHA = 0x1e ≈ 12%）：压在图上是「淡淡一条」，不挡字
+  const band = `${tint}1f`
+  ctx.save()
+  ctx.fillStyle = band
+  ctx.fillRect(0, at.y - half, cw.value, half * 2)
+  ctx.fillRect(at.x - half, 0, half * 2, ch.value)
+
+  // 定位方框（旧版 LOCATOR = 11）
+  const locator = LOCATOR
+  ctx.strokeStyle = tint
+  ctx.lineWidth = 1
+  ctx.strokeRect(at.x - locator + 0.5, at.y - locator + 0.5, locator * 2, locator * 2)
+  if (pinned) {
+    // 四个小刻度：一眼看出这个十字是「钉住的」
+    ctx.fillStyle = tint
+    for (const [dx, dy, w, h] of [
+      [-locator - 8, -1, 8, 2],
+      [locator, -1, 8, 2],
+      [-1, -locator - 8, 2, 8],
+      [-1, locator, 2, 8]
+    ]) {
+      ctx.fillRect(at.x + dx, at.y + dy, w, h)
+    }
+  }
+  ctx.restore()
+}
+
+/** 参考线：横线 / 竖线，位置存在**转正后位图像素**里（旋转 90° 也不会画歪）。 */
 function drawGuides() {
-  if (!ctx) return
+  if (!ctx || !bitmap) return
   const f = frameOfBitmap()
   ctx.save()
-  ctx.strokeStyle = 'rgba(0,137,123,0.9)'
+  ctx.strokeStyle = '#00897b'
   ctx.lineWidth = 1
-  ctx.setLineDash([6, 3])
   if (guideH.value !== null) {
-    // guideH 存的是**源图** y 坐标
-    const y = f.y + (guideH.value / (bitmap?.height || 1)) * f.h
+    const y = rotatedToScreen(0, guideH.value).y
     ctx.beginPath()
-    ctx.moveTo(f.x, y)
-    ctx.lineTo(f.x + f.w, y)
+    ctx.moveTo(f.x, Math.round(y) + 0.5)
+    ctx.lineTo(f.x + f.w, Math.round(y) + 0.5)
     ctx.stroke()
   }
   if (guideV.value !== null) {
-    const x = f.x + (guideV.value / (bitmap?.width || 1)) * f.w
+    const x = rotatedToScreen(guideV.value, 0).x
     ctx.beginPath()
-    ctx.moveTo(x, f.y)
-    ctx.lineTo(x, f.y + f.h)
+    ctx.moveTo(Math.round(x) + 0.5, f.y)
+    ctx.lineTo(Math.round(x) + 0.5, f.y + f.h)
     ctx.stroke()
   }
-  ctx.setLineDash([])
   ctx.restore()
 }
 
@@ -459,6 +519,7 @@ function onWheel(event: WheelEvent) {
 function onPointerDown(event: PointerEvent) {
   if (!bitmap) return
   const p = localPoint(event)
+  dragDist = 0
   if (event.button === 0 && cropMode.value) {
     // 点在组号徽章上 = 换组，不另起一个框
     const badge = badgeAt(p.x, p.y)
@@ -491,6 +552,7 @@ function onPointerMove(event: PointerEvent) {
     // 新的像素位置上（起点不动，等于把框拉长）
     selEnd.value = clampToImage(screenToRotatedPx(p.x, p.y))
   } else if (dragging.value) {
+    dragDist += Math.abs(event.movementX) + Math.abs(event.movementY)
     tx.value += event.movementX
     ty.value += event.movementY
     clampPan()
@@ -509,6 +571,7 @@ function clampToImage(point: { x: number; y: number }) {
 
 function onPointerUp(event: PointerEvent) {
   canvas.value?.releasePointerCapture(event.pointerId)
+  const wasDragging = dragging.value
   dragging.value = false
   if (selecting.value) {
     selecting.value = false
@@ -520,6 +583,16 @@ function onPointerUp(event: PointerEvent) {
     // 像素坐标下至少要有 4 像素，而且屏幕上也得拖开一点，免得手抖点一下就出一块
     if (rect && rect.w * scale.value >= 4 && rect.h * scale.value >= 4 && rect.w >= 2 && rect.h >= 2) {
       emit('crop', rect)
+    }
+  } else if (!cropMode.value && wasDragging && dragDist < 4) {
+    // 单击（没拖动）= 钉住 / 松开十字。钉住的那张图和别的图互不影响。
+    if (pinnedPoint.value) {
+      pinnedPoint.value = null
+      emit('status', '已松开十字')
+    } else {
+      const p = localPoint(event)
+      pinnedPoint.value = clampToImage(screenToRotatedPx(p.x, p.y))
+      emit('status', '已钉住十字（再单击一次松开；拖动仍然是移动图片）')
     }
   }
   schedule()
@@ -537,16 +610,22 @@ function rotateBy(delta: number) {
   fit()
 }
 
-/** 加一条参考线（位置取鼠标当前点；没有光标就放正中）。 */
+/** 加一条参考线（位置取光标；没有光标就用钉住的十字，跟旧版一样）。 */
 function addGuide(horizontal: boolean) {
   if (!bitmap) return
-  const p = pointer.value
-    ? screenToSource(pointer.value.x, pointer.value.y)
-    : { x: bitmap.width / 2, y: bitmap.height / 2 }
-  if (horizontal) guideH.value = Math.round(p.y)
-  else guideV.value = Math.round(p.x)
+  const { w, h } = rotatedSize()
+  const point =
+    pinnedPoint.value ??
+    (pointer.value
+      ? clampToImage(screenToRotatedPx(pointer.value.x, pointer.value.y))
+      : { x: w / 2, y: h / 2 })
+  if (horizontal) guideH.value = Math.round(point.y)
+  else guideV.value = Math.round(point.x)
   schedule()
-  emit('status', `${horizontal ? '水平' : '竖直'}参考线：${Math.round(horizontal ? p.y : p.x)} px（C 清）`)
+  emit(
+    'status',
+    `${horizontal ? '水平' : '竖直'}参考线：${Math.round(horizontal ? point.y : point.x)} px（C 清）`
+  )
 }
 
 function clearGuides() {

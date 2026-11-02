@@ -66,6 +66,10 @@ export interface CatalogDetail {
   /** 槽位 → 实际读的是谁的图（同组/同标准借用）。 */
   sources: Record<string, string>
   hasFile: SlotFlags
+  /** 表 / 图是从哪些编号借来的（旧版「借用来源：表/图借自 X、Y」）。 */
+  borrowed: string[]
+  /** 这一条用的规格表实际来自哪个编号。 */
+  tableSource: string | null
 }
 
 export interface Issue {

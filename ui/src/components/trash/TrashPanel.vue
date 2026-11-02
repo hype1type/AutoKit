@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * 回收站（旧版 history/trash.rs 的 4 个页签）：
- * 图片 / 页面 / 模板 / 条目 —— 各自还原、彻底删、清空。
+ * 回收站内容（旧版 history/trash.rs 的 4 个页签）：图片 / 页面 / 模板 / 条目。
  *
- * 「彻底删」和「清空」不可恢复，都会先确认；还原走 core 的 restore，
- * 还原之后要重读目录/页面列表（父组件负责）。
+ * 抽成组件是为了两处复用：侧栏的**全局回收站**页，以及（历史遗留的）弹窗形态。
+ * 逻辑只有一份，别在两个地方各写一遍还原 / 清空。
  */
-import { computed, ref, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import { Delete, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 
 import { imageTrash, purgeTrashedImage, restoreTrashedImage, type TrashRow } from '../../api/image'
@@ -31,16 +30,7 @@ import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 
 type Tab = 'images' | 'pages' | 'templates' | 'entries'
 
-const props = defineProps<{ modelValue: boolean }>()
-const emit = defineEmits<{
-  (e: 'update:modelValue', value: boolean): void
-  (e: 'changed'): void
-}>()
-
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => emit('update:modelValue', value)
-})
+const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const tab = ref<Tab>('images')
 const loading = ref(false)
@@ -174,19 +164,19 @@ async function emptyTab() {
   }
 }
 
-watch(visible, (open) => {
-  if (open) void reload()
-})
+onMounted(() => void reload())
+defineExpose({ reload })
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="回收站" width="760px" align-center append-to-body>
+  <div class="trash">
     <div class="bar">
       <el-radio-group v-model="tab" size="small">
         <el-radio-button v-for="item in TABS" :key="item.id" :value="item.id">
           {{ item.label }} {{ item.count() }}
         </el-radio-button>
       </el-radio-group>
+      <span class="hint">还原会放回原来的位置；「清空这一栏」不可恢复</span>
       <span class="fill" />
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       <el-button size="small" type="danger" plain @click="emptyTab">清空这一栏</el-button>
@@ -246,24 +236,30 @@ watch(visible, (open) => {
         <el-empty v-if="entries.length === 0" description="条目回收站是空的" :image-size="60" />
       </template>
     </div>
-
-    <template #footer>
-      <span class="hint">还原会放回原来的位置；「清空这一栏」不可恢复</span>
-      <el-button @click="visible = false">关闭</el-button>
-    </template>
-  </el-dialog>
+  </div>
 </template>
 
 <style scoped>
+.trash {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 8px;
+}
+
 .bar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 .body {
-  max-height: 56vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
