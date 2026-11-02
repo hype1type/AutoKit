@@ -403,7 +403,6 @@ onMounted(() => {
           >
             <span class="mono code">{{ row.model }}</span>
             <span class="hint name">{{ nameOf(row) }}</span>
-            <span class="fill" />
             <el-button
               size="small"
               text
@@ -570,6 +569,9 @@ onMounted(() => {
   padding: 3px 8px;
   font-size: 12px;
   cursor: pointer;
+  /* 窄的时候让它换行（按钮掉到下一行），而不是把名称挤没 */
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 .hit:hover,
@@ -588,8 +590,11 @@ onMounted(() => {
 }
 
 .name {
-  flex: 1;
-  min-width: 0;
+  /* 名称贴着件号排：给一个「内容宽度」而不是吃掉整行 —— 以前 flex:1 让它把
+     中间的空白全算进自己，看着像件号与名称之间空了一大块；窗口一窄又先被压没。 */
+  flex: 0 1 auto;
+  min-width: 6em;
+  max-width: 46ch;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

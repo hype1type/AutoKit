@@ -97,16 +97,17 @@ function indexedRows(): TableRow[] {
 
 const internalKey = '__idx'
 
+/** 内容总宽（序号列 + 所有数据列）：.vt-root 按它限宽，库就不会再等比拉伸。 */
+const contentWidth = ref(0)
+
 /**
- * 容器宽度（列宽之和要铺满它）。
+ * 不补白列，也不让库把列等比放大。
  *
- * 为什么需要：这个库在「列宽之和 < 容器宽」时会**等比放大所有列**
- * （`.vt-table` 带 `min-width:100%`，内部再乘一个拉伸系数），于是界面上看到的
- * 列宽永远跟设置对不上 ——「列宽自适应」自然也就看不出效果。
- * 末尾补一列空白把差值吃掉，拉伸系数就恒等于 1，设置多少就是多少。
+ * 这个库在「列宽之和 < 容器宽」时会给所有列乘一个拉伸系数（`.vt-table` 带
+ * `min-width:100%`）。我们要的是「每列就是内容宽度，表格可以比容器窄」，
+ * 所以下面用 CSS 把 `min-width` 归零、让 `.vt-client` 按内容排 —— 拉伸系数
+ * 算出来是 1，列宽就是后台算好的那个值。
  */
-const containerWidth = ref(0)
-let resizeObserver: ResizeObserver | null = null
 
 function buildColumns(): VirtTableColumn<TableRow>[] {
   const columns: VirtTableColumn<TableRow>[] = [
@@ -114,8 +115,7 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
     { key: '__no', title: '#', width: 44, type: 'index', fixed: 'left' } as VirtTableColumn<TableRow>
   ]
   const dataWidths = props.columns.map((column, index) => widthOf(column, index))
-  const used = 44 + dataWidths.reduce((sum, width) => sum + width, 0)
-  const fill = Math.max(0, Math.round(containerWidth.value) - used - 2)
+  contentWidth.value = 44 + dataWidths.reduce((sum, width) => sum + width, 0)
   columns.push(...props.columns.map((column, index) => {
     const fixedFirst = column.键 === props.keyColumn
     return {
@@ -157,15 +157,6 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
           }
     }
   }))
-  if (fill > 8) {
-    // 补白列：只负责把剩余宽度吃掉，让数据列拿到「设置多少就是多少」的宽度
-    columns.push({
-      key: '__fill',
-      title: '',
-      width: fill,
-      resizable: false
-    } as VirtTableColumn<TableRow>)
-  }
   return columns
 }
 
@@ -197,6 +188,9 @@ function ensureTable() {
 
 function sync() {
   if (!table) return
+  // 让 .vt-root 的宽度 = min(内容总宽, 容器宽)：库拿它当「可用宽度」，
+  // 于是列宽之和 >= 可用宽度时拉伸系数就是 1，设置多少显示多少
+  host.value?.style.setProperty('--vt-content-width', `${contentWidth.value}px`)
   table.setColumns(buildColumns())
   table.setList(indexedRows())
   if (props.rowHeight && props.rowHeight > 0) table.setRowHeight(Math.round(props.rowHeight))
@@ -230,25 +224,13 @@ function onContextMenu(event: MouseEvent) {
 
 onMounted(() => {
   host.value?.addEventListener('contextmenu', onContextMenu)
-  // 容器宽度的变化要跟着改「补白列」的宽度，否则库又会等比放大列宽
-  if (host.value) {
-    containerWidth.value = host.value.clientWidth
-    resizeObserver = new ResizeObserver(() => {
-      const width = host.value?.clientWidth ?? 0
-      if (Math.abs(width - containerWidth.value) < 2) return
-      containerWidth.value = width
-      sync()
-    })
-    resizeObserver.observe(host.value)
-  }
+
   ensureTable()
   // 第一帧之后如果行数据换了（父组件异步加载），再同步一次
   sync()
 })
 
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
   host.value?.removeEventListener('contextmenu', onContextMenu)
   table?.destroy()
   table = null
@@ -316,6 +298,18 @@ defineExpose({
 </template>
 
 <style scoped>
+/* 列宽之和可以小于容器：不让库把列等比放大（否则「设置多少就是多少」永远不成立） */
+.grid :deep(.vt-root) {
+  width: min(var(--vt-content-width, 100%), 100%);
+  /* 格子内边距压到 8px：core 的 `layout::text_need` 按「左右各 8px」估宽，
+     用库默认的 14px 会让每列都差 12px，窄列直接变成省略号 */
+  --vt-density-cell-padding-x: 8px;
+  --vt-density-cell-padding-y: 5px;
+  --vt-density-header-padding-y: 5px;
+  --vt-density-font-size: 12px;
+  --vt-density-line-height: 20px;
+}
+
 .grid {
   flex: 1;
   min-height: 0;

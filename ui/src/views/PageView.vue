@@ -59,6 +59,11 @@ const entries = computed(() => page.value?.条目 ?? [])
 
 const columns = computed<ColumnDef[]>(() => {
   if (!draft.value || !payload.value) return []
+  // 编辑态 + 模板开了「列不固定」：用**草稿里这一条自己的列**。
+  // 否则刚加的列要等保存后才出现，看着像「加了没反应」。
+  if (mode.value === 'edit' && tableDef.value?.列不固定 && draft.value.表列?.length) {
+    return draft.value.表列
+  }
   return payload.value.columns[draft.value.id] ?? []
 })
 
@@ -334,9 +339,16 @@ function removeRow() {
 }
 
 // ---- 表格列（只有模板开了「列不固定」才能改） ----
-const columnDialog = ref<{ open: boolean; index: number; form: ColumnForm | null }>({
+/** index >= 0 = 改这一列；insertAt >= 0 = 在这之前插一列。 */
+const columnDialog = ref<{
+  open: boolean
+  index: number
+  insertAt: number
+  form: ColumnForm | null
+}>({
   open: false,
   index: -1,
+  insertAt: -1,
   form: null
 })
 
@@ -347,13 +359,15 @@ interface ColumnForm extends ColumnDef {
 
 const columnAligns = ['', '居左', '居中', '居右']
 
-function openColumnDialog(index = -1) {
+/** 打开列弹窗：`index >= 0` 改这一列；`insertAt >= 0` 在它前面插一列；都传 -1 = 追加到末尾。 */
+function openColumnDialog(index = -1, insertAt = -1) {
   if (!draft.value || mode.value !== 'edit') return
   const existing = index >= 0 ? draft.value.表列?.[index] : undefined
   if (existing) {
     columnDialog.value = {
       open: true,
       index,
+      insertAt: -1,
       form: {
         ...JSON.parse(JSON.stringify(existing)),
         表头文本: (existing.表头 ?? []).join(' / ')
@@ -368,12 +382,13 @@ function openColumnDialog(index = -1) {
   columnDialog.value = {
     open: true,
     index: -1,
+    insertAt,
     form: { 键: key, 表头: [key], 表头文本: key, 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }
   }
 }
 
 function confirmColumn() {
-  const { index, form } = columnDialog.value
+  const { index, insertAt, form } = columnDialog.value
   if (!draft.value || !form) return
   const column: ColumnDef = {
     键: form.键.trim(),
@@ -409,12 +424,17 @@ function confirmColumn() {
         }
       }
     }
+  } else if (insertAt >= 0) {
+    // 插到指定位置（左插 / 右插都走这里）
+    draft.value.表列.splice(insertAt, 0, column)
+    for (const row of tableRows()) row[column.键] = ''
   } else {
     draft.value.表列.push(column)
     for (const row of tableRows()) row[column.键] = ''
   }
-  columnDialog.value = { open: false, index: -1, form: null }
+  columnDialog.value = { open: false, index: -1, insertAt: -1, form: null }
   markDirty()
+  void refreshDraftWidths()
 }
 
 async function deleteColumnAt(index: number) {
@@ -430,6 +450,7 @@ async function deleteColumnAt(index: number) {
   draft.value.表列.splice(index, 1)
   for (const row of tableRows()) delete row[column.键]
   markDirty()
+  void refreshDraftWidths()
 }
 
 // ---- 表格右键菜单 ----
@@ -446,7 +467,17 @@ function closeCellMenu() {
 }
 
 /** 右键菜单里的动作：行操作 + 列操作（列操作只在「列不固定」时出现）。 */
-async function cellMenuAct(kind: 'insert-above' | 'insert-below' | 'duplicate' | 'delete-row' | 'edit-column' | 'delete-column') {
+async function cellMenuAct(
+  kind:
+    | 'insert-above'
+    | 'insert-below'
+    | 'duplicate'
+    | 'delete-row'
+    | 'insert-left'
+    | 'insert-right'
+    | 'edit-column'
+    | 'delete-column'
+) {
   const target = cellMenu.value
   cellMenu.value = null
   if (!target) return
@@ -456,6 +487,15 @@ async function cellMenuAct(kind: 'insert-above' | 'insert-below' | 'duplicate' |
   if (kind === 'duplicate') return duplicateRowAt(index)
   if (kind === 'delete-row') return deleteRowAt(index)
   const colIndex = (draft.value?.表列 ?? []).findIndex((column) => column.键 === target.colKey)
+  if (kind === 'insert-left') {
+    // 表头右键也行：插到这一列前面
+    openColumnDialog(-1, colIndex >= 0 ? colIndex : (draft.value?.表列?.length ?? 0))
+    return
+  }
+  if (kind === 'insert-right') {
+    openColumnDialog(-1, colIndex >= 0 ? colIndex + 1 : (draft.value?.表列?.length ?? 0))
+    return
+  }
   if (kind === 'edit-column') {
     if (colIndex >= 0) openColumnDialog(colIndex)
     return
@@ -839,6 +879,8 @@ onMounted(async () => {
           </template>
           <template v-if="mode === 'edit' && openColumns">
             <li class="sep" />
+            <li @click="cellMenuAct('insert-left')">左边插一列…</li>
+            <li @click="cellMenuAct('insert-right')">右边插一列…</li>
             <li @click="cellMenuAct('edit-column')">设置这一列…</li>
             <li class="danger" @click="cellMenuAct('delete-column')">删除这一列…</li>
           </template>
