@@ -11,6 +11,7 @@ pub mod image_history;
 pub mod pages;
 pub mod maintenance;
 pub mod parser;
+pub mod parts;
 pub mod search;
 pub mod pdf;
 pub mod settings;
@@ -86,6 +87,14 @@ catalog::catalog_audit,
         parser::restore_history_trash,
         parser::purge_history_trash,
         parser::purge_all_history_trash,
+        parts::part_assist,
+        parts::parse_parts_text,
+        parts::parts_join_line,
+        parts::parts_split_line,
+        parts::thread_pitches,
+        parts::thread_part_name,
+        parts::thread_diameter_label,
+        parts::thread_known,
         parser::marked_codes,
         parser::set_marked,
         parser::undo_marks,
@@ -120,6 +129,9 @@ catalog::catalog_audit,
         pages::export_page_markdown_file,
         pages::export_page_json_file,
         pages::import_page_file,
+        pages::export_page_fill,
+        pages::import_page_fill,
+        pages::import_entry_file,
         pages::export_single_entry,
         pages::import_media,
         pages::page_media,

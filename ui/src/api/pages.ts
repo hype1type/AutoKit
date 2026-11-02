@@ -204,6 +204,17 @@ export const exportPageMarkdownFile = (page_name: string, path: string) =>
   call<number>('export_page_markdown_file', { pageName: page_name, path })
 export const exportPageJsonFile = (page_name: string, path: string) =>
   call<number>('export_page_json_file', { pageName: page_name, path })
+/** 「填写用」JSON：字段/表列说明 + 现有条目（id 原样带），给 AI 或别人填完再导回。 */
+export const exportPageFill = (pageName: string, path: string) =>
+  call<number>('export_page_fill', { name: pageName, path })
+
+/** 导入填写结果：按 id（其次标题）就地写回，返回 [改了, 新增, 跳过]。 */
+export const importPageFill = (pageName: string, path: string) =>
+  call<[number, number, number]>('import_page_fill', { name: pageName, path })
+
+/** 导入一条条目文件（`carre-entry`）：同 id/同内容写回，否则追加。 */
+export const importEntryFile = (pageName: string, path: string) =>
+  call<string>('import_entry_file', { pageName, path })
 export const exportSingleEntry = (page_name: string, entry_id: string, path: string) =>
   call<number>('export_single_entry', { pageName: page_name, entryId: entry_id, path })
 export const importPageFile = (path: string) => call<string>('import_page_file', { path })

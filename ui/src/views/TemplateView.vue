@@ -365,37 +365,56 @@ async function removeBlock(index: number) {
 }
 
 /**
- * 拖动排序的状态：`kind` 区分块表 / 列表，`from` 是起始下标。
+ * 拖动排序：`kind` 区分块表 / 列表，`from` 起始行，`over` 现在停在哪一行。
  *
- * 用 HTML5 拖放（行首的 ⠿ 是 `draggable` 的把手）而不是再点一排 ↑↓ 按钮：
- * 字段一多，挪一位要按很多下，而且旧版那种行尾小按钮本来就不好点。
+ * 没用 HTML5 拖放（`draggable` + `dragstart`）：WebView2 里从 `<tr>` 里的把手起拖
+ * 根本触发不了 `dragstart`，实测完全拖不动。改成**指针事件**自己算：按住把手 →
+ * 跟手找光标下的行 → 松手按那行落位。行首高亮用 `row-class-name` 标出来。
  */
-const drag = ref<{ kind: 'block' | 'column' | ''; from: number }>({ kind: '', from: -1 })
+const drag = ref<{ kind: 'block' | 'column' | ''; from: number; over: number }>({
+  kind: '',
+  from: -1,
+  over: -1
+})
 
-function startDrag(kind: 'block' | 'column', index: number, event: DragEvent) {
+function beginDrag(kind: 'block' | 'column', index: number, event: PointerEvent) {
   if (locked.value) return
-  drag.value = { kind, from: index }
-  event.dataTransfer?.setData('text/plain', String(index))
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+  event.preventDefault()
+  drag.value = { kind, from: index, over: index }
+  window.addEventListener('pointermove', onDragMove)
+  window.addEventListener('pointerup', onDragEnd, { once: true })
 }
 
-function endDrag() {
-  drag.value = { kind: '', from: -1 }
+/** 光标下的行下标（拖动时事件目标是把手，得用 elementFromPoint 找行）。 */
+function rowIndexAt(x: number, y: number): number {
+  const element = document.elementFromPoint(x, y)
+  const row = element?.closest('tbody tr')
+  if (!row || !row.parentElement) return -1
+  return Array.from(row.parentElement.querySelectorAll('tr')).indexOf(row as HTMLTableRowElement)
 }
 
-/** 松手：按鼠标下的那一行算目标下标。 */
-function dropOn(kind: 'block' | 'column', event: DragEvent) {
+function onDragMove(event: PointerEvent) {
+  if (drag.value.from < 0) return
+  const index = rowIndexAt(event.clientX, event.clientY)
+  if (index >= 0 && index !== drag.value.over) drag.value.over = index
+}
+
+function onDragEnd(event: PointerEvent) {
+  window.removeEventListener('pointermove', onDragMove)
   const state = drag.value
-  drag.value = { kind: '', from: -1 }
-  if (state.kind !== kind || state.from < 0) return
-  const target = (event.target as HTMLElement | null)?.closest('tbody tr')
-  if (!target || !target.parentElement) return
-  const rows = Array.from(target.parentElement.querySelectorAll('tr'))
-  const to = rows.indexOf(target as HTMLTableRowElement)
+  drag.value = { kind: '', from: -1, over: -1 }
+  if (state.from < 0) return
+  const to = rowIndexAt(event.clientX, event.clientY)
   if (to < 0 || to === state.from) return
-  if (kind === 'block') moveItem(draft.value?.块, state.from, to)
+  if (state.kind === 'block') moveItem(draft.value?.块, state.from, to)
   else moveItem(table.value?.列, state.from, to)
   void revalidate()
+}
+
+/** 拖动时把「将落到这一行」标出来。 */
+function rowClassOf({ rowIndex }: { rowIndex: number }) {
+  if (drag.value.from < 0 || drag.value.over !== rowIndex) return ''
+  return drag.value.from === rowIndex ? 'drag-self' : 'drag-over'
 }
 
 /** 把一个元素从 `from` 挪到 `to`（块表 / 列表共用）。 */
@@ -635,9 +654,10 @@ onMounted(async () => {
             <span class="fill" />
             <el-button size="small" :icon="Plus" :disabled="locked" @click="addBlock">加块</el-button>
           </header>
-          <div class="tbl-wrap" @dragover.prevent @drop.prevent="dropOn('block', $event)">
+          <div class="tbl-wrap">
           <el-table
             :data="blockRows"
+            :row-class-name="rowClassOf"
             size="small"
             class="tbl"
             empty-text="还没有块，点「加块」"
@@ -648,10 +668,8 @@ onMounted(async () => {
                 <span
                   class="grip"
                   :class="{ moving: drag.kind === 'block' && drag.from === row.index }"
-                  draggable="true"
-                  title="按住拖动排序"
-                  @dragstart="startDrag('block', row.index, $event)"
-                  @dragend="endDrag"
+                  title="按住往上/往下拖，松手落位"
+                  @pointerdown.stop="beginDrag('block', row.index, $event)"
                   @click.stop
                 >
                   ⠿
@@ -767,9 +785,10 @@ onMounted(async () => {
               <span class="fill" />
               <el-button size="small" :icon="Plus" :disabled="locked" @click="addColumn">加列</el-button>
             </header>
-            <div class="tbl-wrap" @dragover.prevent @drop.prevent="dropOn('column', $event)">
+            <div class="tbl-wrap">
             <el-table
               :data="columnRows"
+              :row-class-name="rowClassOf"
               size="small"
               class="tbl"
               empty-text="还没有列，点「加列」"
@@ -780,10 +799,8 @@ onMounted(async () => {
                   <span
                     class="grip"
                     :class="{ moving: drag.kind === 'column' && drag.from === row.index }"
-                    draggable="true"
-                    title="按住拖动排序"
-                    @dragstart="startDrag('column', row.index, $event)"
-                    @dragend="endDrag"
+                    title="按住往左/往右拖，松手落位"
+                    @pointerdown.stop="beginDrag('column', row.index, $event)"
                     @click.stop
                   >
                     ⠿
@@ -1162,6 +1179,15 @@ header.sub {
 .grip.moving {
   color: var(--accent);
   cursor: grabbing;
+}
+
+/* 拖动时：落点行上方一条强调线，正在拖的那行淡下去 */
+.tbl :deep(tr.drag-over > td) {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tbl :deep(tr.drag-self > td) {
+  opacity: 0.55;
 }
 
 .tbl-wrap {

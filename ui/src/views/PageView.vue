@@ -16,9 +16,12 @@ import {
   deletePage,
   exportPageJsonFile,
   exportPageMarkdownFile,
+  exportPageFill,
   exportSingleEntry,
   getPage,
+  importEntryFile,
   importPageFile,
+  importPageFill,
   moveEntry,
   newEntry,
   removeEntry,
@@ -282,6 +285,57 @@ async function doExportEntry(entry: Entry) {
   }
 }
 
+/** 导出「填写用」JSON：字段骨架 + 现有数据，交给 AI 填。 */
+async function doExportFill() {
+  try {
+    const path = await saveDialogFn({
+      defaultPath: `${props.pageName}-填写用.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (!path) return
+    const bytes = await exportPageFill(props.pageName, path)
+    toastOk(`已导出填写用 JSON：${path}（${bytes} 字节）`)
+  } catch (err) {
+    toastError(err, '导出填写用 JSON 失败')
+  }
+}
+
+/** 导入填写结果：就地写回本页（不另存新页）。 */
+async function doImportFill() {
+  try {
+    const picked = await openDialogFn({
+      multiple: false,
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    const [updated, added, skipped] = await importPageFill(props.pageName, picked)
+    await load()
+    if (updated === 0 && added === 0) {
+      app.setStatus(`没有可写回的数据（跳过 ${skipped} 条空行）`, 'error')
+      return
+    }
+    toastOk(`已写回 ${updated} 条 · 新增 ${added} 条${skipped ? ` · 跳过 ${skipped} 条` : ''}`)
+  } catch (err) {
+    toastError(err, '导入填写结果失败')
+  }
+}
+
+/** 导入一条条目文件。 */
+async function doImportEntry() {
+  try {
+    const picked = await openDialogFn({
+      multiple: false,
+      filters: [{ name: '条目 JSON', extensions: ['json'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    const message = await importEntryFile(props.pageName, picked)
+    await load()
+    toastOk(message)
+  } catch (err) {
+    toastError(err, '导入条目失败')
+  }
+}
+
 async function doImport() {
   try {
     const picked = await openDialogFn({
@@ -408,8 +462,11 @@ onMounted(async () => {
               删除条目…
             </el-dropdown-item>
             <el-dropdown-item divided @click="doExport(true)">导出 Markdown…</el-dropdown-item>
-            <el-dropdown-item @click="doExport(false)">导出 JSON…</el-dropdown-item>
-            <el-dropdown-item @click="doImport">导入页面…</el-dropdown-item>
+            <el-dropdown-item @click="doExport(false)">导出整页 JSON…</el-dropdown-item>
+            <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
+            <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
+            <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
+            <el-dropdown-item @click="doImport">导入整页为新页…</el-dropdown-item>
             <el-dropdown-item divided @click="removePage">删除整页…</el-dropdown-item>
           </el-dropdown-menu>
         </template>

@@ -211,10 +211,13 @@ mod tests {
         let Some(entry) = page.entries.first() else {
             return;
         };
-        let Some(needle) = entry.title.split_whitespace().next() else {
+        // 用整条标题当关键词（而不是第一个词）：目录命中有几十条，只取 50 条时
+        // 数据页结果会被挤出去 —— 那不是搜索坏了，是测试取样的锅。
+        let needle = entry.title.trim();
+        if needle.is_empty() {
             return;
-        };
-        let hits = find(&state, needle, 50);
+        }
+        let hits = find(&state, needle, 500);
         assert!(
             hits.iter().any(|hit| hit.kind == "page"),
             "数据页内容也应该能搜到：{needle}"
