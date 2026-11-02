@@ -34,8 +34,8 @@ const props = defineProps<{
   showBorders: boolean
   /** 列宽自适应：按表头与内容最长的算。 */
   autoWidth: boolean
-  /** 按值自动合并相邻单元格。 */
-  mergeByValue: boolean
+  /** 只读（查看视图）：不挂单元格编辑器。 */
+  readonly?: boolean
   /** 后端按 core 的排版规则算好的列宽（优先于 colWidth/列自己的宽度）。 */
   widths?: number[]
 }>()
@@ -97,34 +97,35 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
       width: widthOf(column, index),
       // 固定首列 = 行键列（规格代号）：横向滚动时它不动
       fixed: fixedFirst ? 'left' : undefined,
-      // 固定列不参与 mergeKey（库的坐标系里固定列不合并），这条对 key 列也成立
-      mergeKey: !fixedFirst && props.mergeByValue ? true : undefined,
       align: alignOf(column),
       resizable: props.autoWidth ? false : true,
-      renderEditor: (ctx: { value: unknown; row: TableRow }) => {
-        const input = document.createElement('input')
-        input.type = 'text'
-        input.className = 'cell-input'
-        input.value = ctx.value == null ? '' : String(ctx.value)
-        const commit = () => {
-          const rowIndex = Number(ctx.row[internalKey] ?? -1)
-          if (rowIndex < 0) return
-          emit('edit', { rowIndex, key: column.键, value: input.value })
-        }
-        input.addEventListener('change', commit)
-        input.addEventListener('blur', commit)
-        input.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            commit()
-            input.blur()
+      // 只读视图不挂编辑器：点格子不会变成输入框
+      renderEditor: props.readonly
+        ? undefined
+        : (ctx: { value: unknown; row: TableRow }) => {
+            const input = document.createElement('input')
+            input.type = 'text'
+            input.className = 'cell-input'
+            input.value = ctx.value == null ? '' : String(ctx.value)
+            const commit = () => {
+              const rowIndex = Number(ctx.row[internalKey] ?? -1)
+              if (rowIndex < 0) return
+              emit('edit', { rowIndex, key: column.键, value: input.value })
+            }
+            input.addEventListener('change', commit)
+            input.addEventListener('blur', commit)
+            input.addEventListener('keydown', (event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commit()
+                input.blur()
+              }
+              if (event.key === 'Escape') input.blur()
+            })
+            // 让编辑浮层自己聚焦（库只负责把返回的元素挂进去）
+            setTimeout(() => input.focus(), 0)
+            return input
           }
-          if (event.key === 'Escape') input.blur()
-        })
-        // 让编辑浮层自己聚焦（库只负责把返回的元素挂进去）
-        setTimeout(() => input.focus(), 0)
-        return input
-      }
     }
   })
 }
@@ -181,7 +182,7 @@ watch(
 )
 
 watch(
-  () => [props.rowHeight, props.showBorders, props.mergeByValue, props.autoWidth, props.align, props.widths],
+  () => [props.rowHeight, props.showBorders, props.autoWidth, props.align, props.widths],
   () => sync()
 )
 

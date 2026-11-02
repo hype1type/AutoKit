@@ -364,12 +364,45 @@ async function removeBlock(index: number) {
   void revalidate()
 }
 
-function moveBlock(index: number, delta: number) {
-  if (!draft.value || locked.value) return
-  const next = index + delta
-  if (next < 0 || next >= draft.value.块.length) return
-  const [item] = draft.value.块.splice(index, 1)
-  draft.value.块.splice(next, 0, item)
+/**
+ * 拖动排序的状态：`kind` 区分块表 / 列表，`from` 是起始下标。
+ *
+ * 用 HTML5 拖放（行首的 ⠿ 是 `draggable` 的把手）而不是再点一排 ↑↓ 按钮：
+ * 字段一多，挪一位要按很多下，而且旧版那种行尾小按钮本来就不好点。
+ */
+const drag = ref<{ kind: 'block' | 'column' | ''; from: number }>({ kind: '', from: -1 })
+
+function startDrag(kind: 'block' | 'column', index: number, event: DragEvent) {
+  if (locked.value) return
+  drag.value = { kind, from: index }
+  event.dataTransfer?.setData('text/plain', String(index))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+function endDrag() {
+  drag.value = { kind: '', from: -1 }
+}
+
+/** 松手：按鼠标下的那一行算目标下标。 */
+function dropOn(kind: 'block' | 'column', event: DragEvent) {
+  const state = drag.value
+  drag.value = { kind: '', from: -1 }
+  if (state.kind !== kind || state.from < 0) return
+  const target = (event.target as HTMLElement | null)?.closest('tbody tr')
+  if (!target || !target.parentElement) return
+  const rows = Array.from(target.parentElement.querySelectorAll('tr'))
+  const to = rows.indexOf(target as HTMLTableRowElement)
+  if (to < 0 || to === state.from) return
+  if (kind === 'block') moveItem(draft.value?.块, state.from, to)
+  else moveItem(table.value?.列, state.from, to)
+  void revalidate()
+}
+
+/** 把一个元素从 `from` 挪到 `to`（块表 / 列表共用）。 */
+function moveItem<T>(list: T[] | undefined, from: number, to: number) {
+  if (!list || from < 0 || to < 0 || from >= list.length || to >= list.length) return
+  const [item] = list.splice(from, 1)
+  list.splice(to, 0, item)
 }
 
 // ---------------------------------------------------------------------------
@@ -405,8 +438,7 @@ async function toggleTable() {
       行高: 0,
       显示表格线: true,
       内容对齐: '居中',
-      列宽自适应: false,
-      默认合并单元格: true
+      整栏: false
     }
   }
   void revalidate()
@@ -482,14 +514,7 @@ async function removeColumn(index: number) {
   void revalidate()
 }
 
-function moveColumn(index: number, delta: number) {
-  const target = table.value
-  if (!target || locked.value) return
-  const next = index + delta
-  if (next < 0 || next >= target.列.length) return
-  const [item] = target.列.splice(index, 1)
-  target.列.splice(next, 0, item)
-}
+
 
 /** 表格里「表头」一列的显示文本。 */
 const headerText = (column: ColumnDef) => (column.表头 ?? []).join(' / ') || '—'
@@ -610,6 +635,7 @@ onMounted(async () => {
             <span class="fill" />
             <el-button size="small" :icon="Plus" :disabled="locked" @click="addBlock">加块</el-button>
           </header>
+          <div class="tbl-wrap" @dragover.prevent @drop.prevent="dropOn('block', $event)">
           <el-table
             :data="blockRows"
             size="small"
@@ -617,6 +643,21 @@ onMounted(async () => {
             empty-text="还没有块，点「加块」"
             @row-click="(row: { block: BlockDef; index: number }) => editBlock(row.index)"
           >
+            <el-table-column width="30" align="center">
+              <template #default="{ row }">
+                <span
+                  class="grip"
+                  :class="{ moving: drag.kind === 'block' && drag.from === row.index }"
+                  draggable="true"
+                  title="按住拖动排序"
+                  @dragstart="startDrag('block', row.index, $event)"
+                  @dragend="endDrag"
+                  @click.stop
+                >
+                  ⠿
+                </span>
+              </template>
+            </el-table-column>
             <el-table-column label="显示名" min-width="140">
               <template #default="{ row }">
                 <span>{{ row.block.显示名 || '—' }}</span>
@@ -638,29 +679,14 @@ onMounted(async () => {
             <el-table-column label="必填" width="56">
               <template #default="{ row }">{{ row.block.必填 ? '是' : '—' }}</template>
             </el-table-column>
-            <el-table-column width="104" align="right">
+            <el-table-column width="40" align="right">
               <template #default="{ row }">
-                <el-button
-                  size="small"
-                  text
-                  :disabled="locked || row.index === 0"
-                  @click.stop="moveBlock(row.index, -1)"
-                >
-                  ↑
-                </el-button>
-                <el-button
-                  size="small"
-                  text
-                  :disabled="locked || row.index === draft!.块.length - 1"
-                  @click.stop="moveBlock(row.index, 1)"
-                >
-                  ↓
-                </el-button>
                 <el-button
                   size="small"
                   text
                   type="danger"
                   :disabled="locked"
+                  title="删掉这个块"
                   @click.stop="removeBlock(row.index)"
                 >
                   ×
@@ -668,6 +694,7 @@ onMounted(async () => {
               </template>
             </el-table-column>
           </el-table>
+          </div>
           <div class="hint">点一行改它；键定下就别改（改键等于让存量数据变成孤儿）。</div>
         </section>
 
@@ -732,10 +759,7 @@ onMounted(async () => {
                 列不固定（每条自己定列）
               </el-checkbox>
               <el-checkbox v-model="table.显示表格线" :disabled="locked">显示表格线</el-checkbox>
-              <el-checkbox v-model="table.列宽自适应" :disabled="locked">列宽自适应内容</el-checkbox>
-              <el-checkbox v-model="table.默认合并单元格" :disabled="locked">
-                按值合并相邻单元格
-              </el-checkbox>
+              <el-checkbox v-model="table.整栏" :disabled="locked">整栏（表格独占一行）</el-checkbox>
             </div>
 
             <header class="sub">
@@ -743,6 +767,7 @@ onMounted(async () => {
               <span class="fill" />
               <el-button size="small" :icon="Plus" :disabled="locked" @click="addColumn">加列</el-button>
             </header>
+            <div class="tbl-wrap" @dragover.prevent @drop.prevent="dropOn('column', $event)">
             <el-table
               :data="columnRows"
               size="small"
@@ -750,6 +775,21 @@ onMounted(async () => {
               empty-text="还没有列，点「加列」"
               @row-click="(row: { column: ColumnDef; index: number }) => editColumn(row.index)"
             >
+              <el-table-column width="30" align="center">
+                <template #default="{ row }">
+                  <span
+                    class="grip"
+                    :class="{ moving: drag.kind === 'column' && drag.from === row.index }"
+                    draggable="true"
+                    title="按住拖动排序"
+                    @dragstart="startDrag('column', row.index, $event)"
+                    @dragend="endDrag"
+                    @click.stop
+                  >
+                    ⠿
+                  </span>
+                </template>
+              </el-table-column>
               <el-table-column label="键" width="120">
                 <template #default="{ row }"><span class="mono">{{ row.column.键 }}</span></template>
               </el-table-column>
@@ -767,29 +807,14 @@ onMounted(async () => {
                   {{ row.column.宽度 > 0 ? `${row.column.宽度}px` : '默认' }}
                 </template>
               </el-table-column>
-              <el-table-column width="104" align="right">
+              <el-table-column width="40" align="right">
                 <template #default="{ row }">
-                  <el-button
-                    size="small"
-                    text
-                    :disabled="locked || row.index === 0"
-                    @click.stop="moveColumn(row.index, -1)"
-                  >
-                    ←
-                  </el-button>
-                  <el-button
-                    size="small"
-                    text
-                    :disabled="locked || row.index === table!.列.length - 1"
-                    @click.stop="moveColumn(row.index, 1)"
-                  >
-                    →
-                  </el-button>
                   <el-button
                     size="small"
                     text
                     type="danger"
                     :disabled="locked"
+                    title="删掉这一列"
                     @click.stop="removeColumn(row.index)"
                   >
                     ×
@@ -797,6 +822,7 @@ onMounted(async () => {
                 </template>
               </el-table-column>
             </el-table>
+            </div>
           </template>
         </section>
 
@@ -1119,7 +1145,31 @@ header.sub {
   line-height: 18px;
 }
 
-/* 行尾的 ↑↓× 也压到 18px，否则按钮本身把行撑高 */
+/* 拖动把手：行首一个 ⠿，按住就能整行挪 */
+.grip {
+  display: inline-block;
+  width: 18px;
+  text-align: center;
+  color: var(--hint-text);
+  cursor: grab;
+  user-select: none;
+}
+
+.grip:hover {
+  color: var(--accent);
+}
+
+.grip.moving {
+  color: var(--accent);
+  cursor: grabbing;
+}
+
+.tbl-wrap {
+  /* 拖放目标就是整块表格：松手在哪一行就插到哪一行前面 */
+  min-height: 8px;
+}
+
+/* 行尾的 × 也压到 18px，否则按钮本身把行撑高 */
 .tbl :deep(.el-button) {
   height: 18px;
   min-height: 18px;

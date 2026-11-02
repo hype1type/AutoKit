@@ -6,11 +6,11 @@
  * 表单和表格都是「改本地草稿 → 落盘」，落盘一律走 command（save_entry），
  * 前端不直接碰文件，也不复制 core 的校验/默认值规则。
  *
- * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：编辑 / 导出这一条 / 删除。
+ * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 上移 / 下移 /\n * 导出这一条 / 删除。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialogFn, open as openDialogFn } from '@tauri-apps/plugin-dialog'
-import { Delete, Download, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
   deletePage,
@@ -44,8 +44,8 @@ const draft = ref<Entry | null>(null)
 const dirty = ref(false)
 const loading = ref(false)
 const showTable = ref(true)
-
-let saveTimer = 0
+/** 条目视图：查看（只读）/ 编辑。 */
+const mode = ref<'view' | 'edit'>('view')
 
 const page = computed(() => payload.value?.page ?? null)
 const entries = computed(() => page.value?.条目 ?? [])
@@ -69,8 +69,7 @@ const colWidth = computed(() => draft.value?.表列宽 || tableDef.value?.统一
 const rowHeight = computed(() => draft.value?.表行高 || tableDef.value?.行高 || 0)
 const tableAlign = computed(() => draft.value?.表对齐 || tableDef.value?.内容对齐 || '居左')
 const showBorders = computed(() => tableDef.value?.显示表格线 !== false)
-const autoWidth = computed(() => draft.value?.表自适应列宽 ?? tableDef.value?.列宽自适应 ?? false)
-const mergeByValue = computed(() => tableDef.value?.默认合并单元格 !== false)
+const autoWidth = computed(() => draft.value?.表自适应列宽 === true)
 const openColumns = computed(() => tableDef.value?.列不固定 === true)
 const canTable = computed(() => columns.value.length > 0)
 
@@ -103,17 +102,50 @@ function selectEntry(id: string) {
   const entry = entries.value.find((item) => item.id === id)
   draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
   dirty.value = false
+  // 打开一条就是「看」：要看数据时不该先看到一堆输入框
+  mode.value = 'view'
 }
 
+/** 进编辑态。 */
+function startEdit() {
+  if (!draft.value) return
+  mode.value = 'edit'
+}
+
+/** 放弃这一轮的改动（回到 payload 里那一份）。 */
+function cancelEdit() {
+  if (!draft.value) return
+  const entry = entries.value.find((item) => item.id === draft.value?.id)
+  draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
+  dirty.value = false
+  mode.value = 'view'
+}
+
+/** 保存并回到查看态。 */
+async function saveAndView() {
+  await commit()
+  if (!dirty.value) mode.value = 'view'
+}
+
+/** 表格「列宽自适应」是**这一条**的显示偏好（core 存在条目上，不在模板里）。 */
+function toggleAutoWidth(value: boolean) {
+  if (!draft.value) return
+  draft.value.表自适应列宽 = value
+  markDirty()
+}
+
+/**
+ * 编辑态里改一下 → 标脏。
+ *
+ * 不再「停手 0.9 秒自动落盘」：现在有「查看 / 编辑」两态，自动落盘会让
+ * 「放弃改动」根本点不上（点开时已经存进去了）。保存只走 Ctrl+S / 保存按钮。
+ */
 function markDirty() {
   dirty.value = true
-  window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => void commit(true), 900)
 }
 
 async function commit(silent = false) {
   if (!draft.value) return
-  window.clearTimeout(saveTimer)
   try {
     const next = await saveEntry(props.pageName, draft.value)
     payload.value = next
@@ -132,6 +164,8 @@ async function addEntry() {
     payload.value = await saveEntry(props.pageName, entry)
     activeId.value = entry.id
     selectEntry(entry.id)
+    // 新条目直接进编辑态：刚建出来就是为了填的
+    startEdit()
     toastOk('已新增一条（改完记得保存）')
   } catch (err) {
     toastError(err, '新增条目失败')
@@ -294,16 +328,31 @@ function closeMenu() {
   menu.value = null
 }
 
-async function menuAct(kind: 'edit' | 'delete' | 'export') {
+async function menuAct(kind: 'view' | 'edit' | 'up' | 'down' | 'save' | 'delete' | 'export') {
   const target = menu.value
   menu.value = null
   if (!target) return
+  if (kind === 'view') {
+    selectEntry(target.entry.id)
+    return
+  }
   if (kind === 'edit') {
     selectEntry(target.entry.id)
+    mode.value = 'edit'
     return
   }
   if (kind === 'export') {
     await doExportEntry(target.entry)
+    return
+  }
+  if (kind === 'up' || kind === 'down') {
+    selectEntry(target.entry.id)
+    await move(kind === 'up' ? -1 : 1)
+    return
+  }
+  if (kind === 'save') {
+    selectEntry(target.entry.id)
+    await commit()
     return
   }
   selectEntry(target.entry.id)
@@ -322,11 +371,11 @@ onMounted(async () => {
   await load(intent?.entryId)
 })
 
-onBeforeUnmount(() => window.clearTimeout(saveTimer))
 </script>
 
 <template>
   <div class="view">
+    <!-- 工具栏只留「常用三件」：新建 / 查看-编辑 / 刷新；其余进「更多」和条目右键菜单 -->
     <div class="toolbar">
       <strong>{{ page?.名称 ?? props.pageName }}</strong>
       <el-tag v-if="payload?.template" size="small" effect="plain" type="info">
@@ -335,20 +384,36 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
       <el-tag v-if="payload?.template?.锁定" size="small" effect="plain">锁定</el-tag>
       <span class="sep" />
       <el-button type="primary" :icon="Plus" @click="addEntry">新建条目</el-button>
-      <el-button :icon="Delete" :disabled="!draft" @click="removeActive">删除条目</el-button>
-      <el-button :disabled="!draft" @click="move(-1)">上移</el-button>
-      <el-button :disabled="!draft" @click="move(1)">下移</el-button>
-      <span class="sep" />
-      <el-button :disabled="!draft" @click="commit()">
-        保存{{ dirty ? '（未保存）' : '' }}
-      </el-button>
-      <span class="sep" />
-      <el-button :icon="Download" @click="doExport(true)">导出 Markdown</el-button>
-      <el-button :icon="Download" @click="doExport(false)">导出 JSON</el-button>
-      <el-button :icon="Upload" @click="doImport">导入页面</el-button>
+      <template v-if="draft">
+        <el-radio-group v-model="mode" size="small">
+          <el-radio-button value="view">查看</el-radio-button>
+          <el-radio-button value="edit">编辑</el-radio-button>
+        </el-radio-group>
+        <template v-if="mode === 'edit'">
+          <el-button @click="saveAndView">
+            保存{{ dirty ? '（未保存）' : '' }}
+          </el-button>
+          <el-button text @click="cancelEdit">放弃改动</el-button>
+        </template>
+      </template>
       <span class="fill" />
       <el-button :icon="Refresh" @click="load()">刷新</el-button>
-      <el-button type="danger" plain @click="removePage">删除整页</el-button>
+      <el-dropdown trigger="click">
+        <el-button>更多 ▾</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item :disabled="!draft" @click="move(-1)">条目上移</el-dropdown-item>
+            <el-dropdown-item :disabled="!draft" @click="move(1)">条目下移</el-dropdown-item>
+            <el-dropdown-item divided :disabled="!draft" @click="removeActive">
+              删除条目…
+            </el-dropdown-item>
+            <el-dropdown-item divided @click="doExport(true)">导出 Markdown…</el-dropdown-item>
+            <el-dropdown-item @click="doExport(false)">导出 JSON…</el-dropdown-item>
+            <el-dropdown-item @click="doImport">导入页面…</el-dropdown-item>
+            <el-dropdown-item divided @click="removePage">删除整页…</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </div>
 
     <el-skeleton v-if="loading" :rows="4" animated class="pad" />
@@ -382,14 +447,28 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
 
       <section v-if="draft" class="editor">
         <div class="editor-head">
+          <!-- 查看态：标题就是一行字；编辑态才换成输入框 -->
+          <h2 v-if="mode === 'view'" class="title-text">{{ draft.标题 || '（无标题）' }}</h2>
           <el-input
+            v-else
             v-model="draft.标题"
             class="title-input"
             placeholder="条目标题"
             @update:model-value="markDirty()"
           />
           <span class="hint">更新于 {{ draft.更新时间 }}</span>
+          <span v-if="mode === 'view'" class="hint">
+            · {{ payload.blocks.length }} 个字段<template v-if="canTable">
+              · 表格 {{ rows.length }} 行 × {{ columns.length }} 列</template>
+          </span>
           <span class="fill" />
+          <el-switch
+            v-if="mode === 'edit' && canTable"
+            :model-value="autoWidth"
+            size="small"
+            active-text="列宽自适应"
+            @change="toggleAutoWidth(Boolean($event))"
+          />
           <el-checkbox v-if="canTable" v-model="showTable">显示表格</el-checkbox>
         </div>
 
@@ -399,6 +478,7 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
             :entry="draft"
             :blocks="payload.blocks"
             :orphans="payload.orphans.filter((o) => o.entry === draft?.id)"
+            :readonly="mode === 'view'"
             @change="markDirty()"
           />
 
@@ -409,12 +489,14 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
                 <template v-if="tableKeyColumn"> · 行键列「{{ tableKeyColumn }}」固定在最左</template>
               </span>
               <span class="fill" />
-              <template v-if="openColumns">
-                <el-button size="small" @click="addColumn">＋列</el-button>
-                <el-button size="small" @click="removeColumn">－列</el-button>
+              <template v-if="mode === 'edit'">
+                <template v-if="openColumns">
+                  <el-button size="small" @click="addColumn">＋列</el-button>
+                  <el-button size="small" @click="removeColumn">－列</el-button>
+                </template>
+                <el-button size="small" @click="addRow">＋行</el-button>
+                <el-button size="small" @click="removeRow">－行</el-button>
               </template>
-              <el-button size="small" @click="addRow">＋行</el-button>
-              <el-button size="small" @click="removeRow">－行</el-button>
             </div>
             <DataTable
               :columns="columns"
@@ -425,7 +507,7 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
               :align="tableAlign"
               :show-borders="showBorders"
               :auto-width="autoWidth"
-              :merge-by-value="mergeByValue"
+              :readonly="mode === 'view'"
               :widths="widths"
               @edit="onCellEdit"
             />
@@ -442,7 +524,12 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
       <teleport to="body">
         <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
         <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+          <li @click="menuAct('view')">查看</li>
           <li @click="menuAct('edit')">编辑</li>
+          <li class="sep" />
+          <li @click="menuAct('up')">上移</li>
+          <li @click="menuAct('down')">下移</li>
+          <li class="sep" />
           <li @click="menuAct('export')">导出这一条…</li>
           <li class="sep" />
           <li class="danger" @click="menuAct('delete')">删除…</li>
@@ -546,6 +633,17 @@ onBeforeUnmount(() => window.clearTimeout(saveTimer))
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
+}
+
+.title-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  max-width: 46%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .title-input {

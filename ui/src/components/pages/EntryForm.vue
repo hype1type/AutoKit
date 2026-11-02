@@ -13,6 +13,7 @@ import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
+import { searchCatalog, type CatalogRow } from '../../api/catalog'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -23,12 +24,26 @@ const props = defineProps<{
   blocks: BlockDef[]
   /** 模板里已经没有的键（数据还在，得让人看见而不是悄悄丢掉）。 */
   orphans: { entry: string; title: string; key: string }[]
+  /** 只读（「查看」视图）：只渲染值，不给输入框。 */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{ (e: 'change'): void }>()
 
 const app = useAppStore()
 const thumbs = ref<Record<string, string>>({})
+/** 标准件块的下拉候选（远程搜目录）。 */
+const partsOptions = ref<CatalogRow[]>([])
+
+/** 标准件块：搜目录（复用目录页的搜索命令，空格=且、中文逗号=或）。 */
+async function searchParts(keyword: string) {
+  const text = String(keyword ?? '').trim()
+  if (!text) {
+    partsOptions.value = []
+    return
+  }
+  partsOptions.value = await searchCatalog(text, 20).catch(() => [])
+}
 
 const groups = computed(() => {
   const map = new Map<string, BlockDef[]>()
@@ -152,7 +167,42 @@ watch(
             </el-tooltip>
           </label>
 
-          <div v-if="block.类型 === '小标题'" class="sub-title">{{ textOf(block.键) || '（小标题）' }}</div>
+          <div v-if="block.类型 === '小标题'" class="sub-title">
+            {{ textOf(block.键) || block.显示名 || '（小标题）' }}
+          </div>
+
+          <!-- 只读（查看视图）：值直接排出来，不给输入框 -->
+          <template v-else-if="props.readonly">
+            <div v-if="block.类型 === '图片'" class="images">
+              <div v-for="stored in listOf(block.键)" :key="stored" class="thumb">
+                <el-image
+                  v-if="thumbs[stored]"
+                  :src="thumbs[stored]"
+                  :preview-src-list="[thumbs[stored]]"
+                  fit="contain"
+                  class="thumb-img"
+                  preview-teleported
+                />
+                <div v-else class="thumb-empty hint">无预览</div>
+              </div>
+              <span v-if="listOf(block.键).length === 0" class="value">—</span>
+            </div>
+            <div v-else-if="block.类型 === '标准件'" class="chips">
+              <el-tag
+                v-for="code in listOf(block.键)"
+                :key="code"
+                size="small"
+                effect="plain"
+                class="mono chip"
+              >
+                {{ code }}
+              </el-tag>
+              <span v-if="listOf(block.键).length === 0" class="value">—</span>
+            </div>
+            <div v-else class="value" :class="{ pre: block.类型 === '长文本' }">
+              {{ textOf(block.键) || '—' }}
+            </div>
+          </template>
 
           <el-select
             v-else-if="block.类型 === '下拉'"
@@ -214,6 +264,29 @@ watch(
               <span class="thumb-name mono" :title="stored">{{ stored.split('/').pop() }}</span>
             </div>
             <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
+          </div>
+
+          <!-- 标准件：搜目录加一条，值是一串编号（core 的 BlockKind::Parts） -->
+          <div v-else-if="block.类型 === '标准件'" class="chips">
+            <el-select
+              :model-value="listOf(block.键)"
+              multiple
+              filterable
+              remote
+              reserve-keyword
+              size="small"
+              placeholder="搜编号加一条（如 Q3 / 螺栓）"
+              :remote-method="searchParts"
+              class="parts-select"
+              @update:model-value="setImages(block.键, ($event as string[]).map(String))"
+            >
+              <el-option
+                v-for="row in partsOptions"
+                :key="row.code"
+                :label="`${row.code} ${row.name}`"
+                :value="row.code"
+              />
+            </el-select>
           </div>
 
           <el-input
@@ -305,6 +378,37 @@ watch(
   font-size: 13px;
   font-weight: 600;
   padding: 2px 0;
+}
+
+/* 只读视图里的值：和输入框同一行高，看起来仍是「一格」 */
+.value {
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--sheet-bg);
+  font-size: 12.5px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.value.pre {
+  white-space: pre-wrap;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.chip {
+  font-size: 12px;
+}
+
+.parts-select {
+  width: 100%;
 }
 
 .images {
