@@ -16,6 +16,13 @@ import {
   type EntryTrashRow
 } from '../../api/pages'
 import {
+  historyTrash,
+  purgeAllHistoryTrash,
+  purgeHistoryTrash,
+  restoreHistoryTrash,
+  type HistoryTrashRow
+} from '../../api/parser'
+import {
   pageTrash,
   purgeAllPageTrash,
   purgeAllTemplateTrash,
@@ -28,7 +35,7 @@ import {
 } from '../../api/maintenance'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 
-type Tab = 'images' | 'pages' | 'templates' | 'entries'
+type Tab = 'images' | 'pages' | 'templates' | 'entries' | 'history'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
@@ -38,27 +45,31 @@ const images = ref<TrashRow[]>([])
 const pages = ref<TrashFileRow[]>([])
 const templates = ref<TrashFileRow[]>([])
 const entries = ref<EntryTrashRow[]>([])
+const historyRows = ref<HistoryTrashRow[]>([])
 
 const TABS: { id: Tab; label: string; count: () => number }[] = [
   { id: 'images', label: '图片', count: () => images.value.length },
   { id: 'pages', label: '页面', count: () => pages.value.length },
   { id: 'templates', label: '模板', count: () => templates.value.length },
-  { id: 'entries', label: '条目', count: () => entries.value.length }
+  { id: 'entries', label: '条目', count: () => entries.value.length },
+  { id: 'history', label: '解析历史', count: () => historyRows.value.length }
 ]
 
 async function reload() {
   loading.value = true
   try {
-    const [img, pg, tpl, ent] = await Promise.all([
+    const [img, pg, tpl, ent, hist] = await Promise.all([
       imageTrash().catch(() => []),
       pageTrash().catch(() => []),
       templateTrash().catch(() => []),
-      entryTrash().catch(() => [])
+      entryTrash().catch(() => []),
+      historyTrash().catch(() => [])
     ])
     images.value = img
     pages.value = pg
     templates.value = tpl
     entries.value = ent
+    historyRows.value = hist
   } catch (err) {
     toastError(err, '读取回收站失败')
   } finally {
@@ -133,12 +144,40 @@ async function restoreEntryRow(row: EntryTrashRow) {
   }
 }
 
+async function restoreHistoryRow(row: HistoryTrashRow) {
+  try {
+    await restoreHistoryTrash(row.code)
+    await reload()
+    emit('changed')
+    toastOk(`已还原历史记录：${row.code}（${row.count} 次）`)
+  } catch (err) {
+    toastError(err, '还原历史记录失败')
+  }
+}
+
+async function purgeHistoryRow(row: HistoryTrashRow) {
+  const ok = await confirmAction(`彻底删除历史记录「${row.code}」？不可恢复。`, {
+    title: '彻底删除',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    await purgeHistoryTrash(row.code)
+    await reload()
+    toastOk('已彻底删除')
+  } catch (err) {
+    toastError(err, '删除失败')
+  }
+}
+
 async function emptyTab() {
   const labels: Record<Tab, string> = {
     images: '全部图片',
     pages: '全部页面',
     templates: '全部模板',
-    entries: '全部条目'
+    entries: '全部条目',
+    history: '全部解析历史'
   }
   const ok = await confirmAction(`清空${labels[tab.value]}？不可恢复。`, {
     title: '清空回收站',
@@ -153,8 +192,10 @@ async function emptyTab() {
       await purgeAllPageTrash()
     } else if (tab.value === 'templates') {
       await purgeAllTemplateTrash()
-    } else {
+    } else if (tab.value === 'entries') {
       await purgeEntryTrash()
+    } else {
+      await purgeAllHistoryTrash()
     }
     await reload()
     emit('changed')
@@ -225,7 +266,7 @@ defineExpose({ reload })
       </template>
 
       <!-- 条目 -->
-      <template v-else>
+      <template v-else-if="tab === 'entries'">
         <div v-for="row in entries" :key="row.path" class="row">
           <span class="mono main">{{ row.file }}</span>
           <span class="hint">{{ row.note }}</span>
@@ -234,6 +275,19 @@ defineExpose({ reload })
           <el-button size="small" :icon="RefreshLeft" @click="restoreEntryRow(row)">还原</el-button>
         </div>
         <el-empty v-if="entries.length === 0" description="条目回收站是空的" :image-size="60" />
+      </template>
+
+      <!-- 解析历史 -->
+      <template v-else>
+        <div v-for="row in historyRows" :key="row.code" class="row">
+          <span class="mono main">{{ row.code }}</span>
+          <span class="hint">{{ row.count }} 次 · 首次 {{ row.first || '—' }}</span>
+          <span class="hint">删于 {{ row.at }}</span>
+          <span class="fill" />
+          <el-button size="small" :icon="RefreshLeft" @click="restoreHistoryRow(row)">还原</el-button>
+          <el-button size="small" text type="danger" :icon="Delete" @click="purgeHistoryRow(row)" />
+        </div>
+        <el-empty v-if="historyRows.length === 0" description="解析历史回收站是空的" :image-size="60" />
       </template>
     </div>
   </div>

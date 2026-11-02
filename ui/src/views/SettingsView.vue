@@ -296,11 +296,7 @@ onMounted(async () => {
               active-text="窗口置顶"
               @change="app.toggleTopmost()"
             />
-            <el-switch
-              :model-value="ui.inputPaneVisible"
-              active-text="显示解析输入栏"
-              @change="updateUi({ inputPaneVisible: Boolean($event) })"
-            />
+
             <el-switch
               :model-value="ui.clipboardWatch"
               active-text="监听剪贴板里的编号"
@@ -434,9 +430,11 @@ onMounted(async () => {
           </el-descriptions-item>
         </el-descriptions>
         <div class="bar">
+          <el-button :icon="FolderOpened" @click="openDir('data')">打开数据目录</el-button>
           <el-button :icon="FolderOpened" @click="openDir('config')">打开配置目录</el-button>
           <el-button :icon="FolderOpened" @click="openDir('logs')">打开日志目录</el-button>
           <el-button @click="copyLogs">复制最近日志</el-button>
+          <el-button :icon="Refresh" @click="app.boot()">重新连接后端</el-button>
         </div>
       </el-card>
 

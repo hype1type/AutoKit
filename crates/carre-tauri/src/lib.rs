@@ -19,6 +19,7 @@ pub mod catalog_edits;
 pub mod clipboard;
 pub mod commands;
 pub mod error;
+pub mod history_trash;
 pub mod logging;
 pub mod query;
 pub mod state;

@@ -104,7 +104,10 @@ pub fn group_context(state: State<'_, AppState>, code: String) -> GroupContext {
     let code = carre_core::normalize_code(&code);
     GroupContext {
         group: catalog.group_key(&code),
-        members: carre_core::standards::group_members(&catalog, &code),
+        // 必须用 `group_members_of`（同一个**组键**，默认就是同一页），
+        // 不能用 `group_members`（那是「同一采用标准」的编号，一页可能两三个、
+        // 一条标准却能横跨好几页 —— 用错了界面上会冒出 7 个同组编号）。
+        members: carre_core::standards::group_members_of(&catalog, &code),
         manual: catalog.is_manual_group(&code),
         shares: catalog.shares_of(&code),
         code,
@@ -295,9 +298,20 @@ mod tests {
         };
         // 用内部实现读一遍（避免依赖 tauri::State）
         let group = catalog.group_key(&code);
-        let members = carre_core::standards::group_members(&catalog, &code);
+        let members = carre_core::standards::group_members_of(&catalog, &code);
         assert!(!group.is_empty());
         assert!(members.contains(&code));
+        // 同组 = 同一个组键（默认同一页），不是「同一采用标准」
+        let page = catalog.get(&code).map(|entry| entry.page).unwrap_or(0);
+        for member in &members {
+            if page > 0 {
+                assert_eq!(
+                    catalog.get(member).map(|entry| entry.page).unwrap_or(0),
+                    page,
+                    "{member} 和 {code} 不在同一页，不该算同组"
+                );
+            }
+        }
     }
 
     #[test]

@@ -22,6 +22,8 @@ export interface ToolDef {
   component: Component
   /** 传给组件的额外 props（数据页要告诉 PageView 是哪一页）。 */
   props?: Record<string, unknown>
+  /** 放侧栏最下面（设置 / 回收站这类全局入口），不混在工具分组里。 */
+  bottom?: boolean
 }
 
 export interface ToolGroup {
@@ -64,13 +66,7 @@ const builtinTools: ToolDef[] = [
     group: GROUP_PARTS,
     component: defineAsyncComponent(() => import('./CoverageView.vue'))
   },
-  {
-    id: 'system',
-    title: '自检 / 关于',
-    icon: '检',
-    group: GROUP_PARTS,
-    component: defineAsyncComponent(() => import('./SystemView.vue'))
-  },
+
   {
     id: 'template',
     title: '数据模板',
@@ -83,6 +79,7 @@ const builtinTools: ToolDef[] = [
     title: '设置',
     icon: '设',
     group: GROUP_DATA,
+    bottom: true,
     component: defineAsyncComponent(() => import('./SettingsView.vue'))
   },
   {
@@ -92,6 +89,7 @@ const builtinTools: ToolDef[] = [
     title: '回收站',
     icon: '收',
     group: GROUP_DATA,
+    bottom: true,
     component: defineAsyncComponent(() => import('./RecycleView.vue'))
   }
 ]
@@ -116,15 +114,23 @@ export function setPageTools(
 
 export function toolGroups(): ToolGroup[] {
   return [
-    { title: GROUP_PARTS, tools: builtinTools.filter((tool) => tool.group === GROUP_PARTS) },
+    {
+      title: GROUP_PARTS,
+      tools: builtinTools.filter((tool) => tool.group === GROUP_PARTS && !tool.bottom)
+    },
     {
       title: GROUP_DATA,
       tools: [
-        ...builtinTools.filter((tool) => tool.group === GROUP_DATA),
+        ...builtinTools.filter((tool) => tool.group === GROUP_DATA && !tool.bottom),
         ...pageTools.value
       ]
     }
   ]
+}
+
+/** 侧栏最下面那几个全局入口（设置 / 回收站）。 */
+export function bottomTools(): ToolDef[] {
+  return builtinTools.filter((tool) => tool.bottom)
 }
 
 export function findTool(id: string): ToolDef | undefined {

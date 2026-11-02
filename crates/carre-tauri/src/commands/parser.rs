@@ -358,12 +358,101 @@ pub fn parser_history(state: State<'_, AppState>) -> Vec<HistoryRow> {
 
 #[tauri::command]
 pub fn remove_history(state: State<'_, AppState>, code: String) -> CmdResult<bool> {
-    state.history().remove(&code).map_err(|e| context("删除历史记录失败", e))
+    // 先把它挪进回收站再删：删错了能从侧栏回收站还原（旧版是直接没）
+    {
+        let history = state.history();
+        if let Some(entry) = history.history.get(&carre_core::normalize_code(&code)) {
+            let item = crate::history_trash::HistoryTrashItem {
+                code: carre_core::normalize_code(&code),
+                count: entry.count,
+                first: entry.first.clone(),
+                last: entry.last.clone(),
+                at: crate::history_trash::now(),
+            };
+            let _ = crate::history_trash::push(item);
+        }
+    }
+    state
+        .history()
+        .remove(&code)
+        .map_err(|e| context("删除历史记录失败", e))
 }
 
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) -> CmdResult<()> {
+    {
+        let history = state.history();
+        for (code, entry) in history.history.iter() {
+            let item = crate::history_trash::HistoryTrashItem {
+                code: code.clone(),
+                count: entry.count,
+                first: entry.first.clone(),
+                last: entry.last.clone(),
+                at: crate::history_trash::now(),
+            };
+            let _ = crate::history_trash::push(item);
+        }
+    }
     state.history().clear().map_err(|e| context("清空历史库失败", e))
+}
+
+/// 历史库回收站的一行。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryTrashRow {
+    pub code: String,
+    pub count: i64,
+    pub first: String,
+    pub last: String,
+    pub at: String,
+}
+
+#[tauri::command]
+pub fn history_trash() -> Vec<HistoryTrashRow> {
+    let mut rows: Vec<HistoryTrashRow> = crate::history_trash::load()
+        .into_iter()
+        .map(|item| HistoryTrashRow {
+            code: item.code,
+            count: item.count,
+            first: item.first,
+            last: item.last,
+            at: item.at,
+        })
+        .collect();
+    rows.sort_by(|a, b| b.at.cmp(&a.at));
+    rows
+}
+
+/// 从回收站还原一条历史记录（连次数与首末时间一起放回去）。
+#[tauri::command]
+pub fn restore_history_trash(state: State<'_, AppState>, code: String) -> CmdResult<()> {
+    let Some(item) = crate::history_trash::take(&code) else {
+        return Err(context("回收站里没有这条历史记录", code));
+    };
+    let mut history = state.history();
+    history.history.insert(
+        item.code.clone(),
+        carre_core::storage::HistoryEntry {
+            count: item.count,
+            first: item.first,
+            last: item.last,
+        },
+    );
+    history
+        .save()
+        .map_err(|e| context("还原历史记录失败", e))?;
+    crate::log_info!("从回收站还原历史记录：{}", item.code);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn purge_history_trash(code: String) -> CmdResult<bool> {
+    crate::history_trash::purge(&code)
+}
+
+#[tauri::command]
+pub fn purge_all_history_trash() -> CmdResult<usize> {
+    crate::history_trash::purge_all()
 }
 
 // ---------------------------------------------------------------------------

@@ -282,10 +282,11 @@ onMounted(() => void reload())
                 {{ hasSlot(group, i) ? '✓' : '·' }}
               </i>
             </span>
-            <span v-if="group.source" class="from" :title="`这一组的图存在 ${group.source} 的目录里`">
-              图来自 {{ group.source }}
-            </span>
-            <el-button size="small" text @click="dedupe(group)">去重…</el-button>
+            <!-- 去重按钮固定在最右：以前它跟在「图来自 X」后面，字一多就被挤出卡片 -->
+            <el-button class="dedupe" size="small" text @click="dedupe(group)">去重…</el-button>
+          </div>
+          <div v-if="group.source" class="from" :title="`这一组的图存在 ${group.source} 的目录里`">
+            图来自 {{ group.source }}
           </div>
           <div class="chips">
             <button
@@ -496,7 +497,10 @@ onMounted(() => void reload())
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  max-width: 40%;
+  min-width: 0;
+}
+
+.dedupe {
   flex: none;
 }
 

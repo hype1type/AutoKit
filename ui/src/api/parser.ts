@@ -105,6 +105,22 @@ export const parserHistory = () => call<HistoryRow[]>('parser_history')
 export const removeHistory = (code: string) => call<boolean>('remove_history', { code })
 export const clearHistory = () => call<void>('clear_history')
 
+/** 历史库回收站里的一行（删掉的历史记录，能还原 / 彻底删）。 */
+export interface HistoryTrashRow {
+  code: string
+  count: number
+  first: string
+  last: string
+  /** 删除时间。 */
+  at: string
+}
+
+export const historyTrash = () => call<HistoryTrashRow[]>('history_trash')
+export const restoreHistoryTrash = (code: string) =>
+  call<void>('restore_history_trash', { code })
+export const purgeHistoryTrash = (code: string) => call<boolean>('purge_history_trash', { code })
+export const purgeAllHistoryTrash = () => call<number>('purge_all_history_trash')
+
 export const markedCodes = () => call<string[]>('marked_codes')
 export const setMarked = (codes: string[], marked: boolean) =>
   call<void>('set_marked', { codes, marked })

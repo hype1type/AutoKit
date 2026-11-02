@@ -12,11 +12,9 @@ import { computed, ref } from 'vue'
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
   Collection,
-  Document,
+  Delete,
   Files,
-  FolderOpened,
   Grid,
-  InfoFilled,
   Picture,
   Plus,
   Reading,
@@ -25,13 +23,15 @@ import {
 } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
-import { PAGE_PREFIX, toolGroups, type ToolDef } from '../views/registry'
+import { PAGE_PREFIX, bottomTools, toolGroups, type ToolDef } from '../views/registry'
 import { deletePage, exportPageJsonFile, importPageFile, renamePage } from '../api/pages'
 import NewPageWizard from './pages/NewPageWizard.vue'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 
 const app = useAppStore()
 const groups = computed(() => toolGroups())
+/** 侧栏最下面的全局入口：设置 / 回收站（不再当普通工具混在分组里）。 */
+const bottom = computed(() => bottomTools())
 const mini = computed(() => app.sidebarMini)
 
 /** 内置工具用 Element Plus 图标，数据页用「页」图标（旧版是页标题首字）。 */
@@ -40,10 +40,9 @@ const ICONS: Record<string, unknown> = {
   quicklook: Search,
   catalog: Collection,
   coverage: Picture,
-  system: InfoFilled,
   template: Grid,
-  pdf: Document,
-  settings: Setting
+  settings: Setting,
+  recycle: Delete
 }
 
 function iconOf(tool: ToolDef) {
@@ -177,16 +176,27 @@ function newToolPage() {
     </div>
 
     <div class="footer">
+      <el-tooltip
+        v-for="tool in bottom"
+        :key="tool.id"
+        :content="tool.title"
+        placement="right"
+        :disabled="!mini"
+        :show-after="300"
+      >
+        <div
+          class="item"
+          :class="{ active: app.activeTool === tool.id }"
+          @click.stop="app.setTool(tool.id)"
+        >
+          <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
+          <span v-if="!mini" class="label">{{ tool.title }}</span>
+        </div>
+      </el-tooltip>
       <el-tooltip :content="mini ? '展开侧栏' : '折叠侧栏'" placement="right" :disabled="!mini">
         <div class="item" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
           <span v-if="!mini" class="label">折叠侧栏</span>
-        </div>
-      </el-tooltip>
-      <el-tooltip content="在资源管理器里打开数据目录" placement="right" :disabled="!mini">
-        <div class="item" @click.stop="app.openDataDir()">
-          <el-icon class="icon"><FolderOpened /></el-icon>
-          <span v-if="!mini" class="label">数据目录</span>
         </div>
       </el-tooltip>
     </div>
