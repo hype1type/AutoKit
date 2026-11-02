@@ -1,16 +1,30 @@
 <script setup lang="ts">
 /**
- * 挂图进度（旧版 TOOL_COVERAGE）：三栏覆盖率 + 分组进度卡片。
+ * 挂图进度（旧版 `tools/catalog/coverage.rs` 的看板）。
  *
- * 统计口径全在 core（`standards::coverage_of_effective`）：同一个编号在
- * 「标准件 / 技术条件 / 规格」三栏里各自算不算有图，含同组借用。
+ * 口径全在 core（`standards::coverage_of_effective`）：同一个编号在「标准件 / 技术条件 /
+ * 规格」三栏里各自算不算有图，含同组借用。界面这边只做三件事：
+ *  1. **筛选**：全部 / 一张都没挂 / 缺标准件图 / 缺规格图 / 缺技术条件图（旧版那 5 个模式）；
+ *  2. **改分组**：分组模式下点编号勾选，再「并成一组 / 各自独立 / 恢复自动」；
+ *  3. **跳到目录**：点编号直接打开目录页看这一条（不用自己复制编号再搜）。
  */
 import { computed, onMounted, ref } from 'vue'
 import { Refresh, Upload } from '@element-plus/icons-vue'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
-import { coverageBoard, exportMissingList, type CoverageBoard } from '../api/parser'
-import { clearGroup, mergeGroup, splitGroup } from '../api/catalogGroup'
+import {
+  coverageBoard,
+  exportMissingList,
+  type CoverageBoard,
+  type GroupCoverage
+} from '../api/parser'
+import {
+  clearGroup,
+  groupDedupeApply,
+  groupDedupePlan,
+  mergeGroup,
+  splitGroup
+} from '../api/catalogGroup'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { matchesQuery, parseQuery } from '../ui/query'
@@ -18,26 +32,54 @@ import { matchesQuery, parseQuery } from '../ui/query'
 const app = useAppStore()
 const board = ref<CoverageBoard | null>(null)
 const loading = ref(false)
-const onlyMissing = ref(false)
 const keyword = ref('')
+
+/**
+ * 筛选模式（和旧版同一套号）：
+ * 0 全部 / 1 一张都没挂 / 4 缺标准件图 / 2 缺规格图 / 3 缺技术条件图。
+ * 号沿用旧版，方便对照覆盖率那张表的顺序。
+ */
+const MODES: { label: string; value: number }[] = [
+  { label: '全部', value: 0 },
+  { label: '一张都没挂', value: 1 },
+  { label: '缺标准件图', value: 4 },
+  { label: '缺规格图', value: 2 },
+  { label: '缺技术条件图', value: 3 }
+]
+const mode = ref(0)
+
+/** 分组模式：点编号是「勾选」，不是跳转（旧版 `catalog_tool.group_mode`）。 */
+const groupMode = ref(false)
+const picked = ref<Set<string>>(new Set())
+
+/** 组的三个槽位「有没有」：slotHave 是组里有图的条数，>0 就算这一栏有了。 */
+function hasSlot(group: GroupCoverage, index: number): boolean {
+  return (group.slotHave[index] ?? 0) > 0
+}
 
 const groups = computed(() => {
   const list = board.value?.groups ?? []
   // 空格 = 且，中文逗号 = 或（和目录/全库搜索同一套规则）
   const query = parseQuery(keyword.value)
   return list.filter((group) => {
-    if (onlyMissing.value && group.missing === 0) return false
+    if (mode.value === 1 && [0, 1, 2].some((i) => hasSlot(group, i))) return false
+    if (mode.value === 2 && hasSlot(group, 2)) return false
+    if (mode.value === 3 && hasSlot(group, 1)) return false
+    if (mode.value === 4 && hasSlot(group, 0)) return false
     if (query.length === 0) return true
     return matchesQuery(`${group.title} ${group.codes.join(' ')}`, query)
   })
 })
 
 const percent = (have: number, total: number) => (total === 0 ? 0 : Math.round((have / total) * 100))
+const pickedCount = computed(() => picked.value.size)
 
 async function reload() {
   loading.value = true
   try {
     board.value = await coverageBoard()
+    // 勾选的东西可能已经被并组/拆组挪走了，清掉免得误操作
+    picked.value = new Set()
     app.setStatus(
       `挂图进度：${board.value.any}/${board.value.total} 条至少有图（${Math.round(board.value.ratio * 100)}%）`,
       'ok'
@@ -64,11 +106,31 @@ async function doExportMissing() {
   }
 }
 
-/** 看板里直接改组（旧版 coverage_group_actions）。 */
-async function groupAction(codes: string[], kind: 'merge' | 'split' | 'auto') {
-  if (codes.length === 0) return
+/** 点一个编号：分组模式下是勾选，平时跳去目录看原图（旧版就是这个分工）。 */
+function onCode(code: string) {
+  if (!groupMode.value) {
+    app.requestNav({ tool: 'catalog', code })
+    return
+  }
+  const next = new Set(picked.value)
+  if (next.has(code)) next.delete(code)
+  else next.add(code)
+  picked.value = next
+}
+
+/** 分组模式下的三个操作（作用在勾选的编号上）。 */
+async function groupAction(kind: 'merge' | 'split' | 'auto') {
+  const codes = [...picked.value]
+  if (codes.length === 0) {
+    app.setStatus('先在卡片上点编号勾选', 'error')
+    return
+  }
+  if (kind === 'merge' && codes.length < 2) {
+    app.setStatus('并成一组至少要勾两个编号', 'error')
+    return
+  }
   const label = kind === 'merge' ? '并成一组' : kind === 'split' ? '各自独立' : '恢复自动分组'
-  const ok = await confirmAction(`对 ${codes.length} 个编号「${label}」？`, {
+  const ok = await confirmAction(`对 ${codes.length} 个编号「${label}」？\n${codes.join('、')}`, {
     title: label,
     confirmText: label
   })
@@ -78,31 +140,89 @@ async function groupAction(codes: string[], kind: 'merge' | 'split' | 'auto') {
     else if (kind === 'split') await splitGroup(codes)
     else await clearGroup(codes)
     await reload()
-    toastOk(`已${label}：${codes.join('、')}`)
+    toastOk(`已${label}：${codes.length} 个编号`)
   } catch (err) {
     toastError(err, `${label}失败`)
   }
 }
+
+/** 组内去重：先出清单再确认（旧版 plan_group_dedupe 的流程）。 */
+async function dedupe(group: GroupCoverage) {
+  const first = group.codes[0]
+  if (!first) return
+  try {
+    const plan = await groupDedupePlan(first)
+    if (plan.length === 0) {
+      toastOk(`「${group.title}」这一组没有逐字节相同的副本`)
+      return
+    }
+    const lines = plan
+      .slice(0, 8)
+      .map((row) => `${row.member} · ${row.slot} ↔ ${row.duplicateOf}`)
+      .join('\n')
+    const more = plan.length > 8 ? `\n…另有 ${plan.length - 8} 份` : ''
+    const ok = await confirmAction(
+      `这一组有 ${plan.length} 份逐字节相同的副本，清掉（移入回收站，可还原）？\n\n${lines}${more}`,
+      { title: '组内去重', danger: true, confirmText: '清掉副本' }
+    )
+    if (!ok) return
+    const removed = await groupDedupeApply(first)
+    await reload()
+    toastOk(`已清掉 ${removed} 份重复副本（在回收站里）`)
+  } catch (err) {
+    toastError(err, '组内去重失败')
+  }
+}
+
+const HINT = computed(() =>
+  groupMode.value
+    ? `点编号勾选 · 已勾 ${pickedCount.value} 个 · 再选「并成一组 / 各自独立 / 恢复自动」`
+    : '点编号打开目录看原图 · 打开「分组」可以勾选后并组 / 拆组'
+)
 
 onMounted(() => void reload())
 </script>
 
 <template>
   <div class="view">
-    <div class="toolbar">
+    <div class="toolbar wrap">
       <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+      <el-radio-group v-model="mode" size="small">
+        <el-radio-button v-for="item in MODES" :key="item.value" :value="item.value">
+          {{ item.label }}
+        </el-radio-button>
+      </el-radio-group>
       <el-input
         v-model="keyword"
         size="small"
-        placeholder="按编号 / 名称筛分组（空格=且，中文逗号=或）"
+        placeholder="按编号 / 名称筛（空格=且，中文逗号=或）"
         clearable
         class="search"
       />
-      <el-checkbox v-model="onlyMissing">只看有缺口的组</el-checkbox>
-      <el-button :icon="Upload" @click="doExportMissing">导出缺图清单</el-button>
+      <el-checkbox v-model="groupMode" border size="small">分组</el-checkbox>
+      <template v-if="groupMode">
+        <el-button size="small" :disabled="pickedCount < 2" @click="groupAction('merge')">
+          并成一组
+        </el-button>
+        <el-button size="small" :disabled="pickedCount === 0" @click="groupAction('split')">
+          各自独立
+        </el-button>
+        <el-button size="small" :disabled="pickedCount === 0" @click="groupAction('auto')">
+          恢复自动
+        </el-button>
+        <el-button size="small" text :disabled="pickedCount === 0" @click="picked = new Set()">
+          清空勾选
+        </el-button>
+      </template>
       <span class="fill" />
-      <span class="hint">{{ groups.length }} 个分组</span>
+      <span class="hint">
+        {{ groups.length }} 组 · 缺 {{ board?.missing ?? 0 }} 条 · 完成度
+        {{ Math.round((board?.ratio ?? 0) * 100) }}%
+      </span>
+      <el-button :icon="Upload" size="small" @click="doExportMissing">导出缺图清单</el-button>
     </div>
+
+    <div class="hint-line">{{ HINT }}</div>
 
     <el-skeleton v-if="!board" :rows="4" animated class="pad" />
     <div v-else class="content scroll">
@@ -140,57 +260,74 @@ onMounted(() => void reload())
       </el-card>
 
       <div class="grid">
-        <el-card v-for="group in groups" :key="group.key" shadow="hover" class="card">
+        <div
+          v-for="group in groups"
+          :key="group.key"
+          class="card"
+          :class="{
+            full:
+              hasSlot(group, 0) &&
+              hasSlot(group, 1) &&
+              (group.slotHave[2] ?? 0) > 0,
+            empty: !hasSlot(group, 0) && !hasSlot(group, 1) && (group.slotHave[2] ?? 0) === 0
+          }"
+        >
           <div class="card-head">
-            <span class="key mono">P{{ group.page || '—' }}</span>
-            <span class="title">{{ group.title }}</span>
+            <span class="page mono">{{ group.page > 0 ? `P${group.page}` : '无页次' }}</span>
+            <span class="count">{{ group.codes.length }} 个编号</span>
+            <span v-if="group.manual" class="manual mono">手动 · {{ group.key }}</span>
             <span class="fill" />
-            <el-tag v-if="group.missing > 0" size="small" type="warning" effect="plain">
-              缺 {{ group.missing }}
-            </el-tag>
-            <el-tag v-else size="small" type="success" effect="plain">齐了</el-tag>
+            <span class="marks" :title="`标准件 / 技术条件 / 规格`">
+              <i v-for="(slot, i) in board.slotNames" :key="slot" :class="{ on: hasSlot(group, i) }">
+                {{ hasSlot(group, i) ? '✓' : '·' }}
+              </i>
+            </span>
+            <span v-if="group.from.length" class="from" :title="group.from.join('、')">
+              图来自 {{ group.from.join('、') }}
+            </span>
+            <el-button size="small" text @click="dedupe(group)">去重…</el-button>
           </div>
-          <div class="group-actions">
-            <el-button
-              size="small"
-              text
-              :disabled="group.codes.length < 2"
-              @click="groupAction(group.codes, 'merge')"
+          <div class="chips">
+            <button
+              v-for="code in group.codes"
+              :key="code"
+              class="code-chip mono"
+              :class="{
+                picked: picked.has(code),
+                source: group.from.includes(code)
+              }"
+              :title="
+                groupMode
+                  ? '勾选这个编号（再点一次取消）'
+                  : `打开目录看 ${code}${group.from.includes(code) ? '（这一组的数据来自它）' : ''}`
+              "
+              @click="onCode(code)"
             >
-              并成一组
-            </el-button>
-            <el-button size="small" text @click="groupAction(group.codes, 'split')">
-              各自独立
-            </el-button>
-            <el-button size="small" text @click="groupAction(group.codes, 'auto')">
-              恢复自动
-            </el-button>
+              {{ code }}
+            </button>
           </div>
-          <div class="codes mono">
-            {{ group.codes.slice(0, 6).join(' ') }}{{ group.codes.length > 6 ? ' …' : '' }}
-          </div>
-          <div class="slots compact">
-            <div v-for="(slot, i) in board.slotNames" :key="slot" class="slot">
-              <span class="slot-name">{{ slot }}</span>
-              <el-progress
-                :percentage="percent(group.slotHave[i], group.total)"
-                :stroke-width="6"
-                :show-text="false"
-                class="bar"
-              />
-              <span class="slot-num mono">{{ group.slotHave[i] }}/{{ group.total }}</span>
-            </div>
-          </div>
-        </el-card>
+        </div>
       </div>
-      <el-empty v-if="groups.length === 0" description="没有符合条件的分组" :image-size="70" />
+      <el-empty v-if="groups.length === 0" description="没有符合筛选的分组" :image-size="70" />
     </div>
   </div>
 </template>
 
 <style scoped>
+.wrap {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .search {
-  width: 220px;
+  width: 240px;
+}
+
+.hint-line {
+  flex: none;
+  padding: 0 10px 4px;
+  font-size: 11px;
+  color: var(--hint-text);
 }
 
 .pad {
@@ -199,28 +336,26 @@ onMounted(() => void reload())
 
 .content {
   flex: 1;
-  padding: 10px;
+  padding: 0 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-/* 汇总卡片不能被下面的分组网格挤扁（flex 列里的 auto 项会 shrink 到 0） */
-.summary {
-  flex: none;
+.summary :deep(.el-card__body) {
+  padding: 8px 12px;
 }
 
-.summary :deep(.el-card__body) {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
+/* 这两块都是「按内容高度」的东西：不给 flex: none 的话，在纵向 flex 里会被压成 2px */
+.summary,
+.grid {
+  flex: none;
 }
 
 .stats {
   display: flex;
-  gap: 22px;
+  gap: 26px;
+  flex: none;
 }
 
 .stat {
@@ -232,6 +367,7 @@ onMounted(() => void reload())
   font-size: 20px;
   font-weight: 700;
   color: var(--accent-deep);
+  line-height: 1.1;
 }
 
 .stat .num.ok {
@@ -239,7 +375,7 @@ onMounted(() => void reload())
 }
 
 .stat .num.warn {
-  color: var(--card-warn);
+  color: var(--spec-attention);
 }
 
 .stat .label {
@@ -248,70 +384,60 @@ onMounted(() => void reload())
 }
 
 .slots {
-  flex: 1;
-  min-width: 260px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.slots.compact {
-  gap: 3px;
-  min-width: 0;
+  gap: 18px;
+  margin-top: 6px;
+  flex-wrap: wrap;
 }
 
 .slot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11px;
+  gap: 6px;
+  min-width: 220px;
 }
 
 .slot-name {
-  width: 56px;
-  flex: none;
+  font-size: 11px;
   color: var(--muted);
+  width: 52px;
+  flex: none;
 }
 
-.bar {
-  flex: 1;
+.slot .bar {
+  width: 120px;
+  flex: none;
 }
 
 .slot-num {
-  width: 74px;
-  flex: none;
-  text-align: right;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .grid {
-  flex: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 8px;
 }
 
-.card :deep(.el-card__body) {
-  padding: 8px 10px;
+/* 组与组之间靠顶条分色：全齐绿、缺图橙、一张没挂红（旧版同款，只靠 1px 边线看不出来） */
+.card {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--spec-attention);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
 }
 
-.group-actions {
-  display: flex;
-  gap: 2px;
-  margin: -4px 0 2px;
+.card.full {
+  border-top-color: var(--spec-ok);
 }
 
-.group-actions :deep(.el-button) {
-  font-size: 11px;
-  padding: 0 4px;
-  color: var(--muted);
-}
-
-.group-actions :deep(.el-button:not(:disabled):hover) {
-  color: var(--accent-deep);
+.card.empty {
+  border-top-color: var(--card-duplicate);
 }
 
 .card-head {
@@ -319,25 +445,93 @@ onMounted(() => void reload())
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  min-width: 0;
 }
 
-.key {
-  color: var(--hint-text);
+.page {
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
   font-size: 11px;
+  font-weight: 700;
+  flex: none;
 }
 
-.title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.count {
+  color: var(--muted);
+  flex: none;
 }
 
-.codes {
+.manual {
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: 11px;
+  flex: none;
+}
+
+.marks {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  font-size: 12px;
+  color: var(--border);
+  font-style: normal;
+}
+
+.marks i {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.marks i.on {
+  color: var(--spec-ok);
+}
+
+.from {
   font-size: 11px;
   color: var(--muted);
-  white-space: nowrap;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  max-width: 40%;
+  flex: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* 编号按钮：分组模式下是勾选框，平时是「跳去目录」的入口 */
+.code-chip {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.code-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+/* 这一组的数据来自它：底色轻轻标一下，不用多写字 */
+.code-chip.source {
+  background: var(--accent-soft);
+}
+
+.code-chip.picked {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 
 .fill {

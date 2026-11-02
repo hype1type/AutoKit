@@ -10,7 +10,8 @@ use std::io::Cursor;
 
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::State;
+use tauri::{AppHandle, Runtime, State};
+use tauri_plugin_opener::OpenerExt;
 
 use carre_core::specs::{self};
 use carre_core::{imaging, standards};
@@ -506,6 +507,34 @@ pub fn crop_rects(
 
     crate::log_info!("多框裁剪挂图：{code} · {slot}（{} 块 → {mw}×{mh}）", rects.len());
     Ok(attached.name)
+}
+
+/// 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的 `cat-folder`）。
+///
+/// 没有这个编号的目录时退到 `images/`（和旧版一样），返回打开的路径，界面上好说一句。
+#[tauri::command]
+pub fn open_image_folder<R: Runtime>(
+    app: AppHandle<R>,
+    code: String,
+    slot: Option<String>,
+) -> CmdResult<String> {
+    let code = carre_core::normalize_code(&code);
+    if code.is_empty() {
+        return Err(invalid("先选一个编号"));
+    }
+    // 旧版是「打开这一栏的图片所在目录」；图片按编号分目录，所以槽位只用来兜底判断。
+    let _ = slot;
+    let dir = specs::image_dir_of(&code);
+    let dir = if dir.is_dir() {
+        dir
+    } else {
+        carre_core::paths::images_dir()
+    };
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| context("打开图片文件夹失败", e))?;
+    crate::log_info!("打开图片文件夹：{}", dir.display());
+    Ok(dir.display().to_string())
 }
 
 /// 缩略图字节（列表里一眼看出是哪张图）。core 的 `thumb` 会缓存到磁盘。

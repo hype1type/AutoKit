@@ -700,6 +700,10 @@ pub struct GroupCoverage {
     pub total: usize,
     pub slot_have: Vec<usize>,
     pub missing: usize,
+    /// 这一组的图 / 表实际来自哪些编号（旧版卡片上写「图来自 X」）。
+    pub from: Vec<String>,
+    /// 是不是手动并出来的组（不是按页次自动分的）。
+    pub manual: bool,
 }
 
 #[tauri::command]
@@ -720,6 +724,28 @@ pub fn coverage_board(state: State<'_, AppState>) -> CoverageBoard {
                 .map(|entry| entry.name.clone())
                 .find(|name| !name.is_empty())
                 .unwrap_or_else(|| group.key.clone());
+            // 组里第一个编号的「有效来源」就是整组的来源（同组借用是等价的）
+            let mut from: Vec<String> = Vec::new();
+            if let Some(first) = group.codes.first() {
+                let sources = carre_core::standards::sources_for(&catalog, &book, first);
+                for (_, source) in &sources.slots {
+                    if let Some(code) = source {
+                        if !from.contains(code) {
+                            from.push(code.clone());
+                        }
+                    }
+                }
+                if let Some(code) = &sources.table {
+                    if !from.contains(code) {
+                        from.push(code.clone());
+                    }
+                }
+            }
+            let manual = group
+                .codes
+                .first()
+                .map(|code| catalog.is_manual_group(code))
+                .unwrap_or(false);
             GroupCoverage {
                 key: group.key,
                 title,
@@ -728,6 +754,8 @@ pub fn coverage_board(state: State<'_, AppState>) -> CoverageBoard {
                 slot_have: vec![cov.part, cov.tech, cov.spec],
                 missing: cov.missing(),
                 codes: group.codes,
+                from,
+                manual,
             }
         })
         .collect();

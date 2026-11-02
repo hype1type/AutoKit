@@ -64,6 +64,10 @@ export interface GroupCoverage {
   total: number
   slotHave: number[]
   missing: number
+  /** 这一组的图 / 表实际来自哪些编号（卡片上写「图来自 X」）。 */
+  from: string[]
+  /** 手动并出来的组（不是按页次自动分的）。 */
+  manual: boolean
 }
 
 export interface CoverageBoard {

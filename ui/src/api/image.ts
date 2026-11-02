@@ -53,6 +53,14 @@ export async function imageBitmap(path: string): Promise<ImageBitmap> {
 
 export const slotImages = (code: string) => call<SlotBundle>('slot_images', { code })
 
+/**
+ * 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的「打开文件夹」）。
+ *
+ * 返回真正打开的目录路径；这个编号还没有独立目录时后端会退到 `images/`。
+ */
+export const openImageFolder = (code: string, slot?: string) =>
+  call<string>('open_image_folder', { code, slot: slot ?? null })
+
 export const getRotation = (path: string) => call<number>('get_rotation', { path })
 
 export const setRotation = (path: string, degrees: number) =>

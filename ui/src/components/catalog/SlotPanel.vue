@@ -12,12 +12,20 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
-import { CopyDocument, Picture, Plus, Refresh, Switch } from '@element-plus/icons-vue'
+import {
+  CopyDocument,
+  FolderOpened,
+  Picture,
+  Plus,
+  Refresh,
+  Switch
+} from '@element-plus/icons-vue'
 
 import {
   copyImageToClipboard,
   cropRectsToSlot,
   detachImage,
+  openImageFolder,
   setRotation,
   slotImages,
   swapImageSlots,
@@ -87,6 +95,14 @@ const activeGroup = ref(1)
 const cropBusy = ref(false)
 let boxSeed = 0
 
+/**
+ * 图片「重新读盘」的信号。
+ *
+ * 裁剪 / 撤回之后文件名不变（同一个 `-裁剪.png` 被覆盖），只传路径的话 canvas 不会重读，
+ * 界面上就还是老图。每次 reload 都加一，两个 canvas 监听这个数字重新解码。
+ */
+const revision = ref(0)
+
 const IMAGE_FILTERS = [
   { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] }
 ]
@@ -148,10 +164,22 @@ async function reload() {
   try {
     const bundle = await slotImages(props.code)
     slots.value = bundle.slots
+    // 路径可能没变、文件却是新裁的：加一，让 canvas 重新读盘
+    revision.value += 1
   } catch (err) {
     toastError(err, '读取图片槽位失败')
   } finally {
     loading.value = false
+  }
+}
+
+/** 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的「打开文件夹」）。 */
+async function openFolder() {
+  try {
+    const dir = await openImageFolder(props.code, activeSlotInfo.value?.slot)
+    app.setStatus(`已打开 ${dir}`, 'ok')
+  } catch (err) {
+    toastError(err, '打开图片文件夹失败')
   }
 }
 
@@ -447,7 +475,14 @@ onBeforeUnmount(() => {
   pending.value = null
 })
 
-defineExpose({ pasteToActive, undo, toggleCrop, paths: () => allPaths.value })
+defineExpose({
+  pasteToActive,
+  undo,
+  toggleCrop,
+  /** 让目录页在「撤销 / 历史回滚 / 回收站还原」之后强制重读图片。 */
+  refresh: reload,
+  paths: () => allPaths.value
+})
 </script>
 
 <template>
@@ -462,6 +497,14 @@ defineExpose({ pasteToActive, undo, toggleCrop, paths: () => allPaths.value })
       <el-button size="small" @click="emit('pdf')">PDF 取图…</el-button>
       <el-button size="small" :icon="Switch" title="技术条件和规格挂反了时对调" @click="swap">
         交换
+      </el-button>
+      <el-button
+        size="small"
+        :icon="FolderOpened"
+        title="在资源管理器里打开这个编号的图片文件夹"
+        @click="openFolder"
+      >
+        打开文件夹
       </el-button>
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       <span class="fill" />
@@ -558,6 +601,7 @@ defineExpose({ pasteToActive, undo, toggleCrop, paths: () => allPaths.value })
           :title="leftSlot?.note ? `标准件 · ${leftSlot.note}` : '标准件'"
           :crop-mode="cropOn"
           :crop-marks="marksFor('标准件')"
+          :revision="revision"
           @rotate="leftSlot && rotate(leftSlot, $event)"
           @crop="addCropRect('标准件', $event)"
           @crop-badge="cycleCropBox"
@@ -629,6 +673,7 @@ defineExpose({ pasteToActive, undo, toggleCrop, paths: () => allPaths.value })
           :title="rightSlotInfo?.note ? `${rightSlotInfo.slot} · ${rightSlotInfo.note}` : rightSlot"
           :crop-mode="cropOn"
           :crop-marks="marksFor(rightSlot)"
+          :revision="revision"
           @rotate="rightSlotInfo && rotate(rightSlotInfo, $event)"
           @crop="addCropRect(rightSlot, $event)"
           @crop-badge="cycleCropBox"

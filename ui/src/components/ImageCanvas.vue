@@ -33,6 +33,13 @@ const props = defineProps<{
    * 这里只负责「拖一块出来，把框交给父组件」。
    */
   cropMode?: boolean
+  /**
+   * 重新读盘的信号。
+   *
+   * 裁剪 / 撤回 / 从历史回滚之后**文件路径没变**（同一个 `{编号}-{槽位}-裁剪.png`
+   * 被原地覆盖），只改 `src` 是看不出变化的。父组件把这个数字加一，这里就重读一次。
+   */
+  revision?: number
   /** 已经提交的裁剪框（**转正后**的像素坐标），画在图上，带组号徽章。 */
   cropMarks?: CropMark[]
 }>()
@@ -591,6 +598,11 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.src, () => void load())
+// 路径不变但文件被覆盖（裁剪 / 撤回 / 回滚）：靠这个数字触发重新读盘
+watch(
+  () => props.revision,
+  () => void load()
+)
 watch(
   () => props.rotation,
   (value) => {
@@ -601,7 +613,7 @@ watch(
   }
 )
 
-defineExpose({ fit, actualSize, resetSelection, addGuide, clearGuides, zoomBy, rotateBy })
+defineExpose({ fit, actualSize, resetSelection, addGuide, clearGuides, zoomBy, rotateBy, reload: load })
 </script>
 
 <template>
