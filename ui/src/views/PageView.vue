@@ -31,6 +31,7 @@ import {
   type PagePayload,
   type TableRow
 } from '../api/pages'
+import { copyText } from '../api/clipboard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -42,6 +43,8 @@ const props = defineProps<{ pageName: string }>()
 const app = useAppStore()
 
 const payload = ref<PagePayload | null>(null)
+/** 表格组件实例：复制框选区域要读它的选区。 */
+const tableRef = ref<InstanceType<typeof DataTable> | null>(null)
 const activeId = ref('')
 const draft = ref<Entry | null>(null)
 const dirty = ref(false)
@@ -73,6 +76,20 @@ const rowHeight = computed(() => draft.value?.表行高 || tableDef.value?.行�
 const tableAlign = computed(() => draft.value?.表对齐 || tableDef.value?.内容对齐 || '居左')
 const showBorders = computed(() => tableDef.value?.显示表格线 !== false)
 const autoWidth = computed(() => draft.value?.表自适应列宽 === true)
+/**
+ * 相同文本的相邻单元格合并显示。
+ *
+ * 存哪：core 的 Entry.table 是个自由 JSON（core 只读其中的 行），所以把
+ * 合并相同 记在这份数据里 —— 跟着条目一起导出 / 导入，换台机器也还在。
+ */
+const mergeSame = computed(() => draft.value?.表?.合并相同 !== false)
+
+function toggleMerge(value: boolean) {
+  if (!draft.value) return
+  if (!draft.value.表) draft.value.表 = { 行: [] }
+  draft.value.表.合并相同 = value
+  markDirty()
+}
 const openColumns = computed(() => tableDef.value?.列不固定 === true)
 const canTable = computed(() => columns.value.length > 0)
 
@@ -212,6 +229,26 @@ function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
   if (!row) return
   row[edit.key] = edit.value
   markDirty()
+}
+
+/**
+ * 复制表格内容：有框选就复制框选那一片，没有就复制右键点到的那一行
+ * （TSV，粘到 Excel 直接成表；剪贴板走后端命令，见 DataTable 的注释）。
+ */
+async function copyTableSelection() {
+  const rowIndex = cellMenu.value?.rowIndex ?? -1
+  const text = tableRef.value?.selectionText() || tableRef.value?.rowText(rowIndex) || ''
+  if (!text) {
+    app.setStatus('先在表格里点一格（或拖一片）再复制', 'error')
+    return
+  }
+  try {
+    await copyText(text)
+    const lines = text.split('\n').length
+    toastOk(`已复制 ${lines} 行（Tab 分隔，可直接粘进 Excel）`)
+  } catch (err) {
+    toastError(err, '复制失败')
+  }
 }
 
 // ---- 表格行 ----
@@ -373,7 +410,7 @@ async function deleteColumnAt(index: number) {
 const cellMenu = ref<{ rowIndex: number; colKey: string; header: boolean; x: number; y: number } | null>(null)
 
 function onCellContext(payload: { rowIndex: number; colKey: string; header: boolean; x: number; y: number }) {
-  if (mode.value !== 'edit') return
+  // 查看态也弹：只留「复制选中区域」——看数据时最常干的就是把它复制出去
   activeRow.value = payload.rowIndex
   cellMenu.value = payload
 }
@@ -673,6 +710,14 @@ onMounted(async () => {
             active-text="列宽自适应"
             @change="toggleAutoWidth(Boolean($event))"
           />
+          <el-switch
+            v-if="mode === 'edit' && canTable"
+            :model-value="mergeSame"
+            size="small"
+            active-text="合并相同"
+            title="相邻单元格文本一样时合并显示（更省眼，也更好看）"
+            @change="toggleMerge(Boolean($event))"
+          />
           <el-checkbox v-if="canTable" v-model="showTable">显示表格</el-checkbox>
         </div>
 
@@ -706,6 +751,7 @@ onMounted(async () => {
             </div>
             <!-- key 跟着模式走：查看 / 编辑切换时整表重建，只读那套不会残留编辑器 -->
             <DataTable
+              ref="tableRef"
               :key="mode"
               :columns="columns"
               :rows="rows"
@@ -717,6 +763,7 @@ onMounted(async () => {
               :auto-width="autoWidth"
               :readonly="mode === 'view'"
               :widths="widths"
+              :merge-by-value="mergeSame"
               @edit="onCellEdit"
               @cell-context="onCellContext"
             />
@@ -756,11 +803,15 @@ onMounted(async () => {
           class="ctx"
           :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }"
         >
-          <li @click="cellMenuAct('insert-above')">在上面插一行</li>
-          <li @click="cellMenuAct('insert-below')">在下面插一行</li>
-          <li @click="cellMenuAct('duplicate')">复制这一行</li>
-          <li class="danger" @click="cellMenuAct('delete-row')">删除这一行</li>
-          <template v-if="openColumns">
+          <li @click="copyTableSelection(); closeCellMenu()">复制选中区域（Tab 分隔）</li>
+          <template v-if="mode === 'edit'">
+            <li class="sep" />
+            <li @click="cellMenuAct('insert-above')">在上面插一行</li>
+            <li @click="cellMenuAct('insert-below')">在下面插一行</li>
+            <li @click="cellMenuAct('duplicate')">复制这一行</li>
+            <li class="danger" @click="cellMenuAct('delete-row')">删除这一行</li>
+          </template>
+          <template v-if="mode === 'edit' && openColumns">
             <li class="sep" />
             <li @click="cellMenuAct('edit-column')">设置这一列…</li>
             <li class="danger" @click="cellMenuAct('delete-column')">删除这一列…</li>

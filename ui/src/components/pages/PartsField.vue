@@ -11,7 +11,7 @@
  * 编辑态多一条螺纹名生成器：公称直径 + 螺距 chips + 件名 → 预览 → 用这个名称。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { CopyDocument, DocumentCopy } from '@element-plus/icons-vue'
+import { DocumentCopy } from '@element-plus/icons-vue'
 
 import { searchCatalog, type CatalogRow } from '../../api/catalog'
 import { copyText, readClipboardText } from '../../api/clipboard'
@@ -230,6 +230,15 @@ function jumpToCatalog(row: Row) {
   app.requestNav({ tool: 'catalog', code: codeOf(row) })
 }
 
+async function copyModel(row: Row) {
+  try {
+    await copyText(row.model)
+    toastOk(`已复制件号：${row.model}`)
+  } catch (err) {
+    toastError(err, '复制失败')
+  }
+}
+
 async function copyName(row: Row) {
   const text = `${row.model} ${nameOf(row)}`.trim()
   try {
@@ -386,6 +395,22 @@ onMounted(() => {
             <el-button
               size="small"
               text
+              title="复制件号（只有型号）"
+              @click.stop="copyModel(row)"
+            >
+              件号
+            </el-button>
+            <el-button
+              size="small"
+              text
+              title="复制「型号 名称」"
+              @click.stop="copyName(row)"
+            >
+              名称
+            </el-button>
+            <el-button
+              size="small"
+              text
               title="去目录看这一件"
               @click.stop="jumpToCatalog(row)"
             >
@@ -410,9 +435,6 @@ onMounted(() => {
           <div class="spec-head">
             <span class="mono code">{{ pickedRow.model }}</span>
             <span class="fill" />
-            <el-button size="small" text :icon="CopyDocument" @click="copyName(pickedRow)">
-              复制名称
-            </el-button>
           </div>
           <div v-if="nameOf(pickedRow)" class="hint">{{ nameOf(pickedRow) }}</div>
           <div class="hint meta">

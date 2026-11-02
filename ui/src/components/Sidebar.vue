@@ -19,7 +19,8 @@ import {
   Plus,
   Reading,
   Search,
-  Setting
+  Setting,
+  Top
 } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
@@ -191,6 +192,12 @@ function newToolPage() {
         >
           <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
           <span v-if="!mini" class="label">{{ tool.title }}</span>
+        </div>
+      </el-tooltip>
+      <el-tooltip :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`" placement="right" :disabled="!mini">
+        <div class="item" :class="{ active: app.topmost }" @click.stop="app.toggleTopmost()">
+          <el-icon class="icon"><Top /></el-icon>
+          <span v-if="!mini" class="label">窗口置顶</span>
         </div>
       </el-tooltip>
       <el-tooltip :content="mini ? '展开侧栏' : '折叠侧栏'" placement="right" :disabled="!mini">

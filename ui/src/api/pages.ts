@@ -66,7 +66,7 @@ export interface Entry {
   id: string
   标题: string
   块: Record<string, unknown>
-  表?: { 行?: TableRow[] }
+  表?: { 行?: TableRow[]; 合并相同?: boolean }
   表列?: ColumnDef[]
   行键列?: string
   更新时间: string

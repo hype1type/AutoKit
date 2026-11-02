@@ -15,7 +15,10 @@ import { VirtTable, type VirtTableColumn } from '@virt-table/vanilla'
 import '@virt-table/vanilla/core.css'
 // 单元格编辑只引这一个插件（按需引入，用不到的连 CSS 一起摇掉）
 import { vtCellEditor } from '@virt-table/vanilla/plugins/cell-editor'
+import { vtCellSelection } from '@virt-table/vanilla/plugins/cell-selection'
+import { vtKeyboardNav } from '@virt-table/vanilla/plugins/keyboard-nav'
 import '@virt-table/vanilla/plugins/cell-editor.css'
+import '@virt-table/vanilla/plugins/cell-selection.css'
 
 import type { ColumnDef, TableRow } from '../api/pages'
 
@@ -34,6 +37,8 @@ const props = defineProps<{
   showBorders: boolean
   /** 列宽自适应：按表头与内容最长的算。 */
   autoWidth: boolean
+  /** 相同文本的相邻单元格合并显示（表里一片重复值时靠它才看得下去）。 */
+  mergeByValue?: boolean
   /** 只读（查看视图）：不挂单元格编辑器。 */
   readonly?: boolean
   /** 后端按 core 的排版规则算好的列宽（优先于 colWidth/列自己的宽度）。 */
@@ -93,14 +98,20 @@ function indexedRows(): TableRow[] {
 const internalKey = '__idx'
 
 function buildColumns(): VirtTableColumn<TableRow>[] {
-  return props.columns.map((column, index) => {
+  const columns: VirtTableColumn<TableRow>[] = [
+    // 序号列：功能列由库自己画（不参与框选复制）
+    { key: '__no', title: '#', width: 44, type: 'index', fixed: 'left' } as VirtTableColumn<TableRow>
+  ]
+  columns.push(...props.columns.map((column, index) => {
     const fixedFirst = column.键 === props.keyColumn
     return {
       key: column.键,
       title: headerText(column),
       width: widthOf(column, index),
       // 固定首列 = 行键列（规格代号）：横向滚动时它不动
-      fixed: fixedFirst ? 'left' : undefined,
+      fixed: (fixedFirst ? 'left' : undefined) as 'left' | undefined,
+      // 相邻同值合并：只在显式开着时合并（固定列不参与，库的坐标系里固定列不合并）
+      mergeKey: !fixedFirst && props.mergeByValue ? true : undefined,
       align: alignOf(column),
       resizable: props.autoWidth ? false : true,
       // 只读视图不挂编辑器：点格子不会变成输入框
@@ -131,7 +142,8 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
             return input
           }
     }
-  })
+  }))
+  return columns
 }
 
 function ensureTable() {
@@ -144,12 +156,19 @@ function ensureTable() {
     estimatedSize: props.rowHeight && props.rowHeight > 0 ? props.rowHeight : 26,
     buffer: 6,
     border: props.showBorders,
-    stripe: false,
     showHeader: true,
     textOverflow: 'ellipsis',
-    // 只读：完全不装编辑器（装了的话双击就会开编辑框、进而把表标脏）
-    // 编辑：**双击**进入 —— 单击只负责选中，扫一眼数据时不会莫名其妙进入编辑态
-    plugins: props.readonly ? [] : [vtCellEditor({ trigger: 'dblclick', activeCell: true })]
+    stripe: true,
+    // 框选 + 键盘导航：方向键走格、Shift 扩选区（复制/粘贴由外层菜单与快捷键做，
+    // 见 `copySelectionText()` —— 插件自带的复制在 tauri.localhost 上会静默失败）。
+    // 编辑态再挂单元格编辑器（**双击**才进编辑）；只读态不挂（挂了双击会把表标脏）。
+    plugins: props.readonly
+      ? [vtCellSelection(), vtKeyboardNav()]
+      : [
+          vtCellSelection(),
+          vtKeyboardNav(),
+          vtCellEditor({ trigger: 'dblclick', activeCell: true })
+        ]
   })
 }
 
@@ -167,7 +186,7 @@ function sync() {
  * 不该由表格组件自己动。
  */
 function onContextMenu(event: MouseEvent) {
-  if (props.readonly) return
+  // 只读也允许右键：至少要能「复制选中区域」（改数据那些项由父组件按模式隐藏）
   const target = event.target as HTMLElement | null
   const cell = target?.closest('td[data-col-key], th[data-col-key]')
   if (!cell) return
@@ -222,7 +241,37 @@ watch(
 defineExpose({
   /** 外部改了行数据后强制重画。 */
   refresh: () => table?.refresh(),
-  scrollToTop: () => table?.scrollToTop()
+  scrollToTop: () => table?.scrollToTop(),
+  /**
+   * 当前框选区域拼成 TSV（复制用）。
+   *
+   * 为什么不让表格自己写剪贴板：`tauri.localhost` 不是安全上下文，
+   * `navigator.clipboard` 常常是 undefined；复制统一由页面层走后端命令。
+   */
+  selectionText(): string {
+    const range = table?.getCellSelection?.() ?? null
+    if (!range) return ''
+    const lines: string[] = []
+    for (let row = range.startRow; row <= range.endRow; row += 1) {
+      const item = props.rows[row]
+      if (!item) continue
+      lines.push(
+        props.columns
+          .map((column) => String(item[column.键] ?? ''))
+          .slice(range.startCol, range.endCol + 1)
+          .join('\t')
+      )
+    }
+    return lines.join('\n')
+  },
+  /** 有没有框选区域（没有就没什么可复制的）。 */
+  hasSelection: () => Boolean(table?.getCellSelection?.()),
+  /** 某一行的全部单元格（复制用；行不存在的返回空串）。 */
+  rowText(index: number): string {
+    const item = props.rows[index]
+    if (!item) return ''
+    return props.columns.map((column) => String(item[column.键] ?? '')).join('\t')
+  }
 })
 </script>
 
