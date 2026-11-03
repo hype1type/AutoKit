@@ -8,6 +8,7 @@ pub mod catalog_group;
 pub mod clipboard;
 pub mod image;
 pub mod image_history;
+pub mod kb;
 pub mod pages;
 pub mod maintenance;
 pub mod parser;
@@ -115,6 +116,9 @@ catalog::catalog_audit,
         pages::save_page_meta,
         pages::new_entry,
         pages::save_entry,
+        kb::kb_status,
+        kb::kb_set_python,
+        kb::kb_read,
         pages::entry_widths,
         pages::remove_entry,
         pages::move_entry,

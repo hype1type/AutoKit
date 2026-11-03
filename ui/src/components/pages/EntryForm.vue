@@ -13,6 +13,7 @@ import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
+import KbCard from './KbCard.vue'
 import PartsField from './PartsField.vue'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
@@ -58,6 +59,11 @@ function listOf(key: string): string[] {
   if (Array.isArray(value)) return value.map((item) => String(item))
   if (value == null) return []
   return [String(value)]
+}
+
+/** 取块的原值（对象也能拿到）——「知识工程」块是 `{文件名, 路径, 参数}` 这种对象。 */
+function blockOf(key: string): unknown {
+  return props.entry.块?.[key] ?? null
 }
 
 function setText(key: string, text: string) {
@@ -175,6 +181,7 @@ watch(
               </div>
               <span v-if="listOf(block.键).length === 0" class="value">—</span>
             </div>
+            <KbCard v-else-if="block.类型 === '知识工程'" :value="blockOf(block.键)" />
             <PartsField
               v-else-if="block.类型 === '标准件'"
               :block-key="block.键"
@@ -248,6 +255,9 @@ watch(
             </div>
             <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
           </div>
+
+          <!-- 知识工程：数据来自 Python 读取，条目里只展示（一张卡片） -->
+          <KbCard v-else-if="block.类型 === '知识工程'" :value="blockOf(block.键)" />
 
           <!-- 标准件：左边搜型号 / 右边看标准件图 / 下面螺纹名生成器（旧版 parts.rs） -->
           <PartsField

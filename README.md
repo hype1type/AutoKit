@@ -320,3 +320,15 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
 4. **命令返回 `Result<T, String>`**，不 panic；二进制数据（图片、PDF 页）走
    `tauri::ipc::Response`，不走 base64。
 5. 界面状态存在 core 的 `UiState`（`config.json` 的 `ui` 段），重启保持。
+
+### 知识工程读取（CATIA 参数）
+
+模板块类型「知识工程」：数据不是手填的，而是跑本机 Python 脚本 `read_current_admin.py`
+（和解释器同目录）连**当前已打开的 CATIA**，把每个 `.CATPart` 的知识工程参数读回来。
+
+- 设置 → 知识工程：指定 `python.exe` 路径（存 `carre/data/kb_python.json`），可「试读一次」；
+- 工具页 → 更多 → **读取知识工程（CATIA）…**：一个 CATPart 一条**条目**，同名更新不重复；
+- 条目里该块显示成**卡片**：零件编号 / 文件名 / 参数（名字 + 值自适应网格）/ 路径 + 读取时间。
+
+脚本失败会翻成人话：连不上 CATIA（多半是权限级别不一致）、没装 pywin32/pycatia、
+没打开文档、文档里没有 CATPart。

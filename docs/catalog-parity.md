@@ -98,6 +98,17 @@
 8. **图片历史作用域切换**
 9. **大图预览拖拽平移 + 1:1**
 
+## 第十七轮：新增「知识工程读取」块（需求方新功能）
+
+| 环节 | 做法 |
+|---|---|
+| 设置 | 「设置 → 界面 → 知识工程（读 CATIA 参数）」里配 Python 解释器路径（默认 `D:\CarRe\python-3.10.2\python.exe`），存 `carre/data/kb_python.json`；显示解释器 / 脚本是否就位，还有「试读一次」 |
+| 执行 | 后端 `kb_read` 用 `std::process::Command` 起解释器（同目录的 `read_current_admin.py`，带 `CREATE_NO_WINDOW` 不弹黑框），读 stdout 最后一行 JSON |
+| 解析 | Rust 按脚本约定反序列化：`{ok, documentCount, activeDocument, parts:[{fileName, fullPath, parameterCount, parameters}], skipped, warnings}`；失败按 `error.code` 翻成人话（COM 连不上 / 没装 pywin32 / 没打开文档 / 没有 CATPart） |
+| 落库 | 工具页「更多 → 读取知识工程（CATIA）…」：**一个 CATPart 一条条目**，标题取「零件编号」（没有就用文件名），块值 `{文件名, 路径, 参数, 读取时间}`；按块里记的文件名匹配，同名**更新**不重复新增 |
+| 显示 | 新块类型「知识工程」渲染成**卡片**（不是表）：标题行 `零件编号 · 文件名 · N 个参数`，参数按「名字小字 + 值」自适应网格排（`零件编号` 提到最前），底部一行路径 + 读取时间 |
+| 实测 | 本机 CATIA 开着 `Q32005.CATPart`：点一次 → 「读取完成：新增 1 条」，条目 `Q32005` 卡片显示 10 个参数（D 5mm / da 5mm / S 8mm / c 1mm / dc 11.8mm / m 5mm / r 0.3mm / Material None / 零件编号 Q32005 / 产品描述 —）；再点一次 → 「新增 0 条、更新 1 条」 |
+
 ## 第十六轮：需求方实测反馈的 4 条
 
 | # | 反馈 | 处理 |

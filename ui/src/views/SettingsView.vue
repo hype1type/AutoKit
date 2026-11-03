@@ -7,6 +7,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { Delete, FolderOpened, Refresh } from '@element-plus/icons-vue'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
 import {
   licenseStatus,
@@ -25,6 +26,7 @@ import {
   type OrphanRow,
   type PathsView
 } from '../api/maintenance'
+import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
 import { copyText } from '../api/clipboard'
 import {
@@ -50,6 +52,10 @@ const license = ref<LicenseView | null>(null)
 const licenseInput = ref('')
 const historyUsage = ref('')
 const busy = ref(false)
+/** 知识工程：Python 解释器路径（脚本按约定放同目录）。 */
+const kb = ref<KbStatus | null>(null)
+const kbPython = ref('')
+const kbBusy = ref(false)
 const tab = ref<'ui' | 'data' | 'clean' | 'about'>('ui')
 
 const limits = computed(() => settings.value?.limits)
@@ -228,10 +234,66 @@ async function doSaveLicense() {
   }
 }
 
+/** 读一次知识工程设置状态（解释器路径 + 脚本是否就位）。 */
+async function loadKb() {
+  try {
+    kb.value = await kbStatus()
+    kbPython.value = kb.value.pythonPath
+  } catch (err) {
+    toastError(err, '读知识工程设置失败')
+  }
+}
+
+/** 选 python.exe。 */
+async function pickPython() {
+  try {
+    const picked = await openDialog({
+      multiple: false,
+      filters: [{ name: 'Python 解释器', extensions: ['exe'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    kbPython.value = picked
+    await saveKbPython()
+  } catch (err) {
+    toastError(err, '选文件失败')
+  }
+}
+
+/** 保存解释器路径（后端先校验文件存在，写错会当场报出来）。 */
+async function saveKbPython() {
+  kbBusy.value = true
+  try {
+    await kbSetPython(kbPython.value.trim())
+    await loadKb()
+    toastOk('已保存解释器路径')
+  } catch (err) {
+    toastError(err, '保存失败')
+  } finally {
+    kbBusy.value = false
+  }
+}
+
+/** 试读一次：能连上 CATIA 就把读到的零件和参数个数报出来。 */
+async function testKbRead() {
+  kbBusy.value = true
+  try {
+    const snapshot = await kbRead()
+    const detail = snapshot.parts
+      .map((part) => `${part.fileName}（${part.parameterCount} 个参数）`)
+      .join('、')
+    toastOk(`读到 ${snapshot.parts.length} 个 CATPart：${detail}`)
+  } catch (err) {
+    toastError(err, '试读失败')
+  } finally {
+    kbBusy.value = false
+  }
+}
+
 onMounted(async () => {
   await reload()
   await reloadBackups()
   await reloadTrash()
+  await loadKb()
 })
 </script>
 
@@ -307,6 +369,32 @@ onMounted(async () => {
         <div class="hint note">
           这些值都存在 <code>config.json</code> 的 <code>ui</code> 段里（与旧版同一份数据），
           重启后原样回来。
+        </div>
+      </el-card>
+
+      <!-- 知识工程：Python 解释器路径（脚本 read_current_admin.py 放同目录） -->
+      <el-card v-if="tab === 'ui'" shadow="never">
+        <template #header><span class="card-title">知识工程（读 CATIA 参数）</span></template>
+        <div class="grid">
+          <label class="field">
+            <span>Python 解释器（脚本 <code>read_current_admin.py</code> 要和它同目录）</span>
+            <div class="row">
+              <el-input v-model="kbPython" placeholder="D:\CarRe\python-3.10.2\python.exe" />
+              <el-button :loading="kbBusy" @click="pickPython">浏览…</el-button>
+              <el-button type="primary" :loading="kbBusy" @click="saveKbPython">保存</el-button>
+              <el-button :loading="kbBusy" @click="testKbRead">试读一次</el-button>
+            </div>
+          </label>
+          <div class="hint note">
+            <template v-if="kb">
+              解释器：{{ kb.pythonExists ? '已就位' : '找不到' }} ·
+              脚本：{{ kb.scriptExists ? '已就位' : '找不到' }}
+              <br />
+              <span class="mono">{{ kb.scriptPath }}</span>
+            </template>
+            配置存在 <code>carre/data/kb_python.json</code>。读取时连的是「当前已打开」的
+            CATIA（不新建实例），所以要先把零件打开；CATIA 与程序权限要一致（都用普通权限）。
+          </div>
         </div>
       </el-card>
 

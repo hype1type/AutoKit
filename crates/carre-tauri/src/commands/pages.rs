@@ -902,7 +902,7 @@ pub fn block_kinds() -> Vec<String> {
         .iter()
         .map(|k| k.to_string())
         .collect();
-    for extra in ["标准件"] {
+    for extra in ["标准件", "知识工程"] {
         if !kinds.iter().any(|kind| kind == extra) {
             kinds.push(extra.to_string());
         }
@@ -915,7 +915,14 @@ mod block_kinds_tests {
     #[test]
     fn kinds_include_the_parts_block() {
         let kinds = super::block_kinds();
-        assert!(kinds.iter().any(|kind| kind == "标准件"), "缺少标准件块：{kinds:?}");
+        assert!(
+            kinds.iter().any(|kind| kind == "标准件"),
+            "缺少标准件块：{kinds:?}"
+        );
+        assert!(
+            kinds.iter().any(|kind| kind == "知识工程"),
+            "缺少知识工程块：{kinds:?}"
+        );
         // core 的解析器认得这个名字，别写成别的串
         assert_eq!(
             carre_core::block::BlockKind::parse("标准件").as_str(),
