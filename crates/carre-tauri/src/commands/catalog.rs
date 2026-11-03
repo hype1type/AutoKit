@@ -248,10 +248,17 @@ pub fn detail(state: &AppState, code: &str) -> CmdResult<CatalogDetail> {
     }
 
     let mut has_file = [false; 3];
-    if let Some(part) = standards::effective_part(&book, &catalog, &code) {
-        for (index, slot) in specs::IMAGE_SLOTS.iter().enumerate() {
-            has_file[index] = specs::part_image_path(part, slot, Some(&code)).is_some();
-        }
+    for (index, slot) in specs::IMAGE_SLOTS.iter().enumerate() {
+        // 和 `slot_images` 同一个口径：读「提供这一栏数据的那份分片」，按来源编号找文件。
+        // 组共用时若还拿自己的分片，会拿别人的文件名到自己的目录里找 → 误报缺图。
+        let owner = sources
+            .slot_source(slot)
+            .cloned()
+            .unwrap_or_else(|| code.clone());
+        has_file[index] = book
+            .get(&owner)
+            .and_then(|part| specs::part_image_path(part, slot, Some(&owner)))
+            .is_some();
     }
 
     Ok(CatalogDetail {

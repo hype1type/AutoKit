@@ -127,7 +127,7 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
       // 相邻同值合并：只在显式开着时合并（固定列不参与，库的坐标系里固定列不合并）
       mergeKey: !fixedFirst && props.mergeByValue ? true : undefined,
       align: alignOf(column),
-      resizable: props.autoWidth ? false : true,
+      resizable: true,
       // 只读视图不挂编辑器：点格子不会变成输入框
       renderEditor: props.readonly
         ? undefined
@@ -173,17 +173,36 @@ function ensureTable() {
     showHeader: true,
     textOverflow: 'ellipsis',
     stripe: true,
-    // 框选 + 键盘导航：方向键走格、Shift 扩选区（复制/粘贴由外层菜单与快捷键做，
-    // 见 `copySelectionText()` —— 插件自带的复制在 tauri.localhost 上会静默失败）。
-    // 编辑态再挂单元格编辑器（**双击**才进编辑）；只读态不挂（挂了双击会把表标脏）。
+    // 框选 + 键盘导航：方向键走格、Shift 扩选区（复制由外层菜单做 —— 插件自带的
+    // 复制在 tauri.localhost 上会静默失败）。
+    // 编辑态挂单元格编辑器（**单击**就进编辑，和网页表格一样）；只读态不挂。
     plugins: props.readonly
       ? [vtCellSelection(), vtKeyboardNav()]
       : [
           vtCellSelection(),
           vtKeyboardNav(),
-          vtCellEditor({ trigger: 'dblclick', activeCell: true })
+          vtCellEditor({ trigger: 'click', activeCell: true })
         ]
   })
+}
+
+/**
+ * 列配置的「指纹」：变了才 setColumns。
+ *
+ * `setColumns` 会重建表头 + 重算几何，是这套表格里最贵的操作。以前每次
+ * rows/宽度变化都调它，编辑一个格子也会整表重建 —— 这就是「不如网页端流畅」的来源。
+ */
+let columnsSignature = ''
+
+function columnsKey(): string {
+  return [
+    props.columns.map((column) => `${column.键}:${headerText(column)}`).join('|'),
+    props.keyColumn,
+    props.autoWidth ? 'auto' : 'fixed',
+    props.mergeByValue ? 'merge' : 'plain',
+    props.readonly ? 'ro' : 'rw',
+    (props.widths ?? []).join(',')
+  ].join('#')
 }
 
 function sync() {
@@ -191,7 +210,11 @@ function sync() {
   // 让 .vt-root 的宽度 = min(内容总宽, 容器宽)：库拿它当「可用宽度」，
   // 于是列宽之和 >= 可用宽度时拉伸系数就是 1，设置多少显示多少
   host.value?.style.setProperty('--vt-content-width', `${contentWidth.value}px`)
-  table.setColumns(buildColumns())
+  const key = columnsKey()
+  if (key !== columnsSignature) {
+    columnsSignature = key
+    table.setColumns(buildColumns())
+  }
   table.setList(indexedRows())
   if (props.rowHeight && props.rowHeight > 0) table.setRowHeight(Math.round(props.rowHeight))
   table.refresh()
@@ -231,6 +254,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (rowsFrame) cancelAnimationFrame(rowsFrame)
   host.value?.removeEventListener('contextmenu', onContextMenu)
   table?.destroy()
   table = null
@@ -242,11 +266,22 @@ watch(
   { deep: true }
 )
 
+/**
+ * 行数据变化：合到一帧里再刷（`requestAnimationFrame`）。
+ *
+ * 深监听在一次编辑里可能连着触发好几次（draft → props → 派生），逐次 `setList`
+ * 会看到明显的拖影。合成一帧只刷一次就够。
+ */
+let rowsFrame = 0
 watch(
   () => props.rows,
   () => {
-    if (!table) ensureTable()
-    else table.setList(indexedRows())
+    if (rowsFrame) return
+    rowsFrame = requestAnimationFrame(() => {
+      rowsFrame = 0
+      if (!table) ensureTable()
+      else table.setList(indexedRows())
+    })
   },
   { deep: true }
 )

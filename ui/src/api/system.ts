@@ -17,3 +17,6 @@ export const ping = () => call<string>('ping')
 export const appInfo = () => call<AppInfo>('app_info')
 
 export const openDataDir = () => call<void>('open_data_dir')
+
+/** 读一个文本文件（CSV 导入用；只收文本、有大小上限）。 */
+export const readTextFile = (path: string) => call<string>('read_text_file', { path })

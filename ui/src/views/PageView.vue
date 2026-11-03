@@ -32,7 +32,10 @@ import {
   type PagePayload,
   type TableRow
 } from '../api/pages'
+import { parseCsv } from '@virt-table/vanilla/sheet-import'
+
 import { copyText } from '../api/clipboard'
+import { readTextFile } from '../api/system'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -260,6 +263,77 @@ function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
   if (!row) return
   row[edit.key] = edit.value
   markDirty()
+}
+
+/**
+ * 导入 CSV 到表格（编辑态）。
+ *
+ * 解析用库自带的 `parseCsv`（纯逻辑、会嗅分隔符，中文 Excel 的分号 / 制表符也认）；
+ * 读文件借后端 `read_text_file`（前端拿不到文件系统）。
+ * 对齐规则：CSV 首行是表头 → 按**表头文字**对到当前列；看不出表头就按列顺序灌。
+ */
+async function doImportCsv() {
+  if (!draft.value || mode.value !== 'edit') {
+    app.setStatus('先切到编辑态再导入', 'error')
+    return
+  }
+  try {
+    const picked = await openDialogFn({
+      multiple: false,
+      filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    const text = await readTextFile(picked)
+    const grid = parseCsv(text)
+    if (grid.length === 0) {
+      app.setStatus('这个文件里没有可读的行', 'error')
+      return
+    }
+    const cols = columns.value
+    if (cols.length === 0) {
+      app.setStatus('这一条还没有表列，先在模板里定义列', 'error')
+      return
+    }
+    const byTitle = columnTitleMap()
+    const header = grid[0].map((cell) => String(cell ?? '').trim())
+    const looksLikeHeader = header.some((cell) => byTitle.has(cell))
+    const body = looksLikeHeader ? grid.slice(1) : grid
+    // 表头 → 列键；对不上的列留空（不硬塞到别的列里）
+    const order: string[] = looksLikeHeader
+      ? header.map((title) => byTitle.get(title) ?? '')
+      : cols.map((column) => column.键)
+
+    const list = tableRows()
+    let filled = 0
+    for (const line of body) {
+      if (line.every((cell) => String(cell ?? '').trim() === '')) continue
+      const row: TableRow = {}
+      for (const column of cols) row[column.键] = ''
+      line.forEach((cell, index) => {
+        const key = order[index]
+        if (!key) return
+        row[key] = cell == null ? '' : String(cell)
+      })
+      list.push(row)
+      filled += 1
+    }
+    markDirty()
+    await refreshDraftWidths()
+    toastOk(`已导入 ${filled} 行${looksLikeHeader ? '（按表头对齐）' : '（按列顺序）'}`)
+  } catch (err) {
+    toastError(err, '导入 CSV 失败')
+  }
+}
+
+/** 表头文字 → 列键（导入对齐用）。 */
+function columnTitleMap(): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const column of columns.value) {
+    const title = (column.表头 ?? []).join(' ').trim()
+    if (title) map.set(title, column.键)
+    map.set(column.键, column.键)
+  }
+  return map
 }
 
 /**
@@ -716,6 +790,7 @@ onMounted(async () => {
             <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
             <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
             <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
+            <el-dropdown-item :disabled="!canTable" @click="doImportCsv">导入 CSV 到表格…</el-dropdown-item>
             <el-dropdown-item @click="doImport">导入整页为新页…</el-dropdown-item>
             <el-dropdown-item divided @click="removePage">删除整页…</el-dropdown-item>
           </el-dropdown-menu>
@@ -871,14 +946,14 @@ onMounted(async () => {
         >
           <li @click="copyTableSelection(); closeCellMenu()">复制选中区域（Tab 分隔）</li>
           <template v-if="mode === 'edit'">
-            <li class="sep" />
+            <li class="sep group">行</li>
             <li @click="cellMenuAct('insert-above')">在上面插一行</li>
             <li @click="cellMenuAct('insert-below')">在下面插一行</li>
             <li @click="cellMenuAct('duplicate')">复制这一行</li>
             <li class="danger" @click="cellMenuAct('delete-row')">删除这一行</li>
           </template>
           <template v-if="mode === 'edit' && openColumns">
-            <li class="sep" />
+            <li class="sep group">列</li>
             <li @click="cellMenuAct('insert-left')">左边插一列…</li>
             <li @click="cellMenuAct('insert-right')">右边插一列…</li>
             <li @click="cellMenuAct('edit-column')">设置这一列…</li>
@@ -1069,6 +1144,9 @@ onMounted(async () => {
 }
 
 .table-wrap {
+  /* 表格离两侧留点白：贴着窗口边缘太挤（用户实测反馈） */
+  padding: 0 10px 8px;
+
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -1119,7 +1197,17 @@ onMounted(async () => {
   color: var(--accent-deep);
 }
 
-.ctx li.sep {
+.ctx li.group {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  color: var(--hint-text);
+  letter-spacing: 0.08em;
+  cursor: default;
+}
+.ctx li.group:hover {
+  background: transparent;
+}
+.ctx li.sep {
   height: 1px;
   padding: 0;
   margin: 3px 6px;

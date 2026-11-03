@@ -84,6 +84,8 @@ let frame = 0
 
 const cw = ref(1)
 const ch = ref(1)
+/** 用户手动缩放过：面板尺寸变化时不再自动 fit（尊重手动视图）。 */
+const manualZoom = ref(false)
 const scale = ref(1)
 const tx = ref(0)
 const ty = ref(0)
@@ -93,8 +95,6 @@ const error = ref('')
 
 const cropMode = computed(() => props.cropMode === true)
 /** 参考线（旧版 H 加横线 / V 加竖线 / C 清）：画在鼠标位置，用来比尺寸。 */
-const guideH = ref<number | null>(null)
-const guideV = ref<number | null>(null)
 /** 光标在源图上的坐标（旧版每栏底部的读数）。 */
 const readout = ref('')
 const dragging = ref(false)
@@ -156,6 +156,7 @@ function rotatedSize() {
  */
 function fit() {
   if (!bitmap) return
+  manualZoom.value = false
   const { w, h } = rotatedSize()
   if (w === 0 || h === 0) return
   scale.value = Math.min(cw.value / w, 1) * 0.98
@@ -179,6 +180,7 @@ function clampPan() {
 }
 
 function actualSize() {
+  manualZoom.value = true
   scale.value = 1
   tx.value = 0
   ty.value = 0
@@ -246,7 +248,6 @@ function draw() {
   // 顺序和旧版一致：十字带 → 参考线 → 已提交的裁剪框 → 正在拖的选区 → 放大镜。
   // 裁剪框必须压在十字带上面，不然边界被高亮带盖住就判断不了。
   drawCrosshair()
-  drawGuides()
   drawMarks()
   drawCropSelection()
   if (props.magnifier !== false) drawMagnifier()
@@ -371,43 +372,7 @@ function drawCrosshair() {
   ctx.restore()
 }
 
-/** 参考线：横线 / 竖线，位置存在**转正后位图像素**里（旋转 90° 也不会画歪）。 */
-function drawGuides() {
-  if (!ctx || !bitmap) return
-  const f = frameOfBitmap()
-  ctx.save()
-  ctx.strokeStyle = '#00897b'
-  ctx.lineWidth = 1
-  if (guideH.value !== null) {
-    const y = rotatedToScreen(0, guideH.value).y
-    ctx.beginPath()
-    ctx.moveTo(f.x, Math.round(y) + 0.5)
-    ctx.lineTo(f.x + f.w, Math.round(y) + 0.5)
-    ctx.stroke()
-  }
-  if (guideV.value !== null) {
-    const x = rotatedToScreen(guideV.value, 0).x
-    ctx.beginPath()
-    ctx.moveTo(Math.round(x) + 0.5, f.y)
-    ctx.lineTo(Math.round(x) + 0.5, f.y + f.h)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
 
-/** 当前图片在画布上的绘制矩形。 */
-function frameOfBitmap() {
-  if (!bitmap) return { x: 0, y: 0, w: 0, h: 0 }
-  const { w, h } = rotatedSize()
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  return {
-    x: cx - (w * scale.value) / 2,
-    y: cy - (h * scale.value) / 2,
-    w: w * scale.value,
-    h: h * scale.value
-  }
-}
 
 function drawCropSelection() {
   if (!ctx || !selRect.value) return
@@ -486,6 +451,8 @@ async function load() {
     bitmap = await createImageBitmap(new Blob([bytes]))
     hasImage.value = true
     rot.value = props.rotation || 0
+    // 首帧时容器可能还没量出宽度（cw=1），先同步一次尺寸再 fit
+    resize()
     fit()
   } catch (err) {
     error.value = errorText(err)
@@ -610,33 +577,10 @@ function rotateBy(delta: number) {
   fit()
 }
 
-/** 加一条参考线（位置取光标；没有光标就用钉住的十字，跟旧版一样）。 */
-function addGuide(horizontal: boolean) {
-  if (!bitmap) return
-  const { w, h } = rotatedSize()
-  const point =
-    pinnedPoint.value ??
-    (pointer.value
-      ? clampToImage(screenToRotatedPx(pointer.value.x, pointer.value.y))
-      : { x: w / 2, y: h / 2 })
-  if (horizontal) guideH.value = Math.round(point.y)
-  else guideV.value = Math.round(point.x)
-  schedule()
-  emit(
-    'status',
-    `${horizontal ? '水平' : '竖直'}参考线：${Math.round(horizontal ? point.y : point.x)} px（C 清）`
-  )
-}
-
-function clearGuides() {
-  guideH.value = null
-  guideV.value = null
-  schedule()
-  emit('status', '参考线已清除')
-}
 
 /** 缩放（+ / -）。 */
 function zoomBy(delta: number) {
+  manualZoom.value = true
   zoomAt(delta > 0 ? 1.25 : 1 / 1.25, cw.value / 2, ch.value / 2)
 }
 
@@ -658,6 +602,9 @@ function resize() {
   cv.height = Math.floor(ch.value * dpr)
   cv.style.width = `${cw.value}px`
   cv.style.height = `${ch.value}px`
+  // 面板宽度变了（拖分隔条 / 拉窗口）：没手动缩放过就跟着重新按宽度适应，
+  // 否则「默认宽度自适应」只在第一次打开时对，之后一直停在小尺寸。
+  if (!manualZoom.value && bitmap) fit()
   schedule()
 }
 
@@ -692,7 +639,7 @@ watch(
   }
 )
 
-defineExpose({ fit, actualSize, resetSelection, addGuide, clearGuides, zoomBy, rotateBy, reload: load })
+defineExpose({ fit, actualSize, resetSelection, zoomBy, rotateBy, reload: load })
 </script>
 
 <template>

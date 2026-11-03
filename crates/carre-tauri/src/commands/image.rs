@@ -89,14 +89,38 @@ pub fn slots(state: &AppState, code: &str) -> SlotBundle {
     let catalog = state.catalog();
     let book = state.specs();
     let sources = standards::sources_for(&catalog, &book, &code);
-    let part = standards::effective_part(&book, &catalog, &code);
 
     let slots = specs::IMAGE_SLOTS
         .iter()
-        .map(|slot| slot_info(&code, slot, part, &sources))
+        .map(|slot| {
+            // 每一栏要读的是**提供这一栏数据的那份分片**（组共用 / 借用时不是自己）。
+            // 以前统一用 `effective_part`（那是「按表算的」），于是 Q121 借 Q120 的图时
+            // 拿到的是 Q121 自己的分片 + Q120 的目录，拼出来的路径根本不存在 ——
+            // 明明有图却显示空白。
+            let owner = sources
+                .slot_source(slot)
+                .cloned()
+                .unwrap_or_else(|| code.clone());
+            let part = book.get(&owner);
+            slot_info(&code, slot, part, &sources)
+        })
         .collect();
 
     SlotBundle { code, slots }
+}
+
+/// 这一栏**实际该写进谁**的目录：组共用 / 借用时是来源编号，否则是自己。
+///
+/// 为什么必须重定向：显示读的是 `sources_for`（来源编号的文件），写入若还写自己，
+/// 新图就会躺在一个没人读的目录里 —— 界面上看起来「挂图没反应」。
+fn write_target(state: &AppState, code: &str, slot: &str) -> String {
+    let catalog = state.catalog();
+    let book = state.specs();
+    let sources = standards::sources_for(&catalog, &book, code);
+    sources
+        .slot_source(slot)
+        .cloned()
+        .unwrap_or_else(|| code.to_string())
 }
 
 fn slot_info(
@@ -105,7 +129,14 @@ fn slot_info(
     part: Option<&serde_json::Value>,
     sources: &standards::Sources,
 ) -> SlotInfo {
-    let path = part.and_then(|p| specs::part_image_path(p, slot, Some(code)));
+    // 解析图片路径要用**这一栏实际的来源编号**（组共用 / 同标准借用时不是自己）：
+    // 以前传的是请求的编号，于是 Q121 借 Q120 的数据时，程序去 `images/Q121/` 里找
+    // Q120 声明的那张图 —— 明明有图却显示空白（「同组共用一套图」就是这么坏的）。
+    let owner = sources
+        .slot_source(slot)
+        .map(String::as_str)
+        .unwrap_or(code);
+    let path = part.and_then(|p| specs::part_image_path(p, slot, Some(owner)));
     let decl = part.and_then(|p| specs::part_image_decl(p, slot));
     SlotInfo {
         slot: slot.to_string(),
@@ -115,10 +146,7 @@ fn slot_info(
             .map(|m| m.len())
             .unwrap_or(0),
         rotation: path.as_deref().and_then(specs::rotation_of).unwrap_or(0),
-        owner: sources
-            .slot_source(slot)
-            .cloned()
-            .or_else(|| Some(code.to_string())),
+        owner: Some(owner.to_string()),
         path: path.map(|p| p.display().to_string()),
         note: decl
             .map(|d| specs::text_of(d.get("说明")))
@@ -186,14 +214,16 @@ pub fn attach_file(
         return Err(invalid(&format!("文件不存在：{path}")));
     }
     check_slot(slot)?;
+    // 组共用 / 借用：图要挂到「这一栏实际读的那个编号」上，否则挂完看不到
+    let target = write_target(state, code, slot);
     // 改之前先备份、改之后落一条历史：Ctrl+Z 撤销图片操作的依据
-    let pending = crate::commands::image_history::begin(code, slot);
-    let result = specs::attach_image(code, slot, &source, file_name, page, note, None);
+    let pending = crate::commands::image_history::begin(&target, slot);
+    let result = specs::attach_image(&target, slot, &source, file_name, page, note, None);
     let label = note.unwrap_or("").to_string();
-    crate::commands::image_history::end(code, slot, "挂图", &label, pending);
+    crate::commands::image_history::end(&target, slot, "挂图", &label, pending);
     state.reload_specs();
     let attached = result?;
-    crate::log_info!("挂图：{code} · {slot} ← {}", source.display());
+    crate::log_info!("挂图：{target} · {slot} ← {}", source.display());
     Ok(attached.name)
 }
 
@@ -264,13 +294,15 @@ pub fn detach_image(
 
 pub fn detach(state: &AppState, code: &str, slot: &str) -> CmdResult<Option<String>> {
     check_slot(slot)?;
-    let pending = crate::commands::image_history::begin(code, slot);
-    let moved = specs::detach_image(code, slot);
-    crate::commands::image_history::end(code, slot, "移除", "摘图", pending);
+    // 组共用 / 借用：摘的是「这一栏实际读的那张图」，不是自己目录里那份
+    let target = write_target(state, code, slot);
+    let pending = crate::commands::image_history::begin(&target, slot);
+    let moved = specs::detach_image(&target, slot);
+    crate::commands::image_history::end(&target, slot, "移除", "摘图", pending);
     let moved = moved?;
     state.reload_specs();
     if let Some(path) = &moved {
-        crate::log_info!("摘图：{code} · {slot} → {}", path.display());
+        crate::log_info!("摘图：{target} · {slot} → {}", path.display());
     }
     Ok(moved.map(|p| p.display().to_string()))
 }
@@ -487,25 +519,29 @@ pub fn crop_rects(
         .save_with_format(&temp, image::ImageFormat::Png)
         .map_err(|e| context("写裁剪结果失败", e))?;
 
-    // 固定文件名：重裁同一槽位就是覆盖上一张
-    let name = format!("{code}-{slot}-裁剪.png");
+    // 固定文件名：重裁同一槽位就是覆盖上一张。
+    // 组共用时同样写到「这一栏实际读的编号」上（否则新图躺在一个没人读的目录里）。
+    let target = write_target(state, code, slot);
+    let name = format!("{target}-{slot}-裁剪.png");
     let note = format!("裁剪合并（{} 块）", rects.len());
-    let pending = crate::commands::image_history::begin(code, slot);
-    let result = specs::attach_image(code, slot, &temp, Some(&name), None, Some(&note), None);
+    let pending = crate::commands::image_history::begin(&target, slot);
+    let result = specs::attach_image(&target, slot, &temp, Some(&name), None, Some(&note), None);
     let _ = std::fs::remove_file(&temp);
-    crate::commands::image_history::end(code, slot, "裁剪", &note, pending);
+    crate::commands::image_history::end(&target, slot, "裁剪", &note, pending);
     let attached = result?;
     state.reload_specs();
 
-    // 整组共用这一份：同组其它编号马上读同一张图（旧版 apply_crops 最后一步）
-    let mut catalog = (*state.catalog()).clone();
-    catalog.set_group_share(code, slot);
-    if let Err(err) = catalog.save_groups() {
-        crate::log_warn!("组共用来源没写进 page_groups.json：{err}");
+    // 本来就是自己在提供这一栏：顺手把组共用指向自己，同组其它编号马上读同一张图
+    if target == code {
+        let mut catalog = (*state.catalog()).clone();
+        catalog.set_group_share(code, slot);
+        if let Err(err) = catalog.save_groups() {
+            crate::log_warn!("组共用来源没写进 page_groups.json：{err}");
+        }
+        state.reload_catalog();
     }
-    state.reload_catalog();
 
-    crate::log_info!("多框裁剪挂图：{code} · {slot}（{} 块 → {mw}×{mh}）", rects.len());
+    crate::log_info!("多框裁剪挂图：{target} · {slot}（{} 块 → {mw}×{mh}）", rects.len());
     Ok(attached.name)
 }
 

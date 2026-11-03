@@ -122,6 +122,13 @@ function onSearch() {
   searchTimer = window.setTimeout(() => void refreshFiltered(), 150)
 }
 
+/** 双击一条：跳到标准件目录看这一条的原图（旧版双击解析结果就是跳目录）。 */
+function openInCatalog(record: RecordRow) {
+  const code = record.code.trim()
+  if (!code) return
+  app.requestNav({ tool: 'catalog', code })
+}
+
 async function toggleMark(record: RecordRow) {
   if (record.kind === 'error') {
     toast('错误记录不能标记为已录入', 'error')
@@ -468,8 +475,13 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
                 { marked: record.batchMarked || record.historyMarked, focus: index === focusedIndex }
               ]"
               :data-index="index"
-              :title="record.batchMarked ? '点一下取消「已录入」' : '点一下标记为「已录入」'"
+              :title="
+                record.batchMarked
+                  ? '点一下取消「已录入」；双击去标准件目录看原图'
+                  : '点一下标记为「已录入」；双击去标准件目录看原图'
+              "
               @click="toggleMark(record)"
+              @dblclick.stop="openInCatalog(record)"
             >
               <header>
                 <span class="idx">{{ record.index }}</span>

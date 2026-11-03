@@ -6,7 +6,7 @@
  *   右栏：技术条件 ↔ 规格（顶部切换；有图的槽位后面点一颗绿点）
  *
  * 「当前栏」（旧版 `active_pane`）用标题左侧的竖条标示：Ctrl+V 贴图、
- * H/V/C 参考线、+/-/0 缩放都作用在当前栏上。
+ * +/-/0 缩放都作用在当前栏上；参考条是画布里跟着鼠标的十字带。
  *
  * 落盘动作全走 command；前端不碰文件系统（迁移文档 §1 铁律 2）。
  */
@@ -447,11 +447,9 @@ function activeCanvas(): InstanceType<typeof ImageCanvas> | null {
   return activePane.value === 0 ? leftCanvas.value : rightCanvas.value
 }
 
-// 旧版目录专用按键：H 横线 / V 竖线 / C 清线 / R 旋转 / +-= 放大 / - 缩小 / 0 适应
+// 旧版目录专用按键：R 旋转 / +-= 放大 / - 缩小 / 0 适应
+// （H/V/C 的「参考线」已按需求去掉，只保留画布里跟着鼠标的十字参考条）
 useHotkeys(() => [
-  { key: 'h', handler: () => activeCanvas()?.addGuide(true) },
-  { key: 'v', handler: () => activeCanvas()?.addGuide(false) },
-  { key: 'c', handler: () => activeCanvas()?.clearGuides() },
   { key: 'r', handler: () => activeCanvas()?.rotateBy(90) },
   { key: '=', handler: () => activeCanvas()?.zoomBy(1) },
   { key: '+', handler: () => activeCanvas()?.zoomBy(1) },
@@ -508,8 +506,11 @@ defineExpose({
       </el-button>
       <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       <span class="fill" />
-      <span class="hint nowrap" title="H/V 加参考线 · C 清除参考线 · R 旋转 · +/- 缩放 · 0 适应窗口">
-        H/V 参考线 · C 清除 · R 旋转 · +/- 缩放 · 0 适应窗口
+      <span
+        class="hint nowrap"
+        title="鼠标移过图片有一条半透明十字参考条（单击钉住 / 再点松开）；R 旋转 · +/- 缩放 · 0 适应窗口"
+      >
+        十字参考条 · R 旋转 · +/- 缩放 · 0 适应窗口
       </span>
     </div>
 

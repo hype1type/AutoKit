@@ -18,3 +18,5 @@ Thumbs.db
 .codemap
 # 临时 git worktree（对照旧版源码用）
 .ref/
+python-3.10.2/*
+python-3.10.2-embed-amd64/*

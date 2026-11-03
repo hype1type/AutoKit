@@ -6,6 +6,28 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::CmdResult;
 
+/// 读一个**文本文件**（CSV 导入用：前端拿不到文件系统，只能借后端读）。
+///
+/// 只收文本、限个大小：这不是通用文件读取，别让它变成「随便读盘上任何文件」的口子。
+#[tauri::command]
+pub fn read_text_file(path: String, max_bytes: Option<u64>) -> CmdResult<String> {
+    let limit = max_bytes.unwrap_or(16 * 1024 * 1024);
+    let meta = std::fs::metadata(&path).map_err(|e| format!("读不到 {path}：{e}"))?;
+    if meta.len() > limit {
+        return Err(format!(
+            "文件太大（{} 字节，上限 {limit}）—— CSV 不该有这么大",
+            meta.len()
+        ));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("读不到 {path}：{e}"))?;
+    // 去 BOM（Excel 导出的 CSV 常带 BOM）。不是合法 UTF-8 时按「有损」解 ——
+    // 宁可让少数字符变成 �，也不因为编码问题整份导不进来（GBK 的 CSV 会更明显，
+    // 用 Excel 时选「CSV UTF-8」即可）。
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    Ok(text.trim_start_matches('\u{feff}').to_string())
+}
+
+
 /// 阶段 0 的验收标准：前端 `invoke("ping")` 必须拿到 `"pong"`。
 #[tauri::command]
 pub fn ping() -> String {
