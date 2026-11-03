@@ -115,7 +115,8 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
     { key: '__no', title: '#', width: 44, type: 'index', fixed: 'left' } as VirtTableColumn<TableRow>
   ]
   const dataWidths = props.columns.map((column, index) => widthOf(column, index))
-  contentWidth.value = 44 + dataWidths.reduce((sum, width) => sum + width, 0)
+  // +2 给根节点左右各 1px 的边框：不然表格比 .vt-root 宽 1px，最右一列右边线被裁掉
+  contentWidth.value = 44 + dataWidths.reduce((sum, width) => sum + width, 0) + 2
   columns.push(...props.columns.map((column, index) => {
     const fixedFirst = column.键 === props.keyColumn
     return {
@@ -229,7 +230,15 @@ function onContextMenu(event: MouseEvent) {
   // 只读也允许右键：至少要能「复制选中区域」（改数据那些项由父组件按模式隐藏）
   const target = event.target as HTMLElement | null
   const cell = target?.closest('td[data-col-key], th[data-col-key]')
-  if (!cell) return
+  if (!cell) {
+    // 点在表格右侧的空白区（表格比容器窄时那片「没有列」的地方）也要能弹菜单：
+    // 用户在那里右键想加列，什么都不弹会以为「没有插入列这个功能」。
+    const body = (event.target as HTMLElement | null)?.closest('.vt-body, .vt-client, .grid')
+    if (!body) return
+    event.preventDefault()
+    emit('cell-context', { rowIndex: -1, colKey: '', header: false, x: event.clientX, y: event.clientY })
+    return
+  }
   const colKey = cell.getAttribute('data-col-key') ?? ''
   const row = cell.closest('tr')
   const header = cell.tagName === 'TH'

@@ -556,10 +556,12 @@ async function cellMenuAct(
   cellMenu.value = null
   if (!target) return
   const index = target.rowIndex
-  if (kind === 'insert-above') return insertRowAt(index)
-  if (kind === 'insert-below') return insertRowAt(index + 1)
-  if (kind === 'duplicate') return duplicateRowAt(index)
-  if (kind === 'delete-row') return deleteRowAt(index)
+  // 点的是表格空白处（没有具体行列）：插到末尾
+  const hasRow = index >= 0
+  if (kind === 'insert-above') return insertRowAt(hasRow ? index : -1)
+  if (kind === 'insert-below') return insertRowAt(hasRow ? index + 1 : -1)
+  if (kind === 'duplicate') return duplicateRowAt(hasRow ? index : -1)
+  if (kind === 'delete-row') return deleteRowAt(hasRow ? index : -1)
   const colIndex = (draft.value?.表列 ?? []).findIndex((column) => column.键 === target.colKey)
   if (kind === 'insert-left') {
     // 表头右键也行：插到这一列前面
@@ -947,17 +949,31 @@ onMounted(async () => {
           <li @click="copyTableSelection(); closeCellMenu()">复制选中区域（Tab 分隔）</li>
           <template v-if="mode === 'edit'">
             <li class="sep group">行</li>
-            <li @click="cellMenuAct('insert-above')">在上面插一行</li>
-            <li @click="cellMenuAct('insert-below')">在下面插一行</li>
-            <li @click="cellMenuAct('duplicate')">复制这一行</li>
-            <li class="danger" @click="cellMenuAct('delete-row')">删除这一行</li>
+            <li @click="cellMenuAct('insert-above')">
+              {{ cellMenu.rowIndex >= 0 ? '在上面插一行' : '在末尾加一行' }}
+            </li>
+            <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('insert-below')">
+              在下面插一行
+            </li>
+            <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('duplicate')">复制这一行</li>
+            <li v-if="cellMenu.rowIndex >= 0" class="danger" @click="cellMenuAct('delete-row')">
+              删除这一行
+            </li>
+          </template>
+          <template v-else>
+            <li class="sep group">行 / 列</li>
+            <li class="hint-item">切到「编辑」才能插入 / 删除行列</li>
           </template>
           <template v-if="mode === 'edit' && openColumns">
             <li class="sep group">列</li>
-            <li @click="cellMenuAct('insert-left')">左边插一列…</li>
-            <li @click="cellMenuAct('insert-right')">右边插一列…</li>
-            <li @click="cellMenuAct('edit-column')">设置这一列…</li>
-            <li class="danger" @click="cellMenuAct('delete-column')">删除这一列…</li>
+            <li @click="cellMenuAct('insert-left')">
+              {{ cellMenu.colKey ? '左边插一列…' : '在末尾加一列…' }}
+            </li>
+            <li v-if="cellMenu.colKey" @click="cellMenuAct('insert-right')">右边插一列…</li>
+            <li v-if="cellMenu.colKey" @click="cellMenuAct('edit-column')">设置这一列…</li>
+            <li v-if="cellMenu.colKey" class="danger" @click="cellMenuAct('delete-column')">
+              删除这一列…
+            </li>
           </template>
         </ul>
       </teleport>
@@ -1197,7 +1213,15 @@ onMounted(async () => {
   color: var(--accent-deep);
 }
 
-.ctx li.group {
+.ctx li.hint-item {
+  font-size: 11px;
+  color: var(--hint-text);
+  cursor: default;
+}
+.ctx li.hint-item:hover {
+  background: transparent;
+}
+.ctx li.group {
   padding: 4px 10px 2px;
   font-size: 10px;
   color: var(--hint-text);

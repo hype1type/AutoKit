@@ -345,12 +345,16 @@ function drawCrosshair() {
   const accent = cssVar('--accent', '#4a69bd')
   const attention = cssVar('--spec-attention', '#d93b30')
   const tint = pinned ? attention : accent
-  // 12% 透明（旧版 BAND_ALPHA = 0x1e ≈ 12%）：压在图上是「淡淡一条」，不挡字
-  const band = `${tint}1f`
+  // 带子本身压得很淡（20%），但中间补一根**实心细线**：
+  // 只有半透明带子时，扫一眼根本看不清落点在哪一行 / 哪一列（用户实测「没做出来」）。
+  const band = `${tint}33`
   ctx.save()
   ctx.fillStyle = band
   ctx.fillRect(0, at.y - half, cw.value, half * 2)
   ctx.fillRect(at.x - half, 0, half * 2, ch.value)
+  ctx.fillStyle = tint
+  ctx.fillRect(0, Math.round(at.y), cw.value, 1)
+  ctx.fillRect(Math.round(at.x), 0, 1, ch.value)
 
   // 定位方框（旧版 LOCATOR = 11）
   const locator = LOCATOR

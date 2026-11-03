@@ -122,9 +122,17 @@ function onSearch() {
   searchTimer = window.setTimeout(() => void refreshFiltered(), 150)
 }
 
-/** 双击一条：跳到标准件目录看这一条的原图（旧版双击解析结果就是跳目录）。 */
+/**
+ * 右键一条：跳到标准件目录。
+ *
+ * 跳的是**品种**（`Q` + 品种代号，例如 `Q1201016TF61` → `Q120`），不是完整编号：
+ * 完整编号在目录里通常只有「品种」那一条，规格 / 性能 / 表面处理是它的属性，
+ * 按完整编号跳会找不到对应页。
+ */
 function openInCatalog(record: RecordRow) {
-  const code = record.code.trim()
+  const feature = (record.values['特征代号'] ?? '').trim().charAt(0) || 'Q'
+  const variety = (record.values['品种代号'] ?? '').trim()
+  const code = variety ? `${feature}${variety}` : record.code.trim()
   if (!code) return
   app.requestNav({ tool: 'catalog', code })
 }
@@ -477,11 +485,11 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
               :data-index="index"
               :title="
                 record.batchMarked
-                  ? '点一下取消「已录入」；双击去标准件目录看原图'
-                  : '点一下标记为「已录入」；双击去标准件目录看原图'
+                  ? '点一下取消「已录入」；右键去标准件目录（按品种代号跳）'
+                  : '点一下标记为「已录入」；右键去标准件目录（按品种代号跳）'
               "
               @click="toggleMark(record)"
-              @dblclick.stop="openInCatalog(record)"
+              @contextmenu.prevent.stop="openInCatalog(record)"
             >
               <header>
                 <span class="idx">{{ record.index }}</span>

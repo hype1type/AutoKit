@@ -191,7 +191,7 @@ async function loadListing() {
     // 从全库搜索跳过来时，直接定位到那一条
     const intent = app.consumeNav('catalog')
     if (intent?.code) {
-      await selectCode(intent.code)
+      await jumpToCode(intent.code)
     } else if (!active.value && listing.rows[0]) {
       await selectCode(listing.rows[0].code)
     }
@@ -557,13 +557,26 @@ onBeforeUnmount(() => {
   unlisten = null
 })
 
+/**
+ * 跳到某个编号：详情 + 左边列表都对齐。
+ *
+ * 只 `selectCode` 的话，左边的搜索框还是上一次的关键词 —— 列表里看不到这一条，
+ * 用户会以为「跳过来了但没选中」。所以顺手把搜索框写成这个编号并滚到它。
+ */
+async function jumpToCode(code: string) {
+  keyword.value = code
+  await selectCode(code)
+  await nextTick()
+  document.querySelector(`.row[data-code="${code}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
 // 已经在本页时，全库搜索再跳一次也要动（工具页没换，onMounted 不会再跑）
 watch(
   () => app.pendingNav,
   (intent) => {
     if (intent?.tool === 'catalog' && intent.code) {
       app.consumeNav('catalog')
-      void selectCode(intent.code)
+      void jumpToCode(intent.code)
     }
   }
 )
