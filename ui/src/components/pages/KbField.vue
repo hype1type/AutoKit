@@ -11,8 +11,8 @@
   `el-collapse` 折叠：一个零件时直接平铺，多个时每个零件一段，默认全展开。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Document, Refresh } from '@element-plus/icons-vue'
+import { computed, ref } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 
 import { kbRead } from '../../api/kb'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -80,22 +80,6 @@ function paramRows(part: KbPart): [string, string][] {
   return rows
 }
 
-function codeOf(part: KbPart): string {
-  return part.参数?.['零件编号'] ?? part.文件名.replace(/\.catpart$/i, '')
-}
-
-/** 折叠面板：只有一个零件时不留折叠壳子，界面干净一点。 */
-const opened = ref<string[]>([])
-
-// 数据一到就默认全展开：校对时不该先挨个点「展开」
-watch(
-  () => parts.value,
-  (list) => {
-    opened.value = list.map((part) => part.文件名)
-  },
-  { immediate: true }
-)
-
 /** 读一次：写回**当前条目**的这个块。 */
 async function readNow() {
   if (props.readonly || busy.value) return
@@ -114,7 +98,6 @@ async function readNow() {
         参数: part.parameters
       }))
     }
-    opened.value = next.零件?.map((part) => part.文件名) ?? []
     emit('update:modelValue', next)
     const parts = next.零件?.length ?? 0
     const skipped = snapshot.skipped.length
@@ -131,15 +114,9 @@ async function readNow() {
 
 <template>
   <div class="kb">
-    <div class="head">
-      <span class="hint">
-        <template v-if="parts.length === 0">
-          还没有参数：点右边「读取」从 CATIA 当前打开的零件里读
-        </template>
-        <template v-else>
-          {{ parts.length }} 个零件 · 读取于 {{ data.读取时间 || '—' }}
-        </template>
-      </span>
+    <!-- 空的时候才需要一句说明；有数据就不要占地方了 -->
+    <div v-if="parts.length === 0" class="head">
+      <span class="hint">还没有参数：点右边「读取」从 CATIA 当前打开的零件里读</span>
       <span class="fill" />
       <el-button
         v-if="!readonly"
@@ -152,42 +129,31 @@ async function readNow() {
         读取知识工程
       </el-button>
     </div>
+    <div v-else class="head">
+      <span class="fill" />
+      <el-button
+        v-if="!readonly"
+        size="small"
+        text
+        :icon="Refresh"
+        :loading="busy"
+        title="重读 CATIA 里当前打开的所有 CATPart"
+        @click="readNow"
+      >
+        重读
+      </el-button>
+    </div>
 
-    <div v-if="parts.length === 1" class="part">
-      <div class="part-head">
-        <el-icon class="icon"><Document /></el-icon>
-        <span class="code mono">{{ codeOf(parts[0]) }}</span>
-        <span class="file mono hint">{{ parts[0].文件名 }}</span>
-        <span class="fill" />
-        <span class="hint count">{{ paramRows(parts[0]).length }} 个参数</span>
-      </div>
+    <!-- 每个零件：加粗文件名 + 参数横向铺开（不折叠、不显示路径/个数） -->
+    <section v-for="part in parts" :key="part.文件名" class="part">
+      <div class="part-head mono">{{ part.文件名 }}</div>
       <div class="rows">
-        <div v-for="[name, value] in paramRows(parts[0])" :key="name" class="row">
+        <div v-for="[name, value] in paramRows(part)" :key="name" class="cell">
           <span class="key">{{ name }}</span>
           <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
         </div>
       </div>
-      <div v-if="parts[0].路径" class="path hint mono" :title="parts[0].路径">
-        {{ parts[0].路径 }}
-      </div>
-    </div>
-
-    <el-collapse v-else-if="parts.length > 1" v-model="opened" class="collapse">
-      <el-collapse-item v-for="part in parts" :key="part.文件名" :name="part.文件名">
-        <template #title>
-          <span class="code mono">{{ codeOf(part) }}</span>
-          <span class="file mono hint">{{ part.文件名 }}</span>
-          <span class="hint count">{{ paramRows(part).length }} 个参数</span>
-        </template>
-        <div class="rows">
-          <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
-            <span class="key">{{ name }}</span>
-            <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
-          </div>
-        </div>
-        <div v-if="part.路径" class="path hint mono" :title="part.路径">{{ part.路径 }}</div>
-      </el-collapse-item>
-    </el-collapse>
+    </section>
   </div>
 </template>
 
@@ -195,11 +161,7 @@ async function readNow() {
 .kb {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 12px 10px;
-  background: var(--panel);
+  gap: 6px;
   min-width: 0;
 }
 
@@ -217,85 +179,50 @@ async function readNow() {
 .part {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 加粗文件名 —— 一个零件就一行，别的都不要 */
+.part-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 参数横向铺开：一格里「名字 + 值」，格子多就自动换行，省纵向空间 */
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 2px 14px;
+}
+
+.cell {
+  display: flex;
+  align-items: baseline;
   gap: 6px;
   min-width: 0;
 }
 
-.part-head :deep(.el-icon),
-.part-head .icon {
-  color: var(--accent);
-}
-
-.part-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.code {
-  font-size: 13px;
-  font-weight: 600;
+.cell .key {
   flex: none;
-}
-
-.file {
   font-size: 11px;
+  color: var(--hint-text);
+  max-width: 6.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
-.count {
-  font-size: 11px;
-  flex: none;
-}
-
-/* 参数竖排：名字一列、值一列，逐行对下来最省劲（校对用） */
-.rows {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px 14px;
-  align-items: baseline;
-}
-
-.row {
-  display: contents;
-}
-
-.row .key {
-  font-size: 11px;
-  color: var(--hint-text);
-  white-space: nowrap;
-}
-
-.row .val {
+.cell .val {
   font-size: 12px;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-bottom: 1px dashed var(--line);
-  padding-bottom: 2px;
-}
-
-.path {
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
-}
-
-.collapse :deep(.el-collapse-item__header) {
-  gap: 8px;
-  height: auto;
-  line-height: 1.6;
-  padding: 4px 0;
-}
-
-.collapse :deep(.el-collapse-item__content) {
-  padding-bottom: 6px;
 }
 </style>
