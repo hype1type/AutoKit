@@ -590,11 +590,10 @@ onMounted(() => {
 }
 
 .name {
-  /* 名称贴着件号排：给一个「内容宽度」而不是吃掉整行 —— 以前 flex:1 让它把
-     中间的空白全算进自己，看着像件号与名称之间空了一大块；窗口一窄又先被压没。 */
-  flex: 0 1 auto;
+  /* 名称占中间：件号在左、按钮在右，中间的余量都归名称（用户实测要求的排版）。
+     `min-width` 兜住下限，窗口很窄时靠整行换行（.added-row 是 flex-wrap）而不是被压没。 */
+  flex: 1 1 auto;
   min-width: 6em;
-  max-width: 46ch;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -1,14 +1,13 @@
 <!--
   「知识工程」块：读 CATIA 参数，**就地**显示在当前条目里。
 
-  为什么就地而不是新建条目：这个块是条目的一部分，读回来的是「这一条数据对应的零件
-  参数」，新建条目会把校对的对象拆散（用户实测反馈）。
+  排版约定（用户实测定下来的）：
+  * 单个零件：一块竖着排，参数一行一个「名字 + 值」（校对时逐行对最省劲）；
+  * 多个零件：每块竖排不变，块与块**横着排**，外层加横向滚动条；
+  * 每块右上角一个「已校对」勾选框，状态跟着数据存（换机器 / 重开也在）；
+  * 文件名加粗一行搞定，路径 / 参数个数不显示（占地方）。
 
-  参数**竖着排**（一行一个「名字 + 值」）：横向卡片看起来省地方，但校对时眼睛要来回
-  横跳；竖排像规格表，一行一行对下来最省劲。
-
-  一次可能读到多个 CATPart（CATIA 里同时开了好几个），所以一个块里按零件分段显示，
-  `el-collapse` 折叠：一个零件时直接平铺，多个时每个零件一段，默认全展开。
+  读取按钮在块里（不是「更多」菜单），读到的参数写回**当前条目**，不新建条目。
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
@@ -17,18 +16,19 @@ import { Refresh } from '@element-plus/icons-vue'
 import { kbRead } from '../../api/kb'
 import { toastError, toastOk } from '../../ui/feedback'
 
-/** 一个 CATPart 的参数（脚本原样返回的）。 */
+/** 一个 CATPart 的参数（脚本原样返回的 + 我们的「已校对」标记）。 */
 interface KbPart {
   文件名: string
   路径?: string
   参数: Record<string, string>
+  已校对?: boolean
 }
 
 /** 块的值：读取时间 + 零件数组。 */
 interface KbValue {
   读取时间?: string
   零件?: KbPart[]
-  /** 旧数据（第一版是「一条条目一个零件」）在这里兼容一下。 */
+  /** 第一版的老数据（一条条目一个零件）在这里兼容。 */
   文件名?: string
   路径?: string
   参数?: Record<string, string>
@@ -36,7 +36,7 @@ interface KbValue {
 
 const props = defineProps<{
   modelValue: unknown
-  /** 只读（查看视图）：不给「读取」按钮 */
+  /** 只读（查看视图）：不给「读取」按钮，勾选框也不能点 */
   readonly?: boolean
 }>()
 
@@ -68,7 +68,7 @@ const parts = computed<KbPart[]>(() => {
   return []
 })
 
-/** 一个零件的参数排成竖行；`零件编号` 提到最前（它是身份）。 */
+/** 参数排成竖行；`零件编号` 提到最前（它是身份）。 */
 function paramRows(part: KbPart): [string, string][] {
   const rows = Object.entries(part.参数 ?? {}).map(
     ([key, value]) => [key, String(value ?? '')] as [string, string]
@@ -78,6 +78,18 @@ function paramRows(part: KbPart): [string, string][] {
     return rank(a[0]) - rank(b[0])
   })
   return rows
+}
+
+/** 勾「已校对」：只改这一块，整份值回写（触发条目的「未保存」提示）。 */
+function toggleChecked(part: KbPart, checked: boolean) {
+  if (props.readonly) return
+  const next: KbValue = {
+    读取时间: data.value.读取时间,
+    零件: parts.value.map((item) =>
+      item.文件名 === part.文件名 ? { ...item, 已校对: checked } : { ...item }
+    )
+  }
+  emit('update:modelValue', next)
 }
 
 /** 读一次：写回**当前条目**的这个块。 */
@@ -95,14 +107,16 @@ async function readNow() {
       零件: snapshot.parts.map((part) => ({
         文件名: part.fileName,
         路径: part.fullPath ?? '',
-        参数: part.parameters
+        参数: part.parameters,
+        // 重新读就是新数据了：校对标记清掉，免得张冠李戴
+        已校对: false
       }))
     }
     emit('update:modelValue', next)
-    const parts = next.零件?.length ?? 0
+    const count = next.零件?.length ?? 0
     const skipped = snapshot.skipped.length
     toastOk(
-      `已读入 ${parts} 个 CATPart${skipped ? `（跳过 ${skipped} 个非 CATPart）` : ''} —— 记得保存`
+      `已读入 ${count} 个 CATPart${skipped ? `（跳过 ${skipped} 个非 CATPart）` : ''} —— 记得保存`
     )
   } catch (err) {
     toastError(err, '读取知识工程失败')
@@ -114,46 +128,48 @@ async function readNow() {
 
 <template>
   <div class="kb">
-    <!-- 空的时候才需要一句说明；有数据就不要占地方了 -->
-    <div v-if="parts.length === 0" class="head">
-      <span class="hint">还没有参数：点右边「读取」从 CATIA 当前打开的零件里读</span>
+    <div class="head">
+      <span v-if="parts.length === 0" class="hint">
+        还没有参数：点右边「读取」从 CATIA 当前打开的零件里读
+      </span>
       <span class="fill" />
       <el-button
         v-if="!readonly"
         size="small"
         :icon="Refresh"
         :loading="busy"
+        :text="parts.length > 0"
         title="读取 CATIA 里当前打开的所有 CATPart（先打开零件）"
         @click="readNow"
       >
-        读取知识工程
-      </el-button>
-    </div>
-    <div v-else class="head">
-      <span class="fill" />
-      <el-button
-        v-if="!readonly"
-        size="small"
-        text
-        :icon="Refresh"
-        :loading="busy"
-        title="重读 CATIA 里当前打开的所有 CATPart"
-        @click="readNow"
-      >
-        重读
+        {{ parts.length === 0 ? '读取知识工程' : '重读' }}
       </el-button>
     </div>
 
-    <!-- 每个零件：加粗文件名 + 参数横向铺开（不折叠、不显示路径/个数） -->
-    <section v-for="part in parts" :key="part.文件名" class="part">
-      <div class="part-head mono">{{ part.文件名 }}</div>
-      <div class="rows">
-        <div v-for="[name, value] in paramRows(part)" :key="name" class="cell">
-          <span class="key">{{ name }}</span>
-          <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
+    <!-- 单块：竖着排；多块：每块竖排、整排横向滚动 -->
+    <div class="parts" :class="{ multi: parts.length > 1 }">
+      <section v-for="part in parts" :key="part.文件名" class="part">
+        <header class="part-head">
+          <span class="name mono">{{ part.文件名 }}</span>
+          <span class="fill" />
+          <el-checkbox
+            :model-value="part.已校对 === true"
+            size="small"
+            :disabled="readonly"
+            title="校对完就勾上（状态会存进条目）"
+            @update:model-value="toggleChecked(part, Boolean($event))"
+          >
+            已校对
+          </el-checkbox>
+        </header>
+        <div class="rows">
+          <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
+            <span class="key">{{ name }}</span>
+            <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -176,48 +192,85 @@ async function readNow() {
   flex: 1;
 }
 
+.parts {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+/* 多个零件：一块块横着排，排不下就横向滚动（不折行，保持「一块一列」） */
+.parts.multi {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
 .part {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
-/* 加粗文件名 —— 一个零件就一行，别的都不要 */
+.parts.multi .part {
+  flex: 0 0 230px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+}
+
+.parts:not(.multi) .part {
+  flex: 1;
+}
+
 .part-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 加粗文件名；超长省略 */
+.part-head .name {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 参数横向铺开：一格里「名字 + 值」，格子多就自动换行，省纵向空间 */
-.rows {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 2px 14px;
-}
-
-.cell {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   min-width: 0;
 }
 
-.cell .key {
+.part-head :deep(.el-checkbox) {
   flex: none;
+  height: 20px;
+}
+
+.part-head :deep(.el-checkbox__label) {
+  font-size: 11px;
+  padding-left: 4px;
+}
+
+/* 参数竖排：名字一列、值一列，逐行对下来最省劲 */
+.rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 1px 12px;
+  align-items: baseline;
+}
+
+.row {
+  display: contents;
+}
+
+.row .key {
   font-size: 11px;
   color: var(--hint-text);
-  max-width: 6.5em;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cell .val {
+.row .val {
   font-size: 12px;
   color: var(--text);
   overflow: hidden;
