@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod image;
 pub mod image_history;
 pub mod kb;
+pub mod ui_extra;
 pub mod pages;
 pub mod maintenance;
 pub mod parser;
@@ -119,6 +120,8 @@ catalog::catalog_audit,
         kb::kb_status,
         kb::kb_set_python,
         kb::kb_read,
+        ui_extra::ui_extra_get,
+        ui_extra::ui_extra_set,
         pages::entry_widths,
         pages::remove_entry,
         pages::move_entry,

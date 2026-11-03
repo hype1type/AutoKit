@@ -12,6 +12,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import {
   CopyDocument,
   FolderOpened,
@@ -61,6 +62,47 @@ const rightCanvas = ref<InstanceType<typeof ImageCanvas> | null>(null)
 /** 待挂的文件（打开「导入图片」对话框用）。 */
 const pending = ref<{ slot: SlotInfo; source: string } | null>(null)
 
+/**
+ * 左栏（标准件）占的宽度比例。
+ *
+ * 为什么要存：<br>
+ * - 标准件图多是竖长条、技术条件/规格常是宽表格，不同编号两者的宽度需求差别很大；
+ * - 比例存在 `carre/data/ui_extra.json`（core 的 UiState 会丢未知字段）。
+ */
+const split = ref(0.5)
+const SPLIT_KEY = 'slotSplit'
+const dragging = ref(false)
+
+/** 读回上次的比例（没有就用 0.5）。 */
+async function loadSplit() {
+  try {
+    const saved = await uiExtraGet<number>(SPLIT_KEY)
+    if (typeof saved === 'number' && saved > 0.15 && saved < 0.85) split.value = saved
+  } catch {
+    /* 读不到就用默认值，不算错误 */
+  }
+}
+
+/** 拖分割条：按容器宽度算比例，夹在 0.2~0.8（两边都别窄到看不见）。 */
+function startSplitDrag(event: PointerEvent) {
+  const grid = (event.currentTarget as HTMLElement).parentElement
+  if (!grid) return
+  event.preventDefault()
+  dragging.value = true
+  const rect = grid.getBoundingClientRect()
+  const move = (moveEvent: PointerEvent) => {
+    const ratio = (moveEvent.clientX - rect.left) / rect.width
+    split.value = Math.min(0.8, Math.max(0.2, ratio))
+  }
+  const up = () => {
+    dragging.value = false
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    void uiExtraSet(SPLIT_KEY, Number(split.value.toFixed(3)))
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
 const SLOT_NAMES = ['标准件', '技术条件', '规格']
 /** 三个槽位的标记色：框、徽章、组标签都用它，一眼看出这块要挂哪。 */
 const SLOT_COLORS: Record<string, string> = {
@@ -457,7 +499,10 @@ useHotkeys(() => [
   { key: '0', handler: () => activeCanvas()?.fit() }
 ])
 
-onMounted(() => void reload())
+onMounted(() => {
+  void reload()
+  void loadSplit()
+})
 watch(
   () => props.code,
   async () => {
@@ -578,8 +623,13 @@ defineExpose({
     </div>
 
     <div class="grid">
-      <!-- 左栏：标准件 -->
-      <div class="cell" :class="{ active: activePane === 0 }" @click="setActive(0)">
+      <!-- 左栏：标准件（宽度按 split 比例，可拖动中间的分割条调） -->
+      <div
+        class="cell left"
+        :class="{ active: activePane === 0 }"
+        :style="{ flex: `0 0 ${(split * 100).toFixed(2)}%` }"
+        @click="setActive(0)"
+      >
         <div class="pane-head">
           <span class="bar" />
           <span class="label">标准件</span>
@@ -643,6 +693,15 @@ defineExpose({
           借用 {{ leftSlot.owner }} 的图
         </div>
       </div>
+
+      <!-- 中间分割条：拖动改左右比例（松手记进 ui_extra.json） -->
+      <div
+        class="v-split"
+        :class="{ dragging }"
+        title="拖动调整左右宽度（会记住）"
+        @pointerdown="startSplitDrag"
+        @dblclick="split = 0.5"
+      />
 
       <!-- 右栏：技术条件 ↔ 规格 切换 -->
       <div class="cell" :class="{ active: activePane === 1 }" @click="setActive(1)">
@@ -852,6 +911,26 @@ defineExpose({
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
+}
+
+/* 左栏宽度由 split 决定（内联 style），这里只保底 */
+.cell.left {
+  flex: 0 0 auto;
+}
+
+/* 竖向分割条：6px 宽的手感区，视觉上就是一条细线 */
+.v-split {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  background: var(--border);
+  position: relative;
+  z-index: 2;
+  transition: background-color 0.12s linear;
+}
+
+.v-split:hover,
+.v-split.dragging {
+  background: var(--accent);
 }
 
 .cell:last-child {

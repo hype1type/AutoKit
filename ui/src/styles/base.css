@@ -263,6 +263,8 @@ textarea,
   display: flex;
   align-items: center;
   gap: 6px;
+  /* 至少容得下一个 32px 的按钮 + 上下 padding，否则按钮会被外层的 overflow 裁掉半截 */
+  min-height: 44px;
   padding: 6px 10px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);

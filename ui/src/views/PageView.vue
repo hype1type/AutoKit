@@ -194,6 +194,29 @@ function toggleAutoWidth(value: boolean) {
  * 不再「停手 0.9 秒自动落盘」：现在有「查看 / 编辑」两态，自动落盘会让
  * 「放弃改动」根本点不上（点开时已经存进去了）。保存只走 Ctrl+S / 保存按钮。
  */
+/**
+ * 条目内容变了。
+ *
+ * 编辑态只标脏（等用户点保存）；**查看态**不会有别的编辑入口，走到这里的一定是
+ * 「快速标记」类改动（知识工程块的「已校对」），直接静默存掉，不打扰用户。
+ */
+async function onEntryChange() {
+  if (mode.value === 'edit') {
+    markDirty()
+    return
+  }
+  if (!draft.value) return
+  try {
+    await saveEntry(props.pageName, draft.value)
+    const list = payload.value?.page.条目 ?? []
+    const index = list.findIndex((item) => item.id === draft.value?.id)
+    if (index >= 0) list[index] = JSON.parse(JSON.stringify(draft.value)) as Entry
+    app.setStatus('已保存', 'ok')
+  } catch (err) {
+    toastError(err, '保存失败')
+  }
+}
+
 function markDirty() {
   dirty.value = true
 }
@@ -872,7 +895,7 @@ onMounted(async () => {
             :blocks="payload.blocks"
             :orphans="payload.orphans.filter((o) => o.entry === draft?.id)"
             :readonly="mode === 'view'"
-            @change="markDirty()"
+            @change="onEntryChange()"
           />
 
           <div v-if="canTable && showTable" class="table-wrap">

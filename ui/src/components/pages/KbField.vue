@@ -82,7 +82,6 @@ function paramRows(part: KbPart): [string, string][] {
 
 /** 勾「已校对」：只改这一块，整份值回写（触发条目的「未保存」提示）。 */
 function toggleChecked(part: KbPart, checked: boolean) {
-  if (props.readonly) return
   const next: KbValue = {
     读取时间: data.value.读取时间,
     零件: parts.value.map((item) =>
@@ -150,17 +149,16 @@ async function readNow() {
     <div class="parts" :class="{ multi: parts.length > 1 }">
       <section v-for="part in parts" :key="part.文件名" class="part">
         <header class="part-head">
-          <span class="name mono">{{ part.文件名 }}</span>
-          <span class="fill" />
           <el-checkbox
             :model-value="part.已校对 === true"
             size="small"
-            :disabled="readonly"
-            title="校对完就勾上（状态会存进条目）"
+            class="done"
+            title="校对完就勾上（状态直接存进条目，查看态也能勾）"
             @update:model-value="toggleChecked(part, Boolean($event))"
           >
             已校对
           </el-checkbox>
+          <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
         </header>
         <div class="rows">
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
@@ -224,11 +222,28 @@ async function readNow() {
   flex: 1;
 }
 
+/* 勾选框在文件名**上面**一行：不跟文件名抢横向空间，块可以更窄 */
 .part-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
   min-width: 0;
+}
+
+.part-head :deep(.el-checkbox) {
+  height: 18px;
+  margin-right: 0;
+}
+
+.part-head :deep(.el-checkbox__label) {
+  font-size: 11px;
+  padding-left: 4px;
+}
+
+/* 已校对之后文件名变淡：一眼能看出哪块还没对 */
+.part-head .name.done {
+  color: var(--hint-text);
 }
 
 /* 加粗文件名；超长省略 */
@@ -240,16 +255,6 @@ async function readNow() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.part-head :deep(.el-checkbox) {
-  flex: none;
-  height: 20px;
-}
-
-.part-head :deep(.el-checkbox__label) {
-  font-size: 11px;
-  padding-left: 4px;
 }
 
 /* 参数竖排：名字一列、值一列，逐行对下来最省劲 */
