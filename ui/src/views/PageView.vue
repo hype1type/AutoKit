@@ -35,7 +35,6 @@ import {
 import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
 import { copyText } from '../api/clipboard'
-import { kbRead } from '../api/kb'
 import { readTextFile } from '../api/system'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -54,8 +53,6 @@ const activeId = ref('')
 const draft = ref<Entry | null>(null)
 const dirty = ref(false)
 const loading = ref(false)
-/** 正在跑 Python 读知识工程（按钮转圈用）。 */
-const kbBusy = ref(false)
 const showTable = ref(true)
 /** 条目视图：查看（只读）/ 编辑。 */
 const mode = ref<'view' | 'edit'>('view')
@@ -329,76 +326,6 @@ async function doImportCsv() {
 }
 
 /**
- * 读取知识工程（CATIA）：跑一次 Python 脚本，把每个 CATPart 写成一**条条目**。
- *
- * 为什么写条目而不是弹窗：需求是「数据在界面上逐个显示，表现为条目」——
- * 一条 CATPart 一条，参数用「知识工程」块的卡片展示，跟着页面一起导出 / 搜索 / 备份。
- *
- * 同名的会**更新**（按块里记的文件名匹配），不会每读一次就堆一堆重复条目。
- */
-async function doReadKb() {
-  const kbBlock = payload.value?.blocks.find((block) => block.类型 === '知识工程')
-  if (!kbBlock) {
-    app.setStatus('这个页面的模板里没有「知识工程」块 —— 先在模板里加一个', 'error')
-    return
-  }
-  if (mode.value === 'edit' && dirty.value) {
-    app.setStatus('先把当前改动保存或放弃，再读取知识工程', 'error')
-    return
-  }
-  kbBusy.value = true
-  try {
-    const snapshot = await kbRead()
-    if (snapshot.parts.length === 0) {
-      app.setStatus('CATIA 里没有可读的 CATPart', 'error')
-      return
-    }
-    const stamp = new Date().toLocaleString('zh-CN', { hour12: false })
-    let created = 0
-    let updated = 0
-    // 现有条目按「块里记的文件名」建索引：据此决定新建还是更新
-    const byFile = new Map<string, Entry>()
-    for (const entry of payload.value?.page.条目 ?? []) {
-      const value = entry.块?.[kbBlock.键]
-      const name =
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? String((value as Record<string, unknown>).文件名 ?? '')
-          : ''
-      if (name) byFile.set(name, entry)
-    }
-    for (const part of snapshot.parts) {
-      const existing = byFile.get(part.fileName)
-      const entry: Entry = existing
-        ? (JSON.parse(JSON.stringify(existing)) as Entry)
-        : await newEntry()
-      const code = part.parameters['零件编号'] ?? ''
-      entry.标题 = code || part.fileName.replace(/\.catpart$/i, '') || '未命名零件'
-      if (!entry.块) entry.块 = {}
-      entry.块[kbBlock.键] = {
-        文件名: part.fileName,
-        路径: part.fullPath ?? '',
-        参数: part.parameters,
-        读取时间: stamp
-      }
-      await saveEntry(props.pageName, entry)
-      if (existing) updated += 1
-      else created += 1
-    }
-    await load()
-    const extra = [
-      snapshot.skipped.length ? `跳过 ${snapshot.skipped.length} 个非 CATPart` : '',
-      snapshot.warnings.length ? `${snapshot.warnings.length} 条警告` : ''
-    ]
-      .filter(Boolean)
-      .join('，')
-    toastOk(`读取完成：新增 ${created} 条、更新 ${updated} 条${extra ? `（${extra}）` : ''}`)
-  } catch (err) {
-    toastError(err, '读取知识工程失败')
-  } finally {
-    kbBusy.value = false
-  }
-}
-
 /** 表头文字 → 列键（导入对齐用）。 */
 function columnTitleMap(): Map<string, string> {
   const map = new Map<string, string>()
@@ -865,14 +792,6 @@ onMounted(async () => {
             <el-dropdown-item @click="doExport(false)">导出整页 JSON…</el-dropdown-item>
             <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
             <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
-            <el-dropdown-item
-              v-if="payload?.blocks.some((b) => b.类型 === '知识工程')"
-              divided
-              :loading="kbBusy"
-              @click="doReadKb"
-            >
-              读取知识工程（CATIA）…
-            </el-dropdown-item>
             <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
             <el-dropdown-item :disabled="!canTable" @click="doImportCsv">导入 CSV 到表格…</el-dropdown-item>
             <el-dropdown-item @click="doImport">导入整页为新页…</el-dropdown-item>
