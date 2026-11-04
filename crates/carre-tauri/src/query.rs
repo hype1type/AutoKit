@@ -50,9 +50,22 @@ impl Query {
             return true;
         }
         let hay = haystack.to_lowercase();
-        self.groups
-            .iter()
-            .any(|group| group.iter().all(|term| hay.contains(term.as_str())))
+        self.groups.iter().any(|group| {
+            let mut hit = true;
+            for term in group {
+                // 组内 `-词` = 排除（`^词` 在 parse 里编码成这样）
+                if let Some(bad) = term.strip_prefix('-') {
+                    if hay.contains(bad) {
+                        hit = false;
+                        break;
+                    }
+                } else if !hay.contains(term.as_str()) {
+                    hit = false;
+                    break;
+                }
+            }
+            hit
+        })
     }
 }
 
@@ -64,6 +77,11 @@ pub fn parse(input: &str) -> Query {
             .split_whitespace()
             .map(|term| term.to_lowercase())
             .filter(|term| !term.is_empty())
+            .map(|term| match term.strip_prefix('^') {
+                // `^词` = 排除；单独一个 `^` 当普通字符
+                Some(rest) if !rest.is_empty() => format!("-{rest}"),
+                _ => term,
+            })
             .collect();
         if !terms.is_empty() {
             groups.push(terms);
@@ -137,5 +155,30 @@ mod tests {
             query.group_terms(),
             vec!["q1 螺柱".to_string(), "q2".to_string()]
         );
+    }
+}
+
+#[cfg(test)]
+mod exclude_tests {
+    use super::*;
+
+    #[test]
+    fn caret_means_exclude() {
+        let query = parse("^锈 螺栓");
+        assert!(query.matches("六角螺栓"));
+        assert!(!query.matches("六角螺栓 防锈"));
+    }
+
+    #[test]
+    fn only_exclusion_means_without_it() {
+        let query = parse("^锈");
+        assert!(query.matches("六角螺栓"));
+        assert!(!query.matches("防锈螺栓"));
+    }
+
+    #[test]
+    fn core_only_gets_positive_terms() {
+        let query = parse("^锈 螺栓");
+        assert_eq!(query.group_terms(), vec!["螺栓".to_string()]);
     }
 }
