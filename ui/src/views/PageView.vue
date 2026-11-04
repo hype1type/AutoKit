@@ -1225,29 +1225,38 @@ onMounted(async () => {
         <div class="list scroll">
           <!-- 手动分组：组标题可折叠；条目拖到组上就归进去 -->
           <template v-for="bucket in groupedEntries" :key="bucket.name || '__none'">
+            <!-- 组标题：像文件树的目录行 —— 平铺、无圆角、左侧竖条标记 -->
             <div
-              v-if="bucket.name"
+              v-if="bucket.name || bucket.entries.length > 0"
               class="group-head"
+              :class="{ none: !bucket.name }"
+              :data-group="bucket.name"
               @dragover.prevent
               @drop.prevent="dropIntoGroup(bucket.name)"
             >
-              <span class="caret" @click="collapsedGroups[bucket.name] = !collapsedGroups[bucket.name]">
-                {{ collapsedGroups[bucket.name] ? '▸' : '▾' }}
-              </span>
-              <span class="group-name">{{ bucket.name }}</span>
-              <span class="hint">{{ bucket.entries.length }}</span>
+              <span
+                class="caret"
+                :class="{ open: !collapsedGroups[bucket.name] }"
+                @click.stop="collapsedGroups[bucket.name] = !collapsedGroups[bucket.name]"
+              />
+              <span class="group-name">{{ bucket.name || '未分组' }}</span>
+              <span class="count">{{ bucket.entries.length }}</span>
               <span class="fill" />
-              <el-button size="small" text @click.stop="renameGroup(bucket.name)">改名</el-button>
-              <el-button size="small" text type="danger" @click.stop="removeGroup(bucket.name)">
-                删组
-              </el-button>
+              <template v-if="bucket.name">
+                <button class="ghost" title="重命名组" @click.stop="renameGroup(bucket.name)">
+                  重命名
+                </button>
+                <button class="ghost danger" title="删除组（条目回到未分组）" @click.stop="removeGroup(bucket.name)">
+                  删除
+                </button>
+              </template>
             </div>
             <template v-if="!bucket.name || !collapsedGroups[bucket.name]">
               <div
                 v-for="entry in bucket.entries"
                 :key="entry.id"
                 class="entry"
-                :class="{
+                :class="{ grouped: !!bucket.name,
                   active: entry.id === activeId,
                   selected: selected.has(entry.id),
                   dragging: dragId === entry.id,
@@ -1801,65 +1810,126 @@ onMounted(async () => {
 .entry.drop-after {
   box-shadow: inset 0 -2px 0 0 var(--accent);
 }
+</style>
 
-.entry {
-  cursor: grab;
-}
-
-/* 分组标题美化（追加的第二块样式：只覆盖视觉，不动结构） */
+<style scoped>
+/* 分组标题：参考文件树（VS Code 资源管理器 / Windows 资源管理器）—— 平铺、无圆角、
+   左侧一条主色竖条标记组，hover 整行变色，操作用小号纯文字按钮、平时隐藏。
+   组内条目缩进 10px，层级一眼能看出来。 */
 .group-head {
-  margin: 8px 4px 2px;
-  padding: 3px 8px;
+  display: flex;
+  align-items: center;
   gap: 6px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  margin: 0;
+  padding: 5px 8px 5px 6px;
+  border: none;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  background: transparent;
   cursor: default;
-  transition: background-color 0.12s linear;
+  user-select: none;
+  transition: background-color 0.1s linear, border-color 0.1s linear;
 }
 
 .group-head:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-left-color: var(--accent);
 }
 
+/* 未分组：更淡，一条虚线分隔，视觉上退到后面 */
+.group-head.none {
+  border-top: 1px dashed var(--border);
+  color: var(--hint-text);
+}
+
+.group-head.none .group-name {
+  color: var(--hint-text);
+  font-weight: 500;
+}
+
+/* 折叠箭头：CSS 三角，展开时转 90° */
 .group-head .caret {
-  width: 10px;
-  font-size: 10px;
-  color: var(--accent);
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--muted);
   transition: transform 0.12s linear;
+}
+
+.group-head .caret::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 4px solid currentColor;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+
+.group-head .caret.open {
+  transform: rotate(90deg);
 }
 
 .group-head .group-name {
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent-deep, var(--accent));
+  color: var(--text);
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.group-head .hint {
-  font-size: 10px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-deep, var(--accent));
+/* 条目数：灰括号样式（跟文件树的「(12)」一样） */
+.group-head .count {
+  font-size: 11px;
+  color: var(--hint-text);
+  font-variant-numeric: tabular-nums;
 }
 
-/* 组内按钮平时藏着，hover 才露出来，标题行更干净 */
-.group-head :deep(.el-button) {
-  opacity: 0;
-  transition: opacity 0.12s linear;
-  height: 18px;
+.group-head .count::before {
+  content: '(';
+}
+
+.group-head .count::after {
+  content: ')';
+}
+
+.group-head .fill {
+  flex: 1;
+}
+
+/* 组操作：小号纯文字，平时隐藏 */
+.group-head .ghost {
+  flex: none;
+  border: none;
+  background: transparent;
   padding: 0 4px;
   font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s linear, color 0.1s linear;
 }
 
-.group-head:hover :deep(.el-button) {
+.group-head:hover .ghost {
   opacity: 1;
 }
 
-/* 未分组：淡一点、虚线感，和真正的组区分开 */
-.group-head.group-none,
-.group-head:first-child {
-  background: transparent;
+.group-head .ghost:hover {
+  color: var(--accent);
+}
+
+.group-head .ghost.danger:hover {
+  color: var(--danger, #d93b30);
+}
+
+/* 组内条目缩进，体现层级 */
+.entry.grouped {
+  padding-left: 20px;
 }
 </style>
