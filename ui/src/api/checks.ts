@@ -1,0 +1,52 @@
+/**
+ * 校核文件（按品种保存的标准尺寸表）与参数校核。
+ *
+ * 文件格式见仓库根的 `prompt.md`：`{ meta, columns[{key,label,kind,unit}], rows[...] }`，
+ * 存放 `carre/data/checks/<组键>.json`（同一组共用一份）。
+ */
+import { call } from './ipc'
+
+/** 列表里的一份校核文件。 */
+export interface CheckRow {
+  file: string
+  variety: string
+  group: string
+  partName: string
+  standard: string
+  columns: number
+  rows: number
+  ok: boolean
+  error: string
+}
+
+/** 单个参数的校核结论。 */
+export interface ParamVerdict {
+  name: string
+  status: 'ok' | 'bad' | 'unknown'
+  /** 期望值说明（`9.64~10` / `≤6.9`） */
+  expected: string
+  actual: string
+}
+
+export interface CheckResult {
+  found: boolean
+  /** 命中的规格行（`6` / `ST2.9`） */
+  row: string
+  standard: string
+  partName: string
+  verified: ParamVerdict[]
+  /** 校核表里没有的参数名 */
+  skipped: string[]
+}
+
+export const checkList = () => call<CheckRow[]>('check_list')
+
+/** 导入一份校核 JSON（按这个编号的组存，整组共用）。 */
+export const checkImport = (code: string, path: string) =>
+  call<CheckRow>('check_import', { code, path })
+
+export const checkDelete = (file: string) => call<void>('check_delete', { file })
+
+/** 拿一组参数去校核（参数名 → 实际值）。 */
+export const checkVerify = (code: string, params: Record<string, string>) =>
+  call<CheckResult>('check_verify', { code, params })

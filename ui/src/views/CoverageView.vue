@@ -25,6 +25,8 @@ import {
   mergeGroup,
   splitGroup
 } from '../api/catalogGroup'
+import { checkDelete, checkImport, checkList, type CheckRow } from '../api/checks'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { matchesQuery, parseQuery } from '../ui/query'
@@ -103,6 +105,55 @@ async function doExportMissing() {
     toastOk(`已导出 ${count} 条缺图清单：${path}`)
   } catch (err) {
     toastError(err, '导出缺图清单失败')
+  }
+}
+
+// ---- 校核文件（按品种存、同组共用） ----
+const checks = ref<CheckRow[]>([])
+const showChecks = ref(false)
+const checkCode = ref('')
+
+async function loadChecks() {
+  try {
+    checks.value = await checkList()
+  } catch (err) {
+    toastError(err, '读校核文件列表失败')
+  }
+}
+
+/** 导入：选一个 JSON（格式见 prompt.md），按输入编号的组存。 */
+async function doImportCheck() {
+  const code = checkCode.value.trim()
+  if (!code) {
+    app.setStatus('先填一个编号（决定这份校核文件归哪个组）', 'error')
+    return
+  }
+  try {
+    const picked = await openDialog({
+      multiple: false,
+      filters: [{ name: '校核 JSON', extensions: ['json'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    const row = await checkImport(code, picked)
+    await loadChecks()
+    toastOk(`已导入校核文件：${row.variety}（${row.columns} 列 / ${row.rows} 行）`)
+  } catch (err) {
+    toastError(err, '导入校核文件失败')
+  }
+}
+
+async function doDeleteCheck(row: CheckRow) {
+  const ok = await confirmAction(`删掉校核文件 ${row.file}？（不可恢复）`, {
+    title: '删除校核文件',
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    await checkDelete(row.file)
+    await loadChecks()
+    toastOk('已删除')
+  } catch (err) {
+    toastError(err, '删除失败')
   }
 }
 
@@ -220,6 +271,9 @@ onMounted(() => void reload())
         {{ Math.round((board?.ratio ?? 0) * 100) }}%
       </span>
       <el-button :icon="Upload" size="small" @click="doExportMissing">导出缺图清单</el-button>
+      <el-button size="small" @click="showChecks = true">
+        校核文件（{{ checks.length }}）
+      </el-button>
     </div>
 
     <div class="hint-line">{{ HINT }}</div>
@@ -311,6 +365,44 @@ onMounted(() => void reload())
       </div>
       <el-empty v-if="groups.length === 0" description="没有符合筛选的分组" :image-size="70" />
     </div>
+    <!-- 校核文件：按品种一份，同组共用（这个页面既管挂图进度也管校核资料） -->
+    <el-drawer v-model="showChecks" title="校核文件" size="620px">
+      <div class="checks">
+        <div class="check-head">
+          <el-input
+            v-model="checkCode"
+            size="small"
+            placeholder="编号（按它的组/品种存）"
+            class="mono"
+          />
+          <el-button size="small" type="primary" @click="doImportCheck">导入校核文件…</el-button>
+          <span class="fill" />
+          <span class="hint">同一组共用一份 · 存 carre/data/checks/</span>
+        </div>
+        <el-table :data="checks" size="small" height="calc(100vh - 220px)">
+          <el-table-column prop="variety" label="品种" width="90" />
+          <el-table-column prop="group" label="组" width="80" />
+          <el-table-column prop="partName" label="零件" min-width="120" show-overflow-tooltip />
+          <el-table-column prop="standard" label="标准" min-width="120" show-overflow-tooltip />
+          <el-table-column label="列/行" width="80">
+            <template #default="{ row }">{{ row.columns }} / {{ row.rows }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="row.ok ? 'success' : 'danger'" size="small">
+                {{ row.ok ? '可用' : '解析失败' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="" width="70">
+            <template #default="{ row }">
+              <el-button size="small" text type="danger" @click="doDeleteCheck(row)">删</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-if="checks.length === 0" description="还没有校核文件" :image-size="70" />
+      </div>
+    </el-drawer>
   </div>
 </template>
 

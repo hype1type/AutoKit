@@ -902,7 +902,7 @@ pub fn block_kinds() -> Vec<String> {
         .iter()
         .map(|k| k.to_string())
         .collect();
-    for extra in ["标准件", "知识工程"] {
+    for extra in ["标准件", "知识工程", "脚本", "复制"] {
         if !kinds.iter().any(|kind| kind == extra) {
             kinds.push(extra.to_string());
         }

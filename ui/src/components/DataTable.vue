@@ -226,6 +226,71 @@ function sync() {
  * 用事件委托读出来交给父组件 —— 插入行、删列这些操作改的是「这一条数据」，
  * 不该由表格组件自己动。
  */
+/**
+ * 点中一格时的「十字高亮」：把这一行、这一列整条淡淡标出来（像 Excel 的行列指示）。
+ *
+ * 为什么用内联样式而不是 class：虚拟表格只渲染可视区，滚动后 `<tr>` 会重建，
+ * 内联样式跟着 DOM 一起丢 —— 所以滚一次就重新刷一遍（`scroll` 上挂了个 rAF 节流的重刷）。
+ */
+let highlightRow = -1
+let highlightCol = ''
+
+/** 滚动后行是新建的：把高亮重新画一遍（一帧一次，别跟着每个 scroll 事件画）。 */
+let crosshairFrame = 0
+function onCrosshairScroll() {
+  if (crosshairFrame) return
+  crosshairFrame = requestAnimationFrame(() => {
+    crosshairFrame = 0
+    paintCrosshair()
+  })
+}
+
+function paintCrosshair() {
+  if (!host.value) return
+  const rowKey = highlightRow
+  for (const td of host.value.querySelectorAll<HTMLElement>('tbody td[data-col-key]')) {
+    const row = Number(td.parentElement?.getAttribute('data-row-key') ?? -1)
+    const col = td.getAttribute('data-col-key') ?? ''
+    const inRow = rowKey >= 0 && row === rowKey
+    const inCol = highlightCol !== '' && col === highlightCol
+    if (inRow && inCol) {
+      td.style.boxShadow = 'inset 0 0 0 1px var(--accent)'
+      td.style.background = 'var(--accent-soft)'
+    } else if (inRow || inCol) {
+      td.style.boxShadow = ''
+      td.style.background = 'var(--accent-soft)'
+    } else {
+      td.style.boxShadow = ''
+      td.style.background = ''
+    }
+  }
+  // 表头跟着列高亮一下，找列时方便
+  for (const th of host.value.querySelectorAll<HTMLElement>('thead th[data-col-key]')) {
+    const col = th.getAttribute('data-col-key') ?? ''
+    th.style.background = col !== '' && col === highlightCol ? 'var(--accent-soft)' : ''
+  }
+}
+
+function clearCrosshair() {
+  highlightRow = -1
+  highlightCol = ''
+  paintCrosshair()
+}
+
+function onCrosshairClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  const cell = target?.closest('td[data-col-key], th[data-col-key]')
+  if (!cell) {
+    clearCrosshair()
+    return
+  }
+  const col = cell.getAttribute('data-col-key') ?? ''
+  const row = cell.closest('tr')?.getAttribute('data-row-key')
+  highlightCol = col
+  highlightRow = row == null ? -1 : Number(row)
+  paintCrosshair()
+}
+
 function onContextMenu(event: MouseEvent) {
   // 只读也允许右键：至少要能「复制选中区域」（改数据那些项由父组件按模式隐藏）
   const target = event.target as HTMLElement | null
@@ -256,6 +321,8 @@ function onContextMenu(event: MouseEvent) {
 
 onMounted(() => {
   host.value?.addEventListener('contextmenu', onContextMenu)
+  host.value?.addEventListener('click', onCrosshairClick, true)
+  host.value?.addEventListener('scroll', onCrosshairScroll, true)
 
   ensureTable()
   // 第一帧之后如果行数据换了（父组件异步加载），再同步一次
@@ -264,6 +331,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (rowsFrame) cancelAnimationFrame(rowsFrame)
+  host.value?.removeEventListener('click', onCrosshairClick, true)
+  host.value?.removeEventListener('scroll', onCrosshairScroll, true)
   host.value?.removeEventListener('contextmenu', onContextMenu)
   table?.destroy()
   table = null

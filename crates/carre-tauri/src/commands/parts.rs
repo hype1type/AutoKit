@@ -89,16 +89,50 @@ pub fn thread_pitches(diameter: String) -> Vec<PitchOption> {
         .collect()
 }
 
+/// 螺钉类零件的直径写法纠正：`63` 其实是 `6.3`（少了小数点）。
+///
+/// 怎么判断「螺钉类」：core 的目录名里带 `螺钉` 就算（自攻螺钉 / 内六角花形自攻螺钉…）。
+/// 阈值取 20：真实螺钉公称直径都在 10 以下，出现 20 以上肯定是丢了小数点；
+/// 这样 `M8` / `M10` 不会被误伤成 `M01`。
+pub fn screw_diameter(noun: &str, diameter: &str) -> String {
+    if !noun.contains("螺钉") {
+        return diameter.to_string();
+    }
+    let Ok(value) = diameter.trim().parse::<f64>() else {
+        return diameter.to_string();
+    };
+    if value < 20.0 {
+        return diameter.to_string();
+    }
+    // 除以 10 再四舍五入取整（6.3 → 6；6.6 → 7）
+    let rounded = (value / 10.0).round();
+    format!("{rounded:.0}")
+}
+
 /// 螺纹件名：`件名 + -M + 直径 * 螺距`（core 的 `thread::part_name`）。
 #[tauri::command]
 pub fn thread_part_name(noun: String, diameter: String, pitch: String) -> String {
+    let diameter = screw_diameter(&noun, &diameter);
     carre_core::thread::part_name(&noun, &diameter, &pitch)
 }
 
 /// 公称直径的人读写法（`M05` / `M10`）。
 #[tauri::command]
-pub fn thread_diameter_label(diameter: String) -> String {
+pub fn thread_diameter_label(diameter: String, noun: Option<String>) -> String {
+    let diameter = match noun {
+        Some(noun) => screw_diameter(&noun, &diameter),
+        None => diameter,
+    };
     carre_core::thread::diameter_label(&diameter)
+}
+
+/// 直径档位里的「实际值」（螺钉 63 → 6；其它原样）。
+#[tauri::command]
+pub fn thread_diameter_fix(diameter: String, noun: Option<String>) -> String {
+    match noun {
+        Some(noun) => screw_diameter(&noun, &diameter),
+        None => diameter,
+    }
 }
 
 /// 直径档位是否存在（输入框里手填一个不存在的直径时要提示）。
@@ -134,5 +168,23 @@ mod tests {
     fn part_name_contains_the_diameter() {
         let name = thread_part_name("螺母".into(), "M5".into(), "0.8".into());
         assert!(name.contains("螺母"), "件名丢了：{name}");
+    }
+}
+
+#[cfg(test)]
+mod screw_tests {
+    use super::screw_diameter;
+
+    #[test]
+    fn screws_divide_by_ten_when_value_looks_like_missing_decimal() {
+        assert_eq!(screw_diameter("内六角花形自攻螺钉", "63"), "6");
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "66"), "7");
+    }
+
+    #[test]
+    fn normal_sizes_are_left_alone() {
+        assert_eq!(screw_diameter("内六角花形自攻螺钉", "6"), "6");
+        assert_eq!(screw_diameter("内六角花形自攻螺钉", "10"), "10");
+        assert_eq!(screw_diameter("六角螺母", "63"), "63");
     }
 }

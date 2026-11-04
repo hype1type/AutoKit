@@ -8,6 +8,7 @@ pub mod catalog_group;
 pub mod clipboard;
 pub mod image;
 pub mod image_history;
+pub mod checks;
 pub mod kb;
 pub mod ui_extra;
 pub mod pages;
@@ -98,6 +99,7 @@ catalog::catalog_audit,
         parts::thread_part_name,
         parts::thread_diameter_label,
         parts::thread_known,
+        parts::thread_diameter_fix,
         parser::marked_codes,
         parser::set_marked,
         parser::undo_marks,
@@ -120,8 +122,16 @@ catalog::catalog_audit,
         kb::kb_status,
         kb::kb_set_python,
         kb::kb_read,
+        kb::run_script,
+        checks::check_list,
+        checks::check_import,
+        checks::check_delete,
+        checks::check_verify,
         ui_extra::ui_extra_get,
         ui_extra::ui_extra_set,
+        ui_extra::script_dir_get,
+        ui_extra::script_dir_set,
+        ui_extra::script_list,
         pages::entry_widths,
         pages::remove_entry,
         pages::move_entry,

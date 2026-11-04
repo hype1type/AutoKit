@@ -32,6 +32,7 @@ import {
   type Template,
   type TemplateMeta
 } from '../api/pages'
+import { scriptList } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -271,6 +272,24 @@ const blockDialog = ref<{ open: boolean; index: number; form: BlockForm | null }
   index: -1,
   form: null
 })
+
+/** 脚本目录里的 .py（脚本块的脚本下拉框）。 */
+const scripts = ref<string[]>([])
+
+/** 可被「复制」「脚本」引用的其它块（排除正在编辑的这块）。 */
+const copyCandidates = computed(() =>
+  (draft.value?.块 ?? []).filter((block) => block.键 !== blockDialog.value.form?.键)
+)
+
+/** 写脚本块的第 n 个选项（顺序：脚本 / 参数块 / 写回块）。 */
+function setScriptOption(index: number, value: string) {
+  const form = blockDialog.value.form
+  if (!form) return
+  const next = [...(form.选项 ?? [])]
+  while (next.length <= index) next.push('')
+  next[index] = value
+  form.选项 = next
+}
 
 const alignOptions = ['居左', '居中', '居右']
 const sizeOptions = ['小', '正常', '大']
@@ -552,6 +571,7 @@ const columnRows = computed(() =>
 useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void save() }])
 
 onMounted(async () => {
+  scripts.value = await scriptList().catch(() => [])
   kinds.value = await blockKinds().catch(() => [
     '文字',
     '长文本',
@@ -916,6 +936,70 @@ onMounted(async () => {
         <el-form-item v-if="blockDialog.form.类型 === '下拉'" label="候选值">
           <el-input v-model="blockDialog.form.选项文本" placeholder="用「、」或逗号分隔" />
         </el-form-item>
+        <!-- 复制块：勾选要复制哪些块 -->
+        <el-form-item v-if="blockDialog.form.类型 === '复制'" label="复制哪些块">
+          <el-select
+            v-model="blockDialog.form.选项"
+            multiple
+            collapse-tags
+            placeholder="选要复制的块"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="other in copyCandidates"
+              :key="other.键"
+              :label="`${other.显示名}（${other.键}）`"
+              :value="other.键"
+            />
+          </el-select>
+        </el-form-item>
+        <!-- 脚本块：脚本 / 参数来源块 / 结果写回块 -->
+        <template v-if="blockDialog.form.类型 === '脚本'">
+          <el-form-item label="脚本">
+            <el-select
+              :model-value="blockDialog.form.选项[0] ?? ''"
+              filterable
+              allow-create
+              placeholder="脚本目录里的 .py"
+              style="width: 100%"
+              @update:model-value="setScriptOption(0, String($event ?? ''))"
+            >
+              <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="参数取哪个块">
+            <el-select
+              :model-value="blockDialog.form.选项[1] ?? ''"
+              clearable
+              placeholder="（不传参）"
+              style="width: 100%"
+              @update:model-value="setScriptOption(1, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="`${other.显示名}（${other.键}）`"
+                :value="other.键"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="结果写回哪个块">
+            <el-select
+              :model-value="blockDialog.form.选项[2] ?? ''"
+              clearable
+              placeholder="（只在本块显示）"
+              style="width: 100%"
+              @update:model-value="setScriptOption(2, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="`${other.显示名}（${other.键}）`"
+                :value="other.键"
+              />
+            </el-select>
+          </el-form-item>
+        </template>
         <el-form-item label="说明">
           <el-input v-model="blockDialog.form.说明" placeholder="输入框下面的灰色小字（可空）" />
         </el-form-item>

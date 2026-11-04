@@ -158,6 +158,18 @@ function selectEntry(id: string) {
   mode.value = 'view'
 }
 
+/**
+ * 编辑 → 查看：先把改动存掉。
+ *
+ * 用户拨到「查看」表达的是「我改完了，看看效果」，不该把改动留在草稿里丢掉；
+ * 这条 watch 兜住所有切法（顶部单选、快捷键、撤销后再切）。
+ */
+watch(mode, async (next, prev) => {
+  if (prev === 'edit' && next === 'view' && dirty.value) {
+    await commit(true)
+  }
+})
+
 /** 进编辑态。 */
 function startEdit() {
   if (!draft.value) return

@@ -1,0 +1,551 @@
+//! 校核文件：按「品种」保存的一张标准尺寸表（JSON），用来校核知识工程读回来的参数。
+//!
+//! 文件格式来自多模态 AI 识别标准件表格的 prompt（`prompt.md`）：
+//!
+//! ```json
+//! { "meta": { "standard", "part_name", "table_title", "default_unit", "notes" },
+//!   "columns": [ { "key": "d", "label": "螺纹规格", "kind": "key", "unit": "mm" } ],
+//!   "rows":    [ { "d": "6", "da": { "max": 10.0 }, "dk": { "min": 5.3, "max": 5.6 } } ] }
+//! ```
+//!
+//! 存放：`carre/data/checks/<组键>.json`（**同一组共用一份**，和挂图共用一套图的思路一致），
+//! 文件里再记一份 `品种代号`，方便列表显示。
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// 一张校核表。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CheckFile {
+    #[serde(default)]
+    pub meta: CheckMeta,
+    #[serde(default)]
+    pub columns: Vec<CheckColumn>,
+    #[serde(default)]
+    pub rows: Vec<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CheckMeta {
+    #[serde(default)]
+    pub standard: String,
+    #[serde(default)]
+    pub part_name: String,
+    #[serde(default)]
+    pub table_title: String,
+    #[serde(default)]
+    pub default_unit: String,
+    #[serde(default)]
+    pub notes: String,
+    /// 我们加的：这份表属于哪个品种（`Q320` 这种）。
+    #[serde(default, rename = "品种代号")]
+    pub variety: String,
+    /// 我们加的：属于哪个组（同一组共用一份）。
+    #[serde(default, rename = "组")]
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CheckColumn {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    /// `key` / `value` / `range` / `text`
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub unit: String,
+}
+
+/// 单参数的校核结论。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamVerdict {
+    pub name: String,
+    /// `ok` / `bad` / `unknown`
+    pub status: String,
+    /// 期望值说明（`8~10` / `≤3.5` / `5.3~5.6`）
+    pub expected: String,
+    pub actual: String,
+}
+
+/// 一次校核的整体结论。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    /// 有没有找到校核文件
+    pub found: bool,
+    /// 命中的规格行（找不到行时为空）
+    pub row: String,
+    pub standard: String,
+    pub part_name: String,
+    pub verified: Vec<ParamVerdict>,
+    /// 没参与校核的参数名（校核表里没有这一项）
+    pub skipped: Vec<String>,
+}
+
+/// `carre/data/checks/`
+pub fn checks_dir() -> PathBuf {
+    carre_core::paths::data_dir().join("checks")
+}
+
+fn safe_name(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .collect()
+}
+
+/// 一个编号对应的「品种代号」（去掉规格/性能/表面处理那几段）。
+pub fn variety_of(code: &str) -> String {
+    let code = carre_core::normalize_code(code);
+    // 目录里的品种编号最长 6 位（含变更代号），先按目录命中，再退回前 4 位
+    match carre_core::parser::extract_variety(
+        code.trim_start_matches(|ch: char| ch.is_ascii_alphabetic()),
+        None,
+    ) {
+        (Some(variety), _) if !variety.is_empty() => {
+            let feature: String = code
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphabetic())
+                .collect();
+            format!("{feature}{variety}")
+        }
+        _ => code.chars().take(4).collect(),
+    }
+}
+
+/// 组键（同一组共用一份校核文件）；拿不到就用品种代号。
+pub fn group_of(state: &crate::state::AppState, code: &str) -> String {
+    let catalog = state.catalog();
+    let key = catalog.group_key(&carre_core::normalize_code(code));
+    if key.trim().is_empty() {
+        variety_of(code)
+    } else {
+        key
+    }
+}
+
+fn file_for(state: &crate::state::AppState, code: &str) -> PathBuf {
+    checks_dir().join(format!("{}.json", safe_name(&group_of(state, code))))
+}
+
+/// 读一份校核文件（解析失败就返回错误文本，界面上直接显示）。
+fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("读不到 {}：{e}", path.display()))?;
+    // 记事本 / PowerShell 写出来的 JSON 常带 BOM，serde 会当成非法字符
+    let text = text.trim_start_matches('\u{feff}');
+    serde_json::from_str(text).map_err(|e| {
+        format!(
+            "{} 不是合法的校核 JSON：{e}\n（格式见 prompt.md：meta / columns / rows）",
+            path.display()
+        )
+    })
+}
+
+/// 某个编号该用的校核文件：先按组找，再按品种找。
+pub fn find_for(state: &crate::state::AppState, code: &str) -> Option<(PathBuf, CheckFile)> {
+    let group = file_for(state, code);
+    if group.is_file() {
+        if let Ok(file) = read_file(&group) {
+            return Some((group, file));
+        }
+    }
+    let variety = checks_dir().join(format!("{}.json", safe_name(&variety_of(code))));
+    if variety.is_file() {
+        if let Ok(file) = read_file(&variety) {
+            return Some((variety, file));
+        }
+    }
+    None
+}
+
+/// 列表里的一行。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckRow {
+    pub file: String,
+    pub variety: String,
+    pub group: String,
+    pub part_name: String,
+    pub standard: String,
+    pub columns: usize,
+    pub rows: usize,
+    pub ok: bool,
+    pub error: String,
+}
+
+/// 命令：列出所有校核文件。
+#[tauri::command]
+pub fn check_list() -> Vec<CheckRow> {
+    let dir = checks_dir();
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_string();
+        match read_file(&path) {
+            Ok(file) => out.push(CheckRow {
+                file: name,
+                variety: file.meta.variety.clone(),
+                group: file.meta.group.clone(),
+                part_name: file.meta.part_name.clone(),
+                standard: file.meta.standard.clone(),
+                columns: file.columns.len(),
+                rows: file.rows.len(),
+                ok: true,
+                error: String::new(),
+            }),
+            Err(err) => out.push(CheckRow {
+                file: name,
+                variety: String::new(),
+                group: String::new(),
+                part_name: String::new(),
+                standard: String::new(),
+                columns: 0,
+                rows: 0,
+                ok: false,
+                error: err,
+            }),
+        }
+    }
+    out.sort_by(|a, b| a.variety.cmp(&b.variety).then(a.file.cmp(&b.file)));
+    out
+}
+
+/// 命令：导入一份校核文件（按这个编号的**组**存，整组共用）。
+///
+/// 会先校验 JSON 结构（`columns` 里至少要有一个 `kind: key`），再补上 `品种代号` / `组`。
+#[tauri::command]
+pub fn check_import(
+    state: tauri::State<'_, crate::state::AppState>,
+    code: String,
+    path: String,
+) -> Result<CheckRow, String> {
+    let from = PathBuf::from(&path);
+    if !from.is_file() {
+        return Err(format!("文件不存在：{path}"));
+    }
+    let mut file = read_file(&from)?;
+    if file.columns.is_empty() {
+        return Err("这份 JSON 里没有 columns（列定义），不能当校核表用".to_string());
+    }
+    if !file.columns.iter().any(|column| column.kind == "key") {
+        return Err("columns 里没有 kind = \"key\" 的主键列（一般是螺纹规格 d）".to_string());
+    }
+    if file.rows.is_empty() {
+        return Err("这份 JSON 里没有 rows（数据行），不能当校核表用".to_string());
+    }
+    file.meta.variety = variety_of(&code);
+    file.meta.group = group_of(&state, &code);
+    let target = file_for(&state, &code);
+    std::fs::create_dir_all(checks_dir()).map_err(|e| format!("建目录失败：{e}"))?;
+    let text = serde_json::to_string_pretty(&file).map_err(|e| format!("序列化失败：{e}"))?;
+    std::fs::write(&target, text).map_err(|e| format!("写入失败：{e}"))?;
+    Ok(CheckRow {
+        file: target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_string(),
+        variety: file.meta.variety.clone(),
+        group: file.meta.group.clone(),
+        part_name: file.meta.part_name.clone(),
+        standard: file.meta.standard.clone(),
+        columns: file.columns.len(),
+        rows: file.rows.len(),
+        ok: true,
+        error: String::new(),
+    })
+}
+
+/// 命令：删掉一份校核文件。
+#[tauri::command]
+pub fn check_delete(file: String) -> Result<(), String> {
+    let path = checks_dir().join(safe_name(&file.replace(".json", "")) + ".json");
+    if !path.is_file() {
+        return Err(format!("没有这份校核文件：{file}"));
+    }
+    std::fs::remove_file(&path).map_err(|e| format!("删除失败：{e}"))
+}
+
+/// 从 `"5mm"` / `"5.3"` / `"ST2.9"` 里抠出数值。
+fn number_of(text: &str) -> Option<f64> {
+    let mut buf = String::new();
+    let mut started = false;
+    for ch in text.chars() {
+        if ch.is_ascii_digit() || ch == '.' || ch == '-' {
+            buf.push(ch);
+            started = true;
+        } else if started {
+            break;
+        }
+    }
+    buf.parse::<f64>().ok()
+}
+
+fn fmt(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// 一行里某一列的值说明（`8~10` / `≤3.5` / `5.3~5.6` / `10`）。
+fn describe(value: &Value) -> String {
+    if let Some(text) = value.as_str() {
+        return text.to_string();
+    }
+    if let Some(object) = value.as_object() {
+        let min = object.get("min").and_then(Value::as_f64);
+        let max = object.get("max").and_then(Value::as_f64);
+        let single = object.get("value").and_then(Value::as_f64);
+        let text = object.get("text").and_then(Value::as_str);
+        match (min, max, single, text) {
+            (Some(min), Some(max), _, _) => format!("{}~{}", fmt(min), fmt(max)),
+            (Some(min), None, _, _) => format!("≥{}", fmt(min)),
+            (None, Some(max), _, _) => format!("≤{}", fmt(max)),
+            (_, _, Some(value), _) => fmt(value),
+            (_, _, _, Some(text)) => text.to_string(),
+            _ => "—".to_string(),
+        }
+    } else if let Some(value) = value.as_f64() {
+        fmt(value)
+    } else {
+        "—".to_string()
+    }
+}
+
+/// 按校核表判一个参数：`ok` / `bad` / `unknown`（表里没有这一项）。
+fn verdict_of(column: &CheckColumn, cell: Option<&Value>, actual: Option<f64>, raw: &str) -> String {
+    let Some(cell) = cell else {
+        return "unknown".to_string();
+    };
+    match column.kind.as_str() {
+        "key" => "unknown".to_string(),
+        "text" => {
+            let expected = describe(cell);
+            if expected == raw.trim() {
+                "ok".to_string()
+            } else {
+                "bad".to_string()
+            }
+        }
+        "value" => {
+            let expected = cell
+                .as_object()
+                .and_then(|object| object.get("value"))
+                .and_then(Value::as_f64)
+                .or_else(|| cell.as_f64());
+            match (expected, actual) {
+                (Some(expected), Some(actual)) => {
+                    if (expected - actual).abs() <= 0.011 {
+                        "ok".to_string()
+                    } else {
+                        "bad".to_string()
+                    }
+                }
+                _ => "unknown".to_string(),
+            }
+        }
+        "range" => {
+            let object = cell.as_object();
+            let min = object.and_then(|object| object.get("min")).and_then(Value::as_f64);
+            let max = object.and_then(|object| object.get("max")).and_then(Value::as_f64);
+            let single = object
+                .and_then(|object| object.get("value"))
+                .and_then(Value::as_f64);
+            // 上下限按「容差 0.011」判：标准件表里的值是理论区间，实测值常有 0.01 级误差
+            let Some(actual) = actual.or(single).or(None) else {
+                // 值不是数值（比如材料）就没法比大小
+                return "unknown".to_string();
+            };
+            let ok_min = min.map(|min| actual >= min - 0.011).unwrap_or(true);
+            let ok_max = max.map(|max| actual <= max + 0.011).unwrap_or(true);
+            if let Some(single) = single {
+                if (single - actual).abs() > 0.011 {
+                    return "bad".to_string();
+                }
+            }
+            if ok_min && ok_max {
+                "ok".to_string()
+            } else {
+                "bad".to_string()
+            }
+        }
+        _ => "unknown".to_string(),
+    }
+}
+
+/// 命令：拿一组参数去校核（参数名 → 实际值字符串）。
+#[tauri::command]
+pub fn check_verify(
+    state: tauri::State<'_, crate::state::AppState>,
+    code: String,
+    params: BTreeMap<String, String>,
+) -> CheckResult {
+    let Some((_, file)) = find_for(&state, &code) else {
+        return CheckResult {
+            found: false,
+            row: String::new(),
+            standard: String::new(),
+            part_name: String::new(),
+            verified: Vec::new(),
+            skipped: params.keys().cloned().collect(),
+        };
+    };
+
+    let key_column = file
+        .columns
+        .iter()
+        .find(|column| column.kind == "key")
+        .cloned()
+        .unwrap_or_default();
+    // 实测值里挑一个当「规格」：D > d > da，比对主键列
+    let actual_key = ["D", "d", "da"]
+        .iter()
+        .find_map(|name| params.get(*name).cloned());
+    let matched = actual_key.as_deref().and_then(|text| {
+        let actual = number_of(text)?;
+        file.rows.iter().find(|row| {
+            row.get(&key_column.key)
+                .and_then(|cell| match cell {
+                    Value::String(text) => number_of(text),
+                    Value::Number(number) => number.as_f64(),
+                    _ => None,
+                })
+                .map(|value| (value - actual).abs() <= 0.011)
+                .unwrap_or(false)
+        })
+    });
+
+    let mut verified = Vec::new();
+    let mut skipped = Vec::new();
+    for (name, raw) in &params {
+        // 这几项是描述性的，不参与尺寸校核
+        if matches!(name.as_str(), "零件编号" | "产品描述" | "Material" | "材料") {
+            continue;
+        }
+        // 先按「非主键列」的 key 精确匹配（主键列 `d` 和参数 `D` 只差大小写，
+        // 先到先得会把 D 当成主键列，结果永远是 unknown），再退回表头文字。
+        let by_key = file
+            .columns
+            .iter()
+            .filter(|column| column.kind != "key")
+            .find(|column| column.key == *name || column.key.eq_ignore_ascii_case(name));
+        let by_label = file
+            .columns
+            .iter()
+            .filter(|column| column.kind != "key")
+            .find(|column| column.label == *name);
+        let Some(column) = by_key.or(by_label) else {
+            skipped.push(name.clone());
+            continue;
+        };
+        let Some(row) = matched else {
+            verified.push(ParamVerdict {
+                name: name.clone(),
+                status: "unknown".to_string(),
+                expected: "找不到对应规格行".to_string(),
+                actual: raw.clone(),
+            });
+            continue;
+        };
+        let cell = row.get(&column.key);
+        let status = verdict_of(column, cell, number_of(raw), raw);
+        verified.push(ParamVerdict {
+            name: name.clone(),
+            status,
+            expected: cell.map(describe).unwrap_or_else(|| "—".to_string()),
+            actual: raw.clone(),
+        });
+    }
+
+    CheckResult {
+        found: true,
+        row: matched
+            .and_then(|row| row.get(&key_column.key))
+            .map(describe)
+            .unwrap_or_default(),
+        standard: file.meta.standard.clone(),
+        part_name: file.meta.part_name.clone(),
+        verified,
+        skipped,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> CheckFile {
+        let text = r#"{
+          "meta": {"standard": "GB/T 5782-2016", "part_name": "六角头螺栓"},
+          "columns": [
+            {"key": "d", "label": "螺纹规格", "kind": "key", "unit": "mm"},
+            {"key": "D", "label": "D", "kind": "value", "unit": "mm"},
+            {"key": "da", "label": "da", "kind": "range", "unit": "mm"},
+            {"key": "s", "label": "s", "kind": "range", "unit": "mm"},
+            {"key": "材料", "label": "材料", "kind": "text", "unit": ""}
+          ],
+          "rows": [
+            {"d": "6", "D": {"value": 6.0}, "da": {"max": 6.9}, "s": {"min": 9.64, "max": 10.0}, "材料": {"text": "钢"}},
+            {"d": "8", "D": {"value": 8.0}, "da": {"max": 8.9}, "s": {"min": 12.57, "max": 13.0}, "材料": {"text": "钢"}}
+          ]
+        }"#;
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn column(file: &CheckFile, key: &str) -> CheckColumn {
+        file.columns.iter().find(|c| c.key == key).cloned().unwrap()
+    }
+
+    #[test]
+    fn extracts_numbers_from_parameter_strings() {
+        assert_eq!(number_of("5mm"), Some(5.0));
+        assert_eq!(number_of("11.8mm"), Some(11.8));
+        assert_eq!(number_of("ST2.9"), Some(2.9));
+        assert_eq!(number_of("钢"), None);
+    }
+
+    #[test]
+    fn value_kind_respects_tolerance() {
+        let file = sample();
+        let cell = serde_json::json!({"value": 6.0});
+        assert_eq!(verdict_of(&column(&file, "D"), Some(&cell), Some(6.0), "6mm"), "ok");
+        assert_eq!(verdict_of(&column(&file, "D"), Some(&cell), Some(6.4), "6.4mm"), "bad");
+    }
+
+    #[test]
+    fn range_kind_checks_both_bounds() {
+        let file = sample();
+        let cell = serde_json::json!({"min": 9.64, "max": 10.0});
+        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(9.8), "9.8"), "ok");
+        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(9.0), "9.0"), "bad");
+        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(10.5), "10.5"), "bad");
+    }
+
+    #[test]
+    fn text_kind_compares_strings() {
+        let file = sample();
+        let cell = serde_json::json!({"text": "钢"});
+        assert_eq!(verdict_of(&column(&file, "材料"), Some(&cell), None, "钢"), "ok");
+        assert_eq!(verdict_of(&column(&file, "材料"), Some(&cell), None, "铜"), "bad");
+    }
+
+    #[test]
+    fn variety_drops_spec_suffix() {
+        assert_eq!(variety_of("Q1201016TF61"), "Q120");
+        assert_eq!(variety_of("Q32005"), "Q320");
+    }
+}

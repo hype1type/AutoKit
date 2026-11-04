@@ -13,7 +13,9 @@ import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
+import CopyField from './CopyField.vue'
 import KbField from './KbField.vue'
+import ScriptField from './ScriptField.vue'
 import PartsField from './PartsField.vue'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
@@ -59,6 +61,11 @@ function listOf(key: string): string[] {
   if (Array.isArray(value)) return value.map((item) => String(item))
   if (value == null) return []
   return [String(value)]
+}
+
+/** 块键 → 显示名（复制块的提示里用）。 */
+function labelOf(key: string): string {
+  return props.blocks.find((block) => block.键 === key)?.显示名 || key
 }
 
 /** 取块的原值（对象也能拿到）——「知识工程」块是 `{文件名, 路径, 参数}` 这种对象。 */
@@ -188,6 +195,18 @@ watch(
               </div>
               <span v-if="listOf(block.键).length === 0" class="value">—</span>
             </div>
+            <CopyField
+              v-else-if="block.类型 === '复制'"
+              :keys="block.选项"
+              :value-of="textOf"
+              :label-of="labelOf"
+            />
+            <ScriptField
+              v-else-if="block.类型 === '脚本'"
+              :options="block.选项"
+              :value-of="textOf"
+              readonly
+            />
             <KbField
               v-else-if="block.类型 === '知识工程'"
               :model-value="blockOf(block.键)"
@@ -268,6 +287,19 @@ watch(
             <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
           </div>
 
+          <CopyField
+            v-else-if="block.类型 === '复制'"
+            :keys="block.选项"
+            :value-of="textOf"
+            :label-of="labelOf"
+          />
+          <ScriptField
+            v-else-if="block.类型 === '脚本'"
+            :options="block.选项"
+            :value-of="textOf"
+            @write="(key, text) => setText(key, text)"
+          />
+
           <!-- 知识工程：数据来自 Python 读取，条目里只展示（一张卡片） -->
           <KbField
             v-else-if="block.类型 === '知识工程'"
@@ -311,6 +343,8 @@ watch(
   flex-direction: column;
   gap: 12px;
   padding: 10px 12px;
+  /* 查看数据时要能挑着框选复制（只读态本来也没有输入框抢事件） */
+  user-select: text;
 }
 
 .group h4 {

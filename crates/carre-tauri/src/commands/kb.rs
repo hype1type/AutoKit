@@ -81,10 +81,9 @@ pub struct KbStatus {
 pub fn kb_status() -> KbStatus {
     let python = python_path();
     let python_path = PathBuf::from(&python);
-    let script = python_path
-        .parent()
-        .map(|dir| dir.join(SCRIPT_NAME))
-        .unwrap_or_else(|| PathBuf::from(SCRIPT_NAME));
+    // 脚本统一从「脚本目录」（设置里配）里找，解释器只是它的执行器
+    let script = PathBuf::from(crate::commands::ui_extra::script_dir()).join(SCRIPT_NAME);
+    let _ = &python_path;
     KbStatus {
         python_path: python,
         python_exists: python_path.is_file(),
@@ -187,10 +186,9 @@ pub fn read() -> Result<KbSnapshot, String> {
             "Python 解释器不存在：{python}\n到「设置 → 知识工程」里指定本机的 python.exe"
         ));
     }
-    let script = python_path
-        .parent()
-        .map(|dir| dir.join(SCRIPT_NAME))
-        .unwrap_or_else(|| PathBuf::from(SCRIPT_NAME));
+    // 脚本统一从「脚本目录」（设置里配）里找，解释器只是它的执行器
+    let script = PathBuf::from(crate::commands::ui_extra::script_dir()).join(SCRIPT_NAME);
+    let _ = &python_path;
     if !script.is_file() {
         return Err(format!(
             "脚本不存在：{}\n（脚本要和 python.exe 放同一个目录）",
@@ -303,4 +301,44 @@ mod tests {
         assert!(!envelope.ok);
         assert_eq!(envelope.error.unwrap().code, "COM_CONNECT_FAILED");
     }
+}
+
+/// 命令：用配置好的解释器跑「脚本目录」里的任意脚本，参数由界面给，stdout 原样返回。
+///
+/// 给模板块「脚本」用：脚本名 + 参数（一般是另一个块的值）都在模板里配。
+#[tauri::command]
+pub fn run_script(script: String, args: Vec<String>) -> Result<String, String> {
+    let python = python_path();
+    if !Path::new(&python).is_file() {
+        return Err(format!("Python 解释器不存在：{python}（到设置里指定）"));
+    }
+    let dir = crate::commands::ui_extra::script_dir();
+    let script_path = Path::new(&dir).join(&script);
+    if !script_path.is_file() {
+        return Err(format!("脚本不存在：{}", script_path.display()));
+    }
+    let mut command = Command::new(&python);
+    command.arg(&script_path).args(&args).current_dir(&dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
+        .output()
+        .map_err(|e| format!("起不了 Python 进程：{e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("脚本失败（退出码 {}）", output.status.code().unwrap_or(-1))
+        } else {
+            format!("脚本失败：{stderr}")
+        });
+    }
+    if stdout.is_empty() {
+        return Err("脚本没有输出任何内容".to_string());
+    }
+    Ok(stdout)
 }

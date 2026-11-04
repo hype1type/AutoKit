@@ -47,3 +47,7 @@ export interface KbSnapshot {
 
 /** 手动读一次（连的是**当前已打开**的 CATIA）。 */
 export const kbRead = () => call<KbSnapshot>('kb_read')
+
+/** 跑「脚本目录」里的任意脚本（模板块「脚本」用），返回 stdout。 */
+export const runScript = (script: string, args: string[]) =>
+  call<string>('run_script', { script, args })

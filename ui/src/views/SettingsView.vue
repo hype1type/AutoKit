@@ -27,6 +27,7 @@ import {
   type PathsView
 } from '../api/maintenance'
 import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
+import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
 import { copyText } from '../api/clipboard'
 import {
@@ -273,6 +274,42 @@ async function saveKbPython() {
   }
 }
 
+// ---- 脚本目录（所有 Python 脚本都从这里找） ----
+const scriptDir = ref('')
+
+async function loadScriptDir() {
+  try {
+    scriptDir.value = await scriptDirGet()
+  } catch (err) {
+    toastError(err, '读脚本目录失败')
+  }
+}
+
+async function pickScriptDir() {
+  try {
+    const picked = await openDialog({ directory: true, multiple: false })
+    if (!picked || Array.isArray(picked)) return
+    scriptDir.value = picked
+    await saveScriptDir()
+  } catch (err) {
+    toastError(err, '选目录失败')
+  }
+}
+
+async function saveScriptDir() {
+  kbBusy.value = true
+  try {
+    await scriptDirSet(scriptDir.value.trim())
+    await loadScriptDir()
+    await loadKb()
+    toastOk('已保存脚本目录')
+  } catch (err) {
+    toastError(err, '保存脚本目录失败')
+  } finally {
+    kbBusy.value = false
+  }
+}
+
 /** 试读一次：能连上 CATIA 就把读到的零件和参数个数报出来。 */
 async function testKbRead() {
   kbBusy.value = true
@@ -383,6 +420,14 @@ onMounted(async () => {
               <el-button :loading="kbBusy" @click="pickPython">浏览…</el-button>
               <el-button type="primary" :loading="kbBusy" @click="saveKbPython">保存</el-button>
               <el-button :loading="kbBusy" @click="testKbRead">试读一次</el-button>
+            </div>
+          </label>
+          <label class="field">
+            <span>脚本文件夹（所有 Python 脚本都从这里找，含知识工程脚本与「脚本块」）</span>
+            <div class="row">
+              <el-input v-model="scriptDir" placeholder="D:\CarRe\python-3.10.2" />
+              <el-button :loading="kbBusy" @click="pickScriptDir">选目录…</el-button>
+              <el-button type="primary" :loading="kbBusy" @click="saveScriptDir">保存</el-button>
             </div>
           </label>
           <div class="hint note">

@@ -48,6 +48,64 @@ pub fn ui_extra_set(key: String, value: Value) -> CmdResult<Value> {
     Ok(json!(value))
 }
 
+// ---------------------------------------------------------------------------
+// 脚本目录：所有「跑 Python」的地方（知识工程块、脚本块）都从这里找脚本
+// ---------------------------------------------------------------------------
+
+/// 脚本目录的默认值（就是现在放 `read_current_admin.py` 的那个目录）。
+pub fn default_script_dir() -> String {
+    r"D:\CarRe\python-3.10.2".to_string()
+}
+
+/// 脚本目录：`ui_extra.json` 里配了就用它，否则用默认。
+pub fn script_dir() -> String {
+    let saved = load().remove("scriptDir");
+    match saved.and_then(|value| value.as_str().map(|text| text.trim().to_string())) {
+        Some(text) if !text.is_empty() => text,
+        _ => default_script_dir(),
+    }
+}
+
+/// 命令：读脚本目录。
+#[tauri::command]
+pub fn script_dir_get() -> String {
+    script_dir()
+}
+
+/// 命令：设脚本目录（必须是个存在的目录）。
+#[tauri::command]
+pub fn script_dir_set(path: String) -> Result<String, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("脚本目录不能为空".to_string());
+    }
+    if !std::path::Path::new(path).is_dir() {
+        return Err(format!("找不到这个目录：{path}"));
+    }
+    let mut map = load();
+    map.insert("scriptDir".to_string(), json!(path));
+    store(&map)?;
+    Ok(path.to_string())
+}
+
+/// 命令：列脚本目录里的 `.py`（脚本块的下拉框用）。
+#[tauri::command]
+pub fn script_list() -> Vec<String> {
+    let dir = std::path::PathBuf::from(script_dir());
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("py") {
+                if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names.sort();
+    names
+}
 #[cfg(test)]
 mod tests {
     use super::*;

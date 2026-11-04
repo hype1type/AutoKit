@@ -2,7 +2,7 @@
  * 工具页注册表。
  *
  * 与旧 gpui 版侧栏一一对应：
- *  - 汽车标准件：标准件解析 / 编号查询 / 标准件目录 / 挂图进度
+ *  - 汽车标准件：标准件解析 / 编号查询 / 标准件目录 / 资料进度
  *  - 数据工具：数据模板 + 用户自建的「工具页」（扫 carre/data/pages/*.json 得到，
  *    加一页不用改代码 —— 这就是为什么工具页是运行时注册的 `pageTools`）
  *
@@ -61,8 +61,9 @@ const builtinTools: ToolDef[] = [
   },
   {
     id: 'coverage',
-    title: '挂图进度',
-    icon: '图',
+    // 这个页面现在不只挂图进度：还有「校核文件」的管理入口，所以叫资料进度
+    title: '资料进度',
+    icon: '料',
     group: GROUP_PARTS,
     component: defineAsyncComponent(() => import('./CoverageView.vue'))
   },

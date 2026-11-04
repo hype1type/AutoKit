@@ -10,9 +10,10 @@
   读取按钮在块里（不是「更多」菜单），读到的参数写回**当前条目**，不新建条目。
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { computed, ref, watch } from 'vue'
+import { Check, Delete, Refresh, Warning } from '@element-plus/icons-vue'
 
+import { checkVerify, type ParamVerdict } from '../../api/checks'
 import { kbRead } from '../../api/kb'
 import { toastError, toastOk } from '../../ui/feedback'
 
@@ -45,6 +46,12 @@ const emit = defineEmits<{
 }>()
 
 const busy = ref(false)
+/** 每个零件跑一次校核：文件名 → (参数名 → 结论)。零件内容变了一律重跑。 */
+const verdicts = ref<Record<string, Record<string, ParamVerdict>>>({})
+/** 每个零件的校核摘要（有没有找到校核文件 / 命中哪一行）。 */
+const checkInfo = ref<Record<string, string>>({})
+/** 正在算哪些零件（避免重复算）。 */
+const checking = ref<Record<string, boolean>>({})
 
 const data = computed<KbValue>(() => {
   const raw = props.modelValue
@@ -80,6 +87,35 @@ function paramRows(part: KbPart): [string, string][] {
   return rows
 }
 
+/**
+ * 跑校核：拿「零件编号」解析出品种代号，再按品种找校核文件，逐参数给出 ok/bad。
+ *
+ * 结果是「显示用」的，不写进条目：校核文件改了、CATIA 数据改了，重新进来就应该重算。
+ */
+async function runCheck(part: KbPart) {
+  const code = (part.参数?.['零件编号'] ?? '').trim()
+  if (!code || checking.value[part.文件名]) return
+  checking.value[part.文件名] = true
+  try {
+    const result = await checkVerify(code, part.参数 ?? {})
+    const map: Record<string, ParamVerdict> = {}
+    for (const item of result.verified) map[item.name] = item
+    verdicts.value = { ...verdicts.value, [part.文件名]: map }
+    checkInfo.value = {
+      ...checkInfo.value,
+      [part.文件名]: result.found
+        ? result.row
+          ? `校核 ${result.standard || '标准'} · 规格 ${result.row}`
+          : '校核表里找不到这个规格行'
+        : '没有这个品种的校核文件'
+    }
+  } catch {
+    // 校核失败不影响参数显示
+  } finally {
+    checking.value[part.文件名] = false
+  }
+}
+
 /** 勾「已校对」：只改这一块，整份值回写（触发条目的「未保存」提示）。 */
 function toggleChecked(part: KbPart, checked: boolean) {
   const next: KbValue = {
@@ -90,6 +126,27 @@ function toggleChecked(part: KbPart, checked: boolean) {
   }
   emit('update:modelValue', next)
 }
+
+/** 已校对几个（头部统计用）。 */
+const doneCount = computed(() => parts.value.filter((part) => part.已校对 === true).length)
+
+/** 删掉一个零件（只删这一块，不动整个条目）。 */
+function removePart(part: KbPart) {
+  const next: KbValue = {
+    读取时间: data.value.读取时间,
+    零件: parts.value.filter((item) => item.文件名 !== part.文件名).map((item) => ({ ...item }))
+  }
+  emit('update:modelValue', next)
+}
+
+/** 参数变多了/换了零件：按记录把校核重跑一遍。 */
+watch(
+  () => parts.value.map((part) => `${part.文件名}#${Object.keys(part.参数 ?? {}).length}`).join('|'),
+  () => {
+    for (const part of parts.value) void runCheck(part)
+  },
+  { immediate: true }
+)
 
 /** 读一次：写回**当前条目**的这个块。 */
 async function readNow() {
@@ -129,7 +186,11 @@ async function readNow() {
   <div class="kb">
     <div class="head">
       <span v-if="parts.length === 0" class="hint">
-        还没有参数：点右边「读取」从 CATIA 当前打开的零件里读
+        还没有参数：点「读取」从 CATIA 当前打开的零件里读
+      </span>
+      <!-- 统计：像标准件块的「已挂 N 个」一样，一眼看出读到几个、校对几个 -->
+      <span v-else class="hint count-text">
+        共 {{ parts.length }} 个零件 · 已校对 {{ doneCount }} 个
       </span>
       <span class="fill" />
       <el-button
@@ -149,21 +210,49 @@ async function readNow() {
     <div class="parts" :class="{ multi: parts.length > 1 }">
       <section v-for="part in parts" :key="part.文件名" class="part">
         <header class="part-head">
-          <el-checkbox
-            :model-value="part.已校对 === true"
-            size="small"
-            class="done"
-            title="校对完就勾上（状态直接存进条目，查看态也能勾）"
-            @update:model-value="toggleChecked(part, Boolean($event))"
-          >
-            已校对
-          </el-checkbox>
+          <div class="head-row">
+            <el-checkbox
+              :model-value="part.已校对 === true"
+              size="small"
+              class="done"
+              title="校对完就勾上（状态直接存进条目，查看态也能勾）"
+              @update:model-value="toggleChecked(part, Boolean($event))"
+            >
+              已校对
+            </el-checkbox>
+            <span class="fill" />
+            <el-button
+              v-if="!readonly"
+              size="small"
+              text
+              :icon="Delete"
+              title="从这条条目里去掉这个零件（不影响 CATIA 里的文件）"
+              @click="removePart(part)"
+            />
+          </div>
           <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
+          <span class="check-line hint">{{ checkInfo[part.文件名] || '校核中…' }}</span>
         </header>
         <div class="rows">
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
             <span class="key">{{ name }}</span>
             <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
+            <!-- 符合标准的那一项打绿勾、不符合打红叹号，一眼挑出来 -->
+            <el-icon
+              v-if="verdicts[part.文件名]?.[name]?.status === 'ok'"
+              class="mark ok"
+              :title="`符合：${verdicts[part.文件名][name].expected}`"
+            >
+              <Check />
+            </el-icon>
+            <el-icon
+              v-else-if="verdicts[part.文件名]?.[name]?.status === 'bad'"
+              class="mark bad"
+              :title="`不符合：标准 ${verdicts[part.文件名][name].expected}，实际 ${value}`"
+            >
+              <Warning />
+            </el-icon>
+            <span v-else class="mark" />
           </div>
         </div>
       </section>
@@ -222,13 +311,52 @@ async function readNow() {
   flex: 1;
 }
 
-/* 勾选框在文件名**上面**一行：不跟文件名抢横向空间，块可以更窄 */
+/* 勾选框在最上面一行（右边还能放删除按钮），文件名单独一行 */
 .part-head {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 0;
   min-width: 0;
+}
+
+.head-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.head-row .fill {
+  flex: 1;
+}
+
+.head-row :deep(.el-button) {
+  padding: 0 2px;
+  height: 18px;
+}
+
+.check-line {
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  font-size: 12px;
+}
+
+.mark.ok {
+  color: #2f9e6f;
+}
+
+.mark.bad {
+  color: var(--danger, #d93b30);
 }
 
 .part-head :deep(.el-checkbox) {
@@ -260,7 +388,8 @@ async function readNow() {
 /* 参数竖排：名字一列、值一列，逐行对下来最省劲 */
 .rows {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* 名字 | 值 | 勾/叹号 */
+  grid-template-columns: max-content 1fr 14px;
   gap: 1px 12px;
   align-items: baseline;
 }
