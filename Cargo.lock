@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "carre-core"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "calamine",
  "chrono",
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "carre-tauri"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "base64 0.22.1",
  "calamine",

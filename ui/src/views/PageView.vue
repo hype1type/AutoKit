@@ -1072,7 +1072,7 @@ onMounted(async () => {
         <div class="list-head">
           <span>条目 {{ entries.length }}</span>
           <span class="fill" />
-          <el-button size="small" text @click="addGroup">+ 组</el-button>
+          <el-button size="small" type="primary" plain @click="addGroup">分组</el-button>
           <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
         </div>
         <div class="list scroll">
