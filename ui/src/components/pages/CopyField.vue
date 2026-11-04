@@ -31,7 +31,8 @@ const text = computed(() =>
     .map((key) => {
       const value = props.valueOf(key).trim()
       if (!value) return ''
-      return `${props.labelOf(key)}：${value}`
+      // 只复制值，不带「块名：」前缀（用户要求）
+      return value
     })
     .filter(Boolean)
     .join('\n')
