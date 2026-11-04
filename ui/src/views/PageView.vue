@@ -737,7 +737,16 @@ async function removePage() {
 const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
-  menu.value = { entry, x: event.clientX, y: event.clientY }
+  // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉，
+  // 这里估算一个菜单高度（7 项 ≈ 260px），放不下就往上翻
+  const height = 270
+  const width = 200
+  const x = Math.min(event.clientX, window.innerWidth - width - 8)
+  const y =
+    event.clientY + height > window.innerHeight
+      ? Math.max(8, event.clientY - height)
+      : event.clientY
+  menu.value = { entry, x, y }
 }
 
 function closeMenu() {

@@ -17,6 +17,7 @@ import CopyField from './CopyField.vue'
 import KbField from './KbField.vue'
 import ScriptField from './ScriptField.vue'
 import PartsField from './PartsField.vue'
+import { scriptList } from '../../api/uiExtra'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -35,6 +36,12 @@ const emit = defineEmits<{ (e: 'change'): void }>()
 
 const app = useAppStore()
 const thumbs = ref<Record<string, string>>({})
+/** 脚本目录里的 .py（脚本块的脚本下拉框）。 */
+const scripts = ref<string[]>([])
+// 脚本块改成条目里配之后，脚本列表要在这里自己列一遍
+void scriptList()
+  .then((list) => (scripts.value = list))
+  .catch(() => (scripts.value = []))
 
 const groups = computed(() => {
   const map = new Map<string, BlockDef[]>()
@@ -203,7 +210,9 @@ watch(
             />
             <ScriptField
               v-else-if="block.类型 === '脚本'"
-              :options="block.选项"
+              :model-value="blockOf(block.键)"
+              :blocks="blocks"
+              :scripts="scripts"
               :value-of="textOf"
               readonly
             />
@@ -295,8 +304,11 @@ watch(
           />
           <ScriptField
             v-else-if="block.类型 === '脚本'"
-            :options="block.选项"
+            :model-value="blockOf(block.键)"
+            :blocks="blocks"
+            :scripts="scripts"
             :value-of="textOf"
+            @update:model-value="setBlock(block.键, $event)"
             @write="(key, text) => setText(key, text)"
           />
 
@@ -356,6 +368,30 @@ watch(
   padding-bottom: 4px;
 }
 
+/* 块之间一条淡淡的分隔线：一屏下来好几块，没线看着是糊在一起的一坨 */
+.fields > .field {
+  position: relative;
+}
+
+.fields > .field:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.fields > .field.wide:not(:first-child)::before {
+  /* 整栏块是横跨一行，竖线没意义 —— 改成上面一条横线 */
+  left: 0;
+  right: 0;
+  top: -5px;
+  bottom: auto;
+  width: auto;
+  height: 1px;
+}
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));

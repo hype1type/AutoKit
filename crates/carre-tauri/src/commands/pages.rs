@@ -457,7 +457,19 @@ pub fn delete_template(name: String) -> CmdResult<String> {
 /// 模板校验结果（保存前先看一眼）。
 #[tauri::command]
 pub fn validate_template(template: Template) -> Vec<ProblemDto> {
-    template.validate().iter().map(ProblemDto::from).collect()
+    // core 只认得它自带的块类型；「标准件 / 知识工程 / 脚本 / 复制 / 判断」是我们扩展的，
+    // core 会保险地报一句「类型不认识，会按文字显示」—— 这句在我们这儿是噪音，过滤掉。
+    let ours = ["标准件", "知识工程", "脚本", "复制", "判断"];
+    template
+        .validate()
+        .iter()
+        .filter(|problem| {
+            !ours
+                .iter()
+                .any(|kind| problem.text.contains(&format!("类型「{kind}」")))
+        })
+        .map(ProblemDto::from)
+        .collect()
 }
 
 /// 这个模板被哪些页面用着（删模板前的提醒）。
