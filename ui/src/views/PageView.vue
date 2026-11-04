@@ -1238,6 +1238,16 @@ onMounted(async () => {
           <li @click="menuAct('down')">下移</li>
           <li class="sep" />
           <li @click="menuAct('export')">导出这一条…</li>
+          <li class="sep group">加入分组</li>
+          <li v-if="entryGroups.length === 0" class="hint-item">
+            还没有组 —— 点侧栏「分组」先建一个
+          </li>
+          <li v-for="name in entryGroups" :key="name" @click="menuAct(`group:${name}`)">
+            归入「{{ name }}」
+          </li>
+          <li v-if="menu?.entry && entryAssign[menu.entry.id]" @click="menuAct('group:')">
+            移出分组
+          </li>
           <li class="sep" />
           <li class="danger" @click="menuAct('delete')">删除…</li>
         </ul>
