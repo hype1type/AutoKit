@@ -197,12 +197,16 @@ pub fn read() -> Result<KbSnapshot, String> {
     }
 
     let mut command = Command::new(&python);
-    command.arg(&script).current_dir(
-        script
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from(".")),
-    );
+    command
+        .arg(&script)
+        .current_dir(
+            script
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from(".")),
+        )
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1");
     // 别让一个黑框控制台闪出来（Windows 专用 flag）
     #[cfg(windows)]
     {
@@ -318,7 +322,14 @@ pub fn run_script(script: String, args: Vec<String>) -> Result<String, String> {
         return Err(format!("脚本不存在：{}", script_path.display()));
     }
     let mut command = Command::new(&python);
-    command.arg(&script_path).args(&args).current_dir(&dir);
+    command
+        .arg(&script_path)
+        .args(&args)
+        .current_dir(&dir)
+        // Windows 的 Python 默认按控制台代码页（GBK）输出，中文一接就乱码；
+        // 强制 UTF-8，后端按 UTF-8 解才不会花
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

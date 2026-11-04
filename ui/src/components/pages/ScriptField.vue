@@ -15,8 +15,14 @@ import { errorText } from '../../api/ipc'
 import { toastError, toastOk } from '../../ui/feedback'
 
 const props = defineProps<{
-  /** 块的配置（选项）：[脚本文件名, 参数来源块键, 结果写回块键] */
+  /** 模板里的默认配置：[脚本文件名, 参数来源块键, 结果写回块键] */
   options: string[]
+  /** 条目里的覆盖值（`{脚本}`）：条目里可以把脚本换掉 */
+  override?: unknown
+  /** 脚本目录里的 .py（给下拉框用） */
+  scripts?: string[]
+  /** 覆盖值变化时回写条目 */
+  onOverride?: (value: unknown) => void
   /** 取某个块当前值（参数 / 目标都用它） */
   valueOf: (key: string) => string
   readonly?: boolean
@@ -30,12 +36,25 @@ const emit = defineEmits<{
 const busy = ref(false)
 const result = ref('')
 
-const script = computed(() => props.options[0] ?? '')
+/** 实际用哪个脚本：条目里覆盖过就用条目的，否则用模板默认。 */
+const script = computed(() => {
+  const raw = props.override
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const picked = (raw as Record<string, unknown>).脚本
+    if (typeof picked === 'string' && picked.trim()) return picked.trim()
+  }
+  return props.options[0] ?? ''
+})
+
+/** 在条目里换脚本（只影响这一条）。 */
+function pickScript(name: string) {
+  props.onOverride?.({ 脚本: name })
+}
 const paramKey = computed(() => props.options[1] ?? '')
 const targetKey = computed(() => props.options[2] ?? '')
 
 async function run() {
-  if (props.readonly || busy.value) return
+  if (busy.value) return
   if (!script.value) {
     toastError(new Error('模板里还没选脚本'), '执行失败')
     return
@@ -63,7 +82,17 @@ async function run() {
 <template>
   <div class="script">
     <div class="head">
-      <span class="mono name">{{ script || '（模板里没选脚本）' }}</span>
+      <el-select
+        :model-value="script"
+        size="small"
+        filterable
+        allow-create
+        placeholder="脚本"
+        class="script-pick"
+        @update:model-value="pickScript(String($event ?? ''))"
+      >
+        <el-option v-for="name in scripts ?? []" :key="name" :label="name" :value="name" />
+      </el-select>
       <span v-if="paramKey" class="hint">参数 ← {{ paramKey }}</span>
       <span v-if="targetKey" class="hint">结果 → {{ targetKey }}</span>
       <span class="fill" />
@@ -95,6 +124,10 @@ async function run() {
   gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.script-pick {
+  width: 170px;
 }
 
 .name {

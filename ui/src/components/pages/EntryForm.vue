@@ -218,8 +218,11 @@ watch(
             <ScriptField
               v-else-if="block.类型 === '脚本'"
               :options="block.选项"
+              :override="blockOf(block.键)"
+              :scripts="scripts"
+              :on-override="(value: unknown) => setBlock(block.键, value)"
               :value-of="textOf"
-              readonly
+              @write="(key, text) => setText(key, text)"
             />
             <KbField
               v-else-if="block.类型 === '知识工程'"
@@ -320,6 +323,9 @@ watch(
           <ScriptField
             v-else-if="block.类型 === '脚本'"
             :options="block.选项"
+            :override="blockOf(block.键)"
+            :scripts="scripts"
+            :on-override="(value: unknown) => setBlock(block.键, value)"
             :value-of="textOf"
             @write="(key, text) => setText(key, text)"
           />

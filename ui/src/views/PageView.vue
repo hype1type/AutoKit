@@ -157,6 +157,16 @@ function onEntryDragStart(entry: Entry, event: DragEvent) {
   event.dataTransfer?.setData('text/plain', entry.id)
 }
 
+/** 右键「加入分组」：不用拖也能归类（拖动在某些环境下不灵）。 */
+async function assignGroup(entry: Entry, name: string) {
+  const assign = { ...entryAssign.value }
+  if (name) assign[entry.id] = name
+  else delete assign[entry.id]
+  entryAssign.value = assign
+  await saveGroups()
+  app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
+}
+
 /** 拖到某个组（空串 = 未分组）就归进去。 */
 async function dropIntoGroup(name: string) {
   const id = draggingEntry.value
@@ -955,7 +965,15 @@ function closeMenu() {
   menu.value = null
 }
 
-async function menuAct(kind: 'view' | 'edit' | 'up' | 'down' | 'save' | 'delete' | 'export') {
+async function menuAct(
+  kind: 'view' | 'edit' | 'up' | 'down' | 'save' | 'delete' | 'export' | string
+) {
+  if (kind.startsWith('group:')) {
+    const target = menu.value
+    menu.value = null
+    if (target) await assignGroup(target.entry, kind.slice(6))
+    return
+  }
   const target = menu.value
   menu.value = null
   if (!target) return
