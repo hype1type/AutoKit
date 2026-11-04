@@ -193,9 +193,18 @@ pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<Cata
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out: Vec<CatalogRow> = Vec::new();
     for terms in query.group_terms() {
-        for entry in catalog.search(&terms, limit) {
+        // core 的 `Catalog::search` 把标准号、备注、页次也算进匹配；
+        // 需求是「只搜产品名称和编号」，所以拿全量再按 code + name 过滤一遍。
+        for entry in catalog.search(&terms, None) {
             if out.len() >= cap {
                 return out;
+            }
+            let hay = format!("{} {}", entry.code.to_lowercase(), entry.name.to_lowercase());
+            let hit = terms
+                .split_whitespace()
+                .all(|term| hay.contains(&term.to_lowercase()));
+            if !hit {
+                continue;
             }
             if !seen.insert(entry.code.clone()) {
                 continue;
@@ -524,5 +533,26 @@ mod tests {
         let state = AppState::new();
         assert!(detail(&state, "QQQQQQQ").is_err());
         assert!(detail(&state, "  ").is_err());
+    }
+}
+
+#[cfg(test)]
+mod name_only_search_tests {
+    /// 只搜「编号 + 产品名称」：标准号 / 备注 / 页次 不该把条目带出来。
+    ///
+    /// 这里不建真目录，只钉住过滤判据本身（和 `search` 里那段同构）。
+    fn hit(code: &str, name: &str, terms: &str) -> bool {
+        let hay = format!("{} {}", code.to_lowercase(), name.to_lowercase());
+        terms
+            .split_whitespace()
+            .all(|term| hay.contains(&term.to_lowercase()))
+    }
+
+    #[test]
+    fn matches_code_or_name_only() {
+        assert!(hit("Q120", "双头螺柱 ba=1.25d", "螺柱"));
+        assert!(hit("Q120", "双头螺柱 ba=1.25d", "q120 螺柱"));
+        assert!(!hit("Q120", "双头螺柱 ba=1.25d", "GB/T 870"));
+        assert!(!hit("Q120", "双头螺柱 ba=1.25d", "两端粗牙"));
     }
 }
