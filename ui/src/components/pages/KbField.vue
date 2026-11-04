@@ -139,14 +139,23 @@ function removePart(part: KbPart) {
   emit('update:modelValue', next)
 }
 
-/** 参数变多了/换了零件：按记录把校核重跑一遍。 */
+/** 换了条目 / 重读了数据：清掉上一次的校核结论（等用户点「校核」再看）。 */
 watch(
   () => parts.value.map((part) => `${part.文件名}#${Object.keys(part.参数 ?? {}).length}`).join('|'),
   () => {
-    for (const part of parts.value) void runCheck(part)
+    verdicts.value = {}
+    checkInfo.value = {}
   },
   { immediate: true }
 )
+
+/** 有正在跑的校核（按钮转圈用）。 */
+const checkingAny = computed(() => Object.values(checking.value).some(Boolean))
+
+/** 手动校核：把每个零件都跑一遍。 */
+async function checkAll() {
+  for (const part of parts.value) await runCheck(part)
+}
 
 /** 读一次：写回**当前条目**的这个块。 */
 async function readNow() {
@@ -194,6 +203,15 @@ async function readNow() {
       </span>
       <span class="fill" />
       <el-button
+        v-if="parts.length > 0"
+        size="small"
+        :loading="checkingAny"
+        title="拿参数和这个品种的校核文件比对（绿色勾=符合，红色叹号=超差）"
+        @click="checkAll"
+      >
+        校核
+      </el-button>
+      <el-button
         v-if="!readonly"
         size="small"
         :icon="Refresh"
@@ -231,7 +249,7 @@ async function readNow() {
             />
           </div>
           <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
-          <span class="check-line hint">{{ checkInfo[part.文件名] || '校核中…' }}</span>
+          <span v-if="checkInfo[part.文件名]" class="check-line hint">{{ checkInfo[part.文件名] }}</span>
         </header>
         <div class="rows">
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">

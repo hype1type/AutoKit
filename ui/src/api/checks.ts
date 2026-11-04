@@ -50,3 +50,16 @@ export const checkDelete = (file: string) => call<void>('check_delete', { file }
 /** 拿一组参数去校核（参数名 → 实际值）。 */
 export const checkVerify = (code: string, params: Record<string, string>) =>
   call<CheckResult>('check_verify', { code, params })
+
+/** 资料进度里的一行：某个品种有没有校核文件。 */
+export interface CheckOverview {
+  variety: string
+  group: string
+  name: string
+  codes: number
+  hasFile: boolean
+  file: string
+}
+
+/** 按品种列出「有 / 缺校核文件」。 */
+export const checkOverview = () => call<CheckOverview[]>('check_overview')

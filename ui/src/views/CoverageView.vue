@@ -25,7 +25,14 @@ import {
   mergeGroup,
   splitGroup
 } from '../api/catalogGroup'
-import { checkDelete, checkImport, checkList, type CheckRow } from '../api/checks'
+import {
+  checkDelete,
+  checkImport,
+  checkList,
+  checkOverview,
+  type CheckOverview,
+  type CheckRow
+} from '../api/checks'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -121,6 +128,50 @@ async function loadChecks() {
   }
 }
 
+/** 按品种的总览（有/缺校核文件）。 */
+const overview = ref<CheckOverview[]>([])
+
+/** 只看缺校核文件的品种。 */
+const onlyMissing = ref(false)
+
+/** 抽屉里显示的行：缺的排前面，可只显示缺的。 */
+const shownOverview = computed(() =>
+  overview.value
+    .filter((row) => !onlyMissing.value || !row.hasFile)
+    .slice()
+    .sort((a, b) => Number(a.hasFile) - Number(b.hasFile) || a.variety.localeCompare(b.variety))
+)
+
+async function loadOverview() {
+  try {
+    overview.value = await checkOverview()
+  } catch (err) {
+    toastError(err, '读校核文件总览失败')
+  }
+}
+
+/** 一行的「导入 / 替换」：用这个品种的第一个编号当归属。 */
+async function importFor(row: CheckOverview) {
+  checkCode.value = row.variety
+  await doImportCheck()
+  await loadOverview()
+}
+
+async function deleteFor(row: CheckOverview) {
+  await doDeleteCheck({
+    file: row.file,
+    variety: row.variety,
+    group: row.group,
+    partName: row.name,
+    standard: '',
+    columns: 0,
+    rows: 0,
+    ok: true,
+    error: ''
+  })
+  await loadOverview()
+}
+
 /** 导入：选一个 JSON（格式见 prompt.md），按输入编号的组存。 */
 async function doImportCheck() {
   const code = checkCode.value.trim()
@@ -151,6 +202,7 @@ async function doDeleteCheck(row: CheckRow) {
   try {
     await checkDelete(row.file)
     await loadChecks()
+    await loadOverview()
     toastOk('已删除')
   } catch (err) {
     toastError(err, '删除失败')
@@ -231,7 +283,12 @@ const HINT = computed(() =>
     : '点编号打开目录看原图 · 打开「分组」可以勾选后并组 / 拆组'
 )
 
-onMounted(() => void reload())
+onMounted(() => {
+  void reload()
+  // 校核文件抽屉里的「按品种总览」：进页面就先算好，打开抽屉立刻有数
+  void loadChecks()
+  void loadOverview()
+})
 </script>
 
 <template>
@@ -366,7 +423,7 @@ onMounted(() => void reload())
       <el-empty v-if="groups.length === 0" description="没有符合筛选的分组" :image-size="70" />
     </div>
     <!-- 校核文件：按品种一份，同组共用（这个页面既管挂图进度也管校核资料） -->
-    <el-drawer v-model="showChecks" title="校核文件" size="620px">
+    <el-drawer v-model="showChecks" title="校核文件" size="680px" @open="loadOverview">
       <div class="checks">
         <div class="check-head">
           <el-input
@@ -379,28 +436,41 @@ onMounted(() => void reload())
           <span class="fill" />
           <span class="hint">同一组共用一份 · 存 carre/data/checks/</span>
         </div>
-        <el-table :data="checks" size="small" height="calc(100vh - 220px)">
+        <div class="check-filter">`r`n          <el-checkbox v-model="onlyMissing" size="small">只看缺的</el-checkbox>`r`n        </div>`r`n        <div class="hint check-summary">
+          共 {{ overview.length }} 个品种 · 已有校核文件 {{ overview.filter((r) => r.hasFile).length }} 个 ·
+          缺 {{ overview.filter((r) => !r.hasFile).length }} 个
+        </div>
+        <el-table :data="shownOverview" size="small" height="calc(100vh - 300px)">
           <el-table-column prop="variety" label="品种" width="90" />
-          <el-table-column prop="group" label="组" width="80" />
-          <el-table-column prop="partName" label="零件" min-width="120" show-overflow-tooltip />
-          <el-table-column prop="standard" label="标准" min-width="120" show-overflow-tooltip />
-          <el-table-column label="列/行" width="80">
-            <template #default="{ row }">{{ row.columns }} / {{ row.rows }}</template>
+          <el-table-column prop="group" label="组" width="70" />
+          <el-table-column prop="name" label="零件名" min-width="130" show-overflow-tooltip />
+          <el-table-column label="编号" width="60">
+            <template #default="{ row }">{{ row.codes }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="90">
+          <el-table-column label="校核文件" width="100">
             <template #default="{ row }">
-              <el-tag :type="row.ok ? 'success' : 'danger'" size="small">
-                {{ row.ok ? '可用' : '解析失败' }}
+              <el-tag :type="row.hasFile ? 'success' : 'info'" size="small" effect="plain">
+                {{ row.hasFile ? '已有' : '缺' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="" width="70">
+          <el-table-column label="操作" width="150">
             <template #default="{ row }">
-              <el-button size="small" text type="danger" @click="doDeleteCheck(row)">删</el-button>
+              <el-button size="small" text type="primary" @click="importFor(row)">
+                {{ row.hasFile ? '替换…' : '导入…' }}
+              </el-button>
+              <el-button
+                v-if="row.hasFile"
+                size="small"
+                text
+                type="danger"
+                @click="deleteFor(row)"
+              >
+                删除
+              </el-button>
             </template>
           </el-table-column>
-        </el-table>
-        <el-empty v-if="checks.length === 0" description="还没有校核文件" :image-size="70" />
+        </el-table>        <el-empty v-if="checks.length === 0" description="还没有校核文件" :image-size="70" />
       </div>
     </el-drawer>
   </div>

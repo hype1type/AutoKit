@@ -549,3 +549,61 @@ mod tests {
         assert_eq!(variety_of("Q32005"), "Q320");
     }
 }
+
+/// 资料进度里「校核文件总览」的一行：按**品种**聚合，标明有没有校核文件。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckOverview {
+    pub variety: String,
+    pub group: String,
+    /// 品种名（取该品种第一条目录条目的名称）
+    pub name: String,
+    /// 这个品种下有多少个目录编号
+    pub codes: usize,
+    pub has_file: bool,
+    /// 已有文件名（没有则空）
+    pub file: String,
+}
+
+/// 命令：按品种列出「有没有校核文件」，缺的可以在这里直接导入。
+#[tauri::command]
+pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<CheckOverview> {
+    let catalog = state.catalog();
+    let mut map: BTreeMap<(String, String), CheckOverview> = BTreeMap::new();
+    for entry in catalog.search("", None) {
+        let code = entry.code.clone();
+        let variety = variety_of(&code);
+        let group = group_of(state.inner(), &code);
+        let key = (group.clone(), variety.clone());
+        let row = map.entry(key).or_insert_with(|| CheckOverview {
+            variety: variety.clone(),
+            group: group.clone(),
+            name: entry.name.clone(),
+            codes: 0,
+            has_file: false,
+            file: String::new(),
+        });
+        row.codes += 1;
+    }
+    for row in map.values_mut() {
+        // 和 `find_for` 同一个口径：先看组文件，再看品种文件
+        let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
+        let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
+        if group_file.is_file() {
+            row.has_file = true;
+            row.file = group_file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+                .to_string();
+        } else if variety_file.is_file() {
+            row.has_file = true;
+            row.file = variety_file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+                .to_string();
+        }
+    }
+    map.into_values().collect()
+}
