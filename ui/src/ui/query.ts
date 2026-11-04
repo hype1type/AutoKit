@@ -27,10 +27,51 @@ export function parseQuery(input: string): string[][] {
 
 /** 一段文本是否命中：任意一组里的词全都出现。 */
 export function matchesQuery(text: string, groups: string[][]): boolean {
+  if (regexMode) return matchesRegex(text, groups.flat().join(' '))
   if (groups.length === 0) return true
   const hay = text.toLowerCase()
   return groups.some((group) => group.every((term) => hay.includes(term)))
 }
 
-/** 搜索框提示里统一用这一句。 */
+/** 搜索框提示里统一用这一句（按当前模式切换说法）。 */
+export function searchHint(): string {
+  return regexMode ? '正则表达式（忽略大小写）' : '空格=且，中文逗号=或'
+}
+
+/** 兼容老的常量引用。 */
 export const SEARCH_HINT = '空格=且，中文逗号=或'
+
+// ---------------------------------------------------------------------------
+// 正则开关（设置里勾「搜索按正则解析」）
+// ---------------------------------------------------------------------------
+//
+// 不开时规则照旧（空格=且、中文逗号=或）；开了就整串当一个 JavaScript 正则，
+// **忽略大小写**地匹配。写成模块级开关而不是参数：用它的地方有七八处，
+// 逐个传参改动面太大。
+
+let regexMode = false
+
+/** 设置里开关变化时调它。 */
+export function setRegexSearch(on: boolean) {
+  regexMode = on
+}
+
+/** 现在是不是正则模式（界面上显示提示用）。 */
+export function isRegexSearch(): boolean {
+  return regexMode
+}
+
+/** 用户写错正则（比如 `[` 没闭合）时按「不命中」处理，别把页面炸了。 */
+function regexMatches(text: string, pattern: string): boolean {
+  try {
+    return new RegExp(pattern, 'i').test(text)
+  } catch {
+    return false
+  }
+}
+
+/** 正则模式下的匹配：整串一个正则。 */
+export function matchesRegex(text: string, pattern: string): boolean {
+  if (!pattern.trim()) return true
+  return regexMatches(text, pattern.trim())
+}

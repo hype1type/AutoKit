@@ -27,7 +27,8 @@ import {
   type PathsView
 } from '../api/maintenance'
 import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
-import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
+import { scriptDirGet, scriptDirSet, uiExtraGet, uiExtraSet } from '../api/uiExtra'
+import { setRegexSearch } from '../ui/query'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
 import { copyText } from '../api/clipboard'
 import {
@@ -276,6 +277,28 @@ async function saveKbPython() {
 
 // ---- 脚本目录（所有 Python 脚本都从这里找） ----
 const scriptDir = ref('')
+/** 搜索按正则解析（存 ui_extra 的 searchRegex）。 */
+const regexSearch = ref(false)
+
+async function loadRegexSearch() {
+  try {
+    regexSearch.value = (await uiExtraGet<boolean>('searchRegex')) === true
+    setRegexSearch(regexSearch.value)
+  } catch {
+    regexSearch.value = false
+  }
+}
+
+async function toggleRegexSearch(on: boolean) {
+  regexSearch.value = on
+  setRegexSearch(on)
+  try {
+    await uiExtraSet('searchRegex', on)
+    toastOk(on ? '搜索改为正则表达式' : '搜索恢复为「空格=且、逗号=或」')
+  } catch (err) {
+    toastError(err, '保存失败')
+  }
+}
 
 async function loadScriptDir() {
   try {
@@ -331,6 +354,8 @@ onMounted(async () => {
   await reloadBackups()
   await reloadTrash()
   await loadKb()
+  await loadScriptDir()
+  await loadRegexSearch()
 })
 </script>
 
@@ -396,6 +421,11 @@ onMounted(async () => {
               @change="app.toggleTopmost()"
             />
 
+            <el-switch
+              :model-value="regexSearch"
+              active-text="搜索按正则解析"
+              @change="toggleRegexSearch(Boolean($event))"
+            />
             <el-switch
               :model-value="ui.clipboardWatch"
               active-text="监听剪贴板里的编号"

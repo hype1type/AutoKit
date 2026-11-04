@@ -12,6 +12,8 @@ import { defineStore } from 'pinia'
 
 import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
 import { saveUi, setTopmost, uiState } from '../api/settings'
+import { uiExtraGet } from '../api/uiExtra'
+import { setRegexSearch } from '../ui/query'
 import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
 import { findTool, setPageTools } from '../views/registry'
@@ -63,6 +65,10 @@ export const useAppStore = defineStore('app', {
         const pong = await ping()
         this.info = await appInfo()
         this.ready = pong === 'pong'
+        // 搜索正则开关是界面偏好，启动就读一次，免得进设置页才生效
+        void uiExtraGet<boolean>('searchRegex')
+          .then((on) => setRegexSearch(on === true))
+          .catch(() => undefined)
         // 界面状态来自 core（config.json 的 ui 段）
         const ui = await uiState()
         // 数据页是扫目录得到的：必须先注册，否则「上次停在某个数据页」会认不出来
