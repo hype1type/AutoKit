@@ -33,7 +33,14 @@ impl Query {
     pub fn group_terms(&self) -> Vec<String> {
         self.groups
             .iter()
-            .map(|group| group.join(" "))
+            .map(|group| {
+                group
+                    .iter()
+                    .filter(|term| !term.starts_with('-'))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .collect()
     }
 
