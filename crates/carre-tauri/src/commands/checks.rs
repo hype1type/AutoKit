@@ -146,18 +146,27 @@ fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
     })
 }
 
-/// 某个编号该用的校核文件：先按组找，再按品种找。
+/// 某个编号该用的校核文件：**多试几个落点**。
+///
+/// 同一个品种里，完整编号和品种代号的 `group_key` 可能不一样（实测 `Q32005 → P0`、
+/// `Q320 → P243`），只认「这个编号的组」会明明有文件也说没有。顺序：
+/// ① 这个编号的组 → ② 品种代号所在的组 → ③ 直接按品种代号命名。
 pub fn find_for(state: &crate::state::AppState, code: &str) -> Option<(PathBuf, CheckFile)> {
-    let group = file_for(state, code);
-    if group.is_file() {
-        if let Ok(file) = read_file(&group) {
-            return Some((group, file));
-        }
+    let variety = variety_of(code);
+    let mut candidates: Vec<PathBuf> = vec![file_for(state, code)];
+    let by_variety_group = file_for(state, &variety);
+    if !candidates.contains(&by_variety_group) {
+        candidates.push(by_variety_group);
     }
-    let variety = checks_dir().join(format!("{}.json", safe_name(&variety_of(code))));
-    if variety.is_file() {
-        if let Ok(file) = read_file(&variety) {
-            return Some((variety, file));
+    let by_variety = checks_dir().join(format!("{}.json", safe_name(&variety)));
+    if !candidates.contains(&by_variety) {
+        candidates.push(by_variety);
+    }
+    for path in candidates {
+        if path.is_file() {
+            if let Ok(file) = read_file(&path) {
+                return Some((path, file));
+            }
         }
     }
     None
@@ -250,7 +259,8 @@ pub fn check_import(
     }
     file.meta.variety = variety_of(&code);
     file.meta.group = group_of(&state, &code);
-    let target = file_for(&state, &code);
+    // 按**品种代号**落盘：同品种的所有编号（Q32005/Q32008/Q32010…）都能找到同一份
+    let target = checks_dir().join(format!("{}.json", safe_name(&file.meta.variety)));
     std::fs::create_dir_all(checks_dir()).map_err(|e| format!("建目录失败：{e}"))?;
     let text = serde_json::to_string_pretty(&file).map_err(|e| format!("序列化失败：{e}"))?;
     std::fs::write(&target, text).map_err(|e| format!("写入失败：{e}"))?;
@@ -587,18 +597,13 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
     }
     for row in map.values_mut() {
         // 和 `find_for` 同一个口径：先看组文件，再看品种文件
-        let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
+        // 和 `find_for` 同一个口径：品种文件 → 组文件（哪个在就算有）
         let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
-        if group_file.is_file() {
+        let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
+        let hit = [variety_file, group_file].into_iter().find(|path| path.is_file());
+        if let Some(path) = hit {
             row.has_file = true;
-            row.file = group_file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("")
-                .to_string();
-        } else if variety_file.is_file() {
-            row.has_file = true;
-            row.file = variety_file
+            row.file = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("")
@@ -606,4 +611,17 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
         }
     }
     map.into_values().collect()
+}
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn candidate_names_are_derived_from_variety() {
+        // `Q32005` 的品种代号是 `Q320`：用它当文件名，同品种的编号就能共用一份
+        assert_eq!(variety_of("Q32005"), "Q320");
+        assert_eq!(safe_name(&variety_of("Q32005")), "Q320");
+        // 文件名带下划线/横线的也能安全落盘
+        assert_eq!(safe_name("Q320/05"), "Q320_05");
+    }
 }
