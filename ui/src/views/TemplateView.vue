@@ -281,8 +281,8 @@ const copyCandidates = computed(() =>
   (draft.value?.块 ?? []).filter((block) => block.键 !== blockDialog.value.form?.键)
 )
 
-/** 写脚本块的第 n 个选项（顺序：脚本 / 参数块 / 写回块）。 */
-function setScriptOption(index: number, value: string) {
+/** 写块的第 n 个选项（判断块 = [块A, 块B]；脚本块 = [脚本, 参数块, 写回块]）。 */
+function setOption(index: number, value: string) {
   const form = blockDialog.value.form
   if (!form) return
   const next = [...(form.选项 ?? [])]
@@ -940,6 +940,38 @@ onMounted(async () => {
         <el-form-item v-if="blockDialog.form.类型 === '下拉'" label="候选值">
           <el-input v-model="blockDialog.form.选项文本" placeholder="用「、」或逗号分隔" />
         </el-form-item>
+        <!-- 判断块：选两个块比较内容是否相同 -->
+        <el-form-item v-if="blockDialog.form.类型 === '判断'" label="比较哪两个块">
+          <div class="judge-pick">
+            <el-select
+              :model-value="blockDialog.form.选项[0] ?? ''"
+              size="small"
+              placeholder="块 A"
+              @update:model-value="setOption(0, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="other.显示名"
+                :value="other.键"
+              />
+            </el-select>
+            <span class="hint">vs</span>
+            <el-select
+              :model-value="blockDialog.form.选项[1] ?? ''"
+              size="small"
+              placeholder="块 B"
+              @update:model-value="setOption(1, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="other.显示名"
+                :value="other.键"
+              />
+            </el-select>
+          </div>
+        </el-form-item>
         <!-- 复制块：勾选要复制哪些块 -->
         <el-form-item v-if="blockDialog.form.类型 === '复制'" label="复制哪些块">
           <el-select
@@ -966,7 +998,7 @@ onMounted(async () => {
               allow-create
               placeholder="脚本目录里的 .py"
               style="width: 100%"
-              @update:model-value="setScriptOption(0, String($event ?? ''))"
+              @update:model-value="setOption(0, String($event ?? ''))"
             >
               <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
             </el-select>
@@ -977,7 +1009,7 @@ onMounted(async () => {
               clearable
               placeholder="（不传参）"
               style="width: 100%"
-              @update:model-value="setScriptOption(1, String($event ?? ''))"
+              @update:model-value="setOption(1, String($event ?? ''))"
             >
               <el-option
                 v-for="other in copyCandidates"
@@ -993,7 +1025,7 @@ onMounted(async () => {
               clearable
               placeholder="（只在本块显示）"
               style="width: 100%"
-              @update:model-value="setScriptOption(2, String($event ?? ''))"
+              @update:model-value="setOption(2, String($event ?? ''))"
             >
               <el-option
                 v-for="other in copyCandidates"
@@ -1078,6 +1110,18 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* 判断块：两个块下拉并排 */
+.judge-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.judge-pick :deep(.el-select) {
+  flex: 1;
+}
+
 .body {
   flex: 1;
   display: flex;

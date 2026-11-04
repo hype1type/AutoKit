@@ -14,6 +14,7 @@ import { Plus } from '@element-plus/icons-vue'
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
 import CopyField from './CopyField.vue'
+import JudgeField from './JudgeField.vue'
 import KbField from './KbField.vue'
 import ScriptField from './ScriptField.vue'
 import PartsField from './PartsField.vue'
@@ -202,6 +203,12 @@ watch(
               </div>
               <span v-if="listOf(block.键).length === 0" class="value">—</span>
             </div>
+            <JudgeField
+              v-else-if="block.类型 === '判断'"
+              :options="block.选项"
+              :value-of="textOf"
+              :label-of="labelOf"
+            />
             <CopyField
               v-else-if="block.类型 === '复制'"
               :keys="block.选项"
@@ -294,6 +301,16 @@ watch(
             <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
           </div>
 
+          <!-- 分隔线：core 里的类型，界面画一条线就够，不占录入空间 -->
+          <div v-else-if="block.类型 === '分隔线'" class="hr-block">
+            <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
+          </div>
+          <JudgeField
+            v-else-if="block.类型 === '判断'"
+            :options="block.选项"
+            :value-of="textOf"
+            :label-of="labelOf"
+          />
           <CopyField
             v-else-if="block.类型 === '复制'"
             :keys="block.选项"
@@ -364,6 +381,13 @@ watch(
 }
 
 /* 块之间一条淡淡的分隔线：一屏下来好几块，没线看着是糊在一起的一坨 */
+.hr-block {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: 2px;
+  min-height: 1px;
+}
+
 .fields > .field {
   position: relative;
 }
