@@ -1606,3 +1606,62 @@ onMounted(async () => {
   flex: 1;
 }
 </style>
+
+<style scoped>
+/* 分组标题美化（追加的第二块样式：只覆盖视觉，不动结构） */
+.group-head {
+  margin: 8px 4px 2px;
+  padding: 3px 8px;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  cursor: default;
+  transition: background-color 0.12s linear;
+}
+
+.group-head:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.group-head .caret {
+  width: 10px;
+  font-size: 10px;
+  color: var(--accent);
+  transition: transform 0.12s linear;
+}
+
+.group-head .group-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-deep, var(--accent));
+}
+
+.group-head .hint {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-deep, var(--accent));
+}
+
+/* 组内按钮平时藏着，hover 才露出来，标题行更干净 */
+.group-head :deep(.el-button) {
+  opacity: 0;
+  transition: opacity 0.12s linear;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.group-head:hover :deep(.el-button) {
+  opacity: 1;
+}
+
+/* 未分组：淡一点、虚线感，和真正的组区分开 */
+.group-head.group-none,
+.group-head:first-child {
+  background: transparent;
+}
+</style>
