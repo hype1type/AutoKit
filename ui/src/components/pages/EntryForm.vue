@@ -210,9 +210,7 @@ watch(
             />
             <ScriptField
               v-else-if="block.类型 === '脚本'"
-              :model-value="blockOf(block.键)"
-              :blocks="blocks"
-              :scripts="scripts"
+              :options="block.选项"
               :value-of="textOf"
               readonly
             />
@@ -304,11 +302,8 @@ watch(
           />
           <ScriptField
             v-else-if="block.类型 === '脚本'"
-            :model-value="blockOf(block.键)"
-            :blocks="blocks"
-            :scripts="scripts"
+            :options="block.选项"
             :value-of="textOf"
-            @update:model-value="setBlock(block.键, $event)"
             @write="(key, text) => setText(key, text)"
           />
 

@@ -1,8 +1,10 @@
 <!--
-  「脚本」块：**每个条目自己配**——选哪个脚本、参数取哪个块、结果写回哪个块。
+  「脚本」块：模板里配「哪个脚本 + 参数取哪个块 + 结果写回哪个块」，运行一次执行。
 
-  为什么配置放在条目里（不在模板里）：同一条模板下的条目可能对应不同零件/不同工况，
-  脚本和参数来源经常不一样；模板只管「这里有一个能跑脚本的块」。
+  为什么参数取自别的块：脚本基本都是在处理这一条数据里的某个值（型号、编号、尺寸），
+  让模板里绑一下，条目里就只剩一颗按钮，不用每次手填。
+
+  输出即块值：脚本 stdout 原样写进目标块（模板里不配目标块就只在本块里显示）。
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
@@ -12,62 +14,45 @@ import { runScript } from '../../api/kb'
 import { errorText } from '../../api/ipc'
 import { toastError, toastOk } from '../../ui/feedback'
 
-/** 块的值：配置 + 上次的结果。 */
-interface ScriptValue {
-  脚本?: string
-  参数块?: string
-  目标块?: string
-  结果?: string
-}
-
 const props = defineProps<{
-  modelValue: unknown
-  /** 其它块（可选参数来源 / 写回目标） */
-  blocks: { 键: string; 显示名: string }[]
-  /** 脚本目录里的 .py */
-  scripts: string[]
-  /** 取某个块当前值（当参数） */
+  /** 块的配置（选项）：[脚本文件名, 参数来源块键, 结果写回块键] */
+  options: string[]
+  /** 取某个块当前值（参数 / 目标都用它） */
   valueOf: (key: string) => string
   readonly?: boolean
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: unknown]
   /** 把结果写回目标块 */
   write: [key: string, text: string]
 }>()
 
 const busy = ref(false)
+const result = ref('')
 
-const data = computed<ScriptValue>(() => {
-  const raw = props.modelValue
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  return raw as ScriptValue
-})
-
-function patch(next: Partial<ScriptValue>) {
-  emit('update:modelValue', { ...data.value, ...next })
-}
+const script = computed(() => props.options[0] ?? '')
+const paramKey = computed(() => props.options[1] ?? '')
+const targetKey = computed(() => props.options[2] ?? '')
 
 async function run() {
   if (props.readonly || busy.value) return
-  if (!data.value.脚本) {
-    toastError(new Error('先选一个脚本'), '执行失败')
+  if (!script.value) {
+    toastError(new Error('模板里还没选脚本'), '执行失败')
     return
   }
   busy.value = true
   try {
-    const args = data.value.参数块 ? [props.valueOf(data.value.参数块)] : []
-    const text = await runScript(data.value.脚本, args)
-    patch({ 结果: text })
-    if (data.value.目标块) {
-      emit('write', data.value.目标块, text)
-      toastOk(`执行完成，结果已写入「${data.value.目标块}」`)
+    const args = paramKey.value ? [props.valueOf(paramKey.value)] : []
+    const text = await runScript(script.value, args)
+    result.value = text
+    if (targetKey.value) {
+      emit('write', targetKey.value, text)
+      toastOk(`脚本执行完成，结果已写入「${targetKey.value}」`)
     } else {
-      toastOk('执行完成')
+      toastOk('脚本执行完成')
     }
   } catch (err) {
-    patch({ 结果: errorText(err) })
+    result.value = errorText(err)
     toastError(err, '脚本执行失败')
   } finally {
     busy.value = false
@@ -77,47 +62,22 @@ async function run() {
 
 <template>
   <div class="script">
-    <div class="row">
-      <el-select
-        :model-value="data.脚本 ?? ''"
-        size="small"
-        filterable
-        allow-create
-        placeholder="脚本"
-        class="pick script-pick"
-        :disabled="readonly"
-        @update:model-value="patch({ 脚本: String($event ?? '') })"
-      >
-        <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
-      </el-select>
-      <el-select
-        :model-value="data.参数块 ?? ''"
-        size="small"
-        clearable
-        placeholder="参数取哪个块"
-        class="pick"
-        :disabled="readonly"
-        @update:model-value="patch({ 参数块: String($event ?? '') })"
-      >
-        <el-option v-for="block in blocks" :key="block.键" :label="block.显示名" :value="block.键" />
-      </el-select>
-      <el-select
-        :model-value="data.目标块 ?? ''"
-        size="small"
-        clearable
-        placeholder="结果写回哪个块"
-        class="pick"
-        :disabled="readonly"
-        @update:model-value="patch({ 目标块: String($event ?? '') })"
-      >
-        <el-option v-for="block in blocks" :key="block.键" :label="block.显示名" :value="block.键" />
-      </el-select>
+    <div class="head">
+      <span class="mono name">{{ script || '（模板里没选脚本）' }}</span>
+      <span v-if="paramKey" class="hint">参数 ← {{ paramKey }}</span>
+      <span v-if="targetKey" class="hint">结果 → {{ targetKey }}</span>
       <span class="fill" />
-      <el-button v-if="!readonly" size="small" :icon="VideoPlay" :loading="busy" @click="run">
-        执行
+      <el-button
+        v-if="!readonly"
+        size="small"
+        :icon="VideoPlay"
+        :loading="busy"
+        @click="run"
+      >
+        执行脚本
       </el-button>
     </div>
-    <pre v-if="data.结果" class="out mono selectable">{{ data.结果 }}</pre>
+    <pre v-if="result" class="out mono selectable">{{ result }}</pre>
   </div>
 </template>
 
@@ -129,20 +89,17 @@ async function run() {
   min-width: 0;
 }
 
-.row {
+.head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
-.pick {
-  width: 150px;
-}
-
-.script-pick {
-  width: 190px;
+.name {
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .fill {
@@ -154,8 +111,9 @@ async function run() {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
+  background: var(--panel);
   font-size: 12px;
-  max-height: 200px;
+  max-height: 220px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;

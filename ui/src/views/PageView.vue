@@ -36,6 +36,7 @@ import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
 import { copyText } from '../api/clipboard'
 import { readTextFile } from '../api/system'
+import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -54,6 +55,60 @@ const draft = ref<Entry | null>(null)
 const dirty = ref(false)
 const loading = ref(false)
 const showTable = ref(true)
+/**
+ * 条目标题来自哪个块（**整页统一**，必填）。
+ *
+ * 存 `ui_extra.json` 的 `titleBlock:<页名>`：core 的 Template / UiState 都没有这个字段，
+ * 塞进去会在下次保存时被丢掉。没配过就默认第一个「文字类」块，保证总有一个来源。
+ */
+const titleBlock = ref('')
+const titleKey = computed(() => `titleBlock:${props.pageName}`)
+/** 能当标题来源的块（图片 / 复制 / 脚本这类不算）。 */
+const titleCandidates = computed(() =>
+  (payload.value?.blocks ?? []).filter(
+    (block) => block.类型 !== '图片' && block.类型 !== '复制' && block.类型 !== '脚本'
+  )
+)
+
+async function loadTitleBlock() {
+  const candidates = titleCandidates.value
+  try {
+    const saved = await uiExtraGet<string>(titleKey.value)
+    if (saved && candidates.some((block) => block.键 === saved)) {
+      titleBlock.value = saved
+      return
+    }
+  } catch {
+    /* 读不到就走默认 */
+  }
+  const fallback = candidates[0]?.键 ?? ''
+  titleBlock.value = fallback
+  if (fallback) void uiExtraSet(titleKey.value, fallback)
+}
+
+async function pickTitleBlock(key: string) {
+  titleBlock.value = key
+  try {
+    await uiExtraSet(titleKey.value, key)
+    app.setStatus(`条目标题改为取自「${key}」`, 'ok')
+  } catch (err) {
+    toastError(err, '保存标题来源失败')
+  }
+}
+
+/** 按「标题来源块」算这一条的标题；块里没内容返回空串。 */
+function titleFrom(entry: Entry): string {
+  const key = titleBlock.value
+  if (!key) return ''
+  const value = entry.块?.[key]
+  if (value == null) return ''
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(' ').trim()
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return String(record.零件编号 ?? record.文件名 ?? '').trim()
+  }
+  return String(value).trim()
+}
 /** 条目视图：查看（只读）/ 编辑。 */
 const mode = ref<'view' | 'edit'>('view')
 
@@ -130,6 +185,7 @@ async function load(intentEntryId?: string) {
   try {
     const next = await getPage(props.pageName)
     payload.value = next
+    void loadTitleBlock()
     const list = next.page.条目
     const target =
       (intentEntryId && list.find((entry) => entry.id === intentEntryId)?.id) ||
@@ -235,6 +291,13 @@ function markDirty() {
 
 async function commit(silent = false) {
   if (!draft.value) return
+  // 标题统一由「标题来源块」决定（整页一个来源）
+  const derived = titleFrom(draft.value)
+  if (derived) draft.value.标题 = derived
+  else if (!draft.value.标题.trim()) {
+    app.setStatus('标题来源块还没有内容，这条暂时叫「未命名」', 'error')
+    draft.value.标题 = '未命名'
+  }
   try {
     const next = await saveEntry(props.pageName, draft.value)
     payload.value = next
@@ -907,6 +970,24 @@ onMounted(async () => {
             @change="toggleMerge(Boolean($event))"
           />
           <el-checkbox v-if="canTable" v-model="showTable">显示表格</el-checkbox>
+          <!-- 条目标题整页统一取一个块的值（这是必填项） -->
+          <span class="hint title-source">
+            标题来自
+            <el-select
+              :model-value="titleBlock"
+              size="small"
+              class="title-pick"
+              placeholder="选一个块"
+              @update:model-value="pickTitleBlock(String($event ?? ''))"
+            >
+              <el-option
+                v-for="block in titleCandidates"
+                :key="block.键"
+                :label="block.显示名 || block.键"
+                :value="block.键"
+              />
+            </el-select>
+          </span>
         </div>
 
         <div class="editor-body scroll">
@@ -1216,7 +1297,15 @@ onMounted(async () => {
   margin-top: 8px;
 }
 
-.table-head {
+.title-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.title-pick {
+  width: 150px;
+}
+.table-head {
   flex: none;
   display: flex;
   align-items: center;
