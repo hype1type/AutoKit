@@ -38,7 +38,7 @@ import { copyText } from '../api/clipboard'
 import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
-import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
@@ -61,7 +61,113 @@ const showTable = ref(true)
  * 存 `ui_extra.json` 的 `titleBlock:<页名>`：core 的 Template / UiState 都没有这个字段，
  * 塞进去会在下次保存时被丢掉。没配过就默认第一个「文字类」块，保证总有一个来源。
  */
-const titleBlock = ref('')
+/**
+ * 侧栏分组：手动建组 + 拖条目归类。
+ *
+ * 存 `ui_extra.json` 的 `entryGroups:<页名>` = `{ groups: string[], assign: {entryId: 组名} }`：
+ * core 的 Entry 没有组字段，塞进条目会在保存时被丢掉，所以单独存。
+ */
+const entryGroups = ref<string[]>([])
+const entryAssign = ref<Record<string, string>>({})
+const collapsedGroups = ref<Record<string, boolean>>({})
+const groupsKey = computed(() => `entryGroups:${props.pageName}`)
+
+/** 按组切好的条目（'' 表示未分组，永远排最后）。 */
+const groupedEntries = computed(() => {
+  const buckets = new Map<string, Entry[]>()
+  for (const group of entryGroups.value) buckets.set(group, [])
+  for (const entry of entries.value) {
+    const group = entryAssign.value[entry.id] ?? ''
+    if (!buckets.has(group)) buckets.set(group, [])
+    buckets.get(group)?.push(entry)
+  }
+  const out: { name: string; entries: Entry[] }[] = []
+  for (const name of entryGroups.value) out.push({ name, entries: buckets.get(name) ?? [] })
+  out.push({ name: '', entries: buckets.get('') ?? [] })
+  return out
+})
+
+async function loadGroups() {
+  try {
+    const saved = await uiExtraGet<{ groups?: string[]; assign?: Record<string, string> }>(
+      groupsKey.value
+    )
+    entryGroups.value = saved?.groups ?? []
+    entryAssign.value = saved?.assign ?? {}
+  } catch {
+    entryGroups.value = []
+    entryAssign.value = {}
+  }
+}
+
+async function saveGroups() {
+  try {
+    await uiExtraSet(groupsKey.value, {
+      groups: entryGroups.value,
+      assign: entryAssign.value
+    })
+  } catch (err) {
+    toastError(err, '保存分组失败')
+  }
+}
+
+/** 新建组。 */
+async function addGroup() {
+  const name = await promptText('新组名（例如：第一批）')
+  const trimmed = (name ?? '').trim()
+  if (!trimmed) return
+  if (entryGroups.value.includes(trimmed)) {
+    app.setStatus('已经有同名组了', 'error')
+    return
+  }
+  entryGroups.value = [...entryGroups.value, trimmed]
+  await saveGroups()
+}
+
+/** 组改名 / 删组。 */
+async function renameGroup(name: string) {
+  const next = await promptText('组名', name)
+  const trimmed = (next ?? '').trim()
+  if (!trimmed || trimmed === name) return
+  entryGroups.value = entryGroups.value.map((item) => (item === name ? trimmed : item))
+  const assign = { ...entryAssign.value }
+  for (const [id, group] of Object.entries(assign)) if (group === name) assign[id] = trimmed
+  entryAssign.value = assign
+  await saveGroups()
+}
+
+async function removeGroup(name: string) {
+  const ok = await confirmAction(`删掉组「${name}」？组里的条目会回到未分组。`, {
+    title: '删除组',
+    confirmText: '删除'
+  })
+  if (!ok) return
+  entryGroups.value = entryGroups.value.filter((item) => item !== name)
+  const assign = { ...entryAssign.value }
+  for (const [id, group] of Object.entries(assign)) if (group === name) delete assign[id]
+  entryAssign.value = assign
+  await saveGroups()
+}
+
+// ---- 拖动归类 ----
+const draggingEntry = ref('')
+
+function onEntryDragStart(entry: Entry, event: DragEvent) {
+  draggingEntry.value = entry.id
+  event.dataTransfer?.setData('text/plain', entry.id)
+}
+
+/** 拖到某个组（空串 = 未分组）就归进去。 */
+async function dropIntoGroup(name: string) {
+  const id = draggingEntry.value
+  draggingEntry.value = ''
+  if (!id) return
+  const assign = { ...entryAssign.value }
+  if (name) assign[id] = name
+  else delete assign[id]
+  entryAssign.value = assign
+  await saveGroups()
+}const titleBlock = ref('')
 const titleKey = computed(() => `titleBlock:${props.pageName}`)
 /** 能当标题来源的块（图片 / 复制 / 脚本这类不算）。 */
 const titleCandidates = computed(() =>
@@ -186,6 +292,7 @@ async function load(intentEntryId?: string) {
     const next = await getPage(props.pageName)
     payload.value = next
     void loadTitleBlock()
+    void loadGroups()
     const list = next.page.条目
     const target =
       (intentEntryId && list.find((entry) => entry.id === intentEntryId)?.id) ||
@@ -915,20 +1022,45 @@ onMounted(async () => {
         <div class="list-head">
           <span>条目 {{ entries.length }}</span>
           <span class="fill" />
+          <el-button size="small" text @click="addGroup">+ 组</el-button>
           <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
         </div>
         <div class="list scroll">
-          <div
-            v-for="entry in entries"
-            :key="entry.id"
-            class="entry"
-            :class="{ active: entry.id === activeId }"
-            @click="selectEntry(entry.id)"
-            @contextmenu.prevent="onEntryContext(entry, $event)"
-          >
-            <span class="title">{{ entry.标题 || '（无标题）' }}</span>
-            <span class="time hint">{{ entry.更新时间 }}</span>
-          </div>
+          <!-- 手动分组：组标题可折叠；条目拖到组上就归进去 -->
+          <template v-for="bucket in groupedEntries" :key="bucket.name || '__none'">
+            <div
+              v-if="bucket.name"
+              class="group-head"
+              @dragover.prevent
+              @drop.prevent="dropIntoGroup(bucket.name)"
+            >
+              <span class="caret" @click="collapsedGroups[bucket.name] = !collapsedGroups[bucket.name]">
+                {{ collapsedGroups[bucket.name] ? '▸' : '▾' }}
+              </span>
+              <span class="group-name">{{ bucket.name }}</span>
+              <span class="hint">{{ bucket.entries.length }}</span>
+              <span class="fill" />
+              <el-button size="small" text @click.stop="renameGroup(bucket.name)">改名</el-button>
+              <el-button size="small" text type="danger" @click.stop="removeGroup(bucket.name)">
+                删组
+              </el-button>
+            </div>
+            <template v-if="!bucket.name || !collapsedGroups[bucket.name]">
+              <div
+                v-for="entry in bucket.entries"
+                :key="entry.id"
+                class="entry"
+                :class="{ active: entry.id === activeId }"
+                draggable="true"
+                @dragstart="onEntryDragStart(entry, $event)"
+                @click="selectEntry(entry.id)"
+                @contextmenu.prevent="onEntryContext(entry, $event)"
+              >
+                <span class="title">{{ entry.标题 || '（无标题）' }}</span>
+                <span class="time hint">{{ entry.更新时间 }}</span>
+              </div>
+            </template>
+          </template>
           <el-empty
             v-if="entries.length === 0"
             :description="payload.template ? '还没有条目，点「新建条目」开始' : '先给它指定一个模板'"
@@ -1295,6 +1427,35 @@ onMounted(async () => {
   min-height: 320px;
   border-top: 1px solid var(--border);
   margin-top: 8px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px dashed var(--border);
+  cursor: default;
+}
+
+.group-head .caret {
+  cursor: pointer;
+  width: 12px;
+}
+
+.group-head .group-name {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-head .fill {
+  flex: 1;
 }
 
 .title-source {
