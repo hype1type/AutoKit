@@ -93,7 +93,10 @@ function paramRows(part: KbPart): [string, string][] {
  * 结果是「显示用」的，不写进条目：校核文件改了、CATIA 数据改了，重新进来就应该重算。
  */
 async function runCheck(part: KbPart) {
-  const code = (part.参数?.['零件编号'] ?? '').trim()
+  // 品种代号从**文件名**来：去掉扩展名（`Q32005.CATPart` → `Q32005`），
+  // 再交给后端用标准件解析器取品种（Q32005 → Q320）；文件名不像编号时才退回 零件编号 参数
+  const fromFile = part.文件名.replace(/\.[^.]+$/, '').trim()
+  const code = fromFile || (part.参数?.['零件编号'] ?? '').trim()
   if (!code || checking.value[part.文件名]) return
   checking.value[part.文件名] = true
   try {

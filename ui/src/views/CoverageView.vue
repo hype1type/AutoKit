@@ -131,6 +131,15 @@ async function loadChecks() {
 /** 按品种的总览（有/缺校核文件）。 */
 const overview = ref<CheckOverview[]>([])
 
+/** 按组筛选（空 = 全部）。 */
+const groupFilter = ref('')
+
+/** 总览里出现过的组（筛选下拉用）。 */
+const overviewGroups = computed(() => {
+  const set = new Set(overview.value.map((row) => row.group).filter(Boolean))
+  return [...set].sort()
+})
+
 /** 只看缺校核文件的品种。 */
 const onlyMissing = ref(false)
 
@@ -138,6 +147,7 @@ const onlyMissing = ref(false)
 const shownOverview = computed(() =>
   overview.value
     .filter((row) => !onlyMissing.value || !row.hasFile)
+    .filter((row) => !groupFilter.value || row.group === groupFilter.value)
     .slice()
     .sort((a, b) => Number(a.hasFile) - Number(b.hasFile) || a.variety.localeCompare(b.variety))
 )
@@ -425,25 +435,29 @@ onMounted(() => {
     <!-- 校核文件：按品种一份，同组共用（这个页面既管挂图进度也管校核资料） -->
     <el-drawer v-model="showChecks" title="校核文件" size="680px" @open="loadOverview">
       <div class="checks">
-        <div class="check-head">
-          <el-input
-            v-model="checkCode"
+        <!-- 只看表格：顶部输入框 / 导入按钮已去掉（每行自己带导入/替换/删除） -->
+        <div class="check-filter">
+          <el-checkbox v-model="onlyMissing" size="small">只看缺的</el-checkbox>
+          <span class="hint sep">·</span>
+          <el-select
+            v-model="groupFilter"
             size="small"
-            placeholder="编号（按它的组/品种存）"
-            class="mono"
-          />
-          <el-button size="small" type="primary" @click="doImportCheck">导入校核文件…</el-button>
+            clearable
+            placeholder="按组筛选"
+            class="group-pick"
+          >
+            <el-option v-for="g in overviewGroups" :key="g" :label="`组 ${g}`" :value="g" />
+          </el-select>
           <span class="fill" />
-          <span class="hint">同一组共用一份 · 存 carre/data/checks/</span>
+          <span class="hint">
+            共 {{ overview.length }} 个品种 · 已有 {{ overview.filter((r) => r.hasFile).length }} ·
+            缺 {{ overview.filter((r) => !r.hasFile).length }}
+          </span>
         </div>
-        <div class="check-filter">`r`n          <el-checkbox v-model="onlyMissing" size="small">只看缺的</el-checkbox>`r`n        </div>`r`n        <div class="hint check-summary">
-          共 {{ overview.length }} 个品种 · 已有校核文件 {{ overview.filter((r) => r.hasFile).length }} 个 ·
-          缺 {{ overview.filter((r) => !r.hasFile).length }} 个
-        </div>
-        <el-table :data="shownOverview" size="small" height="calc(100vh - 300px)">
+        <el-table :data="shownOverview" size="small" height="calc(100vh - 190px)" :row-key="(row: CheckOverview) => `${row.variety}-${row.group}`">
           <el-table-column prop="variety" label="品种" width="90" />
           <el-table-column prop="group" label="组" width="70" />
-          <el-table-column prop="name" label="零件名" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="name" label="零件名" min-width="140" show-overflow-tooltip />
           <el-table-column label="编号" width="60">
             <template #default="{ row }">{{ row.codes }}</template>
           </el-table-column>
