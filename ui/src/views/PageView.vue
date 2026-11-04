@@ -494,15 +494,47 @@ async function doImportCsv() {
       app.setStatus('这个文件里没有可读的行', 'error')
       return
     }
+    if (!draft.value) {
+      app.setStatus('先切到编辑态再导入', 'error')
+      return
+    }
+    const header = grid[0].map((cell) => String(cell ?? '').trim())
+    const byTitle = columnTitleMap()
+    const looksLikeHeader = header.some((cell) => byTitle.has(cell))
+    const body = looksLikeHeader ? grid.slice(1) : grid
+
+    // CSV 比表宽就**自动加列**（模板允许改列时）：按 CSV 表头当列名，
+    // 这样导一份比现有表宽的文件不用先手工加列。
+    const width = Math.max(header.length, ...body.map((line) => line.length))
+    if (openColumns.value) {
+      const used = new Set((draft.value.表列 ?? []).map((column) => column.键))
+      for (let index = draft.value.表列?.length ?? 0; index < width; index += 1) {
+        let key = looksLikeHeader && header[index] ? header[index] : `新列${index + 1}`
+        if (used.has(key)) {
+          let n = 2
+          while (used.has(`${key}${n}`)) n += 1
+          key = `${key}${n}`
+        }
+        used.add(key)
+        draft.value.表列 = draft.value.表列 ?? []
+        draft.value.表列.push({
+          键: key,
+          表头: [key],
+          单位: '',
+          类型: '文字',
+          对齐: '',
+          宽度: 0
+        })
+        for (const row of tableRows()) row[key] = ''
+        byTitle.set(key, key)
+      }
+    }
+
     const cols = columns.value
     if (cols.length === 0) {
       app.setStatus('这一条还没有表列，先在模板里定义列', 'error')
       return
     }
-    const byTitle = columnTitleMap()
-    const header = grid[0].map((cell) => String(cell ?? '').trim())
-    const looksLikeHeader = header.some((cell) => byTitle.has(cell))
-    const body = looksLikeHeader ? grid.slice(1) : grid
     // 表头 → 列键；对不上的列留空（不硬塞到别的列里）
     const order: string[] = looksLikeHeader
       ? header.map((title) => byTitle.get(title) ?? '')
