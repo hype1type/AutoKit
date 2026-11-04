@@ -6,7 +6,7 @@
  * 表单和表格都是「改本地草稿 → 落盘」，落盘一律走 command（save_entry），
  * 前端不直接碰文件，也不复制 core 的校验/默认值规则。
  *
- * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 上移 / 下移 /\n * 导出这一条 / 删除。
+ * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 加入分组 / 导出 / 删除。\n * 条目顺序靠**拖动**（指针事件），多选后可以批量删除。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialogFn, open as openDialogFn } from '@tauri-apps/plugin-dialog'
@@ -152,21 +152,6 @@ async function removeGroup(name: string) {
 // ---- 拖动归类 ----
 const draggingEntry = ref('')
 
-function onEntryDragStart(entry: Entry, event: DragEvent) {
-  draggingEntry.value = entry.id
-  event.dataTransfer?.setData('text/plain', entry.id)
-}
-
-/** 右键「加入分组」：不用拖也能归类（拖动在某些环境下不灵）。 */
-async function assignGroup(entry: Entry, name: string) {
-  const assign = { ...entryAssign.value }
-  if (name) assign[entry.id] = name
-  else delete assign[entry.id]
-  entryAssign.value = assign
-  await saveGroups()
-  app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
-}
-
 /** 拖到某个组（空串 = 未分组）就归进去。 */
 async function dropIntoGroup(name: string) {
   const id = draggingEntry.value
@@ -177,7 +162,152 @@ async function dropIntoGroup(name: string) {
   else delete assign[id]
   entryAssign.value = assign
   await saveGroups()
-}const titleBlock = ref('')
+}// ---------------------------------------------------------------------------
+// 多选删除
+// ---------------------------------------------------------------------------
+const multiMode = ref(false)
+const selected = ref(new Set<string>())
+
+function toggleMulti() {
+  multiMode.value = !multiMode.value
+  if (!multiMode.value) selected.value = new Set()
+}
+
+function togglePick(entry: Entry, on: boolean) {
+  const next = new Set(selected.value)
+  if (on) next.add(entry.id)
+  else next.delete(entry.id)
+  selected.value = next
+}
+
+function toggleAll(on: boolean) {
+  selected.value = on ? new Set(entries.value.map((entry) => entry.id)) : new Set()
+}
+
+/** 点条目：多选模式下是勾选（Shift 连选），平时是打开。 */
+function onEntryClick(entry: Entry, event: MouseEvent) {
+  if (!multiMode.value) {
+    if (!suppressClick) selectEntry(entry.id)
+    return
+  }
+  if (event.shiftKey && activeId.value) {
+    const ids = entries.value.map((item) => item.id)
+    const from = ids.indexOf(activeId.value)
+    const to = ids.indexOf(entry.id)
+    if (from >= 0 && to >= 0) {
+      const next = new Set(selected.value)
+      for (let i = Math.min(from, to); i <= Math.max(from, to); i += 1) next.add(ids[i])
+      selected.value = next
+      return
+    }
+  }
+  togglePick(entry, !selected.value.has(entry.id))
+}
+
+async function deleteSelected() {
+  const ids = [...selected.value]
+  if (ids.length === 0) return
+  const ok = await confirmAction(`删除选中的 ${ids.length} 条条目？\n（都会进条目回收站，可以还原）`, {
+    title: '删除所选条目',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  try {
+    for (const id of ids) {
+      payload.value = await removeEntry(props.pageName, id)
+    }
+    selected.value = new Set()
+    multiMode.value = false
+    activeId.value = payload.value?.page.条目[0]?.id ?? ''
+    selectEntry(activeId.value)
+    toastOk(`已删除 ${ids.length} 条（在回收站里）`)
+  } catch (err) {
+    toastError(err, '批量删除失败')
+  }
+}
+
+/** 右键「加入分组」：不用拖也能归类。 */
+async function assignGroup(entry: Entry, name: string) {
+  const assign = { ...entryAssign.value }
+  if (name) assign[entry.id] = name
+  else delete assign[entry.id]
+  entryAssign.value = assign
+  await saveGroups()
+  app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
+}
+
+// ---------------------------------------------------------------------------
+// 拖动排序（指针事件：WebView2 里 HTML5 拖放不可靠）
+// ---------------------------------------------------------------------------
+const dragId = ref('')
+const dragOverId = ref('')
+const dragAfter = ref(false)
+/** 刚拖完的那一下 click 要吞掉，否则会顺手打开条目。 */
+let suppressClick = false
+
+function startDrag(entry: Entry, event: PointerEvent) {
+  if (multiMode.value) return
+  const target = event.target as HTMLElement | null
+  if (event.button !== 0 || target?.closest('.pick, .el-checkbox')) return
+  const startX = event.clientX
+  const startY = event.clientY
+  let active = false
+  const move = (moveEvent: PointerEvent) => {
+    if (!active) {
+      if (Math.abs(moveEvent.clientY - startY) + Math.abs(moveEvent.clientX - startX) < 5) return
+      active = true
+      dragId.value = entry.id
+    }
+    const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)
+    const row = under?.closest('.entry') as HTMLElement | null
+    if (!row) return
+    const id = row.dataset.id ?? ''
+    if (!id || id === entry.id) {
+      dragOverId.value = ''
+      return
+    }
+    const rect = row.getBoundingClientRect()
+    dragOverId.value = id
+    dragAfter.value = moveEvent.clientY > rect.top + rect.height / 2
+  }
+  const up = async () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    const targetId = dragOverId.value
+    const after = dragAfter.value
+    const moved = active
+    dragId.value = ''
+    dragOverId.value = ''
+    if (!moved || !targetId) return
+    suppressClick = true
+    setTimeout(() => (suppressClick = false), 120)
+    await reorderTo(entry.id, targetId, after)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
+/** 把 `id` 挪到 `targetId` 前（或后）：逐格 move，复用现有 moveEntry。 */
+async function reorderTo(id: string, targetId: string, after: boolean) {
+  const ids = entries.value.map((entry) => entry.id)
+  const from = ids.indexOf(id)
+  const to = ids.indexOf(targetId)
+  if (from < 0 || to < 0) return
+  let steps = to - from + (after ? 1 : 0)
+  if (steps > 0) steps -= 1
+  if (steps === 0) return
+  try {
+    const delta = steps > 0 ? 1 : -1
+    for (let i = 0; i < Math.abs(steps); i += 1) {
+      payload.value = await moveEntry(props.pageName, id, delta)
+    }
+    selectEntry(id)
+  } catch (err) {
+    toastError(err, '调整顺序失败')
+  }
+}
+const titleBlock = ref('')
 const titleKey = computed(() => `titleBlock:${props.pageName}`)
 /** 能当标题来源的块（图片 / 复制 / 脚本这类不算）。 */
 const titleCandidates = computed(() =>
@@ -977,6 +1107,7 @@ async function menuAct(
   const target = menu.value
   menu.value = null
   if (!target) return
+  if (kind === 'move-tip') return
   if (kind === 'view') {
     selectEntry(target.entry.id)
     return
@@ -1047,8 +1178,6 @@ onMounted(async () => {
         <el-button>更多 ▾</el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item :disabled="!draft" @click="move(-1)">条目上移</el-dropdown-item>
-            <el-dropdown-item :disabled="!draft" @click="move(1)">条目下移</el-dropdown-item>
             <el-dropdown-item divided :disabled="!draft" @click="removeActive">
               删除条目…
             </el-dropdown-item>
@@ -1073,7 +1202,25 @@ onMounted(async () => {
           <span>条目 {{ entries.length }}</span>
           <span class="fill" />
           <el-button size="small" type="primary" plain @click="addGroup">分组</el-button>
+          <el-button size="small" :type="multiMode ? 'danger' : 'default'" plain @click="toggleMulti">
+            {{ multiMode ? '退出多选' : '多选' }}
+          </el-button>
           <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
+        </div>
+        <!-- 多选条：全选 / 已选数 / 删除 -->
+        <div v-if="multiMode" class="multi-bar">
+          <el-checkbox
+            :model-value="selected.size === entries.length && entries.length > 0"
+            size="small"
+            @change="toggleAll(Boolean($event))"
+          >
+            全选
+          </el-checkbox>
+          <span class="hint">已选 {{ selected.size }}</span>
+          <span class="fill" />
+          <el-button size="small" type="danger" :disabled="selected.size === 0" @click="deleteSelected">
+            删除所选
+          </el-button>
         </div>
         <div class="list scroll">
           <!-- 手动分组：组标题可折叠；条目拖到组上就归进去 -->
@@ -1100,12 +1247,27 @@ onMounted(async () => {
                 v-for="entry in bucket.entries"
                 :key="entry.id"
                 class="entry"
-                :class="{ active: entry.id === activeId }"
-                draggable="true"
-                @dragstart="onEntryDragStart(entry, $event)"
-                @click="selectEntry(entry.id)"
+                :class="{
+                  active: entry.id === activeId,
+                  selected: selected.has(entry.id),
+                  dragging: dragId === entry.id,
+                  'drop-before': dragOverId === entry.id && dragAfter === false,
+                  'drop-after': dragOverId === entry.id && dragAfter === true
+                }"
+                :data-id="entry.id"
+                draggable="false"
+                @pointerdown="startDrag(entry, $event)"
+                @click="onEntryClick(entry, $event)"
                 @contextmenu.prevent="onEntryContext(entry, $event)"
               >
+                <el-checkbox
+                  v-if="multiMode"
+                  :model-value="selected.has(entry.id)"
+                  size="small"
+                  class="pick"
+                  @click.stop
+                  @change="togglePick(entry, Boolean($event))"
+                />
                 <span class="title">{{ entry.标题 || '（无标题）' }}</span>
                 <span class="time hint">{{ entry.更新时间 }}</span>
               </div>
@@ -1234,8 +1396,7 @@ onMounted(async () => {
           <li @click="menuAct('view')">查看</li>
           <li @click="menuAct('edit')">编辑</li>
           <li class="sep" />
-          <li @click="menuAct('up')">上移</li>
-          <li @click="menuAct('down')">下移</li>
+          <li @click="menuAct('move-tip')" class="hint-item">拖动条目可调整顺序</li>
           <li class="sep" />
           <li @click="menuAct('export')">导出这一条…</li>
           <li class="sep group">加入分组</li>
@@ -1608,6 +1769,43 @@ onMounted(async () => {
 </style>
 
 <style scoped>
+/* 多选操作条 */
+.multi-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--danger, #d93b30) 8%, transparent);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 多选时条目行前面的勾选框 */
+.entry .pick {
+  flex: none;
+  margin-right: 2px;
+}
+
+.entry.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* 拖动中的行 / 落点指示线 */
+.entry.dragging {
+  opacity: 0.45;
+}
+
+.entry.drop-before {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+.entry.drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--accent);
+}
+
+.entry {
+  cursor: grab;
+}
+
 /* 分组标题美化（追加的第二块样式：只覆盖视觉，不动结构） */
 .group-head {
   margin: 8px 4px 2px;
