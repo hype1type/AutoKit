@@ -10,10 +10,10 @@
   读取按钮在块里（不是「更多」菜单），读到的参数写回**当前条目**，不新建条目。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Check, Delete, Refresh, Warning } from '@element-plus/icons-vue'
 
-import { checkVerify, type ParamVerdict } from '../../api/checks'
+import { checkVerify } from '../../api/checks'
 import { kbRead } from '../../api/kb'
 import { toastError, toastOk } from '../../ui/feedback'
 
@@ -29,10 +29,23 @@ interface KbPart {
 interface KbValue {
   读取时间?: string
   零件?: KbPart[]
+  /**
+   * 校核结果（**存进条目**，不是只放内存）：文件名 → 上一次校核的结论。
+   * 这样重新打开条目还能看到上次的绿勾/红叹号，不用每次重跑。
+   */
+  校核?: Record<string, KbCheckRecord>
   /** 第一版的老数据（一条条目一个零件）在这里兼容。 */
   文件名?: string
   路径?: string
   参数?: Record<string, string>
+}
+
+/** 一个零件上一次的校核结论（持久化在块值里）。 */
+interface KbCheckRecord {
+  时间?: string
+  说明?: string
+  /** 参数名 → 结论（status: ok / bad / unknown） */
+  参数?: Record<string, { status: string; expected: string; actual: string }>
 }
 
 const props = defineProps<{
@@ -46,10 +59,8 @@ const emit = defineEmits<{
 }>()
 
 const busy = ref(false)
-/** 每个零件跑一次校核：文件名 → (参数名 → 结论)。零件内容变了一律重跑。 */
-const verdicts = ref<Record<string, Record<string, ParamVerdict>>>({})
-/** 每个零件的校核摘要（有没有找到校核文件 / 命中哪一行）。 */
-const checkInfo = ref<Record<string, string>>({})
+/** 上一次校核的结论（从块值里读，持久化）。 */
+const savedCheck = computed(() => data.value.校核 ?? {})
 /** 正在算哪些零件（避免重复算）。 */
 const checking = ref<Record<string, boolean>>({})
 
@@ -101,17 +112,27 @@ async function runCheck(part: KbPart) {
   checking.value[part.文件名] = true
   try {
     const result = await checkVerify(code, part.参数 ?? {})
-    const map: Record<string, ParamVerdict> = {}
-    for (const item of result.verified) map[item.name] = item
-    verdicts.value = { ...verdicts.value, [part.文件名]: map }
-    checkInfo.value = {
-      ...checkInfo.value,
-      [part.文件名]: result.found
-        ? result.row
-          ? `校核 ${result.standard || '标准'} · 规格 ${result.row}`
-          : '校核表里找不到这个规格行'
-        : '没有这个品种的校核文件'
+    const params: Record<string, { status: string; expected: string; actual: string }> = {}
+    for (const item of result.verified) {
+      params[item.name] = { status: item.status, expected: item.expected, actual: item.actual }
     }
+    const 说明 = result.found
+      ? result.row
+        ? `校核 ${result.standard || '标准'} · 规格 ${result.row}`
+        : '校核表里找不到这个规格行'
+      : '没有这个品种的校核文件'
+    // 写回块值 → 条目变脏 → 保存后长期留存
+    emit('update:modelValue', {
+      ...data.value,
+      校核: {
+        ...(data.value.校核 ?? {}),
+        [part.文件名]: {
+          时间: new Date().toLocaleString('zh-CN', { hour12: false }),
+          说明,
+          参数: params
+        }
+      }
+    })
   } catch {
     // 校核失败不影响参数显示
   } finally {
@@ -142,15 +163,7 @@ function removePart(part: KbPart) {
   emit('update:modelValue', next)
 }
 
-/** 换了条目 / 重读了数据：清掉上一次的校核结论（等用户点「校核」再看）。 */
-watch(
-  () => parts.value.map((part) => `${part.文件名}#${Object.keys(part.参数 ?? {}).length}`).join('|'),
-  () => {
-    verdicts.value = {}
-    checkInfo.value = {}
-  },
-  { immediate: true }
-)
+
 
 /** 有正在跑的校核（按钮转圈用）。 */
 const checkingAny = computed(() => Object.values(checking.value).some(Boolean))
@@ -252,7 +265,9 @@ async function readNow() {
             />
           </div>
           <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
-          <span v-if="checkInfo[part.文件名]" class="check-line hint">{{ checkInfo[part.文件名] }}</span>
+          <span v-if="savedCheck[part.文件名]?.说明" class="check-line hint">
+            {{ savedCheck[part.文件名]?.说明 }}
+          </span>
         </header>
         <div class="rows">
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
@@ -260,16 +275,16 @@ async function readNow() {
             <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
             <!-- 符合标准的那一项打绿勾、不符合打红叹号，一眼挑出来 -->
             <el-icon
-              v-if="verdicts[part.文件名]?.[name]?.status === 'ok'"
+              v-if="savedCheck[part.文件名]?.参数?.[name]?.status === 'ok'"
               class="mark ok"
-              :title="`符合：${verdicts[part.文件名][name].expected}`"
+              :title="`符合：${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}`"
             >
               <Check />
             </el-icon>
             <el-icon
-              v-else-if="verdicts[part.文件名]?.[name]?.status === 'bad'"
+              v-else-if="savedCheck[part.文件名]?.参数?.[name]?.status === 'bad'"
               class="mark bad"
-              :title="`不符合：标准 ${verdicts[part.文件名][name].expected}，实际 ${value}`"
+              :title="`不符合：标准 ${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}，实际 ${value}`"
             >
               <Warning />
             </el-icon>
@@ -328,8 +343,21 @@ async function readNow() {
   background: var(--panel);
 }
 
+/* 单个零件：宽度按**内容**自适应（横向文本多长就多宽），不撑满整行 ——
+   否则绿勾/红叹号会被顶到最右端，跟参数名离得老远。给个上限，太长就省略。 */
 .parts:not(.multi) .part {
-  flex: 1;
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: min(100%, 520px);
+}
+
+.parts:not(.multi) .rows {
+  /* 值列也按内容宽（1fr 会把它撑开，勾跑到角落） */
+  grid-template-columns: max-content max-content 14px;
+}
+
+.parts:not(.multi) .row .val {
+  max-width: 320px;
 }
 
 /* 勾选框在最上面一行（右边还能放删除按钮），文件名单独一行 */

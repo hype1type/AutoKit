@@ -472,7 +472,13 @@ pub fn check_verify(
             continue;
         };
         let cell = row.get(&column.key);
-        let status = verdict_of(column, cell, number_of(raw), raw);
+        let expected = cell.map(describe).unwrap_or_else(|| "—".to_string());
+        // 表里这一格没有可用的期望值（`—`）就别判「不符合」——那是误伤，标成 unknown
+        let status = if expected == "—" {
+            "unknown".to_string()
+        } else {
+            verdict_of(column, cell, number_of(raw), raw)
+        };
         verified.push(ParamVerdict {
             name: name.clone(),
             status,
