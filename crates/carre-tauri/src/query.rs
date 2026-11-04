@@ -44,27 +44,31 @@ impl Query {
             .collect()
     }
 
-    /// 一段文本是否命中：**任意一组**里的词全都出现。
+    /// 一段文本是否命中：`^词` 是**全局排除**，其余按「或组 × 且词」。
     pub fn matches(&self, haystack: &str) -> bool {
-        if self.is_empty() {
-            return true;
-        }
         let hay = haystack.to_lowercase();
-        self.groups.iter().any(|group| {
-            let mut hit = true;
-            for term in group {
-                // 组内 `-词` = 排除（`^词` 在 parse 里编码成这样）
-                if let Some(bad) = term.strip_prefix('-') {
-                    if hay.contains(bad) {
-                        hit = false;
-                        break;
-                    }
-                } else if !hay.contains(term.as_str()) {
-                    hit = false;
-                    break;
+        // 1) 全局排除：任何组里出现 `-词`（`^词` 编码后的样子），一律不命中。
+        //    以前把「只含排除词的一段」当成一个或组，那一组几乎匹配一切，
+        //    于是 `螺纹，螺母，^双头` 里的排除形同虚设。
+        for term in self.groups.iter().flatten() {
+            if let Some(bad) = term.strip_prefix('-') {
+                if !bad.is_empty() && hay.contains(bad) {
+                    return false;
                 }
             }
-            hit
+        }
+        // 2) 正向词：任意一组全命中即算命中；没有正向词时（只写了 `^词`）就算命中。
+        let any_positive = self
+            .groups
+            .iter()
+            .flatten()
+            .any(|term| !term.starts_with('-'));
+        if !any_positive {
+            return true;
+        }
+        self.groups.iter().any(|group| {
+            let words: Vec<&String> = group.iter().filter(|term| !term.starts_with('-')).collect();
+            !words.is_empty() && words.iter().all(|term| hay.contains(term.as_str()))
         })
     }
 }
@@ -180,5 +184,24 @@ mod exclude_tests {
     fn core_only_gets_positive_terms() {
         let query = parse("^锈 螺栓");
         assert_eq!(query.group_terms(), vec!["螺栓".to_string()]);
+    }
+}
+#[cfg(test)]
+mod global_exclude_tests {
+    use super::*;
+
+    #[test]
+    fn trailing_caret_group_excludes_from_all() {
+        // 用户的实际写法：两个正向（或）+ 一个排除
+        let query = parse("螺纹，螺母，^双头");
+        assert!(query.matches("内六角螺母"));
+        assert!(!query.matches("双头螺柱 螺纹"));
+    }
+
+    #[test]
+    fn caret_inside_group_still_works() {
+        let query = parse("螺栓 ^锈");
+        assert!(query.matches("六角螺栓"));
+        assert!(!query.matches("六角螺栓 防锈"));
     }
 }
