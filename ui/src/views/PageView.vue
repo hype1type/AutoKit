@@ -19,6 +19,7 @@ import {
   exportPageFill,
   entryWidths,
   exportSingleEntry,
+  duplicateEntry,
   getPage,
   importEntryFile,
   importPageFile,
@@ -309,10 +310,14 @@ async function reorderTo(id: string, targetId: string, after: boolean) {
 }
 const titleBlock = ref('')
 const titleKey = computed(() => `titleBlock:${props.pageName}`)
-/** 能当标题来源的块（图片 / 复制 / 脚本这类不算）。 */
+/** 能当标题来源的块（图片 / 复制 / 脚本 / CATIA宏这类不算）。 */
 const titleCandidates = computed(() =>
   (payload.value?.blocks ?? []).filter(
-    (block) => block.类型 !== '图片' && block.类型 !== '复制' && block.类型 !== '脚本'
+    (block) =>
+      block.类型 !== '图片' &&
+      block.类型 !== '复制' &&
+      block.类型 !== '脚本' &&
+      block.类型 !== 'CATIA宏'
   )
 )
 
@@ -586,6 +591,27 @@ async function removeActive() {
     toastOk('条目已删除（在回收站里）')
   } catch (err) {
     toastError(err, '删除失败')
+  }
+}
+
+/**
+ * 复制一条条目的副本：块值、表格、列定义全带走，只换 id 和标题。
+ *
+ * 不做「不保存就复制」：当前草稿还有改动时提醒先保存，避免副本和看到的对不上。
+ */
+async function duplicateEntryOf(entry: Entry) {
+  try {
+    const next = await duplicateEntry(props.pageName, entry.id)
+    payload.value = next
+    // core 的 `Page::add` 是 push，副本一定排在最后
+    const created = next.page.条目[next.page.条目.length - 1]
+    if (created) {
+      activeId.value = created.id
+      selectEntry(created.id)
+    }
+    toastOk(`已复制为「${created?.标题 ?? '副本'}」`)
+  } catch (err) {
+    toastError(err, '复制条目失败')
   }
 }
 
@@ -1080,8 +1106,8 @@ const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
   // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉，
-  // 这里估算一个菜单高度（7 项 ≈ 260px），放不下就往上翻
-  const height = 270
+  // 这里估算一个菜单高度（8 项 ≈ 300px），放不下就往上翻
+  const height = 300
   const width = 200
   const x = Math.min(event.clientX, window.innerWidth - width - 8)
   const y =
@@ -1119,6 +1145,10 @@ async function menuAct(
   }
   if (kind === 'export') {
     await doExportEntry(target.entry)
+    return
+  }
+  if (kind === 'duplicate') {
+    await duplicateEntryOf(target.entry)
     return
   }
   if (kind === 'up' || kind === 'down') {
@@ -1404,6 +1434,7 @@ onMounted(async () => {
         <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
           <li @click="menuAct('view')">查看</li>
           <li @click="menuAct('edit')">编辑</li>
+          <li @click="menuAct('duplicate')">复制副本</li>
           <li class="sep" />
           <li @click="menuAct('move-tip')" class="hint-item">拖动条目可调整顺序</li>
           <li class="sep" />

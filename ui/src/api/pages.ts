@@ -186,6 +186,13 @@ export const saveEntry = (page_name: string, entry: Entry) =>
   call<PagePayload>('save_entry', { pageName: page_name, entry })
 export const removeEntry = (page_name: string, entry_id: string) =>
   call<PagePayload>('remove_entry', { pageName: page_name, entryId: entry_id })
+/**
+ * 复制一条条目（块值 / 表格全带走，标题自动加「副本」）。
+ *
+ * core 的 `Page::add` 是 push，所以新条目**排在最后**：`条目[length-1]` 就是副本。
+ */
+export const duplicateEntry = (page_name: string, entry_id: string) =>
+  call<PagePayload>('duplicate_entry', { pageName: page_name, entryId: entry_id })
 export const moveEntry = (page_name: string, entry_id: string, delta: number) =>
   call<PagePayload>('move_entry', { pageName: page_name, entryId: entry_id, delta })
 

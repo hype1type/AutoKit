@@ -9,16 +9,19 @@
  */
 import { computed, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Plus } from '@element-plus/icons-vue'
+import { Files, Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
+import { pasteImage } from '../../api/clipboard'
 import CopyField from './CopyField.vue'
 import JudgeField from './JudgeField.vue'
 import KbField from './KbField.vue'
 import ScriptField from './ScriptField.vue'
+import CatiaField from './CatiaField.vue'
 import PartsField from './PartsField.vue'
 import { scriptList } from '../../api/uiExtra'
+import { catiaMacroList } from '../../api/catia'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -39,10 +42,39 @@ const app = useAppStore()
 const thumbs = ref<Record<string, string>>({})
 /** 脚本目录里的 .py（脚本块的脚本下拉框）。 */
 const scripts = ref<string[]>([])
+/** 重新读脚本目录时的转圈标记（脚本块上的刷新按钮）。 */
+const scriptsLoading = ref(false)
+
+/** 列一遍脚本目录。往目录里新拷了 .py 时，点脚本块上的刷新按钮就走这里。 */
+async function loadScripts() {
+  scriptsLoading.value = true
+  try {
+    scripts.value = await scriptList()
+  } catch {
+    scripts.value = []
+  } finally {
+    scriptsLoading.value = false
+  }
+}
 // 脚本块改成条目里配之后，脚本列表要在这里自己列一遍
-void scriptList()
-  .then((list) => (scripts.value = list))
-  .catch(() => (scripts.value = []))
+void loadScripts()
+
+/** 宏目录里的 CATIA 宏（「CATIA宏」块的下拉框）。 */
+const macros = ref<string[]>([])
+const macrosLoading = ref(false)
+
+/** 重列宏目录：往宏文件夹里新拷了 .catvbs 之后不用重开条目。 */
+async function loadMacros() {
+  macrosLoading.value = true
+  try {
+    macros.value = await catiaMacroList()
+  } catch {
+    macros.value = []
+  } finally {
+    macrosLoading.value = false
+  }
+}
+void loadMacros()
 
 const groups = computed(() => {
   const map = new Map<string, BlockDef[]>()
@@ -81,11 +113,29 @@ function blockOf(key: string): unknown {
   return props.entry.块?.[key] ?? null
 }
 
-/** 写回一个「对象型」块（知识工程：{读取时间, 零件[]}）。 */
+/** 写回一个「对象型」块（知识工程：{读取时间, 零件[]}）。传 null = 清掉这条覆盖。 */
 function setBlock(key: string, value: unknown) {
   if (!props.entry.块) props.entry.块 = {}
-  props.entry.块[key] = value
+  if (value == null) delete props.entry.块[key]
+  else props.entry.块[key] = value
   emit('change')
+}
+
+/**
+ * 复制块的候选块：除了它自己和「没有可复制文本」的块。
+ *
+ * 图片是媒体列表、分隔线只是装饰，复制进剪贴板没有意义，所以排除。
+ */
+function copyCandidates(selfKey: string): string[] {
+  return props.blocks
+    .filter(
+      (block) =>
+        block.键 !== selfKey &&
+        block.类型 !== '图片' &&
+        block.类型 !== '分隔线' &&
+        block.类型 !== '复制'
+    )
+    .map((block) => block.键)
 }
 
 function setText(key: string, text: string) {
@@ -123,9 +173,25 @@ async function addImage(block: BlockDef) {
     const list = listOf(block.键)
     list.push(stored)
     setImages(block.键, list)
+    // 刚加的图还没缩略图，补一张（loadThumbs 只补缺的，不会重复读）
+    await loadThumbs()
     toastOk(`已把图片拷进页面目录：${stored}`)
   } catch (err) {
     toastError(err, '选图失败')
+  }
+}
+
+/** 把系统剪贴板里的图片直接贴进这个图片块（截图后不用先存盘再选）。 */
+async function pasteImageInto(block: BlockDef) {
+  try {
+    const stored = await pasteImage(props.pageName)
+    const list = listOf(block.键)
+    if (!list.includes(stored)) list.push(stored)
+    setImages(block.键, list)
+    await loadThumbs()
+    toastOk(`已粘贴剪贴板图片：${stored}`)
+  } catch (err) {
+    toastError(err, '粘贴图片失败')
   }
 }
 
@@ -212,17 +278,34 @@ watch(
             <CopyField
               v-else-if="block.类型 === '复制'"
               :keys="block.选项"
+              :override="blockOf(block.键)"
+              :candidates="copyCandidates(block.键)"
+              :on-override="(value: unknown) => setBlock(block.键, value)"
               :value-of="textOf"
               :label-of="labelOf"
+              readonly
             />
             <ScriptField
               v-else-if="block.类型 === '脚本'"
               :options="block.选项"
               :override="blockOf(block.键)"
               :scripts="scripts"
+              :reloading="scriptsLoading"
               :on-override="(value: unknown) => setBlock(block.键, value)"
               :value-of="textOf"
+              readonly
               @write="(key, text) => setText(key, text)"
+              @reload="loadScripts"
+            />
+            <!-- CATIA 宏：查看态只显示配置，不发 COM 调用 -->
+            <CatiaField
+              v-else-if="block.类型 === 'CATIA宏'"
+              :options="block.选项"
+              :override="blockOf(block.键)"
+              :macros="macros"
+              :on-override="(value: unknown) => setBlock(block.键, value)"
+              :value-of="textOf"
+              readonly
             />
             <KbField
               v-else-if="block.类型 === '知识工程'"
@@ -302,6 +385,14 @@ watch(
               <span class="thumb-name mono" :title="stored">{{ stored.split('/').pop() }}</span>
             </div>
             <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
+            <el-button
+              size="small"
+              :icon="Files"
+              title="把剪贴板里的图片贴进来（先截图或复制图片）"
+              @click="pasteImageInto(block)"
+            >
+              粘贴
+            </el-button>
           </div>
 
           <!-- 分隔线：core 里的类型，界面画一条线就够，不占录入空间 -->
@@ -317,6 +408,9 @@ watch(
           <CopyField
             v-else-if="block.类型 === '复制'"
             :keys="block.选项"
+            :override="blockOf(block.键)"
+            :candidates="copyCandidates(block.键)"
+            :on-override="(value: unknown) => setBlock(block.键, value)"
             :value-of="textOf"
             :label-of="labelOf"
           />
@@ -325,9 +419,24 @@ watch(
             :options="block.选项"
             :override="blockOf(block.键)"
             :scripts="scripts"
+            :reloading="scriptsLoading"
             :on-override="(value: unknown) => setBlock(block.键, value)"
             :value-of="textOf"
             @write="(key, text) => setText(key, text)"
+            @reload="loadScripts"
+          />
+
+          <!-- CATIA 宏：一次 COM 调用，搜索 + 居中都在 CATIA 进程内完成 -->
+          <CatiaField
+            v-else-if="block.类型 === 'CATIA宏'"
+            :options="block.选项"
+            :override="blockOf(block.键)"
+            :macros="macros"
+            :reloading="macrosLoading"
+            :on-override="(value: unknown) => setBlock(block.键, value)"
+            :value-of="textOf"
+            @write="(key, text) => setText(key, text)"
+            @reload="loadMacros"
           />
 
           <!-- 知识工程：数据来自 Python 读取，条目里只展示（一张卡片） -->

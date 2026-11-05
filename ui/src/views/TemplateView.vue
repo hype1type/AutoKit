@@ -33,6 +33,7 @@ import {
   type TemplateMeta
 } from '../api/pages'
 import { scriptList } from '../api/uiExtra'
+import { catiaMacroList } from '../api/catia'
 import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -276,6 +277,37 @@ const blockDialog = ref<{ open: boolean; index: number; form: BlockForm | null }
 /** 脚本目录里的 .py（脚本块的脚本下拉框）。 */
 const scripts = ref<string[]>([])
 
+/** 重新读脚本目录时的转圈标记。 */
+const scriptsLoading = ref(false)
+
+/** 重新列一遍脚本目录（往目录里新拷了 .py 时不用重开这个页面）。 */
+async function reloadScripts() {
+  scriptsLoading.value = true
+  try {
+    scripts.value = await scriptList()
+  } catch {
+    scripts.value = []
+  } finally {
+    scriptsLoading.value = false
+  }
+}
+
+/** 宏目录里的 CATIA 宏（.catvbs / .CATScript，「CATIA宏」块的下拉框）。 */
+const macros = ref<string[]>([])
+const macrosLoading = ref(false)
+
+/** 重列宏目录：不用退出模板编辑器就能看到新拷进来的宏。 */
+async function reloadMacros() {
+  macrosLoading.value = true
+  try {
+    macros.value = await catiaMacroList()
+  } catch {
+    macros.value = []
+  } finally {
+    macrosLoading.value = false
+  }
+}
+
 /** 可被「复制」「脚本」引用的其它块（排除正在编辑的这块）。 */
 const copyCandidates = computed(() =>
   (draft.value?.块 ?? []).filter((block) => block.键 !== blockDialog.value.form?.键)
@@ -293,6 +325,18 @@ function setOption(index: number, value: string) {
 
 const alignOptions = ['居左', '居中', '居右']
 const sizeOptions = ['小', '正常', '大']
+
+/**
+ * 内置宏：编译时打进 exe（Rust 侧 `BUILTIN_MACROS`），宏目录里没有也能直接跑。
+ * 切到「CATIA宏」时预填它，省得人以为「还得自己去放一个文件」。
+ */
+const BUILTIN_MACRO = 'SearchAndCenter.catvbs'
+
+function onTypeChange(kind: string) {
+  const form = blockDialog.value.form
+  if (!form) return
+  if (kind === 'CATIA宏' && !form.选项?.[0]) setOption(0, BUILTIN_MACRO)
+}
 
 function blankBlock(): BlockForm {
   const keys = new Set((draft.value?.块 ?? []).map((block) => block.键))
@@ -350,9 +394,13 @@ function confirmBlock() {
             .split(/[、,，]/)
             .map((item) => item.trim())
             .filter(Boolean)
-        : form.类型 === '复制' || form.类型 === '脚本' || form.类型 === '判断'
-          ? (form.选项 ?? []).filter(Boolean)
-          : [],
+        : form.类型 === 'CATIA宏'
+          ? // 位置参数：[宏, 目标值块, 状态写回块]。空位必须留着，
+            // 否则「只填了宏和写回块」时写回块会顶到目标位上
+            (form.选项 ?? []).slice(0, 3).map((item) => item ?? '')
+          : form.类型 === '复制' || form.类型 === '脚本' || form.类型 === '判断'
+            ? (form.选项 ?? []).filter(Boolean)
+            : [],
     说明: form.说明.trim(),
     对齐: form.对齐,
     字号: form.字号,
@@ -575,7 +623,8 @@ const columnRows = computed(() =>
 useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void save() }])
 
 onMounted(async () => {
-  scripts.value = await scriptList().catch(() => [])
+  await reloadScripts()
+  macros.value = await catiaMacroList().catch(() => [])
   kinds.value = await blockKinds().catch(() => [
     '文字',
     '长文本',
@@ -921,7 +970,7 @@ onMounted(async () => {
           <el-input v-model="blockDialog.form.键" class="mono" placeholder="数据的落点，模板内唯一" />
         </el-form-item>
         <el-form-item label="类型">
-          <el-select v-model="blockDialog.form.类型" class="fill-w">
+          <el-select v-model="blockDialog.form.类型" class="fill-w" @change="onTypeChange">
             <el-option v-for="kind in kinds" :key="kind" :label="kind" :value="kind" />
           </el-select>
         </el-form-item>
@@ -989,19 +1038,84 @@ onMounted(async () => {
             />
           </el-select>
         </el-form-item>
+        <!-- CATIA宏：宏文件 / 目标值来源块 / 状态写回块 -->
+        <template v-if="blockDialog.form.类型 === 'CATIA宏'">
+          <el-form-item label="宏">
+            <div class="row-fill">
+              <el-select
+                :model-value="blockDialog.form.选项[0] ?? ''"
+                filterable
+                allow-create
+                placeholder="宏目录里的 .catvbs / .CATScript"
+                style="flex: 1"
+                @update:model-value="setOption(0, String($event ?? ''))"
+              >
+                <el-option v-for="name in macros" :key="name" :label="name" :value="name" />
+              </el-select>
+              <el-button
+                text
+                :icon="Refresh"
+                :loading="macrosLoading"
+                title="重新读取宏目录"
+                @click="reloadMacros"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item label="目标值取哪个块">
+            <el-select
+              :model-value="blockDialog.form.选项[1] ?? ''"
+              clearable
+              placeholder="（零件号 / 实例名所在的块）"
+              style="width: 100%"
+              @update:model-value="setOption(1, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="`${other.显示名}（${other.键}）`"
+                :value="other.键"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="状态写回哪个块">
+            <el-select
+              :model-value="blockDialog.form.选项[2] ?? ''"
+              clearable
+              placeholder="（不写回，只在块里显示）"
+              style="width: 100%"
+              @update:model-value="setOption(2, String($event ?? ''))"
+            >
+              <el-option
+                v-for="other in copyCandidates"
+                :key="other.键"
+                :label="`${other.显示名}（${other.键}）`"
+                :value="other.键"
+              />
+            </el-select>
+          </el-form-item>
+        </template>
         <!-- 脚本块：脚本 / 参数来源块 / 结果写回块 -->
         <template v-if="blockDialog.form.类型 === '脚本'">
           <el-form-item label="脚本">
-            <el-select
-              :model-value="blockDialog.form.选项[0] ?? ''"
-              filterable
-              allow-create
-              placeholder="脚本目录里的 .py"
-              style="width: 100%"
-              @update:model-value="setOption(0, String($event ?? ''))"
-            >
-              <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
-            </el-select>
+            <div class="row-fill">
+              <el-select
+                :model-value="blockDialog.form.选项[0] ?? ''"
+                filterable
+                allow-create
+                placeholder="脚本目录里的 .py"
+                style="width: 100%"
+                @update:model-value="setOption(0, String($event ?? ''))"
+              >
+                <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
+              </el-select>
+              <el-button
+                text
+                :icon="Refresh"
+                :loading="scriptsLoading"
+                title="重新读取脚本目录（新拷进去的 .py 会出现在下拉里）"
+                @click="reloadScripts"
+              />
+            </div>
           </el-form-item>
           <el-form-item label="参数取哪个块">
             <el-select
@@ -1395,6 +1509,14 @@ header.sub {
 }
 
 .fill-w {
+  width: 100%;
+}
+
+/* 下拉框 + 旁边一颗小按钮（脚本下拉旁的「重新加载」） */
+.row-fill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
 }
 

@@ -8,7 +8,7 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { VideoPlay } from '@element-plus/icons-vue'
+import { Refresh, VideoPlay } from '@element-plus/icons-vue'
 
 import { runScript } from '../../api/kb'
 import { errorText } from '../../api/ipc'
@@ -25,12 +25,16 @@ const props = defineProps<{
   onOverride?: (value: unknown) => void
   /** 取某个块当前值（参数 / 目标都用它） */
   valueOf: (key: string) => string
+  /** 正在重新读取脚本目录（按钮转圈用） */
+  reloading?: boolean
   readonly?: boolean
 }>()
 
 const emit = defineEmits<{
   /** 把结果写回目标块 */
   write: [key: string, text: string]
+  /** 重新读取脚本目录（刚往目录里拷了 .py，不用重开条目） */
+  reload: []
 }>()
 
 const busy = ref(false)
@@ -95,6 +99,16 @@ async function run() {
       </el-select>
       <span v-if="paramKey" class="hint">参数 ← {{ paramKey }}</span>
       <span v-if="targetKey" class="hint">结果 → {{ targetKey }}</span>
+      <!-- 往脚本目录里新拷了 .py 时不用重开条目：点一下重新列目录 -->
+      <el-button
+        v-if="!readonly"
+        size="small"
+        text
+        :icon="Refresh"
+        :loading="reloading"
+        title="重新读取脚本目录（新拷进去的 .py 会出现在下拉里）"
+        @click="emit('reload')"
+      />
       <span class="fill" />
       <el-button
         v-if="!readonly"

@@ -106,6 +106,67 @@ pub fn script_list() -> Vec<String> {
     names.sort();
     names
 }
+
+// ---------------------------------------------------------------------------
+// 宏目录：「CATIA宏」块用的 .catvbs 放这里；没单独配就跟脚本目录走
+// ---------------------------------------------------------------------------
+
+/// 宏目录：`ui_extra.json` 的 `catiaMacroDir`，没配就退回脚本目录。
+///
+/// 单独一项是因为宏可能和 Python 脚本分开放（宏必须给 CATIA 的
+/// `ExecuteScript` 当「库目录」用，路径必须是绝对的）。
+pub fn catia_macro_dir() -> String {
+    let saved = load().remove("catiaMacroDir");
+    match saved.and_then(|value| value.as_str().map(|text| text.trim().to_string())) {
+        Some(text) if !text.is_empty() => text,
+        _ => script_dir(),
+    }
+}
+
+/// 命令：读宏目录。
+#[tauri::command]
+pub fn catia_macro_dir_get() -> String {
+    catia_macro_dir()
+}
+
+/// 命令：设宏目录（必须是个存在的目录）。
+#[tauri::command]
+pub fn catia_macro_dir_set(path: String) -> Result<String, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("宏目录不能为空".to_string());
+    }
+    if !std::path::Path::new(path).is_dir() {
+        return Err(format!("找不到这个目录：{path}"));
+    }
+    let mut map = load();
+    map.insert("catiaMacroDir".to_string(), json!(path));
+    store(&map)?;
+    Ok(path.to_string())
+}
+
+/// 命令：列宏目录里的 CATIA 宏（`.catvbs` / `.CATScript`，「CATIA宏」块的下拉框用）。
+///
+/// 内置宏（编译进 exe 的那几个）也会一起列出来 —— 它们在宏目录里可能
+/// 还没有对应文件，但点下去就能用，不该让人以为「没得选」。
+#[tauri::command]
+pub fn catia_macro_list() -> Vec<String> {
+    let dir = std::path::PathBuf::from(catia_macro_dir());
+    let mut names: Vec<String> = crate::catia::builtin_macro_names();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if crate::catia::is_macro_file(&path) {
+                if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
 #[cfg(test)]
 mod tests {
     use super::*;

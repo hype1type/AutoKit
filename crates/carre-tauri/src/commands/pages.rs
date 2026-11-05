@@ -345,6 +345,46 @@ pub fn entry_widths(page_name: String, entry: Entry) -> CmdResult<Vec<f32>> {
     Ok(layout_widths(&entry, template.as_ref(), &columns))
 }
 
+/// 复制一条条目：块值、表格、列定义都原样带走，只换 id 和标题。
+///
+/// 标题加「副本」后缀（连开几次就带编号），免得列表里两条一模一样分不清。
+/// 新条目**追加到末尾**（core 的 `Page::add` 就是 push），所以前端取最后一条即可。
+#[tauri::command]
+pub fn duplicate_entry(page_name: String, entry_id: String) -> CmdResult<PagePayload> {
+    let mut page = page::load_page(&page_name)?;
+    let Some(source) = page.entry(&entry_id).cloned() else {
+        return Err(format!("这一页里没有条目 {entry_id}"));
+    };
+
+    let mut copy = source.clone();
+    copy.id = page::fresh_id();
+    copy.updated = page::now_text();
+    copy.title = copy_title(&page, &source.title);
+
+    let index = page.upsert(copy);
+    page::save_page(&page)?;
+    crate::log_info!("复制条目：{page_name} / {} → 第 {} 条", source.title, index + 1);
+    load_payload(&page_name)
+}
+
+/// 生成一个不和现有条目重名的标题：`X 副本`、`X 副本 2`、`X 副本 3`…
+fn copy_title(page: &Page, title: &str) -> String {
+    let base = title.trim();
+    let base = if base.is_empty() { "未命名" } else { base };
+    let taken = |candidate: &str| page.entries.iter().any(|entry| entry.title == candidate);
+    let first = format!("{base} 副本");
+    if !taken(&first) {
+        return first;
+    }
+    for n in 2..1000 {
+        let candidate = format!("{first} {n}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    format!("{first} {}", page::fresh_id())
+}
+
 /// 删一条条目（进条目回收站，不真删）。
 #[tauri::command]
 pub fn remove_entry(page_name: String, entry_id: String) -> CmdResult<PagePayload> {
@@ -459,7 +499,7 @@ pub fn delete_template(name: String) -> CmdResult<String> {
 pub fn validate_template(template: Template) -> Vec<ProblemDto> {
     // core 只认得它自带的块类型；「标准件 / 知识工程 / 脚本 / 复制 / 判断」是我们扩展的，
     // core 会保险地报一句「类型不认识，会按文字显示」—— 这句在我们这儿是噪音，过滤掉。
-    let ours = ["标准件", "知识工程", "脚本", "复制", "判断"];
+    let ours = ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"];
     template
         .validate()
         .iter()
@@ -914,7 +954,7 @@ pub fn block_kinds() -> Vec<String> {
         .iter()
         .map(|k| k.to_string())
         .collect();
-    for extra in ["标准件", "知识工程", "脚本", "复制", "判断"] {
+    for extra in ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"] {
         if !kinds.iter().any(|kind| kind == extra) {
             kinds.push(extra.to_string());
         }

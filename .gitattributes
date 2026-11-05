@@ -1,0 +1,6 @@
+# CATIA 按系统代码页读 .catvbs / .CATScript：
+#  1. 换行必须是 CRLF（LF-only 在部分版本上解析直接失败）；
+#  2. 不能带 UTF-8 BOM。BOM 属于文件内容，git 不会加，但也别手工加上。
+# 这里钉住换行，避免换台机器检出成 LF。
+*.catvbs text eol=crlf
+*.CATScript text eol=crlf

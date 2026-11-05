@@ -28,6 +28,7 @@ import {
 } from '../api/maintenance'
 import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
 import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
+import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
 import { copyText } from '../api/clipboard'
 import {
@@ -313,6 +314,41 @@ async function saveScriptDir() {
   }
 }
 
+// ---- 宏目录（「CATIA宏」块用的 .catvbs；没单独配就跟脚本文件夹走） ----
+const macroDir = ref('')
+
+async function loadMacroDir() {
+  try {
+    macroDir.value = await catiaMacroDirGet()
+  } catch (err) {
+    toastError(err, '读宏目录失败')
+  }
+}
+
+async function pickMacroDir() {
+  try {
+    const picked = await openDialog({ directory: true, multiple: false })
+    if (!picked || Array.isArray(picked)) return
+    macroDir.value = picked
+    await saveMacroDir()
+  } catch (err) {
+    toastError(err, '选目录失败')
+  }
+}
+
+async function saveMacroDir() {
+  kbBusy.value = true
+  try {
+    await catiaMacroDirSet(macroDir.value.trim())
+    await loadMacroDir()
+    toastOk('已保存宏目录')
+  } catch (err) {
+    toastError(err, '保存宏目录失败')
+  } finally {
+    kbBusy.value = false
+  }
+}
+
 /** 试读一次：能连上 CATIA 就把读到的零件和参数个数报出来。 */
 async function testKbRead() {
   kbBusy.value = true
@@ -335,6 +371,7 @@ onMounted(async () => {
   await reloadTrash()
   await loadKb()
   await loadScriptDir()
+  await loadMacroDir()
 })
 </script>
 
@@ -443,6 +480,35 @@ onMounted(async () => {
             </template>
             配置存在 <code>carre/data/kb_python.json</code>。读取时连的是「当前已打开」的
             CATIA（不新建实例），所以要先把零件打开；CATIA 与程序权限要一致（都用普通权限）。
+          </div>
+        </div>
+      </el-card>
+
+      <!-- CATIA 宏：数据页「CATIA宏」块用的 .catvbs / .CATScript 放这里 -->
+      <el-card v-if="tab === 'ui'" shadow="never">
+        <template #header><span class="card-title">CATIA 宏（定位并居中）</span></template>
+        <div class="grid">
+          <label class="field">
+            <span>宏文件夹（「CATIA宏」块从这个目录找 <code>.catvbs</code> / <code>.CATScript</code>）</span>
+            <div class="row">
+              <el-input v-model="macroDir" placeholder="默认与脚本文件夹相同" />
+              <el-button :loading="kbBusy" @click="pickMacroDir">选目录…</el-button>
+              <el-button type="primary" :loading="kbBusy" @click="saveMacroDir">保存</el-button>
+            </div>
+          </label>
+          <div class="hint note">
+            宏由 CATIA 自己执行（<code>SystemService.ExecuteScript</code>），程序只发一次 COM
+            调用：搜索、居中都在 CATIA 进程内完成，不会新开 CATIA。
+            <br />
+            只认 <code>.catvbs</code>（VBScript）和 <code>.CATScript</code> 两种后缀 ——
+            普通的 <code>.vbs</code> 不是 CATIA 宏，改名成 <code>.catvbs</code> 就能用。
+            <br />
+            入口函数：内置宏固定 <code>CATMain(target)</code>；自己写的宏如果不要参数，
+            写成 <code>Sub CATMain()</code> 即可（块里把「目标值取哪个块」留空就不传参）。
+            <br />
+            <strong>不用自己放宏文件</strong>：内置的
+            <code>SearchAndCenter.catvbs</code> 已经编进程序，宏文件夹里没有它时会自动展开到
+            数据目录的 <code>catia-macros/</code>。想改逻辑就把同名文件放进这里，你的版本优先。
           </div>
         </div>
       </el-card>

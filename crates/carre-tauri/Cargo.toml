@@ -35,8 +35,17 @@ base64 = "0.22"
 # 导出 XLSX：core 只读不写，写能力放在 command 层（打一个最小 OOXML 包）
 zip = "8"
 
-# 剪贴板写图片（CF_DIB）与窗口置顶之外的原生补丁
+# CATIA 直连（catia.rs）：GetActiveObject + IDispatch 晚绑定，把 target 交给
+# .catvbs 宏在 CATIA 进程内搜索并居中。只认这几个模块，不引整个 Win32 绑定。
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+] }
+
+# 剪贴板写图片（CF_DIB）与窗口置顶之外的原生补丁
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

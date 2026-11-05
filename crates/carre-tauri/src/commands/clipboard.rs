@@ -43,6 +43,26 @@ pub fn attach_clipboard_image<R: Runtime>(
     crate::commands::image::attach_data(&state, &code, &slot, &data, None)
 }
 
+/// 把剪贴板里的位图贴进某个页面的 `media/` 目录，返回块里该存的相对路径。
+///
+/// 和「选图」走同一条落库规则（`media::import`：按内容指纹命名、扩展名跟文件头
+/// 走），只是源文件来自剪贴板 —— 先落一个临时 PNG，导入后立刻删掉临时文件。
+#[tauri::command]
+pub fn paste_page_image<R: Runtime>(app: AppHandle<R>, page_name: String) -> CmdResult<String> {
+    let png = clipboard_png(&app)?;
+
+    // 临时文件名带上时间戳，避免同一秒连贴两张时抢同一个文件。
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f");
+    let temp = std::env::temp_dir().join(format!("粘贴图片-{stamp}.png"));
+    std::fs::write(&temp, &png).map_err(|e| context("剪贴板图片落临时文件失败", e))?;
+
+    let stored = carre_core::media::import(&page_name, &temp);
+    let _ = std::fs::remove_file(&temp);
+    let stored = stored?;
+    crate::log_info!("粘贴图片：{page_name} ← 剪贴板（{stored}）");
+    Ok(stored)
+}
+
 /// 剪贴板位图 → PNG 字节（剪贴板里没有图就报一句人话）。
 fn clipboard_png<R: Runtime>(app: &AppHandle<R>) -> CmdResult<Vec<u8>> {
     // 插件报的是英文原话（"The clipboard contents were not available ..."），

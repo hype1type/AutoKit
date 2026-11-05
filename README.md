@@ -150,6 +150,18 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
 - PDF：真实手册（604 页）渲染 + 框选裁剪挂到槽位 + 页码偏移持久化（`tests/pdf_crop.rs`）。
 - 单实例：第二个进程启动后自行退出并激活已有窗口。
 
+### 数据页的条目操作
+
+- **复制块可以按条目改指向**：模板里勾的是默认值，条目里那个多选框一改就只影响这一条
+  （存 `块[块键] = {复制: [键…]}`，点「恢复模板」删掉覆盖值回到模板配置）；
+- **条目复制副本**：条目右键「复制副本」，块值 / 表格 / 列定义原样带走，标题自动变成
+  `X 副本`（重名再补 `2`、`3`…），新条目排在最后并直接打开（`duplicate_entry`）；
+- **重新加载脚本**：脚本块下拉旁的 ↻ 只重读脚本目录 —— 往目录里新拷了 `.py` 不用重开
+  条目（模板编辑器的脚本下拉旁也有一个）；
+- **图片块可以粘贴**：截图后点「粘贴」直接把剪贴板位图落进页面 `media/`
+  （`paste_page_image`，落库走 `media::import` 那套按内容指纹命名 + 扩展名跟文件头），
+  缩略图当场补上。
+
 ### 与旧版的差异（有意为之，或尚未接 UI）
 
 - **自绘滚动条 / 十字高亮 / 自研文本编辑器**：按文档 §2.2 删除，改用浏览器原生能力。
@@ -337,3 +349,42 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
 
 脚本失败会翻成人话：连不上 CATIA（多半是权限级别不一致）、没装 pywin32/pycatia、
 没打开文档、文档里没有 CATPart。
+
+### CATIA 宏（定位并居中）
+
+模板块类型「CATIA宏」：把「零件号 / 实例名」交给 CATIA **进程内**的 `.catvbs` 宏去
+搜索并 Center Graph。和「脚本」块（Python 子进程 + stdout）完全独立，两者互不影响。
+
+- 为什么不再走 pycatia：整车（几万零件）里搜一次 22 秒，跨进程 + 逐层封装 + CATIA
+  每次选择都刷新内部表示，三笔开销叠在一起。现在只剩**一次 COM 调用**，搜索和居中
+  都在 CATIA 里跑；
+- 调用链：`catia.rs`（`GetActiveObject` 取**已运行**的 `CATIA.Application`，绝不新开）
+  → `SystemService.ExecuteScript(宏目录, 1, 宏文件, "CATMain", [target])`。库类型
+  `1 = catScriptLibraryTypeDirectory`，库名是**目录**、文件名单独传，实参在
+  `DISPPARAMS` 里是**倒序**的；
+- 宏入口固定 `CATMain(target)`，模板里配三项：`选项[0]` 宏文件名、`选项[1]` 目标值
+  取自哪个块、`选项[2]` 状态写回哪个块（可空）。条目里可以用 `{宏: "x.catvbs"}`
+  覆盖模板默认，和脚本块同一套写法；
+- **可以放自己的宏**：宏目录里所有 `.catvbs` / `.CATScript` 都会出现在下拉框里，
+  点按钮同样能跑。后缀只认这两种（CATIA 文件系统宏库的语言）；Windows 上随手写的
+  `.vbs` 不是 CATIA 宏，改名成 `.catvbs` 即可，内容基本不用动。自己写的宏如果不需要
+  参数，声明成 `Sub CATMain()`，并且把模板里「目标值取哪个块」留空 —— 块会把参数数组
+  传成空数组；自定义宏不回写结果文件也算成功（只是界面上拿不到「命中几个」）。
+- 宏目录：设置 → CATIA 宏（`ui_extra.json` 的 `catiaMacroDir`），不配就跟脚本文件夹
+  同一个目录；
+- **宏文件不用手动放**：`scripts/catia/SearchAndCenter.catvbs` 在编译期就被
+  `include_str!` 打进 exe 了。宏目录里有同名文件就用你的（方便改搜索逻辑），没有就把
+  内置版本展开到 `<数据目录>/catia-macros/` 再执行 —— 装好、把块配好，点按钮就能跑。
+  模板编辑器里切到「CATIA宏」也会自动把宏名填成内置那个；
+- 宏里必须全程 `On Error Resume Next`：`ExecuteScript` 期间冒出的未捕获错误会在
+  CATIA 里弹模态框，把调用方**永久**卡住。结论写在 `%TEMP%\carre_catia_result.txt`
+  （ASCII 的 `key=value`），后端读完就删 —— `ExecuteScript` 的返回值不可靠；
+- 宏文件**保持纯 ASCII**：CATIA 按 ANSI 代码页读 `.catvbs`，UTF-8 BOM 或中文注释
+  会让解析直接失败，而且报错信息毫无线索。
+- 结果文件里 `sel=` 是**最终选择集大小**、`cmd=` 是居中实际用的命令名
+  （`Hdr` / `Graph` / `Localized`，空 = 三种命令名都被 CATIA 拒了）。后端拿 `ok=1`
+  但 `sel=0` 会直接报错，不会出现「界面说成功、CATIA 里什么也没选中」；
+- 两个已踩过的坑：`Selection.Item(i)` 返回的是 `SelectedItem` 包装器，取对象必须
+  `.Item(i).Value`，否则 `Selection.Add` 静默失败（`On Error Resume Next` 会吞掉）；
+  `StartCommand` 在**装配设计工作台**下对部分版本不生效，所以宏里按
+  `CATCafCenterGraphHdr` → `CATCafCenterGraph` → `Center Graph` 三级降级。

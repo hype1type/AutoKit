@@ -16,6 +16,8 @@
 .DS_Store
 Thumbs.db
 .codemap
+# AI 协作上下文（会话记忆、任务数据），不进版本库
+/.workbuddy/
 # 临时 git worktree（对照旧版源码用）
 .ref/
 python-3.10.2/*
