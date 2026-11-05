@@ -181,7 +181,7 @@ async function run() {
         :disabled="!script"
         @click="run"
       >
-        定位并居中
+        执行宏
       </el-button>
     </div>
     <pre v-if="result" class="out mono selectable" :class="{ bad: !ok }">{{ result }}</pre>
