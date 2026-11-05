@@ -43,7 +43,9 @@ const busy = ref(false)
 const result = ref('')
 /** 最近一次是否成功（决定状态文字的颜色）。 */
 const ok = ref(true)
-/** CATIA 在不在：null = 还没探测。只在编辑态探一次，查看态别去碰 COM。 */
+/** 查看态临时选的宏：只影响这一眼的执行，不写回条目（查看态不落盘）。 */
+const localPick = ref('')
+/** CATIA 在不在：null = 还没探测。 */
 const catiaRunning = ref<boolean | null>(null)
 
 onMounted(async () => {
@@ -56,8 +58,9 @@ onMounted(async () => {
   }
 })
 
-/** 实际用哪个宏：条目覆盖优先，否则用模板默认。 */
+/** 实际用哪个宏：查看态临时选择 > 条目覆盖 > 模板默认。 */
 const script = computed(() => {
+  if (props.readonly && localPick.value) return localPick.value
   const raw = props.override
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const picked = (raw as Record<string, unknown>).宏
@@ -66,15 +69,15 @@ const script = computed(() => {
   return props.options[0] ?? ''
 })
 
-/** 改这一条的宏（不影响别的条目、也不改模板）。 */
+/** 换宏：编辑态写回条目，查看态只在本地切（能换着跑，但不改数据）。 */
 function pickMacro(name: string) {
   const text = name.trim()
-  // 清空下拉 = 丢掉覆盖，回到模板默认（否则会存一个 {宏: ""} 把模板值挡掉）
-  if (!text) {
-    props.onOverride?.(null)
+  if (props.readonly) {
+    localPick.value = text
     return
   }
-  props.onOverride?.({ 宏: text })
+  // 清空 = 丢掉覆盖，回到模板默认（否则会存一个 {宏: ""} 把模板值挡掉）
+  props.onOverride?.(text ? { 宏: text } : null)
 }
 
 /** 这一条是否单独换过宏 —— 有覆盖值时给一个「恢复模板」的出口。 */
@@ -127,45 +130,40 @@ async function run() {
 <template>
   <div class="catia">
     <div class="head">
-      <!-- 编辑态：这一条可以单独换宏（只影响本条，不动模板） -->
-      <template v-if="!readonly">
-        <el-select
-          :model-value="script"
-          size="small"
-          filterable
-          clearable
-          allow-create
-          placeholder="选宏（.catvbs / .CATScript）"
-          class="macro-pick"
-          @update:model-value="pickMacro(String($event ?? ''))"
-        >
-          <el-option v-for="name in macros ?? []" :key="name" :label="name" :value="name" />
-        </el-select>
-        <el-button
-          size="small"
-          text
-          :icon="Refresh"
-          :loading="reloading"
-          title="重新读取宏目录（新拷进去的宏会出现在下拉里）"
-          @click="emit('reload')"
-        />
-        <el-button
-          v-if="overridden"
-          size="small"
-          text
-          title="丢掉这一条的单独设置，回到模板里的宏"
-          @click="resetToTemplate"
-        >
-          恢复模板
-        </el-button>
-      </template>
-      <!-- 查看态：直接显示用哪个宏，别给一个点不动的灰下拉 -->
-      <span v-else class="hint mono">宏：{{ script || '（模板里没选）' }}</span>
+      <!-- 两种状态都能换宏：编辑态写回条目，查看态只在本次执行里临时生效 -->
+      <el-select
+        :model-value="script"
+        size="small"
+        filterable
+        allow-create
+        placeholder="宏"
+        class="macro-pick"
+        @update:model-value="pickMacro(String($event ?? ''))"
+      >
+        <el-option v-for="name in macros ?? []" :key="name" :label="name" :value="name" />
+      </el-select>
       <span v-if="targetKey" class="hint">
         目标 ← {{ targetKey }}<template v-if="targetValue">（{{ targetValue }}）</template>
         <template v-else>（空，不传参）</template>
       </span>
       <span v-if="writeKey" class="hint">状态 → {{ writeKey }}</span>
+      <el-button
+        size="small"
+        text
+        :icon="Refresh"
+        :loading="reloading"
+        title="重新读取宏目录（新拷进去的宏会出现在下拉里）"
+        @click="emit('reload')"
+      />
+      <el-button
+        v-if="!readonly && overridden"
+        size="small"
+        text
+        title="丢掉这一条的单独设置，回到模板里的宏"
+        @click="resetToTemplate"
+      >
+        恢复模板
+      </el-button>
       <span v-if="catiaRunning === false" class="hint warn">CATIA 未运行</span>
       <span class="fill" />
       <el-button
@@ -199,7 +197,7 @@ async function run() {
 }
 
 .macro-pick {
-  width: 190px;
+  width: 170px;
 }
 
 .fill {

@@ -297,15 +297,17 @@ watch(
               @write="(key, text) => setText(key, text)"
               @reload="loadScripts"
             />
-            <!-- CATIA 宏：查看态只显示配置，不发 COM 调用 -->
+            <!-- CATIA 宏：查看态也能定位（只读 COM 调用），但不回写状态块 -->
             <CatiaField
               v-else-if="block.类型 === 'CATIA宏'"
               :options="block.选项"
               :override="blockOf(block.键)"
               :macros="macros"
+              :reloading="macrosLoading"
               :on-override="(value: unknown) => setBlock(block.键, value)"
               :value-of="textOf"
               readonly
+              @reload="loadMacros"
             />
             <KbField
               v-else-if="block.类型 === '知识工程'"
