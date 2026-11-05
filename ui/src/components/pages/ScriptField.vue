@@ -7,7 +7,7 @@
   输出即块值：脚本 stdout 原样写进目标块（模板里不配目标块就只在本块里显示）。
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Refresh, VideoPlay } from '@element-plus/icons-vue'
 
 import { runScript } from '../../api/kb'
@@ -76,6 +76,14 @@ function pickScript(name: string) {
 function resetToTemplate() {
   props.onOverride?.(null)
 }
+
+// 换条目（模板配置或覆盖值变了）时把查看态的临时选择清掉，别带到下一条身上
+watch(
+  () => [props.options[0], props.override],
+  () => {
+    localPick.value = ''
+  }
+)
 const paramKey = computed(() => props.options[1] ?? '')
 const targetKey = computed(() => props.options[2] ?? '')
 

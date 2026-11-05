@@ -9,7 +9,7 @@
   后端读完再回给这里（见 crates/carre-tauri/src/catia.rs）。
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Aim, Refresh } from '@element-plus/icons-vue'
 
 import { catiaCenter, catiaStatus } from '../../api/catia'
@@ -92,6 +92,14 @@ const overridden = computed(() => {
 function resetToTemplate() {
   props.onOverride?.(null)
 }
+
+// 换条目（模板配置或覆盖值变了）时把查看态的临时选择清掉，别带到下一条身上
+watch(
+  () => [props.options[0], props.override],
+  () => {
+    localPick.value = ''
+  }
+)
 
 const targetKey = computed(() => props.options[1] ?? '')
 const writeKey = computed(() => props.options[2] ?? '')
