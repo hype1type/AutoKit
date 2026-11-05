@@ -327,15 +327,13 @@ const alignOptions = ['居左', '居中', '居右']
 const sizeOptions = ['小', '正常', '大']
 
 /**
- * 内置宏：编译时打进 exe（Rust 侧 `BUILTIN_MACROS`），宏目录里没有也能直接跑。
- * 切到「CATIA宏」时预填它，省得人以为「还得自己去放一个文件」。
+ * 宏都来自宏目录（程序里不再内置）。切到「CATIA宏」时，如果目录里有宏就预填第一个，
+ * 省得人以为「还得自己去放一个文件」；目录是空的就留空，让人自己去放。
  */
-const BUILTIN_MACRO = 'SearchAndCenter.catvbs'
-
 function onTypeChange(kind: string) {
   const form = blockDialog.value.form
   if (!form) return
-  if (kind === 'CATIA宏' && !form.选项?.[0]) setOption(0, BUILTIN_MACRO)
+  if (kind === 'CATIA宏' && !form.选项?.[0] && macros.value[0]) setOption(0, macros.value[0])
 }
 
 function blankBlock(): BlockForm {

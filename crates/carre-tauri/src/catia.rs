@@ -10,8 +10,11 @@
 //! ```text
 //! Rust(本文件)  --IDispatch-->  CATIA.exe
 //!                                  └─ SystemService.ExecuteScript
-//!                                       └─ SearchAndCenter.catvbs: CATMain(target)
+//!                                       └─ <宏目录>\xxx.catvbs: CATMain(target)
 //! ```
+//!
+//! 宏文件不打进 exe：运行时从「设置 → CATIA 宏」配的那个目录里读，
+//! 改宏、加宏都不用重新编译。
 //!
 //! ## 几个必须踩对的点
 //!
@@ -49,24 +52,6 @@ pub struct CatiaCenterResult {
 pub struct CatiaStatus {
     pub running: bool,
     pub message: String,
-}
-
-/// 随程序发布的内置宏：编译时把 `scripts/catia/*.catvbs` 打进 exe，
-/// 用户**不需要**手动拷贝到宏目录。
-///
-/// 优先级：宏目录里有同名文件就用用户的（他可能改过参数、改过搜索逻辑），
-/// 没有就把内置版本写到 `<数据目录>/catia-macros/` 再用。这样「装好就能点」。
-const BUILTIN_MACROS: &[(&str, &str)] = &[(
-    "SearchAndCenter.catvbs",
-    include_str!("../../../scripts/catia/SearchAndCenter.catvbs"),
-)];
-
-/// 内置宏的文件名（模板下拉框要把它们一起列出来）。
-pub fn builtin_macro_names() -> Vec<String> {
-    BUILTIN_MACROS
-        .iter()
-        .map(|(name, _)| (*name).to_string())
-        .collect()
 }
 
 /// CATIA「文件系统宏库」认得的后缀。
@@ -229,19 +214,9 @@ mod imp {
         let by_field = report.get("by").cloned().unwrap_or_default();
 
         if report.is_empty() {
-            // 自己写的宏不一定会回写结果文件，那也不算失败：调用本身没报错，
-            // 说明 CATIA 已经把宏跑完了。只有内置宏才有「必须回写」的约定，
-            // 内置宏没写，才是真的出了问题。
-            let builtin = super::BUILTIN_MACROS
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case(script));
-            if builtin {
-                return Err(format!(
-                    "宏执行完了，但没有回写结果文件（{}）。\n\
-                     多半是宏里抛了未捕获的错误 —— 到 CATIA 里手动跑一次这个宏看看。",
-                    result_path.display()
-                ));
-            }
+            // 宏不一定回写结果文件，那也不算失败：调用本身没报错，说明 CATIA
+            // 已经把宏跑完了。只有约定「必须回写」的宏没写才是问题，而这是宏作者
+            // 自己的约定，后端无从判断 —— 所以一律按「跑完了但没结论」报。
             return Ok(CatiaCenterResult {
                 target: target.to_string(),
                 matched: 0,
@@ -249,7 +224,7 @@ mod imp {
                 elapsed_ms,
                 message: format!(
                     "宏 {script} 已执行完成（{elapsed_ms} ms）。它没有回写结果文件，\
-                     所以看不出有没有命中 —— 自定义宏这样是正常的。"
+                     所以看不出有没有命中 —— 不写结果文件的宏这样是正常的。"
                 ),
             });
         }
@@ -308,8 +283,9 @@ mod imp {
 
     /// 找到要执行的宏，返回（库目录, 宏文件绝对路径）。
     ///
-    /// 顺序：宏目录里的同名文件 → 内置宏（落到 `<数据目录>/catia-macros/`）。
-    /// 用户把宏放自己的目录并改过，就永远用他的；没放则开箱即用。
+    /// 只认**宏目录**里的文件：不再把宏编进 exe、也不再往数据目录里解一份。
+    /// 宏目录就是用户在「设置 → CATIA 宏」里配的那个（没配时退回脚本目录），
+    /// 改了宏文件当场生效，不用重新编译程序。
     fn resolve_macro(script: &str) -> Result<(PathBuf, PathBuf), String> {
         if !super::is_macro_file(Path::new(script)) {
             return Err(format!(
@@ -319,36 +295,34 @@ mod imp {
             ));
         }
 
-        let user_dir = PathBuf::from(crate::commands::ui_extra::catia_macro_dir());
-        let user_file = user_dir.join(script);
-        if user_file.is_file() {
-            return Ok((user_dir, user_file));
-        }
-
-        let Some((_, body)) = super::BUILTIN_MACROS
-            .iter()
-            .find(|(name, _)| *name == script)
-        else {
-            return Err(format!(
-                "宏文件不存在：{}\n\
-                 宏目录里没有这个文件，内置宏里也没有它。\n\
-                 到「设置 → CATIA 宏」确认目录，或者换成内置的 SearchAndCenter.catvbs。",
-                user_file.display()
-            ));
-        };
-
-        let dir = carre_core::paths::data_dir().join("catia-macros");
-        std::fs::create_dir_all(&dir)
-            .map_err(|err| format!("建宏缓存目录失败（{}）：{err}", dir.display()))?;
+        let dir = PathBuf::from(crate::commands::ui_extra::catia_macro_dir());
         let path = dir.join(script);
-        let up_to_date = std::fs::read(&path)
-            .map(|bytes| bytes == body.as_bytes())
-            .unwrap_or(false);
-        if !up_to_date {
-            std::fs::write(&path, body)
-                .map_err(|err| format!("写内置宏失败（{}）：{err}", path.display()))?;
+        if path.is_file() {
+            return Ok((dir, path));
         }
-        Ok((dir, path))
+
+        // 报错时把目录里现有的宏列出来：多数情况是名字拼错或拷错目录。
+        let mut available: Vec<String> = std::fs::read_dir(&dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|item| super::is_macro_file(item))
+                    .filter_map(|item| item.file_name()?.to_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        available.sort();
+        let hint = if available.is_empty() {
+            "宏目录里现在一个宏都没有。".to_string()
+        } else {
+            format!("宏目录里现有：{}", available.join("、"))
+        };
+        Err(format!(
+            "宏文件不存在：{}\n{hint}\n\
+             到「设置 → CATIA 宏」确认目录，或把宏文件拷进这个目录。",
+            path.display()
+        ))
     }
 
     // ------------------------------------------------------------------ COM
@@ -628,31 +602,7 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_macro_file, BUILTIN_MACROS};
-
-    /// 内置宏最容易坏在两处：文件被挪走（include_str! 编不过，这个测试就编不过了），
-    /// 以及有人把中文注释或 UTF-8 BOM 写进去 —— CATIA 按 ANSI 读，BOM 会让解析
-    /// 直接失败且报错毫无线索。这里把这两条钉住。
-    #[test]
-    fn builtin_macro_is_ascii_without_bom() {
-        assert!(!BUILTIN_MACROS.is_empty());
-        for (name, body) in BUILTIN_MACROS {
-            assert!(is_macro_file(std::path::Path::new(name)), "{name} 不是宏文件");
-            assert!(body.is_ascii(), "{name} 里有非 ASCII 字符，CATIA 会读坏");
-            assert!(
-                !body.starts_with('\u{feff}'),
-                "{name} 带 UTF-8 BOM，CATIA 解析会失败"
-            );
-            assert!(
-                body.contains("Sub CATMain(target)"),
-                "{name} 找不到入口 CATMain(target)"
-            );
-            assert!(
-                body.contains("carre_catia_result.txt"),
-                "{name} 没写结果文件，后端拿不到结论"
-            );
-        }
-    }
+    use super::is_macro_file;
 
     /// 后缀白名单：CATIA 的文件系统宏库只认这两种。`ext` 是 `.vbs` 时必须挡住，
     /// 否则用户以为自己放进去了，实际 CATIA 报 Unknown macro program。

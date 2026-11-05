@@ -4,8 +4,7 @@ fn main() {
     // 表现成「明明改了界面，窗口里还是老样子」—— 迁移时最费时间的那种坑。
     println!("cargo:rerun-if-changed=../../ui/dist");
     println!("cargo:rerun-if-changed=../../ui/dist/index.html");
-    // CATIA 宏用 include_str! 编进二进制（src/catia.rs），改宏必须触发重编，
-    // 否则跑的还是旧宏 —— 改了却「没生效」，比报错更难查。
-    println!("cargo:rerun-if-changed=../../scripts/catia");
+    // CATIA 宏**不**编进二进制了：运行时从「设置 → CATIA 宏」的目录里读，
+    // 所以这里也不用盯着 scripts/catia（那个目录现在只是宏的样例/开发副本）。
     tauri_build::build()
 }

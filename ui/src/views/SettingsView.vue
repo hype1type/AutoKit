@@ -503,12 +503,11 @@ onMounted(async () => {
             只认 <code>.catvbs</code>（VBScript）和 <code>.CATScript</code> 两种后缀 ——
             普通的 <code>.vbs</code> 不是 CATIA 宏，改名成 <code>.catvbs</code> 就能用。
             <br />
-            入口函数：内置宏固定 <code>CATMain(target)</code>；自己写的宏如果不要参数，
+            入口函数：<code>CATMain(target)</code>；自己写的宏如果不要参数，
             写成 <code>Sub CATMain()</code> 即可（块里把「目标值取哪个块」留空就不传参）。
             <br />
-            <strong>不用自己放宏文件</strong>：内置的
-            <code>SearchAndCenter.catvbs</code> 已经编进程序，宏文件夹里没有它时会自动展开到
-            数据目录的 <code>catia-macros/</code>。想改逻辑就把同名文件放进这里，你的版本优先。
+            <strong>宏文件放在这个目录里</strong>：程序不再内置宏，这里有什么，模板里的
+            下拉框就列什么。改宏、加宏都不用重新编译程序，点一下 ↻ 就能刷出新列表。
           </div>
         </div>
       </el-card>

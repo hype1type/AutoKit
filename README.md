@@ -372,10 +372,11 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
   传成空数组；自定义宏不回写结果文件也算成功（只是界面上拿不到「命中几个」）。
 - 宏目录：设置 → CATIA 宏（`ui_extra.json` 的 `catiaMacroDir`），不配就跟脚本文件夹
   同一个目录；
-- **宏文件不用手动放**：`scripts/catia/SearchAndCenter.catvbs` 在编译期就被
-  `include_str!` 打进 exe 了。宏目录里有同名文件就用你的（方便改搜索逻辑），没有就把
-  内置版本展开到 `<数据目录>/catia-macros/` 再执行 —— 装好、把块配好，点按钮就能跑。
-  模板编辑器里切到「CATIA宏」也会自动把宏名填成内置那个；
+- **宏文件放在宏目录里，程序不内置**：宏目录（设置 → CATIA 宏）里所有 `.catvbs` /
+  `.CATScript` 都会出现在模板和条目的下拉框里，点按钮就执行。宏不打进 exe，改宏、
+  加宏都不用重新编译，点下拉框旁的 ↻ 就能刷出新列表；目录空着时下拉框也是空的，
+  会明确提示「宏目录里现在一个宏都没有」。`scripts/catia/` 只是开发期的宏样例目录，
+  不再是运行期依赖；
 - 宏里必须全程 `On Error Resume Next`：`ExecuteScript` 期间冒出的未捕获错误会在
   CATIA 里弹模态框，把调用方**永久**卡住。结论写在 `%TEMP%\carre_catia_result.txt`
   （ASCII 的 `key=value`），后端读完就删 —— `ExecuteScript` 的返回值不可靠；

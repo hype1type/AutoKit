@@ -4,9 +4,9 @@
  * 为什么不在前端做：COM 调用只能在 Rust 侧发；而且一次调用的耗时（几百毫秒到
  * 几秒）必须离开主线程，所以命令本身是 async 的。
  *
- * 宏的约定见 `scripts/catia/SearchAndCenter.catvbs`：
+ * 宏的约定（宏文件放在「设置 → CATIA 宏」的目录里，程序不内置）：
  * `CATMain(target)`，结果由宏写到 `%TEMP%\carre_catia_result.txt` 再被后端读回
- * （自定义宏不写这个文件也能跑，只是拿不到「命中几个」这类信息）。
+ * （宏不写这个文件也能跑，只是拿不到「命中几个」这类信息）。
  */
 import { call } from './ipc'
 

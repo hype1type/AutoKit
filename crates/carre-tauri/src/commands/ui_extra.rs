@@ -147,12 +147,12 @@ pub fn catia_macro_dir_set(path: String) -> Result<String, String> {
 
 /// 命令：列宏目录里的 CATIA 宏（`.catvbs` / `.CATScript`，「CATIA宏」块的下拉框用）。
 ///
-/// 内置宏（编译进 exe 的那几个）也会一起列出来 —— 它们在宏目录里可能
-/// 还没有对应文件，但点下去就能用，不该让人以为「没得选」。
+/// 只列目录里**真实存在**的文件：宏不再编进 exe，下拉里出现的每一项都能点、
+/// 点了就能跑，不会出现「选得到但提示文件不存在」。
 #[tauri::command]
 pub fn catia_macro_list() -> Vec<String> {
     let dir = std::path::PathBuf::from(catia_macro_dir());
-    let mut names: Vec<String> = crate::catia::builtin_macro_names();
+    let mut names: Vec<String> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let path = entry.path();
