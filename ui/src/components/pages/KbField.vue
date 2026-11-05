@@ -123,7 +123,7 @@ async function runCheck(part: KbPart) {
       : '没有这个品种的校核文件'
     // 写回块值 → 条目变脏 → 保存后长期留存
     emit('update:modelValue', {
-      ...data.value,
+      ...withParts(parts.value.map((item) => ({ ...item }))),
       校核: {
         ...(data.value.校核 ?? {}),
         [part.文件名]: {
@@ -140,15 +140,35 @@ async function runCheck(part: KbPart) {
   }
 }
 
+/**
+ * 整份值回写前统一处理一遍。
+ *
+ * **必须带上 `校核`**：绿勾/红叹号是拿 `校核[文件名].参数[name].status` 画的，
+ * 回写时漏掉它，勾一下「已校对」整块结论就被抹掉了（以前的 bug）。
+ * 顺带清掉第一版的老字段（`零件[]` 才是唯一来源），免得多份数据打架。
+ */
+function withParts(list: KbPart[]): KbValue {
+  const next: KbValue = {
+    ...data.value,
+    读取时间: data.value.读取时间,
+    零件: list
+  }
+  delete next.文件名
+  delete next.路径
+  delete next.参数
+  return next
+}
+
 /** 勾「已校对」：只改这一块，整份值回写（触发条目的「未保存」提示）。 */
 function toggleChecked(part: KbPart, checked: boolean) {
-  const next: KbValue = {
-    读取时间: data.value.读取时间,
-    零件: parts.value.map((item) =>
-      item.文件名 === part.文件名 ? { ...item, 已校对: checked } : { ...item }
+  emit(
+    'update:modelValue',
+    withParts(
+      parts.value.map((item) =>
+        item.文件名 === part.文件名 ? { ...item, 已校对: checked } : { ...item }
+      )
     )
-  }
-  emit('update:modelValue', next)
+  )
 }
 
 /** 已校对几个（头部统计用）。 */
@@ -156,11 +176,10 @@ const doneCount = computed(() => parts.value.filter((part) => part.已校对 ===
 
 /** 删掉一个零件（只删这一块，不动整个条目）。 */
 function removePart(part: KbPart) {
-  const next: KbValue = {
-    读取时间: data.value.读取时间,
-    零件: parts.value.filter((item) => item.文件名 !== part.文件名).map((item) => ({ ...item }))
-  }
-  emit('update:modelValue', next)
+  emit(
+    'update:modelValue',
+    withParts(parts.value.filter((item) => item.文件名 !== part.文件名).map((item) => ({ ...item })))
+  )
 }
 
 
