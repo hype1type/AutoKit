@@ -68,9 +68,12 @@ async function run() {
     const args = paramKey.value ? [props.valueOf(paramKey.value)] : []
     const text = await runScript(script.value, args)
     result.value = text
-    if (targetKey.value) {
+    // 查看态只跑、不往回写：写回属于编辑，查看态改了也保存不了
+    if (targetKey.value && !props.readonly) {
       emit('write', targetKey.value, text)
       toastOk(`脚本执行完成，结果已写入「${targetKey.value}」`)
+    } else if (targetKey.value) {
+      toastOk('脚本执行完成（查看态不写回结果块）')
     } else {
       toastOk('脚本执行完成')
     }
@@ -86,7 +89,9 @@ async function run() {
 <template>
   <div class="script">
     <div class="head">
+      <!-- 编辑态可以给这一条换脚本；查看态显示脚本名就好，改了也不会保存 -->
       <el-select
+        v-if="!readonly"
         :model-value="script"
         size="small"
         filterable
@@ -97,6 +102,7 @@ async function run() {
       >
         <el-option v-for="name in scripts ?? []" :key="name" :label="name" :value="name" />
       </el-select>
+      <span v-else class="hint mono">脚本：{{ script || '（模板里没选）' }}</span>
       <span v-if="paramKey" class="hint">参数 ← {{ paramKey }}</span>
       <span v-if="targetKey" class="hint">结果 → {{ targetKey }}</span>
       <!-- 往脚本目录里新拷了 .py 时不用重开条目：点一下重新列目录 -->
@@ -110,11 +116,12 @@ async function run() {
         @click="emit('reload')"
       />
       <span class="fill" />
+      <!-- 查看态也给按钮：跑脚本属于读取操作，不该非得进编辑态 -->
       <el-button
-        v-if="!readonly"
         size="small"
         :icon="VideoPlay"
         :loading="busy"
+        :disabled="!script"
         @click="run"
       >
         执行脚本
