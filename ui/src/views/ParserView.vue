@@ -35,6 +35,7 @@ import {
   type RecordRow
 } from '../api/parser'
 import { copyText } from '../api/clipboard'
+import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -54,6 +55,75 @@ const showFields = ref(false)
 const showHistory = ref(false)
 const inputWidth = ref(app.parserInputWidth || 420)
 const focusedIndex = ref(-1)
+
+// ---- 导出项 ----
+/** 「录入状态」不是解析字段，是导出时算出来的列，单独用这个名字表示。 */
+const MARK_COLUMN = '录入状态'
+/** 当前导出项；空数组 = 默认（输出字段 + 录入状态），和旧版行为一致。 */
+const exportColumns = ref<string[]>([])
+const showExportItems = ref(false)
+/** 对话框里的临时勾选（点保存才生效）。 */
+const exportDraft = ref<string[]>([])
+
+/** 可选的导出项：这一批的输出字段在前，再把记录里出现过的其它键（备注 / 是否重复…）补上。 */
+const exportCandidates = computed(() => {
+  const seen = new Set<string>()
+  const list: string[] = []
+  const push = (name: string) => {
+    if (!name || seen.has(name)) return
+    seen.add(name)
+    list.push(name)
+  }
+  for (const name of batch.value?.fields ?? []) push(name)
+  for (const name of config.value?.order ?? []) push(name)
+  for (const record of batch.value?.records ?? []) {
+    for (const name of Object.keys(record.values)) push(name)
+  }
+  push(MARK_COLUMN)
+  return list
+})
+
+/** 实际传给导出的列：没配过就传空数组，让后端按默认来。 */
+function columnsForExport(): string[] {
+  return exportColumns.value
+}
+
+function openExportItems() {
+  exportDraft.value = exportColumns.value.length
+    ? [...exportColumns.value]
+    : [...exportCandidates.value]
+  showExportItems.value = true
+}
+
+function checkAllItems() {
+  exportDraft.value = [...exportCandidates.value]
+}
+
+function clearAllItems() {
+  exportDraft.value = []
+}
+
+/** 恢复默认：输出字段 + 录入状态（旧版导出的就是这些）。 */
+function resetItems() {
+  const defaults = batch.value?.fields ?? []
+  exportDraft.value = defaults.length ? [...defaults, MARK_COLUMN] : [...exportCandidates.value]
+}
+
+async function saveExportItems() {
+  const picked = exportCandidates.value.filter((name) => exportDraft.value.includes(name))
+  if (picked.length === 0) {
+    toast('至少要勾一项', 'error')
+    return
+  }
+  exportColumns.value = picked
+  showExportItems.value = false
+  try {
+    await uiExtraSet('exportColumns', picked)
+  } catch {
+    /* 存不上就用这一次，不影响导出 */
+  }
+  toastOk(`导出项已保存（${picked.length} 项）`)
+}
 
 const FILTERS: { id: RecordFilter; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -255,7 +325,7 @@ async function doImport() {
 
 async function doExportText() {
   try {
-    const content = await exportText(filter.value, keyword.value.trim())
+    const content = await exportText(filter.value, keyword.value.trim(), columnsForExport())
     if (!content.trim()) {
       toast('没有可导出的结果', 'error')
       return
@@ -265,7 +335,7 @@ async function doExportText() {
       filters: [{ name: '文本文件', extensions: ['txt'] }]
     })
     if (!path) return
-    const count = await exportTextFile(path, filter.value, keyword.value.trim())
+    const count = await exportTextFile(path, filter.value, keyword.value.trim(), columnsForExport())
     toastOk(`已导出 TXT（${count} 条）：${path}`)
   } catch (err) {
     toastError(err, '导出失败')
@@ -279,7 +349,7 @@ async function doExportCsv() {
       filters: [{ name: 'CSV 文件', extensions: ['csv'] }]
     })
     if (!path) return
-    const count = await exportCsv(path, filter.value, keyword.value.trim())
+    const count = await exportCsv(path, filter.value, keyword.value.trim(), columnsForExport())
     toastOk(`已导出 CSV（${count} 条）：${path}`)
   } catch (err) {
     toastError(err, '导出失败')
@@ -293,7 +363,7 @@ async function doExportXlsx() {
       filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
     })
     if (!path) return
-    const count = await exportXlsx(path, filter.value, keyword.value.trim())
+    const count = await exportXlsx(path, filter.value, keyword.value.trim(), columnsForExport())
     toastOk(`已导出 Excel（${count} 条）：${path}`)
   } catch (err) {
     toastError(err, '导出失败')
@@ -302,7 +372,7 @@ async function doExportXlsx() {
 
 async function doCopy() {
   try {
-    const content = await exportText(filter.value, keyword.value.trim())
+    const content = await exportText(filter.value, keyword.value.trim(), columnsForExport())
     if (!content.trim()) {
       toast('没有可复制的结果', 'error')
       return
@@ -385,6 +455,15 @@ watch(keyword, onSearch)
 
 onMounted(async () => {
   await loadConfig()
+  // 上次配的导出项（没配过就是空 = 默认：输出字段 + 录入状态）
+  try {
+    const saved = await uiExtraGet<string[]>('exportColumns')
+    if (Array.isArray(saved)) {
+      exportColumns.value = saved.filter((name) => typeof name === 'string' && name.trim())
+    }
+  } catch {
+    /* 读不到就用默认 */
+  }
   try {
     const restored = await parserBatch()
     if (restored.records.length) {
@@ -412,6 +491,13 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
         {{ inputVisible ? '收起输入栏' : '展开输入栏' }}
       </el-button>
       <span class="sep" />
+      <el-button
+        :disabled="records.length === 0"
+        :title="`当前导出项：${exportColumns.length ? exportColumns.join('、') : '默认（输出字段 + 录入状态）'}`"
+        @click="openExportItems"
+      >
+        导出项{{ exportColumns.length ? `（${exportColumns.length}）` : '' }}
+      </el-button>
       <el-button :icon="Download" :disabled="records.length === 0" @click="doExportText">
         导出 TXT
       </el-button>
@@ -522,10 +608,55 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       @save="onSaveFields"
     />
     <HistoryPanel v-model="showHistory" @updated="loadConfig()" />
+
+    <!-- 导出项：CSV / Excel 按勾选项做表头，TXT 只输出勾选的字段 -->
+    <el-dialog v-model="showExportItems" title="导出项" width="520px" append-to-body>
+      <div class="export-items">
+        <div class="hint">
+          CSV / Excel：勾选的项就是表头（顺序按这里的顺序）；
+          TXT：只输出勾选的字段。<br />
+          告警 / 错误行是结论，任何情况下都会保留。
+        </div>
+        <el-checkbox-group v-model="exportDraft" class="items">
+          <el-checkbox v-for="name in exportCandidates" :key="name" :value="name" :label="name" />
+        </el-checkbox-group>
+        <el-empty v-if="exportCandidates.length === 0" description="先解析一批编号" :image-size="60" />
+      </div>
+      <template #footer>
+        <div class="export-foot">
+          <el-button size="small" text @click="checkAllItems">全选</el-button>
+          <el-button size="small" text @click="clearAllItems">清空</el-button>
+          <el-button size="small" text @click="resetItems">恢复默认</el-button>
+          <span class="fill" />
+          <el-button size="small" @click="showExportItems = false">取消</el-button>
+          <el-button size="small" type="primary" @click="saveExportItems">保存</el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.export-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.export-items .items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.export-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .body {
   flex: 1;
   display: flex;

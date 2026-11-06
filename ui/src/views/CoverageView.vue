@@ -9,7 +9,7 @@
  *  3. **跳到目录**：点编号直接打开目录页看这一条（不用自己复制编号再搜）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Refresh, Upload } from '@element-plus/icons-vue'
+import { Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 import {
@@ -131,26 +131,29 @@ async function loadChecks() {
 /** 按品种的总览（有/缺校核文件）。 */
 const overview = ref<CheckOverview[]>([])
 
-/** 按组筛选（空 = 全部）。 */
-const groupFilter = ref('')
-
-/** 总览里出现过的组（筛选下拉用）。 */
-const overviewGroups = computed(() => {
-  const set = new Set(overview.value.map((row) => row.group).filter(Boolean))
-  return [...set].sort()
-})
+/** 校核文件抽屉里的搜索词（品种 / 组 / 零件名一起搜）。 */
+const checkKeyword = ref('')
 
 /** 只看缺校核文件的品种。 */
 const onlyMissing = ref(false)
 
-/** 抽屉里显示的行：缺的排前面，可只显示缺的。 */
-const shownOverview = computed(() =>
-  overview.value
+/** 抽屉里显示的行：缺的排前面，可只显示缺的，再按搜索词过滤。 */
+const shownOverview = computed(() => {
+  // 空格 = 且，中文逗号 = 或（和目录、挂图进度用同一套规则）
+  const query = parseQuery(checkKeyword.value)
+  return overview.value
     .filter((row) => !onlyMissing.value || !row.hasFile)
-    .filter((row) => !groupFilter.value || row.group === groupFilter.value)
+    .filter(
+      (row) =>
+        query.length === 0 ||
+        matchesQuery(`${row.variety} ${row.group} ${row.name}`, query)
+    )
     .slice()
     .sort((a, b) => Number(a.hasFile) - Number(b.hasFile) || a.variety.localeCompare(b.variety))
-)
+})
+
+/** 搜索命中的条数（0 = 没搜）。 */
+const checkHits = computed(() => shownOverview.value.length)
 
 async function loadOverview() {
   try {
@@ -439,19 +442,20 @@ onMounted(() => {
         <div class="check-filter">
           <el-checkbox v-model="onlyMissing" size="small">只看缺的</el-checkbox>
           <span class="hint sep">·</span>
-          <el-select
-            v-model="groupFilter"
+          <!-- 一个框同时搜品种 / 组 / 零件名：按组筛选那个下拉已经被这个替代 -->
+          <el-input
+            v-model="checkKeyword"
             size="small"
             clearable
-            placeholder="按组筛选"
-            class="group-pick"
-          >
-            <el-option v-for="g in overviewGroups" :key="g" :label="`组 ${g}`" :value="g" />
-          </el-select>
+            :prefix-icon="Search"
+            placeholder="搜品种 / 组 / 零件名"
+            class="check-search"
+          />
           <span class="fill" />
           <span class="hint">
             共 {{ overview.length }} 个品种 · 已有 {{ overview.filter((r) => r.hasFile).length }} ·
-            缺 {{ overview.filter((r) => !r.hasFile).length }}
+            缺 {{ overview.filter((r) => !r.hasFile).length }}<template v-if="checkKeyword.trim()">
+              · 命中 {{ checkHits }}</template>
           </span>
         </div>
         <el-table :data="shownOverview" size="small" height="calc(100vh - 190px)" :row-key="(row: CheckOverview) => `${row.variety}-${row.group}`">
@@ -494,6 +498,10 @@ onMounted(() => {
 .wrap {
   flex-wrap: wrap;
   row-gap: 4px;
+}
+
+.check-search {
+  width: 220px;
 }
 
 .search {

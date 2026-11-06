@@ -161,12 +161,20 @@ pub fn format_records(records: &[Record]) -> String {
     out
 }
 
-fn label_for(field: &str) -> String {
+/// 字段名 → 给人看的标签（`目录备注` 得说明它是「对照表」里的那一列）。
+///
+/// 公开出来是因为「按自定义导出项拼文本」在 tauri 层也要用同一套标签，
+/// 否则 CSV 表头和 TXT 正文里的叫法会对不上。
+pub fn field_label(field: &str) -> String {
     if field == "目录备注" {
         "目录备注（对照表）".to_string()
     } else {
         field.to_string()
     }
+}
+
+fn label_for(field: &str) -> String {
+    field_label(field)
 }
 
 /// 把一次解析整理成 Record。

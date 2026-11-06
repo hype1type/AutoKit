@@ -130,16 +130,29 @@ export const clearMarks = () => call<void>('clear_marks')
 export const filterRecords = (filter: RecordFilter, keyword: string) =>
   call<RecordRow[]>('filter_records', { filter, keyword })
 
-export const exportText = (filter: RecordFilter, keyword: string) =>
-  call<string>('export_text', { filter, keyword })
+export const exportText = (filter: RecordFilter, keyword: string, columns: string[] = []) =>
+  call<string>('export_text_columns', { filter, keyword, columns })
 
-export const exportXlsx = (path: string, filter: RecordFilter, keyword: string) =>
-  call<number>('export_xlsx', { path, filter, keyword })
-export const exportTextFile = (path: string, filter: RecordFilter, keyword: string) =>
-  call<number>('export_text_file', { path, filter, keyword })
+/** 不传 columns = 老行为（整段卡片文本）。传了只输出这些项。 */
+export const exportXlsx = (
+  path: string,
+  filter: RecordFilter,
+  keyword: string,
+  columns: string[] = []
+) => call<number>('export_xlsx', { path, filter, keyword, columns })
+export const exportTextFile = (
+  path: string,
+  filter: RecordFilter,
+  keyword: string,
+  columns: string[] = []
+) => call<number>('export_text_file', { path, filter, keyword, columns })
 
-export const exportCsv = (path: string, filter: RecordFilter, keyword: string) =>
-  call<number>('export_csv', { path, filter, keyword })
+export const exportCsv = (
+  path: string,
+  filter: RecordFilter,
+  keyword: string,
+  columns: string[] = []
+) => call<number>('export_csv', { path, filter, keyword, columns })
 
 export const quickLookup = (code: string) => call<QuickResult>('quick_lookup', { code })
 

@@ -539,13 +539,18 @@ onMounted(async () => {
     /* 读不到就用默认比例 */
   }
   void loadListing()
-  // PDF 取图窗口挂完图会广播一声，这里刷新挂图状态（旧版也是挂完自动刷新）
+  // PDF 取图窗口挂完图会广播一声，这里刷新挂图状态（旧版也是挂完自动刷新）。
+  // 必须走 refreshDetail：挂图是**原地覆盖**同名文件（`{编号}-{槽位}-裁剪.png`），
+  // 只重新 selectCode 的话 SlotPanel 里那几张 canvas 还是老图 —— 路径没变，
+  // 页面就看不出刚挂上去的图（用户反馈的「取完图不留刷」就是这个）。
   try {
     unlisten = await listen<{ code: string }>('carre:image-attached', (event) => {
-      if (!event.payload?.code || event.payload.code === active.value) {
-        void loadListing()
-        if (active.value) void selectCode(active.value)
-      }
+      const code = event.payload?.code ?? ''
+      // 别人的编号挂了图也要重拉列表（缺图标记会变），详情只刷当前这一条
+      void loadListing().then(() => {
+        if (code && code !== active.value) return
+        if (active.value) void refreshDetail()
+      })
     })
   } catch {
     /* 事件插件不可用也不影响其它功能 */

@@ -549,13 +549,39 @@ pub fn filtered(state: &AppState, filter: &str, keyword: &str) -> Vec<RecordRow>
         .collect()
 }
 
-/// 解析结果导出成纯文本（旧版 `export_text`：卡片纯文本 + 分隔线 + 汇总）。
+/// 结果导出成纯文本（旧版 `export_text`：卡片纯文本 + 分隔线 + 汇总）。
 #[tauri::command]
 pub fn export_text(state: State<'_, AppState>, filter: String, keyword: String) -> String {
     export_text_of(&state, &filter, keyword.trim())
 }
 
+/// 同上，但只输出用户勾选的项（「导出项」里配的那一份）。
+///
+/// `columns` 为空 = 老行为（整段卡片文本原样输出），这样不配也不会变样。
+#[tauri::command]
+pub fn export_text_columns(
+    state: State<'_, AppState>,
+    filter: String,
+    keyword: String,
+    columns: Vec<String>,
+) -> String {
+    export_text_columns_of(&state, &filter, keyword.trim(), &columns)
+}
+
 pub fn export_text_of(state: &AppState, filter: &str, keyword: &str) -> String {
+    export_text_columns_of(state, filter, keyword, &[])
+}
+
+/// 按选中列拼纯文本。
+///
+/// 与「整段 plain」的区别：**只留勾选的字段**，但告警 / 错误这两类结论行
+/// 永远保留 —— 它们是这条编号的判定结果，漏掉就不是「精简」而是「错误」了。
+pub fn export_text_columns_of(
+    state: &AppState,
+    filter: &str,
+    keyword: &str,
+    columns: &[String],
+) -> String {
     let indices = visible_indices(state, filter, keyword);
     let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
     if indices.is_empty() {
@@ -566,13 +592,48 @@ pub fn export_text_of(state: &AppState, filter: &str, keyword: &str) -> String {
         .filter_map(|&i| parser.records.get(i))
         .any(|r| r.batch_marked || r.history_marked);
 
+    // 没勾就照旧：整段 plain（含备注、告警、全部字段）
+    let picked: Vec<&String> = columns
+        .iter()
+        .filter(|column| !column.trim().is_empty())
+        .collect();
+    let custom = !picked.is_empty();
+
     let mut out = String::new();
     for &index in &indices {
-        if let Some(record) = parser.records.get(index) {
+        let Some(record) = parser.records.get(index) else {
+            continue;
+        };
+        if !custom {
             out.push_str(&record.plain);
             if any_marked {
                 out.push_str(&format!("  录入状态：{}\n", record.mark_text()));
             }
+            continue;
+        }
+
+        out.push_str(&record.title);
+        out.push('\n');
+        // 结论行（⚠ 告警 / ✗ 错误）不受勾选影响
+        for (label, value) in &record.rows {
+            if label.starts_with('⚠') || label.starts_with('✗') {
+                out.push_str(&format!("  {label}：{value}\n"));
+            }
+        }
+        for column in &picked {
+            if column.as_str() == MARK_COLUMN {
+                out.push_str(&format!("  {MARK_COLUMN}：{}\n", record.mark_text()));
+                continue;
+            }
+            let value = record.value(column.as_str());
+            if value.trim().is_empty() {
+                continue;
+            }
+            out.push_str(&format!(
+                "  {}：{}\n",
+                carre_core::report::field_label(column),
+                carre_core::report::catalog_text(&value)
+            ));
         }
     }
     out.push('\n');
@@ -586,41 +647,73 @@ pub fn export_text_of(state: &AppState, filter: &str, keyword: &str) -> String {
     out
 }
 
-/// 导出 CSV（表头 = 输出字段 + 录入状态）。
+/// 导出的表头：勾了就用勾的，没勾就是「输出字段 + 录入状态」（老行为）。
+fn export_headers(fields: &[String], columns: &[String]) -> Vec<String> {
+    let mut headers: Vec<String> = Vec::new();
+    let mut seen = BTreeSet::new();
+    for column in columns {
+        let name = column.trim();
+        if name.is_empty() || !seen.insert(name.to_string()) {
+            continue;
+        }
+        headers.push(name.to_string());
+    }
+    if headers.is_empty() {
+        headers.extend(fields.iter().cloned());
+        headers.push(MARK_COLUMN.to_string());
+    }
+    headers
+}
+
+/// 一行数据：`录入状态` 是算出来的，其它都从 `values` 里取。
+fn export_row(record: &Record, headers: &[String]) -> Vec<String> {
+    headers
+        .iter()
+        .map(|header| {
+            if header == MARK_COLUMN {
+                record.mark_text().to_string()
+            } else {
+                record.value(header)
+            }
+        })
+        .collect()
+}
+
+/// 导出 CSV（表头 = 自定义导出项；没配就是输出字段 + 录入状态）。
 #[tauri::command]
 pub fn export_csv(
     state: State<'_, AppState>,
     path: String,
     filter: String,
     keyword: String,
+    columns: Vec<String>,
 ) -> CmdResult<usize> {
-    export_csv_impl(&state, &path, &filter, keyword.trim())
+    export_csv_impl(&state, &path, &filter, keyword.trim(), &columns)
 }
 
-fn export_csv_impl(state: &AppState, path: &str, filter: &str, keyword: &str) -> CmdResult<usize> {
+fn export_csv_impl(
+    state: &AppState,
+    path: &str,
+    filter: &str,
+    keyword: &str,
+    columns: &[String],
+) -> CmdResult<usize> {
     let indices = visible_indices(state, filter, keyword);
     if indices.is_empty() {
         return Err(invalid("没有可导出的结果"));
     }
     let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
-    let fields = parser.fields.clone();
-    let mut headers: Vec<String> = fields.clone();
-    headers.push(MARK_COLUMN.to_string());
+    let headers = export_headers(&parser.fields, columns);
     let mut rows: Vec<Vec<String>> = Vec::new();
     for &index in &indices {
         if let Some(record) = parser.records.get(index) {
-            let mut row: Vec<String> = fields
-                .iter()
-                .map(|f| record.values.get(f).cloned().unwrap_or_default())
-                .collect();
-            row.push(record.mark_text().to_string());
-            rows.push(row);
+            rows.push(export_row(record, &headers));
         }
     }
     let count = rows.len();
     carre_core::tabular::write_csv(std::path::Path::new(path), &headers, &rows)
         .map_err(|e| context("写 CSV 失败", e))?;
-    crate::log_info!("导出 CSV：{count} 条 → {path}");
+    crate::log_info!("导出 CSV：{count} 条 × {} 列 → {path}", headers.len());
     Ok(count)
 }
 
@@ -631,28 +724,28 @@ pub fn export_xlsx(
     path: String,
     filter: String,
     keyword: String,
+    columns: Vec<String>,
 ) -> CmdResult<usize> {
-    export_xlsx_impl(&state, &path, &filter, keyword.trim())
+    export_xlsx_impl(&state, &path, &filter, keyword.trim(), &columns)
 }
 
-fn export_xlsx_impl(state: &AppState, path: &str, filter: &str, keyword: &str) -> CmdResult<usize> {
+fn export_xlsx_impl(
+    state: &AppState,
+    path: &str,
+    filter: &str,
+    keyword: &str,
+    columns: &[String],
+) -> CmdResult<usize> {
     let indices = visible_indices(state, filter, keyword);
     if indices.is_empty() {
         return Err(invalid("没有可导出的结果"));
     }
     let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
-    let fields = parser.fields.clone();
-    let mut headers: Vec<String> = fields.clone();
-    headers.push(MARK_COLUMN.to_string());
+    let headers = export_headers(&parser.fields, columns);
     let mut rows: Vec<Vec<String>> = Vec::new();
     for &index in &indices {
         if let Some(record) = parser.records.get(index) {
-            let mut row: Vec<String> = fields
-                .iter()
-                .map(|f| record.values.get(f).cloned().unwrap_or_default())
-                .collect();
-            row.push(record.mark_text().to_string());
-            rows.push(row);
+            rows.push(export_row(record, &headers));
         }
     }
     let count = rows.len();
@@ -667,12 +760,19 @@ pub fn export_text_file(
     path: String,
     filter: String,
     keyword: String,
+    columns: Vec<String>,
 ) -> CmdResult<usize> {
-    export_text_impl(&state, &path, &filter, keyword.trim())
+    export_text_impl(&state, &path, &filter, keyword.trim(), &columns)
 }
 
-fn export_text_impl(state: &AppState, path: &str, filter: &str, keyword: &str) -> CmdResult<usize> {
-    let text = export_text_of(state, filter, keyword);
+fn export_text_impl(
+    state: &AppState,
+    path: &str,
+    filter: &str,
+    keyword: &str,
+    columns: &[String],
+) -> CmdResult<usize> {
+    let text = export_text_columns_of(state, filter, keyword, columns);
     if text.trim().is_empty() {
         return Err(invalid("没有可导出的结果"));
     }
@@ -937,9 +1037,34 @@ mod tests {
         AppState::new()
     }
 
+    /// 导出列：没勾 = 老行为（输出字段 + 录入状态）；勾了 = 就按勾的来，保持顺序、
+    /// 去掉空白和重复（同一项勾两次不该出现两列）。
     #[test]
-    fn input_lines_split_code_from_remark() {
-        let lines = read_input_lines("q32012t13f61 备注一\n\n  \nQ32006\t备注二 带空格\n");
+    fn export_headers_follow_the_selection() {
+        let fields = vec!["原始编号".to_string(), "品种名称".to_string()];
+
+        let default = export_headers(&fields, &[]);
+        assert_eq!(default, vec!["原始编号", "品种名称", MARK_COLUMN]);
+
+        let picked = export_headers(
+            &fields,
+            &["品种名称".into(), " 备注 ".into(), "品种名称".into(), "".into()],
+        );
+        assert_eq!(picked, vec!["品种名称", "备注"]);
+    }
+
+    /// 自定义导出项后，TXT 里只该出现勾选的字段；但告警 / 错误行必须留着。
+    #[test]
+    fn custom_text_export_keeps_conclusion_lines() {
+        let state = state();
+        parse_batch(&state, "Q32012T13F61\n不是编号\n").unwrap();
+        let text = export_text_columns_of(&state, "all", "", &["原始编号".to_string()]);
+        assert!(text.contains("编号：Q32012T13F61"), "标题行要留：{text}");
+        assert!(text.contains("✗ 错误"), "错误结论不能被筛掉：{text}");
+    }
+
+    #[test]
+    fn input_lines_split_code_from_remark() {        let lines = read_input_lines("q32012t13f61 备注一\n\n  \nQ32006\t备注二 带空格\n");
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].0, "Q32012T13F61");
         assert_eq!(lines[0].1, "备注一");
@@ -1009,7 +1134,7 @@ mod tests {
         let state = state();
         parse_batch(&state, "Q32012T13F61\n").unwrap();
         let path = std::env::temp_dir().join(format!("carre-export-{}.csv", std::process::id()));
-        let count = export_csv_impl(&state, path.display().to_string().as_str(), "all", "")
+        let count = export_csv_impl(&state, path.display().to_string().as_str(), "all", "", &[])
             .expect("导出 CSV 失败");
         assert_eq!(count, 1);
         let text = std::fs::read_to_string(&path).unwrap();
