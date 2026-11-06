@@ -88,6 +88,21 @@ const groups = computed(() => {
   return [...map.entries()]
 })
 
+/**
+ * 能承接「CATIA宏」输出的块：只算纯文本类。
+ * 图片、表格、知识工程这些写进去会把结构弄坏，所以不让它们出现在候选里。
+ */
+const outputBlockKeys = computed(() =>
+  props.blocks
+    .filter((block) => ['文字', '长文本', '数值', '日期', '下拉', '链接'].includes(block.类型))
+    .map((block) => block.键)
+)
+
+/** 宏一次回写多个键值（按同名块）：逐个写进条目。 */
+function writeOutputs(map: Record<string, string>) {
+  for (const [key, value] of Object.entries(map)) setText(key, value)
+}
+
 function textOf(key: string): string {
   const value = props.entry.块?.[key]
   if (value == null) return ''
@@ -306,6 +321,7 @@ watch(
               :reloading="macrosLoading"
               :on-override="(value: unknown) => setBlock(block.键, value)"
               :value-of="textOf"
+              :block-keys="outputBlockKeys"
               readonly
               @reload="loadMacros"
             />
@@ -437,7 +453,9 @@ watch(
             :reloading="macrosLoading"
             :on-override="(value: unknown) => setBlock(block.键, value)"
             :value-of="textOf"
+            :block-keys="outputBlockKeys"
             @write="(key, text) => setText(key, text)"
+            @outputs="writeOutputs"
             @reload="loadMacros"
           />
 

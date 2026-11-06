@@ -580,6 +580,7 @@ dependencies = [
  "calamine",
  "carre-core",
  "chrono",
+ "encoding_rs",
  "image",
  "serde",
  "serde_json",

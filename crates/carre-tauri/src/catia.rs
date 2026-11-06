@@ -28,13 +28,16 @@
 //! - **宏里出任何未捕获错误都会在 CATIA 里弹模态框**，把调用方永久卡住，
 //!   所以宏里全程 `On Error Resume Next`。
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 
-/// 一次「定位并居中」的结果。
+/// 一次宏执行的结果。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatiaCenterResult {
-    /// 用户给的查找值。
+    /// 第一个参数（定位宏里就是查找值）。
     pub target: String,
     /// 命中的对象个数（`Name` 匹配可能有多个，只取第一个）。
     pub matched: usize,
@@ -44,6 +47,113 @@ pub struct CatiaCenterResult {
     pub elapsed_ms: u64,
     /// 给界面直接显示的一句话。
     pub message: String,
+    /// 宏回写的其它 `key=value`（`ok/err/count/by/sel/cmd/ms` 这些保留键不算）。
+    /// 键名约定就是条目里的块键，界面按同名块写回。
+    pub outputs: BTreeMap<String, String>,
+}
+
+/// 宏头里声明的一个参数 / 一个输出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MacroField {
+    /// 宏里 `CATMain` 的形参名（`@out` 时是结果文件的键名）。
+    pub name: String,
+    /// 给人看的说明；没写就用名字顶上。
+    pub label: String,
+}
+
+/// 宏自己声明的「接口」：几个参数、会回写哪些键。
+///
+/// 宏文件头写两行注释就行（不需要改宏逻辑）：
+///
+/// ```text
+/// ' @param target 目标零件号
+/// ' @param length 长度(mm)
+/// ' @out 重量 单件重量
+/// ' @out 孔数 孔位数量
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MacroSchema {
+    /// 声明过参数：执行时按声明的**个数与顺序**传参。
+    /// 没声明 = 老宏，按「最多一个 target」处理（多传一个参数 CATIA 会弹模态框）。
+    pub declared: bool,
+    pub params: Vec<MacroField>,
+    pub outputs: Vec<MacroField>,
+}
+
+/// 解析宏头的 `@param` / `@out` 声明。纯文本解析，不碰 COM，方便测试。
+pub fn parse_macro_schema(text: &str) -> MacroSchema {
+    let mut schema = MacroSchema::default();
+    for line in text.lines() {
+        let Some((kind, rest)) = parse_directive(line) else {
+            continue;
+        };
+        let mut parts = rest.splitn(2, char::is_whitespace);
+        let name = parts.next().unwrap_or("").trim();
+        if name.is_empty() {
+            continue;
+        }
+        let label = parts.next().unwrap_or("").trim();
+        let field = MacroField {
+            name: name.to_string(),
+            label: if label.is_empty() {
+                name.to_string()
+            } else {
+                label.to_string()
+            },
+        };
+        let slot = if kind == "param" {
+            &mut schema.params
+        } else {
+            &mut schema.outputs
+        };
+        // 同一个名字写两遍只认第一次：宏里重复声明属于笔误，别在界面上出现两行
+        if !slot.iter().any(|item| item.name == field.name) {
+            slot.push(field);
+        }
+    }
+    schema.declared = !schema.params.is_empty();
+    schema
+}
+
+/// 从一行注释里取出 `@param` / `@out` 后面的内容。
+///
+/// VBScript 和 CATScript 的注释都是 `'`；`Rem` 也认（VBScript 的老写法）。
+fn parse_directive(line: &str) -> Option<(&'static str, &str)> {
+    let line = line.trim_start();
+    let body = if let Some(rest) = line.strip_prefix('\'') {
+        rest
+    } else if line.get(..4).is_some_and(|head| head.eq_ignore_ascii_case("rem ")) {
+        // `Rem` 后面跟空格才算注释，`Remark = 1` 不是
+        line.get(4..)?
+    } else {
+        return None;
+    };
+    let body = body.trim_start();
+    for (tag, kind) in [("@param", "param"), ("@out", "out")] {
+        if let Some(rest) = body.strip_prefix(tag) {
+            // `@parameter` 不能当成 `@param`
+            let separated = rest.chars().next().is_none_or(char::is_whitespace);
+            if separated {
+                return Some((kind, rest.trim_start()));
+            }
+        }
+    }
+    None
+}
+
+/// 宏文件 / 结果文件都可能是 ANSI（CATIA 的 FSO 写文件默认就是 ANSI，中文是 GBK），
+/// 所以先按 UTF-8 读，读不通再按 GBK 解 —— 否则宏回写的中文值会变成乱码。
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => {
+            let (text, _, _) = encoding_rs::GBK.decode(bytes);
+            text.into_owned()
+        }
+    }
 }
 
 /// CATIA 在不在。
@@ -73,6 +183,67 @@ pub(crate) fn is_macro_file(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+/// 结果文件里除「保留键」之外的键值，就是宏交回给条目的输出。
+///
+/// 保留键是这套机制自己用的协议字段（`ok=1`、`count=3`、`sel=1` 之类），
+/// 它们不该被当成业务数据写回块 —— 否则条目里会冒出一个叫 `ok` 的块。
+pub(crate) fn collect_outputs(report: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    const RESERVED: &[&str] = &["ok", "err", "count", "by", "sel", "cmd", "ms"];
+    report
+        .iter()
+        .filter(|(key, _)| {
+            !RESERVED
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(key.trim()))
+        })
+        .map(|(key, value)| (key.trim().to_string(), value.clone()))
+        .collect()
+}
+
+/// 找到要执行的宏，返回（库目录, 宏文件绝对路径）。
+///
+/// 只认**宏目录**里的文件：不把宏编进 exe、也不往数据目录里解一份。
+/// 宏目录就是用户在「设置 → CATIA 宏」里配的那个（没配时退回脚本目录），
+/// 改了宏文件当场生效，不用重新编译程序。
+pub(crate) fn resolve_macro(script: &str) -> Result<(PathBuf, PathBuf), String> {
+    if !is_macro_file(Path::new(script)) {
+        return Err(format!(
+            "不是 CATIA 宏文件：{script}\n\
+             只认 .catvbs（VBScript）和 .CATScript（CATScript）—— 普通的 .vbs 不是 \
+             CATIA 宏，改成 .catvbs 后缀就一样能跑。"
+        ));
+    }
+
+    let dir = PathBuf::from(crate::commands::ui_extra::catia_macro_dir());
+    let path = dir.join(script);
+    if path.is_file() {
+        return Ok((dir, path));
+    }
+
+    // 报错时把目录里现有的宏列出来：多数情况是名字拼错或拷错目录。
+    let mut available: Vec<String> = std::fs::read_dir(&dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|item| is_macro_file(item))
+                .filter_map(|item| item.file_name()?.to_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    available.sort();
+    let hint = if available.is_empty() {
+        "宏目录里现在一个宏都没有。".to_string()
+    } else {
+        format!("宏目录里现有：{}", available.join("、"))
+    };
+    Err(format!(
+        "宏文件不存在：{}\n{hint}\n\
+         到「设置 → CATIA 宏」确认目录，或把宏文件拷进这个目录。",
+        path.display()
+    ))
+}
+
 /// 命令：CATIA 是否正在运行（设置页 / 块首屏用）。
 ///
 /// **必须是 async**：Tauri 的同步 command 跑在主线程上，而 `ComScope` 会在
@@ -89,17 +260,30 @@ pub async fn catia_status() -> CatiaStatus {
         })
 }
 
-/// 命令：在已打开的 CATIA 里找到 `target` 并居中。
+/// 命令：跑一个 CATIA 宏。
 ///
-/// `script` 是宏文件名（相对宏目录），`target` 是零件号或实例名。
+/// `script` 是宏文件名（相对宏目录），`args` 按宏里 `@param` 的**声明顺序**传。
+/// 没声明参数的宏只接受 0 或 1 个参数（VBScript 对参数个数是严格的，多传一个
+/// CATIA 会弹模态框，调用方就永远等不回来）。
 ///
 /// 走 `spawn_blocking`：COM 调用 + CATIA 里跑宏可能要几百毫秒到几秒，
 /// 放在主线程会把窗口卡住（同步 command 就在主线程上跑）。
 #[tauri::command]
-pub async fn catia_center(script: String, target: String) -> Result<CatiaCenterResult, String> {
-    tauri::async_runtime::spawn_blocking(move || imp::center(&script, &target))
+pub async fn catia_center(script: String, args: Vec<String>) -> Result<CatiaCenterResult, String> {
+    tauri::async_runtime::spawn_blocking(move || imp::center(&script, &args))
         .await
         .map_err(|e| format!("内部线程异常：{e}"))?
+}
+
+/// 命令：读宏头里声明的参数与输出（`' @param` / `' @out`）。
+///
+/// 纯文件读取，不碰 COM，所以是同步命令 —— 切宏时要立刻出参数表单，不该转后台。
+#[tauri::command]
+pub fn catia_macro_schema(script: String) -> Result<MacroSchema, String> {
+    let (_dir, path) = resolve_macro(&script)?;
+    let bytes = std::fs::read(&path)
+        .map_err(|err| format!("读宏文件失败（{}）：{err}", path.display()))?;
+    Ok(parse_macro_schema(&decode_text(&bytes)))
 }
 
 // ---------------------------------------------------------------------------
@@ -110,7 +294,7 @@ pub async fn catia_center(script: String, target: String) -> Result<CatiaCenterR
 mod imp {
     use std::collections::BTreeMap;
     use std::ffi::c_void;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::time::Instant;
 
     use windows::core::{BSTR, GUID, HSTRING, PCWSTR, Interface};
@@ -160,10 +344,9 @@ mod imp {
         }
     }
 
-    pub fn center(script: &str, target: &str) -> Result<CatiaCenterResult, String> {
-        // 目标值允许为空：自己写的宏可能压根不要参数（`Sub CATMain()`），
-        // 那时就传一个空数组，别把「不传参」当成配置错误。
-        let target = target.trim();
+    pub fn center(script: &str, args: &[String]) -> Result<CatiaCenterResult, String> {
+        // 参数个数由前端按宏声明决定：宏没声明参数时面板只给一个「目标值」，
+        // 空就是 0 个参数（`Sub CATMain()` 的老宏）。
         let script = script.trim();
         if script.is_empty() {
             return Err("没有选宏文件".to_string());
@@ -172,8 +355,10 @@ mod imp {
         if script.contains('/') || script.contains('\\') {
             return Err(format!("宏文件名不能带路径：{script}"));
         }
+        let params: Vec<String> = args.iter().map(|text| text.trim().to_string()).collect();
+        let target = params.first().cloned().unwrap_or_default();
 
-        let (dir, macro_path) = resolve_macro(script)?;
+        let (dir, macro_path) = super::resolve_macro(script)?;
         crate::log_info!("CATIA 宏：{}（库目录 {}）", macro_path.display(), dir.display());
 
         // 上一次的结果文件必须先删掉，否则「这次没写」会被当成「上次的结论」。
@@ -183,16 +368,8 @@ mod imp {
         let started = Instant::now();
         let _scope = ComScope::new()?;
         let app = catia_app()?;
-        crate::log_info!("已连上运行中的 CATIA，目标「{target}」");
+        crate::log_info!("已连上运行中的 CATIA（目标「{target}」）");
         let service = property_object(&app, "SystemService")?;
-        // 空目标 = 不传参（宏得声明成 `Sub CATMain()`）；有目标就传一个字符串。
-        // 注意：VBScript 对参数个数是严格的，多传一个给无参 CATMain 会直接报
-        // 「参数个数不对」，CATIA 弹模态框，这边就永远等不回来了。
-        let params: Vec<String> = if target.is_empty() {
-            Vec::new()
-        } else {
-            vec![target.to_string()]
-        };
         // 硬崩溃（堆损坏 / access violation）不会写 crash.log，只会在这一行之后
         // 断了记录 —— 所以每个关键步骤都留一行，出问题能直接看出停在哪。
         crate::log_info!("准备 ExecuteScript（CATMain，参数 {} 个）", params.len());
@@ -202,6 +379,8 @@ mod imp {
         // COM 调用返回 = 宏已经跑完（ExecuteScript 是同步的）。
         let report = read_report(&result_path);
         let _ = std::fs::remove_file(&result_path);
+        // 除协议字段外，宏写什么键就带回来什么键（通常就是条目里的块键）
+        let outputs = super::collect_outputs(&report);
 
         let elapsed_ms = report
             .get("ms")
@@ -218,34 +397,40 @@ mod imp {
             // 已经把宏跑完了。只有约定「必须回写」的宏没写才是问题，而这是宏作者
             // 自己的约定，后端无从判断 —— 所以一律按「跑完了但没结论」报。
             return Ok(CatiaCenterResult {
-                target: target.to_string(),
+                target: target.clone(),
                 matched: 0,
                 by_field: String::new(),
                 elapsed_ms,
+                outputs,
                 message: format!(
                     "宏 {script} 已执行完成（{elapsed_ms} ms）。它没有回写结果文件，\
                      所以看不出有没有命中 —— 不写结果文件的宏这样是正常的。"
                 ),
             });
         }
-        if report.get("ok").map(String::as_str) != Some("1") {
-            let code = report.get("err").cloned().unwrap_or_default();
-            return Err(match code.as_str() {
-                "empty_target" => "查找值为空".to_string(),
-                "no_active_document" => "CATIA 里没有打开的文档（先打开整车装配体）".to_string(),
-                "no_selection_object" => "拿不到当前文档的 Selection".to_string(),
-                "not_found" => format!("没找到「{target}」：PartNumber 和 Name 都没命中"),
-                "item_failed" => "搜索结果取不回来（宏里 sel.Item(1) 失败）".to_string(),
-                "select_failed" => {
-                    "搜到了，但没能把它留在选择集里（CATIA 拒绝了 Selection.Add）".to_string()
-                }
-                "" => "宏报告失败，但没给出原因码".to_string(),
-                other => format!("宏报告失败：{other}"),
-            });
+        // 只有宏自己写了 `ok` 才做成功判定：`ok` 是「定位宏」这套协议里的字段，
+        // 通用宏（只回写业务数据）不该因为没写 `ok` 就被判成失败。
+        if let Some(flag) = report.get("ok") {
+            if flag != "1" {
+                let code = report.get("err").cloned().unwrap_or_default();
+                return Err(match code.as_str() {
+                    "empty_target" => "查找值为空".to_string(),
+                    "no_active_document" => "CATIA 里没有打开的文档（先打开整车装配体）".to_string(),
+                    "no_selection_object" => "拿不到当前文档的 Selection".to_string(),
+                    "not_found" => format!("没找到「{target}」：PartNumber 和 Name 都没命中"),
+                    "item_failed" => "搜索结果取不回来（宏里 sel.Item(1) 失败）".to_string(),
+                    "select_failed" => {
+                        "搜到了，但没能把它留在选择集里（CATIA 拒绝了 Selection.Add）".to_string()
+                    }
+                    "" => "宏报告失败，但没给出原因码".to_string(),
+                    other => format!("宏报告失败：{other}"),
+                });
+            }
         }
 
         // 宏自报「选中了几个」。这里必须校验：曾经出现过「宏说 ok、其实
         // Selection.Add 静默失败」的情况，界面上看起来定位成功，实际什么也没选。
+        // 只在宏写了 `sel` 时校验 —— 不关心选择集的宏没有这个字段。
         let selected = report.get("sel").and_then(|text| text.parse::<usize>().ok());
         if selected == Some(0) {
             return Err(format!(
@@ -257,73 +442,42 @@ mod imp {
         // 居中用的是 StartCommand，三种命令名（内部 id 两种 + 本地化名）。
         // 三种都被拒时宏会写空 cmd：定位其实成功了，只是视图没动。
         let command = report.get("cmd").cloned().unwrap_or_default();
-        let mut message = if target.is_empty() {
+        // 有的宏按 PartNumber 命中（`by` 有值），有的宏压根不搜索（通用宏）——
+        // 后者不该被说成「已定位」，文案分开写。
+        let mut message = if !by_field.is_empty() {
+            format!("已定位「{target}」（按 {by_field}，命中 {matched} 个，用时 {elapsed_ms} ms）")
+        } else if target.is_empty() {
             format!("宏 {script} 已执行完成（{elapsed_ms} ms，未传参数）")
         } else {
-            format!("已定位「{target}」（按 {by_field}，命中 {matched} 个，用时 {elapsed_ms} ms）")
+            format!("宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」）")
         };
-        if command.is_empty() {
-            message.push_str(
-                "；但居中命令一个都没被接受 —— 多半是装配设计工作台下不支持这个命令",
-            );
-        } else if command != "Hdr" {
-            message.push_str(&format!("；居中用的是备用命令（{command}）"));
+        if report.contains_key("cmd") {
+            if command.is_empty() {
+                message.push_str(
+                    "；但居中命令一个都没被接受 —— 多半是装配设计工作台下不支持这个命令",
+                );
+            } else if command != "Hdr" {
+                message.push_str(&format!("；居中用的是备用命令（{command}）"));
+            }
+        }
+        if !outputs.is_empty() {
+            let list: Vec<String> = outputs
+                .iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect();
+            message.push_str(&format!("；输出：{}", list.join("、")));
         }
 
         Ok(CatiaCenterResult {
-            target: target.to_string(),
+            target,
             matched,
-            by_field: by_field.clone(),
+            by_field,
             elapsed_ms,
             message,
+            outputs,
         })
     }
 
-    // ------------------------------------------------------------------ 宏
-
-    /// 找到要执行的宏，返回（库目录, 宏文件绝对路径）。
-    ///
-    /// 只认**宏目录**里的文件：不再把宏编进 exe、也不再往数据目录里解一份。
-    /// 宏目录就是用户在「设置 → CATIA 宏」里配的那个（没配时退回脚本目录），
-    /// 改了宏文件当场生效，不用重新编译程序。
-    fn resolve_macro(script: &str) -> Result<(PathBuf, PathBuf), String> {
-        if !super::is_macro_file(Path::new(script)) {
-            return Err(format!(
-                "不是 CATIA 宏文件：{script}\n\
-                 只认 .catvbs（VBScript）和 .CATScript（CATScript）—— 普通的 .vbs 不是 \
-                 CATIA 宏，改成 .catvbs 后缀就一样能跑。"
-            ));
-        }
-
-        let dir = PathBuf::from(crate::commands::ui_extra::catia_macro_dir());
-        let path = dir.join(script);
-        if path.is_file() {
-            return Ok((dir, path));
-        }
-
-        // 报错时把目录里现有的宏列出来：多数情况是名字拼错或拷错目录。
-        let mut available: Vec<String> = std::fs::read_dir(&dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|item| super::is_macro_file(item))
-                    .filter_map(|item| item.file_name()?.to_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        available.sort();
-        let hint = if available.is_empty() {
-            "宏目录里现在一个宏都没有。".to_string()
-        } else {
-            format!("宏目录里现有：{}", available.join("、"))
-        };
-        Err(format!(
-            "宏文件不存在：{}\n{hint}\n\
-             到「设置 → CATIA 宏」确认目录，或把宏文件拷进这个目录。",
-            path.display()
-        ))
-    }
 
     // ------------------------------------------------------------------ COM
 
@@ -523,11 +677,15 @@ mod imp {
     // ---------------------------------------------------------------- 结果
 
     /// 读宏回写的 `key=value` 行；文件不在 / 读不出来就是空表。
+    ///
+    /// 按 ANSI（GBK）兼容解码：宏是 VBScript 用 FSO 写的，默认不是 UTF-8，
+    /// 直接 `read_to_string` 遇到中文值会整个失败，结果就是「明明写了却什么都没回写」。
     fn read_report(path: &Path) -> BTreeMap<String, String> {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(bytes) = std::fs::read(path) else {
             return BTreeMap::new();
         };
-        text.lines()
+        super::decode_text(&bytes)
+            .lines()
             .filter_map(|line| line.split_once('='))
             .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
             .collect()
@@ -595,14 +753,15 @@ mod imp {
         }
     }
 
-    pub fn center(_script: &str, _target: &str) -> Result<CatiaCenterResult, String> {
+    pub fn center(_script: &str, _args: &[String]) -> Result<CatiaCenterResult, String> {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_macro_file;
+    use super::{collect_outputs, decode_text, is_macro_file, parse_macro_schema};
+    use std::collections::BTreeMap;
 
     /// 后缀白名单：CATIA 的文件系统宏库只认这两种。`ext` 是 `.vbs` 时必须挡住，
     /// 否则用户以为自己放进去了，实际 CATIA 报 Unknown macro program。
@@ -616,5 +775,78 @@ mod tests {
         assert!(!is_macro_file(Path::new("recorded.vbs")));
         assert!(!is_macro_file(Path::new("script.py")));
         assert!(!is_macro_file(Path::new("noext")));
+    }
+
+    /// 宏头声明是「接口」：参数按声明顺序传，输出按名字写回块。
+    #[test]
+    fn macro_header_declares_params_and_outputs() {
+        let text = "' @param target 目标零件号\n\
+                    ' @param length 长度(mm)\n\
+                    ' @out 重量 单件重量\n\
+                    ' @out 孔数\n\
+                    Sub CATMain(target, length)\n\
+                    End Sub\n";
+        let schema = parse_macro_schema(text);
+        assert!(schema.declared);
+        let names: Vec<&str> = schema.params.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["target", "length"]);
+        assert_eq!(schema.params[1].label, "长度(mm)");
+        // 没写说明就用名字顶上，界面上不会是空行
+        assert_eq!(schema.outputs[1].label, "孔数");
+        assert_eq!(schema.outputs[0].name, "重量");
+    }
+
+    /// 没有任何声明的老宏 = 不是「声明过」，前端才不会硬塞参数进去
+    /// （多传一个参数 VBScript 会报错，CATIA 弹模态框，调用方永远等不回来）。
+    #[test]
+    fn macro_without_header_is_not_declared() {
+        let schema = parse_macro_schema("Sub CATMain(target)\n  ' 普通注释\nEnd Sub\n");
+        assert!(!schema.declared);
+        assert!(schema.params.is_empty());
+        assert!(schema.outputs.is_empty());
+    }
+
+    #[test]
+    fn macro_header_ignores_near_misses() {
+        // `@parameter` 不是 `@param`；重复声明只认第一次；`Remark = 1` 不是注释
+        let text = "' @parameter target 不是参数\n\
+                    ' @param  a   一\n\
+                    ' @param a 重复\n\
+                    Remark = 1\n";
+        let schema = parse_macro_schema(text);
+        assert_eq!(schema.params.len(), 1);
+        assert_eq!(schema.params[0].name, "a");
+        assert_eq!(schema.params[0].label, "一");
+    }
+
+    /// 协议字段不进 outputs，否则条目里会多出 `ok`、`count` 这种块。
+    #[test]
+    fn protocol_keys_are_not_outputs() {
+        let mut report = BTreeMap::new();
+        for (key, value) in [
+            ("ok", "1"),
+            ("count", "3"),
+            ("sel", "1"),
+            ("ms", "120"),
+            ("重量", "1.24"),
+            ("孔数", "4"),
+        ] {
+            report.insert(key.to_string(), value.to_string());
+        }
+        let outputs = collect_outputs(&report);
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(outputs.get("重量").map(String::as_str), Some("1.24"));
+        assert!(!outputs.contains_key("ok"));
+    }
+
+    /// 宏用 FSO 写文件默认是 ANSI，中文按 GBK 存 —— 按 UTF-8 死读会整份丢。
+    #[test]
+    fn report_decoding_falls_back_to_gbk() {
+        // "重量=1.24" 的 GBK 字节
+        let bytes = [0xD6, 0xD8, 0xC1, 0xBF, b'=', b'1', b'.', b'2', b'4'];
+        assert_eq!(decode_text(&bytes), "重量=1.24");
+        // UTF-8 带 BOM 也要读得出来
+        let with_bom = [b"\xEF\xBB\xBF".as_slice(), "孔数=4".as_bytes()].concat();
+        assert_eq!(decode_text(&with_bom), "孔数=4");
     }
 }

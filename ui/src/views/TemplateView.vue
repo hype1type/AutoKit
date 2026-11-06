@@ -1091,6 +1091,15 @@ onMounted(async () => {
               />
             </el-select>
           </el-form-item>
+          <el-form-item label="宏的参数">
+            <div class="hint block-tip">
+              宏里写 <code>' @param 名字 说明</code> 就能多带参数（按声明顺序传），
+              写 <code>' @out 键 说明</code> 声明输出；
+              执行时「宏块的参数」里填 <code>@块键</code> 取那个块的值，
+              输出按同名块自动写回条目。<br />
+              没写 <code>@param</code> 的老宏只认上面这一个目标值。
+            </div>
+          </el-form-item>
         </template>
         <!-- 脚本块：脚本 / 参数来源块 / 结果写回块 -->
         <template v-if="blockDialog.form.类型 === '脚本'">
@@ -1222,6 +1231,18 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* 宏参数说明：两行以内，别把弹窗撑高 */
+.block-tip {
+  line-height: 1.6;
+}
+
+.block-tip code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--panel-2, rgba(0, 0, 0, 0.05));
+  font-family: var(--font-mono);
+}
+
 /* 判断块：两个块下拉并排 */
 .judge-pick {
   display: flex;
