@@ -139,8 +139,6 @@ let observer: ResizeObserver | null = null
 let unlistenCode: UnlistenFn | null = null
 /** 渲染请求号：翻页快于渲染完成时，旧结果必须丢掉，否则会把新页覆盖成旧页。 */
 let renderRequest = 0
-/** 滚轮翻页的累加量（触控板一次 deltaY 很小，得攒够一档）。 */
-let wheelAccum = 0
 let drawHandle: number | null = null
 
 // ---------------------------------------------------------------------------
@@ -734,6 +732,15 @@ function commitRect(rect: { x: number; y: number; w: number; h: number }): void 
   status.value = `第 ${rects.value.length} 块 → ${slot.value}（${size}）· 同一槽位的多块会上下拼成一张`
 }
 
+/** 滚轮到底能滚多远：页面超出画布的那一半（不足一屏就是 0，滚不动）。 */
+const overflow = computed(() => {
+  const g = geometry.value
+  return {
+    x: Math.max(0, (g.dw - cw.value) / 2),
+    y: Math.max(0, (g.dh - ch.value) / 2)
+  }
+})
+
 function onWheel(event: WheelEvent): void {
   if (!bitmap.value) return
   if (event.ctrlKey || event.metaKey) {
@@ -742,13 +749,18 @@ function onWheel(event: WheelEvent): void {
     if (event.deltaY !== 0) zoomAt(event.deltaY > 0 ? 0.87 : 1.15, p.x, p.y)
     return
   }
-  // 滚轮 = 翻页（一档一页）：PDF 一页常常比窗口高，上下滚没用，翻页才有用。
-  // 一档鼠标滚轮的 deltaY 大约 100，触控板一次只有几像素 —— 攒够一档才翻。
-  wheelAccum += event.deltaY
-  if (Math.abs(wheelAccum) < 40) return
-  const direction = wheelAccum > 0 ? 1 : -1
-  wheelAccum = 0
-  go(direction)
+  // 滚轮 = 上下滚动这一页（跟右侧图片查看器同一手感），不再翻页 —— 翻页交给 ← / →。
+  const span = overflow.value
+  if (span.x <= 0 && span.y <= 0) {
+    // 整页模式下页面本来就全在视野里，滚也没得滚：说一声，省得以为滚轮坏了
+    status.value = '整页已经都看得见，没有可滚的部分；Ctrl+滚轮或 ＋ 放大之后就能滚'
+    return
+  }
+  // deltaMode 1 = 「行」（部分鼠标 / 触控板），2 = 「页」，统一折算成像素
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? ch.value : 1
+  pan.x = Math.min(span.x, Math.max(-span.x, pan.x - event.deltaX * unit))
+  pan.y = Math.min(span.y, Math.max(-span.y, pan.y - event.deltaY * unit))
+  scheduleDraw()
 }
 
 // ---------------------------------------------------------------------------
@@ -1030,14 +1042,14 @@ onBeforeUnmount(() => {
         <el-button @click="zoomStep(1)">＋</el-button>
         <el-button @click="rotate">旋转</el-button>
         <span class="sep" />
-        <span class="tip">滚轮翻页 · Ctrl+滚轮缩放</span>
+        <span class="tip">滚轮上下滚动 · Ctrl+滚轮缩放 · ←/→ 翻页</span>
         <span class="fill" />
         <span class="page-line">{{ pageLine }}</span>
       </div>
     </header>
 
     <div class="body">
-      <!-- 画布：左键拖框 / 右键拖平移 / 滚轮翻页或缩放 -->
+      <!-- 画布：左键拖框 / 右键拖平移 / 滚轮上下滚动或缩放 -->
       <div ref="host" class="canvas-host" :class="{ panning: dragMode === 'pan' }">
         <canvas
           ref="canvas"
@@ -1116,7 +1128,7 @@ onBeforeUnmount(() => {
           <el-button class="half" @click="clearRects">清空</el-button>
         </div>
 
-        <div class="tip tail">左键拖＝框区域 · 右键拖＝移动画面 · 滚轮＝缩放 · ←/→ 翻页</div>
+        <div class="tip tail">左键拖＝框区域 · 右键拖＝移动画面 · 滚轮＝上下滚动 · Ctrl+滚轮＝缩放 · ←/→ 翻页</div>
       </aside>
     </div>
 
