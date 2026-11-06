@@ -64,7 +64,7 @@ pub struct MacroField {
 
 /// 宏自己声明的「接口」：几个参数、会回写哪些键。
 ///
-/// 宏文件头写两行注释就行（不需要改宏逻辑）：
+/// 宏文件头写几行注释就行（不需要改宏逻辑）：
 ///
 /// ```text
 /// ' @param target 目标零件号
@@ -72,10 +72,16 @@ pub struct MacroField {
 /// ' @out 重量 单件重量
 /// ' @out 孔数 孔位数量
 /// ```
+///
+/// 不接收参数的宏写一行零参记号，避免被塞一个多余的实参：
+///
+/// ```text
+/// ' @args 0
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MacroSchema {
-    /// 声明过参数：执行时按声明的**个数与顺序**传参。
+    /// 声明过接口：执行时按声明的**个数与顺序**传参（可以为 0 个）。
     /// 没声明 = 老宏，按「最多一个 target」处理（多传一个参数 CATIA 会弹模态框）。
     pub declared: bool,
     pub params: Vec<MacroField>,
@@ -89,6 +95,14 @@ pub fn parse_macro_schema(text: &str) -> MacroSchema {
         let Some((kind, rest)) = parse_directive(line) else {
             continue;
         };
+        if kind == "args" {
+            // `' @args 0`：明确声明「本宏不接收参数」。
+            // 零参宏（`Sub CATMain()`）没有这个记号时会被当成老宏，
+            // 前端可能按「最多一个 target」塞一个参数进去 —— VBScript 参数个数
+            // 是严格的，多传一个 CATIA 会弹模态框，调用方就永远等不回来了。
+            schema.declared = true;
+            continue;
+        }
         let mut parts = rest.splitn(2, char::is_whitespace);
         let name = parts.next().unwrap_or("").trim();
         if name.is_empty() {
@@ -113,11 +127,13 @@ pub fn parse_macro_schema(text: &str) -> MacroSchema {
             slot.push(field);
         }
     }
-    schema.declared = !schema.params.is_empty();
+    // 只要声明过接口（参数、输出、或「零参」记号），执行时就**完全**按声明走：
+    // 参数个数可以合法地为 0，不能再退回「最多一个 target」的老规则。
+    schema.declared = schema.declared || !schema.params.is_empty() || !schema.outputs.is_empty();
     schema
 }
 
-/// 从一行注释里取出 `@param` / `@out` 后面的内容。
+/// 从一行注释里取出 `@param` / `@out` / `@args` 后面的内容。
 ///
 /// VBScript 和 CATScript 的注释都是 `'`；`Rem` 也认（VBScript 的老写法）。
 fn parse_directive(line: &str) -> Option<(&'static str, &str)> {
@@ -131,7 +147,7 @@ fn parse_directive(line: &str) -> Option<(&'static str, &str)> {
         return None;
     };
     let body = body.trim_start();
-    for (tag, kind) in [("@param", "param"), ("@out", "out")] {
+    for (tag, kind) in [("@param", "param"), ("@out", "out"), ("@args", "args")] {
         if let Some(rest) = body.strip_prefix(tag) {
             // `@parameter` 不能当成 `@param`
             let separated = rest.chars().next().is_none_or(char::is_whitespace);
@@ -446,6 +462,13 @@ mod imp {
         // 后者不该被说成「已定位」，文案分开写。
         let mut message = if !by_field.is_empty() {
             format!("已定位「{target}」（按 {by_field}，命中 {matched} 个，用时 {elapsed_ms} ms）")
+        } else if matched > 0 && target.is_empty() {
+            // 通用宏写了 count= 就能说到「处理了几个对象」，比一句「跑完了」有用
+            format!("宏 {script} 已执行完成（{elapsed_ms} ms，处理 {matched} 个对象）")
+        } else if matched > 0 {
+            format!(
+                "宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」，处理 {matched} 个对象）"
+            )
         } else if target.is_empty() {
             format!("宏 {script} 已执行完成（{elapsed_ms} ms，未传参数）")
         } else {
@@ -804,6 +827,23 @@ mod tests {
         assert!(!schema.declared);
         assert!(schema.params.is_empty());
         assert!(schema.outputs.is_empty());
+    }
+
+    /// 零参宏（`Sub CATMain()`）靠 `@args 0` 表明「接口已声明、参数就是 0 个」，
+    /// 前端据此传空数组；否则会退回老规则塞一个 target，CATIA 直接报参数个数错。
+    #[test]
+    fn zero_param_macro_is_declared_without_params() {
+        let text = "' @args 0\n\
+                    ' @out 隐藏数 被隐藏的对象数\n\
+                    Sub CATMain()\n\
+                    End Sub\n";
+        let schema = parse_macro_schema(text);
+        assert!(schema.declared);
+        assert!(schema.params.is_empty());
+        assert_eq!(schema.outputs.len(), 1);
+        // 只有 @out 也算声明过：输出声明本身就在说明接口
+        let only_out = parse_macro_schema("' @out path 导出路径\nSub CATMain()\nEnd Sub\n");
+        assert!(only_out.declared);
     }
 
     #[test]

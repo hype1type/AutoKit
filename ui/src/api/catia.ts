@@ -6,8 +6,10 @@
  *
  * 宏的约定（宏文件放在「设置 → CATIA 宏」的目录里，程序不内置）：
  * - 入口 `CATMain(...)`，参数按宏头里 `' @param 名字 说明` 的**声明顺序**传；
+ * - 不接收参数的宏写 `' @args 0`，否则按老规则最多塞一个 target，CATIA 会报参数个数错；
  * - 回写 `%TEMP%\carre_catia_result.txt`，一行一个 `键=值`；
- * - `ok/count/by/sel/cmd/ms` 是协议字段，其余键（如 `重量=1.24`）会当输出写回块。
+ * - `ok/err/ms` 必写，`count/by/sel/cmd` 是协议字段；
+ *   其余键（如 `path=/…/a.bmp`）会当输出写回块。
  * 宏不写这个文件也能跑，只是拿不到任何结论。
  */
 import { call } from './ipc'

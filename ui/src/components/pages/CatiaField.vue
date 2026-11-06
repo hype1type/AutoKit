@@ -195,9 +195,11 @@ function resolveSource(source: string): string {
   return text
 }
 
-/** 按宏声明的顺序攒实参；老宏最多一个 target。 */
+/** 按宏声明的顺序攒实参；没声明接口的老宏最多一个 target。 */
 function buildArgs(): string[] {
-  if (declaredParams.value.length > 0) {
+  // 声明过接口就完全按声明走 —— 包括「声明了但一个参数都没有」的零参宏。
+  // 这类宏绝不能收到多余实参：VBScript 参数个数严格，多给一个 CATIA 会弹模态框。
+  if (schema.value?.declared) {
     return declaredParams.value.map((field, index) => resolveSource(sourceOf(field.name, index)))
   }
   return targetValue.value ? [targetValue.value] : []
