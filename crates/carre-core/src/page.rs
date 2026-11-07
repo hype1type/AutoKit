@@ -483,9 +483,58 @@ pub fn save_page(page: &Page) -> Result<PathBuf, String> {
 }
 
 pub fn save_page_to(page: &Page, path: &Path) -> Result<(), String> {
+    let _guard = crate::store::write_guard();
+    save_page_to_locked(page, path)
+}
+
+/// 真正写盘（**调用方必须已经持有写锁**）。见 `crate::store`。
+fn save_page_to_locked(page: &Page, path: &Path) -> Result<(), String> {
     crate::schema::refuse_downgrade(path, FORMAT_VERSION)?;
     let text = serde_json::to_string_pretty(page).map_err(|e| format!("页面序列化失败：{e}"))?;
     crate::catalog::write_atomic(path, format!("{text}\n").as_bytes())
+}
+
+/// 在写锁里做一次「读整页 → 你改 → 写回」，返回你给的返回值。
+///
+/// **改一整份页面就该用它**，不要自己在外面 `load_page` 了再 `save_page`：
+/// 那样锁只盖住写那一瞬间，中间的读和改之间别的命令能插进来，后写的那个把
+/// 先写的整份覆盖掉（详见 `crate::store` 的文件头）。
+///
+/// 闭包返回 `Err` 时**不写盘**，页面留在原样 —— 校验不通过就该什么都不发生。
+///
+/// ```ignore
+/// page::update(&name, |page| {
+///     page.upsert(entry);
+///     Ok(())
+/// })?;
+/// ```
+///
+/// 注意：闭包里**别**再调 `save_page`（锁不可重入，会死锁）。
+pub fn update<T>(
+    name: &str,
+    f: impl FnOnce(&mut Page) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = crate::store::write_guard();
+    let old_path = page_path(name)?;
+    let mut page = load_page(name)?;
+    let before = serde_json::to_vec_pretty(&page).ok();
+    let out = f(&mut page)?;
+    if let Some(err) = page.first_error() {
+        return Err(err);
+    }
+    // 名字被闭包改掉时（"改名"那种操作）写到新路径，顺手把旧文件删掉
+    let target = page_path(&page.name)?;
+    let after = serde_json::to_vec_pretty(&page).map_err(|e| format!("页面序列化失败：{e}"))?;
+    // 闭包什么都没改就别写盘：省一次 IO，也免得把修改时间顶新 ——
+    // 页面列表是按修改时间倒序的，"点开看一眼"不该让它跳到最前面。
+    if target == old_path && before.as_deref() == Some(after.as_slice()) {
+        return Ok(out);
+    }
+    save_page_to_locked(&page, &target)?;
+    if target != old_path && old_path.exists() {
+        let _ = std::fs::remove_file(&old_path);
+    }
+    Ok(out)
 }
 
 /// 列出所有页面，按修改时间倒序（最近动过的排前面）。
@@ -802,12 +851,15 @@ pub fn restore_entry_from_trash(item: &crate::trash::FileItem) -> Result<String,
     if page_name.is_empty() {
         return Err("这条条目没记下来源页，手动到回收目录里处理".to_string());
     }
-    let mut page = load_page(page_name)?;
+    // 「读页面 → 加一条 → 写回」要在锁里，不然和同时进行的编辑互相覆盖
     let mut entry = payload.entry.clone();
     entry.id.clear();
     let title = entry.title.clone();
-    page.add(entry);
-    save_page(&page)?;
+    update(page_name, |page| {
+        page.add(entry);
+        Ok(())
+    })?;
+    // 页面确实写进去了才清回收站里的那份；反过来的话写失败就等于永久删了
     crate::trash::purge(item)?;
     Ok(if title.trim().is_empty() {
         format!("「{page_name}」里加回一条")

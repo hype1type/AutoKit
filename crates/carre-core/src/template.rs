@@ -756,23 +756,72 @@ pub fn load_template_from(path: &Path) -> Result<Template, String> {
 /// 磁盘上那份如果已经「随工具页锁定」，内容又变了，这里拒绝覆盖 —— 界面会把
 /// 按钮藏起来，但文件可能被别的途径写，落盘这一层守住才算数。
 pub fn save_template(template: &Template) -> Result<PathBuf, String> {
+    let _guard = crate::store::write_guard();
+    save_template_locked(template)
+}
+
+/// 真正写盘（**调用方必须已经持有写锁**）。见 `crate::store`。
+fn save_template_locked(template: &Template) -> Result<PathBuf, String> {
     if let Some(err) = template.first_error() {
         return Err(err);
     }
     let path = template_path(&template.name)?;
-    if let Ok(existing) = load_template_from(&path) {
+    check_not_locked(template, &path)?;
+    save_template_to_locked(template, &path)?;
+    Ok(path)
+}
+
+/// 磁盘上那份若已「随工具页锁定」、内容又变了，拒绝覆盖。
+///
+/// 界面会把按钮藏起来，但文件可能被别的途径写，落盘这一层守住才算数。
+fn check_not_locked(template: &Template, path: &Path) -> Result<(), String> {
+    if let Ok(existing) = load_template_from(path) {
         if existing.locked && !existing.same_content(template) {
             return Err(LOCKED_MESSAGE.to_string());
         }
     }
-    save_template_to(template, &path)?;
-    Ok(path)
+    Ok(())
+}
+
+/// 在写锁里做一次「读整份模板 → 你改 → 写回」，返回你给的返回值。
+///
+/// 与 `page::update` 同一个道理（见 `crate::store`）：改模板别自己 `load_template`
+/// 了再 `save_template`，中间的空档足以让另一个命令插进来把整份覆盖掉。
+///
+/// 闭包返回 `Err` 时不写盘。闭包里**别**再调 `save_template`（锁不可重入）。
+pub fn update<T>(
+    name: &str,
+    f: impl FnOnce(&mut Template) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = crate::store::write_guard();
+    let old_path = template_path(name)?;
+    let mut template = load_template(name)?;
+    let before = serde_json::to_vec_pretty(&template).ok();
+    let out = f(&mut template)?;
+    // 改名叫另一个名字时要写到新路径，顺手把旧文件删掉（留着列表里会多一条）
+    let saved = template_path(&template.name)?;
+    let after =
+        serde_json::to_vec_pretty(&template).map_err(|e| format!("模板序列化失败：{e}"))?;
+    // 闭包没改内容就不写盘（同 `page::update`：别把修改时间顶新）
+    if saved == old_path && before.as_deref() == Some(after.as_slice()) {
+        return Ok(out);
+    }
+    let saved = save_template_locked(&template)?;
+    if saved != old_path && old_path.exists() {
+        let _ = std::fs::remove_file(&old_path);
+    }
+    Ok(out)
 }
 
 /// 锁定模板被改动时的统一说法。
 pub const LOCKED_MESSAGE: &str = "这个模板随工具页锁定，不能改；要另一种字段就新建一个工具页";
 
 pub fn save_template_to(template: &Template, path: &Path) -> Result<(), String> {
+    let _guard = crate::store::write_guard();
+    save_template_to_locked(template, path)
+}
+
+fn save_template_to_locked(template: &Template, path: &Path) -> Result<(), String> {
     crate::schema::refuse_downgrade(path, FORMAT_VERSION)?;
     let text =
         serde_json::to_string_pretty(template).map_err(|e| format!("模板序列化失败：{e}"))?;
@@ -824,24 +873,23 @@ pub fn list_templates() -> Vec<TemplateMeta> {
 
 /// 改名（同时改文件名）。有新模板同名时报错，不覆盖。
 pub fn rename_template(old_name: &str, new_name: &str) -> Result<PathBuf, String> {
-    let old_path = template_path(old_name)?;
-    let mut template = load_template_from(&old_path)?;
-    if template.locked {
-        // 页面靠名字引用模板：名字一改，那一页就指向空了
-        return Err("这个模板随工具页锁定，名字也不能改".to_string());
-    }
-    let new_path = template_path(new_name)?;
-    template.name = new_name.trim().to_string();
-    if new_path == old_path {
-        save_template_to(&template, &new_path)?;
-        return Ok(new_path);
-    }
-    if new_path.exists() {
-        return Err(format!("已经有一个叫「{}」的模板了", new_name.trim()));
-    }
-    save_template_to(&template, &new_path)?;
-    let _ = std::fs::remove_file(&old_path);
-    Ok(new_path)
+    let new_name = new_name.trim().to_string();
+    // 改名同样是「读一整份 → 改 → 写到另一份」，也得在写锁里做：
+    // 不然两个改名同时进行时会各自认为目标名没被占用，最后一个把前一个覆盖掉。
+    update(old_name, |template| {
+        if template.locked {
+            // 页面靠名字引用模板：名字一改，那一页就指向空了
+            return Err("这个模板随工具页锁定，名字也不能改".to_string());
+        }
+        let here = template_path(&template.name)?;
+        let target = template_path(&new_name)?;
+        if target != here && target.exists() {
+            return Err(format!("已经有一个叫「{new_name}」的模板了"));
+        }
+        template.name = new_name.clone();
+        Ok(())
+    })?;
+    template_path(&new_name)
 }
 
 /// 回收目录：`templates/.trash/`。

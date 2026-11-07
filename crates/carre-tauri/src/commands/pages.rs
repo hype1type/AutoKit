@@ -282,26 +282,28 @@ pub fn save_page_meta(
     icon: Option<String>,
     note: Option<String>,
 ) -> CmdResult<PageMetaDto> {
-    let mut page = page::load_page(&name)?;
-    if let Some(title) = title {
-        page.name = title;
-    }
-    if let Some(icon) = icon {
-        page.icon = icon;
-    }
-    if let Some(note) = note {
-        page.note = note;
-    }
-    page::save_page(&page)?;
-    Ok(PageMetaDto::from(&PageMeta {
-        name: page.name.clone(),
-        title: page.name.clone(),
-        template: page.template.clone(),
-        icon: page.icon.clone(),
-        entries: page.entries.len(),
-        modified: String::new(),
-        error: None,
-    }))
+    // 改名 / 改图标 / 改备注都是整页读改写，走 `update` 才不会和「存条目」互相覆盖
+    let meta = page::update(&name, move |page| {
+        if let Some(title) = title {
+            page.name = title;
+        }
+        if let Some(icon) = icon {
+            page.icon = icon;
+        }
+        if let Some(note) = note {
+            page.note = note;
+        }
+        Ok(PageMeta {
+            name: page.name.clone(),
+            title: page.name.clone(),
+            template: page.template.clone(),
+            icon: page.icon.clone(),
+            entries: page.entries.len(),
+            modified: String::new(),
+            error: None,
+        })
+    })?;
+    Ok(PageMetaDto::from(&meta))
 }
 
 // ---------------------------------------------------------------------------
@@ -320,12 +322,15 @@ pub fn new_entry(title: Option<String>) -> Entry {
 /// 存一条条目（按 id upsert；id 为空就当新增）。
 #[tauri::command]
 pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
-    let mut page = page::load_page(&page_name)?;
     if entry.title.trim().is_empty() {
         return Err(invalid("条目标题不能为空"));
     }
-    page.upsert(entry);
-    page::save_page(&page)?;
+    // 整页读改写必须在锁里：和「改页图标」「批量操作」同时到的时候，
+    // 不锁就是后写的整份覆盖先写的（见 `carre_core::store`）。
+    page::update(&page_name, move |page| {
+        page.upsert(entry);
+        Ok(())
+    })?;
     load_payload(&page_name)
 }
 
@@ -351,19 +356,20 @@ pub fn entry_widths(page_name: String, entry: Entry) -> CmdResult<Vec<f32>> {
 /// 新条目**追加到末尾**（core 的 `Page::add` 就是 push），所以前端取最后一条即可。
 #[tauri::command]
 pub fn duplicate_entry(page_name: String, entry_id: String) -> CmdResult<PagePayload> {
-    let mut page = page::load_page(&page_name)?;
-    let Some(source) = page.entry(&entry_id).cloned() else {
-        return Err(format!("这一页里没有条目 {entry_id}"));
-    };
+    let (index, title) = page::update(&page_name, |page| {
+        let Some(source) = page.entry(&entry_id).cloned() else {
+            return Err(format!("这一页里没有条目 {entry_id}"));
+        };
 
-    let mut copy = source.clone();
-    copy.id = page::fresh_id();
-    copy.updated = page::now_text();
-    copy.title = copy_title(&page, &source.title);
+        let mut copy = source.clone();
+        copy.id = page::fresh_id();
+        copy.updated = page::now_text();
+        copy.title = copy_title(page, &source.title);
 
-    let index = page.upsert(copy);
-    page::save_page(&page)?;
-    crate::log_info!("复制条目：{page_name} / {} → 第 {} 条", source.title, index + 1);
+        let index = page.upsert(copy);
+        Ok((index, source.title))
+    })?;
+    crate::log_info!("复制条目：{page_name} / {title} → 第 {} 条", index + 1);
     load_payload(&page_name)
 }
 
@@ -388,31 +394,35 @@ fn copy_title(page: &Page, title: &str) -> String {
 /// 删一条条目（进条目回收站，不真删）。
 #[tauri::command]
 pub fn remove_entry(page_name: String, entry_id: String) -> CmdResult<PagePayload> {
-    let mut page = page::load_page(&page_name)?;
-    let Some(entry) = page.entry(&entry_id).cloned() else {
-        return Err(format!("这一页里没有条目 {entry_id}"));
-    };
-    page::trash_entry(&page_name, &entry)?;
-    page.remove(&entry_id);
-    page::save_page(&page)?;
-    crate::log_info!("删除条目：{} / {}", page_name, entry.title);
+    let title = page::update(&page_name, |page| {
+        let Some(entry) = page.entry(&entry_id).cloned() else {
+            return Err(format!("这一页里没有条目 {entry_id}"));
+        };
+        // 先进回收站再删（回收站是另一个文件，不在这把锁管的范围里）
+        page::trash_entry(&page_name, &entry)?;
+        page.remove(&entry_id);
+        Ok(entry.title)
+    })?;
+    crate::log_info!("删除条目：{page_name} / {title}");
     load_payload(&page_name)
 }
 
 /// 条目上移 / 下移（列表里的顺序就是录入顺序，值得能调）。
 #[tauri::command]
 pub fn move_entry(page_name: String, entry_id: String, delta: i32) -> CmdResult<PagePayload> {
-    let mut page = page::load_page(&page_name)?;
-    let Some(index) = page.index_of(&entry_id) else {
-        return Err(format!("这一页里没有条目 {entry_id}"));
-    };
-    let target = index as i32 + delta;
-    if target < 0 || target as usize >= page.entries.len() {
-        return Ok(load_payload(&page_name)?);
-    }
-    let entry = page.entries.remove(index);
-    page.entries.insert(target as usize, entry);
-    page::save_page(&page)?;
+    // 越界时闭包不改内容，`update` 自己会发现「和磁盘上一样」而跳过写盘
+    page::update(&page_name, |page| {
+        let Some(index) = page.index_of(&entry_id) else {
+            return Err(format!("这一页里没有条目 {entry_id}"));
+        };
+        let target = index as i32 + delta;
+        if target < 0 || target as usize >= page.entries.len() {
+            return Ok(());
+        }
+        let entry = page.entries.remove(index);
+        page.entries.insert(target as usize, entry);
+        Ok(())
+    })?;
     load_payload(&page_name)
 }
 
@@ -715,75 +725,77 @@ pub fn import_page_fill(state: tauri::State<'_, AppState>, name: String, path: S
         .cloned()
         .ok_or_else(|| "文件里没有「条目」数组".to_string())?;
 
-    let mut page = page::load_page(&name)?;
-    let mut updated = 0usize;
-    let mut added = 0usize;
-    let mut skipped = 0usize;
+    // 整段导入是一次读改写：包进 update，别让「导入」把同时进行的单条保存盖掉
+    let (updated, added, skipped) = page::update(&name, move |page| {
+        let mut updated = 0usize;
+        let mut added = 0usize;
+        let mut skipped = 0usize;
 
-    for item in items {
-        let id = item.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let title = item.get("标题").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let blocks = item.get("块").cloned().unwrap_or_else(|| json!({}));
-        let table = item.get("表").cloned().unwrap_or(Value::Null);
+        for item in items {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let title = item.get("标题").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let blocks = item.get("块").cloned().unwrap_or_else(|| json!({}));
+            let table = item.get("表").cloned().unwrap_or(Value::Null);
 
-        let target = if !id.is_empty() {
-            page.entries.iter().position(|entry| entry.id == id)
-        } else if !title.is_empty() {
-            page.entries.iter().position(|entry| entry.title.trim() == title)
-        } else {
-            None
-        };
+            let target = if !id.is_empty() {
+                page.entries.iter().position(|entry| entry.id == id)
+            } else if !title.is_empty() {
+                page.entries.iter().position(|entry| entry.title.trim() == title)
+            } else {
+                None
+            };
 
-        match target {
-            Some(index) => {
-                // 就地写回：块与表整份替换（这就是「填写」的意思）
-                let entry = &mut page.entries[index];
-                if let Some(map) = blocks.as_object() {
-                    let mut next = carre_core::page::Entry::new(&entry.title).blocks;
-                    for (key, value) in map {
-                        next.insert(key.clone(), value.clone());
+            match target {
+                Some(index) => {
+                    // 就地写回：块与表整份替换（这就是「填写」的意思）
+                    let entry = &mut page.entries[index];
+                    if let Some(map) = blocks.as_object() {
+                        let mut next = carre_core::page::Entry::new(&entry.title).blocks;
+                        for (key, value) in map {
+                            next.insert(key.clone(), value.clone());
+                        }
+                        entry.blocks = next;
                     }
-                    entry.blocks = next;
-                }
-                if !table.is_null() {
-                    entry.table = Some(table);
-                }
-                if !title.is_empty() {
-                    entry.title = title;
-                }
-                entry.updated = page::now_text();
-                updated += 1;
-            }
-            None => {
-                if blocks.as_object().map(|map| map.is_empty()).unwrap_or(true) && table.is_null() {
-                    // 一行空骨架（导出模板时预填的那种）不算数据
-                    skipped += 1;
-                    continue;
-                }
-                let mut entry = Entry::new(if title.is_empty() { "新条目" } else { &title });
-                if let Some(map) = blocks.as_object() {
-                    for (key, value) in map {
-                        entry.blocks.insert(key.clone(), value.clone());
+                    if !table.is_null() {
+                        entry.table = Some(table);
                     }
+                    if !title.is_empty() {
+                        entry.title = title;
+                    }
+                    entry.updated = page::now_text();
+                    updated += 1;
                 }
-                if !table.is_null() {
-                    entry.table = Some(table);
+                None => {
+                    if blocks.as_object().map(|map| map.is_empty()).unwrap_or(true) && table.is_null() {
+                        // 一行空骨架（导出模板时预填的那种）不算数据
+                        skipped += 1;
+                        continue;
+                    }
+                    let mut entry = Entry::new(if title.is_empty() { "新条目" } else { &title });
+                    if let Some(map) = blocks.as_object() {
+                        for (key, value) in map {
+                            entry.blocks.insert(key.clone(), value.clone());
+                        }
+                    }
+                    if !table.is_null() {
+                        entry.table = Some(table);
+                    }
+                    page.add(entry);
+                    added += 1;
                 }
-                page.add(entry);
-                added += 1;
             }
         }
-    }
 
-    if updated == 0 && added == 0 {
-        return Ok((0, 0, skipped));
-    }
-    // 校验一遍再落盘：填错类型（比如数值里写汉字）要拦在写盘之前
-    let problems = page.validate();
-    if let Some(first) = problems.iter().find(|problem| problem.is_error()) {
-        return Err(format!("没导入：{}", first.text));
-    }
-    page::save_page(&page)?;
+        if updated == 0 && added == 0 {
+            return Ok((0, 0, skipped));
+        }
+        // 校验一遍再落盘：填错类型（比如数值里写汉字）要拦在写盘之前
+        let problems = page.validate();
+        if let Some(first) = problems.iter().find(|problem| problem.is_error()) {
+            return Err(format!("没导入：{}", first.text));
+        }
+        Ok((updated, added, skipped))
+    })?;
     state.reload();
     crate::log_info!("导入填写结果：{name}（改 {updated} · 新 {added} · 跳过 {skipped}）");
     Ok((updated, added, skipped))
@@ -798,19 +810,19 @@ pub fn import_entry_file(
 ) -> CmdResult<String> {
     let text = std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
     let (entry, _template) = carre_core::export::read_entry_import(&text)?;
-    let mut page = page::load_page(&page_name)?;
-    let duplicates = carre_core::export::duplicate_positions(&page, &entry);
-    let message = if let Some(index) = duplicates.first().copied() {
-        let mut fresh = entry.clone();
-        fresh.id = page.entries[index].id.clone();
-        page.entries[index] = fresh;
-        format!("已覆盖「{}」", page.entries[index].title)
-    } else {
-        let title = entry.title.clone();
-        page.add(entry);
-        format!("已新增「{title}」")
-    };
-    page::save_page(&page)?;
+    let message = page::update(&page_name, move |page| {
+        let duplicates = carre_core::export::duplicate_positions(page, &entry);
+        Ok(if let Some(index) = duplicates.first().copied() {
+            let mut fresh = entry.clone();
+            fresh.id = page.entries[index].id.clone();
+            page.entries[index] = fresh;
+            format!("已覆盖「{}」", page.entries[index].title)
+        } else {
+            let title = entry.title.clone();
+            page.add(entry);
+            format!("已新增「{title}」")
+        })
+    })?;
     state.reload();
     crate::log_info!("导入条目：{page_name} ← {path}");
     Ok(message)

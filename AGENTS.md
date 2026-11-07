@@ -157,9 +157,22 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 - 数据目录的写入只能通过 `carre-core` 的 `save_*` / `storage` 接口；
   command 层不许自己 `fs::write` 到 `carre/data/`。
 - 写文件一律走 `catalog::write_atomic`（同目录临时文件 + rename）：中途崩了不会留下半个 JSON。
-- 多窗口（PDF 取图窗口是独立窗口）会同时写同一页，所以：**写之前重新读一次、只合并自己
-  改的那一块**，不要拿启动时的内存快照整体落盘。
+  临时文件名带 pid + 自增序号，**不许再写固定名**（`xxx.json.tmp` 会让两个并发写互相踩）。
+- **改一整份页面 / 模板必须走 `page::update` / `template::update`**，不许自己
+  `load_*` 了再 `save_*`：Tauri 的非 async command 跑在线程池里，不同命令会真并发，
+  而这两个文件是整份重写的 —— 后写的那个把先写的整份覆盖，全程无报错。
+  实测 8 线程各加 25 条，不锁时最后只剩 27 条。
+  - `update` 的闭包里**别**再调 `save_*`（锁不可重入，会死锁）；
+  - 闭包返回 `Err` 就不写盘，校验该拦在写盘之前；
+  - 闭包没改内容时 `update` 自己跳过写盘（免得「点开看一眼」把修改时间顶新、
+    让这条页面跳到列表最前面）。
+- 只有「新建」可以直接 `save_*`（文件本来不存在，没有读改写竞态）。
+- 回收站、媒体目录这些**非页面/模板**的写入不在写锁范围内，各自保证原子即可。
 - 破坏性操作（清空、批量覆盖、还原备份）前先 `carre_core::backup`。
+
+> 护栏：`crates/carre-tauri/tests/write_lock_guard.rs`。
+> 命令层出现「load + save」又没有 `update` 直接红；`update` 里少了 `write_guard()` 也红。
+> 并发正确性由 `crates/carre-core/tests/concurrent_write.rs` 守（多线程加条目，一条不许少）。
 
 ### 4.3 格式版本（读不许读新的、写不许覆盖新的）
 

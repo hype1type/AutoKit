@@ -38,6 +38,7 @@ pub mod schema;
 pub mod specs;
 pub mod standards;
 pub mod storage;
+mod store;
 pub mod tabular;
 pub mod template;
 pub mod thread;

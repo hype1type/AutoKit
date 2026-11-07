@@ -492,13 +492,22 @@ fn read_groups(path: &Path) -> GroupOverrides {
 }
 
 /// 先写同目录临时文件再改名：中途崩了也不会留下半个 JSON。
+/// 原子写：写临时文件，再 rename 覆盖。
+///
+/// 临时文件名必须**每次都不同**：以前固定叫 `xxx.json.tmp`，两个写操作撞在一起时
+/// 会同时往同一个临时文件里写、其中一个 rename 完之后另一个 rename 就找不到文件了
+/// （或者把对方写了一半的内容 rename 成了正式文件）。带上 pid + 自增序号就没这问题，
+/// 多进程多线程都安全。
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;
         }
     }
-    let tmp = path.with_extension("json.tmp");
+    let stamp = format!("{}.{}.tmp", std::process::id(), crate::store::next_seq());
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(&stamp);
+    let tmp = std::path::PathBuf::from(tmp);
     std::fs::write(&tmp, bytes).map_err(|e| format!("写入失败：{e}"))?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
