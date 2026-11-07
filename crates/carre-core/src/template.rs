@@ -22,7 +22,10 @@ use crate::block::{BlockDef, BlockKind, BlockWidth};
 use crate::paths;
 
 /// 当前模板格式版本。将来改结构时拿它判断要不要迁移。
-pub const FORMAT_VERSION: u32 = 1;
+///
+/// 真正的常量在 `crate::schema`（页面、模板的版本护栏都在那儿）；这里保留别名
+/// 是因为本模块内部到处用它——**别在这里另起一个数值**。
+pub const FORMAT_VERSION: u32 = crate::schema::TEMPLATE_VERSION;
 
 fn version_default() -> u32 {
     FORMAT_VERSION
@@ -738,6 +741,13 @@ pub fn load_template_from(path: &Path) -> Result<Template, String> {
             .unwrap_or_default()
             .to_string();
     }
+    // 版本守卫放在改名之后：报错时能说出模板的名字，而不是一个文件路径。
+    // 比本机新的模板一律读不进来 —— 读不进来就不会被保存时降级写回（见 `schema`）。
+    crate::schema::check(
+        &format!("模板「{}」", template.name),
+        template.version,
+        FORMAT_VERSION,
+    )?;
     Ok(template)
 }
 
@@ -763,6 +773,7 @@ pub fn save_template(template: &Template) -> Result<PathBuf, String> {
 pub const LOCKED_MESSAGE: &str = "这个模板随工具页锁定，不能改；要另一种字段就新建一个工具页";
 
 pub fn save_template_to(template: &Template, path: &Path) -> Result<(), String> {
+    crate::schema::refuse_downgrade(path, FORMAT_VERSION)?;
     let text =
         serde_json::to_string_pretty(template).map_err(|e| format!("模板序列化失败：{e}"))?;
     crate::catalog::write_atomic(path, format!("{text}\n").as_bytes())
@@ -1033,6 +1044,28 @@ mod tests {
         assert_eq!(back.blocks[1].kind, BlockKind::Select);
         assert_eq!(back.blocks[1].options, ["8.8", "10.9"]);
         assert_eq!(back.table.unwrap().columns.len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 更新版写的模板：读不进来，而且要说清原因。
+    ///
+    /// 这条守的是数据安全：读不进来 = 不会被保存时降级写回（serde 会默默丢掉
+    /// 不认识的字段，那才是真正的丢数据）。
+    #[test]
+    fn newer_format_is_refused_not_silently_downgraded() {
+        let dir = std::env::temp_dir().join("carre-test-template-newer-version");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("未来模板.json");
+        let mut value = serde_json::to_value(sample()).unwrap();
+        value["格式版本"] = json!(FORMAT_VERSION + 7);
+        value["未来字段"] = json!("别把我弄丢");
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        let err = load_template_from(&path).expect_err("更新版的模板不许读进来");
+        assert!(err.contains("更新版"), "{err}");
+        // 报错点名用文件里的 `名称`（有就用它，没有才退回文件名）
+        assert!(err.contains(&sample().name), "报错要说清是哪个模板：{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

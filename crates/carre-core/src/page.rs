@@ -18,7 +18,8 @@ use crate::block::{as_text, is_empty_value};
 use crate::paths;
 use crate::template::{safe_name, ColumnDef, Level, Problem, Template};
 
-pub const FORMAT_VERSION: u32 = 1;
+/// 当前页面格式版本。真正的常量在 `crate::schema`，别在这里另起一个数值。
+pub const FORMAT_VERSION: u32 = crate::schema::PAGE_VERSION;
 
 fn version_default() -> u32 {
     FORMAT_VERSION
@@ -467,6 +468,8 @@ pub fn load_page_from(path: &Path) -> Result<Page, String> {
             .unwrap_or_default()
             .to_string();
     }
+    // 比本机新的页面不读：读了再存会把新字段冲掉（见 `schema`）。
+    crate::schema::check(&format!("页面「{}」", page.name), page.version, FORMAT_VERSION)?;
     Ok(page)
 }
 
@@ -480,6 +483,7 @@ pub fn save_page(page: &Page) -> Result<PathBuf, String> {
 }
 
 pub fn save_page_to(page: &Page, path: &Path) -> Result<(), String> {
+    crate::schema::refuse_downgrade(path, FORMAT_VERSION)?;
     let text = serde_json::to_string_pretty(page).map_err(|e| format!("页面序列化失败：{e}"))?;
     crate::catalog::write_atomic(path, format!("{text}\n").as_bytes())
 }
@@ -1135,6 +1139,23 @@ mod tests {
         let text = serde_json::to_string(&entry).unwrap();
         assert!(text.contains("\"表列\":["));
         assert!(text.contains("供应商"));
+    }
+
+    /// 更新版写的页面：读不进来，且报错要说清是哪一页、为什么。
+    #[test]
+    fn newer_format_is_refused() {
+        let dir = std::env::temp_dir().join("carre-test-page-newer-version");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("未来页.json");
+        let mut value = serde_json::to_value(Page::new("未来页", "零件数据")).unwrap();
+        value["格式版本"] = json!(FORMAT_VERSION + 3);
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        let err = load_page_from(&path).expect_err("更新版的页面不许读进来");
+        assert!(err.contains("更新版"), "{err}");
+        assert!(err.contains("未来页"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 存盘再读回：中文键名、块值、表数据都要原样。

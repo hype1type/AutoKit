@@ -34,6 +34,7 @@ pub mod partcode;
 pub mod paths;
 pub mod pdf;
 pub mod report;
+pub mod schema;
 pub mod specs;
 pub mod standards;
 pub mod storage;
