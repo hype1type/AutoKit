@@ -5,7 +5,7 @@
  * 每个改动都落 core 的 `UiState` / `ConfigManager`，**重启保持**；
  * 备份/还原、孤儿清理、日志读取全部走 command（§4 数据目录兼容）。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Delete, FolderOpened, Refresh } from '@element-plus/icons-vue'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
@@ -41,6 +41,7 @@ import {
 import { imageHistoryUsage } from '../api/imageHistory'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { makeBlobUrl, releaseBlobUrls } from '../ui/blobUrl'
 
 const app = useAppStore()
 
@@ -85,12 +86,15 @@ async function reloadTrash() {
     if (thumbs.value[item.file] !== undefined) continue
     try {
       const bytes = await thumbBytes(item.path)
-      thumbs.value[item.file] = URL.createObjectURL(new Blob([bytes]))
+      thumbs.value[item.file] = makeBlobUrl(bytes)
     } catch {
       thumbs.value[item.file] = ''
     }
   }
 }
+
+// 回收站缩略图同样是 blob URL：这张表按文件缓存，卸载时整表回收
+onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 
 async function updateUi(patch: Record<string, unknown>) {
   try {

@@ -18,6 +18,7 @@ import { ArrowLeft, ArrowRight, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
 
 import { imageBytes } from '../../api/image'
 import { toastError } from '../../ui/feedback'
+import { makeBlobUrl, releaseBlobUrl } from '../../ui/blobUrl'
 import { useHotkeys } from '../../ui/hotkeys'
 
 const props = defineProps<{
@@ -116,8 +117,8 @@ async function load() {
   }
   try {
     const bytes = await imageBytes(current.value)
-    if (url.value) URL.revokeObjectURL(url.value)
-    url.value = URL.createObjectURL(new Blob([bytes]))
+    releaseBlobUrl(url.value)
+    url.value = makeBlobUrl(bytes)
     zoom.value = 1
     offset.value = { x: 0, y: 0 }
   } catch (err) {
@@ -172,7 +173,7 @@ watch(visible, (open) => {
 
 onBeforeUnmount(() => {
   observer?.disconnect()
-  if (url.value) URL.revokeObjectURL(url.value)
+  releaseBlobUrl(url.value)
 })
 </script>
 

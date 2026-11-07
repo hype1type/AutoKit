@@ -12,7 +12,7 @@
  * 别再为某个类型单独写一段 `v-if` —— 两段并列分支漏改过一次（查看视图里
  * 脚本块、CATIA宏块没有执行按钮），见 AGENTS.md §2。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Files, Plus } from '@element-plus/icons-vue'
 
@@ -25,6 +25,7 @@ import { catiaMacroList } from '../../api/catia'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
+import { makeBlobUrl, releaseBlobUrls } from '../../ui/blobUrl'
 
 const props = defineProps<{
   pageName: string
@@ -260,7 +261,7 @@ async function loadThumbs() {
     try {
       const absolute = await resolveMedia(item)
       const bytes = await imageBytes(absolute)
-      thumbs.value[item] = URL.createObjectURL(new Blob([bytes]))
+      thumbs.value[item] = makeBlobUrl(bytes)
     } catch (err) {
       thumbs.value[item] = ''
       app.setStatus(`缩略图读取失败：${err}`, 'error')
@@ -273,6 +274,10 @@ watch(
   () => void loadThumbs(),
   { immediate: true }
 )
+
+// 缩略图是 blob URL，不回收就一直占着内存（一张原图一份）。
+// 表按媒体路径缓存，所以只在卸载时整表回收，翻来翻去不会重复读盘。
+onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 </script>
 
 <template>

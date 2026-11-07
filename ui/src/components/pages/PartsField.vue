@@ -10,7 +10,7 @@
  * 只读态也是这个布局（图照样能看），只是没有搜索框和螺纹生成器。
  * 编辑态多一条螺纹名生成器：公称直径 + 螺距 chips + 件名 → 预览 → 用这个名称。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DocumentCopy } from '@element-plus/icons-vue'
 
 import { searchCatalog, type CatalogRow } from '../../api/catalog'
@@ -27,6 +27,7 @@ import {
 } from '../../api/parts'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
+import { makeBlobUrl, releaseBlobUrl } from '../../ui/blobUrl'
 
 const props = defineProps<{
   /** 块的键（只用来给 DOM 一个稳定前缀）。 */
@@ -209,6 +210,8 @@ watch(picked, (model) => {
 })
 
 async function showPicked(model: string) {
+  // 换图前先把上一张的 blob URL 还回去，否则每点一次就漏一份原图
+  releaseBlobUrl(imageUrl.value)
   imageUrl.value = ''
   if (!model) return
   const code = assists.value[model]?.code || model
@@ -217,11 +220,13 @@ async function showPicked(model: string) {
     const part = bundle.slots.find((slot) => slot.slot === '标准件' && slot.path)
     if (!part?.path) return
     const bytes = await imageBytes(part.path)
-    imageUrl.value = URL.createObjectURL(new Blob([bytes]))
+    imageUrl.value = makeBlobUrl(bytes)
   } catch {
     /* 没有标准件图就留空，界面会退化成一句提示 */
   }
 }
+
+onBeforeUnmount(() => releaseBlobUrl(imageUrl.value))
 
 const pickedRow = computed(() => rows.value.find((row) => row.model === picked.value) ?? null)
 const pickedAssist = computed(() => (picked.value ? assists.value[picked.value] : undefined))

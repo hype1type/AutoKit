@@ -37,8 +37,12 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
   const groupedEntries = computed(() => {
     const buckets = new Map<string, Entry[]>()
     for (const group of entryGroups.value) buckets.set(group, [])
+    // 认得的组名。分配表里出现「组已经不存在」的名字时按未分组处理：
+    // 否则这条会进一个永远不被渲染的桶，从侧栏里凭空消失（数据还在，只是看不见）。
+    const known = new Set(entryGroups.value)
     for (const entry of entries()) {
-      const group = entryAssign.value[entry.id] ?? ''
+      const raw = entryAssign.value[entry.id] ?? ''
+      const group = raw && known.has(raw) ? raw : ''
       if (!buckets.has(group)) buckets.set(group, [])
       buckets.get(group)?.push(entry)
     }
@@ -60,7 +64,7 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
   }
 
   /**
-   * 剔掉已经不存在的条目留下的分组记录。
+   * 剔掉已经不存在的条目 / 不存在的组 留下的分组记录。
    *
    * 条目删掉之后 `assign` 里那一项不会自己消失，攒久了 `ui_extra.json` 会越滚越大
    * （而且组计数不会变，只有文件在长）。**只在 `entries` 已经有内容时裁**：
@@ -70,9 +74,10 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
     const list = entries()
     if (list.length === 0) return entryAssign.value
     const alive = new Set(list.map((entry) => entry.id))
+    const groups = new Set(entryGroups.value)
     const out: Record<string, string> = {}
     for (const [id, group] of Object.entries(entryAssign.value)) {
-      if (alive.has(id)) out[id] = group
+      if (alive.has(id) && groups.has(group)) out[id] = group
     }
     return out
   }
