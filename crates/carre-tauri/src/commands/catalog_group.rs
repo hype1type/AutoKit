@@ -287,8 +287,6 @@ pub fn group_dedupe_apply(state: State<'_, AppState>, code: String) -> CmdResult
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn group_context_reads_members_for_a_known_code() {
         let state = crate::test_support::state();
