@@ -55,6 +55,23 @@ export async function confirmAction(
 }
 
 /**
+ * 只读提示框（一条「知道了我去改」的确认）。
+ *
+ * 表格校验失败用它：`ElMessage` 几秒就没了，用户改完第一处回来就找不到剩下几条。
+ */
+export async function alertText(message: string, title = '提示'): Promise<void> {
+  try {
+    await ElMessageBox.alert(message, title, {
+      confirmButtonText: '去修改',
+      type: 'warning',
+      draggable: true
+    })
+  } catch {
+    // 关掉弹框 / 按 Esc：不算错误
+  }
+}
+
+/**
  * 单行输入框（替代 window.prompt）。取消返回 null。
  *
  * `allowEmpty`：可选字段（备注、说明这类）必须能清空 —— 以前这里写死了

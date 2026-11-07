@@ -43,10 +43,21 @@ const props = defineProps<{
   readonly?: boolean
   /** 后端按 core 的排版规则算好的列宽（优先于 colWidth/列自己的宽度）。 */
   widths?: number[]
+  /**
+   * 显示顺序（行下标）。排序 / 筛选算出来的，**不改行数组本身**：
+   * 这里按这个顺序渲染，`__idx` 仍然是真实下标，编辑照旧写回原来那一行。
+   */
+  order?: number[]
+  /** 不画的列（列显隐）。 */
+  hiddenKeys?: string[]
+  /** 额外固定在左侧的列（行键列永远固定）。 */
+  frozenKeys?: string[]
 }>()
 
 const emit = defineEmits<{
   (e: 'edit', payload: { rowIndex: number; key: string; value: string }): void
+  /** 点表头：父组件据此排序（升序 → 降序 → 取消）。 */
+  (e: 'header-click', payload: { colKey: string; x: number; y: number }): void
   /** 右键单元格 / 表头：父组件弹「插入行 / 删除这列…」的菜单。 */
   (e: 'cell-context', payload: { rowIndex: number; colKey: string; header: boolean; x: number; y: number }): void
 }>()
@@ -90,9 +101,28 @@ function alignOf(column: ColumnDef): 'left' | 'center' | 'right' | undefined {
  * 为什么要 `__idx`：VirtTable 的 `itemKey` 必须是**唯一**字段，而业务表里
  * 「行键列」的值未必唯一（比如两行都叫「最大值」）。内部键不参与存档，
  * 编辑时靠它反查真实行，所以列里看不到它。
+ *
+ * 排序 / 筛选只是**换渲染顺序**：`__idx` 存的仍是真实下标，所以第 3 行显示的是
+ * 第 7 条数据时，改它写的还是第 7 条。
  */
 function indexedRows(): TableRow[] {
-  return props.rows.map((row, index) => ({ ...row, __idx: String(index) }))
+  const order = props.order?.length ? props.order : props.rows.map((_, index) => index)
+  return order
+    .map((index) => ({ index, row: props.rows[index] }))
+    .filter((item): item is { index: number; row: TableRow } => Boolean(item.row))
+    .map((item) => ({ ...item.row, __idx: String(item.index) }))
+}
+
+/** 显示位置 → 真实行下标（复制 / 粘贴要按显示位置算）。 */
+function realIndex(displayIndex: number): number {
+  const order = props.order?.length ? props.order : props.rows.map((_, index) => index)
+  return order[displayIndex] ?? displayIndex
+}
+
+/** 现在显示着哪些列（列显隐 + 冻结）。 */
+function shownColumns(): ColumnDef[] {
+  const hidden = new Set(props.hiddenKeys ?? [])
+  return props.columns.filter((column) => !hidden.has(column.键))
 }
 
 const internalKey = '__idx'
@@ -114,17 +144,20 @@ function buildColumns(): VirtTableColumn<TableRow>[] {
     // 序号列：功能列由库自己画（不参与框选复制）
     { key: '__no', title: '#', width: 44, type: 'index', fixed: 'left' } as VirtTableColumn<TableRow>
   ]
-  const dataWidths = props.columns.map((column, index) => widthOf(column, index))
+  const visible = shownColumns()
+  const dataWidths = visible.map((column) => widthOf(column, props.columns.indexOf(column)))
   // +2 给根节点左右各 1px 的边框：不然表格比 .vt-root 宽 1px，最右一列右边线被裁掉
   contentWidth.value = 44 + dataWidths.reduce((sum, width) => sum + width, 0) + 2
-  columns.push(...props.columns.map((column, index) => {
+  const frozen = new Set([props.keyColumn, ...(props.frozenKeys ?? [])])
+  columns.push(...visible.map((column, index) => {
     const fixedFirst = column.键 === props.keyColumn
+    const pinned = fixedFirst || frozen.has(column.键)
     return {
       key: column.键,
       title: headerText(column),
       width: dataWidths[index],
       // 固定首列 = 行键列（规格代号）：横向滚动时它不动
-      fixed: (fixedFirst ? 'left' : undefined) as 'left' | undefined,
+      fixed: (pinned ? 'left' : undefined) as 'left' | undefined,
       // 相邻同值合并：只在显式开着时合并（固定列不参与，库的坐标系里固定列不合并）
       mergeKey: !fixedFirst && props.mergeByValue ? true : undefined,
       align: alignOf(column),
@@ -202,6 +235,8 @@ function columnsKey(): string {
     props.autoWidth ? 'auto' : 'fixed',
     props.mergeByValue ? 'merge' : 'plain',
     props.readonly ? 'ro' : 'rw',
+    (props.hiddenKeys ?? []).join(','),
+    (props.frozenKeys ?? []).join(','),
     (props.widths ?? []).join(',')
   ].join('#')
 }
@@ -289,6 +324,8 @@ function onCrosshairClick(event: MouseEvent) {
   highlightCol = col
   highlightRow = row == null ? -1 : Number(row)
   paintCrosshair()
+  // 点表头 = 排序（父组件决定 升序 / 降序 / 取消 的循环）
+  if (cell.tagName === 'TH' && col) emit('header-click', { colKey: col, x: event.clientX, y: event.clientY })
 }
 
 function onContextMenu(event: MouseEvent) {
@@ -364,6 +401,20 @@ watch(
   { deep: true }
 )
 
+/**
+ * 排序 / 筛选只改渲染顺序，行数据没变 —— 必须单独听 `order`，
+ * 否则点表头只会亮起「按 xx 降序」，行还是原来的顺序（实测就是这样）。
+ */
+watch(
+  () => props.order,
+  () => {
+    if (!table) ensureTable()
+    else table.setList(indexedRows())
+    table?.refresh()
+  },
+  { deep: true }
+)
+
 watch(
   () => [props.rowHeight, props.showBorders, props.autoWidth, props.align, props.widths],
   () => sync()
@@ -378,16 +429,18 @@ defineExpose({
    *
    * 为什么不让表格自己写剪贴板：`tauri.localhost` 不是安全上下文，
    * `navigator.clipboard` 常常是 undefined；复制统一由页面层走后端命令。
+   *
+   * 注意 `startRow` / `endRow` 是**显示位置**（排序后），要过 `realIndex` 才拿到数据。
    */
   selectionText(): string {
     const range = table?.getCellSelection?.() ?? null
     if (!range) return ''
     const lines: string[] = []
     for (let row = range.startRow; row <= range.endRow; row += 1) {
-      const item = props.rows[row]
+      const item = props.rows[realIndex(row)]
       if (!item) continue
       lines.push(
-        props.columns
+        shownColumns()
           .map((column) => String(item[column.键] ?? ''))
           .slice(range.startCol, range.endCol + 1)
           .join('\t')
@@ -395,13 +448,21 @@ defineExpose({
     }
     return lines.join('\n')
   },
+  /** 框选区域（**显示坐标**：行是排序后的位置，列是可见列的位置）；没框选返回 null。 */
+  selectionRange(): { startRow: number; endRow: number; startCol: number; endCol: number } | null {
+    return table?.getCellSelection?.() ?? null
+  },
+  /** 显示位置 → 真实行下标（粘贴 / 填充要用）。 */
+  realRowIndex: (displayIndex: number) => realIndex(displayIndex),
+  /** 现在显示着的列键（按显示顺序）。 */
+  shownKeys: () => shownColumns().map((column) => column.键),
   /** 有没有框选区域（没有就没什么可复制的）。 */
   hasSelection: () => Boolean(table?.getCellSelection?.()),
   /** 某一行的全部单元格（复制用；行不存在的返回空串）。 */
-  rowText(index: number): string {
-    const item = props.rows[index]
+  rowText(displayIndex: number): string {
+    const item = props.rows[realIndex(displayIndex)]
     if (!item) return ''
-    return props.columns.map((column) => String(item[column.键] ?? '')).join('\t')
+    return shownColumns().map((column) => String(item[column.键] ?? '')).join('\t')
   }
 })
 </script>

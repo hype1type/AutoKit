@@ -75,7 +75,8 @@ function mountTable(options: { draft?: Entry; mode?: 'view' | 'edit'; openColumn
       autoWidth: false,
       widths: [],
       mergeByValue: true,
-      openColumns: options.openColumns ?? false
+      openColumns: options.openColumns ?? false,
+      pageName: '测试页'
     },
     global: { plugins: [ElementPlus, createPinia()] }
   })

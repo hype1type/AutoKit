@@ -40,6 +40,7 @@ pub mod standards;
 pub mod storage;
 mod store;
 pub mod tabular;
+pub mod table_check;
 pub mod template;
 pub mod thread;
 pub mod thumb;

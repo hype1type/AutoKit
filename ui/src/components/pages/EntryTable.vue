@@ -12,7 +12,7 @@
  *
  * 对齐规则（CSV 表头怎么对列、多出来的列怎么命名）在 `ui/csvImport.ts`，是纯函数。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open as openDialogFn } from '@tauri-apps/plugin-dialog'
 import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
@@ -22,8 +22,12 @@ import { readTextFile } from '../../api/system'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { planCsvImport } from '../../ui/csvImport'
 import { useAppStore } from '../../stores/app'
+import { useTableView } from '../../composables/useTableView'
+import { useTableClipboard } from '../../composables/useTableClipboard'
 import ColumnEditDialog from '../template/ColumnEditDialog.vue'
 import DataTable from '../DataTable.vue'
+import TableToolbar from './TableToolbar.vue'
+import TableCellMenu, { type CellMenuKind } from './TableCellMenu.vue'
 
 const props = defineProps<{
   /** 条目草稿（表格数据就写在这上面）。 */
@@ -41,6 +45,8 @@ const props = defineProps<{
   mergeByValue: boolean
   /** 模板允许改列（`列不固定`）：决定能不能加列 / 右键里的列操作。 */
   openColumns: boolean
+  /** 当前页名：排序 / 筛选 / 列显隐的偏好按页存（`ui_extra` 的 `tableView:<页>`）。 */
+  pageName: string
 }>()
 
 const emit = defineEmits<{
@@ -57,6 +63,46 @@ const tableRef = ref<InstanceType<typeof DataTable> | null>(null)
 
 const editable = computed(() => props.mode === 'edit')
 const rows = computed<TableRow[]>(() => props.draft.表?.行 ?? [])
+
+/** 排序 / 筛选 / 列显隐（视图层，不进草稿；按页存 ui_extra）。 */
+const {
+  view,
+  order,
+  filteredOut,
+  columnsShown,
+  active: viewActive,
+  toggleSort,
+  setFilter,
+  clearFilters,
+  toggleHidden,
+  toggleFrozen,
+  showAllColumns
+} = useTableView({
+  pageName: () => props.pageName,
+  columns: () => props.columns,
+  rows: () => rows.value,
+  keyColumn: () => props.keyColumn
+})
+
+/** 列被动过（藏了列 / 额外冻结）：工具条上亮个小圆点。 */
+const columnsTouched = computed(() => view.value.hidden.length > 0 || view.value.frozen.length > 0)
+
+/** 显示着的列键（粘贴 / 填充都按「看得见的列」算，和用户眼睛一致）。 */
+function shownKeys(): string[] {
+  return columnsShown.value.columns.map((column) => column.键)
+}
+
+/** 工具条选列排序：选一列 = 升序，清空 = 取消。 */
+function setSortKey(key: string) {
+  if (!key) {
+    clearFilters()
+    return
+  }
+  if (view.value.sortKey === key) toggleSort(key)
+  else {
+    toggleSort(key)
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 行
@@ -222,6 +268,15 @@ function closeCellMenu() {
   cellMenu.value = null
 }
 
+/** 菜单动作总入口：复制 / 粘贴 / 填充 / 行 / 列。 */
+async function onMenuAct(kind: CellMenuKind) {
+  if (kind === 'copy') return copySelection()
+  if (kind === 'paste') return pasteFromClipboard()
+  if (kind === 'fill-copy') return fillDownAction('copy')
+  if (kind === 'fill-series') return fillDownAction('series')
+  return cellMenuAct(kind)
+}
+
 /** 右键菜单里的动作：行操作 + 列操作（列操作只在「列不固定」时出现）。 */
 async function cellMenuAct(
   kind:
@@ -258,6 +313,26 @@ async function cellMenuAct(
   }
   if (colIndex >= 0) await deleteColumnAt(colIndex)
 }
+
+// ---------------------------------------------------------------------------
+// 粘贴 / 向下填充（实现在 `composables/useTableClipboard.ts`）
+// ---------------------------------------------------------------------------
+
+const { pasteFromClipboard, fillDownAction, onKeydown } = useTableClipboard({
+  editable: () => editable.value,
+  rows: () => rows.value,
+  draftRows: () => tableRows(),
+  table: () => tableRef.value,
+  shownKeys: () => shownKeys(),
+  contextCell: () => ({ row: cellMenu.value?.rowIndex ?? -1, colKey: cellMenu.value?.colKey ?? "" }),
+  status: (text: string) => app.setStatus(text, 'error'),
+  onDirty: () => emit('dirty'),
+  onWidths: () => emit('widths-changed')
+})
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
 
 // ---------------------------------------------------------------------------
 // 复制 / CSV 导入
@@ -342,6 +417,21 @@ defineExpose({ importCsv })
         <template v-if="keyColumn"> · 行键列「{{ keyColumn }}」固定在最左</template>
       </span>
       <span class="fill" />
+      <TableToolbar
+        :columns="columns"
+        :view="view"
+        :key-column="keyColumn"
+        :row-count="rows.length"
+        :filtered-out="filteredOut"
+        :active="viewActive"
+        :columns-touched="columnsTouched"
+        @set-sort="setSortKey"
+        @set-filter="setFilter"
+        @clear-filters="clearFilters"
+        @toggle-hidden="toggleHidden"
+        @toggle-frozen="toggleFrozen"
+        @show-all-columns="showAllColumns"
+      />
       <template v-if="editable">
         <el-button v-if="openColumns" size="small" @click="openColumnDialog(-1)">＋列</el-button>
         <el-button size="small" @click="addRow">＋行</el-button>
@@ -356,6 +446,9 @@ defineExpose({ importCsv })
       :key="mode"
       :columns="columns"
       :rows="rows"
+      :order="order"
+      :hidden-keys="view.hidden"
+      :frozen-keys="view.frozen"
       :key-column="keyColumn"
       :col-width="colWidth"
       :row-height="rowHeight"
@@ -367,40 +460,20 @@ defineExpose({ importCsv })
       :merge-by-value="mergeByValue"
       @edit="onCellEdit"
       @cell-context="onCellContext"
+      @header-click="(payload: { colKey: string }) => toggleSort(payload.colKey)"
     />
 
-    <teleport to="body">
-      <div v-if="cellMenu" class="ctx-mask" @click="closeCellMenu" @contextmenu.prevent="closeCellMenu" />
-      <ul v-if="cellMenu" class="ctx" :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }">
-        <li @click="copySelection()">复制选中区域（Tab 分隔）</li>
-        <template v-if="editable">
-          <li class="sep group">行</li>
-          <li @click="cellMenuAct('insert-above')">
-            {{ cellMenu.rowIndex >= 0 ? '在上面插一行' : '在末尾加一行' }}
-          </li>
-          <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('insert-below')">在下面插一行</li>
-          <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('duplicate')">复制这一行</li>
-          <li v-if="cellMenu.rowIndex >= 0" class="danger" @click="cellMenuAct('delete-row')">
-            删除这一行
-          </li>
-        </template>
-        <template v-else>
-          <li class="sep group">行 / 列</li>
-          <li class="hint-item">切到「编辑」才能插入 / 删除行列</li>
-        </template>
-        <template v-if="editable && openColumns">
-          <li class="sep group">列</li>
-          <li @click="cellMenuAct('insert-left')">
-            {{ cellMenu.colKey ? '左边插一列…' : '在末尾加一列…' }}
-          </li>
-          <li v-if="cellMenu.colKey" @click="cellMenuAct('insert-right')">右边插一列…</li>
-          <li v-if="cellMenu.colKey" @click="cellMenuAct('edit-column')">设置这一列…</li>
-          <li v-if="cellMenu.colKey" class="danger" @click="cellMenuAct('delete-column')">
-            删除这一列…
-          </li>
-        </template>
-      </ul>
-    </teleport>
+    <TableCellMenu
+      v-if="cellMenu"
+      :x="cellMenu.x"
+      :y="cellMenu.y"
+      :row-index="cellMenu.rowIndex"
+      :col-key="cellMenu.colKey"
+      :editable="editable"
+      :open-columns="openColumns"
+      @act="onMenuAct"
+      @close="closeCellMenu"
+    />
 
     <ColumnEditDialog
       :model-value="columnDialog.open"
@@ -447,74 +520,4 @@ defineExpose({ importCsv })
   flex: 1;
 }
 
-/* 右键菜单：与侧栏 / 条目菜单同一套观感（全局 `styles/base.css` 里的 `.ctx`） */
-.ctx-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-}
-
-.ctx {
-  position: fixed;
-  z-index: 4001;
-  margin: 0;
-  padding: 4px;
-  min-width: 168px;
-  list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12.5px;
-}
-
-.ctx li {
-  padding: 6px 10px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.ctx li.hint-item {
-  font-size: 11px;
-  color: var(--hint-text);
-  cursor: default;
-}
-
-.ctx li.hint-item:hover {
-  background: transparent;
-}
-
-.ctx li.group {
-  padding: 4px 10px 2px;
-  font-size: 10px;
-  color: var(--hint-text);
-  letter-spacing: 0.08em;
-  cursor: default;
-}
-
-.ctx li.group:hover {
-  background: transparent;
-}
-
-.ctx li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 3px 6px;
-  background: var(--border);
-  cursor: default;
-}
-
-.ctx li.danger {
-  color: var(--danger);
-}
-
-.ctx li.danger:hover {
-  background: var(--card-bg-duplicate);
-}
 </style>
