@@ -34,8 +34,24 @@
 - `crates/carre-tauri/src/catia.rs` 目前同时是"COM 适配器 + 宏协议解析 + 文案拼装 + IPC 命令"。
   **新增宏能力时不要在它里面塞业务判定**，往 `MacroSchema` / `parse_macro_schema` 这类纯函数里加，
   纯函数必须能单测（不连 CATIA）。
-- `commands/parser.rs` 已经 1100+ 行、含导出规则。**改动它时优先把纯规则提成独立函数并加测试**，
-  不要继续在命令体里堆分支。
+- 后端有六个文件超 §1.2 的 800 行（`check.ps1` 开头的规模盘点会列出来，数字以它为准）：
+
+  | 文件 | 行数 |
+  |---|---|
+  | `carre-core/src/specs.rs` | 1611 |
+  | `carre-core/src/page.rs` | 1358 |
+  | `carre-core/src/template.rs` | 1184 |
+  | `commands/parser.rs` | 1153 |
+  | `commands/pages.rs` | 1042 |
+  | `carre-core/src/export.rs` | 854 |
+
+  都是功能一层层堆出来的，**不要再往里塞分支**：新规则放独立模块或 `specs/` 下的子模块，
+  改它们时优先把纯规则提成函数并加测试。`parser.rs` 里的导出规则尤其别再长。
+- 前端还有三个文件压在 §1.2 上限上：`components/pages/PartsField.vue`（750，超组件上限
+  600）、`components/pages/EntryForm.vue`（637）、`views/ParserView.vue`（895，压 900 的线）。
+  前两个都在块渲染路径上，所有块类型都会走到 —— **改它们时先拆再加功能**，不要顺手再
+  塞五十行；拆之前要在实机上把各类块的查看态 / 编辑态点一遍（拆错了只会在某个不常用的
+  块上出问题，你不会立刻发现）。
 - 前端 `ui/src/ui/query.ts` 与后端 `crates/carre-tauri/src/query.rs` 是同一套搜索语法的两份实现。
   改任何一份，必须同时改另一份，并补 `testdata/query_cases.json` 的用例（见 §5.3）。
   **这份 JSON 两边都在跑**（`crates/carre-tauri/src/query.rs` 的 `shared_cases_with_frontend`
@@ -50,8 +66,27 @@
 | `ui/src/views/*.vue` | 900 行 |
 | `ui/src/components/**/*.vue` | 600 行 |
 
+| `ui/src/composables/*.ts` | 300 行 |
+| `ui/src/ui/*.ts`（纯函数） | 400 行 |
+
 超限的解法不是"再挤一挤"，而是把可复用的逻辑提成 composable（`ui/src/composables/useXxx.ts`）
 或 core 里的纯函数。**新代码不许让已有超限文件继续变长**——要加功能先拆。
+
+拆分的通用口径（下面 §1.2.1–§1.2.6 都是它的实例，不要逐条背）：
+
+1. **按「谁持有状态」拆，不按界面看起来是几块拆。** 子组件默认只画 + emit；
+   例外是「保存单位就是它手上那份数据」（`EntryTable` 就地改 `draft`，因为整条
+   `draft` 才是保存单位，子组件再持副本必然漏）。
+2. **会失败的那一段单独成 composable**（写盘、挂图、IO）。失败时怎么收场
+   （框要留着、不切条目、不关窗）写在它自己的 `catch` 里，不要散在视图。
+3. **纯换算 / 判定提成 `ui/*.ts` 的纯函数**，那才是能被单测钉住的部分 ——
+   组件里算错通常不报错，只表现为「看起来差一点」。
+4. 下面这些小节是**现状记录**，不是新代码要照抄的模板。改了结构就同步那张表；
+   过时的条目直接删（见 §8 最后一条）。
+
+`./scripts/check.ps1` 开头会打印**规模盘点**：超过上表的文件逐条列出（只报告，
+不判失败 —— 存量太多，卡了就没法交付）。交付说明里如果清单非空，要写一句为什么
+这次没拆。
 
 ### 1.2.1 模板编辑器：父持草稿，区块只报事件
 
@@ -114,36 +149,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 `payload.widths` 是按已保存的条目算的，刚拨「列宽自适应」还没保存时那份不会变，
 界面上就像开关没反应 —— 编辑态要用 `entry_widths` 当场重算（`refreshDraftWidths`）。
 
-### 1.2.3 PDF 取图窗口：坐标换算是纯函数，绘图和 DOM 分家
-
-`PdfCropPane.vue` 原本 1464 行。它跑在独立窗口里（`label = "pdf"`），**不依赖应用
-外壳**：不读 store、不 import 视图层，所以拆分也不用考虑路由和全局状态。
-
-| 文件 | 管什么 |
-|---|---|
-| `components/pdf/PdfCropPane.vue` | 组装：几何实例、指针拖框 / 平移 / 缩放、槽位与挂图 —— **框数组 `rects` 的唯一持有者** |
-| `composables/usePdfDocument.ts` | 打开 / 渲染 / 翻页 / 页次校准；持有 `path`、`pages`、`index`、`offset`、位图 |
-| `ui/pdfGeometry.ts` | 页面比例 ⇄ 画布坐标（含旋转、缩放、平移），**纯函数** |
-| `ui/pdfDraw.ts` | 把位图和框画到 canvas 上（线宽要除以 scale 那一套） |
-| `ui/pdfSlots.ts` | 槽位名 / 颜色 / 徽章类型、按槽位分批 |
-| `ui/pdfStatus.ts` | 标题、文件名、状态栏、「手册 P? = PDF 第 ? 页」等文案拼装 |
-| `components/pdf/CropToolbar.vue` | 顶栏三行（纯展示 + 转发，不持状态） |
-| `components/pdf/CropCanvas.vue` | canvas + 删除徽章 + 中央提示；**只发原始指针事件**，坐标换算留给父 |
-| `components/pdf/CropPanel.vue` | 右侧面板：选槽位、已框清单、生成并挂图 |
-
-三条不能破的：
-
-1. **坐标换算只在 `pdfGeometry` 里做一次**，绘制和「屏幕 → 比例」共用同一个
-   `Geometry`。两边各算一套的结果是「框和眼睛看到的位置差一点」，旋转 90° 后最明显。
-   它的单测里有一条「来回换算能回到起点」，把 `Math.cos(-rad)` 改成 `Math.cos(rad)`
-   会当场变红。
-2. **渲染请求号**（`usePdfDocument` 里）：翻页快于渲染完成时，迟到的位图必须
-   `close()` 并丢掉，否则翻一页漏一张（一张几十兆）；失败时也要清掉旧位图，
-   旧图配新页会裁错地方。`tests/pdfDocument.test.ts` 里手工制造了这个竞态。
-3. **`CropCanvas` 不碰业务状态**：父组件通过 `defineExpose` 拿 `canvas` / `host`
-   两个元素（测量尺寸、读鼠标相对位置、抓指针），事件原样往上抛。
-
-### 1.2.4 标准件目录：选中在视图，选型夹在 composable
+### 1.2.3 标准件目录：选中在视图，选型夹在 composable
 
 `CatalogView.vue` 原本 1393 行。它天然分四块（选型夹 / 清单 / 详情 / 右键菜单），
 拆的时候按「谁持有状态」分，不按「界面上看起来是几块」分：
@@ -168,7 +174,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
    和正在看的那一条。列表 `.c-check` 上的 `@click.stop` 不能去掉（否则勾选会连带换选中，
    用例会红）。
 
-### 1.2.5 图片区：一栏一个组件，裁剪会话在 composable
+### 1.2.4 图片区：一栏一个组件，裁剪会话在 composable
 
 `SlotPanel.vue` 原本 1035 行（组件上限 600）。左右两栏除了标题行以外逐字相同，
 所以先把「一栏」提成组件，再把裁剪会话提出来：
@@ -188,7 +194,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 2. 进裁剪模式时如果当前栏没图，是**面板**把当前栏挪到有图那栏再 `start(slotName)`；
    `useSlotCrop` 不知道「哪一栏有图」，知道了就要和 `activePane` 同步，多一处状态。
 
-### 1.2.6 图片查看器：坐标换算是纯函数，画法不碰状态
+### 1.2.5 图片查看器：坐标换算是纯函数，画法不碰状态
 
 `ImageCanvas.vue` 原本 790 行（组件上限 600），而且里面混了**三套坐标系**：
 
@@ -219,7 +225,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 缩放那条性质要记住：**锚点不动**（`t' = p - (p - c) * k`），`imageView` 的用例是拿
 `screenToSource` 前后对比钉住的 —— 少减一个 `cw/2` 就会整体漂，肉眼很难看出。
 
-### 1.2.7 PDF 取图窗口：视口 / 挂图 / 上下文三段切开
+### 1.2.6 PDF 取图窗口：视口 / 挂图 / 上下文三段切开
 
 `PdfCropPane.vue` 拆完第一刀还有 821 行（组件上限 600），超的那部分几乎全是脚本。
 这个窗口是**独立窗口**（`label = "pdf"`），不读 store、不 import 视图层，所以按
@@ -227,13 +233,21 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 
 | 文件 | 管什么 |
 |---|---|
-| `components/pdf/PdfCropPane.vue` | 框选交互（拖框 / 右键平移 / 滚轮）、槽位、清单动作、各面板接线 |
+| `components/pdf/PdfCropPane.vue` | 框选交互（拖框 / 右键平移 / 滚轮）、槽位、清单动作、各面板接线 —— **框数组 `rects` 的唯一持有者** |
 | `composables/usePdfViewport.ts` | 缩放 / 平移 / 旋转、页面比例 ⇄ 画布坐标、画布尺寸、每帧绘制 |
 | `composables/usePdfAttach.ts` | 「生成并挂图」—— 唯一写盘的一段 |
 | `composables/usePdfWindowContext.ts` | 编号 / 名称 / 页次、`carre:pdf-code` 联动、换编号作废旧框 |
+| `composables/usePdfDocument.ts` | 打开 / 渲染 / 翻页 / 页次校准；持有 `path`、`pages`、`index`、`offset`、位图 |
 | `ui/pdfKeys.ts` | 按键 → 命令名（纯函数） |
+| `ui/pdfGeometry.ts` | 页面比例 ⇄ 画布坐标（含旋转、缩放、平移），纯函数 |
+| `ui/pdfDraw.ts` | 把位图和框画到 canvas（线宽要除以 scale 那一套） |
+| `ui/pdfSlots.ts` | 槽位名 / 颜色 / 徽章类型、按槽位分批 |
+| `ui/pdfStatus.ts` | 标题、文件名、状态栏、「手册 P? = PDF 第 ? 页」等文案拼装 |
+| `components/pdf/CropToolbar.vue` | 顶栏三行（纯展示 + 转发，不持状态） |
+| `components/pdf/CropCanvas.vue` | canvas + 删除徽章 + 中央提示；只发原始指针事件 |
+| `components/pdf/CropPanel.vue` | 右侧面板：选槽位、已框清单、生成并挂图 |
 
-三条：
+这几条不能破：
 
 1. **视口只读位图，不读草稿**。`rects` / `live` 用 getter 传进去，框归面板管 ——
    这样视口才能单独测（`pdfViewport` 的用例不挂 canvas，只喂数字）。
@@ -242,6 +256,16 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 3. **挂图失败必须留框**。这条写在 `usePdfAttach` 的 `catch` 上，且有用例钉着
    （在 catch 里清空 `rects` 会当场变红）—— 框是照着 PDF 一格格拖出来的，重来一次
    几十秒就没了。
+
+4. **坐标换算只在 `pdfGeometry` 里做一次**，绘制和「屏幕 → 比例」共用同一个
+   `Geometry`。两边各算一套的结果是「框和眼睛看到的位置差一点」，旋转 90° 后最明显。
+   它的单测里有一条「来回换算能回到起点」，把 `Math.cos(-rad)` 改成 `Math.cos(rad)`
+   会当场变红。
+5. **渲染请求号**（`usePdfDocument` 里）：翻页快于渲染完成时，迟到的位图必须
+   `close()` 并丢掉，否则翻一页漏一张（一张几十兆）；失败时也要清掉旧位图，
+   旧图配新页会裁错地方。`tests/pdfDocument.test.ts` 里手工制造了这个竞态。
+6. **`CropCanvas` 不碰业务状态**：父组件通过 `defineExpose` 拿 `canvas` / `host`
+   两个元素（测量尺寸、读鼠标相对位置、抓指针），事件原样往上抛。
 
 `onMounted` 的先后顺序也是约定：`usePdfViewport` 在 setup 里先调用，它的挂载钩子
 先注册、先跑（拿 canvas 与 ctx），面板自己的 `onMounted` 才去问上下文和打开上次
@@ -274,6 +298,49 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 统一用 `ui/src/ui/blobUrl.ts` 的 `makeBlobUrl` / `releaseBlobUrl` / `releaseBlobUrls`，
 并且**在换掉它和 `onBeforeUnmount` 时都还回去**（历史问题：四处建了都不还，
 来回翻条目时几十张原图一直躺在内存里）。
+
+### 1.5 composable 不是垃圾桶
+
+拆分拆多了会滑向另一个极端：每个视图都配一个 `useXxx`，里面只是把 `ref` 转手一次，
+视图里该乱还是乱。判定标准只有一条 —— **这段东西提出来之后，能不能单独测一次**。
+
+提成 composable 的信号：
+
+- 一组状态和一组动作成对出现，视图里只剩调用（`usePdfViewport`、`useSlotCrop`）；
+- 有一件会失败的事，失败时的收场要集中（`usePdfAttach` 的「留框」）；
+- 状态要跨组件共享且不属于全局（`useCatalogPick`）。
+
+不该提的信号：
+
+- 只是把 `const a = ref()` 换个文件放，视图里照样直接读写它；
+- 参数传 `props` 的**值**而不是 getter。
+
+四条写法约束：
+
+1. **入参一律传 getter**（`() => props.code` / `() => state.value`）。composable 的
+   函数体只执行一次，传值等于拍一张快照，之后父组件换了它不知道；传整个
+   `reactive` 对象又会把父子状态黏在一起，改一处两边都动。
+2. **不许在 composable 里复制父状态**。真要一份副本（防抖、回滚）就在注释里写清
+   谁是权威、什么时候同步 —— `PickTray` 那版就是复制了 `picks`，界面上改了、
+   复制清单还是旧值。
+3. **生命周期钩子的执行顺序 = 注册顺序**。`usePdfViewport` 必须在 setup 里先调用，
+   它要先拿到 canvas 与 ctx；依赖顺序颠倒不会报错，只是第一帧空白。
+4. **创建与清理成对**：`requestAnimationFrame` / `ResizeObserver` / `listen` /
+   `URL.createObjectURL` 在同一个 composable 里建，就必须在它的 `onBeforeUnmount`
+   里还。跨文件的清理一律算 bug。
+
+### 1.6 依赖与打包体积
+
+`ui/src/main.ts` 里 **Element Plus 是整包引入**（`import ElementPlus from 'element-plus'`
++ 全量 CSS），主 chunk 现在 1.12 MB（gzip 368 KB），这是已知的、暂时不动的债。
+
+- **不许再引入第二个 UI 组件库 / 图表库 / 日期库**。要图表就用 canvas 自己画
+  （`ui/pdfDraw.ts`、`ui/imageDraw.ts` 都是这么来的），要日期就用 `Date`。
+- 新增依赖前先看 gzip 体积，并在提交信息里写一句「为什么必须加」。能写成
+  30 行纯函数解决的，不要加包。
+- 引入要指名到子路径（`lodash-es/xxx`、`dayjs/plugin/xxx`），**不许 `import _ from 'lodash'`**。
+- 视图已按路由分包（`views/*` 各自成 chunk）。新页面必须能被路由懒加载，
+  不许在 `App.vue` / `main.ts` 里静态 import 视图。
 
 ---
 
@@ -432,6 +499,12 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 
 > 没有 pnpm 在 PATH 里时，用 `node ./node_modules/...` 的调用方式，不要改成 `pnpm`。
 
+`./scripts/check.ps1 -Fast` 会**跳过端到端**那一步（pdf 渲染要十几秒）。适用边界：
+
+- 只改 `ui/` → `-Fast` 可以；
+- 动了 `crates/` 任何一行 → 必须跑完整版。端到端用的是临时 `CARRE_HOME`，
+  它才验得到「命令层 → core → 磁盘」这条链路，`-Fast` 跳过的正是这一段。
+
 ### 5.2 测试数据的规矩
 
 - 测试用 **fixture**：`testdata/carre/…`（入库），运行时**复制到临时目录**再指过去。
@@ -456,9 +529,10 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 ### 5.4 前端单测（vitest）
 
 - 位置 `ui/tests/*.test.ts`，配置在 `ui/vitest.config.ts`（jsdom，跑 `pnpm test` 或上面那条 `node … vitest.mjs run`）。
-- **只测纯逻辑**：`ui/src/ui/*.ts` 的纯函数、`ui/src/composables/*.ts` 的 composable、
-  以及"两张表必须一致"这类不相等的注册表。组件整体不在这里测（要实机过一遍查看态 + 编辑态）；
-  想让一段组件里的逻辑被测到，先把它提成 composable —— 这也是 §1.2 的拆分方向。
+- **测两类东西**：① `ui/src/ui/*.ts` 的纯函数、`ui/src/composables/*.ts` 的 composable、
+  「两张表必须一致」这类注册表；② 拆分后组件的**接线**（props 名、事件名、v-model、插槽）。
+  **业务规则只在纯函数里测一份**，不要在组件冒烟里再测一遍。
+  想让组件里的逻辑被测到，先把它提成 composable —— 这也是 §1.2 的拆分方向。
 - **不连后端**：`invoke` 一律用 `vi.mock('../src/api/xxx')` 挡掉，不依赖 `CARRE_HOME`、不读真实数据。
 - **跨语言要一致的东西，读同一份真源**，不要各写一份期望值：
   - 块类型名：`tests/blockKinds.test.ts` 直接读 `crates/carre-core/src/block.rs` 的 `BLOCK_KINDS`；
@@ -470,6 +544,55 @@ cd ui; node ./node_modules/vite/bin/vite.js build
   和 `useAppStore` 都要）、一个假的 `ResizeObserver`（`el-table` 量列宽用，jsdom 没有）、
   以及 `await vi.waitFor(...)`（表格的行不会在挂载当拍就出现）。
   不要在冒烟里测业务规则 —— 那是纯函数的事。
+
+### 5.5 测试有效性：绿了不等于测到了
+
+「跑过了，绿了」只说明断言没失败，不说明它**能**失败。这几轮里出现过两次假绿，
+都是用例自己把唯一会失败的那条路绕过去了（pdf 的迟到渲染第一版：前一个守卫已经
+把画面拦下了，删掉后一个守卫照样绿）。
+
+规矩：
+
+1. **先让它红**。新用例写完后，把被测的那行逻辑改坏（或删掉关键判定），确认用例
+   变红，再改回来。改不红就说明用例没钉住东西。
+2. **竞态按真实时序构造**。不要用「先 await A 再 await B」假装并发 —— 用
+   `let resolve; new Promise(r => resolve = r)` 把两次请求卡住，按真实到达顺序
+   手动放行（`tests/pdfDocument.test.ts`、`tests/pdfAttach.test.ts` 是这么写的）。
+3. **断言要钉「为什么不成立」，不钉实现细节**。例外是与外部协议的约定
+   （画布的 `setLineDash([5, 3])`、CSV 的表头顺序），那种要钉死并写清原因。
+4. **红了的第一个动作是判断「测试错还是代码错」，不是改断言**。`panLimit` 那次
+   是我的断言想当然（它留了 40% 余量），代码是对的。
+5. **不许为了让测试变绿而删用例、改期望值、加 `skip`**。确要删除，在提交信息里
+   写清为什么，并说明覆盖被挪到了哪里。
+
+### 5.6 用脚本批量改文件（拆分时几乎必用）
+
+拆大文件时靠手改会漏，所以常用 python 按文本锚点替换。这条路上的坑都踩过了：
+
+1. **换行符是混的，别再假定统一**。同一个目录下 CRLF 和 LF 都有（`ui/src` 里
+   `pages.ts` 是 CRLF、`catalog.ts` 是 LF；`specs.rs` 是 CRLF、`page.rs` 是 LF），
+   历史上还出现过三种混在一个文件里的。所以铁律是**读出来什么就写回去什么**：
+
+   ```python
+   raw = io.open(p, encoding='utf-8', newline='').read()   # newline='' → 原样保留
+   nl = '\r\n' if '\r\n' in raw else '\n'
+   s = raw.replace('\r\n', '\n')                         # 统一成 \n 再改
+   ...                                                     # 各种 replace / assert
+   io.open(p, 'w', encoding='utf-8', newline='').write(s.replace('\n', nl))
+   ```
+
+   不这么做会踩两种坑，都不报错：用 `\n` 拼的匹配串在 CRLF 文件里 `in` 判断为假，
+   整段替换静默跳过（脚本还打印 done）；反过来把 LF 文件写成 CRLF，`git diff`
+   会把整个文件标红，看起来像改了 800 行。
+2. **每个替换都要 `assert old in s`**。没有断言的话，锚点写错就等于什么都没做，
+   而脚本还会打印「done」。
+3. **切模板 / 切 script 时多留一个 `</div>` 或 `</script>` 不会报错**，`vue-tsc --noEmit`
+   也**查不出来**（它对模板结构比 vite 宽松），只有 `vite build` 报 `Invalid end tag`。
+   所以 §5.1 里的构建那一步不能省 —— tsc 绿 ≠ 能编译。
+4. 改完用 `git diff --stat` 核对行数变化是否符合预期（拆 200 行进去、出来只少了 30
+   行，基本可以肯定是锚点没匹配上）。
+
+---
 
 ## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
 
@@ -511,6 +634,16 @@ cd ui; node ./node_modules/vite/bin/vite.js build
   **正文写清"为什么"和"影响面"**，不要只写"修复"。
 - 不许 `--amend` 已推送的提交；不许 `--no-verify`。
 
+**这份规则自己也要维护**（它已经 560 行，比任何源文件都长）：
+
+- **只加不减会失效**。加规则前先看有没有能合并、能删的旧条目。拆完结构要同步 §1.2 的
+  表；描述和代码对不上时**以代码为准改规则**，不要留两个版本（曾经有两节都在讲 PDF 取图窗口，
+  说的还是两套结构，照着读的人会拆错）。
+- 一条规则要么能被 `check.ps1` / 单测拦住，要么能在 diff 里一眼看出来。只能靠自觉的
+  规则不要写 —— 写了也只是让文件变长。
+- 规则写"为什么"是为了让人能判断**例外**，不是为了说服。做过对照实验再写（§5.5 那两条
+  假绿、回收站那次误判，都是先做了实验才敢下结论）。
+
 ---
 
 ## 9. 提交前自查（逐条回答，答不出就别提交）
@@ -525,3 +658,6 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 8. 两边仓库都 build 了吗？`ui/dist` 是最新的吗？
 9. README / 界面文案跟着改了吗？
 10. 交付说明里写清改了什么、怎么验证、还剩什么风险了吗？
+11. 这次改动让某个文件变得更长了吗？它超 §1.2 的上限了吗？超了就说明理由，或者先拆。
+12. 新加的测试，我把被测逻辑改坏时真的会红吗？（§5.5）
+13. 这份规则里有没有被这次改动推翻的条目？该删的删了吗？
