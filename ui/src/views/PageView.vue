@@ -74,7 +74,6 @@ const {
   addGroup,
   renameGroup,
   removeGroup,
-  dropIntoGroup,
   assignEntry,
   loadGroups
 } = useEntryGroups(
@@ -146,9 +145,16 @@ async function deleteSelected() {
   }
 }
 
-/** 右键「加入分组」：不用拖也能归类。 */
-async function assignGroup(entry: Entry, name: string) {
+/**
+ * 把一条归到某个组（空串 = 移出分组）。右键「加入分组」和拖到组标题上都走这里。
+ *
+ * 归进组之后顺手展开那个组：组是收起来的话，拖完屏幕上什么都没变，
+ * 用户会以为拖拽又没生效。
+ */
+async function moveToGroup(entry: Entry, name: string) {
+  if ((entryAssign.value[entry.id] ?? '') === name) return
   await assignEntry(entry.id, name)
+  if (name) collapsedGroups.value[name] = false
   app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
 }
 
@@ -158,13 +164,30 @@ async function assignGroup(entry: Entry, name: string) {
 const dragId = ref('')
 const dragOverId = ref('')
 const dragAfter = ref(false)
+/**
+ * 松手时会落到哪个组（`null` = 没压在组标题上）。
+ *
+ * 用 `null` 而不是空串：空串是「未分组」这个**真实存在**的组名，
+ * 两者必须能区分开，否则拖到「未分组」标题上会被当成「没拖到组上」。
+ */
+const dragOverGroup = ref<string | null>(null)
 /** 刚拖完的那一下 click 要吞掉，否则会顺手打开条目。 */
 let suppressClick = false
 
+/**
+ * 条目拖拽。**一套指针事件管两种落点**：
+ *
+ * - 压在别的条目行上 → 上下排序（`reorderTo`）
+ * - 压在组标题上 → 整条归到那个组（`moveToGroup`）
+ *
+ * 为什么不用 HTML5 的 `dragstart` / `drop`：WebView2 里那套不可靠，而且一旦给行加
+ * `draggable="true"` 就会吃掉 pointer 事件，两个机制互相打架。之前组标题上挂的
+ * `@drop` 从来没触发过，就是这个原因——所以这里只留指针这一套。
+ */
 function startDrag(entry: Entry, event: PointerEvent) {
   if (multiMode.value) return
   const target = event.target as HTMLElement | null
-  if (event.button !== 0 || target?.closest('.pick, .el-checkbox')) return
+  if (event.button !== 0 || target?.closest('.pick, .el-checkbox, .group-head')) return
   const startX = event.clientX
   const startY = event.clientY
   let active = false
@@ -175,6 +198,14 @@ function startDrag(entry: Entry, event: PointerEvent) {
       dragId.value = entry.id
     }
     const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)
+    // 组标题优先于条目行：压上标题就整条归组，不再算排序落点
+    const head = under?.closest('.group-head') as HTMLElement | null
+    if (head) {
+      dragOverGroup.value = head.dataset.group ?? ''
+      dragOverId.value = ''
+      return
+    }
+    dragOverGroup.value = null
     const row = under?.closest('.entry') as HTMLElement | null
     if (!row) return
     const id = row.dataset.id ?? ''
@@ -191,12 +222,26 @@ function startDrag(entry: Entry, event: PointerEvent) {
     window.removeEventListener('pointerup', up)
     const targetId = dragOverId.value
     const after = dragAfter.value
+    const group = dragOverGroup.value
     const moved = active
     dragId.value = ''
     dragOverId.value = ''
-    if (!moved || !targetId) return
+    dragOverGroup.value = null
+    if (!moved) return
     suppressClick = true
     setTimeout(() => (suppressClick = false), 120)
+    if (group !== null) {
+      await moveToGroup(entry, group)
+      return
+    }
+    if (!targetId) return
+    // 落在别的组的条目上 = 既想进那个组、又想排在那一条旁边。
+    // 只排序不改组的话，条目会从眼睛里「消失」（跑到原来的组里重新排），
+    // 所以这里先把组跟上。
+    const targetGroup = entryAssign.value[targetId] ?? ''
+    if (targetGroup !== (entryAssign.value[entry.id] ?? '')) {
+      await moveToGroup(entry, targetGroup)
+    }
     await reorderTo(entry.id, targetId, after)
   }
   window.addEventListener('pointermove', move)
@@ -1041,7 +1086,7 @@ async function menuAct(
   if (kind.startsWith('group:')) {
     const target = menu.value
     menu.value = null
-    if (target) await assignGroup(target.entry, kind.slice(6))
+    if (target) await moveToGroup(target.entry, kind.slice(6))
     return
   }
   const target = menu.value
@@ -1169,14 +1214,14 @@ onMounted(async () => {
         <div class="list scroll">
           <!-- 手动分组：组标题可折叠；条目拖到组上就归进去 -->
           <template v-for="bucket in groupedEntries" :key="bucket.name || '__none'">
-            <!-- 组标题：像文件树的目录行 —— 平铺、无圆角、左侧竖条标记 -->
+            <!-- 组标题：像文件树的目录行 —— 平铺、无圆角、左侧竖条标记。
+                 拖着条目压到这里就归进这个组（落点由 startDrag 的指针逻辑判定，
+                 这里只负责高亮，不要再加 HTML5 的 @drop，那套在 WebView2 里不触发）。 -->
             <div
               v-if="bucket.name || bucket.entries.length > 0"
               class="group-head"
-              :class="{ none: !bucket.name }"
+              :class="{ none: !bucket.name, 'drop-target': dragOverGroup === bucket.name }"
               :data-group="bucket.name"
-              @dragover.prevent
-              @drop.prevent="dropIntoGroup(bucket.name)"
             >
               <span
                 class="caret"
@@ -1631,6 +1676,13 @@ onMounted(async () => {
 
 .group-head .fill {
   flex: 1;
+}
+
+/* 拖着条目压在这个组标题上：整条高亮，表示「松手就归进来」 */
+.group-head.drop-target {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 3px;
 }
 
 .title-source {

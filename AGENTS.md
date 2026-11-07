@@ -51,6 +51,23 @@
 超限的解法不是"再挤一挤"，而是把可复用的逻辑提成 composable（`ui/src/composables/useXxx.ts`）
 或 core 里的纯函数。**新代码不许让已有超限文件继续变长**——要加功能先拆。
 
+### 1.3 侧栏拖拽只有一套：指针事件
+
+`PageView.vue` 的 `startDrag` 用 `pointerdown/pointermove/pointerup` 自己算落点，
+**不要给元素加 `draggable="true"` 或 `@dragstart/@drop`**：WebView2 里 HTML5 拖放不可靠，
+而且它一旦生效就会吃掉 pointer 事件，两套机制互相打架。历史上组标题上挂过 `@drop`，
+从来没触发过（条目行是 `draggable="false"`），"拖进组"这个功能等于空着。
+
+落点只有两种，都在 `startDrag` 的 `up` 里分派：
+
+| 压在什么上面 | 结果 |
+|---|---|
+| `.group-head`（组标题行，带 `data-group`） | 整条归进那个组 |
+| `.entry`（条目行，带 `data-id`） | 排序；若目标条目属于别的组，先跟着换组 |
+
+`dragOverGroup` 用 `null` 表示"没压在组标题上"，**不能**用空串——空串是"未分组"这个真实组名。
+另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项不会自己消失，属已知问题。
+
 ---
 
 ## 2. 新增一种「块类型」的固定清单

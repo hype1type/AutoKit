@@ -59,7 +59,26 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
     }
   }
 
+  /**
+   * 剔掉已经不存在的条目留下的分组记录。
+   *
+   * 条目删掉之后 `assign` 里那一项不会自己消失，攒久了 `ui_extra.json` 会越滚越大
+   * （而且组计数不会变，只有文件在长）。**只在 `entries` 已经有内容时裁**：
+   * 页面还在加载时 `entries()` 是空的，那时候裁等于把整页分组全清掉。
+   */
+  function pruneAssign(): Record<string, string> {
+    const list = entries()
+    if (list.length === 0) return entryAssign.value
+    const alive = new Set(list.map((entry) => entry.id))
+    const out: Record<string, string> = {}
+    for (const [id, group] of Object.entries(entryAssign.value)) {
+      if (alive.has(id)) out[id] = group
+    }
+    return out
+  }
+
   async function saveGroups() {
+    entryAssign.value = pruneAssign()
     try {
       await uiExtraSet(groupsKey.value, {
         groups: entryGroups.value,
@@ -108,28 +127,13 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
     await saveGroups()
   }
 
-  /** 正在拖的条目（拖拽过组的都是它）。 */
-  const draggingEntry = ref('')
-
   /**
-   * 拖到某个组（空串 = 未分组）就归进去。
+   * 把某一条归到某个组（空串 = 移出分组）。
    *
-   * **注意：拖拽这条路目前是断的**。侧栏条目上写的是 `draggable="false"`（为了让位给
-   * 自定义的指针拖拽排序），浏览器的 `drop` 事件根本不会触发，所以 `draggingEntry`
-   * 永远是空的，这里会直接 return。现在能用的入口是右键菜单的「加入分组」
-   * （`assignGroup` → `assignEntry`）。
-   *
-   * 要修的话得先想清楚两套拖拽怎么共存（HTML5 drag 会吃掉 pointer 事件），
-   * 不是把这个函数接上就完事。
+   * 拖拽和右键菜单都走这一个写入口。拖拽的落点判定在视图里
+   * （`PageView.vue` 的 `startDrag`：压在组标题上 → 调这里；压在条目行上 → 排序）。
+   * 这里**不**维护「正在拖谁」——那是视图的事，放进来只会多一份要同步的状态。
    */
-  async function dropIntoGroup(name: string) {
-    const id = draggingEntry.value
-    draggingEntry.value = ''
-    if (!id) return
-    await assignEntry(id, name)
-  }
-
-  /** 把某一条归到某个组（空串 = 移出分组）。拖动和右键菜单都走它。 */
   async function assignEntry(entryId: string, name: string) {
     const assign = { ...entryAssign.value }
     if (name) assign[entryId] = name
@@ -146,8 +150,6 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
     addGroup,
     renameGroup,
     removeGroup,
-    draggingEntry,
-    dropIntoGroup,
     assignEntry,
     loadGroups
   }
