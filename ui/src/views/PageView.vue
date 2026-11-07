@@ -24,7 +24,6 @@ import {
 } from '../api/pages'
 
 import { useEntryDrag } from '../composables/useEntryDrag'
-import { useTableCheck } from '../composables/useTableCheck'
 import { useEntrySelection } from '../composables/useEntrySelection'
 import { useTableLayout } from '../composables/useTableLayout'
 import { useTitleBlock } from '../composables/useTitleBlock'
@@ -346,20 +345,8 @@ function markDirty() {
  *
  * 返回是否成功：失败时调用方**必须停止后续动作**（比如别切条目），否则草稿就丢了。
  */
-/** 保存前的表格校验（规则在 core，实现见 `composables/useTableCheck.ts`）。 */
-const { tableProblemsOk } = useTableCheck({
-  draft: () => draft.value,
-  columns: () => columns.value,
-  // 没配行键列时按 core 的口径退回第一列（否则「行键重复」永远查不出来）
-  keyColumn: () => tableKeyColumn.value || columns.value[0]?.键 || '',
-  status: (text: string) => app.setStatus(text, 'error')
-})
-
 async function persistDraft(pageName = props.pageName, replacePayload = true): Promise<boolean> {
   if (!draft.value) return true
-  // 存之前先校验表格（行键空 / 行键重复 / 数值列写文字）：
-  // 这些错误一旦存进去，导出和校核都会拿错数据，事后很难找
-  if (!(await tableProblemsOk())) return false
   // 标题统一由「标题来源块」决定（整页一个来源）
   const derived = titleFrom(draft.value)
   if (derived) draft.value.标题 = derived

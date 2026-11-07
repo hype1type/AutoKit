@@ -17,6 +17,7 @@ import type { TableRow } from '../api/pages'
 export interface TableHandle {
   selectionRange(): { startRow: number; endRow: number; startCol: number; endCol: number } | null
   realRowIndex(displayIndex: number): number
+  activeCell(): { row: number; colKey: string } | null
 }
 
 export interface TableClipboardOptions {
@@ -43,6 +44,10 @@ export function useTableClipboard(options: TableClipboardOptions) {
   function anchor(): { row: number; col: number } {
     const range = options.table()?.selectionRange() ?? null
     if (range) return { row: range.startRow, col: range.startCol }
+    // 没有框选就以「最后点中的那一格」为准（框选插件在固定列上不一定更新）
+    const active = options.table()?.activeCell() ?? null
+    const keys0 = options.shownKeys()
+    if (active) return { row: active.row, col: Math.max(0, keys0.indexOf(active.colKey)) }
     const cell = options.contextCell()
     const keys = options.shownKeys()
     const col = cell.colKey ? keys.indexOf(cell.colKey) : 0

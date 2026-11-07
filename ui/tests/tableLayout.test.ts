@@ -141,6 +141,9 @@ describe('useTableLayout', () => {
     expect(s.rowHeight.value).toBe(22)
     expect(s.tableAlign.value).toBe('居中')
     expect(s.showBorders.value).toBe(true)
+    // 列宽自适应**默认开**：只有条目显式存了 false 才按固定列宽走
+    expect(s.autoWidth.value).toBe(true)
+    s.draft.value!.表自适应列宽 = false
     expect(s.autoWidth.value).toBe(false)
   })
 

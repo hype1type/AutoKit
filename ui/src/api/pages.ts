@@ -238,20 +238,3 @@ export const entryTrash = () => call<EntryTrashRow[]>('entry_trash')
 export const restoreEntry = (file: string) => call<string>('restore_entry', { file })
 export const purgeEntryTrash = () => call<number>('purge_entry_trash')
 export const blockKinds = () => call<string[]>('block_kinds')
-
-/** 表格校验的一处问题（行号从 0 开始，界面上显示 +1）。 */
-export interface RowProblem {
-  row: number
-  column: string
-  /** key-empty / key-duplicate / not-number */
-  kind: string
-  message: string
-}
-
-/**
- * 保存前校验表格：行键为空 / 行键重复 / 数值列写了非数字。
- *
- * 规则在 core（`carre_core::table_check`），这里只转发。
- */
-export const tableCheck = (keyColumn: string, columns: ColumnDef[], table: unknown) =>
-  call<RowProblem[]>('table_check', { keyColumn, columns, table })

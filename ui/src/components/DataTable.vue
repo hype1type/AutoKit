@@ -456,6 +456,17 @@ defineExpose({
   realRowIndex: (displayIndex: number) => realIndex(displayIndex),
   /** 现在显示着的列键（按显示顺序）。 */
   shownKeys: () => shownColumns().map((column) => column.键),
+  /**
+   * 最后点中的那一格（真实行下标 + 列键）。
+   *
+   * 粘贴 / 填充的落点靠它：框选插件在固定列 / 某些点击下不会更新自己的选区，
+   * 只认 `getCellSelection()` 会把内容粘到上一次框选的位置（实测粘到第 5 列，
+   * 直接报「超出列数」）。没有点过就返回 null。
+   */
+  activeCell(): { row: number; colKey: string } | null {
+    if (highlightRow < 0 || highlightCol === '') return null
+    return { row: highlightRow, colKey: highlightCol }
+  },
   /** 有没有框选区域（没有就没什么可复制的）。 */
   hasSelection: () => Boolean(table?.getCellSelection?.()),
   /** 某一行的全部单元格（复制用；行不存在的返回空串）。 */

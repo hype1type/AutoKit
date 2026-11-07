@@ -10,7 +10,7 @@
  * `payload.widths` 是按已保存的条目算的，刚拨「列宽自适应」还没保存时那份不会变，
  * 界面上就像开关没反应 —— 所以要 `entry_widths` 当场重算一份（`refreshDraftWidths`）。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { entryWidths, type ColumnDef, type Entry, type PagePayload, type TableRow } from '../api/pages'
 
@@ -77,7 +77,35 @@ export function useTableLayout(options: TableLayoutOptions) {
     () => options.draft()?.表对齐 || tableDef.value?.内容对齐 || '居左'
   )
   const showBorders = computed(() => tableDef.value?.显示表格线 !== false)
-  const autoWidth = computed(() => options.draft()?.表自适应列宽 === true)
+  /**
+   * 「列宽自适应」**默认开**：列宽按「表头与这一列所有内容里最宽的那个」算。
+   * 只有显式关过（存了 false）才按固定列宽走 —— 以前默认是关的，于是
+   * 「列宽」设置一直生效，用户改长文本时列不会变宽，看起来就像自适应从来没做过。
+   */
+  const autoWidth = computed(() => options.draft()?.表自适应列宽 !== false)
+
+  /**
+   * 内容变了就**当场重算列宽**（编辑态、且自适应开着时）。
+   *
+   * 以前只在「进编辑态 / 拨开关」那两下算一次：用户改长一段文字，列宽纹丝不动，
+   * 看起来就是「自适应没生效」。这里按 200ms 防抖监听整张表 —— 一次编辑会连着
+   * 触发好几次深度变化，逐次重算既慢又会闪。
+   */
+  let widthTimer: ReturnType<typeof setTimeout> | undefined
+  watch(
+    () => options.draft()?.表,
+    () => {
+      if (widthTimer !== undefined) clearTimeout(widthTimer)
+      widthTimer = setTimeout(() => {
+        widthTimer = undefined
+        if (options.mode() === 'edit' && autoWidth.value) void refreshDraftWidths()
+      }, 200)
+    },
+    { deep: true }
+  )
+  onBeforeUnmount(() => {
+    if (widthTimer !== undefined) clearTimeout(widthTimer)
+  })
   /**
    * 相同文本的相邻单元格合并显示。
    *

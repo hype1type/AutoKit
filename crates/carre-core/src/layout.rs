@@ -18,15 +18,18 @@ pub const MIN_AUTO_WIDTH: f32 = 56.0;
 /// 编辑态 + 列不固定时的下限：表头格里有列名输入框 + 删列按钮。
 pub const MIN_EDIT_WIDTH: f32 = 116.0;
 /// 内容自适应的上限：再长就省略，别把整张表顶出屏幕。
-pub const MAX_AUTO_WIDTH: f32 = 280.0;
+pub const MAX_AUTO_WIDTH: f32 = 360.0;
 /// 列与列之间的间距（渲染时是 `gap_2`）。
 pub const COL_GAP: f32 = 8.0;
 
 /// 一段文字大致要多宽：中文 11.5 px、西文 6 px，两边各留 8 px 内边距。
 pub fn text_need(text: &str) -> f32 {
-    let mut need = 16.0f32;
+    // 字号 12px 下的实测近似：ASCII 约 6.6px、中文约 12.2px，两边各留 9px 内边距。
+    // 以前估的是 6.0 / 11.5 + 16：`规格代号d` 算出 68px，实际文字要 67px，
+    // 看着"刚好"，稍微长一点就被省略号吃掉半个字 —— 所以整体放宽一点。
+    let mut need = 18.0f32;
     for ch in text.chars() {
-        need += if ch.is_ascii() { 6.0 } else { 11.5 };
+        need += if ch.is_ascii() { 6.6 } else { 12.2 };
     }
     need
 }
@@ -142,12 +145,12 @@ mod tests {
 
     #[test]
     fn text_need_counts_wide_chars_double() {
-        // 全是西文：16 + 6 * 4
-        assert_eq!(text_need("M12x"), 16.0 + 6.0 * 4.0);
+        // 全是西文：18 + 6.6 * 4（f32 累加有尾差，按 0.01 比）
+        assert!((text_need("M12x") - (18.0 + 6.6 * 4.0)).abs() < 0.01);
         // 中文比西文宽
         assert!(text_need("对边") > text_need("ab"));
         // 空串只剩内边距
-        assert_eq!(text_need(""), 16.0);
+        assert!((text_need("") - 18.0).abs() < 0.01);
     }
 
     #[test]
@@ -209,7 +212,8 @@ mod tests {
     #[test]
     fn auto_width_applies_to_every_column() {
         let columns = vec![col("编号", 0.0), col("名称", 0.0)];
-        let needs = vec![40.0, 300.0];
+        // 300 现在落在上限（360）以内，要用一个明确超上限的值才能验到 clamp
+        let needs = vec![40.0, 500.0];
         let widths = table_widths(
             &columns,
             &needs,

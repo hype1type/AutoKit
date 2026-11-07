@@ -18,7 +18,6 @@ pub mod parts;
 pub mod search;
 pub mod pdf;
 pub mod settings;
-pub mod table;
 pub mod system;
 
 /// 全部 command 的注册表。
@@ -130,7 +129,6 @@ catalog::catalog_audit,
         checks::check_delete,
         checks::check_verify,
         checks::check_overview,
-        table::table_check,
         ui_extra::ui_extra_get,
         ui_extra::ui_extra_set,
         ui_extra::script_dir_get,
