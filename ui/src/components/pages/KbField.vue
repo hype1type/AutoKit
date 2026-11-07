@@ -11,7 +11,7 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, Delete, Refresh, Warning } from '@element-plus/icons-vue'
+import { Check, CircleClose, Delete, Refresh } from '@element-plus/icons-vue'
 
 import { checkVerify } from '../../api/checks'
 import { kbRead } from '../../api/kb'
@@ -59,6 +59,16 @@ const emit = defineEmits<{
 }>()
 
 const busy = ref(false)
+/** 有没有校核列（有校核文件、或者至少跑过一次）：决定要不要画「范围 / 是否符合」两列。 */
+const checkColumns = computed(() =>
+  parts.value.some((part) => Boolean(savedCheck.value[part.文件名]?.说明))
+)
+
+/** 某个参数的标准范围（没有校核结论 / 表里没这一项就空串）。 */
+function rangeOf(part: KbPart, name: string): string {
+  return savedCheck.value[part.文件名]?.参数?.[name]?.expected ?? ''
+}
+
 /** 上一次校核的结论（从块值里读，持久化）。 */
 const savedCheck = computed(() => data.value.校核 ?? {})
 /** 正在算哪些零件（避免重复算）。 */
@@ -288,26 +298,41 @@ async function readNow() {
             {{ savedCheck[part.文件名]?.说明 }}
           </span>
         </header>
-        <div class="rows">
+        <div class="rows" :class="{ 'with-range': checkColumns }">
+          <!-- 一行 = 参数 / 数值 / 范围 / 是否符合。范围直接写出来（不是只在悬停里），
+               悬停提示照旧，方便一眼对照：da  5mm  5~5.75  ✓ -->
+          <div class="row">
+            <span class="head-cell key">参数</span>
+            <span class="head-cell val">数值</span>
+            <span v-if="checkColumns" class="head-cell range">范围</span>
+            <span v-if="checkColumns" class="head-cell mark">判定</span>
+          </div>
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
             <span class="key">{{ name }}</span>
             <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
-            <!-- 符合标准的那一项打绿勾、不符合打红叹号，一眼挑出来 -->
+            <span
+              v-if="checkColumns"
+              class="range mono"
+              :title="rangeOf(part, name) || '校核表里没有这一项'"
+            >
+              {{ rangeOf(part, name) || '—' }}
+            </span>
+            <!-- 符合标准打绿勾、不符合打红叉，一眼挑出来 -->
             <el-icon
-              v-if="savedCheck[part.文件名]?.参数?.[name]?.status === 'ok'"
+              v-if="checkColumns && savedCheck[part.文件名]?.参数?.[name]?.status === 'ok'"
               class="mark ok"
               :title="`符合：${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}`"
             >
               <Check />
             </el-icon>
             <el-icon
-              v-else-if="savedCheck[part.文件名]?.参数?.[name]?.status === 'bad'"
+              v-else-if="checkColumns && savedCheck[part.文件名]?.参数?.[name]?.status === 'bad'"
               class="mark bad"
               :title="`不符合：标准 ${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}，实际 ${value}`"
             >
-              <Warning />
+              <CircleClose />
             </el-icon>
-            <span v-else class="mark" />
+            <span v-else-if="checkColumns" class="mark" />
           </div>
         </div>
       </section>
@@ -371,8 +396,12 @@ async function readNow() {
 }
 
 .parts:not(.multi) .rows {
-  /* 值列也按内容宽（1fr 会把它撑开，勾跑到角落） */
-  grid-template-columns: max-content max-content 14px;
+  /* 值 / 范围列也按内容宽（1fr 会把它撑开，勾叉跑到角落） */
+  grid-template-columns: max-content max-content max-content max-content;
+}
+
+.parts:not(.multi) .rows:not(.with-range) {
+  grid-template-columns: max-content max-content max-content;
 }
 
 .parts:not(.multi) .row .val {
@@ -453,13 +482,18 @@ async function readNow() {
   min-width: 0;
 }
 
-/* 参数竖排：名字一列、值一列，逐行对下来最省劲 */
+/* 参数竖排：名字 / 值 / 范围 / 勾叉，逐行对下来最省劲 */
 .rows {
   display: grid;
-  /* 名字 | 值 | 勾/叹号 */
-  grid-template-columns: max-content 1fr 14px;
+  /* 参数 | 数值 | 范围 | 是否符合 */
+  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
   gap: 1px 12px;
   align-items: baseline;
+}
+
+/* 没校核过（没有范围列）就只画 参数 | 数值 | 勾叉 */
+.rows:not(.with-range) {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
 }
 
 .row {
@@ -479,5 +513,25 @@ async function readNow() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* 表头一行：参数 / 数值 / 范围（浅色小字，别抢数据） */
+.row .head-cell {
+  font-size: 10px;
+  color: var(--hint-text);
+  letter-spacing: 0.04em;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+/* 范围：直接写出来，不用悬停（悬停提示保留，鼠标停上去还是能看到原文） */
+.row .range {
+  font-size: 11px;
+  color: var(--accent-deep, var(--accent));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
 }
 </style>
