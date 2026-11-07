@@ -1186,6 +1186,8 @@ watch(
 
 /** 关窗拦截的解绑函数（组件卸载时要摘，免得挂一串死监听）。 */
 let unlistenClose: (() => void) | null = null
+/** 用户已经明确「丢掉改动也要关」，别再拦第二次（见关窗回调里的说明）。 */
+let forceClose = false
 
 /**
  * 「要离开了，草稿怎么办」：有改动就先存，存不下再问一句。
@@ -1218,9 +1220,12 @@ onMounted(async () => {
   // 拿不到窗口句柄（浏览器里跑前端 / 权限没开）不该连累页面本身，失败就当没这层保护。
   try {
     unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
-      if (!dirty.value) return
+      // `forceClose` 是「用户已经确认过要丢改动」的通行证：确认后再 `close()` 会
+      // 再触发一次这个回调，脏标记那时还在，没有通行证就会反复问、窗口永远关不掉。
+      if (forceClose || !dirty.value) return
       event.preventDefault()
       if (!(await ensureDraftSaved('关闭窗口'))) return
+      forceClose = true
       await getCurrentWindow().close()
     })
   } catch {
