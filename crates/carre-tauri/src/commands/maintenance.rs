@@ -5,7 +5,7 @@
 //! 就是把用户的图删掉。
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::error::{CmdResult, context};
 use crate::state::AppState;
@@ -41,11 +41,20 @@ pub fn list_backups() -> Vec<BackupRow> {
 }
 
 /// 做一份整库备份（`carre/backups/<时间戳>/`）。
+///
+/// **必须是 `async`**：整库备份 = 复制 `carre/data` 下的全部文件（几十 MB 到几百 MB），
+/// 同步跑会把窗口钉住好几秒，用户以为程序死了。
 #[tauri::command]
-pub fn make_backup(tag: Option<String>) -> CmdResult<BackupRow> {
+pub async fn make_backup(tag: Option<String>) -> CmdResult<BackupRow> {
+    tauri::async_runtime::spawn_blocking(move || make_backup_impl(tag.as_deref()))
+        .await
+        .map_err(|e| format!("备份线程异常：{e}"))?
+}
+
+fn make_backup_impl(tag: Option<&str>) -> CmdResult<BackupRow> {
     let base = carre_core::paths::base_dir();
-    let tag = tag.unwrap_or_else(|| "手动".to_string());
-    let info = carre_core::backup::make(base, &tag)?;
+    let tag = tag.unwrap_or("手动");
+    let info = carre_core::backup::make(base, tag)?;
     crate::log_info!("整库备份完成：{}（{}）", info.name, info.summary());
     Ok(BackupRow {
         name: info.name.clone(),
@@ -57,9 +66,16 @@ pub fn make_backup(tag: Option<String>) -> CmdResult<BackupRow> {
 }
 
 /// 还原一份备份；返回还原了多少个文件 + 落点。
+///
+/// **必须是 `async`**：还原是整库复制 + 重建目录快照，和备份同一量级。
 #[tauri::command]
-pub fn restore_backup(name: String, state: State<'_, AppState>) -> CmdResult<RestoreResult> {
-    restore_impl(&state, &name)
+pub async fn restore_backup<R: Runtime>(app: AppHandle<R>, name: String) -> CmdResult<RestoreResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        restore_impl(&state, &name)
+    })
+    .await
+    .map_err(|e| format!("还原线程异常：{e}"))?
 }
 
 pub fn restore_impl(state: &AppState, name: &str) -> CmdResult<RestoreResult> {

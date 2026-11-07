@@ -95,7 +95,16 @@
    - 碰 COM / 外部进程 / 网络
    - 读解码图片、渲染 PDF、写 xlsx
    - 可能超过 16 ms 的磁盘遍历（全目录扫描、备份、全量重写）
-5. 前端要拿"后端才有的事实"时，**加一个命令去问**，不要在前端猜或在内存里维护副本
+
+   **护栏在 `crates/carre-tauri/tests/command_async_guard.rs`**：点名的重命令必须
+   `pub async fn`；命令体里出现 `PdfDoc::open(` / `backup::make(` / `backup::restore(` /
+   `xlsx::write(` 等重活符号也必须是 async。这条测试抓到过一次漏网（`pdf_open`
+   同步解析整份 PDF）。加新的重活符号时，往那个文件的 `HEAVY_CALLS` 里补一行。
+5. 需要 `AppState` 的异步命令：参数收 `app: AppHandle<R>`（靠 `Manager::state`
+   在线程里取），不要收 `State<'_, AppState>` —— 后者借的是生命周期，进不了
+   `'static` 的 `spawn_blocking` 闭包。注意 handler 是泛型 `R`，签名要写
+   `pub async fn xxx<R: Runtime>(app: AppHandle<R>, …)`。
+6. 前端要拿"后端才有的事实"时，**加一个命令去问**，不要在前端猜或在内存里维护副本
    （例：某块"能不能当标题"由 `block.类型` 决定，就别在 PageView 里再抄一份规则——
    抄了一份就意味着下次加块类型会漏）。
 

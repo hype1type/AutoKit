@@ -11,6 +11,12 @@ use tauri::ipc::{InvokeResponseBody, IpcResponse};
 use carre_tauri_lib::commands::pdf;
 use carre_tauri_lib::state::AppState;
 
+/// 命令是 `async`（渲染 / 打开 PDF 要走后台线程，否则卡窗口），
+/// 测试里没有事件循环，直接把 future 跑完。
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tauri::async_runtime::block_on(future)
+}
+
 fn any_pdf() -> Option<PathBuf> {
     let candidates = [
         // 用户手册（迁移时真实在用的那份）
@@ -60,11 +66,11 @@ fn pdf_render_and_crop_to_slot() {
     let state = AppState::new();
 
     // 1) 打开：页数 > 0
-    let info = pdf::pdf_open(source.display().to_string()).expect("打开 PDF 失败");
+    let info = block_on(pdf::pdf_open(source.display().to_string())).expect("打开 PDF 失败");
     assert!(info.pages > 0, "页数应该大于 0");
 
     // 2) 渲染第 1 页：拿到 PNG 字节
-    let png = raw(pdf::pdf_render(info.path.clone(), 0, 1.2).expect("渲染失败"));
+    let png = raw(block_on(pdf::pdf_render(info.path.clone(), 0, 1.2)).expect("渲染失败"));
     assert!(png.starts_with(&[0x89, b'P', b'N', b'G']), "应该是 PNG");
     let image = image::load_from_memory(&png).expect("解不开渲染结果");
     assert!(image.width() > 100 && image.height() > 100);
@@ -108,13 +114,13 @@ fn pdf_render_and_crop_to_slot() {
 
     // 5) 页码偏移能存能读
     pdf::pdf_set_offset(info.path.clone(), -3).expect("写页码偏移失败");
-    let reopened = pdf::pdf_open(info.path.clone()).expect("重开失败");
+    let reopened = block_on(pdf::pdf_open(info.path.clone())).expect("重开失败");
     assert_eq!(reopened.offset, -3);
 
     // 6) 坏路径要报错而不是 panic
     let missing = base.join("没有这个文件.pdf");
-    assert!(pdf::pdf_open(missing.display().to_string()).is_err());
-    assert!(pdf::pdf_render(missing.display().to_string(), 0, 1.0).is_err());
+    assert!(block_on(pdf::pdf_open(missing.display().to_string())).is_err());
+    assert!(block_on(pdf::pdf_render(missing.display().to_string(), 0, 1.0)).is_err());
 
     // 7) 多框挂图：同一个槽位的两块拼成一张（跨页也行），另一个槽位一块
     let other_page = if info.pages > 1 { 1 } else { 0 };

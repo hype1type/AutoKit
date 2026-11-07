@@ -35,7 +35,9 @@ fn backup_restore_and_orphans() {
     .unwrap();
 
     // 1) 备份
-    let backup = maintenance::make_backup(Some("测试".to_string())).expect("备份失败");
+    // 命令是 async（整库复制要走后台线程），测试里直接把 future 跑完
+    let backup = tauri::async_runtime::block_on(maintenance::make_backup(Some("测试".to_string())))
+        .expect("备份失败");
     assert!(backup.files > 0);
     assert!(!backup.name.is_empty());
     let listed = maintenance::list_backups();

@@ -181,20 +181,29 @@ pub struct PdfInfo {
 
 /// 打开一份 PDF（只读页数，不渲染）。
 #[tauri::command]
-pub fn pdf_open(path: String) -> CmdResult<PdfInfo> {
-    let doc = PdfDoc::open(&path)?;
+pub async fn pdf_open(path: String) -> CmdResult<PdfInfo> {
+    tauri::async_runtime::spawn_blocking(move || open_pdf(&path))
+        .await
+        .map_err(|e| format!("打开 PDF 线程异常：{e}"))?
+}
+
+/// 打开一份 PDF 并记进"最近看过"。
+///
+/// 建这份文件的对象树是重活（几百页的图纸目录能到上百毫秒），所以走后台线程。
+fn open_pdf(path: &str) -> CmdResult<PdfInfo> {
+    let doc = PdfDoc::open(path)?;
     let pages = doc.pages();
     let mut prefs = PdfPrefs::load();
-    let offset = prefs.offset_for(std::path::Path::new(&path));
+    let offset = prefs.offset_for(std::path::Path::new(path));
     // 记住这份文件（下次「打开 PDF」直接落在它上面）
-    prefs.remember(std::path::Path::new(&path));
+    prefs.remember(std::path::Path::new(path));
     let _ = prefs.save();
     // core 的 `pdf_prefs` 只记「看过哪份文件 + 页码偏移」，不记「看到第几页」，
     // 所以这里从第 1 页起（与旧版一致：打开就是第 1 页）。
     let last_page = 0usize;
     crate::log_info!("打开 PDF：{path}（{pages} 页，偏移 {offset}）");
     Ok(PdfInfo {
-        path,
+        path: path.to_string(),
         pages,
         last_page,
         offset,
@@ -210,9 +219,19 @@ pub fn pdf_last() -> Option<String> {
 }
 
 /// 渲染某一页成 PNG 字节（0-based 下标）。
+///
+/// **必须是 `async`**：打开 PDF + 光栅化一页是几十到几百毫秒的重活
+/// （大图纸、高 scale 更久）。同步 command 跑在主线程上，这段时间整个窗口
+/// 不响应 —— 用户看到的是"滚一下卡一下"。
 #[tauri::command]
-pub fn pdf_render(path: String, index: usize, scale: f32) -> CmdResult<Response> {
-    let doc = PdfDoc::open(&path)?;
+pub async fn pdf_render(path: String, index: usize, scale: f32) -> CmdResult<Response> {
+    tauri::async_runtime::spawn_blocking(move || render_page(&path, index, scale))
+        .await
+        .map_err(|e| format!("PDF 渲染线程异常：{e}"))?
+}
+
+fn render_page(path: &str, index: usize, scale: f32) -> CmdResult<Response> {
+    let doc = PdfDoc::open(path)?;
     let scale = if scale.is_finite() && scale > 0.1 {
         scale.clamp(0.2, 4.0)
     } else {
@@ -237,9 +256,11 @@ pub struct PageRect {
 }
 
 /// 把 PDF 某一页框选的区域存成标准件某槽位的图。
+///
+/// **必须是 `async`**：里面同样要打开 PDF、光栅化整页，再裁剪、缩放、写盘。
 #[tauri::command]
-pub fn pdf_crop_to_slot(
-    state: State<'_, AppState>,
+pub async fn pdf_crop_to_slot<R: Runtime>(
+    app: AppHandle<R>,
     code: String,
     slot: String,
     path: String,
@@ -247,7 +268,20 @@ pub fn pdf_crop_to_slot(
     rect: PageRect,
     note: Option<String>,
 ) -> CmdResult<String> {
-    crop_to_slot_impl(&state, &code, &slot, &path, index, &rect, note.as_deref())
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crop_to_slot_impl(
+            &state,
+            &code,
+            &slot,
+            &path,
+            index,
+            &rect,
+            note.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("PDF 裁剪线程异常：{e}"))?
 }
 
 #[allow(clippy::too_many_arguments)]

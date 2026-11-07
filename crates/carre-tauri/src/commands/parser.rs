@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use carre_core::constants::{all_fields, DEFAULT_FIELDS};
 use carre_core::parser::{normalize_code, parse_code};
@@ -718,15 +718,23 @@ fn export_csv_impl(
 }
 
 /// 导出 XLSX（Excel 直接打开；表头加粗、冻结首行）。
+///
+/// **必须是 `async`**：几万行的 OOXML 打包 + 写盘是秒级的，同步跑会把窗口冻住
+/// （导出按钮点下去一片白，用户会再点一次）。
 #[tauri::command]
-pub fn export_xlsx(
-    state: State<'_, AppState>,
+pub async fn export_xlsx<R: Runtime>(
+    app: AppHandle<R>,
     path: String,
     filter: String,
     keyword: String,
     columns: Vec<String>,
 ) -> CmdResult<usize> {
-    export_xlsx_impl(&state, &path, &filter, keyword.trim(), &columns)
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        export_xlsx_impl(&state, &path, &filter, keyword.trim(), &columns)
+    })
+    .await
+    .map_err(|e| format!("导出线程异常：{e}"))?
 }
 
 fn export_xlsx_impl(
