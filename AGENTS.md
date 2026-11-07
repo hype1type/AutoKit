@@ -37,7 +37,9 @@
 - `commands/parser.rs` 已经 1100+ 行、含导出规则。**改动它时优先把纯规则提成独立函数并加测试**，
   不要继续在命令体里堆分支。
 - 前端 `ui/src/ui/query.ts` 与后端 `crates/carre-tauri/src/query.rs` 是同一套搜索语法的两份实现。
-  改任何一份，必须同时改另一份，并跑 `testdata/query_cases.json` 的基准用例（见 §5.3）。
+  改任何一份，必须同时改另一份，并补 `testdata/query_cases.json` 的用例（见 §5.3）。
+  **这份 JSON 两边都在跑**（`crates/carre-tauri/src/query.rs` 的 `shared_cases_with_frontend`
+  与 `ui/tests/query.test.ts`），改完一侧不跑另一侧，CI 会替你想起来。
 
 ### 1.2 文件规模上限（软约束，超了要说明理由）
 
@@ -220,12 +222,13 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 ./scripts/check.ps1
 ```
 
-它等价于下面五条，任何一条红都不许交付：
+它等价于下面六条，任何一条红都不许交付：
 
 ```powershell
 cargo test -p carre-core                 # 领域层
 cargo test -p carre-tauri --lib          # 命令层
 cargo test -p carre-tauri --tests        # 端到端（临时 CARRE_HOME，不碰真实数据）
+cd ui; node ./node_modules/vitest/vitest.mjs run   # 前端单测（纯逻辑，不连后端）
 cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
@@ -252,6 +255,19 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 **"编译过了"不等于验证过。** 交付说明里必须写清"跑了哪几条命令、结果如何"。
 
 ---
+
+### 5.4 前端单测（vitest）
+
+- 位置 `ui/tests/*.test.ts`，配置在 `ui/vitest.config.ts`（jsdom，跑 `pnpm test` 或上面那条 `node … vitest.mjs run`）。
+- **只测纯逻辑**：`ui/src/ui/*.ts` 的纯函数、`ui/src/composables/*.ts` 的 composable、
+  以及"两张表必须一致"这类不相等的注册表。组件整体不在这里测（要实机过一遍查看态 + 编辑态）；
+  想让一段组件里的逻辑被测到，先把它提成 composable —— 这也是 §1.2 的拆分方向。
+- **不连后端**：`invoke` 一律用 `vi.mock('../src/api/xxx')` 挡掉，不依赖 `CARRE_HOME`、不读真实数据。
+- **跨语言要一致的东西，读同一份真源**，不要各写一份期望值：
+  - 块类型名：`tests/blockKinds.test.ts` 直接读 `crates/carre-core/src/block.rs` 的 `BLOCK_KINDS`；
+  - 搜索语法：`testdata/query_cases.json`，前端与 `crates/carre-tauri/src/query.rs` 都在跑。
+- 修 bug 同样适用 §5.3：先写一条会红的用例，再修绿（本轮 `entryGroups` 的"未知组名"、
+  `blobUrl` 的"没回收"都是这么钉住的）。
 
 ## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
 

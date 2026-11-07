@@ -131,4 +131,53 @@ mod tests {
             vec!["q1 螺柱".to_string(), "q2".to_string()]
         );
     }
+
+    /// 与前端共用的一份基准用例（`testdata/query_cases.json`）。
+    ///
+    /// 这两份实现本来靠「记得同时改」维持一致，而没人会在改前端时想起来跑 Rust 测试。
+    /// 共用用例之后，任何一侧跑偏都会在自己那一侧变红。
+    #[derive(serde::Deserialize)]
+    struct Case {
+        input: String,
+        /// 外层「或」内层「且」，词已转小写。
+        groups: Vec<Vec<String>>,
+        #[serde(default)]
+        hit: Vec<String>,
+        #[serde(default)]
+        miss: Vec<String>,
+    }
+
+    fn shared_cases() -> Vec<Case> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/query_cases.json");
+        let text = std::fs::read_to_string(path).expect("读不到 testdata/query_cases.json");
+        #[derive(serde::Deserialize)]
+        struct File {
+            cases: Vec<Case>,
+        }
+        serde_json::from_str::<File>(&text)
+            .expect("query_cases.json 格式不对")
+            .cases
+    }
+
+    #[test]
+    fn shared_cases_with_frontend() {
+        let cases = shared_cases();
+        assert!(!cases.is_empty(), "基准用例不能是空的");
+        for case in cases {
+            let query = parse(&case.input);
+            let got: Vec<Vec<String>> = query
+                .group_terms()
+                .iter()
+                .map(|group| group.split(' ').map(str::to_string).collect())
+                .collect();
+            assert_eq!(got, case.groups, "解析结果不一致：{:?}", case.input);
+
+            for text in &case.hit {
+                assert!(query.matches(text), "「{}」应该命中：{text}", case.input);
+            }
+            for text in &case.miss {
+                assert!(!query.matches(text), "「{}」不该命中：{text}", case.input);
+            }
+        }
+    }
 }

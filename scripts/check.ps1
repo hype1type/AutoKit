@@ -40,6 +40,12 @@ if (-not $Fast) {
 
 # 前端没有 pnpm 在 PATH 里时走本地 node（AGENTS.md 里也写了这条）
 $ui = Join-Path $root 'ui'
+Step '前端单测' {
+    Push-Location $ui
+    # dot 报告器：默认那个会一行行刷动态界面，在日志里很难看
+    node ./node_modules/vitest/vitest.mjs run --reporter=dot
+    Pop-Location
+}
 Step '前端类型检查' {
     Push-Location $ui
     node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit

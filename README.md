@@ -102,7 +102,7 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 
 ### 测试
 
-交付前跑一条命令就够（等价于下面五条，任何一项红都不许交付）：
+交付前跑一条命令就够（等价于下面六条，任何一项红都不许交付）：
 
 ```powershell
 ./scripts/check.ps1          # 加 -Fast 可跳过端到端（PDF 渲染那条要十几秒）
@@ -111,12 +111,18 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 分开跑时：
 
 ```powershell
-cargo test -p carre-core            # 153 条核心单测 + 9 个集成测试
-cargo test -p carre-tauri --lib     # command 层单测（107 条）
+cargo test -p carre-core            # 核心单测 + 集成测试
+cargo test -p carre-tauri --lib     # command 层单测
 cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往返 / 备份还原 / PDF 取图
+cd ui; node ./node_modules/vitest/vitest.mjs run   # 前端单测（纯逻辑，不需要后端）
 cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
+
+前端单测在 `ui/tests/`（vitest + jsdom），只测**纯逻辑**：侧栏分组、草稿守卫、blob URL 回收、
+快捷键分发、搜索词解析。其中两条是跨语言的护栏 —— 块类型名直接与
+`crates/carre-core/src/block.rs` 的 `BLOCK_KINDS` 比对，搜索语法与后端共用
+`testdata/query_cases.json`，改一侧漏了另一侧会当场变红。
 
 `--lib` 的用例需要对照表和规格数据，它们来自仓库里的 **`testdata/carre/`**（fixture，
 入库约 57 KB），运行时由 `crate::test_support::home()` 拷到临时目录再指过去 ——
