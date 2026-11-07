@@ -219,6 +219,34 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 缩放那条性质要记住：**锚点不动**（`t' = p - (p - c) * k`），`imageView` 的用例是拿
 `screenToSource` 前后对比钉住的 —— 少减一个 `cw/2` 就会整体漂，肉眼很难看出。
 
+### 1.2.7 PDF 取图窗口：视口 / 挂图 / 上下文三段切开
+
+`PdfCropPane.vue` 拆完第一刀还有 821 行（组件上限 600），超的那部分几乎全是脚本。
+这个窗口是**独立窗口**（`label = "pdf"`），不读 store、不 import 视图层，所以按
+「一件会失败的事」切，而不是按界面切：
+
+| 文件 | 管什么 |
+|---|---|
+| `components/pdf/PdfCropPane.vue` | 框选交互（拖框 / 右键平移 / 滚轮）、槽位、清单动作、各面板接线 |
+| `composables/usePdfViewport.ts` | 缩放 / 平移 / 旋转、页面比例 ⇄ 画布坐标、画布尺寸、每帧绘制 |
+| `composables/usePdfAttach.ts` | 「生成并挂图」—— 唯一写盘的一段 |
+| `composables/usePdfWindowContext.ts` | 编号 / 名称 / 页次、`carre:pdf-code` 联动、换编号作废旧框 |
+| `ui/pdfKeys.ts` | 按键 → 命令名（纯函数） |
+
+三条：
+
+1. **视口只读位图，不读草稿**。`rects` / `live` 用 getter 传进去，框归面板管 ——
+   这样视口才能单独测（`pdfViewport` 的用例不挂 canvas，只喂数字）。
+2. **`panLimit` 不是「超出部分的一半」**：它还留页面 40% 的余量，让人能把页面拖偏
+   看边角。写用例时按直觉断言 `(dw-cw)/2` 会红，那不是 bug。
+3. **挂图失败必须留框**。这条写在 `usePdfAttach` 的 `catch` 上，且有用例钉着
+   （在 catch 里清空 `rects` 会当场变红）—— 框是照着 PDF 一格格拖出来的，重来一次
+   几十秒就没了。
+
+`onMounted` 的先后顺序也是约定：`usePdfViewport` 在 setup 里先调用，它的挂载钩子
+先注册、先跑（拿 canvas 与 ctx），面板自己的 `onMounted` 才去问上下文和打开上次
+那份 PDF。反过来会出现「第一帧画不出来」。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），

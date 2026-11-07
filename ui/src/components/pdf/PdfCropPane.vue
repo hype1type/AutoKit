@@ -15,34 +15,17 @@
  * `page`，同一个槽位的几块由后端上下拼成一张图，不用翻回去重框。
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-import { errorText } from '../../api/ipc'
-import { pdfAttachRects, pdfLast, pdfWindowContext } from '../../api/pdf'
+import { pdfLast } from '../../api/pdf'
+import { usePdfAttach } from '../../composables/usePdfAttach'
 import { usePdfDocument } from '../../composables/usePdfDocument'
-import { toastError, toastOk } from '../../ui/feedback'
-import {
-  clampPan as clampPanTo,
-  clampToPage,
-  clampZoom,
-  computeGeometry,
-  pageToScreen as pageToScreenIn,
-  panOverflow,
-  rectBetween,
-  screenToPage as screenToPageIn,
-  type Geometry,
-  type Point
-} from '../../ui/pdfGeometry'
-import { drawScene } from '../../ui/pdfDraw'
-import {
-  isSlot,
-  planBatches,
-  SLOT_COLORS,
-  type BatchRect,
-  type CropBadge,
-  type SlotName
-} from '../../ui/pdfSlots'
+import { usePdfViewport } from '../../composables/usePdfViewport'
+import { usePdfWindowContext } from '../../composables/usePdfWindowContext'
+import { toastError } from '../../ui/feedback'
+import { clampToPage, rectBetween, type Point } from '../../ui/pdfGeometry'
+import { isTypingTarget, pdfCommand } from '../../ui/pdfKeys'
+import { SLOT_COLORS, type BatchRect, type CropBadge, type SlotName } from '../../ui/pdfSlots'
 import {
   fileNameOf,
   hintText as hintTextOf,
@@ -64,39 +47,15 @@ type CropRect = BatchRect
 // 状态
 // ---------------------------------------------------------------------------
 
-/**
- * 画布区（`CropCanvas.vue`）的实例：`canvas` / `host` 两个 DOM 元素由它持有，
- * 这里通过 `defineExpose` 拿到。指针逻辑和尺寸计算留在本组件 —— 它们要读的
- * 页面位图、裁剪框、缩放状态都在这儿。
- */
-const view = ref<InstanceType<typeof CropCanvas> | null>(null)
-const host = computed(() => view.value?.host ?? null)
-const canvas = computed(() => view.value?.canvas ?? null)
-let ctx2d: CanvasRenderingContext2D | null = null
-
-const code = ref('')
-const name = ref('')
-/** 手册印的页次（0 = 没录）。 */
+/** 手册印的页次（0 = 没录）。面板持有：`usePdfDocument` 和窗口上下文读的是同一个。 */
 const pageNo = ref(0)
 const slot = ref<SlotName>('标准件')
 
 /** 状态栏那句话：框选和打开/翻页共用一条（用户只看得见一条进度）。 */
 const status = ref('正在打开 PDF…')
-const attaching = ref(false)
 
 const rects = ref<CropRect[]>([])
 
-/** 画布 CSS 尺寸（由 ResizeObserver 维护）。 */
-const cw = ref(1)
-const ch = ref(1)
-
-/** 相对「整页适应」的缩放倍率：整页 = 1，所以窗口一变整页自动重新适应。 */
-const zoom = ref(1)
-const fitMode = ref(true)
-/** 显示旋转（只转显示，不改文件）：0 / 90 / 180 / 270，顺时针。 */
-const rotation = ref(0)
-/** 页面中心相对画布中心的偏移（CSS 像素）。 */
-const pan = reactive<Point>({ x: 0, y: 0 })
 /** 光标在画布里的位置（CSS 像素），状态栏显示「页内坐标」用。 */
 const pointer = ref<Point | null>(null)
 
@@ -107,10 +66,6 @@ const cropFrom = ref<Point | null>(null)
 const cropTo = ref<Point | null>(null)
 /** 右键平移的起点快照。 */
 const panFrom = reactive({ x: 0, y: 0, panX: 0, panY: 0 })
-
-let observer: ResizeObserver | null = null
-let unlistenCode: UnlistenFn | null = null
-let drawHandle: number | null = null
 
 // ---------------------------------------------------------------------------
 // 文档：打开 / 渲染 / 翻页 / 页次校准
@@ -153,44 +108,37 @@ const {
 })
 
 // ---------------------------------------------------------------------------
-// 几何：页面比例 ⇄ 画布坐标
+// 视口：缩放 / 平移 / 旋转 / 几何 / 绘制
 // ---------------------------------------------------------------------------
+// 整块在 `composables/usePdfViewport`：它只管「这一页画在屏幕上的哪儿」，
+// 读的是位图，和「框选」「挂图」没有耦合。框存的是页面比例，所以视口怎么变
+// 都不影响裁剪结果 —— 这也是它敢单独拎出来的原因。
+//
+// 传 getter 而不是值：框归本组件管（`pageRects` / `liveRect` 在下面才定义）。
 
-/**
- * 页面在画布上的落点。旋转 + 缩放 + 平移都只在 `computeGeometry` 里算一次，
- * 绘制和「屏幕坐标 → 页面比例」的换算共用它，两边不会各算一套而对不上。
- */
-const geometry = computed<Geometry>(() =>
-  computeGeometry({
-    cw: cw.value,
-    ch: ch.value,
-    zoom: zoom.value,
-    panX: pan.x,
-    panY: pan.y,
-    rotation: rotation.value,
-    srcW: bitmap.value?.width ?? 0,
-    srcH: bitmap.value?.height ?? 0
-  })
-)
+const {
+  view,
+  fitMode,
+  geometry,
+  pan,
+  ch,
+  overflow,
+  pageToScreen,
+  screenToPage,
+  clampPan,
+  fitPage,
+  zoomAt,
+  zoomStep,
+  turn,
+  scheduleDraw
+} = usePdfViewport({
+  bitmap: () => bitmap.value,
+  rects: () => pageRects.value,
+  live: () => liveRect.value
+})
 
-/** 页面比例（0~1）→ 画布 CSS 坐标。越界的比例也照算，拖动时把框夹到页面内要用。 */
-function pageToScreen(u: number, v: number): Point {
-  const bmp = bitmap.value
-  if (!bmp) return { x: 0, y: 0 }
-  return pageToScreenIn(u, v, geometry.value, bmp.width, bmp.height)
-}
-
-/** 画布 CSS 坐标 → 页面比例（可能越界，调用方自己夹到 0~1）。 */
-function screenToPage(x: number, y: number): Point {
-  const bmp = bitmap.value
-  if (!bmp) return { x: 0, y: 0 }
-  return screenToPageIn(x, y, geometry.value, bmp.width, bmp.height)
-}
-
-/** 别让页面被整块推出视野之外，不然用户找不到图了。 */
-function clampPan(): void {
-  clampPanTo(pan, geometry.value, cw.value, ch.value)
-}
+/** 画布元素：指针要拿它算相对位置、抓指针。 */
+const canvas = computed(() => view.value?.canvas ?? null)
 
 // ---------------------------------------------------------------------------
 // 派生显示值
@@ -269,93 +217,8 @@ function percent(ratio: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// 绘制
-// ---------------------------------------------------------------------------
-
-/** 主题强调色：拖动中的虚线框用它（canvas 读不到 CSS 变量，只能取计算样式）。 */
-function cssVar(name: string, fallback: string): string {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || fallback
-}
-
-/** 一帧里可能被调好几次（拖动、缩放），合并成一次 rAF，别一像素画一遍。 */
-function scheduleDraw(): void {
-  if (drawHandle !== null) return
-  drawHandle = requestAnimationFrame(() => {
-    drawHandle = null
-    draw()
-  })
-}
-
-function draw(): void {
-  const c = ctx2d
-  const bmp = bitmap.value
-  if (!c || !bmp) {
-    // 没有位图时也得把上一页擦掉，否则换 PDF 会留着旧图
-    if (c) {
-      const dpr = window.devicePixelRatio || 1
-      c.setTransform(dpr, 0, 0, dpr, 0, 0)
-      c.clearRect(0, 0, cw.value, ch.value)
-    }
-    return
-  }
-  drawScene({
-    ctx: c,
-    dpr: window.devicePixelRatio || 1,
-    cw: cw.value,
-    ch: ch.value,
-    bitmap: bmp,
-    geometry: geometry.value,
-    rects: pageRects.value,
-    live: liveRect.value,
-    accent: cssVar('--accent', '#4a69bd')
-  })
-}
-
-/** 画布尺寸跟着容器走；位图按 devicePixelRatio 放大，不然高分屏上糊。 */
-function applySize(): void {
-  const cv = canvas.value
-  const el = host.value
-  if (!cv || !el || !el.clientWidth || !el.clientHeight) return
-  const rect = cv.getBoundingClientRect()
-  const w = Math.max(1, rect.width)
-  const h = Math.max(1, rect.height)
-  cw.value = w
-  ch.value = h
-  const dpr = window.devicePixelRatio || 1
-  cv.width = Math.max(1, Math.round(w * dpr))
-  cv.height = Math.max(1, Math.round(h * dpr))
-  scheduleDraw()
-}
-
-// ---------------------------------------------------------------------------
 // 缩放 / 旋转
 // ---------------------------------------------------------------------------
-
-function fitPage(): void {
-  fitMode.value = true
-  zoom.value = 1
-  pan.x = 0
-  pan.y = 0
-  scheduleDraw()
-}
-
-/** 以画布上某个点为锚点缩放：锚点底下的页面内容不动，眼睛才不丢位置。 */
-function zoomAt(factor: number, anchorX: number, anchorY: number): void {
-  if (!bitmap.value) return
-  const anchor = screenToPage(anchorX, anchorY)
-  fitMode.value = false
-  zoom.value = clampZoom(zoom.value * factor)
-  const after = pageToScreen(anchor.x, anchor.y)
-  pan.x += anchorX - after.x
-  pan.y += anchorY - after.y
-  clampPan()
-  scheduleDraw()
-}
-
-function zoomStep(direction: number): void {
-  zoomAt(direction > 0 ? 1.25 : 0.8, cw.value / 2, ch.value / 2)
-}
 
 function rotate(): void {
   if (rects.value.length > 0) {
@@ -363,9 +226,7 @@ function rotate(): void {
     status.value = '先清空裁剪框再旋转（转了之后框的位置就对不上了）'
     return
   }
-  rotation.value = (rotation.value + 90) % 360
-  // 宽高对调了，重新按整页适应，不然只剩半页在外面
-  fitPage()
+  turn()
   status.value = '已顺着时针转 90°'
 }
 
@@ -457,9 +318,6 @@ function commitRect(rect: { x: number; y: number; w: number; h: number }): void 
   status.value = `第 ${rects.value.length} 块 → ${slot.value}（${size}）· 同一槽位的多块会上下拼成一张`
 }
 
-/** 滚轮到底能滚多远：页面超出画布的那一半（不足一屏就是 0，滚不动）。 */
-const overflow = computed(() => panOverflow(geometry.value, cw.value, ch.value))
-
 function onWheel(event: WheelEvent): void {
   if (!bitmap.value) return
   if (event.ctrlKey || event.metaKey) {
@@ -510,94 +368,33 @@ function clearRects(): void {
   scheduleDraw()
 }
 
-/**
- * 生成并挂图：按槽位分组交给后端 —— 同一槽位的几块在那边上下拼成一张图，
- * 文件名固定 `{编号}-{槽位}-裁剪.png`，重裁就是覆盖上一张。
- */
-async function attachRects(): Promise<void> {
-  if (attaching.value) return
-  if (!path.value) {
-    status.value = '还没有打开 PDF：点上面「打开 PDF…」选一份标准手册'
-    return
-  }
-  if (rects.value.length === 0) {
-    status.value = '还没有框任何区域：在页面上拖一下'
-    return
-  }
-  if (!code.value) {
-    status.value = '编号是空的，不知道挂给谁'
-    return
-  }
-  attaching.value = true
-  status.value = `正在合成 ${rects.value.length} 块…`
-  try {
-    const batches = planBatches(rects.value)
-
-    const rows = await pdfAttachRects(
-      code.value,
-      path.value,
-      pageNo.value > 0 ? pageNo.value : null,
-      batches
-    )
-    rects.value = []
-    scheduleDraw()
-    status.value = `已挂上：${rows
-      .map((row) => `${row.slot} ← ${row.width}×${row.height}（${row.count} 块）`)
-      .join(' · ')}`
-    toastOk(`已挂上：${rows.map((row) => row.slot).join('、')}`)
-    // 广播给目录窗口，它收到后重新读这一条的挂图状态（同页的组员也一起更新）。
-    // 广播失败不影响结果：图已经挂上去了，别把成功报成失败。
-    for (const row of rows) {
-      try {
-        await emit('carre:image-attached', { code: code.value, slot: row.slot })
-      } catch {
-        /* 事件通道不可用就算了 */
-      }
-    }
-  } catch (err) {
-    // 失败时框必须留着：重新框一遍几十秒就没了
-    status.value = `挂图失败：${errorText(err)}（框还留着，可以再试一次）`
-    toastError(err, '生成并挂图失败')
-  } finally {
-    attaching.value = false
-  }
-}
-
 // ---------------------------------------------------------------------------
-// 上下文 / 键盘 / 生命周期
+// 挂图 / 上下文
 // ---------------------------------------------------------------------------
+// 挂图是唯一写盘的一段，在 `composables/usePdfAttach`；编号 / 名称 / 页次和
+// 「换编号就作废旧框」在 `composables/usePdfWindowContext`。两段都不需要知道
+// 画布怎么画，只往状态栏写一句话。
 
-async function refreshContext(): Promise<void> {
-  try {
-    const context = await pdfWindowContext()
-    if (context.code) code.value = context.code
-    name.value = context.name
-    pageNo.value = context.pageNo
-    if (isSlot(context.slot)) slot.value = context.slot
-    // 独立窗口的标题由前端维护：主窗口换编号时后端不会再设一次
-    document.title = context.code ? `PDF 取图 · ${context.code}` : 'PDF 取图'
-  } catch {
-    /* 取不到上下文就先空着：自己开一份 PDF 也照样能框、能挂 */
-  }
-}
-
-/** 主窗口换了编号（窗口已经开着时后端只广播事件，不再建窗口）。 */
-async function applyCode(next: string, nextSlot?: string): Promise<void> {
-  const target = next.trim().toUpperCase()
-  if (!target && !nextSlot) return
+const { code, name, refresh: refreshContext } = usePdfWindowContext({
+  status,
+  pages,
+  pageNo,
+  pageLine: () => pageLine.value,
+  gotoPage,
+  pageNoIndexOf,
+  scheduleDraw,
   // 框是照着旧编号那页框出来的：换编号就作废，别把 A 的框挂到 B 上
-  rects.value = []
-  cropFrom.value = null
-  cropTo.value = null
-  await refreshContext()
-  if (pages.value === 0) {
-    status.value = '正在打开 PDF…（加载完会跳到这个编号的页次）'
-    return
+  resetCrops: () => {
+    rects.value = []
+    cropFrom.value = null
+    cropTo.value = null
+  },
+  applySlot: (next) => {
+    slot.value = next
   }
-  await gotoPage((await pageNoIndexOf()) ?? 0)
-  status.value = pageLine.value
-  scheduleDraw()
-}
+})
+
+const { attaching, attach } = usePdfAttach({ code, path, pageNo, rects, status, scheduleDraw })
 
 async function closeWindow(): Promise<void> {
   try {
@@ -608,58 +405,50 @@ async function closeWindow(): Promise<void> {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  const target = event.target as HTMLElement | null
   // 输入框里敲 0 / r 是打字，不是快捷键
-  if (
-    target &&
-    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-  ) {
+  if (isTypingTarget(event.target)) return
+  const command = pdfCommand(event.key, event.ctrlKey || event.metaKey)
+  if (!command) return
+
+  // 这两个不抢默认行为：Esc 是关窗用的，r 不带修饰键才转
+  if (command === 'escape') {
+    // 有框先清框（再按一次才关窗）：框了十几块误按一下就全没了
+    if (rects.value.length > 0) {
+      rects.value = []
+      scheduleDraw()
+      status.value = '已清空裁剪框（再按一次 Esc 关窗口）'
+    } else {
+      void closeWindow()
+    }
     return
   }
-  const ctrl = event.ctrlKey || event.metaKey
-  switch (event.key) {
-    case 'Escape':
-      if (rects.value.length > 0) {
-        rects.value = []
-        scheduleDraw()
-        status.value = '已清空裁剪框（再按一次 Esc 关窗口）'
-      } else {
-        void closeWindow()
-      }
-      break
-    case 'ArrowLeft':
-      event.preventDefault()
+  if (command === 'rotate') {
+    rotate()
+    return
+  }
+
+  event.preventDefault()
+  switch (command) {
+    case 'prev':
       go(-1)
       break
-    case 'PageUp':
-      event.preventDefault()
-      go(-5)
-      break
-    case 'ArrowRight':
-      event.preventDefault()
+    case 'next':
       go(1)
       break
-    case 'PageDown':
-      event.preventDefault()
+    case 'prev-5':
+      go(-5)
+      break
+    case 'next-5':
       go(5)
       break
-    case '+':
-    case '=':
-      event.preventDefault()
-      zoomStep(1)
-      break
-    case '-':
-    case '_':
-      event.preventDefault()
-      zoomStep(-1)
-      break
-    case '0':
-      event.preventDefault()
+    case 'fit':
       fitPage()
       break
-    case 'r':
-    case 'R':
-      if (!ctrl) rotate()
+    case 'zoom-in':
+      zoomStep(1)
+      break
+    case 'zoom-out':
+      zoomStep(-1)
       break
     default:
       break
@@ -667,21 +456,10 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 onMounted(async () => {
-  if (canvas.value) ctx2d = canvas.value.getContext('2d')
-  applySize()
-  observer = new ResizeObserver(applySize)
-  if (host.value) observer.observe(host.value)
   window.addEventListener('keydown', onKeyDown)
 
+  // 画布尺寸与绘制由 `usePdfViewport` 自己的 onMounted 接管（它先注册，先跑）
   await refreshContext()
-  try {
-    unlistenCode = await listen<{ code?: string; slot?: string }>('carre:pdf-code', (event) => {
-      void applyCode(event.payload?.code ?? '', event.payload?.slot)
-    })
-  } catch {
-    /* 事件不可用就只靠窗口标题里的编号 */
-  }
-
   // 上次打开过哪份 PDF 就接着用（旧版也是这个行为，进来就能框）
   try {
     const last = await pdfLast()
@@ -697,17 +475,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  observer?.disconnect()
-  observer = null
-  if (drawHandle !== null) {
-    cancelAnimationFrame(drawHandle)
-    drawHandle = null
-  }
-  unlistenCode?.()
-  unlistenCode = null
   window.removeEventListener('keydown', onKeyDown)
   dispose()
-  ctx2d = null
 })
 </script>
 
@@ -756,7 +525,7 @@ onBeforeUnmount(() => {
         :attaching="attaching"
         @select-slot="selectSlot"
         @remove="removeRect"
-        @attach="attachRects"
+        @attach="attach"
         @undo="undoRect"
         @clear="clearRects"
       />
