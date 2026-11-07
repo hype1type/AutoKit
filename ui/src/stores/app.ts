@@ -17,6 +17,7 @@ import { setRegexSearch } from '../ui/query'
 import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
 import { findTool, setPageTools } from '../views/registry'
+import { askLeave } from '../ui/leaveGuard'
 
 /** 这个 id 在这版里有没有对应的工具页。 */
 function resolveTool(id: string): boolean {
@@ -113,16 +114,33 @@ export const useAppStore = defineStore('app', {
       document.documentElement.dataset.theme = dark ? 'dark' : ''
       document.documentElement.classList.toggle('dark', dark)
     },
-    setTool(id: string) {
+    /**
+     * 真正切过去（不做任何询问）。只给下面两个入口用。
+     */
+    goTool(id: string) {
       if (this.activeTool === id) return
       this.activeTool = id
       // 记到 core 里（下次启动回到这一页）；失败不影响使用
       void saveUi({ activeTool: id }).catch(() => undefined)
     },
-    /** 跨工具跳转：切工具 + 留下意图给目标视图。 */
-    requestNav(intent: NavIntent) {
+    /**
+     * 切工具页。**这是唯一的导航入口**，所以「当前视图还有没保存的改动」在这里问一次
+     * （见 `ui/leaveGuard.ts`）：视图被卸载后草稿就没了，用户点一下侧栏就无声丢改动。
+     * 返回是否真的切了 —— 调用方一般不用管，但 `requestNav` 需要知道好清掉意图。
+     */
+    async setTool(id: string): Promise<boolean> {
+      if (this.activeTool === id) return true
+      if (!(await askLeave())) return false
+      this.goTool(id)
+      return true
+    },
+    /** 跨工具跳转：切工具 + 留下意图给目标视图（被拦住时意图不能留着）。 */
+    async requestNav(intent: NavIntent): Promise<boolean> {
+      if (this.activeTool !== intent.tool && !(await askLeave())) return false
+      // 先落意图再切：目标视图的 onMounted 会立刻来取，等 setTool 回来再写就晚了
       this.pendingNav = intent
-      this.setTool(intent.tool)
+      this.goTool(intent.tool)
+      return true
     },
     /** 目标视图取走意图（取不到返回 null）。 */
     consumeNav(tool: string): NavIntent | null {

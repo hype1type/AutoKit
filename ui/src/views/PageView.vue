@@ -41,6 +41,7 @@ import { TITLE_EXCLUDED } from '../ui/blockKinds'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
+import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
@@ -1186,25 +1187,40 @@ watch(
 /** 关窗拦截的解绑函数（组件卸载时要摘，免得挂一串死监听）。 */
 let unlistenClose: (() => void) | null = null
 
+/**
+ * 「要离开了，草稿怎么办」：有改动就先存，存不下再问一句。
+ *
+ * 三个出口共用：切条目、切页、切工具页（`leaveGuard`）、关窗口。
+ * 存失败时**留一条出路**——否则磁盘一出错，窗口就永远关不掉。
+ */
+async function ensureDraftSaved(where: string): Promise<boolean> {
+  if (!dirty.value) return true
+  if (await flushDraft()) return true
+  return confirmAction(`改动没保存成功，仍然${where}？\n（这一条的改动会丢）`, {
+    title: '未保存的改动',
+    danger: true,
+    confirmText: `仍然${where}`
+  })
+}
+
+/**
+ * 导航守卫（切工具页时被调用）。存下来是为了**卸载时只注销自己那一份**：
+ * 新旧视图的卸载/挂载顺序不保证，无参注销可能把刚挂上来的视图的守卫清掉。
+ */
+const leaveGuard = () => ensureDraftSaved('离开')
+
 onMounted(async () => {
   const intent = app.consumeNav(`page:${props.pageName}`)
   await load(intent?.entryId)
+  // 切工具页会卸载这个视图，草稿跟着没 —— 交给统一的导航守卫拦一下
+  setLeaveGuard(leaveGuard)
   // 关窗口时草稿还有改动 → 先存再关。不拦的话「改了一半顺手关掉」就是全丢。
-  // 存失败就真的不关（脏标记还在，用户回到窗口能看见报错并重试）。
   // 拿不到窗口句柄（浏览器里跑前端 / 权限没开）不该连累页面本身，失败就当没这层保护。
   try {
     unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
       if (!dirty.value) return
       event.preventDefault()
-      // 存成功就照常关；存失败要留一条出路，否则磁盘出错时窗口就关不掉了
-      if (!(await flushDraft())) {
-        const leave = await confirmAction('改动没保存成功，仍然关闭窗口？\n（这一条的改动会丢）', {
-          title: '未保存的改动',
-          danger: true,
-          confirmText: '仍然关闭'
-        })
-        if (!leave) return
-      }
+      if (!(await ensureDraftSaved('关闭窗口'))) return
       await getCurrentWindow().close()
     })
   } catch {
@@ -1213,6 +1229,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  clearLeaveGuard(leaveGuard)
   unlistenClose?.()
   unlistenClose = null
 })

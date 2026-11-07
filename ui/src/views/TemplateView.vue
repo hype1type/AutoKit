@@ -12,7 +12,7 @@
  * - 删块不删数据，只是不再出现在录入表单上；
  * - 「随工具页锁定」的模板只读（这一页录什么已经定死，改了历史条目就对不上表单）。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Delete, DocumentAdd, Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
@@ -36,6 +36,7 @@ import { scriptList } from '../api/uiExtra'
 import { catiaMacroList } from '../api/catia'
 import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useHotkeys } from '../ui/hotkeys'
 
 /** 纯 JSON 克隆：`structuredClone` 不能克隆 Vue 的响应式代理（会抛 DataCloneError）。 */
@@ -88,7 +89,27 @@ async function loadList(keep?: string) {
   }
 }
 
+/**
+ * 这份草稿现在能不能丢（切模板 / 离开这一页时问一句）。
+ *
+ * 模板编辑没有「自动保存」，改动只活在这份内存草稿里：换掉它就真没了。
+ * 没有改动直接放行；有改动弹确认，用户点取消就留在原地。
+ */
+async function canDiscard(where: string): Promise<boolean> {
+  if (!dirty.value) return true
+  return confirmAction(`模板「${draft.value?.名称 ?? ''}」有改动没保存，${where}会丢掉这些改动。`, {
+    title: '未保存的改动',
+    danger: true,
+    confirmText: '丢掉改动'
+  })
+}
+
+/** 导航守卫；存下来是为了卸载时只注销自己那一份（见 `ui/leaveGuard.ts`）。 */
+const leaveGuard = () => canDiscard('离开')
+
 async function open(name: string) {
+  // 切模板会整份换掉草稿：有改动先问一句，别让用户点一下就无声丢掉
+  if (!(await canDiscard('切换模板'))) return
   selected.value = name
   try {
     const template = await getTemplate(name)
@@ -621,6 +642,8 @@ const columnRows = computed(() =>
 useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void save() }])
 
 onMounted(async () => {
+  // 切工具页会卸载这个视图，没保存的草稿跟着没 —— 交给统一的导航守卫拦一下
+  setLeaveGuard(leaveGuard)
   await reloadScripts()
   macros.value = await catiaMacroList().catch(() => [])
   kinds.value = await blockKinds().catch(() => [
@@ -636,6 +659,8 @@ onMounted(async () => {
   ])
   await loadList()
 })
+
+onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 </script>
 
 <template>

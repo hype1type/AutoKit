@@ -183,6 +183,11 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 - 存失败时**不继续**后续动作：不切条目、不切页、不关窗。脏标记还在，用户能看见报错重试。
 - 新增"换草稿"入口时，别忘了 `await` 这一步——`selectEntry` 是 async 的，
   `void selectEntry(...)` 只允许出现在纯事件回调里。
+- **跨视图**（切工具页）由 `ui/leaveGuard.ts` 统一兜：视图在 `onMounted` 里
+  `setLeaveGuard(fn)`、`onBeforeUnmount` 里 `clearLeaveGuard(fn)`（要传 `fn`，
+  否则新旧视图挂载顺序一变就会清掉别人的守卫）。导航只有一个入口 `app.setTool`，
+  它 `await askLeave()` 之后才真的切。**不要在视图里自己写路由拦截**，
+  也不要新开第二个导航入口——那会让守卫失效。
 
 ---
 
