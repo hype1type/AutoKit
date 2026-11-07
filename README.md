@@ -119,9 +119,10 @@ cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
 
-前端单测在 `ui/tests/`（vitest + jsdom），测两类东西：**纯逻辑**（侧栏分组、草稿守卫、
-blob URL 回收、快捷键分发、搜索词解析、目录筛选与型号拼装）和**拆分后组件的接线**
-（模板编辑器两个区块、数据页表格、目录页三块面板 —— 只验 props / 事件，不测业务规则）。
+前端单测在 `ui/tests/`（vitest + jsdom，28 个文件 344 条），测两类东西：**纯逻辑**
+（侧栏分组、草稿守卫、blob URL 回收、快捷键分发、搜索词解析、目录筛选与型号拼装、
+多选集合运算、右键菜单摆位、表格显示参数）和**拆分后组件的接线**（模板编辑器两个区块、
+数据页左栏与表格、目录页三块面板、图片区两栏与裁剪条 —— 只验 props / 事件，不测业务规则）。
 其中两条是跨语言的护栏 —— 块类型名直接与
 `crates/carre-core/src/block.rs` 的 `BLOCK_KINDS` 比对，搜索语法与后端共用
 `testdata/query_cases.json`，改一侧漏了另一侧会当场变红。

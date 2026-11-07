@@ -13,29 +13,30 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
-  entryWidths,
   duplicateEntry,
   getPage,
   moveEntry,
   newEntry,
   removeEntry,
   saveEntry,
-  type ColumnDef,
   type Entry,
-  type PagePayload,
-  type TableRow
+  type PagePayload
 } from '../api/pages'
 
-import { TITLE_EXCLUDED } from '../ui/blockKinds'
 import { useEntryDrag } from '../composables/useEntryDrag'
+import { useEntrySelection } from '../composables/useEntrySelection'
+import { useTableLayout } from '../composables/useTableLayout'
+import { useTitleBlock } from '../composables/useTitleBlock'
 import { usePageIo } from '../composables/usePageIo'
 import { useEntryGroups } from '../composables/useEntryGroups'
-import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
+import { placeMenu } from '../ui/contextMenu'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import EntryForm from '../components/pages/EntryForm.vue'
+import EntryList from '../components/pages/EntryList.vue'
+import EntryMenu from '../components/pages/EntryMenu.vue'
 import EntryTable from '../components/pages/EntryTable.vue'
 
 const props = defineProps<{ pageName: string }>()
@@ -80,44 +81,23 @@ const {
 // ---------------------------------------------------------------------------
 // 多选删除
 // ---------------------------------------------------------------------------
-const multiMode = ref(false)
-const selected = ref(new Set<string>())
-
-function toggleMulti() {
-  multiMode.value = !multiMode.value
-  if (!multiMode.value) selected.value = new Set()
-}
-
-function togglePick(entry: Entry, on: boolean) {
-  const next = new Set(selected.value)
-  if (on) next.add(entry.id)
-  else next.delete(entry.id)
-  selected.value = next
-}
-
-function toggleAll(on: boolean) {
-  selected.value = on ? new Set(entries.value.map((entry) => entry.id)) : new Set()
-}
-
-/** 点条目：多选模式下是勾选（Shift 连选），平时是打开。 */
-function onEntryClick(entry: Entry, event: MouseEvent) {
-  if (!multiMode.value) {
-    if (!clickSuppressed()) void selectEntry(entry.id)
-    return
-  }
-  if (event.shiftKey && activeId.value) {
-    const ids = entries.value.map((item) => item.id)
-    const from = ids.indexOf(activeId.value)
-    const to = ids.indexOf(entry.id)
-    if (from >= 0 && to >= 0) {
-      const next = new Set(selected.value)
-      for (let i = Math.min(from, to); i <= Math.max(from, to); i += 1) next.add(ids[i])
-      selected.value = next
-      return
-    }
-  }
-  togglePick(entry, !selected.value.has(entry.id))
-}
+// 多选的状态与点击语义在 `composables/useEntrySelection`：勾一条、全选、Shift 连选
+// 都是集合运算，写在视图里只能靠手点验证；这里只剩「删」。
+const {
+  multiMode,
+  selected,
+  allOn,
+  toggleMulti,
+  togglePick,
+  toggleAll,
+  onEntryClick,
+  reset: resetSelection
+} = useEntrySelection({
+  entries: () => entries.value,
+  activeId: () => activeId.value,
+  suppressed: () => clickSuppressed(),
+  open: (id) => void selectEntry(id)
+})
 
 async function deleteSelected() {
   const ids = [...selected.value]
@@ -132,8 +112,7 @@ async function deleteSelected() {
     for (const id of ids) {
       payload.value = await removeEntry(props.pageName, id)
     }
-    selected.value = new Set()
-    multiMode.value = false
+    resetSelection()
     activeId.value = payload.value?.page.条目[0]?.id ?? ''
     await selectEntry(activeId.value)
     toastOk(`已删除 ${ids.length} 条（在回收站里）`)
@@ -153,6 +132,16 @@ async function moveToGroup(entry: Entry, name: string) {
   await assignEntry(entry.id, name)
   if (name) collapsedGroups.value[name] = false
   app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
+}
+
+/**
+ * 折叠 / 展开一个组。
+ *
+ * 归进组之后会自动展开（见 `moveToGroup`）：组是收起来的话，拖完屏幕上什么都没变，
+ * 用户会以为拖拽没生效。
+ */
+function toggleCollapse(name: string) {
+  collapsedGroups.value[name] = !collapsedGroups.value[name]
 }
 
 // ---------------------------------------------------------------------------
@@ -189,128 +178,50 @@ const { dragId, dragOverId, dragAfter, dragOverGroup, startDrag, clickSuppressed
     onReorder: (id, targetId, after) => reorderTo(id, targetId, after)
   })
 
-/**
- * 条目标题来自哪个块（**整页统一**，必填）。
- *
- * 存 `ui_extra.json` 的 `titleBlock:<页名>`：core 的 Template / UiState 都没有这个字段，
- * 塞进去会在下次保存时被丢掉。没配过就默认第一个「文字类」块，保证总有一个来源。
- */
-const titleBlock = ref('')
-const titleKey = computed(() => `titleBlock:${props.pageName}`)
-/** 能当标题来源的块（图片 / 复制 / 脚本 / CATIA宏这类不算）。 */
-const titleCandidates = computed(() =>
-  (payload.value?.blocks ?? []).filter((block) => !TITLE_EXCLUDED.includes(block.类型))
+// ---------------------------------------------------------------------------
+// 条目标题来源（整页统一）
+// ---------------------------------------------------------------------------
+// 读 `ui_extra.json` 的 `titleBlock:<页名>`，没配过就默认第一个文字类块。
+// 块清单要等 `payload` 到手才有，所以传 getter。
+const { titleBlock, titleCandidates, loadTitleBlock, pickTitleBlock, titleFrom } = useTitleBlock(
+  () => props.pageName,
+  () => payload.value?.blocks ?? []
 )
 
-async function loadTitleBlock() {
-  const candidates = titleCandidates.value
-  try {
-    const saved = await uiExtraGet<string>(titleKey.value)
-    if (saved && candidates.some((block) => block.键 === saved)) {
-      titleBlock.value = saved
-      return
-    }
-  } catch {
-    /* 读不到就走默认 */
-  }
-  const fallback = candidates[0]?.键 ?? ''
-  titleBlock.value = fallback
-  if (fallback) void uiExtraSet(titleKey.value, fallback)
-}
-
-async function pickTitleBlock(key: string) {
-  titleBlock.value = key
-  try {
-    await uiExtraSet(titleKey.value, key)
-    app.setStatus(`条目标题改为取自「${key}」`, 'ok')
-  } catch (err) {
-    toastError(err, '保存标题来源失败')
-  }
-}
-
-/** 按「标题来源块」算这一条的标题；块里没内容返回空串。 */
-function titleFrom(entry: Entry): string {
-  const key = titleBlock.value
-  if (!key) return ''
-  const value = entry.块?.[key]
-  if (value == null) return ''
-  if (Array.isArray(value)) return value.map((item) => String(item)).join(' ').trim()
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    return String(record.零件编号 ?? record.文件名 ?? '').trim()
-  }
-  return String(value).trim()
-}
 /** 条目视图：查看（只读）/ 编辑。 */
 const mode = ref<'view' | 'edit'>('view')
 
 const page = computed(() => payload.value?.page ?? null)
 const entries = computed(() => page.value?.条目 ?? [])
 
-const columns = computed<ColumnDef[]>(() => {
-  if (!draft.value || !payload.value) return []
-  // 编辑态 + 模板开了「列不固定」：用**草稿里这一条自己的列**。
-  // 否则刚加的列要等保存后才出现，看着像「加了没反应」。
-  if (mode.value === 'edit' && tableDef.value?.列不固定 && draft.value.表列?.length) {
-    return draft.value.表列
-  }
-  return payload.value.columns[draft.value.id] ?? []
+// ---------------------------------------------------------------------------
+// 表格显示参数
+// ---------------------------------------------------------------------------
+// 列 / 行 / 列宽 / 对齐 / 合并相同都是「草稿 + 模板」的映射，在
+// `composables/useTableLayout`。这里只把草稿、模板和脏标记递进去。
+const {
+  columns,
+  rows,
+  widths,
+  refreshDraftWidths,
+  tableKeyColumn,
+  colWidth,
+  rowHeight,
+  tableAlign,
+  showBorders,
+  autoWidth,
+  mergeSame,
+  toggleMerge,
+  toggleAutoWidth,
+  openColumns,
+  canTable
+} = useTableLayout({
+  pageName: () => props.pageName,
+  payload: () => payload.value,
+  draft: () => draft.value,
+  mode: () => mode.value,
+  markDirty
 })
-
-const rows = computed<TableRow[]>(() => draft.value?.表?.行 ?? [])
-
-/**
- * 编辑态当场重算的列宽。
- *
- * payload.widths 是按**已保存**的条目算的；编辑态刚拨「列宽自适应」还没保存时，
- * 那份不会变，看着就像开关没反应。所以切开关 / 进编辑态时用 entry_widths 重算一份。
- */
-const draftWidths = ref<number[] | null>(null)
-
-const widths = computed<number[]>(() => {
-  if (!draft.value) return []
-  if (mode.value === 'edit' && draftWidths.value) return draftWidths.value
-  return payload.value?.widths[draft.value.id] ?? []
-})
-
-/** 按当前草稿重算列宽（切「列宽自适应」、进编辑态时调）。 */
-async function refreshDraftWidths() {
-  if (!draft.value || mode.value !== 'edit') {
-    draftWidths.value = null
-    return
-  }
-  try {
-    draftWidths.value = await entryWidths(props.pageName, draft.value)
-  } catch {
-    draftWidths.value = null
-  }
-}
-
-const tableKeyColumn = computed(
-  () => draft.value?.行键列 || payload.value?.template?.表?.行键列 || ''
-)
-const tableDef = computed(() => payload.value?.template?.表 ?? null)
-const colWidth = computed(() => draft.value?.表列宽 || tableDef.value?.统一列宽 || 0)
-const rowHeight = computed(() => draft.value?.表行高 || tableDef.value?.行高 || 0)
-const tableAlign = computed(() => draft.value?.表对齐 || tableDef.value?.内容对齐 || '居左')
-const showBorders = computed(() => tableDef.value?.显示表格线 !== false)
-const autoWidth = computed(() => draft.value?.表自适应列宽 === true)
-/**
- * 相同文本的相邻单元格合并显示。
- *
- * 存哪：core 的 Entry.table 是个自由 JSON（core 只读其中的 行），所以把
- * 合并相同 记在这份数据里 —— 跟着条目一起导出 / 导入，换台机器也还在。
- */
-const mergeSame = computed(() => draft.value?.表?.合并相同 !== false)
-
-function toggleMerge(value: boolean) {
-  if (!draft.value) return
-  if (!draft.value.表) draft.value.表 = { 行: [] }
-  draft.value.表.合并相同 = value
-  markDirty()
-}
-const openColumns = computed(() => tableDef.value?.列不固定 === true)
-const canTable = computed(() => columns.value.length > 0)
 
 async function load(intentEntryId?: string) {
   // 切页/刷新前先把上一页没保存的草稿存掉。这里 `props.pageName` 可能已经是新页了，
@@ -390,14 +301,6 @@ function cancelEdit() {
 async function saveAndView() {
   await commit()
   if (!dirty.value) mode.value = 'view'
-}
-
-/** 表格「列宽自适应」是**这一条**的显示偏好（core 存在条目上，不在模板里）。 */
-function toggleAutoWidth(value: boolean) {
-  if (!draft.value) return
-  draft.value.表自适应列宽 = value
-  markDirty()
-  void refreshDraftWidths()
 }
 
 /**
@@ -597,16 +500,14 @@ async function removePage() {
 const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
-  // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉，
-  // 这里估算一个菜单高度（8 项 ≈ 300px），放不下就往上翻
-  const height = 300
-  const width = 200
-  const x = Math.min(event.clientX, window.innerWidth - width - 8)
-  const y =
-    event.clientY + height > window.innerHeight
-      ? Math.max(8, event.clientY - height)
-      : event.clientY
-  menu.value = { entry, x, y }
+  // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉。
+  // 估一个尺寸（8 项 ≈ 300px），放不下就翻到指针上方 —— 算法在 `ui/contextMenu`。
+  const at = placeMenu(
+    { x: event.clientX, y: event.clientY },
+    { width: 200, height: 300 },
+    { width: window.innerWidth, height: window.innerHeight }
+  )
+  menu.value = { entry, x: at.x, y: at.y }
 }
 
 function closeMenu() {
@@ -769,98 +670,33 @@ onBeforeUnmount(() => {
     <el-skeleton v-if="loading" :rows="4" animated class="pad" />
     <el-empty v-else-if="!payload" description="读不出这一页" />
     <div v-else class="body">
-      <aside class="entry-list" @click="closeMenu">
-        <div class="list-head">
-          <span>条目 {{ entries.length }}</span>
-          <span class="fill" />
-          <el-button size="small" type="primary" plain @click="addGroup">分组</el-button>
-          <el-button size="small" :type="multiMode ? 'danger' : 'default'" plain @click="toggleMulti">
-            {{ multiMode ? '退出多选' : '多选' }}
-          </el-button>
-          <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
-        </div>
-        <!-- 多选条：全选 / 已选数 / 删除 -->
-        <div v-if="multiMode" class="multi-bar">
-          <el-checkbox
-            :model-value="selected.size === entries.length && entries.length > 0"
-            size="small"
-            @change="toggleAll(Boolean($event))"
-          >
-            全选
-          </el-checkbox>
-          <span class="hint">已选 {{ selected.size }}</span>
-          <span class="fill" />
-          <el-button size="small" type="danger" :disabled="selected.size === 0" @click="deleteSelected">
-            删除所选
-          </el-button>
-        </div>
-        <div class="list scroll">
-          <!-- 手动分组：组标题可折叠；条目拖到组上就归进去 -->
-          <template v-for="bucket in groupedEntries" :key="bucket.name || '__none'">
-            <!-- 组标题：像文件树的目录行 —— 平铺、无圆角、左侧竖条标记。
-                 拖着条目压到这里就归进这个组（落点由 startDrag 的指针逻辑判定，
-                 这里只负责高亮，不要再加 HTML5 的 @drop，那套在 WebView2 里不触发）。 -->
-            <div
-              v-if="bucket.name || bucket.entries.length > 0"
-              class="group-head"
-              :class="{ none: !bucket.name, 'drop-target': dragOverGroup === bucket.name }"
-              :data-group="bucket.name"
-            >
-              <span
-                class="caret"
-                :class="{ open: !collapsedGroups[bucket.name] }"
-                @click.stop="collapsedGroups[bucket.name] = !collapsedGroups[bucket.name]"
-              />
-              <span class="group-name">{{ bucket.name || '未分组' }}</span>
-              <span class="count">{{ bucket.entries.length }}</span>
-              <span class="fill" />
-              <template v-if="bucket.name">
-                <button class="ghost" title="重命名组" @click.stop="renameGroup(bucket.name)">
-                  重命名
-                </button>
-                <button class="ghost danger" title="删除组（条目回到未分组）" @click.stop="removeGroup(bucket.name)">
-                  删除
-                </button>
-              </template>
-            </div>
-            <template v-if="!bucket.name || !collapsedGroups[bucket.name]">
-              <div
-                v-for="entry in bucket.entries"
-                :key="entry.id"
-                class="entry"
-                :class="{ grouped: !!bucket.name,
-                  active: entry.id === activeId,
-                  selected: selected.has(entry.id),
-                  dragging: dragId === entry.id,
-                  'drop-before': dragOverId === entry.id && dragAfter === false,
-                  'drop-after': dragOverId === entry.id && dragAfter === true
-                }"
-                :data-id="entry.id"
-                draggable="false"
-                @pointerdown="startDrag(entry, $event)"
-                @click="onEntryClick(entry, $event)"
-                @contextmenu.prevent="onEntryContext(entry, $event)"
-              >
-                <el-checkbox
-                  v-if="multiMode"
-                  :model-value="selected.has(entry.id)"
-                  size="small"
-                  class="pick"
-                  @click.stop
-                  @change="togglePick(entry, Boolean($event))"
-                />
-                <span class="title">{{ entry.标题 || '（无标题）' }}</span>
-                <span class="time hint">{{ entry.更新时间 }}</span>
-              </div>
-            </template>
-          </template>
-          <el-empty
-            v-if="entries.length === 0"
-            :description="payload.template ? '还没有条目，点「新建条目」开始' : '先给它指定一个模板'"
-            :image-size="56"
-          />
-        </div>
-      </aside>
+      <EntryList
+        :entries="entries"
+        :groups="groupedEntries"
+        :active-id="activeId"
+        :dirty="dirty"
+        :multi-mode="multiMode"
+        :selected="selected"
+        :all-picked="allOn"
+        :collapsed="collapsedGroups"
+        :drag-id="dragId"
+        :drag-over-id="dragOverId"
+        :drag-after="dragAfter"
+        :drag-over-group="dragOverGroup"
+        :has-template="Boolean(payload.template)"
+        @add-group="addGroup"
+        @toggle-multi="toggleMulti"
+        @toggle-all="toggleAll"
+        @delete-selected="deleteSelected"
+        @toggle-pick="togglePick"
+        @toggle-collapse="toggleCollapse"
+        @rename-group="renameGroup"
+        @remove-group="removeGroup"
+        @open="onEntryClick"
+        @context="onEntryContext"
+        @drag-start="startDrag"
+        @click-blank="closeMenu"
+      />
 
       <section v-if="draft" class="editor">
         <div class="editor-head">
@@ -952,31 +788,13 @@ onBeforeUnmount(() => {
       </section>
       <el-empty v-else description="左边挑一条条目" class="center" />
 
-      <teleport to="body">
-        <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
-        <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
-          <li @click="menuAct('view')">查看</li>
-          <li @click="menuAct('edit')">编辑</li>
-          <li @click="menuAct('duplicate')">复制副本</li>
-          <li class="sep" />
-          <li @click="menuAct('move-tip')" class="hint-item">拖动条目可调整顺序</li>
-          <li class="sep" />
-          <li @click="menuAct('export')">导出这一条…</li>
-          <li class="sep group">加入分组</li>
-          <li v-if="entryGroups.length === 0" class="hint-item">
-            还没有组 —— 点侧栏「分组」先建一个
-          </li>
-          <li v-for="name in entryGroups" :key="name" @click="menuAct(`group:${name}`)">
-            归入「{{ name }}」
-          </li>
-          <li v-if="menu?.entry && entryAssign[menu.entry.id]" @click="menuAct('group:')">
-            移出分组
-          </li>
-          <li class="sep" />
-          <li class="danger" @click="menuAct('delete')">删除…</li>
-        </ul>
-
-      </teleport>
+      <EntryMenu
+        :menu="menu"
+        :groups="entryGroups"
+        :assign="entryAssign"
+        @act="menuAct"
+        @close="closeMenu"
+      />
 
     </div>
   </div>
@@ -991,69 +809,6 @@ onBeforeUnmount(() => {
   flex: 1;
   display: flex;
   min-height: 0;
-}
-
-.entry-list {
-  width: 215px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  min-height: 0;
-}
-
-.list-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  font-size: 11px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px;
-}
-
-.entry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  width: 100%;
-  padding: 5px 8px;
-  margin-bottom: 2px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: default;
-}
-
-.entry:hover {
-  background: var(--row-hover);
-}
-
-.entry.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.entry .title {
-  font-size: 12px;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.entry .time {
-  font-size: 10px;
 }
 
 .editor {
@@ -1106,42 +861,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--muted);
-  border-top: 1px dashed var(--border);
-  cursor: default;
-}
-
-.group-head .caret {
-  cursor: pointer;
-  width: 12px;
-}
-
-.group-head .group-name {
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.group-head .fill {
-  flex: 1;
-}
-
-/* 拖着条目压在这个组标题上：整条高亮，表示「松手就归进来」 */
-.group-head.drop-target {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  border-radius: 3px;
-}
-
 .title-source {
   display: inline-flex;
   align-items: center;
@@ -1152,234 +871,7 @@ onBeforeUnmount(() => {
   width: 150px;
 }
 
-.ctx-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-}
-
-.ctx {
-  position: fixed;
-  z-index: 4001;
-  margin: 0;
-  padding: 4px;
-  min-width: 168px;
-  list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12.5px;
-}
-
-.ctx li {
-  padding: 6px 10px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.ctx li.hint-item {
-  font-size: 11px;
-  color: var(--hint-text);
-  cursor: default;
-}
-
-.ctx li.hint-item:hover {
-  background: transparent;
-}
-
-.ctx li.group {
-  padding: 4px 10px 2px;
-  font-size: 10px;
-  color: var(--hint-text);
-  letter-spacing: 0.08em;
-  cursor: default;
-}
-
-.ctx li.group:hover {
-  background: transparent;
-}
-
-.ctx li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 3px 6px;
-  background: var(--border);
-  cursor: default;
-}
-
-.ctx li.danger {
-  color: var(--danger);
-}
-
-.ctx li.danger:hover {
-  background: var(--card-bg-duplicate);
-}
-
 .fill {
   flex: 1;
-}
-</style>
-
-<style scoped>
-/* 多选操作条 */
-.multi-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: color-mix(in srgb, var(--danger, #d93b30) 8%, transparent);
-  border-bottom: 1px solid var(--border);
-}
-
-/* 多选时条目行前面的勾选框 */
-.entry .pick {
-  flex: none;
-  margin-right: 2px;
-}
-
-.entry.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-/* 拖动中的行 / 落点指示线 */
-.entry.dragging {
-  opacity: 0.45;
-}
-
-.entry.drop-before {
-  box-shadow: inset 0 2px 0 0 var(--accent);
-}
-
-.entry.drop-after {
-  box-shadow: inset 0 -2px 0 0 var(--accent);
-}
-</style>
-
-<style scoped>
-/* 分组标题：参考文件树（VS Code 资源管理器 / Windows 资源管理器）—— 平铺、无圆角、
-   左侧一条主色竖条标记组，hover 整行变色，操作用小号纯文字按钮、平时隐藏。
-   组内条目缩进 10px，层级一眼能看出来。 */
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 5px 8px 5px 6px;
-  border: none;
-  border-radius: 0;
-  border-top: 1px solid var(--border);
-  border-left: 2px solid transparent;
-  background: transparent;
-  cursor: default;
-  user-select: none;
-  transition: background-color 0.1s linear, border-color 0.1s linear;
-}
-
-.group-head:hover {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-left-color: var(--accent);
-}
-
-/* 未分组：更淡，一条虚线分隔，视觉上退到后面 */
-.group-head.none {
-  border-top: 1px dashed var(--border);
-  color: var(--hint-text);
-}
-
-.group-head.none .group-name {
-  color: var(--hint-text);
-  font-weight: 500;
-}
-
-/* 折叠箭头：CSS 三角，展开时转 90° */
-.group-head .caret {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--muted);
-  transition: transform 0.12s linear;
-}
-
-.group-head .caret::before {
-  content: '';
-  width: 0;
-  height: 0;
-  border-left: 4px solid currentColor;
-  border-top: 3.5px solid transparent;
-  border-bottom: 3.5px solid transparent;
-}
-
-.group-head .caret.open {
-  transform: rotate(90deg);
-}
-
-.group-head .group-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  letter-spacing: 0.02em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 条目数：灰括号样式（跟文件树的「(12)」一样） */
-.group-head .count {
-  font-size: 11px;
-  color: var(--hint-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.group-head .count::before {
-  content: '(';
-}
-
-.group-head .count::after {
-  content: ')';
-}
-
-.group-head .fill {
-  flex: 1;
-}
-
-/* 组操作：小号纯文字，平时隐藏 */
-.group-head .ghost {
-  flex: none;
-  border: none;
-  background: transparent;
-  padding: 0 4px;
-  font-size: 11px;
-  color: var(--muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.1s linear, color 0.1s linear;
-}
-
-.group-head:hover .ghost {
-  opacity: 1;
-}
-
-.group-head .ghost:hover {
-  color: var(--accent);
-}
-
-.group-head .ghost.danger:hover {
-  color: var(--danger, #d93b30);
-}
-
-/* 组内条目缩进，体现层级 */
-.entry.grouped {
-  padding-left: 20px;
 }
 </style>

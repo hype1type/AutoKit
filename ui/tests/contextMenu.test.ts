@@ -1,0 +1,39 @@
+/**
+ * 右键菜单的摆位（纯函数）。
+ *
+ * 这段以前有两份实现，而且都不完整：数据页只管底边、目录页连底边都不管。
+ * 用例里最要紧的是「窗口比菜单还矮」这种极端情况 —— 那时怎么摆都会溢出，
+ * 但要保证**菜单头**（第一项）看得见，不能算出个负数把它推到屏幕外。
+ */
+import { describe, expect, it } from 'vitest'
+
+import { placeMenu } from '../src/ui/contextMenu'
+
+const SIZE = { width: 200, height: 300 }
+const VIEW = { width: 1200, height: 800 }
+
+describe('placeMenu', () => {
+  it('放得下就贴着指针', () => {
+    expect(placeMenu({ x: 100, y: 100 }, SIZE, VIEW)).toEqual({ x: 100, y: 100 })
+  })
+
+  it('底下放不下 → 翻到指针上方', () => {
+    const at = placeMenu({ x: 100, y: 760 }, SIZE, VIEW)
+    expect(at.y).toBe(460)
+    expect(at.x).toBe(100)
+  })
+
+  it('右边放不下 → 往左收，但不越过左边缘', () => {
+    expect(placeMenu({ x: 1150, y: 100 }, SIZE, VIEW).x).toBe(992)
+    expect(placeMenu({ x: 0, y: 100 }, SIZE, VIEW).x).toBe(8)
+  })
+
+  it('窗口比菜单还矮：贴边，至少让第一项露出来', () => {
+    const at = placeMenu({ x: 100, y: 200 }, SIZE, { width: 1200, height: 240 })
+    expect(at.y).toBe(8)
+  })
+
+  it('左上角点右键也留 8px 边距', () => {
+    expect(placeMenu({ x: 0, y: 0 }, SIZE, VIEW)).toEqual({ x: 8, y: 0 })
+  })
+})

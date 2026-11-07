@@ -83,19 +83,36 @@
 
 ### 1.2.2 数据页：表格与导入导出搬出去，`draft` 仍在视图里
 
-`PageView.vue` 原本 2040 行，分两刀拆（还没拆完，见 §1.2 的上限）：
+`PageView.vue` 原本 2040 行，分三刀拆到 877 行：
 
 | 文件 | 管什么 |
 |---|---|
-| `views/PageView.vue` | 条目清单、查看/编辑两态、草稿的读入与落盘 —— **`draft` 的唯一持有者** |
-| `composables/useEntryDrag.ts` | 侧栏拖动的全部指针判定（阈值、组标题优先、落点前后、吞 click） |
+| `views/PageView.vue` | 查看/编辑两态、草稿的读入与落盘、右键菜单动作 —— **`draft` 的唯一持有者** |
+| `components/pages/EntryList.vue` | 左栏：分组标题、折叠、多选条、拖动高亮（只画 + emit） |
+| `components/pages/EntryMenu.vue` | 条目右键菜单（teleport 到 body） |
 | `components/pages/EntryTable.vue` | 表格：行 / 列的增删改、右键菜单、列定义弹窗、复制框选、CSV 导入 |
+| `composables/useEntryDrag.ts` | 侧栏拖动的全部指针判定（阈值、组标题优先、落点前后、吞 click） |
+| `composables/useEntrySelection.ts` | 多选模式、勾了哪些、Shift 连选、点一下是打开还是勾 |
+| `composables/useTableLayout.ts` | 表格显示参数：列 / 行 / 列宽 / 行高 / 对齐 / 合并相同 |
+| `composables/useTitleBlock.ts` | 条目标题取自哪个块（整页统一，存 `ui_extra.json`） |
 | `composables/usePageIo.ts` | 导出 / 导入 / 删整页（弹框 → command → 提示） |
+| `ui/entrySelect.ts` | 多选的集合运算（纯函数） |
+| `ui/entryTitle.ts` | 块值 → 标题那一行字（纯函数，三种值形态） |
+| `ui/contextMenu.ts` | 右键菜单摆位（贴边翻面） |
 | `ui/csvImport.ts` | CSV → 行的对齐规则（认表头、按需加列、对不上留空） |
 
 `EntryTable` 是**就地改草稿**（`draft.表.行` / `draft.表列`），不像模板编辑器那样
 emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一份副本，保存时必然漏。
 它只 emit 两件事：`dirty`（父组件标脏）和 `widths-changed`（列变了要重算列宽）。
+
+`EntryList` 反过来，**什么都不改**：勾选、建组、拖动落点全 emit 回视图，因为那些
+动作要么要动草稿（切条目之前先 flush），要么要写 `ui_extra`。`useEntryDrag` 的落点
+判定靠 DOM 约定找元素，所以 `.entry[data-id]`、`.group-head[data-group]` 这两个
+属性和 `drop-target` / `drop-before` / `drop-after` 三个 class **不能改名**。
+
+拆 `useTableLayout` 时记一条：**编辑态看草稿，查看态看 `payload`**。
+`payload.widths` 是按已保存的条目算的，刚拨「列宽自适应」还没保存时那份不会变，
+界面上就像开关没反应 —— 编辑态要用 `entry_widths` 当场重算（`refreshDraftWidths`）。
 
 ### 1.2.3 PDF 取图窗口：坐标换算是纯函数，绘图和 DOM 分家
 
