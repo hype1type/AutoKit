@@ -66,7 +66,15 @@
 | `.entry`（条目行，带 `data-id`） | 排序；若目标条目属于别的组，先跟着换组 |
 
 `dragOverGroup` 用 `null` 表示"没压在组标题上"，**不能**用空串——空串是"未分组"这个真实组名。
-另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项不会自己消失，属已知问题。
+另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项由
+`saveGroups` 里的 `pruneAssign` 顺手剔掉（`entries()` 为空时跳过，否则会清空整页分组）。
+
+### 1.4 blob URL 与图片预览
+
+后端给的是字节，`<img>` 要先 `URL.createObjectURL` 包一层，而这些 URL **不会自己回收**。
+统一用 `ui/src/ui/blobUrl.ts` 的 `makeBlobUrl` / `releaseBlobUrl` / `releaseBlobUrls`，
+并且**在换掉它和 `onBeforeUnmount` 时都还回去**（历史问题：四处建了都不还，
+来回翻条目时几十张原图一直躺在内存里）。
 
 ---
 
