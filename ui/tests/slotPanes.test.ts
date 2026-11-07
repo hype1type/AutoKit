@@ -11,7 +11,7 @@ import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SlotInfo } from '../src/api/image'
-import type { CropMark } from '../src/components/ImageCanvas.vue'
+import type { CropMark } from '../src/ui/imageDraw'
 
 const mocks = vi.hoisted(() => ({
   rotateBy: vi.fn(),

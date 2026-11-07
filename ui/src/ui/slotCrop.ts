@@ -10,7 +10,7 @@
  *  - 合并成图时按**槽位**分组（不是按组）：同一个槽位的几组本来就该拼成一张；
  *  - 组内按画框顺序、组与组之间按组号顺序（旧版就是这两级）。
  */
-import type { CropMark } from '../components/ImageCanvas.vue'
+import type { CropMark } from './imageDraw'
 
 /** 三个槽位的固定顺序（左栏是第一个）。 */
 export const SLOT_NAMES = ['标准件', '技术条件', '规格'] as const

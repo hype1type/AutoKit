@@ -12,7 +12,8 @@ import { computed, ref } from 'vue'
 import { CopyDocument, Picture, Plus } from '@element-plus/icons-vue'
 
 import type { SlotInfo } from '../../api/image'
-import ImageCanvas, { type CropMark } from '../ImageCanvas.vue'
+import ImageCanvas from '../ImageCanvas.vue'
+import type { CropMark } from '../../ui/imageDraw'
 
 const props = defineProps<{
   slot: SlotInfo | null

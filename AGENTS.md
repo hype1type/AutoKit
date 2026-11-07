@@ -188,6 +188,37 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 2. 进裁剪模式时如果当前栏没图，是**面板**把当前栏挪到有图那栏再 `start(slotName)`；
    `useSlotCrop` 不知道「哪一栏有图」，知道了就要和 `activePane` 同步，多一处状态。
 
+### 1.2.6 图片查看器：坐标换算是纯函数，画法不碰状态
+
+`ImageCanvas.vue` 原本 790 行（组件上限 600），而且里面混了**三套坐标系**：
+
+| 坐标系 | 谁在用 |
+|---|---|
+| 屏幕（画布 CSS 像素） | 指针事件 |
+| 转正后位图像素 | 裁剪框 —— 交给后端，后端按同一个旋转角裁 |
+| 源图像素（**没转过**的图） | 光标读数、放大镜 |
+
+混一次的表现是「框选整体偏一格」「放大镜看的不是光标下那个点」，只有肉眼能发现。
+所以先把换算抽干净：
+
+| 文件 | 管什么 |
+|---|---|
+| `components/ImageCanvas.vue` | 状态 + 事件：读盘、指针、ResizeObserver、每帧组装 |
+| `components/image/CanvasHud.vue` | 底部那一条（标题 / 比例 / 读数 / 六颗按钮），`#tools` 插槽给父组件加按钮 |
+| `ui/imageView.ts` | 坐标换算纯函数：`fitView` / `clampPan` / `zoomAt` / `screenToSource` / `screenToRotated` / `rotatedToScreen` |
+| `ui/imageDraw.ts` | 画法：底图、十字带、已提交的框、正在拖的选区、放大镜；`CropMark` 类型也在这儿 |
+
+两条约定：
+
+1. **画法只吃 `ctx + ViewFrame + 数据`**，不读组件里的 ref —— 一旦读 ref 就又绑回去了。
+   `CropMark` 从 `ImageCanvas.vue` 挪到 `ui/imageDraw.ts`（原来三处从 .vue 里 import 类型，
+   等于让纯函数依赖组件）。
+2. `draw()` 里的**绘制顺序不能改**：十字带 → 已提交的框 → 正在拖的选区 → 放大镜。
+   裁剪框必须压在十字带上面，否则边界被高亮带盖住就判断不了有没有框到位。
+
+缩放那条性质要记住：**锚点不动**（`t' = p - (p - c) * k`），`imageView` 的用例是拿
+`screenToSource` 前后对比钉住的 —— 少减一个 `cw/2` 就会整体漂，肉眼很难看出。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），

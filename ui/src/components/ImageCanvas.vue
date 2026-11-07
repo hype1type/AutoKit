@@ -12,11 +12,39 @@
  *  - 旋转 90° 步进 / 适应窗口 / 1:1
  *  - 放大镜：跟随光标，3 倍
  *  - 裁剪：进入裁剪模式后拖框，回传**显示坐标系**里的矩形（后端按同一旋转角裁）
+ *
+ * 这里只剩「状态 + 事件」：坐标换算是 `ui/imageView.ts` 的纯函数（三套坐标系
+ * 混一次就会整体偏一格，只有肉眼能发现），画法是 `ui/imageDraw.ts`。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { imageBytes } from '../api/image'
 import { errorText } from '../api/ipc'
+import CanvasHud from './image/CanvasHud.vue'
+import {
+  badgeAt as hitBadge,
+  drawBitmap,
+  drawCropSelection,
+  drawCrosshair,
+  drawMagnifier,
+  drawMarks,
+  type BadgeBox,
+  type CropMark
+} from '../ui/imageDraw'
+import {
+  clampPan as clampPanTo,
+  clampToImage,
+  fitView,
+  rectBetween,
+  rotatedSize,
+  rotatedToScreen as toScreen,
+  screenToRotated,
+  screenToSource,
+  zoomAt as zoomFrame,
+  type Point,
+  type Size,
+  type ViewFrame
+} from '../ui/imageView'
 
 const props = defineProps<{
   /** 图片文件路径；空 = 这个槽位还没有图。 */
@@ -44,18 +72,6 @@ const props = defineProps<{
   cropMarks?: CropMark[]
 }>()
 
-/** 一个已提交的裁剪框（画在图上的标记）。 */
-export interface CropMark {
-  x: number
-  y: number
-  w: number
-  h: number
-  /** 边框颜色（按目标槽位区分）。 */
-  color: string
-  /** 徽章上的字（组号）。 */
-  label: string
-}
-
 const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
   /** 框完一块：矩形用**转正后**的像素坐标（后端也按转正后的图裁）。 */
@@ -68,11 +84,6 @@ const emit = defineEmits<{
   (e: 'status', message: string): void
   (e: 'error', message: string): void
 }>()
-
-/** 双击 = 看大图（旧版是图片栏标题上的「看大图」按钮，这里两种都留）。 */
-function onDoubleClick() {
-  if (bitmap) emit('preview')
-}
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -94,7 +105,6 @@ const loading = ref(false)
 const error = ref('')
 
 const cropMode = computed(() => props.cropMode === true)
-/** 参考线（旧版 H 加横线 / V 加竖线 / C 清）：画在鼠标位置，用来比尺寸。 */
 /** 光标在源图上的坐标（旧版每栏底部的读数）。 */
 const readout = ref('')
 const dragging = ref(false)
@@ -106,17 +116,15 @@ const selecting = ref(false)
  * 一开始点的那一点 —— 框会跟着画面漂，长图根本框不准。存像素坐标以后，
  * 滚轮滚到哪儿，框的上沿都还钉在原处，松手算出来的就是那一整段。
  */
-const selStart = ref<{ x: number; y: number } | null>(null)
-const selEnd = ref<{ x: number; y: number } | null>(null)
-const pointer = ref<{ x: number; y: number } | null>(null)
+const selStart = ref<Point | null>(null)
+const selEnd = ref<Point | null>(null)
+const pointer = ref<Point | null>(null)
 /** 钉住的十字（转正后位图像素）：单击图片钉住、再点一次松开（旧版「单击固定」）。 */
-const pinnedPoint = ref<{ x: number; y: number } | null>(null)
-/** 十字参考带的半宽（旧版 18px 宽的带，所以半宽 9）。 */
-const BAND_HALF = 9
-/** 定位方框的半边长（旧版 LOCATOR = 11）。 */
-const LOCATOR = 11
+const pinnedPoint = ref<Point | null>(null)
 /** 这次按下累计移动了多少像素（用来区分「拖动平移」和「单击钉十字」，旧版阈值 3px）。 */
 let dragDist = 0
+/** 上次绘制算出来的组号徽章（点它 = 换组）。 */
+let badgeBoxes: BadgeBox[] = []
 
 /**
  * 有没有图。
@@ -133,50 +141,41 @@ const selRect = computed(() => {
   const a = selStart.value
   const b = selEnd.value
   if (!a || !b) return null
-  return {
-    x: Math.min(a.x, b.x),
-    y: Math.min(a.y, b.y),
-    w: Math.abs(a.x - b.x),
-    h: Math.abs(a.y - b.y)
-  }
+  return rectBetween(a, b)
 })
 
-function rotatedSize() {
-  const w = bitmap?.width ?? 0
-  const h = bitmap?.height ?? 0
-  return rot.value % 180 === 0 ? { w, h } : { w: h, h: w }
+/** 当前的视图状态（每帧现取，避免缓存出一份过期的缩放 / 平移）。 */
+function viewFrame(): ViewFrame {
+  return { cw: cw.value, ch: ch.value, scale: scale.value, tx: tx.value, ty: ty.value, rot: rot.value }
 }
 
-/**
- * 默认视图：**按宽度适应**（旧版 `ImagePane` 的基准就是 `min(视宽/图宽, 1) * zoom`）。
- *
- * 为什么不是「整页装进窗口」：标准件手册的图多是竖长条 + 高清扫描，整页装下来字小到
- * 看不清；按宽度铺满、纵向超出的部分靠滚轮上下看，才是看扫描件的正常姿势。
- * 纵向超出时**贴顶**（先看页首），没超出才居中。
- */
+/** 转正之后的图尺寸。 */
+function rotated(): Size {
+  return rotatedSize(bitmap?.width ?? 0, bitmap?.height ?? 0, rot.value)
+}
+
+/** 源图尺寸（没转过的那张，读数与放大镜用）。 */
+function source(): Size {
+  return { w: bitmap?.width ?? 0, h: bitmap?.height ?? 0 }
+}
+
 function fit() {
   if (!bitmap) return
   manualZoom.value = false
-  const { w, h } = rotatedSize()
-  if (w === 0 || h === 0) return
-  scale.value = Math.min(cw.value / w, 1) * 0.98
-  tx.value = 0
-  const shownH = h * scale.value
-  ty.value = shownH <= ch.value ? 0 : (shownH - ch.value) / 2
+  const size = rotated()
+  if (size.w === 0 || size.h === 0) return
+  const next = fitView(cw.value, ch.value, size)
+  scale.value = next.scale
+  tx.value = next.tx
+  ty.value = next.ty
   schedule()
 }
 
-/** 别让图被拖出视野：允许拖到「只剩一小条」的程度，再多就拉回来。 */
+/** 别让图被拖出视野（允许拖到「只剩一小条」）。 */
 function clampPan() {
-  const { w, h } = rotatedSize()
-  if (w === 0 || h === 0) return
-  const shownW = w * scale.value
-  const shownH = h * scale.value
-  // 图比画布大时，最多拖到边对齐；图比画布小时不允许拖（留白就好）
-  const maxX = Math.max(0, (shownW - cw.value) / 2) + 40
-  const maxY = Math.max(0, (shownH - ch.value) / 2) + 40
-  tx.value = Math.min(maxX, Math.max(-maxX, tx.value))
-  ty.value = Math.min(maxY, Math.max(-maxY, ty.value))
+  const { tx: x, ty: y } = clampPanTo(tx.value, ty.value, rotated(), scale.value, cw.value, ch.value)
+  tx.value = x
+  ty.value = y
 }
 
 function actualSize() {
@@ -189,29 +188,27 @@ function actualSize() {
 }
 
 function zoomAt(factor: number, atX: number, atY: number) {
-  const next = Math.min(16, Math.max(0.05, scale.value * factor))
-  const k = next / scale.value
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  // 让光标下面那个点缩放前后不动：t' = p - (p - t) * k
-  tx.value = atX - (atX - cx) * k - cw.value / 2
-  ty.value = atY - (atY - cy) * k - ch.value / 2
-  scale.value = next
-  clampPan()
+  const next = zoomFrame(viewFrame(), factor, { x: atX, y: atY }, rotated())
+  scale.value = next.scale
+  tx.value = next.tx
+  ty.value = next.ty
   schedule()
 }
 
 /** 屏幕坐标 → 源图像素坐标（已按旋转角反算）。 */
-function screenToSource(sx: number, sy: number) {
+function toSource(sx: number, sy: number) {
   if (!bitmap) return { x: 0, y: 0 }
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  const rad = (-rot.value * Math.PI) / 180
-  const dx = sx - cx
-  const dy = sy - cy
-  const rx = dx * Math.cos(rad) - dy * Math.sin(rad)
-  const ry = dx * Math.sin(rad) + dy * Math.cos(rad)
-  return { x: rx / scale.value + bitmap.width / 2, y: ry / scale.value + bitmap.height / 2 }
+  return screenToSource(viewFrame(), source(), { x: sx, y: sy })
+}
+
+/** 屏幕坐标 → **转正后**位图像素（裁剪框按这个坐标交给后端）。 */
+function toRotatedPx(sx: number, sy: number) {
+  return screenToRotated(viewFrame(), rotated(), { x: sx, y: sy })
+}
+
+/** 转正后位图像素 → 画布上的屏幕坐标。 */
+function toScreenPx(x: number, y: number) {
+  return toScreen(viewFrame(), rotated(), { x, y })
 }
 
 function schedule() {
@@ -233,208 +230,28 @@ function draw() {
     return
   }
 
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  const rad = (rot.value * Math.PI) / 180
+  const view = viewFrame()
+  const size = rotated()
+  const src = source()
+  drawBitmap(ctx, bitmap, src, view)
 
-  ctx.imageSmoothingEnabled = scale.value < 2
-  ctx.save()
-  ctx.translate(cx, cy)
-  ctx.rotate(rad)
-  ctx.scale(scale.value, scale.value)
-  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2, bitmap.width, bitmap.height)
-  ctx.restore()
-
-  // 顺序和旧版一致：十字带 → 参考线 → 已提交的裁剪框 → 正在拖的选区 → 放大镜。
+  // 顺序和旧版一致：十字带 → 已提交的裁剪框 → 正在拖的选区 → 放大镜。
   // 裁剪框必须压在十字带上面，不然边界被高亮带盖住就判断不了。
-  drawCrosshair()
-  drawMarks()
-  drawCropSelection()
-  if (props.magnifier !== false) drawMagnifier()
-}
+  const pinned = pinnedPoint.value
+  const at = pinned ? toScreenPx(pinned.x, pinned.y) : pointer.value
+  if (at) drawCrosshair(ctx, view, at, pinned !== null)
 
-/** 屏幕坐标 → **转正后**位图的像素坐标（裁剪框按这个坐标交给后端）。 */
-function screenToRotatedPx(sx: number, sy: number) {
-  const { w, h } = rotatedSize()
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  return {
-    x: (sx - cx) / scale.value + w / 2,
-    y: (sy - cy) / scale.value + h / 2
-  }
-}
+  badgeBoxes = drawMarks(ctx, view, size, props.cropMarks ?? [])
+  if (selRect.value) drawCropSelection(ctx, view, size, selRect.value)
 
-/** 转正后位图的第 (x,y) 个像素 → 画布上的屏幕坐标。 */
-function rotatedToScreen(x: number, y: number) {
-  const { w, h } = rotatedSize()
-  const cx = cw.value / 2 + tx.value
-  const cy = ch.value / 2 + ty.value
-  return {
-    x: cx + (x - w / 2) * scale.value,
-    y: cy + (y - h / 2) * scale.value
-  }
-}
-
-/** 徽章（组号）在屏幕上的矩形：点它就是「换组」。 */
-let badgeBoxes: { index: number; x: number; y: number; w: number; h: number }[] = []
-
-/** 已经提交的裁剪框：半透明填充 + 虚线边框 + 左上角组号徽章。 */
-function drawMarks() {
-  if (!ctx) return
-  badgeBoxes = []
-  const marks = props.cropMarks ?? []
-  if (marks.length === 0) return
-  ctx.save()
-  marks.forEach((mark, index) => {
-    const at = rotatedToScreen(mark.x, mark.y)
-    const w = mark.w * scale.value
-    const h = mark.h * scale.value
-    if (w < 1 || h < 1) return
-    ctx!.fillStyle = `${mark.color}22`
-    ctx!.fillRect(at.x, at.y, w, h)
-    ctx!.strokeStyle = mark.color
-    ctx!.lineWidth = 1
-    ctx!.setLineDash([5, 3])
-    ctx!.strokeRect(at.x + 0.5, at.y + 0.5, w, h)
-    ctx!.setLineDash([])
-
-    // 组号徽章：宽高按字数算，够放「12」这种两位组号
-    const text = mark.label
-    ctx!.font = 'bold 10px var(--font-mono, monospace)'
-    const bw = Math.max(16, ctx!.measureText(text).width + 8)
-    ctx!.fillStyle = mark.color
-    ctx!.fillRect(at.x, at.y, bw, 14)
-    ctx!.fillStyle = '#ffffff'
-    ctx!.textBaseline = 'middle'
-    ctx!.fillText(text, at.x + 4, at.y + 7.5)
-    badgeBoxes.push({ index, x: at.x, y: at.y, w: bw, h: 14 })
-  })
-  ctx.restore()
+  const showMagnifier =
+    props.magnifier !== false && !cropMode.value && !dragging.value && !selecting.value
+  if (showMagnifier && pointer.value) drawMagnifier(ctx, view, bitmap, src, pointer.value)
 }
 
 /** 点到了哪个组号徽章（没点到就是 -1）。 */
 function badgeAt(x: number, y: number): number {
-  const hit = badgeBoxes.find(
-    (box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h
-  )
-  return hit ? hit.index : -1
-}
-
-/** 读一个 CSS 变量（画布拿不到 var()，只能算一次颜色）。 */
-function cssVar(name: string, fallback: string): string {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || fallback
-}
-
-/**
- * 十字参考带（旧版 `image_view::paint_snapshot` 的做法）。
- *
- * 为什么要「带」不是「线」：扫描件上本来就横一道竖一道，1px 虚线压在图上根本找不到；
- * 旧版是两条 18px 宽、12% 透明的色带跟着光标走，把所在那一行/那一列**高亮**出来，
- * 中间再套一个定位小方框 —— 比尺寸、对位都靠它。
- *
- * 钉住（单击）之后带子固定在那个点上（颜色变成提醒色、带四个小刻度），
- * 两只手分别在不同图上定位时互不干扰：每张图有自己的光标 / 钉住点。
- */
-function drawCrosshair() {
-  if (!ctx || !bitmap) return
-  const pinned = pinnedPoint.value
-  const at = pinned ? rotatedToScreen(pinned.x, pinned.y) : pointer.value
-  if (!at) return
-  const half = BAND_HALF
-  const accent = cssVar('--accent', '#4a69bd')
-  const attention = cssVar('--spec-attention', '#d93b30')
-  const tint = pinned ? attention : accent
-  // 带子本身压得很淡（20%），但中间补一根**实心细线**：
-  // 只有半透明带子时，扫一眼根本看不清落点在哪一行 / 哪一列（用户实测「没做出来」）。
-  const band = `${tint}33`
-  ctx.save()
-  ctx.fillStyle = band
-  ctx.fillRect(0, at.y - half, cw.value, half * 2)
-  ctx.fillRect(at.x - half, 0, half * 2, ch.value)
-  ctx.fillStyle = tint
-  ctx.fillRect(0, Math.round(at.y), cw.value, 1)
-  ctx.fillRect(Math.round(at.x), 0, 1, ch.value)
-
-  // 定位方框（旧版 LOCATOR = 11）
-  const locator = LOCATOR
-  ctx.strokeStyle = tint
-  ctx.lineWidth = 1
-  ctx.strokeRect(at.x - locator + 0.5, at.y - locator + 0.5, locator * 2, locator * 2)
-  if (pinned) {
-    // 四个小刻度：一眼看出这个十字是「钉住的」
-    ctx.fillStyle = tint
-    for (const [dx, dy, w, h] of [
-      [-locator - 8, -1, 8, 2],
-      [locator, -1, 8, 2],
-      [-1, -locator - 8, 2, 8],
-      [-1, locator, 2, 8]
-    ]) {
-      ctx.fillRect(at.x + dx, at.y + dy, w, h)
-    }
-  }
-  ctx.restore()
-}
-
-
-
-function drawCropSelection() {
-  if (!ctx || !selRect.value) return
-  // 框存的是像素坐标：画的时候再换成屏幕坐标（滚轮挪了画面也不会画错）
-  const a = rotatedToScreen(selRect.value.x, selRect.value.y)
-  const b = rotatedToScreen(
-    selRect.value.x + selRect.value.w,
-    selRect.value.y + selRect.value.h
-  )
-  const rect = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
-  ctx.save()
-  ctx.fillStyle = 'rgba(74,105,189,0.12)'
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
-  ctx.strokeStyle = '#4a69bd'
-  ctx.lineWidth = 1
-  ctx.setLineDash([5, 3])
-  ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w, rect.h)
-  ctx.restore()
-}
-
-function drawMagnifier() {
-  if (!ctx || !bitmap || !pointer.value || cropMode.value || dragging.value || selecting.value) return
-  const size = 128
-  const m = 3
-  const { x: mx, y: my } = pointer.value
-  if (mx < 0 || my < 0 || mx > cw.value || my > ch.value) return
-  const p = screenToSource(mx, my)
-  if (p.x < 0 || p.y < 0 || p.x > bitmap.width || p.y > bitmap.height) return
-
-  const left = Math.min(Math.max(mx - size / 2, 2), cw.value - size - 2)
-  const top = Math.min(Math.max(my - size / 2, 2), ch.value - size - 2)
-
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(left, top, size, size)
-  ctx.clip()
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(left, top, size, size)
-  ctx.translate(mx, my)
-  ctx.rotate((rot.value * Math.PI) / 180)
-  ctx.scale(m * scale.value, m * scale.value)
-  ctx.translate(-p.x, -p.y)
-  ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height)
-  ctx.restore()
-
-  ctx.save()
-  ctx.strokeStyle = '#212121'
-  ctx.lineWidth = 1
-  ctx.strokeRect(left + 0.5, top + 0.5, size, size)
-  // 中心十字，说明放大镜在看哪个像素
-  ctx.strokeStyle = 'rgba(217,59,48,0.8)'
-  ctx.beginPath()
-  ctx.moveTo(mx - 6, my)
-  ctx.lineTo(mx + 6, my)
-  ctx.moveTo(mx, my - 6)
-  ctx.lineTo(mx, my + 6)
-  ctx.stroke()
-  ctx.restore()
+  return hitBadge(badgeBoxes, { x, y })
 }
 
 async function load() {
@@ -468,7 +285,12 @@ async function load() {
   }
 }
 
-function localPoint(event: MouseEvent) {
+/** 双击 = 看大图（旧版是图片栏标题上的「看大图」按钮，这里两种都留）。 */
+function onDoubleClick() {
+  if (bitmap) emit('preview')
+}
+
+function localPoint(event: MouseEvent): Point {
   const rect = canvas.value?.getBoundingClientRect()
   return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
 }
@@ -500,7 +322,7 @@ function onPointerDown(event: PointerEvent) {
       return
     }
     selecting.value = true
-    const at = screenToRotatedPx(p.x, p.y)
+    const at = toRotatedPx(p.x, p.y)
     selStart.value = at
     selEnd.value = at
   } else if (event.button === 0) {
@@ -515,13 +337,13 @@ function onPointerMove(event: PointerEvent) {
   const p = localPoint(event)
   pointer.value = p
   if (bitmap) {
-    const at = screenToSource(p.x, p.y)
+    const at = toSource(p.x, p.y)
     readout.value = `x ${Math.round(at.x)}  y ${Math.round(at.y)}`
   }
   if (selecting.value) {
     // 每次移动都按**当前**的缩放/平移换算：滚轮挪了画面，框的端点也跟着落在
     // 新的像素位置上（起点不动，等于把框拉长）
-    selEnd.value = clampToImage(screenToRotatedPx(p.x, p.y))
+    selEnd.value = clampToImage(toRotatedPx(p.x, p.y), rotated())
   } else if (dragging.value) {
     dragDist += Math.abs(event.movementX) + Math.abs(event.movementY)
     tx.value += event.movementX
@@ -529,15 +351,6 @@ function onPointerMove(event: PointerEvent) {
     clampPan()
   }
   schedule()
-}
-
-/** 把像素坐标夹进图内（框拖出图外时不能留下负坐标）。 */
-function clampToImage(point: { x: number; y: number }) {
-  const { w, h } = rotatedSize()
-  return {
-    x: Math.min(w, Math.max(0, point.x)),
-    y: Math.min(h, Math.max(0, point.y))
-  }
 }
 
 function onPointerUp(event: PointerEvent) {
@@ -562,7 +375,7 @@ function onPointerUp(event: PointerEvent) {
       emit('status', '已松开十字')
     } else {
       const p = localPoint(event)
-      pinnedPoint.value = clampToImage(screenToRotatedPx(p.x, p.y))
+      pinnedPoint.value = clampToImage(toRotatedPx(p.x, p.y), rotated())
       emit('status', '已钉住十字（再单击一次松开；拖动仍然是移动图片）')
     }
   }
@@ -580,7 +393,6 @@ function rotateBy(delta: number) {
   emit('rotate', next)
   fit()
 }
-
 
 /** 缩放（+ / -）。 */
 function zoomBy(delta: number) {
@@ -667,27 +479,20 @@ defineExpose({ fit, actualSize, resetSelection, zoomBy, rotateBy, reload: load }
     <div v-else-if="loading" class="empty hint">读取中…</div>
     <div v-else-if="error" class="empty err">{{ error }}</div>
 
-    <div class="hud">
-      <span class="tag">{{ title }}</span>
-      <span class="zoom mono">{{ zoomText }}</span>
-      <span v-if="readout" class="zoom mono readout">{{ readout }}</span>
-      <span class="fill" />
-      <button class="hbtn" title="逆时针转 90°" :disabled="!hasImage" @click="rotateBy(-90)">↺</button>
-      <button class="hbtn" title="顺时针转 90°" :disabled="!hasImage" @click="rotateBy(90)">↻</button>
-      <button class="hbtn" title="适应窗口" :disabled="!hasImage" @click="fit()">⤢</button>
-      <button class="hbtn" title="看大图" :disabled="!hasImage" @click="emit('preview')">⤡</button>
-      <button class="hbtn" title="原始大小 100%" :disabled="!hasImage" @click="actualSize()">1:1</button>
-      <button
-        class="hbtn"
-        :class="{ on: cropMode }"
-        title="框选裁剪：进裁剪模式后拖几块，再「生成并挂图」"
-        :disabled="!hasImage"
-        @click="emit('toggle-crop')"
-      >
-        ⛶
-      </button>
-      <slot name="tools" />
-    </div>
+    <CanvasHud
+      :title="title"
+      :zoom="zoomText"
+      :readout="readout"
+      :has-image="hasImage"
+      :crop-mode="cropMode"
+      @rotate="rotateBy"
+      @fit="fit()"
+      @actual-size="actualSize()"
+      @preview="emit('preview')"
+      @toggle-crop="emit('toggle-crop')"
+    >
+      <template #tools><slot name="tools" /></template>
+    </CanvasHud>
   </div>
 </template>
 
@@ -732,59 +537,5 @@ canvas.crop {
   font-size: 12px;
   padding: 20px;
   text-align: center;
-}
-
-.hud {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  background: color-mix(in srgb, var(--panel) 82%, transparent);
-  border-top: 1px solid var(--border);
-  font-size: 11px;
-}
-
-.tag {
-  color: var(--muted);
-  max-width: 40%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.zoom {
-  color: var(--accent-deep);
-}
-
-.fill {
-  flex: 1;
-}
-
-.hbtn {
-  height: 18px;
-  min-width: 22px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 1;
-  border-radius: 3px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--muted);
-}
-
-.hbtn:hover:not(:disabled) {
-  border-color: var(--border);
-  background: var(--panel);
-}
-
-.hbtn.on {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  border-color: var(--accent);
 }
 </style>

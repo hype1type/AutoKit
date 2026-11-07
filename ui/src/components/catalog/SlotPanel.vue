@@ -38,7 +38,7 @@ import { marksFor } from '../../ui/slotCrop'
 import AttachDialog from './AttachDialog.vue'
 import CropBar from './CropBar.vue'
 import SlotPane from './SlotPane.vue'
-import type { CropMark } from '../ImageCanvas.vue'
+import type { CropMark } from '../../ui/imageDraw'
 
 const props = defineProps<{ code: string }>()
 const emit = defineEmits<{
