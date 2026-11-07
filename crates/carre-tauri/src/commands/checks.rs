@@ -66,6 +66,9 @@ pub struct CheckColumn {
 #[serde(rename_all = "camelCase")]
 pub struct ParamVerdict {
     pub name: String,
+    /// 校核文件里这一项的**参数名**（`label`，例如「螺纹规格 d」）：
+    /// 界面上悬停「范围」时要靠它跟 CATIA 参数名对照。
+    pub label: String,
     /// `ok` / `bad` / `unknown`
     pub status: String,
     /// 期望值说明（`8~10` / `≤3.5` / `5.3~5.6`）
@@ -465,6 +468,7 @@ pub fn check_verify(
         let Some(row) = matched else {
             verified.push(ParamVerdict {
                 name: name.clone(),
+                label: column.label.clone(),
                 status: "unknown".to_string(),
                 expected: "找不到对应规格行".to_string(),
                 actual: raw.clone(),
@@ -481,6 +485,7 @@ pub fn check_verify(
         };
         verified.push(ParamVerdict {
             name: name.clone(),
+            label: column.label.clone(),
             status,
             expected: cell.map(describe).unwrap_or_else(|| "—".to_string()),
             actual: raw.clone(),
@@ -630,4 +635,25 @@ mod find_tests {
         // 文件名带下划线/横线的也能安全落盘
         assert_eq!(safe_name("Q320/05"), "Q320_05");
     }
+}
+/// 读一份校核文件（给目录页的「校核文件」预览用）；没有就返回 `null`。
+#[tauri::command]
+pub fn check_read(
+    state: tauri::State<'_, crate::state::AppState>,
+    code: String,
+) -> Option<serde_json::Value> {
+    let (path, file) = find_for(&state, &code)?;
+    let mut value = serde_json::to_value(file).ok()?;
+    if let Some(map) = value.as_object_mut() {
+        map.insert(
+            "file".to_string(),
+            Value::String(
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("")
+                    .to_string(),
+            ),
+        );
+    }
+    Some(value)
 }

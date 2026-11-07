@@ -22,6 +22,8 @@ export interface CheckRow {
 /** 单个参数的校核结论。 */
 export interface ParamVerdict {
   name: string
+  /** 校核文件里这一项的参数名（`label`），界面上悬停「范围」时用它对照 */
+  label: string
   status: 'ok' | 'bad' | 'unknown'
   /** 期望值说明（`9.64~10` / `≤6.9`） */
   expected: string
@@ -63,3 +65,29 @@ export interface CheckOverview {
 
 /** 按品种列出「有 / 缺校核文件」。 */
 export const checkOverview = () => call<CheckOverview[]>('check_overview')
+/** 校核文件里的一列。 */
+export interface CheckColumn {
+  key: string
+  label: string
+  /** key / value / range / text */
+  kind: string
+  unit: string
+}
+
+/** 一份校核文件（目录页预览用；`file` 是文件名）。 */
+export interface CheckDoc {
+  meta: {
+    standard: string
+    part_name: string
+    table_title: string
+    default_unit: string
+    notes: string
+  }
+  columns: CheckColumn[]
+  rows: Record<string, unknown>[]
+  file: string
+}
+
+/** 读某个编号对应的校核文件（没有返回 null）。 */
+export const checkRead = (code: string) =>
+  call<CheckDoc | null>('check_read', { code })

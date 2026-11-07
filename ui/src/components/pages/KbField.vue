@@ -45,7 +45,7 @@ interface KbCheckRecord {
   时间?: string
   说明?: string
   /** 参数名 → 结论（status: ok / bad / unknown） */
-  参数?: Record<string, { status: string; expected: string; actual: string }>
+  参数?: Record<string, { label?: string; status: string; expected: string; actual: string }>
 }
 
 const props = defineProps<{
@@ -67,6 +67,21 @@ const checkColumns = computed(() =>
 /** 某个参数的标准范围（没有校核结论 / 表里没这一项就空串）。 */
 function rangeOf(part: KbPart, name: string): string {
   return savedCheck.value[part.文件名]?.参数?.[name]?.expected ?? ''
+}
+
+/** 校核文件里这一项叫什么（`label`）：悬停时显示它，方便和 CATIA 参数名对照。 */
+function checkLabelOf(part: KbPart, name: string): string {
+  return savedCheck.value[part.文件名]?.参数?.[name]?.label ?? ''
+}
+
+/** 「范围」那一格的悬停说明：校核表里的参数名 + 标准值。 */
+function rangeTitle(part: KbPart, name: string): string {
+  const expected = rangeOf(part, name)
+  if (!expected) return '校核表里没有这一项'
+  const label = checkLabelOf(part, name)
+  const head =
+    label && label !== name ? `校核表参数：${label}（这里叫 ${name}）` : `校核表参数：${label || name}`
+  return `${head}\n标准：${expected}`
 }
 
 /** 上一次校核的结论（从块值里读，持久化）。 */
@@ -122,9 +137,14 @@ async function runCheck(part: KbPart) {
   checking.value[part.文件名] = true
   try {
     const result = await checkVerify(code, part.参数 ?? {})
-    const params: Record<string, { status: string; expected: string; actual: string }> = {}
+    const params: Record<string, { label: string; status: string; expected: string; actual: string }> = {}
     for (const item of result.verified) {
-      params[item.name] = { status: item.status, expected: item.expected, actual: item.actual }
+      params[item.name] = {
+        label: item.label ?? item.name,
+        status: item.status,
+        expected: item.expected,
+        actual: item.actual
+      }
     }
     const 说明 = result.found
       ? result.row
@@ -310,11 +330,8 @@ async function readNow() {
           <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
             <span class="key">{{ name }}</span>
             <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
-            <span
-              v-if="checkColumns"
-              class="range mono"
-              :title="rangeOf(part, name) || '校核表里没有这一项'"
-            >
+            <!-- 悬停显示「校核表里的参数名」，方便和 CATIA 参数名对照 -->
+            <span v-if="checkColumns" class="range mono" :title="rangeTitle(part, name)">
               {{ rangeOf(part, name) || '—' }}
             </span>
             <!-- 符合标准打绿勾、不符合打红叉，一眼挑出来 -->
@@ -401,7 +418,8 @@ async function readNow() {
 }
 
 .parts:not(.multi) .rows:not(.with-range) {
-  grid-template-columns: max-content max-content max-content;
+  /* 只有 参数 + 数值 两个格子：列数必须跟着格子数走，否则网格会把下一行排歪 */
+  grid-template-columns: max-content max-content;
 }
 
 .parts:not(.multi) .row .val {
@@ -491,9 +509,11 @@ async function readNow() {
   align-items: baseline;
 }
 
-/* 没校核过（没有范围列）就只画 参数 | 数值 | 勾叉 */
+/* 没校核过（没有范围 / 判定列）：一行只有 参数 + 数值 两个格子。
+   列数必须跟格子数一致 —— 空出来的那一列会把下一行的「参数」顶到第 3 列，
+   表现就是「读取后排版乱掉、一行变好几列」。 */
 .rows:not(.with-range) {
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-columns: max-content minmax(0, 1fr);
 }
 
 .row {
