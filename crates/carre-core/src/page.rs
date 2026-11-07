@@ -755,17 +755,40 @@ pub fn purge_from_trash(item: &crate::trash::FileItem) -> Result<(), String> {
 pub fn purge_all() -> Result<(usize, u64), String> {
     let (count, bytes) = crate::trash::purge_dir(&trash_dir())?;
     let media_trash = paths::pages_dir().join("media").join(".trash");
-    if let Ok(entries) = std::fs::read_dir(&media_trash) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                let _ = std::fs::remove_dir_all(&path);
-            } else if path.is_file() {
-                let _ = std::fs::remove_file(&path);
-            }
+    let failed = purge_media_trash(&media_trash);
+    if failed.is_empty() {
+        return Ok((count, bytes));
+    }
+    // 以前这里是 `let _ = remove_*`：图片还占着几百兆，界面照样弹「已清空」。
+    // 清不掉的必须说出来 —— 用户据此才知道是文件被占用、还是该重开程序。
+    Err(format!(
+        "清空了 {count} 份，但图片回收目录还有 {} 项删不掉（{}）",
+        failed.len(),
+        failed.join("；")
+    ))
+}
+
+/// 清空 `media/.trash/`，返回删不掉的项（附原因）。
+fn purge_media_trash(dir: &Path) -> Vec<String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        // 目录不在 = 本来就没东西可清
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(err) => return vec![format!("{}：{err}", dir.display())],
+    };
+    let mut failed = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let result = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(err) = result {
+            failed.push(format!("{}：{err}", path.display()));
         }
     }
-    Ok((count, bytes))
+    failed
 }
 
 /// 条目回收目录：`pages/.trash/entries/`。跟「删掉的工具页」分开，因为它俩

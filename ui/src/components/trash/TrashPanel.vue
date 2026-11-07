@@ -232,11 +232,14 @@ async function emptyTab() {
     } else {
       await purgeAllHistoryTrash()
     }
-    await reload()
-    emit('changed')
     toastOk('已清空这一栏')
   } catch (err) {
+    // 删了一半也会走到这里（文件被占用），列表照样得刷 ——
+    // 否则用户看到"失败"却仍是一堆已经不在的条目
     toastError(err, '清空失败')
+  } finally {
+    await reload()
+    emit('changed')
   }
 }
 
