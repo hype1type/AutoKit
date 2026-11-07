@@ -8,8 +8,9 @@
  *
  * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 加入分组 / 导出 / 删除。\n * 条目顺序靠**拖动**（指针事件），多选后可以批量删除。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { save as saveDialogFn, open as openDialogFn } from '@tauri-apps/plugin-dialog'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
@@ -105,7 +106,7 @@ function toggleAll(on: boolean) {
 /** 点条目：多选模式下是勾选（Shift 连选），平时是打开。 */
 function onEntryClick(entry: Entry, event: MouseEvent) {
   if (!multiMode.value) {
-    if (!suppressClick) selectEntry(entry.id)
+    if (!suppressClick) void selectEntry(entry.id)
     return
   }
   if (event.shiftKey && activeId.value) {
@@ -138,7 +139,7 @@ async function deleteSelected() {
     selected.value = new Set()
     multiMode.value = false
     activeId.value = payload.value?.page.条目[0]?.id ?? ''
-    selectEntry(activeId.value)
+    await selectEntry(activeId.value)
     toastOk(`已删除 ${ids.length} 条（在回收站里）`)
   } catch (err) {
     toastError(err, '批量删除失败')
@@ -262,7 +263,7 @@ async function reorderTo(id: string, targetId: string, after: boolean) {
     for (let i = 0; i < Math.abs(steps); i += 1) {
       payload.value = await moveEntry(props.pageName, id, delta)
     }
-    selectEntry(id)
+    await selectEntry(id)
   } catch (err) {
     toastError(err, '调整顺序失败')
   }
@@ -391,6 +392,10 @@ const openColumns = computed(() => tableDef.value?.列不固定 === true)
 const canTable = computed(() => columns.value.length > 0)
 
 async function load(intentEntryId?: string) {
+  // 切页/刷新前先把上一页没保存的草稿存掉。这里 `props.pageName` 可能已经是新页了，
+  // 所以交给 `flushDraft`（它按 `payload` 里的旧页名落盘）；存不下就整页不动，
+  // 免得把用户眼前这份草稿换成别的页的数据。
+  if (!(await flushDraft())) return
   loading.value = true
   try {
     const next = await getPage(props.pageName)
@@ -404,7 +409,7 @@ async function load(intentEntryId?: string) {
       list[0]?.id ||
       ''
     activeId.value = target
-    selectEntry(target)
+    await selectEntry(target)
     app.setStatus(
       `页面「${next.page.名称}」：${list.length} 条${next.template ? ` · 模板 ${next.template.名称}` : ' · 无模板'}`
     )
@@ -416,7 +421,14 @@ async function load(intentEntryId?: string) {
   }
 }
 
-function selectEntry(id: string) {
+/**
+ * 打开某一条（换草稿）。
+ *
+ * **切之前先把没保存的改动存掉**：编辑态点到另一条时，页面上什么都没提示，
+ * 草稿一换改动就没了 —— 这是最典型的静默丢数据。存失败就不切，让用户看着草稿重试。
+ */
+async function selectEntry(id: string) {
+  if (id !== draft.value?.id && !(await flushDraft())) return
   activeId.value = id
   const entry = entries.value.find((item) => item.id === id)
   draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
@@ -500,8 +512,17 @@ function markDirty() {
   dirty.value = true
 }
 
-async function commit(silent = false) {
-  if (!draft.value) return
+/**
+ * 把草稿写回去（标题先按「标题来源块」统一）。
+ *
+ * - `pageName` 默认当前页；**切页时必须显式传旧页名**——切页那一刻 `props.pageName`
+ *   已经变成新页了，拿它去存会把旧页的草稿写进新页。
+ * - `replacePayload = false` 时只落盘、不动 `payload`（切页时 `payload` 马上要被覆盖）。
+ *
+ * 返回是否成功：失败时调用方**必须停止后续动作**（比如别切条目），否则草稿就丢了。
+ */
+async function persistDraft(pageName = props.pageName, replacePayload = true): Promise<boolean> {
+  if (!draft.value) return true
   // 标题统一由「标题来源块」决定（整页一个来源）
   const derived = titleFrom(draft.value)
   if (derived) draft.value.标题 = derived
@@ -510,15 +531,46 @@ async function commit(silent = false) {
     draft.value.标题 = '未命名'
   }
   try {
-    const next = await saveEntry(props.pageName, draft.value)
-    payload.value = next
-    const fresh = next.page.条目.find((entry) => entry.id === draft.value?.id)
-    if (fresh) draft.value = JSON.parse(JSON.stringify(fresh)) as Entry
+    const next = await saveEntry(pageName, draft.value)
+    if (replacePayload) {
+      payload.value = next
+      const fresh = next.page.条目.find((entry) => entry.id === draft.value?.id)
+      if (fresh) draft.value = JSON.parse(JSON.stringify(fresh)) as Entry
+    }
     dirty.value = false
-    if (!silent) toastOk(`已保存：${draft.value.标题}`)
+    return true
   } catch (err) {
     toastError(err, '保存失败')
+    return false
   }
+}
+
+async function commit(silent = false) {
+  if (!(await persistDraft())) return
+  if (!silent && draft.value) toastOk(`已保存：${draft.value.标题}`)
+}
+
+/**
+ * 离开这条草稿之前，把没保存的改动落盘。
+ *
+ * 页名取 `payload` 里的而不是 `props.pageName`：切页的瞬间 props 已经指向新页了。
+ * 草稿对应的条目不在当前页里（已经切过页 / 条目被删）时直接放行，没什么可救的。
+ *
+ * 落盘期间有第二个调用进来（手快连点两条）就复用它那一次，不要并发写同一页：
+ * 后端的保存是「整页重写」，两次并发写会互相覆盖，还可能各自读到半份文件。
+ */
+let pendingFlush: Promise<boolean> | null = null
+
+async function flushDraft(): Promise<boolean> {
+  if (!dirty.value || !draft.value) return true
+  const page = payload.value?.page
+  if (!page) return true
+  if (!page.条目.some((entry) => entry.id === draft.value?.id)) return true
+  if (pendingFlush) return pendingFlush
+  pendingFlush = persistDraft(page.名称, true).finally(() => {
+    pendingFlush = null
+  })
+  return pendingFlush
 }
 
 async function addEntry() {
@@ -526,7 +578,7 @@ async function addEntry() {
     const entry = await newEntry('新条目')
     payload.value = await saveEntry(props.pageName, entry)
     activeId.value = entry.id
-    selectEntry(entry.id)
+    await selectEntry(entry.id)
     // 新条目直接进编辑态：刚建出来就是为了填的
     startEdit()
     toastOk('已新增一条（改完记得保存）')
@@ -546,7 +598,7 @@ async function removeActive() {
   try {
     payload.value = await removeEntry(props.pageName, draft.value.id)
     activeId.value = payload.value.page.条目[0]?.id ?? ''
-    selectEntry(activeId.value)
+    await selectEntry(activeId.value)
     toastOk('条目已删除（在回收站里）')
   } catch (err) {
     toastError(err, '删除失败')
@@ -566,7 +618,7 @@ async function duplicateEntryOf(entry: Entry) {
     const created = next.page.条目[next.page.条目.length - 1]
     if (created) {
       activeId.value = created.id
-      selectEntry(created.id)
+      await selectEntry(created.id)
     }
     toastOk(`已复制为「${created?.标题 ?? '副本'}」`)
   } catch (err) {
@@ -578,7 +630,7 @@ async function move(delta: number) {
   if (!draft.value) return
   try {
     payload.value = await moveEntry(props.pageName, draft.value.id, delta)
-    selectEntry(draft.value.id)
+    await selectEntry(draft.value.id)
   } catch (err) {
     toastError(err, '移动失败')
   }
@@ -1094,11 +1146,11 @@ async function menuAct(
   if (!target) return
   if (kind === 'move-tip') return
   if (kind === 'view') {
-    selectEntry(target.entry.id)
+    await selectEntry(target.entry.id)
     return
   }
   if (kind === 'edit') {
-    selectEntry(target.entry.id)
+    await selectEntry(target.entry.id)
     mode.value = 'edit'
     return
   }
@@ -1111,16 +1163,16 @@ async function menuAct(
     return
   }
   if (kind === 'up' || kind === 'down') {
-    selectEntry(target.entry.id)
+    await selectEntry(target.entry.id)
     await move(kind === 'up' ? -1 : 1)
     return
   }
   if (kind === 'save') {
-    selectEntry(target.entry.id)
+    await selectEntry(target.entry.id)
     await commit()
     return
   }
-  selectEntry(target.entry.id)
+  await selectEntry(target.entry.id)
   await removeActive()
 }
 
@@ -1131,9 +1183,38 @@ watch(
   () => void load()
 )
 
+/** 关窗拦截的解绑函数（组件卸载时要摘，免得挂一串死监听）。 */
+let unlistenClose: (() => void) | null = null
+
 onMounted(async () => {
   const intent = app.consumeNav(`page:${props.pageName}`)
   await load(intent?.entryId)
+  // 关窗口时草稿还有改动 → 先存再关。不拦的话「改了一半顺手关掉」就是全丢。
+  // 存失败就真的不关（脏标记还在，用户回到窗口能看见报错并重试）。
+  // 拿不到窗口句柄（浏览器里跑前端 / 权限没开）不该连累页面本身，失败就当没这层保护。
+  try {
+    unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
+      if (!dirty.value) return
+      event.preventDefault()
+      // 存成功就照常关；存失败要留一条出路，否则磁盘出错时窗口就关不掉了
+      if (!(await flushDraft())) {
+        const leave = await confirmAction('改动没保存成功，仍然关闭窗口？\n（这一条的改动会丢）', {
+          title: '未保存的改动',
+          danger: true,
+          confirmText: '仍然关闭'
+        })
+        if (!leave) return
+      }
+      await getCurrentWindow().close()
+    })
+  } catch {
+    unlistenClose = null
+  }
+})
+
+onBeforeUnmount(() => {
+  unlistenClose?.()
+  unlistenClose = null
 })
 
 </script>
