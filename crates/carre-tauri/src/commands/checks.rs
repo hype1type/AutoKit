@@ -132,6 +132,26 @@ pub fn group_of(state: &crate::state::AppState, code: &str) -> String {
     }
 }
 
+/// 校核文件的**存盘键**：同一页（组）共用一份。
+///
+/// 目录里的编号能查到组就用组键（`P243`）；查不到（完整规格号常常不在目录里，
+/// `group_key` 会给个 `P0`）就退到**品种所在页**的组键；再不行才用品种代号。
+/// 这样「同一页的编号共用一份校核表」才成立 —— 以前按品种存，同页另一个品种就看不见。
+pub fn key_of(state: &crate::state::AppState, code: &str) -> String {
+    let catalog = state.catalog();
+    let usable = |key: &str| !key.trim().is_empty() && key.trim() != "P0";
+    let direct = catalog.group_key(&carre_core::normalize_code(code));
+    if usable(&direct) {
+        return direct;
+    }
+    let variety = variety_of(code);
+    let via_variety = catalog.group_key(&variety);
+    if usable(&via_variety) {
+        return via_variety;
+    }
+    variety
+}
+
 fn file_for(state: &crate::state::AppState, code: &str) -> PathBuf {
     checks_dir().join(format!("{}.json", safe_name(&group_of(state, code))))
 }
@@ -156,7 +176,7 @@ fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
 /// ① 这个编号的组 → ② 品种代号所在的组 → ③ 直接按品种代号命名。
 pub fn find_for(state: &crate::state::AppState, code: &str) -> Option<(PathBuf, CheckFile)> {
     let variety = variety_of(code);
-    let mut candidates: Vec<PathBuf> = vec![file_for(state, code)];
+    let mut candidates: Vec<PathBuf> = vec![checks_dir().join(format!("{}.json", safe_name(&key_of(state, code))))];
     let by_variety_group = file_for(state, &variety);
     if !candidates.contains(&by_variety_group) {
         candidates.push(by_variety_group);
@@ -261,9 +281,10 @@ pub fn check_import(
         return Err("这份 JSON 里没有 rows（数据行），不能当校核表用".to_string());
     }
     file.meta.variety = variety_of(&code);
-    file.meta.group = group_of(&state, &code);
-    // 按**品种代号**落盘：同品种的所有编号（Q32005/Q32008/Q32010…）都能找到同一份
-    let target = checks_dir().join(format!("{}.json", safe_name(&file.meta.variety)));
+    // 组键按 `key_of` 算（和落盘文件名一致）：同一页共用一份，元数据也写这一页的键
+    file.meta.group = key_of(&state, &code);
+    // 按**组键**落盘：同一页的编号共用一份校核表（和「同页共用一套图」一个思路）
+    let target = checks_dir().join(format!("{}.json", safe_name(&file.meta.group)));
     std::fs::create_dir_all(checks_dir()).map_err(|e| format!("建目录失败：{e}"))?;
     let text = serde_json::to_string_pretty(&file).map_err(|e| format!("序列化失败：{e}"))?;
     std::fs::write(&target, text).map_err(|e| format!("写入失败：{e}"))?;
@@ -590,13 +611,14 @@ pub struct CheckOverview {
 #[tauri::command]
 pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<CheckOverview> {
     let catalog = state.catalog();
-    let mut map: BTreeMap<(String, String), CheckOverview> = BTreeMap::new();
+    // **按组（= 一页）聚合**：校核文件是「同一页共用一份」，所以列表也按组出一行，
+    // 否则同页的十几个品种会各自显示「缺」，导入一次却全都变成「有」，看着很奇怪。
+    let mut map: BTreeMap<String, CheckOverview> = BTreeMap::new();
     for entry in catalog.search("", None) {
         let code = entry.code.clone();
         let variety = variety_of(&code);
-        let group = group_of(state.inner(), &code);
-        let key = (group.clone(), variety.clone());
-        let row = map.entry(key).or_insert_with(|| CheckOverview {
+        let group = key_of(state.inner(), &code);
+        let row = map.entry(group.clone()).or_insert_with(|| CheckOverview {
             variety: variety.clone(),
             group: group.clone(),
             name: entry.name.clone(),
@@ -607,11 +629,10 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
         row.codes += 1;
     }
     for row in map.values_mut() {
-        // 和 `find_for` 同一个口径：先看组文件，再看品种文件
-        // 和 `find_for` 同一个口径：品种文件 → 组文件（哪个在就算有）
-        let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
+        // 和 `find_for` 同一个口径：组文件 → 品种文件（哪个在就算有）
         let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
-        let hit = [variety_file, group_file].into_iter().find(|path| path.is_file());
+        let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
+        let hit = [group_file, variety_file].into_iter().find(|path| path.is_file());
         if let Some(path) = hit {
             row.has_file = true;
             row.file = path

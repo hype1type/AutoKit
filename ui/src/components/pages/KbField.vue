@@ -80,8 +80,8 @@ function rangeTitle(part: KbPart, name: string): string {
   if (!expected) return '校核表里没有这一项'
   const label = checkLabelOf(part, name)
   const head =
-    label && label !== name ? `校核表参数：${label}（这里叫 ${name}）` : `校核表参数：${label || name}`
-  return `${head}\n标准：${expected}`
+    label && label !== name ? `校核表参数：${label}\n（这里叫 ${name}）` : `校核表参数：${label || name}`
+  return `${head}`
 }
 
 /** 上一次校核的结论（从块值里读，持久化）。 */

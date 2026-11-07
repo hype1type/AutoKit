@@ -200,7 +200,7 @@ async function doImportCheck() {
     if (!picked || Array.isArray(picked)) return
     const row = await checkImport(code, picked)
     await loadChecks()
-    toastOk(`已导入校核文件：${row.variety}（${row.columns} 列 / ${row.rows} 行）`)
+    toastOk(`已导入校核文件：${row.group || row.variety} 组 · ${row.columns} 列 / ${row.rows} 行（同页共用）`)
   } catch (err) {
     toastError(err, '导入校核文件失败')
   }
@@ -453,14 +453,14 @@ onMounted(() => {
           />
           <span class="fill" />
           <span class="hint">
-            共 {{ overview.length }} 个品种 · 已有 {{ overview.filter((r) => r.hasFile).length }} ·
+            共 {{ overview.length }} 个组（页）· 已有 {{ overview.filter((r) => r.hasFile).length }} ·
             缺 {{ overview.filter((r) => !r.hasFile).length }}<template v-if="checkKeyword.trim()">
               · 命中 {{ checkHits }}</template>
           </span>
         </div>
-        <el-table :data="shownOverview" size="small" height="calc(100vh - 190px)" :row-key="(row: CheckOverview) => `${row.variety}-${row.group}`">
-          <el-table-column prop="variety" label="品种" width="90" />
-          <el-table-column prop="group" label="组" width="70" />
+        <el-table :data="shownOverview" size="small" height="calc(100vh - 190px)" :row-key="(row: CheckOverview) => row.group">
+          <el-table-column prop="group" label="组（= 一页）" width="110" />
+          <el-table-column prop="variety" label="代表品种" width="90" />
           <el-table-column prop="name" label="零件名" min-width="140" show-overflow-tooltip />
           <el-table-column label="编号" width="60">
             <template #default="{ row }">{{ row.codes }}</template>

@@ -125,7 +125,7 @@ async function importCheckDoc() {
     const row = await checkImport(code, picked)
     await loadCheckDoc(code)
     showCheckDoc.value = true
-    toastOk(`已导入校核文件：${row.variety}（${row.columns} 列 / ${row.rows} 行）`)
+    toastOk(`已导入校核文件：${row.group || row.variety} 组 · ${row.columns} 列 / ${row.rows} 行（同一页共用一份）`)
   } catch (err) {
     toastError(err, '导入校核文件失败')
   }

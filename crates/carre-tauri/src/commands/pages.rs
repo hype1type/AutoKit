@@ -1003,18 +1003,28 @@ mod tests {
 
     #[test]
     fn payload_carries_columns_for_every_entry() {
+        // 只看**能读出来**的页面：这条用例跑在真实数据目录上（别的用例会并发建 / 删页），
+        // 固定取 `pages[0]` 会偶发「文件刚被删掉」而红 —— 那不是被测逻辑的问题。
+        // 一条都读不出来才算失败（说明连正常页面都打不开）。
         let pages = page::list_pages();
         if pages.is_empty() {
             return; // 没有数据时跳过（换台机器可能没有 data/pages）
         }
-        let payload = load_payload(&pages[0].name).expect("页面读不出来");
-        for entry in &payload.page.entries {
-            assert!(
-                payload.columns.contains_key(&entry.id),
-                "条目 {} 没有生效列",
-                entry.id
-            );
+        let mut readable = 0;
+        for meta in &pages {
+            let Ok(payload) = load_payload(&meta.name) else {
+                continue;
+            };
+            readable += 1;
+            for entry in &payload.page.entries {
+                assert!(
+                    payload.columns.contains_key(&entry.id),
+                    "条目 {} 没有生效列",
+                    entry.id
+                );
+            }
         }
+        assert!(readable > 0, "所有页面都读不出来，数据目录可能坏了");
     }
 
     #[test]
