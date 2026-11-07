@@ -1,0 +1,140 @@
+/**
+ * 模板清单（左栏）的接线冒烟：props / 事件 / 拖动落点的 DOM 约定。
+ *
+ * 这里只验接线，不验业务规则 —— 分组逻辑在 `useEntryGroups`（`entryGroups.test.ts` 覆盖）、
+ * 多选的集合运算在 `ui/entrySelect`（`entrySelect.test.ts` 覆盖）。
+ * 真正会悄悄坏掉的是 `useEntryDrag` 依赖的两个约定：`.entry[data-id]` 与
+ * `.group-head[data-group]`。
+ */
+import ElementPlus from 'element-plus'
+import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import type { TemplateMeta } from '../src/api/pages'
+
+const { default: TemplateList } = await import('../src/components/template/TemplateList.vue')
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+function meta(name: string, patch: Partial<TemplateMeta> = {}): TemplateMeta {
+  return {
+    name,
+    title: name,
+    blocks: 3,
+    hasTable: false,
+    locked: false,
+    note: '',
+    error: '',
+    ...patch
+  } as TemplateMeta
+}
+
+const A = meta('甲模板')
+const B = meta('乙模板', { hasTable: true })
+
+function mountList(patch: Record<string, unknown> = {}) {
+  return mount(TemplateList as never, {
+    props: {
+      metas: [A, B],
+      groups: [
+        { name: '第一批', items: [A] },
+        { name: '', items: [B] }
+      ],
+      activeName: '甲模板',
+      dirty: false,
+      multiMode: false,
+      selected: new Set<string>(),
+      allPicked: false,
+      collapsed: {},
+      dragId: '',
+      dragOverId: '',
+      dragAfter: false,
+      dragOverGroup: null,
+      ...patch
+    } as never,
+    global: { plugins: [ElementPlus, createPinia()] }
+  })
+}
+
+describe('TemplateList', () => {
+  it('按组画标题、条数，「未分组」排在后面', () => {
+    const wrapper = mountList()
+    const heads = wrapper.findAll('.group-head')
+    expect(heads).toHaveLength(2)
+    expect(heads[0].text()).toContain('第一批')
+    expect(heads[0].find('.count').text()).toBe('1')
+    expect(heads[1].classes()).toContain('none')
+    expect(wrapper.findAll('.entry')).toHaveLength(2)
+  })
+
+  it('条目行带 data-id、组标题带 data-group（拖动落点靠这个找）', () => {
+    const wrapper = mountList()
+    const rows = wrapper.findAll('.entry')
+    expect(rows[0].attributes('data-id')).toBe('甲模板')
+    expect(rows[0].classes()).toContain('grouped')
+    expect(rows[1].classes()).not.toContain('grouped')
+    expect(wrapper.findAll('.group-head')[0].attributes('data-group')).toBe('第一批')
+    expect(wrapper.findAll('.group-head')[1].classes()).toContain('none')
+  })
+
+  it('点一行抛 open（名字）', async () => {
+    const wrapper = mountList()
+    await wrapper.findAll('.entry')[1].trigger('click')
+    expect(wrapper.emitted('open')![0]).toEqual(['乙模板'])
+  })
+
+  it('按下一行抛 drag-start，带名字和事件', () => {
+    const wrapper = mountList()
+    const rows = wrapper.findAll('.entry')
+    rows[0].element.dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 })
+    )
+    const payload = wrapper.emitted('drag-start')?.[0] as [string, PointerEvent] | undefined
+    expect(payload?.[0]).toBe('甲模板')
+  })
+
+  it('组操作与折叠各抛一次', async () => {
+    const wrapper = mountList()
+    const head = wrapper.findAll('.group-head')[0]
+    await head.findAll('.ghost')[0].trigger('click')
+    await head.findAll('.ghost')[1].trigger('click')
+    await head.find('.caret').trigger('click')
+    expect(wrapper.emitted('rename-group')![0]).toEqual(['第一批'])
+    expect(wrapper.emitted('remove-group')![0]).toEqual(['第一批'])
+    expect(wrapper.emitted('toggle-collapse')![0]).toEqual(['第一批'])
+    // 折叠箭头与组操作不能冒泡成「打开模板」
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('多选模式：出现勾选框与「已选 N」，勾一条抛 toggle-pick 而不是 open', async () => {
+    const wrapper = mountList({ multiMode: true, selected: new Set(['甲模板']) })
+    expect(wrapper.find('.multi-bar').text()).toContain('已选 1')
+    const boxes = wrapper.findAll('.entry .pick')
+    expect(boxes).toHaveLength(2)
+    await boxes[1].trigger('click')
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('收起的组不画条目', () => {
+    const wrapper = mountList({ collapsed: { 第一批: true } })
+    expect(wrapper.findAll('.entry')).toHaveLength(1)
+    expect(wrapper.findAll('.group-head')[0].find('.caret').classes()).not.toContain('open')
+  })
+
+  it('拖动落点高亮：压在组上给 drop-target、压在行前后给 drop-before/after', () => {
+    expect(
+      mountList({ dragOverGroup: '第一批' }).findAll('.group-head')[0].classes()
+    ).toContain('drop-target')
+    expect(
+      mountList({ dragOverId: '乙模板', dragAfter: true }).findAll('.entry')[1].classes()
+    ).toContain('drop-after')
+  })
+
+  it('读不出来的模板标 broken（标题要能看出这条坏了）', () => {
+    const wrapper = mountList({ metas: [meta('坏的', { error: 'JSON 解析失败' })], groups: [{ name: '', items: [meta('坏的', { error: 'JSON 解析失败' })] }] })
+    expect(wrapper.find('.name').classes()).toContain('broken')
+  })
+})

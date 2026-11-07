@@ -10,7 +10,6 @@
  */
 import { computed, ref } from 'vue'
 
-import type { Entry } from '../api/pages'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
 import { confirmAction, promptText, toastError } from '../ui/feedback'
@@ -21,8 +20,22 @@ interface SavedGroups {
   assign?: Record<string, string>
 }
 
-export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
+/** 这一套分组功能既给条目用也给模板用，只有存盘键前缀与文案里的名词不同。 */
+export interface GroupOptions {
+  /** `ui_extra.json` 里的键前缀：条目 `entryGroups`、模板 `templateGroups`。 */
+  keyPrefix?: string
+  /** 文案里的名词（「条目」/「模板」），出现在提示与确认框里。 */
+  noun?: string
+}
+
+export function useEntryGroups<T extends { id: string }>(
+  pageName: () => string,
+  entries: () => T[],
+  options: GroupOptions = {}
+) {
   const app = useAppStore()
+  const keyPrefix = options.keyPrefix ?? 'entryGroups'
+  const noun = options.noun ?? '条目'
 
   /** 组的顺序（侧栏按这个顺序排）。 */
   const entryGroups = ref<string[]>([])
@@ -31,11 +44,11 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
   /** 哪个组收起来了。只影响这一眼，不落盘。 */
   const collapsedGroups = ref<Record<string, boolean>>({})
 
-  const groupsKey = computed(() => `entryGroups:${pageName()}`)
+  const groupsKey = computed(() => `${keyPrefix}:${pageName()}`)
 
   /** 按组切好的条目（'' 表示未分组，永远排最后）。 */
   const groupedEntries = computed(() => {
-    const buckets = new Map<string, Entry[]>()
+    const buckets = new Map<string, T[]>()
     for (const group of entryGroups.value) buckets.set(group, [])
     // 认得的组名。分配表里出现「组已经不存在」的名字时按未分组处理：
     // 否则这条会进一个永远不被渲染的桶，从侧栏里凭空消失（数据还在，只是看不见）。
@@ -46,7 +59,7 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
       if (!buckets.has(group)) buckets.set(group, [])
       buckets.get(group)?.push(entry)
     }
-    const out: { name: string; entries: Entry[] }[] = []
+    const out: { name: string; entries: T[] }[] = []
     for (const name of entryGroups.value) out.push({ name, entries: buckets.get(name) ?? [] })
     out.push({ name: '', entries: buckets.get('') ?? [] })
     return out
@@ -120,7 +133,7 @@ export function useEntryGroups(pageName: () => string, entries: () => Entry[]) {
   }
 
   async function removeGroup(name: string) {
-    const ok = await confirmAction(`删掉组「${name}」？组里的条目会回到未分组。`, {
+    const ok = await confirmAction(`删掉组「${name}」？组里的${noun}会回到未分组。`, {
       title: '删除组',
       confirmText: '删除'
     })

@@ -40,6 +40,10 @@ import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useHotkeys } from '../ui/hotkeys'
 import BlockSection from '../components/template/BlockSection.vue'
 import TableSection from '../components/template/TableSection.vue'
+import TemplateList from '../components/template/TemplateList.vue'
+import { useEntryDrag } from '../composables/useEntryDrag'
+import { useEntryGroups } from '../composables/useEntryGroups'
+import { allPicked, pickAll, togglePick } from '../ui/entrySelect'
 
 const app = useAppStore()
 
@@ -65,6 +69,129 @@ const dirty = computed(() => {
 const errorCount = computed(() => problems.value.filter((item) => item.error).length)
 const warnCount = computed(() => problems.value.length - errorCount.value)
 
+// ---------------------------------------------------------------------------
+// 左栏清单：分组 / 多选 / 拖拽归类
+// ---------------------------------------------------------------------------
+//
+// 分组存 `ui_extra.json` 的 `templateGroups:templates`（模板没有「组」字段，也不能塞进
+// 模板文件 —— 存进去 core 保存时会把它丢掉）。多选与拖拽的判定复用数据页那一套：
+// `useEntryGroups` 只认 `{ id }`，模板用**名字**当 id。
+const tplItems = computed(() => metas.value.map((meta) => ({ id: meta.name })))
+
+const {
+  entryAssign: tplAssign,
+  collapsedGroups: tplCollapsed,
+  groupedEntries: groupedTemplates,
+  loadGroups,
+  addGroup,
+  renameGroup,
+  removeGroup,
+  assignEntry: assignTemplate
+} = useEntryGroups(() => 'templates', () => tplItems.value, {
+  keyPrefix: 'templateGroups',
+  noun: '模板'
+})
+
+/** 分组后的清单：把 id 换回模板摘要。 */
+const templateBuckets = computed(() =>
+  groupedTemplates.value.map((bucket) => ({
+    name: bucket.name,
+    items: bucket.entries
+      .map((item) => metas.value.find((meta) => meta.name === item.id))
+      .filter((meta): meta is TemplateMeta => Boolean(meta))
+  }))
+)
+
+/** 多选：只在「删除一批」时用得上，其余动作还是单选。 */
+const multiMode = ref(false)
+const pickedTemplates = ref(new Set<string>())
+const allPickedTemplates = computed(() => allPicked(pickedTemplates.value, metas.value.map((m) => m.name)))
+
+function toggleMulti() {
+  multiMode.value = !multiMode.value
+  if (!multiMode.value) pickedTemplates.value = new Set()
+}
+
+function onPickTemplate(name: string, on: boolean) {
+  pickedTemplates.value = togglePick(pickedTemplates.value, name, on)
+}
+
+function toggleAllTemplates(on: boolean) {
+  pickedTemplates.value = pickAll(metas.value.map((m) => m.name), on)
+}
+
+/** 拖动：条目行的排序对模板没意义（清单按名字排），落在别的组上就归组。 */
+const {
+  dragId,
+  dragOverId,
+  dragAfter,
+  dragOverGroup,
+  startDrag: startTemplateDrag,
+  clickSuppressed
+} = useEntryDrag<{ id: string }>({
+  disabled: () => multiMode.value,
+  groupOf: (name) => tplAssign.value[name] ?? '',
+  onMoveToGroup: async (item, group) => {
+    await assignTemplate(item.id, group)
+  },
+  onReorder: () => {
+    /* 模板不打乱顺序：拖到行上只按那一行的组分归类 */
+  }
+})
+
+/** 点一行：平时打开（有改动先问），刚拖完的那一下吞掉。 */
+function onTemplateClick(name: string) {
+  if (clickSuppressed()) return
+  if (multiMode.value) {
+    onPickTemplate(name, !pickedTemplates.value.has(name))
+    return
+  }
+  void open(name)
+}
+
+/** 批量删除：锁定的、被工具页用着的跳过，其余进回收站。 */
+async function deleteSelectedTemplates() {
+  const names = [...pickedTemplates.value]
+  if (names.length === 0) return
+  const ok = await confirmAction(`删除选中的 ${names.length} 个模板？\n模板文件会进回收站，可以还原。`, {
+    title: '批量删除模板',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  const skipped: string[] = []
+  for (const name of names) {
+    const meta = metas.value.find((item) => item.name === name)
+    if (meta?.locked) {
+      skipped.push(`${name}（随工具页锁定）`)
+      continue
+    }
+    const used = await pagesUsingTemplate(name).catch(() => [])
+    if (used.length > 0) {
+      skipped.push(`${name}（被 ${used.length} 个工具页用着）`)
+      continue
+    }
+    try {
+      await deleteTemplate(name)
+      if (selected.value === name) {
+        selected.value = ''
+        saved.value = null
+        draft.value = null
+      }
+    } catch {
+      skipped.push(`${name}（删除失败）`)
+    }
+  }
+  pickedTemplates.value = new Set()
+  multiMode.value = false
+  await loadList()
+  if (skipped.length > 0) {
+    app.setStatus(`已删除 ${names.length - skipped.length} 个，跳过：${skipped.join('、')}`, 'error')
+  } else {
+    toastOk(`已删除 ${names.length} 个模板（在回收站里）`)
+  }
+}
+
 /** 名称是否改过：改过就要连文件名一起改（页面按名称引用模板）。 */
 const renamed = computed(
   () => Boolean(draft.value && saved.value && draft.value.名称 !== saved.value.名称)
@@ -76,6 +203,7 @@ const renamed = computed(
 async function loadList(keep?: string) {
   try {
     metas.value = await listTemplates()
+    await loadGroups()
     if (keep) {
       if (metas.value.some((meta) => meta.name === keep)) await open(keep)
       return
@@ -429,30 +557,31 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
     </div>
 
     <div class="body">
-      <!-- 左：模板清单（点一行打开） -->
-      <aside class="tpl-list">
-        <div class="list-head">模板 {{ metas.length }}</div>
-        <div class="list scroll">
-          <div
-            v-for="meta in metas"
-            :key="meta.name"
-            class="item"
-            :class="{ active: meta.name === selected }"
-            :title="meta.error ? `读不出来：${meta.error}` : meta.note || meta.name"
-            @click="open(meta.name)"
-          >
-            <span class="name" :class="{ broken: Boolean(meta.error) }">{{ meta.title }}</span>
-            <span class="meta hint">
-              <template v-if="meta.error">读不出来：{{ meta.error }}</template>
-              <template v-else>
-                {{ meta.blocks }} 块<template v-if="meta.hasTable"> · 带表</template>
-                <template v-if="meta.locked"> · 随页锁定</template>
-              </template>
-            </span>
-          </div>
-          <el-empty v-if="metas.length === 0" description="还没有模板，点「新建」" :image-size="56" />
-        </div>
-      </aside>
+      <!-- 左：模板清单（分组 / 多选 / 拖拽归类） -->
+      <TemplateList
+        :metas="metas"
+        :groups="templateBuckets"
+        :active-name="selected"
+        :dirty="dirty"
+        :multi-mode="multiMode"
+        :selected="pickedTemplates"
+        :all-picked="allPickedTemplates"
+        :collapsed="tplCollapsed"
+        :drag-id="dragId"
+        :drag-over-id="dragOverId"
+        :drag-after="dragAfter"
+        :drag-over-group="dragOverGroup"
+        @open="onTemplateClick"
+        @add-group="addGroup"
+        @toggle-multi="toggleMulti"
+        @toggle-all="toggleAllTemplates"
+        @delete-selected="deleteSelectedTemplates"
+        @toggle-pick="onPickTemplate"
+        @toggle-collapse="(name: string) => (tplCollapsed[name] = !tplCollapsed[name])"
+        @rename-group="renameGroup"
+        @remove-group="removeGroup"
+        @drag-start="(name: string, event: PointerEvent) => startTemplateDrag({ id: name }, event)"
+      />
 
       <!-- 右：这个模板的定义 -->
       <section v-if="draft" class="detail scroll">
@@ -569,81 +698,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
   min-height: 0;
 }
 
-/* 左栏：模板清单（旧版 236px） */
-.tpl-list {
-  width: 236px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  min-height: 0;
-}
-
-.list-head {
-  flex: none;
-  padding: 5px 9px;
-  font-size: 11px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 5px;
-}
-
-.item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  width: 100%;
-  padding: 5px 8px;
-  margin-bottom: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  cursor: pointer;
-}
-
-.item:hover {
-  background: var(--row-hover);
-  border-color: var(--accent);
-}
-
-.item.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.item .name {
-  font-size: 12.5px;
-  color: var(--text);
-}
-
-.item.active .name {
-  font-weight: 700;
-  color: var(--accent-deep);
-}
-
-.item .name.broken {
-  color: var(--danger);
-}
-
-.item .meta {
-  font-size: 10.5px;
-  width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* 右栏：模板定义 */
-.detail {
+/* 右栏：模板定义 */.detail {
   flex: 1;
   min-width: 0;
   overflow: auto;
