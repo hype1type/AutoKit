@@ -16,8 +16,18 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-/// 界面上能选的块类型。前七种是「要录入的字段」，后两种是排版用的静态块。
+/// 界面上能选的块类型，**按新增块下拉里的显示顺序**排。
+///
+/// 这是全项目唯一一份权威清单：命令层的 `block_kinds` 直接返回它，模板校验靠
+/// `BlockKind::is_known` 判断，谁也别再手写一份数组。
+///
+/// 历史坑：这份常量曾经停在 `Parts` 之前没跟上 `BlockKind`，于是界面上「加不出
+/// 标准件块」，而 core 的解析/校验/渲染其实都支持 —— 结果在命令层又抄了一份
+/// 「我们扩展的类型」数组去补，最后变成两处白名单各说各话。
+/// 现在由 `every_listed_kind_round_trips` / `block_kinds_covers_every_known_variant`
+/// 两个用例把「常量 ↔ 枚举」钉在一起，漏一个就红。
 pub const BLOCK_KINDS: &[&str] = &[
+    // 要录入的字段
     "文字",
     "长文本",
     "数值",
@@ -25,6 +35,14 @@ pub const BLOCK_KINDS: &[&str] = &[
     "下拉",
     "链接",
     "图片",
+    "标准件",
+    // 一次动作，结果写回某个块
+    "判断",
+    "复制",
+    "脚本",
+    "CATIA宏",
+    "知识工程",
+    // 排版用的静态块
     "小标题",
     "分隔线",
 ];
@@ -48,6 +66,16 @@ pub enum BlockKind {
     /// 值是字符数组（`["Q320", "Q324"]`），跟图片 / 链接一样按列表处理；
     /// 只是录入界面不是文本框，而是「搜索 + 点一条 + 芯片列表」。
     Parts,
+    /// 动作块：比较两个块的内容是否一致，只出结论、不写数据。
+    Judge,
+    /// 动作块：把选中的几个块拷进剪贴板。
+    Copy,
+    /// 动作块：跑一个本地 .py，stdout 写回目标块。
+    Script,
+    /// 动作块：调 CATIA 进程内的 .catvbs 宏，结果按同名块写回。
+    CatiaMacro,
+    /// 动作块：读 CATIA 零件的参数（Python 读，结果存在块值里）。
+    Kb,
     /// 排版块：只显示 `label` 作为分节标题，不占数据键、不进录入表单。
     Heading,
     /// 排版块：一条横线，把表单分成上下两段。
@@ -67,6 +95,11 @@ impl BlockKind {
             "链接" | "网址" => Self::Link,
             "图片" | "图片组" => Self::Image,
             "标准件" | "标准件引用" | "零件" | "零件清单" => Self::Parts,
+            "判断" | "对比" => Self::Judge,
+            "复制" | "拷贝" => Self::Copy,
+            "脚本" | "Python脚本" => Self::Script,
+            "CATIA宏" | "catia宏" | "宏" => Self::CatiaMacro,
+            "知识工程" | "参数读取" => Self::Kb,
             "小标题" | "标题" | "分节" => Self::Heading,
             "分隔线" | "分割线" | "横线" => Self::Divider,
             other => Self::Unknown(other.to_string()),
@@ -84,6 +117,11 @@ impl BlockKind {
             Self::Link => "链接",
             Self::Image => "图片",
             Self::Parts => "标准件",
+            Self::Judge => "判断",
+            Self::Copy => "复制",
+            Self::Script => "脚本",
+            Self::CatiaMacro => "CATIA宏",
+            Self::Kb => "知识工程",
             Self::Heading => "小标题",
             Self::Divider => "分隔线",
             Self::Unknown(raw) => raw,
@@ -97,6 +135,17 @@ impl BlockKind {
         !matches!(self, Self::Heading | Self::Divider)
     }
 
+    /// 动作块：界面上是一颗按钮，不是输入框。
+    ///
+    /// 「有按钮」不等于「不受只读限制」—— 查看态照样要能看见它（见 AGENTS.md §2），
+    /// 这里只用来决定录入界面给哪种控件。
+    pub fn is_action(&self) -> bool {
+        matches!(
+            self,
+            Self::Judge | Self::Copy | Self::Script | Self::CatiaMacro | Self::Kb
+        )
+    }
+
     /// 录入时要给一块高的多行输入框。
     pub fn is_multiline(&self) -> bool {
         matches!(self, Self::LongText)
@@ -105,6 +154,14 @@ impl BlockKind {
     /// 值天然是一个列表（可以放多张图 / 多个链接 / 多个标准件）。
     pub fn is_list(&self) -> bool {
         matches!(self, Self::Image | Self::Link | Self::Parts)
+    }
+
+    /// 值是一段纯文本：能当条目标题，也能被「复制」块拷走。
+    pub fn is_text_value(&self) -> bool {
+        matches!(
+            self,
+            Self::Text | Self::LongText | Self::Number | Self::Date | Self::Select | Self::Link
+        )
     }
 
     /// 是不是认得的类型（认不出的校验时提示一句）。
@@ -531,6 +588,70 @@ mod tests {
         assert!(!BlockKind::parse("分隔线").is_input());
         assert!(BlockKind::parse("图片").is_input());
         assert!(BlockKind::parse("").is_input());
+    }
+
+    /// `BLOCK_KINDS` 里每一项都必须认得出、且写回去名字不变。
+    ///
+    /// 这条是防「常量漏了某个类型」的硬护栏：以前 `BLOCK_KINDS` 停在 `Parts` 之前，
+    /// 模板编辑器里就加不出标准件块，命令层只好再手抄一份白名单去补。
+    #[test]
+    fn every_listed_kind_round_trips() {
+        for name in BLOCK_KINDS {
+            let kind = BlockKind::parse(name);
+            assert!(kind.is_known(), "BLOCK_KINDS 里的「{name}」解析不出来");
+            assert_eq!(kind.as_str(), *name, "「{name}」写回去换了名字");
+            assert_eq!(
+                serde_json::to_string(&kind).unwrap(),
+                format!("\"{name}\""),
+                "「{name}」存成文件不是这个名字"
+            );
+        }
+    }
+
+    /// 反过来：每种认得的类型都必须出现在 `BLOCK_KINDS` 里（不能只加枚举不加清单）。
+    #[test]
+    fn block_kinds_covers_every_known_variant() {
+        let all = [
+            BlockKind::Text,
+            BlockKind::LongText,
+            BlockKind::Number,
+            BlockKind::Date,
+            BlockKind::Select,
+            BlockKind::Link,
+            BlockKind::Image,
+            BlockKind::Parts,
+            BlockKind::Judge,
+            BlockKind::Copy,
+            BlockKind::Script,
+            BlockKind::CatiaMacro,
+            BlockKind::Kb,
+            BlockKind::Heading,
+            BlockKind::Divider,
+        ];
+        for kind in &all {
+            assert!(
+                BLOCK_KINDS.contains(&kind.as_str()),
+                "「{}」是认得的类型，但没进 BLOCK_KINDS（界面上会加不出来）",
+                kind.as_str()
+            );
+        }
+        assert_eq!(
+            all.len(),
+            BLOCK_KINDS.len(),
+            "BLOCK_KINDS 里有这个用例没覆盖到的项：{BLOCK_KINDS:?}"
+        );
+    }
+
+    /// 动作块：界面上是按钮，不是输入框；但照样占数据键。
+    #[test]
+    fn action_kinds_are_marked() {
+        for name in ["判断", "复制", "脚本", "CATIA宏", "知识工程"] {
+            let kind = BlockKind::parse(name);
+            assert!(kind.is_action(), "「{name}」应该算动作块");
+            assert!(kind.is_input(), "「{name}」占数据键，不能当排版块");
+        }
+        assert!(!BlockKind::parse("文字").is_action());
+        assert!(!BlockKind::parse("标准件").is_action());
     }
 
     /// 对齐 / 字号存成中文，人改文件时读得懂；认不出的按默认值。

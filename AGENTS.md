@@ -55,21 +55,32 @@
 
 ## 2. 新增一种「块类型」的固定清单
 
-这是本项目最容易漏的地方：加一个块要改 **6 处**，少一处就表现为"某个状态下功能不见了"。
-按顺序改，改完对照本表勾一遍：
+块类型现在是**注册表**驱动，不再是"六处白名单手工同步"。加一个类型只改 2 处，
+其余全部自动跟上：
 
-1. `crates/carre-core/src/block.rs` —— 常量 / 类型白名单
-2. `crates/carre-tauri/src/commands/pages.rs` —— **两处**数组（约 502 行、约 957 行）
-3. `ui/src/components/pages/EntryForm.vue` —— **查看态**分支（`block.类型 === '…'`）
-4. `ui/src/components/pages/EntryForm.vue` —— **编辑态**分支（第二段 `v-if` 链）
-5. `ui/src/views/TemplateView.vue` —— 模板编辑器里的配置表单
-6. `ui/src/views/PageView.vue` —— 标题来源候选（排除列表）
+1. `crates/carre-core/src/block.rs` —— `BlockKind` 加变体 + `parse`/`as_str` 加分支
+   + `BLOCK_KINDS` 里加名字（同一个文件里的三小步）。
+   **`BLOCK_KINDS` 是唯一权威清单**：命令层的 `block_kinds` 直接返回它，
+   模板校验靠 `is_known` 判断，谁也别再抄一份数组。
+   core 的两个用例（`every_listed_kind_round_trips` /
+   `block_kinds_covers_every_known_variant`）会把"常量 ↔ 枚举"钉死，漏一个就红。
+2. `ui/src/ui/blockKinds.ts` —— 需要专用录入控件（不是普通输入框）时，
+   往 `SPECIAL_FIELDS` 里加一条 `{ component, props }`。
 
-**硬要求**：查看态和编辑态必须都能渲染这个块。查看态不许出现"按钮整块消失"，
+可选（按需）：
+
+3. `ui/src/views/TemplateView.vue` —— 这个类型在模板编辑器里要配参数时，加一段配置表单。
+4. `ui/src/ui/blockKinds.ts` 的 `TITLE_EXCLUDED` / `COPY_EXCLUDED` —— 只有当它
+   "不能当标题"或"不能被复制"时才往里加（默认是能）。
+
+**硬要求**：查看态和编辑态必须都能渲染这个块。现在两者共用 `EntryForm.vue` 里的
+**同一个** `<component :is>` 分支（专用组件只多收一个 `readonly`），所以这一点由
+结构保证；新写控件时组件必须接受 `readonly`，查看态不许出现"按钮整块消失"，
 只能"按钮在、但不写回数据"（临时选择放组件本地的 `localPick` / `localArgs`）。
 
-> 历史事故：脚本块、CATIA 宏块都出现过"只读界面没有执行按钮"，原因都是第 3、4 处只改了一处。
-> 这两处分支是并列的 `v-if` 链，没有编译器保护，只能靠这张表。
+> 历史事故：脚本块、CATIA 宏块都出现过"只读界面没有执行按钮"，原因是当时查看态与
+> 编辑态是两段并列的 `v-if` 链、只改了一处。改成注册表 + 单一分支之后这类漏改
+> 在结构上不可能再发生 —— **别再退回两段链的写法**。
 
 ---
 

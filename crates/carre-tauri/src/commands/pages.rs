@@ -495,21 +495,13 @@ pub fn delete_template(name: String) -> CmdResult<String> {
 }
 
 /// 模板校验结果（保存前先看一眼）。
+///
+/// 块类型认不认识由 core 的 `BlockKind` 说了算 —— 这里**不再补一份白名单**去过滤
+/// 「类型不认识」的提示。以前那份额外数组（标准件 / 知识工程 / 脚本 / CATIA宏 /
+/// 复制 / 判断）和 `BLOCK_KINDS`、和前端的分支链三处各写一遍，加个块类型就漏一处。
 #[tauri::command]
 pub fn validate_template(template: Template) -> Vec<ProblemDto> {
-    // core 只认得它自带的块类型；「标准件 / 知识工程 / 脚本 / 复制 / 判断」是我们扩展的，
-    // core 会保险地报一句「类型不认识，会按文字显示」—— 这句在我们这儿是噪音，过滤掉。
-    let ours = ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"];
-    template
-        .validate()
-        .iter()
-        .filter(|problem| {
-            !ours
-                .iter()
-                .any(|kind| problem.text.contains(&format!("类型「{kind}」")))
-        })
-        .map(ProblemDto::from)
-        .collect()
+    template.validate().iter().map(ProblemDto::from).collect()
 }
 
 /// 这个模板被哪些页面用着（删模板前的提醒）。
@@ -944,42 +936,42 @@ pub fn page_titles() -> Vec<(String, String)> {
 
 /// 模板里的块类型清单（模板编辑器的新增块下拉）。
 ///
-/// 不能直接用 `carre_core::block::BLOCK_KINDS`：那份常量停留在 `BlockKind::Parts`
-/// （「标准件」引用块）之前，漏了它 —— 界面上就加不出标准件块，而 core 的解析、
-/// 校验和数据页渲染其实都支持。这里按 `BlockKind::as_str` 的权威名字补齐
-/// （core 已冻结，不能去改那个常量）。
+/// 直接返回 core 的 `BLOCK_KINDS`：那份常量现在是唯一真源，和 `BlockKind` 由
+/// core 里的两个用例钉在一起。这里以前自己补过一份「扩展类型」数组，
+/// 结果是 core 加一个类型、这里就少一个。
 #[tauri::command]
 pub fn block_kinds() -> Vec<String> {
-    let mut kinds: Vec<String> = carre_core::block::BLOCK_KINDS
+    carre_core::block::BLOCK_KINDS
         .iter()
-        .map(|k| k.to_string())
-        .collect();
-    for extra in ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"] {
-        if !kinds.iter().any(|kind| kind == extra) {
-            kinds.push(extra.to_string());
-        }
-    }
-    kinds
+        .map(|kind| kind.to_string())
+        .collect()
 }
 
 #[cfg(test)]
 mod block_kinds_tests {
+    use std::collections::HashSet;
+
+    /// 清单要能直接喂给模板编辑器：不重复、每一项 core 都认。
     #[test]
-    fn kinds_include_the_parts_block() {
+    fn kinds_are_unique_and_parseable() {
         let kinds = super::block_kinds();
-        assert!(
-            kinds.iter().any(|kind| kind == "标准件"),
-            "缺少标准件块：{kinds:?}"
-        );
-        assert!(
-            kinds.iter().any(|kind| kind == "知识工程"),
-            "缺少知识工程块：{kinds:?}"
-        );
-        // core 的解析器认得这个名字，别写成别的串
-        assert_eq!(
-            carre_core::block::BlockKind::parse("标准件").as_str(),
-            "标准件"
-        );
+        let unique: HashSet<&String> = kinds.iter().collect();
+        assert_eq!(unique.len(), kinds.len(), "块类型有重复：{kinds:?}");
+        for kind in &kinds {
+            assert!(
+                carre_core::block::BlockKind::parse(kind).is_known(),
+                "「{kind}」core 不认识"
+            );
+        }
+    }
+
+    /// 界面上加得出来的类型，必须包含所有需要专用录入控件的块。
+    #[test]
+    fn kinds_include_action_and_parts_blocks() {
+        let kinds = super::block_kinds();
+        for wanted in ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"] {
+            assert!(kinds.iter().any(|kind| kind == wanted), "缺少「{wanted}」：{kinds:?}");
+        }
     }
 }
 

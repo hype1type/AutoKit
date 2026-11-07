@@ -1,0 +1,173 @@
+/**
+ * 块类型注册表（前端唯一一份）。
+ *
+ * 加一种块类型，以前要改 6 处：core 的常量、命令层的两处白名单、`EntryForm.vue`
+ * 的查看态分支、编辑态分支，还有模板编辑器与页面视图。现在后端只剩 core 那一份
+ * 权威清单（`carre_core::block::BLOCK_KINDS`），前端只剩这张表：
+ *
+ * 1. `SPECIAL_FIELDS` 里加一条（要用专用控件的块）；
+ * 2. 模板编辑器的配置表单（`TemplateView.vue`）该加输入项时再加。
+ *
+ * `EntryForm.vue` 的查看态与编辑态**共用**这张表 —— 它只负责把 `readonly` 传下去。
+ * 历史事故：脚本块、CATIA宏块都出现过「查看视图里没有执行按钮」，就是因为两段
+ * `v-if` 链是并列的、只改了一处。共用之后这种漏改在结构上不可能再发生。
+ */
+import type { Component } from 'vue'
+
+import type { BlockDef } from '../api/pages'
+import CatiaField from '../components/pages/CatiaField.vue'
+import CopyField from '../components/pages/CopyField.vue'
+import JudgeField from '../components/pages/JudgeField.vue'
+import KbField from '../components/pages/KbField.vue'
+import PartsField from '../components/pages/PartsField.vue'
+import ScriptField from '../components/pages/ScriptField.vue'
+
+/**
+ * 专用块组件能用的外部能力，由 `EntryForm.vue` 提供。
+ *
+ * 这些组件自己不读条目、不读模板：拿到的都是「键 → 值」的取用函数，
+ * 写回也交给外面（这样同一套组件能在查看态用，查看态不落盘）。
+ */
+export interface BlockFieldContext {
+  /** 查看视图：只读，不写回条目。 */
+  readonly: boolean
+  /** 取块的值，读成一行文字。 */
+  textOf: (key: string) => string
+  /** 取块的列表值（图片 / 标准件那种）。 */
+  listOf: (key: string) => string[]
+  /** 取块的原值（对象型块，如知识工程）。 */
+  blockOf: (key: string) => unknown
+  /** 块键 → 显示名。 */
+  labelOf: (key: string) => string
+  /** 写回一段文字。 */
+  setText: (key: string, text: string) => void
+  /** 写回一个列表值。 */
+  setList: (key: string, list: string[]) => void
+  /** 写回一个任意值（对象型块）；传 null 表示清掉这条覆盖。 */
+  setBlock: (key: string, value: unknown) => void
+  /** 「复制」块能选哪些块。 */
+  copyCandidates: (selfKey: string) => string[]
+  /** 「CATIA宏」一次回写多个键（按同名块）。 */
+  writeOutputs: (map: Record<string, string>) => void
+  /** 脚本目录里的 .py。 */
+  scripts: string[]
+  /** 正在重读脚本目录。 */
+  scriptsLoading: boolean
+  /** 重读脚本目录。 */
+  reloadScripts: () => void
+  /** 宏目录里的 .catvbs。 */
+  macros: string[]
+  /** 正在重读宏目录。 */
+  macrosLoading: boolean
+  /** 重读宏目录。 */
+  reloadMacros: () => void
+  /** 能承接宏输出的块键（也是宏参数下拉的候选）。 */
+  outputBlockKeys: string[]
+}
+
+/** 一种「有专用录入控件」的块。 */
+export interface SpecialField {
+  /** 录入 / 查看都用它。 */
+  component: Component
+  /** 传给组件的那套属性；查看态与编辑态只差一个 `readonly`。 */
+  props: (block: BlockDef, ctx: BlockFieldContext) => Record<string, unknown>
+}
+
+/**
+ * 类型 → 专用组件。
+ *
+ * 没在这张表里的类型走 `EntryForm.vue` 的通用分支（输入框 / 只读文本）。
+ * 键名必须和 core 里 `BlockKind::as_str()` 一致。
+ */
+export const SPECIAL_FIELDS: Record<string, SpecialField> = {
+  判断: {
+    component: JudgeField,
+    props: (block, ctx) => ({
+      options: block.选项,
+      valueOf: ctx.textOf,
+      labelOf: ctx.labelOf
+    })
+  },
+
+  复制: {
+    component: CopyField,
+    props: (block, ctx) => ({
+      keys: block.选项,
+      override: ctx.blockOf(block.键),
+      candidates: ctx.copyCandidates(block.键),
+      onOverride: (value: unknown) => ctx.setBlock(block.键, value),
+      valueOf: ctx.textOf,
+      labelOf: ctx.labelOf,
+      readonly: ctx.readonly || undefined
+    })
+  },
+
+  脚本: {
+    component: ScriptField,
+    props: (block, ctx) => ({
+      options: block.选项,
+      override: ctx.blockOf(block.键),
+      scripts: ctx.scripts,
+      reloading: ctx.scriptsLoading,
+      onOverride: (value: unknown) => ctx.setBlock(block.键, value),
+      valueOf: ctx.textOf,
+      readonly: ctx.readonly || undefined,
+      onWrite: (key: string, text: string) => ctx.setText(key, text),
+      onReload: () => ctx.reloadScripts()
+    })
+  },
+
+  CATIA宏: {
+    component: CatiaField,
+    props: (block, ctx) => ({
+      options: block.选项,
+      override: ctx.blockOf(block.键),
+      macros: ctx.macros,
+      reloading: ctx.macrosLoading,
+      onOverride: (value: unknown) => ctx.setBlock(block.键, value),
+      valueOf: ctx.textOf,
+      blockKeys: ctx.outputBlockKeys,
+      readonly: ctx.readonly || undefined,
+      onWrite: (key: string, text: string) => ctx.setText(key, text),
+      onOutputs: (map: Record<string, string>) => ctx.writeOutputs(map),
+      onReload: () => ctx.reloadMacros()
+    })
+  },
+
+  知识工程: {
+    component: KbField,
+    props: (block, ctx) => ({
+      modelValue: ctx.blockOf(block.键),
+      readonly: ctx.readonly || undefined,
+      'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
+    })
+  },
+
+  标准件: {
+    component: PartsField,
+    props: (block, ctx) => ({
+      blockKey: block.键,
+      modelValue: ctx.listOf(block.键),
+      readonly: ctx.readonly || undefined,
+      'onUpdate:modelValue': (list: string[]) => ctx.setList(block.键, list)
+    })
+  }
+}
+
+/** 这种块有没有专用控件（没有就走通用输入框）。 */
+export function specialField(kind: string): SpecialField | undefined {
+  return SPECIAL_FIELDS[kind]
+}
+
+/**
+ * 值是纯文本的块类型：能当条目标题、能被「复制」块拷走。
+ *
+ * 对应 core 的 `BlockKind::is_text_value()`。
+ */
+export const TEXT_KINDS = ['文字', '长文本', '数值', '日期', '下拉', '链接']
+
+/** 不能当标题来源的块：值是媒体 / 动作块，取出来不是人看的文字。 */
+export const TITLE_EXCLUDED = ['图片', '复制', '脚本', 'CATIA宏']
+
+/** 「复制」块里不该作为复制源的块：图片是媒体列表，分隔线只是装饰。 */
+export const COPY_EXCLUDED = ['图片', '分隔线', '复制']

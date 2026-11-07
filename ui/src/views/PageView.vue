@@ -36,6 +36,7 @@ import {
 import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
 import { copyText } from '../api/clipboard'
+import { TITLE_EXCLUDED } from '../ui/blockKinds'
 import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
@@ -312,13 +313,7 @@ const titleBlock = ref('')
 const titleKey = computed(() => `titleBlock:${props.pageName}`)
 /** 能当标题来源的块（图片 / 复制 / 脚本 / CATIA宏这类不算）。 */
 const titleCandidates = computed(() =>
-  (payload.value?.blocks ?? []).filter(
-    (block) =>
-      block.类型 !== '图片' &&
-      block.类型 !== '复制' &&
-      block.类型 !== '脚本' &&
-      block.类型 !== 'CATIA宏'
-  )
+  (payload.value?.blocks ?? []).filter((block) => !TITLE_EXCLUDED.includes(block.类型))
 )
 
 async function loadTitleBlock() {

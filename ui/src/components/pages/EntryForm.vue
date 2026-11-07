@@ -2,10 +2,15 @@
 /**
  * 条目表单：按模板的块声明画输入框。
  *
- * 块类型（core 的 `BlockKind`，序列化成中文）：文字 / 长文本 / 数值 / 日期 /
- * 下拉 / 链接 / 图片 / 小标题 / 分隔线。
- * 值的形状由 core 决定（`block::as_text` / `as_texts` / `as_number` 读的就是它），
- * 这里只负责「显示成什么样」和「改完写回去」，不校验业务规则。
+ * 块的**类型清单**在 core（`BlockKind` / `BLOCK_KINDS`），**专用控件**在
+ * `ui/src/ui/blockKinds.ts` 的注册表里。这里只做两件事：
+ *
+ * 1. 把条目值打包成一组取用函数（`fieldCtx`）交给注册表；
+ * 2. 没有专用控件的类型，按「查看态出文字 / 编辑态出输入框」画通用控件。
+ *
+ * 查看态与编辑态共用同一条链：专用控件只多收一个 `readonly`。
+ * 别再为某个类型单独写一段 `v-if` —— 两段并列分支漏改过一次（查看视图里
+ * 脚本块、CATIA宏块没有执行按钮），见 AGENTS.md §2。
  */
 import { computed, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -14,12 +19,7 @@ import { Files, Plus } from '@element-plus/icons-vue'
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
 import { pasteImage } from '../../api/clipboard'
-import CopyField from './CopyField.vue'
-import JudgeField from './JudgeField.vue'
-import KbField from './KbField.vue'
-import ScriptField from './ScriptField.vue'
-import CatiaField from './CatiaField.vue'
-import PartsField from './PartsField.vue'
+import { COPY_EXCLUDED, TEXT_KINDS, specialField, type BlockFieldContext } from '../../ui/blockKinds'
 import { scriptList } from '../../api/uiExtra'
 import { catiaMacroList } from '../../api/catia'
 import { imageBytes } from '../../api/image'
@@ -93,14 +93,51 @@ const groups = computed(() => {
  * 图片、表格、知识工程这些写进去会把结构弄坏，所以不让它们出现在候选里。
  */
 const outputBlockKeys = computed(() =>
-  props.blocks
-    .filter((block) => ['文字', '长文本', '数值', '日期', '下拉', '链接'].includes(block.类型))
-    .map((block) => block.键)
+  props.blocks.filter((block) => TEXT_KINDS.includes(block.类型)).map((block) => block.键)
 )
 
 /** 宏一次回写多个键值（按同名块）：逐个写进条目。 */
 function writeOutputs(map: Record<string, string>) {
   for (const [key, value] of Object.entries(map)) setText(key, value)
+}
+
+/**
+ * 交给专用控件的「取用 + 写回」能力。
+ *
+ * 每次渲染现拼一份：里面读的是 `props.readonly`、`scripts`、`macros` 这些响应式值，
+ * 拼在渲染函数里才能被追踪到（写成模块级常量就永远不会更新）。
+ */
+function fieldContext(): BlockFieldContext {
+  return {
+    readonly: props.readonly === true,
+    textOf,
+    listOf,
+    blockOf,
+    labelOf,
+    setText,
+    setList: setImages,
+    setBlock,
+    copyCandidates,
+    writeOutputs,
+    scripts: scripts.value,
+    scriptsLoading: scriptsLoading.value,
+    reloadScripts: loadScripts,
+    macros: macros.value,
+    macrosLoading: macrosLoading.value,
+    reloadMacros: loadMacros,
+    outputBlockKeys: outputBlockKeys.value
+  }
+}
+
+/** 这种块有没有专用控件：有就走注册表，没有走下面的通用分支。 */
+function specialIs(block: BlockDef) {
+  return specialField(block.类型)?.component
+}
+
+/** 专用控件的属性。查看态与编辑态只差 `readonly`，由 `fieldContext` 带上。 */
+function specialProps(block: BlockDef): Record<string, unknown> {
+  const field = specialField(block.类型)
+  return field ? field.props(block, fieldContext()) : {}
 }
 
 function textOf(key: string): string {
@@ -143,13 +180,7 @@ function setBlock(key: string, value: unknown) {
  */
 function copyCandidates(selfKey: string): string[] {
   return props.blocks
-    .filter(
-      (block) =>
-        block.键 !== selfKey &&
-        block.类型 !== '图片' &&
-        block.类型 !== '分隔线' &&
-        block.类型 !== '复制'
-    )
+    .filter((block) => block.键 !== selfKey && !COPY_EXCLUDED.includes(block.类型))
     .map((block) => block.键)
 }
 
@@ -268,7 +299,16 @@ watch(
             {{ textOf(block.键) || block.显示名 || '（小标题）' }}
           </div>
 
-          <!-- 只读（查看视图）：值直接排出来，不给输入框 -->
+          <!-- 专用控件（判断 / 复制 / 脚本 / CATIA宏 / 知识工程 / 标准件）：
+               查看态与编辑态共用这一处，区别只在传下去的 readonly ——
+               以前两段并列的 v-if 链各写一遍，漏改一次就是「查看视图里按钮整块消失」。 -->
+          <component
+            :is="specialIs(block)"
+            v-else-if="specialIs(block)"
+            v-bind="specialProps(block)"
+          />
+
+          <!-- 通用块 · 查看视图：值直接排出来，不给输入框 -->
           <template v-else-if="props.readonly">
             <div v-if="block.类型 === '图片'" class="images">
               <div v-for="stored in listOf(block.键)" :key="stored" class="thumb">
@@ -284,60 +324,6 @@ watch(
               </div>
               <span v-if="listOf(block.键).length === 0" class="value">—</span>
             </div>
-            <JudgeField
-              v-else-if="block.类型 === '判断'"
-              :options="block.选项"
-              :value-of="textOf"
-              :label-of="labelOf"
-            />
-            <CopyField
-              v-else-if="block.类型 === '复制'"
-              :keys="block.选项"
-              :override="blockOf(block.键)"
-              :candidates="copyCandidates(block.键)"
-              :on-override="(value: unknown) => setBlock(block.键, value)"
-              :value-of="textOf"
-              :label-of="labelOf"
-              readonly
-            />
-            <ScriptField
-              v-else-if="block.类型 === '脚本'"
-              :options="block.选项"
-              :override="blockOf(block.键)"
-              :scripts="scripts"
-              :reloading="scriptsLoading"
-              :on-override="(value: unknown) => setBlock(block.键, value)"
-              :value-of="textOf"
-              readonly
-              @write="(key, text) => setText(key, text)"
-              @reload="loadScripts"
-            />
-            <!-- CATIA 宏：查看态也能定位（只读 COM 调用），但不回写状态块 -->
-            <CatiaField
-              v-else-if="block.类型 === 'CATIA宏'"
-              :options="block.选项"
-              :override="blockOf(block.键)"
-              :macros="macros"
-              :reloading="macrosLoading"
-              :on-override="(value: unknown) => setBlock(block.键, value)"
-              :value-of="textOf"
-              :block-keys="outputBlockKeys"
-              readonly
-              @reload="loadMacros"
-            />
-            <KbField
-              v-else-if="block.类型 === '知识工程'"
-              :model-value="blockOf(block.键)"
-              readonly
-              @update:model-value="setBlock(block.键, $event)"
-            />
-            <PartsField
-              v-else-if="block.类型 === '标准件'"
-              :block-key="block.键"
-              :model-value="listOf(block.键)"
-              readonly
-              @update:model-value="setImages(block.键, $event)"
-            />
             <div v-else class="value" :class="{ pre: block.类型 === '长文本' }">
               {{ textOf(block.键) || '—' }}
             </div>
@@ -417,62 +403,6 @@ watch(
           <div v-else-if="block.类型 === '分隔线'" class="hr-block">
             <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
           </div>
-          <JudgeField
-            v-else-if="block.类型 === '判断'"
-            :options="block.选项"
-            :value-of="textOf"
-            :label-of="labelOf"
-          />
-          <CopyField
-            v-else-if="block.类型 === '复制'"
-            :keys="block.选项"
-            :override="blockOf(block.键)"
-            :candidates="copyCandidates(block.键)"
-            :on-override="(value: unknown) => setBlock(block.键, value)"
-            :value-of="textOf"
-            :label-of="labelOf"
-          />
-          <ScriptField
-            v-else-if="block.类型 === '脚本'"
-            :options="block.选项"
-            :override="blockOf(block.键)"
-            :scripts="scripts"
-            :reloading="scriptsLoading"
-            :on-override="(value: unknown) => setBlock(block.键, value)"
-            :value-of="textOf"
-            @write="(key, text) => setText(key, text)"
-            @reload="loadScripts"
-          />
-
-          <!-- CATIA 宏：一次 COM 调用，搜索 + 居中都在 CATIA 进程内完成 -->
-          <CatiaField
-            v-else-if="block.类型 === 'CATIA宏'"
-            :options="block.选项"
-            :override="blockOf(block.键)"
-            :macros="macros"
-            :reloading="macrosLoading"
-            :on-override="(value: unknown) => setBlock(block.键, value)"
-            :value-of="textOf"
-            :block-keys="outputBlockKeys"
-            @write="(key, text) => setText(key, text)"
-            @outputs="writeOutputs"
-            @reload="loadMacros"
-          />
-
-          <!-- 知识工程：数据来自 Python 读取，条目里只展示（一张卡片） -->
-          <KbField
-            v-else-if="block.类型 === '知识工程'"
-            :model-value="blockOf(block.键)"
-            @update:model-value="setBlock(block.键, $event)"
-          />
-
-          <!-- 标准件：左边搜型号 / 右边看标准件图 / 下面螺纹名生成器（旧版 parts.rs） -->
-          <PartsField
-            v-else-if="block.类型 === '标准件'"
-            :block-key="block.键"
-            :model-value="listOf(block.键)"
-            @update:model-value="setImages(block.键, $event)"
-          />
 
           <el-input
             v-else
