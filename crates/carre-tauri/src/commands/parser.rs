@@ -549,12 +549,6 @@ pub fn filtered(state: &AppState, filter: &str, keyword: &str) -> Vec<RecordRow>
         .collect()
 }
 
-/// 结果导出成纯文本（旧版 `export_text`：卡片纯文本 + 分隔线 + 汇总）。
-#[tauri::command]
-pub fn export_text(state: State<'_, AppState>, filter: String, keyword: String) -> String {
-    export_text_of(&state, &filter, keyword.trim())
-}
-
 /// 同上，但只输出用户勾选的项（「导出项」里配的那一份）。
 ///
 /// `columns` 为空 = 老行为（整段卡片文本原样输出），这样不配也不会变样。
