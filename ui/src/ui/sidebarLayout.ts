@@ -83,6 +83,11 @@ interface RawGroup {
  */
 export function normalizeLayout(raw: unknown, pageIds: string[]): SidebarLayout {
   const known = new Set(pageIds)
+  // 数据页是异步扫出来的：列表还是空的说明**还没扫到**，这时候不能当成
+  // 「这些页都被删了」把归组信息裁掉 —— 否则启动瞬间读到磁盘布局就把用户
+  // 拖进自定义组的数据页全丢回「数据工具」，下一次 normalize 再写盘，
+  // 表现为「分组后关掉软件又恢复原样」。等页真的扫出来（列表非空）再裁。
+  const trustPages = pageIds.length > 0
   const seenPages = new Set<string>()
   const out: SidebarGroupNode[] = []
   const seenGroups = new Set<string>()
@@ -104,7 +109,8 @@ export function normalizeLayout(raw: unknown, pageIds: string[]): SidebarLayout 
       for (const page of group.pages) {
         if (typeof page !== 'string') continue
         // 不认识的页（已删）与重复归组都丢掉，保留第一次出现的位置
-        if (!known.has(page) || seenPages.has(page)) continue
+        if (trustPages && !known.has(page)) continue
+        if (seenPages.has(page)) continue
         seenPages.add(page)
         pages.push(page)
       }

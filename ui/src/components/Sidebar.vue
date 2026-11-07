@@ -17,7 +17,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog'
-import { Grid, Plus, Top } from '@element-plus/icons-vue'
+import { Grid, Moon, Plus, Sunny, Top } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
 import {
@@ -342,6 +342,17 @@ function newToolPage() {
         >
           <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
           <span v-if="!mini" class="label">{{ tool.title }}</span>
+        </div>
+      </el-tooltip>
+      <el-tooltip
+        :content="`主题：现在${app.dark ? '深色' : '浅色'}，点了切过去`"
+        placement="right"
+        :disabled="!mini"
+        :show-after="300"
+      >
+        <div class="item" :class="{ active: app.dark }" @click.stop="app.toggleDark()">
+          <el-icon class="icon"><component :is="app.dark ? Sunny : Moon" /></el-icon>
+          <span v-if="!mini" class="label">{{ app.dark ? '浅色主题' : '深色主题' }}</span>
         </div>
       </el-tooltip>
       <el-tooltip

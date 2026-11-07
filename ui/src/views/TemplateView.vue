@@ -229,6 +229,38 @@ async function canDiscard(where: string): Promise<boolean> {
   })
 }
 
+/**
+ * 查看 / 编辑两态。
+ *
+ * 数据页早就是这两态了（查看只读、要改点「编辑」），模板页以前一进来就能改 ——
+ * 误触一下就把模板改了，而且「这条模板现在能不能改」看不出来（只有随页锁定的才有提示）。
+ * 现在默认查看，点「编辑」才能改；从编辑切回查看时若有改动会顺手存掉（存失败就留在编辑态）。
+ */
+const mode = ref<'view' | 'edit'>('view')
+
+/** 这份模板现在是不是只读（随页锁定 或 在查看态）。 */
+const readonly = computed(() => Boolean(locked.value) || mode.value === 'view')
+
+/** 点「编辑」：锁定的模板不给改（提示一句，不切态）。 */
+function startEdit() {
+  if (!draft.value) return
+  if (locked.value) {
+    app.setStatus('这个模板随工具页锁定，字段不可改', 'error')
+    return
+  }
+  mode.value = 'edit'
+}
+
+/** 点「完成」：有改动先存，存成功才回查看态。 */
+async function finishEdit() {
+  if (dirty.value) {
+    await save()
+    // save() 出错时会把状态栏点亮并保留 dirty —— 那就留在编辑态让用户重试
+    if (dirty.value) return
+  }
+  mode.value = 'view'
+}
+
 /** 导航守卫；存下来是为了卸载时只注销自己那一份（见 `ui/leaveGuard.ts`）。 */
 const leaveGuard = () => canDiscard('离开')
 
@@ -236,6 +268,8 @@ async function open(name: string) {
   // 切模板会整份换掉草稿：有改动先问一句，别让用户点一下就无声丢掉
   if (!(await canDiscard('切换模板'))) return
   selected.value = name
+  // 换模板一律回到查看态：省得「上一条在编辑、下一条也直接在编辑」，一进来就改错东西
+  mode.value = 'view'
   try {
     const template = await getTemplate(name)
     saved.value = template
@@ -542,18 +576,26 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
       <el-button :icon="Refresh" @click="refreshAll">重读</el-button>
       <el-button type="primary" :icon="Plus" @click="openStarter">新建</el-button>
       <span class="sep" />
-      <el-button :disabled="!draft || locked" @click="save">
-        保存{{ dirty ? '（未保存）' : '' }}
-      </el-button>
-      <el-button :icon="DocumentAdd" :disabled="!draft" @click="duplicate">另存为副本</el-button>
-      <el-button :disabled="!draft || dirty" @click="makePage">用它建一页</el-button>
-      <el-button :icon="Delete" :disabled="!draft || locked" @click="remove">删除</el-button>
+      <!-- 查看 / 编辑两态：默认查看，点「编辑」才能改 -->
+      <template v-if="mode === 'view'">
+        <el-button :disabled="!draft" @click="startEdit">编辑</el-button>
+        <el-button :icon="DocumentAdd" :disabled="!draft" @click="duplicate">另存为副本</el-button>
+        <el-button :disabled="!draft || dirty" @click="makePage">用它建一页</el-button>
+        <el-button :icon="Delete" :disabled="!draft || locked" @click="remove">删除</el-button>
+      </template>
+      <template v-else>
+        <el-button type="primary" :disabled="!draft" @click="save">
+          保存{{ dirty ? '（未保存）' : '' }}
+        </el-button>
+        <el-button @click="finishEdit">完成</el-button>
+      </template>
       <span class="fill" />
       <el-tag v-if="draft && locked" size="small" type="warning" effect="plain">
         随工具页锁定 · 字段不可改
       </el-tag>
+      <el-tag v-else-if="mode === 'view'" size="small" effect="plain">只读 · 点「编辑」才能改</el-tag>
       <el-tag v-else-if="dirty" size="small" effect="plain">● 有改动没保存</el-tag>
-      <span class="hint">Ctrl+S 保存</span>
+      <span class="hint">{{ mode === 'edit' ? 'Ctrl+S 保存' : '' }}</span>
     </div>
 
     <div class="body">
@@ -591,20 +633,20 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
             <el-input
               v-model="draft.名称"
               size="small"
-              :disabled="locked"
+              :disabled="readonly"
               placeholder="也是模板文件名"
             />
           </label>
           <label class="field">
             <span>默认单位</span>
-            <el-input v-model="draft.单位" size="small" :disabled="locked" placeholder="mm" />
+            <el-input v-model="draft.单位" size="small" :disabled="readonly" placeholder="mm" />
           </label>
           <label class="field wide">
             <span>说明</span>
             <el-input
               v-model="draft.说明"
               size="small"
-              :disabled="locked"
+              :disabled="readonly"
               placeholder="这个模板是干什么用的"
             />
           </label>
@@ -617,7 +659,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 
         <BlockSection
           :blocks="draft.块"
-          :locked="locked"
+          :locked="readonly"
           :kinds="kinds"
           :scripts="scripts"
           :scripts-loading="scriptsLoading"
@@ -634,7 +676,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 
         <TableSection
           :table="draft.表 ?? null"
-          :locked="locked"
+          :locked="readonly"
           @create="createTable"
           @remove="removeTable"
           @add-column="addColumn"

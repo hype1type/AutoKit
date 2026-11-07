@@ -181,26 +181,37 @@ function isCollapsed(name: string): boolean {
   flex: 1;
 }
 
+/* 条目行：和数据模板的左栏同一套「平铺 + 左侧竖条」选中态 ——
+   以前是圆角描边的卡片，和分组标题的树形风格不搭，看着像两个控件。 */
 .entry {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
   width: 100%;
-  padding: 5px 8px;
-  margin-bottom: 2px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  padding: 6px 10px 6px 12px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0;
   cursor: default;
+  transition: background-color 0.1s linear;
+}
+
+.entry.grouped {
+  padding-left: 26px;
 }
 
 .entry:hover {
-  background: var(--row-hover);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .entry.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-left-color: var(--accent);
+}
+
+.entry.selected {
+  background: color-mix(in srgb, var(--danger, #d93b30) 10%, transparent);
 }
 
 .entry .title {

@@ -58,6 +58,28 @@ describe('normalizeLayout', () => {
     expect(home(layout).pages).toEqual(['page:座椅'])
   })
 
+  it('数据页还没扫出来时（空列表）不许把归组信息裁掉 —— 分组后重开程序会恢复原样', () => {
+    // 真实现场：启动时 `app.boot()` 还没扫完页，`pageToolIds()` 是空的；
+    // 这时如果按「空 = 全都删了」去裁，拖进自定义组的页会全部回到「数据工具」，
+    // 下一次 normalize 再把这份坏布局写盘，用户的归组就永久丢了。
+    const raw = {
+      groups: [
+        { id: GROUP_PARTS_ID, title: '汽车标准件', pages: [] },
+        { id: GROUP_DATA_ID, title: '数据工具', pages: ['page:座椅'] },
+        { id: 'custom:1', title: '内饰', pages: ['page:门板'] }
+      ]
+    }
+    const layout = normalizeLayout(raw, [])
+    expect(layout.groups.find((group) => group.id === 'custom:1')?.pages).toEqual(['page:门板'])
+    expect(home(layout).pages).toEqual(['page:座椅'])
+
+    // 页扫出来之后再裁：不存在的页才该剔掉
+    const pruned = normalizeLayout(raw, ['page:座椅', 'page:门板'])
+    expect(pruned.groups.find((group) => group.id === 'custom:1')?.pages).toEqual(['page:门板'])
+    const gone = normalizeLayout(raw, ['page:座椅'])
+    expect(gone.groups.find((group) => group.id === 'custom:1')?.pages).toEqual([])
+  })
+
   it('新建的数据页补进「数据工具」，不会因为布局里没有它就不显示', () => {
     const raw = { groups: [{ id: GROUP_PARTS_ID, title: '汽车标准件', pages: [] }] }
     const layout = normalizeLayout(raw, pages)
