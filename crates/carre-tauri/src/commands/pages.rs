@@ -1009,17 +1009,20 @@ mod tests {
         assert!(load_payload("不存在的页面名").is_err());
     }
 
+    /// 模板的序列化往返。
+    ///
+    /// **不读磁盘**：这个用例要验的是「字段能不能原样存回去」，不是「能不能从目录里
+    /// 找到文件」。以前它读 `list_templates()[0]`，于是顺带依赖了数据根 —— 并行跑时
+    /// 只要有别的用例在它 `list` 和 `load` 之间把数据根切到临时目录，就会报
+    /// 「模板读不出来：系统找不到指定的文件」，而且只在某些机器上复现。
     #[test]
     fn template_round_trips_through_serialization() {
-        let templates = template::list_templates();
-        if templates.is_empty() {
-            return;
-        }
-        let tpl = template::load_template(&templates[0].name).expect("模板读不出来");
+        let tpl = Template::from_starter("往返测试", Starter::Clause);
         let text = serde_json::to_string(&tpl).expect("序列化模板失败");
         let back: Template = serde_json::from_str(&text).expect("反序列化模板失败");
         assert_eq!(tpl.name, back.name);
         assert_eq!(tpl.blocks.len(), back.blocks.len());
+        assert!(!tpl.blocks.is_empty(), "Clause 起点应该有块，否则这个用例什么也没验");
     }
 
     #[test]
