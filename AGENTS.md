@@ -151,6 +151,26 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
    和正在看的那一条。列表 `.c-check` 上的 `@click.stop` 不能去掉（否则勾选会连带换选中，
    用例会红）。
 
+### 1.2.5 图片区：一栏一个组件，裁剪会话在 composable
+
+`SlotPanel.vue` 原本 1035 行（组件上限 600）。左右两栏除了标题行以外逐字相同，
+所以先把「一栏」提成组件，再把裁剪会话提出来：
+
+| 文件 | 管什么 |
+|---|---|
+| `components/catalog/SlotPanel.vue` | 组装：读槽位、两栏、工具栏、分割条、快捷键、换编号清会话 |
+| `components/catalog/SlotPane.vue` | 一栏：标题条 + 画布 + 空态挂图 + hover 工具条 + 借用提示；标题行用 `#head` 插槽 |
+| `components/catalog/CropBar.vue` | 裁剪条那两行（纯展示 + 转发） |
+| `composables/useSlotCrop.ts` | 框 / 组 / 目标槽位、「生成并挂图」 |
+| `ui/slotCrop.ts` | 标号顺序、按槽位分批、颜色与计数（纯函数） |
+
+两条：
+
+1. 画布的 `rotateBy` / `zoomBy` / `fit` 由 `SlotPane` 用 `defineExpose` 转出去，面板的
+   快捷键按 `activePane` 决定转哪一栏 —— 别再让两栏各存一个 canvas ref。
+2. 进裁剪模式时如果当前栏没图，是**面板**把当前栏挪到有图那栏再 `start(slotName)`；
+   `useSlotCrop` 不知道「哪一栏有图」，知道了就要和 `activePane` 同步，多一处状态。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），
