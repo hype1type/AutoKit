@@ -74,14 +74,13 @@ function checkLabelOf(part: KbPart, name: string): string {
   return savedCheck.value[part.文件名]?.参数?.[name]?.label ?? ''
 }
 
-/** 「范围」那一格的悬停说明：校核表里的参数名 + 标准值。 */
+/** 「范围」那一格的悬停说明：校核表里的参数名 + 标准值（两个都给，方便对照）。 */
 function rangeTitle(part: KbPart, name: string): string {
   const expected = rangeOf(part, name)
   if (!expected) return '校核表里没有这一项'
   const label = checkLabelOf(part, name)
-  const head =
-    label && label !== name ? `校核表参数：${label}\n（这里叫 ${name}）` : `校核表参数：${label || name}`
-  return `${head}`
+  const head = label && label !== name ? `校核表参数：${label}（这里叫 ${name}）` : `校核表参数：${label || name}`
+  return `${head} · 标准：${expected}`
 }
 
 /** 上一次校核的结论（从块值里读，持久化）。 */
