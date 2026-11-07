@@ -143,6 +143,13 @@ useHotkeys(() => [
   padding: 0;
 }
 
+/* 卡片体是 flex 容器，`el-empty` 不写 flex 就按内容宽收缩，整块贴在左边。
+   撑满之后它自己的 flex 居中才真的居中（以前看着像「文字没对齐」）。 */
+.result :deep(.el-empty) {
+  flex: 1;
+  min-width: 0;
+}
+
 .head {
   display: flex;
   align-items: center;

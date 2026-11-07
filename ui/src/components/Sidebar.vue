@@ -1,78 +1,234 @@
 <script setup lang="ts">
 /**
- * 侧栏：两个一级目录 + 工具项 + 折叠。
+ * 侧栏：分组 + 工具项 + 折叠 + 底部全局入口。
  *
- * 操作对齐旧版 sidebar_nav：
- *  - 点一项切工具；
- *  - **数据页工具项右键菜单**：打开 / 改名… / 导出 JSON… / 导入 JSON… / 删除这一页…
- *    （旧版 page_menu.rs，菜单位置跟鼠标走）
- *  - 折叠后只留图标，鼠标悬停出提示。
+ * 分组有两类（详见 `ui/sidebarLayout.ts`）：
+ *
+ * - **内置组**「汽车标准件 / 数据工具」：成员写死在 `views/registry.ts`，
+ *   顺序固定在最前面，不参与拖动。它们是程序本体。
+ * - **自定义组**：用户右键「新建分组」建的，里面只装**数据页**。
+ *   数据页可以在组之间拖、在组内排序；组能折叠、改名、上下移、删除。
+ *
+ * 布局存 `carre/data/ui_extra.json` 的 `sidebarLayout` 键 —— 那是前端自己的界面
+ * 状态，`storage::UiState` 的字段是固定的，走 `saveUi` 会被丢掉。
+ *
+ * DOM 约定（拖拽靠它找落点，改名会让拖动失效）：
+ * `.sb-group[data-group]`、`.sb-item[data-tool]`、`.sb-group-head`。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog'
-import {
-  Collection,
-  Delete,
-  Files,
-  Grid,
-  Picture,
-  Plus,
-  Reading,
-  Search,
-  Setting,
-  Top
-} from '@element-plus/icons-vue'
+import { Grid, Plus, Top } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
-import { PAGE_PREFIX, bottomTools, toolGroups, type ToolDef } from '../views/registry'
+import {
+  PAGE_PREFIX,
+  bottomTools,
+  builtinGroups,
+  pageToolIds,
+  pageTools,
+  type ToolDef
+} from '../views/registry'
 import { deletePage, exportPageJsonFile, importPageFile, renamePage } from '../api/pages'
-import NewPageWizard from './pages/NewPageWizard.vue'
+import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
+import { useSidebarDrag } from '../composables/useSidebarDrag'
+import { placeMenu } from '../ui/contextMenu'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import {
+  acceptsPages,
+  addGroup,
+  defaultLayout,
+  movePage,
+  normalizeLayout,
+  removeGroup,
+  renameGroup,
+  shiftGroup,
+  toggleCollapse,
+  type SidebarGroupNode,
+  type SidebarLayout
+} from '../ui/sidebarLayout'
+import { iconOf } from '../ui/toolIcons'
+import NewPageWizard from './pages/NewPageWizard.vue'
+import SidebarGroup from './sidebar/SidebarGroup.vue'
 
 const app = useAppStore()
-const groups = computed(() => toolGroups())
-/** 侧栏最下面的全局入口：设置 / 回收站（不再当普通工具混在分组里）。 */
-const bottom = computed(() => bottomTools())
 const mini = computed(() => app.sidebarMini)
+const bottom = computed(() => bottomTools())
 
-/** 内置工具用 Element Plus 图标，数据页用「页」图标（旧版是页标题首字）。 */
-const ICONS: Record<string, unknown> = {
-  parser: Reading,
-  quicklook: Search,
-  catalog: Collection,
-  coverage: Picture,
-  template: Grid,
-  settings: Setting,
-  recycle: Delete
+/** 布局（组顺序 / 折叠 / 数据页归属）。挂载后从 `ui_extra` 读回来。 */
+const layout = ref<SidebarLayout>(defaultLayout())
+/** 磁盘布局读回来之前不写盘：否则「读」还没回来、「写」已经用默认值把用户的布局盖了。 */
+const loaded = ref(false)
+
+const pageById = computed(() => new Map(pageTools.value.map((tool) => [tool.id, tool])))
+const builtinById = computed(() => new Map(builtinGroups().map((group) => [group.id, group])))
+
+/** 渲染用的每一行：内置成员 + 已经排好序的数据页。 */
+const rows = computed(() =>
+  layout.value.groups.map((node) => ({
+    node,
+    tools: builtinById.value.get(node.id)?.tools ?? [],
+    pages: node.pages
+      .map((id) => pageById.value.get(id))
+      .filter((tool): tool is ToolDef => Boolean(tool))
+  }))
+)
+
+// ---- 持久化 ----
+
+const LAYOUT_KEY = 'sidebarLayout'
+
+async function persist() {
+  // 还没读到磁盘布局就写 = 用默认值把用户的布局盖了
+  if (!loaded.value) return
+  try {
+    await uiExtraSet(LAYOUT_KEY, layout.value)
+  } catch (err) {
+    toastError(err, '保存侧栏分组失败')
+  }
 }
 
-function iconOf(tool: ToolDef) {
-  return ICONS[tool.id] ?? Files
+/** 拿到当前磁盘布局：结构坏了回默认，认不出的页剔掉，新页补进「数据工具」。 */
+async function loadLayout() {
+  try {
+    const raw = await uiExtraGet<unknown>(LAYOUT_KEY)
+    layout.value = normalizeLayout(raw, pageToolIds())
+  } catch {
+    layout.value = normalizeLayout(null, pageToolIds())
+  } finally {
+    loaded.value = true
+  }
 }
 
-// ---- 右键菜单（旧版 page_menu.rs） ----
-const menu = ref<{ tool: ToolDef; x: number; y: number } | null>(null)
+onMounted(() => void loadLayout())
 
-function onContextMenu(tool: ToolDef, event: MouseEvent) {
+// 数据页是异步扫出来的（`app.boot()`）：建一页 / 删一页之后布局要跟着修一遍，
+// 否则新建的页不显示（用户以为建失败），删掉的页留一个点不开的空项。
+watch(
+  () => pageToolIds(),
+  () => {
+    if (!loaded.value) return
+    const next = normalizeLayout(layout.value, pageToolIds())
+    // 没有实质变化就别写盘（每建一页都写一次太吵）
+    if (JSON.stringify(next) === JSON.stringify(layout.value)) return
+    layout.value = next
+    void persist()
+  }
+)
+
+// ---- 拖动 ----
+
+const { dragId, dropTarget, blockedGroupId, clickSuppressed, startDrag } = useSidebarDrag({
+  canDrag: (toolId) => toolId.startsWith(PAGE_PREFIX),
+  canDropInto: (groupId) => {
+    const group = layout.value.groups.find((node) => node.id === groupId)
+    return Boolean(group && acceptsPages(group))
+  },
+  onDrop: (toolId, target) => {
+    layout.value = movePage(layout.value, toolId, target.groupId, target.beforeId)
+    void persist()
+  }
+})
+
+function openTool(tool: ToolDef) {
+  // 拖完之后紧跟着的那次 click 不该把工具打开
+  if (clickSuppressed()) return
+  void app.setTool(tool.id)
+}
+
+// ---- 组操作 ----
+
+function toggle(groupId: string) {
+  layout.value = toggleCollapse(layout.value, groupId)
+  void persist()
+}
+
+function newGroup() {
+  void (async () => {
+    const title = await promptText('分组名', '', { title: '新建分组' })
+    if (!title?.trim()) return
+    const id = `g-${Date.now().toString(36)}`
+    layout.value = addGroup(layout.value, id, title)
+    void persist()
+  })()
+}
+
+function rename(group: SidebarGroupNode) {
+  void (async () => {
+    const next = await promptText('分组名', group.title, { title: '重命名分组' })
+    if (!next?.trim() || next.trim() === group.title) return
+    layout.value = renameGroup(layout.value, group.id, next)
+    void persist()
+  })()
+}
+
+function move(group: SidebarGroupNode, delta: number) {
+  layout.value = shiftGroup(layout.value, group.id, delta)
+  void persist()
+}
+
+function drop(group: SidebarGroupNode) {
+  void (async () => {
+    const ok = await confirmAction(
+      `删除分组「${group.title}」？\n组里的工具页会回到「数据工具」，不会被删掉。`,
+      { title: '删除分组', danger: true, confirmText: '删除分组' }
+    )
+    if (!ok) return
+    layout.value = removeGroup(layout.value, group.id)
+    void persist()
+  })()
+}
+
+// ---- 右键菜单 ----
+
+type Menu =
+  | { kind: 'tool'; tool: ToolDef; x: number; y: number }
+  | { kind: 'group'; group: SidebarGroupNode; x: number; y: number }
+  | { kind: 'blank'; x: number; y: number }
+
+const menu = ref<Menu | null>(null)
+
+function onToolMenu(tool: ToolDef, event: MouseEvent) {
   if (!tool.id.startsWith(PAGE_PREFIX)) return
-  menu.value = { tool, x: event.clientX, y: event.clientY }
+  menu.value = { kind: 'tool', tool, x: event.clientX, y: event.clientY }
 }
 
-function pageNameOf(tool: ToolDef): string {
-  return (tool.props?.pageName as string) ?? tool.id.slice(PAGE_PREFIX.length)
+function onGroupMenu(group: SidebarGroupNode, event: MouseEvent) {
+  menu.value = { kind: 'group', group, x: event.clientX, y: event.clientY }
+}
+
+function onBlankMenu(event: MouseEvent) {
+  menu.value = { kind: 'blank', x: event.clientX, y: event.clientY }
 }
 
 function closeMenu() {
   menu.value = null
 }
 
+/** 菜单尺寸估一个，交给 `placeMenu` 决定往哪边翻（贴底边不会被裁）。 */
+const menuStyle = computed(() => {
+  const current = menu.value
+  if (!current) return {}
+  const items = current.kind === 'tool' ? 6 : current.kind === 'group' ? 5 : 1
+  const at = placeMenu(
+    { x: current.x, y: current.y },
+    { width: 186, height: items * 28 + 20 },
+    { width: window.innerWidth, height: window.innerHeight }
+  )
+  return { left: `${at.x}px`, top: `${at.y}px` }
+})
+
+function pageNameOf(tool: ToolDef): string {
+  return (tool.props?.pageName as string) ?? tool.id.slice(PAGE_PREFIX.length)
+}
+
 async function act(kind: 'open' | 'rename' | 'export' | 'import' | 'delete') {
   const target = menu.value
   menu.value = null
-  if (!target) return
-  const name = pageNameOf(target.tool)
+  if (!target || target.kind !== 'tool') return
+  const tool = target.tool
+  const name = pageNameOf(tool)
   if (kind === 'open') {
-    app.setTool(target.tool.id)
+    void app.setTool(tool.id)
     return
   }
   if (kind === 'rename') {
@@ -81,7 +237,7 @@ async function act(kind: 'open' | 'rename' | 'export' | 'import' | 'delete') {
     try {
       const landed = await renamePage(name, next)
       await app.loadPageTools()
-      app.setTool(`${PAGE_PREFIX}${landed}`)
+      void app.setTool(`${PAGE_PREFIX}${landed}`)
       toastOk(`已改名：${landed}`)
     } catch (err) {
       toastError(err, '改名失败')
@@ -111,7 +267,7 @@ async function act(kind: 'open' | 'rename' | 'export' | 'import' | 'delete') {
       if (!picked || Array.isArray(picked)) return
       const landed = await importPageFile(picked)
       await app.loadPageTools()
-      app.setTool(`${PAGE_PREFIX}${landed}`)
+      void app.setTool(`${PAGE_PREFIX}${landed}`)
       toastOk(`已导入页面：${landed}`)
     } catch (err) {
       toastError(err, '导入失败')
@@ -126,7 +282,7 @@ async function act(kind: 'open' | 'rename' | 'export' | 'import' | 'delete') {
   try {
     const message = await deletePage(name)
     await app.loadPageTools()
-    if (app.activeTool === target.tool.id) app.setTool('parser')
+    if (app.activeTool === tool.id) void app.setTool('parser')
     toastOk(message)
   } catch (err) {
     toastError(err, '删除页面失败')
@@ -141,32 +297,26 @@ function newToolPage() {
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ mini }" @click="closeMenu">
-    <div class="nav scroll">
-      <div v-for="group in groups" :key="group.title" class="group">
-        <div class="group-title">
-          <span v-if="!mini">{{ group.title }}</span>
-          <span v-else class="group-dash" />
-        </div>
-        <el-tooltip
-          v-for="tool in group.tools"
-          :key="tool.id"
-          :content="tool.title"
-          placement="right"
-          :disabled="!mini"
-          :show-after="300"
-        >
-          <div
-            class="item"
-            :class="{ active: app.activeTool === tool.id }"
-            @click.stop="app.setTool(tool.id)"
-            @contextmenu.prevent.stop="onContextMenu(tool, $event)"
-          >
-            <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
-            <span v-if="!mini" class="label">{{ tool.title }}</span>
-          </div>
-        </el-tooltip>
-      </div>
+  <aside class="sidebar" :class="{ mini, dragging: Boolean(dragId) }" @click="closeMenu">
+    <div class="nav scroll" @contextmenu.self.prevent="onBlankMenu">
+      <SidebarGroup
+        v-for="row in rows"
+        :key="row.node.id"
+        :group="row.node"
+        :tools="row.tools"
+        :pages="row.pages"
+        :mini="mini"
+        :active-tool="app.activeTool"
+        :drag-id="dragId"
+        :drop-here="dropTarget?.groupId === row.node.id"
+        :drop-before="dropTarget?.groupId === row.node.id ? dropTarget.beforeId : null"
+        :drop-blocked="blockedGroupId === row.node.id"
+        @toggle="toggle(row.node.id)"
+        @open="openTool"
+        @context="onToolMenu"
+        @group-context="onGroupMenu(row.node, $event)"
+        @drag-start="(tool, event) => startDrag(tool.id, event)"
+      />
 
       <el-tooltip content="新建工具页" placement="right" :disabled="!mini">
         <div class="item new-page" @click.stop="newToolPage">
@@ -194,7 +344,11 @@ function newToolPage() {
           <span v-if="!mini" class="label">{{ tool.title }}</span>
         </div>
       </el-tooltip>
-      <el-tooltip :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`" placement="right" :disabled="!mini">
+      <el-tooltip
+        :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`"
+        placement="right"
+        :disabled="!mini"
+      >
         <div class="item" :class="{ active: app.topmost }" @click.stop="app.toggleTopmost()">
           <el-icon class="icon"><Top /></el-icon>
           <span v-if="!mini" class="label">窗口置顶</span>
@@ -210,14 +364,41 @@ function newToolPage() {
 
     <teleport to="body">
       <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
-      <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
-        <li @click="act('open')">打开</li>
-        <li @click="act('rename')">改名…</li>
-        <li class="sep" />
-        <li @click="act('export')">导出 JSON…</li>
-        <li @click="act('import')">导入 JSON…</li>
-        <li class="sep" />
-        <li class="danger" @click="act('delete')">删除这一页…</li>
+      <ul v-if="menu" class="ctx" :style="menuStyle">
+        <template v-if="menu.kind === 'tool'">
+          <li @click="act('open')">打开</li>
+          <li @click="act('rename')">改名…</li>
+          <li class="sep" />
+          <li @click="act('export')">导出 JSON…</li>
+          <li @click="act('import')">导入 JSON…</li>
+          <li class="sep" />
+          <li class="danger" @click="act('delete')">删除这一页…</li>
+        </template>
+        <template v-else-if="menu.kind === 'group'">
+          <li @click="closeMenu(); newGroup()">新建分组…</li>
+          <li v-if="!menu.group.builtin" @click="closeMenu(); rename(menu.group)">
+            重命名分组…
+          </li>
+          <li v-if="!menu.group.builtin" @click="closeMenu(); move(menu.group, -1)">
+            上移一位
+          </li>
+          <li v-if="!menu.group.builtin" @click="closeMenu(); move(menu.group, 1)">
+            下移一位
+          </li>
+          <li @click="closeMenu(); toggle(menu.group.id)">
+            {{ menu.group.collapsed ? '展开' : '折叠' }}
+          </li>
+          <li
+            v-if="!menu.group.builtin"
+            class="danger"
+            @click="closeMenu(); drop(menu.group)"
+          >
+            删除分组…
+          </li>
+        </template>
+        <template v-else>
+          <li @click="closeMenu(); newGroup()">新建分组…</li>
+        </template>
       </ul>
     </teleport>
 
@@ -242,36 +423,16 @@ function newToolPage() {
   width: var(--sidebar-w-mini);
 }
 
+/* 拖动时整栏用禁止光标打底，落到不收数据页的组上也能看出「这里不行」 */
+.sidebar.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .nav {
   flex: 1;
   padding: 8px 8px 4px;
   min-height: 0;
-}
-
-.group + .group {
-  margin-top: 10px;
-}
-
-.group-title {
-  padding: 4px 8px;
-  font-size: 11px;
-  color: var(--sidebar-muted);
-  letter-spacing: 0.3px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-}
-
-.mini .group-title {
-  justify-content: center;
-  padding: 4px 0;
-}
-
-.group-dash {
-  width: 16px;
-  height: 1px;
-  background: var(--sidebar-sep);
-  display: block;
 }
 
 .item {
@@ -324,7 +485,7 @@ function newToolPage() {
 }
 
 .new-page {
-  margin-top: 4px;
+  margin-top: 6px;
   border: 1px dashed var(--sidebar-sep);
   color: var(--sidebar-muted);
   font-size: 12px;

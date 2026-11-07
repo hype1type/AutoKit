@@ -11,6 +11,8 @@
 
 import { defineAsyncComponent, ref, type Component } from 'vue'
 
+import { GROUP_DATA_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
+
 export interface ToolDef {
   /** 与 core 里 tools::TOOL_* 一致的 id（数据页是 `page:<名字>`）。 */
   id: string
@@ -26,7 +28,9 @@ export interface ToolDef {
   bottom?: boolean
 }
 
-export interface ToolGroup {
+/** 内置组的成员（顺序固定，不参与拖动 —— 它们是程序本体）。 */
+export interface BuiltinGroup {
+  id: string
   title: string
   tools: ToolDef[]
 }
@@ -113,20 +117,30 @@ export function setPageTools(
   }))
 }
 
-export function toolGroups(): ToolGroup[] {
+/**
+ * 两个内置组的成员。
+ *
+ * 数据页**不再混进来**：它们的组、顺序、折叠状态由 `ui/sidebarLayout.ts` 管，
+ * 用户可以自己建组、拖来拖去。内置组固定在最前面，组里只有程序本体的工具。
+ */
+export function builtinGroups(): BuiltinGroup[] {
   return [
     {
+      id: GROUP_PARTS_ID,
       title: GROUP_PARTS,
       tools: builtinTools.filter((tool) => tool.group === GROUP_PARTS && !tool.bottom)
     },
     {
+      id: GROUP_DATA_ID,
       title: GROUP_DATA,
-      tools: [
-        ...builtinTools.filter((tool) => tool.group === GROUP_DATA && !tool.bottom),
-        ...pageTools.value
-      ]
+      tools: builtinTools.filter((tool) => tool.group === GROUP_DATA && !tool.bottom)
     }
   ]
+}
+
+/** 当前所有数据页的 id（`sidebarLayout.normalizeLayout` 用它剔掉已删的页）。 */
+export function pageToolIds(): string[] {
+  return pageTools.value.map((tool) => tool.id)
 }
 
 /** 侧栏最下面那几个全局入口（设置 / 回收站）。 */

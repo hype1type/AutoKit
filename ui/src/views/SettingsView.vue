@@ -308,7 +308,9 @@ onMounted(async () => {
             />
           </SettingRow>
           <SettingRow label="窗口置顶" desc="总浮在别的程序前面，方便对着 CATIA 抄参数（Ctrl+T 也能切）">
-            <el-switch :model-value="ui?.windowTopmost" @change="app.toggleTopmost()" />
+            <!-- 绑 store 而不是 `ui`：`ui` 是进页面时的快照，Ctrl+T 或侧栏按钮改完之后
+                 它不会更新，开关就停在未选中 —— 看起来像「置顶没生效」。 -->
+            <el-switch :model-value="app.topmost" @change="app.toggleTopmost()" />
           </SettingRow>
           <SettingRow label="监听剪贴板里的编号" desc="复制一段编号就自动填进查询框，省一次粘贴">
             <el-switch
