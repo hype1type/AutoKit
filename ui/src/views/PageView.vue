@@ -9,22 +9,13 @@
  * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 加入分组 / 导出 / 删除。\n * 条目顺序靠**拖动**（指针事件），多选后可以批量删除。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { save as saveDialogFn, open as openDialogFn } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
-  deletePage,
-  exportPageJsonFile,
-  exportPageMarkdownFile,
-  exportPageFill,
   entryWidths,
-  exportSingleEntry,
   duplicateEntry,
   getPage,
-  importEntryFile,
-  importPageFile,
-  importPageFill,
   moveEntry,
   newEntry,
   removeEntry,
@@ -34,28 +25,31 @@ import {
   type PagePayload,
   type TableRow
 } from '../api/pages'
-import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
-import { copyText } from '../api/clipboard'
 import { TITLE_EXCLUDED } from '../ui/blockKinds'
 import { useEntryDrag } from '../composables/useEntryDrag'
+import { usePageIo } from '../composables/usePageIo'
 import { useEntryGroups } from '../composables/useEntryGroups'
-import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
-import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
+import EntryTable from '../components/pages/EntryTable.vue'
 
 const props = defineProps<{ pageName: string }>()
 
 const app = useAppStore()
 
 const payload = ref<PagePayload | null>(null)
-/** 表格组件实例：复制框选区域要读它的选区。 */
-const tableRef = ref<InstanceType<typeof DataTable> | null>(null)
+/**
+ * 表格那一块（`components/pages/EntryTable.vue`）的实例。
+ *
+ * 只有「更多 → 导入 CSV 到表格」要跨组件叫它 —— 那个入口在工具栏下拉里，
+ * 表格自己的工具栏放不下（和「更多」里其它导出/导入是同一组动作）。
+ */
+const tablePanel = ref<InstanceType<typeof EntryTable> | null>(null)
 const activeId = ref('')
 const draft = ref<Entry | null>(null)
 const dirty = ref(false)
@@ -563,481 +557,41 @@ async function move(delta: number) {
   }
 }
 
-function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
-  // 只读态（或者刚切回查看）不该再改数据：表格已经重建过，这里是兜底
-  if (!draft.value || mode.value !== 'edit') return
-  const list = draft.value.表?.行
-  if (!list) return
-  const row = list[edit.rowIndex]
-  if (!row) return
-  row[edit.key] = edit.value
-  markDirty()
+// ---------------------------------------------------------------------------
+// 表格
+// ---------------------------------------------------------------------------
+// 行 / 列的增删改、右键菜单、列定义弹窗、CSV 导入都在
+// `components/pages/EntryTable.vue`；它直接写这份草稿的 `表` / `表列`（和数据页
+// 「整条草稿一起保存」的模型一致），改完只通知这边标脏、重算列宽。
+
+/** 工具栏「更多 → 导入 CSV 到表格」：转给表格组件。 */
+function importCsv() {
+  void tablePanel.value?.importCsv()
 }
 
-/**
- * 导入 CSV 到表格（编辑态）。
- *
- * 解析用库自带的 `parseCsv`（纯逻辑、会嗅分隔符，中文 Excel 的分号 / 制表符也认）；
- * 读文件借后端 `read_text_file`（前端拿不到文件系统）。
- * 对齐规则：CSV 首行是表头 → 按**表头文字**对到当前列；看不出表头就按列顺序灌。
- */
-async function doImportCsv() {
-  if (!draft.value || mode.value !== 'edit') {
-    app.setStatus('先切到编辑态再导入', 'error')
-    return
-  }
-  try {
-    const picked = await openDialogFn({
-      multiple: false,
-      filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const text = await readTextFile(picked)
-    const grid = parseCsv(text)
-    if (grid.length === 0) {
-      app.setStatus('这个文件里没有可读的行', 'error')
-      return
-    }
-    if (!draft.value) {
-      app.setStatus('先切到编辑态再导入', 'error')
-      return
-    }
-    const header = grid[0].map((cell) => String(cell ?? '').trim())
-    const byTitle = columnTitleMap()
-    const looksLikeHeader = header.some((cell) => byTitle.has(cell))
-    const body = looksLikeHeader ? grid.slice(1) : grid
+// ---------------------------------------------------------------------------
+// 导出 / 导入 / 删除整页
+// ---------------------------------------------------------------------------
+// 都在 `composables/usePageIo` 里（弹框 → command → 提示，与页面状态无关）。
 
-    // CSV 比表宽就**自动加列**（模板允许改列时）：按 CSV 表头当列名，
-    // 这样导一份比现有表宽的文件不用先手工加列。
-    const width = Math.max(header.length, ...body.map((line) => line.length))
-    if (openColumns.value) {
-      const used = new Set((draft.value.表列 ?? []).map((column) => column.键))
-      for (let index = draft.value.表列?.length ?? 0; index < width; index += 1) {
-        let key = looksLikeHeader && header[index] ? header[index] : `新列${index + 1}`
-        if (used.has(key)) {
-          let n = 2
-          while (used.has(`${key}${n}`)) n += 1
-          key = `${key}${n}`
-        }
-        used.add(key)
-        draft.value.表列 = draft.value.表列 ?? []
-        draft.value.表列.push({
-          键: key,
-          表头: [key],
-          单位: '',
-          类型: '文字',
-          对齐: '',
-          宽度: 0
-        })
-        for (const row of tableRows()) row[key] = ''
-        byTitle.set(key, key)
-      }
-    }
+const {
+  exportPage: doExport,
+  exportEntry: doExportEntry,
+  exportFill: doExportFill,
+  importFill: doImportFill,
+  importEntry: doImportEntry,
+  importPage: doImport,
+  removePage: deletePageFile
+} = usePageIo({ pageName: () => props.pageName, reload: () => load() })
 
-    const cols = columns.value
-    if (cols.length === 0) {
-      app.setStatus('这一条还没有表列，先在模板里定义列', 'error')
-      return
-    }
-    // 表头 → 列键；对不上的列留空（不硬塞到别的列里）
-    const order: string[] = looksLikeHeader
-      ? header.map((title) => byTitle.get(title) ?? '')
-      : cols.map((column) => column.键)
-
-    const list = tableRows()
-    let filled = 0
-    for (const line of body) {
-      if (line.every((cell) => String(cell ?? '').trim() === '')) continue
-      const row: TableRow = {}
-      for (const column of cols) row[column.键] = ''
-      line.forEach((cell, index) => {
-        const key = order[index]
-        if (!key) return
-        row[key] = cell == null ? '' : String(cell)
-      })
-      list.push(row)
-      filled += 1
-    }
-    markDirty()
-    await refreshDraftWidths()
-    toastOk(`已导入 ${filled} 行${looksLikeHeader ? '（按表头对齐）' : '（按列顺序）'}`)
-  } catch (err) {
-    toastError(err, '导入 CSV 失败')
-  }
-}
-
-/**
-/** 表头文字 → 列键（导入对齐用）。 */
-function columnTitleMap(): Map<string, string> {
-  const map = new Map<string, string>()
-  for (const column of columns.value) {
-    const title = (column.表头 ?? []).join(' ').trim()
-    if (title) map.set(title, column.键)
-    map.set(column.键, column.键)
-  }
-  return map
-}
-
-/**
- * 复制表格内容：有框选就复制框选那一片，没有就复制右键点到的那一行
- * （TSV，粘到 Excel 直接成表；剪贴板走后端命令，见 DataTable 的注释）。
- */
-async function copyTableSelection() {
-  const rowIndex = cellMenu.value?.rowIndex ?? -1
-  const text = tableRef.value?.selectionText() || tableRef.value?.rowText(rowIndex) || ''
-  if (!text) {
-    app.setStatus('先在表格里点一格（或拖一片）再复制', 'error')
-    return
-  }
-  try {
-    await copyText(text)
-    const lines = text.split('\n').length
-    toastOk(`已复制 ${lines} 行（Tab 分隔，可直接粘进 Excel）`)
-  } catch (err) {
-    toastError(err, '复制失败')
-  }
-}
-
-// ---- 表格行 ----
-/** 表格里当前「有身份」的那一行：右键过的，或最近点过的那一行。 */
-const activeRow = ref(-1)
-
-function tableRows(): TableRow[] {
-  if (!draft.value) return []
-  if (!draft.value.表) draft.value.表 = { 行: [] }
-  if (!draft.value.表.行) draft.value.表.行 = []
-  return draft.value.表.行
-}
-
-/** 在 `index` 位置插一行（-1 / 超界 = 追加到末尾）。 */
-function insertRowAt(index: number) {
-  if (!draft.value || mode.value !== 'edit') return
-  const list = tableRows()
-  const row: TableRow = {}
-  for (const column of columns.value) row[column.键] = ''
-  const at = index < 0 || index > list.length ? list.length : index
-  list.splice(at, 0, row)
-  activeRow.value = at
-  markDirty()
-}
-
-/** 复制这一行（整行的值照抄）。 */
-function duplicateRowAt(index: number) {
-  if (!draft.value || mode.value !== 'edit') return
-  const list = tableRows()
-  const source = list[index]
-  if (!source) return
-  const copy: TableRow = { ...source }
-  list.splice(index + 1, 0, copy)
-  activeRow.value = index + 1
-  markDirty()
-}
-
-function deleteRowAt(index: number) {
-  if (!draft.value || mode.value !== 'edit') return
-  const list = tableRows()
-  if (index < 0 || index >= list.length) return
-  list.splice(index, 1)
-  activeRow.value = -1
-  markDirty()
-}
-
-/** 「＋行」：追加到末尾；「－行」：删掉当前选中的那一行（没选就删最后一行）。 */
-function addRow() {
-  insertRowAt(-1)
-}
-
-function removeRow() {
-  const list = tableRows()
-  if (list.length === 0) return
-  const index = activeRow.value >= 0 && activeRow.value < list.length ? activeRow.value : list.length - 1
-  deleteRowAt(index)
-}
-
-// ---- 表格列（只有模板开了「列不固定」才能改） ----
-/** index >= 0 = 改这一列；insertAt >= 0 = 在这之前插一列。 */
-const columnDialog = ref<{
-  open: boolean
-  index: number
-  insertAt: number
-  form: ColumnForm | null
-}>({
-  open: false,
-  index: -1,
-  insertAt: -1,
-  form: null
-})
-
-interface ColumnForm extends ColumnDef {
-  /** 表头在弹窗里写一行，多段用 `/` 分隔。 */
-  表头文本: string
-}
-
-const columnAligns = ['', '居左', '居中', '居右']
-
-/** 打开列弹窗：`index >= 0` 改这一列；`insertAt >= 0` 在它前面插一列；都传 -1 = 追加到末尾。 */
-function openColumnDialog(index = -1, insertAt = -1) {
-  if (!draft.value || mode.value !== 'edit') return
-  const existing = index >= 0 ? draft.value.表列?.[index] : undefined
-  if (existing) {
-    columnDialog.value = {
-      open: true,
-      index,
-      insertAt: -1,
-      form: {
-        ...JSON.parse(JSON.stringify(existing)),
-        表头文本: (existing.表头 ?? []).join(' / ')
-      }
-    }
-    return
-  }
-  const used = new Set((draft.value.表列 ?? []).map((column) => column.键))
-  let key = '新列'
-  let n = 2
-  while (used.has(key)) key = `新列${n++}`
-  columnDialog.value = {
-    open: true,
-    index: -1,
-    insertAt,
-    form: { 键: key, 表头: [key], 表头文本: key, 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }
-  }
-}
-
-function confirmColumn() {
-  const { index, insertAt, form } = columnDialog.value
-  if (!draft.value || !form) return
-  const column: ColumnDef = {
-    键: form.键.trim(),
-    表头: form.表头文本
-      .split('/')
-      .map((part) => part.trim())
-      .filter(Boolean),
-    单位: form.单位.trim(),
-    类型: form.类型,
-    对齐: form.对齐,
-    宽度: Number(form.宽度) || 0
-  }
-  if (!column.键) {
-    app.setStatus('列的「键」不能空', 'error')
-    return
-  }
-  if (!column.表头.length) column.表头 = [column.键]
-  if (!draft.value.表列) draft.value.表列 = []
-  const duplicate = draft.value.表列.some((item, at) => item.键 === column.键 && at !== index)
-  if (duplicate) {
-    app.setStatus(`列键「${column.键}」已经有一列用了`, 'error')
-    return
-  }
-  if (index >= 0) {
-    // 改键要连数据一起搬（否则原来的值全变孤儿）
-    const previous = draft.value.表列[index]
-    draft.value.表列[index] = column
-    if (previous && previous.键 !== column.键) {
-      for (const row of tableRows()) {
-        if (row[previous.键] !== undefined) {
-          row[column.键] = row[previous.键]
-          delete row[previous.键]
-        }
-      }
-    }
-  } else if (insertAt >= 0) {
-    // 插到指定位置（左插 / 右插都走这里）
-    draft.value.表列.splice(insertAt, 0, column)
-    for (const row of tableRows()) row[column.键] = ''
-  } else {
-    draft.value.表列.push(column)
-    for (const row of tableRows()) row[column.键] = ''
-  }
-  columnDialog.value = { open: false, index: -1, insertAt: -1, form: null }
-  markDirty()
-  void refreshDraftWidths()
-}
-
-async function deleteColumnAt(index: number) {
-  if (!draft.value?.表列 || mode.value !== 'edit') return
-  const column = draft.value.表列[index]
-  if (!column) return
-  const ok = await confirmAction(`删掉列「${column.键}」？这一列的数据会一起丢掉。`, {
-    title: '删列',
-    danger: true,
-    confirmText: '删除'
-  })
-  if (!ok) return
-  draft.value.表列.splice(index, 1)
-  for (const row of tableRows()) delete row[column.键]
-  markDirty()
-  void refreshDraftWidths()
-}
-
-// ---- 表格右键菜单 ----
-const cellMenu = ref<{ rowIndex: number; colKey: string; header: boolean; x: number; y: number } | null>(null)
-
-function onCellContext(payload: { rowIndex: number; colKey: string; header: boolean; x: number; y: number }) {
-  // 查看态也弹：只留「复制选中区域」——看数据时最常干的就是把它复制出去
-  activeRow.value = payload.rowIndex
-  cellMenu.value = payload
-}
-
-function closeCellMenu() {
-  cellMenu.value = null
-}
-
-/** 右键菜单里的动作：行操作 + 列操作（列操作只在「列不固定」时出现）。 */
-async function cellMenuAct(
-  kind:
-    | 'insert-above'
-    | 'insert-below'
-    | 'duplicate'
-    | 'delete-row'
-    | 'insert-left'
-    | 'insert-right'
-    | 'edit-column'
-    | 'delete-column'
-) {
-  const target = cellMenu.value
-  cellMenu.value = null
-  if (!target) return
-  const index = target.rowIndex
-  // 点的是表格空白处（没有具体行列）：插到末尾
-  const hasRow = index >= 0
-  if (kind === 'insert-above') return insertRowAt(hasRow ? index : -1)
-  if (kind === 'insert-below') return insertRowAt(hasRow ? index + 1 : -1)
-  if (kind === 'duplicate') return duplicateRowAt(hasRow ? index : -1)
-  if (kind === 'delete-row') return deleteRowAt(hasRow ? index : -1)
-  const colIndex = (draft.value?.表列 ?? []).findIndex((column) => column.键 === target.colKey)
-  if (kind === 'insert-left') {
-    // 表头右键也行：插到这一列前面
-    openColumnDialog(-1, colIndex >= 0 ? colIndex : (draft.value?.表列?.length ?? 0))
-    return
-  }
-  if (kind === 'insert-right') {
-    openColumnDialog(-1, colIndex >= 0 ? colIndex + 1 : (draft.value?.表列?.length ?? 0))
-    return
-  }
-  if (kind === 'edit-column') {
-    if (colIndex >= 0) openColumnDialog(colIndex)
-    return
-  }
-  if (colIndex >= 0) await deleteColumnAt(colIndex)
-}
-
-async function doExport(markdown: boolean) {
-  try {
-    const path = await saveDialogFn({
-      defaultPath: markdown ? `${props.pageName}.md` : `${props.pageName}.json`,
-      filters: markdown
-        ? [{ name: 'Markdown', extensions: ['md'] }]
-        : [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (!path) return
-    const bytes = markdown
-      ? await exportPageMarkdownFile(props.pageName, path)
-      : await exportPageJsonFile(props.pageName, path)
-    toastOk(`已导出：${path}（${bytes} 字节）`)
-  } catch (err) {
-    toastError(err, '导出失败')
-  }
-}
-
-async function doExportEntry(entry: Entry) {
-  try {
-    const path = await saveDialogFn({
-      defaultPath: `${entry.标题 || '条目'}.json`,
-      filters: [{ name: '条目 JSON', extensions: ['json'] }]
-    })
-    if (!path) return
-    const bytes = await exportSingleEntry(props.pageName, entry.id, path)
-    toastOk(`已导出这一条：${path}（${bytes} 字节）`)
-  } catch (err) {
-    toastError(err, '导出条目失败')
-  }
-}
-
-/** 导出「填写用」JSON：字段骨架 + 现有数据，交给 AI 填。 */
-async function doExportFill() {
-  try {
-    const path = await saveDialogFn({
-      defaultPath: `${props.pageName}-填写用.json`,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (!path) return
-    const bytes = await exportPageFill(props.pageName, path)
-    toastOk(`已导出填写用 JSON：${path}（${bytes} 字节）`)
-  } catch (err) {
-    toastError(err, '导出填写用 JSON 失败')
-  }
-}
-
-/** 导入填写结果：就地写回本页（不另存新页）。 */
-async function doImportFill() {
-  try {
-    const picked = await openDialogFn({
-      multiple: false,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const [updated, added, skipped] = await importPageFill(props.pageName, picked)
-    await load()
-    if (updated === 0 && added === 0) {
-      app.setStatus(`没有可写回的数据（跳过 ${skipped} 条空行）`, 'error')
-      return
-    }
-    toastOk(`已写回 ${updated} 条 · 新增 ${added} 条${skipped ? ` · 跳过 ${skipped} 条` : ''}`)
-  } catch (err) {
-    toastError(err, '导入填写结果失败')
-  }
-}
-
-/** 导入一条条目文件。 */
-async function doImportEntry() {
-  try {
-    const picked = await openDialogFn({
-      multiple: false,
-      filters: [{ name: '条目 JSON', extensions: ['json'] }]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const message = await importEntryFile(props.pageName, picked)
-    await load()
-    toastOk(message)
-  } catch (err) {
-    toastError(err, '导入条目失败')
-  }
-}
-
-async function doImport() {
-  try {
-    const picked = await openDialogFn({
-      multiple: false,
-      filters: [
-        { name: '页面 JSON', extensions: ['json'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const name = await importPageFile(picked)
-    await app.loadPageTools()
-    toastOk(`已导入页面：${name}`)
-    app.setTool(`page:${name}`)
-  } catch (err) {
-    toastError(err, '导入失败')
-  }
-}
-
+/** 删整页：先确认，再交给 `usePageIo`（删完切回工具页）。 */
 async function removePage() {
   if (!page.value) return
   const ok = await confirmAction(
     `删除整页「${page.value.名称}」？\n（页面、图片、模板都会进回收站）`,
     { title: '删除整页', danger: true, confirmText: '删除' }
   )
-  if (!ok) return
-  try {
-    const message = await deletePage(page.value.名称)
-    await app.loadPageTools()
-    app.setTool('parser')
-    toastOk(message)
-  } catch (err) {
-    toastError(err, '删除页面失败')
-  }
+  if (ok) await deletePageFile(page.value.名称)
 }
 
 const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
@@ -1204,7 +758,7 @@ onBeforeUnmount(() => {
             <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
             <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
             <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
-            <el-dropdown-item :disabled="!canTable" @click="doImportCsv">导入 CSV 到表格…</el-dropdown-item>
+            <el-dropdown-item :disabled="!canTable" @click="importCsv">导入 CSV 到表格…</el-dropdown-item>
             <el-dropdown-item @click="doImport">导入整页为新页…</el-dropdown-item>
             <el-dropdown-item divided @click="removePage">删除整页…</el-dropdown-item>
           </el-dropdown-menu>
@@ -1371,43 +925,24 @@ onBeforeUnmount(() => {
             @change="onEntryChange()"
           />
 
-          <div v-if="canTable && showTable" class="table-wrap">
-            <div class="table-head">
-              <span class="hint">
-                表格 {{ rows.length }} 行 × {{ columns.length }} 列
-                <template v-if="tableKeyColumn"> · 行键列「{{ tableKeyColumn }}」固定在最左</template>
-              </span>
-              <span class="fill" />
-              <template v-if="mode === 'edit'">
-                <template v-if="openColumns">
-                  <el-button size="small" @click="openColumnDialog(-1)">＋列</el-button>
-                </template>
-                <el-button size="small" @click="addRow">＋行</el-button>
-                <el-button size="small" :disabled="rows.length === 0" @click="removeRow">
-                  －行
-                </el-button>
-                <span class="hint small">双击单元格改；右键插入 / 删除行列</span>
-              </template>
-            </div>
-            <!-- key 跟着模式走：查看 / 编辑切换时整表重建，只读那套不会残留编辑器 -->
-            <DataTable
-              ref="tableRef"
-              :key="mode"
-              :columns="columns"
-              :rows="rows"
-              :key-column="tableKeyColumn"
-              :col-width="colWidth"
-              :row-height="rowHeight"
-              :align="tableAlign"
-              :show-borders="showBorders"
-              :auto-width="autoWidth"
-              :readonly="mode === 'view'"
-              :widths="widths"
-              :merge-by-value="mergeSame"
-              @edit="onCellEdit"
-              @cell-context="onCellContext"
-            />
-          </div>
+          <EntryTable
+            v-if="canTable && showTable"
+            ref="tablePanel"
+            :draft="draft"
+            :columns="columns"
+            :mode="mode"
+            :key-column="tableKeyColumn"
+            :col-width="colWidth"
+            :row-height="rowHeight"
+            :align="tableAlign"
+            :show-borders="showBorders"
+            :auto-width="autoWidth"
+            :widths="widths"
+            :merge-by-value="mergeSame"
+            :open-columns="openColumns"
+            @dirty="markDirty()"
+            @widths-changed="refreshDraftWidths()"
+          />
           <el-empty
             v-else-if="payload.blocks.length === 0"
             description="这一页的模板里没有块也没有表；到「数据模板」里改，或新建一个带块的工具页"
@@ -1441,95 +976,8 @@ onBeforeUnmount(() => {
           <li class="danger" @click="menuAct('delete')">删除…</li>
         </ul>
 
-        <!-- 表格右键：行操作 + 列操作（列操作只在「列不固定」时出现） -->
-        <div
-          v-if="cellMenu"
-          class="ctx-mask"
-          @click="closeCellMenu"
-          @contextmenu.prevent="closeCellMenu"
-        />
-        <ul
-          v-if="cellMenu"
-          class="ctx"
-          :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }"
-        >
-          <li @click="copyTableSelection(); closeCellMenu()">复制选中区域（Tab 分隔）</li>
-          <template v-if="mode === 'edit'">
-            <li class="sep group">行</li>
-            <li @click="cellMenuAct('insert-above')">
-              {{ cellMenu.rowIndex >= 0 ? '在上面插一行' : '在末尾加一行' }}
-            </li>
-            <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('insert-below')">
-              在下面插一行
-            </li>
-            <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('duplicate')">复制这一行</li>
-            <li v-if="cellMenu.rowIndex >= 0" class="danger" @click="cellMenuAct('delete-row')">
-              删除这一行
-            </li>
-          </template>
-          <template v-else>
-            <li class="sep group">行 / 列</li>
-            <li class="hint-item">切到「编辑」才能插入 / 删除行列</li>
-          </template>
-          <template v-if="mode === 'edit' && openColumns">
-            <li class="sep group">列</li>
-            <li @click="cellMenuAct('insert-left')">
-              {{ cellMenu.colKey ? '左边插一列…' : '在末尾加一列…' }}
-            </li>
-            <li v-if="cellMenu.colKey" @click="cellMenuAct('insert-right')">右边插一列…</li>
-            <li v-if="cellMenu.colKey" @click="cellMenuAct('edit-column')">设置这一列…</li>
-            <li v-if="cellMenu.colKey" class="danger" @click="cellMenuAct('delete-column')">
-              删除这一列…
-            </li>
-          </template>
-        </ul>
       </teleport>
 
-      <!-- 列定义弹窗（只有「列不固定」的模板才会用到） -->
-      <el-dialog
-        v-model="columnDialog.open"
-        :title="columnDialog.index >= 0 ? '设置这一列' : '加一列'"
-        width="460px"
-        align-center
-      >
-        <el-form v-if="columnDialog.form" label-width="72px" size="small" class="col-form">
-          <el-form-item label="键">
-            <el-input v-model="columnDialog.form.键" class="mono" placeholder="数据的落点，表内唯一" />
-          </el-form-item>
-          <el-form-item label="表头">
-            <el-input v-model="columnDialog.form.表头文本" placeholder="多段用 / 分隔，如：对边 / s max" />
-          </el-form-item>
-          <el-form-item label="单位">
-            <el-input v-model="columnDialog.form.单位" placeholder="mm（可空）" />
-          </el-form-item>
-          <el-form-item label="类型">
-            <el-radio-group v-model="columnDialog.form.类型">
-              <el-radio value="文字">文字</el-radio>
-              <el-radio value="数值">数值</el-radio>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="对齐">
-            <el-radio-group v-model="columnDialog.form.对齐">
-              <el-radio v-for="item in columnAligns" :key="item" :value="item">
-                {{ item || '跟随表' }}
-              </el-radio>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="宽度">
-            <el-input-number
-              v-model="columnDialog.form.宽度"
-              :min="0"
-              :step="10"
-              controls-position="right"
-            />
-            <span class="hint inline">0 = 用统一列宽 / 默认 90px</span>
-          </el-form-item>
-        </el-form>
-        <template #footer>
-          <el-button @click="columnDialog.open = false">取消</el-button>
-          <el-button type="primary" @click="confirmColumn">确定</el-button>
-        </template>
-      </el-dialog>
     </div>
   </div>
 </template>
@@ -1630,14 +1078,6 @@ onBeforeUnmount(() => {
   background: var(--toolbar-bg);
 }
 
-.col-form :deep(.el-form-item) {
-  margin-bottom: 10px;
-}
-
-.inline {
-  margin-left: 8px;
-}
-
 .title-text {
   margin: 0;
   font-size: 15px;
@@ -1664,18 +1104,6 @@ onBeforeUnmount(() => {
   overflow: auto;
   display: flex;
   flex-direction: column;
-}
-
-.table-wrap {
-  /* 表格离两侧留点白：贴着窗口边缘太挤（用户实测反馈） */
-  padding: 0 10px 8px;
-
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 320px;
-  border-top: 1px solid var(--border);
-  margin-top: 8px;
 }
 
 .group-head {
@@ -1722,16 +1150,6 @@ onBeforeUnmount(() => {
 
 .title-pick {
   width: 150px;
-}
-
-.table-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
 }
 
 .ctx-mask {

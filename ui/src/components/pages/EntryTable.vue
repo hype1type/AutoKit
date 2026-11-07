@@ -1,0 +1,520 @@
+<script setup lang="ts">
+/**
+ * 数据页里的「表格」那一块（从 `PageView.vue` 拆出来的）。
+ *
+ * 只管表格自身：行 / 列的增删改、右键菜单、列定义弹窗、CSV 导入、复制框选。
+ * 条目表单、草稿保存、模板校验都留在 `PageView.vue` —— 这里不碰 `dirty` 与落盘，
+ * 改完只 emit `dirty`（父组件标脏）和 `widths-changed`（列变了要重算列宽）。
+ *
+ * **数据仍然写在父组件传进来的 `draft` 上**（`draft.表.行` / `draft.表列`）：
+ * 和拆分前一致，也和数据页「整条草稿一起保存」的模型一致 —— 若这里再持一份副本，
+ * 保存时就会漏掉表格这部分改动。
+ *
+ * 对齐规则（CSV 表头怎么对列、多出来的列怎么命名）在 `ui/csvImport.ts`，是纯函数。
+ */
+import { computed, ref, watch } from 'vue'
+import { open as openDialogFn } from '@tauri-apps/plugin-dialog'
+import { parseCsv } from '@virt-table/vanilla/sheet-import'
+
+import type { ColumnDef, Entry, TableRow } from '../../api/pages'
+import { copyText } from '../../api/clipboard'
+import { readTextFile } from '../../api/system'
+import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { planCsvImport } from '../../ui/csvImport'
+import { useAppStore } from '../../stores/app'
+import ColumnEditDialog from '../template/ColumnEditDialog.vue'
+import DataTable from '../DataTable.vue'
+
+const props = defineProps<{
+  /** 条目草稿（表格数据就写在这上面）。 */
+  draft: Entry
+  /** 当前生效的列（编辑态 + 模板「列不固定」时是草稿自己的列）。 */
+  columns: ColumnDef[]
+  mode: 'view' | 'edit'
+  keyColumn: string
+  colWidth: number
+  rowHeight: number
+  align: string
+  showBorders: boolean
+  autoWidth: boolean
+  widths: number[]
+  mergeByValue: boolean
+  /** 模板允许改列（`列不固定`）：决定能不能加列 / 右键里的列操作。 */
+  openColumns: boolean
+}>()
+
+const emit = defineEmits<{
+  /** 表格内容变了（父组件标脏）。 */
+  (e: 'dirty'): void
+  /** 列变了，父组件要重算列宽。 */
+  (e: 'widths-changed'): void
+}>()
+
+const app = useAppStore()
+
+/** 表格组件实例：复制框选区域要读它的选区。 */
+const tableRef = ref<InstanceType<typeof DataTable> | null>(null)
+
+const editable = computed(() => props.mode === 'edit')
+const rows = computed<TableRow[]>(() => props.draft.表?.行 ?? [])
+
+// ---------------------------------------------------------------------------
+// 行
+// ---------------------------------------------------------------------------
+
+/** 表格里当前「有身份」的那一行：右键过的，或最近点过的那一行。 */
+const activeRow = ref(-1)
+
+function tableRows(): TableRow[] {
+  if (!props.draft.表) props.draft.表 = { 行: [] }
+  if (!props.draft.表.行) props.draft.表.行 = []
+  return props.draft.表.行
+}
+
+function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
+  // 只读态（或者刚切回查看）不该再改数据：表格已经重建过，这里是兜底
+  if (!editable.value) return
+  const row = tableRows()[edit.rowIndex]
+  if (!row) return
+  row[edit.key] = edit.value
+  emit('dirty')
+}
+
+/** 在 `index` 位置插一行（-1 / 超界 = 追加到末尾）。 */
+function insertRowAt(index: number) {
+  if (!editable.value) return
+  const list = tableRows()
+  const row: TableRow = {}
+  for (const column of props.columns) row[column.键] = ''
+  const at = index < 0 || index > list.length ? list.length : index
+  list.splice(at, 0, row)
+  activeRow.value = at
+  emit('dirty')
+}
+
+/** 复制这一行（整行的值照抄）。 */
+function duplicateRowAt(index: number) {
+  if (!editable.value) return
+  const list = tableRows()
+  const source = list[index]
+  if (!source) return
+  list.splice(index + 1, 0, { ...source })
+  activeRow.value = index + 1
+  emit('dirty')
+}
+
+function deleteRowAt(index: number) {
+  if (!editable.value) return
+  const list = tableRows()
+  if (index < 0 || index >= list.length) return
+  list.splice(index, 1)
+  activeRow.value = -1
+  emit('dirty')
+}
+
+/** 「＋行」：追加到末尾。 */
+function addRow() {
+  insertRowAt(-1)
+}
+
+/** 「－行」：删掉当前选中的那一行（没选就删最后一行）。 */
+function removeRow() {
+  const list = tableRows()
+  if (list.length === 0) return
+  const index =
+    activeRow.value >= 0 && activeRow.value < list.length ? activeRow.value : list.length - 1
+  deleteRowAt(index)
+}
+
+// ---------------------------------------------------------------------------
+// 列（只有模板开了「列不固定」才能改）
+// ---------------------------------------------------------------------------
+
+/** `index >= 0` = 改这一列；`insertAt >= 0` = 在这之前插一列；都 -1 = 追加到末尾。 */
+const columnDialog = ref<{ open: boolean; index: number; insertAt: number; column: ColumnDef | null }>(
+  { open: false, index: -1, insertAt: -1, column: null }
+)
+
+/** 弹窗查重要用的「已被别人占用的键」（不含正在编辑的这一列）。 */
+const takenKeys = computed(() =>
+  props.columns.filter((_, at) => at !== columnDialog.value.index).map((column) => column.键)
+)
+
+function openColumnDialog(index = -1, insertAt = -1) {
+  if (!editable.value) return
+  columnDialog.value = {
+    open: true,
+    index,
+    insertAt,
+    column: index >= 0 ? (props.columns[index] ?? null) : null
+  }
+}
+
+/** 弹窗自己关掉（点取消 / 点遮罩）：把内部状态一起清掉，下次打开才是干净的。 */
+function onColumnDialogToggle(open: boolean) {
+  if (!open) closeColumnDialog()
+}
+
+function closeColumnDialog() {
+  columnDialog.value = { open: false, index: -1, insertAt: -1, column: null }
+}
+
+function onColumnConfirm(column: ColumnDef) {
+  const { index, insertAt } = columnDialog.value
+  const list = props.draft.表列 ?? (props.draft.表列 = [])
+  if (index >= 0) {
+    // 改键要连数据一起搬（否则原来的值全变孤儿）
+    const previous = list[index]
+    list[index] = column
+    if (previous && previous.键 !== column.键) {
+      for (const row of tableRows()) {
+        if (row[previous.键] !== undefined) {
+          row[column.键] = row[previous.键]
+          delete row[previous.键]
+        }
+      }
+    }
+  } else {
+    if (insertAt >= 0) list.splice(insertAt, 0, column)
+    else list.push(column)
+    for (const row of tableRows()) row[column.键] = ''
+  }
+  closeColumnDialog()
+  emit('dirty')
+  emit('widths-changed')
+}
+
+async function deleteColumnAt(index: number) {
+  const column = props.columns[index]
+  if (!editable.value || !column) return
+  const ok = await confirmAction(`删掉列「${column.键}」？这一列的数据会一起丢掉。`, {
+    title: '删列',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  const list = props.draft.表列 ?? []
+  list.splice(index, 1)
+  for (const row of tableRows()) delete row[column.键]
+  emit('dirty')
+  emit('widths-changed')
+}
+
+// ---------------------------------------------------------------------------
+// 右键菜单
+// ---------------------------------------------------------------------------
+
+const cellMenu = ref<{
+  rowIndex: number
+  colKey: string
+  header: boolean
+  x: number
+  y: number
+} | null>(null)
+
+function onCellContext(target: { rowIndex: number; colKey: string; x: number; y: number; header: boolean }) {
+  // 查看态也弹：只留「复制选中区域」——看数据时最常干的就是把它复制出去
+  activeRow.value = target.rowIndex
+  cellMenu.value = target
+}
+
+function closeCellMenu() {
+  cellMenu.value = null
+}
+
+/** 右键菜单里的动作：行操作 + 列操作（列操作只在「列不固定」时出现）。 */
+async function cellMenuAct(
+  kind:
+    | 'insert-above'
+    | 'insert-below'
+    | 'duplicate'
+    | 'delete-row'
+    | 'insert-left'
+    | 'insert-right'
+    | 'edit-column'
+    | 'delete-column'
+) {
+  const target = cellMenu.value
+  cellMenu.value = null
+  if (!target) return
+  const index = target.rowIndex
+  // 点的是表格空白处（没有具体行列）：插到末尾
+  const hasRow = index >= 0
+  if (kind === 'insert-above') return insertRowAt(hasRow ? index : -1)
+  if (kind === 'insert-below') return insertRowAt(hasRow ? index + 1 : -1)
+  if (kind === 'duplicate') return duplicateRowAt(hasRow ? index : -1)
+  if (kind === 'delete-row') return deleteRowAt(hasRow ? index : -1)
+  const colIndex = props.columns.findIndex((column) => column.键 === target.colKey)
+  if (kind === 'insert-left') {
+    // 表头右键也行：插到这一列前面
+    return openColumnDialog(-1, colIndex >= 0 ? colIndex : props.columns.length)
+  }
+  if (kind === 'insert-right') {
+    return openColumnDialog(-1, colIndex >= 0 ? colIndex + 1 : props.columns.length)
+  }
+  if (kind === 'edit-column') {
+    if (colIndex >= 0) openColumnDialog(colIndex)
+    return
+  }
+  if (colIndex >= 0) await deleteColumnAt(colIndex)
+}
+
+// ---------------------------------------------------------------------------
+// 复制 / CSV 导入
+// ---------------------------------------------------------------------------
+
+/** 有框选就复制框选那一片，没有就复制右键点到的那一行（TSV，粘到 Excel 直接成表）。 */
+async function copySelection() {
+  const rowIndex = cellMenu.value?.rowIndex ?? -1
+  const text = tableRef.value?.selectionText() || tableRef.value?.rowText(rowIndex) || ''
+  cellMenu.value = null
+  if (!text) {
+    app.setStatus('先在表格里点一格（或拖一片）再复制', 'error')
+    return
+  }
+  try {
+    await copyText(text)
+    toastOk(`已复制 ${text.split('\n').length} 行（Tab 分隔，可直接粘进 Excel）`)
+  } catch (err) {
+    toastError(err, '复制失败')
+  }
+}
+
+/** 导入 CSV：解析走后端读文件，对齐规则在 `ui/csvImport.ts`。 */
+async function importCsv() {
+  if (!editable.value) {
+    app.setStatus('先切到编辑态再导入', 'error')
+    return
+  }
+  try {
+    const picked = await openDialogFn({
+      multiple: false,
+      filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }]
+    })
+    if (!picked || Array.isArray(picked)) return
+    const grid = parseCsv(await readTextFile(picked))
+    if (grid.length === 0) {
+      app.setStatus('这个文件里没有可读的行', 'error')
+      return
+    }
+    const plan = planCsvImport(grid, props.columns, { allowNewColumns: props.openColumns })
+    if (props.columns.length === 0 && plan.addColumns.length === 0) {
+      app.setStatus('这一条还没有表列，先在模板里定义列', 'error')
+      return
+    }
+    if (plan.addColumns.length > 0) {
+      const list = props.draft.表列 ?? (props.draft.表列 = [])
+      for (const column of plan.addColumns) {
+        list.push(column)
+        // 已有的行也要补上这一列的空值，否则新列在旧行上是「不存在」而不是「空」
+        for (const row of tableRows()) row[column.键] = ''
+      }
+    }
+    tableRows().push(...plan.rows)
+    emit('dirty')
+    emit('widths-changed')
+    const tail = plan.unmatched ? ` · ${plan.unmatched} 列没对上，留着空` : ''
+    toastOk(
+      `已导入 ${plan.rows.length} 行${plan.looksLikeHeader ? '（按表头对齐）' : '（按列顺序）'}${tail}`
+    )
+  } catch (err) {
+    toastError(err, '导入 CSV 失败')
+  }
+}
+
+/** 模式切换时整表重建（`key` 跟着 `mode` 走），行高亮不该跨模式留着。 */
+watch(
+  () => props.mode,
+  () => {
+    activeRow.value = -1
+    closeCellMenu()
+  }
+)
+
+defineExpose({ importCsv })
+</script>
+
+<template>
+  <div class="table-wrap">
+    <div class="table-head">
+      <span class="hint">
+        表格 {{ rows.length }} 行 × {{ columns.length }} 列
+        <template v-if="keyColumn"> · 行键列「{{ keyColumn }}」固定在最左</template>
+      </span>
+      <span class="fill" />
+      <template v-if="editable">
+        <el-button v-if="openColumns" size="small" @click="openColumnDialog(-1)">＋列</el-button>
+        <el-button size="small" @click="addRow">＋行</el-button>
+        <el-button size="small" :disabled="rows.length === 0" @click="removeRow">－行</el-button>
+        <span class="hint small">双击单元格改；右键插入 / 删除行列</span>
+      </template>
+    </div>
+
+    <!-- key 跟着模式走：查看 / 编辑切换时整表重建，只读那套不会残留编辑器 -->
+    <DataTable
+      ref="tableRef"
+      :key="mode"
+      :columns="columns"
+      :rows="rows"
+      :key-column="keyColumn"
+      :col-width="colWidth"
+      :row-height="rowHeight"
+      :align="align"
+      :show-borders="showBorders"
+      :auto-width="autoWidth"
+      :readonly="mode === 'view'"
+      :widths="widths"
+      :merge-by-value="mergeByValue"
+      @edit="onCellEdit"
+      @cell-context="onCellContext"
+    />
+
+    <teleport to="body">
+      <div v-if="cellMenu" class="ctx-mask" @click="closeCellMenu" @contextmenu.prevent="closeCellMenu" />
+      <ul v-if="cellMenu" class="ctx" :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }">
+        <li @click="copySelection()">复制选中区域（Tab 分隔）</li>
+        <template v-if="editable">
+          <li class="sep group">行</li>
+          <li @click="cellMenuAct('insert-above')">
+            {{ cellMenu.rowIndex >= 0 ? '在上面插一行' : '在末尾加一行' }}
+          </li>
+          <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('insert-below')">在下面插一行</li>
+          <li v-if="cellMenu.rowIndex >= 0" @click="cellMenuAct('duplicate')">复制这一行</li>
+          <li v-if="cellMenu.rowIndex >= 0" class="danger" @click="cellMenuAct('delete-row')">
+            删除这一行
+          </li>
+        </template>
+        <template v-else>
+          <li class="sep group">行 / 列</li>
+          <li class="hint-item">切到「编辑」才能插入 / 删除行列</li>
+        </template>
+        <template v-if="editable && openColumns">
+          <li class="sep group">列</li>
+          <li @click="cellMenuAct('insert-left')">
+            {{ cellMenu.colKey ? '左边插一列…' : '在末尾加一列…' }}
+          </li>
+          <li v-if="cellMenu.colKey" @click="cellMenuAct('insert-right')">右边插一列…</li>
+          <li v-if="cellMenu.colKey" @click="cellMenuAct('edit-column')">设置这一列…</li>
+          <li v-if="cellMenu.colKey" class="danger" @click="cellMenuAct('delete-column')">
+            删除这一列…
+          </li>
+        </template>
+      </ul>
+    </teleport>
+
+    <ColumnEditDialog
+      :model-value="columnDialog.open"
+      :column="columnDialog.column"
+      :taken-keys="takenKeys"
+      @update:model-value="onColumnDialogToggle"
+      @confirm="onColumnConfirm"
+    />
+  </div>
+</template>
+
+<style scoped>
+.table-wrap {
+  /* 表格离两侧留点白：贴着窗口边缘太挤（用户实测反馈） */
+  padding: 0 10px 8px;
+
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 320px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+
+.table-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.table-head :deep(.el-button) {
+  margin-left: 0;
+}
+
+.hint.small {
+  font-size: 11px;
+}
+
+.fill {
+  flex: 1;
+}
+
+/* 右键菜单：与侧栏 / 条目菜单同一套观感（全局 `styles/base.css` 里的 `.ctx`） */
+.ctx-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+}
+
+.ctx {
+  position: fixed;
+  z-index: 4001;
+  margin: 0;
+  padding: 4px;
+  min-width: 168px;
+  list-style: none;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--el-box-shadow);
+  font-size: 12.5px;
+}
+
+.ctx li {
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.ctx li:hover {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.ctx li.hint-item {
+  font-size: 11px;
+  color: var(--hint-text);
+  cursor: default;
+}
+
+.ctx li.hint-item:hover {
+  background: transparent;
+}
+
+.ctx li.group {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  color: var(--hint-text);
+  letter-spacing: 0.08em;
+  cursor: default;
+}
+
+.ctx li.group:hover {
+  background: transparent;
+}
+
+.ctx li.sep {
+  height: 1px;
+  padding: 0;
+  margin: 3px 6px;
+  background: var(--border);
+  cursor: default;
+}
+
+.ctx li.danger {
+  color: var(--danger);
+}
+
+.ctx li.danger:hover {
+  background: var(--card-bg-duplicate);
+}
+</style>

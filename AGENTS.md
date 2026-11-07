@@ -81,6 +81,22 @@
 
 
 
+### 1.2.2 数据页：表格与导入导出搬出去，`draft` 仍在视图里
+
+`PageView.vue` 原本 2040 行，分两刀拆（还没拆完，见 §1.2 的上限）：
+
+| 文件 | 管什么 |
+|---|---|
+| `views/PageView.vue` | 条目清单、查看/编辑两态、草稿的读入与落盘 —— **`draft` 的唯一持有者** |
+| `composables/useEntryDrag.ts` | 侧栏拖动的全部指针判定（阈值、组标题优先、落点前后、吞 click） |
+| `components/pages/EntryTable.vue` | 表格：行 / 列的增删改、右键菜单、列定义弹窗、复制框选、CSV 导入 |
+| `composables/usePageIo.ts` | 导出 / 导入 / 删整页（弹框 → command → 提示） |
+| `ui/csvImport.ts` | CSV → 行的对齐规则（认表头、按需加列、对不上留空） |
+
+`EntryTable` 是**就地改草稿**（`draft.表.行` / `draft.表列`），不像模板编辑器那样
+emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一份副本，保存时必然漏。
+它只 emit 两件事：`dirty`（父组件标脏）和 `widths-changed`（列变了要重算列宽）。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），
