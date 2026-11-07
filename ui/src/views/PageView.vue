@@ -38,6 +38,7 @@ import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
 import { copyText } from '../api/clipboard'
 import { TITLE_EXCLUDED } from '../ui/blockKinds'
+import { useEntryDrag } from '../composables/useEntryDrag'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
@@ -107,7 +108,7 @@ function toggleAll(on: boolean) {
 /** 点条目：多选模式下是勾选（Shift 连选），平时是打开。 */
 function onEntryClick(entry: Entry, event: MouseEvent) {
   if (!multiMode.value) {
-    if (!suppressClick) void selectEntry(entry.id)
+    if (!clickSuppressed()) void selectEntry(entry.id)
     return
   }
   if (event.shiftKey && activeId.value) {
@@ -161,94 +162,10 @@ async function moveToGroup(entry: Entry, name: string) {
 }
 
 // ---------------------------------------------------------------------------
-// 拖动排序（指针事件：WebView2 里 HTML5 拖放不可靠）
+// 拖动排序 / 拖动归类
 // ---------------------------------------------------------------------------
-const dragId = ref('')
-const dragOverId = ref('')
-const dragAfter = ref(false)
-/**
- * 松手时会落到哪个组（`null` = 没压在组标题上）。
- *
- * 用 `null` 而不是空串：空串是「未分组」这个**真实存在**的组名，
- * 两者必须能区分开，否则拖到「未分组」标题上会被当成「没拖到组上」。
- */
-const dragOverGroup = ref<string | null>(null)
-/** 刚拖完的那一下 click 要吞掉，否则会顺手打开条目。 */
-let suppressClick = false
-
-/**
- * 条目拖拽。**一套指针事件管两种落点**：
- *
- * - 压在别的条目行上 → 上下排序（`reorderTo`）
- * - 压在组标题上 → 整条归到那个组（`moveToGroup`）
- *
- * 为什么不用 HTML5 的 `dragstart` / `drop`：WebView2 里那套不可靠，而且一旦给行加
- * `draggable="true"` 就会吃掉 pointer 事件，两个机制互相打架。之前组标题上挂的
- * `@drop` 从来没触发过，就是这个原因——所以这里只留指针这一套。
- */
-function startDrag(entry: Entry, event: PointerEvent) {
-  if (multiMode.value) return
-  const target = event.target as HTMLElement | null
-  if (event.button !== 0 || target?.closest('.pick, .el-checkbox, .group-head')) return
-  const startX = event.clientX
-  const startY = event.clientY
-  let active = false
-  const move = (moveEvent: PointerEvent) => {
-    if (!active) {
-      if (Math.abs(moveEvent.clientY - startY) + Math.abs(moveEvent.clientX - startX) < 5) return
-      active = true
-      dragId.value = entry.id
-    }
-    const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)
-    // 组标题优先于条目行：压上标题就整条归组，不再算排序落点
-    const head = under?.closest('.group-head') as HTMLElement | null
-    if (head) {
-      dragOverGroup.value = head.dataset.group ?? ''
-      dragOverId.value = ''
-      return
-    }
-    dragOverGroup.value = null
-    const row = under?.closest('.entry') as HTMLElement | null
-    if (!row) return
-    const id = row.dataset.id ?? ''
-    if (!id || id === entry.id) {
-      dragOverId.value = ''
-      return
-    }
-    const rect = row.getBoundingClientRect()
-    dragOverId.value = id
-    dragAfter.value = moveEvent.clientY > rect.top + rect.height / 2
-  }
-  const up = async () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    const targetId = dragOverId.value
-    const after = dragAfter.value
-    const group = dragOverGroup.value
-    const moved = active
-    dragId.value = ''
-    dragOverId.value = ''
-    dragOverGroup.value = null
-    if (!moved) return
-    suppressClick = true
-    setTimeout(() => (suppressClick = false), 120)
-    if (group !== null) {
-      await moveToGroup(entry, group)
-      return
-    }
-    if (!targetId) return
-    // 落在别的组的条目上 = 既想进那个组、又想排在那一条旁边。
-    // 只排序不改组的话，条目会从眼睛里「消失」（跑到原来的组里重新排），
-    // 所以这里先把组跟上。
-    const targetGroup = entryAssign.value[targetId] ?? ''
-    if (targetGroup !== (entryAssign.value[entry.id] ?? '')) {
-      await moveToGroup(entry, targetGroup)
-    }
-    await reorderTo(entry.id, targetId, after)
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-}
+// 指针事件的判定（阈值、组标题优先于条目行、落点在行前还是行后）都在
+// `composables/useEntryDrag` 里，这里只接两个落点动作，并把状态交给模板画高亮。
 
 /** 把 `id` 挪到 `targetId` 前（或后）：逐格 move，复用现有 moveEntry。 */
 async function reorderTo(id: string, targetId: string, after: boolean) {
@@ -269,6 +186,15 @@ async function reorderTo(id: string, targetId: string, after: boolean) {
     toastError(err, '调整顺序失败')
   }
 }
+
+const { dragId, dragOverId, dragAfter, dragOverGroup, startDrag, clickSuppressed } =
+  useEntryDrag<Entry>({
+    disabled: () => multiMode.value,
+    groupOf: (id) => entryAssign.value[id] ?? '',
+    onMoveToGroup: (entry, group) => moveToGroup(entry, group),
+    onReorder: (id, targetId, after) => reorderTo(id, targetId, after)
+  })
+
 /**
  * 条目标题来自哪个块（**整页统一**，必填）。
  *

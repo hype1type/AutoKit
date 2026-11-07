@@ -83,12 +83,13 @@
 
 ### 1.3 侧栏拖拽只有一套：指针事件
 
-`PageView.vue` 的 `startDrag` 用 `pointerdown/pointermove/pointerup` 自己算落点，
+拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），
+用 `pointerdown/pointermove/pointerup` 自己算落点，
 **不要给元素加 `draggable="true"` 或 `@dragstart/@drop`**：WebView2 里 HTML5 拖放不可靠，
 而且它一旦生效就会吃掉 pointer 事件，两套机制互相打架。历史上组标题上挂过 `@drop`，
 从来没触发过（条目行是 `draggable="false"`），"拖进组"这个功能等于空着。
 
-落点只有两种，都在 `startDrag` 的 `up` 里分派：
+落点只有两种，都在 `useEntryDrag` 的 `drop` 里分派：
 
 | 压在什么上面 | 结果 |
 |---|---|
@@ -96,6 +97,8 @@
 | `.entry`（条目行，带 `data-id`） | 排序；若目标条目属于别的组，先跟着换组 |
 
 `dragOverGroup` 用 `null` 表示"没压在组标题上"，**不能**用空串——空串是"未分组"这个真实组名。
+这条已经被 `ui/tests/entryDrag.test.ts` 钉住（把 `?? ''` 写成 `|| null` 会当场变红），
+同一份用例还守住了「5px 才算拖」「落在别的组的条目上要先归组再排序」「拖完那一下 click 要吞掉」。
 另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项由
 `saveGroups` 里的 `pruneAssign` 顺手剔掉（`entries()` 为空时跳过，否则会清空整页分组）。
 
