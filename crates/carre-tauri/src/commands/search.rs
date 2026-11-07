@@ -187,13 +187,13 @@ mod tests {
 
     #[test]
     fn empty_keyword_returns_nothing() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         assert!(find(&state, "   ", 20).is_empty());
     }
 
     #[test]
     fn finds_a_catalog_code() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let hits = find(&state, "Q320", 20);
         assert!(!hits.is_empty(), "按编号前缀应该搜得到");
         assert!(hits.iter().any(|hit| hit.kind == "catalog"));
@@ -205,7 +205,7 @@ mod tests {
         if page::list_pages().is_empty() {
             return;
         }
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let first = page::list_pages().into_iter().next().unwrap();
         let page = page::load_page(&first.name).unwrap();
         let Some(entry) = page.entries.first() else {
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn multi_word_and_matching() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // 空格分隔的两段：都命中才算
         let hits = find(&state, "Q320 螺母", 20);
         for hit in &hits {
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn chinese_comma_means_or() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // 两个不相干的编号：或的结果里两边都要有
         let hits = find(&state, "Q110，Q114", 40);
         assert!(

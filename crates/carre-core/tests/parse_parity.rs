@@ -11,6 +11,12 @@ use carre_core::parser::parse_code;
 
 #[test]
 fn parse_matches_baseline() {
+    // 对照表用仓库里的 fixture（`testdata/carre/data/standard_parts.json`），
+    // 不再依赖本机是否装了运行期数据 —— 以前这条测试在干净机器上必红。
+    // 只读不写，直接指到仓库目录，不用拷临时目录。
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let _ = carre_core::paths::init_with(fixture);
+
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/parse_expected.json");
     let text = std::fs::read_to_string(path).expect("读取基准数据");
     let expected: BTreeMap<String, BTreeMap<String, serde_json::Value>> =

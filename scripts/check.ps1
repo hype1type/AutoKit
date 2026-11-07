@@ -1,0 +1,71 @@
+﻿# 交付前的统一检查门（AGENTS.md §5.1）。
+#
+# 用法：
+#   ./scripts/check.ps1            # 全跑
+#   ./scripts/check.ps1 -Fast      # 跳过端到端（pdf 渲染那条要十几秒）
+#
+# 任何一项失败，整体退出码非 0。**不要**绕过它交付。
+
+param(
+    [switch]$Fast
+)
+
+$ErrorActionPreference = 'Continue'
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+Set-Location $root
+
+$results = @()
+function Step($name, $block) {
+    Write-Host ""
+    Write-Host "=== $name ===" -ForegroundColor Cyan
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    & $block
+    $code = $LASTEXITCODE
+    $sw.Stop()
+    $script:results += [pscustomobject]@{
+        Name   = $name
+        Ok     = ($code -eq 0)
+        Second = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    }
+    if ($code -ne 0) {
+        Write-Host "失败：$name（退出码 $code）" -ForegroundColor Red
+    }
+}
+
+Step 'core 单测' { cargo test -p carre-core --quiet }
+Step 'command 层单测' { cargo test -p carre-tauri --lib --quiet }
+if (-not $Fast) {
+    Step '端到端测试' { cargo test -p carre-tauri --tests --quiet }
+}
+
+# 前端没有 pnpm 在 PATH 里时走本地 node（AGENTS.md 里也写了这条）
+$ui = Join-Path $root 'ui'
+Step '前端类型检查' {
+    Push-Location $ui
+    node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
+    Pop-Location
+}
+Step '前端构建' {
+    Push-Location $ui
+    node ./node_modules/vite/bin/vite.js build
+    Pop-Location
+}
+
+Write-Host ""
+Write-Host "===== 汇总 =====" -ForegroundColor Cyan
+$results | ForEach-Object {
+    $mark = if ($_.Ok) { 'OK  ' } else { 'FAIL' }
+    $color = if ($_.Ok) { 'Green' } else { 'Red' }
+    Write-Host ("  [{0}] {1,-16} {2,6}s" -f $mark, $_.Name, $_.Second) -ForegroundColor $color
+}
+
+$failed = @($results | Where-Object { -not $_.Ok })
+if ($failed.Count -gt 0) {
+    Write-Host ""
+    Write-Host "$($failed.Count) 项失败，不要交付。" -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ""
+Write-Host "全部通过。" -ForegroundColor Green
+exit 0

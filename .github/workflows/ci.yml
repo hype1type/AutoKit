@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: core 单测（153 条，迁移期间零改动的基线）
+      - name: core 单测（领域层，153 条）
         run: cargo test -p carre-core
       - name: 后端 command 层单测
         run: cargo test -p carre-tauri --lib
@@ -45,21 +45,26 @@ jobs:
         run: pnpm build
 
   guard:
-    name: 守住 carre-core（迁移铁律）
+    name: 守住分层（core 与 UI 无关）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: core 目录不许出现在这次提交里
+      # 以前这里守的是「core 一个文件都不许改」。那条规则保护的是迁移期的基线，
+      # 迁移结束后它变成了瓶颈：新规则没地方去，只好堆在 command 层。
+      # 现在守的是真正的不变量 —— core 不许反向依赖 UI 框架。
+      - name: core 的 Cargo.toml 里不许出现 tauri
         run: |
-          base="${{ github.event.pull_request.base.sha || github.event.before }}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            echo "没有基线提交（首次推送），跳过"
-            exit 0
-          fi
-          changed=$(git diff --name-only "$base" HEAD -- crates/carre-core | wc -l)
-          if [ "$changed" -ne 0 ]; then
-            echo "::error::crates/carre-core 有改动（迁移铁律：core 零改动）"
-            git diff --name-only "$base" HEAD -- crates/carre-core
+          if grep -qE '^\s*tauri' crates/carre-core/Cargo.toml; then
+            echo "::error::carre-core 依赖了 tauri（分层铁律：core 必须能在无窗口环境里跑）"
             exit 1
           fi
-          echo "core 未改动 ✓"
+          echo "依赖方向正确 ✓"
+      - name: core 源码里不许出现 tauri:: 调用
+        run: |
+          hits=$(grep -rn 'tauri::' crates/carre-core/src crates/carre-core/tests || true)
+          if [ -n "$hits" ]; then
+            echo "::error::core 源码引用了 tauri，应下沉到 command 层或改成纯函数"
+            echo "$hits"
+            exit 1
+          fi
+          echo "core 与 tauri 无耦合 ✓"

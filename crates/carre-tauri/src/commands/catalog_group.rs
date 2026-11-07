@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn group_context_reads_members_for_a_known_code() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let catalog = state.catalog();
         let Some(code) = catalog.entries.keys().next().cloned() else {
             return;

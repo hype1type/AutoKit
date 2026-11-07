@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn slot_images_always_reports_three_slots() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let bundle = slots(&state, "Q110");
         assert_eq!(bundle.slots.len(), 3);
         assert_eq!(bundle.slots[0].slot, "标准件");

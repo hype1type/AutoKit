@@ -33,9 +33,39 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// 自动探测出来的数据根（进程内解析一次）。
+static DETECTED: OnceLock<PathBuf> = OnceLock::new();
+
+/// 显式指定的数据根（[`init_with`]）。**每次调用都先看它**，所以不怕被
+/// 别的代码提前触发自动探测 —— 那正是并行测试里踩到的坑：先跑到的用例
+/// 把根定成了 `target/debug/deps`，后来的用例再想改就没机会了。
+static OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
 pub fn base_dir() -> &'static Path {
-    static BASE: OnceLock<PathBuf> = OnceLock::new();
-    BASE.get_or_init(resolve_base_dir)
+    if let Some(dir) = OVERRIDE.get() {
+        return dir.as_path();
+    }
+    DETECTED.get_or_init(resolve_base_dir)
+}
+
+/// 显式指定数据根，之后的 [`base_dir`] 一律用它。
+///
+/// 返回是否设置成功：已经设置过时返回 `false`，原有值不变（先设的赢）。
+///
+/// 为什么需要它：`base_dir()` 原来只有「自动探测」一条路，测试只能靠「每个
+/// 测试文件单独一个进程 + 改 `CARRE_HOME`」绕过 —— 而 `cargo test --lib`
+/// 的所有用例挤在同一个进程里并行跑，谁先碰到 `base_dir()` 谁就替所有人定死
+/// 目录，结果一批用例依赖「本机恰好有 carre/data」才能过。有了显式入口，
+/// 测试可以拷一份 fixture 到临时目录再指过去，不碰真实数据、也不依赖执行顺序。
+///
+/// 生产代码**不要**调用它：自动探测（含 `CARRE_HOME`）已经覆盖了打包和便携场景。
+pub fn init_with(base: impl Into<PathBuf>) -> bool {
+    OVERRIDE.set(base.into()).is_ok()
+}
+
+/// 是否已经显式指定过数据根（测试里用来断言没被意外提前初始化）。
+pub fn is_initialized() -> bool {
+    OVERRIDE.get().is_some()
 }
 
 fn resolve_base_dir() -> PathBuf {

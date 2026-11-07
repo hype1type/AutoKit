@@ -26,6 +26,9 @@ pub mod orphan_trash;
 pub mod query;
 pub mod state;
 pub mod stitch;
+/// 测试专用：把数据根指到临时目录（见文件头）。不参与 release 构建。
+#[cfg(test)]
+pub mod test_support;
 pub mod xlsx;
 
 use tauri::Manager;

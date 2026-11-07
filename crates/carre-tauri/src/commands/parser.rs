@@ -1034,7 +1034,7 @@ mod tests {
     use super::*;
 
     fn state() -> AppState {
-        AppState::new()
+        crate::test_support::state()
     }
 
     /// 导出列：没勾 = 老行为（输出字段 + 录入状态）；勾了 = 就按勾的来，保持顺序、

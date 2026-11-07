@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn settings_view_reports_core_limits() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let view = settings_of(&state);
         assert!(view.limits.split_max > view.limits.split_min);
         assert!(view.config_path.ends_with("config.json"));

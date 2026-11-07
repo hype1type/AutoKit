@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn state_starts_with_snapshots_loaded() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // 真实数据目录里一定有对照表；重载之后还是同一份（不是空壳）
         assert!(state.catalog().len() > 0);
         let before = state.specs().len();

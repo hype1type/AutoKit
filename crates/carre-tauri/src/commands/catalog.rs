@@ -440,7 +440,7 @@ mod tests {
     /// 目录本身由 core 提供，这里只验证「薄包装」没把字段搞丢。
     #[test]
     fn listing_carries_every_entry_and_keeps_slot_names() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let listing = listing(&state);
         assert_eq!(listing.total, state.catalog().len());
         assert_eq!(listing.slot_names, vec!["标准件", "技术条件", "规格"]);
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn every_row_has_a_group_and_three_slot_flags() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         for row in listing(&state).rows {
             assert!(!row.group.is_empty(), "{} 没有分组键", row.code);
             assert_eq!(row.slots.len(), 3);
@@ -464,7 +464,7 @@ mod tests {
         // 目录详情是目录页的「点一下就看」，任何一个编号都不能报错（更不许 panic）。
         // 注意：只有带尺寸代号的完整编号才有 `SpecView`，光秃秃的 Q676 解析会失败、
         // 规格视图为 None —— 这是 core 的既有语义，command 层不额外造一个。
-        let state = AppState::new();
+        let state = crate::test_support::state();
         for entry in state.catalog().entries.values() {
             let opened = detail(&state, &entry.code)
                 .unwrap_or_else(|err| panic!("{} 打不开：{err}", entry.code));
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn spec_view_shows_up_for_a_full_code() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // Q32012T13F61 是 core 解析用例里的完整编号（品种 320 / 规格 12）
         let spec = spec_of("Q32012T13F61", &state.catalog(), &state.specs());
         assert!(spec.is_some(), "完整编号应该能出规格视图");
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn search_finds_by_code_and_by_name() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         let by_code = search(&state, "Q320", Some(20));
         assert!(!by_code.is_empty(), "按编号前缀应该搜得到");
         assert!(by_code.iter().all(|row| row.code.starts_with("Q320")));
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn search_or_with_chinese_comma() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // 两个不相关的编号用中文逗号连起来：两个都要出现（或）
         let rows = search(&state, "Q110，Q114", None);
         let codes: Vec<&str> = rows.iter().map(|row| row.code.as_str()).collect();
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn search_space_is_still_and() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // Q110 是「焊接螺柱」：带上「螺柱」还能命中，带「螺钉」就不行
         assert!(!search(&state, "Q110 螺柱", None).is_empty());
         assert!(search(&state, "Q110 螺钉", None).is_empty());
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn search_mixes_and_or() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         // （含 Q110 且含螺柱）或（含 Q114）
         let rows = search(&state, "Q110 螺柱，Q114", None);
         let codes: Vec<&str> = rows.iter().map(|row| row.code.as_str()).collect();
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn unknown_code_is_an_error_not_a_panic() {
-        let state = AppState::new();
+        let state = crate::test_support::state();
         assert!(detail(&state, "QQQQQQQ").is_err());
         assert!(detail(&state, "  ").is_err());
     }

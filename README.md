@@ -5,6 +5,9 @@
 
 > 迁移档案：本仓库从 gpui 版界面迁到 Tauri 2，规范文档见
 > [`migration-gpui-to-tauri.md`](migration-gpui-to-tauri.md)（阶段与验收标准都在里面）。
+>
+> **改代码前先读 [`AGENTS.md`](AGENTS.md)**：分层边界、新增块类型的 6 处清单、
+> 交付前必跑的检查门、双仓库同步规则都在那里。本 README 只讲"是什么、怎么跑"。
 
 ---
 
@@ -99,14 +102,29 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 
 ### 测试
 
+交付前跑一条命令就够（等价于下面五条，任何一项红都不许交付）：
+
 ```powershell
-cargo test -p carre-core            # 153 条核心单测 + 18 个集成测试文件
-cargo test -p carre-tauri           # command 层单测
-cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往返 / 备份还原 / PDF 取图
+./scripts/check.ps1          # 加 -Fast 可跳过端到端（PDF 渲染那条要十几秒）
 ```
 
-端到端用例都跑在**临时 `CARRE_HOME`** 里（见各 `tests/*.rs` 顶部注释），
-不会碰真实的 `carre/`。
+分开跑时：
+
+```powershell
+cargo test -p carre-core            # 153 条核心单测 + 9 个集成测试
+cargo test -p carre-tauri --lib     # command 层单测（107 条）
+cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往返 / 备份还原 / PDF 取图
+cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
+cd ui; node ./node_modules/vite/bin/vite.js build
+```
+
+`--lib` 的用例需要对照表和规格数据，它们来自仓库里的 **`testdata/carre/`**（fixture，
+入库约 57 KB），运行时由 `crate::test_support::home()` 拷到临时目录再指过去 ——
+所以**不需要本机装过数据，也不会写脏仓库**。新用例要别的数据就往
+`testdata/carre/data/` 里加，别指向 `D:\CarRe`。
+
+端到端用例各自跑在**临时 `CARRE_HOME`** 里（见各 `tests/*.rs` 顶部注释），
+同样不碰真实的 `carre/`。
 
 ### 冒烟截图（给 migration agent 用）
 
@@ -325,12 +343,16 @@ cargo test -p carre-tauri --tests   # 端到端：图片流水线 / 数据页往
 
 ## 约定（改代码前先看）
 
-1. **`carre-core` 不动**。缺能力就在 command 层包一层。
+> 完整的开发规则在 [`AGENTS.md`](AGENTS.md)。这里只列最容易被违反的几条。
+
+1. **`carre-core` 与 tauri 无关**。core 可以改（迁移期"零改动"的冻结已经解除），
+   但必须带单测，且不许 `use tauri` —— CI 会拦。缺能力优先加在 core 的纯函数里，
+   而不是继续往 command 层堆规则。
 2. **前端不写业务逻辑**：解析、校验、计算、读写文件一律走 command。
    连「表格列宽」「筛选规则」「导出文本格式」也都在 Rust 侧算好。
 3. **数据目录布局不变**：路径一律来自 `carre_core::paths`，前端不许拼路径。
 4. **命令返回 `Result<T, String>`**，不 panic；二进制数据（图片、PDF 页）走
-   `tauri::ipc::Response`，不走 base64。
+   `tauri::ipc::Response`，不走 base64。碰 COM / 重活必须 `async` + `spawn_blocking`。
 5. 界面状态存在 core 的 `UiState`（`config.json` 的 `ui` 段），重启保持。
 
 ### 知识工程读取（CATIA 参数）

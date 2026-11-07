@@ -1,0 +1,220 @@
+# CarRe 开发规则
+
+> 这份文件是本仓库的**唯一开发规范**。改任何代码之前先读第 0 节；提交之前过一遍第 9 节。
+> 规则不是建议：每一条后面都跟着"为什么"，那个"为什么"基本都是已经踩过的坑，
+> 不要靠重新踩一遍来验证它。
+
+---
+
+## 0. 三条红线（违反即打回，不需要讨论）
+
+1. **`carre-core` 不许 `use tauri`**。core 是纯领域层，必须能在没有窗口、没有 IPC 的环境里跑。
+   CI 会检查依赖方向，这条是自动拦的。
+2. **碰 COM 的命令必须是 `async`**。同步命令跑在主线程，会破坏 WebView2 的 STA 公寓，
+   表现为**整个 CarRe 窗口直接消失**（0xc0000374 那两次闪退就是这么来的）。
+3. **删用户文件只能进回收站**，不许 `remove_file` / `remove_dir_all` 直接删数据目录里的东西。
+   已有的出口是 `carre_core::trash`、`cleanup/preview` 那一套，用它们。
+
+---
+
+## 1. 分层：谁能调谁、谁该放什么
+
+| 层 | 位置 | 只许做 | 不许做 |
+|---|---|---|---|
+| 领域 | `crates/carre-core/` | 数据结构、规则、持久化、解析、规格 | `use tauri`、拿 `AppHandle`、关心窗口、写 UI 文案以外的控制流 |
+| 命令 | `crates/carre-tauri/src/commands/` | 收参数 → 调 core → 序列化 → 映射错误 | 长业务规则（见下）、直接 `fs::write` 到数据目录 |
+| 适配 | `crates/carre-tauri/src/*.rs`（`catia` / `stitch` / `xlsx` / `query` / `logging`） | 与外界的边界（COM、OOXML、协议解析） | 一个文件里同时放 `#[tauri::command]` 和 200 行业务判定 |
+| 前端 | `ui/src/` | 编排、展示、交互 | 复制后端的业务规则；`invoke` 直接写在 `.vue` 里 |
+
+**判断标准（很实用）**：如果这段逻辑"换一个入口（CLI、另一个窗口）还得一模一样地跑一遍"，
+它就该在 core；如果它只是"把前端给的参数翻译成一次调用"，它才留在 command 层。
+
+### 1.1 已经存在的技术债，不要再加重
+
+- `crates/carre-tauri/src/catia.rs` 目前同时是"COM 适配器 + 宏协议解析 + 文案拼装 + IPC 命令"。
+  **新增宏能力时不要在它里面塞业务判定**，往 `MacroSchema` / `parse_macro_schema` 这类纯函数里加，
+  纯函数必须能单测（不连 CATIA）。
+- `commands/parser.rs` 已经 1100+ 行、含导出规则。**改动它时优先把纯规则提成独立函数并加测试**，
+  不要继续在命令体里堆分支。
+- 前端 `ui/src/ui/query.ts` 与后端 `crates/carre-tauri/src/query.rs` 是同一套搜索语法的两份实现。
+  改任何一份，必须同时改另一份，并跑 `testdata/query_cases.json` 的基准用例（见 §5.3）。
+
+### 1.2 文件规模上限（软约束，超了要说明理由）
+
+| 类型 | 建议上限 |
+|---|---|
+| `carre-core/src/*.rs` | 800 行 |
+| `commands/*.rs` | 800 行 |
+| `ui/src/views/*.vue` | 900 行 |
+| `ui/src/components/**/*.vue` | 600 行 |
+
+超限的解法不是"再挤一挤"，而是把可复用的逻辑提成 composable（`ui/src/composables/useXxx.ts`）
+或 core 里的纯函数。**新代码不许让已有超限文件继续变长**——要加功能先拆。
+
+---
+
+## 2. 新增一种「块类型」的固定清单
+
+这是本项目最容易漏的地方：加一个块要改 **6 处**，少一处就表现为"某个状态下功能不见了"。
+按顺序改，改完对照本表勾一遍：
+
+1. `crates/carre-core/src/block.rs` —— 常量 / 类型白名单
+2. `crates/carre-tauri/src/commands/pages.rs` —— **两处**数组（约 502 行、约 957 行）
+3. `ui/src/components/pages/EntryForm.vue` —— **查看态**分支（`block.类型 === '…'`）
+4. `ui/src/components/pages/EntryForm.vue` —— **编辑态**分支（第二段 `v-if` 链）
+5. `ui/src/views/TemplateView.vue` —— 模板编辑器里的配置表单
+6. `ui/src/views/PageView.vue` —— 标题来源候选（排除列表）
+
+**硬要求**：查看态和编辑态必须都能渲染这个块。查看态不许出现"按钮整块消失"，
+只能"按钮在、但不写回数据"（临时选择放组件本地的 `localPick` / `localArgs`）。
+
+> 历史事故：脚本块、CATIA 宏块都出现过"只读界面没有执行按钮"，原因都是第 3、4 处只改了一处。
+> 这两处分支是并列的 `v-if` 链，没有编译器保护，只能靠这张表。
+
+---
+
+## 3. IPC 契约
+
+1. 命令名 `<域>_<动作>`，全小写下划线；参数用 **camelCase**（Tauri 序列化约定）。
+2. 新命令必须做三件事：写 `#[tauri::command]`、登记到 `crates/carre-tauri/src/commands/mod.rs`
+   的 `handler()`、在 `ui/src/api/<域>.ts` 加一个函数。**`.vue` 里不许直接 `invoke`。**
+3. 返回统一 `CmdResult<T>`；错误统一走 `crates/carre-tauri/src/error.rs` 的 `context` / `invalid`，
+   **不要在命令里 `unwrap()`**——release 是 `panic = "abort"`，一次 unwrap 就是整进程退出。
+4. 重活必须 `async fn` + `tauri::async_runtime::spawn_blocking`。判定标准（满足任意一条即可）：
+   - 碰 COM / 外部进程 / 网络
+   - 读解码图片、渲染 PDF、写 xlsx
+   - 可能超过 16 ms 的磁盘遍历（全目录扫描、备份、全量重写）
+5. 前端要拿"后端才有的事实"时，**加一个命令去问**，不要在前端猜或在内存里维护副本
+   （例：某块"能不能当标题"由 `block.类型` 决定，就别在 PageView 里再抄一份规则——
+   抄了一份就意味着下次加块类型会漏）。
+
+---
+
+## 4. 数据安全
+
+### 4.1 块值是整份替换的（最贵的坑）
+
+`EntryForm` 回写块值 = 用新对象**整体覆盖**。所以任何"只改一部分"的入口（勾选、删行、改一格、
+写校核结论）都必须**先展开旧值再覆盖**：
+
+```ts
+// 对
+const next = { ...data.value, 零件: list }        // 展开旧值，只换 零件
+// 错：下一个字段会静默丢失
+const next = { 读取时间: data.value.读取时间, 零件: list }
+```
+
+> 历史事故：勾一次「已校对」把 `校核` 整段丢掉了（绿勾当场消失）。根因就是上面第二行的写法。
+> 新增写块入口时，**先问一句"这个块里还有哪些字段不该被我覆盖"**。
+
+### 4.2 写盘
+
+- 数据目录的写入只能通过 `carre-core` 的 `save_*` / `storage` 接口；
+  command 层不许自己 `fs::write` 到 `carre/data/`。
+- 全量 JSON 重写目前**没有**版本号和文件锁。多窗口（PDF 取图窗口是独立窗口）会同时写同一页，
+  所以：**写之前重新读一次、只合并自己改的那一块**，不要拿启动时的内存快照整体落盘。
+- 破坏性操作（清空、批量覆盖、还原备份）前先 `carre_core::backup`。
+
+### 4.3 编码
+
+- 用户可见的文本文件（TXT/CSV 导出）按现有约定：CSV 带 BOM，TXT 不加。
+- 读外部文本（宏结果文件、老配置）**必须**走 `decode_text`（UTF-8 → GBK 回退）。
+  直接 `read_to_string` 遇到 GBK 会整份失败，表现为"写了却什么都没读到"。
+
+---
+
+## 5. 测试与交付门
+
+### 5.1 提交前必跑（缺一不可）
+
+```powershell
+./scripts/check.ps1
+```
+
+它等价于下面五条，任何一条红都不许交付：
+
+```powershell
+cargo test -p carre-core                 # 领域层
+cargo test -p carre-tauri --lib          # 命令层
+cargo test -p carre-tauri --tests        # 端到端（临时 CARRE_HOME，不碰真实数据）
+cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
+cd ui; node ./node_modules/vite/bin/vite.js build
+```
+
+> 没有 pnpm 在 PATH 里时，用 `node ./node_modules/...` 的调用方式，不要改成 `pnpm`。
+
+### 5.2 测试数据的规矩
+
+- 测试用 **fixture**：`testdata/carre/…`（入库），运行时**复制到临时目录**再指过去。
+  **绝对不许**把测试写进仓库里的 `testdata/`，也不许依赖 `D:\CarRe` 的真实数据。
+- 进程内只有一份数据根：`paths::init_with()` 只生效一次。多个用例要用同一个临时目录，
+  用 `crate::test_support::home()`（内部 `OnceLock`），不要各设各的 `CARRE_HOME`。
+
+### 5.3 什么改动必须带测试
+
+| 改动 | 必须新增 |
+|---|---|
+| 修 bug | 一条**能在这个 bug 上失败**的回归测试（先让它红，再修绿） |
+| 新增纯规则（解析、校验、筛选、导出列） | 单测，输入输出各覆盖边界与错误分支 |
+| 改搜索语法 / 筛选语义 | 同步 `testdata/query_cases.json` 用例，前后端都要跑 |
+| 改 CATIA 宏协议 | `catia.rs` 里的解析单测 + 一个宏文件样例 |
+| 只改 UI 样式 / 文案 | 不需要测试，但要人工过一遍查看态 + 编辑态 |
+
+**"编译过了"不等于验证过。** 交付说明里必须写清"跑了哪几条命令、结果如何"。
+
+---
+
+## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
+
+本机有两份代码：
+
+- `D:\CarRe` —— 用户实际运行的主仓库
+- 本工作区（worktree）—— 开发在这里做
+
+规则：
+
+1. 开始前先 `git log --oneline -3` 看主仓库有没有别人的新提交；有就先 `rebase`，不要硬 ff。
+2. 完成后：`git merge --ff-only workbuddy/...` 到 `D:\CarRe`，然后**两边都要** `vite build` + `cargo build`。
+   只编译一边 = 用户跑的是旧 exe，表现为"你那些功能我这儿没有"。
+3. `ui/dist` 是构建产物，改了前端就必须重新 build，否则 exe 内嵌的还是旧 chunk。
+4. 工作区里 `scripts/catia/*.catvbs` 曾两次"自行消失"。宏目录现在不在仓库里（见 §7），
+   若发现宏文件缺失，先 `git status` 确认是被人删了还是被忽略。
+
+---
+
+## 7. CATIA 宏
+
+- **宏不进仓库、不 `include_str!`**。程序只从「设置 → CATIA 宏」配置的目录加载，
+  默认 `D:\CarRe\python-3.10.2\vbscript`。
+- 用户宏目录里的约定（详细版在那一侧的 `README.md`）：结果写 `%TEMP%\carre_catia_result.txt`，
+  一行一个 `键=值`，协议键 `ok/err/ms/count/by/sel/cmd`，其余键按同名块回写。
+- 宏文件约束：**ANSI（GBK）/ 纯 ASCII 内容、CRLF、无 BOM**，后缀只认 `.catvbs` / `.CATScript`。
+  中文只能出现在注释里；写进结果文件的值必须纯 ASCII。
+- 参数个数必须和 `CATMain` 形参严格一致。多传一个 → CATIA 弹模态框 → 调用方永远等不回来。
+  零参宏写 `' @args 0` 显式声明。
+- 新增宏能力 = 写一个带 `@param` / `@out` 的宏文件，**不要为此改 Rust**。只有协议本身变了才改 `catia.rs`。
+
+---
+
+## 8. 文档与提交
+
+- 改用户可见行为 → 同步 `README.md` 与对应界面文案（`SettingsView.vue` 的说明、块的提示语）。
+  同一个概念在三处叫三个名字，是这一轮返工的主要原因之一。
+- commit message：`<域>: <做了什么>`（例：`CATIA 宏：支持 @param 声明`），
+  **正文写清"为什么"和"影响面"**，不要只写"修复"。
+- 不许 `--amend` 已推送的提交；不许 `--no-verify`。
+
+---
+
+## 9. 提交前自查（逐条回答，答不出就别提交）
+
+1. 这段逻辑放在这一层对吗？换一个入口还能复用吗？
+2. 新增的块类型，§2 的 6 处都改了吗？查看态和编辑态都试过吗？
+3. 重活是不是 async + spawn_blocking？有没有新的 `unwrap()`？
+4. 写块值的入口，会不会覆盖掉不该动的字段？
+5. 新命令登记了 `mod.rs` 和 `api/*.ts` 吗？`.vue` 里有没有直接 `invoke`？
+6. `./scripts/check.ps1` 全绿了吗？红的是不是"和我无关的旧失败"？（现在应该 0 失败）
+7. 这个 bug 有回归测试吗？先红后绿过吗？
+8. 两边仓库都 build 了吗？`ui/dist` 是最新的吗？
+9. README / 界面文案跟着改了吗？
+10. 交付说明里写清改了什么、怎么验证、还剩什么风险了吗？
