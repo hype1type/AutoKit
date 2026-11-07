@@ -97,6 +97,35 @@
 emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一份副本，保存时必然漏。
 它只 emit 两件事：`dirty`（父组件标脏）和 `widths-changed`（列变了要重算列宽）。
 
+### 1.2.3 PDF 取图窗口：坐标换算是纯函数，绘图和 DOM 分家
+
+`PdfCropPane.vue` 原本 1464 行。它跑在独立窗口里（`label = "pdf"`），**不依赖应用
+外壳**：不读 store、不 import 视图层，所以拆分也不用考虑路由和全局状态。
+
+| 文件 | 管什么 |
+|---|---|
+| `components/pdf/PdfCropPane.vue` | 组装：几何实例、指针拖框 / 平移 / 缩放、槽位与挂图 —— **框数组 `rects` 的唯一持有者** |
+| `composables/usePdfDocument.ts` | 打开 / 渲染 / 翻页 / 页次校准；持有 `path`、`pages`、`index`、`offset`、位图 |
+| `ui/pdfGeometry.ts` | 页面比例 ⇄ 画布坐标（含旋转、缩放、平移），**纯函数** |
+| `ui/pdfDraw.ts` | 把位图和框画到 canvas 上（线宽要除以 scale 那一套） |
+| `ui/pdfSlots.ts` | 槽位名 / 颜色 / 徽章类型、按槽位分批 |
+| `ui/pdfStatus.ts` | 标题、文件名、状态栏、「手册 P? = PDF 第 ? 页」等文案拼装 |
+| `components/pdf/CropToolbar.vue` | 顶栏三行（纯展示 + 转发，不持状态） |
+| `components/pdf/CropCanvas.vue` | canvas + 删除徽章 + 中央提示；**只发原始指针事件**，坐标换算留给父 |
+| `components/pdf/CropPanel.vue` | 右侧面板：选槽位、已框清单、生成并挂图 |
+
+三条不能破的：
+
+1. **坐标换算只在 `pdfGeometry` 里做一次**，绘制和「屏幕 → 比例」共用同一个
+   `Geometry`。两边各算一套的结果是「框和眼睛看到的位置差一点」，旋转 90° 后最明显。
+   它的单测里有一条「来回换算能回到起点」，把 `Math.cos(-rad)` 改成 `Math.cos(rad)`
+   会当场变红。
+2. **渲染请求号**（`usePdfDocument` 里）：翻页快于渲染完成时，迟到的位图必须
+   `close()` 并丢掉，否则翻一页漏一张（一张几十兆）；失败时也要清掉旧位图，
+   旧图配新页会裁错地方。`tests/pdfDocument.test.ts` 里手工制造了这个竞态。
+3. **`CropCanvas` 不碰业务状态**：父组件通过 `defineExpose` 拿 `canvas` / `host`
+   两个元素（测量尺寸、读鼠标相对位置、抓指针），事件原样往上抛。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），
