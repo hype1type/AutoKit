@@ -351,17 +351,41 @@ impl Page {
         out
     }
 
-    /// 必填但空着的块，返回 `(条目 id, 块键)`。
+    /// 必填但空着的块，返回 `(条目 id, 块键)`（页面体检用）。
     pub fn missing_required(&self, template: &Template) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for entry in &self.entries {
-            for block in &template.blocks {
-                if block.required && is_empty_value(entry.blocks.get(&block.key)) {
-                    out.push((entry.id.clone(), block.key.clone()));
-                }
+            for key in missing_required_keys(entry, template) {
+                out.push((entry.id.clone(), key));
             }
         }
         out
+    }
+
+    /// **正在保存的这一条**缺哪些必填块，返回显示名（`save_entry` 拿它挡保存）。
+    ///
+    /// 两条例外，都是「按字面查会把正常操作卡死」的那种：
+    ///
+    /// - 页里还没有这个 id（新建）→ 不查。新建出来的是一条空壳，一建就查等于
+    ///   不让人建条目（`add_entry` 是先存空条目再进编辑态的）。
+    /// - 动作块不算（脚本 / 宏 / 复制 / 判断 / 知识工程）：它们的值来自运行结果
+    ///   或别的块，勾了必填也永远填不出来。排版块同理（它们本来就不占数据）。
+    pub fn missing_required_of(&self, entry: &Entry, template: &Template) -> Vec<String> {
+        let known = self.entries.iter().any(|item| item.id == entry.id);
+        if !known {
+            return Vec::new();
+        }
+        missing_required_keys(entry, template)
+            .into_iter()
+            .map(|key| {
+                template
+                    .blocks
+                    .iter()
+                    .find(|block| block.key == key)
+                    .map(|block| block.title().to_string())
+                    .unwrap_or(key)
+            })
+            .collect()
     }
 
     /// 页面体检。`Error` 挡保存，其余只提示。
@@ -406,6 +430,20 @@ impl Page {
             .find(|p| p.level == Level::Error)
             .map(|p| p.text)
     }
+}
+
+/// 这一条里「必填但空着」的块键。
+///
+/// 只认人手填的类型：动作块的值是运行结果或别的块的副本，勾了必填也填不出来；
+/// 小标题 / 分隔线压根不占数据。
+fn missing_required_keys(entry: &Entry, template: &Template) -> Vec<String> {
+    template
+        .blocks
+        .iter()
+        .filter(|block| block.required && block.kind.is_input() && !block.kind.is_action())
+        .filter(|block| is_empty_value(entry.blocks.get(&block.key)))
+        .map(|block| block.key.clone())
+        .collect()
 }
 
 /// 把长文本截断成一行（列表用）。
@@ -1015,7 +1053,7 @@ pub fn delete_tool_page(name: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::block::BlockKind;
+    use crate::block::{BlockDef, BlockKind};
     use crate::template::Starter;
     use serde_json::json;
 
@@ -1105,6 +1143,52 @@ mod tests {
         page.add(Entry::new("没填名称的"));
         let missing = page.missing_required(&t);
         assert!(missing.iter().any(|(_, key)| key == "名称"));
+    }
+
+    /// 保存前查必填：返回的是**显示名**（弹窗里认得出是哪一项）。
+    #[test]
+    fn missing_required_of_names_the_field() {
+        let mut t = template();
+        for block in t.blocks.iter_mut() {
+            if block.key == "名称" {
+                block.label = "零件名称".to_string();
+            }
+        }
+        let mut page = Page::new("页", "零件数据");
+        let entry = Entry::new("没填名称的");
+        page.add(entry.clone());
+        assert_eq!(page.missing_required_of(&entry, &t), vec!["零件名称"]);
+
+        let mut filled = entry.clone();
+        filled.set("名称", json!("挡圈"));
+        assert!(page.missing_required_of(&filled, &t).is_empty());
+    }
+
+    /// 新建的空壳不查：`add_entry` 是先存空条目再进编辑态的，
+    /// 这里查了就没法新建条目。
+    #[test]
+    fn missing_required_of_skips_entries_not_in_page() {
+        let t = template();
+        let page = Page::new("页", "零件数据");
+        let fresh = Entry::new("新条目");
+        assert!(page.missing_required_of(&fresh, &t).is_empty());
+    }
+
+    /// 动作块勾了必填也不算缺：值来自运行结果 / 别的块，永远不会有内容。
+    #[test]
+    fn missing_required_ignores_action_and_layout_blocks() {
+        let mut t = template();
+        for kind in [BlockKind::Script, BlockKind::CatiaMacro, BlockKind::Heading] {
+            let name = kind.as_str().to_string();
+            let mut block = BlockDef::new(&name, kind);
+            block.required = true;
+            t.blocks.push(block);
+        }
+        let mut page = Page::new("页", "零件数据");
+        let mut entry = Entry::new("只填了名称的");
+        entry.set("名称", json!("挡圈"));
+        page.add(entry.clone());
+        assert!(page.missing_required_of(&entry, &t).is_empty());
     }
 
     /// 列表标题：有标题用标题，没标题退到第一个有值的块。

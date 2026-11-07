@@ -209,3 +209,35 @@ fn create_tool_page_locks_its_template() {
     // 重名要报错而不是盖掉
     assert!(pages::create_tool_page("检验记录".to_string(), None, vec![], None).is_err());
 }
+
+/// 模板上勾了「必填」就真的挡保存 —— 但只挡**已存在的条目**，
+/// 新建出来的空壳必须放行（`add_entry` 是先存空条目再进编辑态的，拦了就没法建条目）。
+#[test]
+fn required_field_blocks_saving_an_existing_entry() {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _base = shared_home();
+    let _state = AppState::new();
+
+    let mut name = carre_core::block::BlockDef::new("名称", carre_core::block::BlockKind::Text);
+    name.required = true;
+    name.label = "零件名称".to_string();
+    pages::create_tool_page("必填测试".to_string(), None, vec![name], None).expect("建页失败");
+
+    // 1) 新条目：空着也能存（否则新建不了条目）
+    let mut entry = pages::new_entry(Some("新条目".to_string()));
+    pages::save_entry("必填测试".to_string(), entry.clone()).expect("新条目应该能存");
+
+    // 2) 已经在页里了：缺必填就不让存，错误里要带显示名（不是键）
+    entry.set("名称", serde_json::json!(""));
+    let err = match pages::save_entry("必填测试".to_string(), entry.clone()) {
+        Ok(_) => panic!("缺必填不该存进去"),
+        Err(err) => err,
+    };
+    assert!(err.contains("必填项还没填"), "{err}");
+    assert!(err.contains("零件名称"), "错误里要写显示名：{err}");
+
+    // 3) 填上就过
+    entry.set("名称", serde_json::json!("挡圈"));
+    let payload = pages::save_entry("必填测试".to_string(), entry).expect("填了必填就该能存");
+    assert_eq!(payload.page.entries.len(), 1);
+}

@@ -142,6 +142,11 @@ fn list_items(value: &Value) -> Vec<String> {
 }
 
 /// 一个块的值 → Markdown 行内内容。空值返回 `None`（这一行整个不写）。
+///
+/// **对象值不往正文里塞**。以前这里对没专门处理的类型一律落到 `as_text`，
+/// 而 `as_text` 对对象是 `Value::to_string()` —— 于是「复制」「脚本」块在条目里
+/// 存的那份覆盖配置（`{"复制":["名称"]}` / `{"脚本":"出图.py"}`）会原样出现在
+/// 导出的 Markdown 里。这类值要么是配置、要么走专门的渲染（见 `render_kb`）。
 fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<String> {
     let value = value?;
     if crate::block::is_empty_value(Some(value)) {
@@ -189,7 +194,18 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
                 Some(links.join("  \n"))
             }
         }
+        // 知识工程是唯一一个**值本身是结构化数据**的块（参数清单），
+        // 专用渲染：导出稿里要能一行行核对参数名和值。
+        BlockKind::Kb => render_kb(value),
+        // 剩下的动作块（复制 / 脚本 / 宏 / 判断）的值是配置或结论，不是正文。
+        // 判断块本来就不写数据，其余几个在导出里没有意义。
+        kind if kind.is_action() => None,
         _ => {
+            // 兜底：认不出的类型只接受纯量，对象/数组原样拼出来是给机器看的，
+            // 放进 Word 里只会是一坨括号（见上面 `render_value` 的注释）。
+            if value.is_object() {
+                return None;
+            }
             let text = as_text(Some(value));
             let text = text.trim();
             if text.is_empty() {
@@ -201,6 +217,54 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
                 Some(text.to_string())
             }
         }
+    }
+}
+
+/// 「知识工程」块 → 零件 + 参数的小列表。
+///
+/// 值是 `{读取时间, 零件: [{文件名, 路径, 参数: {名: 值}}]}`；第一版的老数据是
+/// 单零件平铺（`{文件名, 路径, 参数}`），两种都认。只列有内容的东西：
+/// 读取时间、路径、空参数都不进导出稿（核对时要的是名字和值）。
+fn render_kb(value: &Value) -> Option<String> {
+    let map = value.as_object()?;
+    let parts: Vec<&Value> = match map.get("零件").and_then(Value::as_array) {
+        Some(list) if !list.is_empty() => list.iter().collect(),
+        _ => vec![value],
+    };
+    let mut out = String::new();
+    for part in parts {
+        let file = part
+            .get("文件名")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(params) = part.get("参数").and_then(Value::as_object) {
+            for (name, raw) in params {
+                let text = as_text(Some(raw));
+                let text = text.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                lines.push(format!("- {name}：{text}"));
+            }
+        }
+        if file.is_empty() && lines.is_empty() {
+            continue;
+        }
+        if !file.is_empty() {
+            out.push_str(&format!("\n\n**{file}**\n\n"));
+        }
+        if !lines.is_empty() {
+            out.push_str(&lines.join("\n"));
+            out.push('\n');
+        }
+    }
+    let text = out.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
     }
 }
 
@@ -662,6 +726,72 @@ mod tests {
         entry.set("示意图", json!(["C:/nope/not-there.png"]));
         let text = export_markdown(&page_with(entry), Some(&template()), Path::new("C:/out"));
         assert!(text.contains("文件不在"), "{text}");
+    }
+
+    /// 动作块在条目里存的是**配置**（`{复制:[…]}` / `{脚本:"x.py"}`），
+    /// 不是正文：导出里出现 JSON 就等于把内部结构印到 Word 上。
+    #[test]
+    fn action_block_overrides_never_leak_json() {
+        let mut template = template();
+        let mut copy = BlockDef::new("拷贝", BlockKind::Copy);
+        copy.options = vec!["名称".to_string()];
+        template.blocks.push(copy);
+        let mut script = BlockDef::new("出图", BlockKind::Script);
+        script.options = vec!["出图.py".to_string()];
+        template.blocks.push(script);
+
+        let mut entry = Entry::new("挡圈");
+        entry.set("名称", json!("挡圈"));
+        entry.set("拷贝", json!({"复制": ["名称"]}));
+        entry.set("出图", json!({"脚本": "出图.py"}));
+
+        let text = export_markdown(&page_with(entry), Some(&template), Path::new("C:/out"));
+        assert!(!text.contains('{'), "导出里不该出现 JSON：{text}");
+        assert!(!text.contains("复制"), "配置键不该进正文：{text}");
+        assert!(text.contains("**名称**：挡圈"), "{text}");
+    }
+
+    /// 认不出的类型值是个对象时也照同一条规矩：宁可整块不写，也不印 JSON。
+    #[test]
+    fn unknown_kind_with_object_value_is_skipped() {
+        let mut template = template();
+        template
+            .blocks
+            .push(BlockDef::new("富文本", BlockKind::Unknown("富文本".into())));
+        let mut entry = Entry::new("挡圈");
+        entry.set("名称", json!("挡圈"));
+        entry.set("富文本", json!({"段落": ["a", "b"]}));
+
+        let text = export_markdown(&page_with(entry), Some(&template), Path::new("C:/out"));
+        assert!(!text.contains('{'), "{text}");
+        assert!(text.contains("**名称**：挡圈"), "{text}");
+    }
+
+    /// 知识工程是唯一「值本身是结构化数据」的块：导出成参数清单，不是 JSON。
+    #[test]
+    fn knowledge_block_becomes_parameter_list() {
+        let mut template = template();
+        template.blocks.push(BlockDef::new("参数", BlockKind::Kb));
+        let mut entry = Entry::new("挡圈");
+        entry.set("名称", json!("挡圈"));
+        entry.set(
+            "参数",
+            json!({
+                "读取时间": "2026-11-07 21:00",
+                "零件": [{
+                    "文件名": "Q320.CATPart",
+                    "路径": "C:/nope",
+                    "参数": { "D": "32mm", "B": "3" }
+                }]
+            }),
+        );
+
+        let text = export_markdown(&page_with(entry), Some(&template), Path::new("C:/out"));
+        assert!(text.contains("**Q320.CATPart**"), "{text}");
+        assert!(text.contains("- D：32mm"), "{text}");
+        assert!(text.contains("- B：3"), "{text}");
+        assert!(!text.contains('{'), "不该出现 JSON：{text}");
+        assert!(!text.contains("读取时间"), "读取时间不是内容：{text}");
     }
 
     #[test]

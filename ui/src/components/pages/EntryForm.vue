@@ -20,6 +20,7 @@ import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
 import { pasteImage } from '../../api/clipboard'
 import { COPY_EXCLUDED, TEXT_KINDS, specialField, type BlockFieldContext } from '../../ui/blockKinds'
+import { blockStyleVars } from '../../ui/blockStyle'
 import { scriptList } from '../../api/uiExtra'
 import { catiaMacroList } from '../../api/catia'
 import { imageBytes } from '../../api/image'
@@ -290,6 +291,7 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
           :key="block.键"
           class="field"
           :class="{ wide: block.占宽 === '整栏' || block.类型 === '图片' }"
+          :style="blockStyleVars(block)"
         >
           <label class="label">
             <span>{{ block.显示名 || block.键 }}</span>
@@ -499,7 +501,7 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 }
 
 .label {
-  font-size: 11px;
+  font-size: var(--block-label-size, 11px);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -528,8 +530,9 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 }
 
 .sub-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--block-size, 13px);
+  font-weight: var(--block-weight, 600);
+  text-align: var(--block-align, left);
   padding: 2px 0;
 }
 
@@ -540,9 +543,25 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--sheet-bg);
-  font-size: 12.5px;
+  font-size: var(--block-size, 12.5px);
+  font-weight: var(--block-weight, 400);
+  text-align: var(--block-align, left);
   color: var(--text);
   word-break: break-word;
+}
+
+/*
+ * 模板里配的「对齐 / 字号 / 加粗」落到输入框上。
+ *
+ * 变量由 `:style` 挂在 `.field` 上（见 `ui/blockStyle.ts`），这里是唯一的消费点：
+ * 输入框、多行框、日期框的内层都用同一组变量，否则「改了字号只有查看态变」。
+ * 下拉的候选项是 flex 排的，text-align 对它没意义，所以只给输入类元素。
+ */
+.field :deep(.el-input__inner),
+.field :deep(.el-textarea__inner) {
+  text-align: var(--block-align, left);
+  font-size: var(--block-size, inherit);
+  font-weight: var(--block-weight, 400);
 }
 
 .value.pre {

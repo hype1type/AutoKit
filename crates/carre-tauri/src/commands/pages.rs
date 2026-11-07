@@ -328,6 +328,15 @@ pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
     // 整页读改写必须在锁里：和「改页图标」「批量操作」同时到的时候，
     // 不锁就是后写的整份覆盖先写的（见 `carre_core::store`）。
     page::update(&page_name, move |page| {
+        // 必填真的挡一下：这一项以前只有 core 里的判定、没有任何调用方，
+        // 于是模板上勾了「没填就不让存」也照样能存（见 AGENTS §2.1）。
+        // 模板读不出来就放行 —— 别让一个丢了模板文件的页连条目都存不了。
+        if let Ok(template) = template::load_template(&page.template) {
+            let missing = page.missing_required_of(&entry, &template);
+            if !missing.is_empty() {
+                return Err(format!("必填项还没填：{}", missing.join("、")));
+            }
+        }
         page.upsert(entry);
         Ok(())
     })?;
