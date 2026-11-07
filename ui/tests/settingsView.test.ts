@@ -1,0 +1,233 @@
+/**
+ * 设置页的组装冒烟。
+ *
+ * 这一页没有业务规则（备份 / 清理 / 注册全在 command 里），但**分组和接线**是它的全部：
+ * 用户抱怨的就是「东西全挤在一页」。所以这里钉三件事 ——
+ *
+ * 1. 默认停在哪一页、每页有哪些项；
+ * 2. 开关 / 滑杆拨了会真的去存（`saveUi` 收到哪个字段）；
+ * 3. 「恢复默认界面」只在外观页出现（它是整页重置，不该跟着别的页跑）。
+ */
+import ElementPlus from 'element-plus'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  settingsView: vi.fn(),
+  saveUi: vi.fn(),
+  resetUi: vi.fn(),
+  pathsView: vi.fn(),
+  licenseStatus: vi.fn(),
+  listBackups: vi.fn(),
+  makeBackup: vi.fn(),
+  restoreBackup: vi.fn(),
+  scanOrphans: vi.fn(),
+  trashOrphan: vi.fn(),
+  trashAllOrphans: vi.fn(),
+  saveLicense: vi.fn(),
+  openDir: vi.fn(),
+  recentLogs: vi.fn(),
+  kbStatus: vi.fn(),
+  kbSetPython: vi.fn(),
+  kbRead: vi.fn(),
+  scriptDirGet: vi.fn(),
+  scriptDirSet: vi.fn(),
+  catiaMacroDirGet: vi.fn(),
+  catiaMacroDirSet: vi.fn(),
+  copyText: vi.fn(),
+  confirmAction: vi.fn(),
+  toastOk: vi.fn(),
+  toastError: vi.fn(),
+  applyTheme: vi.fn(),
+  toggleTopmost: vi.fn()
+}))
+
+vi.mock('../src/api/settings', () => ({
+  settingsView: mocks.settingsView,
+  saveUi: mocks.saveUi,
+  resetUi: mocks.resetUi
+}))
+vi.mock('../src/api/maintenance', () => ({
+  pathsView: mocks.pathsView,
+  licenseStatus: mocks.licenseStatus,
+  listBackups: mocks.listBackups,
+  makeBackup: mocks.makeBackup,
+  restoreBackup: mocks.restoreBackup,
+  scanOrphans: mocks.scanOrphans,
+  trashOrphan: mocks.trashOrphan,
+  trashAllOrphans: mocks.trashAllOrphans,
+  saveLicense: mocks.saveLicense,
+  openDir: mocks.openDir,
+  recentLogs: mocks.recentLogs
+}))
+vi.mock('../src/api/kb', () => ({
+  kbStatus: mocks.kbStatus,
+  kbSetPython: mocks.kbSetPython,
+  kbRead: mocks.kbRead
+}))
+vi.mock('../src/api/uiExtra', () => ({
+  scriptDirGet: mocks.scriptDirGet,
+  scriptDirSet: mocks.scriptDirSet
+}))
+vi.mock('../src/api/catia', () => ({
+  catiaMacroDirGet: mocks.catiaMacroDirGet,
+  catiaMacroDirSet: mocks.catiaMacroDirSet
+}))
+vi.mock('../src/api/clipboard', () => ({ copyText: mocks.copyText }))
+vi.mock('../src/ui/feedback', () => ({
+  confirmAction: mocks.confirmAction,
+  toastOk: mocks.toastOk,
+  toastError: mocks.toastError
+}))
+// store 里有 boot / ping 这类副作用，这里只留页面用到的那几个方法
+vi.mock('../src/stores/app', () => ({
+  useAppStore: () => ({
+    info: { version: '1.3.0' },
+    applyTheme: mocks.applyTheme,
+    toggleTopmost: mocks.toggleTopmost,
+    setStatus: vi.fn(),
+    boot: vi.fn(),
+    loadPageTools: vi.fn()
+  })
+}))
+
+import SettingsView from '../src/views/SettingsView.vue'
+
+const UI = {
+  inputPaneVisible: true,
+  windowTopmost: false,
+  floatingBall: false,
+  geometry: '',
+  activeTool: 'parser',
+  catalogSplit: 0.34,
+  pickRatio: 0.3,
+  parserInputWidth: 420,
+  clipboardWatch: false,
+  themeDark: false
+}
+
+function mountView() {
+  return mount(SettingsView, { global: { plugins: [ElementPlus] } })
+}
+
+async function switchTab(wrapper: ReturnType<typeof mountView>, value: string) {
+  wrapper.findComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', value)
+  await nextTick()
+  await flushPromises()
+}
+
+// vitest.config.ts 开了 `restoreMocks`：每个用例前会把实现一并还原，
+// 所以默认返回值只能放在 beforeEach 里，写在模块顶层会被清空。
+beforeEach(() => {
+  mocks.settingsView.mockResolvedValue({
+    ui: UI,
+    order: [],
+    checked: {},
+    selected: [],
+    enableDupCheck: true,
+    autoAddHistory: false,
+    limits: {
+      splitMin: 0.15,
+      splitMax: 0.85,
+      pickMin: 0.1,
+      pickMax: 0.6,
+      inputMin: 240,
+      inputMax: 900
+    },
+    configPath: 'C:/c/config.json',
+    dataDir: 'C:/c/data'
+  })
+  mocks.pathsView.mockResolvedValue({
+    baseDir: 'C:/c',
+    configDir: 'C:/c/config',
+    dataDir: 'C:/c/data',
+    logsDir: 'C:/c/logs',
+    backupsDir: 'C:/c/backups'
+  })
+  mocks.licenseStatus.mockResolvedValue({ machine: 'MACHINE-1', code: '', ok: true, hint: '已注册' })
+  mocks.listBackups.mockResolvedValue([])
+  mocks.kbStatus.mockResolvedValue({
+    pythonPath: 'D:\\py\\python.exe',
+    pythonExists: true,
+    scriptPath: 'D:\\py\\read_current_admin.py',
+    scriptExists: false
+  })
+  mocks.scriptDirGet.mockResolvedValue('D:\\py')
+  mocks.catiaMacroDirGet.mockResolvedValue('')
+})
+
+describe('设置页的分组', () => {
+  it('默认停在外观与布局，看不到外部程序的项', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('深色主题')
+    expect(text).toContain('布局比例')
+    expect(text).not.toContain('Python 解释器')
+  })
+
+  it('外部程序那一页把三条路径放在一起，并显示就位状态', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await switchTab(wrapper, 'paths')
+    const text = wrapper.text()
+    expect(text).toContain('Python 解释器')
+    expect(text).toContain('脚本文件夹')
+    expect(text).toContain('宏文件夹')
+    // 解释器在、脚本不在 —— 两条各按自己的 exists 算，且标签带主语（不然会被读成在说文件夹）
+    expect(text).toContain('解释器已就位')
+    expect(text).toContain('脚本找不到')
+    // 宏目录留空时要把回退值说出来
+    expect(text).toContain('（跟脚本文件夹）')
+  })
+
+  it('宏目录的说明由纯逻辑拼，不在模板里拼字符串', async () => {
+    mocks.catiaMacroDirGet.mockResolvedValueOnce('E:\\macros')
+    const wrapper = mountView()
+    await flushPromises()
+    await switchTab(wrapper, 'paths')
+    expect(wrapper.text()).toContain('E:\\macros')
+    expect(wrapper.text()).not.toContain('（跟脚本文件夹）')
+  })
+
+  it('「恢复默认界面」只在外观页出现', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('.toolbar').text()).toContain('恢复默认界面')
+    await switchTab(wrapper, 'data')
+    expect(wrapper.find('.toolbar').text()).not.toContain('恢复默认界面')
+  })
+})
+
+describe('控件接线', () => {
+  it('拨深色主题：saveUi 收到 themeDark，并把主题应用上去', async () => {
+    mocks.saveUi.mockResolvedValue({ ...UI, themeDark: true })
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findAllComponents({ name: 'ElSwitch' })[0].vm.$emit('change', true)
+    await flushPromises()
+    expect(mocks.saveUi).toHaveBeenCalledWith({ themeDark: true })
+    expect(mocks.applyTheme).toHaveBeenCalledWith(true)
+  })
+
+  it('窗口置顶走 store 的 toggleTopmost（它才真的调 set_always_on_top）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findAllComponents({ name: 'ElSwitch' })[1].vm.$emit('change', true)
+    await flushPromises()
+    expect(mocks.toggleTopmost).toHaveBeenCalledTimes(1)
+    expect(mocks.saveUi).not.toHaveBeenCalled()
+  })
+
+  it('滑杆显示当前值，松手才存', async () => {
+    mocks.saveUi.mockResolvedValue({ ...UI, catalogSplit: 0.5 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain('34%')
+    expect(wrapper.text()).toContain('420 px')
+    wrapper.findAllComponents({ name: 'ElSlider' })[0].vm.$emit('change', 0.5)
+    await flushPromises()
+    expect(mocks.saveUi).toHaveBeenCalledWith({ catalogSplit: 0.5 })
+  })
+})
