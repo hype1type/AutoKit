@@ -126,6 +126,31 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 3. **`CropCanvas` 不碰业务状态**：父组件通过 `defineExpose` 拿 `canvas` / `host`
    两个元素（测量尺寸、读鼠标相对位置、抓指针），事件原样往上抛。
 
+### 1.2.4 标准件目录：选中在视图，选型夹在 composable
+
+`CatalogView.vue` 原本 1393 行。它天然分四块（选型夹 / 清单 / 详情 / 右键菜单），
+拆的时候按「谁持有状态」分，不按「界面上看起来是几块」分：
+
+| 文件 | 管什么 |
+|---|---|
+| `views/CatalogView.vue` | 当前选中编号、搜索、类别、分组动作、各面板接线 —— **`active` 与 `detail` 的唯一持有者** |
+| `composables/useCatalogPick.ts` | 选型夹数组、三段候选缓存、复制清单；`rows` 用 getter 传（搜索会整个换掉目录） |
+| `ui/catalogPick.ts` | 型号拼装、筛选、↑↓ 落点、并组目标、候选过滤 —— **纯函数** |
+| `components/catalog/PickTray.vue` | 选型夹：三段代号、复制清单、拖高度（拖完 emit `commit` 才写盘） |
+| `components/catalog/CatalogList.vue` | 左栏清单：筛子、表头、行；勾选 / 选中 / 右键全部 emit |
+| `components/catalog/CatalogDetail.vue` | 右栏详情：2×2 表、同组成员、借用来源、组内数据来源标记 |
+| `components/catalog/RowMenu.vue` | 右键菜单（teleport 到 body，列表是 `overflow:auto` 会被裁） |
+
+三条规矩：
+
+1. **筛过的行只算一次**（`filterRows`）。`CatalogList` 收的是结果，不再自己判断一遍；
+   计数（总数 / 缺图 / 选型）由视图传进去，子组件只负责显示。
+2. **选型夹的增删只在 `useCatalogPick` 里**，`PickTray` 里的 `v-model` 只改三段代号
+   （那是这条记录自己的字段）。子组件再持一份 `picks` 副本，复制清单就会复制到旧数据。
+3. **右键菜单只发 `act(kind)`**，具体动作在视图里做 —— 那里才拿得到选型夹、分组接口
+   和正在看的那一条。列表 `.c-check` 上的 `@click.stop` 不能去掉（否则勾选会连带换选中，
+   用例会红）。
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 拖动逻辑在 `ui/src/composables/useEntryDrag.ts`（`PageView.vue` 只接落点动作），

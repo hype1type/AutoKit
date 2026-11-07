@@ -1,146 +1,111 @@
 <script setup lang="ts">
 /**
- * 目录左栏：勾选框 + 编号 + 名称 + 挂图标记（与旧版 list.rs 的行结构一致）。
+ * 目录左栏的清单：筛子（全部 / 缺图 / 选型）、表头、行。
  *
- * 过滤全在前端做「纯展示筛选」：数据已经在手里（321 条），筛选条件是用户
- * 勾的 chip，没有业务规则 —— 检索规则仍然只在 core。
+ * 纯展示 + 转发：勾选、选中、双击看大图、右键菜单都 emit 回 `CatalogView`，
+ * 它才知道该改哪份状态（选型夹在 `useCatalogPick` 里，选中在视图里）。
+ * 行上那三个小圆点是三个槽位的挂图标记，顺序跟 `slotNames` 一致。
+ *
+ * 注意：这个文件以前有一版「自己管筛子、自己算计数」的旧实现，但从来没被视图引用过；
+ * 现在换成与 `CatalogView` 真正配套的这版，筛选规则统一在 `ui/catalogPick.ts`。
  */
-import { computed, ref } from 'vue'
-
 import type { CatalogRow } from '../../api/catalog'
+import type { CatalogFilter } from '../../ui/catalogPick'
 
-const props = defineProps<{
+defineProps<{
+  /** 已经筛过的行（筛选规则在 `ui/catalogPick.ts`，这里不再判断一次）。 */
   rows: CatalogRow[]
+  /** 未筛选的总条数 / 缺图条数 / 选型夹条数：只看数字，不看内容。 */
+  total: number
+  missing: number
+  pickedCount: number
+  filter: CatalogFilter
   slotNames: string[]
   active: string
-  picks: string[]
+  pickedCodes: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
+  (e: 'update:filter', value: CatalogFilter): void
   (e: 'select', code: string): void
   (e: 'toggle-pick', code: string): void
+  (e: 'preview'): void
+  (e: 'menu', row: CatalogRow, event: MouseEvent): void
+  /** 点了列表的空白处：父组件顺手把右键菜单关掉。 */
+  (e: 'blank'): void
 }>()
-
-type Filter = 'all' | 'missing' | 'picked'
-const filter = ref<Filter>('all')
-
-const shown = computed(() => {
-  if (filter.value === 'missing') return props.rows.filter((row) => row.slots.some((on) => !on))
-  if (filter.value === 'picked') return props.rows.filter((row) => props.picks.includes(row.code))
-  return props.rows
-})
-
-const pickSet = computed(() => new Set(props.picks))
-
-const counts = computed(() => ({
-  all: props.rows.length,
-  missing: props.rows.filter((row) => row.slots.some((on) => !on)).length,
-  picked: props.picks.length
-}))
-
-function togglePick(code: string) {
-  emit('toggle-pick', code)
-}
-
-function toggleAllVisible() {
-  const allPicked = shown.value.every((row) => pickSet.value.has(row.code))
-  for (const row of shown.value) {
-    const has = pickSet.value.has(row.code)
-    if (allPicked ? has : !has) togglePick(row.code)
-  }
-}
 </script>
 
 <template>
-  <div class="list">
-    <div class="chips">
-      <button class="chip" :class="{ on: filter === 'all' }" @click="filter = 'all'">
-        全部 {{ counts.all }}
-      </button>
-      <button class="chip" :class="{ on: filter === 'missing' }" @click="filter = 'missing'">
-        缺图 {{ counts.missing }}
-      </button>
-      <button class="chip" :class="{ on: filter === 'picked' }" @click="filter = 'picked'">
-        选型 {{ counts.picked }}
-      </button>
-      <span class="fill" />
-      <button class="chip ghost" title="把当前列表里没勾的全勾上 / 全取消" @click="toggleAllVisible">
-        全选
-      </button>
-    </div>
-    <div class="head">
-      <span class="col-check" />
-      <span class="col-code">编号</span>
-      <span class="col-name">产品名称</span>
-      <span class="col-dots">
-        <i v-for="slot in slotNames" :key="slot" class="dot-title" :title="slot">{{ slot.slice(0, 1) }}</i>
+  <div class="chips">
+    <el-radio-group
+      :model-value="filter"
+      size="small"
+      @update:model-value="
+        (value: string | number | boolean | undefined) => emit('update:filter', value as CatalogFilter)
+      "
+    >
+      <el-radio-button value="all">全部 {{ total }}</el-radio-button>
+      <el-radio-button value="missing">缺图 {{ missing }}</el-radio-button>
+      <el-radio-button value="picked">选型 {{ pickedCount }}</el-radio-button>
+    </el-radio-group>
+    <span class="fill" />
+  </div>
+
+  <div class="head">
+    <span class="c-check" />
+    <span class="c-code">编号</span>
+    <span class="c-name">产品名称</span>
+    <span class="c-dots">挂图</span>
+  </div>
+
+  <div class="list scroll" @click="emit('blank')">
+    <div
+      v-for="row in rows"
+      :key="row.code"
+      class="row"
+      :class="{ active: row.code === active, picked: pickedCodes.has(row.code) }"
+      :data-code="row.code"
+      @click="emit('select', row.code)"
+      @dblclick="emit('preview')"
+      @contextmenu.prevent="emit('menu', row, $event)"
+    >
+      <span class="c-check" @click.stop="emit('toggle-pick', row.code)">
+        <input type="checkbox" :checked="pickedCodes.has(row.code)" />
+      </span>
+      <span class="c-code mono">{{ row.code }}</span>
+      <span class="c-name">{{ row.name }}</span>
+      <span class="c-dots">
+        <i
+          v-for="(slot, i) in slotNames"
+          :key="slot"
+          class="dot"
+          :class="{ on: row.slots[i] }"
+          :title="`${slot}：${row.slots[i] ? '已挂图' : '缺图'}`"
+        />
       </span>
     </div>
-    <div class="scroll">
-      <div
-        v-for="row in shown"
-        :key="row.code"
-        class="row"
-        :class="{ active: row.code === active, picked: pickSet.has(row.code) }"
-        @click="emit('select', row.code)"
-      >
-        <span class="col-check" @click.stop="togglePick(row.code)">
-          <input type="checkbox" :checked="pickSet.has(row.code)" />
-        </span>
-        <span class="col-code mono">{{ row.code }}</span>
-        <span class="col-name">{{ row.name }}</span>
-        <span class="col-dots">
-          <i
-            v-for="(slot, i) in slotNames"
-            :key="slot"
-            class="dot"
-            :class="{ on: row.slots[i] }"
-            :title="`${slot}：${row.slots[i] ? '已挂图' : '缺图'}`"
-          />
-        </span>
-      </div>
-      <div v-if="shown.length === 0" class="empty hint">没有符合筛选的编号</div>
-    </div>
+    <el-empty v-if="rows.length === 0" description="没有符合筛选的编号" :image-size="60" />
   </div>
 </template>
 
 <style scoped>
-.list {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-}
-
 .chips {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 5px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
 }
 
-.chip {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
+.chips :deep(.el-radio-group) {
+  flex-wrap: nowrap;
 }
 
-.chip.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-deep);
-}
-
-.chip.ghost {
-  border-style: dashed;
+.chips :deep(.el-radio-button__inner) {
+  padding: 4px 10px;
 }
 
 .head,
@@ -154,20 +119,21 @@ function toggleAllVisible() {
 
 .head {
   flex: none;
-  height: 22px;
+  height: 24px;
   color: var(--muted);
   font-size: 11px;
   border-bottom: 1px solid var(--border);
 }
 
-.scroll {
+.list {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding-bottom: 8px;
 }
 
 .row {
-  height: 24px;
+  height: 25px;
   cursor: default;
 }
 
@@ -179,18 +145,18 @@ function toggleAllVisible() {
   background: var(--accent-soft);
 }
 
-.row.picked .col-code {
+.row.picked .c-code {
   color: var(--spec-ok);
 }
 
-.col-check {
+.c-check {
   width: 16px;
   flex: none;
   display: flex;
   align-items: center;
 }
 
-.col-check input {
+.c-check input {
   width: 12px;
   height: 12px;
   margin: 0;
@@ -198,34 +164,27 @@ function toggleAllVisible() {
   cursor: pointer;
 }
 
-.col-code {
-  width: 62px;
+.c-code {
+  width: 64px;
   flex: none;
   color: var(--accent-deep);
   font-weight: 600;
 }
 
-.col-name {
+.c-name {
   flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.col-dots {
-  width: 52px;
+.c-dots {
+  width: 46px;
   flex: none;
   display: flex;
   gap: 4px;
   align-items: center;
   justify-content: flex-end;
-}
-
-.dot-title {
-  font-style: normal;
-  font-size: 10px;
-  color: var(--hint-text);
-  line-height: 1;
 }
 
 .dot {
@@ -238,11 +197,6 @@ function toggleAllVisible() {
 
 .dot.on {
   background: var(--spec-ok);
-}
-
-.empty {
-  padding: 20px;
-  text-align: center;
 }
 
 .fill {
