@@ -53,6 +53,34 @@
 超限的解法不是"再挤一挤"，而是把可复用的逻辑提成 composable（`ui/src/composables/useXxx.ts`）
 或 core 里的纯函数。**新代码不许让已有超限文件继续变长**——要加功能先拆。
 
+### 1.2.1 模板编辑器：父持草稿，区块只报事件
+
+`TemplateView.vue` 曾经 1574 行（超出 §1.2 上限近一倍），现在按「区块」拆开：
+
+| 文件 | 管什么 |
+|---|---|
+| `views/TemplateView.vue` | 清单、工具栏、基础字段、校验 —— **草稿的唯一持有者** |
+| `components/template/BlockSection.vue` | 块列表 + 加 / 改 / 删 / 拖（内嵌块弹窗） |
+| `components/template/TableSection.vue` | 表的属性 + 列列表 + 拖（内嵌列弹窗） |
+| `components/template/BlockEditDialog.vue` / `ColumnEditDialog.vue` | 打开时克隆、确定时回传 |
+| `ui/templateForms.ts` | 表单 ↔ core 数据的纯转换（`选项` 按块类型拼装） |
+| `composables/useRowDrag.ts` | 表格行拖动排序，**每张表一个实例** |
+
+三条规矩：
+
+1. **结构性增删改一律 emit 回 `TemplateView`**，由它写 draft。别在子组件里
+   `props.blocks.push(...)` —— 草稿只有一处持有者，多一处就要多一处同步。
+2. 表的**属性**（键 / 行键列 / 列宽 / 三个开关）是例外：就地改父给的 `table` 对象，
+   与拆分前完全一致（整页靠 `dirty` 的 JSON 快照判断有没有改动）。这里再套一层
+   v-model 只会多一份要同步的状态。
+3. 弹窗的表单状态留在弹窗内（打开时克隆、关掉丢弃），父组件不持有半成品；
+   键空 / 键重名这类校验也留在弹窗里。
+
+拖动排序**每个表一个 `useRowDrag` 实例**：以前两处共用一个 `drag` 状态，
+拖列表时块表也会跟着高亮（`rowClassOf` 不区分哪张表）。
+
+
+
 ### 1.3 侧栏拖拽只有一套：指针事件
 
 `PageView.vue` 的 `startDrag` 用 `pointerdown/pointermove/pointerup` 自己算落点，
@@ -268,6 +296,11 @@ cd ui; node ./node_modules/vite/bin/vite.js build
   - 搜索语法：`testdata/query_cases.json`，前端与 `crates/carre-tauri/src/query.rs` 都在跑。
 - 修 bug 同样适用 §5.3：先写一条会红的用例，再修绿（本轮 `entryGroups` 的"未知组名"、
   `blobUrl` 的"没回收"都是这么钉住的）。
+- **组件冒烟**（`tests/templateSections.test.ts`）只验"接线"：props 名、事件名、v-model。
+  挂之前要备三样：`global.plugins: [ElementPlus, createPinia()]`（element-plus 的组件
+  和 `useAppStore` 都要）、一个假的 `ResizeObserver`（`el-table` 量列宽用，jsdom 没有）、
+  以及 `await vi.waitFor(...)`（表格的行不会在挂载当拍就出现）。
+  不要在冒烟里测业务规则 —— 那是纯函数的事。
 
 ## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
 

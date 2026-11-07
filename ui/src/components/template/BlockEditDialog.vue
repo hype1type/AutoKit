@@ -1,0 +1,380 @@
+<script setup lang="ts">
+/**
+ * 「加一个块 / 编辑块」的弹窗（从 `TemplateView.vue` 拆出来的）。
+ *
+ * 边界：打开时把父给的块**克隆**成内部草稿，点确定才回传一份干净的 `BlockDef`；
+ * 取消就直接扔掉。父那边不用管输入框里的半成品，校验（键空 / 键重名）也留在这。
+ *
+ * 块类型决定了要配什么：下拉要候选值、判断要挑两个块比、复制要勾块、
+ * 脚本 / CATIA宏 要挑脚本与写回块。这些选项都以字符串数组存进 `选项`
+ * （core 不管 `选项` 里是什么，只保证顺序），所以下面按类型分别拼。
+ */
+import { computed, ref, watch } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
+
+import type { BlockDef } from '../../api/pages'
+import { useAppStore } from '../../stores/app'
+import {
+  blankBlockForm,
+  blockFormError,
+  blockFormOf,
+  blockFromForm,
+  type BlockForm
+} from '../../ui/templateForms'
+
+const props = defineProps<{
+  modelValue: boolean
+  /** 要编辑的块；`null` = 新增。 */
+  block: BlockDef | null
+  /** 模板里已经用掉的键（**不含**正在编辑的这块），用来查重。 */
+  takenKeys: string[]
+  /** core 认得的所有块类型（顺序即下拉顺序）。 */
+  kinds: string[]
+  /** 可以被「判断 / 复制 / 脚本 / CATIA宏」引用的块（已排除它自己）。 */
+  candidates: BlockDef[]
+  /** 脚本目录里的 `.py`。 */
+  scripts: string[]
+  scriptsLoading: boolean
+  /** 宏目录里的 `.catvbs` / `.CATScript`。 */
+  macros: string[]
+  macrosLoading: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: boolean): void
+  (e: 'confirm', block: BlockDef): void
+  (e: 'reload-scripts'): void
+  (e: 'reload-macros'): void
+}>()
+
+const app = useAppStore()
+
+const visible = computed({
+  get: () => props.modelValue,
+  set: (value: boolean) => emit('update:modelValue', value)
+})
+
+const form = ref<BlockForm | null>(null)
+
+/** 每次打开都从父给的那份重新克隆，关掉就丢掉（不留上一次的半成品）。 */
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) {
+      form.value = null
+      return
+    }
+    form.value = props.block ? blockFormOf(props.block) : blankBlockForm(props.takenKeys)
+  },
+  { immediate: true }
+)
+
+const alignOptions = ['居左', '居中', '居右']
+const sizeOptions = ['小', '正常', '大']
+
+/** 写块的第 n 个选项（判断块 = [块A, 块B]；脚本块 = [脚本, 参数块, 写回块]）。 */
+function setOption(index: number, value: string) {
+  const target = form.value
+  if (!target) return
+  const next = [...(target.选项 ?? [])]
+  while (next.length <= index) next.push('')
+  next[index] = value
+  target.选项 = next
+}
+
+/**
+ * 宏都来自宏目录（程序里不再内置）。切到「CATIA宏」时，如果目录里有宏就预填第一个，
+ * 省得人以为「还得自己去放一个文件」；目录是空的就留空，让人自己去放。
+ */
+function onTypeChange(kind: string) {
+  const target = form.value
+  if (!target) return
+  if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) setOption(0, props.macros[0])
+}
+
+function confirm() {
+  const target = form.value
+  if (!target) return
+  const block = blockFromForm(target)
+  const error = blockFormError(block, props.takenKeys)
+  if (error) {
+    app.setStatus(error, 'error')
+    return
+  }
+  emit('confirm', block)
+  visible.value = false
+}
+</script>
+
+<template>
+  <el-dialog v-model="visible" :title="block ? '编辑块' : '加一个块'" width="520px" align-center>
+    <el-form v-if="form" label-width="72px" size="small" class="form">
+      <el-form-item label="显示名">
+        <el-input v-model="form.显示名" placeholder="表单上写什么，空则用键" />
+      </el-form-item>
+      <el-form-item label="键">
+        <el-input v-model="form.键" class="mono" placeholder="数据的落点，模板内唯一" />
+      </el-form-item>
+      <el-form-item label="类型">
+        <el-select v-model="form.类型" class="fill-w" @change="onTypeChange">
+          <el-option v-for="kind in kinds" :key="kind" :label="kind" :value="kind" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="分组">
+        <el-input v-model="form.分组" placeholder="分节标题，同组排在一起（可空）" />
+      </el-form-item>
+      <el-form-item label="占宽">
+        <el-radio-group v-model="form.占宽">
+          <el-radio value="半栏">半栏</el-radio>
+          <el-radio value="整栏">整栏</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="单位">
+        <el-input v-model="form.单位" placeholder="mm / °（可空）" />
+      </el-form-item>
+      <el-form-item v-if="form.类型 === '下拉'" label="候选值">
+        <el-input v-model="form.选项文本" placeholder="用「、」或逗号分隔" />
+      </el-form-item>
+
+      <!-- 判断块：选两个块比较内容是否相同 -->
+      <el-form-item v-if="form.类型 === '判断'" label="比较哪两个块">
+        <div class="judge-pick">
+          <el-select
+            :model-value="form.选项[0] ?? ''"
+            size="small"
+            placeholder="块 A"
+            @update:model-value="setOption(0, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="other.显示名"
+              :value="other.键"
+            />
+          </el-select>
+          <span class="hint">vs</span>
+          <el-select
+            :model-value="form.选项[1] ?? ''"
+            size="small"
+            placeholder="块 B"
+            @update:model-value="setOption(1, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="other.显示名"
+              :value="other.键"
+            />
+          </el-select>
+        </div>
+      </el-form-item>
+
+      <!-- 复制块：勾选要复制哪些块 -->
+      <el-form-item v-if="form.类型 === '复制'" label="复制哪些块">
+        <el-select
+          v-model="form.选项"
+          multiple
+          collapse-tags
+          placeholder="选要复制的块"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="other in candidates"
+            :key="other.键"
+            :label="`${other.显示名}（${other.键}）`"
+            :value="other.键"
+          />
+        </el-select>
+      </el-form-item>
+
+      <!-- CATIA宏：宏文件 / 目标值来源块 / 状态写回块 -->
+      <template v-if="form.类型 === 'CATIA宏'">
+        <el-form-item label="宏">
+          <div class="row-fill">
+            <el-select
+              :model-value="form.选项[0] ?? ''"
+              filterable
+              allow-create
+              placeholder="宏目录里的 .catvbs / .CATScript"
+              style="flex: 1"
+              @update:model-value="setOption(0, String($event ?? ''))"
+            >
+              <el-option v-for="name in macros" :key="name" :label="name" :value="name" />
+            </el-select>
+            <el-button
+              text
+              :icon="Refresh"
+              :loading="macrosLoading"
+              title="重新读取宏目录"
+              @click="emit('reload-macros')"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item label="目标值取哪个块">
+          <el-select
+            :model-value="form.选项[1] ?? ''"
+            clearable
+            placeholder="（零件号 / 实例名所在的块）"
+            style="width: 100%"
+            @update:model-value="setOption(1, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="`${other.显示名}（${other.键}）`"
+              :value="other.键"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态写回哪个块">
+          <el-select
+            :model-value="form.选项[2] ?? ''"
+            clearable
+            placeholder="（不写回，只在块里显示）"
+            style="width: 100%"
+            @update:model-value="setOption(2, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="`${other.显示名}（${other.键}）`"
+              :value="other.键"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="宏的参数">
+          <div class="hint block-tip">
+            宏里写 <code>' @param 名字 说明</code> 就能多带参数（按声明顺序传），
+            写 <code>' @out 键 说明</code> 声明输出；
+            执行时「宏块的参数」里填 <code>@块键</code> 取那个块的值，
+            输出按同名块自动写回条目。<br />
+            没写 <code>@param</code> 的老宏只认上面这一个目标值。
+          </div>
+        </el-form-item>
+      </template>
+
+      <!-- 脚本块：脚本 / 参数来源块 / 结果写回块 -->
+      <template v-if="form.类型 === '脚本'">
+        <el-form-item label="脚本">
+          <div class="row-fill">
+            <el-select
+              :model-value="form.选项[0] ?? ''"
+              filterable
+              allow-create
+              placeholder="脚本目录里的 .py"
+              style="width: 100%"
+              @update:model-value="setOption(0, String($event ?? ''))"
+            >
+              <el-option v-for="name in scripts" :key="name" :label="name" :value="name" />
+            </el-select>
+            <el-button
+              text
+              :icon="Refresh"
+              :loading="scriptsLoading"
+              title="重新读取脚本目录（新拷进去的 .py 会出现在下拉里）"
+              @click="emit('reload-scripts')"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item label="参数取哪个块">
+          <el-select
+            :model-value="form.选项[1] ?? ''"
+            clearable
+            placeholder="（不传参）"
+            style="width: 100%"
+            @update:model-value="setOption(1, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="`${other.显示名}（${other.键}）`"
+              :value="other.键"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="结果写回哪个块">
+          <el-select
+            :model-value="form.选项[2] ?? ''"
+            clearable
+            placeholder="（只在本块显示）"
+            style="width: 100%"
+            @update:model-value="setOption(2, String($event ?? ''))"
+          >
+            <el-option
+              v-for="other in candidates"
+              :key="other.键"
+              :label="`${other.显示名}（${other.键}）`"
+              :value="other.键"
+            />
+          </el-select>
+        </el-form-item>
+      </template>
+
+      <el-form-item label="说明">
+        <el-input v-model="form.说明" placeholder="输入框下面的灰色小字（可空）" />
+      </el-form-item>
+      <el-form-item label="对齐">
+        <el-radio-group v-model="form.对齐">
+          <el-radio v-for="item in alignOptions" :key="item" :value="item">{{ item }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="字号">
+        <el-radio-group v-model="form.字号">
+          <el-radio v-for="item in sizeOptions" :key="item" :value="item">{{ item }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="加粗">
+        <el-checkbox v-model="form.加粗">显示时加粗</el-checkbox>
+      </el-form-item>
+      <el-form-item label="必填">
+        <el-checkbox v-model="form.必填">没填就不让存</el-checkbox>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="visible = false">取消</el-button>
+      <el-button type="primary" @click="confirm">确定</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<style scoped>
+/* 宏参数说明：两行以内，别把弹窗撑高 */
+.block-tip {
+  line-height: 1.6;
+}
+
+.block-tip code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--panel-2, rgba(0, 0, 0, 0.05));
+  font-family: var(--font-mono);
+}
+
+/* 判断块：两个块下拉并排 */
+.judge-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.judge-pick :deep(.el-select) {
+  flex: 1;
+}
+
+.form :deep(.el-form-item) {
+  margin-bottom: 10px;
+}
+
+.fill-w {
+  width: 100%;
+}
+
+/* 下拉框 + 旁边一颗小按钮（脚本下拉旁的「重新加载」） */
+.row-fill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+</style>
