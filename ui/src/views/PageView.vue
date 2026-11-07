@@ -37,10 +37,11 @@ import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
 import { copyText } from '../api/clipboard'
 import { TITLE_EXCLUDED } from '../ui/blockKinds'
+import { useEntryGroups } from '../composables/useEntryGroups'
 import { readTextFile } from '../api/system'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
-import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import DataTable from '../components/DataTable.vue'
 import EntryForm from '../components/pages/EntryForm.vue'
@@ -58,113 +59,29 @@ const dirty = ref(false)
 const loading = ref(false)
 const showTable = ref(true)
 /**
- * 条目标题来自哪个块（**整页统一**，必填）。
+ * 侧栏分组（建组 / 改名 / 删组 / 拖条目归类）。
  *
- * 存 `ui_extra.json` 的 `titleBlock:<页名>`：core 的 Template / UiState 都没有这个字段，
- * 塞进去会在下次保存时被丢掉。没配过就默认第一个「文字类」块，保证总有一个来源。
- */
-/**
- * 侧栏分组：手动建组 + 拖条目归类。
+ * 具体实现搬到 `composables/useEntryGroups.ts` 了：那一块只认「页名 + 条目数组」，
+ * 跟页面怎么画没关系，留在 1900 行的视图里既读不下去也没法单独想清楚。
  *
- * 存 `ui_extra.json` 的 `entryGroups:<页名>` = `{ groups: string[], assign: {entryId: 组名} }`：
- * core 的 Entry 没有组字段，塞进条目会在保存时被丢掉，所以单独存。
+ * `entries` 在下面才算出来，所以传 getter（computed 是惰性的，真读它的时候已经就绪）。
  */
-const entryGroups = ref<string[]>([])
-const entryAssign = ref<Record<string, string>>({})
-const collapsedGroups = ref<Record<string, boolean>>({})
-const groupsKey = computed(() => `entryGroups:${props.pageName}`)
-
-/** 按组切好的条目（'' 表示未分组，永远排最后）。 */
-const groupedEntries = computed(() => {
-  const buckets = new Map<string, Entry[]>()
-  for (const group of entryGroups.value) buckets.set(group, [])
-  for (const entry of entries.value) {
-    const group = entryAssign.value[entry.id] ?? ''
-    if (!buckets.has(group)) buckets.set(group, [])
-    buckets.get(group)?.push(entry)
-  }
-  const out: { name: string; entries: Entry[] }[] = []
-  for (const name of entryGroups.value) out.push({ name, entries: buckets.get(name) ?? [] })
-  out.push({ name: '', entries: buckets.get('') ?? [] })
-  return out
-})
-
-async function loadGroups() {
-  try {
-    const saved = await uiExtraGet<{ groups?: string[]; assign?: Record<string, string> }>(
-      groupsKey.value
-    )
-    entryGroups.value = saved?.groups ?? []
-    entryAssign.value = saved?.assign ?? {}
-  } catch {
-    entryGroups.value = []
-    entryAssign.value = {}
-  }
-}
-
-async function saveGroups() {
-  try {
-    await uiExtraSet(groupsKey.value, {
-      groups: entryGroups.value,
-      assign: entryAssign.value
-    })
-  } catch (err) {
-    toastError(err, '保存分组失败')
-  }
-}
-
-/** 新建组。 */
-async function addGroup() {
-  const name = await promptText('新组名（例如：第一批）')
-  const trimmed = (name ?? '').trim()
-  if (!trimmed) return
-  if (entryGroups.value.includes(trimmed)) {
-    app.setStatus('已经有同名组了', 'error')
-    return
-  }
-  entryGroups.value = [...entryGroups.value, trimmed]
-  await saveGroups()
-}
-
-/** 组改名 / 删组。 */
-async function renameGroup(name: string) {
-  const next = await promptText('组名', name)
-  const trimmed = (next ?? '').trim()
-  if (!trimmed || trimmed === name) return
-  entryGroups.value = entryGroups.value.map((item) => (item === name ? trimmed : item))
-  const assign = { ...entryAssign.value }
-  for (const [id, group] of Object.entries(assign)) if (group === name) assign[id] = trimmed
-  entryAssign.value = assign
-  await saveGroups()
-}
-
-async function removeGroup(name: string) {
-  const ok = await confirmAction(`删掉组「${name}」？组里的条目会回到未分组。`, {
-    title: '删除组',
-    confirmText: '删除'
-  })
-  if (!ok) return
-  entryGroups.value = entryGroups.value.filter((item) => item !== name)
-  const assign = { ...entryAssign.value }
-  for (const [id, group] of Object.entries(assign)) if (group === name) delete assign[id]
-  entryAssign.value = assign
-  await saveGroups()
-}
-
-// ---- 拖动归类 ----
-const draggingEntry = ref('')
-
-/** 拖到某个组（空串 = 未分组）就归进去。 */
-async function dropIntoGroup(name: string) {
-  const id = draggingEntry.value
-  draggingEntry.value = ''
-  if (!id) return
-  const assign = { ...entryAssign.value }
-  if (name) assign[id] = name
-  else delete assign[id]
-  entryAssign.value = assign
-  await saveGroups()
-}// ---------------------------------------------------------------------------
+const {
+  entryGroups,
+  entryAssign,
+  collapsedGroups,
+  groupedEntries,
+  addGroup,
+  renameGroup,
+  removeGroup,
+  dropIntoGroup,
+  assignEntry,
+  loadGroups
+} = useEntryGroups(
+  () => props.pageName,
+  () => entries.value
+)
+// ---------------------------------------------------------------------------
 // 多选删除
 // ---------------------------------------------------------------------------
 const multiMode = ref(false)
@@ -231,11 +148,7 @@ async function deleteSelected() {
 
 /** 右键「加入分组」：不用拖也能归类。 */
 async function assignGroup(entry: Entry, name: string) {
-  const assign = { ...entryAssign.value }
-  if (name) assign[entry.id] = name
-  else delete assign[entry.id]
-  entryAssign.value = assign
-  await saveGroups()
+  await assignEntry(entry.id, name)
   app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
 }
 
@@ -309,6 +222,12 @@ async function reorderTo(id: string, targetId: string, after: boolean) {
     toastError(err, '调整顺序失败')
   }
 }
+/**
+ * 条目标题来自哪个块（**整页统一**，必填）。
+ *
+ * 存 `ui_extra.json` 的 `titleBlock:<页名>`：core 的 Template / UiState 都没有这个字段，
+ * 塞进去会在下次保存时被丢掉。没配过就默认第一个「文字类」块，保证总有一个来源。
+ */
 const titleBlock = ref('')
 const titleKey = computed(() => `titleBlock:${props.pageName}`)
 /** 能当标题来源的块（图片 / 复制 / 脚本 / CATIA宏这类不算）。 */
@@ -1719,10 +1638,12 @@ onMounted(async () => {
   align-items: center;
   gap: 4px;
 }
-.title-pick {
+
+.title-pick {
   width: 150px;
 }
-.table-head {
+
+.table-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -1769,20 +1690,24 @@ onMounted(async () => {
   color: var(--hint-text);
   cursor: default;
 }
-.ctx li.hint-item:hover {
+
+.ctx li.hint-item:hover {
   background: transparent;
 }
-.ctx li.group {
+
+.ctx li.group {
   padding: 4px 10px 2px;
   font-size: 10px;
   color: var(--hint-text);
   letter-spacing: 0.08em;
   cursor: default;
 }
-.ctx li.group:hover {
+
+.ctx li.group:hover {
   background: transparent;
 }
-.ctx li.sep {
+
+.ctx li.sep {
   height: 1px;
   padding: 0;
   margin: 3px 6px;
