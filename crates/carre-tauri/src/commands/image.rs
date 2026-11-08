@@ -86,10 +86,19 @@ pub fn slot_images(state: State<'_, AppState>, code: String) -> SlotBundle {
 
 /// 知识工程块里「产品」按钮：按**零件编号**取它在标准件目录里挂的图。
 ///
-/// 为什么要过一道 `key_of`：零件文件名是 `Q11000.CATPart` 这种完整型号，
-/// 而图挂在**品种代号**（`Q110`）的目录下（`data/specs/images/Q110/`），
-/// 直接拿完整型号去 `slots` 会一张都找不到 —— 那是「按钮点了没反应」的典型来源。
-/// `key_of` 正是校核文件用的同一个归一函数，两处口径一致才不会各找各的。
+/// 查的是**品种代号**（`Q32005` → `Q320`），不是编号（`P243` 那种组键）。
+///
+/// 图和规格分片都按品种放（`data/specs/images/Q320/`、`data/specs/parts/Q320.json`），
+/// 拿组键或完整规格号去查会一张都找不到，用户看到的就是「按钮点了没反应」。
+///
+/// 品种用 `partcode::catalog_code_of` 算：它取「目录里查得到的最长前缀」，
+/// 所以带变更代号的 `Q121B05` 能得到 `Q121B`（不是截前 4 位的 `Q121`）——
+/// 图片目录里正是 `Q121B` 这种名字，截短了就落到别人的图上。
+///
+/// 三级兜底，逐级只在「上一级一张图都没有」时才走：
+/// 1. 目录命中的品种（正常路径）；
+/// 2. 目录里没有这个编号时的机械截取（`variety_of`）；
+/// 3. 完整编号（少数编号是自己单独挂图）。
 #[tauri::command]
 pub fn part_images(state: State<'_, AppState>, code: String) -> SlotBundle {
     part_images_of(&state, &code)
@@ -97,8 +106,32 @@ pub fn part_images(state: State<'_, AppState>, code: String) -> SlotBundle {
 
 /// `part_images` 的本体（命令壳子只负责取 `State`，逻辑留着好测）。
 pub fn part_images_of(state: &AppState, code: &str) -> SlotBundle {
-    let key = crate::commands::checks::key_of(state, code);
-    slots(state, &key)
+    let catalog = state.catalog();
+    let mut candidates = vec![
+        carre_core::partcode::catalog_code_of(&catalog, code),
+        crate::commands::checks::variety_of(code),
+        carre_core::normalize_code(code),
+    ];
+    // 三个候选常有两两相同（目录没命中时 1 和 3 都是完整编号），查过的就别查第二遍
+    let mut seen = std::collections::BTreeSet::new();
+    candidates.retain(|candidate| seen.insert(candidate.clone()));
+    let mut first: Option<SlotBundle> = None;
+    for candidate in &candidates {
+        if candidate.trim().is_empty() {
+            continue;
+        }
+        let bundle = slots(state, candidate);
+        let hit = bundle.slots.iter().any(|slot| slot.path.is_some());
+        if hit {
+            return bundle;
+        }
+        if first.is_none() {
+            first = Some(bundle);
+        }
+    }
+    // 一张都没有：把第一次（品种）的结论交回去 —— 提示里写的就是品种代号，
+    // 用户拿它去目录里搜才对得上。
+    first.unwrap_or_else(|| slots(state, code))
 }
 
 pub fn slots(state: &AppState, code: &str) -> SlotBundle {
@@ -702,17 +735,19 @@ mod tests {
         assert!(set_rotation(path.display().to_string(), 45).is_err());
     }
 
-    /// 「产品」按钮拿的是**零件编号**（`Q32005`），图却挂在品种（`Q320`）下：
-    /// 不归一就会返回一个空的三栏，用户看到的是「点了没反应」。
+    /// 「产品」按钮拿的是**零件编号**（`Q32005`），图挂在**品种**（`Q320`）下。
+    ///
+    /// 钉死两件事：
+    /// * 不是 `P243` 那种组键（拿它查图一张都找不到，表现是「点了没反应」）；
+    /// * 带变更代号的品种不能被截短（`Q121B05` → `Q121B`，不是 `Q121`）——
+    ///   图片目录里就是 `Q121B` 这种名字，截短了会落到兄弟品种的图上。
     #[test]
-    fn part_images_normalizes_a_full_model_to_its_variety() {
+    fn part_images_looks_up_the_variety() {
         let state = crate::test_support::state();
+        assert_eq!(part_images_of(&state, "Q32005").code, "Q320");
+        assert_eq!(part_images_of(&state, "Q121B05").code, "Q121B");
+
         let bundle = part_images_of(&state, "Q32005");
-        assert_eq!(
-            bundle.code,
-            crate::commands::checks::key_of(&state, "Q32005"),
-            "必须走校核同一个归一函数"
-        );
         assert_eq!(bundle.slots.len(), 3);
     }
 
