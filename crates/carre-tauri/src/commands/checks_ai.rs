@@ -64,6 +64,8 @@ pub struct AiConfigView {
     pub temperature: f64,
     pub system_as_user: bool,
     pub use_max_completion_tokens: bool,
+    /// 要求服务端按 JSON 输出（`response_format`）；设置页可关
+    pub json_mode: bool,
     /// 现在能不能直接点「识别」（有供应商且 base_url / 模型 / key 都齐）
     pub ready: bool,
     /// 不能用的原因（能用时是空串）
@@ -97,6 +99,7 @@ fn view(cfg: &AiConfig) -> AiConfigView {
         temperature: cfg.temperature,
         system_as_user: cfg.system_as_user,
         use_max_completion_tokens: cfg.use_max_completion_tokens,
+        json_mode: cfg.json_mode,
         ready,
         message,
     }
@@ -257,6 +260,15 @@ mod tests {
         assert!(!missing.ready);
         assert!(missing.message.contains("还没配置"), "{}", missing.message);
         assert!(missing.providers.is_empty());
+    }
+
+    /// 设置页的开关读的是这个字段：视图里漏掉它，用户关掉「要求 JSON 输出」也不生效。
+    #[test]
+    fn view_carries_the_json_mode_switch() {
+        assert!(view(&cfg()).json_mode);
+        let mut off = cfg();
+        off.json_mode = false;
+        assert!(!view(&off).json_mode);
     }
 
     #[test]
