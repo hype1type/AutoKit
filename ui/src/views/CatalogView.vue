@@ -28,7 +28,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { Picture, Refresh, Search, View } from '@element-plus/icons-vue'
+import { MagicStick, Picture, Refresh, Search, View } from '@element-plus/icons-vue'
 
 import {
   catalogCategories,
@@ -52,6 +52,7 @@ import { undoLastImageEdit } from '../api/imageHistory'
 import { open as openDialogFn } from '@tauri-apps/plugin-dialog'
 
 import { checkImport, checkRead, type CheckDoc } from '../api/checks'
+import { checkAiConfig } from '../api/checksAi'
 import { copyText } from '../api/clipboard'
 import { openPdfWindow, syncPdfWindow } from '../api/pdf'
 import { useAppStore } from '../stores/app'
@@ -68,6 +69,7 @@ import EntryHistoryDialog from '../components/catalog/EntryHistoryDialog.vue'
 import GroupShareDialog from '../components/catalog/GroupShareDialog.vue'
 import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PickTray from '../components/catalog/PickTray.vue'
+import AiCheckDialog from '../components/checks/AiCheckDialog.vue'
 import CheckDocDialog from '../components/catalog/CheckDocDialog.vue'
 import PreviewDialog from '../components/catalog/PreviewDialog.vue'
 import RowMenu from '../components/catalog/RowMenu.vue'
@@ -129,6 +131,40 @@ async function importCheckDoc() {
   } catch (err) {
     toastError(err, '导入校核文件失败')
   }
+}
+
+// ---- AI 识别：对着当前编号直接认图（弹窗自己跑流程，这里只管入口） ----
+const aiReady = ref(false)
+const aiMessage = ref('')
+const showAi = ref(false)
+const aiCode = ref('')
+const aiGroup = ref('')
+const aiHasFile = ref(false)
+
+/** 读一次配置：读不到只是按钮置灰，不影响目录本身。 */
+async function loadAi() {
+  const config = await checkAiConfig().catch(() => null)
+  aiReady.value = Boolean(config?.ready)
+  aiMessage.value = config ? config.message : '读不到 AI 配置'
+}
+
+/** 先读这一条现有的校核文件：弹窗据此显示组键、决定按钮写「保存」还是「覆盖保存」。 */
+async function openAi() {
+  const code = active.value
+  if (!code) {
+    app.setStatus('先在清单里选一个编号', 'error')
+    return
+  }
+  await loadCheckDoc(code)
+  aiCode.value = code
+  // 组键就是落盘文件名：弹窗标题用它，保存也落到同一份 `<组键>.json`
+  aiGroup.value = checkDoc.value?.file.replace(/\.json$/i, '') ?? ''
+  aiHasFile.value = Boolean(checkDoc.value)
+  showAi.value = true
+}
+
+async function onAiSaved() {
+  await loadCheckDoc(active.value)
 }
 
 const rows = ref<CatalogRow[]>([])
@@ -482,6 +518,7 @@ onMounted(async () => {
     /* 读不到就用默认比例 */
   }
   void loadListing()
+  void loadAi()
   // PDF 取图窗口挂完图会广播一声，这里刷新挂图状态（旧版也是挂完自动刷新）。
   // 必须走 refreshDetail：挂图是**原地覆盖**同名文件（`{编号}-{槽位}-裁剪.png`），
   // 只重新 selectCode 的话 SlotPanel 里那几张 canvas 还是老图 —— 路径没变，
@@ -545,6 +582,11 @@ watch(
       <el-button :icon="View" @click="showAudit = true">体检</el-button>
       <el-button :icon="Picture" @click="previewActive">看大图</el-button>
       <el-button @click="openCheckDoc">校核文件</el-button>
+      <el-tooltip :disabled="aiReady" :content="aiMessage || '先到 设置 → AI 识别 配好供应商'">
+        <span style="display: inline-flex">
+          <el-button :icon="MagicStick" :disabled="!aiReady" @click="openAi">AI 识别</el-button>
+        </span>
+      </el-tooltip>
       <el-button @click="showHistory = true">图片历史</el-button>
       <el-button @click="showEditHistory = true">条目历史</el-button>
     </div>
@@ -634,6 +676,14 @@ watch(
         />
       </div>
     </div>
+
+    <AiCheckDialog
+      v-model="showAi"
+      :code="aiCode"
+      :group="aiGroup"
+      :has-file="aiHasFile"
+      @saved="onAiSaved"
+    />
 
     <CheckDocDialog
       v-model="showCheckDoc"

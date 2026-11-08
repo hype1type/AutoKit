@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   checkAiConfig: vi.fn(),
   checkAiRecognize: vi.fn(),
   checkAiSave: vi.fn(),
+  checkAiTest: vi.fn(),
   confirmAction: vi.fn(),
   toastOk: vi.fn(),
   toastError: vi.fn()
@@ -23,7 +24,8 @@ vi.mock('../src/api/image', () => ({ slotImages: mocks.slotImages }))
 vi.mock('../src/api/checksAi', () => ({
   checkAiConfig: mocks.checkAiConfig,
   checkAiRecognize: mocks.checkAiRecognize,
-  checkAiSave: mocks.checkAiSave
+  checkAiSave: mocks.checkAiSave,
+  checkAiTest: mocks.checkAiTest
 }))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
@@ -125,6 +127,7 @@ beforeEach(() => {
   mocks.checkAiConfig.mockResolvedValue(ready())
   mocks.checkAiRecognize.mockResolvedValue(recognized)
   mocks.checkAiSave.mockResolvedValue(saved)
+  mocks.checkAiTest.mockResolvedValue('演示 · demo-vl 连接正常（模型回了：可用）')
   mocks.confirmAction.mockResolvedValue(true)
 })
 
@@ -185,6 +188,24 @@ describe('AiCheckDialog', () => {
     expect(String(mocks.confirmAction.mock.calls[0][0])).toContain('_history')
     expect(mocks.checkAiSave).toHaveBeenCalledTimes(2)
     expect(mocks.checkAiSave.mock.calls[1][2]).toBe(true)
+  })
+
+  it('「测试连接」真发一次请求，并把结果提示出来', async () => {
+    const wrapper = await open()
+    await button(wrapper, '测试连接').trigger('click')
+    await flushPromises()
+
+    expect(mocks.checkAiTest).toHaveBeenCalledTimes(1)
+    expect(mocks.toastOk).toHaveBeenCalledWith(expect.stringContaining('连接正常'))
+  })
+
+  it('测试连接失败走错误提示，不是静默', async () => {
+    mocks.checkAiTest.mockRejectedValueOnce('401 密钥不对（sk-…c）')
+    const wrapper = await open()
+    await button(wrapper, '测试连接').trigger('click')
+    await flushPromises()
+
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
   })
 
   it('用户不确认覆盖就不重发，也不报错', async () => {

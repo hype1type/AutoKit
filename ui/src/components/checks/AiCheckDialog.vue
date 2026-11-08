@@ -10,13 +10,14 @@
  * 整张重来一次要钱要时间，允许双击就地改最省事。
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { MagicStick, Refresh, Upload } from '@element-plus/icons-vue'
+import { Connection, MagicStick, Refresh, Upload } from '@element-plus/icons-vue'
 
 import { slotImages, type SlotInfo } from '../../api/image'
 import {
   checkAiConfig,
   checkAiRecognize,
   checkAiSave,
+  checkAiTest,
   type AiConfigView,
   type AiRecognizeResult
 } from '../../api/checksAi'
@@ -65,6 +66,7 @@ const result = ref<AiRecognizeResult | null>(null)
 const recognizing = ref(false)
 const saving = ref(false)
 const loadingSlots = ref(false)
+const testing = ref(false)
 
 const options = computed(() => slotOptions(slots.value))
 const columns = computed(() => draftColumns(result.value?.file ?? null))
@@ -129,6 +131,19 @@ async function recognize() {
     toastError(err, '识别失败')
   } finally {
     recognizing.value = false
+  }
+}
+
+/** 真发一次最小请求：地址 / key / 模型名 任一处不对，这里就能看出来，不用等识别。 */
+async function testLink() {
+  testing.value = true
+  try {
+    const text = await checkAiTest()
+    toastOk(text)
+  } catch (err) {
+    toastError(err, '连接测试失败')
+  } finally {
+    testing.value = false
   }
 }
 
@@ -261,6 +276,9 @@ async function save(overwrite = false) {
         @click="recognize"
       >
         {{ recognizing ? '识别中…' : result ? '重新识别' : '识别' }}
+      </el-button>
+      <el-button size="small" :icon="Connection" :loading="testing" @click="testLink">
+        {{ testing ? '测试中…' : '测试连接' }}
       </el-button>
       <span v-if="blockReason" class="hint warn">{{ blockReason }}</span>
       <span v-else-if="recognizing" class="hint">

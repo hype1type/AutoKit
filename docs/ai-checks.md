@@ -218,6 +218,36 @@ ureq = { version = "3", default-features = false, features = ["json", "native-tl
 「这些是同一条表格的连续切片，相邻有重叠，请合并成一张表」（见 §6），
 所以合并逻辑靠模型，不靠 Rust 拼行 —— 只有在模型没合干净时才由 §9 的「主键去重」兜底。
 
+### 5.4.1 TLS provider：一次真实闪退的复盘（2026-11-08）
+
+**现象**：1.10.0 首次上机，点「AI 识别」/「测试连接」，程序**直接消失**，没有任何提示。
+
+**证据链**：`carre/logs/crash.log` 末尾
+
+```
+panicked at ureq-3.5.1/src/unversioned/transport/mod.rs:517
+uri scheme is https, provider is Rustls but feature is not enabled: rustls
+  17: carre_tauri_lib::ai::impl$4::ask          ai.rs:435
+  18: carre_tauri_lib::ai::recognize_with       ai.rs:536
+```
+
+**根因**是两个因素叠加：
+
+1. `Cargo.toml` 只启用了 `native-tls` 特性（为省约 1 MB 不引 rustls），但 **ureq 3 的
+   默认 provider 是 `TlsProvider::Rustls`**，且文档写明「The setting is never picked up
+   automatically」—— 必须自己写 `TlsConfig::builder().provider(NativeTls)`；
+2. release profile 是 **`panic = "abort"`**，任何 panic 都直接终止进程。于是
+   `spawn_blocking` 里那层 `JoinError → Err` 的兜底完全没用上，界面表现为闪退。
+
+**修法**：`ai.rs` 抽出 `fn tls_config()`，`agent()` 里显式 `.tls_config(tls_config())`；
+单测 `agent_uses_native_tls` 断言 provider，删掉那行会立刻红。
+
+**验证**：临时探针用同样的 TlsConfig 请求 `https://example.com` → `200 / 577 bytes`
+（验完删除）；修复前同一路径必然 panic。
+
+**教训**：`panic = "abort"` 下**第三方库的 panic 等于崩溃**，不是错误。凡是新引入的网络 /
+解析库，都要考虑「它的正常失败路径会不会 panic」；能挡住的只有「显式配置 + 单测钉住」。
+
 ### 5.5 错误映射（说人话）
 
 | 情况 | 提示 |

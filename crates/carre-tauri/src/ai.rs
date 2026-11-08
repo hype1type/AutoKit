@@ -408,14 +408,25 @@ impl HttpVision {
 
     fn agent(&self) -> ureq::Agent {
         let config = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(
-                self.cfg.timeout_sec.clamp(10, 600),
-            )))
+            .timeout_global(Some(Duration::from_secs(self.cfg.timeout_sec.clamp(10, 600))))
             // 4xx/5xx 自己处理：服务端的报错正文比状态码有用得多
             .http_status_as_error(false)
+            .tls_config(tls_config())
             .build();
         ureq::Agent::new_with_config(config)
     }
+}
+
+/// TLS 口径：**必须显式指定 native-tls**。
+///
+/// 只启用了 `native-tls` 特性（不引 rustls，省约 1 MB），而 ureq 3 默认 provider 是
+/// Rustls 且文档写明「never picked up automatically」。漏掉这行的后果不是报错，是
+/// **第一次 https 请求 panic**；release 是 `panic = "abort"` → 整个程序当场退出，
+/// 用户看到的就是「点 AI 识别直接闪退」。单测 `agent_uses_native_tls` 钉住这条。
+fn tls_config() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .build()
 }
 
 impl Vision for HttpVision {
@@ -684,6 +695,12 @@ mod tests {
         let messages = build_messages(&cfg(), &[], "", Some(retry));
         assert_eq!(messages[2]["role"], "assistant");
         assert!(messages[3]["content"].as_str().unwrap().contains("不是合法 JSON"));
+    }
+
+    #[test]
+    fn agent_uses_native_tls() {
+        // 退回 Rustls 默认值 → 第一次 https 会 panic，release(panic=abort) 直接闪退
+        assert_eq!(tls_config().provider(), ureq::tls::TlsProvider::NativeTls);
     }
 
     #[test]
