@@ -1,5 +1,5 @@
 <!--
-  一个零件的参数表：标准件名称 / 表头 / 参数 · 数值 · 范围 · 判定。
+  一个零件的参数表：表头 / 参数 · 数值 · 范围 · 判定。
 
   为什么单独一个文件：`KbField.vue` 已贴着「组件 ≤ 600 行」的上限（AGENTS §1.2），
   而这张表是纯展示 —— 排序在 `ui/kb.ts`（`orderParams`），这里只负责画出来。
@@ -23,8 +23,6 @@ const props = defineProps<{
   columns: boolean
   /** 多个零件并排时的固定宽度模式。 */
   multi: boolean
-  /** 目录里的标准件名称，显示在「零件编号」上方一行（空 = 目录里没有这个编号）。 */
-  name?: string
 }>()
 
 function verdictOf(name: string) {
@@ -51,10 +49,8 @@ function rangeTitle(name: string): string {
       <span v-if="columns" class="head-cell range">范围</span>
       <span v-if="columns" class="head-cell mark">判定</span>
     </div>
-    <!-- 标准件名称：紧贴「零件编号」上方一行，超长末尾省略（悬停看全称） -->
-    <div v-if="name" class="row">
-      <span class="part-name" :class="{ 'with-range': columns }" :title="name">{{ name }}</span>
-    </div>
+    <!-- 标准件名称不在这里画：它属于块头（`KbField.vue` 的文件名下面），
+         放到表头和数据之间会把「参数 / 数值」和参数行隔开，看着很突兀 -->
     <div v-for="[param, value] in rows" :key="param" class="row">
       <span class="key">{{ param }}</span>
       <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
@@ -149,19 +145,6 @@ function rangeTitle(name: string): string {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 220px;
-}
-
-/* 标准件名称：占满整行；超长末尾省略（多零件时块只有 230px 宽，长名字很常见） */
-.row .part-name {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  margin-bottom: 2px;
 }
 
 .mark {

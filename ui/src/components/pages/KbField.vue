@@ -280,8 +280,6 @@ function removePart(part: KbPart) {
   )
 }
 
-
-
 /** 有正在跑的校核（按钮转圈用）。 */
 const checkingAny = computed(() => Object.values(checking.value).some(Boolean))
 
@@ -400,6 +398,8 @@ async function readNow() {
             <!-- 名字旁边看这个编号挂的产品图：同一行的 text 按钮，不额外占高度 -->
             <KbProductButton :code="codeOf(part)" />
           </div>
+          <!-- 目录里的标准件名称：块头的一行小字（文件名的注解），比塞进表格里当一行更像回事 -->
+          <span v-if="nameOf(part)" class="part-name" :title="nameOf(part)">{{ nameOf(part) }}</span>
           <span v-if="savedCheck[part.文件名]?.说明" class="check-line hint">
             {{ savedCheck[part.文件名]?.说明 }}
           </span>
@@ -420,7 +420,6 @@ async function readNow() {
           :check="savedCheck[part.文件名]"
           :columns="checkColumns"
           :multi="parts.length > 1"
-          :name="nameOf(part)"
         />
       </section>
     </div>
@@ -571,7 +570,6 @@ async function readNow() {
 .name-row .name {
   flex: 1;
 }
-
 /* 加粗文件名；超长省略 */
 .part-head .name {
   font-size: 13px;
@@ -581,6 +579,21 @@ async function readNow() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* 标准件名称：文件名下面一行小字，颜色压淡（是注解，不是主角）；超长末尾省略，悬停看全称。
+   放在表头外面而不是表格第一行 —— 表格里那一行会把「参数 / 数值」表头和数据隔开，很突兀。
+   `--muted` 而不是 `--hint-text`：浅色主题下后者太淡，产品名是要读的。 */
+.part-head .part-name {
+  font-size: 12px;
+  color: var(--muted);
+  /* 单个零件时整块宽度是 fit-content：不限宽的话长名字会把块撑到 520px，表只有 200px */
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  margin-top: 1px;
 }
 
 </style>

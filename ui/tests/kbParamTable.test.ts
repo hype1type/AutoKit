@@ -1,8 +1,9 @@
 /**
  * 参数表（`KbParamTable.vue`）。
  *
- * 关注点只有三个：名称行**在零件编号上方**（用户明确要求的位置）、
- * 名称过长时有 title 能看全称、判定列的绿勾/红叉按结论画。
+ * 关注点只有两个：判定列的绿勾/红叉按结论画、表头只有「参数 / 数值 / 范围 / 判定」四格
+ * （标准件名称**不该**混进表格里 —— 那行会把表头和参数行隔开，用户明确说过突兀，
+ * 现在挂在块头，见 `kbField.test.ts`）。
  */
 import ElementPlus from 'element-plus'
 import { mount } from '@vue/test-utils'
@@ -26,36 +27,25 @@ const check = {
 
 function mountIt(extra: Record<string, unknown> = {}) {
   return mount(KbParamTable, {
-    props: { rows, check, columns: true, multi: false, name: '六角头螺栓', ...extra },
+    props: { rows, check, columns: true, multi: false, ...extra },
     global: { plugins: [ElementPlus] }
   })
 }
 
 describe('KbParamTable', () => {
-  it('标准件名称在「零件编号」上方一行，且带全称 title', () => {
+  it('表头四格之后紧接着就是参数行（中间不插别的行）', () => {
     const wrapper = mountIt()
     const lines = wrapper.findAll('.row').map((row) => row.text())
 
-    // 第一行是表头，第二行是名称，第三行才是零件编号
     expect(lines[0]).toContain('参数')
-    expect(lines[1]).toBe('六角头螺栓')
-    expect(lines[2]).toContain('零件编号')
-
-    const name = wrapper.find('.part-name')
-    expect(name.attributes('title')).toBe('六角头螺栓')
+    expect(lines[1]).toContain('零件编号')
+    expect(lines).toHaveLength(1 + rows.length)
   })
 
-  it('没有目录名称时不画名称行（不占一行空白）', () => {
-    const wrapper = mountIt({ name: '' })
+  it('表格里不画名称行（名称归块头，另传 name 也不认）', () => {
+    const wrapper = mountIt({ name: '六角头螺栓' })
     expect(wrapper.find('.part-name').exists()).toBe(false)
-  })
-
-  it('名称超长时靠 CSS 末尾省略（结构上还是完整文本 + title）', () => {
-    const long = '六角法兰面承面带齿螺母（细牙）'.repeat(3)
-    const wrapper = mountIt({ name: long })
-    const name = wrapper.find('.part-name')
-    expect(name.text()).toBe(long)
-    expect(name.attributes('title')).toBe(long)
+    expect(wrapper.text()).not.toContain('六角头螺栓')
   })
 
   it('判定列按结论画：符合绿勾、不符合红叉、没结论留空', () => {

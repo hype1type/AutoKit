@@ -96,15 +96,28 @@ afterEach(() => {
 })
 
 describe('KbField', () => {
-  it('零件编号上方显示目录里的标准件名称', async () => {
+  it('标准件名称在块头（表格上方）显示，不塞进表格里', async () => {
     const w = mountIt()
     await flushPromises()
 
     expect(mocks.partInfos).toHaveBeenCalledWith(['Q32005'])
-    expect(w.find('.part-name').text()).toBe('六角头螺栓')
-    // 名称在「零件编号」那一行之前
-    const order = w.findAll('.row').map((row) => row.text())
-    expect(order.indexOf('六角头螺栓')).toBeLessThan(order.findIndex((text) => text.includes('零件编号')))
+    const name = w.find('.part-head .part-name')
+    expect(name.text()).toBe('六角头螺栓')
+    // 超长靠 CSS 省略，但要能悬停看全称
+    expect(name.attributes('title')).toBe('六角头螺栓')
+
+    // 名称不在参数表里，且整块排在表格前面
+    expect(w.find('.rows .part-name').exists()).toBe(false)
+    const blocks = w.findAll('.part-head, .rows')
+    expect(blocks[0].classes()).toContain('part-head')
+    expect(blocks[1].classes()).toContain('rows')
+  })
+
+  it('目录里没有这个编号时不留空行', async () => {
+    mocks.partInfos.mockResolvedValue([{ code: '', name: '', autoDiameter: null, standard: '', page: 0 }])
+    const w = mountIt()
+    await flushPromises()
+    expect(w.find('.part-name').exists()).toBe(false)
   })
 
   it('头部显示读取时间（快照多旧一目了然）', async () => {
