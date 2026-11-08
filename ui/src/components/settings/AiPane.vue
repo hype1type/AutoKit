@@ -42,13 +42,14 @@ function emptyConfig(): AiConfigView {
   return {
     active: '',
     providers: [],
-    max_tokens: 8000,
+    max_tokens: 16000,
     timeout_sec: 120,
     max_px: 1600000,
     tile_overlap: 120,
     temperature: 0,
     system_as_user: false,
     use_max_completion_tokens: false,
+    json_mode: true,
     ready: false,
     message: ''
   }
@@ -192,6 +193,12 @@ async function testConnection() {
       </SettingRow>
       <SettingRow label="用 max_completion_tokens" desc="新一点的 OpenAI 模型只认这个字段名，老网关用 max_tokens">
         <el-switch v-model="config.use_max_completion_tokens" size="small" />
+      </SettingRow>
+      <SettingRow
+        label="要求 JSON 输出"
+        desc="发 response_format=json_object。推理模型不带这一项会把预算全烧在思考上、正文是空的（「解析失败」就是这个）；服务端不认会自动去掉重发"
+      >
+        <el-switch v-model="config.json_mode" size="small" />
       </SettingRow>
     </SettingGroup>
 

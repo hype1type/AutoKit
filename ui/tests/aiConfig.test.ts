@@ -36,13 +36,14 @@ function config(overrides: Partial<AiConfigView> = {}): AiConfigView {
   return {
     active: 'p1',
     providers: [provider()],
-    max_tokens: 8000,
+    max_tokens: 16000,
     timeout_sec: 120,
     max_px: 1600000,
     tile_overlap: 120,
     temperature: 0,
     system_as_user: false,
     use_max_completion_tokens: false,
+    json_mode: true,
     ready: true,
     message: '',
     ...overrides

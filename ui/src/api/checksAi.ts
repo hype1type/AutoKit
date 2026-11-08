@@ -67,6 +67,8 @@ export interface AiConfigView {
   temperature: number
   system_as_user: boolean
   use_max_completion_tokens: boolean
+  /** 要求服务端按 JSON 输出（默认开；不认这个字段的服务端会自动去掉重发） */
+  json_mode: boolean
   /** 现在能不能直接点「识别」 */
   ready: boolean
   /** 不能用的原因（能用时为空串） */
@@ -82,6 +84,15 @@ export const checkAiApplyConfig = (config: AiConfigView) =>
 
 /** 测试连接：不带图，只确认 base_url / key / 模型名能通。 */
 export const checkAiTest = () => call<string>('check_ai_test')
+
+/**
+ * 把**粘贴进来的 JSON** 变成草稿（不联网）。
+ *
+ * 网页端 AI 往往一次就给对，与其在程序里等两分钟，不如直接贴进来：
+ * 解析口径和模型输出完全一致，之后同样走「预览 → 改格 → 保存」。
+ */
+export const checkAiImportText = (code: string, text: string) =>
+  call<AiRecognizeResult>('check_ai_import_text', { code, text })
 
 /** 识别一个编号某个槽位的图，返回草稿（**不落盘**）。 */
 export const checkAiRecognize = (code: string, slot: string, note = '') =>

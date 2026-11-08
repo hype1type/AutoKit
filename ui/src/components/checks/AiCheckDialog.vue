@@ -10,13 +10,14 @@
  * 整张重来一次要钱要时间，允许双击就地改最省事。
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { Connection, MagicStick, Refresh, Upload } from '@element-plus/icons-vue'
+import { Connection, Document, MagicStick, Refresh, Upload } from '@element-plus/icons-vue'
 
 import { slotImages, type SlotInfo } from '../../api/image'
 import {
   checkAiConfig,
   checkAiRecognize,
   checkAiSave,
+  checkAiImportText,
   checkAiTest,
   type AiConfigView,
   type AiRecognizeResult
@@ -131,6 +132,34 @@ async function recognize() {
     toastError(err, '识别失败')
   } finally {
     recognizing.value = false
+  }
+}
+
+// ---- 粘贴 JSON（网页端 AI / 手工写好的）----
+const pasteOpen = ref(false)
+const pasteText = ref('')
+const parsing = ref(false)
+
+/**
+ * 直接把 JSON 贴进来当草稿。
+ *
+ * 这不是「退路」而是**另一条正路**：网页端 AI 一次就给对的时候，比在这里等
+ * 两分钟强得多；贴进来之后照样走「预览 → 改格 → 保存」，落盘口径完全一样。
+ */
+async function importText() {
+  const code = codeInput.value.trim()
+  const text = pasteText.value.trim()
+  if (!code || !text) return
+  parsing.value = true
+  try {
+    result.value = await checkAiImportText(code, text)
+    pasteOpen.value = false
+    pasteText.value = ''
+    toastOk(`已解析：${result.value.file.rows.length} 行 / ${result.value.file.columns.length} 列`)
+  } catch (err) {
+    toastError(err, '这段 JSON 解析不了')
+  } finally {
+    parsing.value = false
   }
 }
 
@@ -280,11 +309,38 @@ async function save(overwrite = false) {
       <el-button size="small" :icon="Connection" :loading="testing" @click="testLink">
         {{ testing ? '测试中…' : '测试连接' }}
       </el-button>
+      <el-button size="small" :icon="Document" @click="pasteOpen = !pasteOpen">
+        粘贴 JSON
+      </el-button>
       <span v-if="blockReason" class="hint warn">{{ blockReason }}</span>
       <span v-else-if="recognizing" class="hint">
         长图会切片后分批送，几十秒到两分钟都正常；关掉弹窗也不会中断请求
       </span>
       <span v-else-if="result" class="hint">{{ summarize(result) }}</span>
+    </div>
+
+    <div v-if="pasteOpen" class="paste">
+      <el-input
+        v-model="pasteText"
+        type="textarea"
+        :rows="8"
+        resize="vertical"
+        placeholder="把 JSON 整段贴进来 —— 带 ``` 围栏、前后带解释、末尾多逗号都能认出来"
+      />
+      <div class="paste-actions">
+        <span class="hint">解析口径和模型输出同一套；贴完照样能双击改格子，再保存</span>
+        <span class="fill" />
+        <el-button
+          size="small"
+          type="primary"
+          :icon="MagicStick"
+          :loading="parsing"
+          :disabled="!pasteText.trim() || !codeInput.trim()"
+          @click="importText"
+        >
+          解析这段 JSON
+        </el-button>
+      </div>
     </div>
 
     <template v-if="result">
@@ -426,6 +482,24 @@ async function save(overwrite = false) {
   display: flex;
   align-items: center;
   margin-top: 12px;
+}
+
+.paste {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.paste-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.fill {
+  flex: 1;
 }
 
 .actions .hint {

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   checkAiRecognize: vi.fn(),
   checkAiSave: vi.fn(),
   checkAiTest: vi.fn(),
+  checkAiImportText: vi.fn(),
   confirmAction: vi.fn(),
   toastOk: vi.fn(),
   toastError: vi.fn()
@@ -25,7 +26,8 @@ vi.mock('../src/api/checksAi', () => ({
   checkAiConfig: mocks.checkAiConfig,
   checkAiRecognize: mocks.checkAiRecognize,
   checkAiSave: mocks.checkAiSave,
-  checkAiTest: mocks.checkAiTest
+  checkAiTest: mocks.checkAiTest,
+  checkAiImportText: mocks.checkAiImportText
 }))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
@@ -100,6 +102,7 @@ function ready(overrides: Record<string, unknown> = {}) {
     temperature: 0,
     system_as_user: false,
     use_max_completion_tokens: false,
+    json_mode: true,
     ready: true,
     message: '',
     ...overrides
@@ -188,6 +191,25 @@ describe('AiCheckDialog', () => {
     expect(String(mocks.confirmAction.mock.calls[0][0])).toContain('_history')
     expect(mocks.checkAiSave).toHaveBeenCalledTimes(2)
     expect(mocks.checkAiSave.mock.calls[1][2]).toBe(true)
+  })
+
+  it('粘贴 JSON：解析后直接进预览，不走网络', async () => {
+    mocks.checkAiImportText.mockResolvedValue({ ...recognized, model: '粘贴的 JSON', images: 0 })
+    const wrapper = await open()
+
+    await button(wrapper, '粘贴 JSON').trigger('click')
+    const textarea = wrapper.find('textarea')
+    expect(textarea.exists()).toBe(true)
+    await textarea.setValue('```json\n{"columns":[],"rows":[]}\n```')
+    await button(wrapper, '解析这段 JSON').trigger('click')
+    await flushPromises()
+
+    expect(mocks.checkAiImportText).toHaveBeenCalledTimes(1)
+    expect(String(mocks.checkAiImportText.mock.calls[0][1])).toContain('columns')
+    expect(mocks.checkAiRecognize).not.toHaveBeenCalled()
+    // 同一个预览：表格照样出来，能接着改、接着保存
+    expect(wrapper.text()).toContain('9.64~10')
+    expect(button(wrapper, '覆盖保存').attributes('disabled')).toBeUndefined()
   })
 
   it('「测试连接」真发一次请求，并把结果提示出来', async () => {

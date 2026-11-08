@@ -15,6 +15,7 @@ import { Check, CircleClose, Delete, Refresh } from '@element-plus/icons-vue'
 
 import { checkVerify } from '../../api/checks'
 import { kbRead } from '../../api/kb'
+import KbMatchSelect from './KbMatchSelect.vue'
 import { toastError, toastOk } from '../../ui/feedback'
 
 /** 一个 CATPart 的参数（脚本原样返回的 + 我们的「已校对」标记）。 */
@@ -110,6 +111,21 @@ const parts = computed<KbPart[]>(() => {
   return []
 })
 
+/**
+ * 这个零件属于哪个编号（校核文件、匹配参数都按它对）。
+ *
+ * 从**文件名**来：`Q32005.CATPart` → `Q32005`；文件名不像编号时才退回 `零件编号` 参数。
+ */
+function codeOf(part: KbPart): string {
+  const fromFile = part.文件名.replace(/\.[^.]+$/, '').trim()
+  return fromFile || (part.参数?.['零件编号'] ?? '').trim()
+}
+
+/** 这个零件能拿来当匹配参数的参数名（空 = 没有参数，不画「匹配」下拉）。 */
+function paramNames(part: KbPart): string[] {
+  return Object.keys(part.参数 ?? {})
+}
+
 /** 参数排成竖行；`零件编号` 提到最前（它是身份）。 */
 function paramRows(part: KbPart): [string, string][] {
   const rows = Object.entries(part.参数 ?? {}).map(
@@ -128,10 +144,7 @@ function paramRows(part: KbPart): [string, string][] {
  * 结果是「显示用」的，不写进条目：校核文件改了、CATIA 数据改了，重新进来就应该重算。
  */
 async function runCheck(part: KbPart) {
-  // 品种代号从**文件名**来：去掉扩展名（`Q32005.CATPart` → `Q32005`），
-  // 再交给后端用标准件解析器取品种（Q32005 → Q320）；文件名不像编号时才退回 零件编号 参数
-  const fromFile = part.文件名.replace(/\.[^.]+$/, '').trim()
-  const code = fromFile || (part.参数?.['零件编号'] ?? '').trim()
+  const code = codeOf(part)
   if (!code || checking.value[part.文件名]) return
   checking.value[part.文件名] = true
   try {
@@ -148,7 +161,7 @@ async function runCheck(part: KbPart) {
     const 说明 = result.found
       ? result.row
         ? `校核 ${result.standard || '标准'} · 规格 ${result.row}`
-        : '校核表里找不到这个规格行'
+        : result.matchNote || '校核表里找不到这个规格行'
       : '没有这个品种的校核文件'
     // 写回块值 → 条目变脏 → 保存后长期留存
     emit('update:modelValue', {
@@ -316,6 +329,13 @@ async function readNow() {
           <span v-if="savedCheck[part.文件名]?.说明" class="check-line hint">
             {{ savedCheck[part.文件名]?.说明 }}
           </span>
+          <!-- 找不到规格行时，这里指定「用哪个参数去对」；按编号记住，换零件不用再点 -->
+          <KbMatchSelect
+            v-if="!readonly && paramNames(part).length > 0"
+            :code="codeOf(part)"
+            :params="part.参数 ?? {}"
+            @changed="() => runCheck(part)"
+          />
         </header>
         <div class="rows" :class="{ 'with-range': checkColumns }">
           <!-- 一行 = 参数 / 数值 / 范围 / 是否符合。范围直接写出来（不是只在悬停里），
@@ -374,6 +394,7 @@ async function readNow() {
 .fill {
   flex: 1;
 }
+
 
 .parts {
   display: flex;
@@ -444,6 +465,7 @@ async function readNow() {
 .head-row .fill {
   flex: 1;
 }
+
 
 .head-row :deep(.el-button) {
   padding: 0 2px;

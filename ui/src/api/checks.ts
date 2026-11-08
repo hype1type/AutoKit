@@ -39,6 +39,10 @@ export interface CheckResult {
   verified: ParamVerdict[]
   /** 校核表里没有的参数名 */
   skipped: string[]
+  /** 这次用哪个参数去对规格行（空 = 没有可比的值） */
+  matchParam: string
+  /** 匹配说明：`按参数 D = 6 匹配第 2 行` / `按参数 D = 7 没找到规格行；表里有的规格：…` */
+  matchNote: string
 }
 
 export const checkList = () => call<CheckRow[]>('check_list')
@@ -48,6 +52,17 @@ export const checkImport = (code: string, path: string) =>
   call<CheckRow>('check_import', { code, path })
 
 export const checkDelete = (file: string) => call<void>('check_delete', { file })
+
+/**
+ * 这个编号指定了哪个参数去对规格行（没指定返回空串）。
+ *
+ * **按编号**存，不是按零件：同一个编号下的零件属性名一致，换编号才需要重新指定。
+ */
+export const checkMatchParam = (code: string) => call<string>('check_match_param', { code })
+
+/** 指定（`param` 传空串 = 取消指定，回到按 D / d / da 猜）。 */
+export const checkSetMatchParam = (code: string, param: string) =>
+  call<string>('check_set_match_param', { code, param })
 
 /** 拿一组参数去校核（参数名 → 实际值）。 */
 export const checkVerify = (code: string, params: Record<string, string>) =>

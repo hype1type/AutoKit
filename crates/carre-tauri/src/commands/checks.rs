@@ -21,6 +21,8 @@ use serde_json::Value;
 /// 校核文件的模型在 core 里（AI 识别与手工导入共用同一份结构）。
 pub use carre_core::check::{AiTrace, CheckColumn, CheckFile, CheckMeta};
 
+use carre_core::check::verdict::{describe, number_of, verdict_of};
+
 /// 单参数的校核结论。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +51,10 @@ pub struct CheckResult {
     pub verified: Vec<ParamVerdict>,
     /// 没参与校核的参数名（校核表里没有这一项）
     pub skipped: Vec<String>,
+    /// 这次用哪个参数去对规格行（空 = 没有可比的值）
+    pub match_param: String,
+    /// 匹配说明：`按参数 D = 6 匹配` / `按参数 D = 7 没找到规格行；表里有的规格：…`
+    pub match_note: String,
 }
 
 /// `carre/data/checks/`
@@ -365,112 +371,6 @@ pub fn check_delete(file: String) -> Result<(), String> {
     std::fs::rename(&path, &target).map_err(|e| format!("挪进回收目录失败：{e}"))
 }
 
-/// 从 `"5mm"` / `"5.3"` / `"ST2.9"` 里抠出数值。
-fn number_of(text: &str) -> Option<f64> {
-    let mut buf = String::new();
-    let mut started = false;
-    for ch in text.chars() {
-        if ch.is_ascii_digit() || ch == '.' || ch == '-' {
-            buf.push(ch);
-            started = true;
-        } else if started {
-            break;
-        }
-    }
-    buf.parse::<f64>().ok()
-}
-
-fn fmt(value: f64) -> String {
-    let text = format!("{value:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// 一行里某一列的值说明（`8~10` / `≤3.5` / `5.3~5.6` / `10`）。
-fn describe(value: &Value) -> String {
-    if let Some(text) = value.as_str() {
-        return text.to_string();
-    }
-    if let Some(object) = value.as_object() {
-        let min = object.get("min").and_then(Value::as_f64);
-        let max = object.get("max").and_then(Value::as_f64);
-        let single = object.get("value").and_then(Value::as_f64);
-        let text = object.get("text").and_then(Value::as_str);
-        match (min, max, single, text) {
-            (Some(min), Some(max), _, _) => format!("{}~{}", fmt(min), fmt(max)),
-            (Some(min), None, _, _) => format!("≥{}", fmt(min)),
-            (None, Some(max), _, _) => format!("≤{}", fmt(max)),
-            (_, _, Some(value), _) => fmt(value),
-            (_, _, _, Some(text)) => text.to_string(),
-            _ => "—".to_string(),
-        }
-    } else if let Some(value) = value.as_f64() {
-        fmt(value)
-    } else {
-        "—".to_string()
-    }
-}
-
-/// 按校核表判一个参数：`ok` / `bad` / `unknown`（表里没有这一项）。
-fn verdict_of(column: &CheckColumn, cell: Option<&Value>, actual: Option<f64>, raw: &str) -> String {
-    let Some(cell) = cell else {
-        return "unknown".to_string();
-    };
-    match column.kind.as_str() {
-        "key" => "unknown".to_string(),
-        "text" => {
-            let expected = describe(cell);
-            if expected == raw.trim() {
-                "ok".to_string()
-            } else {
-                "bad".to_string()
-            }
-        }
-        "value" => {
-            let expected = cell
-                .as_object()
-                .and_then(|object| object.get("value"))
-                .and_then(Value::as_f64)
-                .or_else(|| cell.as_f64());
-            match (expected, actual) {
-                (Some(expected), Some(actual)) => {
-                    if (expected - actual).abs() <= 0.011 {
-                        "ok".to_string()
-                    } else {
-                        "bad".to_string()
-                    }
-                }
-                _ => "unknown".to_string(),
-            }
-        }
-        "range" => {
-            let object = cell.as_object();
-            let min = object.and_then(|object| object.get("min")).and_then(Value::as_f64);
-            let max = object.and_then(|object| object.get("max")).and_then(Value::as_f64);
-            let single = object
-                .and_then(|object| object.get("value"))
-                .and_then(Value::as_f64);
-            // 上下限按「容差 0.011」判：标准件表里的值是理论区间，实测值常有 0.01 级误差
-            let Some(actual) = actual.or(single).or(None) else {
-                // 值不是数值（比如材料）就没法比大小
-                return "unknown".to_string();
-            };
-            let ok_min = min.map(|min| actual >= min - 0.011).unwrap_or(true);
-            let ok_max = max.map(|max| actual <= max + 0.011).unwrap_or(true);
-            if let Some(single) = single {
-                if (single - actual).abs() > 0.011 {
-                    return "bad".to_string();
-                }
-            }
-            if ok_min && ok_max {
-                "ok".to_string()
-            } else {
-                "bad".to_string()
-            }
-        }
-        _ => "unknown".to_string(),
-    }
-}
-
 /// 命令：拿一组参数去校核（参数名 → 实际值字符串）。
 #[tauri::command]
 pub fn check_verify(
@@ -495,6 +395,8 @@ pub fn verify(
             part_name: String::new(),
             verified: Vec::new(),
             skipped: params.keys().cloned().collect(),
+            match_param: String::new(),
+            match_note: String::new(),
         };
     };
 
@@ -504,23 +406,28 @@ pub fn verify(
         .find(|column| column.kind == "key")
         .cloned()
         .unwrap_or_default();
-    // 实测值里挑一个当「规格」：D > d > da，比对主键列
-    let actual_key = ["D", "d", "da"]
-        .iter()
-        .find_map(|name| params.get(*name).cloned());
-    let matched = actual_key.as_deref().and_then(|text| {
-        let actual = number_of(text)?;
-        file.rows.iter().find(|row| {
-            row.get(&key_column.key)
-                .and_then(|cell| match cell {
-                    Value::String(text) => number_of(text),
-                    Value::Number(number) => number.as_f64(),
-                    _ => None,
-                })
-                .map(|value| (value - actual).abs() <= 0.011)
-                .unwrap_or(false)
-        })
-    });
+    // 「用哪个参数找规格行」按**编号**记（见 `checks_match`）；没指定就按 D/d/da 猜
+    let designated = crate::commands::checks_match::designated(code);
+    let outcome = file.match_row(&params, &designated);
+    let matched = outcome.index.map(|index| &file.rows[index]);
+    let match_note = match outcome.index {
+        Some(index) if !outcome.param.is_empty() => {
+            let head = if outcome.designated { "按指定参数" } else { "按参数" };
+            let base = format!(
+                "{head} {} = {} 匹配第 {} 行",
+                outcome.param,
+                outcome.value,
+                index + 1
+            );
+            if outcome.note.is_empty() {
+                base
+            } else {
+                // 「指定的参数没用上」这类提醒不能因为匹配成功就吞掉
+                format!("{base}；{}", outcome.note)
+            }
+        }
+        _ => outcome.note.clone(),
+    };
 
     let mut verified = Vec::new();
     let mut skipped = Vec::new();
@@ -582,6 +489,8 @@ pub fn verify(
         part_name: file.meta.part_name.clone(),
         verified,
         skipped,
+        match_param: outcome.param,
+        match_note,
     }
 }
 
@@ -605,43 +514,6 @@ mod tests {
           ]
         }"#;
         serde_json::from_str(text).unwrap()
-    }
-
-    fn column(file: &CheckFile, key: &str) -> CheckColumn {
-        file.columns.iter().find(|c| c.key == key).cloned().unwrap()
-    }
-
-    #[test]
-    fn extracts_numbers_from_parameter_strings() {
-        assert_eq!(number_of("5mm"), Some(5.0));
-        assert_eq!(number_of("11.8mm"), Some(11.8));
-        assert_eq!(number_of("ST2.9"), Some(2.9));
-        assert_eq!(number_of("钢"), None);
-    }
-
-    #[test]
-    fn value_kind_respects_tolerance() {
-        let file = sample();
-        let cell = serde_json::json!({"value": 6.0});
-        assert_eq!(verdict_of(&column(&file, "D"), Some(&cell), Some(6.0), "6mm"), "ok");
-        assert_eq!(verdict_of(&column(&file, "D"), Some(&cell), Some(6.4), "6.4mm"), "bad");
-    }
-
-    #[test]
-    fn range_kind_checks_both_bounds() {
-        let file = sample();
-        let cell = serde_json::json!({"min": 9.64, "max": 10.0});
-        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(9.8), "9.8"), "ok");
-        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(9.0), "9.0"), "bad");
-        assert_eq!(verdict_of(&column(&file, "s"), Some(&cell), Some(10.5), "10.5"), "bad");
-    }
-
-    #[test]
-    fn text_kind_compares_strings() {
-        let file = sample();
-        let cell = serde_json::json!({"text": "钢"});
-        assert_eq!(verdict_of(&column(&file, "材料"), Some(&cell), None, "钢"), "ok");
-        assert_eq!(verdict_of(&column(&file, "材料"), Some(&cell), None, "铜"), "bad");
     }
 
     #[test]
@@ -690,6 +562,40 @@ mod tests {
         // 收尾：把这条用例造出来的东西清掉，别影响别的用例数文件
         let _ = std::fs::remove_file(file_for(&state, code));
         let _ = std::fs::remove_dir_all(&history);
+    }
+
+    #[test]
+    fn designated_match_param_decides_which_row_is_used() {
+        let state = crate::test_support::state();
+        let code = "Q77801";
+        let _ = std::fs::remove_file(file_for(&state, code));
+        save_check_file(&state, code, sample(), true).unwrap();
+
+        let mut params = BTreeMap::new();
+        params.insert("D".to_string(), "6".to_string());
+        params.insert("规格".to_string(), "8".to_string());
+
+        // 没指定：按 D 猜 → 第 1 行（d=6）
+        let guessed = verify(&state, code, params.clone());
+        assert_eq!(guessed.row, "6");
+        assert_eq!(guessed.match_param, "D");
+        assert!(guessed.match_note.contains("D"), "{}", guessed.match_note);
+
+        // 指定「规格」→ 第 2 行（d=8），说明里要写明用的哪个参数
+        crate::commands::checks_match::set_designated(code, "规格").unwrap();
+        let pinned = verify(&state, code, params);
+        assert_eq!(pinned.row, "8");
+        assert_eq!(pinned.match_param, "规格");
+        assert!(pinned.match_note.contains("规格"), "{}", pinned.match_note);
+
+        // 指定了一个没读回来的参数：退回猜，但说明里要说清楚
+        crate::commands::checks_match::set_designated(code, "不存在的").unwrap();
+        let fallback = verify(&state, code, BTreeMap::from([("D".to_string(), "6".to_string())]));
+        assert_eq!(fallback.row, "6");
+        assert!(fallback.match_note.contains("指定的匹配参数"), "{}", fallback.match_note);
+
+        let _ = crate::commands::checks_match::set_designated(code, "");
+        let _ = std::fs::remove_file(file_for(&state, code));
     }
 
     #[test]

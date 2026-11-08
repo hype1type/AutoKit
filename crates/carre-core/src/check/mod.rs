@@ -12,6 +12,16 @@
 //!    `min > max` 纠正。命令层与测试都走这一份，不许各写一套。
 //!
 //! 读写文件、算组键、落盘都不在这里（那些需要 `paths` 与 `AppState`，属于命令层）。
+//!
+//! 子模块：
+//! * [`matching`]：**拿参数找规格行**（指定 / 猜 / 数值与文本两种口径）——
+//!   放在子模块里是因为它和「解析模型输出」是两件事，而且以后只会更长。
+
+mod matching;
+
+pub mod verdict;
+
+pub use matching::{MatchOutcome, MATCH_GUESS};
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -190,6 +190,32 @@ pub async fn check_ai_recognize(
     })
 }
 
+/// 命令：把**粘贴进来的 JSON** 变成同一份草稿（不联网）。
+///
+/// 为什么要有这条：网页端 AI 一次就能给对，比在程序里等两分钟省事得多，
+/// 而用户手上已经有那份 JSON 了 —— 与其让他在外部工具里转成文件再「导入」，
+/// 不如直接贴进来走同一条预览 → 改格 → 保存的路。
+///
+/// 解析口径与模型输出完全一致（`parse_model_output`，剥围栏 / 尾逗号 / 前后废话），
+/// 所以这里**不写第二套规则**。
+#[tauri::command]
+pub fn check_ai_import_text(
+    code: String,
+    text: String,
+) -> Result<AiRecognizeResult, String> {
+    let parsed = carre_core::check::parse_model_output(&text)?;
+    crate::log_info!("粘贴 JSON 作为校核草稿：{code}（{} 行）", parsed.file.rows.len());
+    Ok(AiRecognizeResult {
+        file: parsed.file,
+        warnings: parsed.warnings,
+        model: "粘贴的 JSON".to_string(),
+        images: 0,
+        width: 0,
+        height: 0,
+        elapsed_ms: 0,
+    })
+}
+
 /// 命令：把用户确认过的草稿落盘（口径与 `check_import` 完全一致）。
 #[tauri::command]
 pub fn check_ai_save(
