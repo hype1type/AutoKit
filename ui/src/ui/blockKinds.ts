@@ -37,6 +37,12 @@ export interface BlockFieldContext {
   listOf: (key: string) => string[]
   /** 取块的原值（对象型块，如知识工程）。 */
   blockOf: (key: string) => unknown
+  /**
+   * 同一条目里所有「标准件」块的值（`型号` 或 `型号<Tab>名称`）。
+   *
+   * 知识工程块拿它做交叉校验：两块是同一件东西的两份录入，对不上就是有人只改了一边。
+   */
+  standardPartLines: string[]
   /** 块键 → 显示名。 */
   labelOf: (key: string) => string
   /** 写回一段文字。 */
@@ -139,6 +145,7 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
     props: (block, ctx) => ({
       modelValue: ctx.blockOf(block.键),
       readonly: ctx.readonly || undefined,
+      standardParts: ctx.standardPartLines,
       'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
     })
   },

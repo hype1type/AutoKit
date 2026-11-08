@@ -10,50 +10,36 @@
   读取按钮在块里（不是「更多」菜单），读到的参数写回**当前条目**，不新建条目。
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, CircleClose, Delete, Refresh } from '@element-plus/icons-vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Delete, Refresh } from '@element-plus/icons-vue'
 
 import { checkVerify } from '../../api/checks'
+import { errorText } from '../../api/ipc'
 import { kbRead } from '../../api/kb'
+import { partInfos, type PartAssist } from '../../api/parts'
 import KbMatchSelect from './KbMatchSelect.vue'
+import KbParamTable from './KbParamTable.vue'
 import KbProductButton from './KbProductButton.vue'
 import { toastError, toastOk } from '../../ui/feedback'
-
-/** 一个 CATPart 的参数（脚本原样返回的 + 我们的「已校对」标记）。 */
-interface KbPart {
-  文件名: string
-  路径?: string
-  参数: Record<string, string>
-  已校对?: boolean
-}
-
-/** 块的值：读取时间 + 零件数组。 */
-interface KbValue {
-  读取时间?: string
-  零件?: KbPart[]
-  /**
-   * 校核结果（**存进条目**，不是只放内存）：文件名 → 上一次校核的结论。
-   * 这样重新打开条目还能看到上次的绿勾/红叹号，不用每次重跑。
-   */
-  校核?: Record<string, KbCheckRecord>
-  /** 第一版的老数据（一条条目一个零件）在这里兼容。 */
-  文件名?: string
-  路径?: string
-  参数?: Record<string, string>
-}
-
-/** 一个零件上一次的校核结论（持久化在块值里）。 */
-interface KbCheckRecord {
-  时间?: string
-  说明?: string
-  /** 参数名 → 结论（status: ok / bad / unknown） */
-  参数?: Record<string, { label?: string; status: string; expected: string; actual: string }>
-}
+import {
+  modelOfLine,
+  orderParams,
+  partsMissingInStandard,
+  readTimeNote,
+  type KbPart,
+  type KbValue
+} from '../../ui/kb'
 
 const props = defineProps<{
   modelValue: unknown
   /** 只读（查看视图）：不给「读取」按钮，勾选框也不能点 */
   readonly?: boolean
+  /**
+   * 同一条目里「标准件」块的值（`型号` 或 `型号<Tab>名称`），用来做交叉校验。
+   *
+   * 不传就不校验：这两块本来就是两套数据，只在同一页都有的时候才有「对不上」这回事。
+   */
+  standardParts?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -66,29 +52,12 @@ const checkColumns = computed(() =>
   parts.value.some((part) => Boolean(savedCheck.value[part.文件名]?.说明))
 )
 
-/** 某个参数的标准范围（没有校核结论 / 表里没这一项就空串）。 */
-function rangeOf(part: KbPart, name: string): string {
-  return savedCheck.value[part.文件名]?.参数?.[name]?.expected ?? ''
-}
-
-/** 校核文件里这一项叫什么（`label`）：悬停时显示它，方便和 CATIA 参数名对照。 */
-function checkLabelOf(part: KbPart, name: string): string {
-  return savedCheck.value[part.文件名]?.参数?.[name]?.label ?? ''
-}
-
-/** 「范围」那一格的悬停说明：校核表里的参数名 + 标准值（两个都给，方便对照）。 */
-function rangeTitle(part: KbPart, name: string): string {
-  const expected = rangeOf(part, name)
-  if (!expected) return '校核表里没有这一项'
-  const label = checkLabelOf(part, name)
-  const head = label && label !== name ? `校核表参数：${label}\n（这里叫 ${name}）` : `校核表参数：${label || name}`
-  return `${head}`
-}
-
 /** 上一次校核的结论（从块值里读，持久化）。 */
 const savedCheck = computed(() => data.value.校核 ?? {})
 /** 正在算哪些零件（避免重复算）。 */
 const checking = ref<Record<string, boolean>>({})
+/** 校核失败的原因（文件名 → 一句话）。以前这里静默，界面看起来像「全部合格」。 */
+const checkError = ref<Record<string, string>>({})
 
 const data = computed<KbValue>(() => {
   const raw = props.modelValue
@@ -127,16 +96,94 @@ function paramNames(part: KbPart): string[] {
   return Object.keys(part.参数 ?? {})
 }
 
-/** 参数排成竖行；`零件编号` 提到最前（它是身份）。 */
-function paramRows(part: KbPart): [string, string][] {
-  const rows = Object.entries(part.参数 ?? {}).map(
-    ([key, value]) => [key, String(value ?? '')] as [string, string]
+// ---- 目录信息：标准件名称 + 与「标准件」块对账 ----
+
+/** 型号 → 目录里的那一条（名称 / 品种 / 标准）。读不到就是没有。 */
+const infos = ref<Record<string, PartAssist>>({})
+
+/** 名称行：目录里的产品名（目录里没这个编号就空着，不瞎猜）。 */
+function nameOf(part: KbPart): string {
+  return infos.value[codeOf(part)]?.name ?? ''
+}
+
+/** 型号 → 品种代号（`Q32005` → `Q320`）；查不到就退回原串。 */
+function varietyOf(model: string): string {
+  return infos.value[model]?.code || model
+}
+
+/** 标准件块里的型号（`型号<Tab>名称` 只取型号那一段）。 */
+const standardModels = computed(() =>
+  (props.standardParts ?? []).map(modelOfLine).filter((model) => model !== '')
+)
+
+/**
+ * 读目录信息：知识工程里的零件 + 标准件块里的型号，一次问完。
+ *
+ * 失败不弹窗：目录读不到时名称行空着、交叉校验不做，参数照样能看能校核 ——
+ * 这些是「锦上添花」的信息，不该挡住主流程。
+ */
+async function loadInfos() {
+  const models = [...new Set([...parts.value.map(codeOf), ...standardModels.value])]
+    .map((model) => model.trim())
+    .filter((model) => model !== '')
+  if (models.length === 0) {
+    infos.value = {}
+    return
+  }
+  try {
+    const list = await partInfos(models)
+    const next: Record<string, PartAssist> = {}
+    models.forEach((model, index) => {
+      const info = list[index]
+      if (info) next[model] = info
+    })
+    infos.value = next
+  } catch {
+    infos.value = {}
+  }
+}
+
+watch(
+  () => [...parts.value.map(codeOf), ...standardModels.value].join('|'),
+  () => void loadInfos(),
+  { immediate: true }
+)
+
+/**
+ * 和「标准件」块对不上的零件编号（**比品种，不比完整编号**）。
+ *
+ * 两块是同一件东西的两份录入，对不上就是有人只改了一边 —— 这种错人对不出来，
+ * 机器一眼就能挑出来。判定规则在 `ui/kb.ts`（`partsMissingInStandard`）。
+ */
+const unmatched = computed(() =>
+  partsMissingInStandard(
+    parts.value.map(codeOf).filter((code) => code !== ''),
+    standardModels.value,
+    varietyOf
   )
-  rows.sort((a, b) => {
-    const rank = (name: string) => (name === '零件编号' ? 0 : 1)
-    return rank(a[0]) - rank(b[0])
-  })
-  return rows
+)
+
+// ---- 读取时间：块里存的是快照，得让人知道多旧 ----
+
+const now = ref(new Date())
+const clock = window.setInterval(() => {
+  now.value = new Date()
+}, 60_000)
+onBeforeUnmount(() => window.clearInterval(clock))
+const readNote = computed(() => readTimeNote(data.value.读取时间, now.value))
+
+/**
+ * 参数排成竖行：`零件编号` → **校核表的列顺序** → 其余。
+ *
+ * 后端给的是字典序（`BTreeMap`），中文参数名排出来是乱的；校对时按图纸的列序看
+ * 才顺着眼走。规则本身在 `ui/kb.ts`（`orderParams`），那里有单测。
+ */
+function paramRows(part: KbPart): [string, string][] {
+  const values = new Map(
+    Object.entries(part.参数 ?? {}).map(([key, value]) => [key, String(value ?? '')])
+  )
+  const ordered = orderParams([...values.keys()], savedCheck.value[part.文件名]?.参数)
+  return ordered.map((name) => [name, values.get(name) ?? ''])
 }
 
 /**
@@ -150,6 +197,11 @@ async function runCheck(part: KbPart) {
   checking.value[part.文件名] = true
   try {
     const result = await checkVerify(code, part.参数 ?? {})
+    if (checkError.value[part.文件名]) {
+      const next = { ...checkError.value }
+      delete next[part.文件名]
+      checkError.value = next
+    }
     const params: Record<string, { label: string; status: string; expected: string; actual: string }> = {}
     for (const item of result.verified) {
       params[item.name] = {
@@ -176,8 +228,11 @@ async function runCheck(part: KbPart) {
         }
       }
     })
-  } catch {
-    // 校核失败不影响参数显示
+  } catch (err) {
+    // 以前这里是静默的：界面上「一个红叉都没有」，看着像全部合格 ——
+    // 实际可能是校核文件坏了 / 后端报错。现在说清楚，参数照常显示。
+    checkError.value = { ...checkError.value, [part.文件名]: errorText(err) }
+    toastError(err, '校核失败')
   } finally {
     checking.value[part.文件名] = false
   }
@@ -279,6 +334,15 @@ async function readNow() {
       <span v-else class="hint count-text">
         共 {{ parts.length }} 个零件 · 已校对 {{ doneCount }} 个
       </span>
+      <!-- 数据是快照：不写「什么时候读的」，隔天还在对也不知道对的是旧数据 -->
+      <span
+        v-if="readNote.text"
+        class="hint read-time"
+        :class="{ stale: readNote.stale }"
+        :title="readNote.stale ? '这份参数是超过一天前读的，CATIA 里可能已经改过了' : ''"
+      >
+        {{ readNote.text }}
+      </span>
       <span class="fill" />
       <el-button
         v-if="parts.length > 0"
@@ -300,6 +364,11 @@ async function readNow() {
       >
         {{ parts.length === 0 ? '读取知识工程' : '重读' }}
       </el-button>
+    </div>
+
+    <!-- 两块数据是同一件东西的两份录入：对不上就是有人只改了一边 -->
+    <div v-if="unmatched.length > 0" class="mismatch" :title="`标准件块里没有：${unmatched.join('、')}`">
+      与「标准件」块对不上：{{ unmatched.join('、') }}
     </div>
 
     <!-- 单块：竖着排；多块：每块竖排、整排横向滚动 -->
@@ -334,6 +403,10 @@ async function readNow() {
           <span v-if="savedCheck[part.文件名]?.说明" class="check-line hint">
             {{ savedCheck[part.文件名]?.说明 }}
           </span>
+          <!-- 校核没跑成时说清楚：不然「一个红叉都没有」会被当成全部合格 -->
+          <span v-if="checkError[part.文件名]" class="check-line error-line" :title="checkError[part.文件名]">
+            校核未完成：{{ checkError[part.文件名] }}
+          </span>
           <!-- 找不到规格行时，这里指定「用哪个参数去对」；按编号记住，换零件不用再点 -->
           <KbMatchSelect
             v-if="!readonly && paramNames(part).length > 0"
@@ -342,40 +415,13 @@ async function readNow() {
             @changed="() => runCheck(part)"
           />
         </header>
-        <div class="rows" :class="{ 'with-range': checkColumns }">
-          <!-- 一行 = 参数 / 数值 / 范围 / 是否符合。范围直接写出来（不是只在悬停里），
-               悬停提示照旧，方便一眼对照：da  5mm  5~5.75  ✓ -->
-          <div class="row">
-            <span class="head-cell key">参数</span>
-            <span class="head-cell val">数值</span>
-            <span v-if="checkColumns" class="head-cell range">范围</span>
-            <span v-if="checkColumns" class="head-cell mark">判定</span>
-          </div>
-          <div v-for="[name, value] in paramRows(part)" :key="name" class="row">
-            <span class="key">{{ name }}</span>
-            <span class="val mono" :title="value">{{ value === '' ? '—' : value }}</span>
-            <!-- 悬停显示「校核表里的参数名」，方便和 CATIA 参数名对照 -->
-            <span v-if="checkColumns" class="range mono" :title="rangeTitle(part, name)">
-              {{ rangeOf(part, name) || '—' }}
-            </span>
-            <!-- 符合标准打绿勾、不符合打红叉，一眼挑出来 -->
-            <el-icon
-              v-if="checkColumns && savedCheck[part.文件名]?.参数?.[name]?.status === 'ok'"
-              class="mark ok"
-              :title="`符合：${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}`"
-            >
-              <Check />
-            </el-icon>
-            <el-icon
-              v-else-if="checkColumns && savedCheck[part.文件名]?.参数?.[name]?.status === 'bad'"
-              class="mark bad"
-              :title="`不符合：标准 ${savedCheck[part.文件名]?.参数?.[name]?.expected ?? ''}，实际 ${value}`"
-            >
-              <CircleClose />
-            </el-icon>
-            <span v-else-if="checkColumns" class="mark" />
-          </div>
-        </div>
+        <KbParamTable
+          :rows="paramRows(part)"
+          :check="savedCheck[part.文件名]"
+          :columns="checkColumns"
+          :multi="parts.length > 1"
+          :name="nameOf(part)"
+        />
       </section>
     </div>
   </div>
@@ -437,20 +483,6 @@ async function readNow() {
   max-width: min(100%, 520px);
 }
 
-.parts:not(.multi) .rows {
-  /* 值 / 范围列也按内容宽（1fr 会把它撑开，勾叉跑到角落） */
-  grid-template-columns: max-content max-content max-content max-content;
-}
-
-.parts:not(.multi) .rows:not(.with-range) {
-  /* 只有 参数 + 数值 两个格子：列数必须跟着格子数走，否则网格会把下一行排歪 */
-  grid-template-columns: max-content max-content;
-}
-
-.parts:not(.multi) .row .val {
-  max-width: 320px;
-}
-
 /* 勾选框在最上面一行（右边还能放删除按钮），文件名单独一行 */
 .part-head {
   display: flex;
@@ -485,19 +517,32 @@ async function readNow() {
   min-width: 0;
 }
 
-.mark {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  font-size: 12px;
-}
-
-.mark.ok {
-  color: #2f9e6f;
-}
-
-.mark.bad {
+/* 校核没跑成：红字，别和「符合」混在一起 */
+.error-line {
   color: var(--danger, #d93b30);
+}
+
+/* 读取时间：一份参数是快照，超过一天标黄提醒 */
+.read-time {
+  flex: none;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.read-time.stale {
+  color: #b8860b;
+}
+
+/* 与「标准件」块对不上：整条提示，跨所有零件 */
+.mismatch {
+  font-size: 11px;
+  color: #b8860b;
+  border-left: 2px solid #b8860b;
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .part-head :deep(.el-checkbox) {
@@ -538,58 +583,4 @@ async function readNow() {
   min-width: 0;
 }
 
-/* 参数竖排：名字 / 值 / 范围 / 勾叉，逐行对下来最省劲 */
-.rows {
-  display: grid;
-  /* 参数 | 数值 | 范围 | 是否符合 */
-  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
-  gap: 1px 12px;
-  align-items: baseline;
-}
-
-/* 没校核过（没有范围 / 判定列）：一行只有 参数 + 数值 两个格子。
-   列数必须跟格子数一致 —— 空出来的那一列会把下一行的「参数」顶到第 3 列，
-   表现就是「读取后排版乱掉、一行变好几列」。 */
-.rows:not(.with-range) {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.row {
-  display: contents;
-}
-
-.row .key {
-  font-size: 11px;
-  color: var(--hint-text);
-  white-space: nowrap;
-}
-
-.row .val {
-  font-size: 12px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* 表头一行：参数 / 数值 / 范围（浅色小字，别抢数据） */
-.row .head-cell {
-  font-size: 10px;
-  color: var(--hint-text);
-  letter-spacing: 0.04em;
-  padding-bottom: 2px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-/* 范围：直接写出来，不用悬停（悬停提示保留，鼠标停上去还是能看到原文） */
-.row .range {
-  font-size: 11px;
-  color: var(--accent-deep, var(--accent));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 220px;
-}
 </style>

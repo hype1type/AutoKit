@@ -24,13 +24,27 @@ pub struct PartAssist {
 /// 这一行在目录里是谁：编号 / 名称 / 标准 / 页次 / 自动解析的公称直径。
 #[tauri::command]
 pub fn part_assist(state: tauri::State<'_, AppState>, model: String) -> PartAssist {
+    assist_of(&state.catalog(), &model)
+}
+
+/// 一批型号的目录信息（知识工程块一次要问好几个：名称行 + 与标准件块对账）。
+///
+/// 单独一条命令而不是让前端循环调 `part_assist`：一屏五六个零件就是五六个 IPC，
+/// 而且它们读的是同一个快照 —— 分几次读，中间有人改了目录还会对不上。
+#[tauri::command]
+pub fn part_infos(state: tauri::State<'_, AppState>, models: Vec<String>) -> Vec<PartAssist> {
     let catalog = state.catalog();
-    let code = carre_core::partcode::catalog_code_of(&catalog, &model);
+    models.iter().map(|model| assist_of(&catalog, model)).collect()
+}
+
+/// `part_assist` 的本体：型号 → 目录里那一条。
+pub fn assist_of(catalog: &carre_core::catalog::Catalog, model: &str) -> PartAssist {
+    let code = carre_core::partcode::catalog_code_of(catalog, model);
     let entry = catalog.get(&code);
     PartAssist {
         code: code.clone(),
         name: entry.map(|e| e.name.clone()).unwrap_or_default(),
-        auto_diameter: carre_core::partcode::auto_diameter(&catalog, &model),
+        auto_diameter: carre_core::partcode::auto_diameter(catalog, model),
         standard: entry.map(|e| e.standard.clone()).unwrap_or_default(),
         page: entry.map(|e| e.page).unwrap_or(0),
     }
@@ -168,6 +182,25 @@ mod tests {
     fn part_name_contains_the_diameter() {
         let name = thread_part_name("螺母".into(), "M5".into(), "0.8".into());
         assert!(name.contains("螺母"), "件名丢了：{name}");
+    }
+}
+
+#[cfg(test)]
+mod infos_tests {
+    use super::assist_of;
+
+    /// 知识工程块一次问好几个型号：顺序必须跟入参一致，否则前端按下标对不上，
+    /// 名称行会张冠李戴。
+    #[test]
+    fn batch_infos_keep_the_input_order() {
+        let state = crate::test_support::state();
+        let catalog = state.catalog();
+        let models = ["Q32005", "Q121B05"];
+        let infos: Vec<_> = models.iter().map(|model| assist_of(&catalog, model)).collect();
+
+        assert_eq!(infos[0].code, "Q320");
+        assert_eq!(infos[1].code, "Q121B", "带变更代号的品种不能被截短");
+        assert!(!infos[0].name.is_empty(), "名称行要靠它，目录里必须有");
     }
 }
 

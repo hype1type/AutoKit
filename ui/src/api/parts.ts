@@ -18,6 +18,14 @@ export interface PartAssist {
 
 export const partAssist = (model: string) => call<PartAssist>('part_assist', { model })
 
+/**
+ * 一批型号的目录信息（顺序与入参一致）。
+ *
+ * 知识工程块一次要问好几个：目录里的**标准件名称**、品种代号（和「标准件」块对账）。
+ * 一条命令问完，不是让前端循环调 `part_assist` —— 一屏五六个零件就是五六个 IPC。
+ */
+export const partInfos = (models: string[]) => call<PartAssist[]>('part_infos', { models })
+
 export interface PartLine {
   model: string
   name: string

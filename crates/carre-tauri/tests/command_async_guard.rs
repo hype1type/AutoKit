@@ -31,6 +31,11 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),
     ("commands/checks_ai.rs", "check_ai_recognize", "联网 + 图片编码，几十秒级"),
     ("commands/checks_ai.rs", "check_ai_test", "联网，等服务端回话"),
+    (
+        "commands/kb.rs",
+        "kb_read",
+        "起 Python 子进程 + 连 CATIA 的 COM，正常几秒、零件多时十几秒",
+    ),
 ];
 
 /// 出现这些调用就说明是重活（自动检查用）。

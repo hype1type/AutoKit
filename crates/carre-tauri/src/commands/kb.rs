@@ -98,9 +98,15 @@ pub fn kb_set_python(path: String) -> Result<String, String> {
 }
 
 /// 命令：读一次（手动点「读取」时调）。
+///
+/// **必须 `async` + `spawn_blocking`**：里面要起 Python 子进程、连 CATIA 的 COM，
+/// 正常几秒、零件多时十几秒。同步命令跑在主线程（AGENTS §2），这段时间窗口是钉住的
+/// ——「点了读取，界面卡住、连转圈都不动」就是这么来的。
 #[tauri::command]
-pub fn kb_read() -> Result<KbSnapshot, String> {
-    read()
+pub async fn kb_read() -> Result<KbSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(|e| format!("读取线程异常退出：{e}"))?
 }
 
 /// 一个 CATPart 读回来的参数。

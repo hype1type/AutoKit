@@ -116,6 +116,7 @@ function fieldContext(): BlockFieldContext {
     listOf,
     blockOf,
     labelOf,
+    standardPartLines: standardPartLines(),
     setText,
     setList: setImages,
     setBlock,
@@ -129,6 +130,20 @@ function fieldContext(): BlockFieldContext {
     reloadMacros: loadMacros,
     outputBlockKeys: outputBlockKeys.value
   }
+}
+
+/**
+ * 同一条目里所有「标准件」块的值，拼成一份。
+ *
+ * 模板里可能不止一块标准件（不同小标题下各一块），校验时要全都算上 ——
+ * 只看第一块的话，零件登记在第二块里就会误报「对不上」。
+ */
+function standardPartLines(): string[] {
+  const lines: string[] = []
+  for (const block of props.blocks) {
+    if (block.类型 === '标准件') lines.push(...listOf(block.键))
+  }
+  return lines
 }
 
 /** 这种块有没有专用控件：有就走注册表，没有走下面的通用分支。 */
