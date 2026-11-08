@@ -54,6 +54,14 @@ export async function imageBitmap(path: string): Promise<ImageBitmap> {
 export const slotImages = (code: string) => call<SlotBundle>('slot_images', { code })
 
 /**
+ * 按**零件编号**查它在标准件目录里挂的图（知识工程块「产品」按钮用）。
+ *
+ * 与 `slotImages` 的区别只在于先归一：`Q11000` 会落到品种代号 `Q110`，
+ * 图和校核文件都挂在那上面。归一规则在后端（与校核同一个 `key_of`）。
+ */
+export const partImages = (code: string) => call<SlotBundle>('part_images', { code })
+
+/**
  * 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的「打开文件夹」）。
  *
  * 返回真正打开的目录路径；这个编号还没有独立目录时后端会退到 `images/`。

@@ -16,6 +16,7 @@ import { Check, CircleClose, Delete, Refresh } from '@element-plus/icons-vue'
 import { checkVerify } from '../../api/checks'
 import { kbRead } from '../../api/kb'
 import KbMatchSelect from './KbMatchSelect.vue'
+import KbProductButton from './KbProductButton.vue'
 import { toastError, toastOk } from '../../ui/feedback'
 
 /** 一个 CATPart 的参数（脚本原样返回的 + 我们的「已校对」标记）。 */
@@ -325,7 +326,11 @@ async function readNow() {
               @click="removePart(part)"
             />
           </div>
-          <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
+          <div class="name-row">
+            <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
+            <!-- 名字旁边看这个编号挂的产品图：同一行的 text 按钮，不额外占高度 -->
+            <KbProductButton :code="codeOf(part)" />
+          </div>
           <span v-if="savedCheck[part.文件名]?.说明" class="check-line hint">
             {{ savedCheck[part.文件名]?.说明 }}
           </span>
@@ -508,6 +513,18 @@ async function readNow() {
 /* 已校对之后文件名变淡：一眼能看出哪块还没对 */
 .part-head .name.done {
   color: var(--hint-text);
+}
+
+/* 文件名 + 「产品」按钮同一行：按钮靠右贴着名字，名字负责省略 */
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name-row .name {
+  flex: 1;
 }
 
 /* 加粗文件名；超长省略 */

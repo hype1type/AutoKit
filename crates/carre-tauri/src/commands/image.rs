@@ -84,6 +84,23 @@ pub fn slot_images(state: State<'_, AppState>, code: String) -> SlotBundle {
     slots(&state, &code)
 }
 
+/// 知识工程块里「产品」按钮：按**零件编号**取它在标准件目录里挂的图。
+///
+/// 为什么要过一道 `key_of`：零件文件名是 `Q11000.CATPart` 这种完整型号，
+/// 而图挂在**品种代号**（`Q110`）的目录下（`data/specs/images/Q110/`），
+/// 直接拿完整型号去 `slots` 会一张都找不到 —— 那是「按钮点了没反应」的典型来源。
+/// `key_of` 正是校核文件用的同一个归一函数，两处口径一致才不会各找各的。
+#[tauri::command]
+pub fn part_images(state: State<'_, AppState>, code: String) -> SlotBundle {
+    part_images_of(&state, &code)
+}
+
+/// `part_images` 的本体（命令壳子只负责取 `State`，逻辑留着好测）。
+pub fn part_images_of(state: &AppState, code: &str) -> SlotBundle {
+    let key = crate::commands::checks::key_of(state, code);
+    slots(state, &key)
+}
+
 pub fn slots(state: &AppState, code: &str) -> SlotBundle {
     let code = carre_core::normalize_code(code);
     let catalog = state.catalog();
@@ -683,6 +700,20 @@ mod tests {
     fn rotation_must_be_a_quarter_turn_multiple() {
         let path = std::env::temp_dir().join("carre-rotation-test.png");
         assert!(set_rotation(path.display().to_string(), 45).is_err());
+    }
+
+    /// 「产品」按钮拿的是**零件编号**（`Q32005`），图却挂在品种（`Q320`）下：
+    /// 不归一就会返回一个空的三栏，用户看到的是「点了没反应」。
+    #[test]
+    fn part_images_normalizes_a_full_model_to_its_variety() {
+        let state = crate::test_support::state();
+        let bundle = part_images_of(&state, "Q32005");
+        assert_eq!(
+            bundle.code,
+            crate::commands::checks::key_of(&state, "Q32005"),
+            "必须走校核同一个归一函数"
+        );
+        assert_eq!(bundle.slots.len(), 3);
     }
 
     #[test]
