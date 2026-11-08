@@ -36,6 +36,9 @@ base64 = "0.22"
 zip = "8"
 # CATIA 宏回写的结果文件是 ANSI（GBK），要能正确解出中文键值
 encoding_rs = "0.8"
+# AI 识别（ai.rs）：阻塞式 HTTP 客户端，正好塞进 spawn_blocking，不用引 tokio/reqwest。
+# 走 native-tls（Windows 上是 schannel），比 rustls 少带约 1 MB。
+ureq = { version = "3", default-features = false, features = ["json", "native-tls"] }
 
 # CATIA 直连（catia.rs）：GetActiveObject + IDispatch 晚绑定，把 target 交给
 # .catvbs 宏在 CATIA 进程内搜索并居中。只认这几个模块，不引整个 Win32 绑定。

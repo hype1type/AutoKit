@@ -16,22 +16,25 @@
 ```
 carre/                     ← 运行期数据（不进版本库）
 ├── config/                 config.json（含 ui 段）、history.json、marks.json、
-│                           image_rotation.json、pdf_prefs.json、license.json …
+│                           image_rotation.json、pdf_prefs.json、license.json、
+│                           ai.json（AI 识别，**含密钥、不进整库备份**）
 ├── data/                   standard_parts.json、page_groups.json、
-│                           specs/（分片 + 图片）、pages/、templates/
+│                           specs/（分片 + 图片）、pages/、templates/、
+│                           checks/（校核文件 + _history/）
 ├── logs/                   app-YYYY-MM-DD.log（保留 7 天）、crash.log
 ├── assets/                 图标
 └── backups/                整库备份
 
 crates/
-├── carre-core/             ← 核心逻辑（14k 行，26 个模块，**迁移期间零改动**）
+├── carre-core/             ← 核心逻辑（约 1.6 万行，31 个模块，业务规则全在这里）
 └── carre-tauri/            ← Tauri 2 后端：薄 command 层 + 单实例 + 窗口几何
     ├── src/
     │   ├── main.rs         入口：老布局迁移 → panic 日志 → 运行日志 → run()
     │   ├── lib.rs          tauri::Builder + 插件 + 窗口事件
     │   ├── state.rs        AppState：配置 / 历史 / 标记 / 解析批次 / 目录与规格快照
     │   ├── commands/       每个文件对应 core 的一个领域（catalog / image / parser /
-    │   │                   pages / pdf / settings / maintenance / system）
+    │   │                   pages / pdf / settings / checks / checks_ai / maintenance / system）
+    │   ├── ai.rs           AI 识别：供应商配置 / 请求体 / 错误翻译（图片切片在同目录 ai/）
     │   ├── catalog_edits.rs 目录条目的编辑历史（新增能力，core 冻结所以放这一层）
     │   ├── stitch.rs       裁剪块上下拼接（从旧版 carre-app/crop.rs 移植，带测试）
     │   ├── clipboard.rs    Win32 CF_DIB 写图片（从 gpui 版移植）
@@ -119,11 +122,12 @@ cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
 
-前端单测在 `ui/tests/`（vitest + jsdom，36 个文件 419 条），测两类东西：**纯逻辑**
+前端单测在 `ui/tests/`（vitest + jsdom，47 个文件 542 条），测两类东西：**纯逻辑**
 （侧栏分组、草稿守卫、blob URL 回收、快捷键分发、搜索词解析、目录筛选与型号拼装、
 多选集合运算、右键菜单摆位、表格显示参数、图片坐标换算与画法、PDF 键盘与视口、
-设置页的数值与状态文案）和**拆分后组件的接线**（模板编辑器两个区块、数据页左栏与表格、
-目录页三块面板、图片区两栏与裁剪条、设置页五页分组 —— 只验 props / 事件，不测业务规则）。
+设置页的数值与状态文案、AI 校核的单元格往返与供应商配置）和**拆分后组件的接线**
+（模板编辑器两个区块、数据页左栏与表格、目录页三块面板、图片区两栏与裁剪条、
+设置页六页分组、AI 识别弹窗 —— 只验 props / 事件，不测业务规则）。
 其中两条是跨语言的护栏 —— 块类型名直接与
 `crates/carre-core/src/block.rs` 的 `BLOCK_KINDS` 比对，搜索语法与后端共用
 `testdata/query_cases.json`，改一侧漏了另一侧会当场变红。
@@ -415,12 +419,89 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 - **一份校核文件 = 一页（组）共用**：存 `carre/data/checks/<组键>.json`（`P243` 这种），
   同页的编号都能读到；页次为 0 / 不在目录里的编号退回按品种代号存。
   「资料进度 → 校核文件」也按**组**列（组 / 代表品种 / 零件名 / 编号数 / 有·缺），导入一次整页变「已有」。
+- **校核文件可以让 AI 从规格图里认出来**（不用手抄一张 JSON）：见下面
+  「[AI 识别规格图](#ai-识别规格图生成校核文件)」一节。
 
 目录详情里「标准件」与「技术条件 / 规格」两栏中间有一条**可拖拽的分割条**（双击回 50%），
 比例记在 `carre/data/ui_extra.json`（`ui_extra_get` / `ui_extra_set`）。
 
 脚本失败会翻成人话：连不上 CATIA（多半是权限级别不一致）、没装 pywin32/pycatia、
 没打开文档、文档里没有 CATPart。
+
+### AI 识别规格图生成校核文件
+
+标准件手册里的尺寸表是一张图，校核文件是一份 JSON。这一步就是让多模态模型看图、按
+固定格式吐出 `meta / columns / rows`，人看一眼、改两格、保存 —— 不用再手抄整张表。
+**走的是 OpenAI 兼容的 `chat/completions`**，不绑厂商：通义、DeepSeek、智谱、本地 vLLM
+都能接，只填地址 + 模型名 + key。
+
+**第一次用要先配**（设置 → **AI 识别**）：
+
+- 「添供应商」→ 填 `base_url`（到 `/v1` 为止，**不要**带 `/chat/completions`）、模型名、key；
+- 可以存多条（内网网关一条、公网一条），点「用这个」切换当前那条；
+- 「测试连接」会真发一次最小请求，地址错 / key 错 / 模型名错当场报出来，不用等到识别时才发现；
+- 同一页还有 `max_tokens` / 超时 / 单图像素上限 / 温度等参数，默认值够用，一般不用动。
+- 没配齐时，校核文件列表里的「AI 识别」按钮是灰的，鼠标悬停会说明缺什么。
+
+**用起来三步**：资料进度 → **校核文件** → 某行的「AI 识别」→ 选槽位 → 识别 → 预览 → 保存。
+
+- **图不用手选**：按这一行的编号去读 `specs` 的槽位图（标准件 / 技术条件 / 规格），
+  该槽位没挂图就置灰；编号也能在弹窗里改（同组另一个编号有图时换过去即可）。
+- **预览里能改**：双击一格就地编辑，回车 / 失焦提交；`5.3~5.6`、`≥5`、`≤6.9`、`69`
+  会被还原成 `{min,max}` / `{min}` / `{max}` / `{value}`，认不出的文字原样留成 `{text}`，
+  不会被悄悄丢掉。标准 / 名称 / 表名也能改。
+- **告警在顶上**：哪些格子没认出来、哪一行缺主键、空白比例是否偏高（超过 30% 会建议换图），
+  问题格在表里标黄。这时别急着保存，对着原图补两格比事后改 CATIA 参数便宜得多。
+
+**图片是按「总像素」切片送的，不是粗暴缩图**：图源宽约 1200、高 1300 起且有更长的表，
+缩了就看不清小字，所以
+
+- 宽度超过 1600 才缩（保留小字），高度不缩；
+- 宽×高 ≤ `max_px`（默认 160 万，常见 1200×1300 正好一张）就单张送；超了按高度切片，
+  相邻片重叠 120px，最多 6 片；
+- 切完仍超 6 片（极端长图）才整图等比缩小，并在告警里明确写「小字可能失真，建议手工拆图」；
+- 统一编码 JPEG q88（扫描件 PNG 动辄几 MB，转完 200～500 KB）。
+
+**模型输出不听话时的兜底**都在 `carre-core/src/check.rs` 的 `parse_model_output()` 里：
+剥 ```` ```json ```` 围栏、去 BOM、截掉前后解释、补尾逗号；列键带空格 / 数字开头会被规范化
+（**行里的键同步改**，否则整行都找不到主键）；`kind` 写中文或写错降级成 `text` 并告警；
+主键缺失 / 重复、`min > max` 直接报错；全 `null` 的行丢弃。解析失败会把错误文本回灌给模型
+重输一次。prompt 在 `carre-core/src/check_prompt.md`，带 `CHECK_PROMPT_VERSION` 并记进
+`meta.notes` —— 以后能回答「这份表是哪版 prompt 出的」。**换模型先跑一遍 core 的用例**，
+输出格式一变就会在那里红。
+
+**落盘与既有导入完全同一口径**：`carre/data/checks/<组键>.json`（一组共用一份），
+覆盖前把旧文件复制到 `checks/_history/<组键>-<时间戳>.json`，只留最近 5 份；
+已有的文件会先弹一次确认再覆盖；删除走回收站（不是直接 `remove_file`）。
+
+数据边界与成本：**选中的图会发往设置里填的那个地址**（内网网关则不出网），
+`ai.json` 含密钥、**不进整库备份**，日志与界面里 key 只显示后 3 位。
+300 组全量回填约 150 万 token、几元到十几元，所以没有做自动批量 —— 先人工跑几十组看准确率。
+
+嫌界面麻烦也可以直接手写 `carre/config/ai.json`（`providers[]` + `active`，
+其余字段留空走默认）：
+
+```json
+{
+  "active": "p1",
+  "providers": [
+    {
+      "id": "p1",
+      "name": "内网网关",
+      "base_url": "https://ai.example.com/v1",
+      "model": "qwen-vl-max",
+      "api_key": "sk-…",
+      "note": ""
+    }
+  ]
+}
+```
+
+代码位置：`crates/carre-tauri/src/ai.rs`（配置 / 请求体 / 错误翻译）、
+`src/ai/tiles.rs`（切片）、`src/commands/checks_ai.rs`（5 条命令）、
+`carre-core/src/check.rs`（类型 + 解析）、`ui/src/components/checks/AiCheckDialog.vue`、
+`ui/src/components/settings/AiPane.vue`。设计与取舍见 [`docs/ai-checks.md`](docs/ai-checks.md)。
+
 
 ### CATIA 宏（定位并居中）
 

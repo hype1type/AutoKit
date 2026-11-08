@@ -41,6 +41,12 @@ const SKIP_DIRS: [&str; 2] = [".trash", "backups"];
 /// 复制时跳过的文件后缀：写到一半的临时文件没有备份价值。
 const SKIP_SUFFIX: [&str; 2] = [".tmp", ".importing"];
 
+/// 复制时跳过的**具体文件名**（哪怕在 `config/` 里）。
+///
+/// `ai.json` 存的是多模态接口的 api_key：备份目录经常被整个拷给别人（换机器、
+/// 发给同事看数据），密钥不该跟着走。还原时它也不会被覆盖 —— 因为备份里根本没有它。
+const SKIP_FILES: [&str; 1] = ["ai.json"];
+
 /// 一次备份的结果。
 #[derive(Debug, Clone)]
 pub struct BackupInfo {
@@ -202,6 +208,10 @@ fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats) -> io::Result<()> {
             if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s)) {
                 continue;
             }
+            // 密钥文件不进备份（`config/ai.json`）
+            if SKIP_FILES.iter().any(|s| *s == name_str) {
+                continue;
+            }
             let from = entry.path();
             let to = dst.join(&name);
             fs::copy(&from, &to)?;
@@ -283,6 +293,27 @@ mod tests {
 
         // 备份目录不能落进 data 里（否则下次备份会把自己包进去）
         assert!(info.dir.starts_with(backup_root(&tmp)));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn backup_skips_ai_key_file() {
+        let tmp = std::env::temp_dir().join(format!("carre-ai-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+        let ai = tmp.join("carre/config/ai.json");
+        fs::write(&ai, r#"{"api_key":"sk-secret"}"#).unwrap();
+
+        let info = make(&tmp, "库").unwrap();
+        assert!(info.dir.join("config/marks.json").is_file(), "其余配置照备");
+        assert!(
+            !info.dir.join("config/ai.json").exists(),
+            "ai.json 里有 api_key，不该跟着备份走"
+        );
+
+        // 还原是「合并覆盖」，不应删掉本机的密钥文件
+        restore(&info.dir, &tmp).unwrap();
+        assert!(ai.is_file(), "还原不该删掉本机的 ai.json");
         let _ = fs::remove_dir_all(&tmp);
     }
 

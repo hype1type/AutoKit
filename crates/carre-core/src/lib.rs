@@ -19,6 +19,7 @@ pub mod audit;
 pub mod backup;
 pub mod block;
 pub mod catalog;
+pub mod check;
 pub mod constants;
 pub mod enhance;
 pub mod export;
@@ -47,6 +48,7 @@ pub mod trash;
 
 pub use block::{BlockDef, BlockKind, BlockWidth};
 pub use catalog::{get_catalog, Catalog, CatalogEntry};
+pub use check::{CheckColumn, CheckFile, CheckMeta};
 pub use page::{now_text, Entry, Orphan, Page, PageMeta};
 pub use parser::{normalize_code, parse_code, ParseResult};
 pub use report::{

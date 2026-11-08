@@ -1,6 +1,7 @@
 //! 校核文件：按「品种」保存的一张标准尺寸表（JSON），用来校核知识工程读回来的参数。
 //!
-//! 文件格式来自多模态 AI 识别标准件表格的 prompt（`prompt.md`）：
+//! 文件格式与解析规则在 `carre_core::check`（模型、`parse_model_output`、prompt 都在那边），
+//! 这一层只做「读文件 → 算组键 → 落盘 → 回读」。
 //!
 //! ```json
 //! { "meta": { "standard", "part_name", "table_title", "default_unit", "notes" },
@@ -14,52 +15,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
-/// 一张校核表。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct CheckFile {
-    #[serde(default)]
-    pub meta: CheckMeta,
-    #[serde(default)]
-    pub columns: Vec<CheckColumn>,
-    #[serde(default)]
-    pub rows: Vec<BTreeMap<String, Value>>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct CheckMeta {
-    #[serde(default)]
-    pub standard: String,
-    #[serde(default)]
-    pub part_name: String,
-    #[serde(default)]
-    pub table_title: String,
-    #[serde(default)]
-    pub default_unit: String,
-    #[serde(default)]
-    pub notes: String,
-    /// 我们加的：这份表属于哪个品种（`Q320` 这种）。
-    #[serde(default, rename = "品种代号")]
-    pub variety: String,
-    /// 我们加的：属于哪个组（同一组共用一份）。
-    #[serde(default, rename = "组")]
-    pub group: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct CheckColumn {
-    #[serde(default)]
-    pub key: String,
-    #[serde(default)]
-    pub label: String,
-    /// `key` / `value` / `range` / `text`
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub unit: String,
-}
+/// 校核文件的模型在 core 里（AI 识别与手工导入共用同一份结构）。
+pub use carre_core::check::{AiTrace, CheckColumn, CheckFile, CheckMeta};
 
 /// 单参数的校核结论。
 #[derive(Debug, Clone, Serialize)]
@@ -152,8 +112,13 @@ pub fn key_of(state: &crate::state::AppState, code: &str) -> String {
     variety
 }
 
+/// 校核文件的落点：**一律按 `key_of`**（和 `check_import` / AI 保存同一个口径）。
+///
+/// 以前这里用 `group_of`，而 `check_import` 用 `key_of` 拼文件名 —— 两者不等时
+/// （完整规格号查不到组、`group_key` 给 `P0`），`find_for` 生成的候选路径永远不存在，
+/// 于是「明明导入了却说没有」。口径统一到 `key_of`，顺带把这条隐患钉掉。
 fn file_for(state: &crate::state::AppState, code: &str) -> PathBuf {
-    checks_dir().join(format!("{}.json", safe_name(&group_of(state, code))))
+    checks_dir().join(format!("{}.json", safe_name(&key_of(state, code))))
 }
 
 /// 读一份校核文件（解析失败就返回错误文本，界面上直接显示）。
@@ -163,7 +128,7 @@ fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
     let text = text.trim_start_matches('\u{feff}');
     serde_json::from_str(text).map_err(|e| {
         format!(
-            "{} 不是合法的校核 JSON：{e}\n（格式见 prompt.md：meta / columns / rows）",
+            "{} 不是合法的校核 JSON：{e}\n（格式见 carre-core/src/check_prompt.md：meta / columns / rows）",
             path.display()
         )
     })
@@ -257,20 +222,14 @@ pub fn check_list() -> Vec<CheckRow> {
     out
 }
 
-/// 命令：导入一份校核文件（按这个编号的**组**存，整组共用）。
-///
-/// 会先校验 JSON 结构（`columns` 里至少要有一个 `kind: key`），再补上 `品种代号` / `组`。
-#[tauri::command]
-pub fn check_import(
-    state: tauri::State<'_, crate::state::AppState>,
-    code: String,
-    path: String,
-) -> Result<CheckRow, String> {
-    let from = PathBuf::from(&path);
-    if !from.is_file() {
-        return Err(format!("文件不存在：{path}"));
-    }
-    let mut file = read_file(&from)?;
+/// 覆盖已有校核文件时，前端要在报错前缀里看到这个标记，才会弹「确认覆盖」。
+pub const OVERWRITE_FLAG: &str = "NEED_OVERWRITE";
+
+/// 覆盖前留几份旧文件（`checks/_history/`）。
+const KEEP_HISTORY: usize = 5;
+
+/// 校验一份校核表能不能用（导入与 AI 保存共用同一套）。
+fn validate_check(file: &CheckFile) -> Result<(), String> {
     if file.columns.is_empty() {
         return Err("这份 JSON 里没有 columns（列定义），不能当校核表用".to_string());
     }
@@ -280,16 +239,12 @@ pub fn check_import(
     if file.rows.is_empty() {
         return Err("这份 JSON 里没有 rows（数据行），不能当校核表用".to_string());
     }
-    file.meta.variety = variety_of(&code);
-    // 组键按 `key_of` 算（和落盘文件名一致）：同一页共用一份，元数据也写这一页的键
-    file.meta.group = key_of(&state, &code);
-    // 按**组键**落盘：同一页的编号共用一份校核表（和「同页共用一套图」一个思路）
-    let target = checks_dir().join(format!("{}.json", safe_name(&file.meta.group)));
-    std::fs::create_dir_all(checks_dir()).map_err(|e| format!("建目录失败：{e}"))?;
-    let text = serde_json::to_string_pretty(&file).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(&target, text).map_err(|e| format!("写入失败：{e}"))?;
-    Ok(CheckRow {
-        file: target
+    Ok(())
+}
+
+fn row_of(path: &PathBuf, file: &CheckFile) -> CheckRow {
+    CheckRow {
+        file: path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("")
@@ -302,17 +257,112 @@ pub fn check_import(
         rows: file.rows.len(),
         ok: true,
         error: String::new(),
-    })
+    }
+}
+
+/// 落盘一份校核表：**校验 → 补 meta → 留历史 → 原子写**。
+///
+/// `check_import` 和 AI 识别保存都只做「取参 → 调它」，规则只写一遍。
+/// `overwrite == false` 且目标已存在时返回带 [`OVERWRITE_FLAG`] 的错误。
+pub fn save_check_file(
+    state: &crate::state::AppState,
+    code: &str,
+    mut file: CheckFile,
+    overwrite: bool,
+) -> Result<CheckRow, String> {
+    validate_check(&file)?;
+    file.meta.variety = variety_of(code);
+    // 组键按 `key_of` 算（和落盘文件名一致）：同一页共用一份，元数据也写这一页的键
+    file.meta.group = key_of(state, code);
+    let target = file_for(state, code);
+    if target.is_file() {
+        if !overwrite {
+            return Err(format!(
+                "{OVERWRITE_FLAG}|{} 已经有校核文件了",
+                file.meta.group
+            ));
+        }
+        backup_existing(&target, &file.meta.group)?;
+    }
+    let text = serde_json::to_string_pretty(&file).map_err(|e| format!("序列化失败：{e}"))?;
+    carre_core::catalog::write_atomic(&target, format!("{text}\n").as_bytes())?;
+    Ok(row_of(&target, &file))
+}
+
+/// 覆盖前把旧文件复制到 `checks/_history/<组键>-<时间戳>.json`，只留最近 [`KEEP_HISTORY`] 份。
+fn backup_existing(target: &PathBuf, group: &str) -> Result<(), String> {
+    let dir = checks_dir().join("_history");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建历史目录失败：{e}"))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    let name = format!("{}-{stamp}.json", safe_name(group));
+    std::fs::copy(target, dir.join(name))
+        .map_err(|e| format!("覆盖前备份旧校核文件失败：{e}"))?;
+    prune_history(&dir, &safe_name(group), KEEP_HISTORY);
+    Ok(())
+}
+
+/// 只留这个组最近 `keep` 份历史（文件名里带时间戳，字典序就是时间序）。
+fn prune_history(dir: &std::path::Path, group: &str, keep: usize) {
+    let prefix = format!("{group}-");
+    let mut items: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with(&prefix) && name.ends_with(".json"))
+                .unwrap_or(false)
+        })
+        .collect();
+    if items.len() <= keep {
+        return;
+    }
+    items.sort();
+    let extra = items.len() - keep;
+    for path in items.into_iter().take(extra) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// 命令：导入一份校核文件（按这个编号的**组**存，整组共用）。
+///
+/// 会先校验 JSON 结构（`columns` 里至少要有一个 `kind: key`），再补上 `品种代号` / `组`。
+/// 导入是用户明确点了「导入」才发生的，沿用旧行为直接覆盖（旧的会进 `_history`）。
+#[tauri::command]
+pub fn check_import(
+    state: tauri::State<'_, crate::state::AppState>,
+    code: String,
+    path: String,
+) -> Result<CheckRow, String> {
+    let from = PathBuf::from(&path);
+    if !from.is_file() {
+        return Err(format!("文件不存在：{path}"));
+    }
+    let file = read_file(&from)?;
+    save_check_file(state.inner(), &code, file, true)
 }
 
 /// 命令：删掉一份校核文件。
+///
+/// **进回收站，不真删**（红线 3）：挪到 `checks/.trash/<组键>-<时间戳>.json`，
+/// 需要时手工挪回来即可。AI 生成的东西删了就找不回来是绝对不能接受的。
 #[tauri::command]
 pub fn check_delete(file: String) -> Result<(), String> {
     let path = checks_dir().join(safe_name(&file.replace(".json", "")) + ".json");
     if !path.is_file() {
         return Err(format!("没有这份校核文件：{file}"));
     }
-    std::fs::remove_file(&path).map_err(|e| format!("删除失败：{e}"))
+    let trash = checks_dir().join(".trash");
+    std::fs::create_dir_all(&trash).map_err(|e| format!("建回收目录失败：{e}"))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("checks");
+    let target = trash.join(format!("{stem}-{stamp}.json"));
+    std::fs::rename(&path, &target).map_err(|e| format!("挪进回收目录失败：{e}"))
 }
 
 /// 从 `"5mm"` / `"5.3"` / `"ST2.9"` 里抠出数值。
@@ -428,7 +478,16 @@ pub fn check_verify(
     code: String,
     params: BTreeMap<String, String>,
 ) -> CheckResult {
-    let Some((_, file)) = find_for(&state, &code) else {
+    verify(state.inner(), &code, params)
+}
+
+/// 校核本体（命令与集成测试共用；命令层只做一次 `State` 解包）。
+pub fn verify(
+    state: &crate::state::AppState,
+    code: &str,
+    params: BTreeMap<String, String>,
+) -> CheckResult {
+    let Some((_, file)) = find_for(state, code) else {
         return CheckResult {
             found: false,
             row: String::new(),
@@ -590,9 +649,68 @@ mod tests {
         assert_eq!(variety_of("Q1201016TF61"), "Q120");
         assert_eq!(variety_of("Q32005"), "Q320");
     }
+
+    /// 落盘路径必须和 `find_for` 的**第一候选**一致（这条以前是断的：
+    /// `file_for` 用 `group_of`、`check_import` 用 `key_of`，导入完查不到）。
+    #[test]
+    fn file_for_matches_the_key_used_by_save() {
+        let state = crate::test_support::state();
+        for code in ["Q32005", "Q320", "Q1201016TF61"] {
+            let expected = checks_dir().join(format!("{}.json", safe_name(&key_of(&state, code))));
+            assert_eq!(file_for(&state, code), expected, "{code}");
+        }
+    }
+
+    #[test]
+    fn save_check_file_writes_by_key_and_keeps_five_history_copies() {
+        let state = crate::test_support::state();
+        // 用一个 fixture 里不会出现的编号，避免和其它用例抢同一个文件
+        let code = "Q77701";
+        let history = checks_dir().join("_history");
+        let _ = std::fs::remove_dir_all(&history);
+        let _ = std::fs::remove_file(file_for(&state, code));
+
+        let row = save_check_file(&state, code, sample(), false).unwrap();
+        assert_eq!(row.group, key_of(&state, code));
+        assert_eq!(row.file, format!("{}.json", safe_name(&key_of(&state, code))));
+        assert!(file_for(&state, code).is_file());
+        assert!(row.rows > 0 && row.ok);
+
+        // 已存在 + 不许覆盖：报错带标记，且文件内容没被改
+        let err = save_check_file(&state, code, sample(), false).unwrap_err();
+        assert!(err.starts_with(OVERWRITE_FLAG), "{err}");
+        assert!(!history.is_dir(), "拒绝覆盖时不该留下历史");
+
+        for _ in 0..7 {
+            save_check_file(&state, code, sample(), true).unwrap();
+        }
+        let kept = std::fs::read_dir(&history).unwrap().flatten().count();
+        assert_eq!(kept, KEEP_HISTORY, "历史只留最近 {KEEP_HISTORY} 份");
+
+        // 收尾：把这条用例造出来的东西清掉，别影响别的用例数文件
+        let _ = std::fs::remove_file(file_for(&state, code));
+        let _ = std::fs::remove_dir_all(&history);
+    }
+
+    #[test]
+    fn rejects_a_table_without_key_column() {
+        let state = crate::test_support::state();
+        let only_text = CheckFile {
+            columns: vec![CheckColumn {
+                key: "s".to_string(),
+                label: "s".to_string(),
+                kind: "text".to_string(),
+                unit: String::new(),
+            }],
+            rows: vec![BTreeMap::new()],
+            ..CheckFile::default()
+        };
+        let err = save_check_file(&state, "Q77702", only_text, true).unwrap_err();
+        assert!(err.contains("主键列"), "{err}");
+    }
 }
 
-/// 资料进度里「校核文件总览」的一行：按**品种**聚合，标明有没有校核文件。
+/// 资料进度里「校核文件总览」的一行：按**品种**聚合；`sample` 是组里第一个编号（AI 识别靠它取图）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckOverview {
@@ -602,6 +720,7 @@ pub struct CheckOverview {
     pub name: String,
     /// 这个品种下有多少个目录编号
     pub codes: usize,
+    pub sample: String,
     pub has_file: bool,
     /// 已有文件名（没有则空）
     pub file: String,
@@ -623,6 +742,7 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
             group: group.clone(),
             name: entry.name.clone(),
             codes: 0,
+            sample: code.clone(),
             has_file: false,
             file: String::new(),
         });

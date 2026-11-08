@@ -35,6 +35,7 @@ import { copyText } from '../api/clipboard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { TABS, macroDirText, pct, placeTag, px, type SettingsTab } from '../ui/settingsForm'
+import AiPane from '../components/settings/AiPane.vue'
 import CleanPane from '../components/settings/CleanPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
 import SettingRow from '../components/settings/SettingRow.vue'
@@ -474,6 +475,9 @@ onMounted(async () => {
           还原前建议先做一次新备份。
         </template>
       </SettingGroup>
+
+      <!-- AI 识别：供应商列表 + 调用参数（自己读写 config/ai.json） -->
+      <AiPane v-else-if="tab === 'ai'" />
 
       <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
       <CleanPane v-else-if="tab === 'clean'" />

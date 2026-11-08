@@ -5,7 +5,7 @@
  * （§5.4）。组件那边只负责把它摆出来。
  */
 
-export type SettingsTab = 'look' | 'paths' | 'data' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'paths' | 'ai' | 'data' | 'clean' | 'about'
 
 export interface TabDef {
   value: SettingsTab
@@ -19,6 +19,7 @@ export interface TabDef {
 export const TABS: readonly TabDef[] = [
   { value: 'look', label: '外观与布局' },
   { value: 'paths', label: '外部程序' },
+  { value: 'ai', label: 'AI 识别' },
   { value: 'data', label: '备份与还原' },
   { value: 'clean', label: '清理' },
   { value: 'about', label: '关于' }

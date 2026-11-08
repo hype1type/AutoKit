@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod image;
 pub mod image_history;
 pub mod checks;
+pub mod checks_ai;
 pub mod kb;
 pub mod ui_extra;
 pub mod pages;
@@ -130,6 +131,11 @@ catalog::catalog_audit,
         checks::check_verify,
         checks::check_overview,
         checks::check_read,
+        checks_ai::check_ai_config,
+        checks_ai::check_ai_apply_config,
+        checks_ai::check_ai_test,
+        checks_ai::check_ai_recognize,
+        checks_ai::check_ai_save,
         ui_extra::ui_extra_get,
         ui_extra::ui_extra_set,
         ui_extra::script_dir_get,

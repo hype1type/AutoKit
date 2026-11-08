@@ -498,7 +498,9 @@ fn read_groups(path: &Path) -> GroupOverrides {
 /// 会同时往同一个临时文件里写、其中一个 rename 完之后另一个 rename 就找不到文件了
 /// （或者把对方写了一半的内容 rename 成了正式文件）。带上 pid + 自增序号就没这问题，
 /// 多进程多线程都安全。
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+///
+/// 公开给 command 层用：AGENTS §4.2 要求所有 JSON 落盘都走它，不许直接 `fs::write`。
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;

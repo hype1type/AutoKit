@@ -33,6 +33,8 @@ import {
   type CheckOverview,
   type CheckRow
 } from '../api/checks'
+import { checkAiConfig } from '../api/checksAi'
+import AiCheckDialog from '../components/checks/AiCheckDialog.vue'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -161,6 +163,44 @@ async function loadOverview() {
   } catch (err) {
     toastError(err, '读校核文件总览失败')
   }
+}
+
+// ---- AI 识别（弹窗自己管流程，这里只管「能不能点」和入口） ----
+const aiReady = ref(false)
+const aiMessage = ref('')
+const showAi = ref(false)
+const aiCode = ref('')
+const aiGroup = ref('')
+const aiHasFile = ref(false)
+
+async function loadAi() {
+  try {
+    const config = await checkAiConfig()
+    aiReady.value = config.ready
+    aiMessage.value = config.message
+  } catch {
+    // 读配置失败不该拦住校核文件本身，只是 AI 按钮不可用
+    aiReady.value = false
+    aiMessage.value = '读不到 AI 配置'
+  }
+}
+
+function openAi(row: CheckOverview) {
+  aiCode.value = row.sample
+  aiGroup.value = row.group
+  aiHasFile.value = row.hasFile
+  showAi.value = true
+}
+
+/** 保存成功后刷新两处：列表（文件名/行列数）与总览（已有/缺）。 */
+async function onAiSaved() {
+  await loadChecks()
+  await loadOverview()
+}
+
+/** 打开抽屉时才读一次配置：不打开就发请求，启动时会白等。 */
+async function onDrawerOpen() {
+  await Promise.all([loadOverview(), loadAi()])
 }
 
 /** 一行的「导入 / 替换」：用这个品种的第一个编号当归属。 */
@@ -436,7 +476,7 @@ onMounted(() => {
       <el-empty v-if="groups.length === 0" description="没有符合筛选的分组" :image-size="70" />
     </div>
     <!-- 校核文件：按品种一份，同组共用（这个页面既管挂图进度也管校核资料） -->
-    <el-drawer v-model="showChecks" title="校核文件" size="680px" @open="loadOverview">
+    <el-drawer v-model="showChecks" title="校核文件" size="680px" @open="onDrawerOpen">
       <div class="checks">
         <!-- 只看表格：顶部输入框 / 导入按钮已去掉（每行自己带导入/替换/删除） -->
         <div class="check-filter">
@@ -472,8 +512,25 @@ onMounted(() => {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150">
+          <el-table-column label="操作" width="208">
             <template #default="{ row }">
+              <el-tooltip
+                :disabled="aiReady"
+                :content="aiMessage || '先到 设置 → AI 识别 配好供应商'"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    size="small"
+                    text
+                    type="success"
+                    :disabled="!aiReady"
+                    @click="openAi(row)"
+                  >
+                    AI 识别
+                  </el-button>
+                </span>
+              </el-tooltip>
               <el-button size="small" text type="primary" @click="importFor(row)">
                 {{ row.hasFile ? '替换…' : '导入…' }}
               </el-button>
@@ -490,6 +547,13 @@ onMounted(() => {
           </el-table-column>
         </el-table>        <el-empty v-if="checks.length === 0" description="还没有校核文件" :image-size="70" />
       </div>
+      <AiCheckDialog
+        v-model="showAi"
+        :code="aiCode"
+        :group="aiGroup"
+        :has-file="aiHasFile"
+        @saved="onAiSaved"
+      />
     </el-drawer>
   </div>
 </template>

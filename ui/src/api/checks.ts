@@ -59,6 +59,8 @@ export interface CheckOverview {
   group: string
   name: string
   codes: number
+  /** 组里第一个编号：AI 识别拿它去取槽位图 */
+  sample: string
   hasFile: boolean
   file: string
 }

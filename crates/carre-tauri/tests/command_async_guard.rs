@@ -29,6 +29,8 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
     ("commands/parser.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
     ("commands/maintenance.rs", "make_backup", "复制整个 carre/data"),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),
+    ("commands/checks_ai.rs", "check_ai_recognize", "联网 + 图片编码，几十秒级"),
+    ("commands/checks_ai.rs", "check_ai_test", "联网，等服务端回话"),
 ];
 
 /// 出现这些调用就说明是重活（自动检查用）。
@@ -38,6 +40,9 @@ const HEAVY_CALLS: &[&str] = &[
     "backup::restore(",
     "xlsx::write(",
     "tabular::write",
+    // AI 识别：HTTP 往返 + 图片解码/切片/编码
+    "ai::recognize(",
+    "ai::test_connection",
 ];
 
 fn src_dir() -> PathBuf {
