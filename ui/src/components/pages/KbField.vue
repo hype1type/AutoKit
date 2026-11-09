@@ -378,7 +378,7 @@ async function readNow() {
               :model-value="part.已校对 === true"
               size="small"
               class="done"
-              title="校对完就勾上（状态直接存进条目，查看态也能勾）"
+              title="校对完就勾上（查看态也能勾，勾完记得保存）"
               @update:model-value="toggleChecked(part, Boolean($event))"
             >
               已校对

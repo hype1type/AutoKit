@@ -44,35 +44,83 @@ pub fn list_backups() -> Vec<BackupRow> {
 ///
 /// **必须是 `async`**：整库备份 = 复制 `carre/data` 下的全部文件（几十 MB 到几百 MB），
 /// 同步跑会把窗口钉住好几秒，用户以为程序死了。
+///
+/// `job_id` 由前端生成后传进来：先拿到 id 界面才能点「取消」。进度按文件数发
+/// `job:progress` 事件（复制前先数一遍总数，所以进度条是确定的）。
 #[tauri::command]
-pub async fn make_backup(tag: Option<String>) -> CmdResult<BackupRow> {
-    tauri::async_runtime::spawn_blocking(move || make_backup_impl(tag.as_deref()))
-        .await
-        .map_err(|e| format!("备份线程异常：{e}"))?
+pub async fn make_backup<R: Runtime>(
+    app: AppHandle<R>,
+    tag: Option<String>,
+    job_id: Option<String>,
+) -> CmdResult<BackupRow> {
+    let job = crate::jobs::Job::attach("backup", job_id);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let base = carre_core::paths::base_dir();
+        let tag = tag.as_deref().unwrap_or("手动");
+        let mut on = |done: u64, total: u64, text: &str| {
+            job.progress(&handle, done, total, text);
+            !job.cancelled()
+        };
+        carre_core::backup::make_with(&base, tag, &mut on)
+    })
+    .await
+    .map_err(|e| format!("备份线程异常：{e}"))?;
+
+    let info = result?;
+    crate::log_info!("整库备份完成：{}（{}）", info.name, info.summary());
+    Ok(backup_row(info))
 }
 
-fn make_backup_impl(tag: Option<&str>) -> CmdResult<BackupRow> {
-    let base = carre_core::paths::base_dir();
-    let tag = tag.unwrap_or("手动");
-    let info = carre_core::backup::make(base, tag)?;
-    crate::log_info!("整库备份完成：{}（{}）", info.name, info.summary());
-    Ok(BackupRow {
+fn backup_row(info: carre_core::backup::BackupInfo) -> BackupRow {
+    BackupRow {
         name: info.name.clone(),
         dir: info.dir.display().to_string(),
         files: info.files,
         bytes: info.bytes,
         summary: info.summary(),
-    })
+    }
+}
+
+/// 不带进度、不可取消的备份（测试与脚本用）。
+pub fn make_backup_impl(tag: Option<&str>) -> CmdResult<BackupRow> {
+    let base = carre_core::paths::base_dir();
+    let info = carre_core::backup::make_with(base, tag.unwrap_or("手动"), &mut |_, _, _| true)?;
+    crate::log_info!("整库备份完成：{}（{}）", info.name, info.summary());
+    Ok(backup_row(info))
 }
 
 /// 还原一份备份；返回还原了多少个文件 + 落点。
 ///
 /// **必须是 `async`**：还原是整库复制 + 重建目录快照，和备份同一量级。
+/// 进度把「先备份当前库」那一步也算了进去 —— 那一步同样慢，不给进度会像卡住。
 #[tauri::command]
-pub async fn restore_backup<R: Runtime>(app: AppHandle<R>, name: String) -> CmdResult<RestoreResult> {
+pub async fn restore_backup<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    job_id: Option<String>,
+) -> CmdResult<RestoreResult> {
+    let job = crate::jobs::Job::attach("restore", job_id);
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        restore_impl(&state, &name)
+        let state = handle.state::<AppState>();
+        let base = carre_core::paths::base_dir();
+        let info = carre_core::backup::list(base)
+            .into_iter()
+            .find(|info| info.name == name)
+            .ok_or_else(|| format!("找不到备份：{name}"))?;
+        let mut on = |done: u64, total: u64, text: &str| {
+            job.progress(&handle, done, total, text);
+            !job.cancelled()
+        };
+        let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut on)?;
+        // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
+        state.reload();
+        crate::log_info!("已还原备份 {}：{files} 个文件 → {}", info.name, dir.display());
+        Ok(RestoreResult {
+            files,
+            dir: dir.display().to_string(),
+        })
     })
     .await
     .map_err(|e| format!("还原线程异常：{e}"))?
@@ -84,7 +132,7 @@ pub fn restore_impl(state: &AppState, name: &str) -> CmdResult<RestoreResult> {
         .into_iter()
         .find(|info| info.name == name)
         .ok_or_else(|| format!("找不到备份：{name}"))?;
-    let (files, dir) = carre_core::backup::restore(&info.dir, base)?;
+    let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut |_, _, _| true)?;
     // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
     state.reload();
     crate::log_info!("已还原备份 {}：{files} 个文件 → {}", info.name, dir.display());
@@ -116,9 +164,16 @@ pub struct OrphanRow {
 }
 
 /// 扫全部孤儿图片（`pages/media/` + `specs/images/`）。
-#[tauri::command]
-pub fn scan_orphans() -> Vec<OrphanRow> {
-    carre_core::media::scan_all_orphans()
+///
+/// 图多的库里这一步要读几万个文件名，所以改成 `async` + 进度 + 可取消：
+/// 以前是同步命令，扫的时候界面完全没反应，用户只能干等。
+/// 不带进度、不可取消的版本（测试与脚本用；实现只有一份映射）。
+pub fn scan_orphans_impl() -> CmdResult<Vec<OrphanRow>> {
+    Ok(orphan_rows(&carre_core::media::scan_all_orphans()))
+}
+
+fn orphan_rows(files: &[carre_core::media::OrphanFile]) -> Vec<OrphanRow> {
+    files
         .iter()
         .map(|file| OrphanRow {
             path: file.path.display().to_string(),
@@ -127,6 +182,26 @@ pub fn scan_orphans() -> Vec<OrphanRow> {
             size_text: human_bytes(file.size),
         })
         .collect()
+}
+
+#[tauri::command]
+pub async fn scan_orphans<R: Runtime>(
+    app: AppHandle<R>,
+    job_id: Option<String>,
+) -> CmdResult<Vec<OrphanRow>> {
+    let job = crate::jobs::Job::attach("scan", job_id);
+    let handle = app.clone();
+    let rows = tauri::async_runtime::spawn_blocking(move || {
+        let mut on = |done: u64, total: u64, text: &str| {
+            job.progress(&handle, done, total, text);
+            !job.cancelled()
+        };
+        carre_core::media::scan_all_orphans_with(&mut on)
+    })
+    .await
+    .map_err(|e| format!("扫描线程异常：{e}"))??;
+
+    Ok(orphan_rows(&rows))
 }
 
 /// 把孤儿图片移进回收站（不是直接删：`trash_file` 会留一份）。
@@ -316,6 +391,21 @@ pub fn recent_logs(lines: Option<usize>) -> String {
     crate::logging::tail(lines.unwrap_or(120))
 }
 
+/// 前端写一行日志（全局错误捕获用）。
+///
+/// 界面里的异常（Vue 渲染、未处理的 Promise）后端本来一无所知：没有这条命令时，
+/// 用户报「它报错了」，日志里干干净净，只能靠猜。级别只收 info / warn / error，
+/// 别的当 info，免得前端拼错一个词就把日志级别污染了。
+#[tauri::command]
+pub fn log_ui(level: String, text: String) {
+    let text = text.replace(['\r', '\n'], " ⏎ ");
+    match level.as_str() {
+        "error" => crate::log_error!("[UI] {text}"),
+        "warn" => crate::log_warn!("[UI] {text}"),
+        _ => crate::log_info!("[UI] {text}"),
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LicenseView {
@@ -390,7 +480,7 @@ mod tests {
     #[test]
     fn orphan_scan_does_not_panic_on_real_data() {
         // 只扫不改：这条用例保证「扫描」这一步在任何数据目录下都不炸
-        let rows = scan_orphans();
+        let rows = scan_orphans_impl().expect("扫描失败");
         for row in &rows {
             assert!(!row.path.is_empty());
             assert!(!row.rel.is_empty());

@@ -24,6 +24,9 @@ import {
 } from '../../api/checksAi'
 import type { CheckRow } from '../../api/checks'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { isCancelled } from '../../api/jobs'
+import { useAppStore } from '../../stores/app'
+import { runJob } from '../../composables/useJob'
 import {
   blankNote,
   cellFromText,
@@ -126,10 +129,14 @@ async function recognize() {
   recognizing.value = true
   editing.value = null
   try {
-    result.value = await checkAiRecognize(code, slot.value, note.value.trim())
+    result.value = await runJob('ai', '正在识别规格图…', (id) =>
+      checkAiRecognize(code, slot.value, note.value.trim(), id)
+    )
     toastOk(`识别完成：${result.value.file.rows.length} 行 / ${result.value.file.columns.length} 列`)
   } catch (err) {
-    toastError(err, '识别失败')
+    // 取消不是失败：状态栏说一句就够，别弹红条吓人
+    if (isCancelled(err)) useAppStore().setStatus('已取消识别', 'info')
+    else toastError(err, '识别失败')
   } finally {
     recognizing.value = false
   }

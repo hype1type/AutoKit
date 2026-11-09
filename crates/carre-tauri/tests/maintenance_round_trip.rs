@@ -34,10 +34,8 @@ fn backup_restore_and_orphans() {
     )
     .unwrap();
 
-    // 1) 备份
-    // 命令是 async（整库复制要走后台线程），测试里直接把 future 跑完
-    let backup = tauri::async_runtime::block_on(maintenance::make_backup(Some("测试".to_string())))
-        .expect("备份失败");
+    // 1) 备份（测试走不带进度的同步实现：进度只是命令层的包装，不改变落盘行为）
+    let backup = maintenance::make_backup_impl(Some("测试")).expect("备份失败");
     assert!(backup.files > 0);
     assert!(!backup.name.is_empty());
     let listed = maintenance::list_backups();
@@ -65,7 +63,7 @@ fn backup_restore_and_orphans() {
     let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255]));
     img.save_with_format(&orphan, image::ImageFormat::Png).unwrap();
 
-    let found = maintenance::scan_orphans();
+    let found = maintenance::scan_orphans_impl().expect("扫描失败");
     assert!(
         found.iter().any(|row| row.rel.contains("没人用.png")),
         "应该扫到这张没人引用的图：{:?}",
@@ -78,7 +76,7 @@ fn backup_restore_and_orphans() {
         r#"{"格式版本":1,"名称":"测试页","模板":"","条目":[{"id":"a","标题":"t","块":{"示意图":["media/测试页/没人用.png"]}}]}"#,
     )
     .unwrap();
-    let after_reference = maintenance::scan_orphans();
+    let after_reference = maintenance::scan_orphans_impl().expect("扫描失败");
     assert!(
         !after_reference.iter().any(|row| row.rel.contains("没人用.png")),
         "被引用之后不该再算孤儿"

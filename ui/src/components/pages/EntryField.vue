@@ -1,0 +1,322 @@
+<script setup lang="ts">
+/**
+ * 一个块：标签 + 控件。
+ *
+ * 从 `EntryForm.vue` 里拆出来的（那个文件 670 多行，模板里光这一块就占了
+ * 一百多行）。职责很窄：**怎么画一块**，不碰条目的存读。
+ *
+ * 三段判定顺序不能变：
+ *
+ * 1. 小标题 —— 占一整行，只有文字；
+ * 2. 专用控件（判断 / 复制 / 脚本 / CATIA宏 / 知识工程 / 标准件）—— 走注册表；
+ * 3. 通用控件 —— 查看态出文字、编辑态按类型出输入框。
+ *
+ * 查看态与编辑态共用同一条链，区别只在 `readonly`。别再为某个类型补一段
+ * 并列的 `v-if`：漏改过一次（查看视图里脚本块、CATIA宏块没有执行按钮），
+ * 见 AGENTS.md §2。
+ */
+import { computed } from 'vue'
+import { Files, Plus } from '@element-plus/icons-vue'
+
+import type { BlockDef } from '../../api/pages'
+import { specialField } from '../../ui/blockKinds'
+import { blockStyleVars } from '../../ui/blockStyle'
+import type { EntryFieldApi } from './entryFieldApi'
+
+const props = defineProps<{
+  block: BlockDef
+  /** 只读（「查看」视图）：只渲染值，不给输入框。 */
+  readonly: boolean
+  /** 图片块已经做好的缩略图（媒体路径 → blob URL，空串表示读不出来）。 */
+  thumbs: Record<string, string>
+  api: EntryFieldApi
+}>()
+
+/** 这类块有没有专用控件（有就走注册表，没有走通用分支）。 */
+const special = computed(() => specialField(props.block.类型)?.component ?? null)
+</script>
+
+<template>
+  <div
+    class="field"
+    :class="{ wide: block.占宽 === '整栏' || block.类型 === '图片' }"
+    :style="blockStyleVars(block)"
+  >
+    <label class="label">
+      <span>{{ block.显示名 || block.键 }}</span>
+      <span v-if="block.必填" class="req">*</span>
+      <span v-if="block.单位" class="unit">（{{ block.单位 }}）</span>
+      <el-tooltip v-if="block.说明" :content="block.说明" placement="top">
+        <span class="q">?</span>
+      </el-tooltip>
+    </label>
+
+    <div v-if="block.类型 === '小标题'" class="sub-title">
+      {{ api.textOf(block.键) || block.显示名 || '（小标题）' }}
+    </div>
+
+    <component :is="special" v-else-if="special" v-bind="api.specialProps(block)" />
+
+    <!-- 通用块 · 查看视图：值直接排出来，不给输入框 -->
+    <template v-else-if="readonly">
+      <div v-if="block.类型 === '图片'" class="images">
+        <div v-for="stored in api.listOf(block.键)" :key="stored" class="thumb">
+          <el-image
+            v-if="thumbs[stored]"
+            :src="thumbs[stored]"
+            :preview-src-list="[thumbs[stored]]"
+            fit="contain"
+            class="thumb-img"
+            preview-teleported
+          />
+          <div v-else class="thumb-empty hint">无预览</div>
+        </div>
+        <span v-if="api.listOf(block.键).length === 0" class="value">—</span>
+      </div>
+      <div v-else class="value" :class="{ pre: block.类型 === '长文本' }">
+        {{ api.textOf(block.键) || '—' }}
+      </div>
+    </template>
+
+    <el-select
+      v-else-if="block.类型 === '下拉'"
+      :model-value="api.textOf(block.键)"
+      clearable
+      filterable
+      placeholder="（未选）"
+      @update:model-value="api.setText(block.键, String($event ?? ''))"
+    >
+      <el-option v-for="option in block.选项" :key="option" :label="option" :value="option" />
+    </el-select>
+
+    <el-input
+      v-else-if="block.类型 === '长文本'"
+      :model-value="api.textOf(block.键)"
+      type="textarea"
+      :autosize="{ minRows: 2, maxRows: 8 }"
+      @update:model-value="api.setText(block.键, String($event ?? ''))"
+    />
+
+    <el-input
+      v-else-if="block.类型 === '数值'"
+      :model-value="api.textOf(block.键)"
+      type="number"
+      @update:model-value="api.setNumber(block.键, String($event ?? ''))"
+    />
+
+    <el-date-picker
+      v-else-if="block.类型 === '日期'"
+      :model-value="api.textOf(block.键)"
+      type="date"
+      value-format="YYYY-MM-DD"
+      placeholder="选日期"
+      @update:model-value="api.setText(block.键, String($event ?? ''))"
+    />
+
+    <div v-else-if="block.类型 === '图片'" class="images">
+      <div v-for="stored in api.listOf(block.键)" :key="stored" class="thumb">
+        <el-image
+          v-if="thumbs[stored]"
+          :src="thumbs[stored]"
+          :preview-src-list="[thumbs[stored]]"
+          fit="contain"
+          class="thumb-img"
+          preview-teleported
+        />
+        <div v-else class="thumb-empty hint">无预览</div>
+        <el-button
+          class="thumb-del"
+          size="small"
+          circle
+          type="danger"
+          text
+          title="从条目里去掉这张图（文件仍留在页面目录）"
+          @click="api.removeImage(block, stored)"
+        >
+          ×
+        </el-button>
+        <span class="thumb-name mono" :title="stored">{{ stored.split('/').pop() }}</span>
+      </div>
+      <el-button size="small" :icon="Plus" @click="api.addImage(block)">选图</el-button>
+      <el-button
+        size="small"
+        :icon="Files"
+        title="把剪贴板里的图片贴进来（先截图或复制图片）"
+        @click="api.pasteImageInto(block)"
+      >
+        粘贴
+      </el-button>
+    </div>
+
+    <!-- 分隔线：core 里的类型，界面画一条线就够，不占录入空间 -->
+    <div v-else-if="block.类型 === '分隔线'" class="hr-block">
+      <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
+    </div>
+
+    <el-input
+      v-else
+      :model-value="api.textOf(block.键)"
+      :placeholder="block.类型 === '链接' ? 'https://… 或本地路径' : ''"
+      @update:model-value="api.setText(block.键, String($event ?? ''))"
+    />
+  </div>
+</template>
+
+<style scoped>
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.field.wide {
+  grid-column: 1 / -1;
+}
+
+/* 块之间一条淡淡的分隔线：一屏下来好几块，没线看着是糊在一起的一坨 */
+.hr-block {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: 2px;
+  min-height: 1px;
+}
+
+.label {
+  font-size: var(--block-label-size, 11px);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.req {
+  color: var(--danger);
+}
+
+.unit {
+  color: var(--hint-text);
+}
+
+.q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--hint-text);
+  font-size: 10px;
+  cursor: help;
+}
+
+.sub-title {
+  font-size: var(--block-size, 13px);
+  font-weight: var(--block-weight, 600);
+  text-align: var(--block-align, left);
+  padding: 2px 0;
+}
+
+/* 只读视图里的值：和输入框同一行高，看起来仍是「一格」 */
+.value {
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--sheet-bg);
+  font-size: var(--block-size, 12.5px);
+  font-weight: var(--block-weight, 400);
+  text-align: var(--block-align, left);
+  color: var(--text);
+  word-break: break-word;
+}
+
+.value.pre {
+  white-space: pre-wrap;
+}
+
+/*
+ * 模板里配的「对齐 / 字号 / 加粗」落到输入框上。
+ *
+ * 变量由 `:style` 挂在 `.field` 上（见 `ui/blockStyle.ts`），这里是唯一的消费点：
+ * 输入框、多行框、日期框的内层都用同一组变量，否则「改了字号只有查看态变」。
+ * 下拉的候选项是 flex 排的，text-align 对它没意义，所以只给输入类元素。
+ */
+.field :deep(.el-input__inner),
+.field :deep(.el-textarea__inner) {
+  text-align: var(--block-align, left);
+  font-size: var(--block-size, inherit);
+  font-weight: var(--block-weight, 400);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.chip {
+  font-size: 12px;
+}
+
+.parts-select {
+  width: 100%;
+}
+
+.images {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.thumb {
+  position: relative;
+  width: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  background: var(--sheet-bg);
+}
+
+.thumb-img {
+  width: 90px;
+  height: 90px;
+  background: #fff;
+}
+
+.thumb-empty {
+  width: 90px;
+  height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-name {
+  font-size: 9px;
+  color: var(--muted);
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumb-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--panel);
+}
+</style>

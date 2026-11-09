@@ -159,7 +159,13 @@ describe('AiCheckDialog', () => {
     await button(wrapper, '识别').trigger('click')
     await flushPromises()
 
-    expect(mocks.checkAiRecognize).toHaveBeenCalledWith('Q32005', '规格', '')
+    // 第 4 个参数是任务 id（给进度条 / 取消用），前三个是识别请求本身
+    expect(mocks.checkAiRecognize).toHaveBeenCalledWith(
+      'Q32005',
+      '规格',
+      '',
+      expect.stringMatching(/^job-/)
+    )
     // warnings、预览表格与可改的 meta 都要出来
     expect(wrapper.text()).toContain('第 2 行 dk 认不出来')
     expect(wrapper.text()).toContain('9.64~10')

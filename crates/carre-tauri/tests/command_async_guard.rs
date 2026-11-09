@@ -26,7 +26,7 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
     ("commands/pdf.rs", "pdf_render", "打开 PDF + 光栅化一页"),
     ("commands/pdf.rs", "pdf_crop_to_slot", "再渲染一次整页再裁剪写盘"),
     ("commands/pdf.rs", "open_pdf_window", "建窗要回主线程等自己，同步会死锁"),
-    ("commands/parser.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
+    ("commands/parser/export.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
     ("commands/maintenance.rs", "make_backup", "复制整个 carre/data"),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),
     ("commands/checks_ai.rs", "check_ai_recognize", "联网 + 图片编码，几十秒级"),
@@ -42,7 +42,9 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
 const HEAVY_CALLS: &[&str] = &[
     "PdfDoc::open(",
     "backup::make(",
+    "backup::make_with(",
     "backup::restore(",
+    "backup::restore_with(",
     "xlsx::write(",
     "tabular::write",
     // AI 识别：HTTP 往返 + 图片解码/切片/编码
@@ -81,12 +83,9 @@ fn named_heavy_commands_are_async() {
 fn commands_calling_heavy_work_are_async() {
     let dir = src_dir();
     let mut files: Vec<PathBuf> = vec![dir.join("catia.rs")];
-    for entry in std::fs::read_dir(dir.join("commands")).expect("读不到 commands 目录") {
-        let path = entry.expect("目录项读不出来").path();
-        if path.extension().and_then(|s| s.to_str()) == Some("rs") {
-            files.push(path);
-        }
-    }
+    // 递归扫：命令按用途拆进了 `commands/parser/` 这类子目录，
+    // 只看一层的话，拆出去的那部分就漏检了。
+    collect_rs(&dir.join("commands"), &mut files);
 
     let mut problems: Vec<String> = Vec::new();
     for path in files {
@@ -113,6 +112,18 @@ fn commands_calling_heavy_work_are_async() {
         "这些命令要改成 `async fn` + `spawn_blocking`：\n{}",
         problems.join("\n")
     );
+}
+
+/// 扫出目录下所有 `.rs`（含子目录）。
+fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("读不到 {}：{e}", dir.display())) {
+        let path = entry.expect("目录项读不出来").path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
 }
 
 /// 扫出文件里的顶层函数：`(名字, 是否 async, 是否 #[tauri::command])`。

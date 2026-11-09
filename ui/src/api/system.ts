@@ -20,3 +20,10 @@ export const openDataDir = () => call<void>('open_data_dir')
 
 /** 读一个文本文件（CSV 导入用；只收文本、有大小上限）。 */
 export const readTextFile = (path: string) => call<string>('read_text_file', { path })
+
+/** 最近的运行日志（诊断用）。 */
+export const recentLogs = (lines = 120) => call<string>('recent_logs', { lines })
+
+/** 前端往运行日志里写一行（全局错误捕获用）。 */
+export const logUi = (level: 'info' | 'warn' | 'error', text: string) =>
+  call<void>('log_ui', { level, text })

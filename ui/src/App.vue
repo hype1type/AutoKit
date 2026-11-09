@@ -10,6 +10,7 @@ import { computed, onMounted, ref } from 'vue'
 
 import FindDialog from './components/FindDialog.vue'
 import HelpDialog from './components/HelpDialog.vue'
+import JobBar from './components/JobBar.vue'
 import Sidebar from './components/Sidebar.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
@@ -78,6 +79,10 @@ onMounted(() => void app.boot())
         {{ app.info.dataDir }}
       </span>
     </footer>
+
+    <!-- 长任务进度（备份 / 还原 / 扫孤儿 / AI 识别）挂在外壳上：
+         任务跑的时候用户可能已经切到别的页面了 -->
+    <JobBar />
 
     <HelpDialog v-model="showHelp" />
     <FindDialog v-model="showFind" />

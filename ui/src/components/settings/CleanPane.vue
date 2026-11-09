@@ -28,6 +28,8 @@ import {
 import { imageHistoryUsage } from '../../api/imageHistory'
 import { useAppStore } from '../../stores/app'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { isCancelled } from '../../api/jobs'
+import { runJob } from '../../composables/useJob'
 import { makeBlobUrl, releaseBlobUrls } from '../../ui/blobUrl'
 import SettingGroup from './SettingGroup.vue'
 
@@ -63,10 +65,10 @@ onMounted(async () => {
 async function doScanOrphans() {
   busy.value = true
   try {
-    orphans.value = await scanOrphans()
+    orphans.value = await runJob('scan', '正在扫描未使用的图片…', (id) => scanOrphans(id))
     app.setStatus(`扫到 ${orphans.value.length} 个没人用的图片文件`)
   } catch (err) {
-    toastError(err, '扫描失败')
+    if (!isCancelled(err)) toastError(err, '扫描失败')
   } finally {
     busy.value = false
   }

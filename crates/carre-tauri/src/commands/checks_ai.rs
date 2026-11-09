@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Runtime, State};
 
 use carre_core::check::{AiTrace, CheckFile, CHECK_PROMPT_VERSION};
 
@@ -152,19 +152,41 @@ fn slot_image(state: &AppState, code: &str, slot: &str) -> Result<(PathBuf, u32)
 ///
 /// 联网 + 图片编码都是重活，必须 `spawn_blocking`（护栏见 `command_async_guard.rs`）。
 #[tauri::command]
-pub async fn check_ai_recognize(
+pub async fn check_ai_recognize<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     code: String,
     slot: String,
     note: String,
+    job_id: Option<String>,
 ) -> Result<AiRecognizeResult, String> {
     // 先在主线程把路径取出来：`State` 不跨 await 借，省得担心 Send
     let (path, rotation) = slot_image(state.inner(), &code, &slot)?;
+    let job = crate::jobs::Job::attach("ai", job_id);
     let started = std::time::Instant::now();
-    let recognized =
-        tauri::async_runtime::spawn_blocking(move || ai::recognize(&path, rotation, &note))
-            .await
-            .map_err(|err| format!("识别任务异常结束：{err}"))??;
+
+    // `total = 0`：等模型返回这段时间算不出百分比，界面按不确定进度显示
+    job.progress(&app, 0, 0, "正在识别（等模型返回）…");
+
+    let recognized = tauri::async_runtime::spawn_blocking(move || {
+        // `ureq` 是阻塞的、没有中断接口：识别丢进独立线程，外面按取消标志轮询。
+        // 取消后这个线程会把这次请求跑完（结果丢弃），但不会再碰任何文件。
+        let worker = std::thread::spawn(move || ai::recognize(&path, rotation, &note));
+        loop {
+            if worker.is_finished() {
+                return worker
+                    .join()
+                    .unwrap_or_else(|_| Err("识别线程异常结束".into()));
+            }
+            if job.cancelled() {
+                return Err(crate::jobs::CANCELLED.to_string());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+    })
+    .await
+    .map_err(|err| format!("识别任务异常结束：{err}"))??;
+
     let elapsed_ms = started.elapsed().as_millis() as u64;
 
     let mut file = recognized.file;

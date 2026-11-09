@@ -30,6 +30,7 @@ import { useTitleBlock } from '../composables/useTitleBlock'
 import { usePageIo } from '../composables/usePageIo'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { usePageHistory } from '../composables/usePageHistory'
+import { usePageDraft } from '../composables/usePageDraft'
 import { placeMenu } from '../ui/contextMenu'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
@@ -55,8 +56,6 @@ const payload = ref<PagePayload | null>(null)
  */
 const tablePanel = ref<InstanceType<typeof EntryTable> | null>(null)
 const activeId = ref('')
-const draft = ref<Entry | null>(null)
-const dirty = ref(false)
 const loading = ref(false)
 const showTable = ref(true)
 /**
@@ -191,11 +190,35 @@ const { titleBlock, titleCandidates, loadTitleBlock, pickTitleBlock, titleFrom }
   () => payload.value?.blocks ?? []
 )
 
-/** 条目视图：查看（只读）/ 编辑。 */
-const mode = ref<'view' | 'edit'>('view')
-
 const page = computed(() => payload.value?.page ?? null)
 const entries = computed(() => page.value?.条目 ?? [])
+
+// ---------------------------------------------------------------------------
+// 草稿 / 保存语义
+// ---------------------------------------------------------------------------
+// 全应用只有三条保存路径（显式保存、离开时问一句、标脏），实现都在
+// `composables/usePageDraft` 里。视图这边只负责接线，不再自己判断模式。
+const {
+  draft,
+  dirty,
+  mode,
+  saving,
+  markDirty,
+  onEntryChange,
+  commit,
+  leaveDraft,
+  selectEntry: openDraft,
+  startEdit: enterEdit,
+  cancelEdit,
+  saveAndView,
+  reset: resetDraft
+} = usePageDraft({
+  pageName: () => props.pageName,
+  payload,
+  entries: () => entries.value,
+  titleFrom,
+  status: (text, kind) => app.setStatus(text, kind ?? 'info')
+})
 
 // ---------------------------------------------------------------------------
 // 表格显示参数
@@ -226,11 +249,10 @@ const {
   markDirty
 })
 
-async function load(intentEntryId?: string) {
-  // 切页/刷新前先把上一页没保存的草稿存掉。这里 `props.pageName` 可能已经是新页了，
-  // 所以交给 `flushDraft`（它按 `payload` 里的旧页名落盘）；存不下就整页不动，
-  // 免得把用户眼前这份草稿换成别的页的数据。
-  if (!(await flushDraft())) return
+async function load(intentEntryId?: string, what = '刷新') {
+  // 切页 / 刷新前先处理没保存的草稿：`props.pageName` 可能已经是新页了，所以
+  // 落盘按 `payload` 里的旧页名走（`leaveDraft` 内部就是这么取的）。
+  if (!(await leaveDraft(what))) return
   loading.value = true
   try {
     const next = await getPage(props.pageName)
@@ -243,7 +265,6 @@ async function load(intentEntryId?: string) {
       (list.some((entry) => entry.id === activeId.value) ? activeId.value : '') ||
       list[0]?.id ||
       ''
-    activeId.value = target
     await selectEntry(target)
     app.setStatus(
       `页面「${next.page.名称}」：${list.length} 条${next.template ? ` · 模板 ${next.template.名称}` : ' · 无模板'}`
@@ -257,129 +278,20 @@ async function load(intentEntryId?: string) {
 }
 
 /**
- * 打开某一条（换草稿）。
+ * 打开某一条。切之前交给 `usePageDraft` 问一句（保存 / 不保存 / 别走）——
+ * 草稿一换，没保存的改动就没了，这是最典型的静默丢数据。
  *
- * **切之前先把没保存的改动存掉**：编辑态点到另一条时，页面上什么都没提示，
- * 草稿一换改动就没了 —— 这是最典型的静默丢数据。存失败就不切，让用户看着草稿重试。
+ * 被拦下时 `activeId` 不动，左边的高亮也留在原处。
  */
 async function selectEntry(id: string) {
-  if (id !== draft.value?.id && !(await flushDraft())) return
-  activeId.value = id
-  const entry = entries.value.find((item) => item.id === id)
-  draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
-  dirty.value = false
-  // 打开一条就是「看」：要看数据时不该先看到一堆输入框
-  mode.value = 'view'
+  if (await openDraft(id)) activeId.value = id
 }
 
-/**
- * 编辑 → 查看：先把改动存掉（用户的意思是「改完了，看看效果」，不该留在草稿里丢）。
- */
-watch(mode, async (next, prev) => {
-  if (prev === 'edit' && next === 'view' && dirty.value) {
-    await commit(true)
-  }
-})
-
-/** 进编辑态。 */
+/** 进编辑态（顺带把列宽按当前列重算一遍）。 */
 function startEdit() {
   if (!draft.value) return
-  mode.value = 'edit'
+  enterEdit()
   void refreshDraftWidths()
-}
-
-/** 放弃这一轮的改动（回到 payload 里那一份）。 */
-function cancelEdit() {
-  if (!draft.value) return
-  const entry = entries.value.find((item) => item.id === draft.value?.id)
-  draft.value = entry ? (JSON.parse(JSON.stringify(entry)) as Entry) : null
-  dirty.value = false
-  mode.value = 'view'
-}
-
-/** 保存并回到查看态。 */
-async function saveAndView() {
-  await commit()
-  if (!dirty.value) mode.value = 'view'
-}
-
-/**
- * 条目内容变了：编辑态只标脏（等用户点保存 —— 不再停手自动落盘，否则「放弃改动」就点不上了）；
- * **查看态**走到这里的一定是「快速标记」类改动（知识工程块的「已校对」），直接静默存掉，不打扰用户。
- */
-async function onEntryChange() {
-  if (mode.value === 'edit') {
-    markDirty()
-    return
-  }
-  if (!draft.value) return
-  try {
-    await saveEntry(props.pageName, draft.value)
-    const list = payload.value?.page.条目 ?? []
-    const index = list.findIndex((item) => item.id === draft.value?.id)
-    if (index >= 0) list[index] = JSON.parse(JSON.stringify(draft.value)) as Entry
-    app.setStatus('已保存', 'ok')
-  } catch (err) {
-    toastError(err, '保存失败')
-  }
-}
-
-function markDirty() {
-  dirty.value = true
-}
-
-/**
- * 把草稿写回去（标题先按「标题来源块」统一）。返回是否成功：失败时调用方**必须停止后续动作**。
- * - `pageName` 默认当前页；**切页时必须显式传旧页名**——那一刻 `props.pageName` 已经是新页了。
- * - `replacePayload = false` 时只落盘、不动 `payload`（切页时 `payload` 马上要被覆盖）。
- */
-async function persistDraft(pageName = props.pageName, replacePayload = true): Promise<boolean> {
-  if (!draft.value) return true
-  // 标题统一由「标题来源块」决定（整页一个来源）
-  const derived = titleFrom(draft.value)
-  if (derived) draft.value.标题 = derived
-  else if (!draft.value.标题.trim()) {
-    app.setStatus('标题来源块还没有内容，这条暂时叫「未命名」', 'error')
-    draft.value.标题 = '未命名'
-  }
-  try {
-    const next = await saveEntry(pageName, draft.value)
-    if (replacePayload) {
-      payload.value = next
-      const fresh = next.page.条目.find((entry) => entry.id === draft.value?.id)
-      if (fresh) draft.value = JSON.parse(JSON.stringify(fresh)) as Entry
-    }
-    dirty.value = false
-    return true
-  } catch (err) {
-    toastError(err, '保存失败')
-    return false
-  }
-}
-
-async function commit(silent = false) {
-  if (!(await persistDraft())) return
-  if (!silent && draft.value) toastOk(`已保存：${draft.value.标题}`)
-}
-
-/**
- * 离开这条草稿前把没保存的改动落盘。
- *
- * 页名取 `payload` 里的而不是 `props.pageName`（切页瞬间 props 已是新页）。
- * 并发调用复用同一次落盘：后端是整页重写，两次并发写会互相覆盖。
- */
-let pendingFlush: Promise<boolean> | null = null
-
-async function flushDraft(): Promise<boolean> {
-  if (!dirty.value || !draft.value) return true
-  const page = payload.value?.page
-  if (!page) return true
-  if (!page.条目.some((entry) => entry.id === draft.value?.id)) return true
-  if (pendingFlush) return pendingFlush
-  pendingFlush = persistDraft(page.名称, true).finally(() => {
-    pendingFlush = null
-  })
-  return pendingFlush
 }
 
 async function addEntry() {
@@ -493,9 +405,10 @@ const {
   restored: onHistoryRestored
 } = usePageHistory(
   async (entryId) => {
-    dirty.value = false
     payload.value = await getPage(props.pageName)
     activeId.value = entryId
+    // 还原是后端直接写的：草稿重新从盘上取，脏标记清掉（那份旧草稿已经被覆盖了）
+    resetDraft(null)
     await selectEntry(entryId)
     app.setStatus('已还原历史版本（记得保存）', 'ok')
   },
@@ -570,46 +483,34 @@ useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void 
 
 watch(
   () => props.pageName,
-  () => void load()
+  () => void load(undefined, '切换页面')
 )
 
 /** 关窗拦截的解绑函数（组件卸载时要摘，免得挂一串死监听）。 */
 let unlistenClose: (() => void) | null = null
-/** 用户已经明确「丢掉改动也要关」，别再拦第二次（见关窗回调里的说明）。 */
-let forceClose = false
 
 /**
- * 「要离开了，草稿怎么办」：有改动就先存，存不下再问一句。切条目 / 切页 / 切工具页 / 关窗口共用。
- * 存失败时**留一条出路**——否则磁盘一出错，窗口就永远关不掉。
+ * 导航守卫（切工具页时被调用）。
+ *
+ * 具体问什么交给 `leaveDraft`：保存 / 不保存 / 别走。存成具名函数是为了**卸载时
+ * 只注销自己那一份** —— 新旧视图的卸载/挂载顺序不保证，无参注销会把刚挂上来的
+ * 那份守卫清掉。
  */
-async function ensureDraftSaved(where: string): Promise<boolean> {
-  if (!dirty.value) return true
-  if (await flushDraft()) return true
-  return confirmAction(`改动没保存成功，仍然${where}？\n（这一条的改动会丢）`, {
-    title: '未保存的改动',
-    danger: true,
-    confirmText: `仍然${where}`
-  })
-}
-
-/** 导航守卫（切工具页时被调用）。存成具名函数是为了**卸载时只注销自己那一份**：新旧视图的
- *  卸载/挂载顺序不保证，无参注销可能把刚挂上来的视图的守卫清掉。 */
-const leaveGuard = () => ensureDraftSaved('离开')
+const leaveGuard = () => leaveDraft('离开')
 
 onMounted(async () => {
   const intent = app.consumeNav(`page:${props.pageName}`)
   await load(intent?.entryId)
   // 切工具页会卸载这个视图，草稿跟着没 —— 交给统一的导航守卫拦一下
   setLeaveGuard(leaveGuard)
-  // 关窗口时草稿还有改动 → 先存再关；拿不到窗口句柄（跑纯前端 / 权限没开）就当没这层保护
+  // 关窗口时草稿还有改动 → 先问再关；拿不到窗口句柄（跑纯前端 / 权限没开）就当没这层保护
   try {
     unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
-      // `forceClose` 是「用户已经确认过要丢改动」的通行证：确认后再 `close()` 会
-      // 再触发一次这个回调，脏标记那时还在，没有通行证就会反复问、窗口永远关不掉。
-      if (forceClose || !dirty.value) return
+      // 选「不保存」或保存成功后 `dirty` 已经是 false，`close()` 再触发一次回调
+      // 也只会直接放行 —— 不需要额外的「通行证」标记，也就没有「反复问、窗口关不掉」的死循环。
+      if (!dirty.value) return
       event.preventDefault()
-      if (!(await ensureDraftSaved('关闭窗口'))) return
-      forceClose = true
+      if (!(await leaveDraft('关闭窗口'))) return
       await getCurrentWindow().close()
     })
   } catch {
@@ -646,11 +547,14 @@ onBeforeUnmount(() => {
         <el-button :icon="Clock" :disabled="!activeId" title="当前条目的历史版本" @click="openHistoryActive">
           历史
         </el-button>
-        <template v-if="mode === 'edit'">
-          <el-button @click="saveAndView">
-            保存{{ dirty ? '（未保存）' : '' }}
+        <!-- 有改动就显示「未保存」，编辑态或脏态都给保存按钮：查看态改过的
+             （比如「已校对」）同样要由用户明确保存，不再静默落盘 -->
+        <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
+        <template v-if="dirty || mode === 'edit'">
+          <el-button type="primary" :loading="saving" :disabled="saving" @click="saveAndView">
+            保存
           </el-button>
-          <el-button text @click="cancelEdit">放弃改动</el-button>
+          <el-button text :disabled="saving" @click="cancelEdit">放弃改动</el-button>
         </template>
       </template>
       <span class="fill" />

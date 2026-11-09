@@ -183,7 +183,8 @@ pub fn scan_orphans() -> Vec<OrphanFile> {
     let used = referenced_images();
     let media_root = paths::pages_dir().join("media");
     let mut out = Vec::new();
-    collect_unused(&media_root, &media_root, &used, &mut out);
+    let mut ctx = ScanCtx::noop();
+    let _ = collect_unused(&media_root, &media_root, "media", &used, &mut out, &mut ctx);
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     out
 }
@@ -197,7 +198,8 @@ pub fn scan_specs_orphans() -> Vec<OrphanFile> {
     let used = specs_referenced_images();
     let root = paths::images_dir();
     let mut out = Vec::new();
-    collect_specs_unused(&root, &root, &used, &mut out);
+    let mut ctx = ScanCtx::noop();
+    let _ = collect_unused(&root, &root, "specs/images", &used, &mut out, &mut ctx);
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     out
 }
@@ -208,6 +210,101 @@ pub fn scan_all_orphans() -> Vec<OrphanFile> {
     out.extend(scan_specs_orphans());
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     out
+}
+
+/// 扫描取消时的错误文本（命令层原样透给前端）。
+pub const CANCELLED: &str = "已取消";
+
+/// 扫描进度：`(已完成, 总数, 当前文件)` → 返回 `false` 表示取消。
+pub type ScanProgress<'a> = dyn FnMut(u64, u64, &str) -> bool + 'a;
+
+struct ScanCtx<'a> {
+    done: u64,
+    total: u64,
+    on: Option<&'a mut ScanProgress<'a>>,
+}
+
+impl<'a> ScanCtx<'a> {
+    fn noop() -> Self {
+        Self {
+            done: 0,
+            total: 0,
+            on: None,
+        }
+    }
+
+    /// 记一个文件并汇报；`Err` 表示被取消。
+    fn step(&mut self, name: &str) -> Result<(), String> {
+        self.done += 1;
+        let Some(on) = self.on.as_deref_mut() else {
+            return Ok(());
+        };
+        if self.done % 20 != 0 && self.done < self.total {
+            return Ok(());
+        }
+        if on(self.done, self.total, name) {
+            Ok(())
+        } else {
+            Err(CANCELLED.to_string())
+        }
+    }
+
+    /// 阶段切换（数引用那一步没有逐文件进度，但要让用户知道在干什么）。
+    fn stage(&mut self, text: &str) {
+        if let Some(on) = self.on.as_deref_mut() {
+            on(self.done, self.total, text);
+        }
+    }
+}
+
+/// 带进度、可取消的整库扫描。
+///
+/// 先数一遍图片总数（`read_dir` 递归，不读内容），进度条才是确定的；
+/// 然后两个目录各扫一遍，每 20 个文件汇报一次并查取消标志。
+pub fn scan_all_orphans_with(
+    on: &mut ScanProgress<'_>,
+) -> Result<Vec<OrphanFile>, String> {
+    let media_root = paths::pages_dir().join("media");
+    let specs_root = paths::images_dir();
+    let total = count_images(&media_root) + count_images(&specs_root);
+    let mut ctx = ScanCtx {
+        done: 0,
+        total,
+        on: Some(on),
+    };
+
+    ctx.stage("收集页面引用…");
+    let used = referenced_images();
+    let mut out = Vec::new();
+    collect_unused(&media_root, &media_root, "media", &used, &mut out, &mut ctx)?;
+
+    ctx.stage("收集规格分片引用…");
+    let used = specs_referenced_images();
+    collect_unused(&specs_root, &specs_root, "specs/images", &used, &mut out, &mut ctx)?;
+
+    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    Ok(out)
+}
+
+/// 数一遍要扫多少张图（跳过 `.trash` 与不算图片的文件，口径与收集时一致）。
+fn count_images(dir: &Path) -> u64 {
+    let mut total = 0;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".trash" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            total += count_images(&path);
+        } else if looks_like_image(&name) {
+            total += 1;
+        }
+    }
+    total
 }
 
 /// 所有页面里引用到的图片（真实路径的小写形式，便于不区分大小写比对）。
@@ -281,39 +378,6 @@ fn specs_referenced_images() -> HashSet<String> {
 
 /// 扫 `specs/images/` 这棵树，挑出没人引用的图片（比 `collect_unused` 多一层：
 /// specs 的图按「编号」分子目录，rel 要带出 `specs/images/<编号>/` 前缀）。
-fn collect_specs_unused(
-    dir: &Path,
-    root: &Path,
-    used: &HashSet<String>,
-    out: &mut Vec<OrphanFile>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".trash" {
-            continue;
-        }
-        if path.is_dir() {
-            collect_specs_unused(&path, root, used, out);
-            continue;
-        }
-        if !looks_like_image(&name) {
-            continue;
-        }
-        if used.contains(&key_of(&path)) {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(root)
-            .map(|rel| format!("specs/images/{}", rel.to_string_lossy().replace('\\', "/")))
-            .unwrap_or_else(|_| name.clone());
-        let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-        out.push(OrphanFile { path, rel, size });
-    }
-}
 
 /// 把一个 JSON 值里所有的字符串摊平（数组 / 嵌套数组都拆）。
 fn strings_of(value: &serde_json::Value) -> Vec<String> {
@@ -346,9 +410,20 @@ fn key_of(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
-fn collect_unused(dir: &Path, root: &Path, used: &HashSet<String>, out: &mut Vec<OrphanFile>) {
+/// 递归挑出没人引用的图片。
+///
+/// 两个目录（`pages/media` 与 `specs/images`）的规则**只差一个路径前缀**，
+/// 所以合成一个：以前是两份几乎一样的递归，改一处忘另一处就会两边判断不一致。
+fn collect_unused(
+    dir: &Path,
+    root: &Path,
+    prefix: &str,
+    used: &HashSet<String>,
+    out: &mut Vec<OrphanFile>,
+    ctx: &mut ScanCtx<'_>,
+) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+        return Ok(());
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -357,22 +432,24 @@ fn collect_unused(dir: &Path, root: &Path, used: &HashSet<String>, out: &mut Vec
             continue;
         }
         if path.is_dir() {
-            collect_unused(&path, root, used, out);
+            collect_unused(&path, root, prefix, used, out, ctx)?;
             continue;
         }
         if !looks_like_image(&name) {
             continue;
         }
+        ctx.step(&name)?;
         if used.contains(&key_of(&path)) {
             continue;
         }
         let rel = path
             .strip_prefix(root)
-            .map(|rel| format!("media/{}", rel.to_string_lossy().replace('\\', "/")))
+            .map(|rel| format!("{prefix}/{}", rel.to_string_lossy().replace('\\', "/")))
             .unwrap_or_else(|_| name.clone());
         let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
         out.push(OrphanFile { path, rel, size });
     }
+    Ok(())
 }
 
 /// 图片回收目录：`carre/data/pages/media/.trash/`。

@@ -28,6 +28,9 @@ import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
 import { usePartImage } from '../../composables/usePartImage'
 import PreviewDialog from '../catalog/PreviewDialog.vue'
+import { splitRows, type PartRow } from './partRows'
+import PartsPicker from './PartsPicker.vue'
+import ThreadNamer from './ThreadNamer.vue'
 
 const props = defineProps<{
   /** 块的键（只用来给 DOM 一个稳定前缀）。 */
@@ -42,18 +45,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: string[]): void }>()
 const app = useAppStore()
 
 /** 一行拆成（型号, 自己起的名字）：Tab 是 core 约定的分隔符。 */
-interface Row {
-  model: string
-  own: string
-}
-
-const rows = computed<Row[]>(() =>
-  (props.modelValue ?? []).map((line) => {
-    const at = line.indexOf('\t')
-    if (at < 0) return { model: line.trim(), own: '' }
-    return { model: line.slice(0, at).trim(), own: line.slice(at + 1).trim() }
-  })
-)
+const rows = computed<PartRow[]>(() => splitRows(props.modelValue ?? []))
 
 /** 型号 → 目录信息（名称 / 标准 / 页次 / 自动解析的公称直径）。 */
 const assists = ref<Record<string, PartAssist>>({})
@@ -99,12 +91,12 @@ watch(
 )
 
 /** 这一行显示的名字：自己起过用自己起的，否则用目录名。 */
-function nameOf(row: Row): string {
+function nameOf(row: PartRow): string {
   if (row.own) return row.own
   return assists.value[row.model]?.name ?? ''
 }
 
-function codeOf(row: Row): string {
+function codeOf(row: PartRow): string {
   return assists.value[row.model]?.code || row.model
 }
 
@@ -262,11 +254,11 @@ async function copyAll() {
 const pickedRow = computed(() => rows.value.find((row) => row.model === picked.value) ?? null)
 const pickedAssist = computed(() => (picked.value ? assists.value[picked.value] : undefined))
 
-function jumpToCatalog(row: Row) {
+function jumpToCatalog(row: PartRow) {
   app.requestNav({ tool: 'catalog', code: codeOf(row) })
 }
 
-async function copyModel(row: Row) {
+async function copyModel(row: PartRow) {
   try {
     await copyText(row.model)
     toastOk(`已复制件号：${row.model}`)
@@ -276,7 +268,7 @@ async function copyModel(row: Row) {
 }
 
 /** 只复制名称（不含型号）。要「型号 名称」就用「全部复制」。 */
-async function copyName(row: Row) {
+async function copyName(row: PartRow) {
   const text = nameOf(row).trim()
   if (!text) {
     app.setStatus('这一件还没有名称可复制', 'error')
@@ -399,96 +391,24 @@ onMounted(() => {
     </div>
 
     <div class="cols">
-      <div class="left">
-        <template v-if="!readonly">
-          <el-input
-            :model-value="keyword"
-            size="small"
-            placeholder="输型号 / 完整件号（YQ257B1016TF2）/ 名称，回车加入"
-            clearable
-            @update:model-value="search(String($event ?? ''))"
-            @keyup.enter="addFirstHit"
-          />
-          <div v-if="direct || hits.length" class="hits">
-            <div
-              v-if="direct"
-              class="hit"
-              :title="`整串当件号加入（目录里是 ${direct.code}）`"
-              @click="addDirect"
-            >
-              <span class="mono code">{{ keyword.trim() }}</span>
-              <span class="hint name">
-                {{ direct.name }}
-                <span class="via">· {{ direct.code }}</span>
-              </span>
-              <span class="plus">＋</span>
-            </div>
-            <div
-              v-for="hit in hits"
-              :key="hit.code"
-              class="hit"
-              :title="`加入 ${hit.code}`"
-              @click="addModel(hit.code)"
-            >
-              <span class="mono code">{{ hit.code }}</span>
-              <span class="hint name">{{ hit.name }}</span>
-              <span class="plus">＋</span>
-            </div>
-          </div>
-        </template>
-
-        <div class="added">
-          <div v-if="rows.length === 0" class="hint empty">
-            {{ readonly ? '（还没挂标准件）' : '空的：上面搜型号，点一条就进来' }}
-          </div>
-          <div
-            v-for="row in rows"
-            :key="`add-${row.model}`"
-            class="added-row"
-            :class="{ active: row.model === picked }"
-            :title="readonly ? `看这一件的图 / 双击去目录` : '点一行选中'"
-            @click="picked = row.model"
-            @dblclick="jumpToCatalog(row)"
-          >
-            <span class="mono code">{{ row.model }}</span>
-            <span class="hint name">{{ nameOf(row) }}</span>
-            <el-button
-              size="small"
-              text
-              title="复制件号（只有型号）"
-              @click.stop="copyModel(row)"
-            >
-              件号
-            </el-button>
-            <el-button
-              size="small"
-              text
-              title="复制「型号 名称」"
-              @click.stop="copyName(row)"
-            >
-              名称
-            </el-button>
-            <el-button
-              size="small"
-              text
-              title="去目录看这一件"
-              @click.stop="jumpToCatalog(row)"
-            >
-              ↗
-            </el-button>
-            <el-button
-              v-if="!readonly"
-              size="small"
-              text
-              type="danger"
-              title="从清单里移出"
-              @click.stop="removeModel(row.model)"
-            >
-              ×
-            </el-button>
-          </div>
-        </div>
-      </div>
+      <PartsPicker
+        :readonly="readonly"
+        :keyword="keyword"
+        :direct="direct"
+        :hits="hits"
+        :rows="rows"
+        :picked="picked"
+        :name-of="nameOf"
+        @search="search"
+        @add-first="addFirstHit"
+        @add-direct="addDirect"
+        @add-model="addModel"
+        @pick="picked = $event"
+        @jump="jumpToCatalog"
+        @copy-model="copyModel"
+        @copy-name="copyName"
+        @remove="removeModel"
+      />
 
       <div class="right">
         <template v-if="pickedRow">
@@ -517,45 +437,17 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 螺纹名生成器（只读态不显示：它的作用是改这一行的叫法） -->
-    <div v-if="!readonly && pickedRow" class="thread">
-      <div class="thread-line">
-        <span class="hint">公称直径</span>
-        <el-input
-          v-model="dia"
-          size="small"
-          class="dia"
-          placeholder="如 5"
-          @input="diaManual = true"
-        />
-        <span class="hint small">{{ diaManual ? '手填' : '自动' }}</span>
-        <span class="hint">件名</span>
-        <el-input v-model="noun" size="small" class="noun" placeholder="取这一件的产品名称" />
-      </div>
-      <div class="pitches">
-        <el-tag
-          v-for="item in pitches"
-          :key="item.pitch"
-          size="small"
-          :type="item.pitch === pitch ? 'primary' : 'info'"
-          :effect="item.pitch === pitch ? 'dark' : 'plain'"
-          class="pitch"
-          @click="pitch = item.pitch"
-        >
-          {{ item.pitch }}<template v-if="item.coarse">（粗）</template>
-        </el-tag>
-        <span v-if="pitches.length === 0" class="hint small">
-          {{ dia ? '这个直径没有螺距档位' : '型号里看不出直径，手填一个（如 5）' }}
-        </span>
-      </div>
-      <div class="preview mono">{{ preview || '—' }}</div>
-      <div class="thread-actions">
-        <el-button size="small" type="primary" :disabled="!preview" @click="useThreadName">
-          用这个名称
-        </el-button>
-        <span class="hint small">只改这一行的叫法，不动目录</span>
-      </div>
-    </div>
+    <ThreadNamer
+      v-if="!readonly && pickedRow"
+      v-model:dia="dia"
+      v-model:noun="noun"
+      :dia-manual="diaManual"
+      :pitches="pitches"
+      :pitch="pitch"
+      :preview="preview"
+      @pick-pitch="pitch = $event"
+      @use="useThreadName"
+    />
 
     <!-- 点图放大：目录那套看大图弹窗（Esc 关、← → 换图、滚轮缩放） -->
     <PreviewDialog
@@ -588,80 +480,6 @@ onMounted(() => {
   align-items: flex-start;
 }
 
-.left {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hits,
-.added {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.hits {
-  max-height: 170px;
-  overflow-y: auto;
-}
-
-.hit,
-.added-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 8px;
-  font-size: 12px;
-  cursor: pointer;
-  /* 窄的时候让它换行（按钮掉到下一行），而不是把名称挤没 */
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-
-.hit:hover,
-.added-row:hover {
-  background: var(--row-hover);
-}
-
-.added-row.active {
-  background: var(--accent-soft);
-}
-
-/* 「整串加进来」那一行末尾的目录编号：小一号、压暗，别和名称抢注意力 */
-.via {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.code {
-  flex: none;
-  font-weight: 700;
-  color: var(--accent-deep);
-}
-
-.name {
-  /* 名称占中间：件号在左、按钮在右，中间的余量都归名称（用户实测要求的排版）。
-     `min-width` 兜住下限，窗口很窄时靠整行换行（.added-row 是 flex-wrap）而不是被压没。 */
-  flex: 1 1 auto;
-  min-width: 6em;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.plus {
-  flex: none;
-  color: var(--accent);
-}
-
-.empty {
-  padding: 8px;
-}
 
 .right {
   width: 240px;
@@ -720,51 +538,6 @@ onMounted(() => {
   padding: 12px;
 }
 
-.thread {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.thread-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.dia {
-  width: 82px;
-  flex: none;
-}
-
-.noun {
-  flex: 1;
-  min-width: 0;
-}
-
-.pitches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.pitch {
-  cursor: pointer;
-}
-
-.preview {
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.thread-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
 .fill {
   flex: 1;

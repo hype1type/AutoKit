@@ -95,8 +95,8 @@ export const checkAiImportText = (code: string, text: string) =>
   call<AiRecognizeResult>('check_ai_import_text', { code, text })
 
 /** 识别一个编号某个槽位的图，返回草稿（**不落盘**）。 */
-export const checkAiRecognize = (code: string, slot: string, note = '') =>
-  call<AiRecognizeResult>('check_ai_recognize', { code, slot, note })
+export const checkAiRecognize = (code: string, slot: string, note = '', jobId?: string) =>
+  call<AiRecognizeResult>('check_ai_recognize', { code, slot, note, jobId: jobId ?? null })
 
 /**
  * 保存确认过的草稿。

@@ -10,8 +10,8 @@
 
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { errorText } from '../api/ipc'
 import { useAppStore } from '../stores/app'
+import { reportError } from './errors'
 
 type Tone = 'info' | 'ok' | 'error'
 
@@ -30,9 +30,9 @@ export function toastOk(text: string): void {
   toast(text, 'ok')
 }
 
-/** 失败统一走这里：`在做什么失败：具体错误`，同时进日志与状态栏。 */
+/** 失败统一走这里：写后端日志 + 状态栏 + 带「复制详情」的提示条。 */
 export function toastError(err: unknown, what: string): void {
-  toast(`${what}：${errorText(err)}`, 'error')
+  reportError(err, what)
 }
 
 /** 确认框（替代 window.confirm，危险操作用红按钮）。 */
@@ -51,6 +51,33 @@ export async function confirmAction(
     return true
   } catch {
     return false
+  }
+}
+
+/** 「有未保存的改动」时用户选了什么。 */
+export type SaveChoice = 'save' | 'discard' | 'cancel'
+
+/**
+ * 离开前问一句：保存 / 不保存 / 别走。
+ *
+ * 三态是必须的：只给两个按钮时，「取消」既可能是"别走"也可能被读成"不保存"，
+ * 用户猜不出来。这里约定 ——绿键保存、灰键不保存、Esc / 右上角叉 = 别走。
+ * `closeOnClickModal: false`：点空白处不能等于放弃改动。
+ */
+export async function askSaveChanges(what: string): Promise<SaveChoice> {
+  try {
+    await ElMessageBox.confirm(`有未保存的改动。先保存再${what}吗？`, '未保存的改动', {
+      confirmButtonText: `保存并${what}`,
+      cancelButtonText: `不保存，直接${what}`,
+      distinguishCancelAndClose: true,
+      closeOnClickModal: false,
+      type: 'warning',
+      draggable: true
+    })
+    return 'save'
+  } catch (action) {
+    // cancel = 点了「不保存」；close = 叉 / Esc，按「别走」处理
+    return action === 'cancel' ? 'discard' : 'cancel'
   }
 }
 

@@ -22,6 +22,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod error;
 pub mod history_trash;
+pub mod jobs;
 pub mod logging;
 pub mod orphan_trash;
 pub mod query;

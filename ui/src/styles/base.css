@@ -344,3 +344,29 @@ textarea,
   --el-table-header-bg-color: var(--toolbar-bg);
   --el-table-row-hover-bg-color: var(--row-hover);
 }
+
+/* 错误提示条里的「复制详情」：ElMessage 的 message 是个 VNode，样式得写全局 */
+.err-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+
+.err-copy {
+  flex: none;
+  margin-top: 1px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.err-copy:hover {
+  opacity: 1;
+}

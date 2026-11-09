@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use carre_tauri_lib::commands::pages;
+use carre_tauri_lib::commands::{page_io, pages};
 use carre_tauri_lib::state::AppState;
 
 /// 这个文件里的用例共用**同一个**临时数据目录。
@@ -137,9 +137,9 @@ fn page_and_template_round_trip() {
     let entry_id = payload.page.entries[0].id.clone();
     let after = pages::remove_entry("测试页".to_string(), entry_id).expect("删除条目失败");
     assert_eq!(after.page.entries.len(), 0);
-    let trash = pages::entry_trash();
+    let trash = page_io::entry_trash();
     assert_eq!(trash.len(), 1, "删掉的条目应该在回收站里");
-    let restored = pages::restore_entry(trash[0].file.clone()).expect("还原条目失败");
+    let restored = page_io::restore_entry(trash[0].file.clone()).expect("还原条目失败");
     assert!(restored.contains("第一条") || restored.contains("测试页") || !restored.is_empty());
     assert_eq!(
         pages::load_payload("测试页").unwrap().page.entries.len(),
@@ -148,9 +148,9 @@ fn page_and_template_round_trip() {
     );
 
     // 7) 导出内容非空
-    let markdown = pages::export_page_markdown("测试页".to_string()).expect("导出 Markdown 失败");
+    let markdown = page_io::export_page_markdown("测试页".to_string()).expect("导出 Markdown 失败");
     assert!(markdown.contains("测试页") || markdown.contains("螺栓"));
-    let json = pages::export_page_json("测试页".to_string()).expect("导出 JSON 失败");
+    let json = page_io::export_page_json("测试页".to_string()).expect("导出 JSON 失败");
     assert!(json.contains("carre-page"));
 
     // 8) 坏输入要报错，不 panic

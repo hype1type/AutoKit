@@ -28,6 +28,9 @@ import {
   type PathsView
 } from '../api/maintenance'
 import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
+import { copyDiagnosis } from '../ui/errors'
+import { isCancelled } from '../api/jobs'
+import { runJob } from '../composables/useJob'
 import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
 import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
@@ -101,11 +104,11 @@ async function doResetUi() {
 async function doBackup() {
   busy.value = true
   try {
-    const row = await makeBackup('手动')
+    const row = await runJob('backup', '正在备份整库…', (id) => makeBackup(id, '手动'))
     await reloadBackups()
     toastOk(`备份完成：${row.name}（${row.summary}）`)
   } catch (err) {
-    toastError(err, '备份失败')
+    if (!isCancelled(err)) toastError(err, '备份失败')
   } finally {
     busy.value = false
   }
@@ -119,12 +122,13 @@ async function doRestore(row: BackupRow) {
   if (!ok) return
   busy.value = true
   try {
-    const result = await restoreBackup(row.name)
+    const result = await runJob('restore', '正在还原…', (id) => restoreBackup(row.name, id))
     await reload()
     await app.loadPageTools()
     toastOk(`已还原 ${result.files} 个文件 → ${result.dir}`)
   } catch (err) {
-    toastError(err, '还原失败')
+    if (isCancelled(err)) app.setStatus('已取消还原', 'info')
+    else toastError(err, '还原失败')
   } finally {
     busy.value = false
   }
@@ -138,6 +142,12 @@ async function copyLogs() {
   } catch (err) {
     toastError(err, '复制日志失败')
   }
+}
+
+/** 复制诊断信息：版本 / 数据目录 / 最近错误 / 最近日志，一次给全。 */
+async function copyDiag() {
+  if (await copyDiagnosis()) toastOk('诊断信息已复制，可直接发给维护者')
+  else toastError('剪贴板不可用', '复制诊断信息失败')
 }
 
 async function doSaveLicense() {
@@ -509,9 +519,11 @@ onMounted(async () => {
                 打开日志目录
               </el-button>
               <el-button size="small" @click="copyLogs">复制最近日志</el-button>
+              <el-button size="small" @click="copyDiag">复制诊断信息</el-button>
               <el-button size="small" :icon="Refresh" @click="app.boot()">重新连接后端</el-button>
             </div>
-            出了问题时先「复制最近日志」，把内容一起发过来能少问几轮。
+            出了问题时先「复制诊断信息」（版本、最近错误、最近的日志一起带走），
+            把它发过来能少问好几轮。
           </template>
         </SettingGroup>
 

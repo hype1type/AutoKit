@@ -35,7 +35,7 @@ import {
 import { scriptList } from '../api/uiExtra'
 import { catiaMacroList } from '../api/catia'
 import { useAppStore } from '../stores/app'
-import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
+import { askSaveChanges, confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useHotkeys } from '../ui/hotkeys'
 import BlockSection from '../components/template/BlockSection.vue'
@@ -217,16 +217,17 @@ async function loadList(keep?: string) {
 /**
  * 这份草稿现在能不能丢（切模板 / 离开这一页时问一句）。
  *
- * 模板编辑没有「自动保存」，改动只活在这份内存草稿里：换掉它就真没了。
- * 没有改动直接放行；有改动弹确认，用户点取消就留在原地。
+ * 和数据页同一套口径：保存 / 不保存 / 别走。以前只有「丢掉改动」两选一，
+ * 想顺手存一下得先取消、再点保存、再走 —— 三步。
  */
 async function canDiscard(where: string): Promise<boolean> {
   if (!dirty.value) return true
-  return confirmAction(`模板「${draft.value?.名称 ?? ''}」有改动没保存，${where}会丢掉这些改动。`, {
-    title: '未保存的改动',
-    danger: true,
-    confirmText: '丢掉改动'
-  })
+  const choice = await askSaveChanges(where)
+  if (choice === 'cancel') return false
+  if (choice === 'discard') return true
+  await save()
+  // 存失败会保留 dirty：那就别放行，留在原地让用户重试
+  return !dirty.value
 }
 
 /**

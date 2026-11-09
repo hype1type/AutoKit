@@ -14,18 +14,18 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Files, Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import { importMedia, resolveMedia } from '../../api/pages'
 import { pasteImage } from '../../api/clipboard'
 import { COPY_EXCLUDED, TEXT_KINDS, specialField, type BlockFieldContext } from '../../ui/blockKinds'
-import { blockStyleVars } from '../../ui/blockStyle'
 import { scriptList } from '../../api/uiExtra'
 import { catiaMacroList } from '../../api/catia'
 import { imageBytes } from '../../api/image'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
+import EntryField from './EntryField.vue'
+import type { EntryFieldApi } from './entryFieldApi'
 import { makeBlobUrl, releaseBlobUrls } from '../../ui/blobUrl'
 
 const props = defineProps<{
@@ -146,15 +146,27 @@ function standardPartLines(): string[] {
   return lines
 }
 
-/** 这种块有没有专用控件：有就走注册表，没有走下面的通用分支。 */
-function specialIs(block: BlockDef) {
-  return specialField(block.类型)?.component
-}
-
 /** 专用控件的属性。查看态与编辑态只差 `readonly`，由 `fieldContext` 带上。 */
 function specialProps(block: BlockDef): Record<string, unknown> {
   const field = specialField(block.类型)
   return field ? field.props(block, fieldContext()) : {}
+}
+
+/**
+ * 交给 `EntryField` 的能力包。
+ *
+ * 函数都是闭包在 props 上的，值本身不会变，所以只建一次；缩略图表单独作为
+ * prop 传（它是响应式的，得让子组件自己追踪）。
+ */
+const fieldApi: EntryFieldApi = {
+  textOf,
+  listOf,
+  setText,
+  setNumber,
+  addImage,
+  pasteImageInto,
+  removeImage,
+  specialProps
 }
 
 function textOf(key: string): string {
@@ -301,138 +313,14 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
     <section v-for="[group, blocks] in groups" :key="group" class="group">
       <h4 v-if="group">{{ group }}</h4>
       <div class="fields">
-        <div
+        <EntryField
           v-for="block in blocks"
           :key="block.键"
-          class="field"
-          :class="{ wide: block.占宽 === '整栏' || block.类型 === '图片' }"
-          :style="blockStyleVars(block)"
-        >
-          <label class="label">
-            <span>{{ block.显示名 || block.键 }}</span>
-            <span v-if="block.必填" class="req">*</span>
-            <span v-if="block.单位" class="unit">（{{ block.单位 }}）</span>
-            <el-tooltip v-if="block.说明" :content="block.说明" placement="top">
-              <span class="q">?</span>
-            </el-tooltip>
-          </label>
-
-          <div v-if="block.类型 === '小标题'" class="sub-title">
-            {{ textOf(block.键) || block.显示名 || '（小标题）' }}
-          </div>
-
-          <!-- 专用控件（判断 / 复制 / 脚本 / CATIA宏 / 知识工程 / 标准件）：
-               查看态与编辑态共用这一处，区别只在传下去的 readonly ——
-               以前两段并列的 v-if 链各写一遍，漏改一次就是「查看视图里按钮整块消失」。 -->
-          <component
-            :is="specialIs(block)"
-            v-else-if="specialIs(block)"
-            v-bind="specialProps(block)"
-          />
-
-          <!-- 通用块 · 查看视图：值直接排出来，不给输入框 -->
-          <template v-else-if="props.readonly">
-            <div v-if="block.类型 === '图片'" class="images">
-              <div v-for="stored in listOf(block.键)" :key="stored" class="thumb">
-                <el-image
-                  v-if="thumbs[stored]"
-                  :src="thumbs[stored]"
-                  :preview-src-list="[thumbs[stored]]"
-                  fit="contain"
-                  class="thumb-img"
-                  preview-teleported
-                />
-                <div v-else class="thumb-empty hint">无预览</div>
-              </div>
-              <span v-if="listOf(block.键).length === 0" class="value">—</span>
-            </div>
-            <div v-else class="value" :class="{ pre: block.类型 === '长文本' }">
-              {{ textOf(block.键) || '—' }}
-            </div>
-          </template>
-
-          <el-select
-            v-else-if="block.类型 === '下拉'"
-            :model-value="textOf(block.键)"
-            clearable
-            filterable
-            placeholder="（未选）"
-            @update:model-value="setText(block.键, String($event ?? ''))"
-          >
-            <el-option v-for="option in block.选项" :key="option" :label="option" :value="option" />
-          </el-select>
-
-          <el-input
-            v-else-if="block.类型 === '长文本'"
-            :model-value="textOf(block.键)"
-            type="textarea"
-            :autosize="{ minRows: 2, maxRows: 8 }"
-            @update:model-value="setText(block.键, String($event ?? ''))"
-          />
-
-          <el-input
-            v-else-if="block.类型 === '数值'"
-            :model-value="textOf(block.键)"
-            type="number"
-            @update:model-value="setNumber(block.键, String($event ?? ''))"
-          />
-
-          <el-date-picker
-            v-else-if="block.类型 === '日期'"
-            :model-value="textOf(block.键)"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="选日期"
-            @update:model-value="setText(block.键, String($event ?? ''))"
-          />
-
-          <div v-else-if="block.类型 === '图片'" class="images">
-            <div v-for="stored in listOf(block.键)" :key="stored" class="thumb">
-              <el-image
-                v-if="thumbs[stored]"
-                :src="thumbs[stored]"
-                :preview-src-list="[thumbs[stored]]"
-                fit="contain"
-                class="thumb-img"
-                preview-teleported
-              />
-              <div v-else class="thumb-empty hint">无预览</div>
-              <el-button
-                class="thumb-del"
-                size="small"
-                circle
-                type="danger"
-                text
-                title="从条目里去掉这张图（文件仍留在页面目录）"
-                @click="removeImage(block, stored)"
-              >
-                ×
-              </el-button>
-              <span class="thumb-name mono" :title="stored">{{ stored.split('/').pop() }}</span>
-            </div>
-            <el-button size="small" :icon="Plus" @click="addImage(block)">选图</el-button>
-            <el-button
-              size="small"
-              :icon="Files"
-              title="把剪贴板里的图片贴进来（先截图或复制图片）"
-              @click="pasteImageInto(block)"
-            >
-              粘贴
-            </el-button>
-          </div>
-
-          <!-- 分隔线：core 里的类型，界面画一条线就够，不占录入空间 -->
-          <div v-else-if="block.类型 === '分隔线'" class="hr-block">
-            <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
-          </div>
-
-          <el-input
-            v-else
-            :model-value="textOf(block.键)"
-            :placeholder="block.类型 === '链接' ? 'https://… 或本地路径' : ''"
-            @update:model-value="setText(block.键, String($event ?? ''))"
-          />
-        </div>
+          :block="block"
+          :readonly="readonly === true"
+          :thumbs="thumbs"
+          :api="fieldApi"
+        />
       </div>
     </section>
 
@@ -467,14 +355,18 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   padding-bottom: 4px;
 }
 
-/* 块之间一条淡淡的分隔线：一屏下来好几块，没线看着是糊在一起的一坨 */
-.hr-block {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--border);
-  padding-top: 2px;
-  min-height: 1px;
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px 14px;
 }
 
+/*
+ * 块与块之间的细分隔线。
+ *
+ * 子组件（`EntryField`）的根元素仍带本组件的 scope 标记，所以这几条
+ * `>` 选择器照样生效；块内部的花样样式在那边，不在这里。
+ */
 .fields > .field {
   position: relative;
 }
@@ -497,160 +389,6 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   bottom: auto;
   width: auto;
   height: 1px;
-}
-.fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 8px 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.field.wide {
-  grid-column: 1 / -1;
-}
-
-.label {
-  font-size: var(--block-label-size, 11px);
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.req {
-  color: var(--danger);
-}
-
-.unit {
-  color: var(--hint-text);
-}
-
-.q {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  color: var(--hint-text);
-  font-size: 10px;
-  cursor: help;
-}
-
-.sub-title {
-  font-size: var(--block-size, 13px);
-  font-weight: var(--block-weight, 600);
-  text-align: var(--block-align, left);
-  padding: 2px 0;
-}
-
-/* 只读视图里的值：和输入框同一行高，看起来仍是「一格」 */
-.value {
-  min-height: 24px;
-  padding: 3px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: var(--sheet-bg);
-  font-size: var(--block-size, 12.5px);
-  font-weight: var(--block-weight, 400);
-  text-align: var(--block-align, left);
-  color: var(--text);
-  word-break: break-word;
-}
-
-/*
- * 模板里配的「对齐 / 字号 / 加粗」落到输入框上。
- *
- * 变量由 `:style` 挂在 `.field` 上（见 `ui/blockStyle.ts`），这里是唯一的消费点：
- * 输入框、多行框、日期框的内层都用同一组变量，否则「改了字号只有查看态变」。
- * 下拉的候选项是 flex 排的，text-align 对它没意义，所以只给输入类元素。
- */
-.field :deep(.el-input__inner),
-.field :deep(.el-textarea__inner) {
-  text-align: var(--block-align, left);
-  font-size: var(--block-size, inherit);
-  font-weight: var(--block-weight, 400);
-}
-
-.value.pre {
-  white-space: pre-wrap;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-}
-
-.chip {
-  font-size: 12px;
-}
-
-.parts-select {
-  width: 100%;
-}
-
-.images {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
-.thumb {
-  position: relative;
-  width: 100px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 4px;
-  background: var(--sheet-bg);
-}
-
-.thumb-img {
-  width: 90px;
-  height: 90px;
-  background: #fff;
-}
-
-.thumb-empty {
-  width: 90px;
-  height: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.thumb-name {
-  font-size: 9px;
-  color: var(--muted);
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thumb-del {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--panel);
 }
 
 .orphans {

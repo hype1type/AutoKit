@@ -11,6 +11,7 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import App from './App.vue'
 import PdfWindow from './PdfWindow.vue'
 import './styles/base.css'
+import { installErrorHandlers } from './ui/errors'
 
 /**
  * 两个入口共用一份产物，按**窗口 label** 分流（主窗口 `main`，取图窗口 `pdf`）。
@@ -25,4 +26,6 @@ const app = createApp(isPdfWindow ? PdfWindow : App)
 app.use(createPinia())
 // 组件库统一中文：日期选择、分页、弹窗按钮文案都是中文
 app.use(ElementPlus, { locale: zhCn, size: 'small', zIndex: 3000 })
+// 三道网必须在 mount 之前装：errorHandler 是配置项，挂载后再设就漏掉首屏渲染的异常
+installErrorHandlers(app)
 app.mount('#app')

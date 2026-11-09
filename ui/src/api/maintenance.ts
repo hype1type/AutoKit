@@ -58,10 +58,14 @@ export const purgeTemplateTrash = (path: string) => call<void>('purge_template_t
 export const purgeAllTemplateTrash = () => call<[number, number]>('purge_all_template_trash')
 
 export const listBackups = () => call<BackupRow[]>('list_backups')
-export const makeBackup = (tag?: string) => call<BackupRow>('make_backup', { tag: tag ?? null })
-export const restoreBackup = (name: string) => call<RestoreResult>('restore_backup', { name })
+// 三个长任务都收 `jobId`：进度走 `job:progress` 事件，取消靠 `cancel_job`。
+// id 由前端先传进来（见 `api/jobs.ts` 的说明），不传也能跑，只是没有进度和取消。
+export const makeBackup = (jobId: string, tag?: string) =>
+  call<BackupRow>('make_backup', { tag: tag ?? null, jobId })
+export const restoreBackup = (name: string, jobId: string) =>
+  call<RestoreResult>('restore_backup', { name, jobId })
 
-export const scanOrphans = () => call<OrphanRow[]>('scan_orphans')
+export const scanOrphans = (jobId: string) => call<OrphanRow[]>('scan_orphans', { jobId })
 export const trashOrphan = (path: string) => call<string>('trash_orphan', { path })
 
 /** 孤儿图片回收站里的一行（清理面板挪进来的图，回收站里要能看到 / 还原）。 */

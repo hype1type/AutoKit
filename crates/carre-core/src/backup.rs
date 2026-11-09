@@ -29,6 +29,22 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// 用户取消时返回的错误文本（命令层原样透给前端）。
+pub const CANCELLED: &str = "已取消";
+
+/// 进度回调：`(已完成, 总数, 当前文件)` → 返回 `false` 表示取消。
+///
+/// 用 `FnMut` 而不是 trait object：调用方几乎都是闭包（命令层把事件发给窗口），
+/// 泛型能让编译器把它内联掉 —— 几万个文件时这点开销是看得见的。
+pub type Progress<'a> = dyn FnMut(u64, u64, &str) -> bool + 'a;
+
+/// 复制过程中的进度上下文。
+struct CopyCtx<'a> {
+    done: u64,
+    total: u64,
+    on: &'a mut Progress<'a>,
+}
+
 /// 一起备份的两棵子树（`carre/<name>` → `<备份目录>/<name>`）。
 const TREES: [&str; 2] = ["data", "config"];
 
@@ -91,6 +107,18 @@ fn stamp() -> String {
 ///
 /// 同名目录已存在时加 `-2`、`-3`：同秒钟点两次也不会互相覆盖。
 pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
+    make_with(base, tag, &mut |_, _, _| true)
+}
+
+/// 带进度、可取消的备份。
+///
+/// 复制前先数一遍文件总数（只 `read_dir`，不读内容，几百毫秒），这样进度条从
+/// 一开始就是确定的；数不出来（权限问题）就当 0，界面退化成不确定进度。
+pub fn make_with(
+    base: &Path,
+    tag: &str,
+    on: &mut Progress<'_>,
+) -> Result<BackupInfo, String> {
     let root = backup_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
 
@@ -106,14 +134,29 @@ pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
     let mut stats = Stats::default();
     fs::create_dir_all(&dir).map_err(|e| format!("备份目录建不出来：{e}"))?;
 
+    let mut total = 0;
+    for tree in TREES {
+        let src = base.join("carre").join(tree);
+        if src.is_dir() {
+            total += count_tree(&src);
+        }
+    }
+    let mut ctx = CopyCtx {
+        done: 0,
+        total,
+        on,
+    };
+
     // 内容数据 + 设置，两棵子树各自整棵复制
     for tree in TREES {
         let src = base.join("carre").join(tree);
         if src.is_dir() {
             let dst = dir.join(tree);
-            copy_tree(&src, &dst, &mut stats).map_err(|e| format!("复制 {tree} 失败：{e}"))?;
+            copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
         }
     }
+    let (done, total) = (ctx.done, ctx.total.max(ctx.done));
+    (ctx.on)(done, total, "备份完成");
 
     Ok(BackupInfo {
         dir,
@@ -151,6 +194,18 @@ pub fn list(base: &Path) -> Vec<BackupInfo> {
 ///
 /// 顺序是「先备份当前 → 再覆盖」，中途失败至少还有还原前那份。
 pub fn restore(backup: &Path, base: &Path) -> Result<(usize, PathBuf), String> {
+    restore_with(backup, base, &mut |_, _, _| true)
+}
+
+/// 带进度、可取消的还原。
+///
+/// 进度总数把「先备份当前库」那一步也算进去 —— 那一步同样是整库复制，
+/// 而且往往比还原本身还慢；不给它进度，用户会以为卡在 0%。
+pub fn restore_with(
+    backup: &Path,
+    base: &Path,
+    on: &mut Progress<'_>,
+) -> Result<(usize, PathBuf), String> {
     if !backup.is_dir() {
         return Err("这个备份目录不存在".into());
     }
@@ -158,14 +213,39 @@ pub fn restore(backup: &Path, base: &Path) -> Result<(usize, PathBuf), String> {
         return Err("不像是一个备份目录（既没有 data/ 也没有 config/）".into());
     }
 
-    let safety = make(base, "还原前")?;
+    let mut incoming = 0;
+    for tree in TREES {
+        let src = backup.join(tree);
+        if src.is_dir() {
+            incoming += count_tree(&src);
+        }
+    }
+    let mut safety_total = 0;
+    for tree in TREES {
+        let src = base.join("carre").join(tree);
+        if src.is_dir() {
+            safety_total += count_tree(&src);
+        }
+    }
+    let total = incoming + safety_total;
+
+    // 先把手头这份存起来：宁可多花几秒，也不能让「选错备份」变成不可逆
+    let safety = make_with(base, "还原前", &mut |done, _sub, text| {
+        on(done.min(safety_total), total, &format!("先备份当前库：{text}"))
+    })?;
 
     let mut stats = Stats::default();
+    let mut ctx = CopyCtx {
+        done: safety_total,
+        total,
+        on,
+    };
     for tree in TREES {
         let src = backup.join(tree);
         if src.is_dir() {
             let dst = base.join("carre").join(tree);
-            copy_tree(&src, &dst, &mut stats).map_err(|e| format!("还原 {tree} 失败：{e}"))?;
+            copy_tree(&src, &dst, &mut stats, &mut ctx)
+                .map_err(|e| copy_error(e, tree))?;
         }
     }
     // 1.3.x 的备份：三个 json 摊在顶层，还原时落回 carre/config/
@@ -180,8 +260,19 @@ pub fn restore(backup: &Path, base: &Path) -> Result<(usize, PathBuf), String> {
             stats.files += 1;
         }
     }
+    let (done, total) = (ctx.done.max(ctx.total), ctx.total.max(ctx.done));
+    (ctx.on)(done, total, "还原完成");
 
     Ok((stats.files, safety.dir))
+}
+
+/// 复制失败的文案：被取消不是「失败」，别让用户以为数据出问题了。
+fn copy_error(err: io::Error, tree: &str) -> String {
+    if err.kind() == io::ErrorKind::Interrupted {
+        CANCELLED.to_string()
+    } else {
+        format!("复制 {tree} 失败：{err}")
+    }
 }
 
 #[derive(Default)]
@@ -190,8 +281,13 @@ struct Stats {
     bytes: u64,
 }
 
-/// 递归复制目录。`dst` 不存在就建。
-fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats) -> io::Result<()> {
+/// 递归复制目录。`dst` 不存在就建。每 20 个文件汇报一次进度并检查取消。
+fn copy_tree(
+    src: &Path,
+    dst: &Path,
+    stats: &mut Stats,
+    ctx: &mut CopyCtx<'_>,
+) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -203,7 +299,7 @@ fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats) -> io::Result<()> {
             if SKIP_DIRS.iter().any(|s| *s == name_str) {
                 continue;
             }
-            copy_tree(&entry.path(), &dst.join(&name), stats)?;
+            copy_tree(&entry.path(), &dst.join(&name), stats, ctx)?;
         } else if ty.is_file() {
             if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s)) {
                 continue;
@@ -217,10 +313,47 @@ fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats) -> io::Result<()> {
             fs::copy(&from, &to)?;
             stats.files += 1;
             stats.bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+
+            ctx.done += 1;
+            if ctx.done % 20 == 0 || ctx.done >= ctx.total {
+                let (done, total, label) = (ctx.done, ctx.total, name_str.to_string());
+                if !(ctx.on)(done, total, &label) {
+                    // 用 Interrupted 而不是新建错误类型：`io::Error` 本来就有这个语义，
+                    // 上层 `copy_error` 按 kind 就能把「取消」和「真失败」分开。
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, CANCELLED));
+                }
+            }
         }
         // 符号链接等一律不碰
     }
     Ok(())
+}
+
+/// 数一遍要复制多少文件（跳过规则与 [`copy_tree`] 完全一致，否则进度条永远到不了 100%）。
+fn count_tree(dir: &Path) -> u64 {
+    let mut total = 0;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let Ok(ty) = entry.file_type() else {
+            continue;
+        };
+        if ty.is_dir() {
+            if SKIP_DIRS.iter().any(|s| *s == name_str) {
+                continue;
+            }
+            total += count_tree(&entry.path());
+        } else if ty.is_file()
+            && !SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s))
+            && !SKIP_FILES.iter().any(|s| *s == name_str)
+        {
+            total += 1;
+        }
+    }
+    total
 }
 
 /// 只数不复制（列表里显示大小用）。
@@ -372,6 +505,25 @@ mod tests {
         fs::create_dir_all(tmp.join("随便一个目录")).unwrap();
         let err = restore(&tmp.join("随便一个目录"), &tmp).unwrap_err();
         assert!(err.contains("不像是一个备份目录"), "实际：{err}");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// 取消要能真的停下来：回调返回 false 之后，后面的文件不再复制。
+    #[test]
+    fn cancel_stops_the_copy_and_reports_cancelled() {
+        let tmp = std::env::temp_dir().join(format!("carre-cancel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+
+        let mut seen = 0;
+        let err = make_with(&tmp, "库", &mut |done, _total, _text| {
+            seen = done;
+            false // 第一次汇报就取消
+        })
+        .unwrap_err();
+
+        assert_eq!(err, CANCELLED);
+        assert!(seen > 0, "取消前应该至少汇报过一次进度");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

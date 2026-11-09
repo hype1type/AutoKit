@@ -34,24 +34,29 @@
 - `crates/carre-tauri/src/catia.rs` 目前同时是"COM 适配器 + 宏协议解析 + 文案拼装 + IPC 命令"。
   **新增宏能力时不要在它里面塞业务判定**，往 `MacroSchema` / `parse_macro_schema` 这类纯函数里加，
   纯函数必须能单测（不连 CATIA）。
-- 后端有六个文件超 §1.2 的 800 行（`check.ps1` 开头的规模盘点会列出来，数字以它为准）：
+- 后端与前端**目前都回到 §1.2 线内了**（`scripts/check.ps1` 开头的规模盘点为准，
+  它只报告不判失败 —— 别看到绿就以为可以随便长）。拆的口径固定成两条，以后照这个办：
 
-  | 文件 | 行数 |
-  |---|---|
-  | `carre-core/src/specs.rs` | 1611 |
-  | `carre-core/src/page.rs` | 1358 |
-  | `carre-core/src/template.rs` | 1184 |
-  | `commands/parser.rs` | 1153 |
-  | `commands/pages.rs` | 1042 |
-  | `carre-core/src/export.rs` | 854 |
+  1. **测试外置**：`#[cfg(test)] #[path = "xxx_tests.rs"] mod tests;`，测试文件里直接
+     写 `use super::*;`。**不要再包一层 `mod tests { }`** —— 包了以后 `super` 指的是外面
+     那个测试模块，`Template` / `BlockKind` 这些全都找不到。测试私有的辅助函数若要用
+     模块内的私有函数，把那个函数放开成 `pub(crate)`，再在父模块写一行
+     `#[cfg(test)] pub(crate) use xxx::{…};`。
+  2. **按用途拆子模块**：`xxx.rs` + `xxx/` 目录，原文件留 `mod a; pub use a::*;`，
+     对外路径 `specs::foo` / `page::delete_page` 一行都不用改，调用方无感。已经这样拆的：
+     `specs/`（旋转 / 入库 / 回收站 / 覆盖度）、`page/`（回收站 / 工具页）、
+     `template/`（存读 / 回收站）、`commands/parser/`（导出 / 速查 / 看板）。
+     子模块开头写 `use super::*;` 就能拿到父模块的导入与私有项；父模块 `pub use` 出去的
+     东西也会被带进来，所以兄弟模块之间可以直接互用。
 
-  都是功能一层层堆出来的，**不要再往里塞分支**：新规则放独立模块或 `specs/` 下的子模块，
-  改它们时优先把纯规则提成函数并加测试。`parser.rs` 里的导出规则尤其别再长。
-- 前端还有三个文件压在 §1.2 上限上：`components/pages/PartsField.vue`（750，超组件上限
-  600）、`components/pages/EntryForm.vue`（637）、`views/ParserView.vue`（895，压 900 的线）。
-  前两个都在块渲染路径上，所有块类型都会走到 —— **改它们时先拆再加功能**，不要顺手再
-  塞五十行；拆之前要在实机上把各类块的查看态 / 编辑态点一遍（拆错了只会在某个不常用的
-  块上出问题，你不会立刻发现）。
+  这两条也适用于**前端**：`PartRows`（数据形状）之类的小工具放 `.ts`，纯展示的一段
+  单独成 `.vue`，父组件只留状态 —— 见下一条。
+- 前端现在最接近上限的是 `views/ParserView.vue`（895，压 900 的线）。块渲染路径上的
+  `EntryForm.vue`（块表单：状态 + 分组排版）与 `EntryField.vue`（单块：标签 + 控件）以前是
+  一个 670 行的文件，已按「谁持有状态 / 谁只画」拆开：**改块类型时两边都要看**，
+  加控件加在 `EntryField`，加状态加在 `EntryForm`（能力通过 `entryFieldApi.ts` 的
+  `EntryFieldApi` 传下去，子组件只调用、不持有）。拆这类文件之前要在实机上把各类块的
+  查看态 / 编辑态点一遍（拆错了只会在某个不常用的块上出问题，你不会立刻发现）。
 - 前端 `ui/src/ui/query.ts` 与后端 `crates/carre-tauri/src/query.rs` 是同一套搜索语法的两份实现。
   改任何一份，必须同时改另一份，并补 `testdata/query_cases.json` 的用例（见 §5.3）。
   **这份 JSON 两边都在跑**（`crates/carre-tauri/src/query.rs` 的 `shared_cases_with_frontend`
