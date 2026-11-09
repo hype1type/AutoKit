@@ -10,7 +10,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { Clock, Plus, Refresh } from '@element-plus/icons-vue'
 
 import {
   duplicateEntry,
@@ -304,11 +304,8 @@ async function saveAndView() {
 }
 
 /**
- * 条目内容变了。
- *
- * 编辑态只标脏（等用户点保存 —— 不再停手自动落盘，否则「放弃改动」就点不上了）；
- * **查看态**走到这里的一定是「快速标记」类改动（知识工程块的「已校对」），
- * 直接静默存掉，不打扰用户。
+ * 条目内容变了：编辑态只标脏（等用户点保存 —— 不再停手自动落盘，否则「放弃改动」就点不上了）；
+ * **查看态**走到这里的一定是「快速标记」类改动（知识工程块的「已校对」），直接静默存掉，不打扰用户。
  */
 async function onEntryChange() {
   if (mode.value === 'edit') {
@@ -332,13 +329,9 @@ function markDirty() {
 }
 
 /**
- * 把草稿写回去（标题先按「标题来源块」统一）。
- *
- * - `pageName` 默认当前页；**切页时必须显式传旧页名**——切页那一刻 `props.pageName`
- *   已经变成新页了，拿它去存会把旧页的草稿写进新页。
+ * 把草稿写回去（标题先按「标题来源块」统一）。返回是否成功：失败时调用方**必须停止后续动作**。
+ * - `pageName` 默认当前页；**切页时必须显式传旧页名**——那一刻 `props.pageName` 已经是新页了。
  * - `replacePayload = false` 时只落盘、不动 `payload`（切页时 `payload` 马上要被覆盖）。
- *
- * 返回是否成功：失败时调用方**必须停止后续动作**（比如别切条目），否则草稿就丢了。
  */
 async function persistDraft(pageName = props.pageName, replacePayload = true): Promise<boolean> {
   if (!draft.value) return true
@@ -496,14 +489,18 @@ const {
   open: historyOpen,
   entry: historyEntry,
   openFor: openHistory,
+  openActive: openHistoryActive,
   restored: onHistoryRestored
-} = usePageHistory(async (entryId) => {
-  dirty.value = false
-  payload.value = await getPage(props.pageName)
-  activeId.value = entryId
-  await selectEntry(entryId)
-  app.setStatus('已还原历史版本（记得保存）', 'ok')
-})
+} = usePageHistory(
+  async (entryId) => {
+    dirty.value = false
+    payload.value = await getPage(props.pageName)
+    activeId.value = entryId
+    await selectEntry(entryId)
+    app.setStatus('已还原历史版本（记得保存）', 'ok')
+  },
+  () => payload.value?.page.条目.find((entry) => entry.id === activeId.value) ?? null
+)
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
   // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉。
@@ -582,9 +579,7 @@ let unlistenClose: (() => void) | null = null
 let forceClose = false
 
 /**
- * 「要离开了，草稿怎么办」：有改动就先存，存不下再问一句。
- *
- * 三个出口共用：切条目、切页、切工具页（`leaveGuard`）、关窗口。
+ * 「要离开了，草稿怎么办」：有改动就先存，存不下再问一句。切条目 / 切页 / 切工具页 / 关窗口共用。
  * 存失败时**留一条出路**——否则磁盘一出错，窗口就永远关不掉。
  */
 async function ensureDraftSaved(where: string): Promise<boolean> {
@@ -597,10 +592,8 @@ async function ensureDraftSaved(where: string): Promise<boolean> {
   })
 }
 
-/**
- * 导航守卫（切工具页时被调用）。存下来是为了**卸载时只注销自己那一份**：
- * 新旧视图的卸载/挂载顺序不保证，无参注销可能把刚挂上来的视图的守卫清掉。
- */
+/** 导航守卫（切工具页时被调用）。存成具名函数是为了**卸载时只注销自己那一份**：新旧视图的
+ *  卸载/挂载顺序不保证，无参注销可能把刚挂上来的视图的守卫清掉。 */
 const leaveGuard = () => ensureDraftSaved('离开')
 
 onMounted(async () => {
@@ -608,8 +601,7 @@ onMounted(async () => {
   await load(intent?.entryId)
   // 切工具页会卸载这个视图，草稿跟着没 —— 交给统一的导航守卫拦一下
   setLeaveGuard(leaveGuard)
-  // 关窗口时草稿还有改动 → 先存再关。不拦的话「改了一半顺手关掉」就是全丢。
-  // 拿不到窗口句柄（浏览器里跑前端 / 权限没开）不该连累页面本身，失败就当没这层保护。
+  // 关窗口时草稿还有改动 → 先存再关；拿不到窗口句柄（跑纯前端 / 权限没开）就当没这层保护
   try {
     unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
       // `forceClose` 是「用户已经确认过要丢改动」的通行证：确认后再 `close()` 会
@@ -651,6 +643,9 @@ onBeforeUnmount(() => {
           <el-radio-button value="view">查看</el-radio-button>
           <el-radio-button value="edit">编辑</el-radio-button>
         </el-radio-group>
+        <el-button :icon="Clock" :disabled="!activeId" title="当前条目的历史版本" @click="openHistoryActive">
+          历史
+        </el-button>
         <template v-if="mode === 'edit'">
           <el-button @click="saveAndView">
             保存{{ dirty ? '（未保存）' : '' }}

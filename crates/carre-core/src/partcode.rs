@@ -168,17 +168,19 @@ fn normalize_diameter(text: &str) -> Option<String> {
     Some(format!("M{digits}"))
 }
 
-/// 螺钉类零件的直径写法纠正：`35` 其实是 `3.5`，公称直径只留整数位 `3`。
+/// 自攻螺钉的直径写法纠正：`35` 其实是 `3.5`，公称直径只留整数位 `3`。
 ///
-/// 为什么只对「螺钉」：螺栓/螺母的两位代号就是直径（`10` = M10），
-/// 而自攻螺钉的规格 `ST3.5` 在编号里常写成 `35`。阈值取 20 —— 真实螺钉
-/// 公称直径都在 10 以下，出现 20 以上肯定是丢了小数点，这样 `M8` / `M10`
-/// 不会被误伤成 `M0.8` / `M1.0`。带前缀的写法（`M35` / `ST35`）也认。
+/// 为什么**只认自攻螺钉**（名称以「自攻…螺钉」收尾）：把小数点省掉是自攻螺钉的
+/// 编号习惯（`ST3.5` 写成 `ST35`）；机螺钉 / 紧定螺钉写 `35` 就是 `35`，螺栓、螺母
+/// 的两位代号本来就是直径（`10` = M10），都不该被除以 10。
+/// 阈值再取 20 —— 自攻螺钉的真实公称直径都在 10 以下，出现 20 以上肯定是丢了小数点，
+/// 这样 `M8` / `M10` 不会被误伤成 `M0.8` / `M1.0`。带前缀的写法（`M35` / `ST35`）也认。
 ///
-/// 小数位按车间报料的口径**截掉**（不是四舍五入）：`ST35` → `3`、`ST35` 不会变成
-/// `4`；本来就是小数的写法（`M3.5`、`4.8`）不走这一步，原样留着。
+/// 小数位按车间报料的口径**截掉**（不是四舍五入）：`ST35` → `3`、不会变成 `4`；
+/// 本来就是小数的写法（`M3.5`、`4.8`）不走这一步，原样留着。
 pub fn screw_diameter(noun: &str, diameter: &str) -> String {
-    if !noun.contains("螺钉") {
+    let noun = noun.trim();
+    if !(noun.contains("自攻") && noun.ends_with("螺钉")) {
         return diameter.to_string();
     }
     let raw = diameter.trim();
@@ -270,6 +272,18 @@ mod tests {
         assert_eq!(auto_diameter(&catalog, "ST63").as_deref(), Some("M6"));
         // 不是 ST 打头的照旧（型号里没有尺寸代号就还是 None）
         assert_eq!(auto_diameter(&catalog, "ABC"), None);
+    }
+
+    /// 只有自攻螺钉走 ÷10：机螺钉 / 紧定螺钉 / 螺母的两位代号就是它自己。
+    #[test]
+    fn only_tapping_screws_divide_by_ten() {
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "35"), "3");
+        assert_eq!(screw_diameter("自攻锁紧螺钉", "ST35"), "M3");
+        assert_eq!(screw_diameter("十字槽盘头螺钉", "35"), "35");
+        assert_eq!(screw_diameter("内六角紧定螺钉", "63"), "63");
+        assert_eq!(screw_diameter("六角螺母", "63"), "63");
+        // 已经是小数的写法不截：3.5 在 20 以下
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "M3.5"), "M3.5");
     }
 
     /// 存储形式：只有型号时不带 Tab；带名字时用 Tab 分开（空格留给粘贴文本）。

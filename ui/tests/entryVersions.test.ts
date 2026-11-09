@@ -108,3 +108,22 @@ describe('EntryVersionsDialog', () => {
     wrapper.unmount()
   })
 })
+
+/** 工具栏那个「历史」按钮：给**当前选中的**那条开弹窗（右键那条路照旧）。 */
+describe('usePageHistory', () => {
+  it('openActive 打开当前条目；没选中时什么都不做', async () => {
+    const { usePageHistory } = await import('../src/composables/usePageHistory')
+    const current = { id: 'e9', 标题: 'x', 块: {}, 更新时间: '' }
+    let picked: typeof current | null = current
+    const history = usePageHistory(async () => {}, () => picked)
+
+    history.openActive()
+    expect(history.open.value).toBe(true)
+    expect(history.entry.value?.id).toBe('e9')
+
+    history.open.value = false
+    picked = null
+    history.openActive()
+    expect(history.open.value).toBe(false)
+  })
+})

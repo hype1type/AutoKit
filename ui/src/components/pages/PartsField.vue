@@ -10,12 +10,11 @@
  * 只读态也是这个布局（图照样能看），只是没有搜索框和螺纹生成器。
  * 编辑态多一条螺纹名生成器：公称直径 + 螺距 chips + 件名 → 预览 → 用这个名称。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { DocumentCopy } from '@element-plus/icons-vue'
 
 import { searchCatalog, type CatalogRow } from '../../api/catalog'
 import { copyText, readClipboardText } from '../../api/clipboard'
-import { imageBytes, slotImages } from '../../api/image'
 import {
   parsePartsText,
   partAssist,
@@ -27,7 +26,7 @@ import {
 } from '../../api/parts'
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
-import { makeBlobUrl, releaseBlobUrl } from '../../ui/blobUrl'
+import { usePartImage } from '../../composables/usePartImage'
 import PreviewDialog from '../catalog/PreviewDialog.vue'
 
 const props = defineProps<{
@@ -58,15 +57,36 @@ const rows = computed<Row[]>(() =>
 
 /** 型号 → 目录信息（名称 / 标准 / 页次 / 自动解析的公称直径）。 */
 const assists = ref<Record<string, PartAssist>>({})
+/** 正在查的那些：同一型号同时被列表和右栏问到，只发一次 IPC。 */
+const assistPending = new Map<string, Promise<void>>()
 
-async function loadAssist(model: string) {
-  if (!model || assists.value[model]) return
-  try {
-    assists.value[model] = await partAssist(model)
-  } catch {
-    /* 查不到就退化成「只有型号」，不影响录入 */
-  }
+function loadAssist(model: string): Promise<void> {
+  if (!model || assists.value[model]) return Promise.resolve()
+  const running = assistPending.get(model)
+  if (running) return running
+  const task = partAssist(model)
+    .then((assist) => {
+      assists.value[model] = assist
+    })
+    .catch(() => {
+      /* 查不到就退化成「只有型号」，不影响录入 */
+    })
+    .finally(() => assistPending.delete(model))
+  assistPending.set(model, task)
+  return task
 }
+
+// 右栏那张图的状态（选中哪一件、图从哪来）。**要建在下面那个 rows watch 之前**：
+// watch 带 `immediate`，setup 里当场就会跑，读一个还没声明的 ref 是 TDZ 报错 ——
+// 报错被 Vue 吞掉，表现就是「只有一个件时右栏不出图」（第一件没被自动选中）。
+const { picked, imageUrl, previewOpen, previewPaths, previewStart } = usePartImage(
+  async (model) => {
+    // 目录编号可能还没查回来（刷新 / 刚加进来 / 只有一个件时尤其明显）：
+    // 不等它就会拿**完整件号**去问图（`Q3201016`），一张都问不到 —— 右栏空着、点了也没反应。
+    await loadAssist(model)
+    return assists.value[model]?.code || model
+  }
+)
 
 watch(
   rows,
@@ -93,19 +113,36 @@ function codeOf(row: Row): string {
 // ---------------------------------------------------------------------------
 const keyword = ref('')
 const hits = ref<CatalogRow[]>([])
+/**
+ * 「整串当型号」的解析结果。
+ *
+ * 目录搜索只认编号 / 名称，`YQ257B1016TF2` 这种「企业代号 + 规格后缀」的完整件号
+ * 是搜不到的；但 `part_assist` 能按最长前缀（`YQ…` 从第一个 `Q` 起头）认出它属于
+ * 目录里 `Q257B` 那一条 —— 和「标准件解析」用的是同一套 `partcode::catalog_code_of`。
+ * 认出来了就在列表最上面多给一行「整串加进来」，回车加的是**输入的整串**（规格不丢）。
+ */
+const direct = ref<PartAssist | null>(null)
 let searchSeq = 0
 
 async function search(text: string) {
   keyword.value = text
   const query = text.trim()
   const seq = ++searchSeq
+  direct.value = null
   if (!query) {
     hits.value = []
     return
   }
   try {
     const found = await searchCatalog(query, 12)
-    if (seq === searchSeq) hits.value = found
+    if (seq !== searchSeq) return
+    hits.value = found
+    // 输入本身就是目录编号（`Q320`）时不用再解析：搜出来的第一条就是它
+    const exact = found.some((row) => row.code.toUpperCase() === query.toUpperCase())
+    if (exact || query.length < 4) return
+    const assist = await partAssist(query).catch(() => null)
+    if (seq !== searchSeq) return
+    if (assist?.name) direct.value = assist
   } catch {
     if (seq === searchSeq) hits.value = []
   }
@@ -126,13 +163,33 @@ async function addModel(model: string) {
   picked.value = code
   keyword.value = ''
   hits.value = []
+  direct.value = null
   void loadAssist(code)
 }
 
-/** 回车：加第一条命中。 */
-function addFirstHit() {
+/** 点「整串加进来」：存的是输入的完整件号（`YQ257B1016TF2`），不是目录编号。 */
+function addDirect() {
+  const model = keyword.value.trim()
+  if (model) void addModel(model)
+}
+
+/** 回车：优先加「整串」（用户输的就是完整件号），否则加第一条命中。 */
+async function addFirstHit() {
+  if (direct.value) {
+    addDirect()
+    return
+  }
   const first = hits.value[0]
-  if (first) void addModel(first.code)
+  if (first) {
+    void addModel(first.code)
+    return
+  }
+  // 搜索还没回来 / 搜不到：直接把输入当件号试一次（`Q3201016` 这种带后缀的）
+  const model = keyword.value.trim()
+  if (model.length < 4) return
+  const assist = await partAssist(model).catch(() => null)
+  if (assist?.name) void addModel(model)
+  else app.setStatus(`认不出「${model}」是哪一条`, 'error')
 }
 
 function removeModel(model: string) {
@@ -199,56 +256,8 @@ async function copyAll() {
 }
 
 // ---------------------------------------------------------------------------
-// 右栏：选中件的标准件图
+// 右栏：选中件的标准件图（状态和取图在 `usePartImage`，状态见上面的声明）
 // ---------------------------------------------------------------------------
-const picked = ref('')
-const imageUrl = ref('')
-/**
- * 点图放大：用目录那套**看大图**弹窗（`catalog/PreviewDialog`），
- * 和知识工程块的「产品」按钮同一个框 —— Esc 关、← → 在这一件的几张图之间换、滚轮缩放。
- * 以前是自己拿 teleport 画个遮罩，只能看一张、不能换图也不能缩放。
- */
-const previewOpen = ref(false)
-/** 这一件挂的全部图（**标准件排第一**：缩略图和大图的起始位置都按它）。 */
-const previewPaths = ref<string[]>([])
-const previewStart = ref(0)
-
-watch(picked, (model) => {
-  void showPicked(model)
-})
-
-async function showPicked(model: string) {
-  // 换图前先把上一张的 blob URL 还回去，否则每点一次就漏一份原图
-  releaseBlobUrl(imageUrl.value)
-  imageUrl.value = ''
-  previewPaths.value = []
-  previewStart.value = 0
-  if (!model) return
-  const code = assists.value[model]?.code || model
-  try {
-    const bundle = await slotImages(code)
-    const withImage = bundle.slots.filter((slot) => Boolean(slot.path))
-    // 标准件提到最前（稳定排序：其余保持后端给的顺序）
-    const ordered = withImage
-      .map((slot, index) => ({ slot, index }))
-      .sort((a, b) => {
-        if (a.slot.slot === b.slot.slot) return a.index - b.index
-        if (a.slot.slot === '标准件') return -1
-        if (b.slot.slot === '标准件') return 1
-        return a.index - b.index
-      })
-      .map((item) => item.slot)
-    previewPaths.value = ordered.map((slot) => String(slot.path))
-    const part = ordered[0]
-    if (!part?.path) return
-    const bytes = await imageBytes(part.path)
-    imageUrl.value = makeBlobUrl(bytes)
-  } catch {
-    /* 没有标准件图就留空，界面会退化成一句提示 */
-  }
-}
-
-onBeforeUnmount(() => releaseBlobUrl(imageUrl.value))
 
 const pickedRow = computed(() => rows.value.find((row) => row.model === picked.value) ?? null)
 const pickedAssist = computed(() => (picked.value ? assists.value[picked.value] : undefined))
@@ -395,12 +404,25 @@ onMounted(() => {
           <el-input
             :model-value="keyword"
             size="small"
-            placeholder="输型号（Q3）或名称（螺栓），回车加第一条"
+            placeholder="输型号 / 完整件号（YQ257B1016TF2）/ 名称，回车加入"
             clearable
             @update:model-value="search(String($event ?? ''))"
             @keyup.enter="addFirstHit"
           />
-          <div v-if="hits.length" class="hits">
+          <div v-if="direct || hits.length" class="hits">
+            <div
+              v-if="direct"
+              class="hit"
+              :title="`整串当件号加入（目录里是 ${direct.code}）`"
+              @click="addDirect"
+            >
+              <span class="mono code">{{ keyword.trim() }}</span>
+              <span class="hint name">
+                {{ direct.name }}
+                <span class="via">· {{ direct.code }}</span>
+              </span>
+              <span class="plus">＋</span>
+            </div>
             <div
               v-for="hit in hits"
               :key="hit.code"
@@ -608,6 +630,12 @@ onMounted(() => {
 
 .added-row.active {
   background: var(--accent-soft);
+}
+
+/* 「整串加进来」那一行末尾的目录编号：小一号、压暗，别和名称抢注意力 */
+.via {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .code {

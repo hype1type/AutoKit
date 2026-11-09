@@ -230,5 +230,8 @@ mod screw_tests {
         assert_eq!(screw_diameter("内六角花形自攻螺钉", "6"), "6");
         assert_eq!(screw_diameter("内六角花形自攻螺钉", "10"), "10");
         assert_eq!(screw_diameter("六角螺母", "63"), "63");
+        // 只有自攻螺钉会省小数点：机螺钉 / 紧定螺钉写 35 就是 35
+        assert_eq!(screw_diameter("十字槽盘头螺钉", "35"), "35");
+        assert_eq!(screw_diameter("内六角紧定螺钉", "35"), "35");
     }
 }
