@@ -357,9 +357,11 @@ pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
         // 覆盖之前把**旧的那一份**留档：条目历史就是靠这一步攒起来的。
         // 内容没变（点一下保存、切回查看）就不留档，否则历史里全是重复。
         let old = page.entries.iter().find(|e| e.id == entry.id).cloned();
-        let changed = old.as_ref().is_some_and(|previous| {
-            serde_json::to_string(previous).ok() != serde_json::to_string(&entry).ok()
-        });
+        // 只比内容（不比 `更新时间`）：每次 upsert 都会刷它，带上它比就永远「变了」，
+        // 历史里会攒一串一模一样的版本
+        let changed = old
+            .as_ref()
+            .is_some_and(|previous| !entry_history::same_content(previous, &entry));
         page.upsert(entry);
         Ok(if changed { old } else { None })
     })?;

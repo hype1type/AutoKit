@@ -27,6 +27,11 @@
   --danger: #d93b30;
   --danger-deep: #b32b22;
   --guide: #00897b;
+  /* 文本差异（条目历史）：删掉的、新增的 */
+  --diff-del: #b32b22;
+  --diff-del-bg: #fbe9e7;
+  --diff-add: #1f7a3d;
+  --diff-add-bg: #e3f3e8;
 
   /* 侧栏 */
   --sidebar-bg: #fdfdfe;
@@ -85,6 +90,11 @@
   --danger: #ef6b68;
   --danger-deep: #b32b22;
   --guide: #4fd1c5;
+  /* 文本差异（条目历史）：深色底上要提亮，不然删除线糊成一片 */
+  --diff-del: #ff9a94;
+  --diff-del-bg: #3a2422;
+  --diff-add: #6ede9b;
+  --diff-add-bg: #1d3227;
 
   --sidebar-bg: #1c1f24;
   --sidebar-fg: #d3d9e2;

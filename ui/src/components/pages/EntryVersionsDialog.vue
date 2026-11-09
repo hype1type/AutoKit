@@ -5,8 +5,21 @@
  * 只画 + 调 api，不碰草稿：还原成功后把新的 payload 交给 `PageView`，
  * 由它替换当前页数据（那里才知道草稿要不要重算）。
  *
- * 差异只比「块」的文本值 + 表行数 —— 这是人实际会看的两样；
- * 列宽 / 行高这种摆设上的改动不值得在历史里刷一屏。
+ * ## 对比基准为什么默认是「下一版」而不是「现在」
+ *
+ * 留档记的是**保存之前**的内容，所以相邻两份之间正好差「那一次保存改了什么」：
+ *
+ * ```text
+ * 留档 19:23:45 → 留档 19:29:35 → ... → 留档 20:43:49 → 现在的内容
+ *        ↑ 两份之间 = 前一次保存改的
+ * ```
+ *
+ * 默认拿「现在」当基准的话，刚保存完打开历史，最新那一份和现在一模一样，
+ * 屏幕上就是一句「这一版和当前内容一样」—— 看起来像没有对比。
+ * 所以默认往后比（最新那份才比到现在），想算「还原会改什么」再切「对比现在」。
+ *
+ * 差异只比「标题 + 块的内容 + 表行数」：列宽 / 行高 / 对齐这种摆设上的改动
+ * 不值得在历史里刷一屏。
  */
 import { computed, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
@@ -20,12 +33,13 @@ import {
 } from '../../api/pages'
 import { errorText } from '../../api/ipc'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { diffValue, type DiffSeg } from '../../ui/textDiff'
 
 const props = defineProps<{
   modelValue: boolean
   pageName: string
   entryId: string
-  /** 当前这一条（用来算差异）；没有就只显示历史内容。 */
+  /** 当前这一条（「对比现在」的基准）；没有就只显示历史内容。 */
   current?: Entry
 }>()
 
@@ -43,37 +57,102 @@ const items = ref<EntryHistoryItem[]>([])
 const loading = ref(false)
 const error = ref('')
 const activeFile = ref('')
+/** 选中的那一份。 */
 const activeEntry = ref<Entry | null>(null)
+/** 它**后面**那一份（更新的留档；最新那份就是「现在」）。 */
+const afterEntry = ref<Entry | null>(null)
 const reading = ref(false)
+/** 对比基准：`next` = 往后比（默认），`now` = 和现在的内容比。 */
+const compare = ref<'next' | 'now'>('next')
 
-/** 值 → 一行字（表格值只报行数，块值按文本）。 */
+/** 读过的存档（点来点去不重复问后端）。 */
+const cache = new Map<string, Entry>()
+
+/** 值 → 多行文本：数组一行一项，改一个件号就只高亮那一行。 */
 function textOf(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'string') return value.trim()
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  if (Array.isArray(value)) return `${value.length} 行`
-  return JSON.stringify(value) ?? ''
+  if (Array.isArray(value)) {
+    if (value.length === 0) return ''
+    return value
+      .map((item) => (typeof item === 'string' ? item : JSON.stringify(item)))
+      .join('\n')
+  }
+  return JSON.stringify(value, null, 2) ?? ''
 }
 
-/** 一版历史 vs 当前：只列有变化的块。 */
-const changes = computed(() => {
-  const old = activeEntry.value
-  if (!old) return []
-  const now = props.current
-  const keys = new Set([...Object.keys(old.块 ?? {}), ...Object.keys(now?.块 ?? {})])
-  const rows: { key: string; before: string; after: string }[] = []
-  for (const key of keys) {
-    const before = textOf((old.块 ?? {})[key])
-    const after = textOf((now?.块 ?? {})[key])
-    if (before !== after) rows.push({ key, before, after })
+interface ChangeRow {
+  key: string
+  /** 块的存亡：整块新填的标「新增」，整块清空的标「删除」。 */
+  tag: '新增' | '删除' | ''
+  segs: DiffSeg[]
+}
+
+/** 一版 → 基准版：只列真的变了的块（含标题）。 */
+const changes = computed<ChangeRow[]>(() => {
+  const before = activeEntry.value
+  if (!before) return []
+  const after = compare.value === 'now' ? props.current : afterEntry.value ?? undefined
+  const rows: ChangeRow[] = []
+  const push = (key: string, oldText: string, newText: string) => {
+    if (oldText === newText) return
+    const tag = !oldText && newText ? '新增' : oldText && !newText ? '删除' : ''
+    rows.push({ key, tag, segs: diffValue(oldText, newText) })
   }
+  push('标题', (before.标题 ?? '').trim(), (after?.标题 ?? '').trim())
+  const oldBlocks = before.块 ?? {}
+  const newBlocks = after?.块 ?? {}
+  const keys = [...Object.keys(oldBlocks), ...Object.keys(newBlocks).filter((k) => !(k in oldBlocks))]
+  for (const key of keys) push(key, textOf(oldBlocks[key]), textOf(newBlocks[key]))
   return rows
 })
 
-/** 表行数变化（没有表就是 0）。 */
-function rowsOf(entry: Entry | null): number {
+/** 表行数变化（没有表就是 0）——单列一行，不混进块里。 */
+function rowsOf(entry: Entry | null | undefined): number {
   const table = entry?.表 as { 行?: unknown[] } | undefined
   return Array.isArray(table?.行) ? table.行.length : 0
+}
+
+const rowDelta = computed(() => {
+  const before = activeEntry.value
+  if (!before) return null
+  const after = compare.value === 'now' ? props.current : afterEntry.value ?? undefined
+  const oldCount = rowsOf(before)
+  const newCount = rowsOf(after)
+  if (oldCount === newCount) return null
+  return { before: oldCount, after: newCount }
+})
+
+/** 短时间：`11-09 19:23:45`。 */
+function shortTime(time: string): string {
+  return time.length >= 19 ? time.slice(5) : time
+}
+
+/** 顶上那句「从哪儿比到哪儿」。 */
+const baseText = computed(() => {
+  const index = items.value.findIndex((item) => item.file === activeFile.value)
+  if (compare.value === 'now') return '这一版 → 现在的内容（还原后就是这个差）'
+  const newer = index > 0 ? items.value[index - 1] : null
+  if (newer) return `这一版 → 往后那一版 ${shortTime(newer.time)}（那一次保存改了什么）`
+  return '这一版 → 现在（没有比它更新的留档）'
+})
+
+const emptyText = computed(() => {
+  if (compare.value === 'now') return '这一版和现在一样：只有列宽 / 对齐这类显示设置不同。'
+  // 最新那一份的「下一版」就是现在，措辞跟着换
+  const index = items.value.findIndex((item) => item.file === activeFile.value)
+  return index > 0
+    ? '这一版和下一版一样：那次保存只改了列宽 / 对齐这类显示设置。'
+    : '这一版和现在一样（它是最新的一版）：只有列宽 / 对齐这类显示设置不同。'
+})
+
+async function readCached(file: string): Promise<Entry> {
+  const hit = cache.get(file)
+  if (hit) return hit
+  const entry = await entryHistoryRead(props.pageName, props.entryId, file)
+  cache.set(file, entry)
+  return entry
 }
 
 async function load() {
@@ -81,6 +160,9 @@ async function load() {
   loading.value = true
   activeFile.value = ''
   activeEntry.value = null
+  afterEntry.value = null
+  cache.clear()
+  compare.value = 'next'
   try {
     items.value = await entryHistory(props.pageName, props.entryId)
     if (items.value[0]) await select(items.value[0].file)
@@ -92,16 +174,29 @@ async function load() {
   }
 }
 
+/** 连续点几版时只认最后一次（晚回来的不能盖掉后点的）。 */
+let seq = 0
+
 async function select(file: string) {
+  const my = ++seq
   activeFile.value = file
+  activeEntry.value = null
+  afterEntry.value = null
   reading.value = true
   try {
-    activeEntry.value = await entryHistoryRead(props.pageName, props.entryId, file)
+    const picked = await readCached(file)
+    const index = items.value.findIndex((item) => item.file === file)
+    const newer = index > 0 ? items.value[index - 1] : null
+    // 最新那一份的「下一状态」就是现在的内容
+    const after = newer ? await readCached(newer.file) : props.current ?? null
+    if (my !== seq) return
+    activeEntry.value = picked
+    afterEntry.value = after
   } catch (err) {
-    activeEntry.value = null
+    if (my !== seq) return
     toastError(err, '读这一版历史失败')
   } finally {
-    reading.value = false
+    if (my === seq) reading.value = false
   }
 }
 
@@ -135,7 +230,7 @@ watch(
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="条目历史" width="720px" class="hist-dialog">
+  <el-dialog v-model="visible" title="条目历史" width="820px" class="hist-dialog">
     <div class="body">
       <aside class="list">
         <div class="list-head">
@@ -154,7 +249,7 @@ watch(
           :class="{ active: item.file === activeFile }"
           @click="select(item.file)"
         >
-          <span class="time mono">{{ item.time }}</span>
+          <span class="time mono">{{ shortTime(item.time) }}</span>
           <span class="hint">{{ item.blocks }} 个块</span>
         </div>
       </aside>
@@ -163,28 +258,36 @@ watch(
         <div v-if="reading" class="hint">读这一版…</div>
         <template v-else-if="activeEntry">
           <div class="detail-head">
-            <strong>{{ activeEntry.标题 || '（无标题）' }}</strong>
-            <span class="hint">表 {{ rowsOf(activeEntry) }} 行</span>
+            <strong class="title">{{ activeEntry.标题 || '（无标题）' }}</strong>
+            <el-radio-group v-model="compare" size="small">
+              <el-radio-button value="next">对比下一版</el-radio-button>
+              <el-radio-button value="now">对比现在</el-radio-button>
+            </el-radio-group>
           </div>
-          <!-- 差异：这一版 → 当前草稿。没有变化时说一句，免得以为是空的 -->
-          <div v-if="changes.length === 0" class="hint">
-            这一版和当前内容一样（只有列宽 / 对齐这类显示设置不同）。
+          <div class="hint base-line">{{ baseText }}</div>
+          <!-- 差异：左边是这一版，右边是基准版；改动的字直接标出来 -->
+          <div v-if="changes.length === 0 && !rowDelta" class="hint">
+            {{ emptyText }}
           </div>
           <div v-else class="rows">
             <div v-for="row in changes" :key="row.key" class="row">
-              <span class="key">{{ row.key }}</span>
-              <span class="before" :title="row.before">{{ row.before || '—' }}</span>
-              <span class="arrow">→</span>
-              <span class="after" :title="row.after">{{ row.after || '—' }}</span>
+              <span class="key">
+                {{ row.key }}
+                <em v-if="row.tag" class="tag">{{ row.tag }}</em>
+              </span>
+              <span class="val"><span
+                  v-for="(seg, index) in row.segs"
+                  :key="index"
+                  :class="['seg', seg.kind === '=' ? 'same' : seg.kind === '-' ? 'del' : 'add']"
+                >{{ seg.text }}</span></span>
             </div>
-            <div
-              v-if="rowsOf(activeEntry) !== rowsOf(current ?? null)"
-              class="row"
-            >
+            <div v-if="rowDelta" class="row">
               <span class="key">表</span>
-              <span class="before">{{ rowsOf(activeEntry) }} 行</span>
-              <span class="arrow">→</span>
-              <span class="after">{{ rowsOf(current ?? null) }} 行</span>
+              <span class="val">
+                <span class="seg del">{{ rowDelta.before }} 行</span>
+                <span class="arrow">→</span>
+                <span class="seg add">{{ rowDelta.after }} 行</span>
+              </span>
             </div>
           </div>
         </template>
@@ -205,11 +308,11 @@ watch(
   display: flex;
   gap: 12px;
   min-height: 320px;
-  max-height: 56vh;
+  max-height: 58vh;
 }
 
 .list {
-  width: 250px;
+  width: 190px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -264,53 +367,86 @@ watch(
 
 .detail-head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.base-line {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
 
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
 .row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 16px minmax(0, 1fr);
-  gap: 6px;
-  align-items: baseline;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
   font-size: 12px;
-  padding: 2px 0;
+  padding-bottom: 6px;
   border-bottom: 1px dashed var(--border);
 }
 
 .key {
   font-size: 11px;
   color: var(--hint-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-all;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
-.before,
-.after {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.before {
+.tag {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
   color: var(--hint-text);
-  text-decoration: line-through;
 }
 
-.after {
+/* 值整段显示、保留换行：以前只给一行 + 省略号，长内容根本看不出改了什么 */
+.val {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+.seg.same {
   color: var(--text);
+}
+
+.seg.del {
+  color: var(--diff-del);
+  text-decoration: line-through;
+  background: var(--diff-del-bg);
+  border-radius: 2px;
+}
+
+.seg.add {
+  color: var(--diff-add);
+  background: var(--diff-add-bg);
+  border-radius: 2px;
 }
 
 .arrow {
   color: var(--hint-text);
-  text-align: center;
+  margin: 0 4px;
 }
 
 .empty {

@@ -90,7 +90,7 @@ pub fn record(page: &str, entry: &Entry) -> Result<(), String> {
     // 和最新一份一模一样就不记：保存两次同样的内容（拨回查看、再保存）不该刷两条
     if let Some(latest) = items.first() {
         if read(page, &entry.id, &latest.file)
-            .map(|prev| same_entry(&prev, entry))
+            .map(|prev| same_content(&prev, entry))
             .unwrap_or(false)
         {
             return Ok(());
@@ -111,11 +111,18 @@ pub fn record(page: &str, entry: &Entry) -> Result<(), String> {
     crate::catalog::write_atomic(&target, format!("{text}\n").as_bytes())
 }
 
-/// 同一份内容（只比数据，不比时间/更新时间那种会自动变的字段）。
-fn same_entry(a: &Entry, b: &Entry) -> bool {
-    let a = serde_json::to_string(a).unwrap_or_default();
-    let b = serde_json::to_string(b).unwrap_or_default();
-    a == b
+/// 两份条目「内容」是否一样。
+///
+/// 比的是数据本身（标题 / 块 / 表 / 列定义），**不比 `更新时间`** —— 那是每次
+/// `upsert` 都会刷新的东西，带上它比，内容没变的保存也会判成「变了」，
+/// 历史里就会攒一串一模一样的版本（打开看差异一片空白）。
+pub fn same_content(a: &Entry, b: &Entry) -> bool {
+    let key = |entry: &Entry| {
+        let mut copy = entry.clone();
+        copy.updated = String::new();
+        serde_json::to_string(&copy).unwrap_or_default()
+    };
+    key(a) == key(b)
 }
 
 /// 没用过的文件名：`20261109-181500123.json`，撞了就加序号。
@@ -201,13 +208,16 @@ mod tests {
 
     /// 只比内容：同一份数据不算新版本（保存两次不该刷两条历史）。
     #[test]
-    fn same_entry_compares_content() {
+    fn same_content_ignores_updated_at() {
         let a = entry("标题", "甲");
         let mut b = a.clone();
-        assert!(same_entry(&a, &b));
+        assert!(same_content(&a, &b));
+        // 只是「更新时间」变了（每次 upsert 都会刷新）不算内容变了
+        b.updated = "2099-01-01 00:00:00".to_string();
+        assert!(same_content(&a, &b));
         b.blocks
             .insert("名称".to_string(), serde_json::Value::String("乙".into()));
-        assert!(!same_entry(&a, &b));
+        assert!(!same_content(&a, &b));
     }
 
     /// 文件名按时间戳起，撞了就加序号（同一秒内连存两次也不会互相覆盖）。
