@@ -372,7 +372,7 @@ onMounted(async () => {
           <SettingRow
             label="Python 解释器"
             block
-            desc="脚本 read_current_admin.py 必须和它放在同一个目录"
+            desc="只用它来执行脚本，脚本放在下面那个「脚本文件夹」里，不必和它同目录"
           >
             <template #tag>
               <el-tag size="small" effect="plain" :type="placeTag(kb?.pythonExists, '解释器').type">

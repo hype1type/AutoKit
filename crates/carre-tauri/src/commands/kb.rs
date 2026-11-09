@@ -83,7 +83,6 @@ pub fn kb_status() -> KbStatus {
     let python_path = PathBuf::from(&python);
     // 脚本统一从「脚本目录」（设置里配）里找，解释器只是它的执行器
     let script = PathBuf::from(crate::commands::ui_extra::script_dir()).join(SCRIPT_NAME);
-    let _ = &python_path;
     KbStatus {
         python_path: python,
         python_exists: python_path.is_file(),
@@ -91,7 +90,7 @@ pub fn kb_status() -> KbStatus {
         script_exists: script.is_file(),
     }
 }
-/// 命令：设置解释器路径（脚本按约定放同目录）。
+/// 命令：设置解释器路径（脚本目录单独配，见 `ui_extra::script_dir`）。
 #[tauri::command]
 pub fn kb_set_python(path: String) -> Result<String, String> {
     set_python_path(&path)
@@ -194,10 +193,9 @@ pub fn read() -> Result<KbSnapshot, String> {
     }
     // 脚本统一从「脚本目录」（设置里配）里找，解释器只是它的执行器
     let script = PathBuf::from(crate::commands::ui_extra::script_dir()).join(SCRIPT_NAME);
-    let _ = &python_path;
     if !script.is_file() {
         return Err(format!(
-            "脚本不存在：{}\n（脚本要和 python.exe 放同一个目录）",
+            "脚本不存在：{}\n（到「设置 → 知识工程」里指定脚本所在目录）",
             script.display()
         ));
     }
