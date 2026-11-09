@@ -168,12 +168,15 @@ fn normalize_diameter(text: &str) -> Option<String> {
     Some(format!("M{digits}"))
 }
 
-/// 螺钉类零件的直径写法纠正：`35` 其实是 `3.5`（规格代号把小数点省了）。
+/// 螺钉类零件的直径写法纠正：`35` 其实是 `3.5`，公称直径只留整数位 `3`。
 ///
 /// 为什么只对「螺钉」：螺栓/螺母的两位代号就是直径（`10` = M10），
 /// 而自攻螺钉的规格 `ST3.5` 在编号里常写成 `35`。阈值取 20 —— 真实螺钉
 /// 公称直径都在 10 以下，出现 20 以上肯定是丢了小数点，这样 `M8` / `M10`
 /// 不会被误伤成 `M0.8` / `M1.0`。带前缀的写法（`M35` / `ST35`）也认。
+///
+/// 小数位按车间报料的口径**截掉**（不是四舍五入）：`ST35` → `3`、`ST35` 不会变成
+/// `4`；本来就是小数的写法（`M3.5`、`4.8`）不走这一步，原样留着。
 pub fn screw_diameter(noun: &str, diameter: &str) -> String {
     if !noun.contains("螺钉") {
         return diameter.to_string();
@@ -188,12 +191,7 @@ pub fn screw_diameter(noun: &str, diameter: &str) -> String {
     if value < 20.0 {
         return diameter.to_string();
     }
-    let fixed = value / 10.0;
-    let text = if (fixed - fixed.round()).abs() < 1e-9 {
-        format!("{fixed:.0}")
-    } else {
-        format!("{fixed:.1}")
-    };
+    let text = format!("{:.0}", (value / 10.0).trunc());
     if had_prefix {
         format!("M{text}")
     } else {
@@ -263,12 +261,13 @@ pub fn parse_parts_text(text: &str) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    /// 自攻螺钉：`ST35` 的直径是 `3.5`，不是 `M35`（目录里查不到 ST 系列也要认）。
+    /// 自攻螺钉：`ST35` 的直径是 `3.5` → 公称直径只留整数位 `3`，不是 `M35`。
+    /// （目录里查不到 ST 系列也要认。）
     #[test]
-    fn tapping_screw_models_keep_the_decimal() {
+    fn tapping_screw_models_take_integer_diameter() {
         let catalog = Catalog::default();
-        assert_eq!(auto_diameter(&catalog, "ST35").as_deref(), Some("M3.5"));
-        assert_eq!(auto_diameter(&catalog, "ST63").as_deref(), Some("M6.3"));
+        assert_eq!(auto_diameter(&catalog, "ST35").as_deref(), Some("M3"));
+        assert_eq!(auto_diameter(&catalog, "ST63").as_deref(), Some("M6"));
         // 不是 ST 打头的照旧（型号里没有尺寸代号就还是 None）
         assert_eq!(auto_diameter(&catalog, "ABC"), None);
     }

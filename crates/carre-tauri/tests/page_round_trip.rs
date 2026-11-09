@@ -42,7 +42,8 @@ fn temp_home(tag: &str) -> PathBuf {
 #[test]
 fn page_and_template_round_trip() {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let base = shared_home();
+    // 首次调用会把进程的 CARRE_HOME 指向临时目录，后面所有读写都落在那里
+    shared_home();
     let _state = AppState::new();
 
     // 1) 建模板：一个文字块 + 一张 3 列的表

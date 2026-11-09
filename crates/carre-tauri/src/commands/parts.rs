@@ -212,16 +212,16 @@ mod screw_tests {
     #[test]
     fn screws_divide_by_ten_when_value_looks_like_missing_decimal() {
         assert_eq!(screw_diameter("内六角花形自攻螺钉", "63"), "6");
-        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "66"), "7");
+        // 6.6 截成整数 6（螺钉的公称直径只留整数位，不四舍五入成 7）
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "66"), "6");
     }
 
-    /// 自攻螺钉的规格写法：`ST35` / `M35` 都要落到 `3.5`，不是 `35`。
+    /// 自攻螺钉的规格写法：`ST35` / `M35` / `35` 都是 `3.5` → 公称直径 `3`。
     #[test]
     fn prefixed_screw_sizes_divide_by_ten() {
-        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "ST35"), "M3.5");
-        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "M35"), "M3.5");
-        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "35"), "3.5");
-        // 6.3 在螺纹表里没有，落到最近的一档
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "ST35"), "M3");
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "M35"), "M3");
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "35"), "3");
         assert_eq!(screw_diameter("内六角花形自攻螺钉", "63"), "6");
     }
 
