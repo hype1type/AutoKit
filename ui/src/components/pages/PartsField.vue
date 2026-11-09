@@ -28,6 +28,7 @@ import {
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
 import { makeBlobUrl, releaseBlobUrl } from '../../ui/blobUrl'
+import PreviewDialog from '../catalog/PreviewDialog.vue'
 
 const props = defineProps<{
   /** 块的键（只用来给 DOM 一个稳定前缀）。 */
@@ -202,8 +203,15 @@ async function copyAll() {
 // ---------------------------------------------------------------------------
 const picked = ref('')
 const imageUrl = ref('')
-/** 点图放大：自己的浮层（el-image 的 viewer 要真鼠标点才开，这里给一个确定的行为）。 */
+/**
+ * 点图放大：用目录那套**看大图**弹窗（`catalog/PreviewDialog`），
+ * 和知识工程块的「产品」按钮同一个框 —— Esc 关、← → 在这一件的几张图之间换、滚轮缩放。
+ * 以前是自己拿 teleport 画个遮罩，只能看一张、不能换图也不能缩放。
+ */
 const previewOpen = ref(false)
+/** 这一件挂的全部图（**标准件排第一**：缩略图和大图的起始位置都按它）。 */
+const previewPaths = ref<string[]>([])
+const previewStart = ref(0)
 
 watch(picked, (model) => {
   void showPicked(model)
@@ -213,11 +221,25 @@ async function showPicked(model: string) {
   // 换图前先把上一张的 blob URL 还回去，否则每点一次就漏一份原图
   releaseBlobUrl(imageUrl.value)
   imageUrl.value = ''
+  previewPaths.value = []
+  previewStart.value = 0
   if (!model) return
   const code = assists.value[model]?.code || model
   try {
     const bundle = await slotImages(code)
-    const part = bundle.slots.find((slot) => slot.slot === '标准件' && slot.path)
+    const withImage = bundle.slots.filter((slot) => Boolean(slot.path))
+    // 标准件提到最前（稳定排序：其余保持后端给的顺序）
+    const ordered = withImage
+      .map((slot, index) => ({ slot, index }))
+      .sort((a, b) => {
+        if (a.slot.slot === b.slot.slot) return a.index - b.index
+        if (a.slot.slot === '标准件') return -1
+        if (b.slot.slot === '标准件') return 1
+        return a.index - b.index
+      })
+      .map((item) => item.slot)
+    previewPaths.value = ordered.map((slot) => String(slot.path))
+    const part = ordered[0]
     if (!part?.path) return
     const bytes = await imageBytes(part.path)
     imageUrl.value = makeBlobUrl(bytes)
@@ -513,13 +535,13 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 放大看标准件图：点任意处 / Esc 关闭 -->
-    <teleport to="body">
-      <div v-if="previewOpen && imageUrl" class="zoom-mask" @click="previewOpen = false">
-        <img :src="imageUrl" class="zoom-img" :alt="pickedRow?.model" />
-        <div class="zoom-tip">{{ pickedRow?.model }} · 点任意处关闭</div>
-      </div>
-    </teleport>
+    <!-- 点图放大：目录那套看大图弹窗（Esc 关、← → 换图、滚轮缩放） -->
+    <PreviewDialog
+      v-model="previewOpen"
+      :paths="previewPaths"
+      :start="previewStart"
+      :title="pickedRow?.model"
+    />
   </div>
 </template>
 
@@ -654,34 +676,6 @@ onMounted(() => {
   height: 100%;
   object-fit: contain;
   cursor: zoom-in;
-}
-
-.zoom-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.72);
-  cursor: zoom-out;
-}
-
-.zoom-img {
-  max-width: 92vw;
-  max-height: 88vh;
-  background: #fff;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
-}
-
-.zoom-tip {
-  position: absolute;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #fff;
-  font-size: 12px;
-  opacity: 0.85;
 }
 
 .small {

@@ -103,24 +103,25 @@ pub fn thread_pitches(diameter: String) -> Vec<PitchOption> {
         .collect()
 }
 
-/// 螺钉类零件的直径写法纠正：`63` 其实是 `6.3`（少了小数点）。
+/// 螺钉类零件的直径写法纠正：`63` 其实是 `6.3`，`ST35` 是 `ST3.5`（少了小数点）。
 ///
-/// 怎么判断「螺钉类」：core 的目录名里带 `螺钉` 就算（自攻螺钉 / 内六角花形自攻螺钉…）。
-/// 阈值取 20：真实螺钉公称直径都在 10 以下，出现 20 以上肯定是丢了小数点；
-/// 这样 `M8` / `M10` 不会被误伤成 `M01`。
+/// 规则本身在 core（`partcode::screw_diameter`，和「从型号解析直径」同一份）：
+/// 只对名称里带「螺钉」的件、且数值 ≥20 时除以 10，`M8` / `M10` 不会被误伤。
+/// 这里多做一步：落到螺纹表里**最近的一档** —— 螺纹名生成器只认表里的公称直径，
+/// `M6.3` 直接拿去查是查不到的（`M3.5` 在表里，保持 `M3.5`；`M6.3` → `M6`）。
 pub fn screw_diameter(noun: &str, diameter: &str) -> String {
-    if !noun.contains("螺钉") {
-        return diameter.to_string();
+    let fixed = carre_core::partcode::screw_diameter(noun, diameter);
+    if fixed == diameter {
+        return fixed;
     }
-    let Ok(value) = diameter.trim().parse::<f64>() else {
-        return diameter.to_string();
-    };
-    if value < 20.0 {
-        return diameter.to_string();
+    let snapped = carre_core::thread::nearest(&fixed).unwrap_or_else(|| fixed.clone());
+    // 表里那几档都写成 `M5`：输入本来没带 M（`63` / `6`）就还原成不带 M 的写法，
+    // 免得界面上「直径」框突然多出个 M（老行为是纯数字）
+    if diameter.trim().starts_with(|c: char| c.is_ascii_alphabetic()) {
+        snapped
+    } else {
+        snapped.trim_start_matches(['M', 'm']).to_string()
     }
-    // 除以 10 再四舍五入取整（6.3 → 6；6.6 → 7）
-    let rounded = (value / 10.0).round();
-    format!("{rounded:.0}")
 }
 
 /// 螺纹件名：`件名 + -M + 直径 * 螺距`（core 的 `thread::part_name`）。
@@ -212,6 +213,16 @@ mod screw_tests {
     fn screws_divide_by_ten_when_value_looks_like_missing_decimal() {
         assert_eq!(screw_diameter("内六角花形自攻螺钉", "63"), "6");
         assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "66"), "7");
+    }
+
+    /// 自攻螺钉的规格写法：`ST35` / `M35` 都要落到 `3.5`，不是 `35`。
+    #[test]
+    fn prefixed_screw_sizes_divide_by_ten() {
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "ST35"), "M3.5");
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "M35"), "M3.5");
+        assert_eq!(screw_diameter("十字槽盘头自攻螺钉", "35"), "3.5");
+        // 6.3 在螺纹表里没有，落到最近的一档
+        assert_eq!(screw_diameter("内六角花形自攻螺钉", "63"), "6");
     }
 
     #[test]

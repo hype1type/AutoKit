@@ -219,8 +219,14 @@ pub struct Page {
     #[serde(rename = "名称", default)]
     pub name: String,
     /// 引用的模板名（= 模板文件名主干）。空表示还没选。
+    ///
+    /// 只用来「按名字兜底」和给人看：模板改名后这里会过期，真正认模板的是
+    /// 下面那个 ID（见 `template::resolve_for_page`）。
     #[serde(rename = "模板", default)]
     pub template: String,
+    /// 引用模板的稳定 ID。老页面没有这个字段，第一次打开时按上面的名字补上。
+    #[serde(rename = "模板ID", default)]
+    pub template_id: String,
     /// 侧栏图标：先用一个汉字（「标」「零」），省得引图标资源。
     #[serde(rename = "图标", default)]
     pub icon: String,
@@ -258,6 +264,7 @@ impl Page {
             version: FORMAT_VERSION,
             name: name.trim().to_string(),
             template: template.trim().to_string(),
+            template_id: String::new(),
             icon: String::new(),
             note: String::new(),
             entries: Vec::new(),
@@ -991,6 +998,7 @@ pub fn create_tool_page(
     crate::template::save_template(&template)?;
 
     let mut page = Page::new(page_name, &template_name);
+    page.template_id = template.id.clone();
     page.note = note.trim().to_string();
     page.icon = page_name
         .chars()

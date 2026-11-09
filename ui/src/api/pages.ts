@@ -80,7 +80,10 @@ export interface Entry {
 export interface Page {
   格式版本: number
   名称: string
+  /** 引用的模板文件名主干（模板改名后会过期，认模板靠下面的 ID）。 */
   模板: string
+  /** 引用的模板稳定 ID：改名不影响。老页面可能没有。 */
+  模板ID?: string
   图标: string
   说明: string
   条目: Entry[]
@@ -88,6 +91,8 @@ export interface Page {
 
 export interface Template {
   格式版本: number
+  /** 稳定 ID：工具页按它对模板（老文件可能没有，后端会补）。 */
+  ID?: string
   名称: string
   说明: string
   单位: string
@@ -186,6 +191,24 @@ export const saveEntry = (page_name: string, entry: Entry) =>
   call<PagePayload>('save_entry', { pageName: page_name, entry })
 export const removeEntry = (page_name: string, entry_id: string) =>
   call<PagePayload>('remove_entry', { pageName: page_name, entryId: entry_id })
+
+/** 一条条目的历史版本（新的在前）。每次保存前的那一份会留档。 */
+export interface EntryHistoryItem {
+  /** 取内容用的文件名 */
+  file: string
+  /** 这份留档对应的时间（那一次保存之前的时刻） */
+  time: string
+  title: string
+  /** 有几个块有值 */
+  blocks: number
+  bytes: number
+}
+export const entryHistory = (page_name: string, entry_id: string) =>
+  call<EntryHistoryItem[]>('entry_history', { pageName: page_name, entryId: entry_id })
+export const entryHistoryRead = (page_name: string, entry_id: string, file: string) =>
+  call<Entry>('entry_history_read', { pageName: page_name, entryId: entry_id, file })
+export const entryHistoryRestore = (page_name: string, entry_id: string, file: string) =>
+  call<PagePayload>('entry_history_restore', { pageName: page_name, entryId: entry_id, file })
 /**
  * 复制一条条目（块值 / 表格全带走，标题自动加「副本」）。
  *

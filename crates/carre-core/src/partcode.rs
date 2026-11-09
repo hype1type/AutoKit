@@ -91,11 +91,26 @@ pub fn auto_diameter(catalog: &Catalog, model: &str) -> Option<String> {
         return None;
     }
     let code = catalog_code_of(catalog, model);
+    // 名称用来判断「是不是螺钉」：自攻螺钉的规格代号少了小数点（`35` = `3.5`）
+    let mut noun = catalog.get(&code).map(|e| e.name.clone()).unwrap_or_default();
     let parsed = crate::parser::parse_code(model, Some(catalog));
     let mut size = parsed.get("尺寸规格代号").trim().to_string();
     if size.is_empty() {
         // 目录里查不到时 `parse_code` 会判错，这里自己从型号尾巴上取数字段
         size = size_code_after(model, &code);
+    }
+    if size.is_empty() {
+        // 目录里没有的写法：型号本身就是规格（`ST35` = 自攻螺钉 ST3.5）
+        let upper = model.to_uppercase();
+        if let Some(rest) = upper.strip_prefix("ST") {
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() >= 2 {
+                size = digits;
+                if noun.is_empty() {
+                    noun = "自攻螺钉".to_string();
+                }
+            }
+        }
     }
     if size.is_empty() {
         return None;
@@ -114,14 +129,15 @@ pub fn auto_diameter(catalog: &Catalog, model: &str) -> Option<String> {
                     }
                     let value = row.get(&key).and_then(|v| v.as_str()).unwrap_or_default();
                     if let Some(dia) = normalize_diameter(value) {
-                        return Some(dia);
+                        return Some(screw_diameter(&noun, &dia));
                     }
                 }
             }
         }
     }
 
-    diameter_from_size_code(&size)
+    // 自攻螺钉：规格代号 `35` / `3513` 里的直径是 `3.5`，不是 `M35`
+    diameter_from_size_code(&size).map(|dia| screw_diameter(&noun, &dia))
 }
 
 /// 型号去掉目录编号后，尾部第一段连续数字（跳过 `B` 这种变更代号）。
@@ -150,6 +166,39 @@ fn normalize_diameter(text: &str) -> Option<String> {
         return None;
     }
     Some(format!("M{digits}"))
+}
+
+/// 螺钉类零件的直径写法纠正：`35` 其实是 `3.5`（规格代号把小数点省了）。
+///
+/// 为什么只对「螺钉」：螺栓/螺母的两位代号就是直径（`10` = M10），
+/// 而自攻螺钉的规格 `ST3.5` 在编号里常写成 `35`。阈值取 20 —— 真实螺钉
+/// 公称直径都在 10 以下，出现 20 以上肯定是丢了小数点，这样 `M8` / `M10`
+/// 不会被误伤成 `M0.8` / `M1.0`。带前缀的写法（`M35` / `ST35`）也认。
+pub fn screw_diameter(noun: &str, diameter: &str) -> String {
+    if !noun.contains("螺钉") {
+        return diameter.to_string();
+    }
+    let raw = diameter.trim();
+    // 前缀可能是 M / ST / S…：一律剥掉再解析，输出按**输入的写法**还原
+    let body = raw.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let had_prefix = body.len() != raw.len();
+    let Ok(value) = body.trim().parse::<f64>() else {
+        return diameter.to_string();
+    };
+    if value < 20.0 {
+        return diameter.to_string();
+    }
+    let fixed = value / 10.0;
+    let text = if (fixed - fixed.round()).abs() < 1e-9 {
+        format!("{fixed:.0}")
+    } else {
+        format!("{fixed:.1}")
+    };
+    if had_prefix {
+        format!("M{text}")
+    } else {
+        text
+    }
 }
 
 /// 尺寸规格代号 → 直径：`1016` → M10、`0510` → M5、`10` → M10。
@@ -213,6 +262,16 @@ pub fn parse_parts_text(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 自攻螺钉：`ST35` 的直径是 `3.5`，不是 `M35`（目录里查不到 ST 系列也要认）。
+    #[test]
+    fn tapping_screw_models_keep_the_decimal() {
+        let catalog = Catalog::default();
+        assert_eq!(auto_diameter(&catalog, "ST35").as_deref(), Some("M3.5"));
+        assert_eq!(auto_diameter(&catalog, "ST63").as_deref(), Some("M6.3"));
+        // 不是 ST 打头的照旧（型号里没有尺寸代号就还是 None）
+        assert_eq!(auto_diameter(&catalog, "ABC"), None);
+    }
 
     /// 存储形式：只有型号时不带 Tab；带名字时用 Tab 分开（空格留给粘贴文本）。
     #[test]

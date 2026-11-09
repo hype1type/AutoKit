@@ -32,6 +32,8 @@ export interface NavIntent {
   /** 数据页命中：页面名 + 条目 id */
   pageName?: string
   entryId?: string
+  /** 模板命中：模板文件名主干（数据页点模板名 → 模板页选中它） */
+  template?: string
 }
 
 export const useAppStore = defineStore('app', {

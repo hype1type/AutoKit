@@ -631,6 +631,14 @@ pub fn save_import(imported: Imported) -> Result<(Page, Vec<String>), String> {
         }
     }
 
+    // 页面按模板 **ID** 认模板：导入后把盘上那份模板的 ID 记下来，
+    // 下次模板改名这一页也不会「不知道自己是哪个模板的」。
+    if !out.template.is_empty() {
+        out.template_id = crate::template::load_template(&out.template)
+            .map(|t| t.id)
+            .unwrap_or_default();
+    }
+
     let mut count = 0usize;
     for entry in page.entries {
         out.add(entry);

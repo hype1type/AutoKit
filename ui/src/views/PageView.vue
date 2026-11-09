@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 数据页（旧版 tools/pages）。
+ * 数据页（旧版 tools/pages）：左条目列表、右条目表单 + 表格。
  *
- * 左：条目列表，右：条目表单 + 表格。
  * 表单和表格都是「改本地草稿 → 落盘」，落盘一律走 command（save_entry），
  * 前端不直接碰文件，也不复制 core 的校验/默认值规则。
  *
- * 条目分两种视图（旧版也是这样）：**查看**（只读，值直接排出来）和**编辑**\n * （表单 + 可编辑表格）。默认打开是查看，点「编辑」才进编辑态，保存后回到查看。\n *\n * 快捷键：Ctrl+S 保存当前条目；条目右键菜单：查看 / 编辑 / 加入分组 / 导出 / 删除。\n * 条目顺序靠**拖动**（指针事件），多选后可以批量删除。
+ * 查看（只读）/ 编辑（表单 + 可编辑表格）两态：默认查看，点「编辑」才进编辑态。
+ * 快捷键 Ctrl+S 保存；条目右键：查看 / 编辑 / 历史 / 分组 / 导出 / 删除。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -29,6 +29,7 @@ import { useTableLayout } from '../composables/useTableLayout'
 import { useTitleBlock } from '../composables/useTitleBlock'
 import { usePageIo } from '../composables/usePageIo'
 import { useEntryGroups } from '../composables/useEntryGroups'
+import { usePageHistory } from '../composables/usePageHistory'
 import { placeMenu } from '../ui/contextMenu'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
@@ -37,6 +38,8 @@ import { useHotkeys } from '../ui/hotkeys'
 import EntryForm from '../components/pages/EntryForm.vue'
 import EntryList from '../components/pages/EntryList.vue'
 import EntryMenu from '../components/pages/EntryMenu.vue'
+import TemplateTag from '../components/pages/TemplateTag.vue'
+import EntryVersionsDialog from '../components/pages/EntryVersionsDialog.vue'
 import EntryTable from '../components/pages/EntryTable.vue'
 
 const props = defineProps<{ pageName: string }>()
@@ -270,10 +273,7 @@ async function selectEntry(id: string) {
 }
 
 /**
- * 编辑 → 查看：先把改动存掉。
- *
- * 用户拨到「查看」表达的是「我改完了，看看效果」，不该把改动留在草稿里丢掉；
- * 这条 watch 兜住所有切法（顶部单选、快捷键、撤销后再切）。
+ * 编辑 → 查看：先把改动存掉（用户的意思是「改完了，看看效果」，不该留在草稿里丢）。
  */
 watch(mode, async (next, prev) => {
   if (prev === 'edit' && next === 'view' && dirty.value) {
@@ -304,16 +304,11 @@ async function saveAndView() {
 }
 
 /**
- * 编辑态里改一下 → 标脏。
- *
- * 不再「停手 0.9 秒自动落盘」：现在有「查看 / 编辑」两态，自动落盘会让
- * 「放弃改动」根本点不上（点开时已经存进去了）。保存只走 Ctrl+S / 保存按钮。
- */
-/**
  * 条目内容变了。
  *
- * 编辑态只标脏（等用户点保存）；**查看态**不会有别的编辑入口，走到这里的一定是
- * 「快速标记」类改动（知识工程块的「已校对」），直接静默存掉，不打扰用户。
+ * 编辑态只标脏（等用户点保存 —— 不再停手自动落盘，否则「放弃改动」就点不上了）；
+ * **查看态**走到这里的一定是「快速标记」类改动（知识工程块的「已校对」），
+ * 直接静默存掉，不打扰用户。
  */
 async function onEntryChange() {
   if (mode.value === 'edit') {
@@ -375,13 +370,10 @@ async function commit(silent = false) {
 }
 
 /**
- * 离开这条草稿之前，把没保存的改动落盘。
+ * 离开这条草稿前把没保存的改动落盘。
  *
- * 页名取 `payload` 里的而不是 `props.pageName`：切页的瞬间 props 已经指向新页了。
- * 草稿对应的条目不在当前页里（已经切过页 / 条目被删）时直接放行，没什么可救的。
- *
- * 落盘期间有第二个调用进来（手快连点两条）就复用它那一次，不要并发写同一页：
- * 后端的保存是「整页重写」，两次并发写会互相覆盖，还可能各自读到半份文件。
+ * 页名取 `payload` 里的而不是 `props.pageName`（切页瞬间 props 已是新页）。
+ * 并发调用复用同一次落盘：后端是整页重写，两次并发写会互相覆盖。
  */
 let pendingFlush: Promise<boolean> | null = null
 
@@ -499,6 +491,20 @@ async function removePage() {
 
 const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
 
+// 条目历史：状态在 `usePageHistory`；还原后**不能走 `load()`**（它先 flushDraft，会盖掉刚还原的内容）
+const {
+  open: historyOpen,
+  entry: historyEntry,
+  openFor: openHistory,
+  restored: onHistoryRestored
+} = usePageHistory(async (entryId) => {
+  dirty.value = false
+  payload.value = await getPage(props.pageName)
+  activeId.value = entryId
+  await selectEntry(entryId)
+  app.setStatus('已还原历史版本（记得保存）', 'ok')
+})
+
 function onEntryContext(entry: Entry, event: MouseEvent) {
   // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉。
   // 估一个尺寸（8 项 ≈ 300px），放不下就翻到指针上方 —— 算法在 `ui/contextMenu`。
@@ -542,6 +548,11 @@ async function menuAct(
   }
   if (kind === 'duplicate') {
     await duplicateEntryOf(target.entry)
+    return
+  }
+  if (kind === 'history') {
+    // 历史按条目 id 取；这一条不一定已经选中，所以直接用右键的那条
+    openHistory(target.entry)
     return
   }
   if (kind === 'up' || kind === 'down') {
@@ -627,9 +638,11 @@ onBeforeUnmount(() => {
     <!-- 工具栏只留「常用三件」：新建 / 查看-编辑 / 刷新；其余进「更多」和条目右键菜单 -->
     <div class="toolbar">
       <strong>{{ page?.名称 ?? props.pageName }}</strong>
-      <el-tag v-if="payload?.template" size="small" effect="plain" type="info">
-        模板 {{ payload.template.名称 }}
-      </el-tag>
+      <TemplateTag
+        v-if="payload?.template"
+        :name="payload.template.名称"
+        :stem="payload.page.模板"
+      />
       <el-tag v-if="payload?.template?.锁定" size="small" effect="plain">锁定</el-tag>
       <span class="sep" />
       <el-button type="primary" :icon="Plus" @click="addEntry">新建条目</el-button>
@@ -795,6 +808,16 @@ onBeforeUnmount(() => {
         :assign="entryAssign"
         @act="menuAct"
         @close="closeMenu"
+      />
+
+      <!-- 条目历史：每保存一次留一份旧版，可看差异、可还原 -->
+      <EntryVersionsDialog
+        v-if="historyEntry"
+        v-model="historyOpen"
+        :page-name="payload?.page.名称 ?? pageName"
+        :entry-id="historyEntry.id"
+        :current="draft?.id === historyEntry.id ? draft : historyEntry"
+        @restored="onHistoryRestored"
       />
 
     </div>

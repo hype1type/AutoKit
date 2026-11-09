@@ -562,7 +562,9 @@ onMounted(async () => {
     '小标题',
     '分隔线'
   ])
-  await loadList()
+  // 从数据页点「模板 X」跳过来：直接打开那一个，别先落到清单里的第一个
+  const nav = app.consumeNav('template')
+  await loadList(nav?.template)
 })
 
 onBeforeUnmount(() => clearLeaveGuard(leaveGuard))

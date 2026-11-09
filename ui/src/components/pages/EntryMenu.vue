@@ -32,6 +32,7 @@ const emit = defineEmits<{
       <li @click="emit('act', 'view')">查看</li>
       <li @click="emit('act', 'edit')">编辑</li>
       <li @click="emit('act', 'duplicate')">复制副本</li>
+      <li @click="emit('act', 'history')">历史记录…</li>
       <li class="sep" />
       <li class="hint-item" @click="emit('act', 'move-tip')">拖动条目可调整顺序</li>
       <li class="sep" />

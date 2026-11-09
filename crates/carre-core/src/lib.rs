@@ -22,6 +22,7 @@ pub mod catalog;
 pub mod check;
 pub mod constants;
 pub mod enhance;
+pub mod entry_history;
 pub mod export;
 pub mod find;
 pub mod history;

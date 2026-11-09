@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 
+use carre_core::entry_history;
 use carre_core::page::{self, Entry, Orphan, Page, PageMeta};
 use serde_json::{json, Value};
 
@@ -115,12 +116,28 @@ pub fn get_page(name: String) -> CmdResult<PagePayload> {
 }
 
 pub fn load_payload(name: &str) -> CmdResult<PagePayload> {
-    let page = page::load_page(name)?;
-    let template = if page.template.trim().is_empty() {
-        None
-    } else {
-        template::load_template(&page.template).ok()
-    };
+    // 老模板可能还没有 ID：先补齐，下面「按 ID 认模板」才认得出老页面
+    template::ensure_ids();
+    let mut page = page::load_page(name)?;
+    // **先按 ID、再按名字**：模板改名后 ID 不变，页面照样找得到自己的模板
+    let resolved = template::resolve_for_page(&page);
+    if let Some((stem, tpl)) = resolved.as_ref() {
+        // 老页面只有模板名：把 ID 补进文件，下次改名就跟名字无关了
+        let mut changed = false;
+        if page.template_id.trim().is_empty() {
+            page.template_id = tpl.id.clone();
+            changed = true;
+        }
+        if &page.template != stem {
+            page.template = stem.clone();
+            changed = true;
+        }
+        if changed {
+            // 补元数据失败不该让整页打不开：界面照常显示，只是下次打开再试一遍
+            let _ = page::save_page(&page);
+        }
+    }
+    let template = resolved.map(|(_, tpl)| tpl);
 
     let mut columns = BTreeMap::new();
     let mut widths = BTreeMap::new();
@@ -327,7 +344,7 @@ pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
     }
     // 整页读改写必须在锁里：和「改页图标」「批量操作」同时到的时候，
     // 不锁就是后写的整份覆盖先写的（见 `carre_core::store`）。
-    page::update(&page_name, move |page| {
+    let before = page::update(&page_name, move |page| {
         // 必填真的挡一下：这一项以前只有 core 里的判定、没有任何调用方，
         // 于是模板上勾了「没填就不让存」也照样能存（见 AGENTS §2.1）。
         // 模板读不出来就放行 —— 别让一个丢了模板文件的页连条目都存不了。
@@ -337,10 +354,48 @@ pub fn save_entry(page_name: String, entry: Entry) -> CmdResult<PagePayload> {
                 return Err(format!("必填项还没填：{}", missing.join("、")));
             }
         }
+        // 覆盖之前把**旧的那一份**留档：条目历史就是靠这一步攒起来的。
+        // 内容没变（点一下保存、切回查看）就不留档，否则历史里全是重复。
+        let old = page.entries.iter().find(|e| e.id == entry.id).cloned();
+        let changed = old.as_ref().is_some_and(|previous| {
+            serde_json::to_string(previous).ok() != serde_json::to_string(&entry).ok()
+        });
         page.upsert(entry);
-        Ok(())
+        Ok(if changed { old } else { None })
     })?;
+    if let Some(old) = before {
+        // 留档失败不该挡住保存：数据已经写进去了，历史少一条比丢数据轻
+        let _ = entry_history::record(&page_name, &old);
+    }
     load_payload(&page_name)
+}
+
+/// 一条条目的历史版本（新的在前）。
+#[tauri::command]
+pub fn entry_history(page_name: String, entry_id: String) -> CmdResult<Vec<entry_history::Item>> {
+    Ok(entry_history::list(&page_name, &entry_id))
+}
+
+/// 读某一版历史（预览用，不落盘）。
+#[tauri::command]
+pub fn entry_history_read(
+    page_name: String,
+    entry_id: String,
+    file: String,
+) -> CmdResult<Entry> {
+    entry_history::read(&page_name, &entry_id, &file)
+}
+
+/// 还原到某一版：把它当成一次普通保存写回去（所以「还原」本身也能再被还原）。
+#[tauri::command]
+pub fn entry_history_restore(
+    page_name: String,
+    entry_id: String,
+    file: String,
+) -> CmdResult<PagePayload> {
+    let mut entry = entry_history::read(&page_name, &entry_id, &file)?;
+    entry.id = entry_id;
+    save_entry(page_name, entry)
 }
 
 /// 一条**草稿**的表列宽（编辑态切「列宽自适应」时当场重算用）。
@@ -1057,5 +1112,115 @@ mod tests {
         let back: Entry = serde_json::from_str(&text).unwrap();
         assert_eq!(back.title, "测试条目");
         assert_eq!(back.value("名称").and_then(|v| v.as_str()), Some("值"));
+    }
+}
+
+#[cfg(test)]
+mod template_id_tests {
+    use super::*;
+
+    fn unique(prefix: &str) -> String {
+        format!("{prefix}-{}", std::process::id())
+    }
+
+    /// 建一份模板 + 一个引用它的页面（走 ID 绑定），返回（页名, 模板名）。
+    fn setup(tag: &str, with_id: bool) -> (String, String) {
+        let tpl_name = unique(&format!("{tag}-模板"));
+        let mut tpl = template::Template::blank(&tpl_name);
+        tpl.blocks = vec![carre_core::block::BlockDef::new(
+            "名称",
+            carre_core::block::BlockKind::Text,
+        )];
+        tpl.locked = false;
+        template::save_template(&tpl).unwrap();
+
+        let page_name = unique(&format!("{tag}-页"));
+        let mut page = page::Page::new(&page_name, &tpl_name);
+        if with_id {
+            page.template_id = tpl.id.clone();
+        }
+        page.add(Entry::new("一条"));
+        page::save_page(&page).unwrap();
+        (page_name, tpl_name)
+    }
+
+    /// 模板改名后，页面靠 **ID** 仍然找得到它（旧实现按名字，改完就成孤儿数据）。
+    #[test]
+    fn page_follows_template_after_rename() {
+        let _ = crate::test_support::home();
+        let (page_name, tpl_name) = setup("tid", true);
+        let new_name = format!("{tpl_name}-改名");
+        template::rename_template(&tpl_name, &new_name).unwrap();
+
+        let payload = load_payload(&page_name).unwrap();
+        let tpl = payload.template.expect("改名后仍应找得到模板");
+        assert_eq!(tpl.name, new_name);
+        // 顺手把页面里那份过期的模板名刷成新的（导出 / 按名字兜底时要用）
+        assert_eq!(payload.page.template, new_name);
+        assert_eq!(payload.blocks.len(), 1, "块声明要跟着模板回来");
+    }
+
+    /// 老页面只有模板名、没有 ID：第一次打开时补上，之后改名就不影响了。
+    #[test]
+    fn legacy_page_gets_an_id_on_first_open() {
+        let _ = crate::test_support::home();
+        let (page_name, _) = setup("legacy", false);
+
+        let first = load_payload(&page_name).unwrap();
+        assert!(first.template.is_some());
+        let id = first.page.template_id.clone();
+        assert!(!id.is_empty(), "打开一次就该把 ID 补进页面");
+
+        // 再打开一次：读到的还是同一个 ID（补一次就够，不会每次换）
+        let again = load_payload(&page_name).unwrap();
+        assert_eq!(again.page.template_id, id);
+    }
+}
+
+#[cfg(test)]
+mod entry_history_tests {
+    use super::*;
+
+    /// 保存一次 = 把**旧的那一份**留档；同一内容重复保存不刷两条。
+    #[test]
+    fn save_keeps_the_previous_version() {
+        let _ = crate::test_support::home();
+        let page_name = format!("hist-页-{}", std::process::id());
+        let mut page = page::Page::new(&page_name, "");
+        let mut entry = Entry::new("历史测试");
+        entry.set("名称", serde_json::json!("第一版"));
+        let entry_id = entry.id.clone();
+        page.add(entry);
+        page::save_page(&page).unwrap();
+
+        // 第一次保存：旧版本（第一版）进历史
+        let mut next = page.entries[0].clone();
+        next.set("名称", serde_json::json!("第二版"));
+        save_entry(page_name.clone(), next.clone()).unwrap();
+
+        let items = entry_history::list(&page_name, &entry_id);
+        assert_eq!(items.len(), 1, "保存一次应该留一份旧版");
+
+        // 同样的内容再存一次：不该多一条
+        save_entry(page_name.clone(), next).unwrap();
+        assert_eq!(entry_history::list(&page_name, &entry_id).len(), 1);
+
+        // 留档里确实是旧值，能读出来也能还原回去
+        let old = entry_history::read(&page_name, &entry_id, &items[0].file).unwrap();
+        assert_eq!(old.value("名称").and_then(|v| v.as_str()), Some("第一版"));
+
+        let payload = entry_history_restore(
+            page_name.clone(),
+            entry_id.clone(),
+            items[0].file.clone(),
+        )
+        .unwrap();
+        let restored = payload
+            .page
+            .entries
+            .iter()
+            .find(|e| e.id == entry_id)
+            .expect("还原后条目还在");
+        assert_eq!(restored.value("名称").and_then(|v| v.as_str()), Some("第一版"));
     }
 }

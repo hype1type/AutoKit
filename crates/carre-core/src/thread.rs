@@ -561,6 +561,36 @@ pub fn find(diameter: &str) -> Option<&'static ThreadRow> {
         .find(|row| normalize_diameter(row.diameter).as_deref() == Some(want.as_str()))
 }
 
+/// 表里最接近的一档直径（`M6.3` → `M6`、`M3.5` → `M3.5`）。
+///
+/// 用途：自攻螺钉的规格是 `ST3.5` / `ST6.3`，而螺纹名生成器只认螺纹表里的
+/// 公称直径 —— 直接拿 `6.3` 去查是查不到的，得先落到最近的一档。
+/// 等距时取小的（`6.5` → `6`），和人对「就近选小一档更安全」的直觉一致。
+pub fn nearest(diameter: &str) -> Option<String> {
+    let text = diameter.trim().trim_start_matches(['M', 'm']).trim();
+    let want: f64 = text.parse().ok()?;
+    // (差多少, 那一档的数值, 原始写法)
+    let mut best: Option<(f64, f64, String)> = None;
+    for row in THREADS {
+        let Some(value) = normalize_diameter(row.diameter).and_then(|t| t.parse::<f64>().ok())
+        else {
+            continue;
+        };
+        let gap = (value - want).abs();
+        let take = match &best {
+            None => true,
+            Some((best_gap, best_value, _)) => {
+                // 等距时取小的（`6.5` → `6`）
+                gap < *best_gap - 1e-9 || ((gap - *best_gap).abs() < 1e-9 && value < *best_value)
+            }
+        };
+        if take {
+            best = Some((gap, value, row.diameter.to_string()));
+        }
+    }
+    best.map(|(_, _, text)| text)
+}
+
 /// 公称直径的规范写法：去掉 M、按数值比较（`M05` = `5` = `m5`）。
 fn normalize_diameter(text: &str) -> Option<String> {
     let text = text.trim().trim_start_matches(['M', 'm']).trim();

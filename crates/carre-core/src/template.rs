@@ -70,6 +70,13 @@ impl Problem {
 pub struct Template {
     #[serde(rename = "格式版本", default = "version_default")]
     pub version: u32,
+    /// 稳定唯一 ID：**工具页靠它对模板，不靠名字**。
+    ///
+    /// 以前页面里存的是模板名（= 文件名主干），模板一改名，页面就指向空了，
+    /// 打开只剩一堆「模板里没有这个键」的孤儿数据。ID 在创建时生成，改名不动，
+    /// 老文件没有 ID 时由 `ensure_ids()` 补一个并写回（内部元数据，锁定的也写）。
+    #[serde(rename = "ID", default)]
+    pub id: String,
     /// 显示名，也用来当文件名。
     #[serde(rename = "名称", default)]
     pub name: String,
@@ -391,6 +398,7 @@ impl Template {
     pub fn blank(name: &str) -> Self {
         Self {
             version: FORMAT_VERSION,
+            id: new_id(),
             name: name.trim().to_string(),
             note: String::new(),
             unit: String::new(),
@@ -726,6 +734,101 @@ pub fn template_path(name: &str) -> Result<PathBuf, String> {
 
 pub fn load_template(name: &str) -> Result<Template, String> {
     load_template_from(&template_path(name)?)
+}
+
+/// 一个新的模板 ID。
+///
+/// 不引 uuid：时间戳（纳秒）+ 进程内计数器已经够用 —— 同一毫秒内建两个模板
+/// 也能分开，而且这个值只需要在本机的 `templates/` 目录里唯一。
+pub fn new_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("t{nanos:x}-{seq:x}")
+}
+
+/// 给还没有 ID 的模板补一个并写回（老文件）。
+///
+/// 只在真的缺 ID 时写盘；写回绕开「锁定」检查 —— ID 是内部元数据，不是用户内容，
+/// 锁定的模板（随工具页建的那种）也需要它。
+pub fn ensure_ids() {
+    let Ok(entries) = std::fs::read_dir(paths::templates_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut template) =
+            serde_json::from_str::<Template>(text.trim_start_matches('\u{feff}'))
+        else {
+            continue;
+        };
+        if !template.id.trim().is_empty() {
+            continue;
+        }
+        template.id = new_id();
+        // 读不出来的（比本机新 / 校验不过）就算了：下一次正常的保存会带上 ID
+        let _ = save_template_to_locked(&template, &path);
+    }
+}
+
+/// 按 ID 找模板：返回（文件名主干, 模板）。
+///
+/// 认不出 ID 的模板跳过，不因为一个坏文件让整页打不开。
+pub fn by_id(id: &str) -> Option<(String, Template)> {
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let entries = std::fs::read_dir(paths::templates_dir()).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(template) = serde_json::from_str::<Template>(text.trim_start_matches('\u{feff}'))
+        else {
+            continue;
+        };
+        if template.id.trim() != id {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        return Some((stem, template));
+    }
+    None
+}
+
+/// 工具页该用哪个模板：**先按 ID**，ID 对不上（老数据 / ID 被手工删了）才退回按名字。
+///
+/// 返回（文件名主干, 模板）。名字那条路也要求模板真的存在 —— 宁可不给模板，
+/// 也不要拿一份猜的模板把条目按错的块渲染出来。
+pub fn resolve_for_page(page: &crate::page::Page) -> Option<(String, Template)> {
+    if let Some(hit) = by_id(&page.template_id) {
+        return Some(hit);
+    }
+    let name = page.template.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let template = load_template(name).ok()?;
+    Some((name.to_string(), template))
 }
 
 /// 从指定文件读模板。文件头带 BOM 也认（有人会用记事本改一下）。

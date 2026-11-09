@@ -178,6 +178,30 @@ function drop(group: SidebarGroupNode) {
   })()
 }
 
+/**
+ * 分组菜单的动作。
+ *
+ * **必须先取 `menu.value` 再关菜单**：以前模板里写的是
+ * `@click="closeMenu(); rename(menu.group)"` —— `closeMenu()` 把 `menu` 置空后
+ * 再读 `menu.group` 直接抛 TypeError，于是除「新建分组」（不读 menu）以外的
+ * 每一项都点了没反应。和工具菜单的 `act()` 保持同一种写法。
+ */
+function actGroup(kind: 'new' | 'rename' | 'up' | 'down' | 'collapse' | 'drop') {
+  const target = menu.value
+  menu.value = null
+  if (kind === 'new') {
+    newGroup()
+    return
+  }
+  if (!target || target.kind !== 'group') return
+  const group = target.group
+  if (kind === 'rename') rename(group)
+  else if (kind === 'up') move(group, -1)
+  else if (kind === 'down') move(group, 1)
+  else if (kind === 'collapse') toggle(group.id)
+  else drop(group)
+}
+
 // ---- 右键菜单 ----
 
 type Menu =
@@ -386,29 +410,17 @@ function newToolPage() {
           <li class="danger" @click="act('delete')">删除这一页…</li>
         </template>
         <template v-else-if="menu.kind === 'group'">
-          <li @click="closeMenu(); newGroup()">新建分组…</li>
-          <li v-if="!menu.group.builtin" @click="closeMenu(); rename(menu.group)">
-            重命名分组…
-          </li>
-          <li v-if="!menu.group.builtin" @click="closeMenu(); move(menu.group, -1)">
-            上移一位
-          </li>
-          <li v-if="!menu.group.builtin" @click="closeMenu(); move(menu.group, 1)">
-            下移一位
-          </li>
-          <li @click="closeMenu(); toggle(menu.group.id)">
-            {{ menu.group.collapsed ? '展开' : '折叠' }}
-          </li>
-          <li
-            v-if="!menu.group.builtin"
-            class="danger"
-            @click="closeMenu(); drop(menu.group)"
-          >
+          <li @click="actGroup('new')">新建分组…</li>
+          <li v-if="!menu.group.builtin" @click="actGroup('rename')">重命名分组…</li>
+          <li v-if="!menu.group.builtin" @click="actGroup('up')">上移一位</li>
+          <li v-if="!menu.group.builtin" @click="actGroup('down')">下移一位</li>
+          <li @click="actGroup('collapse')">{{ menu.group.collapsed ? '展开' : '折叠' }}</li>
+          <li v-if="!menu.group.builtin" class="danger" @click="actGroup('drop')">
             删除分组…
           </li>
         </template>
         <template v-else>
-          <li @click="closeMenu(); newGroup()">新建分组…</li>
+          <li @click="actGroup('new')">新建分组…</li>
         </template>
       </ul>
     </teleport>
