@@ -1,5 +1,10 @@
 use super::*;
 
+/// 标记要写 `marks.json`。所有用例共用一个临时数据根（`test_support::home`），
+/// 两个用例同时写同一个文件在 Windows 上会「拒绝访问」，所以写标记的用例串行跑。
+static MARKS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+
 fn state() -> AppState {
     crate::test_support::state()
 }
@@ -74,6 +79,7 @@ fn filters_split_the_batch_by_kind() {
 
 #[test]
 fn marks_round_trip_and_undo() {
+    let _guard = MARKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let state = state();
     parse_batch(&state, "Q32012T13F61\n").unwrap();
     state
@@ -85,6 +91,38 @@ fn marks_round_trip_and_undo() {
     assert_eq!(label, "测试标记");
     assert!(!state.batch_marks().contains("Q32012T13F61"));
     assert!(!state.marks().is_marked("Q32012T13F61"));
+}
+
+/// 标记要留在这一批记录上：切页（视图卸载）回来是把 `parser_batch` 的结果画回去的，
+/// 记录上的 `batch_marked` 不跟着更新，用户看到的就是「标记没记录，切页就没了」。
+#[test]
+fn marks_survive_a_page_switch() {
+    let _guard = MARKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = state();
+    parse_batch(&state, "Q32012T13F61\n不是编号\n").unwrap();
+
+    state
+        .apply_marks(&["Q32012T13F61".to_string()], true, "测试标记")
+        .unwrap();
+    let batch = parser_batch_body(&state);
+    let marked: Vec<&RecordRow> = batch.records.iter().filter(|r| r.batch_marked).collect();
+    assert_eq!(marked.len(), 1, "标记之后这批记录上要看得见");
+    assert_eq!(marked[0].mark_text, "本批已录入");
+    // 筛选也得按当下的标记算
+    assert_eq!(filtered(&state, "marked", "").len(), 1);
+    assert_eq!(filtered(&state, "unmarked", "").len(), 0, "错误记录不算未录入");
+
+    // 撤销之后同样要反映回来
+    state.undo_marks().expect("应该能撤销");
+    assert!(parser_batch_body(&state)
+        .records
+        .iter()
+        .all(|r| !r.batch_marked));
+}
+
+/// 直接调快照的实现（`parser_batch` 是命令，要 `State` 包一层）。
+fn parser_batch_body(state: &AppState) -> ParseBatch {
+    snapshot(state)
 }
 
 #[test]

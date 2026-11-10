@@ -86,6 +86,8 @@ fn snapshot(state: &AppState) -> ParseBatch {
         new_count: parser.new_count,
         summary: parser.summary.clone(),
         fields: parser.fields.clone(),
+        // 标记状态由 `AppState` 在每次改标记时同步回这批记录（见 `sync_marks`），
+        // 所以这里直接抄记录上的就行 —— 别在别处另算一份。
         records: parser.records.iter().map(RecordRow::from).collect(),
     }
 }

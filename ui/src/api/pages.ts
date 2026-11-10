@@ -16,6 +16,7 @@ export type BlockKind =
   | '下拉'
   | '链接'
   | '图片'
+  | '标签'
   | '小标题'
   | '分隔线'
   | string

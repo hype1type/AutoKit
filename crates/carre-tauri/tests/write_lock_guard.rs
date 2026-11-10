@@ -22,17 +22,44 @@ fn commands_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("commands")
 }
 
+/// 目录下的 `.rs`，**含子目录**。
+///
+/// 拆过模块以后命令不都在 `commands/` 顶层的（`commands/parser/` 里就有三条），
+/// 只看顶层会漏检 —— 和 `command_async_guard` 同一条理由。
+fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries {
+        let path = entry.expect("目录项读不出来").path();
+        if path.is_dir() {
+            out.extend(rust_files(&path));
+        } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `xxx.rs` + `xxx/` 子模块的全部源码拼起来（拆过模块的函数可能落在子模块里）。
+fn module_source(path: &Path) -> String {
+    let mut text = std::fs::read_to_string(path).expect("源文件读不出来");
+    let dir = path.with_extension("");
+    if dir.is_dir() {
+        for child in rust_files(&dir) {
+            text.push('\n');
+            text.push_str(&std::fs::read_to_string(&child).expect("子模块读不出来"));
+        }
+    }
+    text
+}
+
 #[test]
 fn commands_never_hand_roll_read_modify_write() {
     let dir = commands_dir();
-    let mut files: Vec<PathBuf> = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("读不到 commands 目录") {
-        let path = entry.expect("目录项读不出来").path();
-        if path.extension().and_then(|s| s.to_str()) == Some("rs") {
-            files.push(path);
-        }
-    }
-    files.sort();
+    let files = rust_files(&dir);
 
     let mut problems: Vec<String> = Vec::new();
     for path in files {
@@ -85,7 +112,7 @@ fn updates_actually_take_the_lock() {
         .join("src");
 
     for file in ["page.rs", "template.rs"] {
-        let text = std::fs::read_to_string(core.join(file)).expect("读不到 core 源文件");
+        let text = module_source(&core.join(file));
         let body = function_body(&text, "update");
         assert!(
             !body.is_empty(),

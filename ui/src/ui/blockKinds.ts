@@ -21,6 +21,7 @@ import JudgeField from '../components/pages/JudgeField.vue'
 import KbField from '../components/pages/KbField.vue'
 import PartsField from '../components/pages/PartsField.vue'
 import ScriptField from '../components/pages/ScriptField.vue'
+import TagsField from '../components/pages/TagsField.vue'
 
 /**
  * 专用块组件能用的外部能力，由 `EntryForm.vue` 提供。
@@ -157,6 +158,20 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
       modelValue: ctx.listOf(block.键),
       readonly: ctx.readonly || undefined,
       'onUpdate:modelValue': (list: string[]) => ctx.setList(block.键, list)
+    })
+  },
+
+  /**
+   * 标签：一段文字按空格拆成按钮，点一下复制那一个。
+   *
+   * 查看态也要能点（复制是只读动作），所以 `readonly` 只用来决定「有没有那双输入框」。
+   */
+  标签: {
+    component: TagsField,
+    props: (block, ctx) => ({
+      value: ctx.textOf(block.键),
+      readonly: ctx.readonly || undefined,
+      onChange: (text: string) => ctx.setText(block.键, text)
     })
   }
 }

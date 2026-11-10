@@ -36,6 +36,7 @@ pub const BLOCK_KINDS: &[&str] = &[
     "链接",
     "图片",
     "标准件",
+    "标签",
     // 一次动作，结果写回某个块
     "判断",
     "复制",
@@ -66,6 +67,12 @@ pub enum BlockKind {
     /// 值是字符数组（`["Q320", "Q324"]`），跟图片 / 链接一样按列表处理；
     /// 只是录入界面不是文本框，而是「搜索 + 点一条 + 芯片列表」。
     Parts,
+    /// 标签：一段文字按空格拆成一个个「标签按钮」，点一下就复制那一个。
+    ///
+    /// 值是**一段纯文本**（空格分隔），不是列表：录入时就是普通输入框，
+    /// 空格一打就出一个新标签；换人接手、导出、存盘都和文字块一样，
+    /// 不用为它单开一种数据形态。
+    Tags,
     /// 动作块：比较两个块的内容是否一致，只出结论、不写数据。
     Judge,
     /// 动作块：把选中的几个块拷进剪贴板。
@@ -95,6 +102,7 @@ impl BlockKind {
             "链接" | "网址" => Self::Link,
             "图片" | "图片组" => Self::Image,
             "标准件" | "标准件引用" | "零件" | "零件清单" => Self::Parts,
+            "标签" | "标签组" | "tag" | "tags" => Self::Tags,
             "判断" | "对比" => Self::Judge,
             "复制" | "拷贝" => Self::Copy,
             "脚本" | "Python脚本" => Self::Script,
@@ -117,6 +125,7 @@ impl BlockKind {
             Self::Link => "链接",
             Self::Image => "图片",
             Self::Parts => "标准件",
+            Self::Tags => "标签",
             Self::Judge => "判断",
             Self::Copy => "复制",
             Self::Script => "脚本",
@@ -408,7 +417,7 @@ impl BlockDef {
             BlockKind::Divider => {
                 self.width = BlockWidth::Full;
             }
-            BlockKind::LongText | BlockKind::Image => {
+            BlockKind::LongText | BlockKind::Image | BlockKind::Tags => {
                 self.width = BlockWidth::Full;
             }
             // 数字靠右对齐是图纸表格里的老习惯（位数对得齐，一眼看得出量级）
@@ -620,6 +629,7 @@ mod tests {
             BlockKind::Link,
             BlockKind::Image,
             BlockKind::Parts,
+            BlockKind::Tags,
             BlockKind::Judge,
             BlockKind::Copy,
             BlockKind::Script,

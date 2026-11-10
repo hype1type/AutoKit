@@ -140,7 +140,9 @@ impl AppState {
                 }
             }
         }
-        self.marks().mark_many(codes, marked)
+        let saved = self.marks().mark_many(codes, marked);
+        self.sync_marks();
+        saved
     }
 
     /// 撤销上一步标记操作；返回被撤销那一步的名字。
@@ -148,6 +150,7 @@ impl AppState {
         let step = self.undo.lock().ok()?.pop()?;
         *self.batch_marks.lock().unwrap_or_else(|e| e.into_inner()) = step.batch;
         let _ = self.marks().replace_all(&step.marks);
+        self.sync_marks();
         Some(step.label)
     }
 
@@ -168,7 +171,28 @@ impl AppState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
-        self.marks().clear()
+        let saved = self.marks().clear();
+        self.sync_marks();
+        saved
+    }
+
+    /// 把「本批 / 历史」两份标记集合同步回最近这批记录。
+    ///
+    /// `ParseState.records` 是**解析那一刻**的快照：`batch_marked` / `history_marked`
+    /// 是那时抄过来的。标记是解析之后才点的，只改了 `batch_marks` 与 `marks` 两份
+    /// 集合 —— 不同步的话，切页（视图卸载）再回来 `parser_batch()` 从这批记录复原
+    /// 界面，标记就全变回「未录入」；导出、筛选读的也是旧值。
+    ///
+    /// 改标记的三个入口（标记 / 撤销 / 清除）末尾都调这里，别在别处再算一遍。
+    fn sync_marks(&self) {
+        let batch = self.batch_marks();
+        let marks = self.marks().marks.clone();
+        let mut parser = self.parser.lock().unwrap_or_else(|e| e.into_inner());
+        for record in &mut parser.records {
+            record.batch_marked = batch.contains(&record.code);
+            record.history_marked =
+                record.kind != carre_core::report::Kind::Error && marks.contains(&record.code);
+        }
     }
 
     /// 读一份最新配置（不缓存：设置面板随时可能被另一个窗口改掉）。
