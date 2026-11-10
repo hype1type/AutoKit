@@ -16,6 +16,7 @@
 // 体积门禁：与 carre-app 一致（阈值在 rust/clippy.toml）。
 #![deny(clippy::too_many_lines, clippy::too_many_arguments)]
 pub mod audit;
+pub mod attach;
 pub mod backup;
 pub mod block;
 pub mod catalog;

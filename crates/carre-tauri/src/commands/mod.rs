@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod catalog_edits;
 pub mod catalog_group;
 pub mod clipboard;
+pub mod attach;
 pub mod image;
 pub mod image_window;
 pub mod image_history;
@@ -67,6 +68,10 @@ catalog::catalog_audit,
         clipboard::read_clipboard_text,
         clipboard::attach_clipboard_image,
         clipboard::paste_page_image,
+        attach::attach_add,
+        attach::attach_open,
+        attach::attach_reveal,
+        attach::attach_check,
         image::read_image,
         image::thumb_image,
         image::open_image_folder,

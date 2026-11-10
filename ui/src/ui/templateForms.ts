@@ -99,6 +99,10 @@ function optionsFromForm(form: BlockForm): string[] {
     case '脚本':
     case '判断':
       return raw.filter(Boolean)
+    case '附件':
+      // 只留模式这一位：`['链接']` / `['复制']`。写死成两位会把「没配」变成空串，
+      // 而 core 那边的约定是「读不到就当链接」，空串和缺省语义一样，索性归一。
+      return [raw[0] === '复制' ? '复制' : '链接']
     default:
       return []
   }

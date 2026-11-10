@@ -15,6 +15,7 @@
 import type { Component } from 'vue'
 
 import type { BlockDef } from '../api/pages'
+import AttachField from '../components/pages/AttachField.vue'
 import CatiaField from '../components/pages/CatiaField.vue'
 import CopyField from '../components/pages/CopyField.vue'
 import JudgeField from '../components/pages/JudgeField.vue'
@@ -32,6 +33,8 @@ import TagsField from '../components/pages/TagsField.vue'
 export interface BlockFieldContext {
   /** 查看视图：只读，不写回条目。 */
   readonly: boolean
+  /** 当前工具页名（附件块复制文件时要落到 `media/<页名>/` 下）。 */
+  pageName: string
   /** 取块的值，读成一行文字。 */
   textOf: (key: string) => string
   /** 取块的列表值（图片 / 标准件那种）。 */
@@ -162,6 +165,23 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
   },
 
   /**
+   * 附件：一行一个文件，点一下用系统程序打开。
+   *
+   * 「链接 / 复制」由模板配（块的第 0 个选项），值都是路径数组，所以这里只把
+   * 模式和页名递下去 —— 选文件、复制落盘、存在性检查都在组件里做。
+   */
+  附件: {
+    component: AttachField,
+    props: (block, ctx) => ({
+      paths: ctx.listOf(block.键),
+      mode: (block.选项 ?? [])[0] || '链接',
+      readonly: ctx.readonly || undefined,
+      pageName: ctx.pageName,
+      onChange: (list: string[]) => ctx.setList(block.键, list)
+    })
+  },
+
+  /**
    * 标签：一段文字按空格拆成按钮，点一下复制那一个。
    *
    * 查看态也要能点（复制是只读动作），所以 `readonly` 只用来决定「有没有那双输入框」。
@@ -189,7 +209,7 @@ export function specialField(kind: string): SpecialField | undefined {
 export const TEXT_KINDS = ['文字', '长文本', '数值', '日期', '下拉', '链接']
 
 /** 不能当标题来源的块：值是媒体 / 动作块，取出来不是人看的文字。 */
-export const TITLE_EXCLUDED = ['图片', '复制', '脚本', 'CATIA宏']
+export const TITLE_EXCLUDED = ['图片', '附件', '复制', '脚本', 'CATIA宏']
 
-/** 「复制」块里不该作为复制源的块：图片是媒体列表，分隔线只是装饰。 */
-export const COPY_EXCLUDED = ['图片', '分隔线', '复制']
+/** 「复制」块里不该作为复制源的块：图片 / 附件是路径列表，分隔线只是装饰。 */
+export const COPY_EXCLUDED = ['图片', '附件', '分隔线', '复制']

@@ -112,6 +112,7 @@ function writeOutputs(map: Record<string, string>) {
 function fieldContext(): BlockFieldContext {
   return {
     readonly: props.readonly === true,
+    pageName: props.pageName,
     textOf,
     listOf,
     blockOf,

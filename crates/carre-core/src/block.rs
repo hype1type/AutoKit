@@ -35,6 +35,7 @@ pub const BLOCK_KINDS: &[&str] = &[
     "下拉",
     "链接",
     "图片",
+    "附件",
     "标准件",
     "标签",
     // 一次动作，结果写回某个块
@@ -62,6 +63,12 @@ pub enum BlockKind {
     Select,
     Link,
     Image,
+    /// 附件：一条记录上挂几个**文件**（图纸 PDF、STEP、DWG、检验报告…）。
+    ///
+    /// 值是路径数组，跟图片块同构；差别在「文件从哪来」由模板决定
+    /// （[`AttachMode`]）：链接 = 只记绝对路径、文件留在原处；复制 = 拷进
+    /// `data/pages/media/<页名>/` 并记相对路径。落盘逻辑见 `crate::attach`。
+    Attach,
     /// 标准件引用：一条记录里挂几个**目录编号**（输入框搜「Q3」加一条，可以一直加）。
     ///
     /// 值是字符数组（`["Q320", "Q324"]`），跟图片 / 链接一样按列表处理；
@@ -101,6 +108,7 @@ impl BlockKind {
             "下拉" | "单选" => Self::Select,
             "链接" | "网址" => Self::Link,
             "图片" | "图片组" => Self::Image,
+            "附件" | "附件组" | "文件" | "文件组" | "attach" | "files" => Self::Attach,
             "标准件" | "标准件引用" | "零件" | "零件清单" => Self::Parts,
             "标签" | "标签组" | "tag" | "tags" => Self::Tags,
             "判断" | "对比" => Self::Judge,
@@ -124,6 +132,7 @@ impl BlockKind {
             Self::Select => "下拉",
             Self::Link => "链接",
             Self::Image => "图片",
+            Self::Attach => "附件",
             Self::Parts => "标准件",
             Self::Tags => "标签",
             Self::Judge => "判断",
@@ -160,9 +169,9 @@ impl BlockKind {
         matches!(self, Self::LongText)
     }
 
-    /// 值天然是一个列表（可以放多张图 / 多个链接 / 多个标准件）。
+    /// 值天然是一个列表（可以放多张图 / 多个附件 / 多个链接 / 多个标准件）。
     pub fn is_list(&self) -> bool {
-        matches!(self, Self::Image | Self::Link | Self::Parts)
+        matches!(self, Self::Image | Self::Attach | Self::Link | Self::Parts)
     }
 
     /// 值是一段纯文本：能当条目标题，也能被「复制」块拷走。
@@ -226,6 +235,47 @@ impl<'de> Deserialize<'de> for BlockWidth {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(d).map_err(D::Error::custom)?;
         Ok(Self::parse(&raw))
+    }
+}
+
+/// 附件块：文件怎么管。
+///
+/// 存在块的 `选项[0]` 里 —— 和「判断 / 复制 / 脚本」把参数塞进 `选项` 是同一套
+/// 做法（core 只保证顺序，不解释内容），所以模板文件不用多一个字段。
+///
+/// 默认**链接**：不复制、不偷偷占人家硬盘。要「数据能跟着数据目录走」的模板
+/// 自己选复制，代价写得明明白白。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AttachMode {
+    /// 只记绝对路径，文件留在原地。
+    #[default]
+    Link,
+    /// 拷进 `data/pages/media/<页名>/`，块里记相对路径。
+    Copy,
+}
+
+impl AttachMode {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "复制" | "拷贝" | "存一份" | "copy" | "Copy" | "COPY" => Self::Copy,
+            _ => Self::Link,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Link => "链接",
+            Self::Copy => "复制",
+        }
+    }
+
+    /// 从块的选项里读；没配（老模板 / 手写的模板）= 链接。
+    pub fn of(block: &BlockDef) -> Self {
+        block
+            .options
+            .first()
+            .map(|raw| Self::parse(raw))
+            .unwrap_or_default()
     }
 }
 
@@ -420,6 +470,8 @@ impl BlockDef {
             BlockKind::LongText | BlockKind::Image | BlockKind::Tags => {
                 self.width = BlockWidth::Full;
             }
+            // 附件一行一个文件（文件名 + 类型 + 操作），半栏挤不下
+            BlockKind::Attach => self.width = BlockWidth::Full,
             // 数字靠右对齐是图纸表格里的老习惯（位数对得齐，一眼看得出量级）
             BlockKind::Number => self.align = Align::Right,
             _ => {}
@@ -628,6 +680,7 @@ mod tests {
             BlockKind::Select,
             BlockKind::Link,
             BlockKind::Image,
+            BlockKind::Attach,
             BlockKind::Parts,
             BlockKind::Tags,
             BlockKind::Judge,
@@ -687,5 +740,33 @@ mod tests {
         assert_eq!(number.align, Align::Right);
         // 数值默认还是半栏：两列并排看尺寸表更省地方
         assert_eq!(number.width, BlockWidth::Half);
+    }
+
+    /// 附件默认整栏（一行一个文件，半栏放不下），并且值按列表读。
+    #[test]
+    fn attachment_defaults_are_full_width_and_listed() {
+        let attach = BlockDef::new("图纸", BlockKind::Attach).with_layout_defaults();
+        assert_eq!(attach.width, BlockWidth::Full);
+        assert!(attach.kind.is_list());
+        assert!(attach.is_input());
+        assert!(!attach.kind.is_action());
+        // 别名：手写模板写「文件」也认
+        assert_eq!(BlockKind::parse("文件"), BlockKind::Attach);
+        assert_eq!(BlockKind::parse("files"), BlockKind::Attach);
+    }
+
+    /// 附件块的「怎么管文件」存在选项第一位；没配的按链接（不复制）。
+    #[test]
+    fn attach_mode_reads_first_option() {
+        assert_eq!(AttachMode::of(&BlockDef::new("图纸", BlockKind::Attach)), AttachMode::Link);
+        let mut copied = BlockDef::new("图纸", BlockKind::Attach);
+        copied.options = vec!["复制".to_string()];
+        assert_eq!(AttachMode::of(&copied), AttachMode::Copy);
+
+        assert_eq!(AttachMode::parse("链接"), AttachMode::Link);
+        assert_eq!(AttachMode::parse("拷贝"), AttachMode::Copy);
+        assert_eq!(AttachMode::parse("乱写"), AttachMode::Link);
+        assert_eq!(AttachMode::parse("").as_str(), "链接");
+        assert_eq!(AttachMode::Copy.as_str(), "复制");
     }
 }

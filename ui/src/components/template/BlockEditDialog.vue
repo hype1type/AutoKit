@@ -136,6 +136,29 @@ function confirm() {
         <el-input v-model="form.选项文本" placeholder="用「、」或逗号分隔" />
       </el-form-item>
 
+      <!-- 附件：文件怎么管（只记路径 / 拷一份进数据目录） -->
+      <el-form-item v-if="form.类型 === '附件'" label="文件怎么管">
+        <div class="attach-mode">
+          <el-radio-group
+            :model-value="form.选项[0] || '链接'"
+            @update:model-value="setOption(0, String($event || '链接'))"
+          >
+            <el-radio value="链接">只记路径</el-radio>
+            <el-radio value="复制">复制进数据目录</el-radio>
+          </el-radio-group>
+          <div class="hint attach-tip">
+            <template v-if="form.选项[0] === '复制'">
+              文件拷进 <code>data/pages/media/&lt;页名&gt;/</code>，块里只存相对路径：
+              数据能跟着数据目录走，代价是占空间。
+            </template>
+            <template v-else>
+              文件留在原处，块里只存绝对路径：省空间，但文件挪走 / 换台机器就断
+              （断了会标红，不会点了没反应）。
+            </template>
+          </div>
+        </div>
+      </el-form-item>
+
       <!-- 判断块：选两个块比较内容是否相同 -->
       <el-form-item v-if="form.类型 === '判断'" label="比较哪两个块">
         <div class="judge-pick">
@@ -356,6 +379,24 @@ function confirm() {
   align-items: center;
   gap: 6px;
   width: 100%;
+}
+
+/* 附件模式：单选 + 下面一行解释（说清代价，别让人凭感觉选） */
+.attach-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.attach-tip {
+  line-height: 1.6;
+  font-size: 11px;
+}
+
+.attach-tip code {
+  padding: 0 3px;
+  font-family: var(--font-mono);
 }
 
 .judge-pick :deep(.el-select) {

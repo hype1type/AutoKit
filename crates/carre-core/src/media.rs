@@ -50,7 +50,10 @@ pub fn resolve(stored: &str) -> PathBuf {
 }
 
 /// 真实路径 → 该写进块里的值（相对 `pages/`，实在不在里面才退回相对项目根）。
-fn stored_form(path: &Path) -> String {
+///
+/// 图片块与附件块共用（见 [`crate::attach`]）：两边都得把「拷进来的文件」
+/// 写成 `media/<页名>/x.ext` 这种跟着数据目录走的相对路径。
+pub fn stored_form(path: &Path) -> String {
     if let Ok(rel) = path.strip_prefix(paths::pages_dir()) {
         return rel.to_string_lossy().replace('\\', "/");
     }
@@ -139,7 +142,10 @@ fn target_name(source: &Path, bytes: &[u8]) -> String {
 }
 
 /// 文件名只留「不会在 Windows 上炸」的字符；太长的截到 60 个字符（按字符算）。
-fn sanitize_stem(stem: &str) -> String {
+///
+/// 附件块复用（见 [`crate::attach::copy_into`]）：那边保留原文件名，所以同样
+/// 要过一遍这套清洗。
+pub fn sanitize_stem(stem: &str) -> String {
     let mut out: String = stem
         .chars()
         .map(|c| match c {
