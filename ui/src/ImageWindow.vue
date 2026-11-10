@@ -97,6 +97,8 @@ const current = computed(() => paths.value[index.value] ?? '')
 const counter = computed(() =>
   paths.value.length > 1 ? `${index.value + 1} / ${paths.value.length}` : ''
 )
+/** 这一组只有一张：翻页没有意义（按钮灰着并说明原因）。 */
+const single = computed(() => paths.value.length <= 1)
 
 function measure() {
   const el = stage.value
@@ -194,20 +196,34 @@ function zoomBy(factor: number) {
   zoomAt(factor, at)
 }
 
-async function load() {
-  if (!current.value) {
+let loadSeq = 0
+
+/**
+ * 读当前这张。
+ *
+ * `reset` = 缩放/平移/十字全部归零：**换一组图**时用（新的一组，位置没有参照意义）；
+ * 在同一组里翻页时**不归零** —— 对位、量尺寸往往要拿同一比例看前后几张，
+ * 每翻一张就打回「适应窗口」等于每次重来。
+ */
+async function load(reset = true) {
+  const path = current.value
+  if (!path) {
     url.value = ''
     return
   }
+  // 连按几下 ← → 时只认最后一次：前面那几张晚回来不能盖掉后面的
+  const seq = ++loadSeq
   try {
-    const bytes = await imageBytes(current.value)
+    const bytes = await imageBytes(path)
+    if (seq !== loadSeq) return
     releaseBlobUrl(url.value)
     url.value = makeBlobUrl(bytes)
+    if (!reset) return
     zoom.value = 1
     offset.value = { x: 0, y: 0 }
     pin.value = null
   } catch (err) {
-    reportError(err, '读取大图失败')
+    if (seq === loadSeq) reportError(err, '读取大图失败')
   }
 }
 
@@ -217,9 +233,16 @@ function onImageLoad(event: Event) {
   measure()
 }
 
+/**
+ * 在这一组图里换一张（按钮和 ← → 都走这里）。
+ *
+ * **必须接着把图读出来** —— 只改 `index` 的话计数变了、图还是原来那张
+ * （1.19.0 就是这个毛病：看着像「翻页没反应」）。
+ */
 function step(delta: number) {
   if (paths.value.length <= 1) return
   index.value = (index.value + delta + paths.value.length) % paths.value.length
+  void load(false)
 }
 
 /** 关窗口：走系统那套（和点标题栏的 × 一样，窗口事件照常触发）。 */
@@ -288,7 +311,11 @@ onBeforeUnmount(() => {
       <span v-if="counter" class="counter mono">{{ counter }}</span>
       <span class="hint mono path" :title="current">{{ current }}</span>
       <span class="fill" />
-      <span class="hint tip">单击钉住十字 · 再单击松开 · 滚轮缩放 · 双击 1:1 · ← → 换图</span>
+      <span class="hint tip">
+        单击钉住十字 · 再单击松开 · 滚轮缩放 · 双击 1:1<template v-if="!single">
+          · ← → 换图</template
+        >
+      </span>
     </div>
 
     <div
@@ -331,10 +358,21 @@ onBeforeUnmount(() => {
     </div>
 
     <footer class="bar foot">
-      <el-button :icon="ArrowLeft" :disabled="paths.length <= 1" @click="step(-1)">
+      <!-- 只有一张时按钮是灰的：带 title 说明，免得又以为「翻页坏了」 -->
+      <el-button
+        :icon="ArrowLeft"
+        :disabled="paths.length <= 1"
+        :title="single ? '这组只有一张' : '上一张（←）'"
+        @click="step(-1)"
+      >
         上一张
       </el-button>
-      <el-button :icon="ArrowRight" :disabled="paths.length <= 1" @click="step(1)">
+      <el-button
+        :icon="ArrowRight"
+        :disabled="paths.length <= 1"
+        :title="single ? '这组只有一张' : '下一张（→）'"
+        @click="step(1)"
+      >
         下一张
       </el-button>
       <span class="sep" />
