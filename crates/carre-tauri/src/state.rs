@@ -18,6 +18,7 @@ use carre_core::catalog::Catalog;
 use carre_core::report::Record;
 use carre_core::specs::SpecBook;
 use carre_core::storage::{AppConfig, ConfigManager, HistoryManager, MarkManager, UiState};
+use serde::Serialize;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Window};
 
 /// 最近一次解析的结果。
@@ -45,6 +46,21 @@ struct MarksUndo {
 }
 
 /// 交给 `app.manage()` 的应用状态。
+/// 看大图窗口要显示的那一组图（窗口建好后由前端 `image_window_context` 取）。
+///
+/// 和 `pdf_context` 一样不走 URL 参数：`WebviewUrl::App` 收的是 PathBuf，
+/// 查询串会被当成文件名的一部分，新窗口就停在 `about:blank` 了。
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageCtx {
+    /// 这一组图的绝对路径，左右切换按这个顺序。
+    pub paths: Vec<String>,
+    /// 打开时停在第几张（越界时后端会夹回范围内）。
+    pub start: usize,
+    /// 标题里那半句（条目名 / 型号 / 编号），空就只写「看大图」。
+    pub title: String,
+}
+
 pub struct AppState {
     /// 配置管理器（`load()` 每次读盘，`save*()` 每次写盘）。
     pub config: ConfigManager,
@@ -68,6 +84,8 @@ pub struct AppState {
     /// 查询串会被当成文件名的一部分（实测新窗口停在 `about:blank`）。改成窗口建好
     /// 之后由前端用 `pdf_window_context` 命令来取，顺手也就没有转义问题了。
     pdf_context: Mutex<(String, String)>,
+    /// 看大图窗口要显示的那组图（同上，由窗口里的前端来取）。
+    image_context: Mutex<ImageCtx>,
 }
 
 impl AppState {
@@ -86,6 +104,7 @@ impl AppState {
             catalog: RwLock::new(Arc::new(Catalog::load_default())),
             specs: RwLock::new(Arc::new(SpecBook::load_default())),
             pdf_context: Mutex::new((String::new(), carre_core::specs::IMAGE_SLOTS[0].to_string())),
+            image_context: Mutex::new(ImageCtx::default()),
         }
     }
 
@@ -96,6 +115,17 @@ impl AppState {
             .map(|s| s.to_string())
             .unwrap_or_else(|| carre_core::specs::IMAGE_SLOTS[0].to_string());
         *self.pdf_context.lock().unwrap_or_else(|e| e.into_inner()) = (code.to_string(), slot);
+    }
+
+    pub fn set_image_context(&self, ctx: ImageCtx) {
+        *self.image_context.lock().unwrap_or_else(|e| e.into_inner()) = ctx;
+    }
+
+    pub fn image_context(&self) -> ImageCtx {
+        self.image_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn pdf_context(&self) -> (String, String) {

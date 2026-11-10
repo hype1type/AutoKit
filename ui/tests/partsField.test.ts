@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   threadPitches: vi.fn(),
   slotImages: vi.fn(),
   imageBytes: vi.fn(),
+  openImageWindow: vi.fn(async () => true),
   copyText: vi.fn(),
   readClipboardText: vi.fn(),
   setStatus: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../src/api/image', () => ({
   slotImages: mocks.slotImages,
   imageBytes: mocks.imageBytes
 }))
+vi.mock('../src/api/imageWindow', () => ({ openImageWindow: mocks.openImageWindow }))
 vi.mock('../src/api/parts', () => ({
   parsePartsText: mocks.parsePartsText,
   partAssist: mocks.partAssist,
@@ -159,10 +161,9 @@ describe('PartsField', () => {
     const img = w.find('img.thumb-img')
     expect(img.exists()).toBe(true)
     expect(img.attributes('src')).toBe('blob:test')
-    // 大图弹窗里标准件排第一
-    expect(w.findComponent({ name: 'PreviewDialog' }).props('paths')).toEqual([
-      '/img/std.png',
-      '/img/asm.png'
-    ])
+    // 点缩略图开独立大图窗口，标准件排第一
+    await w.find('img.thumb-img').trigger('click')
+    await flushPromises()
+    expect(mocks.openImageWindow).toHaveBeenCalledWith(['/img/std.png', '/img/asm.png'], 0, 'Q3201016')
   })
 })

@@ -10,14 +10,13 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 
 import { imageBytes, slotImages } from '../api/image'
+import { openImageWindow } from '../api/imageWindow'
 import { makeBlobUrl, releaseBlobUrl } from '../ui/blobUrl'
 
 export function usePartImage(resolveCode: (model: string) => Promise<string>) {
   /** 当前选中的那一行（型号原文）。 */
   const picked = ref('')
   const imageUrl = ref('')
-  /** 点图放大：目录那套大图弹窗（`catalog/PreviewDialog`），Esc 关、← → 换图、滚轮缩放。 */
-  const previewOpen = ref(false)
   /** 这一件挂的全部图（**标准件排第一**：缩略图和大图的起始位置都按它）。 */
   const previewPaths = ref<string[]>([])
   const previewStart = ref(0)
@@ -63,7 +62,17 @@ export function usePartImage(resolveCode: (model: string) => Promise<string>) {
     }
   }
 
+  /**
+   * 点图放大：开**独立**的大图窗口（和 PDF 取图一个路数）。
+   *
+   * 不再盖在主窗口上 —— 对位时要一边看主窗口的数据一边看图。
+   */
+  function openPreview() {
+    if (previewPaths.value.length === 0) return
+    void openImageWindow(previewPaths.value, previewStart.value, picked.value)
+  }
+
   onBeforeUnmount(() => releaseBlobUrl(imageUrl.value))
 
-  return { picked, imageUrl, previewOpen, previewPaths, previewStart }
+  return { picked, imageUrl, previewPaths, previewStart, openPreview }
 }

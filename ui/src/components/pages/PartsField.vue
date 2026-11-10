@@ -27,7 +27,6 @@ import {
 import { useAppStore } from '../../stores/app'
 import { toastError, toastOk } from '../../ui/feedback'
 import { usePartImage } from '../../composables/usePartImage'
-import PreviewDialog from '../catalog/PreviewDialog.vue'
 import { splitRows, type PartRow } from './partRows'
 import PartsPicker from './PartsPicker.vue'
 import ThreadNamer from './ThreadNamer.vue'
@@ -71,7 +70,7 @@ function loadAssist(model: string): Promise<void> {
 // 右栏那张图的状态（选中哪一件、图从哪来）。**要建在下面那个 rows watch 之前**：
 // watch 带 `immediate`，setup 里当场就会跑，读一个还没声明的 ref 是 TDZ 报错 ——
 // 报错被 Vue 吞掉，表现就是「只有一个件时右栏不出图」（第一件没被自动选中）。
-const { picked, imageUrl, previewOpen, previewPaths, previewStart } = usePartImage(
+const { picked, imageUrl, openPreview } = usePartImage(
   async (model) => {
     // 目录编号可能还没查回来（刷新 / 刚加进来 / 只有一个件时尤其明显）：
     // 不等它就会拿**完整件号**去问图（`Q3201016`），一张都问不到 —— 右栏空着、点了也没反应。
@@ -427,7 +426,7 @@ onMounted(() => {
               :src="imageUrl"
               class="thumb-img"
               :title="`点一下放大：${pickedRow.model}`"
-              @click="previewOpen = true"
+              @click="openPreview"
             />
             <span v-else class="hint small">这件还没有标准件图（去目录挂「标准件」图）</span>
           </div>
@@ -447,14 +446,6 @@ onMounted(() => {
       :preview="preview"
       @pick-pitch="pitch = $event"
       @use="useThreadName"
-    />
-
-    <!-- 点图放大：目录那套看大图弹窗（Esc 关、← → 换图、滚轮缩放） -->
-    <PreviewDialog
-      v-model="previewOpen"
-      :paths="previewPaths"
-      :start="previewStart"
-      :title="pickedRow?.model"
     />
   </div>
 </template>

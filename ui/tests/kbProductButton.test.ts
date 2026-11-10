@@ -11,26 +11,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   partImages: vi.fn(),
+  openImageWindow: vi.fn(async () => true),
   toast: vi.fn(),
   toastError: vi.fn()
 }))
 
 vi.mock('../src/api/image', () => ({ partImages: mocks.partImages }))
+vi.mock('../src/api/imageWindow', () => ({ openImageWindow: mocks.openImageWindow }))
 vi.mock('../src/ui/feedback', () => ({ toast: mocks.toast, toastError: mocks.toastError }))
 
 import KbProductButton from '../src/components/pages/KbProductButton.vue'
 
-/** 大图框在 jsdom 里画不了（要 createImageBitmap / createObjectURL），这里只看它收到了什么。 */
-const PreviewStub = {
-  name: 'PreviewDialog',
-  props: ['modelValue', 'paths', 'start', 'title'],
-  template: '<div class="preview-stub" />'
-}
-
 function mountIt(code = 'Q11000') {
   return mount(KbProductButton, {
     props: { code },
-    global: { plugins: [ElementPlus], stubs: { PreviewDialog: PreviewStub } },
+    global: { plugins: [ElementPlus] },
     attachTo: document.body
   })
 }
@@ -41,12 +36,13 @@ function bundle(slots: { slot: string; path: string | null }[]) {
 
 beforeEach(() => {
   mocks.partImages.mockReset()
+  mocks.openImageWindow.mockClear()
   mocks.toast.mockReset()
   mocks.toastError.mockReset()
 })
 
 describe('KbProductButton', () => {
-  it('按零件编号取图，把非空的几张交给大图框', async () => {
+  it('按零件编号取图，把非空的几张交给大图窗口', async () => {
     mocks.partImages.mockResolvedValue(
       bundle([
         { slot: '标准件', path: 'D:/CarRe/data/specs/images/Q110/a.png' },
@@ -59,12 +55,12 @@ describe('KbProductButton', () => {
     await flushPromises()
 
     expect(mocks.partImages).toHaveBeenCalledWith('Q11000')
-    const preview = wrapper.findComponent(PreviewStub)
-    expect(preview.props('paths')).toEqual([
-      'D:/CarRe/data/specs/images/Q110/a.png',
-      'D:/CarRe/data/specs/images/Q110/b.png'
-    ])
-    expect(preview.props('modelValue')).toBe(true)
+    // 独立窗口（和 PDF 取图一样），标题带编号
+    expect(mocks.openImageWindow).toHaveBeenCalledWith(
+      ['D:/CarRe/data/specs/images/Q110/a.png', 'D:/CarRe/data/specs/images/Q110/b.png'],
+      0,
+      '产品图 · Q11000'
+    )
   })
 
   it('三栏都没图：说明白，不弹空框', async () => {
@@ -75,7 +71,8 @@ describe('KbProductButton', () => {
 
     expect(mocks.toast).toHaveBeenCalled()
     expect(String(mocks.toast.mock.calls[0][0])).toContain('还没挂图')
-    expect(wrapper.findComponent(PreviewStub).props('modelValue')).toBe(false)
+    // 一张都没有时**不许**开窗口（否则是让人对着空窗口发呆）
+    expect(mocks.openImageWindow).not.toHaveBeenCalled()
   })
 
   it('读图失败时报错，界面不崩', async () => {
@@ -85,7 +82,7 @@ describe('KbProductButton', () => {
     await flushPromises()
 
     expect(mocks.toastError).toHaveBeenCalled()
-    expect(wrapper.findComponent(PreviewStub).props('modelValue')).toBe(false)
+    expect(mocks.openImageWindow).not.toHaveBeenCalled()
   })
 
   it('没有编号时按钮整个不画（不占位置）', () => {

@@ -1,45 +1,32 @@
 <script setup lang="ts">
 /**
- * 看大图（旧版 catalog/preview.rs）。
+ * 看大图**独立窗口**的根组件（和 PDF 取图一个路数：单独一个系统窗口）。
  *
- * 现在是**整窗的一层**（`Teleport` 到 body、盖满窗口、自带标题条与工具条），
- * 不再是小 `el-dialog`：
- *  - 它常常是从另一个弹窗（检查单 / 编辑条目）里点开的，套在里面会被裁成一小块；
- *  - 看大图就是「专心看这一张」，占满窗口才够看清细节。
+ * 为什么不再是盖在主窗口上的一层：看大图是为了对位、量尺寸，常常要把主窗口里的
+ * 数据当参照一起看，盖住了就什么也看不见；顺带还能拖到副屏、主窗口继续翻条目。
  *
- * 一个图片块 / 一条编号常常挂好几张图，所以 ← → 在**这一组**里换图；
- * Esc 关掉这一层。
+ * 内容由主窗口传进来：建窗时后端已经存好「这组图 + 停在第几张 + 标题」，
+ * 这里 `imageWindowContext()` 取一次；之后再点「看大图」不会开第二个窗口，
+ * 后端广播 `carre:image-open`，这里换图（标题条是系统的，后端顺手改掉）。
  *
- * 十字参考条和标准件目录的图片栏是同一套（`ui/imageDraw.ts` 的 `drawCrosshair`）：
- * 跟着鼠标走的是两条半透明色带 + 定位小方框，**单击钉住**（再单击松开）。
- * 钉住的点和图片像素绑定，缩放 / 平移之后还压在原来那一点上 —— 量尺寸、对位都靠它。
- *
- * 缩放口径：1 = 整页适应窗口；百分比显示的是**真实比例**（显示像素 / 原图像素）。
+ * 一个图片块 / 一条编号常常挂好几张图，所以 ← → 在**这一组**里换；
+ * Esc 关窗口。缩放手感与标准件图片栏一致：滚轮以鼠标为锚，双击 1:1。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Aim, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listen } from '@tauri-apps/api/event'
 
-import { imageBytes } from '../../api/image'
-import { toastError } from '../../ui/feedback'
-import { makeBlobUrl, releaseBlobUrl } from '../../ui/blobUrl'
-import { useHotkeys } from '../../ui/hotkeys'
+import { imageBytes } from './api/image'
+import { imageWindowContext, type ImageWindowContext } from './api/imageWindow'
+import { uiState } from './api/settings'
+import { makeBlobUrl, releaseBlobUrl } from './ui/blobUrl'
+import { reportError } from './ui/errors'
+import { useHotkeys } from './ui/hotkeys'
 
-const props = defineProps<{
-  modelValue: boolean
-  /** 要看的图（绝对路径），按顺序左右切换。 */
-  paths: string[]
-  start?: number
-  title?: string
-}>()
-
-const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
-
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => emit('update:modelValue', value)
-})
-
-const index = ref(props.start ?? 0)
+const paths = ref<string[]>([])
+const title = ref('')
+const index = ref(0)
 const url = ref('')
 /** 内部倍数：1 = 整页适应窗口。 */
 const zoom = ref(1)
@@ -52,7 +39,7 @@ const offset = ref({ x: 0, y: 0 })
 const dragging = ref(false)
 let dragFrom = { x: 0, y: 0 }
 let dragOrigin = { x: 0, y: 0 }
-/** 这次按下累计移动了多少像素（用来区分「拖动平移」和「单击钉十字」）。 */
+/** 这次按下累计移动了多少像素（区分「拖动平移」和「单击钉十字」）。 */
 let dragDist = 0
 
 /** 鼠标在舞台里的位置（屏幕坐标，舞台左上角为原点）。 */
@@ -98,13 +85,18 @@ const pinnedAt = computed(() => {
 
 /**
  * 十字参考条画在哪儿：钉住优先，否则跟鼠标。
- * `pinned` 决定画法（钉住时颜色变提醒色 + 带四个小刻度）。
+ * `pinned` 决定画法（钉住时颜色变提醒色 + 带四向刻度）。
  */
 const guide = computed(() => {
   const at = pinnedAt.value ?? pointer.value
   if (!at) return null
   return { x: at.x, y: at.y, pinned: pinnedAt.value !== null }
 })
+
+const current = computed(() => paths.value[index.value] ?? '')
+const counter = computed(() =>
+  paths.value.length > 1 ? `${index.value + 1} / ${paths.value.length}` : ''
+)
 
 function measure() {
   const el = stage.value
@@ -158,24 +150,20 @@ function onClick(event: MouseEvent) {
   pin.value = { u, v }
 }
 
-function onLeave() {
-  pointer.value = null
-}
-
 /** 离开舞台：收起跟随的参考条，顺便结束拖动（鼠标在窗口外松开也算）。 */
 function leave() {
   endDrag()
-  onLeave()
+  pointer.value = null
 }
 
-/** 1:1：图上 1 像素对屏幕 1 像素（旧版 preview_actual 反推 zoom 的做法）。 */
+/** 1:1：图上 1 像素对屏幕 1 像素。 */
 function actualSize() {
   const fit = fitScale.value
   zoom.value = fit > 0 && fit < 1 ? 1 / fit : 1
   offset.value = { x: 0, y: 0 }
 }
 
-/** 适应窗口（旧版 preview_fit）。 */
+/** 适应窗口。 */
 function fitWindow() {
   zoom.value = 1
   offset.value = { x: 0, y: 0 }
@@ -206,11 +194,6 @@ function zoomBy(factor: number) {
   zoomAt(factor, at)
 }
 
-const current = computed(() => props.paths[index.value] ?? '')
-const counter = computed(() =>
-  props.paths.length > 1 ? `${index.value + 1} / ${props.paths.length}` : ''
-)
-
 async function load() {
   if (!current.value) {
     url.value = ''
@@ -224,7 +207,7 @@ async function load() {
     offset.value = { x: 0, y: 0 }
     pin.value = null
   } catch (err) {
-    toastError(err, '读取大图失败')
+    reportError(err, '读取大图失败')
   }
 }
 
@@ -235,137 +218,153 @@ function onImageLoad(event: Event) {
 }
 
 function step(delta: number) {
-  if (props.paths.length <= 1) return
-  index.value = (index.value + delta + props.paths.length) % props.paths.length
+  if (paths.value.length <= 1) return
+  index.value = (index.value + delta + paths.value.length) % paths.value.length
 }
 
+/** 关窗口：走系统那套（和点标题栏的 × 一样，窗口事件照常触发）。 */
 function close() {
-  visible.value = false
+  void getCurrentWindow().close()
+}
+
+/** 换一组图（主窗口又点了一次「看大图」，后端广播过来的）。 */
+function adopt(ctx: ImageWindowContext) {
+  paths.value = ctx.paths
+  title.value = ctx.title
+  index.value = Math.min(ctx.start, Math.max(0, ctx.paths.length - 1))
+  void load()
+  void nextTick(measure)
 }
 
 useHotkeys(() => [
-  { key: 'arrowleft', inEditable: true, handler: () => (visible.value ? step(-1) : undefined) },
-  { key: 'arrowright', inEditable: true, handler: () => (visible.value ? step(1) : undefined) },
-  { key: 'escape', inEditable: true, handler: () => (visible.value ? close() : undefined) }
+  { key: 'arrowleft', inEditable: true, handler: () => step(-1) },
+  { key: 'arrowright', inEditable: true, handler: () => step(1) },
+  { key: 'escape', inEditable: true, handler: () => close() }
 ])
 
-watch([visible, () => props.paths, () => props.start], () => {
-  if (visible.value) {
-    index.value = props.start ?? 0
-    void load()
-    void nextTick(measure)
-  }
-})
-watch(index, () => void load())
+let unlisten: (() => void) | null = null
 
-watch(visible, (open) => {
-  if (open) {
-    observer = new ResizeObserver(measure)
-    void nextTick(() => {
-      if (stage.value) observer?.observe(stage.value)
-      measure()
-    })
-  } else {
-    observer?.disconnect()
-    observer = null
-    pin.value = null
-    pointer.value = null
+onMounted(async () => {
+  // 跟主窗口一个主题（PDF 取图窗口也是这么做的）
+  try {
+    const ui = await uiState()
+    document.documentElement.dataset.theme = ui.themeDark ? 'dark' : ''
+    document.documentElement.classList.toggle('dark', ui.themeDark)
+  } catch {
+    /* 读不到主题就用默认亮色 */
   }
+
+  try {
+    adopt(await imageWindowContext())
+  } catch (err) {
+    reportError(err, '读取看图上下文失败')
+  }
+
+  // 监听「换了组图」：窗口只开一个，再点大图是换内容不是再开窗口
+  try {
+    unlisten = await listen<ImageWindowContext>('carre:image-open', (event) => adopt(event.payload))
+  } catch {
+    /* 监听不上就退化成「窗口里显示建窗时那组图」 */
+  }
+
+  observer = new ResizeObserver(measure)
+  void nextTick(() => {
+    if (stage.value) observer?.observe(stage.value)
+    measure()
+  })
 })
 
 onBeforeUnmount(() => {
+  unlisten?.()
   observer?.disconnect()
   releaseBlobUrl(url.value)
 })
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="visible" class="pic-layer">
-      <header class="bar no-drag">
-        <span class="title">{{ title ?? '看大图' }}</span>
-        <span v-if="counter" class="counter mono">{{ counter }}</span>
-        <span class="hint mono path" :title="current">{{ current }}</span>
-        <span class="fill" />
-        <span class="hint tip">单击钉住十字 · 再单击松开 · 滚轮缩放 · 拖动平移 · ← → 换图</span>
-        <el-button size="small" @click="close">关闭（Esc）</el-button>
-      </header>
-
-      <div
-        ref="stage"
-        class="stage"
-        :class="{ dragging, pinned: pin !== null }"
-        @mousemove="onMove"
-        @mousedown.prevent="startDrag"
-        @mouseup="endDrag"
-        @mouseleave="leave"
-        @wheel.prevent="zoomBy($event.deltaY < 0 ? 1.15 : 1 / 1.15)"
-        @dblclick="actualSize()"
-        @click="onClick"
-      >
-        <img
-          v-if="url"
-          :src="url"
-          class="pic"
-          :style="{
-            width: `${layoutBox.w}px`,
-            height: `${layoutBox.h}px`,
-            transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`
-          }"
-          alt=""
-          draggable="false"
-          @load="onImageLoad"
-        />
-        <div v-else class="hint empty">没有图</div>
-
-        <!-- 十字参考条：两条半透明色带 + 中间定位方框（钉住时换色并带四角刻度） -->
-        <template v-if="guide">
-          <div class="band h" :class="{ on: guide.pinned }" :style="{ top: `${guide.y}px` }" />
-          <div class="band v" :class="{ on: guide.pinned }" :style="{ left: `${guide.x}px` }" />
-          <div
-            class="locator"
-            :class="{ on: guide.pinned }"
-            :style="{ left: `${guide.x}px`, top: `${guide.y}px` }"
-          />
-        </template>
-      </div>
-
-      <footer class="bar foot">
-        <el-button :icon="ArrowLeft" :disabled="paths.length <= 1" @click="step(-1)">
-          上一张
-        </el-button>
-        <el-button :icon="ArrowRight" :disabled="paths.length <= 1" @click="step(1)">
-          下一张
-        </el-button>
-        <span class="sep" />
-        <el-button :icon="ZoomOut" @click="zoomBy(1 / 1.25)" />
-        <span class="zoom mono">{{ percentText }}</span>
-        <el-button :icon="ZoomIn" @click="zoomBy(1.25)" />
-        <el-button @click="actualSize">1:1</el-button>
-        <el-button @click="fitWindow">适应窗口</el-button>
-        <span class="sep" />
-        <el-button
-          :icon="Aim"
-          :type="pin ? 'primary' : 'default'"
-          :plain="!!pin"
-          :title="pin ? '点一下松开钉住的十字' : '在图片上单击即可钉住十字'"
-          @click="pin = null"
-        >
-          {{ pin ? '松开十字' : '未钉十字' }}
-        </el-button>
-        <span class="fill" />
-      </footer>
+  <div class="viewer">
+    <div class="bar">
+      <span v-if="title" class="title">{{ title }}</span>
+      <span v-if="counter" class="counter mono">{{ counter }}</span>
+      <span class="hint mono path" :title="current">{{ current }}</span>
+      <span class="fill" />
+      <span class="hint tip">单击钉住十字 · 再单击松开 · 滚轮缩放 · 双击 1:1 · ← → 换图</span>
     </div>
-  </Teleport>
+
+    <div
+      ref="stage"
+      class="stage"
+      :class="{ dragging, pinned: pin !== null }"
+      @mousemove="onMove"
+      @mousedown.prevent="startDrag"
+      @mouseup="endDrag"
+      @mouseleave="leave"
+      @wheel.prevent="zoomBy($event.deltaY < 0 ? 1.15 : 1 / 1.15)"
+      @dblclick="actualSize()"
+      @click="onClick"
+    >
+      <img
+        v-if="url"
+        :src="url"
+        class="pic"
+        :style="{
+          width: `${layoutBox.w}px`,
+          height: `${layoutBox.h}px`,
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`
+        }"
+        alt=""
+        draggable="false"
+        @load="onImageLoad"
+      />
+      <div v-else class="hint empty">没有图</div>
+
+      <!-- 十字参考条：两条半透明色带 + 中间定位方框（钉住时换色并带四向刻度） -->
+      <template v-if="guide">
+        <div class="band h" :class="{ on: guide.pinned }" :style="{ top: `${guide.y}px` }" />
+        <div class="band v" :class="{ on: guide.pinned }" :style="{ left: `${guide.x}px` }" />
+        <div
+          class="locator"
+          :class="{ on: guide.pinned }"
+          :style="{ left: `${guide.x}px`, top: `${guide.y}px` }"
+        />
+      </template>
+    </div>
+
+    <footer class="bar foot">
+      <el-button :icon="ArrowLeft" :disabled="paths.length <= 1" @click="step(-1)">
+        上一张
+      </el-button>
+      <el-button :icon="ArrowRight" :disabled="paths.length <= 1" @click="step(1)">
+        下一张
+      </el-button>
+      <span class="sep" />
+      <el-button :icon="ZoomOut" @click="zoomBy(1 / 1.25)" />
+      <span class="zoom mono">{{ percentText }}</span>
+      <el-button :icon="ZoomIn" @click="zoomBy(1.25)" />
+      <el-button @click="actualSize">1:1</el-button>
+      <el-button @click="fitWindow">适应窗口</el-button>
+      <span class="sep" />
+      <el-button
+        :icon="Aim"
+        :type="pin ? 'primary' : 'default'"
+        :plain="!!pin"
+        :title="pin ? '点一下松开钉住的十字' : '在图片上单击即可钉住十字'"
+        @click="pin = null"
+      >
+        {{ pin ? '松开十字' : '未钉十字' }}
+      </el-button>
+      <span class="fill" />
+    </footer>
+  </div>
 </template>
 
 <style scoped>
-.pic-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
+.viewer {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   background: var(--bg);
 }
 
@@ -403,7 +402,7 @@ onBeforeUnmount(() => {
 
 .path {
   font-size: 11px;
-  max-width: 30%;
+  max-width: 32%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -461,7 +460,7 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-/* 参考带：与图片栏同宽同透明度（那里的 18px / 12%），一眼看得出是同一套 */
+/* 参考带：与标准件图片栏同宽同透明度（那里的 18px / 12%），一眼看得出是同一套 */
 .band {
   position: absolute;
   background: color-mix(in srgb, var(--accent) 12%, transparent);

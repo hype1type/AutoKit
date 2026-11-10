@@ -5,7 +5,7 @@
  * 操作对齐旧版（迁移文档 §1.2）：
  *  - 无焦点 ↑↓ 挪选择、Ctrl+F 跳到搜索框；
  *  - 无焦点 Ctrl+V 把剪贴板图片贴到当前槽位、Ctrl+Z 撤销最近一次图片操作；
- *  - 双击图片 / 右键「看大图」→ 大图预览（Esc 关、←→ 换图）；
+ *  - 双击图片 / 右键「看大图」→ 独立的大图窗口（Esc 关、←→ 换图）；
  *  - 列表右键：选型 / 并组 / 拆组 / 恢复自动分组 / 编辑条目 / 复制编号；
  *  - 体检面板、图片编辑历史面板。
  *
@@ -57,6 +57,7 @@ import { copyText } from '../api/clipboard'
 import { openPdfWindow, syncPdfWindow } from '../api/pdf'
 import { useAppStore } from '../stores/app'
 import { useCatalogPick } from '../composables/useCatalogPick'
+import { openImageWindow } from '../api/imageWindow'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 import { filterRows, groupTargets, missingCountOf, neighborCode, type RowMenuKind } from '../ui/catalogPick'
@@ -71,7 +72,6 @@ import ImageHistoryDialog from '../components/catalog/ImageHistoryDialog.vue'
 import PickTray from '../components/catalog/PickTray.vue'
 import AiCheckDialog from '../components/checks/AiCheckDialog.vue'
 import CheckDocDialog from '../components/catalog/CheckDocDialog.vue'
-import PreviewDialog from '../components/catalog/PreviewDialog.vue'
 import RowMenu from '../components/catalog/RowMenu.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
 
@@ -196,11 +196,6 @@ const showGroupShare = ref(false)
 const showEditHistory = ref(false)
 /** 当前编号的同组上下文（成员跳转 / 「整组用本编号」）。 */
 const groupCtx = ref<GroupContext | null>(null)
-const preview = ref<{ open: boolean; paths: string[]; start: number }>({
-  open: false,
-  paths: [],
-  start: 0
-})
 const slotPanel = ref<InstanceType<typeof SlotPanel> | null>(null)
 let unlisten: UnlistenFn | null = null
 
@@ -370,17 +365,23 @@ function closeMenu() {
   menu.value = null
 }
 
+/**
+ * 看大图：开**独立窗口**（和 PDF 取图一个路数）。
+ *
+ * 以前是盖满主窗口的一层 —— 对位、量尺寸时想一边看主窗口的数据一边看图就没辙了。
+ * 窗口只开一个：已经开着时后端换内容并叫到前面，不会越点越多。
+ */
 function openPreview(paths: string[], start: number) {
-  preview.value = { open: true, paths, start }
-}
-
-function previewActive() {
-  const paths = slotPanel.value?.paths() ?? []
   if (paths.length === 0) {
     app.setStatus(`${active.value} 三栏都还没挂图`, 'error')
     return
   }
-  openPreview(paths, 0)
+  void openImageWindow(paths, start, active.value)
+}
+
+/** 工具栏那个「看大图」：拿三栏里挂着的图，从第一张开。 */
+function previewActive() {
+  openPreview(slotPanel.value?.paths() ?? [], 0)
 }
 
 function openEdit(row: CatalogRow) {
@@ -690,12 +691,6 @@ watch(
       :doc="checkDoc"
       :code="active"
       @replace="importCheckDoc"
-    />
-    <PreviewDialog
-      v-model="preview.open"
-      :paths="preview.paths"
-      :start="preview.start"
-      :title="`看大图 · ${active}`"
     />
     <EditEntryDialog v-model="editing" :row="editingRow" @saved="onEdited" />
     <EntryHistoryDialog

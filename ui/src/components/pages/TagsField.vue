@@ -88,15 +88,19 @@ function onKeydown(event: KeyboardEvent) {
   gap: 4px;
 }
 
+/*
+ * 直角矩形，不是胶囊：标签要像「一块一块的格子」，圆角会让一排排在一起显得软、
+ * 也容易和顶部那排操作按钮（都是直角的）打架。
+ */
 .tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--accent-soft, var(--sheet-bg));
+  border-radius: 0;
+  background: var(--sheet-bg);
   color: var(--text);
   font-size: 12px;
   line-height: 18px;
@@ -105,6 +109,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .tag:hover {
   border-color: var(--accent);
+  background: var(--accent-soft, var(--sheet-bg));
   color: var(--accent-deep);
 }
 

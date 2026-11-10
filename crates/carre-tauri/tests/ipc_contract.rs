@@ -155,3 +155,44 @@ fn no_orphan_commands() {
         "这些命令登记了但前端没人调（删掉，或加进 ALLOW_UNUSED 并写明原因）：{orphans:?}"
     );
 }
+
+/// 每个「不是主窗口」的窗口 label 都得进 capabilities 的 `windows` 白名单。
+///
+/// 为什么值得一条测试：漏掉的症状是**那个窗口里所有 IPC 全被拒**，而主窗口一切正常 ——
+/// 表现成「点开大图是一张白纸 / 按钮全灰」，日志里只有一行权限错误。加窗口时最容易忘。
+#[test]
+fn extra_windows_are_covered_by_capabilities() {
+    let caps = std::fs::read_to_string(crate_dir().join("capabilities/default.json"))
+        .expect("读不到 capabilities/default.json");
+
+    // 找 `const XXX_WINDOW: &str = "label";` 这种常量（pdf.rs / image_window.rs 各一个）
+    let mut labels: Vec<String> = Vec::new();
+    let dir = crate_dir().join("src/commands");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("读不到 commands 目录")
+        .map(|entry| entry.expect("目录项读不出来").path())
+        .filter(|path| path.extension().and_then(|s| s.to_str()) == Some("rs"))
+        .collect();
+    files.sort();
+    for file in files {
+        let text = std::fs::read_to_string(&file).expect("读不到源文件");
+        for line in text.lines() {
+            let line = line.trim();
+            if !line.starts_with("const ") || !line.contains("_WINDOW: &str = ") {
+                continue;
+            }
+            if let Some(value) = line.rsplit('"').nth(1) {
+                labels.push(value.to_string());
+            }
+        }
+    }
+
+    assert!(!labels.is_empty(), "一个窗口 label 常量都没找到，测试本身失效了");
+    for label in labels {
+        assert!(
+            caps.contains(&format!("\"{label}\"")),
+            "窗口 {label} 不在 capabilities/default.json 的 windows 白名单里 —— \
+             那个窗口里的所有 IPC 都会被拒（表现成白屏 / 按钮没反应）"
+        );
+    }
+}

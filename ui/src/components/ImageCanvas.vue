@@ -285,7 +285,7 @@ async function load() {
   }
 }
 
-/** 双击 = 看大图（旧版是图片栏标题上的「看大图」按钮，这里两种都留）。 */
+/** 双击 = 看大图（旧版是图片栏标题上的「看大图」按钮，这里两种都留）；开独立窗口。 */
 function onDoubleClick() {
   if (bitmap) emit('preview')
 }

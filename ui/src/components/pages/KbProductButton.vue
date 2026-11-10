@@ -13,7 +13,7 @@ import { ref } from 'vue'
 import { Picture } from '@element-plus/icons-vue'
 
 import { partImages } from '../../api/image'
-import PreviewDialog from '../catalog/PreviewDialog.vue'
+import { openImageWindow } from '../../api/imageWindow'
 import { toast, toastError } from '../../ui/feedback'
 
 const props = defineProps<{
@@ -22,8 +22,6 @@ const props = defineProps<{
 }>()
 
 const busy = ref(false)
-const open = ref(false)
-const paths = ref<string[]>([])
 
 /** 取图 → 有就开大图；一张都没有就明说，别开了个空框让人以为坏了。 */
 async function show() {
@@ -39,8 +37,8 @@ async function show() {
       toast(`编号 ${bundle.code || code} 在标准件目录里还没挂图`, 'error')
       return
     }
-    paths.value = found
-    open.value = true
+    // 独立窗口（和 PDF 取图一样），不再套在主窗口上
+    await openImageWindow(found, 0, `产品图 · ${code}`)
   } catch (err) {
     toastError(err, '读取产品图失败')
   } finally {
@@ -62,9 +60,6 @@ async function show() {
   >
     产品
   </el-button>
-
-  <!-- 和标准件目录同一个大图框：Esc 关、左右换图、滚轮缩放都是现成的 -->
-  <PreviewDialog v-model="open" :paths="paths" :title="`产品图 · ${code}`" />
 </template>
 
 <style scoped>

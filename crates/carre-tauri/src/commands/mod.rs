@@ -7,6 +7,7 @@ pub mod catalog_edits;
 pub mod catalog_group;
 pub mod clipboard;
 pub mod image;
+pub mod image_window;
 pub mod image_history;
 pub mod checks;
 pub mod checks_ai;
@@ -197,6 +198,8 @@ catalog::catalog_audit,
         pdf::pdf_attach_rects,
         pdf::pdf_set_offset,
         pdf::pdf_page_index,
+        image_window::image_window_context,
+        image_window::open_image_window,
         pdf::open_pdf_window,
         pdf::pdf_window_context,
         pdf::pdf_sync_window,
