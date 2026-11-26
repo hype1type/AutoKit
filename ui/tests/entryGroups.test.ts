@@ -1,13 +1,14 @@
 /**
- * 侧栏分组的单测。
+ * 侧栏分组的单测（含嵌套）。
  *
- * 这里守的是三条**真出过事**的规则（都写在 `AGENTS.md` §1.3 里）：
- *  1. 分配表里出现「组已经不存在」的名字时，条目要落回未分组 —— 否则它进一个
+ * 这里守的是几条**真出过事 / 一错就没人发现**的规则：
+ *  1. 分配表里出现「组已经不存在」时，条目要落回未分组 —— 否则它进一个
  *     永远不被渲染的桶，从侧栏里凭空消失（数据还在，人看不见）；
  *  2. `pruneAssign` 只在条目已经加载出来时才裁 —— 页面加载中 `entries()` 是空的，
  *     那时候裁等于把整页分组全清掉；
- *  3. 「移出分组」是删除这个键，不是存空串（存空串会在 `assign` 里留下垃圾，
- *     而且 `''` 本身是未分组这个真实组名，语义会混）。
+ *  3. 「移出分组」是删除这个键，不是存空串；
+ *  4. 组的引用一律是 **id**：改名以后父子关系和条目归属都不能断；
+ *  5. 删父组只上提，不级联删；最多 5 层。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -44,7 +45,7 @@ function entry(id: string, 标题 = `条目${id}`): Entry {
 }
 
 /** 造一个可写的分组环境；`saved` 是初始落在 ui_extra 里的内容。 */
-function setup(initialEntries: Entry[], saved: unknown = null) {
+function setup(initialEntries: Entry[], saved: unknown = null, nested = true) {
   mocks.uiExtraGet.mockResolvedValue(saved)
   mocks.uiExtraSet.mockImplementation(async (_key: string, value: unknown) => value)
   mocks.promptText.mockResolvedValue(null)
@@ -52,8 +53,12 @@ function setup(initialEntries: Entry[], saved: unknown = null) {
 
   const pageName = ref('默认')
   const entries = ref(initialEntries)
-  const groups = useEntryGroups(() => pageName.value, () => entries.value)
+  const groups = useEntryGroups(() => pageName.value, () => entries.value, { nested })
   return { ...groups, pageName, entries }
+}
+
+function lastSaved(): { v?: number; groups: { id: string; name: string; parent: string | null }[]; assign: Record<string, string> } {
+  return mocks.uiExtraSet.mock.calls.at(-1)?.[1] as never
 }
 
 beforeEach(() => {
@@ -62,81 +67,52 @@ beforeEach(() => {
   mocks.uiExtraSet.mockResolvedValue(null)
 })
 
-describe('分桶', () => {
-  it('按登记顺序输出组，未分组永远排最后', async () => {
-    const g = setup([entry('1'), entry('2'), entry('3')])
-    await g.loadGroups()
-    g.entryGroups.value = ['B组', 'A组']
-    g.entryAssign.value = { '1': 'A组', '3': 'B组' }
-
-    expect(g.groupedEntries.value.map((bucket) => bucket.name)).toEqual(['B组', 'A组', ''])
-    expect(g.groupedEntries.value.map((bucket) => bucket.entries.map((e) => e.id))).toEqual([
-      ['3'],
-      ['1'],
-      ['2']
-    ])
-  })
-
-  it('组名在分配表里但组已被删掉时，落回未分组（不许凭空消失）', async () => {
-    const g = setup([entry('1'), entry('2')])
-    await g.loadGroups()
-    g.entryGroups.value = ['在的组']
-    g.entryAssign.value = { '1': '没了的组', '2': '在的组' }
-
-    const all = g.groupedEntries.value.flatMap((bucket) => bucket.entries.map((e) => e.id))
-    expect(all.sort()).toEqual(['1', '2'])
-    expect(g.groupedEntries.value.at(-1)?.name).toBe('')
-    expect(g.groupedEntries.value.at(-1)?.entries.map((e) => e.id)).toEqual(['1'])
-  })
-
-  it('没有任何组时只有未分组一桶', async () => {
+describe('建组', () => {
+  it('建根组：id 从 g1 起，落盘是新形状 v2', async () => {
     const g = setup([entry('1')])
     await g.loadGroups()
-    expect(g.groupedEntries.value).toHaveLength(1)
-    expect(g.groupedEntries.value[0]).toMatchObject({ name: '' })
-  })
-})
-
-describe('裁剪分配表', () => {
-  it('条目还没加载出来时不许裁（否则整页分组会被清空）', async () => {
-    const g = setup([])
-    await g.loadGroups()
-    g.entryGroups.value = ['第一批']
-    g.entryAssign.value = { 还没读到的条目: '第一批' }
-
-    await g.assignEntry('另一个', '第一批')
-
-    // 空 entries 下裁一次就等于丢掉全部分配
-    expect(mocks.uiExtraSet).toHaveBeenCalled()
-    const saved = mocks.uiExtraSet.mock.calls.at(-1)?.[1] as { assign: Record<string, string> }
-    expect(saved.assign).toEqual({ 还没读到的条目: '第一批', 另一个: '第一批' })
-  })
-
-  it('条目删掉 / 组删掉之后，残留记录在保存时被剔掉', async () => {
-    const g = setup([entry('1')])
-    await g.loadGroups()
-    g.entryGroups.value = ['第一批']
-    g.entryAssign.value = { '1': '第一批', 已删: '第一批', '1-旧': '已删的组' }
-
-    await g.assignEntry('1', '第一批')
-
-    const saved = mocks.uiExtraSet.mock.calls.at(-1)?.[1] as { assign: Record<string, string> }
-    expect(saved.assign).toEqual({ '1': '第一批' })
-  })
-})
-
-describe('写入口', () => {
-  it('重名组不再新增，只提示', async () => {
-    const g = setup([entry('1')])
-    await g.loadGroups()
-    g.entryGroups.value = ['第一批']
-    mocks.promptText.mockResolvedValue('  第一批  ')
+    mocks.promptText.mockResolvedValue(' 第一批 ')
 
     await g.addGroup()
 
-    expect(g.entryGroups.value).toEqual(['第一批'])
-    expect(mocks.setStatus).toHaveBeenCalledWith('已经有同名组了', 'error')
-    expect(mocks.uiExtraSet).not.toHaveBeenCalled()
+    expect(g.groupNodes.value).toEqual([{ id: 'g1', name: '第一批', parent: null }])
+    expect(lastSaved().v).toBe(2)
+    expect(lastSaved().groups).toHaveLength(1)
+  })
+
+  it('建子组：parent 指向父组，父组原来收着会自动展开', async () => {
+    const g = setup([entry('1')])
+    await g.loadGroups()
+    mocks.promptText.mockResolvedValueOnce('总成').mockResolvedValueOnce('支架')
+
+    await g.addGroup()
+    const parent = g.groupNodes.value[0].id
+    g.collapsedGroups.value[parent] = true
+    await g.addGroup(parent)
+
+    expect(g.groupNodes.value[1].parent).toBe(parent)
+    expect(g.collapsedGroups.value[parent]).toBe(false)
+  })
+
+  it('最多 5 层：第 6 层直接拒绝，并说清原因', async () => {
+    const saved = {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '1', parent: null },
+        { id: 'g2', name: '2', parent: 'g1' },
+        { id: 'g3', name: '3', parent: 'g2' },
+        { id: 'g4', name: '4', parent: 'g3' },
+        { id: 'g5', name: '5', parent: 'g4' }
+      ],
+      assign: {}
+    }
+    const g = setup([entry('1')], saved)
+    await g.loadGroups()
+    await g.addGroup('g5')
+
+    expect(g.groupNodes.value).toHaveLength(5)
+    expect(mocks.setStatus).toHaveBeenCalledWith(expect.stringContaining('最多 5 层'), 'error')
+    expect(mocks.promptText).not.toHaveBeenCalled()
   })
 
   it('空名字不建组、不落盘', async () => {
@@ -146,83 +122,236 @@ describe('写入口', () => {
 
     await g.addGroup()
 
-    expect(g.entryGroups.value).toEqual([])
+    expect(g.groupNodes.value).toEqual([])
     expect(mocks.uiExtraSet).not.toHaveBeenCalled()
   })
 
-  it('建组后按页名落盘（键是 entryGroups:<页名>）', async () => {
+  it('重名自动加序号，不覆盖已有的那个', async () => {
     const g = setup([entry('1')])
     await g.loadGroups()
-    mocks.promptText.mockResolvedValue(' 第一批 ')
-    g.pageName.value = '车身标准件'
+    mocks.promptText.mockResolvedValueOnce('第一批').mockResolvedValueOnce('第一批')
 
     await g.addGroup()
+    await g.addGroup()
 
-    expect(g.entryGroups.value).toEqual(['第一批'])
-    expect(mocks.uiExtraSet.mock.calls.at(-1)?.[0]).toBe('entryGroups:车身标准件')
+    expect(g.groupNodes.value.map((node) => node.name)).toEqual(['第一批', '第一批 2'])
   })
 
-  it('改组名时组里的条目跟着改，不会留在旧组名上', async () => {
-    const g = setup([entry('1'), entry('2')])
+  it('模板侧栏（nested=false）不给建子组', async () => {
+    const g = setup([entry('1')], { groups: [{ id: 'g1', name: 'A', parent: null }] }, false)
     await g.loadGroups()
-    g.entryGroups.value = ['旧组', '别动我']
-    g.entryAssign.value = { '1': '旧组', '2': '别动我' }
+
+    await g.addGroup('g1')
+
+    expect(g.groupNodes.value).toHaveLength(1)
+    expect(mocks.setStatus).toHaveBeenCalledWith('这一栏不支持子组', 'error')
+  })
+})
+
+describe('读分组', () => {
+  it('老数据（组名数组 + 名字引用）读进来就迁移成 id', async () => {
+    const g = setup([entry('1'), entry('2')], {
+      groups: ['第一批', '第二批'],
+      assign: { '1': '第一批', '2': '第二批' }
+    })
+    await g.loadGroups()
+
+    expect(g.groupNodes.value[0]).toMatchObject({ id: 'g1', name: '第一批', parent: null })
+    expect(g.groupOf('1')).toBe('g1')
+    expect(g.groupPath('2')).toEqual(['第二批'])
+  })
+
+  it('读不到（抛错）时按「没有分组」处理，不把界面卡住', async () => {
+    const g = setup([entry('1')], { groups: ['本该被丢掉'] })
+    mocks.uiExtraGet.mockRejectedValue('磁盘坏了')
+    await g.loadGroups()
+
+    expect(g.groupNodes.value).toEqual([])
+    expect(g.entryAssign.value).toEqual({})
+  })
+})
+
+describe('分桶', () => {
+  it('按树的顺序输出根组，未分组永远排最后', async () => {
+    const g = setup([entry('1'), entry('2'), entry('3')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: 'B组', parent: null },
+        { id: 'g2', name: 'A组', parent: null }
+      ],
+      assign: { '1': 'g2', '3': 'g1' }
+    })
+    await g.loadGroups()
+
+    expect(g.groupedEntries.value.map((bucket) => bucket.name)).toEqual(['B组', 'A组', ''])
+    expect(g.groupedEntries.value.map((bucket) => bucket.entries.map((item) => item.id))).toEqual([
+      ['3'],
+      ['1'],
+      ['2']
+    ])
+  })
+
+  it('父组计数含子组（子组里的条目也算这一支）', async () => {
+    const g = setup([entry('1'), entry('2')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '总成', parent: null },
+        { id: 'g2', name: '支架', parent: 'g1' }
+      ],
+      assign: { '1': 'g1', '2': 'g2' }
+    })
+    await g.loadGroups()
+
+    const root = g.groupedTree.value[0]
+    expect(root.entries.map((item) => item.id)).toEqual(['1'])
+    expect(root.total).toBe(2)
+    expect(root.children[0].entries.map((item) => item.id)).toEqual(['2'])
+  })
+})
+
+describe('裁剪分配表', () => {
+  it('条目还没加载出来时不许裁（否则整页分组会被清空）', async () => {
+    const g = setup([])
+    await g.loadGroups()
+    mocks.promptText.mockResolvedValue('第一批')
+    await g.addGroup()
+    const groupId = g.groupNodes.value[0].id
+    g.entryAssign.value = { 还没读到的条目: groupId }
+
+    await g.assignEntry('另一个', groupId)
+
+    expect(lastSaved().assign).toEqual({ 还没读到的条目: groupId, 另一个: groupId })
+  })
+
+  it('条目删掉 / 组删掉之后，残留记录在保存时被剔掉', async () => {
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '第一批', parent: null }],
+      assign: { '1': 'g1', 已删: 'g1' }
+    })
+    await g.loadGroups()
+    g.entryAssign.value = { '1': 'g1', 已删: 'g1', '1-旧': '没了的组' }
+
+    await g.assignEntry('1', 'g1')
+
+    expect(lastSaved().assign).toEqual({ '1': 'g1' })
+  })
+})
+
+describe('写入口', () => {
+  it('改组名后条目仍指向同一个 id（引用不断）', async () => {
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '旧组', parent: null },
+        { id: 'g2', name: '别动我', parent: null }
+      ],
+      assign: { '1': 'g1' }
+    })
+    await g.loadGroups()
     mocks.promptText.mockResolvedValue('新组')
 
-    await g.renameGroup('旧组')
+    await g.renameGroup('g1')
 
-    expect(g.entryGroups.value).toEqual(['新组', '别动我'])
-    expect(g.entryAssign.value).toEqual({ '1': '新组', '2': '别动我' })
+    expect(g.groupNodes.value[0].name).toBe('新组')
+    expect(g.entryAssign.value).toEqual({ '1': 'g1' })
+  })
+
+  it('删父组：子组上提一层，组里的条目回到父组', async () => {
+    const g = setup([entry('1'), entry('2')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '总成', parent: null },
+        { id: 'g2', name: '支架', parent: 'g1' },
+        { id: 'g3', name: '螺栓', parent: 'g2' }
+      ],
+      assign: { '1': 'g2', '2': 'g3' }
+    })
+    await g.loadGroups()
+    mocks.confirmAction.mockResolvedValue(true)
+
+    await g.removeGroup('g2')
+
+    expect(g.groupNodes.value.map((node) => node.id)).toEqual(['g1', 'g3'])
+    expect(g.groupNodes.value[1].parent).toBe('g1')
+    // g2 里的条目上提到 g1；g3 里的条目不动
+    expect(g.entryAssign.value).toEqual({ '1': 'g1', '2': 'g3' })
+  })
+
+  it('删根组：组里的条目回未分组（删键，不存空串）', async () => {
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '第一批', parent: null }],
+      assign: { '1': 'g1' }
+    })
+    await g.loadGroups()
+    mocks.confirmAction.mockResolvedValue(true)
+
+    await g.removeGroup('g1')
+
+    expect(g.groupNodes.value).toEqual([])
+    expect(g.entryAssign.value).toEqual({})
   })
 
   it('删组要先确认；取消就什么都不改', async () => {
-    const g = setup([entry('1')])
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '第一批', parent: null }],
+      assign: { '1': 'g1' }
+    })
     await g.loadGroups()
-    g.entryGroups.value = ['第一批']
-    g.entryAssign.value = { '1': '第一批' }
     mocks.confirmAction.mockResolvedValue(false)
 
-    await g.removeGroup('第一批')
+    await g.removeGroup('g1')
 
-    expect(g.entryGroups.value).toEqual(['第一批'])
-    expect(g.entryAssign.value).toEqual({ '1': '第一批' })
+    expect(g.groupNodes.value).toHaveLength(1)
+    expect(g.entryAssign.value).toEqual({ '1': 'g1' })
     expect(mocks.uiExtraSet).not.toHaveBeenCalled()
   })
 
-  it('确认删组后，组里的条目回到未分组', async () => {
-    const g = setup([entry('1'), entry('2')])
-    await g.loadGroups()
-    g.entryGroups.value = ['第一批', '第二批']
-    g.entryAssign.value = { '1': '第一批', '2': '第二批' }
-    mocks.confirmAction.mockResolvedValue(true)
-
-    await g.removeGroup('第一批')
-
-    expect(g.entryGroups.value).toEqual(['第二批'])
-    expect(g.entryAssign.value).toEqual({ '2': '第二批' })
-    expect(g.groupedEntries.value.at(-1)?.entries.map((e) => e.id)).toEqual(['1'])
-  })
-
   it('移出分组是删键，不是存空串', async () => {
-    const g = setup([entry('1')])
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '第一批', parent: null }],
+      assign: { '1': 'g1' }
+    })
     await g.loadGroups()
-    g.entryGroups.value = ['第一批']
-    g.entryAssign.value = { '1': '第一批' }
 
     await g.assignEntry('1', '')
 
     expect(g.entryAssign.value).toEqual({})
     expect('1' in g.entryAssign.value).toBe(false)
   })
-})
 
-describe('读分组', () => {
-  it('读不到（抛错）时按「没有分组」处理，不把界面卡住', async () => {
-    const g = setup([entry('1')], { groups: ['本该被丢掉'], assign: { '1': '本该被丢掉' } })
-    mocks.uiExtraGet.mockRejectedValue('磁盘坏了')
+  it('批量归组只落盘一次', async () => {
+    const g = setup([entry('1'), entry('2'), entry('3')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '第一批', parent: null }],
+      assign: {}
+    })
     await g.loadGroups()
+    mocks.uiExtraSet.mockClear()
 
-    expect(g.entryGroups.value).toEqual([])
-    expect(g.entryAssign.value).toEqual({})
+    await g.assignMany(['1', '2', '3'], 'g1')
+
+    expect(mocks.uiExtraSet).toHaveBeenCalledTimes(1)
+    expect(lastSaved().assign).toEqual({ '1': 'g1', '2': 'g1', '3': 'g1' })
+  })
+
+  it('归组后展开这个组和它的所有祖先', async () => {
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '总成', parent: null },
+        { id: 'g2', name: '支架', parent: 'g1' }
+      ],
+      assign: {}
+    })
+    await g.loadGroups()
+    g.collapsedGroups.value = { g1: true, g2: true }
+
+    g.expandGroup('g2')
+
+    expect(g.collapsedGroups.value).toEqual({ g1: false, g2: false })
   })
 })

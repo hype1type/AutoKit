@@ -41,6 +41,7 @@ import { useHotkeys } from '../ui/hotkeys'
 import BlockSection from '../components/template/BlockSection.vue'
 import TableSection from '../components/template/TableSection.vue'
 import TemplateList from '../components/template/TemplateList.vue'
+import type { GroupTreeNode } from '../ui/groupTree'
 import { useEntryDrag } from '../composables/useEntryDrag'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { allPicked, pickAll, togglePick } from '../ui/entrySelect'
@@ -79,28 +80,38 @@ const warnCount = computed(() => problems.value.length - errorCount.value)
 const tplItems = computed(() => metas.value.map((meta) => ({ id: meta.name })))
 
 const {
-  entryAssign: tplAssign,
+  groupedTree: groupedTemplates,
   collapsedGroups: tplCollapsed,
-  groupedEntries: groupedTemplates,
   loadGroups,
   addGroup,
   renameGroup,
   removeGroup,
-  assignEntry: assignTemplate
+  assignEntry: assignTemplate,
+  groupOf: templateGroupOf,
+  toggleCollapse
 } = useEntryGroups(() => 'templates', () => tplItems.value, {
   keyPrefix: 'templateGroups',
-  noun: '模板'
+  noun: '模板',
+  nested: true
 })
 
-/** 分组后的清单：把 id 换回模板摘要。 */
-const templateBuckets = computed(() =>
-  groupedTemplates.value.map((bucket) => ({
-    name: bucket.name,
-    items: bucket.entries
-      .map((item) => metas.value.find((meta) => meta.name === item.id))
-      .filter((meta): meta is TemplateMeta => Boolean(meta))
-  }))
-)
+/** 分组树：把条目 id 换回模板摘要（模板的 id 就是名字）。 */
+function templateNode(node: GroupTreeNode<{ id: string }>): GroupTreeNode<TemplateMeta> {
+  const entries = node.entries
+    .map((item) => metas.value.find((meta) => meta.name === item.id))
+    .filter((meta): meta is TemplateMeta => Boolean(meta))
+  const children = node.children.map(templateNode)
+  return {
+    id: node.id,
+    name: node.name,
+    depth: node.depth,
+    entries,
+    children,
+    total: entries.length + children.reduce((sum, child) => sum + child.total, 0)
+  }
+}
+
+const templateBuckets = computed(() => groupedTemplates.value.map(templateNode))
 
 /** 多选：只在「删除一批」时用得上，其余动作还是单选。 */
 const multiMode = ref(false)
@@ -130,7 +141,7 @@ const {
   clickSuppressed
 } = useEntryDrag<{ id: string }>({
   disabled: () => multiMode.value,
-  groupOf: (name) => tplAssign.value[name] ?? '',
+  groupOf: (name) => templateGroupOf(name),
   onMoveToGroup: async (item, group) => {
     await assignTemplate(item.id, group)
   },
@@ -625,7 +636,8 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         @toggle-all="toggleAllTemplates"
         @delete-selected="deleteSelectedTemplates"
         @toggle-pick="onPickTemplate"
-        @toggle-collapse="(name: string) => (tplCollapsed[name] = !tplCollapsed[name])"
+        @toggle-collapse="toggleCollapse"
+        @add-subgroup="addGroup"
         @rename-group="renameGroup"
         @remove-group="removeGroup"
         @drag-start="(name: string, event: PointerEvent) => startTemplateDrag({ id: name }, event)"

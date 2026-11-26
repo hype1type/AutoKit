@@ -128,8 +128,8 @@
 | 文件 | 管什么 |
 |---|---|
 | `views/PageView.vue` | 查看/编辑两态、草稿的读入与落盘、右键菜单动作 —— **`draft` 的唯一持有者** |
-| `components/pages/EntryList.vue` | 左栏：分组标题、折叠、多选条、拖动高亮（只画 + emit） |
-| `components/pages/EntryMenu.vue` | 条目右键菜单（teleport 到 body） |
+| `components/pages/EntryList.vue` | 左栏：多选条、拖动高亮、条目行内容（分组树的壳在 `common/GroupTreeNode.vue`，这里只填 `#row` 插槽） |
+| `components/pages/EntryMenu.vue` | 条目右键菜单（分区 + 子菜单 + 键盘导航，teleport 到 body） |
 | `components/pages/EntryTable.vue` | 表格：行 / 列的增删改、右键菜单、列定义弹窗、复制框选、CSV 导入 |
 | `composables/useEntryDrag.ts` | 侧栏拖动的全部指针判定（阈值、组标题优先、落点前后、吞 click） |
 | `composables/useEntrySelection.ts` | 多选模式、勾了哪些、Shift 连选、点一下是打开还是勾 |
@@ -140,15 +140,19 @@
 | `ui/entryTitle.ts` | 块值 → 标题那一行字（纯函数，三种值形态） |
 | `ui/contextMenu.ts` | 右键菜单摆位（贴边翻面） |
 | `ui/csvImport.ts` | CSV → 行的对齐规则（认表头、按需加列、对不上留空） |
+| `ui/groupTree.ts` | 分组树的纯逻辑：迁移、父子查询、深度、移动合法性、建树、路径、重名 |
+| `composables/useEntryGroups.ts` | 分组状态与落盘（**条目侧栏和模板清单共用**，`nested` 开关） |
+| `components/common/GroupTreeNode.vue` | 递归渲染一层组（组标题 + `#row` 插槽 + 递归 children），两个页面共用 |
 
 `EntryTable` 是**就地改草稿**（`draft.表.行` / `draft.表列`），不像模板编辑器那样
 emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一份副本，保存时必然漏。
 它只 emit 两件事：`dirty`（父组件标脏）和 `widths-changed`（列变了要重算列宽）。
 
 `EntryList` 反过来，**什么都不改**：勾选、建组、拖动落点全 emit 回视图，因为那些
-动作要么要动草稿（切条目之前先 flush），要么要写 `ui_extra`。`useEntryDrag` 的落点
-判定靠 DOM 约定找元素，所以 `.entry[data-id]`、`.group-head[data-group]` 这两个
-属性和 `drop-target` / `drop-before` / `drop-after` 三个 class **不能改名**。
+动作要么要动草稿（切条目之前先 flush），要么要写 `ui_extra`。条目行与组标题分两处画：
+组标题（还有嵌套递归）在 `common/GroupTreeNode.vue`，条目行由 `EntryList` 填 `#row`。
+`useEntryDrag` 的落点判定靠 DOM 约定找元素，所以 `.entry[data-id]`、`.group-head[data-group]`
+这两个属性和 `drop-target` / `drop-before` / `drop-after` 三个 class **不能改名**。
 
 拆 `useTableLayout` 时记一条：**编辑态看草稿，查看态看 `payload`**。
 `payload.widths` 是按已保存的条目算的，刚拨「列宽自适应」还没保存时那份不会变，
@@ -291,11 +295,33 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 | `.group-head`（组标题行，带 `data-group`） | 整条归进那个组 |
 | `.entry`（条目行，带 `data-id`） | 排序；若目标条目属于别的组，先跟着换组 |
 
-`dragOverGroup` 用 `null` 表示"没压在组标题上"，**不能**用空串——空串是"未分组"这个真实组名。
+`dragOverGroup` 用 `null` 表示"没压在组标题上"，**不能**用空串——空串是"未分组"这个**真实存在**的分组
+（未分组的组 id 就是空串），两者必须能区分，否则拖到「未分组」标题上会被当成「没拖到组上」。
 这条已经被 `ui/tests/entryDrag.test.ts` 钉住（把 `?? ''` 写成 `|| null` 会当场变红），
 同一份用例还守住了「5px 才算拖」「落在别的组的条目上要先归组再排序」「拖完那一下 click 要吞掉」。
 另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项由
 `saveGroups` 里的 `pruneAssign` 顺手剔掉（`entries()` 为空时跳过，否则会清空整页分组）。
+
+### 1.3.1 分组是一棵树，引用一律用组 id
+
+分组从平铺列表换成了树（`{ id, name, parent }`），**所有引用都改用组 id，不再用组名**。
+原因很直接：嵌套之后同名组可以出现在不同父组下面（哪怕全树强制唯一），按名字反查
+一定会写错地方；而且改名会一次性把所有引用打断。现在：
+
+- 落盘格式 `{ v: 2, groups: [{id, name, parent}], assign: { 条目id: 组id } }`；
+  老格式（字符串数组 + 按名字引用）由 `normalizeGroups` 在第一次读时**一次性迁移**，
+  迁移里带五条兜底：父组没了拉回根、超过 5 层拉回根、重名补「 2」、
+  `assign` 指向不存在的组就当未分组、删组只上提子组不级联。
+- `MAX_DEPTH = 5`，超了 `addGroup` 直接报「最多 5 层：这一组已经在第 N 层了」；
+  `canMove` 拦「挂到自己或自己的子孙下面」（成环）和超深两种移动。
+- 折叠 = **不渲染 children**（不是 CSS 隐藏），这样被收起来的条目真的不在 DOM 里。
+- DOM 契约只换了语义没换名字：`.entry[data-id]`、`.group-head[data-group]` 照旧，
+  但 `data-group` 现在是**组 id**（未分组仍是空串）。
+
+递归渲染抽在 `components/common/GroupTreeNode.vue`，条目侧栏和模板清单都复用它 ——
+两边只提供 `#row` 插槽画自己的行（条目画标题 + 时间，模板画块数/带表/随页锁定），
+以及一个 `idOf` 取行键（模板摘要没有 `id`，靠模板名当键）。**别再各写一份递归**：
+以前 `EntryGroupNode.vue` 就是只服务条目的，模板侧想加子组只能再抄一遍。
 
 ### 1.4 blob URL 与图片预览
 

@@ -32,6 +32,7 @@ import { useEntryGroups } from '../composables/useEntryGroups'
 import { usePageHistory } from '../composables/usePageHistory'
 import { usePageDraft } from '../composables/usePageDraft'
 import { placeMenu } from '../ui/contextMenu'
+import { copyText } from '../api/clipboard'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -67,18 +68,22 @@ const showTable = ref(true)
  * `entries` 在下面才算出来，所以传 getter（computed 是惰性的，真读它的时候已经就绪）。
  */
 const {
-  entryGroups,
-  entryAssign,
+  groupedTree,
   collapsedGroups,
-  groupedEntries,
   addGroup,
   renameGroup,
   removeGroup,
   assignEntry,
+  assignMany,
+  groupOf,
+  groupPath,
+  expandGroup,
+  toggleCollapse,
   loadGroups
 } = useEntryGroups(
   () => props.pageName,
-  () => entries.value
+  () => entries.value,
+  { nested: true }
 )
 // ---------------------------------------------------------------------------
 // 多选删除
@@ -129,21 +134,25 @@ async function deleteSelected() {
  * 归进组之后顺手展开那个组：组是收起来的话，拖完屏幕上什么都没变，
  * 用户会以为拖拽又没生效。
  */
-async function moveToGroup(entry: Entry, name: string) {
-  if ((entryAssign.value[entry.id] ?? '') === name) return
-  await assignEntry(entry.id, name)
-  if (name) collapsedGroups.value[name] = false
-  app.setStatus(name ? `已归入「${name}」` : `已移出分组：${entry.标题}`, 'ok')
+async function moveToGroup(entry: Entry, groupId: string) {
+  if (groupOf(entry.id) === groupId) return
+  await assignEntry(entry.id, groupId)
+  // 归进收着的组要把它（和所有祖先）展开，否则拖完屏幕上什么都没变
+  if (groupId) expandGroup(groupId)
+  const path = groupPath(entry.id).join(' / ')
+  app.setStatus(path ? `已归入「${path}」` : `已移出分组：${entry.标题}`, 'ok')
 }
 
-/**
- * 折叠 / 展开一个组。
- *
- * 归进组之后会自动展开（见 `moveToGroup`）：组是收起来的话，拖完屏幕上什么都没变，
- * 用户会以为拖拽没生效。
- */
-function toggleCollapse(name: string) {
-  collapsedGroups.value[name] = !collapsedGroups.value[name]
+/** 多选归组：一次落盘，状态提示说清几条。 */
+async function moveSelectedToGroup(entry: Entry, groupId: string) {
+  if (!(multiMode.value && selected.value.size > 1 && selected.value.has(entry.id))) {
+    await moveToGroup(entry, groupId)
+    return
+  }
+  await assignMany([...selected.value], groupId)
+  if (groupId) expandGroup(groupId)
+  const path = groupPath(entry.id).join(' / ')
+  app.setStatus(path ? `已把 ${selected.value.size} 条归入「${path}」` : `已把 ${selected.value.size} 条移出分组`, 'ok')
 }
 
 // ---------------------------------------------------------------------------
@@ -175,7 +184,7 @@ async function reorderTo(id: string, targetId: string, after: boolean) {
 const { dragId, dragOverId, dragAfter, dragOverGroup, startDrag, clickSuppressed } =
   useEntryDrag<Entry>({
     disabled: () => multiMode.value,
-    groupOf: (id) => entryAssign.value[id] ?? '',
+    groupOf: (id) => groupOf(id),
     onMoveToGroup: (entry, group) => moveToGroup(entry, group),
     onReorder: (id, targetId, after) => reorderTo(id, targetId, after)
   })
@@ -417,10 +426,10 @@ const {
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
   // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉。
-  // 估一个尺寸（8 项 ≈ 300px），放不下就翻到指针上方 —— 算法在 `ui/contextMenu`。
+  // 估一个尺寸（宽 236 + 头部 ≈ 400px），放不下就翻到指针上方 —— 算法在 `ui/contextMenu`。
   const at = placeMenu(
     { x: event.clientX, y: event.clientY },
-    { width: 200, height: 300 },
+    { width: 236, height: 400 },
     { width: window.innerWidth, height: window.innerHeight }
   )
   menu.value = { entry, x: at.x, y: at.y }
@@ -436,13 +445,26 @@ async function menuAct(
   if (kind.startsWith('group:')) {
     const target = menu.value
     menu.value = null
-    if (target) await moveToGroup(target.entry, kind.slice(6))
+    if (target) await moveSelectedToGroup(target.entry, kind.slice(6))
     return
   }
   const target = menu.value
   menu.value = null
   if (!target) return
-  if (kind === 'move-tip') return
+  if (kind === 'new-group') {
+    await addGroup()
+    return
+  }
+  if (kind === 'copy-title') {
+    await copyText(target.entry.标题)
+    toastOk('已复制标题')
+    return
+  }
+  if (kind === 'copy-json') {
+    await copyText(JSON.stringify(target.entry, null, 2))
+    toastOk('已复制为 JSON')
+    return
+  }
   if (kind === 'view') {
     await selectEntry(target.entry.id)
     return
@@ -475,11 +497,33 @@ async function menuAct(
     await commit()
     return
   }
+  // 多选状态下删的是所选那几条（菜单文案也写明了条数）
+  if (multiMode.value && selected.value.size > 1 && selected.value.has(target.entry.id)) {
+    await deleteSelected()
+    return
+  }
   await selectEntry(target.entry.id)
   await removeActive()
 }
 
-useHotkeys(() => [{ key: 's', ctrl: true, inEditable: true, handler: () => void commit() }])
+useHotkeys(() => [
+  { key: 's', ctrl: true, inEditable: true, handler: () => void commit() },
+  // 菜单里标了 Enter / F2，这里就得真的能按（不标做不到的快捷键）
+  {
+    key: 'f2',
+    handler: () => {
+      if (!activeId.value) return
+      mode.value = 'edit'
+    }
+  },
+  {
+    key: 'enter',
+    handler: () => {
+      if (!activeId.value) return
+      mode.value = 'view'
+    }
+  }
+])
 
 watch(
   () => props.pageName,
@@ -584,7 +628,7 @@ onBeforeUnmount(() => {
     <div v-else class="body">
       <EntryList
         :entries="entries"
-        :groups="groupedEntries"
+        :groups="groupedTree"
         :active-id="activeId"
         :dirty="dirty"
         :multi-mode="multiMode"
@@ -604,6 +648,7 @@ onBeforeUnmount(() => {
         @toggle-collapse="toggleCollapse"
         @rename-group="renameGroup"
         @remove-group="removeGroup"
+        @add-subgroup="addGroup"
         @open="onEntryClick"
         @context="onEntryContext"
         @drag-start="startDrag"
@@ -703,8 +748,9 @@ onBeforeUnmount(() => {
 
       <EntryMenu
         :menu="menu"
-        :groups="entryGroups"
-        :assign="entryAssign"
+        :groups="groupedTree"
+        :current-group="menu ? groupOf(menu.entry.id) : ''"
+        :selected-count="multiMode ? selected.size : 0"
         @act="menuAct"
         @close="closeMenu"
       />
