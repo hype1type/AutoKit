@@ -14,6 +14,9 @@ use crate::state::AppState;
 pub struct PartAssist {
     /// 目录里的编号（型号可能带后缀，这里给对上的那一条）。
     pub code: String,
+    /// 型号**真的**解析到了目录里的一条 —— `code` 在对不上时只是原样大写，
+    /// 光看它非空判断不了（BOM 清单要按这个决定挂不挂「产品」按钮）。
+    pub found: bool,
     pub name: String,
     /// 从型号里解析出的公称直径（解析不出就是 None）。
     pub auto_diameter: Option<String>,
@@ -43,6 +46,7 @@ pub fn assist_of(catalog: &carre_core::catalog::Catalog, model: &str) -> PartAss
     let entry = catalog.get(&code);
     PartAssist {
         code: code.clone(),
+        found: entry.is_some(),
         name: entry.map(|e| e.name.clone()).unwrap_or_default(),
         auto_diameter: carre_core::partcode::auto_diameter(catalog, model),
         standard: entry.map(|e| e.standard.clone()).unwrap_or_default(),

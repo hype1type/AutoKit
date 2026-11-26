@@ -153,3 +153,36 @@ fn merge_drops_backfilled_names() {
     // 两边都被清成空，不算「两种名称」
     assert!(warnings.is_empty(), "{warnings:?}");
 }
+
+/// 名称取 **CATIA 树里的实例名**去掉末尾 `.N`（用户要的就是树里那一行）。
+#[test]
+fn name_comes_from_the_instance_name() {
+    let list = vec![inst("支架.1", "Q90001", ""), inst("支架.2", "Q90001", "")];
+    let (rows, _) = merge(&list);
+    assert_eq!(rows[0].name, "支架");
+    assert_eq!(rows[0].quantity, 2);
+}
+
+/// 实例名优先于 `Nomenclature`（后者常被回填成别的东西）。
+#[test]
+fn instance_name_wins_over_nomenclature() {
+    let list = vec![inst("支架.1", "Q90001", "Q90001")];
+    let (rows, _) = merge(&list);
+    assert_eq!(rows[0].name, "支架");
+}
+
+/// 标准件的实例名就是编号：去掉 `.1` 只剩 `Q32005`，不能当名称用。
+#[test]
+fn standard_part_instance_name_is_not_a_name() {
+    let list = vec![inst("Q32005.1", "Q32005", ""), inst("Q32005.2", "Q32005", "")];
+    let (rows, _) = merge(&list);
+    assert_eq!(rows[0].name, "");
+}
+
+/// 实例名是默认的 `Part1.1` 时也不当名称。
+#[test]
+fn default_instance_name_is_not_a_name() {
+    let list = vec![inst("Part1.1", "Q1", "")];
+    let (rows, _) = merge(&list);
+    assert_eq!(rows[0].name, "");
+}

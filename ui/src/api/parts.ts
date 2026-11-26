@@ -9,6 +9,8 @@ import { call } from './ipc'
 /** 一行「标准件」在目录里的身份。 */
 export interface PartAssist {
   code: string
+  /** 型号真的解析到了目录里的一条；对不上时 `code` 只是原样大写。 */
+  found: boolean
   name: string
   /** 从型号里解析出来的公称直径（解析不出是 null）。 */
   autoDiameter: string | null

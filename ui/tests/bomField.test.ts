@@ -5,9 +5,9 @@
  * 1. 合并后的表就四列（序号 / 零件号 / 名称 / 数量），实例名挂在数量悬停上 ——
  *    用户明确要求「不要路径」。多画一列不算 bug，但会挤掉名称；
  * 2. 数量是数字：值被手工改坏（字符串 / 负数）时不能画出 NaN；
- * 3. 名称以标准件目录为准（CATIA 那边常被回填成编号），目录里没有才用 CATIA 的；
+ * 3. 名称取 CATIA 树里的名字（实例名去 `.N`），空着才用标准件目录的；
  * 4. 读回来要写回整份块值（带读取时间 / 产品 / 零件 / 警告 / 已校对），查看态不给读取按钮；
- * 5. 「产品」按钮只给 YQ 开头的目录件，勾「已校对」只改那一个字段。
+ * 5. 「产品」按钮只看标准件解析结果（给品种编号），勾「已校对」只改那一个字段。
  */
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   bomRead: vi.fn(),
-  partInfos: vi.fn(async (_models: string[]) => [] as Array<{ name: string }>),
+  partInfos: vi.fn(async (_models: string[]) => [] as Array<Record<string, unknown>>),
   toastError: vi.fn(),
   toastOk: vi.fn()
 }))
@@ -25,7 +25,7 @@ vi.mock('../src/api/parts', () => ({ partInfos: mocks.partInfos }))
 vi.mock('../src/ui/feedback', () => ({ toastError: mocks.toastError, toastOk: mocks.toastOk }))
 
 const { default: BomField } = await import('../src/components/pages/BomField.vue')
-const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, needsProductImage } =
+const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedCode } =
   await import('../src/ui/bom')
 
 const value = {
@@ -105,29 +105,33 @@ describe('BomField', () => {
     expect(wrapper!.find('.rows .row:nth-child(2) .name').text()).toBe('六角螺栓（目录）')
   })
 
-  it('目录里的名称优先于 CATIA 回填的编号', async () => {
-    // 实测踩到的：CATIA 名称字段被回填成零件号，表里两列一模一样
-    mocks.partInfos.mockResolvedValueOnce([{ name: '六角法兰面螺栓' }])
+  it('名称以 CATIA 树里的名字为准，目录名只补空', async () => {
+    mocks.partInfos.mockResolvedValueOnce([{ found: true, code: 'Q320', name: '目录里的通用名' }])
     mountIt({
       modelValue: {
         产品: '总成.CATProduct',
-        零件: [{ 零件号: 'Q32005', 名称: 'Q32005', 数量: 1, 实例名: ['Q32005.1'] }]
+        零件: [{ 零件号: 'Q32005', 名称: '支架', 数量: 1, 实例名: ['支架.1'] }]
       }
     })
     await flushPromises()
-    expect(wrapper!.find('.rows .row:nth-child(2) .name').text()).toBe('六角法兰面螺栓')
+    expect(wrapper!.find('.rows .row:nth-child(2) .name').text()).toBe('支架')
   })
 
-  it('只有 YQ 开头的行才挂「产品」按钮', () => {
+  it('能解析成标准件的行才挂「产品」按钮，且指向品种', async () => {
+    mocks.partInfos.mockResolvedValueOnce([
+      { found: true, code: 'Q320', name: '六角螺栓' },
+      { found: false, code: 'Q90001', name: '' }
+    ])
     mountIt({
       modelValue: {
         产品: '总成.CATProduct',
         零件: [
-          { 零件号: 'YQ10086', 名称: '通用件', 数量: 1, 实例名: [] },
-          { 零件号: 'Q32005', 名称: '自研件', 数量: 1, 实例名: [] }
+          { 零件号: 'Q32005', 名称: '六角螺栓', 数量: 1, 实例名: [] },
+          { 零件号: 'Q90001', 名称: '支架', 数量: 1, 实例名: [] }
         ]
       }
     })
+    await flushPromises()
     const rows = wrapper!.findAll('.rows .row')
     expect(rows[1].find('.name-cell .product').exists()).toBe(true)
     expect(rows[2].find('.name-cell .product').exists()).toBe(false)
@@ -205,14 +209,13 @@ describe('bom 纯逻辑', () => {
     expect(written).not.toHaveProperty('警告')
   })
 
-  it('名称来源：目录优先，「产品」按钮只认 YQ 开头', () => {
+  it('名称来源判据：CATIA 优先、目录补空；「产品」按钮只看标准件解析结果', () => {
     const part = { 零件号: 'Q1', 名称: 'CATIA 的名', 数量: 1, 实例名: [] }
-    expect(displayName(part, '目录的名')).toBe('目录的名')
-    expect(displayName(part, undefined)).toBe('CATIA 的名')
-    expect(displayName(part, '  ')).toBe('CATIA 的名')
-    expect(needsProductImage('YQ10086')).toBe(true)
-    expect(needsProductImage(' yq10086 ')).toBe(true)
-    expect(needsProductImage('Q32005')).toBe(false)
-    expect(needsProductImage('')).toBe(false)
+    expect(displayName(part, '目录的名')).toBe('CATIA 的名')
+    expect(displayName({ ...part, 名称: '' }, '目录的名')).toBe('目录的名')
+    expect(displayName({ ...part, 名称: '' }, undefined)).toBe('')
+    expect(resolvedCode({ found: true, code: 'Q320' })).toBe('Q320')
+    expect(resolvedCode({ found: false, code: 'Q90001' })).toBe('')
+    expect(resolvedCode(undefined)).toBe('')
   })
 })

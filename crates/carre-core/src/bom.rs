@@ -58,7 +58,7 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
         } else {
             raw_number.to_string()
         };
-        let name = usable_name(&item.name, raw_number, instance);
+        let name = name_of(item, instance, raw_number);
 
         let found = if key.is_empty() {
             None
@@ -112,12 +112,29 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
     (rows, warnings)
 }
 
+/// 这一行的名称：**CATIA 树里的实例名优先**。
+///
+/// 用户实测要的是「树里那一行写着什么」：给零件起名 `支架`、实例就叫 `支架.1`，
+/// 去掉末尾 `.N` 正是他要的名字。`Nomenclature` / `描述` 是第二、三顺位 ——
+/// 标准件的实例名就是编号（`Q32005.1`），会被过滤掉，于是落到后面，
+/// 最后交给界面去标准件目录里补。
+fn name_of(item: &Instance, instance: &str, part_number: &str) -> String {
+    [instance_no_suffix(instance), item.name.trim().to_string()]
+        .iter()
+        .map(|candidate| usable_name(candidate, part_number, instance))
+        .find(|candidate| !candidate.is_empty())
+        .unwrap_or_default()
+}
+
 /// 这个「名称」能不能当名称显示。
 ///
-/// CATIA 的 `Nomenclature` 平时是空的，但也常被回填成**编号**、**实例名**或
+/// CATIA 的 `Nomenclature` 平时是空的，但也常被回填成**编号**、**实例名原文**或
 /// **文件名**（`Q32005` / `Q32005.1` / `Q32005.CATPart`），装配里没改过名的件
 /// 还会叫 `Part1`、`Product12`。这些拿去当名称只会误导人 —— 一律当成
 /// 「没有名称」（返回空串），让界面去标准件目录里找真名。
+///
+/// 注意 `支架.1` 去掉序号后的 `支架` **是**合法名称（那是人在 CATIA 里起的名字），
+/// 所以只挡「与实例名原文完全相同」的那种。
 ///
 /// 读 CATIA 和合并时都过这一道：读的时候用来在几个候选字段里挑，
 /// 合并时兜住手工改过的旧数据（重复应用结果不变，幂等）。
@@ -138,10 +155,9 @@ pub fn usable_name(name: &str, part_number: &str, instance: &str) -> String {
     {
         return String::new();
     }
-    // 名称就是实例名 / 实例名去掉 `.2`
-    if !instance.is_empty()
-        && (lower == instance || lower == instance_no_suffix(&instance).to_lowercase())
-    {
+    // 名称就是实例名原文（`Q32005.1`）：回填值。
+    // **去掉 `.N` 之后的不算** —— `支架.1` → `支架` 正是要显示的名称。
+    if !instance.is_empty() && lower == instance {
         return String::new();
     }
     // 文件名当名称（`支架.CATPart`）

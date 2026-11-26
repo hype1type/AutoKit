@@ -6,8 +6,9 @@
   * 按零件号合并、数量相加，**不记录路径**（出处不进表，也不存进值）；
   * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上。
 
-  名称取**标准件目录**里的产品名，取不到才用 CATIA 的（CATIA 那边常被回填成编号）。
-  YQ 开头的目录件在名称右边多一个「产品」按钮（看目录里挂的图）。
+  名称 = **CATIA 树里的名字**（实例名去掉末尾 `.N`，`支架.1` → `支架`），
+  空着才用标准件目录里的产品名。
+  零件号能**解析成某一类标准件**的行，名称右边多一个「产品」按钮（看那一类的图）。
 
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
   块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
@@ -26,7 +27,7 @@ import {
   bomValueOf,
   displayName,
   instanceTitle,
-  needsProductImage,
+  resolvedCode,
   type BomPart
 } from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -94,9 +95,19 @@ watch(
   { immediate: true }
 )
 
-/** 名称列：目录里的产品名优先，目录里没有才用 CATIA 的。 */
+/** 名称列：CATIA 树里的名称（实例名去掉 `.N`）优先，空着才用目录名。 */
 function nameOf(part: BomPart): string {
   return displayName(part, infos.value[part.零件号]?.name)
+}
+
+/**
+ * 行上「产品」按钮要看的**品种编号**（空 = 不挂）。
+ *
+ * 判据是标准件解析：这个零件号能不能落到目录里的某一类（`Q32005` → `Q320`）。
+ * 能——点开就是这一类标准件挂的图；不能——自研件，目录里没有，挂上也只会弹空。
+ */
+function productCode(part: BomPart): string {
+  return resolvedCode(infos.value[part.零件号])
 }
 
 /** 已校对（跟着块值存；查看态也能勾，勾完记得保存）。 */
@@ -185,10 +196,10 @@ async function readNow() {
       <div v-for="(part, index) in parts" :key="`${part.零件号}-${index}`" class="row">
         <span class="no">{{ index + 1 }}</span>
         <span class="code mono" :title="part.零件号">{{ part.零件号 || '—' }}</span>
-        <!-- 名称 + 「产品」按钮同一格：按钮只给 YQ 开头的目录件（目录里有图） -->
+        <!-- 名称 + 「产品」按钮同一格：按钮给**能解析成标准件**的行（点开是那一类标准件的图） -->
         <span class="name-cell">
           <span class="name" :title="nameOf(part)">{{ nameOf(part) || '—' }}</span>
-          <KbProductButton v-if="needsProductImage(part.零件号)" :code="part.零件号" />
+          <KbProductButton v-if="productCode(part)" :code="productCode(part)" />
         </span>
         <!-- 实例名不进列，挂在数量上：追溯单个件时才需要 -->
         <span class="qty mono" :title="instanceTitle(part)">{{ part.数量 }}</span>

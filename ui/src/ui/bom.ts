@@ -82,22 +82,23 @@ export function bomValueFrom(read: BomRead, at: Date = new Date()): BomValue {
 }
 
 /**
- * 哪些零件号要挂「产品」按钮（点开看标准件目录里挂的大图）。
+ * 名称列显示哪个：**CATIA 树里的名称优先**，空着才用标准件目录的。
  *
- * 约定：只给 **YQ 开头**的 —— 那是目录里的通用件 / 标准件，目录里有图；
- * 其余是自研件，目录里没有图，挂了也只会弹「还没挂图」。
+ * CATIA 那边读的是实例名去掉 `.N`（`支架.1` → `支架`），也就是树里写着的那个名字；
+ * 标准件的实例名就是编号，后端已经当成「没有名称」，于是会落到目录名上。
+ * 顺序不能反：反了以后自研件会显示目录里的通用名（或干脆没有）。
  */
-export function needsProductImage(partNumber: string): boolean {
-  return /^YQ/i.test(partNumber.trim())
+export function displayName(part: BomPart, catalogName: string | undefined): string {
+  return part.名称.trim() || (catalogName ?? '').trim()
 }
 
 /**
- * 名称列显示的到底是哪个来源：目录里的产品名优先。
+ * 这个零件号能不能**解析成某一类标准件** —— 能就在行上挂「产品」按钮。
  *
- * 为什么不是 CATIA 的 `Nomenclature` 优先：实测那里常常是编号、实例名或者
- * 干脆没填（回填值在 core 里已经被当成「没有名称」），而目录里的名字是
- * 我们自己维护的、和「知识工程」块显示的一致 —— 两条信息对得上才敢说校对过。
+ * `part_infos` 的 `found` 才是判据：对不上时 `code` 只是型号原样大写，
+ * 看着像编号但不是目录里的东西，挂按钮只会弹出「还没挂图」。
+ * 返回的是**品种编号**（`Q32005` → `Q320`），点开看的是这一类标准件的图。
  */
-export function displayName(part: BomPart, catalogName: string | undefined): string {
-  return (catalogName ?? '').trim() || part.名称
+export function resolvedCode(info: { found?: boolean; code?: string } | undefined): string {
+  return info?.found === true ? (info.code ?? '').trim() : ''
 }
