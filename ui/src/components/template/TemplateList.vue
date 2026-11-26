@@ -208,10 +208,12 @@ function metaLine(meta: TemplateMeta): string {
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+  flex: 1;
 }
 
 .name {
   font-size: 12px;
+  min-width: 0;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;

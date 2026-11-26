@@ -117,8 +117,12 @@ const rowState = computed(() => ({
               @click.stop
               @change="emit('toggle-pick', item as Entry, Boolean($event))"
             />
-            <span class="title">{{ (item as Entry).标题 || '（无标题）' }}</span>
-            <span class="time hint">{{ (item as Entry).更新时间 }}</span>
+            <div class="entry-text">
+              <span class="title" :title="(item as Entry).标题 || '（无标题）'">
+                {{ (item as Entry).标题 || '（无标题）' }}
+              </span>
+              <span class="time hint">{{ (item as Entry).更新时间 }}</span>
+            </div>
           </div>
         </template>
       </GroupTreeNodeView>
@@ -174,22 +178,29 @@ const rowState = computed(() => ({
   border-bottom: 1px solid var(--border);
 }
 
-/* 条目内容：标题 + 时间竖排（行的外壳与缩进在 `GroupTreeNode`） */
+/* 条目内容：勾选框（多选时）+ 标题 / 时间竖排；外壳与缩进在 `GroupTreeNode` */
 .entry-main {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 
 .entry-main .pick {
-  margin-right: 2px;
+  flex: none;
+}
+
+.entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
 }
 
 .entry-main .title {
   font-size: 12px;
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -197,5 +208,8 @@ const rowState = computed(() => ({
 
 .entry-main .time {
   font-size: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 </style>

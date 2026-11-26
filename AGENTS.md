@@ -323,6 +323,17 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 以及一个 `idOf` 取行键（模板摘要没有 `id`，靠模板名当键）。**别再各写一份递归**：
 以前 `EntryGroupNode.vue` 就是只服务条目的，模板侧想加子组只能再抄一遍。
 
+**缩进由 `.g-children` 容器承担，不要改回行内 `padding-left: depth*N`。** 侧栏只有
+215 / 230px，行内缩进五层就吃掉 50px，再加上 hover 冒出来的三个按钮，名字直接没了；
+真实 bug 是 `.group-name` 当年没有 `min-width: 0`，flex 项不肯缩到内容以下，
+长名字连省略号都出不来，被 `.list` 的 `overflow: auto` 硬切掉。现在的口径：
+
+- 每层 `margin-left: 10px` + 一条 `border-left` 引导线，行本身固定内边距
+  （组头 6 / 条目 18 —— 条目比组名多缩一档，「这条属于上面那个组」才看得出来）；
+- 名字一律 `min-width: 0` + 省略号，`title` 给全名（组名全树唯一，够认人）；
+- 操作按钮放 `.head-actions`（`position: absolute`）浮在右侧，**不参与排版**；
+- 根组加粗 + 只有根组画分隔线，深层靠引导线，不然一路横线像表格。
+
 ### 1.4 blob URL 与图片预览
 
 后端给的是字节，`<img>` 要先 `URL.createObjectURL` 包一层，而这些 URL **不会自己回收**。

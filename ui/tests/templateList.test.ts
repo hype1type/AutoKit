@@ -101,11 +101,16 @@ describe('TemplateList', () => {
     expect(wrapper.findAll('.group-head')[1].attributes('data-group')).toBe('g2')
   })
 
-  it('子组缩进比父组深（层级要看得出来）', () => {
+  it('子组缩进靠 .g-children 容器（不是行内 padding）：层级看得出来，名字不被挤', () => {
     const wrapper = mountList()
     const rows = wrapper.findAll('.entry')
-    expect(rows[0].attributes('style')).toContain('padding-left: 12px')
-    expect(rows[1].attributes('style')).toContain('padding-left: 24px')
+    expect(rows[0].attributes('style') ?? '').not.toContain('padding-left')
+    expect(rows[1].attributes('style') ?? '').not.toContain('padding-left')
+    expect(wrapper.findAll('.g-children')).toHaveLength(1)
+    expect(wrapper.find('.g-children').findAll('.entry').map((row) => row.attributes('data-id')))
+      .toEqual(['丙模板'])
+    expect(wrapper.findAll('.group-head')[0].classes()).toContain('root')
+    expect(wrapper.findAll('.group-head')[1].attributes('data-depth')).toBe('2')
   })
 
   it('点一行抛 open（名字）', async () => {

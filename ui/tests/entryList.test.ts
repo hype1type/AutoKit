@@ -94,13 +94,28 @@ describe('EntryList', () => {
     expect(heads[2].attributes('data-group')).toBe('')
   })
 
-  it('条目行带 data-id，层级越深缩进越大', () => {
+  it('条目行带 data-id，层级由 .g-children 容器缩进（行上不再写死 padding）', () => {
     const wrapper = mountList()
     const rows = wrapper.findAll('.entry')
     expect(rows[0].attributes('data-id')).toBe('a')
     expect(rows[1].attributes('data-id')).toBe('c')
-    expect(rows[0].attributes('style')).toContain('padding-left: 12px')
-    expect(rows[1].attributes('style')).toContain('padding-left: 24px')
+    // 缩进不给行内联样式：以前 `padding-left: 6 + (depth-1)*12` 会吃掉侧栏宽度，
+    // 五层之后名字被挤没；现在每层由 `.g-children` 的 margin + 引导线承担
+    expect(rows[0].attributes('style') ?? '').not.toContain('padding-left')
+    expect(rows[1].attributes('style') ?? '').not.toContain('padding-left')
+    expect(wrapper.findAll('.g-children')).toHaveLength(1)
+    expect(wrapper.find('.g-children').findAll('.entry').map((row) => row.attributes('data-id')))
+      .toEqual(['c'])
+  })
+
+  it('根组带 root 标记，组名带悬停全名（深层截断时还能认出来）', () => {
+    const wrapper = mountList()
+    const heads = wrapper.findAll('.group-head')
+    expect(heads[0].classes()).toContain('root')
+    expect(heads[0].find('.group-name').attributes('title')).toBe('第一批（2 条）')
+    // 深一层的子组不是根组：分隔线只给根组，深层靠引导线
+    expect(heads[1].classes()).not.toContain('root')
+    expect(heads[1].attributes('data-depth')).toBe('2')
   })
 
   it('折叠父组：子组和里面的条目都不出现在 DOM 里', () => {
