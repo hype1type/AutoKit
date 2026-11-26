@@ -180,12 +180,13 @@ function nameTip(): string {
 }
 
 /* 条目行只提供外壳：缩进、选中竖条、拖拽指示线；内容由插槽决定。
-   左边比组标题多缩进一档（组头 6 / 条目 18）：一眼看出「这条属于上面那个组」，
-   以前只差 6px，条目看起来和组名同级。 */
+   左内边距 26 = 组名的起点（组头 6 + caret 12 + gap 6 = 24）再右 2px：
+   条目文字从组名下面开始，才看得出「这条属于上面那个组」。
+   以前写 12，比组名还靠左，条目像挂在组的上一级。 */
 .entry {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px 6px 18px;
+  padding: 6px 8px 6px 26px;
   min-width: 0;
   border-left: 2px solid transparent;
   transition: background-color 0.1s linear;

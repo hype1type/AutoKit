@@ -113,6 +113,15 @@ describe('TemplateList', () => {
     expect(wrapper.findAll('.group-head')[1].attributes('data-depth')).toBe('2')
   })
 
+  it('名字/副标题用 .tpl-text，不能叫 .row（全局工具类会带来 align-items:center）', () => {
+    const wrapper = mountList()
+    // `styles/base.css` 有全局 `.row { display:flex; align-items:center }`。
+    // 这里以前就叫 `.row`，只覆盖了 display / flex-direction，`align-items: center`
+    // 留了下来 —— 模板名与副标题按内容宽居中，长名字连省略号都不出、直接溢出侧栏。
+    expect(wrapper.find('.entry .tpl-text').exists()).toBe(true)
+    expect(wrapper.find('.entry .row').exists()).toBe(false)
+  })
+
   it('点一行抛 open（名字）', async () => {
     const wrapper = mountList()
     await wrapper.findAll('.entry')[2].trigger('click')

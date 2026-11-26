@@ -122,7 +122,7 @@ cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
 
-前端单测在 `ui/tests/`（vitest + jsdom，64 个文件 685 条），测两类东西：**纯逻辑**
+前端单测在 `ui/tests/`（vitest + jsdom，64 个文件 686 条），测两类东西：**纯逻辑**
 （侧栏分组与嵌套树、草稿守卫、blob URL 回收、快捷键分发、搜索词解析、目录筛选与型号拼装、
 多选集合运算、右键菜单摆位、表格显示参数、图片坐标换算与画法、PDF 键盘与视口、
 设置页的数值与状态文案、AI 校核的单元格往返与供应商配置）和**拆分后组件的接线**

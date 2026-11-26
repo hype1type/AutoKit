@@ -126,7 +126,7 @@ function metaLine(meta: TemplateMeta): string {
               @click.stop
               @change="emit('toggle-pick', (item as TemplateMeta).name, Boolean($event))"
             />
-            <span class="row">
+            <span class="tpl-text">
               <span class="name" :class="{ broken: Boolean((item as TemplateMeta).error) }">
                 {{ (item as TemplateMeta).title }}
               </span>
@@ -203,9 +203,15 @@ function metaLine(meta: TemplateMeta): string {
   flex: none;
 }
 
-.row {
+/* 名字 + 副标题竖排。
+   类名**不能叫 `.row`**：`styles/base.css` 里有个全局工具类 `.row { display:flex;
+   align-items:center }`，scoped 样式只覆盖 display 与 flex-direction 时
+   `align-items: center` 会留下来 —— 结果是名字与副标题按内容宽居中、长名字不截断
+   直接溢出侧栏。这里用独立类名 + 显式 stretch。 */
+.tpl-text {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 1px;
   min-width: 0;
   flex: 1;
