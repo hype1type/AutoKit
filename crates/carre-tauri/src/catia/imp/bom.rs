@@ -148,7 +148,13 @@ fn invoke(
     let mut ordered = args;
     ordered.reverse();
     let params = DISPPARAMS {
-        rgvarg: ordered.as_mut_ptr(),
+        // 没有实参时给空指针：空 `Vec` 的 `as_mut_ptr()` 是个「对齐的假地址」，
+        // 虽然 cArgs=0 时 COM 不会去读，但没必要留这么个东西在结构体里。
+        rgvarg: if ordered.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            ordered.as_mut_ptr()
+        },
         rgdispidNamedArgs: std::ptr::null_mut(),
         cArgs: ordered.len() as u32,
         cNamedArgs: 0,
