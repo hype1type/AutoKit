@@ -122,7 +122,7 @@ cd ui; node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 cd ui; node ./node_modules/vite/bin/vite.js build
 ```
 
-前端单测在 `ui/tests/`（vitest + jsdom，61 个文件 629 条），测两类东西：**纯逻辑**
+前端单测在 `ui/tests/`（vitest + jsdom，62 个文件 637 条），测两类东西：**纯逻辑**
 （侧栏分组、草稿守卫、blob URL 回收、快捷键分发、搜索词解析、目录筛选与型号拼装、
 多选集合运算、右键菜单摆位、表格显示参数、图片坐标换算与画法、PDF 键盘与视口、
 设置页的数值与状态文案、AI 校核的单元格往返与供应商配置）和**拆分后组件的接线**
@@ -500,6 +500,27 @@ Esc 关窗口，← →（或底栏「上一张 / 下一张」）在同一组图
 `retarget_page_paths` / `trash_page_dir`），没有第二套路径规则。实现在
 `crates/carre-core/src/attach.rs` + `crates/carre-tauri/src/commands/attach.rs` +
 `ui/src/components/pages/AttachField.vue`。
+
+### BOM 清单（读 CATIA 产品顶层件）
+
+模板块类型「**BOM清单**」：点「读取 BOM」，读 CATIA 里**当前激活的** `.CATProduct`，
+把顶层这一层的件列成表 —— 序号 / 零件号 / 名称 / 数量。
+
+- **只读顶层一层**：子装配算一行（数量 = 实例数），不往下钻。几十层的总成若全展平，
+  读一次要等很久，而平时核对的正是「这个总成下面装了什么」。
+- **按零件号合并**：产品结构里没有「数量」字段，重复件就是多个实例（`Q32005.1` / `.2`），
+  所以数量只能数。行序按首次出现，不重排 —— 图纸 BOM 就是装配顺序。
+- **不记路径**：出处不占列、也不存进值。实例名挂在**数量**的悬停上（`Q32005.1、Q32005.2`），
+  追溯单个件时够用。
+- **名称**取 CATIA 的 `Nomenclature`，空着就退回标准件目录里的产品名；都没有就写 `—`。
+- 快照带读取时间，超过一天标黄（和知识工程块同一套 `ui/readTime.ts`）。
+- **对不上要说**：同零件号出现两种名称、实例读不出名字、空零件号退回实例名 ——
+  都记成警告写在表上方，不静默合并。
+- 导出成四列表 + 「N 个品种 · M 件」合计行。
+- 走 **Rust 直连 COM**（`catia/imp/bom.rs`），不依赖 Python / pycatia；命令是
+  `async` + `spawn_blocking`（同步命令会钉住窗口）。
+
+错误会翻成人话：CATIA 没开、权限级别不一致、激活的文档不是 `.CATProduct`、没有打开文档。
 
 ### 知识工程读取（CATIA 参数）
 

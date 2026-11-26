@@ -98,6 +98,8 @@ function optionsFromForm(form: BlockForm): string[] {
     case '复制':
     case '脚本':
     case '判断':
+    case 'BOM清单':
+      // BOM 没有可配的参数（读哪个产品由 CATIA 当前激活的那个决定）
       return raw.filter(Boolean)
     case '附件':
       // 只留模式这一位：`['链接']` / `['复制']`。写死成两位会把「没配」变成空串，

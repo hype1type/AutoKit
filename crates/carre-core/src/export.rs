@@ -197,6 +197,8 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
         // 知识工程是唯一一个**值本身是结构化数据**的块（参数清单），
         // 专用渲染：导出稿里要能一行行核对参数名和值。
         BlockKind::Kb => render_kb(value),
+        // BOM 清单也是结构化值（零件行），导出成表比糊成一段文字有用得多
+        BlockKind::Bom => render_bom(value),
         // 剩下的动作块（复制 / 脚本 / 宏 / 判断）的值是配置或结论，不是正文。
         // 判断块本来就不写数据，其余几个在导出里没有意义。
         kind if kind.is_action() => None,
@@ -218,6 +220,54 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
             }
         }
     }
+}
+
+/// 「BOM 清单」块 → 一张四列表 + 合计行。
+///
+/// 值是 `{读取时间, 产品, 零件: [{零件号, 名称, 数量, 实例名}]}`；读取时间和实例名
+/// 不进导出稿 —— 核对 BOM 时要的是「什么件、几个」，其余是现场信息。
+fn render_bom(value: &Value) -> Option<String> {
+    let map = value.as_object()?;
+    let parts = map.get("零件").and_then(Value::as_array)?;
+    if parts.is_empty() {
+        return None;
+    }
+    let product = map
+        .get("产品")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let mut out = String::from("### 物料清单\n\n");
+    if !product.is_empty() {
+        out.push_str(&format!("_{product}_\n\n"));
+    }
+    out.push_str("| 序号 | 零件号 | 名称 | 数量 |\n| --- | --- | --- | --- |\n");
+    let mut total = 0usize;
+    for (index, part) in parts.iter().enumerate() {
+        let number = cell_text(part.get("零件号"));
+        let name = cell_text(part.get("名称"));
+        let quantity = part.get("数量").and_then(Value::as_u64).unwrap_or(0);
+        total += quantity as usize;
+        out.push_str(&format!(
+            "| {} | {} | {} | {} |\n",
+            index + 1,
+            number,
+            name,
+            quantity
+        ));
+    }
+    out.push_str(&format!(
+        "\n**合计：{} 个品种 · {} 件**\n\n",
+        parts.len(),
+        total
+    ));
+    Some(out)
+}
+
+/// 表格单元格：空值写空，竖线转义（否则整张表会错位）。
+fn cell_text(value: Option<&Value>) -> String {
+    let text = as_text(value).replace('\n', " ");
+    text.trim().replace('|', "\\|")
 }
 
 /// 「知识工程」块 → 零件 + 参数的小列表。

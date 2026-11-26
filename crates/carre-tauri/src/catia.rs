@@ -52,6 +52,16 @@ pub struct CatiaCenterResult {
     pub outputs: BTreeMap<String, String>,
 }
 
+/// 一次 BOM 读取的原始结果（还没按零件号合并 —— 合并是纯逻辑，在 core 里）。
+#[derive(Debug, Clone)]
+pub struct BomSnapshot {
+    /// 读到的是哪个产品（激活文档的文件名）。
+    pub product: String,
+    /// 顶层每个实例一条（同名多次出现就是多条）。
+    pub instances: Vec<carre_core::bom::Instance>,
+    pub warnings: Vec<String>,
+}
+
 /// 宏头里声明的一个参数 / 一个输出。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +301,13 @@ pub async fn catia_center(script: String, args: Vec<String>) -> Result<CatiaCent
         .map_err(|e| format!("内部线程异常：{e}"))?
 }
 
+/// 读当前激活产品的顶层一层件（BOM 清单块）。
+///
+/// 同步 COM 调用 —— command 层必须把它放进 `spawn_blocking`。
+pub fn read_bom() -> Result<BomSnapshot, String> {
+    imp::read_bom()
+}
+
 /// 命令：读宏头里声明的参数与输出（`' @param` / `' @out`）。
 ///
 /// 纯文件读取，不碰 COM，所以是同步命令 —— 切宏时要立刻出参数表单，不该转后台。
@@ -325,7 +342,7 @@ mod imp {
         VARENUM, VARIANT, VT_ARRAY, VT_BSTR, VT_DISPATCH, VT_I4, VT_VARIANT,
     };
 
-    use super::{CatiaCenterResult, CatiaStatus};
+    use super::{BomSnapshot, CatiaCenterResult, CatiaStatus};
 
     /// CATIA 的 ProgID。全大写 V5 就是这个。
     const PROGID: &str = "CATIA.Application";
@@ -337,6 +354,13 @@ mod imp {
     const RESULT_FILE: &str = "carre_catia_result.txt";
     /// 线程已经初始化过 COM（公寓模式不同）时 `CoInitializeEx` 的返回值。
     const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
+
+    mod bom;
+
+    /// 读当前激活产品的顶层一层件（同步 COM，调用方负责放到后台线程）。
+    pub fn read_bom() -> Result<BomSnapshot, String> {
+        bom::read()
+    }
 
     pub fn status() -> CatiaStatus {
         let _scope = match ComScope::new() {
@@ -746,6 +770,10 @@ mod imp {
     }
 
     pub fn center(_script: &str, _args: &[String]) -> Result<CatiaCenterResult, String> {
+        Err("CATIA 直连只支持 Windows".to_string())
+    }
+
+    pub fn read_bom() -> Result<super::BomSnapshot, String> {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 }

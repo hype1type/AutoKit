@@ -16,6 +16,7 @@ import type { Component } from 'vue'
 
 import type { BlockDef } from '../api/pages'
 import AttachField from '../components/pages/AttachField.vue'
+import BomField from '../components/pages/BomField.vue'
 import CatiaField from '../components/pages/CatiaField.vue'
 import CopyField from '../components/pages/CopyField.vue'
 import JudgeField from '../components/pages/JudgeField.vue'
@@ -154,6 +155,20 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
     })
   },
 
+  /**
+   * BOM 清单：读 CATIA 产品顶层的一层件，按零件号合并数量。
+   *
+   * 和知识工程块同构（值是一份快照、靠按钮刷新），所以只把值和只读传下去。
+   */
+  BOM清单: {
+    component: BomField,
+    props: (block, ctx) => ({
+      modelValue: ctx.blockOf(block.键),
+      readonly: ctx.readonly || undefined,
+      'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
+    })
+  },
+
   标准件: {
     component: PartsField,
     props: (block, ctx) => ({
@@ -209,7 +224,7 @@ export function specialField(kind: string): SpecialField | undefined {
 export const TEXT_KINDS = ['文字', '长文本', '数值', '日期', '下拉', '链接']
 
 /** 不能当标题来源的块：值是媒体 / 动作块，取出来不是人看的文字。 */
-export const TITLE_EXCLUDED = ['图片', '附件', '复制', '脚本', 'CATIA宏']
+export const TITLE_EXCLUDED = ['图片', '附件', '复制', '脚本', 'CATIA宏', 'BOM清单']
 
 /** 「复制」块里不该作为复制源的块：图片 / 附件是路径列表，分隔线只是装饰。 */
-export const COPY_EXCLUDED = ['图片', '附件', '分隔线', '复制']
+export const COPY_EXCLUDED = ['图片', '附件', '分隔线', '复制', 'BOM清单']

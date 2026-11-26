@@ -19,6 +19,7 @@ pub mod audit;
 pub mod attach;
 pub mod backup;
 pub mod block;
+pub mod bom;
 pub mod catalog;
 pub mod check;
 pub mod constants;

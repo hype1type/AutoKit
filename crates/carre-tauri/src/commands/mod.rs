@@ -2,6 +2,7 @@
 //!
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
+pub mod bom;
 pub mod catalog;
 pub mod catalog_edits;
 pub mod catalog_group;
@@ -137,6 +138,7 @@ catalog::catalog_audit,
         kb::kb_status,
         kb::kb_set_python,
         kb::kb_read,
+        bom::bom_read,
         kb::run_script,
         checks::check_list,
         checks::check_import,

@@ -44,6 +44,7 @@ pub const BLOCK_KINDS: &[&str] = &[
     "脚本",
     "CATIA宏",
     "知识工程",
+    "BOM清单",
     // 排版用的静态块
     "小标题",
     "分隔线",
@@ -90,6 +91,12 @@ pub enum BlockKind {
     CatiaMacro,
     /// 动作块：读 CATIA 零件的参数（Python 读，结果存在块值里）。
     Kb,
+    /// 动作块：读 CATIA 产品的**顶层一层**件，按零件号合并数量。
+    ///
+    /// 值是一份快照（读取时间 / 产品 / 零件行），不是手填的；只读顶层是有意的：
+    /// 子装配当作一行（数量=实例数），不往下钻 —— 一钻就是全量展平，
+    /// 几十层的总成读一次要等很久，而多数时候核对的正是「总成下面装了什么」。
+    Bom,
     /// 排版块：只显示 `label` 作为分节标题，不占数据键、不进录入表单。
     Heading,
     /// 排版块：一条横线，把表单分成上下两段。
@@ -116,6 +123,7 @@ impl BlockKind {
             "脚本" | "Python脚本" => Self::Script,
             "CATIA宏" | "catia宏" | "宏" => Self::CatiaMacro,
             "知识工程" | "参数读取" => Self::Kb,
+            "BOM清单" | "BOM" | "bom" | "BOM表" | "明细" | "物料清单" => Self::Bom,
             "小标题" | "标题" | "分节" => Self::Heading,
             "分隔线" | "分割线" | "横线" => Self::Divider,
             other => Self::Unknown(other.to_string()),
@@ -140,6 +148,7 @@ impl BlockKind {
             Self::Script => "脚本",
             Self::CatiaMacro => "CATIA宏",
             Self::Kb => "知识工程",
+            Self::Bom => "BOM清单",
             Self::Heading => "小标题",
             Self::Divider => "分隔线",
             Self::Unknown(raw) => raw,
@@ -160,7 +169,7 @@ impl BlockKind {
     pub fn is_action(&self) -> bool {
         matches!(
             self,
-            Self::Judge | Self::Copy | Self::Script | Self::CatiaMacro | Self::Kb
+            Self::Judge | Self::Copy | Self::Script | Self::CatiaMacro | Self::Kb | Self::Bom
         )
     }
 
@@ -472,6 +481,8 @@ impl BlockDef {
             }
             // 附件一行一个文件（文件名 + 类型 + 操作），半栏挤不下
             BlockKind::Attach => self.width = BlockWidth::Full,
+            // BOM 是四列表格（序号 / 零件号 / 名称 / 数量）
+            BlockKind::Bom => self.width = BlockWidth::Full,
             // 数字靠右对齐是图纸表格里的老习惯（位数对得齐，一眼看得出量级）
             BlockKind::Number => self.align = Align::Right,
             _ => {}
@@ -688,6 +699,7 @@ mod tests {
             BlockKind::Script,
             BlockKind::CatiaMacro,
             BlockKind::Kb,
+            BlockKind::Bom,
             BlockKind::Heading,
             BlockKind::Divider,
         ];
@@ -708,7 +720,7 @@ mod tests {
     /// 动作块：界面上是按钮，不是输入框；但照样占数据键。
     #[test]
     fn action_kinds_are_marked() {
-        for name in ["判断", "复制", "脚本", "CATIA宏", "知识工程"] {
+        for name in ["判断", "复制", "脚本", "CATIA宏", "知识工程", "BOM清单"] {
             let kind = BlockKind::parse(name);
             assert!(kind.is_action(), "「{name}」应该算动作块");
             assert!(kind.is_input(), "「{name}」占数据键，不能当排版块");

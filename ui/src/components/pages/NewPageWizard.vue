@@ -46,7 +46,9 @@ const fields = ref<FieldDraft[]>([
 
 /** 各类型块的默认占宽 —— 与 core 的 `BlockDef::with_layout_defaults` 一致。 */
 function defaultWidth(kind: string): string {
-  if (['小标题', '分隔线', '长文本', '图片', '附件', '标签'].includes(kind)) return '整栏'
+  if (['小标题', '分隔线', '长文本', '图片', '附件', '标签', 'BOM清单'].includes(kind)) {
+    return '整栏'
+  }
   return '半栏'
 }
 
@@ -166,6 +168,7 @@ onMounted(async () => {
     '图片',
     '附件',
     '标签',
+    'BOM清单',
     '小标题',
     '分隔线'
   ])

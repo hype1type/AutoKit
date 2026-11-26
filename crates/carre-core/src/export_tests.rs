@@ -312,3 +312,22 @@ fn duplicate_positions_empty_when_distinct() {
     let page = page_with(a);
     assert!(duplicate_positions(&page, &b).is_empty());
 }
+
+/// BOM 清单导出成表格，带序号和合计；名称里的竖线要转义，否则整张表错位。
+#[test]
+fn bom_renders_as_a_table_with_a_total() {
+    let value = json!({"产品":"总成.CATProduct","零件":[
+        {"零件号":"Q1","名称":"螺栓|长","数量":2},
+        {"零件号":"Q2","名称":"垫圈","数量":1}
+    ]});
+    let text = render_bom(&value).expect("有零件就该导出");
+    assert!(text.contains("| 1 | Q1 | 螺栓\\|长 | 2 |"), "{text}");
+    assert!(text.contains("合计：2 个品种 · 3 件"), "{text}");
+}
+
+/// 空清单不出一个空表头（导出稿里只剩一行「物料清单」很傻）。
+#[test]
+fn bom_without_parts_writes_nothing() {
+    assert!(render_bom(&json!({"零件":[]})).is_none());
+    assert!(render_bom(&json!({})).is_none());
+}

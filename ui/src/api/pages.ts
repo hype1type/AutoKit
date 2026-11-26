@@ -18,6 +18,7 @@ export type BlockKind =
   | '图片'
   | '附件'
   | '标签'
+  | 'BOM清单'
   | '小标题'
   | '分隔线'
   | string
