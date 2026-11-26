@@ -21,6 +21,8 @@ export interface BomValue {
   零件?: BomPart[]
   /** 读取 / 合并时发现的问题，界面上单独一行提示。 */
   警告?: string[]
+  /** 人工校对标记（和知识工程块一样跟着数据存，换机器 / 重开都在）。 */
+  已校对?: boolean
 }
 
 /** 把块值收成能用的形状（老数据 / 手工改坏的字段都不让它炸）。 */
@@ -71,8 +73,31 @@ export function bomValueFrom(read: BomRead, at: Date = new Date()): BomValue {
   const value: BomValue = {
     读取时间: at.toLocaleString('zh-CN', { hour12: false }),
     产品: read.product,
-    零件: parts
+    零件: parts,
+    // 重新读就是另一份清单了：上次的校对标记必须清掉，否则「已校对」会张冠李戴
+    已校对: false
   }
   if (read.warnings.length > 0) value.警告 = [...read.warnings]
   return value
+}
+
+/**
+ * 哪些零件号要挂「产品」按钮（点开看标准件目录里挂的大图）。
+ *
+ * 约定：只给 **YQ 开头**的 —— 那是目录里的通用件 / 标准件，目录里有图；
+ * 其余是自研件，目录里没有图，挂了也只会弹「还没挂图」。
+ */
+export function needsProductImage(partNumber: string): boolean {
+  return /^YQ/i.test(partNumber.trim())
+}
+
+/**
+ * 名称列显示的到底是哪个来源：目录里的产品名优先。
+ *
+ * 为什么不是 CATIA 的 `Nomenclature` 优先：实测那里常常是编号、实例名或者
+ * 干脆没填（回填值在 core 里已经被当成「没有名称」），而目录里的名字是
+ * 我们自己维护的、和「知识工程」块显示的一致 —— 两条信息对得上才敢说校对过。
+ */
+export function displayName(part: BomPart, catalogName: string | undefined): string {
+  return (catalogName ?? '').trim() || part.名称
 }

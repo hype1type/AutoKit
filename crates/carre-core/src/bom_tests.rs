@@ -118,3 +118,38 @@ fn empty_input_is_empty_output() {
     assert!(rows.is_empty());
     assert!(warnings.is_empty());
 }
+
+/// 名称是编号 / 实例名 / 文件名回填值时，当成没名称（界面再去目录里找）。
+///
+/// 这是实测踩到的：CATIA 的「名称」字段常被回填成零件号，表里两列一模一样，
+/// 看着像读错了。
+#[test]
+fn backfilled_names_are_dropped() {
+    assert_eq!(usable_name("Q32005", "Q32005", "Q32005.1"), "");
+    assert_eq!(usable_name("q32005", "Q32005", "q32005.1"), "");
+    assert_eq!(usable_name("Q32005.1", "Q32005", "Q32005.1"), "");
+    assert_eq!(usable_name("Q32005.CATPart", "Q32005", "Q32005.1"), "");
+    assert_eq!(usable_name("支架.CATPart", "", "支架.1"), "");
+    assert_eq!(usable_name("Part1", "Q1", "Q1.1"), "");
+    assert_eq!(usable_name("Product12", "", ""), "");
+}
+
+/// 真名称照留：带数字、带空格、中西文混排都行；看着像默认名的 `PartA` 也不算丢。
+#[test]
+fn real_names_survive() {
+    assert_eq!(usable_name("六角法兰面螺栓", "Q32005", "Q32005.1"), "六角法兰面螺栓");
+    assert_eq!(usable_name("  平垫圈  ", "Q32010", ""), "平垫圈");
+    assert_eq!(usable_name("PartA 支架", "Q1", "Q1.1"), "PartA 支架");
+    assert_eq!(usable_name("M6 螺母", "Q1", "Q1.1"), "M6 螺母");
+}
+
+/// 合并后会兜住旧数据里的回填名称（老条目里存的就是错的）。
+#[test]
+fn merge_drops_backfilled_names() {
+    let list = vec![inst("Q1.1", "Q1", "Q1"), inst("Q1.2", "Q1", "Q1")];
+    let (rows, warnings) = merge(&list);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "");
+    // 两边都被清成空，不算「两种名称」
+    assert!(warnings.is_empty(), "{warnings:?}");
+}

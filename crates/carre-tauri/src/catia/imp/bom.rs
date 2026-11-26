@@ -62,8 +62,16 @@ pub fn read() -> Result<BomSnapshot, String> {
         };
         let instance = text_of(&item, "Name").unwrap_or_default();
         let part_number = text_of(&item, "PartNumber").unwrap_or_default();
-        // Nomenclature 是「名称」字段；有的件没填，空着就空着（前端会去目录里找）
-        let name = text_of(&item, "Nomenclature").unwrap_or_default();
+        // 「名称」不止一个来源：`Nomenclature` 是 CATIA 的「名称」字段（多数件没填，
+        // 也常被回填成编号），`DescriptionRef` 是「描述」—— 有的企业把中文名填在那里。
+        // 按顺序取第一个**像名称**的：编号 / 实例名 / 文件名 / `Part1` 这类回填值由
+        // `core::bom::usable_name` 挡掉，剩下的空着交给界面去标准件目录里找。
+        let name = ["Nomenclature", "DescriptionRef"]
+            .iter()
+            .filter_map(|prop| text_of(&item, prop))
+            .map(|text| carre_core::bom::usable_name(&text, &part_number, &instance))
+            .find(|text| !text.is_empty())
+            .unwrap_or_default();
         if instance.is_empty() && part_number.is_empty() {
             failed += 1;
             continue;

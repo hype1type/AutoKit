@@ -6,7 +6,11 @@
   * 按零件号合并、数量相加，**不记录路径**（出处不进表，也不存进值）；
   * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上。
 
+  名称取**标准件目录**里的产品名，取不到才用 CATIA 的（CATIA 那边常被回填成编号）。
+  YQ 开头的目录件在名称右边多一个「产品」按钮（看目录里挂的图）。
+
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
+  块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -14,7 +18,17 @@ import { Refresh } from '@element-plus/icons-vue'
 
 import { bomRead } from '../../api/bom'
 import { partInfos, type PartAssist } from '../../api/parts'
-import { bomParts, bomTotals, bomValueFrom, bomValueOf, instanceTitle, type BomPart } from '../../ui/bom'
+import KbProductButton from './KbProductButton.vue'
+import {
+  bomParts,
+  bomTotals,
+  bomValueFrom,
+  bomValueOf,
+  displayName,
+  instanceTitle,
+  needsProductImage,
+  type BomPart
+} from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
 
@@ -42,26 +56,30 @@ const clock = window.setInterval(() => {
 onBeforeUnmount(() => window.clearInterval(clock))
 const readNote = computed(() => readTimeNote(value.value.读取时间, now.value))
 
-// ---- 名称：CATIA 里没填就去标准件目录找 ----
+// ---- 名称：目录里的产品名优先，其次 CATIA 给的名称 ----
 
-/** 零件号 → 目录信息（只查 CATIA 没给名字的那些）。 */
+/** 零件号 → 目录信息（名称 / 品种 / 标准）。 */
 const infos = ref<Record<string, PartAssist>>({})
 
 /**
- * 查目录里的产品名。失败不弹窗：名称那一列空着照样能看能导出，
- * 这是「锦上添花」，不该挡住主流程。
+ * 查目录里的产品名 —— **每一行都查**。
+ *
+ * 以前只查「CATIA 没给名字」的那些，结果 CATIA 把编号回填进名称字段时，
+ * 表里两列一模一样（用户看到的就是「名称不对」）。现在目录里的名字优先，
+ * 它是我们自己维护的、和知识工程块显示的一致。
+ *
+ * 失败不弹窗：名称那一列退回 CATIA 的值，表照样能看能导出。
  */
 async function loadInfos() {
-  const missing = [...new Set(parts.value.filter((part) => part.名称 === '').map((part) => part.零件号))]
-    .filter((code) => code !== '')
-  if (missing.length === 0) {
+  const codes = [...new Set(parts.value.map((part) => part.零件号))].filter((code) => code !== '')
+  if (codes.length === 0) {
     infos.value = {}
     return
   }
   try {
-    const list = await partInfos(missing)
+    const list = await partInfos(codes)
     const next: Record<string, PartAssist> = {}
-    missing.forEach((code, index) => {
+    codes.forEach((code, index) => {
       if (list[index]) next[code] = list[index]
     })
     infos.value = next
@@ -76,9 +94,17 @@ watch(
   { immediate: true }
 )
 
-/** 名称列：CATIA 的 Nomenclature 优先，空着就退回目录里的产品名。 */
+/** 名称列：目录里的产品名优先，目录里没有才用 CATIA 的。 */
 function nameOf(part: BomPart): string {
-  return part.名称 || infos.value[part.零件号]?.name || ''
+  return displayName(part, infos.value[part.零件号]?.name)
+}
+
+/** 已校对（跟着块值存；查看态也能勾，勾完记得保存）。 */
+const checked = computed(() => value.value.已校对 === true)
+
+function toggleChecked(next: boolean) {
+  if (next === checked.value) return
+  emit('update:modelValue', { ...value.value, 已校对: next })
 }
 
 /** 读一次：写回**当前条目**的这个块（不新建条目）。 */
@@ -122,6 +148,17 @@ async function readNow() {
         {{ readNote.text }}
       </span>
       <span class="fill" />
+      <!-- 校对标记跟着数据存：和知识工程块同一套做法，查看态也能勾 -->
+      <el-checkbox
+        v-if="parts.length > 0"
+        class="done"
+        size="small"
+        :model-value="checked"
+        title="校对完就勾上（查看态也能勾，勾完记得保存）"
+        @update:model-value="toggleChecked(Boolean($event))"
+      >
+        已校对
+      </el-checkbox>
       <el-button
         v-if="!readonly"
         size="small"
@@ -148,7 +185,11 @@ async function readNow() {
       <div v-for="(part, index) in parts" :key="`${part.零件号}-${index}`" class="row">
         <span class="no">{{ index + 1 }}</span>
         <span class="code mono" :title="part.零件号">{{ part.零件号 || '—' }}</span>
-        <span class="name" :title="nameOf(part)">{{ nameOf(part) || '—' }}</span>
+        <!-- 名称 + 「产品」按钮同一格：按钮只给 YQ 开头的目录件（目录里有图） -->
+        <span class="name-cell">
+          <span class="name" :title="nameOf(part)">{{ nameOf(part) || '—' }}</span>
+          <KbProductButton v-if="needsProductImage(part.零件号)" :code="part.零件号" />
+        </span>
         <!-- 实例名不进列，挂在数量上：追溯单个件时才需要 -->
         <span class="qty mono" :title="instanceTitle(part)">{{ part.数量 }}</span>
       </div>
@@ -162,6 +203,9 @@ async function readNow() {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  /* 按内容自适应：四列都短的时候不必撑满整行（整栏 = 和窗口一样宽，空得很） */
+  width: fit-content;
+  max-width: min(100%, 680px);
 }
 
 .head {
@@ -261,6 +305,39 @@ async function readNow() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* 名称格：文字省略 + 右边一张「产品」按钮（只给 YQ 开头的目录件） */
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name-cell .name {
+  flex: 1;
+}
+
+.name-cell :deep(.el-button) {
+  padding: 0 4px;
+  height: 20px;
+  font-size: 11px;
+}
+
+/* 已校对：勾选框小一号，挤在工具栏里不撑高 */
+.head .done {
+  flex: none;
+}
+
+.head :deep(.el-checkbox) {
+  height: 20px;
+  margin-right: 0;
+}
+
+.head :deep(.el-checkbox__label) {
+  font-size: 11px;
+  padding-left: 4px;
 }
 
 .qty {
