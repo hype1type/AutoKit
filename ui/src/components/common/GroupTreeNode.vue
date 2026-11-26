@@ -32,6 +32,8 @@ interface RowState {
   dragOverId: string
   dragAfter: boolean
   dragOverGroup: string | null
+  /** 搜索中：忽略折叠状态强制展开，否则命中的条目藏在收起的组里等于没搜到。 */
+  forceOpen?: boolean
 }
 
 defineSlots<{ row: (props: { item: any }) => unknown }>()
@@ -62,6 +64,7 @@ const emit = defineEmits<{
 }>()
 
 function folded(): boolean {
+  if (props.state.forceOpen) return false
   return props.state.collapsed[props.node.id] === true
 }
 

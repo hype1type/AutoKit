@@ -9,11 +9,13 @@
  * 这里**只画**：建组、勾选、归组、删除全部 emit 回 `TemplateView` —— 那边才持有
  * 草稿、知道哪个模板被工具页锁着。模板用**名字**当 id。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { TemplateMeta } from '../../api/pages'
+import { filterTree } from '../../ui/groupTree'
 import type { GroupTreeNode } from '../../ui/groupTree'
 import GroupTreeNodeView from '../common/GroupTreeNode.vue'
+import TreeFilterBar from '../common/TreeFilterBar.vue'
 
 const props = defineProps<{
   /** 全部模板（未分组时按名字排）。 */
@@ -42,10 +44,26 @@ const emit = defineEmits<{
   (e: 'delete-selected'): void
   (e: 'toggle-pick', name: string, on: boolean): void
   (e: 'toggle-collapse', id: string): void
+  (e: 'expand-all'): void
+  (e: 'collapse-all'): void
   (e: 'rename-group', id: string): void
   (e: 'remove-group', id: string): void
   (e: 'drag-start', name: string, event: PointerEvent): void
 }>()
+
+/** 侧栏搜索词（只在本地筛，不动落盘的分组）。 */
+const keyword = ref('')
+
+/** 模板没有标题字段，搜名字 + 备注。 */
+const shown = computed(() =>
+  filterTree(props.groups, keyword.value, (item, kw) => {
+    const meta = item as TemplateMeta
+    return `${meta.name} ${meta.note ?? ''}`.toLowerCase().includes(kw)
+  })
+)
+
+const searching = computed(() => keyword.value.trim() !== '')
+const noHit = computed(() => searching.value && shown.value.length === 0)
 
 const rowState = computed(() => ({
   activeId: props.activeName,
@@ -55,7 +73,8 @@ const rowState = computed(() => ({
   dragId: props.dragId,
   dragOverId: props.dragOverId,
   dragAfter: props.dragAfter,
-  dragOverGroup: props.dragOverGroup
+  dragOverGroup: props.dragOverGroup,
+  forceOpen: searching.value
 }))
 
 /** 一个模板的副标题：块数 / 带表 / 锁定 / 读不出来。 */
@@ -84,6 +103,13 @@ function metaLine(meta: TemplateMeta): string {
       </el-button>
     </div>
 
+    <TreeFilterBar
+      v-model:keyword="keyword"
+      placeholder="搜索模板"
+      @expand-all="emit('expand-all')"
+      @collapse-all="emit('collapse-all')"
+    />
+
     <div v-if="multiMode" class="multi-bar">
       <el-checkbox :model-value="allPicked" size="small" @change="emit('toggle-all', Boolean($event))">
         全选
@@ -102,7 +128,7 @@ function metaLine(meta: TemplateMeta): string {
 
     <div class="list scroll">
       <GroupTreeNodeView
-        v-for="node in groups"
+        v-for="node in shown"
         :key="node.id || '__none'"
         :node="node"
         :state="rowState"
@@ -136,8 +162,9 @@ function metaLine(meta: TemplateMeta): string {
         </template>
       </GroupTreeNodeView>
 
+      <el-empty v-if="noHit" description="没有匹配的模板" :image-size="60" />
       <el-empty
-        v-if="metas.length === 0"
+        v-else-if="metas.length === 0"
         description="还没有模板，点右上角「新建」"
         :image-size="60"
       />

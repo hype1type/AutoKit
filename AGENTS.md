@@ -140,9 +140,10 @@
 | `ui/entryTitle.ts` | 块值 → 标题那一行字（纯函数，三种值形态） |
 | `ui/contextMenu.ts` | 右键菜单摆位（贴边翻面） |
 | `ui/csvImport.ts` | CSV → 行的对齐规则（认表头、按需加列、对不上留空） |
-| `ui/groupTree.ts` | 分组树的纯逻辑：迁移、父子查询、深度、移动合法性、建树、路径、重名 |
+| `ui/groupTree.ts` | 分组树的纯逻辑：迁移、父子查询、深度、移动合法性、建树、路径、重名、搜索过滤 |
 | `composables/useEntryGroups.ts` | 分组状态与落盘（**条目侧栏和模板清单共用**，`nested` 开关） |
 | `components/common/GroupTreeNode.vue` | 递归渲染一层组（组标题 + `#row` 插槽 + 递归 children），两个页面共用 |
+| `components/common/TreeFilterBar.vue` | 侧栏树工具条：搜索框 + 全部展开 / 全部收起（两边共用，只 emit） |
 
 `EntryTable` 是**就地改草稿**（`draft.表.行` / `draft.表列`），不像模板编辑器那样
 emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一份副本，保存时必然漏。
@@ -329,10 +330,22 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 长名字连省略号都出不来，被 `.list` 的 `overflow: auto` 硬切掉。现在的口径：
 
 - 每层 `margin-left: 10px` + 一条 `border-left` 引导线，行本身固定内边距
-  （组头 6 / 条目 18 —— 条目比组名多缩一档，「这条属于上面那个组」才看得出来）；
+  （组头 6 / 条目 26 —— 组名起点是 `6 + caret 12 + gap 6 = 24`，条目要比它靠右一点，
+  「这条属于上面那个组」才看得出来；写 18 时条目比组名还靠左，看着像挂在上一级）；
 - 名字一律 `min-width: 0` + 省略号，`title` 给全名（组名全树唯一，够认人）；
 - 操作按钮放 `.head-actions`（`position: absolute`）浮在右侧，**不参与排版**；
 - 根组加粗 + 只有根组画分隔线，深层靠引导线，不然一路横线像表格。
+
+**搜索与展开收起**：工具条是 `components/common/TreeFilterBar.vue`（两个侧栏共用），
+筛选规则在 `ui/groupTree.filterTree`，展开状态在 `useEntryGroups` 的 `expandAll` /
+`collapseAll`。三条别改坏：
+
+- 组名命中的**整组留下**（含组里所有条目），否则搜「支架」只看到一个空组标题；
+- 只命中条目时留它**和通往它的祖先组**，沿途 `total` 按筛完的条数重算 ——
+  不重算的话组头数字和看到的东西对不上；
+- 搜索期间 `rowState.forceOpen = true`，让 `GroupTreeNode` 忽略折叠状态：
+  命中的条目藏在收起的组里，等于「搜了没反应」。这也意味着搜索时点「全部收起」
+  看不出效果，属预期。
 
 ### 1.4 blob URL 与图片预览
 

@@ -354,4 +354,24 @@ describe('写入口', () => {
 
     expect(g.collapsedGroups.value).toEqual({ g1: false, g2: false })
   })
+
+  it('全部展开清空折叠表，全部收起连根组一起收', async () => {
+    const g = setup([entry('1'), entry('2')], {
+      v: 2,
+      groups: [
+        { id: 'g1', name: '总成', parent: null },
+        { id: 'g2', name: '支架', parent: 'g1' }
+      ],
+      assign: { '1': 'g2' }
+    })
+    await g.loadGroups()
+    g.collapsedGroups.value = { g1: true }
+
+    g.expandAll()
+    expect(g.collapsedGroups.value).toEqual({})
+
+    g.collapseAll()
+    // 根组也收：组多的时候侧栏只剩组标题，一屏能扫完
+    expect(g.collapsedGroups.value).toEqual({ g1: true, g2: true })
+  })
 })

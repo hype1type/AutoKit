@@ -88,7 +88,9 @@ const {
   removeGroup,
   assignEntry: assignTemplate,
   groupOf: templateGroupOf,
-  toggleCollapse
+  toggleCollapse,
+  expandAll,
+  collapseAll
 } = useEntryGroups(() => 'templates', () => tplItems.value, {
   keyPrefix: 'templateGroups',
   noun: '模板',
@@ -637,6 +639,8 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         @delete-selected="deleteSelectedTemplates"
         @toggle-pick="onPickTemplate"
         @toggle-collapse="toggleCollapse"
+        @expand-all="expandAll"
+        @collapse-all="collapseAll"
         @add-subgroup="addGroup"
         @rename-group="renameGroup"
         @remove-group="removeGroup"

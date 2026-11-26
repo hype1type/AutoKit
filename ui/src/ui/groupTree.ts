@@ -230,6 +230,49 @@ export function buildTree<T extends { id: string }>(
   return out
 }
 
+/**
+ * 按关键字筛这棵树（侧栏搜索框用）。空关键字原样返回，不复制节点。
+ *
+ * 规则两条，都是为了「搜完还知道东西在哪」：
+ * * **组名命中的整组留下**（含它所有的条目和子组）—— 搜「支架」应该看到支架组里
+ *   有什么，而不是一个空组标题；
+ * * 否则只留命中的条目，外加**通往它们的祖先组**。沿途组的 `total` 重算成
+ *   筛完的条数，标题上的数字才不会和看到的东西对不上。
+ *
+ * `hit` 拿到的是已经 trim + 转小写的关键字，调用方不必自己再处理一遍。
+ */
+export function filterTree<T>(
+  nodes: readonly GroupTreeNode<T>[],
+  keyword: string,
+  hit: (item: T, kw: string) => boolean
+): GroupTreeNode<T>[] {
+  const kw = keyword.trim().toLowerCase()
+  if (!kw) return nodes as GroupTreeNode<T>[]
+
+  const walk = (list: readonly GroupTreeNode<T>[]): GroupTreeNode<T>[] => {
+    const out: GroupTreeNode<T>[] = []
+    for (const node of list) {
+      // 「未分组」没有名字，只能靠条目决定去留
+      if (node.name && node.name.toLowerCase().includes(kw)) {
+        out.push(node)
+        continue
+      }
+      const entries = node.entries.filter((item) => hit(item, kw))
+      const children = walk(node.children)
+      if (entries.length === 0 && children.length === 0) continue
+      out.push({
+        ...node,
+        entries,
+        children,
+        total: entries.length + children.reduce((sum, child) => sum + child.total, 0)
+      })
+    }
+    return out
+  }
+
+  return walk(nodes)
+}
+
 /** 从根到这一组的名字路径（`总成 / 支架`），给状态提示用。 */
 export function pathOf(nodes: readonly GroupNode[], id: string): string[] {
   const names: string[] = []

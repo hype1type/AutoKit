@@ -16,6 +16,7 @@ import {
   canMove,
   childrenOf,
   depthOf,
+  filterTree,
   nextId,
   nextName,
   normalizeGroups,
@@ -208,5 +209,49 @@ describe('id 与名字', () => {
     const nodes = [node('g1', '第一批'), node('g2', '第一批 2')]
     expect(nextName(nodes, '第一批')).toBe('第一批 3')
     expect(nextName(nodes, '第二批')).toBe('第二批')
+  })
+})
+
+describe('搜索过滤（侧栏搜索框）', () => {
+  type Row = { id: string; name: string }
+  const nodes = [node('g1', '总成'), node('g2', '支架', 'g1'), node('g3', '螺栓')]
+  const rows: Row[] = [
+    { id: 'a', name: '前围板' },
+    { id: 'b', name: '螺母' },
+    { id: 'c', name: '后围板' }
+  ]
+  // a 在根组「总成」，b 在子组「支架」，c 在另一个根组「螺栓」
+  const tree = buildTree(nodes, rows, { a: 'g1', b: 'g2', c: 'g3' })
+  const hit = (row: Row, kw: string) => row.name.toLowerCase().includes(kw)
+
+  it('空关键字原样返回（同一个数组，不重建）', () => {
+    expect(filterTree(tree, '', hit)).toBe(tree)
+    expect(filterTree(tree, '   ', hit)).toBe(tree)
+  })
+
+  it('组名命中 → 整组留下，包括名字里没有关键字的条目', () => {
+    const out = filterTree(tree, '支架', hit)
+    expect(out.map((item) => item.id)).toEqual(['g1'])
+    expect(out[0].children.map((item) => item.id)).toEqual(['g2'])
+    // 「螺母」不含「支架」，但它在支架组里，得跟着留下
+    expect(out[0].children[0].entries.map((entry) => entry.id)).toEqual(['b'])
+  })
+
+  it('只命中条目 → 祖先组跟着留下，total 按筛完的条数算', () => {
+    const out = filterTree(tree, '前围', hit)
+    expect(out).toHaveLength(1)
+    expect(out[0].id).toBe('g1')
+    expect(out[0].entries.map((entry) => entry.id)).toEqual(['a'])
+    // 原来是 2（自己的 a + 子组的 b），筛完只剩 1，标题上的数字不能对不上
+    expect(out[0].total).toBe(1)
+  })
+
+  it('什么都没命中 → 空数组（视图据此显示「没有匹配」）', () => {
+    expect(filterTree(tree, '不存在的词', hit)).toEqual([])
+  })
+
+  it('关键字不区分大小写、前后空格不算', () => {
+    const latin = buildTree(nodes, [{ id: 'x', name: 'Front Panel' }], { x: 'g1' })
+    expect(filterTree(latin, '  front  ', hit)).toHaveLength(1)
   })
 })

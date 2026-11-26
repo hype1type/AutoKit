@@ -195,3 +195,41 @@ describe('EntryList', () => {
     ).toContain('新建条目')
   })
 })
+
+describe('侧栏搜索', () => {
+  it('只留命中的条目，祖先组跟着留下，组头数字按筛完的重算', async () => {
+    const wrapper = mountList()
+    await wrapper.find('.filter-bar input').setValue('螺栓')
+    const heads = wrapper.findAll('.group-head')
+    expect(heads.map((head) => head.attributes('data-group'))).toEqual(['g1', 'g2'])
+    expect(wrapper.findAll('.entry')).toHaveLength(1)
+    expect(wrapper.find('.entry').attributes('data-id')).toBe('c')
+    // g1 本来是 2（A + 子组的 C），筛完只剩 C
+    expect(heads[0].find('.count').text()).toBe('1')
+  })
+
+  it('搜索时强制展开：收起的组里命中的条目也要露出来', async () => {
+    const collapsed = mountList({ collapsed: { g1: true } })
+    // g1 收着，A 和子组 g2 里的 C 都不渲染，只剩未分组的 B
+    expect(collapsed.findAll('.entry')).toHaveLength(1)
+    await collapsed.find('.filter-bar input').setValue('螺栓')
+    expect(collapsed.find('.entry').attributes('data-id')).toBe('c')
+  })
+
+  it('搜不到给空态，不是一片空白', async () => {
+    const wrapper = mountList()
+    await wrapper.find('.filter-bar input').setValue('没有这个词')
+    expect(wrapper.findAll('.group-head')).toHaveLength(0)
+    expect(wrapper.text()).toContain('没有匹配的条目')
+  })
+
+  it('「全部展开 / 全部收起」只是 emit（展开状态归 useEntryGroups）', async () => {
+    const wrapper = mountList()
+    const tools = wrapper.findAll('.filter-bar .tool')
+    expect(tools).toHaveLength(2)
+    await tools[0].trigger('click')
+    await tools[1].trigger('click')
+    expect(wrapper.emitted('expand-all')).toHaveLength(1)
+    expect(wrapper.emitted('collapse-all')).toHaveLength(1)
+  })
+})

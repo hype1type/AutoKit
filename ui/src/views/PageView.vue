@@ -79,6 +79,8 @@ const {
   groupPath,
   expandGroup,
   toggleCollapse,
+  expandAll,
+  collapseAll,
   loadGroups
 } = useEntryGroups(
   () => props.pageName,
@@ -646,6 +648,8 @@ onBeforeUnmount(() => {
         @delete-selected="deleteSelected"
         @toggle-pick="togglePick"
         @toggle-collapse="toggleCollapse"
+        @expand-all="expandAll"
+        @collapse-all="collapseAll"
         @rename-group="renameGroup"
         @remove-group="removeGroup"
         @add-subgroup="addGroup"

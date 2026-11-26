@@ -14,8 +14,10 @@
  */
 import type { Entry } from '../../api/pages'
 import type { GroupTreeNode } from '../../ui/groupTree'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { filterTree } from '../../ui/groupTree'
 import GroupTreeNodeView from '../common/GroupTreeNode.vue'
+import TreeFilterBar from '../common/TreeFilterBar.vue'
 
 const props = defineProps<{
   entries: Entry[]
@@ -44,6 +46,8 @@ const emit = defineEmits<{
   (e: 'delete-selected'): void
   (e: 'toggle-pick', entry: Entry, on: boolean): void
   (e: 'toggle-collapse', id: string): void
+  (e: 'expand-all'): void
+  (e: 'collapse-all'): void
   (e: 'rename-group', id: string): void
   (e: 'remove-group', id: string): void
   (e: 'add-subgroup', id: string): void
@@ -54,6 +58,19 @@ const emit = defineEmits<{
   (e: 'click-blank'): void
 }>()
 
+/** 侧栏搜索词（只在本地筛，不动落盘的分组）。 */
+const keyword = ref('')
+
+/** 搜「组名命中整组、条目命中留祖先」的规则在 `filterTree` 里。 */
+const shown = computed(() =>
+  filterTree(props.groups, keyword.value, (item, kw) =>
+    ((item as Entry).标题 || '').toLowerCase().includes(kw)
+  )
+)
+
+const searching = computed(() => keyword.value.trim() !== '')
+const noHit = computed(() => searching.value && shown.value.length === 0)
+
 const rowState = computed(() => ({
   activeId: props.activeId,
   multiMode: props.multiMode,
@@ -62,7 +79,9 @@ const rowState = computed(() => ({
   dragId: props.dragId,
   dragOverId: props.dragOverId,
   dragAfter: props.dragAfter,
-  dragOverGroup: props.dragOverGroup
+  dragOverGroup: props.dragOverGroup,
+  // 搜索时全部展开：命中的条目要是藏在收起的组里，等于没搜到
+  forceOpen: searching.value
 }))
 </script>
 
@@ -79,6 +98,13 @@ const rowState = computed(() => ({
       <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
     </div>
 
+    <TreeFilterBar
+      v-model:keyword="keyword"
+      placeholder="搜索条目"
+      @expand-all="emit('expand-all')"
+      @collapse-all="emit('collapse-all')"
+    />
+
     <div v-if="multiMode" class="multi-bar">
       <el-checkbox :model-value="allPicked" size="small"
         @change="emit('toggle-all', Boolean($event))">
@@ -94,7 +120,7 @@ const rowState = computed(() => ({
 
     <div class="list scroll">
       <GroupTreeNodeView
-        v-for="node in groups"
+        v-for="node in shown"
         :key="node.id || '__none'"
         :node="node"
         :state="rowState"
@@ -126,8 +152,9 @@ const rowState = computed(() => ({
           </div>
         </template>
       </GroupTreeNodeView>
+      <el-empty v-if="noHit" description="没有匹配的条目" :image-size="56" />
       <el-empty
-        v-if="entries.length === 0"
+        v-else-if="entries.length === 0"
         :description="hasTemplate ? '还没有条目，点「新建条目」开始' : '先给它指定一个模板'"
         :image-size="56"
       />
