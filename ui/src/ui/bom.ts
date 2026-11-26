@@ -82,14 +82,21 @@ export function bomValueFrom(read: BomRead, at: Date = new Date()): BomValue {
 }
 
 /**
- * 名称列显示哪个：**CATIA 树里的名称优先**，空着才用标准件目录的。
+ * 名称列显示哪个：**能解析成标准件的行用标准件库里的名字**，其余用 CATIA 实例名。
  *
- * CATIA 那边读的是实例名去掉 `.N`（`支架.1` → `支架`），也就是树里写着的那个名字；
- * 标准件的实例名就是编号，后端已经当成「没有名称」，于是会落到目录名上。
- * 顺序不能反：反了以后自研件会显示目录里的通用名（或干脆没有）。
+ * 实例名去掉 `.N` 是用户要的「树里那一行」（`支架.1` → `支架`）；但标准件的实例名
+ * 就是编号（`Q32005.1` → `Q32005`），直接显示等于只有一列编号。这类行必须换成
+ * 标准件库里对应条目的名称（`Q32005` → 六角法兰面螺栓），否则和「知识工程」块对不上账。
+ *
+ * 判据用 `found`（解析是否落到目录），不是「目录里有没有名字」—— 目录里查不到
+ * 名字的自研件不能被当成标准件替换成空。
  */
-export function displayName(part: BomPart, catalogName: string | undefined): string {
-  return part.名称.trim() || (catalogName ?? '').trim()
+export function displayName(
+  part: BomPart,
+  info: { found?: boolean; name?: string } | undefined
+): string {
+  const catalog = info?.found === true ? (info.name ?? '').trim() : ''
+  return catalog || part.名称.trim()
 }
 
 /**

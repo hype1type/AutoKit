@@ -4,22 +4,23 @@
 //! 产品结构里没有「数量」字段（重复件就是多个实例 `Q32005.1` / `Q32005.2`），
 //! 所以数量不能从别处读，只能数。
 //!
-//! 三条兜底，都是为了让「对不上」看得见而不是被悄悄吞掉：
+//! 两条兜底，都是为了让「对不上」看得见而不是被悄悄吞掉：
 //!   * 零件号为空 → 退回实例名（去掉末尾的 `.2`）。空零件号如果也参与合并，
 //!     十个没填编号的件会被合成一行，数量看着还「合理」，没人能发现。
 //!   * 同零件号出现两种名称 → 保留第一次那个，另记一条警告。同名不同件比缺名字危险。
-//!   * 名称是编号 / 实例名 / 文件名 / `Part1` 这种回填值 → 当成**没有名称**，
-//!     交给界面去标准件目录里找（见 `usable_name`）。
+//!
+//! 名称就是**实例名去掉末尾 `.N`**（`支架.1` → `支架`），不做任何「像不像名称」的
+//! 判断：标准件的实例名是编号（`Q32005.1` → `Q32005`），界面会拿它去标准件库里
+//! 换成目录名（见 `ui/src/ui/bom.ts` 的 `displayName`）。判断真假名称只会误伤 ——
+//! `Part1` 也可能真是某个件在树里的名字。
 
 /// 产品树里的一个实例（一条 = 装配里出现一次）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instance {
-    /// 实例名：CATIA 树里那一行，如 `Q32005.1`。
+    /// 实例名：CATIA 树里那一行，如 `Q32005.1`。名称也从它来（去掉末尾 `.N`）。
     pub instance: String,
     /// 零件号（`Product.PartNumber`）。
     pub part_number: String,
-    /// 名称（`Product.Nomenclature`，可能为空）。
-    pub name: String,
 }
 
 /// 合并后的一行。
@@ -58,7 +59,8 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
         } else {
             raw_number.to_string()
         };
-        let name = name_of(item, instance, raw_number);
+        // 名称直接用实例名：树里那一行写什么就叫什么，不做真假判断
+        let name = instance_no_suffix(instance);
 
         let found = if key.is_empty() {
             None
@@ -77,7 +79,7 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
                 row.instances.push(instance.to_string());
             }
             if row.name.is_empty() && !name.is_empty() {
-                row.name = name.to_string();
+                row.name = name.clone();
             } else if !row.name.is_empty() && !name.is_empty() && row.name != name {
                 let note = format!(
                     "零件号 {} 出现了两种名称：「{}」/「{}」（按前者显示）",
@@ -93,7 +95,7 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
             }
             rows.push(Row {
                 part_number: key,
-                name: name.to_string(),
+                name,
                 quantity: 1,
                 instances: if instance.is_empty() {
                     Vec::new()
@@ -110,73 +112,6 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
         ));
     }
     (rows, warnings)
-}
-
-/// 这一行的名称：**CATIA 树里的实例名优先**。
-///
-/// 用户实测要的是「树里那一行写着什么」：给零件起名 `支架`、实例就叫 `支架.1`，
-/// 去掉末尾 `.N` 正是他要的名字。`Nomenclature` / `描述` 是第二、三顺位 ——
-/// 标准件的实例名就是编号（`Q32005.1`），会被过滤掉，于是落到后面，
-/// 最后交给界面去标准件目录里补。
-fn name_of(item: &Instance, instance: &str, part_number: &str) -> String {
-    [instance_no_suffix(instance), item.name.trim().to_string()]
-        .iter()
-        .map(|candidate| usable_name(candidate, part_number, instance))
-        .find(|candidate| !candidate.is_empty())
-        .unwrap_or_default()
-}
-
-/// 这个「名称」能不能当名称显示。
-///
-/// CATIA 的 `Nomenclature` 平时是空的，但也常被回填成**编号**、**实例名原文**或
-/// **文件名**（`Q32005` / `Q32005.1` / `Q32005.CATPart`），装配里没改过名的件
-/// 还会叫 `Part1`、`Product12`。这些拿去当名称只会误导人 —— 一律当成
-/// 「没有名称」（返回空串），让界面去标准件目录里找真名。
-///
-/// 注意 `支架.1` 去掉序号后的 `支架` **是**合法名称（那是人在 CATIA 里起的名字），
-/// 所以只挡「与实例名原文完全相同」的那种。
-///
-/// 读 CATIA 和合并时都过这一道：读的时候用来在几个候选字段里挑，
-/// 合并时兜住手工改过的旧数据（重复应用结果不变，幂等）。
-pub fn usable_name(name: &str, part_number: &str, instance: &str) -> String {
-    let name = name.trim();
-    if name.is_empty() {
-        return String::new();
-    }
-    let lower = name.to_lowercase();
-    let number = part_number.trim().to_lowercase();
-    let instance = instance.trim().to_lowercase();
-
-    // 名称就是编号本身（或编号 + 扩展名）：是回填值，不是名称
-    if !number.is_empty()
-        && (lower == number
-            || lower == format!("{number}.catpart")
-            || lower == format!("{number}.catproduct"))
-    {
-        return String::new();
-    }
-    // 名称就是实例名原文（`Q32005.1`）：回填值。
-    // **去掉 `.N` 之后的不算** —— `支架.1` → `支架` 正是要显示的名称。
-    if !instance.is_empty() && lower == instance {
-        return String::new();
-    }
-    // 文件名当名称（`支架.CATPart`）
-    if lower.ends_with(".catpart") || lower.ends_with(".catproduct") {
-        return String::new();
-    }
-    if is_default_name(&lower) {
-        return String::new();
-    }
-    name.to_string()
-}
-
-/// `Part1` / `Product12` / `Body3`：CATIA 新建时给的默认名，没改过就长这样。
-fn is_default_name(lower: &str) -> bool {
-    ["part", "product", "body"].iter().any(|stem| {
-        lower
-            .strip_prefix(stem)
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
-    })
 }
 
 /// `Q32005.2` → `Q32005`。只吃末尾的「点 + 数字」，别把编号里的点当分隔。

@@ -1,11 +1,10 @@
 use super::*;
 use carre_core::bom::Instance;
 
-fn inst(instance: &str, part_number: &str, name: &str) -> Instance {
+fn inst(instance: &str, part_number: &str) -> Instance {
     Instance {
         instance: instance.to_string(),
         part_number: part_number.to_string(),
-        name: name.to_string(),
     }
 }
 
@@ -13,8 +12,8 @@ fn inst(instance: &str, part_number: &str, name: &str) -> Instance {
 #[test]
 fn keeps_both_kinds_of_warnings_in_order() {
     let list = vec![
-        inst("Q1.1", "Q1", "螺栓"),
-        inst("Q1.2", "Q1", "螺母"),
+        inst("螺栓.1", "Q1"),
+        inst("螺母.1", "Q1"),
     ];
     let read = merge_read("总成.CATProduct".into(), &list, vec!["有 1 个实例读不出来".into()]);
     assert_eq!(read.product, "总成.CATProduct");
@@ -27,9 +26,9 @@ fn keeps_both_kinds_of_warnings_in_order() {
 #[test]
 fn row_keeps_quantity_and_instances() {
     let list = vec![
-        inst("Q1.1", "Q1", "螺栓"),
-        inst("Q1.2", "Q1", "螺栓"),
-        inst("Q2.1", "Q2", "垫圈"),
+        inst("Q1.1", "Q1"),
+        inst("Q1.2", "Q1"),
+        inst("Q2.1", "Q2"),
     ];
     let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
     assert_eq!(read.rows.len(), 2);

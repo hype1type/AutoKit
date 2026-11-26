@@ -5,7 +5,7 @@
  * 1. 合并后的表就四列（序号 / 零件号 / 名称 / 数量），实例名挂在数量悬停上 ——
  *    用户明确要求「不要路径」。多画一列不算 bug，但会挤掉名称；
  * 2. 数量是数字：值被手工改坏（字符串 / 负数）时不能画出 NaN；
- * 3. 名称取 CATIA 树里的名字（实例名去 `.N`），空着才用标准件目录的；
+ * 3. 标准件行的名称换成标准件库里的名字，其余用 CATIA 实例名（去 `.N`）；
  * 4. 读回来要写回整份块值（带读取时间 / 产品 / 零件 / 警告 / 已校对），查看态不给读取按钮；
  * 5. 「产品」按钮只看标准件解析结果（给品种编号），勾「已校对」只改那一个字段。
  */
@@ -92,25 +92,28 @@ describe('BomField', () => {
     expect(wrapper!.text()).toContain('Q320-总成.CATProduct')
   })
 
-  it('CATIA 没给名称就去目录里找', async () => {
-    mocks.partInfos.mockResolvedValueOnce([{ name: '六角螺栓（目录）' }])
+  it('标准件行的名称换成标准件库里的名字（不是光秃秃的编号）', async () => {
+    // 实测踩到的：标准件的实例名就是编号，直接显示等于名称列写了两遍零件号
+    mocks.partInfos.mockResolvedValueOnce([
+      { found: true, code: 'Q320', name: '六角法兰面螺栓 M8×20' }
+    ])
     mountIt({
       modelValue: {
         产品: '总成.CATProduct',
-        零件: [{ 零件号: 'Q32005', 名称: '', 数量: 1, 实例名: ['Q32005.1'] }]
+        零件: [{ 零件号: 'Q32005', 名称: 'Q32005', 数量: 1, 实例名: ['Q32005.1'] }]
       }
     })
     await flushPromises()
     expect(mocks.partInfos).toHaveBeenCalledWith(['Q32005'])
-    expect(wrapper!.find('.rows .row:nth-child(2) .name').text()).toBe('六角螺栓（目录）')
+    expect(wrapper!.find('.rows .row:nth-child(2) .name').text()).toBe('六角法兰面螺栓 M8×20')
   })
 
-  it('名称以 CATIA 树里的名字为准，目录名只补空', async () => {
-    mocks.partInfos.mockResolvedValueOnce([{ found: true, code: 'Q320', name: '目录里的通用名' }])
+  it('自研件保留 CATIA 实例名，不被目录里的空值顶掉', async () => {
+    mocks.partInfos.mockResolvedValueOnce([{ found: false, code: 'Q90001', name: '目录里不该用的名' }])
     mountIt({
       modelValue: {
         产品: '总成.CATProduct',
-        零件: [{ 零件号: 'Q32005', 名称: '支架', 数量: 1, 实例名: ['支架.1'] }]
+        零件: [{ 零件号: 'Q90001', 名称: '支架', 数量: 1, 实例名: ['支架.1'] }]
       }
     })
     await flushPromises()
@@ -209,11 +212,14 @@ describe('bom 纯逻辑', () => {
     expect(written).not.toHaveProperty('警告')
   })
 
-  it('名称来源判据：CATIA 优先、目录补空；「产品」按钮只看标准件解析结果', () => {
-    const part = { 零件号: 'Q1', 名称: 'CATIA 的名', 数量: 1, 实例名: [] }
-    expect(displayName(part, '目录的名')).toBe('CATIA 的名')
-    expect(displayName({ ...part, 名称: '' }, '目录的名')).toBe('目录的名')
-    expect(displayName({ ...part, 名称: '' }, undefined)).toBe('')
+  it('名称来源判据：解析成标准件就用库名，否则用实例名', () => {
+    const part = { 零件号: 'Q1', 名称: '实例名', 数量: 1, 实例名: [] }
+    expect(displayName(part, { found: true, name: '库里的名' })).toBe('库里的名')
+    // 解析不到目录：不能被目录名（或空值）顶掉实例名
+    expect(displayName(part, { found: false, name: '别的名' })).toBe('实例名')
+    expect(displayName(part, undefined)).toBe('实例名')
+    // 解析到了但库里没名字：退回实例名
+    expect(displayName(part, { found: true, name: '  ' })).toBe('实例名')
     expect(resolvedCode({ found: true, code: 'Q320' })).toBe('Q320')
     expect(resolvedCode({ found: false, code: 'Q90001' })).toBe('')
     expect(resolvedCode(undefined)).toBe('')

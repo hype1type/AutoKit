@@ -6,9 +6,8 @@
   * 按零件号合并、数量相加，**不记录路径**（出处不进表，也不存进值）；
   * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上。
 
-  名称 = **CATIA 树里的名字**（实例名去掉末尾 `.N`，`支架.1` → `支架`），
-  空着才用标准件目录里的产品名。
-  零件号能**解析成某一类标准件**的行，名称右边多一个「产品」按钮（看那一类的图）。
+  名称 = **CATIA 树里的名字**（实例名去掉末尾 `.N`，`支架.1` → `支架`）；
+  能**解析成某一类标准件**的行换成标准件库里的名称，右边再多一个「产品」按钮（看那一类的图）。
 
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
   块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
@@ -57,19 +56,18 @@ const clock = window.setInterval(() => {
 onBeforeUnmount(() => window.clearInterval(clock))
 const readNote = computed(() => readTimeNote(value.value.读取时间, now.value))
 
-// ---- 名称：目录里的产品名优先，其次 CATIA 给的名称 ----
+// ---- 名称：标准件行换成库名，其余用 CATIA 实例名 ----
 
 /** 零件号 → 目录信息（名称 / 品种 / 标准）。 */
 const infos = ref<Record<string, PartAssist>>({})
 
 /**
- * 查目录里的产品名 —— **每一行都查**。
+ * 查目录 —— **每一行都查**。
  *
- * 以前只查「CATIA 没给名字」的那些，结果 CATIA 把编号回填进名称字段时，
- * 表里两列一模一样（用户看到的就是「名称不对」）。现在目录里的名字优先，
- * 它是我们自己维护的、和知识工程块显示的一致。
+ * 两件事都要它：① 能不能解析成标准件（决定挂不挂「产品」按钮）；② 标准件行
+ * 的名称要换成库里对应条目的名字（实例名的 `Q32005` 不能当名称显示）。
  *
- * 失败不弹窗：名称那一列退回 CATIA 的值，表照样能看能导出。
+ * 失败不弹窗：名称退回 CATIA 实例名、按钮不挂，表照样能看能导出。
  */
 async function loadInfos() {
   const codes = [...new Set(parts.value.map((part) => part.零件号))].filter((code) => code !== '')
@@ -95,9 +93,9 @@ watch(
   { immediate: true }
 )
 
-/** 名称列：CATIA 树里的名称（实例名去掉 `.N`）优先，空着才用目录名。 */
+/** 名称列：标准件用库里的名字，其余用 CATIA 实例名（去 `.N`）。 */
 function nameOf(part: BomPart): string {
-  return displayName(part, infos.value[part.零件号]?.name)
+  return displayName(part, infos.value[part.零件号])
 }
 
 /**
@@ -318,7 +316,7 @@ async function readNow() {
   min-width: 0;
 }
 
-/* 名称格：文字省略 + 右边一张「产品」按钮（只给 YQ 开头的目录件） */
+/* 名称格：文字省略 + 右边一张「产品」按钮（只给能解析成标准件的行） */
 .name-cell {
   display: flex;
   align-items: center;
