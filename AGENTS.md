@@ -457,12 +457,15 @@ BOM 清单 `render_bom`（四列表 + 合计）。加新的结构化块时照这
 就是编号，这类行由界面拿零件号去**标准件库**换成目录名（`ui/bom.ts::displayName`，
 判据是解析结果的 `found`）；解析不到就保留实例名，别被目录里的空值顶掉。
 
-**BOM 的零件号必须三级兜底，并且「兜底了」要报出来**：`Product.PartNumber` →
-`ReferenceProduct.PartNumber` → `ReferenceProduct.Name` → 才承认没有。用户反复问过
-「为什么零件号读的是实例名」—— 因为自研件 / 子装配的零件号经常是空的，core 又有一条
-「空就用实例名顶上」的静默兜底，界面上「编号本来叫这个」和「没读到」完全一样。
-所以 `catia/imp/bom.rs` 要把**属性为空**和**COM 读取失败**分开计数，各带 3 个实例名
-进 warnings。加新字段时别再让兜底静默。
+**BOM 的名称和零件号是两个属性，不许互相顶**：名称 = `Product.Name`（实例名，core 去
+末尾 `.N`）；零件号 = `Product.PartNumber` → `ReferenceProduct.PartNumber` →
+**文件名去扩展名**（`ReferenceProduct.Parent.Name`，`ABC-123.CATPart` → `ABC-123`；
+取不到文档时才拿 `ReferenceProduct.Name` 试，且必须带 `.CATPart`/`.CATProduct` 后缀）。
+**三路都读不到就留空**，界面显示「—」。用户问过三次「为什么零件号读的是实例名」——
+旧代码有两处让它发生：读取侧拿 `ReferenceProduct.Name` 当零件号，core 又在编号为空时
+用实例名顶上。现在两处都拆开了：合并键（`merge_key`）可以退回实例名，**显示用的编号不行**。
+所以 `catia/imp/bom.rs` 要把**用文件名顶上的 / 编号和文件名都没有的 / COM 读取失败**
+分开计数，各带 3 个实例名进 warnings。加新字段时别再让兜底静默。
 
 **BOM 的层级：树是主数据，汇总表是从树推出来的**。core 里 `RawNode`（读到的原始树）
 → `build`（合并树）→ `flatten`（汇总行）。用户明确要过「**不同装配体下面的零件数量要

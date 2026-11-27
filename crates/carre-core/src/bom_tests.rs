@@ -40,19 +40,46 @@ fn keeps_first_seen_order() {
     );
 }
 
-/// 零件号为空：退回实例名去掉 `.N`，不能把一堆无名件并成一行。
+/// 零件号为空：**编号列就空着**，绝不拿实例名顶上（用户两次反馈过的坑）。
+///
+/// 合并照旧按实例名走 —— 十个 `支架.N` 还是合成一行两件，但那一行的零件号是空，
+/// 界面上显示「—」，读取侧的警告会说明「这些件没有编号」。
 #[test]
-fn empty_part_number_falls_back_to_instance_name() {
+fn empty_part_number_stays_empty() {
     let (rows, warnings) = one_level(vec![
         part("支架.1", ""),
         part("支架.2", ""),
         part("垫片.1", ""),
     ]);
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].part_number, "支架");
+    assert_eq!(rows[0].part_number, "", "编号列不许出现实例名");
+    assert_eq!(rows[0].name, "支架");
     assert_eq!(rows[0].quantity, 2);
-    assert_eq!(rows[1].part_number, "垫片");
+    assert_eq!(rows[1].part_number, "");
+    assert_eq!(rows[1].name, "垫片");
     assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// 编号为空的行不会因为「名字一样」和另一条编号为空的行串在一起（跨装配各算各的）。
+#[test]
+fn empty_numbers_do_not_merge_across_groups() {
+    let (tree, _) = build(&[
+        asm("甲总成.1", "A1", vec![part("支架.1", "")]),
+        asm("乙总成.1", "A2", vec![part("支架.1", "")]),
+    ]);
+    assert_eq!(tree[0].children[0].part_number, "");
+    assert_eq!(tree[1].children[0].part_number, "");
+    let rows = flatten(&tree);
+    let nameless = rows.iter().filter(|row| row.part_number.is_empty()).count();
+    assert_eq!(nameless, 2, "没有编号的行不跨装配合并");
+}
+
+/// 有编号就用编号，名称另算 —— 两列各归各的。
+#[test]
+fn number_and_name_come_from_different_sources() {
+    let (rows, _) = one_level(vec![part("支架总成.1", "ABC-123")]);
+    assert_eq!(rows[0].part_number, "ABC-123");
+    assert_eq!(rows[0].name, "支架总成");
 }
 
 /// 连实例名都没有：各占一行，并记一条警告（宁可重复，也不要悄悄合成一行）。
@@ -289,6 +316,23 @@ fn document_stem_keeps_names_that_are_not_files() {
         document_stem("A.this_is_not_an_extension_at_all"),
         "A.this_is_not_an_extension_at_all"
     );
+}
+
+/// 只认真正的 CATIA 文件名：`支架总成` 这种名字必须返回 `None`。
+///
+/// 读取侧第二条路会拿 `ReferenceProduct.Name` 试一次（个别版本取不到
+/// `.Parent`），这一条就是那道闸门 —— 名字绝不能混进零件号列。
+#[test]
+fn document_stem_of_only_accepts_files() {
+    assert_eq!(
+        document_stem_of(r"D:\图纸\支架\ABC-1.CATPart").as_deref(),
+        Some("ABC-1")
+    );
+    assert_eq!(document_stem_of("总成.CATProduct").as_deref(), Some("总成"));
+    assert_eq!(document_stem_of("Q32005.catpart").as_deref(), Some("Q32005"));
+    assert_eq!(document_stem_of("支架总成"), None);
+    assert_eq!(document_stem_of("Q32005"), None);
+    assert_eq!(document_stem_of(""), None);
 }
 
 /// 文件名兜底出来的编号照样参与合并：两个实例同一个文档 → 一行两件。

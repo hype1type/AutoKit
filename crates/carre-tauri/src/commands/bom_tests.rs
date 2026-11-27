@@ -88,3 +88,17 @@ fn tree_stays_apart_while_rows_merge() {
     let bolt = read.rows.iter().find(|row| row.part_number == "Q1").unwrap();
     assert_eq!(bolt.quantity, 3);
 }
+
+/// 编号为空的行：零件号**留空**（界面显示「—」），名称照旧是实例名。
+///
+/// 这是用户反复反馈的那条：编号列里绝不能出现「支架」这种名字。
+#[test]
+fn empty_part_number_stays_empty_on_the_wire() {
+    let list = vec![part("支架.1", ""), part("螺栓.1", "Q1")];
+    let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
+    assert_eq!(read.tree[0].part_number, "");
+    assert_eq!(read.tree[0].name, "支架");
+    assert_eq!(read.rows[0].part_number, "");
+    assert_eq!(read.rows[0].name, "支架");
+    assert_eq!(read.rows[1].part_number, "Q1");
+}

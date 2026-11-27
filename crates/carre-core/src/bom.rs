@@ -14,19 +14,24 @@
 //! * `total` **累计用量** —— 整台总成实际要几个（A 装 2 个 B → 6 个）。
 //! 两个都对，用途不同，界面上两列都显示。
 //!
-//! 两条兜底，都是为了让「对不上」看得见而不是被悄悄吞掉：
-//!   * 零件号为空 → 退回实例名（去掉末尾的 `.2`）。空零件号如果也参与合并，
-//!     十个没填编号的件会被合成一行，数量看着还「合理」，没人能发现。
-//!     **这条兜底本身是静默的**，所以读的那一侧要把「有多少个件没有零件号」报成警告
-//!     （见 `catia/imp/bom.rs`）—— 否则界面上根本分不清是编号真的叫这个，还是没读到。
-//!     读取侧会先拿**文档名**（`ABC-123.CATPart` → `ABC-123`，见 [`document_stem`]）
-//!     顶一次，顶不上才轮到实例名 —— 文件名通常就是图号，比实例名和中文名都靠谱。
-//!   * 同零件号出现两种名称 → 保留第一次那个，另记一条警告。同名不同件比缺名字危险。
+//! ## 名称和零件号是两回事，不许互相顶
 //!
-//! 名称就是**实例名去掉末尾 `.N`**（`支架.1` → `支架`），不做任何「像不像名称」的
-//! 判断：标准件的实例名是编号（`Q32005.1` → `Q32005`），界面会拿它去标准件库里
-//! 换成目录名（见 `ui/src/ui/bom.ts` 的 `displayName`）。判断真假名称只会误伤 ——
-//! `Part1` 也可能真是某个件在树里的名字。
+//! 用户反馈过两次「零件号显示的是实例名」，根子都在兜底太热心：
+//!
+//! * **名称** = 实例名去掉末尾 `.N`（`支架.1` → `支架`），即 CATIA 树里那一行。
+//!   不做任何「像不像名称」的判断 —— `Part1` 也可能真是某个件在树里的名字；
+//!   标准件的实例名就是编号（`Q32005.1` → `Q32005`），界面会拿零件号去标准件库里
+//!   换成目录名（见 `ui/src/ui/bom.ts` 的 `displayName`）。
+//! * **零件号** = CATIA 的 `PartNumber`；读不到就用**文件名去扩展名**
+//!   （`ABC-123.CATPart` → `ABC-123`，见 [`document_stem`]，读取侧负责）。
+//!   **两者都没有就留空**，界面显示「—」并给警告。
+//!
+//! 最后这一点是刻意的：以前零件号为空时会退回实例名，于是编号列里出现
+//! 「支架总成」这种名字，看着像读到了、其实什么都没读到。留空至少一眼看得出缺什么。
+//! 合并仍然照常 —— 索引键（[`merge_key`]）可以退回实例名，**显示用的编号不行**。
+//!
+//! 还有一条：同零件号出现两种名称 → 保留第一次那个，另记一条警告。
+//! 同名不同件比缺名字危险。
 
 /// 读取侧交过来的**原始**树节点：一条 = 产品树里一个实例，不做任何合并。
 ///
@@ -36,7 +41,8 @@
 pub struct RawNode {
     /// 实例名：CATIA 树里那一行，如 `Q32005.1`。名称也从它来（去掉末尾 `.N`）。
     pub instance: String,
-    /// 零件号（`Product.PartNumber`，读不到时退到被引用部件的编号 / 名称）。可为空。
+    /// 产品零件编号（`Product.PartNumber`；读不到时退到被引用部件的编号 / 文件名）。
+    /// 可为空 —— 空就是空，读取侧不会拿部件名来凑（见模块文档）。
     pub part_number: String,
     /// 下面还有子件。**不展开时也要有这个标记**（只看 Products.Count，不递归）——
     /// 界面靠它标「装配」，合计零件数时要跳过。
@@ -69,7 +75,8 @@ impl RawNode {
 /// 合并后的树节点（同一父下同零件号的实例已并成一条）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
-    /// 合并键：真实零件号；为空时退回实例名去 `.N`；两者都没有就是空串（各占一行）。
+    /// **显示用的零件号**：只放真编号（`PartNumber` 或文件名），读不到就是空串。
+    /// 不拿实例名顶 —— 合并用的键是另一回事（见 `Group::key`）。
     pub part_number: String,
     /// 显示名 = 实例名去 `.N`。
     pub name: String,
@@ -167,7 +174,10 @@ fn flatten_into(nodes: &[Node], rows: &mut Vec<Row>, index: &mut Vec<(String, us
 /// 一层分组的中间结果。`children` 存**原始下标**而不是引用：
 /// 分组循环要可变借用 `issues`，同时借 `raw` 的切片在 Rust 里绕不过去。
 struct Group {
+    /// 合并键：真编号优先，为空时退回实例名去 `.N`（只影响合并，不上界面）。
     key: String,
+    /// 显示用的零件号：真编号，可能为空。
+    part_number: String,
     name: String,
     count: usize,
     assembly: bool,
@@ -189,7 +199,9 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
 
     for (at, item) in raw.iter().enumerate() {
         let instance = item.instance.trim();
-        let key = merge_key(item.part_number.as_str(), instance);
+        // 两把钥匙：`key` 只管合并（可以退回实例名），`part_number` 上界面（不许退）
+        let part_number = item.part_number.trim().to_string();
+        let key = merge_key(part_number.as_str(), instance);
         if key.is_empty() {
             issues.nameless += 1;
             // 空键不合并：每个无名件单独一行，宁可重复也不要把它们攒成一行
@@ -232,6 +244,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
             }
             groups.push(Group {
                 key,
+                part_number,
                 name,
                 count: 1,
                 assembly: item.assembly,
@@ -250,7 +263,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
                 None => Vec::new(),
             };
             Node {
-                part_number: group.key,
+                part_number: group.part_number,
                 name: group.name,
                 quantity: group.count,
                 total,
@@ -264,6 +277,9 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
 
 /// 合并键：真实零件号优先，为空时退回实例名去掉 `.N`；两者都没有就是空串。
 ///
+/// **只管合并，不要拿它当零件号显示** —— 「支架.1 / 支架.2 合到一行」需要这个键，
+/// 但界面上那一列必须空着（用户反馈过两次编号列里出现名字）。
+///
 /// **读取侧也要用它**：同一个子装配在一个父下出现 20 次时，只递归展开第一个
 /// （其余直接复制数量），靠这个键去重。两边算法必须一致 —— 不一致会出现
 /// 「第一个实例没展开、后面的被当成已展开跳过」，那个子装配就整个空了。
@@ -273,6 +289,26 @@ pub fn merge_key(part_number: &str, instance: &str) -> String {
         return number.to_string();
     }
     instance_no_suffix(instance)
+}
+
+/// 文档名 → 零件号候选：`ABC-123.CATPart` → `Some("ABC-123")`。
+///
+/// 和 [`document_stem`] 的区别：**只认真正的 CATIA 文件名**（`.CATPart` /
+/// `.CATProduct`）。读取侧的第二条路要用它 —— 个别 CATIA 版本上
+/// `ReferenceProduct.Parent` 取不到文档，只剩 `ReferenceProduct.Name`，
+/// 而那可能是「支架总成」这种名字；这时候必须返回 `None`，绝不能让名字混进编号列。
+pub fn document_stem_of(name: &str) -> Option<String> {
+    let file = name.trim().rsplit(['\\', '/']).next().unwrap_or("").trim();
+    let lower = file.to_lowercase();
+    if !(lower.ends_with(".catpart") || lower.ends_with(".catproduct")) {
+        return None;
+    }
+    let stem = document_stem(file);
+    if stem.trim().is_empty() {
+        None
+    } else {
+        Some(stem)
+    }
 }
 
 /// 文档名 → 零件号候选：`ABC-123.CATPart` → `ABC-123`。
