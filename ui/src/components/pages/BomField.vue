@@ -1,12 +1,15 @@
 <!--
-  「BOM 清单」块：读 CATIA 当前激活产品的件，按零件号合并数量。
+  「BOM 清单」块：读 CATIA 当前激活产品的件，给**结构树**和**汇总表**两种看法。
 
   口径（和用户确认过）：
-  * 两种读法：**含子零件**（默认，钻到最底层零件，子件数量按实例数累计）/
-    只看顶层（子装配算一行）；
-  * 按零件号合并、数量相加，**不记录路径**（出处不进表，也不存进值）；
-  * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上；
-  * 装配行在名称后标「装配」，合计零件数时不算它 —— 它的零件已经单独数过。
+  * 两种读法：**含子零件**（默认，钻到最底层零件）/ 只看顶层（子装配算一行）；
+  * 合并规则在后端：**同一父装配下、同一零件号的实例并成一条** ——
+    不同装配体下面的同样零件必须分开算，否则「支架总成 3 个螺栓」和
+    「门总成 4 个螺栓」会被合成一行，看不出谁装的；
+  * 数量给两个：**本层**（一个父件装几个，装子装配时按这个备料）/
+    **累计**（乘上祖先链，整台总成要几个）；
+  * 汇总表是树按零件号加出来的，不是另一份数据 —— 「结构里看到的」和
+    「汇总里加出来的」永远对得上。
 
   名称 = **CATIA 树里的名字**（实例名去掉末尾 `.N`，`支架.1` → `支架`）；
   能**解析成某一类标准件**的行换成标准件库里的名称，右边再多一个「产品」按钮（看那一类的图）。
@@ -16,6 +19,8 @@
 
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
   块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
+
+  两张表拆在 `BomTreeTable` / `BomSummaryTable`：本文件只管读、切换和头部。
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -23,20 +28,22 @@ import { Refresh } from '@element-plus/icons-vue'
 
 import { bomRead } from '../../api/bom'
 import { partInfos, type PartAssist } from '../../api/parts'
-import KbProductButton from './KbProductButton.vue'
 import {
+  allOpen,
   bomAssemblyPieces,
+  bomNodes,
   bomParts,
   bomTotals,
   bomValueFrom,
   bomValueOf,
-  displayName,
-  instanceTitle,
-  resolvedCode,
-  type BomPart
+  defaultOpen,
+  visibleTree,
+  type TreeRow
 } from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
+import BomSummaryTable from './BomSummaryTable.vue'
+import BomTreeTable from './BomTreeTable.vue'
 
 const props = defineProps<{
   modelValue: unknown
@@ -50,6 +57,8 @@ const emit = defineEmits<{
 
 const value = computed(() => bomValueOf(props.modelValue))
 const parts = computed(() => bomParts(value.value))
+const tree = computed(() => bomNodes(value.value))
+const hasTree = computed(() => tree.value.length > 0)
 const totals = computed(() => bomTotals(parts.value))
 /** 装配的件数：展开子件时「共 N 件」要把它扣掉，否则同一批零件数了两遍。 */
 const assemblyPieces = computed(() => bomAssemblyPieces(parts.value))
@@ -65,6 +74,39 @@ const extraAssemblies = computed(() =>
   value.value.含子零件 === false ? 0 : assemblyPieces.value
 )
 const busy = ref(false)
+
+// ---- 两种看法 ----
+
+/** 结构 / 汇总。老清单没有 `结构` 字段，只能看汇总。 */
+const view = ref<'tree' | 'summary'>('tree')
+const showTree = computed(() => view.value === 'tree' && hasTree.value)
+
+/** 折叠状态按位置路径记（节点没有稳定 id）。 */
+const treeOpen = ref<Record<string, boolean>>({})
+const treeRows = computed(() => visibleTree(tree.value, treeOpen.value))
+
+// 换一份清单（重读 / 切条目）就回到默认展开，别把上一个条目的折叠状态带过来
+watch(
+  () => value.value.结构,
+  () => {
+    treeOpen.value = defaultOpen(tree.value)
+  },
+  { immediate: true }
+)
+
+function toggleRow(row: TreeRow) {
+  if (!row.hasChildren) return
+  treeOpen.value = { ...treeOpen.value, [row.path]: !row.open }
+}
+
+/** 全部展开 / 只留顶层。大总成展开后很长，所以不默认展开。 */
+function expandAll() {
+  treeOpen.value = allOpen(tree.value)
+}
+
+function collapseAll() {
+  treeOpen.value = {}
+}
 
 /**
  * 读不读子零件。默认读 —— 用户要的就是「这个总成里到底有哪些零件」；
@@ -124,21 +166,6 @@ watch(
   () => void loadInfos(),
   { immediate: true }
 )
-
-/** 名称列：标准件用库里的名字，其余用 CATIA 实例名（去 `.N`）。 */
-function nameOf(part: BomPart): string {
-  return displayName(part, infos.value[part.零件号])
-}
-
-/**
- * 行上「产品」按钮要看的**品种编号**（空 = 不挂）。
- *
- * 判据是标准件解析：这个零件号能不能落到目录里的某一类（`Q32005` → `Q320`）。
- * 能——点开就是这一类标准件挂的图；不能——自研件，目录里没有，挂上也只会弹空。
- */
-function productCode(part: BomPart): string {
-  return resolvedCode(infos.value[part.零件号])
-}
 
 /** 已校对（跟着块值存；查看态也能勾，勾完记得保存）。 */
 const checked = computed(() => value.value.已校对 === true)
@@ -226,26 +253,21 @@ async function readNow() {
     <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉 -->
     <div v-for="note in value.警告 ?? []" :key="note" class="warn" :title="note">{{ note }}</div>
 
-    <div v-if="parts.length > 0" class="rows">
-      <div class="row">
-        <span class="head-cell no">序号</span>
-        <span class="head-cell code">零件号</span>
-        <span class="head-cell name">名称</span>
-        <span class="head-cell qty">数量</span>
-      </div>
-      <div v-for="(part, index) in parts" :key="`${part.零件号}-${index}`" class="row">
-        <span class="no">{{ index + 1 }}</span>
-        <span class="code mono" :title="part.零件号">{{ part.零件号 || '—' }}</span>
-        <!-- 名称 + 「产品」按钮同一格：按钮给**能解析成标准件**的行（点开是那一类标准件的图） -->
-        <span class="name-cell">
-          <span class="name" :title="nameOf(part)">{{ nameOf(part) || '—' }}</span>
-          <span v-if="part.装配" class="asm" title="子装配：下面还有零件，合计零件数时不算它">装配</span>
-          <KbProductButton v-if="productCode(part)" :code="productCode(part)" />
-        </span>
-        <!-- 实例名不进列，挂在数量上：追溯单个件时才需要 -->
-        <span class="qty mono" :title="instanceTitle(part)">{{ part.数量 }}</span>
-      </div>
+    <!-- 看法切换：结构看「装在哪」，汇总看「一共多少」 -->
+    <div v-if="parts.length > 0" class="view-bar">
+      <span v-if="hasTree" class="seg">
+        <button type="button" :class="{ on: view === 'tree' }" @click="view = 'tree'">结构</button>
+        <button type="button" :class="{ on: view === 'summary' }" @click="view = 'summary'">汇总</button>
+      </span>
+      <template v-if="showTree">
+        <button type="button" class="link" title="展开所有层（大的总成会很长）" @click="expandAll">全展开</button>
+        <button type="button" class="link" title="只留顶层" @click="collapseAll">全收起</button>
+      </template>
+      <span v-else-if="!hasTree" class="hint">这份清单是旧版本读的，没有结构；重读一次就有</span>
     </div>
+
+    <BomTreeTable v-if="showTree" :rows="treeRows" :infos="infos" @toggle="toggleRow" />
+    <BomSummaryTable v-else-if="parts.length > 0" :parts="parts" :infos="infos" />
   </div>
 </template>
 
@@ -257,7 +279,7 @@ async function readNow() {
   min-width: 0;
   /* 按内容自适应：四列都短的时候不必撑满整行（整栏 = 和窗口一样宽，空得很） */
   width: fit-content;
-  max-width: min(100%, 680px);
+  max-width: min(100%, 720px);
 }
 
 .head {
@@ -309,72 +331,55 @@ async function readNow() {
   min-width: 0;
 }
 
-/* 四列网格：序号窄、名称宽；数量靠右（跟图纸表格的习惯一致） */
-.rows {
+/* ---- 看法切换：结构 / 汇总 ---- */
+
+.view-bar {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.seg {
+  display: inline-flex;
   border: 1px solid var(--line);
   border-radius: 4px;
   overflow: hidden;
-  min-width: 0;
+  flex: none;
 }
 
-.row {
-  display: grid;
-  grid-template-columns: 40px minmax(90px, 1fr) minmax(120px, 1.6fr) 64px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  min-height: 24px;
-  font-size: 12px;
-  border-top: 1px solid var(--line);
-}
-
-/* 第一行是表头：不画上边框，用面板色和数据行区分 */
-.row:first-child {
-  border-top: 0;
-  background: var(--panel);
-}
-
-/* 隔行浅底：BOM 常有几十行，不隔行很容易串行 */
-.row:nth-child(even) {
-  background: var(--sheet-bg);
-}
-
-.head-cell {
-  font-size: 11px;
+.seg button {
+  border: 0;
+  background: transparent;
   color: var(--muted);
-}
-
-.no,
-.qty {
-  text-align: right;
-}
-
-.code,
-.name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* 名称格：文字省略 + 右边一张「产品」按钮（只给能解析成标准件的行） */
-.name-cell {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-
-.name-cell .name {
-  flex: 1;
-}
-
-.name-cell :deep(.el-button) {
-  padding: 0 4px;
-  height: 20px;
   font-size: 11px;
+  line-height: 1;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.seg button + button {
+  border-left: 1px solid var(--line);
+}
+
+.seg button.on {
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  color: var(--text);
+}
+
+.view-bar .link {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
+  flex: none;
+}
+
+.view-bar .link:hover {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 /* 已校对：勾选框小一号，挤在工具栏里不撑高 */
@@ -388,18 +393,6 @@ async function readNow() {
   font-size: 11px;
 }
 
-/* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
-.asm {
-  flex: none;
-  font-size: 9px;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 3px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--border) 45%, transparent);
-  white-space: nowrap;
-}
-
 .head :deep(.el-checkbox) {
   height: 20px;
   margin-right: 0;
@@ -408,10 +401,5 @@ async function readNow() {
 .head :deep(.el-checkbox__label) {
   font-size: 11px;
   padding-left: 4px;
-}
-
-.qty {
-  font-weight: 600;
-  color: var(--text);
 }
 </style>

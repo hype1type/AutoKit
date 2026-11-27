@@ -1,11 +1,18 @@
-//! BOM 清单：把 CATIA 产品树的实例按零件号合并成一张数量表。
+//! BOM 清单：把 CATIA 产品树收成「结构树」和「汇总表」两种看法。
 //!
-//! 规则只有一条值得记住：**按零件号合并，数量 = 该零件号出现的实例数之和**。
+//! 核心只有一条规则：**同一父装配下、同一零件号的实例合并成一行**。
 //! 产品结构里没有「数量」字段（重复件就是多个实例 `Q32005.1` / `Q32005.2`），
-//! 所以数量不能从别处读，只能数。
+//! 所以数量只能数。
 //!
-//! 两种读法共用这里：只读顶层（每条实例数量 1）和**展开子件**
-//! （子件数量 = 祖先实例数之积，由调用方算好放进 `Instance::quantity`）。
+//! 为什么必须按父装配分组（用户反馈过「不同装配体下面的零件数量要分开算」）：
+//! 以前是全树按零件号一把合并，「支架总成里有 3 个螺栓」和「门总成里有 4 个螺栓」
+//! 会变成一行「7 个螺栓」，看不出谁装的、也没法和图纸上的分总成对账。
+//! 现在树是主数据，汇总表是从树**推**出来的（`flatten`），两种看法天然一致。
+//!
+//! 数量两个字要给两个数：
+//! * `quantity` **本层用量** —— 一个父件下装几个（装 B 时按 3 个备料）；
+//! * `total` **累计用量** —— 整台总成实际要几个（A 装 2 个 B → 6 个）。
+//! 两个都对，用途不同，界面上两列都显示。
 //!
 //! 两条兜底，都是为了让「对不上」看得见而不是被悄悄吞掉：
 //!   * 零件号为空 → 退回实例名（去掉末尾的 `.2`）。空零件号如果也参与合并，
@@ -19,126 +26,251 @@
 //! 换成目录名（见 `ui/src/ui/bom.ts` 的 `displayName`）。判断真假名称只会误伤 ——
 //! `Part1` 也可能真是某个件在树里的名字。
 
-/// 产品树里的一个实例（一条 = 装配里出现一次）。
+/// 读取侧交过来的**原始**树节点：一条 = 产品树里一个实例，不做任何合并。
+///
+/// 为什么用树而不是扁平列表：合并要按父装配分组，路径信息在扁平列表里只能靠
+/// 一串字符串拼，重建时极易错位；直接给树，分组就是「同一个 children 集合」。
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Instance {
+pub struct RawNode {
     /// 实例名：CATIA 树里那一行，如 `Q32005.1`。名称也从它来（去掉末尾 `.N`）。
     pub instance: String,
-    /// 零件号（`Product.PartNumber`，读不到时退到被引用部件的编号 / 名称）。
+    /// 零件号（`Product.PartNumber`，读不到时退到被引用部件的编号 / 名称）。可为空。
     pub part_number: String,
-    /// 是不是装配（下面还有子件）。合计「零件件数」时不算它 ——
-    /// 它的零件已经单独计过数了，再算一遍总数会虚高。
+    /// 下面还有子件。**不展开时也要有这个标记**（只看 Products.Count，不递归）——
+    /// 界面靠它标「装配」，合计零件数时要跳过。
     pub assembly: bool,
+    pub children: Vec<RawNode>,
 }
 
-impl Instance {
-    /// 一个实例。`assembly` 只有展开子件时才需要区分（顶层全是子装配 / 零件混排）。
-    pub fn new(
-        instance: impl Into<String>,
-        part_number: impl Into<String>,
-        assembly: bool,
-    ) -> Self {
+impl RawNode {
+    /// 叶子零件（没有子件）。
+    pub fn part(instance: impl Into<String>, part_number: impl Into<String>) -> Self {
         Self {
             instance: instance.into(),
             part_number: part_number.into(),
-            assembly,
+            assembly: false,
+            children: Vec::new(),
+        }
+    }
+
+    /// 装配：`children` 是这一层装的东西。
+    pub fn assembly(instance: impl Into<String>, part_number: impl Into<String>, children: Vec<RawNode>) -> Self {
+        Self {
+            instance: instance.into(),
+            part_number: part_number.into(),
+            assembly: !children.is_empty(),
+            children,
         }
     }
 }
 
-/// 合并后的一行。
+/// 合并后的树节点（同一父下同零件号的实例已并成一条）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node {
+    /// 合并键：真实零件号；为空时退回实例名去 `.N`；两者都没有就是空串（各占一行）。
+    pub part_number: String,
+    /// 显示名 = 实例名去 `.N`。
+    pub name: String,
+    /// 本层用量：这个父件下面装了几个。
+    pub quantity: usize,
+    /// 累计用量：本层 × 祖先链上每一层的用量。
+    pub total: usize,
+    /// 是不是装配（下面还有子件）。
+    pub assembly: bool,
+    /// 这一行由哪些实例合来的（界面悬停显示，不单独占一列）。
+    pub instances: Vec<String>,
+    pub children: Vec<Node>,
+}
+
+/// 汇总表的一行（全树按零件号合并，`quantity` 是整台总成的累计用量）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub part_number: String,
     pub name: String,
     pub quantity: usize,
-    /// 这一行由哪些实例合来的（界面悬停显示，不单独占一列）。
     pub instances: Vec<String>,
     /// 这一行是不是装配（界面上标一下，合计不计入它）。
     pub assembly: bool,
 }
 
-/// 按零件号合并。返回（行，警告）。
+/// 原始树 → 合并树。返回（树，警告）。
 ///
 /// 行序 = **首次出现的顺序**，不重新排序：图纸上的 BOM 就是按装配顺序编的，
 /// 按字母序重排反而要重新对号。
-pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
-    let mut rows: Vec<Row> = Vec::new();
-    // 零件号（小写）→ rows 下标；只在「真零件号」上建索引，无名件各占一行
-    let mut index: Vec<(String, usize)> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-    let mut unnamed = 0usize;
+///
+/// 同零件号的多份实例引用的是**同一个部件**，所以子件只递归一次、用量靠乘法：
+/// B 在 A 下出现 20 次时，B 的子树只遍历一遍（以前是逐实例遍历，同一个子装配
+/// 要重新走 20 遍，深装配上慢得明显）。
+pub fn build(raw: &[RawNode]) -> (Vec<Node>, Vec<String>) {
+    let mut issues = Issues::default();
+    let tree = build_level(raw, 1, &mut issues);
+    if issues.nameless > 0 {
+        issues.notes.push(format!(
+            "有 {} 个实例既没有零件号、实例名也取不到，已各占一行，没有合并",
+            issues.nameless
+        ));
+    }
+    (tree, issues.notes)
+}
 
-    for item in instances {
-        let instance = item.instance.trim();
-        let raw_number = item.part_number.trim();
-        let key = if raw_number.is_empty() {
-            let fallback = instance_no_suffix(instance);
-            if fallback.is_empty() {
-                unnamed += 1;
-                // 空键不合并：每个无名件单独一行，宁可重复也不要把它们攒成一行
-                String::new()
-            } else {
-                fallback
-            }
+/// 合并树 → 汇总表。
+///
+/// 数量用 `total`（累计），所以汇总表和树回答的是同一个问题：「整台总成要几个」。
+/// 装配行也在表里（标 `assembly`），界面的合计会把它扣掉 —— 它的零件已经单独数过。
+pub fn flatten(tree: &[Node]) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut index: Vec<(String, usize)> = Vec::new();
+    flatten_into(tree, &mut rows, &mut index);
+    rows
+}
+
+fn flatten_into(nodes: &[Node], rows: &mut Vec<Row>, index: &mut Vec<(String, usize)>) {
+    for node in nodes {
+        let lower = node.part_number.to_lowercase();
+        let found = if node.part_number.is_empty() {
+            None
         } else {
-            raw_number.to_string()
+            index.iter().find(|(seen, _)| *seen == lower).map(|(_, at)| *at)
         };
+        match found {
+            Some(at) => {
+                let row = &mut rows[at];
+                row.quantity += node.total;
+                row.assembly = row.assembly || node.assembly;
+                for name in &node.instances {
+                    if !name.is_empty() {
+                        row.instances.push(name.clone());
+                    }
+                }
+            }
+            None => {
+                if !node.part_number.is_empty() {
+                    index.push((lower, rows.len()));
+                }
+                rows.push(Row {
+                    part_number: node.part_number.clone(),
+                    name: node.name.clone(),
+                    quantity: node.total,
+                    instances: node.instances.clone(),
+                    assembly: node.assembly,
+                });
+            }
+        }
+        flatten_into(&node.children, rows, index);
+    }
+}
+
+// ------------------------------------------------------------------ 合并一层
+
+/// 一层分组的中间结果。`children` 存**原始下标**而不是引用：
+/// 分组循环要可变借用 `issues`，同时借 `raw` 的切片在 Rust 里绕不过去。
+struct Group {
+    key: String,
+    name: String,
+    count: usize,
+    assembly: bool,
+    instances: Vec<String>,
+    /// 组内第一个带子件的节点（同零件号的实例引用同一个部件，取一份就够）。
+    children_at: Option<usize>,
+}
+
+#[derive(Default)]
+struct Issues {
+    /// 连实例名都没有的实例数
+    nameless: usize,
+    notes: Vec<String>,
+}
+
+fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec<Node> {
+    let mut groups: Vec<Group> = Vec::new();
+    let mut index: Vec<(String, usize)> = Vec::new();
+
+    for (at, item) in raw.iter().enumerate() {
+        let instance = item.instance.trim();
+        let key = merge_key(item.part_number.as_str(), instance);
+        if key.is_empty() {
+            issues.nameless += 1;
+            // 空键不合并：每个无名件单独一行，宁可重复也不要把它们攒成一行
+        }
         // 名称直接用实例名：树里那一行写什么就叫什么，不做真假判断
         let name = instance_no_suffix(instance);
+        let instance = instance.to_string();
 
         let found = if key.is_empty() {
             None
         } else {
             let lower = key.to_lowercase();
-            index
-                .iter()
-                .find(|(seen, _)| *seen == lower)
-                .map(|(_, at)| *at)
+            index.iter().find(|(seen, _)| *seen == lower).map(|(_, at)| *at)
         };
 
-        if let Some(at) = found {
-            let row = &mut rows[at];
-            row.quantity += 1;
-            row.assembly = row.assembly || item.assembly;
+        if let Some(pos) = found {
+            let group = &mut groups[pos];
+            group.count += 1;
+            group.assembly = group.assembly || item.assembly;
             if !instance.is_empty() {
-                row.instances.push(instance.to_string());
+                group.instances.push(instance);
             }
-            if row.name.is_empty() && !name.is_empty() {
-                row.name = name.clone();
-            } else if !row.name.is_empty() && !name.is_empty() && row.name != name {
+            if group.name.is_empty() && !name.is_empty() {
+                group.name = name;
+            } else if !group.name.is_empty() && !name.is_empty() && group.name != name {
                 let note = format!(
                     "零件号 {} 出现了两种名称：「{}」/「{}」（按前者显示）",
-                    row.part_number, row.name, name
+                    group.key, group.name, name
                 );
-                if !warnings.contains(&note) {
-                    warnings.push(note);
+                if !issues.notes.contains(&note) {
+                    issues.notes.push(note);
                 }
+            }
+            if group.children_at.is_none() && !item.children.is_empty() {
+                group.children_at = Some(at);
             }
         } else {
             if !key.is_empty() {
-                index.push((key.to_lowercase(), rows.len()));
+                index.push((key.to_lowercase(), groups.len()));
             }
-            rows.push(Row {
-                part_number: key,
+            groups.push(Group {
+                key,
                 name,
-                quantity: 1,
-                instances: if instance.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![instance.to_string()]
-                },
+                count: 1,
                 assembly: item.assembly,
+                instances: if instance.is_empty() { Vec::new() } else { vec![instance] },
+                children_at: if item.children.is_empty() { None } else { Some(at) },
             });
         }
     }
 
-    if unnamed > 0 {
-        warnings.push(format!(
-            "有 {unnamed} 个实例既没有零件号、实例名也取不到，已各占一行，没有合并"
-        ));
+    groups
+        .into_iter()
+        .map(|group| {
+            let total = parent_total.saturating_mul(group.count);
+            let children = match group.children_at {
+                Some(at) => build_level(&raw[at].children, total, issues),
+                None => Vec::new(),
+            };
+            Node {
+                part_number: group.key,
+                name: group.name,
+                quantity: group.count,
+                total,
+                assembly: group.assembly,
+                instances: group.instances,
+                children,
+            }
+        })
+        .collect()
+}
+
+/// 合并键：真实零件号优先，为空时退回实例名去掉 `.N`；两者都没有就是空串。
+///
+/// **读取侧也要用它**：同一个子装配在一个父下出现 20 次时，只递归展开第一个
+/// （其余直接复制数量），靠这个键去重。两边算法必须一致 —— 不一致会出现
+/// 「第一个实例没展开、后面的被当成已展开跳过」，那个子装配就整个空了。
+pub fn merge_key(part_number: &str, instance: &str) -> String {
+    let number = part_number.trim();
+    if !number.is_empty() {
+        return number.to_string();
     }
-    (rows, warnings)
+    instance_no_suffix(instance)
 }
 
 /// `Q32005.2` → `Q32005`。只吃末尾的「点 + 数字」，别把编号里的点当分隔。

@@ -1,0 +1,127 @@
+<!--
+  BOM 汇总表：全展平、按零件号合并的一张平表。
+
+  和结构树是两种看法（结构看「装在哪」，汇总看「一共多少」），骨架完全不同，
+  所以拆成两个组件 —— 混在一个文件里改哪边都要先看另一边。
+-->
+<script setup lang="ts">
+import type { PartAssist } from '../../api/parts'
+import { instanceTitle, rowCode, rowName, type BomPart } from '../../ui/bom'
+import KbProductButton from './KbProductButton.vue'
+
+const props = defineProps<{
+  parts: BomPart[]
+  /** 零件号 → 目录信息（换标准件库名、决定挂不挂「产品」按钮） */
+  infos: Record<string, PartAssist>
+}>()
+</script>
+
+<template>
+  <div class="rows">
+    <div class="row">
+      <span class="head-cell no">序号</span>
+      <span class="head-cell code">零件号</span>
+      <span class="head-cell name">名称</span>
+      <span class="head-cell qty">数量</span>
+    </div>
+    <div v-for="(part, index) in props.parts" :key="`${part.零件号}-${index}`" class="row">
+      <span class="no">{{ index + 1 }}</span>
+      <span class="code mono" :title="part.零件号">{{ part.零件号 || '—' }}</span>
+      <!-- 名称 + 「产品」按钮同一格：按钮给**能解析成标准件**的行（点开是那一类标准件的图） -->
+      <span class="name-cell">
+        <span class="name" :title="rowName(part, props.infos)">{{ rowName(part, props.infos) || '—' }}</span>
+        <span v-if="part.装配" class="asm" title="子装配：下面还有零件，合计零件数时不算它">装配</span>
+        <KbProductButton v-if="rowCode(part, props.infos)" :code="rowCode(part, props.infos)" />
+      </span>
+      <!-- 实例名不进列，挂在数量上：追溯单个件时才需要 -->
+      <span class="qty mono" :title="instanceTitle(part)">{{ part.数量 }}</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* 四列网格：序号窄、名称宽；数量靠右（跟图纸表格的习惯一致） */
+.rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 40px minmax(90px, 1fr) minmax(120px, 1.6fr) 64px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  min-height: 24px;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* 第一行是表头：不画上边框，用面板色和数据行区分 */
+.row:first-child {
+  border-top: 0;
+  background: var(--panel);
+}
+
+/* 隔行浅底：BOM 常有几十行，不隔行很容易串行 */
+.row:nth-child(even) {
+  background: var(--sheet-bg);
+}
+
+.head-cell {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.no,
+.qty {
+  text-align: right;
+}
+
+.code,
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 名称格：文字省略 + 右边一张「产品」按钮（只给能解析成标准件的行） */
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name-cell .name {
+  flex: 1;
+}
+
+.name-cell :deep(.el-button) {
+  padding: 0 4px;
+  height: 20px;
+  font-size: 11px;
+}
+
+/* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
+.asm {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  white-space: nowrap;
+}
+
+.qty {
+  font-weight: 600;
+  color: var(--text);
+}
+</style>

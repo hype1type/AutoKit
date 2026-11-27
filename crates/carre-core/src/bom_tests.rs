@@ -1,23 +1,27 @@
 use super::*;
 
-fn inst(instance: &str, part_number: &str) -> Instance {
-    Instance::new(instance, part_number, false)
+fn part(instance: &str, part_number: &str) -> RawNode {
+    RawNode::part(instance, part_number)
 }
 
-/// 装配（下面还有子件）：合计零件数时不算它。
-fn asm(instance: &str, part_number: &str) -> Instance {
-    Instance::new(instance, part_number, true)
+fn asm(instance: &str, part_number: &str, children: Vec<RawNode>) -> RawNode {
+    RawNode::assembly(instance, part_number, children)
+}
+
+/// 单层树（只看顶层）：原来的合并规则一条都不该变。
+fn one_level(list: Vec<RawNode>) -> (Vec<Row>, Vec<String>) {
+    let (tree, warnings) = build(&list);
+    (flatten(&tree), warnings)
 }
 
 /// 同一个零件号出现两次 → 一行、数量 2、实例名都留着。
 #[test]
 fn merges_by_part_number_and_counts() {
-    let list = vec![
-        inst("Q32005.1", "Q32005"),
-        inst("Q32010.1", "Q32010"),
-        inst("Q32005.2", "Q32005"),
-    ];
-    let (rows, warnings) = merge(&list);
+    let (rows, warnings) = one_level(vec![
+        part("Q32005.1", "Q32005"),
+        part("Q32010.1", "Q32010"),
+        part("Q32005.2", "Q32005"),
+    ]);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].part_number, "Q32005");
     assert_eq!(rows[0].quantity, 2);
@@ -29,8 +33,7 @@ fn merges_by_part_number_and_counts() {
 /// 行序按首次出现，不按零件号重排（图纸 BOM 就是装配顺序）。
 #[test]
 fn keeps_first_seen_order() {
-    let list = vec![inst("b.1", "Q9"), inst("a.1", "Q1"), inst("b.2", "Q9")];
-    let (rows, _) = merge(&list);
+    let (rows, _) = one_level(vec![part("b.1", "Q9"), part("a.1", "Q1"), part("b.2", "Q9")]);
     assert_eq!(
         rows.iter().map(|row| row.part_number.as_str()).collect::<Vec<_>>(),
         vec!["Q9", "Q1"]
@@ -40,8 +43,11 @@ fn keeps_first_seen_order() {
 /// 零件号为空：退回实例名去掉 `.N`，不能把一堆无名件并成一行。
 #[test]
 fn empty_part_number_falls_back_to_instance_name() {
-    let list = vec![inst("支架.1", ""), inst("支架.2", ""), inst("垫片.1", "")];
-    let (rows, warnings) = merge(&list);
+    let (rows, warnings) = one_level(vec![
+        part("支架.1", ""),
+        part("支架.2", ""),
+        part("垫片.1", ""),
+    ]);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].part_number, "支架");
     assert_eq!(rows[0].quantity, 2);
@@ -52,8 +58,7 @@ fn empty_part_number_falls_back_to_instance_name() {
 /// 连实例名都没有：各占一行，并记一条警告（宁可重复，也不要悄悄合成一行）。
 #[test]
 fn nameless_instances_are_not_merged() {
-    let list = vec![inst("", ""), inst("", "")];
-    let (rows, warnings) = merge(&list);
+    let (rows, warnings) = one_level(vec![part("", ""), part("", "")]);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].quantity, 1);
     assert_eq!(rows[1].quantity, 1);
@@ -64,12 +69,11 @@ fn nameless_instances_are_not_merged() {
 /// 同零件号出现两个不同实例名（去序号后不同）：按先出现的显示，另给警告。
 #[test]
 fn conflicting_names_are_reported_once() {
-    let list = vec![
-        inst("螺栓.1", "Q1"),
-        inst("垫圈.1", "Q1"),
-        inst("螺母.1", "Q1"),
-    ];
-    let (rows, warnings) = merge(&list);
+    let (rows, warnings) = one_level(vec![
+        part("螺栓.1", "Q1"),
+        part("垫圈.1", "Q1"),
+        part("螺母.1", "Q1"),
+    ]);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "螺栓");
     assert_eq!(rows[0].quantity, 3);
@@ -79,8 +83,7 @@ fn conflicting_names_are_reported_once() {
 /// 先出现的实例名取不到时，用后面那个补上（不是一直空着）。
 #[test]
 fn fills_a_late_name() {
-    let list = vec![inst("", "Q1"), inst("Q1.1", "Q1")];
-    let (rows, warnings) = merge(&list);
+    let (rows, warnings) = one_level(vec![part("", "Q1"), part("Q1.1", "Q1")]);
     assert_eq!(rows[0].name, "Q1");
     assert!(warnings.is_empty(), "{warnings:?}");
 }
@@ -88,8 +91,7 @@ fn fills_a_late_name() {
 /// 大小写当成同一个零件号（CATIA 里 `q32005` / `Q32005` 是手误，但确实会出现）。
 #[test]
 fn part_numbers_ignore_case() {
-    let list = vec![inst("a.1", "q32005"), inst("a.2", "Q32005")];
-    let (rows, _) = merge(&list);
+    let (rows, _) = one_level(vec![part("a.1", "q32005"), part("a.2", "Q32005")]);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].quantity, 2);
     // 显示用第一次见到的写法
@@ -107,7 +109,7 @@ fn strips_only_the_trailing_index() {
 /// 空清单不是错：返回空行，不报警告。
 #[test]
 fn empty_input_is_empty_output() {
-    let (rows, warnings) = merge(&[]);
+    let (rows, warnings) = one_level(Vec::new());
     assert!(rows.is_empty());
     assert!(warnings.is_empty());
 }
@@ -115,8 +117,7 @@ fn empty_input_is_empty_output() {
 /// 名称就是 **CATIA 树里的实例名**去掉末尾 `.N`（用户要的就是树里那一行）。
 #[test]
 fn name_comes_from_the_instance_name() {
-    let list = vec![inst("支架.1", "Q90001"), inst("支架.2", "Q90001")];
-    let (rows, _) = merge(&list);
+    let (rows, _) = one_level(vec![part("支架.1", "Q90001"), part("支架.2", "Q90001")]);
     assert_eq!(rows[0].name, "支架");
     assert_eq!(rows[0].quantity, 2);
 }
@@ -124,8 +125,7 @@ fn name_comes_from_the_instance_name() {
 /// 不做「真假名称」判断：`Part1.1` 也照原样当名称（它可能真是树里的名字）。
 #[test]
 fn no_name_filtering_at_all() {
-    let list = vec![inst("Part1.1", "Q1"), inst("Q32005.1", "Q32005")];
-    let (rows, _) = merge(&list);
+    let (rows, _) = one_level(vec![part("Part1.1", "Q1"), part("Q32005.1", "Q32005")]);
     assert_eq!(rows[0].name, "Part1");
     assert_eq!(rows[1].name, "Q32005");
 }
@@ -133,9 +133,11 @@ fn no_name_filtering_at_all() {
 /// 装配标记会带到合并结果上：同一行既有装配又当零件出现时，仍算装配。
 #[test]
 fn assembly_flag_is_carried_to_the_row() {
-    let list = vec![asm("支架总成.1", "Q100"), asm("支架总成.2", "Q100")];
-    let (rows, _) = merge(&list);
-    assert_eq!(rows.len(), 1);
+    let (rows, _) = one_level(vec![
+        asm("支架总成.1", "Q100", vec![part("螺栓.1", "Q200")]),
+        asm("支架总成.2", "Q100", vec![part("螺栓.1", "Q200")]),
+    ]);
+    assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].quantity, 2);
     assert!(rows[0].assembly);
 }
@@ -143,23 +145,120 @@ fn assembly_flag_is_carried_to_the_row() {
 /// 零件行不能被装配标记污染：只有装配自己那几行是 assembly。
 #[test]
 fn plain_parts_are_not_assemblies() {
-    let list = vec![asm("总成.1", "Q100"), inst("螺栓.1", "Q200")];
-    let (rows, _) = merge(&list);
+    let (rows, _) = one_level(vec![
+        asm("总成.1", "Q100", vec![part("螺栓.1", "Q200")]),
+        part("垫片.1", "Q300"),
+    ]);
     assert!(rows[0].assembly);
-    assert!(!rows[1].assembly);
+    assert!(!rows[2].assembly);
 }
 
-/// 展开子件后数量就是实例数之和：父件出现 2 次、每次 3 个螺栓 → 6 个。
-/// （逐实例遍历自然成立，这里用「6 条实例」模拟展开结果，钉住数字不会被改动。）
+// ------------------------------------------------------------------ 树结构
+
+/// 同父下的同名实例并成一条，本层数量 = 出现次数。
 #[test]
-fn expanded_children_are_summed() {
-    let mut list = vec![asm("支架.1", "Q100"), asm("支架.2", "Q100")];
-    for _ in 0..6 {
-        list.push(inst("螺栓.1", "Q200"));
-    }
-    let (rows, _) = merge(&list);
-    assert_eq!(rows[0].part_number, "Q100");
-    assert_eq!(rows[0].quantity, 2);
-    assert_eq!(rows[1].part_number, "Q200");
-    assert_eq!(rows[1].quantity, 6);
+fn siblings_under_the_same_parent_are_merged() {
+    let (tree, _) = build(&[
+        asm("总成.1", "A", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
+    ]);
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].quantity, 1);
+    let kids = &tree[0].children;
+    assert_eq!(kids.len(), 1);
+    assert_eq!(kids[0].part_number, "Q1");
+    assert_eq!(kids[0].quantity, 2);
+    assert_eq!(kids[0].instances, vec!["螺栓.1", "螺栓.2"]);
+}
+
+/// **不同装配体下面的零件分开算**（用户反馈的原话）：
+/// 同样的螺栓装在两个不同的子装配里，必须两行，各算各的。
+#[test]
+fn same_part_under_different_assemblies_stays_apart() {
+    let (tree, _) = build(&[
+        asm("支架总成.1", "A1", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
+        asm("门总成.1", "A2", vec![part("螺栓.1", "Q1")]),
+    ]);
+    assert_eq!(tree.len(), 2);
+    assert_eq!(tree[0].children[0].quantity, 2);
+    assert_eq!(tree[1].children[0].quantity, 1);
+
+    // 汇总表才把它们并成一行（整台总成的总用量）
+    let rows = flatten(&tree);
+    let bolt = rows.iter().find(|row| row.part_number == "Q1").unwrap();
+    assert_eq!(bolt.quantity, 3);
+}
+
+/// 本层用量和累计用量是两个数：A 装 2 个 B，B 里有 3 个螺栓 → 本层 3、累计 6。
+#[test]
+fn layer_quantity_and_total_are_both_reported() {
+    let (tree, _) = build(&[asm(
+        "支架总成.1",
+        "A",
+        vec![
+            asm("分总成.1", "B", vec![
+                part("螺栓.1", "Q1"),
+                part("螺栓.2", "Q1"),
+                part("螺栓.3", "Q1"),
+            ]),
+            asm("分总成.2", "B", vec![
+                part("螺栓.1", "Q1"),
+                part("螺栓.2", "Q1"),
+                part("螺栓.3", "Q1"),
+            ]),
+        ],
+    )]);
+    let b = &tree[0].children[0];
+    assert_eq!(b.part_number, "B");
+    assert_eq!(b.quantity, 2, "A 里装了 2 个 B");
+    assert_eq!(b.total, 2);
+
+    let bolt = &b.children[0];
+    assert_eq!(bolt.part_number, "Q1");
+    assert_eq!(bolt.quantity, 3, "一个 B 里 3 个螺栓");
+    assert_eq!(bolt.total, 6, "整台 A 要 6 个");
+}
+
+/// 三层再乘：A 装 2 个 B，B 装 4 个 C，C 里 5 个螺钉 → 螺钉累计 40。
+#[test]
+fn totals_multiply_through_the_whole_chain() {
+    let c = |n: usize| asm(&format!("分总成.{n}"), "C", vec![part(&format!("螺钉.{n}"), "Q9")]);
+    let b = |n: usize| {
+        asm(
+            &format!("组件.{n}"),
+            "B",
+            vec![c(1), c(2), c(3), c(4)],
+        )
+    };
+    let (tree, _) = build(&[asm("总成.1", "A", vec![b(1), b(2)])]);
+    let screw = &tree[0].children[0].children[0].children[0];
+    assert_eq!(screw.part_number, "Q9");
+    assert_eq!(screw.quantity, 1, "一个 C 里 1 个螺钉");
+    assert_eq!(screw.total, 8, "2 个 B × 4 个 C × 1 = 8");
+}
+
+/// 汇总表不重复计数：装配行和它的零件都在表里，但数量各算各的。
+#[test]
+fn flatten_keeps_assemblies_and_parts_apart() {
+    let (tree, _) = build(&[asm(
+        "总成.1",
+        "A",
+        vec![asm("分总成.1", "B", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")])],
+    )]);
+    let rows = flatten(&tree);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].part_number, "B");
+    assert_eq!(rows[1].quantity, 1);
+    assert!(rows[1].assembly);
+    assert_eq!(rows[2].part_number, "Q1");
+    assert_eq!(rows[2].quantity, 2);
+    assert!(!rows[2].assembly);
+}
+
+/// 空子件不算装配（防止 `Product.Products` 存在但 Count = 0 被误标）。
+#[test]
+fn empty_children_is_not_an_assembly() {
+    let node = RawNode::assembly("零件.1", "Q1", Vec::new());
+    assert!(!node.assembly);
+    let (tree, _) = build(&[node]);
+    assert!(!tree[0].assembly);
 }

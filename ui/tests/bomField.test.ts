@@ -27,6 +27,7 @@ vi.mock('../src/ui/feedback', () => ({ toastError: mocks.toastError, toastOk: mo
 const { default: BomField } = await import('../src/components/pages/BomField.vue')
 const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedCode } =
   await import('../src/ui/bom')
+const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/bom')
 
 const value = {
   读取时间: '2026-11-26 19:00:00',
@@ -243,6 +244,139 @@ describe('BomField', () => {
   })
 })
 
+describe('结构树', () => {
+  /**
+   * A 装 2 个 B，B 里 3 个螺栓 —— 也就是用户要的口径：
+   * **本层**（一个 B 装 3 个）/ **累计**（整台 A 要 6 个），两个数都在。
+   */
+  const treeValue = {
+    产品: '总成.CATProduct',
+    含子零件: true,
+    零件: [
+      { 零件号: 'A', 名称: '支架总成', 数量: 1, 实例名: ['支架总成.1'], 装配: true },
+      { 零件号: 'B', 名称: '分总成', 数量: 2, 实例名: ['分总成.1', '分总成.2'], 装配: true },
+      { 零件号: 'Q1', 名称: '螺栓', 数量: 6, 实例名: [] }
+    ],
+    结构: [
+      {
+        零件号: 'A',
+        名称: '支架总成',
+        本层: 1,
+        累计: 1,
+        实例名: ['支架总成.1'],
+        装配: true,
+        子件: [
+          {
+            零件号: 'B',
+            名称: '分总成',
+            本层: 2,
+            累计: 2,
+            实例名: ['分总成.1', '分总成.2'],
+            装配: true,
+            子件: [{ 零件号: 'Q1', 名称: '螺栓', 本层: 3, 累计: 6, 实例名: [] }]
+          }
+        ]
+      }
+    ]
+  }
+
+  it('默认只展开根层：看到直接子件，再深要自己点开', async () => {
+    mountIt({ modelValue: treeValue })
+    await flushPromises()
+    const rows = wrapper!.findAll('.tree .trow')
+    // 表头 + A + B（B 的螺栓还没展开）
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('本层')
+    expect(rows[0].text()).toContain('累计')
+    expect(rows[1].text()).toContain('支架总成')
+    expect(rows[2].text()).toContain('分总成')
+    expect(rows[2].text()).not.toContain('螺栓')
+  })
+
+  it('本层和累计分两列：B 是 2/2，点开后的螺栓是 3/6', async () => {
+    mountIt({ modelValue: treeValue })
+    await flushPromises()
+    const b = wrapper!.findAll('.tree .trow')[2]
+    expect(b.findAll('.qty').map((cell) => cell.text())).toEqual(['2', '2'])
+
+    // 点 B 的 caret 展开
+    await b.find('.caret').trigger('click')
+    const bolt = wrapper!.findAll('.tree .trow')[3]
+    expect(bolt.text()).toContain('Q1')
+    expect(bolt.findAll('.qty').map((cell) => cell.text())).toEqual(['3', '6'])
+  })
+
+  it('缩进按层数加深（层级要看得出来）', async () => {
+    mountIt({ modelValue: treeValue })
+    await flushPromises()
+    const rows = wrapper!.findAll('.tree .trow')
+    expect(rows[1].find('.pcode').attributes('style')).toContain('padding-left: 6px')
+    await rows[2].find('.caret').trigger('click')
+    const bolt = wrapper!.findAll('.tree .trow')[3]
+    expect(bolt.find('.pcode').attributes('style')).toContain('padding-left: 30px')
+  })
+
+  it('「全收起」只留顶层，「全展开」把零件都铺出来', async () => {
+    mountIt({ modelValue: treeValue })
+    await flushPromises()
+    const links = wrapper!.findAll('.view-bar .link')
+    await links[1].trigger('click') // 全收起
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(2) // 表头 + A
+
+    await links[0].trigger('click') // 全展开
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4) // 表头 + A + B + 螺栓
+  })
+
+  it('切到汇总就回到平表（按零件号合并）', async () => {
+    mountIt({ modelValue: treeValue })
+    await flushPromises()
+    expect(wrapper!.findAll('.rows')).toHaveLength(0)
+
+    await wrapper!.findAll('.seg button')[1].trigger('click')
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.findAll('.rows .row')).toHaveLength(4) // 表头 + 3 行
+  })
+
+  it('老清单没有结构：不给切换，提示重读一次', async () => {
+    mountIt()
+    await flushPromises()
+    expect(wrapper!.find('.seg').exists()).toBe(false)
+    expect(wrapper!.text()).toContain('重读一次')
+    expect(wrapper!.findAll('.rows .row')).toHaveLength(3)
+  })
+
+  it('读回来的树写进块值（中文键，下次打开还看得到结构）', async () => {
+    mocks.bomRead.mockResolvedValueOnce({
+      product: '总成.CATProduct',
+      tree: [
+        {
+          partNumber: 'A',
+          name: '支架总成',
+          quantity: 1,
+          total: 1,
+          assembly: true,
+          instances: ['支架总成.1'],
+          children: [
+            { partNumber: 'Q1', name: '螺栓', quantity: 3, total: 3, assembly: false, instances: [], children: [] }
+          ]
+        }
+      ],
+      rows: [{ partNumber: 'Q1', name: '螺栓', quantity: 3, instances: [], assembly: false }],
+      warnings: []
+    })
+    mountIt({ modelValue: null })
+    await wrapper!.find('.head button').trigger('click')
+    await flushPromises()
+
+    const written = lastValue()
+    expect(written['结构']).toHaveLength(1)
+    expect(written['结构'][0]['本层']).toBe(1)
+    expect(written['结构'][0]['累计']).toBe(1)
+    expect(written['结构'][0]['子件'][0]['本层']).toBe(3)
+    expect(written['结构'][0]['子件'][0]['累计']).toBe(3)
+  })
+})
+
 describe('bom 纯逻辑', () => {
   it('数量坏掉时按 0 算，不铺 NaN', () => {
     const parts = bomParts({
@@ -269,7 +403,7 @@ describe('bom 纯逻辑', () => {
   })
 
   it('没有警告就不写 警告 字段（值要能直接读）', () => {
-    const written = bomValueFrom({ product: 'P', rows: [], warnings: [] })
+    const written = bomValueFrom({ product: 'P', rows: [], warnings: [], tree: [] })
     expect(written).not.toHaveProperty('警告')
   })
 
@@ -284,5 +418,45 @@ describe('bom 纯逻辑', () => {
     expect(resolvedCode({ found: true, code: 'Q320' })).toBe('Q320')
     expect(resolvedCode({ found: false, code: 'Q90001' })).toBe('')
     expect(resolvedCode(undefined)).toBe('')
+  })
+
+  it('结构树会递归清洗：坏掉的子件不会在渲染里炸', () => {
+    // 手工改坏的块值（TS 类型挡不住，这里显式绕过）
+    const nodes = bomNodes({
+      结构: [
+        {
+          零件号: ' A ',
+          名称: '',
+          本层: '2',
+          累计: -1,
+          实例名: ['x'],
+          子件: [{ 零件号: 'Q1', 本层: undefined, 累计: undefined, 子件: '坏' }]
+        }
+      ] as never
+    })
+    expect(nodes[0].零件号).toBe('A')
+    expect(nodes[0].本层).toBe(2)
+    expect(nodes[0].累计).toBe(0)
+    expect(nodes[0].实例名).toEqual(['x'])
+    expect(nodes[0].子件).toHaveLength(1)
+    expect(nodes[0].子件![0].本层).toBe(0)
+    expect(nodes[0].子件![0].子件).toEqual([])
+  })
+
+  it('树按折叠状态摊平：收起的分支真的不在列表里', () => {
+    const nodes = bomNodes({
+      结构: [
+        { 零件号: 'A', 本层: 1, 累计: 1, 子件: [{ 零件号: 'B', 本层: 1, 累计: 1 }] },
+        { 零件号: 'C', 本层: 1, 累计: 1 }
+      ] as never
+    })
+    // 默认：根层的 A 展开（有子件），C 是叶子
+    expect(defaultOpen(nodes)).toEqual({ '0': true })
+    expect(visibleTree(nodes, {}).map((row) => row.node.零件号)).toEqual(['A', 'C'])
+    expect(visibleTree(nodes, { '0': true }).map((row) => row.node.零件号)).toEqual(['A', 'B', 'C'])
+    expect(allOpen(nodes)).toEqual({ '0': true })
+    // 路径是位置链，节点没有稳定 id
+    expect(visibleTree(nodes, { '0': true })[1].path).toBe('0/0')
+    expect(visibleTree(nodes, { '0': true })[1].depth).toBe(1)
   })
 })

@@ -3,10 +3,28 @@
  *
  * 为什么单独一个文件：`BomField.vue` 只该管画和点，而「数量是不是数字」「产品名
  * 该不该显示」这类判断在组件里算错不会报错，只表现为「看着差一点」。放这儿能单测。
+ *
+ * 值里同时存两份：`结构`（按父装配分组的树）和 `零件`（全展平的汇总）。
+ * 汇总不是另一份数据，是树的累计用量按零件号加出来的 —— 两个数字必须对得上，
+ * 所以 `bomValueFrom` 从同一次读取里同时生成，别单独拼。
  */
-import type { BomRead, BomRow } from '../api/bom'
+import type { BomNode, BomRead, BomRow } from '../api/bom'
 
-/** 合并后的一行（存进条目里的形状，中文键，人改文件也读得懂）。 */
+/** 结构树的一个节点（存进条目里的形状，中文键，人改文件也读得懂）。 */
+export interface BomNodeItem {
+  零件号: string
+  名称: string
+  /** 本层用量：一个父件下装几个（装子装配时按这个备料）。 */
+  本层: number
+  /** 累计用量：乘上祖先链上每一层的用量（整台总成实际要几个）。 */
+  累计: number
+  实例名: string[]
+  /** 装配（下面还有子件）。合计零件数时要跳过它。 */
+  装配?: boolean
+  子件?: BomNodeItem[]
+}
+
+/** 汇总表的一行（全树按零件号合并）。 */
 export interface BomPart {
   零件号: string
   名称: string
@@ -20,7 +38,10 @@ export interface BomPart {
 export interface BomValue {
   读取时间?: string
   产品?: string
+  /** 汇总：全展平、按零件号合并（看总量）。 */
   零件?: BomPart[]
+  /** 结构：按父装配分组的树（看「这个零件装在哪」）。老数据没有这个字段。 */
+  结构?: BomNodeItem[]
   /** 读取 / 合并时发现的问题，界面上单独一行提示。 */
   警告?: string[]
   /** 人工校对标记（和知识工程块一样跟着数据存，换机器 / 重开都在）。 */
@@ -35,20 +56,116 @@ export function bomValueOf(raw: unknown): BomValue {
   return raw as BomValue
 }
 
-/** 零件行；数量非数字按 0 算（宁可显示 0，也不要 NaN 铺满整列）。 */
+/** 数量：非数字按 0 算（宁可显示 0，也不要 NaN 铺满整列）。 */
+function count(value: unknown): number {
+  return Number.isFinite(Number(value)) ? Math.max(0, Math.trunc(Number(value))) : 0
+}
+
+function texts(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((name) => String(name ?? '')) : []
+}
+
+/** 零件行。 */
 export function bomParts(value: BomValue): BomPart[] {
   const list = value.零件
   if (!Array.isArray(list)) return []
   return list.map((part) => ({
     零件号: String(part?.零件号 ?? '').trim(),
     名称: String(part?.名称 ?? '').trim(),
-    数量: Number.isFinite(Number(part?.数量)) ? Math.max(0, Math.trunc(Number(part?.数量))) : 0,
-    实例名: Array.isArray(part?.实例名) ? part!.实例名.map((name) => String(name ?? '')) : [],
+    数量: count(part?.数量),
+    实例名: texts(part?.实例名),
     装配: part?.装配 === true
   }))
 }
 
-/** 合计：品种数 + 总件数。 */
+/**
+ * 结构树。老数据没有 `结构` 字段 —— 返回空数组，界面退回汇总表（不假装有树）。
+ *
+ * 递归清洗而不是直接 `as`：树是嵌套的，手工改坏一个 `子件` 就会在渲染里炸，
+ * 而炸的位置在深处，报错信息一点用都没有。
+ */
+export function bomNodes(value: BomValue): BomNodeItem[] {
+  return normalizeNodes(value.结构)
+}
+
+function normalizeNodes(list: unknown): BomNodeItem[] {
+  if (!Array.isArray(list)) return []
+  return list.map((node) => ({
+    零件号: String(node?.零件号 ?? '').trim(),
+    名称: String(node?.名称 ?? '').trim(),
+    本层: count(node?.本层),
+    累计: count(node?.累计),
+    实例名: texts(node?.实例名),
+    装配: node?.装配 === true,
+    子件: normalizeNodes(node?.子件)
+  }))
+}
+
+/** 有没有结构树（没有就只能看汇总；老清单要重读一次才有）。 */
+export function bomHasTree(value: BomValue): boolean {
+  return bomNodes(value).length > 0
+}
+
+/** 树的一行（已按展开状态摊平，界面直接 v-for）。 */
+export interface TreeRow {
+  node: BomNodeItem
+  depth: number
+  /** 位置路径（`0/2/1`）：节点没有稳定 id，折叠状态只能按位置记。 */
+  path: string
+  hasChildren: boolean
+  open: boolean
+}
+
+/** 按折叠状态把树摊平成行（收起的节点，子件真的不在列表里）。 */
+export function visibleTree(nodes: readonly BomNodeItem[], open: Record<string, boolean>): TreeRow[] {
+  const rows: TreeRow[] = []
+  walk(nodes, 0, '')
+  return rows
+
+  function walk(list: readonly BomNodeItem[], depth: number, parent: string) {
+    list.forEach((node, index) => {
+      const path = parent ? `${parent}/${index}` : String(index)
+      const children = node.子件 ?? []
+      const hasChildren = children.length > 0
+      const isOpen = hasChildren && open[path] === true
+      rows.push({ node, depth, path, hasChildren, open: isOpen })
+      if (isOpen) walk(children, depth + 1, path)
+    })
+  }
+}
+
+/**
+ * 默认展开：只展开**根层有子件的节点**（一眼看到第 2 层）。
+ *
+ * 全展开的话，一个几百件的总成一次就铺出上千行 —— 默认收着，让人先看清顶层结构，
+ * 再一层层点下去。
+ */
+export function defaultOpen(nodes: readonly BomNodeItem[]): Record<string, boolean> {
+  const open: Record<string, boolean> = {}
+  nodes.forEach((node, index) => {
+    if ((node.子件?.length ?? 0) > 0) open[String(index)] = true
+  })
+  return open
+}
+
+/** 全部展开（连最深的零件都铺出来；大的总成会很长，由用户主动点）。 */
+export function allOpen(nodes: readonly BomNodeItem[]): Record<string, boolean> {
+  const open: Record<string, boolean> = {}
+  walk(nodes, '')
+  return open
+
+  function walk(list: readonly BomNodeItem[], parent: string) {
+    list.forEach((node, index) => {
+      const path = parent ? `${parent}/${index}` : String(index)
+      const children = node.子件 ?? []
+      if (children.length === 0) return
+      open[path] = true
+      walk(children, path)
+    })
+  }
+}
+
+/** 合计：品种数 + 总件数（用汇总表算，树视图也用这一份，口径一致）。 */
 export function bomTotals(parts: readonly BomPart[]): { kinds: number; pieces: number } {
   return {
     kinds: parts.length,
@@ -78,9 +195,9 @@ export function bomAssemblyPieces(parts: readonly BomPart[]): number {
  * 展开子件后一行可能有上百个实例（一颗螺栓装在几十个子装配里），全列出来悬停框会
  * 铺满整屏，所以只显示前 12 个，其余折成「等 N 个」。
  */
-export function instanceTitle(part: BomPart): string {
-  const names = part.实例名.filter((name) => name !== '')
-  if (names.length === 0) return `数量 ${part.数量}`
+export function instanceTitle<T extends { 数量?: number; 实例名?: string[] }>(part: T): string {
+  const names = (part.实例名 ?? []).filter((name) => name !== '')
+  if (names.length === 0) return `数量 ${part.数量 ?? 0}`
   const shown = names.slice(0, 12).join('、')
   return names.length > 12 ? `${shown} 等 ${names.length} 个` : shown
 }
@@ -98,12 +215,26 @@ export function bomValueFrom(read: BomRead, expand = true, at: Date = new Date()
     读取时间: at.toLocaleString('zh-CN', { hour12: false }),
     产品: read.product,
     零件: parts,
+    结构: nodesFromWire(read.tree ?? []),
     含子零件: expand,
     // 重新读就是另一份清单了：上次的校对标记必须清掉，否则「已校对」会张冠李戴
     已校对: false
   }
   if (read.warnings.length > 0) value.警告 = [...read.warnings]
   return value
+}
+
+/** 后端节点 → 块值节点（键改成中文，和文件里其它块一致）。 */
+function nodesFromWire(nodes: readonly BomNode[]): BomNodeItem[] {
+  return nodes.map((node) => ({
+    零件号: String(node.partNumber ?? '').trim(),
+    名称: String(node.name ?? '').trim(),
+    本层: count(node.quantity),
+    累计: count(node.total),
+    实例名: texts(node.instances),
+    装配: node.assembly === true,
+    子件: nodesFromWire(node.children ?? [])
+  }))
 }
 
 /**
@@ -117,7 +248,7 @@ export function bomValueFrom(read: BomRead, expand = true, at: Date = new Date()
  * 名字的自研件不能被当成标准件替换成空。
  */
 export function displayName(
-  part: BomPart,
+  part: { 名称: string },
   info: { found?: boolean; name?: string } | undefined
 ): string {
   const catalog = info?.found === true ? (info.name ?? '').trim() : ''
@@ -133,4 +264,20 @@ export function displayName(
  */
 export function resolvedCode(info: { found?: boolean; code?: string } | undefined): string {
   return info?.found === true ? (info.code ?? '').trim() : ''
+}
+
+/** 一行在界面上显示的名字（标准件换成库名）。树和汇总表共用同一个口径。 */
+export function rowName(
+  part: { 零件号: string; 名称: string },
+  infos: Record<string, { found?: boolean; name?: string } | undefined>
+): string {
+  return displayName(part, infos[part.零件号])
+}
+
+/** 一行要不要挂「产品」按钮（返回品种编号，空 = 不挂）。 */
+export function rowCode(
+  part: { 零件号: string },
+  infos: Record<string, { found?: boolean; code?: string } | undefined>
+): string {
+  return resolvedCode(infos[part.零件号])
 }

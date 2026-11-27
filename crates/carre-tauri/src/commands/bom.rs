@@ -1,8 +1,11 @@
-//! 「BOM 清单」：读 CATIA 当前激活产品的件，按零件号合并数量。
+//! 「BOM 清单」：读 CATIA 当前激活产品的件，交出**结构树**和**汇总表**两种看法。
 //!
 //! `expand` 决定读法：`false` 只看顶层一层，`true` 钻到子装配里（默认）。
 //! 合并规则在 `carre_core::bom`（纯逻辑，有单测）；这里只做三件事：
-//! 把 COM 调用挪到后台线程、调 core 合并、把结果序列化给界面。
+//! 把 COM 调用挪到后台线程、调 core 建树、把结果序列化给界面。
+//!
+//! 两种看法是**一次读取算出来的**，不是两次读：树是主数据，汇总表由树展平而来
+//! （`flatten` 用的是累计用量），所以「结构里看到的」和「汇总里加出来的」永远一致。
 //!
 //! **必须 `async` + `spawn_blocking`**：同步命令跑在主线程，几百个 COM 调用
 //! 会把窗口钉住（AGENTS §0 第 2 条，闪退就是这么来的）。
@@ -11,16 +14,32 @@ use serde::Serialize;
 
 use crate::error::{CmdResult, context};
 
-/// 合并后的一行。
+/// 结构树的一个节点（同一父装配下同零件号的实例已合并）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BomNode {
+    pub part_number: String,
+    pub name: String,
+    /// 本层用量：一个父件下装几个（装子装配时按这个备料）。
+    pub quantity: usize,
+    /// 累计用量：乘上祖先链上每一层的用量（整台总成实际要几个）。
+    pub total: usize,
+    /// 这一行是装配（下面还有子件）。界面上标一下，合计零件数时不算它。
+    pub assembly: bool,
+    /// 这一行由哪些实例合来的（界面放在数量的悬停里，不占列）。
+    pub instances: Vec<String>,
+    pub children: Vec<BomNode>,
+}
+
+/// 汇总表的一行（全树按零件号合并，`quantity` 是整台总成的总用量）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BomRow {
     pub part_number: String,
     pub name: String,
     pub quantity: usize,
-    /// 这一行是装配（下面还有子件）。界面上标一下，合计零件数时不算它。
+    /// 这一行是装配（下面还有子件）。
     pub assembly: bool,
-    /// 这一行由哪些实例合来的（界面放在数量的悬停里，不占列）。
     pub instances: Vec<String>,
 }
 
@@ -30,6 +49,9 @@ pub struct BomRow {
 pub struct BomRead {
     /// 读的是哪个产品（激活文档的文件名）。
     pub product: String,
+    /// 结构树（按父装配分组，可折叠）。
+    pub tree: Vec<BomNode>,
+    /// 全展平汇总（按零件号合并，看总量）。
     pub rows: Vec<BomRow>,
     /// 读的过程中发现的问题（读不出名字的实例、同一零件号两种名称…）。
     pub warnings: Vec<String>,
@@ -41,24 +63,26 @@ pub async fn bom_read(expand: Option<bool>) -> CmdResult<BomRead> {
     let snapshot = tauri::async_runtime::spawn_blocking(move || crate::catia::read_bom(expand))
         .await
         .map_err(|err| context("读取 BOM 的后台线程异常退出", err))??;
-    Ok(merge_read(snapshot.product, &snapshot.instances, snapshot.warnings))
+    Ok(merge_read(snapshot.product, &snapshot.nodes, snapshot.warnings))
 }
 
-/// 原始实例 → 按零件号合并后的结果。
+/// 原始树 → 合并树 + 汇总表。
 ///
 /// 单独拎出来是因为**合并结果本身要能单测**：`bom_read` 一进来就要连 CATIA，
 /// 测试机上没有 CATIA，测不到这一层就等于没测。
 fn merge_read(
     product: String,
-    instances: &[carre_core::bom::Instance],
+    raw: &[carre_core::bom::RawNode],
     read_warnings: Vec<String>,
 ) -> BomRead {
-    let (rows, merge_warnings) = carre_core::bom::merge(instances);
+    let (tree, merge_warnings) = carre_core::bom::build(raw);
+    let rows = carre_core::bom::flatten(&tree);
     // 读阶段的警告（读不出的实例）在前，合并阶段的（同名不同件）在后
     let mut warnings = read_warnings;
     warnings.extend(merge_warnings);
     BomRead {
         product,
+        tree: tree.iter().map(node_to_wire).collect(),
         rows: rows
             .into_iter()
             .map(|row| BomRow {
@@ -70,6 +94,18 @@ fn merge_read(
             })
             .collect(),
         warnings,
+    }
+}
+
+fn node_to_wire(node: &carre_core::bom::Node) -> BomNode {
+    BomNode {
+        part_number: node.part_number.clone(),
+        name: node.name.clone(),
+        quantity: node.quantity,
+        total: node.total,
+        assembly: node.assembly,
+        instances: node.instances.clone(),
+        children: node.children.iter().map(node_to_wire).collect(),
     }
 }
 

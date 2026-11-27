@@ -2,8 +2,16 @@
 //!
 //! 两种读法：
 //! * **只读顶层**（`expand = false`）：这个总成下面装了什么，子装配算一行；
-//! * **展开子件**（`expand = true`）：一直钻到最底层的零件，子件数量按实例数累计
-//!   （父件出现 2 次、里面有 3 个螺栓 → 螺栓 6 个，靠「逐实例遍历」自然成立）。
+//! * **展开子件**（`expand = true`）：一直钻到最底层的零件，交出的是**整棵树**
+//!   （数量怎么折算、怎么合并由 `carre_core::bom` 决定 —— 这里只忠实读结构）。
+//!
+//! 交出去的是 `RawNode` 树，不是扁平列表：合并要按父装配分组（用户要的是
+//! 「不同装配体下面的零件分开算」），路径在扁平列表里只能靠字符串拼，重建时容易错位。
+//!
+//! **同一个子装配只递归一次**：B 在 A 下出现 20 次时，产品树里是 20 个 B 节点，
+//! 但它们的子件是同一份。这里用 `merge_key` 去重（只展开第一个），其余节点
+//! 只留 `assembly = true`、`children` 留空 —— core 合并时会取组内第一个带子件的，
+//! 数量靠乘法算，不用把同一棵子树走 20 遍。
 //!
 //! 零件号怎么读（用户反馈过两次：「零件号显示的是实例名」）：
 //!
@@ -18,13 +26,15 @@
 //!
 //! **调用方必须保证不在主线程**：这里是同步 COM 调用（见 `commands/bom.rs`）。
 
+use std::collections::HashSet;
+
 use windows::core::{BSTR, GUID};
 use windows::Win32::System::Com::{
     DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPPARAMS, IDispatch,
 };
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_DISPATCH, VT_I4};
 
-use carre_core::bom::Instance;
+use carre_core::bom::{merge_key, RawNode};
 
 use crate::catia::BomSnapshot;
 
@@ -32,7 +42,7 @@ use crate::catia::BomSnapshot;
 /// （或者 `Count` 读到了别的东西），别让界面卡在那儿等一个没尽头的循环。
 const MAX_TOP: i32 = 20_000;
 
-/// 展开后**总条数**的上限。深装配一层套一层很容易上万，超过就停下并告警 ——
+/// 树节点总数（未合并）的上限。深装配一层套一层很容易上万，超过就停下并告警 ——
 /// 半份清单比卡死好，而且告警里会写清是截断的。
 const MAX_TOTAL: usize = 50_000;
 
@@ -73,7 +83,7 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
     );
 
     let mut walk = Walk::default();
-    walk_products(&children, 1, &mut walk, expand);
+    let nodes = walk_products(&children, 1, &mut walk, expand);
 
     let mut warnings = walk.warnings();
     if walk.failed > 0 {
@@ -81,13 +91,13 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
     }
     crate::log_info!(
         "读 BOM 完成：{} 个实例（{} 个装配）",
-        walk.out.len(),
+        walk.nodes,
         walk.assemblies
     );
 
     Ok(BomSnapshot {
         product: file,
-        instances: walk.out,
+        nodes,
         warnings,
     })
 }
@@ -96,7 +106,8 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
 
 #[derive(Default)]
 struct Walk {
-    out: Vec<Instance>,
+    /// 读到的节点数（未合并，用来卡上限）
+    nodes: usize,
     /// 属性存在但为空（CATIA 里确实没编号）
     empty_number: usize,
     empty_samples: Vec<String>,
@@ -145,13 +156,17 @@ fn samples(list: &[String]) -> String {
     list.join("、")
 }
 
-/// 递归读一层 `Products` 集合。`depth` 从 1（顶层）开始。
-fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool) {
+/// 递归读一层 `Products` 集合，返回这一层的节点。`depth` 从 1（顶层）开始。
+fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool) -> Vec<RawNode> {
     let count = int_of(products, "Count").unwrap_or(0);
+    let mut out: Vec<RawNode> = Vec::with_capacity(count.max(0) as usize);
+    // 这一层里已经展开过的合并键：同一个子装配装了几十次，子树只走一遍
+    let mut expanded: HashSet<String> = HashSet::new();
+
     for index in 1..=count {
-        if walk.out.len() >= MAX_TOTAL {
+        if walk.nodes >= MAX_TOTAL {
             walk.truncated = true;
-            return;
+            break;
         }
         let Ok(item) = item_at(products, index) else {
             walk.failed += 1;
@@ -161,8 +176,7 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
         let instance = text_of(&item, "Name").unwrap_or_default();
         let part_number = number_of(&item, &instance, walk);
 
-        // 先取子集合：既用来判断「是不是装配」，展开时也直接复用，
-        // 免得多调一次 `property_object`
+        // 先取子集合：既用来判断「是不是装配」，展开时也直接复用
         let children = super::property_object(&item, "Products").ok();
         let child_count = children
             .as_ref()
@@ -177,18 +191,28 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
         if assembly {
             walk.assemblies += 1;
         }
+        walk.nodes += 1;
 
-        // 先记父件再往下钻：展开后父件排在它自己的子件前面，符合 BOM 的读法
-        walk.out.push(Instance::new(instance, part_number, assembly));
-
+        let mut kids: Vec<RawNode> = Vec::new();
         if expand && assembly {
+            let key = merge_key(&part_number, &instance);
             if depth >= MAX_DEPTH {
                 walk.too_deep = true;
-            } else if let Some(collection) = children {
-                walk_products(&collection, depth + 1, walk, expand);
+            } else if expanded.insert(key) {
+                if let Some(collection) = children {
+                    kids = walk_products(&collection, depth + 1, walk, expand);
+                }
             }
         }
+
+        out.push(RawNode {
+            instance,
+            part_number,
+            assembly,
+            children: kids,
+        });
     }
+    out
 }
 
 /// 零件号：`PartNumber` → 引用件编号 → 引用件名 → 空。

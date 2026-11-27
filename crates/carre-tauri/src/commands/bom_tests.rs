@@ -1,22 +1,18 @@
 use super::*;
-use carre_core::bom::Instance;
+use carre_core::bom::RawNode;
 
-fn inst(instance: &str, part_number: &str) -> Instance {
-    Instance::new(instance, part_number, false)
+fn part(instance: &str, part_number: &str) -> RawNode {
+    RawNode::part(instance, part_number)
 }
 
-/// 装配（下面还有子件）：合计零件数时不算它。
-fn asm(instance: &str, part_number: &str) -> Instance {
-    Instance::new(instance, part_number, true)
+fn asm(instance: &str, part_number: &str, children: Vec<RawNode>) -> RawNode {
+    RawNode::assembly(instance, part_number, children)
 }
 
 /// 读阶段 + 合并阶段的警告都要带上，顺序是「先读后并」。
 #[test]
 fn keeps_both_kinds_of_warnings_in_order() {
-    let list = vec![
-        inst("螺栓.1", "Q1"),
-        inst("螺母.1", "Q1"),
-    ];
+    let list = vec![part("螺栓.1", "Q1"), part("螺母.1", "Q1")];
     let read = merge_read("总成.CATProduct".into(), &list, vec!["有 1 个实例读不出来".into()]);
     assert_eq!(read.product, "总成.CATProduct");
     assert_eq!(read.warnings.len(), 2);
@@ -24,14 +20,10 @@ fn keeps_both_kinds_of_warnings_in_order() {
     assert!(read.warnings[1].contains("两种名称"), "{}", read.warnings[1]);
 }
 
-/// 合并后数量与实例名都保留：悬停要看得出「这 2 件是哪两个实例」。
+/// 汇总表：数量与实例名都保留（悬停要看得出「这 2 件是哪两个实例」）。
 #[test]
-fn row_keeps_quantity_and_instances() {
-    let list = vec![
-        inst("Q1.1", "Q1"),
-        inst("Q1.2", "Q1"),
-        inst("Q2.1", "Q2"),
-    ];
+fn rows_keep_quantity_and_instances() {
+    let list = vec![part("Q1.1", "Q1"), part("Q1.2", "Q1"), part("Q2.1", "Q2")];
     let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
     assert_eq!(read.rows.len(), 2);
     assert_eq!(read.rows[0].part_number, "Q1");
@@ -40,10 +32,11 @@ fn row_keeps_quantity_and_instances() {
     assert_eq!(read.rows[1].quantity, 1);
 }
 
-/// 空产品不是错误：返回空表（界面显示「这个产品下面没有件」）。
+/// 空产品不是错误：返回空表和空树（界面显示「这个产品下面没有件」）。
 #[test]
 fn empty_product_is_not_an_error() {
     let read = merge_read("空.CATProduct".into(), &[], Vec::new());
+    assert!(read.tree.is_empty());
     assert!(read.rows.is_empty());
     assert!(read.warnings.is_empty());
 }
@@ -51,8 +44,47 @@ fn empty_product_is_not_an_error() {
 /// 装配标记要透传给界面（界面据此标「装配」、合计零件数时跳过）。
 #[test]
 fn assembly_flag_reaches_the_wire() {
-    let list = vec![asm("支架总成.1", "Q100"), inst("螺栓.1", "Q200")];
+    let list = vec![
+        asm("支架总成.1", "Q100", vec![part("螺栓.1", "Q200")]),
+        part("垫片.1", "Q300"),
+    ];
     let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
-    assert!(read.rows[0].assembly);
-    assert!(!read.rows[1].assembly);
+    assert!(read.tree[0].assembly);
+    assert!(!read.tree[1].assembly);
+}
+
+/// 树要有层级，且**本层 / 累计两个数都过线**：
+/// A 装 2 个 B，B 里 3 个螺栓 → B 行 2/2，螺栓行 3/6。
+#[test]
+fn tree_carries_layer_and_total_quantities() {
+    let bolts = || vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1"), part("螺栓.3", "Q1")];
+    let list = vec![asm(
+        "总成.1",
+        "A",
+        vec![asm("分总成.1", "B", bolts()), asm("分总成.2", "B", bolts())],
+    )];
+    let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
+    assert_eq!(read.tree.len(), 1);
+    let b = &read.tree[0].children[0];
+    assert_eq!(b.part_number, "B");
+    assert_eq!(b.quantity, 2);
+    assert_eq!(b.total, 2);
+    let bolt = &b.children[0];
+    assert_eq!(bolt.part_number, "Q1");
+    assert_eq!(bolt.quantity, 3);
+    assert_eq!(bolt.total, 6);
+}
+
+/// 不同装配体下同样的件在**树里分开**，在**汇总表里合并**。
+#[test]
+fn tree_stays_apart_while_rows_merge() {
+    let list = vec![
+        asm("支架总成.1", "A1", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
+        asm("门总成.1", "A2", vec![part("螺栓.1", "Q1")]),
+    ];
+    let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
+    assert_eq!(read.tree[0].children[0].quantity, 2);
+    assert_eq!(read.tree[1].children[0].quantity, 1);
+    let bolt = read.rows.iter().find(|row| row.part_number == "Q1").unwrap();
+    assert_eq!(bolt.quantity, 3);
 }

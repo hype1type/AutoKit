@@ -52,13 +52,13 @@ pub struct CatiaCenterResult {
     pub outputs: BTreeMap<String, String>,
 }
 
-/// 一次 BOM 读取的原始结果（还没按零件号合并 —— 合并是纯逻辑，在 core 里）。
+/// 一次 BOM 读取的原始结果（**未合并的树** —— 合并、算数量是纯逻辑，在 core 里）。
 #[derive(Debug, Clone)]
 pub struct BomSnapshot {
     /// 读到的是哪个产品（激活文档的文件名）。
     pub product: String,
-    /// 顶层每个实例一条（同名多次出现就是多条）。
-    pub instances: Vec<carre_core::bom::Instance>,
+    /// 产品树的直接子件（每个实例一个节点，同名多次出现就是多个节点）。
+    pub nodes: Vec<carre_core::bom::RawNode>,
     pub warnings: Vec<String>,
 }
 
