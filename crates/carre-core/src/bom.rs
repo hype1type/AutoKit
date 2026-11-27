@@ -19,6 +19,8 @@
 //!     十个没填编号的件会被合成一行，数量看着还「合理」，没人能发现。
 //!     **这条兜底本身是静默的**，所以读的那一侧要把「有多少个件没有零件号」报成警告
 //!     （见 `catia/imp/bom.rs`）—— 否则界面上根本分不清是编号真的叫这个，还是没读到。
+//!     读取侧会先拿**文档名**（`ABC-123.CATPart` → `ABC-123`，见 [`document_stem`]）
+//!     顶一次，顶不上才轮到实例名 —— 文件名通常就是图号，比实例名和中文名都靠谱。
 //!   * 同零件号出现两种名称 → 保留第一次那个，另记一条警告。同名不同件比缺名字危险。
 //!
 //! 名称就是**实例名去掉末尾 `.N`**（`支架.1` → `支架`），不做任何「像不像名称」的
@@ -271,6 +273,32 @@ pub fn merge_key(part_number: &str, instance: &str) -> String {
         return number.to_string();
     }
     instance_no_suffix(instance)
+}
+
+/// 文档名 → 零件号候选：`ABC-123.CATPart` → `ABC-123`。
+///
+/// 读的那一侧拿它兜底（`Product.PartNumber` 和引用件编号都空时）：CATIA 里自研件
+/// 的 `PartNumber` 常常没填，但文档名几乎总是「图号.CATPart」—— 这比引用件名字
+/// （可能是个中文名「支架总成」）更接近用户想要的零件号。
+///
+/// 只吃**最后一段**扩展名，而且要求它是 1~12 位的字母数字**且至少含一个字母**：
+/// `Q32005.1` 这种带点的编号（末尾纯数字）不能被削掉尾巴，`A.B.CATPart` 也只去掉
+/// `.CATPart`。带路径时取最后一段。
+pub fn document_stem(name: &str) -> String {
+    let trimmed = name.trim();
+    let file = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
+    match file.rsplit_once('.') {
+        Some((head, ext))
+            if !head.is_empty()
+                && !ext.is_empty()
+                && ext.len() <= 12
+                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                && ext.chars().any(|c| c.is_ascii_alphabetic()) =>
+        {
+            head.to_string()
+        }
+        _ => file.to_string(),
+    }
 }
 
 /// `Q32005.2` → `Q32005`。只吃末尾的「点 + 数字」，别把编号里的点当分隔。

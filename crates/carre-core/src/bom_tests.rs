@@ -262,3 +262,41 @@ fn empty_children_is_not_an_assembly() {
     let (tree, _) = build(&[node]);
     assert!(!tree[0].assembly);
 }
+
+// ---------------------------------------------------------------- 文档名兜底
+
+/// 文档名 → 零件号：去掉扩展名，别的东西一个都不许动。
+#[test]
+fn document_stem_strips_only_the_extension() {
+    assert_eq!(document_stem("ABC-123.CATPart"), "ABC-123");
+    assert_eq!(document_stem("ABC-123.CATProduct"), "ABC-123");
+    assert_eq!(document_stem("  Q32005.catpart  "), "Q32005");
+    // 带路径时只留文件名（FullName 给的是全路径）
+    assert_eq!(document_stem(r"D:/图纸/支架/ABC-1.CATPart"), "ABC-1");
+    assert_eq!(document_stem("D:/图纸/ABC-2.CATPart"), "ABC-2");
+}
+
+/// 不能被削掉的几种情况：没有扩展名、点后面不像扩展名、纯点开头。
+#[test]
+fn document_stem_keeps_names_that_are_not_files() {
+    assert_eq!(document_stem("Q32005"), "Q32005");
+    assert_eq!(document_stem("Q32005.1"), "Q32005.1", "纯数字尾巴是编号不是扩展名");
+    assert_eq!(document_stem(".gitignore"), ".gitignore", "全是扩展名就原样");
+    assert_eq!(document_stem("图纸 最终版.CATPart"), "图纸 最终版");
+    assert_eq!(document_stem(""), "");
+    // 超长后缀不当扩展名（说明这不是文件）
+    assert_eq!(
+        document_stem("A.this_is_not_an_extension_at_all"),
+        "A.this_is_not_an_extension_at_all"
+    );
+}
+
+/// 文件名兜底出来的编号照样参与合并：两个实例同一个文档 → 一行两件。
+#[test]
+fn stem_from_document_merges_like_a_real_number() {
+    let stem = document_stem("ABC-1.CATPart");
+    let (rows, _) = one_level(vec![part("支架.1", &stem), part("支架.2", &stem)]);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].part_number, "ABC-1");
+    assert_eq!(rows[0].quantity, 2);
+}

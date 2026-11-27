@@ -17,12 +17,15 @@
 //!
 //! 1. `Product.PartNumber`；
 //! 2. 空就退到 `Product.ReferenceProduct.PartNumber`（复制来的件常只有引用件上有编号）；
-//! 3. 再退到 `ReferenceProduct.Name`（= 被引用部件的名字，通常就是 CATPart 文件名）；
-//! 4. 都没有才承认「没有」，交给 `carre_core::bom` 用实例名顶上。
+//! 3. 再退到**文档名去扩展名**（`ReferenceProduct.Parent.Name`，`ABC-123.CATPart`
+//!    → `ABC-123`）—— 自研件的 `PartNumber` 经常没填，但文件名基本就是图号；
+//! 4. 再退到 `ReferenceProduct.Name`（被引用部件的名字，常常是个中文名）；
+//! 5. 都没有才承认「没有」，交给 `carre_core::bom` 用实例名顶上。
 //!
-//! **第 4 种必须报出来**。core 的兜底是静默的，界面上「编号真的叫这个」和
-//! 「没读到 / 本来就是空的」长得一模一样 —— 不报的话用户永远只能猜。
-//! 所以这里分别统计「属性为空」和「COM 读取失败」，各自带几个实例名当例子。
+//! **第 3 种和第 5 种都必须报出来**。core 的兜底是静默的，界面上「编号真的叫这个」
+//! 和「没读到 / 本来就是空的」长得一模一样 —— 不报的话用户永远只能猜。
+//! 所以这里分别统计「用文件名顶上的」「属性为空且文件名也没有的」和「COM 读取失败」，
+//! 各自带几个实例名当例子。
 //!
 //! **调用方必须保证不在主线程**：这里是同步 COM 调用（见 `commands/bom.rs`）。
 
@@ -108,7 +111,10 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
 struct Walk {
     /// 读到的节点数（未合并，用来卡上限）
     nodes: usize,
-    /// 属性存在但为空（CATIA 里确实没编号）
+    /// 用了文件名兜底的件（属性为空，但文档名还在）
+    stem_number: usize,
+    stem_samples: Vec<String>,
+    /// 连文档名都没有的（CATIA 里确实没编号）
     empty_number: usize,
     empty_samples: Vec<String>,
     /// COM 调用失败（读不到）
@@ -126,9 +132,16 @@ struct Walk {
 impl Walk {
     fn warnings(&self) -> Vec<String> {
         let mut list = Vec::new();
+        if self.stem_number > 0 {
+            list.push(format!(
+                "有 {} 个件在 CATIA 里没有零件号，已用文件名顶上（如 {}）",
+                self.stem_number,
+                samples(&self.stem_samples)
+            ));
+        }
         if self.empty_number > 0 {
             list.push(format!(
-                "有 {} 个件的零件号在 CATIA 里是空的（如 {}），已用实例名顶上",
+                "有 {} 个件的零件号和文件名都读不到（如 {}），已用实例名顶上",
                 self.empty_number,
                 samples(&self.empty_samples)
             ));
@@ -215,7 +228,11 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
     out
 }
 
-/// 零件号：`PartNumber` → 引用件编号 → 引用件名 → 空。
+/// 零件号：`PartNumber` → 引用件编号 → **文档名去扩展名** → 引用件名 → 空。
+///
+/// 文件名这一级是用户点名要的：自研件 / 子装配的 `PartNumber` 经常是空的，
+/// 但文档名几乎总是「图号.CATPart」。它排在引用件名前面 —— 引用件名常常是个
+/// 中文名（「支架总成」），拿来当零件号对不上图纸。
 ///
 /// 空和读失败分开记：前者是 CATIA 里真的没填，后者是调用出错 ——
 /// 两种情况处置不一样（一个要用户补编号，一个是程序的问题）。
@@ -237,6 +254,13 @@ fn number_of(item: &IDispatch, instance: &str, walk: &mut Walk) -> String {
                 return text;
             }
         }
+        if let Some(stem) = document_stem_of(&reference) {
+            walk.stem_number += 1;
+            if walk.stem_samples.len() < 3 {
+                walk.stem_samples.push(format!("{} → {stem}", display(instance)));
+            }
+            return stem;
+        }
         if let Ok(text) = text_strict(&reference, "Name") {
             if !text.trim().is_empty() {
                 return text;
@@ -249,6 +273,23 @@ fn number_of(item: &IDispatch, instance: &str, walk: &mut Walk) -> String {
         walk.empty_samples.push(display(instance));
     }
     String::new()
+}
+
+/// 引用件的**文档名**去扩展名：`ReferenceProduct.Parent.Name` = `ABC-123.CATPart`
+/// → `ABC-123`。
+///
+/// 为什么不直接读 `ReferenceProduct.Name`：那是部件的名字，自研件上经常是中文名；
+/// 文档名才是磁盘上的文件名，和图纸号一致。`.Parent` 在个别 CATIA 版本上可能给
+/// 的是别的东西（不是文档），那就返回 `None`，交给下一级兜底 —— 这里不许 unwrap。
+fn document_stem_of(reference: &IDispatch) -> Option<String> {
+    let parent = super::property_object(reference, "Parent").ok()?;
+    let name = text_of(&parent, "Name")?;
+    let stem = carre_core::bom::document_stem(&name);
+    if stem.trim().is_empty() {
+        None
+    } else {
+        Some(stem)
+    }
 }
 
 fn display(instance: &str) -> String {
