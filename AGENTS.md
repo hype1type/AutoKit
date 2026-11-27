@@ -336,6 +336,18 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 - 操作按钮放 `.head-actions`（`position: absolute`）浮在右侧，**不参与排版**；
 - 根组加粗 + 只有根组画分隔线，深层靠引导线，不然一路横线像表格。
 
+**整栏收起 / 排序**（只有条目侧栏有）：
+
+- 收起状态在 `stores/app.entryListMini`（`toggleEntryList`，Ctrl+B 注册在
+  `EntryList` 内 —— 条目栏只在数据页存在）。**不要下放到组件局部状态**：切页会
+  重建 `EntryList`，状态留在组件里每换一页就弹回来。收起态必须留一条能点开的窄边，
+  这是「收起后还能不能回来」的唯一入口。
+- 排序偏好按页存（`ui_extra` 的 `entryGroupsSort:<页名>`），读写都在
+  `composables/useEntrySort`。**排序作用在树上，不参与建树**：
+  `ui/groupTree.sortTreeByTitle` 只重排每个节点的 `entries`，组的先后和 `total` 都不动。
+  别改成「先排 entries 再 buildTree」——那也能work，但会把「组顺序」和「组内顺序」
+  耦在一起，将来想按组名排就会互相干扰。
+
 **搜索与展开收起**：工具条是 `components/common/TreeFilterBar.vue`（两个侧栏共用），
 筛选规则在 `ui/groupTree.filterTree`，展开状态在 `useEntryGroups` 的 `expandAll` /
 `collapseAll`。三条别改坏：

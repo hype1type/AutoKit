@@ -40,6 +40,7 @@ vi.mock('../src/ui/feedback', () => ({
 }))
 
 const { useEntryGroups } = await import('../src/composables/useEntryGroups')
+const { useEntrySort } = await import('../src/composables/useEntrySort')
 function entry(id: string, 标题 = `条目${id}`): Entry {
   return { id, 标题, 块: {}, 更新时间: '' }
 }
@@ -373,5 +374,57 @@ describe('写入口', () => {
     g.collapseAll()
     // 根组也收：组多的时候侧栏只剩组标题，一屏能扫完
     expect(g.collapsedGroups.value).toEqual({ g1: true, g2: true })
+  })
+})
+
+/**
+ * 排序偏好（`composables/useEntrySort`）。
+ *
+ * 它只管「读回来 / 切 / 存住」，怎么排是 `ui/groupTree.sortByTitle` 的事。
+ * 这里守两条：**值不认识要退回默认顺序**（否则一份脏数据会让侧栏永远按错的方式排），
+ * 以及**存的是字符串**（将来想加第三种排序，读的人不用再猜对象结构）。
+ */
+describe('排序偏好', () => {
+  function setupSort(saved: unknown) {
+    mocks.uiExtraGet.mockResolvedValue(saved)
+    mocks.uiExtraSet.mockImplementation(async (_key: string, value: unknown) => value)
+    const sort = useEntrySort(() => 'entryGroupsSort:默认')
+    return sort
+  }
+
+  it('存的是 name 就按名称', async () => {
+    const sort = setupSort('name')
+    await sort.load()
+    expect(sort.mode.value).toBe('name')
+  })
+
+  it('没有这个键 / 值不认识 → 默认顺序', async () => {
+    const missing = setupSort(null)
+    await missing.load()
+    expect(missing.mode.value).toBe('default')
+
+    const weird = setupSort({ 别人写的: 1 })
+    await weird.load()
+    expect(weird.mode.value).toBe('default')
+  })
+
+  it('toggle 在两种之间来回，并把选择写进 ui_extra', async () => {
+    const sort = setupSort(null)
+    await sort.load()
+
+    await sort.toggle()
+    expect(sort.mode.value).toBe('name')
+    expect(mocks.uiExtraSet).toHaveBeenLastCalledWith('entryGroupsSort:默认', 'name')
+
+    await sort.toggle()
+    expect(sort.mode.value).toBe('default')
+    expect(mocks.uiExtraSet).toHaveBeenLastCalledWith('entryGroupsSort:默认', 'default')
+  })
+
+  it('读失败不抛异常（这个键不存在是正常情况）', async () => {
+    mocks.uiExtraGet.mockRejectedValue(new Error('文件坏了'))
+    const sort = useEntrySort(() => 'entryGroupsSort:默认')
+    await expect(sort.load()).resolves.toBeUndefined()
+    expect(sort.mode.value).toBe('default')
   })
 })

@@ -669,6 +669,7 @@ onBeforeUnmount(() => {
         :drag-after="dragAfter"
         :drag-over-group="dragOverGroup"
         :has-template="Boolean(payload.template)"
+        :page-name="pageName"
         @add-group="addGroup"
         @toggle-multi="toggleMulti"
         @toggle-all="toggleAll"

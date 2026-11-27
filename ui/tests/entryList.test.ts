@@ -8,14 +8,25 @@
  * 靠隐藏样式会让条目还在 DOM 里、键盘和拖拽都能碰到。
  */
 import ElementPlus from 'element-plus'
-import { mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
-import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Entry } from '../src/api/pages'
 import type { GroupTreeNode } from '../src/ui/groupTree'
 
+/**
+ * 排序偏好走 `ui_extra`，这里截住：`extras.sort` 就是「磁盘上存着什么」。
+ * 不 mock 的话组件挂载时会真去调 Tauri IPC（测试环境里没有）。
+ */
+const extras = vi.hoisted(() => ({ sort: null as string | null }))
+vi.mock('../src/api/uiExtra', () => ({
+  uiExtraGet: async (key: string) => (key.includes('Sort') ? extras.sort : null),
+  uiExtraSet: async (_key: string, value: unknown) => value
+}))
+
 const { default: EntryList } = await import('../src/components/pages/EntryList.vue')
+const { useAppStore } = await import('../src/stores/app')
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -51,9 +62,13 @@ const GROUPS: GroupTreeNode<Entry>[] = [
   node('', '', 1, [B])
 ]
 
-function mountList(patch: Record<string, unknown> = {}) {
+function mountList(patch: Record<string, unknown> = {}, mini = false) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAppStore().entryListMini = mini
   return mount(EntryList as never, {
     props: {
+      pageName: '测试',
       entries: [A, B, C],
       groups: GROUPS,
       activeId: 'a',
@@ -69,7 +84,7 @@ function mountList(patch: Record<string, unknown> = {}) {
       hasTemplate: true,
       ...patch
     } as never,
-    global: { plugins: [ElementPlus, createPinia()] }
+    global: { plugins: [ElementPlus, pinia] }
   })
 }
 
@@ -231,5 +246,102 @@ describe('侧栏搜索', () => {
     await tools[1].trigger('click')
     expect(wrapper.emitted('expand-all')).toHaveLength(1)
     expect(wrapper.emitted('collapse-all')).toHaveLength(1)
+  })
+})
+
+/**
+ * 整栏收起。
+ *
+ * 收起这事只要错一次就很难受：收起后**必须还留得下能点回来的东西**，
+ * 否则侧栏再也打不开。所以这里钉的是「收起态仍有展开入口」，而不是某个 class。
+ * 状态在 pinia 里（切页会重建组件，放组件里每换一页就弹回来）。
+ */
+describe('整栏收起', () => {
+  it('展开态：标题行有收起按钮，点了把收起位翻过来', async () => {
+    const wrapper = mountList()
+    const app = useAppStore()
+    expect(app.entryListMini).toBe(false)
+
+    const button = wrapper.find('.list-head .tool')
+    expect(button.attributes('title')).toContain('收起')
+    await button.trigger('click')
+    expect(app.entryListMini).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('收起态：只剩一条窄边，条数照显示，整条都能点开', async () => {
+    const wrapper = mountList({}, true)
+    expect(wrapper.find('.list-head').exists()).toBe(false)
+    expect(wrapper.find('.list').exists()).toBe(false)
+    expect(wrapper.find('.entry').exists()).toBe(false)
+    expect(wrapper.find('.mini-count').text()).toBe('3')
+
+    await wrapper.find('aside').trigger('click')
+    expect(useAppStore().entryListMini).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('Ctrl+B 也能切（输入框里也响应）', async () => {
+    const wrapper = mountList()
+    const app = useAppStore()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }))
+    expect(app.entryListMini).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+/**
+ * 按名称排序。
+ *
+ * 守的是「接线」而不是排序算法（`ui/groupTree.sortByTitle` 单测过了）：
+ * 磁盘上存着 `name` 时，侧栏画出来的顺序真变了；并且**组的先后不动** ——
+ * 组内排序要是把组也按名字重排了，用户手建的分组顺序就白排了。
+ */
+describe('按名称排序', () => {
+  const SORTS: GroupTreeNode<Entry>[] = [
+    node('g1', '第一批', 1, [entry('a', '张'), entry('b', '安')]),
+    node('', '', 1, [entry('c', '李')])
+  ]
+
+  afterEach(() => {
+    extras.sort = null
+  })
+
+  function mountSort() {
+    return mountList({ groups: SORTS, entries: [entry('a', '张'), entry('b', '安'), entry('c', '李')] })
+  }
+
+  it('存着 name：组内按拼音序，组与组的先后照旧', async () => {
+    extras.sort = 'name'
+    const wrapper = mountSort()
+    await flushPromises()
+
+    expect(wrapper.findAll('.entry .title').map((el) => el.text())).toEqual(['安', '张', '李'])
+    // 组还是「第一批」在前，没有因为名字排序把未分组挪上来
+    expect(wrapper.findAll('.group-name').map((el) => el.text())[0]).toContain('第一批')
+    wrapper.unmount()
+  })
+
+  it('没存过：按存储顺序（新建的在后）', async () => {
+    const wrapper = mountSort()
+    await flushPromises()
+    expect(wrapper.findAll('.entry .title').map((el) => el.text())).toEqual(['张', '安', '李'])
+    wrapper.unmount()
+  })
+
+  it('点排序按钮：图标点亮，顺序跟着变，偏好写回磁盘', async () => {
+    const wrapper = mountSort()
+    await flushPromises()
+
+    const button = wrapper.find('.list-actions .tool')
+    expect(button.classes()).not.toContain('on')
+    expect(button.attributes('title')).toBe('按名称排序')
+
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(button.classes()).toContain('on')
+    expect(wrapper.findAll('.entry .title').map((el) => el.text())).toEqual(['安', '张', '李'])
+    wrapper.unmount()
   })
 })

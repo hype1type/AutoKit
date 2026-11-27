@@ -273,6 +273,46 @@ export function filterTree<T>(
   return walk(nodes)
 }
 
+/** 侧栏条目的排序方式：默认（存储顺序，也就是手工/新建顺序）或按标题。 */
+export type SortMode = 'default' | 'name'
+
+/**
+ * 按标题排序（返回新数组，不动入参）。
+ *
+ * 用 `localeCompare` 带 `zh-Hans-CN`：中文按拼音而不是按码位，否则「张」会排到
+ * 「安」前面。`numeric` 让「第 2 章」排在「第 10 章」前 —— 编号型标题很常见，
+ * 按字符比会得到 10 < 2 这种结果。`sensitivity: 'base'` 忽略大小写和全半角差异。
+ *
+ * **没标题的排最后**：空标题在界面上显示成「（无标题）」，混在有名字的中间
+ * 既难找又显得排序没生效。
+ */
+export function sortByTitle<T>(list: readonly T[], titleOf: (item: T) => string): T[] {
+  return [...list].sort((a, b) => {
+    const left = titleOf(a).trim()
+    const right = titleOf(b).trim()
+    if (!left) return right ? 1 : 0
+    if (!right) return -1
+    return left.localeCompare(right, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+  })
+}
+
+/**
+ * 把树里**每个节点的条目**按标题重排（节点顺序、`total` 都不动）。
+ *
+ * 侧栏排序就是调它：组与组之间的先后是用户手建的，不能跟着名字走；
+ * 而 `total` 是条数，重排不影响它。返回新树（不改入参，computed 里直接调）。
+ */
+export function sortTreeByTitle<T>(
+  nodes: readonly GroupTreeNode<T>[],
+  titleOf: (item: T) => string
+): GroupTreeNode<T>[] {
+  return nodes.map((node) => ({
+    ...node,
+    entries: sortByTitle(node.entries, titleOf),
+    children: sortTreeByTitle(node.children, titleOf)
+  }))
+}
+
 /** 从根到这一组的名字路径（`总成 / 支架`），给状态提示用。 */
 export function pathOf(nodes: readonly GroupNode[], id: string): string[] {
   const names: string[] = []

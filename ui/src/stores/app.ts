@@ -49,6 +49,12 @@ export const useAppStore = defineStore('app', {
     dark: false,
     /** 侧栏折叠态。 */
     sidebarMini: false,
+    /**
+     * 数据页「条目栏」收起来了（只留一条窄边）。全局放这儿是因为切页会重建
+     * `EntryList`，状态留在组件里每换一页就弹回来。
+     * 不落盘：跟 `sidebarMini` 一样，重启回到展开 —— 侧栏是默认要看的东西。
+     */
+    entryListMini: false,
     /** 后端连通（ping 通且 app_info 拿到）。 */
     ready: false,
     /** 目录工具两栏比例（左栏占比）。 */
@@ -157,6 +163,10 @@ export const useAppStore = defineStore('app', {
     },
     toggleSidebar() {
       this.sidebarMini = !this.sidebarMini
+    },
+    /** 条目栏展开/收起（Ctrl+B）。 */
+    toggleEntryList() {
+      this.entryListMini = !this.entryListMini
     },
     /** 解析页输入栏展开/收起（Ctrl+I）。 */
     async toggleInputPane() {

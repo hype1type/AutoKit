@@ -22,8 +22,11 @@ import {
   normalizeGroups,
   pathOf,
   removeNode,
+  sortByTitle,
+  sortTreeByTitle,
   subtreeIds,
-  type GroupNode
+  type GroupNode,
+  type GroupTreeNode
 } from '../src/ui/groupTree'
 
 const node = (id: string, name: string, parent: string | null = null): GroupNode => ({
@@ -253,5 +256,105 @@ describe('搜索过滤（侧栏搜索框）', () => {
   it('关键字不区分大小写、前后空格不算', () => {
     const latin = buildTree(nodes, [{ id: 'x', name: 'Front Panel' }], { x: 'g1' })
     expect(filterTree(latin, '  front  ', hit)).toHaveLength(1)
+  })
+})
+
+/**
+ * 按名称排序。
+ *
+ * 三条都踩过坑或者有实际后果：中文按码位排是「张」在「安」前面（看着像没排）；
+ * 按字符比会让「第 10 章」排到「第 2 章」前；空标题要是混在中间，界面上全是
+ * 「（无标题）」，用户根本找不到东西。
+ */
+describe('sortByTitle', () => {
+  const titleOf = (item: { 标题?: string }) => item.标题 ?? ''
+
+  it('中文按拼音排，不是按码位', () => {
+    const list = [{ 标题: '张' }, { 标题: '安' }, { 标题: '李' }]
+    expect(sortByTitle(list, titleOf).map(titleOf)).toEqual(['安', '李', '张'])
+  })
+
+  it('标题里的数字按数值比：第 2 章在第 10 章前面', () => {
+    const list = [{ 标题: '第10章' }, { 标题: '第2章' }, { 标题: '第1章' }]
+    expect(sortByTitle(list, titleOf).map(titleOf)).toEqual(['第1章', '第2章', '第10章'])
+  })
+
+  it('没标题的排最后，不管它原本在第几个', () => {
+    const list = [{ 标题: '' }, { 标题: '螺栓' }, { 标题: '  ' }, { 标题: '支架' }]
+    expect(sortByTitle(list, titleOf).map(titleOf)).toEqual(['螺栓', '支架', '', '  '])
+  })
+
+  it('只有空标题时不报错、原样返回', () => {
+    const list = [{ 标题: '' }, { 标题: '' }]
+    expect(sortByTitle(list, titleOf)).toHaveLength(2)
+  })
+
+  it('不修改入参数组（computed 里直接调，改了会污染源数据）', () => {
+    const list = [{ 标题: 'B' }, { 标题: 'A' }]
+    sortByTitle(list, titleOf)
+    expect(list.map(titleOf)).toEqual(['B', 'A'])
+  })
+
+  it('大小写和全半角不影响顺序（sensitivity: base）', () => {
+    const list = [{ 标题: 'bolt' }, { 标题: 'Apple' }, { 标题: 'ＢＯＬＴ' }]
+    const out = sortByTitle(list, titleOf).map(titleOf)
+    // Apple 在 bolt 前面就够；ＢＯＬＴ 与 bolt 视为同名，谁先都行
+    expect(out[0]).toBe('Apple')
+    expect(out.slice(1).every((title) => title.toLowerCase() !== 'apple')).toBe(true)
+  })
+})
+
+/**
+ * 侧栏排序实际调的是它：把树里每个节点的条目重排。
+ *
+ * 守三条：**组的先后不动**（用户手建的，按名字重排等于白排）、**子组也要排**
+ * （漏了递归就只排了第一层，深层看着像没生效）、**total 不变**（那是条数，
+ * 重排不该改数字，改了会让组头的计数和看到的条目对不上）。
+ */
+describe('sortTreeByTitle', () => {
+  const titleOf = (item: { 标题?: string }) => item.标题 ?? ''
+
+  type Row = { id: string; 标题: string }
+  /** 造一个树节点；`total` 按条数算，和 `buildTree` 的口径一致。 */
+  const branch = (id: string, name: string, entries: Row[], children: GroupTreeNode<Row>[] = []): GroupTreeNode<Row> => ({
+    id,
+    name,
+    depth: 1,
+    entries,
+    children,
+    total: entries.length + children.reduce((sum, child) => sum + child.total, 0)
+  })
+
+  const tree: GroupTreeNode<Row>[] = [
+    branch('g1', '第二批', [{ id: 'a', 标题: '张' }, { id: 'b', 标题: '安' }]),
+    branch('g2', '第一批', [], [
+      branch('g2a', '子组', [{ id: 'c', 标题: '李' }, { id: 'd', 标题: '白' }])
+    ])
+  ]
+
+  it('组内按拼音序', () => {
+    const out = sortTreeByTitle(tree, titleOf)
+    expect(out[0].entries.map(titleOf)).toEqual(['安', '张'])
+  })
+
+  it('递归到子组（深层不排会看着像没生效）', () => {
+    const out = sortTreeByTitle(tree, titleOf)
+    expect(out[1].children[0].entries.map(titleOf)).toEqual(['白', '李'])
+  })
+
+  it('组的先后和名字都不动', () => {
+    const out = sortTreeByTitle(tree, titleOf)
+    expect(out.map((item) => item.name)).toEqual(['第二批', '第一批'])
+    expect(out[1].children.map((item) => item.name)).toEqual(['子组'])
+  })
+
+  it('total 不变（组头数字要和看到的条目对得上）', () => {
+    const out = sortTreeByTitle(tree, titleOf)
+    expect(out.map((item) => item.total)).toEqual(tree.map((item) => item.total))
+  })
+
+  it('不修改入参', () => {
+    sortTreeByTitle(tree, titleOf)
+    expect(tree[0].entries.map(titleOf)).toEqual(['张', '安'])
   })
 })

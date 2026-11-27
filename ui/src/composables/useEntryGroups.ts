@@ -62,7 +62,14 @@ export function useEntryGroups<T extends { id: string }>(
 
   const groupsKey = computed(() => `${keyPrefix}:${pageName()}`)
 
-  /** 按树切好的条目（未分组永远排最后，`id` 是空串）。 */
+  /**
+   * 按树切好的条目（未分组永远排最后，`id` 是空串）。
+   *
+   * 这里**不管排序**：传进来的 `entries` 是什么顺序，每组就按什么顺序排
+   * （分桶是按数组顺序 push 的）。侧栏的「按名称」是建完树之后由
+   * `ui/groupTree.sortTreeByTitle` 重排每个节点的（见 `EntryList`）——
+   * 「分组」和「排序」是两件事，混在一个 composable 里，两边都得读一遍才敢改。
+   */
   const groupedTree = computed<GroupTreeNode<T>[]>(() =>
     buildTree(groupNodes.value, entries(), entryAssign.value)
   )

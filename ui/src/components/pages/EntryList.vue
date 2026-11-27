@@ -14,12 +14,18 @@
  */
 import type { Entry } from '../../api/pages'
 import type { GroupTreeNode } from '../../ui/groupTree'
-import { computed, ref } from 'vue'
-import { filterTree } from '../../ui/groupTree'
+import { computed, onMounted, ref } from 'vue'
+import { DArrowLeft, DArrowRight, Sort } from '@element-plus/icons-vue'
+import { filterTree, sortTreeByTitle } from '../../ui/groupTree'
+import { useAppStore } from '../../stores/app'
+import { useEntrySort } from '../../composables/useEntrySort'
+import { useHotkeys } from '../../ui/hotkeys'
 import GroupTreeNodeView from '../common/GroupTreeNode.vue'
 import TreeFilterBar from '../common/TreeFilterBar.vue'
 
 const props = defineProps<{
+  /** 页面名：排序偏好按页存（`entryGroupsSort:<页名>`）。 */
+  pageName: string
   entries: Entry[]
   /** 分组树（未分组是 id 为空的最后一项）。 */
   groups: GroupTreeNode<Entry>[]
@@ -61,12 +67,33 @@ const emit = defineEmits<{
 /** 侧栏搜索词（只在本地筛，不动落盘的分组）。 */
 const keyword = ref('')
 
+const app = useAppStore()
+/** 整栏收起：状态在 store 里，切页重建这个组件时不会弹回来。 */
+const mini = computed(() => app.entryListMini)
+
+/**
+ * 组内条目排序（按页存）。**排的是树里每个节点的 entries**，不动节点顺序 ——
+ * 组的先后是用户手建的，按组名重排会把它打乱。
+ */
+const entrySort = useEntrySort(() => `entryGroupsSort:${props.pageName}`)
+const sortMode = computed(() => entrySort.mode.value)
+onMounted(() => void entrySort.load())
+
+/** 收起/展开（Ctrl+B）。注册在组件里：条目栏只在数据页存在。 */
+useHotkeys(() => [
+  { key: 'b', ctrl: true, inEditable: true, handler: () => app.toggleEntryList() }
+])
+
 /** 搜「组名命中整组、条目命中留祖先」的规则在 `filterTree` 里。 */
-const shown = computed(() =>
-  filterTree(props.groups, keyword.value, (item, kw) =>
+const shown = computed(() => {
+  // 先筛后排：被筛掉的条目没必要参与排序
+  const filtered = filterTree(props.groups, keyword.value, (item, kw) =>
     ((item as Entry).标题 || '').toLowerCase().includes(kw)
   )
-)
+  return sortMode.value === 'name'
+    ? sortTreeByTitle(filtered, (item) => (item as Entry).标题 || '')
+    : filtered
+})
 
 const searching = computed(() => keyword.value.trim() !== '')
 const noHit = computed(() => searching.value && shown.value.length === 0)
@@ -86,16 +113,44 @@ const rowState = computed(() => ({
 </script>
 
 <template>
-  <aside class="entry-list" @click="emit('click-blank')">
+  <!-- 收起态：只留一条窄边，点它或按 Ctrl+B 再展开 -->
+  <aside
+    v-if="mini"
+    class="entry-list mini"
+    :title="`条目 ${entries.length}（点击展开）`"
+    @click="app.toggleEntryList()"
+  >
+    <button type="button" class="tool" title="展开条目栏（Ctrl+B）"
+      @click.stop="app.toggleEntryList()">
+      <el-icon><DArrowRight /></el-icon>
+    </button>
+    <span class="mini-count">{{ entries.length }}</span>
+  </aside>
+
+  <aside v-else class="entry-list" @click="emit('click-blank')">
     <div class="list-head">
-      <span>条目 {{ entries.length }}</span>
+      <span class="head-count">条目 {{ entries.length }}</span>
+      <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
       <span class="fill" />
+      <button type="button" class="tool" title="收起条目栏（Ctrl+B）"
+        @click.stop="app.toggleEntryList()">
+        <el-icon><DArrowLeft /></el-icon>
+      </button>
+    </div>
+
+    <!-- 分组 / 多选 / 排序单独一行：215px 塞进标题行会挤掉「未保存」 -->
+    <div class="list-actions">
       <el-button size="small" type="primary" plain @click="emit('add-group')">分组</el-button>
       <el-button size="small" :type="multiMode ? 'danger' : 'default'" plain
         @click="emit('toggle-multi')">
         {{ multiMode ? '退出多选' : '多选' }}
       </el-button>
-      <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
+      <span class="fill" />
+      <button type="button" class="tool" :class="{ on: sortMode === 'name' }"
+        :title="sortMode === 'name' ? '正在按名称排序（点一下回到默认顺序）' : '按名称排序'"
+        @click.stop="void entrySort.toggle()">
+        <el-icon><Sort /></el-icon>
+      </button>
     </div>
 
     <TreeFilterBar
@@ -173,6 +228,29 @@ const rowState = computed(() => ({
   min-height: 0;
 }
 
+/* 收起后只占一条窄边：正文变宽，但仍然点得到「展开」 */
+.entry-list.mini {
+  width: 24px;
+  align-items: center;
+  padding-top: 3px;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.entry-list.mini:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.04));
+}
+
+/* 竖排的条数：横着排会占两行宽，竖着只占一列 */
+.mini-count {
+  writing-mode: vertical-rl;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+
 .list-head {
   flex: none;
   display: flex;
@@ -183,6 +261,51 @@ const rowState = computed(() => ({
   color: var(--muted);
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
+}
+
+/* 条数字可以被压缩：窄栏里它比按钮更能让位 */
+.head-count {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.list-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 纯图标按钮（收起箭头 / 排序）：和 TreeFilterBar 里那对保持一致 */
+.tool {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tool:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.06));
+  color: var(--text);
+}
+
+/* 排序生效时点亮：不然分不清现在看到的是哪种顺序 */
+.tool.on {
+  background: color-mix(in srgb, var(--accent, #4070f4) 14%, transparent);
+  color: var(--accent, #4070f4);
 }
 
 .list {
