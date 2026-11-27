@@ -28,6 +28,20 @@ pub fn read_text_file(path: String, max_bytes: Option<u64>) -> CmdResult<String>
 }
 
 
+/// 把一个**文本文件**写到用户刚在「另存为」里选好的位置（表格块导出 CSV 用）。
+///
+/// 和读一样收紧：只收文本、限个大小。路径由对话框给，后端不自己拼路径 ——
+/// 这样「写到哪儿」永远是用户的动作，不是程序的决定。
+#[tauri::command]
+pub fn write_text_file(path: String, text: String) -> CmdResult<()> {
+    const LIMIT: usize = 64 * 1024 * 1024;
+    if text.len() > LIMIT {
+        return Err(format!("内容太大（{} 字节，上限 {LIMIT}）", text.len()));
+    }
+    std::fs::write(&path, text.as_bytes()).map_err(|e| format!("写不进 {path}：{e}"))?;
+    Ok(())
+}
+
 /// 阶段 0 的验收标准：前端 `invoke("ping")` 必须拿到 `"pong"`。
 #[tauri::command]
 pub fn ping() -> String {

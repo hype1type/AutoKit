@@ -16,12 +16,14 @@
  * 断开就是把快照留成普通文字，由调用方决定怎么落值。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { Link, Refresh } from '@element-plus/icons-vue'
+import { Link, Position, Refresh } from '@element-plus/icons-vue'
 
 import type { BlockDef, Entry, PagePayload } from '../../api/pages'
 import { getPage, listPages } from '../../api/pages'
+import { useAppStore } from '../../stores/app'
 import { toastError } from '../../ui/feedback'
 import { TEXT_KINDS } from '../../ui/textKinds'
+import { PAGE_PREFIX } from '../../views/registry'
 
 /** 引用块的值。 */
 interface RefValue {
@@ -56,6 +58,26 @@ const targetTitle = ref('')
 
 const snapshot = computed(() => (props.modelValue?.文本 ?? '').trim())
 const target = computed(() => props.modelValue ?? {})
+const app = useAppStore()
+
+/**
+ * 跳到原文：切到目标那一页，并选中被引用的条目。
+ *
+ * 走 `requestNav`（唯一的导航入口）：当前页还有没保存的改动时它会先问，
+ * 不会为了跳一下就把草稿丢掉。
+ *
+ * 页还在但条目没了（`state === 'missing'`）也允许跳 —— 落到那一页上，
+ * 人还能自己找；只有「页都读不到」时才禁用。
+ */
+async function jumpToSource() {
+  const ref_ = props.modelValue
+  if (!ref_?.页) return
+  await app.requestNav({
+    tool: `${PAGE_PREFIX}${ref_.页}`,
+    pageName: ref_.页,
+    entryId: ref_.条目
+  })
+}
 
 function asText(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -188,6 +210,16 @@ function unlink() {
         <el-tag v-else-if="state === 'stale'" size="small" type="warning">目标已改</el-tag>
         <el-tag v-else-if="state === 'error'" size="small" type="info">读不到</el-tag>
         <span class="fill" />
+        <el-button
+          v-if="target.页 && state !== 'error'"
+          size="small"
+          text
+          :icon="Position"
+          title="跳到被引用的那一条（当前页有未保存的改动会先问）"
+          @click="jumpToSource"
+        >
+          定位
+        </el-button>
         <el-button
           v-if="!readonly"
           size="small"

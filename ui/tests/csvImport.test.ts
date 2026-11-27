@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { columnTitleMap, planCsvImport } from '../src/ui/csvImport'
+import { columnTitleMap, planCsvImport, toCsv } from '../src/ui/csvImport'
 import type { ColumnDef } from '../src/api/pages'
 
 function column(key: string, header?: string[]): ColumnDef {
@@ -122,5 +122,34 @@ describe('planCsvImport', () => {
     planCsvImport(grid, COLS, { allowNewColumns: true })
     expect(grid).toEqual(copy)
     expect(COLS.map((item) => item.键)).toEqual(['规格', '材料', '长度'])
+  })
+})
+
+/**
+ * 反向：表格 → CSV（交给 WPS）。
+ *
+ * 这里钉住三件会让人「打开是乱码 / 列错位」的事：BOM（WPS 不认无 BOM 的
+ * UTF-8 中文）、表头用显示名而不是列键、含逗号引号换行的值要加引号。
+ */
+describe('toCsv', () => {
+  it('带 BOM、表头取显示名、CRLF 结尾', () => {
+    const text = toCsv(COLS, [{ 规格: 'A', 材料: '铜', 长度: '10' }])
+    expect(text.startsWith('\ufeff')).toBe(true)
+    expect(text).toBe('\ufeff规格,材料,长度 mm\r\nA,铜,10\r\n')
+  })
+
+  it('没有显示名时用列键', () => {
+    expect(toCsv([column('规格', [''])], [{ 规格: 'A' }])).toContain('规格')
+  })
+
+  it('含逗号 / 引号 / 换行的值加引号并翻倍', () => {
+    const text = toCsv([column('备注', ['备注'])], [{ 备注: 'a,b' }, { 备注: '他说"好"' }, { 备注: '两\n行' }])
+    expect(text).toContain('"a,b"')
+    expect(text).toContain('"他说""好"""')
+    expect(text).toContain('"两\n行"')
+  })
+
+  it('空行 / 缺值导出成空串，不写 null', () => {
+    expect(toCsv([column('A', ['A']), column('B', ['B'])], [{ A: '1' }])).toContain('1,')
   })
 })

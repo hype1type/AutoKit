@@ -110,3 +110,20 @@ export function planCsvImport(
   const unmatched = looksLikeHeader ? order.filter((key) => !key).length : 0
   return { addColumns, rows, looksLikeHeader, unmatched }
 }
+
+/**
+ * 表格行 → CSV 文本（反向：把系统里的表交给 WPS）。
+ *
+ * 表头取列的显示名（`表头` 多段用空格连，与导入时的对法一致），没有就用键；
+ * 值里含逗号 / 引号 / 换行时加引号并把引号翻倍 —— 就是 RFC 4180 那一套。
+ * 带 BOM：WPS / Excel 打开 UTF-8 中文 CSV 不加 BOM 会花屏。
+ */
+export function toCsv(columns: readonly ColumnDef[], rows: readonly TableRow[]): string {
+  const escape = (value: unknown): string => {
+    const text = value == null ? '' : String(value)
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  }
+  const head = columns.map((column) => escape((column.表头 ?? []).join(' ').trim() || column.键))
+  const body = rows.map((row) => columns.map((column) => escape(row[column.键])))
+  return `\ufeff${[head, ...body].map((line) => line.join(',')).join('\r\n')}\r\n`
+}

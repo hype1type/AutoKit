@@ -462,6 +462,15 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
   `draft.表`）。原来直接摸 `props.draft.表` 的地方都收进了 `tableData()` —— 漏一处
   就是"界面上改了、存下去没变"。
 * **交叉引用不做反向索引**："谁引用了我"靠全库扫，页数不多，少一处会不同步的状态。
+* **交叉引用的「定位」走 `requestNav`**（唯一导航入口）：`tool: page:<页>` +
+  `pageName` + `entryId`，目标页的 `onMounted` 用 `consumeNav` 取走并选中那一条。
+  别直接改 `activeTool` —— 那会绕过「当前页还有未保存的草稿」的询问，跳一下丢一路改动。
+* **表格块的建表时机要 `watch(readonly)`，不能只在 `onMounted`**：`EntryForm` 在
+  查看 ↔ 编辑之间切换时**不重新挂载**，只靠 `onMounted` 的话，从查看态进来的表
+  永远是空的，界面上只剩一句提示。建出来的表先放本地（`local`），第一次真动它
+  （`@dirty`）才写回条目 —— 免得「只是看一眼」就把条目标脏、还写进三列占位列。
+* **表格块的 CSV 是一对**：导入 `EntryTable::importCsv`（`ui/csvImport.ts::planCsvImport`），
+  导出 `toCsv` + 命令 `write_text_file`。导出必须带 BOM，否则 WPS 打开中文是乱码。
 * **打印**：表格块在 `PRINT_EXCLUDED` 里（不能被 `EntryForm` 画成虚拟滚动控件），
   由 `printSheet.ts::printBlockTable` 单独排成真表，`PrintTableBlock.vue` 渲染。
 

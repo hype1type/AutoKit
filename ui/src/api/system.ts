@@ -21,6 +21,10 @@ export const openDataDir = () => call<void>('open_data_dir')
 /** 读一个文本文件（CSV 导入用；只收文本、有大小上限）。 */
 export const readTextFile = (path: string) => call<string>('read_text_file', { path })
 
+/** 写一个文本文件（表格块导出 CSV 用；路径来自「另存为」对话框）。 */
+export const writeTextFile = (path: string, text: string) =>
+  call<void>('write_text_file', { path, text })
+
 /** 最近的运行日志（诊断用）。 */
 export const recentLogs = (lines = 120) => call<string>('recent_logs', { lines })
 
