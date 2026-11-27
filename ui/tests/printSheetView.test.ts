@@ -8,6 +8,9 @@
  * `EntryForm` 用 stub 替掉：这里验的是「传下去的块已经筛过 / 只读」，不是块怎么画
  * （那条链在 `blockKinds` 与各 Field 的用例里）。
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -135,5 +138,25 @@ describe('PrintSheet', () => {
   it('页说明有才显示', () => {
     expect(mountIt(sheet({ note: '含左右两侧' })).find('.note').text()).toBe('含左右两侧')
     expect(mountIt(sheet()).find('.note').exists()).toBe(false)
+  })
+})
+
+/**
+ * 打印样式的源码护栏。
+ *
+ * 这两条一漏，PDF 就不是「少一点样式」而是**多出来一堆东西**：
+ * 不藏 `#app` → 标题栏、侧栏、工具栏全打进纸里；不藏按钮 → 每个块上的
+ * 「结构 / 汇总」「复制」「打开链接」排成一片灰框。样式错了用例不会红，
+ * 只有拿到 PDF 的人看得出来，所以在这里钉一下。
+ */
+describe('PrintSheet 的打印样式', () => {
+  it('必须藏掉应用外壳和按钮', () => {
+    const src = readFileSync(
+      resolve(process.cwd(), 'src/components/pages/PrintSheet.vue'),
+      'utf8'
+    )
+    expect(src).toContain('@media print')
+    expect(src).toContain('#app')
+    expect(src).toContain('.print-overlay button')
   })
 })

@@ -266,6 +266,18 @@ function cellAlign(table: PrintTable, index: number): 'left' | 'center' | 'right
     background: #fff;
   }
 
+  /*
+   * 纸面上一律不许出现按钮：查看态的块里仍有操作入口（BOM 的「结构 / 汇总」
+   * 「全展开」、字段上的复制 / 打开链接…）。它们被点不了是一回事，被打出来
+   * 一排灰框是另一回事。勾选框留着 —— 勾没勾本身是内容（比如「已校对」）。
+   */
+  .print-overlay button,
+  .print-overlay .el-button,
+  .print-overlay .el-switch,
+  .print-overlay .seg {
+    display: none !important;
+  }
+
   .print-overlay .sheet {
     width: auto;
     min-height: 0;
