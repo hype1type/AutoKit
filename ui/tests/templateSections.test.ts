@@ -108,11 +108,12 @@ describe('BlockSection', () => {
     const wrapper = mountBlocks()
     const button = wrapper.findAll('button').find((item) => item.text().includes('加块'))
     await button?.trigger('click')
-    // 已有的两个块叫「规格」「材料」，新块就用默认名
+    // 已有两个块，新块的键按类型编码起（文字 → txt01），显示名按类型填「文字」
     await vi.waitFor(() => {
       // 弹窗里第一个输入框是「显示名」，第二个才是「键」
       const inputs = document.body.querySelectorAll<HTMLInputElement>('.el-dialog input')
-      expect(inputs[1]?.value).toBe('新块')
+      expect(inputs[0]?.value).toBe('文字')
+      expect(inputs[1]?.value).toBe('txt01')
     })
 
     const confirm = Array.from(document.body.querySelectorAll('button')).find(
@@ -123,7 +124,8 @@ describe('BlockSection', () => {
 
     const added = wrapper.emitted('add')
     expect(added).toBeTruthy()
-    expect((added?.[0]?.[0] as BlockDef).键).toBe('新块')
+    expect((added?.[0]?.[0] as BlockDef).键).toBe('txt01')
+    expect((added?.[0]?.[0] as BlockDef).显示名).toBe('文字')
     expect(wrapper.emitted('changed')).toBeTruthy()
   })
 

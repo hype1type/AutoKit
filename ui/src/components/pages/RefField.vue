@@ -55,6 +55,13 @@ const state = ref<State>(props.modelValue?.页 ? 'ok' : 'unset')
 const current = ref(String(props.modelValue?.文本 ?? ''))
 /** 目标那条目的标题（显示「引的是谁」）。 */
 const targetTitle = ref('')
+/**
+ * 目标块的名字（显示名）。
+ *
+ * 键是内部编码（`txt01` / `ref02`），给人看的是显示名 —— 以前这一行直接印键，
+ * 改成编码规则之后就会显示成「门总装 · 前门线束 · txt01」，等于没说引的是什么。
+ */
+const targetLabel = ref('')
 
 const snapshot = computed(() => (props.modelValue?.文本 ?? '').trim())
 const target = computed(() => props.modelValue ?? {})
@@ -93,6 +100,7 @@ async function load(write = false) {
     state.value = 'unset'
     current.value = ''
     targetTitle.value = ''
+    targetLabel.value = ''
     return
   }
   try {
@@ -102,9 +110,12 @@ async function load(write = false) {
       state.value = 'missing'
       current.value = ''
       targetTitle.value = ''
+      targetLabel.value = ''
       return
     }
     targetTitle.value = entry.标题 || entry.id
+    targetLabel.value =
+      (payload.blocks ?? []).find((block) => block.键 === ref_.键)?.显示名 || ''
     const text = asText(entry.块?.[ref_.键]).trim()
     current.value = text
     state.value = text === snapshot.value ? 'ok' : 'stale'
@@ -238,10 +249,10 @@ function unlink() {
           原来引的是「{{ snapshot || '（空）' }}」，目标已删除
         </template>
         <template v-else-if="state === 'stale'">
-          {{ target.页 }} · {{ targetTitle }} · {{ target.键 }}（快照：{{ snapshot || '空' }}）
+          {{ target.页 }} · {{ targetTitle }} · {{ targetLabel || target.键 }}（快照：{{ snapshot || '空' }}）
         </template>
         <template v-else>
-          {{ target.页 }} · {{ targetTitle }} · {{ target.键 }}
+          {{ target.页 }} · {{ targetTitle }} · {{ targetLabel || target.键 }}
         </template>
       </div>
     </template>

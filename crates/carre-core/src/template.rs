@@ -490,6 +490,10 @@ impl Template {
     }
 
     /// 加一个块，返回它的下标。键按类型自动起（正文 / 示意图 / 参考链接…）。
+    ///
+    /// **模板编辑器不走这里**：界面上新块的键是「类型代号 + 序号」（`txt01` / `sel02`），
+    /// 规则在 `ui/ui/blockKeys.ts`。这里是给用例和编程式建模板用的，保留中文可读的旧行为
+    /// （键是内部标识，两套并存不冲突）。
     pub fn add_block(&mut self, kind: BlockKind) -> usize {
         let base = match kind {
             BlockKind::LongText => "正文",
@@ -510,6 +514,8 @@ impl Template {
         };
         let key = self.unique_key(base);
         let mut block = BlockDef::new(&key, kind.clone()).with_layout_defaults();
+        // 显示名先按类型填：界面上不允许出现「键」这种内部名字顶在字段名上
+        block.label = kind.as_str().to_string();
         // 预设自带子块：加一块 = 一次把成套字段铺开（用户还能逐个改）
         if let BlockKind::Group(preset) = kind {
             block.sub = preset.sub_blocks();
@@ -732,6 +738,7 @@ mod store;
 pub use recycle::*;
 pub use store::*;
 
-#[cfg(test)]
+
+#[cfg(test)]
 #[path = "template_tests.rs"]
 mod tests;

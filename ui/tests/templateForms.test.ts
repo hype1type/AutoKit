@@ -51,9 +51,16 @@ describe('uniqueName', () => {
 })
 
 describe('块的表单', () => {
-  it('新增时避开已有的键', () => {
-    expect(blankBlockForm(['新块', '新块2']).键).toBe('新块3')
-    expect(blankBlockForm([]).键).toBe('新块')
+  it('新增时按类型编码起键：txt01，避开已有的', () => {
+    expect(blankBlockForm([]).键).toBe('txt01')
+    expect(blankBlockForm(['txt01', 'txt02']).键).toBe('txt03')
+    // 只算同前缀：别的类型占了 3 号不影响文字块
+    expect(blankBlockForm(['sel01', 'sel02']).键).toBe('txt01')
+  })
+
+  it('新增时显示名按类型填上（不空着、不叫「新块」）', () => {
+    expect(blankBlockForm([]).显示名).toBe('文字')
+    expect(blankBlockForm([], ['文字']).显示名).toBe('文字2')
   })
 
   it('打开已有块：下拉候选值拼成一行', () => {

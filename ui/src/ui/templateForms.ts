@@ -12,6 +12,7 @@
  *  - 不过滤空串 → 「复制」块里混进一个空块名，界面上多一个空条目。
  */
 import type { BlockDef, ColumnDef } from '../api/pages'
+import { nextKey } from './blockKeys'
 
 /** 块弹窗里的表单：比 `BlockDef` 多一个「候选值写成一行」的中间态。 */
 export interface BlockForm extends BlockDef {
@@ -42,11 +43,18 @@ export function uniqueName(base: string, taken: readonly string[]): string {
 // 块
 // ---------------------------------------------------------------------------
 
-export function blankBlockForm(takenKeys: readonly string[]): BlockForm {
+export function blankBlockForm(
+  takenKeys: readonly string[],
+  /** 模板里已有的显示名（新块的显示名要避开它们，否则表单上两行一个名字）。 */
+  takenTitles: readonly string[] = []
+): BlockForm {
+  const 类型 = '文字'
   return {
-    键: uniqueName('新块', takenKeys),
-    显示名: '',
-    类型: '文字',
+    // 键按类型编码起（txt01…），显示名按类型填（文字）。两者互不跟随，见 blockKeys.ts
+    键: nextKey(类型, takenKeys),
+    // 显示名先按类型填上：用户要改就改，不改也不会在表单上出现「新块」这种话
+    显示名: uniqueName(类型, takenTitles),
+    类型,
     分组: '',
     占宽: '半栏',
     必填: false,

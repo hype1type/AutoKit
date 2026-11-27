@@ -14,12 +14,15 @@ import { Refresh } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
 import { useAppStore } from '../../stores/app'
+import { isAutoKey, nextKey } from '../../ui/blockKeys'
 import { subsOf } from '../../ui/blockPresets'
+import { addSubField, setOptionsText, settleSubKeys, SUB_KINDS } from '../../ui/blockSubForm'
 import {
   blankBlockForm,
   blockFormError,
   blockFormOf,
   blockFromForm,
+  uniqueName,
   type BlockForm
 } from '../../ui/templateForms'
 
@@ -57,6 +60,27 @@ const visible = computed({
 
 const form = ref<BlockForm | null>(null)
 
+/** 上一次选的类型：切类型时判断「显示名是不是还停在出厂名」。 */
+let lastType = ''
+
+/** 模板里已有的显示名（不含正在编辑的这块）——新块的出厂名要避开它们。 */
+function takenTitles(): string[] {
+  return props.candidates.map((other) => other.显示名).filter(Boolean)
+}
+
+/**
+ * 显示名还是「出厂名」吗（类型名本身，或类型名 + 序号）。
+ *
+ * 只在是的时候跟着类型改 —— 用户起过名字（「件号」「左前门线束」）就不能动，
+ * 切个类型把人家写的名字冲掉，比留个旧名字难查得多。
+ */
+function isAutoTitle(label: string, type: string): boolean {
+  const text = label.trim()
+  if (!text) return true
+  if (!type) return false
+  return text === type || new RegExp(`^${type}\\d+$`).test(text)
+}
+
 /** 每次打开都从父给的那份重新克隆，关掉就丢掉（不留上一次的半成品）。 */
 watch(
   () => props.modelValue,
@@ -65,7 +89,10 @@ watch(
       form.value = null
       return
     }
-    form.value = props.block ? blockFormOf(props.block) : blankBlockForm(props.takenKeys)
+    form.value = props.block
+      ? blockFormOf(props.block)
+      : blankBlockForm(props.takenKeys, takenTitles())
+    lastType = form.value.类型
   },
   { immediate: true }
 )
@@ -93,6 +120,16 @@ const GROUP_KINDS = ['选型', '原理图', '线束', '分组']
 async function onTypeChange(kind: string) {
   const target = form.value
   if (!target) return
+  // 新块的键是「类型代号 + 序号」，切类型要跟着换（否则选型块顶着 txt01）；
+  // **编辑已有的块绝不换键** —— 换键 = 存量数据找不到落点，静默丢值
+  if (!props.block && isAutoKey(target.键, lastType || target.类型)) {
+    target.键 = nextKey(kind, props.takenKeys)
+  }
+  // 显示名还停在「类型的出厂名」时跟着类型走；用户自己起过名的不动
+  if (isAutoTitle(target.显示名, lastType)) {
+    target.显示名 = uniqueName(kind, props.candidates.map((other) => other.显示名).filter(Boolean))
+  }
+  lastType = kind
   if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) setOption(0, props.macros[0])
   // 组：里面还空着就铺一套——**已经有子块的不动**，否则从「选型」切到「原理图」
   // 会把用户改过的字段全冲掉
@@ -111,83 +148,26 @@ async function onTypeChange(kind: string) {
 // 组里的子字段
 // ---------------------------------------------------------------------------
 
-/** 能进组的类型（和 core 的 `BlockKind::is_group_child` 一致）。 */
-const SUB_KINDS = ['文字', '长文本', '数值', '日期', '下拉', '链接', '标签', '附件']
-
-/** 「字段」「字段2」…里第一个没被占用的。 */
-function subKey(list: { 键: string }[]): string {
-  const taken = list.map((sub) => sub.键)
-  let index = 1
-  let key = '字段'
-  while (taken.includes(key)) {
-    index += 1
-    key = `字段${index}`
-  }
-  return key
-}
-
-function addSub() {
-  const target = form.value
-  if (!target) return
-  const list = target.子块 ?? (target.子块 = [])
-  list.push({
-    键: subKey(list),
-    显示名: '',
-    类型: '文字',
-    分组: '',
-    占宽: '半栏',
-    必填: false,
-    单位: '',
-    选项: [],
-    说明: '',
-    对齐: '居左',
-    字号: '正常',
-    加粗: false
-  })
-}
-
-/** 表格块的初始列名：一行顿号分隔，存回 `选项`（core 约定：表格块的选项就是列名）。 */
-function setBlockColumns(text: string) {
-  const target = form.value
-  if (!target) return
-  target.选项 = text
-    .split(/[、,，]/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
-/** 下拉子字段的候选值：弹窗里写一行顿号分隔，存回数组。 */
-function setSubOptions(sub: BlockDef, text: string) {
-  sub.选项 = text
-    .split(/[、,，]/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
 function removeSub(index: number) {
   form.value?.子块?.splice(index, 1)
 }
 
-/**
- * 确定前：还叫「字段 / 字段2」的子键，用显示名重算。
- *
- * 只在键还是自动名时改 —— 用户改显示名不该偷偷搬数据落点（键定了就不改，
- * 见 `AGENTS.md`）。自动名是「刚加还没起名」的状态，这时候改名最安全。
- */
-function settleSubKeys() {
-  const list = form.value?.子块 ?? []
-  for (const sub of list) {
-    if (!/^字段\d*$/.test(sub.键)) continue
-    const name = sub.显示名.trim().replace(/[\\/:.*?"<>|\s]/g, '')
-    if (!name) continue
-    if (!list.some((other) => other !== sub && other.键 === name)) sub.键 = name
-  }
+function addSub() {
+  if (form.value) addSubField(form.value)
 }
+
+/** 表格块的初始列：一行顿号分隔（`setOptionsText` 与下拉候选值共用）。 */
+function setBlockColumns(text: string) {
+  const target = form.value
+  if (!target) return
+  setOptionsText(target, text)
+}
+
 
 function confirm() {
   const target = form.value
   if (!target) return
-  settleSubKeys()
+  settleSubKeys(target)
   const block = blockFromForm(target)
   const error = blockFormError(block, props.takenKeys)
   if (error) {
@@ -448,7 +428,7 @@ function confirm() {
               size="small"
               class="sub-options"
               placeholder="候选值，顿号分隔"
-              @update:model-value="(text: string) => setSubOptions(sub, String(text ?? ''))"
+              @update:model-value="(text: string) => setOptionsText(sub, String(text ?? ''))"
             />
             <el-input v-else v-model="sub.单位" size="small" class="sub-unit" placeholder="单位" />
             <el-button size="small" text type="danger" @click="removeSub(index)">×</el-button>
