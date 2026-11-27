@@ -1,11 +1,20 @@
-//! 读 CATIA **当前激活产品**的顶层一层件（BOM 清单块用）。
+//! 读 CATIA **当前激活产品**的件（BOM 清单块用）。
 //!
-//! 为什么只读一层：这是和用户确认过的口径 —— 顶层 BOM 就是「这个总成下面装了
-//! 什么」，子装配算一行（数量 = 实例数），不往下钻。全展平要递归几百上千个
-//! IDispatch，慢且没有任何进度感，而多数时候核对的正是顶层这一层。
+//! 两种读法：
+//! * **只读顶层**（`expand = false`）：这个总成下面装了什么，子装配算一行；
+//! * **展开子件**（`expand = true`）：一直钻到最底层的零件，子件数量按实例数累计
+//!   （父件出现 2 次、里面有 3 个螺栓 → 螺栓 6 个，靠「逐实例遍历」自然成立）。
 //!
-//! 走 Rust 直连 COM（不跑 Python）：产品结构就是几个属性和一个集合，
-//! `catia.rs` 里已经有连实例 / 取属性 / 读 DISPID 的那套，不必再维护一份脚本。
+//! 零件号怎么读（用户反馈过两次：「零件号显示的是实例名」）：
+//!
+//! 1. `Product.PartNumber`；
+//! 2. 空就退到 `Product.ReferenceProduct.PartNumber`（复制来的件常只有引用件上有编号）；
+//! 3. 再退到 `ReferenceProduct.Name`（= 被引用部件的名字，通常就是 CATPart 文件名）；
+//! 4. 都没有才承认「没有」，交给 `carre_core::bom` 用实例名顶上。
+//!
+//! **第 4 种必须报出来**。core 的兜底是静默的，界面上「编号真的叫这个」和
+//! 「没读到 / 本来就是空的」长得一模一样 —— 不报的话用户永远只能猜。
+//! 所以这里分别统计「属性为空」和「COM 读取失败」，各自带几个实例名当例子。
 //!
 //! **调用方必须保证不在主线程**：这里是同步 COM 调用（见 `commands/bom.rs`）。
 
@@ -21,9 +30,17 @@ use crate::catia::BomSnapshot;
 
 /// 顶层实例数的上限：正常总成几百个，几万个只能是数据出了问题
 /// （或者 `Count` 读到了别的东西），别让界面卡在那儿等一个没尽头的循环。
-const MAX_INSTANCES: i32 = 20_000;
+const MAX_TOP: i32 = 20_000;
 
-pub fn read() -> Result<BomSnapshot, String> {
+/// 展开后**总条数**的上限。深装配一层套一层很容易上万，超过就停下并告警 ——
+/// 半份清单比卡死好，而且告警里会写清是截断的。
+const MAX_TOTAL: usize = 50_000;
+
+/// 递归深度上限。CATIA 的产品树不会成环，但损坏的文档 / 递归引用会，
+/// 有个硬上限才不至于把栈跑穿。
+const MAX_DEPTH: i32 = 12;
+
+pub fn read(expand: bool) -> Result<BomSnapshot, String> {
     let _scope = super::ComScope::new()?;
     let app = super::catia_app()?;
     let doc = super::property_object(&app, "ActiveDocument")
@@ -44,47 +61,178 @@ pub fn read() -> Result<BomSnapshot, String> {
     let children = super::property_object(&root, "Products")
         .map_err(|_| format!("「{file}」没有子件（Product.Products 取不到）"))?;
     let count = int_of(&children, "Count").unwrap_or(0);
-    if count > MAX_INSTANCES {
+    if count > MAX_TOP {
         return Err(format!(
-            "顶层有 {count} 个实例，超过上限 {MAX_INSTANCES}。\n这通常是读到了别的集合，先确认 CATIA 里激活的是要读的那个装配。"
+            "顶层有 {count} 个实例，超过上限 {MAX_TOP}。\n这通常是读到了别的集合，先确认 CATIA 里激活的是要读的那个装配。"
         ));
     }
 
-    crate::log_info!("读 BOM：{file}（顶层 {count} 个实例）");
-    let mut instances = Vec::with_capacity(count.max(0) as usize);
-    let mut warnings: Vec<String> = Vec::new();
-    let mut failed = 0usize;
+    crate::log_info!(
+        "读 BOM：{file}（顶层 {count} 个实例，{}）",
+        if expand { "展开子件" } else { "只看顶层" }
+    );
 
-    for index in 1..=count {
-        let Ok(item) = item_at(&children, index) else {
-            failed += 1;
-            continue;
-        };
-        let instance = text_of(&item, "Name").unwrap_or_default();
-        let part_number = text_of(&item, "PartNumber").unwrap_or_default();
-        // 名称不单独读：就是实例名去掉末尾 `.N`（合并时做），标准件再由界面
-        // 拿零件号去标准件库里换成目录名。`Nomenclature` 别读了 —— 它常被回填成
-        // 编号或实例名，反而要一套「像不像名称」的判断去兜，那套判断还会误伤真名字。
-        if instance.is_empty() && part_number.is_empty() {
-            failed += 1;
-            continue;
-        }
-        instances.push(Instance {
-            instance,
-            part_number,
-        });
-    }
+    let mut walk = Walk::default();
+    walk_products(&children, 1, &mut walk, expand);
 
-    if failed > 0 {
-        warnings.push(format!("有 {failed} 个实例读不出名字或零件号，已跳过"));
+    let mut warnings = walk.warnings();
+    if walk.failed > 0 {
+        warnings.push(format!("有 {} 个实例读不出名字和零件号，已跳过", walk.failed));
     }
-    crate::log_info!("读 BOM 完成：{} 个实例", instances.len());
+    crate::log_info!(
+        "读 BOM 完成：{} 个实例（{} 个装配）",
+        walk.out.len(),
+        walk.assemblies
+    );
 
     Ok(BomSnapshot {
         product: file,
-        instances,
+        instances: walk.out,
         warnings,
     })
+}
+
+// ------------------------------------------------------------------ 递归读树
+
+#[derive(Default)]
+struct Walk {
+    out: Vec<Instance>,
+    /// 属性存在但为空（CATIA 里确实没编号）
+    empty_number: usize,
+    empty_samples: Vec<String>,
+    /// COM 调用失败（读不到）
+    unreadable_number: usize,
+    unreadable_samples: Vec<String>,
+    /// 碰到过的装配数（界面用来标「装配」）
+    assemblies: usize,
+    /// 名字和零件号都读不到的实例
+    failed: usize,
+    /// 撞到总条数上限 / 深度上限
+    truncated: bool,
+    too_deep: bool,
+}
+
+impl Walk {
+    fn warnings(&self) -> Vec<String> {
+        let mut list = Vec::new();
+        if self.empty_number > 0 {
+            list.push(format!(
+                "有 {} 个件的零件号在 CATIA 里是空的（如 {}），已用实例名顶上",
+                self.empty_number,
+                samples(&self.empty_samples)
+            ));
+        }
+        if self.unreadable_number > 0 {
+            list.push(format!(
+                "有 {} 个件的零件号读取失败（如 {}），已用实例名顶上",
+                self.unreadable_number,
+                samples(&self.unreadable_samples)
+            ));
+        }
+        if self.too_deep {
+            list.push(format!("装配超过 {MAX_DEPTH} 层，更深的部分没有展开"));
+        }
+        if self.truncated {
+            list.push(format!(
+                "展开的件超过 {MAX_TOTAL} 条上限，只读了前面这些（清单不完整）"
+            ));
+        }
+        list
+    }
+}
+
+fn samples(list: &[String]) -> String {
+    list.join("、")
+}
+
+/// 递归读一层 `Products` 集合。`depth` 从 1（顶层）开始。
+fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool) {
+    let count = int_of(products, "Count").unwrap_or(0);
+    for index in 1..=count {
+        if walk.out.len() >= MAX_TOTAL {
+            walk.truncated = true;
+            return;
+        }
+        let Ok(item) = item_at(products, index) else {
+            walk.failed += 1;
+            continue;
+        };
+
+        let instance = text_of(&item, "Name").unwrap_or_default();
+        let part_number = number_of(&item, &instance, walk);
+
+        // 先取子集合：既用来判断「是不是装配」，展开时也直接复用，
+        // 免得多调一次 `property_object`
+        let children = super::property_object(&item, "Products").ok();
+        let child_count = children
+            .as_ref()
+            .and_then(|collection| int_of(collection, "Count").ok())
+            .unwrap_or(0);
+        let assembly = child_count > 0;
+
+        if instance.is_empty() && part_number.is_empty() {
+            walk.failed += 1;
+            continue;
+        }
+        if assembly {
+            walk.assemblies += 1;
+        }
+
+        // 先记父件再往下钻：展开后父件排在它自己的子件前面，符合 BOM 的读法
+        walk.out.push(Instance::new(instance, part_number, assembly));
+
+        if expand && assembly {
+            if depth >= MAX_DEPTH {
+                walk.too_deep = true;
+            } else if let Some(collection) = children {
+                walk_products(&collection, depth + 1, walk, expand);
+            }
+        }
+    }
+}
+
+/// 零件号：`PartNumber` → 引用件编号 → 引用件名 → 空。
+///
+/// 空和读失败分开记：前者是 CATIA 里真的没填，后者是调用出错 ——
+/// 两种情况处置不一样（一个要用户补编号，一个是程序的问题）。
+fn number_of(item: &IDispatch, instance: &str, walk: &mut Walk) -> String {
+    match text_strict(item, "PartNumber") {
+        Ok(text) if !text.trim().is_empty() => return text,
+        Ok(_) => {}
+        Err(_) => {
+            walk.unreadable_number += 1;
+            if walk.unreadable_samples.len() < 3 {
+                walk.unreadable_samples.push(display(instance));
+            }
+        }
+    }
+
+    if let Ok(reference) = super::property_object(item, "ReferenceProduct") {
+        if let Ok(text) = text_strict(&reference, "PartNumber") {
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+        if let Ok(text) = text_strict(&reference, "Name") {
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+    }
+
+    walk.empty_number += 1;
+    if walk.empty_samples.len() < 3 {
+        walk.empty_samples.push(display(instance));
+    }
+    String::new()
+}
+
+fn display(instance: &str) -> String {
+    if instance.trim().is_empty() {
+        "（无实例名）".to_string()
+    } else {
+        instance.trim().to_string()
+    }
 }
 
 // ------------------------------------------------------------------ COM 取值
@@ -103,14 +251,21 @@ fn int_of(disp: &IDispatch, name: &str) -> Result<i32, String> {
 
 /// 读一个字符串属性；取不到 / 类型不对就是 `None`（名称这类字段本来就可能空）。
 fn text_of(disp: &IDispatch, name: &str) -> Option<String> {
-    let value = invoke(disp, name, DISPATCH_PROPERTYGET, Vec::new()).ok()?;
+    text_strict(disp, name).ok()
+}
+
+/// 和 `text_of` 一样，但**区分「空」和「读失败」**：
+/// 返回 `Ok("")` = 属性有、值是空；`Err` = 调用失败 / 类型不对。
+fn text_strict(disp: &IDispatch, name: &str) -> Result<String, String> {
+    let value = invoke(disp, name, DISPATCH_PROPERTYGET, Vec::new())?;
     unsafe {
         let inner = &*value.Anonymous.Anonymous;
         if !inner.vt.contains(VT_BSTR) {
-            return None;
+            // 不是字符串：当作「没有值」，不是读取失败（CATIA 对空字段就返回 VT_EMPTY）
+            return Ok(String::new());
         }
         let bstr: &BSTR = &inner.Anonymous.bstrVal;
-        Some(bstr.to_string())
+        Ok(bstr.to_string())
     }
 }
 

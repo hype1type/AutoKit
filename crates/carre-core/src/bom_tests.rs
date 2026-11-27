@@ -1,10 +1,12 @@
 use super::*;
 
 fn inst(instance: &str, part_number: &str) -> Instance {
-    Instance {
-        instance: instance.to_string(),
-        part_number: part_number.to_string(),
-    }
+    Instance::new(instance, part_number, false)
+}
+
+/// 装配（下面还有子件）：合计零件数时不算它。
+fn asm(instance: &str, part_number: &str) -> Instance {
+    Instance::new(instance, part_number, true)
 }
 
 /// 同一个零件号出现两次 → 一行、数量 2、实例名都留着。
@@ -126,4 +128,38 @@ fn no_name_filtering_at_all() {
     let (rows, _) = merge(&list);
     assert_eq!(rows[0].name, "Part1");
     assert_eq!(rows[1].name, "Q32005");
+}
+
+/// 装配标记会带到合并结果上：同一行既有装配又当零件出现时，仍算装配。
+#[test]
+fn assembly_flag_is_carried_to_the_row() {
+    let list = vec![asm("支架总成.1", "Q100"), asm("支架总成.2", "Q100")];
+    let (rows, _) = merge(&list);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].quantity, 2);
+    assert!(rows[0].assembly);
+}
+
+/// 零件行不能被装配标记污染：只有装配自己那几行是 assembly。
+#[test]
+fn plain_parts_are_not_assemblies() {
+    let list = vec![asm("总成.1", "Q100"), inst("螺栓.1", "Q200")];
+    let (rows, _) = merge(&list);
+    assert!(rows[0].assembly);
+    assert!(!rows[1].assembly);
+}
+
+/// 展开子件后数量就是实例数之和：父件出现 2 次、每次 3 个螺栓 → 6 个。
+/// （逐实例遍历自然成立，这里用「6 条实例」模拟展开结果，钉住数字不会被改动。）
+#[test]
+fn expanded_children_are_summed() {
+    let mut list = vec![asm("支架.1", "Q100"), asm("支架.2", "Q100")];
+    for _ in 0..6 {
+        list.push(inst("螺栓.1", "Q200"));
+    }
+    let (rows, _) = merge(&list);
+    assert_eq!(rows[0].part_number, "Q100");
+    assert_eq!(rows[0].quantity, 2);
+    assert_eq!(rows[1].part_number, "Q200");
+    assert_eq!(rows[1].quantity, 6);
 }

@@ -88,8 +88,39 @@ describe('BomField', () => {
     expect(rows[1].find('.qty').text()).toBe('2')
     expect(rows[1].find('.qty').attributes('title')).toBe('Q32005.1、Q32005.2')
 
-    expect(wrapper!.text()).toContain('共 2 个品种 · 6 件')
+    expect(wrapper!.text()).toContain('共 2 个品种 · 6 个零件')
     expect(wrapper!.text()).toContain('Q320-总成.CATProduct')
+  })
+
+  it('含子零件时扣掉装配：装配下面还有零件，不能算两遍', () => {
+    mountIt({
+      modelValue: {
+        ...value,
+        含子零件: true,
+        零件: [
+          { 零件号: 'Q100', 名称: '支架总成', 数量: 1, 实例名: ['支架总成.1'], 装配: true },
+          { 零件号: 'Q32005', 名称: '六角法兰面螺栓', 数量: 6, 实例名: ['Q32005.1'] }
+        ]
+      }
+    })
+    expect(wrapper!.text()).toContain('共 2 个品种 · 6 个零件')
+    expect(wrapper!.text()).toContain('另有 1 个子装配')
+    expect(wrapper!.findAll('.asm')).toHaveLength(1)
+  })
+
+  it('只看顶层时不扣装配：子装配本身就是顶层装的件', () => {
+    mountIt({
+      modelValue: {
+        ...value,
+        含子零件: false,
+        零件: [
+          { 零件号: 'Q100', 名称: '支架总成', 数量: 2, 实例名: [], 装配: true },
+          { 零件号: 'Q32005', 名称: '六角法兰面螺栓', 数量: 6, 实例名: [] }
+        ]
+      }
+    })
+    expect(wrapper!.text()).toContain('共 2 个品种 · 8 个零件')
+    expect(wrapper!.text()).not.toContain('另有')
   })
 
   it('标准件行的名称换成标准件库里的名字（不是光秃秃的编号）', async () => {
@@ -154,13 +185,35 @@ describe('BomField', () => {
   it('重新读取会清掉上次的「已校对」', async () => {
     mocks.bomRead.mockResolvedValueOnce({
       product: '总成.CATProduct',
-      rows: [{ partNumber: 'Q1', name: '螺栓', quantity: 1, instances: [] }],
+      rows: [{ partNumber: 'Q1', name: '螺栓', quantity: 1, instances: [], assembly: false }],
       warnings: []
     })
     mountIt({ modelValue: { ...value, 已校对: true } })
     await wrapper!.find('.head button').trigger('click')
     await flushPromises()
     expect(lastValue()['已校对']).toBe(false)
+    // 默认含子零件（用户要的是「这个总成里到底有哪些零件」）
+    expect(mocks.bomRead).toHaveBeenCalledWith(true)
+    expect(lastValue()['含子零件']).toBe(true)
+  })
+
+  it('取消「含子零件」后读顶层，并把读法记进值里', async () => {
+    mocks.bomRead.mockResolvedValueOnce({
+      product: '总成.CATProduct',
+      rows: [{ partNumber: 'Q100', name: '支架总成', quantity: 1, instances: [], assembly: true }],
+      warnings: []
+    })
+    mountIt({ modelValue: null })
+    const box = wrapper!.find('.head .expand input')
+    await box.setValue(false)
+    await wrapper!.find('.head button').trigger('click')
+    await flushPromises()
+
+    expect(mocks.bomRead).toHaveBeenCalledWith(false)
+    const written = lastValue()
+    expect(written['含子零件']).toBe(false)
+    // 装配标记一路带进值里（界面据此标「装配」、合计时跳过）
+    expect(written['零件'][0]['装配']).toBe(true)
   })
 
   it('读取写回整份块值，警告一起带上', async () => {
@@ -205,6 +258,14 @@ describe('bom 纯逻辑', () => {
 
   it('没有实例名时悬停退回数量本身', () => {
     expect(instanceTitle({ 零件号: 'A', 名称: '', 数量: 2, 实例名: [] })).toBe('数量 2')
+  })
+
+  it('实例名很多时悬停只列前 12 个（展开子件后一行可能上百个）', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `Q1.${i + 1}`)
+    const title = instanceTitle({ 零件号: 'Q1', 名称: '', 数量: 20, 实例名: many })
+    expect(title).toContain('Q1.1')
+    expect(title).toContain('等 20 个')
+    expect(title).not.toContain('Q1.14')
   })
 
   it('没有警告就不写 警告 字段（值要能直接读）', () => {

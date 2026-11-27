@@ -1,12 +1,17 @@
-//! BOM 清单：把 CATIA 产品**顶层一层**的实例，按零件号合并成一张数量表。
+//! BOM 清单：把 CATIA 产品树的实例按零件号合并成一张数量表。
 //!
-//! 规则只有一条值得记住：**按零件号合并，数量 = 该零件号出现的实例数**。
+//! 规则只有一条值得记住：**按零件号合并，数量 = 该零件号出现的实例数之和**。
 //! 产品结构里没有「数量」字段（重复件就是多个实例 `Q32005.1` / `Q32005.2`），
 //! 所以数量不能从别处读，只能数。
+//!
+//! 两种读法共用这里：只读顶层（每条实例数量 1）和**展开子件**
+//! （子件数量 = 祖先实例数之积，由调用方算好放进 `Instance::quantity`）。
 //!
 //! 两条兜底，都是为了让「对不上」看得见而不是被悄悄吞掉：
 //!   * 零件号为空 → 退回实例名（去掉末尾的 `.2`）。空零件号如果也参与合并，
 //!     十个没填编号的件会被合成一行，数量看着还「合理」，没人能发现。
+//!     **这条兜底本身是静默的**，所以读的那一侧要把「有多少个件没有零件号」报成警告
+//!     （见 `catia/imp/bom.rs`）—— 否则界面上根本分不清是编号真的叫这个，还是没读到。
 //!   * 同零件号出现两种名称 → 保留第一次那个，另记一条警告。同名不同件比缺名字危险。
 //!
 //! 名称就是**实例名去掉末尾 `.N`**（`支架.1` → `支架`），不做任何「像不像名称」的
@@ -19,8 +24,26 @@
 pub struct Instance {
     /// 实例名：CATIA 树里那一行，如 `Q32005.1`。名称也从它来（去掉末尾 `.N`）。
     pub instance: String,
-    /// 零件号（`Product.PartNumber`）。
+    /// 零件号（`Product.PartNumber`，读不到时退到被引用部件的编号 / 名称）。
     pub part_number: String,
+    /// 是不是装配（下面还有子件）。合计「零件件数」时不算它 ——
+    /// 它的零件已经单独计过数了，再算一遍总数会虚高。
+    pub assembly: bool,
+}
+
+impl Instance {
+    /// 一个实例。`assembly` 只有展开子件时才需要区分（顶层全是子装配 / 零件混排）。
+    pub fn new(
+        instance: impl Into<String>,
+        part_number: impl Into<String>,
+        assembly: bool,
+    ) -> Self {
+        Self {
+            instance: instance.into(),
+            part_number: part_number.into(),
+            assembly,
+        }
+    }
 }
 
 /// 合并后的一行。
@@ -31,6 +54,8 @@ pub struct Row {
     pub quantity: usize,
     /// 这一行由哪些实例合来的（界面悬停显示，不单独占一列）。
     pub instances: Vec<String>,
+    /// 这一行是不是装配（界面上标一下，合计不计入它）。
+    pub assembly: bool,
 }
 
 /// 按零件号合并。返回（行，警告）。
@@ -75,6 +100,7 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
         if let Some(at) = found {
             let row = &mut rows[at];
             row.quantity += 1;
+            row.assembly = row.assembly || item.assembly;
             if !instance.is_empty() {
                 row.instances.push(instance.to_string());
             }
@@ -102,6 +128,7 @@ pub fn merge(instances: &[Instance]) -> (Vec<Row>, Vec<String>) {
                 } else {
                     vec![instance.to_string()]
                 },
+                assembly: item.assembly,
             });
         }
     }

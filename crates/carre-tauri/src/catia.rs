@@ -301,11 +301,12 @@ pub async fn catia_center(script: String, args: Vec<String>) -> Result<CatiaCent
         .map_err(|e| format!("内部线程异常：{e}"))?
 }
 
-/// 读当前激活产品的顶层一层件（BOM 清单块）。
+/// 读当前激活产品的件（BOM 清单块）。
 ///
+/// `expand` = 是否钻到子装配里面（`false` 只看顶层一层）。
 /// 同步 COM 调用 —— command 层必须把它放进 `spawn_blocking`。
-pub fn read_bom() -> Result<BomSnapshot, String> {
-    imp::read_bom()
+pub fn read_bom(expand: bool) -> Result<BomSnapshot, String> {
+    imp::read_bom(expand)
 }
 
 /// 命令：读宏头里声明的参数与输出（`' @param` / `' @out`）。
@@ -357,9 +358,9 @@ mod imp {
 
     mod bom;
 
-    /// 读当前激活产品的顶层一层件（同步 COM，调用方负责放到后台线程）。
-    pub fn read_bom() -> Result<BomSnapshot, String> {
-        bom::read()
+    /// 读当前激活产品的件（同步 COM，调用方负责放到后台线程）。
+    pub fn read_bom(expand: bool) -> Result<BomSnapshot, String> {
+        bom::read(expand)
     }
 
     pub fn status() -> CatiaStatus {
@@ -773,7 +774,7 @@ mod imp {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 
-    pub fn read_bom() -> Result<super::BomSnapshot, String> {
+    pub fn read_bom(_expand: bool) -> Result<super::BomSnapshot, String> {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 }

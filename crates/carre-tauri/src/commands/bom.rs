@@ -1,5 +1,6 @@
-//! 「BOM 清单」：读 CATIA 当前激活产品的顶层一层件，按零件号合并数量。
+//! 「BOM 清单」：读 CATIA 当前激活产品的件，按零件号合并数量。
 //!
+//! `expand` 决定读法：`false` 只看顶层一层，`true` 钻到子装配里（默认）。
 //! 合并规则在 `carre_core::bom`（纯逻辑，有单测）；这里只做三件事：
 //! 把 COM 调用挪到后台线程、调 core 合并、把结果序列化给界面。
 //!
@@ -17,6 +18,8 @@ pub struct BomRow {
     pub part_number: String,
     pub name: String,
     pub quantity: usize,
+    /// 这一行是装配（下面还有子件）。界面上标一下，合计零件数时不算它。
+    pub assembly: bool,
     /// 这一行由哪些实例合来的（界面放在数量的悬停里，不占列）。
     pub instances: Vec<String>,
 }
@@ -33,8 +36,9 @@ pub struct BomRead {
 }
 
 #[tauri::command]
-pub async fn bom_read() -> CmdResult<BomRead> {
-    let snapshot = tauri::async_runtime::spawn_blocking(crate::catia::read_bom)
+pub async fn bom_read(expand: Option<bool>) -> CmdResult<BomRead> {
+    let expand = expand.unwrap_or(true);
+    let snapshot = tauri::async_runtime::spawn_blocking(move || crate::catia::read_bom(expand))
         .await
         .map_err(|err| context("读取 BOM 的后台线程异常退出", err))??;
     Ok(merge_read(snapshot.product, &snapshot.instances, snapshot.warnings))
@@ -61,6 +65,7 @@ fn merge_read(
                 part_number: row.part_number,
                 name: row.name,
                 quantity: row.quantity,
+                assembly: row.assembly,
                 instances: row.instances,
             })
             .collect(),

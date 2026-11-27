@@ -2,10 +2,12 @@ use super::*;
 use carre_core::bom::Instance;
 
 fn inst(instance: &str, part_number: &str) -> Instance {
-    Instance {
-        instance: instance.to_string(),
-        part_number: part_number.to_string(),
-    }
+    Instance::new(instance, part_number, false)
+}
+
+/// 装配（下面还有子件）：合计零件数时不算它。
+fn asm(instance: &str, part_number: &str) -> Instance {
+    Instance::new(instance, part_number, true)
 }
 
 /// 读阶段 + 合并阶段的警告都要带上，顺序是「先读后并」。
@@ -44,4 +46,13 @@ fn empty_product_is_not_an_error() {
     let read = merge_read("空.CATProduct".into(), &[], Vec::new());
     assert!(read.rows.is_empty());
     assert!(read.warnings.is_empty());
+}
+
+/// 装配标记要透传给界面（界面据此标「装配」、合计零件数时跳过）。
+#[test]
+fn assembly_flag_reaches_the_wire() {
+    let list = vec![asm("支架总成.1", "Q100"), inst("螺栓.1", "Q200")];
+    let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
+    assert!(read.rows[0].assembly);
+    assert!(!read.rows[1].assembly);
 }

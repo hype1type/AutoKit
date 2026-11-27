@@ -1,13 +1,18 @@
 <!--
-  「BOM 清单」块：读 CATIA 当前激活产品的**顶层一层**件，按零件号合并数量。
+  「BOM 清单」块：读 CATIA 当前激活产品的件，按零件号合并数量。
 
   口径（和用户确认过）：
-  * 只读顶层：子装配算一行（数量 = 实例数），不往下钻；
+  * 两种读法：**含子零件**（默认，钻到最底层零件，子件数量按实例数累计）/
+    只看顶层（子装配算一行）；
   * 按零件号合并、数量相加，**不记录路径**（出处不进表，也不存进值）；
-  * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上。
+  * 四列：序号 / 零件号 / 名称 / 数量；实例名挂在数量的悬停上；
+  * 装配行在名称后标「装配」，合计零件数时不算它 —— 它的零件已经单独数过。
 
   名称 = **CATIA 树里的名字**（实例名去掉末尾 `.N`，`支架.1` → `支架`）；
   能**解析成某一类标准件**的行换成标准件库里的名称，右边再多一个「产品」按钮（看那一类的图）。
+
+  零件号由后端按「`Product.PartNumber` → 引用件编号 → 引用件名」读，
+  都读不到时后端会报一条警告（否则界面上分不清「编号本来叫这个」和「没读到」）。
 
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
   块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
@@ -20,6 +25,7 @@ import { bomRead } from '../../api/bom'
 import { partInfos, type PartAssist } from '../../api/parts'
 import KbProductButton from './KbProductButton.vue'
 import {
+  bomAssemblyPieces,
   bomParts,
   bomTotals,
   bomValueFrom,
@@ -45,7 +51,33 @@ const emit = defineEmits<{
 const value = computed(() => bomValueOf(props.modelValue))
 const parts = computed(() => bomParts(value.value))
 const totals = computed(() => bomTotals(parts.value))
+/** 装配的件数：展开子件时「共 N 件」要把它扣掉，否则同一批零件数了两遍。 */
+const assemblyPieces = computed(() => bomAssemblyPieces(parts.value))
+
+/**
+ * 「N 个零件」这个数字：展开时扣掉装配（装配下面还有零件，已经单独数过）；
+ * 只看顶层时不扣 —— 那时子装配本身就是「顶层装的件」之一。
+ */
+const partPieces = computed(() =>
+  value.value.含子零件 === false ? totals.value.pieces : totals.value.pieces - assemblyPieces.value
+)
+const extraAssemblies = computed(() =>
+  value.value.含子零件 === false ? 0 : assemblyPieces.value
+)
 const busy = ref(false)
+
+/**
+ * 读不读子零件。默认读 —— 用户要的就是「这个总成里到底有哪些零件」；
+ * 老数据没有 `含子零件` 字段，按「只看顶层」算，免得一份旧清单的合计口径被改掉。
+ */
+const expand = ref(value.value.含子零件 !== false)
+watch(
+  () => value.value.含子零件,
+  (next) => {
+    if (next !== undefined) expand.value = next
+  },
+  { immediate: true }
+)
 
 // ---- 读取时间：快照有多旧，得让人一眼看见 ----
 
@@ -121,12 +153,12 @@ async function readNow() {
   if (props.readonly || busy.value) return
   busy.value = true
   try {
-    const result = await bomRead()
+    const result = await bomRead(expand.value)
     if (result.rows.length === 0) {
-      toastError(new Error('这个产品的顶层没有件'), '读取 BOM 失败')
+      toastError(new Error(expand.value ? '这个产品下面没有件' : '这个产品的顶层没有件'), '读取 BOM 失败')
       return
     }
-    emit('update:modelValue', bomValueFrom(result))
+    emit('update:modelValue', bomValueFrom(result, expand.value))
     toastOk(`已读入 ${result.rows.length} 个品种 · ${result.rows.reduce((sum, row) => sum + row.quantity, 0)} 件 —— 记得保存`)
   } catch (err) {
     toastError(err, '读取 BOM 失败')
@@ -144,7 +176,7 @@ async function readNow() {
       </span>
       <template v-else>
         <span class="hint count-text">
-          共 {{ totals.kinds }} 个品种 · {{ totals.pieces }} 件
+          共 {{ totals.kinds }} 个品种 · {{ partPieces }} 个零件<template v-if="extraAssemblies > 0">（另有 {{ extraAssemblies }} 个子装配）</template>
         </span>
         <span class="product mono" :title="value.产品">{{ value.产品 }}</span>
       </template>
@@ -174,11 +206,21 @@ async function readNow() {
         :icon="Refresh"
         :loading="busy"
         :text="parts.length > 0"
-        title="读 CATIA 里当前激活产品的顶层件（先激活装配）"
+        title="读 CATIA 里当前激活产品的件（先激活装配）"
         @click="readNow"
       >
         {{ parts.length === 0 ? '读取 BOM' : '重读' }}
       </el-button>
+      <!-- 读法开关：默认钻到子装配里；只看顶层时子装配算一行 -->
+      <el-tooltip
+        v-if="!readonly"
+        content="钻到子装配里面，把它的零件也列出来（大装配会慢一些）"
+        placement="top"
+      >
+        <el-checkbox v-model="expand" size="small" class="expand" :disabled="busy">
+          含子零件
+        </el-checkbox>
+      </el-tooltip>
     </div>
 
     <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉 -->
@@ -197,6 +239,7 @@ async function readNow() {
         <!-- 名称 + 「产品」按钮同一格：按钮给**能解析成标准件**的行（点开是那一类标准件的图） -->
         <span class="name-cell">
           <span class="name" :title="nameOf(part)">{{ nameOf(part) || '—' }}</span>
+          <span v-if="part.装配" class="asm" title="子装配：下面还有零件，合计零件数时不算它">装配</span>
           <KbProductButton v-if="productCode(part)" :code="productCode(part)" />
         </span>
         <!-- 实例名不进列，挂在数量上：追溯单个件时才需要 -->
@@ -337,6 +380,24 @@ async function readNow() {
 /* 已校对：勾选框小一号，挤在工具栏里不撑高 */
 .head .done {
   flex: none;
+}
+
+/* 「含子零件」开关：和「已校对」一样，别把工具栏撑高 */
+.head .expand {
+  flex: none;
+  font-size: 11px;
+}
+
+/* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
+.asm {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  white-space: nowrap;
 }
 
 .head :deep(.el-checkbox) {

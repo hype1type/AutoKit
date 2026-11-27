@@ -12,6 +12,8 @@ export interface BomPart {
   名称: string
   数量: number
   实例名: string[]
+  /** 装配（下面还有子件）。展开子件时标出来，合计零件数要跳过它。 */
+  装配?: boolean
 }
 
 /** 块的值。 */
@@ -23,6 +25,8 @@ export interface BomValue {
   警告?: string[]
   /** 人工校对标记（和知识工程块一样跟着数据存，换机器 / 重开都在）。 */
   已校对?: boolean
+  /** 这次读的是不是展开子件（老数据没有这个字段，按「只看顶层」算）。 */
+  含子零件?: boolean
 }
 
 /** 把块值收成能用的形状（老数据 / 手工改坏的字段都不让它炸）。 */
@@ -39,7 +43,8 @@ export function bomParts(value: BomValue): BomPart[] {
     零件号: String(part?.零件号 ?? '').trim(),
     名称: String(part?.名称 ?? '').trim(),
     数量: Number.isFinite(Number(part?.数量)) ? Math.max(0, Math.trunc(Number(part?.数量))) : 0,
-    实例名: Array.isArray(part?.实例名) ? part!.实例名.map((name) => String(name ?? '')) : []
+    实例名: Array.isArray(part?.实例名) ? part!.实例名.map((name) => String(name ?? '')) : [],
+    装配: part?.装配 === true
   }))
 }
 
@@ -52,28 +57,48 @@ export function bomTotals(parts: readonly BomPart[]): { kinds: number; pieces: n
 }
 
 /**
+ * 其中有多少个是**子装配**（件数，不是品种数）。
+ *
+ * 展开子件时，装配行和它的零件会同时出现在表里 —— 「共 N 件」直接加总就把同一批零件
+ * 数了两遍。所以界面上写成「X 个零件（另有 Y 个子装配）」：`X = pieces - 本函数`。
+ */
+export function bomAssemblyPieces(parts: readonly BomPart[]): number {
+  return parts.reduce(
+    (sum, part) => (part.装配 ? sum + (Number.isFinite(part.数量) ? part.数量 : 0) : sum),
+    0
+  )
+}
+
+/**
  * 数量的悬停提示：`Q1.1、Q1.2`。
  *
  * 合并之后实例名没有单独一列了（用户的要求是「不要路径」），但追溯单个件时它有用 ——
  * 挂在数量上，不占地方。
+ *
+ * 展开子件后一行可能有上百个实例（一颗螺栓装在几十个子装配里），全列出来悬停框会
+ * 铺满整屏，所以只显示前 12 个，其余折成「等 N 个」。
  */
 export function instanceTitle(part: BomPart): string {
   const names = part.实例名.filter((name) => name !== '')
-  return names.length > 0 ? names.join('、') : `数量 ${part.数量}`
+  if (names.length === 0) return `数量 ${part.数量}`
+  const shown = names.slice(0, 12).join('、')
+  return names.length > 12 ? `${shown} 等 ${names.length} 个` : shown
 }
 
-/** 上次读取的结果 → 块值。`at` 只给测试用。 */
-export function bomValueFrom(read: BomRead, at: Date = new Date()): BomValue {
+/** 上次读取的结果 → 块值。`expand` 记进值里（合计口径要靠它），`at` 只给测试用。 */
+export function bomValueFrom(read: BomRead, expand = true, at: Date = new Date()): BomValue {
   const parts: BomPart[] = read.rows.map((row: BomRow) => ({
     零件号: row.partNumber,
     名称: row.name,
     数量: row.quantity,
-    实例名: row.instances
+    实例名: row.instances,
+    装配: row.assembly === true
   }))
   const value: BomValue = {
     读取时间: at.toLocaleString('zh-CN', { hour12: false }),
     产品: read.product,
     零件: parts,
+    含子零件: expand,
     // 重新读就是另一份清单了：上次的校对标记必须清掉，否则「已校对」会张冠李戴
     已校对: false
   }
