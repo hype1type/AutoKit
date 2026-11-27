@@ -203,3 +203,42 @@ describe('buildPrintSheet', () => {
     expect(sheet.entries[0].table!.rows).toEqual([['1']])
   })
 })
+
+describe('buildPrintSheet · 编辑态的草稿', () => {
+  const saved = entry('e1', '门锁（旧标题）', { 表: { 行: [{ a: '旧值' }] } })
+  const draft = entry('e1', '门锁（新标题）', { 表: { 行: [{ a: '新值' }] } })
+
+  it('草稿顶掉已保存的那条：屏幕上是啥就打啥', () => {
+    const sheet = buildPrintSheet(
+      payload({
+        page: { ...payload().page, 条目: [saved] },
+        columns: { e1: [column('a', 'A')] }
+      }),
+      null,
+      't',
+      draft
+    )
+    expect(sheet.entries[0].title).toBe('门锁（新标题）')
+    expect(sheet.entries[0].table!.rows).toEqual([['新值']])
+  })
+
+  it('草稿的 id 不在列表里就不动（没保存的新条目不该混进整页）', () => {
+    const sheet = buildPrintSheet(
+      payload({ page: { ...payload().page, 条目: [saved] } }),
+      null,
+      't',
+      entry('新条目', '刚建的')
+    )
+    expect(sheet.entries).toHaveLength(1)
+    expect(sheet.entries[0].title).toBe('门锁（旧标题）')
+  })
+
+  it('不传草稿就是保存态', () => {
+    const sheet = buildPrintSheet(
+      payload({ page: { ...payload().page, 条目: [saved] } }),
+      null,
+      't'
+    )
+    expect(sheet.entries[0].title).toBe('门锁（旧标题）')
+  })
+})

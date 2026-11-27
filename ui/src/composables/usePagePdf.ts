@@ -10,7 +10,7 @@
 import { nextTick, ref } from 'vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
 
-import type { PagePayload } from '../api/pages'
+import type { Entry, PagePayload } from '../api/pages'
 import { printPagePdf } from '../api/print'
 import { toastError, toastOk } from '../ui/feedback'
 import { buildPrintSheet, type PrintSheet } from '../ui/printSheet'
@@ -21,6 +21,8 @@ export type PrintScope = 'page' | 'entry'
 export function usePagePdf(options: {
   payload: () => PagePayload | null
   pageName: () => string
+  /** 编辑态手上那份草稿（没保存的改动也要上纸）。 */
+  current?: () => Entry | null
 }) {
   const sheet = ref<PrintSheet | null>(null)
   const busy = ref(false)
@@ -51,7 +53,7 @@ export function usePagePdf(options: {
       return
     }
 
-    const built = buildPrintSheet(payload, id, stamp())
+    const built = buildPrintSheet(payload, id, stamp(), options.current?.() ?? null)
     if (built.entries.length === 0) {
       toastError('这一页还没有条目，没什么可导的', '导出 PDF 失败')
       return

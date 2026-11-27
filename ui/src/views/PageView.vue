@@ -406,7 +406,11 @@ const {
   sheet: printSheet,
   busy: printBusy,
   exportPdf: doExportPdf
-} = usePagePdf({ payload: () => payload.value, pageName: () => props.pageName })
+} = usePagePdf({
+  payload: () => payload.value,
+  pageName: () => props.pageName,
+  current: () => draft.value
+})
 
 /** 删整页：先确认，再交给 `usePageIo`（删完切回工具页）。 */
 async function removePage() {

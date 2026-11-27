@@ -127,13 +127,22 @@ function textOf(row: TableRow, key: string): string {
  *
  * `entryId` 给了就只打那一条（找不到就退化成整页 —— 界面上的按钮只在有选中时可用，
  * 万一并发删掉了，打整页也比打一张空白纸强）。
+ *
+ * `current` 是编辑态下手上那份草稿：**打出来的必须是屏幕上看到的内容**。用户改完
+ * 还没保存就点导出，拿保存态去打等于把改动吞了，而且他很难意识到。所以同 id 的条目
+ * 用草稿顶上（列表里没有这个 id 就不动，未保存的新条目不该混进整页）。
  */
 export function buildPrintSheet(
   payload: PagePayload,
   entryId: string | null,
-  time: string
+  time: string,
+  current?: Entry | null
 ): PrintSheet {
-  const all = payload.page?.条目 ?? []
+  const saved = payload.page?.条目 ?? []
+  const all =
+    current && saved.some((entry) => entry.id === current.id)
+      ? saved.map((entry) => (entry.id === current.id ? current : entry))
+      : saved
   const picked = entryId ? all.filter((entry) => entry.id === entryId) : all
   const list = picked.length > 0 ? picked : all
   const blocks = printableBlocks(payload.blocks ?? [])
