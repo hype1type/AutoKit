@@ -25,11 +25,15 @@
 //!      `ABC-123.CATPart` → `ABC-123`）；个别版本取不到文档时，才拿
 //!      `ReferenceProduct.Name` 试一次，**而且只认带 `.CATPart`/`.CATProduct` 后缀的值**
 //!      （否则「支架总成」这种名字会顺着这条路混进编号列，正是前两次的毛病）。
+//!   4. 引用件**脱载**（`ReferenceProduct` 直接报错）时走
+//!      `Product.GetMasterShapeRepresentationPathName()`，从路径里取文件名 ——
+//!      大装配里「属性框明明有编号、这里却读不到」多半就是这一种。
 //!
-//! **再也没有第 4 级「拿引用件名当零件号」了**。三路都读不到就留空，界面上显示
+//! **再也没有「拿引用件名当零件号」那一级了**。几路都读不到就留空，界面上显示
 //! 「—」，并在警告里报出来 —— 空着比拿名字冒充强，前者一眼看得出缺什么。
 //! 所以这里分三类计数：用文件名顶上的 / 编号和文件名都没有的 / COM 调用失败的，
-//! 各带几个实例名当例子。
+//! 各带几个实例名当例子；**另外把「每一路读到了什么」记进 `Walk::trace`**，
+//! 读不到时这句话就是排查的唯一线索。
 //!
 //! **调用方必须保证不在主线程**：这里是同步 COM 调用（见 `commands/bom.rs`）。
 
@@ -93,6 +97,10 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
     let nodes = walk_products(&children, 1, &mut walk, expand);
 
     let mut warnings = walk.warnings();
+    // 读不到零件号的件，把「每一路读到了什么」也写进日志：用户反馈时直接看这一段
+    for line in &walk.trace {
+        crate::log_info!("BOM 零件号诊断：{line}");
+    }
     if walk.failed > 0 {
         warnings.push(format!("有 {} 个实例读不出名字和零件号，已跳过", walk.failed));
     }
@@ -131,6 +139,9 @@ struct Walk {
     /// 撞到总条数上限 / 深度上限
     truncated: bool,
     too_deep: bool,
+    /// 零件号一路都没读到的件，逐个记下「每一路读到了什么」（最多 3 条，进警告）。
+    /// 用户在 CATIA 属性框里明明看到编号、界面上却是「—」时，这条就是唯一的线索。
+    trace: Vec<String>,
 }
 
 impl Walk {
@@ -156,6 +167,9 @@ impl Walk {
                 self.unreadable_number,
                 samples(&self.unreadable_samples)
             ));
+        }
+        if !self.trace.is_empty() {
+            list.push(format!("零件号为什么读不到：{}", self.trace.join("；")));
         }
         if self.too_deep {
             list.push(format!("装配超过 {MAX_DEPTH} 层，更深的部分没有展开"));
@@ -250,7 +264,7 @@ fn name_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
         .unwrap_or_default()
 }
 
-/// 零件号：`PartNumber` → 引用件编号 → **文件名去扩展名** → 空。
+/// 零件号：`PartNumber` → 引用件编号 → **文件名去扩展名** → 主表示路径 → 空。
 ///
 /// 文件名这一级是用户点名要的：自研件 / 子装配的 `PartNumber` 经常是空的，
 /// 但文档名几乎总是「图号.CATPart」。
@@ -258,6 +272,10 @@ fn name_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
 /// **没有「拿引用件名顶上」这一级**。引用件名常常就是名称列那个中文名，
 /// 一旦流进编号列，界面上就分不清「这个件真的叫这个」和「什么都没读到」——
 /// 这正是用户反复反馈的现象。读不到就回空串，界面上显示「—」并给警告。
+///
+/// 最后一级「主表示路径」是给**脱载的引用件**兜的：大装配里很多件的
+/// `ReferenceProduct` 根本取不到（链接指向的文档没加载），但 CATIA 还留着它的
+/// 主表示路径（`...\3D_5DA0-34552_000_FC303-034-1.CATPart`），文件名照样能用。
 ///
 /// 空和读失败分开记：前者是 CATIA 里真的没填，后者是调用出错 ——
 /// 两种情况处置不一样（一个要用户补编号，一个是程序的问题）。
@@ -267,37 +285,61 @@ fn number_of(
     name: &str,
     walk: &mut Walk,
 ) -> String {
+    // 每一路的结果都要记：读不到时这条线索就是唯一能查的东西（见 Walk::trace）
+    let mut notes: Vec<String> = Vec::new();
+
+    // 1. 自己的零件编号
     match text_strict(item, "PartNumber") {
         Ok(text) if !text.trim().is_empty() => return text.trim().to_string(),
-        Ok(_) => {}
-        Err(_) => {
+        Ok(_) => notes.push("PartNumber 空".to_string()),
+        Err(err) => {
             walk.unreadable_number += 1;
             if walk.unreadable_samples.len() < 3 {
                 walk.unreadable_samples.push(display(name));
             }
+            notes.push(format!("PartNumber 读失败（{err}）"));
         }
     }
 
-    if let Some(reference) = reference {
-        if let Ok(text) = text_strict(reference, "PartNumber") {
-            if !text.trim().is_empty() {
-                return text.trim().to_string();
+    // 2~4. 引用件：编号 → 文档名 → 引用件名（必须像文件名）
+    match reference {
+        Some(reference) => {
+            match text_strict(reference, "PartNumber") {
+                Ok(text) if !text.trim().is_empty() => return text.trim().to_string(),
+                Ok(_) => notes.push("引用件编号空".to_string()),
+                Err(err) => notes.push(format!("引用件编号读失败（{err}）")),
             }
-        }
-        if let Some(stem) = file_stem_of(reference) {
-            walk.stem_number += 1;
-            if walk.stem_samples.len() < 3 {
-                walk.stem_samples.push(format!("{} → {stem}", display(name)));
+            if let Some(stem) = file_stem_of(reference) {
+                return takes_stem(walk, name, stem);
             }
-            return stem;
+            notes.push("文档名不是 .CATPart / .CATProduct".to_string());
         }
+        None => notes.push("ReferenceProduct 取不到（引用件可能没加载）".to_string()),
     }
+
+    // 5. 主表示路径：脱载的件只剩这一条线索
+    if let Some(stem) = master_path_stem(item) {
+        return takes_stem(walk, name, stem);
+    }
+    notes.push("主表示路径也取不到".to_string());
 
     walk.empty_number += 1;
     if walk.empty_samples.len() < 3 {
         walk.empty_samples.push(display(name));
     }
+    if walk.trace.len() < 3 {
+        walk.trace.push(format!("{}〔{}〕", display(name), notes.join("；")));
+    }
     String::new()
+}
+
+/// 用文件名顶上：计数 + 留样例（兜底不许静默）。
+fn takes_stem(walk: &mut Walk, name: &str, stem: String) -> String {
+    walk.stem_number += 1;
+    if walk.stem_samples.len() < 3 {
+        walk.stem_samples.push(format!("{} → {stem}", display(name)));
+    }
+    stem
 }
 
 /// 零件的**文件名去后缀**：`ReferenceProduct.Parent.Name` = `ABC-123.CATPart`
@@ -318,6 +360,23 @@ fn file_stem_of(reference: &IDispatch) -> Option<String> {
         }
     }
     text_of(reference, "Name").and_then(|name| carre_core::bom::document_stem_of(&name))
+}
+
+/// 产品的**主表示路径** → 文件名去后缀。
+///
+/// `ReferenceProduct` 在「链接指向的文档没加载」时会直接报错（CATIA 的已知行为），
+/// 这时 `GetMasterShapeRepresentationPathName()` 仍然给得出
+/// `...\3D_5DA0-34552_000_FC303-034-1.CATPart`。老版本没有这个方法 → `None`。
+fn master_path_stem(item: &IDispatch) -> Option<String> {
+    let path = text_method(item, "GetMasterShapeRepresentationPathName").ok()?;
+    // 这条给的是**文件路径**（`...\D015\34\3D_5DA0-34552_000_FC303-034-1.CATPart`），
+    // 所以不管有没有扩展名都能取主干：取最后一段、去掉像扩展名的那一截。
+    let stem = carre_core::bom::document_stem(&path);
+    if stem.trim().is_empty() {
+        None
+    } else {
+        Some(stem)
+    }
 }
 
 fn display(instance: &str) -> String {
@@ -351,10 +410,22 @@ fn text_of(disp: &IDispatch, name: &str) -> Option<String> {
 /// 返回 `Ok("")` = 属性有、值是空；`Err` = 调用失败 / 类型不对。
 fn text_strict(disp: &IDispatch, name: &str) -> Result<String, String> {
     let value = invoke(disp, name, DISPATCH_PROPERTYGET, Vec::new())?;
+    text_in(&value)
+}
+
+/// 调一个**无参方法**取字符串（`GetMasterShapeRepresentationPathName`）。
+/// 方法不存在 / 版本没有就是 `Err`，由调用方继续兜底。
+fn text_method(disp: &IDispatch, name: &str) -> Result<String, String> {
+    let value = invoke(disp, name, DISPATCH_METHOD, Vec::new())?;
+    text_in(&value)
+}
+
+/// VARIANT → 字符串。不是字符串就当「没有值」（CATIA 对空字段返回 VT_EMPTY），
+/// 只有调用本身失败才算读取失败。
+fn text_in(value: &VARIANT) -> Result<String, String> {
     unsafe {
         let inner = &*value.Anonymous.Anonymous;
         if !inner.vt.contains(VT_BSTR) {
-            // 不是字符串：当作「没有值」，不是读取失败（CATIA 对空字段就返回 VT_EMPTY）
             return Ok(String::new());
         }
         let bstr: &BSTR = &inner.Anonymous.bstrVal;

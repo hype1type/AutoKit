@@ -461,11 +461,14 @@ BOM 清单 `render_bom`（四列表 + 合计）。加新的结构化块时照这
 末尾 `.N`）；零件号 = `Product.PartNumber` → `ReferenceProduct.PartNumber` →
 **文件名去扩展名**（`ReferenceProduct.Parent.Name`，`ABC-123.CATPart` → `ABC-123`；
 取不到文档时才拿 `ReferenceProduct.Name` 试，且必须带 `.CATPart`/`.CATProduct` 后缀）。
-**三路都读不到就留空**，界面显示「—」。用户问过三次「为什么零件号读的是实例名」——
+**大装配里 `ReferenceProduct` 会因为「链接指向的文档没加载」直接报错**，这时补最后一级
+`Product.GetMasterShapeRepresentationPathName()`（路径 → 文件名，CATIA 对这个场景的官方做法）。
+**所有路都读不到就留空**，界面显示「—」。用户问过三次「为什么零件号读的是实例名」——
 旧代码有两处让它发生：读取侧拿 `ReferenceProduct.Name` 当零件号，core 又在编号为空时
 用实例名顶上。现在两处都拆开了：合并键（`merge_key`）可以退回实例名，**显示用的编号不行**。
-所以 `catia/imp/bom.rs` 要把**用文件名顶上的 / 编号和文件名都没有的 / COM 读取失败**
-分开计数，各带 3 个实例名进 warnings。加新字段时别再让兜底静默。
+`catia/imp/bom.rs` 要把**用文件名顶上的 / 编号和文件名都没有的 / COM 读取失败**分开计数，
+各带 3 个实例名进 warnings；读不到时**每一路读到了什么**（`Walk::trace`）也要进 warnings
+和日志——用户在 CATIA 属性框里看到编号、界面上却是「—」时，那是唯一能查的线索。
 
 **BOM 的层级：树是主数据，汇总表是从树推出来的**。core 里 `RawNode`（读到的原始树）
 → `build`（合并树）→ `flatten`（汇总行）。用户明确要过「**不同装配体下面的零件数量要
