@@ -43,6 +43,9 @@ ureq = { version = "3", default-features = false, features = ["json", "native-tl
 # CATIA 直连（catia.rs）：GetActiveObject + IDispatch 晚绑定，把 target 交给
 # .catvbs 宏在 CATIA 进程内搜索并居中。只认这几个模块，不引整个 Win32 绑定。
 [target.'cfg(windows)'.dependencies]
+# 直接调 WebView2 的 PrintToPdf（commands/print.rs）。版本必须跟 tauri 用的那份
+# 一致，否则两套 COM 接口类型对不上（tauri 2.12 用的是 webview2-com 0.39 / windows-core 0.62）。
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",

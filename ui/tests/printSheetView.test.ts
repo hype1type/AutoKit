@@ -1,0 +1,139 @@
+/**
+ * 打印纸面（`PrintSheet.vue`）。
+ *
+ * 组件本身只画「页头 / 条目标题 / 表格」三样，块交给 `EntryForm` 的只读态。
+ * 守的是纸面上一眼能看出来的错：序号从 1 开始、表头带单位、列宽是百分比、
+ * 图片块不许混进去、单条导出时不写「共 N 条」。
+ *
+ * `EntryForm` 用 stub 替掉：这里验的是「传下去的块已经筛过 / 只读」，不是块怎么画
+ * （那条链在 `blockKinds` 与各 Field 的用例里）。
+ */
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+
+import PrintSheet from '../src/components/pages/PrintSheet.vue'
+import type { PrintSheet as Sheet } from '../src/ui/printSheet'
+import type { Entry } from '../src/api/pages'
+
+const entry = (id: string, 标题: string): Entry => ({ id, 标题, 块: {}, 更新时间: '' }) as Entry
+
+function sheet(overrides: Partial<Sheet> = {}): Sheet {
+  return {
+    pageTitle: '门总成检查表',
+    note: '',
+    templateName: '检查表模板',
+    time: '2026/11/27 17:40',
+    blocks: [],
+    entries: [{ entry: entry('e1', '门锁'), title: '门锁', table: null }],
+    single: false,
+    ...overrides
+  }
+}
+
+function mountIt(props: Sheet) {
+  return mount(PrintSheet, {
+    props: { sheet: props, pageName: '门总成' },
+    global: {
+      stubs: {
+        // stub 没有 name，props 打到 DOM 属性上取（比 findComponent 稳）
+        EntryForm: {
+          props: ['pageName', 'entry', 'blocks', 'orphans', 'readonly'],
+          template:
+            '<div class="stub-form" :data-readonly="String(readonly)" :data-keys="(blocks || []).map((b) => b.键).join(\',\')" />'
+        }
+      }
+    }
+  })
+}
+
+describe('PrintSheet', () => {
+  it('页头写页名、模板、导出时间、条数', () => {
+    const wrapper = mountIt(sheet())
+    const head = wrapper.find('.head').text()
+    expect(head).toContain('门总成检查表')
+    expect(head).toContain('检查表模板')
+    expect(head).toContain('2026/11/27 17:40')
+    expect(head).toContain('共 1 条')
+  })
+
+  it('只导一条时不写「共 N 条」', () => {
+    const wrapper = mountIt(sheet({ single: true }))
+    expect(wrapper.find('.head').text()).not.toContain('共')
+  })
+
+  it('条目带序号，从 1 开始', () => {
+    const wrapper = mountIt(
+      sheet({
+        entries: [
+          { entry: entry('e1', '门锁'), title: '门锁', table: null },
+          { entry: entry('e2', '门铰链'), title: '门铰链', table: null }
+        ]
+      })
+    )
+    const titles = wrapper.findAll('.entry h2 .no').map((node) => node.text())
+    expect(titles).toEqual(['1', '2'])
+    expect(wrapper.findAll('.entry h2 .name').map((node) => node.text())).toEqual(['门锁', '门铰链'])
+  })
+
+  it('没标题的条目退到 id 时也不出错（标题由 printSheet 兜）', () => {
+    const wrapper = mountIt(
+      sheet({ entries: [{ entry: entry('e9', ''), title: 'e9', table: null }] })
+    )
+    expect(wrapper.find('.entry h2 .name').text()).toBe('e9')
+  })
+
+  it('块以只读方式交给 EntryForm，并且已经是筛过的', () => {
+    const wrapper = mountIt(
+      sheet({ blocks: [{ 键: 'a', 类型: '文字', 显示名: 'A' }] as Sheet['blocks'] })
+    )
+    const form = wrapper.find('.stub-form')
+    expect(form.attributes('data-readonly')).toBe('true')
+    expect(form.attributes('data-keys')).toBe('a')
+  })
+
+  it('表格：列宽是百分比、表头带单位、单元格按列对齐', () => {
+    const wrapper = mountIt(
+      sheet({
+        entries: [
+          {
+            entry: entry('e1', '门锁'),
+            title: '门锁',
+            table: {
+              columns: [
+                { key: 'a', label: '名称', unit: '', align: 'left', width: 40 },
+                { key: 'b', label: '数量', unit: '个', align: 'right', width: 60 }
+              ],
+              rows: [['螺栓', '2']]
+            }
+          }
+        ]
+      })
+    )
+    const cols = wrapper.findAll('.tbl col')
+    expect(cols.map((col) => col.attributes('style'))).toEqual([
+      'width: 40%;',
+      'width: 60%;'
+    ])
+    const heads = wrapper.findAll('.tbl th')
+    expect(heads[1].text()).toBe('数量（个）')
+    expect(heads[1].attributes('style')).toContain('text-align: right')
+    const cells = wrapper.findAll('.tbl tbody td')
+    expect(cells.map((cell) => cell.text())).toEqual(['螺栓', '2'])
+    expect(cells[1].attributes('style')).toContain('text-align: right')
+  })
+
+  it('没有表格数据就不画表（空白表只有一圈框）', () => {
+    const wrapper = mountIt(sheet())
+    expect(wrapper.find('.tbl').exists()).toBe(false)
+  })
+
+  it('一页没有条目时说一句，而不是留一张白纸', () => {
+    const wrapper = mountIt(sheet({ entries: [] }))
+    expect(wrapper.find('.empty').text()).toContain('还没有条目')
+  })
+
+  it('页说明有才显示', () => {
+    expect(mountIt(sheet({ note: '含左右两侧' })).find('.note').text()).toBe('含左右两侧')
+    expect(mountIt(sheet()).find('.note').exists()).toBe(false)
+  })
+})

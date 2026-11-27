@@ -23,6 +23,7 @@ pub mod parser;
 pub mod parts;
 pub mod search;
 pub mod pdf;
+pub mod print;
 pub mod settings;
 pub mod system;
 
@@ -210,6 +211,7 @@ catalog::catalog_audit,
         pdf::open_pdf_window,
         pdf::pdf_window_context,
         pdf::pdf_sync_window,
+        print::page_print_pdf,
         maintenance::list_backups,
         maintenance::make_backup,
         maintenance::restore_backup,

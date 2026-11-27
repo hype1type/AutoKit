@@ -28,6 +28,7 @@ import { useEntrySelection } from '../composables/useEntrySelection'
 import { useTableLayout } from '../composables/useTableLayout'
 import { useTitleBlock } from '../composables/useTitleBlock'
 import { usePageIo } from '../composables/usePageIo'
+import { usePagePdf } from '../composables/usePagePdf'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { usePageHistory } from '../composables/usePageHistory'
 import { usePageDraft } from '../composables/usePageDraft'
@@ -43,6 +44,7 @@ import EntryMenu from '../components/pages/EntryMenu.vue'
 import TemplateTag from '../components/pages/TemplateTag.vue'
 import EntryVersionsDialog from '../components/pages/EntryVersionsDialog.vue'
 import EntryTable from '../components/pages/EntryTable.vue'
+import PrintSheet from '../components/pages/PrintSheet.vue'
 
 const props = defineProps<{ pageName: string }>()
 
@@ -395,6 +397,17 @@ const {
   removePage: deletePageFile
 } = usePageIo({ pageName: () => props.pageName, reload: () => load() })
 
+// ---------------------------------------------------------------------------
+// 导出 PDF（整页 / 当前条目）
+// ---------------------------------------------------------------------------
+// 纸面内容的整理与整个流程都在 `composables/usePagePdf`：这里只留入口和那张纸。
+
+const {
+  sheet: printSheet,
+  busy: printBusy,
+  exportPdf: doExportPdf
+} = usePagePdf({ payload: () => payload.value, pageName: () => props.pageName })
+
 /** 删整页：先确认，再交给 `usePageIo`（删完切回工具页）。 */
 async function removePage() {
   if (!page.value) return
@@ -613,6 +626,16 @@ onBeforeUnmount(() => {
               删除条目…
             </el-dropdown-item>
             <el-dropdown-item divided @click="doExport(true)">导出 Markdown…</el-dropdown-item>
+            <!-- 纸面上不放挂图（用户定的），表格和 BOM 清单照排 -->
+            <el-dropdown-item divided :disabled="printBusy" @click="doExportPdf('page')">
+              导出 PDF（整页）…
+            </el-dropdown-item>
+            <el-dropdown-item
+              :disabled="printBusy || !activeId"
+              @click="doExportPdf('entry', activeId)"
+            >
+              导出 PDF（当前条目）…
+            </el-dropdown-item>
             <el-dropdown-item @click="doExport(false)">导出整页 JSON…</el-dropdown-item>
             <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
             <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
@@ -770,6 +793,18 @@ onBeforeUnmount(() => {
       />
 
     </div>
+
+    <!--
+      导出 PDF 时铺在整屏上的那张纸。teleport 到 body 是为了让 `@media print`
+      一句话就把 `#app`（标题栏 / 侧栏 / 工具栏）整个藏掉，只留下纸面。
+    -->
+    <Teleport to="body">
+      <div v-if="printSheet" class="print-overlay">
+        <PrintSheet :sheet="printSheet" :page-name="pageName" />
+        <!-- 纸面会先铺出来再出 PDF：给一句话，别让人以为卡住了（打印时它不上纸） -->
+        <div v-if="printBusy" class="print-busy">正在生成 PDF…</div>
+      </div>
+    </Teleport>
   </div>
 </template>
 

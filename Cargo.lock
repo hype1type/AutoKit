@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "carre-core"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "calamine",
  "chrono",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "carre-tauri"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "base64 0.22.1",
  "calamine",
@@ -597,6 +597,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "ureq",
+ "webview2-com",
  "windows",
  "windows-sys 0.60.2",
  "zip",
