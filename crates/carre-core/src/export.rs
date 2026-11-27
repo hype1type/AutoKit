@@ -15,6 +15,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::block::{as_text, BlockKind};
+use crate::export_group::{render_block_table, render_group};
 use crate::media;
 use crate::page::{self, Entry, Page};
 use crate::template::Template;
@@ -74,6 +75,23 @@ fn export_entry(out: &mut String, entry: &Entry, template: Option<&Template>, di
                     out.push_str("\n---\n\n");
                     continue;
                 }
+                // 组是一张卡片：当「一段话」写会变成「**选型**：- 件号：…」，
+                // 所以单独起个小标题，字段一行一条。
+                BlockKind::Group(_) => {
+                    if let Some(body) = render_group(block, value) {
+                        written_any = true;
+                        out.push_str(&format!("\n### {}\n\n{body}\n", block.title()));
+                    }
+                    continue;
+                }
+                // 表格块自带列定义，导出稿里就是一张表（和页面的表同一种排法）
+                BlockKind::Table => {
+                    if let Some(body) = render_block_table(value) {
+                        written_any = true;
+                        out.push_str(&format!("\n### {}\n\n{body}\n", block.title()));
+                    }
+                    continue;
+                }
                 _ => {}
             }
             let body = render_value(block.kind.clone(), value, dir);
@@ -129,7 +147,7 @@ fn export_entry(out: &mut String, entry: &Entry, template: Option<&Template>, di
 ///
 /// **不能直接 `as_text`**：它对数组是「用、连起来」的（界面上一行显示用），
 /// 导出时那样会把两张图拼成一个路径，结果既找不到文件、也没法当图片链接。
-fn list_items(value: &Value) -> Vec<String> {
+pub(crate) fn list_items(value: &Value) -> Vec<String> {
     crate::block::as_texts(Some(value))
         .into_iter()
         .flat_map(|item| {
@@ -199,6 +217,21 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
         BlockKind::Kb => render_kb(value),
         // BOM 清单也是结构化值（零件行），导出成表比糊成一段文字有用得多
         BlockKind::Bom => render_bom(value),
+        // 交叉引用：导出稿要写**当时读到的那段字**（不是「见某条目」——
+        // 纸上没有链接可点，写个指路的话等于没写）
+        BlockKind::Ref => {
+            let text = value
+                .get("文本")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                None
+            } else {
+                Some(text)
+            }
+        }
         // 剩下的动作块（复制 / 脚本 / 宏 / 判断）的值是配置或结论，不是正文。
         // 判断块本来就不写数据，其余几个在导出里没有意义。
         kind if kind.is_action() => None,
@@ -222,6 +255,11 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
     }
 }
 
+/// 组块 → 一行一个字段的小列表。
+///
+/// 只写有内容的子字段：空着的「替代料」在导出稿里留一行空标题毫无意义，
+/// 还会让人以为「这一项要填但没填」。标签值原样写（空格分隔），
+/// 附件写文件名（导出稿里点不开，写全路径反而占一行）。
 /// 「BOM 清单」块 → 一张四列表 + 合计行。
 ///
 /// 值是 `{读取时间, 产品, 零件: [{零件号, 名称, 数量, 实例名}]}`；读取时间和实例名
@@ -265,7 +303,7 @@ fn render_bom(value: &Value) -> Option<String> {
 }
 
 /// 表格单元格：空值写空，竖线转义（否则整张表会错位）。
-fn cell_text(value: Option<&Value>) -> String {
+pub(crate) fn cell_text(value: Option<&Value>) -> String {
     let text = as_text(value).replace('\n', " ");
     text.trim().replace('|', "\\|")
 }

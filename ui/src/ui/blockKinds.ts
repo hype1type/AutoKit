@@ -19,10 +19,13 @@ import AttachField from '../components/pages/AttachField.vue'
 import BomField from '../components/pages/BomField.vue'
 import CatiaField from '../components/pages/CatiaField.vue'
 import CopyField from '../components/pages/CopyField.vue'
+import GroupField from '../components/pages/GroupField.vue'
 import JudgeField from '../components/pages/JudgeField.vue'
 import KbField from '../components/pages/KbField.vue'
 import PartsField from '../components/pages/PartsField.vue'
+import RefField from '../components/pages/RefField.vue'
 import ScriptField from '../components/pages/ScriptField.vue'
+import TableBlockField from '../components/pages/TableBlockField.vue'
 import TagsField from '../components/pages/TagsField.vue'
 
 /**
@@ -74,6 +77,13 @@ export interface BlockFieldContext {
   reloadMacros: () => void
   /** 能承接宏输出的块键（也是宏参数下拉的候选）。 */
   outputBlockKeys: string[]
+  /**
+   * 「这一条被改过了」。
+   *
+   * 给那些**直接在值上原地改**的块用（表格块：单元格改动由 `EntryTable` 写进
+   * 对象，不经过 `setBlock`），否则父组件不知道要标脏，改动会在切条目时静默丢掉。
+   */
+  touch: () => void
 }
 
 /** 一种「有专用录入控件」的块。 */
@@ -208,6 +218,55 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
       readonly: ctx.readonly || undefined,
       onChange: (text: string) => ctx.setText(block.键, text)
     })
+  },
+
+  /**
+   * 组：选型 / 原理图 / 线束 / 分组，同一套渲染。
+   *
+   * 四条的 props 完全一样 —— 差别只在模板里的 `子块`（那是数据，不是代码）。
+   * 所以用一个工厂，别抄四遍：抄过的那几处（`BLOCK_KINDS` 与枚举）都出过事。
+   */
+  选型: groupField(),
+  原理图: groupField(),
+  线束: groupField(),
+  分组: groupField(),
+
+  /** 表格块：值自带列与行，复用数据页那张表的全部能力。 */
+  表格: {
+    component: TableBlockField,
+    props: (block, ctx) => ({
+      block,
+      modelValue: ctx.blockOf(block.键),
+      readonly: ctx.readonly,
+      pageName: ctx.pageName,
+      onChange: (value: unknown) => ctx.setBlock(block.键, value),
+      onDirty: () => ctx.touch()
+    })
+  },
+
+  /** 交叉引用：指向另一页某条目的某个块，读时取当前值。 */
+  交叉引用: {
+    component: RefField,
+    props: (block, ctx) => ({
+      block,
+      modelValue: ctx.blockOf(block.键),
+      readonly: ctx.readonly,
+      onChange: (value: unknown) => ctx.setBlock(block.键, value)
+    })
+  }
+}
+
+/** 组的四条注册共用这一份属性映射（见上面「选型」的注释）。 */
+function groupField(): SpecialField {
+  return {
+    component: GroupField,
+    props: (block, ctx) => ({
+      block,
+      modelValue: ctx.blockOf(block.键) as Record<string, unknown> | null,
+      readonly: ctx.readonly,
+      pageName: ctx.pageName,
+      onChange: (value: Record<string, unknown>) => ctx.setBlock(block.键, value)
+    })
   }
 }
 
@@ -219,12 +278,8 @@ export function specialField(kind: string): SpecialField | undefined {
 /**
  * 值是纯文本的块类型：能当条目标题、能被「复制」块拷走。
  *
- * 对应 core 的 `BlockKind::is_text_value()`。
+ * **定义在 `textKinds.ts`**，这里只转出去保持老的 import 路径能用 ——
+ * 那几张表不能留在本文件：块组件（交叉引用）要用它们，而本文件要 import
+ * 块组件，放在一起就成环。
  */
-export const TEXT_KINDS = ['文字', '长文本', '数值', '日期', '下拉', '链接']
-
-/** 不能当标题来源的块：值是媒体 / 动作块，取出来不是人看的文字。 */
-export const TITLE_EXCLUDED = ['图片', '附件', '复制', '脚本', 'CATIA宏', 'BOM清单']
-
-/** 「复制」块里不该作为复制源的块：图片 / 附件是路径列表，分隔线只是装饰。 */
-export const COPY_EXCLUDED = ['图片', '附件', '分隔线', '复制', 'BOM清单']
+export { COPY_EXCLUDED, TEXT_KINDS, TITLE_EXCLUDED } from './textKinds'

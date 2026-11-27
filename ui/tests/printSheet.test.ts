@@ -14,6 +14,7 @@ import {
   PRINT_EXCLUDED,
   alignOf,
   buildPrintSheet,
+  printBlockTable,
   printTable,
   printableBlocks,
   widthPercents
@@ -240,5 +241,65 @@ describe('buildPrintSheet · 编辑态的草稿', () => {
       't'
     )
     expect(sheet.entries[0].title).toBe('门锁（旧标题）')
+  })
+})
+
+/**
+ * 表格块上纸。
+ *
+ * 表格块不走 `EntryForm`（那会把虚拟滚动控件裁成一屏），所以它必须被
+ * `PRINT_EXCLUDED` 挡掉、再由 `printBlockTable` 单独排成真表 ——
+ * 这两步漏一步，纸面上要么少一张表，要么出现一条被裁的滚动条。
+ */
+describe('表格块', () => {
+  const value = {
+    列: [
+      { 键: '线号', 表头: ['线号'], 单位: '', 类型: '文字', 对齐: '', 宽度: 0 },
+      { 键: '长度', 表头: ['长度'], 单位: 'mm', 类型: '数值', 对齐: '右', 宽度: 0 }
+    ],
+    行: [{ 线号: 'W1', 长度: '1200' }]
+  }
+
+  it('表格块不上纸（要单独排，不能交给表单画）', () => {
+    expect(PRINT_EXCLUDED).toContain('表格')
+    expect(printableBlocks([block('导线表', '表格'), block('名称', '文字')])).toHaveLength(1)
+  })
+
+  it('值 → 纸面表：表名用块的显示名，列宽是百分比', () => {
+    const table = printBlockTable(block('导线表', '表格'), value)
+    expect(table).not.toBeNull()
+    expect(table?.label).toBe('导线表')
+    expect(table?.columns.map((c) => c.label)).toEqual(['线号', '长度'])
+    expect(table?.columns[1]?.unit).toBe('mm')
+    expect(table?.columns[1]?.align).toBe('right')
+    expect(table?.columns.reduce((sum, c) => sum + c.width, 0)).toBeCloseTo(100, 1)
+    expect(table?.rows).toEqual([['W1', '1200']])
+  })
+
+  it('没列 / 没行就当没这张表（空框不上纸）', () => {
+    expect(printBlockTable(block('导线表', '表格'), null)).toBeNull()
+    expect(printBlockTable(block('导线表', '表格'), { 列: [], 行: [{ a: '1' }] })).toBeNull()
+    expect(printBlockTable(block('导线表', '表格'), { 列: value.列, 行: [] })).toBeNull()
+  })
+
+  it('整页铺纸时表格块进 entry.tables，按模板顺序', () => {
+    const sheet = buildPrintSheet(
+      payload({
+        blocks: [block('导线表', '表格'), block('名称', '文字'), block('接插件表', '表格')],
+        page: {
+          格式版本: 1,
+          名称: '门总成',
+          模板: '',
+          图标: '',
+          说明: '',
+          条目: [entry('e1', '前门线束', { 块: { 导线表: value, 接插件表: value } })]
+        }
+      }),
+      null,
+      '2026/11/27 10:00'
+    )
+    expect(sheet.entries[0]?.tables?.map((t) => t.label)).toEqual(['导线表', '接插件表'])
+    // 块里不再出现表格（否则表单会画一个空壳）
+    expect(sheet.blocks.map((b) => b.类型)).not.toContain('表格')
   })
 })

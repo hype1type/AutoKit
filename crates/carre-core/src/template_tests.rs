@@ -233,3 +233,49 @@ fn layout_blocks_get_defaults() {
     assert!(t.blocks[index].key.contains("小标题"));
     assert!(!t.blocks[index].is_input());
 }
+
+/// 加一个「选型」块：子字段要一次性铺开，且能过校验。
+#[test]
+fn group_block_comes_with_preset_subs() {
+    use crate::block::GroupPreset;
+    let mut t = Template::blank("t");
+    let index = t.add_block(BlockKind::Group(GroupPreset::Select));
+    assert_eq!(t.blocks[index].key, "选型");
+    assert!(!t.blocks[index].sub.is_empty());
+    assert!(t.blocks[index].sub.iter().any(|b| b.key == "件号"));
+    assert!(t.blocks[index].width == BlockWidth::Full);
+    assert!(
+        t.validate().iter().all(|p| !p.is_error()),
+        "出厂预设不该有挡保存的问题：{:?}",
+        t.validate()
+    );
+}
+
+/// 组里两个同名字段 → 挡保存（后写的会盖掉先写的）。
+#[test]
+fn duplicate_sub_keys_are_errors() {
+    use crate::block::GroupPreset;
+    let mut t = Template::blank("t");
+    let index = t.add_block(BlockKind::Group(GroupPreset::Plain));
+    t.blocks[index].sub.push(BlockDef::new("件号", BlockKind::Text));
+    t.blocks[index].sub.push(BlockDef::new("件号", BlockKind::Text));
+    let problems = t.validate();
+    assert!(
+        problems.iter().any(|p| p.is_error() && p.text.contains("两个字段")),
+        "{problems:?}"
+    );
+}
+
+/// 组里塞表格 / 再套组 → 挡保存（渲染与打印都靠「组里只有录入型」这个前提）。
+#[test]
+fn nested_group_or_table_is_an_error() {
+    use crate::block::GroupPreset;
+    let mut t = Template::blank("t");
+    let index = t.add_block(BlockKind::Group(GroupPreset::Plain));
+    t.blocks[index].sub.push(BlockDef::new("内表", BlockKind::Table));
+    let problems = t.validate();
+    assert!(
+        problems.iter().any(|p| p.is_error() && p.text.contains("只放录入型")),
+        "{problems:?}"
+    );
+}

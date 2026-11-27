@@ -98,6 +98,16 @@ const { drag, begin, rowClassOf } = useRowDrag({
 /** 块列表里「排版」一列的显示文本（对齐 · 字号 · 粗）。 */
 const layoutText = (block: BlockDef) =>
   [block.对齐 || '居左', block.字号 || '正常', block.加粗 ? '粗' : ''].filter(Boolean).join(' · ')
+
+/** 组里有几个子字段（0 = 还没铺开，列表上提示一下）。 */
+function subCount(block: BlockDef): number {
+  return block.子块?.length ?? 0
+}
+
+/** 表格块预填了几列。 */
+function columnCount(block: BlockDef): number {
+  return block.类型 === '表格' ? (block.选项?.length ?? 0) : 0
+}
 </script>
 
 <template>
@@ -135,8 +145,13 @@ const layoutText = (block: BlockDef) =>
             <span class="hint mono key-under">{{ row.block.键 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="86">
-          <template #default="{ row }">{{ row.block.类型 }}</template>
+        <el-table-column label="类型" width="118">
+          <template #default="{ row }">
+            {{ row.block.类型 }}
+            <span v-if="subCount(row.block)" class="hint">· {{ subCount(row.block) }} 字段</span>
+            <span v-else-if="columnCount(row.block)" class="hint">· {{ columnCount(row.block) }} 列</span>
+            <span v-else-if="row.block.类型 === '分组'" class="hint warn">· 空组</span>
+          </template>
         </el-table-column>
         <el-table-column label="分组" width="90">
           <template #default="{ row }">{{ row.block.分组 || '—' }}</template>

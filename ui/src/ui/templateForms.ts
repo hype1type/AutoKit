@@ -79,7 +79,9 @@ export function blockFromForm(form: BlockForm): BlockDef {
     说明: form.说明.trim(),
     对齐: form.对齐,
     字号: form.字号,
-    加粗: form.加粗
+    加粗: form.加粗,
+    // 组块的子字段必须原样带回去：漏了这一项，编辑一次组就把整套字段清空了
+    子块: form.子块
   }
 }
 
@@ -101,6 +103,9 @@ function optionsFromForm(form: BlockForm): string[] {
     case 'BOM清单':
       // BOM 没有可配的参数（读哪个产品由 CATIA 当前激活的那个决定）
       return raw.filter(Boolean)
+    case '表格':
+      // 表格块的「选项」是列名：新建条目时拿它预填一张表的列
+      return raw.map((item) => item.trim()).filter(Boolean)
     case '附件':
       // 只留模式这一位：`['链接']` / `['复制']`。写死成两位会把「没配」变成空串，
       // 而 core 那边的约定是「读不到就当链接」，空串和缺省语义一样，索性归一。

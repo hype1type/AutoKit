@@ -9,18 +9,13 @@
  * 图片块已在 `ui/printSheet.ts` 里筛掉（用户要「不带挂图」），所以这里不会去取 blob。
  */
 import EntryForm from './EntryForm.vue'
-import type { PrintSheet, PrintTable } from '../../ui/printSheet'
+import PrintTableBlock from './PrintTableBlock.vue'
+import type { PrintSheet } from '../../ui/printSheet'
 
 defineProps<{
   sheet: PrintSheet
   pageName: string
 }>()
-
-/** 单元格对齐（列声明里是 `left` / `center` / `right`，认不出就左对齐）。 */
-function cellAlign(table: PrintTable, index: number): 'left' | 'center' | 'right' {
-  const raw = table.columns[index]?.align ?? 'left'
-  return raw === 'center' || raw === 'right' ? raw : 'left'
-}
 </script>
 
 <template>
@@ -53,37 +48,8 @@ function cellAlign(table: PrintTable, index: number): 'left' | 'center' | 'right
         :readonly="true"
       />
 
-      <table v-if="item.table" class="tbl">
-        <colgroup>
-          <col
-            v-for="column in item.table.columns"
-            :key="column.key"
-            :style="{ width: `${column.width}%` }"
-          />
-        </colgroup>
-        <thead>
-          <tr>
-            <th
-              v-for="(column, columnIndex) in item.table.columns"
-              :key="column.key"
-              :style="{ textAlign: cellAlign(item.table, columnIndex) }"
-            >
-              {{ column.label }}<small v-if="column.unit">（{{ column.unit }}）</small>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(row, rowIndex) in item.table.rows" :key="rowIndex">
-            <td
-              v-for="(cell, cellIndex) in row"
-              :key="cellIndex"
-              :style="{ textAlign: cellAlign(item.table, cellIndex) }"
-            >
-              {{ cell }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <PrintTableBlock v-if="item.table" :table="item.table" />
+      <PrintTableBlock v-for="(table, tIndex) in item.tables ?? []" :key="`t${tIndex}`" :table="table" />
     </article>
   </div>
 </template>

@@ -16,7 +16,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open as openDialogFn } from '@tauri-apps/plugin-dialog'
 import { parseCsv } from '@virt-table/vanilla/sheet-import'
 
-import type { ColumnDef, Entry, TableRow } from '../../api/pages'
+import type { BlockTableValue, ColumnDef, Entry, TableRow } from '../../api/pages'
 import { copyText } from '../../api/clipboard'
 import { readTextFile } from '../../api/system'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
@@ -30,7 +30,7 @@ import TableToolbar from './TableToolbar.vue'
 import TableCellMenu, { type CellMenuKind } from './TableCellMenu.vue'
 
 const props = defineProps<{
-  /** 条目草稿（表格数据就写在这上面）。 */
+  /** 条目草稿（表格数据就写在这上面）。表格块模式下只用来接 `dirty` 之外的上下文。 */
   draft: Entry
   /** 当前生效的列（编辑态 + 模板「列不固定」时是草稿自己的列）。 */
   columns: ColumnDef[]
@@ -47,6 +47,18 @@ const props = defineProps<{
   openColumns: boolean
   /** 当前页名：排序 / 筛选 / 列显隐的偏好按页存（`ui_extra` 的 `tableView:<页>`）。 */
   pageName: string
+  /**
+   * 表格块的数据（`{列, 行}`）。
+   *
+   * 给了它就**不碰 `draft.表`**：表格块的值自包含，一张条目可以有好几张表。
+   * 没给就是老行为（页面上那一张共用的表）。
+   */
+  blockValue?: BlockTableValue | null
+  /**
+   * 嵌在卡片里（表格块）：去掉「占满剩余高度」和顶部那条分隔线 ——
+   * 那张表是一页的主体，这张表是卡片里的一段。
+   */
+  embedded?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -62,7 +74,34 @@ const app = useAppStore()
 const tableRef = ref<InstanceType<typeof DataTable> | null>(null)
 
 const editable = computed(() => props.mode === 'edit')
-const rows = computed<TableRow[]>(() => props.draft.表?.行 ?? [])
+
+/**
+ * 数据源：表格块给了 `blockValue` 就读写它，否则还是页面那一张共用的表。
+ *
+ * 这两个函数是**唯一**的读写入口 —— 原来有六处直接摸 `props.draft.表`，
+ * 加表格块时漏改一处就会「界面上改了、存下去没变」，所以集中到这里。
+ */
+function tableData(readonly: boolean): { rows: TableRow[]; columns: ColumnDef[] } {
+  if (props.blockValue) {
+    if (!readonly && !props.blockValue.列) props.blockValue.列 = []
+    if (!readonly && !props.blockValue.行) props.blockValue.行 = []
+    return {
+      rows: props.blockValue.行 ?? [],
+      columns: props.blockValue.列 ?? []
+    }
+  }
+  if (readonly) {
+    return { rows: props.draft.表?.行 ?? [], columns: props.draft.表列 ?? [] }
+  }
+  if (!props.draft.表) props.draft.表 = { 行: [] }
+  if (!props.draft.表.行) props.draft.表.行 = []
+  return {
+    rows: props.draft.表.行,
+    columns: props.draft.表列 ?? (props.draft.表列 = [])
+  }
+}
+
+const rows = computed<TableRow[]>(() => tableData(true).rows)
 
 /** 排序 / 筛选 / 列显隐（视图层，不进草稿；按页存 ui_extra）。 */
 const {
@@ -112,9 +151,12 @@ function setSortKey(key: string) {
 const activeRow = ref(-1)
 
 function tableRows(): TableRow[] {
-  if (!props.draft.表) props.draft.表 = { 行: [] }
-  if (!props.draft.表.行) props.draft.表.行 = []
-  return props.draft.表.行
+  return tableData(false).rows
+}
+
+/** 写入列定义的那一份（表格块写值里，页面表写草稿的 `表列`）。 */
+function columnList(): ColumnDef[] {
+  return tableData(false).columns
 }
 
 function onCellEdit(edit: { rowIndex: number; key: string; value: string }) {
@@ -207,7 +249,7 @@ function closeColumnDialog() {
 
 function onColumnConfirm(column: ColumnDef) {
   const { index, insertAt } = columnDialog.value
-  const list = props.draft.表列 ?? (props.draft.表列 = [])
+  const list = columnList()
   if (index >= 0) {
     // 改键要连数据一起搬（否则原来的值全变孤儿）
     const previous = list[index]
@@ -239,7 +281,7 @@ async function deleteColumnAt(index: number) {
     confirmText: '删除'
   })
   if (!ok) return
-  const list = props.draft.表列 ?? []
+  const list = columnList()
   list.splice(index, 1)
   for (const row of tableRows()) delete row[column.键]
   emit('dirty')
@@ -378,7 +420,7 @@ async function importCsv() {
       return
     }
     if (plan.addColumns.length > 0) {
-      const list = props.draft.表列 ?? (props.draft.表列 = [])
+      const list = columnList()
       for (const column of plan.addColumns) {
         list.push(column)
         // 已有的行也要补上这一列的空值，否则新列在旧行上是「不存在」而不是「空」
@@ -410,7 +452,7 @@ defineExpose({ importCsv })
 </script>
 
 <template>
-  <div class="table-wrap">
+  <div class="table-wrap" :class="{ embedded }">
     <div class="table-head">
       <span class="hint">
         表格 {{ rows.length }} 行 × {{ columns.length }} 列
@@ -506,6 +548,24 @@ defineExpose({ importCsv })
   padding: 4px 10px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
+}
+
+/*
+ * 嵌在卡片里的表（表格块）：不出「占满剩余高度」，也不画那条把页面切开的分隔线。
+ * 表格块在一页里可能有好几张，每张都抢高度的话，卡片会被撑成一屏一张。
+ */
+.table-wrap.embedded {
+  flex: none;
+  min-height: 0;
+  margin-top: 0;
+  padding: 0;
+  border-top: 0;
+}
+
+.table-wrap.embedded .table-head {
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .table-head :deep(.el-button) {

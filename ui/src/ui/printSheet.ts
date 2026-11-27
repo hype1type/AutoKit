@@ -12,10 +12,11 @@ import type { BlockDef, ColumnDef, Entry, PagePayload, TableRow } from '../api/p
 
 /**
  * 不上纸的块：图片（用户定的「不带挂图」）、附件（纸面上只剩文件名）、
- * 脚本 / CATIA 宏（那是操作入口，不是内容）。其余块一律保留 —— 尤其 BOM 清单，
- * 它正是要打出来对账的东西。
+ * 脚本 / CATIA 宏（那是操作入口，不是内容）、表格块（它是表，单独按表排 ——
+ * 交给 `EntryForm` 画的话，纸上会出现那个虚拟滚动控件被裁掉的一截）。
+ * 其余块一律保留 —— 尤其 BOM 清单，它正是要打出来对账的东西。
  */
-export const PRINT_EXCLUDED = ['图片', '附件', '脚本', 'CATIA宏']
+export const PRINT_EXCLUDED = ['图片', '附件', '脚本', 'CATIA宏', '表格']
 
 /** 纸上的一列。宽度是**百分比**（合计 100），这样纸宽变了比例也不变。 */
 export interface PrintColumn {
@@ -29,6 +30,8 @@ export interface PrintColumn {
 
 /** 纸上的一张表。`rows` 已经是按列顺序取好的文本，空值就是空串。 */
 export interface PrintTable {
+  /** 表名（表格块用它当小标题；页面那张共用的表留空）。 */
+  label?: string
   columns: PrintColumn[]
   rows: string[][]
 }
@@ -37,7 +40,10 @@ export interface PrintEntry {
   /** 原条目（块值还得交给 `EntryForm` 画，不在这里转文本）。 */
   entry: Entry
   title: string
+  /** 页面级那张共用的表（模板的 `表`）。 */
   table: PrintTable | null
+  /** 表格块：一条记录里可以有好几张，按模板里的顺序排。没建表时是空的。 */
+  tables?: PrintTable[]
 }
 
 export interface PrintSheet {
@@ -123,6 +129,34 @@ function textOf(row: TableRow, key: string): string {
 }
 
 /**
+ * 表格块的值 → 纸面表格。值的形状是 `{列, 行}`（列定义跟着这一条走）。
+ *
+ * 和页面那张表同一个排法：列宽按比例折算、空值留空、多段表头拼一行。
+ * 没有列或没有行就返回 `null` —— 空表打在纸上只有一圈框。
+ */
+export function printBlockTable(block: BlockDef, value: unknown): PrintTable | null {
+  const raw = (value ?? {}) as { 列?: ColumnDef[]; 行?: TableRow[] }
+  const cols = (raw.列 ?? []).filter((column) => (column.键 ?? '').trim() !== '')
+  const rows = raw.行 ?? []
+  if (cols.length === 0 || rows.length === 0) return null
+  const percents = widthPercents(
+    cols.map((column) => Number(column.宽度 ?? 0)),
+    cols.length
+  )
+  return {
+    label: block.显示名 || block.键,
+    columns: cols.map((column, index) => ({
+      key: column.键,
+      label: labelOf(column),
+      unit: (column.单位 ?? '').trim(),
+      align: alignOf(column.对齐 ?? ''),
+      width: percents[index] ?? 0
+    })),
+    rows: rows.map((row) => cols.map((column) => textOf(row, column.键)))
+  }
+}
+
+/**
  * 整页 / 单条 → 一份纸面。
  *
  * `entryId` 给了就只打那一条（找不到就退化成整页 —— 界面上的按钮只在有选中时可用，
@@ -146,10 +180,15 @@ export function buildPrintSheet(
   const picked = entryId ? all.filter((entry) => entry.id === entryId) : all
   const list = picked.length > 0 ? picked : all
   const blocks = printableBlocks(payload.blocks ?? [])
+  // 表格块要单独取：`printableBlocks` 把它们滤掉了（不进 EntryForm 画）
+  const tableBlocks = (payload.blocks ?? []).filter((block) => block.类型 === '表格')
   const entries = list.map((entry) => ({
     entry,
     title: entry.标题?.trim() || entry.id,
-    table: printTable(entry, payload.columns?.[entry.id] ?? entry.表列 ?? [], payload.widths?.[entry.id])
+    table: printTable(entry, payload.columns?.[entry.id] ?? entry.表列 ?? [], payload.widths?.[entry.id]),
+    tables: tableBlocks
+      .map((block) => printBlockTable(block, entry.块?.[block.键]))
+      .filter((table): table is PrintTable => table !== null)
   }))
   return {
     pageTitle: payload.page?.名称 ?? '',

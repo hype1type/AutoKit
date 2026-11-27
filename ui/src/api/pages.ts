@@ -18,6 +18,12 @@ export type BlockKind =
   | '图片'
   | '附件'
   | '标签'
+  | '选型'
+  | '原理图'
+  | '线束'
+  | '分组'
+  | '表格'
+  | '交叉引用'
   | 'BOM清单'
   | '小标题'
   | '分隔线'
@@ -37,6 +43,13 @@ export interface BlockDef {
   字号: string
   /** 显示时加粗（旧版块上的「加粗」，小标题常用）。 */
   加粗?: boolean
+  /**
+   * 组块里的子字段（选型 / 原理图 / 线束 / 分组）。
+   *
+   * 子键只在组内唯一，落点是组值对象里的一个键，和顶层块键不冲突。
+   * 只放录入型（文字/长文本/数值/日期/下拉/链接/标签/附件），由 core 校验。
+   */
+  子块?: BlockDef[]
 }
 
 export interface ColumnDef {
@@ -46,6 +59,17 @@ export interface ColumnDef {
   类型: string
   对齐: string
   宽度: number
+}
+
+/**
+ * 「表格」块的值：列定义 + 行，都跟着这一条走。
+ *
+ * 与模板级的 `TableDef` 不同：那是「这一页共用一张表」，这是「这一条里的一张表」，
+ * 所以列也存进值里 —— 一条记录可以有好几张互不相干的表（导线表、接插件表…）。
+ */
+export interface BlockTableValue {
+  列?: ColumnDef[]
+  行?: TableRow[]
 }
 
 export interface TableDef {
@@ -264,3 +288,5 @@ export const entryTrash = () => call<EntryTrashRow[]>('entry_trash')
 export const restoreEntry = (file: string) => call<string>('restore_entry', { file })
 export const purgeEntryTrash = () => call<number>('purge_entry_trash')
 export const blockKinds = () => call<string[]>('block_kinds')
+/** 组块的出厂子字段（选型 / 原理图 / 线束）。内容由 core 给，前端不另抄一份。 */
+export const blockPresets = () => call<BlockDef[]>('block_presets')

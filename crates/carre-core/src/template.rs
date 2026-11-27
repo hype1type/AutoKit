@@ -500,11 +500,21 @@ impl Template {
             BlockKind::Select => "选择",
             BlockKind::Heading => "小标题",
             BlockKind::Divider => "分隔线",
+            BlockKind::Group(crate::block::GroupPreset::Select) => "选型",
+            BlockKind::Group(crate::block::GroupPreset::Schematic) => "原理图",
+            BlockKind::Group(crate::block::GroupPreset::Harness) => "线束",
+            BlockKind::Group(crate::block::GroupPreset::Plain) => "分组",
+            BlockKind::Table => "表格",
+            BlockKind::Ref => "引用",
             _ => "字段",
         };
         let key = self.unique_key(base);
-        self.blocks
-            .push(BlockDef::new(&key, kind).with_layout_defaults());
+        let mut block = BlockDef::new(&key, kind.clone()).with_layout_defaults();
+        // 预设自带子块：加一块 = 一次把成套字段铺开（用户还能逐个改）
+        if let BlockKind::Group(preset) = kind {
+            block.sub = preset.sub_blocks();
+        }
+        self.blocks.push(block);
         self.blocks.len() - 1
     }
 
@@ -598,6 +608,9 @@ impl Template {
                     b.options.len()
                 )));
             }
+            if let BlockKind::Group(preset) = b.kind {
+                check_group(&mut out, b, preset);
+            }
         }
 
         if let Some(t) = &self.table {
@@ -643,8 +656,51 @@ impl Template {
     }
 }
 
-fn required_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {
-    BlockDef {
+/// 组块的自检：子键合法且组内唯一、子块只能是录入型。
+///
+/// 不检查子键与顶层块键是否重名 —— 子键的落点在组值对象里，和顶层是两个命名
+/// 空间，重名不会串值。这一条要写下来，否则下次有人「顺手」加个全局去重，
+/// 就把合法的模板判成错了。
+fn check_group(out: &mut Vec<Problem>, block: &BlockDef, preset: crate::block::GroupPreset) {
+    if block.sub.is_empty() {
+        out.push(Problem::warn(format!(
+            "「{}」是{}，但里面一个字段都没有",
+            block.title(),
+            preset.as_str()
+        )));
+        return;
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, sub) in block.sub.iter().enumerate() {
+        if let Err(msg) = BlockDef::check_key(&sub.key) {
+            out.push(Problem::error(format!(
+                "「{}」里第 {} 个字段：{msg}",
+                block.title(),
+                i + 1
+            )));
+            continue;
+        }
+        if seen.contains(&sub.key.as_str()) {
+            out.push(Problem::error(format!(
+                "「{}」里有两个字段都叫「{}」，会互相覆盖",
+                block.title(),
+                sub.key
+            )));
+        } else {
+            seen.push(sub.key.as_str());
+        }
+        if !sub.kind.is_group_child() {
+            out.push(Problem::error(format!(
+                "「{}」里的「{}」是「{}」，组里只放录入型字段（文字/数值/日期/下拉/链接/标签/附件）",
+                block.title(),
+                sub.title(),
+                sub.kind.as_str()
+            )));
+        }
+    }
+}
+
+fn required_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {    BlockDef {
         label: label.to_string(),
         required: true,
         ..BlockDef::new(key, kind)

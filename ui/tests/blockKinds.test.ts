@@ -79,4 +79,23 @@ describe('注册表本身', () => {
     expect(specialField('图片')).toBeUndefined()
     expect(specialField('分隔线')).toBeUndefined()
   })
+
+  /**
+   * 复合块必须注册（组 / 表格 / 交叉引用）。
+   *
+   * 上一条只保证「注册了的都在 core 清单里」，反过来漏注册是静默的：
+   * 块会掉进通用输入框，界面上出现一个「文字框里塞着 {…}」的字段，
+   * 而且不会报错。所以这里逐个点名。
+   */
+  it('组 / 表格 / 交叉引用都有专用控件（漏注册会静默掉回文字框）', () => {
+    for (const kind of ['选型', '原理图', '线束', '分组', '表格', '交叉引用']) {
+      expect(specialField(kind), `「${kind}」没有注册专用控件`).toBeTruthy()
+    }
+  })
+
+  /** 四个组类型共用一个组件（选型/原理图/线束/分组 只是子块不同）。 */
+  it('四种组的控件是同一个（差别在数据，不在代码）', () => {
+    const components = ['选型', '原理图', '线束', '分组'].map((kind) => specialField(kind)?.component)
+    expect(new Set(components).size).toBe(1)
+  })
 })

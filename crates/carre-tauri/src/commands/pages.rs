@@ -601,6 +601,28 @@ pub fn block_kinds() -> Vec<String> {
         .collect()
 }
 
+/// 组块的出厂内容（选型 / 原理图 / 线束）。
+///
+/// 模板编辑器在「类型」下拉切到这几个名字时拿它铺开默认子字段 ——
+/// **内容只在 core 一份**（`GroupPreset::sub_blocks`）。前端要是自己抄一份，
+/// 下次加字段就又变成两处白名单各说各话（`BLOCK_KINDS` 栽过一次）。
+#[tauri::command]
+pub fn block_presets() -> Vec<carre_core::block::BlockDef> {
+    use carre_core::block::{BlockDef, BlockKind, GroupPreset};
+    [
+        GroupPreset::Select,
+        GroupPreset::Schematic,
+        GroupPreset::Harness,
+    ]
+    .into_iter()
+    .map(|preset| {
+        let mut block = BlockDef::new(preset.as_str(), BlockKind::Group(preset));
+        block.sub = preset.sub_blocks();
+        block.with_layout_defaults()
+    })
+    .collect()
+}
+
 // 测试搬到 `pages_tests.rs`：命令文件只留命令
 #[cfg(test)]
 #[path = "pages_tests.rs"]

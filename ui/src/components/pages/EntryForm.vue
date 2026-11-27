@@ -129,7 +129,8 @@ function fieldContext(): BlockFieldContext {
     macros: macros.value,
     macrosLoading: macrosLoading.value,
     reloadMacros: loadMacros,
-    outputBlockKeys: outputBlockKeys.value
+    outputBlockKeys: outputBlockKeys.value,
+    touch: () => emit('change')
   }
 }
 
