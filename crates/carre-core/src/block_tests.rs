@@ -229,19 +229,84 @@ use serde_json::json;
         let heading = BlockDef::new("分节", BlockKind::Heading).with_layout_defaults();
         assert!(heading.bold);
         assert_eq!(heading.size, FontScale::Large);
-        assert_eq!(heading.width, BlockWidth::Full);
+        assert_eq!(heading.width, BlockWidth::FULL);
 
         let number = BlockDef::new("厚度", BlockKind::Number).with_layout_defaults();
         assert_eq!(number.align, Align::Right);
         // 数值默认还是半栏：两列并排看尺寸表更省地方
-        assert_eq!(number.width, BlockWidth::Half);
+        assert_eq!(number.width, BlockWidth::HALF);
+    }
+
+    /// 占宽写回磁盘时，半 / 整两档**仍然写老词**。
+    ///
+    /// 这条是「升级不用迁移」的护栏：存量模板里只有 `"半栏"` 和 `"整栏"`，
+    /// 序列化后必须一个字节都不变，否则用户回滚到老版本会打不开模板。
+    /// 谁把 6 / 12 改成写数字，这里立刻红。
+    #[test]
+    fn width_keeps_old_spelling_on_disk() {
+        assert_eq!(
+            serde_json::to_string(&BlockWidth::HALF).unwrap(),
+            "\"半栏\""
+        );
+        assert_eq!(
+            serde_json::to_string(&BlockWidth::FULL).unwrap(),
+            "\"整栏\""
+        );
+        // 只有非标准档才写新词；老版本读不懂也是退成半栏，不会整个模板报错
+        assert_eq!(
+            serde_json::to_string(&BlockWidth::new(7)).unwrap(),
+            "\"7栏\""
+        );
+    }
+
+    /// 读的时候三种写法都认：老词、带「栏」的新词、裸数字。
+    #[test]
+    fn width_accepts_old_new_and_numeric() {
+        for (raw, cols) in [
+            ("\"半栏\"", 6),
+            ("\"整栏\"", 12),
+            ("\"全宽\"", 12), // 更老的别名还认
+            ("\"整行\"", 12),
+            ("\"7栏\"", 7),
+            ("\"9\"", 9),
+            ("9", 9),
+            ("12", 12),
+        ] {
+            let width: BlockWidth = serde_json::from_str(raw).unwrap();
+            assert_eq!(width.cols(), cols, "{raw} 应该读成 {cols} 栏");
+        }
+    }
+
+    /// 越界值夹进 3..=12：手改文件写 0 或 40 不许把栅格撑破。
+    #[test]
+    fn width_clamps_into_grid() {
+        assert_eq!(BlockWidth::new(0).cols(), BlockWidth::MIN);
+        assert_eq!(BlockWidth::new(1).cols(), BlockWidth::MIN);
+        assert_eq!(BlockWidth::new(40).cols(), BlockWidth::COLUMNS);
+        assert_eq!(
+            serde_json::from_str::<BlockWidth>("99").unwrap().cols(),
+            12
+        );
+        // 认不出的文字退回半栏 —— 和升级前的兜底一致，行为不突变
+        assert_eq!(BlockWidth::parse("奇宽").cols(), 6);
+    }
+
+    /// 半 / 整两档的语义没变：老代码拿 `is_full` 当分界线，仍然成立。
+    #[test]
+    fn half_and_full_keep_their_meaning() {
+        assert!(!BlockWidth::HALF.is_full());
+        assert!(BlockWidth::FULL.is_full());
+        assert_eq!(BlockWidth::default(), BlockWidth::HALF);
+        // 半栏正好是栅格的一半，整栏正好铺满
+        assert_eq!(BlockWidth::HALF.cols(), BlockWidth::COLUMNS / 2);
+        assert_eq!(BlockWidth::FULL.cols(), BlockWidth::COLUMNS);
     }
 
     /// 附件默认整栏（一行一个文件，半栏放不下），并且值按列表读。
     #[test]
     fn attachment_defaults_are_full_width_and_listed() {
         let attach = BlockDef::new("图纸", BlockKind::Attach).with_layout_defaults();
-        assert_eq!(attach.width, BlockWidth::Full);
+        assert_eq!(attach.width, BlockWidth::FULL);
         assert!(attach.kind.is_list());
         assert!(attach.is_input());
         assert!(!attach.kind.is_action());

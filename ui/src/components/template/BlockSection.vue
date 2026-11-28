@@ -12,6 +12,7 @@ import { computed, ref } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
+import { COLUMNS, MIN_COLS, setWidth, widthOf } from '../../ui/blockWidth'
 import { useRowDrag } from '../../composables/useRowDrag'
 import { confirmAction } from '../../ui/feedback'
 import BlockEditDialog from './BlockEditDialog.vue'
@@ -87,6 +88,21 @@ async function removeBlock(index: number) {
 /** 表格行带上真实下标：`el-table` 回调给的是行对象，在响应式数组上 indexOf 找不到。 */
 const rows = computed(() => props.blocks.map((block, index) => ({ block, index })))
 
+/**
+ * 就地改一个块的占宽（12 栏）。
+ *
+ * 走的是和其他编辑一样的 `update` 通道，父那边统一标脏 / 重新校验，
+ * 这里不自己改 `props.blocks`（父是这份草稿唯一的持有者）。
+ */
+function setBlockWidth(index: number, cols: number) {
+  const block = props.blocks[index]
+  if (!block || props.locked || !Number.isFinite(cols)) return
+  const next = { ...block }
+  setWidth(next, cols)
+  emit('update', index, next)
+  emit('changed')
+}
+
 const { drag, begin, rowClassOf } = useRowDrag({
   canDrag: () => !props.locked,
   onDrop: (from, to) => {
@@ -159,8 +175,22 @@ function columnCount(block: BlockDef): number {
         <el-table-column label="排版" width="132">
           <template #default="{ row }">{{ layoutText(row.block) }}</template>
         </el-table-column>
-        <el-table-column label="占宽" width="62">
-          <template #default="{ row }">{{ row.block.占宽 }}</template>
+        <el-table-column label="占宽" width="96">
+          <template #default="{ row }">
+            <!-- 12 栏栅格：这里给精确值，拖拽改宽在排版预览里 -->
+            <el-input-number
+              :model-value="widthOf(row.block)"
+              :min="MIN_COLS"
+              :max="COLUMNS"
+              :step="1"
+              step-strictly
+              size="small"
+              controls-position="right"
+              :disabled="locked"
+              class="w-num"
+              @update:model-value="(v: number | undefined) => setBlockWidth(row.index, Number(v))"
+            />
+          </template>
         </el-table-column>
         <el-table-column label="必填" width="56">
           <template #default="{ row }">{{ row.block.必填 ? '是' : '—' }}</template>
@@ -292,5 +322,14 @@ function columnCount(block: BlockDef): number {
 .key-under {
   margin-left: 6px;
   font-size: 10.5px;
+}
+
+/* 占宽步进器：压成一行高，别把列表行撑开 */
+.w-num {
+  width: 74px;
+}
+
+.w-num :deep(.el-input__inner) {
+  padding-left: 4px;
 }
 </style>

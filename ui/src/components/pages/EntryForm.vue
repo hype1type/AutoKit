@@ -27,6 +27,13 @@ import { toastError, toastOk } from '../../ui/feedback'
 import EntryField from './EntryField.vue'
 import type { EntryFieldApi } from './entryFieldApi'
 import { makeBlobUrl, releaseBlobUrls } from '../../ui/blobUrl'
+import {
+  isSameRow,
+  layoutCols,
+  rowLayoutOf,
+  splitByDrag,
+  type RowLayout
+} from '../../ui/blockWidth'
 
 const props = defineProps<{
   pageName: string
@@ -36,9 +43,18 @@ const props = defineProps<{
   orphans: { entry: string; title: string; key: string }[]
   /** 只读（「查看」视图）：只渲染值，不给输入框。 */
   readonly?: boolean
+  /**
+   * 允许拖分隔条改块的占宽。**只有模板的排版预览会开**：
+   * 录入界面拖不动模板（条目只是引用模板，不是它的持有者）。
+   */
+  resizable?: boolean
 }>()
 
-const emit = defineEmits<{ (e: 'change'): void }>()
+const emit = defineEmits<{
+  (e: 'change'): void
+  /** 拖完分隔条：一对「块键 + 新栏数」，父拿去改模板。 */
+  (e: 'resize', pairs: { 键: string; cols: number }[]): void
+}>()
 
 const app = useAppStore()
 const thumbs = ref<Record<string, string>>({})
@@ -89,6 +105,94 @@ const groups = computed(() => {
   }
   return [...map.entries()]
 })
+
+/**
+ * 每组的分行结果（`starts` 决定竖线画不画，`ends` 决定哪块右边给拖拽手柄）。
+ *
+ * 算法在 `blockWidth.rowLayoutOf` 里（纯函数，有单测），这里只按分组套一遍。
+ */
+const rowLayout = computed(() => {
+  const map = new Map<string, RowLayout>()
+  for (const [group, blocks] of groups.value) map.set(group, rowLayoutOf(blocks))
+  return map
+})
+
+// ---------------------------------------------------------------------------
+// 拖分隔条改宽（只有 `resizable` 时接上）
+// ---------------------------------------------------------------------------
+
+/** 拖动中的实时栏数覆盖：块键 → 栏数。松手提交后清空。 */
+const spanOverride = ref<Record<string, number>>({})
+/** 拖动中（表单整体压住文本选择，免得拖出一片蓝）。 */
+const resizing = ref(false)
+
+/**
+ * 这一块右边给不给手柄：**右边得紧挨着下一块**。
+ *
+ * 两个条件：同组后面还有一块（`hasNext`），且这一块不是本行最后一个（不在 `ends` 里）。
+ * 行尾块右边是换行的空白，拖它会牵动下一行的块 —— 那不该叫「分配宽度」。
+ *
+ * **不看 `readonly`** —— 预览本来就是只读渲染（只显示值、不给输入框），
+ * 但拖宽是排版动作，和"能不能录值"是两回事。真正的开关只有 `resizable`。
+ */
+function canResize(group: string, key: string, hasNext: boolean): boolean {
+  if (props.resizable !== true || !hasNext) return false
+  return rowLayout.value.get(group)?.ends.has(key) !== true
+}
+
+/**
+ * 按下手柄：量一次左右两块的边界，先算「两块一共几栏」，之后按鼠标位置切。
+ *
+ * 边界只在按下时量一次 —— 拖动中块宽一直在变，跟着重量会让分隔条自己抖。
+ */
+function startResize(left: BlockDef, right: BlockDef | undefined, event: PointerEvent) {
+  if (!right) return
+  if (!canResize(left.分组 || '', left.键, true)) return
+  const handle = event.currentTarget as HTMLElement | null
+  const leftEl = handle?.closest('.field') as HTMLElement | null
+  const list = leftEl?.parentElement
+  if (!leftEl || !list) return
+  const rightEl = list.querySelector<HTMLElement>(`[data-block="${CSS.escape(right.键)}"]`)
+  if (!rightEl) return
+
+  const a = leftEl.getBoundingClientRect()
+  const b = rightEl.getBoundingClientRect()
+  // 上一行的末尾和下一行的开头不是"相邻"：中间隔着换行的空白，不许拖
+  if (!isSameRow(a, b)) return
+
+  const total = layoutCols(left) + layoutCols(right)
+  const width = b.right - a.left
+  // 两块加起来还不够两个最小档（比如 3+3）就没什么可分的
+  if (width <= 0 || splitByDrag(total, 0.5) === null) return
+
+  resizing.value = true
+  event.preventDefault()
+
+  const onMove = (moveEvent: PointerEvent) => {
+    const pair = splitByDrag(total, (moveEvent.clientX - a.left) / width)
+    if (!pair) return
+    spanOverride.value = { ...spanOverride.value, [left.键]: pair[0], [right.键]: pair[1] }
+  }
+
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    resizing.value = false
+    const final = spanOverride.value
+    spanOverride.value = {}
+    const leftCols = final[left.键]
+    const rightCols = final[right.键]
+    // 只是点了一下没拖：不改模板，免得平白标一次脏
+    if (leftCols === undefined || rightCols === undefined) return
+    if (leftCols === layoutCols(left) && rightCols === layoutCols(right)) return
+    emit('resize', [
+      { 键: left.键, cols: leftCols },
+      { 键: right.键, cols: rightCols }
+    ])
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp, { once: true })
+}
 
 /**
  * 能承接「CATIA宏」输出的块：只算纯文本类。
@@ -311,17 +415,21 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 </script>
 
 <template>
-  <div class="form">
+  <div class="form" :class="{ resizing }">
     <section v-for="[group, blocks] in groups" :key="group" class="group">
       <h4 v-if="group">{{ group }}</h4>
       <div class="fields">
         <EntryField
-          v-for="block in blocks"
+          v-for="(block, index) in blocks"
           :key="block.键"
           :block="block"
           :readonly="readonly === true"
           :thumbs="thumbs"
           :api="fieldApi"
+          :span="spanOverride[block.键]"
+          :resizable="canResize(group, block.键, index + 1 < blocks.length)"
+          :class="{ 'row-start': rowLayout.get(group)?.starts.has(block.键) === true }"
+          @resize-down="(event: PointerEvent) => startResize(block, blocks[index + 1], event)"
         />
       </div>
     </section>
@@ -346,6 +454,14 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   padding: 10px 12px;
   /* 查看数据时要能挑着框选复制（只读态本来也没有输入框抢事件） */
   user-select: text;
+  /* 窄窗兜底：栅格有最小宽度（见 `.fields`），压不下去就横向滚 */
+  overflow-x: auto;
+}
+
+/* 拖分隔条时别顺手把文字选中了 */
+.form.resizing {
+  user-select: none;
+  cursor: col-resize;
 }
 
 .group h4 {
@@ -357,10 +473,20 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   padding-bottom: 4px;
 }
 
+/*
+ * 12 栏逻辑栅格。块自己写 `grid-column: span N`（在 `EntryField` 里），
+ * 这里只管轨数 —— **栅格的定义只有这一处**。
+ *
+ * `min-width: 480px` 是「半栏 ≈ 228px」的临界点：12 栏 11 个间隙（14px）
+ * 之后每栏约 27px，半栏 = 6 栏 + 5 间隙 ≈ 230px，正好等于升级前
+ * `minmax(230px, 1fr)` 两列时一列的宽度。所以老模板升级后排版不变；
+ * 窗口再窄就横向滚（`.form` 上），而不是把块压成一条缝。
+ */
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px 14px;
+  min-width: 480px;
 }
 
 /*
@@ -391,6 +517,17 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   bottom: auto;
   width: auto;
   height: 1px;
+}
+
+/*
+ * 换行到行首的块：左边是一片留白，竖线画在那就悬空了（12 栏之后一行常有
+ * 四五块、换行更频繁，这条线会很明显）。
+ *
+ * 放在竖线规则之后 —— 两者特异性相同，靠顺序覆盖。整栏块（`.wide`）的特异性
+ * 更高，它的横线照常显示：那分的是上一行，本来就该有。
+ */
+.fields > .field.row-start::before {
+  display: none;
 }
 
 .orphans {

@@ -147,6 +147,35 @@ fn round_trips_through_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 老模板（宽度只出现 `半栏` / `整栏`）读进来再存回去，**文本一字不差**。
+///
+/// 12 栏栅格上线后存量模板不需要任何迁移脚本：宽度字段读写都兼容老词，
+/// 用户没拖过的模板重存一遍也和原来一样（git 里不会冒出满屏 diff）。
+#[test]
+fn old_widths_survive_a_rewrite_untouched() {
+    let dir = std::env::temp_dir().join("carre-test-template-old-width");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("老模板.json");
+
+    // 手写一份「升级前」的模板：宽度全是老词
+    let mut value = serde_json::to_value(sample()).unwrap();
+    value["块"][0]["占宽"] = json!("半栏");
+    value["块"][1]["占宽"] = json!("整栏");
+    let before = serde_json::to_string_pretty(&value).unwrap();
+    std::fs::write(&path, &before).unwrap();
+
+    let back = load_template_from(&path).unwrap();
+    assert_eq!(back.blocks[0].width.cols(), 6);
+    assert_eq!(back.blocks[1].width.cols(), 12);
+
+    save_template_to(&back, &path).unwrap();
+    let after = std::fs::read_to_string(&path).unwrap();
+    // 文件末尾会补一个换行（写文件的惯例），其余必须一字不差
+    assert_eq!(after.trim_end(), before.trim_end(), "老模板重存后内容应该完全没变");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 更新版写的模板：读不进来，而且要说清原因。
 ///
 /// 这条守的是数据安全：读不进来 = 不会被保存时降级写回（serde 会默默丢掉
@@ -243,7 +272,7 @@ fn group_block_comes_with_preset_subs() {
     assert_eq!(t.blocks[index].key, "选型");
     assert!(!t.blocks[index].sub.is_empty());
     assert!(t.blocks[index].sub.iter().any(|b| b.key == "件号"));
-    assert!(t.blocks[index].width == BlockWidth::Full);
+    assert!(t.blocks[index].width == BlockWidth::FULL);
     assert!(
         t.validate().iter().all(|p| !p.is_error()),
         "出厂预设不该有挡保存的问题：{:?}",

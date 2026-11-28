@@ -15,6 +15,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import type { BlockDef } from '../../api/pages'
 import { useAppStore } from '../../stores/app'
 import { isAutoKey, nextKey } from '../../ui/blockKeys'
+import { COLUMNS, FULL, MIN_COLS, setWidth, widthOf } from '../../ui/blockWidth'
 import { subsOf } from '../../ui/blockPresets'
 import { addSubField, setOptionsText, settleSubKeys, SUB_KINDS } from '../../ui/blockSubForm'
 import {
@@ -134,14 +135,31 @@ async function onTypeChange(kind: string) {
   // 组：里面还空着就铺一套——**已经有子块的不动**，否则从「选型」切到「原理图」
   // 会把用户改过的字段全冲掉
   if (GROUP_KINDS.includes(kind)) {
-    target.占宽 = '整栏'
+    setWidth(target, FULL)
     if (!(target.子块?.length ?? 0)) target.子块 = await subsOf(kind)
   }
   if (kind === '表格' && !(target.选项?.length ?? 0)) {
     // 一张空表没法录入：先给四列常见的，跟「选型」一样是省一次输入
     target.选项 = ['序号', '项目', '内容', '备注']
-    target.占宽 = '整栏'
+    setWidth(target, FULL)
   }
+}
+
+// ---------------------------------------------------------------------------
+// 占宽
+// ---------------------------------------------------------------------------
+
+/**
+ * 表单里当前的栏数。
+ *
+ * `占宽` 在数据里是字符串（`"半栏"` / `"7栏"`），弹窗里用数字才好给步进器；
+ * 读写都走 `blockWidth.ts`，别在这儿自己解析。
+ */
+const widthCols = computed(() => (form.value ? widthOf(form.value) : 6))
+
+function pickWidth(value: string | number | undefined) {
+  const cols = Number(value ?? 0)
+  if (form.value && Number.isFinite(cols)) setWidth(form.value, cols)
 }
 
 // ---------------------------------------------------------------------------
@@ -196,11 +214,33 @@ function confirm() {
       <el-form-item label="分组">
         <el-input v-model="form.分组" placeholder="分节标题，同组排在一起（可空）" />
       </el-form-item>
+      <!--
+        占宽：12 栏栅格里跨几栏。常用档位给按钮，其余用步进器。
+        拖拽改宽在模板的排版预览里（这里只给数值，改得准）。
+      -->
       <el-form-item label="占宽">
-        <el-radio-group v-model="form.占宽">
-          <el-radio value="半栏">半栏</el-radio>
-          <el-radio value="整栏">整栏</el-radio>
-        </el-radio-group>
+        <div class="width-pick">
+          <el-radio-group :model-value="widthCols" @update:model-value="pickWidth">
+            <el-radio-button :value="4">1/3</el-radio-button>
+            <el-radio-button :value="6">半栏</el-radio-button>
+            <el-radio-button :value="8">2/3</el-radio-button>
+            <el-radio-button :value="12">整栏</el-radio-button>
+          </el-radio-group>
+          <el-input-number
+            :model-value="widthCols"
+            :min="MIN_COLS"
+            :max="COLUMNS"
+            :step="1"
+            step-strictly
+            size="small"
+            controls-position="right"
+            class="width-num"
+            @update:model-value="pickWidth"
+          />
+          <span class="width-hint" :style="{ color: 'var(--muted)', fontSize: '11px' }"
+            >/ {{ COLUMNS }} 栏</span
+          >
+        </div>
       </el-form-item>
       <el-form-item label="单位">
         <el-input v-model="form.单位" placeholder="mm / °（可空）" />
@@ -472,7 +512,8 @@ function confirm() {
   line-height: 1.6;
 }
 
-.block-tip code {
+.block-tip code,
+.attach-tip code {
   padding: 0 4px;
   border-radius: 3px;
   background: var(--panel-2, rgba(0, 0, 0, 0.05));
@@ -527,9 +568,14 @@ function confirm() {
   font-size: 11px;
 }
 
-.attach-tip code {
-  padding: 0 3px;
-  font-family: var(--font-mono);
+/* 占宽：档位按钮 + 步进器同一行 */
+.width-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.width-num {
+  width: 76px;
 }
 
 .judge-pick :deep(.el-select) {

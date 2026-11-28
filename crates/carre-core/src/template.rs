@@ -607,7 +607,7 @@ impl Template {
                     b.title()
                 )));
             }
-            if b.kind == BlockKind::Select && b.width == BlockWidth::Half && b.options.len() > 12 {
+            if b.kind == BlockKind::Select && b.width == BlockWidth::HALF && b.options.len() > 12 {
                 out.push(Problem::warn(format!(
                     "「{}」有 {} 个候选值，单选下拉太长，考虑改成文字",
                     b.title(),
@@ -706,7 +706,8 @@ fn check_group(out: &mut Vec<Problem>, block: &BlockDef, preset: crate::block::G
     }
 }
 
-fn required_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {    BlockDef {
+fn required_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {
+    BlockDef {
         label: label.to_string(),
         required: true,
         ..BlockDef::new(key, kind)
@@ -716,7 +717,7 @@ fn required_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {    Bloc
 fn full_block(key: &str, label: &str, kind: BlockKind) -> BlockDef {
     BlockDef {
         label: label.to_string(),
-        width: BlockWidth::Full,
+        width: BlockWidth::FULL,
         ..BlockDef::new(key, kind)
     }
 }

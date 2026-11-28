@@ -13,7 +13,7 @@
  * - 「随工具页锁定」的模板只读（这一页录什么已经定死，改了历史条目就对不上表单）。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Delete, DocumentAdd, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, DocumentAdd, Plus, Refresh, View } from '@element-plus/icons-vue'
 
 import {
   blockKinds,
@@ -41,6 +41,8 @@ import { useHotkeys } from '../ui/hotkeys'
 import BlockSection from '../components/template/BlockSection.vue'
 import TableSection from '../components/template/TableSection.vue'
 import TemplateList from '../components/template/TemplateList.vue'
+import TemplatePreview from '../components/template/TemplatePreview.vue'
+import { setWidth } from '../ui/blockWidth'
 import type { GroupTreeNode } from '../ui/groupTree'
 import { useEntryDrag } from '../composables/useEntryDrag'
 import { useEntryGroups } from '../composables/useEntryGroups'
@@ -59,6 +61,8 @@ const problems = ref<Problem[]>([])
 const kinds = ref<string[]>([])
 /** 正用着这个模板的工具页（删之前要拦）。 */
 const usedBy = ref<string[]>([])
+/** 排版预览开着没有（弹窗里能拖分隔条改宽）。 */
+const previewOpen = ref(false)
 
 const locked = computed(() => draft.value?.锁定 === true)
 const table = computed(() => draft.value?.表 ?? null)
@@ -520,6 +524,25 @@ function moveBlock(from: number, to: number) {
   moveItem(draft.value?.块, from, to)
 }
 
+/**
+ * 预览里拖完分隔条：把新的栏数写回模板草稿。
+ *
+ * 预览读的就是 `draft.块`，所以这里原地改完那边立刻重画，不用另传一份。
+ * 没真变就不标脏（`EntryForm` 那边已经挡了一层，这里再挡一次防手抖）。
+ */
+function resizeBlocks(pairs: { 键: string; cols: number }[]) {
+  const blocks = draft.value?.块
+  if (!blocks) return
+  let changed = false
+  for (const pair of pairs) {
+    const block = blocks.find((item) => item.键 === pair.键)
+    if (!block) continue
+    setWidth(block, pair.cols)
+    changed = true
+  }
+  if (changed) onSectionChanged()
+}
+
 /** 加一张表：默认给一列「规格」（和以前点「加一张表」的效果一致）。 */
 function createTable() {
   if (!draft.value) return
@@ -609,6 +632,8 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         <el-button @click="finishEdit">完成</el-button>
       </template>
       <span class="fill" />
+      <!-- 预览两态都能开：查看时看排版，编辑时拖分隔条调宽 -->
+      <el-button :icon="View" :disabled="!draft" @click="previewOpen = true">排版预览</el-button>
       <el-tag v-if="draft && locked" size="small" type="warning" effect="plain">
         随工具页锁定 · 字段不可改
       </el-tag>
@@ -731,6 +756,15 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
       </section>
       <el-empty v-else description="左边挑一个模板，或者点「新建」" class="center" />
     </div>
+
+    <!-- 排版预览：拖分隔条改块的占宽（改动落到草稿，仍然要「保存」才写盘） -->
+    <TemplatePreview
+      v-model="previewOpen"
+      :blocks="draft?.块 ?? []"
+      :name="draft?.名称 ?? ''"
+      :locked="locked"
+      @resize="resizeBlocks"
+    />
 
     <!-- 新建：先挑起点 -->
     <el-dialog v-model="starter.open" title="新建模板" width="420px" align-center>

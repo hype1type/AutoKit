@@ -34,7 +34,14 @@ export interface BlockDef {
   显示名: string
   类型: BlockKind
   分组: string
-  占宽: string
+  /**
+   * 占几栏（12 栏逻辑栅格）。
+   *
+   * 磁盘上一直是字符串：老模板写 `"半栏"` / `"整栏"`，新值写 `"7栏"`。
+   * core 反序列化也认裸数字，所以这里放宽成 `string | number`——**读的一律走
+   * `ui/blockWidth.ts` 的 `widthOf()`，别在别处自己数字符串**。
+   */
+  占宽: string | number
   必填: boolean
   单位: string
   选项: string[]

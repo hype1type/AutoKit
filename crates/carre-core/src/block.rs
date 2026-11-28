@@ -271,40 +271,116 @@ impl<'de> Deserialize<'de> for BlockKind {
     }
 }
 
-/// 块在表单里占多宽。长文本、图片、表格一般是整栏，其余半栏两列排。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BlockWidth {
-    #[default]
-    Half,
-    Full,
+/// 块在 12 栏栅格里占几栏。长文本、图片、表格一般是整栏，其余半栏两列排。
+///
+/// **为什么是绝对栏数而不是「半 / 整」两档**：同一行的块要能按比例分宽
+/// （拖两个块中间的分隔条），两档枚举表达不了 5:7 这种分法。
+///
+/// **12 栏是逻辑栅格，与设备无关**：屏幕上 12 等分、纸上（A4）也 12 等分，
+/// 「所见即所得」才成立。基准是从老布局反推的 —— 老 `EntryForm` 是
+/// `minmax(230px, 1fr)` 两列，一列 ≈ 228px；12 栏时一栏 ≈ 38px，半栏 6 栏
+/// ≈ 228px、整栏 12 栏 = 整行。所以老模板升级后排版**一个像素都不变**。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockWidth(u8);
+
+impl Default for BlockWidth {
+    fn default() -> Self {
+        Self::HALF
+    }
 }
 
 impl BlockWidth {
+    /// 栅格总栏数。
+    pub const COLUMNS: u8 = 12;
+    /// 最窄一档：再窄就放不下标签 + 输入框了（界面上会改成上下结构）。
+    pub const MIN: u8 = 3;
+    pub const HALF: Self = Self(6);
+    pub const FULL: Self = Self(12);
+
+    /// 夹取到 `MIN..=COLUMNS`。手改文件写 0 或 40 都收进来，别让栅格撑破。
+    pub fn new(cols: u8) -> Self {
+        Self(cols.clamp(Self::MIN, Self::COLUMNS))
+    }
+
+    pub fn cols(self) -> u8 {
+        self.0
+    }
+
+    pub fn is_full(self) -> bool {
+        self.0 >= Self::COLUMNS
+    }
+
+    /// 从磁盘上的值读回来。两种写法都认：
+    ///
+    /// - 老词 `半栏` / `整栏`（还有更老的别名 `全宽` / `整行`）；
+    /// - 新词 `7栏`、纯数字 `7`。
+    ///
+    /// 认不出的（含空串）退回半栏 —— 老代码就是这么兜的，行为不突变。
     pub fn parse(raw: &str) -> Self {
-        match raw.trim() {
-            "整栏" | "全宽" | "整行" => Self::Full,
-            _ => Self::Half,
+        let text = raw.trim();
+        match text {
+            "半栏" => return Self::HALF,
+            "整栏" | "全宽" | "整行" => return Self::FULL,
+            _ => {}
+        }
+        // "7栏" / "7" / "7 栏" 都当数字读
+        let digits = text.trim_end_matches('栏').trim();
+        match digits.parse::<u8>() {
+            Ok(cols) => Self::new(cols),
+            Err(_) => Self::HALF,
         }
     }
 
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Half => "半栏",
-            Self::Full => "整栏",
+    /// 写回磁盘的样子。
+    ///
+    /// 6 / 12 故意写**老词**：这样绝大多数模板（只用到半栏 / 整栏）序列化后
+    /// 与升级前一模一样，用户回滚到老版本也能正常打开。只有真拖成 5 / 7 / 9
+    /// 这类值时，才写 `7栏` —— 老版本的 `parse` 认不出会退回半栏，是**降级**
+    /// 而不是报错，不会整个模板打不开。
+    pub fn to_text(self) -> String {
+        match self.0 {
+            6 => "半栏".to_string(),
+            12 => "整栏".to_string(),
+            cols => format!("{cols}栏"),
         }
     }
 }
 
 impl Serialize for BlockWidth {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(self.as_str())
+        s.serialize_str(&self.to_text())
     }
 }
 
 impl<'de> Deserialize<'de> for BlockWidth {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(d).map_err(D::Error::custom)?;
-        Ok(Self::parse(&raw))
+        struct WidthVisitor;
+
+        impl serde::de::Visitor<'_> for WidthVisitor {
+            type Value = BlockWidth;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("占宽：\"半栏\" / \"整栏\" / \"7栏\" / 数字 1-12")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(BlockWidth::parse(v))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(BlockWidth::new(v.min(u8::MAX as u64) as u8))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(BlockWidth::new(v.clamp(0, u8::MAX as i64) as u8))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(BlockWidth::new(v.clamp(0.0, u8::MAX as f64) as u8))
+            }
+        }
+
+        d.deserialize_any(WidthVisitor)
     }
 }
 
@@ -539,22 +615,22 @@ impl BlockDef {
             BlockKind::Heading => {
                 self.bold = true;
                 self.size = FontScale::Large;
-                self.width = BlockWidth::Full;
+                self.width = BlockWidth::FULL;
             }
             BlockKind::Divider => {
-                self.width = BlockWidth::Full;
+                self.width = BlockWidth::FULL;
             }
             BlockKind::LongText | BlockKind::Image | BlockKind::Tags => {
-                self.width = BlockWidth::Full;
+                self.width = BlockWidth::FULL;
             }
             // 附件一行一个文件（文件名 + 类型 + 操作），半栏挤不下
-            BlockKind::Attach => self.width = BlockWidth::Full,
+            BlockKind::Attach => self.width = BlockWidth::FULL,
             // BOM 是四列表格（序号 / 零件号 / 名称 / 数量）
-            BlockKind::Bom => self.width = BlockWidth::Full,
+            BlockKind::Bom => self.width = BlockWidth::FULL,
             // 表格块自己带表头，半栏横着放不下一张表
-            BlockKind::Table => self.width = BlockWidth::Full,
+            BlockKind::Table => self.width = BlockWidth::FULL,
             // 组是一张卡片，挤半栏会把里面的下拉和附件压成一团
-            BlockKind::Group(_) => self.width = BlockWidth::Full,
+            BlockKind::Group(_) => self.width = BlockWidth::FULL,
             // 数字靠右对齐是图纸表格里的老习惯（位数对得齐，一眼看得出量级）
             BlockKind::Number => self.align = Align::Right,
             _ => {}

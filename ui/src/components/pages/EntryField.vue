@@ -21,6 +21,7 @@ import { Files, Plus } from '@element-plus/icons-vue'
 import type { BlockDef } from '../../api/pages'
 import { specialField } from '../../ui/blockKinds'
 import { blockStyleVars } from '../../ui/blockStyle'
+import { FULL, layoutCols } from '../../ui/blockWidth'
 import type { EntryFieldApi } from './entryFieldApi'
 
 const props = defineProps<{
@@ -30,18 +31,50 @@ const props = defineProps<{
   /** 图片块已经做好的缩略图（媒体路径 → blob URL，空串表示读不出来）。 */
   thumbs: Record<string, string>
   api: EntryFieldApi
+  /**
+   * 临时覆盖的栏数（拖分隔条时父级塞进来的实时值）。
+   *
+   * 拖动过程中只改这个，不碰模板 —— 松手才提交；松手后模板一更新，这里就空了。
+   * 没有它拖动会一格一格跳（每次都等模板往返）。
+   */
+  span?: number
+  /** 右侧给不给拖拽手柄（只有模板的排版预览里给，录入界面不给）。 */
+  resizable?: boolean
 }>()
+
+const emit = defineEmits<{ (e: 'resizeDown', event: PointerEvent): void }>()
 
 /** 这类块有没有专用控件（有就走注册表，没有走通用分支）。 */
 const special = computed(() => specialField(props.block.类型)?.component ?? null)
+
+/**
+ * 在 12 栏栅格里跨几栏。父级 `.fields` 是 `repeat(12, 1fr)`，这里只负责
+ * `grid-column: span N` —— 栅格的轨数只有父级一处定义。
+ */
+const cols = computed(() => props.span ?? layoutCols(props.block))
+
+/** 整栏：块与块之间的分隔线要横着画，竖线没意义。 */
+const wide = computed(() => cols.value >= FULL)
 </script>
 
 <template>
   <div
     class="field"
-    :class="{ wide: block.占宽 === '整栏' || block.类型 === '图片' }"
-    :style="blockStyleVars(block)"
+    :class="{ wide }"
+    :data-block="block.键"
+    :style="[blockStyleVars(block), { gridColumn: `span ${cols}` }]"
   >
+    <!--
+      拖拽手柄：骑在块右侧的栏间空隙上（`right: -8px` 正好压在 14px 的 gap 里）。
+      只有排版预览里才给 —— 录入界面拖不动模板。
+    -->
+    <span
+      v-if="resizable"
+      class="resizer"
+      title="拖动改宽：左右两块此消彼长"
+      @pointerdown="(event: PointerEvent) => emit('resizeDown', event)"
+    />
+
     <label class="label">
       <span>{{ block.显示名 || block.键 }}</span>
       <span v-if="block.必填" class="req">*</span>
@@ -168,10 +201,37 @@ const special = computed(() => specialField(props.block.类型)?.component ?? nu
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+  /* 拖拽手柄靠它定位（父级 `.fields` 里也有一条，两处都写是为了单独用时不塌） */
+  position: relative;
 }
 
-.field.wide {
-  grid-column: 1 / -1;
+/*
+ * 拖拽手柄：骑在两个块中间那道 14px 的空隙上（`right: -8px`）。
+ * 平时全透明，hover / 拖动时才冒出强调色 —— 预览里满屏竖条会很吵。
+ */
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -8px;
+  width: 12px;
+  cursor: col-resize;
+  z-index: 2;
+  /* 触摸端别把拖动当成滚动 */
+  touch-action: none;
+}
+
+.resizer::before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.resizer:hover::before,
+.resizer:active::before {
+  background: var(--accent);
 }
 
 /* 块之间一条淡淡的分隔线：一屏下来好几块，没线看着是糊在一起的一坨 */

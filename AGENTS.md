@@ -491,6 +491,35 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 加新块类型时 `KEY_PREFIX` 要补一行，`tests/blockKeys.test.ts` 会检查前缀表覆盖每一种类型、
 且前缀互不重复（漏了会落到 `blk`，两种块抢一个号段）。
 
+### 2.1.1 块的占宽（12 栏栅格）
+
+`占宽` 是**12 栏逻辑栅格里跨几栏**（1–12，最窄 3）。三条不能破：
+
+* **磁盘格式不许换成纯数字**。6 / 12 必须继续写 `"半栏"` / `"整栏"`
+  （`BlockWidth::to_text`），只有非标准档才写 `"7栏"`。老版本读到 `"7栏"` 会退成
+  半栏但**不会报错**；要是写成纯数字，老版本的 `String::deserialize` 直接失败，
+  **整个模板打不开**。`template_tests.rs::old_widths_survive_a_rewrite_untouched`
+  守着这条（老模板重存后内容一字不差）。
+* **前端只走 `ui/ui/blockWidth.ts`**（`widthOf` / `widthText` / `setWidth`），
+  别在组件里自己 `=== '整栏'` 或 `parseInt`。core 的 `BlockWidth` 与它各有一组
+  对称用例，改一边就会对不上。
+* **不升 `FORMAT_VERSION`**。宽度是纯增量、读时全兼容（老值照读），升版本会让
+  "没用新功能的模板" 一旦保存就回滚不了，代价远大于收益。
+
+栅格轨数只在 `EntryForm.vue` 的 `.fields`（和 `GroupField.vue` 的 `.group`）里定义，
+块自己只写 `grid-column: span N`。
+
+**拖分隔条只在一个地方**：模板的**排版预览**（`TemplatePreview.vue`）。
+它打开 `EntryForm` 的 `resizable`，拿一个空条目画骨架 —— 不另写一套渲染，否则
+「预览」和「条目」迟早不一样。拖完走 `resize` 事件回 `TemplateView.resizeBlocks`
+改的是**草稿**，仍然要点「保存」才写盘。
+
+两条别踩：
+* 别在录入界面接上 `resizable`。条目只引用模板，不是它的持有者；在那里拖要么
+  拖不动、要么得偷偷改模板，两个都不对。
+* 拖拽的边界在 `pointerdown` 时量一次就固定（`startResize`）。别在 `pointermove`
+  里重新量 —— 块宽一直在变，跟着重量分隔条会自己抖。
+
 ### 2.2 块上的每个声明都要有消费者
 `BlockDef` 的字段是**给用户看的承诺**。加字段时顺手问一句"谁读它"，
 读不到就别加 —— 一个配了没反应的开关，比没有这个开关更伤信任。

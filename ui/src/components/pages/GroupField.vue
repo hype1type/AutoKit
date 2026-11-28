@@ -15,6 +15,7 @@
 import { computed } from 'vue'
 
 import type { BlockDef } from '../../api/pages'
+import { widthOf } from '../../ui/blockWidth'
 import AttachField from './AttachField.vue'
 import TagsField from './TagsField.vue'
 
@@ -76,7 +77,12 @@ function setNumber(key: string, text: string) {
 
 <template>
   <div class="group" :class="{ readonly }">
-    <div v-for="sub in subs" :key="sub.键" class="sub" :class="{ wide: sub.占宽 === '整栏' }">
+    <div
+      v-for="sub in subs"
+      :key="sub.键"
+      class="sub"
+      :style="{ gridColumn: `span ${widthOf(sub)}` }"
+    >
       <label class="sub-label">
         {{ sub.显示名 || sub.键 }}
         <span v-if="sub.必填" class="req">*</span>
@@ -157,7 +163,8 @@ function setNumber(key: string, text: string) {
 <style scoped>
 .group {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* 和主表单同一套 12 栏栅格：子字段的 `占宽` 语义与顶层块一致 */
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px 14px;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -177,10 +184,6 @@ function setNumber(key: string, text: string) {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.sub.wide {
-  grid-column: 1 / -1;
 }
 
 .sub-label {
