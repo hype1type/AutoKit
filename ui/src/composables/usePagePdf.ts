@@ -1,11 +1,18 @@
 /**
- * 条目页 → PDF 的编排（菜单项里点一下就走完）。
+ * 条目页 → PDF：**先预览，再决定导不导出**。
  *
- * 顺序是刻意的：**先问保存路径，再切打印视图**。反过来的话，用户在保存对话框上
- * 点「取消」，纸面已经铺满了整个屏幕，还得收回去闪一下。
+ * 分两步：
  *
- * 打印视图挂出来以后要等一次绘制再叫后端 —— WebView2 点的时候页面是什么样，
- * PDF 就是什么样；表格刚插进去还没排版就点名，量出来的列宽会是错的。
+ * 1. `preview()` —— 把纸面铺到整屏（这一步就是预览本身）。内容对不对、条目漏没漏、
+ *    表格是不是被压扁，一眼就能看出来。
+ * 2. `exportNow()` —— 用户点了「保存为 PDF…」才弹保存框、才真的落盘。
+ *
+ * 为什么不再"先问路径再铺纸"：以前点一下菜单就弹保存框，选完路径直接出文件，
+ * 用户只能等导完再打开文件才发现排版不对。铺纸这一步本来就有（打印时要它），
+ * 现在只是把它挪到前面、停住，等用户点头。
+ *
+ * 注意预览和实际分页的差别：屏幕上是一张连着的长纸，WebView2 打印时按 A4 断页。
+ * 内容、字号、列宽都是准的，**断点由打印引擎决定**，预览里不画分页线（画了也是骗人）。
  */
 import { nextTick, ref } from 'vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
@@ -25,7 +32,10 @@ export function usePagePdf(options: {
   current?: () => Entry | null
 }) {
   const sheet = ref<PrintSheet | null>(null)
+  /** 正在生成 PDF。这期间预览层不许关，也不许重复点。 */
   const busy = ref(false)
+  /** 铺纸时算好的默认文件名（`exportNow` 用，不用再问一遍范围）。 */
+  let pendingBase = '条目页'
 
   /** `2026/11/27 17:40` —— 和 core 的 `now_text` 一个写法，纸面上不要两种时间格式。 */
   function stamp(): string {
@@ -40,49 +50,73 @@ export function usePagePdf(options: {
     return cleaned || '条目页'
   }
 
-  async function exportPdf(scope: PrintScope, entryId = '') {
-    if (busy.value) return
+  /**
+   * 第一步：把纸铺出来，停住等用户决定。
+   *
+   * 返回 `false` 表示没铺（页没加载完 / 没选条目 / 这一页是空的），调用处不用管。
+   */
+  function preview(scope: PrintScope, entryId = ''): boolean {
+    if (sheet.value || busy.value) return false
     const payload = options.payload()
     if (!payload) {
       toastError('这一页还没加载完，稍等一下再导', '导出 PDF 失败')
-      return
+      return false
     }
     const id = scope === 'entry' ? entryId : null
     if (scope === 'entry' && !id) {
       toastError('先在左边选一条条目', '导出 PDF 失败')
-      return
+      return false
     }
 
     const built = buildPrintSheet(payload, id, stamp(), options.current?.() ?? null)
     if (built.entries.length === 0) {
       toastError('这一页还没有条目，没什么可导的', '导出 PDF 失败')
-      return
+      return false
     }
 
+    // 单条导出时页首不写「共 N 条」，文件名也该是那一条的标题
+    pendingBase = scope === 'entry' ? built.entries[0]?.title ?? '' : built.pageTitle
+    sheet.value = built
+    return true
+  }
+
+  /**
+   * 第二步：确认了才落盘。
+   *
+   * 用户在保存框点「取消」→ **退回预览**（不收起纸面），可以换个想法再点一次。
+   * 生成失败也留在预览里，看完错误提示能直接重试。
+   */
+  async function exportNow(): Promise<void> {
+    if (!sheet.value || busy.value) return
     busy.value = true
     try {
-      const base = scope === 'entry' ? built.entries[0]?.title ?? '' : built.pageTitle
       const path = await saveDialogFn({
-        defaultPath: `${safeName(base)}.pdf`,
+        defaultPath: `${safeName(pendingBase)}.pdf`,
         filters: [{ name: 'PDF', extensions: ['pdf'] }]
       })
       if (!path) return
 
-      sheet.value = built
+      // 纸面早铺稳了，但表格列宽要等一帧才量准；两帧是保守值，别省
       await nextTick()
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       })
       await printPagePdf(path)
       toastOk(`已导出 PDF：${path}`)
+      // 成功才收纸：失败留着，用户能看清是哪一版出的问题
+      sheet.value = null
     } catch (err) {
       toastError(err, '导出 PDF 失败')
     } finally {
-      // 失败也要收纸：留着的话用户会以为卡在打印预览里了
-      sheet.value = null
       busy.value = false
     }
   }
 
-  return { sheet, busy, exportPdf }
+  /** 关掉预览（点了「取消」）。生成中不许关，避免留个半截文件。 */
+  function close(): void {
+    if (busy.value) return
+    sheet.value = null
+  }
+
+  return { sheet, busy, preview, exportNow, close }
 }

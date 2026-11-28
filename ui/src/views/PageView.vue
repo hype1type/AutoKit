@@ -44,6 +44,7 @@ import EntryMenu from '../components/pages/EntryMenu.vue'
 import TemplateTag from '../components/pages/TemplateTag.vue'
 import EntryVersionsDialog from '../components/pages/EntryVersionsDialog.vue'
 import EntryTable from '../components/pages/EntryTable.vue'
+import PdfPreviewBar from '../components/pages/PdfPreviewBar.vue'
 import PrintSheet from '../components/pages/PrintSheet.vue'
 
 const props = defineProps<{ pageName: string }>()
@@ -397,15 +398,14 @@ const {
   removePage: deletePageFile
 } = usePageIo({ pageName: () => props.pageName, reload: () => load() })
 
-// ---------------------------------------------------------------------------
-// 导出 PDF（整页 / 当前条目）
-// ---------------------------------------------------------------------------
-// 纸面内容的整理与整个流程都在 `composables/usePagePdf`：这里只留入口和那张纸。
+// 导出 PDF：先铺纸预览、用户点头才落盘。整套流程在 `composables/usePagePdf`。
 
 const {
   sheet: printSheet,
   busy: printBusy,
-  exportPdf: doExportPdf
+  preview: previewPdf,
+  exportNow: exportPdfNow,
+  close: closePdfPreview
 } = usePagePdf({
   payload: () => payload.value,
   pageName: () => props.pageName,
@@ -631,12 +631,13 @@ onBeforeUnmount(() => {
             </el-dropdown-item>
             <el-dropdown-item divided @click="doExport(true)">导出 Markdown…</el-dropdown-item>
             <!-- 纸面上不放挂图（用户定的），表格和 BOM 清单照排 -->
-            <el-dropdown-item divided :disabled="printBusy" @click="doExportPdf('page')">
+            <!-- 点了先铺纸预览，预览层上再点「保存为 PDF…」才落盘 -->
+            <el-dropdown-item divided :disabled="printBusy" @click="previewPdf('page')">
               导出 PDF（整页）…
             </el-dropdown-item>
             <el-dropdown-item
               :disabled="printBusy || !activeId"
-              @click="doExportPdf('entry', activeId)"
+              @click="previewPdf('entry', activeId)"
             >
               导出 PDF（当前条目）…
             </el-dropdown-item>
@@ -800,13 +801,21 @@ onBeforeUnmount(() => {
     </div>
 
     <!--
-      导出 PDF 时铺在整屏上的那张纸。teleport 到 body 是为了让 `@media print`
-      一句话就把 `#app`（标题栏 / 侧栏 / 工具栏）整个藏掉，只留下纸面。
+      导出 PDF 的**预览**：整屏那张纸。teleport 到 body 是为了 `@media print`
+      一句话藏掉 `#app`。点菜单只铺纸，点「保存为 PDF…」才落盘。
     -->
     <Teleport to="body">
       <div v-if="printSheet" class="print-overlay">
         <PrintSheet :sheet="printSheet" :page-name="pageName" />
-        <!-- 纸面会先铺出来再出 PDF：给一句话，别让人以为卡住了（打印时它不上纸） -->
+        <PdfPreviewBar
+          :count="printSheet.entries.length"
+          :single="printSheet.single"
+          :busy="printBusy"
+          @cancel="closePdfPreview"
+          @save="exportPdfNow"
+        />
+
+        <!-- 生成中给一句话，别让人以为卡住了（打印时它不上纸） -->
         <div v-if="printBusy" class="print-busy">正在生成 PDF…</div>
       </div>
     </Teleport>

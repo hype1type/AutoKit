@@ -261,5 +261,11 @@ defineProps<{
   .print-overlay .print-busy {
     display: none !important;
   }
+
+  /* 预览工具条整条隐掉：里面虽然都是 button（上面已隐），但外壳的圆角背景
+     和 padding 还在，会在第一页顶上压出一块深色 */
+  .print-overlay .preview-bar {
+    display: none !important;
+  }
 }
 </style>
