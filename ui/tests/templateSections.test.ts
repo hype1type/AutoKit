@@ -9,6 +9,8 @@
 import ElementPlus from 'element-plus'
 import { mount, type DOMWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 
@@ -226,5 +228,24 @@ describe('TableSection', () => {
     const added = wrapper.emitted('add-column')?.[0]?.[0] as { 键: string; 表头: string[] }
     expect(added.键).toBe('新列')
     expect(added.表头).toEqual(['新列'])
+  })
+})
+
+/**
+ * 源码护栏：块列表里那个「占宽」步进器必须拦住点击冒泡。
+ *
+ * 它长在 `el-table` 的行里，而 `row-click` 会打开块编辑弹窗。少一个 `.stop`，
+ * 用户点一下 +/- 就弹一次窗，数字还没改完窗口就盖上来了。
+ *
+ * 这条只能用源码断言守：jsdom 里 `el-table` 的 row-click 走的是真实事件委托，
+ * 组件测试里点了不一定触发，绿了也不代表真机上没问题（AGENTS §5.5）。
+ */
+describe('块列表的交互护栏', () => {
+  it('「占宽」步进器带 @click.stop', () => {
+    const source = readFileSync(resolve('src/components/template/BlockSection.vue'), 'utf8')
+    const start = source.indexOf('<el-input-number')
+    expect(start).toBeGreaterThan(-1)
+    const tag = source.slice(start, source.indexOf('/>', start))
+    expect(tag).toContain('@click.stop')
   })
 })

@@ -14,8 +14,14 @@
 /** 栅格总栏数。改这个数等于改所有已存模板的排版，别动。 */
 export const COLUMNS = 12
 
-/** 最窄一档。到这一档标签会改成上下结构（`EntryField` 里判）。 */
-export const MIN_COLS = 3
+/**
+ * 最窄一档：2 栏（12 栏制下约 68px），够放一个纯数字输入框。
+ *
+ * 1 栏约 27px，连三位数都显示不下、步进器箭头也摆不开，所以不放开。
+ * 和 core 的 `BlockWidth::MIN` 必须一致 —— 不一致的话前端能填 2 栏、
+ * 存进模板再读回来被 core 夹成别的值，改一次跳一次。
+ */
+export const MIN_COLS = 2
 
 /** 老名字的档位：半栏 / 整栏。 */
 export const HALF = 6
@@ -47,7 +53,7 @@ export function colsOf(raw: string | number | null | undefined): number {
   return Number.isFinite(value) ? clampCols(value) : HALF
 }
 
-/** 夹到 3..=12：手改文件写 0 或 40 也不许把栅格撑破。 */
+/** 夹到 2..=12：手改文件写 0 或 40 也不许把栅格撑破。 */
 export function clampCols(cols: number): number {
   if (!Number.isFinite(cols)) return HALF
   return Math.min(COLUMNS, Math.max(MIN_COLS, Math.round(cols)))
@@ -138,7 +144,7 @@ export function rowLayoutOf(
  * `ratio` 是拖动位置在 A 左边缘到 B 右边缘之间的占比（0..1）。
  * 总栏数**不变**（拖动是此消彼长，不是整体加宽），两边各留 `MIN_COLS`。
  *
- * 返回 `null` 表示这次拖动无效：总栏数连两个最小档都放不下（比如 3+3）。
+ * 返回 `null` 表示这次拖动无效：总栏数连两个最小档都放不下（比如 2+2）。
  */
 export function splitByDrag(total: number, ratio: number): [number, number] | null {
   const sum = clampCols(total)

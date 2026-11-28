@@ -16,7 +16,7 @@ import { computed } from 'vue'
 
 import type { BlockDef, Entry } from '../../api/pages'
 import EntryForm from '../pages/EntryForm.vue'
-import { COLUMNS } from '../../ui/blockWidth'
+import { COLUMNS, MIN_COLS } from '../../ui/blockWidth'
 
 const props = defineProps<{
   modelValue: boolean
@@ -59,7 +59,7 @@ const hasBlocks = computed(() => props.blocks.some((block) => block.类型 !== '
   >
     <!-- 用 div 不用 p：p 里嵌 <template> 会被当成未闭合（Vue 编译器直接报错） -->
     <div class="tip">
-      拖两个块中间的分隔条分配宽度 —— 左右此消彼长，一共 {{ COLUMNS }} 栏，每块最少 3 栏。
+      拖两个块中间的分隔条分配宽度 —— 左右此消彼长，一共 {{ COLUMNS }} 栏，每块最少 {{ MIN_COLS }} 栏。
       <template v-if="locked">模板随工具页锁定，这里只能看。</template>
     </div>
 

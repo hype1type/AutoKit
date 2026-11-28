@@ -61,7 +61,7 @@ describe('widthText', () => {
 
   it('非标准档才写新词（老版本读到会退成半栏，是降级不是报错）', () => {
     expect(widthText(7)).toBe('7栏')
-    expect(widthText(MIN_COLS)).toBe('3栏')
+    expect(widthText(MIN_COLS)).toBe('2栏')
   })
 
   it('写出去再读回来不丢值', () => {
@@ -72,9 +72,10 @@ describe('widthText', () => {
 })
 
 describe('clampCols', () => {
-  it('夹到 3..=12：手改文件写 0 或 40 也撑不破栅格', () => {
+  it('夹到 2..=12：手改文件写 0 或 40 也撑不破栅格', () => {
     expect(clampCols(0)).toBe(MIN_COLS)
     expect(clampCols(-5)).toBe(MIN_COLS)
+    expect(clampCols(1)).toBe(MIN_COLS)
     expect(clampCols(40)).toBe(COLUMNS)
   })
 
@@ -93,14 +94,15 @@ describe('splitByDrag', () => {
     expect(left).toBe(8)
   })
 
-  it('拖到边上也不会把某一块压到 3 栏以下', () => {
+  it('拖到边上也不会把某一块压到最小档以下', () => {
     const [left, right] = splitByDrag(12, 0.01) as [number, number]
     expect(left).toBe(MIN_COLS)
     expect(right).toBe(12 - MIN_COLS)
   })
 
   it('总栏数连两个最小档都放不下就不许拖', () => {
-    expect(splitByDrag(4, 0.5)).toBeNull()
+    expect(splitByDrag(3, 0.5)).toBeNull()
+    expect(splitByDrag(4, 0.5)).toEqual([2, 2])
     expect(splitByDrag(6, 0.5)).toEqual([3, 3])
   })
 })

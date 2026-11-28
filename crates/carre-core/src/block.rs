@@ -292,8 +292,12 @@ impl Default for BlockWidth {
 impl BlockWidth {
     /// 栅格总栏数。
     pub const COLUMNS: u8 = 12;
-    /// 最窄一档：再窄就放不下标签 + 输入框了（界面上会改成上下结构）。
-    pub const MIN: u8 = 3;
+    /// 最窄一档：2 栏（12 栏制下约 68px），够放一个纯数字输入框。
+    ///
+    /// 1 栏约 27px，连三位数的数字都显示不下、步进器的两个箭头也摆不开，
+    /// 所以不再往下放开。需要更窄的只能是「这个块不该单独成块」——
+    /// 该做的是改模板结构，不是把格子压成一条缝。
+    pub const MIN: u8 = 2;
     pub const HALF: Self = Self(6);
     pub const FULL: Self = Self(12);
 

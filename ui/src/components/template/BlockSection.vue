@@ -178,6 +178,11 @@ function columnCount(block: BlockDef): number {
         <el-table-column label="占宽" width="96">
           <template #default="{ row }">
             <!-- 12 栏栅格：这里给精确值，拖拽改宽在排版预览里 -->
+            <!--
+              `@click.stop` 不能删：步进器在表格行里，而 `el-table` 的 row-click
+              会打开块编辑弹窗 —— 不拦住的话点一下 +/- 就弹一次弹窗，
+              数字还没改完窗口就盖上来。
+            -->
             <el-input-number
               :model-value="widthOf(row.block)"
               :min="MIN_COLS"
@@ -188,6 +193,7 @@ function columnCount(block: BlockDef): number {
               controls-position="right"
               :disabled="locked"
               class="w-num"
+              @click.stop
               @update:model-value="(v: number | undefined) => setBlockWidth(row.index, Number(v))"
             />
           </template>
