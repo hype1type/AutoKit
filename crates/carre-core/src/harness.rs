@@ -22,11 +22,13 @@
 //! - `tree`：走向树的结构校验（布局在界面层，坐标不进领域数据）
 //! - `mates`：配对件校验与全路径追踪（跨线束查询，回答「谁和谁连」）
 //! - `sheets`：图页标注与反向索引（回答「这个接插件画在哪张图第几页」）
+//! - `impact`：变更影响（删之前看「谁在用着它」，只查询、不拦截）
 //!
 //! 三条分开的理由是「改一边不该碰到另一边」：加字段动 `types`，加校验动 `rules`，
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
 
 mod bom;
+mod impact;
 mod mates;
 mod rules;
 mod sheets;
@@ -36,6 +38,7 @@ mod types;
 mod wires;
 
 pub use bom::*;
+pub use impact::*;
 pub use mates::*;
 pub use rules::*;
 pub use sheets::*;

@@ -370,3 +370,34 @@ export interface IndexDoc {
  * 打字时每敲一个字读一遍是几百毫秒起步。
  */
 export const harnessIndex = () => call<IndexDoc>('harness_index')
+
+// ─────────────────────── 变更影响（删之前看引用） ───────────────────────
+
+/** 一条影响。`level`：`断引用`（别处会报红）/ `一起没了`（数据跟着消失）。 */
+export interface ImpactItemRow {
+  kind: string
+  level: string
+  place: string
+  detail: string
+}
+
+export interface ImpactDoc {
+  target: string
+  items: ImpactItemRow[]
+  /** 会留断引用的条数。 */
+  broken: number
+  /** 不留断引用、但会跟着没的条数。 */
+  lost: number
+}
+
+/** 查影响的目标：接插件 / 器件 / 线束 / 电器库件。 */
+export type ImpactKind = 'connector' | 'device' | 'harness' | 'part'
+
+/**
+ * 删之前「谁在用着它」。
+ *
+ * 接插件和线束必须带 `harnessId`（接插件 id 只在一束里唯一）。**只查询、不拦截**：
+ * 删不删由人定，这一层只把「删了会怎样」说清。
+ */
+export const harnessImpact = (kind: ImpactKind, id: string, harnessId = '') =>
+  call<ImpactDoc>('harness_impact', { kind, id, harnessId })

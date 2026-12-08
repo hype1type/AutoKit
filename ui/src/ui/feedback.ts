@@ -35,17 +35,28 @@ export function toastError(err: unknown, what: string): void {
   reportError(err, what)
 }
 
-/** 确认框（替代 window.confirm，危险操作用红按钮）。 */
+/**
+ * 确认框（替代 window.confirm，危险操作用红按钮）。
+ *
+ * `preformatted`：正文按行显示（删除前的引用清单要用 —— 一串「· 导线 · W0001」
+ * 挤成一行就看不出有几条）。走的是白名单转义，不拼用户以外的标记。
+ */
 export async function confirmAction(
   message: string,
-  options: { title?: string; danger?: boolean; confirmText?: string } = {}
+  options: {
+    title?: string
+    danger?: boolean
+    confirmText?: string
+    preformatted?: boolean
+  } = {}
 ): Promise<boolean> {
   try {
-    await ElMessageBox.confirm(message, options.title ?? '确认', {
+    await ElMessageBox.confirm(options.preformatted ? preLine(message) : message, options.title ?? '确认', {
       confirmButtonText: options.confirmText ?? '确定',
       cancelButtonText: '取消',
       type: options.danger ? 'warning' : 'info',
       confirmButtonClass: options.danger ? 'el-button--danger' : undefined,
+      dangerouslyUseHTMLString: !!options.preformatted,
       draggable: true
     })
     return true
@@ -53,6 +64,17 @@ export async function confirmAction(
     return false
   }
 }
+
+/** 多行文本转成一个允许换行的片段（内容是用户数据，必须转义）。 */
+function preLine(text: string): string {
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+  return `<div style="white-space:pre-line;line-height:1.7;max-height:50vh;overflow:auto">${escaped}</div>`
+}
+
 
 /** 「有未保存的改动」时用户选了什么。 */
 export type SaveChoice = 'save' | 'discard' | 'cancel'

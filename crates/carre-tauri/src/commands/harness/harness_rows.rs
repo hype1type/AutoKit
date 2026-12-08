@@ -682,3 +682,53 @@ impl IndexDocRow {
         }
     }
 }
+
+/// 一条变更影响。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpactItemRow {
+    /// 受牵连的东西：导线 / 配对件 / 走向节点 / 孔位 / 接插件 / 线束内容。
+    pub kind: String,
+    /// `断引用` / `一起没了`：两档必须分开显示，混在一起人分不出哪几处要收拾。
+    pub level: String,
+    /// 在哪儿（`HX-0101 · HX-0101.C03`）。
+    pub place: String,
+    pub detail: String,
+}
+
+/// 删之前「谁在用着它」。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpactDocRow {
+    pub target: String,
+    pub items: Vec<ImpactItemRow>,
+    /// 会留断引用的条数。
+    pub broken: usize,
+    /// 不留断引用、但会跟着没的条数。
+    pub lost: usize,
+}
+
+impl ImpactDocRow {
+    pub(super) fn of(doc: &harness::Impact) -> Self {
+        let lost = doc
+            .items
+            .iter()
+            .filter(|item| item.level == harness::ImpactLevel::Lost)
+            .count();
+        Self {
+            target: doc.target.clone(),
+            items: doc
+                .items
+                .iter()
+                .map(|item| ImpactItemRow {
+                    kind: item.kind.clone(),
+                    level: item.level.as_str().to_string(),
+                    place: item.place.clone(),
+                    detail: item.detail.clone(),
+                })
+                .collect(),
+            broken: doc.broken_count(),
+            lost,
+        }
+    }
+}

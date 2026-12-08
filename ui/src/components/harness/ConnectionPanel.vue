@@ -19,7 +19,9 @@ import { Search } from '@element-plus/icons-vue'
 import {
   harnessCatalog,
   harnessConnections,
+  harnessImpact,
   harnessTrace,
+  removeDevice,
   type ConnectorRow,
   type ConnectionsDoc,
   type MateRow,
@@ -27,7 +29,8 @@ import {
   type WireRow
 } from '../../api/harness'
 import { hopText, hopVia, mateOptionLabel, mateText, mateTone, traceSummary } from '../../ui/harnessMate'
-import { toastError } from '../../ui/feedback'
+import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import { impactMessage, needsImpactConfirm } from '../../ui/harnessImpact'
 
 const props = defineProps<{
   harnessId: string
@@ -65,6 +68,36 @@ const wireOptions = computed(() =>
 function codeOf(connectorId: string): string {
   const found = props.connectors.find((item) => item.id === connectorId)
   return found?.code || connectorId || '（未选）'
+}
+
+/**
+ * 删一个器件。
+ *
+ * 器件是跨线束的：删之前必须看到**别的线束**也挂着它 —— 只扫本束会删得毫无感觉，
+ * 另一条线束的连接页却多出一堆「没挂器件」。删的是 `devices.json` 里那条，
+ * 接插件的 `器件` 字段不动（留着才能看出「原来挂的是谁」）。
+ */
+async function removeDeviceRow(device: { id: string; tag: string; name: string }): Promise<void> {
+  const name = device.tag || device.name || device.id
+  const impact = await harnessImpact('device', device.id).catch(() => null)
+  const warned = needsImpactConfirm(impact)
+  const message = warned ? impactMessage(impact!, '删除器件') : `删除器件「${name}」？`
+  if (
+    !(await confirmAction(message, {
+      danger: true,
+      confirmText: '删除',
+      preformatted: warned
+    }))
+  ) {
+    return
+  }
+  try {
+    await removeDevice(device.id)
+    await load()
+    toastOk('已删除器件')
+  } catch (err) {
+    toastError(err, '删除器件')
+  }
 }
 
 async function load(): Promise<void> {
@@ -236,6 +269,9 @@ async function runTrace(): Promise<void> {
               <span>{{ device.name }}</span>
               <span class="fill" />
               <span class="count">{{ device.connectors.length }} 接插件</span>
+              <el-button link type="danger" size="small" @click="removeDeviceRow(device)">
+                删除
+              </el-button>
             </div>
             <ul class="conns">
               <li v-for="item in device.connectors" :key="item.key">

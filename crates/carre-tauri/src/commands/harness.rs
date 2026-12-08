@@ -605,6 +605,45 @@ pub fn index() -> CmdResult<IndexDocRow> {
     Ok(IndexDocRow::of(&doc))
 }
 
+// ───────────────────────────── 变更影响（删之前看引用） ─────────────────────────────
+
+/// 删之前：谁在用着它。
+///
+/// `kind` 是 `connector` / `device` / `harness` / `part`（电器库件）。接插件和线束
+/// 必须带 `harness_id`：接插件 id 只在一束里唯一，不带线束到底查哪一条得靠猜。
+///
+/// **只查询、不拦截**：删不删由人定，这一层只把「删了会怎样」说清。
+pub fn impact(kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow> {
+    let (all, _) = load_all();
+    let book = harness::MateCatalog::of(&all);
+    let id = id.trim();
+
+    let impact = match kind.trim() {
+        "connector" | "harness" => {
+            let item = all
+                .iter()
+                .find(|item| item.id == harness_id.trim())
+                .ok_or_else(|| bad(format!("读不到线束 {harness_id}")))?;
+            if kind.trim() == "harness" {
+                harness::harness_impact(item, &book)
+            } else {
+                harness::connector_impact(item, &book, id)
+            }
+        }
+        "device" => {
+            let device = harness::load_devices()
+                .into_iter()
+                .find(|item| item.id == id)
+                .ok_or_else(|| bad(format!("没有器件 {id}")))?;
+            harness::device_impact(&book, &device)
+        }
+        "part" => harness::part_impact(id, &book),
+        other => return Err(bad(format!("不认识的影响类型「{other}」"))),
+    };
+
+    Ok(ImpactDocRow::of(&impact))
+}
+
 #[tauri::command]
 pub fn harness_catalog() -> CmdResult<Vec<MateRow>> {
     catalog()
@@ -626,6 +665,11 @@ pub fn harness_trace(harness_id: String, connector: String, pin: String) -> CmdR
 #[tauri::command]
 pub fn harness_index() -> CmdResult<IndexDocRow> {
     index()
+}
+
+#[tauri::command]
+pub fn harness_impact(kind: String, id: String, harness_id: String) -> CmdResult<ImpactDocRow> {
+    impact(&kind, &id, &harness_id)
 }
 
 #[cfg(test)]

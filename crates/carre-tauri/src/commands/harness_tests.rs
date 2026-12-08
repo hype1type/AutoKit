@@ -744,3 +744,6 @@ fn index_carries_sheets_and_wire_inherits_them() {
     assert_eq!(sheet.connectors, 2);
     assert_eq!(sheet.wires, 1);
 }
+
+#[path = "harness_impact_tests.rs"]
+mod impact;

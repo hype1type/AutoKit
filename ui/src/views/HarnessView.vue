@@ -20,6 +20,7 @@ import {
   deleteHarness,
   harnessBom,
   harnessBomCsv,
+  harnessImpact,
   harnessPins,
   harnessWires,
   listHarness,
@@ -44,6 +45,7 @@ import WireTable from '../components/harness/WireTable.vue'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { useAppStore } from '../stores/app'
 import {
   endpointGroups,
@@ -227,17 +229,25 @@ async function saveDoc(): Promise<void> {
 }
 
 async function remove(): Promise<void> {
-  if (!draft.value) return
+  const doc = draft.value
+  if (!doc) return
+  // 别的线束可能配对到本束的接插件：删完整条线束一身干净，对端红一片
+  const impact = await harnessImpact('harness', doc.id, doc.id).catch(() => null)
+  const warned = needsImpactConfirm(impact)
+  const message = warned
+    ? `${impactMessage(impact!, '删除线束')}\n\n整条线束进回收站（不是真删）。`
+    : `删除线束「${doc.code}」？整条线束会进回收站（不是真删）。`
   if (
-    !(await confirmAction(`删除线束「${draft.value.code}」？整条线束会进回收站（不是真删）。`, {
+    !(await confirmAction(message, {
       danger: true,
-      confirmText: '删除'
+      confirmText: '删除',
+      preformatted: warned
     }))
   ) {
     return
   }
   try {
-    await deleteHarness(draft.value.id)
+    await deleteHarness(doc.id)
     draft.value = null
     baseline.value = ''
     pinSet.value = null
@@ -276,8 +286,29 @@ function addConnector(model: string): void {
   pinDirty.value = false
 }
 
-function removeConnector(target: ConnectorRow): void {
+/**
+ * 删一个接插件。
+ *
+ * 先查它被谁用着（导线 / 配对件 / 走向节点 / 孔位）：这三类断引用都在别的分区里，
+ * 删的当下看不见 —— 等打印图纸才发现「线还画着、头没了」。
+ *
+ * 草稿里刚加的（id 为空）没人引用得到，直接删；查不出来也不拦（删还是要能删）。
+ */
+async function removeConnector(target: ConnectorRow): Promise<void> {
   if (!draft.value) return
+  if (target.id.trim()) {
+    const impact = await harnessImpact('connector', target.id, draft.value.id).catch(() => null)
+    if (
+      needsImpactConfirm(impact) &&
+      !(await confirmAction(impactMessage(impact!, '删接插件'), {
+        danger: true,
+        confirmText: '删除',
+        preformatted: true
+      }))
+    ) {
+      return
+    }
+  }
   draft.value.connectors = draft.value.connectors.filter((item) => item !== target)
   if (activeConnector.value === target.id) {
     activeConnector.value = draft.value.connectors[0]?.id ?? ''

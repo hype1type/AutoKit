@@ -25,7 +25,9 @@ import {
   type PartKind,
   type PartRow
 } from '../api/electric'
+import { harnessImpact } from '../api/harness'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import {
   KIND_HINTS,
   PART_KINDS,
@@ -130,16 +132,31 @@ async function save(): Promise<void> {
   }
 }
 
+/**
+ * 删一条电器件。
+ *
+ * 先查型号被哪些接插件引用了：物料清单按型号反查护套，件删了那边就少算一组，
+ * 而且报的是一句「电器库里没有 X」—— 只有在这一个地方才说得清是谁在用。
+ */
 async function remove(): Promise<void> {
   if (!active.value) return
-  if (!(await confirmAction(`删除电器件「${active.value}」？已经引用它的孔位不会跟着改。`, {
-    danger: true,
-    confirmText: '删除'
-  }))) {
+  const code = active.value
+  const impact = await harnessImpact('part', code).catch(() => null)
+  const warned = needsImpactConfirm(impact)
+  const message = warned
+    ? `${impactMessage(impact!, '删除电器件')}\n\n已经引用它的孔位不会跟着改。`
+    : `删除电器件「${code}」？已经引用它的孔位不会跟着改。`
+  if (
+    !(await confirmAction(message, {
+      danger: true,
+      confirmText: '删除',
+      preformatted: warned
+    }))
+  ) {
     return
   }
   try {
-    await removeElectric(active.value)
+    await removeElectric(code)
     active.value = ''
     draft.value = emptyPart()
     await load()
