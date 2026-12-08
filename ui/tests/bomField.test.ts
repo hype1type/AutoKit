@@ -243,6 +243,33 @@ describe('BomField', () => {
     expect(String(written['读取时间'])).toMatch(/\d{4}\/\d{1,2}\/\d{1,2}/)
   })
 
+  it('警告多了先折成一行，点开才逐条列', async () => {
+    mountIt({
+      modelValue: { ...value, 警告: ['零件号 Q32005 出现了两种名称', '实例 Q32005.9 读不到零件号'] }
+    })
+    // 折起时不占地方：一条都不画，只剩那一行「N 条提示」
+    expect(wrapper!.findAll('.warn')).toHaveLength(0)
+    const toggle = wrapper!.find('.warn-toggle')
+    expect(toggle.text()).toContain('2 条提示')
+    expect(toggle.attributes('title')).toContain('读不到零件号')
+
+    await toggle.trigger('click')
+    expect(wrapper!.findAll('.warn')).toHaveLength(2)
+    expect(wrapper!.find('.warn-toggle').text()).toContain('收起提示')
+  })
+
+  it('只有一条警告就直接显示，不折', () => {
+    mountIt({ modelValue: { ...value, 警告: ['实例 Q32005.9 读不到零件号'] } })
+    expect(wrapper!.find('.warn-toggle').exists()).toBe(false)
+    expect(wrapper!.findAll('.warn')).toHaveLength(1)
+  })
+
+  it('查看态（打印稿）不折：警告得全印出来', () => {
+    mountIt({ readonly: true, modelValue: { ...value, 警告: ['第一条', '第二条'] } })
+    expect(wrapper!.find('.warn-toggle').exists()).toBe(false)
+    expect(wrapper!.findAll('.warn')).toHaveLength(2)
+  })
+
   it('查看态不给读取按钮，表还在', () => {
     mountIt({ readonly: true })
     expect(wrapper!.find('button').exists()).toBe(false)

@@ -139,6 +139,28 @@ const clock = window.setInterval(() => {
 onBeforeUnmount(() => window.clearInterval(clock))
 const readNote = computed(() => readTimeNote(value.value.读取时间, now.value))
 
+// ---- 警告：条数一多就折起来 ----
+
+/** 读取 / 合并时发现的问题（同名不同件、读不出的实例）。 */
+const warns = computed(() => value.value.警告 ?? [])
+
+/**
+ * 折叠只给编辑态。查看态 / 打印稿把警告全列出来 —— 纸上没有地方点，
+ * 「N 条提示」不能代替警告本身。
+ */
+const warnFoldable = computed(() => warns.value.length > 1 && !props.readonly)
+const warnOpen = ref(false)
+/** 悬停折起那一行时给出全文（折起来也还是能一眼看全）。 */
+const warnTips = computed(() => warns.value.join('\n'))
+
+// 重读后警告换了：回到折起，免得新问题藏在旧的展开状态里
+watch(
+  () => warns.value.length,
+  () => {
+    warnOpen.value = false
+  }
+)
+
 // ---- 名称：标准件行换成库名，其余用 CATIA 实例名 ----
 
 /** 零件号 → 目录信息（名称 / 品种 / 标准）。 */
@@ -281,8 +303,22 @@ async function readNow() {
       </el-tooltip>
     </div>
 
-    <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉 -->
-    <div v-for="note in value.警告 ?? []" :key="note" class="warn" :title="note">{{ note }}</div>
+    <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉。
+         两条以上默认折成一行（警告多了表就没地方了），点开看全部；悬停也能看到全文 -->
+    <button
+      v-if="warnFoldable"
+      type="button"
+      class="warn-toggle"
+      :aria-expanded="warnOpen"
+      :title="warnTips"
+      @click="warnOpen = !warnOpen"
+    >
+      <span class="tw">{{ warnOpen ? '▾' : '▸' }}</span>
+      <span>{{ warnOpen ? '收起提示' : `${warns.length} 条提示` }}</span>
+    </button>
+    <div v-if="warns.length > 0 && (!warnFoldable || warnOpen)" class="warn-list">
+      <div v-for="(note, index) in warns" :key="index" class="warn" :title="note">{{ note }}</div>
+    </div>
 
     <!-- 看法切换：结构看「装在哪」，汇总看「一共多少」 -->
     <div v-if="parts.length > 0" class="view-bar">
@@ -362,16 +398,51 @@ async function readNow() {
   color: #b8860b;
 }
 
-/* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉） */
+/* 折起的那一行：▸ 3 条提示（悬停看全文，点开变「收起提示」） */
+.warn-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: #b8860b;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.warn-toggle:hover {
+  text-decoration: underline;
+}
+
+.warn-toggle .tw {
+  flex: none;
+  font-size: 9px;
+}
+
+.warn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  /* 展开后太多也别把整块顶下去，超了就自己滚 */
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+/* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉）。
+   展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
 .warn {
   font-size: 11px;
   color: #b8860b;
   border-left: 2px solid #b8860b;
   padding-left: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ---- 看法切换：结构 / 汇总 ---- */
