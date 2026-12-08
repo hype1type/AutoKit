@@ -17,7 +17,8 @@ fn keeps_both_kinds_of_warnings_in_order() {
     assert_eq!(read.product, "总成.CATProduct");
     assert_eq!(read.warnings.len(), 2);
     assert_eq!(read.warnings[0], "有 1 个实例读不出来");
-    assert!(read.warnings[1].contains("两种名称"), "{}", read.warnings[1]);
+    // 1.30.1（1290ff7）起文案改成「有多个名称，已合并显示」，断言跟着走
+    assert!(read.warnings[1].contains("多个名称"), "{}", read.warnings[1]);
 }
 
 /// 汇总表：数量与实例名都保留（悬停要看得出「这 2 件是哪两个实例」）。
