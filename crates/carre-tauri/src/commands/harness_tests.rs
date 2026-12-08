@@ -558,3 +558,35 @@ fn empty_tree_reads_back_clean() {
     assert!(doc.segments.is_empty());
     assert!(doc.problems.is_empty());
 }
+
+/// 前端加节点时只会给占位 id（`new-1`）：保存后必须换成正式 id，
+/// **而且边要跟着换** —— 不然新节点一存就成孤儿，图上直接少一个盒子。
+#[test]
+fn save_tree_renames_placeholder_ids_and_keeps_edges() {
+    let _guard = root();
+    let (id, first, _) = wired_harness("T-TREE-005");
+    let mut plain = node_row("分支点", "");
+    plain.id = "new-1".to_string();
+    let mut second = node_row("分支点", "");
+    second.id = "new-2".to_string();
+
+    let saved = save_tree(
+        &id,
+        vec![node_row("接插件", &first), plain, second],
+        vec![segment_row("n-0001", "new-1"), segment_row("new-1", "new-2")],
+    )
+    .expect("存走向");
+
+    let ids: Vec<&str> = saved.nodes.iter().map(|node| node.id.as_str()).collect();
+    assert_eq!(ids, vec!["n-0001", "n-0002", "n-0003"]);
+    assert!(
+        saved
+            .segments
+            .iter()
+            .all(|segment| !segment.from.starts_with("new-") && !segment.to.starts_with("new-")),
+        "占位 id 不许落盘"
+    );
+    assert_eq!(saved.segments[0].to, "n-0002");
+    assert_eq!(saved.segments[1].from, "n-0002");
+    assert!(saved.problems.is_empty(), "{:?}", saved.problems);
+}

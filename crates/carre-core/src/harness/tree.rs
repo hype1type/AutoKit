@@ -173,6 +173,71 @@ fn check_connectivity(
     problems
 }
 
+/// 新节点 / 新边的**占位** id 前缀。
+///
+/// 前端不能自己排 `n-0001`：换个入口（批量导入、复制一条线束）就会撞号，而撞号是
+/// 静默的 —— 两条边指到同一个节点，图上看着只是少了几个盒子。所以前端只给占位值
+/// （`new-1`），正式 id 在保存时由这里分配。
+///
+/// 但边必须能指到刚加的节点，占位 id 于是必须**边两端一起换**，否则新节点一存
+/// 就成孤儿（`tree_problems` 会报「起点不在节点里」，看着像是前端乱发的 id）。
+pub const NEW_PREFIX: &str = "new-";
+
+/// 占位 id：空，或者 `new-` 开头。
+fn is_placeholder(id: &str) -> bool {
+    let id = id.trim();
+    id.is_empty() || id.starts_with(NEW_PREFIX)
+}
+
+/// 给新节点 / 新边分配正式 id（`n-0001` / `s-0001`），并把边的两端跟着改过来。
+///
+/// 顺序是「先节点后边」：节点 id 变了，边才有东西可指。没被改到的边原样保留 ——
+/// 已经存在的节点不该因为旁边加了个人就换号（图纸上写着 `n-0007` 呢）。
+pub fn assign_ids(nodes: &mut [Node], segments: &mut [Segment]) {
+    let mut taken: Vec<String> = nodes
+        .iter()
+        .map(|node| node.id.trim().to_string())
+        .filter(|id| !is_placeholder(id))
+        .collect();
+    let mut renames: BTreeMap<String, String> = BTreeMap::new();
+
+    for node in nodes.iter_mut() {
+        let old = node.id.trim().to_string();
+        if !is_placeholder(&old) {
+            continue;
+        }
+        let fresh = next_id(taken.iter().map(String::as_str), "n-");
+        taken.push(fresh.clone());
+        if !old.is_empty() {
+            renames.insert(old, fresh.clone());
+        }
+        node.id = fresh;
+    }
+
+    for segment in segments.iter_mut() {
+        if let Some(fresh) = renames.get(segment.from.trim()) {
+            segment.from.clone_from(fresh);
+        }
+        if let Some(fresh) = renames.get(segment.to.trim()) {
+            segment.to.clone_from(fresh);
+        }
+    }
+
+    let mut seg_taken: Vec<String> = segments
+        .iter()
+        .map(|segment| segment.id.trim().to_string())
+        .filter(|id| !is_placeholder(id))
+        .collect();
+    for segment in segments.iter_mut() {
+        if !is_placeholder(&segment.id) {
+            continue;
+        }
+        let fresh = next_id(seg_taken.iter().map(String::as_str), "s-");
+        seg_taken.push(fresh.clone());
+        segment.id = fresh;
+    }
+}
+
 /// 「按接插件铺一版」：每个接插件一个节点，按现有顺序串成一条链。
 ///
 /// 这是**初版，不是自动布局的结果**：链的顺序没有物理含义，人要自己改。有它只是

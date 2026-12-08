@@ -194,3 +194,202 @@ export function segmentLabel(segment: PlacedEdge): string {
   const meters = (segment.lengthMm / 1000).toFixed(2)
   return segment.lengthSrc ? `${meters} m · ${segment.lengthSrc}` : `${meters} m`
 }
+
+// ───────────────────────── 编辑（只改「节点 + 边」） ─────────────────────────
+
+/**
+ * 编辑的口径：**改图 = 改数据**。
+ *
+ * 拖节点不是「把盒子挪到那儿」，而是「把它挂到那个节点下面」—— 位置永远是算出来的，
+ * 数据里只有「谁挂在谁下面」（`docs/harness-model.md` §8 第 6 条、§14）。所以下面这些
+ * 函数操作的全是节点与边，没有一个坐标。
+ *
+ * 都在这里做而不是在组件里：`TreeEditor` 要能撤销、要能单测，而「能不能挂过去」
+ * 这套判断（不能成环、不能挂自己）在事件回调里写一遍必然漏。
+ */
+
+/** 节点类型的全集（与 `carre_core::harness::NodeKind` 对齐）。 */
+export const TREE_KINDS = ['接插件', '过孔', '固定点', '分支点'] as const
+
+/** 占位 id 前缀：**必须与 `carre_core::harness::tree::NEW_PREFIX` 一致**。 */
+export const NEW_ID_PREFIX = 'new-'
+
+export interface TreeData {
+  nodes: TreeNodeRow[]
+  segments: TreeSegmentRow[]
+}
+
+function emptyNode(id: string, kind: string): TreeNodeRow {
+  return { id, kind, connector: '', name: '', coord: '' }
+}
+
+function link(from: string, to: string): TreeSegmentRow {
+  return { id: '', from, to, lengthMm: null, lengthSrc: '', wrap: '' }
+}
+
+/** 这条边是不是「挂到 to 上」的那条（一个节点只有一个上级，有几条就是数据坏了）。 */
+export function incomingOf(segments: TreeSegmentRow[], id: string): TreeSegmentRow | null {
+  return segments.find((segment) => segment.to === id && segment.from !== id) ?? null
+}
+
+/** 上级 id（根返回 null）。有多个上级时只认第一条，和 `layoutTree` 一个口径。 */
+export function parentOf(segments: TreeSegmentRow[], id: string): string | null {
+  return incomingOf(segments, id)?.from ?? null
+}
+
+export function childrenOf(segments: TreeSegmentRow[], id: string): string[] {
+  return segments.filter((segment) => segment.from === id && segment.to !== id).map((s) => s.to)
+}
+
+/** 新节点的占位 id。正式 id 由后端分配，这里只求「在本份数据里不撞」。 */
+export function nextNewId(nodes: TreeNodeRow[]): string {
+  const taken = new Set(nodes.map((node) => node.id))
+  let index = 1
+  while (taken.has(`${NEW_ID_PREFIX}${index}`)) index += 1
+  return `${NEW_ID_PREFIX}${index}`
+}
+
+/**
+ * 能不能把 `id` 挂到 `parentId` 下面？返回拒绝的理由，`null` = 可以。
+ *
+ * 挡住的三件事，每一件都是布局算不出来的那种坏：
+ * - 挂自己：自己成了自己的上级，等于把盒子从图上摘掉；
+ * - 挂到自己的下级（或更深的地方）：成环，布局递归会一直转；
+ * - 挂到一个不存在的节点：边悬空，画不出来。
+ */
+export function attachIssue(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[],
+  id: string,
+  parentId: string
+): string | null {
+  if (id === parentId) return '不能挂在自己下面'
+  const known = new Set(nodes.map((node) => node.id))
+  if (!known.has(parentId)) return '上级不在走向里（可能刚被删掉）'
+  if (parentOf(segments, id) === parentId) return '已经是它的下级了'
+
+  // 从目标上级往根走，路上碰到自己 = 挂过去会成环
+  const seen = new Set<string>()
+  let cursor: string | null = parentId
+  while (cursor) {
+    if (cursor === id) return '会成环：它是自己的下级（或更深的地方）'
+    if (seen.has(cursor)) break
+    seen.add(cursor)
+    cursor = parentOf(segments, cursor)
+  }
+  return null
+}
+
+/** 换上级。已经有入边就改那条（**长度跟着走**），没有就新开一条。 */
+export function reparent(data: TreeData, id: string, parentId: string): TreeData {
+  const edge = incomingOf(data.segments, id)
+  if (edge) {
+    return {
+      nodes: data.nodes,
+      segments: data.segments.map((segment) =>
+        segment === edge ? { ...segment, from: parentId } : segment
+      )
+    }
+  }
+  return { nodes: data.nodes, segments: [...data.segments, link(parentId, id)] }
+}
+
+/** 断开上级：节点变成一条新链的起点（不合法，保存时会被「多个起点」拦住）。 */
+export function detach(data: TreeData, id: string): TreeData {
+  return {
+    nodes: data.nodes,
+    segments: data.segments.filter((segment) => segment.to !== id)
+  }
+}
+
+/** 加一个下级：接在 `parentId` 下面，返回新数据与占位 id。 */
+export function addChild(
+  data: TreeData,
+  parentId: string | null,
+  kind: string
+): { data: TreeData; id: string } {
+  const id = nextNewId(data.nodes)
+  const node = emptyNode(id, kind)
+  const nodes = [...data.nodes, node]
+  if (!parentId) return { data: { nodes, segments: data.segments }, id }
+  return { data: { nodes, segments: [...data.segments, link(parentId, id)] }, id }
+}
+
+/**
+ * 删一个节点：它的下级**挂到它的上级**（子树不断），连到它的边全部消失。
+ *
+ * 不采用「连下级一起删」：走向图里删掉中间一个分支点，人是想「这条路直接过去」，
+ * 不是想把后面三个接插件一起删掉。它是根的时候下级各自成根 —— 会显示「多个起点」，
+ * 人自己接回去，这比悄悄挑一个当新根诚实。
+ */
+export function removeNode(data: TreeData, id: string): TreeData {
+  const parent = parentOf(data.segments, id)
+  const kids = childrenOf(data.segments, id)
+  const nodes = data.nodes.filter((node) => node.id !== id)
+  const segments = data.segments.filter((segment) => segment.from !== id && segment.to !== id)
+  if (!parent) return { nodes, segments }
+  return { nodes, segments: [...segments, ...kids.map((kid) => link(parent, kid))] }
+}
+
+/** 改一条分支段的长度 / 来源。`lengthMm` 传 null 表示清空。 */
+export function setSegmentLength(
+  data: TreeData,
+  segmentId: string,
+  lengthMm: number | null,
+  lengthSrc: string
+): TreeData {
+  return {
+    nodes: data.nodes,
+    segments: data.segments.map((segment) =>
+      segment.id === segmentId
+        ? { ...segment, lengthMm, lengthSrc: lengthMm === null ? '' : lengthSrc }
+        : segment
+    )
+  }
+}
+
+/** 改一个节点的类型 / 关联接插件 / 名称。换类型时把用不上的字段清掉。 */
+export function setNode(
+  data: TreeData,
+  id: string,
+  patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>
+): TreeData {
+  return {
+    nodes: data.nodes.map((node) => {
+      if (node.id !== id) return node
+      const next = { ...node, ...patch }
+      if (next.kind !== '接插件') next.connector = ''
+      return next
+    }),
+    segments: data.segments
+  }
+}
+
+/**
+ * 本地就能看出来的问题（**不是**后端那套校验的翻版）。
+ *
+ * 只报「编辑器自己会造出来的那几种」：多个起点、孤立节点。其它的（悬空、多上级、成环）
+ * 靠 `attachIssue` 在操作前就挡住，不在这里再判一遍 —— 两套规则迟早对不上，
+ * 对不上的时候人不知道该信哪个。
+ */
+export function localTreeIssues(data: TreeData): string[] {
+  const issues: string[] = []
+  const live = data.nodes.filter((node) => node.id)
+  if (live.length <= 1) return issues
+
+  const roots = live.filter((node) => parentOf(data.segments, node.id) === null)
+  if (roots.length > 1) {
+    issues.push(`有 ${roots.length} 个起点：一条线束的走向只有一个根，多出来的要挂到某个节点下面`)
+  }
+
+  const touched = new Set<string>()
+  for (const segment of data.segments) {
+    touched.add(segment.from)
+    touched.add(segment.to)
+  }
+  const lonely = live.filter((node) => !touched.has(node.id))
+  for (const node of lonely) {
+    issues.push(`节点 ${node.name || node.id} 没有连到任何分支段（孤立节点画不出走向）`)
+  }
+  return issues
+}

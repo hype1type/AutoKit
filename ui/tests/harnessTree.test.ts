@@ -17,10 +17,20 @@ import {
   NODE_W,
   STEP_X,
   STEP_Y,
+  addChild,
+  attachIssue,
+  childrenOf,
   clipText,
+  detach,
   layoutTree,
+  localTreeIssues,
+  nextNewId,
   nodeLines,
-  segmentLabel
+  parentOf,
+  removeNode,
+  reparent,
+  segmentLabel,
+  setSegmentLength
 } from '../src/ui/harnessTree'
 
 function node(id: string, kind = '分支点', connector = '', name = ''): TreeNodeRow {
@@ -184,5 +194,90 @@ describe('clipText', () => {
     expect(clipText('HX-0101', 16)).toBe('HX-0101')
     // 9 个汉字 = 18 宽，预算 10 只能放下 4 个（8 宽）再加省略号
     expect(clipText('前围过孔到发动机舱', 10)).toBe('前围过孔…')
+  })
+})
+
+
+// ───────────────────────────── 编辑（只改节点 + 边） ─────────────────────────────
+
+describe('走向编辑', () => {
+  it('换上级只改边的一端，长度跟着走', () => {
+    const data = sampleTree()
+    data.segments[1].lengthMm = 1200
+    const next = reparent(data, 'n-3', 'n-1')
+    const edge = next.segments.find((item) => item.to === 'n-3')
+    expect(edge?.from).toBe('n-1')
+    expect(edge?.lengthMm).toBe(1200)
+    expect(next.segments).toHaveLength(3)
+    expect(data.segments[1].from, '入参不能被改').toBe('n-2')
+  })
+
+  it('原本是根的节点挂过去要新建一条边', () => {
+    const data = sampleTree()
+    const next = reparent(data, 'n-1', 'n-2')
+    expect(parentOf(next.segments, 'n-1')).toBe('n-2')
+    expect(next.segments).toHaveLength(4)
+  })
+
+  it('挂自己 / 挂到自己的下级 / 挂到不存在的节点，全部拒绝', () => {
+    const { nodes, segments } = sampleTree()
+    expect(attachIssue(nodes, segments, 'n-2', 'n-2')).toContain('自己')
+    expect(attachIssue(nodes, segments, 'n-2', 'n-3')).toContain('成环')
+    expect(attachIssue(nodes, segments, 'n-2', 'n-4')).toContain('成环')
+    expect(attachIssue(nodes, segments, 'n-2', 'n-9')).toContain('不在走向里')
+    expect(attachIssue(nodes, segments, 'n-2', 'n-1'), '挂到现上级是废话，不算错也不算能').toBeTruthy()
+    expect(attachIssue(nodes, segments, 'n-3', 'n-2')).toContain('已经是')
+    expect(attachIssue(nodes, segments, 'n-3', 'n-4'), '挂到兄弟下面可以').toBeNull()
+  })
+
+  it('删中间节点：下级挂到它的上级，子树不断', () => {
+    const next = removeNode(sampleTree(), 'n-2')
+    expect(next.nodes.map((item) => item.id)).toEqual(['n-1', 'n-3', 'n-4'])
+    expect(next.segments.every((item) => item.from !== 'n-2' && item.to !== 'n-2')).toBe(true)
+    expect(parentOf(next.segments, 'n-3')).toBe('n-1')
+    expect(parentOf(next.segments, 'n-4')).toBe('n-1')
+  })
+
+  it('删根节点：下级各自成根，由「多个起点」提示人来接', () => {
+    // 先把 n-3 挪到根下面，让根有两个孩子 —— 删掉它才会剩下两个起点
+    const twoRoots = reparent(sampleTree(), 'n-3', 'n-1')
+    const next = removeNode(twoRoots, 'n-1')
+    expect(childrenOf(next.segments, 'n-1')).toEqual([])
+    expect(parentOf(next.segments, 'n-2')).toBeNull()
+    expect(parentOf(next.segments, 'n-3')).toBeNull()
+    expect(localTreeIssues(next).join('\n')).toContain('起点')
+  })
+
+  it('断开上级 = 节点变成起点（不合法，但要能造出来给人看）', () => {
+    const next = detach(sampleTree(), 'n-3')
+    expect(parentOf(next.segments, 'n-3')).toBeNull()
+    expect(next.nodes).toHaveLength(4)
+  })
+
+  it('加节点：占位 id 不撞现有的，新节点立刻挂上去', () => {
+    const data = sampleTree()
+    expect(nextNewId(data.nodes)).toBe('new-1')
+    const { data: next, id } = addChild(data, 'n-2', '过孔')
+    expect(id).toBe('new-1')
+    expect(next.nodes.at(-1)).toMatchObject({ id, kind: '过孔' })
+    expect(parentOf(next.segments, id)).toBe('n-2')
+    // 再加一个不能又叫 new-1
+    expect(nextNewId(next.nodes)).toBe('new-2')
+  })
+
+  it('长度清空时来源一起清掉（不然存着「实测」却没有数）', () => {
+    const data = sampleTree()
+    data.segments[0].lengthMm = 800
+    data.segments[0].lengthSrc = '实测'
+    const cleared = setSegmentLength(data, data.segments[0].id, null, '实测')
+    expect(cleared.segments[0].lengthMm).toBeNull()
+    expect(cleared.segments[0].lengthSrc).toBe('')
+  })
+
+  it('正常的树没有本地问题；孤立节点要报出来', () => {
+    expect(localTreeIssues(sampleTree())).toEqual([])
+    const data = sampleTree()
+    data.nodes.push(node('n-9'))
+    expect(localTreeIssues(data).join('\n')).toContain('孤立')
   })
 })

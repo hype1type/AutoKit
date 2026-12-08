@@ -348,28 +348,9 @@ pub fn save_tree(
     let mut nodes: Vec<Node> = nodes.into_iter().map(NodeRow::into_node).collect();
     let mut segments: Vec<Segment> = segments.into_iter().map(SegmentRow::into_segment).collect();
 
-    let mut node_ids: Vec<String> = nodes
-        .iter()
-        .map(|node| node.id.clone())
-        .filter(|id| !id.trim().is_empty())
-        .collect();
-    for node in &mut nodes {
-        if node.id.trim().is_empty() {
-            node.id = harness::next_id(node_ids.iter().map(String::as_str), "n-");
-            node_ids.push(node.id.clone());
-        }
-    }
-    let mut segment_ids: Vec<String> = segments
-        .iter()
-        .map(|segment| segment.id.clone())
-        .filter(|id| !id.trim().is_empty())
-        .collect();
-    for segment in &mut segments {
-        if segment.id.trim().is_empty() {
-            segment.id = harness::next_id(segment_ids.iter().map(String::as_str), "s-");
-            segment_ids.push(segment.id.clone());
-        }
-    }
+    // 新节点 / 新边带的是占位 id（`new-1`）：正式 id 在这里分配，边两端一起改过来
+    // （否则新节点一存就成孤儿 —— 前端不可能知道 `n-0007` 是不是已经用掉了）
+    harness::assign_ids(&mut nodes, &mut segments);
 
     let problems = harness::tree_problems(&nodes, &segments, &harness.connectors);
     if !problems.is_empty() {

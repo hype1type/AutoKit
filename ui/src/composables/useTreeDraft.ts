@@ -1,0 +1,175 @@
+/**
+ * 走向树的草稿 + 撤销重做。
+ *
+ * 和 `useWireTable` 一样：**会失败、会回滚的那一段**（拖节点、删节点、改长度）全在这里
+ * 收场，视图只发意图、只显示结果（AGENTS §1.2 第 2 条）。
+ *
+ * 存在的理由很实际：拖一下就得存一次的话，改一棵十来个节点的树要存十几次，
+ * 中间任何一次「多个起点」都会把人挡在门外。所以编辑是连续的，**保存只有一次**，
+ * 撤销撤销的是「我刚拖错了一下」，不是「我昨天存错了版本」。
+ *
+ * 快照用 JSON 字符串存：节点和边都是扁平结构，JSON 深拷贝最省事，也不会出现
+ * 「撤销回去发现对象还是同一个引用」那种鬼问题。
+ */
+
+import { computed, ref } from 'vue'
+
+import type { TreeDoc, TreeNodeRow, TreeSegmentRow } from '../api/harness'
+import {
+  addChild,
+  attachIssue,
+  detach,
+  localTreeIssues,
+  removeNode,
+  reparent,
+  setNode,
+  setSegmentLength,
+  type TreeData
+} from '../ui/harnessTree'
+
+/** 撤销栈上限（和导线表一致）。 */
+const MAX_STEPS = 100
+
+/** 选中的是节点还是分支段 —— 右侧属性面板据此换内容。 */
+export type TreePick = { kind: 'node' | 'edge'; id: string } | null
+
+export function useTreeDraft() {
+  const nodes = ref<TreeNodeRow[]>([])
+  const segments = ref<TreeSegmentRow[]>([])
+  /** 后端上一次保存时算的问题清单（改完就旧了，界面上要说明这一点）。 */
+  const problems = ref<string[]>([])
+  const picked = ref<TreePick>(null)
+  const undoStack = ref<string[]>([])
+  const redoStack = ref<string[]>([])
+  /** 每次改动 +1：视图用它判断「是否要重算布局」这类事，不用 diff 数据。 */
+  const revision = ref(0)
+
+  let baseline = ''
+
+  function snapshot(): string {
+    return JSON.stringify({ nodes: nodes.value, segments: segments.value })
+  }
+
+  const dirty = computed(() => snapshot() !== baseline)
+  const canUndo = computed(() => undoStack.value.length > 0)
+  const canRedo = computed(() => redoStack.value.length > 0)
+  const issues = computed(() => localTreeIssues({ nodes: nodes.value, segments: segments.value }))
+
+  function data(): TreeData {
+    return { nodes: nodes.value, segments: segments.value }
+  }
+
+  function apply(next: TreeData): void {
+    undoStack.value.push(snapshot())
+    if (undoStack.value.length > MAX_STEPS) undoStack.value.shift()
+    redoStack.value = []
+    nodes.value = next.nodes
+    segments.value = next.segments
+    revision.value += 1
+  }
+
+  /** 读进来（或存完回填）：重置基准、撤销栈与选中项。 */
+  function load(doc: TreeDoc): void {
+    nodes.value = doc.nodes
+    segments.value = doc.segments
+    problems.value = doc.problems
+    picked.value = null
+    baseline = snapshot()
+    undoStack.value = []
+    redoStack.value = []
+    revision.value += 1
+  }
+
+  function clear(): void {
+    load({ nodes: [], segments: [], problems: [] })
+  }
+
+  function undo(): void {
+    const previous = undoStack.value.pop()
+    if (previous === undefined) return
+    redoStack.value.push(snapshot())
+    const state = JSON.parse(previous) as { nodes: TreeNodeRow[]; segments: TreeSegmentRow[] }
+    nodes.value = state.nodes
+    segments.value = state.segments
+    revision.value += 1
+    picked.value = null
+  }
+
+  function redo(): void {
+    const next = redoStack.value.pop()
+    if (next === undefined) return
+    undoStack.value.push(snapshot())
+    const state = JSON.parse(next) as { nodes: TreeNodeRow[]; segments: TreeSegmentRow[] }
+    nodes.value = state.nodes
+    segments.value = state.segments
+    revision.value += 1
+    picked.value = null
+  }
+
+  /** 挂到某个上级下面（拖拽落点 / 面板里选上级都走这里）。返回拒绝理由。 */
+  function move(id: string, parentId: string): string | null {
+    const issue = attachIssue(nodes.value, segments.value, id, parentId)
+    if (issue) return issue
+    apply(reparent(data(), id, parentId))
+    return null
+  }
+
+  function unparent(id: string): void {
+    apply(detach(data(), id))
+    picked.value = { kind: 'node', id }
+  }
+
+  /** 加一个下级并选中它（刚加完就该能改名 / 选接插件）。 */
+  function add(kind: string, parentId: string | null): string {
+    const { data: next, id } = addChild(data(), parentId, kind)
+    apply(next)
+    picked.value = { kind: 'node', id }
+    return id
+  }
+
+  function remove(id: string): void {
+    if (!nodes.value.some((node) => node.id === id)) return
+    apply(removeNode(data(), id))
+    picked.value = null
+  }
+
+  function patchNode(
+    id: string,
+    patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>
+  ): void {
+    apply(setNode(data(), id, patch))
+  }
+
+  function patchSegment(id: string, lengthMm: number | null, lengthSrc: string): void {
+    apply(setSegmentLength(data(), id, lengthMm, lengthSrc))
+  }
+
+  function pick(next: TreePick): void {
+    picked.value = next
+  }
+
+  return {
+    nodes,
+    segments,
+    problems,
+    picked,
+    dirty,
+    canUndo,
+    canRedo,
+    issues,
+    revision,
+    load,
+    clear,
+    undo,
+    redo,
+    move,
+    unparent,
+    add,
+    remove,
+    patchNode,
+    patchSegment,
+    pick
+  }
+}
+
+export type TreeDraft = ReturnType<typeof useTreeDraft>

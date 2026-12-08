@@ -694,3 +694,51 @@ fn seed_chain_wires_connectors_in_order() {
     assert_eq!((segments[0].from.as_str(), segments[0].to.as_str()), ("n-0001", "n-0002"));
     assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
 }
+
+/// 占位 id → 正式 id：节点换号，边的两端必须跟着换，否则新节点一存就成孤儿。
+#[test]
+fn assign_ids_renames_nodes_and_rewrites_edges() {
+    let mut nodes = vec![
+        node("n-0001", NodeKind::Connector, "c-0001"),
+        node("new-1", NodeKind::Junction, ""),
+        node("new-2", NodeKind::Connector, "c-0002"),
+    ];
+    let mut segments = vec![
+        Segment {
+            id: "s-0001".to_string(),
+            from: "n-0001".to_string(),
+            to: "new-1".to_string(),
+            ..Segment::default()
+        },
+        Segment {
+            id: String::new(),
+            from: "new-1".to_string(),
+            to: "new-2".to_string(),
+            ..Segment::default()
+        },
+    ];
+
+    assign_ids(&mut nodes, &mut segments);
+
+    assert_eq!(nodes[0].id, "n-0001", "已经存在的节点不该因为加了个新节点就换号");
+    assert_eq!(nodes[1].id, "n-0002");
+    assert_eq!(nodes[2].id, "n-0003");
+    assert_eq!((segments[0].from.as_str(), segments[0].to.as_str()), ("n-0001", "n-0002"));
+    assert_eq!((segments[1].from.as_str(), segments[1].to.as_str()), ("n-0002", "n-0003"));
+    assert_eq!(segments[0].id, "s-0001");
+    assert_eq!(segments[1].id, "s-0002", "新边也要补 id");
+
+    // 换完号之后必须是一棵合法的树（不然上面这些断言只是自娱自乐）
+    let connectors = vec![connector("c-0001", "HX-0101.C01"), connector("c-0002", "HX-0101.C02")];
+    assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
+}
+
+/// 空 id 也当占位：老数据 / 手改的文件里会有空 id，别让它一路带到 `meta.json`。
+#[test]
+fn assign_ids_fills_empty_ids() {
+    let mut nodes = vec![node("", NodeKind::Junction, ""), node("", NodeKind::Junction, "")];
+    let mut segments: Vec<Segment> = Vec::new();
+    assign_ids(&mut nodes, &mut segments);
+    assert_eq!(nodes[0].id, "n-0001");
+    assert_eq!(nodes[1].id, "n-0002");
+}

@@ -21,7 +21,6 @@ import {
   harnessBom,
   harnessBomCsv,
   harnessPins,
-  harnessTree,
   harnessWires,
   listHarness,
   loadHarness,
@@ -29,18 +28,16 @@ import {
   saveHarness,
   saveHarnessPins,
   saveHarnessWires,
-  seedHarnessTree,
   type BomRow,
   type ConnectorRow,
   type HarnessDoc,
   type HarnessRow,
-  type PinSetRow,
-  type TreeDoc
+  type PinSetRow
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
-import TreeCanvas from '../components/harness/TreeCanvas.vue'
+import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
@@ -65,9 +62,8 @@ const wireBusy = ref(false)
 const bomBusy = ref(false)
 /** 物料清单：后端现算的，改完孔位 / 导线要重算（不会自己变）。 */
 const bom = ref<BomRow | null>(null)
-/** 走向树：节点 + 分支段 + 能不能画（坐标由画布现算，不存这里）。 */
-const treeDoc = ref<TreeDoc | null>(null)
-const treeBusy = ref(false)
+/** 走向分区自己带草稿；这里只拿一个计数戳它重读（接插件被删，树上会悬空）。 */
+const treeKey = ref(0)
 const tab = ref('pins')
 
 /**
@@ -123,8 +119,8 @@ async function open(id: string): Promise<void> {
     activeConnector.value = doc.connectors[0]?.id ?? ''
     await loadPins()
     await loadWires()
-    await loadTree()
     await loadBom()
+    treeKey.value += 1
   } catch (err) {
     toastError(err, '打开线束')
   }
@@ -201,8 +197,8 @@ async function saveDoc(): Promise<void> {
     await loadList()
     await loadPins()
     await loadWires()
-    await loadTree()
     await loadBom()
+    treeKey.value += 1
     toastOk('线束已保存')
   } catch (err) {
     toastError(err, '保存线束')
@@ -229,7 +225,7 @@ async function remove(): Promise<void> {
     activeConnector.value = ''
     wires.load([], null, [])
     bom.value = null
-    treeDoc.value = null
+    treeKey.value += 1
     await loadList()
     toastOk('已移入回收站')
   } catch (err) {
@@ -386,42 +382,6 @@ async function restoreWires(stamp: string): Promise<void> {
     toastError(err, '恢复导线')
   } finally {
     wireBusy.value = false
-  }
-}
-
-/** 读走向全表（节点 + 分支段 + 问题清单）。 */
-async function loadTree(): Promise<void> {
-  if (!draft.value) {
-    treeDoc.value = null
-    return
-  }
-  try {
-    treeDoc.value = await harnessTree(draft.value.id)
-  } catch (err) {
-    toastError(err, '读走向')
-  }
-}
-
-/**
- * 铺一版初版走向（每插件一个节点串成链）。
- *
- * 只在还没有走向时可用：链的顺序是猜的，改过的那棵不许被它盖掉（后端也拦）。
- * 接插件必须先保存 —— 新节点要引用接插件 id，那是后端分配的。
- */
-async function seedTree(): Promise<void> {
-  if (!draft.value || treeBusy.value) return
-  if (draft.value.connectors.some((item) => !item.id)) {
-    toastError('先点「保存」（接插件编号与 id 由后端分配），再铺走向', '铺走向')
-    return
-  }
-  treeBusy.value = true
-  try {
-    treeDoc.value = await seedHarnessTree(draft.value.id)
-    toastOk('已铺一版走向：只是把接插件串成链，顺序要自己改')
-  } catch (err) {
-    toastError(err, '铺走向')
-  } finally {
-    treeBusy.value = false
   }
 }
 
@@ -630,13 +590,10 @@ onMounted(async () => {
             </el-tab-pane>
 
             <el-tab-pane label="走向" name="tree">
-              <TreeCanvas
-                :nodes="treeDoc?.nodes ?? []"
-                :segments="treeDoc?.segments ?? []"
-                :problems="treeDoc?.problems ?? []"
+              <TreeEditor
+                :harness-id="draft.id"
                 :connectors="draft.connectors"
-                :busy="treeBusy"
-                @seed="seedTree"
+                :reload-key="treeKey"
               />
             </el-tab-pane>
 
