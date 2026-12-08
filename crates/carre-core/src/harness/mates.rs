@@ -147,10 +147,6 @@ impl MateCatalog {
         self.entries.get(&mate_ref(harness_id, connector))
     }
 
-    fn get_keyed(&self, key: &str) -> Option<&MateEntry> {
-        self.entries.get(key.trim())
-    }
-
     /// 全部接插件按「线束号 + 编号」排好 —— 界面上的配对下拉直接拿这个顺序。
     pub fn all(&self) -> Vec<&MateEntry> {
         let mut list: Vec<&MateEntry> = self.entries.values().collect();
