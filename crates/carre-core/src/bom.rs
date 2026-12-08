@@ -30,8 +30,9 @@
 //! 「支架总成」这种名字，看着像读到了、其实什么都没读到。留空至少一眼看得出缺什么。
 //! 合并仍然照常 —— 索引键（[`merge_key`]）可以退回实例名，**显示用的编号不行**。
 //!
-//! 还有一条：同零件号出现两种名称 → 保留第一次那个，另记一条警告。
-//! 同名不同件比缺名字危险。
+//! 还有一条：同零件号出现多个不同名称 → **全部保留，用 `/` 隔开**（`螺栓/垫圈`），
+//! 另记一条警告让人核对。零件号相同就是同一个件，名字不同多半是各装配里起名不一致 ——
+//! 丢掉其中一个，看清单的人就再也看不到那个名字了；但差异本身要指出来。
 
 /// 读取侧交过来的**原始**树节点：一条 = 产品树里一个实例，不做任何合并。
 ///
@@ -78,7 +79,8 @@ pub struct Node {
     /// **显示用的零件号**：只放真编号（`PartNumber` 或文件名），读不到就是空串。
     /// 不拿实例名顶 —— 合并用的键是另一回事（见 `Group::key`）。
     pub part_number: String,
-    /// 显示名 = 实例名去 `.N`。
+    /// 显示名 = 实例名去 `.N`。同零件号出现多个不同名称时按 `A/B` 拼起来
+    /// （见 [`absorb_name`]）。
     pub name: String,
     /// 本层用量：这个父件下面装了几个。
     pub quantity: usize,
@@ -95,6 +97,7 @@ pub struct Node {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub part_number: String,
+    /// 名称；跨装配出现多个叫法时同样按 `A/B` 拼起来。
     pub name: String,
     pub quantity: usize,
     pub instances: Vec<String>,
@@ -146,6 +149,8 @@ fn flatten_into(nodes: &[Node], rows: &mut Vec<Row>, index: &mut Vec<(String, us
                 let row = &mut rows[at];
                 row.quantity += node.total;
                 row.assembly = row.assembly || node.assembly;
+                // 跨父装配合并：同一个零件号在不同总成里叫法不同时，名称也要并起来
+                row.name = absorb_name(&row.name, &node.name);
                 for name in &node.instances {
                     if !name.is_empty() {
                         row.instances.push(name.clone());
@@ -179,6 +184,8 @@ struct Group {
     /// 显示用的零件号：真编号，可能为空。
     part_number: String,
     name: String,
+    /// 同名不同件：这一组出现过不止一个名称（`name` 里已经是 `A/B` 形状）。
+    conflict: bool,
     count: usize,
     assembly: bool,
     instances: Vec<String>,
@@ -224,16 +231,12 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
             if !instance.is_empty() {
                 group.instances.push(instance);
             }
-            if group.name.is_empty() && !name.is_empty() {
-                group.name = name;
-            } else if !group.name.is_empty() && !name.is_empty() && group.name != name {
-                let note = format!(
-                    "零件号 {} 出现了两种名称：「{}」/「{}」（按前者显示）",
-                    group.key, group.name, name
-                );
-                if !issues.notes.contains(&note) {
-                    issues.notes.push(note);
-                }
+            let merged = absorb_name(&group.name, &name);
+            if merged != group.name {
+                // 已经有名字、这次又添了新的 —— 这才是「同号不同名」。
+                // 首次补名（原来空着）不算冲突。
+                group.conflict = group.conflict || !group.name.is_empty();
+                group.name = merged;
             }
             if group.children_at.is_none() && !item.children.is_empty() {
                 group.children_at = Some(at);
@@ -246,6 +249,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
                 key,
                 part_number,
                 name,
+                conflict: false,
                 count: 1,
                 assembly: item.assembly,
                 instances: if instance.is_empty() { Vec::new() } else { vec![instance] },
@@ -257,6 +261,15 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
     groups
         .into_iter()
         .map(|group| {
+            if group.conflict {
+                let note = format!(
+                    "零件号 {} 有多个名称，已合并显示：「{}」（请核对是不是同一个零件）",
+                    group.key, group.name
+                );
+                if !issues.notes.contains(&note) {
+                    issues.notes.push(note);
+                }
+            }
             let total = parent_total.saturating_mul(group.count);
             let children = match group.children_at {
                 Some(at) => build_level(&raw[at].children, total, issues),
@@ -335,6 +348,30 @@ pub fn document_stem(name: &str) -> String {
         }
         _ => file.to_string(),
     }
+}
+
+/// 两个名称并成一个：按 `/` 分段、保序去重（`螺栓` + `垫圈` → `螺栓/垫圈`）。
+///
+/// 用户的要求是「零件号一致、名称不一样就合并，名称全保留用 `/` 隔开」，所以这里
+/// **不做任何取舍**：先出现的在前，后面新出现的追在后面。重复的段只留一份 ——
+/// 同一个名字在一层里出现三次，不该变成 `支架/支架/支架`。
+///
+/// 逐段比较而不是整串比较：树上的名称本身可能已经是 `A/B`（上一层并过的），
+/// 汇总表跨父合并会拿它跟另一个 `B/C` 并，整串比会得到 `A/B/B/C`。
+fn absorb_name(current: &str, next: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for name in [current, next] {
+        for part in name.split('/') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+    }
+    parts.join("/")
 }
 
 /// `Q32005.2` → `Q32005`。只吃末尾的「点 + 数字」，别把编号里的点当分隔。

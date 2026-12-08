@@ -93,18 +93,59 @@ fn nameless_instances_are_not_merged() {
     assert!(warnings[0].contains("2 个实例"), "{}", warnings[0]);
 }
 
-/// 同零件号出现两个不同实例名（去序号后不同）：按先出现的显示，另给警告。
+/// 同零件号出现多个不同名称：**名称全保留、按出现顺序用 `/` 隔开**，另给一条提示。
+///
+/// 用户要的就是这个：零件号一致就是同一个件，名字不同只是各装配里写法不一样，
+/// 丢掉任何一个名字，看清单的人就再也看不到它了。
 #[test]
-fn conflicting_names_are_reported_once() {
+fn conflicting_names_are_merged_with_slash() {
     let (rows, warnings) = one_level(vec![
         part("螺栓.1", "Q1"),
         part("垫圈.1", "Q1"),
         part("螺母.1", "Q1"),
     ]);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].name, "螺栓");
+    assert_eq!(rows[0].name, "螺栓/垫圈/螺母");
     assert_eq!(rows[0].quantity, 3);
-    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("多个名称"), "{}", warnings[0]);
+    assert!(warnings[0].contains("螺栓/垫圈/螺母"), "{}", warnings[0]);
+}
+
+/// 同名重复出现不该把名字拼成 `螺栓/螺栓/螺栓`。
+#[test]
+fn repeated_same_name_is_not_duplicated() {
+    let (rows, warnings) = one_level(vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]);
+    assert_eq!(rows[0].name, "螺栓");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// 汇总表跨装配：同一个零件号在 A、B 两个总成里叫法不同，合并后名字也要并起来。
+///
+/// 树里每层只看得见自己那一层的叫法，汇总表才是「整台总成」的视角 ——
+/// 如果只沿用第一次出现的名称，另一个总成里的叫法就丢了。
+#[test]
+fn flatten_merges_names_across_assemblies() {
+    let tree = vec![
+        asm("A.1", "A", vec![part("螺栓.1", "Q1")]),
+        asm("B.1", "B", vec![part("垫圈.1", "Q1")]),
+    ];
+    let (nodes, _) = build(&tree);
+    let rows = flatten(&nodes);
+    let bolt = rows.iter().find(|row| row.part_number == "Q1").expect("Q1 应在表里");
+    assert_eq!(bolt.name, "螺栓/垫圈");
+    assert_eq!(bolt.quantity, 2);
+}
+
+/// 名称并起来是逐段去重，不是整串比较：`A/B` 与 `B/C` 应得 `A/B/C`。
+#[test]
+fn absorb_name_dedupes_by_segment() {
+    assert_eq!(absorb_name("", ""), "");
+    assert_eq!(absorb_name("", "螺栓"), "螺栓");
+    assert_eq!(absorb_name("螺栓", ""), "螺栓");
+    assert_eq!(absorb_name("A/B", "B/C"), "A/B/C");
+    assert_eq!(absorb_name("A/B", "B"), "A/B");
+    assert_eq!(absorb_name("A", "B/A"), "A/B");
 }
 
 /// 先出现的实例名取不到时，用后面那个补上（不是一直空着）。
