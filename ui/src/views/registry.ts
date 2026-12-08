@@ -11,7 +11,7 @@
 
 import { defineAsyncComponent, ref, type Component } from 'vue'
 
-import { GROUP_DATA_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
+import { GROUP_DATA_ID, GROUP_ELEC_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
 
 export interface ToolDef {
   /** 与 core 里 tools::TOOL_* 一致的 id（数据页是 `page:<名字>`）。 */
@@ -36,6 +36,7 @@ export interface BuiltinGroup {
 }
 
 export const GROUP_PARTS = '汽车标准件'
+export const GROUP_ELEC = '电气'
 export const GROUP_DATA = '数据工具'
 
 const PageView = defineAsyncComponent(() => import('./PageView.vue'))
@@ -79,6 +80,26 @@ const builtinTools: ToolDef[] = [
     icon: '接',
     group: GROUP_PARTS,
     component: defineAsyncComponent(() => import('./ConnectorView.vue'))
+  },
+
+  {
+    // 线束是「数据域」不是「工具」：孔位 / 导线 / 物料 / 完成度都围绕同一条线束，
+    // 所以只有一个主入口，其余做成详情里的分区（多开平级页会让人来回跳，
+    // 跳过去还得重建「在看哪条线束」的上下文）。
+    id: 'harness',
+    title: '线束清单',
+    icon: '束',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./HarnessView.vue'))
+  },
+  {
+    // 端子 / 护套 / 防水栓 / 盲堵。**独立于标准件目录**：边界是「厂家件」vs「国标件」，
+    // 混在一起会出现两边都建同一条的情况。
+    id: 'electric',
+    title: '电器库',
+    icon: '电',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./ElectricView.vue'))
   },
 
   {
@@ -127,7 +148,7 @@ export function setPageTools(
 }
 
 /**
- * 两个内置组的成员。
+ * 三个内置组的成员。
  *
  * 数据页**不再混进来**：它们的组、顺序、折叠状态由 `ui/sidebarLayout.ts` 管，
  * 用户可以自己建组、拖来拖去。内置组固定在最前面，组里只有程序本体的工具。
@@ -138,6 +159,11 @@ export function builtinGroups(): BuiltinGroup[] {
       id: GROUP_PARTS_ID,
       title: GROUP_PARTS,
       tools: builtinTools.filter((tool) => tool.group === GROUP_PARTS && !tool.bottom)
+    },
+    {
+      id: GROUP_ELEC_ID,
+      title: GROUP_ELEC,
+      tools: builtinTools.filter((tool) => tool.group === GROUP_ELEC && !tool.bottom)
     },
     {
       id: GROUP_DATA_ID,

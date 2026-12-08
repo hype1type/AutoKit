@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   GROUP_DATA_ID,
+  GROUP_ELEC_ID,
   GROUP_PARTS_ID,
   acceptsPages,
   addGroup,
@@ -30,14 +31,18 @@ function home(layout: ReturnType<typeof defaultLayout>) {
 describe('normalizeLayout', () => {
   it('没有存过布局时，所有数据页都在「数据工具」里（与加分组之前一致）', () => {
     const layout = normalizeLayout(null, pages)
-    expect(layout.groups.map((group) => group.id)).toEqual([GROUP_PARTS_ID, GROUP_DATA_ID])
+    expect(layout.groups.map((group) => group.id)).toEqual([
+      GROUP_PARTS_ID,
+      GROUP_ELEC_ID,
+      GROUP_DATA_ID
+    ])
     expect(home(layout).pages).toEqual(pages)
   })
 
   it('结构坏掉就整份回默认，不抛错', () => {
     for (const bad of [42, 'x', [], { groups: 'nope' }, { groups: [{ id: 1 }] }]) {
       const layout = normalizeLayout(bad, pages)
-      expect(layout.groups).toHaveLength(2)
+      expect(layout.groups).toHaveLength(3)
       expect(home(layout).pages).toEqual(pages)
     }
   })
@@ -109,6 +114,7 @@ describe('normalizeLayout', () => {
     const layout = normalizeLayout(raw, pages)
     expect(layout.groups.map((group) => group.id)).toEqual([
       GROUP_PARTS_ID,
+      GROUP_ELEC_ID,
       GROUP_DATA_ID,
       'g-1'
     ])
@@ -148,8 +154,9 @@ describe('movePage', () => {
 })
 
 describe('组的增删改', () => {
-  it('「汽车标准件」不接收数据页，其余组可以', () => {
+  it('「汽车标准件」不接收数据页，其余组可以（电气组也能收自建页）', () => {
     expect(acceptsPages({ id: GROUP_PARTS_ID } as never)).toBe(false)
+    expect(acceptsPages({ id: GROUP_ELEC_ID } as never)).toBe(true)
     expect(acceptsPages({ id: GROUP_DATA_ID } as never)).toBe(true)
   })
 
@@ -158,7 +165,11 @@ describe('组的增删改', () => {
     layout = addGroup(layout, 'g-1', '电气')
     layout = movePage(layout, 'page:座椅', 'g-1')
     layout = removeGroup(layout, 'g-1')
-    expect(layout.groups.map((group) => group.id)).toEqual([GROUP_PARTS_ID, GROUP_DATA_ID])
+    expect(layout.groups.map((group) => group.id)).toEqual([
+      GROUP_PARTS_ID,
+      GROUP_ELEC_ID,
+      GROUP_DATA_ID
+    ])
     // 追加在末尾：原位置的信息已经没了，按「回老家」处理就是排到最后
     expect(home(layout).pages).toEqual(['page:线束', 'page:座椅'])
   })
@@ -171,9 +182,10 @@ describe('组的增删改', () => {
 
   it('自定义组能改名，空名字不接受', () => {
     let layout = addGroup(normalizeLayout(null, pages), 'g-1', '电气')
-    expect(renameGroup(layout, 'g-1', '  线束  ').groups[2].title).toBe('线束')
+    // 自定义组排在三个内置组之后，所以从第 4 个开始
+    expect(renameGroup(layout, 'g-1', '  线束  ').groups[3].title).toBe('线束')
     layout = renameGroup(layout, 'g-1', '   ')
-    expect(layout.groups[2].title).toBe('电气')
+    expect(layout.groups[3].title).toBe('电气')
   })
 
   it('组不在内置组之前排队：上移只在内置组之后那一段里换', () => {
@@ -183,6 +195,7 @@ describe('组的增删改', () => {
     layout = shiftGroup(layout, 'g-2', -1)
     expect(layout.groups.map((group) => group.id)).toEqual([
       GROUP_PARTS_ID,
+      GROUP_ELEC_ID,
       GROUP_DATA_ID,
       'g-2',
       'g-1'
@@ -191,6 +204,7 @@ describe('组的增删改', () => {
     layout = shiftGroup(layout, 'g-2', -1)
     expect(layout.groups.map((group) => group.id)).toEqual([
       GROUP_PARTS_ID,
+      GROUP_ELEC_ID,
       GROUP_DATA_ID,
       'g-2',
       'g-1'
@@ -200,7 +214,8 @@ describe('组的增删改', () => {
   it('折叠是可反复翻转的', () => {
     const layout = normalizeLayout(null, pages)
     const folded = toggleCollapse(layout, GROUP_DATA_ID)
-    expect(folded.groups[1].collapsed).toBe(true)
-    expect(toggleCollapse(folded, GROUP_DATA_ID).groups[1].collapsed).toBe(false)
+    const dataAt = folded.groups.findIndex((group) => group.id === GROUP_DATA_ID)
+    expect(folded.groups[dataAt].collapsed).toBe(true)
+    expect(toggleCollapse(folded, GROUP_DATA_ID).groups[dataAt].collapsed).toBe(false)
   })
 })

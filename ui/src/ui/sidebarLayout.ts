@@ -3,8 +3,9 @@
  *
  * 侧栏有两类组：
  *
- * - **内置组**（`builtin:parts` / `builtin:data`）：程序本体，标题与成员固定，
- *   顺序固定在最前面。它们的「成员」来自 `views/registry.ts`，不在这份布局里。
+ * - **内置组**（`builtin:parts` / `builtin:elec` / `builtin:data`）：程序本体，
+ *   标题与成员固定，顺序固定在最前面。它们的「成员」来自 `views/registry.ts`，
+ *   不在这份布局里。
  * - **自定义组**：用户自己建的，里面只装**数据页**（`page:xxx`）。
  *
  * 所以布局只管两件事：组的顺序与折叠状态、数据页归在哪个组、什么顺序。
@@ -31,11 +32,19 @@ export interface SidebarLayout {
 
 /** 「汽车标准件」：程序本体的内置工具（标准件解析 / 目录 / 接插件解析 …），不接收数据页。 */
 export const GROUP_PARTS_ID = 'builtin:parts'
+/**
+ * 「电气」：线束与电器库（程序本体 + 接收数据页）。
+ *
+ * 排在中间是有意的：它在概念上接着「汽车标准件」（接插件解析在那边，结果写进
+ * 这边的孔位），又在「数据工具」之前（数据工具是通用容器）。
+ */
+export const GROUP_ELEC_ID = 'builtin:elec'
 /** 「数据工具」：模板 + 所有还没归组的数据页。 */
 export const GROUP_DATA_ID = 'builtin:data'
 
 const BUILTIN_TITLES: [string, string][] = [
   [GROUP_PARTS_ID, '汽车标准件'],
+  [GROUP_ELEC_ID, '电气'],
   [GROUP_DATA_ID, '数据工具']
 ]
 
@@ -44,7 +53,7 @@ export function acceptsPages(group: SidebarGroupNode): boolean {
   return group.id !== GROUP_PARTS_ID
 }
 
-/** 默认布局：两个内置组，数据页全在「数据工具」里（与加分组之前一样）。 */
+/** 默认布局：三个内置组，数据页全在「数据工具」里（与加分组之前一样）。 */
 export function defaultLayout(): SidebarLayout {
   return {
     groups: BUILTIN_TITLES.map(([id, title]) => ({
@@ -124,7 +133,7 @@ export function normalizeLayout(raw: unknown, pageIds: string[]): SidebarLayout 
     })
   }
 
-  // 内置组必须都在，且排在前面（顺序是「汽车标准件 → 数据工具」）
+  // 内置组必须都在，且排在前面（顺序是「汽车标准件 → 电气 → 数据工具」）
   const builtins: SidebarGroupNode[] = []
   for (const [id, title] of BUILTIN_TITLES) {
     const found = out.find((group) => group.id === id)
