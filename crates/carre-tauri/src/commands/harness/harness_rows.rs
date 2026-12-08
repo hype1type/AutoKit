@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use carre_core::harness::{
-    Connector, Device, Harness, HarnessHead, Material, Node, Pin, PinSet, Progress, Segment, Wire,
-    WireStats,
+    self, Connector, Device, Harness, HarnessHead, Material, Node, Pin, PinSet, Progress, Segment,
+    Wire, WireStats,
 };
 
 /// 清单里的一行。
@@ -481,3 +481,119 @@ impl TreeDoc {
     }
 }
 
+
+/// 配对页的一行：接插件 + 配对状态 + 对方在哪儿。
+///
+/// 状态由后端算（`MateState`），**界面不自己推**：前端推一套、后端存一套，
+/// 迟早出现「界面说已配对、导出说单向」。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MateRow {
+    pub id: String,
+    /// 自己的引用（`h-0002/c-0001`）：配对下拉的取值就用它。
+    pub key: String,
+    pub harness_id: String,
+    pub harness_code: String,
+    pub code: String,
+    pub role: String,
+    pub model: String,
+    pub cavities: u32,
+    pub device_id: String,
+    pub mate: String,
+    pub pin_map: String,
+    /// 未配对 / 已配对 / 单向 / 悬空（`MateState::as_str`）。
+    pub state: String,
+    /// 对方的编号与线束（悬空时为空）。
+    pub mate_code: String,
+    pub mate_harness: String,
+}
+
+impl MateRow {
+    pub(super) fn of(entry: &harness::MateEntry, catalog: &harness::MateCatalog) -> Self {
+        let state = catalog.state(entry);
+        let other = carre_core::harness::parse_mate(&entry.mate)
+            .and_then(|(harness, connector)| catalog.get(&harness, &connector));
+        Self {
+            id: entry.id.clone(),
+            key: entry.key(),
+            harness_id: entry.harness_id.clone(),
+            harness_code: entry.harness_code.clone(),
+            code: entry.code.clone(),
+            role: entry.role.clone(),
+            model: entry.model.clone(),
+            cavities: entry.cavities,
+            device_id: entry.device_id.clone(),
+            mate: entry.mate.clone(),
+            pin_map: entry.pin_map.clone(),
+            state: state.as_str().to_string(),
+            mate_code: other.map(|item| item.label()).unwrap_or_default(),
+            mate_harness: other.map(|item| item.harness_code.clone()).unwrap_or_default(),
+        }
+    }
+}
+
+/// 一个器件 + 它下面的接插件（跨线束）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceConnRow {
+    pub id: String,
+    pub tag: String,
+    pub name: String,
+    pub category: String,
+    pub connectors: Vec<MateRow>,
+}
+
+/// 全路径上的一站。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceHopRow {
+    pub harness: String,
+    pub connector: String,
+    pub pin: String,
+    pub signal: String,
+    pub wire: String,
+    /// 空线号 = 穿过配对件过来的（跨线束的断点）。
+    pub via_mate: bool,
+}
+
+/// 全路径 + 在哪儿断的。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceDoc {
+    pub hops: Vec<TraceHopRow>,
+    pub notes: Vec<String>,
+}
+
+impl TraceDoc {
+    pub(super) fn of(trace: &harness::Trace) -> Self {
+        Self {
+            hops: trace
+                .hops
+                .iter()
+                .map(|hop| TraceHopRow {
+                    harness: hop.harness.clone(),
+                    connector: hop.connector.clone(),
+                    pin: hop.pin.clone(),
+                    signal: hop.signal.clone(),
+                    wire: hop.wire.clone(),
+                    via_mate: hop.via_mate(),
+                })
+                .collect(),
+            notes: trace.notes.clone(),
+        }
+    }
+}
+
+/// 连接页要的全部：本束的配对表、配对问题、跨线束的器件视角。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionsDoc {
+    /// 本束接插件（配对关系可改，改完随线束一起存）。
+    pub mates: Vec<MateRow>,
+    /// 配对填错的地方 + 读不出来的线束。
+    pub problems: Vec<String>,
+    /// 器件 → 它的接插件（跨线束）：回答「用电器有哪些接插件」。
+    pub devices: Vec<DeviceConnRow>,
+    /// 没挂器件的接插件（对接件 / 悬空端 / 挂在已删器件上的）。
+    pub orphans: Vec<MateRow>,
+}

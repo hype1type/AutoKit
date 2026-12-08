@@ -35,6 +35,7 @@ import {
   type PinSetRow
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
+import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
@@ -62,8 +63,13 @@ const wireBusy = ref(false)
 const bomBusy = ref(false)
 /** 物料清单：后端现算的，改完孔位 / 导线要重算（不会自己变）。 */
 const bom = ref<BomRow | null>(null)
-/** 走向分区自己带草稿；这里只拿一个计数戳它重读（接插件被删，树上会悬空）。 */
-const treeKey = ref(0)
+/**
+ * 子面板的重读计数戳。
+ *
+ * 走向树与连接页各自从磁盘读（它们要跨线束看），线束存过一次就得让它们重读：
+ * 接插件被删了，树上会悬空、配对会变成空的。
+ */
+const reloadKey = ref(0)
 const tab = ref('pins')
 
 /**
@@ -120,7 +126,7 @@ async function open(id: string): Promise<void> {
     await loadPins()
     await loadWires()
     await loadBom()
-    treeKey.value += 1
+    reloadKey.value += 1
   } catch (err) {
     toastError(err, '打开线束')
   }
@@ -198,7 +204,7 @@ async function saveDoc(): Promise<void> {
     await loadPins()
     await loadWires()
     await loadBom()
-    treeKey.value += 1
+    reloadKey.value += 1
     toastOk('线束已保存')
   } catch (err) {
     toastError(err, '保存线束')
@@ -225,7 +231,7 @@ async function remove(): Promise<void> {
     activeConnector.value = ''
     wires.load([], null, [])
     bom.value = null
-    treeKey.value += 1
+    reloadKey.value += 1
     await loadList()
     toastOk('已移入回收站')
   } catch (err) {
@@ -593,7 +599,16 @@ onMounted(async () => {
               <TreeEditor
                 :harness-id="draft.id"
                 :connectors="draft.connectors"
-                :reload-key="treeKey"
+                :reload-key="reloadKey"
+              />
+            </el-tab-pane>
+
+            <el-tab-pane label="连接" name="link">
+              <ConnectionPanel
+                :harness-id="draft.id"
+                :connectors="draft.connectors"
+                :wires="wires.rows.value"
+                :reload-key="reloadKey"
               />
             </el-tab-pane>
 

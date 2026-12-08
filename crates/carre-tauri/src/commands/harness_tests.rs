@@ -590,3 +590,101 @@ fn save_tree_renames_placeholder_ids_and_keeps_edges() {
     assert_eq!(saved.segments[1].from, "n-0002");
     assert!(saved.problems.is_empty(), "{:?}", saved.problems);
 }
+
+// ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
+
+/// 建一条「两个接插件 + 一根线」的线束，返回 (线束 id, 两个接插件 id)。
+fn mated_pair(code: &str) -> (String, String, String) {
+    let (id, first, second) = wired_harness(code);
+    let mut doc = load(&id).expect("读回来");
+    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))]).expect("存导线");
+    // 角色一公一母：配对校验会盯「公配公」（真插不上）
+    doc.connectors[0].role = "插头".to_string();
+    doc.connectors[1].role = "插座".to_string();
+    save(doc).expect("存角色");
+    (id, first, second)
+}
+
+#[test]
+fn catalog_sees_connectors_of_every_harness() {
+    let _guard = root();
+    let (_, first_a, _) = mated_pair("T-MATE-001");
+    let (_, first_b, _) = mated_pair("T-MATE-002");
+
+    let rows = catalog().expect("取索引");
+    assert!(rows.iter().any(|row| row.id == first_a), "另一条线束的接插件也要在里面");
+    assert!(rows.iter().any(|row| row.id == first_b));
+    let codes: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.harness_code.starts_with("T-MATE-00"))
+        .map(|row| row.code.as_str())
+        .collect();
+    assert!(codes.iter().any(|code| code.ends_with(".C01")), "{codes:?}");
+}
+
+#[test]
+fn connections_reports_one_way_pairing() {
+    let _guard = root();
+    let (id_a, _, second_a) = mated_pair("T-MATE-003");
+    let (id_b, first_b, _) = mated_pair("T-MATE-004");
+
+    // 只填一头：A 的第二个接插件配 B 的第一个
+    let mut doc_a = load(&id_a).expect("读 A");
+    doc_a.connectors[1].mate = format!("{id_b}/{first_b}");
+    save(doc_a).expect("存 A");
+
+    let doc = connections(&id_a).expect("取连接页");
+    assert!(
+        doc.problems.iter().any(|item| item.contains("只填了一头")),
+        "{:?}",
+        doc.problems
+    );
+    let row = doc.mates.iter().find(|item| item.id == second_a).expect("配对行");
+    assert_eq!(row.state, "单向");
+    assert!(row.key.starts_with(&format!("{id_a}/")), "{}", row.key);
+
+    // 器件的视角：这些接插件都没挂器件，应该都在 orphans 里
+    assert!(doc.orphans.iter().any(|item| item.id == second_a));
+
+    // B 那边补上之后变成互相配对
+    let mut doc_b = load(&id_b).expect("读 B");
+    doc_b.connectors[0].mate = format!("{id_a}/{second_a}");
+    save(doc_b).expect("存 B");
+    let doc = connections(&id_a).expect("再取连接页");
+    let row = doc.mates.iter().find(|item| item.id == second_a).expect("配对行");
+    assert_eq!(row.state, "已配对");
+    assert!(row.mate_harness.starts_with("T-MATE-004"), "{}", row.mate_harness);
+}
+
+#[test]
+fn trace_walks_across_two_harnesses() {
+    let _guard = root();
+    let (id_a, first_a, second_a) = mated_pair("T-MATE-005");
+    let (id_b, first_b, second_b) = mated_pair("T-MATE-006");
+
+    let mut doc_a = load(&id_a).expect("读 A");
+    doc_a.connectors[1].mate = format!("{id_b}/{first_b}");
+    save(doc_a).expect("存 A");
+    let mut doc_b = load(&id_b).expect("读 B");
+    doc_b.connectors[0].mate = format!("{id_a}/{second_a}");
+    save(doc_b).expect("存 B");
+
+    let trace = trace(&id_a, &first_a, "1").expect("追路径");
+    let path: Vec<String> = trace
+        .hops
+        .iter()
+        .map(|hop| format!("{}/{}", hop.connector, hop.pin))
+        .collect();
+    assert_eq!(path.len(), 4, "{path:?} / {:?}", trace.notes);
+    assert!(trace.hops[2].via_mate, "跨线束那一站不是导线带过来的");
+    assert!(trace.notes.iter().any(|item| item.contains("没填配对件")), "{:?}", trace.notes);
+}
+
+#[test]
+fn trace_on_unknown_terminal_says_why() {
+    let _guard = root();
+    let (id_a, first_a, _) = mated_pair("T-MATE-007");
+    let trace = trace(&id_a, &first_a, "9").expect("追路径");
+    assert!(trace.hops.is_empty());
+    assert!(trace.notes.iter().any(|item| item.contains("还没有 9 号孔")), "{:?}", trace.notes);
+}

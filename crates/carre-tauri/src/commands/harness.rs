@@ -512,6 +512,96 @@ pub fn harness_remove_device(_state: State<'_, AppState>, id: String) -> CmdResu
     remove_device(&id)
 }
 
+// ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
+
+/// 读全部线束，用来建跨线束索引。
+///
+/// 读坏的那条**跳过并记下来**：一条数据坏了不该让整个配对页白屏，但也不能当没
+/// 发生 —— 少一条线束，配对就会显示成「悬空」，人会去改本该正确的数据。
+fn load_all() -> (Vec<Harness>, Vec<String>) {
+    let mut list = Vec::new();
+    let mut notes = Vec::new();
+    for head in harness::load_index() {
+        match Harness::load(&head.id) {
+            Ok(item) => list.push(item),
+            Err(err) => notes.push(format!("线束 {} 读不出来：{err}", head.code)),
+        }
+    }
+    (list, notes)
+}
+
+/// 全部线束的接插件（配对下拉要跨线束选）。
+pub fn catalog() -> CmdResult<Vec<MateRow>> {
+    let (all, _) = load_all();
+    let book = harness::MateCatalog::of(&all);
+    Ok(book.all().into_iter().map(|item| MateRow::of(item, &book)).collect())
+}
+
+/// 连接页：配对表 + 配对问题 + 器件视角。
+pub fn connections(harness_id: &str) -> CmdResult<ConnectionsDoc> {
+    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+    let (all, mut problems) = load_all();
+    let book = harness::MateCatalog::of(&all);
+
+    problems.extend(harness::mate_problems(&harness, &book));
+    let (groups, orphans) = harness::device_groups(&book, &harness::load_devices());
+
+    Ok(ConnectionsDoc {
+        mates: harness
+            .connectors
+            .iter()
+            .filter_map(|connector| book.get(&harness.id, &connector.id))
+            .map(|entry| MateRow::of(entry, &book))
+            .collect(),
+        problems,
+        devices: groups
+            .into_iter()
+            .map(|group| DeviceConnRow {
+                id: group.device.id,
+                tag: group.device.tag,
+                name: group.device.name,
+                category: group.device.category,
+                connectors: group
+                    .connectors
+                    .iter()
+                    .map(|entry| MateRow::of(entry, &book))
+                    .collect(),
+            })
+            .collect(),
+        orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),
+    })
+}
+
+/// 从一个端子往后追全路径（穿导线、穿配对件）。
+pub fn trace(harness_id: &str, connector: &str, pin: &str) -> CmdResult<TraceDoc> {
+    let (all, _) = load_all();
+    let book = harness::MateCatalog::of(&all);
+    Ok(TraceDoc::of(&harness::trace_terminal(
+        &book,
+        harness_id,
+        connector,
+        pin,
+    )))
+}
+
+#[tauri::command]
+pub fn harness_catalog() -> CmdResult<Vec<MateRow>> {
+    catalog()
+}
+
+#[tauri::command]
+pub fn harness_connections(
+    _state: State<'_, AppState>,
+    harness_id: String,
+) -> CmdResult<ConnectionsDoc> {
+    connections(&harness_id)
+}
+
+#[tauri::command]
+pub fn harness_trace(harness_id: String, connector: String, pin: String) -> CmdResult<TraceDoc> {
+    trace(&harness_id, &connector, &pin)
+}
+
 #[cfg(test)]
 #[path = "harness_tests.rs"]
 mod tests;

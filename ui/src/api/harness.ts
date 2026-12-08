@@ -258,3 +258,73 @@ export const listDevices = () => call<DeviceRow[]>('harness_devices')
 export const saveDevice = (device: DeviceRow) => call<DeviceRow>('harness_save_device', { device })
 
 export const removeDevice = (id: string) => call<boolean>('harness_remove_device', { id })
+
+// ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
+
+/**
+ * 一行配对信息。
+ *
+ * `key` 是接插件自己的引用（`h-0002/c-0001`），配对下拉的取值就用它 ——
+ * **不能只用接插件 id**：接插件 id 只在一条线束里唯一，每条都从 `c-0001` 开始。
+ */
+export interface MateRow {
+  id: string
+  key: string
+  harnessId: string
+  harnessCode: string
+  code: string
+  role: string
+  model: string
+  cavities: number
+  deviceId: string
+  /** 配对件的引用（`h-0002/c-0001`）；空 = 没配。 */
+  mate: string
+  pinMap: string
+  /** 未配对 / 已配对 / 单向 / 悬空（后端算的，前端不自己推）。 */
+  state: string
+  mateCode: string
+  mateHarness: string
+}
+
+/** 一个器件 + 它的接插件（跨线束）。 */
+export interface DeviceConnRow {
+  id: string
+  tag: string
+  name: string
+  category: string
+  connectors: MateRow[]
+}
+
+/** 全路径上的一站。 */
+export interface TraceHopRow {
+  harness: string
+  connector: string
+  pin: string
+  signal: string
+  /** 到达这一站用的线号；空 = 穿过配对件过来的。 */
+  wire: string
+  viaMate: boolean
+}
+
+export interface TraceDoc {
+  hops: TraceHopRow[]
+  notes: string[]
+}
+
+/** 连接页：配对表 + 配对问题 + 器件视角。 */
+export interface ConnectionsDoc {
+  mates: MateRow[]
+  problems: string[]
+  devices: DeviceConnRow[]
+  orphans: MateRow[]
+}
+
+/** 全部线束的接插件（配对要跨线束选，所以不能只给本束的）。 */
+export const harnessCatalog = () => call<MateRow[]>('harness_catalog')
+
+export const harnessConnections = (harnessId: string) =>
+  call<ConnectionsDoc>('harness_connections', { harnessId })
+
+/** 从一个端子往后追全路径（穿导线、穿配对件）。 */
+export const harnessTrace = (harnessId: string, connector: string, pin: string) =>
+  call<TraceDoc>('harness_trace', { harnessId, connector, pin })
