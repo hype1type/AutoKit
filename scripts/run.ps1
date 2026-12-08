@@ -16,7 +16,10 @@
 param(
     [switch]$Release,
     # 数据根：内含 carre\data\standard_parts.json 的那一层
-    [string]$Home = "D:\CarRe"
+    # 参数名不能叫 Home：$HOME 是 PowerShell 的自动只读变量（用户目录），
+    # 绑定参数时会直接报「无法覆盖变量 Home」。命令行仍可用 -Home（靠别名）。
+    [Alias('Home')]
+    [string]$DataHome = 'D:\CarRe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,9 +37,9 @@ if (-not (Test-Path $exe)) {
     exit 1
 }
 
-$marker = Join-Path $Home 'carre\data\standard_parts.json'
+$marker = Join-Path $DataHome 'carre\data\standard_parts.json'
 if (-not (Test-Path $marker)) {
-    Write-Host "数据目录不对：$Home 下没有 carre\data\standard_parts.json" -ForegroundColor Red
+    Write-Host "数据目录不对：$DataHome 下没有 carre\data\standard_parts.json" -ForegroundColor Red
     Write-Host "用 -Home 指定真正含 carre\ 的那一层（默认 D:\CarRe）" -ForegroundColor Yellow
     exit 1
 }
@@ -44,14 +47,14 @@ if (-not (Test-Path $marker)) {
 $built = (Get-Item $exe).LastWriteTime
 Write-Host "exe    : $exe" -ForegroundColor DarkGray
 Write-Host "构建于 : $built" -ForegroundColor DarkGray
-Write-Host "数据   : $Home\carre" -ForegroundColor DarkGray
+Write-Host "数据   : $DataHome\carre" -ForegroundColor DarkGray
 
-$env:CARRE_HOME = $Home
+$env:CARRE_HOME = $DataHome
 # 工作目录也放在数据根，脚本 / 主题里写相对路径时才不会跑到 target 下面
-Push-Location $Home
+Push-Location $DataHome
 try {
     # 不加 -Wait：CarRe 是 GUI，脚本立刻退出即可
-    Start-Process -FilePath $exe -WorkingDirectory $Home
+    Start-Process -FilePath $exe -WorkingDirectory $DataHome
 } finally {
     Pop-Location
 }
