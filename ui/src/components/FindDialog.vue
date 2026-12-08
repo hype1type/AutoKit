@@ -1,19 +1,34 @@
 <script setup lang="ts">
 /**
- * 全库搜索（旧版 finder，Ctrl+Shift+F）。
+ * 跨库搜索（Ctrl+Shift+F）：标准件目录 / 数据页 / 电器库 / 线束，一个框。
  *
- * 索引与匹配全在 Rust（core 的 `find::Index` + 数据页扫描），这里只画结果：
- *  - ↑↓ 挑结果，Enter 跳过去，Esc 关；
- *  - 目录结果 → 切到目录页并选中那个编号；
- *  - 数据页结果 → 切到那一页并选中那条条目。
+ * 两个来源、两种时机：
+ *  - **目录 + 数据页**走 `find_all`：321 个编号现算是毫秒级，不缓存也就没有陈旧问题；
+ *  - **电器库 + 线束**在打开对话框时各取一次快照，之后本地过滤。线束索引要读盘
+ *    （导线分片），每次敲字都到后端重建一遍就是几百毫秒一次延迟（§17 第 6 条）。
+ *
+ * 词法两边一致（`ui/query.ts`）才能拼在一起；合并 / 排序 / 跳转的规则全在
+ * `ui/crossSearch.ts`（纯函数，有单测），这里只管取数、键盘、画。
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 
-import { find, type FindHit } from '../api/search'
+import { listElectric, type PartRow } from '../api/electric'
+import { harnessIndex, type IndexEntryRow } from '../api/harness'
+import { find } from '../api/search'
 import { useAppStore } from '../stores/app'
-import { PAGE_PREFIX } from '../views/registry'
+import {
+  electricHits,
+  fromFind,
+  harnessHits,
+  hitLabel,
+  hitStatus,
+  hitTarget,
+  mergeHits,
+  type CrossHit
+} from '../ui/crossSearch'
 import { toastError } from '../ui/feedback'
+import { parseQuery } from '../ui/query'
 
 const app = useAppStore()
 const props = defineProps<{ modelValue: boolean }>()
@@ -25,12 +40,32 @@ const visible = computed({
 })
 
 const keyword = ref('')
-const hits = ref<FindHit[]>([])
+const hits = ref<CrossHit[]>([])
 const active = ref(0)
 const busy = ref(false)
 const inputEl = ref<HTMLInputElement | null>(null)
 
+/** 两个本地库的快照（打开对话框时取一次；关掉就作废，下次打开重新取）。 */
+const parts = ref<PartRow[]>([])
+const entries = ref<IndexEntryRow[]>([])
+let snapshot: Promise<void> | null = null
+
 let timer = 0
+
+/** 取快照。两个库读不出来只是少两类结果，不能连目录搜索一起停掉。 */
+function loadSnapshot(): Promise<void> {
+  snapshot ??= (async () => {
+    const [library, index] = await Promise.all([
+      listElectric().catch(() => [] as PartRow[]),
+      harnessIndex()
+        .then((doc) => doc.entries)
+        .catch(() => [] as IndexEntryRow[])
+    ])
+    parts.value = library
+    entries.value = index
+  })()
+  return snapshot
+}
 
 /** 对话框有过渡动画，必须等 `opened` 之后再聚焦，否则会落到体后的输入框上。 */
 async function focusInput() {
@@ -41,7 +76,12 @@ async function focusInput() {
 }
 
 watch(visible, (open) => {
-  if (open) void focusInput()
+  if (open) {
+    // 数据会变（新建了线束、改了件号）：每次打开都重取，别拿上次的
+    snapshot = null
+    void loadSnapshot()
+    void focusInput()
+  }
 })
 
 watch(keyword, () => {
@@ -55,9 +95,20 @@ async function run() {
     hits.value = []
     return
   }
+  const groups = parseQuery(text)
   busy.value = true
   try {
-    hits.value = await find(text, 200)
+    // 快照和搜索并行：本地两类要等快照，目录那类不用
+    const [, remote] = await Promise.all([loadSnapshot(), find(text, 200).catch(() => [])])
+    hits.value = mergeHits(
+      [
+        remote.map(fromFind),
+        electricHits(parts.value, groups),
+        harnessHits(entries.value, groups)
+      ],
+      groups,
+      200
+    )
     active.value = 0
   } catch (err) {
     toastError(err, '搜索失败')
@@ -74,16 +125,13 @@ function move(delta: number) {
     ?.scrollIntoView({ block: 'nearest' })
 }
 
-function open(hit: FindHit | undefined) {
+async function open(hit: CrossHit | undefined) {
   if (!hit) return
-  if (hit.kind === 'catalog') {
-    app.requestNav({ tool: 'catalog', code: hit.entry })
-    app.setStatus(`已跳到标准件目录：${hit.entry}`, 'ok')
-  } else {
-    const tool = `${PAGE_PREFIX}${hit.page}`
-    app.requestNav({ tool, pageName: hit.page, entryId: hit.entry })
-    app.setStatus(`已跳到数据页「${hit.page}」：${hit.title}`, 'ok')
-  }
+  const target = hitTarget(hit)
+  if (!target) return
+  // 被「还有未保存改动」拦住时不能关框也不能说已跳
+  if (!(await app.requestNav(target))) return
+  app.setStatus(hitStatus(hit), 'ok')
   visible.value = false
 }
 
@@ -104,7 +152,7 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
   if (event.key === 'Enter') {
-    open(hits.value[active.value])
+    void open(hits.value[active.value])
     event.preventDefault()
   }
 }
@@ -113,8 +161,8 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <el-dialog
     v-model="visible"
-    title="全库搜索"
-    width="700px"
+    title="跨库搜索"
+    width="760px"
     align-center
     append-to-body
     :show-close="false"
@@ -124,29 +172,29 @@ function onKeydown(event: KeyboardEvent) {
       <el-input
         ref="inputEl"
         v-model="keyword"
-        placeholder="编号 / 名称 / 标准 / 备注 / 规格明细 / 数据页内容（空格=且，中文逗号=或）"
+        placeholder="件号 / 编号 / 线号 / 图号 / 名称 / 备注 / 数据页内容（空格=且，中文逗号=或）"
         clearable
         :prefix-icon="Search"
         @keydown="onKeydown"
       />
-      <span class="hint">↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
+      <span class="hint">标准件 · 数据页 · 电器库 · 线束　↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
     </div>
 
     <div class="hits scroll">
       <div
         v-for="(hit, index) in hits"
-        :key="`${hit.kind}-${hit.page}-${hit.entry}-${index}`"
+        :key="`${hit.kind}-${hit.sub}-${hit.page}-${hit.entry}-${index}`"
         class="find-hit"
         :class="{ active: index === active }"
         :data-index="index"
         @click="open(hit)"
         @mouseenter="active = index"
       >
-        <span class="kind" :class="hit.kind">{{ hit.kind === 'catalog' ? '目录' : '数据页' }}</span>
+        <span class="kind" :class="hit.kind">{{ hitLabel(hit) }}</span>
         <span class="title">
-          <b class="mono">{{ hit.kind === 'catalog' ? hit.entry : hit.title }}</b>
-          <span v-if="hit.kind === 'catalog'" class="name">{{ hit.title }}</span>
-          <span v-else class="name">· {{ hit.page }}</span>
+          <b class="mono">{{ hit.kind === 'page' ? hit.title : hit.entry }}</b>
+          <span v-if="hit.kind === 'page'" class="name">· {{ hit.page }}</span>
+          <span v-else class="name">{{ hit.title }}</span>
         </span>
         <span class="field">{{ hit.field }}</span>
         <span class="line mono">{{ hit.line }}</span>
@@ -155,7 +203,8 @@ function onKeydown(event: KeyboardEvent) {
         没有匹配的东西。换个词试试，或者用空格分隔多个条件（全部命中才算）。
       </div>
       <div v-if="!keyword.trim()" class="hint empty">
-        输入关键词开始搜索：编号、产品名称、采用标准、备注、规格明细、数据页里的内容都能搜到。
+        输入关键词开始搜索：标准件编号、产品名称、采用标准、电器库件号、接插件编号、线号、
+        图号、器件位号、数据页内容都能搜到。
       </div>
     </div>
   </el-dialog>
@@ -179,7 +228,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .find-hit {
   display: grid;
-  grid-template-columns: 48px 1fr auto;
+  grid-template-columns: 56px 1fr auto;
   grid-template-areas:
     'kind title field'
     'kind line line';
@@ -196,7 +245,7 @@ function onKeydown(event: KeyboardEvent) {
 .kind {
   grid-area: kind;
   font-size: 10px;
-  color: #fff;
+  color: var(--text-on-accent);
   border-radius: 3px;
   text-align: center;
   padding: 1px 0;
@@ -206,6 +255,14 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .kind.page {
+  background: var(--muted);
+}
+
+.kind.electric {
+  background: var(--accent-deep);
+}
+
+.kind.harness {
   background: var(--guide);
 }
 

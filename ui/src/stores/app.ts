@@ -38,6 +38,13 @@ export interface NavIntent {
   harnessId?: string
   /** 线束命中：要选中的接插件（空 = 只打开线束，选第一个） */
   connector?: string
+  /**
+   * 反查页命中：要预先填进搜索框的关键词。
+   *
+   * 跨库搜索里导线 / 图纸 / 器件这三类没有「单条详情」，跳过去只能筛 —— 把关键词
+   * 带过去，人才知道自己跳到了什么，而不是面对一页全量数据。
+   */
+  search?: string
 }
 
 export const useAppStore = defineStore('app', {

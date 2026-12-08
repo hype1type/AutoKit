@@ -10,7 +10,7 @@
  *  1. 过滤（关键词 + 分类）—— 纯函数在 `ui/harnessIndex.ts`；
  *  2. 跳转（点接插件 → 线束视图选中它）—— 走 `app.requestNav`，不自己切视图。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 
 import { harnessIndex, type IndexDoc, type IndexEntryRow } from '../api/harness'
@@ -72,7 +72,28 @@ function focusSheet(code: string): void {
   query.value = code
 }
 
-onMounted(load)
+/**
+ * 跨库搜索跳过来时带着关键词（导线 / 图纸 / 器件没有单条详情，只能筛）。
+ *
+ * 已经在本页时 `onMounted` 不会再跑，所以另挂一个 watch —— 否则第二次跳转
+ * 什么都不会变，人会以为搜索坏了。
+ */
+function applyNav(): void {
+  const intent = app.consumeNav('index')
+  if (intent?.search) query.value = intent.search
+}
+
+onMounted(async () => {
+  await load()
+  applyNav()
+})
+
+watch(
+  () => app.pendingNav,
+  (intent) => {
+    if (intent?.tool === 'index') applyNav()
+  }
+)
 </script>
 
 <template>

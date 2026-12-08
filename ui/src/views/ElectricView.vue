@@ -12,7 +12,7 @@
  * 最窄线径区间优先。这一页只把候选画出来 —— 前端抄一份就会和「以后批量导入
  * 走的那条路」算出不同结果。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search } from '@element-plus/icons-vue'
 
 import {
@@ -26,6 +26,7 @@ import {
   type PartRow
 } from '../api/electric'
 import { harnessImpact } from '../api/harness'
+import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import {
@@ -59,6 +60,8 @@ const hosts = ref<PartRow[]>([])
 
 /** 基线：进入这一条时的样子，用来判断有没有改动。 */
 const baseline = ref<PartRow>(emptyPart())
+
+const app = useAppStore()
 
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value))
 
@@ -205,7 +208,28 @@ function onFilter(): void {
   void load()
 }
 
-onMounted(load)
+/**
+ * 跨库搜索跳过来：「选中这个件号」。
+ *
+ * 跳过来没选中等于没跳 —— 人点的是 `DJ7021`，落到列表第一条会以为搜错了。
+ */
+async function applyNav(): Promise<void> {
+  const intent = app.consumeNav('electric')
+  if (intent?.code) await select(intent.code)
+}
+
+onMounted(async () => {
+  await load()
+  await applyNav()
+})
+
+// 已经在本页时再跳一次也要动（onMounted 不会再跑）
+watch(
+  () => app.pendingNav,
+  (intent) => {
+    if (intent?.tool === 'electric') void applyNav()
+  }
+)
 </script>
 
 <template>

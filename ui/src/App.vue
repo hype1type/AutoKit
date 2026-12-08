@@ -3,7 +3,7 @@
  * 应用外壳：标题栏 + 侧栏 + 当前工具页 + 状态栏。
  *
  * 这里挂**外壳级快捷键**（旧版 state/keys.rs 的第一层）：
- *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 全库搜索。
+ *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 跨库搜索。
  * 各工具自己的快捷键在各自视图里用 `useHotkeys` 注册。
  */
 import { computed, onMounted, ref } from 'vue'

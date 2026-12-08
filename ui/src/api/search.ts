@@ -1,4 +1,9 @@
-/** 全库搜索接口（对应 carre-tauri 的 commands/search.rs）。 */
+/**
+ * 目录 + 数据页的搜索接口（对应 carre-tauri 的 commands/search.rs）。
+ *
+ * 电器库与线束不在后端搜：它们的索引要读盘（导线分片），每次敲字重建一遍就是
+ * 几百毫秒一次延迟。那两类由对话框取一次快照、本地过滤（`ui/crossSearch.ts`）。
+ */
 
 import { call } from './ipc'
 
