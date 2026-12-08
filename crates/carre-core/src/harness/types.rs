@@ -232,6 +232,12 @@ pub struct Pin {
     pub wire: Option<u32>,
     /// 端子系列（2.8 / 4.8 / 6.3）：**选型器靠它约束**，缺了就没法筛。
     pub terminal: String,
+    /// 供电来源：保险丝 id（`f-0001`），空 = 没指定。**只有「电源」孔用**（§21）。
+    ///
+    /// 存在孔上而不是另建一张「分配表」：一个孔只有一个供电来源，两处写必然对不上。
+    pub fuse: String,
+    /// 接地点 id（`gp-0001`），空 = 没指定。**只有「接地」孔用**（§21）。
+    pub ground: String,
     pub remark: String,
 }
 
@@ -247,6 +253,8 @@ impl Pin {
             "额定电流": self.current_ma,
             "线径": self.wire,
             "端子系列": self.terminal,
+            "保险丝": self.fuse,
+            "接地点": self.ground,
             "备注": self.remark,
         })
     }
@@ -269,6 +277,8 @@ impl Pin {
             current_ma: number_at(value, "额定电流").map(|n| n as u32),
             wire: number_at(value, "线径").map(|n| n as u32),
             terminal: text_at(value, "端子系列"),
+            fuse: text_at(value, "保险丝"),
+            ground: text_at(value, "接地点"),
             remark: text_at(value, "备注"),
         })
     }
@@ -412,6 +422,114 @@ impl Device {
 /// 长度来源。**有长度就必须有来源**：实测 / 计算 / 估算的可信度差一个量级，
 /// 不分来源，用的人没法判断这条长度能不能拿去下料（§3.4.1）。
 pub const LENGTH_SOURCES: [&str; 3] = ["实测", "计算", "估算"];
+
+/// 保险丝（**全局**，`power.json`）。
+///
+/// 为什么是全局而不是属线束：保险丝盒是整车的一个零件，一条保险丝下面挂的孔
+/// 通常跨好几条线束。挂在线束里，同一条 `F02` 会被各束各写一份，额定电流改一次
+/// 要改五处，而且「这条保险丝上到底挂了谁」永远答不出来（§21）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Fuse {
+    /// 内部 id（`f-0001`），**永不改** —— 孔引用的是它。
+    pub id: String,
+    /// 编号（`F01`）：保险丝盒上印的就是这个，可改。
+    pub code: String,
+    /// 额定电流，mA 存（与孔的额定电流同一套单位，§6）。`None` = 没填，**不是 0**。
+    pub rating_ma: Option<u32>,
+    /// 型式：片式 / 方体 / MEGA / 主保险。自由文本，候选由界面给。
+    pub kind: String,
+    /// 上游：`BAT`（常电）/ `IG`（点火）/ `ACC`（附件），或上游保险丝 id。
+    ///
+    /// 不建一棵单独的「电源树」实体：上游就是这个字段，链路是顺着它走出来的
+    /// （`fuse_chain`）。树和边表两处存，必然有一处先过期。
+    pub upstream: String,
+    /// 装在哪个保险丝盒（`IP-1` / `发动机舱 R/B`）。自由文本。
+    pub place: String,
+    pub remark: String,
+}
+
+impl Fuse {
+    pub(super) fn to_json(&self) -> Value {
+        serde_json::json!({
+            "id": self.id,
+            "编号": self.code,
+            "额定电流": self.rating_ma,
+            "型式": self.kind,
+            "上游": self.upstream,
+            "位置": self.place,
+            "备注": self.remark,
+        })
+    }
+
+    pub(super) fn from_json(value: &Value) -> Option<Self> {
+        let id = text_at(value, "id");
+        if id.is_empty() {
+            return None;
+        }
+        Some(Self {
+            id,
+            code: text_at(value, "编号"),
+            rating_ma: number_at(value, "额定电流").map(|n| n as u32),
+            kind: text_at(value, "型式"),
+            upstream: text_at(value, "上游"),
+            place: text_at(value, "位置"),
+            remark: text_at(value, "备注"),
+        })
+    }
+}
+
+/// 接地点（**全局**，`power.json`）。
+///
+/// 和保险丝同理：一个搭铁螺柱被好几条线束共用，接地线凑在一个螺柱上是常态。
+/// 挂在线束里就答不出「这个螺柱上压了几根线」—— 而这正是接地点要算的东西。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GroundPoint {
+    /// 内部 id（`gp-0001`），**永不改** —— 孔引用的是它。
+    pub id: String,
+    /// 编号（`G1`）：图纸与车身标签上的记号，可改。
+    pub code: String,
+    /// 在车上的位置：「左前轮罩内螺柱」。
+    pub place: String,
+    /// 型式：车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部。自由文本。
+    pub kind: String,
+    pub remark: String,
+}
+
+impl GroundPoint {
+    pub(super) fn to_json(&self) -> Value {
+        serde_json::json!({
+            "id": self.id,
+            "编号": self.code,
+            "位置": self.place,
+            "型式": self.kind,
+            "备注": self.remark,
+        })
+    }
+
+    pub(super) fn from_json(value: &Value) -> Option<Self> {
+        let id = text_at(value, "id");
+        if id.is_empty() {
+            return None;
+        }
+        Some(Self {
+            id,
+            code: text_at(value, "编号"),
+            place: text_at(value, "位置"),
+            kind: text_at(value, "型式"),
+            remark: text_at(value, "备注"),
+        })
+    }
+}
+
+/// `power.json` 的整份内容：保险丝 + 接地点。
+///
+/// 两者放一个文件里是因为它们总是一起用：孔位表上一格指保险丝、一格指接地点，
+/// 打开「电源分配 / 接地」页两样都要。分成两个文件只会多一次读写。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PowerSet {
+    pub fuses: Vec<Fuse>,
+    pub grounds: Vec<GroundPoint>,
+}
 
 /// 一根导线（属线束）。
 ///

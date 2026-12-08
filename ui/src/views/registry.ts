@@ -112,6 +112,16 @@ const builtinTools: ToolDef[] = [
   },
 
   {
+    // 电源分配 / 接地：**唯一一页要一次看全部线束的另一半**（保险丝是整车的，
+    // 搭铁螺柱被几条线束共用）。放线束详情里做不成 —— 详情每个分区只围着一束。
+    id: 'power',
+    title: '电源接地',
+    icon: '电',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./PowerView.vue'))
+  },
+
+  {
     id: 'template',
     title: '数据模板',
     icon: '模',

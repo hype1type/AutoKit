@@ -47,6 +47,10 @@ export interface PinRow {
   currentMa: number | null
   wire: number | null
   terminal: string
+  /** 供电来源：保险丝 id（`f-0001`），空 = 没指定。只有「电源」孔用（§21）。 */
+  fuse: string
+  /** 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。 */
+  ground: string
   remark: string
 }
 
@@ -447,3 +451,98 @@ export const harnessGroups = (harnessId: string) =>
  */
 export const saveHarnessGroups = (harnessId: string, groups: WireGroupRow[]) =>
   call<GroupDoc>('harness_save_groups', { harnessId, groups })
+
+// ─────────────────────── 电源分配 / 接地（§21） ───────────────────────
+
+/**
+ * 一条保险丝。**全局**（`harness/power.json`，跨线束）—— 保险丝盒是整车的一个
+ * 零件，一条保险丝下面挂的孔通常跨好几条线束。
+ */
+export interface FuseRow {
+  /** 空的由后端分配（`f-0001`）；孔引用的是它，不是编号。 */
+  id: string
+  /** 盒子上印的编号（`F01`）。 */
+  code: string
+  /** 额定电流 mA（与孔的额定电流同一套单位）。`null` = 没填，**不是 0**。 */
+  ratingMa: number | null
+  /** 片式 / 方体 / MEGA / 主保险。 */
+  kind: string
+  /** `BAT` / `IG` / `ACC`，或上游保险丝 id。 */
+  upstream: string
+  place: string
+  remark: string
+}
+
+/** 一个接地点（全局）。一个搭铁螺柱被几条线束共用是常态。 */
+export interface GroundRow {
+  id: string
+  /** 车身标签上的记号（`G1`）。 */
+  code: string
+  place: string
+  /** 车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部。 */
+  kind: string
+  remark: string
+}
+
+/** 挂在一个保险丝 / 接地点上的孔（跨线束，后端反查出来的）。 */
+export interface PinUseRow {
+  harnessId: string
+  harnessCode: string
+  connectorId: string
+  connectorCode: string
+  pin: string
+  signal: string
+  desc: string
+  /** 电源 / 接地。 */
+  kind: string
+  currentMa: number | null
+  /** 界面上的一行：`HX-0101.C03 的 5 号孔 KL30`。 */
+  title: string
+}
+
+/** 一条保险丝 + 它下面挂着的孔。 */
+export interface FuseUseRow {
+  fuse: FuseRow
+  members: PinUseRow[]
+  /** 下游额定电流之和，mA。 */
+  loadMa: number
+  /** 上游链路：`[F02, F01, 常电 BAT]`。 */
+  chain: string[]
+  /** `常电 BAT` / `上游 F01` / `未填`。 */
+  sourceText: string
+  overload: boolean
+}
+
+/** 一个接地点 + 压在它上面的孔。 */
+export interface GroundUseRow {
+  ground: GroundRow
+  members: PinUseRow[]
+}
+
+/** 电源分配 / 接地页要的全部。`members` 是后端反查的，传回去时不被使用。 */
+export interface PowerDoc {
+  fuses: FuseUseRow[]
+  grounds: GroundUseRow[]
+  /** 类型是「电源」但还没指定保险丝的孔。 */
+  barePower: PinUseRow[]
+  /** 类型是「接地」但还没指定接地点的孔。 */
+  bareGround: PinUseRow[]
+  /** **挡保存**的问题。 */
+  problems: string[]
+  /** **只提示**的问题（还没挂孔、没填额定、负载超过额定）。 */
+  notes: string[]
+  /** 读某条线束失败时的说明（少一条线束，汇总就不全）。 */
+  unreadable: string[]
+}
+
+/** 读保险丝 / 接地点与跨线束汇总。 */
+export const harnessPower = () => call<PowerDoc>('harness_power')
+
+/**
+ * 存保险丝与接地点。
+ *
+ * **删掉的保险丝 / 接地点上还挂着孔时会拒存**，并把「谁在用」列出来 ——
+ * 悄悄清掉别人的引用，装车时才发现线没保险丝。
+ */
+export const saveHarnessPower = (fuses: FuseRow[], grounds: GroundRow[]) =>
+  call<PowerDoc>('harness_save_power', { fuses, grounds })

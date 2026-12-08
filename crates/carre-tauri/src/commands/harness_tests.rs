@@ -750,3 +750,6 @@ mod impact;
 
 #[path = "harness_group_tests.rs"]
 mod group;
+
+#[path = "harness_power_tests.rs"]
+mod power;

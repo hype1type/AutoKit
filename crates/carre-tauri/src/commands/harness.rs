@@ -10,9 +10,13 @@
 //! 不像电器库那样「边打字边查」。列表页读 `index.json`，打开详情才读 meta。
 
 mod harness_group_rows;
+mod harness_power_rows;
 mod harness_rows;
+mod power;
 pub use harness_group_rows::*;
+pub use harness_power_rows::*;
 pub use harness_rows::*;
+pub use power::*;
 
 use tauri::State;
 
@@ -173,13 +177,27 @@ pub fn save_pins(harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
             return Err(bad(format!("{} 号孔没有状态：已用 / 空置 / 预留 三选一", pin.no)));
         }
     }
+    // 保险丝 / 接地点的引用当场校验：悬空引用看着像填好了（图上画着 F07，盒子里
+    // 却没有这条），没填的一眼看得出来，悬空的要装车才发现（§21）。
+    let pins: Vec<harness::Pin> = inner.into_iter().map(PinRow::into_pin).collect();
+    let power = harness::load_power();
+    let mut refs = Vec::new();
+    for pin in &pins {
+        refs.extend(harness::pin_ref_problems(pin, &power.fuses, &power.grounds));
+    }
+    if !refs.is_empty() {
+        return Err(bad(format!(
+            "{}\n先在「电源分配 / 接地」里建好保险丝与接地点，再回来指过来",
+            problems_message(&refs)
+        )));
+    }
     let mut saved = PinSet {
         connector: connector.id.clone(),
         configs: std::collections::BTreeMap::new(),
     };
     saved.configs.insert(
         harness::PinSet::DEFAULT_CONFIG.to_string(),
-        inner.into_iter().map(PinRow::into_pin).collect(),
+        pins,
     );
     // 孔数变了就按新孔数重铺（保留同号孔上填过的东西）
     saved.ensure_pins(harness::PinSet::DEFAULT_CONFIG, connector.cavities);

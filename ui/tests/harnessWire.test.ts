@@ -53,6 +53,8 @@ function pinSet(connectorId: string, states: string[]): PinSetRow {
         currentMa: null,
         wire: null,
         terminal: '',
+        fuse: '',
+        ground: '',
         remark: ''
       }))
     }

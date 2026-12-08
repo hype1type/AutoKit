@@ -4,6 +4,7 @@
 //! carre/data/harness/
 //! ├── index.json          清单（列表页只读它）
 //! ├── devices.json        器件（全局，跨线束）
+//! ├── power.json          保险丝 + 接地点（全局，跨线束，§21）
 //! ├── .trash/             删掉的线束目录（AGENTS §0 第三条：只能进回收站）
 //! └── h-0001/
 //!     ├── meta.json       头 + 接插件 + 节点 + 分支段
@@ -30,6 +31,10 @@ fn index_path() -> PathBuf {
 
 fn devices_path() -> PathBuf {
     harness_root().join("devices.json")
+}
+
+fn power_path() -> PathBuf {
+    harness_root().join("power.json")
 }
 
 /// 读清单。**目录扫不到不报错，返回空**（第一次用就是没有）。
@@ -128,4 +133,42 @@ pub fn save_devices(devices: &mut [Device]) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化器件失败：{e}"))?;
     std::fs::create_dir_all(harness_root()).map_err(|e| format!("线束目录建不出来：{e}"))?;
     crate::catalog::write_atomic(&devices_path(), text.as_bytes())
+}
+
+/// 保险丝 + 接地点（`power.json`）。**读不出来就当空** —— 第一次用就是没有，
+/// 和清单 / 器件同一个处理（读坏了报错会让人连界面都进不去）。
+pub fn load_power() -> PowerSet {
+    let Ok(text) = std::fs::read_to_string(power_path()) else {
+        return PowerSet::default();
+    };
+    let Ok(doc) = serde_json::from_str::<Value>(&text) else {
+        return PowerSet::default();
+    };
+    PowerSet {
+        fuses: list_at(&doc, "保险丝")
+            .iter()
+            .filter_map(Fuse::from_json)
+            .collect(),
+        grounds: list_at(&doc, "接地点")
+            .iter()
+            .filter_map(GroundPoint::from_json)
+            .collect(),
+    }
+}
+
+/// 写 `power.json`。**按编号排序**：界面上从上到下就是盒子上的顺序。
+pub fn save_power(power: &mut PowerSet) -> Result<(), String> {
+    power
+        .fuses
+        .sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    power
+        .grounds
+        .sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    let doc = serde_json::json!({
+        "保险丝": power.fuses.iter().map(Fuse::to_json).collect::<Vec<_>>(),
+        "接地点": power.grounds.iter().map(GroundPoint::to_json).collect::<Vec<_>>(),
+    });
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化电源数据失败：{e}"))?;
+    std::fs::create_dir_all(harness_root()).map_err(|e| format!("线束目录建不出来：{e}"))?;
+    crate::catalog::write_atomic(&power_path(), text.as_bytes())
 }

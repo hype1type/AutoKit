@@ -45,6 +45,7 @@ import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
+import { usePowerOptions } from '../composables/usePowerOptions'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -86,6 +87,8 @@ const tab = ref('pins')
  * （保存单位是整张表，再持副本必然漏）。
  */
 const wires = useWireTable()
+/** 孔位表的两个下拉（保险丝 / 接地点）：全局的，在电源分配页维护。 */
+const power = usePowerOptions()
 
 /**
  * 线组清单（导线表那一列的下拉选项）。
@@ -633,6 +636,8 @@ watch(
                     v-if="connector && connector.id && pins.length"
                     :pins="pins"
                     :cavities="connector.cavities"
+                    :fuses="power.fuses.value"
+                    :grounds="power.grounds.value"
                     :busy="pinBusy"
                     @dirty="pinDirty = true"
                     @save="savePins"

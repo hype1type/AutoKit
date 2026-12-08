@@ -52,6 +52,10 @@ pub struct PinRow {
     /// `mm² × 100`。
     pub wire: Option<u32>,
     pub terminal: String,
+    /// 供电来源：保险丝 id（`f-0001`），空 = 没指定。只有「电源」孔用（§21）。
+    pub fuse: String,
+    /// 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。
+    pub ground: String,
     pub remark: String,
 }
 
@@ -67,6 +71,8 @@ impl PinRow {
             current_ma: pin.current_ma,
             wire: pin.wire,
             terminal: pin.terminal.clone(),
+            fuse: pin.fuse.clone(),
+            ground: pin.ground.clone(),
             remark: pin.remark.clone(),
         }
     }
@@ -82,6 +88,8 @@ impl PinRow {
             current_ma: self.current_ma,
             wire: self.wire,
             terminal: self.terminal,
+            fuse: self.fuse.trim().to_string(),
+            ground: self.ground.trim().to_string(),
             remark: self.remark,
         }
     }

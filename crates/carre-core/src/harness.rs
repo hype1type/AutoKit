@@ -24,6 +24,7 @@
 //! - `sheets`：图页标注与反向索引（回答「这个接插件画在哪张图第几页」）
 //! - `impact`：变更影响（删之前看「谁在用着它」，只查询、不拦截）
 //! - `groups`：线组（双绞 / 屏蔽）的结构校验与成员反查
+//! - `power`：电源分配与接地策略（保险丝 / 接地点是全局的，链路顺着引用走出来）
 //!
 //! 三条分开的理由是「改一边不该碰到另一边」：加字段动 `types`，加校验动 `rules`，
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
@@ -32,6 +33,7 @@ mod bom;
 mod groups;
 mod impact;
 mod mates;
+mod power;
 mod rules;
 mod sheets;
 mod store;
@@ -43,6 +45,7 @@ pub use bom::*;
 pub use groups::*;
 pub use impact::*;
 pub use mates::*;
+pub use power::*;
 pub use rules::*;
 pub use sheets::*;
 pub use store::*;

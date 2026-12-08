@@ -12,13 +12,17 @@
  */
 import { computed } from 'vue'
 
-import type { PinRow } from '../../api/harness'
+import type { FuseRow, GroundRow, PinRow } from '../../api/harness'
 import { mm2Text, parseMm2 } from '../../ui/electricForm'
+import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 
 const props = defineProps<{
   pins: PinRow[]
   /** 孔数：与表长度不一致时说明护套型号换过，要提示重铺。 */
   cavities: number
+  /** 全局的保险丝 / 接地点（孔位表里只选「哪一条」，属性在电源分配页改）。 */
+  fuses?: FuseRow[]
+  grounds?: GroundRow[]
   /** 正在存盘。 */
   busy?: boolean
 }>()
@@ -31,6 +35,16 @@ const emit = defineEmits<{
 const STATES = ['已用', '空置', '预留']
 const KINDS = ['电源', '接地', '信号', '总线', '模拟', '屏蔽']
 const DIRS = ['入', '出', '双向']
+
+/** 电源孔没选保险丝 / 接地孔没选接地点 —— 提示用，不挡保存（还没填完）。 */
+const noSource = computed(
+  () =>
+    props.pins.filter(
+      (pin) =>
+        pin.state === '已用' &&
+        ((pin.kind === '电源' && !pin.fuse.trim()) || (pin.kind === '接地' && !pin.ground.trim()))
+    ).length
+)
 
 const used = computed(() => props.pins.filter((pin) => pin.state === '已用').length)
 const blank = computed(() => props.pins.filter((pin) => pin.state === '空置').length)
@@ -81,6 +95,7 @@ function onState(pin: PinRow, state: string): void {
         孔数 {{ cavities }} 与表行数 {{ pins.length }} 不一致，保存时按孔数重铺
       </span>
       <span class="fill" />
+      <span v-if="noSource" class="warn">{{ noSource }} 个电源 / 接地孔还没选来源</span>
       <span class="tip">空置要配盲堵，预留不用 —— 两者别混</span>
       <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存孔位</el-button>
     </header>
@@ -98,6 +113,8 @@ function onState(pin: PinRow, state: string): void {
             <th class="c-num">额定电流 A</th>
             <th class="c-num">线径 mm²</th>
             <th class="c-term">端子系列</th>
+            <th class="c-src">保险丝</th>
+            <th class="c-src">接地点</th>
             <th class="c-remark">备注</th>
           </tr>
         </thead>
@@ -172,6 +189,48 @@ function onState(pin: PinRow, state: string): void {
                 placeholder="6.3"
                 @update:model-value="emit('dirty')"
               />
+            </td>
+            <td>
+              <el-select
+                v-model="pin.fuse"
+                size="small"
+                clearable
+                filterable
+                placeholder="—"
+                :disabled="pin.kind !== '电源'"
+                @update:model-value="emit('dirty')"
+              >
+                <el-option
+                  v-for="fuse in fuses ?? []"
+                  :key="fuse.id"
+                  :label="`${fuseTitle(fuse)} ${ampOf(fuse.ratingMa)}`"
+                  :value="fuse.id"
+                />
+                <template #empty>
+                  <span class="pick-empty">还没有保险丝：去「电源接地」加一条</span>
+                </template>
+              </el-select>
+            </td>
+            <td>
+              <el-select
+                v-model="pin.ground"
+                size="small"
+                clearable
+                filterable
+                placeholder="—"
+                :disabled="pin.kind !== '接地'"
+                @update:model-value="emit('dirty')"
+              >
+                <el-option
+                  v-for="ground in grounds ?? []"
+                  :key="ground.id"
+                  :label="groundTitle(ground)"
+                  :value="ground.id"
+                />
+                <template #empty>
+                  <span class="pick-empty">还没有接地点：去「电源接地」加一个</span>
+                </template>
+              </el-select>
             </td>
             <td>
               <el-input
@@ -295,8 +354,18 @@ function onState(pin: PinRow, state: string): void {
   width: 92px;
 }
 
+.c-src {
+  width: 104px;
+}
+
 .c-remark {
-  width: 140px;
+  width: 130px;
+}
+
+.pick-empty {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--hint-text);
 }
 
 .mono {

@@ -1,0 +1,223 @@
+/**
+ * 电源分配 / 接地的文案与即时提示（纯函数）。
+ *
+ * 后端管**硬门**（编号重复、上游不存在 / 成环、悬空引用都不让存）；这里只管
+ * 「怎么说」和「边打字边能看出来的错」—— 编号重复要在输入框边上就红，等点保存
+ * 才弹一句「有 2 条问题」等于让人自己去找。
+ *
+ * 判断一条规则都不在这里：负载合计、上游链路、谁挂了谁，全在 core
+ * （`harness/power.rs`）算好 —— 前端再算一遍就是两个真相。
+ */
+
+import type { FuseRow, FuseUseRow, GroundRow, PinUseRow } from '../api/harness'
+
+/** 保险丝型式。**不是白名单**：盒子里还有 MIDI / 螺栓式，允许自己填。 */
+export const FUSE_KINDS = ['片式', '方体', 'MEGA', '主保险']
+
+/** 接地型式。 */
+export const GROUND_KINDS = ['车身搭铁', '发动机搭铁', '蓄电池负极', '模块内部']
+
+/** 上游的三个常量（其余都该是一条保险丝）。 */
+export const SOURCE_CONSTANTS = ['BAT', 'IG', 'ACC']
+
+/** 常量的中文写法：`BAT` 对新人不是「常电」。 */
+const SOURCE_LABELS: Record<string, string> = {
+  BAT: '常电 BAT',
+  IG: '点火 IG',
+  ACC: '附件 ACC'
+}
+
+/** 下一个保险丝编号（`F01`、`F02`…）。按最大值数，不按条数（同 `nextGroupCode`）。 */
+export function nextFuseCode(fuses: FuseRow[]): string {
+  let max = 0
+  for (const fuse of fuses) {
+    const code = (fuse.code ?? '').trim()
+    if (!code.startsWith('F')) continue
+    const number = Number(code.slice(1))
+    if (Number.isInteger(number) && number > max) max = number
+  }
+  return `F${String(max + 1).padStart(2, '0')}`
+}
+
+/** 下一个接地点编号（`G1`、`G2`…）。不补零：车身标签上写的就是 `G1`。 */
+export function nextGroundCode(grounds: GroundRow[]): string {
+  let max = 0
+  for (const ground of grounds) {
+    const code = (ground.code ?? '').trim()
+    if (!code.startsWith('G')) continue
+    const number = Number(code.slice(1))
+    if (Number.isInteger(number) && number > max) max = number
+  }
+  return `G${max + 1}`
+}
+
+/** 新加一条保险丝：编号自动给，上游默认常电（现场九成是常电）。 */
+export function emptyFuse(fuses: FuseRow[]): FuseRow {
+  return {
+    id: '',
+    code: nextFuseCode(fuses),
+    ratingMa: null,
+    kind: '片式',
+    upstream: 'BAT',
+    place: '',
+    remark: ''
+  }
+}
+
+/** 新加一个接地点：编号自动给。 */
+export function emptyGround(grounds: GroundRow[]): GroundRow {
+  return {
+    id: '',
+    code: nextGroundCode(grounds),
+    place: '',
+    kind: '车身搭铁',
+    remark: ''
+  }
+}
+
+/** 界面上怎么称呼：编号优先，没编号退回 id（空着也是能选中的一行）。 */
+export function fuseTitle(fuse: FuseRow): string {
+  const code = (fuse.code ?? '').trim()
+  return code || fuse.id
+}
+
+export function groundTitle(ground: GroundRow): string {
+  const code = (ground.code ?? '').trim()
+  return code || ground.id
+}
+
+/** 电流显示：`15 A` / `0.5 A`；`null` 说「未填」而不是「0 A」。 */
+export function ampText(ma: number | null | undefined): string {
+  if (ma === null || ma === undefined) return '未填'
+  if (ma % 1000 === 0) return `${ma / 1000} A`
+  return `${(ma / 1000).toFixed(1)} A`
+}
+
+/** 输入框里的 A 转回 mA。空串给 `null`（**不给 0**：0 A 和没填是两件事）。 */
+export function parseAmp(text: string): number | null {
+  const raw = String(text ?? '').trim()
+  if (!raw) return null
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0) return null
+  return Math.round(value * 1000)
+}
+
+/**
+ * 上游的显示写法（与后端 `source_text` 同一套规则）。
+ *
+ * 前端也算一遍是因为**边打字边要变**：选了别的上游，这一行得立刻跟着改，
+ * 等存盘再刷新就太迟了。
+ */
+export function sourceText(upstream: string, fuses: FuseRow[]): string {
+  const raw = (upstream ?? '').trim()
+  if (!raw) return '未填'
+  const constant = SOURCE_LABELS[raw.toUpperCase()]
+  if (constant) return constant
+  const hit = findFuse(fuses, raw)
+  return hit ? `上游 ${fuseTitle(hit)}` : raw
+}
+
+/** 找保险丝：先认 id，再认编号（大小写不敏感）。与后端 `find_fuse` 一致。 */
+export function findFuse(fuses: FuseRow[], key: string): FuseRow | null {
+  const raw = (key ?? '').trim()
+  if (!raw) return null
+  const byId = fuses.find((fuse) => fuse.id === raw)
+  if (byId) return byId
+  const lower = raw.toLowerCase()
+  return (
+    fuses.find((fuse) => (fuse.code ?? '').trim().toLowerCase() === lower) ?? null
+  )
+}
+
+/** 找接地点：先认 id，再认编号。 */
+export function findGround(grounds: GroundRow[], key: string): GroundRow | null {
+  const raw = (key ?? '').trim()
+  if (!raw) return null
+  const byId = grounds.find((ground) => ground.id === raw)
+  if (byId) return byId
+  const lower = raw.toLowerCase()
+  return (
+    grounds.find((ground) => (ground.code ?? '').trim().toLowerCase() === lower) ?? null
+  )
+}
+
+/** 上游链路的写法：`F02 → F01 → 常电 BAT`。 */
+export function chainText(chain: string[]): string {
+  return (chain ?? []).filter((item) => item.trim()).join(' → ') || '—'
+}
+
+/**
+ * 编号重复的（忽略大小写：盒子上 `f01` 和 `F01` 分不清）。
+ * 同名多个时**每个都算**，让它们一起红 —— 只标后一个，人会以为前一个是对的。
+ */
+export function duplicateCodes(codes: string[]): string[] {
+  const seen = new Map<string, number>()
+  for (const code of codes) {
+    const key = (code ?? '').trim().toLowerCase()
+    if (!key) continue
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+  }
+  return codes
+    .filter((code) => {
+      const key = (code ?? '').trim().toLowerCase()
+      return key !== '' && (seen.get(key) ?? 0) > 1
+    })
+    .map((code) => code.trim().toLowerCase())
+}
+
+/** 这条保险丝的负载写法：`12 A / 10 A`（已用 / 额定）。 */
+export function loadText(use: FuseUseRow): string {
+  return `${ampText(use.loadMa)} / ${ampText(use.fuse.ratingMa)}`
+}
+
+/**
+ * 负载超出额定 → 要红。没填额定值不算超（算不出来，不是 0 A）。
+ *
+ * 自己算而不是用后端的 `overload`：在页面上把额定值改小，这一行得**立刻**变红，
+ * 等存盘再刷新就太迟了（规则与 `FuseUse::overload` 一致）。
+ */
+export function overloadTone(use: FuseUseRow): 'ok' | 'warn' {
+  const rating = use.fuse.ratingMa
+  if (rating === null || rating === undefined || rating <= 0) return 'ok'
+  return use.loadMa > rating ? 'warn' : 'ok'
+}
+
+/**
+ * 成员怎么显示。**只列前几个**：一个接地点上可能压十几根线，列全了撑爆一行，
+ * 而人看这一行要的是「挂上了没有」。
+ */
+export function memberText(members: PinUseRow[], limit = 3): string {
+  const list = members ?? []
+  if (!list.length) return '还没挂孔'
+  const head = list.slice(0, limit).map((item) => item.title).join('、')
+  const more = list.length > limit ? `…（共 ${list.length} 个）` : ''
+  return `${head}${more}`
+}
+
+/**
+ * 这个接地点被几条线束用着。
+ *
+ * 接地点是全局的，一个螺柱上压着三条线束的接地线是常态 —— 「跨了几束」正是
+ * 接地策略要看的数：跨束越多，拆装时的相互牵连越大。
+ */
+export function harnessCount(members: PinUseRow[]): number {
+  return new Set((members ?? []).map((item) => item.harnessId)).size
+}
+
+/** 接地点的横截面汇总写法：`3 根线（2 条线束）`。 */
+export function groundSummary(members: PinUseRow[]): string {
+  const count = (members ?? []).length
+  if (!count) return '还没接孔'
+  return `${count} 根线（${harnessCount(members)} 条线束）`
+}
+
+/**
+ * 上游下拉的候选：三个常量 + 别的保险丝。
+ *
+ * **排除自己**：一条保险丝的上游不可能是它自己（`power_problems` 会挡成环，
+ * 但下拉里根本不该出现这个选项）。
+ */
+export function sourceOptions(fuses: FuseRow[], selfId: string): FuseRow[] {
+  const id = (selfId ?? '').trim()
+  return fuses.filter((fuse) => fuse.id !== id)
+}
