@@ -1,0 +1,560 @@
+use super::*;
+
+/// 命令层读写的是**同一份真实布局**（`index.json` 是全量的：谁最后一个写谁赢），
+/// 所以这些用例必须串行 —— 并行时两条用例各自读到旧清单、各自写回，会互相抹掉。
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 每个用例第一行：定数据根（临时目录）+ 拿到串行锁。
+///
+/// 返回值要绑住（`let _guard = root();`），提前 drop 就等于放锁。
+fn root() -> std::sync::MutexGuard<'static, ()> {
+    crate::test_support::home();
+    let guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    guard
+}
+
+fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
+    ConnectorRow {
+        id: String::new(),
+        code: String::new(),
+        device_id: String::new(),
+        role: "插座".to_string(),
+        model: model.to_string(),
+        cavities,
+        mate: String::new(),
+        pin_map: String::new(),
+        remark: String::new(),
+    }
+}
+
+fn new_harness(code: &str) -> HarnessDoc {
+    let row = create(code, "测试线束").expect("建线束");
+    load(&row.id).expect("读回来")
+}
+
+#[test]
+fn create_then_list_and_load() {
+    let _guard = root();
+    let doc = new_harness("T-LIST-001");
+    assert_eq!(doc.code, "T-LIST-001");
+    assert_eq!(doc.connectors.len(), 0);
+    assert_eq!(doc.progress.missing_pins, 0);
+
+    let rows = list();
+    assert!(
+        rows.iter().any(|row| row.code == "T-LIST-001"),
+        "清单里应该有刚建的那条"
+    );
+}
+
+#[test]
+fn create_rejects_duplicate_code() {
+    let _guard = root();
+    let _ = new_harness("T-DUP-001");
+    let err = create("T-DUP-001", "又一条").unwrap_err();
+    assert!(err.contains("已经有一条线束"), "{err}");
+}
+
+/// 新行（id 空）要边走边分配：连着加两个，第二个必须是 c-0002 / .C02。
+#[test]
+fn save_assigns_ids_and_codes_in_order() {
+    let _guard = root();
+    let mut doc = new_harness("T-ID-001");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 4));
+    save(doc).expect("保存");
+
+    let loaded = load(list().iter().find(|row| row.code == "T-ID-001").unwrap().id.as_str())
+        .expect("读回来");
+    assert_eq!(loaded.connectors.len(), 2);
+    assert_eq!(loaded.connectors[0].id, "c-0001");
+    assert_eq!(loaded.connectors[1].id, "c-0002");
+    assert_eq!(loaded.connectors[0].code, "T-ID-001.C01");
+    assert_eq!(loaded.connectors[1].code, "T-ID-001.C02");
+    assert_eq!(loaded.progress.connectors, 2);
+}
+
+#[test]
+fn save_rejects_connector_without_model_or_cavities() {
+    let _guard = root();
+    let mut doc = new_harness("T-BAD-001");
+    doc.connectors.push(connector_row("", 2));
+    let err = save(doc).unwrap_err();
+    assert!(err.contains("没有型号"), "{err}");
+
+    let mut doc = new_harness("T-BAD-002");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 0));
+    let err = save(doc).unwrap_err();
+    assert!(err.contains("孔数是 0"), "{err}");
+}
+
+/// 打开一个还没填过的接插件：孔号按孔数铺好、状态全是空置，人只填功能。
+#[test]
+fn pins_are_seeded_from_cavity_count() {
+    let _guard = root();
+    let mut doc = new_harness("T-PIN-001");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 3));
+    let saved = save(doc).expect("保存");
+    let doc = load(&saved.id).expect("读回来");
+    let connector = &doc.connectors[0];
+
+    let set = pins(&doc.id, &connector.id).expect("读孔位");
+    let table = set.configs.get("标准").expect("默认配置");
+    assert_eq!(table.len(), 3);
+    let numbers: Vec<&str> = table.iter().map(|pin| pin.no.as_str()).collect();
+    assert_eq!(numbers, vec!["1", "2", "3"]);
+    assert!(table.iter().all(|pin| pin.state == "空置"));
+}
+
+#[test]
+fn save_pins_roundtrip_and_keep_filled_values() {
+    let _guard = root();
+    let mut doc = new_harness("T-PIN-002");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    let saved = save(doc).expect("保存");
+    let doc = load(&saved.id).expect("读回来");
+    let connector = &doc.connectors[0];
+
+    let mut set = pins(&doc.id, &connector.id).expect("读孔位");
+    let table = set.configs.get_mut("标准").unwrap();
+    table[0].state = "已用".to_string();
+    table[0].signal = "KL30".to_string();
+    table[0].wire = Some(150);
+    table[1].state = "预留".to_string();
+    save_pins(&doc.id, set).expect("存孔位");
+
+    let reloaded = pins(&doc.id, &connector.id).expect("再读");
+    let table = reloaded.configs.get("标准").unwrap();
+    assert_eq!(table[0].signal, "KL30");
+    assert_eq!(table[0].wire, Some(150));
+    assert_eq!(table[1].state, "预留");
+}
+
+/// 已用的孔没填信号名，完成度必须算出来（这是「数据能不能交出去」的标志）。
+#[test]
+fn progress_flags_used_pins_without_signal() {
+    let _guard = root();
+    let mut doc = new_harness("T-PROG-001");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    let saved = save(doc).expect("保存");
+    let doc = load(&saved.id).expect("读回来");
+    let connector = &doc.connectors[0];
+
+    let mut set = pins(&doc.id, &connector.id).expect("读孔位");
+    let table = set.configs.get_mut("标准").unwrap();
+    table[0].state = "已用".to_string();
+    save_pins(&doc.id, set).expect("存孔位");
+
+    let doc = load(&saved.id).expect("读回来");
+    assert_eq!(doc.progress.pins_without_signal, 1);
+    assert_eq!(doc.progress.blank_pins, 1);
+}
+
+#[test]
+fn save_pins_rejects_unknown_state() {
+    let _guard = root();
+    let mut doc = new_harness("T-PIN-003");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 1));
+    let saved = save(doc).expect("保存");
+    let doc = load(&saved.id).expect("读回来");
+    let connector = &doc.connectors[0];
+
+    let mut set = pins(&doc.id, &connector.id).expect("读孔位");
+    set.configs.get_mut("标准").unwrap()[0].state = "  ".to_string();
+    let err = save_pins(&doc.id, set).unwrap_err();
+    assert!(err.contains("没有状态"), "{err}");
+}
+
+#[test]
+fn device_roundtrip_and_remove() {
+    let _guard = root();
+    let row = DeviceRow {
+        id: String::new(),
+        tag: "A1".to_string(),
+        name: "左前门开关".to_string(),
+        category: "开关".to_string(),
+        system_tag: "电源".to_string(),
+        location: "左前门内饰板".to_string(),
+        coord: String::new(),
+        remark: String::new(),
+    };
+    let saved = save_device(row).expect("存器件");
+    assert_eq!(saved.id, "d-0001");
+    assert!(devices().iter().any(|item| item.tag == "A1"));
+
+    assert!(remove_device(&saved.id).expect("删器件"));
+    assert!(!devices().iter().any(|item| item.tag == "A1"));
+}
+
+/// 删线束是「挪进 .trash」，不是真删 —— AGENTS §0 第三条。
+#[test]
+fn delete_moves_directory_into_trash() {
+    let _guard = root();
+    let doc = new_harness("T-DEL-001");
+    delete(&doc.id).expect("删线束");
+    assert!(!list().iter().any(|row| row.id == doc.id));
+    assert!(
+        !carre_core::harness::harness_root().join(&doc.id).exists(),
+        "线束目录应该已经挪走"
+    );
+    let trash = carre_core::harness::harness_root().join(".trash");
+    let kept = std::fs::read_dir(&trash)
+        .map(|items| items.count())
+        .unwrap_or(0);
+    assert!(kept > 0, "回收目录里应该有一份");
+}
+
+// ───────────────────────────── 导线 ─────────────────────────────
+
+/// 建一条有两根接插件的线束，每个孔都是「已用」——导线才有地方落。
+fn wired_harness(code: &str) -> (String, String, String) {
+    let mut doc = new_harness(code);
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    let saved = save(doc).expect("保存");
+    let doc = load(&saved.id).expect("读回来");
+    for connector in &doc.connectors {
+        let mut set = pins(&doc.id, &connector.id).expect("读孔位");
+        let table = set.configs.get_mut("标准").unwrap();
+        for (index, pin) in table.iter_mut().enumerate() {
+            pin.state = "已用".to_string();
+            pin.signal = if index == 0 { "KL30" } else { "GND" }.to_string();
+        }
+        save_pins(&doc.id, set).expect("存孔位");
+    }
+    (
+        doc.id.clone(),
+        doc.connectors[0].id.clone(),
+        doc.connectors[1].id.clone(),
+    )
+}
+
+fn wire_row(from: (&str, &str), to: (&str, &str)) -> WireRow {
+    WireRow {
+        id: String::new(),
+        no: String::new(),
+        from_connector: from.0.to_string(),
+        from_pin: from.1.to_string(),
+        to_connector: to.0.to_string(),
+        to_pin: to.1.to_string(),
+        wire: Some(150),
+        color: "黑".to_string(),
+        color2: String::new(),
+        length_mm: None,
+        length_src: String::new(),
+        group: String::new(),
+        segments: Vec::new(),
+        remark: String::new(),
+    }
+}
+
+/// 新行（id / 线号都空）边走边分配：一次加两根，第二根不能也叫 W0001。
+#[test]
+fn wires_assign_number_and_id_in_order() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-WIRE-001");
+    let doc = save_wires(
+        &id,
+        vec![
+            wire_row((&first, "1"), (&second, "2")),
+            wire_row((&first, "2"), (&second, "1")),
+        ],
+    )
+    .expect("存导线");
+
+    assert_eq!(doc.wires.len(), 2);
+    assert_eq!(doc.wires[0].no, "W0001");
+    assert_eq!(doc.wires[1].no, "W0002");
+    assert_eq!(doc.wires[0].id, "w-0001");
+    assert_eq!(doc.wires[1].id, "w-0002");
+    assert_eq!(doc.stats.total, 2);
+    assert_eq!(doc.stats.no_wire, 0);
+    assert_eq!(doc.stats.dangling, 0);
+}
+
+/// 端点落在空置孔上必须拒 —— 图纸上会连到不存在的孔。
+#[test]
+fn save_wires_rejects_endpoint_not_on_used_pin() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-WIRE-002");
+    let err = save_wires(&id, vec![wire_row((&first, "9"), (&second, "1"))]).unwrap_err();
+    assert!(err.contains("不在已用孔上"), "{err}");
+
+    // 没选终点也算错
+    let err = save_wires(&id, vec![wire_row((&first, "1"), ("", ""))]).unwrap_err();
+    assert!(err.contains("终点没选"), "{err}");
+}
+
+#[test]
+fn save_wires_rejects_duplicate_number_and_missing_source() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-WIRE-003");
+
+    let mut one = wire_row((&first, "1"), (&second, "1"));
+    one.no = "W0007".to_string();
+    let mut two = wire_row((&first, "2"), (&second, "2"));
+    two.no = "W0007".to_string();
+    let err = save_wires(&id, vec![one.clone(), two]).unwrap_err();
+    assert!(err.contains("W0007 有 2 根"), "{err}");
+
+    // 填了长度却没写来源：看着像可信数据，实际是拍的
+    one.id = "w-0001".to_string();
+    one.length_mm = Some(1200);
+    let err = save_wires(&id, vec![one]).unwrap_err();
+    assert!(err.contains("没写来源"), "{err}");
+}
+
+/// 恢复历史：第二次保存只留一根，恢复快照要回到两根（且恢复本身也留快照）。
+#[test]
+fn restore_wires_goes_back_to_snapshot() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-WIRE-004");
+    let both = save_wires(
+        &id,
+        vec![
+            wire_row((&first, "1"), (&second, "1")),
+            wire_row((&first, "2"), (&second, "2")),
+        ],
+    )
+    .expect("存两根");
+    assert_eq!(both.wires.len(), 2);
+
+    let one = save_wires(&id, vec![both.wires[0].clone()]).expect("存一根");
+    assert_eq!(one.wires.len(), 1);
+    assert_eq!(one.history.len(), 1, "第二次保存前留了一份快照");
+    assert_eq!(one.history[0].rows, 2);
+
+    let back = restore_wires(&id, &one.history[0].stamp).expect("恢复");
+    assert_eq!(back.wires.len(), 2);
+    assert_eq!(back.wires[0].no, "W0001");
+    // 恢复前的那一版（1 根）也进了历史，恢复错了还能再回去
+    assert!(back.history.len() >= 2);
+
+    // 时间戳不存在要报错，不能悄悄清空
+    assert!(restore_wires(&id, "20000101-000000-000").is_err());
+}
+
+// ───────────────────────────── 物料 BOM ─────────────────────────────
+
+/// 一套够用的电器库：防水护套 + 覆盖 1.5 mm² 的端子 / 防水栓 + 盲堵。
+///
+/// BOM 要用的 `Electric` 是**传进去**的（不走 AppState），所以这里直接造一份，
+/// 不碰 `carre/data/electric.json` —— 用例不该改用户的库。
+fn test_library() -> Electric {
+    use carre_core::electric::{ElectricPart, PartKind};
+
+    let mut electric = Electric::empty();
+
+    let mut sheath = ElectricPart::new("DJ7021-6.3-21", PartKind::Sheath);
+    sheath.series = "6.3".to_string();
+    sheath.cavities = Some(2);
+    sheath.sealing = "IP67".to_string();
+    electric.upsert(sheath);
+
+    let mut terminal = ElectricPart::new("DJ621-6.3B", PartKind::Terminal);
+    terminal.series = "6.3".to_string();
+    terminal.wire_lo = Some(100);
+    terminal.wire_hi = Some(150);
+    electric.upsert(terminal);
+
+    let mut seal = ElectricPart::new("SEAL-L", PartKind::Seal);
+    seal.series = "6.3".to_string();
+    seal.wire_lo = Some(100);
+    seal.wire_hi = Some(150);
+    electric.upsert(seal);
+
+    let mut plug = ElectricPart::new("PLUG-6.3", PartKind::Plug);
+    plug.series = "6.3".to_string();
+    electric.upsert(plug);
+
+    electric
+}
+
+fn count_kind(rows: &[MaterialRow], kind: &str) -> u32 {
+    rows.iter()
+        .filter(|item| item.kind == kind)
+        .map(|item| item.qty)
+        .sum()
+}
+
+/// 两个 2 孔接插件、每孔都「已用」→ 2 护套 + 4 端子 + 4 防水栓，盲堵 0。
+#[test]
+fn bom_expands_from_pins() {
+    let _guard = root();
+    let (id, _, _) = wired_harness("T-BOM-001");
+    let doc = bom(&id, &test_library()).expect("算 BOM");
+
+    assert_eq!(count_kind(&doc.materials, "护套"), 2);
+    assert_eq!(count_kind(&doc.materials, "端子"), 4);
+    assert_eq!(count_kind(&doc.materials, "防水栓"), 4);
+    assert_eq!(count_kind(&doc.materials, "盲堵"), 0);
+    assert!(doc.gaps.is_empty(), "{:?}", doc.gaps);
+}
+
+/// 加了导线之后 BOM 里要出现导线行，长度合计跟着走。
+#[test]
+fn bom_counts_wires_by_gauge() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-BOM-002");
+    let mut row = wire_row((&first, "1"), (&second, "2"));
+    row.length_mm = Some(1500);
+    row.length_src = "实测".to_string();
+    save_wires(&id, vec![row]).expect("存导线");
+
+    let doc = bom(&id, &test_library()).expect("算 BOM");
+    let wires: Vec<&MaterialRow> = doc.materials.iter().filter(|item| item.kind == "导线").collect();
+    assert_eq!(wires.len(), 1);
+    assert_eq!(wires[0].qty, 1);
+    assert_eq!(wires[0].length_mm, 1500);
+    assert_eq!(doc.wire_count, 1);
+    assert_eq!(doc.wire_length_mm, 1500);
+}
+
+/// 没建孔位表时只算得出护套，而且必须明说 —— 少了四种端子的清单不能当全的用。
+#[test]
+fn bom_reports_missing_pin_tables() {
+    let _guard = root();
+    let mut doc = new_harness("T-BOM-003");
+    doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
+    let saved = save(doc).expect("保存");
+
+    let out = bom(&saved.id, &test_library()).expect("算 BOM");
+    assert_eq!(out.materials.len(), 1, "{:?}", out.materials);
+    assert!(
+        out.gaps.iter().any(|gap| gap.contains("还没建孔位表")),
+        "{:?}",
+        out.gaps
+    );
+}
+
+/// 型号不在电器库里：物料全算不出来，但要说清是哪一条、哪个件号。
+#[test]
+fn bom_reports_unknown_model() {
+    let _guard = root();
+    let mut doc = new_harness("T-BOM-004");
+    doc.connectors.push(connector_row("DJ0000-9.9-99", 2));
+    let saved = save(doc).expect("保存");
+
+    let out = bom(&saved.id, &test_library()).expect("算 BOM");
+    assert!(out.materials.is_empty());
+    assert!(
+        out.gaps.iter().any(|gap| gap.contains("电器库里没有")),
+        "{:?}",
+        out.gaps
+    );
+}
+
+/// 导出的 CSV 要能直接进 Excel / WPS：带 BOM、表头固定、含件号。
+#[test]
+fn bom_csv_is_exportable() {
+    let _guard = root();
+    let (id, _, _) = wired_harness("T-BOM-005");
+    let csv = bom_csv(&id, &test_library()).expect("导出");
+
+    assert!(csv.starts_with('\u{feff}'), "缺 UTF-8 BOM，Excel 会乱码");
+    assert!(csv.contains("类别,件号,名称,数量,单位,长度合计(mm)"));
+    assert!(csv.contains("DJ7021-6.3-21"));
+}
+
+// ───────────────────────────── 走向树 ─────────────────────────────
+
+fn node_row(kind: &str, connector: &str) -> NodeRow {
+    NodeRow {
+        id: String::new(),
+        kind: kind.to_string(),
+        connector: connector.to_string(),
+        name: String::new(),
+        coord: String::new(),
+    }
+}
+
+fn segment_row(from: &str, to: &str) -> SegmentRow {
+    SegmentRow {
+        id: String::new(),
+        from: from.to_string(),
+        to: to.to_string(),
+        length_mm: None,
+        length_src: String::new(),
+        wrap: String::new(),
+    }
+}
+
+/// 新节点 / 新分支段边走边分配：`n-0001` 与 `s-0001`，写进 meta 能原样读回来。
+#[test]
+fn tree_assigns_ids_and_round_trips() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-TREE-001");
+    let saved = save_tree(
+        &id,
+        vec![
+            node_row("接插件", &first),
+            node_row("分支点", ""),
+            node_row("接插件", &second),
+        ],
+        vec![segment_row("n-0001", "n-0002"), segment_row("n-0002", "n-0003")],
+    )
+    .expect("存走向");
+
+    assert_eq!(saved.nodes.len(), 3);
+    assert_eq!(saved.nodes[0].id, "n-0001");
+    assert_eq!(saved.segments[0].id, "s-0001");
+    assert!(saved.problems.is_empty(), "{:?}", saved.problems);
+
+    let loaded = tree(&id).expect("读回来");
+    assert_eq!(loaded.nodes.len(), 3);
+    assert_eq!(loaded.segments.len(), 2);
+    assert_eq!(loaded.nodes[1].kind, "分支点");
+}
+
+/// 环必须挡在保存前：布局递归遇到环会直接崩。
+#[test]
+fn save_tree_rejects_cycle_and_two_parents() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-TREE-002");
+    let nodes = vec![node_row("接插件", &first), node_row("分支点", ""), node_row("接插件", &second)];
+
+    let err = save_tree(
+        &id,
+        nodes.clone(),
+        vec![segment_row("n-0001", "n-0002"), segment_row("n-0002", "n-0001")],
+    )
+    .unwrap_err();
+    assert!(err.contains("有环"), "{err}");
+
+    let err = save_tree(
+        &id,
+        nodes,
+        vec![
+            segment_row("n-0001", "n-0002"),
+            segment_row("n-0001", "n-0003"),
+            segment_row("n-0002", "n-0003"),
+        ],
+    )
+    .unwrap_err();
+    assert!(err.contains("2 个上级") || err.contains("有环"), "{err}");
+}
+
+/// 接插件类节点指向已删的接插件：不许落盘（图上会画一个空盒子）。
+#[test]
+fn save_tree_rejects_connector_node_pointing_nowhere() {
+    let _guard = root();
+    let (id, first, _) = wired_harness("T-TREE-003");
+    let err = save_tree(
+        &id,
+        vec![node_row("接插件", &first), node_row("接插件", "c-9999")],
+        vec![segment_row("n-0001", "n-0002")],
+    )
+    .unwrap_err();
+    assert!(err.contains("不在线束里"), "{err}");
+}
+
+/// 还没录走向时空态：不报错，也不许写一份空的把原来的抹了。
+#[test]
+fn empty_tree_reads_back_clean() {
+    let _guard = root();
+    let (id, _, _) = wired_harness("T-TREE-004");
+    let doc = tree(&id).expect("读空走向");
+    assert!(doc.nodes.is_empty());
+    assert!(doc.segments.is_empty());
+    assert!(doc.problems.is_empty());
+}

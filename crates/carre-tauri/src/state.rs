@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use carre_core::catalog::Catalog;
+use carre_core::electric::Electric;
 use carre_core::report::Record;
 use carre_core::specs::SpecBook;
 use carre_core::storage::{AppConfig, ConfigManager, HistoryManager, MarkManager, UiState};
@@ -78,6 +79,11 @@ pub struct AppState {
     catalog: RwLock<Arc<Catalog>>,
     /// 规格快照（同上）。
     specs: RwLock<Arc<SpecBook>>,
+    /// 电器库快照（同上）。
+    ///
+    /// 这里持有一份快照而不是每次调 `Electric::load_default()`：选型器是**边打字边查**
+    /// （搜件号、列候选），每次读盘+解析几百条 JSON 在输入框里就是肉眼可见的顿。
+    electric: RwLock<Arc<Electric>>,
     /// PDF 取图窗口要用的「编号 + 槽位」。
     ///
     /// 为什么不走 URL 参数：`WebviewUrl::App` 收的是 **PathBuf**，`?window=pdf` 这种
@@ -103,6 +109,7 @@ impl AppState {
             undo: Mutex::new(Vec::new()),
             catalog: RwLock::new(Arc::new(Catalog::load_default())),
             specs: RwLock::new(Arc::new(SpecBook::load_default())),
+            electric: RwLock::new(Arc::new(Electric::load_default())),
             pdf_context: Mutex::new((String::new(), carre_core::specs::IMAGE_SLOTS[0].to_string())),
             image_context: Mutex::new(ImageCtx::default()),
         }
@@ -249,6 +256,13 @@ impl AppState {
         self.specs.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    pub fn electric(&self) -> Arc<Electric> {
+        self.electric
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// 重读目录与规格（任何写盘动作之后都要调）。
     pub fn reload(&self) {
         self.reload_catalog();
@@ -263,6 +277,11 @@ impl AppState {
     pub fn reload_specs(&self) {
         let mut slot = self.specs.write().unwrap_or_else(|e| e.into_inner());
         *slot = Arc::new(SpecBook::load_default());
+    }
+
+    pub fn reload_electric(&self) {
+        let mut slot = self.electric.write().unwrap_or_else(|e| e.into_inner());
+        *slot = Arc::new(Electric::load_default());
     }
 
     /// 只改 ui 段并落盘（`ConfigManager::save_ui` 会把其它键原样保留）。

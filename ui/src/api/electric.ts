@@ -1,0 +1,53 @@
+/**
+ * 电器库接口（对应 carre-tauri 的 commands/electric.rs）。
+ *
+ * **适配判据不在这里**：系列匹配、覆盖优先、最窄线径区间优先，全在
+ * `carre_core::electric` 里跑。前端只把后端算出来的候选画出来 —— 这段逻辑一旦
+ * 在前端抄一份，就会和「以后批量导入走的那条路」算出不同结果。
+ */
+
+import { call } from './ipc'
+
+/** 类别。与 core 的 `PartKind::as_str()` 一一对应。 */
+export type PartKind = '护套' | '端子' | '防水栓' | '盲堵' | '其它'
+
+/** 一条电器件。线径是 `mm² × 100` 的整数（75 = 0.75 mm²）。 */
+export interface PartRow {
+  code: string
+  name: string
+  kind: PartKind | string
+  series: string
+  /** 孔数：护套必填，孔位定义的行数按它生成。 */
+  cavities: number | null
+  gender: string
+  wireLo: number | null
+  wireHi: number | null
+  sealing: string
+  /** 显式适配覆盖：点名这个宿主件号就一定算，跨系列也认。 */
+  fits: string[]
+  remark: string
+}
+
+/** 列表 / 搜索。`kind` 空串或省略 = 不限类别。 */
+export const listElectric = (keyword?: string, kind?: string) =>
+  call<PartRow[]>('electric_list', { keyword: keyword ?? null, kind: kind ?? null })
+
+/** 库里出现过的系列（下拉候选）。 */
+export const electricSeries = () => call<string[]>('electric_series')
+
+/** 给一个护套列能配的某一类件（候选，给人挑）。 */
+export const electricMates = (code: string, kind: string) =>
+  call<PartRow[]>('electric_mates', { code, kind })
+
+/** 给一个孔（护套 + 线径）直接判用哪个型号；判不出来返回 null。 */
+export const electricPick = (code: string, kind: string, wire?: number | null) =>
+  call<PartRow | null>('electric_pick', { code, kind, wire: wire ?? null })
+
+/** 反向：这个件能装进哪些护套。 */
+export const electricHosts = (code: string) => call<PartRow[]>('electric_hosts', { code })
+
+/** 新增或覆盖一条（键是件号）。 */
+export const saveElectric = (part: PartRow) => call<PartRow>('electric_save', { part })
+
+/** 删一条。返回「原来有没有」。 */
+export const removeElectric = (code: string) => call<boolean>('electric_remove', { code })

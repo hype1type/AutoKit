@@ -1,0 +1,260 @@
+/**
+ * 线束接口（对应 carre-tauri 的 commands/harness.rs）。
+ *
+ * **业务规则不在这里**：孔号生成、id 与编号分配、三态语义、成环校验全在
+ * `carre_core::harness`。前端只负责把「人改了什么」原样传回去 ——
+ * 在前端抄一份孔号规则，就会和「以后批量导入走的那条路」算出不同结果。
+ */
+
+import { call } from './ipc'
+
+/** 清单里的一行（读 `harness/index.json`，不碰 meta）。 */
+export interface HarnessRow {
+  id: string
+  code: string
+  name: string
+  connectorCount: number
+  remark: string
+}
+
+/** 接插件。`id` 为空表示新加的行（后端会分配 id 与编号）。 */
+export interface ConnectorRow {
+  id: string
+  code: string
+  deviceId: string
+  role: string
+  /** 电器库里的件号 —— 不是自由文本，型号必须能追到库里那条。 */
+  model: string
+  cavities: number
+  mate: string
+  pinMap: string
+  remark: string
+}
+
+/** 孔位三态。**「空置」和「预留」不能合并**：只有空置要装盲堵。 */
+export type PinState = '已用' | '空置' | '预留'
+
+/** 一个孔。线径是 `mm² × 100` 的整数（150 = 1.5 mm²）。 */
+export interface PinRow {
+  no: string
+  state: string
+  signal: string
+  desc: string
+  kind: string
+  dir: string
+  currentMa: number | null
+  wire: number | null
+  terminal: string
+  remark: string
+}
+
+/** 一个接插件的孔位表：配置名 → 孔位（v1 只有「标准」）。 */
+export interface PinSetRow {
+  connector: string
+  configs: Record<string, PinRow[]>
+}
+
+/** 完成度：只统计「缺什么」，不判对错。 */
+export interface ProgressRow {
+  connectors: number
+  missingPins: number
+  pinsWithoutSignal: number
+  blankPins: number
+  reservedPins: number
+}
+
+/** 打开一条线束时的全部内容。 */
+export interface HarnessDoc {
+  id: string
+  code: string
+  name: string
+  remark: string
+  drawings: string[]
+  connectors: ConnectorRow[]
+  pins: PinSetRow[]
+  progress: ProgressRow
+}
+
+/**
+ * 一根导线。`id` / `no` 为空表示新行（后端会一起分配 `w-0001` 与 `W0001`）。
+ *
+ * 端点是**两段引用**：接插件 id + 孔号。用 id 不用编号 —— 编号会改。
+ * 长度是 mm 整数，线径是 `mm² × 100`；**填了长度就必须写来源**，否则图纸上
+ * 那条长度看着可信、其实是拍的（`docs/harness-model.md` §3.4.1）。
+ */
+export interface WireRow {
+  id: string
+  no: string
+  fromConnector: string
+  fromPin: string
+  toConnector: string
+  toPin: string
+  wire: number | null
+  color: string
+  color2: string
+  lengthMm: number | null
+  lengthSrc: string
+  group: string
+  segments: string[]
+  remark: string
+}
+
+/** 导线统计：只统计「缺什么」，不判对错。 */
+export interface WireStatsRow {
+  total: number
+  noWire: number
+  noLength: number
+  noLengthSrc: number
+  dangling: number
+  duplicateNo: number
+}
+
+/** 一份历史快照的摘要（只要时间与行数，内容在恢复时才取）。 */
+export interface WireHistoryRow {
+  stamp: string
+  at: string
+  rows: number
+}
+
+/** 导线页要的全部。 */
+export interface WireDoc {
+  wires: WireRow[]
+  stats: WireStatsRow
+  history: WireHistoryRow[]
+}
+
+/** 一行物料。用量是**从孔位表推出来的**，库里只回答「用哪一个」。 */
+export interface MaterialRow {
+  /** 护套 / 端子 / 防水栓 / 盲堵 / 导线。 */
+  kind: string
+  /** 件号；导线这一行是线径标签（它不是库件）。 */
+  code: string
+  name: string
+  qty: number
+  unit: string
+  /** 长度合计（mm），只有导线填。 */
+  lengthMm: number
+  /** 用在哪：接插件编号。 */
+  usedIn: string[]
+  /** 备注：导线行记长度来源。 */
+  remark: string[]
+}
+
+/** 物料清单。**现算，不落盘** —— 存一份必然和孔位表不同步。 */
+export interface BomRow {
+  materials: MaterialRow[]
+  /** 算不出来 / 算不全的地方。界面上必须显示，不许折叠。 */
+  gaps: string[]
+  wireCount: number
+  wireLengthMm: number
+  wireNoLength: number
+  wireNoSrc: number
+}
+
+export type TreeNodeKind = '接插件' | '分支点' | '过孔' | '固定点'
+
+/**
+ * 走向树的一个节点。`id` 为空表示新节点（后端分配 `n-0001`）。
+ *
+ * **没有坐标**：布局是「树 → 坐标」的纯函数（`ui/src/ui/harnessTree.ts`），
+ * 换个画布不该改数据（`docs/harness-model.md` §8 第 3、5 条）。
+ */
+export interface TreeNodeRow {
+  id: string
+  kind: string
+  /** 接插件 id（只有接插件类节点才有）。 */
+  connector: string
+  name: string
+  coord: string
+}
+
+/** 走向树的一条边。长度 mm 整数；**填了就必须有来源**。 */
+export interface TreeSegmentRow {
+  id: string
+  from: string
+  to: string
+  lengthMm: number | null
+  lengthSrc: string
+  wrap: string
+}
+
+/** 走向页要的全部：节点 + 分支段 + 能不能画。 */
+export interface TreeDoc {
+  nodes: TreeNodeRow[]
+  segments: TreeSegmentRow[]
+  /** 空 = 能画；有内容时界面必须显示（画不出来就是画不出来）。 */
+  problems: string[]
+}
+
+/** 器件（全局，跨线束：一个 ECU 的 A/B/C 三个插头可能分属三条线束）。 */export interface DeviceRow {
+  id: string
+  tag: string
+  name: string
+  category: string
+  systemTag: string
+  location: string
+  coord: string
+  remark: string
+}
+
+export const listHarness = () => call<HarnessRow[]>('harness_list')
+
+export const loadHarness = (id: string) => call<HarnessDoc>('harness_load', { id })
+
+export const createHarness = (code: string, name: string) =>
+  call<HarnessRow>('harness_create', { code, name })
+
+export const saveHarness = (harness: HarnessDoc) =>
+  call<HarnessRow>('harness_save', { harness })
+
+export const deleteHarness = (id: string) => call<boolean>('harness_delete', { id })
+
+/** 读孔位；文件不存在时后端会按孔数铺好一张空表返回。 */
+export const harnessPins = (harnessId: string, connectorId: string) =>
+  call<PinSetRow>('harness_pins', { harnessId, connectorId })
+
+export const saveHarnessPins = (harnessId: string, pins: PinSetRow) =>
+  call<PinSetRow>('harness_save_pins', { harnessId, pins })
+
+/** 读导线全表（后端按分片拼起来）+ 统计 + 历史清单。 */
+export const harnessWires = (harnessId: string) =>
+  call<WireDoc>('harness_wires', { harnessId })
+
+/** 存导线全表。后端先补 id / 线号，再校验（端点、线号唯一、长度来源）。 */
+export const saveHarnessWires = (harnessId: string, wires: WireRow[]) =>
+  call<WireDoc>('harness_save_wires', { harnessId, wires })
+
+/** 恢复到某份历史快照（恢复本身也会留一份快照，恢复错了还能回去）。 */
+export const restoreHarnessWires = (harnessId: string, stamp: string) =>
+  call<WireDoc>('harness_restore_wires', { harnessId, stamp })
+
+/** 物料清单：从孔位 + 导线 + 电器库现算。 */
+export const harnessBom = (harnessId: string) => call<BomRow>('harness_bom', { harnessId })
+
+/** 物料清单的 CSV 文本（**不由后端写盘**：写哪个目录是用户的决定）。 */
+export const harnessBomCsv = (harnessId: string) =>
+  call<string>('harness_bom_csv', { harnessId })
+
+/** 走向树（节点 + 分支段 + 问题清单）。布局在界面层算，后端不管坐标。 */
+export const harnessTree = (harnessId: string) => call<TreeDoc>('harness_tree', { harnessId })
+
+/** 存走向树。后端先补 id（`n-` / `s-`），再校验环、多上级、悬空边。 */
+export const saveHarnessTree = (
+  harnessId: string,
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+) => call<TreeDoc>('harness_save_tree', { harnessId, nodes, segments })
+
+/**
+ * 「按接插件铺一版」走向（每插件一个节点串成链）。
+ *
+ * 只在还没有走向时可用：它是猜的初版，不能覆盖人改过的那棵。
+ */
+export const seedHarnessTree = (harnessId: string) =>
+  call<TreeDoc>('harness_seed_tree', { harnessId })
+
+export const listDevices = () => call<DeviceRow[]>('harness_devices')
+
+export const saveDevice = (device: DeviceRow) => call<DeviceRow>('harness_save_device', { device })
+
+export const removeDevice = (id: string) => call<boolean>('harness_remove_device', { id })

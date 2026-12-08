@@ -8,6 +8,8 @@ pub mod catalog_edits;
 pub mod catalog_group;
 pub mod clipboard;
 pub mod connector;
+pub mod harness;
+pub mod electric;
 pub mod attach;
 pub mod image;
 pub mod image_window;
@@ -32,6 +34,9 @@ pub mod system;
 ///
 /// `generate_handler!` 只能写在一个地方，但它会把 lib.rs 变成一个每次加
 /// command 都要改的文件 —— 收敛到这里，lib.rs 就再也不用动了。
+// 注册表就是一张清单，一个命令一行，没有可抽的分支 —— 拆成几个函数反而更难查
+// 「这个命令注册了没有」。所以这里放开行长限制，别的地方照旧。
+#[allow(clippy::too_many_lines)]
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
     tauri::generate_handler![
@@ -57,7 +62,32 @@ catalog::catalog_audit,
         catalog_edits::catalog_edits,
         catalog_edits::revert_catalog_edit,
         catalog_edits::clear_catalog_edits,
+        electric::electric_list,
+        electric::electric_series,
+        electric::electric_mates,
+        electric::electric_pick,
+        electric::electric_hosts,
+        electric::electric_save,
+        electric::electric_remove,
         image_history::image_history,
+        harness::harness_list,
+        harness::harness_load,
+        harness::harness_create,
+        harness::harness_save,
+        harness::harness_delete,
+        harness::harness_pins,
+        harness::harness_save_pins,
+        harness::harness_wires,
+        harness::harness_save_wires,
+        harness::harness_restore_wires,
+        harness::harness_bom,
+        harness::harness_bom_csv,
+        harness::harness_tree,
+        harness::harness_save_tree,
+        harness::harness_seed_tree,
+        harness::harness_devices,
+        harness::harness_save_device,
+        harness::harness_remove_device,
         image_history::image_history_stats,
         image_history::image_history_usage,
         image_history::image_history_dir,

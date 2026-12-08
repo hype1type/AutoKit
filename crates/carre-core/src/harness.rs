@@ -1,0 +1,239 @@
+//! 线束数据（契约见 `docs/harness-model.md`）。
+//!
+//! 三个不可逆的决定都在那份文档里定死了，这里只照抄：
+//!
+//! 1. **一条线束 = 一个物理总成**（能独立装配、有唯一件号）。
+//! 2. **器件跨线束，接插件归属线束** —— 所以 `Device` 存在全局的 `devices.json`，
+//!    `Connector` 挂在某个 `h-xxxx/meta.json` 里。
+//! 3. **引用一律用内部 id**（`c-0001`），编号只是显示用的（`HX-0101.C03`）。
+//!
+//! 存储是**一束一目录 + 分片**（§7）：清单读 `index.json`，打开一条才读 meta 与
+//! 各接插件的孔位文件。为什么不进 page：page 是「自由 schema + 表格块」，导线表
+//! 上千行会把单文件撑爆，而且它给不了强类型（孔号生成、端点必须选）——
+//! 这两件事正是线束数据可信的全部来源。
+//!
+//! 这个文件只放 [`Harness`] 本体与它的目录操作，其余按用途分开：
+//!
+//! - `types`：数据结构与 json 序列化（`Pin` / `Connector` / `PinSet` / `Wire` …）
+//! - `rules`：纯规则（孔号生成、id 分配、成环校验、导线校验、完成度），全部可单测
+//! - `store`：清单 / 器件 / 建删线束
+//! - `wires`：导线表的分片存储与历史快照
+//! - `bom`：物料清单（从孔位推导，不落盘）+ CSV 导出
+//! - `tree`：走向树的结构校验（布局在界面层，坐标不进领域数据）
+//!
+//! 三条分开的理由是「改一边不该碰到另一边」：加字段动 `types`，加校验动 `rules`，
+//! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
+
+mod bom;
+mod rules;
+mod store;
+mod tree;
+mod types;
+mod wires;
+
+pub use bom::*;
+pub use rules::*;
+pub use store::*;
+pub use tree::*;
+pub use types::*;
+pub use wires::*;
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+/// 一条线束的全部内容（`h-xxxx/meta.json`）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Harness {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub remark: String,
+    /// 图号（一条线束可以有多个图号 —— 图纸是属性，不是容器）。
+    pub drawings: Vec<String>,
+    pub connectors: Vec<Connector>,
+    pub nodes: Vec<Node>,
+    pub segments: Vec<Segment>,
+    /// 这份是从哪个目录读的（`None` = 用默认根）。
+    path: Option<PathBuf>,
+}
+
+impl Harness {
+    pub fn new(id: impl Into<String>, code: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            code: code.into(),
+            name: String::new(),
+            remark: String::new(),
+            drawings: Vec::new(),
+            connectors: Vec::new(),
+            nodes: Vec::new(),
+            segments: Vec::new(),
+            path: None,
+        }
+    }
+
+    fn dir(&self) -> PathBuf {
+        match &self.path {
+            Some(path) => path.clone(),
+            None => harness_root().join(&self.id),
+        }
+    }
+
+    /// 加一个接插件：分配 id 与编号（`<线束号>.C03`）。
+    ///
+    /// 编号只是显示用的，重复了也不影响引用 —— 但重复会让图纸上看不出是哪一条，
+    /// 所以生成时按「现有最大序号 + 1」来，改过的就随它去。
+    pub fn add_connector(&mut self, mut connector: Connector) -> Connector {
+        if connector.id.trim().is_empty() {
+            connector.id = next_id(self.connectors.iter().map(|item| item.id.as_str()), "c-");
+        }
+        if connector.code.trim().is_empty() {
+            connector.code = connector_code(&self.code, &self.connectors);
+        }
+        self.connectors.push(connector.clone());
+        connector
+    }
+
+    pub fn connector(&self, id: &str) -> Option<&Connector> {
+        self.connectors.iter().find(|item| item.id == id)
+    }
+
+    /// 花名册里这一行的样子（`index.json` 用）。
+    pub fn head(&self) -> HarnessHead {
+        HarnessHead {
+            id: self.id.clone(),
+            code: self.code.clone(),
+            name: self.name.clone(),
+            connector_count: self.connectors.len(),
+            remark: self.remark.clone(),
+        }
+    }
+
+    /// 落盘 `meta.json`。
+    pub fn save(&self) -> Result<(), String> {
+        let dir = self.dir();
+        std::fs::create_dir_all(dir.join("pins")).map_err(|e| format!("线束目录建不出来：{e}"))?;
+        let nodes: Vec<Value> = self
+            .nodes
+            .iter()
+            .map(|node| {
+                serde_json::json!({
+                    "id": node.id, "类型": node.kind, "接插件": node.connector,
+                    "名称": node.name, "坐标": node.coord,
+                })
+            })
+            .collect();
+        let segments: Vec<Value> = self
+            .segments
+            .iter()
+            .map(|segment| {
+                serde_json::json!({
+                    "id": segment.id, "起点": segment.from, "终点": segment.to,
+                    "长度": segment.length_mm, "长度来源": segment.length_src,
+                    "包扎方式": segment.wrap,
+                })
+            })
+            .collect();
+        let doc = serde_json::json!({
+            "id": self.id,
+            "线束号": self.code,
+            "名称": self.name,
+            "备注": self.remark,
+            "图号": self.drawings,
+            "接插件": self.connectors.iter().map(Connector::to_json).collect::<Vec<_>>(),
+            "节点": nodes,
+            "分支段": segments,
+        });
+        let text =
+            serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化线束失败：{e}"))?;
+        crate::catalog::write_atomic(&dir.join("meta.json"), text.as_bytes())
+    }
+
+    /// 从目录读（目录名 = id）。
+    pub fn load(id: &str) -> Result<Self, String> {
+        Self::load_at(&harness_root().join(id), id)
+    }
+
+    fn load_at(dir: &std::path::Path, id: &str) -> Result<Self, String> {
+        let text = std::fs::read_to_string(dir.join("meta.json"))
+            .map_err(|e| format!("读不到线束 {id}：{e}"))?;
+        let doc: Value =
+            serde_json::from_str(&text).map_err(|e| format!("线束 {id} 的 meta.json 坏了：{e}"))?;
+        if !doc.is_object() {
+            return Err(format!("线束 {id} 的 meta.json 不是对象"));
+        }
+        Ok(Self {
+            id: text_at(&doc, "id").if_empty(id),
+            code: text_at(&doc, "线束号"),
+            name: text_at(&doc, "名称"),
+            remark: text_at(&doc, "备注"),
+            drawings: string_list(doc.get("图号")),
+            connectors: list_at(&doc, "接插件")
+                .iter()
+                .filter_map(Connector::from_json)
+                .collect(),
+            nodes: list_at(&doc, "节点")
+                .iter()
+                .map(|node| Node {
+                    id: text_at(node, "id"),
+                    kind: text_at(node, "类型"),
+                    connector: text_at(node, "接插件"),
+                    name: text_at(node, "名称"),
+                    coord: text_at(node, "坐标"),
+                })
+                .collect(),
+            segments: list_at(&doc, "分支段")
+                .iter()
+                .map(|segment| Segment {
+                    id: text_at(segment, "id"),
+                    from: text_at(segment, "起点"),
+                    to: text_at(segment, "终点"),
+                    length_mm: number_at(segment, "长度").map(|n| n as u32),
+                    length_src: text_at(segment, "长度来源"),
+                    wrap: text_at(segment, "包扎方式"),
+                })
+                .collect(),
+            path: Some(dir.to_path_buf()),
+        })
+    }
+
+    fn pins_path(&self, connector: &str) -> PathBuf {
+        self.dir().join("pins").join(format!("{connector}.json"))
+    }
+
+    /// 读一个接插件的孔位表。没有文件 = 空表（不是错误：还没开始填）。
+    pub fn load_pins(&self, connector: &str) -> PinSet {
+        let empty = || PinSet {
+            connector: connector.to_string(),
+            configs: std::collections::BTreeMap::new(),
+        };
+        let Ok(text) = std::fs::read_to_string(self.pins_path(connector)) else {
+            return empty();
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&text) else {
+            return empty();
+        };
+        let mut set = PinSet::from_json(&doc);
+        if set.connector.is_empty() {
+            set.connector = connector.to_string();
+        }
+        set
+    }
+
+    /// 写一个接插件的孔位表。
+    pub fn save_pins(&self, set: &PinSet) -> Result<(), String> {
+        if set.connector.trim().is_empty() {
+            return Err("孔位表没有接插件 id".to_string());
+        }
+        let dir = self.dir().join("pins");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("孔位目录建不出来：{e}"))?;
+        let text = serde_json::to_string_pretty(&set.to_json())
+            .map_err(|e| format!("序列化孔位失败：{e}"))?;
+        crate::catalog::write_atomic(&self.pins_path(&set.connector), text.as_bytes())
+    }
+}
+
+#[cfg(test)]
+#[path = "harness_tests.rs"]
+mod tests;

@@ -1,0 +1,231 @@
+//! 走向树：**能不能画**（布局算法在视图层，纯函数，坐标不进领域数据 —— §8 第 3、5 条）。
+//!
+//! 这里只回答一件事：这份「节点 + 分支段」画出来会不会是一团乱麻。四条硬条件：
+//!
+//! 1. 节点 id 唯一（边靠 id 连，重复就指到两个地方）；
+//! 2. 边两头都有节点（悬空的边画不出来，也算不出长度）；
+//! 3. 每个节点最多一个上级（两个上级不是树，是网）；
+//! 4. 无环（布局递归会直接栈溢出）。
+//!
+//! 为什么不在这里算坐标：同一条线束要在图纸、画板、将来可能的 PDF 上各画一遍，
+//! 布局参数一旦落进 `meta.json`，换个画布就得改数据。所以布局是「树 → 坐标」的
+//! 纯函数，放在界面层（`ui/src/ui/harnessTree.ts`），组件只负责画。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+/// 走向的问题清单（空 = 能画）。文案是给人看的，命令层直接往外抛。
+///
+/// 和 `wire_problems` 一样：有几条报几条，界面上一次看全，不用改一条存一次。
+pub fn tree_problems(
+    nodes: &[Node],
+    segments: &[Segment],
+    connectors: &[Connector],
+) -> Vec<String> {
+    let (mut problems, ids) = check_nodes(nodes, connectors);
+    let scan = scan_segments(segments, &ids);
+    problems.extend(scan.problems);
+
+    for (id, count) in &scan.parents {
+        if *count > 1 {
+            let name = nodes
+                .iter()
+                .find(|node| node.id.trim() == *id)
+                .map_or_else(|| (*id).to_string(), |node| label(node, connectors));
+            problems.push(format!("节点 {name} 有 {count} 个上级：树里每个节点只能挂在一个上级下"));
+        }
+    }
+
+    // 有坏边时不再判环：has_cycle 会把「空端点」也算成环，两条报错说的是同一件事
+    if !scan.malformed && has_cycle(segments) {
+        problems.push("分支段里有环：走向必须是一棵树，先去掉回边".to_string());
+    }
+
+    problems.extend(check_connectivity(nodes, &scan.parents, &scan.touched, connectors));
+    problems
+}
+
+/// 节点自身的问题，顺便交出「有哪些节点 id」（边要靠它判悬空）。
+fn check_nodes<'a>(
+    nodes: &'a [Node],
+    connectors: &[Connector],
+) -> (Vec<String>, BTreeSet<&'a str>) {
+    let mut problems = Vec::new();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+
+    for (index, node) in nodes.iter().enumerate() {
+        let id = node.id.trim();
+        if id.is_empty() {
+            problems.push(format!("第 {} 个节点没有 id", index + 1));
+            continue;
+        }
+        if !seen.insert(id) {
+            problems.push(format!("节点 id {id} 重复：边靠 id 连，重复就指到两个地方"));
+            continue;
+        }
+        if NodeKind::parse(&node.kind) != NodeKind::Connector {
+            continue;
+        }
+        if node.connector.trim().is_empty() {
+            problems.push(format!("节点 {} 是接插件类，但没选接插件", label(node, connectors)));
+        } else if !connectors.iter().any(|item| item.id == node.connector) {
+            problems.push(format!(
+                "节点 {} 指向的接插件不在线束里（可能被删了）",
+                label(node, connectors)
+            ));
+        }
+    }
+    (problems, seen)
+}
+
+/// 扫一遍边得到的三样东西：问题、每个节点的上级数、被边碰过的节点。
+struct EdgeScan<'a> {
+    problems: Vec<String>,
+    parents: BTreeMap<&'a str, usize>,
+    touched: BTreeSet<&'a str>,
+    /// 有坏边（空端点 / 自环 / 端点不在节点里）。有坏边就不再判环：同一件事不报两遍。
+    malformed: bool,
+}
+
+fn scan_segments<'a>(segments: &'a [Segment], ids: &BTreeSet<&str>) -> EdgeScan<'a> {
+    let mut scan = EdgeScan {
+        problems: Vec::new(),
+        parents: BTreeMap::new(),
+        touched: BTreeSet::new(),
+        malformed: false,
+    };
+    for (index, segment) in segments.iter().enumerate() {
+        let line = index + 1;
+        let (from, to) = (segment.from.trim(), segment.to.trim());
+        if from.is_empty() || to.is_empty() {
+            let missing = if from.is_empty() { "起点" } else { "终点" };
+            scan.problems.push(format!("第 {line} 条分支段没有{missing}"));
+            scan.malformed = true;
+            continue;
+        }
+        if from == to {
+            scan.problems
+                .push(format!("分支段 {from} 的起点和终点是同一个节点"));
+            scan.malformed = true;
+            continue;
+        }
+        if !ids.contains(from) {
+            scan.problems
+                .push(format!("分支段 {from}→{to} 的起点 {from} 不在节点里"));
+            scan.malformed = true;
+        }
+        if !ids.contains(to) {
+            scan.problems
+                .push(format!("分支段 {from}→{to} 的终点 {to} 不在节点里"));
+            scan.malformed = true;
+        }
+        *scan.parents.entry(to).or_insert(0) += 1;
+        scan.touched.insert(from);
+        scan.touched.insert(to);
+        if segment.length_mm.is_some() && segment.length_src.trim().is_empty() {
+            scan.problems.push(format!(
+                "分支段 {from}→{to}：填了长度但没写来源（实测 / 计算 / 估算）"
+            ));
+        }
+    }
+    scan
+}
+
+/// 一个根、没有孤立节点 —— 一句话：这条走向是**连通的一棵树**。
+fn check_connectivity(
+    nodes: &[Node],
+    parents: &BTreeMap<&str, usize>,
+    touched: &BTreeSet<&str>,
+    connectors: &[Connector],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let live: Vec<&Node> = nodes.iter().filter(|node| !node.id.trim().is_empty()).collect();
+    if live.len() <= 1 {
+        return problems;
+    }
+
+    let roots: Vec<&Node> = live
+        .iter()
+        .copied()
+        .filter(|node| !parents.contains_key(node.id.trim()))
+        .collect();
+    if roots.len() > 1 {
+        let names: Vec<String> = roots
+            .iter()
+            .take(3)
+            .map(|node| label(node, connectors))
+            .collect();
+        problems.push(format!(
+            "走向有 {} 个起点（{}）：一条线束的走向只有一个根，其余要挂上去",
+            roots.len(),
+            names.join("、")
+        ));
+    }
+    for node in &live {
+        if !touched.contains(node.id.trim()) {
+            problems.push(format!(
+                "节点 {} 没有连到任何分支段（孤立节点画不出走向）",
+                label(node, connectors)
+            ));
+        }
+    }
+    problems
+}
+
+/// 「按接插件铺一版」：每个接插件一个节点，按现有顺序串成一条链。
+///
+/// 这是**初版，不是自动布局的结果**：链的顺序没有物理含义，人要自己改。有它只是
+/// 为了不用从零一个个加节点 —— 空画布上没人知道从哪下手。也正因为它是猜的，
+/// 命令层只在「还没有走向」时才允许调用，绝不覆盖人改过的东西。
+///
+/// id 在这里分配（`n-0001` / `s-0001`）：前端拿不到新节点的 id，让前端拼一套临时
+/// id 会把这套临时值写进 `meta.json`，以后换入口（批量导入）就会撞号。
+pub fn seed_chain(connectors: &[Connector]) -> (Vec<Node>, Vec<Segment>) {
+    let mut nodes: Vec<Node> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for connector in connectors {
+        let id = next_id(ids.iter().map(String::as_str), "n-");
+        ids.push(id.clone());
+        nodes.push(Node {
+            id,
+            kind: NodeKind::Connector.as_str().to_string(),
+            connector: connector.id.clone(),
+            name: connector.code.clone(),
+            coord: String::new(),
+        });
+    }
+    let mut segments = Vec::new();
+    for index in 1..nodes.len() {
+        segments.push(Segment {
+            id: format!("s-{index:04}"),
+            from: nodes[index - 1].id.clone(),
+            to: nodes[index].id.clone(),
+            ..Segment::default()
+        });
+    }
+    (nodes, segments)
+}
+
+/// 节点在界面上的名字：先名称，再接插件编号，最后退回 id。
+///
+/// 不在这里补「接插件类节点自动用编号当名字」：`name` 是给人写的备注，
+/// 留空就该显示编号，但落盘时不要偷偷填 —— 人会以为自己写过。
+fn label(node: &Node, connectors: &[Connector]) -> String {
+    if !node.name.trim().is_empty() {
+        return node.name.trim().to_string();
+    }
+    if let Some(connector) = connectors.iter().find(|item| item.id == node.connector) {
+        if !connector.code.trim().is_empty() {
+            return connector.code.trim().to_string();
+        }
+        if !connector.model.trim().is_empty() {
+            return connector.model.trim().to_string();
+        }
+    }
+    if node.id.trim().is_empty() {
+        "（没有 id 的节点）".to_string()
+    } else {
+        node.id.trim().to_string()
+    }
+}

@@ -1,0 +1,271 @@
+//! 纯规则（不碰磁盘，全部可单测）。
+//!
+//! 这些是「换个入口还得一模一样跑一遍」的东西：孔号怎么生成、id 怎么分配、
+//! 编号怎么拼、树有没有环、完成度怎么算。放在这里就是为了能被单测钉住 ——
+//! 一旦它们长在命令层，换个入口（批量导入、CLI）就会算出不同结果。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+/// 按孔数生成孔号：`1..n`。
+///
+/// 单测钉住两件事：**0 孔给空表**（不是 `["1"]`）、**不许出现重复孔号**。
+/// 孔号是接插件内的唯一键，重复会让孔位表串行。
+pub fn pin_numbers(cavities: u32) -> Vec<String> {
+    (1..=cavities).map(|index| index.to_string()).collect()
+}
+
+/// 下一个内部 id：`prefix` + 4 位序号，取现有最大值 + 1。
+///
+/// 不按长度数（删了中间一条会撞号），按**最大值**数。
+pub fn next_id<'a>(existing: impl Iterator<Item = &'a str>, prefix: &str) -> String {
+    let mut max = 0u32;
+    for id in existing {
+        let Some(rest) = id.strip_prefix(prefix) else {
+            continue;
+        };
+        if let Ok(number) = rest.parse::<u32>() {
+            max = max.max(number);
+        }
+    }
+    format!("{prefix}{:04}", max + 1)
+}
+
+/// 接插件编号：`<线束号>.C<2 位>`，序号按现有编号里的最大值 + 1。
+pub fn connector_code(harness_code: &str, existing: &[Connector]) -> String {
+    let mut max = 0u32;
+    for connector in existing {
+        let Some(at) = connector.code.rfind(".C") else {
+            continue;
+        };
+        if let Ok(number) = connector.code[at + 2..].parse::<u32>() {
+            max = max.max(number);
+        }
+    }
+    let base = if harness_code.trim().is_empty() {
+        "HX".to_string()
+    } else {
+        harness_code.trim().to_string()
+    };
+    format!("{base}.C{:02}", max + 1)
+}
+
+/// 分支段里有没有环。**树必须无环**，布局算法遇到环会直接崩（§8 第 4 条）。
+///
+/// 三个节点、两条边连成三角形就算环；自环（起点=终点）也算。
+pub fn has_cycle(segments: &[Segment]) -> bool {
+    let mut parent: BTreeMap<&str, &str> = BTreeMap::new();
+    fn find<'a>(parent: &BTreeMap<&'a str, &'a str>, mut node: &'a str) -> &'a str {
+        while let Some(&next) = parent.get(node) {
+            if next == node {
+                break;
+            }
+            node = next;
+        }
+        node
+    }
+    for segment in segments {
+        let (a, b) = (segment.from.as_str(), segment.to.as_str());
+        if a.is_empty() || b.is_empty() || a == b {
+            return true;
+        }
+        parent.entry(a).or_insert(a);
+        parent.entry(b).or_insert(b);
+        let (root_a, root_b) = (find(&parent, a), find(&parent, b));
+        if root_a == root_b {
+            return true;
+        }
+        parent.insert(root_a, root_b);
+    }
+    false
+}
+
+/// 下一个线号：`W` + 4 位，按现有最大号 + 1。
+///
+/// 和 [`next_id`] 一样按**最大值**数，不按行数：删了中间一根线再新建，
+/// 不能撞上还在用的线号。认不出的线号（人改过的）直接跳过，不参与取最大值。
+pub fn wire_no(existing: &[Wire]) -> String {
+    let mut max = 0u32;
+    for wire in existing {
+        let Some(rest) = wire.no.trim().strip_prefix('W') else {
+            continue;
+        };
+        if let Ok(number) = rest.parse::<u32>() {
+            max = max.max(number);
+        }
+    }
+    format!("W{:04}", max + 1)
+}
+
+/// 「已用」的孔：`(接插件 id, 孔号)`。
+///
+/// 导线只能落在已用孔上 —— 空置孔没端子、预留孔是将来用的，接上去图纸就是错的。
+fn used_pins(connectors: &[Connector], sets: &[PinSet]) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for connector in connectors {
+        let Some(set) = sets.iter().find(|set| set.connector == connector.id) else {
+            continue;
+        };
+        let config = set.active_config();
+        for pin in set.pins(&config) {
+            if PinState::parse(&pin.state) == PinState::Used {
+                out.insert((connector.id.clone(), pin.no.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// 导线的完成度统计（**只统计，不判对错**）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WireStats {
+    pub total: usize,
+    /// 没填线径。
+    pub no_wire: usize,
+    /// 没填长度。
+    pub no_length: usize,
+    /// 填了长度但没写来源 —— 比没长度更危险，因为看着像可信数据。
+    pub no_length_src: usize,
+    /// 端点不在「已用」孔上（接插件删了 / 孔位改了 / 孔还没定义）。
+    pub dangling: usize,
+    /// 重复线号的**多余行数**（`W0007` 出现三次算 2）。
+    pub duplicate_no: usize,
+}
+
+pub fn wire_stats(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> WireStats {
+    let used = used_pins(connectors, sets);
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out = WireStats {
+        total: wires.len(),
+        ..WireStats::default()
+    };
+    for wire in wires {
+        if wire.wire.is_none() {
+            out.no_wire += 1;
+        }
+        match wire.length_mm {
+            None => out.no_length += 1,
+            Some(_) if wire.length_src.trim().is_empty() => out.no_length_src += 1,
+            Some(_) => {}
+        }
+        let ok_from = used.contains(&(wire.from_connector.clone(), wire.from_pin.clone()));
+        let ok_to = used.contains(&(wire.to_connector.clone(), wire.to_pin.clone()));
+        if !ok_from || !ok_to {
+            out.dangling += 1;
+        }
+        *seen.entry(wire.no.trim()).or_insert(0) += 1;
+    }
+    out.duplicate_no = seen
+        .values()
+        .filter(|count| **count > 1)
+        .map(|count| count - 1)
+        .sum();
+    out
+}
+
+/// 保存前的硬校验（有几条报几条，界面上一次看全，不用改一遍存一遍）。
+///
+/// 这些是**会做出错图纸**的错，不是风格问题：线号重复 → 找不到是哪根线；
+/// 端点悬空 → 图纸上连线连到不存在的孔；有长度没来源 → 数据看着可信其实是拍的。
+///
+/// 返回的是给人看的中文，命令层直接往外抛。
+pub fn wire_problems(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> Vec<String> {
+    let used = used_pins(connectors, sets);
+    let mut problems = Vec::new();
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+
+    for (index, wire) in wires.iter().enumerate() {
+        let line = index + 1;
+        let name = if wire.no.trim().is_empty() {
+            format!("第 {line} 行")
+        } else {
+            wire.no.trim().to_string()
+        };
+        if wire.no.trim().is_empty() {
+            problems.push(format!("第 {line} 行没有线号"));
+        } else {
+            *seen.entry(wire.no.trim()).or_insert(0) += 1;
+        }
+        if wire.from_connector.trim().is_empty() || wire.from_pin.trim().is_empty() {
+            problems.push(format!("{name}：起点没选（接插件 + 孔）"));
+        } else if !used.contains(&(wire.from_connector.clone(), wire.from_pin.clone())) {
+            problems.push(format!(
+                "{name}：起点 {} 不在已用孔上（孔位表里没有，或不是「已用」）",
+                wire.from_pin.trim()
+            ));
+        }
+        if wire.to_connector.trim().is_empty() || wire.to_pin.trim().is_empty() {
+            problems.push(format!("{name}：终点没选（接插件 + 孔）"));
+        } else if !used.contains(&(wire.to_connector.clone(), wire.to_pin.clone())) {
+            problems.push(format!(
+                "{name}：终点 {} 不在已用孔上（孔位表里没有，或不是「已用」）",
+                wire.to_pin.trim()
+            ));
+        }
+        if wire.is_self_loop() {
+            problems.push(format!("{name}：起点和终点是同一个孔"));
+        }
+        if wire.length_mm.is_some() && wire.length_src.trim().is_empty() {
+            problems.push(format!(
+                "{name}：填了长度但没写来源（实测 / 计算 / 估算）"
+            ));
+        }
+    }
+
+    for (no, count) in &seen {
+        if *count > 1 {
+            problems.push(format!("线号 {no} 有 {count} 根：线号是这根线的钥匙，必须唯一"));
+        }
+    }
+    problems
+}
+
+/// 完成度：一条线束现在缺什么（只统计，不判对错 —— 校核页 v1 不做）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub connectors: usize,
+    /// 还没建孔位表的接插件数。
+    pub missing_pins: usize,
+    /// 已用孔但没填信号名的个数。
+    pub pins_without_signal: usize,
+    /// 空置孔数（要装盲堵的）。
+    pub blank_pins: usize,
+    /// 预留孔数（**不装盲堵**，所以单独数）。
+    pub reserved_pins: usize,
+}
+
+/// 按「接插件 + 各自的孔位表」算完成度。
+///
+/// 孔位表按 id 对上接插件；对不上的（接插件删了但文件还在）直接忽略 ——
+/// 那是历史残留，不该算进完成度。
+pub fn progress_of(connectors: &[Connector], sets: &[PinSet]) -> Progress {
+    let mut out = Progress {
+        connectors: connectors.len(),
+        ..Progress::default()
+    };
+    for connector in connectors {
+        let Some(set) = sets.iter().find(|set| set.connector == connector.id) else {
+            out.missing_pins += 1;
+            continue;
+        };
+        let config = set.active_config();
+        let pins = set.pins(&config);
+        if pins.is_empty() {
+            out.missing_pins += 1;
+            continue;
+        }
+        for pin in pins {
+            match PinState::parse(&pin.state) {
+                PinState::Used => {
+                    if pin.signal.trim().is_empty() {
+                        out.pins_without_signal += 1;
+                    }
+                }
+                PinState::Reserved => out.reserved_pins += 1,
+                PinState::Blank => out.blank_pins += 1,
+            }
+        }
+    }
+    out
+}
