@@ -23,6 +23,7 @@ fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
         cavities,
         mate: String::new(),
         pin_map: String::new(),
+        sheets: Vec::new(),
         remark: String::new(),
     }
 }
@@ -660,7 +661,7 @@ fn connections_reports_one_way_pairing() {
 fn trace_walks_across_two_harnesses() {
     let _guard = root();
     let (id_a, first_a, second_a) = mated_pair("T-MATE-005");
-    let (id_b, first_b, second_b) = mated_pair("T-MATE-006");
+    let (id_b, first_b, _second_b) = mated_pair("T-MATE-006");
 
     let mut doc_a = load(&id_a).expect("读 A");
     doc_a.connectors[1].mate = format!("{id_b}/{first_b}");
@@ -687,4 +688,59 @@ fn trace_on_unknown_terminal_says_why() {
     let trace = trace(&id_a, &first_a, "9").expect("追路径");
     assert!(trace.hops.is_empty());
     assert!(trace.notes.iter().any(|item| item.contains("还没有 9 号孔")), "{:?}", trace.notes);
+}
+
+// ───────────────────────────── 反向索引（图页） ─────────────────────────────
+
+#[test]
+fn save_rejects_unreadable_sheet() {
+    let _guard = root();
+    let mut doc = new_harness("T-SHEET-BAD");
+    let mut row = connector_row("DJ7021-6.3-21", 2);
+    // `/2` = 「第 2 页，但没说是哪张图」：这种不挡，反查就永远搜不到它
+    row.sheets.push("/2".to_string());
+    doc.connectors.push(row);
+    let err = save(doc).unwrap_err();
+    assert!(err.contains("看不懂"), "{err}");
+}
+
+#[test]
+fn index_carries_sheets_and_wire_inherits_them() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-INDEX-001");
+    let mut doc = load(&id).expect("读回来");
+    doc.connectors[0].sheets = vec!["T-INDEX-00/1".to_string()];
+    doc.connectors[1].sheets = vec!["T-INDEX-00/2".to_string()];
+    save(doc).expect("存线束");
+    save_wires(&id, vec![wire_row((&first, "1"), (&second, "2"))]).expect("存导线");
+
+    let doc = index().expect("建索引");
+
+    let connector = doc
+        .entries
+        .iter()
+        .find(|item| item.kind == "接插件" && item.harness_id == id && item.connector == first)
+        .expect("应有接插件条目");
+    assert_eq!(connector.sheets, vec!["T-INDEX-00 第 1 页"]);
+
+    // 导线不自己填图页：两端接插件的并集
+    let wire = doc
+        .entries
+        .iter()
+        .find(|item| item.kind == "导线" && item.harness_id == id)
+        .expect("应有导线条目");
+    assert_eq!(
+        wire.sheets,
+        vec!["T-INDEX-00 第 1 页", "T-INDEX-00 第 2 页"],
+        "两端都在这张图的两页上"
+    );
+
+    // 图上画了谁的什么：两个接插件、一根线（同一张图的两页只算一根）
+    let sheet = doc
+        .sheets
+        .iter()
+        .find(|item| item.code == "T-INDEX-00")
+        .expect("应有这张图");
+    assert_eq!(sheet.connectors, 2);
+    assert_eq!(sheet.wires, 1);
 }
