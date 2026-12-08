@@ -301,20 +301,42 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
         return Err("这份 JSON 里没有 columns（列定义），不能当校核表用".to_string());
     }
 
-    // ---- 列：kind 白名单 + 键名规范化 ----
+    let renames = fix_columns(&mut file.columns, &mut warnings);
+    let key_name = pick_key_column(&mut file.columns, &mut warnings)?;
+
+    if file.rows.is_empty() {
+        return Err("rows 是空的，没识别出任何规格行".to_string());
+    }
+
+    // 键名改过之后，行里的旧键要换成新键（主键列也可能被改名）
+    remap_row_keys(&mut file.rows, &renames);
+
+    let rows = std::mem::take(&mut file.rows);
+    file.rows = clean_rows(rows, &file.columns, &key_name, &mut warnings)?;
+
+    Ok(ParsedCheck {
+        file,
+        warnings,
+    })
+}
+
+/// 列定义规整：`kind` 白名单 + 键名规范化 + 补 label。
+///
+/// 返回**改名表**（旧键 → 新键），行里的旧键靠它跟着换。
+fn fix_columns(columns: &mut [CheckColumn], warnings: &mut Vec<String>) -> BTreeMap<String, String> {
     // 键名改了以后行里的键也要跟着改，否则整行都找不到主键（这里记下改名表）
     let mut renames: BTreeMap<String, String> = BTreeMap::new();
-    for (index, column) in file.columns.iter_mut().enumerate() {
+    for (index, column) in columns.iter_mut().enumerate() {
         let kind = column.kind.trim().to_ascii_lowercase();
         if kind.is_empty() {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("第 {} 列没写 kind，已按 text 处理", index + 1),
             );
             column.kind = "text".to_string();
         } else if !KINDS.contains(&kind.as_str()) {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!(
                     "第 {} 列的 kind「{}」不认识，已按 text 处理",
                     index + 1,
@@ -330,13 +352,13 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
         if sane.is_empty() {
             let fallback = format!("col_{}", index + 1);
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("第 {} 列没有可用的键名，已命名为 {fallback}", index + 1),
             );
             column.key = fallback;
         } else if sane != column.key {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("列键「{}」不合规，已改成「{sane}」", column.key),
             );
             renames.insert(column.key.clone(), sane.clone());
@@ -347,9 +369,14 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
         }
     }
 
-    // ---- 列：键名必须唯一（重复会让行数据串在一起，救不了） ----
+    renames
+}
+
+/// 挑主键列：**必须恰好一列** `kind == "key"`；多的降级成 text 并告警。
+fn pick_key_column(columns: &mut [CheckColumn], warnings: &mut Vec<String>) -> Result<String, String> {
+    // ---- 键名必须唯一（重复会让行数据串在一起，救不了） ----
     let mut seen_keys: BTreeMap<String, usize> = BTreeMap::new();
-    for (index, column) in file.columns.iter().enumerate() {
+    for (index, column) in columns.iter().enumerate() {
         if let Some(prev) = seen_keys.insert(column.key.clone(), index) {
             return Err(format!(
                 "有两列都叫 `{}`（第 {} 列与第 {} 列），行数据会串，请重新识别",
@@ -360,9 +387,7 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
         }
     }
 
-    // ---- 主键列：必须有且只有一个 ----
-    let key_indexes: Vec<usize> = file
-        .columns
+    let key_indexes: Vec<usize> = columns
         .iter()
         .enumerate()
         .filter(|(_, column)| column.kind == "key")
@@ -376,92 +401,97 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
     if key_indexes.len() > 1 {
         let extra: Vec<String> = key_indexes[1..]
             .iter()
-            .map(|index| file.columns[*index].key.clone())
+            .map(|index| columns[*index].key.clone())
             .collect();
         push_warning(
-            &mut warnings,
+            warnings,
             format!(
                 "有 {} 个主键列，只把 `{}` 当主键，其余按 text 处理：{}",
                 key_indexes.len(),
-                file.columns[first_key].key,
+                columns[first_key].key,
                 extra.join("、")
             ),
         );
         for index in &key_indexes[1..] {
-            file.columns[*index].kind = "text".to_string();
+            columns[*index].kind = "text".to_string();
         }
     }
-    let key_name = file.columns[first_key].key.clone();
+    Ok(columns[first_key].key.clone())
+}
 
-    if file.rows.is_empty() {
-        return Err("rows 是空的，没识别出任何规格行".to_string());
+/// 行按改名表换键（只在列键被规范化过时才需要）。
+fn remap_row_keys(rows: &mut [BTreeMap<String, Value>], renames: &BTreeMap<String, String>) {
+    if renames.is_empty() {
+        return;
     }
-
-    // 键名改过之后，行里的旧键要换成新键（主键列也可能被改名）
-    if !renames.is_empty() {
-        for row in file.rows.iter_mut() {
-            for (old, new) in &renames {
-                if let Some(value) = row.remove(old) {
-                    row.insert(new.clone(), value);
-                }
+    for row in rows.iter_mut() {
+        for (old, new) in renames {
+            if let Some(value) = row.remove(old) {
+                row.insert(new.clone(), value);
             }
         }
     }
+}
 
-    // ---- 行：主键补齐 / 去重 / 全空行丢弃 / 数值规整 ----
-    let declared: BTreeSet<String> = file.columns.iter().map(|c| c.key.clone()).collect();
-    let kinds: BTreeMap<String, String> = file
-        .columns
+/// 行清洗：主键补齐 / 去重 / 全空行丢弃 / 数值规整。全丢光算失败。
+fn clean_rows(
+    rows: Vec<BTreeMap<String, Value>>,
+    columns: &[CheckColumn],
+    key_name: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<BTreeMap<String, Value>>, String> {
+    let declared: BTreeSet<String> = columns.iter().map(|c| c.key.clone()).collect();
+    let kinds: BTreeMap<String, String> = columns
         .iter()
         .map(|c| (c.key.clone(), c.kind.clone()))
         .collect();
     let mut unknown_reported = false;
     let mut seen_rows: BTreeMap<String, usize> = BTreeMap::new();
-    let mut kept: Vec<BTreeMap<String, Value>> = Vec::with_capacity(file.rows.len());
+    let mut kept: Vec<BTreeMap<String, Value>> = Vec::with_capacity(rows.len());
 
-    for (index, mut row) in std::mem::take(&mut file.rows).into_iter().enumerate() {
+    for (index, mut row) in rows.into_iter().enumerate() {
         let line = index + 1;
 
-        let Some(key_text) = row.get(&key_name).and_then(cell_text) else {
+        let Some(key_text) = row.get(key_name).and_then(cell_text) else {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("第 {line} 行没有主键（{key_name}），已跳过"),
             );
             continue;
         };
         if let Some(prev) = seen_rows.get(&key_text) {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("第 {line} 行主键 `{key_text}` 与第 {prev} 行重复，已跳过"),
             );
             continue;
         }
 
         // 主键统一成字符串：`6` 和 `"6"` 在 JSON 里是两种值，后面按文本比对更省事
-        row.insert(key_name.clone(), Value::String(key_text.clone()));
+        row.insert(key_name.to_string(), Value::String(key_text.clone()));
 
         // 除主键外全是空 → 空壳行，丢掉
         let other_blank = row
             .iter()
-            .filter(|(key, _)| **key != key_name)
+            .filter(|(key, _)| key.as_str() != key_name)
             .all(|(_, value)| is_blank(value));
         if other_blank {
             push_warning(
-                &mut warnings,
+                warnings,
                 format!("第 {line} 行（`{key_text}`）除了主键全是空的，已跳过"),
             );
             continue;
         }
 
         for (key, value) in row.iter_mut() {
-            if *key == key_name {
+            if key == key_name {
                 continue;
             }
             if !declared.contains(key) {
                 if !unknown_reported {
                     unknown_reported = true;
                     push_warning(
-                        &mut warnings,
+                        warnings,
                         format!("行里出现了 columns 没声明的键：`{key}`（已保留，校核时不会用）"),
                     );
                 }
@@ -473,7 +503,7 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
                         *value = json!({ "value": number });
                     }
                 }
-                Some("range") => coerce_range(value, line, key, &mut warnings),
+                Some("range") => coerce_range(value, line, key, warnings),
                 _ => {}
             }
         }
@@ -485,12 +515,7 @@ fn normalize(mut file: CheckFile) -> Result<ParsedCheck, String> {
     if kept.is_empty() {
         return Err("所有行都缺主键或为空，没有可用数据。请检查图片是否清晰、表格方向是否识别正确".to_string());
     }
-    file.rows = kept;
-
-    Ok(ParsedCheck {
-        file,
-        warnings,
-    })
+    Ok(kept)
 }
 
 /// `range` 列的单元格规整：字符串数字、裸数值、`min > max` 都在这儿处理。

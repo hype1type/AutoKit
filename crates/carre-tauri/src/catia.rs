@@ -451,54 +451,13 @@ mod imp {
         }
         // 只有宏自己写了 `ok` 才做成功判定：`ok` 是「定位宏」这套协议里的字段，
         // 通用宏（只回写业务数据）不该因为没写 `ok` 就被判成失败。
-        if let Some(flag) = report.get("ok") {
-            if flag != "1" {
-                let code = report.get("err").cloned().unwrap_or_default();
-                return Err(match code.as_str() {
-                    "empty_target" => "查找值为空".to_string(),
-                    "no_active_document" => "CATIA 里没有打开的文档（先打开整车装配体）".to_string(),
-                    "no_selection_object" => "拿不到当前文档的 Selection".to_string(),
-                    "not_found" => format!("没找到「{target}」：PartNumber 和 Name 都没命中"),
-                    "item_failed" => "搜索结果取不回来（宏里 sel.Item(1) 失败）".to_string(),
-                    "select_failed" => {
-                        "搜到了，但没能把它留在选择集里（CATIA 拒绝了 Selection.Add）".to_string()
-                    }
-                    "" => "宏报告失败，但没给出原因码".to_string(),
-                    other => format!("宏报告失败：{other}"),
-                });
-            }
-        }
-
-        // 宏自报「选中了几个」。这里必须校验：曾经出现过「宏说 ok、其实
-        // Selection.Add 静默失败」的情况，界面上看起来定位成功，实际什么也没选。
-        // 只在宏写了 `sel` 时校验 —— 不关心选择集的宏没有这个字段。
-        let selected = report.get("sel").and_then(|text| text.parse::<usize>().ok());
-        if selected == Some(0) {
-            return Err(format!(
-                "宏跑完了，但「{target}」没留在 CATIA 的选择集里（Selection.Add 被拒）。\n\
-                 手动在 CATIA 里选中它看看 —— 如果手动也选不上，说明命中的不是可选对象。"
-            ));
-        }
+        // 宏自报「选中了几个」也必须校验（见 `check_report`）。
+        check_report(&report, &target)?;
 
         // 居中用的是 StartCommand，三种命令名（内部 id 两种 + 本地化名）。
         // 三种都被拒时宏会写空 cmd：定位其实成功了，只是视图没动。
         let command = report.get("cmd").cloned().unwrap_or_default();
-        // 有的宏按 PartNumber 命中（`by` 有值），有的宏压根不搜索（通用宏）——
-        // 后者不该被说成「已定位」，文案分开写。
-        let mut message = if !by_field.is_empty() {
-            format!("已定位「{target}」（按 {by_field}，命中 {matched} 个，用时 {elapsed_ms} ms）")
-        } else if matched > 0 && target.is_empty() {
-            // 通用宏写了 count= 就能说到「处理了几个对象」，比一句「跑完了」有用
-            format!("宏 {script} 已执行完成（{elapsed_ms} ms，处理 {matched} 个对象）")
-        } else if matched > 0 {
-            format!(
-                "宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」，处理 {matched} 个对象）"
-            )
-        } else if target.is_empty() {
-            format!("宏 {script} 已执行完成（{elapsed_ms} ms，未传参数）")
-        } else {
-            format!("宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」）")
-        };
+        let mut message = compose_message(script, &target, matched, &by_field, elapsed_ms);
         if report.contains_key("cmd") {
             if command.is_empty() {
                 message.push_str(
@@ -524,6 +483,66 @@ mod imp {
             message,
             outputs,
         })
+    }
+
+
+    /// 校验宏回写的结论：`ok` / `err` / `sel` 三个协议字段。
+    ///
+    /// 只有宏自己写了 `ok` 才判成败 —— 通用宏（只回写业务数据）不该因为没写 `ok`
+    /// 就被当成失败。`sel` 必须校验：曾经出现过「宏说 ok、其实 Selection.Add 静默
+    /// 失败」，界面上看起来定位成功、实际什么也没选。只在宏写了 `sel` 时才查。
+    fn check_report(report: &BTreeMap<String, String>, target: &str) -> Result<(), String> {
+        if let Some(flag) = report.get("ok") {
+            if flag != "1" {
+                let code = report.get("err").cloned().unwrap_or_default();
+                return Err(match code.as_str() {
+                    "empty_target" => "查找值为空".to_string(),
+                    "no_active_document" => "CATIA 里没有打开的文档（先打开整车装配体）".to_string(),
+                    "no_selection_object" => "拿不到当前文档的 Selection".to_string(),
+                    "not_found" => format!("没找到「{target}」：PartNumber 和 Name 都没命中"),
+                    "item_failed" => "搜索结果取不回来（宏里 sel.Item(1) 失败）".to_string(),
+                    "select_failed" => {
+                        "搜到了，但没能把它留在选择集里（CATIA 拒绝了 Selection.Add）".to_string()
+                    }
+                    "" => "宏报告失败，但没给出原因码".to_string(),
+                    other => format!("宏报告失败：{other}"),
+                });
+            }
+        }
+
+        let selected = report.get("sel").and_then(|text| text.parse::<usize>().ok());
+        if selected == Some(0) {
+            return Err(format!(
+                "宏跑完了，但「{target}」没留在 CATIA 的选择集里（Selection.Add 被拒）。\n\
+                 手动在 CATIA 里选中它看看 —— 如果手动也选不上，说明命中的不是可选对象。"
+            ));
+        }
+        Ok(())
+    }
+
+    /// 一句话结论。有的宏按 PartNumber 命中（`by` 有值），有的宏压根不搜索
+    /// （通用宏）—— 后者不该被说成「已定位」，文案分开写。
+    fn compose_message(
+        script: &str,
+        target: &str,
+        matched: usize,
+        by_field: &str,
+        elapsed_ms: u64,
+    ) -> String {
+        if !by_field.is_empty() {
+            format!("已定位「{target}」（按 {by_field}，命中 {matched} 个，用时 {elapsed_ms} ms）")
+        } else if matched > 0 && target.is_empty() {
+            // 通用宏写了 count= 就能说到「处理了几个对象」，比一句「跑完了」有用
+            format!("宏 {script} 已执行完成（{elapsed_ms} ms，处理 {matched} 个对象）")
+        } else if matched > 0 {
+            format!(
+                "宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」，处理 {matched} 个对象）"
+            )
+        } else if target.is_empty() {
+            format!("宏 {script} 已执行完成（{elapsed_ms} ms，未传参数）")
+        } else {
+            format!("宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」）")
+        }
     }
 
 

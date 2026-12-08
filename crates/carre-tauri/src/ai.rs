@@ -687,8 +687,8 @@ mod tests {
 
         fn ask(&self, images: &[String], _note: &str, retry: Option<Retry<'_>>) -> Result<String, String> {
             assert!(!images.is_empty());
-            if retry.is_some() {
-                assert!(retry.as_ref().unwrap().error.contains("JSON"));
+            if let Some(retry) = &retry {
+                assert!(retry.error.contains("JSON"));
             }
             let index = self.calls.get();
             self.calls.set(index + 1);
