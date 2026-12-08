@@ -71,6 +71,47 @@ impl NodeKind {
     }
 }
 
+/// 线组的三种形态（§20）。
+///
+/// 「双绞屏蔽」单独一档而不是「双绞 + 屏蔽」两个布尔：两件事同时做时，
+/// 屏蔽层是包在绞好的那对**外面**，顺序有意义，两个开关表达不出来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupKind {
+    Twisted,
+    Shielded,
+    Both,
+}
+
+impl GroupKind {
+    /// 认不出来就是 `None` —— 由调用方报错，**不要**默默当双绞（那会漏掉一条真错）。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "双绞" | "twisted" => Some(Self::Twisted),
+            "屏蔽" | "shielded" => Some(Self::Shielded),
+            "双绞屏蔽" | "双绞+屏蔽" | "both" => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Twisted => "双绞",
+            Self::Shielded => "屏蔽",
+            Self::Both => "双绞屏蔽",
+        }
+    }
+
+    /// 要不要绞（至少两根）。
+    pub fn twisted(self) -> bool {
+        matches!(self, Self::Twisted | Self::Both)
+    }
+
+    /// 有没有屏蔽层（要写引出线 / 屏蔽方式）。
+    pub fn shielded(self) -> bool {
+        matches!(self, Self::Shielded | Self::Both)
+    }
+}
+
 /// 线束清单里的一行（`index.json`）。列表页只读这份，不碰 meta。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessHead {
@@ -453,6 +494,64 @@ impl Wire {
         !self.from_connector.is_empty()
             && self.from_connector == self.to_connector
             && self.from_pin == self.to_pin
+    }
+}
+
+/// 线组：双绞的一对、屏蔽的一束（§20）。
+///
+/// **成员不存在这里**，靠 `Wire.group` 反查。存一份成员清单就必然和导线表
+/// 对不上（和 BOM 不落盘是同一个理由），而「哪几根线被绞在一起」在导线表里
+/// 本来就有一格写着。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WireGroup {
+    /// 内部 id（`g-0001`），**永不改** —— 导线引用的是它。
+    pub id: String,
+    /// 组号（`P1` / `S1`）：图纸上标的就是这个，可改。
+    pub code: String,
+    pub name: String,
+    /// 双绞 / 屏蔽 / 双绞屏蔽（[`GroupKind`]）。
+    pub kind: String,
+    /// 节距，mm（双绞才有；公差写备注 —— 图纸上「20±5」不是数值）。
+    pub pitch_mm: Option<u32>,
+    /// 屏蔽方式：编织 / 铝箔 / 缠绕。自由文本，候选由界面给。
+    pub shield: String,
+    /// 屏蔽引出线接哪儿：`<接插件 id>/<孔号>`，空 = 靠屏蔽夹接车身。
+    ///
+    /// **不强制填**：两端悬空接外壳是常规做法，逼人填一个孔会逼出假数据。
+    /// 但填了就必须指到本束真有的孔上 —— 指错了等于屏蔽没接地。
+    pub drain: String,
+    pub remark: String,
+}
+
+impl WireGroup {
+    pub(super) fn to_json(&self) -> Value {
+        serde_json::json!({
+            "id": self.id,
+            "组号": self.code,
+            "名称": self.name,
+            "类型": self.kind,
+            "节距": self.pitch_mm,
+            "屏蔽方式": self.shield,
+            "引出线": self.drain,
+            "备注": self.remark,
+        })
+    }
+
+    pub(super) fn from_json(value: &Value) -> Option<Self> {
+        let id = text_at(value, "id");
+        if id.is_empty() {
+            return None;
+        }
+        Some(Self {
+            id,
+            code: text_at(value, "组号"),
+            name: text_at(value, "名称"),
+            kind: text_at(value, "类型"),
+            pitch_mm: number_at(value, "节距").map(|n| n as u32),
+            shield: text_at(value, "屏蔽方式"),
+            drain: text_at(value, "引出线"),
+            remark: text_at(value, "备注"),
+        })
     }
 }
 

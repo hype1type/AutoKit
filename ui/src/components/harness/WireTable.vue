@@ -15,7 +15,7 @@
  */
 import { computed } from 'vue'
 
-import type { WireHistoryRow, WireRow, WireStatsRow } from '../../api/harness'
+import type { WireGroupRow, WireHistoryRow, WireRow, WireStatsRow } from '../../api/harness'
 import {
   LENGTH_SOURCES,
   WIRE_COLORS,
@@ -28,10 +28,13 @@ import {
   type EndpointOption
 } from '../../ui/harnessWire'
 import { mm2Text, parseMm2 } from '../../ui/electricForm'
+import { groupTitle } from '../../ui/harnessGroup'
 
 const props = defineProps<{
   rows: WireRow[]
   groups: EndpointGroup[]
+  /** 本束的线组（导线只能从里面选，不给手填 —— 手填必错）。 */
+  wireGroups: WireGroupRow[]
   options: EndpointOption[]
   history: WireHistoryRow[]
   issues: string[]
@@ -50,6 +53,7 @@ const emit = defineEmits<{
   (e: 'undo'): void
   (e: 'redo'): void
   (e: 'restore', stamp: string): void
+  (e: 'groups'): void
 }>()
 
 /** 有的接插件一个「已用」孔都没有 —— 那是导线还填不下去，不是表格的错。 */
@@ -85,6 +89,13 @@ function onSource(wire: WireRow, value: string): void {
   wire.lengthSrc = String(value ?? '')
   emit('dirty')
 }
+
+/** 线组：存的是组 id（组号可改，id 不改）；清空 = 未分组。 */
+function onGroup(wire: WireRow, value: string): void {
+  wire.group = String(value ?? '')
+  emit('dirty')
+}
+
 
 function endpointValue(wire: WireRow, side: 'from' | 'to'): string {
   return side === 'from'
@@ -130,6 +141,9 @@ function stampText(item: WireHistoryRow): string {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <el-button size="small" @click="emit('groups')">
+        线组{{ wireGroups.length ? `（${wireGroups.length}）` : '' }}
+      </el-button>
       <el-button size="small" @click="emit('add')">加一行</el-button>
       <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存导线</el-button>
     </header>
@@ -153,6 +167,7 @@ function stampText(item: WireHistoryRow): string {
             <th class="c-color">条色</th>
             <th class="c-num">长度 mm</th>
             <th class="c-src">长度来源</th>
+            <th class="c-group">线组</th>
             <th class="c-remark">备注</th>
             <th class="c-del" />
           </tr>
@@ -264,10 +279,29 @@ function stampText(item: WireHistoryRow): string {
               </el-select>
             </td>
             <td>
+              <el-select
+                :model-value="wire.group"
+                size="small"
+                clearable
+                placeholder="未分组"
+                @update:model-value="(value: string | number | boolean | object | undefined) => onGroup(wire, String(value ?? ''))"
+              >
+                <el-option
+                  v-for="item in wireGroups"
+                  :key="item.id"
+                  :label="groupTitle(item)"
+                  :value="item.id"
+                >
+                  <span>{{ groupTitle(item) }}</span>
+                  <span class="opt-note">{{ item.name || item.members.length + ' 根' }}</span>
+                </el-option>
+              </el-select>
+            </td>
+            <td>
               <el-input
                 v-model="wire.remark"
                 size="small"
-                placeholder="双绞 / 屏蔽"
+                placeholder="备注"
                 @update:model-value="emit('dirty')"
               />
             </td>
@@ -276,7 +310,7 @@ function stampText(item: WireHistoryRow): string {
             </td>
           </tr>
           <tr v-if="!rows.length">
-            <td colspan="10" class="empty">
+            <td colspan="11" class="empty">
               还没有导线。点右上「加一行」，端点从已用的孔里选；线号留空，保存时自动编号。
             </td>
           </tr>
@@ -391,6 +425,17 @@ function stampText(item: WireHistoryRow): string {
 
 .c-src {
   width: 92px;
+}
+
+.c-group {
+  width: 112px;
+}
+
+.opt-note {
+  float: right;
+  margin-left: 10px;
+  font-size: 11px;
+  color: var(--hint-text);
 }
 
 .c-remark {

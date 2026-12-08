@@ -23,11 +23,13 @@
 //! - `mates`：配对件校验与全路径追踪（跨线束查询，回答「谁和谁连」）
 //! - `sheets`：图页标注与反向索引（回答「这个接插件画在哪张图第几页」）
 //! - `impact`：变更影响（删之前看「谁在用着它」，只查询、不拦截）
+//! - `groups`：线组（双绞 / 屏蔽）的结构校验与成员反查
 //!
 //! 三条分开的理由是「改一边不该碰到另一边」：加字段动 `types`，加校验动 `rules`，
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
 
 mod bom;
+mod groups;
 mod impact;
 mod mates;
 mod rules;
@@ -38,6 +40,7 @@ mod types;
 mod wires;
 
 pub use bom::*;
+pub use groups::*;
 pub use impact::*;
 pub use mates::*;
 pub use rules::*;
@@ -63,6 +66,8 @@ pub struct Harness {
     pub connectors: Vec<Connector>,
     pub nodes: Vec<Node>,
     pub segments: Vec<Segment>,
+    /// 线组（双绞 / 屏蔽）。成员靠 `Wire.group` 反查，不存这里（§20）。
+    pub groups: Vec<WireGroup>,
     /// 这份是从哪个目录读的（`None` = 用默认根）。
     path: Option<PathBuf>,
 }
@@ -78,6 +83,7 @@ impl Harness {
             connectors: Vec::new(),
             nodes: Vec::new(),
             segments: Vec::new(),
+            groups: Vec::new(),
             path: None,
         }
     }
@@ -153,6 +159,11 @@ impl Harness {
             "接插件": self.connectors.iter().map(Connector::to_json).collect::<Vec<_>>(),
             "节点": nodes,
             "分支段": segments,
+            "线组": self
+                .groups
+                .iter()
+                .map(WireGroup::to_json)
+                .collect::<Vec<_>>(),
         });
         let text =
             serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化线束失败：{e}"))?;
@@ -202,6 +213,10 @@ impl Harness {
                     length_src: text_at(segment, "长度来源"),
                     wrap: text_at(segment, "包扎方式"),
                 })
+                .collect(),
+            groups: list_at(&doc, "线组")
+                .iter()
+                .filter_map(WireGroup::from_json)
                 .collect(),
             path: Some(dir.to_path_buf()),
         })

@@ -401,3 +401,49 @@ export type ImpactKind = 'connector' | 'device' | 'harness' | 'part'
  */
 export const harnessImpact = (kind: ImpactKind, id: string, harnessId = '') =>
   call<ImpactDoc>('harness_impact', { kind, id, harnessId })
+
+// ─────────────────────── 线组（双绞 / 屏蔽） ───────────────────────
+
+/**
+ * 一个线组。`members` 是**后端从导线表反查出来的线号** —— 线组自己不存成员，
+ * 存一份就必然和导线表对不上（和 BOM 不落盘是同一个理由）。
+ */
+export interface WireGroupRow {
+  /** 空的由后端分配（`g-0001`）；导线引用的是它，不是组号。 */
+  id: string
+  /** 组号（`P1` / `S1`）：图纸上标的就是这个，可改。 */
+  code: string
+  name: string
+  /** 双绞 / 屏蔽 / 双绞屏蔽。 */
+  kind: string
+  /** 节距 mm（双绞才有；公差写备注）。 */
+  pitchMm: number | null
+  shield: string
+  /** 引出线 `c-0001/3`，空 = 靠屏蔽夹接车身。 */
+  drain: string
+  remark: string
+  members: string[]
+}
+
+export interface GroupDoc {
+  groups: WireGroupRow[]
+  /** 还没分组的导线数。 */
+  unassigned: number
+  /** 挡保存的问题。 */
+  problems: string[]
+  /** 只提示的问题（双绞还没成对等）。 */
+  notes: string[]
+  /** 这次保存把几根线的失效线组清成了未分组。 */
+  cleared: number
+}
+
+/** 读线组（成员由后端反查）。 */
+export const harnessGroups = (harnessId: string) =>
+  call<GroupDoc>('harness_groups', { harnessId })
+
+/**
+ * 存线组。删掉的组会把指向它的导线清成未分组 —— 返回的 `cleared` 就是这个数，
+ * 必须告诉人（静默改别人的数据比报错更坏）。
+ */
+export const saveHarnessGroups = (harnessId: string, groups: WireGroupRow[]) =>
+  call<GroupDoc>('harness_save_groups', { harnessId, groups })

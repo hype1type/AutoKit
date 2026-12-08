@@ -20,6 +20,7 @@ import {
   deleteHarness,
   harnessBom,
   harnessBomCsv,
+  harnessGroups,
   harnessImpact,
   harnessPins,
   harnessWires,
@@ -33,11 +34,13 @@ import {
   type ConnectorRow,
   type HarnessDoc,
   type HarnessRow,
-  type PinSetRow
+  type PinSetRow,
+  type WireGroupRow
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorList from '../components/harness/ConnectorList.vue'
+import GroupDialog from '../components/harness/GroupDialog.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
@@ -83,6 +86,16 @@ const tab = ref('pins')
  * （保存单位是整张表，再持副本必然漏）。
  */
 const wires = useWireTable()
+
+/**
+ * 线组清单（导线表那一列的下拉选项）。
+ *
+ * 和导线分开取：线组存在 meta.json 里，导线在分片里，**改一组的类型不该
+ * 把整张导线表重读一遍**。编辑框存过之后（`@saved`）才重取，那边可能顺手
+ * 清掉了指向被删组的引用。
+ */
+const groupRows = ref<WireGroupRow[]>([])
+const showGroups = ref(false)
 
 /** 新建线束的两个输入。 */
 const newCode = ref('')
@@ -140,6 +153,7 @@ async function open(id: string): Promise<void> {
     activeConnector.value = doc.connectors[0]?.id ?? ''
     await loadPins()
     await loadWires()
+    await loadGroups()
     await loadBom()
     reloadKey.value += 1
   } catch (err) {
@@ -218,6 +232,7 @@ async function saveDoc(): Promise<void> {
     await loadList()
     await loadPins()
     await loadWires()
+    await loadGroups()
     await loadBom()
     reloadKey.value += 1
     toastOk('线束已保存')
@@ -368,6 +383,37 @@ async function exportBom(): Promise<void> {
 }
 
 /** 读导线全表 + 统计 + 历史清单。打开线束、存完孔位之后都要重读。 */
+async function loadGroups(): Promise<void> {
+  if (!draft.value) {
+    groupRows.value = []
+    return
+  }
+  try {
+    groupRows.value = (await harnessGroups(draft.value.id)).groups
+  } catch (err) {
+    toastError(err, '读线组')
+  }
+}
+
+/**
+ * 线组存过了：删组会把指向它的导线清成未分组（后端做的），这里要跟上。
+ *
+ * 导线表**有未保存改动时不能重读** —— 那会把草稿冲掉。改成把草稿里已经失效的
+ * 线组清掉：不重读、也不让草稿带着一个不存在的组往下存。
+ */
+async function onGroupsSaved(): Promise<void> {
+  await loadGroups()
+  if (!wires.dirty.value) {
+    await loadWires()
+    return
+  }
+  const alive = new Set(groupRows.value.map((item) => item.id))
+  for (const row of wires.rows.value) {
+    if (row.group && !alive.has(row.group)) row.group = ''
+  }
+  wires.touch()
+}
+
 async function loadWires(): Promise<void> {
   if (!draft.value) {
     wires.load([], null, [])
@@ -610,6 +656,7 @@ watch(
                 <WireTable
                   :rows="wires.rows.value"
                   :groups="endpointGroupList"
+                  :wire-groups="groupRows"
                   :options="endpointList"
                   :history="wires.history.value"
                   :issues="wireIssues"
@@ -625,11 +672,18 @@ watch(
                   @redo="wires.redo()"
                   @save="saveWires"
                   @restore="restoreWires"
+                  @groups="showGroups = true"
                 />
                 <p v-if="wires.dirty.value" class="placeholder-note">
                   导线有未保存的改动 —— 撤销只活在这次会话里，关掉窗口就没了；
                   存过之后才能从「历史」里翻回去。
                 </p>
+                <GroupDialog
+                  v-model="showGroups"
+                  :harness-id="draft.id"
+                  :connectors="draft.connectors"
+                  @saved="onGroupsSaved"
+                />
               </div>
             </el-tab-pane>
 

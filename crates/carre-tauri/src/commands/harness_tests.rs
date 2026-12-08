@@ -747,3 +747,6 @@ fn index_carries_sheets_and_wire_inherits_them() {
 
 #[path = "harness_impact_tests.rs"]
 mod impact;
+
+#[path = "harness_group_tests.rs"]
+mod group;

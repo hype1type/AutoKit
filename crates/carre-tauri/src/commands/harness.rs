@@ -9,7 +9,9 @@
 //! 线束**不进 AppState 快照**：它按需从磁盘读（一束一目录、孔位分片），
 //! 不像电器库那样「边打字边查」。列表页读 `index.json`，打开详情才读 meta。
 
+mod harness_group_rows;
 mod harness_rows;
+pub use harness_group_rows::*;
 pub use harness_rows::*;
 
 use tauri::State;
@@ -400,6 +402,72 @@ pub fn remove_device(id: &str) -> CmdResult<bool> {
     Ok(all.len() != before)
 }
 
+// ─────────────────────── 线组（双绞 / 屏蔽） ───────────────────────
+
+/// 线组 + 从导线反查出来的成员 + 结构问题。
+pub fn groups(harness_id: &str) -> CmdResult<GroupDoc> {
+    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+    Ok(collect_group_doc(&harness, 0))
+}
+
+fn collect_group_doc(harness: &Harness, cleared: usize) -> GroupDoc {
+    let wires = harness.load_wires();
+    let problems = harness::group_problems(
+        &harness.groups,
+        &wires,
+        &harness.connectors,
+        &load_sets(harness),
+    );
+    let notes = harness::group_notes(&harness.groups, &wires);
+    let mut doc = GroupDoc::of(&harness.groups, &wires, problems, notes);
+    doc.cleared = cleared;
+    doc
+}
+
+/// 存线组。**成员不在这里存** —— 导线表里「线组」那一格才是真的（§20）。
+///
+/// 删掉的组会顺手把指向它的导线清成未分组：拦着不让删，只会逼人先去导线表把
+/// 几百根线一根根清空。清掉几根要如实报回去（`cleared`），界面上得告诉人
+/// 「有 3 根线失去了分组」—— 静默改别人的数据比报错更坏。
+pub fn save_groups(harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc> {
+    let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+    let mut groups: Vec<harness::WireGroup> = rows.into_iter().map(GroupRow::into_group).collect();
+
+    // 先补 id：导线引用的是 id，新组没有 id 就永远引用不到
+    let mut ids: Vec<String> = groups
+        .iter()
+        .map(|group| group.id.clone())
+        .filter(|id| !id.trim().is_empty())
+        .collect();
+    for group in groups.iter_mut() {
+        if group.id.trim().is_empty() {
+            group.id = harness::next_id(ids.iter().map(String::as_str), "g-");
+            ids.push(group.id.clone());
+        }
+    }
+
+    // 先清失效引用再校验：不清的话「删组」这件事自己就会被报成错误，永远删不掉
+    let mut wires = harness.load_wires();
+    let cleared = harness::detach_missing(&groups, &mut wires);
+
+    let problems = harness::group_problems(
+        &groups,
+        &wires,
+        &harness.connectors,
+        &load_sets(&harness),
+    );
+    if !problems.is_empty() {
+        return Err(invalid(&problems_message(&problems)));
+    }
+
+    harness.groups = groups;
+    harness::save(&harness).map_err(invalid_owned)?;
+    if cleared > 0 {
+        harness.save_wires(&wires).map_err(invalid_owned)?;
+    }
+    Ok(collect_group_doc(&harness, cleared))
+}
+
 // ───────────────────────────── Tauri 壳 ─────────────────────────────
 
 #[tauri::command]
@@ -515,6 +583,20 @@ pub fn harness_save_device(_state: State<'_, AppState>, device: DeviceRow) -> Cm
 #[tauri::command]
 pub fn harness_remove_device(_state: State<'_, AppState>, id: String) -> CmdResult<bool> {
     remove_device(&id)
+}
+
+#[tauri::command]
+pub fn harness_groups(_state: State<'_, AppState>, harness_id: String) -> CmdResult<GroupDoc> {
+    groups(&harness_id)
+}
+
+#[tauri::command]
+pub fn harness_save_groups(
+    _state: State<'_, AppState>,
+    harness_id: String,
+    groups: Vec<GroupRow>,
+) -> CmdResult<GroupDoc> {
+    save_groups(&harness_id, groups)
 }
 
 // ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
