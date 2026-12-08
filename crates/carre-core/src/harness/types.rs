@@ -130,6 +130,11 @@ pub struct Connector {
     pub mate: String,
     /// 孔号映射：非 1-1 才填，`1-2,2-1`。
     pub pin_map: String,
+    /// 画在哪几张图上：`图号/页次`（`HX-0101-00/2`），页次可省（= 整张图）。
+    ///
+    /// 标在**接插件**上而不是导线：导线几百根，一根根标图页必然和实际对不上；
+    /// 接插件几十个，标完导线就自动继承了（`sheets::wire_sheets`）。
+    pub sheets: Vec<String>,
     pub remark: String,
 }
 
@@ -144,6 +149,7 @@ impl Connector {
             "孔数": self.cavities,
             "配对件": self.mate,
             "孔号映射": self.pin_map,
+            "所在图页": self.sheets,
             "备注": self.remark,
         })
     }
@@ -162,6 +168,7 @@ impl Connector {
             cavities: number_at(value, "孔数").unwrap_or(0) as u32,
             mate: text_at(value, "配对件"),
             pin_map: text_at(value, "孔号映射"),
+            sheets: string_list(value.get("所在图页")),
             remark: text_at(value, "备注"),
         })
     }

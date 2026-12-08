@@ -28,6 +28,8 @@ export interface ConnectorRow {
   cavities: number
   mate: string
   pinMap: string
+  /** 画在哪几张图上（`图号/页次`）。导线从两端接插件继承，不单独填。 */
+  sheets: string[]
   remark: string
 }
 
@@ -328,3 +330,43 @@ export const harnessConnections = (harnessId: string) =>
 /** 从一个端子往后追全路径（穿导线、穿配对件）。 */
 export const harnessTrace = (harnessId: string, connector: string, pin: string) =>
   call<TraceDoc>('harness_trace', { harnessId, connector, pin })
+
+/**
+ * 反查结果的一行：图纸 / 接插件 / 导线 / 器件。
+ *
+ * `search` 是后端拼好的小写串：界面只做 `contains`。前端再拼一套就会出现
+ * 「这儿能搜到、那儿搜不到」。
+ */
+export interface IndexEntryRow {
+  kind: string
+  title: string
+  subtitle: string
+  harnessId: string
+  harnessCode: string
+  /** 点一行跳到线束详情并选中它；图纸 / 器件条目为空。 */
+  connector: string
+  sheets: string[]
+  /** 装配位置 / 坐标。 */
+  place: string
+  search: string
+}
+
+/** 一张图的汇总：图上画了谁的什么。 */
+export interface SheetStatRow {
+  code: string
+  harnesses: string[]
+  connectors: number
+  wires: number
+}
+
+export interface IndexDoc {
+  entries: IndexEntryRow[]
+  sheets: SheetStatRow[]
+  problems: string[]
+}
+
+/**
+ * 全库反查索引。**一次取全量**，界面自己过滤 —— 筛一次就要把导线从盘上再读一遍，
+ * 打字时每敲一个字读一遍是几百毫秒起步。
+ */
+export const harnessIndex = () => call<IndexDoc>('harness_index')

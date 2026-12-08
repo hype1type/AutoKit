@@ -34,6 +34,7 @@ function connector(id: string, code: string, model = 'DJ7021-6.3-21'): Connector
     cavities: 3,
     mate: '',
     pinMap: '',
+    sheets: [],
     remark: ''
   }
 }

@@ -51,6 +51,7 @@ function connector(id: string, code: string): ConnectorRow {
     cavities: 2,
     mate: '',
     pinMap: '',
+    sheets: [],
     remark: ''
   }
 }

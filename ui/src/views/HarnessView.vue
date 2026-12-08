@@ -10,7 +10,7 @@
  * - 孔位表交给 `PinTable` 就地改（保存单位就是整张表，子组件再持副本必然漏）；
  * - 孔号、id、编号**一个都不在这里生成**，全在 `carre_core::harness`。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
 
@@ -36,6 +36,7 @@ import {
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
+import ConnectorList from '../components/harness/ConnectorList.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
@@ -43,12 +44,15 @@ import WireTable from '../components/harness/WireTable.vue'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { useAppStore } from '../stores/app'
 import {
   endpointGroups,
   flattenOptions,
   localIssues,
   localStats
 } from '../ui/harnessWire'
+
+const app = useAppStore()
 
 const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
@@ -80,10 +84,19 @@ const wires = useWireTable()
 
 /** 新建线束的两个输入。 */
 const newCode = ref('')
-const newName = ref('')
-/** 电器库里的护套（加接插件时选型号用）。 */
+const newName = ref('')/** 电器库里的护套（加接插件时选型号用）。 */
 const housings = ref<PartRow[]>([])
-const modelPick = ref('')
+
+/**
+ * 图页改完了：写回草稿里的那一条。
+ *
+ * 标在**接插件**上，导线自动继承（`carre_core::harness::sheets`）：导线几百根，
+ * 一根根标必然和实际对不上。这里是草稿，跟线束一起保存 —— 格式校验（`/2` 这种
+ * 没图号的）在后端保存时才报。
+ */
+function setSheets(item: ConnectorRow, sheets: string[]): void {
+  item.sheets = sheets
+}
 
 const docDirty = computed(
   () => !!draft.value && JSON.stringify(draft.value) !== baseline.value
@@ -240,9 +253,9 @@ async function remove(): Promise<void> {
 }
 
 /** 加一个接插件：型号从电器库的护套里选，孔数由型号带出。 */
-function addConnector(): void {
+function addConnector(model: string): void {
   if (!draft.value) return
-  const part = housings.value.find((item) => item.code === modelPick.value)
+  const part = housings.value.find((item) => item.code === model)
   if (!part) {
     toastError('先在电器库里录一个护套，再回这里选型号', '加接插件')
     return
@@ -256,10 +269,10 @@ function addConnector(): void {
     cavities: part.cavities ?? 0,
     mate: '',
     pinMap: '',
+    sheets: [],
     remark: ''
   }
   draft.value.connectors.push(row)
-  modelPick.value = ''
   pinDirty.value = false
 }
 
@@ -418,7 +431,34 @@ onMounted(async () => {
   } catch (err) {
     toastError(err, '读电器库')
   }
+  await applyNav()
 })
+
+/**
+ * 从反查页跳过来：「打开这条线束 + 选中这个接插件」。
+ *
+ * 意图由 `app.requestNav` 留下、这里取走。**没选中就跳过来等于没跳** ——
+ * 人点的是某个接插件，落到第一条接插件上会以为数据错了。
+ */
+async function applyNav(): Promise<void> {
+  const intent = app.consumeNav('harness')
+  if (!intent?.harnessId) return
+  await open(intent.harnessId)
+  const target = intent.connector
+  if (target && draft.value?.connectors.some((item) => item.id === target)) {
+    activeConnector.value = target
+    tab.value = 'pins'
+    await loadPins()
+  }
+}
+
+// 已经在本页时再跳一次也要动（工具页没换，onMounted 不会再跑）
+watch(
+  () => app.pendingNav,
+  (intent) => {
+    if (intent?.tool === 'harness') void applyNav()
+  }
+)
 </script>
 
 <template>
@@ -501,48 +541,15 @@ onMounted(async () => {
           <el-tabs v-model="tab" class="tabs">
             <el-tab-pane label="接插件 / 孔位" name="pins">
               <div class="pins-layout">
-                <aside class="conn-pane">
-                  <div class="conn-head">
-                    <el-select
-                      v-model="modelPick"
-                      size="small"
-                      filterable
-                      placeholder="选电器库里的护套"
-                      style="flex: 1"
-                    >
-                      <el-option
-                        v-for="part in housings"
-                        :key="part.code"
-                        :label="`${part.code}（${part.cavities ?? '?'} 孔）`"
-                        :value="part.code"
-                      />
-                    </el-select>
-                    <el-button size="small" :icon="Plus" @click="addConnector">加</el-button>
-                  </div>
-                  <ul class="conn-list scroll">
-                    <li
-                      v-for="item in draft.connectors"
-                      :key="item.id || item.model + item.code"
-                      class="conn"
-                      :class="{ active: item.id === activeConnector }"
-                      @click="pickConnector(item.id)"
-                    >
-                      <div class="line">
-                        <span class="code mono">{{ item.code || '（保存后分配编号）' }}</span>
-                        <span class="fill" />
-                        <span class="close" @click.stop="removeConnector(item)">✕</span>
-                      </div>
-                      <div class="line sub">
-                        <span>{{ item.model }}</span>
-                        <span class="fill" />
-                        <span>{{ item.cavities }} 孔</span>
-                      </div>
-                    </li>
-                    <li v-if="!draft.connectors.length" class="hint">
-                      还没有接插件：右边选一个护套型号加进来
-                    </li>
-                  </ul>
-                </aside>
+                <ConnectorList
+                  :connectors="draft.connectors"
+                  :active="activeConnector"
+                  :housings="housings"
+                  @pick="pickConnector"
+                  @add="addConnector"
+                  @remove="removeConnector"
+                  @sheets="setSheets"
+                />
 
                 <div class="pin-pane">
                   <PinTable
@@ -760,55 +767,6 @@ onMounted(async () => {
   height: 100%;
   min-height: 0;
   padding: 4px 0;
-}
-
-.conn-pane {
-  width: 250px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.conn-head {
-  display: flex;
-  gap: 6px;
-  padding-bottom: 6px;
-}
-
-.conn-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.conn {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.conn:hover {
-  background: var(--row-hover);
-}
-
-.conn.active {
-  background: var(--accent-soft);
-}
-
-.close {
-  color: var(--hint-text);
-  font-size: 11px;
-  padding: 0 2px;
-}
-
-.close:hover {
-  color: var(--danger);
 }
 
 .hint {

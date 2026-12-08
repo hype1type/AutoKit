@@ -34,6 +34,10 @@ export interface NavIntent {
   entryId?: string
   /** 模板命中：模板文件名主干（数据页点模板名 → 模板页选中它） */
   template?: string
+  /** 线束命中：要打开的那条线束 */
+  harnessId?: string
+  /** 线束命中：要选中的接插件（空 = 只打开线束，选第一个） */
+  connector?: string
 }
 
 export const useAppStore = defineStore('app', {

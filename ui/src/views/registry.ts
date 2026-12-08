@@ -101,6 +101,15 @@ const builtinTools: ToolDef[] = [
     group: GROUP_ELEC,
     component: defineAsyncComponent(() => import('./ElectricView.vue'))
   },
+  {
+    // 反查：图号 → 谁画的、编号 → 哪张图第几页。**唯一一页要一次看全部线束** ——
+    // 放线束详情里做不成，它的每个分区都只围着一束。
+    id: 'index',
+    title: '反查',
+    icon: '图',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./IndexView.vue'))
+  },
 
   {
     id: 'template',

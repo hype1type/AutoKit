@@ -121,6 +121,8 @@ pub struct ConnectorRow {
     pub cavities: u32,
     pub mate: String,
     pub pin_map: String,
+    /// 画在哪几张图上（`图号/页次`）。导线从两端接插件继承，不用自己填。
+    pub sheets: Vec<String>,
     pub remark: String,
 }
 
@@ -135,6 +137,7 @@ impl ConnectorRow {
             cavities: item.cavities,
             mate: item.mate.clone(),
             pin_map: item.pin_map.clone(),
+            sheets: item.sheets.clone(),
             remark: item.remark.clone(),
         }
     }
@@ -149,6 +152,12 @@ impl ConnectorRow {
             cavities: self.cavities,
             mate: self.mate,
             pin_map: self.pin_map,
+            sheets: self
+                .sheets
+                .into_iter()
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect(),
             remark: self.remark,
         }
     }
@@ -596,4 +605,80 @@ pub struct ConnectionsDoc {
     pub devices: Vec<DeviceConnRow>,
     /// 没挂器件的接插件（对接件 / 悬空端 / 挂在已删器件上的）。
     pub orphans: Vec<MateRow>,
+}
+
+/// 反查结果的一行：图纸 / 接插件 / 导线 / 器件。
+///
+/// `search` 是后端拼好的小写串 —— 界面只做 `contains`。在前端拼一套搜索串，
+/// 就会出现「在这儿能搜到、在那儿搜不到」，而且每加一个字段要改两个地方。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexEntryRow {
+    /// 图纸 / 接插件 / 导线 / 器件。
+    pub kind: String,
+    pub title: String,
+    pub subtitle: String,
+    pub harness_id: String,
+    pub harness_code: String,
+    /// 点一行要跳到线束详情并选中它；图纸 / 器件条目为空。
+    pub connector: String,
+    pub sheets: Vec<String>,
+    /// 装配位置 / 坐标。
+    pub place: String,
+    pub search: String,
+}
+
+impl IndexEntryRow {
+    pub(super) fn of(entry: &harness::IndexEntry) -> Self {
+        Self {
+            kind: entry.kind.to_string(),
+            title: entry.title.clone(),
+            subtitle: entry.subtitle.clone(),
+            harness_id: entry.harness_id.clone(),
+            harness_code: entry.harness_code.clone(),
+            connector: entry.connector.clone(),
+            sheets: entry.sheets.clone(),
+            place: entry.place.clone(),
+            search: entry.search.clone(),
+        }
+    }
+}
+
+/// 一张图的汇总：图上画了谁的什么。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetStatRow {
+    pub code: String,
+    pub harnesses: Vec<String>,
+    pub connectors: usize,
+    pub wires: usize,
+}
+
+/// 反查页要的全部。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexDocRow {
+    pub entries: Vec<IndexEntryRow>,
+    pub sheets: Vec<SheetStatRow>,
+    /// 图页标注的问题 + 读不出来的线束。
+    pub problems: Vec<String>,
+}
+
+impl IndexDocRow {
+    pub(super) fn of(doc: &harness::IndexDoc) -> Self {
+        Self {
+            entries: doc.entries.iter().map(IndexEntryRow::of).collect(),
+            sheets: doc
+                .sheets
+                .iter()
+                .map(|sheet| SheetStatRow {
+                    code: sheet.code.clone(),
+                    harnesses: sheet.harnesses.clone(),
+                    connectors: sheet.connectors,
+                    wires: sheet.wires,
+                })
+                .collect(),
+            problems: doc.problems.clone(),
+        }
+    }
 }

@@ -109,6 +109,11 @@ pub fn save(row: HarnessDoc) -> CmdResult<HarnessRow> {
                 }
             )));
         }
+        // 图页格式当场挡：填错一个字，反查就永远搜不到它，而且没有任何地方会报
+        let sheets = harness::connector_sheet_problems(&connector);
+        if !sheets.is_empty() {
+            return Err(bad(sheets.join("；")));
+        }
         if connector.id.is_empty() {
             harness.add_connector(connector);
         } else {
@@ -584,6 +589,22 @@ pub fn trace(harness_id: &str, connector: &str, pin: &str) -> CmdResult<TraceDoc
     )))
 }
 
+// ─────────────────────── 反向索引（图纸 / 接插件 / 导线 / 器件） ───────────────────────
+
+/// 全库反查索引。**一次给全量**，界面自己过滤。
+///
+/// 为什么不接一个 `query` 参数在后端筛：筛一次就要把全部线束的导线从盘上再读一遍，
+/// 打字时每敲一个字都读一遍，几百毫秒起步。一次给全、前端 `contains`，
+/// 现在的数据量（几条线束）不到一秒就建完。真到上万根线再改成后端分页。
+pub fn index() -> CmdResult<IndexDocRow> {
+    let (all, mut problems) = load_all();
+    let mut doc = harness::build_index(&all, &harness::load_devices());
+    // 读不出来的线束排在最前面：索引少一条，反查就会「明明有却搜不到」
+    problems.extend(doc.problems);
+    doc.problems = problems;
+    Ok(IndexDocRow::of(&doc))
+}
+
 #[tauri::command]
 pub fn harness_catalog() -> CmdResult<Vec<MateRow>> {
     catalog()
@@ -600,6 +621,11 @@ pub fn harness_connections(
 #[tauri::command]
 pub fn harness_trace(harness_id: String, connector: String, pin: String) -> CmdResult<TraceDoc> {
     trace(&harness_id, &connector, &pin)
+}
+
+#[tauri::command]
+pub fn harness_index() -> CmdResult<IndexDocRow> {
+    index()
 }
 
 #[cfg(test)]
