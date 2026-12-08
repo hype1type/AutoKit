@@ -2,7 +2,7 @@
  * 工具页注册表。
  *
  * 与旧 gpui 版侧栏一一对应：
- *  - 汽车标准件：标准件解析 / 编号查询 / 标准件目录 / 资料进度
+ *  - 汽车标准件：标准件解析 / 编号查询 / 标准件目录 / 资料进度 / 接插件解析
  *  - 数据工具：数据模板 + 用户自建的「工具页」（扫 carre/data/pages/*.json 得到，
  *    加一页不用改代码 —— 这就是为什么工具页是运行时注册的 `pageTools`）
  *
@@ -70,6 +70,15 @@ const builtinTools: ToolDef[] = [
     icon: '料',
     group: GROUP_PARTS,
     component: defineAsyncComponent(() => import('./CoverageView.vue'))
+  },
+  {
+    // 接插件不属于「标准件」目录体系（它是厂商件 + 行业编号），所以单独一页：
+    // 规则现在只有 DJ 一套，AMP / 其他在界面上占位、结果里明说没做。
+    id: 'connector',
+    title: '接插件解析',
+    icon: '接',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('./ConnectorView.vue'))
   },
 
   {

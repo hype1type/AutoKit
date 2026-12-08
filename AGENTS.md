@@ -396,6 +396,29 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
    `URL.createObjectURL` 在同一个 composable 里建，就必须在它的 `onBeforeUnmount`
    里还。跨文件的清理一律算 bug。
 
+### 1.5.1 接插件解析：规则是数据，解析是纯函数
+
+- **规则只在 `carre-core/src/connector.rs`**（`PRODUCTS` / `CATEGORIES` / `GROUPS` /
+  `HOUSING_CATEGORIES` / `ALLOC1` / `ALLOC2` / `TAB_WIDTHS` … 一组 `const` 表 + 按位切分）。前端 `ConnectorView.vue` 只负责把 `segments` 画成
+  色块，**一条规则都不许复制过去**：以后 Excel 导入、CATIA 读回来的型号也要走同一套，
+  前端各写一份必然对不上。
+- **加一家厂商 = `Rule` 加一个分支 + 一个 `parse_*` + 一组单测**，界面加一个单选按钮
+  （`ConnectorView` 的 `RULES`，去掉 `pending` 标记）就行。别改 `Parsed` 结构。
+- **`DJ` 底下有两套文法**：端子（分类 2/4/6/8）和护套（分类 3/7）。分派靠「DJ 后面
+  第一位」，所以**分类号不许重叠** —— 以后加第三个品类，先确认它的分类号没被占。
+  两套的字段也不同（端子有分组/导线/材质，护套有孔数/插片宽/配用），别硬挤进一套。
+- **两份资料对不上时两个都报**（见 `ALLOC2_ALT`：配用第二位 2 / 4 / 5）。这种地方
+  不是「选一个更像的」，是**把分歧写进 `notes`**：抄错一位就是整批货装不上。
+  同理，资料里没给的表（端子包装代号、端子型式代号、材质代号 3）就让它空着。
+- **返回值是 `Segment { text, field, meaning, ok }` 的数组**，不是拼好的字符串。
+  `ok=false` 表示这一段在表里找不到 —— 界面靠它标红、人靠它一眼看出是哪一位错了。
+  改成只返回一句话，这一页就没法用了。
+- **认不出不算异常**：返回 `kind = "unknown"` + 低 `confidence` + `notes` 里写清理由，
+  绝不 panic、也不硬凑一个看起来对的字段。文档里空着的表（比如包装代号只有
+  `S = 链式`）就直说空着，别自己编代号 —— 编出来的代号会被当成事实抄进 BOM。
+- **`spec_key` 故意不含材质 / 包装 / 镀层 / 特殊标记**：那四样是同一规格的不同采购
+  形态。改这个口径要先问：BOM 上它们算不算同一条。
+
 ### 1.6 依赖与打包体积
 
 `ui/src/main.ts` 里 **Element Plus 是整包引入**（`import ElementPlus from 'element-plus'`

@@ -23,6 +23,7 @@ pub mod block_group;
 pub mod bom;
 pub mod catalog;
 pub mod check;
+pub mod connector;
 pub mod constants;
 pub mod enhance;
 pub mod entry_history;

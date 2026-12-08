@@ -29,7 +29,7 @@ export interface SidebarLayout {
   groups: SidebarGroupNode[]
 }
 
-/** 「汽车标准件」：程序本体的四个工具，不接收数据页。 */
+/** 「汽车标准件」：程序本体的内置工具（标准件解析 / 目录 / 接插件解析 …），不接收数据页。 */
 export const GROUP_PARTS_ID = 'builtin:parts'
 /** 「数据工具」：模板 + 所有还没归组的数据页。 */
 export const GROUP_DATA_ID = 'builtin:data'

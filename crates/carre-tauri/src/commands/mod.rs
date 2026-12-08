@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod catalog_edits;
 pub mod catalog_group;
 pub mod clipboard;
+pub mod connector;
 pub mod attach;
 pub mod image;
 pub mod image_window;
@@ -104,6 +105,7 @@ catalog::catalog_audit,
         parser::restore_history_trash,
         parser::purge_history_trash,
         parser::purge_all_history_trash,
+        connector::parse_connectors,
         parts::part_assist,
         parts::part_infos,
         parts::parse_parts_text,
