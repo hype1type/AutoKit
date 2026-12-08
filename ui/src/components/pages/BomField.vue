@@ -20,6 +20,10 @@
   值是快照：头部写清读取时间，超过一天标黄 —— 判的是「现在装的还是不是这些件」。
   块宽按内容自适应（不撑满整行），另有一个「已校对」勾选框（跟着数据存）。
 
+  结构页每行多两列勾选：**系统里有没有上传图纸 / 数模**。按零件号记（不是按行、
+  不是按路径）—— 一个件装在三个子装配里只勾一次就够；汇总页不给这两列，那一行是
+  多处合并出来的，勾了不知道勾的是哪一处。
+
   两张表拆在 `BomTreeTable` / `BomSummaryTable`：本文件只管读、切换和头部。
 -->
 <script setup lang="ts">
@@ -31,13 +35,18 @@ import { partInfos, type PartAssist } from '../../api/parts'
 import {
   allOpen,
   bomAssemblyPieces,
+  bomMarkSets,
   bomNodes,
   bomParts,
   bomTotals,
   bomValueFrom,
   bomValueOf,
+  carryMarks,
   defaultOpen,
+  markProgress,
+  toggleMark,
   visibleTree,
+  type MarkKind,
   type TreeRow
 } from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
@@ -167,6 +176,27 @@ watch(
   { immediate: true }
 )
 
+// ---- 图纸 / 数模：逐行核对「系统里传了没有」 ----
+
+/** 已勾上的零件号（两种各一组）。 */
+const marks = computed(() => bomMarkSets(value.value))
+
+/** `3/8`：树里去重后的零件号，还有几个没核。 */
+const progress = computed(() => ({
+  图纸: markProgress(tree.value, marks.value.图纸),
+  数模: markProgress(tree.value, marks.value.数模)
+}))
+
+/**
+ * 勾 / 取消一格。
+ *
+ * 只改这一个字段，别的（结构 / 零件 / 警告 / 已校对）原样带回去 —— `toggleMark`
+ * 是纯函数，改了什么一眼能看出来，也有单测。
+ */
+function onMark(kind: MarkKind, code: string, next: boolean) {
+  emit('update:modelValue', toggleMark(value.value, kind, code, next))
+}
+
 /** 已校对（跟着块值存；查看态也能勾，勾完记得保存）。 */
 const checked = computed(() => value.value.已校对 === true)
 
@@ -185,7 +215,8 @@ async function readNow() {
       toastError(new Error(expand.value ? '这个产品下面没有件' : '这个产品的顶层没有件'), '读取 BOM 失败')
       return
     }
-    emit('update:modelValue', bomValueFrom(result, expand.value))
+    // 勾的是「件在系统里有没有图纸」，不是这次快照的属性：按零件号带过来，重读不用重点一遍
+    emit('update:modelValue', carryMarks(bomValueFrom(result, expand.value), value.value))
     toastOk(`已读入 ${result.rows.length} 个品种 · ${result.rows.reduce((sum, row) => sum + row.quantity, 0)} 件 —— 记得保存`)
   } catch (err) {
     toastError(err, '读取 BOM 失败')
@@ -262,11 +293,22 @@ async function readNow() {
       <template v-if="showTree">
         <button type="button" class="link" title="展开所有层（大的总成会很长）" @click="expandAll">全展开</button>
         <button type="button" class="link" title="只留顶层" @click="collapseAll">全收起</button>
+        <span class="hint marks-progress" title="已勾上的零件号 / 树里的零件号（按零件号去重）">
+          图纸 {{ progress.图纸.done }}/{{ progress.图纸.total }} · 数模
+          {{ progress.数模.done }}/{{ progress.数模.total }}
+        </span>
       </template>
       <span v-else-if="!hasTree" class="hint">这份清单是旧版本读的，没有结构；重读一次就有</span>
     </div>
 
-    <BomTreeTable v-if="showTree" :rows="treeRows" :infos="infos" @toggle="toggleRow" />
+    <BomTreeTable
+      v-if="showTree"
+      :rows="treeRows"
+      :infos="infos"
+      :marks="marks"
+      @toggle="toggleRow"
+      @mark="onMark"
+    />
     <BomSummaryTable v-else-if="parts.length > 0" :parts="parts" :infos="infos" />
   </div>
 </template>
@@ -279,7 +321,8 @@ async function readNow() {
   min-width: 0;
   /* 按内容自适应：四列都短的时候不必撑满整行（整栏 = 和窗口一样宽，空得很） */
   width: fit-content;
-  max-width: min(100%, 720px);
+  /* 多出图纸 / 数模两列（各 40px），上限跟着放宽，别把名称列挤扁 */
+  max-width: min(100%, 810px);
 }
 
 .head {
@@ -383,6 +426,11 @@ async function readNow() {
 }
 
 /* 已校对：勾选框小一号，挤在工具栏里不撑高 */
+.marks-progress {
+  flex: none;
+  font-size: 10px;
+}
+
 .head .done {
   flex: none;
 }

@@ -7,11 +7,16 @@
  * 2. 数量是数字：值被手工改坏（字符串 / 负数）时不能画出 NaN；
  * 3. 标准件行的名称换成标准件库里的名字，其余用 CATIA 实例名（去 `.N`）；
  * 4. 读回来要写回整份块值（带读取时间 / 产品 / 零件 / 警告 / 已校对），查看态不给读取按钮；
- * 5. 「产品」按钮只看标准件解析结果（给品种编号），勾「已校对」只改那一个字段。
+ * 5. 「产品」按钮只看标准件解析结果（给品种编号），勾「已校对」只改那一个字段；
+ * 6. 图纸 / 数模两列只在结构页有，按**零件号**记（一个件多处出现只勾一次），
+ *    汇总页不给这两列。
  */
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// 只借类型（运行时会被擦掉），值仍走下面的动态 import
+import type { BomValue } from '../src/ui/bom'
 
 const mocks = vi.hoisted(() => ({
   bomRead: vi.fn(),
@@ -28,6 +33,7 @@ const { default: BomField } = await import('../src/components/pages/BomField.vue
 const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedCode } =
   await import('../src/ui/bom')
 const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/bom')
+const { bomMarkSets, carryMarks, markProgress, toggleMark, treeCodes } = await import('../src/ui/bom')
 
 const value = {
   读取时间: '2026-11-26 19:00:00',
@@ -460,3 +466,152 @@ describe('bom 纯逻辑', () => {
     expect(visibleTree(nodes, { '0': true })[1].depth).toBe(1)
   })
 })
+
+describe('图纸 / 数模核对（只在结构页）', () => {
+  /** 同一个零件号 Q1 出现在两个子装配下面：勾一次就两边都算已上传。 */
+  const twice = {
+    产品: '总成.CATProduct',
+    含子零件: true,
+    零件: [
+      { 零件号: 'A', 名称: '支架总成', 数量: 1, 实例名: [], 装配: true },
+      { 零件号: 'B', 名称: '门总成', 数量: 1, 实例名: [], 装配: true },
+      { 零件号: 'Q1', 名称: '螺栓', 数量: 5, 实例名: [] }
+    ],
+    结构: [
+      {
+        零件号: 'A',
+        名称: '支架总成',
+        本层: 1,
+        累计: 1,
+        实例名: [],
+        装配: true,
+        子件: [{ 零件号: 'Q1', 名称: '螺栓', 本层: 2, 累计: 2, 实例名: [] }]
+      },
+      {
+        零件号: 'B',
+        名称: '门总成',
+        本层: 1,
+        累计: 1,
+        实例名: [],
+        装配: true,
+        子件: [{ 零件号: 'Q1', 名称: '螺栓', 本层: 3, 累计: 3, 实例名: [] }]
+      }
+    ]
+  }
+
+  it('结构页多出图纸 / 数模两列，汇总页没有', async () => {
+    mountIt({ modelValue: treeValueForMarks() })
+    await flushPromises()
+    const head = wrapper!.findAll('.tree .trow')[0]
+    expect(head.text()).toContain('图纸')
+    expect(head.text()).toContain('数模')
+    // 每行两个勾选框（表头那行是文字，不算勾选框）
+    expect(wrapper!.findAll('.tree .trow')[1].findAll('.el-checkbox')).toHaveLength(2)
+
+    await wrapper!.findAll('.seg button')[1].trigger('click') // 切汇总
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.find('.rows').text()).not.toContain('图纸')
+    expect(wrapper!.find('.rows').text()).not.toContain('数模')
+  })
+
+  it('勾一下只改「有图纸」，别的字段原样带回去', async () => {
+    mountIt({ modelValue: treeValueForMarks() })
+    await flushPromises()
+    const box = wrapper!.findAll('.tree .trow')[1].findAll('.el-checkbox')[0]
+    await box.find('input').setValue(true)
+
+    const next = lastValue()
+    expect(next.有图纸).toEqual(['A'])
+    expect(next.有数模).toBeUndefined()
+    expect(next.产品).toBe('总成.CATProduct')
+    expect(next.结构).toHaveLength(1)
+    expect(next.已校对).toBeUndefined()
+  })
+
+  it('同一个零件号挂在两处：勾一次两边都算已上传（按号记，不按行记）', async () => {
+    mountIt({ modelValue: { ...twice, 有图纸: ['Q1'] } })
+    await flushPromises()
+    await wrapper!.findAll('.view-bar .link')[0].trigger('click') // 全展开
+    const rows = wrapper!.findAll('.tree .trow')
+    const bolts = rows.filter((row) => row.text().includes('Q1'))
+    expect(bolts).toHaveLength(2)
+    for (const row of bolts) {
+      expect(row.findAll('.el-checkbox')[0].classes()).toContain('is-checked')
+    }
+  })
+
+  it('没有零件号的行没地方挂标记：给横杠，不给勾选框', async () => {
+    mountIt({
+      modelValue: {
+        产品: 'X',
+        含子零件: true,
+        零件: [],
+        结构: [{ 零件号: '', 名称: '无编号件', 本层: 1, 累计: 1, 实例名: [] }]
+      }
+    })
+    await flushPromises()
+    const row = wrapper!.findAll('.tree .trow')[1]
+    expect(row.findAll('.el-checkbox')).toHaveLength(0)
+    expect(row.findAll('.mark .dash')).toHaveLength(2)
+  })
+
+  it('进度条说清还有几个没核', async () => {
+    mountIt({ modelValue: { ...treeValueForMarks(), 有图纸: ['A'] } })
+    await flushPromises()
+    const text = wrapper!.find('.marks-progress').text()
+    expect(text).toContain('图纸 1/2')
+    expect(text).toContain('数模 0/2')
+  })
+
+  it('重新读取按零件号把勾选带过来，已经不在这份清单里的丢掉', () => {
+    const prev = { ...treeValueForMarks(), 有图纸: ['A', '旧件'], 有数模: ['旧件'] }
+    const next = carryMarks(treeValueForMarks(), prev)
+    expect(next.有图纸).toEqual(['A'])
+    // 全部消失的字段不写进文件（免得攒一串看不见的编号）
+    expect(next.有数模).toBeUndefined()
+  })
+
+  it('勾 / 取消是纯函数：不就地改老值，重复勾不会出现两份', () => {
+    const before = treeValueForMarks()
+    const once = toggleMark(before, '数模', 'A', true)
+    const twice = toggleMark(once, '数模', 'A', true)
+    expect(before.有数模).toBeUndefined()
+    expect(twice.有数模).toEqual(['A'])
+
+    const off = toggleMark(twice, '数模', 'A', false)
+    expect(off.有数模).toEqual([])
+    expect(bomMarkSets(off).数模.size).toBe(0)
+  })
+
+  it('进度与去重按树算：装配也算一个号，重复出现的只算一次', () => {
+    const nodes = bomNodes({ 结构: twice.结构 } as never)
+    // 深度优先 = 界面上的行顺序（A 的子件排在 B 前面）
+    expect(treeCodes(nodes)).toEqual(['A', 'Q1', 'B'])
+    expect(markProgress(nodes, new Set(['Q1']))).toEqual({ done: 1, total: 3 })
+  })
+})
+
+/** 一张最小的结构值（A 装 1 个 B，B 里 3 个螺栓）。 */
+function treeValueForMarks(): BomValue {
+  return {
+    产品: '总成.CATProduct',
+    含子零件: true,
+    零件: [
+      { 零件号: 'A', 名称: '支架总成', 数量: 1, 实例名: [], 装配: true },
+      { 零件号: 'B', 名称: '分总成', 数量: 1, 实例名: [], 装配: true }
+    ],
+    结构: [
+      {
+        零件号: 'A',
+        名称: '支架总成',
+        本层: 1,
+        累计: 1,
+        实例名: [],
+        装配: true,
+        子件: [
+          { 零件号: 'B', 名称: '分总成', 本层: 1, 累计: 1, 实例名: [], 装配: true }
+        ]
+      }
+    ]
+  }
+}

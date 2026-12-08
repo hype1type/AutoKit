@@ -4,12 +4,22 @@
   行已经由父组件摊平（`visibleTree`）—— 这里只负责画和折叠，不碰折叠状态的存储：
   状态在 `BomField` 里（换清单时要整体重置），这里 emit 回去。
 
+  最后两列是**人工核对**的勾选框：系统里有没有上传图纸 / 数模。只在结构页有
+  （汇总页一行是多处合并出来的，勾了不知道勾的是哪一处，见 `BomSummaryTable` 的说明）。
+
   为什么单独一个文件：`BomField` 已经顶到组件行数上限（§1.2），而且「树」和「汇总表」
   是两种完全不同的骨架，混在一个文件里改哪边都要先看另一边。
 -->
 <script setup lang="ts">
 import type { PartAssist } from '../../api/parts'
-import { instanceTitle, rowCode, rowName, type TreeRow } from '../../ui/bom'
+import {
+  instanceTitle,
+  rowCode,
+  rowName,
+  type BomMarkSets,
+  type MarkKind,
+  type TreeRow
+} from '../../ui/bom'
 import KbProductButton from './KbProductButton.vue'
 
 const props = defineProps<{
@@ -17,11 +27,23 @@ const props = defineProps<{
   rows: TreeRow[]
   /** 零件号 → 目录信息（换标准件库名、决定挂不挂「产品」按钮） */
   infos: Record<string, PartAssist>
+  /** 已勾上的零件号（图纸 / 数模各一组） */
+  marks: BomMarkSets
 }>()
 
 const emit = defineEmits<{
   toggle: [row: TreeRow]
+  /** 勾 / 取消一格：`code` 是零件号，父组件负责写回块值 */
+  mark: [kind: MarkKind, code: string, next: boolean]
 }>()
+
+const MARK_TITLE: Record<MarkKind, string> = {
+  图纸: '系统里已经有这个件的图纸（2D）就勾上',
+  数模: '系统里已经有这个件的数模（3D）就勾上'
+}
+
+/** 两列的勾选种类（模板里 v-for 用，顺序就是列顺序）。 */
+const MARKS: MarkKind[] = ['图纸', '数模']
 </script>
 
 <template>
@@ -31,6 +53,8 @@ const emit = defineEmits<{
       <span class="head-cell name">名称</span>
       <span class="head-cell qty" title="一个父件下装几个（装子装配时按这个备料）">本层</span>
       <span class="head-cell qty" title="乘上祖先链的用量：整台总成实际要几个">累计</span>
+      <span class="head-cell mark" :title="MARK_TITLE['图纸']">图纸</span>
+      <span class="head-cell mark" :title="MARK_TITLE['数模']">数模</span>
     </div>
     <div v-for="row in props.rows" :key="row.path" class="trow">
       <span class="pcode" :style="{ paddingLeft: `${6 + row.depth * 12}px` }" :title="row.node.零件号">
@@ -53,6 +77,16 @@ const emit = defineEmits<{
       </span>
       <span class="qty mono" :title="instanceTitle({ 数量: row.node.本层, 实例名: row.node.实例名 })">{{ row.node.本层 }}</span>
       <span class="qty mono total" :title="`整台总成共 ${row.node.累计} 个`">{{ row.node.累计 }}</span>
+      <!-- 没有零件号的行没地方挂这个标记（键就是零件号），给一条横杠 -->
+      <span v-for="kind in MARKS" :key="kind" class="mark" :title="MARK_TITLE[kind]">
+        <el-checkbox
+          v-if="row.node.零件号"
+          size="small"
+          :model-value="props.marks[kind].has(row.node.零件号)"
+          @update:model-value="emit('mark', kind, row.node.零件号, Boolean($event))"
+        />
+        <span v-else class="dash">—</span>
+      </span>
     </div>
   </div>
 </template>
@@ -67,10 +101,10 @@ const emit = defineEmits<{
   min-width: 0;
 }
 
-/* 四列：零件号（带缩进）/ 名称 / 本层 / 累计 */
+/* 六列：零件号（带缩进）/ 名称 / 本层 / 累计 / 图纸 / 数模 */
 .trow {
   display: grid;
-  grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px;
+  grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px 40px 40px;
   align-items: center;
   gap: 6px;
   padding: 0 8px;
@@ -159,6 +193,24 @@ const emit = defineEmits<{
   color: var(--muted);
   background: color-mix(in srgb, var(--border) 45%, transparent);
   white-space: nowrap;
+}
+
+/* 勾选列：居中，别把行撑高（行高 24px，勾选框 20px） */
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.mark :deep(.el-checkbox) {
+  height: 20px;
+  margin-right: 0;
+}
+
+.mark .dash {
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .qty {
