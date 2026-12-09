@@ -3,7 +3,8 @@
 > 状态：v1 · 2026-12-09 · 阶段 1～14 已落地（实现落点见 §11～§23）
 > 相关代码：`crates/carre-core/src/harness/`（线束数据）、`electric.rs`（电器库）、
 > `connector/`（DJ 解析）、`ui/src/ui/sidebarLayout.ts`（侧栏分组）
-> 相关文档：[`AGENTS.md`](../AGENTS.md) §1 分层、§5 检查门
+> 相关文档：[`AGENTS.md`](../AGENTS.md) §1 分层、§5 检查门、
+> [`harness-architecture.md`](./harness-architecture.md)（整体思路与架构，先读那份）
 
 ---
 
