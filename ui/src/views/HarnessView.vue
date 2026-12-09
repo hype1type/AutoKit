@@ -11,12 +11,10 @@
  * - 孔号、id、编号**一个都不在这里生成**，全在 `carre_core::harness`。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { Plus, Refresh } from '@element-plus/icons-vue'
 import { save as saveDialogFn } from '@tauri-apps/plugin-dialog'
 
 import { listElectric, type PartRow } from '../api/electric'
 import {
-  createHarness,
   deleteHarness,
   harnessBom,
   harnessBomCsv,
@@ -37,11 +35,13 @@ import {
   type PinSetRow,
   type WireGroupRow
 } from '../api/harness'
-import ListPane from '../components/common/ListPane.vue'
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
-import ConnectorList from '../components/harness/ConnectorList.vue'
+import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
+import ConnectorTabs from '../components/harness/ConnectorTabs.vue'
 import GroupDialog from '../components/harness/GroupDialog.vue'
+import HarnessHead from '../components/harness/HarnessHead.vue'
+import HarnessNav from '../components/harness/HarnessNav.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
@@ -60,7 +60,8 @@ const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
 const draft = ref<HarnessDoc | null>(null)
 const baseline = ref('')
-const activeConnector = ref('')
+/** 当前选中的接插件**下标**（-1 = 没选）。 */
+const activeIndex = ref(-1)
 const pinSet = ref<PinSetRow | null>(null)
 const pinDirty = ref(false)
 const pinBusy = ref(false)
@@ -96,41 +97,46 @@ const power = usePowerOptions()
 const groupRows = ref<WireGroupRow[]>([])
 const showGroups = ref(false)
 
-/** 新建线束的两个输入。 */
-const newCode = ref('')
-const newName = ref('')/** 电器库里的护套（加接插件时选型号用）。 */
+/** 电器库里的护套（加接插件时选型号用）。 */
 const housings = ref<PartRow[]>([])
 
+/** 接插件属性弹窗开在哪一条（-1 = 没开）。 */
+const editIndex = ref(-1)
+const showConnector = ref(false)
+const editTarget = computed<ConnectorRow | null>(() =>
+  editIndex.value >= 0 ? draft.value?.connectors[editIndex.value] ?? null : null
+)
+
+/** 打开属性弹窗：记**下标**不记对象 —— 中途存盘会整份替换，拿着旧对象就改丢了。 */
+function openConnector(index: number): void {
+  editIndex.value = index
+  showConnector.value = true
+}
+
 /**
- * 图页改完了：写回草稿里的那一条。
+ * 属性弹窗确定：按下标替换草稿里那一条。
  *
- * 标在**接插件**上，导线自动继承（`carre_core::harness::sheets`）：导线几百根，
- * 一根根标必然和实际对不上。这里是草稿，跟线束一起保存 —— 格式校验（`/2` 这种
- * 没图号的）在后端保存时才报。
+ * 这里**不重读孔位**：还没保存，磁盘上仍是旧的孔数。孔数若改了，`PinTable`
+ * 会拿新孔数和旧行数比对，自己报「保存时按孔数重铺」—— 比静默重读诚实。
  */
-function setSheets(item: ConnectorRow, sheets: string[]): void {
-  item.sheets = sheets
+function applyConnector(row: ConnectorRow): void {
+  if (!draft.value || editIndex.value < 0) return
+  draft.value.connectors[editIndex.value] = row
 }
 
 const docDirty = computed(
   () => !!draft.value && JSON.stringify(draft.value) !== baseline.value
 )
 
-/** 当前选中的接插件（草稿里那份）。 */
-const connector = computed<ConnectorRow | undefined>(() =>
-  draft.value?.connectors.find((item) => item.id === activeConnector.value)
+/**
+ * 当前选中的接插件（草稿里那份）。
+ *
+ * 按**下标**而不是 id 取：新加的接插件 id 是空串（编号要保存后后端才分配），
+ * 按 id 匹配永远找不到它 —— 加完选不上，界面停在「还没保存过」。
+ */
+const connector = computed<ConnectorRow | undefined>(
+  () => draft.value?.connectors[activeIndex.value]
 )
-
-const drawingText = computed({
-  get: () => (draft.value ? draft.value.drawings.join('、') : ''),
-  set: (value: string) => {
-    if (!draft.value) return
-    draft.value.drawings = value
-      .split(/[,，、;；\s]+/)
-      .map((item) => item.trim())
-      .filter(Boolean)
-  }
-})
 
 async function loadList(): Promise<void> {
   try {
@@ -149,7 +155,7 @@ async function open(id: string): Promise<void> {
     const doc = await loadHarness(id)
     draft.value = doc
     baseline.value = JSON.stringify(doc)
-    activeConnector.value = doc.connectors[0]?.id ?? ''
+    activeIndex.value = doc.connectors.length ? 0 : -1
     await loadPins()
     await loadWires()
     await loadGroups()
@@ -163,7 +169,7 @@ async function open(id: string): Promise<void> {
 async function loadPins(): Promise<void> {
   pinSet.value = null
   pinDirty.value = false
-  const connectorId = activeConnector.value
+  const connectorId = connector.value?.id ?? ''
   if (!connectorId || !draft.value) return
   try {
     pinSet.value = await harnessPins(draft.value.id, connectorId)
@@ -191,28 +197,6 @@ const endpointList = wireView.options
 const wireIssues = wireView.issues
 const wireStat = wireView.stats
 
-async function create(): Promise<void> {
-  if (busy.value) return
-  const code = newCode.value.trim()
-  if (!code) {
-    toastError('线束号不能空（例：HX-0101）', '新建线束')
-    return
-  }
-  busy.value = true
-  try {
-    const row = await createHarness(code, newName.value.trim())
-    newCode.value = ''
-    newName.value = ''
-    await loadList()
-    await open(row.id)
-    toastOk(`已新建 ${row.code}`)
-  } catch (err) {
-    toastError(err, '新建线束')
-  } finally {
-    busy.value = false
-  }
-}
-
 async function saveDoc(): Promise<void> {
   if (!draft.value || busy.value) return
   busy.value = true
@@ -222,8 +206,9 @@ async function saveDoc(): Promise<void> {
     const doc = await loadHarness(draft.value.id)
     draft.value = doc
     baseline.value = JSON.stringify(doc)
-    if (!doc.connectors.some((item) => item.id === activeConnector.value)) {
-      activeConnector.value = doc.connectors[0]?.id ?? ''
+    // 重读后接插件顺序不变，下标还能用；只有越界（删空了）才归位
+    if (activeIndex.value >= doc.connectors.length) {
+      activeIndex.value = doc.connectors.length ? 0 : -1
     }
     await loadList()
     await loadPins()
@@ -262,7 +247,7 @@ async function remove(): Promise<void> {
     draft.value = null
     baseline.value = ''
     pinSet.value = null
-    activeConnector.value = ''
+    activeIndex.value = -1
     wires.load([], [], null, [])
     bom.value = null
     reloadKey.value += 1
@@ -294,6 +279,10 @@ function addConnector(model: string): void {
     remark: ''
   }
   draft.value.connectors.push(row)
+  // 加完就选中它：以前只 push 不选，新的一条 id 为空、按 id 选不上，
+  // 界面停在「这个接插件还没保存过」，看着像没加成功
+  activeIndex.value = draft.value.connectors.length - 1
+  pinSet.value = null
   pinDirty.value = false
 }
 
@@ -305,10 +294,13 @@ function addConnector(model: string): void {
  *
  * 草稿里刚加的（id 为空）没人引用得到，直接删；查不出来也不拦（删还是要能删）。
  */
-async function removeConnector(target: ConnectorRow): Promise<void> {
-  if (!draft.value) return
+async function removeConnector(index: number): Promise<void> {
+  const doc = draft.value
+  if (!doc) return
+  const target = doc.connectors[index]
+  if (!target) return
   if (target.id.trim()) {
-    const impact = await harnessImpact('connector', target.id, draft.value.id).catch(() => null)
+    const impact = await harnessImpact('connector', target.id, doc.id).catch(() => null)
     if (
       needsImpactConfirm(impact) &&
       !(await confirmAction(impactMessage(impact!, '删接插件'), {
@@ -320,19 +312,23 @@ async function removeConnector(target: ConnectorRow): Promise<void> {
       return
     }
   }
-  draft.value.connectors = draft.value.connectors.filter((item) => item !== target)
-  if (activeConnector.value === target.id) {
-    activeConnector.value = draft.value.connectors[0]?.id ?? ''
+  doc.connectors = doc.connectors.filter((item) => item !== target)
+  if (index === activeIndex.value) {
+    // 删的是当前这条：落到它前一条；删最后一条就落到新的最后一条
+    activeIndex.value = doc.connectors.length ? Math.min(index, doc.connectors.length - 1) : -1
     void loadPins()
+  } else if (index < activeIndex.value) {
+    // 删的是它前面那条：后面全往前挪一位，下标不跟着减，选中的人会悄悄换掉
+    activeIndex.value -= 1
   }
 }
 
-async function pickConnector(id: string): Promise<void> {
-  if (!id || id === activeConnector.value) return
+async function pickConnector(index: number): Promise<void> {
+  if (index < 0 || index === activeIndex.value) return
   if (pinDirty.value && !(await confirmAction('孔位有未保存的改动，换一个接插件就丢了。继续吗？', { danger: true }))) {
     return
   }
-  activeConnector.value = id
+  activeIndex.value = index
   await loadPins()
 }
 
@@ -518,8 +514,9 @@ async function applyNav(): Promise<void> {
   if (!intent?.harnessId) return
   await open(intent.harnessId)
   const target = intent.connector
-  if (target && draft.value?.connectors.some((item) => item.id === target)) {
-    activeConnector.value = target
+  const at = target ? draft.value?.connectors.findIndex((item) => item.id === target) ?? -1 : -1
+  if (at >= 0) {
+    activeIndex.value = at
     tab.value = 'pins'
     await loadPins()
   }
@@ -536,88 +533,36 @@ watch(
 
 <template>
   <div class="view">
-    <div class="toolbar">
-      <el-input
-        v-model="newCode"
-        size="small"
-        placeholder="线束号，例 HX-0101"
-        style="width: 170px"
-        @keyup.enter="create"
-      />
-      <el-input
-        v-model="newName"
-        size="small"
-        placeholder="名称（可空）"
-        style="width: 150px"
-        @keyup.enter="create"
-      />
-      <el-button size="small" type="primary" :icon="Plus" :loading="busy" @click="create">
-        新建线束
-      </el-button>
-      <span class="fill" />
-      <el-button size="small" :icon="Refresh" @click="loadList">刷新</el-button>
-    </div>
-
     <div class="body">
-      <ListPane tool-id="harness" title="线束" :count="rows.length">
-        <div class="list scroll">
-          <article
-            v-for="row in rows"
-            :key="row.id"
-            class="row"
-            :class="{ active: row.id === draft?.id }"
-            @click="open(row.id)"
-          >
-            <div class="line">
-              <span class="code mono">{{ row.code }}</span>
-              <span class="fill" />
-              <span class="count">{{ row.connectorCount }} 接插件</span>
-            </div>
-            <div class="line sub">{{ row.name || '（未命名）' }}</div>
-          </article>
-          <el-empty
-            v-if="!rows.length"
-            description="还没有线束：上面填线束号，点「新建线束」"
-            :image-size="70"
-          />
-        </div>
-      </ListPane>
+      <HarnessNav
+        :rows="rows"
+        :active-id="draft?.id ?? ''"
+        @open="open"
+        @refresh="loadList"
+        @created="open"
+      />
 
       <section class="pane detail-pane">
         <template v-if="draft">
-          <header class="pane-head">
-            <el-input v-model="draft.code" size="small" style="width: 140px" />
-            <el-input
-              v-model="draft.name"
-              size="small"
-              placeholder="名称"
-              style="width: 180px"
-            />
-            <el-input
-              v-model="drawingText"
-              size="small"
-              placeholder="图号（多个用、分隔）"
-              style="width: 220px"
-            />
-            <span v-if="docDirty" class="dirty">未保存</span>
-            <span class="fill" />
-            <el-button size="small" type="primary" :loading="busy" @click="saveDoc">
-              保存
-            </el-button>
-            <el-button size="small" @click="remove">删除</el-button>
-          </header>
+          <HarnessHead
+            :doc="draft"
+            :dirty="docDirty"
+            :busy="busy"
+            @save="saveDoc"
+            @remove="remove"
+          />
 
           <el-tabs v-model="tab" class="tabs">
             <el-tab-pane label="接插件 / 孔位" name="pins">
               <div class="pins-layout">
-                <ConnectorList
+                <ConnectorTabs
                   :connectors="draft.connectors"
-                  :active="activeConnector"
+                  :active="activeIndex"
                   :housings="housings"
                   @pick="pickConnector"
                   @add="addConnector"
                   @remove="removeConnector"
-                  @sheets="setSheets"
+                  @edit="openConnector"
                 />
 
                 <div class="pin-pane">
@@ -715,6 +660,13 @@ watch(
         <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
       </section>
     </div>
+
+    <ConnectorDialog
+      v-model="showConnector"
+      :connector="editTarget"
+      :housings="housings"
+      @save="applyConnector"
+    />
   </div>
 </template>
 
@@ -724,15 +676,6 @@ watch(
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
 }
 
 .fill {
@@ -766,65 +709,30 @@ watch(
   min-width: 0;
 }
 
-.pane-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  min-height: 34px;
-}
-
-.pane-title {
-  font-weight: 600;
-  font-size: 13px;
-}
-
 .count {
   font-size: 12px;
   color: var(--muted);
 }
 
-.dirty {
-  font-size: 12px;
-  color: var(--card-warn);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.row {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.row:hover {
-  background: var(--row-hover);
-}
-
-.row.active {
-  background: var(--accent-soft);
-}
-
-.line {
+/* 目录标题行里的小按钮（刷新） */
+.icon-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.line.sub {
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  margin-top: 2px;
+  cursor: pointer;
+  font-size: 13px;
 }
 
-.code {
-  font-size: 12px;
+.icon-btn:hover {
+  background: var(--row-hover);
+  color: var(--text);
 }
 
 .tabs {
@@ -845,17 +753,9 @@ watch(
 
 .pins-layout {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 4px 0;
-}
-
-.hint {
-  padding: 10px;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.6;
 }
 
 .pin-pane {
@@ -864,10 +764,7 @@ watch(
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.muted {
-  color: var(--muted);
+  padding: 0 10px;
 }
 
 .placeholder-note {
@@ -885,7 +782,4 @@ watch(
   padding: 4px 0;
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
 </style>

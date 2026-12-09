@@ -71,6 +71,8 @@ useHotkeys(() => [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }])
         <span class="pane-title">{{ title }}</span>
         <span v-if="count !== undefined" class="count">{{ count }}</span>
         <span class="fill" />
+        <!-- 各页自己的小按钮（刷新之类）。不传就什么都没有 -->
+        <slot name="actions" />
         <button type="button" class="fold" :title="`收起${title}（Ctrl+B）`" @click="toggle">
           <el-icon><DArrowLeft /></el-icon>
         </button>
