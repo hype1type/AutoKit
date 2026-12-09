@@ -12,11 +12,15 @@
 mod harness_group_rows;
 mod harness_power_rows;
 mod harness_rows;
+mod harness_schematic_rows;
 mod power;
+mod schematic;
 pub use harness_group_rows::*;
 pub use harness_power_rows::*;
 pub use harness_rows::*;
+pub use harness_schematic_rows::*;
 pub use power::*;
+pub use schematic::*;
 
 use tauri::State;
 

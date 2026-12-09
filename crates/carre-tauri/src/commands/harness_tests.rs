@@ -753,3 +753,6 @@ mod group;
 
 #[path = "harness_power_tests.rs"]
 mod power;
+
+#[path = "harness_schematic_tests.rs"]
+mod schematic;

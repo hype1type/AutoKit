@@ -1,0 +1,342 @@
+//! 回路图网表的单测。
+//!
+//! 钉住四件事：
+//!
+//! 1. **以哪头为基准，方向就跟着翻**（本端是起点 / 终点），箭头不能画反；
+//! 2. **没连线的孔按状态分三档**：预留 → 备用、空置 → 盲堵、已用 → 数据缺了线；
+//! 3. **孔号按数值排**（`2` 在 `10` 前面），否则图上的顺序对不上护套；
+//! 4. **数据有毛病要报出来**（孔位表里没这个孔、一个孔两根线、线径与要求不符），
+//!    但**一条都不拦** —— 这一页是只读的。
+
+use super::*;
+
+/// 临时目录（孔位与导线都要落盘才读得出来）。
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let stamp = format!(
+            "{}-{}",
+            tag,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let path = std::env::temp_dir().join(format!("carre-sch-{stamp}"));
+        std::fs::create_dir_all(&path).expect("建临时目录");
+        Self(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn pin(no: &str, state: &str, signal: &str, wire: Option<u32>) -> Pin {
+    Pin {
+        no: no.to_string(),
+        state: state.to_string(),
+        signal: signal.to_string(),
+        desc: format!("{signal} 的功能"),
+        kind: "信号".to_string(),
+        wire,
+        ..Pin::default()
+    }
+}
+
+fn wire(id: &str, no: &str, from: (&str, &str), to: (&str, &str), size: Option<u32>) -> Wire {
+    Wire {
+        id: id.to_string(),
+        no: no.to_string(),
+        from_connector: from.0.to_string(),
+        from_pin: from.1.to_string(),
+        to_connector: to.0.to_string(),
+        to_pin: to.1.to_string(),
+        wire: size,
+        ..Wire::default()
+    }
+}
+
+/// 一条两接插件的小线束：`c-0001`（3 孔）与 `c-0002`（2 孔）。
+fn harness(dir: &std::path::Path, pins_one: Vec<Pin>, pins_two: Vec<Pin>, wires: &[Wire]) -> Harness {
+    let mut item = Harness::new("h-0001", "HX-0101");
+    item.path = Some(dir.join("h-0001"));
+    item.add_connector(Connector {
+        code: "CN1".to_string(),
+        cavities: pins_one.len() as u32,
+        ..Connector::default()
+    });
+    item.add_connector(Connector {
+        code: "CN2".to_string(),
+        cavities: pins_two.len() as u32,
+        ..Connector::default()
+    });
+    let mut set = PinSet {
+        connector: "c-0001".to_string(),
+        ..PinSet::default()
+    };
+    set.configs
+        .insert(PinSet::DEFAULT_CONFIG.to_string(), pins_one);
+    item.save_pins(&set).expect("写孔位 1");
+    let mut set = PinSet {
+        connector: "c-0002".to_string(),
+        ..PinSet::default()
+    };
+    set.configs
+        .insert(PinSet::DEFAULT_CONFIG.to_string(), pins_two);
+    item.save_pins(&set).expect("写孔位 2");
+    item.save_wires(wires).expect("写导线");
+    item
+}
+
+/// 最常见的形状：一根线从 CN1 的 1 号孔出来去 CN2 的 1 号孔。
+fn basic(dir: &std::path::Path) -> Harness {
+    harness(
+        dir,
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "SPD_IN", Some(75))],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+    )
+}
+
+#[test]
+fn near_side_is_the_start() {
+    let dir = TempDir::new("near");
+    let item = basic(&dir.0);
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.code, "CN1");
+    assert_eq!(doc.rows.len(), 1);
+    let row = &doc.rows[0];
+    assert_eq!(row.near.no, "1");
+    assert_eq!(row.near.signal, "SPD");
+    assert_eq!(row.far_code, "CN2");
+    assert_eq!(row.far.no, "1");
+    assert_eq!(row.far.signal, "SPD_IN");
+    assert!(row.outward, "本端是起点");
+    assert!(doc.notes.is_empty(), "{:?}", doc.notes);
+}
+
+#[test]
+fn picked_from_the_far_side_flips_the_arrow() {
+    let dir = TempDir::new("far");
+    let item = basic(&dir.0);
+    let doc = schematic(&item, "c-0002").expect("画图");
+    assert_eq!(doc.code, "CN2");
+    assert_eq!(doc.rows[0].near.no, "1");
+    assert_eq!(doc.rows[0].far_code, "CN1");
+    assert!(!doc.rows[0].outward, "本端是终点，箭头反过来");
+}
+
+#[test]
+fn pins_are_sorted_by_number_not_by_text() {
+    let dir = TempDir::new("order");
+    let item = harness(
+        &dir.0,
+        vec![
+            pin("10", "已用", "S10", Some(75)),
+            pin("2", "已用", "S2", Some(75)),
+            pin("1", "已用", "S1", Some(75)),
+        ],
+        vec![
+            pin("1", "已用", "T1", None),
+            pin("2", "已用", "T2", None),
+            pin("10", "已用", "T10", None),
+        ],
+        &[
+            wire("w-1", "A", ("c-0001", "10"), ("c-0002", "10"), Some(75)),
+            wire("w-2", "B", ("c-0001", "2"), ("c-0002", "2"), Some(75)),
+            wire("w-3", "C", ("c-0001", "1"), ("c-0002", "1"), Some(75)),
+        ],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    let order: Vec<&str> = doc.rows.iter().map(|row| row.near.no.as_str()).collect();
+    assert_eq!(order, ["1", "2", "10"], "字典序会把 10 排到 2 前面");
+}
+
+#[test]
+fn unused_pins_split_into_three_kinds() {
+    let dir = TempDir::new("classify");
+    let item = harness(
+        &dir.0,
+        vec![
+            pin("1", "已用", "SPD", Some(75)),
+            pin("2", "预留", "", None),
+            pin("3", "空置", "", None),
+            pin("4", "已用", "NC", Some(75)),
+        ],
+        vec![pin("1", "已用", "SPD_IN", Some(75))],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows.len(), 1);
+    assert_eq!(doc.spare.len(), 1);
+    assert_eq!(doc.spare[0].no, "2");
+    assert_eq!(doc.empty.len(), 1, "空置要装盲堵");
+    assert_eq!(doc.dangling.len(), 1, "已用但没接线");
+    assert_eq!(doc.dangling[0].no, "4");
+    // 两件事都要说清楚，但都不挡（这一页只读）
+    assert!(doc.notes.iter().any(|note| note.contains("没接线")), "{:?}", doc.notes);
+    assert!(doc.notes.iter().any(|note| note.contains("盲堵")), "{:?}", doc.notes);
+}
+
+#[test]
+fn missing_pin_definition_is_reported_but_still_drawn() {
+    let dir = TempDir::new("nopin");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "SPD_IN", Some(75))],
+        // 9 号孔在孔位表里根本不存在
+        &[wire("w-0001", "C1", ("c-0001", "9"), ("c-0002", "1"), Some(75))],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows.len(), 1, "画不出来就真看不见了，还是要画");
+    assert_eq!(doc.rows[0].near.no, "9");
+    assert!(doc.rows[0].near.signal.is_empty());
+    assert!(
+        doc.notes.iter().any(|note| note.contains("孔位表里没有")),
+        "{:?}",
+        doc.notes
+    );
+}
+
+#[test]
+fn two_wires_on_one_pin_is_reported() {
+    let dir = TempDir::new("dup");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "A", None), pin("2", "已用", "B", None)],
+        &[
+            wire("w-1", "A", ("c-0001", "1"), ("c-0002", "1"), Some(75)),
+            wire("w-2", "B", ("c-0001", "1"), ("c-0002", "2"), Some(75)),
+        ],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert!(
+        doc.notes.iter().any(|note| note.contains("不止一根线")),
+        "{:?}",
+        doc.notes
+    );
+}
+
+#[test]
+fn size_mismatch_is_reported_with_both_numbers() {
+    let dir = TempDir::new("size");
+    let item = harness(
+        &dir.0,
+        // 孔上要求 0.75
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "SPD_IN", None)],
+        // 实际下的是 0.50
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(50))],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows[0].wire.size, Some(50));
+    let note = doc
+        .notes
+        .iter()
+        .find(|note| note.contains("要求"))
+        .expect("要报线径不一致");
+    assert!(note.contains("0.75"), "{note}");
+    assert!(note.contains("0.5"), "{note}");
+}
+
+#[test]
+fn missing_size_is_question_mark_not_zero() {
+    let dir = TempDir::new("nosize");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "SPD", None)],
+        vec![pin("1", "已用", "SPD_IN", None)],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), None)],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(size_text(doc.rows[0].wire.size), "?");
+    assert!(
+        doc.notes.iter().any(|note| note.contains("没填线径")),
+        "{:?}",
+        doc.notes
+    );
+}
+
+#[test]
+fn group_id_is_shown_as_its_code() {
+    let dir = TempDir::new("group");
+    let mut item = basic(&dir.0);
+    item.groups.push(WireGroup {
+        id: "g-0001".to_string(),
+        code: "P1".to_string(),
+        name: "CAN".to_string(),
+        kind: "双绞".to_string(),
+        ..WireGroup::default()
+    });
+    let wires = vec![Wire {
+        group: "g-0001".to_string(),
+        ..wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))
+    }];
+    item.save_wires(&wires).expect("写导线");
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows[0].wire.group, "P1", "图上要标人认得的组号");
+}
+
+#[test]
+fn wire_to_another_harness_is_reported() {
+    let dir = TempDir::new("cross");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "SPD_IN", None)],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-9999", "1"), Some(75))],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows.len(), 1);
+    assert_eq!(doc.rows[0].far_code, "c-9999", "找不到就标 id，别装看不见");
+    assert!(
+        doc.notes.iter().any(|note| note.contains("不在本线束里")),
+        "{:?}",
+        doc.notes
+    );
+}
+
+#[test]
+fn unknown_connector_is_an_error() {
+    let dir = TempDir::new("err");
+    let item = basic(&dir.0);
+    let err = schematic(&item, "c-0404").unwrap_err();
+    assert!(err.contains("c-0404"), "{err}");
+}
+
+#[test]
+fn outline_counts_used_and_wired() {
+    let dir = TempDir::new("outline");
+    let item = harness(
+        &dir.0,
+        vec![
+            pin("1", "已用", "SPD", Some(75)),
+            pin("2", "已用", "NC", Some(75)),
+            pin("3", "预留", "", None),
+        ],
+        vec![pin("1", "已用", "SPD_IN", None)],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+    );
+    let rows = outline(&item);
+    assert_eq!(rows.len(), 2);
+    let one = rows.iter().find(|row| row.code == "CN1").expect("CN1");
+    assert_eq!(one.used, 2);
+    assert_eq!(one.wired, 1);
+    let two = rows.iter().find(|row| row.code == "CN2").expect("CN2");
+    assert_eq!(two.used, 1);
+    assert_eq!(two.wired, 1);
+}
+
+#[test]
+fn pin_order_mixes_numbers_and_text() {
+    assert_eq!(pin_order("2", "10"), std::cmp::Ordering::Less);
+    assert_eq!(pin_order("A1", "A2"), std::cmp::Ordering::Less);
+    // 数字与文字混着时退回字面比较，不 panic
+    assert_eq!(pin_order("1", "A1"), std::cmp::Ordering::Less);
+}

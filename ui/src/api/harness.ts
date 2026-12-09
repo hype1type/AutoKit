@@ -452,6 +452,77 @@ export const harnessGroups = (harnessId: string) =>
 export const saveHarnessGroups = (harnessId: string, groups: WireGroupRow[]) =>
   call<GroupDoc>('harness_save_groups', { harnessId, groups })
 
+// ─────────────────────── 回路图（线维图，§22） ───────────────────────
+
+/** 图上的一侧孔。 */
+export interface SchematicPinRow {
+  no: string
+  signal: string
+  /** 功能描述：`车速信号输出(624*8)`。 */
+  desc: string
+  /** 信号 / 电源 / 接地。 */
+  kind: string
+}
+
+/** 图上的一根线。 */
+export interface SchematicWire {
+  id: string
+  no: string
+  /** 线径 `mm² × 100`；`null` = 没填（图上写 `?`，不是 0）。 */
+  size: number | null
+  color: string
+  color2: string
+  /** 线组组号（`P1`），空 = 不在任何组里。 */
+  group: string
+}
+
+/** 一行 = 一个连了线的孔。 */
+export interface SchematicLine {
+  near: SchematicPinRow
+  far: SchematicPinRow
+  farConnector: string
+  farCode: string
+  wire: SchematicWire
+  /** 本端是导线起点（箭头朝外）。 */
+  outward: boolean
+}
+
+/** 接插件清单里的一行（左上角的选择器）。 */
+export interface ConnectorOutlineRow {
+  id: string
+  code: string
+  model: string
+  cavities: number
+  used: number
+  /** 连了线的孔数。和 `used` 差出来的就是数据缺的线。 */
+  wired: number
+}
+
+/** 一张回路图 + 接插件清单（切接插件时清单不用再取一次）。 */
+export interface SchematicDoc {
+  connector: string
+  code: string
+  model: string
+  cavities: number
+  rows: SchematicLine[]
+  /** 预留孔（图上画虚线标「备用」）。 */
+  spare: SchematicPinRow[]
+  /** 空置孔（要装盲堵，图上不画）。 */
+  empty: SchematicPinRow[]
+  /** 已用但没接线：图上画不出来，只能列出来。 */
+  dangling: SchematicPinRow[]
+  notes: string[]
+  outline: ConnectorOutlineRow[]
+}
+
+/**
+ * 画一张回路图。`connector` 空 = 让后端挑一个有线的。
+ *
+ * 图**不存任何东西**：全是导线表 + 孔位表算出来的，所以这个接口只有读。
+ */
+export const harnessSchematic = (harnessId: string, connector = '') =>
+  call<SchematicDoc>('harness_schematic', { harnessId, connector })
+
 // ─────────────────────── 电源分配 / 接地（§21） ───────────────────────
 
 /**
