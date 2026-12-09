@@ -91,7 +91,7 @@ async function create(): Promise<void> {
       <article
         v-for="row in rows"
         :key="row.id"
-        class="row"
+        class="item"
         :class="{ active: row.id === activeId, 'no-conn': !row.connectorCount }"
         :title="row.remark"
         @click="emit('open', row.id)"
@@ -168,36 +168,39 @@ async function create(): Promise<void> {
 }
 
 /*
- * 一条线束 = 两行：编号 + 接插件数（右侧圆角标签）+ 名称。
- * 原来是「编号 …… 2 接插件」挤一行、名称另起一行，编号和数字隔着一条长空白，
- * 读起来像是两条不相干的字段。现在编号独占左侧，数量收进右侧小胶囊里 ——
- * 它是「几个」这种计数信息，不该和编号同权重并排。
+ * 一条线束 = 两行：编号 + 接插件数（右侧圆角标签）/ 名称。
+ * 编号独占第一行左侧，数量收进右侧小胶囊（它是「几个」，不该和编号同权重并排），
+ * 名称在编号下面一行。
+ *
+ * 类名是 `item` 不是 `row`：`styles/base.css` 里有个全局工具类 `.row{display:flex}`，
+ * scoped 样式压不掉它（两条规则不冲突时，未声明的 `display` 就按全局的 flex 走），
+ * 两行会被并成一行 —— 之前列表看着「全挤在一行」就是这个原因。
  */
-.row {
+.item {
   position: relative;
-  padding: 7px 9px 7px 11px;
+  padding: 6px 4px 7px 9px;
   border-radius: var(--radius);
   cursor: pointer;
 }
 
-.row + .row {
+.item + .item {
   margin-top: 1px;
 }
 
-.row:hover {
+.item:hover {
   background: var(--row-hover);
 }
 
-.row.active {
+.item.active {
   background: var(--accent-soft);
 }
 
 /* 选中不是只换底色：左侧一根 3px 短竖条，扫一眼列表就知道在哪条 */
-.row.active::before {
+.item.active::before {
   content: '';
   position: absolute;
-  left: 2px;
-  top: 7px;
+  left: 1px;
+  top: 6px;
   bottom: 7px;
   width: 3px;
   border-radius: 2px;
@@ -222,6 +225,10 @@ async function create(): Promise<void> {
   color: var(--text);
 }
 
+/*
+ * 胶囊贴到行右边缘：`4px` 的行内右距 + 列表 `6px` = 10px，和标题栏的
+ * 折叠按钮对齐，不同行、不同宽度下都落在同一条竖线上。
+ */
 .pill {
   flex: none;
   padding: 0 6px;
@@ -233,11 +240,11 @@ async function create(): Promise<void> {
   font-variant-numeric: tabular-nums;
 }
 
-/*/*
+/*
  * 一个接插件都没有的线束，标签压成描边而不是实底 —— 空线束在列表里
  * 应该弱下去，而不是和做好的线束一样显眼。
  */
-.row.no-conn .pill {
+.item.no-conn .pill {
   background: transparent;
   color: var(--hint-text);
   box-shadow: inset 0 0 0 1px var(--border);

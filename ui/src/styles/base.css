@@ -228,6 +228,11 @@ textarea,
 
 /* ---------- 布局小工具（视图层共用） ---------- */
 
+/*
+ * 注意：`.row` 是**全局**工具类。组件里自己的行不要再叫 `row` —— scoped 样式只压得掉
+ * 同名属性，`display` 没写就按这里的 `flex` 走，两行会被并成一行（线束目录踩过）。
+ * 组件内的行用 `item` / `entry`。
+ */
 .row {
   display: flex;
   align-items: center;

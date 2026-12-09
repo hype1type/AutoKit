@@ -40,7 +40,7 @@ function mountNav(rows: HarnessRow[], activeId = '') {
 describe('线束目录', () => {
   it('编号与接插件数分居两行：数量在胶囊里，名称在下面一行', () => {
     const { wrapper } = mountNav([row({})])
-    const item = wrapper.find('.row')
+    const item = wrapper.find('.item')
 
     expect(item.find('.top .code').text()).toBe('DX111')
     expect(item.find('.top .pill').text()).toBe('2 接插件')
@@ -49,9 +49,15 @@ describe('线束目录', () => {
     expect(item.find('.top').text()).not.toContain('测试')
   })
 
+  it('行不叫 row：全局工具类 `.row{display:flex}` 会把两行并成一行', () => {
+    const { wrapper } = mountNav([row({})])
+    // scoped 样式压不掉全局的 display：类名撞上，两行就并排了
+    expect(wrapper.find('.item').classes()).not.toContain('row')
+  })
+
   it('没有接插件的那条，胶囊压成描边（空线束在列表里弱下去）', () => {
     const { wrapper } = mountNav([row({ connectorCount: 0 })])
-    const item = wrapper.find('.row')
+    const item = wrapper.find('.item')
 
     expect(item.classes()).toContain('no-conn')
     expect(item.find('.pill').text()).toBe('0 接插件')
@@ -67,7 +73,7 @@ describe('线束目录', () => {
 
   it('选中的那条有 active 标记，其它没有', () => {
     const { wrapper } = mountNav([row({}), row({ id: 'h-2', code: 'HX-0101' })], 'h-2')
-    const items = wrapper.findAll('.row')
+    const items = wrapper.findAll('.item')
 
     expect(items[0].classes()).not.toContain('active')
     expect(items[1].classes()).toContain('active')
@@ -75,7 +81,7 @@ describe('线束目录', () => {
 
   it('点一行发出 open（带 id），不与选中混淆', async () => {
     const { wrapper } = mountNav([row({}), row({ id: 'h-2', code: 'HX-0101' })])
-    await wrapper.findAll('.row')[1].trigger('click')
+    await wrapper.findAll('.item')[1].trigger('click')
 
     expect(wrapper.emitted('open')?.[0]).toEqual(['h-2'])
   })
@@ -83,7 +89,7 @@ describe('线束目录', () => {
   it('备注挂在整行 title 上，不占版面', () => {
     const { wrapper } = mountNav([row({ remark: '前舱走线，待改' })])
 
-    expect(wrapper.find('.row').attributes('title')).toBe('前舱走线，待改')
+    expect(wrapper.find('.item').attributes('title')).toBe('前舱走线，待改')
   })
 
   it('目录本身仍能收起（共用 ListPane）', async () => {
@@ -93,6 +99,6 @@ describe('线束目录', () => {
     await flushPromises()
 
     expect(store.paneFolded['harness']).toBe(true)
-    expect(wrapper.find('.row').exists()).toBe(false)
+    expect(wrapper.find('.item').exists()).toBe(false)
   })
 })
