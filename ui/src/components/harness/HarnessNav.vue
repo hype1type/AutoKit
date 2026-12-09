@@ -92,15 +92,15 @@ async function create(): Promise<void> {
         v-for="row in rows"
         :key="row.id"
         class="row"
-        :class="{ active: row.id === activeId }"
+        :class="{ active: row.id === activeId, 'no-conn': !row.connectorCount }"
+        :title="row.remark"
         @click="emit('open', row.id)"
       >
-        <div class="line">
+        <div class="top">
           <span class="code mono">{{ row.code }}</span>
-          <span class="fill" />
-          <span class="count">{{ row.connectorCount }} 接插件</span>
+          <span class="pill">{{ row.connectorCount }} 接插件</span>
         </div>
-        <div class="line sub">{{ row.name || '（未命名）' }}</div>
+        <div class="name" :class="{ empty: !row.name }">{{ row.name || '未命名' }}</div>
       </article>
 
       <div class="new-row">
@@ -164,12 +164,24 @@ async function create(): Promise<void> {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  padding: 4px 6px 6px;
 }
 
+/*
+ * 一条线束 = 两行：编号 + 接插件数（右侧圆角标签）+ 名称。
+ * 原来是「编号 …… 2 接插件」挤一行、名称另起一行，编号和数字隔着一条长空白，
+ * 读起来像是两条不相干的字段。现在编号独占左侧，数量收进右侧小胶囊里 ——
+ * 它是「几个」这种计数信息，不该和编号同权重并排。
+ */
 .row {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  position: relative;
+  padding: 7px 9px 7px 11px;
+  border-radius: var(--radius);
   cursor: pointer;
+}
+
+.row + .row {
+  margin-top: 1px;
 }
 
 .row:hover {
@@ -180,30 +192,69 @@ async function create(): Promise<void> {
   background: var(--accent-soft);
 }
 
-.line {
+/* 选中不是只换底色：左侧一根 3px 短竖条，扫一眼列表就知道在哪条 */
+.row.active::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.top {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.line.sub {
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 2px;
-}
-
 .code {
-  font-size: 12px;
-}
-
-.count {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.fill {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pill {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/*/*
+ * 一个接插件都没有的线束，标签压成描边而不是实底 —— 空线束在列表里
+ * 应该弱下去，而不是和做好的线束一样显眼。
+ */
+.row.no-conn .pill {
+  background: transparent;
+  color: var(--hint-text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.name {
+  margin-top: 1px;
+  padding-right: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name.empty {
+  color: var(--hint-text);
 }
 
 .mono {
@@ -211,7 +262,7 @@ async function create(): Promise<void> {
 }
 
 .new-row {
-  padding: 6px 8px;
+  padding: 4px 6px 6px;
 }
 
 .new-open {
