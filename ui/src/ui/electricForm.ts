@@ -8,7 +8,7 @@
  * `carre_core::electric` 一致；显示时除以 100，录进来时乘回去。
  */
 
-import type { GuessRow, PartKind, PartRow } from '../api/electric'
+import type { PartKind, PartRow } from '../api/electric'
 
 /** 类别，顺序就是界面上按钮的顺序。与 core 的 `PartKind::as_str()` 一一对应。 */
 export const PART_KINDS: PartKind[] = ['护套', '端子', '防水栓', '盲堵', '其它']
@@ -102,53 +102,4 @@ export function partSummary(part: PartRow): string {
   if (part.gender) bits.push(part.gender)
   if (part.sealing) bits.push(part.sealing)
   return bits.join(' · ')
-}
-
-/**
- * 把「按件号猜出来的字段」并进草稿，返回**实际填了哪几项**（中文名，给提示行用）。
- *
- * 两条规矩：
- *
- * 1. **只动件号直读的那几项**：类别 / 名称 / 系列 / 孔数 / 公母 / 线径。
- *    防护、适配覆盖、备注是人的判断（件号里没写），一个字符都不碰。
- * 2. **这几项每次解析都重算**，包括「这次读不出来就清空」。不做「只填空着的」——
- *    改完件号再解析却留着上一个件号的系列，是这里最危险的一种脏数据：
- *    它看着有值，适配却全错，而且没人会再去核。人的手改在提示行里看得见。
- */
-export function fillGuess(draft: PartRow, guess: GuessRow): string[] {
-  // 认不出就一个字都不改：空白会提醒人补，编一个值不会
-  if (!guess.kind) return []
-  const filled: string[] = []
-
-  if (draft.kind !== guess.kind) {
-    draft.kind = guess.kind
-    filled.push('类别')
-  }
-  if (draft.name !== guess.name) {
-    draft.name = guess.name
-    if (guess.name) filled.push('名称')
-  }
-  if (draft.series !== guess.series) {
-    draft.series = guess.series
-    if (guess.series) filled.push('系列')
-  }
-  // 孔数只有护套有：猜成端子就清空（端子上带孔数是脏数据）
-  const cavities = guess.kind === '护套' ? guess.cavities : null
-  if (draft.cavities !== cavities) {
-    draft.cavities = cavities
-    if (cavities !== null) filled.push('孔数')
-  }
-  if (draft.gender !== guess.gender) {
-    draft.gender = guess.gender
-    if (guess.gender) filled.push('公母')
-  }
-  if (draft.wireLo !== guess.wireLo) {
-    draft.wireLo = guess.wireLo
-    if (guess.wireLo !== null) filled.push('线径下限')
-  }
-  if (draft.wireHi !== guess.wireHi) {
-    draft.wireHi = guess.wireHi
-    if (guess.wireHi !== null) filled.push('线径上限')
-  }
-  return filled
 }

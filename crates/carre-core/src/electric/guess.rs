@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::connector::{self, Parsed, Rule};
 
-use super::PartKind;
+use super::{ElectricPart, PartKind};
 
 /// 一件「按件号猜出来的字段」。
 ///
@@ -85,7 +85,22 @@ const WIRE_SPANS: &[(&str, u32, Option<u32>)] = &[
 ///
 /// 内部走 `Rule::Auto`：现在只挂着 DJ 一套，以后加 AMP 不用改这里的调用方。
 pub fn guess_part(code: &str) -> Guess {
-    let parsed = connector::parse(code, Rule::Auto);
+    guess_parsed(&connector::parse(code, Rule::Auto))
+}
+
+/// 一段多行文本 → 若干条结果（批量导入用）。
+///
+/// 每行只认第一列：从 Excel 粘过来常常带名称，`partcode::split_part_line` 已经
+/// 处理过这个约定，别在这里再切一次。
+pub fn guess_lines(text: &str) -> Vec<Guess> {
+    connector::parse_lines(text, Rule::Auto)
+        .iter()
+        .map(guess_parsed)
+        .collect()
+}
+
+/// 已经解析过的型号 → 能确定的字段（批量导入用的就是这条）。
+pub fn guess_parsed(parsed: &Parsed) -> Guess {
     let mut out = Guess {
         code: parsed.input.clone(),
         rule: parsed.rule.clone(),
@@ -95,8 +110,8 @@ pub fn guess_part(code: &str) -> Guess {
         ..Guess::default()
     };
     match parsed.kind.as_str() {
-        "housing" => fill_housing(&parsed, &mut out),
-        "term" => fill_terminal(&parsed, &mut out),
+        "housing" => fill_housing(parsed, &mut out),
+        "term" => fill_terminal(parsed, &mut out),
         _ => {
             // 认不出：`kind` 留 `None`。把理由带上，界面照原话说给人听；
             // 这里不追加「请手填」之类的废话 —— 界面自己会说。
@@ -175,6 +190,71 @@ fn fill_terminal(parsed: &Parsed, out: &mut Guess) {
         return;
     }
     out.name = format!("{name}端子");
+}
+
+/// 把猜出来的字段写进一条电器件，返回**实际改动了哪几项**（中文名）。
+///
+/// 两条规矩（与界面上「解析」按钮一致，因为两边走的是同一个函数）：
+///
+/// 1. **只动件号直读的那几项**：类别 / 名称 / 系列 / 孔数 / 公母 / 线径。
+///    防护等级、适配覆盖、备注是人的判断 —— 件号里没写，一个字符都不碰。
+/// 2. **每次调用都重算**，包括「这次读不出来就把这项清空」。不做「只填空着的」：
+///    改完件号再解析却留着上一个件号的系列，看着有值、适配全错，还没人会去核。
+///
+/// 认不出（`guess.kind` 为空）时**一个字都不改**，返回空表 —— 空白会提醒人补。
+pub fn apply_guess(part: &mut ElectricPart, guess: &Guess) -> Vec<String> {
+    let mut changed: Vec<String> = Vec::new();
+    let Some(kind) = guess.kind else {
+        return changed;
+    };
+
+    if part.kind != kind {
+        part.kind = kind;
+        changed.push("类别".to_string());
+    }
+    if part.name != guess.name {
+        part.name = guess.name.clone();
+        if !guess.name.is_empty() {
+            changed.push("名称".to_string());
+        }
+    }
+    if part.series != guess.series {
+        part.series = guess.series.clone();
+        if !guess.series.is_empty() {
+            changed.push("系列".to_string());
+        }
+    }
+    // 孔数只有护套有：猜成端子就清空（端子上带孔数是脏数据）
+    let cavities = if kind == PartKind::Sheath {
+        guess.cavities
+    } else {
+        None
+    };
+    if part.cavities != cavities {
+        part.cavities = cavities;
+        if cavities.is_some() {
+            changed.push("孔数".to_string());
+        }
+    }
+    if part.gender != guess.gender {
+        part.gender = guess.gender.clone();
+        if !guess.gender.is_empty() {
+            changed.push("公母".to_string());
+        }
+    }
+    if part.wire_lo != guess.wire_lo {
+        part.wire_lo = guess.wire_lo;
+        if guess.wire_lo.is_some() {
+            changed.push("线径下限".to_string());
+        }
+    }
+    if part.wire_hi != guess.wire_hi {
+        part.wire_hi = guess.wire_hi;
+        if guess.wire_hi.is_some() {
+            changed.push("线径上限".to_string());
+        }
+    }
+    changed
 }
 
 fn text_of(parsed: &Parsed, field: &str) -> String {

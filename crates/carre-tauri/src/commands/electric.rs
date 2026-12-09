@@ -11,7 +11,11 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use carre_core::electric::{guess_part, ElectricPart, Guess, PartKind};
+use std::collections::HashSet;
+
+use carre_core::electric::{
+    apply_guess, guess_lines, guess_part, ElectricPart, Guess, PartKind,
+};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -130,15 +134,31 @@ pub fn pick(
     Ok(library.pick(&host, PartKind::parse(kind), wire).map(PartRow::of))
 }
 
-/// 按件号猜字段（DJ 接插件规则）。
+/// 「按件号填一份草稿」的结果。
 ///
-/// 纯查询：**不读库、不落盘**。所以件号还是新的（库里没有）也能先填出系列 / 孔数 /
-/// 公母，人再补防水等级和适配覆盖。认不出就返回 `kind: null`，界面一个字都不改。
-///
-/// 规则在 `carre_core::electric::guess_part` 里，这里不重写一遍 —— 以后批量导入
-/// 走的是同一个函数，两边猜出来的东西必须一样。
-pub fn guess(code: &str) -> Guess {
-    guess_part(code)
+/// 把合并规则（哪几项归件号、哪几项归人）放在 core 的 `apply_guess` 里，
+/// 这一层只做 `PartRow` ↔ `ElectricPart` 的翻译 —— 否则界面上「解析」和批量导入
+/// 会各有一份规则，迟早算出不同结果。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuessFill {
+    pub guess: Guess,
+    /// 合并后的那条（认不出时原样返回）。
+    pub part: PartRow,
+    /// 实际改动了哪几项（中文名，给提示行）。
+    pub filled: Vec<String>,
+}
+
+/// 按件号把一份草稿补齐。**不读库、不落盘**：新增时库里还没有这条也能先填出来。
+pub fn guess_fill(row: PartRow, code: &str) -> GuessFill {
+    let guess = guess_part(code);
+    let mut part = row.into_part();
+    let filled = apply_guess(&mut part, &guess);
+    GuessFill {
+        guess,
+        part: PartRow::of(&part),
+        filled,
+    }
 }
 
 /// 反向：这个件能装进哪些护套。
@@ -192,6 +212,191 @@ pub fn remove(state: &AppState, code: &str) -> CmdResult<bool> {
 }
 
 // ---------------------------------------------------------------------------
+// 批量
+// ---------------------------------------------------------------------------
+
+/// 批量导入 / 批量补齐的一行结果。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRow {
+    pub code: String,
+    /// 处理完之后的类别（没处理时是原样）。
+    pub kind: String,
+    pub name: String,
+    /// 改动了哪几项；跳过时说为什么跳过。
+    pub note: String,
+    /// `新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别`。
+    pub status: String,
+}
+
+/// 一次批量的汇总。`rows` 与输入行一一对应（重复的除外），界面直接铺成一张表。
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub rows: Vec<ImportRow>,
+    pub added: usize,
+    pub updated: usize,
+    pub skipped: usize,
+}
+
+/// 批量导入：一段多行文本 → 一条条写进库。
+///
+/// - 一行一个件号（Excel 粘过来带名称也行，只认第一列）；
+/// - `overwrite = false`：库里已有的**跳过**（导入新件用）；
+/// - `overwrite = true`：已有条目按件号重算那几项（批量补齐用）；
+/// - `dry_run = true`：只算不写，给界面先看一眼再决定 —— 批量写入不该是「点了才知道」。
+///
+/// 认不出的件号（DJ 以外的厂家件）**不写库**，只报一句为什么。空白会提醒人补，
+/// 编一个值不会。
+pub fn import(
+    state: &AppState,
+    text: &str,
+    overwrite: bool,
+    dry_run: bool,
+) -> CmdResult<ImportResult> {
+    let mut library = (*state.electric()).clone();
+    let mut result = ImportResult::default();
+    // 同一批里重复出现时只认第一条：后出现的若也写，等于让人对着两行一样的记录猜哪条生效
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for guess in guess_lines(text) {
+        let code = guess.code.trim().to_string();
+        let key = code.to_uppercase();
+        if !guess.is_known() {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: String::new(),
+                name: String::new(),
+                note: guess.notes.join("；"),
+                status: "未识别".to_string(),
+            });
+            continue;
+        }
+        if !seen.insert(key) {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: guess.kind.map(|kind| kind.as_str().to_string()).unwrap_or_default(),
+                name: guess.name.clone(),
+                note: "同一批里出现了两次，只写第一条".to_string(),
+                status: "重复".to_string(),
+            });
+            continue;
+        }
+
+        let existing = library.get(&code).cloned();
+        if existing.is_some() && !overwrite {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: guess.kind.map(|kind| kind.as_str().to_string()).unwrap_or_default(),
+                name: guess.name.clone(),
+                note: "库里已有这一条：要按件号重算就勾「覆盖已存在的条目」".to_string(),
+                status: "已存在".to_string(),
+            });
+            continue;
+        }
+
+        let had = existing.is_some();
+        let mut part = existing.unwrap_or_else(|| ElectricPart::new(code.clone(), PartKind::Other));
+        let filled = apply_guess(&mut part, &guess);
+        if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
+            // 件号里读不出孔数的护套存不进库（孔位定义的行数按它生成）
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: part.kind.as_str().to_string(),
+                name: part.name.clone(),
+                note: "护套读不出孔数，先别入库".to_string(),
+                status: "未识别".to_string(),
+            });
+            continue;
+        }
+
+        let status = if had { "覆盖" } else { "新增" };
+        if had {
+            result.updated += 1;
+        } else {
+            result.added += 1;
+        }
+        result.rows.push(ImportRow {
+            code: part.code.clone(),
+            kind: part.kind.as_str().to_string(),
+            name: part.name.clone(),
+            note: if filled.is_empty() {
+                "没有要改的字段（已经和件号一致）".to_string()
+            } else {
+                filled.join("、")
+            },
+            status: status.to_string(),
+        });
+        if !dry_run {
+            library.upsert(part);
+        }
+    }
+
+    if !dry_run && result.added + result.updated > 0 {
+        library.save()?;
+        state.reload_electric();
+    }
+    Ok(result)
+}
+
+/// 批量补齐：库里每一条都按件号重算那几项（**覆盖已有值**）。
+///
+/// 人填的那几项（防护等级 / 适配覆盖 / 备注）不动 —— 件号里没写，就不该被批量改。
+/// 认不出的条目原样留着并在结果里列出来，不静默跳过。
+pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
+    let mut library = (*state.electric()).clone();
+    let parts: Vec<ElectricPart> = library.iter().cloned().collect();
+    let mut result = ImportResult::default();
+
+    for mut part in parts {
+        let code = part.code.clone();
+        let guess = guess_part(&code);
+        if !guess.is_known() {
+            result.skipped += 1;
+            result.rows.push(ImportRow {
+                code,
+                kind: part.kind.as_str().to_string(),
+                name: part.name.clone(),
+                note: guess.notes.join("；"),
+                status: "未识别".to_string(),
+            });
+            continue;
+        }
+        let changed = apply_guess(&mut part, &guess);
+        let status = if changed.is_empty() { "无变化" } else { "覆盖" };
+        if changed.is_empty() {
+            result.skipped += 1;
+        } else {
+            result.updated += 1;
+        }
+        result.rows.push(ImportRow {
+            code,
+            kind: part.kind.as_str().to_string(),
+            name: part.name.clone(),
+            note: if changed.is_empty() {
+                "字段已经和件号一致".to_string()
+            } else {
+                changed.join("、")
+            },
+            status: status.to_string(),
+        });
+        if !dry_run && !changed.is_empty() {
+            library.upsert(part);
+        }
+    }
+
+    if !dry_run && result.updated > 0 {
+        library.save()?;
+        state.reload_electric();
+    }
+    Ok(result)
+}
+
+// ---------------------------------------------------------------------------
 // 命令壳
 // ---------------------------------------------------------------------------
 
@@ -234,8 +439,8 @@ pub fn electric_hosts(state: State<'_, AppState>, code: String) -> CmdResult<Vec
 }
 
 #[tauri::command]
-pub fn electric_guess(code: String) -> Guess {
-    guess(&code)
+pub fn electric_guess_fill(part: PartRow, code: String) -> GuessFill {
+    guess_fill(part, &code)
 }
 
 #[tauri::command]
@@ -246,6 +451,21 @@ pub fn electric_save(state: State<'_, AppState>, part: PartRow) -> CmdResult<Par
 #[tauri::command]
 pub fn electric_remove(state: State<'_, AppState>, code: String) -> CmdResult<bool> {
     remove(&state, &code)
+}
+
+#[tauri::command]
+pub fn electric_import(
+    state: State<'_, AppState>,
+    text: String,
+    overwrite: bool,
+    dry_run: bool,
+) -> CmdResult<ImportResult> {
+    import(&state, &text, overwrite, dry_run)
+}
+
+#[tauri::command]
+pub fn electric_fill_all(state: State<'_, AppState>, dry_run: bool) -> CmdResult<ImportResult> {
+    fill_all(&state, dry_run)
 }
 
 #[cfg(test)]

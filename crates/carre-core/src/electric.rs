@@ -34,7 +34,7 @@ use serde::{Serialize, Serializer};
 use crate::paths;
 
 mod guess;
-pub use guess::{guess_part, Guess};
+pub use guess::{apply_guess, guess_lines, guess_parsed, guess_part, Guess};
 
 /// 器件类别。
 ///

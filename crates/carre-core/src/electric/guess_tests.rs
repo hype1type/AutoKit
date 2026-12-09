@@ -102,3 +102,87 @@ fn normalizes_before_guessing() {
     // 回显的是用户原样（去掉首尾空白），不是归一化后的全大写
     assert_eq!(guess.code, "dj7021-6.3-21");
 }
+
+/// 多行文本：一行一条，空行跳过，Excel 粘过来的「件号<Tab>名称」只取件号。
+#[test]
+fn guess_lines_takes_one_part_per_line() {
+    let text = "DJ7021-6.3-21\n\n  DJ621-E6.3B  \nZD123\t扎带\n";
+    let rows = guess_lines(text);
+
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].kind, Some(PartKind::Sheath));
+    assert_eq!(rows[1].kind, Some(PartKind::Terminal));
+    assert_eq!(rows[1].code, "DJ621-E6.3B");
+    // 第二列（名称）不该混进件号里
+    assert_eq!(rows[2].code, "ZD123");
+    assert!(!rows[2].is_known());
+}
+
+fn part(code: &str) -> ElectricPart {
+    ElectricPart::new(code, PartKind::Sheath)
+}
+
+/// 覆盖已有值：直读字段跟着件号重算。
+#[test]
+fn apply_guess_overwrites_the_fields_the_code_owns() {
+    let mut item = part("DJ7021-6.3-21");
+    item.name = "随手写的".into();
+    item.series = "4.8".into();
+    item.cavities = Some(6);
+    item.gender = "插头".into();
+
+    let changed = apply_guess(&mut item, &guess_part("DJ7021-6.3-21"));
+
+    assert_eq!(item.kind, PartKind::Sheath);
+    assert_eq!(item.name, "2 孔 6.3 扁平护套（插座）");
+    assert_eq!(item.series, "6.3");
+    assert_eq!(item.cavities, Some(2));
+    assert_eq!(item.gender, "插座");
+    assert_eq!(changed, vec!["名称", "系列", "孔数", "公母"]);
+}
+
+/// 猜成端子：孔数被清空（端子上带孔数是脏数据），线径填上。
+#[test]
+fn apply_guess_clears_cavities_when_the_code_is_a_terminal() {
+    let mut item = part("DJ621-E6.3B");
+    item.cavities = Some(3);
+
+    let changed = apply_guess(&mut item, &guess_part("DJ621-E6.3B"));
+
+    assert_eq!(item.kind, PartKind::Terminal);
+    assert_eq!(item.cavities, None);
+    assert_eq!(item.wire_lo, Some(100));
+    assert_eq!(item.wire_hi, Some(150));
+    assert!(changed.contains(&"类别".to_string()));
+    assert!(!changed.contains(&"孔数".to_string()));
+}
+
+/// 人的判断（防护 / 适配覆盖 / 备注）一个字符都不碰。
+#[test]
+fn apply_guess_leaves_human_decisions_alone() {
+    let mut item = part("DJ7021-6.3-21");
+    item.sealing = "IP67".into();
+    item.fits = vec!["X-1".into()];
+    item.remark = "手写备注".into();
+
+    apply_guess(&mut item, &guess_part("DJ7021-6.3-21"));
+
+    assert_eq!(item.sealing, "IP67");
+    assert_eq!(item.fits, vec!["X-1".to_string()]);
+    assert_eq!(item.remark, "手写备注");
+}
+
+/// 认不出就不动：连「清空」都不做。
+#[test]
+fn apply_guess_does_nothing_for_unknown_codes() {
+    let mut item = part("ZD123");
+    item.series = "6.3".into();
+    item.name = "老名字".into();
+
+    let changed = apply_guess(&mut item, &guess_part("ZD123"));
+
+    assert!(changed.is_empty());
+    assert_eq!(item.kind, PartKind::Sheath);
+    assert_eq!(item.series, "6.3");
+    assert_eq!(item.name, "老名字");
+}

@@ -71,8 +71,55 @@ export const electricHosts = (code: string) => call<PartRow[]>('electric_hosts',
 /** 新增或覆盖一条（键是件号）。 */
 export const saveElectric = (part: PartRow) => call<PartRow>('electric_save', { part })
 
-/** 按件号猜字段（不读库：新增时库里还没有这条也能猜）。 */
-export const electricGuess = (code: string) => call<GuessRow>('electric_guess', { code })
+/**
+ * 批量导入 / 批量补齐的一行结果。
+ *
+ * `status`：`新增` / `覆盖` / `无变化` / `已存在` / `重复` / `未识别`。
+ * `note`：改动了哪几项，或者为什么跳过。
+ */
+export interface ImportRow {
+  code: string
+  kind: string
+  name: string
+  note: string
+  status: string
+}
+
+export interface ImportResult {
+  rows: ImportRow[]
+  added: number
+  updated: number
+  skipped: number
+}
+
+/**
+ * 按件号把一份草稿补齐（不读库、不落盘：新增时库里还没有这条也能填）。
+ *
+ * 合并规则在 core 的 `apply_guess` 里 —— 界面上的「解析」和批量导入走同一个函数，
+ * 否则两边迟早算出不同结果。认不出时 `guess.kind` 为 `null`、`part` 原样返回。
+ */
+export const electricGuessFill = (part: PartRow, code: string) =>
+  call<GuessFill>('electric_guess_fill', { part, code })
+
+/** 一次「按件号补齐」的结果。 */
+export interface GuessFill {
+  guess: GuessRow
+  part: PartRow
+  /** 实际改动了哪几项（中文名）。 */
+  filled: string[]
+}
+
+/**
+ * 批量导入：一行一个件号。
+ *
+ * `overwrite` 关着时库里已有的跳过；开着时按件号重算那几项。
+ * `dryRun` 只算不写 —— 批量写入不该是「点了才知道」。
+ */
+export const electricImport = (text: string, overwrite: boolean, dryRun: boolean) =>
+  call<ImportResult>('electric_import', { text, overwrite, dryRun })
+
+/** 批量补齐：库里每一条都按件号重算（覆盖已有值，人的判断不动）。 */
+export const electricFillAll = (dryRun = false) => call<ImportResult>('electric_fill_all', { dryRun })
 
 /** 删一条。返回「原来有没有」。 */
 export const removeElectric = (code: string) => call<boolean>('electric_remove', { code })

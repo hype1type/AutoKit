@@ -13,10 +13,11 @@
  * 走的那条路」算出不同结果。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { Delete, Plus, Search } from '@element-plus/icons-vue'
+import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 
 import {
-  electricGuess,
+  electricFillAll,
+  electricGuessFill,
   electricHosts,
   electricMates,
   electricSeries,
@@ -27,14 +28,14 @@ import {
   type PartRow
 } from '../api/electric'
 import { harnessImpact } from '../api/harness'
+import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
 import { useAppStore } from '../stores/app'
-import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import {
   KIND_HINTS,
   PART_KINDS,
   emptyPart,
-  fillGuess,
   mm2Text,
   parseFits,
   parseMm2,
@@ -70,6 +71,9 @@ const baseline = ref<PartRow>(emptyPart())
  * 为什么没填，免得他对着一堆空字段以为功能坏了。
  */
 const guessInfo = ref<{ ok: boolean; title: string; detail: string } | null>(null)
+
+/** 批量导入弹窗（组件自己调接口，写完发 `imported` 让这里刷新列表）。 */
+const showImport = ref(false)
 
 const app = useAppStore()
 
@@ -137,26 +141,56 @@ async function parseCode(): Promise<void> {
     return
   }
   try {
-    const guess = await electricGuess(code)
-    if (!guess.kind) {
+    // 合并规则在后端（`apply_guess`）：批量导入走的是同一个函数，
+    // 否则「界面上填的」和「批量灌进去的」迟早算出不同结果
+    const result = await electricGuessFill(draft.value, code)
+    if (!result.guess.kind) {
       guessInfo.value = {
         ok: false,
         title: '这条件号不解析',
-        detail: guess.notes.join('；') || 'DJ 规则里没有它，字段请手填'
+        detail: result.guess.notes.join('；') || 'DJ 规则里没有它，字段请手填'
       }
       return
     }
-    const filled = fillGuess(draft.value, guess)
+    draft.value = result.part
     guessInfo.value = {
       ok: true,
-      title: guess.title || guess.name,
-      detail: filled.length
-        ? `已填 ${filled.join('、')}`
-        : '字段已经和件号对上了，不用改'
+      title: result.guess.title || result.part.name,
+      detail: result.filled.length ? `已填 ${result.filled.join('、')}` : '字段已经和件号对上了，不用改'
     }
   } catch (err) {
     toastError(err, '解析件号')
   }
+}
+
+/**
+ * 批量补齐：库里每一条都按件号重算那几项（覆盖已有值）。
+ *
+ * 先问一句：这是**覆盖**，库里那些手核过的系列 / 孔数会被件号盖掉。
+ * 防护等级、适配覆盖、备注不在此列 —— 件号里没写的东西不该被批量改。
+ */
+async function fillAll(): Promise<void> {
+  const ok = await confirmAction(
+    '全库按件号重算：类别、名称、系列、孔数、公母、线径会被件号覆盖（防护、适配覆盖、备注不动）。认不出的条目原样保留。继续吗？',
+    { confirmText: '补齐' }
+  )
+  if (!ok) return
+  try {
+    const result = await electricFillAll()
+    await load()
+    const missed = result.rows.filter((row) => row.status === '未识别').map((row) => row.code)
+    toastOk(`已补齐 ${result.updated} 条，跳过 ${result.skipped} 条`)
+    if (missed.length) {
+      await alertText(`这些条目认不出件号，没有动：${missed.join('、')}`, '批量补齐')
+    }
+  } catch (err) {
+    toastError(err, '批量补齐')
+  }
+}
+
+/** 批量导入写完之后：列表要重新读（新条目可能正在被筛掉 / 选中）。 */
+async function afterImport(): Promise<void> {
+  await load()
 }
 
 /** 新建时的默认类别：正在筛某一类就按那一类建，少点一下。 */
@@ -315,6 +349,8 @@ watch(
         </el-radio-button>
       </el-radio-group>
       <span class="fill" />
+      <el-button size="small" :icon="Upload" @click="showImport = true">批量导入</el-button>
+      <el-button size="small" title="全库按件号重算那几项（覆盖已有值）" @click="fillAll">批量补齐</el-button>
       <el-button size="small" :icon="Plus" @click="startNew">新增</el-button>
       <el-button size="small" type="primary" :disabled="!canSave" @click="save">保存</el-button>
       <el-button size="small" :icon="Delete" :disabled="!active" @click="remove">删除</el-button>
@@ -513,6 +549,8 @@ watch(
         </div>
       </section>
     </div>
+
+    <BatchImportDialog v-model="showImport" @imported="afterImport" />
   </div>
 </template>
 
