@@ -6,7 +6,7 @@ use super::*;
 fn empty_connector_picks_one_that_has_wires() {
     let _guard = root();
     let (harness_id, first, _second) = wired_harness("T-SCH-001");
-    save_wires(&harness_id, vec![wire_row((&first, "1"), (&_second, "1"))]).expect("存导线");
+    save_wires(&harness_id, vec![wire_row((&first, "1"), (&_second, "1"))], Vec::new()).expect("存导线");
 
     // 不指定接插件：挑有线的那个（不能挑到只有孔没线的件，一打开是空图）
     let doc = schematic_doc(&harness_id, "").expect("画图");
@@ -20,7 +20,7 @@ fn empty_connector_picks_one_that_has_wires() {
 fn picking_from_the_far_side_flips_the_arrow() {
     let _guard = root();
     let (harness_id, first, second) = wired_harness("T-SCH-002");
-    save_wires(&harness_id, vec![wire_row((&first, "1"), (&second, "1"))]).expect("存导线");
+    save_wires(&harness_id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
 
     let near = schematic_doc(&harness_id, &first).expect("从起点看");
     assert!(near.rows[0].outward);
@@ -42,7 +42,7 @@ fn unknown_connector_is_rejected() {
 fn spare_and_dangling_are_listed_separately() {
     let _guard = root();
     let (harness_id, first, second) = wired_harness("T-SCH-004");
-    save_wires(&harness_id, vec![wire_row((&first, "1"), (&second, "1"))]).expect("存导线");
+    save_wires(&harness_id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
 
     // 把第一个接插件的 2 号孔改成预留：图上要画虚线，不能混进「悬空」
     let mut set = pins(&harness_id, &first).expect("读孔位");

@@ -117,6 +117,30 @@ fn used_pins(connectors: &[Connector], sets: &[PinSet]) -> BTreeSet<(String, Str
     out
 }
 
+/// 节点 id 集合（并接点端点要靠它判「这个并接点还在不在」）。
+fn node_ids(nodes: &[Node]) -> BTreeSet<&str> {
+    nodes
+        .iter()
+        .filter(|node| NodeKind::parse(&node.kind) == NodeKind::Splice)
+        .map(|node| node.id.trim())
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+/// 这一端有没有落到一个**真存在的**落点上。
+fn end_ok(
+    wire: &Wire,
+    from: bool,
+    used: &BTreeSet<(String, String)>,
+    live: &BTreeSet<&str>,
+) -> bool {
+    let end = wire_end(wire, from);
+    if end.is_node() {
+        return live.contains(end.node.trim());
+    }
+    used.contains(&(end.connector.clone(), end.pin.clone()))
+}
+
 /// 导线的完成度统计（**只统计，不判对错**）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WireStats {
@@ -133,8 +157,14 @@ pub struct WireStats {
     pub duplicate_no: usize,
 }
 
-pub fn wire_stats(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> WireStats {
+pub fn wire_stats(
+    wires: &[Wire],
+    connectors: &[Connector],
+    sets: &[PinSet],
+    nodes: &[Node],
+) -> WireStats {
     let used = used_pins(connectors, sets);
+    let live = node_ids(nodes);
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     let mut out = WireStats {
         total: wires.len(),
@@ -149,9 +179,7 @@ pub fn wire_stats(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> 
             Some(_) if wire.length_src.trim().is_empty() => out.no_length_src += 1,
             Some(_) => {}
         }
-        let ok_from = used.contains(&(wire.from_connector.clone(), wire.from_pin.clone()));
-        let ok_to = used.contains(&(wire.to_connector.clone(), wire.to_pin.clone()));
-        if !ok_from || !ok_to {
+        if !end_ok(wire, true, &used, &live) || !end_ok(wire, false, &used, &live) {
             out.dangling += 1;
         }
         *seen.entry(wire.no.trim()).or_insert(0) += 1;
@@ -170,9 +198,14 @@ pub fn wire_stats(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> 
 /// 端点悬空 → 图纸上连线连到不存在的孔；有长度没来源 → 数据看着可信其实是拍的。
 ///
 /// 返回的是给人看的中文，命令层直接往外抛。
-pub fn wire_problems(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) -> Vec<String> {
+pub fn wire_problems(
+    wires: &[Wire],
+    connectors: &[Connector],
+    sets: &[PinSet],
+    nodes: &[Node],
+) -> Vec<String> {
     let used = used_pins(connectors, sets);
-    let mut problems = Vec::new();
+    let mut problems = splice_problems(nodes);
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
 
     for (index, wire) in wires.iter().enumerate() {
@@ -187,21 +220,21 @@ pub fn wire_problems(wires: &[Wire], connectors: &[Connector], sets: &[PinSet]) 
         } else {
             *seen.entry(wire.no.trim()).or_insert(0) += 1;
         }
-        if wire.from_connector.trim().is_empty() || wire.from_pin.trim().is_empty() {
-            problems.push(format!("{name}：起点没选（接插件 + 孔）"));
-        } else if !used.contains(&(wire.from_connector.clone(), wire.from_pin.clone())) {
-            problems.push(format!(
-                "{name}：起点 {} 不在已用孔上（孔位表里没有，或不是「已用」）",
-                wire.from_pin.trim()
-            ));
-        }
-        if wire.to_connector.trim().is_empty() || wire.to_pin.trim().is_empty() {
-            problems.push(format!("{name}：终点没选（接插件 + 孔）"));
-        } else if !used.contains(&(wire.to_connector.clone(), wire.to_pin.clone())) {
-            problems.push(format!(
-                "{name}：终点 {} 不在已用孔上（孔位表里没有，或不是「已用」）",
-                wire.to_pin.trim()
-            ));
+        // 并接点那一半（指了不存在的节点 / 同时指了节点和孔）单独判
+        problems.extend(wire_end_problems(wire, nodes));
+
+        for (from, side) in [(true, "起点"), (false, "终点")] {
+            let end = wire_end(wire, from);
+            if end.is_empty() {
+                problems.push(format!("{name}：{side}没选（接插件 + 孔，或者一个并接点）"));
+            } else if end.is_node() {
+                continue;
+            } else if !used.contains(&(end.connector.clone(), end.pin.clone())) {
+                problems.push(format!(
+                    "{name}：{side} {} 不在已用孔上（孔位表里没有，或不是「已用」）",
+                    end.pin.trim()
+                ));
+            }
         }
         if wire.is_self_loop() {
             problems.push(format!("{name}：起点和终点是同一个孔"));

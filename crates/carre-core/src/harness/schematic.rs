@@ -4,12 +4,13 @@
 //! （`docs/harness-model.md` §8 第 6 条「图是数据的视图」）。所以这个文件里
 //! **没有任何写盘函数** —— 加一个就等于允许图和表各说一套。
 //!
-//! ## 这一版只有点对点
+//! ## 一端可以是并接点
 //!
-//! 一根线的两端都是「接插件 + 孔」。图上那种「466-0.75 汇到一个圆点，再变
-//! 466-1.5 去蓄电池」的**并接点**，数据模型里还没有（§22 第 1 条），所以分叉
-//! 的电源网画不出来。这里宁可少画，也不把「同一个孔接四根线」当成并接点 ——
-//! 一个端子压不了四根线，画出来是假图。
+//! 图上那种「466-0.75 汇到一个圆点，再变 466-1.5 去蓄电池」：圆点就是并接点
+//! （§23）。导线一端落在它上面时，这一行的对端不是接插件框，而是一个圆点 ——
+//! 所以 `SchematicRow.far_node` 有值时，`far_connector` / `far`（孔）都是空的。
+//!
+//! 仍然**不画**「同一个孔接四根线」：一个端子压不了四根，那是假分叉。
 
 use std::cmp::Ordering;
 
@@ -59,6 +60,16 @@ pub struct SchematicWire {
     pub group: String,
 }
 
+/// 图上对端的那个圆点（并接点，§23）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SchematicSplice {
+    pub id: String,
+    /// 图上标的字（`466`；没起名时是 `（n-0007）`）。
+    pub label: String,
+    /// 这个并接点一共挂了几根线 —— 图上标「还有 N 路」。
+    pub wires: usize,
+}
+
 /// 一行 = 一个连了线的孔。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SchematicRow {
@@ -72,6 +83,8 @@ pub struct SchematicRow {
     pub wire: SchematicWire,
     /// 本端是导线**起点**（线从本端出去）。决定箭头方向。
     pub outward: bool,
+    /// 对端是并接点（圆点）时非空；此时 `far` 与 `far_connector` 都是空的。
+    pub far_node: Option<SchematicSplice>,
 }
 
 /// 一个接插件的回路图。
@@ -168,6 +181,8 @@ pub fn schematic(item: &Harness, connector: &str) -> Result<SchematicDoc, String
         .cloned()
         .unwrap_or_default();
     let wires = item.load_wires();
+    // 每个并接点挂几根线：一次算完，别在循环里重复读盘（几百根线会读几百次）
+    let splice_load = splice_uses(&item.nodes, &wires, &item.connectors);
 
     let mut doc = SchematicDoc {
         connector: target.id.clone(),
@@ -178,37 +193,66 @@ pub fn schematic(item: &Harness, connector: &str) -> Result<SchematicDoc, String
     };
 
     for wire in &wires {
-        let (near_no, far_connector, far_no, outward) = if wire.from_connector == connector {
+        let (near_no, far_end, outward) = if wire.from_connector == connector {
             (
                 wire.from_pin.clone(),
-                wire.to_connector.clone(),
-                wire.to_pin.clone(),
+                wire_end(wire, false),
                 true,
             )
         } else if wire.to_connector == connector {
             (
                 wire.to_pin.clone(),
-                wire.from_connector.clone(),
-                wire.from_pin.clone(),
+                wire_end(wire, true),
                 false,
             )
         } else {
             continue;
         };
-        let far_code = match item.connector(&far_connector) {
-            Some(far) => far.code.clone(),
-            // 导线指到别的线束去了：图上只能标 id，并单独报一句。
-            None => {
-                doc.notes.push(format!(
-                    "{} 的对端接插件 {} 不在本线束里（跨线束的线要拆成两根，用配对件接起来）",
-                    wire.no, far_connector
-                ));
-                far_connector.clone()
+
+        // 对端是并接点：图上是圆点，没有框也没有孔
+        let far_node = if far_end.is_node() {
+            let node = find_splice(&item.nodes, &far_end.node);
+            let label = node.map_or_else(|| "（已删除）".to_string(), splice_label);
+            let wires = splice_load
+                .iter()
+                .find(|row| row.id == far_end.node.trim())
+                .map_or(0, |row| row.wires);
+            Some(SchematicSplice {
+                id: far_end.node.clone(),
+                label,
+                wires,
+            })
+        } else {
+            None
+        };
+
+        let far_connector = if far_end.is_node() {
+            String::new()
+        } else {
+            far_end.connector.clone()
+        };
+        let far_code = if let Some(node) = &far_node {
+            node.label.clone()
+        } else {
+            match item.connector(&far_connector) {
+                Some(far) => far.code.clone(),
+                // 导线指到别的线束去了：图上只能标 id，并单独报一句。
+                None => {
+                    doc.notes.push(format!(
+                        "{} 的对端接插件 {} 不在本线束里（跨线束的线要拆成两根，用配对件接起来）",
+                        wire.no, far_connector
+                    ));
+                    far_connector.clone()
+                }
             }
         };
         doc.rows.push(SchematicRow {
             near: SchematicPin::of(&near_no, &table),
-            far: SchematicPin::of(&far_no, &item_pins(item, &far_connector)),
+            far: if far_node.is_some() {
+                SchematicPin::default()
+            } else {
+                SchematicPin::of(&far_end.pin, &item_pins(item, &far_connector))
+            },
             far_connector,
             far_code,
             wire: SchematicWire {
@@ -220,6 +264,7 @@ pub fn schematic(item: &Harness, connector: &str) -> Result<SchematicDoc, String
                 group: group_code(item, &wire.group),
             },
             outward,
+            far_node,
         });
     }
     doc.rows.sort_by(|a, b| pin_order(&a.near.no, &b.near.no));

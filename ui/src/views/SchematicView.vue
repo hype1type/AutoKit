@@ -31,7 +31,9 @@ import {
   filterRows,
   layoutSchematic,
   outlineText,
+  farText,
   pinText,
+  spliceText,
   pillWidth,
   signalText,
   wireLabel
@@ -215,34 +217,56 @@ onMounted(boot)
             {{ pinText(doc.code, pin.no) }}
           </text>
 
-          <!-- 对端：连续同一个接插件合成一个框 -->
-          <g v-for="block in layout.blocks" :key="`${block.connector}-${block.y0}`">
-            <rect
-              class="box far-box"
-              :x="GEOM.farX"
-              :y="block.y0"
-              :width="GEOM.farW"
-              :height="block.y1 - block.y0"
-              rx="4"
-            />
-            <text
-              class="cap far-cap"
-              :x="GEOM.farX"
-              :y="block.y0 - 10"
-              @click="openConnector(block.connector)"
-            >
-              {{ block.code }}
-            </text>
+          <!-- 对端：连续同一个接插件合成一个框；并接点不画框（它是个圆点） -->
+          <g v-for="block in layout.blocks" :key="`${block.connector || block.splice}-${block.y0}`">
+            <template v-if="block.splice">
+              <text
+                class="cap far-cap junction-cap"
+                :x="GEOM.farX + 16"
+                :y="(block.y0 + block.y1) / 2 + 4"
+              >
+                {{ spliceText(block) }}
+              </text>
+            </template>
+            <template v-else>
+              <rect
+                class="box far-box"
+                :x="GEOM.farX"
+                :y="block.y0"
+                :width="GEOM.farW"
+                :height="block.y1 - block.y0"
+                rx="4"
+              />
+              <text
+                class="cap far-cap"
+                :x="GEOM.farX"
+                :y="block.y0 - 10"
+                @click="openConnector(block.connector)"
+              >
+                {{ block.code }}
+              </text>
+            </template>
           </g>
-          <text
-            v-for="(row, index) in rows"
-            :key="`fp-${row.wire.id}`"
-            class="pin"
-            :x="GEOM.farX + 12"
-            :y="layout.rowY[index]"
-          >
-            {{ pinText(row.farCode, row.far.no) }}
-          </text>
+          <!-- 并接点：一枚圆点，几根线汇在这儿 -->
+          <template v-for="(row, index) in rows" :key="`j-${row.wire.id}`">
+            <circle
+              v-if="row.farNode"
+              class="junction"
+              :cx="GEOM.farX"
+              :cy="layout.rowY[index]"
+              r="4.5"
+            />
+          </template>
+          <template v-for="(row, index) in rows" :key="`fp-${row.wire.id}`">
+            <text
+              v-if="!row.farNode"
+              class="pin"
+              :x="GEOM.farX + 12"
+              :y="layout.rowY[index]"
+            >
+              {{ farText(row) }}
+            </text>
+          </template>
 
           <!-- 线 -->
           <g v-for="(row, index) in rows" :key="`w-${row.wire.id}`">
@@ -416,6 +440,15 @@ onMounted(boot)
   font-size: 12px;
   fill: var(--text);
   dominant-baseline: central;
+}
+
+/* 并接点：一枚实心圆点。图纸上就是这么画的，它代表「这几根线是通的」 */
+.junction {
+  fill: var(--text);
+}
+
+.junction-cap {
+  font-weight: 600;
 }
 
 .spare-text {

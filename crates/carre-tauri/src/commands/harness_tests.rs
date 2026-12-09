@@ -236,8 +236,10 @@ fn wire_row(from: (&str, &str), to: (&str, &str)) -> WireRow {
         no: String::new(),
         from_connector: from.0.to_string(),
         from_pin: from.1.to_string(),
+        from_node: String::new(),
         to_connector: to.0.to_string(),
         to_pin: to.1.to_string(),
+        to_node: String::new(),
         wire: Some(150),
         color: "黑".to_string(),
         color2: String::new(),
@@ -260,6 +262,7 @@ fn wires_assign_number_and_id_in_order() {
             wire_row((&first, "1"), (&second, "2")),
             wire_row((&first, "2"), (&second, "1")),
         ],
+        Vec::new(),
     )
     .expect("存导线");
 
@@ -278,11 +281,11 @@ fn wires_assign_number_and_id_in_order() {
 fn save_wires_rejects_endpoint_not_on_used_pin() {
     let _guard = root();
     let (id, first, second) = wired_harness("T-WIRE-002");
-    let err = save_wires(&id, vec![wire_row((&first, "9"), (&second, "1"))]).unwrap_err();
+    let err = save_wires(&id, vec![wire_row((&first, "9"), (&second, "1"))], Vec::new()).unwrap_err();
     assert!(err.contains("不在已用孔上"), "{err}");
 
     // 没选终点也算错
-    let err = save_wires(&id, vec![wire_row((&first, "1"), ("", ""))]).unwrap_err();
+    let err = save_wires(&id, vec![wire_row((&first, "1"), ("", ""))], Vec::new()).unwrap_err();
     assert!(err.contains("终点没选"), "{err}");
 }
 
@@ -295,13 +298,13 @@ fn save_wires_rejects_duplicate_number_and_missing_source() {
     one.no = "W0007".to_string();
     let mut two = wire_row((&first, "2"), (&second, "2"));
     two.no = "W0007".to_string();
-    let err = save_wires(&id, vec![one.clone(), two]).unwrap_err();
+    let err = save_wires(&id, vec![one.clone(), two], Vec::new()).unwrap_err();
     assert!(err.contains("W0007 有 2 根"), "{err}");
 
     // 填了长度却没写来源：看着像可信数据，实际是拍的
     one.id = "w-0001".to_string();
     one.length_mm = Some(1200);
-    let err = save_wires(&id, vec![one]).unwrap_err();
+    let err = save_wires(&id, vec![one], Vec::new()).unwrap_err();
     assert!(err.contains("没写来源"), "{err}");
 }
 
@@ -316,11 +319,12 @@ fn restore_wires_goes_back_to_snapshot() {
             wire_row((&first, "1"), (&second, "1")),
             wire_row((&first, "2"), (&second, "2")),
         ],
+        Vec::new(),
     )
     .expect("存两根");
     assert_eq!(both.wires.len(), 2);
 
-    let one = save_wires(&id, vec![both.wires[0].clone()]).expect("存一根");
+    let one = save_wires(&id, vec![both.wires[0].clone()], Vec::new()).expect("存一根");
     assert_eq!(one.wires.len(), 1);
     assert_eq!(one.history.len(), 1, "第二次保存前留了一份快照");
     assert_eq!(one.history[0].rows, 2);
@@ -400,7 +404,7 @@ fn bom_counts_wires_by_gauge() {
     let mut row = wire_row((&first, "1"), (&second, "2"));
     row.length_mm = Some(1500);
     row.length_src = "实测".to_string();
-    save_wires(&id, vec![row]).expect("存导线");
+    save_wires(&id, vec![row], Vec::new()).expect("存导线");
 
     let doc = bom(&id, &test_library()).expect("算 BOM");
     let wires: Vec<&MaterialRow> = doc.materials.iter().filter(|item| item.kind == "导线").collect();
@@ -598,7 +602,7 @@ fn save_tree_renames_placeholder_ids_and_keeps_edges() {
 fn mated_pair(code: &str) -> (String, String, String) {
     let (id, first, second) = wired_harness(code);
     let mut doc = load(&id).expect("读回来");
-    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))]).expect("存导线");
+    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
     // 角色一公一母：配对校验会盯「公配公」（真插不上）
     doc.connectors[0].role = "插头".to_string();
     doc.connectors[1].role = "插座".to_string();
@@ -712,7 +716,7 @@ fn index_carries_sheets_and_wire_inherits_them() {
     doc.connectors[0].sheets = vec!["T-INDEX-00/1".to_string()];
     doc.connectors[1].sheets = vec!["T-INDEX-00/2".to_string()];
     save(doc).expect("存线束");
-    save_wires(&id, vec![wire_row((&first, "1"), (&second, "2"))]).expect("存导线");
+    save_wires(&id, vec![wire_row((&first, "1"), (&second, "2"))], Vec::new()).expect("存导线");
 
     let doc = index().expect("建索引");
 
@@ -756,3 +760,6 @@ mod power;
 
 #[path = "harness_schematic_tests.rs"]
 mod schematic;
+
+#[path = "harness_junction_tests.rs"]
+mod junction;

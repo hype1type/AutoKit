@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use carre_core::harness::{
-    self, Connector, Device, Harness, HarnessHead, Material, Node, Pin, PinSet, Progress, Segment,
-    Wire, WireStats,
+    self, Connector, Device, Harness, HarnessHead, Material, Node, NodeKind, Pin, PinSet, Progress,
+    Segment, Wire, WireStats,
 };
 
 /// 清单里的一行。
@@ -262,8 +262,12 @@ pub struct WireRow {
     pub no: String,
     pub from_connector: String,
     pub from_pin: String,
+    /// 起点是并接点时：节点 id（`n-0007`），此时上面两项为空（§23）。
+    pub from_node: String,
     pub to_connector: String,
     pub to_pin: String,
+    /// 终点是并接点时的节点 id。
+    pub to_node: String,
     /// `mm² × 100`。
     pub wire: Option<u32>,
     pub color: String,
@@ -283,8 +287,10 @@ impl WireRow {
             no: wire.no.clone(),
             from_connector: wire.from_connector.clone(),
             from_pin: wire.from_pin.clone(),
+            from_node: wire.from_node.clone(),
             to_connector: wire.to_connector.clone(),
             to_pin: wire.to_pin.clone(),
+            to_node: wire.to_node.clone(),
             wire: wire.wire,
             color: wire.color.clone(),
             color2: wire.color2.clone(),
@@ -302,8 +308,10 @@ impl WireRow {
             no: self.no.trim().to_string(),
             from_connector: self.from_connector.trim().to_string(),
             from_pin: self.from_pin.trim().to_string(),
+            from_node: self.from_node.trim().to_string(),
             to_connector: self.to_connector.trim().to_string(),
             to_pin: self.to_pin.trim().to_string(),
+            to_node: self.to_node.trim().to_string(),
             wire: self.wire,
             color: self.color,
             color2: self.color2,
@@ -355,8 +363,42 @@ impl WireStatsRow {
 #[serde(rename_all = "camelCase")]
 pub struct WireDoc {
     pub wires: Vec<WireRow>,
+    /// 本束的并接点（导线端点可以从里面选，§23）。
+    pub splices: Vec<SpliceRow>,
     pub stats: WireStatsRow,
     pub history: Vec<WireHistoryRow>,
+}
+
+/// 一个并接点：几根导线在这里是通的。
+///
+/// 只有 id 与名称：并接点在图上是个圆点，没有位置也没有孔 —— 界面上需要它的
+/// 全部信息就是「叫什么」。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpliceRow {
+    /// 空 = 新建的，保存时由后端分配（`n-0007`）。
+    pub id: String,
+    /// 图上标的字（`466`）。名称重复挡保存。
+    pub name: String,
+}
+
+impl SpliceRow {
+    pub(super) fn of(node: &Node) -> Self {
+        Self {
+            id: node.id.clone(),
+            name: node.name.clone(),
+        }
+    }
+
+    pub(super) fn into_node(self) -> Node {
+        Node {
+            id: self.id.trim().to_string(),
+            kind: NodeKind::Splice.as_str().to_string(),
+            connector: String::new(),
+            name: self.name.trim().to_string(),
+            coord: String::new(),
+        }
+    }
 }
 
 /// 一行物料。
@@ -487,7 +529,14 @@ pub struct TreeDoc {
 impl TreeDoc {
     pub(super) fn of(harness: &Harness) -> Self {
         Self {
-            nodes: harness.nodes.iter().map(NodeRow::of).collect(),
+            // 并接点不在走向树上（§23）：混进去会被画成 0,0 的盒子，还会
+            // 让「有几个根」算错
+            nodes: harness
+                .nodes
+                .iter()
+                .filter(|node| NodeKind::parse(&node.kind) != NodeKind::Splice)
+                .map(NodeRow::of)
+                .collect(),
             segments: harness.segments.iter().map(SegmentRow::of).collect(),
             problems: carre_core::harness::tree_problems(
                 &harness.nodes,

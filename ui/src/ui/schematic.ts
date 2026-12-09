@@ -31,13 +31,22 @@ export const GEOM = {
   bottom: 22
 } as const
 
-/** 对端接插件的一段（同一侧连着同一个接插件时画一个框）。 */
+/**
+ * 对端的一段：连着同一个接插件时画一个框，连着同一个**并接点**时画一枚圆点。
+ *
+ * 两者不能合成一种东西：框是「另一个接插件」，圆点是「这几根线在这里是通的」。
+ */
 export interface SchematicBlock {
+  /** 对端接插件 id；对端是并接点时为空。 */
   connector: string
   code: string
   /** 这一段的上界 / 下界（含行高的一半）。 */
   y0: number
   y1: number
+  /** 对端是并接点时非空：节点 id（画圆点用）。 */
+  splice: string
+  /** 这个并接点一共挂了几根线（图上标「还有 N 路」）。 */
+  wires: number
 }
 
 export interface SchematicLayout {
@@ -67,17 +76,21 @@ export function layoutSchematic(rows: SchematicLine[], spare: SchematicPinRow[] 
   // 连续且对端是同一个接插件 → 一段；中间断了就另起一段（线表按孔号排，
   // 对端会来回跳，合成一个框会画出一条穿回来的线）
   const blocks: SchematicBlock[] = []
+  // 对端是并接点的行，按节点 id 归段（同一个圆点只画一枚）
+  const keyOf = (row: SchematicLine) => row.farNode?.id ?? row.farConnector
   rows.forEach((row, index) => {
     const last = blocks[blocks.length - 1]
-    if (last && last.connector === row.farConnector) {
+    if (last && (last.splice || last.connector) === keyOf(row)) {
       last.y1 = rowY[index] + rowH / 2
       return
     }
     blocks.push({
-      connector: row.farConnector,
+      connector: row.farNode ? '' : row.farConnector,
       code: row.farCode,
       y0: rowY[index] - rowH / 2,
-      y1: rowY[index] + rowH / 2
+      y1: rowY[index] + rowH / 2,
+      splice: row.farNode?.id ?? '',
+      wires: row.farNode?.wires ?? 0
     })
   })
 
@@ -106,6 +119,20 @@ export function pinText(code: string, no: string): string {
   return `${code}.${no}`
 }
 
+/**
+ * 对端那格该写的字：接插件写 `CN1.3`，并接点只写名字（圆点没有孔）。
+ *
+ * 并接点写成 `466.` 会把「没有孔」说成「孔号是空的」。
+ */
+export function farText(row: SchematicLine): string {
+  return row.farNode ? row.farNode.label : pinText(row.farCode, row.far.no)
+}
+
+/** 并接点圆点旁边那行小字：`466 · 3 路`。 */
+export function spliceText(block: SchematicBlock): string {
+  return block.wires > 1 ? `${block.code} · ${block.wires} 路` : block.code
+}
+
 /** 一行该写的那句人话：优先功能描述，其次信号名，都没有就不编。 */
 export function signalText(pin: SchematicPinRow): string {
   return pin.desc.trim() || pin.signal.trim() || '—'
@@ -127,7 +154,7 @@ export function colorText(row: SchematicLine): string {
 export function matches(row: SchematicLine, query: string): boolean {
   const word = query.trim().toLowerCase()
   if (!word) return true
-  const far = pinText(row.farCode, row.far.no).toLowerCase()
+  const far = farText(row).toLowerCase()
   const near = pinText(row.farCode, row.near.no).toLowerCase()
   return (
     row.wire.no.toLowerCase().includes(word) ||

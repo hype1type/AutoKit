@@ -25,6 +25,7 @@
 //! - `impact`：变更影响（删之前看「谁在用着它」，只查询、不拦截）
 //! - `groups`：线组（双绞 / 屏蔽）的结构校验与成员反查
 //! - `power`：电源分配与接地策略（保险丝 / 接地点是全局的，链路顺着引用走出来）
+//! - `junction`：并接点（几根线在这里是通的；导线端点可以指向它）
 //! - `schematic`：回路图的网表（以接插件为中心，图是数据的视图，不落盘）
 //!
 //! 三条分开的理由是「改一边不该碰到另一边」：加字段动 `types`，加校验动 `rules`，
@@ -33,6 +34,7 @@
 mod bom;
 mod groups;
 mod impact;
+mod junction;
 mod mates;
 mod power;
 mod rules;
@@ -46,6 +48,7 @@ mod wires;
 pub use bom::*;
 pub use groups::*;
 pub use impact::*;
+pub use junction::*;
 pub use mates::*;
 pub use power::*;
 pub use rules::*;

@@ -46,6 +46,17 @@ pub struct SchematicWireRow {
     pub group: String,
 }
 
+/// 图上对端的那个圆点（并接点，§23）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicSpliceRow {
+    pub id: String,
+    /// 图上标的字（`466`）。
+    pub label: String,
+    /// 这个并接点一共挂了几根线（图上标「还有 N 路」）。
+    pub wires: usize,
+}
+
 /// 一行 = 一个连了线的孔。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +68,8 @@ pub struct SchematicRow {
     pub wire: SchematicWireRow,
     /// 本端是导线起点（箭头朝外）。
     pub outward: bool,
+    /// 对端是并接点时非空；此时 `far` 与 `far_connector` 都是空的。
+    pub far_node: Option<SchematicSpliceRow>,
 }
 
 /// 接插件清单里的一行（左上角的选择器）。
@@ -128,6 +141,11 @@ impl SchematicDocRow {
                         group: row.wire.group.clone(),
                     },
                     outward: row.outward,
+                    far_node: row.far_node.as_ref().map(|node| SchematicSpliceRow {
+                        id: node.id.clone(),
+                        label: node.label.clone(),
+                        wires: node.wires,
+                    }),
                 })
                 .collect(),
             spare: doc.spare.iter().map(SchematicPinRow::of).collect(),

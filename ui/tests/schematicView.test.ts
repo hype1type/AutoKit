@@ -42,7 +42,8 @@ function doc(over: Partial<SchematicDoc> = {}): SchematicDoc {
         farConnector: 'c-0002',
         farCode: 'CN1',
         wire: { id: 'w-0001', no: 'C1', size: 75, color: '蓝', color2: '', group: '' },
-        outward: true
+        outward: true,
+        farNode: null
       },
       {
         near: { no: '4', signal: 'REV_PWR', desc: '倒车电源输出 12V', kind: '电源' },
@@ -50,7 +51,8 @@ function doc(over: Partial<SchematicDoc> = {}): SchematicDoc {
         farConnector: 'c-0002',
         farCode: 'CN1',
         wire: { id: 'w-0002', no: 'E', size: 75, color: '白', color2: '蓝', group: '' },
-        outward: true
+        outward: true,
+        farNode: null
       }
     ],
     spare: [{ no: '3', signal: '', desc: '备用', kind: '信号' }],
@@ -136,5 +138,38 @@ describe('回路图', () => {
     expect(texts).toContain('C1-0.75')
     expect(texts).not.toContain('E-0.75')
     expect(texts).not.toContain('备用')
+  })
+})
+
+describe('并接点圆点（§23）', () => {
+  it('对端是并接点时画圆点、标名字，不画接插件框', async () => {
+    const base = doc()
+    const withDot: SchematicDoc = {
+      ...base,
+      rows: [
+        {
+          near: { no: '1', signal: 'KL30', desc: '常电', kind: '电源' },
+          far: { no: '', signal: '', desc: '', kind: '' },
+          farConnector: '',
+          farCode: '466',
+          wire: { id: 'w-0001', no: '466A', size: 75, color: '红', color2: '', group: '' },
+          outward: true,
+          farNode: { id: 'n-0001', label: '466', wires: 3 }
+        }
+      ],
+      spare: [],
+      empty: [],
+      dangling: []
+    }
+    mocks.harnessSchematic.mockResolvedValue(withDot)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('circle.junction')).toHaveLength(1)
+    const texts = wrapper.findAll('text').map((node) => node.text())
+    // 圆点旁边标「466 · 3 路」，没有对端框的编号
+    expect(texts.some((text) => text.includes('466 · 3 路'))).toBe(true)
+    // 并接点不该被画成接插件框
+    expect(wrapper.findAll('rect.far-box')).toHaveLength(0)
   })
 })

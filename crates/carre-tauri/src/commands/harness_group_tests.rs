@@ -33,6 +33,7 @@ fn wired(code: &str) -> (String, String, String) {
             wire_row((&first, "1"), (&second, "1")),
             wire_row((&first, "2"), (&second, "2")),
         ],
+        Vec::new(),
     )
     .expect("存导线");
     (id, first, second)
@@ -55,7 +56,7 @@ fn save_groups_assigns_ids_and_reads_members_back() {
     for wire in wires.iter_mut() {
         wire.group = doc.groups[0].id.clone();
     }
-    save_wires(&id, wires).expect("存导线");
+    save_wires(&id, wires, Vec::new()).expect("存导线");
 
     let doc = groups(&id).expect("读线组");
     assert_eq!(doc.groups[0].members.len(), 2, "成员从导线反查");
@@ -72,7 +73,7 @@ fn member_refs_survive_group_code_rename() {
     for wire in wires.iter_mut() {
         wire.group = saved.groups[0].id.clone();
     }
-    save_wires(&id, wires).expect("存导线");
+    save_wires(&id, wires, Vec::new()).expect("存导线");
 
     // 改组号（图纸上重标了一遍），引用不该断 —— 导线存的是 id 不是组号
     let mut row = saved.groups[0].clone();
@@ -90,7 +91,7 @@ fn single_wire_pair_is_a_note_not_a_block() {
 
     let mut wires = wire_rows(&id);
     wires[0].group = saved.groups[0].id.clone();
-    save_wires(&id, wires).expect("存导线");
+    save_wires(&id, wires, Vec::new()).expect("存导线");
 
     // 只挂了一根：说，但不挡 —— 挡下来这一步就永远走不过去
     let doc = save_groups(&id, vec![saved.groups[0].clone()]).expect("存线组");
@@ -108,7 +109,7 @@ fn delete_group_clears_wire_refs_and_says_how_many() {
     for wire in wires.iter_mut() {
         wire.group = saved.groups[0].id.clone();
     }
-    save_wires(&id, wires).expect("存导线");
+    save_wires(&id, wires, Vec::new()).expect("存导线");
 
     // 整组删掉：导线不该留着指向不存在组的引用（那会变成一堆「未分组」的幽灵）
     let doc = save_groups(&id, Vec::new()).expect("删组");

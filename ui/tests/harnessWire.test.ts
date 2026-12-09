@@ -11,8 +11,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { ConnectorRow, PinSetRow, WireRow } from '../src/api/harness'
 import {
+  NODE_PREFIX,
   emptyWire,
   endpointGroups,
+  endpointOf,
+  nextSpliceName,
+  nodeEndpointKey,
   endpointKey,
   endpointLabel,
   flattenOptions,
@@ -83,9 +87,9 @@ describe('端点拼接', () => {
   })
 
   it('拆回来不歧义', () => {
-    expect(splitEndpoint('c-0001|3')).toEqual({ connector: 'c-0001', pin: '3' })
-    expect(splitEndpoint('')).toEqual({ connector: '', pin: '' })
-    expect(splitEndpoint('乱七八糟')).toEqual({ connector: '', pin: '' })
+    expect(splitEndpoint('c-0001|3')).toEqual({ connector: 'c-0001', pin: '3', node: '' })
+    expect(splitEndpoint('')).toEqual({ connector: '', pin: '', node: '' })
+    expect(splitEndpoint('乱七八糟')).toEqual({ connector: '', pin: '', node: '' })
   })
 })
 
@@ -216,5 +220,71 @@ describe('即时统计', () => {
     expect(metersText(250)).toBe('0.25')
     expect(metersText(0)).toBe('')
     expect(metersText(-5)).toBe('')
+  })
+})
+
+describe('并接点端点（§23）', () => {
+  const splice = (id: string, name: string) => ({ id, name })
+
+  it('端点值能表示并接点，且和接插件孔不混', () => {
+    expect(nodeEndpointKey('n-0001')).toBe('node:n-0001')
+    expect(splitEndpoint('node:n-0001')).toEqual({
+      connector: '',
+      pin: '',
+      node: 'n-0001'
+    })
+    // 接插件 id 里没有冒号，所以两种值不会撞
+    expect(NODE_PREFIX).toBe('node:')
+  })
+
+  it('导线某一端的值：指了并接点就只给并接点', () => {
+    const wire: WireRow = { ...emptyWire(), fromConnector: 'c-1', fromPin: '2' }
+    expect(endpointOf(wire, 'from')).toBe('c-1|2')
+    // 两个都填是脏数据，但取值要以并接点为准（后端会判冲突）
+    const messy: WireRow = { ...wire, fromNode: 'n-0001' }
+    expect(endpointOf(messy, 'from')).toBe('node:n-0001')
+  })
+
+  it('下拉里多一组「并接点」，排在接插件后面', () => {
+    const groups = endpointGroups(
+      [connector('c-1', 'CN1')],
+      [pinSet('c-1', ['已用', '已用', '空置'])],
+      [splice('n-0001', '466')]
+    )
+    expect(groups).toHaveLength(2)
+    expect(groups[1].label).toBe('并接点')
+    expect(groups[1].options[0].value).toBe('node:n-0001')
+    expect(groups[1].options[0].label).toContain('466')
+  })
+
+  it('没有并接点时不额外造一组空组', () => {
+    const groups = endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [])
+    expect(groups).toHaveLength(1)
+  })
+
+  it('并接点作为端点是合法的，不算悬空', () => {
+    const options = flattenOptions(
+      endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用', '已用'])], [
+        splice('n-0001', '466')
+      ])
+    )
+    const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'n-0001' }
+    expect(localIssues([wire], options)).toEqual([])
+    expect(localStats([wire], options).dangling).toBe(0)
+  })
+
+  it('并接点被删了要标出来，不假装还在', () => {
+    const options = flattenOptions(endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], []))
+    const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'n-9999' }
+    expect(localIssues([wire], options).some((item) => item.includes('不在已用孔上'))).toBe(true)
+    expect(localStats([wire], options).dangling).toBe(1)
+    expect(endpointLabel('node:n-9999', options)).toBe('（并接点已删除）')
+  })
+
+  it('默认名跳过已经占用的 J 号', () => {
+    expect(nextSpliceName([])).toBe('J1')
+    expect(nextSpliceName([splice('n-1', 'J1'), splice('n-2', 'J2')])).toBe('J3')
+    // 大小写不算两个（图纸上 J1 与 j1 是同一个）
+    expect(nextSpliceName([splice('n-1', 'j1')])).toBe('J2')
   })
 })

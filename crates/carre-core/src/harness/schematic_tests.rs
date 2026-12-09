@@ -340,3 +340,139 @@ fn pin_order_mixes_numbers_and_text() {
     // 数字与文字混着时退回字面比较，不 panic
     assert_eq!(pin_order("1", "A1"), std::cmp::Ordering::Less);
 }
+
+// ─────────────────────── 并接点（§23） ───────────────────────
+
+fn splice_node(id: &str, name: &str) -> Node {
+    Node {
+        id: id.to_string(),
+        kind: NodeKind::Splice.as_str().to_string(),
+        name: name.to_string(),
+        ..Node::default()
+    }
+}
+
+/// 一个孔出去三根线，全落在同一个并接点上（图上是一枚圆点，不是三个框）。
+#[test]
+fn far_side_can_be_a_splice() {
+    let dir = TempDir::new("splice-far");
+    let mut item = harness(
+        &dir.0,
+        vec![
+            pin("1", "已用", "KL30", Some(75)),
+            pin("2", "已用", "KL30B", Some(75)),
+            pin("3", "已用", "KL30C", Some(150)),
+        ],
+        vec![],
+        &[],
+    );
+    item.nodes.push(splice_node("n-0001", "466"));
+    item.save_wires(&[
+        Wire {
+            id: "w-0001".to_string(),
+            no: "466A".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "1".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+        Wire {
+            id: "w-0002".to_string(),
+            no: "466B".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "2".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+        Wire {
+            id: "w-0003".to_string(),
+            no: "466C".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "3".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+    ])
+    .expect("写导线");
+
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows.len(), 3);
+    for row in &doc.rows {
+        // 对端是圆点：没有框、没有孔，只有名字
+        assert_eq!(row.far_connector, "");
+        assert_eq!(row.far.no, "");
+        assert_eq!(row.far_code, "466");
+        let node = row.far_node.as_ref().expect("对端应是并接点");
+        assert_eq!(node.label, "466");
+        // 三根线都挂在这个圆点上，图上一句「还有 3 路」
+        assert_eq!(node.wires, 3);
+    }
+    // 并接点不是「对端接插件不在本线束」—— 不该报跨线束的错
+    assert!(
+        !doc.notes.iter().any(|note| note.contains("不在本线束")),
+        "{:?}",
+        doc.notes
+    );
+}
+
+#[test]
+fn deleted_splice_is_marked_not_guessed() {
+    let dir = TempDir::new("splice-gone");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "KL30", Some(75))],
+        vec![],
+        &[],
+    );
+    // 导线指向一个不存在的节点：不编名字，也不假装它还在
+    item.save_wires(&[Wire {
+        id: "w-0001".to_string(),
+        no: "466A".to_string(),
+        from_connector: "c-0001".to_string(),
+        from_pin: "1".to_string(),
+        to_node: "n-9999".to_string(),
+        ..Wire::default()
+    }])
+    .expect("写导线");
+
+    let doc = schematic(&item, "c-0001").expect("画图");
+    let node = doc.rows[0].far_node.as_ref().expect("仍应标成并接点");
+    assert_eq!(node.label, "（已删除）");
+    assert_eq!(node.wires, 0);
+}
+
+#[test]
+fn splice_to_splice_is_not_a_row_on_a_connector() {
+    let dir = TempDir::new("splice-mid");
+    let mut item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "KL30", Some(75))],
+        vec![],
+        &[],
+    );
+    item.nodes.push(splice_node("n-0001", "466"));
+    item.nodes.push(splice_node("n-0002", "467"));
+    item.save_wires(&[
+        Wire {
+            id: "w-0001".to_string(),
+            no: "466A".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "1".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+        // 两个并接点之间的一段：两头都不是接插件，接插件视角的图上不该出现
+        Wire {
+            id: "w-0002".to_string(),
+            no: "467".to_string(),
+            from_node: "n-0001".to_string(),
+            to_node: "n-0002".to_string(),
+            ..Wire::default()
+        },
+    ])
+    .expect("写导线");
+
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.rows.len(), 1, "两并接点之间的那段不挂在任何接插件上");
+    assert_eq!(doc.rows[0].far_node.as_ref().map(|n| n.wires), Some(2));
+}

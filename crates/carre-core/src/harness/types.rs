@@ -49,12 +49,19 @@ pub enum NodeKind {
     Junction,
     Grommet,
     FixPoint,
+    /// 电气并接点（几根导线在这里压在一起 / 焊在一起）。
+    ///
+    /// 和 `Junction`（走向树的分支点）**不是一回事**：分支点是线束物理走向
+    /// 分叉的地方，它不在电气上连通任何东西；并接点的全部意义就是「这几根线
+    /// 是通的」。所以并接点**不参与走向树的校验**（它不在树里，见 `tree.rs`）。
+    Splice,
 }
 
 impl NodeKind {
     pub fn parse(raw: &str) -> Self {
         match raw.trim() {
             "接插件" | "connector" => Self::Connector,
+            "并接点" | "splice" => Self::Splice,
             "过孔" | "grommet" => Self::Grommet,
             "固定点" | "fixed" => Self::FixPoint,
             _ => Self::Junction,
@@ -67,6 +74,7 @@ impl NodeKind {
             Self::Junction => "分支点",
             Self::Grommet => "过孔",
             Self::FixPoint => "固定点",
+            Self::Splice => "并接点",
         }
     }
 }
@@ -543,8 +551,13 @@ pub struct Wire {
     pub no: String,
     pub from_connector: String,
     pub from_pin: String,
+    /// 起点是一个**并接点**时，这里是节点 id（`n-0007`），此时 `from_connector` /
+    /// `from_pin` 必须为空（一个端点只有一个落点，§23）。
+    pub from_node: String,
     pub to_connector: String,
     pub to_pin: String,
+    /// 终点是并接点时的节点 id，同上。
+    pub to_node: String,
     /// 线径，`mm² × 100`（§6）。
     pub wire: Option<u32>,
     /// 主色代号（国标 11 色，存代号不存 RGB —— 颜色是图纸语言，§5.4）。
@@ -569,8 +582,10 @@ impl Wire {
             "线号": self.no,
             "起点接插件": self.from_connector,
             "起点孔": self.from_pin,
+            "起点节点": self.from_node,
             "终点接插件": self.to_connector,
             "终点孔": self.to_pin,
+            "终点节点": self.to_node,
             "线径": self.wire,
             "颜色": self.color,
             "条色": self.color2,
@@ -594,8 +609,10 @@ impl Wire {
             no,
             from_connector: text_at(value, "起点接插件"),
             from_pin: text_at(value, "起点孔"),
+            from_node: text_at(value, "起点节点"),
             to_connector: text_at(value, "终点接插件"),
             to_pin: text_at(value, "终点孔"),
+            to_node: text_at(value, "终点节点"),
             wire: number_at(value, "线径").map(|n| n as u32),
             color: text_at(value, "颜色"),
             color2: text_at(value, "条色"),
@@ -607,8 +624,13 @@ impl Wire {
         })
     }
 
-    /// 起点与终点是不是同一个孔。同一孔自连一定是录错了。
+    /// 起点与终点是不是同一个落点。自连一定是录错了。
+    ///
+    /// 并接点也要判：`J1 → J1` 一根线压在自己身上，图上是零长度的圈。
     pub fn is_self_loop(&self) -> bool {
+        if !self.from_node.trim().is_empty() {
+            return self.from_node.trim() == self.to_node.trim();
+        }
         !self.from_connector.is_empty()
             && self.from_connector == self.to_connector
             && self.from_pin == self.to_pin

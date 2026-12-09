@@ -46,17 +46,12 @@ import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import { usePowerOptions } from '../composables/usePowerOptions'
+import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { useAppStore } from '../stores/app'
-import {
-  endpointGroups,
-  flattenOptions,
-  localIssues,
-  localStats
-} from '../ui/harnessWire'
 
 const app = useAppStore()
 
@@ -183,20 +178,17 @@ const pins = computed(() => {
   return pinSet.value.configs[config] ?? []
 })
 
-/**
- * 能当导线端点的孔，按接插件分组。
- *
- * 只有「已用」孔进得来：空置孔没端子、预留孔是将来用的。**从源头限制**，
- * 比事后报错便宜十倍 —— 这也是「不做校核页」的前提（约束前移到录入）。
- */
-const endpointGroupList = computed(() =>
-  endpointGroups(draft.value?.connectors ?? [], draft.value?.pins ?? [])
+/** 端点候选、即时提示与统计：四样都是同一份输入的投影，见那个 composable。 */
+const wireView = useWireEndpoints(
+  () => draft.value?.connectors ?? [],
+  () => draft.value?.pins ?? [],
+  () => wires.splices.value,
+  () => wires.rows.value
 )
-const endpointList = computed(() => flattenOptions(endpointGroupList.value))
-/** 录入时的即时提示；真正的门在后端保存时（`wire_problems`）。 */
-const wireIssues = computed(() => localIssues(wires.rows.value, endpointList.value))
-/** 即时统计（存过之后以后端返回的为准，两者同规则）。 */
-const wireStat = computed(() => localStats(wires.rows.value, endpointList.value))
+const endpointGroupList = wireView.groups
+const endpointList = wireView.options
+const wireIssues = wireView.issues
+const wireStat = wireView.stats
 
 async function create(): Promise<void> {
   if (busy.value) return
@@ -270,7 +262,7 @@ async function remove(): Promise<void> {
     baseline.value = ''
     pinSet.value = null
     activeConnector.value = ''
-    wires.load([], null, [])
+    wires.load([], [], null, [])
     bom.value = null
     reloadKey.value += 1
     await loadList()
@@ -419,12 +411,12 @@ async function onGroupsSaved(): Promise<void> {
 
 async function loadWires(): Promise<void> {
   if (!draft.value) {
-    wires.load([], null, [])
+    wires.load([], [], null, [])
     return
   }
   try {
     const doc = await harnessWires(draft.value.id)
-    wires.load(doc.wires, doc.stats, doc.history)
+    wires.load(doc.wires, doc.splices, doc.stats, doc.history)
   } catch (err) {
     toastError(err, '读导线')
   }
@@ -444,9 +436,9 @@ async function saveWires(): Promise<void> {
   }
   wireBusy.value = true
   try {
-    const doc = await saveHarnessWires(draft.value.id, wires.rows.value)
+    const doc = await saveHarnessWires(draft.value.id, wires.rows.value, wires.splices.value)
     // 后端补了 id 与线号，必须用它那份替换（自己留着旧的，下次保存会重复分配）
-    wires.commit(doc.wires, doc.stats, doc.history)
+    wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
     // 完成度里包含导线统计，重读一次线束头才准
     const fresh = await loadHarness(draft.value.id)
     draft.value = { ...fresh, connectors: draft.value.connectors }
@@ -471,7 +463,7 @@ async function restoreWires(stamp: string): Promise<void> {
   wireBusy.value = true
   try {
     const doc = await restoreHarnessWires(draft.value.id, stamp)
-    wires.commit(doc.wires, doc.stats, doc.history)
+    wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
     const fresh = await loadHarness(draft.value.id)
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
@@ -660,6 +652,7 @@ watch(
               <div class="wire-pane">
                 <WireTable
                   :rows="wires.rows.value"
+                  :splices="wires.splices.value"
                   :groups="endpointGroupList"
                   :wire-groups="groupRows"
                   :options="endpointList"
@@ -673,6 +666,8 @@ watch(
                   @dirty="wires.touch()"
                   @add="wires.add()"
                   @remove="wires.remove($event)"
+                  @add-splice="wires.addSplice()"
+                  @remove-splice="wires.removeSplice($event)"
                   @undo="wires.undo()"
                   @redo="wires.redo()"
                   @save="saveWires"

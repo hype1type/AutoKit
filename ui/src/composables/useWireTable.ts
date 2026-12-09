@@ -14,14 +14,19 @@
 
 import { computed, ref } from 'vue'
 
-import type { WireHistoryRow, WireRow, WireStatsRow } from '../api/harness'
-import { emptyWire } from '../ui/harnessWire'
+import type { SpliceRow, WireHistoryRow, WireRow, WireStatsRow } from '../api/harness'
+import { emptyWire, nextSpliceName } from '../ui/harnessWire'
 
 /** 撤销栈上限。再多也没人按得回来，只是白占内存。 */
 const MAX_STEPS = 100
 
 export function useWireTable() {
   const rows = ref<WireRow[]>([])
+  /**
+   * 并接点草稿。和导线一起存（分开存会出现「并接点存了、导线没存」——
+   * 反过来那半，导线指向的节点根本不存在）。
+   */
+  const splices = ref<SpliceRow[]>([])
   /** 与最近一次「读过 / 存过」的内容不同 = 有未保存改动。 */
   const dirty = ref(false)
   const undoStack = ref<string[]>([])
@@ -37,12 +42,13 @@ export function useWireTable() {
   const canRedo = computed(() => redoStack.value.length > 0)
   const undoDepth = computed(() => undoStack.value.length)
 
+  /** 撤销单位是**整张表**：导线与并接点一起（并接点改名也要能撤回来）。 */
   function snapshot(): string {
-    return JSON.stringify(rows.value)
+    return JSON.stringify({ rows: rows.value, splices: splices.value })
   }
 
-  function parse(text: string): WireRow[] {
-    return JSON.parse(text) as WireRow[]
+  function parse(text: string): { rows: WireRow[]; splices: SpliceRow[] } {
+    return JSON.parse(text) as { rows: WireRow[]; splices: SpliceRow[] }
   }
 
   function markDirty(): void {
@@ -50,8 +56,14 @@ export function useWireTable() {
   }
 
   /** 读进来（或存完回填）：重置基准与撤销栈。 */
-  function load(wires: WireRow[], nextStats: WireStatsRow | null, nextHistory: WireHistoryRow[]): void {
+  function load(
+    wires: WireRow[],
+    nextSplices: SpliceRow[],
+    nextStats: WireStatsRow | null,
+    nextHistory: WireHistoryRow[]
+  ): void {
     rows.value = wires.map((wire) => ({ ...wire, segments: [...(wire.segments ?? [])] }))
+    splices.value = nextSplices.map((row) => ({ ...row }))
     stats.value = nextStats
     history.value = nextHistory
     baseline = snapshot()
@@ -81,7 +93,9 @@ export function useWireTable() {
     const previous = undoStack.value.pop()
     if (previous === undefined) return false
     redoStack.value.push(snapshot())
-    rows.value = parse(previous)
+    const state = parse(previous)
+    rows.value = state.rows
+    splices.value = state.splices
     markDirty()
     return true
   }
@@ -90,7 +104,9 @@ export function useWireTable() {
     const next = redoStack.value.pop()
     if (next === undefined) return false
     undoStack.value.push(snapshot())
-    rows.value = parse(next)
+    const state = parse(next)
+    rows.value = state.rows
+    splices.value = state.splices
     markDirty()
     return true
   }
@@ -109,18 +125,38 @@ export function useWireTable() {
     markDirty()
   }
 
+  /** 新建一个并接点（名称先给个 `J1`，建完让人改）。 */
+  function addSplice(): void {
+    checkpoint()
+    splices.value.push({ id: '', name: nextSpliceName(splices.value) })
+    markDirty()
+  }
+
+  function removeSplice(index: number): void {
+    if (index < 0 || index >= splices.value.length) return
+    checkpoint()
+    splices.value.splice(index, 1)
+    markDirty()
+  }
+
   /** 改了一格之后由组件调用（组件就地改的是同一份数组）。 */
   function touch(): void {
     markDirty()
   }
 
   /** 存完：用后端那份替换（它补了 id 与线号，也可能重排过）。 */
-  function commit(wires: WireRow[], nextStats: WireStatsRow, nextHistory: WireHistoryRow[]): void {
-    load(wires, nextStats, nextHistory)
+  function commit(
+    wires: WireRow[],
+    nextSplices: SpliceRow[],
+    nextStats: WireStatsRow,
+    nextHistory: WireHistoryRow[]
+  ): void {
+    load(wires, nextSplices, nextStats, nextHistory)
   }
 
   return {
     rows,
+    splices,
     dirty,
     stats,
     history,
@@ -133,6 +169,8 @@ export function useWireTable() {
     redo,
     add,
     remove,
+    addSplice,
+    removeSplice,
     touch,
     commit
   }

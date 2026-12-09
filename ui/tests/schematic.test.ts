@@ -4,6 +4,8 @@ import type { SchematicLine } from '../src/api/harness'
 import {
   GEOM,
   colorText,
+  farText,
+  spliceText,
   filterRows,
   layoutSchematic,
   matches,
@@ -24,6 +26,7 @@ function line(over: Partial<SchematicLine> = {}): SchematicLine {
     farCode: 'CN1',
     wire: { id: 'w-0001', no: 'C1', size: 75, color: '蓝', color2: '', group: '' },
     outward: true,
+    farNode: null,
     ...over
   }
 }
@@ -131,5 +134,55 @@ describe('清单文字', () => {
     expect(
       outlineText({ id: 'c-1', code: 'CN1', model: '', cavities: 4, used: 2, wired: 2 })
     ).toBe('4 孔 · 2 根线')
+  })
+})
+
+describe('并接点（§23）', () => {
+  const dot = (label: string, wires: number) => ({ id: `n-${label}`, label, wires })
+
+  it('对端是并接点时按节点归段，不按接插件', () => {
+    const rows = [
+      line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 3) }),
+      line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 3) }),
+      line({ farConnector: 'c-0002', farCode: 'CN1', farNode: null })
+    ]
+    const layout = layoutSchematic(rows)
+    expect(layout.blocks).toHaveLength(2)
+    expect(layout.blocks[0].splice).toBe('n-466')
+    expect(layout.blocks[0].connector).toBe('')
+    expect(layout.blocks[0].wires).toBe(3)
+    expect(layout.blocks[1].splice).toBe('')
+    expect(layout.blocks[1].connector).toBe('c-0002')
+  })
+
+  it('同一并接点被别的行隔开时另起一段（不能连成一个把线穿回来）', () => {
+    const rows = [
+      line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 2) }),
+      line({ farConnector: 'c-0002', farCode: 'CN1', farNode: null }),
+      line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 2) })
+    ]
+    expect(layoutSchematic(rows).blocks).toHaveLength(3)
+  })
+
+  it('对端那格：接插件写 CN1.3，并接点只写名字', () => {
+    expect(farText(line())).toBe('CN1.1')
+    expect(
+      farText(line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 2) }))
+    ).toBe('466')
+  })
+
+  it('圆点旁边标「几路」，一根线不标', () => {
+    expect(spliceText({ connector: '', code: '466', y0: 0, y1: 30, splice: 'n-1', wires: 3 })).toBe(
+      '466 · 3 路'
+    )
+    expect(spliceText({ connector: '', code: 'J1', y0: 0, y1: 30, splice: 'n-1', wires: 1 })).toBe(
+      'J1'
+    )
+  })
+
+  it('搜并接点的名字能找到它下面的线', () => {
+    const row = line({ farConnector: '', farCode: '466', far: pin('', ''), farNode: dot('466', 2) })
+    expect(matches(row, '466')).toBe(true)
+    expect(matches(row, '999')).toBe(false)
   })
 })

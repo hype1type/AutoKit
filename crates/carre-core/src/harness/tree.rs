@@ -140,7 +140,12 @@ fn check_connectivity(
     connectors: &[Connector],
 ) -> Vec<String> {
     let mut problems = Vec::new();
-    let live: Vec<&Node> = nodes.iter().filter(|node| !node.id.trim().is_empty()).collect();
+    // 并接点不算走向树的节点（§23 第 3 条）：它只挂在导线上，没有边是正常的
+    let live: Vec<&Node> = nodes
+        .iter()
+        .filter(|node| !node.id.trim().is_empty())
+        .filter(|node| NodeKind::parse(&node.kind) != NodeKind::Splice)
+        .collect();
     if live.len() <= 1 {
         return problems;
     }

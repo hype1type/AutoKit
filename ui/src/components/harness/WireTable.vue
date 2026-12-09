@@ -15,12 +15,18 @@
  */
 import { computed } from 'vue'
 
-import type { WireGroupRow, WireHistoryRow, WireRow, WireStatsRow } from '../../api/harness'
+import type {
+  SpliceRow,
+  WireGroupRow,
+  WireHistoryRow,
+  WireRow,
+  WireStatsRow
+} from '../../api/harness'
 import {
   LENGTH_SOURCES,
   WIRE_COLORS,
-  endpointKey,
   endpointLabel,
+  endpointOf,
   lengthText,
   parseLengthMm,
   splitEndpoint,
@@ -32,6 +38,8 @@ import { groupTitle } from '../../ui/harnessGroup'
 
 const props = defineProps<{
   rows: WireRow[]
+  /** 本束的并接点：导线端点可以从里面选。 */
+  splices: SpliceRow[]
   groups: EndpointGroup[]
   /** 本束的线组（导线只能从里面选，不给手填 —— 手填必错）。 */
   wireGroups: WireGroupRow[]
@@ -49,6 +57,8 @@ const emit = defineEmits<{
   (e: 'checkpoint'): void
   (e: 'add'): void
   (e: 'remove', index: number): void
+  (e: 'add-splice'): void
+  (e: 'remove-splice', index: number): void
   (e: 'save'): void
   (e: 'undo'): void
   (e: 'redo'): void
@@ -60,10 +70,15 @@ const emit = defineEmits<{
 const hasEndpoint = computed(() => props.options.length > 0)
 const badCount = computed(() => props.issues.length)
 
+/**
+ * 选端点：一个端点只有一个落点 —— 选了并接点就把接插件 / 孔清掉，反之亦然。
+ * 两个都留着，后端会判成「同时指了两处」（那是数据坏了，不是「两个都连」）。
+ */
 function onFrom(wire: WireRow, value: string): void {
   const parts = splitEndpoint(String(value ?? ''))
   wire.fromConnector = parts.connector
   wire.fromPin = parts.pin
+  wire.fromNode = parts.node
   emit('dirty')
 }
 
@@ -71,6 +86,13 @@ function onTo(wire: WireRow, value: string): void {
   const parts = splitEndpoint(String(value ?? ''))
   wire.toConnector = parts.connector
   wire.toPin = parts.pin
+  wire.toNode = parts.node
+  emit('dirty')
+}
+
+/** 并接点改名：图上标的就是这串字，改了图就变。 */
+function onSpliceName(row: SpliceRow, text: string): void {
+  row.name = String(text ?? '')
   emit('dirty')
 }
 
@@ -98,9 +120,7 @@ function onGroup(wire: WireRow, value: string): void {
 
 
 function endpointValue(wire: WireRow, side: 'from' | 'to'): string {
-  return side === 'from'
-    ? endpointKey(wire.fromConnector, wire.fromPin)
-    : endpointKey(wire.toConnector, wire.toPin)
+  return endpointOf(wire, side)
 }
 
 function labelOf(value: string): string {
@@ -144,6 +164,37 @@ function stampText(item: WireHistoryRow): string {
       <el-button size="small" @click="emit('groups')">
         线组{{ wireGroups.length ? `（${wireGroups.length}）` : '' }}
       </el-button>
+      <el-popover trigger="click" :width="280" placement="bottom-end">
+        <template #reference>
+          <el-button size="small">
+            并接点{{ splices.length ? `（${splices.length}）` : '' }}
+          </el-button>
+        </template>
+        <div class="splice-box">
+          <p class="splice-tip">
+            几根线在这里是通的（图上画成一枚圆点）。端点选「并接点」就接到这儿。
+          </p>
+          <div
+            v-for="(row, index) in splices"
+            :key="row.id || `new-splice-${index}`"
+            class="splice-row"
+          >
+            <el-input
+              :model-value="row.name"
+              size="small"
+              placeholder="466"
+              @focus="emit('checkpoint')"
+              @update:model-value="(value: string) => onSpliceName(row, value)"
+            />
+            <span class="close" title="删掉这个并接点" @click="emit('remove-splice', index)">✕</span>
+          </div>
+          <p v-if="!splices.length" class="splice-empty">还没有并接点</p>
+          <el-button size="small" link type="primary" @click="emit('add-splice')">
+            加一个
+          </el-button>
+          <p class="splice-tip">改完点「保存导线」—— 并接点和导线一起存。</p>
+        </div>
+      </el-popover>
       <el-button size="small" @click="emit('add')">加一行</el-button>
       <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存导线</el-button>
     </header>
@@ -429,6 +480,31 @@ function stampText(item: WireHistoryRow): string {
 
 .c-group {
   width: 112px;
+}
+
+.splice-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.splice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.splice-tip {
+  margin: 0;
+  font-size: 11px;
+  color: var(--hint-text);
+  line-height: 1.5;
+}
+
+.splice-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .opt-note {

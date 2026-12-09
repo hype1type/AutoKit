@@ -28,7 +28,7 @@ function row(no: string): WireRow {
 
 function table() {
   const store = useWireTable()
-  store.load([row('W0001')], stats, [])
+  store.load([row('W0001')], [], stats, [])
   return store
 }
 
@@ -120,7 +120,7 @@ describe('保存后', () => {
     expect(store.dirty.value).toBe(true)
 
     // 后端补了 id 与线号，前端必须用它的那份
-    store.commit([row('W0001'), row('W0002')], stats, [])
+    store.commit([row('W0001'), row('W0002')], [], stats, [])
     expect(store.rows.value.map((item) => item.no)).toEqual(['W0001', 'W0002'])
     expect(store.dirty.value).toBe(false)
     expect(store.canUndo.value).toBe(false)
@@ -129,8 +129,48 @@ describe('保存后', () => {
   it('读进来的行不能和后端共用同一个数组（改草稿不该改到缓存）', () => {
     const store = useWireTable()
     const source = [row('W0001')]
-    store.load(source, stats, [])
+    store.load(source, [], stats, [])
     store.rows.value[0].remark = '双绞'
     expect(source[0].remark).toBe('')
+  })
+})
+
+describe('并接点草稿（§23）', () => {
+  const splice = (id: string, name: string) => ({ id, name })
+
+  it('新建时给一个没被占用的默认名', () => {
+    const store = useWireTable()
+    store.load([], [splice('n-0001', 'J1')], null, [])
+    store.addSplice()
+    expect(store.splices.value.map((row) => row.name)).toEqual(['J1', 'J2'])
+    expect(store.dirty.value).toBe(true)
+  })
+
+  it('并接点改名也进撤销栈（和导线一套）', () => {
+    const store = useWireTable()
+    store.load([], [splice('n-0001', 'J1')], null, [])
+    store.checkpoint()
+    store.splices.value[0].name = '466'
+    store.touch()
+    expect(store.dirty.value).toBe(true)
+    store.undo()
+    expect(store.splices.value[0].name).toBe('J1')
+  })
+
+  it('存完用后端那份替换（它补了 id）', () => {
+    const store = useWireTable()
+    store.load([], [splice('', 'J1')], null, [])
+    store.commit([], [splice('n-0007', 'J1')], stats, [])
+    expect(store.splices.value[0].id).toBe('n-0007')
+    expect(store.dirty.value).toBe(false)
+  })
+
+  it('删并接点能撤回来', () => {
+    const store = useWireTable()
+    store.load([], [splice('n-0001', '466')], null, [])
+    store.removeSplice(0)
+    expect(store.splices.value).toHaveLength(0)
+    store.undo()
+    expect(store.splices.value).toHaveLength(1)
   })
 })

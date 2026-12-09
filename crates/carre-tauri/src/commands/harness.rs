@@ -15,17 +15,19 @@ mod harness_rows;
 mod harness_schematic_rows;
 mod power;
 mod schematic;
+mod wires;
 pub use harness_group_rows::*;
 pub use harness_power_rows::*;
 pub use harness_rows::*;
 pub use harness_schematic_rows::*;
 pub use power::*;
 pub use schematic::*;
+pub use wires::*;
 
 use tauri::State;
 
 use carre_core::electric::Electric;
-use carre_core::harness::{self, Harness, Node, PinSet, Segment, Wire};
+use carre_core::harness::{self, Harness, Node, PinSet, Segment};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -209,91 +211,6 @@ pub fn save_pins(harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
     Ok(PinSetRow::of(&saved))
 }
 
-/// 打开导线页：全表 + 统计 + 历史清单。
-pub fn wire_doc(harness_id: &str) -> CmdResult<WireDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
-}
-
-/// 组装导线页：表从分片读，统计与历史都是现算的（**不落盘**）。
-fn collect_wire_doc(harness: &Harness) -> WireDoc {
-    let wires = harness.load_wires();
-    let sets: Vec<PinSet> = harness
-        .connectors
-        .iter()
-        .map(|connector| harness.load_pins(&connector.id))
-        .collect();
-    let stats = harness::wire_stats(&wires, &harness.connectors, &sets);
-    WireDoc {
-        wires: wires.iter().map(WireRow::of).collect(),
-        stats: WireStatsRow::of(&stats),
-        history: harness
-            .wire_history()
-            .iter()
-            .map(|item| WireHistoryRow {
-                stamp: item.stamp.clone(),
-                at: item.at.clone(),
-                rows: item.wires.len(),
-            })
-            .collect(),
-    }
-}
-
-/// 存导线表。
-///
-/// 顺序很重要：**先补 id 与线号，再校验**。反过来的话「新加的那根没线号」
-/// 会被当成错误报出来，人看到的是「你自己没填」——其实是后端还没分配。
-pub fn save_wires(harness_id: &str, rows: Vec<WireRow>) -> CmdResult<WireDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
-    let mut wires: Vec<Wire> = rows.into_iter().map(WireRow::into_wire).collect();
-
-    // 边走边分配：后面那根要能看到前面刚占用的号，否则一次加十根会全是 W0001
-    let mut taken: Vec<Wire> = wires
-        .iter()
-        .filter(|wire| !wire.no.trim().is_empty())
-        .cloned()
-        .collect();
-    let mut ids: Vec<String> = wires
-        .iter()
-        .map(|wire| wire.id.clone())
-        .filter(|id| !id.trim().is_empty())
-        .collect();
-    for wire in wires.iter_mut() {
-        if wire.no.trim().is_empty() {
-            wire.no = harness::wire_no(&taken);
-            taken.push(wire.clone());
-        }
-        if wire.id.trim().is_empty() {
-            wire.id = harness::next_id(ids.iter().map(String::as_str), "w-");
-            ids.push(wire.id.clone());
-        }
-    }
-
-    let sets: Vec<PinSet> = harness
-        .connectors
-        .iter()
-        .map(|connector| harness.load_pins(&connector.id))
-        .collect();
-    let problems = harness::wire_problems(&wires, &harness.connectors, &sets);
-    if !problems.is_empty() {
-        return Err(invalid(&problems_message(&problems)));
-    }
-
-    harness.save_wires(&wires).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
-}
-
-/// 恢复到某份历史快照。
-///
-/// 恢复**本身也是一次保存**：当前内容会先被存成一份新快照，所以「恢复错了」
-/// 还能再恢复回来。
-pub fn restore_wires(harness_id: &str, stamp: &str) -> CmdResult<WireDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
-    let wires = harness.snapshot(stamp.trim()).map_err(invalid_owned)?;
-    harness.save_wires(&wires).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
-}
-
 /// 物料清单（从孔位表 + 导线 + 电器库现算）。
 pub fn bom(harness_id: &str, electric: &Electric) -> CmdResult<BomRow> {
     let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
@@ -349,13 +266,20 @@ pub fn tree(harness_id: &str) -> CmdResult<TreeDoc> {
 /// 「按接插件铺一版」走向：只在还没有走向时允许，**绝不覆盖人改过的那棵**。
 pub fn seed_tree(harness_id: &str) -> CmdResult<TreeDoc> {
     let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
-    if !harness.nodes.is_empty() {
+    // 只看走向树里的节点：并接点不算「已经有走向」，否则建了几个并接点就再也铺不了树
+    let seeded = harness
+        .nodes
+        .iter()
+        .any(|node| harness::NodeKind::parse(&node.kind) != harness::NodeKind::Splice);
+    if seeded {
         return Err(invalid("这条线束已经有走向了：直接改那棵，不要重铺"));
     }
     if harness.connectors.is_empty() {
         return Err(invalid("还没有接插件：先加接插件，走向才有东西可连"));
     }
-    let (nodes, segments) = harness::seed_chain(&harness.connectors);
+    let (mut nodes, segments) = harness::seed_chain(&harness.connectors);
+    // 铺树只铺接插件那一条链，并接点不在链上 —— 但它不能被顺手删掉
+    nodes.extend(splice_nodes(&harness));
     harness.nodes = nodes;
     harness.segments = segments;
     harness::save(&harness).map_err(invalid_owned)?;
@@ -377,6 +301,11 @@ pub fn save_tree(
     let mut nodes: Vec<Node> = nodes.into_iter().map(NodeRow::into_node).collect();
     let mut segments: Vec<Segment> = segments.into_iter().map(SegmentRow::into_segment).collect();
 
+    // **并接点不归走向树管**（§23 第 3 条）：存一次走向就把它全删掉，
+    // 导线会集体指向不存在的节点。这里把它们从原数据里捞回来。
+    let keep = splice_nodes(&harness);
+    nodes.retain(|node| harness::NodeKind::parse(&node.kind) != harness::NodeKind::Splice);
+
     // 新节点 / 新边带的是占位 id（`new-1`）：正式 id 在这里分配，边两端一起改过来
     // （否则新节点一存就成孤儿 —— 前端不可能知道 `n-0007` 是不是已经用掉了）
     harness::assign_ids(&mut nodes, &mut segments);
@@ -386,10 +315,21 @@ pub fn save_tree(
         return Err(invalid(&problems_message(&problems)));
     }
 
+    nodes.extend(keep);
     harness.nodes = nodes;
     harness.segments = segments;
     harness::save(&harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
+}
+
+/// 本束的全部并接点（走向树的三个命令都要把它们原样带回去，§23 第 3 条）。
+fn splice_nodes(harness: &Harness) -> Vec<Node> {
+    harness
+        .nodes
+        .iter()
+        .filter(|node| harness::NodeKind::parse(&node.kind) == harness::NodeKind::Splice)
+        .cloned()
+        .collect()
 }
 
 /// 器件清单（全局，跨线束）。
@@ -537,29 +477,6 @@ pub fn harness_save_pins(
     pins: PinSetRow,
 ) -> CmdResult<PinSetRow> {
     save_pins(&harness_id, pins)
-}
-
-#[tauri::command]
-pub fn harness_wires(_state: State<'_, AppState>, harness_id: String) -> CmdResult<WireDoc> {
-    wire_doc(&harness_id)
-}
-
-#[tauri::command]
-pub fn harness_save_wires(
-    _state: State<'_, AppState>,
-    harness_id: String,
-    wires: Vec<WireRow>,
-) -> CmdResult<WireDoc> {
-    save_wires(&harness_id, wires)
-}
-
-#[tauri::command]
-pub fn harness_restore_wires(
-    _state: State<'_, AppState>,
-    harness_id: String,
-    stamp: String,
-) -> CmdResult<WireDoc> {
-    restore_wires(&harness_id, &stamp)
 }
 
 #[tauri::command]

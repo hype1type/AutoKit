@@ -11,7 +11,7 @@
  * （`wire_problems`）。两边规则一致，但只有后端会拒。
  */
 
-import type { ConnectorRow, PinSetRow, WireRow, WireStatsRow } from '../api/harness'
+import type { ConnectorRow, PinSetRow, SpliceRow, WireRow, WireStatsRow } from '../api/harness'
 
 /** 国标 11 色。颜色是图纸语言，存代号不存 RGB（§5.4）。 */
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
@@ -19,13 +19,22 @@ export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '�
 /** 长度来源。**填了长度就必须选一个**，空着等于「不知从哪来的」。 */
 export const LENGTH_SOURCES = ['实测', '计算', '估算']
 
-/** 一个可选的端点：某接插件的某个「已用」孔。 */
+/** 一个可选的端点：某接插件的某个「已用」孔，或者一个并接点。 */
 export interface EndpointOption {
-  /** `接插件 id|孔号` —— 拼成一个值给下拉框，拆的时候不会歧义。 */
+  /** `接插件 id|孔号`，或者并接点的 `node:<节点 id>`。 */
   value: string
   label: string
   connector: string
   pin: string
+}
+
+/** 并接点端点值的前缀。**不能和接插件 id 撞**：id 里没有冒号。 */
+export const NODE_PREFIX = 'node:'
+
+/** 并接点作为端点时的值。 */
+export function nodeEndpointKey(id: string): string {
+  const text = (id ?? '').trim()
+  return text ? `${NODE_PREFIX}${text}` : ''
 }
 
 /** 按接插件分组（下拉框的 `el-option-group` 直接用）。 */
@@ -42,12 +51,29 @@ export function endpointKey(connector: string, pin: string): string {
   return left && right ? `${left}|${right}` : ''
 }
 
-/** 拆端点值；空值给两个空串，不抛。 */
-export function splitEndpoint(value: string): { connector: string; pin: string } {
+/**
+ * 拆端点值；空值全给空串，不抛。
+ *
+ * `node:` 开头的落在 `node` 上（另外两项为空）—— 三者只有一个会非空。
+ */
+export function splitEndpoint(value: string): { connector: string; pin: string; node: string } {
   const text = (value ?? '').trim()
+  if (!text) return { connector: '', pin: '', node: '' }
+  if (text.startsWith(NODE_PREFIX)) {
+    return { connector: '', pin: '', node: text.slice(NODE_PREFIX.length) }
+  }
   const at = text.indexOf('|')
-  if (at < 0) return { connector: '', pin: '' }
-  return { connector: text.slice(0, at), pin: text.slice(at + 1) }
+  if (at < 0) return { connector: '', pin: '', node: '' }
+  return { connector: text.slice(0, at), pin: text.slice(at + 1), node: '' }
+}
+
+/** 一根导线某一端的端点值（`接插件id|孔号` 或 `node:id`）。 */
+export function endpointOf(wire: WireRow, side: 'from' | 'to'): string {
+  const node = side === 'from' ? wire.fromNode : wire.toNode
+  if ((node ?? '').trim()) return nodeEndpointKey(node)
+  return side === 'from'
+    ? endpointKey(wire.fromConnector, wire.fromPin)
+    : endpointKey(wire.toConnector, wire.toPin)
 }
 
 /**
@@ -58,9 +84,10 @@ export function splitEndpoint(value: string): { connector: string; pin: string }
  */
 export function endpointGroups(
   connectors: ConnectorRow[],
-  pinSets: PinSetRow[]
+  pinSets: PinSetRow[],
+  splices: SpliceRow[] = []
 ): EndpointGroup[] {
-  return connectors.map((connector) => {
+  const rows: EndpointGroup[] = connectors.map((connector) => {
     const set = pinSets.find((item) => item.connector === connector.id)
     const table = set ? (set.configs[Object.keys(set.configs)[0] ?? '标准'] ?? []) : []
     const options = table
@@ -78,6 +105,21 @@ export function endpointGroups(
       options
     }
   })
+
+  // 并接点单独一组放最后：它是「线从哪儿来」的另一种答案，和接插件的孔不是同类
+  if (splices.length) {
+    rows.push({
+      connector: NODE_PREFIX,
+      label: '并接点',
+      options: splices.map((splice) => ({
+        value: nodeEndpointKey(splice.id),
+        label: `${splice.name || '（未起名）'} · 并接点`,
+        connector: '',
+        pin: ''
+      }))
+    })
+  }
+  return rows
 }
 
 /** 拍平成一张表（判定「这个值还存不存在」用）。 */
@@ -85,12 +127,14 @@ export function flattenOptions(groups: EndpointGroup[]): EndpointOption[] {
   return groups.flatMap((group) => group.options)
 }
 
-/** 端点值的可读文字。找不到（接插件删了 / 孔改了）就把它标出来，不假装没事。 */
+/** 端点值的可读文字。找不到（接插件删了 / 孔改了 / 并接点删了）就标出来，不假装没事。 */
 export function endpointLabel(value: string, options: EndpointOption[]): string {
   const text = (value ?? '').trim()
   if (!text) return ''
   const hit = options.find((option) => option.value === text)
-  return hit ? hit.label : `${splitEndpoint(text).pin}（已失效）`
+  if (hit) return hit.label
+  const parts = splitEndpoint(text)
+  return parts.node ? '（并接点已删除）' : `${parts.pin}（已失效）`
 }
 
 /** 新的一行：**线号与 id 留空**，由后端在保存时分配。 */
@@ -100,8 +144,10 @@ export function emptyWire(): WireRow {
     no: '',
     fromConnector: '',
     fromPin: '',
+    fromNode: '',
     toConnector: '',
     toPin: '',
+    toNode: '',
     wire: null,
     color: '',
     color2: '',
@@ -132,10 +178,10 @@ export function localIssues(wires: WireRow[], options: EndpointOption[]): string
       seen.set(no, (seen.get(no) ?? 0) + 1)
     }
 
-    const from = endpointKey(wire.fromConnector, wire.fromPin)
-    const to = endpointKey(wire.toConnector, wire.toPin)
-    if (!from) issues.push(`${name}：起点没选（接插件 + 孔）`)
-    if (!to) issues.push(`${name}：终点没选（接插件 + 孔）`)
+    const from = endpointOf(wire, 'from')
+    const to = endpointOf(wire, 'to')
+    if (!from) issues.push(`${name}：起点没选（接插件 + 孔，或者一个并接点）`)
+    if (!to) issues.push(`${name}：终点没选（接插件 + 孔，或者一个并接点）`)
     if (from && !known.has(from)) {
       issues.push(`${name}：起点 ${splitEndpoint(from).pin} 不在已用孔上`)
     }
@@ -175,8 +221,8 @@ export function localStats(wires: WireRow[], options: EndpointOption[]): WireSta
     } else if (!(wire.lengthSrc ?? '').trim()) {
       stats.noLengthSrc += 1
     }
-    const from = endpointKey(wire.fromConnector, wire.fromPin)
-    const to = endpointKey(wire.toConnector, wire.toPin)
+    const from = endpointOf(wire, 'from')
+    const to = endpointOf(wire, 'to')
     if (!known.has(from) || !known.has(to)) stats.dangling += 1
     const no = (wire.no ?? '').trim()
     if (no) seen.set(no, (seen.get(no) ?? 0) + 1)
@@ -210,4 +256,17 @@ export function lengthText(mm: number | null): string {
 export function metersText(mm: number): string {
   if (!Number.isFinite(mm) || mm <= 0) return ''
   return (mm / 1000).toFixed(2)
+}
+
+/**
+ * 新建并接点时的默认名称：`J1`、`J2`……
+ *
+ * 只是「别让它空着」：图纸上真正的名字通常是那根线号（`466`），建完要让人改。
+ * 后端 `next_splice_name` 是同一条规则（重名挡保存的那道门在它那儿）。
+ */
+export function nextSpliceName(splices: SpliceRow[]): string {
+  const taken = new Set(splices.map((row) => (row.name ?? '').trim().toLowerCase()))
+  let index = 1
+  while (taken.has(`j${index}`)) index += 1
+  return `J${index}`
 }

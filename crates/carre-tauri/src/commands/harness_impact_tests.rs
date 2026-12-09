@@ -9,7 +9,7 @@ use super::*;
 fn impact_lists_wires_and_pins_before_deleting() {
     let _guard = root();
     let (id, first, second) = wired_harness("T-IMPACT-001");
-    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))]).expect("存导线");
+    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
 
     let doc = impact("connector", &first, &id).expect("查影响");
 

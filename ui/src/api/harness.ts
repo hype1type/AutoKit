@@ -93,8 +93,12 @@ export interface WireRow {
   no: string
   fromConnector: string
   fromPin: string
+  /** 起点是并接点时：节点 id（`n-0007`），此时上面两项为空（§23）。 */
+  fromNode: string
   toConnector: string
   toPin: string
+  /** 终点是并接点时的节点 id。 */
+  toNode: string
   wire: number | null
   color: string
   color2: string
@@ -123,8 +127,18 @@ export interface WireHistoryRow {
 }
 
 /** 导线页要的全部。 */
+/** 一个并接点：几根导线在这里是通的（§23）。 */
+export interface SpliceRow {
+  /** 空的由后端分配（`n-0007`）。 */
+  id: string
+  /** 图上标的字（`466`）。名称重复会被后端挡住。 */
+  name: string
+}
+
 export interface WireDoc {
   wires: WireRow[]
+  /** 本束的并接点：导线端点可以从里面选。 */
+  splices: SpliceRow[]
   stats: WireStatsRow
   history: WireHistoryRow[]
 }
@@ -226,9 +240,14 @@ export const saveHarnessPins = (harnessId: string, pins: PinSetRow) =>
 export const harnessWires = (harnessId: string) =>
   call<WireDoc>('harness_wires', { harnessId })
 
-/** 存导线全表。后端先补 id / 线号，再校验（端点、线号唯一、长度来源）。 */
-export const saveHarnessWires = (harnessId: string, wires: WireRow[]) =>
-  call<WireDoc>('harness_save_wires', { harnessId, wires })
+/**
+ * 存导线全表（**并接点跟着一次存**）。
+ *
+ * 分开存会出现「并接点存了、导线没存」或者反过来 —— 而反过来那半，导线指向的
+ * 节点根本不存在。后端先补 id / 线号，再校验（端点、线号唯一、长度来源、并接点重名）。
+ */
+export const saveHarnessWires = (harnessId: string, wires: WireRow[], splices: SpliceRow[]) =>
+  call<WireDoc>('harness_save_wires', { harnessId, wires, splices })
 
 /** 恢复到某份历史快照（恢复本身也会留一份快照，恢复错了还能回去）。 */
 export const restoreHarnessWires = (harnessId: string, stamp: string) =>
@@ -485,6 +504,17 @@ export interface SchematicLine {
   wire: SchematicWire
   /** 本端是导线起点（箭头朝外）。 */
   outward: boolean
+  /** 对端是并接点（圆点）时非空；此时 `far` 与 `farConnector` 都是空的。 */
+  farNode: SchematicSpliceRow | null
+}
+
+/** 图上对端的那个圆点。 */
+export interface SchematicSpliceRow {
+  id: string
+  /** 图上标的字（`466`）。 */
+  label: string
+  /** 这个并接点一共挂了几根线。 */
+  wires: number
 }
 
 /** 接插件清单里的一行（左上角的选择器）。 */
