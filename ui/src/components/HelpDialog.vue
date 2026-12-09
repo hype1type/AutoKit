@@ -26,6 +26,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { keys: 'Ctrl + ,', what: '打开设置面板' },
       { keys: 'Ctrl + Shift + F', what: '跨库搜索（标准件 / 电器库 / 线束 / 数据页）' },
       { keys: 'Ctrl + \\', what: '侧栏三档：展开 → 图标 → 全隐藏（隐藏后鼠标压左边缘可叫回来）' },
+      { keys: 'Ctrl + B', what: '收起 / 展开当前页左侧的目录（线束 / 电器件 / 图纸）' },
       { keys: 'F1', what: '打开 / 关闭这个帮助' },
       { keys: 'Esc', what: '关闭当前弹层（逐层关，最上面那层先关）' }
     ]

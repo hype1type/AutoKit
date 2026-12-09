@@ -37,6 +37,7 @@ import {
   type PinSetRow,
   type WireGroupRow
 } from '../api/harness'
+import ListPane from '../components/common/ListPane.vue'
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorList from '../components/harness/ConnectorList.vue'
@@ -558,11 +559,7 @@ watch(
     </div>
 
     <div class="body">
-      <section class="pane list-pane">
-        <header class="pane-head">
-          <span class="pane-title">线束</span>
-          <span class="count">{{ rows.length }}</span>
-        </header>
+      <ListPane tool-id="harness" title="线束" :count="rows.length">
         <div class="list scroll">
           <article
             v-for="row in rows"
@@ -584,7 +581,7 @@ watch(
             :image-size="70"
           />
         </div>
-      </section>
+      </ListPane>
 
       <section class="pane detail-pane">
         <template v-if="draft">

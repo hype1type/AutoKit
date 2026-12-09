@@ -72,6 +72,14 @@ export const useAppStore = defineStore('app', {
      * 不落盘：重启回到展开 —— 条目栏是默认要看的东西。
      */
     entryListMini: false,
+    /**
+     * 各工具页左侧「目录栏」收起来了（按工具 id 记：`harness` / `electric` / `index` …）。
+     *
+     * 和 `entryListMini` 分开：那个是数据页的条目栏（一份），这里是每个工具自己的一块
+     * 目录（线束清单 / 电器件 / 图纸）。三处共用同一个键、各自记各自的，
+     * 分开记是因为「查线束时收起」不代表「查电器件时也想收起」。
+     */
+    paneFolded: {} as Record<string, boolean>,
     /** 后端连通（ping 通且 app_info 拿到）。 */
     ready: false,
     /** 目录工具两栏比例（左栏占比）。 */
@@ -101,6 +109,16 @@ export const useAppStore = defineStore('app', {
           .catch(() => undefined)
         // 侧栏档位也在这里读：`hidden` 会在 `restoreSidebarMode` 里降级成 `mini`，
         // 而且**不写回** —— 磁盘上留的是用户真正的选择，下次启动照旧降级一次。
+        void uiExtraGet<Record<string, boolean>>('paneFolded')
+          .then((map) => {
+            // 只收布尔值：手工改坏的配置不该把某个目录卡成「永久收起」
+            if (map && typeof map === 'object') {
+              this.paneFolded = Object.fromEntries(
+                Object.entries(map).filter(([, on]) => typeof on === 'boolean')
+              )
+            }
+          })
+          .catch(() => undefined)
         void uiExtraGet<string>('sidebarMode')
           .then((mode) => {
             this.sidebarMode = restoreSidebarMode(mode)
@@ -204,6 +222,23 @@ export const useAppStore = defineStore('app', {
         await uiExtraSet('sidebarMode', mode)
       } catch {
         /* 存盘失败不该让侧栏卡在切换中途 —— 本次照常生效，下次启动回默认 */
+      }
+    },
+    /**
+     * 某个工具页的目录栏收 / 展（Ctrl+B，各页自己注册）。
+     *
+     * 收起这件事只跟「当下在看什么」有关，所以不写 core 的 `UiState`，
+     * 存 `ui_extra.paneFolded` —— 和侧栏档位一样属于前端界面状态。
+     */
+    togglePane(tool: string) {
+      void this.setPaneFolded(tool, !this.paneFolded[tool])
+    },
+    async setPaneFolded(tool: string, folded: boolean) {
+      this.paneFolded = { ...this.paneFolded, [tool]: folded }
+      try {
+        await uiExtraSet('paneFolded', this.paneFolded)
+      } catch {
+        /* 存盘失败不该让目录卡在切换中途 */
       }
     },
     /** 条目栏展开/收起（Ctrl+B）。 */

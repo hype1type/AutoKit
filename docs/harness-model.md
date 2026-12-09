@@ -253,6 +253,20 @@ BOM 完全从孔位 + 电器库推导，不落盘：
 （`restoreSidebarMode`）：上次全隐藏、这次开机一片空白，第一反应是程序坏了。
 磁盘上的值不写回，用户真正的选择留着，下次启动照旧降级一次。
 
+### 4.2 页面内的目录栏也可以收（Ctrl+B）
+
+全局侧栏之外，工具页里那块「目录」（线束清单的线束列表 / 电器库的电器件 / 反查的图纸）
+各自可收成 26px 窄条。三处结构本来一样（`section.pane > header.pane-head + 列表`），
+所以抽成 `components/common/ListPane.vue`：视图把列表塞进默认插槽，折叠、窄边、
+快捷键都在组件里。
+
+- 状态按工具 id 记在 `stores/app.ts` 的 `paneFolded`，落 `ui_extra.paneFolded` ——
+  「查线束时收起」不代表「查电器件时也想收起」，所以不是全局一个 bool。
+- 收起后留窄条（竖排标题 + 条数），不是完全消失：和数据页条目栏（`EntryList`）
+  是同一套动作，同一条 `Ctrl+B`，用户在那边学过的在这里能直接用。
+- 反查页是 grid 布局（`grid-template-columns: 300px 1fr`），列宽由视图在
+  `.panes` 上加 `pane-folded` 改 —— 组件管不到父级 grid。
+
 ---
 
 ## 5. 编号与键

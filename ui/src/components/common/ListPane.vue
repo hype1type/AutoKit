@@ -1,0 +1,162 @@
+<script setup lang="ts">
+/**
+ * 工具页左侧那块「目录」（线束清单 / 电器件 / 图纸）：可收起的一条栏。
+ *
+ * 三个页面的结构本来就一样 —— `section.pane > header.pane-head + 列表`，只差标题、
+ * 条数和列表内容。所以抽成一处，视图把列表当默认插槽塞进来，折叠与快捷键都在这里。
+ *
+ * 收起后留 **26px 窄条**，不是完全消失：窄条上竖着写标题和条数，点一下回来，
+ * 和 `components/pages/EntryList.vue` 的收起态是同一套办法（同一条 `Ctrl+B`），
+ * 用户在数据页学过的动作在这里能直接用。
+ *
+ * 状态归 `stores/app.ts` 的 `paneFolded`（按 `toolId` 分开记），落 `ui_extra`：
+ * 「查线束时收起」不代表「查电器件时也想收起」，所以不是全局一个 bool。
+ *
+ * 宽度：展开宽度仍由各视图的 `.list-pane` 决定（260 / 380 / grid 300），
+ * 这里只在收起时用 inline style 压到 26px —— scoped 样式里父级那套特异性不好压。
+ * 反查页是 grid 布局，列宽还得它在 `.panes` 上加 class 改（组件管不到父级 grid）。
+ */
+import { computed } from 'vue'
+import { DArrowLeft, DArrowRight } from '@element-plus/icons-vue'
+
+import { useAppStore } from '../../stores/app'
+import { useHotkeys } from '../../ui/hotkeys'
+
+const props = withDefaults(
+  defineProps<{
+    /** 主键：`harness` / `electric` / `index`。各页各记各的折叠状态。 */
+    toolId: string
+    /** 标题（展开时在标题行，收起时竖排在窄条上）。 */
+    title: string
+    /** 条数；`undefined` 时不显示（还没加载出来就别写 0）。 */
+    count?: number
+    /** 收起后的宽度。默认 26px，够放一个箭头 + 一列竖字。 */
+    foldWidth?: number
+  }>(),
+  { count: undefined, foldWidth: 26 }
+)
+
+const app = useAppStore()
+
+const folded = computed(() => app.paneFolded[props.toolId] === true)
+const style = computed(() =>
+  folded.value ? { width: `${props.foldWidth}px`, padding: '0', gap: '0' } : undefined
+)
+
+function toggle() {
+  void app.setPaneFolded(props.toolId, !folded.value)
+}
+
+// 和数据页条目栏同一条键：Ctrl+B 收 / 展「当前页的左侧目录」
+useHotkeys(() => [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }])
+</script>
+
+<template>
+  <section class="pane list-pane" :class="{ folded }" :style="style">
+    <!-- 收起态：竖排的标题 + 条数，点哪儿都能展开 -->
+    <button
+      v-if="folded"
+      type="button"
+      class="rail"
+      :title="`展开${title}（Ctrl+B）`"
+      @click="toggle"
+    >
+      <el-icon class="rail-arrow"><DArrowRight /></el-icon>
+      <span class="rail-title">{{ title }}</span>
+      <span v-if="count !== undefined" class="rail-count">{{ count }}</span>
+    </button>
+
+    <template v-else>
+      <header class="pane-head">
+        <span class="pane-title">{{ title }}</span>
+        <span v-if="count !== undefined" class="count">{{ count }}</span>
+        <span class="fill" />
+        <button type="button" class="fold" :title="`收起${title}（Ctrl+B）`" @click="toggle">
+          <el-icon><DArrowLeft /></el-icon>
+        </button>
+      </header>
+      <slot />
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  min-height: 32px;
+}
+
+.pane-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fill {
+  flex: 1;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.05));
+  color: var(--text);
+}
+
+/* 收起态：一条窄边，竖排标题 */
+.rail {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rail:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.04));
+  color: var(--text);
+}
+
+.rail-arrow {
+  font-size: 12px;
+}
+
+/* 竖着写：横排会把这个宽度占成两行 */
+.rail-title {
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.rail-count {
+  writing-mode: vertical-rl;
+  font-size: 11px;
+  color: var(--hint-text, var(--muted));
+}
+</style>

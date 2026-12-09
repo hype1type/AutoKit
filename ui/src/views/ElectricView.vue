@@ -28,6 +28,7 @@ import {
   type PartRow
 } from '../api/electric'
 import { harnessImpact } from '../api/harness'
+import ListPane from '../components/common/ListPane.vue'
 import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -357,11 +358,7 @@ watch(
     </div>
 
     <div class="body">
-      <section class="pane list-pane">
-        <header class="pane-head">
-          <span class="pane-title">电器件</span>
-          <span class="count">{{ rows.length }}</span>
-        </header>
+      <ListPane tool-id="electric" title="电器件" :count="rows.length">
         <div class="list scroll">
           <article
             v-for="row in rows"
@@ -388,7 +385,7 @@ watch(
             :image-size="70"
           />
         </div>
-      </section>
+      </ListPane>
 
       <section class="pane detail-pane">
         <header class="pane-head">

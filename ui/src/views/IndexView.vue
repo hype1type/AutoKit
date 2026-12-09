@@ -14,6 +14,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 
 import { harnessIndex, type IndexDoc, type IndexEntryRow } from '../api/harness'
+import ListPane from '../components/common/ListPane.vue'
 import { useAppStore } from '../stores/app'
 import { toastError } from '../ui/feedback'
 import {
@@ -128,12 +129,8 @@ watch(
         <li v-for="text in problems" :key="text">{{ text }}</li>
       </ul>
 
-      <div class="panes">
-        <section class="pane sheet-pane">
-          <header class="pane-head">
-            <span class="pane-title">图纸</span>
-            <span class="count">{{ sheets.length }}</span>
-          </header>
+      <div class="panes" :class="{ 'pane-folded': app.paneFolded.index === true }">
+        <ListPane tool-id="index" title="图纸" :count="sheets.length">
           <div class="sheet-list scroll">
             <article
               v-for="sheet in sheets"
@@ -159,7 +156,7 @@ watch(
               :image-size="70"
             />
           </div>
-        </section>
+        </ListPane>
 
         <section class="pane result-pane">
           <header class="pane-head">
@@ -249,6 +246,10 @@ watch(
   background: var(--card-bg-warn);
   border: 1px solid var(--card-error);
   border-radius: var(--radius-sm);
+}
+
+.panes.pane-folded {
+  grid-template-columns: 26px 1fr;
 }
 
 .panes {
