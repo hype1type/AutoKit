@@ -6,8 +6,10 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import type { GuessRow } from '../src/api/electric'
 import {
   emptyPart,
+  fillGuess,
   mm2Text,
   parseFits,
   parseMm2,
@@ -101,5 +103,90 @@ describe('列表摘要', () => {
       wireHi: 150
     }
     expect(partSummary(terminal)).toBe('6.3 · 1~1.5 mm²')
+  })
+})
+
+/** 一条「按件号猜出来」的结果，用例里只改关心的字段。 */
+function guess(patch: Partial<GuessRow>): GuessRow {
+  return {
+    code: 'DJ7021-6.3-21',
+    kind: '护套',
+    name: '2 孔 6.3 扁平护套（插座）',
+    series: '6.3',
+    cavities: 2,
+    gender: '插座',
+    wireLo: null,
+    wireHi: null,
+    rule: 'dj',
+    title: '扁平护套 · 2 孔 · 6.3 mm · 插座护套（母端）',
+    confidence: 90,
+    notes: [],
+    ...patch
+  }
+}
+
+describe('按件号填字段', () => {
+  it('护套：类别 / 名称 / 系列 / 孔数 / 公母都填上', () => {
+    const draft = emptyPart('护套')
+    const filled = fillGuess(draft, guess({}))
+
+    expect(filled).toEqual(['名称', '系列', '孔数', '公母'])
+    expect(draft.kind).toBe('护套')
+    expect(draft.cavities).toBe(2)
+    expect(draft.series).toBe('6.3')
+    expect(draft.gender).toBe('插座')
+  })
+
+  it('猜成端子时清掉孔数（端子上带孔数是脏数据）', () => {
+    const draft = emptyPart('护套')
+    const filled = fillGuess(
+      draft,
+      guess({ kind: '端子', cavities: null, name: '6.3 片形插座端子', wireLo: 100, wireHi: 150 })
+    )
+
+    expect(draft.kind).toBe('端子')
+    expect(draft.cavities).toBeNull()
+    expect(draft.wireLo).toBe(100)
+    expect(draft.wireHi).toBe(150)
+    expect(filled).toContain('类别')
+    expect(filled).not.toContain('孔数')
+  })
+
+  it('改件号重解析：直读字段跟着重算，不留上一个件号的残值', () => {
+    const draft = { ...emptyPart('护套'), series: '4.8', cavities: 6, gender: '插头' }
+    const filled = fillGuess(draft, guess({}))
+
+    expect(draft.series).toBe('6.3')
+    expect(draft.cavities).toBe(2)
+    expect(draft.gender).toBe('插座')
+    expect(filled).toContain('系列')
+    expect(filled).toContain('孔数')
+  })
+
+  it('件号这一段读不出值就清空，不留旧值', () => {
+    const draft = { ...emptyPart('端子'), series: '6.3', wireLo: 100, wireHi: 150 }
+    fillGuess(draft, guess({ kind: '端子', name: '端子', series: '', wireLo: null, wireHi: null }))
+
+    expect(draft.series).toBe('')
+    expect(draft.wireLo).toBeNull()
+    expect(draft.wireHi).toBeNull()
+  })
+
+  it('防护 / 适配覆盖 / 备注是人的判断，一个字符都不碰', () => {
+    const draft = { ...emptyPart('护套'), sealing: 'IP67', fits: ['X1'], remark: '手写备注' }
+    fillGuess(draft, guess({}))
+
+    expect(draft.sealing).toBe('IP67')
+    expect(draft.fits).toEqual(['X1'])
+    expect(draft.remark).toBe('手写备注')
+  })
+
+  it('认不出（kind 为 null）：一个字都不改', () => {
+    const draft = emptyPart('护套')
+    const before = JSON.stringify(draft)
+    const filled = fillGuess(draft, guess({ kind: null, name: '', series: '', cavities: null }))
+
+    expect(filled).toEqual([])
+    expect(JSON.stringify(draft)).toBe(before)
   })
 })

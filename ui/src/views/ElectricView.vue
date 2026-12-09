@@ -16,6 +16,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search } from '@element-plus/icons-vue'
 
 import {
+  electricGuess,
   electricHosts,
   electricMates,
   electricSeries,
@@ -33,6 +34,7 @@ import {
   KIND_HINTS,
   PART_KINDS,
   emptyPart,
+  fillGuess,
   mm2Text,
   parseFits,
   parseMm2,
@@ -60,6 +62,14 @@ const hosts = ref<PartRow[]>([])
 
 /** 基线：进入这一条时的样子，用来判断有没有改动。 */
 const baseline = ref<PartRow>(emptyPart())
+
+/**
+ * 件号解析的提示（只有新增时才会有）。
+ *
+ * `ok = false` 表示这条件号不归 DJ 规则管 —— 界面**一个字都没改**，只是告诉人
+ * 为什么没填，免得他对着一堆空字段以为功能坏了。
+ */
+const guessInfo = ref<{ ok: boolean; title: string; detail: string } | null>(null)
 
 const app = useAppStore()
 
@@ -95,6 +105,7 @@ function apply(part: PartRow): void {
   draft.value = { ...part, fits: [...part.fits] }
   baseline.value = JSON.parse(JSON.stringify(draft.value)) as PartRow
   fitsText.value = part.fits.join('、')
+  guessInfo.value = null
   void loadRelations()
 }
 
@@ -105,8 +116,47 @@ function startNew(): void {
   // 基线就是「空件」：填了任何字段就算 dirty，保存按钮才会亮
   baseline.value = emptyPart(pickKind())
   fitsText.value = ''
+  guessInfo.value = null
   mates.value = {}
   hosts.value = []
+}
+
+/**
+ * 按件号填字段（DJ 接插件规则）。
+ *
+ * 只在新增加时可用：已经在库里的条目，字段是人核过的，重解析会把手改的值冲掉 ——
+ * 那是最不该发生的一类「自动」。
+ *
+ * 认不出就只留一句提示，**不填任何字段**：DJ 以外的件（扎带 / 熔断器盒）本来就
+ * 没有统一的编号语义，猜出来的系列会把整套适配带错。
+ */
+async function parseCode(): Promise<void> {
+  const code = draft.value.code.trim()
+  if (!code) {
+    guessInfo.value = null
+    return
+  }
+  try {
+    const guess = await electricGuess(code)
+    if (!guess.kind) {
+      guessInfo.value = {
+        ok: false,
+        title: '这条件号不解析',
+        detail: guess.notes.join('；') || 'DJ 规则里没有它，字段请手填'
+      }
+      return
+    }
+    const filled = fillGuess(draft.value, guess)
+    guessInfo.value = {
+      ok: true,
+      title: guess.title || guess.name,
+      detail: filled.length
+        ? `已填 ${filled.join('、')}`
+        : '字段已经和件号对上了，不用改'
+    }
+  } catch (err) {
+    toastError(err, '解析件号')
+  }
 }
 
 /** 新建时的默认类别：正在筛某一类就按那一类建，少点一下。 */
@@ -190,6 +240,15 @@ async function loadRelations(): Promise<void> {
     }
   } catch (err) {
     toastError(err, '读适配关系')
+  }
+}
+
+/** 件号改完（失焦 / 回车）：新增时顺手解析一次，已有条目只刷新适配关系。 */
+function onCodeChange(): void {
+  if (isNew.value) {
+    void parseCode()
+  } else {
+    void loadRelations()
   }
 }
 
@@ -307,13 +366,23 @@ watch(
           <div class="grid">
             <label class="field">
               <span>件号</span>
-              <el-input
-                v-model="draft.code"
-                size="small"
-                :disabled="!isNew"
-                placeholder="DJ7021-6.3-21"
-                @change="loadRelations"
-              />
+              <div class="code-line">
+                <el-input
+                  v-model="draft.code"
+                  size="small"
+                  :disabled="!isNew"
+                  placeholder="DJ7021-6.3-21"
+                  @change="onCodeChange"
+                />
+                <el-button
+                  size="small"
+                  :disabled="!isNew || !draft.code.trim()"
+                  title="按 DJ 接插件规则把件号拆开，能确定的字段直接填上"
+                  @click="parseCode"
+                >
+                  解析
+                </el-button>
+              </div>
             </label>
             <label class="field">
               <span>类别</span>
@@ -392,6 +461,12 @@ watch(
               <el-input v-model="draft.remark" size="small" type="textarea" :rows="2" />
             </label>
           </div>
+
+          <!-- 件号解析的结果：认得出就说填了哪几项，认不出就说为什么不填 -->
+          <p v-if="guessInfo" class="guess" :class="{ bad: !guessInfo.ok }">
+            <span class="guess-title">{{ guessInfo.ok ? '按件号填' : '未解析' }}</span>
+            <span class="guess-body">{{ guessInfo.title }}<template v-if="guessInfo.detail"> —— {{ guessInfo.detail }}</template></span>
+          </p>
 
           <!-- 护套：往下能配什么 -->
           <div v-if="draft.kind === '护套'" class="relations">
@@ -607,6 +682,48 @@ watch(
 
 .field.wide {
   grid-column: span 3;
+}
+
+.code-line {
+  display: flex;
+  gap: 6px;
+}
+
+.code-line :deep(.el-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.guess {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--row-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.guess.bad {
+  color: var(--muted);
+}
+
+.guess-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.guess.bad .guess-title {
+  color: var(--card-warn);
+}
+
+.guess-body {
+  min-width: 0;
 }
 
 .relations {

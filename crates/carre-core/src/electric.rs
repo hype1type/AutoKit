@@ -33,6 +33,9 @@ use serde::{Serialize, Serializer};
 
 use crate::paths;
 
+mod guess;
+pub use guess::{guess_part, Guess};
+
 /// 器件类别。
 ///
 /// 只认这四种 —— 别的都归 `Other`：真实数据里难免有「胶带」「扎带」这类东西混进来，

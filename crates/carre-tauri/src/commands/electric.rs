@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use carre_core::electric::{ElectricPart, PartKind};
+use carre_core::electric::{guess_part, ElectricPart, Guess, PartKind};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -130,6 +130,17 @@ pub fn pick(
     Ok(library.pick(&host, PartKind::parse(kind), wire).map(PartRow::of))
 }
 
+/// 按件号猜字段（DJ 接插件规则）。
+///
+/// 纯查询：**不读库、不落盘**。所以件号还是新的（库里没有）也能先填出系列 / 孔数 /
+/// 公母，人再补防水等级和适配覆盖。认不出就返回 `kind: null`，界面一个字都不改。
+///
+/// 规则在 `carre_core::electric::guess_part` 里，这里不重写一遍 —— 以后批量导入
+/// 走的是同一个函数，两边猜出来的东西必须一样。
+pub fn guess(code: &str) -> Guess {
+    guess_part(code)
+}
+
 /// 反向：这个件能装进哪些护套。
 pub fn hosts(state: &AppState, code: &str) -> CmdResult<Vec<PartRow>> {
     let library = state.electric();
@@ -220,6 +231,11 @@ pub fn electric_pick(
 #[tauri::command]
 pub fn electric_hosts(state: State<'_, AppState>, code: String) -> CmdResult<Vec<PartRow>> {
     hosts(&state, &code)
+}
+
+#[tauri::command]
+pub fn electric_guess(code: String) -> Guess {
+    guess(&code)
 }
 
 #[tauri::command]

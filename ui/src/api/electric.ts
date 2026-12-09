@@ -28,6 +28,28 @@ export interface PartRow {
   remark: string
 }
 
+/**
+ * 按件号猜出来的字段（`electric_guess`）。规则在 `carre_core::electric::guess_part`。
+ *
+ * `kind` 为 `null` = 这条件号不归 DJ 规则管（扎带 / 熔断器盒 / 认不出的分类号），
+ * 界面此时**一个字都不改**。猜出来的只是「件号里写着的那几项」：防水等级、适配覆盖
+ * 这些件号里没有的东西永远是空的，得人填。
+ */
+export interface GuessRow {
+  code: string
+  kind: PartKind | null
+  name: string
+  series: string
+  cavities: number | null
+  gender: string
+  wireLo: number | null
+  wireHi: number | null
+  rule: string
+  title: string
+  confidence: number
+  notes: string[]
+}
+
 /** 列表 / 搜索。`kind` 空串或省略 = 不限类别。 */
 export const listElectric = (keyword?: string, kind?: string) =>
   call<PartRow[]>('electric_list', { keyword: keyword ?? null, kind: kind ?? null })
@@ -48,6 +70,9 @@ export const electricHosts = (code: string) => call<PartRow[]>('electric_hosts',
 
 /** 新增或覆盖一条（键是件号）。 */
 export const saveElectric = (part: PartRow) => call<PartRow>('electric_save', { part })
+
+/** 按件号猜字段（不读库：新增时库里还没有这条也能猜）。 */
+export const electricGuess = (code: string) => call<GuessRow>('electric_guess', { code })
 
 /** 删一条。返回「原来有没有」。 */
 export const removeElectric = (code: string) => call<boolean>('electric_remove', { code })

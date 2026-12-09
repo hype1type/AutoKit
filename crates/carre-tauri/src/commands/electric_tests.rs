@@ -122,3 +122,23 @@ fn remove_reports_whether_it_was_there() {
     assert!(!remove(&state, "T-REMOVE").unwrap());
     assert!(list(&state, Some("T-REMOVE"), None).unwrap().is_empty());
 }
+
+/// 件号解析：命令壳只负责转一手，规则在 core。这里钉住「能填的填、填不了的不填」。
+#[test]
+fn guess_fills_a_housing_and_leaves_unknown_codes_alone() {
+    use carre_core::electric::PartKind;
+
+    let housing = guess("DJ7021-6.3-21");
+    assert_eq!(housing.kind, Some(PartKind::Sheath));
+    assert_eq!(housing.cavities, Some(2));
+    assert_eq!(housing.series, "6.3");
+
+    // 库里没有这条件也不影响解析：新增时正是「库里还没有」的时候最需要它
+    let terminal = guess("DJ621-E6.3B");
+    assert_eq!(terminal.kind, Some(PartKind::Terminal));
+    assert_eq!(terminal.wire_lo, Some(100));
+
+    let other = guess("ZD123");
+    assert!(other.kind.is_none(), "扎带不是插接件，不许猜");
+    assert!(!other.notes.is_empty());
+}
