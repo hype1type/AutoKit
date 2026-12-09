@@ -416,13 +416,11 @@ function stampText(item: WireHistoryRow): string {
   border-radius: var(--radius-sm);
 }
 
+/* 与孔位表同一套：不套外框（详情卡已经是框），表头压到 11px，控件默认无框 */
 .wire-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
 }
 
 .grid {
@@ -435,11 +433,11 @@ function stampText(item: WireHistoryRow): string {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--toolbar-bg);
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hint-text);
   text-align: left;
   padding: 5px 6px;
   white-space: nowrap;
@@ -447,8 +445,31 @@ function stampText(item: WireHistoryRow): string {
 
 .grid td {
   border-bottom: 1px solid var(--border);
-  padding: 2px 4px;
+  padding: 1px 3px;
   vertical-align: middle;
+}
+
+.grid tbody tr:hover td {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-input__wrapper),
+.grid :deep(.el-select__wrapper) {
+  min-height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.grid :deep(.el-input__wrapper:hover),
+.grid :deep(.el-select__wrapper:hover) {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-input__wrapper.is-focus),
+.grid :deep(.el-select__wrapper.is-focused) {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent) inset;
 }
 
 .empty {

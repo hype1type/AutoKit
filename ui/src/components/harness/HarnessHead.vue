@@ -64,7 +64,7 @@ function applyInfo(info: {
       </span>
       <span class="fill" />
       <span v-if="dirty" class="dirty">未保存</span>
-      <el-button size="small" :icon="Edit" @click="showInfo = true">编辑</el-button>
+      <el-button size="small" text :icon="Edit" @click="showInfo = true">编辑</el-button>
       <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存</el-button>
       <el-button size="small" @click="emit('remove')">删除</el-button>
     </div>
@@ -139,14 +139,14 @@ function applyInfo(info: {
   color: var(--hint-text);
 }
 
+/* 图号只是标注，不是控件：去边框、浅底，比一排白底 chip 安静 */
 .chip {
   padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 11px;
   line-height: 17px;
   color: var(--muted);
-  background: var(--panel);
+  background: var(--row-hover);
 }
 
 .hint {

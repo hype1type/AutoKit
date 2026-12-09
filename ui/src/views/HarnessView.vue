@@ -742,6 +742,48 @@ watch(
   flex-direction: column;
 }
 
+/*
+ * 分区标签自己做，不用 Element Plus 默认那套。
+ *
+ * 默认是 40px 高 + 20px 缩进 + 主题色粗指示条 —— 在卡片里像一条「工具栏」，
+ * 而它其实只是分区名。压到 30px、细下划线、选中只加黑，视线才落在下面的表格上。
+ * 16px 左缩进是为了和内容左边缘对齐（默认 20px 会比内容更靠里）。
+ */
+.tabs :deep(.el-tabs__header) {
+  margin: 0 0 8px;
+}
+
+.tabs :deep(.el-tabs__nav-wrap) {
+  padding-left: 16px;
+}
+
+.tabs :deep(.el-tabs__nav-wrap::after) {
+  height: 1px;
+  background: var(--border);
+}
+
+.tabs :deep(.el-tabs__item) {
+  height: 30px;
+  line-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tabs :deep(.el-tabs__item:first-child) {
+  padding-left: 0;
+}
+
+.tabs :deep(.el-tabs__item.is-active) {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tabs :deep(.el-tabs__active-bar) {
+  height: 2px;
+  background: var(--text);
+}
+
 .tabs :deep(.el-tabs__content) {
   flex: 1;
   min-height: 0;

@@ -282,13 +282,16 @@ function onState(pin: PinRow, state: string): void {
   flex: 1;
 }
 
+/*
+ * 表格不套外框：它已经在详情卡里，再套一层就是三层边框。
+ * 十二列每格都套一个带边框的输入框，整屏就变成一片「小框」—— 看着像重表单，
+ * 而这张表九成时间是拿来读的。控件默认**无框透明**，hover 给浅底、聚焦才出框，
+ * 编辑入口仍然在（点一下就能改），只是不再一直喊着「我能改」。
+ */
 .pin-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
 }
 
 .grid {
@@ -301,11 +304,11 @@ function onState(pin: PinRow, state: string): void {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--toolbar-bg);
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hint-text);
   text-align: left;
   padding: 5px 6px;
   white-space: nowrap;
@@ -313,12 +316,35 @@ function onState(pin: PinRow, state: string): void {
 
 .grid td {
   border-bottom: 1px solid var(--border);
-  padding: 2px 4px;
+  padding: 1px 3px;
   vertical-align: middle;
+}
+
+.grid tbody tr:hover td {
+  background: var(--row-hover);
 }
 
 .grid tr.blank td {
   background: var(--sheet-bg);
+}
+
+.grid :deep(.el-input__wrapper),
+.grid :deep(.el-select__wrapper) {
+  min-height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.grid :deep(.el-input__wrapper:hover),
+.grid :deep(.el-select__wrapper:hover) {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-input__wrapper.is-focus),
+.grid :deep(.el-select__wrapper.is-focused) {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent) inset;
 }
 
 .c-no {

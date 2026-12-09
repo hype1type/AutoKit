@@ -153,13 +153,11 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
   line-height: 1.7;
 }
 
+/* 与孔位表同一套：不套外框，表头压到 11px */
 .scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
 }
 
 .grid {
@@ -172,13 +170,13 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--toolbar-bg);
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hint-text);
   text-align: left;
-  padding: 6px 8px;
+  padding: 5px 8px;
 }
 
 .grid td {
