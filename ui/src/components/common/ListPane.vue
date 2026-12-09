@@ -32,8 +32,13 @@ const props = withDefaults(
     count?: number
     /** 收起后的宽度。默认 26px，够放一个箭头 + 一列竖字。 */
     foldWidth?: number
+    /**
+     * 是否接管 `Ctrl+B`。同一页放两个目录时（线束清单 + 接插件目录），只能有一个占
+     * 这条键 —— 两个都收 `Ctrl+B` 会连着把两块都收掉，看着像界面崩了。
+     */
+    hotkey?: boolean
   }>(),
-  { count: undefined, foldWidth: 26 }
+  { count: undefined, foldWidth: 26, hotkey: true }
 )
 
 const app = useAppStore()
@@ -48,7 +53,7 @@ function toggle() {
 }
 
 // 和数据页条目栏同一条键：Ctrl+B 收 / 展「当前页的左侧目录」
-useHotkeys(() => [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }])
+useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }] : []))
 </script>
 
 <template>

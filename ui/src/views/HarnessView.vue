@@ -38,7 +38,7 @@ import {
 import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
-import ConnectorTabs from '../components/harness/ConnectorTabs.vue'
+import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupDialog from '../components/harness/GroupDialog.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
@@ -555,7 +555,7 @@ watch(
           <el-tabs v-model="tab" class="tabs">
             <el-tab-pane label="接插件 / 孔位" name="pins">
               <div class="pins-layout">
-                <ConnectorTabs
+                <ConnectorNav
                   :connectors="draft.connectors"
                   :active="activeIndex"
                   :housings="housings"
@@ -751,11 +751,13 @@ watch(
   height: 100%;
 }
 
+/* 左：接插件目录（可收起）；右：孔位表 */
 .pins-layout {
   display: flex;
-  flex-direction: column;
+  gap: 8px;
   height: 100%;
   min-height: 0;
+  padding: 8px 10px 0;
 }
 
 .pin-pane {
@@ -764,7 +766,6 @@ watch(
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 0 10px;
 }
 
 .placeholder-note {
