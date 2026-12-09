@@ -1,7 +1,7 @@
 {
   "name": "carre-ui",
   "private": true,
-  "version": "1.30.24",
+  "version": "1.30.25",
   "type": "module",
   "description": "CarRe 汽车标准件工具箱前端（Vue 3 + Vite + @virt-table/vanilla）",
   "scripts": {
