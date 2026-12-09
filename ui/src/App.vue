@@ -3,7 +3,7 @@
  * 应用外壳：标题栏 + 侧栏 + 当前工具页 + 状态栏。
  *
  * 这里挂**外壳级快捷键**（旧版 state/keys.rs 的第一层）：
- *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 跨库搜索。
+ *   Ctrl+T 置顶 · Ctrl+, 设置 · F1 帮助 · Ctrl+Shift+F 跨库搜索 · Ctrl+\ 侧栏三档。
  * 各工具自己的快捷键在各自视图里用 `useHotkeys` 注册。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -12,6 +12,7 @@ import FindDialog from './components/FindDialog.vue'
 import HelpDialog from './components/HelpDialog.vue'
 import JobBar from './components/JobBar.vue'
 import Sidebar from './components/Sidebar.vue'
+import SidebarHandle from './components/sidebar/SidebarHandle.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
 import { useHotkeys } from './ui/hotkeys'
@@ -21,6 +22,9 @@ const app = useAppStore()
 const current = computed(() => findTool(app.activeTool) ?? null)
 const showHelp = ref(false)
 const showFind = ref(false)
+
+/** 侧栏全隐藏了：左边缘留一条把手，状态栏也给一句话，否则就是「侧栏不见了」。 */
+const sidebarHidden = computed(() => app.sidebarMode === 'hidden')
 
 useHotkeys(() => [
   {
@@ -50,6 +54,13 @@ useHotkeys(() => [
     handler: () => {
       showFind.value = !showFind.value
     }
+  },
+  {
+    // Ctrl+B 已经被「条目栏」占了（`PageView`），侧栏走反斜杠
+    key: '\\',
+    ctrl: true,
+    inEditable: true,
+    handler: () => app.toggleSidebar()
   }
 ])
 
@@ -60,7 +71,10 @@ onMounted(() => void app.boot())
   <div class="shell">
     <TitleBar />
     <div class="body">
-      <Sidebar />
+      <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
+           卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
+      <Sidebar v-show="!sidebarHidden" />
+      <SidebarHandle v-if="sidebarHidden" />
       <main class="content">
         <component
           :is="current.component"
@@ -74,6 +88,7 @@ onMounted(() => void app.boot())
     <footer class="statusbar" :class="app.statusKind">
       <span class="text" :title="app.status">{{ app.status }}</span>
       <span class="fill" />
+      <span v-if="sidebarHidden" class="tip">侧栏已隐藏 · Ctrl+\ 展开</span>
       <span class="tip">F1 快捷键</span>
       <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
         {{ app.info.dataDir }}

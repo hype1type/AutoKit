@@ -248,3 +248,42 @@ export function shiftGroup(layout: SidebarLayout, id: string, delta: number): Si
   const builtins = layout.groups.filter((group) => group.builtin)
   return { groups: [...builtins, ...customs] }
 }
+
+// ---------------------------------------------------------------------------
+// 侧栏宽度三档
+// ---------------------------------------------------------------------------
+
+/**
+ * 侧栏的三档宽度。
+ *
+ * - `full`：190px，图标 + 文字（默认）
+ * - `mini`：56px，只留单字图标，还能一键切页
+ * - `hidden`：0，完全让出宽度给内容（回路图 / 宽表格用）
+ *
+ * 为什么不是两档：`mini` 是唯一「还看得出侧栏存在」的形态，全隐藏适合专心画图，
+ * 但全隐藏时既没有文字也没有图标，恢复只能靠左边缘那条把手或快捷键。
+ */
+export type SidebarMode = 'full' | 'mini' | 'hidden'
+
+/** 按这个顺序循环（底部按钮与 Ctrl+\ 都走它）。 */
+export const SIDEBAR_MODES: SidebarMode[] = ['full', 'mini', 'hidden']
+
+/** 下一档：展开 → 图标 → 隐藏 → 展开。 */
+export function nextSidebarMode(mode: SidebarMode): SidebarMode {
+  const at = SIDEBAR_MODES.indexOf(mode)
+  return SIDEBAR_MODES[(at + 1) % SIDEBAR_MODES.length]
+}
+
+/**
+ * 启动时把磁盘上的值收成一个合法的档位。
+ *
+ * **`hidden` 降级成 `mini`**：上次是「全隐藏」的，这次开机不能一片空白 ——
+ * 侧栏不见了的第一反应是「程序坏了」，而不是「想起来了，我上次收起来了」。
+ * 留 `mini` 既保住了宽度，又留着切页入口，收起来只是一次点击的事。
+ *
+ * 认不出的值（老配置文件 / 手工改坏）一律回 `full`。
+ */
+export function restoreSidebarMode(raw: unknown): SidebarMode {
+  if (raw === 'hidden') return 'mini'
+  return raw === 'mini' ? 'mini' : 'full'
+}

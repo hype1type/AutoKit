@@ -12,12 +12,13 @@ import { defineStore } from 'pinia'
 
 import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
 import { saveUi, setTopmost, uiState } from '../api/settings'
-import { uiExtraGet } from '../api/uiExtra'
+import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { setRegexSearch } from '../ui/query'
 import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
+import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
 
 /** 这个 id 在这版里有没有对应的工具页。 */
 function resolveTool(id: string): boolean {
@@ -58,12 +59,17 @@ export const useAppStore = defineStore('app', {
     statusKind: 'info' as 'info' | 'ok' | 'error',
     /** 深色主题。 */
     dark: false,
-    /** 侧栏折叠态。 */
-    sidebarMini: false,
+    /**
+     * 侧栏宽度档位（`full` / `mini` / `hidden`）。
+     *
+     * 三档而不是「折叠 bool」：电气那几页（回路图 / 线束表 / 电器库表）最吃横向
+     * 空间，`mini` 仍占 56px。全隐藏是给它们用的，但恢复得靠左边缘把手或 Ctrl+\。
+     */
+    sidebarMode: 'full' as SidebarMode,
     /**
      * 数据页「条目栏」收起来了（只留一条窄边）。全局放这儿是因为切页会重建
      * `EntryList`，状态留在组件里每换一页就弹回来。
-     * 不落盘：跟 `sidebarMini` 一样，重启回到展开 —— 侧栏是默认要看的东西。
+     * 不落盘：重启回到展开 —— 条目栏是默认要看的东西。
      */
     entryListMini: false,
     /** 后端连通（ping 通且 app_info 拿到）。 */
@@ -79,6 +85,10 @@ export const useAppStore = defineStore('app', {
     /** 待处理的跳转意图（目标视图 onMounted 时消费）。 */
     pendingNav: null as NavIntent | null
   }),
+  getters: {
+    /** 只留图标那一档（`Sidebar.vue` 用它切 `.mini` 样式）。 */
+    sidebarMini: (state) => state.sidebarMode === 'mini'
+  },
   actions: {
     async boot() {
       try {
@@ -88,6 +98,13 @@ export const useAppStore = defineStore('app', {
         // 搜索正则开关是界面偏好，启动就读一次，免得进设置页才生效
         void uiExtraGet<boolean>('searchRegex')
           .then((on) => setRegexSearch(on === true))
+          .catch(() => undefined)
+        // 侧栏档位也在这里读：`hidden` 会在 `restoreSidebarMode` 里降级成 `mini`，
+        // 而且**不写回** —— 磁盘上留的是用户真正的选择，下次启动照旧降级一次。
+        void uiExtraGet<string>('sidebarMode')
+          .then((mode) => {
+            this.sidebarMode = restoreSidebarMode(mode)
+          })
           .catch(() => undefined)
         // 界面状态来自 core（config.json 的 ui 段）
         const ui = await uiState()
@@ -172,8 +189,22 @@ export const useAppStore = defineStore('app', {
       this.applyTheme(!this.dark)
       void saveUi({ themeDark: this.dark }).catch((err) => this.fail(err, '保存主题失败'))
     },
+    /**
+     * 侧栏循环一档：展开 → 图标 → 隐藏 → 展开（按钮与 Ctrl+\ 共用）。
+     *
+     * 全隐藏时侧栏整栏不占位（`v-show`），恢复靠左边缘那条把手。
+     */
     toggleSidebar() {
-      this.sidebarMini = !this.sidebarMini
+      void this.setSidebarMode(nextSidebarMode(this.sidebarMode))
+    },
+    /** 落盘到 `ui_extra`（前端界面状态，不走 `saveUi`：core 的 `UiState` 没有这一项）。 */
+    async setSidebarMode(mode: SidebarMode) {
+      this.sidebarMode = mode
+      try {
+        await uiExtraSet('sidebarMode', mode)
+      } catch {
+        /* 存盘失败不该让侧栏卡在切换中途 —— 本次照常生效，下次启动回默认 */
+      }
     },
     /** 条目栏展开/收起（Ctrl+B）。 */
     toggleEntryList() {

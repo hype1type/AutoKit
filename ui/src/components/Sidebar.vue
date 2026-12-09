@@ -54,6 +54,17 @@ const app = useAppStore()
 const mini = computed(() => app.sidebarMini)
 const bottom = computed(() => bottomTools())
 
+/**
+ * 侧栏宽度按钮的说明文字。
+ *
+ * 三档是**循环**的（展开 → 图标 → 隐藏 → 展开），所以文案要说清「下一档是什么」，
+ * 只说「折叠」会让人以为点一下到底、结果先到图标栏再点到全隐藏。
+ */
+const sidebarHint = computed(() => {
+  if (app.sidebarMode === 'full') return '收起一档：图标栏（Ctrl+\）'
+  return '展开侧栏（Ctrl+\）· 再收一档就全隐藏'
+})
+
 /** 布局（组顺序 / 折叠 / 数据页归属）。挂载后从 `ui_extra` 读回来。 */
 const layout = ref<SidebarLayout>(defaultLayout())
 /** 磁盘布局读回来之前不写盘：否则「读」还没回来、「写」已经用默认值把用户的布局盖了。 */
@@ -389,10 +400,10 @@ function newToolPage() {
           <span v-if="!mini" class="label">窗口置顶</span>
         </div>
       </el-tooltip>
-      <el-tooltip :content="mini ? '展开侧栏' : '折叠侧栏'" placement="right" :disabled="!mini">
+      <el-tooltip :content="sidebarHint" placement="right" :disabled="!mini">
         <div class="item" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
-          <span v-if="!mini" class="label">折叠侧栏</span>
+          <span v-if="!mini" class="label">收起侧栏</span>
         </div>
       </el-tooltip>
     </div>
