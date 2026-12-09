@@ -146,6 +146,17 @@ async function loadList(): Promise<void> {
   }
 }
 
+/**
+ * 新建完一条线束：**先重读清单，再打开它**。
+ *
+ * 只 `open` 不重读的话，草稿换成了新的那条，左侧清单还是建之前那份 —— 新建
+ * 的线束要等下次保存才出现在列表里，看着像「没建成」。
+ */
+async function created(id: string): Promise<void> {
+  await loadList()
+  await open(id)
+}
+
 async function open(id: string): Promise<void> {
   if (!id || id === draft.value?.id) return
   if (docDirty.value && !(await confirmAction('当前线束有未保存的改动，换一条就丢了。继续吗？', { danger: true }))) {
@@ -539,7 +550,7 @@ watch(
         :active-id="draft?.id ?? ''"
         @open="open"
         @refresh="loadList"
-        @created="open"
+        @created="created"
       />
 
       <section class="pane detail-pane">

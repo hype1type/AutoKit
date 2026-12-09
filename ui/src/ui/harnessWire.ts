@@ -163,6 +163,10 @@ export function emptyWire(): WireRow {
  * 录入时的即时问题清单（与后端 `wire_problems` 同规则）。
  *
  * 每一条都是「会做出错图纸」的错，不是风格问题，所以不提供「忽略」。
+ *
+ * **线号空着不算错**：保存时后端按最大值往下发号（`wire_no`，删掉的号不复用）。
+ * 这里以前把空线号也列进问题里，于是「留空自动编号」的整张表永远存不下去 ——
+ * 前端先拦一道，后端根本轮不到发号。
  */
 export function localIssues(wires: WireRow[], options: EndpointOption[]): string[] {
   const known = new Set(options.map((option) => option.value))
@@ -172,11 +176,7 @@ export function localIssues(wires: WireRow[], options: EndpointOption[]): string
   wires.forEach((wire, index) => {
     const no = (wire.no ?? '').trim()
     const name = no || `第 ${index + 1} 行`
-    if (!no) {
-      issues.push(`第 ${index + 1} 行没有线号`)
-    } else {
-      seen.set(no, (seen.get(no) ?? 0) + 1)
-    }
+    if (no) seen.set(no, (seen.get(no) ?? 0) + 1)
 
     const from = endpointOf(wire, 'from')
     const to = endpointOf(wire, 'to')

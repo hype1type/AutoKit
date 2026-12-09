@@ -16,14 +16,14 @@
  * 编辑入口两处：行右侧的铅笔（hover 才显形）、双击整行。后者是顺手，前者是给
  * 「不知道能双击」的人留的。
  */
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { Edit, Plus } from '@element-plus/icons-vue'
 
 import ListPane from '../common/ListPane.vue'
 import type { PartRow } from '../../api/electric'
 import type { ConnectorRow } from '../../api/harness'
 
-defineProps<{
+const props = defineProps<{
   connectors: ConnectorRow[]
   /** 当前选中的下标（-1 = 没选）。 */
   active: number
@@ -40,15 +40,28 @@ const emit = defineEmits<{
 
 const modelPick = ref('')
 const adding = ref(false)
+const pickRef = ref<{ focus?: () => void } | null>(null)
 
-function add(): void {
-  if (!modelPick.value) {
-    adding.value = false
+async function startAdd(): Promise<void> {
+  if (!props.housings.length) {
+    // 没护套可选时也展开，让那句「先去电器库录一条」露出来（禁用状态下展开）
+    adding.value = true
     return
   }
-  emit('add', modelPick.value)
-  modelPick.value = ''
+  adding.value = true
+  await nextTick()
+  pickRef.value?.focus?.()
+}
+
+function cancelAdd(): void {
   adding.value = false
+  modelPick.value = ''
+}
+
+function add(): void {
+  if (!modelPick.value) return
+  emit('add', modelPick.value)
+  cancelAdd()
 }
 </script>
 
@@ -88,21 +101,27 @@ function add(): void {
       <p v-if="!connectors.length" class="empty">还没有接插件：点下面「加接插件」</p>
     </div>
 
-    <el-popover v-model:visible="adding" placement="right-end" :width="260" trigger="click">
-      <template #reference>
-        <button type="button" class="add">
-          <el-icon><Plus /></el-icon>
-          <span>加接插件</span>
-        </button>
-      </template>
-      <p class="pick-hint">型号必须能追到电器库里的护套：没录的先去电器库加一条。</p>
-      <div class="pick">
+    <div class="add-row">
+      <button v-if="!adding" type="button" class="add" @click="startAdd">
+        <el-icon><Plus /></el-icon>
+        <span>加接插件</span>
+      </button>
+
+      <!--
+        就地展开，不用 el-popover：下拉选项是 teleport 到 body 的，点选项在
+        popover 看来属于「点到外面」，选完型号弹层自己就关了 —— 还得再点一次
+        按钮才能加。展开成列表里的一块，点选项不算外面。
+      -->
+      <div v-else class="add-form">
         <el-select
+          ref="pickRef"
           v-model="modelPick"
           size="small"
           filterable
           placeholder="选护套型号"
-          style="flex: 1"
+          :disabled="!housings.length"
+          style="width: 100%"
+          @keyup.enter="add"
         >
           <el-option
             v-for="part in housings"
@@ -111,10 +130,17 @@ function add(): void {
             :value="part.code"
           />
         </el-select>
-        <el-button size="small" type="primary" :icon="Plus" @click="add">加</el-button>
+        <p v-if="!housings.length" class="pick-hint">
+          电器库里还没有护套：先去电器库录一条，再回这里选型号。
+        </p>
+        <div class="add-ops">
+          <el-button size="small" type="primary" :disabled="!modelPick" @click="add">
+            加
+          </el-button>
+          <el-button size="small" @click="cancelAdd">取消</el-button>
+        </div>
       </div>
-    </el-popover>
-  </ListPane>
+    </div>  </ListPane>
 </template>
 
 <style scoped>
@@ -237,13 +263,17 @@ function add(): void {
 }
 
 /* 加接插件：贴着列表底部的一条虚线，和「新建线束」是同一个动作语言 */
-.add {
+.add-row {
   flex: none;
+  padding: 0 4px 4px;
+}
+
+.add {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  margin: 0 4px 4px;
+  width: 100%;
   padding: 5px 0;
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
@@ -258,15 +288,30 @@ function add(): void {
   border-color: var(--accent);
 }
 
-.pick-hint {
-  margin: 0 0 8px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--hint-text);
+/* 展开态：和「新建线束」的展开块同一套（虚线框 + 竖排 + 两个按钮等宽） */
+.add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
 }
 
-.pick {
+.add-ops {
   display: flex;
-  gap: 6px;
+  gap: 5px;
+}
+
+.add-ops :deep(.el-button) {
+  flex: 1;
+  margin: 0;
+}
+
+.pick-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--hint-text);
 }
 </style>

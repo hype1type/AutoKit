@@ -13,6 +13,7 @@ import ElementPlus from 'element-plus'
 import ConnectorNav from '../src/components/harness/ConnectorNav.vue'
 import { useAppStore } from '../src/stores/app'
 import type { ConnectorRow } from '../src/api/harness'
+import type { PartRow } from '../src/api/electric'
 
 vi.mock('../src/api/uiExtra', () => ({
   uiExtraGet: vi.fn(async () => null),
@@ -35,11 +36,27 @@ function row(patch: Partial<ConnectorRow>): ConnectorRow {
   }
 }
 
-function mountNav(connectors: ConnectorRow[], active = 0) {
+function housing(code: string, cavities: number): PartRow {
+  return {
+    code,
+    name: '',
+    kind: '护套',
+    series: '6.3',
+    cavities,
+    gender: '插座',
+    wireLo: null,
+    wireHi: null,
+    sealing: '',
+    fits: [],
+    remark: ''
+  }
+}
+
+function mountNav(connectors: ConnectorRow[], active = 0, housings: PartRow[] = []) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const wrapper = mount(ConnectorNav, {
-    props: { connectors, active, housings: [] },
+    props: { connectors, active, housings },
     global: { plugins: [pinia, ElementPlus] }
   })
   return { wrapper, store: useAppStore() }
@@ -120,5 +137,64 @@ describe('接插件目录', () => {
 
     expect(store.paneFolded['harness.connector']).toBeUndefined()
     expect(wrapper.find('.entry').exists()).toBe(true)
+  })
+})
+
+/**
+ * 加接插件。
+ *
+ * 以前是 el-popover：选型号的下拉 teleport 到 body，点选项在 popover 看来算
+ * 「点到外面」，选完弹层自己就关了 —— 还得再点一次按钮。现在就地展开成表单。
+ */
+describe('加接插件', () => {
+  const housings = [housing('DJ7021-6.3-21', 2), housing('DJ621-E6.3B', 6)]
+
+  it('点按钮就地展开表单，不再弹浮层', async () => {
+    const { wrapper } = mountNav([], 0, housings)
+    expect(wrapper.find('.add-form').exists()).toBe(false)
+
+    await wrapper.find('.add').trigger('click')
+    expect(wrapper.find('.add-form').exists()).toBe(true)
+    expect(wrapper.find('.add').exists()).toBe(false)
+  })
+
+  it('选完型号点「加」才加，加完表单收起', async () => {
+    const { wrapper } = mountNav([], 0, housings)
+    await wrapper.find('.add').trigger('click')
+
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'DJ7021-6.3-21')
+    await flushPromises()
+    await wrapper.find('.add-ops .el-button').trigger('click')
+
+    expect(wrapper.emitted('add')?.[0]).toEqual(['DJ7021-6.3-21'])
+    expect(wrapper.find('.add-form').exists()).toBe(false)
+  })
+
+  it('没选型号时「加」是禁用的，不会加出空型号', async () => {
+    const { wrapper } = mountNav([], 0, housings)
+    await wrapper.find('.add').trigger('click')
+
+    const commit = wrapper.find('.add-ops .el-button')
+    expect(commit.attributes('disabled')).toBeDefined()
+
+    await commit.trigger('click')
+    expect(wrapper.emitted('add')).toBeUndefined()
+  })
+
+  it('取消只收表单，不发任何事件', async () => {
+    const { wrapper } = mountNav([], 0, housings)
+    await wrapper.find('.add').trigger('click')
+
+    await wrapper.findAll('.add-ops .el-button')[1].trigger('click')
+    expect(wrapper.find('.add-form').exists()).toBe(false)
+    expect(wrapper.emitted('add')).toBeUndefined()
+  })
+
+  it('电器库没有护套：展开也选不了，并说清为什么', async () => {
+    const { wrapper } = mountNav([], 0, [])
+    await wrapper.find('.add').trigger('click')
+
+    expect(wrapper.find('.pick-hint').text()).toContain('电器库里还没有护套')
+    expect(wrapper.findComponent({ name: 'ElSelect' }).props('disabled')).toBe(true)
   })
 })

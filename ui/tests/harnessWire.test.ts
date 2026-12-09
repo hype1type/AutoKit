@@ -147,6 +147,22 @@ describe('即时问题', () => {
     expect(localIssues([wire(['c-0001', '1'], ['c-0002', '1'], 'W0001')], options)).toEqual([])
   })
 
+  it('线号留空不算问题：后端保存时按最大值发号', () => {
+    // 这里以前报「第 1 行没有线号」，于是「留空自动编号」整张表永远存不下去
+    expect(localIssues([wire(['c-0001', '1'], ['c-0002', '1'], '')], options)).toEqual([])
+  })
+
+  it('线号重复只算填了的那些，空号不参与查重', () => {
+    const issues = localIssues(
+      [
+        wire(['c-0001', '1'], ['c-0002', '1'], ''),
+        wire(['c-0001', '1'], ['c-0002', '2'], '')
+      ],
+      options
+    )
+    expect(issues).toEqual([])
+  })
+
   it('端点落在空置孔 / 没选 / 自连都报出来', () => {
     const issues = localIssues(
       [
