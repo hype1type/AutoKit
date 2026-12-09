@@ -82,7 +82,7 @@ function applyInfo(info: {
 <style scoped>
 .head {
   flex: none;
-  padding: 7px 12px 6px;
+  padding: 8px 16px 7px;
   border-bottom: 1px solid var(--border);
 }
 

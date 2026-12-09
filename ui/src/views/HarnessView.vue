@@ -753,20 +753,23 @@ watch(
  * 各子组件内部只有列间距（`padding: 0 2px` 那种量级），以前靠每个面板自己补，
  * 结果线束头 / 孔位 / 导线全都贴着卡片边缘 —— 表格有边框还好，纯文字（统计、
  * 提示、进度）就直接顶到框上。放在 tab-pane 这一层补，六处必然一致。
+ *
+ * 16px 而不是 12px：12px 和标签条自身的缩进（`.el-tabs__item` 是 20px）差得不多，
+ * 肉眼看还是「贴着边」。留白要么明显、要么别留。
  */
 .tabs :deep(.el-tab-pane) {
   height: 100%;
   box-sizing: border-box;
-  padding: 0 12px 10px;
+  padding: 6px 16px 12px;
 }
 
 /* 左：接插件目录（可收起）；右：孔位表 */
 .pins-layout {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   height: 100%;
   min-height: 0;
-  padding: 8px 0 0;
+  padding: 4px 0 0;
 }
 
 .pin-pane {
