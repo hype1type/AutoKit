@@ -12,11 +12,11 @@
   展开状态留在本组件里：它是纯视图状态，视图重建就没了正合适（与筛选无关）。
 -->
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
-import { EMPTY_CELL, TABLE_COLUMNS, type TableRow } from '../../ui/parserTable'
+import { EMPTY_CELL, splitCode, TABLE_COLUMNS, type TableRow } from '../../ui/parserTable'
 
-defineProps<{
+const props = defineProps<{
   rows: TableRow[]
   /** 键盘 ↑↓ 停在那一行（`record.index`）。 */
   focusedIndex: number
@@ -30,6 +30,15 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(new Set<string>())
+
+/** 每行的「代号 / 解释」在这里拆一次，模板里用现成的，不在插值里反复调函数。 */
+const cells = computed(() =>
+  props.rows.map((row) => ({
+    row,
+    material: splitCode(row.material),
+    surface: splitCode(row.surface)
+  }))
+)
 
 function isOpen(row: TableRow): boolean {
   return open.value.has(row.key)
@@ -66,13 +75,13 @@ defineExpose({ isOpen })
 
   <div v-else class="table-wrap">
     <div class="thead">
-      <span />
-      <span v-for="column in TABLE_COLUMNS" :key="column">{{ column }}</span>
-      <span />
+      <span class="col-dot" />
+      <span v-for="column in TABLE_COLUMNS" :key="column.key" :class="`col-${column.key}`">{{ column.label }}</span>
+      <span class="col-chev" />
     </div>
 
     <div class="tbody">
-      <template v-for="(row, i) in rows" :key="row.key">
+      <template v-for="({ row, material, surface }, i) in cells" :key="row.key">
         <div
           class="trow"
           :class="[row.rowClass, { marked: row.mark !== '', focus: i === focusedIndex, even: i % 2 === 1 }]"
@@ -81,23 +90,31 @@ defineExpose({ isOpen })
           @click="emit('mark', row)"
           @contextmenu.prevent.stop="emit('catalog', row)"
         >
-          <span class="dot-cell"><span class="dot" :class="row.mark" /></span>
-          <span class="idx">{{ String(row.index).padStart(2, '0') }}</span>
-          <span class="code" :class="row.codeClass" :title="row.code">{{ row.code }}</span>
-          <span class="nm" :title="nameTitle(row)">
+          <span class="dot-cell col-dot"><span class="dot" :class="row.mark" /></span>
+          <span class="idx col-idx">{{ String(row.index).padStart(2, '0') }}</span>
+          <span class="code col-code" :class="row.codeClass" :title="row.code">{{ row.code }}</span>
+          <span class="nm col-name" :title="nameTitle(row)">
             <span :class="{ err: row.isError }">{{ row.name }}</span>
             <span v-if="row.remark" class="rm">{{ row.remark }}</span>
           </span>
-          <span class="num" :class="{ dim: row.spec === EMPTY_CELL }">{{ row.spec }}</span>
-          <span class="num" :class="{ dim: row.material === EMPTY_CELL }">{{ row.material }}</span>
-          <span class="num" :class="{ dim: row.surface === EMPTY_CELL }">{{ row.surface }}</span>
-          <span class="std" :title="row.standard">{{ row.standard }}</span>
-          <span class="state">
+          <span class="num col-spec" :class="{ dim: row.spec === EMPTY_CELL }" :title="row.spec">{{ row.spec }}</span>
+          <!-- 材料 / 表面是「代号 - 中文名」的长串，整串塞不进一行：拆开，
+               代号等宽体一定看得见，中文按剩余宽度省略（完整值在悬停与展开区）。 -->
+          <span class="num col-material" :class="{ dim: row.material === EMPTY_CELL }" :title="row.material">
+            <span class="cd">{{ material.code }}</span>
+            <span v-if="material.note" class="cn">{{ material.note }}</span>
+          </span>
+          <span class="num col-surface" :class="{ dim: row.surface === EMPTY_CELL }" :title="row.surface">
+            <span class="cd">{{ surface.code }}</span>
+            <span v-if="surface.note" class="cn">{{ surface.note }}</span>
+          </span>
+          <span class="std col-standard" :title="row.standard">{{ row.standard }}</span>
+          <span class="state col-state">
             <span v-if="row.tag" class="tag" :class="row.tag.cls">{{ row.tag.text }}</span>
           </span>
           <button
             type="button"
-            class="chev"
+            class="chev col-chev"
             :class="{ open: isOpen(row) }"
             :aria-expanded="isOpen(row)"
             :title="isOpen(row) ? '收起全部字段' : '展开全部字段'"
@@ -133,15 +150,25 @@ defineExpose({ isOpen })
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* 列宽按结果区自身宽度调整，不按窗口 —— 输入栏拖宽拖窄、侧栏收起，结果区都会变,
+     但它一变窗口宽度不变，媒体查询就傻了。 */
+  container-type: inline-size;
 }
 
-/* 表头与行共用一套列宽：改一处必须改另一处，所以两处都挂在同一个选择器上 */
+/* 表头与行共用一套列宽：改一处必须改另一处，所以两处都挂在同一个选择器上。
+   宽度按真实最长文本量出来（Consolas 12px / 雅黑 12px）：
+     编号 Q32012T13F61 79px、规格 06655 32px、材料 T32 - 钢 12.9 81px、
+     表面最长的 F39 - 镀锌 漂白钝化（三价铬钝化）194px、标准最长 192px。
+   于是：编号 88（原来 118，白空 39）、规格 42（原来 56）、状态 50（原来 86）；
+   材料/表面改成「代号 + 灰字解释」，代号一定读得到，解释按余量省略。
+   间距用 column-gap 统一给 8px —— 原来只在表头给了 padding-right，
+   行里没有，截断的解释和状态标签就贴在一起了。 */
 .thead,
 .trow {
   display: grid;
-  grid-template-columns: 30px 34px 118px minmax(170px, 1fr) 56px 46px 46px 116px 86px 24px;
+  grid-template-columns: 20px 20px 88px minmax(130px, 220px) 42px 80px minmax(86px, 1.2fr) 50px 20px;
+  column-gap: 8px;
   align-items: center;
-  min-width: 720px;
   padding: 0 10px;
 }
 
@@ -157,7 +184,6 @@ defineExpose({ isOpen })
 }
 
 .thead > span {
-  padding-right: 6px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -315,6 +341,16 @@ defineExpose({ isOpen })
   gap: 7px;
 }
 
+/* 名称与备注都会截断，但备注该先让位：给它的收缩权重是名称的 3 倍。
+   原来备注是 flex:none，名称被挤到硬切（连省略号都没有）—— 名称才是一行里最该读全的。 */
+.nm > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+
 .nm .err {
   color: var(--card-error);
 }
@@ -322,13 +358,35 @@ defineExpose({ isOpen })
 .nm .rm {
   color: var(--hint-text);
   font-size: 11.5px;
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 0 3 auto;
 }
 
 .num {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text);
+  gap: 5px;
+}
+
+/* 代号：等宽体、不压缩 —— 这一列窄下来时先牺牲解释，绝不牺牲代号 */
+.num .cd {
+  flex: none;
+}
+
+/* 解释：中文用正文字体（等宽体的中文回退字形很难看），放不下就省略号 */
+.num .cn {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--hint-text);
 }
 
 .num.dim {
@@ -447,5 +505,64 @@ defineExpose({ isOpen })
   margin: 0;
   font-size: 11.5px;
   color: var(--hint-text);
+}
+
+/* ── 按结果区宽度分档 ─────────────────────────────────────────────
+   默认窗口 1250 − 侧栏 190 − 输入栏 420 = 结果区只有 635px。硬排 9 列只能横向滚动，
+   滚出去的那几列等于没有。所以窄的时候整列收掉「采用标准」——它的值在展开区里，
+   品种代号本身就带着标准，是全表里最不急着看的那列——把宽度还给名称与材料/表面。
+
+   `.col-standard` 的 display 必须写在 `.trow > *` 之后：那条规则给每个格子写了
+   display:flex，同特异性下只能靠源码顺序压住，所以这些全放文件末尾。 */
+
+/* 默认（620–759px，也就是把输入栏拉开时的默认外框）：标准整列收掉 */
+.col-standard {
+  display: none;
+}
+
+/* 620px 以下：连「表面」也收，只留编号/名称/规格/材料/状态 */
+@container (max-width: 619px) {
+  .thead,
+  .trow {
+    grid-template-columns: 20px 20px 84px minmax(130px, 200px) 40px 76px 48px 20px;
+  }
+
+  .col-surface {
+    display: none;
+  }
+}
+
+/* 760px 以下：备注让位给名称。
+   名称 12 个字（实测最长的「塑料用六角法兰面自攻螺钉」144px）就占满这一列了，
+   再挂个备注只能两个都截成「六角法兰面… / 粗牙普通…」，那样一行里没有一段是完整的。
+   备注在悬停（名称的 title 带「名称 · 备注」）和展开区里都还在。 */
+@container (max-width: 759px) {
+  .nm .rm {
+    display: none;
+  }
+}
+
+/* 760px 以上：标准回来，但压到 116px（`GB/T 6177.1—2000` 实测 102px）。
+   名称列封顶 220 —— 否则窗口一宽，多出来的几十像素全堆在名称后面变成空白，
+   而真正会被截的「表面 / 采用标准」一点没多。多出来的宽度该给会截断的那两列。 */
+@container (min-width: 760px) {
+  .thead,
+  .trow {
+    grid-template-columns:
+      20px 20px 88px minmax(130px, 220px) 42px 80px minmax(92px, 1fr) minmax(116px, 1.2fr) 50px 20px;
+  }
+
+  .col-standard {
+    display: flex;
+  }
+}
+
+/* 1040px 以上（输入栏收起时）：标准能拉到 200 左右，最常见那两条 192px 的标准并列也读得全 */
+@container (min-width: 1040px) {
+  .thead,
+  .trow {
+    grid-template-columns:
+      20px 20px 92px minmax(150px, 260px) 44px 92px minmax(96px, 1fr) minmax(116px, 1.4fr) 54px 20px;
+  }
 }
 </style>

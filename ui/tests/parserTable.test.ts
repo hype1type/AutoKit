@@ -10,6 +10,7 @@ import type { RecordRow } from '../src/api/parser'
 import {
   EMPTY_CELL,
   inputLineCount,
+  splitCode,
   TABLE_FIELDS,
   tableRowOf,
   tableRowsOf
@@ -141,6 +142,25 @@ describe('展开区与 key', () => {
   it('整批转换保持顺序', () => {
     const list = tableRowsOf([record({ index: 3 }), record({ index: 1 }), record({ index: 2 })])
     expect(list.map((row) => row.index)).toEqual([3, 1, 2])
+  })
+})
+
+describe('代号 / 解释拆列', () => {
+  it('「T13 - 钢 10」拆成代号与解释', () => {
+    expect(splitCode('T13 - 钢 10')).toEqual({ code: 'T13', note: '钢 10' })
+  })
+
+  it('解释里再出现「 - 」时只按第一个拆，解释完整保留', () => {
+    expect(splitCode('F39 - 镀锌 漂白钝化（三价铬钝化）')).toEqual({
+      code: 'F39',
+      note: '镀锌 漂白钝化（三价铬钝化）'
+    })
+  })
+
+  it('没有分隔符就整串当代号，解释为空（不会自己猜）', () => {
+    expect(splitCode('T13')).toEqual({ code: 'T13', note: '' })
+    expect(splitCode(EMPTY_CELL)).toEqual({ code: EMPTY_CELL, note: '' })
+    expect(splitCode('（省略）')).toEqual({ code: '（省略）', note: '' })
   })
 })
 

@@ -10,8 +10,22 @@
  */
 import type { RecordRow } from '../api/parser'
 
-/** 表头。列的顺序在这里定，宽度在 `RecordTable.vue` 的 grid 里定，两处要一起改。 */
-export const TABLE_COLUMNS = ['#', '编号', '品种名称', '规格', '材料', '表面', '采用标准', '状态'] as const
+/**
+ * 表头。列的顺序在这里定，宽度在 `RecordTable.vue` 的 grid 里定，两处要一起改。
+ *
+ * `key` 除了给 `v-for` 当 key，还生成表头与单元格共用的 `col-<key>` 类 ——
+ * 窄窗口靠这个类整列收掉（表头和格子必须同时收，否则列宽会整体错一格）。
+ */
+export const TABLE_COLUMNS = [
+  { key: 'idx', label: '#' },
+  { key: 'code', label: '编号' },
+  { key: 'name', label: '品种名称' },
+  { key: 'spec', label: '规格' },
+  { key: 'material', label: '材料' },
+  { key: 'surface', label: '表面' },
+  { key: 'standard', label: '采用标准' },
+  { key: 'state', label: '状态' }
+] as const
 
 /** 表格里固定显示的字段（`values` 的键）。名称列单独处理，其余按这个顺序取。 */
 export const TABLE_FIELDS = {
@@ -24,6 +38,26 @@ export const TABLE_FIELDS = {
 
 /** 没取到值时的占位。用一个字符，别用空串 —— 空串会让「这一列没数据」和「列宽塌了」分不清。 */
 export const EMPTY_CELL = '—'
+
+export interface CodeNote {
+  /** 「 - 」前面那段代号，等宽字体显示，永远不截断。 */
+  code: string
+  /** 「 - 」后面的中文解释，灰字，放不下就省略号（完整值在悬停和展开区里）。 */
+  note: string
+}
+
+/**
+ * 把 `T13 - 钢 10` 拆成代号 + 解释。
+ *
+ * 后端给的材料/表面是「代号 - 中文名」，整串最长到 194px（`F39 - 镀锌 漂白钝化（三价铬钝化）`），
+ * 一行里塞不下。整串截断的话看到的只是 `F39 - 镀…`，代号还有，解释全没了；
+ * 拆开后代号一定读得到，解释按剩余宽度给 —— 这才是这两列该有的取舍。
+ */
+export function splitCode(text: string): CodeNote {
+  const at = text.indexOf(' - ')
+  if (at < 0) return { code: text, note: '' }
+  return { code: text.slice(0, at).trim(), note: text.slice(at + 3).trim() }
+}
 
 export interface TableTag {
   text: string
