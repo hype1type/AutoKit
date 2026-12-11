@@ -36,6 +36,10 @@
 //! 读不到时这句话就是排查的唯一线索。
 //!
 //! **调用方必须保证不在主线程**：这里是同步 COM 调用（见 `commands/bom.rs`）。
+//!
+//! 除了名称和零件号，每个实例还带一条**磁盘文件全路径**（[`path_of`]）：
+//! 结构页不显示它，但它决定路径页能不能核对「件指到哪个目录」。两条来源
+//! （引用件所属文档的 `FullName` / 主表示路径）都取不到时留空，不影响清单。
 
 use std::collections::HashSet;
 
@@ -208,6 +212,8 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
         let reference = super::property_object(&item, "ReferenceProduct").ok();
         let instance = name_of(&item, reference.as_ref());
         let part_number = number_of(&item, reference.as_ref(), &instance, walk);
+        // 路径页要「这个件到底指到哪个文件」，与零件号分开读（读不到就空着，不影响清单）
+        let path = path_of(&item, reference.as_ref());
 
         // 先取子集合：既用来判断「是不是装配」，展开时也直接复用
         let children = super::property_object(&item, "Products").ok();
@@ -241,11 +247,46 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
         out.push(RawNode {
             instance,
             part_number,
+            path,
             assembly,
             children: kids,
         });
     }
     out
+}
+
+/// 这个实例指向的**磁盘文件全路径**（路径页用：核对“这个件是指到哪个目录的”）。
+///
+/// 两级，和零件号那几级是两回事 —— 零件号是「这个件叫什么」，路径是「它在哪」：
+///
+/// 1. `ReferenceProduct.Parent.FullName` —— 引用件所属**文档**的全路径。引用件已
+///    加载时这条最准：那就是 CATIA 真正打开着的那个文件，路径页要核的就是它；
+/// 2. `GetMasterShapeRepresentationPathName()` —— 链接指向的文档**没加载**时
+///    （大装配里很常见）第 1 条取不到，但 CATIA 还留着主表示路径。
+///
+/// 都取不到就回空串：路径是补充信息，缺了不该让整份清单读不出来（界面上显示「—」）。
+/// 读失败也不进 `Walk` 的警告 —— 路径读不到的原因（脱载 / 无主表示）和零件号读不到
+/// 是同一批件，混进同一份清单会重复报。
+fn path_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
+    // 1. 引用件所属文档的全路径
+    if let Some(reference) = reference {
+        if let Ok(parent) = super::property_object(reference, "Parent") {
+            if let Some(path) = text_of(&parent, "FullName") {
+                let path = path.trim().to_string();
+                if !path.is_empty() {
+                    return path;
+                }
+            }
+        }
+    }
+    // 2. 主表示路径：脱载的件只剩这一条线索
+    if let Ok(path) = text_method(item, "GetMasterShapeRepresentationPathName") {
+        let path = path.trim().to_string();
+        if !path.is_empty() {
+            return path;
+        }
+    }
+    String::new()
 }
 
 /// 名称：`Product.Name` —— CATIA 树里那一行的**实例名**。

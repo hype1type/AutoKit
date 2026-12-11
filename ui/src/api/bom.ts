@@ -21,6 +21,13 @@ export interface BomNode {
   assembly: boolean
   /** 这一行由哪些实例合来的（`Q1.1`、`Q1.2`）。 */
   instances: string[]
+  /**
+   * 这些实例指向的磁盘文件全路径（去重、保序）。
+   *
+   * 正常一条；同一零件号指向两个不同文件时才会有多条 —— 路径页就是拿它核对的。
+   * 老版本后端不给这个字段，前端按空数组算。
+   */
+  paths: string[]
   children: BomNode[]
 }
 
@@ -42,3 +49,11 @@ export interface BomRead {
 }
 
 export const bomRead = (expand = true) => call<BomRead>('bom_read', { expand })
+
+/**
+ * 在资源管理器里打开这个零件**所在的文件夹**（路径页每行右边那个按钮）。
+ *
+ * 只给目录、不要求文件还在：路径页就是用来核对「件指到哪个目录」的，
+ * 文件不在了也该能打开文件夹看看那一层到底有什么。
+ */
+export const bomOpenDir = (path: string) => call<void>('bom_open_dir', { path })

@@ -1,0 +1,219 @@
+<!--
+  BOM 路径页：整棵树摊平，一行一个件，右边按钮打开它**所在的文件夹**。
+
+  用途只有一个 —— **核对路径**：这个件到底指到哪个目录、有没有指到别人的本地目录、
+  同一个零件号是不是从两个不同的文件来的。所以这一页：
+
+  * 行序 = 结构页的顺序（产品在前、它的零件紧随其后），不按零件号合并、不排序；
+  * 不受折叠影响（`pathRows` 一次铺全），核对时没人愿意一层层点开；
+  * **没有图纸 / 数模两列**（用户明说的）：那两列是「系统里传了没有」，属于结构页；
+    这一页要的是「文件在哪」，两件事混在一张表里会互相挤掉。
+
+  同一个零件号指向两个文件时，路径格里第一条带 `+N` 角标，悬停看全部
+  —— 这正是要人去核对的那种情况，合并成一条等于把问题藏起来。
+-->
+<script setup lang="ts">
+import type { PartAssist } from '../../api/parts'
+import { pathsOf, rowName, type PathRow } from '../../ui/bom'
+
+const props = defineProps<{
+  /** 整棵树摊平的行（结构页顺序，所有层级都在） */
+  rows: PathRow[]
+  /** 零件号 → 目录信息（标准件行换成库存名，和另外两张表同一口径） */
+  infos: Record<string, PartAssist>
+}>()
+
+const emit = defineEmits<{
+  /** 打开这一行的件所在文件夹；父组件负责调后端 + 报错 */
+  open: [path: string]
+}>()
+
+/** 这一行要显示的那条路径（没有就空串：按钮跟着不出现）。 */
+function firstPath(row: PathRow): string {
+  return pathsOf(row.node)[0] ?? ''
+}
+
+/** 悬停：把同一行的所有路径都列出来（两条以上说明有同号不同文件，要核对）。 */
+function pathTitle(row: PathRow): string {
+  const list = pathsOf(row.node)
+  if (list.length === 0) return '这一行没读到文件路径（重读一次试试）'
+  return list.join('\n')
+}
+</script>
+
+<template>
+  <div class="paths">
+    <div class="prow head">
+      <span class="head-cell no">序号</span>
+      <span class="head-cell pcode">零件号</span>
+      <span class="head-cell name">名称</span>
+      <span class="head-cell path">路径</span>
+      <span class="head-cell act" />
+    </div>
+    <div v-for="(row, index) in props.rows" :key="row.path" class="prow">
+      <span class="no mono">{{ index + 1 }}</span>
+      <!-- 缩进按层数加深：一眼看出这个是总成下面第几层的件 -->
+      <span class="pcode" :style="{ paddingLeft: `${6 + row.depth * 12}px` }" :title="row.node.零件号">
+        <span class="pn mono">{{ row.node.零件号 || '—' }}</span>
+      </span>
+      <span class="name-cell">
+        <span class="name" :title="rowName(row.node, props.infos)">{{ rowName(row.node, props.infos) || '—' }}</span>
+        <span v-if="row.node.装配" class="asm" title="子装配：下面还有零件">装配</span>
+      </span>
+      <span class="path-cell" :title="pathTitle(row)">
+        <span v-if="firstPath(row)" class="path mono">{{ firstPath(row) }}</span>
+        <span v-else class="dash">—</span>
+        <span
+          v-if="pathsOf(row.node).length > 1"
+          class="more"
+          :title="pathTitle(row)"
+        >+{{ pathsOf(row.node).length - 1 }}</span>
+      </span>
+      <span class="act">
+        <el-button
+          v-if="firstPath(row)"
+          size="small"
+          text
+          title="在资源管理器里打开这个零件所在的文件夹"
+          @click="emit('open', firstPath(row))"
+        >
+          打开
+        </el-button>
+        <span v-else class="dash">—</span>
+      </span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.paths {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+/* 五列：序号 / 零件号 / 名称 / 路径（吃掉剩余宽度）/ 按钮 */
+.prow {
+  display: grid;
+  grid-template-columns: 36px minmax(110px, 1fr) minmax(120px, 1.2fr) minmax(200px, 3fr) 56px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  /* 路径一长就撑破表：给个下限，超了由外层横滚 */
+  min-width: 720px;
+  min-height: 24px;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.prow:first-child {
+  border-top: 0;
+  background: var(--panel);
+}
+
+/* 隔行浅底：路径页常有几百行，不隔行很容易串行 */
+.prow:nth-child(even) {
+  background: var(--sheet-bg);
+}
+
+.head-cell {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.no {
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pcode {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name-cell .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
+.asm {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  white-space: nowrap;
+}
+
+/* 路径格：整条路径一行显示，超长省略；悬停看全（也可能是多条） */
+.path-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.path-cell .path {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: var(--text);
+}
+
+/* 同零件号指向多个文件：右边一个小角标，不占多少地方但一眼看得出来 */
+.more {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: #b8860b;
+  background: color-mix(in srgb, #b8860b 12%, transparent);
+  white-space: nowrap;
+}
+
+.act {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.act :deep(.el-button) {
+  padding: 0 4px;
+  height: 20px;
+  font-size: 11px;
+}
+
+.dash {
+  color: var(--muted);
+  font-size: 10px;
+}
+</style>

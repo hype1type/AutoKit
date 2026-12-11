@@ -24,17 +24,23 @@
   不是按路径）—— 一个件装在三个子装配里只勾一次就够；汇总页不给这两列，那一行是
   多处合并出来的，勾了不知道勾的是哪一处。
 
-  两张表拆在 `BomTreeTable` / `BomSummaryTable`：本文件只管读、切换和头部。
+  **第三页是「路径」**：整棵树摊平，一行一个件，右边按钮打开它所在的文件夹 ——
+  用来核对件到底指到哪个目录。这一页**没有图纸 / 数模两列**（用户定的），也没有
+  展开折叠（核对时要一次看全），行序照结构页（产品在前、零件紧随其后）。
+
+  三张表拆在 `BomTreeTable` / `BomSummaryTable` / `BomPathTable`：
+  本文件只管读、切换和头部。
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 
-import { bomRead } from '../../api/bom'
+import { bomOpenDir, bomRead } from '../../api/bom'
 import { partInfos, type PartAssist } from '../../api/parts'
 import {
   allOpen,
   bomAssemblyPieces,
+  bomHasPaths,
   bomMarkSets,
   bomNodes,
   bomParts,
@@ -44,6 +50,7 @@ import {
   carryMarks,
   defaultOpen,
   markProgress,
+  pathRows as pathRowsOf,
   toggleMark,
   visibleTree,
   type MarkKind,
@@ -51,6 +58,7 @@ import {
 } from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
+import BomPathTable from './BomPathTable.vue'
 import BomSummaryTable from './BomSummaryTable.vue'
 import BomTreeTable from './BomTreeTable.vue'
 
@@ -84,11 +92,18 @@ const extraAssemblies = computed(() =>
 )
 const busy = ref(false)
 
-// ---- 两种看法 ----
+// ---- 三种看法 ----
 
-/** 结构 / 汇总。老清单没有 `结构` 字段，只能看汇总。 */
-const view = ref<'tree' | 'summary'>('tree')
+/** 结构 / 汇总 / 路径。老清单没有 `结构` 字段，只能看汇总（也就没有路径）。 */
+const view = ref<'tree' | 'summary' | 'path'>('tree')
 const showTree = computed(() => view.value === 'tree' && hasTree.value)
+/** 路径页也是从树上摊出来的：没有树就没有路径可核。 */
+const showPath = computed(() => view.value === 'path' && hasTree.value)
+
+/** 路径页的行：**整棵树摊平**（结构页的顺序，不受折叠影响）。 */
+const pathRows = computed(() => pathRowsOf(tree.value))
+/** 这份清单读到过路径没有（老清单没有 —— 要提示重读一次）。 */
+const hasPaths = computed(() => bomHasPaths(tree.value))
 
 /** 折叠状态按位置路径记（节点没有稳定 id）。 */
 const treeOpen = ref<Record<string, boolean>>({})
@@ -227,6 +242,20 @@ function toggleChecked(next: boolean) {
   emit('update:modelValue', { ...value.value, 已校对: next })
 }
 
+/**
+ * 路径页那行的「打开」：在资源管理器里打开这个零件所在文件夹。
+ *
+ * 失败要说清原因（文件夹不在了 / 不是绝对路径），别让它变成点了没反应 ——
+ * 路径页的存在意义就是核对，静默失败等于把线索吞掉。
+ */
+async function openDir(path: string) {
+  try {
+    await bomOpenDir(path)
+  } catch (err) {
+    toastError(err, '打开零件文件夹失败')
+  }
+}
+
 /** 读一次：写回**当前条目**的这个块（不新建条目）。 */
 async function readNow() {
   if (props.readonly || busy.value) return
@@ -249,7 +278,7 @@ async function readNow() {
 </script>
 
 <template>
-  <div class="bom">
+  <div class="bom" :class="{ wide: view === 'path' }">
     <div class="head">
       <span v-if="parts.length === 0" class="hint">
         还没有清单：在 CATIA 里打开装配，点「读取 BOM」读顶层件
@@ -320,11 +349,12 @@ async function readNow() {
       <div v-for="(note, index) in warns" :key="index" class="warn" :title="note">{{ note }}</div>
     </div>
 
-    <!-- 看法切换：结构看「装在哪」，汇总看「一共多少」 -->
+    <!-- 看法切换：结构看「装在哪」，汇总看「一共多少」，路径看「指到哪个文件」 -->
     <div v-if="parts.length > 0" class="view-bar">
       <span v-if="hasTree" class="seg">
         <button type="button" :class="{ on: view === 'tree' }" @click="view = 'tree'">结构</button>
         <button type="button" :class="{ on: view === 'summary' }" @click="view = 'summary'">汇总</button>
+        <button type="button" :class="{ on: view === 'path' }" @click="view = 'path'">路径</button>
       </span>
       <template v-if="showTree">
         <button type="button" class="link" title="展开所有层（大的总成会很长）" @click="expandAll">全展开</button>
@@ -333,6 +363,11 @@ async function readNow() {
           图纸 {{ progress.图纸.done }}/{{ progress.图纸.total }} · 数模
           {{ progress.数模.done }}/{{ progress.数模.total }}
         </span>
+      </template>
+      <template v-else-if="showPath">
+        <span class="hint">共 {{ pathRows.length }} 行 · 点右边的「打开」到零件所在文件夹</span>
+        <!-- 老清单（那时后端还没读路径）里全是空路径 —— 说清怎么补，别让人以为读坏了 -->
+        <span v-if="!hasPaths" class="hint">这份清单是旧版本读的，没有路径；点「重读」读一次就有</span>
       </template>
       <span v-else-if="!hasTree" class="hint">这份清单是旧版本读的，没有结构；重读一次就有</span>
     </div>
@@ -345,6 +380,7 @@ async function readNow() {
       @toggle="toggleRow"
       @mark="onMark"
     />
+    <BomPathTable v-else-if="showPath" :rows="pathRows" :infos="infos" @open="openDir" />
     <BomSummaryTable v-else-if="parts.length > 0" :parts="parts" :infos="infos" />
   </div>
 </template>
@@ -359,6 +395,12 @@ async function readNow() {
   width: fit-content;
   /* 多出图纸 / 数模两列（各 40px），上限跟着放宽，别把名称列挤扁 */
   max-width: min(100%, 810px);
+}
+
+/* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */
+.bom.wide {
+  width: 100%;
+  max-width: 100%;
 }
 
 .head {

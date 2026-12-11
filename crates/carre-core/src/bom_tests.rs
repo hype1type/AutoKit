@@ -385,3 +385,55 @@ fn stem_from_document_merges_like_a_real_number() {
     assert_eq!(rows[0].part_number, "ABC-1");
     assert_eq!(rows[0].quantity, 2);
 }
+
+/// 路径跟着节点走：同一行的多个实例指向**同一个文件**时只留一条
+/// （大小写不同也算同一个 —— Windows 路径）。
+#[test]
+fn paths_of_one_row_are_deduped() {
+    let list = vec![
+        RawNode::part("Q1.1", "Q1").with_path(r"D:/PJ/A/Q1.CATPart"),
+        RawNode::part("Q1.2", "Q1").with_path(r"d:/pj/a/q1.catpart"),
+    ];
+    let (tree, _) = build(&list);
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].paths, vec![r"D:/PJ/A/Q1.CATPart"]);
+}
+
+/// **同零件号指向两个不同文件**：两条路径都要留着 —— 路径页就是拿这个差异
+/// 让人去核对的，合并成一条等于把问题藏起来。
+#[test]
+fn paths_of_two_different_files_are_both_kept() {
+    let list = vec![
+        RawNode::part("ABC-1.1", "ABC-1").with_path(r"D:/PJ/A/ABC-1.CATPart"),
+        RawNode::part("ABC-1.2", "ABC-1").with_path(r"D:/PJ/B/ABC-1.CATPart"),
+    ];
+    let (tree, _) = build(&list);
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].quantity, 2);
+    assert_eq!(
+        tree[0].paths,
+        vec![r"D:/PJ/A/ABC-1.CATPart", r"D:/PJ/B/ABC-1.CATPart"]
+    );
+}
+
+/// 读不到路径（脱载 / 老数据）就是空数组，不是空串占位 —— 界面靠长度判「有没有」。
+#[test]
+fn empty_path_does_not_become_a_blank_entry() {
+    let list = vec![part("Q1.1", "Q1"), part("Q2.1", "Q2").with_path("   ")];
+    let (tree, _) = build(&list);
+    assert!(tree[0].paths.is_empty());
+    assert!(tree[1].paths.is_empty());
+}
+
+/// 子件的路径同样带上（路径页是整棵树摊平的，不只顶层）。
+#[test]
+fn child_paths_are_carried_too() {
+    let list = vec![asm(
+        "支架总成.1",
+        "Q100",
+        vec![RawNode::part("螺栓.1", "Q200").with_path(r"D:/PJ/Q200.CATPart")],
+    )];
+    let (tree, _) = build(&list);
+    assert!(tree[0].paths.is_empty());
+    assert_eq!(tree[0].children[0].paths, vec![r"D:/PJ/Q200.CATPart"]);
+}

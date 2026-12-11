@@ -103,3 +103,55 @@ fn empty_part_number_stays_empty_on_the_wire() {
     assert_eq!(read.rows[0].name, "支架");
     assert_eq!(read.rows[1].part_number, "Q1");
 }
+
+// ---------------------------------------------------------------- 路径页
+
+/// 树节点的路径要过线（界面按它画路径页）。
+#[test]
+fn paths_reach_the_wire() {
+    let list = vec![
+        RawNode::part("Q1.1", "Q1").with_path(r"D:/PJ/A/Q1.CATPart"),
+        RawNode::part("Q2.1", "Q2"),
+    ];
+    let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
+    assert_eq!(read.tree[0].paths, vec![r"D:/PJ/A/Q1.CATPart"]);
+    // 读不到路径 = 空数组（界面靠长度判「有没有」，空串会被当成有）
+    assert!(read.tree[1].paths.is_empty());
+}
+
+/// 「打开文件夹」的校验：空 / 相对路径要说清原因，不拿工作目录去猜。
+#[test]
+fn folder_of_rejects_empty_and_relative() {
+    for bad in ["", "   "] {
+        assert!(folder_of(bad).unwrap_err().contains("没有路径"), "{bad:?}");
+    }
+    let relative = folder_of(r"PJ\A\Q1.CATPart").unwrap_err();
+    assert!(relative.contains("绝对路径"), "{relative}");
+}
+
+/// 够不到上级文件夹的路径（盘符根）不能硬开。
+#[test]
+fn folder_of_needs_a_parent() {
+    assert!(folder_of(r"D:/").is_err());
+}
+
+/// 文件夹不在了要直说 —— 路径页的意义就是让人看到这个，别退化成「点了没反应」。
+#[test]
+fn folder_of_reports_a_missing_folder() {
+    let missing = r"D:/CarRe/__no_such_dir__/Q1.CATPart";
+    let err = folder_of(missing).unwrap_err();
+    assert!(err.contains("文件夹不在了"), "{err}");
+}
+
+/// 正常路径（文件在不在都行）→ 上面那一层文件夹。
+#[test]
+fn folder_of_takes_the_folder_even_if_the_file_is_gone() {
+    let dir = std::env::temp_dir();
+    let file = dir.join("carre_no_such_part.CATPart");
+    let got = folder_of(file.to_string_lossy().as_ref()).unwrap();
+    // `Temp` 这些目录在 Windows 上可能是 8.3 短名，用规范化的尾路径比对
+    assert_eq!(
+        got.file_name().unwrap().to_string_lossy().to_lowercase(),
+        dir.file_name().unwrap().to_string_lossy().to_lowercase()
+    );
+}

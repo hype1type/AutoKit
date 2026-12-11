@@ -45,6 +45,11 @@ pub struct RawNode {
     /// 产品零件编号（`Product.PartNumber`；读不到时退到被引用部件的编号 / 文件名）。
     /// 可为空 —— 空就是空，读取侧不会拿部件名来凑（见模块文档）。
     pub part_number: String,
+    /// 这个实例指向的**磁盘文件全路径**（`...\D015\34\ABC-123.CATPart`）。
+    ///
+    /// 路径页（`路径`）用它核对「件是指到哪个目录的」；读不到就留空 —— 路径是
+    /// 补充信息，缺了不影响清单本身（老版本存的值里压根没有这一项）。
+    pub path: String,
     /// 下面还有子件。**不展开时也要有这个标记**（只看 Products.Count，不递归）——
     /// 界面靠它标「装配」，合计零件数时要跳过。
     pub assembly: bool,
@@ -57,6 +62,7 @@ impl RawNode {
         Self {
             instance: instance.into(),
             part_number: part_number.into(),
+            path: String::new(),
             assembly: false,
             children: Vec::new(),
         }
@@ -67,9 +73,16 @@ impl RawNode {
         Self {
             instance: instance.into(),
             part_number: part_number.into(),
+            path: String::new(),
             assembly: !children.is_empty(),
             children,
         }
+    }
+
+    /// 带上这个件在磁盘上的全路径（读取侧用，路径页要它）。
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = path.into();
+        self
     }
 }
 
@@ -90,6 +103,9 @@ pub struct Node {
     pub assembly: bool,
     /// 这一行由哪些实例合来的（界面悬停显示，不单独占一列）。
     pub instances: Vec<String>,
+    /// 这一行指向的磁盘文件（去重、保序）。正常只有一条；**一条零件号指向两个
+    /// 不同文件**时才有多条 —— 那正是路径页要人核对的情况，所以不许在这里合并成一条。
+    pub paths: Vec<String>,
     pub children: Vec<Node>,
 }
 
@@ -189,6 +205,8 @@ struct Group {
     count: usize,
     assembly: bool,
     instances: Vec<String>,
+    /// 组内出现过的文件路径（去重、保序；路径读不到就不进这里）。
+    paths: Vec<String>,
     /// 组内第一个带子件的节点（同零件号的实例引用同一个部件，取一份就够）。
     children_at: Option<usize>,
 }
@@ -216,6 +234,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
         // 名称直接用实例名：树里那一行写什么就叫什么，不做真假判断
         let name = instance_no_suffix(instance);
         let instance = instance.to_string();
+        let path = item.path.trim().to_string();
 
         let found = if key.is_empty() {
             None
@@ -230,6 +249,11 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
             group.assembly = group.assembly || item.assembly;
             if !instance.is_empty() {
                 group.instances.push(instance);
+            }
+            // 同号不同文件：两条都留着（路径页就是拿这个差异去核对的），
+            // 比较时忽略大小写（Windows 路径）并去重，免得同一份出现两次
+            if !path.is_empty() && !group.paths.iter().any(|seen| seen.eq_ignore_ascii_case(&path)) {
+                group.paths.push(path.clone());
             }
             let merged = absorb_name(&group.name, &name);
             if merged != group.name {
@@ -253,6 +277,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
                 count: 1,
                 assembly: item.assembly,
                 instances: if instance.is_empty() { Vec::new() } else { vec![instance] },
+                paths: if path.is_empty() { Vec::new() } else { vec![path] },
                 children_at: if item.children.is_empty() { None } else { Some(at) },
             });
         }
@@ -282,6 +307,7 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
                 total,
                 assembly: group.assembly,
                 instances: group.instances,
+                paths: group.paths,
                 children,
             }
         })

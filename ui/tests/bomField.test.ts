@@ -20,12 +20,13 @@ import type { BomValue } from '../src/ui/bom'
 
 const mocks = vi.hoisted(() => ({
   bomRead: vi.fn(),
+  bomOpenDir: vi.fn(async (_path: string) => undefined),
   partInfos: vi.fn(async (_models: string[]) => [] as Array<Record<string, unknown>>),
   toastError: vi.fn(),
   toastOk: vi.fn()
 }))
 
-vi.mock('../src/api/bom', () => ({ bomRead: mocks.bomRead }))
+vi.mock('../src/api/bom', () => ({ bomRead: mocks.bomRead, bomOpenDir: mocks.bomOpenDir }))
 vi.mock('../src/api/parts', () => ({ partInfos: mocks.partInfos }))
 vi.mock('../src/ui/feedback', () => ({ toastError: mocks.toastError, toastOk: mocks.toastOk }))
 
@@ -34,6 +35,7 @@ const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedC
   await import('../src/ui/bom')
 const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/bom')
 const { bomMarkSets, carryMarks, markProgress, toggleMark, treeCodes } = await import('../src/ui/bom')
+const { bomHasPaths, pathRows } = await import('../src/ui/bom')
 
 const value = {
   读取时间: '2026-11-26 19:00:00',
@@ -62,6 +64,7 @@ function lastValue(): Record<string, any> {
 
 beforeEach(() => {
   mocks.bomRead.mockReset()
+  mocks.bomOpenDir.mockClear()
   mocks.partInfos.mockClear()
   mocks.toastError.mockClear()
   mocks.toastOk.mockClear()
@@ -615,6 +618,175 @@ describe('图纸 / 数模核对（只在结构页）', () => {
     // 深度优先 = 界面上的行顺序（A 的子件排在 B 前面）
     expect(treeCodes(nodes)).toEqual(['A', 'Q1', 'B'])
     expect(markProgress(nodes, new Set(['Q1']))).toEqual({ done: 1, total: 3 })
+  })
+})
+
+/** 一张带路径的结构值（路径页用）：A → B → Q1/Q2，Q1 指到两个不同文件。 */
+function pathValue(): BomValue {
+  return {
+    产品: '总成.CATProduct',
+    含子零件: true,
+    零件: [
+      { 零件号: 'A', 名称: '支架总成', 数量: 1, 实例名: [], 装配: true },
+      { 零件号: 'B', 名称: '分总成', 数量: 2, 实例名: [], 装配: true },
+      { 零件号: 'Q1', 名称: '螺栓', 数量: 6, 实例名: [] }
+    ],
+    结构: [
+      {
+        零件号: 'A',
+        名称: '支架总成',
+        本层: 1,
+        累计: 1,
+        实例名: [],
+        路径: ['D:\\PJ\\A.CATProduct'],
+        装配: true,
+        子件: [
+          {
+            零件号: 'B',
+            名称: '分总成',
+            本层: 2,
+            累计: 2,
+            实例名: ['分总成.1', '分总成.2'],
+            路径: ['D:\\PJ\\B.CATProduct'],
+            装配: true,
+            子件: [
+              {
+                零件号: 'Q1',
+                名称: '螺栓',
+                本层: 3,
+                累计: 6,
+                实例名: [],
+                路径: ['D:\\PJ\\A\\Q1.CATPart', 'D:\\PJ\\B\\Q1.CATPart']
+              },
+              { 零件号: 'Q2', 名称: '没读到路径的件', 本层: 1, 累计: 2, 实例名: [] }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+
+describe('路径页', () => {
+  it('结构 / 汇总之外多一个「路径」按钮', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    expect(wrapper!.findAll('.seg button').map((tab) => tab.text())).toEqual(['结构', '汇总', '路径'])
+  })
+
+  it('整棵树摊平：行序照结构页（装配在前、零件紧随其后），折叠不影响', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    // 结构页默认只到 B（Q1/Q2 收着），路径页要一次全铺出来
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(3)
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+
+    const rows = wrapper!.findAll('.paths .prow')
+    expect(rows).toHaveLength(5) // 表头 + A + B + Q1 + Q2
+    expect(rows[0].text()).toContain('序号')
+    expect(rows[0].text()).toContain('零件号')
+    expect(rows[0].text()).toContain('名称')
+    expect(rows[0].text()).toContain('路径')
+    expect(rows[1].text()).toContain('支架总成')
+    expect(rows[2].text()).toContain('分总成')
+    expect(rows[3].text()).toContain('Q1')
+    expect(rows[4].text()).toContain('Q2')
+    // 序号按摊平顺序连号
+    expect(rows.map((row) => row.find('.no').text())).toEqual(['序号', '1', '2', '3', '4'])
+  })
+
+  it('路径列给完整文件路径，而且**没有**图纸 / 数模两列（用户明说的）', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+
+    const table = wrapper!.find('.paths')
+    const text = table.text()
+    expect(text).not.toContain('图纸')
+    expect(text).not.toContain('数模')
+    expect(table.findAll('.el-checkbox')).toHaveLength(0)
+
+    const rows = wrapper!.findAll('.paths .prow')
+    expect(rows[1].find('.path').text()).toBe('D:\\PJ\\A.CATProduct')
+    // 悬停看全放在单元格上（文字本身省略号，悬停才有全文）
+    expect(rows[1].find('.path-cell').attributes('title')).toBe('D:\\PJ\\A.CATProduct')
+  })
+
+  it('点「打开」把这条路径交给后端（去开所在文件夹）', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+
+    await wrapper!.findAll('.paths .prow')[3].find('.act button').trigger('click')
+    await flushPromises()
+    expect(mocks.bomOpenDir).toHaveBeenCalledWith('D:\\PJ\\A\\Q1.CATPart')
+  })
+
+  it('同一零件号指到两个文件：显示第一条，角标 +1，悬停看全部', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+
+    const row = wrapper!.findAll('.paths .prow')[3]
+    expect(row.find('.path').text()).toBe('D:\\PJ\\A\\Q1.CATPart')
+    expect(row.find('.more').text()).toBe('+1')
+    expect(row.find('.more').attributes('title')).toContain('D:\\PJ\\B\\Q1.CATPart')
+  })
+
+  it('没读到路径的行给横杠，不挂按钮（点了也没地方去）', async () => {
+    mountIt({ modelValue: pathValue() })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+
+    const row = wrapper!.findAll('.paths .prow')[4]
+    expect(row.find('.path-cell .dash').exists()).toBe(true)
+    expect(row.find('.act button').exists()).toBe(false)
+  })
+
+  it('老清单没读到过路径：路径页照常打开，但提示重读一次', async () => {
+    const old = pathValue()
+    // 老清单是**整棵树**都没有路径（后端那时还没读），不只是顶层
+    const strip = (list: NonNullable<BomValue['结构']>) => {
+      for (const node of list) {
+        delete node.路径
+        strip(node.子件 ?? [])
+      }
+    }
+    strip(old.结构 ?? [])
+    mountIt({ modelValue: old })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[2].trigger('click')
+    expect(wrapper!.find('.view-bar').text()).toContain('没有路径')
+    expect(wrapper!.findAll('.paths .prow')).toHaveLength(5)
+  })
+
+  it('纯逻辑：摊平按深度优先、路径清洗去空白与重复（忽略大小写），有没有路径能判', () => {
+    const nodes = bomNodes({
+      结构: [
+        {
+          零件号: 'A',
+          本层: 1,
+          累计: 1,
+          路径: ['D:\\PJ\\A.CATProduct'],
+          子件: [
+            {
+              零件号: 'Q1',
+              本层: 1,
+              累计: 1,
+              路径: [' D:\\PJ\\Q1.CATPart ', 'd:\\pj\\q1.catpart', ''],
+              子件: [{ 零件号: 'Q9', 本层: 1, 累计: 1 }]
+            }
+          ]
+        },
+        { 零件号: 'C', 本层: 1, 累计: 1 }
+      ] as never
+    })
+    expect(pathRows(nodes).map((row) => row.node.零件号)).toEqual(['A', 'Q1', 'Q9', 'C'])
+    expect(pathRows(nodes).map((row) => row.depth)).toEqual([0, 1, 2, 0])
+    // 空白 + 空串 + 同一条（大小写不同）只留一条
+    expect(pathRows(nodes)[1].node.路径).toEqual(['D:\\PJ\\Q1.CATPart'])
+    expect(bomHasPaths(nodes)).toBe(true)
+    expect(bomHasPaths(bomNodes({ 结构: [{ 零件号: 'A', 本层: 1, 累计: 1 }] } as never))).toBe(false)
   })
 })
 

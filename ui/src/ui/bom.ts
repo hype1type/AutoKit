@@ -7,6 +7,9 @@
  * 值里同时存两份：`结构`（按父装配分组的树）和 `零件`（全展平的汇总）。
  * 汇总不是另一份数据，是树的累计用量按零件号加出来的 —— 两个数字必须对得上，
  * 所以 `bomValueFrom` 从同一次读取里同时生成，别单独拼。
+ *
+ * 三张表：结构（装在哪）/ 汇总（一共多少）/ 路径（指到哪个文件）。路径页不另存数据，
+ * 由树 + 每个节点带的 `路径` 摊平而来（`pathRows`）—— 清单只有一个真相来源。
  */
 import type { BomNode, BomRead, BomRow } from '../api/bom'
 
@@ -18,7 +21,14 @@ export interface BomNodeItem {
   本层: number
   /** 累计用量：乘上祖先链上每一层的用量（整台总成实际要几个）。 */
   累计: number
+  /** 实例名 */
   实例名: string[]
+  /**
+   * 这个件指向的磁盘文件全路径（正常一条；同号指到两个文件才会有多条）。
+   *
+   * 老清单没有这一项（那时后端还没读路径）—— 路径页会提示重读一次。
+   */
+  路径?: string[]
   /** 装配（下面还有子件）。合计零件数时要跳过它。 */
   装配?: boolean
   子件?: BomNodeItem[]
@@ -181,9 +191,36 @@ function normalizeNodes(list: unknown): BomNodeItem[] {
     本层: count(node?.本层),
     累计: count(node?.累计),
     实例名: texts(node?.实例名),
+    路径: pathList(node?.路径),
     装配: node?.装配 === true,
     子件: normalizeNodes(node?.子件)
   }))
+}
+
+/**
+ * 路径列表清洗：去空白、丢空项、按**忽略大小写**去重（Windows 路径）。
+ *
+ * 后端已经去过一次重，这里再来一次是因为块值是存在文件里的 —— 手改过 / 老数据
+ * 都可能带着一堆重复或空串，界面上不该出现「同一行两条一样的路径」。
+ */
+function pathList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of value) {
+    const path = String(item ?? '').trim()
+    if (path === '') continue
+    const key = path.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(path)
+  }
+  return out
+}
+
+/** 一个节点指向的文件路径（清洗过，可能为空数组）。 */
+export function pathsOf(node: BomNodeItem): string[] {
+  return pathList(node.路径)
 }
 
 /** 有没有结构树（没有就只能看汇总；老清单要重读一次才有）。 */
@@ -248,6 +285,44 @@ export function allOpen(nodes: readonly BomNodeItem[]): Record<string, boolean> 
       walk(children, path)
     })
   }
+}
+
+/** 路径页的一行（整棵树摊平，包含装配行）。 */
+export interface PathRow {
+  node: BomNodeItem
+  /** 层级：只用来缩进，让人看出「这是个总成下面的件」。 */
+  depth: number
+  /** 位置路径（`0/2`）：节点没有稳定 id，v-for 的 key 按位置给。 */
+  path: string
+}
+
+/**
+ * 路径页的行：**整棵树按结构页的顺序摊平**（装配在前、它的零件紧随其后，深度优先）。
+ *
+ * 用户定的口径就是「按产品、零件的顺序」—— 也就是结构页那个行序，不去重、不排序：
+ * 路径页是逐行核对「这个件指到哪个目录」，按零件号合并会让人看不出它装在哪儿，
+ * 按字母序排又要重新对号。
+ *
+ * 和结构页的区别只有一个：这里**不受折叠状态影响**，所有层级一次铺全 ——
+ * 核对路径时没人愿意一层层点开。
+ */
+export function pathRows(nodes: readonly BomNodeItem[]): PathRow[] {
+  const rows: PathRow[] = []
+  walk(nodes, 0, '')
+  return rows
+
+  function walk(list: readonly BomNodeItem[], depth: number, parent: string) {
+    list.forEach((node, index) => {
+      const path = parent ? `${parent}/${index}` : String(index)
+      rows.push({ node, depth, path })
+      walk(node.子件 ?? [], depth + 1, path)
+    })
+  }
+}
+
+/** 这份清单里有没有读到过路径（老清单 / 全脱载时没有，路径页要提示重读）。 */
+export function bomHasPaths(nodes: readonly BomNodeItem[]): boolean {
+  return pathRows(nodes).some((row) => pathsOf(row.node).length > 0)
 }
 
 /** 合计：品种数 + 总件数（用汇总表算，树视图也用这一份，口径一致）。 */
@@ -317,6 +392,7 @@ function nodesFromWire(nodes: readonly BomNode[]): BomNodeItem[] {
     本层: count(node.quantity),
     累计: count(node.total),
     实例名: texts(node.instances),
+    路径: pathList(node.paths),
     装配: node.assembly === true,
     子件: nodesFromWire(node.children ?? [])
   }))

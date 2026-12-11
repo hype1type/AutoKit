@@ -7,12 +7,19 @@
 //! 两种看法是**一次读取算出来的**，不是两次读：树是主数据，汇总表由树展平而来
 //! （`flatten` 用的是累计用量），所以「结构里看到的」和「汇总里加出来的」永远一致。
 //!
+//! 树节点还各带一条**磁盘文件全路径**：界面上的「路径」页按它核对件指到哪个目录
+//! （那一页是前端拿树摊平出来的，不另算一份数据）。`bom_open_dir` 是它右边那个按钮。
+//!
 //! **必须 `async` + `spawn_blocking`**：同步命令跑在主线程，几百个 COM 调用
 //! 会把窗口钉住（AGENTS §0 第 2 条，闪退就是这么来的）。
 
-use serde::Serialize;
+use std::path::Path;
 
-use crate::error::{CmdResult, context};
+use serde::Serialize;
+use tauri::{AppHandle, Runtime};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::error::{CmdResult, context, invalid};
 
 /// 结构树的一个节点（同一父装配下同零件号的实例已合并）。
 #[derive(Debug, Clone, Serialize)]
@@ -28,6 +35,9 @@ pub struct BomNode {
     pub assembly: bool,
     /// 这一行由哪些实例合来的（界面放在数量的悬停里，不占列）。
     pub instances: Vec<String>,
+    /// 这些实例指向的磁盘文件全路径（去重、保序）。路径页按它核对「件指到哪个目录」；
+    /// 正常一条，同一零件号指向两个不同文件时才会有多条。
+    pub paths: Vec<String>,
     pub children: Vec<BomNode>,
 }
 
@@ -97,6 +107,48 @@ fn merge_read(
     }
 }
 
+/// 在资源管理器里打开这个零件**所在的文件夹**（路径页每行右边那个按钮）。
+///
+/// 为什么不是「选中这个文件」（`attach_reveal` 干的事）：路径页是用来**核对**路径的，
+/// 而核对的对象经常是「这个件根本不在它应该在的目录里」甚至「文件已经不在了」——
+/// 那种时候选中文件会直接失败，连文件夹都打不开，正好把要查的事情挡住。
+/// 所以这里只认目录，文件在不在都不影响。
+///
+/// 只接受**绝对路径**：CATPart 的值是 CATIA 给的，万一是个相对路径，拿当前工作目录
+/// 去解析会打开一个完全无关的地方，比什么都不做更糟。
+#[tauri::command]
+pub fn bom_open_dir<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<()> {
+    let dir = folder_of(&path)?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|err| context("打开零件文件夹失败", err))?;
+    crate::log_info!("打开零件文件夹：{}", dir.display());
+    Ok(())
+}
+
+/// 路径 → 要打开的那个文件夹。
+///
+/// 单独拎出来是因为**校验规则本身要能单测**（command 要 `AppHandle`，测不到），
+/// 而这里每条错误都是用户能看见的那句话：路径空、不是绝对路径、文件夹不在了。
+fn folder_of(path: &str) -> Result<std::path::PathBuf, String> {
+    let text = path.trim();
+    if text.is_empty() {
+        return Err(invalid("这一行没有路径"));
+    }
+    let file = Path::new(text);
+    if !file.is_absolute() {
+        return Err(invalid(&format!("路径不是绝对路径：{text}")));
+    }
+    let Some(dir) = file.parent() else {
+        return Err(invalid(&format!("这个路径没有上级文件夹：{text}")));
+    };
+    // 文件夹本身没了就直说 —— 路径页看到的东西就是线索，别让它变成「点了没反应」
+    if !dir.is_dir() {
+        return Err(format!("文件夹不在了：{}", dir.display()));
+    }
+    Ok(dir.to_path_buf())
+}
+
 fn node_to_wire(node: &carre_core::bom::Node) -> BomNode {
     BomNode {
         part_number: node.part_number.clone(),
@@ -105,6 +157,7 @@ fn node_to_wire(node: &carre_core::bom::Node) -> BomNode {
         total: node.total,
         assembly: node.assembly,
         instances: node.instances.clone(),
+        paths: node.paths.clone(),
         children: node.children.iter().map(node_to_wire).collect(),
     }
 }
