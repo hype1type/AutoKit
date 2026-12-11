@@ -13,6 +13,18 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# 把 `ui/dist` 打进 exe。
+#
+# 为什么要显式声明：Tauri 2 只在 **release** 构建时自动给 cargo 加
+# `tauri/custom-protocol`；`--debug` 构建不会加，于是 `generate_context!()`
+# 生成的是「运行时去 devUrl 取页面」的代码。devUrl 为空 → 窗口一片白，
+# 而且不报错（看起来像前端崩了，其实页面根本没加载）。
+#
+# 所以 `scripts/build.ps1 -DebugBuild` 必须带上 `--features custom-protocol`，
+# 否则产出一个能启动、能连后端、但界面上什么都没有的 exe。
+custom-protocol = ["tauri/custom-protocol"]
+
 [dev-dependencies]
 # 测试里用 core 同款读取器（calamine）把写出来的 xlsx 读回来逐格比对
 calamine = "0.36"

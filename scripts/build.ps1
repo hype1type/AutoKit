@@ -75,7 +75,10 @@ if (-not (Test-Path $tauri)) {
 }
 
 $tauriArgs = @('build', '--config', 'crates/carre-tauri/tauri.conf.json')
-if ($DebugBuild) { $tauriArgs += '--debug' }
+# `--debug` 时 Tauri 不会自动启用 custom-protocol，产出的 exe 会去连 devUrl
+# （本项目没配 devUrl）—— 窗口能开、后端能连，界面就是一片白，且不报错。
+# 所以 debug 必须显式带上这个 feature，把 ui/dist 打进 exe。
+if ($DebugBuild) { $tauriArgs += '--debug'; $tauriArgs += '--features'; $tauriArgs += 'custom-protocol' }
 if ($NoBundle) { $tauriArgs += '--no-bundle' }
 
 Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan
