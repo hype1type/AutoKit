@@ -47,14 +47,59 @@ fn visible_indices(state: &AppState, filter: &str, keyword: &str) -> Vec<usize> 
         .collect()
 }
 
+/// 六个筛子各有多少条（工具栏徽标用）。
+///
+/// 判定直接复用 [`matches_filter`] —— 徽标和点进去看到的行数必须永远一致，
+/// 前端再算一套只会多出一个「数字对不上」的 bug。
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordCounts {
+    pub all: usize,
+    pub dup: usize,
+    pub warn: usize,
+    pub error: usize,
+    pub unmarked: usize,
+    pub marked: usize,
+}
+
+/// 筛选结果 + 各筛子的计数（一次调用同时给，省得徽标和行数来自两次不同的读取）。
+#[derive(Serialize)]
+pub struct FilteredRows {
+    pub rows: Vec<RecordRow>,
+    pub counts: RecordCounts,
+}
+
+pub(crate) fn counts_of(state: &AppState, keyword: &str) -> RecordCounts {
+    let parser = state.parser.lock().unwrap_or_else(|e| e.into_inner());
+    let query = crate::query::parse(keyword);
+    let mut counts = RecordCounts::default();
+    for record in parser.records.iter() {
+        // 计数跟着搜索词走：搜了「Q120」以后，每个筛子显示的是这批结果里的分布
+        if !matches_search(record, keyword, &query) {
+            continue;
+        }
+        counts.all += 1;
+        counts.dup += matches_filter(record, "dup") as usize;
+        counts.warn += matches_filter(record, "warn") as usize;
+        counts.error += matches_filter(record, "error") as usize;
+        counts.unmarked += matches_filter(record, "unmarked") as usize;
+        counts.marked += matches_filter(record, "marked") as usize;
+    }
+    counts
+}
+
 /// 只返回符合筛选的记录（前端切 chip / 搜索时调）。
 #[tauri::command]
 pub fn filter_records(
     state: State<'_, AppState>,
     filter: String,
     keyword: String,
-) -> Vec<RecordRow> {
-    filtered(&state, &filter, keyword.trim())
+) -> FilteredRows {
+    let keyword = keyword.trim();
+    FilteredRows {
+        rows: filtered(&state, &filter, keyword),
+        counts: counts_of(&state, keyword),
+    }
 }
 
 pub fn filtered(state: &AppState, filter: &str, keyword: &str) -> Vec<RecordRow> {

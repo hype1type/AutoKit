@@ -15,6 +15,7 @@ import { Delete, Download, Refresh, Upload } from '@element-plus/icons-vue'
 
 import {
   clearMarks,
+  emptyCounts,
   exportCsv,
   exportText,
   exportTextFile,
@@ -31,6 +32,7 @@ import {
   undoMarks,
   type ParseBatch,
   type ParserConfig,
+  type RecordCounts,
   type RecordFilter,
   type RecordRow
 } from '../api/parser'
@@ -39,14 +41,18 @@ import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
+import { inputLineCount, tableRowsOf, type TableRow } from '../ui/parserTable'
 import FieldPanel from '../components/parser/FieldPanel.vue'
 import HistoryPanel from '../components/parser/HistoryPanel.vue'
+import RecordTable from '../components/parser/RecordTable.vue'
 
 const app = useAppStore()
 
 const input = ref('')
 const batch = ref<ParseBatch | null>(null)
 const records = ref<RecordRow[]>([])
+/** 六个筛子各多少条（后端随筛选结果一起给，徽标和行数同源）。 */
+const counts = ref<RecordCounts>(emptyCounts())
 const filter = ref<RecordFilter>('all')
 const keyword = ref('')
 const busy = ref(false)
@@ -134,6 +140,17 @@ const FILTERS: { id: RecordFilter; label: string }[] = [
   { id: 'marked', label: '已录入' }
 ]
 
+/** 某个筛子有多少条（徽标）。0 的淡显，但不隐藏 —— 位置固定才好按习惯点。 */
+function countOf(id: RecordFilter): number {
+  return counts.value[id]
+}
+
+/** 表格要显示的行（纯转换在 `ui/parserTable.ts`，这里只管算一次）。 */
+const tableRows = computed(() => tableRowsOf(records.value))
+
+/** 输入栏底部那行：空行不算，与解析侧一致。 */
+const inputLines = computed(() => inputLineCount(input.value))
+
 /** 条目太多时切「极速文本模式」（旧版阈值 800，这里照搬）。 */
 const FAST_LIMIT = 800
 const fastMode = computed(() => records.value.length > FAST_LIMIT)
@@ -176,7 +193,9 @@ async function runParse() {
 
 async function refreshFiltered() {
   try {
-    records.value = await filterRecords(filter.value, keyword.value.trim())
+    const result = await filterRecords(filter.value, keyword.value.trim())
+    records.value = result.rows
+    counts.value = result.counts
     focusedIndex.value = -1
   } catch (err) {
     toastError(err, '筛选失败')
@@ -384,6 +403,19 @@ async function doCopy() {
   }
 }
 
+/**
+ * 「导出 ▾」里的一项。
+ *
+ * 三个导出 + 复制原本各占一个按钮，四个按钮把工具栏挤成两行（少了 24px 结果高度）；
+ * 合成一个下拉以后工具栏回到一行，「解析」也不必再和它们抢位置。
+ */
+function onExport(command: unknown) {
+  if (command === 'txt') void doExportText()
+  else if (command === 'csv') void doExportCsv()
+  else if (command === 'xlsx') void doExportXlsx()
+  else if (command === 'copy') void doCopy()
+}
+
 async function onSaveFields(payload: {
   order: string[]
   checked: Record<string, boolean>
@@ -400,13 +432,33 @@ async function onSaveFields(payload: {
   }
 }
 
-/** 结果卡片上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。 */
+/** 结果行上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。 */
 function moveFocus(delta: number) {
   if (records.value.length === 0) return
   focusedIndex.value = Math.min(Math.max(0, focusedIndex.value + delta), records.value.length - 1)
   document
-    .querySelector(`.card[data-index="${focusedIndex.value}"]`)
+    .querySelector(`.trow[data-index="${focusedIndex.value}"]`)
     ?.scrollIntoView({ block: 'nearest' })
+}
+
+/**
+ * 表格点了一行 → 找到对应记录。
+ *
+ * 按 `index` 找，不按编号：同一批里本来就可能出现两条同编号（一条原始、一条重复），
+ * 按编号找会永远命中第一条，用户点第二条却标记了第一条。
+ */
+function recordAt(row: TableRow): RecordRow | undefined {
+  return records.value.find((record) => record.index === row.index)
+}
+
+function onMarkRow(row: TableRow) {
+  const record = recordAt(row)
+  if (record) void toggleMark(record)
+}
+
+function onCatalogRow(row: TableRow) {
+  const record = recordAt(row)
+  if (record) openInCatalog(record)
 }
 
 function focusSearchInput() {
@@ -469,6 +521,8 @@ onMounted(async () => {
     if (restored.records.length) {
       batch.value = restored
       records.value = restored.records
+      // 恢复的这批也要拿到计数，否则徽标全 0 而列表有行（看起来像统计坏了）
+      await refreshFiltered()
     }
   } catch {
     /* 首次启动没有上一批，正常 */
@@ -480,13 +534,15 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 <template>
   <div class="view">
-    <div class="toolbar">
+    <div class="toolbar parse-toolbar">
       <el-button type="primary" :loading="busy" @click="runParse">解析</el-button>
       <el-button @click="doClear">清空</el-button>
       <el-button :icon="Upload" @click="doImport">导入清单</el-button>
       <span class="sep" />
       <el-button @click="showFields = true">输出字段</el-button>
       <el-button @click="showHistory = true">历史库</el-button>
+      <!-- 这一项是旧版 Ctrl+I 的入口，不能跟着导出一起收进下拉：收起输入栏是
+           「想把结果区放宽」时最常用的动作，藏进菜单等于多两次点击 -->
       <el-button :icon="Refresh" @click="app.toggleInputPane()">
         {{ inputVisible ? '收起输入栏' : '展开输入栏' }}
       </el-button>
@@ -498,16 +554,19 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       >
         导出项{{ exportColumns.length ? `（${exportColumns.length}）` : '' }}
       </el-button>
-      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportText">
-        导出 TXT
-      </el-button>
-      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportCsv">
-        导出 CSV
-      </el-button>
-      <el-button :icon="Download" :disabled="records.length === 0" @click="doExportXlsx">
-        导出 Excel
-      </el-button>
-      <el-button :disabled="records.length === 0" @click="doCopy">复制</el-button>
+      <el-dropdown trigger="click" :disabled="records.length === 0" @command="onExport">
+        <el-button :icon="Download" :disabled="records.length === 0">
+          导出<span class="dropdown-caret">▾</span>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="txt">导出 TXT</el-dropdown-item>
+            <el-dropdown-item command="csv">导出 CSV</el-dropdown-item>
+            <el-dropdown-item command="xlsx">导出 Excel</el-dropdown-item>
+            <el-dropdown-item command="copy" divided>复制到剪贴板</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <span class="sep" />
       <el-button :disabled="records.length === 0" @click="markAll">全部标记</el-button>
       <el-button :disabled="records.length === 0" @click="doUndo">撤销</el-button>
@@ -517,7 +576,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
       <span class="fill" />
       <span class="hint">
         查重 {{ config?.enableDupCheck ? '开' : '关' }} · 自动记历史
-        {{ config?.autoAddHistory ? '开' : '关' }} · 已录入 {{ markedCount }}
+        {{ config?.autoAddHistory ? '开' : '关' }} · 本批标记 {{ markedCount }}
       </span>
     </div>
 
@@ -536,6 +595,9 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
           spellcheck="false"
           placeholder="Q32012T13F61&#10;Q150B0650 备注写在这里&#10;Q614B14"
         />
+        <div class="pane-foot">
+          共 {{ inputLines }} 行 · 空行已忽略 · 末行不需要换行
+        </div>
       </div>
       <div v-show="inputVisible" class="splitter" @mousedown.prevent="startDrag" />
 
@@ -543,7 +605,9 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
         <div class="result-head">
           <el-radio-group v-model="filter" size="small" @change="switchFilter">
             <el-radio-button v-for="item in FILTERS" :key="item.id" :value="item.id">
-              {{ item.label }}
+              {{ item.label }}<span class="fbadge" :class="{ zero: countOf(item.id) === 0 }">{{
+                countOf(item.id)
+              }}</span>
             </el-radio-button>
           </el-radio-group>
           <el-input
@@ -559,44 +623,14 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
         <div class="result-body">
           <pre v-if="fastMode" class="fast mono selectable">{{ fastText }}</pre>
-          <div v-else class="cards scroll">
-            <article
-              v-for="(record, index) in records"
-              :key="record.index"
-              class="card"
-              :class="[
-                record.kind,
-                { marked: record.batchMarked || record.historyMarked, focus: index === focusedIndex }
-              ]"
-              :data-index="index"
-              :title="
-                record.batchMarked
-                  ? '点一下取消「已录入」；右键去标准件目录（按品种代号跳）'
-                  : '点一下标记为「已录入」；右键去标准件目录（按品种代号跳）'
-              "
-              @click="toggleMark(record)"
-              @contextmenu.prevent.stop="openInCatalog(record)"
-            >
-              <header>
-                <span class="idx">{{ record.index }}</span>
-                <span class="code mono">{{ record.code }}</span>
-                <span class="title">{{ record.title }}</span>
-                <span v-if="record.batchMarked" class="badge ok">已录入</span>
-                <span v-else-if="record.historyMarked" class="badge ghost">历史已录</span>
-              </header>
-              <div v-if="record.rows.length" class="rows">
-                <div v-for="[label, value] in record.rows" :key="label" class="row-item">
-                  <span class="label">{{ label }}</span>
-                  <span class="value selectable">{{ value }}</span>
-                </div>
-              </div>
-            </article>
-            <el-empty
-              v-if="records.length === 0"
-              :description="batch ? '当前筛选下没有记录' : '把编号粘到左边，点「解析」（Ctrl+Enter）'"
-              :image-size="70"
-            />
-          </div>
+          <RecordTable
+            v-else
+            :rows="tableRows"
+            :focused-index="focusedIndex"
+            :has-batch="batch !== null"
+            @mark="onMarkRow"
+            @catalog="onCatalogRow"
+          />
         </div>
       </div>
     </div>
@@ -757,14 +791,6 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   display: flex;
 }
 
-.cards {
-  flex: 1;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .fast {
   flex: 1;
   margin: 0;
@@ -777,119 +803,47 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   word-break: break-all;
 }
 
-.card {
-  border: 1px solid var(--card-border);
-  border-left-width: 3px;
-  border-radius: var(--radius-sm);
-  background: var(--card-bg);
-  padding: 5px 8px 6px;
-  cursor: pointer;
+/* 工具栏压到一行 40px：14 个按钮变成 12 个（三个导出 + 复制合成「导出 ▾」），
+   但「收起输入栏」留着 —— 它是想放宽结果区时最常点的那个，不该藏进菜单。 */
+.parse-toolbar {
+  min-height: 40px;
+  padding: 4px 10px;
 }
 
-.card:hover {
-  box-shadow: var(--el-box-shadow-light);
+.dropdown-caret {
+  margin-left: 3px;
+  font-size: 9px;
 }
 
-.card.focus {
-  outline: 1px solid var(--card-focus);
-}
-
-.card.dup {
-  border-color: var(--card-duplicate);
-  background: var(--card-bg-duplicate);
-}
-
-.card.warn {
-  border-color: var(--card-warn);
-  background: var(--card-bg-warn);
-}
-
-.card.error {
-  border-color: var(--card-error);
-  background: var(--card-bg-error);
-  cursor: default;
-}
-
-.card.marked {
-  background: var(--card-bg-marked);
-  border-left-color: var(--card-marked);
-}
-
-header {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.idx {
-  color: var(--hint-text);
-  font-size: 11px;
-  min-width: 18px;
-}
-
-.code {
-  font-weight: 700;
+/* 筛选上的计数徽标：0 的淡显但位置不动，免得按钮左右跳 */
+.fbadge {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent-soft);
   color: var(--accent-deep);
-}
-
-.dup .code {
-  color: var(--card-title-duplicate);
-}
-
-.warn .code {
-  color: var(--card-title-warn);
-}
-
-.error .code {
-  color: var(--card-error);
-}
-
-.title {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.badge {
   font-size: 10px;
-  padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
-.badge.ok {
-  background: var(--card-marked);
+.fbadge.zero {
+  opacity: 0.45;
+}
+
+/* 选中的那个筛子：徽标反转，别被主色底吃掉 */
+:deep(.el-radio-button.is-active) .fbadge {
+  background: rgba(255, 255, 255, 0.26);
   color: #fff;
+  opacity: 1;
 }
 
-.badge.ghost {
-  border-color: var(--card-history-marked);
-  color: var(--card-history-marked);
-}
-
-.rows {
-  margin-top: 3px;
-  display: flex;
-  flex-direction: column;
-}
-
-.row-item {
-  display: flex;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.label {
-  width: 132px;
+.pane-foot {
   flex: none;
-  color: var(--muted);
-}
-
-.value {
-  flex: 1;
-  word-break: break-all;
+  padding: 3px 10px 4px;
+  border-top: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  font-size: 11px;
+  color: var(--hint-text);
 }
 </style>

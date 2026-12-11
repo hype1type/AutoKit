@@ -153,3 +153,66 @@ fn filter_note_only_shows_when_narrowed() {
     assert!(filter_note("all", "", 3, 3).is_none());
     assert!(filter_note("error", "", 1, 3).unwrap().contains("错误"));
 }
+
+/// 徽标数字必须等于「点进去看到多少行」—— 两边用同一份判定，只在此处对账。
+#[test]
+fn counts_match_the_rows_of_each_filter() {
+    let _guard = MARKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = state();
+    parse_batch(&state, "Q32012T13F61\nQ32012T13F61\nQ150B0650\n不是编号\n").unwrap();
+
+    let counts = counts_of(&state, "");
+    assert_eq!(counts.all, 4);
+    assert_eq!(counts.error, 1, "「不是编号」应算错误");
+    // 不写死 dup 的数字：历史库是共用的，前面用例解析过的编号在这里也算「重复」
+    assert!(counts.dup >= 1, "同批第二次出现的应算重复");
+    // 每条记录只可能落在 normal / dup / warn / error 之一，这里没数 normal，
+    // 所以「三类异常加起来不超过全部」就是能查的最强不变量。
+    assert!(counts.dup + counts.warn + counts.error <= counts.all);
+    for (filter, expected) in [
+        ("all", counts.all),
+        ("dup", counts.dup),
+        ("warn", counts.warn),
+        ("error", counts.error),
+        ("unmarked", counts.unmarked),
+        ("marked", counts.marked),
+    ] {
+        assert_eq!(
+            filtered(&state, filter, "").len(),
+            expected,
+            "「{filter}」的徽标和行数不一致"
+        );
+    }
+}
+
+/// 计数跟着搜索词走：搜窄了以后，徽标显示的是这批结果里的分布。
+#[test]
+fn counts_follow_the_search_keyword() {
+    let state = state();
+    parse_batch(&state, "Q32012T13F61\nQ150B0650\n不是编号\n").unwrap();
+
+    let all = counts_of(&state, "");
+    let narrowed = counts_of(&state, "Q320");
+    assert_eq!(all.all, 3);
+    assert_eq!(narrowed.all, 1);
+    assert_eq!(narrowed.error, 0, "搜「Q320」之后错误行不在结果里");
+    assert_eq!(narrowed.all, filtered(&state, "all", "Q320").len());
+}
+
+/// 标记之后，未录入 / 已录入的徽标要跟着翻，别只翻数字不翻行。
+#[test]
+fn counts_reflect_marks() {
+    let _guard = MARKS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = state();
+    parse_batch(&state, "Q32012T13F61\n").unwrap();
+    let before = counts_of(&state, "");
+    // 先记下标记前后的差值，不写死数字（别的用例可能已经往历史里写过标记）
+    state
+        .apply_marks(&["Q32012T13F61".to_string()], true, "计数测试")
+        .unwrap();
+    let after = counts_of(&state, "");
+    assert_eq!(after.marked, before.marked + 1);
+    assert_eq!(after.unmarked, before.unmarked.saturating_sub(1));
+    // 标记写的是共用的 marks.json，不撤销就会把后面的用例带脏
+    state.undo_marks();
+}

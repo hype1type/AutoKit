@@ -82,6 +82,31 @@ export interface CoverageBoard {
 
 export type RecordFilter = 'all' | 'dup' | 'warn' | 'error' | 'unmarked' | 'marked'
 
+/** 六个筛子各有多少条（工具栏徽标）。判定在后端，与行数同源。 */
+export interface RecordCounts {
+  all: number
+  dup: number
+  warn: number
+  error: number
+  unmarked: number
+  marked: number
+}
+
+/** 筛选结果和计数一起回来：徽标和行数不会来自两次不同的读取。 */
+export interface FilteredRows {
+  rows: RecordRow[]
+  counts: RecordCounts
+}
+
+export const emptyCounts = (): RecordCounts => ({
+  all: 0,
+  dup: 0,
+  warn: 0,
+  error: 0,
+  unmarked: 0,
+  marked: 0
+})
+
 export const parseCodes = (text: string) => call<ParseBatch>('parse_codes', { text })
 export const parserBatch = () => call<ParseBatch>('parser_batch')
 export const parserClear = () => call<void>('parser_clear')
@@ -128,7 +153,7 @@ export const undoMarks = () => call<string | null>('undo_marks')
 export const clearMarks = () => call<void>('clear_marks')
 
 export const filterRecords = (filter: RecordFilter, keyword: string) =>
-  call<RecordRow[]>('filter_records', { filter, keyword })
+  call<FilteredRows>('filter_records', { filter, keyword })
 
 export const exportText = (filter: RecordFilter, keyword: string, columns: string[] = []) =>
   call<string>('export_text_columns', { filter, keyword, columns })
