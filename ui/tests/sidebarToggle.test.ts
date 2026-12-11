@@ -50,10 +50,11 @@ describe('侧栏底部的宽度按钮', () => {
     document.documentElement.dataset.theme = ''
   })
 
-  it('按钮在底部，文字写着「收起侧栏」', async () => {
+  it('按钮在底部，说明文字写着「收起侧栏」', async () => {
     const { wrapper } = mountSidebar()
     await flushPromises()
-    expect(lastFooterItem(wrapper).text()).toContain('收起侧栏')
+    // 底部改成纯图标行（B2）以后文字只在 tooltip 里，`aria-label` 是它在 DOM 上的落点
+    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('收起侧栏')
   })
 
   it('点一下：展开 → 图标 → 隐藏 → 展开', async () => {
@@ -76,7 +77,19 @@ describe('侧栏底部的宽度按钮', () => {
 
     expect(store.sidebarMode).toBe('mini')
     expect(lastFooterItem(wrapper).exists()).toBe(true)
-    // mini 档不显示文字，但图标与点击都还在
-    expect(lastFooterItem(wrapper).text()).not.toContain('收起侧栏')
+    // mini 档下按钮的说明仍在（tooltip / aria-label 不随档位丢）
+    expect(lastFooterItem(wrapper).attributes('aria-label')).toContain('侧栏')
+  })
+
+  /** 底部收成 B2（48px）之后就别再往里塞文字了 —— 一塞回去就要多占一行高。 */
+  it('底部是 5 个纯图标，没有文字把行撑高', async () => {
+    const { wrapper } = mountSidebar()
+    await flushPromises()
+    const items = wrapper.findAll('.footer .item')
+    expect(items).toHaveLength(5)
+    for (const item of items) {
+      expect(item.text()).toBe('')
+      expect(item.attributes('aria-label')).toBeTruthy()
+    }
   })
 })

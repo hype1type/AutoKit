@@ -7,17 +7,26 @@
  *
  * 单独一个文件是因为图标表现在有两处用：`Sidebar` 的底部入口
  * （设置 / 回收站）和 `SidebarGroup` 的组内项。
+ *
+ * **电气的五个页必须各给一个图标**：以前它们全都落到兜底的 `Files`，
+ * 五项长得一模一样，而标题又都是「X单 / X库 / X图」，只能逐行读字才分得清。
  */
 
 import {
+  Box,
   Collection,
+  Connection,
+  Cpu,
   Delete,
   Files,
   Grid,
+  Lightning,
   Picture,
   Reading,
   Search,
-  Setting
+  Setting,
+  Share,
+  ZoomIn
 } from '@element-plus/icons-vue'
 
 import type { ToolDef } from '../views/registry'
@@ -27,9 +36,16 @@ const ICONS: Record<string, unknown> = {
   quicklook: Search,
   catalog: Collection,
   coverage: Picture,
+  connector: Cpu,
   template: Grid,
   settings: Setting,
-  recycle: Delete
+  recycle: Delete,
+  // 电气：束线 / 库房 / 文档+放大镜 / 节点连线 / 闪电
+  harness: Connection,
+  electric: Box,
+  index: ZoomIn,
+  schematic: Share,
+  power: Lightning
 }
 
 /** 这个工具该画哪个图标（认不出来的当数据页）。 */

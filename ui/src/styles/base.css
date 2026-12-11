@@ -34,13 +34,24 @@
   --diff-add-bg: #e3f3e8;
 
   /* 侧栏 */
-  --sidebar-bg: #fdfdfe;
-  --sidebar-fg: #333a47;
-  --sidebar-active-bg: #e8ebf0;
-  --sidebar-active-fg: #2b2f34;
-  --sidebar-sep: #e3e7ec;
-  --sidebar-hover: #f1f3f7;
-  --sidebar-muted: #69707d;
+  --sidebar-bg: #fbfcfd;
+  --sidebar-fg: #3a414e;
+  /* 选中态是「白底 + 左侧淡蓝条 + 一圈细边」，不再靠底色和 hover 拉开色差：
+     #e8ebf0 与 hover 的 #f1f3f7 只差一档，扫一眼分不出「我在哪一页」。 */
+  --sidebar-active-bg: #ffffff;
+  --sidebar-active-fg: #1b2130;
+  --sidebar-sep: #e4e9f1;
+  --sidebar-hover: rgba(74, 105, 189, 0.075);
+  --sidebar-muted: #666d7a;
+  /* 分组变成浅色块：分组关系从「11px 灰字」变成一眼能看出来的容器 */
+  --sidebar-group: #f1f3f7;
+  --sidebar-group-hover: #eceff4;
+  --sidebar-count: #9aa1ad;
+  /* 选中条单独一个令牌：主色 #4a69bd 直接当 2px 竖条太抢，压到淡两档 */
+  --sidebar-mark: #93aade;
+  /* 滚动条是「有内容溢出」的提示，不是装饰 */
+  --sidebar-scroll: #c8d3e3;
+  --sidebar-scroll-hover: #aeb9cc;
 
   /* 状态色（解析卡片 / 规格核对） */
   --card-border: #c0c0c0;
@@ -96,13 +107,20 @@
   --diff-add: #6ede9b;
   --diff-add-bg: #1d3227;
 
-  --sidebar-bg: #1c1f24;
-  --sidebar-fg: #d3d9e2;
-  --sidebar-active-bg: #2b3038;
-  --sidebar-active-fg: #e6e9ef;
-  --sidebar-sep: #2a2f37;
-  --sidebar-hover: #252a31;
+  --sidebar-bg: #191c21;
+  --sidebar-fg: #cbd2dc;
+  /* 深色下「白底选中」不成立：改成抬亮一档，淡蓝条照样保留 */
+  --sidebar-active-bg: #2c333d;
+  --sidebar-active-fg: #eef1f6;
+  --sidebar-sep: rgba(255, 255, 255, 0.08);
+  --sidebar-hover: rgba(127, 155, 224, 0.12);
   --sidebar-muted: #8b93a1;
+  --sidebar-group: #21252b;
+  --sidebar-group-hover: #262b33;
+  --sidebar-count: #6d7684;
+  --sidebar-mark: #7f9be0;
+  --sidebar-scroll: #3c434d;
+  --sidebar-scroll-hover: #4e5866;
 
   --card-border: #4a5058;
   --card-duplicate: #ef6b68;

@@ -362,49 +362,56 @@ function newToolPage() {
       </el-tooltip>
     </div>
 
+    <!-- 底部五项全成图标（B2，48px 高）。工具提示改成**常开**：文字没了，
+         悬停是唯一的说明；`aria-label` 同时给读屏和测试一个稳定的抓手。 -->
     <div class="footer">
       <el-tooltip
         v-for="tool in bottom"
         :key="tool.id"
         :content="tool.title"
         placement="right"
-        :disabled="!mini"
         :show-after="300"
       >
         <div
           class="item"
-          :class="{ active: app.activeTool === tool.id }"
+          :class="{ on: app.activeTool === tool.id }"
+          :aria-label="tool.title"
           @click.stop="app.setTool(tool.id)"
         >
           <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
-          <span v-if="!mini" class="label">{{ tool.title }}</span>
         </div>
       </el-tooltip>
       <el-tooltip
         :content="`主题：现在${app.dark ? '深色' : '浅色'}，点了切过去`"
         placement="right"
-        :disabled="!mini"
         :show-after="300"
       >
-        <div class="item" :class="{ active: app.dark }" @click.stop="app.toggleDark()">
+        <div
+          class="item"
+          :class="{ on: app.dark }"
+          aria-label="切换深色 / 浅色主题"
+          @click.stop="app.toggleDark()"
+        >
           <el-icon class="icon"><component :is="app.dark ? Sunny : Moon" /></el-icon>
-          <span v-if="!mini" class="label">{{ app.dark ? '浅色主题' : '深色主题' }}</span>
         </div>
       </el-tooltip>
       <el-tooltip
         :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`"
         placement="right"
-        :disabled="!mini"
+        :show-after="300"
       >
-        <div class="item" :class="{ active: app.topmost }" @click.stop="app.toggleTopmost()">
+        <div
+          class="item"
+          :class="{ on: app.topmost }"
+          aria-label="窗口置顶（Ctrl+T）"
+          @click.stop="app.toggleTopmost()"
+        >
           <el-icon class="icon"><Top /></el-icon>
-          <span v-if="!mini" class="label">窗口置顶</span>
         </div>
       </el-tooltip>
-      <el-tooltip :content="sidebarHint" placement="right" :disabled="!mini">
-        <div class="item" @click.stop="app.toggleSidebar()">
+      <el-tooltip :content="sidebarHint" placement="right" :show-after="300">
+        <div class="item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
-          <span v-if="!mini" class="label">收起侧栏</span>
         </div>
       </el-tooltip>
     </div>
@@ -470,29 +477,66 @@ function newToolPage() {
   min-height: 0;
 }
 
+/* 滚动条：WebView 默认 10px 槽 + 6px 视觉，在 190 宽的侧栏里比内容还显眼。
+   这里收到槽 6 / 条 4，颜色只比底深一档，鼠标进列表才加深。
+   注意**不能**再写 `scrollbar-width: thin`：标准属性一旦出现，Chrome 会忽略
+   下面这套 `::-webkit-scrollbar`，样式全失效（本地验证过的坑）。 */
+.nav::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nav::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+  background-color: var(--sidebar-scroll);
+}
+
+.nav:hover::-webkit-scrollbar-thumb {
+  background-color: var(--sidebar-scroll-hover);
+}
+
 .item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 30px;
-  padding: 0 9px;
-  margin: 1px 0;
-  border-radius: var(--radius-sm);
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
   color: var(--sidebar-fg);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   overflow: hidden;
   white-space: nowrap;
+  transition: background-color 0.09s ease, color 0.09s ease;
 }
 
 .item:hover {
   background: var(--sidebar-hover);
 }
 
+/* 选中：白底 + 左侧 2px 淡蓝条 + 一圈细边 + 一点投影。
+   靠结构认「我在哪一页」，不靠和 hover 的色差 —— 原来两者只差一档灰。 */
 .item.active {
   background: var(--sidebar-active-bg);
   color: var(--sidebar-active-fg);
   font-weight: 600;
+  box-shadow:
+    inset 2px 0 0 var(--sidebar-mark),
+    0 0 0 1px var(--sidebar-sep),
+    0 1px 3px rgba(20, 30, 50, 0.08);
+}
+
+:root[data-theme='dark'] .item.active {
+  box-shadow:
+    inset 2px 0 0 var(--sidebar-mark),
+    0 0 0 1px var(--sidebar-sep),
+    0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .item.active .icon {
@@ -506,9 +550,9 @@ function newToolPage() {
 }
 
 .icon {
-  width: 18px;
+  width: 16px;
   flex: none;
-  font-size: 15px;
+  font-size: 16px;
   display: flex;
   justify-content: center;
 }
@@ -520,15 +564,58 @@ function newToolPage() {
 }
 
 .new-page {
-  margin-top: 6px;
+  margin-top: 10px;
+  padding: 0 9px;
   border: 1px dashed var(--sidebar-sep);
+  border-radius: 6px;
   color: var(--sidebar-muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
+/* 底部 165 → 48：五个入口全成 32×32 图标，一排放下。
+   「设置 / 回收站」变成齿轮 / 垃圾桶以后要靠悬停认，代价换来的是
+   底部从占窗口 21% 降到 6%，不再和工具列表抢高度。 */
 .footer {
-  padding: 6px 8px;
+  display: flex;
+  gap: 2px;
+  padding: 8px 6px;
   border-top: 1px solid var(--sidebar-sep);
+}
+
+.footer .item {
+  flex: 1;
+  justify-content: center;
+  gap: 0;
+  height: 32px;
+  padding: 0;
+}
+
+/* 底部是开关不是页面：开着 = 浅蓝底 + 深一档的字，和页面选中的白底区分开 */
+.footer .item.on {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.footer .item.on .icon {
+  color: var(--accent);
+}
+
+.mini .footer {
+  flex-direction: column;
+  gap: 0;
+  padding: 6px;
+}
+
+.mini .footer .item {
+  flex: none;
+  width: 32px;
+  margin: 0 auto;
+}
+
+/* 图标档只有 56 宽：滚动条一出来就吃掉 6px，把图标挤偏。这里彻底不画条
+   （`scrollbar-width: none` 是标准属性，会盖掉上面的 `::-webkit-scrollbar`）。 */
+.mini .nav {
+  scrollbar-width: none;
 }
 
 /* 右键菜单（自绘：位置跟鼠标，Element Plus 的下拉需要锚点元素） */

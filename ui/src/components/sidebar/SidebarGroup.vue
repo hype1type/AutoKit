@@ -7,7 +7,7 @@
  * `composables/useSidebarDrag.ts`，这里只把 `pointerdown` 转出去。
  */
 import { computed } from 'vue'
-import { CaretBottom } from '@element-plus/icons-vue'
+import { ArrowDown } from '@element-plus/icons-vue'
 
 import type { ToolDef } from '../../views/registry'
 import type { SidebarGroupNode } from '../../ui/sidebarLayout'
@@ -61,7 +61,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
       @contextmenu.prevent.stop="emit('groupContext', $event)"
     >
       <el-icon class="caret" :class="{ folded: group.collapsed && !mini }">
-        <CaretBottom />
+        <ArrowDown />
       </el-icon>
       <span v-if="!mini" class="group-title">{{ group.title }}</span>
       <span v-else class="group-dash" />
@@ -98,35 +98,62 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 </template>
 
 <style scoped>
+/* 组 = 一个浅色块：分组关系从「11px 灰字」变成一眼能看出来的容器。
+   `padding: 4` 让项和块边留出呼吸，不然选中的白底会贴到组块边缘。 */
+.sb-group {
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--sidebar-group);
+}
+
 .sb-group + .sb-group {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .sb-group-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px 4px 2px;
-  height: 24px;
-  font-size: 11px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
   color: var(--sidebar-muted);
-  letter-spacing: 0.3px;
   cursor: pointer;
   user-select: none;
-  border-radius: var(--radius-sm);
+  transition: background-color 0.09s ease, color 0.09s ease;
 }
 
 .sb-group-head:hover {
+  background: var(--sidebar-group-hover);
   color: var(--sidebar-fg);
+}
+
+.mini .sb-group {
+  padding: 0;
+  background: transparent;
+}
+
+.mini .sb-group + .sb-group {
+  margin-top: 8px;
 }
 
 .mini .sb-group-head {
   justify-content: center;
-  padding: 4px 0;
+  height: 20px;
+  padding: 0;
 }
 
+/* 图标档只有一条横线当分隔：箭头留着会和横线叠在 56 宽里像乱码 */
+.mini .caret {
+  display: none;
+}
+
+/* 描边箭头在 10–12px 下不糊成一团（原来实心三角缩到 10px 只剩一个点） */
 .caret {
-  font-size: 10px;
+  font-size: 12px;
   flex: none;
   transition: transform 0.12s ease;
 }
@@ -143,8 +170,9 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 .group-count {
   margin-left: auto;
-  font-size: 10px;
-  opacity: 0.65;
+  font-size: 10.5px;
+  color: var(--sidebar-count);
+  font-variant-numeric: tabular-nums;
 }
 
 .group-dash {
@@ -164,26 +192,39 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 30px;
-  padding: 0 9px;
-  margin: 1px 0;
-  border-radius: var(--radius-sm);
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
   color: var(--sidebar-fg);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   overflow: hidden;
   white-space: nowrap;
+  transition: background-color 0.09s ease, color 0.09s ease;
 }
 
 .item:hover {
   background: var(--sidebar-hover);
 }
 
+/* 和 `Sidebar.vue` 的 `.item.active` 是同一套：白底 + 2px 淡蓝条 + 细边
+   （这里不能只改一处 —— 底部与组内项看起来必须是同一个控件） */
 .item.active {
   background: var(--sidebar-active-bg);
   color: var(--sidebar-active-fg);
   font-weight: 600;
+  box-shadow:
+    inset 2px 0 0 var(--sidebar-mark),
+    0 0 0 1px var(--sidebar-sep),
+    0 1px 3px rgba(20, 30, 50, 0.08);
+}
+
+:root[data-theme='dark'] .item.active {
+  box-shadow:
+    inset 2px 0 0 var(--sidebar-mark),
+    0 0 0 1px var(--sidebar-sep),
+    0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .item.active .icon {
@@ -206,11 +247,11 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .need-proj {
   margin-left: auto;
   padding: 0 4px;
-  border-radius: 2px;
-  background: var(--sidebar-hover);
+  border-radius: 3px;
+  background: var(--sidebar-group-hover);
   color: var(--sidebar-muted);
   font-size: 9.5px;
-  line-height: 14px;
+  line-height: 15px;
   white-space: nowrap;
 }
 
@@ -221,9 +262,9 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 }
 
 .icon {
-  width: 18px;
+  width: 16px;
   flex: none;
-  font-size: 15px;
+  font-size: 16px;
   display: flex;
   justify-content: center;
 }
@@ -234,10 +275,10 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   text-overflow: ellipsis;
 }
 
-/* 拖动时的插入线：落在这一项前面就画在它上面 */
+/* 拖动时的插入线：落在这一项前面就画在它上面（组块有 4px 内距，这里跟着收） */
 .drop-line {
   height: 2px;
-  margin: 1px 8px;
+  margin: 1px 4px;
   border-radius: 2px;
   background: var(--accent);
 }
