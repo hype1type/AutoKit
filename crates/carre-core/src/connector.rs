@@ -165,16 +165,12 @@ pub fn parse_lines(text: &str, rule: Rule) -> Vec<Parsed> {
 
 /// `Auto`：按顺序试，能认出来的就用它。**只有 DJ 一套时也走这里** ——
 /// 以后加 AMP 不用改调用方。
+///
+/// 认不出来时**不往 `notes` 里写「自动只试了 DJ 一套规则」**：那是规则集的说明，
+/// 每条认不出的型号都挂一遍就是纯噪音（界面上同一句话重复 8 次）。这套说明属于
+/// 规则选择器，前端在工具栏说一次就够 —— 这里只留这条型号自己的失败原因。
 fn auto(normalized: &str) -> Parsed {
-    let dj = parse_dj(normalized);
-    if dj.kind != "unknown" {
-        return dj;
-    }
-    // 一条都没认出来：把 DJ 的失败原因当结论（它至少说了「分类号不在表里」）
-    let mut out = dj;
-    out.notes
-        .push("自动识别只试了 DJ 一套规则（AMP / 其他还没做），没认出来".to_string());
-    out
+    parse_dj(normalized)
 }
 
 /// 归一化：全角转半角、统一破折号、去空白、转大写。

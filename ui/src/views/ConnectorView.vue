@@ -2,15 +2,26 @@
 /**
  * 接插件解析：粘一批型号进来，按选定的规则拆段。
  *
- * 每种规则拆出来的字段不一样，所以这里**不做固定列的表**，而是「一条一张卡 +
- * 一排色块」：哪一段没认出来就红在那一块上，不用去比对空单元格。
+ * 结果区是「一条一行 + 点开看分段」（见 docs/connector-ui.html 的方案 A）：
+ * 结论一行一条、一屏看得全，分段收进展开区。为什么不做固定列的表 —— 端子和护套的段
+ * 完全不一样长（11 段 vs 7 段，字段名也不同），排成列必然是空的比有的多。
+ *
  * 规则本身全在 core（`carre_core::connector`），这一页只负责显示。
  */
 import { computed, onMounted, ref } from 'vue'
 import { Delete, MagicStick, Promotion } from '@element-plus/icons-vue'
 
 import { parseConnectors, type ParsedConnector } from '../api/connector'
+import ConnectorTable from '../components/connector/ConnectorTable.vue'
 import { toastError } from '../ui/feedback'
+import {
+  CONNECTOR_FILTERS,
+  connectorRowsOf,
+  countsOf,
+  matchesFilter,
+  summaryOf,
+  type ConnectorFilter
+} from '../ui/connectorTable'
 
 interface RuleOption {
   id: string
@@ -39,22 +50,27 @@ const EXAMPLE = [
   'DJD704-1.8-11' // 护套：灯用、4 孔、1.8 mm、插头
 ].join('\n')
 
+/** 筛选标签；计数走同一个 `counts`，`all` 是兜底。 */
+const FILTER_LABELS: Record<ConnectorFilter, string> = {
+  all: '全部',
+  unknown: '待确认',
+  term: '端子',
+  housing: '护套'
+}
+
 const rule = ref('auto')
 const text = ref(EXAMPLE)
 const results = ref<ParsedConnector[]>([])
+const filter = ref<ConnectorFilter>('all')
 const busy = ref(false)
 
-/** 三种结论：端子 / 护套 / 待确认（认不出）。 */
-const KINDS: Record<string, { text: string; type: 'success' | 'primary' | 'warning' }> = {
-  term: { text: '端子', type: 'success' },
-  housing: { text: '护套', type: 'primary' },
-  unknown: { text: '待确认', type: 'warning' }
-}
-
 const currentRule = computed(() => RULES.find((item) => item.id === rule.value) ?? RULES[0])
-const knownCount = computed(() => results.value.filter((item) => item.kind !== 'unknown').length)
-const termCount = computed(() => results.value.filter((item) => item.kind === 'term').length)
-const housingCount = computed(() => results.value.filter((item) => item.kind === 'housing').length)
+
+/** 整批算一次行，筛选只过滤 —— 徽标计数必须按整批算，不能跟着筛选变。 */
+const rows = computed(() => connectorRowsOf(results.value))
+const counts = computed(() => countsOf(rows.value))
+const visible = computed(() => rows.value.filter((row) => matchesFilter(row, filter.value)))
+const summary = computed(() => summaryOf(counts.value))
 
 async function run() {
   if (busy.value) return
@@ -82,12 +98,7 @@ function fillExample() {
 function clear() {
   text.value = ''
   results.value = []
-}
-
-function confidenceType(value: number): 'success' | 'warning' | 'danger' {
-  if (value >= 85) return 'success'
-  if (value >= 60) return 'warning'
-  return 'danger'
+  filter.value = 'all'
 }
 
 onMounted(() => void run())
@@ -104,7 +115,11 @@ onMounted(() => void run())
         </el-radio-button>
       </el-radio-group>
       <span class="fill" />
-      <span class="hint">{{ currentRule.hint }}</span>
+      <!-- 规则说明收进一问号：它是「这套规则是什么」的一次性说明，常驻占右半边工具栏
+           不值。后端也不再把这句塞进每条结果的 notes（一条型号一条理由就够） -->
+      <el-tooltip :content="currentRule.hint" placement="bottom-end" :show-after="200">
+        <span class="rule-help" tabindex="0" aria-label="规则说明">?</span>
+      </el-tooltip>
     </div>
 
     <div class="body">
@@ -123,73 +138,27 @@ onMounted(() => void run())
           @keydown.ctrl.enter="run"
         />
         <div class="pane-foot">
-          <el-button type="primary" :icon="Promotion" :loading="busy" @click="run">
-            解析
-          </el-button>
+          <el-button type="primary" :icon="Promotion" :loading="busy" @click="run">解析</el-button>
           <el-button :icon="MagicStick" @click="fillExample">示例</el-button>
-          <el-button :icon="Delete" :disabled="!text && !results.length" @click="clear">
-            清空
-          </el-button>
+          <el-button :icon="Delete" :disabled="!text && !results.length" @click="clear">清空</el-button>
           <span class="fill" />
           <span class="tip">Ctrl+Enter</span>
         </div>
       </section>
 
       <section class="pane result-pane">
-        <div class="pane-head">
+        <div class="pane-head result-head">
           <span>结果</span>
-          <span v-if="results.length" class="tip">
-            {{ results.length }} 条 · 认得出 {{ knownCount }} 条（端子 {{ termCount }} · 护套
-            {{ housingCount }}）
-          </span>
+          <el-radio-group v-model="filter" size="small">
+            <el-radio-button v-for="id in CONNECTOR_FILTERS" :key="id" :value="id">
+              {{ FILTER_LABELS[id] }}<span class="fbadge" :class="{ zero: counts[id] === 0 }">{{ counts[id] }}</span>
+            </el-radio-button>
+          </el-radio-group>
+          <span class="fill" />
+          <span v-if="results.length" class="tip">{{ summary }}</span>
         </div>
-        <div v-if="results.length" class="list">
-          <article
-            v-for="(item, index) in results"
-            :key="`${index}-${item.normalized}`"
-            class="card"
-            :class="{ bad: item.kind === 'unknown' }"
-          >
-            <header class="card-head">
-              <span class="model mono selectable">{{ item.normalized || '（空）' }}</span>
-              <el-tag :type="KINDS[item.kind]?.type ?? 'warning'" effect="plain">
-                {{ KINDS[item.kind]?.text ?? item.kind }}
-              </el-tag>
-              <span class="title">{{ item.title }}</span>
-              <span class="fill" />
-              <el-tag :type="confidenceType(item.confidence)" effect="plain">
-                {{ item.confidence }}%
-              </el-tag>
-            </header>
 
-            <div class="chips">
-              <span
-                v-for="(segment, at) in item.segments"
-                :key="at"
-                class="chip"
-                :class="{ bad: !segment.ok }"
-              >
-                <b class="mono">{{ segment.text || '—' }}</b>
-                <small>{{ segment.field }}</small>
-                <em v-if="segment.meaning">{{ segment.meaning }}</em>
-              </span>
-            </div>
-
-            <ul v-if="item.notes.length" class="notes">
-              <li v-for="(note, at) in item.notes" :key="at">{{ note }}</li>
-            </ul>
-
-            <div v-if="item.specKey" class="spec">
-              去重键 <span class="mono">{{ item.specKey }}</span>
-              <span class="tip">（材质 / 包装 / 镀层 / 标记不同的算同一规格）</span>
-            </div>
-          </article>
-        </div>
-        <el-empty
-          v-else
-          description="还没有结果：左边输入型号，点「解析」或按 Ctrl+Enter"
-          :image-size="80"
-        />
+        <ConnectorTable :rows="visible" :has-batch="results.length > 0" />
       </section>
     </div>
   </div>
@@ -222,6 +191,24 @@ onMounted(() => void run())
   margin-left: 2px;
 }
 
+.rule-help {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  cursor: help;
+}
+
+.rule-help:hover {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
 .fill {
   flex: 1;
 }
@@ -241,6 +228,7 @@ onMounted(() => void run())
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
+  overflow: hidden;
 }
 
 .input-pane {
@@ -262,6 +250,39 @@ onMounted(() => void run())
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
+  background: var(--toolbar-bg);
+}
+
+/* 筛选按钮不许换行（挤成两行会顶掉结果区的第一行） */
+.result-head :deep(.el-radio-group) {
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.result-head :deep(.el-radio-button__inner) {
+  padding: 4px 9px;
+}
+
+/* 计数徽标：0 的淡显但位置不动，免得按钮左右跳（与解析页同一套） */
+.fbadge {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 10px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbadge.zero {
+  opacity: 0.45;
+}
+
+:deep(.el-radio-button.is-active) .fbadge {
+  background: rgba(255, 255, 255, 0.26);
+  color: #fff;
+  opacity: 1;
 }
 
 .pane-foot {
@@ -292,123 +313,5 @@ onMounted(() => void run())
   border: none;
   box-shadow: none;
   background: var(--sheet-bg);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.card {
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 6px;
-  padding: 8px 10px;
-  background: var(--card-bg);
-}
-
-/* 认不出的：左边一道红，扫一眼就知道哪几条要人工看 */
-.card.bad {
-  border-left-color: var(--card-warn);
-  background: var(--card-bg-warn);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.model {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--accent-deep);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 46%;
-}
-
-.title {
-  font-size: 14px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-/* 一段一个块：代号大字在上，字段名与含义在下 ——
-   这样「哪一位代表什么」是看出来的，不用去数位置 */
-.chip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 62px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: var(--accent-soft);
-}
-
-.chip b {
-  font-size: 18px;
-  line-height: 1.25;
-  color: var(--accent-deep);
-}
-
-.chip small {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.chip em {
-  font-style: normal;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text);
-  text-align: center;
-  max-width: 140px;
-}
-
-.chip.bad {
-  background: var(--card-bg-error);
-  border-color: var(--card-error);
-}
-
-.chip.bad b,
-.chip.bad em {
-  color: var(--card-error);
-}
-
-.notes {
-  margin: 8px 0 0;
-  padding-left: 16px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-.spec {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--hint-text);
-}
-
-.result-pane :deep(.el-empty) {
-  flex: 1;
 }
 </style>

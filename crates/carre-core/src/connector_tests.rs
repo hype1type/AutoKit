@@ -266,6 +266,9 @@ fn parse_lines_skips_blanks_and_name_column() {
 }
 
 /// 自动：DJ 能认就用 DJ；认不出时把原因留在 notes 里（不装成解析成功）。
+///
+/// 但**只留这条型号自己的原因**：「自动只试了 DJ 一套规则」是规则集的说明，
+/// 每条认不出的型号都挂一遍就是噪音（界面上同一句话重复 N 次），它属于工具栏。
 #[test]
 fn auto_falls_back_to_unknown_with_reason() {
     let ok = parse("DJ621-E6.3B/BS2-H", Rule::Auto);
@@ -275,7 +278,16 @@ fn auto_falls_back_to_unknown_with_reason() {
     let bad = parse("1-172165-2", Rule::Auto);
     assert_eq!(bad.kind, "unknown");
     assert_eq!(bad.confidence, 20);
-    assert!(bad.notes.join(" ").contains("只试了 DJ"), "{:?}", bad.notes);
+    assert!(
+        bad.notes.join(" ").contains("开头不是已知的产品代号"),
+        "{:?}",
+        bad.notes
+    );
+    assert!(
+        !bad.notes.join(" ").contains("只试了 DJ"),
+        "规则集说明不该挂在每条结果上：{:?}",
+        bad.notes
+    );
 }
 
 /// 还没实现的规则要说「没做」，不能假装解析过。

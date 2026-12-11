@@ -70,11 +70,18 @@ fn collect_calls(text: &str, out: &mut BTreeSet<String>) {
     let bytes: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i < bytes.len() {
-        if !starts_with_at(&bytes, i, "call<") {
+        // 既要认 `call<`，也要认包了一层的 `xxxCall<`（harness api 走的是
+        // `harnessCall<T>('harness_bom', …)`，命令名照样是字面量，不扫就全成孤儿命令）。
+        // 大小写敏感，所以两种写法都得列出来。
+        let needle = if starts_with_at(&bytes, i, "call<") {
+            "call<"
+        } else if starts_with_at(&bytes, i, "Call<") {
+            "Call<"
+        } else {
             i += 1;
             continue;
-        }
-        i += "call<".len();
+        };
+        i += needle.len();
         // 跳过泛型参数（配平尖括号）
         let mut depth = 1;
         while i < bytes.len() && depth > 0 {
