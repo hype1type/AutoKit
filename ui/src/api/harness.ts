@@ -8,6 +8,37 @@
 
 import { call } from './ipc'
 
+/**
+ * 当前项目。**线束命令一律挂在项目下**（`harness/p-0001/…`），项目由这里统一注入。
+ *
+ * 为什么集中在一处，而不是 28 个函数各加一个参数：
+ *
+ * 1. 漏一个就静默读写到别的项目 —— 这是最难查的一类（数据看着都在，
+ *    只是某一天「B 项目里多了一条我没画过的线束」）；
+ * 2. 请求在飞的时候切项目：`harnessCall` 用的是**发起那一刻**的项目，
+ *    所以旧请求带的是旧 id，后端还有一道「目录归属」校验兜住（`store::save`）。
+ *
+ * 空串 = 还没选项目，这时**一个请求都不发**，直接给出人能读懂的拒绝。
+ */
+let currentProject = ''
+
+/** 选中 / 切换项目时调一次（`stores/app.ts` 的 `pickProject`）。 */
+export function setHarnessProject(id: string): void {
+  currentProject = id.trim()
+}
+
+/** 现在挂的是哪个项目（排查用；不要拿它当业务判据）。 */
+export function harnessProject(): string {
+  return currentProject
+}
+
+function harnessCall<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!currentProject) {
+    return Promise.reject('还没有选中项目：线束、器件、电源分配都挂在项目下，先在标题栏建一个')
+  }
+  return call<T>(cmd, { project: currentProject, ...args })
+}
+
 /** 清单里的一行（读 `harness/index.json`，不碰 meta）。 */
 export interface HarnessRow {
   id: string
@@ -217,28 +248,28 @@ export interface TreeDoc {
   remark: string
 }
 
-export const listHarness = () => call<HarnessRow[]>('harness_list')
+export const listHarness = () => harnessCall<HarnessRow[]>('harness_list')
 
-export const loadHarness = (id: string) => call<HarnessDoc>('harness_load', { id })
+export const loadHarness = (id: string) => harnessCall<HarnessDoc>('harness_load', { id })
 
 export const createHarness = (code: string, name: string) =>
-  call<HarnessRow>('harness_create', { code, name })
+  harnessCall<HarnessRow>('harness_create', { code, name })
 
 export const saveHarness = (harness: HarnessDoc) =>
-  call<HarnessRow>('harness_save', { harness })
+  harnessCall<HarnessRow>('harness_save', { harness })
 
-export const deleteHarness = (id: string) => call<boolean>('harness_delete', { id })
+export const deleteHarness = (id: string) => harnessCall<boolean>('harness_delete', { id })
 
 /** 读孔位；文件不存在时后端会按孔数铺好一张空表返回。 */
 export const harnessPins = (harnessId: string, connectorId: string) =>
-  call<PinSetRow>('harness_pins', { harnessId, connectorId })
+  harnessCall<PinSetRow>('harness_pins', { harnessId, connectorId })
 
 export const saveHarnessPins = (harnessId: string, pins: PinSetRow) =>
-  call<PinSetRow>('harness_save_pins', { harnessId, pins })
+  harnessCall<PinSetRow>('harness_save_pins', { harnessId, pins })
 
 /** 读导线全表（后端按分片拼起来）+ 统计 + 历史清单。 */
 export const harnessWires = (harnessId: string) =>
-  call<WireDoc>('harness_wires', { harnessId })
+  harnessCall<WireDoc>('harness_wires', { harnessId })
 
 /**
  * 存导线全表（**并接点跟着一次存**）。
@@ -247,28 +278,28 @@ export const harnessWires = (harnessId: string) =>
  * 节点根本不存在。后端先补 id / 线号，再校验（端点、线号唯一、长度来源、并接点重名）。
  */
 export const saveHarnessWires = (harnessId: string, wires: WireRow[], splices: SpliceRow[]) =>
-  call<WireDoc>('harness_save_wires', { harnessId, wires, splices })
+  harnessCall<WireDoc>('harness_save_wires', { harnessId, wires, splices })
 
 /** 恢复到某份历史快照（恢复本身也会留一份快照，恢复错了还能回去）。 */
 export const restoreHarnessWires = (harnessId: string, stamp: string) =>
-  call<WireDoc>('harness_restore_wires', { harnessId, stamp })
+  harnessCall<WireDoc>('harness_restore_wires', { harnessId, stamp })
 
 /** 物料清单：从孔位 + 导线 + 电器库现算。 */
-export const harnessBom = (harnessId: string) => call<BomRow>('harness_bom', { harnessId })
+export const harnessBom = (harnessId: string) => harnessCall<BomRow>('harness_bom', { harnessId })
 
 /** 物料清单的 CSV 文本（**不由后端写盘**：写哪个目录是用户的决定）。 */
 export const harnessBomCsv = (harnessId: string) =>
-  call<string>('harness_bom_csv', { harnessId })
+  harnessCall<string>('harness_bom_csv', { harnessId })
 
 /** 走向树（节点 + 分支段 + 问题清单）。布局在界面层算，后端不管坐标。 */
-export const harnessTree = (harnessId: string) => call<TreeDoc>('harness_tree', { harnessId })
+export const harnessTree = (harnessId: string) => harnessCall<TreeDoc>('harness_tree', { harnessId })
 
 /** 存走向树。后端先补 id（`n-` / `s-`），再校验环、多上级、悬空边。 */
 export const saveHarnessTree = (
   harnessId: string,
   nodes: TreeNodeRow[],
   segments: TreeSegmentRow[]
-) => call<TreeDoc>('harness_save_tree', { harnessId, nodes, segments })
+) => harnessCall<TreeDoc>('harness_save_tree', { harnessId, nodes, segments })
 
 /**
  * 「按接插件铺一版」走向（每插件一个节点串成链）。
@@ -276,13 +307,13 @@ export const saveHarnessTree = (
  * 只在还没有走向时可用：它是猜的初版，不能覆盖人改过的那棵。
  */
 export const seedHarnessTree = (harnessId: string) =>
-  call<TreeDoc>('harness_seed_tree', { harnessId })
+  harnessCall<TreeDoc>('harness_seed_tree', { harnessId })
 
-export const listDevices = () => call<DeviceRow[]>('harness_devices')
+export const listDevices = () => harnessCall<DeviceRow[]>('harness_devices')
 
-export const saveDevice = (device: DeviceRow) => call<DeviceRow>('harness_save_device', { device })
+export const saveDevice = (device: DeviceRow) => harnessCall<DeviceRow>('harness_save_device', { device })
 
-export const removeDevice = (id: string) => call<boolean>('harness_remove_device', { id })
+export const removeDevice = (id: string) => harnessCall<boolean>('harness_remove_device', { id })
 
 // ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
 
@@ -345,14 +376,14 @@ export interface ConnectionsDoc {
 }
 
 /** 全部线束的接插件（配对要跨线束选，所以不能只给本束的）。 */
-export const harnessCatalog = () => call<MateRow[]>('harness_catalog')
+export const harnessCatalog = () => harnessCall<MateRow[]>('harness_catalog')
 
 export const harnessConnections = (harnessId: string) =>
-  call<ConnectionsDoc>('harness_connections', { harnessId })
+  harnessCall<ConnectionsDoc>('harness_connections', { harnessId })
 
 /** 从一个端子往后追全路径（穿导线、穿配对件）。 */
 export const harnessTrace = (harnessId: string, connector: string, pin: string) =>
-  call<TraceDoc>('harness_trace', { harnessId, connector, pin })
+  harnessCall<TraceDoc>('harness_trace', { harnessId, connector, pin })
 
 /**
  * 反查结果的一行：图纸 / 接插件 / 导线 / 器件。
@@ -392,7 +423,7 @@ export interface IndexDoc {
  * 全库反查索引。**一次取全量**，界面自己过滤 —— 筛一次就要把导线从盘上再读一遍，
  * 打字时每敲一个字读一遍是几百毫秒起步。
  */
-export const harnessIndex = () => call<IndexDoc>('harness_index')
+export const harnessIndex = () => harnessCall<IndexDoc>('harness_index')
 
 // ─────────────────────── 变更影响（删之前看引用） ───────────────────────
 
@@ -423,7 +454,7 @@ export type ImpactKind = 'connector' | 'device' | 'harness' | 'part'
  * 删不删由人定，这一层只把「删了会怎样」说清。
  */
 export const harnessImpact = (kind: ImpactKind, id: string, harnessId = '') =>
-  call<ImpactDoc>('harness_impact', { kind, id, harnessId })
+  harnessCall<ImpactDoc>('harness_impact', { kind, id, harnessId })
 
 // ─────────────────────── 线组（双绞 / 屏蔽） ───────────────────────
 
@@ -462,14 +493,14 @@ export interface GroupDoc {
 
 /** 读线组（成员由后端反查）。 */
 export const harnessGroups = (harnessId: string) =>
-  call<GroupDoc>('harness_groups', { harnessId })
+  harnessCall<GroupDoc>('harness_groups', { harnessId })
 
 /**
  * 存线组。删掉的组会把指向它的导线清成未分组 —— 返回的 `cleared` 就是这个数，
  * 必须告诉人（静默改别人的数据比报错更坏）。
  */
 export const saveHarnessGroups = (harnessId: string, groups: WireGroupRow[]) =>
-  call<GroupDoc>('harness_save_groups', { harnessId, groups })
+  harnessCall<GroupDoc>('harness_save_groups', { harnessId, groups })
 
 // ─────────────────────── 回路图（线维图，§22） ───────────────────────
 
@@ -551,7 +582,7 @@ export interface SchematicDoc {
  * 图**不存任何东西**：全是导线表 + 孔位表算出来的，所以这个接口只有读。
  */
 export const harnessSchematic = (harnessId: string, connector = '') =>
-  call<SchematicDoc>('harness_schematic', { harnessId, connector })
+  harnessCall<SchematicDoc>('harness_schematic', { harnessId, connector })
 
 // ─────────────────────── 电源分配 / 接地（§21） ───────────────────────
 
@@ -637,7 +668,7 @@ export interface PowerDoc {
 }
 
 /** 读保险丝 / 接地点与跨线束汇总。 */
-export const harnessPower = () => call<PowerDoc>('harness_power')
+export const harnessPower = () => harnessCall<PowerDoc>('harness_power')
 
 /**
  * 存保险丝与接地点。
@@ -646,4 +677,4 @@ export const harnessPower = () => call<PowerDoc>('harness_power')
  * 悄悄清掉别人的引用，装车时才发现线没保险丝。
  */
 export const saveHarnessPower = (fuses: FuseRow[], grounds: GroundRow[]) =>
-  call<PowerDoc>('harness_save_power', { fuses, grounds })
+  harnessCall<PowerDoc>('harness_save_power', { fuses, grounds })

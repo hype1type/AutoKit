@@ -12,25 +12,24 @@
  *
  * **配对件的值不是接插件 id**，是 `线束id/接插件id`：接插件 id 只在一条线束里唯一，
  * 每条都从 `c-0001` 开始（`ui/src/ui/harnessMate.ts` 上面那段注释说得更细）。
+ *
+ * 三块各管一摊：本文件只剩配对表（它就地改的是**本束草稿**），
+ * 路径在 `TracePanel`、器件在 `DevicePanel` —— 一块里塞三件事，改一处要读三遍。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { Search } from '@element-plus/icons-vue'
 
 import {
   harnessCatalog,
   harnessConnections,
-  harnessImpact,
-  harnessTrace,
-  removeDevice,
   type ConnectorRow,
   type ConnectionsDoc,
   type MateRow,
-  type TraceDoc,
   type WireRow
 } from '../../api/harness'
-import { hopText, hopVia, mateOptionLabel, mateText, mateTone, traceSummary } from '../../ui/harnessMate'
-import { confirmAction, toastError, toastOk } from '../../ui/feedback'
-import { impactMessage, needsImpactConfirm } from '../../ui/harnessImpact'
+import { mateOptionLabel, mateTone } from '../../ui/harnessMate'
+import { toastError } from '../../ui/feedback'
+import DevicePanel from './DevicePanel.vue'
+import TracePanel from './TracePanel.vue'
 
 const props = defineProps<{
   harnessId: string
@@ -42,7 +41,11 @@ const props = defineProps<{
   reloadKey?: number
 }>()
 
-const emit = defineEmits<{ dirty: [] }>()
+const emit = defineEmits<{
+  dirty: []
+  /** 配对摘要：父的标签角标与「完成度」用（判定口径只在这里）。 */
+  summary: [{ total: number; open: number }]
+}>()
 
 const doc = ref<ConnectionsDoc | null>(null)
 const catalog = ref<MateRow[]>([])
@@ -50,55 +53,30 @@ const loading = ref(false)
 /** 刚改过、还没存的接插件 id：配对状态得等人点保存才是真的。 */
 const pending = ref<string[]>([])
 
-const wireIndex = ref<number | null>(null)
-const trace = ref<TraceDoc | null>(null)
-const tracing = ref(false)
-
 const mateOptions = computed(() => catalog.value)
 
-const wireOptions = computed(() =>
-  props.wires.map((wire, index) => {
-    const no = wire.no.trim() || `（第 ${index + 1} 根，还没编号）`
-    const from = `${codeOf(wire.fromConnector)} ${wire.fromPin}`
-    const to = `${codeOf(wire.toConnector)} ${wire.toPin}`
-    return { value: index, label: `${no}　${from} → ${to}` }
-  })
-)
-
-function codeOf(connectorId: string): string {
-  const found = props.connectors.find((item) => item.id === connectorId)
-  return found?.code || connectorId || '（未选）'
-}
-
 /**
- * 删一个器件。
+ * 摘要：几个头、几个「没配上」（未配对 / 单向 / 悬空）。
  *
- * 器件是跨线束的：删之前必须看到**别的线束**也挂着它 —— 只扫本束会删得毫无感觉，
- * 另一条线束的连接页却多出一堆「没挂器件」。删的是 `devices.json` 里那条，
- * 接插件的 `器件` 字段不动（留着才能看出「原来挂的是谁」）。
+ * 只报数不判定 —— 状态本身是后端算的，这里只是数一遍。
  */
-async function removeDeviceRow(device: { id: string; tag: string; name: string }): Promise<void> {
-  const name = device.tag || device.name || device.id
-  const impact = await harnessImpact('device', device.id).catch(() => null)
-  const warned = needsImpactConfirm(impact)
-  const message = warned ? impactMessage(impact!, '删除器件') : `删除器件「${name}」？`
-  if (
-    !(await confirmAction(message, {
-      danger: true,
-      confirmText: '删除',
-      preformatted: warned
-    }))
-  ) {
-    return
+const summary = computed(() => {
+  const rows = doc.value?.mates ?? []
+  return {
+    total: rows.length,
+    open: rows.filter((row) => stateOf(row) !== '已配对').length
   }
-  try {
-    await removeDevice(device.id)
-    await load()
-    toastOk('已删除器件')
-  } catch (err) {
-    toastError(err, '删除器件')
-  }
-}
+})
+
+watch(summary, (value) => emit('summary', value), { immediate: true })
+
+/** 各状态各几个：块头上那句话。 */
+const stateCount = computed(() => {
+  const rows = doc.value?.mates ?? []
+  const oneway = rows.filter((row) => stateOf(row) === '单向').length
+  const lost = rows.filter((row) => stateOf(row) === '悬空').length
+  return { oneway, lost }
+})
 
 async function load(): Promise<void> {
   if (!props.harnessId) {
@@ -113,8 +91,6 @@ async function load(): Promise<void> {
     ])
     catalog.value = rows
     doc.value = connections
-    trace.value = null
-    wireIndex.value = null
     pending.value = []
   } catch (err) {
     doc.value = null
@@ -145,51 +121,51 @@ function stateOf(row: MateRow): string {
   return pending.value.includes(row.id) ? '待保存' : row.state
 }
 
-async function runTrace(): Promise<void> {
-  const index = wireIndex.value
-  if (index === null) return
-  const wire = props.wires[index]
-  if (!wire) return
-  tracing.value = true
-  try {
-    trace.value = await harnessTrace(props.harnessId, wire.fromConnector, wire.fromPin)
-  } catch (err) {
-    trace.value = null
-    toastError(err, '追全路径')
-  } finally {
-    tracing.value = false
-  }
+/** 状态 → 小胶囊（色点 + 文字）：绿=已配对、黄=单向、红=悬空、灰=没配。 */
+function toneOf(row: MateRow): string {
+  const state = stateOf(row)
+  if (state === '待保存') return 'gray'
+  const tone = mateTone(state)
+  return tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : tone === 'bad' ? 'bad' : 'gray'
 }
 </script>
 
 <template>
-  <div class="pane">
-    <div class="head">
-      <span class="title">配对与全路径</span>
-      <span class="note">按已保存的数据算：改完配对件要先点「保存」</span>
-      <span class="fill" />
-      <el-button size="small" :loading="loading" @click="load">重读</el-button>
-    </div>
+  <div class="link-wrap">
+    <section class="blk">
+      <div class="blk-head">
+        <b>配对与全路径</b>
+        <span class="note">按已保存的数据算：改完配对件要先点「保存」</span>
+        <span class="fill" />
+        <span class="cnt2">
+          {{ summary.total }} 个接插件
+          <template v-if="stateCount.oneway">· {{ stateCount.oneway }} 个单向</template>
+          <template v-if="stateCount.lost">· {{ stateCount.lost }} 个悬空</template>
+        </span>
+        <el-button size="small" text :loading="loading" @click="load">重读</el-button>
+      </div>
 
-    <ul v-if="doc?.problems.length" class="problems">
-      <li v-for="(text, index) in doc.problems" :key="index">{{ text }}</li>
-    </ul>
-
-    <div class="body">
-      <section class="block">
-        <div class="block-head">
-          <span>本束接插件</span>
-          <span class="count">{{ doc?.mates.length ?? 0 }} 个</span>
-        </div>
-        <div class="rows scroll">
-          <div v-for="row in doc?.mates ?? []" :key="row.key" class="row">
-            <div class="line">
-              <span class="mono code">{{ row.code || row.id }}</span>
-              <span class="role">{{ row.role || '（没设角色）' }}</span>
-              <span class="fill" />
-              <span class="state" :class="mateTone(stateOf(row))">{{ stateOf(row) }}</span>
-            </div>
-            <div class="line">
+      <table class="grid">
+        <colgroup>
+          <col class="lk-no" /><col class="lk-model" /><col class="lk-role" /><col class="lk-mate" />
+          <col class="lk-map" /><col class="lk-state" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>本束接插件</th>
+            <th>型号</th>
+            <th>角色</th>
+            <th>配对件（跨线束）</th>
+            <th>孔号映射</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in doc?.mates ?? []" :key="row.key">
+            <td class="lk-no mono">{{ row.code || row.id }}</td>
+            <td class="lk-model muted">{{ row.model || '—' }}</td>
+            <td class="lk-role">{{ row.role || '—' }}</td>
+            <td class="lk-mate">
               <el-select
                 size="small"
                 filterable
@@ -206,305 +182,262 @@ async function runTrace(): Promise<void> {
                   :disabled="option.key === row.key"
                 />
               </el-select>
-              <span class="fill" />
-              <span class="mate-text">{{ mateText(row) }}</span>
-            </div>
-          </div>
-          <p v-if="!doc?.mates.length" class="hint">这条线束还没有接插件。</p>
-        </div>
-      </section>
+            </td>
+            <td class="lk-map mono">{{ row.pinMap || '1-1' }}</td>
+            <td class="lk-state">
+              <span class="pill" :class="toneOf(row)">
+                <i />{{ stateOf(row) }}
+              </span>
+            </td>
+          </tr>
+          <tr v-if="!(doc?.mates.length ?? 0)">
+            <td colspan="6" class="empty">这条线束还没有接插件。</td>
+          </tr>
+        </tbody>
+      </table>
 
-      <section class="block">
-        <div class="block-head">
-          <span>全路径</span>
-          <span class="count">穿导线 + 配对件</span>
-        </div>
-        <div class="trace-head">
-          <el-select v-model="wireIndex" size="small" filterable placeholder="选一根导线当起点">
-            <el-option
-              v-for="option in wireOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-          <el-button
-            size="small"
-            :icon="Search"
-            :loading="tracing"
-            :disabled="wireIndex === null"
-            @click="runTrace"
-          >
-            追
-          </el-button>
-        </div>
+      <div v-if="doc?.problems.length" class="tip">
+        <span class="ic">!</span>
+        <span>{{ doc.problems.join('；') }}</span>
+      </div>
+      <div v-else class="tip calm">
+        <span class="ic">·</span>
+        <span>
+          单向不是错：现实里常常只有一头有数据 —— 全路径追到那里会断，但不挡保存。
+          悬空才要管（对方的线束被删了）。
+        </span>
+      </div>
+    </section>
 
-        <p v-if="trace" class="summary">{{ traceSummary(trace) }}</p>
-
-        <ol v-if="trace?.hops.length" class="hops scroll">
-          <li v-for="(hop, index) in trace.hops" :key="index">
-            <span class="mono">{{ hop.harness }} · {{ hopText(hop) }}</span>
-            <span class="via">{{ hopVia(hop) }}</span>
-          </li>
-        </ol>
-
-        <ul v-if="trace?.notes.length" class="notes">
-          <li v-for="(text, index) in trace.notes" :key="index">{{ text }}</li>
-        </ul>
-
-        <p v-if="!trace" class="hint">
-          选一根导线再点「追」：路径会一路穿到别的线束去，断在哪儿就写在下面。
-        </p>
-      </section>
-
-      <section class="block">
-        <div class="block-head">
-          <span>器件视角</span>
-          <span class="count">跨线束</span>
-        </div>
-        <div class="rows scroll">
-          <div v-for="device in doc?.devices ?? []" :key="device.id" class="device">
-            <div class="line">
-              <span class="mono">{{ device.tag || device.id }}</span>
-              <span>{{ device.name }}</span>
-              <span class="fill" />
-              <span class="count">{{ device.connectors.length }} 接插件</span>
-              <el-button link type="danger" size="small" @click="removeDeviceRow(device)">
-                删除
-              </el-button>
-            </div>
-            <ul class="conns">
-              <li v-for="item in device.connectors" :key="item.key">
-                <span class="mono">{{ item.code || item.id }}</span>
-                <span class="hint-inline">{{ item.harnessCode }}</span>
-              </li>
-              <li v-if="!device.connectors.length" class="hint-inline">
-                这个器件还没有挂接插件
-              </li>
-            </ul>
-          </div>
-          <div v-if="doc?.orphans.length" class="device">
-            <div class="line">
-              <span>没挂器件的接插件</span>
-              <span class="fill" />
-              <span class="count">{{ doc.orphans.length }} 个</span>
-            </div>
-            <ul class="conns">
-              <li v-for="item in doc.orphans" :key="item.key">
-                <span class="mono">{{ item.code || item.id }}</span>
-                <span class="hint-inline">{{ item.harnessCode }}</span>
-              </li>
-            </ul>
-          </div>
-          <p v-if="!(doc?.devices.length ?? 0) && !(doc?.orphans.length ?? 0)" class="hint">
-            还没有器件。器件是全局的（一个 ECU 的 A/B/C 三个插头可能分属三条线束）。
-          </p>
-        </div>
-      </section>
+    <div class="link-bottom">
+      <TracePanel class="path" :harness-id="harnessId" :connectors="connectors" :wires="wires" />
+      <DevicePanel
+        class="dev"
+        :devices="doc?.devices ?? []"
+        :orphans="doc?.orphans ?? []"
+        @changed="load"
+      />
     </div>
   </div>
 </template>
 
 <style scoped>
-.pane {
-  height: 100%;
+.link-wrap {
+  flex: 1;
   min-height: 0;
+  overflow: auto;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 4px;
+  gap: 10px;
 }
 
-.head {
+.blk {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.blk-head {
+  flex: 0 0 32px;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 0 10px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.blk-head b {
   font-size: 12px;
 }
 
-.title {
-  color: var(--text);
-  font-weight: 600;
+.blk-head .note {
+  font-size: 11px;
+  color: var(--hint-text);
+  white-space: nowrap;
 }
 
-.note,
-.count,
-.hint-inline {
-  color: var(--hint-text);
+.blk-head .cnt2 {
   font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .fill {
   flex: 1;
 }
 
-.problems {
-  margin: 0;
-  padding: 6px 10px;
-  list-style: none;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--card-error);
-  background: var(--card-bg-warn);
-  border: 1px solid var(--card-error);
-  border-radius: var(--radius-sm);
+/* 配对表：一行一个头，配对件就地选 */
+.grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
 }
 
-.body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 8px;
-}
-
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.block:first-child {
-  grid-row: span 2;
-}
-
-.block-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.rows,
-.hops {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.row {
-  padding: 6px 0;
+.grid th {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: left;
+  white-space: nowrap;
 }
 
-.line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.grid td {
+  height: 30px;
+  padding: 1px 8px;
+  border-bottom: 1px solid var(--row-hover);
   font-size: 12px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.row .line + .line {
-  margin-top: 4px;
+.grid tbody tr:hover td {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-select__wrapper) {
+  min-height: 24px;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.grid :deep(.el-select__wrapper:hover) {
+  background: var(--row-hover);
+}
+
+.grid :deep(.el-select__wrapper.is-focused) {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.lk-no {
+  width: 120px;
+  font-weight: 600;
+}
+
+.lk-model {
+  width: 150px;
+}
+
+.lk-role {
+  width: 70px;
+}
+
+.lk-mate {
+  width: 210px;
+}
+
+.lk-map {
+  width: 86px;
+  color: var(--muted);
+}
+
+.lk-state {
+  width: auto;
 }
 
 .mono {
   font-family: var(--font-mono);
 }
 
-.code {
-  color: var(--text);
-}
-
-.role,
-.mate-text {
-  font-size: 11px;
+.muted {
   color: var(--muted);
 }
 
-.state {
+/* 状态胶囊：色点 + 文字，颜色由后端算的状态决定 */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
   font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  border: 1px solid currentColor;
 }
 
-.state.ok {
-  color: var(--accent);
+.pill i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-.state.warn {
-  color: var(--card-warn, #b8860b);
+.pill.ok {
+  background: var(--card-bg-marked);
+  color: var(--card-marked);
 }
 
-.state.bad {
-  color: var(--card-error);
+.pill.warn {
+  background: var(--card-bg-warn);
+  color: var(--card-title-warn);
 }
 
-.state.muted {
-  color: var(--hint-text);
+.pill.bad {
+  background: var(--card-bg-error);
+  color: var(--danger);
 }
 
-.trace-head {
+.pill.gray {
+  background: var(--row-hover);
+  color: var(--muted);
+}
+
+/* 提示条：有问题说问题，没问题也留一句口径（免得别人以为这页没算） */
+.tip {
   display: flex;
-  gap: 6px;
+  gap: 7px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--card-bg-warn);
+  background: var(--card-bg-warn);
+  color: var(--card-title-warn);
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 
-.trace-head :deep(.el-select) {
+.tip.calm {
+  border-top-color: var(--border);
+  background: var(--sheet-bg);
+  color: var(--muted);
+}
+
+.tip .ic {
+  font-weight: 700;
+}
+
+.link-bottom {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  min-height: 260px;
+}
+
+.link-bottom .path {
+  flex: 1.35;
+  min-width: 0;
+}
+
+.link-bottom .dev {
   flex: 1;
   min-width: 0;
 }
 
-.summary {
-  margin: 0;
-  font-size: 11px;
+.empty {
+  height: auto;
+  padding: 14px 8px;
+  text-align: center;
   color: var(--muted);
-}
-
-.hops {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.9;
-}
-
-.hops li {
-  display: flex;
-  gap: 8px;
-}
-
-.via {
-  color: var(--hint-text);
-  font-size: 11px;
-}
-
-.notes {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--card-error);
-}
-
-.device + .device {
-  border-top: 1px solid var(--border);
-  margin-top: 6px;
-  padding-top: 6px;
-}
-
-.conns {
-  margin: 4px 0 0;
-  padding-left: 16px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--muted);
-}
-
-.conns li {
-  display: flex;
-  gap: 6px;
-}
-
-.hint {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.8;
-  color: var(--hint-text);
 }
 </style>

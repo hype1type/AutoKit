@@ -18,10 +18,10 @@ use crate::state::AppState;
 
 use super::{bad, load_all, problems_message, FuseRow, GroundRow, PowerDocRow};
 
-/// 汇总：每条保险丝挂谁、每个接地点压谁（跨线束）。
-pub fn power_doc() -> CmdResult<PowerDocRow> {
-    let (list, unreadable) = load_all();
-    let saved = harness::load_power();
+/// 汇总：每条保险丝挂谁、每个接地点压谁（本项目内跨线束）。
+pub fn power_doc(project: &str) -> CmdResult<PowerDocRow> {
+    let (list, unreadable) = load_all(project);
+    let saved = harness::load_power(project.trim());
     let doc = harness::build_power(&list, &saved.fuses, &saved.grounds);
     Ok(PowerDocRow::of(&doc, &saved.fuses, unreadable))
 }
@@ -60,7 +60,11 @@ fn users_line(users: &[String]) -> String {
 ///
 /// 顺序：**先补 id，再校验，最后才动盘** —— 反过来的话「新加那条没 id」会被当成
 /// 错误报出来，人看到的是「你自己没填」，其实是后端还没分配（同 `save_wires`）。
-pub fn save_power(fuses: Vec<FuseRow>, grounds: Vec<GroundRow>) -> CmdResult<PowerDocRow> {
+pub fn save_power(
+    project: &str,
+    fuses: Vec<FuseRow>,
+    grounds: Vec<GroundRow>,
+) -> CmdResult<PowerDocRow> {
     let mut fuses: Vec<Fuse> = fuses.into_iter().map(FuseRow::into_fuse).collect();
     let mut grounds: Vec<GroundPoint> = grounds
         .into_iter()
@@ -96,8 +100,8 @@ pub fn save_power(fuses: Vec<FuseRow>, grounds: Vec<GroundRow>) -> CmdResult<Pow
     }
 
     // 删掉的保险丝 / 接地点上还挂着孔：挡，并说清楚是谁
-    let old = harness::load_power();
-    let (list, unreadable) = load_all();
+    let old = harness::load_power(project.trim());
+    let (list, unreadable) = load_all(project);
     let uses = harness::pin_uses(&list);
 
     let mut blockers = Vec::new();
@@ -135,21 +139,22 @@ pub fn save_power(fuses: Vec<FuseRow>, grounds: Vec<GroundRow>) -> CmdResult<Pow
     }
 
     let mut next = PowerSet { fuses, grounds };
-    harness::save_power(&mut next).map_err(|err| invalid(&err))?;
+    harness::save_power(project.trim(), &mut next).map_err(|err| invalid(&err))?;
     let doc = harness::build_power(&list, &next.fuses, &next.grounds);
     Ok(PowerDocRow::of(&doc, &next.fuses, unreadable))
 }
 
 #[tauri::command]
-pub fn harness_power(_state: State<'_, AppState>) -> CmdResult<PowerDocRow> {
-    power_doc()
+pub fn harness_power(_state: State<'_, AppState>, project: String) -> CmdResult<PowerDocRow> {
+    power_doc(&project)
 }
 
 #[tauri::command]
 pub fn harness_save_power(
     _state: State<'_, AppState>,
+    project: String,
     fuses: Vec<FuseRow>,
     grounds: Vec<GroundRow>,
 ) -> CmdResult<PowerDocRow> {
-    save_power(fuses, grounds)
+    save_power(&project, fuses, grounds)
 }

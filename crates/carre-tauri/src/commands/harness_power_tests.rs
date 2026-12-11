@@ -8,9 +8,9 @@ use carre_core::harness;
 use super::super::power::{power_doc, save_power};
 use super::*;
 
-/// `power.json` 是全局的，用例之间会互相看见 —— 每次先清空。
+/// `power.json` 是本项目的，用例之间会互相看见 —— 每次先清空。
 fn clear_power() {
-    let path = carre_core::paths::data_dir().join("harness").join("power.json");
+    let path = carre_core::harness::project_dir(PROJECT).join("power.json");
     let _ = std::fs::remove_file(path);
 }
 
@@ -41,7 +41,7 @@ fn save_assigns_ids_and_codes() {
     let _guard = root();
     clear_power();
 
-    let doc = save_power(
+    let doc = save_power(PROJECT, 
         vec![
             fuse_row("F01", Some(15000), "BAT"),
             fuse_row("F02", Some(10000), "F01"),
@@ -65,7 +65,7 @@ fn save_assigns_ids_and_codes() {
 fn duplicate_codes_are_rejected() {
     let _guard = root();
     clear_power();
-    let err = save_power(
+    let err = save_power(PROJECT, 
         vec![fuse_row("F01", None, "BAT"), fuse_row("F01", None, "BAT")],
         vec![],
     )
@@ -80,7 +80,7 @@ fn deleting_a_fuse_in_use_is_blocked() {
     let (harness_id, connector, _other) = wired_harness("T-PWR-001");
 
     // 建两条：F01 留着不动（别的用例的孔可能指着 f-0001），只针对第二条做删除
-    let doc = save_power(
+    let doc = save_power(PROJECT, 
         vec![
             fuse_row("F01", Some(30000), "BAT"),
             fuse_row("F02", Some(10000), "F01"),
@@ -91,25 +91,25 @@ fn deleting_a_fuse_in_use_is_blocked() {
     let target = doc.fuses[1].fuse.id.clone();
 
     // 把一个电源孔挂到第二条上
-    let mut set = pins(&harness_id, &connector).expect("读孔位");
+    let mut set = pins(PROJECT, &harness_id, &connector).expect("读孔位");
     {
         let table = set.configs.get_mut("标准").expect("标准配置");
         table[0].kind = "电源".to_string();
         table[0].fuse = target.clone();
     }
-    save_pins(&harness_id, set).expect("存孔位");
+    save_pins(PROJECT, &harness_id, set).expect("存孔位");
 
     // 删它：挡，并且要说清是谁在用
-    let err = save_power(vec![fuse_row("F01", Some(30000), "BAT")], vec![]).unwrap_err();
+    let err = save_power(PROJECT, vec![fuse_row("F01", Some(30000), "BAT")], vec![]).unwrap_err();
     assert!(err.contains("还挂着孔"), "{err}");
     assert!(err.contains("号孔"), "要指出具体哪个孔：{err}");
     assert!(err.contains("T-PWR-001"), "要指出哪条线束：{err}");
 
     // 孔改回不指它之后就能删了
-    let mut set = pins(&harness_id, &connector).expect("读孔位");
+    let mut set = pins(PROJECT, &harness_id, &connector).expect("读孔位");
     set.configs.get_mut("标准").expect("标准配置")[0].fuse = String::new();
-    save_pins(&harness_id, set).expect("存孔位");
-    let doc = save_power(vec![FuseRow::of(&carre_core::harness::Fuse {
+    save_pins(PROJECT, &harness_id, set).expect("存孔位");
+    let doc = save_power(PROJECT, vec![FuseRow::of(&carre_core::harness::Fuse {
         id: doc.fuses[0].fuse.id.clone(),
         code: "F01".to_string(),
         rating_ma: Some(30000),
@@ -127,13 +127,13 @@ fn dangling_fuse_ref_is_rejected_on_pin_save() {
     clear_power();
     let (harness_id, connector, _other) = wired_harness("T-PWR-002");
     // 没建任何保险丝，直接指一个不存在的 id
-    let mut set = pins(&harness_id, &connector).expect("读孔位");
+    let mut set = pins(PROJECT, &harness_id, &connector).expect("读孔位");
     {
         let table = set.configs.get_mut("标准").expect("标准配置");
         table[0].kind = "电源".to_string();
         table[0].fuse = "f-0009".to_string();
     }
-    let err = save_pins(&harness_id, set).unwrap_err();
+    let err = save_pins(PROJECT, &harness_id, set).unwrap_err();
     assert!(err.contains("f-0009"), "{err}");
 }
 
@@ -142,7 +142,7 @@ fn power_doc_aggregates_across_connectors() {
     let _guard = root();
     clear_power();
     let (harness_id, connector, other) = wired_harness("T-PWR-003");
-    let saved = save_power(
+    let saved = save_power(PROJECT, 
         vec![fuse_row("F01", Some(10000), "BAT")],
         vec![ground_row("G1")],
     )
@@ -153,7 +153,7 @@ fn power_doc_aggregates_across_connectors() {
     );
 
     for (index, target) in [connector.as_str(), other.as_str()].iter().enumerate() {
-        let mut set = pins(&harness_id, target).expect("读孔位");
+        let mut set = pins(PROJECT, &harness_id, target).expect("读孔位");
         {
             let table = set.configs.get_mut("标准").expect("标准配置");
             table[0].kind = "电源".to_string();
@@ -162,11 +162,11 @@ fn power_doc_aggregates_across_connectors() {
             table[1].kind = "接地".to_string();
             table[1].ground = ground_id.clone();
         }
-        save_pins(&harness_id, set).expect("存孔位");
+        save_pins(PROJECT, &harness_id, set).expect("存孔位");
         let _ = index;
     }
 
-    let doc = power_doc().expect("汇总");
+    let doc = power_doc(PROJECT, ).expect("汇总");
     let fuse = &doc.fuses[0];
     // 两个接插件各挂一个 6 A 的孔 → 12 A > 10 A
     assert_eq!(fuse.members.len(), 2);
@@ -192,14 +192,14 @@ fn power_doc_aggregates_across_connectors() {
 fn power_file_round_trips_through_store() {
     let _guard = root();
     clear_power();
-    save_power(vec![fuse_row("F1", Some(5000), "IG")], vec![ground_row("G1")]).expect("存");
-    let back = harness::load_power();
+    save_power(PROJECT, vec![fuse_row("F1", Some(5000), "IG")], vec![ground_row("G1")]).expect("存");
+    let back = harness::load_power(PROJECT);
     assert_eq!(back.fuses.len(), 1);
     assert_eq!(back.fuses[0].rating_ma, Some(5000));
     assert_eq!(back.grounds[0].code, "G1");
     // 再存一次：编号没变，id 也不能变（孔引用的是 id）
     let first = back.fuses[0].id.clone();
-    let doc = save_power(
+    let doc = save_power(PROJECT, 
         vec![FuseRow::of(&back.fuses[0])],
         vec![GroundRow::of(&back.grounds[0])],
     )

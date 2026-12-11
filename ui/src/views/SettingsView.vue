@@ -323,6 +323,13 @@ onMounted(async () => {
                  它不会更新，开关就停在未选中 —— 看起来像「置顶没生效」。 -->
             <el-switch :model-value="app.topmost" @change="app.toggleTopmost()" />
           </SettingRow>
+          <SettingRow
+            label="启动时跟随鼠标屏幕"
+            desc="开在哪块屏，就看启动时鼠标在哪块屏（窗口居中）。关掉则记住上次关闭时的位置"
+          >
+            <!-- 同样绑 store：这个值只在下次启动生效，改完开关要立刻反映出来 -->
+            <el-switch :model-value="app.followCursor" @change="app.toggleFollowCursor()" />
+          </SettingRow>
           <SettingRow label="监听剪贴板里的编号" desc="复制一段编号就自动填进查询框，省一次粘贴">
             <el-switch
               :model-value="ui?.clipboardWatch"

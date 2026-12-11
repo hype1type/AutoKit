@@ -33,7 +33,7 @@ fn save_assigns_splice_ids() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-001");
 
-    let doc = save_wires(
+    let doc = save_wires(PROJECT, 
         &id,
         vec![
             wire_to_node((&first, "1"), "n-0001"),
@@ -53,7 +53,7 @@ fn save_assigns_splice_ids() {
     assert_eq!(doc.wires.len(), 2);
 
     // 再存一次：id 不能变（导线指着它）
-    let again = save_wires(
+    let again = save_wires(PROJECT, 
         &id,
         doc.wires.clone(),
         doc.splices.clone(),
@@ -68,7 +68,7 @@ fn dropping_a_splice_in_use_is_blocked() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-002");
 
-    let doc = save_wires(
+    let doc = save_wires(PROJECT, 
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
@@ -76,11 +76,11 @@ fn dropping_a_splice_in_use_is_blocked() {
     .expect("存导线");
 
     // 只把并接点删掉、导线原样留着：导线的终点就成了悬空引用
-    let err = save_wires(&id, doc.wires.clone(), Vec::new()).unwrap_err();
+    let err = save_wires(PROJECT, &id, doc.wires.clone(), Vec::new()).unwrap_err();
     assert!(err.contains("不存在"), "{err}");
 
     // 把导线也删掉就能一起清干净
-    let doc = save_wires(&id, Vec::new(), Vec::new()).expect("全清");
+    let doc = save_wires(PROJECT, &id, Vec::new(), Vec::new()).expect("全清");
     assert!(doc.splices.is_empty());
     assert_eq!(doc.stats.total, 0);
 }
@@ -90,7 +90,7 @@ fn duplicate_splice_names_are_rejected() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-003");
 
-    let err = save_wires(
+    let err = save_wires(PROJECT, 
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466"), splice_row("466")],
@@ -108,7 +108,7 @@ fn wire_cannot_point_at_both_a_splice_and_a_pin() {
     row.to_connector = second.clone();
     row.to_pin = "1".to_string();
 
-    let err = save_wires(&id, vec![row], vec![splice_row("466")]).unwrap_err();
+    let err = save_wires(PROJECT, &id, vec![row], vec![splice_row("466")]).unwrap_err();
     assert!(err.contains("同时指了"), "{err}");
 }
 
@@ -116,7 +116,7 @@ fn wire_cannot_point_at_both_a_splice_and_a_pin() {
 fn saving_the_tree_keeps_splices() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-005");
-    save_wires(
+    save_wires(PROJECT, 
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
@@ -124,7 +124,7 @@ fn saving_the_tree_keeps_splices() {
     .expect("存导线");
 
     // 铺一版走向树（只有接插件节点），并接点不在树上
-    let tree = seed_tree(&id).expect("铺树");
+    let tree = seed_tree(PROJECT, &id).expect("铺树");
     assert!(!tree.nodes.is_empty());
     let saved = CoreHarness::load(&id).expect("读回来");
     let splices: Vec<&harness::Node> = saved
@@ -136,7 +136,7 @@ fn saving_the_tree_keeps_splices() {
     assert_eq!(splices[0].name, "466");
 
     // 再存一次走向树（原样），并接点还得在
-    let again = save_tree(
+    let again = save_tree(PROJECT, 
         &id,
         tree.nodes.clone(),
         tree.segments.clone(),
@@ -162,14 +162,14 @@ fn saving_the_tree_keeps_splices() {
 fn splice_shows_up_as_a_dot_on_the_schematic() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-006");
-    save_wires(
+    save_wires(PROJECT, 
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
     )
     .expect("存导线");
 
-    let doc = schematic_doc(&id, &first).expect("画图");
+    let doc = schematic_doc(PROJECT, &id, &first).expect("画图");
     let row = doc.rows.iter().find(|row| row.wire.no == "W0001").expect("这一根");
     let node = row.far_node.as_ref().expect("对端是圆点");
     assert_eq!(node.label, "466");

@@ -32,7 +32,11 @@ const props = defineProps<{
   reloadKey?: number
 }>()
 
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{
+  saved: []
+  /** 节点 / 分支段 / 问题数：父的标签角标与「完成度」用（不复制这里的判定）。 */
+  summary: [{ nodes: number; segments: number; problems: number }]
+}>()
 
 const { nodes, segments, problems: backendProblems, picked, dirty, canUndo, canRedo, issues, load, clear, undo, redo, move: moveNode, unparent, add, remove, patchNode, patchSegment, pick } =
   useTreeDraft()
@@ -71,6 +75,18 @@ async function reload(): Promise<void> {
 
 onMounted(reload)
 watch(() => [props.harnessId, props.reloadKey], reload)
+
+/** 摘要往上报一次：标签角标要「这个分区几个节点、几处事」，但判定只在这里做。 */
+watch(
+  () => [nodes.value.length, segments.value.length, problems.value.length],
+  () =>
+    emit('summary', {
+      nodes: nodes.value.length,
+      segments: segments.value.length,
+      problems: problems.value.length
+    }),
+  { immediate: true }
+)
 
 async function seed(): Promise<void> {
   if (!props.harnessId || busy.value) return
@@ -127,34 +143,32 @@ function removeEdge(to: string): void {
 <template>
   <div class="pane">
     <div class="bar">
-      <span class="mode">编辑中</span>
-      <span v-if="dirty" class="dirty">有未保存的改动</span>
-      <span v-else class="saved">与磁盘一致</span>
-      <span class="fill" />
-      <el-button
-        size="small"
-        :icon="RefreshLeft"
-        :disabled="!canUndo"
-        title="撤销"
-        @click="undo()"
-      />
-      <el-button
-        size="small"
-        :icon="RefreshRight"
-        :disabled="!canRedo"
-        title="重做"
-        @click="redo()"
-      />
-      <el-button size="small" :icon="Plus" @click="addRoot">加节点</el-button>
-      <el-button
-        size="small"
-        type="primary"
-        :loading="busy"
-        :disabled="!dirty"
-        @click="save"
-      >
-        保存走向
-      </el-button>
+      <div class="ctx">
+        编辑中<span class="sep">·</span>
+        <span v-if="dirty" class="dirty">有未保存的改动</span>
+        <span v-else class="saved">与磁盘一致</span>
+      </div>
+      <div class="ops">
+        <el-button
+          size="small"
+          :icon="RefreshLeft"
+          :disabled="!canUndo"
+          title="撤销"
+          @click="undo()"
+        />
+        <el-button
+          size="small"
+          :icon="RefreshRight"
+          :disabled="!canRedo"
+          title="重做"
+          @click="redo()"
+        />
+        <span class="sep">|</span>
+        <el-button size="small" :icon="Plus" @click="addRoot">加节点</el-button>
+        <el-button size="small" type="primary" :loading="busy" :disabled="!dirty" @click="save">
+          保存走向
+        </el-button>
+      </div>
     </div>
 
     <div class="body">
@@ -194,38 +208,53 @@ function removeEdge(to: string): void {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 4px;
+  flex: 1;
 }
 
+/* 一条工具条：左边说「编辑中 / 存没存」，右边是动作 */
 .bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
+}
+
+.ctx {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
-}
-
-.fill {
-  flex: 1;
-}
-
-.mode {
   color: var(--muted);
 }
 
+.sep {
+  color: var(--sep-text);
+}
+
+.ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .dirty {
-  color: var(--card-error);
+  color: var(--card-title-warn);
 }
 
 .saved {
   color: var(--hint-text);
 }
 
+/* 画布 + 属性面板：中间不垫留白，两者直接贴边，画布能占满剩下的宽度 */
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
 }
 
 .body > :first-child {

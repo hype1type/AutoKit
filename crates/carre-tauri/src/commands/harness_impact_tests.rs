@@ -9,9 +9,9 @@ use super::*;
 fn impact_lists_wires_and_pins_before_deleting() {
     let _guard = root();
     let (id, first, second) = wired_harness("T-IMPACT-001");
-    save_wires(&id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
+    save_wires(PROJECT, &id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
 
-    let doc = impact("connector", &first, &id).expect("查影响");
+    let doc = impact(PROJECT, "connector", &first, &id).expect("查影响");
 
     // 导线留着就成断线：删之前必须看见
     let line = doc
@@ -31,13 +31,13 @@ fn impact_of_clean_connector_is_empty() {
     let _guard = root();
     let mut doc = new_harness("T-IMPACT-002");
     doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
-    let saved = save(doc).expect("保存");
-    let saved = load(&saved.id).expect("读回来");
+    let saved = save(PROJECT, doc).expect("保存");
+    let saved = load(PROJECT, &saved.id).expect("读回来");
     let id = saved.connectors[0].id.clone();
 
     // 孔位还铺出来过（空表），没连线、没配对、没走向 —— 删了什么都不留
-    let _ = pins(&saved.id, &id).expect("读孔位");
-    let doc = impact("connector", &id, &saved.id).expect("查影响");
+    let _ = pins(PROJECT, &saved.id, &id).expect("读孔位");
+    let doc = impact(PROJECT, "connector", &id, &saved.id).expect("查影响");
     assert_eq!(doc.broken, 0);
     assert_eq!(doc.lost, 0);
     assert!(doc.items.is_empty(), "{:?}", doc.items);
@@ -48,7 +48,7 @@ fn impact_of_part_reports_who_uses_the_model() {
     let _guard = root();
     let _ = wired_harness("T-IMPACT-003");
 
-    let doc = impact("part", "DJ7021-6.3-21", "").expect("查影响");
+    let doc = impact(PROJECT, "part", "DJ7021-6.3-21", "").expect("查影响");
 
     // 测试 home 里的线束是累积的（同一个进程共用），只断言「至少报出这条束」
     assert!(doc.broken >= 1);
@@ -63,7 +63,7 @@ fn impact_of_part_reports_who_uses_the_model() {
 #[test]
 fn impact_rejects_unknown_target() {
     let _guard = root();
-    assert!(impact("bogus", "x", "").is_err());
+    assert!(impact(PROJECT, "bogus", "x", "").is_err());
     // 线束不存在要报错，不能当成「没有影响」—— 那会让人以为删了没事
-    assert!(impact("connector", "c-0001", "h-9999").is_err());
+    assert!(impact(PROJECT, "connector", "c-0001", "h-9999").is_err());
 }

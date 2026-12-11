@@ -21,7 +21,7 @@ import { Edit, Plus } from '@element-plus/icons-vue'
 
 import ListPane from '../common/ListPane.vue'
 import type { PartRow } from '../../api/electric'
-import type { ConnectorRow } from '../../api/harness'
+import type { ConnectorRow, PinRow, PinSetRow } from '../../api/harness'
 
 const props = defineProps<{
   connectors: ConnectorRow[]
@@ -29,6 +29,8 @@ const props = defineProps<{
   active: number
   /** 电器库里的护套（选型号用）。 */
   housings: PartRow[]
+  /** 全部孔位表（`draft.pins`）：目录上用来看「这个头填了几孔」。 */
+  pinSets?: PinSetRow[]
 }>()
 
 const emit = defineEmits<{
@@ -41,6 +43,34 @@ const emit = defineEmits<{
 const modelPick = ref('')
 const adding = ref(false)
 const pickRef = ref<{ focus?: () => void } | null>(null)
+
+/**
+ * 这个接插件填了几孔 —— 目录上一眼看出「哪个还空着」。
+ *
+ * 孔位表来自父的草稿（`draft.pins`），**只有保存过的接插件才在里面**：新加的
+ * 还没铺孔，这里就写「未铺孔位」，而不是画一条 0% 的进度条假装它填过。
+ */
+function pinsOf(item: ConnectorRow): PinRow[] | null {
+  const set = props.pinSets?.find((row) => row.connector === item.id)
+  if (!set) return null
+  const config = Object.keys(set.configs)[0] ?? '标准'
+  return set.configs[config] ?? []
+}
+
+function counts(item: ConnectorRow): { used: number; rest: number; total: number } {
+  const rows = pinsOf(item)
+  if (!rows) return { used: 0, rest: 0, total: 0 }
+  return {
+    used: rows.filter((pin) => pin.state === '已用').length,
+    rest: rows.filter((pin) => pin.state === '预留' || pin.state === '空置').length,
+    total: rows.length
+  }
+}
+
+function pct(item: ConnectorRow): number {
+  const { used, total } = counts(item)
+  return total > 0 ? Math.round((used / total) * 100) : 0
+}
 
 async function startAdd(): Promise<void> {
   if (!props.housings.length) {
@@ -82,13 +112,19 @@ function add(): void {
         @click="emit('pick', index)"
         @dblclick="emit('edit', index)"
       >
-        <span class="idx mono">{{ index + 1 }}</span>
         <div class="text">
           <div class="l1">
             <span class="code mono">{{ item.code || '新接插件' }}</span>
-            <span class="meta">{{ item.role || '—' }} · {{ item.cavities }} 孔</span>
+            <span class="cav">{{ item.cavities }} 孔</span>
           </div>
           <div class="l2 mono">{{ item.model || '未选型号' }}</div>
+          <div class="bar"><i :style="{ width: `${pct(item)}%` }" /></div>
+          <div class="meta">
+            <span v-if="item.role">{{ item.role }} · {{ item.cavities }} 孔</span>
+            <span v-if="pinsOf(item)" class="fill-num">已填 {{ counts(item).used }}/{{ counts(item).total }}</span>
+            <span v-else class="todo">未铺孔位</span>
+            <span v-if="counts(item).rest" class="rest">{{ counts(item).rest }} 空置/预留</span>
+          </div>
         </div>
         <span class="acts">
           <el-icon class="act" title="编辑属性" @click.stop="emit('edit', index)">
@@ -163,9 +199,10 @@ function add(): void {
 
 .entry {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  padding: 3px 5px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
   line-height: 1.4;
@@ -177,19 +214,7 @@ function add(): void {
 
 .entry.active {
   background: var(--accent-soft);
-}
-
-/* 序号是个定宽的窄列：竖排目录里光靠编号对齐不好扫 */
-.idx {
-  flex: none;
-  width: 16px;
-  text-align: right;
-  font-size: 10px;
-  color: var(--hint-text);
-}
-
-.entry.active .idx {
-  color: var(--accent);
+  border-color: var(--selection);
 }
 
 .text {
@@ -201,30 +226,80 @@ function add(): void {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .code {
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
 }
 
-.meta {
+/* 孔数是个「几个」：右侧小胶囊，和编号不同权重 */
+.cav {
   flex: none;
-  font-size: 10px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--row-hover);
   color: var(--muted);
-  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
 }
 
 .l2 {
-  font-size: 10px;
-  color: var(--hint-text);
+  font-size: 11px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 填充率：目录里唯一能看见「这个头还差多少」的地方 */
+.bar {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--row-hover);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--card-history-marked);
+}
+
+.meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--hint-text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.entry.active .meta {
+  color: var(--muted);
+}
+
+.fill-num {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.todo {
+  margin-left: auto;
+  color: var(--card-title-warn);
+}
+
+.rest {
+  flex: none;
 }
 
 /* 操作只在 hover / 选中时显形：平时不抢眼，也不至于找不到 */

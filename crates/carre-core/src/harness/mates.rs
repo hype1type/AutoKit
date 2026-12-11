@@ -4,10 +4,12 @@
 //! 一根导线、同一个信号名。所以「从这根线能到哪儿」这件事，**存储里没有答案**，
 //! 得靠配对件和信号名一条条追出来（§2.4 最后一条）。
 //!
-//! 这里只做两件纯事：
+//! 这里只做三件纯事：
 //!
 //! 1. `mate_problems`：配对关系填得对不对（悬空 / 自指 / 只配了一头 / 两头配的人不一样）。
 //! 2. `trace_terminal`：从一个端子往后追，穿导线、穿配对件，一直追到断头为止。
+//! 3. `device_problems`：接插件挂的器件还在不在器件表里（删器件时故意不清引用，
+//!    所以这条必须有人说出来，否则它和「没挂器件」长得一模一样）。
 //!
 //! 为什么要有 `MateCatalog`：配对是**跨线束**的，只看一份 `meta.json` 连对方在不在
 //! 都不知道。所以先把全部线束的接插件 + 孔位 + 导线摊成一张索引，查询只看这张索引
@@ -539,6 +541,39 @@ pub fn device_groups(catalog: &MateCatalog, devices: &[Device]) -> (Vec<DeviceGr
         }
     }
     (groups, orphans)
+}
+
+/// 接插件挂的器件还在不在器件表里（空 = 没问题）。
+///
+/// 和 `mate_problems` 同一条口径：**「没挂」不报**（对接件 / 悬空端本来就该是空的），
+/// 只报「挂了一个查不到的 id」。
+///
+/// 这种状态是**正常流程留下的**，不是坏数据：删器件时故意不跟着清接插件的字段
+/// （§18 第 7 条），留着才看得出「原来挂的是谁」。但它必须被说出来 —— 在器件视角里
+/// 它会落到 `orphans`，和「本来就没挂器件」长得一样，一台电器的第三个插头就这么没了。
+pub fn device_problems(catalog: &MateCatalog, devices: &[Device]) -> Vec<String> {
+    let mut problems = Vec::new();
+
+    for entry in catalog.all() {
+        let device = entry.device_id.trim();
+        if device.is_empty() {
+            continue;
+        }
+        if devices.iter().any(|item| item.id == device) {
+            continue;
+        }
+        let at = if entry.harness_code.trim().is_empty() {
+            entry.harness_id.clone()
+        } else {
+            entry.harness_code.clone()
+        };
+        problems.push(format!(
+            "线束 {at} 的 {} 挂的器件 {device} 在器件表里找不到（那台电器可能被删了）：清空它，或者改挂一台",
+            entry.label()
+        ));
+    }
+
+    problems
 }
 
 #[cfg(test)]

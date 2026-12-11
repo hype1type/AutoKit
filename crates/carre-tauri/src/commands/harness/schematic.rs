@@ -9,7 +9,7 @@
 
 use tauri::State;
 
-use carre_core::harness::{self, Harness};
+use carre_core::harness;
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -17,8 +17,8 @@ use crate::state::AppState;
 use super::{invalid_owned, ConnectorOutlineRow, SchematicDocRow};
 
 /// 画一张回路图。`connector` 空 = 让后端挑一个。
-pub fn schematic_doc(harness_id: &str, connector: &str) -> CmdResult<SchematicDocRow> {
-    let item = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn schematic_doc(project: &str, harness_id: &str, connector: &str) -> CmdResult<SchematicDocRow> {
+    let item = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let outline: Vec<ConnectorOutlineRow> = harness::outline(&item)
         .iter()
         .map(ConnectorOutlineRow::of)
@@ -48,8 +48,9 @@ pub fn schematic_doc(harness_id: &str, connector: &str) -> CmdResult<SchematicDo
 #[tauri::command]
 pub fn harness_schematic(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     connector: String,
 ) -> CmdResult<SchematicDocRow> {
-    schematic_doc(&harness_id, &connector)
+    schematic_doc(&project, &harness_id, &connector)
 }

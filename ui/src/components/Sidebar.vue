@@ -346,6 +346,7 @@ function newToolPage() {
         :drop-here="dropTarget?.groupId === row.node.id"
         :drop-before="dropTarget?.groupId === row.node.id ? dropTarget.beforeId : null"
         :drop-blocked="blockedGroupId === row.node.id"
+        :locked="!app.projectId"
         @toggle="toggle(row.node.id)"
         @open="openTool"
         @context="onToolMenu"

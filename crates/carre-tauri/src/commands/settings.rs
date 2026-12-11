@@ -27,6 +27,7 @@ pub struct UiStateDto {
     pub parser_input_width: f32,
     pub clipboard_watch: bool,
     pub theme_dark: bool,
+    pub follow_cursor: bool,
 }
 
 impl From<&UiState> for UiStateDto {
@@ -42,6 +43,7 @@ impl From<&UiState> for UiStateDto {
             parser_input_width: ui.parser_input_width,
             clipboard_watch: ui.clipboard_watch,
             theme_dark: ui.theme_dark,
+            follow_cursor: ui.follow_cursor,
         }
     }
 }
@@ -59,6 +61,7 @@ pub struct UiPatch {
     pub parser_input_width: Option<f32>,
     pub clipboard_watch: Option<bool>,
     pub theme_dark: Option<bool>,
+    pub follow_cursor: Option<bool>,
 }
 
 /// 完整配置视图（设置面板用）。
@@ -134,6 +137,9 @@ fn merge(ui: &mut UiState, patch: UiPatch) {
     }
     if let Some(v) = patch.theme_dark {
         ui.theme_dark = v;
+    }
+    if let Some(v) = patch.follow_cursor {
+        ui.follow_cursor = v;
     }
 }
 

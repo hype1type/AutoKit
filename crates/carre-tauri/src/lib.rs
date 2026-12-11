@@ -68,6 +68,15 @@ pub fn run(moved: Vec<String>) {
             if !moved.is_empty() {
                 log_info!("老布局已迁移：{}", moved.join("、"));
             }
+            // 线束项目化：老版本把线束直接摊在 harness/ 下，启动时收进 p-0001。
+            // 幂等；只在第一次启动（或者刚从老版本升上来）会真的搬东西。
+            if let Some(created) = carre_core::harness::migrate_legacy() {
+                log_info!(
+                    "线束已按项目归档：{}（{}）",
+                    created.label(),
+                    created.id
+                );
+            }
             state::restore_window(app.handle())?;
             Ok(())
         })

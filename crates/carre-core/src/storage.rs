@@ -143,6 +143,11 @@ pub struct UiState {
     pub clipboard_watch: bool,
     /// 深色主题（看图时白底黑线的扫描件在深色背景上更省眼）。
     pub theme_dark: bool,
+    /// 启动时把窗口放到**鼠标所在那块显示器**的正中间。
+    ///
+    /// 多屏用户的痛点：软件上次关在副屏，这次人在主屏工作，双击后窗口开在
+    /// 看不见的那块屏上。开着这个就不再有这个问题；关掉则回到「记住上次位置」。
+    pub follow_cursor: bool,
     /// 未知键原样保留（向前兼容）。
     pub extra: BTreeMap<String, Value>,
 }
@@ -161,6 +166,7 @@ impl Default for UiState {
             parser_input_width: INPUT_WIDTH_DEFAULT,
             clipboard_watch: false,
             theme_dark: false,
+            follow_cursor: true,
             extra: BTreeMap::new(),
         }
     }
@@ -197,6 +203,8 @@ impl UiState {
             .clamp(INPUT_WIDTH_MIN, INPUT_WIDTH_MAX);
         state.clipboard_watch = as_bool(obj.get("clipboard_watch"), false);
         state.theme_dark = as_bool(obj.get("theme_dark"), false);
+        // 缺省 true：老 config 里没有这个键，升级上来的人应当直接受益
+        state.follow_cursor = as_bool(obj.get("follow_cursor"), true);
         let known = [
             "input_pane_visible",
             "window_topmost",
@@ -209,6 +217,7 @@ impl UiState {
             "parser_input_width",
             "clipboard_watch",
             "theme_dark",
+            "follow_cursor",
         ];
         for (k, v) in obj {
             if !known.contains(&k.as_str()) {
@@ -230,6 +239,7 @@ impl UiState {
         obj.insert("parser_input_width".into(), json!(self.parser_input_width));
         obj.insert("clipboard_watch".into(), json!(self.clipboard_watch));
         obj.insert("theme_dark".into(), json!(self.theme_dark));
+        obj.insert("follow_cursor".into(), json!(self.follow_cursor));
         if let Some((x, y)) = self.floating_ball_position {
             obj.insert("floating_ball_position".into(), json!([x, y]));
         }
@@ -679,5 +689,27 @@ mod tests {
         let loaded = ConfigManager::new(&path).load();
         assert!((loaded.ui.catalog_split - SPLIT_MAX).abs() < 1e-6);
         assert!((loaded.ui.parser_input_width - INPUT_WIDTH_MIN).abs() < 1e-6);
+    }
+
+    #[test]
+    fn follow_cursor_defaults_on_for_old_configs() {
+        // 老 config 里没有 `follow_cursor` 这个键：升级上来的人应当直接开始跟随鼠标，
+        // 而不是被默认为「关」、继续开在看不见的那块屏上。
+        let ui = UiState::from_value(Some(&json!({ "theme_dark": true })));
+        assert!(ui.follow_cursor);
+
+        // 显式关掉要留住
+        let ui = UiState::from_value(Some(&json!({ "follow_cursor": false })));
+        assert!(!ui.follow_cursor);
+
+        // 写回去要带上这个键，否则每次读回来都被缺省成 true —— 开关就永远关不掉
+        let back = UiState {
+            follow_cursor: false,
+            ..Default::default()
+        }
+        .to_value();
+        assert_eq!(back.get("follow_cursor").and_then(|v| v.as_bool()), Some(false));
+        // 且不能被当成「未知键」塞进 extra 原样保留
+        assert!(!UiState::from_value(Some(&back)).extra.contains_key("follow_cursor"));
     }
 }

@@ -29,6 +29,8 @@ const props = defineProps<{
   dropBefore: string | null
   /** 本组不收数据页（拖动时画成禁止）。 */
   dropBlocked: boolean
+  /** 现在没有项目：标了 `needsProject` 的工具项要标出来（点进去是引导页）。 */
+  locked: boolean
 }>()
 
 const emit = defineEmits<{
@@ -73,13 +75,19 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
           <div
             class="item sb-item"
             :data-tool="tool.id"
-            :class="{ active: activeTool === tool.id, dragging: dragId === tool.id }"
+            :class="{
+              active: activeTool === tool.id,
+              dragging: dragId === tool.id,
+              locked: locked && tool.needsProject
+            }"
             @click.stop="emit('open', tool)"
             @contextmenu.prevent.stop="emit('context', tool, $event)"
             @pointerdown="startDrag(tool, $event)"
           >
             <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
             <span v-if="!mini" class="label">{{ tool.title }}</span>
+            <!-- 「需项目」不清成禁用：点进去是引导页，比点了没反应好 -->
+            <span v-if="!mini && locked && tool.needsProject" class="need-proj">需项目</span>
           </div>
         </el-tooltip>
       </template>
@@ -184,6 +192,26 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 .item.dragging {
   opacity: 0.45;
+}
+
+/* 没有项目时的电气页：整项压暗，右边挂一个「需项目」（不是禁用 —— 点进去是引导页） */
+.item.locked {
+  color: var(--sidebar-muted);
+}
+
+.item.locked .icon {
+  opacity: 0.55;
+}
+
+.need-proj {
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--sidebar-hover);
+  color: var(--sidebar-muted);
+  font-size: 9.5px;
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 .mini .item {

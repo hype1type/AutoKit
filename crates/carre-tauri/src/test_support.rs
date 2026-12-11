@@ -64,6 +64,19 @@ pub fn state() -> crate::state::AppState {
     crate::state::AppState::new()
 }
 
+/// 线束数据的**全局串行锁**。
+///
+/// 线束命令读写的是同一份真实布局（清单 / 器件 / 电源都是「读全量 → 改 → 写回」），
+/// 两个用例并行时各自读到旧清单、各自写回，会互相抹掉 —— 表现出来是「随机某个
+/// 用例挂了」，重跑又过。
+///
+/// 锁放在这里而不是各测试文件里：`harness_tests` 与 `harness::project::tests`
+/// 共用同一棵 `harness/`，各拿各的锁等于没锁（项目那组还会整棵清空）。
+pub fn harness_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|err| err.into_inner())
+}
+
 fn copy_dir(from: &Path, to: &Path) {    let Ok(entries) = std::fs::read_dir(from) else {
         return;
     };

@@ -11,6 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import FindDialog from './components/FindDialog.vue'
 import HelpDialog from './components/HelpDialog.vue'
 import JobBar from './components/JobBar.vue'
+import ProjectWelcome from './components/ProjectWelcome.vue'
 import Sidebar from './components/Sidebar.vue'
 import SidebarHandle from './components/sidebar/SidebarHandle.vue'
 import TitleBar from './components/TitleBar.vue'
@@ -22,6 +23,25 @@ const app = useAppStore()
 const current = computed(() => findTool(app.activeTool) ?? null)
 const showHelp = ref(false)
 const showFind = ref(false)
+
+/**
+ * 这一页要用项目、但现在一个都没选 —— 换成引导页。
+ *
+ * 电气数据按项目分目录存，「没有项目」= 还没有任何一套数据，
+ * 这时显示空表格会让人以为数据丢了。
+ */
+const awaitingProject = computed(() => Boolean(current.value?.needsProject) && !app.projectId)
+
+/**
+ * 视图的 key。
+ *
+ * 电气页把项目也算进去：换项目必须**重挂**（里面缓存的是上一条线束、上一个器件表），
+ * 只换数据源不重挂，界面会留着 A 项目的条目去点 B 项目的保存。
+ * 数据页 / 工具页不带项目 —— 它们跟项目无关，带上就会在切项目时把草稿一起清掉。
+ */
+const viewKey = computed(() =>
+  current.value?.needsProject ? `${app.activeTool}@${app.projectId}` : app.activeTool
+)
 
 /** 侧栏全隐藏了：左边缘留一条把手，状态栏也给一句话，否则就是「侧栏不见了」。 */
 const sidebarHidden = computed(() => app.sidebarMode === 'hidden')
@@ -76,12 +96,15 @@ onMounted(() => void app.boot())
       <Sidebar v-show="!sidebarHidden" />
       <SidebarHandle v-if="sidebarHidden" />
       <main class="content">
-        <component
-          :is="current.component"
-          v-if="current"
-          :key="app.activeTool"
-          v-bind="current.props ?? {}"
-        />
+        <template v-if="current">
+          <ProjectWelcome v-if="awaitingProject" />
+          <component
+            v-else
+            :is="current.component"
+            :key="viewKey"
+            v-bind="current.props ?? {}"
+          />
+        </template>
         <el-empty v-else description="这个工具还没实现" />
       </main>
     </div>

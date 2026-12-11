@@ -3,15 +3,16 @@
  * 导线表：一条线束一张（分片存在后端，界面只管这一屏）。
  *
  * **就地改父给的那份 `rows`**（与 `PinTable` / `EntryTable` 同一个理由）：
- * 保存单位是整张表，子组件再持一份副本，保存时必然漏。
+ * 保存单位是整张表，子组件再持一份副本，保存时必然漏。行内那 11 个格子交给
+ * `WireRowCells`（并接点那几根要和普通行长得一模一样，一套格子写两遍必有一处漏改）。
  *
  * 三条录入约束在这里就挡住，不留给事后校核：
  * 1. **端点只能从「已用」孔里选** —— 不给自由文本（自由文本就是「写错孔号」）。
  * 2. 线号可以空着，**保存时后端按最大值分配**（人不用记到第几号了）。
  * 3. **填了长度就必须写来源**：实测 / 计算 / 估算。三者可信度差一个量级。
  *
- * 撤销是「改一格」为一步：输入框获得焦点时记一步（`checkpoint`），
- * 不是每按一个键记一步。
+ * 版式：顶上一条统计带（根数 / 合计米 / 最长 / 缺什么），下面一条工具条，
+ * 再下面是表。并接点那几根**单列成一段**：它们是「线从哪儿来」的另一种答案。
  */
 import { computed } from 'vue'
 
@@ -22,19 +23,8 @@ import type {
   WireRow,
   WireStatsRow
 } from '../../api/harness'
-import {
-  LENGTH_SOURCES,
-  WIRE_COLORS,
-  endpointLabel,
-  endpointOf,
-  lengthText,
-  parseLengthMm,
-  splitEndpoint,
-  type EndpointGroup,
-  type EndpointOption
-} from '../../ui/harnessWire'
-import { mm2Text, parseMm2 } from '../../ui/electricForm'
-import { groupTitle } from '../../ui/harnessGroup'
+import type { EndpointGroup, EndpointOption } from '../../ui/harnessWire'
+import WireRowCells from './WireRowCells.vue'
 
 const props = defineProps<{
   rows: WireRow[]
@@ -48,6 +38,8 @@ const props = defineProps<{
   issues: string[]
   stats: WireStatsRow
   busy?: boolean
+  /** 有未保存的改动。 */
+  dirty?: boolean
   canUndo: boolean
   canRedo: boolean
 }>()
@@ -70,61 +62,47 @@ const emit = defineEmits<{
 const hasEndpoint = computed(() => props.options.length > 0)
 const badCount = computed(() => props.issues.length)
 
-/**
- * 选端点：一个端点只有一个落点 —— 选了并接点就把接插件 / 孔清掉，反之亦然。
- * 两个都留着，后端会判成「同时指了两处」（那是数据坏了，不是「两个都连」）。
- */
-function onFrom(wire: WireRow, value: string): void {
-  const parts = splitEndpoint(String(value ?? ''))
-  wire.fromConnector = parts.connector
-  wire.fromPin = parts.pin
-  wire.fromNode = parts.node
-  emit('dirty')
+/** 合计米数：只加填了长度的（缺长度的已经在统计带上单列，不混进去假算）。 */
+const meters = computed(() => {
+  const sum = props.rows.reduce((acc, wire) => acc + (wire.lengthMm ?? 0), 0)
+  return sum > 0 ? (sum / 1000).toFixed(2) : ''
+})
+
+/** 最长的一根：下料时先看它，太长了就是走向没量对。 */
+const longest = computed(() =>
+  props.rows.reduce((max, wire) => Math.max(max, wire.lengthMm ?? 0), 0)
+)
+
+/** 并接点的图上标号（端点上只存 id）。 */
+function spliceName(id: string): string {
+  const hit = props.splices.find((row) => row.id === id)
+  return hit?.name?.trim() || '（未起名）'
 }
 
-function onTo(wire: WireRow, value: string): void {
-  const parts = splitEndpoint(String(value ?? ''))
-  wire.toConnector = parts.connector
-  wire.toPin = parts.pin
-  wire.toNode = parts.node
-  emit('dirty')
-}
+/** 带行号的视图：并接点那几根要单独排在后面，但删的时候得按原下标删。 */
+const indexed = computed(() => props.rows.map((wire, index) => ({ wire, index })))
+const plainRows = computed(() =>
+  indexed.value.filter(({ wire }) => !wire.fromNode.trim() && !wire.toNode.trim())
+)
+const spliceRows = computed(() =>
+  indexed.value.filter(({ wire }) => wire.fromNode.trim() || wire.toNode.trim())
+)
+/** 这一段里各并接点汇入几根：`466 × 3、J2 × 2`。 */
+const spliceSummary = computed(() => {
+  const counts = new Map<string, number>()
+  for (const { wire } of spliceRows.value) {
+    for (const id of [wire.fromNode, wire.toNode]) {
+      const key = id.trim()
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
+  return [...counts.entries()].map(([id, n]) => `${spliceName(id)} × ${n}`).join('、')
+})
 
 /** 并接点改名：图上标的就是这串字，改了图就变。 */
 function onSpliceName(row: SpliceRow, text: string): void {
   row.name = String(text ?? '')
   emit('dirty')
-}
-
-function onWireSize(wire: WireRow, text: string): void {
-  wire.wire = parseMm2(String(text ?? ''))
-  emit('dirty')
-}
-
-function onLength(wire: WireRow, text: string): void {
-  wire.lengthMm = parseLengthMm(String(text ?? ''))
-  emit('dirty')
-}
-
-/** 长度的来源跟着长度走：长度清空了，来源也一并清掉（留着就是假数据）。 */
-function onSource(wire: WireRow, value: string): void {
-  wire.lengthSrc = String(value ?? '')
-  emit('dirty')
-}
-
-/** 线组：存的是组 id（组号可改，id 不改）；清空 = 未分组。 */
-function onGroup(wire: WireRow, value: string): void {
-  wire.group = String(value ?? '')
-  emit('dirty')
-}
-
-
-function endpointValue(wire: WireRow, side: 'from' | 'to'): string {
-  return endpointOf(wire, side)
-}
-
-function labelOf(value: string): string {
-  return endpointLabel(value, props.options)
 }
 
 function stampText(item: WireHistoryRow): string {
@@ -134,70 +112,87 @@ function stampText(item: WireHistoryRow): string {
 
 <template>
   <div class="wire-table">
-    <header class="wire-head">
-      <span class="stat">共 {{ stats.total }} 根</span>
-      <span v-if="stats.dangling" class="warn">{{ stats.dangling }} 根端点失效</span>
-      <span v-if="stats.duplicateNo" class="warn">{{ stats.duplicateNo }} 根线号重复</span>
-      <span v-if="stats.noLengthSrc" class="warn">
-        {{ stats.noLengthSrc }} 根有长度没来源
+    <div class="statbar">
+      <span class="s"><b>{{ stats.total }}</b> 根</span>
+      <span v-if="meters" class="s">合计 <b>{{ meters }}</b> m</span>
+      <span v-if="longest" class="s">最长 <b>{{ longest }}</b> mm</span>
+      <span class="s" :class="{ bad: stats.noWire > 0 }">缺线径 <b>{{ stats.noWire }}</b></span>
+      <span class="s" :class="{ warn: stats.noLength > 0 }">缺长度 <b>{{ stats.noLength }}</b></span>
+      <span class="s" :class="{ bad: stats.duplicateNo > 0 }">
+        线号重复 <b>{{ stats.duplicateNo }}</b>
       </span>
-      <span v-if="stats.noLength" class="muted">{{ stats.noLength }} 根缺长度</span>
+      <span class="s" :class="{ bad: stats.dangling > 0 }">
+        端点失效 <b>{{ stats.dangling }}</b>
+      </span>
+      <span class="s" :class="{ warn: stats.noLengthSrc > 0 }">
+        有长度没来源 <b>{{ stats.noLengthSrc }}</b>
+      </span>
       <span class="fill" />
-      <el-button size="small" :disabled="!canUndo" @click="emit('undo')">撤销</el-button>
-      <el-button size="small" :disabled="!canRedo" @click="emit('redo')">重做</el-button>
-      <el-dropdown
-        trigger="click"
-        :disabled="!history.length"
-        @command="(stamp: string | number | object) => emit('restore', String(stamp))"
-      >
-        <el-button size="small" :disabled="!history.length">
-          历史{{ history.length ? `（${history.length}）` : '' }}
+      <span class="s" :class="{ warn: dirty }">{{ dirty ? '改动未保存' : '与磁盘一致' }}</span>
+    </div>
+
+    <div class="pane-bar">
+      <div class="ctx">导线表 · 保存单位是整张表</div>
+      <div class="ops">
+        <el-button size="small" text :disabled="!canUndo" @click="emit('undo')">撤销</el-button>
+        <el-button size="small" text :disabled="!canRedo" @click="emit('redo')">重做</el-button>
+        <span class="sep">|</span>
+        <el-dropdown
+          trigger="click"
+          :disabled="!history.length"
+          @command="(stamp: string | number | object) => emit('restore', String(stamp))"
+        >
+          <el-button size="small" :disabled="!history.length">
+            历史{{ history.length ? `（${history.length}）` : '' }}
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="item in history" :key="item.stamp" :command="item.stamp">
+                {{ stampText(item) }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button size="small" @click="emit('groups')">
+          线组{{ wireGroups.length ? `（${wireGroups.length}）` : '' }}
         </el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item v-for="item in history" :key="item.stamp" :command="item.stamp">
-              {{ stampText(item) }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <el-button size="small" @click="emit('groups')">
-        线组{{ wireGroups.length ? `（${wireGroups.length}）` : '' }}
-      </el-button>
-      <el-popover trigger="click" :width="280" placement="bottom-end">
-        <template #reference>
-          <el-button size="small">
-            并接点{{ splices.length ? `（${splices.length}）` : '' }}
-          </el-button>
-        </template>
-        <div class="splice-box">
-          <p class="splice-tip">
-            几根线在这里是通的（图上画成一枚圆点）。端点选「并接点」就接到这儿。
-          </p>
-          <div
-            v-for="(row, index) in splices"
-            :key="row.id || `new-splice-${index}`"
-            class="splice-row"
-          >
-            <el-input
-              :model-value="row.name"
-              size="small"
-              placeholder="466"
-              @focus="emit('checkpoint')"
-              @update:model-value="(value: string) => onSpliceName(row, value)"
-            />
-            <span class="close" title="删掉这个并接点" @click="emit('remove-splice', index)">✕</span>
+        <el-popover trigger="click" :width="280" placement="bottom-end">
+          <template #reference>
+            <el-button size="small">
+              并接点{{ splices.length ? `（${splices.length}）` : '' }}
+            </el-button>
+          </template>
+          <div class="splice-box">
+            <p class="splice-tip">
+              几根线在这里是通的（图上画成一枚圆点）。端点选「并接点」就接到这儿。
+            </p>
+            <div
+              v-for="(row, index) in splices"
+              :key="row.id || `new-splice-${index}`"
+              class="splice-row"
+            >
+              <el-input
+                :model-value="row.name"
+                size="small"
+                placeholder="466"
+                @focus="emit('checkpoint')"
+                @update:model-value="(value: string) => onSpliceName(row, value)"
+              />
+              <span class="close" title="删掉这个并接点" @click="emit('remove-splice', index)">✕</span>
+            </div>
+            <p v-if="!splices.length" class="splice-empty">还没有并接点</p>
+            <el-button size="small" link type="primary" @click="emit('add-splice')">
+              加一个
+            </el-button>
+            <p class="splice-tip">改完点「保存导线」—— 并接点和导线一起存。</p>
           </div>
-          <p v-if="!splices.length" class="splice-empty">还没有并接点</p>
-          <el-button size="small" link type="primary" @click="emit('add-splice')">
-            加一个
-          </el-button>
-          <p class="splice-tip">改完点「保存导线」—— 并接点和导线一起存。</p>
-        </div>
-      </el-popover>
-      <el-button size="small" @click="emit('add')">加一行</el-button>
-      <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存导线</el-button>
-    </header>
+        </el-popover>
+        <el-button size="small" @click="emit('add')">加一行</el-button>
+        <el-button size="small" type="primary" :loading="busy" @click="emit('save')">
+          保存导线
+        </el-button>
+      </div>
+    </div>
 
     <p v-if="badCount" class="issue">
       {{ issues[0] }}<span v-if="badCount > 1">（还有 {{ badCount - 1 }} 条）</span>
@@ -208,158 +203,63 @@ function stampText(item: WireHistoryRow): string {
 
     <div class="wire-scroll">
       <table class="grid">
+        <colgroup>
+          <col class="c-no" /><col class="c-end" /><col class="c-end" /><col class="c-num2" />
+          <col class="c-color" /><col class="c-c2" /><col class="c-num2" /><col class="c-src" />
+          <col class="c-group" /><col class="c-remark" /><col class="c-del" />
+        </colgroup>
         <thead>
           <tr>
-            <th class="c-no">线号</th>
-            <th class="c-end">起点</th>
-            <th class="c-end">终点</th>
-            <th class="c-num">线径 mm²</th>
-            <th class="c-color">颜色</th>
-            <th class="c-color">条色</th>
-            <th class="c-num">长度 mm</th>
-            <th class="c-src">长度来源</th>
-            <th class="c-group">线组</th>
-            <th class="c-remark">备注</th>
-            <th class="c-del" />
+            <th>线号</th>
+            <th>起点</th>
+            <th>终点</th>
+            <th class="num">线径</th>
+            <th>颜色</th>
+            <th>条色</th>
+            <th class="num">长度 mm</th>
+            <th>长度来源</th>
+            <th>线组</th>
+            <th>备注</th>
+            <th />
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(wire, index) in rows" :key="wire.id || `new-${index}`">
-            <td>
-              <el-input
-                v-model="wire.no"
-                size="small"
-                placeholder="自动编号"
-                @update:model-value="emit('dirty')"
-              />
-            </td>
-            <td>
-              <el-select
-                :model-value="endpointValue(wire, 'from')"
-                size="small"
-                filterable
-                :placeholder="labelOf(endpointValue(wire, 'from')) || '选起点'"
-                @update:model-value="(value: string | number | boolean | object | undefined) => onFrom(wire, String(value ?? ''))"
-              >
-                <el-option-group v-for="group in groups" :key="group.connector" :label="group.label">
-                  <el-option
-                    v-for="option in group.options"
-                    :key="option.value"
-                    :label="option.label"
-                    :value="option.value"
-                  />
-                </el-option-group>
-              </el-select>
-            </td>
-            <td>
-              <el-select
-                :model-value="endpointValue(wire, 'to')"
-                size="small"
-                filterable
-                :placeholder="labelOf(endpointValue(wire, 'to')) || '选终点'"
-                @update:model-value="(value: string | number | boolean | object | undefined) => onTo(wire, String(value ?? ''))"
-              >
-                <el-option-group v-for="group in groups" :key="group.connector" :label="group.label">
-                  <el-option
-                    v-for="option in group.options"
-                    :key="option.value"
-                    :label="option.label"
-                    :value="option.value"
-                  />
-                </el-option-group>
-              </el-select>
-            </td>
-            <td>
-              <el-input
-                :model-value="mm2Text(wire.wire)"
-                size="small"
-                placeholder="1.5"
-                @update:model-value="(value: string | number | boolean | undefined) => onWireSize(wire, String(value ?? ''))"
-              />
-            </td>
-            <td>
-              <el-select
-                v-model="wire.color"
-                size="small"
-                filterable
-                allow-create
-                clearable
-                default-first-option
-                placeholder="黑"
-                @update:model-value="emit('dirty')"
-              >
-                <el-option v-for="color in WIRE_COLORS" :key="color" :label="color" :value="color" />
-              </el-select>
-            </td>
-            <td>
-              <el-select
-                v-model="wire.color2"
-                size="small"
-                filterable
-                allow-create
-                clearable
-                default-first-option
-                placeholder="单色"
-                @update:model-value="emit('dirty')"
-              >
-                <el-option v-for="color in WIRE_COLORS" :key="color" :label="color" :value="color" />
-              </el-select>
-            </td>
-            <td>
-              <el-input
-                :model-value="lengthText(wire.lengthMm)"
-                size="small"
-                placeholder="1200"
-                @update:model-value="(value: string | number | boolean | undefined) => onLength(wire, String(value ?? ''))"
-              />
-            </td>
-            <td>
-              <el-select
-                :model-value="wire.lengthSrc"
-                size="small"
-                clearable
-                placeholder="必填"
-                @update:model-value="(value: string | number | boolean | object | undefined) => onSource(wire, String(value ?? ''))"
-              >
-                <el-option
-                  v-for="source in LENGTH_SOURCES"
-                  :key="source"
-                  :label="source"
-                  :value="source"
-                />
-              </el-select>
-            </td>
-            <td>
-              <el-select
-                :model-value="wire.group"
-                size="small"
-                clearable
-                placeholder="未分组"
-                @update:model-value="(value: string | number | boolean | object | undefined) => onGroup(wire, String(value ?? ''))"
-              >
-                <el-option
-                  v-for="item in wireGroups"
-                  :key="item.id"
-                  :label="groupTitle(item)"
-                  :value="item.id"
-                >
-                  <span>{{ groupTitle(item) }}</span>
-                  <span class="opt-note">{{ item.name || item.members.length + ' 根' }}</span>
-                </el-option>
-              </el-select>
-            </td>
-            <td>
-              <el-input
-                v-model="wire.remark"
-                size="small"
-                placeholder="备注"
-                @update:model-value="emit('dirty')"
-              />
-            </td>
-            <td class="c-del">
-              <span class="close" @click="emit('remove', index)">✕</span>
-            </td>
-          </tr>
+          <WireRowCells
+            v-for="{ wire, index } in plainRows"
+            :key="wire.id || `new-${index}`"
+            :wire="wire"
+            :index="index"
+            :groups="groups"
+            :options="options"
+            :wire-groups="wireGroups"
+            @dirty="emit('dirty')"
+            @checkpoint="emit('checkpoint')"
+            @remove="emit('remove', $event)"
+          />
+
+          <!-- 并接点那几根单列一段：它们是「线从哪儿来」的另一种答案 -->
+          <template v-if="spliceRows.length">
+            <tr class="group-row">
+              <td colspan="11">
+                ◇ 并接点 {{ spliceSummary }} —— <span class="warnish">并接点不分方向</span>，
+                靠这几根线的线号对图纸
+              </td>
+            </tr>
+            <WireRowCells
+              v-for="{ wire, index } in spliceRows"
+              :key="wire.id || `new-${index}`"
+              class="join"
+              :wire="wire"
+              :index="index"
+              :groups="groups"
+              :options="options"
+              :wire-groups="wireGroups"
+              @dirty="emit('dirty')"
+              @checkpoint="emit('checkpoint')"
+              @remove="emit('remove', $event)"
+            />
+          </template>
+
           <tr v-if="!rows.length">
             <td colspan="11" class="empty">
               还没有导线。点右上「加一行」，端点从已用的孔里选；线号留空，保存时自动编号。
@@ -367,6 +267,14 @@ function stampText(item: WireHistoryRow): string {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div class="wire-foot">
+      线号自动发号、删号不复用
+      <span class="sep">|</span>
+      填了长度就必须选来源：实测 / 计算 / 估算差一个量级
+      <span class="sep">|</span>
+      撤销只活在这次会话里，存过之后才能从「历史」翻回去
     </div>
   </div>
 </template>
@@ -377,46 +285,89 @@ function stampText(item: WireHistoryRow): string {
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  gap: 4px;
 }
 
-.wire-head {
+/* 统计带：缺什么就写在最上面，数字永远看得见（不折叠） */
+.statbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 2px;
-  font-size: 12px;
+  gap: 16px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.statbar .s {
+  font-size: 11.5px;
   color: var(--muted);
-  flex-wrap: wrap;
+  white-space: nowrap;
 }
 
-.stat {
-  font-size: 12px;
+.statbar .s b {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text);
+  font-weight: 600;
 }
 
-.warn {
-  color: var(--card-warn);
-  font-size: 12px;
+.statbar .s.bad b {
+  color: var(--danger);
 }
 
-.muted {
-  color: var(--muted);
+.statbar .s.warn b {
+  color: var(--card-title-warn);
 }
 
 .fill {
   flex: 1;
 }
 
-.issue {
-  margin: 0;
-  padding: 4px 6px;
-  font-size: 12px;
-  color: var(--card-warn);
-  background: var(--sheet-bg);
-  border-radius: var(--radius-sm);
+.pane-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
 }
 
-/* 与孔位表同一套：不套外框（详情卡已经是框），表头压到 11px，控件默认无框 */
+.ctx {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sep {
+  color: var(--sep-text);
+}
+
+.issue {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  color: var(--card-title-warn);
+  background: var(--card-bg-warn);
+  border-bottom: 1px solid var(--card-bg-warn);
+}
+
+.issue.muted {
+  color: var(--muted);
+  background: var(--sheet-bg);
+  border-bottom-color: var(--border);
+}
+
 .wire-scroll {
   flex: 1;
   min-height: 0;
@@ -425,38 +376,40 @@ function stampText(item: WireHistoryRow): string {
 
 .grid {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
 }
 
 .grid th {
   position: sticky;
   top: 0;
-  z-index: 1;
-  background: var(--panel);
+  z-index: 2;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
-  font-weight: 500;
-  color: var(--hint-text);
+  font-weight: 600;
+  color: var(--muted);
   text-align: left;
-  padding: 5px 6px;
   white-space: nowrap;
 }
 
-.grid td {
-  border-bottom: 1px solid var(--border);
-  padding: 1px 3px;
-  vertical-align: middle;
+.grid th.num {
+  text-align: right;
 }
 
-.grid tbody tr:hover td {
+/* 行是子组件（`WireRowCells`）画的，td 的样式在它自己的 scoped 里 */
+.grid :deep(tr.wire-row:hover td) {
   background: var(--row-hover);
 }
 
+/* 控件默认无框：这张表九成时间是读的 */
 .grid :deep(.el-input__wrapper),
 .grid :deep(.el-select__wrapper) {
   min-height: 24px;
-  padding: 0 6px;
+  padding: 0 5px;
   background: transparent;
   box-shadow: none;
 }
@@ -472,35 +425,80 @@ function stampText(item: WireHistoryRow): string {
   box-shadow: 0 0 0 1px var(--accent) inset;
 }
 
+.c-no {
+  width: 66px;
+}
+
+.c-end {
+  /* 起点/终点是「接插件 · 孔 信号名」的下拉；窄了信号名只剩半截，
+     全名靠单元格的 title 兜底 */
+  width: 170px;
+}
+
+.c-num2 {
+  width: 62px;
+}
+
+.c-color {
+  width: 92px;
+}
+
+.c-c2 {
+  width: 62px;
+}
+
+.c-src {
+  width: 68px;
+}
+
+.c-group {
+  /* 选中值显示的是「组号 种类」（如 `HX-01 绞线`），68px 会被截成半截 */
+  width: 118px;
+}
+
+.c-remark {
+  width: auto;
+  min-width: 120px;
+}
+
+.c-del {
+  width: 26px;
+}
+
+/* 并接点那一段：一整行浅底标题，把两类端点分开 */
+tr.group-row td {
+  height: 24px;
+  padding: 0 10px;
+  background: var(--sheet-bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.warnish {
+  color: var(--card-title-warn);
+}
+
+/* 并接点那几根：左边一道蓝杠，标出「这段是从别处汇过来的」 */
+.grid :deep(tr.wire-row.join td:first-child) {
+  box-shadow: inset 2px 0 0 var(--selection);
+}
+
 .empty {
+  height: auto;
   padding: 18px;
   text-align: center;
   color: var(--muted);
   font-size: 12px;
 }
 
-.c-no {
-  width: 96px;
-}
-
-.c-end {
-  width: 210px;
-}
-
-.c-num {
-  width: 88px;
-}
-
-.c-color {
-  width: 84px;
-}
-
-.c-src {
-  width: 92px;
-}
-
-.c-group {
-  width: 112px;
+.wire-foot {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  font-size: 11.5px;
+  color: var(--hint-text);
 }
 
 .splice-box {
@@ -526,22 +524,6 @@ function stampText(item: WireHistoryRow): string {
   margin: 0;
   font-size: 12px;
   color: var(--muted);
-}
-
-.opt-note {
-  float: right;
-  margin-left: 10px;
-  font-size: 11px;
-  color: var(--hint-text);
-}
-
-.c-remark {
-  width: 130px;
-}
-
-.c-del {
-  width: 30px;
-  text-align: center;
 }
 
 .close {

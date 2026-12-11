@@ -11,6 +11,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Close, FullScreen, Minus } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
+import ProjectPicker from './ProjectPicker.vue'
 
 const app = useAppStore()
 const win = getCurrentWindow()
@@ -33,6 +34,9 @@ onMounted(() => {
       <span class="name">{{ app.info?.title ?? 'CarRe 汽车标准件工具箱' }}</span>
       <span v-if="app.info" class="ver">v{{ app.info.version }}</span>
     </div>
+
+    <!-- 项目切换器：电气数据按项目隔离，当前在看谁的库要一直在眼前 -->
+    <ProjectPicker />
 
     <div class="spacer" data-tauri-drag-region>
       <span class="tip" data-tauri-drag-region>

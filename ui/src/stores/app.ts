@@ -16,9 +16,20 @@ import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { setRegexSearch } from '../ui/query'
 import { listPages } from '../api/pages'
 import { errorText } from '../api/ipc'
+import {
+  createProject as createProjectApi,
+  deleteProject as deleteProjectApi,
+  listProjects,
+  saveProject as saveProjectApi,
+  type ProjectRow
+} from '../api/projects'
+import { setHarnessProject } from '../api/harness'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
+
+/** 上次选的项目存在 `ui_extra` 的这个键里（纯界面状态，不进 core 的 config）。 */
+const PROJECT_KEY = 'harnessProject'
 
 /** 这个 id 在这版里有没有对应的工具页。 */
 function resolveTool(id: string): boolean {
@@ -88,14 +99,35 @@ export const useAppStore = defineStore('app', {
     parserInputWidth: 420,
     /** 窗口置顶。 */
     topmost: false,
+    /** 启动时窗口跟随鼠标所在的显示器（多屏用户：开在眼前那块屏）。 */
+    followCursor: true,
     /** 解析页输入栏是否展开（旧版 Ctrl+I 切换，存 ui.input_pane_visible）。 */
     inputPaneVisible: true,
     /** 待处理的跳转意图（目标视图 onMounted 时消费）。 */
-    pendingNav: null as NavIntent | null
+    pendingNav: null as NavIntent | null,
+    /**
+     * 电气数据的项目上下文。
+     *
+     * **一切电气数据都挂在项目下**（线束 / 器件 / 电源分配），项目之间物理隔离
+     * （各占一个目录）。所以这里不是「筛选条件」，是「现在打开的是哪一套数据」：
+     * 换项目等于换整个库，视图必须重挂（`App.vue` 的组件 key 里带 `projectId`）。
+     *
+     * 没有项目时这几个 id 是空串，电气页进不去 —— 空值分支不散在每处过滤里，
+     * 只在「能不能进」这一处判断。
+     */
+    projects: [] as ProjectRow[],
+    /** 启动检查出来的数据问题（线束 id 跨项目重复之类）。 */
+    projectProblems: [] as string[],
+    /** 当前项目 id（`p-0001`）。空 = 还没选。 */
+    projectId: '',
+    /** 项目清单读出来了没有（空清单也读完了 —— 空态要等这个才画）。 */
+    projectsLoaded: false
   }),
   getters: {
     /** 只留图标那一档（`Sidebar.vue` 用它切 `.mini` 样式）。 */
-    sidebarMini: (state) => state.sidebarMode === 'mini'
+    sidebarMini: (state) => state.sidebarMode === 'mini',
+    /** 当前项目那一行（没有就是 undefined）。 */
+    project: (state) => state.projects.find((item) => item.id === state.projectId)
   },
   actions: {
     async boot() {
@@ -128,12 +160,15 @@ export const useAppStore = defineStore('app', {
         const ui = await uiState()
         // 数据页是扫目录得到的：必须先注册，否则「上次停在某个数据页」会认不出来
         await this.loadPageTools()
+        // 项目是电气模块的入口：读不到（后端还没就绪）时留空，之后由标题栏手动点一次
+        await this.loadProjects()
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
         this.activeTool = resolveTool(ui.activeTool) ? ui.activeTool : 'parser'
         this.applyTheme(ui.themeDark)
         this.catalogSplit = ui.catalogSplit
         this.parserInputWidth = ui.parserInputWidth
         this.topmost = ui.windowTopmost
+        this.followCursor = ui.followCursor
         this.inputPaneVisible = ui.inputPaneVisible
         this.setStatus(`已连接后端 · v${this.info.version}`, 'ok')
       } catch (err) {
@@ -155,6 +190,97 @@ export const useAppStore = defineStore('app', {
         this.fail(err, '读取数据页失败')
       }
     },
+
+    // ---- 项目（电气模块的隔离单位） ----
+
+    /**
+     * 读项目清单，并恢复上次选的那个。
+     *
+     * 恢复规则：上次那个还在就用它；不在了（被删了 / 从别的机器拷来的配置）
+     * 退回第一个；一个项目都没有就是空串 —— 电气页这时显示空态，而不是一页空表格。
+     * 不自动建项目：`P01 是什么`只有人知道。
+     */
+    async loadProjects() {
+      try {
+        const doc = await listProjects()
+        this.projects = doc.projects
+        this.projectProblems = doc.problems
+        const remembered = await uiExtraGet<string>(PROJECT_KEY).catch(() => '')
+        const known =
+          typeof remembered === 'string' && doc.projects.some((item) => item.id === remembered)
+        this.applyProject(known ? (remembered as string) : (doc.projects[0]?.id ?? ''))
+      } catch (err) {
+        this.fail(err, '读取项目清单失败')
+      } finally {
+        this.projectsLoaded = true
+      }
+    },
+
+    /**
+     * 落一个项目上下文（不询问、不写盘）。
+     *
+     * `setHarnessProject` 必须跟着一起改：它是 `api/harness.ts` 注入 `project`
+     * 参数的唯一来源，漏掉就会出现「界面显示 B、请求写进 A」。
+     */
+    applyProject(id: string) {
+      this.projectId = id
+      setHarnessProject(id)
+    },
+
+    /**
+     * 切项目。**先问当前视图能不能走** —— 和切工具页同一套守卫
+     * （`ui/leaveGuard.ts`）：草稿没存时切项目，等于把 A 的改动丢掉再换成 B 的数据。
+     *
+     * 返回是否真的切了。
+     */
+    async pickProject(id: string): Promise<boolean> {
+      if (id === this.projectId) return true
+      if (!(await askLeave())) return false
+      this.applyProject(id)
+      void uiExtraSet(PROJECT_KEY, id).catch(() => undefined)
+      return true
+    },
+
+    /**
+     * 建项目（`from` 非空 = 派生），建完自动切过去。
+     *
+     * 失败时抛出去让调用方提示：这是「用户点了一个按钮」的动作，
+     * 只写状态栏太轻，人根本不会去看。
+     */
+    async createProject(code: string, name: string, note = '', from = ''): Promise<ProjectRow | null> {
+      const before = new Set(this.projects.map((item) => item.id))
+      const doc = await createProjectApi(code, name, note, from)
+      this.projects = doc.projects
+      this.projectProblems = doc.problems
+      const created = doc.projects.find((item) => !before.has(item.id)) ?? null
+      if (created) await this.pickProject(created.id)
+      return created
+    },
+
+    /** 改代号 / 名称 / 备注。 */
+    async saveProject(row: ProjectRow): Promise<void> {
+      const doc = await saveProjectApi(row)
+      this.projects = doc.projects
+      this.projectProblems = doc.problems
+    },
+
+    /**
+     * 删项目（目录进回收站）。删的是当前项目时，切到剩下的第一个；
+     * 一个都不剩就回到空态。
+     */
+    async deleteProject(id: string): Promise<boolean> {
+      if (id === this.projectId && !(await askLeave())) return false
+      const doc = await deleteProjectApi(id)
+      this.projects = doc.projects
+      this.projectProblems = doc.problems
+      if (id === this.projectId) {
+        const next = doc.projects[0]?.id ?? ''
+        this.applyProject(next)
+        void uiExtraSet(PROJECT_KEY, next).catch(() => undefined)
+      }
+      return true
+    },
+
     setStatus(text: string, kind: 'info' | 'ok' | 'error' = 'info') {
       this.status = text
       this.statusKind = kind
@@ -264,6 +390,23 @@ export const useAppStore = defineStore('app', {
         this.setStatus(next ? '窗口已置顶（Ctrl+T 取消）' : '已取消置顶', 'ok')
       } catch (err) {
         this.fail(err, '切换置顶失败')
+      }
+    },
+    /**
+     * 跟着鼠标屏幕走：只改下一次启动的行为，当前窗口不动。
+     *
+     * 当场把窗口搬走反而是错的 —— 用户点这个开关时正在看设置页，
+     * 窗口突然跳到另一块屏上，等于把人正在看的界面抽走。
+     */
+    async toggleFollowCursor() {
+      const next = !this.followCursor
+      this.followCursor = next
+      try {
+        await saveUi({ followCursor: next })
+        this.setStatus(next ? '下次启动会开在鼠标所在那块屏' : '下次启动记住上次位置', 'ok')
+      } catch (err) {
+        this.followCursor = !next
+        this.fail(err, '保存窗口跟随设置失败')
       }
     },
     async persistSplit(value: number) {

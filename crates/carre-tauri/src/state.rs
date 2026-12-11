@@ -20,7 +20,7 @@ use carre_core::report::Record;
 use carre_core::specs::SpecBook;
 use carre_core::storage::{AppConfig, ConfigManager, HistoryManager, MarkManager, UiState};
 use serde::Serialize;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Window};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, WebviewWindow, Window};
 
 /// 最近一次解析的结果。
 ///
@@ -354,6 +354,46 @@ pub fn geometry_string(width: f32, height: f32, x: f32, y: f32) -> String {
     )
 }
 
+/// 把窗口摆到**鼠标所在那块显示器**的正中间。
+///
+/// 返回 `false` 表示没能定位（拿不到鼠标坐标、或者鼠标点不在任何一块显示器上，
+/// 比如远程桌面刚连上、锁屏切换的瞬间）—— 调用方据此退回「记住上次位置」。
+///
+/// 尺寸不在这里改：调用方已经按上次的宽高 `set_size` 过了，这里只读回来用，
+/// 免得「跟随鼠标」顺手把用户调好的窗口大小也冲掉。
+fn center_on_cursor<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    size: Option<(f32, f32)>,
+) -> bool {
+    let Ok(cursor) = app.cursor_position() else {
+        return false;
+    };
+    // 参数是物理像素（和 `cursor_position` 的坐标系一致）
+    let Ok(Some(monitor)) = window.monitor_from_point(cursor.x, cursor.y) else {
+        return false;
+    };
+    let scale = monitor.scale_factor();
+    let screen = monitor.size().to_logical::<f32>(scale);
+    let origin = monitor.position().to_logical::<f32>(scale);
+    // 优先用配置里的宽高：`set_size` 刚调用过，此刻回读 `inner_size` 未必已经是新值
+    let (width, height) = match size {
+        Some((w, h)) => (w, h),
+        None => {
+            let Ok(inner) = window.inner_size() else {
+                return false;
+            };
+            let logical = inner.to_logical::<f32>(scale);
+            (logical.width, logical.height)
+        }
+    };
+    let x = origin.x + (screen.width - width) / 2.0;
+    let y = origin.y + (screen.height - height) / 2.0;
+    window
+        .set_position(LogicalPosition::new(x as f64, y as f64))
+        .is_ok()
+}
+
 /// 启动时把上次的窗口大小/位置/置顶读回来。
 pub fn restore_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Error>> {
     let Some(window) = app.get_webview_window("main") else {
@@ -362,21 +402,30 @@ pub fn restore_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std:
     // 标题以 core 的 APP_TITLE 为准（tauri.conf.json 里那份只是为了打包时有个名字）
     let _ = window.set_title(carre_core::constants::APP_TITLE);
     let cfg = ConfigManager::default().load();
-    if let Some((w, h, x, y)) = parse_geometry(&cfg.ui.geometry) {
-        // 只放大小、不强制放位置：显示器换了的时候硬放位置会把窗口丢到屏幕外。
+    let geometry = parse_geometry(&cfg.ui.geometry);
+    if let Some((w, h, _, _)) = geometry {
+        // 尺寸总是沿用上次的；位置看下面的开关。
         let _ = window.set_size(LogicalSize::new(w as f64, h as f64));
-        let on_screen = match window.current_monitor() {
-            Ok(Some(monitor)) => {
-                let scale = monitor.scale_factor();
-                let size = monitor.size().to_logical::<f32>(scale);
-                let at = monitor.position().to_logical::<f32>(scale);
-                // 窗口只要还与这块显示器有交集，就不算「丢到屏幕外」
-                x + w > at.x && y + h > at.y && x < at.x + size.width && y < at.y + size.height
+    }
+    // 跟随鼠标：人在哪块屏工作，窗口就开在哪块屏中间。
+    // 拿不到鼠标位置（远程桌面、锁屏切换的瞬间）时才退回「记住上次位置」。
+    let size = geometry.map(|(w, h, _, _)| (w, h));
+    let followed = cfg.ui.follow_cursor && center_on_cursor(app, &window, size);
+    if !followed {
+        if let Some((w, h, x, y)) = geometry {
+            let on_screen = match window.current_monitor() {
+                Ok(Some(monitor)) => {
+                    let scale = monitor.scale_factor();
+                    let size = monitor.size().to_logical::<f32>(scale);
+                    let at = monitor.position().to_logical::<f32>(scale);
+                    // 窗口只要还与这块显示器有交集，就不算「丢到屏幕外」
+                    x + w > at.x && y + h > at.y && x < at.x + size.width && y < at.y + size.height
+                }
+                _ => true,
+            };
+            if on_screen {
+                let _ = window.set_position(LogicalPosition::new(x as f64, y as f64));
             }
-            _ => true,
-        };
-        if on_screen {
-            let _ = window.set_position(LogicalPosition::new(x as f64, y as f64));
         }
     }
     let _ = window.set_always_on_top(cfg.ui.window_topmost);

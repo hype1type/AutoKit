@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 项目维度 UI</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --border:#d9dee5; --text:#1f2430; --muted:#6b7280;
+  --accent:#4a69bd; --accent-deep:#3b58a5; --accent-soft:#e8edf9;
+  --toolbar-bg:#fafbfc; --row-hover:#eef2f8; --danger:#d93b30;
+  --sidebar-bg:#fdfdfe; --sidebar-fg:#333a47; --sidebar-active-bg:#e8ebf0;
+  --sidebar-sep:#e3e7ec; --sidebar-hover:#f1f3f7; --sidebar-muted:#69707d;
+  --radius:6px; --titlebar-h:36px; --sidebar-w:190px; --status-h:26px;
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased;
+  display:flex; flex-direction:column; height:100vh; overflow:hidden;
+}
+
+/* ══ 标题栏 ══ */
+.titlebar{
+  height:var(--titlebar-h); flex:none; display:flex; align-items:center;
+  background:var(--sidebar-bg); border-bottom:1px solid var(--border);
+  padding-left:12px; user-select:none; gap:10px;
+}
+.brand{display:flex; align-items:center; gap:8px; flex:none}
+.logo{
+  width:20px; height:20px; border-radius:5px; background:var(--accent); color:#fff;
+  font-size:10px; font-weight:500; display:flex; align-items:center; justify-content:center;
+  letter-spacing:.3px;
+}
+.appname{font-size:12.5px; font-weight:500}
+.ver{font-size:10.5px; color:#aab1bd}
+.vsep{width:1px; height:16px; background:var(--border); flex:none}
+
+/* 项目胶囊 */
+.projwrap{position:relative; flex:none}
+.proj{
+  display:flex; align-items:center; gap:7px; height:23px; padding:0 9px 0 8px;
+  border:1px solid #cfd9ef; background:var(--accent-soft); border-radius:5px;
+  font:inherit; font-size:12px; color:var(--accent-deep); cursor:pointer; max-width:230px;
+}
+.proj:hover{border-color:var(--accent)}
+.proj .cdot{width:5px; height:5px; border-radius:50%; background:var(--accent); flex:none}
+.proj .pcode{font-weight:500; flex:none}
+.proj .pname{color:#7b8aa8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.proj .car{color:#95a3bf; font-size:9px; flex:none; margin-left:1px}
+.proj.none{background:#fff; border-style:dashed; border-color:#c8ccd4; color:var(--muted); max-width:none}
+.proj.none .cdot{background:#c8ccd4}
+
+.menu{
+  position:absolute; top:30px; left:0; width:326px; background:var(--panel);
+  border:1px solid var(--border); border-radius:7px; padding:4px;
+  box-shadow:0 8px 26px rgba(31,36,48,.15); z-index:60; display:none;
+}
+.menu.open{display:block}
+.mlabel{font-size:10.5px; color:#9aa1ae; padding:7px 9px 4px; letter-spacing:.3px}
+.mrow{
+  display:flex; align-items:center; gap:8px; padding:7px 9px; border-radius:4px;
+  cursor:pointer; font-size:12.5px;
+}
+.mrow:hover{background:var(--row-hover)}
+.mrow .mc{font-weight:500; min-width:30px; color:var(--text)}
+.mrow .mn{color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1}
+.mrow .mm{font-size:10.5px; color:#aab1bd; flex:none}
+.mrow .tick{color:var(--accent); font-size:10px; flex:none}
+.mrow.cur{background:#f6f8fc}
+.mrow.danger{color:var(--danger)}
+.mrow.ghost:hover{background:var(--row-hover)}
+.mdiv{height:1px; background:var(--border); margin:4px 2px}
+.mhint{font-size:10.5px; color:#aab1bd; padding:4px 9px 7px; line-height:1.6}
+
+.spacer{flex:1; display:flex; align-items:center; justify-content:flex-end; padding-right:12px; min-width:0}
+.tip{font-size:11px; color:#b3b9c4; white-space:nowrap; overflow:hidden}
+.controls{display:flex; flex:none; height:var(--titlebar-h)}
+.ctl{
+  width:42px; height:100%; border:none; background:transparent; cursor:pointer;
+  color:#5c6474; font-size:12px; font-family:var(--font); line-height:1;
+}
+.ctl:hover{background:#eef1f5}
+.ctl.close:hover{background:var(--danger); color:#fff}
+
+/* ══ 主体 ══ */
+.body{flex:1; display:flex; min-height:0}
+
+/* 侧栏 */
+.sidebar{
+  width:var(--sidebar-w); flex:none; background:var(--sidebar-bg);
+  border-right:1px solid var(--border); overflow-y:auto; padding:6px 0 10px;
+}
+.sb-group{margin-bottom:2px}
+.sb-head{
+  display:flex; align-items:center; height:26px; padding:0 10px 0 12px;
+  font-size:10.5px; color:var(--sidebar-muted); letter-spacing:.4px; cursor:default;
+}
+.sb-head .cm{margin-left:auto; font-size:8px; color:#c0c6d0}
+.sb-item{
+  display:flex; align-items:center; gap:8px; height:27px; padding:0 10px 0 12px;
+  cursor:pointer; font-size:12.5px; color:var(--sidebar-fg); position:relative;
+}
+.sb-item:hover{background:var(--sidebar-hover)}
+.sb-item.on{background:var(--sidebar-active-bg); color:#2b2f34}
+.sb-item.on::before{
+  content:''; position:absolute; left:0; top:5px; bottom:5px; width:2px;
+  background:var(--accent); border-radius:0 2px 2px 0;
+}
+.sb-item .ico{
+  width:18px; height:18px; flex:none; border-radius:4px; background:#eef1f5;
+  color:#6b7280; font-size:10px; display:flex; align-items:center; justify-content:center;
+}
+.sb-item.on .ico{background:var(--accent-soft); color:var(--accent-deep)}
+.sb-item .lb{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.sb-item .badge{
+  margin-left:auto; font-size:10px; color:#98a0ad; flex:none;
+}
+.sb-item.locked{color:#a8aeb9; cursor:not-allowed}
+.sb-item.locked:hover{background:transparent}
+.sb-item.locked .ico{background:#f2f4f7; color:#b7bdc7}
+.sb-item.locked .badge{font-size:9.5px; color:#b7bdc7}
+.sb-sep{height:1px; background:var(--sidebar-sep); margin:8px 12px}
+
+/* 主区 */
+main{flex:1; overflow:auto; min-width:0; padding:16px 18px 20px}
+.page-head{display:flex; align-items:center; gap:10px; margin-bottom:12px}
+.page-head h1{font-size:15px; font-weight:500}
+.page-head .ctx{font-size:11.5px; color:var(--muted); padding-left:9px; border-left:1px solid var(--border)}
+.page-head .grow{flex:1}
+.search{
+  width:190px; height:28px; padding:0 9px; border:1px solid var(--border); border-radius:var(--radius);
+  font:inherit; font-size:12px; color:var(--text); background:#fff; outline:none;
+}
+.search:focus{border-color:var(--accent); box-shadow:0 0 0 2px rgba(74,105,189,.1)}
+.search::placeholder{color:#b3b9c4}
+
+button.btn{
+  height:28px; padding:0 12px; border-radius:var(--radius); border:1px solid var(--border);
+  background:#fff; color:var(--text); font:inherit; font-size:12.5px; cursor:pointer;
+  display:inline-flex; align-items:center; gap:5px;
+}
+button.btn:hover{border-color:#b9c1cd}
+button.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+button.btn.primary:hover{background:var(--accent-deep); border-color:var(--accent-deep)}
+
+.card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden}
+table{width:100%; border-collapse:collapse; table-layout:fixed}
+th,td{padding:7px 12px; text-align:left; font-size:12.5px; border-bottom:1px solid #eef1f5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+th{background:#fcfcfd; color:var(--muted); font-weight:400; font-size:11px; height:29px; letter-spacing:.2px}
+tbody tr{cursor:default}
+tbody tr:hover{background:var(--row-hover)}
+tbody tr:last-child td{border-bottom:none}
+td.mono{font-family:Consolas,'Courier New',monospace; font-size:12px}
+td.dim{color:var(--muted)}
+td.num{text-align:right; font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+
+.pill{display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 6px; border-radius:9px; font-size:10.5px}
+.pill.warn{background:#fff8e6; border:1px solid #f2dca8; color:#a96a00}
+.pill.ok{background:#eef7f0; border:1px solid #d2e7d8; color:#3f7a4d}
+.pill.info{background:var(--accent-soft); border:1px solid #d3dcef; color:var(--accent-deep)}
+
+/* 引导卡 */
+.guide-wrap{height:100%; display:flex; align-items:center; justify-content:center; padding-bottom:30px}
+.guide-card{
+  width:540px; max-width:100%; padding:30px 32px 28px; background:var(--panel);
+  border:1px solid var(--border); border-radius:10px;
+}
+.guide-card .glyph{
+  width:40px; height:40px; border-radius:9px; background:var(--accent-soft);
+  color:var(--accent-deep); font-size:18px; display:flex; align-items:center; justify-content:center;
+  margin-bottom:16px;
+}
+.guide-card h2{font-size:15px; font-weight:500; margin-bottom:7px}
+.guide-card .lead{font-size:12.5px; color:var(--muted); line-height:1.75; margin-bottom:16px}
+.glist{border-top:1px solid #eef1f5; padding-top:14px; margin-bottom:20px}
+.grow2{display:flex; gap:10px; font-size:12px; line-height:1.65; margin-bottom:9px}
+.grow2 .gk{width:66px; flex:none; color:#8a90a0; font-size:11.5px; padding-top:1px}
+.grow2 .gv{color:var(--muted)}
+.grow2 .gv b{color:var(--text); font-weight:400}
+.acts{display:flex; gap:9px}
+
+/* 状态栏 */
+.statusbar{
+  height:var(--status-h); flex:none; display:flex; align-items:center; gap:0;
+  background:var(--toolbar-bg); border-top:1px solid var(--border); font-size:11px; color:var(--muted);
+  padding:0 12px;
+}
+.statusbar .seg{padding:0 10px; display:flex; align-items:center; gap:6px; white-space:nowrap}
+.statusbar .seg:first-child{padding-left:0}
+.statusbar .div{width:1px; height:12px; background:#e2e6ec}
+.statusbar .pth{font-family:Consolas,monospace; font-size:10.5px; color:#5f6779}
+.statusbar .grow{flex:1}
+.statusbar .dim2{color:#aab1bd}
+.statusbar .flash{animation:fl 900ms ease}
+@keyframes fl{0%{background:#ffeab8}100%{background:transparent}}
+
+/* 弹窗 */
+.mask{position:fixed; inset:0; background:rgba(31,36,48,.34); display:flex; align-items:center; justify-content:center; z-index:90}
+.dlg{width:430px; background:var(--panel); border-radius:8px; box-shadow:0 16px 44px rgba(31,36,48,.24); overflow:hidden}
+.dlg .dh{padding:17px 20px 0; font-size:14px; font-weight:500}
+.dlg .db{padding:9px 20px 18px; font-size:12.5px; color:var(--muted); line-height:1.8}
+.dlg .db b{color:var(--text); font-weight:500}
+.dlg .df{display:flex; gap:9px; justify-content:flex-end; padding:12px 20px; background:#fafbfc; border-top:1px solid var(--border)}
+.fld{margin-bottom:12px}
+.fld label{display:block; font-size:11px; color:var(--muted); margin-bottom:5px}
+.fld input{width:100%; height:29px; padding:0 9px; border:1px solid var(--border); border-radius:var(--radius); font:inherit; font-size:12.5px; outline:none}
+.fld input:focus{border-color:var(--accent); box-shadow:0 0 0 2px rgba(74,105,189,.1)}
+.fld .row2{display:flex; gap:10px}
+
+.toasts{position:fixed; bottom:38px; right:16px; display:flex; flex-direction:column-reverse; gap:8px; z-index:95; pointer-events:none}
+.toast{
+  min-width:230px; max-width:330px; padding:9px 12px; border-radius:var(--radius);
+  background:#2c3444; color:#fff; font-size:11.5px; line-height:1.6;
+  box-shadow:0 6px 20px rgba(31,36,48,.22); animation:tin 160ms ease; pointer-events:auto;
+}
+@keyframes tin{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<header class="titlebar">
+  <div class="brand">
+    <span class="logo">CR</span>
+    <span class="appname">CarRe 汽车标准件工具箱</span>
+    <span class="ver">v1.4.0</span>
+  </div>
+  <span class="vsep"></span>
+  <div class="projwrap">
+    <button class="proj none" id="projBtn"></button>
+    <div class="menu" id="projMenu"></div>
+  </div>
+  <div class="spacer"><span class="tip">Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键</span></div>
+  <div class="controls">
+    <button class="ctl">—</button>
+    <button class="ctl">□</button>
+    <button class="ctl close">×</button>
+  </div>
+</header>
+
+<div class="body">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main id="main"></main>
+</div>
+
+<footer class="statusbar" id="status"></footer>
+<div class="toasts" id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* ══════ 数据 ══════ */
+let seq = { p: 2, h: 6, f: 3 }
+
+const DB = {
+  projects: [],
+  order: []
+}
+
+function proj(id, code, name, when, data) {
+  return Object.assign({ id, code, name, when, harnesses: [], devices: [], fuses: [] }, data)
+}
+
+DB.projects = [
+  proj('p-0001', 'P01', '仪表线束（演示）', '3 分钟前', {
+    dir: 'harness/p-0001/',
+    harnesses: [
+      { id: 'h-0003', code: 'HX-0101', name: '仪表线束（演示）', pins: 4, wires: 28, dirty: false, when: '11-20 14:02' },
+      { id: 'h-0001', code: 'DX111',   name: '测试',             pins: 2, wires: 6,  dirty: true,  when: '今天 22:41' },
+      { id: 'h-0002', code: 'h324',    name: '324',              pins: 3, wires: 11, dirty: false, when: '12-02 09:15' },
+      { id: 'h-0004', code: 'J23123',  name: '',                 pins: 0, wires: 0,  dirty: false, when: '12-03 16:20' },
+      { id: 'h-0005', code: '34234',   name: '3242345',          pins: 0, wires: 0,  dirty: false, when: '12-04 10:08' },
+      { id: 'h-0006', code: '234235',  name: '235235',           pins: 2, wires: 4,  dirty: false, when: '12-05 11:32' }
+    ],
+    devices: [
+      { id: 'dv-0001', tag: 'A1',  name: '发动机 ECU',  cat: '控制器', loc: '前舱左侧' },
+      { id: 'dv-0002', tag: 'K3',  name: '升降器开关', cat: '开关',   loc: '左前门' }
+    ],
+    fuses: [
+      { id: 'f-0001', code: 'F01', rating: 15000, type: '片式', up: 'BAT', pins: 3, load: 12400 },
+      { id: 'f-0002', code: 'F02', rating: 14000, type: '片式', up: 'BAT', pins: 2, load: 9600 },
+      { id: 'f-0003', code: 'F03', rating: 10000, type: '片式', up: 'F01', pins: 1, load: 4200 }
+    ]
+  }),
+  proj('p-0002', 'P02', '工程样车', '昨天', {
+    dir: 'harness/p-0002/',
+    harnesses: [
+      { id: 'h-0201', code: 'HX-0201', name: '门线束',   pins: 3, wires: 14, dirty: false, when: '12-08 17:45' },
+      { id: 'h-0202', code: 'HX-0202', name: '顶棚线束', pins: 1, wires: 5,  dirty: false, when: '12-08 18:02' }
+    ],
+    devices: [
+      { id: 'dv-0101', tag: 'A1',  name: '发动机 ECU', cat: '控制器', loc: '前舱右侧' },
+      { id: 'dv-0102', tag: 'M12', name: '雨刮电机',   cat: '执行器', loc: '前舱' }
+    ],
+    fuses: [
+      { id: 'f-0101', code: 'F01', rating: 20000, type: '片式', up: 'BAT', pins: 2, load: 15800 },
+      { id: 'f-0102', code: 'F02', rating: 15000, type: '片式', up: 'BAT', pins: 1, load: 7400 },
+      { id: 'f-0103', code: 'F05', rating: 7500,  type: '片式', up: 'F01', pins: 1, load: 3100 }
+    ]
+  })
+]
+
+/* 侧栏：照 views/registry.ts 的真实分组与名字 */
+const GROUPS = [
+  { title: '汽车标准件', items: [
+    { id: 'parser',    t: '标准件解析', ic: '析' },
+    { id: 'quicklook', t: '编号查询',   ic: '查' },
+    { id: 'catalog',   t: '标准件目录', ic: '目' },
+    { id: 'coverage',  t: '资料进度',   ic: '料' },
+    { id: 'connector', t: '接插件解析', ic: '接' }
+  ]},
+  { title: '电气', items: [
+    { id: 'harness',   t: '线束清单',   ic: '束', need: true, count: 'h' },
+    { id: 'electric',  t: '电器库',     ic: '电' },
+    { id: 'index',     t: '反查',       ic: '图', need: true },
+    { id: 'schematic', t: '回路图',     ic: '路', need: true },
+    { id: 'power',     t: '电源接地',   ic: '电', need: true, count: 'f' }
+  ]},
+  { title: '数据工具', items: [
+    { id: 'template', t: '数据模板', ic: '模' },
+    { id: 'settings', t: '设置',     ic: '设' },
+    { id: 'recycle',  t: '回收站',   ic: '回' }
+  ]}
+]
+
+const S = { current: null, tool: 'harness' }
+
+/* ══════ 工具 ══════ */
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]))
+const cur = () => DB.projects.find(p => p.id === S.current) || null
+const amp = (ma) => (ma / 1000).toFixed(1).replace('.0', '') + ' A'
+
+function toast(html) {
+  const el = document.createElement('div')
+  el.className = 'toast'
+  el.innerHTML = html
+  document.getElementById('toasts').appendChild(el)
+  setTimeout(() => { el.style.transition = 'opacity 200ms'; el.style.opacity = 0; setTimeout(() => el.remove(), 210) }, 3000)
+}
+
+function flash() {
+  const el = document.querySelector('.statusbar .pth')
+  if (!el) return
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash')
+}
+
+/* ══════ 标题栏 ══════ */
+function renderTitle() {
+  const p = cur()
+  const btn = document.getElementById('projBtn')
+  if (p) {
+    btn.className = 'proj'
+    btn.innerHTML = '<span class="cdot"></span><span class="pcode">' + esc(p.code) + '</span>' +
+      '<span class="pname">' + esc(p.name) + '</span><span class="car">▾</span>'
+  } else {
+    btn.className = 'proj none'
+    btn.innerHTML = '<span class="cdot"></span><span>选择项目</span><span class="car">▾</span>'
+  }
+}
+
+function renderMenu() {
+  const menu = document.getElementById('projMenu')
+  let h = '<div class="mlabel">电气模块的项目 · 数据各自独立存放</div>'
+  if (!DB.projects.length) {
+    h += '<div class="mrow" style="color:#aab1bd;cursor:default">还没有项目</div>'
+  }
+  DB.projects.forEach(p => {
+    const on = p.id === S.current
+    h += '<div class="mrow' + (on ? ' cur' : '') + '" onclick="openProject(\'' + p.id + '\')">' +
+      '<span class="mc">' + esc(p.code) + '</span>' +
+      '<span class="mn">' + esc(p.name) + '</span>' +
+      (on ? '<span class="tick">✓</span>' : '<span class="mm">' + p.harnesses.length + ' 条 · ' + esc(p.when) + '</span>') +
+    '</div>'
+  })
+  h += '<div class="mdiv"></div>'
+  h += '<div class="mrow ghost" onclick="newProject()"><span class="mc">＋</span><span class="mn">新建项目…</span></div>'
+  h += '<div class="mrow ghost" onclick="closeMenu();toast(\'选一个源项目，整目录复制过去，内部 id 重新分配\')"><span class="mc">⇢</span><span class="mn">从已有项目派生…</span></div>'
+  h += '<div class="mdiv"></div>'
+  h += '<div class="mrow ghost" onclick="closeMenu();setTool(\'settings\')"><span class="mc">⚙</span><span class="mn">项目管理…</span></div>'
+  menu.innerHTML = h
+}
+
+/* ══════ 侧栏 ══════ */
+function renderSidebar() {
+  const p = cur()
+  let h = ''
+  GROUPS.forEach((g, i) => {
+    h += '<div class="sb-group"><div class="sb-head">' + g.title + '<span class="cm">▾</span></div>'
+    g.items.forEach(it => {
+      const locked = it.need && !p
+      const on = S.tool === it.id && !locked
+      let badge = ''
+      if (it.count && p) badge = '<span class="badge">' + (it.count === 'h' ? p.harnesses.length : p.fuses.length) + '</span>'
+      else if (locked) badge = '<span class="badge">需项目</span>'
+      h += '<div class="sb-item' + (on ? ' on' : '') + (locked ? ' locked' : '') +
+        '" onclick="setTool(\'' + it.id + '\')">' +
+        '<span class="ico">' + it.ic + '</span><span class="lb">' + it.t + '</span>' + badge +
+      '</div>'
+    })
+    h += '</div>'
+    if (i === 1) h += '<div class="sb-sep"></div>'
+  })
+  document.getElementById('sidebar').innerHTML = h
+}
+
+/* ══════ 主区 ══════ */
+function renderMain() {
+  const p = cur()
+  const m = document.getElementById('main')
+  const item = GROUPS.flatMap(g => g.items).find(x => x.id === S.tool)
+  /* 需要项目的页面在没项目时只能给引导；不需要项目的（电器库、标准件…）照常显示 */
+  if (!p && (!item || item.need)) {
+    m.innerHTML = welcome()
+    return
+  }
+
+  if (S.tool === 'harness') {
+    const rows = p.harnesses.map(hh =>
+      '<tr>' +
+        '<td class="mono" style="width:118px">' + esc(hh.code) + '</td>' +
+        '<td>' + (esc(hh.name) || '<span style="color:#c0c6d0">（未命名）</span>') + '</td>' +
+        '<td class="num" style="width:76px">' + hh.pins + '</td>' +
+        '<td class="num" style="width:76px;color:#6b7280">' + hh.wires + '</td>' +
+        '<td style="width:92px">' + (hh.dirty ? '<span class="pill warn">● 未保存</span>' : '<span class="pill ok">已保存</span>') + '</td>' +
+        '<td class="dim" style="width:104px">' + esc(hh.when) + '</td>' +
+      '</tr>'
+    ).join('')
+    m.innerHTML =
+      '<div class="page-head"><h1>线束清单</h1>' +
+        '<span class="ctx">' + esc(p.code) + ' · ' + esc(p.name) + '</span>' +
+        '<span class="grow"></span>' +
+        '<input class="search" placeholder="线束号 / 名称">' +
+        '<button class="btn primary">＋ 新建线束</button>' +
+      '</div>' +
+      '<div class="card"><table><thead><tr>' +
+        '<th style="width:118px">线束号</th><th>名称</th><th class="num" style="width:82px">接插件</th>' +
+        '<th class="num" style="width:82px">导线</th><th style="width:92px">状态</th><th style="width:112px">最近修改</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+    return
+  }
+
+  if (S.tool === 'power') {
+    const rows = p.fuses.map(f => {
+      const over = f.load > f.rating
+      return '<tr>' +
+        '<td class="mono" style="width:100px">' + esc(f.code) + '</td>' +
+        '<td style="width:100px">' + amp(f.rating) + '</td>' +
+        '<td class="dim" style="width:96px">' + esc(f.type) + '</td>' +
+        '<td class="mono dim" style="width:96px">' + esc(f.up) + '</td>' +
+        '<td class="num" style="width:78px">' + f.pins + '</td>' +
+        '<td class="num" style="width:96px">' + amp(f.load) + '</td>' +
+        '<td style="width:120px">' + (over ? '<span class="pill warn">● 过载</span>' : '<span class="pill ok">正常</span>') + '</td>' +
+      '</tr>'
+    }).join('')
+    m.innerHTML =
+      '<div class="page-head"><h1>电源接地</h1>' +
+        '<span class="ctx">' + esc(p.code) + ' · 保险丝 ' + p.fuses.length + ' · 接地点 2</span>' +
+        '<span class="grow"></span><input class="search" placeholder="保险丝 / 接地点">' +
+      '</div>' +
+      '<div class="card"><table><thead><tr>' +
+        '<th style="width:100px">编号</th><th class="num" style="width:100px">额定</th>' +
+        '<th style="width:96px">型式</th><th style="width:96px">上游</th>' +
+        '<th class="num" style="width:88px">下游孔</th><th class="num" style="width:100px">负载</th>' +
+        '<th style="width:110px">状态</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+    return
+  }
+
+  if (S.tool === 'electric') {
+    const parts = [
+      { model: 'DJ7021-6.3-21', series: 'DJ70', pins: 6,  used: 4 },
+      { model: 'DJ7041-2.3-21', series: 'DJ70', pins: 4,  used: 2 },
+      { model: 'DJ7081-1.5-11', series: 'DJ70', pins: 8,  used: 1 },
+      { model: 'AMP-1749214-1', series: 'AMP',  pins: 12, used: 0 }
+    ]
+    const rows = parts.map(q =>
+      '<tr><td class="mono" style="width:170px">' + esc(q.model) + '</td>' +
+      '<td class="dim" style="width:96px">' + esc(q.series) + '</td>' +
+      '<td class="num" style="width:80px">' + q.pins + '</td>' +
+      '<td class="num" style="width:110px;color:#6b7280">' + q.used + ' 处</td></tr>'
+    ).join('')
+    m.innerHTML =
+      '<div class="page-head"><h1>电器库</h1>' +
+        '<span class="ctx">' + (cur() ? esc(cur().code) + ' · 全局库' : '全局库 · 不随项目切换') + '</span>' +
+        '<span class="grow"></span><input class="search" placeholder="型号 / 系列">' +
+        '<button class="btn primary">＋ 录入</button></div>' +
+      '<div class="card"><table><thead><tr><th style="width:180px">型号</th><th style="width:100px">系列</th>' +
+      '<th class="num" style="width:90px">孔数</th><th class="num" style="width:120px">用在哪</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>'
+    return
+  }
+
+  m.innerHTML = pageStub(S.tool)
+}
+
+function welcome() {
+  return '<div class="guide-wrap"><div class="guide-card">' +
+    '<div class="glyph">＋</div>' +
+    '<h2>先选一个项目</h2>' +
+    '<div class="lead">线束、器件、电源分配都归某个项目，各自放在一个目录里。<br>没有选中项目时，这些页面是关着的。</div>' +
+    '<div class="glist">' +
+      '<div class="grow2"><span class="gk">不受影响</span><span class="gv"><b>电器库</b>、<b>标准件目录</b>、<b>编号查询</b> —— 采购件是跨项目共用的，随时能进</span></div>' +
+      '<div class="grow2"><span class="gk">最近打开</span><span class="gv">P01 仪表线束（演示）· 3 分钟前 · 6 条线束</span></div>' +
+    '</div>' +
+    '<div class="acts"><button class="btn primary" onclick="openProject(\'p-0001\')">打开 P01</button>' +
+    '<button class="btn" onclick="newProject()">新建项目</button>' +
+    '<button class="btn" onclick="setTool(\'electric\')">先看电器库</button></div>' +
+  '</div></div>'
+}
+
+function pageStub(id) {
+  const names = { index: '反查', schematic: '回路图', template: '数据模板', settings: '设置', recycle: '回收站',
+    parser: '标准件解析', quicklook: '编号查询', catalog: '标准件目录', coverage: '资料进度', connector: '接插件解析' }
+  return '<div class="page-head"><h1>' + (names[id] || id) + '</h1></div>' +
+    '<div class="card"><div style="padding:56px 20px;text-align:center;color:#aab1bd;font-size:12px">这一页的界面不在本次演示范围内</div></div>'
+}
+
+/* ══════ 状态栏 ══════ */
+function renderStatus() {
+  const p = cur()
+  const bar = document.getElementById('status')
+  if (!p) {
+    bar.innerHTML = '<div class="seg">未选择项目</div><div class="div"></div>' +
+      '<div class="seg dim2">电气模块的写入都需要先选项目</div><div class="grow"></div>' +
+      '<div class="seg dim2">工具栏 v1.4.0</div>'
+    return
+  }
+  bar.innerHTML =
+    '<div class="seg"><span style="color:#8a90a0">项目</span><b style="font-weight:500">' + esc(p.code) + '</b>' +
+    '<span class="pth">' + esc(p.dir) + '</span></div>' +
+    '<div class="div"></div>' +
+    '<div class="seg dim2">' + p.harnesses.length + ' 条线束 · ' + p.devices.length + ' 个器件 · ' + p.fuses.length + ' 条保险丝</div>' +
+    '<div class="grow"></div>' +
+    '<div class="seg dim2">与其他项目物理隔离</div>'
+}
+
+function render() { renderTitle(); renderMenu(); renderSidebar(); renderMain(); renderStatus() }
+
+/* ══════ 动作 ══════ */
+function setTool(id) {
+  const item = GROUPS.flatMap(g => g.items).find(x => x.id === id)
+  if (item && item.need && !cur()) {
+    toast('「' + item.t + '」需要先选项目 · 点左上角的项目框')
+    return
+  }
+  S.tool = id
+  render()
+}
+
+function openProject(id) {
+  closeMenu()
+  if (id === S.current) return
+  const p = cur()
+  if (p && p.harnesses.some(h => h.dirty)) { dirtyDialog(id); return }
+  applyOpen(id)
+}
+
+function applyOpen(id) {
+  S.current = id
+  const p = cur()
+  render(); flash()
+  toast('已切换到 <b>' + esc(p.code) + '</b> · ' + esc(p.name) + '<br><span style="opacity:.7">数据目录 ' + esc(p.dir) + '</span>')
+}
+
+function newProject() {
+  closeMenu()
+  openDialog({
+    title: '新建项目',
+    body: '<div class="fld"><div class="row2">' +
+        '<div style="flex:0 0 108px"><label>项目代号</label><input id="f-code" value="P0' + (seq.p + 1) + '"></div>' +
+        '<div style="flex:1"><label>项目名称</label><input id="f-name" placeholder="例如：XX 车型 仪表线束"></div>' +
+      '</div></div>' +
+      '<div style="font-size:11.5px;color:#8a90a0;line-height:1.7">新项目是空的，数据不继承别的项目。以后要用老项目的结构，走「派生」。</div>',
+    ok: '建立',
+    onOk() {
+      const code = document.getElementById('f-code').value.trim()
+      const name = document.getElementById('f-name').value.trim()
+      if (!code) { toast('项目代号不能空'); return false }
+      if (DB.projects.some(p => p.code.toLowerCase() === code.toLowerCase())) { toast('代号已存在'); return false }
+      seq.p += 1
+      const id = 'p-' + String(seq.p).padStart(4, '0')
+      DB.projects.push(proj(id, code, name || '未命名项目', '刚刚', { dir: 'harness/' + id + '/' }))
+      S.current = id; S.tool = 'harness'
+      render()
+      toast('已建立 <b>' + esc(code) + '</b> · 空项目，目录 ' + esc('harness/' + id + '/'))
+    }
+  })
+}
+
+function dirtyDialog(target) {
+  const p = cur()
+  const bad = p.harnesses.filter(h => h.dirty)
+  openDialog({
+    title: '有 ' + bad.length + ' 条线束还没保存',
+    body: '<b>' + esc(bad.map(h => h.code).join('、')) + '</b> 改过但没落盘。<br>切走以前得先决定它们怎么办。',
+    ok: '保存并切换',
+    extra: { label: '放弃改动', fn: () => { bad.forEach(h => h.dirty = false); applyOpen(target) } },
+    onOk() { bad.forEach(h => h.dirty = false); applyOpen(target) }
+  })
+}
+
+/* ══════ 弹窗 ══════ */
+function openDialog(o) {
+  const root = document.getElementById('modalRoot')
+  root.innerHTML = '<div class="mask" onclick="if(event.target===this)closeDialog()"><div class="dlg">' +
+    '<div class="dh">' + o.title + '</div><div class="db">' + o.body + '</div><div class="df">' +
+    (o.extra ? '<button class="btn" id="dlg-x">' + o.extra.label + '</button>' : '') +
+    '<button class="btn" onclick="closeDialog()">取消</button>' +
+    '<button class="btn primary" id="dlg-ok">' + o.ok + '</button>' +
+    '</div></div></div>'
+  document.getElementById('dlg-ok').onclick = () => { if (o.onOk && o.onOk() === false) return; closeDialog() }
+  if (o.extra) document.getElementById('dlg-x').onclick = () => { closeDialog(); o.extra.fn() }
+  const f = root.querySelector('input')
+  if (f) { f.focus(); f.select() }
+}
+function closeDialog() { document.getElementById('modalRoot').innerHTML = '' }
+
+function toggleMenu(e) { e.stopPropagation(); document.getElementById('projMenu').classList.toggle('open') }
+function closeMenu() { document.getElementById('projMenu').classList.remove('open') }
+document.getElementById('projBtn').addEventListener('click', toggleMenu)
+document.addEventListener('click', closeMenu)
+
+if (location.search.indexOf('open') >= 0) S.current = 'p-0001'
+render()
+</script>
+</body>
+</html>

@@ -265,3 +265,28 @@ fn device_groups_keep_connectors_pointing_at_a_deleted_device() {
     assert!(groups.is_empty());
     assert!(orphans.iter().any(|item| item.id == "c-1"), "挂在已删器件上要露出来");
 }
+
+#[test]
+fn device_problems_only_speak_up_when_the_reference_is_broken() {
+    let mut book = across_harnesses();
+    // 空的（对接件 / 悬空端）和挂对的都不该出声
+    book.entries.get_mut("h-1/c-1").unwrap().device_id = "d-1".to_string();
+    let devices = vec![Device {
+        id: "d-1".to_string(),
+        tag: "A1".to_string(),
+        ..Device::default()
+    }];
+    assert!(device_problems(&book, &devices).is_empty(), "没挂 / 挂对了都不算问题");
+}
+
+#[test]
+fn device_problems_say_which_connector_points_at_a_missing_device() {
+    let mut book = across_harnesses();
+    book.entries.get_mut("h-1/c-1").unwrap().device_id = "d-404".to_string();
+    let problems = device_problems(&book, &[]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    // 三个信息缺一不可：哪条线束、哪个插头、指向了谁 —— 少一个都要人去翻文件
+    assert!(problems[0].contains("h-1"), "{problems:?}");
+    assert!(problems[0].contains("HX-h1.C01"), "{problems:?}");
+    assert!(problems[0].contains("d-404"), "{problems:?}");
+}

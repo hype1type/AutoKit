@@ -135,9 +135,11 @@ async function create(): Promise<void> {
 </template>
 
 <style scoped>
+/* 宽度跟重设计对齐（236）：列表里一行只放「编号 + 接插件数」，再宽也就是留着空白 */
 .nav {
-  width: 260px;
+  width: 236px;
   flex: none;
+  background: var(--sheet-bg);
 }
 
 .icon-btn {
@@ -178,8 +180,9 @@ async function create(): Promise<void> {
  */
 .item {
   position: relative;
-  padding: 6px 4px 7px 9px;
-  border-radius: var(--radius);
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -193,18 +196,7 @@ async function create(): Promise<void> {
 
 .item.active {
   background: var(--accent-soft);
-}
-
-/* 选中不是只换底色：左侧一根 3px 短竖条，扫一眼列表就知道在哪条 */
-.item.active::before {
-  content: '';
-  position: absolute;
-  left: 1px;
-  top: 6px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
+  border-color: var(--selection);
 }
 
 .top {
@@ -226,24 +218,21 @@ async function create(): Promise<void> {
 }
 
 /*
- * 胶囊贴到行右边缘：`4px` 的行内右距 + 列表 `6px` = 10px，和标题栏的
- * 折叠按钮对齐，不同行、不同宽度下都落在同一条竖线上。
+ * 胶囊是中性灰，不是主题色：它是「几个」，和编号不是一个量级的身份信息。
+ * 贴到行右边缘（行内 8px + 列表 4px = 12px），各行落在同一条竖线上。
  */
 .pill {
   flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 10px;
-  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--row-hover);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * 一个接插件都没有的线束，标签压成描边而不是实底 —— 空线束在列表里
- * 应该弱下去，而不是和做好的线束一样显眼。
- */
+/* 一个接插件都没有的线束，标签压成描边 —— 空线束在列表里应该弱下去 */
 .item.no-conn .pill {
   background: transparent;
   color: var(--hint-text);

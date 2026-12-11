@@ -26,6 +26,14 @@ export interface ToolDef {
   props?: Record<string, unknown>
   /** 放侧栏最下面（设置 / 回收站这类全局入口），不混在工具分组里。 */
   bottom?: boolean
+  /**
+   * 这一页要有项目才能进（线束 / 反查 / 回路图 / 电源接地）。
+   *
+   * 电气数据挂在项目下、项目之间物理隔离，所以「没有项目」不是空表格，
+   * 而是「还没打开任何一套数据」—— 这时侧栏灰掉、主区显示引导。
+   * 电器库 / 接插件解析不标：它们查的是采购件（护套、端子），跨项目共用。
+   */
+  needsProject?: boolean
 }
 
 /** 内置组的成员（顺序固定，不参与拖动 —— 它们是程序本体）。 */
@@ -87,6 +95,8 @@ const builtinTools: ToolDef[] = [
     // 所以只有一个主入口，其余做成详情里的分区（多开平级页会让人来回跳，
     // 跳过去还得重建「在看哪条线束」的上下文）。
     id: 'harness',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
     title: '线束清单',
     icon: '束',
     group: GROUP_ELEC,
@@ -105,6 +115,8 @@ const builtinTools: ToolDef[] = [
     // 反查：图号 → 谁画的、编号 → 哪张图第几页。**唯一一页要一次看全部线束** ——
     // 放线束详情里做不成，它的每个分区都只围着一束。
     id: 'index',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
     title: '反查',
     icon: '图',
     group: GROUP_ELEC,
@@ -115,6 +127,8 @@ const builtinTools: ToolDef[] = [
     // 回路图（线维图）：导线表的视图，**只读**。放线束详情里会挤 —— 详情每个
     // 分区只围着一束的一小块，而画一张图要占满整屏（`docs/harness-model.md` §22）。
     id: 'schematic',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
     title: '回路图',
     icon: '路',
     group: GROUP_ELEC,
@@ -125,6 +139,8 @@ const builtinTools: ToolDef[] = [
     // 电源分配 / 接地：**唯一一页要一次看全部线束的另一半**（保险丝是整车的，
     // 搭铁螺柱被几条线束共用）。放线束详情里做不成 —— 详情每个分区只围着一束。
     id: 'power',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
     title: '电源接地',
     icon: '电',
     group: GROUP_ELEC,

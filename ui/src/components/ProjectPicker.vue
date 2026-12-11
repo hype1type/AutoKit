@@ -1,0 +1,467 @@
+<script setup lang="ts">
+/**
+ * 标题栏里的项目切换器 —— **电气模块的总开关**。
+ *
+ * 电气数据（线束 / 器件 / 电源分配）都挂在项目下、项目之间物理隔离，
+ * 所以「现在打开的是哪一套数据」必须一直在眼前。放标题栏而不是侧栏：
+ * 侧栏是导航（去哪一页），这里是上下文（在看谁的库），两者混在一起会互相挤。
+ *
+ * 这一个下拉同时管完项目的四件事（列 / 建 / 改名 / 删），不另开管理页：
+ * 项目通常就两三个，为它做一整页会把「线束清单」的位置让出去。
+ *
+ * 三个细节是刻意的：
+ *
+ * 1. **无项目时按钮写「选择项目」，点开只有「新建项目」**。没有项目就进不到
+ *    任何一张电气表，这一点要在入口就说清，而不是让人点进去看空表格。
+ * 2. **派生是一个勾选项，不是另一个按钮**：它是「建项目」的一种方式
+ *    （复制一份给别人改），做成并列按钮会让人以为派生出来的项目会跟源项目同步。
+ * 3. **切项目要过离开守卫**（`app.pickProject` 里问）：草稿没存时切过去，
+ *    等于把 A 项目的改动丢掉再换成 B 的数据。
+ */
+import { computed, nextTick, ref } from 'vue'
+
+import { useAppStore } from '../stores/app'
+import { confirmAction, toastError, toastOk } from '../ui/feedback'
+
+const app = useAppStore()
+
+/** 下拉展开没。 */
+const open = ref(false)
+/** 面板左上角（`fixed`，按按钮的位置算）。 */
+const at = ref({ left: 0, top: 0 })
+/** `list` 看清单，`new` / `edit` 是内嵌表单。 */
+const mode = ref<'list' | 'new' | 'edit'>('list')
+const busy = ref(false)
+const editing = ref('')
+
+const form = ref({ code: '', name: '', note: '', fromCurrent: false })
+
+const label = computed(() =>
+  app.project ? `${app.project.code} · ${app.project.name}` : '选择项目'
+)
+
+function toggle() {
+  if (open.value) {
+    open.value = false
+    return
+  }
+  const el = document.getElementById('pp-button')
+  const rect = el?.getBoundingClientRect()
+  if (rect) {
+    // 贴右边缘时往左收，别被窗口裁掉
+    const left = Math.min(rect.left, window.innerWidth - 300)
+    at.value = { left: Math.max(8, left), top: rect.bottom + 4 }
+  }
+  mode.value = 'list'
+  open.value = true
+}
+
+function close() {
+  open.value = false
+  mode.value = 'list'
+}
+
+async function pick(id: string) {
+  const done = await app.pickProject(id)
+  if (done) close()
+}
+
+function startNew() {
+  editing.value = ''
+  form.value = { code: '', name: '', note: '', fromCurrent: false }
+  mode.value = 'new'
+  void nextTick(() => document.getElementById('pp-code')?.focus())
+}
+
+function startEdit(id: string) {
+  const row = app.projects.find((item) => item.id === id)
+  if (!row) return
+  editing.value = id
+  form.value = { code: row.code, name: row.name, note: row.note, fromCurrent: false }
+  mode.value = 'edit'
+}
+
+async function submit() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    if (mode.value === 'edit') {
+      const row = app.projects.find((item) => item.id === editing.value)
+      if (row) {
+        // 只改这三个字段：统计字段是后端现算的，传回去也没人看
+        await app.saveProject({
+          ...row,
+          code: form.value.code,
+          name: form.value.name,
+          note: form.value.note
+        })
+        toastOk('项目信息已保存')
+      }
+    } else {
+      const from = form.value.fromCurrent ? app.projectId : ''
+      const created = await app.createProject(form.value.code, form.value.name, form.value.note, from)
+      if (created) toastOk(from ? `已从当前项目派生 ${created.code}` : `已建立 ${created.code}`)
+    }
+    close()
+  } catch (err) {
+    toastError(err, mode.value === 'edit' ? '保存项目失败' : '新建项目失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function remove(id: string) {
+  const row = app.projects.find((item) => item.id === id)
+  if (!row) return
+  const ok = await confirmAction(
+    `删除项目「${row.code} · ${row.name}」？\n整个项目目录（${row.harnesses} 条线束、${row.devices} 个器件、电源分配）会挪进 harness/.trash/，不真删。`,
+    { title: '删除项目', danger: true, confirmText: '删除项目' }
+  )
+  if (!ok) return
+  busy.value = true
+  try {
+    await app.deleteProject(id)
+    toastOk(`已删除 ${row.code}`)
+    close()
+  } catch (err) {
+    toastError(err, '删除项目失败')
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="pp">
+    <button
+      id="pp-button"
+      class="pp-btn"
+      :class="{ empty: !app.project }"
+      :title="app.project ? '切换项目（电气数据按项目隔离）' : '还没有项目：点这里建一个'"
+      @click.stop="toggle"
+    >
+      <span class="pico">项</span>
+      <span class="ptext">{{ label }}</span>
+      <span class="caret">▾</span>
+    </button>
+
+    <teleport to="body">
+      <div v-if="open" class="pp-mask" @click="close" @contextmenu.prevent="close" />
+      <div v-if="open" class="pp-panel" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
+        <template v-if="mode === 'list'">
+          <div class="pp-head">电气数据按项目隔离：换项目就是换一整套数据</div>
+
+          <ul v-if="app.projects.length" class="pp-list">
+            <li
+              v-for="row in app.projects"
+              :key="row.id"
+              :class="{ on: row.id === app.projectId }"
+              @click="pick(row.id)"
+            >
+              <span class="code">{{ row.code }}</span>
+              <span class="name">{{ row.name || '（没有名称）' }}</span>
+              <span class="meta">{{ row.harnesses }} 束 · {{ row.devices }} 器件</span>
+              <span class="acts" @click.stop>
+                <button class="mini" title="改代号 / 名称" @click="startEdit(row.id)">改名</button>
+                <button class="mini danger" title="删除（进回收站）" @click="remove(row.id)">删除</button>
+              </span>
+            </li>
+          </ul>
+          <div v-else class="pp-empty">
+            还没有项目。电气数据都挂在项目下 —— 先建一个，才会出现线束清单、器件与电源分配。
+          </div>
+
+          <div class="pp-foot">
+            <button class="wide" :disabled="busy" @click="startNew">＋ 新建项目</button>
+          </div>
+          <div v-if="app.projectProblems.length" class="pp-warn">
+            {{ app.projectProblems[0] }}
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="pp-head">
+            {{ mode === 'edit' ? '改项目信息（内部 id 不变）' : '新建项目' }}
+          </div>
+          <div class="pp-form">
+            <label>
+              <span>代号</span>
+              <el-input id="pp-code" v-model="form.code" size="small" placeholder="P01" />
+            </label>
+            <label>
+              <span>名称</span>
+              <el-input
+                v-model="form.name"
+                size="small"
+                placeholder="XX 车型 · 门线束"
+                @keyup.enter="submit"
+              />
+            </label>
+            <label>
+              <span>备注</span>
+              <el-input v-model="form.note" size="small" placeholder="可不填" @keyup.enter="submit" />
+            </label>
+            <label v-if="mode === 'new'" class="check">
+              <el-checkbox v-model="form.fromCurrent" :disabled="!app.project" size="small">
+                从当前项目派生（复制一份，之后各改各的）
+              </el-checkbox>
+            </label>
+          </div>
+          <div class="pp-foot row">
+            <button class="ghost" @click="mode = 'list'">取消</button>
+            <button class="primary" :disabled="busy" @click="submit">
+              {{ mode === 'edit' ? '保存' : form.fromCurrent ? '派生' : '建立' }}
+            </button>
+          </div>
+        </template>
+      </div>
+    </teleport>
+  </div>
+</template>
+
+<style scoped>
+.pp {
+  position: relative;
+  flex: none;
+}
+
+.pp-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  max-width: 260px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pp-btn:hover {
+  border-color: var(--accent);
+}
+
+.pp-btn.empty {
+  color: var(--hint-text);
+  border-style: dashed;
+}
+
+.pico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 9px;
+  flex: none;
+}
+
+.ptext {
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.caret {
+  font-size: 9px;
+  color: var(--hint-text);
+}
+
+.pp-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 3800;
+}
+
+.pp-panel {
+  position: fixed;
+  z-index: 3801;
+  width: 292px;
+  padding: 8px;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--el-box-shadow);
+  font-size: 12px;
+}
+
+.pp-head {
+  padding: 2px 6px 6px;
+  color: var(--hint-text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.pp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.pp-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.pp-list li:hover {
+  background: var(--accent-soft);
+}
+
+.pp-list li.on {
+  background: var(--sidebar-active-bg);
+}
+
+.pp-list .code {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-list .name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pp-list .meta {
+  color: var(--hint-text);
+  font-size: 10.5px;
+}
+
+/* 改名 / 删除只在悬停那一行出现：常驻会把每行挤成两行 */
+.pp-list .acts {
+  grid-column: 1 / -1;
+  display: none;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.pp-list li:hover .acts {
+  display: flex;
+}
+
+/* 悬停时用「改名 / 删除」换掉统计：两行并排会把列表撑得忽高忽低 */
+.pp-list li:hover .meta {
+  display: none;
+}
+
+.mini {
+  padding: 0 6px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mini.danger {
+  color: var(--danger);
+}
+
+.pp-empty {
+  padding: 10px 6px;
+  color: var(--hint-text);
+  line-height: 1.6;
+}
+
+.pp-foot {
+  padding-top: 8px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.pp-foot.row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.wide {
+  width: 100%;
+  height: 26px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wide:hover {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.primary {
+  height: 26px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ghost {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.pp-form label {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  gap: 6px;
+  color: var(--hint-text);
+  font-size: 11px;
+}
+
+.pp-form label.check {
+  display: block;
+  padding-left: 2px;
+}
+
+.pp-warn {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  background: var(--card-bg-duplicate);
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.5;
+}
+</style>

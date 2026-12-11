@@ -13,6 +13,8 @@ export interface UiState {
   parserInputWidth: number
   clipboardWatch: boolean
   themeDark: boolean
+  /** 启动时把窗口摆到鼠标所在那块显示器的正中间。 */
+  followCursor: boolean
 }
 
 export interface UiPatch {
@@ -25,6 +27,7 @@ export interface UiPatch {
   parserInputWidth?: number
   clipboardWatch?: boolean
   themeDark?: boolean
+  followCursor?: boolean
 }
 
 export interface Limits {

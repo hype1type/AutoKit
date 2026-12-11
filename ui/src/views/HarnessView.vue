@@ -42,16 +42,19 @@ import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupDialog from '../components/harness/GroupDialog.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
+import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
+import { useHarnessPickers } from '../composables/useHarnessPickers'
 import { usePowerOptions } from '../composables/usePowerOptions'
 import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
+import { metersText } from '../ui/harnessWire'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
@@ -86,6 +89,11 @@ const tab = ref('pins')
 const wires = useWireTable()
 /** 孔位表的两个下拉（保险丝 / 接地点）：全局的，在电源分配页维护。 */
 const power = usePowerOptions()
+/**
+ * 接插件弹窗的两个下拉（器件 / 配对件）：都要跨线束看，且不能在开弹窗时现读 ——
+ * `harness_catalog` 会把全部线束的孔位与导线读一遍，所以它跟着 `reloadKey` 重读。
+ */
+const pickers = useHarnessPickers(() => reloadKey.value)
 
 /**
  * 线组清单（导线表那一列的下拉选项）。
@@ -103,6 +111,18 @@ const housings = ref<PartRow[]>([])
 /** 接插件属性弹窗开在哪一条（-1 = 没开）。 */
 const editIndex = ref(-1)
 const showConnector = ref(false)
+
+/**
+ * 三个分区自己算出来的「有多少、有几处事」。
+ *
+ * 标签角标与页头指标要的数字，有的父手里就有（接插件数、导线数、物料数），
+ * 有的只在子组件里（走向节点、配对、待办项）—— 那三个在加载后各发一次摘要，
+ * 父只负责显示，不复制它们的判定规则。
+ */
+const treeSummary = ref({ nodes: 0, segments: 0, problems: 0 })
+const mateSummary = ref({ total: 0, open: 0 })
+const todoCount = ref<number | null>(null)
+
 const editTarget = computed<ConnectorRow | null>(() =>
   editIndex.value >= 0 ? draft.value?.connectors[editIndex.value] ?? null : null
 )
@@ -137,6 +157,86 @@ const docDirty = computed(
 const connector = computed<ConnectorRow | undefined>(
   () => draft.value?.connectors[activeIndex.value]
 )
+
+/**
+ * 当前接插件的「身份」：孔位页顶部那条上下文用。
+ *
+ * 新加的接插件编号是空的（后端保存时才分配），这里按显示口径补一句话，
+ * 不要留空白让人以为界面坏了。
+ */
+const connectorCtx = computed(() =>
+  connector.value
+    ? {
+        code: connector.value.code || '新接插件',
+        model: connector.value.model || '未选型号',
+        cavities: connector.value.cavities,
+        role: connector.value.role,
+        sheets: connector.value.sheets,
+        remark: connector.value.remark
+      }
+    : null
+)
+
+/** 孔总数：`draft.pins` 里每张表的行数之和（后端存的就是这么多孔）。 */
+const pinCount = computed(() =>
+  (draft.value?.pins ?? []).reduce((sum, set) => {
+    const config = Object.keys(set.configs)[0] ?? '标准'
+    return sum + (set.configs[config]?.length ?? 0)
+  }, 0)
+)
+
+/** 页头带的四个指标。米数来自物料清单（现算的），没有就不显示。 */
+const headStats = computed(() => ({
+  connectors: draft.value?.connectors.length ?? 0,
+  pins: pinCount.value,
+  wires: wires.stats.value?.total ?? wires.rows.value.length,
+  meters: metersText(bom.value?.wireLengthMm ?? 0)
+}))
+
+/**
+ * 标签条的计数与角标色。
+ *
+ * 角标回答的是「哪个分区里还有事」：`bad` 挡事（导线端点失效 / 线号重复 / 缺线径），
+ * `warn` 缺东西但存得下（缺长度、配对只填一头、物料没算全、待办）。
+ * **计数的来源各不相同，一律取各分区自己的口径**，不在这里重算。
+ */
+const tabs = computed(() => {
+  const wire = wires.stats.value
+  const wireBad = !!wire && wire.dangling + wire.duplicateNo + wire.noWire > 0
+  return [
+    { id: 'pins', label: '接插件 / 孔位', count: draft.value?.connectors.length ?? null, tone: '' },
+    {
+      id: 'wires',
+      label: '导线',
+      count: wire?.total ?? wires.rows.value.length,
+      tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : ''
+    },
+    {
+      id: 'tree',
+      label: '走向',
+      count: treeSummary.value.nodes,
+      tone: treeSummary.value.problems ? 'warn' : ''
+    },
+    {
+      id: 'link',
+      label: '连接',
+      count: mateSummary.value.total,
+      tone: mateSummary.value.open ? 'warn' : ''
+    },
+    {
+      id: 'bom',
+      label: '物料',
+      count: bom.value?.materials.length ?? null,
+      tone: bom.value?.gaps.length ? 'warn' : ''
+    },
+    {
+      id: 'progress',
+      label: '完成度',
+      count: todoCount.value,
+      tone: todoCount.value ? 'bad' : ''
+    }
+  ]
+})
 
 async function loadList(): Promise<void> {
   try {
@@ -559,113 +659,124 @@ watch(
             :doc="draft"
             :dirty="docDirty"
             :busy="busy"
+            :stats="headStats"
             @save="saveDoc"
             @remove="remove"
           />
 
-          <el-tabs v-model="tab" class="tabs">
-            <el-tab-pane label="接插件 / 孔位" name="pins">
-              <div class="pins-layout">
-                <ConnectorNav
-                  :connectors="draft.connectors"
-                  :active="activeIndex"
-                  :housings="housings"
-                  @pick="pickConnector"
-                  @add="addConnector"
-                  @remove="removeConnector"
-                  @edit="openConnector"
-                />
+          <HarnessTabs :tabs="tabs" :active="tab" @pick="tab = $event" />
 
-                <div class="pin-pane">
-                  <PinTable
-                    v-if="connector && connector.id && pins.length"
-                    :pins="pins"
-                    :cavities="connector.cavities"
-                    :fuses="power.fuses.value"
-                    :grounds="power.grounds.value"
-                    :busy="pinBusy"
-                    @dirty="pinDirty = true"
-                    @save="savePins"
-                  />
-                  <el-empty
-                    v-else-if="draft.connectors.length"
-                    description="这个接插件还没保存过：先点上面的「保存」，孔位会按孔数自动铺好"
-                    :image-size="70"
-                  />
-                  <el-empty
-                    v-else
-                    description="先加一个接插件，孔位表按它的孔数生成"
-                    :image-size="70"
-                  />
-                </div>
-              </div>
-            </el-tab-pane>
+          <div class="tabbody">
+            <div v-show="tab === 'pins'" class="tabpanel pins">
+              <ConnectorNav
+                :connectors="draft.connectors"
+                :active="activeIndex"
+                :housings="housings"
+                :pin-sets="draft.pins"
+                @pick="pickConnector"
+                @add="addConnector"
+                @remove="removeConnector"
+                @edit="openConnector"
+              />
 
-            <el-tab-pane label="导线" name="wires">
-              <div class="wire-pane">
-                <WireTable
-                  :rows="wires.rows.value"
-                  :splices="wires.splices.value"
-                  :groups="endpointGroupList"
-                  :wire-groups="groupRows"
-                  :options="endpointList"
-                  :history="wires.history.value"
-                  :issues="wireIssues"
-                  :stats="wireStat"
-                  :busy="wireBusy"
-                  :can-undo="wires.canUndo.value"
-                  :can-redo="wires.canRedo.value"
-                  @checkpoint="wires.checkpoint()"
-                  @dirty="wires.touch()"
-                  @add="wires.add()"
-                  @remove="wires.remove($event)"
-                  @add-splice="wires.addSplice()"
-                  @remove-splice="wires.removeSplice($event)"
-                  @undo="wires.undo()"
-                  @redo="wires.redo()"
-                  @save="saveWires"
-                  @restore="restoreWires"
-                  @groups="showGroups = true"
+              <div class="pin-pane">
+                <PinTable
+                  v-if="connector && connector.id && pins.length"
+                  :pins="pins"
+                  :cavities="connector.cavities"
+                  :ctx="connectorCtx"
+                  :fuses="power.fuses.value"
+                  :grounds="power.grounds.value"
+                  :busy="pinBusy"
+                  @dirty="pinDirty = true"
+                  @save="savePins"
                 />
-                <p v-if="wires.dirty.value" class="placeholder-note">
-                  导线有未保存的改动 —— 撤销只活在这次会话里，关掉窗口就没了；
-                  存过之后才能从「历史」里翻回去。
-                </p>
-                <GroupDialog
-                  v-model="showGroups"
-                  :harness-id="draft.id"
-                  :connectors="draft.connectors"
-                  @saved="onGroupsSaved"
+                <el-empty
+                  v-else-if="draft.connectors.length"
+                  description="这个接插件还没保存过：先点上面的「保存」，孔位会按孔数自动铺好"
+                  :image-size="70"
+                />
+                <el-empty
+                  v-else
+                  description="先加一个接插件，孔位表按它的孔数生成"
+                  :image-size="70"
                 />
               </div>
-            </el-tab-pane>
+            </div>
 
-            <el-tab-pane label="走向" name="tree">
+            <div v-show="tab === 'wires'" class="tabpanel">
+              <WireTable
+                :rows="wires.rows.value"
+                :splices="wires.splices.value"
+                :groups="endpointGroupList"
+                :wire-groups="groupRows"
+                :options="endpointList"
+                :history="wires.history.value"
+                :issues="wireIssues"
+                :stats="wireStat"
+                :busy="wireBusy"
+                :dirty="wires.dirty.value"
+                :can-undo="wires.canUndo.value"
+                :can-redo="wires.canRedo.value"
+                @checkpoint="wires.checkpoint()"
+                @dirty="wires.touch()"
+                @add="wires.add()"
+                @remove="wires.remove($event)"
+                @add-splice="wires.addSplice()"
+                @remove-splice="wires.removeSplice($event)"
+                @undo="wires.undo()"
+                @redo="wires.redo()"
+                @save="saveWires"
+                @restore="restoreWires"
+                @groups="showGroups = true"
+              />
+              <GroupDialog
+                v-model="showGroups"
+                :harness-id="draft.id"
+                :connectors="draft.connectors"
+                @saved="onGroupsSaved"
+              />
+            </div>
+
+            <div v-show="tab === 'tree'" class="tabpanel">
               <TreeEditor
                 :harness-id="draft.id"
                 :connectors="draft.connectors"
                 :reload-key="reloadKey"
+                @summary="treeSummary = $event"
               />
-            </el-tab-pane>
+            </div>
 
-            <el-tab-pane label="连接" name="link">
+            <div v-show="tab === 'link'" class="tabpanel">
               <ConnectionPanel
                 :harness-id="draft.id"
                 :connectors="draft.connectors"
                 :wires="wires.rows.value"
                 :reload-key="reloadKey"
+                @summary="mateSummary = $event"
               />
-            </el-tab-pane>
+            </div>
 
-            <el-tab-pane label="物料" name="bom">
+            <div v-show="tab === 'bom'" class="tabpanel">
               <BomTable :bom="bom" :busy="bomBusy" @refresh="loadBom" @export="exportBom" />
-            </el-tab-pane>
+            </div>
 
-            <el-tab-pane label="完成度" name="progress">
-              <ProgressPanel :progress="draft.progress" :wires="wires.stats.value" />
-            </el-tab-pane>
-
-          </el-tabs>
+            <div v-show="tab === 'progress'" class="tabpanel">
+              <ProgressPanel
+                :progress="draft.progress"
+                :wires="wires.stats.value"
+                :extra="{
+                  pins: pinCount,
+                  matesOpen: mateSummary.open,
+                  matesTotal: mateSummary.total,
+                  treeNodes: treeSummary.nodes,
+                  treeConnectors: draft.connectors.length
+                }"
+                @badge="todoCount = $event"
+                @goto="tab = $event"
+              />
+            </div>
+          </div>
         </template>
 
         <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
@@ -676,6 +787,10 @@ watch(
       v-model="showConnector"
       :connector="editTarget"
       :housings="housings"
+      :harness-id="draft?.id ?? ''"
+      :devices="pickers.devices.value"
+      :mates="pickers.mates.value"
+      :create-device="pickers.createDevice"
       @save="applyConnector"
     />
   </div>
@@ -689,163 +804,65 @@ watch(
   flex-direction: column;
 }
 
-.fill {
-  flex: 1;
-}
-
+/*
+ * 整页铺满，不再垫 8px 灰底 + 两张圆角卡片。
+ *
+ * 这一页是「左目录 + 表」的工作台：卡片边框会把本来就不宽的表再压掉两层边距，
+ * 而且六个分区里每个都在卡片里再画一张表 —— 三层边框。改成左目录一条竖线到底。
+ */
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
-  padding: 8px;
 }
 
 .pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
+/* 这两个类靠父的 scoped 样式生效：`ListPane` 的根节点带着父的 data-v */
 .list-pane {
-  width: 260px;
-  flex: none;
+  border-right: 1px solid var(--border);
 }
 
 .detail-pane {
   flex: 1;
   min-width: 0;
+  background: var(--panel);
 }
 
-.count {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* 目录标题行里的小按钮（刷新） */
-.icon-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.icon-btn:hover {
-  background: var(--row-hover);
-  color: var(--text);
-}
-
-.tabs {
+/*
+ * 分区内容：一次全部挂上，用 `v-show` 切换。
+ *
+ * 不用 `v-if`：走向与连接各自持草稿（没存就换回来会丢），挂掉再挂就白改了；
+ * 而且每次切回来都要把全部线束的孔位重读一遍。
+ */
+.tabbody {
   flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tabpanel {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/*
- * 分区标签自己做，不用 Element Plus 默认那套。
- *
- * 默认是 40px 高 + 20px 缩进 + 主题色粗指示条 —— 在卡片里像一条「工具栏」，
- * 而它其实只是分区名。压到 30px、细下划线、选中只加黑，视线才落在下面的表格上。
- * 16px 左缩进是为了和内容左边缘对齐（默认 20px 会比内容更靠里）。
- */
-.tabs :deep(.el-tabs__header) {
-  margin: 0 0 8px;
-}
-
-.tabs :deep(.el-tabs__nav-wrap) {
-  padding-left: 16px;
-}
-
-.tabs :deep(.el-tabs__nav-wrap::after) {
-  height: 1px;
-  background: var(--border);
-}
-
-.tabs :deep(.el-tabs__item) {
-  height: 30px;
-  line-height: 30px;
-  padding: 0 12px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.tabs :deep(.el-tabs__item:first-child) {
-  padding-left: 0;
-}
-
-.tabs :deep(.el-tabs__item.is-active) {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.tabs :deep(.el-tabs__active-bar) {
-  height: 2px;
-  background: var(--text);
-}
-
-.tabs :deep(.el-tabs__content) {
-  flex: 1;
-  min-height: 0;
-}
-
-/*
- * 六个分区的内容统一在这里留守白。
- *
- * 各子组件内部只有列间距（`padding: 0 2px` 那种量级），以前靠每个面板自己补，
- * 结果线束头 / 孔位 / 导线全都贴着卡片边缘 —— 表格有边框还好，纯文字（统计、
- * 提示、进度）就直接顶到框上。放在 tab-pane 这一层补，六处必然一致。
- *
- * 16px 而不是 12px：12px 和标签条自身的缩进（`.el-tabs__item` 是 20px）差得不多，
- * 肉眼看还是「贴着边」。留白要么明显、要么别留。
- */
-.tabs :deep(.el-tab-pane) {
-  height: 100%;
-  box-sizing: border-box;
-  padding: 6px 16px 12px;
+.tabpanel.pins {
+  flex-direction: row;
 }
 
 /* 左：接插件目录（可收起）；右：孔位表 */
-.pins-layout {
-  display: flex;
-  gap: 10px;
-  height: 100%;
-  min-height: 0;
-  padding: 4px 0 0;
-}
-
 .pin-pane {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
 }
-
-.placeholder-note {
-  padding: 4px 18px;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
-.wire-pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding: 4px 0;
-}
-
 </style>

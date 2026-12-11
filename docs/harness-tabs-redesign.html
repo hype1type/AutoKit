@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CarRe · 线束详情六个分区（重设计）</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#fff; --border:#d9dee5; --text:#1f2430; --muted:#6b7280;
+  --accent:#4a69bd; --accent-deep:#3b58a5; --accent-soft:#e8edf9; --selection:#b9d1f2;
+  --toolbar-bg:#fafbfc; --row-hover:#eef2f8; --sep-text:#c4cad4; --hint-text:#aab1bd;
+  --danger:#d93b30; --card-warn:#ef9a00; --card-title-warn:#b26a00; --spec-ok:#2e7d32;
+  --sidebar-bg:#fdfdfe; --sidebar-fg:#333a47; --sidebar-active-bg:#e8ebf0;
+  --sidebar-sep:#e3e7ec; --sidebar-hover:#f1f3f7; --sidebar-muted:#69707d;
+  --radius:6px; --radius-sm:4px;
+  --titlebar-h:36px; --sidebar-w:190px;
+  --font-ui:'Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;
+  --font-mono:Consolas,'Courier New',monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:12.5px/1.5 var(--font-ui); color:var(--text); background:var(--bg); overflow:hidden}
+#app{height:100%; display:flex; flex-direction:column}
+.mono{font-family:var(--font-mono)}
+.num{text-align:right; font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.fill{flex:1}
+
+/* ── 标题栏 ── */
+.titlebar{
+  height:var(--titlebar-h); flex:0 0 var(--titlebar-h);
+  display:flex; align-items:center; gap:10px; padding:0 8px 0 10px;
+  background:var(--panel); border-bottom:1px solid var(--border); user-select:none;
+}
+.logo{width:20px;height:20px;border-radius:4px;background:var(--accent);color:#fff;
+  font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;letter-spacing:.5px}
+.brand{font-size:13px;font-weight:600}
+.ver{font-size:11px;color:var(--hint-text)}
+.projbox{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--border);
+  border-radius:var(--radius-sm);background:var(--toolbar-bg);font-size:12px;cursor:pointer}
+.projbox .pcode{font-weight:600}
+.projbox .hint{color:var(--hint-text);font-size:11px}
+.winbtns{margin-left:auto;display:flex;gap:2px;color:var(--muted);font-size:11px}
+
+/* ── 外壳 ── */
+.shell{flex:1; display:flex; min-height:0}
+.sidebar{
+  width:var(--sidebar-w); flex:0 0 var(--sidebar-w); overflow:auto;
+  background:var(--sidebar-bg); border-right:1px solid var(--sidebar-sep); padding:6px 0 12px;
+}
+.sb-group{padding:6px 10px 2px; font-size:11px; color:var(--sidebar-muted);
+  display:flex; align-items:center; gap:6px}
+.sb-group .cnt{margin-left:auto; color:var(--hint-text)}
+.sb-item{display:flex; align-items:center; gap:8px; height:27px; padding:0 10px 0 18px;
+  font-size:12.5px; color:var(--sidebar-fg); cursor:pointer; white-space:nowrap}
+.sb-item:hover{background:var(--sidebar-hover)}
+.sb-item.active{background:var(--sidebar-active-bg); color:#2b2f34; font-weight:600}
+.sb-item .ico{width:13px; text-align:center; color:var(--sidebar-muted); font-size:12px}
+.sb-item.disabled{color:var(--hint-text); cursor:not-allowed}
+
+.work{flex:1; display:flex; min-width:0}
+
+/* 线束清单（左） */
+.hnav{width:236px; flex:0 0 236px; border-right:1px solid var(--border); background:var(--sheet-bg, #fbfcfd);
+  display:flex; flex-direction:column; min-height:0}
+.hnav-head{display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border)}
+.hnav-head b{font-size:12px}
+.hnav-head .cnt{color:var(--muted); font-size:11.5px}
+.hnav-list{flex:1; overflow:auto; padding:4px}
+.hrow{padding:6px 8px; border-radius:var(--radius-sm); cursor:pointer; border:1px solid transparent}
+.hrow:hover{background:var(--row-hover)}
+.hrow.active{background:var(--accent-soft); border-color:#cbd8f2}
+.hrow .top{display:flex; align-items:baseline; gap:6px}
+.hrow .code{font-family:var(--font-mono); font-size:12px; font-weight:600}
+.hrow .nm{font-size:11.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.hrow .sub{display:flex; gap:6px; margin-top:2px; font-size:11px; color:var(--hint-text)}
+.hnav-foot{padding:8px; border-top:1px solid var(--border)}
+.btn-add{width:100%; height:26px; border:1px dashed var(--border); background:transparent;
+  border-radius:var(--radius-sm); color:var(--muted); cursor:pointer; font-size:12px}
+.btn-add:hover{border-color:var(--accent); color:var(--accent)}
+
+/* 详情 */
+.pane{flex:1; min-width:0; display:flex; flex-direction:column; background:var(--panel)}
+
+/* 页头带：一行装下线束身份 + 指标 + 操作（原来这里是卡片，占 70 多像素） */
+.headbelt{flex:0 0 auto; display:flex; align-items:center; gap:14px; padding:9px 14px 8px;
+  border-bottom:1px solid var(--border)}
+.hb-id{display:flex; align-items:baseline; gap:8px; min-width:0}
+.hb-code{font-family:var(--font-mono); font-size:15px; font-weight:700; letter-spacing:.2px}
+.hb-name{font-size:12.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.chip{height:18px; padding:0 6px; border:1px solid var(--border); border-radius:3px;
+  font-size:10.5px; color:var(--muted); display:inline-flex; align-items:center; background:var(--toolbar-bg)}
+.chip.ghost{color:var(--hint-text)}
+.hb-stats{display:flex; gap:14px; margin-left:6px; padding-left:14px; border-left:1px solid var(--border)}
+.hb-stats span{font-size:11.5px; color:var(--muted)}
+.hb-stats b{font-size:13px; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums}
+.hb-ops{margin-left:auto; display:flex; align-items:center; gap:8px}
+.savemark{display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--muted)}
+.savemark i{width:6px;height:6px;border-radius:50%;background:#c8ced8;display:inline-block}
+.savemark.dirty{color:var(--card-title-warn)}
+.savemark.dirty i{background:var(--card-warn)}
+.btn{height:26px; padding:0 10px; border:1px solid var(--border); background:var(--panel);
+  border-radius:var(--radius-sm); font-size:12px; color:var(--text); cursor:pointer}
+.btn:hover{border-color:#bcc4d0; background:var(--toolbar-bg)}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+.btn.primary:hover{background:var(--accent-deep); border-color:var(--accent-deep)}
+.btn.sm{height:24px; padding:0 8px; font-size:11.5px}
+.btn.ghost{border-color:transparent; background:transparent; color:var(--muted)}
+.btn.ghost:hover{background:var(--row-hover)}
+
+/* 分区条：计数角标是「哪里有事」的指示灯 */
+.tabs{flex:0 0 35px; display:flex; align-items:stretch; gap:2px; padding:0 10px;
+  border-bottom:1px solid var(--border); background:var(--panel)}
+.tab{position:relative; border:0; background:transparent; padding:0 12px; font-size:12.5px;
+  color:var(--muted); cursor:pointer; display:flex; align-items:center; gap:6px}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--text); font-weight:600}
+.tab.active::after{content:''; position:absolute; left:10px; right:10px; bottom:-1px; height:2px;
+  background:var(--accent); border-radius:2px 2px 0 0}
+.tab .cnt{font-size:10.5px; min-width:16px; height:15px; padding:0 4px; border-radius:8px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:#eef0f4; color:var(--muted); font-variant-numeric:tabular-nums}
+.tab .cnt.warn{background:#fff3d9; color:var(--card-title-warn)}
+.tab .cnt.bad{background:#fdeaea; color:var(--danger)}
+
+.tabbody{flex:1; min-height:0; display:flex; flex-direction:column}
+
+/* 通用：分区内滚动 */
+.scroll{flex:1; min-height:0; overflow:auto}
+
+/* 分区工具条 */
+.pane-bar{flex:0 0 auto; display:flex; align-items:center; gap:8px; height:36px; padding:0 12px;
+  border-bottom:1px solid var(--border); background:var(--toolbar-bg)}
+.pane-bar .ctx{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); min-width:0}
+.pane-bar .ctx b{color:var(--text); font-family:var(--font-mono); font-size:12.5px}
+.pane-bar .sep{color:var(--sep-text)}
+.pane-bar .ops{margin-left:auto; display:flex; align-items:center; gap:6px}
+.mini{height:24px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--panel);
+  font-size:11.5px; color:var(--text); padding:0 6px}
+
+/* 表格 */
+table.grid{width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed}
+.grid th{position:sticky; top:0; z-index:2; background:var(--toolbar-bg); height:28px; padding:0 8px;
+  font-size:11px; font-weight:600; color:var(--muted); text-align:left; white-space:nowrap;
+  border-bottom:1px solid var(--border)}
+.grid td{height:28px; padding:0 8px; border-bottom:1px solid #eef0f4; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis}
+.grid tbody tr:hover{background:var(--row-hover)}
+.grid th.num, .grid td.num{text-align:right}
+.grid tr.sel{background:var(--accent-soft)}
+
+/* 12 列的孔位表在 1280 窗口里放不下：宁可表内横滚，也不把后面三列裁掉。
+   孔号列冻在左边，横滚时还能对上「第几孔」。 */
+.grid.wide{min-width:1000px}
+.grid.wide th.c-no{position:sticky; left:0; z-index:3; background:var(--toolbar-bg);
+  box-shadow:1px 0 0 var(--border)}
+.grid.wide td.c-no{position:sticky; left:0; z-index:1; background:var(--panel)}
+.grid.wide tbody tr:hover td.c-no{background:var(--row-hover)}
+
+/* 接插件 / 孔位 */
+.pins-layout{flex:1; display:flex; min-height:0}
+.cnav{width:210px; flex:0 0 210px; border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0}
+.cnav-list{flex:1; overflow:auto; padding:5px}
+.crow{padding:7px 8px; border-radius:var(--radius-sm); cursor:pointer; border:1px solid transparent}
+.crow:hover{background:var(--row-hover)}
+.crow.active{background:var(--accent-soft); border-color:#cbd8f2}
+.crow .r1{display:flex; align-items:baseline; gap:6px}
+.crow .code{font-family:var(--font-mono); font-size:12.5px; font-weight:600}
+.crow .cav{margin-left:auto; font-size:10.5px; color:var(--muted);
+  background:#eef0f4; border-radius:8px; padding:0 5px; height:15px; display:inline-flex; align-items:center}
+.crow .model{font-size:11px; color:var(--muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis}
+.crow .bar{height:3px; margin-top:6px; border-radius:2px; background:#eceff4; overflow:hidden}
+.crow .bar i{display:block; height:100%; background:#8fbf8f}
+.crow .meta{font-size:10.5px; color:var(--hint-text); margin-top:4px; display:flex; gap:6px}
+.crow.active .meta{color:var(--muted)}
+.pin-pane{flex:1; min-width:0; display:flex; flex-direction:column}
+.pin-foot{flex:0 0 auto; padding:6px 12px; font-size:11.5px; color:var(--hint-text);
+  border-top:1px solid var(--border); background:var(--toolbar-bg)}
+
+/* 孔位表 */
+.c-no{width:46px} .c-state{width:74px} .c-signal{width:132px} .c-desc{width:auto; min-width:126px}
+.c-kind{width:56px} .c-dir{width:48px} .c-amp{width:78px} .c-wire{width:72px}
+.c-term{width:78px} .c-src{width:96px} .c-remark{width:auto; min-width:96px}
+td.c-no{font-family:var(--font-mono); color:var(--muted)}
+.st{display:inline-flex; align-items:center; gap:5px}
+.st i{width:6px;height:6px;border-radius:50%;display:inline-block}
+.st.used i{background:#5b9c5b} .st.res i{background:#6d8fc4} .st.blank i{background:#c8ced8}
+.st.used{color:#3f6f3f} .st.res{color:#4d6a9c} .st.blank{color:var(--muted)}
+tr.used td.c-no{box-shadow:inset 2px 0 0 #b9d8b9}
+tr.res td.c-no{box-shadow:inset 2px 0 0 #c6d4ec}
+tr.blank td{color:var(--hint-text)}
+tr.blank td.c-no{box-shadow:inset 2px 0 0 #e6e9ee}
+td.cell-edit{background:#fffdf5}
+td.cell-edit:focus{outline:2px solid var(--selection); background:#fff}
+
+/* 导线 */
+.statbar{flex:0 0 auto; display:flex; align-items:center; gap:16px; padding:6px 12px;
+  border-bottom:1px solid var(--border); background:var(--panel)}
+.statbar .s{font-size:11.5px; color:var(--muted)}
+.statbar .s b{font-family:var(--font-mono); font-size:12.5px; color:var(--text); font-weight:600}
+.statbar .s.bad b{color:var(--danger)}
+.statbar .s.warn b{color:var(--card-title-warn)}
+.w-no{width:66px} .w-end{width:112px} .w-num2{width:62px} .w-color{width:92px}
+.w-c2{width:56px} .w-src{width:68px} .w-group{width:64px} .w-rm{width:auto; min-width:120px} .w-del{width:26px}
+td.w-no{font-family:var(--font-mono); font-weight:600}
+.end{line-height:1.25}
+.end .e1{display:flex; align-items:baseline; gap:4px; font-family:var(--font-mono); font-size:11.5px}
+.end .e2{font-size:10.5px; color:var(--muted)}
+.end.node .e1{color:#7a5ca8}
+tr.group-row td{background:#f6f7f9; color:var(--muted); font-size:11.5px; height:24px;
+  border-bottom:1px solid var(--border)}
+tr.bad-row td{background:#fdf5f4}
+.sw{display:inline-block; width:10px; height:10px; border-radius:50%; border:1px solid rgba(0,0,0,.2);
+  vertical-align:-1px; margin-right:5px}
+.sw.half{background:linear-gradient(90deg,#fff 50%,var(--c2) 50%)}
+tr.bad-row .sw{opacity:.9}
+
+/* 走向 */
+.tree-wrap{flex:1; display:flex; min-height:0}
+.tree-canvas{position:relative; flex:1; min-width:0; overflow:hidden; background:
+  radial-gradient(circle at 1px 1px, #e8ebf0 1px, transparent 0) 0 0/16px 16px, var(--sheet-bg,#fbfcfd)}
+.canvas-hint{position:absolute; left:12px; top:9px; font-size:10.5px; color:var(--hint-text); z-index:2}
+/* 树整体缩放到画布内（不裁剪、不出现横滚）：窗口窄的时候字小一点，但节点都在 */
+.tree-canvas svg{display:block; width:100%; height:100%}
+.inspector{width:268px; flex:0 0 268px; border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0}
+.insp-head{padding:8px 12px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:6px}
+.insp-head b{font-size:12px}
+.insp-head .tag{font-size:10.5px; color:var(--muted); background:#eef0f4; border-radius:3px; padding:1px 5px}
+.insp-body{flex:1; overflow:auto; padding:10px 12px 14px}
+.field{margin-bottom:9px}
+.field label{display:block; font-size:10.5px; color:var(--muted); margin-bottom:3px}
+.field .inp{height:26px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--panel);
+  display:flex; align-items:center; padding:0 7px; font-size:12px; color:var(--text); overflow:hidden}
+.field .inp.sel::after{content:'▾'; margin-left:auto; color:var(--hint-text); font-size:10px}
+.field .inp.mutedv{color:var(--hint-text)}
+.insp-sec{margin-top:14px; padding-top:10px; border-top:1px solid var(--border);
+  font-size:10.5px; color:var(--muted); display:flex; align-items:center; gap:6px}
+.insp-sec .add{margin-left:auto; color:var(--accent); cursor:pointer; font-size:11px}
+.segrow{padding:7px 0; border-bottom:1px dashed #e9ecf1; font-size:11.5px}
+.segrow .sr1{display:flex; gap:6px; color:var(--muted)}
+.segrow .sr1 b{color:var(--text); font-weight:600}
+.segrow .sr2{display:flex; gap:10px; margin-top:3px; font-size:11px; color:var(--muted)}
+
+/* 连接 */
+.link-wrap{flex:1; min-height:0; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px}
+.blk{border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); overflow:hidden}
+.blk-head{display:flex; align-items:center; gap:8px; height:32px; padding:0 10px;
+  background:var(--toolbar-bg); border-bottom:1px solid var(--border)}
+.blk-head b{font-size:12px}
+.blk-head .note{font-size:11px; color:var(--hint-text)}
+.blk-head .fill{flex:1}
+.blk-head .cnt2{font-size:11px; color:var(--muted)}
+.lk-no{width:120px} .lk-model{width:150px} .lk-role{width:70px} .lk-mate{width:210px}
+.lk-map{width:86px} .lk-state{width:auto}
+.pill{display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 6px; border-radius:3px; font-size:11px}
+.pill i{width:5px;height:5px;border-radius:50%;background:currentColor}
+.pill.ok{background:#e8f5e9; color:#2e7d32}
+.pill.warn{background:#fff4e0; color:#a86200}
+.pill.gray{background:#eef0f4; color:var(--muted)}
+.pill.bad{background:#fdeaea; color:#b00020}
+.tip{display:flex; gap:7px; padding:7px 10px; font-size:11.5px; line-height:1.6;
+  background:#fffbf0; color:#8a5a00; border-top:1px solid #f2e3c4}
+.tip .ic{font-weight:700}
+.tip.calm{background:#f6f8fb; color:var(--muted); border-top-color:var(--border)}
+.link-bottom{display:flex; gap:10px; align-items:stretch; min-height:0}
+.link-bottom .path{flex:1.35; min-width:0}
+.link-bottom .dev{flex:1; min-width:0}
+.hops{padding:10px 12px 12px}
+.hop{display:flex; gap:9px; align-items:flex-start}
+.hop .idx{width:18px;height:18px;flex:0 0 18px;border-radius:50%;background:var(--accent-soft);
+  color:var(--accent-deep); font-size:10.5px; font-weight:600; display:flex; align-items:center; justify-content:center; margin-top:1px}
+.hop .t{font-size:12px}
+.hop .t b{font-family:var(--font-mono); font-weight:600}
+.hop .s{font-size:11px; color:var(--muted)}
+.hop-line{margin:3px 0 3px 8px; padding-left:14px; border-left:1px dashed #cfd6e2;
+  font-size:11px; color:var(--muted); line-height:1.9}
+.hop-line b{font-family:var(--font-mono); color:var(--text); font-weight:600}
+.hop-line .cut{color:var(--card-title-warn)}
+.dev-group{padding:8px 12px; border-bottom:1px solid #eef0f4}
+.dev-group .dg1{display:flex; align-items:baseline; gap:6px; font-size:12px}
+.dev-group .dg1 b{font-family:var(--font-mono)}
+.dev-group .dg1 .h{font-size:10.5px; color:var(--muted)}
+.dev-group .items{margin-top:4px; display:flex; flex-wrap:wrap; gap:6px}
+.dev-group .it{font-size:11px; color:var(--muted); background:#f3f5f8; border-radius:3px; padding:1px 6px}
+.dev-group .it b{font-family:var(--font-mono); color:var(--text)}
+.dev-group.orphan .it{background:#fff6f5; color:#8a4a44}
+
+/* 物料 */
+.bom-wrap{flex:1; min-height:0; overflow:auto}
+.bom-head{display:flex; align-items:center; gap:14px; padding:7px 12px; border-bottom:1px solid var(--border)}
+.bom-head .s{font-size:11.5px; color:var(--muted)}
+.bom-head .s b{font-family:var(--font-mono); font-size:12.5px; color:var(--text)}
+.bom-head .ops{margin-left:auto; display:flex; gap:6px; align-items:center}
+.b-no{width:118px} .b-name{width:auto; min-width:170px} .b-qty{width:74px} .b-unit{width:52px}
+.b-len{width:84px} .b-used{width:210px} .b-rm{width:auto; min-width:120px}
+tr.cat td{background:#f6f7f9; font-size:11px; color:var(--muted); height:24px; border-bottom:1px solid var(--border)}
+tr.cat td b{color:#545c6a; font-weight:600}
+tr.cat td .cnum{float:right; color:var(--hint-text); font-variant-numeric:tabular-nums}
+.gapbar{display:flex; gap:7px; padding:7px 12px; background:#fffbf0; color:#8a5a00; font-size:11.5px;
+  border-bottom:1px solid #f2e3c4}
+
+/* 完成度 */
+.done-wrap{flex:1; min-height:0; overflow:auto; padding:14px 16px 18px}
+.verdict{display:flex; align-items:center; gap:14px; padding:12px 14px; border-radius:var(--radius);
+  border:1px solid #f0d9b5; background:#fffbf0}
+.verdict .big{font-size:15px; font-weight:600; color:#8a5a00}
+.verdict .sub{font-size:11.5px; color:#a07a3a; margin-top:3px}
+.verdict .vnum{display:flex; align-items:baseline; gap:1px; padding-right:14px;
+  border-right:1px solid #efdfc4; font-size:32px; font-weight:700; color:var(--card-title-warn);
+  font-variant-numeric:tabular-nums; line-height:1}
+.verdict .vnum em{font-size:11px; font-style:normal; font-weight:400; color:#a07a3a; margin-left:2px}
+.verdict.ok{border-color:#cfe6cf; background:#f4faf4}
+.verdict.ok .big{color:#2e7d32}
+.prog{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:12px}
+.prog .p{border:1px solid var(--border); border-radius:var(--radius); padding:9px 11px; background:var(--panel)}
+.prog .p .ph{display:flex; align-items:baseline; gap:6px; font-size:11.5px; color:var(--muted)}
+.prog .p .ph b{font-size:15px; color:var(--text); font-weight:600}
+.prog .p .ph .r{margin-left:auto; font-size:11px; color:var(--hint-text)}
+.prog .p .bar{height:5px; border-radius:3px; background:#eceff4; margin-top:7px; overflow:hidden}
+.prog .p .bar i{display:block; height:100%}
+.prog .p .foot{font-size:10.5px; color:var(--hint-text); margin-top:5px}
+.cols{display:grid; grid-template-columns:1.25fr 1fr; gap:12px; margin-top:12px}
+.todo{border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--panel)}
+.todo h4{margin:0; padding:8px 11px; font-size:12px; background:var(--toolbar-bg); border-bottom:1px solid var(--border)}
+.todo h4 .n{color:var(--danger); font-weight:600; margin-left:6px}
+.todo ol{margin:0; padding:4px 0; list-style:none}
+.todo li{display:flex; gap:9px; padding:8px 11px; border-bottom:1px solid #f0f2f5; cursor:pointer}
+.todo li:last-child{border-bottom:0}
+.todo li:hover{background:var(--row-hover)}
+.todo li .dot{width:16px;height:16px;flex:0 0 16px;border-radius:50%;border:1.5px solid #d9b26a;
+  color:#a8791f; font-size:10px; display:flex; align-items:center; justify-content:center; margin-top:1px}
+.todo li .tx{font-size:12px; line-height:1.55}
+.todo li .tx .go{color:var(--accent); font-size:11px; margin-left:6px}
+.todo li .tx .why{display:block; color:var(--muted); font-size:11px}
+.ready li .dot{border-color:#a9cfae; color:#2e7d32}
+.ready li .tx{color:var(--muted)}
+.footnote{margin-top:12px; font-size:11.5px; color:var(--hint-text); line-height:1.7}
+
+/* 状态栏 */
+.statusbar{flex:0 0 24px; height:24px; display:flex; align-items:center; gap:12px; padding:0 10px;
+  border-top:1px solid var(--border); background:var(--toolbar-bg); font-size:11px; color:var(--muted)}
+.statusbar .path{font-family:var(--font-mono)}
+.statusbar .r{margin-left:auto; display:flex; gap:12px}
+
+/* 提示条 */
+.toasts{position:fixed; top:44px; right:14px; display:flex; flex-direction:column; gap:8px; z-index:60}
+.toast{min-width:220px; max-width:320px; padding:8px 11px; border-radius:var(--radius);
+  background:#2c3444; color:#fff; font-size:11.5px; line-height:1.6; box-shadow:0 6px 20px rgba(31,36,48,.22)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="titlebar">
+    <span class="logo">CR</span>
+    <span class="brand">CarRe 汽车标准件工具箱</span>
+    <span class="ver">v1.30.27</span>
+    <div class="projbox"><span class="pcode">P01</span><span class="hint">· CarRe</span><span style="color:var(--hint-text)">▾</span></div>
+    <div class="winbtns"><span>Ctrl+T 置顶 · Ctrl+, 设置</span></div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="sb-group">汽车标准件<span class="cnt">5</span></div>
+      <div class="sb-item"><span class="ico">▣</span>标准件解析</div>
+      <div class="sb-item"><span class="ico">◯</span>编号查询</div>
+      <div class="sb-item"><span class="ico">▤</span>标准件目录</div>
+      <div class="sb-item"><span class="ico">▨</span>资料进度</div>
+      <div class="sb-item"><span class="ico">▦</span>接插件解析</div>
+
+      <div class="sb-group">电气<span class="cnt">5</span></div>
+      <div class="sb-item active"><span class="ico">▤</span>线束清单</div>
+      <div class="sb-item"><span class="ico">▫</span>电器库</div>
+      <div class="sb-item"><span class="ico">⌕</span>反查</div>
+      <div class="sb-item"><span class="ico">⌁</span>回路图</div>
+      <div class="sb-item"><span class="ico">ϟ</span>电源接地</div>
+
+      <div class="sb-group">数据工具<span class="cnt">9</span></div>
+      <div class="sb-item"><span class="ico">▦</span>数据模板</div>
+      <div class="sb-item"><span class="ico">▭</span>列测试</div>
+      <div class="sb-item"><span class="ico">▭</span>空模板 3321</div>
+    </aside>
+
+    <div class="work">
+      <div class="hnav">
+        <div class="hnav-head"><b>线束</b><span class="cnt">6</span></div>
+        <div class="hnav-list" id="hnav"></div>
+        <div class="hnav-foot"><button class="btn-add">＋ 新建线束</button></div>
+      </div>
+
+      <section class="pane">
+        <div class="headbelt">
+          <div class="hb-id">
+            <span class="hb-code">HX-0101</span>
+            <span class="hb-name">仪表线束（演示）</span>
+            <span class="chip">HX-0101-00</span>
+            <span class="chip ghost">2 张图页</span>
+          </div>
+          <div class="hb-stats">
+            <span><b>4</b> 接插件</span>
+            <span><b>19</b> 孔</span>
+            <span><b>10</b> 导线</span>
+            <span><b>8.46</b> m</span>
+          </div>
+          <div class="hb-ops">
+            <span class="savemark" id="savemark"><i></i>已保存</span>
+            <button class="btn primary" id="savebtn">保存</button>
+            <button class="btn ghost" title="更多">⋯</button>
+          </div>
+        </div>
+
+        <nav class="tabs" id="tabs"></nav>
+        <div class="tabbody" id="tabbody"></div>
+      </section>
+    </div>
+  </div>
+
+  <footer class="statusbar">
+    <span id="st-tab">接插件 / 孔位</span>
+    <span class="path" id="st-path">harness/p-0001/h-0003</span>
+    <span id="st-ctx">CN6A · 4 孔</span>
+    <div class="r">
+      <span>演示数据：HX-0101 真实内容 · 配对/器件为示例</span>
+      <span>共 6 条线束</span>
+    </div>
+  </footer>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* ───────────── 数据（取自 carre/data/harness/p-0001/h-0003） ───────────── */
+const HARNESSES = [
+  { code:'234235', name:'235235', n:2 },
+  { code:'34234',  name:'3242345', n:0 },
+  { code:'DX111',  name:'测试', n:2 },
+  { code:'HX-0101',name:'仪表线束（演示）', n:4, active:true },
+  { code:'J23123', name:'', n:0 },
+  { code:'h324',   name:'324', n:3 }
+]
+
+const CONNECTORS = [
+  {
+    id:'c-0001', code:'CN6A', model:'DJ7041-1.5-21', cav:4, role:'护套', note:'仪表面板侧',
+    page:'HX-0101-00/1', pins:[
+      { no:'1', state:'used',  signal:'SPD_OUT（高压）', desc:'车速信号输出(624*8)', kind:'信号', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'' },
+      { no:'2', state:'used',  signal:'FEAT_F', desc:'功能 F（预留功能）', kind:'信号', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'' },
+      { no:'3', state:'res',   signal:'', desc:'备用', kind:'信号', dir:'出', amp:'', wire:'', term:'', fuse:'', gnd:'' },
+      { no:'4', state:'used',  signal:'REV_PWR', desc:'倒车电源输出 12V', kind:'电源', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'F01 10A', gnd:'' }
+    ]
+  },
+  {
+    id:'c-0002', code:'CN1', model:'DJ7081-6.3-21', cav:8, role:'护套', note:'仪表本体',
+    page:'HX-0101-00/1', pins:[
+      { no:'1', state:'used',  signal:'KL30', desc:'常电输入（主）', kind:'电源', dir:'入', amp:'10.0', wire:'1.5', term:'6.3', fuse:'F01 10A', gnd:'' },
+      { no:'2', state:'used',  signal:'CAN_H', desc:'1 号 CAN 高', kind:'信号', dir:'出', amp:'', wire:'0.5', term:'1.5', fuse:'', gnd:'' },
+      { no:'3', state:'used',  signal:'SPD', desc:'车速信号', kind:'信号', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'' },
+      { no:'4', state:'used',  signal:'REV', desc:'倒车信号', kind:'信号', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'' },
+      { no:'5', state:'used',  signal:'FEAT_F', desc:'功能 F', kind:'信号', dir:'入', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'' },
+      { no:'6', state:'used',  signal:'GND', desc:'模块搭铁', kind:'接地', dir:'出', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'G03 车身' },
+      { no:'7', state:'used',  signal:'CAN_L', desc:'1 号 CAN 低', kind:'信号', dir:'出', amp:'', wire:'0.5', term:'1.5', fuse:'', gnd:'' },
+      { no:'8', state:'blank', signal:'', desc:'', kind:'信号', dir:'入', amp:'', wire:'', term:'', fuse:'', gnd:'' }
+    ]
+  },
+  {
+    id:'c-0003', code:'CN2', model:'DJ7031-2.8-11', cav:3, role:'护套', note:'电源入口',
+    page:'HX-0101-00/2', pins:[
+      { no:'1', state:'used',  signal:'BAT', desc:'常电入（BAT+30）', kind:'电源', dir:'出', amp:'30.0', wire:'1.5', term:'6.3', fuse:'', gnd:'' },
+      { no:'2', state:'used',  signal:'GND', desc:'车身搭铁', kind:'接地', dir:'出', amp:'', wire:'1.0', term:'4.8', fuse:'', gnd:'G01 车身' },
+      { no:'3', state:'res',   signal:'', desc:'备用', kind:'信号', dir:'入', amp:'', wire:'', term:'', fuse:'', gnd:'' }
+    ]
+  },
+  {
+    id:'c-0004', code:'CN3', model:'DJ7041-1.5-21', cav:4, role:'护套', note:'车身模块',
+    page:'HX-0101-00/2', pins:[
+      { no:'1', state:'used',  signal:'CAN_H', desc:'1 号 CAN 高', kind:'信号', dir:'入', amp:'', wire:'0.5', term:'1.5', fuse:'', gnd:'' },
+      { no:'2', state:'used',  signal:'CAN_L', desc:'1 号 CAN 低', kind:'信号', dir:'入', amp:'', wire:'0.5', term:'1.5', fuse:'', gnd:'' },
+      { no:'3', state:'res',   signal:'', desc:'备用', kind:'信号', dir:'入', amp:'', wire:'', term:'', fuse:'', gnd:'' },
+      { no:'4', state:'used',  signal:'GND', desc:'模块搭铁', kind:'接地', dir:'出', amp:'', wire:'0.75', term:'1.5', fuse:'', gnd:'G03 车身' }
+    ]
+  }
+]
+
+const WIRES = [
+  { no:'466', from:{node:'466'}, to:{conn:'CN1',pin:'1'}, wire:'1.5', color:'红', c2:'', len:'850', src:'实测', group:'', note:'常电主干（并接点 466 → 仪表）' },
+  { no:'C1', from:{conn:'CN6A',pin:'1'}, to:{conn:'CN1',pin:'3'}, wire:'0.75', color:'蓝', c2:'', len:'1200', src:'实测', group:'', note:'车速信号' },
+  { no:'E', from:{conn:'CN6A',pin:'4'}, to:{conn:'CN1',pin:'4'}, wire:'0.75', color:'白', c2:'蓝', len:'1150', src:'实测', group:'', note:'倒车电源（白底蓝条）' },
+  { no:'F', from:{conn:'CN6A',pin:'2'}, to:{conn:'CN1',pin:'5'}, wire:'0.75', color:'黄', c2:'', len:'1180', src:'实测', group:'', note:'' },
+  { no:'B1', from:{conn:'CN1',pin:'6'}, to:{conn:'CN2',pin:'2'}, wire:'0.75', color:'黑', c2:'', len:'700', src:'实测', group:'', note:'搭铁' },
+  { no:'CAN-H', from:{conn:'CN3',pin:'1'}, to:{conn:'CN1',pin:'2'}, wire:'0.5', color:'绿', c2:'', len:'640', src:'实测', group:'P1 双绞', note:'' },
+  { no:'CAN-L', from:{conn:'CN3',pin:'2'}, to:{conn:'CN1',pin:'7'}, wire:'0.5', color:'绿', c2:'白', len:'640', src:'实测', group:'P1 双绞', note:'' },
+  { no:'466A', from:{conn:'CN6A',pin:'4'}, to:{node:'466'}, wire:'0.75', color:'红', c2:'', len:'900', src:'实测', group:'', note:'常电支路（倒车电源取自 466）' },
+  { no:'466B', from:{conn:'CN2',pin:'1'}, to:{node:'466'}, wire:'1.5', color:'红', c2:'', len:'1200', src:'实测', group:'', note:'常电支路（BAT+30 进并接点）' },
+  { no:'213213', from:{conn:'CN1',pin:'1'}, to:{conn:'CN1',pin:'2'}, wire:'', color:'', c2:'', len:'', src:'', group:'', note:'缺线径、缺长度，端点也没确认', bad:true }
+]
+
+/* 走向：真实库里只有 1 个并接点，这里给一棵示例树（用来演示交互与属性面板） */
+const NODES = [
+  { id:'n1', type:'接插件', name:'CN2 · 电源入口', conn:'CN2', parent:null, x:20,  y:170 },
+  { id:'n2', type:'分支点', name:'A 点', conn:'', parent:'n1', x:212, y:170 },
+  { id:'n3', type:'接插件', name:'CN1 · 仪表本体', conn:'CN1', parent:'n2', x:404, y:62 },
+  { id:'n4', type:'分支点', name:'B 点', conn:'', parent:'n2', x:404, y:278 },
+  { id:'n5', type:'接插件', name:'CN6A · 仪表面板', conn:'CN6A', parent:'n4', x:596, y:210 },
+  { id:'n6', type:'接插件', name:'CN3 · 车身模块', conn:'CN3', parent:'n4', x:596, y:326 },
+  { id:'n7', type:'并接点', name:'466', conn:'', parent:'n3', x:596, y:62 }
+]
+const SEGMENTS = [
+  { from:'n1', to:'n2', len:'420', src:'实测' },
+  { from:'n2', to:'n3', len:'380', src:'实测' },
+  { from:'n2', to:'n4', len:'450', src:'实测' },
+  { from:'n4', to:'n5', len:'260', src:'估算' },
+  { from:'n4', to:'n6', len:'310', src:'估算' },
+  { from:'n3', to:'n7', len:'120', src:'实测' }
+]
+
+/* 连接：示例配对（真实库里配对件全空） */
+const MATES = [
+  { code:'CN6A', model:'DJ7041-1.5-21', role:'护套', mate:'HX-0102.C01', map:'', state:'ok' },
+  { code:'CN1',  model:'DJ7081-6.3-21', role:'护套', mate:'HX-0102.C02', map:'3-5', state:'oneway' },
+  { code:'CN2',  model:'DJ7031-2.8-11', role:'护套', mate:'', map:'', state:'none' },
+  { code:'CN3',  model:'DJ7041-1.5-21', role:'护套', mate:'', map:'', state:'none' }
+]
+
+const BOM = [
+  { cat:'护套', code:'DJ7041-1.5-21', name:'4 孔护套 1.5 系列', qty:'2', unit:'个', len:'', used:'CN6A、CN3', rm:'' },
+  { cat:'护套', code:'DJ7081-6.3-21', name:'8 孔护套 6.3 系列', qty:'1', unit:'个', len:'', used:'CN1', rm:'' },
+  { cat:'护套', code:'DJ7031-2.8-11', name:'3 孔护套 2.8 系列', qty:'1', unit:'个', len:'', used:'CN2', rm:'' },
+  { cat:'端子', code:'—', name:'端子 1.5 系列', qty:'12', unit:'个', len:'', used:'CN6A 1/2/4、CN1 2–7、CN3 1/2/4', rm:'' },
+  { cat:'端子', code:'—', name:'端子 6.3 系列', qty:'2', unit:'个', len:'', used:'CN1-1、CN2-1', rm:'' },
+  { cat:'端子', code:'—', name:'端子 4.8 系列', qty:'1', unit:'个', len:'', used:'CN2-2', rm:'' },
+  { cat:'防水栓', code:'—', name:'单孔防水栓 1.5 系列', qty:'12', unit:'个', len:'', used:'与端子同数', rm:'' },
+  { cat:'盲堵', code:'—', name:'盲堵（空置孔）', qty:'1', unit:'个', len:'', used:'CN1-8', rm:'预留孔不装盲堵' },
+  { cat:'导线', code:'—', name:'导线 0.5 mm²', qty:'1', unit:'根', len:'1.28 m', used:'CAN-H、CAN-L', rm:'' },
+  { cat:'导线', code:'—', name:'导线 0.75 mm²', qty:'5', unit:'根', len:'5.13 m', used:'C1、E、F、B1、466A', rm:'' },
+  { cat:'导线', code:'—', name:'导线 1.5 mm²', qty:'2', unit:'根', len:'2.05 m', used:'466、466B', rm:'' }
+]
+
+/* 全路径：示例（配对件是示例数据） */
+const PATHS = {
+  'CN6A-1': {
+    label:'CN6A 孔 1（SPD_OUT）',
+    hops:[
+      { t:'HX-0101 · <b>CN6A</b> 孔 1', s:'端子 1.5 · 线径 0.75 · 车速信号输出' },
+      { via:'导线 <b>C1</b> · 蓝 0.75 mm² · 1200 mm · 实测', t:'HX-0101 · <b>CN1</b> 孔 3', s:'SPD · 车速信号' },
+      { via:'配对 <b>CN1 ↔ HX-0102.C01</b> · 孔号映射 3-5', t:'HX-0102 · <b>C01</b> 孔 5', s:'对方已回填，路径继续' },
+      { via:'导线 <b>W0112</b> · 蓝 0.75 mm² · 640 mm', t:'HX-0102 · <b>C02</b> 孔 5', s:'断头：这条线束的 C02 还没填配对件' }
+    ]
+  },
+  'CN1-1': {
+    label:'CN1 孔 1（KL30）',
+    hops:[
+      { t:'HX-0101 · <b>CN1</b> 孔 1', s:'端子 6.3 · 线径 1.5 · 常电输入（主）' },
+      { via:'导线 <b>466</b> · 红 1.5 mm² · 850 mm · 实测', t:'并接点 <b>466</b>', s:'汇入 3 根：466 / 466A / 466B' },
+      { via:'并接点不分方向：向上游继续', t:'HX-0101 · <b>CN2</b> 孔 1', s:'BAT · 常电入（BAT+30）' }
+    ]
+  }
+}
+
+const DEVICES = [
+  { tag:'A1', name:'发动机 ECU', items:[ { c:'CN1', h:'HX-0101' }, { c:'C01', h:'HX-0102' }, { c:'C02', h:'HX-0102' } ] },
+  { tag:'P2', name:'仪表板', items:[ { c:'CN6A', h:'HX-0101' } ] }
+]
+const ORPHANS = [ { c:'CN2', h:'HX-0101' }, { c:'CN3', h:'HX-0101' }, { c:'C01', h:'HX-0102' } ]
+
+/* ───────────── 状态 ───────────── */
+const S = { tab:'pins', conn:'c-0001', node:'n1', path:'CN6A-1', dirty:false }
+const TABS = [
+  { id:'pins',     label:'接插件 / 孔位', cnt:'4',  cls:'' },
+  { id:'wires',    label:'导线',          cnt:'10', cls:'' },
+  { id:'tree',     label:'走向',          cnt:'1',  cls:'warn' },
+  { id:'link',     label:'连接',          cnt:'3',  cls:'warn' },
+  { id:'bom',      label:'物料',          cnt:'11', cls:'' },
+  { id:'progress', label:'完成度',        cnt:'3',  cls:'bad' }
+]
+const TAB_NAME = Object.fromEntries(TABS.map(t => [t.id, t.label]))
+
+/* ───────────── 小工具 ───────────── */
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]))
+const COLOR = { 红:'#d93b30', 蓝:'#3f6fb5', 白:'#ffffff', 黄:'#e0b422', 黑:'#2b2f34', 绿:'#3f8f5a', 灰:'#9aa3b2' }
+function swatch(name, cls='') {
+  if (!name) return '<span class="muted">—</span>'
+  const c = COLOR[name] || '#bbb'
+  const style = cls === 'half' ? `background:linear-gradient(90deg,${COLOR[name]} 50%,var(--c2) 50%)` : ''
+  return `<span class="sw ${cls}" style="background:${cls==='half'?'':c};${style}"></span>${esc(name)}`
+}
+/* 条色在表里只占一个色点：文字放到悬停提示里，省下来的宽度给备注 */
+function colorDot(name) {
+  const c = COLOR[name] || '#bbb'
+  return `<span class="sw" style="background:${c}" title="${esc(name)} 条色"></span>`
+}
+function toast(text) {
+  const box = document.getElementById('toasts')
+  const el = document.createElement('div')
+  el.className = 'toast'; el.innerHTML = text
+  box.appendChild(el)
+  setTimeout(() => el.remove(), 2600)
+}
+
+/* ───────────── 外壳渲染 ───────────── */
+function renderShell() {
+  document.getElementById('hnav').innerHTML = HARNESSES.map(h => `
+    <div class="hrow ${h.active ? 'active' : ''}">
+      <div class="top"><span class="code">${esc(h.code)}</span><span class="nm">${esc(h.name) || '未命名'}</span></div>
+      <div class="sub"><span>${h.n} 接插件</span>${h.active ? '<span>· 当前</span>' : ''}</div>
+    </div>`).join('')
+
+  document.getElementById('tabs').innerHTML = TABS.map(t => `
+    <button class="tab ${S.tab === t.id ? 'active' : ''}" data-tab="${t.id}">
+      ${t.label}<i class="cnt ${t.cls}">${t.cnt}</i>
+    </button>`).join('')
+
+  document.querySelectorAll('.tab').forEach(el => {
+    el.onclick = () => { S.tab = el.dataset.tab; renderShell(); renderBody() }
+  })
+  const mark = document.getElementById('savemark')
+  mark.className = 'savemark' + (S.dirty ? ' dirty' : '')
+  mark.innerHTML = `<i></i>${S.dirty ? '有未保存的改动' : '已保存'}`
+  document.getElementById('st-tab').textContent = TAB_NAME[S.tab]
+}
+
+/* ───────────── 各分区 ───────────── */
+function renderBody() {
+  const box = document.getElementById('tabbody')
+  if (S.tab === 'pins') box.innerHTML = viewPins()
+  if (S.tab === 'wires') box.innerHTML = viewWires()
+  if (S.tab === 'tree') box.innerHTML = viewTree()
+  if (S.tab === 'link') box.innerHTML = viewLink()
+  if (S.tab === 'bom') box.innerHTML = viewBom()
+  if (S.tab === 'progress') box.innerHTML = viewProgress()
+  bindBody()
+}
+
+/* 1. 接插件 / 孔位 */
+function viewPins() {
+  const c = CONNECTORS.find(x => x.id === S.conn) || CONNECTORS[0]
+  const used = c.pins.filter(p => p.state === 'used').length
+  const res = c.pins.filter(p => p.state === 'res').length
+  const blank = c.pins.filter(p => p.state === 'blank').length
+  const pct = Math.round(used / c.cav * 100)
+
+  const nav = CONNECTORS.map(x => {
+    const u = x.pins.filter(p => p.state === 'used').length
+    const r = x.pins.filter(p => p.state === 'res').length
+    const b = x.pins.filter(p => p.state === 'blank').length
+    return `
+      <div class="crow ${x.id === c.id ? 'active' : ''}" data-conn="${x.id}">
+        <div class="r1"><span class="code">${x.code}</span><span class="cav">${x.cav} 孔</span></div>
+        <div class="model">${esc(x.model)}</div>
+        <div class="bar"><i style="width:${Math.round(u / x.cav * 100)}%"></i></div>
+        <div class="meta"><span>已填 ${u}/${x.cav}</span>${r ? `<span>${r} 预留</span>` : ''}${b ? `<span>${b} 空置</span>` : ''}</div>
+      </div>`
+  }).join('')
+
+  const rows = c.pins.map(p => `
+    <tr class="${p.state}">
+      <td class="c-no">${p.no}</td>
+      <td class="c-state"><span class="st ${p.state}"><i></i>${{ used:'已用', res:'预留', blank:'空置' }[p.state]}</span></td>
+      <td class="c-signal ${p.signal ? '' : 'muted'}">${esc(p.signal) || '—'}</td>
+      <td class="c-desc ${p.desc ? '' : 'muted'}">${esc(p.desc) || '—'}</td>
+      <td class="c-kind">${p.kind}</td>
+      <td class="c-dir">${p.dir}</td>
+      <td class="c-amp num">${p.amp || ''}</td>
+      <td class="c-wire num">${p.wire || ''}</td>
+      <td class="c-term">${p.term || ''}</td>
+      <td class="c-src ${p.fuse ? '' : 'muted'}">${p.fuse || '—'}</td>
+      <td class="c-src ${p.gnd ? '' : 'muted'}">${p.gnd || '—'}</td>
+      <td class="c-remark muted">${esc(p.remark || '')}</td>
+    </tr>`).join('')
+
+  return `
+    <div class="pins-layout">
+      <aside class="cnav">
+        <div class="cnav-list">${nav}</div>
+      </aside>
+      <div class="pin-pane">
+        <div class="pane-bar">
+          <div class="ctx">
+            <b>${c.code}</b><span class="sep">·</span>${esc(c.model)}
+            <span class="sep">·</span>${c.cav} 孔
+            <span class="sep">·</span>${esc(c.note)}
+            <span class="sep">·</span>${esc(c.page)}
+          </div>
+          <div class="ops">
+            <select class="mini"><option>标准配置</option><option>高配</option></select>
+            <button class="btn sm">属性…</button>
+            <button class="btn sm primary" data-act="save-pins">保存孔位</button>
+          </div>
+        </div>
+        <div class="scroll">
+          <table class="grid wide">
+            <colgroup>
+              <col class="c-no"><col class="c-state"><col class="c-signal"><col class="c-desc">
+              <col class="c-kind"><col class="c-dir"><col class="c-amp"><col class="c-wire">
+              <col class="c-term"><col class="c-src"><col class="c-src"><col class="c-remark">
+            </colgroup>
+            <thead><tr>
+              <th>孔号</th><th>状态</th><th>信号名</th><th>功能描述</th><th>类型</th><th>方向</th>
+              <th class="num">额定 A</th><th class="num">线径 mm²</th><th>端子系列</th>
+              <th>保险丝</th><th>接地点</th><th>备注</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div class="pin-foot">
+          已用 ${used} · 预留 ${res} · 空置 ${blank}（要盲堵）　|　
+          改动先留在这一页，点「保存孔位」才落盘　|　预留孔 <b>不装</b> 盲堵
+        </div>
+      </div>
+    </div>`
+}
+
+/* 2. 导线 */
+function viewWires() {
+  const total = WIRES.length
+  const meters = (8460 / 1000).toFixed(2)
+  const bad = WIRES.filter(w => w.bad).length
+
+  const row = w => {
+    const end = e => e.node
+      ? `<div class="e1">◇ ${esc(e.node)}</div><div class="e2">并接点</div>`
+      : `<div class="e1">${esc(e.conn)}</div><div class="e2">孔 ${esc(e.pin)}</div>`
+    return `
+      <tr class="${w.bad ? 'bad-row' : ''}">
+        <td class="w-no">${esc(w.no)}</td>
+        <td class="w-end"><div class="end ${w.from.node ? 'node' : ''}">${end(w.from)}</div></td>
+        <td class="w-end"><div class="end ${w.to.node ? 'node' : ''}">${end(w.to)}</div></td>
+        <td class="w-num2 num">${w.wire || '<span class="muted">缺</span>'}</td>
+        <td class="w-color">${swatch(w.color)}</td>
+        <td class="w-c2">${w.c2 ? colorDot(w.c2) : '<span class="muted">—</span>'}</td>
+        <td class="w-num2 num">${w.len || '<span class="muted">缺</span>'}</td>
+        <td class="w-src">${w.src || '<span class="muted">—</span>'}</td>
+        <td class="w-group ${w.group ? '' : 'muted'}" title="${esc(w.group)}">${esc(w.group.split(' ')[0]) || '—'}</td>
+        <td class="w-rm muted" title="${esc(w.note)}">${esc(w.note)}</td>
+        <td class="w-del muted">×</td>
+      </tr>`
+  }
+
+  const splice = `
+    <tr class="group-row"><td colspan="11">◇ 并接点 466 · 3 根线汇入（466 主干、466A 支路、466B 支路）· <span style="color:#8a5a00">并接点不分方向</span></td></tr>`
+  const head = WIRES.filter(w => !(w.from.node === '466' || w.to.node === '466')).map(row)
+  const into = WIRES.filter(w => w.from.node === '466' || w.to.node === '466')
+
+  return `
+    <div class="statbar">
+      <span class="s"><b>${total}</b> 根</span>
+      <span class="s">合计 <b>${meters}</b> m</span>
+      <span class="s">最长 <b>1200</b> mm</span>
+      <span class="s ${bad ? 'bad' : ''}">缺线径 <b>${bad}</b></span>
+      <span class="s">线号重复 <b>0</b></span>
+      <span class="s">端点失效 <b>0</b></span>
+      <span class="s warn">双绞未成对 <b>0</b></span>
+      <span class="fill"></span>
+      <span class="s muted">改动 ${S.dirty ? '未保存' : '已保存'}</span>
+    </div>
+    <div class="pane-bar">
+      <div class="ctx">导线表 · 保存单位是整张表</div>
+      <div class="ops">
+        <button class="btn sm ghost" disabled>撤销</button>
+        <button class="btn sm ghost" disabled>重做</button>
+        <span class="sep">|</span>
+        <button class="btn sm">历史</button>
+        <button class="btn sm">线组…</button>
+        <button class="btn sm">加并接点</button>
+        <button class="btn sm">加一行</button>
+        <button class="btn sm primary" data-act="save-wires">保存导线</button>
+      </div>
+    </div>
+    <div class="scroll">
+      <table class="grid">
+        <colgroup>
+          <col class="w-no"><col class="w-end"><col class="w-end"><col class="w-num2"><col class="w-color">
+          <col class="w-c2"><col class="w-num2"><col class="w-src"><col class="w-group"><col class="w-rm"><col class="w-del">
+        </colgroup>
+        <thead><tr>
+          <th>线号</th><th>起点</th><th>终点</th><th class="num">线径</th><th>颜色</th><th>条色</th>
+          <th class="num">长度 mm</th><th>长度来源</th><th>线组</th><th>备注</th><th></th>
+        </tr></thead>
+        <tbody>
+          ${head.join('')}
+          ${splice}
+          ${into.map(row).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="pin-foot">
+      线号自动发号、删号不复用　|　长度不分来源就等于一律可信：实测 / 计算 / 估算差一个量级　|　
+      红线那行缺线径与长度，物料也算不进去
+    </div>`
+}
+
+/* 3. 走向 */
+function viewTree() {
+  const sel = NODES.find(n => n.id === S.node) || NODES[0]
+  const kids = NODES.filter(n => n.parent === sel.id)
+  const segs = SEGMENTS.filter(s => s.to === sel.id)
+
+  const node = n => {
+    const active = n.id === S.node
+    const w = 132, h = 38
+    const fill = n.type === '接插件' ? '#fff' : n.type === '并接点' ? '#f7f3ff' : '#f7f8fa'
+    const stroke = active ? '#4a69bd' : n.type === '接插件' ? '#c2ccdb' : '#d9dee5'
+    const tag = n.type === '接插件' ? '' : `<tspan fill="#8a93a3" font-size="9.5"> ${n.type}</tspan>`
+    return `
+      <g class="tnode" data-node="${n.id}" style="cursor:pointer">
+        <rect x="${n.x}" y="${n.y}" width="${w}" height="${h}" rx="6"
+          fill="${fill}" stroke="${stroke}" stroke-width="${active ? 2 : 1}"/>
+        <text x="${n.x + 10}" y="${n.y + 16}" font-size="11.5" fill="#1f2430">${esc(n.name)}</text>
+        <text x="${n.x + 10}" y="${n.y + 30}" font-size="10" fill="#6b7280">${esc(n.conn || '—')}${tag}</text>
+      </g>`
+  }
+
+  const path = s => {
+    const a = NODES.find(n => n.id === s.from), b = NODES.find(n => n.id === s.to)
+    if (!a || !b) return ''
+    const x1 = a.x + 132, y1 = a.y + 19
+    const x2 = b.x, y2 = b.y + 19
+    const mx = x1 + Math.max(16, (x2 - x1) / 2)
+    return `
+      <path d="M${x1},${y1} H${mx} V${y2} H${x2}" fill="none" stroke="#c6cedb" stroke-width="1.4"/>
+      <rect x="${mx - 23}" y="${(y1 + y2) / 2 - 8}" width="46" height="15" rx="3" fill="#fbfcfd" stroke="#e2e7ee"/>
+      <text x="${mx}" y="${(y1 + y2) / 2 + 3}" font-size="9" fill="#6b7280" text-anchor="middle">${s.len}</text>`
+  }
+
+  const order = []
+  const walk = (id, depth) => {
+    const n = NODES.find(x => x.id === id); if (!n) return
+    order.push(n)
+    NODES.filter(k => k.parent === id).sort((a, b) => a.y - b.y).forEach(k => walk(k.id, depth + 1))
+  }
+  walk('n1', 0)
+
+  const body = `
+    <div class="field"><label>名称</label><div class="inp">${esc(sel.name)}</div></div>
+    <div class="field"><label>类型</label><div class="inp sel">${esc(sel.type)}</div></div>
+    <div class="field"><label>接插件</label><div class="inp sel ${sel.conn ? '' : 'mutedv'}">${esc(sel.conn) || '（无）'}</div></div>
+    <div class="field"><label>上级</label><div class="inp sel ${sel.parent ? '' : 'mutedv'}">${esc((NODES.find(n => n.id === sel.parent) || {}).name) || '（无：它是起点）'}</div></div>
+    <div class="field"><label>备注</label><div class="inp mutedv">留空就显示接插件编号</div></div>
+
+    <div class="insp-sec">分支段（${segs.length}）<span class="add">＋ 加子节点</span></div>
+    ${segs.length ? segs.map(s => `
+      <div class="segrow">
+        <div class="sr1"><b>${esc((NODES.find(n => n.id === s.from) || {}).name)}</b><span>→ 本节点</span></div>
+        <div class="sr2"><span>长度 ${s.len} mm</span><span>来源 ${s.src}</span></div>
+      </div>`).join('') : '<div class="segrow muted">它是起点，上面没有段</div>'}
+
+    <div class="insp-sec">下级（${kids.length}）</div>
+    ${kids.length ? kids.map(k => `<div class="segrow"><div class="sr1"><b>${esc(k.name)}</b></div></div>`).join('')
+      : '<div class="segrow muted">没有下级</div>'}
+
+    <div style="margin-top:14px; display:flex; gap:6px">
+      <button class="btn sm" style="flex:1">加子节点</button>
+      <button class="btn sm" style="flex:1">删除节点</button>
+    </div>`
+
+  return `
+    <div class="pane-bar">
+      <div class="ctx">编辑中<span class="sep">·</span>${S.dirty ? '<span style="color:var(--card-title-warn)">有未保存的改动</span>' : '与磁盘一致'}</div>
+      <div class="ops">
+        <button class="btn sm ghost" disabled>撤销</button>
+        <button class="btn sm ghost" disabled>重做</button>
+        <button class="btn sm">按接插件铺一版</button>
+        <button class="btn sm primary" data-act="save-tree">保存走向</button>
+      </div>
+    </div>
+    <div class="tree-wrap">
+      <div class="tree-canvas">
+        <div class="canvas-hint">7 个节点 · 6 段 · 无几何坐标（位置是手工拖的，不存盘）</div>
+        <svg viewBox="0 34 740 392" preserveAspectRatio="xMinYMid meet">
+          ${SEGMENTS.map(path).join('')}
+          ${order.map(node).join('')}
+        </svg>
+      </div>
+      <aside class="inspector">
+        <div class="insp-head"><b>节点</b><span class="tag">${esc(sel.type)}</span></div>
+        <div class="insp-body">${body}</div>
+      </aside>
+    </div>`
+}
+
+/* 4. 连接 */
+function viewLink() {
+  const mateRow = m => {
+    const pill = m.state === 'ok' ? '<span class="pill ok"><i></i>已配对</span>'
+      : m.state === 'oneway' ? '<span class="pill warn"><i></i>单向</span>'
+      : '<span class="pill gray"><i></i>悬空</span>'
+    return `
+      <tr>
+        <td class="lk-no"><b class="mono">${m.code}</b></td>
+        <td class="lk-model muted">${esc(m.model)}</td>
+        <td class="lk-role">${esc(m.role)}</td>
+        <td class="lk-mate">${m.mate
+          ? `<span class="mono">${esc(m.mate)}</span>`
+          : '<span class="muted">（没配对：本束到此为止）</span>'}</td>
+        <td class="lk-map">${m.map ? `<span class="mono">${esc(m.map)}</span>` : '<span class="muted">1-1</span>'}</td>
+        <td class="lk-state">${pill}</td>
+      </tr>`
+  }
+
+  const p = PATHS[S.path]
+  const hops = p.hops.map((h, i) => `
+    ${h.via ? `<div class="hop-line">↓ ${h.via}</div>` : ''}
+    <div class="hop">
+      <span class="idx">${i + 1}</span>
+      <div><div class="t">${h.t}</div><div class="s">${h.s}</div></div>
+    </div>`).join('')
+
+  return `
+    <div class="link-wrap">
+      <section class="blk">
+        <div class="blk-head">
+          <b>配对与全路径</b>
+          <span class="note">按已保存的数据算：改完配对件要先点「保存」</span>
+          <span class="fill"></span>
+          <span class="cnt2">4 个接插件 · 1 个单向 · 2 个悬空</span>
+        </div>
+        <table class="grid">
+          <colgroup><col class="lk-no"><col class="lk-model"><col class="lk-role"><col class="lk-mate"><col class="lk-map"><col class="lk-state"></colgroup>
+          <thead><tr><th>本束接插件</th><th>型号</th><th>角色</th><th>配对件（跨线束）</th><th>孔号映射</th><th>状态</th></tr></thead>
+          <tbody>${MATES.map(mateRow).join('')}</tbody>
+        </table>
+        <div class="tip"><span class="ic">!</span><span><b>CN1 → HX-0102.C02 是单向</b>：对方那条线束还没填回来，全路径追到那里会断。这是提示，不挡保存 —— 现实里常常只有一头有数据。</span></div>
+      </section>
+
+      <div class="link-bottom">
+        <section class="blk path">
+          <div class="blk-head">
+            <b>全路径</b><span class="note">穿导线 + 配对件</span>
+            <span class="fill"></span>
+            <select class="mini" data-path>
+              ${Object.entries(PATHS).map(([k, v]) => `<option value="${k}" ${k === S.path ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="hops">${hops}</div>
+          <div class="tip calm"><span class="ic">·</span><span>路径是查询时一站一站穿出来的，存储里没有「终点」字段 —— 配对件一改，路径立刻跟着变。</span></div>
+        </section>
+
+        <section class="blk dev">
+          <div class="blk-head"><b>器件视角</b><span class="note">跨线束</span><span class="fill"></span><span class="cnt2">2 个器件</span></div>
+          ${DEVICES.map(d => `
+            <div class="dev-group">
+              <div class="dg1"><b>${d.tag}</b><span>${esc(d.name)}</span><span class="h">· ${d.items.length} 个插头</span></div>
+              <div class="items">${d.items.map(i => `<span class="it"><b>${i.c}</b> ${i.h}</span>`).join('')}</div>
+            </div>`).join('')}
+          <div class="dev-group orphan">
+            <div class="dg1"><b style="font-family:var(--font-ui)">没挂器件</b><span class="h">${ORPHANS.length} 个</span></div>
+            <div class="items">${ORPHANS.map(i => `<span class="it"><b>${i.c}</b> ${i.h}</span>`).join('')}</div>
+          </div>
+          <div class="tip calm"><span class="ic">·</span><span>没挂器件不等于错：空 = 对接件或悬空端，是正常状态。挂着已删器件才会报。</span></div>
+        </section>
+      </div>
+    </div>`
+}
+
+/* 5. 物料 */
+function viewBom() {
+  let last = ''
+  const counts = {}
+  BOM.forEach(r => { counts[r.cat] = (counts[r.cat] || 0) + 1 })
+  const rows = BOM.map(r => {
+    const head = r.cat !== last
+      ? `<tr class="cat"><td colspan="7"><b>${r.cat}</b><span class="cnum">${counts[r.cat]} 项</span></td></tr>`
+      : ''
+    last = r.cat
+    return head + `
+      <tr>
+        <td class="b-no mono">${r.code === '—' ? '<span class="muted">—</span>' : esc(r.code)}</td>
+        <td class="b-name">${esc(r.name)}</td>
+        <td class="b-qty num">${r.qty}</td>
+        <td class="b-unit muted">${r.unit}</td>
+        <td class="b-len num">${r.len || ''}</td>
+        <td class="b-used muted">${esc(r.used)}</td>
+        <td class="b-rm muted">${esc(r.rm)}</td>
+      </tr>`
+  }).join('')
+
+  return `
+    <div class="bom-head">
+      <span class="s">物料 <b>${BOM.length}</b> 项</span>
+      <span class="s">导线 <b>10</b> 根 · 合计 <b>8.46</b> m</span>
+      <span class="s">上次重算 <b>23:41</b></span>
+      <div class="ops">
+        <span class="s muted">改完孔位不会自己变</span>
+        <button class="btn sm" data-act="recalc">重算</button>
+        <button class="btn sm">导出 CSV</button>
+      </div>
+    </div>
+    <div class="gapbar"><span>!</span><span><b>1 根导线没算进去</b>：线号 213213 缺线径 —— 这份清单不全，补完再发出去。空置孔 1 个（CN1-8）盲堵已计入。</span></div>
+    <div class="bom-wrap">
+      <table class="grid">
+        <colgroup><col class="b-no"><col class="b-name"><col class="b-qty"><col class="b-unit"><col class="b-len"><col class="b-used"><col class="b-rm"></colgroup>
+        <thead><tr>
+          <th>件号</th><th>名称</th><th class="num">数量</th><th>单位</th><th class="num">长度</th><th>用在哪</th><th>备注</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <div class="pin-foot">
+      物料能算出来，一个字节都不存 —— 存一份就总有一天对不上。所以这里永远要看「上次重算」时间。
+    </div>`
+}
+
+/* 6. 完成度 */
+function viewProgress() {
+  const todo = [
+    { t:'CN1 的配对件是单向', why:'对方没填回来，追溯会在那里断（提示，不是错）', go:'连接', tab:'link' },
+    { t:'线号 213213 缺线径和长度', why:'物料少了 1 根线，用量也不准', go:'导线', tab:'wires' },
+    { t:'走向只铺了 1 个节点', why:'4 个接插件都没进树，画不出包扎图', go:'走向', tab:'tree' }
+  ]
+  const ready = [
+    '4 个接插件都有孔位表，孔号连续无缺',
+    '已用孔都有信号名（15/15）',
+    '线号无重复，长度来源齐全（9/10）',
+    '空置孔 1 个，已标盲堵'
+  ]
+
+  return `
+    <div class="done-wrap">
+      <div class="verdict">
+        <div class="vnum">3<em>项未完成</em></div>
+        <div>
+          <div class="big">还不能交给绘图的人</div>
+          <div class="sub">红色数字必须为 0。这些都是「缺什么」，不是「错了什么」—— 系统不判对错。</div>
+        </div>
+      </div>
+
+      <div class="prog">
+        <div class="p">
+          <div class="ph"><b>19</b> 孔<span class="r">0 项</span></div>
+          <div class="bar"><i style="width:100%; background:#7fb27f"></i></div>
+          <div class="foot">15 已用 · 3 预留 · 1 空置</div>
+        </div>
+        <div class="p">
+          <div class="ph"><b>10</b> 导线<span class="r">1 项</span></div>
+          <div class="bar"><i style="width:88%; background:#e0b44a"></i></div>
+          <div class="foot">8.46 m · 缺线径 1 根</div>
+        </div>
+        <div class="p">
+          <div class="ph"><b>1</b> 节点<span class="r">1 项</span></div>
+          <div class="bar"><i style="width:14%; background:#d98f8a"></i></div>
+          <div class="foot">4 个接插件未进树</div>
+        </div>
+        <div class="p">
+          <div class="ph"><b>0/4</b> 配对<span class="r">1 项</span></div>
+          <div class="bar"><i style="width:0%; background:#d98f8a"></i></div>
+          <div class="foot">配对件全空（悬空不是错）</div>
+        </div>
+      </div>
+
+      <div class="cols">
+        <section class="todo">
+          <h4>接下来做这些<span class="n">3</span></h4>
+          <ol>
+            ${todo.map(t => `
+              <li data-goto="${t.tab}">
+                <span class="dot">!</span>
+                <span class="tx">${esc(t.t)}<span class="go">去${t.go} →</span>
+                  <span class="why">${esc(t.why)}</span></span>
+              </li>`).join('')}
+          </ol>
+        </section>
+
+        <section class="todo ready">
+          <h4>已经就绪<span class="n" style="color:#2e7d32">4</span></h4>
+          <ol>
+            ${ready.map(t => `<li style="cursor:default"><span class="dot">✓</span><span class="tx">${esc(t)}</span></li>`).join('')}
+          </ol>
+        </section>
+      </div>
+
+      <div class="footnote">
+        这里只统计「缺什么」，不判对错 —— 校核页这一版不做。<br>
+        数字来自后端：孔位那份是读的时候现算，导线那份是<b>最近一次保存后</b>的统计。正在改的数字看「导线」页顶部。
+      </div>
+    </div>`
+}
+
+/* ───────────── 事件 ───────────── */
+function bindBody() {
+  document.querySelectorAll('[data-conn]').forEach(el => {
+    el.onclick = () => { S.conn = el.dataset.conn; renderBody(); syncCtx() }
+  })
+  document.querySelectorAll('[data-node]').forEach(el => {
+    el.onclick = () => { S.node = el.dataset.node; renderBody() }
+  })
+  const ps = document.querySelector('[data-path]')
+  if (ps) ps.onchange = () => { S.path = ps.value; renderBody() }
+  document.querySelectorAll('[data-goto]').forEach(el => {
+    el.onclick = () => { S.tab = el.dataset.goto; renderShell(); renderBody() }
+  })
+  document.querySelectorAll('[data-act]').forEach(el => {
+    el.onclick = () => {
+      const act = el.dataset.act
+      if (act === 'recalc') { toast('已重算物料；改完孔位不会自己变，所以按钮是明着的'); return }
+      S.dirty = false
+      renderShell()
+      toast('已保存' + (act === 'save-pins' ? '孔位' : act === 'save-wires' ? '导线' : '走向') + '（演示：只改状态，不落盘）')
+    }
+  })
+}
+
+function syncCtx() {
+  document.getElementById('st-ctx').textContent =
+    S.tab === 'pins' ? (CONNECTORS.find(c => c.id === S.conn) || {}).code + ' · ' + (CONNECTORS.find(c => c.id === S.conn) || {}).cav + ' 孔'
+    : S.tab === 'tree' ? '节点 ' + ((NODES.find(n => n.id === S.node) || {}).name || '')
+    : S.tab === 'link' ? (PATHS[S.path] || {}).label
+    : S.tab === 'wires' ? '10 根 · 8.46 m'
+    : S.tab === 'bom' ? BOM.length + ' 项'
+    : '3 项待办'
+}
+
+document.getElementById('savebtn').onclick = () => {
+  S.dirty = false
+  renderShell(); syncCtx()
+  toast('已保存（演示：只改状态，不落盘）')
+}
+
+renderShell(); renderBody(); syncCtx()
+</script>
+</body>
+</html>

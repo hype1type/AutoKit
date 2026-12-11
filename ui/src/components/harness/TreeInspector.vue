@@ -227,15 +227,15 @@ function metersText(): string {
 
 <style scoped>
 .inspector {
-  width: 260px;
+  width: 268px;
   flex: none;
   height: 100%;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  /* 右侧属性面板：一条左竖线，不套卡片 —— 画布和它本来就是同一块工作区 */
+  border-left: 1px solid var(--border);
   background: var(--panel);
-  padding: 8px 10px;
+  padding: 10px 12px 14px;
 }
 
 .title {

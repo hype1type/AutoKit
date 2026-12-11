@@ -40,6 +40,7 @@ function mountGroup(over: Record<string, unknown> = {}) {
       dropHere: false,
       dropBefore: null,
       dropBlocked: false,
+      locked: false,
       ...over
     },
     global: { plugins: [ElementPlus] }

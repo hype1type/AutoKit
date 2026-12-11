@@ -15,6 +15,22 @@
 3. **删用户文件只能进回收站**，不许 `remove_file` / `remove_dir_all` 直接删数据目录里的东西。
    已有的出口是 `carre_core::trash`、`cleanup/preview` 那一套，用它们。
 
+### 0.1 电气模块的项目维度（第二条硬边界）
+
+线束 / 器件 / 电源分配**都挂在项目下**，项目之间零共用文件（`data/harness/p-0001/`）。
+所以：
+
+- **不许写 `harness_root().join(id)`**。路径一律走 `project_dir(project)` 或
+  `store::load_in(project, id)`。漏一处的后果不是少点数据，而是**静默读写到别的项目的
+  同名线束** —— 找 id 会找到两个结果，改的是另一个项目。
+- **每个线束命令必须带 `project`**。前端不要绕开 `api/harness.ts` 的 `harnessCall`
+  直接 `invoke`（少一个参数，后端一律拒绝）。
+- 写操作还要核「这条线束的目录在不在本项目里」（`store::save`）：切项目时上一个项目的
+  保存请求可能还在飞，回来时已经指向新项目了。
+- **复用只能是派生（复制 + 换 id），不能共享**。共享会让「B 项目改一处 A 跟着变」。
+
+契约见 `docs/harness-model.md` §0.1，理由见 `docs/harness-architecture.md` §6.0。
+
 ---
 
 ## 1. 分层：谁能调谁、谁该放什么

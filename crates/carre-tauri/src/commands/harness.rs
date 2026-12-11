@@ -14,6 +14,7 @@ mod harness_power_rows;
 mod harness_rows;
 mod harness_schematic_rows;
 mod power;
+mod project;
 mod schematic;
 mod wires;
 pub use harness_group_rows::*;
@@ -21,6 +22,7 @@ pub use harness_power_rows::*;
 pub use harness_rows::*;
 pub use harness_schematic_rows::*;
 pub use power::*;
+pub use project::*;
 pub use schematic::*;
 pub use wires::*;
 
@@ -53,14 +55,20 @@ fn problems_message(problems: &[String]) -> String {
 
 // ───────────────────────────── 内部实现 ─────────────────────────────
 
-/// 清单（读 `index.json`，不碰 meta）。
-pub fn list() -> Vec<HarnessRow> {
-    harness::load_index().iter().map(HarnessRow::of).collect()
+/// 清单（读本项目 `index.json`，不碰 meta）。
+///
+/// **每个线束命令都带 `project`**：项目之间一个文件都不共用，路径只能由
+/// 「项目 + 名字」拼出来。少传一个参数不等于「全局」，等于「写进别的项目」。
+pub fn list(project: &str) -> Vec<HarnessRow> {
+    harness::load_index(project.trim())
+        .iter()
+        .map(HarnessRow::of)
+        .collect()
 }
 
 /// 打开一条线束：meta + 每个接插件的孔位表 + 完成度。
-pub fn load(id: &str) -> CmdResult<HarnessDoc> {
-    let harness = harness::Harness::load(id.trim()).map_err(invalid_owned)?;
+pub fn load(project: &str, id: &str) -> CmdResult<HarnessDoc> {
+    let harness = harness::load_in(project.trim(), id.trim()).map_err(invalid_owned)?;
     let sets: Vec<PinSet> = harness
         .connectors
         .iter()
@@ -79,18 +87,18 @@ pub fn load(id: &str) -> CmdResult<HarnessDoc> {
     })
 }
 
-/// 新建一条线束。
-pub fn create(code: &str, name: &str) -> CmdResult<HarnessRow> {
-    let harness = harness::create(code, name).map_err(invalid_owned)?;
+/// 新建一条线束（线束号只在本项目内查重）。
+pub fn create(project: &str, code: &str, name: &str) -> CmdResult<HarnessRow> {
+    let harness = harness::create(project.trim(), code, name).map_err(invalid_owned)?;
     Ok(HarnessRow::of(&harness.head()))
 }
 
 /// 存一条线束的头 + 接插件（孔位表走 `save_pins`，不在这里）。
-pub fn save(row: HarnessDoc) -> CmdResult<HarnessRow> {
+pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
     if row.code.trim().is_empty() {
         return Err(invalid("线束号不能空"));
     }
-    let mut harness = Harness::load(row.id.trim()).map_err(invalid_owned)?;
+    let mut harness = harness::load_in(project.trim(), row.id.trim()).map_err(invalid_owned)?;
     harness.code = row.code.trim().to_string();
     harness.name = row.name;
     harness.remark = row.remark;
@@ -138,13 +146,13 @@ pub fn save(row: HarnessDoc) -> CmdResult<HarnessRow> {
         return Err(invalid("分支段里有环：走向必须是一棵树，先去掉回边"));
     }
 
-    let head = harness::save(&harness).map_err(invalid_owned)?;
+    let head = harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(HarnessRow::of(&head))
 }
 
-/// 删一条线束（目录进回收站，不真删）。
-pub fn delete(id: &str) -> CmdResult<bool> {
-    harness::delete(id.trim()).map_err(invalid_owned)?;
+/// 删一条线束（目录进本项目回收站，不真删）。
+pub fn delete(project: &str, id: &str) -> CmdResult<bool> {
+    harness::delete(project.trim(), id.trim()).map_err(invalid_owned)?;
     Ok(true)
 }
 
@@ -152,8 +160,8 @@ pub fn delete(id: &str) -> CmdResult<bool> {
 ///
 /// 「按孔数铺好」很重要：界面打开就是「孔号已经在那儿、状态全是空置」，
 /// 人只需要填功能 —— 孔号不许手打，这是消掉「孔号写错」的唯一办法。
-pub fn pins(harness_id: &str, connector_id: &str) -> CmdResult<PinSetRow> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn pins(project: &str, harness_id: &str, connector_id: &str) -> CmdResult<PinSetRow> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let connector = harness
         .connector(connector_id.trim())
         .ok_or_else(|| bad(format!("线束里没有接插件 {connector_id}")))?;
@@ -166,8 +174,8 @@ pub fn pins(harness_id: &str, connector_id: &str) -> CmdResult<PinSetRow> {
 }
 
 /// 存一个接插件的孔位表。孔号以「接插件孔数」为准，多出来的裁掉。
-pub fn save_pins(harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let connector = harness
         .connector(set.connector.trim())
         .ok_or_else(|| bad(format!("线束里没有接插件 {}", set.connector)))?;
@@ -186,7 +194,7 @@ pub fn save_pins(harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
     // 保险丝 / 接地点的引用当场校验：悬空引用看着像填好了（图上画着 F07，盒子里
     // 却没有这条），没填的一眼看得出来，悬空的要装车才发现（§21）。
     let pins: Vec<harness::Pin> = inner.into_iter().map(PinRow::into_pin).collect();
-    let power = harness::load_power();
+    let power = harness::load_power(project.trim());
     let mut refs = Vec::new();
     for pin in &pins {
         refs.extend(harness::pin_ref_problems(pin, &power.fuses, &power.grounds));
@@ -212,16 +220,16 @@ pub fn save_pins(harness_id: &str, mut set: PinSetRow) -> CmdResult<PinSetRow> {
 }
 
 /// 物料清单（从孔位表 + 导线 + 电器库现算）。
-pub fn bom(harness_id: &str, electric: &Electric) -> CmdResult<BomRow> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn bom(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<BomRow> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     Ok(collect_bom(&harness, electric))
 }
 
 /// 物料清单导出成 CSV 文本（前端拿「另存为」的路径写盘）。
 ///
 /// 不在后端写文件：写哪个目录、叫什么名是用户的决定，界面已经有现成的对话框。
-pub fn bom_csv(harness_id: &str, electric: &Electric) -> CmdResult<String> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn bom_csv(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<String> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let output = harness::bom_of(
         &harness.connectors,
         &load_sets(&harness),
@@ -258,14 +266,14 @@ fn load_sets(harness: &Harness) -> Vec<PinSet> {
 }
 
 /// 走向树（节点 + 分支段 + 能不能画）。布局不在这里算。
-pub fn tree(harness_id: &str) -> CmdResult<TreeDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
 }
 
 /// 「按接插件铺一版」走向：只在还没有走向时允许，**绝不覆盖人改过的那棵**。
-pub fn seed_tree(harness_id: &str) -> CmdResult<TreeDoc> {
-    let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn seed_tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
+    let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     // 只看走向树里的节点：并接点不算「已经有走向」，否则建了几个并接点就再也铺不了树
     let seeded = harness
         .nodes
@@ -282,7 +290,7 @@ pub fn seed_tree(harness_id: &str) -> CmdResult<TreeDoc> {
     nodes.extend(splice_nodes(&harness));
     harness.nodes = nodes;
     harness.segments = segments;
-    harness::save(&harness).map_err(invalid_owned)?;
+    harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
 }
 
@@ -293,11 +301,12 @@ pub fn seed_tree(harness_id: &str) -> CmdResult<TreeDoc> {
 /// 校验是硬门：环、两个上级、悬空的边、孤立节点、有长度没来源，全都拒。
 /// 这些不是风格问题 —— 布局算法遇到任何一个都会画出一团，或者直接递归到崩。
 pub fn save_tree(
+    project: &str,
     harness_id: &str,
     nodes: Vec<NodeRow>,
     segments: Vec<SegmentRow>,
 ) -> CmdResult<TreeDoc> {
-    let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+    let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let mut nodes: Vec<Node> = nodes.into_iter().map(NodeRow::into_node).collect();
     let mut segments: Vec<Segment> = segments.into_iter().map(SegmentRow::into_segment).collect();
 
@@ -318,7 +327,7 @@ pub fn save_tree(
     nodes.extend(keep);
     harness.nodes = nodes;
     harness.segments = segments;
-    harness::save(&harness).map_err(invalid_owned)?;
+    harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
 }
 
@@ -332,18 +341,21 @@ fn splice_nodes(harness: &Harness) -> Vec<Node> {
         .collect()
 }
 
-/// 器件清单（全局，跨线束）。
-pub fn devices() -> Vec<DeviceRow> {
-    harness::load_devices().iter().map(DeviceRow::of).collect()
+/// 器件清单（本项目；器件跨线束，但不跨项目）。
+pub fn devices(project: &str) -> Vec<DeviceRow> {
+    harness::load_devices(project.trim())
+        .iter()
+        .map(DeviceRow::of)
+        .collect()
 }
 
 /// 新增 / 覆写一个器件（按 id）。
-pub fn save_device(row: DeviceRow) -> CmdResult<DeviceRow> {
+pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
     let mut device = row.into_device();
     if device.tag.is_empty() {
         return Err(invalid("器件位号不能空（A1 / K3 / M12）"));
     }
-    let mut all = harness::load_devices();
+    let mut all = harness::load_devices(project.trim());
     if device.id.is_empty() {
         device.id = harness::next_id(all.iter().map(|item| item.id.as_str()), "d-");
     }
@@ -351,24 +363,24 @@ pub fn save_device(row: DeviceRow) -> CmdResult<DeviceRow> {
         Some(slot) => *slot = device.clone(),
         None => all.push(device.clone()),
     }
-    harness::save_devices(&mut all).map_err(invalid_owned)?;
+    harness::save_devices(project.trim(), &mut all).map_err(invalid_owned)?;
     Ok(DeviceRow::of(&device))
 }
 
 /// 删一个器件。已经指向它的接插件**不会**被跟着改（引用留下，界面上标出来）。
-pub fn remove_device(id: &str) -> CmdResult<bool> {
-    let mut all = harness::load_devices();
+pub fn remove_device(project: &str, id: &str) -> CmdResult<bool> {
+    let mut all = harness::load_devices(project.trim());
     let before = all.len();
     all.retain(|item| item.id != id.trim());
-    harness::save_devices(&mut all).map_err(invalid_owned)?;
+    harness::save_devices(project.trim(), &mut all).map_err(invalid_owned)?;
     Ok(all.len() != before)
 }
 
 // ─────────────────────── 线组（双绞 / 屏蔽） ───────────────────────
 
 /// 线组 + 从导线反查出来的成员 + 结构问题。
-pub fn groups(harness_id: &str) -> CmdResult<GroupDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn groups(project: &str, harness_id: &str) -> CmdResult<GroupDoc> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     Ok(collect_group_doc(&harness, 0))
 }
 
@@ -391,8 +403,8 @@ fn collect_group_doc(harness: &Harness, cleared: usize) -> GroupDoc {
 /// 删掉的组会顺手把指向它的导线清成未分组：拦着不让删，只会逼人先去导线表把
 /// 几百根线一根根清空。清掉几根要如实报回去（`cleared`），界面上得告诉人
 /// 「有 3 根线失去了分组」—— 静默改别人的数据比报错更坏。
-pub fn save_groups(harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc> {
-    let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn save_groups(project: &str, harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc> {
+    let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let mut groups: Vec<harness::WireGroup> = rows.into_iter().map(GroupRow::into_group).collect();
 
     // 先补 id：导线引用的是 id，新组没有 id 就永远引用不到
@@ -423,7 +435,7 @@ pub fn save_groups(harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc>
     }
 
     harness.groups = groups;
-    harness::save(&harness).map_err(invalid_owned)?;
+    harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     if cleared > 0 {
         harness.save_wires(&wires).map_err(invalid_owned)?;
     }
@@ -433,122 +445,163 @@ pub fn save_groups(harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc>
 // ───────────────────────────── Tauri 壳 ─────────────────────────────
 
 #[tauri::command]
-pub fn harness_list(_state: State<'_, AppState>) -> CmdResult<Vec<HarnessRow>> {
-    Ok(list())
+pub fn harness_list(_state: State<'_, AppState>, project: String) -> CmdResult<Vec<HarnessRow>> {
+    Ok(list(&project))
 }
 
 #[tauri::command]
-pub fn harness_load(_state: State<'_, AppState>, id: String) -> CmdResult<HarnessDoc> {
-    load(&id)
+pub fn harness_load(_state: State<'_, AppState>, project: String, id: String) -> CmdResult<HarnessDoc> {
+    load(&project, &id)
 }
 
 #[tauri::command]
 pub fn harness_create(
     _state: State<'_, AppState>,
+    project: String,
     code: String,
     name: String,
 ) -> CmdResult<HarnessRow> {
-    create(&code, &name)
+    create(&project, &code, &name)
 }
 
 #[tauri::command]
-pub fn harness_save(_state: State<'_, AppState>, harness: HarnessDoc) -> CmdResult<HarnessRow> {
-    save(harness)
+pub fn harness_save(
+    _state: State<'_, AppState>,
+    project: String,
+    harness: HarnessDoc,
+) -> CmdResult<HarnessRow> {
+    save(&project, harness)
 }
 
 #[tauri::command]
-pub fn harness_delete(_state: State<'_, AppState>, id: String) -> CmdResult<bool> {
-    delete(&id)
+pub fn harness_delete(_state: State<'_, AppState>, project: String, id: String) -> CmdResult<bool> {
+    delete(&project, &id)
 }
 
 #[tauri::command]
 pub fn harness_pins(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     connector_id: String,
 ) -> CmdResult<PinSetRow> {
-    pins(&harness_id, &connector_id)
+    pins(&project, &harness_id, &connector_id)
 }
 
 #[tauri::command]
 pub fn harness_save_pins(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     pins: PinSetRow,
 ) -> CmdResult<PinSetRow> {
-    save_pins(&harness_id, pins)
+    save_pins(&project, &harness_id, pins)
 }
 
 #[tauri::command]
-pub fn harness_bom(state: State<'_, AppState>, harness_id: String) -> CmdResult<BomRow> {
-    bom(&harness_id, &state.electric())
+pub fn harness_bom(
+    state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<BomRow> {
+    bom(&project, &harness_id, &state.electric())
 }
 
 #[tauri::command]
-pub fn harness_bom_csv(state: State<'_, AppState>, harness_id: String) -> CmdResult<String> {
-    bom_csv(&harness_id, &state.electric())
+pub fn harness_bom_csv(
+    state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<String> {
+    bom_csv(&project, &harness_id, &state.electric())
 }
 
 #[tauri::command]
-pub fn harness_tree(_state: State<'_, AppState>, harness_id: String) -> CmdResult<TreeDoc> {
-    tree(&harness_id)
+pub fn harness_tree(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<TreeDoc> {
+    tree(&project, &harness_id)
 }
 
 #[tauri::command]
 pub fn harness_save_tree(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     nodes: Vec<NodeRow>,
     segments: Vec<SegmentRow>,
 ) -> CmdResult<TreeDoc> {
-    save_tree(&harness_id, nodes, segments)
+    save_tree(&project, &harness_id, nodes, segments)
 }
 
 #[tauri::command]
-pub fn harness_seed_tree(_state: State<'_, AppState>, harness_id: String) -> CmdResult<TreeDoc> {
-    seed_tree(&harness_id)
+pub fn harness_seed_tree(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<TreeDoc> {
+    seed_tree(&project, &harness_id)
 }
 
 #[tauri::command]
-pub fn harness_devices(_state: State<'_, AppState>) -> CmdResult<Vec<DeviceRow>> {
-    Ok(devices())
+pub fn harness_devices(_state: State<'_, AppState>, project: String) -> CmdResult<Vec<DeviceRow>> {
+    Ok(devices(&project))
 }
 
 #[tauri::command]
-pub fn harness_save_device(_state: State<'_, AppState>, device: DeviceRow) -> CmdResult<DeviceRow> {
-    save_device(device)
+pub fn harness_save_device(
+    _state: State<'_, AppState>,
+    project: String,
+    device: DeviceRow,
+) -> CmdResult<DeviceRow> {
+    save_device(&project, device)
 }
 
 #[tauri::command]
-pub fn harness_remove_device(_state: State<'_, AppState>, id: String) -> CmdResult<bool> {
-    remove_device(&id)
+pub fn harness_remove_device(
+    _state: State<'_, AppState>,
+    project: String,
+    id: String,
+) -> CmdResult<bool> {
+    remove_device(&project, &id)
 }
 
 #[tauri::command]
-pub fn harness_groups(_state: State<'_, AppState>, harness_id: String) -> CmdResult<GroupDoc> {
-    groups(&harness_id)
+pub fn harness_groups(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<GroupDoc> {
+    groups(&project, &harness_id)
 }
 
 #[tauri::command]
 pub fn harness_save_groups(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     groups: Vec<GroupRow>,
 ) -> CmdResult<GroupDoc> {
-    save_groups(&harness_id, groups)
+    save_groups(&project, &harness_id, groups)
 }
 
 // ─────────────────────── 配对 / 全路径（跨线束） ───────────────────────
 
-/// 读全部线束，用来建跨线束索引。
+/// 读**本项目**全部线束，用来建跨线束索引。
+///
+/// 只读本项目是隔离的一半：配对候选、反查、电源汇总都从这里出发，只要漏掉一处
+/// 「按项目过滤」，别的项目的接插件就会出现在下拉里，配对能真的追过去 ——
+/// 追出一条物理上不存在的线，且全程不报错。
 ///
 /// 读坏的那条**跳过并记下来**：一条数据坏了不该让整个配对页白屏，但也不能当没
 /// 发生 —— 少一条线束，配对就会显示成「悬空」，人会去改本该正确的数据。
-fn load_all() -> (Vec<Harness>, Vec<String>) {
+fn load_all(project: &str) -> (Vec<Harness>, Vec<String>) {
     let mut list = Vec::new();
     let mut notes = Vec::new();
-    for head in harness::load_index() {
-        match Harness::load(&head.id) {
+    for head in harness::load_index(project.trim()) {
+        match harness::load_in(project.trim(), &head.id) {
             Ok(item) => list.push(item),
             Err(err) => notes.push(format!("线束 {} 读不出来：{err}", head.code)),
         }
@@ -556,21 +609,23 @@ fn load_all() -> (Vec<Harness>, Vec<String>) {
     (list, notes)
 }
 
-/// 全部线束的接插件（配对下拉要跨线束选）。
-pub fn catalog() -> CmdResult<Vec<MateRow>> {
-    let (all, _) = load_all();
+/// 本项目全部线束的接插件（配对下拉要跨线束选，但**不跨项目**）。
+pub fn catalog(project: &str) -> CmdResult<Vec<MateRow>> {
+    let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
     Ok(book.all().into_iter().map(|item| MateRow::of(item, &book)).collect())
 }
 
 /// 连接页：配对表 + 配对问题 + 器件视角。
-pub fn connections(harness_id: &str) -> CmdResult<ConnectionsDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
-    let (all, mut problems) = load_all();
+pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let (all, mut problems) = load_all(project);
     let book = harness::MateCatalog::of(&all);
 
     problems.extend(harness::mate_problems(&harness, &book));
-    let (groups, orphans) = harness::device_groups(&book, &harness::load_devices());
+    let devices = harness::load_devices(project.trim());
+    problems.extend(harness::device_problems(&book, &devices));
+    let (groups, orphans) = harness::device_groups(&book, &devices);
 
     Ok(ConnectionsDoc {
         mates: harness
@@ -599,8 +654,8 @@ pub fn connections(harness_id: &str) -> CmdResult<ConnectionsDoc> {
 }
 
 /// 从一个端子往后追全路径（穿导线、穿配对件）。
-pub fn trace(harness_id: &str, connector: &str, pin: &str) -> CmdResult<TraceDoc> {
-    let (all, _) = load_all();
+pub fn trace(project: &str, harness_id: &str, connector: &str, pin: &str) -> CmdResult<TraceDoc> {
+    let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
     Ok(TraceDoc::of(&harness::trace_terminal(
         &book,
@@ -612,14 +667,14 @@ pub fn trace(harness_id: &str, connector: &str, pin: &str) -> CmdResult<TraceDoc
 
 // ─────────────────────── 反向索引（图纸 / 接插件 / 导线 / 器件） ───────────────────────
 
-/// 全库反查索引。**一次给全量**，界面自己过滤。
+/// 本项目反查索引。**一次给全量**，界面自己过滤。
 ///
 /// 为什么不接一个 `query` 参数在后端筛：筛一次就要把全部线束的导线从盘上再读一遍，
 /// 打字时每敲一个字都读一遍，几百毫秒起步。一次给全、前端 `contains`，
 /// 现在的数据量（几条线束）不到一秒就建完。真到上万根线再改成后端分页。
-pub fn index() -> CmdResult<IndexDocRow> {
-    let (all, mut problems) = load_all();
-    let mut doc = harness::build_index(&all, &harness::load_devices());
+pub fn index(project: &str) -> CmdResult<IndexDocRow> {
+    let (all, mut problems) = load_all(project);
+    let mut doc = harness::build_index(&all, &harness::load_devices(project.trim()));
     // 读不出来的线束排在最前面：索引少一条，反查就会「明明有却搜不到」
     problems.extend(doc.problems);
     doc.problems = problems;
@@ -634,8 +689,8 @@ pub fn index() -> CmdResult<IndexDocRow> {
 /// 必须带 `harness_id`：接插件 id 只在一束里唯一，不带线束到底查哪一条得靠猜。
 ///
 /// **只查询、不拦截**：删不删由人定，这一层只把「删了会怎样」说清。
-pub fn impact(kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow> {
-    let (all, _) = load_all();
+pub fn impact(project: &str, kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow> {
+    let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
     let id = id.trim();
 
@@ -652,7 +707,7 @@ pub fn impact(kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow>
             }
         }
         "device" => {
-            let device = harness::load_devices()
+            let device = harness::load_devices(project.trim())
                 .into_iter()
                 .find(|item| item.id == id)
                 .ok_or_else(|| bad(format!("没有器件 {id}")))?;
@@ -666,31 +721,42 @@ pub fn impact(kind: &str, id: &str, harness_id: &str) -> CmdResult<ImpactDocRow>
 }
 
 #[tauri::command]
-pub fn harness_catalog() -> CmdResult<Vec<MateRow>> {
-    catalog()
+pub fn harness_catalog(project: String) -> CmdResult<Vec<MateRow>> {
+    catalog(&project)
 }
 
 #[tauri::command]
 pub fn harness_connections(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
 ) -> CmdResult<ConnectionsDoc> {
-    connections(&harness_id)
+    connections(&project, &harness_id)
 }
 
 #[tauri::command]
-pub fn harness_trace(harness_id: String, connector: String, pin: String) -> CmdResult<TraceDoc> {
-    trace(&harness_id, &connector, &pin)
+pub fn harness_trace(
+    project: String,
+    harness_id: String,
+    connector: String,
+    pin: String,
+) -> CmdResult<TraceDoc> {
+    trace(&project, &harness_id, &connector, &pin)
 }
 
 #[tauri::command]
-pub fn harness_index() -> CmdResult<IndexDocRow> {
-    index()
+pub fn harness_index(project: String) -> CmdResult<IndexDocRow> {
+    index(&project)
 }
 
 #[tauri::command]
-pub fn harness_impact(kind: String, id: String, harness_id: String) -> CmdResult<ImpactDocRow> {
-    impact(&kind, &id, &harness_id)
+pub fn harness_impact(
+    project: String,
+    kind: String,
+    id: String,
+    harness_id: String,
+) -> CmdResult<ImpactDocRow> {
+    impact(&project, &kind, &id, &harness_id)
 }
 
 #[cfg(test)]

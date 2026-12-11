@@ -1,20 +1,17 @@
 <script setup lang="ts">
 /**
- * 线束的身份信息：编号 / 名称 / 图号，以及保存、删除。
+ * 线束头：一行装下「身份 + 指标 + 操作」。
  *
- * 为什么单独拆出来：这三项原来挤在详情头部一行裸输入框里，和「保存 / 删除」
- * 混在同一条线上 —— 看不出哪个是标题、哪个是按钮，图号还是一个 220px 的
- * 「多个用、分隔」长条（改中间那个要数逗号）。
+ * 以前这里是两行卡片（编号一行、图号一行），单它自己就占七十多像素；而这一页
+ * 真正要读的是下面的表。现在压成一条**页头带**：左侧等宽字体的编号 + 名称 +
+ * 图号 chip，中间四个指标（接插件 / 孔 / 导线 / 米数），右侧保存状态与按钮。
  *
- * 现在分两层：
+ * **改都走弹窗（`HarnessDialog`）**：这几个字段天天要读、很少要改，就地编辑会让
+ * 每个字段都长着输入框边框，读的时候一直在提示「你能改我」。标题本身也能点开
+ * 弹窗，给「不知道点编辑」的人留一条路。
  *
- * - **第一行是身份**：`HX-0101 · 前舱线束`，等宽字体 + 正常字体，读起来像标题；
- *   出错的标记与存盘操作留在右侧。
- * - **第二行是图号**：一条一个只读 chip。
- *
- * **改都走弹窗（`HarnessDialog`）**。这两行天天要读、很少要改，就地编辑会让每个
- * 字段都长着输入框的边框与 hover 态 —— 读的时候一直在提示「你能改我」，反而看不出
- * 哪个是标题。标题本身也能点开弹窗，给「不知道点编辑」的人留一条路。
+ * 指标由父算好传进来：孔数是 `draft.pins` 的行数之和，米数来自物料清单
+ * （**不在这里再算一遍** —— 前端算一套就会和导出、和批量导入算出不同结果）。
  */
 import { ref } from 'vue'
 import { Edit } from '@element-plus/icons-vue'
@@ -29,6 +26,8 @@ const props = defineProps<{
   dirty: boolean
   /** 正在存盘。 */
   busy?: boolean
+  /** 页头带上的四个指标（父算好；`meters` 空串就不显示）。 */
+  stats?: { connectors: number; pins: number; wires: number; meters: string }
 }>()
 
 const emit = defineEmits<{
@@ -53,26 +52,39 @@ function applyInfo(info: {
 </script>
 
 <template>
-  <header class="head">
-    <div class="row ident">
-      <span class="code mono" title="点一下改线束信息" @click="showInfo = true">
+  <header class="headbelt">
+    <div class="hb-id">
+      <span class="code hb-code mono" title="点一下改线束信息" @click="showInfo = true">
         {{ doc.code || '新手线束' }}
       </span>
-      <span class="sep">·</span>
-      <span class="name" :class="{ blank: !doc.name }" @click="showInfo = true">
+      <span
+        class="name hb-name"
+        :class="{ blank: !doc.name }"
+        title="点一下改线束信息"
+        @click="showInfo = true"
+      >
         {{ doc.name || '未命名线束' }}
       </span>
-      <span class="fill" />
-      <span v-if="dirty" class="dirty">未保存</span>
-      <el-button size="small" text :icon="Edit" @click="showInfo = true">编辑</el-button>
-      <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存</el-button>
-      <el-button size="small" @click="emit('remove')">删除</el-button>
+      <span v-for="(sheet, index) in doc.drawings" :key="index" class="chip mono">{{ sheet }}</span>
+      <span v-if="!doc.drawings.length" class="chip ghost">还没有图号</span>
     </div>
 
-    <div class="row drawings">
-      <span class="label">图号</span>
-      <span v-for="(sheet, index) in doc.drawings" :key="index" class="chip mono">{{ sheet }}</span>
-      <span v-if="!doc.drawings.length" class="hint">还没有图号：导线按接插件的图页继承</span>
+    <div v-if="stats" class="hb-stats">
+      <span><b>{{ stats.connectors }}</b> 接插件</span>
+      <span><b>{{ stats.pins }}</b> 孔</span>
+      <span><b>{{ stats.wires }}</b> 导线</span>
+      <span v-if="stats.meters"><b>{{ stats.meters }}</b> m</span>
+    </div>
+
+    <div class="hb-ops">
+      <span class="savemark" :class="{ dirty }" :title="dirty ? '改动还在这一屏，没落盘' : '与磁盘一致'">
+        <i />{{ dirty ? '有未保存的改动' : '已保存' }}
+      </span>
+      <el-button size="small" text :icon="Edit" @click="showInfo = true">编辑</el-button>
+      <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存</el-button>
+      <el-button size="small" text title="整条线束进回收站（不是真删）" @click="emit('remove')">
+        删除
+      </el-button>
     </div>
 
     <HarnessDialog v-model="showInfo" :doc="doc" @save="applyInfo" />
@@ -80,34 +92,38 @@ function applyInfo(info: {
 </template>
 
 <style scoped>
-.head {
-  flex: none;
-  padding: 8px 16px 7px;
+/* 一条带子：原来这里是两行卡片，占七十多像素，而这一页要读的是表 */
+.headbelt {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 14px 8px;
   border-bottom: 1px solid var(--border);
 }
 
-.row {
+.hb-id {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   min-width: 0;
 }
 
-.ident {
-  font-size: 14px;
-}
-
 .code {
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .name {
-  color: var(--muted);
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--muted);
   cursor: pointer;
 }
 
@@ -115,41 +131,73 @@ function applyInfo(info: {
   color: var(--hint-text);
 }
 
-.sep {
-  color: var(--hint-text);
-}
-
-.fill {
-  flex: 1;
-}
-
-.dirty {
-  font-size: 11px;
-  color: var(--card-warn);
-}
-
-.drawings {
-  margin-top: 4px;
-  gap: 4px;
-  flex-wrap: wrap;
-  font-size: 11px;
-}
-
-.label {
-  color: var(--hint-text);
-}
-
-/* 图号只是标注，不是控件：去边框、浅底，比一排白底 chip 安静 */
+/* 图号只是标注，不是控件：描边 chip，比一排实底标签安静 */
 .chip {
-  padding: 0 7px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--toolbar-bg);
+  font-size: 10.5px;
   line-height: 17px;
   color: var(--muted);
-  background: var(--row-hover);
+  white-space: nowrap;
 }
 
-.hint {
+.chip.ghost {
   color: var(--hint-text);
+  border-style: dashed;
+}
+
+.hb-stats {
+  display: flex;
+  gap: 14px;
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.hb-stats span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.hb-stats b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.hb-ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.savemark {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.savemark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sep-text);
+  display: inline-block;
+}
+
+.savemark.dirty {
+  color: var(--card-title-warn);
+}
+
+.savemark.dirty i {
+  background: var(--card-warn);
 }
 </style>

@@ -18,8 +18,8 @@ use super::{
 };
 
 /// 打开导线页：全表 + 统计 + 历史清单。
-pub fn wire_doc(harness_id: &str) -> CmdResult<WireDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn wire_doc(project: &str, harness_id: &str) -> CmdResult<WireDoc> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     Ok(collect_wire_doc(&harness))
 }
 
@@ -60,11 +60,12 @@ fn collect_wire_doc(harness: &Harness) -> WireDoc {
 /// 分两次写就会出现「并接点存了、导线没存」或者反过来 —— 而反过来那半，
 /// 导线指向的节点根本不存在。
 pub fn save_wires(
+    project: &str,
     harness_id: &str,
     rows: Vec<WireRow>,
     splices: Vec<SpliceRow>,
 ) -> CmdResult<WireDoc> {
-    let mut harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+    let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let mut wires: Vec<Wire> = rows.into_iter().map(WireRow::into_wire).collect();
 
     // 并接点：先补 id（前端不可能知道 `n-0007` 有没有被用掉）
@@ -133,33 +134,39 @@ pub fn save_wires(
 ///
 /// 恢复**本身也是一次保存**：当前内容会先被存成一份新快照，所以「恢复错了」
 /// 还能再恢复回来。
-pub fn restore_wires(harness_id: &str, stamp: &str) -> CmdResult<WireDoc> {
-    let harness = Harness::load(harness_id.trim()).map_err(invalid_owned)?;
+pub fn restore_wires(project: &str, harness_id: &str, stamp: &str) -> CmdResult<WireDoc> {
+    let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let wires = harness.snapshot(stamp.trim()).map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
     Ok(collect_wire_doc(&harness))
 }
 
 #[tauri::command]
-pub fn harness_wires(_state: State<'_, AppState>, harness_id: String) -> CmdResult<WireDoc> {
-    wire_doc(&harness_id)
+pub fn harness_wires(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<WireDoc> {
+    wire_doc(&project, &harness_id)
 }
 
 #[tauri::command]
 pub fn harness_save_wires(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     wires: Vec<WireRow>,
     splices: Vec<SpliceRow>,
 ) -> CmdResult<WireDoc> {
-    save_wires(&harness_id, wires, splices)
+    save_wires(&project, &harness_id, wires, splices)
 }
 
 #[tauri::command]
 pub fn harness_restore_wires(
     _state: State<'_, AppState>,
+    project: String,
     harness_id: String,
     stamp: String,
 ) -> CmdResult<WireDoc> {
-    restore_wires(&harness_id, &stamp)
+    restore_wires(&project, &harness_id, &stamp)
 }

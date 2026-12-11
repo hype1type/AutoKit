@@ -7,17 +7,22 @@
  *
  * 缺项那块必须显示、不许折叠：少了几十颗端子的清单比没有清单更危险，
  * 用的人会以为那就是全部。
+ *
+ * 版式：按类别（护套 / 端子 / 防水栓 / 盲堵 / 导线）分成几段，每段一条浅底标题行，
+ * 段内不再重复写「护套、护套、护套」—— 那一列原来占了 62px，只为说同一件事。
  */
 import { computed } from 'vue'
 import { Download, Refresh } from '@element-plus/icons-vue'
 
-import type { BomRow } from '../../api/harness'
+import type { BomRow, MaterialRow } from '../../api/harness'
 import { metersText } from '../../ui/harnessWire'
 
 const props = defineProps<{
   /** 还没算过（或那条线束被删了）时是 null。 */
   bom: BomRow | null
   busy: boolean
+  /** 上次重算的时刻（`HH:mm`）；父不管这个就不显示。 */
+  stamped?: string
 }>()
 
 const emit = defineEmits<{ export: []; refresh: [] }>()
@@ -26,64 +31,106 @@ const rows = computed(() => props.bom?.materials ?? [])
 const gaps = computed(() => props.bom?.gaps ?? [])
 /** 导线合计（米）。没有导线就是空串，不显示「0.00」。 */
 const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
+
+/**
+ * 按类别分段：类别只出现一次，作为段标题。
+ *
+ * 顺序取**后端给的顺序**（它按护套 → 端子 → 防水栓 → 盲堵 → 导线排），
+ * 这里不自己排序 —— 清单的顺序是给人照着领料用的。
+ */
+const groups = computed(() => {
+  const out: { kind: string; rows: MaterialRow[] }[] = []
+  for (const row of rows.value) {
+    const last = out[out.length - 1]
+    if (last && last.kind === row.kind) last.rows.push(row)
+    else out.push({ kind: row.kind, rows: [row] })
+  }
+  return out
+})
+
+/** 段内「几项」用条数，不用数量（数量是零件的个数，不是清单的行数）。 */
+function countText(items: MaterialRow[]): string {
+  return `${items.length} 项`
+}
 </script>
 
 <template>
   <div class="bom">
-    <header class="bom-head">
-      <span class="stat">物料 {{ rows.length }} 项</span>
-      <span class="stat">导线 {{ bom?.wireCount ?? 0 }} 根</span>
-      <span v-if="wireMeters" class="stat">合计 {{ wireMeters }} m</span>
-      <span v-if="gaps.length" class="warn">缺项 {{ gaps.length }} 条</span>
-      <span class="fill" />
-      <el-button size="small" :icon="Refresh" :loading="busy" @click="emit('refresh')">重算</el-button>
-      <el-button
-        size="small"
-        type="primary"
-        :icon="Download"
-        :disabled="!rows.length"
-        @click="emit('export')"
-      >
-        导出 CSV
-      </el-button>
-    </header>
-
-    <div v-if="gaps.length" class="gaps">
-      <div class="gaps-title">
-        下面 {{ gaps.length }} 项没算进去 —— 这份清单不全，补完再发出去
+    <div class="bom-head">
+      <span class="s">物料 <b>{{ rows.length }}</b> 项</span>
+      <span class="s">导线 <b>{{ bom?.wireCount ?? 0 }}</b> 根</span>
+      <span v-if="wireMeters" class="s">合计 <b>{{ wireMeters }}</b> m</span>
+      <span v-if="stamped" class="s">上次重算 <b>{{ stamped }}</b></span>
+      <div class="ops">
+        <span class="s muted">改完孔位不会自己变</span>
+        <el-button size="small" :icon="Refresh" :loading="busy" @click="emit('refresh')">
+          重算
+        </el-button>
+        <el-button
+          size="small"
+          :icon="Download"
+          :disabled="!rows.length"
+          @click="emit('export')"
+        >
+          导出 CSV
+        </el-button>
       </div>
-      <ul class="gaps-list">
-        <li v-for="(gap, index) in gaps" :key="index">{{ gap }}</li>
-      </ul>
     </div>
 
-    <div class="scroll">
+    <!-- 缺项：必须显示、不许折叠。少了几十颗端子的清单比没有清单更危险 -->
+    <div v-if="gaps.length" class="gapbar">
+      <span class="ic">!</span>
+      <span>
+        <b>{{ gaps.length }} 处没算进去</b> —— 这份清单不全，补完再发出去：{{ gaps.join('；') }}
+      </span>
+    </div>
+
+    <div class="bom-wrap">
       <table class="grid">
+        <colgroup>
+          <col class="b-no" /><col class="b-name" /><col class="b-qty" /><col class="b-unit" />
+          <col class="b-len" /><col class="b-used" /><col class="b-rm" />
+        </colgroup>
         <thead>
           <tr>
-            <th class="c-kind">类别</th>
-            <th class="c-code">件号</th>
-            <th class="c-name">名称</th>
-            <th class="c-num">数量</th>
-            <th class="c-unit">单位</th>
-            <th class="c-num">长度</th>
-            <th class="c-used">用在哪</th>
-            <th class="c-remark">备注</th>
+            <th>件号</th>
+            <th>名称</th>
+            <th class="num">数量</th>
+            <th>单位</th>
+            <th class="num">长度</th>
+            <th>用在哪</th>
+            <th>备注</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, index) in rows" :key="`${row.kind}-${row.code}-${index}`">
-            <td>{{ row.kind }}</td>
-            <td class="mono">{{ row.code }}</td>
-            <td class="name">{{ row.name }}</td>
-            <td class="num">{{ row.qty }}</td>
-            <td class="muted">{{ row.unit }}</td>
-            <td class="num">{{ row.lengthMm ? `${metersText(row.lengthMm)} m` : '' }}</td>
-            <td class="used">{{ row.usedIn.join(' ') }}</td>
-            <td class="remark">{{ row.remark.join(' ') }}</td>
-          </tr>
+          <template v-for="group in groups" :key="group.kind">
+            <tr class="cat">
+              <td colspan="7">
+                <b>{{ group.kind }}</b>
+                <span class="cnum">{{ countText(group.rows) }}</span>
+              </td>
+            </tr>
+            <tr v-for="(row, index) in group.rows" :key="`${row.code}-${index}`">
+              <td class="b-no mono">
+                <span v-if="row.code">{{ row.code }}</span>
+                <span v-else class="muted">—</span>
+              </td>
+              <td class="b-name">{{ row.name }}</td>
+              <td class="b-qty num">{{ row.qty }}</td>
+              <td class="b-unit muted">{{ row.unit }}</td>
+              <td class="b-len num">
+                {{ row.lengthMm ? `${metersText(row.lengthMm)} m` : '' }}
+              </td>
+              <td class="b-used muted" :title="row.usedIn.join(' ')">
+                {{ row.usedIn.join('、') }}
+              </td>
+              <td class="b-rm muted" :title="row.remark.join(' · ')">
+                {{ row.remark.join(' · ') }}
+              </td>
+            </tr>
+          </template>
           <tr v-if="!rows.length">
-            <td class="empty" colspan="8">
+            <td class="empty" colspan="7">
               还没有物料 —— 先加接插件（选电器库里的护套），再把孔位标成「已用」
             </td>
           </tr>
@@ -91,10 +138,10 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
       </table>
     </div>
 
-    <p class="note">
-      用量是从孔位表现算的，不落盘：护套 ×1、端子 = 已用孔数、防水栓按线径分组、
-      盲堵 = 空置孔数（预留孔不装，不算）。改孔位后点「重算」。
-    </p>
+    <div class="bom-foot">
+      用量是从孔位表现算的，一个字节都不存 —— 存一份就总有一天对不上：
+      护套 ×1、端子 = 已用孔数、防水栓按线径分组、盲堵 = 空置孔数（预留孔不装，不算）。
+    </div>
   </div>
 </template>
 
@@ -104,57 +151,58 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  gap: 6px;
 }
 
 .bom-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 2px;
-  font-size: 12px;
+  gap: 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bom-head .s {
+  font-size: 11.5px;
   color: var(--muted);
-  flex-wrap: wrap;
+  white-space: nowrap;
 }
 
-.stat {
-  font-size: 12px;
-}
-
-.warn {
-  color: var(--card-warn);
-  font-size: 12px;
-}
-
-.fill {
-  flex: 1;
-}
-
-.gaps {
-  border: 1px solid var(--card-warn);
-  border-radius: var(--radius-sm);
-  background: var(--sheet-bg);
-  padding: 6px 10px;
-  max-height: 30%;
-  overflow: auto;
-}
-
-.gaps-title {
-  font-size: 12px;
+.bom-head .s b {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text);
   font-weight: 600;
-  color: var(--card-warn);
-  margin-bottom: 2px;
 }
 
-.gaps-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.7;
+.bom-head .muted {
+  color: var(--hint-text);
 }
 
-/* 与孔位表同一套：不套外框，表头压到 11px */
-.scroll {
+.bom-head .ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gapbar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--card-bg-warn);
+  border-bottom: 1px solid var(--card-bg-warn);
+  color: var(--card-title-warn);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.gapbar .ic {
+  font-weight: 700;
+}
+
+.bom-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -162,64 +210,98 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
 
 .grid {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
 }
 
 .grid th {
   position: sticky;
   top: 0;
-  z-index: 1;
-  background: var(--panel);
+  z-index: 2;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
-  font-weight: 500;
-  color: var(--hint-text);
+  font-weight: 600;
+  color: var(--muted);
   text-align: left;
-  padding: 5px 8px;
-}
-
-.grid td {
-  border-bottom: 1px solid var(--border);
-  padding: 4px 8px;
-  font-size: 12px;
-  vertical-align: middle;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.c-kind {
-  width: 62px;
-}
-
-.c-code {
-  width: 168px;
-}
-
-.c-name {
-  width: auto;
-}
-
-.c-num {
-  width: 68px;
+.grid th.num {
   text-align: right;
 }
 
-.c-unit {
-  width: 48px;
+.grid td {
+  height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--row-hover);
+  font-size: 12px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.c-used {
-  width: 200px;
+.grid tbody tr:hover td {
+  background: var(--row-hover);
 }
 
-.c-remark {
-  width: 130px;
+/* 段标题：类别只出现一次，段内不再重复 */
+tr.cat td {
+  height: 24px;
+  background: var(--sheet-bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
 }
 
-.mono {
-  font-family: var(--mono, ui-monospace, Consolas, monospace);
+tr.cat td b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+tr.cat td:hover {
+  background: var(--sheet-bg);
+}
+
+.cnum {
+  float: right;
+  color: var(--hint-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.b-no {
+  width: 118px;
+  font-family: var(--font-mono);
+}
+
+.b-name {
+  width: auto;
+  min-width: 170px;
+}
+
+.b-qty {
+  width: 74px;
+}
+
+.b-unit {
+  width: 52px;
+}
+
+.b-len {
+  width: 84px;
+}
+
+.b-used {
+  width: 210px;
+}
+
+.b-rm {
+  width: auto;
+  min-width: 120px;
 }
 
 .num {
@@ -230,22 +312,20 @@ const wireMeters = computed(() => metersText(props.bom?.wireLengthMm ?? 0))
   color: var(--muted);
 }
 
-.used,
-.remark {
-  color: var(--muted);
-}
-
 .empty {
-  padding: 18px 8px;
+  height: auto;
+  padding: 18px;
   text-align: center;
   color: var(--muted);
 }
 
-.note {
-  margin: 0;
-  padding: 2px 6px;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.7;
+.bom-foot {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  font-size: 11.5px;
+  color: var(--hint-text);
+  line-height: 1.55;
 }
 </style>

@@ -56,9 +56,22 @@ const canSeed = computed(() => props.nodes.length === 0 && props.busy !== true)
 const layout = computed(() => layoutTree(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
-const viewBox = computed(
-  () => `-16 -16 ${layout.value.width + 32} ${layout.value.height + 32}`
-)
+
+/**
+ * 视口至少这么大，内容不够时居中。
+ *
+ * `preserveAspectRatio` 默认按「视口 / 内容」里更小的那个比例缩放：
+ * 一条只有 1 个节点的线束，内容框是 132×40，塞进 900×740 的画布会被放大
+ * 5 倍多 —— 一个接线点占满半屏，看着像画错了。给视口垫到最小尺寸，
+ * 缩放就恒定为 1 附近，节点保持设计尺寸。
+ */
+const MIN_VIEW_W = 900
+const MIN_VIEW_H = 560
+const viewBox = computed(() => {
+  const w = Math.max(layout.value.width + 32, MIN_VIEW_W)
+  const h = Math.max(layout.value.height + 32, MIN_VIEW_H)
+  return `${(layout.value.width - w) / 2} ${(layout.value.height - h) / 2} ${w} ${h}`
+})
 
 function kindOf(id: string): string {
   switch (byId.value.get(id)?.kind) {
@@ -277,15 +290,18 @@ const dragFrom = computed(() =>
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 4px 0;
 }
 
+/* 一条细头：几节点几段 + 一句操作提示 + 「铺一版」 */
 .head {
+  flex: 0 0 30px;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
+  font-size: 11.5px;
 }
 
 .fill {
@@ -329,13 +345,14 @@ const dragFrom = computed(() =>
   max-width: 560px;
 }
 
+/* 画布：点阵底 + 不套边框。走向图铺满它，窗口窄的时候整棵树按比例缩，不裁剪 */
 .canvas {
   flex: 1;
   min-height: 0;
   width: 100%;
-  background: var(--sheet-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  background:
+    radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 16px 16px,
+    var(--sheet-bg);
   touch-action: none;
 }
 
@@ -349,7 +366,7 @@ const dragFrom = computed(() =>
 
 .edge {
   fill: none;
-  stroke: var(--line);
+  stroke: var(--sep-text);
   stroke-width: 1.4;
 }
 

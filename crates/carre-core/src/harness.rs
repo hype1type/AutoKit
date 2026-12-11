@@ -37,6 +37,7 @@ mod impact;
 mod junction;
 mod mates;
 mod power;
+mod project;
 mod rules;
 mod schematic;
 mod sheets;
@@ -51,6 +52,7 @@ pub use impact::*;
 pub use junction::*;
 pub use mates::*;
 pub use power::*;
+pub use project::*;
 pub use rules::*;
 pub use schematic::*;
 pub use sheets::*;
@@ -97,11 +99,21 @@ impl Harness {
         }
     }
 
+    /// 这条线束的目录。
+    ///
+    /// 读回来的对象自带 `path`；新建的由 [`Harness::place_at`] 在落盘前指定。
+    /// 两条都没有时按 id 扫项目目录兜底 —— 那是给「手上只有引用」的地方用的，
+    /// 命令层知道项目，应当走 `store::load_in` 而不是这里。
     fn dir(&self) -> PathBuf {
         match &self.path {
             Some(path) => path.clone(),
-            None => harness_root().join(&self.id),
+            None => harness_dir(&self.id).unwrap_or_else(|| harness_root().join(&self.id)),
         }
+    }
+
+    /// 指定这条线束落在哪个目录下（`store::create` 用具名项目目录，别处不该调）。
+    pub fn place_at(&mut self, dir: PathBuf) {
+        self.path = Some(dir);
     }
 
     /// 加一个接插件：分配 id 与编号（`<线束号>.C03`）。
@@ -179,9 +191,13 @@ impl Harness {
         crate::catalog::write_atomic(&dir.join("meta.json"), text.as_bytes())
     }
 
-    /// 从目录读（目录名 = id）。
+    /// 从目录读（目录名 = id）。**扫全部项目目录找它** —— 只有 id 时用这个；
+    /// 知道项目的地方走 `store::load_in`，不多扫一遍。
     pub fn load(id: &str) -> Result<Self, String> {
-        Self::load_at(&harness_root().join(id), id)
+        match harness_dir(id) {
+            Some(dir) => Self::load_at(&dir, id),
+            None => Err(format!("没有线束 {id}：任何项目里都找不到这个目录")),
+        }
     }
 
     fn load_at(dir: &std::path::Path, id: &str) -> Result<Self, String> {
