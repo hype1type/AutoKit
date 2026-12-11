@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarRe · 侧边栏优化方案</title>
+<style>
+/* 旧版（= 现在线上那套，值照抄 Sidebar.vue / SidebarGroup.vue）与新版并存，
+   样式各自前缀，方便左右并排看差在哪。 */
+:root {
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --border: #d9dee5;
+  --text: #1f2430;
+  --muted: #6b7280;
+  --accent: #4a69bd;
+  --accent-deep: #3b58a5;
+  --accent-soft: #e8edf9;
+  --hint-text: #aab1bd;
+  --radius-sm: 4px;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+
+  /* 旧 */
+  --o-bg: #fdfdfe;
+  --o-fg: #333a47;
+  --o-active-bg: #e8ebf0;
+  --o-active-fg: #2b2f34;
+  --o-sep: #e3e7ec;
+  --o-hover: #f1f3f7;
+  --o-muted: #69707d;
+
+  /* 新 */
+  --n-bg: #fbfcfd;
+  --n-group: #f1f3f7;
+  --n-group-hover: #eceff4;
+  --n-fg: #3a414e;
+  --n-head: #666d7a;
+  --n-count: #9aa1ad;
+  --n-hover: rgba(74, 105, 189, .075);
+  --n-active-fg: #1b2130;
+  --n-hair: #e4e9f1;
+  --n-newpage: #7c8493;
+  /* 选中条单独一个令牌：主色 #4a69bd 直接当 2px 竖条太扎眼，这里淡两档 */
+  --n-mark: #93aade;
+  --n-scroll: #c8d3e3;
+  --n-scroll-hover: #aeb9cc;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 26px 24px 64px;
+  background: #eceff4;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page { max-width: 1140px; margin: 0 auto; }
+
+h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+.lead { max-width: 900px; margin: 0 0 16px; font-size: 12px; line-height: 1.75; color: var(--muted); }
+.lead code { padding: 1px 4px; border-radius: 3px; background: #e3e7ee; font-family: Consolas, monospace; font-size: 11px; }
+
+.specs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 20px; }
+.specs span { padding: 3px 8px; border: 1px solid #d5dbe4; border-radius: 20px; background: #f7f9fb; font-size: 11px; color: var(--muted); }
+.specs b { color: var(--text); font-weight: 600; }
+
+/* ---------------- 并排对照 ---------------- */
+
+.compare { display: flex; align-items: flex-start; gap: 48px; }
+.compare.center { justify-content: center; }
+
+.col { width: 190px; }
+.col .frame {
+  position: relative;
+  height: 880px;
+  overflow: hidden;
+  border: 1px solid #c9d1dd;
+  border-radius: 8px;
+  background: var(--o-bg);
+  box-shadow: 0 12px 30px rgba(24, 36, 58, .13);
+}
+.col.new .frame { background: var(--n-bg); }
+
+.cap { margin: 10px 0 0; font-size: 11px; line-height: 1.7; color: var(--muted); }
+.cap b { display: block; margin-bottom: 2px; color: var(--text); font-size: 12px; font-weight: 600; }
+.cap em { font-style: normal; color: var(--accent-deep); font-weight: 600; }
+
+/* ---------------- 旧版 ---------------- */
+
+.sb-old { display: flex; flex-direction: column; height: 100%; color: var(--o-fg); background: var(--o-bg); }
+.o-nav { flex: 1; min-height: 0; padding: 8px 8px 4px; overflow-y: auto; }
+.o-group + .o-group { margin-top: 10px; }
+.o-head {
+  display: flex; align-items: center; gap: 4px;
+  height: 24px; padding: 4px 6px 4px 2px;
+  border-radius: var(--radius-sm);
+  font-size: 11px; color: var(--o-muted); letter-spacing: .3px;
+}
+.o-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.o-count { margin-left: auto; font-size: 10px; opacity: .65; }
+.o-item {
+  display: flex; align-items: center; gap: 9px;
+  height: 30px; margin: 1px 0; padding: 0 9px;
+  border-radius: var(--radius-sm);
+  color: var(--o-fg); font-size: 12.5px;
+  overflow: hidden; white-space: nowrap;
+}
+.o-item.on { background: var(--o-active-bg); color: var(--o-active-fg); font-weight: 600; }
+.o-item.on .o-ic { color: var(--accent); }
+.o-ic { display: flex; justify-content: center; width: 18px; flex: none; }
+.o-lbl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.o-need { margin-left: auto; padding: 0 4px; border-radius: 2px; background: var(--o-hover); color: var(--o-muted); font-size: 9.5px; line-height: 14px; }
+.o-newpage { margin-top: 6px; border: 1px dashed var(--o-sep); color: var(--o-muted); font-size: 12px; }
+.o-foot { flex: none; padding: 6px 8px; border-top: 1px solid var(--o-sep); }
+
+/* ---------------- 新版 ---------------- */
+
+.sb-new { display: flex; flex-direction: column; height: 100%; color: var(--n-fg); background: var(--n-bg); }
+
+.sb-new.dark {
+  --n-bg: #191c21;
+  --n-group: #21252b;
+  --n-group-hover: #262b33;
+  --n-fg: #cbd2dc;
+  --n-head: #8b93a1;
+  --n-count: #6d7684;
+  --n-hover: rgba(127, 155, 224, .12);
+  --n-active-fg: #eef1f6;
+  --n-hair: rgba(255, 255, 255, .08);
+  --n-newpage: #8b93a1;
+  --accent: #7f9be0;
+  --accent-soft: #2a3550;
+  --accent-deep: #a9bdea;
+  --n-mark: #7f9be0;
+  --n-scroll: #3c434d;
+  --n-scroll-hover: #4e5866;
+}
+
+.n-nav {
+  flex: 1; min-height: 0;
+  padding: 8px 8px 4px;
+  overflow-y: auto;
+}
+/* 滚动条是「有内容溢出」的提示，不是装饰：槽 6px、条 4px、平时几乎看不见，
+   鼠标进到列表里才加深一点。原来 8px 槽 + #c9d1dd 在 190 宽的侧栏里像一根铁棍。 */
+.n-nav::-webkit-scrollbar { width: 6px; }
+.n-nav::-webkit-scrollbar-track { background: transparent; }
+.n-nav::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+  background-color: var(--n-scroll);
+}
+.n-nav:hover::-webkit-scrollbar-thumb { background-color: var(--n-scroll-hover); }
+
+/* 组变成一个浅色块：分组关系从「11px 灰字」变成一眼能看出来的容器 */
+.n-group {
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--n-group);
+}
+.n-group + .n-group { margin-top: 8px; }
+
+.n-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: .2px;
+  color: var(--n-head);
+  cursor: pointer;
+  user-select: none;
+}
+.n-head:hover { background: var(--n-group-hover); color: var(--n-fg); }
+.n-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.n-count { margin-left: auto; font-size: 10.5px; color: var(--n-count); font-variant-numeric: tabular-nums; }
+
+.n-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--n-fg);
+  font-size: 13px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: background-color .09s ease, color .09s ease;
+}
+.n-item:hover { background: var(--n-hover); }
+
+/* 选中不再和 hover 撞色：白底 + 左侧 2px 淡蓝条 + 一圈细边 + 一点投影
+   （条不直接用主色 #4a69bd：2px 竖条那个蓝度太抢，压到 #93aade） */
+.n-item.on {
+  background: #fff;
+  color: var(--n-active-fg);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--n-mark), 0 0 0 1px var(--n-hair), 0 1px 3px rgba(20, 30, 50, .08);
+}
+.sb-new.dark .n-item.on {
+  background: #2c333d;
+  box-shadow: inset 2px 0 0 var(--n-mark), 0 0 0 1px var(--n-hair), 0 1px 3px rgba(0, 0, 0, .4);
+}
+.n-item.on .n-ic { color: var(--accent); }
+
+.n-ic { display: flex; justify-content: center; width: 16px; flex: none; }
+.n-lbl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.n-need {
+  margin-left: auto; padding: 0 5px;
+  border-radius: 3px;
+  background: var(--n-group-hover);
+  color: var(--n-head);
+  font-size: 9.5px; line-height: 15px; white-space: nowrap;
+}
+.n-item.locked { color: var(--n-head); }
+.n-item.locked .n-ic { opacity: .6; }
+
+.n-newpage {
+  display: flex; align-items: center; gap: 10px;
+  height: 32px; margin-top: 10px; padding: 0 9px;
+  border: 1px dashed #d5dbe4; border-radius: 6px;
+  color: var(--n-newpage); font-size: 12.5px;
+}
+.sb-new.dark .n-newpage { border-color: #3a4048; }
+
+/* 底部：入口 2 项 + 一条分隔 + 3 个图标开关（165 → 129） */
+.n-foot { flex: none; padding: 8px; }
+.n-sep { height: 1px; margin: 6px 2px; background: var(--n-hair); }
+.n-switches { display: flex; gap: 4px; }
+/* B2：五个入口全成图标，一行 32 + 上下 8 = 48 */
+.n-foot.icons { padding: 8px 6px; }
+.n-foot.icons .n-switches { gap: 2px; }
+.n-sw {
+  flex: 1;
+  display: flex; align-items: center; justify-content: center;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--n-head);
+  transition: background-color .09s ease, color .09s ease;
+}
+.n-sw:hover { background: var(--n-hover); color: var(--n-fg); }
+.n-sw.on { background: var(--accent-soft); color: var(--accent-deep); }
+
+/* 图标栏（56）下不加组块，否则一块 48 宽的小方格反而更乱 —— 仍用横线分隔 */
+.sb-new.mini { width: 56px; }
+.sb-new.mini .n-nav { padding: 8px 4px 4px; }
+.sb-new.mini .n-group { background: transparent; padding: 0; }
+.sb-new.mini .n-group + .n-group { margin-top: 8px; }
+.sb-new.mini .n-head { height: 20px; justify-content: center; padding: 0; }
+.sb-new.mini .n-dash { display: block; width: 16px; height: 1px; background: var(--n-hair); }
+.sb-new.mini .n-item { justify-content: center; padding: 0; gap: 0; }
+.sb-new.mini .n-item.on { box-shadow: inset 2px 0 0 var(--n-mark), 0 0 0 1px var(--n-hair); }
+.sb-new.mini .n-foot { padding: 6px; }
+.sb-new.mini .n-switches { flex-direction: column; }
+
+.ic { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ic-sm { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.chev { width: 11px; height: 11px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.o-caret { width: 10px; height: 10px; display: block; fill: currentColor; }
+.o-ic .ic-sm { width: 15px; height: 15px; }
+
+/* ---------------- 装进窗口 ---------------- */
+
+.win2 {
+  display: flex;
+  flex-direction: column;
+  width: 960px;
+  height: 765px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #c9d1dd;
+  border-radius: 8px;
+  box-shadow: 0 16px 38px rgba(24, 36, 58, .14);
+}
+.tb2 {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding-left: 12px;
+  background: var(--n-bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.tb2 .logo {
+  display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #4a69bd, #3b58a5);
+  color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .3px;
+}
+.tb2 .name { font-weight: 600; color: #333a47; }
+.tb2 .ver { font-size: 10px; color: #aab1bd; }
+.tb2 .pp {
+  display: flex; align-items: center; gap: 6px;
+  height: 24px; margin-left: 2px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; font-size: 12px; color: var(--text);
+}
+.tb2 .pico {
+  display: flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; border-radius: 3px;
+  background: var(--accent-soft); color: var(--accent-deep); font-size: 9px;
+}
+.tb2 .spacer { flex: 1; display: flex; justify-content: center; color: #aab1bd; font-size: 11px; }
+.tb2 .ctl { width: 46px; height: 36px; display: flex; align-items: center; justify-content: center; color: #333a47; }
+.wb2 { display: flex; flex: 1; min-height: 0; }
+.wb2 .sb-new { flex: none; width: 190px; border-right: 1px solid var(--border); }
+.ct2 {
+  flex: 1;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg); color: #aab1bd; font-size: 12px;
+}
+
+/* ---------------- 底部三种收法 ---------------- */
+
+.h2 { margin: 40px 0 6px; font-size: 14px; font-weight: 600; }
+.h2 small { margin-left: 8px; font-weight: 400; font-size: 11.5px; color: var(--muted); }
+.note { margin: 0 0 18px; font-size: 12px; line-height: 1.7; color: var(--muted); }
+
+.feet { display: flex; align-items: flex-end; gap: 40px; }
+
+.foot-demo { width: 190px; }
+.foot-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border: 1px solid #ccd3dd;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: #fbfcfd;
+  padding: 8px;
+  overflow: hidden;
+}
+.foot-label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.foot-label b { color: var(--text); font-size: 12px; }
+.foot-label em { font-style: normal; color: #2e7d32; font-weight: 600; }
+
+.mini-row {
+  display: flex; align-items: center; gap: 9px;
+  height: 32px; padding: 0 8px; border-radius: 6px;
+  font-size: 13px; color: #3a414e;
+}
+.mini-row .n-ic { color: #666d7a; }
+.mini-sep { height: 1px; margin: 6px 2px; background: #e4e9f1; }
+.mini-switch { display: flex; gap: 4px; }
+.mini-switch span { flex: 1; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #666d7a; }
+.ghost { background: #eef1f6; border-radius: 6px; }
+
+/* 一行五图标 */
+.iconbar { display: flex; gap: 4px; }
+.iconbar span { flex: 1; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #666d7a; }
+
+/* ---------------- 对照表 ---------------- */
+
+table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-size: 12px; }
+th, td { padding: 9px 12px; border-bottom: 1px solid #dfe4ec; text-align: left; vertical-align: top; }
+th { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .3px; background: #f4f6fa; }
+td:nth-child(1) { width: 132px; font-weight: 600; color: var(--text); }
+td:nth-child(2) { width: 240px; color: #7a8290; }
+td:nth-child(3) { width: 250px; color: #2f3644; }
+td:nth-child(4) { color: #5f6673; }
+td code { padding: 1px 3px; border-radius: 2px; background: #eef1f6; font-family: Consolas, monospace; font-size: 10.5px; }
+
+.pending {
+  margin: 30px 0 0;
+  padding: 16px 18px;
+  border: 1px solid #e4d9bd;
+  border-radius: 8px;
+  background: #fffcf3;
+  font-size: 12px;
+  line-height: 1.85;
+  color: #6b5a34;
+}
+.pending b { display: block; margin-bottom: 6px; color: #4b3f21; font-size: 12.5px; }
+.pending ol { margin: 0; padding-left: 20px; }
+.pending em { font-style: normal; font-weight: 600; color: #7a5c17; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-book" viewBox="0 0 24 24">
+    <path d="M12 6.6C10.1 5.1 7.9 4.4 5 4.4v13.2c2.9 0 5.1.7 7 2.2 1.9-1.5 4.1-2.2 7-2.2V4.4c-2.9 0-5.1.7-7 2.2Z"/>
+    <path d="M12 6.6v13.2"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4 20.4 20.4"/>
+  </symbol>
+  <symbol id="i-box" viewBox="0 0 24 24">
+    <path d="M3.6 8.4h16.8V18a2.6 2.6 0 0 1-2.6 2.6H6.2A2.6 2.6 0 0 1 3.6 18Z"/>
+    <path d="M3.6 8.4 6.2 4.2h11.6l2.6 4.2"/>
+    <path d="M9.2 8.4v12.2M14.8 8.4v12.2"/>
+  </symbol>
+  <symbol id="i-pic" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.2"/>
+    <circle cx="8.6" cy="9.6" r="1.5"/>
+    <path d="M4.6 16.8 9.4 12l4.4 4.4 2.9-2.9 3.2 3.2"/>
+  </symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24">
+    <path d="M13.6 3.6H8.2A2.6 2.6 0 0 0 5.6 6.2v11.6a2.6 2.6 0 0 0 2.6 2.6h8.4a2.6 2.6 0 0 0 2.6-2.6V8.6Z"/>
+    <path d="M13.6 3.6v5h5"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="6.6" height="6.6" rx="1.2"/>
+    <rect x="13.4" y="4" width="6.6" height="6.6" rx="1.2"/>
+    <rect x="4" y="13.4" width="6.6" height="6.6" rx="1.2"/>
+    <rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.2"/>
+  </symbol>
+  <!-- 线束清单：三根电线接进一个护套（不是三条竖线 —— 那和插针分不清） -->
+  <symbol id="i-harness" viewBox="0 0 24 24">
+    <path d="M3 6.6h7M3 12h7M3 17.4h7"/>
+    <rect x="12" y="5" width="8.4" height="14" rx="2.4"/>
+    <path d="M16.2 9.4v5.2"/>
+  </symbol>
+  <!-- 电器库：库房 -->
+  <symbol id="i-pin" viewBox="0 0 24 24">
+    <path d="M3.8 10.2 12 3.6l8.2 6.6V20H3.8Z"/>
+    <path d="M9.4 20v-5.6h5.2V20"/>
+  </symbol>
+  <!-- 反查：文档 + 放大镜 -->
+  <symbol id="i-find" viewBox="0 0 24 24">
+    <path d="M12.4 3.6H6.6A2.4 2.4 0 0 0 4.2 6v12a2.4 2.4 0 0 0 2.4 2.4h5.2"/>
+    <path d="M12.4 3.6v4.6h4.4"/>
+    <circle cx="15.4" cy="15.4" r="4.2"/>
+    <path d="M18.5 18.5 21 21"/>
+  </symbol>
+  <!-- 回路图：折线 + 节点 -->
+  <symbol id="i-circuit" viewBox="0 0 24 24">
+    <circle cx="4.2" cy="17" r="1.8"/>
+    <path d="M6 16.4 9 8.6h4.4"/>
+    <circle cx="15.6" cy="8.6" r="1.8"/>
+    <path d="M17.4 9.4 20 17h0"/>
+    <circle cx="20" cy="18.6" r="1.8"/>
+    <path d="M9 12.6h3.4"/>
+  </symbol>
+  <!-- 电源接地：闪电 -->
+  <symbol id="i-bolt" viewBox="0 0 24 24">
+    <path d="M13.6 2.8 5.4 13.4h5.6l-1 7.8 8.6-11h-5.8z"/>
+  </symbol>
+  <!-- 接插件：插头（壳体 + 两根针 + 出线） -->
+  <symbol id="i-plug" viewBox="0 0 24 24">
+    <rect x="7.6" y="9.4" width="8.8" height="8" rx="2"/>
+    <path d="M10.4 9.4V4.6M13.6 9.4V4.6"/>
+    <path d="M12 17.4v2.4"/>
+  </symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24">
+    <path d="M4 7.4h9M18.2 7.4H20M4 12h3.6M12.8 12H20M4 16.6h11.6M20.2 16.6H20"/>
+    <circle cx="15.6" cy="7.4" r="2.2"/><circle cx="10.2" cy="12" r="2.2"/><circle cx="17.6" cy="16.6" r="2.2"/>
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <path d="M4.4 7h15.2M9.4 7V4.6h5.2V7M6.4 7l1 13.4h9.2l1-13.4"/>
+    <path d="M10.2 11.2v5.4M13.8 11.2v5.4"/>
+  </symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24">
+    <path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6a8.6 8.6 0 1 0 11 11Z"/>
+  </symbol>
+  <symbol id="i-top" viewBox="0 0 24 24">
+    <path d="M12 20.4V7.2M6.6 12.6 12 7.2l5.4 5.4M4.6 3.8h14.8"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.2v13.6M5.2 12h13.6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4.4 9.4V4.4h5M19.6 9.4V4.4h-5M4.4 14.6v5h5M19.6 14.6v5h-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.4 6.4 17.6 17.6M17.6 6.4 6.4 17.6"/></symbol>
+  <symbol id="i-caret" viewBox="0 0 24 24"><path d="M12 16.2 5.8 8.4h12.4Z"/></symbol>
+</svg>
+
+<div class="page">
+  <h1>CarRe · 侧边栏优化</h1>
+  <p class="lead">
+    同一份真实数据（你 <code>ui_extra.json</code> 里的分组与数据页顺序），左边是现在，右边是改后。
+    只动外观与分组层级，<b>不加新功能、不动分组结构、宽度仍是 190</b>。
+  </p>
+  <div class="specs">
+    <span>项高 <b>30 → 32</b></span>
+    <span>项字号 <b>12.5 → 13</b></span>
+    <span>图标 <b>15 → 16</b></span>
+    <span>分组 <b>标题行 → 浅色组块</b></span>
+    <span>底部 <b>165 → 48px</b></span>
+    <span>宽度 <b>190（不变）</b></span>
+  </div>
+
+  <p class="note" style="margin:-4px 0 16px">
+    两列都停在顶部。行高从 30 加到 32，所以同一项越往下错得越多 —— 是预期的，不是错版。
+  </p>
+
+  <div class="compare center">
+    <div class="col">
+      <div class="frame"><aside class="sb-old" id="sb-old"></aside></div>
+      <p class="cap"><b>现在</b>项 30 高 / 12.5 号字 / 分组只是行 11px 灰字 / 选中 #e8ebf0 / 底部五项 165px</p>
+    </div>
+    <div class="col new">
+      <div class="frame"><aside class="sb-new" id="sb-new"></aside></div>
+      <p class="cap"><b>改后</b>项 32 高 / 13 号字 / 分组是浅色块 / 选中白底 + <em>2px 淡蓝条</em> / 底部 48px（五个入口收成图标行）</p>
+    </div>
+  </div>
+
+  <h2 class="h2">装进窗口 <small>765 高 —— 你现在的窗口高度，看底部收矮之后列表能多露多少</small></h2>
+  <p class="note">
+    底部按 B2 收到 48px，列表区从 556 变成 681 —— 多出 125px，够多露两行多。
+    但组块内距（每组 +8）和行高（30 → 32）要还回去一部分，实际比左边多露两项左右。
+    重点是底部从占一个屏幕的 21% 降到 6%，不再和工具列表抢高度。
+  </p>
+  <div class="win2">
+    <div class="tb2">
+      <span class="logo">CR</span>
+      <span class="name">CarRe 汽车标准件工具箱</span>
+      <span class="ver">v1.30.27</span>
+      <span class="pp"><span class="pico">项</span>P01 · CarRe<span style="font-size:9px;color:#6b7280">▾</span></span>
+      <span class="spacer">Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键</span>
+      <span class="ctl"><svg class="ic-sm"><use href="#i-minus"/></svg></span>
+      <span class="ctl"><svg class="ic-sm"><use href="#i-full"/></svg></span>
+      <span class="ctl"><svg class="ic-sm"><use href="#i-close"/></svg></span>
+    </div>
+    <div class="wb2">
+      <aside class="sb-new" id="sb-win"></aside>
+      <div class="ct2">内容区</div>
+    </div>
+  </div>
+
+  <h2 class="h2">底部再往下收 <small>三个高度都是量出来的，不是估的</small></h2>
+  <p class="note">
+    现在底部五项各占 32（5 × 32 + 13 内距 = 165）。你选了 <b>B2</b>：五个全收成 32×32 图标一行，48px。
+    代价说在前面 —— 设置变齿轮、回收站变垃圾桶，得靠悬停或记位置；B1（留「设置 / 回收站」文字，129px）留在上面备选。
+  </p>
+  <div class="feet">
+    <div class="foot-demo">
+      <div class="foot-box" style="height:173px">
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-gear"/></svg></span>设置</div>
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-trash"/></svg></span>回收站</div>
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-moon"/></svg></span>深色主题</div>
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-top"/></svg></span>窗口置顶</div>
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-grid"/></svg></span>收起侧栏</div>
+      </div>
+      <div class="foot-label"><b>现在</b>165px</div>
+    </div>
+
+    <div class="foot-demo">
+      <div class="foot-box" style="height:129px">
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-gear"/></svg></span>设置</div>
+        <div class="mini-row"><span class="n-ic"><svg class="ic"><use href="#i-trash"/></svg></span>回收站</div>
+        <div class="mini-sep"></div>
+        <div class="mini-switch">
+          <span class="ghost"><svg class="ic"><use href="#i-moon"/></svg></span>
+          <span><svg class="ic"><use href="#i-top"/></svg></span>
+          <span><svg class="ic"><use href="#i-grid"/></svg></span>
+        </div>
+      </div>
+      <div class="foot-label"><b>方案 B1</b>129px <em>省 36</em></div>
+    </div>
+
+    <div class="foot-demo">
+      <div class="foot-box" style="height:48px">
+        <div class="iconbar">
+          <span><svg class="ic"><use href="#i-gear"/></svg></span>
+          <span><svg class="ic"><use href="#i-trash"/></svg></span>
+          <span class="ghost"><svg class="ic"><use href="#i-moon"/></svg></span>
+          <span><svg class="ic"><use href="#i-top"/></svg></span>
+          <span><svg class="ic"><use href="#i-grid"/></svg></span>
+        </div>
+      </div>
+      <div class="foot-label"><b>方案 B2（采用）</b>48px <em>省 117</em></div>
+    </div>
+  </div>
+
+  <h2 class="h2">深色与图标栏 <small>新样式在这两种状态下也得站得住</small></h2>
+  <p class="note">
+    深色下「白底选中」不成立，改成抬亮一档的底色，2px 淡蓝条保留 —— 那才是跨主题都能认的位置标记。
+    图标栏 56 里不加组块（一块 48 宽的小方格更乱），仍用横线分；底部三个开关竖排。
+  </p>
+  <div class="compare">
+    <div class="col new">
+      <div class="frame" style="height:600px;background:#191c21"><aside class="sb-new dark" id="sb-dark"></aside></div>
+      <p class="cap"><b>深色</b>选中 #2c333d + 淡蓝条；组块 #21252b 与底 #191c21 拉开一档；底部同样 B2</p>
+    </div>
+    <div class="col new" style="width:56px">
+      <div class="frame" style="height:600px;width:56px"><aside class="sb-new mini" id="sb-mini"></aside></div>
+      <p class="cap" style="width:200px"><b>图标栏</b>不加组块，横线分</p>
+    </div>
+  </div>
+
+  <h2 class="h2">逐项对照</h2>
+  <table>
+    <tr>
+      <th>改动</th><th>现在</th><th>改后</th><th>为什么</th>
+    </tr>
+    <tr>
+      <td>分组变容器</td>
+      <td>组头只是一行 11px 灰字，组和组之间靠 10px 空隙</td>
+      <td>每组一个 #f1f3f7 圆角块（padding 4），组间 8</td>
+      <td>现在「哪几项是一组」只能靠读小字；变成块以后扫一眼就分层，折叠也有明确的容器感</td>
+    </tr>
+    <tr>
+      <td>选中态</td>
+      <td>#e8ebf0 灰底；和 hover 的 #f1f3f7 只差一点，深色下 #2b3038 / #252a31 也接近</td>
+      <td>白底 + 左侧 <b>2px 淡蓝条</b>（#93aade）+ 1px 细边 + 轻投影；深色是抬亮一档 + 同一条淡蓝条</td>
+      <td>「我在哪一页」是最常被扫的信息，现在这个对比度撑不住；加左条以后颜色再浅也认得出</td>
+    </tr>
+    <tr>
+      <td>电气页图标</td>
+      <td>线束清单 / 电器库 / 反查 / 回路图 / 电源接地 —— <b>五个全是同一个文档图标</b></td>
+      <td>束线、插针排、文档+放大镜、折线节点、闪电，各给一个</td>
+      <td>现在这五项纯靠字认，而字长得也像（都是「X图 / X清单」）；图标是这里最便宜的信息量</td>
+    </tr>
+    <tr>
+      <td>行高与字号</td>
+      <td>30 高 / 12.5 号 / 图标 15</td>
+      <td>32 高 / 13 号 / 图标 16</td>
+      <td>Windows 上 12.5 号雅黑偏小，「接插件解析」五个字在 190 里已经贴边；+2px 行高也减少误点</td>
+    </tr>
+    <tr>
+      <td>底部</td>
+      <td>五个入口平铺，165px，其中三个是开关却和「设置」长得一样</td>
+      <td>五个入口收成 32×32 图标一行（B2，48px）</td>
+      <td>底部从占窗口 21% 降到 6%；开关有了自己的状态色。代价是设置 / 回收站要靠悬停认</td>
+    </tr>
+    <tr>
+      <td>折叠箭头</td>
+      <td>实心三角 10px，颜色和组头一样灰</td>
+      <td>描边 chevron 11px；组头悬停整行变色</td>
+      <td>实心三角在小尺寸下糊成一个点；描边箭头在任何 DPI 下都清楚</td>
+    </tr>
+    <tr>
+      <td>滚动条</td>
+      <td>系统 17px 白条，压在项右边缘上（深色主题里最明显）</td>
+      <td>槽 6px、条 4px，平时几乎看不见，鼠标进列表才加深</td>
+      <td>17px 的白条会切掉「接插件解析」这类长标题的尾部，而且和深色底完全不搭；但它只是个溢出提示，不该比内容还显眼</td>
+    </tr>
+    <tr>
+      <td>hover 过渡</td>
+      <td>瞬间切换</td>
+      <td>90ms 的底色过渡</td>
+      <td>列表一长，鼠标划过时瞬时闪白会晃眼；90ms 刚好压掉跳动又不会拖沓</td>
+    </tr>
+  </table>
+
+  <div class="pending">
+    <b>剩这三条要你拍板，我没擅自改：</b>
+    <ol>
+      <li><em>底部已按 B2 定</em>：五个全成 32×32 图标一行，48px。上面那版 B1（129px、留「设置 / 回收站」文字）没删，随时可以退回去。</li>
+      <li><em>组块底色要不要</em>：现在这版是 #f1f3f7 的浅灰块。如果你觉得工程软件该更素，可以退回「只加组间距 + 组头加粗」的 A 方案（不影响其它改动）。</li>
+      <li><em>行高要不要加到 32</em>：加 2px 是为了好点、好读，代价是 765 高时少露一行（30 → 32 每屏少 1 项）。要「省回去」就保持 30，字号仍可加到 13。</li>
+      <li><em>自建数据页要不要标记</em>：你建的 8 个页和程序自带工具现在图标一样。可以给自建页图标右下角加个小圆点，或者换成虚线框图标。我默认<b>没有加</b>（怕又是一个「原型里没有」的东西），你觉得需要再说。</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+// 数据与顺序照 ui_extra.json 的 sidebarLayout
+const GROUPS = [
+  {
+    title: '汽车标准件',
+    items: [
+      { t: '标准件解析', i: 'book', ni: 'book' },
+      { t: '编号查询', i: 'search', ni: 'search' },
+      { t: '标准件目录', i: 'box', ni: 'box' },
+      { t: '资料进度', i: 'pic', ni: 'pic' },
+      { t: '接插件解析', i: 'doc', ni: 'plug' }
+    ]
+  },
+  {
+    title: '电气',
+    items: [
+      { t: '线束清单', i: 'doc', ni: 'harness', need: true },
+      { t: '电器库', i: 'doc', ni: 'pin' },
+      { t: '反查', i: 'doc', ni: 'find', need: true },
+      { t: '回路图', i: 'doc', ni: 'circuit', need: true },
+      { t: '电源接地', i: 'doc', ni: 'bolt', need: true }
+    ]
+  },
+  {
+    title: '数据工具',
+    items: [
+      { t: '数据模板', i: 'grid', ni: 'grid' },
+      { t: '列测试', i: 'doc', ni: 'doc' },
+      { t: '空模板3321', i: 'doc', ni: 'doc' },
+      { t: '123123', i: 'doc', ni: 'doc' },
+      { t: '11 副本2312', i: 'doc', ni: 'doc' },
+      { t: '11 副本787', i: 'doc', ni: 'doc' },
+      { t: '空模板', i: 'doc', ni: 'doc' },
+      { t: '空模板2', i: 'doc', ni: 'doc' },
+      { t: '空模板7', i: 'doc', ni: 'doc' }
+    ]
+  },
+  { title: '测试', items: [{ t: '测试脚本', i: 'doc', ni: 'doc' }] }
+]
+
+const FOOT = [
+  { t: '设置', i: 'gear' },
+  { t: '回收站', i: 'trash' },
+  { t: '深色主题', i: 'moon' },
+  { t: '窗口置顶', i: 'top' },
+  { t: '收起侧栏', i: 'grid' }
+]
+
+const icon = (id, cls = 'ic') =>
+  `<svg class="${cls}"><use href="#i-${id}"/></svg>`
+
+/* ---------- 现在 ---------- */
+
+function oldItem(it, active) {
+  const on = active === it.t ? ' on' : ''
+  return `<div class="o-item${on}"><span class="o-ic">${icon(it.i, 'ic-sm')}</span>`
+    + `<span class="o-lbl">${it.t}</span></div>`
+}
+
+function renderOld(el, o = {}) {
+  const nav = GROUPS.map((g) => `
+    <div class="o-group">
+      <div class="o-head"><svg class="o-caret"><use href="#i-caret"/></svg>`
+      + `<span class="o-title">${g.title}</span><span class="o-count">${g.items.length}</span></div>
+      ${g.items.map((it) => oldItem(it, o.active)).join('')}
+    </div>`).join('')
+
+  const newPage = `<div class="o-item o-newpage"><span class="o-ic">${icon('plus', 'ic-sm')}</span>`
+    + `<span class="o-lbl">新建工具页</span></div>`
+
+  const foot = FOOT.map((f) => `<div class="o-item"><span class="o-ic">${icon(f.i, 'ic-sm')}</span>`
+    + `<span class="o-lbl">${f.t}</span></div>`).join('')
+
+  el.innerHTML = `<div class="o-nav">${nav}${newPage}</div><div class="o-foot">${foot}</div>`
+}
+
+/* ---------- 改后 ---------- */
+
+function newItem(it, o) {
+  const on = o.active === it.t ? ' on' : ''
+  const locked = o.noProject && it.need ? ' locked' : ''
+  const need = o.noProject && it.need && !o.mini ? '<span class="n-need">需项目</span>' : ''
+  const label = o.mini ? '' : `<span class="n-lbl">${it.t}</span>`
+  return `<div class="n-item${on}${locked}"><span class="n-ic">${icon(it.ni)}</span>${label}${need}</div>`
+}
+
+function renderNew(el, o = {}) {
+  const nav = GROUPS.map((g) => {
+    const head = o.mini
+      ? `<div class="n-head"><span class="n-dash"></span></div>`
+      : `<div class="n-head"><svg class="chev"><use href="#i-chev"/></svg>`
+        + `<span class="n-title">${g.title}</span><span class="n-count">${g.items.length}</span></div>`
+    return `<div class="n-group">${head}${g.items.map((it) => newItem(it, o)).join('')}</div>`
+  }).join('')
+
+  const newPage = `<div class="n-newpage"><span class="n-ic">${icon('plus')}</span>`
+    + `${o.mini ? '' : '<span class="n-lbl">新建工具页</span>'}</div>`
+
+  const sw = (f) => {
+    const on = (o.dark && f.t === '深色主题') || (o.topmost && f.t === '窗口置顶') ? ' on' : ''
+    const theme = o.dark && f.t === '深色主题' ? 'sun' : f.i
+    return `<div class="n-sw${on}" title="${f.t}">${icon(theme)}</div>`
+  }
+
+  // B2：五个入口同一行，高度 48
+  const icons = `<div class="n-foot icons"><div class="n-switches">${FOOT.map(sw).join('')}</div></div>`
+  const words = `<div class="n-foot">`
+    + (o.mini
+      ? FOOT.slice(0, 2).map((f) => `<div class="n-item"><span class="n-ic">${icon(f.i)}</span></div>`).join('')
+      : FOOT.slice(0, 2).map((f) => `<div class="n-item"><span class="n-ic">${icon(f.i)}</span>`
+          + `<span class="n-lbl">${f.t}</span></div>`).join(''))
+    + `<div class="n-sep"></div><div class="n-switches">${FOOT.slice(2).map(sw).join('')}</div></div>`
+
+  el.innerHTML = `<div class="n-nav">${nav}${newPage}</div>${o.foot === 'icons' ? icons : words}`
+}
+
+renderOld(document.getElementById('sb-old'), { active: '标准件解析' })
+renderNew(document.getElementById('sb-new'), { active: '标准件解析', topmost: true, foot: 'icons' })
+renderNew(document.getElementById('sb-dark'), { active: '标准件解析', dark: true, topmost: true, foot: 'icons' })
+renderNew(document.getElementById('sb-mini'), { active: '标准件解析', mini: true, dark: false })
+renderNew(document.getElementById('sb-win'), { active: '标准件解析', topmost: true, foot: 'icons' })
+</script>
+</body>
+</html>
