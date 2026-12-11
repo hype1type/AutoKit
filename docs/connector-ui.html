@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>接插件页 UI 优化方案 · 三选一</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --border: #d9dee5; --text: #1f2430; --muted: #6b7280;
+    --accent: #4a69bd; --accent-deep: #3b58a5; --accent-soft: #e8edf9;
+    --toolbar-bg: #fafbfc; --sheet-bg: #fbfcfd; --row-hover: #eef2f8;
+    --hint-text: #aab1bd; --card-warn: #ef9a00; --card-error: #b00020;
+    --card-bg-warn: #fffbf0; --card-bg-error: #fdf2f2;
+    --card-marked: #2e7d32;
+    --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+    --font-mono: Consolas, 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 24px 48px; background: #eef0f4; color: var(--text);
+    font-family: var(--font-ui); font-size: 13px; line-height: 1.7;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 30px 0 8px; padding-top: 10px; border-top: 1px solid #dfe3ea; }
+  h2 .tag { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+  h3 { font-size: 13px; margin: 16px 0 6px; }
+  p { margin: 6px 0; max-width: 78ch; }
+  code, .mono { font-family: var(--font-mono); }
+  .lead { color: #4a5263; }
+  .lead b { color: #24304a; }
+  ul { margin: 6px 0 6px; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .muted { color: var(--muted); }
+
+  .shot { width: 100%; max-width: 1060px; display: block; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+  .cap { font-size: 11.5px; color: var(--muted); margin: 6px 0 0; }
+
+  .nums { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .num {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 12px; min-width: 132px;
+  }
+  .num b { display: block; font-size: 19px; line-height: 1.2; color: var(--accent-deep); font-variant-numeric: tabular-nums; }
+  .num span { font-size: 11.5px; color: var(--muted); }
+
+  /* 658px = 真实结果区宽度（窗口 1250 − 侧栏 190 − 输入栏 360 − 边距），
+     617px = 结果列表可视高度。方案都按这个尺寸摆，不按整页宽度摆。 */
+  .stage { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .pane {
+    width: 658px; height: 617px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; flex: none;
+  }
+  .pane-head {
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; background: var(--toolbar-bg);
+  }
+  .pane-head .tip { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+  .pane-foot-hint { margin-top: auto; padding: 4px 10px; font-size: 11px; color: var(--hint-text); border-top: 1px dashed var(--border); }
+  .pane-body { flex: 1; min-height: 0; overflow: hidden; }
+
+  /* 侧栏小注（方案说明 + 实测数字） */
+  .side { flex: 1; min-width: 300px; }
+  .side .box { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-bottom: 10px; }
+  .side .box h4 { margin: 0 0 6px; font-size: 12.5px; }
+  .side .box p { margin: 4px 0; font-size: 12.5px; }
+  .measure { font-size: 11.5px; color: #3f6b3f; background: #eef7ee; border: 1px solid #cfe4cf; border-radius: 4px; padding: 4px 8px; display: inline-block; }
+
+  /* ── 方案 A：紧凑行 + 展开 ── */
+  .ahead, .arow {
+    display: grid;
+    grid-template-columns: 20px 150px 46px minmax(0, 1fr) 46px 16px;
+    column-gap: 8px; align-items: center; padding: 0 10px;
+  }
+  .ahead { height: 24px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--toolbar-bg); }
+  .arow { height: 32px; font-size: 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .arow:hover { background: var(--row-hover); }
+  .arow > * { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .arow .i { color: var(--hint-text); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .arow .m { font-family: var(--font-mono); font-weight: 700; font-size: 12px; color: var(--accent-deep); }
+  .arow.bad .m { color: var(--card-error); }
+  .arow .k { font-size: 11px; }
+  .arow .k.term { color: #2e7d32; }
+  .arow .k.housing { color: var(--accent-deep); }
+  .arow .k.bad { color: #b26a00; }
+  .arow .t { color: var(--text); }
+  .arow .t.bad { color: var(--card-error); }
+  .arow .s { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .arow .s.no { color: var(--card-error); }
+  .arow .chev { color: var(--hint-text); font-size: 10px; text-align: center; }
+
+  .adetail { padding: 8px 12px 10px 34px; background: #fafbfc; border-bottom: 1px solid var(--border); }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px 6px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px;
+    border-radius: 4px; background: var(--accent-soft); font-size: 11px; color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill b { font-family: var(--font-mono); font-size: 12px; color: var(--accent-deep); font-weight: 700; }
+  .pill i { font-style: normal; font-family: var(--font-mono); font-size: 12px; }
+  .pill em { font-style: normal; color: var(--text); }
+  .pill.bad { background: var(--card-bg-error); border: 1px solid var(--card-error); color: var(--card-error); }
+  .pill.bad b, .pill.bad em, .pill.bad i { color: var(--card-error); }
+  .anote { margin: 7px 0 0; padding-left: 15px; font-size: 11.5px; color: var(--muted); }
+  .anote li { margin: 1px 0; }
+  .anote li.drop { color: #a06a6a; text-decoration: line-through; text-decoration-color: #d3a5a5; }
+  .tagx {
+    margin-left: 8px; font-size: 10.5px; color: #b26a00; background: #fff6e5;
+    border: 1px solid #f0d9ab; border-radius: 3px; padding: 0 5px; text-decoration: none; display: inline-block;
+  }
+  .akey { margin-top: 6px; font-size: 11px; color: var(--hint-text); }
+  .akey .mono { color: var(--muted); }
+
+  /* ── 方案 B：压缩卡 ── */
+  .blist { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .bcard { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 9px 7px; }
+  .bcard.bad { border-left-color: var(--card-warn); background: var(--card-bg-warn); }
+  .bhead { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .bhead .m { font-family: var(--font-mono); font-weight: 700; font-size: 13px; color: var(--accent-deep); }
+  .bcard.bad .bhead .m { color: var(--card-error); }
+  .bhead .t { font-size: 11.5px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bhead .n { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); flex: none; }
+  .bchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .bchip {
+    display: flex; flex-direction: column; align-items: center; padding: 2px 6px 3px;
+    border-radius: 4px; background: var(--accent-soft); min-width: 40px;
+  }
+  .bchip b { font-family: var(--font-mono); font-size: 13px; line-height: 1.3; color: var(--accent-deep); }
+  .bchip small { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .bchip.bad { background: var(--card-bg-error); }
+  .bchip.bad b, .bchip.bad small { color: var(--card-error); }
+  .bnote { margin: 5px 0 0; font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* ── 方案 C：分组 ── */
+  .grp { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; overflow: hidden; }
+  .grp-head {
+    display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--toolbar-bg);
+    border-bottom: 1px solid var(--border); font-size: 11.5px;
+  }
+  .grp-head .key { font-family: var(--font-mono); color: var(--accent-deep); font-weight: 700; }
+  .grp-head .cnt { margin-left: auto; color: var(--muted); font-size: 11px; }
+  .grp-row { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 12px; }
+  .grp-row .m { font-family: var(--font-mono); font-weight: 700; color: var(--accent-deep); }
+  .grp-row .d { font-size: 11px; color: var(--muted); }
+
+  table { border-collapse: collapse; margin: 10px 0 4px; font-size: 12.5px; background: var(--panel); }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--toolbar-bg); font-weight: 600; font-size: 12px; }
+  td.y { color: #2e7d32; font-weight: 600; }
+  td.n { color: var(--card-error); }
+  .rec { background: #f2f7f2; border: 1px solid #cfe4cf; border-radius: 6px; padding: 10px 14px; margin-top: 10px; }
+  .rec h3 { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>接插件页 UI 优化方案</h1>
+  <p class="lead">现状数据来自真实解析结果：把 <code>DJ621—E6.3B/BS2—H</code> 等 8 条型号（含 2 条认不出的）跑 <code>carre_core::connector</code>，把返回的分段原样喂给页面截图与量尺。<br>
+  下面三个方案都用这 8 条真实数据、按<b>真实结果区尺寸 658 × 617</b> 摆，右侧的「一屏几条」是页面自己量出来的，不是估的。</p>
+
+  <h2>一、现状<span class="tag">截图 + 实测</span></h2>
+  <img class="shot" src="connector-now.png" alt="接插件页现状">
+  <p class="cap">窗口 1250×780、输入栏 360、结果区 658 宽 —— 这是默认外框下的真实样子。</p>
+
+  <div class="nums">
+    <div class="num"><b>2 条</b><span>一屏只看得到，第 3 条露半个（可视 617px）</span></div>
+    <div class="num"><b>1604px</b><span>8 条结果的总高，要滚 2.6 屏</span></div>
+    <div class="num"><b>144–248px</b><span>单张卡的高度，第 2 张最高</span></div>
+    <div class="num"><b>62–161px</b><span>色块宽度，最宽的是「DJ 产品代号」</span></div>
+  </div>
+
+  <h3>真正碍事的是这五条</h3>
+  <ul>
+    <li><b>一屏 2 条：</b>8 条共 1604px，要滚 2.6 屏才看得完；滚到底部也数不清「还剩几条待确认」。</li>
+    <li><b>色块三行文字把卡高翻倍：</b>代号 / 字段名 / 含义各占一行，<span class="mono">16 号 · 1.0/1.31/1.5 mm²</span> 这种含义又把块撑到 161px，11 段排两行、第二行只落 5 块，右边空一片。</li>
+    <li><b>置信度 90% / 80% 解释不了任何事：</b>80% 那条只是少了材质/包装段（<i>注释 1 说的原型件</i>），用户看到的是「90 比 80 好」，而不是「哪一段没对上」。</li>
+    <li><b>「自动识别只试了 DJ 一套规则」这条说明，每条认不出的都重复一遍</b>；它是规则说明，不是这条型号的问题。</li>
+    <li><b>去重键挂在每张卡底部</b>，而它是跨条信息：第 1、2、6 条其实是同一规格 <span class="mono">DJ-62-1-E6.3-B</span>，界面上完全看不出这件事。</li>
+  </ul>
+
+  <h2>方案 A · 紧凑行 + 点开看分段<span class="tag">推荐</span></h2>
+  <div class="stage">
+    <div class="pane">
+      <div class="pane-head">结果<span class="tip" id="a-tip">8 条 · 认得出 6 条（端子 3 · 护套 3）</span></div>
+      <div class="pane-body">
+        <div class="ahead"><span class="i">#</span><span>型号</span><span>类型</span><span>结论</span><span>段</span><span></span></div>
+        <div id="a-rows"></div>
+      </div>
+      <div class="pane-foot-hint" id="a-foot">↑ 第 1 条是展开状态：分段在这里才铺开，不占常驻高度</div>
+    </div>
+    <div class="side">
+      <div class="box">
+        <h4>怎么摆</h4>
+        <p>一行一条 <b>32px</b>：<span class="mono"># · 型号 · 类型 · 一句话结论 · 段 11/11 · ▸</span>。</p>
+        <p>点行展开成一行<b>内联碎片</b>（<span class="mono">字段 值</span>，含义跟在后面），没对上的片标红；备注与去重键也只在展开里出现。</p>
+        <p>认不出的行，结论位置放短理由：<span class="mono">分类号 9 没对上</span> —— 这句话前端就能拼，不用改后端。</p>
+        <p>顶部加筛选：全部 / 待确认 / 端子 / 护套，并与计数徽标联动（解析页已经是这个做法）。</p>
+      </div>
+      <div class="box">
+        <h4>实测</h4>
+        <p class="measure" id="a-measure">量算中…</p>
+        <p class="muted" style="font-size:12px">两条展开（正常 + 待确认各一条）的情况下 8 条仍然一屏装得下，还剩 130px；滚到底不再需要。</p>
+      </div>
+      <div class="box">
+        <h4>取舍</h4>
+        <p>分段默认收起 —— 交出去「先看结论、需要时点开核对」。核对时确实要多一次点击，但换来的是「哪几条没认出」一屏数得清。</p>
+        <p>字段名从常驻变成展开可见，字号也从 18px 代号块降到 12px 内联值：<b>认出 11 段这件事不再靠眼睛数块，而靠「11/11」这个数字</b>。</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>方案 B · 保留卡片，把色块压成两行<span class="tag">保守</span></h2>
+  <div class="stage">
+    <div class="pane">
+      <div class="pane-head">结果<span class="tip" id="b-tip">8 条 · 认得出 6 条</span></div>
+      <div class="pane-body"><div class="blist" id="b-list"></div></div>
+    </div>
+    <div class="side">
+      <div class="box">
+        <h4>怎么摆</h4>
+        <p>结构不动（一条一张卡、分段常显），只做三件事：色块从 3 行压成 2 行（代号 + 字段名）、含义收进悬停、去掉百分比改成 <span class="mono">11/11</span> 段命中。</p>
+        <p>卡头把「型号 + 类型 + 结论」压成一行，高 22px；备注只留一条、单行省略，其余进展开。</p>
+      </div>
+      <div class="box">
+        <h4>实测</h4>
+        <p class="measure" id="b-measure">量算中…</p>
+        <p class="muted" style="font-size:12px">比现状翻倍，但仍然不是「一屏看全」——11 段的端子卡永远比护套卡高，扫的时候对不齐。</p>
+      </div>
+      <div class="box">
+        <h4>取舍</h4>
+        <p>改动小、风险低，适合「不想动结构但要少滚两屏」。代价：卡片高度天然不齐（7 段 vs 11 段），跨条对比时眼睛要重新找位置。</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>方案 C · 按去重键分组<span class="tag">可与 A 叠加</span></h2>
+  <div class="stage">
+    <div class="pane" style="height:auto; min-height:0">
+      <div class="pane-head">结果<span class="tip">按规格分组</span><span class="tip" style="margin-left:auto">平铺 ⇄ 分组</span></div>
+      <div class="pane-body" style="padding:8px" id="c-list"></div>
+    </div>
+    <div class="side">
+      <div class="box">
+        <h4>怎么摆</h4>
+        <p>同 <span class="mono">specKey</span> 的型号收进一组，组头写规格键与条数，组内只列型号和「差在哪」（材质 / 包装 / 镀层 / 标记）。没有键的（认不出）单独一组。</p>
+      </div>
+      <div class="box">
+        <h4>解决什么</h4>
+        <p>右边这 8 条里，<b>有 3 条是同一规格</b>（<span class="mono">DJ621—E6.3B/BS2—H</span>、<span class="mono">DJ621-E6.3B</span>、少了标记位的 <span class="mono">.../BS2</span>）—— 现状界面完全看不出，去重键还各自重复印了 4 遍。</p>
+        <p>按规格分组后，「这批里哪些是同一个件、哪些是不同件」是一眼的事；下单前该合几条也就清楚了。</p>
+      </div>
+      <div class="box">
+        <h4>取舍</h4>
+        <p>打乱了输入顺序。所以要一个「平铺 ⇄ 分组」开关，默认平铺（对齐输入行），需要汇总时再切。</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>二、三选一对比</h2>
+  <table>
+    <tr>
+      <th style="width:120px">　</th><th>A 紧凑行 + 展开</th><th>B 压缩卡</th><th>C 分组</th>
+    </tr>
+    <tr><td>一屏能看几条</td><td class="y" id="cmp-a">—</td><td id="cmp-b">—</td><td>与 A 相同（分组只改排序）</td></tr>
+    <tr><td>分段是否常显</td><td class="n">收起，点开看</td><td class="y">常显（两行色块）</td><td>同左（看叠加在哪个方案上）</td></tr>
+    <tr><td>跨条对比</td><td class="y">行高一致，好对齐</td><td class="n">卡高不齐</td><td class="y">按规格成组，最好</td></tr>
+    <tr><td>异常是否好找</td><td class="y">红色行 + 筛选</td><td>需滚动找</td><td class="y">末尾单独一组</td></tr>
+    <tr><td>改动量</td><td>中（换一个列表组件 + 展开）</td><td class="y">小（只改样式与卡头）</td><td>小（多一个分组函数 + 单测）</td></tr>
+    <tr><td>风险</td><td>多一次点击看分段</td><td>高度仍不齐</td><td>打乱输入顺序（需开关）</td></tr>
+  </table>
+
+  <div class="rec">
+    <h3>建议：A 为主，C 做成开关叠加；B 留作退路</h3>
+    <p>这一页的真实用法是「粘一批型号进来，先确认有没有认不出的，再挑几条看分段」—— 现状把 90% 的高度花在了「每条都常驻展示全部分段」上。</p>
+    <p>A 把这个顺序倒过来：结论一行一条、一屏看全，分段点开才铺。C 顺带把「同规格」这件事从「每条卡底重复印一行去重键」变成「组头 + 条数」，信息量不丢，反而变清楚了。</p>
+    <p class="muted">如果你更看重「不想点开也能看到每一段」，那就选 B —— 它至少能把一屏 2 条提到 6 条。</p>
+  </div>
+
+  <h2>三、不管选哪个都该顺手修的</h2>
+  <ul>
+    <li><b>置信度百分比改成「段命中 n/n」</b>：<span class="mono">11/11</span> 是能核对的，<span class="mono">90%</span> 不是。百分比只在低于 60 时以红字保留。</li>
+    <li><b>「自动识别只试了 DJ 一套规则」从每条 note 里去掉</b>，只在工具栏的规则说明里说一次（那条 hint 现在常驻占右半边，可以收成「?」）。</li>
+    <li><b>未识别行给短结论</b>：<span class="mono">分类号 9 没对上</span> / <span class="mono">开头不是已知产品代号</span>，由第一个没对上的段拼出来（前端可算，不动后端）。</li>
+    <li><b>输入框加行号</b>，与结果 <span class="mono">#</span> 对齐 —— 结果错位时能立刻定位到输入的第几行。</li>
+    <li><b>结果头显示筛选计数</b>（全部 8 · 待确认 2 · 端子 3 · 护套 3），与解析页的筛选徽标同一套做法。</li>
+  </ul>
+
+</div>
+
+<script>
+const ROWS = [{"input": "DJ621—E6.3B/BS2—H", "normalized": "DJ621-E6.3B/BS2-H", "rule": "dj", "kind": "term", "title": "片形插座 · E 型 · 6.3 · 黄铜", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "6", "field": "分类号", "meaning": "片形", "ok": true}, {"text": "2", "field": "分组号", "meaning": "插座", "ok": true}, {"text": "1", "field": "设计序号", "meaning": "", "ok": true}, {"text": "E", "field": "型式代号", "meaning": "E 型", "ok": true}, {"text": "6.3", "field": "规格代号", "meaning": "", "ok": true}, {"text": "B", "field": "适应导线", "meaning": "16 号 · 1.0/1.31/1.5 mm²", "ok": true}, {"text": "2", "field": "表面处理", "meaning": "镀锡", "ok": true}, {"text": "B", "field": "材质", "meaning": "黄铜", "ok": true}, {"text": "S", "field": "包装", "meaning": "链式", "ok": true}, {"text": "H", "field": "特殊标记", "meaning": "横排", "ok": true}], "specKey": "DJ-62-1-E6.3-B", "confidence": 90, "notes": []}, {"input": "DJ621-E6.3B", "normalized": "DJ621-E6.3B", "rule": "dj", "kind": "term", "title": "片形插座 · E 型 · 6.3", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "6", "field": "分类号", "meaning": "片形", "ok": true}, {"text": "2", "field": "分组号", "meaning": "插座", "ok": true}, {"text": "1", "field": "设计序号", "meaning": "", "ok": true}, {"text": "E", "field": "型式代号", "meaning": "E 型", "ok": true}, {"text": "6.3", "field": "规格代号", "meaning": "", "ok": true}, {"text": "B", "field": "适应导线", "meaning": "16 号 · 1.0/1.31/1.5 mm²", "ok": true}], "specKey": "DJ-62-1-E6.3-B", "confidence": 80, "notes": ["没有「/」后面的材质/包装/表面处理段 —— 按注 1，省略即原型件（黄铜 · 单粒 · 酸洗）"]}, {"input": "DJ7021-1.5-11", "normalized": "DJ7021-1.5-11", "rule": "dj", "kind": "housing", "title": "扁平护套 · 2 孔 · 1.5 mm · 插头护套（公端）", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "7", "field": "分类号", "meaning": "扁平护套", "ok": true}, {"text": "02", "field": "孔数", "meaning": "2 孔", "ok": true}, {"text": "1", "field": "设计序号", "meaning": "", "ok": true}, {"text": "1.5", "field": "规格", "meaning": "060 系列", "ok": true}, {"text": "1", "field": "配用代号①", "meaning": "插头", "ok": true}, {"text": "1", "field": "配用代号②", "meaning": "护套", "ok": true}], "specKey": "DJH-702-1-1.5-11", "confidence": 90, "notes": []}, {"input": "DJ7011-6.3-21", "normalized": "DJ7011-6.3-21", "rule": "dj", "kind": "housing", "title": "扁平护套 · 1 孔 · 6.3 mm · 插座护套（母端）", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "7", "field": "分类号", "meaning": "扁平护套", "ok": true}, {"text": "01", "field": "孔数", "meaning": "1 孔", "ok": true}, {"text": "1", "field": "设计序号", "meaning": "", "ok": true}, {"text": "6.3", "field": "规格", "meaning": "", "ok": true}, {"text": "2", "field": "配用代号①", "meaning": "插座", "ok": true}, {"text": "1", "field": "配用代号②", "meaning": "护套", "ok": true}], "specKey": "DJH-701-1-6.3-21", "confidence": 90, "notes": []}, {"input": "DJD704-1.8-11", "normalized": "DJD704-1.8-11", "rule": "dj", "kind": "housing", "title": "灯用 · 扁平护套 · 4 孔 · 1.8 mm · 插头护套（公端）", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "D", "field": "用途", "meaning": "灯", "ok": true}, {"text": "7", "field": "分类号", "meaning": "扁平护套", "ok": true}, {"text": "04", "field": "孔数", "meaning": "4 孔", "ok": true}, {"text": "1.8", "field": "规格", "meaning": "070 系列", "ok": true}, {"text": "1", "field": "配用代号①", "meaning": "插头", "ok": true}, {"text": "1", "field": "配用代号②", "meaning": "护套", "ok": true}], "specKey": "DJH-704--1.8-11", "confidence": 90, "notes": []}, {"input": "DJ621-E6.3B/BS2", "normalized": "DJ621-E6.3B/BS2", "rule": "dj", "kind": "term", "title": "片形插座 · E 型 · 6.3 · 黄铜", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "6", "field": "分类号", "meaning": "片形", "ok": true}, {"text": "2", "field": "分组号", "meaning": "插座", "ok": true}, {"text": "1", "field": "设计序号", "meaning": "", "ok": true}, {"text": "E", "field": "型式代号", "meaning": "E 型", "ok": true}, {"text": "6.3", "field": "规格代号", "meaning": "", "ok": true}, {"text": "B", "field": "适应导线", "meaning": "16 号 · 1.0/1.31/1.5 mm²", "ok": true}, {"text": "2", "field": "表面处理", "meaning": "镀锡", "ok": true}, {"text": "B", "field": "材质", "meaning": "黄铜", "ok": true}, {"text": "S", "field": "包装", "meaning": "链式", "ok": true}], "specKey": "DJ-62-1-E6.3-B", "confidence": 90, "notes": []}, {"input": "DJ9999-XX", "normalized": "DJ9999-XX", "rule": "dj", "kind": "unknown", "title": "", "segments": [{"text": "DJ", "field": "产品代号", "meaning": "插接件（护套 / 端子）", "ok": true}, {"text": "9", "field": "分类号", "meaning": "", "ok": false}], "specKey": "", "confidence": 20, "notes": ["分类号 9 既不是端子的 2 圆柱形 / 4 电线接头 / 6 片形 / 8 接线板，也不是护套的 7 扁平 / 3 圆柱形 —— 这一位就认不出，后面全不敢猜", "自动识别只试了 DJ 一套规则（AMP / 其他还没做），没认出来"]}, {"input": "TE 1-1734592-1", "normalized": "TE1-1734592-1", "rule": "dj", "kind": "unknown", "title": "", "segments": [{"text": "TE1-1734592-1", "field": "未识别", "meaning": "", "ok": false}], "specKey": "", "confidence": 20, "notes": ["开头不是已知的产品代号（DJ / DWJ / ZD / BX / KD / JK / XJ / ZDG / JDQZ / JDQH / JKQ / JCHB）", "自动识别只试了 DJ 一套规则（AMP / 其他还没做），没认出来"]}]
+
+const KIND = { term: ['端子', 'term'], housing: ['护套', 'housing'], unknown: ['待确认', 'bad'] }
+
+function conclusion(row) {
+  if (row.title) return row.title
+  const bad = row.segments.find((s) => !s.ok)
+  if (!bad) return '（没有结论）'
+  if (bad.field === '未识别') return '开头不是已知产品代号'
+  return bad.field + ' ' + bad.text + ' 没对上'
+}
+
+function segStat(row) {
+  const ok = row.segments.filter((s) => s.ok).length
+  return { ok, all: row.segments.length }
+}
+
+/* ── 方案 A ── */
+function renderA() {
+  const host = document.getElementById('a-rows')
+  host.innerHTML = ROWS.map((row, i) => {
+    const bad = row.kind === 'unknown'
+    const st = segStat(row)
+    const kind = KIND[row.kind] || KIND.unknown
+    const open = i === 0 || i === 6
+    const head = `
+      <div class="arow${bad ? ' bad' : ''}">
+        <span class="i">${String(i + 1).padStart(2, '0')}</span>
+        <span class="m" title="${row.normalized}">${row.normalized}</span>
+        <span class="k ${kind[1]}">${kind[0]}</span>
+        <span class="t${bad ? ' bad' : ''}">${conclusion(row)}</span>
+        <span class="s${st.ok < st.all ? ' no' : ''}">${st.ok}/${st.all}</span>
+        <span class="chev">${open ? '▾' : '▸'}</span>
+      </div>`
+    if (!open) return head
+    const pills = row.segments.map((s) => `
+      <span class="pill${s.ok ? '' : ' bad'}">
+        <b>${s.text || '—'}</b><i>${s.field}</i>${s.meaning ? `<em>· ${s.meaning}</em>` : ''}
+      </span>`).join('')
+    const notes = row.notes.length
+      ? `<ul class="anote">${row.notes
+          .map((n) =>
+            n.startsWith('自动识别只试了')
+              ? `<li class="drop">${n}<span class="tagx">这条是规则说明，建议挪到工具栏</span></li>`
+              : `<li>${n}</li>`
+          )
+          .join('')}</ul>`
+      : ''
+    const key = row.specKey ? `<div class="akey">去重键 <span class="mono">${row.specKey}</span>　（材质 / 包装 / 镀层 / 标记不同的算同一规格）</div>` : ''
+    return head + `<div class="adetail"><div class="pills">${pills}</div>${notes}${key}</div>`
+  }).join('')
+}
+
+/* ── 方案 B ── */
+function renderB() {
+  const host = document.getElementById('b-list')
+  host.innerHTML = ROWS.map((row) => {
+    const bad = row.kind === 'unknown'
+    const st = segStat(row)
+    const kind = KIND[row.kind] || KIND.unknown
+    const chips = row.segments.map((s) => `
+      <span class="bchip${s.ok ? '' : ' bad'}" title="${s.field}${s.meaning ? ' · ' + s.meaning : ''}">
+        <b>${s.text || '—'}</b><small>${s.field}</small>
+      </span>`).join('')
+    const note = row.notes.length ? `<p class="bnote">${row.notes[0]}</p>` : ''
+    return `
+      <article class="bcard${bad ? ' bad' : ''}">
+        <div class="bhead">
+          <span class="m">${row.normalized}</span>
+          <span class="t">${kind[0]} · ${conclusion(row)}</span>
+          <span class="n">${st.ok}/${st.all}</span>
+        </div>
+        <div class="bchips">${chips}</div>
+        ${note}
+      </article>`
+  }).join('')
+}
+
+/* ── 方案 C ── */
+function renderC() {
+  const host = document.getElementById('c-list')
+  const groups = new Map()
+  for (const row of ROWS) {
+    const key = row.specKey || '（无去重键 · 认不出，等人工归类）'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  }
+  host.innerHTML = [...groups.entries()].map(([key, rows]) => `
+    <div class="grp">
+      <div class="grp-head">
+        <span class="key">${key}</span>
+        <span class="cnt">${rows.length > 1 ? rows.length + ' 条同一规格' : '1 条'}</span>
+      </div>
+      ${rows.map((row) => {
+        const kind = KIND[row.kind] || KIND.unknown
+        return `<div class="grp-row">
+          <span class="m">${row.normalized}</span>
+          <span class="d">${kind[0]} · ${conclusion(row)}</span>
+        </div>`
+      }).join('')}
+    </div>`).join('')
+}
+
+renderA(); renderB(); renderC()
+
+/* ── 自量：一屏能装几条（617px 可视高） ── */
+const VIEW = 617
+let aUsed = 0
+let aN = 0
+for (const el of document.getElementById('a-rows').children) {
+  const h = el.offsetHeight
+  if (aUsed + h > VIEW) break
+  aUsed += h
+  if (el.classList.contains('arow')) aN++
+}
+document.getElementById('a-measure').textContent =
+  `一屏 ${aN} 条全见（其中 2 条展开）/ 共 8 条，占 ${aUsed}px，可视 617px`
+document.getElementById('a-foot').textContent =
+  `↑ 第 1 条与第 7 条是展开状态：分段铺在这里，不占常驻高度。8 条占 ${aUsed}px，还剩 ${VIEW - aUsed}px`
+
+const bBox = document.getElementById('b-list')
+let bUsed = 0
+let bN = 0
+for (const el of bBox.children) {
+  const h = el.offsetHeight + 6
+  if (bUsed + h > VIEW) break
+  bUsed += h
+  bN++
+}
+document.getElementById('b-measure').textContent =
+  `一屏 ${bN} 条 / 共 8 条；单卡高 ${Math.round(bBox.firstElementChild.offsetHeight)}px（现状 144–248px）`
+
+document.getElementById('cmp-a').textContent = aN + ' 条全见（含 2 条展开）'
+document.getElementById('cmp-b').textContent = bN + ' 条'
+document.getElementById('b-tip').textContent =
+  '8 条 · 认得出 6 条 · 卡高 ' + Math.round(bBox.firstElementChild.offsetHeight) + 'px'
+</script>
+</body>
+</html>
