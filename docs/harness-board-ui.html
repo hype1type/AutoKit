@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>线束画板 · 视觉原型（HX-0101）</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --border: #d9dee5; --text: #1f2430; --muted: #6b7280;
+    --accent: #4a69bd; --sheet: #fbfcfd; --toolbar: #fafbfc; --hint: #aab1bd;
+    --guide: #00897b; --sep: #c4cad4; --grid: #e7ebf1; --grid-major: #dde3ec;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--text); background: var(--bg);
+    display: flex; flex-direction: column;
+  }
+  header { padding: 10px 14px 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0 0 3px; font-size: 14px; font-weight: 600; }
+  header p { margin: 0; font-size: 11.5px; color: var(--muted); }
+  .bar {
+    display: flex; align-items: center; gap: 6px; padding: 0 12px; height: 38px;
+    background: var(--toolbar); border-bottom: 1px solid var(--border); font-size: 11.5px;
+  }
+  .bar .sp { flex: 1; }
+  button {
+    font: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 4px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pill { color: var(--muted); }
+  .pill b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .stage { position: relative; flex: 1; min-height: 0; }
+  canvas { display: block; width: 100%; height: 100%; background: var(--sheet); touch-action: none; }
+  .legend {
+    position: absolute; right: 12px; bottom: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(255,255,255,.94); border: 1px solid var(--border); font-size: 10.5px; color: var(--muted);
+    display: grid; grid-template-columns: auto auto; gap: 3px 10px; pointer-events: none;
+  }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .hintbox {
+    position: absolute; left: 12px; bottom: 12px; max-width: 420px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(255,255,255,.94); border: 1px solid var(--border); font-size: 11px; color: var(--muted);
+    pointer-events: none;
+  }
+  .hintbox b { color: var(--text); font-weight: 600; }
+  .status {
+    height: 26px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+    border-top: 1px solid var(--border); background: var(--toolbar); font-size: 11px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>线束画板 · 视觉原型（HX-0101）</h1>
+  <p>只演示图元规格与手感：滚轮缩放、中键/空格拖动平移、按住框拖动（8 网格吸附 + 对齐参考线，按住 Alt 关吸附）。</p>
+</header>
+
+<div class="bar">
+  <button id="fit">适应窗口</button>
+  <button id="z100">100%</button>
+  <span class="pill">缩放 <b id="zval">100%</b></span>
+  <span class="pill">|</span>
+  <button id="grid" class="on">网格</button>
+  <button id="guides" class="on">对齐线</button>
+  <span class="sp"></span>
+  <span class="pill">拖动试试：位置会吸附到别人的左/中/右、上/中/下</span>
+</div>
+
+<div class="stage">
+  <canvas id="c"></canvas>
+  <div class="legend" id="legend"></div>
+  <div class="hintbox">
+    <b>读法</b>：粗线是主干/分支（束），束里按线色分道的细线是导线；
+    框里一格一个孔，左孔号、右信号；分支上标长度与来源（实测 / 计算 / 估算，没填写「长度未填」）。
+  </div>
+</div>
+
+<div class="status">
+  <span id="st-cursor">x — / y —</span>
+  <span id="st-count"></span>
+  <span id="st-hint">滚轮缩放 · 中键或空格拖动平移</span>
+</div>
+
+<script>
+'use strict'
+
+// ───────────────────────── 设计常量（对应 docs/harness-board.md §7） ─────────────────────────
+const C = {
+  sheet: '#fbfcfd', grid: '#e7ebf1', gridMajor: '#dde3ec',
+  panel: '#ffffff', border: '#d9dee5', text: '#1f2430', muted: '#6b7280',
+  accent: '#4a69bd', guide: '#00897b', sep: '#c4cad4',
+  trunk: '#5b6472', branch: '#8b93a3',
+  pinBg: '#fbfcfd', pinOnBg: '#e8edf9', pinBorder: '#e4e9f1'
+}
+const WIRE_COLORS = {
+  R: '#d93b30', B: '#1f2430', W: '#ffffff', U: '#1976d2', G: '#2e7d32',
+  Y: '#e6a400', Br: '#8d6e63', Gr: '#9aa1ad', O: '#ef6c00', V: '#6a1b9a'
+}
+const GRID = 16, SNAP = 8, LANE_STEP = 2.8, LANES = 7
+const BUNDLE_W = 18, BUNDLE_HALF = 9, BAND_EDGE = 1.4
+const WIRE_W = 1.8
+const HEAD_H = 46, PIN_W = 50, PIN_H = 18, PIN_GAP = 4, PAD = 14
+
+// ───────────────────────── 数据（真实形状：接插件 / 孔位 / 走向 / 导线） ─────────────────────────
+const boxes = [
+  { id: 'n-0001', code: 'HX-0101.C01', model: 'DJ7021-6.3-21', x: 120, y: 250, cols: 2, pins: [
+      { no: '1', sig: 'KL30' }, { no: '2', sig: 'KL31' }, { no: '3', sig: 'CAN_H' }, { no: '4', sig: 'CAN_L' },
+      { no: '5', sig: 'LIN' }, { no: '6', sig: 'IGN' }, { no: '7', sig: 'GND' }, { no: '8', sig: '' } ] },
+  { id: 'n-0003', code: 'HX-0101.C03', model: 'DJ7041-6.3-21', x: 780, y: 110, cols: 2, pins: [
+      { no: '1', sig: 'KL30' }, { no: '2', sig: 'KL15' }, { no: '3', sig: 'CAN_H' }, { no: '4', sig: 'CAN_L' },
+      { no: '5', sig: 'SIG1' }, { no: '6', sig: 'SIG2' }, { no: '7', sig: 'SIG3' }, { no: '8', sig: 'SIG4' },
+      { no: '9', sig: 'GND' }, { no: '10', sig: 'A1' }, { no: '11', sig: 'A2' }, { no: '12', sig: 'A3' } ] },
+  { id: 'n-0004', code: 'HX-0101.C04', model: 'DJ7021-1.5-11', x: 780, y: 470, cols: 2, pins: [
+      { no: '1', sig: 'KL30' }, { no: '2', sig: 'LIN' }, { no: '3', sig: 'GND' },
+      { no: '4', sig: 'M+' }, { no: '5', sig: 'M-' }, { no: '6', sig: 'SH' } ] }
+]
+
+function boxSize(box) {
+  const rows = Math.ceil(box.pins.length / box.cols)
+  return {
+    w: Math.max(132, 28 + box.cols * (PIN_W + PIN_GAP)),
+    h: HEAD_H + rows * (PIN_H + 2) + 10,
+    rows
+  }
+}
+const geo = new Map()
+for (const box of boxes) geo.set(box.id, Object.assign({}, box, boxSize(box)))
+const byId = id => geo.get(id)
+
+/** 框某条边上的锚点（走向线从这里出）。 */
+function anchor(box, side) {
+  const { x, y, w, h } = box
+  if (side === 'l') return { x, y: y + h / 2 }
+  if (side === 'r') return { x: x + w, y: y + h / 2 }
+  if (side === 't') return { x: x + w / 2, y }
+  return { x: x + w / 2, y: y + h }
+}
+
+const c01 = byId('n-0001'), c03 = byId('n-0003'), c04 = byId('n-0004')
+const JX = 640
+const start = anchor(c01, 'r')
+const mainPts = [[start.x, start.y], [JX, start.y]]
+const upPts = [[JX, start.y], [JX, anchor(c03, 'l').y], [anchor(c03, 'l').x, anchor(c03, 'l').y]]
+const downPts = [[JX, start.y], [JX, anchor(c04, 'l').y], [anchor(c04, 'l').x, anchor(c04, 'l').y]]
+
+const segments = [
+  { id: 's-0001', pts: mainPts, label: '2.35 m · 实测', bw: 22 },
+  { id: 's-0002', pts: upPts, label: '1.10 m · 计算', bw: 18 },
+  { id: 's-0003', pts: downPts, label: '1.62 m · 估算', bw: 18 }
+]
+
+/** 导线：从 C01 的孔出发，沿主干分道走到目标框（原型只到框边缘）。 */
+const wires = [
+  { no: 'W0001', color: 'R', lane: 0, from: ['n-0001', 0], to: 'n-0003', path: 'up' },
+  { no: 'W0002', color: 'U', lane: 2, from: ['n-0001', 2], to: 'n-0003', path: 'up' },
+  { no: 'W0003', color: 'W', lane: 4, from: ['n-0001', 3], to: 'n-0003', path: 'up' },
+  { no: 'W0004', color: 'B', lane: 6, from: ['n-0001', 5], to: 'n-0003', path: 'up' },
+  { no: 'W0005', color: 'B', lane: 1, from: ['n-0001', 1], to: 'n-0004', path: 'down' },
+  { no: 'W0006', color: 'G', lane: 3, from: ['n-0001', 4], to: 'n-0004', path: 'down' },
+  { no: 'W0007', color: 'Br', lane: 5, from: ['n-0001', 6], to: 'n-0004', path: 'down' }
+]
+const laneOff = i => (i - (LANES - 1) / 2) * LANE_STEP
+
+/** 折线按法向整体平移 d（拐点用相邻法向的角平分线，正交路径结果是 45° 斜接）。 */
+function offsetPath(pts, d) {
+  const normals = []
+  for (let i = 0; i < pts.length - 1; i++) {
+    const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1]
+    const len = Math.hypot(dx, dy) || 1
+    normals.push([-dy / len, dx / len])
+  }
+  return pts.map((p, i) => {
+    let n
+    if (i === 0) n = normals[0]
+    else if (i === pts.length - 1) n = normals[normals.length - 1]
+    else {
+      const a = normals[i - 1], b = normals[i]
+      const mx = a[0] + b[0], my = a[1] + b[1]
+      const len = Math.hypot(mx, my) || 1
+      const k = 1 / Math.max(0.42, len / 2)   // 45° 外扩补偿，别让拐角塌进去
+      n = [(mx / len) * k, (my / len) * k]
+    }
+    return [p[0] + n[0] * d, p[1] + n[1] * d]
+  })
+}
+
+/** 一根导线的完整折线：孔口引线 → 主干分道 → 分支分道。 */
+function wirePath(wire) {
+  // v1：导线在框边缘进束，束内按 lane 分道 → 干净、可读；孔级扇形引线留到 v2（放大 150% 以上再画）。
+  const main = offsetPath(mainPts, laneOff(wire.lane))
+  const branch = offsetPath(wire.path === 'up' ? upPts : downPts, laneOff(wire.lane))
+  return { route: main.concat(branch.slice(1)) }
+}
+
+function pinCell(box, index) {
+  const col = index % box.cols, row = Math.floor(index / box.cols)
+  return { x: box.x + PAD + col * (PIN_W + PIN_GAP), y: box.y + HEAD_H + row * (PIN_H + 2), w: PIN_W, h: PIN_H }
+}
+
+// ───────────────────────── 视图 ─────────────────────────
+const view = { zoom: 1, pan: { x: 0, y: 0 }, grid: true, guides: true, w: 0, h: 0 }
+const canvas = document.getElementById('c')
+const ctx = canvas.getContext('2d')
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+const toWorld = e => {
+  const r = canvas.getBoundingClientRect()
+  return { x: (e.clientX - r.left - view.pan.x) / view.zoom, y: (e.clientY - r.top - view.pan.y) / view.zoom }
+}
+const toScreen = p => ({ x: p.x * view.zoom + view.pan.x, y: p.y * view.zoom + view.pan.y })
+
+function resize() {
+  const r = canvas.getBoundingClientRect()
+  const dpr = window.devicePixelRatio || 1
+  canvas.width = Math.round(r.width * dpr)
+  canvas.height = Math.round(r.height * dpr)
+  view.w = r.width
+  view.h = r.height
+  draw()
+}
+
+function zoomAt(sx, sy, factor) {
+  const z2 = clamp(view.zoom * factor, 0.15, 4)
+  const k = z2 / view.zoom
+  view.pan.x = sx - (sx - view.pan.x) * k
+  view.pan.y = sy - (sy - view.pan.y) * k
+  view.zoom = z2
+  syncZoomLabel()
+  draw()
+}
+
+function contentBox() {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
+  for (const box of geo.values()) {
+    x1 = Math.min(x1, box.x); y1 = Math.min(y1, box.y)
+    x2 = Math.max(x2, box.x + box.w); y2 = Math.max(y2, box.y + box.h)
+  }
+  for (const seg of segments) for (const p of seg.pts) {
+    x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1])
+  }
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+
+function fit() {
+  const b = contentBox(), m = 56
+  const z = clamp(Math.min((view.w - m * 2) / b.w, (view.h - m * 2) / b.h), 0.15, 2.2)
+  view.zoom = z
+  view.pan.x = (view.w - b.w * z) / 2 - b.x * z
+  view.pan.y = (view.h - b.h * z) / 2 - b.y * z
+  syncZoomLabel()
+  draw()
+}
+
+function syncZoomLabel() {
+  document.getElementById('zval').textContent = Math.round(view.zoom * 100) + '%'
+}
+
+// ───────────────────────── 绘制 ─────────────────────────
+function draw() {
+  const dpr = window.devicePixelRatio || 1
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.fillStyle = C.sheet
+  ctx.fillRect(0, 0, view.w, view.h)
+
+  if (view.grid) drawGrid()
+  if (!geo.size) return
+
+  ctx.setTransform(dpr * view.zoom, 0, 0, dpr * view.zoom, dpr * view.pan.x, dpr * view.pan.y)
+  drawSegments()
+  drawWires()
+  drawMarkers()
+  drawBoxes()
+  drawSegmentLabels()
+  drawGuides()
+}
+
+function drawGrid() {
+  const step = GRID
+  if (step * view.zoom < 5) return
+  const x0 = Math.floor(-view.pan.x / view.zoom / step) * step
+  const y0 = Math.floor(-view.pan.y / view.zoom / step) * step
+  const x1 = x0 + view.w / view.zoom + step * 2
+  const y1 = y0 + view.h / view.zoom + step * 2
+  ctx.save()
+  ctx.lineWidth = 1
+  for (let x = x0; x <= x1; x += step) {
+    const s = toScreen({ x, y: 0 }).x
+    ctx.strokeStyle = Math.round(x / step) % 5 === 0 ? C.gridMajor : C.grid
+    ctx.beginPath(); ctx.moveTo(Math.round(s) + .5, 0); ctx.lineTo(Math.round(s) + .5, view.h); ctx.stroke()
+  }
+  for (let y = y0; y <= y1; y += step) {
+    const s = toScreen({ x: 0, y }).y
+    ctx.strokeStyle = Math.round(y / step) % 5 === 0 ? C.gridMajor : C.grid
+    ctx.beginPath(); ctx.moveTo(0, Math.round(s) + .5); ctx.lineTo(view.w, Math.round(s) + .5); ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function polyline(pts) {
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
+}
+
+function drawSegments() {
+  // 束的画法照图纸：一条白色带 + 两侧等距边线，导线在带子里分色。
+  ctx.lineJoin = 'miter'
+  ctx.lineCap = 'butt'
+  for (const seg of segments) {
+    polyline(seg.pts)
+    ctx.strokeStyle = '#f2f5f9'
+    ctx.lineWidth = seg.bw
+    ctx.stroke()
+  }
+  for (const seg of segments) {
+    for (const d of [-seg.bw / 2, seg.bw / 2]) {
+      polyline(offsetPath(seg.pts, d))
+      ctx.strokeStyle = '#9aa3b2'
+      ctx.lineWidth = BAND_EDGE
+      ctx.stroke()
+    }
+  }
+}
+
+function drawWires() {
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'butt'
+  for (const wire of wires) {
+    const { route } = wirePath(wire)
+    const color = WIRE_COLORS[wire.color] || C.muted
+
+    polyline(route)
+    ctx.strokeStyle = color
+    ctx.lineWidth = WIRE_W
+    ctx.stroke()
+    if (wire.color === 'W') {            // 白线在白底上会「丢」，加深色描边
+      polyline(route)
+      ctx.strokeStyle = 'rgba(90,100,115,.55)'
+      ctx.lineWidth = .8
+      ctx.stroke()
+    }
+  }
+}
+
+function drawMarkers() {
+  // 过孔：空心菱形（跨过钣金的位置）
+  const grommet = { x: 430, y: mainPts[0][1] }
+  ctx.save()
+  ctx.translate(grommet.x, grommet.y)
+  ctx.rotate(Math.PI / 4)
+  ctx.beginPath(); ctx.rect(-6, -6, 12, 12)
+  ctx.fillStyle = C.sheet; ctx.fill()
+  ctx.strokeStyle = '#8b93a3'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]); ctx.stroke()
+  ctx.restore()
+
+  // 分支点：实心圆 + 白圈（压在束带上面，和导线的交汇区分开）
+  ctx.beginPath(); ctx.arc(JX, mainPts[0][1], 6, 0, Math.PI * 2)
+  ctx.fillStyle = '#6b7482'; ctx.fill()
+  ctx.beginPath(); ctx.arc(JX, mainPts[0][1], 6, 0, Math.PI * 2)
+  ctx.strokeStyle = C.sheet; ctx.lineWidth = 2; ctx.stroke()
+}
+
+function drawBoxes() {
+  for (const box of geo.values()) {
+    // 框体
+    ctx.beginPath()
+    roundRect(box.x, box.y, box.w, box.h, 6)
+    ctx.fillStyle = C.panel
+    ctx.fill()
+    ctx.strokeStyle = box === hover ? C.accent : C.border
+    ctx.lineWidth = box === hover ? 1.8 : 1.2
+    ctx.stroke()
+
+    // 标题两行
+    ctx.fillStyle = C.text
+    ctx.font = '600 11.5px Consolas, "Courier New", monospace'
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'
+    ctx.fillText(box.code, box.x + PAD, box.y + 19)
+    ctx.fillStyle = C.muted
+    ctx.font = '10px "Segoe UI", "Microsoft YaHei", sans-serif'
+    ctx.fillText(box.model, box.x + PAD, box.y + 33)
+    ctx.strokeStyle = C.pinBorder
+    ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(box.x + 8, box.y + HEAD_H - 7); ctx.lineTo(box.x + box.w - 8, box.y + HEAD_H - 7); ctx.stroke()
+
+    // 孔位格
+    box.pins.forEach((pin, index) => {
+      const c = pinCell(box, index)
+      ctx.beginPath(); roundRect(c.x, c.y, c.w, c.h, 2)
+      ctx.fillStyle = pin.sig ? C.pinOnBg : C.pinBg
+      ctx.fill()
+      ctx.strokeStyle = C.pinBorder; ctx.lineWidth = .8; ctx.stroke()
+
+      ctx.fillStyle = C.muted
+      ctx.font = '9px Consolas, monospace'
+      ctx.fillText(pin.no, c.x + 4, c.y + c.h / 2 + 3)
+      if (view.zoom >= 0.7 && pin.sig) {
+        ctx.fillStyle = C.text
+        ctx.textAlign = 'right'
+        ctx.font = '9px "Segoe UI", "Microsoft YaHei", sans-serif'
+        ctx.fillText(fitText(pin.sig, c.w - 16), c.x + c.w - 4, c.y + c.h / 2 + 3)
+        ctx.textAlign = 'left'
+      }
+      if (!pin.sig) {   // 空置：要装盲堵
+        ctx.beginPath(); ctx.arc(c.x + c.w - 6, c.y + c.h - 5, 1.6, 0, Math.PI * 2)
+        ctx.fillStyle = C.sep; ctx.fill()
+      }
+    })
+  }
+}
+
+function drawSegmentLabels() {
+  // 标签永远不许压在线上：横段放上方居中，竖段放右侧、基线居中。
+  ctx.font = '10px Consolas, monospace'
+  ctx.textBaseline = 'middle'
+  for (const seg of segments) {
+    const spot = labelSpot(seg.pts)
+    const text = seg.label
+    const w = ctx.measureText(text).width + 10
+    const h = 15
+    const left = spot.align === 'center' ? spot.x - w / 2 : spot.x
+    const top = spot.align === 'center' ? spot.y - h / 2 : spot.y - h / 2
+
+    ctx.beginPath(); roundRect(left, top, w, h, 3)
+    ctx.fillStyle = 'rgba(251,252,253,.96)'; ctx.fill()
+    ctx.strokeStyle = '#e4e9f1'; ctx.lineWidth = .8; ctx.stroke()
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#6b7280'
+    ctx.fillText(text, left + 5, top + h / 2 + .5)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
+/** 标签落点：取最长的一段，横段放上方、竖段放右侧，绝不压线。 */
+function labelSpot(pts) {
+  let best = 0, bestLen = -1
+  for (let i = 0; i < pts.length - 1; i++) {
+    const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+    if (len > bestLen) { bestLen = len; best = i }
+  }
+  const a = pts[best], b = pts[best + 1]
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2
+  const vertical = Math.abs(b[0] - a[0]) < 0.5
+  return vertical
+    ? { x: mx + 16, y: my, align: 'left' }
+    : { x: mx, y: my - 20, align: 'center' }
+}
+
+function midOf(pts) {
+  let best = 0, bestLen = -1
+  for (let i = 0; i < pts.length - 1; i++) {
+    const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+    if (len > bestLen) { bestLen = len; best = i }
+  }
+  return { x: (pts[best][0] + pts[best + 1][0]) / 2, y: (pts[best][1] + pts[best + 1][1]) / 2 }
+}
+
+function drawGuides() {
+  if (!view.guides || (guideX === null && guideY === null)) return
+  ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0)
+  ctx.save()
+  ctx.strokeStyle = C.guide
+  ctx.lineWidth = 1
+  ctx.setLineDash([4, 4])
+  if (guideX !== null) {
+    const s = toScreen({ x: guideX, y: 0 }).x
+    ctx.beginPath(); ctx.moveTo(s + .5, 0); ctx.lineTo(s + .5, view.h); ctx.stroke()
+  }
+  if (guideY !== null) {
+    const s = toScreen({ x: 0, y: guideY }).y
+    ctx.beginPath(); ctx.moveTo(0, s + .5); ctx.lineTo(view.w, s + .5); ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** 按当前字体把字截到 maxW 以内，多的用省略号（孔格只有 46 宽，`CAN_H` 必须能放下）。 */
+function fitText(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text
+  let out = text
+  while (out.length > 1 && ctx.measureText(out + '…').width > maxW) out = out.slice(0, -1)
+  return out + '…'
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
+
+// ───────────────────────── 命中与交互 ─────────────────────────
+let hover = null
+let drag = null          // { id, dx, dy, moved }
+let panning = null       // { sx, sy, px, py }
+let spaceDown = false
+let guideX = null, guideY = null
+
+function hitBox(world) {
+  const list = [...geo.values()].reverse()
+  for (const box of list) {
+    if (world.x >= box.x && world.x <= box.x + box.w && world.y >= box.y && world.y <= box.y + box.h) return box
+  }
+  return null
+}
+
+function snapBox(box, world, dx, dy, alt) {
+  let x = world.x - dx, y = world.y - dy
+  guideX = null; guideY = null
+
+  if (!alt) {
+    x = Math.round(x / SNAP) * SNAP
+    y = Math.round(y / SNAP) * SNAP
+    if (view.guides) {
+      const tol = 6 / view.zoom
+      const mineX = [0, box.w / 2, box.w], mineY = [0, box.h / 2, box.h]
+      let bestX = null, bestXd = tol, bestY = null, bestYd = tol
+      for (const other of geo.values()) {
+        if (other === box) continue
+        const theirsX = [other.x, other.x + other.w / 2, other.x + other.w]
+        const theirsY = [other.y, other.y + other.h / 2, other.y + other.h]
+        for (const mx of mineX) for (const tx of theirsX) {
+          const d = Math.abs(x + mx - tx)
+          if (d < bestXd) { bestXd = d; bestX = tx - mx }
+        }
+        for (const my of mineY) for (const ty of theirsY) {
+          const d = Math.abs(y + my - ty)
+          if (d < bestYd) { bestYd = d; bestY = ty - my }
+        }
+      }
+      if (bestX !== null) { x = bestX; guideX = Math.round((x + box.w / 2) * 100) / 100 }
+      if (bestY !== null) { y = bestY; guideY = Math.round((y + box.h / 2) * 100) / 100 }
+    }
+  }
+  box.x = Math.round(x * 100) / 100
+  box.y = Math.round(y * 100) / 100
+}
+
+/** 拖动时走向线跟着框走：锚点都从框上现算，这里只需要重算端点。 */
+function refreshSegments() {
+  const s = anchor(c01, 'r')
+  mainPts[0] = [s.x, s.y]; mainPts[1] = [JX, s.y]
+  upPts[0] = [JX, s.y]; upPts[1] = [JX, anchor(c03, 'l').y]; upPts[2] = [anchor(c03, 'l').x, anchor(c03, 'l').y]
+  downPts[0] = [JX, s.y]; downPts[1] = [JX, anchor(c04, 'l').y]; downPts[2] = [anchor(c04, 'l').x, anchor(c04, 'l').y]
+}
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault()
+  const r = canvas.getBoundingClientRect()
+  zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12)
+}, { passive: false })
+
+canvas.addEventListener('pointerdown', e => {
+  const world = toWorld(e)
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    panning = { sx: e.clientX, sy: e.clientY, px: view.pan.x, py: view.pan.y }
+    canvas.setPointerCapture(e.pointerId)
+    canvas.style.cursor = 'grabbing'
+    return
+  }
+  const box = hitBox(world)
+  if (box) {
+    drag = { id: box.id, dx: world.x - box.x, dy: world.y - box.y, moved: false }
+    canvas.setPointerCapture(e.pointerId)
+    canvas.style.cursor = 'grabbing'
+  }
+})
+
+canvas.addEventListener('pointermove', e => {
+  const world = toWorld(e)
+  document.getElementById('st-cursor').textContent = `x ${world.x.toFixed(0)} / y ${world.y.toFixed(0)}`
+
+  if (panning) {
+    view.pan.x = panning.px + (e.clientX - panning.sx)
+    view.pan.y = panning.py + (e.clientY - panning.sy)
+    draw()
+    return
+  }
+  if (drag) {
+    const box = byId(drag.id)
+    snapBox(box, world, drag.dx, drag.dy, e.altKey)
+    drag.moved = true
+    refreshSegments()
+    draw()
+    return
+  }
+  const box = hitBox(world)
+  if (box !== hover) {
+    hover = box
+    canvas.style.cursor = box ? 'grab' : 'default'
+    draw()
+  }
+})
+
+canvas.addEventListener('pointerup', e => {
+  if (panning) { panning = null; canvas.style.cursor = spaceDown ? 'grab' : 'default' }
+  if (drag) {
+    drag = null
+    canvas.style.cursor = hover ? 'grab' : 'default'
+    draw()
+  }
+  canvas.releasePointerCapture?.(e.pointerId)
+})
+
+canvas.addEventListener('pointerleave', () => {
+  if (hover && !drag) { hover = null; draw() }
+})
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !spaceDown) { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault() }
+  if (e.key === '+' || e.key === '=') zoomAt(view.w / 2, view.h / 2, 1.15)
+  if (e.key === '-') zoomAt(view.w / 2, view.h / 2, 1 / 1.15)
+  if (e.key === '0' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fit() }
+  if (e.key === '1' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zoomAt(view.w / 2, view.h / 2, 1 / view.zoom) }
+})
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space') { spaceDown = false; canvas.style.cursor = 'default' }
+})
+
+document.getElementById('fit').onclick = fit
+document.getElementById('z100').onclick = () => {
+  view.zoom = 1
+  const b = contentBox()
+  view.pan.x = (view.w - b.w) / 2 - b.x
+  view.pan.y = (view.h - b.h) / 2 - b.y
+  syncZoomLabel(); draw()
+}
+document.getElementById('grid').onclick = e => {
+  view.grid = !view.grid
+  e.currentTarget.classList.toggle('on', view.grid)
+  draw()
+}
+document.getElementById('guides').onclick = e => {
+  view.guides = !view.guides
+  e.currentTarget.classList.toggle('on', view.guides)
+  draw()
+}
+
+// 图例 + 计数
+const legend = document.getElementById('legend')
+legend.innerHTML = Object.entries(WIRE_COLORS).slice(0, 8)
+  .map(([k, v]) => `<span><i style="background:${v};${k === 'W' ? 'outline:1px solid #c4cad4' : ''}"></i>${k}</span>`)
+  .join('')
+const pinTotal = boxes.reduce((n, b) => n + b.pins.length, 0)
+document.getElementById('st-count').textContent =
+  `${boxes.length} 个接插件 · ${pinTotal} 个孔 · ${wires.length} 根导线 · ${segments.length} 段分支`
+
+new ResizeObserver(resize).observe(document.querySelector('.stage'))
+resize()
+fit()
+</script>
+</body>
+</html>
