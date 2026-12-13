@@ -152,12 +152,10 @@ function metaLine(meta: TemplateMeta): string {
               @click.stop
               @change="emit('toggle-pick', (item as TemplateMeta).name, Boolean($event))"
             />
-            <span class="tpl-text">
-              <span class="name" :class="{ broken: Boolean((item as TemplateMeta).error) }">
-                {{ (item as TemplateMeta).title }}
-              </span>
-              <span class="meta hint">{{ metaLine(item as TemplateMeta) }}</span>
+            <span class="name" :class="{ broken: Boolean((item as TemplateMeta).error) }">
+              {{ (item as TemplateMeta).title }}
             </span>
+            <span class="meta">{{ metaLine(item as TemplateMeta) }}</span>
           </div>
         </template>
       </GroupTreeNodeView>
@@ -218,7 +216,16 @@ function metaLine(meta: TemplateMeta): string {
   padding: 2px 0 8px;
 }
 
-/* 模板行：名字 + 副标题竖排；外壳（缩进 / 选中竖条 / 拖拽线）在通用树节点里 */
+/* 模板行：名字 + 副标题**同一行**。
+   以前是上下两行（名字一列、`3 块 · 带表` 一列），单行 48px —— 15 个模板要滚 1.4 屏，
+   而这一行里真正用来认人的只有名字。改成同行后名字吃剩余宽度、副标题靠右，
+   行高降到 30 左右，一屏放得下整份清单。
+   外壳（缩进 / 选中竖条 / 拖拽线）在 `GroupTreeNode` 里，这里只收紧内距。 */
+.list :deep(.entry) {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
 .entry-main {
   display: flex;
   align-items: center;
@@ -230,23 +237,13 @@ function metaLine(meta: TemplateMeta): string {
   flex: none;
 }
 
-/* 名字 + 副标题竖排。
-   类名**不能叫 `.row`**：`styles/base.css` 里有个全局工具类 `.row { display:flex;
-   align-items:center }`，scoped 样式只覆盖 display 与 flex-direction 时
-   `align-items: center` 会留下来 —— 结果是名字与副标题按内容宽居中、长名字不截断
-   直接溢出侧栏。这里用独立类名 + 显式 stretch。 */
-.tpl-text {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-
+/* 类名**不能叫 `.row`**：`styles/base.css` 里有个全局工具类 `.row { display:flex;
+   align-items:center }`，会把这个容器的排版改掉（电器库目录踩过这个坑，
+   两行被并成一行）。这里用独立类名并显式写全三个属性。 */
 .name {
-  font-size: 12px;
+  flex: 1 1 auto;
   min-width: 0;
+  font-size: 12px;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -258,7 +255,10 @@ function metaLine(meta: TemplateMeta): string {
 }
 
 .meta {
-  font-size: 11px;
+  flex: none;
+  max-width: 62%;
+  font-size: 10.5px;
+  color: var(--hint-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -68,6 +68,21 @@ function folded(): boolean {
   return props.state.collapsed[props.node.id] === true
 }
 
+/**
+ * 点组头任意位置折叠 / 展开。
+ *
+ * 以前只有那个 12×12 的三角能点（图形本体 4×7），组名点了没反应 —— 它是整栏里
+ * 最小的一块可点区域，却是这棵树唯一的开关。现在整行都算，三角只是它的指示。
+ *
+ * 未分组（`id === ''`）不做这件事：`useEntryGroups` 的 `toggleCollapse` 对空 id
+ * 直接返回（它不是一个真组），所以那颗三角以前点了也毫无反应。既然点不动，
+ * 就干脆不画 —— 留一个死控件比没有控件更让人困惑。
+ */
+function onHeadClick(): void {
+  if (!props.node.id) return
+  emit('toggle-collapse', props.node.id)
+}
+
 function canAddChild(): boolean {
   return props.nested && props.node.id !== '' && props.node.depth < MAX_DEPTH
 }
@@ -91,12 +106,26 @@ function nameTip(): string {
       }"
       :data-group="node.id"
       :data-depth="node.depth"
+      @click="onHeadClick"
     >
       <span
+        v-if="node.id"
         class="caret"
         :class="{ open: !folded() }"
-        @click.stop="emit('toggle-collapse', node.id)"
-      />
+        :title="folded() ? '展开这一组' : '收起这一组'"
+        @click.stop="onHeadClick"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M6 4l4 4-4 4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </span>
       <span class="group-name" :title="nameTip()">{{ node.name || '未分组' }}</span>
       <span class="count" :title="`本组（含子组）${node.total} 条`">{{ node.total }}</span>
       <span class="fill" />
@@ -176,20 +205,22 @@ function nameTip(): string {
   flex: 1;
 }
 
-/* 每层缩进 + 一条竖向引导线：层级靠线看，不靠空白猜 */
+/* 每层缩进 + 一条竖向引导线：层级靠线看，不靠空白猜。
+   线的颜色比 `--border` 深一档：侧栏只有 215px，`#d9dee5` 那么淡的线在
+   白底上基本看不出三层结构，得刻意找才找得到。 */
 .g-children {
   margin-left: 10px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
 }
 
 /* 条目行只提供外壳：缩进、选中竖条、拖拽指示线；内容由插槽决定。
-   左内边距 26 = 组名的起点（组头 6 + caret 12 + gap 6 = 24）再右 2px：
+   左内边距 30 = 组名的起点（组头 4 + caret 18 + gap 6 = 28）再右 2px：
    条目文字从组名下面开始，才看得出「这条属于上面那个组」。
    以前写 12，比组名还靠左，条目像挂在组的上一级。 */
 .entry {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px 6px 26px;
+  padding: 6px 8px 6px 30px;
   min-width: 0;
   border-left: 2px solid transparent;
   transition: background-color 0.1s linear;
@@ -220,14 +251,18 @@ function nameTip(): string {
   box-shadow: inset 0 -2px 0 0 var(--accent);
 }
 
-/* 组标题：文件树的目录行 —— 平铺、无圆角、左侧竖条标记；操作 hover 才出现 */
+/* 组标题：文件树的目录行 —— 平铺、无圆角、左侧竖条标记；操作 hover 才出现。
+   整行可点（`@click` 在模板上），所以 cursor 给 pointer；未分组那行不可折叠，
+   保持 default，别给一个点了没反应的指针。 */
 .group-head {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding: 5px 8px 5px 6px;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 4px 8px 4px 4px;
   min-width: 0;
   border: none;
   border-radius: 0;
@@ -235,17 +270,22 @@ function nameTip(): string {
   border-bottom: none;
   border-left: 2px solid transparent;
   background: transparent;
-  cursor: default;
+  cursor: pointer;
   user-select: none;
   font-size: 12px;
   color: var(--muted);
   transition: background-color 0.1s linear, border-color 0.1s linear;
 }
 
-/* 只有根组之间画分隔线：深层的分隔交给引导线，不然一路横线像表格 */
+.group-head.none {
+  cursor: default;
+}
+
+/* 只有根组之间画分隔线：深层的分隔交给引导线，不然一路横线像表格。
+   间距给到 4px，让几个根组看起来是分开的几块，而不是一条连续的清单。 */
 .group-head.root {
-  margin-top: 2px;
-  border-top-color: var(--border);
+  margin-top: 4px;
+  border-top-color: color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .group-head:hover {
@@ -258,6 +298,12 @@ function nameTip(): string {
   color: var(--hint-text);
 }
 
+/* 未分组那行没有展开箭头（它不是真组，折叠不了），所以组名从最左边开始 ——
+   它下面的条目要跟着缩到同一个起点，不然「未分组」和条目差着 26px，看着像两级。 */
+.group-head.none ~ .entry {
+  padding-left: 10px;
+}
+
 .group-head.none .group-name {
   color: var(--hint-text);
   font-weight: 500;
@@ -268,25 +314,32 @@ function nameTip(): string {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+/* 展开箭头：18px 的方块里放一个线形 chevron。
+   原来是纯 CSS 三角，定位框 12×12、图形本体只有 4×7 —— 整栏里最小的可点物
+   偏偏是整棵树唯一的开关。18px 是侧栏里鼠标能稳稳命中的最小尺寸，
+   hover 时给一层底色，让它看起来是「控件」而不是「装饰」。 */
 .group-head .caret {
-  width: 12px;
-  height: 12px;
+  width: 18px;
+  height: 18px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border-radius: 4px;
   cursor: pointer;
   color: var(--muted);
-  transition: transform 0.12s linear;
+  transition: transform 0.14s ease, background-color 0.12s linear, color 0.12s linear;
 }
 
-.group-head .caret::before {
-  content: '';
-  width: 0;
-  height: 0;
-  border-left: 4px solid currentColor;
-  border-top: 3.5px solid transparent;
-  border-bottom: 3.5px solid transparent;
+.group-head .caret svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.group-head .caret:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
 
 .group-head .caret.open {
@@ -315,19 +368,19 @@ function nameTip(): string {
   color: color-mix(in srgb, var(--text) 88%, var(--muted));
 }
 
+/* 条数：浅灰胶囊。(4) 那种写法在 12px 下几乎和组名连成一句，
+   读起来像「组名的一部分」；给个底色才看得出是计数。 */
 .group-head .count {
   flex: none;
-  font-size: 11px;
-  color: var(--hint-text);
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--muted) 13%, transparent);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-.group-head .count::before {
-  content: '(';
-}
-
-.group-head .count::after {
-  content: ')';
 }
 
 /* 操作区浮在右侧：只在 hover 时出现，且不占行内空间（名字不被挤走） */

@@ -13,8 +13,6 @@
  * - 「随工具页锁定」的模板只读（这一页录什么已经定死，改了历史条目就对不上表单）。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Delete, DocumentAdd, Plus, Refresh, View } from '@element-plus/icons-vue'
-
 import {
   blockKinds,
   createPage,
@@ -42,6 +40,7 @@ import BlockSection from '../components/template/BlockSection.vue'
 import TableSection from '../components/template/TableSection.vue'
 import TemplateList from '../components/template/TemplateList.vue'
 import TemplatePreview from '../components/template/TemplatePreview.vue'
+import TemplateToolbar from '../components/template/TemplateToolbar.vue'
 import { setWidth } from '../ui/blockWidth'
 import type { GroupTreeNode } from '../ui/groupTree'
 import { useEntryDrag } from '../composables/useEntryDrag'
@@ -73,6 +72,8 @@ const dirty = computed(() => {
 })
 const errorCount = computed(() => problems.value.filter((item) => item.error).length)
 const warnCount = computed(() => problems.value.length - errorCount.value)
+/** 工具栏徽标点开的校验明细。 */
+const showProblems = ref(false)
 
 // ---------------------------------------------------------------------------
 // 左栏清单：分组 / 多选 / 拖拽归类
@@ -288,6 +289,8 @@ async function open(name: string) {
   selected.value = name
   // 换模板一律回到查看态：省得「上一条在编辑、下一条也直接在编辑」，一进来就改错东西
   mode.value = 'view'
+  // 校验明细也收起：上一条的问题清单留在下一条上面，看着像「这条也坏了」
+  showProblems.value = false
   try {
     const template = await getTemplate(name)
     saved.value = template
@@ -349,6 +352,19 @@ async function save() {
 async function refreshAll() {
   await loadList(selected.value || undefined)
   await revalidate()
+}
+
+/**
+ * 工具栏「更多」菜单。
+ *
+ * 这几项平时用不到，但「删除」和「编辑」原来并排 —— 手一滑就是不可逆操作
+ * （虽然会弹确认，但确认框弹出来那一下已经够吓人了）。低频与危险的一律收进来。
+ */
+function onMoreCommand(command: string): void {
+  if (command === 'reload') void refreshAll()
+  else if (command === 'duplicate') void duplicate()
+  else if (command === 'makePage') void makePage()
+  else if (command === 'remove') void remove()
 }
 
 // ---------------------------------------------------------------------------
@@ -612,35 +628,24 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 
 <template>
   <div class="view">
-    <div class="toolbar">
-      <strong>数据模板</strong>
-      <span class="sep" />
-      <el-button :icon="Refresh" @click="refreshAll">重读</el-button>
-      <el-button type="primary" :icon="Plus" @click="openStarter">新建</el-button>
-      <span class="sep" />
-      <!-- 查看 / 编辑两态：默认查看，点「编辑」才能改 -->
-      <template v-if="mode === 'view'">
-        <el-button :disabled="!draft" @click="startEdit">编辑</el-button>
-        <el-button :icon="DocumentAdd" :disabled="!draft" @click="duplicate">另存为副本</el-button>
-        <el-button :disabled="!draft || dirty" @click="makePage">用它建一页</el-button>
-        <el-button :icon="Delete" :disabled="!draft || locked" @click="remove">删除</el-button>
-      </template>
-      <template v-else>
-        <el-button type="primary" :disabled="!draft" @click="save">
-          保存{{ dirty ? '（未保存）' : '' }}
-        </el-button>
-        <el-button @click="finishEdit">完成</el-button>
-      </template>
-      <span class="fill" />
-      <!-- 预览两态都能开：查看时看排版，编辑时拖分隔条调宽 -->
-      <el-button :icon="View" :disabled="!draft" @click="previewOpen = true">排版预览</el-button>
-      <el-tag v-if="draft && locked" size="small" type="warning" effect="plain">
-        随工具页锁定 · 字段不可改
-      </el-tag>
-      <el-tag v-else-if="mode === 'view'" size="small" effect="plain">只读 · 点「编辑」才能改</el-tag>
-      <el-tag v-else-if="dirty" size="small" effect="plain">● 有改动没保存</el-tag>
-      <span class="hint">{{ mode === 'edit' ? 'Ctrl+S 保存' : '' }}</span>
-    </div>
+    <TemplateToolbar
+      :mode="mode"
+      :has-draft="Boolean(draft)"
+      :dirty="dirty"
+      :locked="locked"
+      :error-count="errorCount"
+      :warn-count="warnCount"
+      :problems="problems"
+      :show-problems="showProblems"
+      @create="openStarter"
+      @edit="startEdit"
+      @save="save"
+      @finish="finishEdit"
+      @preview="previewOpen = true"
+      @more="onMoreCommand"
+      @toggle-problems="showProblems = !showProblems"
+      @revalidate="revalidate"
+    />
 
     <div class="body">
       <!-- 左：模板清单（分组 / 多选 / 拖拽归类） -->
@@ -733,26 +738,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
           @changed="onSectionChanged"
         />
 
-        <!-- 校验 -->
-        <section class="section">
-          <header>
-            <h4>
-              校验
-              <template v-if="problems.length">
-                ：{{ errorCount }} 个错误 · {{ warnCount }} 个提醒
-              </template>
-              <template v-else>：没问题</template>
-            </h4>
-            <span class="fill" />
-            <el-button size="small" @click="revalidate">重新校验</el-button>
-          </header>
-          <ul v-if="problems.length" class="problems">
-            <li v-for="(problem, index) in problems" :key="index" :class="{ err: problem.error }">
-              {{ problem.error ? '✕' : '!' }} {{ problem.text }}
-            </li>
-          </ul>
-          <div v-else class="hint">有错误时「保存」会拒绝写盘（旧版同样口径）。</div>
-        </section>
+        <!-- 校验不在这儿了：它在工具栏的徽标里（页底的位置等于没有 —— 有错也得先滚到底） -->
       </section>
       <el-empty v-else description="左边挑一个模板，或者点「新建」" class="center" />
     </div>
@@ -833,17 +819,6 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 .field.wide {
   flex: 1;
   min-width: 240px;
-}
-
-.problems {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.problems li.err {
-  color: var(--danger);
 }
 
 .starters {

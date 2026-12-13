@@ -115,7 +115,8 @@
   .x-head.none .x-count { background: #f6f7f9; color: var(--hint-text); }
   .x-children { margin-left: 9px; padding-left: 9px; border-left: 1px solid #dfe4ec; }
   .x-head.lv2 .name { font-weight: 500; color: #4a5161; }
-  .x-entry { width: 100%; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 26px; min-width: 0; border-left: 2px solid transparent; cursor: default; }
+  .x-entry.loose { padding-left: 10px; }
+  .x-entry { width: 100%; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 30px; min-width: 0; border-left: 2px solid transparent; cursor: default; }
   .x-entry:hover { background: #f5f7fb; }
   .x-entry.on { background: #eef2fa; border-left-color: var(--row-mark); }
   .x-entry .nm { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -201,11 +202,11 @@
   <tr><th>量到的东西</th><th>现在</th><th>方案</th></tr>
   <tr><td>展开三角的可点区域</td><td class="num bad">12 × 12 px，图形本体只有 4 × 7 px</td><td class="num good">18 × 18 px，chevron 线宽 1.6</td></tr>
   <tr><td>组头能不能点（除三角外）</td><td class="bad">不能，<code>cursor: default</code>，只有三角响应</td><td class="good">整行可点，<code>cursor: pointer</code></td></tr>
-  <tr><td>组头高度 / 条目行高度</td><td class="num">29 px / <span class="bad">48 px</span></td><td class="num">30 px / 32 px</td></tr>
+  <tr><td>组头高度 / 条目行高度</td><td class="num">29 px / <span class="bad">48 px</span></td><td class="num">30 px / 28 px</td></tr>
   <tr><td>15 条模板 + 5 个组头的内容总高</td><td class="num" id="t-now-h">—</td><td class="num" id="h-sum">—</td></tr>
   <tr><td>一屏（620px）能看几条模板</td><td class="num bad" id="t-now-n">—</td><td class="num good" id="n-sum">—</td></tr>
   <tr><td>分组层级怎么看出来</td><td class="bad">10px 缩进 + 1px <code>#d9dee5</code> 竖线（在 230px 里几乎看不见）</td><td class="good">9px 缩进 + 1px 冷灰竖线 + 子组名降一档字重</td></tr>
-  <tr><td>9 条「未分组」占的地方</td><td class="bad">432 px，占可视区 70%，把有分组的部分挤到上面</td><td class="good">默认折叠，只留 1 行组头</td></tr>
+  <tr><td>9 条「未分组」占的地方</td><td class="bad">432 px，占可视区 70%，把有分组的部分挤到上面</td><td class="good">条目 28px 后 9 条共 282px（含组头）；仍保留展开</td></tr>
   <tr><td>右栏工具栏控件数</td><td class="bad">8 个可见（编辑 / 另存副本 / 用它建一页 / 删除 / 排版预览 / 标签…）</td><td class="good">3 个 + 一个「更多」</td></tr>
 </table>
 
@@ -246,8 +247,8 @@
       <li><b>组头 30px、悬停有底色</b>，展开的那一行三角带浅蓝底。当前没有任何「这行可点」的视觉暗示。</li>
       <li><b>分组框起来</b>：根组上下留 4px，组内条目不再和组头同色同重。<span class="why">现在组头（12px/600）和条目名（12px/400）只差一笔，扫一眼分不出是「组」还是「一条模板」。</span></li>
       <li><b>计数改 pill</b>：<code>(4)</code> → <code>4</code> 浅灰小胶囊。<span class="why">括号在 230px 宽里太轻，而它恰恰是判断「这组值不值得点开」的唯一信息。</span></li>
-      <li><b>模板行 48px → 32px</b>，把「3 块 · 带表」挪到名字右边同一行。<span class="why">名字下面那行只有 4 个字，却占掉整整 16px 行高；15 条模板因此要滚 1.4 屏。</span></li>
-      <li><b>「未分组」默认折叠</b>，组头写「9 条 · 点开看」。<span class="why">它是收容所不是重点，却占了列表 70%。</span></li>
+      <li><b>模板行 48px → 28px</b>，把「3 块 · 带表」挪到名字右边同一行。<span class="why">名字下面那行只有 4 个字，却占掉整整 16px 行高；15 条模板因此要滚 1.4 屏。</span></li>
+      <li><b>「未分组」保留展开，但不再画那颗点不动的箭头。</b><span class="why">它不是一个真组（<code>toggleCollapse</code> 对空 id 直接返回），以前那颗三角点了毫无反应；组名与它下面的条目现在从同一个起点开始。</span></li>
     </ol>
   </div>
 </div>
@@ -358,9 +359,10 @@
 </ol>
 
 <div class="ask">
-  <b>需要你拍两个点：</b><br>
-  1. <b>「未分组」默认折叠</b>要不要？现在是全展开的 9 条（占 70% 高度）。折叠后第一次进来会觉得「我的模板呢」，所以组头要写「9 条 · 点开看」。<br>
-  2. <b>块表第一列「块」</b>：显示名为空时现在是 <code>— 示意图</code>（一个破折号打头，像坏数据）。我改成直接显示键、灰色，不加破折号。这个改动会同时影响录入页的表单标签 —— 要不要一起改。
+  <b>已按定稿实现：</b><br>
+  1. <b>「未分组」保留展开</b>（不默认折叠）。只改两处：不再画那颗点不动的箭头，组名与条目从同一起点开始。<br>
+  2. <b>显示名为空直接显示键（灰字 + 虚线底）</b>，块表与录入页表单标签一起改 —— 现在两边都能看出「这是键，不是人起的名字」。<br>
+  3. 本文其余各条（18px chevron + 整行可点 / 计数胶囊 / 模板行 28px / 根组间距 / 引导线加深 / 工具栏 3+更多 / 块表合并属性列 / 占宽 12 格条 / 校验进工具栏 / 表区字段对齐）均已落地。
 </div>
 
 <p class="foot" id="foot">—</p>
@@ -405,8 +407,9 @@ const ROOTS = GROUPS.filter((g) => !g.parent).map((g) => build(g.id, 1))
 const loose = TEMPLATES.filter((t) => !known.has(ASSIGN[t.name] || '')).sort(byName)
 ROOTS.push({ id: '', name: '未分组', depth: 1, items: loose, children: [], total: loose.length })
 
-// ── 折叠状态：两板各一份。方案板里「未分组」默认收起 ──────────────────
-const state = { now: new Set(), next: new Set(['']) }
+// ── 折叠状态：两板各一份 ────────────────────────────────────────────────
+// 「未分组」两板都保持展开：定稿时决定保留它（折叠会让第一次进来的人以为模板丢了）。
+const state = { now: new Set(), next: new Set() }
 
 function metaText(t) {
   const bits = [t.blocks + ' 块']
@@ -433,10 +436,9 @@ function render(board, node, activeName) {
     out.push(`<span class="name" title="${node.name}（${node.total} 条）">${node.name}</span>`)
     out.push(`<span class="count">${node.total}</span>`)
   } else {
-    out.push(`<span class="x-caret${folded ? '' : ' open'}${folded ? '' : ' hot'}">${CHEV}</span>`)
+    if (node.id) out.push(`<span class="x-caret${folded ? '' : ' open'}${folded ? '' : ' hot'}">${CHEV}</span>`)
     out.push(`<span class="name" title="${node.name}（${node.total} 条）">${node.name}</span>`)
     out.push(`<span class="x-count">${node.total}</span>`)
-    if (!node.id) out.push(`<span style="flex:1"></span><span style="font-size:10.5px;color:var(--hint-text);flex:none">点开看</span>`)
   }
   out.push('</div>')
 
@@ -445,7 +447,7 @@ function render(board, node, activeName) {
       if (old) {
         out.push(`<div class="n-entry${t.name === activeName ? ' on' : ''}"><div class="main"><span class="text"><span class="nm">${t.name}</span><span class="meta">${metaText(t)}</span></span></div></div>`)
       } else {
-        out.push(`<div class="x-entry${t.name === activeName ? ' on' : ''}${t.broken ? ' broken' : ''}" data-name="${t.name}"><span class="nm">${t.name}</span><span class="meta">${metaText(t)}</span></div>`)
+        out.push(`<div class="x-entry${t.name === activeName ? ' on' : ''}${t.broken ? ' broken' : ''}${node.id ? '' : ' loose'}" data-name="${t.name}"><span class="nm">${t.name}</span><span class="meta">${metaText(t)}</span></div>`)
       }
     }
     if (node.children.length) {
@@ -524,7 +526,7 @@ function measure() {
   document.getElementById('t-now-h').textContent = nowH + ' px，要滚 ' + (nowH / view).toFixed(2) + ' 屏'
   document.getElementById('h-sum').innerHTML = nextH + ' px，一屏还剩 ' + (view - nextH) + 'px'
   document.getElementById('t-now-n').textContent = nowN + ' 条 / 共 15 条（另 ' + (15 - nowN) + ' 条在滚区外）'
-  document.getElementById('n-sum').textContent = nextN + ' 条全见（9 条未分组折在 1 行里）'
+  document.getElementById('n-sum').textContent = nextN + ' 条全见（未分组保留展开）'
   document.getElementById('foot').textContent =
     '两板都是 230 × ' + view + ' px；数据与分组全部来自本机 carre/data（15 个模板，4 个组，9 条未分组）。'
 }

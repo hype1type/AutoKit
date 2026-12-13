@@ -274,23 +274,34 @@ header.sub {
   flex: 1;
 }
 
+/* 五个字段排一行：原来是 flex-wrap，各自宽度不一（150 / 150 / 110 / 110 / 150），
+   一到窄屏就折成两三行，而且折完标签与输入框对不齐。
+   按比例分列而不是写死 px —— 右栏被拖窄时一起缩，不会溢出。 */
 .basic {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: 1.15fr 1.4fr 0.85fr 0.85fr 1fr;
+  gap: 8px 14px;
+  align-items: end;
+  max-width: 720px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 150px;
+  min-width: 0;
 }
 
 .field.narrow {
-  min-width: 110px;
-  width: 110px;
+  min-width: 0;
+  width: auto;
+}
+
+/* 栅格里三个控件都要吃满本列：Element Plus 给 input-number 默认 150px，
+   给 select 也是固定宽，不改就会顶出格子、右边那列被挤没。 */
+.basic :deep(.el-input-number),
+.basic :deep(.el-select) {
+  width: 100%;
 }
 
 .field > span {

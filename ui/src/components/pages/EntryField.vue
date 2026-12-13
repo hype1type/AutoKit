@@ -76,7 +76,17 @@ const wide = computed(() => cols.value >= FULL)
     />
 
     <label class="label">
-      <span>{{ block.显示名 || block.键 }}</span>
+      <!--
+        没填显示名时这里显示的是**键**（`txt01` 这种）。标成等宽体 + 虚线底，
+        让录入的人知道「这不是给我看的字段名，是模板里没起名」——
+        以前两者长得一模一样，界面上没法区分。
+      -->
+      <span
+        :class="{ 'key-fallback': !block.显示名 }"
+        :title="block.显示名 ? '' : '这个块没填显示名，表单上直接用键（可在数据模板里补一个）'"
+      >
+        {{ block.显示名 || block.键 }}
+      </span>
       <span v-if="block.必填" class="req">*</span>
       <span v-if="block.单位" class="unit">（{{ block.单位 }}）</span>
       <el-tooltip v-if="block.说明" :content="block.说明" placement="top">
@@ -248,6 +258,13 @@ const wide = computed(() => cols.value >= FULL)
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* 键兜底的标签：等宽体 + 虚线底，和「人起的显示名」区分开 */
+.key-fallback {
+  font-family: var(--font-mono);
+  border-bottom: 1px dashed color-mix(in srgb, var(--muted) 50%, transparent);
+  cursor: help;
 }
 
 .req {

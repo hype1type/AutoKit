@@ -232,20 +232,25 @@ describe('TableSection', () => {
 })
 
 /**
- * 源码护栏：块列表里那个「占宽」步进器必须拦住点击冒泡。
+ * 源码护栏：块列表里那个「占宽」控件必须拦住点击冒泡。
  *
  * 它长在 `el-table` 的行里，而 `row-click` 会打开块编辑弹窗。少一个 `.stop`，
- * 用户点一下 +/- 就弹一次窗，数字还没改完窗口就盖上来了。
+ * 用户点一下格子就弹一次窗，宽度还没改完窗口就盖上来了。
+ * （原来是 `el-input-number` 的 +/-，现在换成 12 格条，规则不变。）
  *
  * 这条只能用源码断言守：jsdom 里 `el-table` 的 row-click 走的是真实事件委托，
  * 组件测试里点了不一定触发，绿了也不代表真机上没问题（AGENTS §5.5）。
  */
 describe('块列表的交互护栏', () => {
-  it('「占宽」步进器带 @click.stop', () => {
+  it('「占宽」格子带 @click.stop', () => {
     const source = readFileSync(resolve('src/components/template/BlockSection.vue'), 'utf8')
-    const start = source.indexOf('<el-input-number')
+    const start = source.indexOf('<span class="wbar"')
     expect(start).toBeGreaterThan(-1)
-    const tag = source.slice(start, source.indexOf('/>', start))
+    const tag = source.slice(start, source.indexOf('>', start))
     expect(tag).toContain('@click.stop')
+
+    const cell = source.indexOf('class="wcell"')
+    expect(cell).toBeGreaterThan(-1)
+    expect(source.slice(cell, source.indexOf('/>', cell))).toContain('@click.stop')
   })
 })

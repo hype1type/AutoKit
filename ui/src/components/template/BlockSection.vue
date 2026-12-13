@@ -12,7 +12,7 @@ import { computed, ref } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
-import { COLUMNS, MIN_COLS, setWidth, widthOf } from '../../ui/blockWidth'
+import { COLUMNS, FULL, HALF, MIN_COLS, setWidth, widthOf } from '../../ui/blockWidth'
 import { useRowDrag } from '../../composables/useRowDrag'
 import { confirmAction } from '../../ui/feedback'
 import BlockEditDialog from './BlockEditDialog.vue'
@@ -111,9 +111,30 @@ const { drag, begin, rowClassOf } = useRowDrag({
   }
 })
 
-/** 块列表里「排版」一列的显示文本（对齐 · 字号 · 粗）。 */
+/**
+ * 块列表里「排版」那半截（对齐 · 字号 · 粗）：正常字号不写出来，省得整列都是「正常」。
+ *
+ * 对齐要归一：磁盘上的老模板写的是 `左` / `中` / `右`（41 块全是这样），
+ * 弹窗里给的选项是 `居左` / `居中` / `居右`。列表直接印原文的话，同一件事
+ * 在两个地方叫两个名字 —— 这里统一成弹窗的说法。
+ */
+const ALIGN_TEXT: Record<string, string> = { 左: '居左', 中: '居中', 右: '居右' }
+
 const layoutText = (block: BlockDef) =>
-  [block.对齐 || '居左', block.字号 || '正常', block.加粗 ? '粗' : ''].filter(Boolean).join(' · ')
+  [
+    ALIGN_TEXT[block.对齐] ?? block.对齐 ?? '居左',
+    block.字号 && block.字号 !== '正常' ? block.字号 : '',
+    block.加粗 ? '粗' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+/** 占宽的中文短标签：6 / 12 这两个常用档给老词（半 / 整），其余写「7/12」。 */
+function widthLabel(cols: number): string {
+  if (cols === FULL) return '整'
+  if (cols === HALF) return '半'
+  return `${cols}/12`
+}
 
 /** 组里有几个子字段（0 = 还没铺开，列表上提示一下）。 */
 function subCount(block: BlockDef): number {
@@ -157,8 +178,26 @@ function columnCount(block: BlockDef): number {
         </el-table-column>
         <el-table-column label="显示名" min-width="140">
           <template #default="{ row }">
-            <span>{{ row.block.显示名 || '—' }}</span>
-            <span class="hint mono key-under">{{ row.block.键 }}</span>
+            <!--
+              没填显示名时直接显示**键**（灰字），不再画一个破折号：
+              破折号看着像「这条数据坏了」，而「空则用键」是模板的既定规则
+              （`BlockEditDialog` 的占位符、`EntryField` 的标签都这么兜底）。
+              有显示名时把键挂在后面当副信息，一眼能对上磁盘上的字段名。
+            -->
+            <template v-if="row.block.显示名">
+              <span>{{ row.block.显示名 }}</span>
+              <!-- 键和显示名一样时不再重复印一遍（存量模板里这种占了大多数） -->
+              <span v-if="row.block.键 !== row.block.显示名" class="hint mono key-under">
+                {{ row.block.键 }}
+              </span>
+            </template>
+            <span
+              v-else
+              class="mono key-only"
+              :title="`没有显示名，表单上直接用键「${row.block.键}」`"
+            >
+              {{ row.block.键 }}
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="类型" width="118">
@@ -169,37 +208,48 @@ function columnCount(block: BlockDef): number {
             <span v-else-if="row.block.类型 === '分组'" class="hint warn">· 空组</span>
           </template>
         </el-table-column>
-        <el-table-column label="分组" width="90">
-          <template #default="{ row }">{{ row.block.分组 || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="排版" width="132">
-          <template #default="{ row }">{{ layoutText(row.block) }}</template>
-        </el-table-column>
-        <el-table-column label="占宽" width="96">
+        <!--
+          「分组」与「排版」合成一列：原来两列各 90 / 132px，绝大多数行写的是
+          「—」和「左 · 正常」，两个占位符占掉 222px。合成一列后一行读完：
+          「支架 · 居左」或「不分组 · 居左」（前者是分组名，后者灰着写）。
+        -->
+        <el-table-column label="属性" min-width="150">
           <template #default="{ row }">
-            <!-- 12 栏栅格：这里给精确值，拖拽改宽在排版预览里 -->
-            <!--
-              `@click.stop` 不能删：步进器在表格行里，而 `el-table` 的 row-click
-              会打开块编辑弹窗 —— 不拦住的话点一下 +/- 就弹一次弹窗，
-              数字还没改完窗口就盖上来。
-            -->
-            <el-input-number
-              :model-value="widthOf(row.block)"
-              :min="MIN_COLS"
-              :max="COLUMNS"
-              :step="1"
-              step-strictly
-              size="small"
-              controls-position="right"
-              :disabled="locked"
-              class="w-num"
-              @click.stop
-              @update:model-value="(v: number | undefined) => setBlockWidth(row.index, Number(v))"
-            />
+            <span :class="{ dim: !row.block.分组 }">{{ row.block.分组 || '不分组' }}</span>
+            <span class="attr-dot">·</span>
+            <span class="dim">{{ layoutText(row.block) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="必填" width="56">
-          <template #default="{ row }">{{ row.block.必填 ? '是' : '—' }}</template>
+        <el-table-column label="占宽" width="128">
+          <template #default="{ row }">
+            <!--
+              12 栏栅格画成 12 个格子：一眼看出「半栏」是 6 格、「7 栏」是 7 格，
+              而输入框里的数字要心算。点格子直接设宽（比步进器少点两下），
+              精确拖宽仍在「排版预览」里。
+            -->
+            <!--
+              `@click.stop` 不能删：这一格在表格行里，而 `el-table` 的 row-click
+              会打开块编辑弹窗 —— 不拦住的话点一下格子就弹一次弹窗，
+              宽度还没改完窗口就盖上来。
+            -->
+            <span class="wbar" :class="{ off: locked }" @click.stop>
+              <span
+                v-for="n in COLUMNS"
+                :key="n"
+                class="wcell"
+                :class="{ on: n <= widthOf(row.block), edge: n < MIN_COLS }"
+                :title="n < MIN_COLS ? `最窄 ${MIN_COLS} 栏（再窄放不下三位数）` : `${n} 栏`"
+                @click.stop="setBlockWidth(row.index, n)"
+              />
+              <span class="wtext">{{ widthLabel(widthOf(row.block)) }}</span>
+            </span>
+          </template>
+        </el-table-column>
+        <!-- 必填只画「有值」的那一格：整列「是 / —」交替既吵又占宽 -->
+        <el-table-column label="必填" width="46" align="center">
+          <template #default="{ row }">
+            <span v-if="row.block.必填" class="req-dot" title="没填就不让存" />
+          </template>
         </el-table-column>
         <el-table-column width="40" align="right">
           <template #default="{ row }">
@@ -330,12 +380,73 @@ function columnCount(block: BlockDef): number {
   font-size: 10.5px;
 }
 
-/* 占宽步进器：压成一行高，别把列表行撑开 */
-.w-num {
-  width: 74px;
+/* 没有显示名：键本身就是表单上会显示的字，所以不打折扣地用正文色阶的灰，
+   再加一条虚线下划线提示「这是兜底值，不是人起的名字」。 */
+.key-only {
+  font-size: 11.5px;
+  color: var(--muted);
+  border-bottom: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  cursor: help;
 }
 
-.w-num :deep(.el-input__inner) {
-  padding-left: 4px;
+.attr-dot {
+  margin: 0 5px;
+  color: var(--hint-text);
+}
+
+/* 必填：一个小红点，和表单里那个 `*` 同色同义 */
+.req-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--danger);
+  cursor: help;
+}
+
+.dim {
+  color: var(--muted);
+}
+
+/* 占宽：12 个格子，填满几格就是几栏。
+   用 span 不用 <button>：禁用态的 button 会拿到 UA 的 ButtonFace 底，和「已填充」
+   的格子分不开。也**不加 transition** —— 5px 的小格子上看不出动画，
+   但首帧类名落定时会留一段过渡值（无头截图量出来是「填充格与空格同色」）。 */
+.wbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.wcell {
+  display: inline-block;
+  width: 5px;
+  height: 13px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+  cursor: pointer;
+}
+
+.wcell:hover {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.wcell.on {
+  background: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.wcell.edge:hover {
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+}
+
+.wbar.off .wcell {
+  cursor: default;
+}
+
+.wtext {
+  margin-left: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 </style>

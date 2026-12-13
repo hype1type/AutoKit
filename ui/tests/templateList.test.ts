@@ -113,12 +113,17 @@ describe('TemplateList', () => {
     expect(wrapper.findAll('.group-head')[1].attributes('data-depth')).toBe('2')
   })
 
-  it('名字/副标题用 .tpl-text，不能叫 .row（全局工具类会带来 align-items:center）', () => {
+  it('名字与副标题同一行，且不能叫 .row（全局工具类会改排版）', () => {
     const wrapper = mountList()
-    // `styles/base.css` 有全局 `.row { display:flex; align-items:center }`。
-    // 这里以前就叫 `.row`，只覆盖了 display / flex-direction，`align-items: center`
-    // 留了下来 —— 模板名与副标题按内容宽居中，长名字连省略号都不出、直接溢出侧栏。
-    expect(wrapper.find('.entry .tpl-text').exists()).toBe(true)
+    // `styles/base.css` 有全局 `.row { display:flex; align-items:center }`，
+    // 电器库目录就是因为叫 `.row` 被并成一行。这里以前叫 `.tpl-text` 但是竖排两行
+    // （行高 48px，15 个模板要滚 1.4 屏），现在改成 `.entry-main` 横排一行。
+    const main = wrapper.find('.entry .entry-main')
+    expect(main.exists()).toBe(true)
+    expect(main.find('.name').exists()).toBe(true)
+    expect(main.find('.meta').exists()).toBe(true)
+    // 副标题必须是 `.entry-main` 的直接子元素：套一层竖排容器就退回两行了
+    expect(main.find('.tpl-text').exists()).toBe(false)
     expect(wrapper.find('.entry .row').exists()).toBe(false)
   })
 
