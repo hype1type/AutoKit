@@ -87,8 +87,21 @@ const plainRows = computed(() =>
 const spliceRows = computed(() =>
   indexed.value.filter(({ wire }) => wire.fromNode.trim() || wire.toNode.trim())
 )
-/** 这一段里各并接点汇入几根：`466 × 3、J2 × 2`。 */
-const spliceSummary = computed(() => {
+/**
+ * 端点下拉的选项：**在这里算一次、整表共用**。
+ *
+ * 以前是每行自己 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项 = 8 万多个节点，
+ * 一进这一页就要现挂一遍，界面卡好几秒。选项本身是同一份数据，没有理由每行复制一份。
+ * 下拉换成 `el-select-v2`（虚拟列表）之后，渲染量和行数脱钩。
+ */
+const endpointSelectOptions = computed(() =>
+  props.groups.map((group) => ({
+    label: group.label,
+    options: group.options.map((option) => ({ value: option.value, label: option.label }))
+  }))
+)
+
+/** 这一段里各并接点汇入几根：`466 × 3、J2 × 2`。 */const spliceSummary = computed(() => {
   const counts = new Map<string, number>()
   for (const { wire } of spliceRows.value) {
     for (const id of [wire.fromNode, wire.toNode]) {
@@ -229,8 +242,8 @@ function stampText(item: WireHistoryRow): string {
             :key="wire.id || `new-${index}`"
             :wire="wire"
             :index="index"
-            :groups="groups"
             :options="options"
+            :select-options="endpointSelectOptions"
             :wire-groups="wireGroups"
             @dirty="emit('dirty')"
             @checkpoint="emit('checkpoint')"
@@ -251,8 +264,8 @@ function stampText(item: WireHistoryRow): string {
               class="join"
               :wire="wire"
               :index="index"
-              :groups="groups"
               :options="options"
+              :select-options="endpointSelectOptions"
               :wire-groups="wireGroups"
               @dirty="emit('dirty')"
               @checkpoint="emit('checkpoint')"

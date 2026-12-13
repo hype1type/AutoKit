@@ -7,6 +7,7 @@
  *
  * 行内改的是父给的那份 `wire`（保存单位是整张表），这里不持副本。
  */
+import { computed } from 'vue'
 import type { WireGroupRow, WireRow } from '../../api/harness'
 import {
   LENGTH_SOURCES,
@@ -16,7 +17,6 @@ import {
   lengthText,
   parseLengthMm,
   splitEndpoint,
-  type EndpointGroup,
   type EndpointOption
 } from '../../ui/harnessWire'
 import { mm2Text, parseMm2 } from '../../ui/electricForm'
@@ -26,8 +26,16 @@ const props = defineProps<{
   wire: WireRow
   /** 在父表里的下标（删除按它删）。 */
   index: number
-  groups: EndpointGroup[]
+  /** 端点值 → 可读文字（失效端点也要说清）。 */
   options: EndpointOption[]
+  /**
+   * 端点下拉的选项，**由父表算一次、整表共用**。
+   *
+   * 以前每行自己 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项（31 台接插件
+   * 的已用孔 + 99 个并接点），一进这一页就现挂 8 万个节点，界面卡好几秒 —— 这是那几秒的全部来头。
+   * 交给 `el-select-v2`（虚拟列表，只画看得见的十几行）之后，节点数跟行数无关。
+   */
+  selectOptions: { label: string; options: { value: string; label: string }[] }[]
   wireGroups: WireGroupRow[]
 }>()
 
@@ -93,6 +101,13 @@ const COLOR_HEX: Record<string, string> = {
 function swatch(name: string): string {
   return COLOR_HEX[name] ?? 'var(--sep-text)'
 }
+
+/** 颜色 / 长度来源的选项：模块级常量，195 行共用一份（每行现造一份就是白扔节点）。 */
+const COLOR_OPTIONS = WIRE_COLORS.map((color) => ({ value: color, label: color }))
+const SOURCE_OPTIONS = LENGTH_SOURCES.map((source) => ({ value: source, label: source }))
+
+/** 线组下拉的选项。选项里不再写第二个小字（虚拟下拉只有一条 label），全名仍挂在单元格 `title` 上。 */
+const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: item.id, label: groupTitle(item) })))
 </script>
 
 <template>
@@ -107,40 +122,26 @@ function swatch(name: string): string {
       />
     </td>
     <td class="c-end" :title="labelOf(valueOf('from'))">
-      <el-select
+      <el-select-v2
         :model-value="valueOf('from')"
+        :options="selectOptions"
         size="small"
         filterable
+        clearable
         :placeholder="labelOf(valueOf('from')) || '选起点'"
-        @update:model-value="(value: string | number | boolean | object | undefined) => setSide('from', String(value ?? ''))"
-      >
-        <el-option-group v-for="group in groups" :key="group.connector" :label="group.label">
-          <el-option
-            v-for="option in group.options"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value"
-          />
-        </el-option-group>
-      </el-select>
+        @update:model-value="(value: unknown) => setSide('from', String(value ?? ''))"
+      />
     </td>
     <td class="c-end" :title="labelOf(valueOf('to'))">
-      <el-select
+      <el-select-v2
         :model-value="valueOf('to')"
+        :options="selectOptions"
         size="small"
         filterable
+        clearable
         :placeholder="labelOf(valueOf('to')) || '选终点'"
-        @update:model-value="(value: string | number | boolean | object | undefined) => setSide('to', String(value ?? ''))"
-      >
-        <el-option-group v-for="group in groups" :key="group.connector" :label="group.label">
-          <el-option
-            v-for="option in group.options"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value"
-          />
-        </el-option-group>
-      </el-select>
+        @update:model-value="(value: unknown) => setSide('to', String(value ?? ''))"
+      />
     </td>
     <td class="c-num2 num">
       <el-input
@@ -157,8 +158,9 @@ function swatch(name: string): string {
     <td class="c-color">
       <span class="sw-cell">
         <span class="sw" :style="{ background: swatch(wire.color) }" />
-        <el-select
+        <el-select-v2
           v-model="wire.color"
+          :options="COLOR_OPTIONS"
           size="small"
           filterable
           allow-create
@@ -166,16 +168,15 @@ function swatch(name: string): string {
           default-first-option
           placeholder="黑"
           @update:model-value="emit('dirty')"
-        >
-          <el-option v-for="color in WIRE_COLORS" :key="color" :label="color" :value="color" />
-        </el-select>
+        />
       </span>
     </td>
     <td class="c-c2">
       <span class="sw-cell">
         <span v-if="wire.color2" class="sw" :style="{ background: swatch(wire.color2) }" />
-        <el-select
+        <el-select-v2
           v-model="wire.color2"
+          :options="COLOR_OPTIONS"
           size="small"
           filterable
           allow-create
@@ -183,9 +184,7 @@ function swatch(name: string): string {
           default-first-option
           placeholder="单色"
           @update:model-value="emit('dirty')"
-        >
-          <el-option v-for="color in WIRE_COLORS" :key="color" :label="color" :value="color" />
-        </el-select>
+        />
       </span>
     </td>
     <td class="c-num2 num">
@@ -201,32 +200,27 @@ function swatch(name: string): string {
       />
     </td>
     <td class="c-src">
-      <el-select
+      <el-select-v2
         :model-value="wire.lengthSrc"
+        :options="SOURCE_OPTIONS"
         size="small"
         clearable
         placeholder="必填"
-        @update:model-value="(value: string | number | boolean | object | undefined) => {
+        @update:model-value="(value: unknown) => {
           wire.lengthSrc = String(value ?? '')
           emit('dirty')
         }"
-      >
-        <el-option v-for="source in LENGTH_SOURCES" :key="source" :label="source" :value="source" />
-      </el-select>
+      />
     </td>
     <td class="c-group" :title="groupName(wire.group)">
-      <el-select
+      <el-select-v2
         :model-value="wire.group"
+        :options="groupOptions"
         size="small"
         clearable
         placeholder="未分组"
-        @update:model-value="(value: string | number | boolean | object | undefined) => onGroup(String(value ?? ''))"
-      >
-        <el-option v-for="item in wireGroups" :key="item.id" :label="groupTitle(item)" :value="item.id">
-          <span>{{ groupTitle(item) }}</span>
-          <span class="opt-note">{{ item.name || item.members.length + ' 根' }}</span>
-        </el-option>
-      </el-select>
+        @update:model-value="(value: unknown) => onGroup(String(value ?? ''))"
+      />
     </td>
     <td class="c-remark">
       <el-input
