@@ -37,6 +37,8 @@ const SIDE_GAP = 46
 const SIDE_DROP = 150
 /** 同一个子分支点下并排的接插件之间留多少。 */
 const SIDE_SPREAD = 132
+/** 侧枝最多画到第几层：顶棚三层够用，再多图就撑爆了 —— 超过的层数仍记数据，只是不画。 */
+const MAX_SIDE_DEPTH = 4
 /** 1 mm 画多少世界单位。段长是实际长度，图上按这个比例走。 */
 const SCALE = 0.6
 /** 主干所在的那条水平线。 */
@@ -286,6 +288,8 @@ export interface BoardSideBranch {
   parent: string
   /** 下面那几台接插件的横向偏移：多于一台时环两侧要拉一条横线接过去。 */
   dxs: number[]
+  /** 第几层侧枝（0 = 一级吊线脚下那一层，越深越往外）。 */
+  depth: number
 }
 
 export interface Board {
@@ -420,6 +424,8 @@ interface SideBranch {
   label: string
   /** 下面那几台接插件的横向位置（相对 `x`）：多于一台时环两侧要拉一条横线。 */
   dxs: number[]
+  /** 第几层侧枝（0 = 一级吊线脚下那一层）。 */
+  depth: number
 }
 
 /** 主干上一个分支点的位置骨架；断面数字由 `readFlow` 事后填。 */
@@ -495,6 +501,76 @@ function readPlacements(source: BoardSource): {
     if (connector === undefined) return { h: 86 }
     const grid = orientGrid(cavityGrid(connector.cavities), true)
     return { h: HEAD_H + grid.rows * CELL_H + 8 }
+  }
+
+  /*
+   * 一级吊线接插件脚下再往下：分支点 → 一排接插件 → 它们脚下再长分支点 …
+   *
+   * 客车顶棚这种树很容易有三层（主干 → 顶灯总成 → 顶灯左右 → 阅读灯）。以前只画到
+   * 第二层，第三层整棵消失；现在从母件外缘往外让一截画一个环，环下面挂一排，哪一台
+   * 自己脚下还有分支点就继续 —— 深度封顶 `MAX_SIDE_DEPTH`，脏数据不至于把图撑爆。
+   */
+  const layoutUnder = (
+    motherNodeId: string,
+    motherConnector: string,
+    motherEdgeY: number,
+    x: number,
+    side: 'up' | 'down',
+    labelBase: string,
+    depth: number
+  ): void => {
+    if (depth >= MAX_SIDE_DEPTH) return
+    const kidSpots = (kidsOf.get(motherNodeId) ?? []).filter(
+      (kid) => nodeById.get(kid.to)?.kind === '分支点'
+    )
+    for (const [index, kid] of kidSpots.entries()) {
+      const spotNode = nodeById.get(kid.to)
+      if (spotNode === undefined) continue
+      const ringY = side === 'up' ? motherEdgeY - SIDE_GAP : motherEdgeY + SIDE_GAP
+      // 第一层写 `A1`，再往下 `A1.1`、`A1.1.1`：名字里就能看出是第几层，也是结构里那个分支点的名字
+      const label = depth === 0 ? `${labelBase}${index + 1}` : `${labelBase}.${index + 1}`
+      const kids = (kidsOf.get(spotNode.id) ?? []).filter(
+        (sub) => nodeById.get(sub.to)?.kind === '接插件'
+      )
+      const count = kids.length
+      const dxs: number[] = []
+      sideBranches.push({
+        x,
+        y: ringY,
+        fromY: motherEdgeY,
+        parent: motherConnector,
+        mm: kid.lengthMm,
+        side,
+        label,
+        dxs,
+        depth
+      })
+      for (const [k, sub] of kids.entries()) {
+        const childNode = nodeById.get(sub.to)
+        if (childNode === undefined || childNode.connector === '') continue
+        const dx = count > 1 ? (k - (count - 1) / 2) * SIDE_SPREAD : 0
+        dxs.push(dx)
+        const at = x + dx
+        const mm = sub.lengthMm ?? SIDE_DROP
+        const away = Math.max(mm * SCALE, SIDE_DROP)
+        const railY = side === 'up' ? ringY - away : ringY + away
+        const edgeY =
+          side === 'up'
+            ? railY - LINE_LEN - STUB - boxOf(connById.get(childNode.connector)).h
+            : railY + LINE_LEN + STUB + boxOf(connById.get(childNode.connector)).h
+        placements.push({
+          connector: childNode.connector,
+          side,
+          at,
+          mm: sub.lengthMm,
+          baseY: ringY,
+          minDrop: SIDE_DROP
+        })
+        segX.set(sub.id, { x1: at, x2: at })
+        // 这一台自己脚下还有分支点 → 再下一层
+        layoutUnder(childNode.id, childNode.connector, edgeY, at, side, label, depth + 1)
+      }
+    }
   }
 
   if (root === null) {
@@ -596,59 +672,18 @@ function readPlacements(source: BoardSource): {
         upTurn = !upTurn
 
         /*
-         * 二级分支：这台吊线接插件脚下还长着一个分支点，就再画一层。
-         * 以前这一层整棵子树都不出现在图上（静默消失），现在至少给一个环 + 一条短线，
-         * 下面那几台接插件真的有位置可摆。
+         * 二级及以下：这台吊线接插件脚下还长着分支点，就再画一层；那一层再长分支点，
+         * 继续往下画（`layoutUnder` 递归）。以前这些子树整棵都不出现在图上（静默消失）：
+         * 现在每一层都有一个环 + 一条短线，下面的接插件真的有位置可摆。
          */
-        const kidSpots = (kidsOf.get(target.id) ?? []).filter(
-          (kid) => nodeById.get(kid.to)?.kind === '分支点'
-        )
-        if (kidSpots.length > 0) {
-          const mm = segment.lengthMm ?? 300
-          const away = Math.max(mm * SCALE, MIN_DROP)
-          const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
-          const edgeY =
-            side === 'up'
-              ? railY - LINE_LEN - STUB - boxOf(connById.get(target.connector)).h
-              : railY + LINE_LEN + STUB + boxOf(connById.get(target.connector)).h
-          for (const [index, kid] of kidSpots.entries()) {
-            const subNode = nodeById.get(kid.to)
-            if (subNode === undefined) continue
-            const subY = side === 'up' ? edgeY - SIDE_GAP : edgeY + SIDE_GAP
-            // 一个接插件下面只画一层；多支按 1、2 编号，仍画在这一层上
-            const subKids = (kidsOf.get(subNode.id) ?? []).filter(
-              (sub) => nodeById.get(sub.to)?.kind === '接插件'
-            )
-            const count = subKids.length
-            const dxs: number[] = []
-            sideBranches.push({
-              x: item.x,
-              y: subY,
-              fromY: edgeY,
-              parent: target.connector,
-              mm: kid.lengthMm,
-              side,
-              label: `${spotShort}${index + 1}`,
-              dxs
-            })
-            for (const [k, sub] of subKids.entries()) {
-              const childNode = nodeById.get(sub.to)
-              if (childNode === undefined || childNode.connector === '') continue
-              const dx = count > 1 ? (k - (count - 1) / 2) * SIDE_SPREAD : 0
-              dxs.push(dx)
-              const at = item.x + dx
-              placements.push({
-                connector: childNode.connector,
-                side,
-                at,
-                mm: sub.lengthMm,
-                baseY: subY,
-                minDrop: SIDE_DROP
-              })
-              segX.set(sub.id, { x1: at, x2: at })
-            }
-          }
-        }
+        const mm = segment.lengthMm ?? 300
+        const away = Math.max(mm * SCALE, MIN_DROP)
+        const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
+        const edgeY =
+          side === 'up'
+            ? railY - LINE_LEN - STUB - boxOf(connById.get(target.connector)).h
+            : railY + LINE_LEN + STUB + boxOf(connById.get(target.connector)).h
+        layoutUnder(target.id, target.connector, edgeY, item.x, side, spotShort, 0)
       }
       first = false
     }

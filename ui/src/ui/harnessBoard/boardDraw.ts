@@ -17,6 +17,8 @@ const INK = '#1f2430'
 const SHEET = '#fbfcfd'
 const BORDER = '#d9dee5'
 const MUTED = '#6b7280'
+/** 正在看的那一处（分支点、二级环）：强调色，和主干分支点的绿/红区分开。 */
+const ACCENT = '#3b58a5'
 
 /** 导线颜色：数据里存的是中文色名，这里只管怎么画。白色偏浅，描一圈灰边才看得见。 */
 const WIRE_COLORS: Record<string, string> = {
@@ -48,6 +50,8 @@ export interface BoardView {
   zoom: number
   /** 人已经核对过的分支点 id：环画成绿实心。这一版只活在内存，不落数据。 */
   checked?: Set<string>
+  /** 正在看的那处二级（及以下）分支点的 label：环画成强调色。 */
+  sideFocus?: string
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -312,29 +316,50 @@ function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView)
 function drawSideBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
   for (const item of board.sideBranches) {
-    line(ctx, item.x, item.fromY, item.x, item.y, px(1.5), INK)
+    const focused = view.sideFocus === item.label
+    const ink = focused ? ACCENT : INK
+    line(ctx, item.x, item.fromY, item.x, item.y, px(1.5), ink)
     // 下面并排几台时，环两侧各有一条竖线落在同一个高度：先把它们连起来，再盖一个环
     if (item.dxs.length > 1) {
       const lo = item.x + Math.min(...item.dxs)
       const hi = item.x + Math.max(...item.dxs)
-      line(ctx, lo, item.y, hi, item.y, px(1.4), INK)
+      line(ctx, lo, item.y, hi, item.y, px(1.4), ink)
     }
     ctx.beginPath()
     ctx.arc(item.x, item.y, 3.4, 0, Math.PI * 2)
     ctx.fillStyle = SHEET
     ctx.fill()
-    ctx.strokeStyle = INK
-    ctx.lineWidth = px(1.5)
+    ctx.strokeStyle = ink
+    ctx.lineWidth = px(focused ? 2 : 1.5)
     ctx.stroke()
 
     ctx.font = DIM_FONT
-    ctx.fillStyle = '#3a4150'
+    ctx.fillStyle = focused ? ACCENT : '#3a4150'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(item.mm === null ? item.label : `${item.label} ${item.mm}`, item.x + 6, item.y)
   }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
+}
+
+/**
+ * 点到二级（及以下）分支点的环了吗。
+ *
+ * 环只有 3.4 个世界单位，缩到 20% 时屏幕上两三个像素；所以容差和主干分支点同一套
+ * （调用方按缩放放大），并且**环旁边的 `A1 60` 那行字也算热区** —— 缩小时字比环显眼。
+ */
+export function hitSideBranch(
+  board: Board,
+  x: number,
+  y: number,
+  tol = 8
+): Board['sideBranches'][number] | null {
+  for (const item of board.sideBranches) {
+    if (Math.abs(x - item.x) <= tol && Math.abs(y - item.y) <= tol) return item
+    if (x >= item.x - tol && x <= item.x + 26 + tol && Math.abs(y - item.y) <= tol) return item
+  }
+  return null
 }
 
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {

@@ -23,7 +23,7 @@ import {
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
-import { drawBoard, hitBranch, hitFork, hitHouse, hitRun } from '../../ui/harnessBoard/boardDraw'
+import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -47,6 +47,8 @@ const picked = ref<BoardBranch | null>(null)
 const checked = ref<Set<string>>(new Set())
 /** 已经聚焦过的分支点 id：同一个点再点一次就退回全图。 */
 const focusedId = ref('')
+/** 正在看的二级（及以下）分支点 label：图上那个环画成强调色。 */
+const sideFocus = ref('')
 /** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
 const listOpen = ref(false)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
@@ -120,6 +122,10 @@ const summary = computed(() => {
     const open = data.branches.filter((item) => item.level !== 'ok' && !checked.value.has(item.id)).length
     parts.push(`${data.branches.length} 个分支点${open === 0 ? '' : ` · ${open} 处待核`}`)
   }
+  if (data.sideBranches.length > 0) {
+    // 二级及以下的分支点不在这本断面账上，但图上画着，标题栏要说清有几处
+    parts.push(`二级 ${data.sideBranches.length} 处`)
+  }
   if (data.forks.length > 0) {
     // 总图只有一条横轴：多出来的主干支画不下，但必须写在标题栏里，不能让人以为「数据丢了」
     const off = data.forks.reduce((sum, item) => sum + item.segments.length, 0)
@@ -151,7 +157,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value })
   ctx.restore()
 }
 
@@ -211,6 +217,7 @@ function rebuild(fitAfter = true): void {
   // 换了范围 / 重读了数据：之前点开的那张卡说的是旧图上的事
   picked.value = null
   focusedId.value = ''
+  sideFocus.value = ''
   if (source === null) {
     board.value = null
     paint()
@@ -265,15 +272,24 @@ function onKind(): void {
 
 /** 从下拉选一个分支点开卡片：缩到 18% 时图上那个环只有几个像素，光靠点不够用。 */
 function onPickBranch(event: Event): void {
-  const id = (event.target as HTMLSelectElement).value
+  const raw = (event.target as HTMLSelectElement).value
   const data = board.value
   if (data === null) return
-  const item = data.branches.find((row) => row.id === id)
+  // 二级分支点的选项带 `side:` 前缀：它们没有断面账，只聚焦 + 染色
+  if (raw.startsWith('side:')) {
+    const label = raw.slice('side:'.length)
+    const side = data.sideBranches.find((row) => row.label === label)
+    if (side !== undefined) openSide(side)
+    return
+  }
+  const item = data.branches.find((row) => row.id === raw)
   if (item === undefined) {
     picked.value = null
     focusedId.value = ''
+    sideFocus.value = ''
     return
   }
+  openSide(null)
   openBranch(item)
 }
 
@@ -297,6 +313,7 @@ function focusOn(x: number, y: number): void {
 
 /** 打开一个分支点：第一次点=聚焦，同一个点再点一次=退回全图。 */
 function openBranch(item: BoardBranch): void {
+  sideFocus.value = ''
   if (picked.value?.id === item.id && focusedId.value === item.id) {
     picked.value = null
     focusedId.value = ''
@@ -306,6 +323,24 @@ function openBranch(item: BoardBranch): void {
   picked.value = item
   focusedId.value = item.id
   focusOn(item.x, TRUNK_Y)
+}
+
+/**
+ * 看一处二级（及以下）分支点。
+ *
+ * 它没有断面账可算（主干断面只在横轴的分叉点上成立），所以不弹卡片：**只把视图搬过去、
+ * 把那个环染成强调色**。缩到全图时那个环只有两三个像素，点不到也看不清，这一下就是
+ * 为了让它「能点、能看清」。
+ */
+function openSide(item: Board['sideBranches'][number] | null): void {
+  if (item === null) {
+    sideFocus.value = ''
+    return
+  }
+  picked.value = null
+  focusedId.value = ''
+  sideFocus.value = item.label
+  focusOn(item.x, item.y)
 }
 
 function zoomAt(sx: number, sy: number, factor: number): void {
@@ -346,7 +381,7 @@ async function exportPng(): Promise<void> {
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale, checked: checked.value })
+  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value })
   const name =
     kind.value === 'branch' && branchId.value !== ''
       ? `线束图-分支-${branchId.value}.png`
@@ -419,6 +454,12 @@ function onMove(event: PointerEvent): void {
       element.style.cursor = 'pointer'
       return
     }
+    // 二级分支点的环更小，也在「能点」的名单里
+    if (hitSideBranch(board.value, at.x, at.y, branchTol()) !== null) {
+      hovered.value = null
+      element.style.cursor = 'pointer'
+      return
+    }
     const hit = hitHouse(board.value, at.x, at.y)
     hovered.value = hit
     element.style.cursor = hit === null ? 'grab' : 'pointer'
@@ -455,10 +496,14 @@ function onUp(event: PointerEvent): void {
         const spot = hitBranch(board.value, at.x, at.y, branchTol())
         if (spot !== null) {
           openBranch(spot)
+        } else if (hitSideBranch(board.value, at.x, at.y, branchTol()) !== null) {
+          // 二级（及以下）分支点：只聚焦 + 染色，不弹卡片（它没有断面账）
+          openSide(hitSideBranch(board.value, at.x, at.y, branchTol()))
         } else {
           const hit = hitHouse(board.value, at.x, at.y)
           picked.value = null
           focusedId.value = ''
+          sideFocus.value = ''
           if (hit !== null) emit('pick', hit.id)
         }
       }
@@ -554,7 +599,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         </select>
         <select
           v-if="board !== null && board.branches.length > 0"
-          :value="picked?.id ?? ''"
+          :value="picked?.id ?? (sideFocus === '' ? '' : `side:${sideFocus}`)"
           title="分支点清单（缩小时直接从这里挑）"
           @change="onPickBranch"
         >
@@ -562,6 +607,15 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <option v-for="item in board.branches" :key="item.id" :value="item.id">
             {{ item.short }} 分{{ item.own }}·过{{ item.along }}
           </option>
+          <optgroup v-if="board.sideBranches.length > 0" label="二级分支">
+            <option
+              v-for="item in board.sideBranches"
+              :key="`side-${item.label}`"
+              :value="`side:${item.label}`"
+            >
+              {{ item.label }}{{ item.mm === null ? '' : ` ${item.mm}mm` }}
+            </option>
+          </optgroup>
         </select>
       </div>
       <span class="ctx">{{ summary }}</span>
@@ -619,6 +673,25 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
             <span class="bp-mm">{{ item.mm }}mm</span>
             <span class="bp-flow">分{{ item.own }} · 过{{ item.along }}</span>
             <span class="bp-dia">{{ item.diaMm === null ? '—' : `${item.diaMm.toFixed(1)}mm` }}</span>
+          </li>
+        </ul>
+        <div v-if="board.sideBranches.length > 0" class="bp-head sub">
+          <b>二级分支</b>
+          <span class="em">{{ board.sideBranches.length }} 处</span>
+        </div>
+        <p v-if="board.sideBranches.length > 0" class="bp-tip">
+          吊线接插件脚下再分出来的那一层：只有环、段长和母件，没有断面账
+        </p>
+        <ul v-if="board.sideBranches.length > 0">
+          <li
+            v-for="item in board.sideBranches"
+            :key="`s-${item.label}`"
+            :class="{ on: sideFocus === item.label }"
+            @click="openSide(item)"
+          >
+            <span class="bp-name">{{ item.label }}</span>
+            <span class="bp-mm">{{ item.mm ?? '—' }}mm</span>
+            <span class="bp-flow">{{ nodeByConnector(item.parent) }}</span>
           </li>
         </ul>
       </div>
@@ -787,6 +860,12 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 .bp-head .em {
   color: var(--muted, #6b7280);
   font-size: 11px;
+}
+
+/* 「二级分支」这一节和上面的主干分支点分开：它不算断面账 */
+.bp-head.sub {
+  margin-top: 6px;
+  border-top: 1px solid var(--border, #d9dee5);
 }
 
 .bp-head .x {
