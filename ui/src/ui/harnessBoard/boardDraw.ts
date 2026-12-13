@@ -1,0 +1,282 @@
+/**
+ * 线束图的绘制层。
+ *
+ * 只吃「模型 + 视口」，不读任何 ref、不碰 api：同一张图换个视口再画一遍就该一模一样。
+ *
+ * 三条画法规矩（v2 起定下，`docs/harness-board.md` §7.1）：
+ * 1. **颜色只属于端子引线**。汇总线、吊线、主干一律纯黑 —— 真实图纸不是彩色的，
+ *    颜色是软件能给的那点额外信息，给到端子那一小段就够了。
+ * 2. **文字落在线的侧面，不压线、不断线**。竖走贴线左侧，横走贴线上方。
+ * 3. **数字只标在线上**（段长写主干段上方、吊线长写吊线旁），不压任何框。
+ */
+import type { Board, BoardHouse } from './boardModel'
+import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
+import { cavityCell } from './housingTemplate'
+
+const INK = '#1f2430'
+const SHEET = '#fbfcfd'
+const BORDER = '#d9dee5'
+const MUTED = '#6b7280'
+
+/** 导线颜色：数据里存的是中文色名，这里只管怎么画。白色偏浅，描一圈灰边才看得见。 */
+const WIRE_COLORS: Record<string, string> = {
+  红: '#d93b30',
+  黑: '#1f2430',
+  白: '#c9cfd8',
+  蓝: '#1976d2',
+  绿: '#2e7d32',
+  黄: '#e6a400',
+  棕: '#8d6e63',
+  灰: '#9aa1ad',
+  橙: '#ef6c00',
+  紫: '#6a1b9a'
+}
+const UNKNOWN_WIRE = '#9aa1ad'
+
+const LABEL_FONT = '8.5px Consolas, "Microsoft YaHei", monospace'
+const HEAD_FONT = '600 9.5px Consolas, "Microsoft YaHei", monospace'
+const SUB_FONT = '8px Consolas, "Microsoft YaHei", monospace'
+const DIM_FONT = '9px Consolas, "Microsoft YaHei", monospace'
+
+const DOT_R = 2.6
+const TRUNK_W = 2.4
+const DROP_W = 2.0
+const WIRE_W = 1.2
+const RAIL_W = 2.1
+
+export interface BoardView {
+  zoom: number
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.lineTo(x + w - radius, y)
+  ctx.arcTo(x + w, y, x + w, y + radius, radius)
+  ctx.lineTo(x + w, y + h - radius)
+  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius)
+  ctx.lineTo(x + radius, y + h)
+  ctx.arcTo(x, y + h, x, y + h - radius, radius)
+  ctx.lineTo(x, y + radius)
+  ctx.arcTo(x, y, x + radius, y, radius)
+  ctx.closePath()
+}
+
+/** 线宽在缩小后不能消失：细线至少留一像素。 */
+function stroke(zoom: number) {
+  return (w: number) => Math.max(w, 1 / Math.max(zoom, 0.05))
+}
+
+function line(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+  color: string
+): void {
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x2, y2)
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.stroke()
+}
+
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, zoom: number): void {
+  ctx.beginPath()
+  ctx.arc(x, y, Math.max(DOT_R, 1.4 / Math.max(zoom, 0.05)), 0, Math.PI * 2)
+  ctx.fillStyle = color
+  ctx.fill()
+  if (color === WIRE_COLORS['白']) {
+    // 白线在白纸上不存在：描一圈灰边
+    ctx.strokeStyle = '#9aa1ad'
+    ctx.lineWidth = Math.max(0.8, 0.6 / Math.max(zoom, 0.05))
+    ctx.stroke()
+  }
+}
+
+/** `150` → `1.5`，`75` → `0.75`；空值不写 0。 */
+function gaugeText(wire: number | null): string {
+  if (wire === null) return ''
+  return (wire / 100).toFixed(2).replace(/0$/, '')
+}
+
+function pinLabel(house: BoardHouse, index: number): string {
+  const pin = house.pins[index]
+  if (pin === undefined) return ''
+  const color = pin.color === '' ? '' : ` ${pin.color}${pin.color2 === '' ? '' : pin.color2}`
+  const gauge = gaugeText(pin.wire)
+  return gauge === '' ? `${pin.no}${color}` : `${pin.no}-${gauge}${color}`
+}
+
+/**
+ * 一台接插件：护套 + 孔位 + 端子引线 + 汇总线 + 文字。
+ *
+ * 端子线**只有已用孔才引出来**：空置孔要装盲堵、预留孔是留给将来的，都不该有线
+ * （`docs/harness-model.md` §3.3.1）。孔位格子里仍然标孔号，所以「这个孔现在是空的」
+ * 一眼能看出来。
+ */
+function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: BoardView): void {
+  const px = stroke(views.zoom)
+  const vertical = house.side === 'up' || house.side === 'down'
+
+  // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
+  line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), INK)
+
+  // 端子引线 + 圆点 + 文字
+  for (let i = 0; i < house.pins.length; i += 1) {
+    const pin = house.pins[i]
+    if (pin === undefined || pin.state !== '已用') continue
+
+    const slot = house.slotOf[i] ?? -1
+    const at = slot >= 0 ? house.dots[slot] : undefined
+    if (at === undefined) continue
+
+    // 功能视图：不在这条功能上的线整根淡下去，结构和孔位照常留着
+    // （按功能「裁掉」结构就不再是线束图了，见 `docs/harness-board.md`）
+    const dim = house.hit !== null && house.hit[i] === false
+    ctx.save()
+    if (dim) ctx.globalAlpha = 0.16
+
+    const color = WIRE_COLORS[pin.color] ?? UNKNOWN_WIRE
+
+    if (vertical) {
+      line(ctx, at.x, at.y, at.x, house.rail.y1, px(WIRE_W), color)
+    } else {
+      line(ctx, at.x, at.y, house.rail.x1, at.y, px(WIRE_W), color)
+    }
+    dot(ctx, at.x, at.y, color, views.zoom)
+
+    ctx.font = LABEL_FONT
+    ctx.fillStyle = MUTED
+    const text = pinLabel(house, i)
+    if (vertical) {
+      // 竖走：字头朝上，贴在这根线的左侧，从线的下端往上走
+      const bottom = Math.max(at.y, house.rail.y1)
+      ctx.save()
+      ctx.translate(at.x - 3, bottom - 7)
+      ctx.rotate(-Math.PI / 2)
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'bottom'
+      ctx.fillText(text, 0, 0)
+      ctx.restore()
+    } else if (house.side === 'left') {
+      // 横走朝右：文字贴在线的上方，从左往右
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'bottom'
+      ctx.fillText(text, at.x + 7, at.y - 3.5)
+    } else {
+      // 横走朝左（主干右端那台）：文字仍从左往右读，右对齐回线内
+      ctx.textAlign = 'right'
+      ctx.textBaseline = 'bottom'
+      ctx.fillText(text, at.x - 7, at.y - 3.5)
+    }
+    ctx.restore()
+  }
+
+  // 护套
+  roundRect(ctx, house.x, house.y, house.w, house.h, 5)
+  ctx.fillStyle = SHEET
+  ctx.fill()
+  ctx.strokeStyle = BORDER
+  ctx.lineWidth = px(1.1)
+  ctx.stroke()
+
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.font = HEAD_FONT
+  ctx.fillStyle = INK
+  ctx.fillText(house.code, house.x + 9, house.y + 15)
+  ctx.font = SUB_FONT
+  ctx.fillStyle = MUTED
+  ctx.fillText(house.model === '' ? '—' : house.model, house.x + 9, house.y + 27)
+
+  // 孔位：真实排布的格子。已用孔画格子 + 孔号；空置孔不画格子，只打一个叉 ——
+  // 「这里没线」比「一个空格子」更干净，也不会把护套里塞满方框。
+  for (let i = 0; i < house.pins.length; i += 1) {
+    const pin = house.pins[i]
+    if (pin === undefined) continue
+    const cell = cavityCell(house.grid, i)
+    const cx = house.x + HEAD_PAD + cell.col * CELL_W + CELL_W / 2
+    const cy = house.y + HEAD_H + cell.row * CELL_H + CELL_H / 2
+    if (pin.state !== '已用') {
+      const arm = 4.4
+      ctx.strokeStyle = '#c2c9d3'
+      ctx.lineWidth = px(1.1)
+      ctx.beginPath()
+      ctx.moveTo(cx - arm, cy - arm)
+      ctx.lineTo(cx + arm, cy + arm)
+      ctx.moveTo(cx + arm, cy - arm)
+      ctx.lineTo(cx - arm, cy + arm)
+      ctx.stroke()
+      continue
+    }
+    roundRect(ctx, cx - 11, cy - 8, 22, 16, 3)
+    ctx.fillStyle = '#eef2f8'
+    ctx.fill()
+    ctx.strokeStyle = BORDER
+    ctx.lineWidth = px(0.9)
+    ctx.stroke()
+    ctx.font = LABEL_FONT
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = INK
+    ctx.fillText(pin.no, cx, cy)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
+export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+  const px = stroke(view.zoom)
+
+  // 主干：一根横穿画面的黑线
+  line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), INK)
+
+  // 吊线：从汇总线拉到主干，落点画个小圆头
+  for (const house of board.houses) {
+    if (house.drop === null) continue
+    line(ctx, house.drop.x, house.drop.y1, house.drop.x, house.drop.y2, px(DROP_W), INK)
+    ctx.beginPath()
+    ctx.arc(house.drop.x, TRUNK_Y, Math.max(2.2, 1.2 / Math.max(view.zoom, 0.05)), 0, Math.PI * 2)
+    ctx.fillStyle = INK
+    ctx.fill()
+  }
+
+  // 段长：主干上方居中，只写数字
+  ctx.font = DIM_FONT
+  ctx.fillStyle = '#3a4150'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  for (const seg of board.segments) {
+    if (seg.text === '') continue
+    ctx.fillText(seg.text, seg.x, seg.y)
+  }
+
+  // 吊线长：竖排贴在吊线右侧、沿吊线纵向居中
+  for (const house of board.houses) {
+    if (house.drop === null || house.drop.text === '') continue
+    ctx.save()
+    ctx.translate(house.drop.x + 5, (house.drop.y1 + house.drop.y2) / 2)
+    ctx.rotate(-Math.PI / 2)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.fillText(house.drop.text, 0, 0)
+    ctx.restore()
+  }
+
+  for (const house of board.houses) drawHouse(ctx, house, view)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
+/** 供组件做 hit-test 用：点到哪台护套了。 */
+export function hitHouse(board: Board, x: number, y: number): BoardHouse | null {
+  for (const house of board.houses) {
+    if (x >= house.x && x <= house.x + house.w && y >= house.y && y <= house.y + house.h) return house
+  }
+  return null
+}

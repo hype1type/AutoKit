@@ -1,0 +1,499 @@
+<script setup lang="ts">
+/**
+ * 线束图画布：一台接插件一个块，孔上是什么线什么颜色画在旁边，汇总到主干。
+ *
+ * 这一版只负责「看」：不拖块、不存坐标。坐标要存的时候才落 `ui_extra.json`
+ * （`docs/harness-board.md` §4），在那之前图上的一切都由数据现算 —— 所以不存在
+ * 「图上的样子和表里的数据不一致」这种状态。
+ *
+ * 三档范围是**同一条数据的三种取法**，不是三张图：总图整棵树，分支切子树，
+ * 功能不切结构、只把这条信号走过的线挑亮。切法在 `buildBoard` 里，这里只管选。
+ */
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+
+import {
+  harnessTree,
+  harnessWires,
+  loadHarness,
+  type PinSetRow,
+  type TreeDoc,
+  type TreeNodeRow
+} from '../../api/harness'
+import { toastError } from '../../ui/feedback'
+import { buildBoard, type Board, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
+import { drawBoard, hitHouse } from '../../ui/harnessBoard/boardDraw'
+
+const props = defineProps<{
+  harnessId: string
+  /** 线束存过一次就 +1：接插件可能被删了，图要重读。 */
+  reloadKey?: number
+}>()
+
+const emit = defineEmits<{ pick: [id: string] }>()
+
+const canvas = ref<HTMLCanvasElement | null>(null)
+const board = ref<Board | null>(null)
+const loading = ref(false)
+const hovered = ref<BoardHouse | null>(null)
+const view = reactive({ zoom: 1, panX: 0, panY: 0 })
+const full = ref(false)
+
+/** 读回来的原始数据：切范围时在内存里重算，不再走一次 IPC。 */
+const tree = ref<TreeDoc | null>(null)
+const pinRows = ref<PinSetRow[]>([])
+let source: Parameters<typeof buildBoard>[0] | null = null
+
+const kind = ref<'all' | 'branch' | 'feature'>('all')
+const branchId = ref('')
+const featureValue = ref('')
+
+const scope = computed<BoardScope>(() => {
+  if (kind.value === 'branch' && branchId.value !== '') return { kind: 'branch', segment: branchId.value }
+  if (kind.value === 'feature' && featureValue.value !== '') return { kind: 'feature', value: featureValue.value }
+  return { kind: 'all' }
+})
+
+const nodeById = computed(() => new Map((tree.value?.nodes ?? []).map((node) => [node.id, node])))
+
+/** 分支下拉：每一条分支段都是一个可切的子树。 */
+const branchOptions = computed(() => {
+  const doc = tree.value
+  if (doc === null) return []
+  const name = (node: TreeNodeRow | undefined): string => {
+    if (node === undefined) return '（未知节点）'
+    const label = node.name !== '' ? node.name : node.kind
+    const conn = node.connector !== '' ? ` ${nodeByConnector(node.connector)}` : ''
+    return `${label}${conn}`
+  }
+  return doc.segments.map((segment) => ({
+    id: segment.id,
+    label: `${name(nodeById.value.get(segment.from))} → ${name(nodeById.value.get(segment.to))}${
+      segment.lengthMm === null ? '' : ` ${segment.lengthMm}mm`
+    }`
+  }))
+})
+
+function nodeByConnector(id: string): string {
+  const doc = tree.value
+  if (doc === null) return ''
+  const node = doc.nodes.find((item) => item.connector === id)
+  return node === undefined ? id : node.name !== '' ? node.name : id
+}
+
+/** 功能下拉：孔位表里的信号名与功能描述，去重后按字母排。 */
+const featureOptions = computed(() => {
+  const seen = new Set<string>()
+  for (const set of pinRows.value) {
+    for (const row of set.configs['标准'] ?? []) {
+      for (const value of [row.signal, row.desc]) {
+        const trimmed = (value ?? '').trim()
+        if (trimmed !== '') seen.add(trimmed)
+      }
+    }
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b, 'zh'))
+})
+
+const zoomText = computed(() => `${Math.round(view.zoom * 100)}%`)
+const summary = computed(() => {
+  const data = board.value
+  if (data === null) return '线束图'
+  const pins = data.houses.reduce((sum, house) => sum + house.pins.filter((pin) => pin.state === '已用').length, 0)
+  const parts = [`${data.houses.length} 台接插件`, `${pins} 根已用端子`]
+  if (kind.value === 'branch' && branchId.value !== '') parts.push('分支图')
+  if (kind.value === 'feature' && featureValue.value !== '') parts.push(`功能：${featureValue.value}`)
+  return parts.join(' · ')
+})
+
+function context(): CanvasRenderingContext2D | null {
+  const element = canvas.value
+  if (element === null) return null
+  return element.getContext('2d')
+}
+
+function paint(): void {
+  const element = canvas.value
+  const ctx = context()
+  if (element === null || ctx === null) return
+  const dpr = window.devicePixelRatio || 1
+  const w = element.clientWidth
+  const h = element.clientHeight
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = '#fbfcfd'
+  ctx.fillRect(0, 0, w, h)
+  if (board.value === null) return
+  ctx.save()
+  ctx.translate(view.panX, view.panY)
+  ctx.scale(view.zoom, view.zoom)
+  drawBoard(ctx, board.value, { zoom: view.zoom })
+  ctx.restore()
+}
+
+function fit(): void {
+  const element = canvas.value
+  const data = board.value
+  if (element === null || data === null) return
+  const w = element.clientWidth
+  const h = element.clientHeight
+  if (w === 0 || h === 0) return
+  const bw = Math.max(data.bounds.x2 - data.bounds.x1, 40)
+  const bh = Math.max(data.bounds.y2 - data.bounds.y1, 40)
+  const zoom = Math.min((w - 56) / bw, (h - 56) / bh, 2.2)
+  view.zoom = Math.max(zoom, 0.06)
+  view.panX = (w - bw * view.zoom) / 2 - data.bounds.x1 * view.zoom
+  view.panY = (h - bh * view.zoom) / 2 - data.bounds.y1 * view.zoom
+  paint()
+}
+
+function syncSize(): void {
+  const element = canvas.value
+  if (element === null) return
+  const dpr = window.devicePixelRatio || 1
+  const w = element.clientWidth
+  const h = element.clientHeight
+  if (w === 0 || h === 0) return
+  element.width = Math.round(w * dpr)
+  element.height = Math.round(h * dpr)
+  paint()
+}
+
+/** 用内存里的数据重算一张图（切范围用，不再读盘）。 */
+function rebuild(fitAfter = true): void {
+  if (source === null) {
+    board.value = null
+    paint()
+    return
+  }
+  board.value = buildBoard(source, scope.value)
+  if (fitAfter) fit()
+  else paint()
+}
+
+async function load(): Promise<void> {
+  if (props.harnessId === '') {
+    board.value = null
+    source = null
+    paint()
+    return
+  }
+  loading.value = true
+  try {
+    const [doc, treeDoc, wireDoc] = await Promise.all([
+      loadHarness(props.harnessId),
+      harnessTree(props.harnessId),
+      harnessWires(props.harnessId)
+    ])
+    tree.value = treeDoc
+    pinRows.value = doc.pins
+    source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires }
+    const lost =
+      (kind.value === 'branch' && branchId.value !== '' && !treeDoc.segments.some((s) => s.id === branchId.value)) ||
+      (kind.value === 'feature' && featureValue.value !== '' && !featureOptions.value.includes(featureValue.value))
+    if (lost) {
+      kind.value = 'all'
+      branchId.value = ''
+      featureValue.value = ''
+    }
+    rebuild()
+  } catch (err) {
+    board.value = null
+    source = null
+    toastError(err, '读线束图')
+    paint()
+  } finally {
+    loading.value = false
+  }
+}
+
+function onKind(): void {
+  branchId.value = ''
+  featureValue.value = ''
+  rebuild()
+}
+
+function zoomAt(sx: number, sy: number, factor: number): void {
+  const next = Math.min(Math.max(view.zoom * factor, 0.06), 8)
+  const k = next / view.zoom
+  view.panX = sx - (sx - view.panX) * k
+  view.panY = sy - (sy - view.panY) * k
+  view.zoom = next
+  paint()
+}
+
+function zoomBy(factor: number): void {
+  const element = canvas.value
+  if (element === null) return
+  zoomAt(element.clientWidth / 2, element.clientHeight / 2, factor)
+}
+
+function onWheel(event: WheelEvent): void {
+  const element = canvas.value
+  if (element === null) return
+  const rect = element.getBoundingClientRect()
+  zoomAt(event.clientX - rect.left, event.clientY - rect.top, event.deltaY < 0 ? 1.15 : 1 / 1.15)
+}
+
+/** 出图：按整张图的边界重画一张，不是截当前视口 —— 截屏会带上看缩放的位置。 */
+function exportPng(): void {
+  const data = board.value
+  if (data === null || data.houses.length === 0) return
+  const scale = 2
+  const w = data.bounds.x2 - data.bounds.x1
+  const h = data.bounds.y2 - data.bounds.y1
+  const target = document.createElement('canvas')
+  target.width = Math.max(1, Math.round(w * scale))
+  target.height = Math.max(1, Math.round(h * scale))
+  const ctx = target.getContext('2d')
+  if (ctx === null) return
+  ctx.fillStyle = '#fbfcfd'
+  ctx.fillRect(0, 0, target.width, target.height)
+  ctx.scale(scale, scale)
+  ctx.translate(-data.bounds.x1, -data.bounds.y1)
+  drawBoard(ctx, data, { zoom: scale })
+  const name =
+    kind.value === 'branch' && branchId.value !== ''
+      ? `线束图-分支-${branchId.value}.png`
+      : kind.value === 'feature' && featureValue.value !== ''
+        ? `线束图-功能-${featureValue.value}.png`
+        : '线束图-总图.png'
+  const link = document.createElement('a')
+  link.href = target.toDataURL('image/png')
+  link.download = name
+  link.click()
+}
+
+/** 拖拽 = 平移。这一版没有「拖块」这个手势，块的坐标还不落在任何地方。 */
+let drag: { x: number; y: number } | null = null
+
+function onDown(event: PointerEvent): void {
+  drag = { x: event.clientX, y: event.clientY }
+  const element = canvas.value
+  if (element !== null) element.setPointerCapture(event.pointerId)
+}
+
+function onMove(event: PointerEvent): void {
+  if (drag === null) {
+    // 没在拖时只看悬停：指针形状按「这里有没有一块护套」变
+    const element = canvas.value
+    if (element === null || board.value === null) return
+    const rect = element.getBoundingClientRect()
+    const wx = (event.clientX - rect.left - view.panX) / view.zoom
+    const wy = (event.clientY - rect.top - view.panY) / view.zoom
+    const hit = hitHouse(board.value, wx, wy)
+    hovered.value = hit
+    element.style.cursor = hit === null ? 'grab' : 'pointer'
+    return
+  }
+  view.panX += event.clientX - drag.x
+  view.panY += event.clientY - drag.y
+  drag = { x: event.clientX, y: event.clientY }
+  paint()
+}
+
+function onUp(event: PointerEvent): void {
+  const element = canvas.value
+  if (element !== null && drag !== null) {
+    // 按下没怎么动 = 点选，不是平移
+    const moved = Math.abs(event.clientX - drag.x) > 2 || Math.abs(event.clientY - drag.y) > 2
+    if (!moved && board.value !== null) {
+      const rect = element.getBoundingClientRect()
+      const wx = (event.clientX - rect.left - view.panX) / view.zoom
+      const wy = (event.clientY - rect.top - view.panY) / view.zoom
+      const hit = hitHouse(board.value, wx, wy)
+      if (hit !== null) emit('pick', hit.id)
+    }
+    element.releasePointerCapture(event.pointerId)
+  }
+  drag = null
+}
+
+let observer: ResizeObserver | null = null
+
+onMounted(() => {
+  syncSize()
+  const element = canvas.value
+  if (element !== null) {
+    observer = new ResizeObserver(() => syncSize())
+    observer.observe(element)
+  }
+  void load()
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+})
+
+watch(() => [props.harnessId, props.reloadKey], () => void load())
+</script>
+
+<template>
+  <div class="board" :class="{ full }">
+    <div class="bar">
+      <div class="scope">
+        <select v-model="kind" @change="onKind">
+          <option value="all">总图</option>
+          <option value="branch">分支</option>
+          <option value="feature">功能</option>
+        </select>
+        <select v-if="kind === 'branch'" v-model="branchId" @change="rebuild()">
+          <option value="" disabled>选一段分支</option>
+          <option v-for="item in branchOptions" :key="item.id" :value="item.id">{{ item.label }}</option>
+        </select>
+        <select v-if="kind === 'feature'" v-model="featureValue" @change="rebuild()">
+          <option value="" disabled>选一个功能 / 信号</option>
+          <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
+        </select>
+      </div>
+      <span class="ctx">{{ summary }}</span>
+      <div class="ops">
+        <button type="button" class="btn" title="缩小" @click="zoomBy(1 / 1.2)">−</button>
+        <span class="zval">{{ zoomText }}</span>
+        <button type="button" class="btn" title="放大" @click="zoomBy(1.2)">＋</button>
+        <button type="button" class="btn wide" @click="fit">适应窗口</button>
+        <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
+          导出 PNG
+        </button>
+        <button type="button" class="btn wide" @click="full = !full">{{ full ? '退出全屏' : '全屏' }}</button>
+      </div>
+    </div>
+    <div class="stage">
+      <canvas
+        ref="canvas"
+        @wheel.prevent="onWheel"
+        @pointerdown="onDown"
+        @pointermove="onMove"
+        @pointerup="onUp"
+        @pointercancel="onUp"
+        @dblclick="fit"
+      />
+      <div v-if="loading" class="mask">正在读线束…</div>
+      <div v-else-if="board !== null && board.houses.length === 0" class="mask">
+        {{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '这条线束还没有接插件，先加接插件再来画' }}
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.board {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  background: #fbfcfd;
+}
+
+.board.full {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  height: auto;
+}
+
+.bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  background: var(--panel, #fff);
+}
+
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.scope select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 4px;
+  background: var(--panel, #fff);
+  color: var(--text, #1f2430);
+  font: inherit;
+  font-size: 12px;
+  max-width: 210px;
+}
+
+.ctx {
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+}
+
+.ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 4px;
+  background: var(--panel, #fff);
+  color: var(--text, #1f2430);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: var(--accent, #4a69bd);
+  color: var(--accent, #4a69bd);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  border-color: var(--border, #d9dee5);
+  color: var(--muted, #6b7280);
+}
+
+.btn.wide {
+  padding: 0 10px;
+}
+
+.zval {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted, #6b7280);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #fbfcfd;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted, #6b7280);
+  background: rgba(251, 252, 253, 0.86);
+  pointer-events: none;
+}
+</style>

@@ -80,7 +80,8 @@ const bom = ref<BomRow | null>(null)
  * 接插件被删了，树上会悬空、配对会变成空的。
  */
 const reloadKey = ref(0)
-const tab = ref('pins')
+// 默认进「图纸」：打开一束先看图，数据表往后排（视图顺序见 `tabs`）
+const tab = ref('tree')
 
 /**
  * 导线草稿 + 撤销栈。**只有它持导线**，视图和 `WireTable` 都用这一份
@@ -204,18 +205,21 @@ const tabs = computed(() => {
   const wire = wires.stats.value
   const wireBad = !!wire && wire.dangling + wire.duplicateNo + wire.noWire > 0
   return [
+    {
+      // 图纸排第一：打开一束，先看到这一束长什么样，再往里填数据。
+      // 它和「走向」是同一份数据的两种看法，现在合成一个分区 —— 画板是主体，
+      // 结构编辑收进画板右侧的抽屉里，不再单开一个 tab。
+      id: 'tree',
+      label: '图纸',
+      count: treeSummary.value.nodes,
+      tone: treeSummary.value.problems ? 'warn' : ''
+    },
     { id: 'pins', label: '接插件 / 孔位', count: draft.value?.connectors.length ?? null, tone: '' },
     {
       id: 'wires',
       label: '导线',
       count: wire?.total ?? wires.rows.value.length,
       tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : ''
-    },
-    {
-      id: 'tree',
-      label: '走向',
-      count: treeSummary.value.nodes,
-      tone: treeSummary.value.problems ? 'warn' : ''
     },
     {
       id: 'link',
