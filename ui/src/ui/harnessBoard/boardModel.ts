@@ -31,6 +31,12 @@ const LINE_LEN = 84
 const STUB = 9
 /** 上/下挂的最小垂直距离：护套 + 端子线 + 汇总线，再近就压到主干上。 */
 const MIN_DROP = 260
+/** 二级分支点离母件外缘多远：只是「再分一层」的意思，不必像主干吊线那么远。 */
+const SIDE_GAP = 46
+/** 二级分支上的接插件离子分支点多远（最小）。 */
+const SIDE_DROP = 150
+/** 同一个子分支点下并排的接插件之间留多少。 */
+const SIDE_SPREAD = 132
 /** 1 mm 画多少世界单位。段长是实际长度，图上按这个比例走。 */
 const SCALE = 0.6
 /** 主干所在的那条水平线。 */
@@ -169,6 +175,8 @@ export interface BoardHouse {
   rail: { x1: number; y1: number; x2: number; y2: number }
   /** 汇总线到主干的那一截：只有上/下挂有；`text` 是段长。 */
   drop: { x: number; y1: number; y2: number; text: string } | null
+  /** 这一台挂在哪条基线上（主干 `TRUNK_Y`，二级分支是子分支点的 y）。 */
+  baseY: number
   /** 落到主干的 x。 */
   trunkX: number
 }
@@ -256,6 +264,30 @@ export interface BoardFork {
   segments: string[]
 }
 
+/**
+ * 二级分支点：吊线接插件脚下再分一层。
+ *
+ * 主干只画一条横轴，所以一级吊线是「竖直一排」；再往下一层没有主干可挂，就在母件
+ * 的外缘接一条短线，末端一个环（`A1` / `E1`），下面的接插件并排挂在环上。
+ * 位置全由树现算，和主干同一套坐标系。
+ */
+export interface BoardSideBranch {
+  /** 环的位置。 */
+  x: number
+  y: number
+  /** 母件外缘（连线从这里长出去）。 */
+  fromY: number
+  /** 图上标的字：`A1`。 */
+  label: string
+  /** 这一段的 mm。 */
+  mm: number | null
+  side: 'up' | 'down'
+  /** 母件（接插件 id）。 */
+  parent: string
+  /** 下面那几台接插件的横向偏移：多于一台时环两侧要拉一条横线接过去。 */
+  dxs: number[]
+}
+
 export interface Board {
   houses: BoardHouse[]
   branches: BoardBranch[]
@@ -263,6 +295,8 @@ export interface Board {
   runs: BoardRun[]
   /** 主干分叉里没画进总图的那几支（见 `BoardFork`）。 */
   forks: BoardFork[]
+  /** 二级分支点（吊线接插件脚下那一层）。 */
+  sideBranches: BoardSideBranch[]
   trunk: { x1: number; x2: number; y: number }
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
@@ -355,10 +389,37 @@ function pinsOf(source: BoardSource, connector: ConnectorRow): BoardPin[] {
 interface Placement {
   connector: string
   side: BoardSide
-  /** 落到主干的 x。 */
+  /** 落到哪条基线上：主干是 `TRUNK_Y`，二级分支是它上头那个子分支点的 y。 */
   at: number
   /** 这一段的实际长度（mm）。端点接插件没有。 */
   mm: number | null
+  /** 挂靠的基线（默认主干）；子分支上的接插件从子分支点起算。 */
+  baseY?: number
+  /** 侧向最少要让开多少（默认 `MIN_DROP`）：二级分支不用让那么远。 */
+  minDrop?: number
+}
+
+/**
+ * 二级分支：主干上那个分支点 → 吊线接插件之后，接插件身上还能再分出一条。
+ *
+ * 客车顶棚线束就是这样：主干分到顶灯，顶灯那台接插件再往后顶灯 / 阅读灯分。
+ * 一级吊线只画成一排，**二级及以下以前是静默消失的**（那台完全不出现，图上什么都没有），
+ * 所以这里给它一个环 + 一条短线，告诉人「这台下面还有一层」。
+ */
+interface SideBranch {
+  /** 环的位置。 */
+  x: number
+  y: number
+  /** 母件外缘的 y（连线从这儿长出去）。 */
+  fromY: number
+  /** 母件（接插件）id。 */
+  parent: string
+  /** 这一段的 mm，标在环旁边。 */
+  mm: number | null
+  side: 'up' | 'down'
+  label: string
+  /** 下面那几台接插件的横向位置（相对 `x`）：多于一台时环两侧要拉一条横线。 */
+  dxs: number[]
 }
 
 /** 主干上一个分支点的位置骨架；断面数字由 `readFlow` 事后填。 */
@@ -403,6 +464,8 @@ function readPlacements(source: BoardSource): {
   offBranches: OffBranch[]
   /** 每条分支段在图上占的 x 区间：分支视图靠它知道「从哪儿开始画」。 */
   segX: Map<string, { x1: number; x2: number }>
+  /** 二级分支点（吊线接插件身上再分出来的那一层）。 */
+  sideBranches: SideBranch[]
 } {
   const { tree } = source
   const nodeById = new Map<string, TreeNodeRow>(tree.nodes.map((node) => [node.id, node]))
@@ -425,6 +488,14 @@ function readPlacements(source: BoardSource): {
   const spots: BranchSpot[] = []
   const offBranches: OffBranch[] = []
   const segX = new Map<string, { x1: number; x2: number }>()
+  const sideBranches: SideBranch[] = []
+  const connById = new Map(source.connectors.map((item) => [item.id, item]))
+  /** 竖着摆的护套尺寸：二级分支要贴着母件的边算下一层从哪儿起。 */
+  const boxOf = (connector: ConnectorRow | undefined): { h: number } => {
+    if (connector === undefined) return { h: 86 }
+    const grid = orientGrid(cavityGrid(connector.cavities), true)
+    return { h: HEAD_H + grid.rows * CELL_H + 8 }
+  }
 
   if (root === null) {
     // 无走向：接插件平铺成一条主干，间距固定，至少能看孔位
@@ -433,7 +504,7 @@ function readPlacements(source: BoardSource): {
       placements.push({ connector: connector.id, side: index === 0 ? 'left' : (index % 2 === 1 ? 'up' : 'down'), at: x, mm: null })
       x += 380
     })
-    return { placements, trunkEnd: Math.max(0, x - 380), links, spots, offBranches, segX }
+    return { placements, trunkEnd: Math.max(0, x - 380), links, spots, offBranches, segX, sideBranches }
   }
 
   // 根接插件占主干左端
@@ -508,6 +579,7 @@ function readPlacements(source: BoardSource): {
     const kids = kidsOf.get(item.id) ?? []
     const connSegs = kids.filter((segment) => nodeById.get(segment.to)?.kind === '接插件')
     const atEnd = item.id === lastId && endSide
+    const spotShort = labels.get(item.id) ?? ''
     let first = true
     for (const segment of connSegs) {
       const target = nodeById.get(segment.to)
@@ -518,9 +590,65 @@ function readPlacements(source: BoardSource): {
         links.push({ x: item.x + ((segment.lengthMm ?? 300) * SCALE) / 2, text: String(segment.lengthMm ?? '') })
         segX.set(segment.id, { x1: item.x, x2: at })
       } else {
-        placements.push({ connector: target.connector, side: upTurn ? 'up' : 'down', at: item.x, mm: segment.lengthMm })
+        const side = upTurn ? 'up' : 'down'
+        placements.push({ connector: target.connector, side, at: item.x, mm: segment.lengthMm })
         segX.set(segment.id, { x1: item.x, x2: item.x })
         upTurn = !upTurn
+
+        /*
+         * 二级分支：这台吊线接插件脚下还长着一个分支点，就再画一层。
+         * 以前这一层整棵子树都不出现在图上（静默消失），现在至少给一个环 + 一条短线，
+         * 下面那几台接插件真的有位置可摆。
+         */
+        const kidSpots = (kidsOf.get(target.id) ?? []).filter(
+          (kid) => nodeById.get(kid.to)?.kind === '分支点'
+        )
+        if (kidSpots.length > 0) {
+          const mm = segment.lengthMm ?? 300
+          const away = Math.max(mm * SCALE, MIN_DROP)
+          const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
+          const edgeY =
+            side === 'up'
+              ? railY - LINE_LEN - STUB - boxOf(connById.get(target.connector)).h
+              : railY + LINE_LEN + STUB + boxOf(connById.get(target.connector)).h
+          for (const [index, kid] of kidSpots.entries()) {
+            const subNode = nodeById.get(kid.to)
+            if (subNode === undefined) continue
+            const subY = side === 'up' ? edgeY - SIDE_GAP : edgeY + SIDE_GAP
+            // 一个接插件下面只画一层；多支按 1、2 编号，仍画在这一层上
+            const subKids = (kidsOf.get(subNode.id) ?? []).filter(
+              (sub) => nodeById.get(sub.to)?.kind === '接插件'
+            )
+            const count = subKids.length
+            const dxs: number[] = []
+            sideBranches.push({
+              x: item.x,
+              y: subY,
+              fromY: edgeY,
+              parent: target.connector,
+              mm: kid.lengthMm,
+              side,
+              label: `${spotShort}${index + 1}`,
+              dxs
+            })
+            for (const [k, sub] of subKids.entries()) {
+              const childNode = nodeById.get(sub.to)
+              if (childNode === undefined || childNode.connector === '') continue
+              const dx = count > 1 ? (k - (count - 1) / 2) * SIDE_SPREAD : 0
+              dxs.push(dx)
+              const at = item.x + dx
+              placements.push({
+                connector: childNode.connector,
+                side,
+                at,
+                mm: sub.lengthMm,
+                baseY: subY,
+                minDrop: SIDE_DROP
+              })
+              segX.set(sub.id, { x1: at, x2: at })
+            }
+          }
+        }
       }
       first = false
     }
@@ -528,7 +656,7 @@ function readPlacements(source: BoardSource): {
 
   // 根就是接插件、没有分支点：只画一台
   const trunkEnd = Math.max(x, ...placements.filter((p) => p.side !== 'left').map((p) => p.at), 0)
-  return { placements, trunkEnd, links, spots, offBranches, segX }
+  return { placements, trunkEnd, links, spots, offBranches, segX, sideBranches }
 }
 
 /**
@@ -730,6 +858,9 @@ function buildBranches(
 
 function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPin[]): BoardHouse {
   const vertical = placement.side === 'up' || placement.side === 'down'
+  // 挂在哪条基线上：一级吊线是主干，二级分支是它上头那个子分支点
+  const baseY = placement.baseY ?? TRUNK_Y
+  const minDrop = placement.minDrop ?? MIN_DROP
   const base = cavityGrid(connector.cavities)
   const grid = orientGrid(base, vertical)
   const w = HEAD_PAD * 2 + grid.cols * CELL_W
@@ -763,14 +894,14 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     for (const offset of offsets) dots.push({ x: placement.at + LINE_LEN, y: TRUNK_Y - half + offset })
     rail = { x1: placement.at, y1: dots[0]?.y ?? TRUNK_Y, x2: placement.at, y2: dots[dots.length - 1]?.y ?? TRUNK_Y }
   } else {
-    const away = Math.max((placement.mm ?? MIN_DROP) * SCALE, MIN_DROP)
-    const railY = placement.side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
+    const away = Math.max((placement.mm ?? minDrop) * SCALE, minDrop)
+    const railY = placement.side === 'up' ? baseY - away : baseY + away
     const dotY = placement.side === 'up' ? railY - LINE_LEN : railY + LINE_LEN
     x = placement.at - w / 2
     y = placement.side === 'up' ? dotY - STUB - h : dotY + STUB
     for (const offset of offsets) dots.push({ x: placement.at - half + offset, y: dotY })
     rail = { x1: dots[0]?.x ?? placement.at, y1: railY, x2: dots[dots.length - 1]?.x ?? placement.at, y2: railY }
-    drop = { x: placement.at, y1: railY, y2: TRUNK_Y, text: String(placement.mm ?? '') }
+    drop = { x: placement.at, y1: railY, y2: baseY, text: String(placement.mm ?? '') }
   }
 
   return {
@@ -790,6 +921,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     dots,
     rail,
     drop,
+    baseY,
     trunkX: placement.at
   }
 }
@@ -831,7 +963,7 @@ function forksOf(off: OffBranch[], spots: BranchSpot[], left: number, right: num
 export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all' }): Board {
   const byId = new Map(source.connectors.map((connector) => [connector.id, connector]))
   const flow = readFlow(source)
-  const { placements, trunkEnd, links, spots, offBranches, segX } = readPlacements(source)
+  const { placements, trunkEnd, links, spots, offBranches, segX, sideBranches } = readPlacements(source)
 
   // 分支视图 = 切子树。不是另画一张图：同一棵树、同一套坐标，只是把不在这支里的
   // 接插件和段滤掉，主干从这一段的起点开始画。
@@ -885,6 +1017,9 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   }
 
   const positions = kept.map((item) => item.at)
+  // 二级分支点只画母件还在图上的那几个：分支视图切掉一部分时不能留孤立的环
+  const keptIds = new Set(kept.map((item) => item.connector))
+  const sides = sideBranches.filter((item) => keptIds.has(item.parent))
   const left = trunkX1 ?? Math.min(0, ...positions)
   // 主干只画到最后一个落点：右端那台接插件挂在自己的汇总线上，主干不该穿进它的护套
   const right = Math.max(trunkX1 === null ? trunkEnd : left + 120, ...positions, left + 120)
@@ -894,8 +1029,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   const x1 = Math.min(left, ...xs)
   const x2 = Math.max(right, ...xs)
   const y1 = Math.min(TRUNK_Y, ...ys)
-  const y2 = Math.max(TRUNK_Y, ...ys)
-
+  const y2 = Math.max(TRUNK_Y, ...ys, ...sides.map((item) => item.y))
   // 分支图只标这一截里的段长：上游那些数字留着会散在画外，看着像图上多了东西
   const segs =
     scope.kind === 'branch' ? links.filter((link) => link.x > left && link.x < right) : links
@@ -936,6 +1070,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     branches,
     runs,
     forks,
+    sideBranches: sides,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
     bounds: { x1: x1 - 24, y1: y1 - 24, x2: x2 + 24, y2: y2 + 24 }

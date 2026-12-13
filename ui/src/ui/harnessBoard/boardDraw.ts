@@ -303,6 +303,40 @@ function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView)
   ctx.textBaseline = 'alphabetic'
 }
 
+/**
+ * 二级分支点：母件外缘接一条短线，末端一个空心环（`A1`），下面那排接插件就从它起算。
+ *
+ * 主干只画一条横轴，一层吊线就够了；再往下一层没有横轴可挂，只能在母件脚下再点一个环。
+ * 环画得比主干上的小（它是个「还不够一格」的小分叉），字贴右侧。
+ */
+function drawSideBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+  const px = stroke(view.zoom)
+  for (const item of board.sideBranches) {
+    line(ctx, item.x, item.fromY, item.x, item.y, px(1.5), INK)
+    // 下面并排几台时，环两侧各有一条竖线落在同一个高度：先把它们连起来，再盖一个环
+    if (item.dxs.length > 1) {
+      const lo = item.x + Math.min(...item.dxs)
+      const hi = item.x + Math.max(...item.dxs)
+      line(ctx, lo, item.y, hi, item.y, px(1.4), INK)
+    }
+    ctx.beginPath()
+    ctx.arc(item.x, item.y, 3.4, 0, Math.PI * 2)
+    ctx.fillStyle = SHEET
+    ctx.fill()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = px(1.5)
+    ctx.stroke()
+
+    ctx.font = DIM_FONT
+    ctx.fillStyle = '#3a4150'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(item.mm === null ? item.label : `${item.label} ${item.mm}`, item.x + 6, item.y)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
 
@@ -333,15 +367,20 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     const drop = house.drop
     if (drop === null) continue
     line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), INK)
-    // 落点正好是个分支点：圆头交给 drawBranches 画那个环，别叠成两层
-    const onBranch = board.branches.some((item) => Math.abs(item.x - drop.x) < 1)
+    // 落点正好是个分支点（主干上的、或母件脚下的子分支点），圆头交给那边画的环
+    const onTrunk = Math.abs(house.baseY - TRUNK_Y) < 1
+    const onBranch =
+      (onTrunk && board.branches.some((item) => Math.abs(item.x - drop.x) < 1)) ||
+      board.sideBranches.some(
+        (item) => Math.abs(item.x - drop.x) < 1 && Math.abs(item.y - drop.y2) < 1
+      )
     if (onBranch) continue
     ctx.beginPath()
     // 主干粗了以后，2.2 的小圆头会被埋进束里：半径至少比束的半宽大一截
     ctx.arc(
       drop.x,
-      TRUNK_Y,
-      Math.max(2.2, runWidthAt(board, drop.x) / 2 + 1.2, 1.2 / Math.max(view.zoom, 0.05)),
+      drop.y2,
+      Math.max(2.2, onTrunk ? runWidthAt(board, drop.x) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
       0,
       Math.PI * 2
     )
@@ -373,6 +412,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 
   for (const house of board.houses) drawHouse(ctx, house, view)
   drawBranches(ctx, board, view)
+  drawSideBranches(ctx, board, view)
   // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
   drawForks(ctx, board, view)
   ctx.textAlign = 'left'
