@@ -239,7 +239,9 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
 
 <style scoped>
 td {
-  height: 28px;
+  /* 行高等高：父表按 30px 一行算滚动位置（行窗口化），这里少一像素就会越滚越偏 */
+  box-sizing: border-box;
+  height: 30px;
   padding: 1px 4px;
   border-bottom: 1px solid var(--row-hover);
   vertical-align: middle;

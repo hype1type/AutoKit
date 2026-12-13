@@ -127,6 +127,31 @@ export function flattenOptions(groups: EndpointGroup[]): EndpointOption[] {
   return groups.flatMap((group) => group.options)
 }
 
+/**
+ * 行窗口化：总共有 `total` 行、滚到 `scrollTop`、视口高 `viewHeight`，
+ * 这一帧该画哪一段（`first` 起画 `count` 行，上下各留 `overscan` 行余量）。
+ *
+ * 一屏放不下 195 行，而一行 10 个控件 —— 全画出来就要现挂 2000 个控件，
+ * 进页面卡的那几秒全花在这儿。按滚动位置切片后，渲染量只跟视口高度有关，跟总行数无关。
+ * 纯算术单独拎出来，好在单测里钉住「滚到底能滚到最后一行」这种最容易算错的地方。
+ */
+export function visibleRange(
+  total: number,
+  scrollTop: number,
+  viewHeight: number,
+  rowHeight: number,
+  overscan: number
+): { first: number; count: number } {
+  if (total <= 0) return { first: 0, count: 0 }
+  const row = rowHeight > 0 ? rowHeight : 1
+  const span = Math.ceil(Math.max(0, viewHeight) / row) + overscan * 2 + 2
+  const raw = Math.floor(Math.max(0, scrollTop) / row) - overscan
+  // 夹住上界：滚到底（或滚过头）时，这一段要**填满视口并停在最后一行**，
+  // 不然一帧只画一行，底下就是一大片空白。
+  const first = Math.max(0, Math.min(raw, total - span))
+  return { first, count: Math.max(0, Math.min(total - first, span)) }
+}
+
 /** 端点值的可读文字。找不到（接插件删了 / 孔改了 / 并接点删了）就标出来，不假装没事。 */
 export function endpointLabel(value: string, options: EndpointOption[]): string {
   const text = (value ?? '').trim()
