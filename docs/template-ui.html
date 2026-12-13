@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>数据模板 & 分组树 · UI 优化方案</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --border: #d9dee5;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #4a69bd;
+    --accent-deep: #3b58a5;
+    --accent-soft: #e8edf9;
+    --row-hover: #eef2f8;
+    --row-mark: #93aade;
+    --hint-text: #aab1bd;
+    --sidebar-sep: #e4e9f1;
+    --sidebar-group: #f1f3f7;
+    --sidebar-count: #9aa1ad;
+    --danger: #d93b30;
+    --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    --font-mono: Consolas, "Cascadia Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 22px 26px 40px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: .01em; }
+  h2 { font-size: 14px; margin: 30px 0 10px; padding-left: 9px; border-left: 3px solid var(--accent); line-height: 1.2; }
+  h3 { font-size: 12.5px; margin: 0 0 7px; color: var(--muted); font-weight: 600; }
+  .lede { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); max-width: 1080px; }
+  .lede code, code { font-family: var(--font-mono); font-size: 11.5px; background: #eef1f6; padding: 1px 4px; border-radius: 3px; }
+
+  table.measure { border-collapse: collapse; margin: 12px 0 6px; font-size: 12px; background: var(--panel); }
+  table.measure th, table.measure td { border: 1px solid var(--border); padding: 4px 10px; text-align: left; }
+  table.measure th { background: #f2f5fa; font-weight: 600; color: var(--muted); }
+  table.measure td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .bad { color: var(--danger); }
+  .good { color: #1f7a3d; }
+
+  /* ── 面板通用 ───────────────────────────────────────────── */
+  .pair { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; width: 230px; display: flex; flex-direction: column; }
+  .panel > .cap { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 11.5px; color: var(--muted); background: #f7f9fc; border-bottom: 1px solid var(--border); }
+  .panel > .cap b { color: var(--text); font-size: 11.5px; font-weight: 600; }
+  .panel > .cap .t { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; color: var(--hint-text); }
+  .list { height: 620px; overflow: auto; padding: 2px 0 8px; }
+
+  /* 左栏自己的头（模板 15 / 分组 / 多选）与搜索条 */
+  .side-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .side-head .title { font-size: 12px; font-weight: 600; }
+  .side-head .fill { flex: 1; }
+  .filter { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  .filter .kw { flex: 1; min-width: 0; height: 24px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px 0 22px; font-size: 12px; font-family: var(--font-ui); color: var(--muted); background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'><circle cx='7' cy='7' r='4.2' fill='none' stroke='%23aab1bd' stroke-width='1.5'/><path d='M10.2 10.2L14 14' stroke='%23aab1bd' stroke-width='1.5' stroke-linecap='round'/></svg>") no-repeat 6px center; }
+  .filter .tool { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+
+  /* 按钮（近似 Element Plus 小尺寸） */
+  .btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--text); font-size: 12px; font-family: var(--font-ui); cursor: pointer; white-space: nowrap; }
+  .btn.plain-p { color: var(--accent); border-color: #b9c9ea; background: #f4f7fd; }
+  .btn.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .btn.icon { width: 24px; padding: 0; justify-content: center; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; color: var(--muted); background: #fafbfd; }
+  .tag.warn { color: #b26a00; border-color: #e8cf9a; background: #fffaf0; }
+  .tag.pri { color: var(--accent); border-color: #c3d2ee; background: #f4f7fd; }
+
+  /* ── 现状：照抄 GroupTreeNode / TemplateList 的真 CSS ───────── */
+  .n-group { position: relative; }
+  .n-head { position: relative; display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 6px; min-width: 0; border-top: 1px solid transparent; border-left: 2px solid transparent; font-size: 12px; color: var(--muted); cursor: default; user-select: none; }
+  .n-head.root { margin-top: 2px; border-top-color: var(--border); }
+  .n-head.none { border-top: 1px dashed var(--border); color: var(--hint-text); }
+  .n-head .caret { width: 12px; height: 12px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+  .n-head .caret::before { content: ''; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+  .n-head .caret.open { transform: rotate(90deg); }
+  .n-head .name { flex: 0 1 auto; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text); letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .n-head.root .name { font-weight: 600; }
+  .n-head.none .name { color: var(--hint-text); font-weight: 500; }
+  .n-head .count { flex: none; font-size: 11px; color: var(--hint-text); font-variant-numeric: tabular-nums; }
+  .n-head .count::before { content: '('; }
+  .n-head .count::after { content: ')'; }
+  .n-children { margin-left: 10px; border-left: 1px solid var(--border); }
+  .n-entry { width: 100%; padding: 6px 8px 6px 26px; min-width: 0; border-left: 2px solid transparent; }
+  .n-entry.on { background: color-mix(in srgb, var(--accent) 12%, transparent); border-left-color: var(--accent); }
+  .n-entry .main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .n-entry .text { display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; flex: 1; }
+  .n-entry .nm { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .n-entry .meta { font-size: 11px; color: var(--hint-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── 方案：分组树 + 模板行 ──────────────────────────────── */
+  .x-head { position: relative; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 4px; min-width: 0; border-left: 2px solid transparent; color: var(--muted); cursor: pointer; user-select: none; }
+  .x-head:hover { background: #f4f6fa; }
+  .x-head.root { margin-top: 4px; }
+  .x-head.root:first-child { margin-top: 0; }
+  /* 根组：一条极淡的顶边 + 上间距，把「一个分组块」框出来 */
+  .x-head.root::after { content: ''; position: absolute; left: 4px; right: 4px; top: -2px; height: 1px; background: var(--sidebar-sep); }
+  .x-head.root:first-child::after { display: none; }
+  .x-caret { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: #8b93a1; transition: background-color .12s linear, color .12s linear; }
+  .x-caret svg { display: block; transition: transform .14s ease; }
+  .x-caret.hot { background: #e6ebf5; color: var(--accent); }
+  .x-head:hover .x-caret { color: var(--muted); }
+  .x-head:hover .x-caret.hot { color: var(--accent); }
+  .x-caret.open svg { transform: rotate(90deg); }
+  .x-head .name { flex: 0 1 auto; min-width: 0; font-size: 12.5px; font-weight: 500; color: #3a414e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x-head.root .name { font-weight: 600; color: var(--text); }
+  .x-head.none .name { color: #8b93a1; font-weight: 500; }
+  .x-count { flex: none; min-width: 17px; height: 15px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--sidebar-group); color: #7c8494; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .x-head.none .x-count { background: #f6f7f9; color: var(--hint-text); }
+  .x-children { margin-left: 9px; padding-left: 9px; border-left: 1px solid #dfe4ec; }
+  .x-head.lv2 .name { font-weight: 500; color: #4a5161; }
+  .x-entry { width: 100%; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 26px; min-width: 0; border-left: 2px solid transparent; cursor: default; }
+  .x-entry:hover { background: #f5f7fb; }
+  .x-entry.on { background: #eef2fa; border-left-color: var(--row-mark); }
+  .x-entry .nm { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x-entry.on .nm { font-weight: 500; }
+  .x-entry .meta { flex: none; font-size: 10.5px; color: var(--hint-text); font-variant-numeric: tabular-nums; }
+  .x-entry.broken .nm { color: var(--danger); }
+  .x-empty { padding: 4px 8px 4px 26px; font-size: 11px; color: var(--hint-text); }
+  .spare { margin: 10px 8px 0; padding: 7px 8px; border: 1px dashed #dfe4ec; border-radius: 4px; font-size: 10.5px; color: var(--hint-text); text-align: center; }
+
+  /* ── 展开按钮特写 ────────────────────────────────────────── */
+  .carets { display: flex; gap: 14px; margin: 10px 0 4px; flex-wrap: wrap; }
+  .cardset { width: 242px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px 12px; }
+  .cardset .lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+  .cardset .lbl b { color: var(--text); font-weight: 600; }
+  .zoombox { height: 88px; display: flex; align-items: center; justify-content: center; background: #f7f9fc; border: 1px dashed #dfe4ec; border-radius: 4px; }
+  /* 放大版直接画大尺寸，不用 transform：scale 会溢出卡片、盖住下面的字 */
+  .tri-big { width: 0; height: 0; border-left: 14px solid #6b7280; border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
+  .chev-big { width: 61px; height: 61px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; background: #e6ebf5; color: var(--accent); }
+  .chev-big.solid { width: 68px; height: 68px; background: #eef2f9; color: #4a5161; }
+  .chev-big svg { width: 54px; height: 54px; display: block; }
+  .samples { display: flex; align-items: center; gap: 7px; margin-top: 7px; min-height: 22px; }
+  .samples .dim { font-size: 10.5px; color: var(--hint-text); }
+  .chev-mid { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: #e6ebf5; color: var(--accent); flex: none; }
+  .chev-mid.solid { background: #eef2f9; color: #4a5161; }
+  .chev-mid svg { width: 16px; height: 16px; display: block; }
+  .cardset .note { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.55; }
+  .demo-head { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 4px; border-left: 2px solid transparent; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .demo-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .caret-big { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: #e6ebf5; color: var(--accent); }
+  .caret-big svg { transform: rotate(90deg); }
+  .caret-old { width: 12px; height: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+  .caret-old::before { content: ''; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+  .zoom .z.old { transform: scale(3.4) rotate(0deg); }
+
+  /* ── 右栏：工具栏 / 块表 ─────────────────────────────────── */
+  .wide { width: 100%; max-width: 1000px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+  .tb { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: #fbfcfd; }
+  .tb .strong { font-size: 13px; font-weight: 600; }
+  .tb .sep { width: 1px; height: 16px; background: var(--border); }
+  .tb .fill { flex: 1; }
+  .tb .who { font-size: 12px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb .dot { width: 6px; height: 6px; border-radius: 50%; background: #ef9a00; }
+
+  .bt { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .bt th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; background: #f7f9fc; border-bottom: 1px solid var(--border); padding: 4px 8px; white-space: nowrap; }
+  .bt td { border-bottom: 1px solid #eef1f6; padding: 3px 8px; height: 26px; }
+  .bt tr:hover td { background: #f7f9fc; }
+  .bt .key { color: var(--hint-text); font-family: var(--font-mono); font-size: 10.5px; margin-left: 6px; }
+  .bt .dim { color: var(--hint-text); }
+  .bt .num { font-family: var(--font-mono); font-size: 11px; }
+  .bt .x { color: var(--hint-text); text-align: right; }
+  .step { display: inline-flex; align-items: center; height: 22px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; width: 74px; }
+  .step .v { flex: 1; text-align: center; font-family: var(--font-mono); font-size: 11px; }
+  .step .b { width: 18px; text-align: center; color: var(--muted); font-size: 10px; border-left: 1px solid var(--border); }
+  .type { display: inline-flex; align-items: center; gap: 5px; }
+  .type i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .wbar { display: inline-flex; align-items: center; gap: 6px; }
+  .wbar .txt { width: 22px; font-size: 11px; color: var(--muted); }
+  .wgrid { display: grid; grid-template-columns: repeat(12, 3px); gap: 1px; }
+  .wgrid span { height: 8px; border-radius: 1px; background: #e9edf4; }
+  .wgrid span.on { background: #9db4e2; }
+  .req { color: #b26a00; font-size: 13px; line-height: 1; }
+
+  /* ── 清单 ───────────────────────────────────────────────── */
+  ol.changes { margin: 8px 0 0; padding-left: 20px; font-size: 12.5px; line-height: 1.85; }
+  ol.changes b { font-weight: 600; }
+  ol.changes .why { color: var(--muted); }
+  .ask { background: #fffaf0; border: 1px solid #eeddb4; border-radius: 6px; padding: 10px 12px; margin-top: 14px; font-size: 12.5px; line-height: 1.8; max-width: 1000px; }
+  .ask b { color: #8a5a00; }
+  .foot { margin-top: 20px; font-size: 11.5px; color: var(--hint-text); }
+</style>
+</head>
+<body>
+
+<h1>数据模板 &amp; 分组树：UI 优化方案</h1>
+<p class="lede">
+  下面两块「现在」都是从真组件里量出来的，不是画出来的：把 <code>TemplateView</code> 当前 CSS 原样搬过来，
+  喂进 <code>carre/data/templates/</code> 的 <strong>15 个真模板</strong>和 <code>ui_extra.json</code> 里那份真分组
+  （<code>测试</code>、<code>21312 → 3243 / 324234</code>、9 条未分组），左侧面板宽 230px、可视高 620px，与实机一致。
+</p>
+
+<table class="measure">
+  <tr><th>量到的东西</th><th>现在</th><th>方案</th></tr>
+  <tr><td>展开三角的可点区域</td><td class="num bad">12 × 12 px，图形本体只有 4 × 7 px</td><td class="num good">18 × 18 px，chevron 线宽 1.6</td></tr>
+  <tr><td>组头能不能点（除三角外）</td><td class="bad">不能，<code>cursor: default</code>，只有三角响应</td><td class="good">整行可点，<code>cursor: pointer</code></td></tr>
+  <tr><td>组头高度 / 条目行高度</td><td class="num">29 px / <span class="bad">48 px</span></td><td class="num">30 px / 32 px</td></tr>
+  <tr><td>15 条模板 + 5 个组头的内容总高</td><td class="num" id="t-now-h">—</td><td class="num" id="h-sum">—</td></tr>
+  <tr><td>一屏（620px）能看几条模板</td><td class="num bad" id="t-now-n">—</td><td class="num good" id="n-sum">—</td></tr>
+  <tr><td>分组层级怎么看出来</td><td class="bad">10px 缩进 + 1px <code>#d9dee5</code> 竖线（在 230px 里几乎看不见）</td><td class="good">9px 缩进 + 1px 冷灰竖线 + 子组名降一档字重</td></tr>
+  <tr><td>9 条「未分组」占的地方</td><td class="bad">432 px，占可视区 70%，把有分组的部分挤到上面</td><td class="good">默认折叠，只留 1 行组头</td></tr>
+  <tr><td>右栏工具栏控件数</td><td class="bad">8 个可见（编辑 / 另存副本 / 用它建一页 / 删除 / 排版预览 / 标签…）</td><td class="good">3 个 + 一个「更多」</td></tr>
+</table>
+
+<h2>1 · 左栏：模板清单与分组树</h2>
+<p class="lede">
+  两个面板同一份数据、同一个宽度，都能点：<strong>点组头任意位置</strong>都能折叠（方案板）。左边那版的三角只有 12px，得瞄准点。
+</p>
+
+<div class="pair" style="margin-top:10px">
+  <div class="panel">
+    <div class="cap"><b>现在</b><span class="t" id="now-cap">—</span></div>
+    <div class="side-head">
+      <span class="title">模板 15</span>
+      <span class="fill"></span>
+      <button class="btn plain-p">分组</button>
+      <button class="btn">多选</button>
+    </div>
+    <div class="filter"><span class="kw">搜索模板</span><button class="tool">⤢</button><button class="tool">⤡</button></div>
+    <div class="list" id="now-list"></div>
+  </div>
+
+  <div class="panel">
+    <div class="cap"><b>方案</b><span class="t" id="next-cap">—</span></div>
+    <div class="side-head">
+      <span class="title">模板 15</span>
+      <span class="fill"></span>
+      <button class="btn plain-p">分组</button>
+      <button class="btn">多选</button>
+    </div>
+    <div class="filter"><span class="kw">搜索模板</span><button class="tool">⤢</button><button class="tool">⤡</button></div>
+    <div class="list" id="next-list"></div>
+  </div>
+
+  <div style="flex:1;min-width:320px;max-width:520px">
+    <h3>这六条是重点</h3>
+    <ol class="changes">
+      <li><b>把三角换成 18px 的 chevron 方块</b>，组头整行可点。<span class="why">现在那个 4×7 的实心三角是这棵树唯一的层级开关，却是整栏里最小的可点物；点组名没反应这件事，每次都要多试一下。</span></li>
+      <li><b>组头 30px、悬停有底色</b>，展开的那一行三角带浅蓝底。当前没有任何「这行可点」的视觉暗示。</li>
+      <li><b>分组框起来</b>：根组上下留 4px，组内条目不再和组头同色同重。<span class="why">现在组头（12px/600）和条目名（12px/400）只差一笔，扫一眼分不出是「组」还是「一条模板」。</span></li>
+      <li><b>计数改 pill</b>：<code>(4)</code> → <code>4</code> 浅灰小胶囊。<span class="why">括号在 230px 宽里太轻，而它恰恰是判断「这组值不值得点开」的唯一信息。</span></li>
+      <li><b>模板行 48px → 32px</b>，把「3 块 · 带表」挪到名字右边同一行。<span class="why">名字下面那行只有 4 个字，却占掉整整 16px 行高；15 条模板因此要滚 1.4 屏。</span></li>
+      <li><b>「未分组」默认折叠</b>，组头写「9 条 · 点开看」。<span class="why">它是收容所不是重点，却占了列表 70%。</span></li>
+    </ol>
+  </div>
+</div>
+
+<h2>2 · 那个「点开」的按钮</h2>
+<p class="lede">三个都是 3.4 倍放大后的实样。第一档是现在；第二档是我推荐的；第三档更「按钮化」，但会跟右侧的悬停操作按钮抢注意力。</p>
+
+<div class="carets">
+  <div class="cardset">
+    <div class="lbl"><b>现在</b> · 定位框 12×12，图形 4×7</div>
+    <div class="zoombox"><span class="tri-big"></span></div>
+    <div class="samples"><span class="caret-old"></span><span class="dim">1:1 实样，就这么大</span></div>
+    <div class="note">纯 CSS 三角，颜色 <code>--muted</code>。点击区就是这 12px，没有悬停反馈；展开时 <code>rotate(90deg)</code> 转 90°。</div>
+  </div>
+
+  <div class="cardset">
+    <div class="lbl"><b>推荐</b> · 18px chevron + 悬停底（折叠态）</div>
+    <div class="zoombox"><span class="chev-big"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+    <div class="samples"><span class="chev-mid"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dim">1:1 实样（未展开）</span></div>
+    <div class="note">线形 chevron 比实心三角更像「控件」；18px 是侧栏里鼠标能稳稳命中的最小尺寸。展开时 90° 旋转，<code>0.14s</code> 过渡。</div>
+  </div>
+
+  <div class="cardset">
+    <div class="lbl"><b>更按钮化</b> · 20px 方块 + 常驻浅底</div>
+    <div class="zoombox"><span class="chev-big solid"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+    <div class="samples"><span class="chev-mid solid"><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dim">1:1 实样</span></div>
+    <div class="note">最显眼，但 9 个组头会多出 9 个灰方块，和「＋ 改名 删除」那组悬停按钮撞在一起。只在「树很深、天天折叠」时才值。</div>
+  </div>
+</div>
+
+<div class="panel" style="width:260px;margin-top:14px">
+  <div class="cap"><b>实际大小</b><span class="t">1:1，未放大</span></div>
+  <div style="padding:6px 0">
+    <div class="demo-head"><span class="caret-old"></span><span class="name">现在 · 测试</span><span class="x-count" style="background:transparent;color:var(--hint-text)">(4)</span></div>
+    <div class="demo-head"><span class="caret-big"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="name">方案 · 测试</span><span class="x-count">4</span></div>
+    <div class="demo-head" style="cursor:pointer"><span class="caret-big"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="name">方案 · 21312</span><span class="x-count">2</span></div>
+    <div style="padding:0 0 0 31px"><div class="demo-head" style="height:26px;font-size:12px;font-weight:500;color:#4a5161"><span class="x-caret"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="name">3243</span><span class="x-count">1</span></div></div>
+  </div>
+</div>
+
+<h2>3 · 右栏：工具栏与块表</h2>
+<p class="lede">
+  工具栏现在一行 8 个控件，「删除」和「编辑」同等重量、紧挨着；块表里「分组」列一整列都是 <code>—</code>、「排版」列整列都是「左 · 正常」。下面是同一份模板（<code>2D技术说明</code>，5 块 + 1 张表）的两种排法。
+</p>
+
+<h3 style="margin-top:14px">工具栏</h3>
+<div class="wide" style="margin-bottom:10px">
+  <div class="tb">
+    <strong class="strong">数据模板</strong>
+    <span class="sep"></span>
+    <button class="btn">↻ 重读</button>
+    <button class="btn primary">＋ 新建</button>
+    <span class="sep"></span>
+    <button class="btn">编辑</button>
+    <button class="btn">另存为副本</button>
+    <button class="btn">用它建一页</button>
+    <button class="btn">删除</button>
+    <span class="fill"></span>
+    <button class="btn">排版预览</button>
+    <span class="tag pri">只读 · 点「编辑」才能改</span>
+  </div>
+  <div style="padding:6px 10px 8px;font-size:11.5px;color:var(--muted)">现在：8 个按钮平铺，删除和编辑相邻（误点一次就进确认框）；状态标签在最右，和「排版预览」挤在一起。</div>
+</div>
+
+<div class="wide">
+  <div class="tb">
+    <strong class="strong">数据模板</strong>
+    <span class="who">2D技术说明</span>
+    <span class="dot" title="有改动没保存"></span>
+    <span class="tag">只读</span>
+    <span class="fill"></span>
+    <button class="btn">排版预览</button>
+    <button class="btn primary">编辑</button>
+    <button class="btn">更多 ▾</button>
+  </div>
+  <div style="padding:6px 10px 8px;font-size:11.5px;color:var(--muted)">方案：主操作只有一个「编辑」；「另存为副本 / 用它建一页 / 重读 / 删除」收进「更多」，删除在菜单末尾并标红。当前模板名和「有改动」圆点放在标题旁，状态标签缩成一个词。</div>
+</div>
+
+<h3 style="margin-top:18px">块表（5 块，真实数据）</h3>
+<div class="wide" style="margin-bottom:10px">
+  <table class="bt">
+    <tr><th style="width:26px"></th><th>显示名</th><th style="width:118px">类型</th><th style="width:90px">分组</th><th style="width:132px">排版</th><th style="width:96px">占宽</th><th style="width:56px">必填</th><th style="width:34px"></th></tr>
+    <tr><td class="dim">⠿</td><td>标题<span class="key">标题</span></td><td>文字</td><td class="dim">—</td><td>左 · 正常</td><td><span class="step"><span class="v">6</span><span class="b">⌃</span><span class="b">⌄</span></span></td><td>是</td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">—<span class="key">示意图</span></td><td>图片</td><td class="dim">—</td><td>中 · 正常</td><td><span class="step"><span class="v">6</span><span class="b">⌃</span><span class="b">⌄</span></span></td><td class="dim">—</td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">—<span class="key">正文</span></td><td>长文本</td><td class="dim">—</td><td>右 · 正常</td><td><span class="step"><span class="v">6</span><span class="b">⌃</span><span class="b">⌄</span></span></td><td class="dim">—</td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">—<span class="key">新块</span></td><td>文字</td><td class="dim">—</td><td>左 · 正常</td><td><span class="step"><span class="v">6</span><span class="b">⌃</span><span class="b">⌄</span></span></td><td class="dim">—</td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">—<span class="key">新块2</span></td><td>文字</td><td class="dim">—</td><td>左 · 正常</td><td><span class="step"><span class="v">6</span><span class="b">⌃</span><span class="b">⌄</span></span></td><td class="dim">—</td><td class="x">×</td></tr>
+  </table>
+  <div style="padding:6px 10px 8px;font-size:11.5px;color:var(--muted)">现在：「分组」整列 <code>—</code>、「排版」整列「左 · 正常」，两列 222px 装的全是「没有」。占宽是数字步进器，看不出「6」是半栏还是别的。</div>
+</div>
+
+<div class="wide">
+  <table class="bt">
+    <tr><th style="width:26px"></th><th>块</th><th style="width:126px">类型</th><th>属性</th><th style="width:104px">占宽</th><th style="width:34px">必填</th><th style="width:30px"></th></tr>
+    <tr><td class="dim">⠿</td><td>标题</td><td><span class="type"><i style="background:#4a69bd"></i>文字</span></td><td class="dim">不分组 · 居左</td><td><span class="wbar"><span class="txt">半</span><span class="wgrid"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span></span></span></td><td><span class="req">●</span></td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">示意图</td><td><span class="type"><i style="background:#6a1b9a"></i>图片</span></td><td class="dim">不分组 · 居中</td><td><span class="wbar"><span class="txt">半</span><span class="wgrid"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span></span></span></td><td class="dim"></td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">正文</td><td><span class="type"><i style="background:#00796b"></i>长文本</span></td><td class="dim">不分组 · 居右</td><td><span class="wbar"><span class="txt">半</span><span class="wgrid"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span></span></span></td><td class="dim"></td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">新块</td><td><span class="type"><i style="background:#4a69bd"></i>文字</span></td><td class="dim">不分组 · 居左</td><td><span class="wbar"><span class="txt">半</span><span class="wgrid"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span></span></span></td><td class="dim"></td><td class="x">×</td></tr>
+    <tr><td class="dim">⠿</td><td class="dim">新块2</td><td><span class="type"><i style="background:#4a69bd"></i>文字</span></td><td class="dim">不分组 · 居左</td><td><span class="wbar"><span class="txt">半</span><span class="wgrid"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span><span></span><span></span></span></span></td><td class="dim"></td><td class="x">×</td></tr>
+  </table>
+  <div style="padding:6px 10px 8px;font-size:11.5px;color:var(--muted)">方案：「分组 + 排版」合成一列「属性」，没有就写「不分组 · 居左」（一行读完，不再两列各一个占位符）；占宽用 12 格条 + 一个「半」字，一眼看出 6/12；必填只给一个有值的点，不再整列「是 / —」交替；<strong>显示名为空的块直接显示键（灰字）</strong>，不再加一个破折号。</div>
+</div>
+
+<h3 style="margin-top:18px">另外两处不出图的小改</h3>
+<ol class="changes" style="max-width:1000px">
+  <li><b>「校验」从页底提到工具栏</b>：现在它永远在最下面，有错误也得先滚到底才知道；改成工具栏一个「✓ 没问题 / ✕ 1」的小徽标，点开才展开明细。<span class="why">保存时会先校验并拒绝写盘，但错误提示在滚动区外，等于没有。</span></li>
+  <li><b>「表」区字段对齐</b>：表名 / 行键列 / 统一列宽 / 行高 / 内容对齐 五个字段宽度不一，换行后对不齐；统一成 120 / 140 / 96 / 96 / 120，标签与输入框同宽网格。</li>
+</ol>
+
+<div class="ask">
+  <b>需要你拍两个点：</b><br>
+  1. <b>「未分组」默认折叠</b>要不要？现在是全展开的 9 条（占 70% 高度）。折叠后第一次进来会觉得「我的模板呢」，所以组头要写「9 条 · 点开看」。<br>
+  2. <b>块表第一列「块」</b>：显示名为空时现在是 <code>— 示意图</code>（一个破折号打头，像坏数据）。我改成直接显示键、灰色，不加破折号。这个改动会同时影响录入页的表单标签 —— 要不要一起改。
+</div>
+
+<p class="foot" id="foot">—</p>
+
+<script>
+// ── 真数据：15 个模板 + ui_extra.json 里那份真分组 ────────────────────
+const TEMPLATES = [{"name":"11 副本 副本","blocks":3,"table":true,"locked":false},{"name":"11 副本","blocks":5,"table":false,"locked":false},{"name":"123123","blocks":3,"table":false,"locked":false},{"name":"2D技术说明","blocks":5,"table":true,"locked":false},{"name":"测试复制块","blocks":2,"table":false,"locked":false},{"name":"测试宏","blocks":2,"table":false,"locked":false},{"name":"测试脚本","blocks":4,"table":false,"locked":false},{"name":"空模板","blocks":2,"table":false,"locked":false},{"name":"空模板2","blocks":5,"table":true,"locked":false},{"name":"空模板3","blocks":0,"table":false,"locked":false},{"name":"空模板3323","blocks":2,"table":false,"locked":false},{"name":"空模板4","blocks":2,"table":false,"locked":false},{"name":"空模板5","blocks":0,"table":false,"locked":false},{"name":"空模板6","blocks":3,"table":false,"locked":false},{"name":"空模板7","blocks":5,"table":false,"locked":false}]
+
+const GROUPS = [
+  { id: 'g1', name: '测试', parent: null },
+  { id: 'g2', name: '21312', parent: null },
+  { id: 'g3', name: '3243', parent: 'g2' },
+  { id: 'g4', name: '324234', parent: 'g2' }
+]
+
+const ASSIGN = {
+  '11 副本 副本': 'g1', '2D技术说明': 'g1', '测试宏': 'g1', '测试复制块': 'g1',
+  '11 副本': 'g4', '测试脚本': 'g3'
+}
+
+const byName = (a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')
+const known = new Set(GROUPS.map((g) => g.id))
+const entriesOf = (gid) =>
+  TEMPLATES.filter((t) => (ASSIGN[t.name] || '') === gid).sort(byName)
+
+function build(gid, depth) {
+  const kids = GROUPS.filter((g) => (g.parent || '') === gid)
+  const items = entriesOf(gid)
+  const children = kids.map((g) => build(g.id, depth + 1))
+  return {
+    id: gid,
+    name: gid === '' ? '未分组' : (GROUPS.find((g) => g.id === gid) || {}).name,
+    depth,
+    items,
+    children,
+    total: items.length + children.reduce((s, c) => s + c.total, 0)
+  }
+}
+
+const ROOTS = GROUPS.filter((g) => !g.parent).map((g) => build(g.id, 1))
+// 未分配 + 指向已不存在组的，都归到「未分组」
+const loose = TEMPLATES.filter((t) => !known.has(ASSIGN[t.name] || '')).sort(byName)
+ROOTS.push({ id: '', name: '未分组', depth: 1, items: loose, children: [], total: loose.length })
+
+// ── 折叠状态：两板各一份。方案板里「未分组」默认收起 ──────────────────
+const state = { now: new Set(), next: new Set(['']) }
+
+function metaText(t) {
+  const bits = [t.blocks + ' 块']
+  if (t.table) bits.push('带表')
+  if (t.locked) bits.push('随页锁定')
+  return bits.join(' · ')
+}
+
+const CHEV = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+function render(board, node, activeName) {
+  const old = board === 'now'
+  const folded = state[board].has(node.id)
+  const out = []
+
+  out.push(`<div class="${old ? 'n-group' : 'x-group'}">`)
+  const cls = old
+    ? `n-head${node.id ? (node.depth === 1 ? ' root' : '') : ' none'}`
+    : `x-head${node.id ? (node.depth === 1 ? ' root' : ' lv2') : ' none'}`
+  out.push(`<div class="${cls}" data-g="${node.id}" data-b="${board}">`)
+
+  if (old) {
+    out.push(`<span class="caret${folded ? '' : ' open'}"></span>`)
+    out.push(`<span class="name" title="${node.name}（${node.total} 条）">${node.name}</span>`)
+    out.push(`<span class="count">${node.total}</span>`)
+  } else {
+    out.push(`<span class="x-caret${folded ? '' : ' open'}${folded ? '' : ' hot'}">${CHEV}</span>`)
+    out.push(`<span class="name" title="${node.name}（${node.total} 条）">${node.name}</span>`)
+    out.push(`<span class="x-count">${node.total}</span>`)
+    if (!node.id) out.push(`<span style="flex:1"></span><span style="font-size:10.5px;color:var(--hint-text);flex:none">点开看</span>`)
+  }
+  out.push('</div>')
+
+  if (!folded) {
+    for (const t of node.items) {
+      if (old) {
+        out.push(`<div class="n-entry${t.name === activeName ? ' on' : ''}"><div class="main"><span class="text"><span class="nm">${t.name}</span><span class="meta">${metaText(t)}</span></span></div></div>`)
+      } else {
+        out.push(`<div class="x-entry${t.name === activeName ? ' on' : ''}${t.broken ? ' broken' : ''}" data-name="${t.name}"><span class="nm">${t.name}</span><span class="meta">${metaText(t)}</span></div>`)
+      }
+    }
+    if (node.children.length) {
+      out.push(`<div class="${old ? 'n-children' : 'x-children'}">`)
+      for (const child of node.children) out.push(render(board, child, activeName))
+      out.push('</div>')
+    }
+  }
+
+  out.push('</div>')
+  return out.join('')
+}
+
+/** 方案板内容装不满一屏时，把「空着多少」直接标出来。 */
+function markSpare(box) {
+  const used = contentHeight(box)
+  const rest = Math.round(box.clientHeight - used)
+  if (rest < 40) return
+  box.insertAdjacentHTML(
+    'beforeend',
+    '<div class="spare">以下 ' + rest + 'px 空着 · 一屏装完，不用滚</div>'
+  )
+}
+
+function paint(board) {
+  const box = document.getElementById(board === 'now' ? 'now-list' : 'next-list')
+  const active = '11 副本 副本'
+  box.innerHTML = ROOTS.map((n) => render(board, n, active)).join('')
+
+  // 点组头折叠（方案板里首行那个「测试」也是默认展开，方便对照）
+  if (board === 'next') markSpare(box)
+
+  box.querySelectorAll('[data-g]').forEach((head) => {
+    head.addEventListener('click', (ev) => {
+      if (ev.target.closest('.entry, .x-entry')) return
+      const gid = head.dataset.g
+      const set = state[board]
+      if (set.has(gid)) set.delete(gid)
+      else set.add(gid)
+      paint(board)
+    })
+  })
+}
+
+// ── 量一下：内容高、一屏几条 ─────────────────────────────────────
+function contentHeight(box) {
+  // 排除底部那条「以下空着」提示本身，否则它会把自己也算成内容
+  const kids = [...box.children].filter((el) => !el.classList.contains('spare'))
+  if (!kids.length) return 0
+  const top = box.getBoundingClientRect().top
+  return Math.round(kids[kids.length - 1].getBoundingClientRect().bottom - top + 8)
+}
+
+function measure() {
+  const now = document.getElementById('now-list')
+  const next = document.getElementById('next-list')
+  const nowH = contentHeight(now)
+  const nextH = contentHeight(next)
+  const view = now.clientHeight
+
+  const countVisible = (box, sel) => {
+    const top = box.getBoundingClientRect().top
+    const limit = top + box.clientHeight
+    let n = 0
+    box.querySelectorAll(sel).forEach((el) => {
+      const b = el.getBoundingClientRect()
+      if (b.top >= top && b.bottom <= limit) n++
+    })
+    return n
+  }
+  const nowN = countVisible(now, '.n-entry')
+  const nextN = countVisible(next, '.x-entry')
+
+  document.getElementById('now-cap').textContent = '内容 ' + nowH + 'px · 要滚'
+  document.getElementById('next-cap').textContent = '内容 ' + nextH + 'px · 一屏够'
+  document.getElementById('t-now-h').textContent = nowH + ' px，要滚 ' + (nowH / view).toFixed(2) + ' 屏'
+  document.getElementById('h-sum').innerHTML = nextH + ' px，一屏还剩 ' + (view - nextH) + 'px'
+  document.getElementById('t-now-n').textContent = nowN + ' 条 / 共 15 条（另 ' + (15 - nowN) + ' 条在滚区外）'
+  document.getElementById('n-sum').textContent = nextN + ' 条全见（9 条未分组折在 1 行里）'
+  document.getElementById('foot').textContent =
+    '两板都是 230 × ' + view + ' px；数据与分组全部来自本机 carre/data（15 个模板，4 个组，9 条未分组）。'
+}
+
+paint('now')
+paint('next')
+requestAnimationFrame(measure)
+</script>
+</body>
+</html>
