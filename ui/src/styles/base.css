@@ -21,6 +21,8 @@
   --toolbar-bg: #fafbfc;
   --sheet-bg: #fbfcfd;
   --row-hover: #eef2f8;
+  /* 浮层（分支点面板、卡片）的投影：浅色纸上用近墨的淡影，深色纸上用纯黑 */
+  --shadow: rgba(31, 36, 48, 0.12);
   /* 列表选中行的左竖条：与侧栏选中同一档淡蓝，主色直接当竖条太抢 */
   --row-mark: #93aade;
   /* 电器库类别章：四类各自一色，扫一眼能分出护套 / 端子 / 防水栓 / 盲堵 */
@@ -106,6 +108,7 @@
   --toolbar-bg: #24282f;
   --sheet-bg: #1a1d22;
   --row-hover: #2a2e36;
+  --shadow: rgba(0, 0, 0, 0.55);
   --row-mark: #7f9be0;
   /* 深色下类别章不用浅底：底要暗一档，字要提亮，否则浅底会照成一片白块 */
   --kind-shield-fg: #a8bfe8;

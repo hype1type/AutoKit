@@ -24,7 +24,7 @@ import {
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
-import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice } from '../../ui/harnessBoard/boardDraw'
+import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -56,6 +56,13 @@ const spliceFocus = ref('')
 const listOpen = ref(false)
 /** 鼠标停在哪个分支点上：它的名称写在环上方（图上的 `A` 只是位置记号）。 */
 const hoverBranch = ref('')
+/**
+ * 当前是不是暗色主题。
+ *
+ * 图纸有自己的两套纸（见 `boardDraw` 的 `paletteFor`）：浅色纸是给人打印的，暗色纸是给夜里看屏幕的。
+ * 这里只负责问「现在是哪套」，不在组件里再定义一套颜色 —— 同一个色值写两处，早晚会不一致。
+ */
+const dark = ref(false)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
@@ -188,13 +195,13 @@ function paint(): void {
   const h = element.clientHeight
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, w, h)
-  ctx.fillStyle = '#fbfcfd'
+  ctx.fillStyle = paletteFor(dark.value).sheet
   ctx.fillRect(0, 0, w, h)
   if (board.value === null) return
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value })
   ctx.restore()
 }
 
@@ -453,7 +460,11 @@ async function exportPng(): Promise<void> {
   target.height = Math.max(1, Math.round(h * scale))
   const ctx = target.getContext('2d')
   if (ctx === null) return
-  ctx.fillStyle = '#fbfcfd'
+  /*
+   * 导出永远是**浅色纸**：这张 PNG 是要贴进工艺文件、拿去打印的。
+   * 屏幕上是深色纸只因为夜里看着不刺眼，那份文件不该跟着变。
+   */
+  ctx.fillStyle = paletteFor(false).sheet
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
@@ -620,6 +631,16 @@ function onUp(event: PointerEvent): void {
 }
 
 let observer: ResizeObserver | null = null
+/** 盯着 `document.documentElement` 的 `data-theme`：主题切了，图要重画。 */
+let themeObserver: MutationObserver | null = null
+
+/** 主题变了就同步一次（属性没变不动，免得每次观察回调都重画一遍）。 */
+function syncTheme(): void {
+  const next = document.documentElement.dataset.theme === 'dark'
+  if (next === dark.value) return
+  dark.value = next
+  paint()
+}
 
 /**
  * 在主干上插入分支点：双击，或者右键（右键更稳 —— 双击在缩到 18% 时手一晃就变成
@@ -669,18 +690,25 @@ function onContext(event: MouseEvent): void {
 }
 
 onMounted(() => {
+  syncTheme()
   syncSize()
   const element = canvas.value
   if (element !== null) {
     observer = new ResizeObserver(() => syncSize())
     observer.observe(element)
   }
+  // 主题是 `document.documentElement` 上的一个属性（见 `stores/app.ts` 的 applyTheme）：
+  // 它变了就得重画，canvas 里的像素不会自己跟着 CSS 变量走。
+  themeObserver = new MutationObserver(() => syncTheme())
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   void load()
 })
 
 onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
+  themeObserver?.disconnect()
+  themeObserver = null
 })
 
 watch(() => [props.harnessId, props.reloadKey], () => void load())
@@ -894,7 +922,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   display: flex;
   flex-direction: column;
   flex: 1;
-  background: #fbfcfd;
+  background: var(--sheet-bg, #fbfcfd);
 }
 
 .board.full {
@@ -982,7 +1010,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 .btn.on {
   border-color: var(--accent, #4a69bd);
   color: var(--accent, #4a69bd);
-  background: #eef2fb;
+  background: var(--accent-soft, #eef2fb);
 }
 
 /*
@@ -1000,8 +1028,8 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   flex-direction: column;
   border: 1px solid var(--border, #d9dee5);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.97);
-  box-shadow: 0 6px 20px rgba(31, 36, 48, 0.12);
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
   font-size: 11.5px;
   overflow: hidden;
 }
@@ -1062,16 +1090,16 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 }
 
 .branch-panel li:hover {
-  background: #f3f6fb;
+  background: var(--row-hover, #f3f6fb);
 }
 
 .branch-panel li.on {
-  background: #eef2fb;
+  background: var(--accent-soft, #eef2fb);
   box-shadow: inset 2px 0 0 var(--accent, #4a69bd);
 }
 
 .branch-panel li.warn {
-  color: #d93b30;
+  color: var(--danger, #d93b30);
 }
 
 /* 校验清单是「一句话一条」，不是四列表：单列 + 省略号，长标题不换行 */
@@ -1087,12 +1115,12 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 }
 
 .branch-panel li.bad {
-  color: #d93b30;
+  color: var(--danger, #d93b30);
 }
 
 .btn.bad {
-  border-color: #d93b30;
-  color: #d93b30;
+  border-color: var(--danger, #d93b30);
+  color: var(--danger, #d93b30);
 }
 
 .bp-name {
@@ -1121,7 +1149,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   position: relative;
   flex: 1;
   min-height: 0;
-  background: #fbfcfd;
+  background: var(--sheet-bg, #fbfcfd);
 }
 
 canvas {
@@ -1152,8 +1180,8 @@ canvas {
   padding: 10px 12px;
   border: 1px solid var(--border, #d9dee5);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.97);
-  box-shadow: 0 6px 18px rgba(31, 36, 48, 0.1);
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 18px var(--shadow, rgba(31, 36, 48, 0.1));
   font-size: 12px;
   color: var(--text, #1f2430);
 }
@@ -1227,12 +1255,38 @@ dl dd {
 .spot-note {
   margin: 8px 0 0;
   font-size: 11.5px;
-  color: #c62828;
+  color: var(--danger, #c62828);
 }
 
 .spot-foot {
   margin-top: 8px;
   display: flex;
   justify-content: flex-end;
+}
+
+/*
+ * 暗色主题里还剩下的几处「浅底」：芯片底、遮罩、面板阴影。
+ * 别的都走 `--panel/--sheet-bg/--row-hover/--accent-soft/--danger` 这些变量了，
+ * 只有这几块是**语义色**（好/提醒/出错），浅色纸上是淡底 + 深字，深色纸上必须反过来 ——
+ * 淡底 #fdecea 放在 #1a1d22 上会亮得刺眼，而且和旁边的图不是一套。
+ */
+:root[data-theme='dark'] .chip {
+  background: #2b3038;
+  color: #c8d0dc;
+}
+
+:root[data-theme='dark'] .chip.warn {
+  background: #3b2224;
+  color: #ff9c98;
+}
+
+:root[data-theme='dark'] .chip.info {
+  background: #3a2c1b;
+  color: #ffbe7a;
+}
+
+:root[data-theme='dark'] .mask {
+  background: rgba(22, 25, 30, 0.86);
+  color: var(--muted, #9aa3b2);
 }
 </style>

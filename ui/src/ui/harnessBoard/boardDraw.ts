@@ -13,28 +13,112 @@ import type { Board, BoardBranch, BoardFork, BoardHouse } from './boardModel'
 import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
 import { cavityCell } from './housingTemplate'
 
-const INK = '#1f2430'
-const SHEET = '#fbfcfd'
-const BORDER = '#d9dee5'
-const MUTED = '#6b7280'
-/** 正在看的那一处（分支点、二级环）：强调色，和主干分支点的绿/红区分开。 */
-const ACCENT = '#3b58a5'
-/** 并接点：紫色实心点。和分支点的墨色空心环、断口的橙色虚线都不一样。 */
-const SPLICE_INK = '#6a4bb0'
-/** 导线颜色：数据里存的是中文色名，这里只管怎么画。白色偏浅，描一圈灰边才看得见。 */
-const WIRE_COLORS: Record<string, string> = {
-  红: '#d93b30',
-  黑: '#1f2430',
-  白: '#ffffff',
-  蓝: '#1976d2',
-  绿: '#2e7d32',
-  黄: '#e6a400',
-  棕: '#8d6e63',
-  灰: '#9aa1ad',
-  橙: '#ef6c00',
-  紫: '#6a1b9a'
+/*
+ * 颜色分两套：浅色纸（打印/白天用）和深色纸（暗色主题）。
+ *
+ * 为什么要两套、以及**不能只换一个底色**：图纸上的颜色是有含义的（`1-0.75 红` 就是红那根线），
+ * 深色底上把「红」直接搬过去会暗到看不出颜色，而把「黑」画成黑就是画在纸上没画。所以深色纸是
+ * 一整套**同色相、提亮度**的映射，只有和底色几乎同色的那根（深色纸上是「黑」）额外描一圈反差边
+ * —— 和浅色纸上「白线描灰边」是同一条规矩：颜色照实，靠边线让它可见。
+ */
+export interface BoardPalette {
+  /** 主干、汇总线、吊线的墨色。 */
+  ink: string
+  /** 纸（画布底色、空心环/断口的内芯）。 */
+  sheet: string
+  border: string
+  muted: string
+  /** 正在看的那一处（分支点、二级环）：强调色。 */
+  accent: string
+  /** 并接点：紫色实心点。和分支点的空心环、断口的橙色虚线都不同。 */
+  splice: string
+  /** 段长数字这类「次要但要读」的字。 */
+  dimText: string
+  /** 空置孔的叉。 */
+  freePin: string
+  /** 已用孔的孔号块底。 */
+  pinBg: string
+  danger: string
+  ok: string
+  info: string
+  /**
+   * 和纸几乎同色的那一种导线颜色 + 它的描边色（`null` = 这纸上不需要描边）。
+   * 浅色纸上是「白」，深色纸上是「黑」。
+   */
+  halo: { color: string; edge: string } | null
+  wire: Record<string, string>
+  wireUnknown: string
 }
-const UNKNOWN_WIRE = '#9aa1ad'
+
+const PALETTE_LIGHT: BoardPalette = {
+  ink: '#1f2430',
+  sheet: '#fbfcfd',
+  border: '#d9dee5',
+  muted: '#6b7280',
+  accent: '#3b58a5',
+  splice: '#6a4bb0',
+  dimText: '#3a4150',
+  freePin: '#c2c9d3',
+  pinBg: '#eef2f8',
+  danger: '#d93b30',
+  ok: '#2e7d32',
+  info: '#ef6c00',
+  halo: { color: '#ffffff', edge: '#8d94a1' },
+  wire: {
+    红: '#d93b30',
+    黑: '#1f2430',
+    白: '#ffffff',
+    蓝: '#1976d2',
+    绿: '#2e7d32',
+    黄: '#e6a400',
+    棕: '#8d6e63',
+    灰: '#9aa1ad',
+    橙: '#ef6c00',
+    紫: '#6a1b9a'
+  },
+  wireUnknown: '#9aa1ad'
+}
+
+/**
+ * 深色纸的取值和 `styles/base.css` 的 `--sheet-bg` / `--text` / `--muted` 同一档，别各写一套。
+ * 导线只提亮、不改色相：数据说「绿」，看的还是绿，只是亮到黑底上看得见。
+ *
+ * 边框比 `--border`（#3a4048）亮一档：护套的底色就是纸色，框再和纸一个亮度，
+ * 那一排接插件在没有吊线的地方就只剩一团糊 —— 纸深了，框得相应亮。
+ */
+const PALETTE_DARK: BoardPalette = {
+  ink: '#e6e9ef',
+  sheet: '#1a1d22',
+  border: '#4b5462',
+  muted: '#9aa3b2',
+  accent: '#7f9be0',
+  splice: '#b49ae6',
+  dimText: '#c7cdd8',
+  freePin: '#4b525d',
+  pinBg: '#252a32',
+  danger: '#ef6b68',
+  ok: '#57b96a',
+  info: '#f29a3d',
+  halo: { color: '#1f2430', edge: '#6f7a8c' },
+  wire: {
+    红: '#ef5a4d',
+    黑: '#1f2430',
+    白: '#ffffff',
+    蓝: '#4c9be8',
+    绿: '#4caf50',
+    黄: '#f0b429',
+    棕: '#a98477',
+    灰: '#aab2be',
+    橙: '#ff8a3d',
+    紫: '#a86bd6'
+  },
+  wireUnknown: '#8b94a3'
+}
+
+/** 深色主题用哪套颜色。`dark` 未传就是浅色纸（导出永远走浅色纸，见 `BoardCanvas` 的导出）。 */
+export function paletteFor(dark: boolean | undefined): BoardPalette {
+  return dark === true ? PALETTE_DARK : PALETTE_LIGHT
+}
 
 const LABEL_FONT = '8.5px Consolas, "Microsoft YaHei", monospace'
 const HEAD_FONT = '600 9.5px Consolas, "Microsoft YaHei", monospace'
@@ -59,6 +143,8 @@ export interface BoardView {
   flagged?: Set<string>
   /** 鼠标停在这个分支点上：把它的全名（结构抽屉里那行「名称」）写在环上方。 */
   branchFocus?: string
+  /** 暗色主题：整张图纸换成深色纸（详见 `paletteFor`）。不传 = 浅色纸。 */
+  dark?: boolean
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -88,17 +174,18 @@ function line(
   x2: number,
   y2: number,
   width: number,
-  color: string
+  color: string,
+  pal: BoardPalette
 ): void {
-  ctx.beginPath()
-  ctx.moveTo(x1, y1)
-  ctx.lineTo(x2, y2)
   /*
-   * 白线在白纸上不存在。数据里「白」必须画得像白线，不能为了看得见就改成灰线 ——
-   * 那样修车的人对色就错了一位。所以照实画白、外面描一圈灰边。
+   * 和纸几乎同色的导线（浅色纸上是白、深色纸上是黑）必须描一圈反差边：
+   * 数据里「白」就得画成白，「黑」就得画成黑，不能为了看得见改成灰 —— 那样修车的人对色就错一位。
    */
-  if (color === WIRE_COLORS['白']) {
-    ctx.strokeStyle = '#8d94a1'
+  if (pal.halo !== null && color === pal.halo.color) {
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.strokeStyle = pal.halo.edge
     ctx.lineWidth = width + 1.1
     ctx.stroke()
   }
@@ -110,14 +197,21 @@ function line(
   ctx.stroke()
 }
 
-function dot(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, zoom: number): void {
+function dot(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  zoom: number,
+  pal: BoardPalette
+): void {
   ctx.beginPath()
   ctx.arc(x, y, Math.max(DOT_R, 1.4 / Math.max(zoom, 0.05)), 0, Math.PI * 2)
   ctx.fillStyle = color
   ctx.fill()
-  if (color === WIRE_COLORS['白']) {
-    // 白线在白纸上不存在：描一圈灰边（和 `line()` 同一套，点才和线接得上）
-    ctx.strokeStyle = '#8d94a1'
+  if (pal.halo !== null && color === pal.halo.color) {
+    // 和 `line()` 同一套：点也要有边，不然点是一团背景色，线是一根带边的线
+    ctx.strokeStyle = pal.halo.edge
     ctx.lineWidth = Math.max(0.9, 0.7 / Math.max(zoom, 0.05))
     ctx.stroke()
   }
@@ -144,12 +238,17 @@ function pinLabel(house: BoardHouse, index: number): string {
  * （`docs/harness-model.md` §3.3.1）。孔位格子里仍然标孔号，所以「这个孔现在是空的」
  * 一眼能看出来。
  */
-function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: BoardView): void {
+function drawHouse(
+  ctx: CanvasRenderingContext2D,
+  house: BoardHouse,
+  views: BoardView,
+  pal: BoardPalette
+): void {
   const px = stroke(views.zoom)
   const vertical = house.side === 'up' || house.side === 'down'
 
   // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
-  line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), INK)
+  line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)
 
   // 端子引线 + 圆点 + 文字
   for (let i = 0; i < house.pins.length; i += 1) {
@@ -166,17 +265,17 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
     ctx.save()
     if (dim) ctx.globalAlpha = 0.16
 
-    const color = WIRE_COLORS[pin.color] ?? UNKNOWN_WIRE
+    const color = pal.wire[pin.color] ?? pal.wireUnknown
 
     if (vertical) {
-      line(ctx, at.x, at.y, at.x, house.rail.y1, px(WIRE_W), color)
+      line(ctx, at.x, at.y, at.x, house.rail.y1, px(WIRE_W), color, pal)
     } else {
-      line(ctx, at.x, at.y, house.rail.x1, at.y, px(WIRE_W), color)
+      line(ctx, at.x, at.y, house.rail.x1, at.y, px(WIRE_W), color, pal)
     }
-    dot(ctx, at.x, at.y, color, views.zoom)
+    dot(ctx, at.x, at.y, color, views.zoom, pal)
 
     ctx.font = LABEL_FONT
-    ctx.fillStyle = MUTED
+    ctx.fillStyle = pal.muted
     const text = pinLabel(house, i)
     if (vertical) {
       // 竖走：字头朝上，贴在这根线的左侧，从线的下端往上走
@@ -204,19 +303,19 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
 
   // 护套
   roundRect(ctx, house.x, house.y, house.w, house.h, 5)
-  ctx.fillStyle = SHEET
+  ctx.fillStyle = pal.sheet
   ctx.fill()
-  ctx.strokeStyle = BORDER
+  ctx.strokeStyle = pal.border
   ctx.lineWidth = px(1.1)
   ctx.stroke()
 
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
   ctx.font = HEAD_FONT
-  ctx.fillStyle = INK
+  ctx.fillStyle = pal.ink
   ctx.fillText(house.code, house.x + 9, house.y + 15)
   ctx.font = SUB_FONT
-  ctx.fillStyle = MUTED
+  ctx.fillStyle = pal.muted
   ctx.fillText(house.model === '' ? '—' : house.model, house.x + 9, house.y + 27)
 
   // 孔位：真实排布的格子。已用孔画格子 + 孔号；空置孔不画格子，只打一个叉 ——
@@ -229,7 +328,7 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
     const cy = house.y + HEAD_H + cell.row * CELL_H + CELL_H / 2
     if (pin.state !== '已用') {
       const arm = 4.4
-      ctx.strokeStyle = '#c2c9d3'
+      ctx.strokeStyle = pal.freePin
       ctx.lineWidth = px(1.1)
       ctx.beginPath()
       ctx.moveTo(cx - arm, cy - arm)
@@ -240,15 +339,15 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
       continue
     }
     roundRect(ctx, cx - 11, cy - 8, 22, 16, 3)
-    ctx.fillStyle = '#eef2f8'
+    ctx.fillStyle = pal.pinBg
     ctx.fill()
-    ctx.strokeStyle = BORDER
+    ctx.strokeStyle = pal.border
     ctx.lineWidth = px(0.9)
     ctx.stroke()
     ctx.font = LABEL_FONT
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = INK
+    ctx.fillStyle = pal.ink
     ctx.fillText(pin.no, cx, cy)
   }
 
@@ -264,7 +363,7 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
     ctx.lineTo(house.x + house.w + 1, house.y - 1)
     ctx.lineTo(house.x + house.w + 1, house.y + size - 2)
     ctx.closePath()
-    ctx.fillStyle = '#d93b30'
+    ctx.fillStyle = pal.danger
     ctx.fill()
   }
 
@@ -278,21 +377,32 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
  * 标签往右下滑，避开上方那排段长数字，也避开竖直的吊线。断面不闭合的点画成红环：
  * 那是数据的错，不是画法的错，必须一眼看见。
  */
-function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+function drawBranches(
+  ctx: CanvasRenderingContext2D,
+  board: Board,
+  view: BoardView,
+  pal: BoardPalette
+): void {
   const px = stroke(view.zoom)
   for (const item of board.branches) {
     const done = view.checked?.has(item.id) ?? false
-    const color = done ? '#2e7d32' : item.level === 'warn' ? '#d93b30' : item.level === 'info' ? '#ef6c00' : INK
+    const color = done
+      ? pal.ok
+      : item.level === 'warn'
+        ? pal.danger
+        : item.level === 'info'
+          ? pal.info
+          : pal.ink
     ctx.beginPath()
     ctx.arc(item.x, TRUNK_Y, 4.6, 0, Math.PI * 2)
-    ctx.fillStyle = done ? '#2e7d32' : SHEET
+    ctx.fillStyle = done ? pal.ok : pal.sheet
     ctx.fill()
     ctx.strokeStyle = color
     ctx.lineWidth = px(1.6)
     ctx.stroke()
 
     ctx.font = DIM_FONT
-    ctx.fillStyle = item.level === 'ok' || done ? '#3a4150' : color
+    ctx.fillStyle = item.level === 'ok' || done ? pal.dimText : color
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
     ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.x + 7, TRUNK_Y + 6)
@@ -309,7 +419,7 @@ function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardVi
       const text = full !== '' && devs !== '' ? `${full} · ${devs}` : full !== '' ? full : devs
       if (text !== '') {
         ctx.font = DIM_FONT
-        ctx.fillStyle = MUTED
+        ctx.fillStyle = pal.muted
         ctx.textAlign = 'center'
         ctx.textBaseline = 'bottom'
         ctx.fillText(text, item.x, TRUNK_Y - 8)
@@ -327,7 +437,12 @@ function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardVi
  * 和真实线区别开；位置放主干上方（那行段长数字压在段的中间，分叉点正上方通常是空的），
  * 下方全是吊线和吊线长，挤不进去。
  */
-function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+function drawForks(
+  ctx: CanvasRenderingContext2D,
+  board: Board,
+  view: BoardView,
+  pal: BoardPalette
+): void {
   if (board.forks.length === 0) return
   const px = stroke(view.zoom)
   for (const item of board.forks) {
@@ -335,7 +450,7 @@ function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView)
     const tipY = item.y - 30
     ctx.save()
     ctx.setLineDash([4, 3.5])
-    ctx.strokeStyle = '#ef6c00'
+    ctx.strokeStyle = pal.info
     ctx.lineWidth = px(1.3)
     ctx.beginPath()
     ctx.moveTo(item.x + 1, item.y - 4)
@@ -346,14 +461,14 @@ function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView)
     // 断口画空心：实心看着像「这里还接着一根线」
     ctx.beginPath()
     ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2)
-    ctx.fillStyle = SHEET
+    ctx.fillStyle = pal.sheet
     ctx.fill()
-    ctx.strokeStyle = '#ef6c00'
+    ctx.strokeStyle = pal.info
     ctx.lineWidth = px(1.3)
     ctx.stroke()
 
     ctx.font = DIM_FONT
-    ctx.fillStyle = '#ef6c00'
+    ctx.fillStyle = pal.info
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(item.label, tipX + 7, tipY)
@@ -368,28 +483,33 @@ function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView)
  * 主干只画一条横轴，一层吊线就够了；再往下一层没有横轴可挂，只能在母件脚下再点一个环。
  * 环画得比主干上的小（它是个「还不够一格」的小分叉），字贴右侧。
  */
-function drawSideBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+function drawSideBranches(
+  ctx: CanvasRenderingContext2D,
+  board: Board,
+  view: BoardView,
+  pal: BoardPalette
+): void {
   const px = stroke(view.zoom)
   for (const item of board.sideBranches) {
     const focused = view.sideFocus === item.label
-    const ink = focused ? ACCENT : INK
-    line(ctx, item.x, item.fromY, item.x, item.y, px(1.5), ink)
+    const ink = focused ? pal.accent : pal.ink
+    line(ctx, item.x, item.fromY, item.x, item.y, px(1.5), ink, pal)
     // 下面并排几台时，环两侧各有一条竖线落在同一个高度：先把它们连起来，再盖一个环
     if (item.dxs.length > 1) {
       const lo = item.x + Math.min(...item.dxs)
       const hi = item.x + Math.max(...item.dxs)
-      line(ctx, lo, item.y, hi, item.y, px(1.4), ink)
+      line(ctx, lo, item.y, hi, item.y, px(1.4), ink, pal)
     }
     ctx.beginPath()
     ctx.arc(item.x, item.y, 3.4, 0, Math.PI * 2)
-    ctx.fillStyle = SHEET
+    ctx.fillStyle = pal.sheet
     ctx.fill()
     ctx.strokeStyle = ink
     ctx.lineWidth = px(focused ? 2 : 1.5)
     ctx.stroke()
 
     ctx.font = DIM_FONT
-    ctx.fillStyle = focused ? ACCENT : '#3a4150'
+    ctx.fillStyle = focused ? pal.accent : pal.dimText
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(item.mm === null ? item.label : `${item.label} ${item.mm}`, item.x + 6, item.y)
@@ -436,16 +556,21 @@ export function hitSplice(board: Board, x: number, y: number, tol = 8): Board['s
  * 两者常落在同一处，但看图的要一眼分得出来：空心环 = 这里分叉；实心点 = 这里压接。
  * 右边写「1→3」（进几根、出几根）——「进得少、出得多」正是并接点的定义。
  */
-function drawSplices(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+function drawSplices(
+  ctx: CanvasRenderingContext2D,
+  board: Board,
+  view: BoardView,
+  pal: BoardPalette
+): void {
   for (const item of board.splices) {
     if (!item.placed) continue
     const focused = view.spliceFocus === item.id
     ctx.beginPath()
     ctx.arc(item.x, item.y, focused ? 4.2 : 3, 0, Math.PI * 2)
-    ctx.fillStyle = focused ? ACCENT : SPLICE_INK
+    ctx.fillStyle = focused ? pal.accent : pal.splice
     ctx.fill()
     ctx.font = DIM_FONT
-    ctx.fillStyle = focused ? ACCENT : SPLICE_INK
+    ctx.fillStyle = focused ? pal.accent : pal.splice
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     const head = item.count > 1 ? `${item.name}\u00d7${item.count}` : item.name
@@ -458,6 +583,7 @@ function drawSplices(ctx: CanvasRenderingContext2D, board: Board, view: BoardVie
 
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
+  const pal = paletteFor(view.dark)
 
   /*
    * 主干：**分段画**，每段的笔宽就是这一段束的粗细。   *
@@ -474,17 +600,17 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     const thinnest = Math.min(...board.runs.map((run) => run.width))
     const lift = Math.min(Math.max(1, 1 / Math.max(view.zoom, 0.05) / thinnest), 3)
     for (const run of board.runs) {
-      line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, INK)
+      line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, pal.ink, pal)
     }
   } else {
-    line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), INK)
+    line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), pal.ink, pal)
   }
 
   // 吊线：从汇总线拉到主干，落点画个小圆头
   for (const house of board.houses) {
     const drop = house.drop
     if (drop === null) continue
-    line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), INK)
+    line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), pal.ink, pal)
     // 落点正好是个分支点（主干上的、或母件脚下的子分支点），圆头交给那边画的环
     const onTrunk = Math.abs(house.baseY - TRUNK_Y) < 1
     const onBranch =
@@ -502,13 +628,13 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
       0,
       Math.PI * 2
     )
-    ctx.fillStyle = INK
+    ctx.fillStyle = pal.ink
     ctx.fill()
   }
 
   // 段长：主干上方居中，只写数字
   ctx.font = DIM_FONT
-  ctx.fillStyle = '#3a4150'
+  ctx.fillStyle = pal.dimText
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   for (const seg of board.segments) {
@@ -528,12 +654,12 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     ctx.restore()
   }
 
-  for (const house of board.houses) drawHouse(ctx, house, view)
-  drawBranches(ctx, board, view)
-  drawSideBranches(ctx, board, view)
-  drawSplices(ctx, board, view)
+  for (const house of board.houses) drawHouse(ctx, house, view, pal)
+  drawBranches(ctx, board, view, pal)
+  drawSideBranches(ctx, board, view, pal)
+  drawSplices(ctx, board, view, pal)
   // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
-  drawForks(ctx, board, view)
+  drawForks(ctx, board, view, pal)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
