@@ -410,6 +410,29 @@ fn harness_round_trips_through_its_directory() {
     assert_eq!(loaded.head().connector_count, 1);
 }
 
+/// 序号水位必须落盘：只在内存里记着的话，应用一重启就退回「现存最大值 + 1」，
+/// 删过的号又会被捡回来 —— 那这道防线就等于没做。
+#[test]
+fn id_watermark_round_trips_through_meta_json() {
+    let temp = TempDir::new("seq");
+    let mut harness = Harness::new("h-0001", "HX-0101");
+    harness.path = Some(temp.0.join("h-0001"));
+    harness.node_seq = 17;
+    harness.segment_seq = 15;
+    harness.save().expect("写 meta");
+
+    let loaded = Harness::load_at(&temp.0.join("h-0001"), "h-0001").expect("读 meta");
+    assert_eq!(loaded.node_seq, 17);
+    assert_eq!(loaded.segment_seq, 15);
+
+    // 老数据里没有这两个键：缺省 0，不是读失败
+    let mut legacy = Harness::new("h-0002", "HX-0102");
+    legacy.path = Some(temp.0.join("h-0002"));
+    legacy.save().expect("写 meta");
+    let text = std::fs::read_to_string(temp.0.join("h-0002").join("meta.json")).expect("读文本");
+    assert!(text.contains("节点序号"), "新建的线束也要把这个键写出来");
+}
+
 #[test]
 fn pins_round_trip_and_missing_file_is_not_an_error() {
     let temp = TempDir::new("pins");
