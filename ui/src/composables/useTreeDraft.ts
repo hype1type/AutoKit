@@ -24,6 +24,7 @@ import {
   reparent,
   setNode,
   setSegmentLength,
+  splitSegment,
   type TreeData
 } from '../ui/harnessTree'
 
@@ -133,6 +134,18 @@ export function useTreeDraft() {
     picked.value = null
   }
 
+  /**
+   * 在段中间插一个分支点（图上双击主干走这条路）。返回拒绝理由；成功就把新节点选中，
+   * 好让人接着改名 / 挂接插件。
+   */
+  function split(segmentId: string, atMm: number): string | null {
+    const result = splitSegment(data(), segmentId, atMm)
+    if (typeof result === 'string') return result
+    apply(result.data)
+    picked.value = { kind: 'node', id: result.id }
+    return null
+  }
+
   function patchNode(
     id: string,
     patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>
@@ -166,6 +179,7 @@ export function useTreeDraft() {
     unparent,
     add,
     remove,
+    split,
     patchNode,
     patchSegment,
     pick

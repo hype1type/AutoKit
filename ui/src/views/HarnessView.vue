@@ -21,6 +21,7 @@ import {
   harnessGroups,
   harnessImpact,
   harnessPins,
+  harnessTree,
   harnessWires,
   listHarness,
   loadHarness,
@@ -33,6 +34,7 @@ import {
   type HarnessDoc,
   type HarnessRow,
   type PinSetRow,
+  type TreeDoc,
   type WireGroupRow
 } from '../api/harness'
 import BomTable from '../components/harness/BomTable.vue'
@@ -63,6 +65,13 @@ const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
 const draft = ref<HarnessDoc | null>(null)
 const baseline = ref('')
+/**
+ * 走向树的只读副本（导线长度对账用）。
+ *
+ * 为什么在这里再读一份：导线表要知道「这根线走了哪几段、合计多少毫米」，那是树的事；
+ * 走向分区自持一份草稿，但那是**人在改的**那份，不能拿来判导线的账。
+ */
+const treeDoc = ref<TreeDoc | null>(null)
 /** 当前选中的接插件**下标**（-1 = 没选）。 */
 const activeIndex = ref(-1)
 const pinSet = ref<PinSetRow | null>(null)
@@ -305,7 +314,9 @@ const wireView = useWireEndpoints(
   () => draft.value?.connectors ?? [],
   () => draft.value?.pins ?? [],
   () => wires.splices.value,
-  () => wires.rows.value
+  () => wires.rows.value,
+  // 走向树：导线长度要和它走的路径对账（填的比路径短、同路径长度不一致都要报）
+  () => treeDoc.value
 )
 const endpointGroupList = wireView.groups
 const endpointList = wireView.options
@@ -524,11 +535,14 @@ async function onGroupsSaved(): Promise<void> {
 async function loadWires(): Promise<void> {
   if (!draft.value) {
     wires.load([], [], null, [])
+    treeDoc.value = null
     return
   }
   try {
     const doc = await harnessWires(draft.value.id)
     wires.load(doc.wires, doc.splices, doc.stats, doc.history)
+    // 树是加分项：读不到只是不做「长度 vs 路径」那两条对账，不该连导线都读不出来
+    treeDoc.value = await harnessTree(draft.value.id).catch(() => null)
   } catch (err) {
     toastError(err, '读导线')
   }

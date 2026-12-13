@@ -10,6 +10,7 @@
  */
 import type { ConnectorRow, PinSetRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
 
+import { routeBetween } from '../harnessWire'
 import { cavityCell, cavityGrid, orientGrid, type Grid } from './housingTemplate'
 
 /** 孔位格子（护套里孔与孔的间距）。绘制层要照着画格子，所以导出。 */
@@ -33,6 +34,89 @@ const MIN_DROP = 260
 const SCALE = 0.6
 /** 主干所在的那条水平线。 */
 export const TRUNK_Y = 600
+
+/**
+ * 主干笔宽的上下限（世界单位）。下限比原来的 2.4 略细、上限加粗，
+ * 这样「A 之后束明显变细」在图上才看得出来。
+ */
+export const TRUNK_W = 2.4
+const TRUNK_W_MIN = 2.2
+const TRUNK_W_MAX = 6.2
+/**
+ * 束的填充率。六方最密堆积是 0.907，实际绞合线束 0.7~0.8；
+ * 胶带捆扎取 0.72 —— 它同时把「线是圆的、排不满」和「绞合有缝隙」两件事算进去了。
+ */
+const FILL = 0.72
+
+/**
+ * 导线外径（mm），按导体截面查。取 AV / FLRY 一类车用线（薄壁绝缘）的典型值，
+ * **不是**按导体截面反算的直径 —— 0.75 mm² 的铜只有 1 mm 粗，带上绝缘层是 1.85 mm，
+ * 差别就是「一根线」和「一根线芯」的差别。
+ */
+const OD_TABLE: Array<[number, number]> = [
+  [0.35, 1.3],
+  [0.5, 1.55],
+  [0.75, 1.85],
+  [1.0, 2.05],
+  [1.5, 2.35],
+  [2.0, 2.6],
+  [2.5, 2.9],
+  [4.0, 3.55],
+  [6.0, 4.3],
+  [10.0, 5.6],
+  [16.0, 7.0],
+  [25.0, 8.6]
+]
+
+/** 截面（mm²）→ 外径（mm）。表外按最近的两点线性外推，不返回 0。 */
+export function wireOd(mm2: number): number {
+  if (!Number.isFinite(mm2) || mm2 <= 0) return OD_TABLE[2][1]
+  const last = OD_TABLE[OD_TABLE.length - 1]
+  const first = OD_TABLE[0]
+  if (mm2 <= first[0]) return first[1]
+  if (mm2 >= last[0]) return last[1]
+  for (let i = 1; i < OD_TABLE.length; i += 1) {
+    const hi = OD_TABLE[i]
+    const lo = OD_TABLE[i - 1]
+    if (mm2 <= hi[0]) {
+      const k = (mm2 - lo[0]) / (hi[0] - lo[0])
+      return lo[1] + k * (hi[1] - lo[1])
+    }
+  }
+  return last[1]
+}
+
+/**
+ * 一束线的外径：**按截面算，不按根数算**。
+ *
+ * 每根线连同绝缘层占的面积 A_i = π (d_i/2)²，捆成一束之后的总截面是
+ * `ΣA_i / η`（η = 填充率），再折回圆的直径：
+ *
+ *   A_out = Σ π (d_i/2)²
+ *   D = √(4 A_out / (π η)) = √(Σ d_i² / η)
+ *
+ * 20 根 0.75 的束：Σ d² = 20 × 3.42 = 68.4，D = √(68.4/0.72) = 9.7 mm。
+ * 换成「根数 × 单根直径」会得 37 mm，那是 20 根并排、没捆起来的样子。
+ *
+ * `sumD2` 是 Σ d²（已经平方过，调用方累加时不用再开方），`count` 只用来判空。
+ */
+export function bundleDia(sumD2: number, count: number): number | null {
+  if (count <= 0 || !Number.isFinite(sumD2) || sumD2 <= 0) return null
+  return Math.sqrt(sumD2 / FILL)
+}
+
+/**
+ * 束径 → 图上笔宽（世界单位）。
+ *
+ * 8 米的束要是按真实比例画，10 mm 的束是 6 个世界单位，会把吊线和断面字全盖住；
+ * 反过来按根数线性映射，4 根和 26 根挤在 2~3 像素里看不出差别。所以取**对数刻度**：
+ * 每翻一倍粗 1.8 个世界单位，D=3 mm 时正好是 2.2。
+ */
+export function trunkWidth(diaMm: number | null): number {
+  if (diaMm === null || diaMm <= 0) return TRUNK_W
+  const raw = TRUNK_W_MIN + 1.8 * Math.log2(diaMm / 3)
+  return Math.min(TRUNK_W_MAX, Math.max(TRUNK_W_MIN, raw))
+}
 
 export type BoardSide = 'left' | 'right' | 'up' | 'down'
 
@@ -95,6 +179,29 @@ export interface BoardSegmentLabel {
 }
 
 /**
+ * 主干上的一段「束」：图上是一根线，物理上是一把扎起来的线。
+ *
+ * 笔宽由这段里经过的线**截面**算（`bundleDia` → `trunkWidth`），所以走到分叉点
+ * 会明显变细 —— 这不是画法花样，它就是把断面数字画成了粗细。
+ */
+export interface BoardRun {
+  /** 分支段 id。 */
+  id: string
+  x1: number
+  x2: number
+  /** 这段里经过的线数（= 断面的「进入」）。 */
+  wires: number
+  /** 束外径（mm）。一根线都没有时算不出来，给 null。 */
+  diaMm: number | null
+  /** 图上笔宽（世界单位）。 */
+  width: number
+  /** 截面没填、按 0.75 mm² 估的根数。图上照画，但卡片要说明是估的。 */
+  unknown: number
+  /** 这段的实际长度（mm），双击插入分支点时按它换算位置。 */
+  lenMm: number | null
+}
+
+/**
  * 一个分支点在图上占的位置 + 它的**断面**。
  *
  * 断面是这笔数据里唯一能拿来判断「这个分支点该不该存在」的东西：从这里分出去几根线、
@@ -120,10 +227,12 @@ export interface BoardBranch {
   devices: string[]
   /** 这些设备上的信号名（去重）。 */
   signals: string[]
-  /** 上游段长度与 id。 */
+  /** 主干末端那台不计入 `own`，所以 `own + along` 应与 `pass` 相等（`level` 说明这事）。 */
   up: { id: string; mm: number | null } | null
   /** 下游各段（含主干续段与吊线）。 */
   downs: { id: string; mm: number | null }[]
+  /** 这一点上「进入」那一束的外径（mm）。 */
+  diaMm: number | null
   /** ok 断面闭合；info 只提示；warn 数据不自洽。 */
   level: 'ok' | 'info' | 'warn'
   note: string
@@ -132,6 +241,8 @@ export interface BoardBranch {
 export interface Board {
   houses: BoardHouse[]
   branches: BoardBranch[]
+  /** 主干按段画：笔宽 = 这一段束的粗细。 */
+  runs: BoardRun[]
   trunk: { x1: number; x2: number; y: number }
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
@@ -316,13 +427,16 @@ function readPlacements(source: BoardSource): {
     segX.set(next.id, { x1: startX, x2: x })
     cursor = nodeById.get(next.to) ?? null
     if (cursor === null) break
-    const name = cursor.name === '' ? cursor.id : cursor.name
+    const named = cursor.name.trim()
+    // 图上双击插进来的点还没有名字：短名留空，由 `buildBranches` 按字母表补一个，
+    // 别把 `n-0015` 末两位「15」当名字——图上标「15」没人看得懂
+    const short = named === '' || /^(new-|n-)/.test(named) ? '' : shortName(named)
     chain.push({ id: cursor.id, x })
     // 主干上每经过一个分支点，就记下它的位置与「上游是哪一段」——断面靠这段算
     spots.push({
       nodeId: cursor.id,
-      name,
-      short: shortName(name),
+      name: named === '' ? '分支点' : named,
+      short,
       x,
       mm: mmRun,
       up: { id: next.id, mm: next.lengthMm },
@@ -394,52 +508,53 @@ function pinOffsets(count: number): { offsets: number[]; span: number } {
  * 段合起来就是这根线经过的分支。**「经过分支」不用人去填**，它是算出来的 —— 这也是
  * 分支点断面能对上账的前提：段上的线数是数出来的，不是猜的。
  */
-function readFlow(source: BoardSource): { segFlow: Map<string, number> } {
-  const parentOf = new Map<string, { seg: string; from: string }>()
-  for (const segment of source.tree.segments) parentOf.set(segment.to, { seg: segment.id, from: segment.from })
-
+function readFlow(source: BoardSource): {
+  segFlow: Map<string, number>
+  /** 每段里所有线的 Σd²（外径的平方和）与「截面没填、按 0.75 估」的根数。 */
+  segArea: Map<string, { sumD2: number; unknown: number }>
+} {
   const nodeOfConnector = new Map<string, string>()
   for (const node of source.tree.nodes) {
     if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
   }
 
-  const segFlow = new Map<string, number>()
-  const bump = (key: string) => segFlow.set(key, (segFlow.get(key) ?? 0) + 1)
-
-  /** 从节点往上溯到根：节点链 + 每跨一步用的那段 id。 */
-  const ascend = (node: string): { nodes: string[]; segs: string[] } => {
-    const nodes: string[] = []
-    const segs: string[] = []
-    let cur: string | null = node
-    // 树本身已经校验过无环，这里再加一道上限：坏数据不该把界面卡死
-    const guard = source.tree.nodes.length + 2
-    for (let step = 0; cur !== null && step < guard; step += 1) {
-      nodes.push(cur)
-      const up = parentOf.get(cur)
-      if (up === undefined) break
-      segs.push(up.seg)
-      cur = up.from
+  // 孔上才有截面（`wire` 是 mm² × 100 的整数）：一根线两端各一个孔，优先取起点那端
+  const gauge = new Map<string, number>()
+  for (const set of source.pins) {
+    for (const row of set.configs['标准'] ?? []) {
+      if (row.wire !== null && row.wire !== undefined && row.wire > 0) {
+        gauge.set(`${set.connector}|${row.no}`, row.wire)
+      }
     }
-    return { nodes, segs }
   }
+
+  const segFlow = new Map<string, number>()
+  const segArea = new Map<string, { sumD2: number; unknown: number }>()
 
   for (const wire of source.wires) {
-    // 端点可能是接插件（两段引用）也可能是并接点（节点 id）；只有接插件才落在这棵树上
+    // 端点可能是接插件（两段引用）也可能是并接点（节点 id）；只有落在树上才算得出来
     const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
     const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
-    if (from === '' || to === '' || from === to) continue
-    const a = ascend(from)
-    const b = ascend(to)
-    const at = new Map(a.nodes.map((id, i) => [id, i]))
-    const joint = b.nodes.find((id) => at.has(id))
-    if (joint === undefined) continue
-    const ia = at.get(joint) as number
-    const ib = b.nodes.indexOf(joint)
-    for (const seg of a.segs.slice(0, ia)) bump(seg)
-    for (const seg of b.segs.slice(0, ib)) bump(seg)
+    const route = routeBetween(source.tree, from, to)
+    if (route === null) continue
+
+    const mm2 =
+      gauge.get(`${wire.fromConnector}|${wire.fromPin}`) ??
+      gauge.get(`${wire.toConnector}|${wire.toPin}`) ??
+      0
+    // 截面没填不能假装知道：按 0.75 估一条，但记下来，卡片上要说「是估的」
+    const d = mm2 > 0 ? wireOd(mm2 / 100) : wireOd(0.75)
+
+    for (const seg of route.segs) {
+      segFlow.set(seg, (segFlow.get(seg) ?? 0) + 1)
+      const area = segArea.get(seg) ?? { sumD2: 0, unknown: 0 }
+      area.sumD2 += d * d
+      if (mm2 <= 0) area.unknown += 1
+      segArea.set(seg, area)
+    }
   }
 
-  return { segFlow }
+  return { segFlow, segArea }
 }
 
 /**
@@ -453,6 +568,7 @@ function buildBranches(
   source: BoardSource,
   spots: BranchSpot[],
   segFlow: Map<string, number>,
+  segArea: Map<string, { sumD2: number; unknown: number }>,
   placements: Placement[]
 ): BoardBranch[] {
   const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
@@ -464,6 +580,24 @@ function buildBranches(
    */
   const tailSet = new Set(placements.filter((item) => item.side === 'right').map((item) => item.connector))
 
+  /**
+   * 无名分支点补字母：图上标的是「第几个分叉」，不是节点 id。
+   *
+   * 走一遍 spots 顺序发 A、B、C……，已经被占用的字母跳过 —— 加了新点之后，
+   * 原来那些 A~F 不会因为多了一个点而改名（名字一变，人对账的记录就全乱）。
+   */
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const takenShort = new Set(spots.map((spot) => spot.short).filter((short) => short !== ''))
+  let letterCursor = 0
+  const nextShort = (): string => {
+    while (letterCursor < LETTERS.length && takenShort.has(LETTERS[letterCursor])) letterCursor += 1
+    if (letterCursor >= LETTERS.length) return `#${spots.length}`
+    const letter = LETTERS[letterCursor]
+    takenShort.add(letter)
+    letterCursor += 1
+    return letter
+  }
+
   const signalsOf = (connector: string): string[] => {
     const set = source.pins.find((item) => item.connector === connector)
     return (set?.configs['标准'] ?? []).filter((row) => row.signal !== '').map((row) => row.signal)
@@ -471,6 +605,8 @@ function buildBranches(
 
   return spots.map((spot) => {
     const pass = spot.up === null ? 0 : (segFlow.get(spot.up.id) ?? 0)
+    const area = spot.up === null ? undefined : segArea.get(spot.up.id)
+    const diaMm = area === undefined ? null : bundleDia(area.sumD2, pass)
     const connKids = spot.kids.filter((segment) => nodeById.get(segment.to)?.kind === '接插件')
     const branchKids = spot.kids.filter((segment) => nodeById.get(segment.to)?.kind === '分支点')
     const isTail = (segment: TreeSegmentRow): boolean =>
@@ -494,12 +630,17 @@ function buildBranches(
 
     let level: BoardBranch['level'] = 'ok'
     let note = ''
+    const short = spot.short === '' ? nextShort() : spot.short
     if (pass === 0 && own === 0 && along === 0) {
       level = 'warn'
       note = '没有任何导线经过这里'
     } else if (own + along !== pass) {
       level = 'warn'
       note = `断面不闭合：分出 ${own} + 继续 ${along} ≠ 进入 ${pass}`
+    } else if (own === 0 && pass > 0) {
+      // 一个「过路点」：线都穿过去了，没有一根在这里分开 —— 它不是分叉点，只是主干上多了一个节点
+      level = 'info'
+      note = `没有一根线在这里分开（进入 ${pass} 根、继续 ${along} 根）：要么把设备挂到它下面，要么删掉它`
     } else if (own <= 1 && pass <= 2) {
       level = 'info'
       note = '只有一进一出的小吊点，可考虑与相邻分支点合并'
@@ -508,7 +649,7 @@ function buildBranches(
     return {
       id: spot.nodeId,
       name: spot.name,
-      short: spot.short,
+      short,
       x: spot.x,
       mm: spot.mm,
       pass,
@@ -518,6 +659,7 @@ function buildBranches(
       signals,
       up: spot.up,
       downs: spot.kids.map((segment) => ({ id: segment.id, mm: segment.lengthMm })),
+      diaMm,
       level,
       note
     }
@@ -597,6 +739,7 @@ export function cellOf(house: BoardHouse, index: number): { col: number; row: nu
 
 export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all' }): Board {
   const byId = new Map(source.connectors.map((connector) => [connector.id, connector]))
+  const flow = readFlow(source)
   const { placements, trunkEnd, links, spots, segX } = readPlacements(source)
 
   // 分支视图 = 切子树。不是另画一张图：同一棵树、同一套坐标，只是把不在这支里的
@@ -667,13 +810,37 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     scope.kind === 'branch' ? links.filter((link) => link.x > left && link.x < right) : links
 
   // 分支点只画在主干看得见的范围内：分支视图里不该冒出上游那些点
-  const branches = buildBranches(source, spots, readFlow(source).segFlow, placements).filter(
+  const branches = buildBranches(source, spots, flow.segFlow, flow.segArea, placements).filter(
     (item) => item.x >= left - 1 && item.x <= right + 1
   )
+
+  // 主干按段画：每一段的笔宽就是这一段束的粗细，走到分叉点会缩下去
+  const runs: BoardRun[] = []
+  for (const [id, span] of segX) {
+    const a = Math.max(span.x1, left)
+    const b = Math.min(span.x2, right)
+    if (b - a < 1) continue
+    const wires = flow.segFlow.get(id) ?? 0
+    const area = flow.segArea.get(id)
+    const diaMm = area === undefined ? null : bundleDia(area.sumD2, wires)
+    const lenMm = source.tree.segments.find((segment) => segment.id === id)?.lengthMm ?? null
+    runs.push({
+      id,
+      x1: a,
+      x2: b,
+      wires,
+      diaMm,
+      width: trunkWidth(diaMm),
+      unknown: area?.unknown ?? 0,
+      lenMm
+    })
+  }
+  runs.sort((leftRun, rightRun) => leftRun.x1 - rightRun.x1)
 
   return {
     houses,
     branches,
+    runs,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
     bounds: { x1: x1 - 24, y1: y1 - 24, x2: x2 + 24, y2: y2 + 24 }

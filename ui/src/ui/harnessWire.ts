@@ -11,7 +11,7 @@
  * （`wire_problems`）。两边规则一致，但只有后端会拒。
  */
 
-import type { ConnectorRow, PinSetRow, SpliceRow, WireRow, WireStatsRow } from '../api/harness'
+import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow, WireStatsRow } from '../api/harness'
 
 /** 国标 11 色。颜色是图纸语言，存代号不存 RGB（§5.4）。 */
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
@@ -168,7 +168,12 @@ export function emptyWire(): WireRow {
  * 这里以前把空线号也列进问题里，于是「留空自动编号」的整张表永远存不下去 ——
  * 前端先拦一道，后端根本轮不到发号。
  */
-export function localIssues(wires: WireRow[], options: EndpointOption[]): string[] {
+export function localIssues(
+  wires: WireRow[],
+  options: EndpointOption[],
+  /** 走向树：有它才能查「长度和路径对不对得上」；没传就跳过那两条（不报假错）。 */
+  tree: TreeDoc | null = null
+): string[] {
   const known = new Set(options.map((option) => option.value))
   const seen = new Map<string, number>()
   const issues: string[] = []
@@ -199,6 +204,8 @@ export function localIssues(wires: WireRow[], options: EndpointOption[]): string
   for (const [no, count] of seen) {
     if (count > 1) issues.push(`线号 ${no} 有 ${count} 根：线号是这根线的钥匙，必须唯一`)
   }
+  // 长度与路径的账：放最后，前面几条都是「这一行填错了」，这两条是「行与行之间不自洽」
+  issues.push(...lengthIssues(wires, tree))
   return issues
 }
 
@@ -270,3 +277,130 @@ export function nextSpliceName(splices: SpliceRow[]): string {
   while (taken.has(`j${index}`)) index += 1
   return `J${index}`
 }
+
+// ─── 走向路径：两台设备之间那条唯一的线 ─────────────────────────
+
+/** 一条路线：跨过的段 + 段长之和。`pathMm` 为 null = 有段没填长度，算不出来。 */
+export interface RouteResult {
+  /** 段 id，按「从起点往终点」的顺序。 */
+  segs: string[]
+  /** 段长之和；任何一段没填长度就是 null（不拿 0 顶上）。 */
+  pathMm: number | null
+}
+
+/**
+ * 走向树上两个节点之间**唯一**的那条路径。
+ *
+ * 树连通无环，所以两根线只要端点相同，路径就相同、理论长度也相同 —— 这是
+ * 「同一对端子之间的线长应该一致」的依据，也是「填的长度不能比路径还短」的依据。
+ *
+ * 两边各自往上溯到最近的共同祖先（LCA），起点侧的段正着排、终点侧的段倒着排。
+ */
+export function routeBetween(tree: TreeDoc | null, from: string, to: string): RouteResult | null {
+  if (tree === null) return null
+  const head = (from ?? '').trim()
+  const tail = (to ?? '').trim()
+  if (!head || !tail || head === tail) return null
+
+  const parentOf = new Map<string, { seg: string; from: string; mm: number | null }>()
+  for (const segment of tree.segments) {
+    if (segment.to !== segment.from) {
+      parentOf.set(segment.to, { seg: segment.id, from: segment.from, mm: segment.lengthMm })
+    }
+  }
+
+  const ascend = (node: string): { nodes: string[]; steps: Array<{ seg: string; mm: number | null }> } => {
+    const nodes: string[] = []
+    const steps: Array<{ seg: string; mm: number | null }> = []
+    let cur: string | null = node
+    // 数据坏掉（成环）时不能让界面一直转：按节点数封顶
+    const guard = tree.nodes.length + 2
+    for (let i = 0; cur !== null && i < guard; i += 1) {
+      nodes.push(cur)
+      const up = parentOf.get(cur)
+      if (up === undefined) break
+      steps.push({ seg: up.seg, mm: up.mm })
+      cur = up.from
+    }
+    return { nodes, steps }
+  }
+
+  const a = ascend(head)
+  const b = ascend(tail)
+  const at = new Map(a.nodes.map((id, i) => [id, i]))
+  const joint = b.nodes.find((id) => at.has(id))
+  if (joint === undefined) return null
+  const ia = at.get(joint) as number
+  const ib = b.nodes.indexOf(joint)
+
+  // 起点侧按「从起点往祖先」的顺序走，终点侧正好相反 —— 拼起来才是起点到终点
+  const used = [...a.steps.slice(0, ia), ...b.steps.slice(0, ib)]
+  return {
+    segs: [
+      ...a.steps.slice(0, ia).map((step) => step.seg),
+      ...b.steps.slice(0, ib).map((step) => step.seg).reverse()
+    ],
+    pathMm: used.some((step) => step.mm === null)
+      ? null
+      : used.reduce((sum, step) => sum + (step.mm ?? 0), 0)
+  }
+}
+
+/**
+ * 导线长度的问题清单。**只有能算的地方才算，算不出来就不吭声**。
+ *
+ * 两条规则，一条硬一条软：
+ * 1. 硬：填的长度**不能比它走的路径还短**。线还要绕过分支点包扎、留压接余量，只会更长。
+ *    这条不用阈值，也不可能误报。
+ * 2. 软：同一条路径上的线，长度不该一个 1200 一个 2400。取中位数，偏离
+ *    `max(10%, 150mm)` 就提示 —— 差异应该只来自余量，不该差出一个分支段。
+ */
+export function lengthIssues(wires: WireRow[], tree: TreeDoc | null): string[] {
+  if (tree === null) return []
+  const nodeOfConnector = new Map<string, string>()
+  for (const node of tree.nodes) {
+    if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
+  }
+
+  const issues: string[] = []
+  /** 路径键 → 这一组的行（只在「长度填了」的行里分组）。 */
+  const groups = new Map<string, Array<{ name: string; mm: number; pathMm: number | null }>>()
+
+  wires.forEach((wire, index) => {
+    const length = wire.lengthMm
+    const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
+    const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
+    const route = routeBetween(tree, from, to)
+    if (route === null) return
+    if (length === null || length === undefined) {
+      // 没填长度就不分组：缺长度是另一条规则（`noLength`），不在这里喊
+      return
+    }
+    const name = (wire.no ?? '').trim() || `第 ${index + 1} 行`
+    if (route.pathMm !== null && length < route.pathMm) {
+      issues.push(
+        `${name}：填了 ${length}mm，比它走的路径 ${route.pathMm}mm 还短（导线只会比路径长，不会短）`
+      )
+    }
+    const key = [...route.segs].sort().join('>')
+    const list = groups.get(key) ?? []
+    list.push({ name, mm: length, pathMm: route.pathMm })
+    groups.set(key, list)
+  })
+
+  for (const list of groups.values()) {
+    if (list.length < 2) continue
+    const sorted = [...list].sort((a, b) => a.mm - b.mm)
+    const median = sorted[Math.floor(sorted.length / 2)].mm
+    const tol = Math.max(median * 0.1, 150)
+    const low = sorted[0]
+    const high = sorted[sorted.length - 1]
+    if (high.mm - low.mm <= tol) continue
+    const path = low.pathMm === null ? '路径长度还没填全' : `路径 ${low.pathMm}mm`
+    issues.push(
+      `${low.name}～${high.name} 走同一条路径（${path}），长度却从 ${low.mm}mm 到 ${high.mm}mm：同一条路径上的线长应该一致，差异只该来自余量`
+    )
+  }
+  return issues
+}
+

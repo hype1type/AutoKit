@@ -264,8 +264,27 @@ function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardVi
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
 
-  // 主干：一根横穿画面的黑线
-  line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), INK)
+  /*
+   * 主干：**分段画**，每段的笔宽就是这一段束的粗细。
+   *
+   * 一根等粗的黑线看不出「A 之后只剩 17 根、F 之后只剩 4 根」——断面数字写了，
+   * 但人的眼睛先看粗细。束径由这一段里所有线的截面算出（`bundleDia`），
+   * 所以走到分叉点会缩下去，这是画法，也是事实。
+   */
+  if (board.runs.length > 0) {
+    /*
+     * 缩到 18% 时最细的一段只有 0.8 像素，不抬就消失；但**整组按同一个系数抬**，
+     * 不能像 `px()` 那样逐段保底 —— 逐段抬高会把「20 根 5.6」和「4 根 4.2」
+     * 一起抬到 1 像素，粗细差别正好被抹平，白画。
+     */
+    const thinnest = Math.min(...board.runs.map((run) => run.width))
+    const lift = Math.min(Math.max(1, 1 / Math.max(view.zoom, 0.05) / thinnest), 3)
+    for (const run of board.runs) {
+      line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, INK)
+    }
+  } else {
+    line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), INK)
+  }
 
   // 吊线：从汇总线拉到主干，落点画个小圆头
   for (const house of board.houses) {
@@ -276,7 +295,14 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     const onBranch = board.branches.some((item) => Math.abs(item.x - drop.x) < 1)
     if (onBranch) continue
     ctx.beginPath()
-    ctx.arc(drop.x, TRUNK_Y, Math.max(2.2, 1.2 / Math.max(view.zoom, 0.05)), 0, Math.PI * 2)
+    // 主干粗了以后，2.2 的小圆头会被埋进束里：半径至少比束的半宽大一截
+    ctx.arc(
+      drop.x,
+      TRUNK_Y,
+      Math.max(2.2, runWidthAt(board, drop.x) / 2 + 1.2, 1.2 / Math.max(view.zoom, 0.05)),
+      0,
+      Math.PI * 2
+    )
     ctx.fillStyle = INK
     ctx.fill()
   }
@@ -327,6 +353,39 @@ export function hitBranch(board: Board, x: number, y: number, tol = 8): BoardBra
   for (const item of board.branches) {
     if (Math.abs(x - item.x) <= tol && Math.abs(y - TRUNK_Y) <= tol * 1.2) return item
     if (x >= item.x - tol && x <= item.x + 44 + tol && y >= TRUNK_Y + 4 && y <= TRUNK_Y + 14 + tol) return item
+  }
+  return null
+}
+
+/** 主干在某个 x 处的笔宽（落点圆头要照着它长，不然会被粗束埋掉）。 */
+export function runWidthAt(board: Board, x: number): number {
+  const run = board.runs.find((item) => x >= item.x1 - 0.5 && x <= item.x2 + 0.5)
+  return run === undefined ? TRUNK_W : run.width
+}
+
+/**
+ * 双击主干命中了哪一段。
+ *
+ * 插入分支点这件事只有图上知道「你点在哪」：树里只知道段长，不知道段长被画了多长。
+ * 返回 `at` = 离段起点的 mm（按图上的比例换算，再夹在 10mm 与「段长 − 10mm」之间，
+ * 免得在端口上插出一个零长度段）。
+ */
+export function hitRun(
+  board: Board,
+  x: number,
+  y: number,
+  tol = 6
+): { run: Board['runs'][number]; at: number } | null {
+  for (const run of board.runs) {
+    const band = Math.max(run.width / 2 + tol, tol)
+    if (x < run.x1 - tol || x > run.x2 + tol) continue
+    if (Math.abs(y - TRUNK_Y) > band) continue
+    if (run.lenMm === null || run.lenMm <= 0) continue
+    const span = run.x2 - run.x1
+    const ratio = span <= 0 ? 0.5 : (x - run.x1) / span
+    const at = Math.min(Math.max(Math.round(run.lenMm * ratio), 10), run.lenMm - 10)
+    if (run.lenMm < 20) continue
+    return { run, at }
   }
   return null
 }

@@ -40,7 +40,7 @@ const emit = defineEmits<{
   summary: [{ nodes: number; segments: number; problems: number }]
 }>()
 
-const { nodes, segments, problems: backendProblems, picked, dirty, canUndo, canRedo, issues, load, clear, undo, redo, move: moveNode, unparent, add, remove, patchNode, patchSegment, pick } =
+const { nodes, segments, problems: backendProblems, picked, dirty, canUndo, canRedo, issues, load, clear, undo, redo, move: moveNode, unparent, add, remove, split, patchNode, patchSegment, pick } =
   useTreeDraft()
 const busy = ref(false)
 const loading = ref(false)
@@ -144,6 +144,22 @@ function addRoot(): void {
   add('分支点', selectedKind.value === 'node' ? selectedId.value : null)
 }
 
+/**
+ * 图上双击主干 = 在这一段中间插一个分支点。
+ *
+ * 插完**立刻存一次**：画板读的是后端那份走向，只改内存草稿的话，图上不会出现这个点
+ * —— 人点了半天没反应，比不让点更糟。存失败会把后端的问题清单报出来（多个起点之类），
+ * 草稿还在，可以接着改或撤销。
+ */
+async function splitAt(payload: { segmentId: string; atMm: number }): Promise<void> {
+  const issue = split(payload.segmentId, payload.atMm)
+  if (issue !== null) {
+    toastError(issue, '插入分支点')
+    return
+  }
+  await save()
+}
+
 function removeEdge(to: string): void {
   unparent(to)
 }
@@ -164,7 +180,7 @@ function removeEdge(to: string): void {
     </div>
 
     <div class="body">
-      <BoardCanvas :harness-id="harnessId" :reload-key="boardKey" />
+      <BoardCanvas :harness-id="harnessId" :reload-key="boardKey" @split="splitAt" />
 
       <aside v-if="structOpen" class="drawer">
         <div class="drawer-bar">

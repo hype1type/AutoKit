@@ -11,7 +11,7 @@
 
 import { computed } from 'vue'
 
-import type { ConnectorRow, PinSetRow, SpliceRow, WireRow } from '../api/harness'
+import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
 import {
   endpointGroups,
   flattenOptions,
@@ -27,7 +27,12 @@ export function useWireEndpoints(
   /** 本束的并接点（端点也可以落在它上面，§23）。 */
   splices: () => SpliceRow[],
   /** 草稿导线。 */
-  rows: () => WireRow[]
+  rows: () => WireRow[],
+  /**
+   * 走向树。有它才能查「这一行填的长度和它走的路径对不对得上」：
+   * 没填长度算不出路径，也就算不出这条账，所以它缺席时那两条安静跳过。
+   */
+  tree: () => TreeDoc | null = () => null
 ) {
   /**
    * 能当导线端点的东西，按接插件分组，并接点自成一组放最后。
@@ -38,7 +43,7 @@ export function useWireEndpoints(
   const groups = computed(() => endpointGroups(connectors(), pins(), splices()))
   const options = computed(() => flattenOptions(groups.value))
   /** 录入时的即时提示；真正的门在后端保存时（`wire_problems`）。 */
-  const issues = computed(() => localIssues(rows(), options.value))
+  const issues = computed(() => localIssues(rows(), options.value, tree()))
   /** 即时统计（存过之后以后端返回的为准，两者同规则）。 */
   const stats = computed(() => localStats(rows(), options.value))
 

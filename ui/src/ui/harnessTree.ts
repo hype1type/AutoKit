@@ -331,9 +331,49 @@ export function removeNode(data: TreeData, id: string): TreeData {
   return { nodes, segments: [...segments, ...kids.map((kid) => link(parent, kid))] }
 }
 
-/** 改一条分支段的长度 / 来源。`lengthMm` 传 null 表示清空。 */
-export function setSegmentLength(
+/**
+ * 在某条分支段的中间插一个分支点，把它拆成两段（图上双击主干就是这条路）。
+ *
+ * 返回拒绝理由（string），或者新数据 + 新节点 id。拒绝只有三种，都是「不知道拆在哪」：
+ * 段不在了、段还没填长度、拆分点落在端口上。
+ *
+ * 长度按 `atMm` 分给两段、来源照抄原来的 —— 拆分不改变总长，也不该改变「这个数是实测
+ * 还是估的」。**新段的 id 留空**，由后端分配（和「加节点」同一条路）。
+ */
+export function splitSegment(
   data: TreeData,
+  segmentId: string,
+  atMm: number
+): { data: TreeData; id: string } | string {
+  const segment = data.segments.find((item) => item.id === segmentId)
+  if (segment === undefined) return '这条分支段不在了（可能刚被删掉）'
+  const total = segment.lengthMm
+  if (total === null || total === undefined) {
+    return '这一段还没填长度，拆不了：不知道「拆在多少毫米处」'
+  }
+  const at = Math.round(atMm)
+  if (!Number.isFinite(at) || at <= 0 || at >= total) return `拆分点要在 0~${total}mm 之间`
+
+  const id = nextNewId(data.nodes)
+  const nodes = [...data.nodes, emptyNode(id, '分支点')]
+  const segments: TreeSegmentRow[] = []
+  for (const item of data.segments) {
+    if (item.id !== segmentId) {
+      segments.push(item)
+      continue
+    }
+    segments.push({ ...item, to: id, lengthMm: at })
+    segments.push({
+      ...link(id, item.to),
+      lengthMm: total - at,
+      lengthSrc: item.lengthSrc
+    })
+  }
+  return { data: { nodes, segments }, id }
+}
+
+/** 改一条分支段的长度 / 来源。`lengthMm` 传 null 表示清空。 */
+export function setSegmentLength(  data: TreeData,
   segmentId: string,
   lengthMm: number | null,
   lengthSrc: string

@@ -22,8 +22,8 @@ import {
   type TreeNodeRow
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
-import { buildBoard, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
-import { drawBoard, hitBranch, hitHouse } from '../../ui/harnessBoard/boardDraw'
+import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
+import { drawBoard, hitBranch, hitHouse, hitRun } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -31,7 +31,11 @@ const props = defineProps<{
   reloadKey?: number
 }>()
 
-const emit = defineEmits<{ pick: [id: string] }>()
+const emit = defineEmits<{
+  pick: [id: string]
+  /** 双击主干：要在这一段中间插一个分支点。`at` 是离段起点的 mm。 */
+  split: [payload: { segmentId: string; atMm: number }]
+}>()
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 const board = ref<Board | null>(null)
@@ -41,6 +45,10 @@ const hovered = ref<BoardHouse | null>(null)
 const picked = ref<BoardBranch | null>(null)
 /** 本会话核对过的分支点：只活在内存里，不写数据 —— 核对是人的动作，不是数据的字段。 */
 const checked = ref<Set<string>>(new Set())
+/** 已经聚焦过的分支点 id：同一个点再点一次就退回全图。 */
+const focusedId = ref('')
+/** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
+const listOpen = ref(false)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
@@ -181,6 +189,7 @@ function syncSize(): void {
 function rebuild(fitAfter = true): void {
   // 换了范围 / 重读了数据：之前点开的那张卡说的是旧图上的事
   picked.value = null
+  focusedId.value = ''
   if (source === null) {
     board.value = null
     paint()
@@ -238,7 +247,44 @@ function onPickBranch(event: Event): void {
   const id = (event.target as HTMLSelectElement).value
   const data = board.value
   if (data === null) return
-  picked.value = id === '' ? null : data.branches.find((item) => item.id === id) ?? null
+  const item = data.branches.find((row) => row.id === id)
+  if (item === undefined) {
+    picked.value = null
+    focusedId.value = ''
+    return
+  }
+  openBranch(item)
+}
+
+/**
+ * 把某个点搬到视口中间，并把缩放推到能看清标签的级别。
+ *
+ * 全图适配只有 18~26%：这时候环和断面字是「知道有、但看不清」的状态。点这一下
+ * 就是为了核对这一处的账，所以至少 70% —— 但不再放大已经更大的人手调过的缩放。
+ */
+function focusOn(x: number, y: number): void {
+  const element = canvas.value
+  if (element === null) return
+  const w = element.clientWidth
+  const h = element.clientHeight
+  if (w === 0 || h === 0) return
+  if (view.zoom < 0.7) view.zoom = 0.7
+  view.panX = w / 2 - x * view.zoom
+  view.panY = h / 2 - y * view.zoom
+  paint()
+}
+
+/** 打开一个分支点：第一次点=聚焦，同一个点再点一次=退回全图。 */
+function openBranch(item: BoardBranch): void {
+  if (picked.value?.id === item.id && focusedId.value === item.id) {
+    picked.value = null
+    focusedId.value = ''
+    fit()
+    return
+  }
+  picked.value = item
+  focusedId.value = item.id
+  focusOn(item.x, TRUNK_Y)
 }
 
 function zoomAt(sx: number, sy: number, factor: number): void {
@@ -368,10 +414,11 @@ function onUp(event: PointerEvent): void {
       if (at !== null) {
         const spot = hitBranch(board.value, at.x, at.y, branchTol())
         if (spot !== null) {
-          picked.value = spot
+          openBranch(spot)
         } else {
           const hit = hitHouse(board.value, at.x, at.y)
           picked.value = null
+          focusedId.value = ''
           if (hit !== null) emit('pick', hit.id)
         }
       }
@@ -382,6 +429,53 @@ function onUp(event: PointerEvent): void {
 }
 
 let observer: ResizeObserver | null = null
+
+/**
+ * 在主干上插入分支点：双击，或者右键（右键更稳 —— 双击在缩到 18% 时手一晃就变成
+ * 两次点选）。两个手势走同一段代码。
+ */
+function splitAtPointer(event: MouseEvent): void {
+  const element = canvas.value
+  const data = board.value
+  if (element === null || data === null) return
+  const rect = element.getBoundingClientRect()
+  const at = {
+    x: (event.clientX - rect.left - view.panX) / view.zoom,
+    y: (event.clientY - rect.top - view.panY) / view.zoom
+  }
+  // 容差按屏幕像素给（至少 10px）：缩到 18% 时主干只有一两个像素宽，写死世界坐标就点不中
+  const hit = hitRun(data, at.x, at.y, Math.max(10, 10 / view.zoom))
+  if (hit === null) return
+  emit('split', { segmentId: hit.run.id, atMm: hit.at })
+}
+
+function onDblClick(event: MouseEvent): void {
+  const data = board.value
+  if (data === null) {
+    fit()
+    return
+  }
+  const element = canvas.value
+  if (element === null) {
+    fit()
+    return
+  }
+  const rect = element.getBoundingClientRect()
+  const at = {
+    x: (event.clientX - rect.left - view.panX) / view.zoom,
+    y: (event.clientY - rect.top - view.panY) / view.zoom
+  }
+  if (hitRun(data, at.x, at.y, Math.max(10, 10 / view.zoom)) === null) {
+    fit()
+    return
+  }
+  splitAtPointer(event)
+}
+
+function onContext(event: MouseEvent): void {
+  event.preventDefault()
+  splitAtPointer(event)
+}
 
 onMounted(() => {
   syncSize()
@@ -435,6 +529,16 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         <button type="button" class="btn" title="缩小" @click="zoomBy(1 / 1.2)">−</button>
         <span class="zval">{{ zoomText }}</span>
         <button type="button" class="btn" title="放大" @click="zoomBy(1.2)">＋</button>
+        <button
+          v-if="board !== null && board.branches.length > 0"
+          type="button"
+          class="btn wide"
+          :class="{ on: listOpen }"
+          :title="`分支点：${board.branches.length} 处`"
+          @click="listOpen = !listOpen"
+        >
+          分支点 {{ board.branches.length }}
+        </button>
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
           导出
@@ -450,14 +554,35 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         @pointermove="onMove"
         @pointerup="onUp"
         @pointercancel="onUp"
-        @dblclick="fit"
+        @dblclick="onDblClick"
+        @contextmenu="onContext"
       />
       <div v-if="loading" class="mask">正在读线束…</div>
       <div v-else-if="board !== null && board.houses.length === 0" class="mask">
         {{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '这条线束还没有接插件，先加接插件再来画' }}
       </div>
-      <div v-if="picked !== null" class="spot">
-        <div class="spot-head">
+      <div v-if="listOpen && board !== null" class="branch-panel">
+        <div class="bp-head">
+          <b>分支点</b>
+          <span class="em">{{ board.branches.length }} 处</span>
+          <button type="button" class="x" title="关闭" @click="listOpen = false">×</button>
+        </div>
+        <p class="bp-tip">在主干上右键（或双击）= 在这里插一个分支点</p>
+        <ul>
+          <li
+            v-for="item in board.branches"
+            :key="item.id"
+            :class="{ on: picked?.id === item.id, warn: item.level === 'warn' }"
+            @click="openBranch(item)"
+          >
+            <span class="bp-name">{{ checked.has(item.id) ? '✓' : '' }}{{ item.short }}</span>
+            <span class="bp-mm">{{ item.mm }}mm</span>
+            <span class="bp-flow">分{{ item.own }} · 过{{ item.along }}</span>
+            <span class="bp-dia">{{ item.diaMm === null ? '—' : `${item.diaMm.toFixed(1)}mm` }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="picked !== null" class="spot">        <div class="spot-head">
           <b>{{ picked.name }}</b>
           <span class="chip" :class="picked.level">
             {{ picked.level === 'warn' ? '断面不对' : picked.level === 'info' ? '可合并' : '断面闭合' }}
@@ -466,6 +591,10 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         </div>
         <dl class="spot-body">
           <div><dt>距根</dt><dd>{{ picked.mm }} mm</dd></div>
+          <div v-if="picked.diaMm !== null">
+            <dt>束径</dt>
+            <dd>{{ picked.diaMm.toFixed(1) }} mm <span class="em">截面算</span></dd>
+          </div>
           <div><dt>进入</dt><dd>{{ picked.pass }} 根</dd></div>
           <div>
             <dt>分出</dt>
@@ -578,6 +707,109 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 
 .btn.wide {
   padding: 0 10px;
+}
+
+.btn.on {
+  border-color: var(--accent, #4a69bd);
+  color: var(--accent, #4a69bd);
+  background: #eef2fb;
+}
+
+/*
+ * 分支点面板。不是「树」也不是「图」，是这两者之间那张**账本**：
+ * 哪几处、距根多少、分出几根、留下的束有多粗。
+ * 缩到 18% 时图上环只有两三像素，人得先能在这儿看清有几处，再决定去图上核哪一处。
+ */
+.branch-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 268px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 6px 20px rgba(31, 36, 48, 0.12);
+  font-size: 11.5px;
+  overflow: hidden;
+}
+
+.bp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+}
+
+.bp-head .em {
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+.bp-head .x {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.bp-tip {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+.branch-panel ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.branch-panel li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-panel li:hover {
+  background: #f3f6fb;
+}
+
+.branch-panel li.on {
+  background: #eef2fb;
+  box-shadow: inset 2px 0 0 var(--accent, #4a69bd);
+}
+
+.branch-panel li.warn {
+  color: #d93b30;
+}
+
+.bp-name {
+  font-weight: 600;
+}
+
+.bp-mm,
+.bp-dia {
+  color: var(--muted, #6b7280);
+}
+
+.bp-dia {
+  text-align: right;
+  min-width: 46px;
 }
 
 .zval {
