@@ -48,6 +48,67 @@ const loading = ref(false)
 /** 结构抽屉：默认收起，只留画板。 */
 const structOpen = ref(false)
 
+/**
+ * 抽屉占的是**一列**，不是压在画板上的一层浮层。
+ *
+ * 压上去看着「画板没变」，代价是 8 米的束永远看不到末端 —— 右边被抽屉盖掉一截，
+ * 人以为图就是这样。占一列则画板自己变窄、自己重排，看到的就是它真实的宽度。
+ */
+const drawerW = ref(560)
+const bodyRef = ref<HTMLElement | null>(null)
+const inspectRef = ref<HTMLElement | null>(null)
+/** 检查器高度：0 = 自动（最多 48%），拖过分隔条之后用像素。 */
+const inspectH = ref(0)
+
+const GRIP_MIN = 320
+const GRIP_MAX = 900
+const GRIP_HOME = 560
+
+let gripFrom: { x: number; w: number } | null = null
+
+function onGripDown(event: PointerEvent): void {
+  gripFrom = { x: event.clientX, w: drawerW.value }
+  window.addEventListener('pointermove', onGripMove)
+  window.addEventListener('pointerup', onGripUp, { once: true })
+  event.preventDefault()
+}
+
+function onGripMove(event: PointerEvent): void {
+  if (gripFrom === null) return
+  // 右边至少留 150px 画板：抽屉拉到最大也不能把画板拉没了
+  const room = Math.max(GRIP_MIN, (bodyRef.value?.clientWidth ?? 900) - 150)
+  const max = Math.min(GRIP_MAX, room)
+  drawerW.value = Math.min(max, Math.max(GRIP_MIN, gripFrom.w + (gripFrom.x - event.clientX)))
+}
+
+function onGripUp(): void {
+  gripFrom = null
+  window.removeEventListener('pointermove', onGripMove)
+}
+
+function resetGrip(): void {
+  drawerW.value = GRIP_HOME
+}
+
+let splitFrom: { y: number; h: number } | null = null
+
+function onSplitDown(event: PointerEvent): void {
+  splitFrom = { y: event.clientY, h: inspectRef.value?.clientHeight ?? 160 }
+  window.addEventListener('pointermove', onSplitMove)
+  window.addEventListener('pointerup', onSplitUp, { once: true })
+  event.preventDefault()
+}
+
+function onSplitMove(event: PointerEvent): void {
+  if (splitFrom === null) return
+  inspectH.value = Math.min(420, Math.max(96, splitFrom.h + (splitFrom.y - event.clientY)))
+}
+
+function onSplitUp(): void {
+  splitFrom = null
+  window.removeEventListener('pointermove', onSplitMove)
+}
+
 /** 画板重画用的计数：存过一次结构就 +1（画板自己会重读）。 */
 const boardKey = ref(0)
 
@@ -268,31 +329,44 @@ async function removeNodeAt(id: string): Promise<void> {
       </div>
     </div>
 
-    <div class="body">
+    <div ref="bodyRef" class="body">
       <BoardCanvas :harness-id="harnessId" :reload-key="boardKey" @split="splitAt" />
 
-      <aside v-if="structOpen" class="drawer">
+      <aside v-if="structOpen" class="drawer" :style="{ width: `${drawerW}px` }">
+        <div
+          class="grip"
+          title="拖动改宽度，双击复位"
+          @pointerdown="onGripDown"
+          @dblclick="resetGrip"
+        >
+          <i /><i /><i />
+        </div>
+
         <div class="drawer-bar">
           <span class="dtitle">走向结构</span>
+          <span class="dcount">{{ nodes.length }} 节点 / {{ segments.length }} 段</span>
+          <span class="sep" />
           <el-button
             size="small"
             :icon="RefreshLeft"
             :disabled="!canUndo"
-            title="撤销"
+            title="撤销（Ctrl+Z）"
             @click="undo()"
           />
           <el-button
             size="small"
             :icon="RefreshRight"
             :disabled="!canRedo"
-            title="重做"
+            title="重做（Ctrl+Shift+Z）"
             @click="redo()"
           />
           <el-button size="small" :icon="Plus" @click="addRoot">加节点</el-button>
+          <span class="sp" />
           <el-button size="small" type="primary" :loading="busy" :disabled="!dirty" @click="save">
             保存走向
           </el-button>
         </div>
+
         <div class="drawer-body">
           <TreeCanvas
             :nodes="nodes"
@@ -306,7 +380,14 @@ async function removeNodeAt(id: string): Promise<void> {
             @pick="pick($event)"
             @move="move"
           />
-          <div class="inspector">
+
+          <div class="hsplit" title="拖动改检查器高度" @pointerdown="onSplitDown" />
+
+          <div
+            ref="inspectRef"
+            class="inspect-wrap"
+            :style="inspectH > 0 ? { height: `${inspectH}px`, maxHeight: `${inspectH}px` } : {}"
+          >
             <TreeInspector
               :nodes="nodes"
               :segments="segments"
@@ -395,12 +476,13 @@ async function removeNodeAt(id: string): Promise<void> {
   color: #fff;
 }
 
-/* 画板占满，抽屉从右侧压出来（不挤画板宽度，收起时图不跳） */
+/* 画板占剩下的宽度，抽屉**占一列**（不是压上去的一层浮层：压上去 8 米的束永远看不到末端） */
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
   position: relative;
+  overflow: hidden;
 }
 
 .body > :first-child {
@@ -409,34 +491,92 @@ async function removeNodeAt(id: string): Promise<void> {
 }
 
 .drawer {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 420px;
+  flex: 0 0 auto;
+  position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--border);
   background: var(--panel);
-  box-shadow: -6px 0 18px rgba(15, 23, 42, 0.08);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 22px rgba(15, 23, 42, 0.07);
   z-index: 5;
+}
+
+/* 左边界那道抓手：拖它改宽度（320–900），双击复位 560 */
+.grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 9px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: col-resize;
+}
+
+.grip::before {
+  content: '';
+  position: absolute;
+  width: 2px;
+  height: calc(100% - 24px);
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.grip i {
+  position: relative;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.grip:hover::before {
+  background: var(--accent-soft);
+}
+
+.grip:hover i {
+  background: var(--accent);
 }
 
 .drawer-bar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--border);
+  background: var(--toolbar-bg);
 }
 
 .dtitle {
   font-size: 12px;
+  font-weight: 600;
+}
+
+.dcount {
+  font-size: 11px;
   color: var(--muted);
-  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.sp {
+  flex: 1;
 }
 
 .drawer-body {
@@ -451,10 +591,46 @@ async function removeNodeAt(id: string): Promise<void> {
   min-height: 0;
 }
 
-.inspector {
+/* 检查器上边界：拖它改高度（96–420），不用时是自动（最多 48%）。
+   做 11px 而不是 1px：这条线是整块抽屉里唯一的「把手」，太细了根本抓不住。 */
+.hsplit {
+  flex: 0 0 11px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.hsplit::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--border);
+}
+
+.hsplit::after {
+  content: '';
+  width: 34px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.hsplit:hover::after {
+  background: var(--accent);
+}
+
+.inspect-wrap {
   flex: 0 0 auto;
-  max-height: 46%;
+  max-height: 48%;
+  min-height: 104px;
   overflow: auto;
-  border-top: 1px solid var(--border);
+  background: var(--panel);
 }
 </style>

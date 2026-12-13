@@ -178,6 +178,15 @@ async function toggleFull(): Promise<void> {
   fit()
 }
 
+/**
+ * 画布尺寸变了（窗口缩放、结构抽屉占一列、进出全屏）：重设位图，并且**重新适应**。
+ *
+ * 结构抽屉以前是压在画板上的浮层，画板宽度不变、图也不会动；现在它占一列，
+ * 画板真的会变窄 —— 不重新适应的话 8 米的主干右半截就被裁在视口外，看起来像图缺了。
+ * 只在幅度超过 8% 时重适应：一两像素的抖动不该把人手动缩放的视角洗掉。
+ */
+let lastSize = { w: 0, h: 0 }
+
 function syncSize(): void {
   const element = canvas.value
   if (element === null) return
@@ -185,8 +194,15 @@ function syncSize(): void {
   const w = element.clientWidth
   const h = element.clientHeight
   if (w === 0 || h === 0) return
+  const changed =
+    lastSize.w > 0 && Math.abs(w - lastSize.w) / lastSize.w > 0.08
   element.width = Math.round(w * dpr)
   element.height = Math.round(h * dpr)
+  lastSize = { w, h }
+  if (changed) {
+    fit()
+    return
+  }
   paint()
 }
 

@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../src/api/harness'
 import {
+  FLOW_MIN_GAP,
   NODE_H,
   NODE_W,
   STEP_X,
@@ -22,6 +23,7 @@ import {
   childrenOf,
   clipText,
   detach,
+  layoutFlow,
   layoutTree,
   localTreeIssues,
   nextNewId,
@@ -280,5 +282,67 @@ describe('走向编辑', () => {
     const data = sampleTree()
     data.nodes.push(node('n-9'))
     expect(localTreeIssues(data).join('\n')).toContain('孤立')
+  })
+})
+
+describe('layoutFlow（结构抽屉的主线式布局）', () => {
+  function flow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]) {
+    return layoutFlow(nodes, segments)
+  }
+  function xy(layout: ReturnType<typeof layoutFlow>, id: string) {
+    const found = layout.nodes.find((item) => item.id === id)
+    expect(found, `节点 ${id} 应该有坐标`).toBeTruthy()
+    return found as { x: number; y: number }
+  }
+  /** 主干 → 一个分支点，分支点下面一条吊线（和演示数据同一形状）。 */
+  function trunkWithLeg() {
+    return flow(
+      [node('n-1', '接插件', 'c-1'), node('n-2'), node('n-3'), node('n-4', '接插件', 'c-2')],
+      [segment('n-1', 'n-2', 800), segment('n-2', 'n-3', 1400), segment('n-2', 'n-4', 250)]
+    )
+  }
+
+  it('主干往右走，吊线往下排、横坐标不动', () => {
+    const layout = trunkWithLeg()
+    const root = xy(layout, 'n-1')
+    const junction = xy(layout, 'n-2')
+    const next = xy(layout, 'n-3')
+    const leg = xy(layout, 'n-4')
+
+    expect(junction.x).toBeGreaterThan(root.x)
+    expect(next.x).toBeGreaterThan(junction.x)
+    // 吊线不往右走，只往下 —— 不然看起来像主干又分出一条向右的支
+    expect(leg.x).toBe(junction.x)
+    expect(leg.y).toBeGreaterThan(junction.y)
+  })
+
+  it('横轴按段长等比：1400 的段步长大于 800 的段', () => {
+    const layout = trunkWithLeg()
+    const root = xy(layout, 'n-1')
+    const junction = xy(layout, 'n-2')
+    const next = xy(layout, 'n-3')
+    expect(next.x - junction.x).toBeGreaterThan(junction.x - root.x)
+  })
+
+  it('短段被撑到最小间距，标签不许撞在一起', () => {
+    const layout = flow([node('n-1'), node('n-2')], [segment('n-1', 'n-2', 50)])
+    expect(xy(layout, 'n-2').x - xy(layout, 'n-1').x).toBeGreaterThanOrEqual(FLOW_MIN_GAP)
+  })
+
+  it('主轴那条边标 trunk，吊线不标', () => {
+    const layout = trunkWithLeg()
+    const trunkIds = layout.edges.filter((edge) => edge.trunk).map((edge) => edge.id)
+    expect(trunkIds).toContain('n-1-n-2')
+    expect(trunkIds).toContain('n-2-n-3')
+    expect(trunkIds).not.toContain('n-2-n-4')
+  })
+
+  it('两个根 / 成环的节点也各有坐标，一个都不许丢', () => {
+    const layout = flow(
+      [node('a'), node('b'), node('c')],
+      [segment('a', 'b'), segment('b', 'a')]
+    )
+    expect(layout.nodes.map((item) => item.id).sort()).toEqual(['a', 'b', 'c'])
+    expect(xy(layout, 'c').y).toBeGreaterThan(0)
   })
 })

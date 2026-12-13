@@ -60,6 +60,11 @@ const parent = computed(() =>
 
 const kids = computed(() => (node.value ? childrenOf(props.segments, node.value.id) : []))
 
+/** 下级写成一行：图上认名字，别在这里又抛一串 id。 */
+const kidsText = computed(() =>
+  kids.value.length ? kids.value.map((id) => nameOf(id)).join('，') : '没有下级'
+)
+
 /** 能当上级的节点：挂过去不会成环的那些（和拖拽同一套判断）。 */
 const parentOptions = computed(() => {
   const current = node.value
@@ -133,65 +138,90 @@ function metersText(): string {
 <template>
   <div class="inspector">
     <div v-if="node" class="body">
-      <div class="title">节点</div>
-      <label class="row">
-        <span>名称</span>
-        <el-input
-          size="small"
-          :model-value="node.name"
-          placeholder="备注（留空就显示接插件编号）"
-          @update:model-value="(value: string) => emit('patchNode', { name: value })"
-        />
-      </label>
-      <label class="row">
-        <span>类型</span>
-        <el-select
-          size="small"
-          :model-value="node.kind"
-          @update:model-value="(value: string) => emit('patchNode', { kind: value })"
-        >
-          <el-option v-for="kind in TREE_KINDS" :key="kind" :label="kind" :value="kind" />
-        </el-select>
-      </label>
-      <label v-if="node.kind === '接插件'" class="row">
-        <span>接插件</span>
-        <el-select
-          size="small"
-          filterable
-          :model-value="node.connector"
-          placeholder="选这条线束里的接插件"
-          @update:model-value="(value: string) => emit('patchNode', { connector: value })"
-        >
-          <el-option
-            v-for="item in connectors"
-            :key="item.id"
-            :label="connectorLabel(item)"
-            :value="item.id"
-            :disabled="holderOf(item.id) !== null && holderOf(item.id)?.id !== node.id"
-          />
-        </el-select>
-      </label>
-      <label class="row">
-        <span>上级</span>
-        <el-select
-          size="small"
-          :model-value="parent"
-          placeholder="（无：它是起点）"
-          @update:model-value="(value: string) => (value ? emit('moveTo', value) : emit('unparent'))"
-        >
-          <el-option label="（无：它是起点）" value="" />
-          <el-option
-            v-for="option in parentOptions"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value"
-          />
-        </el-select>
-      </label>
-      <div class="hint">
-        {{ kids.length ? `下面挂着 ${kids.length} 个节点` : '没有下级' }}；挪节点也可以直接拖。
+      <div class="ihead">
+        <b>{{ nameOf(node.id) }}</b>
+        <span class="kind">{{ node.kind }}</span>
+        <span class="sp" />
+        <span class="iid">{{ node.id }}</span>
       </div>
-      <div class="actions">
+
+      <div class="grid">
+        <label class="field">
+          <span>名称</span>
+          <div class="ctl">
+            <el-input
+              size="small"
+              :model-value="node.name"
+              placeholder="备注（留空就显示接插件编号）"
+              @update:model-value="(value: string) => emit('patchNode', { name: value })"
+            />
+          </div>
+        </label>
+        <label class="field">
+          <span>类型</span>
+          <div class="ctl">
+            <el-select
+              size="small"
+              :model-value="node.kind"
+              @update:model-value="(value: string) => emit('patchNode', { kind: value })"
+            >
+              <el-option v-for="kind in TREE_KINDS" :key="kind" :label="kind" :value="kind" />
+            </el-select>
+          </div>
+        </label>
+
+        <label v-if="node.kind === '接插件'" class="field wide">
+          <span>接插件</span>
+          <div class="ctl">
+            <el-select
+              size="small"
+              filterable
+              :model-value="node.connector"
+              placeholder="选这条线束里的接插件"
+              @update:model-value="(value: string) => emit('patchNode', { connector: value })"
+            >
+              <el-option
+                v-for="item in connectors"
+                :key="item.id"
+                :label="connectorLabel(item)"
+                :value="item.id"
+                :disabled="holderOf(item.id) !== null && holderOf(item.id)?.id !== node.id"
+              />
+            </el-select>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>上级</span>
+          <div class="ctl">
+            <el-select
+              size="small"
+              :model-value="parent"
+              placeholder="（无：它是起点）"
+              @update:model-value="(value: string) => (value ? emit('moveTo', value) : emit('unparent'))"
+            >
+              <el-option label="（无：它是起点）" value="" />
+              <el-option
+                v-for="option in parentOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </div>
+        </label>
+        <label class="field">
+          <span>下级</span>
+          <div class="ctl">
+            <el-input size="small" :model-value="kidsText" readonly />
+          </div>
+        </label>
+      </div>
+
+      <div class="ihint">
+        把它的标记拖到另一个节点上＝改挂接，也可以直接改上级；拖错了按 Ctrl+Z。
+      </div>
+      <div class="iactions">
         <el-button size="small" :icon="Plus" @click="emit('addChild', '分支点')">
           加下级
         </el-button>
@@ -202,40 +232,56 @@ function metersText(): string {
     </div>
 
     <div v-else-if="edge" class="body">
-      <div class="title">分支段 <span class="seg-no">{{ numbers.get(edge.id) ?? '' }}</span></div>
+      <div class="ihead">
+        <b>分支段</b>
+        <span v-if="numbers.get(edge.id)" class="kind">{{ numbers.get(edge.id) }}</span>
+        <span class="sp" />
+        <span class="iid">{{ edge.id }}</span>
+      </div>
+
       <div class="pair">
         <span>{{ nameOf(edge.from) }}</span>
         <span class="arrow">→</span>
         <span>{{ nameOf(edge.to) }}</span>
+        <span class="len">{{ metersText() }}</span>
       </div>
-      <label class="row">
-        <span>长度</span>
-        <el-input-number
-          size="small"
-          :model-value="edge.lengthMm"
-          :min="0"
-          :step="10"
-          :controls="false"
-          placeholder="mm"
-          @update:model-value="onLength"
-        />
-      </label>
-      <label class="row">
-        <span>来源</span>
-        <el-select
-          size="small"
-          :model-value="edge.lengthSrc"
-          :disabled="edge.lengthMm === null"
-          placeholder="实测 / 计算 / 估算"
-          @update:model-value="onSource"
-        >
-          <el-option v-for="item in LENGTH_SOURCES" :key="item" :label="item" :value="item" />
-        </el-select>
-      </label>
-      <div class="hint">
-        {{ metersText() }}。填了长度就必须选来源：不写来源的数是猜的，图纸上不能出现猜的数。
+
+      <div class="grid">
+        <label class="field">
+          <span>长度</span>
+          <div class="ctl">
+            <el-input-number
+              size="small"
+              :model-value="edge.lengthMm"
+              :min="0"
+              :step="10"
+              :controls="false"
+              placeholder="mm"
+              @update:model-value="onLength"
+            />
+          </div>
+        </label>
+        <label class="field">
+          <span>来源</span>
+          <div class="ctl">
+            <el-select
+              size="small"
+              :model-value="edge.lengthSrc"
+              :disabled="edge.lengthMm === null"
+              placeholder="实测 / 计算 / 估算"
+              @update:model-value="onSource"
+            >
+              <el-option v-for="item in LENGTH_SOURCES" :key="item" :label="item" :value="item" />
+            </el-select>
+          </div>
+        </label>
       </div>
-      <div class="actions">
+
+      <div class="ihint">
+        填了长度就必须选来源：不写来源的数是猜的，图纸上不能出现猜的数。
+        主干的横轴按段长等比 —— 把 1400 改成 2200，图上这一段会立刻变长。
+      </div>
+      <div class="iactions">
         <el-button
           size="small"
           :icon="Delete"
@@ -249,92 +295,136 @@ function metersText(): string {
     </div>
 
     <div v-else class="body empty">
-      <div class="title">没选中</div>
-      <p>点一个盒子改它的属性；点一条连线改长度。</p>
-      <p class="hint">拖动盒子 = 把它挂到另一个盒子下面（拖错就按撤销）。</p>
+      <div class="iempty">
+        点一个标记改属性，点一条线改长度。<em>拖标记 = 挂到别的节点下面。</em><br />
+        空白处点一下取消选中；滚轮缩放，拖空白平移。
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* 检查器横跨抽屉**全宽**：以前是 268px 的一条窄栏，右边一片空，两个字段挤一行又放不下 */
 .inspector {
-  width: 268px;
-  flex: none;
+  width: 100%;
   height: 100%;
   min-height: 0;
   overflow: auto;
-  /* 右侧属性面板：一条左竖线，不套卡片 —— 画布和它本来就是同一块工作区 */
-  border-left: 1px solid var(--border);
   background: var(--panel);
-  padding: 10px 12px 14px;
+  padding: 10px 12px 12px;
 }
 
-.title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
+.ihead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
-/* 段号是派生的（不落数据），用等宽字摆明它是「编号」不是名字的一部分 */
-.seg-no {
-  margin-left: 4px;
-  font-family: var(--mono);
-  font-weight: 500;
-  color: var(--muted);
+.ihead b {
+  font-size: 12px;
 }
 
-.row {
+.kind {
+  font-size: 10px;
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+.sp {
+  flex: 1;
+}
+
+.iid {
+  font: 10.5px/1 var(--mono);
+  color: var(--hint-text);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.field {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+  min-width: 0;
   font-size: 12px;
 }
 
-.row > span {
-  width: 48px;
-  flex: none;
+.field > span {
+  flex: 0 0 52px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.field .ctl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.field .ctl :deep(.el-select),
+.field .ctl :deep(.el-input),
+.field .ctl :deep(.el-input-number) {
+  width: 100%;
+  min-width: 0;
+}
+
+.field.wide {
+  grid-column: 1 / -1;
+}
+
+.ihint {
+  margin-top: 9px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--hint-text);
+}
+
+.iactions {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.iempty {
+  padding: 10px 2px;
+  font-size: 12px;
+  line-height: 1.95;
   color: var(--muted);
 }
 
-.row :deep(.el-select),
-.row :deep(.el-input),
-.row :deep(.el-input-number) {
-  flex: 1;
-  min-width: 0;
+.iempty em {
+  font-style: normal;
+  color: var(--hint-text);
 }
 
 .pair {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  margin-bottom: 10px;
-  color: var(--text);
-  word-break: break-all;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  background: var(--accent-soft);
+  border-radius: 4px;
+  overflow: hidden;
 }
 
-.arrow {
-  color: var(--muted);
+.pair .arrow {
+  flex: none;
+  color: var(--accent-deep);
 }
 
-.hint {
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--hint-text);
-  margin-bottom: 8px;
-}
-
-.actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.empty p {
-  margin: 0 0 6px;
-  font-size: 12px;
-  color: var(--muted);
+.pair .len {
+  margin-left: auto;
+  flex: none;
+  font: 11px/1 var(--mono);
+  color: var(--accent-deep);
 }
 </style>

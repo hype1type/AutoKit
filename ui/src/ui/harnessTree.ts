@@ -147,6 +147,169 @@ export function layoutTree(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Tr
   }
 }
 
+// ───────────────────── 主线式布局（结构抽屉用，跟盒子布局并存） ─────────────────────
+
+/**
+ * 结构抽屉的画法：**主干沿 x 按段长等比，吊线往下排**。
+ *
+ * 为什么不用 `layoutTree` 那套 132×40 的盒子：抽屉只有 560px 宽，16 个盒子缩放后
+ * 每个点只剩二十来像素高，名字根本读不出来 —— 图上那个点本来只是「路上的标记」
+ * （接插件是方块、分支点是圆），用 5px 的标记 + 两行 10px 字，同样的宽度能看清四五段。
+ *
+ * `FLOW_K = 0.11 px/mm`：1400 的段是 800 的 1.75 倍长，肉眼能分出来；
+ * 短段撑到 `FLOW_MIN_GAP`，否则两个标签会撞在一起。
+ */
+export const FLOW_K = 0.11
+export const FLOW_MIN_GAP = 78
+export const FLOW_DY = 72
+const FLOW_PAD_L = 30
+const FLOW_PAD_T = 26
+const FLOW_PAD_R = 60
+const FLOW_PAD_B = 36
+
+/** 一条带「是不是主轴」标记的边（画的时候主干画粗、吊线画细）。 */
+export interface FlowEdge extends PlacedEdge {
+  trunk: boolean
+}
+
+export interface FlowLayout {
+  nodes: PlacedNode[]
+  edges: FlowEdge[]
+  width: number
+  height: number
+  /** 主轴上的分支点（概览条上标成小方块的那一串）。 */
+  trunkOrder: string[]
+}
+
+/**
+ * 树 → 主线式坐标（标记中心）。
+ *
+ * 三条防御和 `layoutTree` 一致（两个上级只认第一个、环上断开、坏数据不许丢节点），
+ * 因为它们面对的是同一份可能被手改坏的 `meta.json`。
+ */
+export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): FlowLayout {
+  const known = new Set(nodes.map((node) => node.id).filter((id) => id !== ''))
+  const kids = new Map<string, TreeSegmentRow[]>()
+  const hasParent = new Set<string>()
+
+  for (const segment of segments) {
+    if (segment.from === segment.to) continue
+    if (!known.has(segment.from) || !known.has(segment.to)) continue
+    if (hasParent.has(segment.to)) continue
+    hasParent.add(segment.to)
+    const list = kids.get(segment.from)
+    if (list) list.push(segment)
+    else kids.set(segment.from, [segment])
+  }
+
+  const pos = new Map<string, Point>()
+  const trunkOf = new Map<string, string>()
+  const seen = new Set<string>()
+  let maxX = FLOW_PAD_L
+  let maxY = FLOW_PAD_T
+
+  function place(id: string, x: number, y: number): void {
+    if (seen.has(id)) return
+    seen.add(id)
+    pos.set(id, { x, y })
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+
+    const list = (kids.get(id) ?? []).filter((segment) => !seen.has(segment.to))
+    if (list.length === 0) return
+    const trunk = trunkChild(list, nodes, segments)
+    if (trunk !== undefined) trunkOf.set(id, trunk.id)
+
+    let leg = 0
+    for (const segment of list) {
+      const step = Math.max((segment.lengthMm ?? 0) * FLOW_K, FLOW_MIN_GAP)
+      if (trunk !== undefined && segment.id === trunk.id) {
+        place(segment.to, x + step, y)
+      } else {
+        leg += 1
+        place(segment.to, x, y + FLOW_DY * leg)
+      }
+    }
+  }
+
+  // 有多个根（数据坏的中间态）：一个根一排，全部摆出来，不藏
+  for (const node of nodes) {
+    if (node.id === '' || pos.has(node.id) || hasParent.has(node.id)) continue
+    place(node.id, FLOW_PAD_L, pos.size === 0 ? FLOW_PAD_T : maxY + 110)
+  }
+  // 成环的那部分没有根：逐个当根摆，宁可难看也不能少
+  for (const node of nodes) {
+    if (node.id === '' || pos.has(node.id)) continue
+    place(node.id, FLOW_PAD_L, maxY + 110)
+  }
+
+  const placed: PlacedNode[] = nodes
+    .filter((node) => pos.has(node.id))
+    .map((node) => {
+      const point = pos.get(node.id) as Point
+      return { id: node.id, x: point.x, y: point.y, depth: 0 }
+    })
+
+  const edges: FlowEdge[] = segments
+    .filter((segment) => segment.from !== segment.to && pos.has(segment.from) && pos.has(segment.to))
+    .map((segment) => ({
+      id: segment.id,
+      from: segment.from,
+      to: segment.to,
+      lengthMm: segment.lengthMm,
+      lengthSrc: segment.lengthSrc,
+      trunk: trunkOf.get(segment.from) === segment.id
+    }))
+
+  const trunkOrder = trunkBranchOrder(nodes, segments).filter((id) => pos.has(id))
+  return {
+    nodes: placed,
+    edges,
+    width: maxX + FLOW_PAD_R,
+    height: maxY + FLOW_PAD_B,
+    trunkOrder
+  }
+}
+
+/** 已摆节点的祖先 + 后代：悬停 / 选中时只留这一串亮着（其余压暗）。 */
+export function branchChainOf(
+  segments: TreeSegmentRow[],
+  id: string
+): Set<string> {
+  const parent = new Map<string, string>()
+  for (const segment of segments) {
+    if (segment.from === segment.to) continue
+    if (!parent.has(segment.to)) parent.set(segment.to, segment.from)
+  }
+  const kids = new Map<string, string[]>()
+  for (const segment of segments) {
+    if (segment.from === segment.to) continue
+    const list = kids.get(segment.from)
+    if (list) list.push(segment.to)
+    else kids.set(segment.from, [segment.to])
+  }
+  const keep = new Set<string>([id])
+  let cursor: string | undefined = id
+  const up = new Set<string>()
+  while (cursor !== undefined && !up.has(cursor)) {
+    up.add(cursor)
+    cursor = parent.get(cursor)
+    if (cursor !== undefined) keep.add(cursor)
+  }
+  const down = new Set<string>()
+  const walk = (from: string): void => {
+    if (down.has(from)) return
+    down.add(from)
+    for (const kid of kids.get(from) ?? []) {
+      keep.add(kid)
+      walk(kid)
+    }
+  }
+  walk(id)
+  keep.add(id)
+  return keep
+}
+
 /** 一个半小时宽的字符算 1，全角（中文）算 2 —— 截断按「看得见的宽度」算。 */
 function visualWidth(text: string): number {
   let width = 0

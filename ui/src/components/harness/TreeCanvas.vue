@@ -1,38 +1,34 @@
 <script setup lang="ts">
 /**
- * 走向画布。
+ * 走向画布（结构抽屉里那一块）。
  *
- * 三条在这份组件里必须成立：
- * 1. **只画不存**：坐标是算出来的（`layoutTree`），不写回数据 —— 改图 = 改数据，
- *    不存在「导出的图」这一层（`docs/harness-model.md` §8 第 6 条）。
- * 2. **永远等于表格里的数据**：节点 / 分支段直接来自草稿，画布不持有副本，
- *    所以「图上少一个节点」只可能是数据少一个节点。
- * 3. 数据画不出来时**不假装能画**：有问题的边不画曲线，问题列在顶上（不许折叠）。
+ * 这一版的画法换了：**不再把整棵树缩进一屏**，改成「主线式 + 可缩放视口」。
  *
- * 编辑期的拖拽不是「把盒子挪到那儿」：**拖到一个节点上 = 挂到它下面**。
- * 位置永远是算出来的，所以拖错了一下也不会有「图歪了」这种状态要收拾。
+ * 为什么换：`preserveAspectRatio` 那套会让 16 个节点永远缩到能塞进 560px 抽屉，
+ * 每个点只剩二十来像素，名字根本读不出来，也不像一张线束走向。现在按
+ * `layoutFlow` 摆（主干沿 x 按段长等比、吊线往下排），视口自己平移缩放，
+ * 默认**原大打开**：一进来读到的是前几段，后面靠底部概览条跳，而不是一团。
+ *
+ * 三条仍然成立：只画不存（坐标算出来的）、永远等于草稿里的数据、画不出来时不假装能画。
+ * 拖拽语义也没变：**拖到一个节点上 = 挂到它下面**，不是「把盒子挪到那儿」。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harness'
 import {
-  NODE_H,
-  NODE_W,
+  branchChainOf,
   branchLabels,
   clipText,
-  layoutTree,
-  nodeLines,
-  segmentLabel,
+  displayName,
+  layoutFlow,
   segmentNumbers,
-  type PlacedEdge,
-  type PlacedNode,
+  type FlowEdge,
   type Point
 } from '../../ui/harnessTree'
-
 const props = defineProps<{
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
-  /** 后端算的问题 + 本地看出来的问题：非空时顶上红框列出。 */
+  /** 后端算的问题 + 本地看出来的问题：非空时头部挂一个胶囊，点开列。 */
   problems: string[]
   /** 接插件：节点上要显示编号与型号。 */
   connectors: ConnectorRow[]
@@ -55,180 +51,376 @@ const emit = defineEmits<{
 /** 有走向时不许重铺：初版是猜的，改过的那棵不能被它盖掉。 */
 const canSeed = computed(() => props.nodes.length === 0 && props.busy !== true)
 
-const layout = computed(() => layoutTree(props.nodes, props.segments))
+const layout = computed(() => layoutFlow(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
 
-/**
- * 名字与段号都是**派生**的：无名的分支点图上写「分支点 G」，段写 `L3`。
- * 画板（`boardModel`）用的是同一个 `branchLabels`，所以两处永远是同一套名字。
- */
+/** 名字与段号都是派生的：与画板同一份 `branchLabels` / `segmentNumbers`。 */
 const labels = computed(() => branchLabels(props.nodes, props.segments))
 const numbers = computed(() => segmentNumbers(props.nodes, props.segments))
 
-/**
- * 视口至少这么大，内容不够时居中。
- *
- * `preserveAspectRatio` 默认按「视口 / 内容」里更小的那个比例缩放：
- * 一条只有 1 个节点的线束，内容框是 132×40，塞进 900×740 的画布会被放大
- * 5 倍多 —— 一个接线点占满半屏，看着像画错了。给视口垫到最小尺寸，
- * 缩放就恒定为 1 附近，节点保持设计尺寸。
- */
-const MIN_VIEW_W = 900
-const MIN_VIEW_H = 560
-const viewBox = computed(() => {
-  const w = Math.max(layout.value.width + 32, MIN_VIEW_W)
-  const h = Math.max(layout.value.height + 32, MIN_VIEW_H)
-  return `${(layout.value.width - w) / 2} ${(layout.value.height - h) / 2} ${w} ${h}`
-})
+// ───────────────────────────── 视口 ─────────────────────────────
 
-function kindOf(id: string): string {
-  switch (byId.value.get(id)?.kind) {
-    case '接插件':
-      return 'connector'
-    case '过孔':
-      return 'grommet'
-    case '固定点':
-      return 'fixed'
-    default:
-      return 'junction'
+/** 画布那块矩形（不含头部与问题条）：viewBox 必须与它同尺寸，点击才 1:1。 */
+const stage = ref<HTMLDivElement | null>(null)
+const svg = ref<SVGSVGElement | null>(null)
+/** 画布的实际像素尺寸（viewBox 就用它，1:1，不靠 preserveAspectRatio 缩放）。 */
+const size = ref({ w: 720, h: 460 })
+/** 缩放倍数与平移（屏幕像素，作用在内容的 `<g>` 上）。 */
+const k = ref(1)
+const tx = ref(22)
+const ty = ref(12)
+/** 用户动过视口之后就不自动「原大打开」了，免得一改数据把人的视角拽回去。 */
+const touched = ref(false)
+
+const MIN_K = 0.3
+const MAX_K = 2.6
+/** 底部概览条占的高度：内容不许躲到它后面。 */
+const MINI_H = 52
+
+const usable = computed(() => ({ w: size.value.w, h: Math.max(80, size.value.h - MINI_H) }))
+
+let observer: ResizeObserver | null = null
+
+function home(): void {
+  k.value = 1
+  tx.value = 22
+  ty.value = Math.max(8, (usable.value.h - layout.value.height) / 2)
+}
+
+function fit(): void {
+  touched.value = true
+  const view = usable.value
+  const w = layout.value.width || 1
+  const h = layout.value.height || 1
+  k.value = Math.max(MIN_K, Math.min((view.w - 20) / w, (view.h - 16) / h, 1.5))
+  tx.value = (view.w - w * k.value) / 2
+  ty.value = (view.h - h * k.value) / 2
+}
+
+function zoomAt(factor: number, atX?: number, atY?: number): void {
+  touched.value = true
+  const next = Math.min(MAX_K, Math.max(MIN_K, k.value * factor))
+  const px = atX ?? usable.value.w / 2
+  const py = atY ?? usable.value.h / 2
+  const cx = (px - tx.value) / k.value
+  const cy = (py - ty.value) / k.value
+  tx.value = px - cx * next
+  ty.value = py - cy * next
+  k.value = next
+}
+
+/** 屏幕 → 内容坐标（`tx` / `ty` 是屏幕像素，先减掉再除以倍数）。 */
+function toContent(event: PointerEvent): Point {
+  const rect = svg.value?.getBoundingClientRect()
+  if (!rect) return { x: 0, y: 0 }
+  return {
+    x: (event.clientX - rect.left - tx.value) / k.value,
+    y: (event.clientY - rect.top - ty.value) / k.value
   }
 }
 
+function onWheel(event: WheelEvent): void {
+  event.preventDefault()
+  const rect = svg.value?.getBoundingClientRect()
+  if (!rect) return
+  zoomAt(
+    event.deltaY < 0 ? 1.14 : 1 / 1.14,
+    event.clientX - rect.left,
+    event.clientY - rect.top
+  )
+}
+
+// ───────────────────────────── 悬停 / 压暗 ─────────────────────────────
+
+const hoverId = ref('')
+
+/** 聚焦的那个节点：选中的点优先，其次悬停（选中的是边时不算）。 */
+const focusId = computed(() => {
+  const selected = props.selectedId ?? ''
+  if (selected !== '' && byId.value.has(selected)) return selected
+  return hoverId.value
+})
+
+/** 只留「祖先 + 自己 + 后代」亮着，其余的压暗 —— 8 米的束一眼看不完，得给一串。 */
+const dimmed = computed(() => {
+  const focus = focusId.value ?? ''
+  if (focus === '') return new Set<string>()
+  const keep = branchChainOf(props.segments, focus)
+  return new Set(props.nodes.filter((node) => !keep.has(node.id)).map((node) => node.id))
+})
+
+// ───────────────────────────── 名字与标签 ─────────────────────────────
+
+/** 无名分支点：图上写的是 id，靠红圈提醒「它还没名字」。 */
+function isUnnamed(id: string): boolean {
+  const node = byId.value.get(id)
+  if (node === undefined || node.kind !== '分支点') return false
+  if (labels.value.get(id) !== undefined) return false
+  return (node.name ?? '').trim() === ''
+}
+
+function isPlug(id: string): boolean {
+  return byId.value.get(id)?.kind === '接插件'
+}
+
+function kindClass(id: string): string {
+  switch (byId.value.get(id)?.kind) {
+    case '接插件':
+      return 'plug'
+    case '过孔':
+      return 'grom'
+    case '固定点':
+      return 'fix'
+    default:
+      return 'junc'
+  }
+}
+
+/** 第一行：接插件写编号、分支点写字母（无名点退回 id 末段），其余写名字。 */
 function titleOf(id: string): string {
   const node = byId.value.get(id)
   if (!node) return id
-  return clipText(nodeLines(node, props.connectors, labels.value).title, 16)
+  if (node.kind === '分支点') {
+    const letter = labels.value.get(id) ?? ''
+    if (letter !== '') return letter
+    return node.name.trim() === '' ? node.id.replace(/^n-/, '') || '?' : clipText(node.name, 14)
+  }
+  return clipText(displayName(node, props.connectors, labels.value), 16)
 }
 
+/** 第二行：接插件给型号（对图纸时手里拿的是型号），分支点给 id（认字母，但要能追数据）。 */
 function subOf(id: string): string {
   const node = byId.value.get(id)
   if (!node) return ''
-  return clipText(nodeLines(node, props.connectors, labels.value).sub, 18)
+  if (node.kind === '接插件') {
+    const found = props.connectors.find((item) => item.id === node.connector)
+    return clipText(found?.model || found?.remark || '未选接插件', 16)
+  }
+  if (node.kind === '分支点') return node.id
+  return clipText(node.name.trim() === '' ? node.id : node.name, 14)
 }
 
 /**
- * 边上那句话：`L3 · 1.40 m · 实测`。
+ * 边上那句话：`L3 1.40`（段号 + 米数），没量长度写「未填」。
  *
- * 段号在前 —— 裁线表按段号排，图上看长度只是核对。段号是**派生**的（`segmentNumbers`），
- * 不写进数据：改结构时它会跟着重新排，存死一个号的话人一挪节点就要手工重排。
+ * 段号是**派生**的（`segmentNumbers`），不写进数据：改结构时跟着重排，
+ * 存死一个号的话人一挪节点就要手工重排。
  */
-function edgeText(edge: PlacedEdge): string {
+function edgeText(edge: FlowEdge): string {
   const no = numbers.value.get(edge.id) ?? ''
-  const label = segmentLabel(edge)
-  return no === '' ? label : `${no} · ${label}`
+  const mm = edge.lengthMm
+  const len = mm === null ? '未填' : (mm / 1000).toFixed(2)
+  return no === '' ? len : `${no} ${len}`
 }
 
-/** 父的右边缘 → 子的左边缘，一条水平的三次贝塞尔（走向图的读法是从左往右）。 */
-function edgePath(edge: PlacedEdge): string {
+function isVertical(edge: FlowEdge): boolean {
+  const from = points.value.get(edge.from)
+  const to = points.value.get(edge.to)
+  if (!from || !to) return false
+  return Math.abs(to.x - from.x) < 2
+}
+
+function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
-  const x1 = from.x + NODE_W / 2
-  const x2 = to.x - NODE_W / 2
-  const mid = (x1 + x2) / 2
-  return `M ${x1} ${from.y} C ${mid} ${from.y}, ${mid} ${to.y}, ${x2} ${to.y}`
+  if (isVertical(edge)) return `M ${from.x} ${from.y + 8} L ${to.x} ${to.y - 8}`
+  return `M ${from.x + 7} ${from.y} L ${to.x - 7} ${to.y}`
 }
 
-/** 长度标签摆在曲线的中点（半个弯的地方），不压线。 */
-function labelAt(edge: PlacedEdge): { x: number; y: number } {
-  const from = points.value.get(edge.from) as PlacedNode
-  const to = points.value.get(edge.to) as PlacedNode
-  return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 - 5 }
+/** 标签位置：主干压在线上方居中；吊线摆到线右侧，别盖住线。 */
+function edgeLabelAt(edge: FlowEdge): { x: number; y: number; anchor: 'middle' | 'start' } {
+  const from = points.value.get(edge.from)
+  const to = points.value.get(edge.to)
+  if (!from || !to) return { x: 0, y: 0, anchor: 'middle' }
+  if (isVertical(edge)) {
+    return { x: from.x + 9, y: (from.y + to.y) / 2 + 3, anchor: 'start' }
+  }
+  return { x: (from.x + to.x) / 2, y: from.y - 9, anchor: 'middle' }
 }
 
-// ───────────────────────────── 拖拽 ─────────────────────────────
+// ───────────────────────────── 拖拽 / 平移 ─────────────────────────────
 
-const svgRef = ref<SVGSVGElement | null>(null)
+const drag = ref<{ id: string; x: number; y: number; moved: boolean; over: string | null } | null>(
+  null
+)
+const panning = ref(false)
+let panStart: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
 
-/** 拖拽中：起点、当前指针（SVG 坐标）、是否真的动了、落点是哪个节点。 */
-const drag = ref<{
-  id: string
-  x: number
-  y: number
-  moved: boolean
-  over: string | null
-} | null>(null)
-
-/** 屏幕 → SVG 用户坐标。`viewBox` 会缩放，不能拿 clientX 当坐标用。 */
-function toSvg(event: PointerEvent): Point | null {
-  const svg = svgRef.value
-  const matrix = svg?.getScreenCTM()
-  if (!svg || !matrix) return null
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
-  return { x: point.x, y: point.y }
-}
-
-/** 指针落在哪个节点上（框内即算，不必精确到像素）。 */
+/** 指针落在哪个节点上（标记只有几像素，给 16px 的宽容）。 */
 function hitTest(point: Point, ignore: string): string | null {
+  let best: string | null = null
+  let bestDist = 16
   for (const node of layout.value.nodes) {
     if (node.id === ignore) continue
-    if (
-      Math.abs(point.x - node.x) <= NODE_W / 2 &&
-      Math.abs(point.y - node.y) <= NODE_H / 2
-    ) {
-      return node.id
+    const dist = Math.hypot(point.x - node.x, point.y - node.y)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = node.id
     }
   }
-  return null
+  return best
 }
 
 function onNodeDown(event: PointerEvent, id: string): void {
   if (!props.editable) return
-  const point = toSvg(event)
-  if (!point) return
+  const point = toContent(event)
   drag.value = { id, x: point.x, y: point.y, moved: false, over: null }
-  svgRef.value?.setPointerCapture(event.pointerId)
+  svg.value?.setPointerCapture(event.pointerId)
 }
 
-function onMove(event: PointerEvent): void {
-  const current = drag.value
-  if (!current) return
-  const point = toSvg(event)
-  if (!point) return
-  // 抖一下不算拖（手点的时候指针一定会移动一两个像素）
-  if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < 4) return
-  current.moved = true
-  current.x = point.x
-  current.y = point.y
-  current.over = hitTest(point, current.id)
+/** 空白处按下 = 准备平移（只有落在背景上才算，压到节点 / 边上不能拿走）。 */
+function onCanvasDown(event: PointerEvent): void {
+  const target = event.target as Element | null
+  if (target?.classList.contains('backdrop') !== true) return
+  panStart = { x: event.clientX, y: event.clientY, tx: tx.value, ty: ty.value, moved: false }
+  panning.value = true
+  svg.value?.setPointerCapture(event.pointerId)
 }
 
-function onUp(event: PointerEvent): void {
+function onPointerMove(event: PointerEvent): void {
   const current = drag.value
-  if (!current) return
-  drag.value = null
-  svgRef.value?.releasePointerCapture(event.pointerId)
-
-  if (!current.moved) {
-    // 没拖动 = 点选。点已选中的再点一下不取消：取消要按空白处（不然改完一格
-    // 顺手点一下盒子，面板就没了）
-    emit('pick', { kind: 'node', id: current.id })
+  if (current) {
+    const point = toContent(event)
+    if (!current.moved && Math.hypot(point.x - current.x, point.y - current.y) < 4) return
+    current.moved = true
+    current.x = point.x
+    current.y = point.y
+    current.over = hitTest(point, current.id)
     return
   }
-  if (current.over) emit('move', { id: current.id, parentId: current.over })
+  if (panStart === null) return
+  const dx = event.clientX - panStart.x
+  const dy = event.clientY - panStart.y
+  if (!panStart.moved && Math.hypot(dx, dy) < 3) return
+  panStart.moved = true
+  touched.value = true
+  tx.value = panStart.tx + dx
+  ty.value = panStart.ty + dy
+}
+
+function onPointerUp(event: PointerEvent): void {
+  const current = drag.value
+  if (current) {
+    drag.value = null
+    svg.value?.releasePointerCapture(event.pointerId)
+    if (!current.moved) {
+      emit('pick', { kind: 'node', id: current.id })
+      return
+    }
+    if (current.over) emit('move', { id: current.id, parentId: current.over })
+    return
+  }
+  if (panStart !== null) {
+    const wasPan = panStart.moved
+    panStart = null
+    panning.value = false
+    svg.value?.releasePointerCapture(event.pointerId)
+    // 没拖动就点了一下空白 = 取消选中
+    if (!wasPan) emit('pick', null)
+  }
 }
 
 /** 拖到没有节点的地方 = 什么也不做（松开在原地，数据一点没变）。 */
-const dragFrom = computed(() =>
-  drag.value ? points.value.get(drag.value.id) ?? null : null
+const dragFrom = computed(() => (drag.value ? points.value.get(drag.value.id) ?? null : null))
+
+// ───────────────────────────── 概览条 ─────────────────────────────
+
+const miniDots = computed(() =>
+  layout.value.nodes.map((node) => ({
+    id: node.id,
+    left: (node.x / (layout.value.width || 1)) * 100,
+    plug: isPlug(node.id),
+    trunk: layout.value.trunkOrder.includes(node.id),
+    hi: node.id === focusId.value
+  }))
+)
+
+/** 当前视口在整条上的位置（百分比），概览条那个框。 */
+const viewRect = computed(() => {
+  const w = layout.value.width || 1
+  const left = (0 - tx.value) / k.value / w * 100
+  const right = (size.value.w - tx.value) / k.value / w * 100
+  const L = Math.max(-1, Math.min(100, left))
+  const R = Math.max(L, Math.min(101, right))
+  return { left: L, width: Math.max(0.6, R - L) }
+})
+
+/** 点概览条哪儿，就把视口中心挪到哪一段（8 米的束靠它跳）。 */
+function jumpMini(event: PointerEvent): void {
+  const bar = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const pct = Math.min(1, Math.max(0, (event.clientX - bar.left) / bar.width))
+  touched.value = true
+  tx.value = usable.value.w / 2 - pct * layout.value.width * k.value
+}
+
+// ───────────────────────────── 问题胶囊 ─────────────────────────────
+
+const issueOpen = ref(false)
+
+// ───────────────────────────── 生命周期 ─────────────────────────────
+
+onMounted(() => {
+  const el = stage.value
+  if (el === null) return
+  const measure = (): void => {
+    const rect = el.getBoundingClientRect()
+    size.value = { w: Math.max(120, rect.width), h: Math.max(120, rect.height) }
+  }
+  observer = new ResizeObserver(() => {
+    measure()
+    if (!touched.value) home()
+  })
+  observer.observe(el)
+  measure()
+  home()
+})
+onBeforeUnmount(() => observer?.disconnect())
+
+watch(
+  stage,
+  (el) => {
+    if (el === null) return
+    const rect = el.getBoundingClientRect()
+    size.value = { w: Math.max(120, rect.width), h: Math.max(120, rect.height) }
+    if (!touched.value) home()
+  }
+)
+
+watch(
+  () => [layout.value.nodes.length, layout.value.width],
+  () => {
+    if (!touched.value) home()
+  }
 )
 </script>
 
 <template>
-  <div class="panel">
+  <div class="panel" :class="{ panning }">
     <div class="head">
-      <span class="count">{{ layout.nodes.length }} 节点 / {{ layout.edges.length }} 分支段</span>
+      <span class="note">{{ editable ? '拖节点＝挂到它下面；滚轮缩放，拖空白平移' : '只读' }}</span>
       <span class="fill" />
-      <span v-if="editable" class="note">拖动节点＝挂到它下面；点空白处取消选中</span>
-      <el-button size="small" :loading="busy" :disabled="!canSeed" @click="emit('seed')">
+      <button
+        v-if="problems.length"
+        type="button"
+        class="pill warn"
+        :title="problems.join('\n')"
+        @click="issueOpen = !issueOpen"
+      >
+        <span class="dot" />{{ problems.length }} 处待核
+      </button>
+      <button v-else type="button" class="pill"><span class="dot ok" />没有问题</button>
+      <el-button v-if="canSeed" size="small" :loading="busy" @click="emit('seed')">
         按接插件铺一版
       </el-button>
     </div>
 
-    <ul v-if="problems.length" class="problems">
-      <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
-    </ul>
+    <div v-if="issueOpen && problems.length" class="plist">
+      <ul>
+        <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
+      </ul>
+    </div>
 
     <div v-if="!layout.nodes.length" class="empty">
       <p>还没有走向。</p>
@@ -238,120 +430,261 @@ const dragFrom = computed(() =>
       </p>
     </div>
 
-    <svg
-      v-else
-      ref="svgRef"
-      class="canvas"
-      :class="{ dragging: !!drag }"
-      :viewBox="viewBox"
-      preserveAspectRatio="xMidYMid meet"
-      role="img"
-      aria-label="线束走向树"
-      @pointermove="onMove"
-      @pointerup="onUp"
-      @pointercancel="onUp"
-    >
-      <!-- 空白处：点一下取消选中 -->
-      <rect
-        class="backdrop"
-        x="0"
-        y="0"
-        :width="layout.width"
-        :height="layout.height"
-        @click="emit('pick', null)"
-      />
-
-      <g v-for="edge in layout.edges" :key="edge.id">
-        <path class="edge" :class="{ on: selectedId === edge.id }" :d="edgePath(edge)" />
-        <!-- 细线不好点：盖一条透明粗线专门接点击 -->
-        <path
-          v-if="editable"
-          class="edge-hit"
-          :d="edgePath(edge)"
-          @click.stop="emit('pick', { kind: 'edge', id: edge.id })"
-        />
-        <text class="edge-label" :x="labelAt(edge).x" :y="labelAt(edge).y" text-anchor="middle">
-          {{ edgeText(edge) }}
-        </text>
-      </g>
-
-      <!-- 拖着的时候：从原位到指针拉一条虚线，说明「要挂到那儿去」 -->
-      <line
-        v-if="drag && drag.moved && dragFrom"
-        class="ghost"
-        :x1="dragFrom.x"
-        :y1="dragFrom.y"
-        :x2="drag.x"
-        :y2="drag.y"
-      />
-
-      <g
-        v-for="node in layout.nodes"
-        :key="node.id"
-        class="node"
-        :class="{
-          on: selectedId === node.id,
-          dragging: drag?.id === node.id && drag.moved,
-          over: drag?.over === node.id
-        }"
-        :transform="`translate(${node.x - NODE_W / 2}, ${node.y - NODE_H / 2})`"
-        @pointerdown="onNodeDown($event, node.id)"
+    <template v-else>
+      <div ref="stage" class="stage">
+      <svg
+        ref="svg"
+        class="canvas"
+        :class="{ dragging: !!drag }"
+        :viewBox="`0 0 ${size.w} ${size.h}`"
+        role="img"
+        aria-label="线束走向树"
+        @pointerdown="onCanvasDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
+        @wheel.prevent="onWheel"
       >
-        <rect class="box" :class="kindOf(node.id)" :width="NODE_W" :height="NODE_H" rx="6" />
-        <text class="title" x="10" y="17">{{ titleOf(node.id) }}</text>
-        <text class="sub" x="10" y="31">{{ subOf(node.id) }}</text>
-      </g>
-    </svg>
+        <rect class="backdrop" x="0" y="0" :width="size.w" :height="size.h" />
+
+        <g :transform="`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(3)})`">
+          <!-- 分支段：主干画粗、吊线画细 -->
+          <g
+            v-for="edge in layout.edges"
+            :key="edge.id"
+            class="seg"
+            :class="{
+              on: selectedId === edge.id,
+              dim: dimmed.has(edge.from) || dimmed.has(edge.to)
+            }"
+          >
+            <path class="line" :class="edge.trunk ? 'trunk' : 'leg'" :d="edgePath(edge)" />
+            <path
+              v-if="editable"
+              class="edge-hit"
+              :d="edgePath(edge)"
+              @pointerdown.stop="emit('pick', { kind: 'edge', id: edge.id })"
+            />
+            <text
+              class="seglab"
+              :x="edgeLabelAt(edge).x"
+              :y="edgeLabelAt(edge).y"
+              :text-anchor="edgeLabelAt(edge).anchor"
+            >
+              {{ edgeText(edge) }}
+            </text>
+          </g>
+
+          <!-- 拖着的时候：从原位到指针拉一条虚线，说明「要挂到那儿去」 -->
+          <line
+            v-if="drag && drag.moved && dragFrom"
+            class="ghost"
+            :x1="dragFrom.x"
+            :y1="dragFrom.y"
+            :x2="drag.x"
+            :y2="drag.y"
+          />
+          <circle
+            v-if="drag && drag.moved && drag.over"
+            class="ghost-ring"
+            :cx="points.get(drag.over as string)?.x ?? 0"
+            :cy="points.get(drag.over as string)?.y ?? 0"
+            r="15"
+          />
+
+          <!-- 节点：标记 + 两行字 -->
+          <g
+            v-for="node in layout.nodes"
+            :key="node.id"
+            class="node"
+            :class="{
+              on: selectedId === node.id,
+              unnamed: isUnnamed(node.id),
+              dimnode: dimmed.has(node.id),
+              dragging: drag?.id === node.id && drag.moved,
+              over: drag?.over === node.id
+            }"
+            :transform="`translate(${node.x} ${node.y})`"
+            @pointerenter="hoverId = node.id"
+            @pointerleave="hoverId = hoverId === node.id ? '' : hoverId"
+          >
+            <circle class="nh" cx="0" cy="0" r="12" />
+            <rect
+              v-if="kindClass(node.id) === 'plug'"
+              class="mark plug"
+              x="-4.5"
+              y="-4.5"
+              width="9"
+              height="9"
+              rx="1.5"
+            />
+            <circle
+              v-else-if="kindClass(node.id) === 'grom'"
+              class="mark grom"
+              cx="0"
+              cy="0"
+              r="5"
+            />
+            <rect
+              v-else-if="kindClass(node.id) === 'fix'"
+              class="mark fix"
+              x="-3.5"
+              y="-3.5"
+              width="7"
+              height="7"
+              rx="1"
+            />
+            <circle v-else class="mark junc" cx="0" cy="0" r="5.2" />
+
+            <text class="nlab t" x="0" y="18">{{ titleOf(node.id) }}</text>
+            <text class="nlab s" x="0" y="29">{{ subOf(node.id) }}</text>
+          </g>
+
+          <!-- 命中层：透明圆压在所有线之上，点节点一定先中节点，不会被 15px 宽的线段抢走 -->
+          <g v-if="editable">
+            <circle
+              v-for="node in layout.nodes"
+              :key="`hit-${node.id}`"
+              class="hit"
+              :cx="node.x"
+              :cy="node.y"
+              r="13"
+              @pointerdown.stop="onNodeDown($event, node.id)"
+              @pointerenter="hoverId = node.id"
+              @pointerleave="hoverId = hoverId === node.id ? '' : hoverId"
+            />
+          </g>
+        </g>
+      </svg>
+
+      <!-- 缩放条 -->
+      <div class="zoombar">
+        <button type="button" title="缩小" @click="zoomAt(1 / 1.18)">−</button>
+        <span class="z">{{ Math.round(k * 100) }}%</span>
+        <button type="button" title="放大" @click="zoomAt(1.18)">+</button>
+        <button type="button" class="fit" title="整棵塞进一屏" @click="fit">适应</button>
+      </div>
+
+      <!-- 概览条：整条按 x 比例摊成一轨，框是当前视口，点哪儿跳哪儿 -->
+      <div class="mini" title="点一下把视口移到这一段" @pointerdown="jumpMini">
+        <div class="mline" />
+        <span
+          v-for="dot in miniDots"
+          :key="dot.id"
+          class="mdot"
+          :class="{ c: dot.plug, t: dot.trunk, hi: dot.hi }"
+          :style="{ left: `${dot.left.toFixed(3)}%` }"
+        />
+        <div class="mvp" :style="{ left: `${viewRect.left}%`, width: `${viewRect.width}%` }" />
+        <span class="mlab">整条 · 点这里跳</span>
+      </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .panel {
+  position: relative;
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
-/* 一条细头：几节点几段 + 一句操作提示 + 「铺一版」 */
+.panel.panning {
+  cursor: grabbing;
+}
+
+/* 细头：一句操作提示 + 问题胶囊（问题不再用红框吃掉半屏） */
 .head {
   flex: 0 0 30px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
   font-size: 11.5px;
+  z-index: 2;
 }
 
 .fill {
   flex: 1;
 }
 
-.count {
-  color: var(--muted);
-}
-
 .note {
   color: var(--hint-text);
   font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.problems {
+.pill {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.pill.warn {
+  border-color: rgba(217, 59, 48, 0.5);
+  color: var(--danger);
+  background: #fdf2f1;
+}
+
+.pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pill .dot.ok {
+  background: var(--ok);
+}
+
+.plist {
+  position: absolute;
+  right: 8px;
+  top: 34px;
+  z-index: 12;
+  width: min(340px, calc(100% - 16px));
+  max-height: 260px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 4px 0;
+}
+
+.plist ul {
   margin: 0;
-  padding: 6px 10px;
+  padding: 0;
+}
+
+.plist li {
   list-style: none;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--card-error);
-  background: var(--card-bg-warn);
-  border: 1px solid var(--card-error);
-  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--danger);
 }
 
 .empty {
-  padding: 18px 10px;
+  padding: 18px 14px;
   font-size: 12px;
   color: var(--muted);
   line-height: 1.8;
@@ -366,15 +699,24 @@ const dragFrom = computed(() =>
   max-width: 560px;
 }
 
-/* 画布：点阵底 + 不套边框。走向图铺满它，窗口窄的时候整棵树按比例缩，不裁剪 */
-.canvas {
+/* 画布那一块：头部以下、概览条以上，viewBox 与它同尺寸，点击才 1:1 */
+.stage {
+  position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+/* 画布：点阵底；内容靠 `<g>` 自己平移缩放，不再被 viewBox 压扁 */
+.canvas {
+  display: block;
   width: 100%;
+  height: 100%;
   background:
     radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 16px 16px,
     var(--sheet-bg);
   touch-action: none;
+  cursor: grab;
 }
 
 .canvas.dragging {
@@ -385,37 +727,72 @@ const dragFrom = computed(() =>
   fill: transparent;
 }
 
-.edge {
+.seg .line {
   fill: none;
-  stroke: var(--sep-text);
-  stroke-width: 1.4;
+  stroke: #2a3040;
 }
 
-.edge.on {
-  stroke: var(--accent);
+.seg .line.trunk {
   stroke-width: 2.2;
 }
 
-.edge-hit {
-  fill: none;
-  stroke: transparent;
-  stroke-width: 12;
-  cursor: pointer;
+.seg .line.leg {
+  stroke-width: 1.7;
 }
 
-.edge-label {
-  font-size: 10px;
+.seg.on .line {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.seg.dim {
+  opacity: 0.22;
+}
+
+.seg .edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 15;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.seglab {
+  font: 8.5px/1 var(--mono);
   fill: var(--muted);
-  font-family: var(--font-mono);
+  paint-order: stroke;
+  stroke: var(--sheet-bg);
+  stroke-width: 1.6px;
+  pointer-events: none;
+}
+
+.seg.on .seglab {
+  fill: var(--accent-deep);
+  font-weight: 700;
 }
 
 .ghost {
   stroke: var(--accent);
   stroke-width: 1.2;
-  stroke-dasharray: 4 4;
+  stroke-dasharray: 5 4;
+}
+
+.ghost-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
 }
 
 .node {
+  cursor: pointer;
+}
+
+/* 命中层：看不见，但把「点节点」这件事排在所有线之上 */
+.hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
   cursor: pointer;
 }
 
@@ -423,50 +800,205 @@ const dragFrom = computed(() =>
   cursor: grabbing;
 }
 
-.box {
-  fill: var(--panel);
-  stroke: var(--border);
+/* 悬停 / 选中的底片：给一个淡色圈，比整块高亮安静 */
+.nh {
+  fill: var(--accent-soft);
+  opacity: 0;
+}
+
+.node:hover .nh,
+.node.on .nh {
+  opacity: 0.75;
+}
+
+.mark {
+  stroke-width: 1.4;
+}
+
+.mark.plug {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+.mark.junc {
+  fill: #fff;
+  stroke: #2a3040;
+  stroke-width: 1.6;
+}
+
+.mark.grom {
+  fill: #fff;
+  stroke: #2a3040;
+  stroke-dasharray: 3 2;
+}
+
+.mark.fix {
+  fill: #fff;
+  stroke: #2a3040;
   stroke-width: 1.2;
+  stroke-dasharray: 2 2;
 }
 
-/* 接插件是图的「实体」，画得最实；其余都是路上的标记，靠线型区分。 */
-.box.connector {
-  stroke: var(--accent);
-  stroke-width: 1.8;
+.node.unnamed .mark.junc {
+  stroke: var(--danger);
 }
 
-.box.grommet {
-  stroke-dasharray: 5 4;
+.node:hover .mark,
+.node.on .mark {
+  stroke: var(--accent-deep);
+  stroke-width: 2;
 }
 
-.box.fixed {
-  stroke-dasharray: 2 3;
-}
-
-.node.on .box {
-  stroke: var(--accent);
-  stroke-width: 2.6;
-}
-
-/* 拖到哪个节点上：那个节点描一圈虚线，说明松手会挂到这儿 */
-.node.over .box {
-  stroke: var(--accent);
-  stroke-width: 2.6;
-  stroke-dasharray: 6 3;
+.node.dimnode {
+  opacity: 0.34;
 }
 
 .node.dragging {
   opacity: 0.45;
 }
 
-.title {
-  font-size: 12px;
+.node.over .nh {
+  opacity: 0.9;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.nlab {
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--sheet-bg);
+  stroke-width: 2.6px;
+  pointer-events: none;
+}
+
+.nlab.t {
+  font: 600 10px/1 'Segoe UI', 'Microsoft YaHei', sans-serif;
   fill: var(--text);
 }
 
-.sub {
-  font-size: 10px;
+.nlab.s {
+  font: 8.5px/1 'Microsoft YaHei', sans-serif;
   fill: var(--muted);
-  font-family: var(--font-mono);
+}
+
+.node.on .nlab.t {
+  fill: var(--accent-deep);
+}
+
+/* 缩放条：浮在画布右下，概览条上方 */
+.zoombar {
+  position: absolute;
+  right: 10px;
+  bottom: 60px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.93);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  z-index: 3;
+}
+
+.zoombar button {
+  width: 22px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.zoombar button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.zoombar .fit {
+  width: auto;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.zoombar .z {
+  width: 40px;
+  text-align: center;
+  font: 11px/1 var(--mono);
+  color: var(--muted);
+}
+
+/* 概览条 */
+.mini {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.95);
+  border-top: 1px solid var(--border);
+  cursor: crosshair;
+  z-index: 2;
+}
+
+.mline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 27px;
+  height: 2px;
+  background: #dfe4eb;
+}
+
+.mdot {
+  position: absolute;
+  top: 23px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: #98a1b0;
+}
+
+.mdot.c {
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  top: 22.5px;
+  border-radius: 1.5px;
+  background: var(--accent);
+}
+
+.mdot.t {
+  background: var(--text);
+}
+
+.mdot.hi {
+  background: var(--accent-deep);
+  box-shadow: 0 0 0 2px rgba(74, 105, 189, 0.22);
+}
+
+.mvp {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px solid var(--accent);
+  background: rgba(74, 105, 189, 0.1);
+}
+
+.mlab {
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  font-size: 9.5px;
+  color: var(--hint-text);
+  pointer-events: none;
 }
 </style>
