@@ -25,7 +25,7 @@ const SPLICE_INK = '#6a4bb0'
 const WIRE_COLORS: Record<string, string> = {
   红: '#d93b30',
   黑: '#1f2430',
-  白: '#c9cfd8',
+  白: '#ffffff',
   蓝: '#1976d2',
   绿: '#2e7d32',
   黄: '#e6a400',
@@ -57,6 +57,8 @@ export interface BoardView {
   spliceFocus?: string
   /** 电气校验报了错的接插件 id：右上角标红三角。 */
   flagged?: Set<string>
+  /** 鼠标停在这个分支点上：把它的全名（结构抽屉里那行「名称」）写在环上方。 */
+  branchFocus?: string
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -91,6 +93,18 @@ function line(
   ctx.beginPath()
   ctx.moveTo(x1, y1)
   ctx.lineTo(x2, y2)
+  /*
+   * 白线在白纸上不存在。数据里「白」必须画得像白线，不能为了看得见就改成灰线 ——
+   * 那样修车的人对色就错了一位。所以照实画白、外面描一圈灰边。
+   */
+  if (color === WIRE_COLORS['白']) {
+    ctx.strokeStyle = '#8d94a1'
+    ctx.lineWidth = width + 1.1
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x2, y2)
   ctx.strokeStyle = color
   ctx.lineWidth = width
   ctx.stroke()
@@ -102,9 +116,9 @@ function dot(ctx: CanvasRenderingContext2D, x: number, y: number, color: string,
   ctx.fillStyle = color
   ctx.fill()
   if (color === WIRE_COLORS['白']) {
-    // 白线在白纸上不存在：描一圈灰边
-    ctx.strokeStyle = '#9aa1ad'
-    ctx.lineWidth = Math.max(0.8, 0.6 / Math.max(zoom, 0.05))
+    // 白线在白纸上不存在：描一圈灰边（和 `line()` 同一套，点才和线接得上）
+    ctx.strokeStyle = '#8d94a1'
+    ctx.lineWidth = Math.max(0.9, 0.7 / Math.max(zoom, 0.05))
     ctx.stroke()
   }
 }
@@ -282,6 +296,25 @@ function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardVi
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
     ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.x + 7, TRUNK_Y + 6)
+
+    /*
+     * 名字只在鼠标停上去时出：`A` 是图纸上的位置记号，「分支点 A · 顶灯 A 总」是结构抽屉里那行名称。
+     * 常显会把主干上方那排段长数字挤掉，所以按需出现；节点没起名字，就退一步写这里挂着哪几台。
+     */
+    if (view.branchFocus === item.id) {
+      const full =
+        item.name !== '' && item.name !== item.short && !item.name.endsWith(item.short) ? item.name : ''
+      const more = item.devices.length > 4
+      const devs = more ? `${item.devices.slice(0, 4).join(' ')} …` : item.devices.join(' ')
+      const text = full !== '' && devs !== '' ? `${full} · ${devs}` : full !== '' ? full : devs
+      if (text !== '') {
+        ctx.font = DIM_FONT
+        ctx.fillStyle = MUTED
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'bottom'
+        ctx.fillText(text, item.x, TRUNK_Y - 8)
+      }
+    }
   }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'

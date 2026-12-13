@@ -35,7 +35,7 @@ const MIN_DROP = 260
 const SIDE_GAP = 46
 /** 二级分支上的接插件离子分支点多远（最小）。 */
 const SIDE_DROP = 150
-/** 同一个子分支点下并排的接插件之间留多少。 */
+/** 同一个子分支点下并排的接插件之间**至少**留多少（护套更宽时按实际宽度让开）。 */
 const SIDE_SPREAD = 132
 /** 侧枝最多画到第几层：顶棚三层够用，再多图就撑爆了 —— 超过的层数仍记数据，只是不画。 */
 const MAX_SIDE_DEPTH = 4
@@ -533,10 +533,10 @@ function readPlacements(source: BoardSource): {
   const sideBranches: SideBranch[] = []
   const connById = new Map(source.connectors.map((item) => [item.id, item]))
   /** 竖着摆的护套尺寸：二级分支要贴着母件的边算下一层从哪儿起。 */
-  const boxOf = (connector: ConnectorRow | undefined): { h: number } => {
-    if (connector === undefined) return { h: 86 }
+  const boxOf = (connector: ConnectorRow | undefined): { w: number; h: number } => {
+    if (connector === undefined) return { w: HEAD_PAD * 2 + 2 * CELL_W, h: 86 }
     const grid = orientGrid(cavityGrid(connector.cavities), true)
-    return { h: HEAD_H + grid.rows * CELL_H + 8 }
+    return { w: HEAD_PAD * 2 + grid.cols * CELL_W, h: HEAD_H + grid.rows * CELL_H + 8 }
   }
 
   /*
@@ -581,10 +581,19 @@ function readPlacements(source: BoardSource): {
         dxs,
         depth
       })
+      /*
+       * 并排几台之间留多宽：不能比这几台里最宽的那台还窄，否则两个护套叠在一起。
+       * 4 列护套（cav > 24）宽 138，会在 132 的间距里压住相邻那台，所以按实际宽度让。
+       */
+      const widest = Math.max(0, ...kids.map((sub) => {
+        const node = nodeById.get(sub.to)
+        return boxOf(connById.get(node?.connector ?? '')).w
+      }))
+      const spread = Math.max(SIDE_SPREAD, widest + 26)
       for (const [k, sub] of kids.entries()) {
         const childNode = nodeById.get(sub.to)
         if (childNode === undefined || childNode.connector === '') continue
-        const dx = count > 1 ? (k - (count - 1) / 2) * SIDE_SPREAD : 0
+        const dx = count > 1 ? (k - (count - 1) / 2) * spread : 0
         dxs.push(dx)
         const at = x + dx
         const mm = sub.lengthMm ?? SIDE_DROP

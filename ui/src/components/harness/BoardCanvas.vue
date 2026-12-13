@@ -54,6 +54,8 @@ const sideFocus = ref('')
 const spliceFocus = ref('')
 /** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
 const listOpen = ref(false)
+/** 鼠标停在哪个分支点上：它的名称写在环上方（图上的 `A` 只是位置记号）。 */
+const hoverBranch = ref('')
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
@@ -192,7 +194,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value })
   ctx.restore()
 }
 
@@ -455,7 +457,7 @@ async function exportPng(): Promise<void> {
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value })
+  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value })
   const name =
     kind.value === 'branch' && branchId.value !== ''
       ? `线束图-分支-${branchId.value}.png`
@@ -520,27 +522,48 @@ function onMove(event: PointerEvent): void {
     if (at === null) return
     if (hitFork(board.value, at.x, at.y, branchTol()) !== null) {
       hovered.value = null
+      if (hoverBranch.value !== '') {
+        hoverBranch.value = ''
+        paint()
+      }
       element.style.cursor = 'pointer'
       return
     }
-    if (hitBranch(board.value, at.x, at.y, branchTol()) !== null) {
+    const near = hitBranch(board.value, at.x, at.y, branchTol())
+    if (near !== null) {
       hovered.value = null
+      if (hoverBranch.value !== near.id) {
+        hoverBranch.value = near.id
+        paint()
+      }
       element.style.cursor = 'pointer'
       return
     }
     // 二级分支点的环更小，也在「能点」的名单里
     if (hitSideBranch(board.value, at.x, at.y, branchTol()) !== null) {
       hovered.value = null
+      if (hoverBranch.value !== '') {
+        hoverBranch.value = ''
+        paint()
+      }
       element.style.cursor = 'pointer'
       return
     }
     if (hitSplice(board.value, at.x, at.y, branchTol()) !== null) {
       hovered.value = null
+      if (hoverBranch.value !== '') {
+        hoverBranch.value = ''
+        paint()
+      }
       element.style.cursor = 'pointer'
       return
     }
     const hit = hitHouse(board.value, at.x, at.y)
     hovered.value = hit
+    if (hoverBranch.value !== '') {
+      hoverBranch.value = ''
+      paint()
+    }
     element.style.cursor = hit === null ? 'grab' : 'pointer'
     return
   }
