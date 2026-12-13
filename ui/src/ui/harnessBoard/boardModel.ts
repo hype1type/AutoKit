@@ -302,15 +302,19 @@ export interface BoardSideBranch {
  */
 export interface BoardSplice {
   id: string
-  /** 图上标的字（`S1`）。 */
+  /** 图上标的字（`S1`）。同一点上有好几个并接点时取第一个。 */
   name: string
+  /** 图上还会写 `×3`：这一处其实压了三个节点（不同信号各一个，见 `count`）。 */
+  count: number
+  /** 这一处所有并接点的名字（面板展开用）。 */
+  names: string[]
   /** 压接点的 x（和它所在的那条主干段同一个 x）。 */
   x: number
   /** 压接点的 y。 */
   y: number
-  /** 进到这里的线根数。 */
+  /** 进到这里的线根数（这一处合计）。 */
   incoming: number
-  /** 从这里引出去的线根数。 */
+  /** 从这里引出去的线根数（这一处合计）。 */
   outgoing: number
   /** 断面在这里多出来的根数：`outgoing - incoming`（> 0 就是一根主线分出几根）。 */
   gain: number
@@ -1280,61 +1284,63 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   const forks = scope.kind === 'all' ? forksOf(offBranches, spots, left, right) : []
 
   /*
-   * 并接点画在哪：压接点本身在树上没有节点，只能借它的**锚点**（两边的共同祖先）落位置。
+   * 并接点画在哪：压接点本身在树上没有节点，只能借它的**锚点**（出线那一头的共同祖先）落位置。
    * 锚在主干分支点上 → 画在那个环的上方一点点；锚在某台接插件上（两端都短、没经过分支点）
    * → 画在那台接插件下面。定位不到的（端点被删了）也留着，`placed=false`，清单里点名。
+   *
+   * **同一个锚点上的多个并接点合成一处画**：电气上它们必须按信号分开（不同信号压在一起就是
+   * 短路），但图上十几个紫点糊在同一个 x 上没法看，所以写成一个点 + `S1×3`，明细放清单。
    */
   const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
   const spotOf = new Map(spots.map((spot) => [spot.nodeId, spot]))
   const houseOf = new Map(houses.map((house) => [house.id, house]))
-  const splices: BoardSplice[] = []
+  const groups = new Map<string, BoardSplice>()
   for (const info of flow.splices.values()) {
-    const gain = info.outgoing - info.incoming
     const spot = spotOf.get(info.anchor)
-    if (spot !== undefined) {
-      const short = branches.find((item) => item.id === info.anchor)?.short ?? ''
-      splices.push({
-        id: info.id,
-        name: info.name,
-        x: spot.x,
-        y: TRUNK_Y - 30,
-        incoming: info.incoming,
-        outgoing: info.outgoing,
-        gain,
-        at: short,
-        placed: true
-      })
-      continue
-    }
     const anchorConnector = nodeById.get(info.anchor)?.connector ?? ''
     const house = anchorConnector === '' ? undefined : houseOf.get(anchorConnector)
-    if (house !== undefined) {
-      splices.push({
+    let x = 0
+    let y = 0
+    let at = ''
+    let placed = false
+    if (spot !== undefined) {
+      x = spot.x
+      y = TRUNK_Y - 30
+      at = branches.find((item) => item.id === info.anchor)?.short ?? ''
+      placed = true
+    } else if (house !== undefined) {
+      x = house.x + house.w / 2
+      y = house.y + house.h + 18
+      at = house.code
+      placed = true
+    }
+    const key = placed ? `${x}|${y}` : 'lost'
+    const prev = groups.get(key)
+    if (prev === undefined) {
+      groups.set(key, {
         id: info.id,
         name: info.name,
-        x: house.x + house.w / 2,
-        y: house.y + house.h + 18,
+        count: 1,
+        names: [info.name === '' ? info.id : info.name],
+        x,
+        y,
         incoming: info.incoming,
         outgoing: info.outgoing,
-        gain,
-        at: house.code,
-        placed: true
+        gain: info.outgoing - info.incoming,
+        at,
+        placed
       })
       continue
     }
-    splices.push({
-      id: info.id,
-      name: info.name,
-      x: 0,
-      y: 0,
-      incoming: info.incoming,
-      outgoing: info.outgoing,
-      gain,
-      at: '',
-      placed: false
-    })
+    prev.count += 1
+    prev.names.push(info.name === '' ? info.id : info.name)
+    prev.incoming += info.incoming
+    prev.outgoing += info.outgoing
+    prev.gain += info.outgoing - info.incoming
   }
-  const shownSplices = splices.filter((item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1))
+  const shownSplices = [...groups.values()].filter(
+    (item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1)
+  )
 
   return {
     houses,
