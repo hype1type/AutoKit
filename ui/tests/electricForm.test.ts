@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   emptyPart,
+  extraSummary,
   mm2Text,
   parseFits,
   parseMm2,
@@ -101,5 +102,46 @@ describe('列表摘要', () => {
       wireHi: 150
     }
     expect(partSummary(terminal)).toBe('6.3 · 1~1.5 mm²')
+  })
+})
+
+describe('摘要去重（列表行右边只留名称没说过的）', () => {
+  const housing = {
+    ...emptyPart('护套'),
+    code: 'DJ7021-6.3-21',
+    name: '2 孔 6.3 扁平护套（插座）',
+    cavities: 2,
+    series: '6.3',
+    gender: '插座'
+  }
+
+  it('名称自带孔数/系列/公母时，右边一个字都不留', () => {
+    expect(partSummary(housing)).toBe('2 孔 · 6.3 · 插座')
+    expect(extraSummary(housing)).toBe('')
+  })
+
+  it('端子的线径名称里没有，照常留下', () => {
+    const terminal = {
+      ...emptyPart('端子'),
+      code: 'DJ621-E6.3B',
+      name: '6.3 片形插座端子',
+      series: '6.3',
+      gender: '插座',
+      wireLo: 100,
+      wireHi: 150
+    }
+    // 6.3 与 插座 都在名称里，只剩线径
+    expect(extraSummary(terminal)).toBe('1~1.5 mm²')
+  })
+
+  it('名称被改成「护套 A」之后，孔数/系列/公母会自己补回右边', () => {
+    const renamed = { ...housing, name: '护套 A' }
+    expect(extraSummary(renamed)).toBe('2 孔 · 6.3 · 插座')
+  })
+
+  it('名称里的数字和字段不一致时，字段照常露出来', () => {
+    // 名称写 4 孔、孔数字段是 6：不能因为名称里有个「4」就把 6 孔藏了
+    const stale = { ...housing, name: '4 孔 6.3 扁平护套（插座）' }
+    expect(extraSummary(stale)).toBe('2 孔')
   })
 })

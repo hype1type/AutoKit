@@ -92,8 +92,8 @@ export function validatePart(part: PartRow): string {
   return ''
 }
 
-/** 列表行右边那句摘要：护套看孔数，其余看适配线径。 */
-export function partSummary(part: PartRow): string {
+/** 列表行右边那句摘要，按段拆开：护套看孔数，其余看适配线径。 */
+function summaryBits(part: PartRow): string[] {
   const bits: string[] = []
   if (part.kind === '护套' && part.cavities) bits.push(`${part.cavities} 孔`)
   if (part.series) bits.push(part.series)
@@ -101,5 +101,46 @@ export function partSummary(part: PartRow): string {
   if (wire) bits.push(wire)
   if (part.gender) bits.push(part.gender)
   if (part.sealing) bits.push(part.sealing)
-  return bits.join(' · ')
+  return bits
+}
+
+/** 整句摘要（`6 孔 · 6.3 · 插座`）。 */
+export function partSummary(part: PartRow): string {
+  return summaryBits(part).join(' · ')
+}
+
+/**
+ * 摘要里**名称没说过的**那几段 —— 列表行右边只显示这些。
+ *
+ * 名称是自由文本，实际录进来的是「2 孔 6.3 扁平护套（插座）」这种自带孔数、系列、
+ * 公母的写法，右边再印一遍「2 孔 · 6.3 · 插座」是纯重复，还占掉 77px。
+ * 但名称也是可以随便改的 —— 改成「护套 A」之后这些段就都不在名称里了，
+ * 规则会自动把它们补回右边，不需要谁记得去改摘要。
+ *
+ * 端子这类名称里没有线径的，`1~1.5 mm²` 会照常留下。
+ */
+export function extraSummary(part: PartRow): string {
+  const name = part.name ?? ''
+  return summaryBits(part)
+    .filter((bit) => !name.includes(bit))
+    .join(' · ')
+}
+
+/**
+ * 类别 → 章的颜色类。
+ *
+ * 四类各一色：护套蓝 / 端子青 / 防水栓紫 / 盲堵与其它灰。以前只有「护套蓝、其余灰」
+ * 两档，端子和盲堵挤在一起，扫一眼分不出这个件是护套还是端子。
+ */
+export function kindChipClass(kind: string): string {
+  switch (kind) {
+    case '护套':
+      return 'k-shield'
+    case '端子':
+      return 'k-term'
+    case '防水栓':
+      return 'k-seal'
+    default:
+      return 'k-plug'
+  }
 }

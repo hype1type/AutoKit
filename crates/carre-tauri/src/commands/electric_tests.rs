@@ -103,6 +103,33 @@ fn list_filters_by_kind_and_treats_blank_as_all() {
 }
 
 #[test]
+fn counts_are_over_the_whole_library_not_the_current_filter() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    save(&state, sheath_row("T-CNT-A")).unwrap();
+    let mut term = sheath_row("T-CNT-B");
+    term.kind = "端子".into();
+    term.cavities = None;
+    save(&state, term).unwrap();
+
+    let all = counts(&state, Some("T-CNT-")).unwrap();
+    let of = |kind: &str| all.iter().find(|row| row.kind == kind).unwrap().count;
+
+    // 只数关键字命中的那些：两条，一条护套一条端子
+    assert_eq!(of("护套"), 1);
+    assert_eq!(of("端子"), 1);
+
+    // 没命中的类别要给 0，而不是从返回里消失 —— 徽标上「盲堵 0」本身是信息
+    assert_eq!(of("盲堵"), 0);
+    assert_eq!(all.len(), 5, "固定全集：{all:?}");
+
+    // 关键字收窄之后，各档加起来必须正好等于 list 返回的条数（同源）
+    let narrow = counts(&state, Some("T-CNT-A")).unwrap();
+    let sum: usize = narrow.iter().map(|row| row.count).sum();
+    assert_eq!(sum, list(&state, Some("T-CNT-A"), None).unwrap().len());
+}
+
+#[test]
 fn mates_through_the_command_layer_finds_the_same_series() {
     let _lock = lock();
     let state = crate::test_support::state();

@@ -80,6 +80,13 @@ impl PartKind {
     pub fn is_fitting(self) -> bool {
         matches!(self, Self::Terminal | Self::Seal | Self::Plug)
     }
+
+    /// 全部类别，顺序就是界面上的顺序。
+    ///
+    /// 计数徽标要能显示「盲堵 0」—— 0 也是一个答案（这库里没有），不能因为
+    /// 「没数到就不返回」让那一档悄悄消失。所以这里给出的是一份**固定的全集**，
+    /// 前端照着它摆按钮，不按「数到什么画什么」。
+    pub const ALL: [Self; 5] = [Self::Sheath, Self::Terminal, Self::Seal, Self::Plug, Self::Other];
 }
 
 impl Serialize for PartKind {

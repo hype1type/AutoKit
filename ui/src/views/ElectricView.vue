@@ -16,6 +16,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 
 import {
+  electricCounts,
   electricFillAll,
   electricGuessFill,
   electricHosts,
@@ -30,17 +31,18 @@ import {
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
 import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
+import PartList from '../components/electric/PartList.vue'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import {
+  extraSummary,
   KIND_HINTS,
   PART_KINDS,
   emptyPart,
   mm2Text,
   parseFits,
   parseMm2,
-  partSummary,
   validatePart
 } from '../ui/electricForm'
 
@@ -50,6 +52,13 @@ const ALL = ''
 const keyword = ref('')
 const kindFilter = ref<string>(ALL)
 const rows = ref<PartRow[]>([])
+/**
+ * 各类别的条数（按关键字过滤后，不含类别条件）。
+ *
+ * 单独取一次而不是从 `rows` 数：`rows` 已经被类别筛过了，拿它数别的类别永远是 0。
+ * 0 也要显示（`盲堵 0` 是「这库里没有」这个答案），所以后端给的是固定全集。
+ */
+const kindCounts = ref<Record<string, number>>({})
 const seriesOptions = ref<string[]>([])
 const active = ref('')
 /** 正在编辑的那份。新增时 `isNew` 为真，件号可改。 */
@@ -82,9 +91,33 @@ const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(base
 
 const canSave = computed(() => !busy.value && dirty.value)
 
+/** 关键字命中的总条数（各档之和）。后端保证各档加起来等于 `list` 的条数。 */
+const totalCount = computed(() =>
+  Object.values(kindCounts.value).reduce((sum, count) => sum + count, 0)
+)
+
+/**
+ * 空列表那一句话要分两种情况。
+ *
+ * 「库里还没有电器件」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
+ * 只是没有防水栓。照着那句话去点「新增」，人会以为库是空的。
+ */
+const emptyText = computed(() =>
+  keyword.value.trim() || kindFilter.value
+    ? '这一档没有件：换个类别，或清掉搜索词'
+    : '库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
+)
+
 async function load(): Promise<void> {
+  const text = keyword.value.trim() || undefined
   try {
-    rows.value = await listElectric(keyword.value.trim() || undefined, kindFilter.value || undefined)
+    // 列表与计数一起取：分开取会让两边的关键字差一拍，徽标和列表对不上
+    const [list, counts] = await Promise.all([
+      listElectric(text, kindFilter.value || undefined),
+      electricCounts(text)
+    ])
+    rows.value = list
+    kindCounts.value = Object.fromEntries(counts.map((item) => [item.kind, item.count]))
     seriesOptions.value = await electricSeries()
   } catch (err) {
     toastError(err, '读电器库')
@@ -303,6 +336,18 @@ function onFilter(): void {
 }
 
 /**
+ * 目录头里切类别。
+ *
+ * 与工具栏的搜索框是同一套筛子，只是从工具栏搬进了目录里 —— 判断「这个库里有没有
+ * 防水栓」本来就要看目录，不该跑到页头最右边去点。
+ */
+function pickKindFilter(kind: string): void {
+  if (kindFilter.value === kind) return
+  kindFilter.value = kind
+  onFilter()
+}
+
+/**
  * 跨库搜索跳过来：「选中这个件号」。
  *
  * 跳过来没选中等于没跳 —— 人点的是 `DJ7021`，落到列表第一条会以为搜错了。
@@ -334,21 +379,11 @@ watch(
         size="small"
         placeholder="搜索件号 / 名称 / 系列"
         clearable
-        style="width: 220px"
+        style="width: 240px"
         :prefix-icon="Search"
         @keyup.enter="onFilter"
         @clear="onFilter"
       />
-      <el-radio-group
-        :model-value="kindFilter"
-        size="small"
-        @update:model-value="(value: string | number | boolean | undefined) => ((kindFilter = String(value ?? '')), onFilter())"
-      >
-        <el-radio-button :value="ALL">全部</el-radio-button>
-        <el-radio-button v-for="kind in PART_KINDS" :key="kind" :value="kind">
-          {{ kind }}
-        </el-radio-button>
-      </el-radio-group>
       <span class="fill" />
       <el-button size="small" :icon="Upload" @click="showImport = true">批量导入</el-button>
       <el-button size="small" title="全库按件号重算那几项（覆盖已有值）" @click="fillAll">批量补齐</el-button>
@@ -359,32 +394,16 @@ watch(
 
     <div class="body">
       <ListPane tool-id="electric" title="电器件" :count="rows.length">
-        <div class="list scroll">
-          <article
-            v-for="row in rows"
-            :key="row.code"
-            class="row"
-            :class="{ active: row.code === active }"
-            @click="select(row.code)"
-          >
-            <div class="line">
-              <span class="code mono">{{ row.code }}</span>
-              <el-tag size="small" effect="plain" :type="row.kind === '护套' ? 'primary' : 'info'">
-                {{ row.kind }}
-              </el-tag>
-            </div>
-            <div class="line sub">
-              <span class="name">{{ row.name || '（无名）' }}</span>
-              <span class="fill" />
-              <span class="summary">{{ partSummary(row) }}</span>
-            </div>
-          </article>
-          <el-empty
-            v-if="!rows.length"
-            description="库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json"
-            :image-size="70"
-          />
-        </div>
+        <PartList
+          :rows="rows"
+          :active="active"
+          :kind-filter="kindFilter"
+          :counts="kindCounts"
+          :total="totalCount"
+          :empty-text="emptyText"
+          @select="select"
+          @pick-kind="pickKindFilter"
+        />
       </ListPane>
 
       <section class="pane detail-pane">
@@ -513,7 +532,7 @@ watch(
                   <span class="code mono">{{ item.code }}</span>
                   <span class="name">{{ item.name }}</span>
                   <span class="fill" />
-                  <span class="summary">{{ partSummary(item) }}</span>
+                  <span class="summary">{{ extraSummary(item) }}</span>
                 </li>
               </ul>
               <p v-else class="empty">
@@ -535,7 +554,7 @@ watch(
                   <span class="code mono">{{ item.code }}</span>
                   <span class="name">{{ item.name }}</span>
                   <span class="fill" />
-                  <span class="summary">{{ partSummary(item) }}</span>
+                  <span class="summary">{{ extraSummary(item) }}</span>
                 </li>
               </ul>
               <p v-else class="empty">
@@ -632,58 +651,7 @@ watch(
   white-space: nowrap;
 }
 
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.row {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.row:hover {
-  background: var(--row-hover);
-}
-
-.row.active {
-  background: var(--accent-soft);
-}
-
-.line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.line + .line {
-  margin-top: 2px;
-}
-
-.code {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.name {
-  font-size: 12px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sub .name,
-.sub .summary {
-  color: var(--muted);
-  font-size: 11px;
-}
-
+/* 右栏「适配 xxx / 能装进这些护套」列表里那句摘要 */
 .summary {
   font-size: 11px;
   color: var(--hint-text);

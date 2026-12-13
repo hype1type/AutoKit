@@ -54,6 +54,22 @@ export interface GuessRow {
 export const listElectric = (keyword?: string, kind?: string) =>
   call<PartRow[]>('electric_list', { keyword: keyword ?? null, kind: kind ?? null })
 
+/** 一个类别的条数。 */
+export interface KindCount {
+  kind: string
+  count: number
+}
+
+/**
+ * 各类别的条数（按关键字过滤之后，不含类别条件）。
+ *
+ * **必须单独取一次**：`electric_list` 已经按类别筛过了，拿它去数别的类别永远是 0
+ * —— 那就成了「当前筛选的条数」，人看不出切过去还有几条。后端返回的是固定全集，
+ * 没命中的类别给 0（「盲堵 0」本身是信息），而不是从列表里消失。
+ */
+export const electricCounts = (keyword?: string) =>
+  call<KindCount[]>('electric_counts', { keyword: keyword ?? null })
+
 /** 库里出现过的系列（下拉候选）。 */
 export const electricSeries = () => call<string[]>('electric_series')
 

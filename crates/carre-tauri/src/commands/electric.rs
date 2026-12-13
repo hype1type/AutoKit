@@ -97,6 +97,34 @@ pub fn list(state: &AppState, keyword: Option<&str>, kind: Option<&str>) -> CmdR
     Ok(rows)
 }
 
+/// 一个类别的条数（关键字过滤之后）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindCount {
+    pub kind: String,
+    pub count: usize,
+}
+
+/// 各类别的条数：筛选段上的计数徽标用。
+///
+/// **从整库数，不是从当前列表数**：前端若拿 `list` 已经筛过的结果去数，
+/// 筛了「护套」之后「端子」就会变成 0 —— 那不是计数，只是「当前筛选的条数」，
+/// 人也就没法知道切过去还有几条。关键字仍走 `library.search`，与 `list` 同一处，
+/// 两边的数字一定对得上。
+///
+/// 返回的是 `PartKind::ALL` 这份固定全集（含 0）：「盲堵 0」本身是信息。
+pub fn counts(state: &AppState, keyword: Option<&str>) -> CmdResult<Vec<KindCount>> {
+    let library = state.electric();
+    let rows = library.search(keyword.unwrap_or(""));
+    Ok(PartKind::ALL
+        .iter()
+        .map(|want| KindCount {
+            kind: want.as_str().to_string(),
+            count: rows.iter().filter(|part| part.kind == *want).count(),
+        })
+        .collect())
+}
+
 /// 库里出现过的系列（下拉候选）。
 pub fn series(state: &AppState) -> CmdResult<Vec<String>> {
     Ok(state.electric().series_list())
@@ -407,6 +435,14 @@ pub fn electric_list(
     kind: Option<String>,
 ) -> CmdResult<Vec<PartRow>> {
     list(&state, keyword.as_deref(), kind.as_deref())
+}
+
+#[tauri::command]
+pub fn electric_counts(
+    state: State<'_, AppState>,
+    keyword: Option<String>,
+) -> CmdResult<Vec<KindCount>> {
+    counts(&state, keyword.as_deref())
 }
 
 #[tauri::command]

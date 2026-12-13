@@ -21,6 +21,17 @@
   --toolbar-bg: #fafbfc;
   --sheet-bg: #fbfcfd;
   --row-hover: #eef2f8;
+  /* 列表选中行的左竖条：与侧栏选中同一档淡蓝，主色直接当竖条太抢 */
+  --row-mark: #93aade;
+  /* 电器库类别章：四类各自一色，扫一眼能分出护套 / 端子 / 防水栓 / 盲堵 */
+  --kind-shield-fg: #3b58a5;
+  --kind-shield-bg: #e8edf9;
+  --kind-term-fg: #00796b;
+  --kind-term-bg: #e0f2ef;
+  --kind-seal-fg: #6a1b9a;
+  --kind-seal-bg: #f3eaf9;
+  --kind-plug-fg: #6b7280;
+  --kind-plug-bg: #f1f3f7;
   --sep-text: #c4cad4;
   --hint-text: #aab1bd;
   --text-on-accent: #ffffff;
@@ -95,6 +106,16 @@
   --toolbar-bg: #24282f;
   --sheet-bg: #1a1d22;
   --row-hover: #2a2e36;
+  --row-mark: #7f9be0;
+  /* 深色下类别章不用浅底：底要暗一档，字要提亮，否则浅底会照成一片白块 */
+  --kind-shield-fg: #a8bfe8;
+  --kind-shield-bg: #26314a;
+  --kind-term-fg: #7fd8cb;
+  --kind-term-bg: #1e3330;
+  --kind-seal-fg: #d3abec;
+  --kind-seal-bg: #322341;
+  --kind-plug-fg: #9aa3b2;
+  --kind-plug-bg: #2a2e36;
   --sep-text: #848c99;
   --hint-text: #8b93a1;
   --text-on-accent: #ffffff;
