@@ -437,3 +437,18 @@ pub fn page_titles() -> Vec<(String, String)> {
         .map(|meta| (meta.name, meta.title))
         .collect()
 }
+
+/// 把前端 canvas 导出的 PNG 存到用户选的路径。
+///
+/// WebView2 里 `<a download>` 不弹框也不落盘，所以出图必须走这条命令：
+/// 前端用 `plugin-dialog` 选路径，这里只管解码写盘。
+#[tauri::command]
+pub fn export_png_file(data_base64: String, path: String) -> CmdResult<usize> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|error| format!("PNG 数据解不开：{error}"))?;
+    std::fs::write(&path, &bytes).map_err(|error| context(&format!("写 {path} 失败"), error))?;
+    crate::log_info!("导出 PNG：{path}");
+    Ok(bytes.len())
+}

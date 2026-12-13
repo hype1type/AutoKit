@@ -9,9 +9,11 @@
  * 三档范围是**同一条数据的三种取法**，不是三张图：总图整棵树，分支切子树，
  * 功能不切结构、只把这条信号走过的线挑亮。切法在 `buildBoard` 里，这里只管选。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 import {
+  exportBoardPng,
   harnessTree,
   harnessWires,
   loadHarness,
@@ -19,7 +21,7 @@ import {
   type TreeDoc,
   type TreeNodeRow
 } from '../../api/harness'
-import { toastError } from '../../ui/feedback'
+import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, type Board, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { drawBoard, hitHouse } from '../../ui/harnessBoard/boardDraw'
 
@@ -61,9 +63,12 @@ const branchOptions = computed(() => {
   if (doc === null) return []
   const name = (node: TreeNodeRow | undefined): string => {
     if (node === undefined) return '（未知节点）'
-    const label = node.name !== '' ? node.name : node.kind
-    const conn = node.connector !== '' ? ` ${nodeByConnector(node.connector)}` : ''
-    return `${label}${conn}`
+    const base = node.name !== '' ? node.name : node.kind
+    if (node.connector === '') return base
+    const other = nodeByConnector(node.connector)
+    // 演示数据里节点名本身就是「项目.接插件」，再接一遍就成「CN1 CN1」了
+    if (other === '' || base === other || base.includes(other) || other.includes(base)) return base
+    return `${base} ${other}`
   }
   return doc.segments.map((segment) => ({
     id: segment.id,
@@ -80,15 +85,14 @@ function nodeByConnector(id: string): string {
   return node === undefined ? id : node.name !== '' ? node.name : id
 }
 
-/** 功能下拉：孔位表里的信号名与功能描述，去重后按字母排。 */
+/** 功能下拉：优先信号名（`SPD`），没填才退到功能描述；两者混排会出一堆重复项。 */
 const featureOptions = computed(() => {
   const seen = new Set<string>()
   for (const set of pinRows.value) {
     for (const row of set.configs['标准'] ?? []) {
-      for (const value of [row.signal, row.desc]) {
-        const trimmed = (value ?? '').trim()
-        if (trimmed !== '') seen.add(trimmed)
-      }
+      const signal = (row.signal ?? '').trim()
+      const pick = signal !== '' ? signal : (row.desc ?? '').trim()
+      if (pick !== '') seen.add(pick)
     }
   }
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh'))
@@ -144,6 +148,13 @@ function fit(): void {
   view.panX = (w - bw * view.zoom) / 2 - data.bounds.x1 * view.zoom
   view.panY = (h - bh * view.zoom) / 2 - data.bounds.y1 * view.zoom
   paint()
+}
+
+/** 全屏 / 退出全屏：布局落定后再 fit，否则还是原来那一版缩放（全屏了图还是小的一坨）。 */
+async function toggleFull(): Promise<void> {
+  full.value = !full.value
+  await nextTick()
+  fit()
 }
 
 function syncSize(): void {
@@ -235,7 +246,7 @@ function onWheel(event: WheelEvent): void {
 }
 
 /** 出图：按整张图的边界重画一张，不是截当前视口 —— 截屏会带上看缩放的位置。 */
-function exportPng(): void {
+async function exportPng(): Promise<void> {
   const data = board.value
   if (data === null || data.houses.length === 0) return
   const scale = 2
@@ -257,10 +268,18 @@ function exportPng(): void {
       : kind.value === 'feature' && featureValue.value !== ''
         ? `线束图-功能-${featureValue.value}.png`
         : '线束图-总图.png'
-  const link = document.createElement('a')
-  link.href = target.toDataURL('image/png')
-  link.download = name
-  link.click()
+  const url = target.toDataURL('image/png')
+  try {
+    const path = await saveDialog({
+      defaultPath: name,
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+    })
+    if (path === null || path === '') return
+    const bytes = await exportBoardPng(url.slice(url.indexOf(',') + 1), path)
+    toastOk(`已导出 ${Math.round(bytes / 1024)} KB：${path}`)
+  } catch (err) {
+    toastError(err, '导出 PNG')
+  }
 }
 
 /** 拖拽 = 平移。这一版没有「拖块」这个手势，块的坐标还不落在任何地方。 */
@@ -351,11 +370,11 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         <button type="button" class="btn" title="缩小" @click="zoomBy(1 / 1.2)">−</button>
         <span class="zval">{{ zoomText }}</span>
         <button type="button" class="btn" title="放大" @click="zoomBy(1.2)">＋</button>
-        <button type="button" class="btn wide" @click="fit">适应窗口</button>
+        <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
-          导出 PNG
+          导出
         </button>
-        <button type="button" class="btn wide" @click="full = !full">{{ full ? '退出全屏' : '全屏' }}</button>
+        <button type="button" class="btn wide" @click="toggleFull">{{ full ? '退出全屏' : '全屏' }}</button>
       </div>
     </div>
     <div class="stage">
@@ -419,16 +438,21 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   color: var(--text, #1f2430);
   font: inherit;
   font-size: 12px;
-  max-width: 210px;
+  max-width: 150px;
 }
 
 .ctx {
   font-size: 12px;
   color: var(--muted, #6b7280);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ops {
   margin-left: auto;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 4px;

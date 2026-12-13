@@ -584,6 +584,14 @@ export interface SchematicDoc {
 export const harnessSchematic = (harnessId: string, connector = '') =>
   harnessCall<SchematicDoc>('harness_schematic', { harnessId, connector })
 
+/**
+ * 把画板 canvas 出的 PNG 存到用户选的路径，返回字节数。
+ *
+ * WebView2 里 `<a download>` 既不弹框也不落盘，出图只能走这条命令。
+ */
+export const exportBoardPng = (dataBase64: string, path: string) =>
+  call<number>('export_png_file', { dataBase64, path })
+
 // ─────────────────────── 电源分配 / 接地（§21） ───────────────────────
 
 /**

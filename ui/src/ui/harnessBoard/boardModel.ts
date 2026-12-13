@@ -434,7 +434,8 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     const pins = pinsOf(source, connector)
     const house = placeHouse(connector, placement, pins)
     if (hitOf !== '') {
-      const hit = pins.map((pin) => pin.signal === hitOf || pin.feature === hitOf)
+      // 口径统一取「信号名，没填才退到功能描述」：两个都进下拉会让 SPD 和「常电电源」并排重复
+      const hit = pins.map((pin) => (pin.signal !== '' ? pin.signal : pin.feature) === hitOf)
       // 一台都没命中时不留空的 hit 数组：那会把整台都画淡，看不出结构
       house.hit = hit.some(Boolean) ? hit : null
     }

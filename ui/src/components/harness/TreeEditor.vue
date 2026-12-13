@@ -304,13 +304,18 @@ function removeEdge(to: string): void {
 }
 
 .drawer {
-  flex: 0 0 420px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   width: 420px;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--panel);
+  box-shadow: -6px 0 18px rgba(15, 23, 42, 0.08);
+  z-index: 5;
 }
 
 .drawer-bar {
