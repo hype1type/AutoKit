@@ -23,6 +23,7 @@ import {
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
+import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
@@ -115,6 +116,31 @@ const featureOptions = computed(() => {
 })
 
 const zoomText = computed(() => `${Math.round(view.zoom * 100)}%`)
+
+/** 电气校验：每次重建图都重算一遍，不缓存（它只读数据，没有状态要失效）。 */
+const issues = computed<CheckIssue[]>(() => {
+  if (board.value === null || source === null) return []
+  return checkHarness({
+    connectors: source.connectors,
+    pins: source.pins,
+    wires: source.wires,
+    splices: source.splices,
+    tree: source.tree
+  })
+})
+
+/** 有**错**（不是提醒）的接插件：图上标红三角。 */
+const flagged = computed(() => {
+  const set = new Set<string>()
+  for (const issue of issues.value) {
+    if (issue.level !== 'error') continue
+    for (const id of issue.connectors) set.add(id)
+  }
+  return set
+})
+
+const errorCount = computed(() => issues.value.filter((issue) => issue.level === 'error').length)
+
 const summary = computed(() => {
   const data = board.value
   if (data === null) return '线束图'
@@ -131,6 +157,9 @@ const summary = computed(() => {
   if (data.splices.length > 0) {
     // 并接点让「分出」比「进入」多，不写清数量，人一对断面数字就会以为算错了
     parts.push(`并接 ${data.splices.length} 处`)
+  }
+  if (issues.value.length > 0) {
+    parts.push(`校验 ${errorCount.value} 错 · ${issues.value.length - errorCount.value} 提醒`)
   }
   if (data.forks.length > 0) {
     // 总图只有一条横轴：多出来的主干支画不下，但必须写在标题栏里，不能让人以为「数据丢了」
@@ -163,7 +192,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value })
   ctx.restore()
 }
 
@@ -333,6 +362,24 @@ function openBranch(item: BoardBranch): void {
   focusOn(item.x, TRUNK_Y)
 }
 
+/** 校验清单开没开。 */
+const checkOpen = ref(false)
+
+/** 从一条校验结论跳到图上那台接插件：先看清是哪个块，再看孔。 */
+function focusIssue(issue: CheckIssue): void {
+  const data = board.value
+  if (data === null) return
+  const id = issue.connectors[0] ?? ''
+  if (id === '') return
+  const house = data.houses.find((item) => item.id === id)
+  if (house === undefined) return
+  picked.value = null
+  focusedId.value = ''
+  sideFocus.value = ''
+  spliceFocus.value = ''
+  focusOn(house.x + house.w / 2, house.y + house.h / 2)
+}
+
 /**
  * 看一处并接点。
  *
@@ -408,7 +455,7 @@ async function exportPng(): Promise<void> {
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value })
+  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value })
   const name =
     kind.value === 'branch' && branchId.value !== ''
       ? `线束图-分支-${branchId.value}.png`
@@ -669,6 +716,16 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         >
           分支点 {{ board.branches.length }}
         </button>
+        <button
+          v-if="issues.length > 0"
+          type="button"
+          class="btn wide"
+          :class="{ on: checkOpen, bad: errorCount > 0 }"
+          :title="`电气校验：${errorCount} 处错、${issues.length - errorCount} 处提醒`"
+          @click="checkOpen = !checkOpen"
+        >
+          校验 {{ issues.length }}
+        </button>
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
           导出
@@ -738,15 +795,41 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           几根线在这里压在一起：进得少、出得多，所以断面数字会多出来，不是算错
         </p>
         <ul v-if="board.splices.length > 0">
-          <li v-for="item in board.splices" :key="`sp-${item.id}`" @click="openSplice(item)">
-            <span class="bp-name">{{ item.name || item.id }}</span>
+          <li
+            v-for="item in board.splices"
+            :key="`sp-${item.id}`"
+            :title="item.names.join('、')"
+            @click="openSplice(item)"
+          >
+            <span class="bp-name">{{ item.count > 1 ? `${item.name}×${item.count}` : item.name || item.id }}</span>
             <span class="bp-mm">{{ item.placed ? item.at : '定位不到' }}</span>
             <span class="bp-flow">{{ item.incoming }}→{{ item.outgoing }}</span>
             <span class="bp-dia">{{ item.gain > 0 ? `多 ${item.gain}` : '' }}</span>
           </li>
         </ul>
       </div>
-      <div v-if="picked !== null" class="spot">        <div class="spot-head">
+      <div v-if="checkOpen" class="branch-panel check">
+        <div class="bp-head">
+          <b>电气校验</b>
+          <span class="em">{{ errorCount }} 错 · {{ issues.length - errorCount }} 提醒</span>
+          <button type="button" class="x" title="关闭" @click="checkOpen = false">×</button>
+        </div>
+        <p v-if="issues.length === 0" class="bp-tip">没有查出问题。孔位没填、配对件空着的项不在这里报。</p>
+        <p v-else class="bp-tip">点一条 → 图上跳到那台接插件；逐条说明见悬停</p>
+        <ul v-if="issues.length > 0">
+          <li
+            v-for="(item, index) in issues"
+            :key="`is-${index}`"
+            :class="{ bad: item.level === 'error' }"
+            :title="item.detail"
+            @click="focusIssue(item)"
+          >
+            <span class="bp-name">{{ item.level === 'error' ? '✕ ' : '! ' }}{{ item.title }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="picked !== null" class="spot">
+        <div class="spot-head">
           <b>{{ picked.name }}</b>
           <span class="chip" :class="picked.level">
             {{ picked.level === 'warn' ? '断面不对' : picked.level === 'info' ? '可合并' : '断面闭合' }}
@@ -965,6 +1048,27 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 }
 
 .branch-panel li.warn {
+  color: #d93b30;
+}
+
+/* 校验清单是「一句话一条」，不是四列表：单列 + 省略号，长标题不换行 */
+.branch-panel.check li {
+  grid-template-columns: 1fr;
+}
+
+.branch-panel.check li .bp-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.branch-panel li.bad {
+  color: #d93b30;
+}
+
+.btn.bad {
+  border-color: #d93b30;
   color: #d93b30;
 }
 

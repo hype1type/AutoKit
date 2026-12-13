@@ -55,6 +55,8 @@ export interface BoardView {
   sideFocus?: string
   /** 正在看的那处并接点 id：实心点画大一圈、强调色。 */
   spliceFocus?: string
+  /** 电气校验报了错的接插件 id：右上角标红三角。 */
+  flagged?: Set<string>
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -235,6 +237,23 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
     ctx.fillStyle = INK
     ctx.fillText(pin.no, cx, cy)
   }
+
+  /*
+   * 电气校验报了错的接插件：右上角一个红色三角。
+   *
+   * 画在这台的外框上，不画在孔里 —— 错往往是「这台有一个孔不对」，但看图的先要知道是哪台。
+   */
+  if (views.flagged?.has(house.id) ?? false) {
+    const size = 7
+    ctx.beginPath()
+    ctx.moveTo(house.x + house.w - size, house.y - 1)
+    ctx.lineTo(house.x + house.w + 1, house.y - 1)
+    ctx.lineTo(house.x + house.w + 1, house.y + size - 2)
+    ctx.closePath()
+    ctx.fillStyle = '#d93b30'
+    ctx.fill()
+  }
+
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
@@ -396,7 +415,8 @@ function drawSplices(ctx: CanvasRenderingContext2D, board: Board, view: BoardVie
     ctx.fillStyle = focused ? ACCENT : SPLICE_INK
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    const text = item.gain > 0 ? `${item.name} ${item.incoming}\u2192${item.outgoing}` : item.name
+    const head = item.count > 1 ? `${item.name}\u00d7${item.count}` : item.name
+    const text = item.gain > 0 ? `${head} ${item.incoming}\u2192${item.outgoing}` : head
     ctx.fillText(text, item.x + 6, item.y)
   }
   ctx.textAlign = 'left'
