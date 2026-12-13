@@ -20,7 +20,20 @@ pub fn pin_numbers(cavities: u32) -> Vec<String> {
 ///
 /// 不按长度数（删了中间一条会撞号），按**最大值**数。
 pub fn next_id<'a>(existing: impl Iterator<Item = &'a str>, prefix: &str) -> String {
-    let mut max = 0u32;
+    next_id_after(existing, prefix, 0)
+}
+
+/// 同上，但不低于 `floor`（序号水位）。
+///
+/// 只按「现存最大值」数是不够的：删掉编号最大的那个节点，下一个新点会把这个号捡回来。
+/// 以前看不出来（导线还没记节点端点），一旦并接点被导线指着，旧导线就会指到新节点 ——
+/// 同一个 id、两个含义，而且这条线两端都「存在」，校验一条都不报。
+pub fn next_id_after<'a>(
+    existing: impl Iterator<Item = &'a str>,
+    prefix: &str,
+    floor: u32,
+) -> String {
+    let mut max = floor;
     for id in existing {
         let Some(rest) = id.strip_prefix(prefix) else {
             continue;

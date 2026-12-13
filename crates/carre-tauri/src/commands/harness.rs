@@ -317,7 +317,16 @@ pub fn save_tree(
 
     // 新节点 / 新边带的是占位 id（`new-1`）：正式 id 在这里分配，边两端一起改过来
     // （否则新节点一存就成孤儿 —— 前端不可能知道 `n-0007` 是不是已经用掉了）
-    harness::assign_ids(&mut nodes, &mut segments);
+    //
+    // 序号水位（`node_seq` / `segment_seq`）一起传进去：删掉末尾那个节点以后，
+    // 它的号不会被下一个新点捡走（并接点被导线指着时，捡回去就是「同一 id 两个含义」）
+    let seq = harness::assign_ids(
+        &mut nodes,
+        &mut segments,
+        (harness.node_seq, harness.segment_seq),
+    );
+    harness.node_seq = seq.0;
+    harness.segment_seq = seq.1;
 
     let problems = harness::tree_problems(&nodes, &segments, &harness.connectors);
     if !problems.is_empty() {

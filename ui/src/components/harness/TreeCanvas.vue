@@ -18,10 +18,12 @@ import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harnes
 import {
   NODE_H,
   NODE_W,
+  branchLabels,
   clipText,
   layoutTree,
   nodeLines,
   segmentLabel,
+  segmentNumbers,
   type PlacedEdge,
   type PlacedNode,
   type Point
@@ -58,6 +60,13 @@ const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 const points = computed(() => new Map(layout.value.nodes.map((node) => [node.id, node])))
 
 /**
+ * 名字与段号都是**派生**的：无名的分支点图上写「分支点 G」，段写 `L3`。
+ * 画板（`boardModel`）用的是同一个 `branchLabels`，所以两处永远是同一套名字。
+ */
+const labels = computed(() => branchLabels(props.nodes, props.segments))
+const numbers = computed(() => segmentNumbers(props.nodes, props.segments))
+
+/**
  * 视口至少这么大，内容不够时居中。
  *
  * `preserveAspectRatio` 默认按「视口 / 内容」里更小的那个比例缩放：
@@ -89,13 +98,25 @@ function kindOf(id: string): string {
 function titleOf(id: string): string {
   const node = byId.value.get(id)
   if (!node) return id
-  return clipText(nodeLines(node, props.connectors).title, 16)
+  return clipText(nodeLines(node, props.connectors, labels.value).title, 16)
 }
 
 function subOf(id: string): string {
   const node = byId.value.get(id)
   if (!node) return ''
-  return clipText(nodeLines(node, props.connectors).sub, 18)
+  return clipText(nodeLines(node, props.connectors, labels.value).sub, 18)
+}
+
+/**
+ * 边上那句话：`L3 · 1.40 m · 实测`。
+ *
+ * 段号在前 —— 裁线表按段号排，图上看长度只是核对。段号是**派生**的（`segmentNumbers`），
+ * 不写进数据：改结构时它会跟着重新排，存死一个号的话人一挪节点就要手工重排。
+ */
+function edgeText(edge: PlacedEdge): string {
+  const no = numbers.value.get(edge.id) ?? ''
+  const label = segmentLabel(edge)
+  return no === '' ? label : `${no} · ${label}`
 }
 
 /** 父的右边缘 → 子的左边缘，一条水平的三次贝塞尔（走向图的读法是从左往右）。 */
@@ -250,7 +271,7 @@ const dragFrom = computed(() =>
           @click.stop="emit('pick', { kind: 'edge', id: edge.id })"
         />
         <text class="edge-label" :x="labelAt(edge).x" :y="labelAt(edge).y" text-anchor="middle">
-          {{ segmentLabel(edge) }}
+          {{ edgeText(edge) }}
         </text>
       </g>
 

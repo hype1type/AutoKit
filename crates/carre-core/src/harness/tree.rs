@@ -214,7 +214,16 @@ fn is_placeholder(id: &str) -> bool {
 ///
 /// 顺序是「先节点后边」：节点 id 变了，边才有东西可指。没被改到的边原样保留 ——
 /// 已经存在的节点不该因为旁边加了个人就换号（图纸上写着 `n-0007` 呢）。
-pub fn assign_ids(nodes: &mut [Node], segments: &mut [Segment]) {
+///
+/// `floors` 是上次保存留下的序号水位（`Harness::node_seq` / `segment_seq`）：新号
+/// **不低于**它，所以删掉末尾那个节点以后，它的号不会被下一个新点捡走。返回值是
+/// 这次用到的最高序号，调用方要写回 `meta.json` —— 只存在内存里，重启就退回去了。
+pub fn assign_ids(
+    nodes: &mut [Node],
+    segments: &mut [Segment],
+    floors: (u32, u32),
+) -> (u32, u32) {
+    let (node_floor, segment_floor) = floors;
     let mut taken: Vec<String> = nodes
         .iter()
         .map(|node| node.id.trim().to_string())
@@ -227,7 +236,7 @@ pub fn assign_ids(nodes: &mut [Node], segments: &mut [Segment]) {
         if !is_placeholder(&old) {
             continue;
         }
-        let fresh = next_id(taken.iter().map(String::as_str), "n-");
+        let fresh = next_id_after(taken.iter().map(String::as_str), "n-", node_floor);
         taken.push(fresh.clone());
         if !old.is_empty() {
             renames.insert(old, fresh.clone());
@@ -253,10 +262,29 @@ pub fn assign_ids(nodes: &mut [Node], segments: &mut [Segment]) {
         if !is_placeholder(&segment.id) {
             continue;
         }
-        let fresh = next_id(seg_taken.iter().map(String::as_str), "s-");
+        let fresh = next_id_after(seg_taken.iter().map(String::as_str), "s-", segment_floor);
         seg_taken.push(fresh.clone());
         segment.id = fresh;
     }
+
+    (
+        max_number(nodes.iter().map(|node| node.id.as_str()), "n-").max(node_floor),
+        max_number(segments.iter().map(|segment| segment.id.as_str()), "s-").max(segment_floor),
+    )
+}
+
+/// 一串 id 里 `prefix` 之后的最大号（认不出的跳过）。
+fn max_number<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> u32 {
+    let mut max = 0u32;
+    for id in ids {
+        let Some(rest) = id.trim().strip_prefix(prefix) else {
+            continue;
+        };
+        if let Ok(number) = rest.parse::<u32>() {
+            max = max.max(number);
+        }
+    }
+    max
 }
 
 /// 「按接插件铺一版」：每个接插件一个节点，按现有顺序串成一条链。

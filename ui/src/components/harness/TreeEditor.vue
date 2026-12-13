@@ -10,7 +10,7 @@
  * - 画板（`BoardCanvas`）：只读，范围（总图 / 分支 / 功能）与出图都在它里面；
  * - 抽屉（`TreeCanvas` + `TreeInspector`）：改拓扑、改段长，存一次后画板重排。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Plus, RefreshLeft, RefreshRight } from '@element-plus/icons-vue'
 
 import {
@@ -81,8 +81,51 @@ async function reload(): Promise<void> {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  void reload()
+  window.addEventListener('keydown', onKeyDown)
+})
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 watch(() => [props.harnessId, props.reloadKey], reload)
+
+/**
+ * 结构抽屉开着时的键盘：`Delete` 删选中、`Ctrl+Z` 撤销、`Ctrl+Shift+Z` / `Ctrl+Y` 重做、
+ * `Esc` 取消选中。
+ *
+ * 三条约束：
+ * 1. **抽屉没开就不抢键** —— 画板那边有自己的快捷键（`+`/`-`、`Ctrl+0`）；
+ * 2. **在输入框里打字时不抢** —— 改长度时按退格会把节点删了，那是最气人的一种 bug；
+ * 3. 删节点走 `removeNodeAt`：它先问合并后多长，不能从键盘绕过去。
+ */
+function onKeyDown(event: KeyboardEvent): void {
+  if (!structOpen.value) return
+  const target = event.target as HTMLElement | null
+  const tag = target?.tagName.toLowerCase() ?? ''
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) {
+    return
+  }
+  const key = event.key.toLowerCase()
+  if (event.ctrlKey && (key === 'z' || key === 'y')) {
+    event.preventDefault()
+    if (key === 'y' || event.shiftKey) redo()
+    else undo()
+    return
+  }
+  if (key === 'escape') {
+    pick(null)
+    return
+  }
+  if (key !== 'delete' && key !== 'backspace') return
+  const current = picked.value
+  if (current === null) return
+  event.preventDefault()
+  if (current.kind === 'node') {
+    void removeNodeAt(current.id)
+    return
+  }
+  const segment = segments.value.find((item) => item.id === current.id)
+  if (segment !== undefined) removeEdge(segment.to)
+}
 
 /** 摘要往上报一次：标签角标要「这个分区几个节点、几处事」，但判定只在这里做。 */
 watch(
@@ -96,8 +139,7 @@ watch(
   { immediate: true }
 )
 
-async function seed(): Promise<void> {
-  if (!props.harnessId || busy.value) return
+async function seed(): Promise<void> {  if (!props.harnessId || busy.value) return
   if (props.connectors.some((item) => !item.id)) {
     toastError('先点「保存」（接插件编号与 id 由后端分配），再铺走向', '铺走向')
     return

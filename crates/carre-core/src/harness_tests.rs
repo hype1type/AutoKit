@@ -731,7 +731,7 @@ fn assign_ids_renames_nodes_and_rewrites_edges() {
         },
     ];
 
-    assign_ids(&mut nodes, &mut segments);
+    assign_ids(&mut nodes, &mut segments, (0, 0));
 
     assert_eq!(nodes[0].id, "n-0001", "已经存在的节点不该因为加了个新节点就换号");
     assert_eq!(nodes[1].id, "n-0002");
@@ -751,7 +751,38 @@ fn assign_ids_renames_nodes_and_rewrites_edges() {
 fn assign_ids_fills_empty_ids() {
     let mut nodes = vec![node("", NodeKind::Junction, ""), node("", NodeKind::Junction, "")];
     let mut segments: Vec<Segment> = Vec::new();
-    assign_ids(&mut nodes, &mut segments);
+    assign_ids(&mut nodes, &mut segments, (0, 0));
     assert_eq!(nodes[0].id, "n-0001");
     assert_eq!(nodes[1].id, "n-0002");
 }
+
+/// 删掉末尾那个节点之后，下一个新点不许把它号捡回来。
+///
+/// 只按「现存最大值 + 1」数的话：`n-0001..n-0003` 删掉 `n-0003` 再加一个，新点又成
+/// `n-0003`。并接点被导线记着端点时，那根旧线就「指到」了新节点 —— 两端都存在、
+/// 校验一条都不报，是最难查的那种错。
+#[test]
+fn assign_ids_does_not_reuse_a_deleted_number() {
+    let mut nodes = vec![
+        node("n-0001", NodeKind::Connector, "c-0001"),
+        node("n-0002", NodeKind::Junction, ""),
+    ];
+    let mut segments: Vec<Segment> = Vec::new();
+    nodes.push(node("new-1", NodeKind::Junction, ""));
+
+    // 上一次保存时最高到 n-0005（后来删掉了），这次只加一个白底的新点
+    let seq = assign_ids(&mut nodes, &mut segments, (5, 0));
+
+    assert_eq!(nodes[2].id, "n-0006", "水位是 5，下一个就是 6");
+    assert_eq!(seq.0, 6, "分配完要把新水位交回去，下次接着用");
+}
+
+/// 没有新节点时，水位不能因为「现存最大值更小」而退回。
+#[test]
+fn assign_ids_keeps_the_watermark_when_nothing_is_added() {
+    let mut nodes = vec![node("n-0001", NodeKind::Junction, "")];
+    let mut segments: Vec<Segment> = Vec::new();
+    let seq = assign_ids(&mut nodes, &mut segments, (9, 4));
+    assert_eq!(seq, (9, 4));
+}
+

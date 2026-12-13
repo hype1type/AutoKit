@@ -16,8 +16,11 @@ import { LENGTH_SOURCES } from '../../ui/harnessWire'
 import {
   TREE_KINDS,
   attachIssue,
+  branchLabels,
   childrenOf,
-  parentOf
+  displayName,
+  parentOf,
+  segmentNumbers
 } from '../../ui/harnessTree'
 
 const props = defineProps<{
@@ -66,15 +69,18 @@ const parentOptions = computed(() => {
     .filter((item) => attachIssue(props.nodes, props.segments, current.id, item.id) === null)
     .map((item) => ({
       value: item.id,
-      label: item.name || item.connector || item.id
+      label: nameOf(item.id)
     }))
 })
+
+/** 名字、段号都是派生的，与画板同一份（`branchLabels` / `segmentNumbers`）。 */
+const labels = computed(() => branchLabels(props.nodes, props.segments))
+const numbers = computed(() => segmentNumbers(props.nodes, props.segments))
 
 function nameOf(id: string): string {
   const found = props.nodes.find((item) => item.id === id)
   if (!found) return id
-  const connector = props.connectors.find((item) => item.id === found.connector)
-  return found.name || connector?.code || found.id
+  return displayName(found, props.connectors, labels.value)
 }
 
 /**
@@ -196,7 +202,7 @@ function metersText(): string {
     </div>
 
     <div v-else-if="edge" class="body">
-      <div class="title">分支段</div>
+      <div class="title">分支段 <span class="seg-no">{{ numbers.get(edge.id) ?? '' }}</span></div>
       <div class="pair">
         <span>{{ nameOf(edge.from) }}</span>
         <span class="arrow">→</span>
@@ -268,6 +274,14 @@ function metersText(): string {
   font-weight: 600;
   color: var(--text);
   margin-bottom: 8px;
+}
+
+/* 段号是派生的（不落数据），用等宽字摆明它是「编号」不是名字的一部分 */
+.seg-no {
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .row {

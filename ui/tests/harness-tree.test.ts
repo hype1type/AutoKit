@@ -1,18 +1,27 @@
 /**
- * 临时验证（跑完就删）：删点合并段长、主干分叉不丢支、接插件重复占用。
+ * 走向树的规矩：删点合并段长、主干分叉不丢支、接插件唯一占用、名字与段号是派生的。
+ *
+ * 这几条都会**静默产出错数据或者画错的图**（删点丢长度、另一支消失、同一处两个名字），
+ * 靠人看是看不出来的，所以钉在这里。
  */
 import { describe, expect, it } from 'vitest'
 
 import type { ConnectorRow } from '../src/api/harness'
 import { buildBoard } from '../src/ui/harnessBoard/boardModel'
-import { localTreeIssues, removeNode, type TreeData } from '../src/ui/harnessTree'
+import {
+  branchLabels,
+  localTreeIssues,
+  removeNode,
+  segmentNumbers,
+  type TreeData
+} from '../src/ui/harnessTree'
 
 function seg(id: string, from: string, to: string, lengthMm: number | null, lengthSrc: string) {
   return { id, from, to, lengthMm, lengthSrc, wrap: '胶带' }
 }
 
-function node(id: string, kind: string, connector: string) {
-  return { id, kind, connector, name: '', coord: '' }
+function node(id: string, kind: string, connector: string, name = '') {
+  return { id, kind, connector, name, coord: '' }
 }
 
 describe('删中间节点：两段并一段，长度相加', () => {
@@ -155,6 +164,61 @@ describe('接插件唯一占用：本地问题清单会报', () => {
     }
     const issues = localTreeIssues(data, [{ id: 'c-1', code: 'CN9' } as ConnectorRow])
     expect(issues.some((text) => text.includes('CN9') && text.includes('2 个节点占用'))).toBe(true)
+  })
+})
+
+describe('名字与段号是派生的：图上和抽屉同一套', () => {
+  /** 一条主干 A → 无名点 → CN2，A 还挂着一条短支（无名点）。 */
+  function tree() {
+    return {
+      nodes: [
+        node('n-1', '接插件', 'c-1'),
+        node('n-2', '分支点', '', '分支点 A'),
+        node('n-3', '分支点', ''),
+        node('n-4', '接插件', 'c-2'),
+        node('n-5', '分支点', '')
+      ],
+      segments: [
+        seg('s-1', 'n-1', 'n-2', 800, '估算'),
+        seg('s-2', 'n-2', 'n-3', 1400, '估算'),
+        seg('s-3', 'n-3', 'n-4', 250, '估算'),
+        seg('s-4', 'n-2', 'n-5', 300, '估算')
+      ]
+    }
+  }
+
+  it('无名分支点按主干顺序补字母，已占用的跳过', () => {
+    const { nodes, segments } = tree()
+    const labels = branchLabels(nodes, segments)
+    expect(labels.get('n-2')).toBe('A')
+    expect(labels.get('n-3')).toBe('B')
+    // 短支上的点不在主干上，不占字母：加进去会挤掉后面那串
+    expect(labels.get('n-5')).toBeUndefined()
+  })
+
+  it('画板上标的就是这张表里的字母', () => {
+    const { nodes, segments } = tree()
+    const connectors = [
+      { id: 'c-1', code: 'CN1' } as ConnectorRow,
+      { id: 'c-2', code: 'CN2' } as ConnectorRow
+    ]
+    const board = buildBoard({ connectors, pins: [], tree: { nodes, segments, problems: [] }, wires: [] } as never)
+    const labels = branchLabels(nodes, segments)
+    const a = board.branches.find((item) => item.id === 'n-2')
+    const b = board.branches.find((item) => item.id === 'n-3')
+    expect(a?.short).toBe(labels.get('n-2'))
+    expect(b?.short).toBe(labels.get('n-3'))
+  })
+
+  it('段号按主干顺序排，吊线跟在挂它的点后面', () => {
+    const { nodes, segments } = tree()
+    const numbers = segmentNumbers(nodes, segments)
+    expect(numbers.get('s-1')).toBe('L1')
+    expect(numbers.get('s-2')).toBe('L2')
+    expect(numbers.get('s-3')).toBe('L3')
+    expect(numbers.get('s-4')).toBe('L4')
+    // 一条都不许没号
+    expect(numbers.size).toBe(segments.length)
   })
 })
 

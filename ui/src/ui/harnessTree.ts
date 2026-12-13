@@ -176,16 +176,23 @@ export function clipText(text: string, budget: number): string {
  *
  * 接插件节点以**编号**为主（图上认的是 `HX-0101.C03`，不是「3 号插头」），
  * 型号放第二行 —— 人对图纸的时候手里拿的是型号。其它节点反过来：名称在上。
+ *
+ * `labels` 是 `branchLabels` 那张表：无名分支点在图上写「分支点 G」而不是 `n-0015`，
+ * 抽屉里也是同一个名字，不然同一处在两个地方叫两个名字。
  */
 export function nodeLines(
   node: TreeNodeRow,
-  connectors: ConnectorRow[]
+  connectors: ConnectorRow[],
+  labels?: Map<string, string>
 ): { title: string; sub: string } {
   const connector = connectors.find((item) => item.id === node.connector)
   if (node.kind === '接插件' && connector) {
     return { title: connector.code || '（未编号）', sub: connector.model }
   }
-  return { title: node.name || node.kind || '（未命名）', sub: node.kind }
+  const title = displayName(node, connectors, labels)
+  // 分支点第二行给 id：图上认字母，但要能追到数据里那条（改结构时按 id 找）
+  const sub = node.kind === '分支点' && node.name.trim() === '' ? node.id : node.kind
+  return { title, sub }
 }
 
 /** 分支段上标的长度：**没填就写「未填」**，不能空着让人以为是 0。 */
@@ -193,6 +200,216 @@ export function segmentLabel(segment: PlacedEdge): string {
   if (segment.lengthMm === null || segment.lengthMm === undefined) return '长度未填'
   const meters = (segment.lengthMm / 1000).toFixed(2)
   return segment.lengthSrc ? `${meters} m · ${segment.lengthSrc}` : `${meters} m`
+}
+
+// ─────────────────────── 一套名字（图上 / 抽屉同一份） ───────────────────────
+
+/**
+ * 分支点的短名：`分支点 A` → `A`；`分支点 A2` 这种取末段。
+ *
+ * 图上标的是「第几处」，不是节点 id —— 缩到 20% 时 `n-0015` 根本读不出来。
+ * 但名字只能在一个地方算：图上发一个字母、抽屉里显示 id，同一处两个名字，
+ * 人对着两处看永远对不上（这是 v4 留下的问题）。
+ */
+export function shortOfName(name: string): string {
+  const raw = String(name ?? '').trim()
+  if (raw === '') return ''
+  const m = /\s([A-Za-z0-9]+)$/.exec(raw)
+  if (m !== null) return m[1]
+  return raw.length <= 3 ? raw : ''
+}
+
+/** 一支子树里有多少段、多长、几台接了线的接插件。 */
+export function countSubtree(
+  head: string,
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+): { segs: number; mm: number; devices: number } {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const kids = new Map<string, TreeSegmentRow[]>()
+  for (const segment of segments) {
+    const list = kids.get(segment.from) ?? []
+    list.push(segment)
+    kids.set(segment.from, list)
+  }
+  const seen = new Set<string>()
+  const walk = (id: string): { segs: number; mm: number; devices: number } => {
+    const out = { segs: 0, mm: 0, devices: 0 }
+    if (seen.has(id)) return out
+    seen.add(id)
+    for (const segment of kids.get(id) ?? []) {
+      if (seen.has(segment.to)) continue
+      out.segs += 1
+      out.mm += segment.lengthMm ?? 0
+      const node = byId.get(segment.to)
+      if (node?.kind === '接插件' && node.connector !== '') out.devices += 1
+      const sub = walk(segment.to)
+      out.segs += sub.segs
+      out.mm += sub.mm
+      out.devices += sub.devices
+    }
+    return out
+  }
+  return walk(head)
+}
+
+/**
+ * 主干在一点有**两条分支子节点**时选哪条：段数多的（走得更远），段数一样再比总长。
+ */
+export function trunkChild(
+  candidates: TreeSegmentRow[],
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+): TreeSegmentRow | undefined {
+  let best: TreeSegmentRow | undefined
+  let score = -1
+  for (const segment of candidates) {
+    const weight = countSubtree(segment.to, nodes, segments)
+    const value = weight.segs * 1e7 + weight.mm
+    if (value > score) {
+      score = value
+      best = segment
+    }
+  }
+  return best
+}
+
+/** 主干链上依次经过的分支点（图上画环的那一串，顺序 = 从根往后）。 */
+export function trunkBranchOrder(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+): string[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const kids = new Map<string, TreeSegmentRow[]>()
+  for (const segment of segments) {
+    const list = kids.get(segment.from) ?? []
+    list.push(segment)
+    kids.set(segment.from, list)
+  }
+  const hasParent = new Set(segments.map((segment) => segment.to))
+  let cursor = nodes.find((node) => !hasParent.has(node.id)) ?? null
+  const order: string[] = []
+  const guard = new Set<string>()
+  while (cursor !== null && !guard.has(cursor.id)) {
+    guard.add(cursor.id)
+    const branches = (kids.get(cursor.id) ?? []).filter(
+      (segment) => byId.get(segment.to)?.kind === '分支点'
+    )
+    const next = trunkChild(branches, nodes, segments)
+    if (next === undefined) break
+    const to = byId.get(next.to)
+    if (to === undefined) break
+    order.push(to.id)
+    cursor = to
+  }
+  return order
+}
+
+/**
+ * 无名分支点补字母：`A`、`B`、`C`……跳过已经被名字占用的。
+ *
+ * 一次算完，图上和抽屉都用这张表 —— 加一个点之后，原来那些 A~F 不会改名
+ * （名字一变，人对账的记录就全乱）。
+ */
+export function branchLabels(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+): Map<string, string> {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const taken = new Set<string>()
+  for (const node of nodes) {
+    if (node.kind !== '分支点') continue
+    const short = shortOfName(node.name)
+    if (short !== '') taken.add(short)
+  }
+  const labels = new Map<string, string>()
+  let cursor = 0
+  for (const id of trunkBranchOrder(nodes, segments)) {
+    const node = nodes.find((item) => item.id === id)
+    if (node === undefined) continue
+    const short = shortOfName(node.name)
+    if (short !== '') {
+      labels.set(id, short)
+      continue
+    }
+    while (cursor < letters.length && taken.has(letters[cursor])) cursor += 1
+    if (cursor >= letters.length) continue
+    const letter = letters[cursor]
+    taken.add(letter)
+    cursor += 1
+    labels.set(id, letter)
+  }
+  return labels
+}
+
+/** 一处节点对外显示的名字（图上、抽屉、下拉都走这里）。 */
+export function displayName(
+  node: TreeNodeRow,
+  connectors: ConnectorRow[],
+  labels?: Map<string, string>
+): string {
+  if (node.name.trim() !== '') return node.name.trim()
+  if (node.kind === '接插件') {
+    const connector = connectors.find((item) => item.id === node.connector)
+    if (connector !== undefined && connector.code.trim() !== '') return connector.code.trim()
+    if (connector !== undefined && connector.model.trim() !== '') return connector.model.trim()
+    // 接插件被删了 / 还没选：图上先写「接插件」，别拿 id 冒充器件号和型号
+    return '接插件'
+  }
+  const letter = labels?.get(node.id) ?? ''
+  if (node.kind === '分支点' && letter !== '') return `分支点 ${letter}`
+  return node.id
+}
+
+/**
+ * 分支段的段号：`L1`、`L2`……按**主干顺序**排，吊线跟在它挂的那个点后面。
+ *
+ * 不写进数据：段号是「从这棵树推出来的读法」，和坐标一样（§8 第 6 条）。裁线表、
+ * 图上标注、抽屉里都用这一份，改结构时自动跟着变 —— 存死一个号，人一挪节点
+ * 就得手工重排，改漏一处就对不上账。
+ */
+export function segmentNumbers(
+  nodes: TreeNodeRow[],
+  segments: TreeSegmentRow[]
+): Map<string, string> {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const kids = new Map<string, TreeSegmentRow[]>()
+  for (const segment of segments) {
+    const list = kids.get(segment.from) ?? []
+    list.push(segment)
+    kids.set(segment.from, list)
+  }
+  const rank = (segment: TreeSegmentRow): number => {
+    const kind = byId.get(segment.to)?.kind
+    if (kind === '分支点') return 0
+    if (kind === '接插件') return 1
+    return 2
+  }
+  const numbers = new Map<string, string>()
+  let count = 0
+  const seen = new Set<string>()
+  const visit = (id: string): void => {
+    // 先走主干（分支点），再走挂在它下面的设备：图纸读起来是「干线先看完，再看吊线」
+    const list = [...(kids.get(id) ?? [])].sort((a, b) => rank(a) - rank(b))
+    for (const segment of list) {
+      if (seen.has(segment.id)) continue
+      seen.add(segment.id)
+      count += 1
+      numbers.set(segment.id, `L${count}`)
+      visit(segment.to)
+    }
+  }
+  const hasParent = new Set(segments.map((segment) => segment.to))
+  for (const node of nodes) {
+    if (!hasParent.has(node.id)) visit(node.id)
+  }
+  // 走不到的边（多根、坏数据）也必须有号：一条边没号，图上就少一句「这是哪一段」
+  for (const segment of segments) {
+    if (numbers.has(segment.id)) continue
+    count += 1
+    numbers.set(segment.id, `L${count}`)
+  }
+  return numbers
 }
 
 // ───────────────────────── 编辑（只改「节点 + 边」） ─────────────────────────

@@ -79,6 +79,14 @@ pub struct Harness {
     pub segments: Vec<Segment>,
     /// 线组（双绞 / 屏蔽）。成员靠 `Wire.group` 反查，不存这里（§20）。
     pub groups: Vec<WireGroup>,
+    /// 节点 id 的序号游标：**只增不减**。
+    ///
+    /// `next_id` 取的是「现存 id 的最大值 + 1」，删掉编号最大的那个节点后，下一个新点
+    /// 会把这个号捡回来。目前导线还没记节点端点，所以看不出问题；一旦并接点被导线指着，
+    /// 旧导线就会「指到」新节点（同一个 id，两个含义）。这里记一个水位，删了也退不回去。
+    pub node_seq: u32,
+    /// 分支段 id 的序号游标，同上。
+    pub segment_seq: u32,
     /// 这份是从哪个目录读的（`None` = 用默认根）。
     path: Option<PathBuf>,
 }
@@ -95,6 +103,8 @@ impl Harness {
             nodes: Vec::new(),
             segments: Vec::new(),
             groups: Vec::new(),
+            node_seq: 0,
+            segment_seq: 0,
             path: None,
         }
     }
@@ -185,6 +195,9 @@ impl Harness {
                 .iter()
                 .map(WireGroup::to_json)
                 .collect::<Vec<_>>(),
+            // 序号游标：写进 meta.json 才管用（内存里算出来的存不住）
+            "节点序号": self.node_seq,
+            "段序号": self.segment_seq,
         });
         let text =
             serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化线束失败：{e}"))?;
@@ -243,6 +256,8 @@ impl Harness {
                 .iter()
                 .filter_map(WireGroup::from_json)
                 .collect(),
+            node_seq: number_at(&doc, "节点序号").map(|n| n as u32).unwrap_or(0),
+            segment_seq: number_at(&doc, "段序号").map(|n| n as u32).unwrap_or(0),
             path: Some(dir.to_path_buf()),
         })
     }

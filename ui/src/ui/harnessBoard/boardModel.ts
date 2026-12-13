@@ -10,6 +10,7 @@
  */
 import type { ConnectorRow, PinSetRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
 
+import { branchLabels, countSubtree, trunkChild } from '../harnessTree'
 import { routeBetween } from '../harnessWire'
 import { cavityCell, cavityGrid, orientGrid, type Grid } from './housingTemplate'
 
@@ -381,68 +382,6 @@ interface BranchSpot {
  *
  * 没有走向树时不假装有图：把接插件按顺序摆成一条主干，宁可平铺也不画一棵假树。
  */
-/** 节点名的尾巴：「分支点 A」→ `A`；没有空格就截末两个字。 */
-function shortName(name: string): string {
-  const m = /\s([A-Za-z0-9]+)$/.exec(name)
-  if (m !== null) return m[1]
-  const tail = name.slice(-2).trim()
-  return tail === '' ? name : tail
-}
-
-/**
- * 一支子树里有多少段、多长、几台接了线的接插件。
- *
- * 只用来做两个决定：「哪一支算主轴」（走得更远、段数更多的那支），以及
- * 「没画的那支里有什么」（图上那行字要说得出来，人才知道丢了什么）。
- */
-function countSubtree(
-  head: string,
-  kidsOf: Map<string, TreeSegmentRow[]>,
-  nodeById: Map<string, TreeNodeRow>,
-  seen: Set<string> = new Set()
-): { segs: number; mm: number; devices: number } {
-  let segs = 0
-  let mm = 0
-  let devices = 0
-  if (seen.has(head)) return { segs, mm, devices }
-  seen.add(head)
-  for (const segment of kidsOf.get(head) ?? []) {
-    if (seen.has(segment.to)) continue
-    segs += 1
-    mm += segment.lengthMm ?? 0
-    const node = nodeById.get(segment.to)
-    if (node?.kind === '接插件' && node.connector !== '') devices += 1
-    const sub = countSubtree(segment.to, kidsOf, nodeById, seen)
-    segs += sub.segs
-    mm += sub.mm
-    devices += sub.devices
-  }
-  return { segs, mm, devices }
-}
-
-/**
- * 主干在一点有**两条分支子节点**时，选哪一条当主轴：段数多的（走得更远），
- * 段数一样再比总长。以前这里是 `kids.find(...)` —— 直接取第一条，于是「先录的短支
- * 被当成主轴、真正的主路整支不画」，而且没有任何提示。
- */
-function pickTrunk(
-  candidates: TreeSegmentRow[],
-  kidsOf: Map<string, TreeSegmentRow[]>,
-  nodeById: Map<string, TreeNodeRow>
-): TreeSegmentRow | undefined {
-  let best: TreeSegmentRow | undefined
-  let score = -1
-  for (const segment of candidates) {
-    const weight = countSubtree(segment.to, kidsOf, nodeById)
-    // 段数为主（一条 8 米的链和一条 0.3 米的吊点不该平等），段数相同再看实际长度
-    const value = weight.segs * 1e7 + weight.mm
-    if (value > score) {
-      score = value
-      best = segment
-    }
-  }
-  return best
-}
 
 /** 主干上的一点分出了几条「主干分支」，其中哪几条没画。 */
 export interface OffBranch {
@@ -475,6 +414,11 @@ function readPlacements(source: BoardSource): {
   }
   const hasParent = new Set(tree.segments.map((segment) => segment.to))
   const root = tree.nodes.find((node) => !hasParent.has(node.id)) ?? null
+  /*
+   * 图上要标的字母和抽屉里显示的名字是**同一份**：`branchLabels` 一次算完，
+   * 谁用谁查。以前这里自己发一个小字母表、抽屉那边显示 `n-0015`，同一处两个名字。
+   */
+  const labels = branchLabels(tree.nodes, tree.segments)
 
   const placements: Placement[] = []
   const links: { x: number; text: string }[] = []
@@ -514,10 +458,10 @@ function readPlacements(source: BoardSource): {
      * 以前这里直接 `kids.find` 取第一条，剩下那支连同它下面的接插件整支消失，
      * 图上什么提示都没有，断面却还把那支的线算在「继续」里 —— 数字对、图不全，最难查。
      */
-    const next = pickTrunk(branchKids, kidsOf, nodeById)
+    const next = trunkChild(branchKids, tree.nodes, tree.segments)
     for (const segment of branchKids) {
       if (segment === next) continue
-      const weight = countSubtree(segment.to, kidsOf, nodeById)
+      const weight = countSubtree(segment.to, tree.nodes, tree.segments)
       offBranches.push({
         from: cursor.id,
         segment: segment.id,
@@ -537,9 +481,9 @@ function readPlacements(source: BoardSource): {
     cursor = nodeById.get(next.to) ?? null
     if (cursor === null) break
     const named = cursor.name.trim()
-    // 图上双击插进来的点还没有名字：短名留空，由 `buildBranches` 按字母表补一个，
-    // 别把 `n-0015` 末两位「15」当名字——图上标「15」没人看得懂
-    const short = named === '' || /^(new-|n-)/.test(named) ? '' : shortName(named)
+    // 字母由 `branchLabels` 统一发：无名点也有一张脸（「分支点 G」），
+    // 而不是让图上标空、抽屉里标 `n-0015`
+    const short = labels.get(cursor.id) ?? ''
     chain.push({ id: cursor.id, x })
     // 主干上每经过一个分支点，就记下它的位置与「上游是哪一段」——断面靠这段算
     spots.push({
