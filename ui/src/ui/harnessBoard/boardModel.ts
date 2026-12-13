@@ -94,8 +94,44 @@ export interface BoardSegmentLabel {
   text: string
 }
 
+/**
+ * 一个分支点在图上占的位置 + 它的**断面**。
+ *
+ * 断面是这笔数据里唯一能拿来判断「这个分支点该不该存在」的东西：从这里分出去几根线、
+ * 主干还要带几根走下去。只挂一根线的点、或者一根线都不经过的点，断面会自己露出来。
+ * `pass` 必须等于 `own + along`，不等就说明有导线落不到这棵树上。
+ */
+export interface BoardBranch {
+  id: string
+  name: string
+  /** 图上标的短名（`A`）：节点名可能就是「分支点 A」，取末字。 */
+  short: string
+  /** 主干上的 x。 */
+  x: number
+  /** 距根的累计实际长度（mm）。 */
+  mm: number
+  /** 从上游进到这一点的线数。 */
+  pass: number
+  /** 从这一点分出去的线数。 */
+  own: number
+  /** 沿主干继续走的线数。 */
+  along: number
+  /** 直接挂在这里的接插件编号。 */
+  devices: string[]
+  /** 这些设备上的信号名（去重）。 */
+  signals: string[]
+  /** 上游段长度与 id。 */
+  up: { id: string; mm: number | null } | null
+  /** 下游各段（含主干续段与吊线）。 */
+  downs: { id: string; mm: number | null }[]
+  /** ok 断面闭合；info 只提示；warn 数据不自洽。 */
+  level: 'ok' | 'info' | 'warn'
+  note: string
+}
+
 export interface Board {
   houses: BoardHouse[]
+  branches: BoardBranch[]
   trunk: { x1: number; x2: number; y: number }
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
@@ -194,6 +230,18 @@ interface Placement {
   mm: number | null
 }
 
+/** 主干上一个分支点的位置骨架；断面数字由 `readFlow` 事后填。 */
+interface BranchSpot {
+  nodeId: string
+  name: string
+  short: string
+  x: number
+  /** 距根的累计长度。 */
+  mm: number
+  up: { id: string; mm: number | null } | null
+  kids: TreeSegmentRow[]
+}
+
 /**
  * 从走向树读出「谁在主干上、谁挂在旁边」。
  *
@@ -203,10 +251,19 @@ interface Placement {
  *
  * 没有走向树时不假装有图：把接插件按顺序摆成一条主干，宁可平铺也不画一棵假树。
  */
+/** 节点名的尾巴：「分支点 A」→ `A`；没有空格就截末两个字。 */
+function shortName(name: string): string {
+  const m = /\s([A-Za-z0-9]+)$/.exec(name)
+  if (m !== null) return m[1]
+  const tail = name.slice(-2).trim()
+  return tail === '' ? name : tail
+}
+
 function readPlacements(source: BoardSource): {
   placements: Placement[]
   trunkEnd: number
   links: { x: number; text: string }[]
+  spots: BranchSpot[]
   /** 每条分支段在图上占的 x 区间：分支视图靠它知道「从哪儿开始画」。 */
   segX: Map<string, { x1: number; x2: number }>
 } {
@@ -223,6 +280,7 @@ function readPlacements(source: BoardSource): {
 
   const placements: Placement[] = []
   const links: { x: number; text: string }[] = []
+  const spots: BranchSpot[] = []
   const segX = new Map<string, { x1: number; x2: number }>()
 
   if (root === null) {
@@ -232,7 +290,7 @@ function readPlacements(source: BoardSource): {
       placements.push({ connector: connector.id, side: index === 0 ? 'left' : (index % 2 === 1 ? 'up' : 'down'), at: x, mm: null })
       x += 380
     })
-    return { placements, trunkEnd: Math.max(0, x - 380), links, segX }
+    return { placements, trunkEnd: Math.max(0, x - 380), links, spots, segX }
   }
 
   // 根接插件占主干左端
@@ -242,6 +300,7 @@ function readPlacements(source: BoardSource): {
 
   // 主干预走：只沿「子节点是分支点」的那支走，遇到接插件就停
   let x = 0
+  let mmRun = 0
   let cursor: TreeNodeRow | null = root
   let upTurn = true
   const chain: { id: string; x: number }[] = []
@@ -252,11 +311,23 @@ function readPlacements(source: BoardSource): {
     const length = next.lengthMm ?? 300
     const startX = x
     x += length * SCALE
+    mmRun += length
     links.push({ x: (startX + x) / 2, text: String(next.lengthMm ?? '') })
     segX.set(next.id, { x1: startX, x2: x })
     cursor = nodeById.get(next.to) ?? null
     if (cursor === null) break
+    const name = cursor.name === '' ? cursor.id : cursor.name
     chain.push({ id: cursor.id, x })
+    // 主干上每经过一个分支点，就记下它的位置与「上游是哪一段」——断面靠这段算
+    spots.push({
+      nodeId: cursor.id,
+      name,
+      short: shortName(name),
+      x,
+      mm: mmRun,
+      up: { id: next.id, mm: next.lengthMm },
+      kids: kidsOf.get(cursor.id) ?? []
+    })
   }
 
   // 分支点下的接插件：上下交替；主干的最后一支把第一台摆到右端
@@ -290,7 +361,7 @@ function readPlacements(source: BoardSource): {
 
   // 根就是接插件、没有分支点：只画一台
   const trunkEnd = Math.max(x, ...placements.filter((p) => p.side !== 'left').map((p) => p.at), 0)
-  return { placements, trunkEnd, links, segX }
+  return { placements, trunkEnd, links, spots, segX }
 }
 
 /**
@@ -314,6 +385,143 @@ function pinOffsets(count: number): { offsets: number[]; span: number } {
   }
   const span = offsets.length > 0 ? offsets[offsets.length - 1] : 0
   return { offsets, span }
+}
+
+/**
+ * 每根导线在这棵树上走了哪几段，每条段上因此有几根线经过。
+ *
+ * 树是连通无环的，两台设备之间只有一条路径：各自往上溯到分岔点（LCA），两边跨过的
+ * 段合起来就是这根线经过的分支。**「经过分支」不用人去填**，它是算出来的 —— 这也是
+ * 分支点断面能对上账的前提：段上的线数是数出来的，不是猜的。
+ */
+function readFlow(source: BoardSource): { segFlow: Map<string, number> } {
+  const parentOf = new Map<string, { seg: string; from: string }>()
+  for (const segment of source.tree.segments) parentOf.set(segment.to, { seg: segment.id, from: segment.from })
+
+  const nodeOfConnector = new Map<string, string>()
+  for (const node of source.tree.nodes) {
+    if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
+  }
+
+  const segFlow = new Map<string, number>()
+  const bump = (key: string) => segFlow.set(key, (segFlow.get(key) ?? 0) + 1)
+
+  /** 从节点往上溯到根：节点链 + 每跨一步用的那段 id。 */
+  const ascend = (node: string): { nodes: string[]; segs: string[] } => {
+    const nodes: string[] = []
+    const segs: string[] = []
+    let cur: string | null = node
+    // 树本身已经校验过无环，这里再加一道上限：坏数据不该把界面卡死
+    const guard = source.tree.nodes.length + 2
+    for (let step = 0; cur !== null && step < guard; step += 1) {
+      nodes.push(cur)
+      const up = parentOf.get(cur)
+      if (up === undefined) break
+      segs.push(up.seg)
+      cur = up.from
+    }
+    return { nodes, segs }
+  }
+
+  for (const wire of source.wires) {
+    // 端点可能是接插件（两段引用）也可能是并接点（节点 id）；只有接插件才落在这棵树上
+    const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
+    const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
+    if (from === '' || to === '' || from === to) continue
+    const a = ascend(from)
+    const b = ascend(to)
+    const at = new Map(a.nodes.map((id, i) => [id, i]))
+    const joint = b.nodes.find((id) => at.has(id))
+    if (joint === undefined) continue
+    const ia = at.get(joint) as number
+    const ib = b.nodes.indexOf(joint)
+    for (const seg of a.segs.slice(0, ia)) bump(seg)
+    for (const seg of b.segs.slice(0, ib)) bump(seg)
+  }
+
+  return { segFlow }
+}
+
+/**
+ * 分支点的断面：进多少、分出去多少、主干还带多少。
+ *
+ * `own` 是直接挂在这个点下的设备占用的线数，`along` 是继续沿主干走的线数，
+ * 两者之和必须等于 `pass`。**不闭合就说明有导线落不到这棵树上**（漏节点、段断了、
+ * 或者导线的终点其实是并接点）—— 这个错误以前是看不出来的。
+ */
+function buildBranches(
+  source: BoardSource,
+  spots: BranchSpot[],
+  segFlow: Map<string, number>,
+  placements: Placement[]
+): BoardBranch[] {
+  const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
+  const byConnector = new Map(source.connectors.map((connector) => [connector.id, connector]))
+  /**
+   * 主干末端那台（画在主干预走方向上、朝右的那台）不算「从这里分出去」——
+   * 它和主干在同一条线上，只是主干到此为止。混进 `own` 会让最后一个分支点
+   * 显示成「分出 8 根、继续 0 根」，看着像主干断了。
+   */
+  const tailSet = new Set(placements.filter((item) => item.side === 'right').map((item) => item.connector))
+
+  const signalsOf = (connector: string): string[] => {
+    const set = source.pins.find((item) => item.connector === connector)
+    return (set?.configs['标准'] ?? []).filter((row) => row.signal !== '').map((row) => row.signal)
+  }
+
+  return spots.map((spot) => {
+    const pass = spot.up === null ? 0 : (segFlow.get(spot.up.id) ?? 0)
+    const connKids = spot.kids.filter((segment) => nodeById.get(segment.to)?.kind === '接插件')
+    const branchKids = spot.kids.filter((segment) => nodeById.get(segment.to)?.kind === '分支点')
+    const isTail = (segment: TreeSegmentRow): boolean =>
+      tailSet.has(nodeById.get(segment.to)?.connector ?? '')
+    const ownKids = connKids.filter((segment) => !isTail(segment))
+    const tailKids = connKids.filter(isTail)
+    const own = ownKids.reduce((sum, segment) => sum + (segFlow.get(segment.id) ?? 0), 0)
+    const along =
+      tailKids.reduce((sum, segment) => sum + (segFlow.get(segment.id) ?? 0), 0) +
+      branchKids.reduce((sum, segment) => sum + (segFlow.get(segment.id) ?? 0), 0)
+
+    const devices: string[] = []
+    const signals: string[] = []
+    for (const segment of ownKids) {
+      const connector = nodeById.get(segment.to)?.connector ?? ''
+      if (connector === '') continue
+      const code = byConnector.get(connector)?.code ?? ''
+      if (code !== '' && !devices.includes(code)) devices.push(code)
+      for (const signal of signalsOf(connector)) if (!signals.includes(signal)) signals.push(signal)
+    }
+
+    let level: BoardBranch['level'] = 'ok'
+    let note = ''
+    if (pass === 0 && own === 0 && along === 0) {
+      level = 'warn'
+      note = '没有任何导线经过这里'
+    } else if (own + along !== pass) {
+      level = 'warn'
+      note = `断面不闭合：分出 ${own} + 继续 ${along} ≠ 进入 ${pass}`
+    } else if (own <= 1 && pass <= 2) {
+      level = 'info'
+      note = '只有一进一出的小吊点，可考虑与相邻分支点合并'
+    }
+
+    return {
+      id: spot.nodeId,
+      name: spot.name,
+      short: spot.short,
+      x: spot.x,
+      mm: spot.mm,
+      pass,
+      own,
+      along,
+      devices,
+      signals,
+      up: spot.up,
+      downs: spot.kids.map((segment) => ({ id: segment.id, mm: segment.lengthMm })),
+      level,
+      note
+    }
+  })
 }
 
 function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPin[]): BoardHouse {
@@ -389,7 +597,7 @@ export function cellOf(house: BoardHouse, index: number): { col: number; row: nu
 
 export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all' }): Board {
   const byId = new Map(source.connectors.map((connector) => [connector.id, connector]))
-  const { placements, trunkEnd, links, segX } = readPlacements(source)
+  const { placements, trunkEnd, links, spots, segX } = readPlacements(source)
 
   // 分支视图 = 切子树。不是另画一张图：同一棵树、同一套坐标，只是把不在这支里的
   // 接插件和段滤掉，主干从这一段的起点开始画。
@@ -458,8 +666,14 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   const segs =
     scope.kind === 'branch' ? links.filter((link) => link.x > left && link.x < right) : links
 
+  // 分支点只画在主干看得见的范围内：分支视图里不该冒出上游那些点
+  const branches = buildBranches(source, spots, readFlow(source).segFlow, placements).filter(
+    (item) => item.x >= left - 1 && item.x <= right + 1
+  )
+
   return {
     houses,
+    branches,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
     bounds: { x1: x1 - 24, y1: y1 - 24, x2: x2 + 24, y2: y2 + 24 }

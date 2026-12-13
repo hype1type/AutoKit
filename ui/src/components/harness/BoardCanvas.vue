@@ -22,8 +22,8 @@ import {
   type TreeNodeRow
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
-import { buildBoard, type Board, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
-import { drawBoard, hitHouse } from '../../ui/harnessBoard/boardDraw'
+import { buildBoard, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
+import { drawBoard, hitBranch, hitHouse } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -37,6 +37,10 @@ const canvas = ref<HTMLCanvasElement | null>(null)
 const board = ref<Board | null>(null)
 const loading = ref(false)
 const hovered = ref<BoardHouse | null>(null)
+/** 点开的分支点（右下那张卡）。 */
+const picked = ref<BoardBranch | null>(null)
+/** 本会话核对过的分支点：只活在内存里，不写数据 —— 核对是人的动作，不是数据的字段。 */
+const checked = ref<Set<string>>(new Set())
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
@@ -104,6 +108,10 @@ const summary = computed(() => {
   if (data === null) return '线束图'
   const pins = data.houses.reduce((sum, house) => sum + house.pins.filter((pin) => pin.state === '已用').length, 0)
   const parts = [`${data.houses.length} 台接插件`, `${pins} 根已用端子`]
+  if (data.branches.length > 0) {
+    const open = data.branches.filter((item) => item.level !== 'ok' && !checked.value.has(item.id)).length
+    parts.push(`${data.branches.length} 个分支点${open === 0 ? '' : ` · ${open} 处待核`}`)
+  }
   if (kind.value === 'branch' && branchId.value !== '') parts.push('分支图')
   if (kind.value === 'feature' && featureValue.value !== '') parts.push(`功能：${featureValue.value}`)
   return parts.join(' · ')
@@ -130,7 +138,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value })
   ctx.restore()
 }
 
@@ -171,6 +179,8 @@ function syncSize(): void {
 
 /** 用内存里的数据重算一张图（切范围用，不再读盘）。 */
 function rebuild(fitAfter = true): void {
+  // 换了范围 / 重读了数据：之前点开的那张卡说的是旧图上的事
+  picked.value = null
   if (source === null) {
     board.value = null
     paint()
@@ -223,6 +233,14 @@ function onKind(): void {
   rebuild()
 }
 
+/** 从下拉选一个分支点开卡片：缩到 18% 时图上那个环只有几个像素，光靠点不够用。 */
+function onPickBranch(event: Event): void {
+  const id = (event.target as HTMLSelectElement).value
+  const data = board.value
+  if (data === null) return
+  picked.value = id === '' ? null : data.branches.find((item) => item.id === id) ?? null
+}
+
 function zoomAt(sx: number, sy: number, factor: number): void {
   const next = Math.min(Math.max(view.zoom * factor, 0.06), 8)
   const k = next / view.zoom
@@ -261,7 +279,7 @@ async function exportPng(): Promise<void> {
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale })
+  drawBoard(ctx, data, { zoom: scale, checked: checked.value })
   const name =
     kind.value === 'branch' && branchId.value !== ''
       ? `线束图-分支-${branchId.value}.png`
@@ -282,6 +300,17 @@ async function exportPng(): Promise<void> {
   }
 }
 
+/** 核对：把分支点标成已看过。**只改图上的一圈颜色，不写任何数据** —— 这一步是人在看，不是软件在下结论。 */
+function confirmBranch(): void {
+  const item = picked.value
+  if (item === null) return
+  const next = new Set(checked.value)
+  if (next.has(item.id)) next.delete(item.id)
+  else next.add(item.id)
+  checked.value = next
+  paint()
+}
+
 /** 拖拽 = 平移。这一版没有「拖块」这个手势，块的坐标还不落在任何地方。 */
 let drag: { x: number; y: number } | null = null
 
@@ -291,15 +320,34 @@ function onDown(event: PointerEvent): void {
   if (element !== null) element.setPointerCapture(event.pointerId)
 }
 
+function worldAt(event: PointerEvent): { x: number; y: number } | null {
+  const element = canvas.value
+  if (element === null) return null
+  const rect = element.getBoundingClientRect()
+  return {
+    x: (event.clientX - rect.left - view.panX) / view.zoom,
+    y: (event.clientY - rect.top - view.panY) / view.zoom
+  }
+}
+
+/** 分支点的命中容差按缩放放大：屏幕上至少留 7 像素，否则缩到 20% 就点不中了。 */
+function branchTol(): number {
+  return Math.max(8, 7 / view.zoom)
+}
+
 function onMove(event: PointerEvent): void {
   if (drag === null) {
-    // 没在拖时只看悬停：指针形状按「这里有没有一块护套」变
+    // 没在拖时只看悬停：分支点优先（它在主干的细线上，比护套小得多）
     const element = canvas.value
     if (element === null || board.value === null) return
-    const rect = element.getBoundingClientRect()
-    const wx = (event.clientX - rect.left - view.panX) / view.zoom
-    const wy = (event.clientY - rect.top - view.panY) / view.zoom
-    const hit = hitHouse(board.value, wx, wy)
+    const at = worldAt(event)
+    if (at === null) return
+    if (hitBranch(board.value, at.x, at.y, branchTol()) !== null) {
+      hovered.value = null
+      element.style.cursor = 'pointer'
+      return
+    }
+    const hit = hitHouse(board.value, at.x, at.y)
     hovered.value = hit
     element.style.cursor = hit === null ? 'grab' : 'pointer'
     return
@@ -316,11 +364,17 @@ function onUp(event: PointerEvent): void {
     // 按下没怎么动 = 点选，不是平移
     const moved = Math.abs(event.clientX - drag.x) > 2 || Math.abs(event.clientY - drag.y) > 2
     if (!moved && board.value !== null) {
-      const rect = element.getBoundingClientRect()
-      const wx = (event.clientX - rect.left - view.panX) / view.zoom
-      const wy = (event.clientY - rect.top - view.panY) / view.zoom
-      const hit = hitHouse(board.value, wx, wy)
-      if (hit !== null) emit('pick', hit.id)
+      const at = worldAt(event)
+      if (at !== null) {
+        const spot = hitBranch(board.value, at.x, at.y, branchTol())
+        if (spot !== null) {
+          picked.value = spot
+        } else {
+          const hit = hitHouse(board.value, at.x, at.y)
+          picked.value = null
+          if (hit !== null) emit('pick', hit.id)
+        }
+      }
     }
     element.releasePointerCapture(event.pointerId)
   }
@@ -364,6 +418,17 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <option value="" disabled>选一个功能 / 信号</option>
           <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
         </select>
+        <select
+          v-if="board !== null && board.branches.length > 0"
+          :value="picked?.id ?? ''"
+          title="分支点清单（缩小时直接从这里挑）"
+          @change="onPickBranch"
+        >
+          <option value="">分支点</option>
+          <option v-for="item in board.branches" :key="item.id" :value="item.id">
+            {{ item.short }} 分{{ item.own }}·过{{ item.along }}
+          </option>
+        </select>
       </div>
       <span class="ctx">{{ summary }}</span>
       <div class="ops">
@@ -390,6 +455,34 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       <div v-if="loading" class="mask">正在读线束…</div>
       <div v-else-if="board !== null && board.houses.length === 0" class="mask">
         {{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '这条线束还没有接插件，先加接插件再来画' }}
+      </div>
+      <div v-if="picked !== null" class="spot">
+        <div class="spot-head">
+          <b>{{ picked.name }}</b>
+          <span class="chip" :class="picked.level">
+            {{ picked.level === 'warn' ? '断面不对' : picked.level === 'info' ? '可合并' : '断面闭合' }}
+          </span>
+          <button type="button" class="x" title="关闭" @click="picked = null">×</button>
+        </div>
+        <dl class="spot-body">
+          <div><dt>距根</dt><dd>{{ picked.mm }} mm</dd></div>
+          <div><dt>进入</dt><dd>{{ picked.pass }} 根</dd></div>
+          <div>
+            <dt>分出</dt>
+            <dd>{{ picked.own }} 根 <span class="em">{{ picked.devices.join(' / ') || '没挂设备' }}</span></dd>
+          </div>
+          <div><dt>继续</dt><dd>{{ picked.along }} 根</dd></div>
+          <div v-if="picked.signals.length > 0">
+            <dt>信号</dt>
+            <dd class="em">{{ picked.signals.join(' / ') }}</dd>
+          </div>
+        </dl>
+        <p v-if="picked.note !== ''" class="spot-note">{{ picked.note }}</p>
+        <div class="spot-foot">
+          <button type="button" class="btn" @click="confirmBranch">
+            {{ checked.has(picked.id) ? '取消核对' : '标为已核对' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -519,5 +612,98 @@ canvas {
   color: var(--muted, #6b7280);
   background: rgba(251, 252, 253, 0.86);
   pointer-events: none;
+}
+
+/* 分支点卡片：点主干上的环弹出来，说的是这一点的断面账 */
+.spot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 272px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 6px 18px rgba(31, 36, 48, 0.1);
+  font-size: 12px;
+  color: var(--text, #1f2430);
+}
+
+.spot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.spot-head b {
+  font-size: 12.5px;
+}
+
+.chip {
+  padding: 1px 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  background: #eef2f8;
+  color: #4a5568;
+}
+
+.chip.warn {
+  background: #fdecea;
+  color: #c62828;
+}
+
+.chip.info {
+  background: #fff4e5;
+  color: #e65100;
+}
+
+.spot-head .x {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted, #6b7280);
+}
+
+.spot-body {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.spot-body > div {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+
+dl dt {
+  color: var(--muted, #6b7280);
+  font-size: 11.5px;
+}
+
+dl dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.em {
+  color: var(--muted, #6b7280);
+}
+
+.spot-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: #c62828;
+}
+
+.spot-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
 }
 </style>

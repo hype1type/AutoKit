@@ -9,7 +9,7 @@
  * 2. **文字落在线的侧面，不压线、不断线**。竖走贴线左侧，横走贴线上方。
  * 3. **数字只标在线上**（段长写主干段上方、吊线长写吊线旁），不压任何框。
  */
-import type { Board, BoardHouse } from './boardModel'
+import type { Board, BoardBranch, BoardHouse } from './boardModel'
 import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
 import { cavityCell } from './housingTemplate'
 
@@ -46,6 +46,8 @@ const RAIL_W = 2.1
 
 export interface BoardView {
   zoom: number
+  /** 人已经核对过的分支点 id：环画成绿实心。这一版只活在内存，不落数据。 */
+  checked?: Set<string>
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -230,6 +232,35 @@ function drawHouse(ctx: CanvasRenderingContext2D, house: BoardHouse, views: Boar
   ctx.textBaseline = 'alphabetic'
 }
 
+/**
+ * 分支点：主干上的一个空心环 + 断面数字（`A 3·17` = 从这里分出 3 根、主干继续 17 根）。
+ *
+ * 标签往右下滑，避开上方那排段长数字，也避开竖直的吊线。断面不闭合的点画成红环：
+ * 那是数据的错，不是画法的错，必须一眼看见。
+ */
+function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+  const px = stroke(view.zoom)
+  for (const item of board.branches) {
+    const done = view.checked?.has(item.id) ?? false
+    const color = done ? '#2e7d32' : item.level === 'warn' ? '#d93b30' : item.level === 'info' ? '#ef6c00' : INK
+    ctx.beginPath()
+    ctx.arc(item.x, TRUNK_Y, 4.6, 0, Math.PI * 2)
+    ctx.fillStyle = done ? '#2e7d32' : SHEET
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = px(1.6)
+    ctx.stroke()
+
+    ctx.font = DIM_FONT
+    ctx.fillStyle = item.level === 'ok' || done ? '#3a4150' : color
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.x + 7, TRUNK_Y + 6)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
 
@@ -238,10 +269,14 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 
   // 吊线：从汇总线拉到主干，落点画个小圆头
   for (const house of board.houses) {
-    if (house.drop === null) continue
-    line(ctx, house.drop.x, house.drop.y1, house.drop.x, house.drop.y2, px(DROP_W), INK)
+    const drop = house.drop
+    if (drop === null) continue
+    line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), INK)
+    // 落点正好是个分支点：圆头交给 drawBranches 画那个环，别叠成两层
+    const onBranch = board.branches.some((item) => Math.abs(item.x - drop.x) < 1)
+    if (onBranch) continue
     ctx.beginPath()
-    ctx.arc(house.drop.x, TRUNK_Y, Math.max(2.2, 1.2 / Math.max(view.zoom, 0.05)), 0, Math.PI * 2)
+    ctx.arc(drop.x, TRUNK_Y, Math.max(2.2, 1.2 / Math.max(view.zoom, 0.05)), 0, Math.PI * 2)
     ctx.fillStyle = INK
     ctx.fill()
   }
@@ -269,6 +304,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   }
 
   for (const house of board.houses) drawHouse(ctx, house, view)
+  drawBranches(ctx, board, view)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
@@ -277,6 +313,20 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 export function hitHouse(board: Board, x: number, y: number): BoardHouse | null {
   for (const house of board.houses) {
     if (x >= house.x && x <= house.x + house.w && y >= house.y && y <= house.y + house.h) return house
+  }
+  return null
+}
+
+/**
+ * 点到分支点了吗：环上那一小块，或者右边「A 3·17」那串字。
+ *
+ * `tol` 是**世界坐标**下的容差，由调用方按缩放算。图上那个环只有 4.6 个世界单位，
+ * 缩到 26% 时屏幕上不到 3 像素 —— 容差若写死在数据坐标里，缩着就点不中了。
+ */
+export function hitBranch(board: Board, x: number, y: number, tol = 8): BoardBranch | null {
+  for (const item of board.branches) {
+    if (Math.abs(x - item.x) <= tol && Math.abs(y - TRUNK_Y) <= tol * 1.2) return item
+    if (x >= item.x - tol && x <= item.x + 44 + tol && y >= TRUNK_Y + 4 && y <= TRUNK_Y + 14 + tol) return item
   }
   return null
 }
