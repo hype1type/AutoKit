@@ -8,7 +8,7 @@
  * 坐标不进领域数据（`docs/harness-model.md` §8）：这里算出来的位置只是「这一版的布局」，
  * 将来存进 `ui_extra.json` 的也只有人摆过的那几个块，图的来源永远是树 + 孔位 + 导线。
  */
-import type { ConnectorRow, PinSetRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
+import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
 
 import { branchLabels, countSubtree, trunkChild } from '../harnessTree'
 import { routeBetween } from '../harnessWire'
@@ -292,6 +292,34 @@ export interface BoardSideBranch {
   depth: number
 }
 
+/**
+ * 并接点（`§23`）：几根线在这里压在一起，是**电气**的连通，不是几何分束。
+ *
+ * 它不进走向树（`tree.rs` 跳过它），所以画板上没有它自己的位置 —— 位置由「接线的那几根线」
+ * 反推：进线从哪儿来、出线到哪儿去，两边的**共同祖先**就是压接发生的那个分束点。
+ * 断面在这里会让出比进多（一根主线压接成三根），图上的数字差多少由 `gain` 说清，
+ * 不算错 —— 没有它，顶棚的 B+ 只能假装从 CN1 的三个孔各自出来。
+ */
+export interface BoardSplice {
+  id: string
+  /** 图上标的字（`S1`）。 */
+  name: string
+  /** 压接点的 x（和它所在的那条主干段同一个 x）。 */
+  x: number
+  /** 压接点的 y。 */
+  y: number
+  /** 进到这里的线根数。 */
+  incoming: number
+  /** 从这里引出去的线根数。 */
+  outgoing: number
+  /** 断面在这里多出来的根数：`outgoing - incoming`（> 0 就是一根主线分出几根）。 */
+  gain: number
+  /** 压接点落在哪个分支点（图上标字母）；落在接插件上时为那台接插件的编号。 */
+  at: string
+  /** 定位不到（一根线都没接全、或端点不在树上）：图上不画，清单里说。 */
+  placed: boolean
+}
+
 export interface Board {
   houses: BoardHouse[]
   branches: BoardBranch[]
@@ -301,6 +329,8 @@ export interface Board {
   forks: BoardFork[]
   /** 二级分支点（吊线接插件脚下那一层）。 */
   sideBranches: BoardSideBranch[]
+  /** 并接点（电气压接点，见 `BoardSplice`）。 */
+  splices: BoardSplice[]
   trunk: { x1: number; x2: number; y: number }
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
@@ -312,6 +342,8 @@ export interface BoardSource {
   pins: PinSetRow[]
   tree: TreeDoc
   wires: WireRow[]
+  /** 本束的并接点。没有就空着（不传等于没有）。 */
+  splices?: SpliceRow[]
 }
 
 /** 孔号排序：`1` / `A1` 混着来的时候按「字母前缀 + 数字」比，纯字典序会把 10 排到 2 前面。 */
@@ -724,10 +756,103 @@ function pinOffsets(count: number): { offsets: number[]; span: number } {
  * 段合起来就是这根线经过的分支。**「经过分支」不用人去填**，它是算出来的 —— 这也是
  * 分支点断面能对上账的前提：段上的线数是数出来的，不是猜的。
  */
+/** 一个并接点在树上对应的信息：压接点落在哪个节点、进几根、出几根。 */
+interface SpliceInfo {
+  id: string
+  name: string
+  /** 压接点（两边的共同祖先）。空 = 定位不到。 */
+  anchor: string
+  /** 进到这里的线根数（终点落在它）。 */
+  incoming: number
+  /** 从这里引出去的线根数（起点是它）。 */
+  outgoing: number
+}
+
+/**
+ * 并接点定位：进线与出线两头都落到树上，**共同祖先**就是压接发生的位置。
+ *
+ * 一根 B+ 主线从 CN1 出来、在 A 处压成三根给三个顶灯：进线那头是 CN1、出线那头是三台灯，
+ * 四台的共同祖先正是分支点 A —— 也就是图纸上那个「一个孔一根粗线、到 A 压接分三根」的位置。
+ * 两端有任何一个不在树上（端点被删、导线只填了一端），这个并接点就定位不到，图上不画。
+ */
+function readSplices(source: BoardSource): Map<string, SpliceInfo> {
+  const out = new Map<string, SpliceInfo>()
+  for (const row of source.splices ?? []) {
+    out.set(row.id, { id: row.id, name: row.name, anchor: '', incoming: 0, outgoing: 0 })
+  }
+  if (out.size === 0) return out
+
+  const nodeOfConnector = new Map<string, string>()
+  for (const node of source.tree.nodes) {
+    if (node.kind !== '接插件' || node.connector === '') continue
+    if (!nodeOfConnector.has(node.connector)) nodeOfConnector.set(node.connector, node.id)
+  }
+
+  const parentOf = new Map<string, string>()
+  for (const segment of source.tree.segments) {
+    if (segment.to !== segment.from) parentOf.set(segment.to, segment.from)
+  }
+  const chainOf = (node: string): string[] => {
+    const list: string[] = []
+    let cur: string | null = node
+    const guard = source.tree.nodes.length + 2
+    for (let i = 0; cur !== null && i < guard; i += 1) {
+      list.push(cur)
+      cur = parentOf.get(cur) ?? null
+    }
+    return list
+  }
+  const lca = (nodes: string[]): string => {
+    if (nodes.length === 0) return ''
+    const first = chainOf(nodes[0])
+    for (const candidate of first) {
+      if (nodes.every((id) => chainOf(id).includes(candidate))) return candidate
+    }
+    return ''
+  }
+
+  /*
+   * 锚点只用**出线**那一头的共同祖先。
+   *
+   * 进线那头通常是 CN1（树的根），把根也算进 LCA 的话，任何并接点都会被算到根上 ——
+   * 压接明明发生在 A，图上却画到 CN1 旁边。出线那头是三台灯，它们的共同祖先才是 A。
+   * 一根出线都没有的并接点（只进了不出去）才退回到进线那一头。
+   */
+  const outs = new Map<string, string[]>()
+  const ins = new Map<string, string[]>()
+  const push = (target: Map<string, string[]>, splice: string, other: string): void => {
+    if (other === '') return
+    const list = target.get(splice) ?? []
+    list.push(other)
+    target.set(splice, list)
+  }
+
+  for (const wire of source.wires) {
+    const fromNode = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : ''
+    const toNode = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : ''
+    // 起点落在并接点 = 这根线从这里引出去；终点落在并接点 = 这根线进到这里
+    if (wire.fromConnector === '' && wire.fromNode !== '' && out.has(wire.fromNode)) {
+      out.get(wire.fromNode)!.outgoing += 1
+      push(outs, wire.fromNode, toNode)
+    }
+    if (wire.toConnector === '' && wire.toNode !== '' && out.has(wire.toNode)) {
+      out.get(wire.toNode)!.incoming += 1
+      push(ins, wire.toNode, fromNode)
+    }
+  }
+
+  for (const info of out.values()) {
+    info.anchor = lca(outs.get(info.id) ?? []) || lca(ins.get(info.id) ?? [])
+  }
+  return out
+}
+
 function readFlow(source: BoardSource): {
   segFlow: Map<string, number>
   /** 每段里所有线的 Σd²（外径的平方和）与「截面没填、按 0.75 估」的根数。 */
   segArea: Map<string, { sumD2: number; unknown: number }>
+  /** 并接点（含锚点）。断面要靠它算「这里多出来的几根是压接，不是错」。 */
+  splices: Map<string, SpliceInfo>
 } {
   const nodeOfConnector = new Map<string, string>()
   for (const node of source.tree.nodes) {
@@ -755,11 +880,21 @@ function readFlow(source: BoardSource): {
 
   const segFlow = new Map<string, number>()
   const segArea = new Map<string, { sumD2: number; unknown: number }>()
+  const splices = readSplices(source)
 
   for (const wire of source.wires) {
-    // 端点可能是接插件（两段引用）也可能是并接点（节点 id）；只有落在树上才算得出来
-    const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
-    const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
+    /*
+     * 端点三种：接插件孔、并接点、空。
+     *
+     * 并接点在树上没有节点（`tree.rs` 跳过它），所以这里把它换成**压接点**：进线算到压接点
+     * 为止，出线从压接点算起。这样「一根主线 → 在 A 处压接 → 三根到三个灯」在流量上就是
+     * A 之前 1 根、A 之后 3 根，正好是图上的样子。
+     */
+    const from =
+      wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : splices.get(wire.fromNode)?.anchor ?? ''
+    const to =
+      wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : splices.get(wire.toNode)?.anchor ?? ''
+    if (from === '' || to === '') continue
     const route = routeBetween(source.tree, from, to)
     if (route === null) continue
 
@@ -779,7 +914,7 @@ function readFlow(source: BoardSource): {
     }
   }
 
-  return { segFlow, segArea }
+  return { segFlow, segArea, splices }
 }
 
 /**
@@ -794,6 +929,7 @@ function buildBranches(
   spots: BranchSpot[],
   segFlow: Map<string, number>,
   segArea: Map<string, { sumD2: number; unknown: number }>,
+  splices: Map<string, SpliceInfo>,
   placements: Placement[]
 ): BoardBranch[] {
   const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
@@ -828,6 +964,39 @@ function buildBranches(
     return (set?.configs['标准'] ?? []).filter((row) => row.signal !== '').map((row) => row.signal)
   }
 
+  /*
+   * 并接点让「分出 + 继续」比「进入」多，这不是错。
+   *
+   * 一根 2.5 的 B+ 主线从 CN1 拉到 A，在 A 压接成三根 0.75 分别给三个顶灯：A 之前 1 根、
+   * A 之后 3 根。图上一直是这么画的，断面上「多出 2 根」正是压接点。所以先把每个并接点
+   * 记到它所在的那个分支点名下，判等式时把这个差值当成解释得通的部分。
+   */
+  const parentOf = new Map<string, string>()
+  for (const segment of source.tree.segments) {
+    if (segment.to !== segment.from) parentOf.set(segment.to, segment.from)
+  }
+  const branchOfAnchor = (anchor: string): string => {
+    if (anchor === '') return ''
+    let cur: string | null = anchor
+    const guard = source.tree.nodes.length + 2
+    for (let i = 0; cur !== null && i < guard; i += 1) {
+      if (nodeById.get(cur)?.kind === '分支点') return cur
+      cur = parentOf.get(cur) ?? null
+    }
+    return ''
+  }
+  const gainOf = new Map<string, { gain: number; names: string[] }>()
+  for (const info of splices.values()) {
+    const delta = info.outgoing - info.incoming
+    if (delta <= 0) continue
+    const host = branchOfAnchor(info.anchor)
+    if (host === '') continue
+    const prev = gainOf.get(host) ?? { gain: 0, names: [] }
+    prev.gain += delta
+    prev.names.push(info.name === '' ? info.id : info.name)
+    gainOf.set(host, prev)
+  }
+
   return spots.map((spot) => {
     const pass = spot.up === null ? 0 : (segFlow.get(spot.up.id) ?? 0)
     const area = spot.up === null ? undefined : segArea.get(spot.up.id)
@@ -856,12 +1025,22 @@ function buildBranches(
     let level: BoardBranch['level'] = 'ok'
     let note = ''
     const short = spot.short === '' ? nextShort() : spot.short
+    const gain = gainOf.get(spot.nodeId)
+    const gainMm = gain?.gain ?? 0
+    const diff = own + along - pass
     if (pass === 0 && own === 0 && along === 0) {
       level = 'warn'
       note = '没有任何导线经过这里'
-    } else if (own + along !== pass) {
+    } else if (diff !== 0 && diff !== gainMm) {
       level = 'warn'
-      note = `断面不闭合：分出 ${own} + 继续 ${along} ≠ 进入 ${pass}`
+      note =
+        gain === undefined
+          ? `断面不闭合：分出 ${own} + 继续 ${along} ≠ 进入 ${pass}`
+          : `断面不闭合：分出 ${own} + 继续 ${along} ≠ 进入 ${pass}（并接 ${gain.names.join('、')} 只解释得了 ${gainMm} 根）`
+    } else if (gain !== undefined && diff > 0) {
+      // 并接点在这里：进得少、出得多，正是「一根主线压接成几根」
+      level = 'info'
+      note = `并接 ${gain.names.join('、')}：进 ${pass} 根、出 ${own + along} 根，多的 ${diff} 根是同一根铜在这里压接分出去的`
     } else if (own === 0 && pass > 0) {
       // 一个「过路点」：线都穿过去了，没有一根在这里分开 —— 它不是分叉点，只是主干上多了一个节点
       level = 'info'
@@ -1070,7 +1249,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     scope.kind === 'branch' ? links.filter((link) => link.x > left && link.x < right) : links
 
   // 分支点只画在主干看得见的范围内：分支视图里不该冒出上游那些点
-  const branches = buildBranches(source, spots, flow.segFlow, flow.segArea, placements).filter(
+  const branches = buildBranches(source, spots, flow.segFlow, flow.segArea, flow.splices, placements).filter(
     (item) => item.x >= left - 1 && item.x <= right + 1
   )
 
@@ -1100,14 +1279,77 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   // 主干分叉里没画进总图的那几支：图上标断口（分支视图里不标——它本来就只画一支）
   const forks = scope.kind === 'all' ? forksOf(offBranches, spots, left, right) : []
 
+  /*
+   * 并接点画在哪：压接点本身在树上没有节点，只能借它的**锚点**（两边的共同祖先）落位置。
+   * 锚在主干分支点上 → 画在那个环的上方一点点；锚在某台接插件上（两端都短、没经过分支点）
+   * → 画在那台接插件下面。定位不到的（端点被删了）也留着，`placed=false`，清单里点名。
+   */
+  const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
+  const spotOf = new Map(spots.map((spot) => [spot.nodeId, spot]))
+  const houseOf = new Map(houses.map((house) => [house.id, house]))
+  const splices: BoardSplice[] = []
+  for (const info of flow.splices.values()) {
+    const gain = info.outgoing - info.incoming
+    const spot = spotOf.get(info.anchor)
+    if (spot !== undefined) {
+      const short = branches.find((item) => item.id === info.anchor)?.short ?? ''
+      splices.push({
+        id: info.id,
+        name: info.name,
+        x: spot.x,
+        y: TRUNK_Y - 30,
+        incoming: info.incoming,
+        outgoing: info.outgoing,
+        gain,
+        at: short,
+        placed: true
+      })
+      continue
+    }
+    const anchorConnector = nodeById.get(info.anchor)?.connector ?? ''
+    const house = anchorConnector === '' ? undefined : houseOf.get(anchorConnector)
+    if (house !== undefined) {
+      splices.push({
+        id: info.id,
+        name: info.name,
+        x: house.x + house.w / 2,
+        y: house.y + house.h + 18,
+        incoming: info.incoming,
+        outgoing: info.outgoing,
+        gain,
+        at: house.code,
+        placed: true
+      })
+      continue
+    }
+    splices.push({
+      id: info.id,
+      name: info.name,
+      x: 0,
+      y: 0,
+      incoming: info.incoming,
+      outgoing: info.outgoing,
+      gain,
+      at: '',
+      placed: false
+    })
+  }
+  const shownSplices = splices.filter((item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1))
+
   return {
     houses,
     branches,
     runs,
     forks,
     sideBranches: sides,
+    splices: shownSplices,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
-    bounds: { x1: x1 - 24, y1: y1 - 24, x2: x2 + 24, y2: y2 + 24 }
+    bounds: {
+      x1: x1 - 24,
+      y1: Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 24,
+      x2: x2 + 24,
+      y2: y2 + 24
+    }
   }
 }

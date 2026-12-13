@@ -19,7 +19,8 @@ const BORDER = '#d9dee5'
 const MUTED = '#6b7280'
 /** 正在看的那一处（分支点、二级环）：强调色，和主干分支点的绿/红区分开。 */
 const ACCENT = '#3b58a5'
-
+/** 并接点：紫色实心点。和分支点的墨色空心环、断口的橙色虚线都不一样。 */
+const SPLICE_INK = '#6a4bb0'
 /** 导线颜色：数据里存的是中文色名，这里只管怎么画。白色偏浅，描一圈灰边才看得见。 */
 const WIRE_COLORS: Record<string, string> = {
   红: '#d93b30',
@@ -52,6 +53,8 @@ export interface BoardView {
   checked?: Set<string>
   /** 正在看的那处二级（及以下）分支点的 label：环画成强调色。 */
   sideFocus?: string
+  /** 正在看的那处并接点 id：实心点画大一圈、强调色。 */
+  spliceFocus?: string
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -362,12 +365,49 @@ export function hitSideBranch(
   return null
 }
 
+/**
+ * 点中并接点了吗。热区把右边那行「S1 1→3」也包进来 —— 缩小时字比点显眼。
+ */
+export function hitSplice(board: Board, x: number, y: number, tol = 8): Board['splices'][number] | null {
+  for (const item of board.splices) {
+    if (!item.placed) continue
+    if (Math.abs(y - item.y) > tol) continue
+    if (x >= item.x - tol && x <= item.x + 34 + tol) return item
+  }
+  return null
+}
+
+/**
+ * 并接点：一个**实心**小点，和分支点的空心环故意画得不一样。
+ *
+ * 分支点是几何分束（束在这里分成几股），并接点是电气压接（几根线在这里是通的）。
+ * 两者常落在同一处，但看图的要一眼分得出来：空心环 = 这里分叉；实心点 = 这里压接。
+ * 右边写「1→3」（进几根、出几根）——「进得少、出得多」正是并接点的定义。
+ */
+function drawSplices(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+  for (const item of board.splices) {
+    if (!item.placed) continue
+    const focused = view.spliceFocus === item.id
+    ctx.beginPath()
+    ctx.arc(item.x, item.y, focused ? 4.2 : 3, 0, Math.PI * 2)
+    ctx.fillStyle = focused ? ACCENT : SPLICE_INK
+    ctx.fill()
+    ctx.font = DIM_FONT
+    ctx.fillStyle = focused ? ACCENT : SPLICE_INK
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    const text = item.gain > 0 ? `${item.name} ${item.incoming}\u2192${item.outgoing}` : item.name
+    ctx.fillText(text, item.x + 6, item.y)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
 
   /*
-   * 主干：**分段画**，每段的笔宽就是这一段束的粗细。
-   *
+   * 主干：**分段画**，每段的笔宽就是这一段束的粗细。   *
    * 一根等粗的黑线看不出「A 之后只剩 17 根、F 之后只剩 4 根」——断面数字写了，
    * 但人的眼睛先看粗细。束径由这一段里所有线的截面算出（`bundleDia`），
    * 所以走到分叉点会缩下去，这是画法，也是事实。
@@ -438,6 +478,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   for (const house of board.houses) drawHouse(ctx, house, view)
   drawBranches(ctx, board, view)
   drawSideBranches(ctx, board, view)
+  drawSplices(ctx, board, view)
   // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
   drawForks(ctx, board, view)
   ctx.textAlign = 'left'

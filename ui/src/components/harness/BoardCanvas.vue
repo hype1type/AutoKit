@@ -23,7 +23,7 @@ import {
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
-import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch } from '../../ui/harnessBoard/boardDraw'
+import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -49,6 +49,8 @@ const checked = ref<Set<string>>(new Set())
 const focusedId = ref('')
 /** 正在看的二级（及以下）分支点 label：图上那个环画成强调色。 */
 const sideFocus = ref('')
+/** 正在看的并接点 id：图上那个实心点画大一圈、强调色。 */
+const spliceFocus = ref('')
 /** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
 const listOpen = ref(false)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
@@ -126,6 +128,10 @@ const summary = computed(() => {
     // 二级及以下的分支点不在这本断面账上，但图上画着，标题栏要说清有几处
     parts.push(`二级 ${data.sideBranches.length} 处`)
   }
+  if (data.splices.length > 0) {
+    // 并接点让「分出」比「进入」多，不写清数量，人一对断面数字就会以为算错了
+    parts.push(`并接 ${data.splices.length} 处`)
+  }
   if (data.forks.length > 0) {
     // 总图只有一条横轴：多出来的主干支画不下，但必须写在标题栏里，不能让人以为「数据丢了」
     const off = data.forks.reduce((sum, item) => sum + item.segments.length, 0)
@@ -157,7 +163,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value })
   ctx.restore()
 }
 
@@ -218,6 +224,7 @@ function rebuild(fitAfter = true): void {
   picked.value = null
   focusedId.value = ''
   sideFocus.value = ''
+  spliceFocus.value = ''
   if (source === null) {
     board.value = null
     paint()
@@ -244,7 +251,7 @@ async function load(): Promise<void> {
     ])
     tree.value = treeDoc
     pinRows.value = doc.pins
-    source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires }
+    source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }
     const lost =
       (kind.value === 'branch' && branchId.value !== '' && !treeDoc.segments.some((s) => s.id === branchId.value)) ||
       (kind.value === 'feature' && featureValue.value !== '' && !featureOptions.value.includes(featureValue.value))
@@ -314,6 +321,7 @@ function focusOn(x: number, y: number): void {
 /** 打开一个分支点：第一次点=聚焦，同一个点再点一次=退回全图。 */
 function openBranch(item: BoardBranch): void {
   sideFocus.value = ''
+  spliceFocus.value = ''
   if (picked.value?.id === item.id && focusedId.value === item.id) {
     picked.value = null
     focusedId.value = ''
@@ -323,6 +331,24 @@ function openBranch(item: BoardBranch): void {
   picked.value = item
   focusedId.value = item.id
   focusOn(item.x, TRUNK_Y)
+}
+
+/**
+ * 看一处并接点。
+ *
+ * 它和二级分支点一样没有自己的断面账可算（断面是分支点的账），所以也不弹卡片：
+ * 把视图搬过去、把那个实心点画大一圈。看图的只要知道「这里不是几个孔，是一个孔压接」。
+ */
+function openSplice(item: Board['splices'][number] | null): void {
+  if (item === null) {
+    spliceFocus.value = ''
+    return
+  }
+  picked.value = null
+  focusedId.value = ''
+  sideFocus.value = ''
+  spliceFocus.value = item.id
+  if (item.placed) focusOn(item.x, item.y)
 }
 
 /**
@@ -339,6 +365,7 @@ function openSide(item: Board['sideBranches'][number] | null): void {
   }
   picked.value = null
   focusedId.value = ''
+  spliceFocus.value = ''
   sideFocus.value = item.label
   focusOn(item.x, item.y)
 }
@@ -381,7 +408,7 @@ async function exportPng(): Promise<void> {
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
   ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value })
+  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value })
   const name =
     kind.value === 'branch' && branchId.value !== ''
       ? `线束图-分支-${branchId.value}.png`
@@ -460,6 +487,11 @@ function onMove(event: PointerEvent): void {
       element.style.cursor = 'pointer'
       return
     }
+    if (hitSplice(board.value, at.x, at.y, branchTol()) !== null) {
+      hovered.value = null
+      element.style.cursor = 'pointer'
+      return
+    }
     const hit = hitHouse(board.value, at.x, at.y)
     hovered.value = hit
     element.style.cursor = hit === null ? 'grab' : 'pointer'
@@ -499,11 +531,15 @@ function onUp(event: PointerEvent): void {
         } else if (hitSideBranch(board.value, at.x, at.y, branchTol()) !== null) {
           // 二级（及以下）分支点：只聚焦 + 染色，不弹卡片（它没有断面账）
           openSide(hitSideBranch(board.value, at.x, at.y, branchTol()))
+        } else if (hitSplice(board.value, at.x, at.y, branchTol()) !== null) {
+          // 并接点：同样只聚焦 + 把点画大，说明在清单里看「进几根出几根」
+          openSplice(hitSplice(board.value, at.x, at.y, branchTol()))
         } else {
           const hit = hitHouse(board.value, at.x, at.y)
           picked.value = null
           focusedId.value = ''
           sideFocus.value = ''
+          spliceFocus.value = ''
           if (hit !== null) emit('pick', hit.id)
         }
       }
@@ -692,6 +728,21 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
             <span class="bp-name">{{ item.label }}</span>
             <span class="bp-mm">{{ item.mm ?? '—' }}mm</span>
             <span class="bp-flow">{{ nodeByConnector(item.parent) }}</span>
+          </li>
+        </ul>
+        <div v-if="board.splices.length > 0" class="bp-head sub">
+          <b>并接点</b>
+          <span class="em">{{ board.splices.length }} 处</span>
+        </div>
+        <p v-if="board.splices.length > 0" class="bp-tip">
+          几根线在这里压在一起：进得少、出得多，所以断面数字会多出来，不是算错
+        </p>
+        <ul v-if="board.splices.length > 0">
+          <li v-for="item in board.splices" :key="`sp-${item.id}`" @click="openSplice(item)">
+            <span class="bp-name">{{ item.name || item.id }}</span>
+            <span class="bp-mm">{{ item.placed ? item.at : '定位不到' }}</span>
+            <span class="bp-flow">{{ item.incoming }}→{{ item.outgoing }}</span>
+            <span class="bp-dia">{{ item.gain > 0 ? `多 ${item.gain}` : '' }}</span>
           </li>
         </ul>
       </div>
