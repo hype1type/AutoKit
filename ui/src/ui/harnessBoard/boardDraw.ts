@@ -9,7 +9,7 @@
  * 2. **文字落在线的侧面，不压线、不断线**。竖走贴线左侧，横走贴线上方。
  * 3. **数字只标在线上**（段长写主干段上方、吊线长写吊线旁），不压任何框。
  */
-import type { Board, BoardBranch, BoardHouse } from './boardModel'
+import type { Board, BoardBranch, BoardFork, BoardHouse } from './boardModel'
 import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
 import { cavityCell } from './housingTemplate'
 
@@ -261,6 +261,48 @@ function drawBranches(ctx: CanvasRenderingContext2D, board: Board, view: BoardVi
   ctx.textBaseline = 'alphabetic'
 }
 
+/**
+ * 主干分叉里没画进总图的那几支：一根虚线斜着岔出去，末端一个断口圈 + 一句话。
+ *
+ * 这不是「那里真有个岔口」，是「这里分成两路，图上只画了一路」。所以用虚线 + 断口，
+ * 和真实线区别开；位置放主干上方（那行段长数字压在段的中间，分叉点正上方通常是空的），
+ * 下方全是吊线和吊线长，挤不进去。
+ */
+function drawForks(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
+  if (board.forks.length === 0) return
+  const px = stroke(view.zoom)
+  for (const item of board.forks) {
+    const tipX = item.x + 20
+    const tipY = item.y - 30
+    ctx.save()
+    ctx.setLineDash([4, 3.5])
+    ctx.strokeStyle = '#ef6c00'
+    ctx.lineWidth = px(1.3)
+    ctx.beginPath()
+    ctx.moveTo(item.x + 1, item.y - 4)
+    ctx.lineTo(tipX, tipY)
+    ctx.stroke()
+    ctx.restore()
+
+    // 断口画空心：实心看着像「这里还接着一根线」
+    ctx.beginPath()
+    ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2)
+    ctx.fillStyle = SHEET
+    ctx.fill()
+    ctx.strokeStyle = '#ef6c00'
+    ctx.lineWidth = px(1.3)
+    ctx.stroke()
+
+    ctx.font = DIM_FONT
+    ctx.fillStyle = '#ef6c00'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(item.label, tipX + 7, tipY)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
 
@@ -331,6 +373,8 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 
   for (const house of board.houses) drawHouse(ctx, house, view)
   drawBranches(ctx, board, view)
+  // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
+  drawForks(ctx, board, view)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
@@ -353,6 +397,19 @@ export function hitBranch(board: Board, x: number, y: number, tol = 8): BoardBra
   for (const item of board.branches) {
     if (Math.abs(x - item.x) <= tol && Math.abs(y - TRUNK_Y) <= tol * 1.2) return item
     if (x >= item.x - tol && x <= item.x + 44 + tol && y >= TRUNK_Y + 4 && y <= TRUNK_Y + 14 + tol) return item
+  }
+  return null
+}
+
+/**
+ * 点到「没画的那一支」的标记了吗：斜线 + 末端断口 + 那行字，整片都算热区。
+ *
+ * 这块热区在主干**上方**，和分支环（在主干上、字在下方）不重叠，所以先判这个、
+ * 再判 `hitBranch` 也不会抢。
+ */
+export function hitFork(board: Board, x: number, y: number, tol = 10): BoardFork | null {
+  for (const item of board.forks) {
+    if (x >= item.x - tol && x <= item.x + 56 + tol && y >= item.y - 36 - tol && y <= item.y - 2) return item
   }
   return null
 }

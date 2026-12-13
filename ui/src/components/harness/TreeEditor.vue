@@ -21,7 +21,8 @@ import {
   type TreeDoc
 } from '../../api/harness'
 import { useTreeDraft } from '../../composables/useTreeDraft'
-import { toastError, toastOk } from '../../ui/feedback'
+import { incomingOf, mergeLength } from '../../ui/harnessTree'
+import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import BoardCanvas from './BoardCanvas.vue'
 import TreeCanvas from './TreeCanvas.vue'
 import TreeInspector from './TreeInspector.vue'
@@ -41,7 +42,7 @@ const emit = defineEmits<{
 }>()
 
 const { nodes, segments, problems: backendProblems, picked, dirty, canUndo, canRedo, issues, load, clear, undo, redo, move: moveNode, unparent, add, remove, split, patchNode, patchSegment, pick } =
-  useTreeDraft()
+  useTreeDraft(() => props.connectors)
 const busy = ref(false)
 const loading = ref(false)
 /** 结构抽屉：默认收起，只留画板。 */
@@ -163,6 +164,52 @@ async function splitAt(payload: { segmentId: string; atMm: number }): Promise<vo
 function removeEdge(to: string): void {
   unparent(to)
 }
+
+/**
+ * 删节点前先问一句 —— 因为「删一个点」实际动的是三条边。
+ *
+ * 删的是中间的节点时，它的下级要挂到它的上级（子树不断），连到它的那两段并成一段、
+ * 长度相加：一棵 1400mm 的段删掉中间那个分支点，还是 1400mm，不是「长度未填」。
+ * 这句话得提前讲清楚，否则人看到长度变了会以为算错了，或者以为删点会连带删掉下游。
+ */
+async function removeNodeAt(id: string): Promise<void> {
+  const node = nodes.value.find((item) => item.id === id)
+  if (node === undefined) return
+  const into = incomingOf(segments.value, id)
+  const out = segments.value.filter((segment) => segment.from === id && segment.to !== id)
+  const name = node.name || node.id
+
+  let message = `删除节点「${name}」？`
+  if (into === null) {
+    message +=
+      out.length > 0
+        ? `\n它是起点：删掉后下面 ${out.length} 个节点会各自成为起点，结构里会报「多个起点」，要手动接回去。`
+        : '\n它是起点也是末端（只有一个节点），删掉后这条走向就空了。'
+  } else if (out.length === 0) {
+    message += '\n它是末端：删掉后上级那一段保持原样，长度不变。'
+  } else {
+    const lines = out.map((segment) => {
+      const merged = mergeLength(into, segment)
+      const target = nodes.value.find((item) => item.id === segment.to)
+      const label = target?.name || target?.connector || segment.to
+      const sum =
+        merged.lengthMm === null
+          ? '长度未填（两段里有一段没有长度）'
+          : `合并后 ${merged.lengthMm} mm${merged.lengthSrc === '' ? '（来源未填）' : `（${merged.lengthSrc}）`}`
+      return `· 到「${label}」：${into.lengthMm ?? '—'} + ${segment.lengthMm ?? '—'} = ${sum}`
+    })
+    message += `\n它下面 ${out.length} 条分支段会挂到上级，段长相加（不是丢掉）：\n${lines.join('\n')}`
+  }
+
+  const ok = await confirmAction(message, {
+    title: '删除节点',
+    danger: true,
+    preformatted: true,
+    confirmText: '删除'
+  })
+  if (!ok) return
+  remove(id)
+}
 </script>
 
 <template>
@@ -228,7 +275,7 @@ function removeEdge(to: string): void {
               @patch-segment="patchSegment(selectedId, $event.lengthMm, $event.lengthSrc)"
               @move-to="move({ id: selectedId, parentId: $event })"
               @unparent="unparent(selectedId)"
-              @remove="remove(selectedId)"
+              @remove="removeNodeAt(selectedId)"
               @remove-edge="removeEdge"
               @add-child="add($event, selectedId)"
             />

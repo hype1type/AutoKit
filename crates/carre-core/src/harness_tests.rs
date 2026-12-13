@@ -336,6 +336,19 @@ fn duplicate_node_ids_are_rejected() {
     assert!(problems.iter().any(|text| text.contains("重复")), "{problems:?}");
 }
 
+/// 同一台接插件被两个节点占用：画板上会画两台同名护套，导线却只能算到其中一台，
+/// 另一台的断面变成「0 进 0 出」—— 数字错、图也不对，必须挡在保存这一步。
+#[test]
+fn one_connector_cannot_sit_on_two_nodes() {
+    let (connectors, mut nodes, segments) = tree_fixture();
+    nodes[3].connector = "c-0002".to_string();
+    let problems = tree_problems(&nodes, &segments, &connectors);
+    assert!(
+        problems.iter().any(|text| text.contains("被 2 个节点占用")),
+        "{problems:?}"
+    );
+}
+
 // ───────────────────────────── 完成度 ─────────────────────────────
 
 #[test]

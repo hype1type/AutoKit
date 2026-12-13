@@ -14,7 +14,7 @@
 
 import { computed, ref } from 'vue'
 
-import type { TreeDoc, TreeNodeRow, TreeSegmentRow } from '../api/harness'
+import type { ConnectorRow, TreeDoc, TreeNodeRow, TreeSegmentRow } from '../api/harness'
 import {
   addChild,
   attachIssue,
@@ -34,7 +34,11 @@ const MAX_STEPS = 100
 /** 选中的是节点还是分支段 —— 右侧属性面板据此换内容。 */
 export type TreePick = { kind: 'node' | 'edge'; id: string } | null
 
-export function useTreeDraft() {
+/**
+ * `connectors` 只是给问题清单用的：报「接插件 CN2 被两个节点占用」时得说人话（编号），
+ * 而不是内部 id `c-0002`。传的是 getter，接插件表刷完以后不用重建草稿。
+ */
+export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   const nodes = ref<TreeNodeRow[]>([])
   const segments = ref<TreeSegmentRow[]>([])
   /** 后端上一次保存时算的问题清单（改完就旧了，界面上要说明这一点）。 */
@@ -54,7 +58,9 @@ export function useTreeDraft() {
   const dirty = computed(() => snapshot() !== baseline)
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
-  const issues = computed(() => localTreeIssues({ nodes: nodes.value, segments: segments.value }))
+  const issues = computed(() =>
+    localTreeIssues({ nodes: nodes.value, segments: segments.value }, connectors())
+  )
 
   function data(): TreeData {
     return { nodes: nodes.value, segments: segments.value }

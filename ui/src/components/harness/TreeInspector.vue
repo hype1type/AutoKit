@@ -77,6 +77,30 @@ function nameOf(id: string): string {
   return found.name || connector?.code || found.id
 }
 
+/**
+ * 这台接插件现在挂在哪个节点上（没挂 = null）。
+ *
+ * 下拉里必须把它置灰：一台接插件在走向里只有一个位置，两个节点选同一台，画板会照画
+ * 两台同名的 CN2，导线却只能算到其中一台 —— 断面从那里开始错，图上还看不出来。
+ * 只拦 UI 是不够的（后端也要拦），但先把最容易犯的那一下挡住。
+ */
+function holderOf(connectorId: string): TreeNodeRow | null {
+  if (connectorId === '') return null
+  return (
+    props.nodes.find(
+      (item) => item.id && item.kind === '接插件' && item.connector === connectorId
+    ) ?? null
+  )
+}
+
+/** 下拉文案：已挂在别处的，直接在标签上写清楚挂在谁那儿，别只置灰让人猜原因。 */
+function connectorLabel(item: ConnectorRow): string {
+  const base = item.code ? `${item.code} · ${item.model}` : item.model
+  const holder = holderOf(item.id)
+  if (holder === null || holder.id === node.value?.id) return base
+  return `${base}（已挂在「${holder.name || holder.connector || holder.id}」）`
+}
+
 /** 长度按毫米填、按毫米存（内部全公制），界面上给个「≈ 米」的换算。 */
 function lengthMm(): number | null {
   return edge.value?.lengthMm ?? null
@@ -135,8 +159,9 @@ function metersText(): string {
           <el-option
             v-for="item in connectors"
             :key="item.id"
-            :label="item.code ? `${item.code} · ${item.model}` : item.model"
+            :label="connectorLabel(item)"
             :value="item.id"
+            :disabled="holderOf(item.id) !== null && holderOf(item.id)?.id !== node.id"
           />
         </el-select>
       </label>

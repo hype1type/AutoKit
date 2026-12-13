@@ -53,6 +53,14 @@ fn check_nodes<'a>(
 ) -> (Vec<String>, BTreeSet<&'a str>) {
     let mut problems = Vec::new();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
+    /*
+     * 一台接插件只能挂一个节点：它在走向里只有一个位置（位置由挂它的那个节点给出）。
+     *
+     * 两个节点抢同一台时，画板会忠实地画出两台同名的护套，而导线只能算到其中一台 ——
+     * 断面从那里开始错，图上还看不出来（两台长得一模一样）。UI 的接插件下拉已经会置灰，
+     * 但历史上存过的数据、以及绕过 UI 的写法都得在这里挡住。
+     */
+    let mut owners: BTreeMap<&'a str, &'a Node> = BTreeMap::new();
 
     for (index, node) in nodes.iter().enumerate() {
         let id = node.id.trim();
@@ -74,6 +82,14 @@ fn check_nodes<'a>(
                 "节点 {} 指向的接插件不在线束里（可能被删了）",
                 label(node, connectors)
             ));
+        } else if let Some(first) = owners.get(node.connector.trim()) {
+            problems.push(format!(
+                "接插件 {} 被 2 个节点占用（节点 {id} 与 {}）：一台接插件在走向里只能挂一个位置",
+                label(node, connectors),
+                first.id.trim()
+            ));
+        } else {
+            owners.insert(node.connector.trim(), node);
         }
     }
     (problems, seen)

@@ -315,20 +315,58 @@ export function addChild(
   return { data: { nodes, segments: [...data.segments, link(parentId, id)] }, id }
 }
 
+/** 长度来源的可信度：合并后只能取**最弱**的那一段，不然图上会冒出「实测」的猜测。 */
+const SRC_RANK: Record<string, number> = { 实测: 3, 计算: 2, 估算: 1 }
+const RANK_SRC = ['', '估算', '计算', '实测']
+
+/**
+ * 删掉中间节点后，绕过它的那一段有多长：**两段相加**。
+ *
+ * 以前这里给的是 `link()` 的空长度 —— 删一个分支点，下游那些 1400mm 的段全变成
+ * 「长度未填」，图上直接写「长度未填」，裁线表少一截。物理上并没有断：原来那条路
+ * 还在，只是不再在这里分叉，所以绕过它的总长就是「进入那一段 + 出去那一段」。
+ *
+ * 来源取弱的那一边（实测 + 估算 = 估算）；任一段没填长度，合并后也不能假装知道。
+ * 包扎方式两边不同时不挑一个：接起来的那一段其实是两种，留空比猜一个诚实。
+ */
+export function mergeLength(
+  into: TreeSegmentRow,
+  out: TreeSegmentRow
+): Pick<TreeSegmentRow, 'lengthMm' | 'lengthSrc' | 'wrap'> {  const wrap = into.wrap === out.wrap ? into.wrap : ''
+  const a = into.lengthMm
+  const b = out.lengthMm
+  if (a === null || a === undefined || b === null || b === undefined) {
+    return { lengthMm: null, lengthSrc: '', wrap }
+  }
+  const rank = Math.min(SRC_RANK[into.lengthSrc.trim()] ?? 0, SRC_RANK[out.lengthSrc.trim()] ?? 0)
+  return { lengthMm: a + b, lengthSrc: RANK_SRC[rank] ?? '', wrap }
+}
+
 /**
  * 删一个节点：它的下级**挂到它的上级**（子树不断），连到它的边全部消失。
  *
  * 不采用「连下级一起删」：走向图里删掉中间一个分支点，人是想「这条路直接过去」，
  * 不是想把后面三个接插件一起删掉。它是根的时候下级各自成根 —— 会显示「多个起点」，
  * 人自己接回去，这比悄悄挑一个当新根诚实。
+ *
+ * **但重连出来的边必须带上长度**：`parent → kid` 的那一段等于「原来进入它的那一段 +
+ * 它到 kid 那一段」，两段的长度与来源按 `mergeLength` 合起来。一个下级的节点删掉后
+ * 就是两段并一段，图上那一截的长度不该变。
  */
 export function removeNode(data: TreeData, id: string): TreeData {
-  const parent = parentOf(data.segments, id)
-  const kids = childrenOf(data.segments, id)
+  const into = incomingOf(data.segments, id)
+  const out = data.segments.filter((segment) => segment.from === id && segment.to !== id)
   const nodes = data.nodes.filter((node) => node.id !== id)
   const segments = data.segments.filter((segment) => segment.from !== id && segment.to !== id)
-  if (!parent) return { nodes, segments }
-  return { nodes, segments: [...segments, ...kids.map((kid) => link(parent, kid))] }
+  // 没有上级（它是起点）：下级各自成根，没有可合并的上游段，长度只能留空
+  if (!into) return { nodes, segments }
+  return {
+    nodes,
+    segments: [
+      ...segments,
+      ...out.map((segment) => ({ ...link(into.from, segment.to), ...mergeLength(into, segment) }))
+    ]
+  }
 }
 
 /**
@@ -412,7 +450,7 @@ export function setNode(
  * 靠 `attachIssue` 在操作前就挡住，不在这里再判一遍 —— 两套规则迟早对不上，
  * 对不上的时候人不知道该信哪个。
  */
-export function localTreeIssues(data: TreeData): string[] {
+export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = []): string[] {
   const issues: string[] = []
   const live = data.nodes.filter((node) => node.id)
   if (live.length <= 1) return issues
@@ -420,6 +458,29 @@ export function localTreeIssues(data: TreeData): string[] {
   const roots = live.filter((node) => parentOf(data.segments, node.id) === null)
   if (roots.length > 1) {
     issues.push(`有 ${roots.length} 个起点：一条线束的走向只有一个根，多出来的要挂到某个节点下面`)
+  }
+
+  /*
+   * 一台接插件只能被一个节点占用。
+   *
+   * 接插件在走向里是有位置的（位置由它的节点给出），两个节点抢同一台等于给它两个位置；
+   * 画板会照画两台同名的 CN2，而导线算到哪一台只有一处能赢 —— 断面从那里开始错，
+   * 而且图上一点看不出来（两台长得一样）。所以这里和属性面板的下拉一起拦。
+   */
+  const used = new Map<string, string[]>()
+  for (const node of live) {
+    if (node.kind !== '接插件' || node.connector.trim() === '') continue
+    const list = used.get(node.connector) ?? []
+    list.push(node.id)
+    used.set(node.connector, list)
+  }
+  for (const [connector, ids] of used) {
+    if (ids.length < 2) continue
+    const code = connectors.find((row) => row.id === connector)?.code || connector
+    const where = ids
+      .map((id) => live.find((node) => node.id === id)?.name || id)
+      .join('、')
+    issues.push(`接插件 ${code} 被 ${ids.length} 个节点占用（${where}）：一台接插件在走向里只能挂一个位置`)
   }
 
   const touched = new Set<string>()

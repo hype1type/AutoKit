@@ -23,7 +23,7 @@ import {
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
-import { drawBoard, hitBranch, hitHouse, hitRun } from '../../ui/harnessBoard/boardDraw'
+import { drawBoard, hitBranch, hitFork, hitHouse, hitRun } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
   harnessId: string
@@ -119,6 +119,11 @@ const summary = computed(() => {
   if (data.branches.length > 0) {
     const open = data.branches.filter((item) => item.level !== 'ok' && !checked.value.has(item.id)).length
     parts.push(`${data.branches.length} 个分支点${open === 0 ? '' : ` · ${open} 处待核`}`)
+  }
+  if (data.forks.length > 0) {
+    // 总图只有一条横轴：多出来的主干支画不下，但必须写在标题栏里，不能让人以为「数据丢了」
+    const off = data.forks.reduce((sum, item) => sum + item.segments.length, 0)
+    parts.push(`另有 ${off} 支主干没画进总图（点分叉标记看）`)
   }
   if (kind.value === 'branch' && branchId.value !== '') parts.push('分支图')
   if (kind.value === 'feature' && featureValue.value !== '') parts.push(`功能：${featureValue.value}`)
@@ -388,6 +393,11 @@ function onMove(event: PointerEvent): void {
     if (element === null || board.value === null) return
     const at = worldAt(event)
     if (at === null) return
+    if (hitFork(board.value, at.x, at.y, branchTol()) !== null) {
+      hovered.value = null
+      element.style.cursor = 'pointer'
+      return
+    }
     if (hitBranch(board.value, at.x, at.y, branchTol()) !== null) {
       hovered.value = null
       element.style.cursor = 'pointer'
@@ -412,6 +422,20 @@ function onUp(event: PointerEvent): void {
     if (!moved && board.value !== null) {
       const at = worldAt(event)
       if (at !== null) {
+        /*
+         * 主干分叉里没画的那几支：点一下就切到「那一支的分支图」。
+         * 总图只有一条横轴，画不下两路主干；但数据是全的，分支图就是这条子树的切片 ——
+         * 所以这里不是「将就看一眼」，是真的能看到那一支的每一段和每一台。
+         */
+        const fork = hitFork(board.value, at.x, at.y, branchTol())
+        if (fork !== null && fork.segments.length > 0) {
+          kind.value = 'branch'
+          branchId.value = fork.segments[0]
+          picked.value = null
+          focusedId.value = ''
+          rebuild()
+          return
+        }
         const spot = hitBranch(board.value, at.x, at.y, branchTol())
         if (spot !== null) {
           openBranch(spot)

@@ -238,11 +238,30 @@ export interface BoardBranch {
   note: string
 }
 
+/**
+ * 主干在一点分成两路（前后两段路都算主干，比如「前舱一路、后舱一路」）时，图上只画得下
+ * 一条主轴，另一支没画 —— 以前它是**静默消失**的：那支里的接插件、段、导线全都不在图上，
+ * 人只会觉得「我明明录了 CN7，怎么没了」。这里把它记下来，图上标一个断口，点它进分支图。
+ *
+ * 位置故意画在主轴的上方、用虚线断开：不是「那里真有一个岔口」，而是「这里的分叉还有
+ * 一支没画」。
+ */
+export interface BoardFork {
+  x: number
+  y: number
+  /** 图上那句话：`另 1 支 · 3 段 · 2 台`。 */
+  label: string
+  /** 没画的那几支的起点段 id：点它 = 切到这一支的分支图。 */
+  segments: string[]
+}
+
 export interface Board {
   houses: BoardHouse[]
   branches: BoardBranch[]
   /** 主干按段画：笔宽 = 这一段束的粗细。 */
   runs: BoardRun[]
+  /** 主干分叉里没画进总图的那几支（见 `BoardFork`）。 */
+  forks: BoardFork[]
   trunk: { x1: number; x2: number; y: number }
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
@@ -370,11 +389,79 @@ function shortName(name: string): string {
   return tail === '' ? name : tail
 }
 
+/**
+ * 一支子树里有多少段、多长、几台接了线的接插件。
+ *
+ * 只用来做两个决定：「哪一支算主轴」（走得更远、段数更多的那支），以及
+ * 「没画的那支里有什么」（图上那行字要说得出来，人才知道丢了什么）。
+ */
+function countSubtree(
+  head: string,
+  kidsOf: Map<string, TreeSegmentRow[]>,
+  nodeById: Map<string, TreeNodeRow>,
+  seen: Set<string> = new Set()
+): { segs: number; mm: number; devices: number } {
+  let segs = 0
+  let mm = 0
+  let devices = 0
+  if (seen.has(head)) return { segs, mm, devices }
+  seen.add(head)
+  for (const segment of kidsOf.get(head) ?? []) {
+    if (seen.has(segment.to)) continue
+    segs += 1
+    mm += segment.lengthMm ?? 0
+    const node = nodeById.get(segment.to)
+    if (node?.kind === '接插件' && node.connector !== '') devices += 1
+    const sub = countSubtree(segment.to, kidsOf, nodeById, seen)
+    segs += sub.segs
+    mm += sub.mm
+    devices += sub.devices
+  }
+  return { segs, mm, devices }
+}
+
+/**
+ * 主干在一点有**两条分支子节点**时，选哪一条当主轴：段数多的（走得更远），
+ * 段数一样再比总长。以前这里是 `kids.find(...)` —— 直接取第一条，于是「先录的短支
+ * 被当成主轴、真正的主路整支不画」，而且没有任何提示。
+ */
+function pickTrunk(
+  candidates: TreeSegmentRow[],
+  kidsOf: Map<string, TreeSegmentRow[]>,
+  nodeById: Map<string, TreeNodeRow>
+): TreeSegmentRow | undefined {
+  let best: TreeSegmentRow | undefined
+  let score = -1
+  for (const segment of candidates) {
+    const weight = countSubtree(segment.to, kidsOf, nodeById)
+    // 段数为主（一条 8 米的链和一条 0.3 米的吊点不该平等），段数相同再看实际长度
+    const value = weight.segs * 1e7 + weight.mm
+    if (value > score) {
+      score = value
+      best = segment
+    }
+  }
+  return best
+}
+
+/** 主干上的一点分出了几条「主干分支」，其中哪几条没画。 */
+export interface OffBranch {
+  /** 分叉点（主轴上的那个分支点）id。 */
+  from: string
+  /** 没画的那一支的起点段。 */
+  segment: string
+  segs: number
+  mm: number
+  devices: number
+}
+
 function readPlacements(source: BoardSource): {
   placements: Placement[]
   trunkEnd: number
   links: { x: number; text: string }[]
   spots: BranchSpot[]
+  /** 主轴以外、没画进总图的那几支主干（图上标断口，不许静默消失）。 */
+  offBranches: OffBranch[]
   /** 每条分支段在图上占的 x 区间：分支视图靠它知道「从哪儿开始画」。 */
   segX: Map<string, { x1: number; x2: number }>
 } {
@@ -392,6 +479,7 @@ function readPlacements(source: BoardSource): {
   const placements: Placement[] = []
   const links: { x: number; text: string }[] = []
   const spots: BranchSpot[] = []
+  const offBranches: OffBranch[] = []
   const segX = new Map<string, { x1: number; x2: number }>()
 
   if (root === null) {
@@ -401,7 +489,7 @@ function readPlacements(source: BoardSource): {
       placements.push({ connector: connector.id, side: index === 0 ? 'left' : (index % 2 === 1 ? 'up' : 'down'), at: x, mm: null })
       x += 380
     })
-    return { placements, trunkEnd: Math.max(0, x - 380), links, spots, segX }
+    return { placements, trunkEnd: Math.max(0, x - 380), links, spots, offBranches, segX }
   }
 
   // 根接插件占主干左端
@@ -417,7 +505,28 @@ function readPlacements(source: BoardSource): {
   const chain: { id: string; x: number }[] = []
   while (cursor !== null) {
     const kids: TreeSegmentRow[] = kidsOf.get(cursor.id) ?? []
-    const next: TreeSegmentRow | undefined = kids.find((segment) => nodeById.get(segment.to)?.kind === '分支点')
+    const branchKids: TreeSegmentRow[] = kids.filter(
+      (segment) => nodeById.get(segment.to)?.kind === '分支点'
+    )
+    /*
+     * 一个分支点下面挂两条「分支点」= 主干在这里分成两路，两路都是主路（前舱一路、
+     * 后舱一路）。图上只有一条横轴，所以只画一条；**但另一条必须记下来**：
+     * 以前这里直接 `kids.find` 取第一条，剩下那支连同它下面的接插件整支消失，
+     * 图上什么提示都没有，断面却还把那支的线算在「继续」里 —— 数字对、图不全，最难查。
+     */
+    const next = pickTrunk(branchKids, kidsOf, nodeById)
+    for (const segment of branchKids) {
+      if (segment === next) continue
+      const weight = countSubtree(segment.to, kidsOf, nodeById)
+      offBranches.push({
+        from: cursor.id,
+        segment: segment.id,
+        // 这一支从它自己那一根段算起：`countSubtree` 只数「进去以后」的
+        segs: weight.segs + 1,
+        mm: weight.mm + (segment.lengthMm ?? 0),
+        devices: weight.devices
+      })
+    }
     if (next === undefined) break
     const length = next.lengthMm ?? 300
     const startX = x
@@ -475,7 +584,7 @@ function readPlacements(source: BoardSource): {
 
   // 根就是接插件、没有分支点：只画一台
   const trunkEnd = Math.max(x, ...placements.filter((p) => p.side !== 'left').map((p) => p.at), 0)
-  return { placements, trunkEnd, links, spots, segX }
+  return { placements, trunkEnd, links, spots, offBranches, segX }
 }
 
 /**
@@ -515,7 +624,16 @@ function readFlow(source: BoardSource): {
 } {
   const nodeOfConnector = new Map<string, string>()
   for (const node of source.tree.nodes) {
-    if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
+    if (node.kind !== '接插件' || node.connector === '') continue
+    /*
+     * **先到先得**，不覆盖。
+     *
+     * 一台接插件被两个节点占用时（属性面板会置灰、后端会拦，但历史上存过的数据还在），
+     * 以前这里是 `set` —— 后者盖掉前者，这根线路上所有导线都算到后一个节点，
+     * 前一个节点的断面变成「0 进 0 出」。一个数字错、一个数字对，人只会觉得断面算错了。
+     * 只认第一个，至少两台设备的位置和断面都还是各自的（问题清单会说清楚重复占用）。
+     */
+    if (!nodeOfConnector.has(node.connector)) nodeOfConnector.set(node.connector, node.id)
   }
 
   // 孔上才有截面（`wire` 是 mm² × 100 的整数）：一根线两端各一个孔，优先取起点那端
@@ -737,10 +855,39 @@ export function cellOf(house: BoardHouse, index: number): { col: number; row: nu
   return cavityCell(house.grid, index)
 }
 
+/**
+ * 把「没画的那几支」折成图上的一条提示：同一个分叉点只标一次，写清有几支、多少段、几台。
+ *
+ * 只算**能看见的分叉点**：分支图里主轴可能就被切在中间，提「另一支没画」反而添乱。
+ */
+function forksOf(off: OffBranch[], spots: BranchSpot[], left: number, right: number): BoardFork[] {
+  const byFrom = new Map<string, OffBranch[]>()
+  for (const item of off) {
+    const list = byFrom.get(item.from) ?? []
+    list.push(item)
+    byFrom.set(item.from, list)
+  }
+  const forks: BoardFork[] = []
+  for (const [from, list] of byFrom) {
+    const spot = spots.find((item) => item.nodeId === from)
+    if (spot === undefined) continue
+    if (spot.x < left - 1 || spot.x > right + 1) continue
+    const segs = list.reduce((sum, item) => sum + item.segs, 0)
+    const devices = list.reduce((sum, item) => sum + item.devices, 0)
+    forks.push({
+      x: spot.x,
+      y: TRUNK_Y,
+      label: `另 ${list.length} 支 · ${segs} 段 · ${devices} 台`,
+      segments: list.map((item) => item.segment)
+    })
+  }
+  return forks
+}
+
 export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all' }): Board {
   const byId = new Map(source.connectors.map((connector) => [connector.id, connector]))
   const flow = readFlow(source)
-  const { placements, trunkEnd, links, spots, segX } = readPlacements(source)
+  const { placements, trunkEnd, links, spots, offBranches, segX } = readPlacements(source)
 
   // 分支视图 = 切子树。不是另画一张图：同一棵树、同一套坐标，只是把不在这支里的
   // 接插件和段滤掉，主干从这一段的起点开始画。
@@ -837,10 +984,14 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   }
   runs.sort((leftRun, rightRun) => leftRun.x1 - rightRun.x1)
 
+  // 主干分叉里没画进总图的那几支：图上标断口（分支视图里不标——它本来就只画一支）
+  const forks = scope.kind === 'all' ? forksOf(offBranches, spots, left, right) : []
+
   return {
     houses,
     branches,
     runs,
+    forks,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
     bounds: { x1: x1 - 24, y1: y1 - 24, x2: x2 + 24, y2: y2 + 24 }
