@@ -274,15 +274,23 @@ pub fn tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
 }
 
 /// 「按接插件铺一版」走向：只在还没有走向时允许，**绝不覆盖人改过的那棵**。
-pub fn seed_tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
+/// 「按接插件铺一版」走向。
+///
+/// `force = false`：只在还没有走向时允许，**绝不覆盖人改过的那棵**（留给第一次上手用）。
+/// `force = true`：人明确点了「重铺」并确认过 —— 结构节点与分支段推倒重来，但
+/// **接插件节点的 id 必须沿用**（导线端点存的是节点 id，换号等于把导线表全弄坏），
+/// 并接点也不在走向树里，一并保住。
+pub fn seed_tree(project: &str, harness_id: &str, force: bool) -> CmdResult<TreeDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     // 只看走向树里的节点：并接点不算「已经有走向」，否则建了几个并接点就再也铺不了树
     let seeded = harness
         .nodes
         .iter()
         .any(|node| harness::NodeKind::parse(&node.kind) != harness::NodeKind::Splice);
-    if seeded {
-        return Err(invalid("这条线束已经有走向了：直接改那棵，不要重铺"));
+    if seeded && !force {
+        return Err(invalid(
+            "这条线束已经有走向了：要按接插件重排一遍，用「重铺」（会清掉现有的分支点与段长）",
+        ));
     }
     if harness.connectors.is_empty() {
         return Err(invalid("还没有接插件：先加接插件，走向才有东西可连"));
@@ -296,7 +304,18 @@ pub fn seed_tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
         .filter_map(|rest| rest.parse::<u32>().ok())
         .max()
         .unwrap_or(0);
-    let (mut nodes, segments) = harness::seed_chain(&harness.connectors, splice_floor);
+    // 重铺时水位要把**旧结构节点的号**也算进去：刚删掉的那些号不再复用（数据里可能还有
+    // 指向它们的历史引用），从旧水位往上发新号最省事
+    let floor = if force {
+        harness.node_seq.max(splice_floor)
+    } else {
+        splice_floor
+    };
+    let (mut nodes, segments) = if force {
+        harness::seed_chain_keeping(&harness.connectors, &harness.nodes, floor)
+    } else {
+        harness::seed_chain(&harness.connectors, floor)
+    };
     // 铺树只铺接插件那一条链，并接点不在链上 —— 但它不能被顺手删掉
     nodes.extend(splice_nodes(&harness));
     harness.nodes = nodes;
@@ -571,8 +590,9 @@ pub fn harness_seed_tree(
     _state: State<'_, AppState>,
     project: String,
     harness_id: String,
+    force: Option<bool>,
 ) -> CmdResult<TreeDoc> {
-    seed_tree(&project, &harness_id)
+    seed_tree(&project, &harness_id, force.unwrap_or(false))
 }
 
 #[tauri::command]

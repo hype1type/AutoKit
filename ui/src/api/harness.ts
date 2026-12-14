@@ -316,10 +316,12 @@ export const saveHarnessTree = (
 /**
  * 「按接插件铺一版」走向（每插件一个节点串成链）。
  *
- * 只在还没有走向时可用：它是猜的初版，不能覆盖人改过的那棵。
+ * `force = false`：只在还没有走向时可用 —— 它是猜的初版，不该覆盖人改过的那棵。
+ * `force = true`：人明确点了「重铺」并确认过。结构节点与段长推倒重来，但**接插件节点的
+ * id 由后端沿用**（导线端点存的就是节点 id，换号等于把导线表全弄坏）。
  */
-export const seedHarnessTree = (harnessId: string) =>
-  harnessCall<TreeDoc>('harness_seed_tree', { harnessId })
+export const seedHarnessTree = (harnessId: string, force = false) =>
+  harnessCall<TreeDoc>('harness_seed_tree', { harnessId, force })
 
 export const listDevices = () => harnessCall<DeviceRow[]>('harness_devices')
 

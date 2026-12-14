@@ -13,6 +13,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Plus, RefreshLeft, RefreshRight } from '@element-plus/icons-vue'
 
+import { errorText } from '../../api/ipc'
 import {
   harnessTree,
   saveHarnessTree,
@@ -212,21 +213,67 @@ watch(
   { immediate: true }
 )
 
-async function seed(): Promise<void> {  if (!props.harnessId || busy.value) return
+/**
+ * 铺 / 重铺走向。
+ *
+ * 两种情况必须分开：
+ * - 空树：直接铺，什么都不用问；
+ * - 已有走向：这是**推倒重来**，分支点、段长、方向全会没。确认框要把代价说清楚，
+ *   并且只有点了确认才带 `force`。
+ *
+ * 还有一个坑：本地 `nodes` 可能已经是空的（人删光了还没保存），后端却不空。
+ * 这时前端不该自己判断「有没有走向」—— 先按非 force 试一次，后端说「已经有走向了」
+ * 就补一个确认框再带 force 来一遍。状态以盘上那份为准，不由界面猜。
+ */
+async function seed(): Promise<void> {
+  if (!props.harnessId || busy.value) return
   if (props.connectors.some((item) => !item.id)) {
     toastError('先点「保存」（接插件编号与 id 由后端分配），再铺走向', '铺走向')
     return
   }
+  if (treeCount.value > 0 && !(await confirmReseed())) return
   busy.value = true
   try {
-    load(await seedHarnessTree(props.harnessId))
-    toastOk('已铺一版走向：只是把接插件串成链，顺序要自己改')
+    load(await seedHarnessTree(props.harnessId, treeCount.value > 0))
+    toastOk('已按接插件重铺：分支点与段长清掉了，接插件节点 id 没动')
     boardKey.value += 1
   } catch (err) {
-    toastError(err, '铺走向')
+    // 前端以为空、盘上其实有：问一句再强制来一次
+    if (!errorText(err).includes('已经有走向')) {
+      toastError(err, '铺走向')
+      return
+    }
+    busy.value = false
+    if (!(await confirmReseed())) return
+    busy.value = true
+    try {
+      load(await seedHarnessTree(props.harnessId, true))
+      toastOk('已按接插件重铺：分支点与段长清掉了，接插件节点 id 没动')
+      boardKey.value += 1
+    } catch (again) {
+      toastError(again, '重铺走向')
+    }
   } finally {
     busy.value = false
   }
+}
+
+/** 重铺前的确认：把要丢的东西点名，别让人以为是「再排一遍」。 */
+async function confirmReseed(): Promise<boolean> {
+  const lines = [
+    `现有 ${treeCount.value} 个走向节点、${segments.value.length} 段会被清掉。`,
+    '',
+    '· 分支点、过孔、固定点（要重新加）',
+    '· 每段的长度和方向（要重新填）',
+    '',
+    '保住的：接插件节点（id 不变，导线还指着它）、导线、并接点。'
+  ]
+  return confirmAction(lines.join('\n'), {
+    title: '按接插件重铺走向',
+    danger: true,
+    preformatted: true,
+    confirmText: '重铺'
+  })
 }
 
 async function save(): Promise<void> {

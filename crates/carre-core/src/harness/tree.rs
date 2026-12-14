@@ -313,6 +313,67 @@ pub fn seed_chain(connectors: &[Connector], floor: u32) -> (Vec<Node>, Vec<Segme
             coord: String::new(),
         });
     }
+    let segments = chain_segments(&nodes);
+    (nodes, segments)
+}
+
+/// 「重铺一版」：形状和 [`seed_chain`] 一样（接插件按顺序串成一条链），但**接插件节点的
+/// id 一律沿用旧树里的那一个**。
+///
+/// 为什么不能重编号：导线端点存的就是节点 id（`Wire.from_node` / `to_node`）。重铺时给
+/// 接插件换一批新号，那些导线会指向不存在的节点 —— 界面上只剩一排「终点不在已用孔上」，
+/// 几百根线一起坏，人第一反应是导线表填错了，实际是走向把号换了。
+/// （`h-0001` 上 273 处这个报错就是这么来的。）
+///
+/// 分支点 / 过孔 / 固定点**不保留**：重铺的定义就是「这棵树推倒重来」，硬留它们会留下
+/// 指向已删节点的段，反而更坏。名字保留：那是人写的备注，不是布局结果。
+pub fn seed_chain_keeping(
+    connectors: &[Connector],
+    existing: &[Node],
+    floor: u32,
+) -> (Vec<Node>, Vec<Segment>) {
+    let old: Vec<&Node> = existing
+        .iter()
+        .filter(|node| {
+            NodeKind::parse(&node.kind) == NodeKind::Connector
+                && !node.id.trim().is_empty()
+                && !node.connector.trim().is_empty()
+        })
+        .collect();
+    let mut nodes: Vec<Node> = Vec::new();
+    let mut taken: Vec<String> = Vec::new();
+    for connector in connectors {
+        // 同一个接插件只认一台（数据里本来就不许两台指同一件）；已经用过的不再给第二台
+        let hit = old.iter().find(|node| {
+            node.connector == connector.id && !taken.iter().any(|id| id == node.id.trim())
+        });
+        let node = match hit {
+            Some(previous) => Node {
+                id: previous.id.trim().to_string(),
+                kind: NodeKind::Connector.as_str().to_string(),
+                connector: connector.id.clone(),
+                name: previous.name.clone(),
+                coord: String::new(),
+            },
+            None => Node {
+                id: next_id_after(taken.iter().map(String::as_str), "n-", floor),
+                kind: NodeKind::Connector.as_str().to_string(),
+                connector: connector.id.clone(),
+                name: connector.code.clone(),
+                coord: String::new(),
+            },
+        };
+        taken.push(node.id.clone());
+        nodes.push(node);
+    }
+    let segments = chain_segments(&nodes);
+    (nodes, segments)
+}
+
+/// 把一串节点按顺序连成链的段（`s-0001` 起）。
+///
+/// 段 id 重编没有风险：导线只引用节点 id，不引用段 id。
+fn chain_segments(nodes: &[Node]) -> Vec<Segment> {
     let mut segments = Vec::new();
     for index in 1..nodes.len() {
         segments.push(Segment {
@@ -322,7 +383,7 @@ pub fn seed_chain(connectors: &[Connector], floor: u32) -> (Vec<Node>, Vec<Segme
             ..Segment::default()
         });
     }
-    (nodes, segments)
+    segments
 }
 
 /// 节点在界面上的名字：先名称，再接插件编号，最后退回 id。

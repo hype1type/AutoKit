@@ -33,7 +33,8 @@ function codeOf(connectorId: string): string {
 
 const wireOptions = computed(() =>
   props.wires.map((wire, index) => {
-    const no = wire.no.trim() || `（第 ${index + 1} 根，还没编号）`
+    // `?? ''` 不能省：老数据缺字段时一个 `.trim()` 就能把整页带崩
+    const no = (wire.no ?? '').trim() || `（第 ${index + 1} 根，还没编号）`
     const from = `${codeOf(wire.fromConnector)} ${wire.fromPin}`
     const to = `${codeOf(wire.toConnector)} ${wire.toPin}`
     return { value: index, label: `${no}　${from} → ${to}` }

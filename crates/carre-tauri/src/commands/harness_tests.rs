@@ -828,3 +828,6 @@ mod schematic;
 
 #[path = "harness_junction_tests.rs"]
 mod junction;
+
+#[path = "harness_seed_tests.rs"]
+mod seed;

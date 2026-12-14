@@ -736,6 +736,51 @@ fn seed_chain_wires_connectors_in_order() {
     assert_eq!(later[1].id, "n-0005");
 }
 
+/// 重铺：形状和初版一样，但**接插件节点的 id 一个都不许换**。
+///
+/// 导线端点存的是节点 id（`Wire.from_node`），重铺换号 = 那批导线集体指向不存在的节点。
+/// 名字（人写的备注）也留着；旧的分支点不进新树。
+#[test]
+fn seed_chain_keeping_stays_on_the_same_node_ids() {
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+        connector("c-0003", "HX-0101.C03"),
+    ];
+    // 旧树：CN1(n-0005) → 分支点(n-0006) → CN2(n-0007)，CN3 那时候还没挂上去
+    let mut first = node("n-0005", NodeKind::Connector, "c-0001");
+    first.name = "仪表插头".to_string();
+    let existing = vec![
+        first,
+        node("n-0006", NodeKind::Junction, ""),
+        node("n-0007", NodeKind::Connector, "c-0002"),
+    ];
+
+    let (nodes, segments) = seed_chain_keeping(&connectors, &existing, 10);
+    assert_eq!(nodes.len(), 3);
+    assert_eq!(nodes[0].id, "n-0005", "CN1 必须还是原来那个号");
+    assert_eq!(nodes[0].name, "仪表插头", "人写的名字重铺不该抹掉");
+    assert_eq!(nodes[1].id, "n-0007", "CN2 也是");
+    assert_eq!(nodes[2].id, "n-0011", "新挂上来的 CN3 从水位 10 后面发号");
+    assert_eq!(segments.len(), 2);
+    assert_eq!(
+        (segments[1].from.as_str(), segments[1].to.as_str()),
+        ("n-0007", "n-0011")
+    );
+    // 旧的分支点不进新树
+    assert!(!nodes.iter().any(|item| item.id == "n-0006"));
+    assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
+
+    // 同一个接插件只认一台：旧树里两台都指 c-0001 时，第二台必须拿新号，不能共用一个 id
+    let twice = vec![
+        node("n-0001", NodeKind::Connector, "c-0001"),
+        node("n-0002", NodeKind::Connector, "c-0001"),
+    ];
+    let (kept, _) = seed_chain_keeping(&connectors[..1], &twice, 0);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id, "n-0001");
+}
+
 /// 占位 id → 正式 id：节点换号，边的两端必须跟着换，否则新节点一存就成孤儿。
 #[test]
 fn assign_ids_renames_nodes_and_rewrites_edges() {

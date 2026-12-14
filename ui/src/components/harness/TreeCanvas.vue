@@ -48,8 +48,16 @@ const emit = defineEmits<{
   move: [payload: { id: string; parentId: string }]
 }>()
 
-/** 有走向时不许重铺：初版是猜的，改过的那棵不能被它盖掉。 */
-const canSeed = computed(() => props.nodes.length === 0 && props.busy !== true)
+/**
+ * 铺走向的按钮**一直留着**，只是文案分两种。
+ *
+ * 以前是「有节点就藏起来」（`nodes.length === 0`）—— 于是两种人都被卡住：
+ * 一种是把节点全删了还没保存（本地空、盘上还有），按钮冒出来，一点就被后端拒；
+ * 另一种是改乱了想推倒按接插件重排，根本找不到入口。
+ * 现在重铺是一个明确动作：点了先问「现有 N 个节点 / M 段会被清掉」，确认才动手。
+ */
+const canSeed = computed(() => props.busy !== true)
+const seedLabel = computed(() => (props.nodes.length === 0 ? '按接插件铺一版' : '重铺一版'))
 
 const layout = computed(() => layoutFlow(props.nodes, props.segments))
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
@@ -184,7 +192,9 @@ function titleOf(id: string): string {
   if (node.kind === '分支点') {
     const letter = labels.value.get(id) ?? ''
     if (letter !== '') return letter
-    return node.name.trim() === '' ? node.id.replace(/^n-/, '') || '?' : clipText(node.name, 14)
+    // `?? ''`：老数据可能没有 name 这一栏，节点不该因为少一栏就画不出来
+    const name = (node.name ?? '').trim()
+    return name === '' ? node.id.replace(/^n-/, '') || '?' : clipText(name, 14)
   }
   return clipText(displayName(node, props.connectors, labels.value), 16)
 }
@@ -198,7 +208,7 @@ function subOf(id: string): string {
     return clipText(found?.model || found?.remark || '未选接插件', 16)
   }
   if (node.kind === '分支点') return node.id
-  return clipText(node.name.trim() === '' ? node.id : node.name, 14)
+  return clipText((node.name ?? '').trim() === '' ? node.id : node.name, 14)
 }
 
 /**
@@ -426,8 +436,14 @@ watch(
         <span class="dot" />{{ problems.length }} 处待核
       </button>
       <button v-else type="button" class="pill"><span class="dot ok" />没有问题</button>
-      <el-button v-if="canSeed" size="small" :loading="busy" @click="emit('seed')">
-        按接插件铺一版
+      <el-button
+        v-if="canSeed"
+        size="small"
+        :loading="busy"
+        :title="nodes.length === 0 ? '把接插件按顺序串成一条链，再在上面改' : '清掉现有的分支点与段长，只按接插件重排一条链（接插件节点 id 不变）'"
+        @click="emit('seed')"
+      >
+        {{ seedLabel }}
       </el-button>
     </div>
 

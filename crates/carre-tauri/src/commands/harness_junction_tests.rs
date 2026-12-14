@@ -124,7 +124,7 @@ fn saving_the_tree_keeps_splices() {
     .expect("存导线");
 
     // 铺一版走向树（只有接插件节点），并接点不在树上
-    let tree = seed_tree(PROJECT, &id).expect("铺树");
+    let tree = seed_tree(PROJECT, &id, false).expect("铺树");
     assert!(!tree.nodes.is_empty());
     let saved = CoreHarness::load(&id).expect("读回来");
     let splices: Vec<&harness::Node> = saved
@@ -197,7 +197,7 @@ fn splice_never_shares_an_id_with_a_tree_node() {
     assert_eq!(splice_id, "n-0001", "树为空时就是第一个号");
 
     // ② 现在铺走向：结构节点必须让开 n-0001
-    seed_tree(PROJECT, &id).expect("铺树");
+    seed_tree(PROJECT, &id, false).expect("铺树");
     let saved = CoreHarness::load(&id).expect("读回来");
     let mut ids: Vec<&str> = saved.nodes.iter().map(|node| node.id.as_str()).collect();
     ids.sort_unstable();
@@ -234,7 +234,7 @@ fn splice_never_shares_an_id_with_a_tree_node() {
 fn colliding_splice_id_is_renamed_and_wires_follow() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-008");
-    seed_tree(PROJECT, &id).expect("先铺树");
+    seed_tree(PROJECT, &id, false).expect("先铺树");
     let tree = CoreHarness::load(&id).expect("读回来");
     let node_id = tree
         .nodes

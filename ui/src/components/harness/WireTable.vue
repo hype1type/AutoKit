@@ -91,11 +91,23 @@ function spliceName(id: string): string {
 
 /** 带行号的视图：并接点那几根要单独排在后面，但删的时候得按原下标删。 */
 const indexed = computed(() => props.rows.map((wire, index) => ({ wire, index })))
+
+/**
+ * 端点是不是并接点。
+ *
+ * 必须容错：老数据 / 后端漏字段时 `fromNode` 是 `undefined`，一个 `.trim()` 打在它上面
+ * 就会把这个页面整个打崩（日志里那条 `Cannot read properties of undefined (reading 'trim')`
+ * 就是这里，报在 `Array.filter` 里）。一行数据不完整，不该带走整张表。
+ */
+function spliceEnd(value: string | undefined): string {
+  return (value ?? '').trim()
+}
+
 const plainRows = computed(() =>
-  indexed.value.filter(({ wire }) => !wire.fromNode.trim() && !wire.toNode.trim())
+  indexed.value.filter(({ wire }) => !spliceEnd(wire.fromNode) && !spliceEnd(wire.toNode))
 )
 const spliceRows = computed(() =>
-  indexed.value.filter(({ wire }) => wire.fromNode.trim() || wire.toNode.trim())
+  indexed.value.filter(({ wire }) => spliceEnd(wire.fromNode) || spliceEnd(wire.toNode))
 )
 /**
  * 端点下拉的选项：**在这里算一次、整表共用**。
@@ -115,9 +127,8 @@ const endpointSelectOptions = computed(() =>
 const spliceSummary = computed(() => {
   const counts = new Map<string, number>()
   for (const { wire } of spliceRows.value) {
-    for (const id of [wire.fromNode, wire.toNode]) {
-      const key = id.trim()
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    for (const id of [spliceEnd(wire.fromNode), spliceEnd(wire.toNode)]) {
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
     }
   }
   return [...counts.entries()].map(([id, n]) => `${spliceName(id)} × ${n}`).join('、')
