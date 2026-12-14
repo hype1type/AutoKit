@@ -842,7 +842,6 @@ watch(
                 :connectors="draft.connectors"
                 :dirty="wires.dirty.value"
                 :busy="wireBusy"
-                :issues="wireIssues"
                 @add="wires.addSplice()"
                 @remove="wires.removeSplice($event)"
                 @dirty="wires.touch()"

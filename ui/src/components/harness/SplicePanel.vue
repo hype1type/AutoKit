@@ -22,8 +22,6 @@ const props = defineProps<{
   connectors: ConnectorRow[]
   dirty: boolean
   busy?: boolean
-  /** 导线校验的第一条（端点失效 / 线号重复这类），有问题就顶在下面。 */
-  issues?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -110,7 +108,9 @@ function rename(line: SpliceLine, text: string): void {
       </div>
     </div>
 
-    <p v-if="issues && issues.length" class="issue">{{ issues[0] }}</p>
+    <!-- 这里**不显示导线表的校验清单**：那是导线页的事（端点失效、线号重复、
+         长度和路径对不上…），一条条都跟并接点无关，搬过来只会让人以为压接点有问题。
+         并接点自己的问题只有两种，都在行里说：这个点空着、这个点还接着线不能删。 -->
 
     <div class="list scroll">
       <div class="row head">
@@ -224,13 +224,6 @@ function rename(line: SpliceLine, text: string): void {
 
 .s.warn {
   color: var(--card-warn);
-}
-
-.issue {
-  flex: 0 0 auto;
-  margin: 0;
-  font-size: 12px;
-  color: var(--danger);
 }
 
 .list {

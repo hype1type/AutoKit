@@ -43,8 +43,7 @@ function mountPanel(patch: {
       wires: patch.wires ?? [],
       connectors: [connector('c-0001', 'HX-0101.CN1')],
       dirty: patch.dirty ?? false,
-      busy: false,
-      issues: []
+      busy: false
     } as never,
     global: { plugins: [ElementPlus] }
   })
@@ -91,6 +90,33 @@ describe('SplicePanel', () => {
     })
     await panel.findAll('.close')[1].trigger('click')
     expect(panel.emitted('remove')?.[0]).toEqual([1])
+  })
+
+  it('没接到这个点上的导线，一根都不许出现在它下面', () => {
+    // 用户报的正是这个：导线表里的线串到了并接点行里。
+    const panel = mountPanel({
+      splices: [{ id: 'n-0003', name: 'J1' }],
+      wires: [
+        wire({ id: 'w-1', no: 'W0001', fromConnector: 'c-0001', fromPin: '1', toNode: 'n-0003' }),
+        // 两端都是接插件：跟 J1 没关系
+        wire({ id: 'w-2', no: 'W0002', fromConnector: 'c-0001', fromPin: '2', toConnector: 'c-0001', toPin: '1' })
+      ]
+    })
+    const chips = panel.findAll('.chip').map((item) => item.text())
+    expect(chips).toEqual(['↑W0001'])
+    expect(panel.text()).not.toContain('W0002')
+  })
+
+  it('并接点页不替导线页报账（导线的问题只留在导线页）', () => {
+    // 一根端点失效的线（指着不存在的点）：并接点页不该拿这句话当自己的提醒
+    const panel = mountPanel({
+      splices: [{ id: 'n-0003', name: 'J1' }],
+      wires: [wire({ id: 'w-1', no: 'W0001', fromConnector: 'c-0001', fromPin: '1', toNode: 'n-9999' })]
+    })
+    // 断言的是**导线页那种报错句式**不出现（「导线有 N 处问题 · W0001：… 不在已用孔上」）。
+    // 页脚那句「删掉还接着线的点，那几根线会变成端点失效」是说明，不是报账。
+    expect(panel.text()).not.toContain('不在已用孔上')
+    expect(panel.text()).not.toContain('导线有')
   })
 
   it('没保存时顶部说「改动未保存」，保存按钮才亮', () => {

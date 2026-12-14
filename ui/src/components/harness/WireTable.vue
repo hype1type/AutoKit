@@ -84,15 +84,6 @@ const longest = computed(() =>
   props.rows.reduce((max, wire) => Math.max(max, wire.lengthMm ?? 0), 0)
 )
 
-/** 并接点的图上标号（端点上只存 id）。 */
-function spliceName(id: string): string {
-  const hit = props.splices.find((row) => row.id === id)
-  return hit?.name?.trim() || '（未起名）'
-}
-
-/** 带行号的视图：并接点那几根要单独排在后面，但删的时候得按原下标删。 */
-const indexed = computed(() => props.rows.map((wire, index) => ({ wire, index })))
-
 /**
  * 端点是不是并接点。
  *
@@ -104,12 +95,19 @@ function spliceEnd(value: string | undefined): string {
   return (value ?? '').trim()
 }
 
-const plainRows = computed(() =>
-  indexed.value.filter(({ wire }) => !spliceEnd(wire.fromNode) && !spliceEnd(wire.toNode))
-)
-const spliceRows = computed(() =>
-  indexed.value.filter(({ wire }) => spliceEnd(wire.fromNode) || spliceEnd(wire.toNode))
-)
+/**
+ * 这一根线有没有端点落在并接点上。
+ *
+ * **只是给行加个记号，不再把整根线搬走。** 以前是把「一端是并接点」的线从主表里
+ * 抽出来、放到表格最下面另起一段（`◇ 并接点 …`）—— 于是人在导线表里找不到那几根线，
+ * 要滚到最底部才看见，第一反应是「我的导线跑到并接点页去了」。
+ *
+ * 一根线就是一个端点给孔、另一个端点给并接点，它仍然是一根导线，必须留在导线表里。
+ * 并接点该显示什么，是「并接点」那一页的事。
+ */
+function onSpliceEnd(wire: WireRow): boolean {
+  return spliceEnd(wire.fromNode) !== '' || spliceEnd(wire.toNode) !== ''
+}
 /**
  * 端点下拉的选项：**在这里算一次、整表共用**。
  *
@@ -124,40 +122,15 @@ const endpointSelectOptions = computed(() =>
   }))
 )
 
-/** 这一段里各并接点汇入几根：`466 × 3、J2 × 2`。 */
-const spliceSummary = computed(() => {
-  const counts = new Map<string, number>()
-  for (const { wire } of spliceRows.value) {
-    for (const id of [spliceEnd(wire.fromNode), spliceEnd(wire.toNode)]) {
-      if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
-    }
-  }
-  return [...counts.entries()].map(([id, n]) => `${spliceName(id)} × ${n}`).join('、')
-})
+/** 有多少根线的端点落在并接点上：只用来在统计带上说一句，不再把行搬走。 */
+const spliceRowsCount = computed(() => props.rows.filter(onSpliceEnd).length)
 
-/**
- * 表格要画的东西，拍平成一条列表：普通行 → （并接点小标题）→ 并接点行。
- * 窗口化按「第几条」切片，所以小标题也得占一格（它也是一行，也是 30px 高）。
- */
-type RowItem =
-  | { kind: 'group'; text: string }
-  | { kind: 'wire'; wire: WireRow; index: number; join: boolean }
+/** 表格要画的东西：就是**全部导线**，一根不落，按表里的顺序。 */
+type RowItem = { wire: WireRow; index: number; join: boolean }
 
-const items = computed<RowItem[]>(() => {
-  const list: RowItem[] = plainRows.value.map(({ wire, index }) => ({
-    kind: 'wire',
-    wire,
-    index,
-    join: false
-  }))
-  if (spliceRows.value.length) {
-    list.push({ kind: 'group', text: spliceSummary.value })
-    for (const { wire, index } of spliceRows.value) {
-      list.push({ kind: 'wire', wire, index, join: true })
-    }
-  }
-  return list
-})
+const items = computed<RowItem[]>(() =>
+  props.rows.map((wire, index) => ({ wire, index, join: onSpliceEnd(wire) }))
+)
 
 const scroller = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
@@ -219,7 +192,7 @@ const padBottom = computed(() =>
 )
 
 function rowKey(item: RowItem): string {
-  return item.kind === 'group' ? 'group' : item.wire.id || `new-${item.index}`
+  return item.wire.id || `new-${item.index}`
 }
 
 function stampText(item: WireHistoryRow): string {
@@ -243,6 +216,15 @@ function stampText(item: WireHistoryRow): string {
       </span>
       <span class="s" :class="{ warn: stats.noLengthSrc > 0 }">
         有长度没来源 <b>{{ stats.noLengthSrc }}</b>
+      </span>
+      <!-- 端点落在并接点上的行就在表里（带 ◇），这里只报个数，点一下去并接点页 -->
+      <span
+        v-if="spliceRowsCount"
+        class="s link"
+        title="这些线的一端接在并接点上（行首带 ◇）。点这里去并接点页"
+        @click="emit('splices')"
+      >
+        接在并接点 <b>{{ spliceRowsCount }}</b> 根
       </span>
       <span class="fill" />
       <span class="s" :class="{ warn: dirty }">{{ dirty ? '改动未保存' : '与磁盘一致' }}</span>
@@ -320,27 +302,21 @@ function stampText(item: WireHistoryRow): string {
             <td colspan="11" :style="{ height: padTop + 'px' }" />
           </tr>
 
-          <template v-for="item in visibleRows" :key="rowKey(item)">
-            <!-- 并接点那几根单列一段：它们是「线从哪儿来」的另一种答案 -->
-            <tr v-if="item.kind === 'group'" class="group-row" :title="item.text">
-              <td colspan="11">
-                ◇ 并接点 {{ item.text }} —— <span class="warnish">并接点不分方向</span>，
-                靠这几根线的线号对图纸
-              </td>
-            </tr>
-            <WireRowCells
-              v-else
-              :class="{ join: item.join }"
-              :wire="item.wire"
-              :index="item.index"
-              :options="options"
-              :select-options="endpointSelectOptions"
-              :wire-groups="wireGroups"
-              @dirty="emit('dirty')"
-              @checkpoint="emit('checkpoint')"
-              @remove="emit('remove', $event)"
-            />
-          </template>
+          <!-- 全部导线都在这一张表里，一根不落。端点落在并接点上的那几行左边带个 ◇，
+               它们仍然是导线（一端孔、一端并接点），不该被搬到别处去 -->
+          <WireRowCells
+            v-for="item in visibleRows"
+            :key="rowKey(item)"
+            :class="{ join: item.join }"
+            :wire="item.wire"
+            :index="item.index"
+            :options="options"
+            :select-options="endpointSelectOptions"
+            :wire-groups="wireGroups"
+            @dirty="emit('dirty')"
+            @checkpoint="emit('checkpoint')"
+            @remove="emit('remove', $event)"
+          />
 
           <tr v-if="padBottom > 0" class="pad">
             <td colspan="11" :style="{ height: padBottom + 'px' }" />
@@ -404,6 +380,17 @@ function stampText(item: WireHistoryRow): string {
 
 .statbar .s.warn b {
   color: var(--card-title-warn);
+}
+
+/* 可点的统计项（「接在并接点 N 根」→ 去并接点页） */
+.statbar .s.link {
+  cursor: pointer;
+  text-decoration: underline dotted var(--sep-text);
+  text-underline-offset: 3px;
+}
+
+.statbar .s.link:hover {
+  color: var(--accent);
 }
 
 .fill {
@@ -551,22 +538,6 @@ function stampText(item: WireHistoryRow): string {
   width: 26px;
 }
 
-/* 并接点那一段：一整行浅底标题，把两类端点分开。
-   高度和普通行一样钉死（30px）：窗口化按行高算偏移，这里一变就会错位 */
-tr.group-row td {
-  box-sizing: border-box;
-  height: 30px;
-  padding: 0 10px;
-  line-height: 28px;
-  background: var(--sheet-bg);
-  border-bottom: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* 上下垫高的空行：只占高，不画东西 */
 tr.pad td {
   padding: 0;
@@ -574,13 +545,17 @@ tr.pad td {
   line-height: 0;
 }
 
-.warnish {
-  color: var(--card-title-warn);
-}
-
-/* 并接点那几根：左边一道蓝杠，标出「这段是从别处汇过来的」 */
+/* 端点落在并接点上的行：线号前面一个 ◇，左边一道蓝杠。
+   它们就在表里原来的位置 —— 只是让人知道「这根的终点不是孔，是 J1」 */
 .grid :deep(tr.wire-row.join td:first-child) {
   box-shadow: inset 2px 0 0 var(--selection);
+}
+
+.grid :deep(tr.wire-row.join td.c-no)::before {
+  content: '◇';
+  margin-right: 2px;
+  font-size: 9px;
+  color: var(--accent);
 }
 
 .empty {
