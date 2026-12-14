@@ -154,7 +154,14 @@ export type BoardSide = 'left' | 'right' | 'up' | 'down' | 'on'
 export type BoardScope =
   | { kind: 'all' }
   | { kind: 'branch'; segment: string }
-  | { kind: 'feature'; value: string }
+  /**
+   * `only` = 只留这条回路走到的接插件，其余整台连护套、吊线、侧枝一起不画。
+   *
+   * 默认（`only` 不填）只把不相关的孔线淡下去、结构全留 —— 结构是读图的骨架，
+   * 一台不命中就整台淡掉，人就看不出「这台挂在哪一支上」。但真要顺着一条信号
+   * 走一遍时，那些整台都不沾边的接插件就是噪音，所以要这个开关。
+   */
+  | { kind: 'feature'; value: string; only?: boolean }
 
 export interface BoardPin {
   no: string
@@ -1534,6 +1541,11 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   const flow = readFlow(source)
   const { placements, trunkEnd, links, spots, offBranches, segX, sideBranches } = readPlacements(source)
 
+  /** 功能视图的筛子：信号名优先，没填才退到功能描述（两个都进下拉会出一堆重复项）。 */
+  const hitOf = scope.kind === 'feature' ? scope.value : ''
+  const matches = (pin: BoardPin): boolean =>
+    hitOf !== '' && (pin.signal !== '' ? pin.signal : pin.feature) === hitOf
+
   // 分支视图 = 切子树。不是另画一张图：同一棵树、同一套坐标，只是把不在这支里的
   // 接插件和段滤掉，主干从这一段的起点开始画。
   let kept = placements
@@ -1569,16 +1581,34 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     }
   }
 
+  /*
+   * 功能视图 + 「只看这条回路」：把整台都没命中的接插件先滤掉，再走后面同一套布局。
+   *
+   * 一定要在 `kept` 阶段滤，不能等到画的时候跳过 —— 布局本身（左右游标、避让、
+   * 主干 `left/right`、画幅）都是按 `kept` 算的，画的时候跳过会留一地空洞。
+   * 一台都没命中时不做裁剪：那会得到一张空图，还不如让用户看到「这个信号没录进孔表」。
+   */
+  if (hitOf !== '' && scope.kind === 'feature' && scope.only === true) {
+    const matched = placements.filter((item) => {
+      const connector = byId.get(item.connector)
+      if (connector === undefined) return false
+      return pinsOf(source, connector).some(matches)
+    })
+    if (matched.length > 0) {
+      kept = matched
+      // 主干留挂点前一小截：这一段是从主干某处出去的，整段砍掉就看不出它挂在哪儿
+      trunkX1 = Math.min(...matched.map((item) => item.at)) - 60
+    }
+  }
+
   const houses: BoardHouse[] = []
-  const hitOf = scope.kind === 'feature' ? scope.value : ''
   for (const placement of kept) {
     const connector = byId.get(placement.connector)
     if (connector === undefined) continue
     const pins = pinsOf(source, connector)
     const house = placeHouse(connector, placement, pins)
     if (hitOf !== '') {
-      // 口径统一取「信号名，没填才退到功能描述」：两个都进下拉会让 SPD 和「常电电源」并排重复
-      const hit = pins.map((pin) => (pin.signal !== '' ? pin.signal : pin.feature) === hitOf)
+      const hit = pins.map(matches)
       // 一台都没命中时不留空的 hit 数组：那会把整台都画淡，看不出结构
       house.hit = hit.some(Boolean) ? hit : null
     }

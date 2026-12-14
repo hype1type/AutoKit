@@ -80,10 +80,22 @@ const featureValue = ref('')
  * 纯画法开关，不落数据：同一份结构切过去再切回来，节点位置一个也不变。
  */
 const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
+/**
+ * 功能视图下是否把「整台都不沾这条信号」的接插件也藏掉。
+ *
+ * 默认不藏：只把不相关的孔线淡下去，护套、吊线、位置全留着 —— 这样还能看出
+ * 命中的那几根线挂在哪一支上、跟谁在一根束里。打开之后图上只剩这条回路走到的台，
+ * 布局跟着重算（主干、画幅一起收），才是干净的「顺着一条信号走一遍」。
+ */
+const onlyPath = ref(false)
 
 const scope = computed<BoardScope>(() => {
   if (kind.value === 'branch' && branchId.value !== '') return { kind: 'branch', segment: branchId.value }
-  if (kind.value === 'feature' && featureValue.value !== '') return { kind: 'feature', value: featureValue.value }
+  if (kind.value === 'feature' && featureValue.value !== '') {
+    return onlyPath.value
+      ? { kind: 'feature', value: featureValue.value, only: true }
+      : { kind: 'feature', value: featureValue.value }
+  }
   return { kind: 'all' }
 })
 
@@ -182,7 +194,9 @@ const summary = computed(() => {
     parts.push(`另有 ${off} 支主干没画进总图（点分叉标记看）`)
   }
   if (kind.value === 'branch' && branchId.value !== '') parts.push('分支图')
-  if (kind.value === 'feature' && featureValue.value !== '') parts.push(`功能：${featureValue.value}`)
+  if (kind.value === 'feature' && featureValue.value !== '') {
+    parts.push(`功能：${featureValue.value}${onlyPath.value ? '（只看回路）' : ''}`)
+  }
   return parts.join(' · ')
 })
 
@@ -737,6 +751,14 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <option value="" disabled>选一个功能 / 信号</option>
           <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
         </select>
+        <label
+          v-if="kind === 'feature' && featureValue !== ''"
+          class="only"
+          title="勾上：整台都不沾这条信号的接插件连护套、吊线一起藏掉，只留这条回路；不勾：只淡孔线，结构全留"
+        >
+          <input v-model="onlyPath" type="checkbox" @change="rebuild()" />
+          只看这条回路
+        </label>
         <select
           v-if="board !== null && board.branches.length > 0"
           :value="picked?.id ?? (sideFocus === '' ? '' : `side:${sideFocus}`)"
@@ -973,6 +995,22 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   font: inherit;
   font-size: 12px;
   max-width: 150px;
+}
+
+.only {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.only input {
+  margin: 0;
+  cursor: pointer;
 }
 
 .ctx {
