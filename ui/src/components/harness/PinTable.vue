@@ -298,7 +298,7 @@ function toneOf(state: string): string {
               </span>
             </td>
             <td class="c-signal">
-              <div class="sig-cell">
+              <div class="sig-cell" :class="{ 'has-dup': usageOf(pin) }">
                 <el-select-v2
                   :model-value="pin.signal"
                   :options="sigOptions"
@@ -515,10 +515,12 @@ function toneOf(state: string): string {
 /*
  * 12 列在 1280 的窗口里放不下：宁可表内横滚，也不把后三列裁掉。
  * 孔号列冻在左边，横滚时还能对上「第几孔」。
+ * 最小宽度按列宽之和给（信号名 176 + 描述 230 是这轮加宽的），
+ * 否则 table-layout: fixed 会把加宽的那部分按比例又压回去。
  */
 .grid {
   width: 100%;
-  min-width: 1000px;
+  min-width: 1120px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -677,10 +679,14 @@ td.c-no {
 }
 
 .c-signal {
-  width: 132px;
+  width: 176px;
 }
 
-/* 信号名 + 重复代号角标：`×32` 钉在格子右下，不占输入框的宽度 */
+/*
+ * 信号名 + 重复代号角标。
+ * 角标钉在格子**左下角**（`left: 0; bottom: 0`），有角标的那一行把下拉的左边距让出 20px，
+ * 名字从角标右侧起笔 —— 没有角标的行不动，省得整列左边空出一条。
+ */
 .sig-cell {
   position: relative;
   display: flex;
@@ -693,9 +699,13 @@ td.c-no {
   min-width: 0;
 }
 
+.sig-cell.has-dup :deep(.el-select__wrapper) {
+  padding-left: 20px;
+}
+
 .dup {
   position: absolute;
-  right: 1px;
+  left: 1px;
   bottom: -1px;
   padding: 0 3px;
   border-radius: 6px;
@@ -714,7 +724,9 @@ td.c-no {
 }
 
 .c-desc {
-  width: 152px;
+  /* 功能描述是这张表里最长的一句话（「左前门升降开关电源」），给足宽度，
+     窄窗口宁可表内横滚 —— 之前 152px 只看得见半句，等于没写 */
+  width: 230px;
 }
 
 .c-kind {

@@ -868,6 +868,9 @@ export interface SignalOption {
  *
  * 同一个代号有多种写法时**都列出来**（`B+` 和 `KL30` 各占一行）——
  * 选哪一个由人定，这里不替人挑：「统一写法」是个要负责任的改名动作。
+ *
+ * 选项里**不带次数**（早先写过 `· 已用 32`，那样每行都长一截、还盖住了代号本身）。
+ * 次数只出现在信号名格的 `×32` 角标上，那是它的正经位置。
  */
 export function signalOptions(
   used: SignalUsage[],
@@ -880,9 +883,7 @@ export function signalOptions(
     const options: SignalOption[] = []
     for (const rule of rules) {
       if (rule.standard !== standard) continue
-      const count = used.find((item) => item.key === normSignal(rule.code))?.count ?? 0
-      const text = count > 0 ? `${rule.code} · ${rule.desc} · 已用 ${count}` : `${rule.code} · ${rule.desc}`
-      options.push({ value: rule.code, label: text })
+      options.push({ value: rule.code, label: `${rule.code} · ${rule.desc}` })
       known.add(normSignal(rule.code))
     }
     if (options.length) groups.push({ label: standard, options })
@@ -891,7 +892,7 @@ export function signalOptions(
   const rest: SignalOption[] = []
   for (const item of used) {
     if (known.has(item.key)) continue
-    rest.push({ value: item.signal, label: `${item.signal} · 已用 ${item.count}` })
+    rest.push({ value: item.signal, label: item.signal })
   }
   if (rest.length) groups.push({ label: '本束已用', options: rest })
 

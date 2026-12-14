@@ -213,9 +213,9 @@ describe('signalOptions：下拉分组', () => {
     for (const group of groups) expect(RULE_STANDARDS).toContain(group.label)
   })
 
-  it('用过的代号带上次数，方便直接挑常用那个', () => {
+  it('选项里不带次数（次数只在信号名格的 `×32` 角标上，别把每行都撑长）', () => {
     const all = signalOptions(used, BUILTIN_RULES).flatMap((group) => group.options)
-    expect(all.find((item) => item.value === '30')?.label).toContain('已用 32')
+    expect(all.find((item) => item.value === '30')?.label).toBe('30 · 常电电源')
   })
 
   it('规则表里没有、但本束在用的写法收进「本束已用」，不丢', () => {
