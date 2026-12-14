@@ -169,6 +169,14 @@ export const FLOW_K = 0.22
 export const FLOW_MIN_GAP = 54
 export const FLOW_DY = 64
 /**
+ * 段长没填时按多少毫米估。
+ *
+ * **必须和 `harnessBoard` 用同一个数**：结构图给 0、图纸给 300，同一根没量过的段
+ * 在两张图上就差出一大截，新加的节点永远摆不到图纸那个位置。所以这个常数放在
+ * 这里、图纸那边 import（`boardModel` 里原来写死 4 处 `?? 300`）。
+ */
+export const DEFAULT_SEG_MM = 300
+/**
  * 侧枝簇和主轴下一个节点之间留的空。
  *
  * 只有在侧枝**自己还向右长**（不是叶子）时才用得着：那时它的子树会伸进下一段的位置，
@@ -257,19 +265,23 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
 
   /** 一段该走多远：按段长等比，短的撑到最小间距（标签不能叠）。 */
   const stepOf = (segment: TreeSegmentRow): number =>
-    Math.max((segment.lengthMm ?? 0) * FLOW_K, FLOW_MIN_GAP)
+    Math.max((segment.lengthMm ?? DEFAULT_SEG_MM) * FLOW_K, FLOW_MIN_GAP)
 
   /**
-   * 主轴选哪一支：**先只认「子节点是分支点」的**，和总图一致 —— 主干的意义就是
-   * 串起所有分支点；走到头（下面没有分支点了）才退回「子树最大的那支」。
+   * 主轴选哪一支：**只认「主干上的标记」** —— 分支点、过孔、固定点。
    *
-   * 老写法直接把全部孩子丢给 `trunkChild`，它按「子树段数最多」选，于是主干常常
-   * 拐进某一台末端接插件里去，剩下那条穿过分支点的路被画成侧枝 —— 这和图纸上
-   * 「主干横穿全车」的形状完全不同，也是「相对位置对不上」的一半原因。
+   * 接插件是挂在主干上的件，不是主干本身：图纸（`readPlacements`）也只沿
+   * 「子节点是分支点」的段往下走，遇到接插件就当吊件挂出去。以前这里把接插件
+   * 也算进候选，于是过孔 / 固定点被画成侧枝上下吊着，图纸上却是主干直接穿过去 ——
+   * 同一份数据，一张图上「路上有个点」，另一张图上「旁边吊着一个点」。
+   *
+   * 分支点优先，其次才是过孔 / 固定点；走到头（下面只剩接插件）才退回接插件那支。
    */
   const pickTrunk = (list: TreeSegmentRow[]): TreeSegmentRow | undefined => {
-    const branch = list.filter((segment) => byId.get(segment.to)?.kind === '分支点')
-    return trunkChild(branch.length > 0 ? branch : list, nodes, segments)
+    const onTrunk = list.filter((segment) => byId.get(segment.to)?.kind !== '接插件')
+    const pool = onTrunk.length > 0 ? onTrunk : list
+    const branch = pool.filter((segment) => byId.get(segment.to)?.kind === '分支点')
+    return trunkChild(branch.length > 0 ? branch : pool, nodes, segments)
   }
 
   const blocks = new Map<string, FlowBlock>()
@@ -303,13 +315,19 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
       // 和图纸一样：第 1、3、5… 支向上，第 2、4、6… 支向下
       const upwards = sides % 2 === 0
       sides += 1
-      const span = FLOW_DY + sub.up + sub.down
+      /*
+       * 吊多深也跟着这一段的长短走（图纸：`max(mm × 0.6, 260)`）。结构图尺度小，
+       * 取 `mm × FLOW_K / 2` 再封顶 96 —— 既看得出「这根支比那根长」，
+       * 又不会让一个 8 米的段把侧枝甩到一屏之外。
+       */
+      const lift = Math.min((segment.lengthMm ?? DEFAULT_SEG_MM) * FLOW_K * 0.5, 96)
+      const span = FLOW_DY + lift + sub.up + sub.down
       if (upwards) {
         // 负偏移：这一支的顶边离上一块（或主干）还有 FLOW_DY
-        offsets.set(segment.id, -(accUp + FLOW_DY + sub.up))
+        offsets.set(segment.id, -(accUp + FLOW_DY + lift + sub.up))
         accUp += span
       } else {
-        offsets.set(segment.id, accDown + FLOW_DY + sub.up)
+        offsets.set(segment.id, accDown + FLOW_DY + lift + sub.up)
         accDown += span
       }
       sideRight = Math.max(sideRight, sub.right)

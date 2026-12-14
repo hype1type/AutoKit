@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../src/api/harness'
 import {
+  DEFAULT_SEG_MM,
+  FLOW_K,
   FLOW_MIN_GAP,
   NODE_H,
   NODE_W,
@@ -505,6 +507,40 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
    * `meta.json` 里并接点和走向节点挤同一个「节点」数组（core 里它就是 `Node`）。
    * 它没有段，混进布局就是一堆「孤立节点」竖着排 —— `h-0002` 里 99 个就是 10900px。
    */
+  it('过孔 / 固定点在主轴上，不吊成侧枝（图纸也是主干直接穿过）', () => {
+    const layout = flow(
+      [
+        node('n-1', '接插件', 'c-1'),
+        node('n-2'),
+        node('n-3', '过孔', '', '过孔 1'),
+        node('n-4', '接插件', 'c-2')
+      ],
+      [
+        segment('n-1', 'n-2', 600),
+        segment('n-2', 'n-3', 500),
+        segment('n-3', 'n-4', 700)
+      ]
+    )
+    const hub = xy(layout, 'n-2')
+    // 过孔和分支点同高：它在路上，不在旁边
+    expect(xy(layout, 'n-3').y).toBe(hub.y)
+    expect(xy(layout, 'n-3').x).toBeGreaterThan(hub.x)
+    // 末端接插件沿主轴摆在右边（图纸也是 `side: 'right'`，不吊在过孔那一列）
+    expect(xy(layout, 'n-4').x).toBeGreaterThan(xy(layout, 'n-3').x)
+    expect(xy(layout, 'n-4').y).toBe(hub.y)
+  })
+
+  it('段长没填时两张图用同一个估计值：300mm', () => {
+    const blank = flow([node('a'), node('b')], [segment('a', 'b', null)])
+    const long = flow([node('a'), node('b')], [segment('a', 'b', 600)])
+    const blankStep = xy(blank, 'b').x - xy(blank, 'a').x
+    const longStep = xy(long, 'b').x - xy(long, 'a').x
+    // 结构图：mm × FLOW_K（这个数只有图纸知道就会对不上）
+    expect(blankStep).toBeCloseTo(DEFAULT_SEG_MM * FLOW_K, 5)
+    // 两张图对同一段的「每毫米多少像素」必须相同
+    expect(blankStep / DEFAULT_SEG_MM).toBeCloseTo(longStep / 600, 5)
+  })
+
   it('并接点节点不进走向图（压接点没有位置）', () => {
     const layout = flow(
       [node('n-1', '接插件', 'c-1'), node('n-2', '并接点', '', 'J1'), node('n-3')],

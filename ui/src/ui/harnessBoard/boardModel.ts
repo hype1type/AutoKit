@@ -10,7 +10,7 @@
  */
 import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
 
-import { branchLabels, countSubtree, trunkChild } from '../harnessTree'
+import { DEFAULT_SEG_MM, branchLabels, countSubtree, trunkChild } from '../harnessTree'
 import { routeBetween } from '../harnessWire'
 import { cavityCell, cavityGrid, orientGrid, type Grid } from './housingTemplate'
 
@@ -633,7 +633,14 @@ function readPlacements(source: BoardSource): {
     placements.push({ connector: root.connector, side: 'left', at: 0, mm: null })
   }
 
-  // 主干预走：只沿「子节点是分支点」的那支走，遇到接插件就停
+  /*
+   * 主干预走：沿「主干上的标记」那支走 —— 分支点、过孔、固定点都算，遇到接插件就停。
+   *
+   * 以前这里只认分支点：主干一遇到过孔就 break，**过孔后面那一整段接插件全部静默
+   * 消失**（数据在、图上看不到）。结构图那边把过孔画在主干上，图纸却断在过孔前，
+   * 两张图的相对位置自然对不上。现在两边同一套口径：过孔 / 固定点串在主干上，
+   * 只有分支点进 `spots`（断面和环要靠它算）。
+   */
   let x = 0
   let mmRun = 0
   let cursor: TreeNodeRow | null = root
@@ -641,17 +648,18 @@ function readPlacements(source: BoardSource): {
   const chain: { id: string; x: number }[] = []
   while (cursor !== null) {
     const kids: TreeSegmentRow[] = kidsOf.get(cursor.id) ?? []
-    const branchKids: TreeSegmentRow[] = kids.filter(
+    const onTrunk = kids.filter((segment) => nodeById.get(segment.to)?.kind !== '接插件')
+    const branchKids = onTrunk.filter(
       (segment) => nodeById.get(segment.to)?.kind === '分支点'
     )
     /*
-     * 一个分支点下面挂两条「分支点」= 主干在这里分成两路，两路都是主路（前舱一路、
-     * 后舱一路）。图上只有一条横轴，所以只画一条；**但另一条必须记下来**：
+     * 一个节点下面挂两条「主路」= 主干在这里分成两路（前舱一路、后舱一路）。
+     * 图上只有一条横轴，所以只画一条；**但另一条必须记下来**：
      * 以前这里直接 `kids.find` 取第一条，剩下那支连同它下面的接插件整支消失，
      * 图上什么提示都没有，断面却还把那支的线算在「继续」里 —— 数字对、图不全，最难查。
      */
-    const next = trunkChild(branchKids, tree.nodes, tree.segments)
-    for (const segment of branchKids) {
+    const next = trunkChild(branchKids.length > 0 ? branchKids : onTrunk, tree.nodes, tree.segments)
+    for (const segment of onTrunk) {
       if (segment === next) continue
       const weight = countSubtree(segment.to, tree.nodes, tree.segments)
       offBranches.push({
@@ -664,7 +672,7 @@ function readPlacements(source: BoardSource): {
       })
     }
     if (next === undefined) break
-    const length = next.lengthMm ?? 300
+    const length = next.lengthMm ?? DEFAULT_SEG_MM
     const startX = x
     x += length * SCALE
     mmRun += length
@@ -677,16 +685,22 @@ function readPlacements(source: BoardSource): {
     // 而不是让图上标空、抽屉里标 `n-0015`
     const short = labels.get(cursor.id) ?? ''
     chain.push({ id: cursor.id, x })
-    // 主干上每经过一个分支点，就记下它的位置与「上游是哪一段」——断面靠这段算
-    spots.push({
-      nodeId: cursor.id,
-      name: named === '' ? '分支点' : named,
-      short,
-      x,
-      mm: mmRun,
-      up: { id: next.id, mm: next.lengthMm },
-      kids: kidsOf.get(cursor.id) ?? []
-    })
+    /*
+     * 只有分支点进 `spots`：断面（这一处进几根、出几根）和那个环都是分支才有的东西。
+     * 过孔 / 固定点只是主干上的一个标记，进来会多画一个没有意义的环、多出一张空断面卡片。
+     */
+    if (cursor.kind === '分支点') {
+      // 主干上每经过一个分支点，就记下它的位置与「上游是哪一段」——断面靠这段算
+      spots.push({
+        nodeId: cursor.id,
+        name: named === '' ? '分支点' : named,
+        short,
+        x,
+        mm: mmRun,
+        up: { id: next.id, mm: next.lengthMm },
+        kids: kidsOf.get(cursor.id) ?? []
+      })
+    }
   }
 
   // 分支点下的接插件：上下交替；主干的最后一支把第一台摆到右端
@@ -706,9 +720,9 @@ function readPlacements(source: BoardSource): {
       const target = nodeById.get(segment.to)
       if (target === undefined || target.connector === '') continue
       if (atEnd && first) {
-        const at = item.x + (segment.lengthMm ?? 300) * SCALE
+        const at = item.x + (segment.lengthMm ?? DEFAULT_SEG_MM) * SCALE
         placements.push({ connector: target.connector, side: 'right', at, mm: segment.lengthMm })
-        links.push({ x: item.x + ((segment.lengthMm ?? 300) * SCALE) / 2, text: String(segment.lengthMm ?? '') })
+        links.push({ x: item.x + ((segment.lengthMm ?? DEFAULT_SEG_MM) * SCALE) / 2, text: String(segment.lengthMm ?? '') })
         segX.set(segment.id, { x1: item.x, x2: at })
       } else {
         const side = upTurn ? 'up' : 'down'
@@ -721,7 +735,7 @@ function readPlacements(source: BoardSource): {
          * 继续往下画（`layoutUnder` 递归）。以前这些子树整棵都不出现在图上（静默消失）：
          * 现在每一层都有一个环 + 一条短线，下面的接插件真的有位置可摆。
          */
-        const mm = segment.lengthMm ?? 300
+        const mm = segment.lengthMm ?? DEFAULT_SEG_MM
         const away = Math.max(mm * SCALE, MIN_DROP)
         const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
         const edgeY =
