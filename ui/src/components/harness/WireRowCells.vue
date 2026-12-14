@@ -12,11 +12,14 @@ import type { WireGroupRow, WireRow } from '../../api/harness'
 import {
   LENGTH_SOURCES,
   WIRE_COLORS,
+  endpointFromPath,
   endpointLabel,
   endpointOf,
+  endpointPath,
   lengthText,
   parseLengthMm,
   splitEndpoint,
+  type EndpointNode,
   type EndpointOption
 } from '../../ui/harnessWire'
 import { groupTitle } from '../../ui/harnessGroup'
@@ -29,13 +32,14 @@ const props = defineProps<{
   /** 端点值 → 可读文字（失效端点也要说清）。 */
   options: EndpointOption[]
   /**
-   * 端点下拉的选项，**由父表算一次、整表共用**。
+   * 端点选择的二级菜单（接插件 → 孔），**由父表算一次、整表共用**。
    *
-   * 以前每行自己 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项（31 台接插件
-   * 的已用孔 + 99 个并接点），一进这一页就现挂 8 万个节点，界面卡好几秒 —— 这是那几秒的全部来头。
-   * 交给 `el-select-v2`（虚拟列表，只画看得见的十几行）之后，节点数跟行数无关。
+   * 以前每行自己 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项，一进这一页
+   * 就现挂 8 万个节点，卡好几秒 —— 那是那几秒的全部来头。后来换虚拟列表解决了卡，
+   * 但两百多条仍然平铺在一个下拉里，找一个孔要滚很久。现在是两级：先点接插件，
+   * 再点它的孔，第二列永远只有几个。
    */
-  selectOptions: { label: string; options: { value: string; label: string }[] }[]
+  treeOptions: EndpointNode[]
   wireGroups: WireGroupRow[]
 }>()
 
@@ -65,6 +69,22 @@ function setSide(side: 'from' | 'to', value: string): void {
 
 function valueOf(side: 'from' | 'to'): string {
   return endpointOf(props.wire, side)
+}
+
+/** 二级菜单的展开位置：`['c-0001','3']`；没选（或值坏了）给空数组。 */
+function pathOf(side: 'from' | 'to'): string[] {
+  return endpointPath(valueOf(side))
+}
+
+/**
+ * 二级菜单选完：把两级路径拼回端点值，再走同一套「选了一边就清另一边」。
+ *
+ * 清空（clearable）时 Element Plus 给 `null` 或 `[]` —— 两种都要落成空串，
+ * 不能落成 `'undefined|undefined'` 那种既不是空、也不是孔的值。
+ */
+function setSidePath(side: 'from' | 'to', value: unknown): void {
+  const path = Array.isArray(value) ? value.map((item) => String(item ?? '')) : []
+  setSide(side, endpointFromPath(path))
 }
 
 function labelOf(value: string): string {
@@ -122,25 +142,31 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
       />
     </td>
     <td class="c-end" :title="labelOf(valueOf('from'))">
-      <el-select-v2
-        :model-value="valueOf('from')"
-        :options="selectOptions"
+      <el-cascader
+        :model-value="pathOf('from')"
+        :options="treeOptions"
+        :props="{ expandTrigger: 'click' }"
         size="small"
         filterable
         clearable
+        :show-all-levels="false"
+        separator=" · "
         :placeholder="labelOf(valueOf('from')) || '选起点'"
-        @update:model-value="(value: unknown) => setSide('from', String(value ?? ''))"
+        @update:model-value="(value: unknown) => setSidePath('from', value)"
       />
     </td>
     <td class="c-end" :title="labelOf(valueOf('to'))">
-      <el-select-v2
-        :model-value="valueOf('to')"
-        :options="selectOptions"
+      <el-cascader
+        :model-value="pathOf('to')"
+        :options="treeOptions"
+        :props="{ expandTrigger: 'click' }"
         size="small"
         filterable
         clearable
+        :show-all-levels="false"
+        separator=" · "
         :placeholder="labelOf(valueOf('to')) || '选终点'"
-        @update:model-value="(value: unknown) => setSide('to', String(value ?? ''))"
+        @update:model-value="(value: unknown) => setSidePath('to', value)"
       />
     </td>
     <td class="c-num2 num">
@@ -255,7 +281,17 @@ td {
 }
 
 .c-end {
-  width: 112px;
+  /* 二级菜单选完显示「C01 · 3 KL30」：比原来的「C01 3 KL30」长一点，宽度跟着放宽一滴 */
+  width: 124px;
+}
+
+.c-end :deep(.el-cascader) {
+  width: 100%;
+  line-height: normal;
+}
+
+.c-end :deep(.el-input__inner) {
+  text-overflow: ellipsis;
 }
 
 .c-num2 {

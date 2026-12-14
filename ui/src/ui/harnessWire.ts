@@ -127,6 +127,76 @@ export function flattenOptions(groups: EndpointGroup[]): EndpointOption[] {
   return groups.flatMap((group) => group.options)
 }
 
+/** 二级菜单的一格：第一列是接插件，第二列是这台接插件的孔。 */
+export interface EndpointNode {
+  value: string
+  label: string
+  disabled?: boolean
+  children?: EndpointNode[]
+}
+
+/**
+ * 端点选择器要的二级树：**先选接插件，再选孔**。
+ *
+ * 为什么不再是一个平铺的长列表：选项数是「接插件台数 × 每台孔数」。31 台 8 孔就是
+ * 248 条，全塞在一个下拉里，找一个孔要滚很久，而且滚的过程中看不见「这是哪一台的孔」。
+ * 分两级之后第一列是十几二十台接插件（附孔数，孔多的那台一眼能认出来），
+ * 选中一台才展开它自己的几个孔 —— 第二列永远不会长。
+ *
+ * 没有已用孔的接插件仍然列出（灰掉、标一句），而不是悄悄消失：那个人多半是
+ * 还没去「接插件·孔位」把孔设成「已用」，列表里无声少一台，比灰着更难查。
+ *
+ * 叶子 label 与 `endpointLabel()` 用的是同一个字符串（`C01 · 3 KL30`）：
+ * 选完之后格子里显示的字、悬停看到的全名、失效时的标注，三处必须是同一句。
+ */
+export function endpointTree(groups: EndpointGroup[]): EndpointNode[] {
+  return groups.map((group) => {
+    const empty = group.options.length === 0
+    const splice = group.connector === NODE_PREFIX
+    return {
+      value: group.connector || `group:${group.label}`,
+      label: empty
+        ? `${group.label}（无已用孔）`
+        : splice
+          ? `${group.label}（${group.options.length} 个）`
+          : `${group.label} · ${group.options.length} 孔`,
+      disabled: empty || undefined,
+      // 第二级的 value：孔号；并接点组给**节点 id**（不带 `node:` 前缀 ——
+      // 前缀由第一级那格表达，拼值的时候再加，不然会拼成 `node:node:n-0003`）
+      children: group.options.map((option) => ({
+        value: splice ? splitEndpoint(option.value).node : option.pin,
+        label: option.label
+      }))
+    }
+  })
+}
+
+/**
+ * 端点值 → 二级菜单的两级路径（`c-0001|3` → `['c-0001','3']`）。
+ *
+ * 认不出来（值坏了、或者旧数据格式变了）就给空数组：宁可显示成「没选」，
+ * 也不能拼一条指向别处的路径 —— 那会悄悄改掉这一行的端点。
+ */
+export function endpointPath(value: string): string[] {
+  const text = (value ?? '').trim()
+  if (!text) return []
+  if (text.startsWith(NODE_PREFIX)) {
+    const id = text.slice(NODE_PREFIX.length)
+    return id ? [NODE_PREFIX, id] : []
+  }
+  const at = text.indexOf('|')
+  if (at <= 0 || at === text.length - 1) return []
+  return [text.slice(0, at), text.slice(at + 1)]
+}
+
+/** 二级菜单的两级路径 → 端点值（`['c-0001','3']` → `c-0001|3`；并接点是 `node:n-0003`）。 */
+export function endpointFromPath(path: Array<string | number>): string {
+  const parent = String(path[0] ?? '').trim()
+  const child = String(path[1] ?? '').trim()
+  if (!parent || !child) return ''
+  return parent === NODE_PREFIX ? `${NODE_PREFIX}${child}` : `${parent}|${child}`
+}
+
 /**
  * 行窗口化：总共有 `total` 行、滚到 `scrollTop`、视口高 `viewHeight`，
  * 这一帧该画哪一段（`first` 起画 `count` 行，上下各留 `overscan` 行余量）。

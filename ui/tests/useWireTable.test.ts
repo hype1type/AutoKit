@@ -182,9 +182,12 @@ describe('并接点草稿（§23）', () => {
     store.touch()
 
     store.adoptSplices([splice('n-0007', 'J1')], stats, [])
-    expect(store.splices.value[0].id).toBe('n-0007', '并接点换成后端那份')
-    expect(store.dirty.value).toBe(true, '导线那半还没存，不能显示成「与磁盘一致」')
-    expect(store.rows.value[0].remark).toBe('双绞', '导线草稿不能被顺手覆盖掉')
+    // 并接点换成后端那份
+    expect(store.splices.value[0].id).toBe('n-0007')
+    // 导线那半还没存，不能显示成「与磁盘一致」
+    expect(store.dirty.value).toBe(true)
+    // 导线草稿不能被顺手覆盖掉
+    expect(store.rows.value[0].remark).toBe('双绞')
 
     // 导线也存掉之后才干净
     store.commit([row('W0001')], [splice('n-0007', 'J1')], stats, [])

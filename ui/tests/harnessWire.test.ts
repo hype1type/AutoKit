@@ -13,8 +13,11 @@ import type { ConnectorRow, PinSetRow, WireRow } from '../src/api/harness'
 import {
   NODE_PREFIX,
   emptyWire,
+  endpointFromPath,
   endpointGroups,
   endpointOf,
+  endpointPath,
+  endpointTree,
   nextSpliceName,
   nodeEndpointKey,
   endpointKey,
@@ -122,6 +125,51 @@ describe('端点候选', () => {
     expect(endpointLabel('c-0001|1', options)).toContain('KL30')
     expect(endpointLabel('c-0009|7', options)).toBe('7（已失效）')
     expect(endpointLabel('', options)).toBe('')
+  })
+})
+
+describe('端点二级菜单（接插件 → 孔）', () => {
+  it('第一列是接插件、带孔数；第二列只有这台自己的孔', () => {
+    const tree = endpointTree(endpointGroups(connectors, sets))
+    expect(tree).toHaveLength(2)
+    expect(tree[0].label).toBe('HX-0101.C01 DJ7021-6.3-21 · 1 孔')
+    expect(tree[0].children?.map((node) => node.label)).toEqual(['HX-0101.C01 · 1 KL30'])
+    expect(tree[1].children?.map((node) => node.value)).toEqual(['1', '2'])
+  })
+
+  it('一个已用孔都没有的接插件灰着留着，不悄悄消失', () => {
+    const tree = endpointTree(endpointGroups(connectors, []))
+    expect(tree).toHaveLength(2)
+    expect(tree[0].disabled).toBe(true)
+    expect(tree[0].label).toContain('无已用孔')
+  })
+
+  it('并接点自成一列（最后），第二级是节点 id', () => {
+    const tree = endpointTree(
+      endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [
+        { id: 'n-0003', name: 'J1' }
+      ])
+    )
+    const last = tree[tree.length - 1]
+    expect(last.value).toBe(NODE_PREFIX)
+    expect(last.label).toBe('并接点（1 个）')
+    expect(last.children?.[0]).toEqual({ value: 'n-0003', label: 'J1 · 并接点' })
+  })
+
+  it('值 ↔ 两级路径来回转，不变形', () => {
+    expect(endpointPath('c-0001|3')).toEqual(['c-0001', '3'])
+    expect(endpointFromPath(['c-0001', '3'])).toBe('c-0001|3')
+    expect(endpointPath(nodeEndpointKey('n-0003'))).toEqual([NODE_PREFIX, 'n-0003'])
+    expect(endpointFromPath([NODE_PREFIX, 'n-0003'])).toBe('node:n-0003')
+  })
+
+  it('清空与坏值都落成空串，不拼出「半个端点」', () => {
+    expect(endpointPath('')).toEqual([])
+    expect(endpointPath('乱七八糟')).toEqual([])
+    expect(endpointFromPath([])).toBe('')
+    expect(endpointFromPath(['c-0001'])).toBe('')
+    // 清空时 Element Plus 给的是 null / []
+    expect(endpointFromPath([null as unknown as string, null as unknown as string])).toBe('')
   })
 })
 

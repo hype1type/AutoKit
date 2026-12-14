@@ -28,7 +28,7 @@ import type {
   WireStatsRow
 } from '../../api/harness'
 import type { EndpointGroup, EndpointOption } from '../../ui/harnessWire'
-import { visibleRange } from '../../ui/harnessWire'
+import { endpointTree, visibleRange } from '../../ui/harnessWire'
 import WireRowCells from './WireRowCells.vue'
 
 /** 一行的固定高度：td 里控件 24 + 上下内边距、1px 线（样式里 `box-sizing: border-box; height: 30px` 钉死）。 */
@@ -109,18 +109,15 @@ function onSpliceEnd(wire: WireRow): boolean {
   return spliceEnd(wire.fromNode) !== '' || spliceEnd(wire.toNode) !== ''
 }
 /**
- * 端点下拉的选项：**在这里算一次、整表共用**。
+ * 端点选择的二级菜单：**先选接插件，再选孔**。在这里算一次、整表共用。
  *
- * 以前是每行自己 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项 = 8 万多个节点，
- * 一进这一页就要现挂一遍，界面卡好几秒。选项本身是同一份数据，没有理由每行复制一份。
- * 下拉换成 `el-select-v2`（虚拟列表）之后，渲染量和行数脱钩。
+ * 以前每行 `v-for` 一遍 `<el-option>`：195 行 × 2 个下拉 × 216 个选项 = 8 万多个节点，
+ * 一进这一页就要现挂一遍，界面卡好几秒；换成虚拟列表之后不卡了，但**浏览**仍然难受 ——
+ * 两百多条平铺在一个下拉里，找一个孔要滚很久，滚的时候还看不出那是哪一台的孔。
+ * 分两级：第一列只放接插件（十几二十台，带孔数），点开才出第二列的几个孔。
+ * 选项仍然是同一份数据，整表共用一份。
  */
-const endpointSelectOptions = computed(() =>
-  props.groups.map((group) => ({
-    label: group.label,
-    options: group.options.map((option) => ({ value: option.value, label: option.label }))
-  }))
-)
+const endpointTreeOptions = computed(() => endpointTree(props.groups))
 
 /** 有多少根线的端点落在并接点上：只用来在统计带上说一句，不再把行搬走。 */
 const spliceRowsCount = computed(() => props.rows.filter(onSpliceEnd).length)
@@ -311,7 +308,7 @@ function stampText(item: WireHistoryRow): string {
             :wire="item.wire"
             :index="item.index"
             :options="options"
-            :select-options="endpointSelectOptions"
+            :tree-options="endpointTreeOptions"
             :wire-groups="wireGroups"
             @dirty="emit('dirty')"
             @checkpoint="emit('checkpoint')"
