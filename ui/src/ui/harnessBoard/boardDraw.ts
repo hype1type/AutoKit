@@ -245,7 +245,8 @@ function drawHouse(
   pal: BoardPalette
 ): void {
   const px = stroke(views.zoom)
-  const vertical = house.side === 'up' || house.side === 'down'
+  // `on`（串在主干上的件）也是竖放：端子线竖着连到下面的汇总线
+  const vertical = house.side !== 'left' && house.side !== 'right'
 
   // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
   line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)

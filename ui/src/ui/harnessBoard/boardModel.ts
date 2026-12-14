@@ -127,7 +127,7 @@ export function trunkWidth(diaMm: number | null): number {
   return Math.min(TRUNK_W_MAX, Math.max(TRUNK_W_MIN, raw))
 }
 
-export type BoardSide = 'left' | 'right' | 'up' | 'down'
+export type BoardSide = 'left' | 'right' | 'up' | 'down' | 'on'
 
 /**
  * 画哪一块。
@@ -646,6 +646,15 @@ function readPlacements(source: BoardSource): {
   let cursor: TreeNodeRow | null = root
   let upTurn = true
   const chain: { id: string; x: number }[] = []
+  /** 已经画过的接插件：件连件那段路自己画了，后面按分支点扫孩子时不能再画一遍。 */
+  const drawn = new Set<string>()
+  /** 分支段填的方向：`上` / `下` 定侧，`右` 走右延线，空 = 老规矩。 */
+  const dirSide = (segment: TreeSegmentRow): 'up' | 'down' | '' => {
+    const text = (segment.dir ?? '').trim()
+    if (text === '上') return 'up'
+    if (text === '下') return 'down'
+    return ''
+  }
   while (cursor !== null) {
     const kids: TreeSegmentRow[] = kidsOf.get(cursor.id) ?? []
     const onTrunk = kids.filter((segment) => nodeById.get(segment.to)?.kind !== '接插件')
@@ -671,7 +680,61 @@ function readPlacements(source: BoardSource): {
         devices: weight.devices
       })
     }
-    if (next === undefined) break
+    if (next === undefined) {
+      /*
+       * 主干走到这儿没了「路上的标记」，但下面还挂着接插件 —— 这是**件连件**：
+       * `分支点 → CN2 → CN3`，或者 `CN1 → CN2` 直连。
+       *
+       * 以前这里直接 break，那台件连同它下面的一切整棵消失。两台件的图看起来就是
+       * 「画不出来」：图上只有最前面一台，后面全没了，也不报错。现在分两种落法：
+       *
+       * - 这台件**自己下面还有节点** → 它必须站在主干上（`on`，方块骑线），否则它的
+       *   下游无处可画；
+       * - 它是叶子（后面什么都没有）→ 摆到右延线上（`right`），到此为止。
+       *
+       * 侧向吊件不归这里管：标了「上 / 下」的接插件是分支点分出去的吊件，留给下面
+       * 那个 `chain` 循环按方向画，否则「分支点下两台件」会被硬拽到主干上。
+       */
+      const connKids = kids.filter(
+        (segment) => nodeById.get(segment.to)?.kind === '接插件'
+      )
+      const carries = (segment: TreeSegmentRow): boolean =>
+        (kidsOf.get(segment.to) ?? []).length > 0
+      /*
+       * 分支点下面只有**一台**接插件：主线就顺着它走下去，那是「件接在路中间」。
+       * 分支点下面挂着好几台：那是真的分叉（前舱一路、后舱一路），主干到这里就该结束，
+       * 各支按 `chain` 的老规矩画成吊件 —— 不能把其中一支当主干，否则它的下游
+       * 会被拽上主干，本来该有的二级分支环（`A1` 那层）整个消失。
+       */
+      const lone =
+        connKids.length === 1 && dirSide(connKids[0]) === ''
+          ? connKids[0]
+          : undefined
+      const carrier =
+        cursor.kind === '接插件'
+          ? connKids.find((segment) => dirSide(segment) === '')
+          : lone
+      if (carrier === undefined) break
+      const target = nodeById.get(carrier.to)
+      if (target === undefined || target.connector === '') break
+      const carrierMm = carrier.lengthMm ?? DEFAULT_SEG_MM
+      const carrierStart = x
+      x += carrierMm * SCALE
+      mmRun += carrierMm
+      links.push({ x: (carrierStart + x) / 2, text: String(carrier.lengthMm ?? '') })
+      segX.set(carrier.id, { x1: carrierStart, x2: x })
+      const more = carries(carrier)
+      placements.push({
+        connector: target.connector,
+        side: more ? 'on' : 'right',
+        at: x,
+        mm: carrier.lengthMm
+      })
+      drawn.add(target.connector)
+      if (!more) break
+      cursor = target
+      continue
+    }
     const length = next.lengthMm ?? DEFAULT_SEG_MM
     const startX = x
     x += length * SCALE
@@ -711,20 +774,6 @@ function readPlacements(source: BoardSource): {
   const endSide = lastIsBranch && !lastHasBranchKid
 
   /**
-   * 分支段填的方向：`上` / `下` 决定这台吊在主干哪一侧，`右` 走右延线，空 = 老规矩。
-   *
-   * 图纸只有一条水平主干，所以方向在这里只有两种落法：离开主干（上下）或沿主干（右）。
-   * 结构图那边同一份 `dir` 走的是同一个判断（`harnessTree.dirOf`），两张图因此不会
-   * 出现「抽屉里在这边、图纸上在那边」。
-   */
-  const fixedSide = (segment: TreeSegmentRow): 'up' | 'down' | '' => {
-    const text = (segment.dir ?? '').trim()
-    if (text === '上') return 'up'
-    if (text === '下') return 'down'
-    return ''
-  }
-
-  /**
    * 同一个点、同一侧挂好几台时要并排让开，不能叠成一条竖线。
    *
    * 以前靠「上下交替」天然避开；一旦人把两台都标成「上」，它们就会在同一个 `at` 上
@@ -741,8 +790,10 @@ function readPlacements(source: BoardSource): {
     for (const segment of connSegs) {
       const target = nodeById.get(segment.to)
       if (target === undefined || target.connector === '') continue
+      // 件连件那段路已经在主干预走里画过了（`on` / `right`），这里不再画第二遍
+      if (drawn.has(target.connector)) continue
       const goRight = (segment.dir ?? '').trim() === '右'
-      const fixed = fixedSide(segment)
+      const fixed = dirSide(segment)
       /*
        * 「主干末端那台摆到右端」是**兜底**：人明确填了「上 / 下」时，那条指令优先级
        * 更高，否则末端的分支点下面你标了「上」，图还是把它甩到右边去。
@@ -1137,7 +1188,8 @@ function buildBranches(
 }
 
 function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPin[]): BoardHouse {
-  const vertical = placement.side === 'up' || placement.side === 'down'
+  // `on` 是「串在主干上的件」：竖放、帘子从下缘出，和吊件同一套排法
+  const vertical = placement.side !== 'left' && placement.side !== 'right'
   // 挂在哪条基线上：一级吊线是主干，二级分支是它上头那个子分支点
   const baseY = placement.baseY ?? TRUNK_Y
   const minDrop = placement.minDrop ?? MIN_DROP
@@ -1173,6 +1225,25 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     y = TRUNK_Y - h / 2
     for (const offset of offsets) dots.push({ x: placement.at + LINE_LEN, y: TRUNK_Y - half + offset })
     rail = { x1: placement.at, y1: dots[0]?.y ?? TRUNK_Y, x2: placement.at, y2: dots[dots.length - 1]?.y ?? TRUNK_Y }
+  } else if (placement.side === 'on') {
+    /*
+     * 串在主干上的件（件连件的中转台）：方块**骑在主干线上**，帘子从它的下缘出。
+     *
+     * 以前这种件根本画不出来：主干只沿「非接插件」走，一遇到接插件就停，它后面的
+     * 节点整棵消失 —— 图上只剩前面一两台，看起来就是「画不出来」。现在方块盖住
+     * 主干那一小段（绘制顺序：主干先画、方块后画），视觉上正好是「束进方块、对面出来」。
+     */
+    x = placement.at - w / 2
+    y = TRUNK_Y - h / 2
+    const railY = TRUNK_Y + h / 2 + STUB + LINE_LEN
+    const dotY = railY - LINE_LEN
+    for (const offset of offsets) dots.push({ x: placement.at - half + offset, y: dotY })
+    rail = {
+      x1: dots[0]?.x ?? placement.at,
+      y1: railY,
+      x2: dots[dots.length - 1]?.x ?? placement.at,
+      y2: railY
+    }
   } else {
     const away = Math.max((placement.mm ?? minDrop) * SCALE, minDrop)
     const railY = placement.side === 'up' ? baseY - away : baseY + away
