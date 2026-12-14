@@ -16,7 +16,7 @@
 import { computed } from 'vue'
 
 import type { FuseRow, GroundRow, PinRow } from '../../api/harness'
-import { mm2Text, parseMm2 } from '../../ui/electricForm'
+import Mm2Input from '../common/Mm2Input.vue'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 import {
   BUILTIN_RULES,
@@ -224,8 +224,8 @@ function onAmp(pin: PinRow, text: string): void {
   emit('dirty')
 }
 
-function onWire(pin: PinRow, text: string): void {
-  pin.wire = parseMm2(String(text))
+function onWire(pin: PinRow, value: number | null): void {
+  pin.wire = value
   emit('dirty')
 }
 
@@ -379,12 +379,7 @@ function toneOf(state: string): string {
               />
             </td>
             <td class="c-wire num">
-              <el-input
-                :model-value="mm2Text(pin.wire)"
-                size="small"
-                placeholder="1.5"
-                @update:model-value="(value: string | number | boolean | undefined) => onWire(pin, String(value))"
-              />
+              <Mm2Input :model-value="pin.wire" @update:model-value="(value: number | null) => onWire(pin, value)" />
             </td>
             <td class="c-term">
               <el-input

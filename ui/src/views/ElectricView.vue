@@ -30,6 +30,7 @@ import {
 } from '../api/electric'
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
+import Mm2Input from '../components/common/Mm2Input.vue'
 import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
 import PartList from '../components/electric/PartList.vue'
 import { useAppStore } from '../stores/app'
@@ -40,9 +41,7 @@ import {
   KIND_HINTS,
   PART_KINDS,
   emptyPart,
-  mm2Text,
   parseFits,
-  parseMm2,
   validatePart
 } from '../ui/electricForm'
 
@@ -484,21 +483,11 @@ watch(
             </label>
             <label class="field">
               <span>线径下限</span>
-              <el-input
-                :model-value="mm2Text(draft.wireLo)"
-                size="small"
-                placeholder="0.35"
-                @update:model-value="(value: string | number | boolean | undefined) => (draft.wireLo = parseMm2(String(value)))"
-              />
+              <Mm2Input :model-value="draft.wireLo" placeholder="0.35" @update:model-value="(value: number | null) => (draft.wireLo = value)" />
             </label>
             <label class="field">
               <span>线径上限</span>
-              <el-input
-                :model-value="mm2Text(draft.wireHi)"
-                size="small"
-                placeholder="1.5"
-                @update:model-value="(value: string | number | boolean | undefined) => (draft.wireHi = parseMm2(String(value)))"
-              />
+              <Mm2Input :model-value="draft.wireHi" placeholder="1.5" @update:model-value="(value: number | null) => (draft.wireHi = value)" />
             </label>
             <label class="field wide">
               <span>适配覆盖</span>

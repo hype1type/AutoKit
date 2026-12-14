@@ -19,8 +19,8 @@ import {
   splitEndpoint,
   type EndpointOption
 } from '../../ui/harnessWire'
-import { mm2Text, parseMm2 } from '../../ui/electricForm'
 import { groupTitle } from '../../ui/harnessGroup'
+import Mm2Input from '../common/Mm2Input.vue'
 
 const props = defineProps<{
   wire: WireRow
@@ -144,15 +144,13 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
       />
     </td>
     <td class="c-num2 num">
-      <el-input
-        :model-value="mm2Text(wire.wire)"
-        size="small"
-        placeholder="1.5"
-        @focus="emit('checkpoint')"
-        @update:model-value="(value: string | number | boolean | undefined) => {
-          wire.wire = parseMm2(String(value ?? ''))
-          emit('dirty')
+      <Mm2Input
+        :model-value="wire.wire"
+        @update:model-value="(value: number | null) => {
+          wire.wire = value
         }"
+        @dirty="emit('dirty')"
+        @checkpoint="emit('checkpoint')"
       />
     </td>
     <td class="c-color">
