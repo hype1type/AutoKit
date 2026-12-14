@@ -150,30 +150,39 @@ export function layoutTree(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Tr
 // ───────────────────── 主线式布局（结构抽屉用，跟盒子布局并存） ─────────────────────
 
 /**
- * 结构抽屉的画法：**主干沿 x 按段长等比，侧枝从主干上往下垂**。
+ * 结构抽屉的画法：**主干沿 x 按段长等比，侧枝从主干上上、下交替吊出去**。
  *
  * 为什么不用 `layoutTree` 那套 132×40 的盒子：抽屉只有 560px 宽，16 个盒子缩放后
  * 每个点只剩二十来像素高，名字根本读不出来 —— 图上那个点本来只是「路上的标记」
  * （接插件是方块、分支点是圆），用 5px 的标记 + 两行 10px 字，同样的宽度能看清四五段。
  *
- * `FLOW_K = 0.11 px/mm`：1400 的段是 800 的 1.75 倍长，肉眼能分出来；
- * 短段撑到 `FLOW_MIN_GAP`，否则两个标签会撞在一起。
+ * **几何规则和总图（`harnessBoard`）必须是同一套**，否则同一份数据两张图摆出来不是
+ * 一个东西：图纸上一台灯在主干上方、另一台在下方，抽屉里却全堆在下面；图纸上
+ * 350 / 890 两段长短分明，抽屉里被最小间距抹平成一样长。所以这里照抄了三条：
+ *
+ * 1. 主干只走「子节点是分支点」的那一支（`pickTrunk`）—— 主干必须穿过所有分支点；
+ * 2. 侧枝**上、下交替**（第 1、3、5… 支向上，第 2、4、6… 支向下），和图纸吊件一样；
+ * 3. 横轴严格按段长 `mm × FLOW_K`，只有短过 `FLOW_MIN_GAP` 才撑开（标签要放得下），
+ *    不再为了让侧枝簇的宽度而额外拉长 —— 一拉长，各段比例就和图纸对不上了。
  */
-export const FLOW_K = 0.11
-export const FLOW_MIN_GAP = 78
-export const FLOW_DY = 72
+export const FLOW_K = 0.22
+export const FLOW_MIN_GAP = 54
+export const FLOW_DY = 64
 /**
  * 侧枝簇和主轴下一个节点之间留的空。
  *
- * 侧枝往下垂、再各自向右伸，会和主轴争同一片地方。只按 `FLOW_DY` 分层是不够的：
- * 两个兄弟侧枝的子树会插进对方（这正是「全叠在一起」的来头）。所以每个节点的子树
- * 先算成一块矩形，主轴推进时**必须让开左侧节点的侧枝簇宽度**，这里就是那道缝。
+ * 只有在侧枝**自己还向右长**（不是叶子）时才用得着：那时它的子树会伸进下一段的位置，
+ * 主轴得让开。叶子侧枝（图上大多数：分支点下面直接吊一台接插件）不占横向，
+ * 主轴就老老实实按段长走。
  */
 const FLOW_LEG_GAP = 26
 const FLOW_PAD_L = 30
 const FLOW_PAD_T = 26
 const FLOW_PAD_R = 60
 const FLOW_PAD_B = 36
+/** 节点标记 + 标签自己占的上下半高：只按 0 算块尺寸，第一支会压在主轴的字上。 */
+const SELF_UP = 14
+const SELF_DOWN = 40
 
 /** 一条带「是不是主轴」标记的边（画的时候主干画粗、吊线画细）。 */
 export interface FlowEdge extends PlacedEdge {
@@ -189,10 +198,16 @@ export interface FlowLayout {
   trunkOrder: string[]
 }
 
-/** 一棵子树从自己原点往右下占的矩形（含自身标记与标签）。 */
+/**
+ * 一棵子树相对自己这个节点占的范围：向右多宽、向上多高、向下多深。
+ *
+ * 为什么分成上、下两半而不是一个 `h`：侧枝是**上下交替**吊在主干两边的，
+ * 向上的那几支要往上长（y 变小），只记一个总高就没法算「上一支到哪儿结束」。
+ */
 interface FlowBlock {
-  w: number
-  h: number
+  right: number
+  up: number
+  down: number
 }
 
 /**
@@ -200,14 +215,16 @@ interface FlowBlock {
  *
  * **两趟**，和以前「边走边排」不一样：
  *
- * 1. `measure`：自底向上算每棵子树占的矩形。主轴那一支占 `max(段长步长, 侧枝簇宽 + 缝)`
- *    的横向推进 + 它自己的宽；侧枝一支一支往下摞，每支先让 `FLOW_DY` 再让出它自己的深。
+ * 1. `measure`：自底向上算每棵子树占的范围（右 / 上 / 下）。主轴那一支占
+ *    `max(段长步长, 侧枝簇的向右伸展 + 缝)`；侧枝按上下交替分到两边，各自从主轴
+ *    一支一支往外摞，每支先让 `FLOW_DY` 再让出它自己的半深。
  * 2. `place`：自顶向下按同一把尺子落坐标。
  *
- * 原来的写法是「侧枝 y = 父 y + 72 × 第几支」，**只按父节点避让，不按整棵子树避让**：
- * 第一个侧枝的孙子正好落在第二个侧枝的 y 上（`+72` 与 `+72+72`），于是同一条竖直线上
- * 两个节点、两段线、两行字全部压在一起。现在兄弟之间按「上一支到底了」再往下，
- * 任意两块矩形不再相交 —— 换句话说，图上看到的重叠只可能来自真实数据（两个节点同段）。
+ * 以前是「侧枝 y = 父 y + 72 × 第几支」，只按父节点避让、而且一律往下：
+ * 第一个侧枝的孙子正好落在第二个侧枝的 y 上，于是同一条竖直线上两个节点、两段线、
+ * 两行字全部压在一起；同时图纸里那台明明在主干**上方**，抽屉里跑到下面去了。
+ * 现在（a）兄弟按「上一支到底了」再往外，（b）上下交替和图纸一致，
+ * 任意两块范围不再相交 —— 图上看到的重叠只可能来自真实数据（两个节点同段）。
  *
  * 三条防御和 `layoutTree` 一致（两个上级只认第一个、环上断开、坏数据不许丢节点），
  * 因为它们面对的是同一份可能被手改坏的 `meta.json`。
@@ -224,6 +241,7 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
    */
   const flowNodes = nodes.filter((node) => node.kind !== '并接点' && node.kind !== 'splice')
   const known = new Set(flowNodes.map((node) => node.id).filter((id) => id !== ''))
+  const byId = new Map(flowNodes.map((node) => [node.id, node]))
   const kids = new Map<string, TreeSegmentRow[]>()
   const hasParent = new Set<string>()
 
@@ -241,42 +259,79 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
   const stepOf = (segment: TreeSegmentRow): number =>
     Math.max((segment.lengthMm ?? 0) * FLOW_K, FLOW_MIN_GAP)
 
+  /**
+   * 主轴选哪一支：**先只认「子节点是分支点」的**，和总图一致 —— 主干的意义就是
+   * 串起所有分支点；走到头（下面没有分支点了）才退回「子树最大的那支」。
+   *
+   * 老写法直接把全部孩子丢给 `trunkChild`，它按「子树段数最多」选，于是主干常常
+   * 拐进某一台末端接插件里去，剩下那条穿过分支点的路被画成侧枝 —— 这和图纸上
+   * 「主干横穿全车」的形状完全不同，也是「相对位置对不上」的一半原因。
+   */
+  const pickTrunk = (list: TreeSegmentRow[]): TreeSegmentRow | undefined => {
+    const branch = list.filter((segment) => byId.get(segment.to)?.kind === '分支点')
+    return trunkChild(branch.length > 0 ? branch : list, nodes, segments)
+  }
+
   const blocks = new Map<string, FlowBlock>()
+  /** 主轴每一步推多远（key = 父节点 id），`place` 里要照同一个数走。 */
+  const advanceOf = new Map<string, number>()
+  /** 侧枝相对父节点的上下偏移（key = 段 id），`measure` 里定，`place` 里照用。 */
+  const offsets = new Map<string, number>()
   const measuring = new Set<string>()
 
   function measure(id: string): FlowBlock {
     const done = blocks.get(id)
     if (done !== undefined) return done
-    // 环：返回 0，让上一层照常摆，不在环上转死
-    if (measuring.has(id)) return { w: 0, h: 0 }
+    // 环：返回只有自己的范围，让上一层照常摆，不在环上转死
+    if (measuring.has(id)) return { right: 0, up: SELF_UP, down: SELF_DOWN }
     measuring.add(id)
 
     const list = kids.get(id) ?? []
-    const trunk = trunkChild(list, nodes, segments)
-    let sideW = 0
-    let sideH = 0
+    const trunk = pickTrunk(list)
+
+    let right = 0
+    let up = SELF_UP
+    let down = SELF_DOWN
+    let accUp = 0
+    let accDown = 0
+    let sideRight = 0
     let sides = 0
+
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
       const sub = measure(segment.to)
-      sideW = Math.max(sideW, sub.w)
-      // 先往下让一层，再让出这一支自己的深
-      sideH += FLOW_DY + sub.h
+      // 和图纸一样：第 1、3、5… 支向上，第 2、4、6… 支向下
+      const upwards = sides % 2 === 0
       sides += 1
+      const span = FLOW_DY + sub.up + sub.down
+      if (upwards) {
+        // 负偏移：这一支的顶边离上一块（或主干）还有 FLOW_DY
+        offsets.set(segment.id, -(accUp + FLOW_DY + sub.up))
+        accUp += span
+      } else {
+        offsets.set(segment.id, accDown + FLOW_DY + sub.up)
+        accDown += span
+      }
+      sideRight = Math.max(sideRight, sub.right)
     }
 
-    let w = sideW
-    let h = sideH
+    up = Math.max(up, accUp)
+    down = Math.max(down, accDown)
+    right = Math.max(right, sideRight)
+
     if (trunk !== undefined) {
       const sub = measure(trunk.to)
-      // 主轴要推得比侧枝簇远，否则侧枝会伸进下一个主轴节点
-      const advance = Math.max(stepOf(trunk), sides > 0 ? sideW + FLOW_LEG_GAP : 0)
-      w = Math.max(w, advance + sub.w)
-      h = Math.max(h, sub.h)
+      // 主轴要推得比侧枝簇远，否则会长的侧枝会伸进下一个主轴节点
+      const advance = Math.max(stepOf(trunk), sides > 0 ? sideRight + FLOW_LEG_GAP : 0)
+      advanceOf.set(id, advance)
+      right = Math.max(right, advance + sub.right)
+      // 主轴是一条水平线：上下都按并集取，别让侧枝伸出主轴子树的范围
+      up = Math.max(up, sub.up)
+      down = Math.max(down, sub.down)
     }
 
     measuring.delete(id)
-    const block = { w, h }
+    const block = { right, up, down }
     blocks.set(id, block)
     return block
   }
@@ -284,8 +339,10 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
   const pos = new Map<string, Point>()
   const trunkOf = new Map<string, string>()
   const seen = new Set<string>()
+  /** 内容坐标（y 可以是负的：向上的侧枝会越过根）。最后统一平移到 `FLOW_PAD_T`。 */
   let maxX = FLOW_PAD_L
-  let maxY = FLOW_PAD_T
+  let minY = 0
+  let maxY = 0
 
   function place(id: string, x: number, y: number): void {
     if (seen.has(id)) return
@@ -293,53 +350,44 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     // 先把自己这棵子树量出来：`place` 靠 `blocks` 决定主轴让多远、侧枝让多深
     const block = measure(id)
     pos.set(id, { x, y })
-    // 右边界/下边界按「子树矩形的右上、左下」算：只按标记中心会把最后一段的标签裁掉
-    maxX = Math.max(maxX, x, x + (block?.w ?? 0))
-    maxY = Math.max(maxY, y, y + (block?.h ?? 0))
+    // 边界按子树范围算：只按标记中心会把最后一段的标签裁掉
+    maxX = Math.max(maxX, x + block.right)
+    minY = Math.min(minY, y - block.up)
+    maxY = Math.max(maxY, y + block.down)
 
     const list = (kids.get(id) ?? []).filter((segment) => !seen.has(segment.to))
     if (list.length === 0) return
-    const trunk = trunkChild(list, nodes, segments)
-    if (trunk !== undefined) trunkOf.set(id, trunk.id)
-
-    let sideW = 0
-    let sides = 0
-    for (const segment of list) {
-      if (trunk !== undefined && segment.id === trunk.id) continue
-      sideW = Math.max(sideW, blocks.get(segment.to)?.w ?? 0)
-      sides += 1
-    }
-
+    const trunk = pickTrunk(list)
     if (trunk !== undefined) {
-      const advance = Math.max(stepOf(trunk), sides > 0 ? sideW + FLOW_LEG_GAP : 0)
-      place(trunk.to, x + advance, y)
+      trunkOf.set(id, trunk.id)
+      place(trunk.to, x + (advanceOf.get(id) ?? stepOf(trunk)), y)
     }
 
-    let cursor = y
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
-      cursor += FLOW_DY
-      place(segment.to, x, cursor)
-      cursor += blocks.get(segment.to)?.h ?? 0
+      // 吊线横坐标不动（竖直下去），只在上下方向让开 —— 图纸也是这么吊的
+      place(segment.to, x, y + (offsets.get(segment.id) ?? FLOW_DY))
     }
   }
 
   // 有多个根（数据坏的中间态）：一个根一排，全部摆出来，不藏
   for (const node of flowNodes) {
     if (node.id === '' || pos.has(node.id) || hasParent.has(node.id)) continue
-    place(node.id, FLOW_PAD_L, pos.size === 0 ? FLOW_PAD_T : maxY + 110)
+    place(node.id, FLOW_PAD_L, pos.size === 0 ? 0 : maxY + 130)
   }
   // 成环的那部分没有根：逐个当根摆，宁可难看也不能少
   for (const node of flowNodes) {
     if (node.id === '' || pos.has(node.id)) continue
-    place(node.id, FLOW_PAD_L, maxY + 110)
+    place(node.id, FLOW_PAD_L, maxY + 130)
   }
 
+  // 向上的侧枝把 y 拉到负数了：整幅往下匀一次，左上角仍是 `FLOW_PAD_T`
+  const shiftY = FLOW_PAD_T - minY
   const placed: PlacedNode[] = flowNodes
     .filter((node) => pos.has(node.id))
     .map((node) => {
       const point = pos.get(node.id) as Point
-      return { id: node.id, x: point.x, y: point.y, depth: 0 }
+      return { id: node.id, x: point.x, y: point.y + shiftY, depth: 0 }
     })
 
   const edges: FlowEdge[] = segments
@@ -358,7 +406,7 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     nodes: placed,
     edges,
     width: maxX + FLOW_PAD_R,
-    height: maxY + FLOW_PAD_B,
+    height: maxY - minY + FLOW_PAD_T + FLOW_PAD_B,
     trunkOrder
   }
 }

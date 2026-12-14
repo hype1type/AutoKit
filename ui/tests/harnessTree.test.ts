@@ -302,7 +302,7 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
     )
   }
 
-  it('主干往右走，吊线往下排、横坐标不动', () => {
+  it('主干往右走；吊线横坐标不动，第一支向上（和图纸同一种吊法）', () => {
     const layout = trunkWithLeg()
     const root = xy(layout, 'n-1')
     const junction = xy(layout, 'n-2')
@@ -311,9 +311,62 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
 
     expect(junction.x).toBeGreaterThan(root.x)
     expect(next.x).toBeGreaterThan(junction.x)
-    // 吊线不往右走，只往下 —— 不然看起来像主干又分出一条向右的支
+    // 吊线不往右走：竖直上去/下去，不然看起来像主干又分出一条向右的支
     expect(leg.x).toBe(junction.x)
-    expect(leg.y).toBeGreaterThan(junction.y)
+    expect(leg.y).toBeLessThan(junction.y)
+  })
+
+  it('同一分支点下的两支吊件分居主干两侧（图纸也是一台在上一台在下）', () => {
+    // `n-3` 是分支点、当主轴继续走；`n-4` / `n-5` 两台件挂在 `n-2` 上，正好一上一下
+    const layout = flow(
+      [
+        node('n-1'),
+        node('n-2'),
+        node('n-3'),
+        node('n-4', '接插件', 'c-1'),
+        node('n-5', '接插件', 'c-2')
+      ],
+      [
+        segment('n-1', 'n-2', 500),
+        segment('n-2', 'n-3', 400),
+        segment('n-2', 'n-4', 300),
+        segment('n-2', 'n-5', 320)
+      ]
+    )
+    const hub = xy(layout, 'n-2')
+    expect(xy(layout, 'n-4').x).toBe(hub.x)
+    expect(xy(layout, 'n-5').x).toBe(hub.x)
+    expect(xy(layout, 'n-4').y).toBeLessThan(hub.y)
+    expect(xy(layout, 'n-5').y).toBeGreaterThan(hub.y)
+  })
+
+  it('主轴必须穿过分支点：末端接插件那条长链不许把主干拐走', () => {
+    // `r` 下两支：`j`（分支点，只带一台件）和 `p`（接插件，还接了 3 段）。
+    // 按「子树段数最多」选主轴的旧写法会拐进 `p`；图纸的主干永远穿过分支点。
+    const layout = flow(
+      [
+        node('r', '接插件', 'c-0'),
+        node('j'),
+        node('j1', '接插件', 'c-1'),
+        node('p', '接插件', 'c-2'),
+        node('p1', '接插件', 'c-3'),
+        node('p2', '接插件', 'c-4')
+      ],
+      [
+        segment('r', 'j', 600),
+        segment('j', 'j1', 600),
+        segment('r', 'p', 300),
+        segment('p', 'p1', 300),
+        segment('p1', 'p2', 300)
+      ]
+    )
+    const root = xy(layout, 'r')
+    const junction = xy(layout, 'j')
+    const plug = xy(layout, 'p')
+    expect(junction.y).toBe(root.y)
+    expect(junction.x).toBeGreaterThan(root.x)
+    expect(plug.x).toBe(root.x)
+    expect(plug.y).not.toBe(root.y)
   })
 
   it('横轴按段长等比：1400 的段步长大于 800 的段', () => {
@@ -404,14 +457,17 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
     expect(clash).toEqual([])
   })
 
-  it('主轴仍然是一条直的：一串主轴节点同高，侧枝才往下走', () => {
+  it('主轴仍然是一条直的：一串主轴节点同高，侧枝在轴外', () => {
     const layout = twoLegsWithTheirOwnLegs()
     const trunkY = xy(layout, 't').y
+    expect(xy(layout, 'n-1').y).toBe(trunkY)
     expect(xy(layout, 't1').y).toBe(trunkY)
     expect(xy(layout, 't2').y).toBe(trunkY)
     expect(xy(layout, 't3').y).toBe(trunkY)
-    expect(xy(layout, 's1').y).toBeGreaterThan(trunkY)
-    expect(xy(layout, 's2').y).toBeGreaterThan(trunkY)
+    // 侧枝一上一下分居两侧，都不是主轴的高度
+    expect(Math.abs(xy(layout, 's1').y - trunkY)).toBeGreaterThan(20)
+    expect(Math.abs(xy(layout, 's2').y - trunkY)).toBeGreaterThan(20)
+    expect(xy(layout, 's1').y).toBeLessThan(xy(layout, 's2').y)
   })
 
   it('侧枝簇伸得比段长还宽时，主轴让开，不钻进去', () => {

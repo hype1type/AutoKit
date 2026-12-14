@@ -225,8 +225,14 @@ function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
-  if (isVertical(edge)) return `M ${from.x} ${from.y + 8} L ${to.x} ${to.y - 8}`
-  return `M ${from.x + 7} ${from.y} L ${to.x - 7} ${to.y}`
+  // 端点各自朝「远离自己」的方向让 8px：向上的吊线和向下的吊线不一样，
+  // 一律写死 `+8` 会让线头从标记里穿出去
+  if (isVertical(edge)) {
+    const dir = to.y > from.y ? 1 : -1
+    return `M ${from.x} ${from.y + 8 * dir} L ${to.x} ${to.y - 8 * dir}`
+  }
+  const dir = to.x > from.x ? 1 : -1
+  return `M ${from.x + 7 * dir} ${from.y} L ${to.x - 7 * dir} ${to.y}`
 }
 
 /** 标签位置：主干压在线上方居中；吊线摆到线右侧，别盖住线。 */
