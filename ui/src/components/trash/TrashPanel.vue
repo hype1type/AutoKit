@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /**
- * 回收站内容（图片 / 页面 / 模板 / 条目 / 解析历史 五栏）。
+ * 回收站内容（线束 / 项目 / 图片 / 页面 / 模板 / 条目 / 解析历史 七栏）。
  *
  * 布局按「页签 + 表格」重排过：以前是一行行挤在一起的文本，字段没有列宽对齐、
  * 按钮贴在文字右侧，看久了很费眼。现在每栏是一张正经的表（列固定、hover 高亮、
  * 时间单独一列），图片那栏分「挂图移除 / 孤儿图片」两段。
+ *
+ * 前两栏（线束 / 项目）是后补的：删线束、删项目一直有，但东西进了 `.trash/`
+ * 就只能在文件夹里手工捞 —— 现在和别的一样，能还原、能彻底删、能清空。
  *
  * 读盘与还原 / 删除 / 清空的收尾在 `composables/useTrashActions.ts`，这里只画。
  */
@@ -24,6 +27,9 @@ const {
   templates,
   entries,
   historyRows,
+  harnessRows,
+  projectRows,
+  projectLabel,
   TABS,
   currentCount,
   reload,
@@ -36,10 +42,14 @@ const {
   purgeOrphanRow,
   restoreHistoryRow,
   purgeHistoryRow,
+  restoreHarnessRow,
+  restoreProjectRow,
+  purgeHarnessRow,
+  purgeProjectRow,
   emptyTab
 } = useTrashActions(() => emit('changed'))
 
-const HINT = '还原会放回原来的位置；「清空这一栏」不可恢复，需要先确认'
+const HINT = '还原会放回原来的位置；原编号已被占用时自动换号；「清空这一栏」不可恢复，需要先确认'
 
 onMounted(() => void reload())
 defineExpose({ reload })
@@ -69,8 +79,78 @@ defineExpose({ reload })
     <div class="hint-line">{{ HINT }}</div>
 
     <div class="body">
+      <!-- 线束：跨项目平铺，删掉的整目录快照 -->
+      <template v-if="tab === 'harnesses'">
+        <el-table v-if="harnessRows.length" :data="harnessRows" size="small">
+          <el-table-column label="线束号" min-width="150" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono strong">{{ row.code || '（未填代号）' }}</span>
+              <span class="hint"> · {{ row.id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+          <el-table-column label="所属项目" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="hint">{{ projectLabel(row.project) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+          <el-table-column prop="time" label="删除时间" width="150" />
+          <el-table-column label="" width="150" align="right">
+            <template #default="{ row }">
+              <el-button size="small" :icon="RefreshLeft" @click="restoreHarnessRow(row)">
+                还原
+              </el-button>
+              <el-button
+                size="small"
+                text
+                type="danger"
+                :icon="Delete"
+                title="彻底删除"
+                @click="purgeHarnessRow(row)"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-else class="empty-line">没有删掉的线束</div>
+      </template>
+
+      <!-- 项目：整个目录（含它的线束、器件）一起进来 -->
+      <template v-else-if="tab === 'projects'">
+        <el-table v-if="projectRows.length" :data="projectRows" size="small">
+          <el-table-column label="代号" min-width="130" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono strong">{{ row.code || '（未填代号）' }}</span>
+              <span class="hint"> · {{ row.id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+          <el-table-column label="线束" width="80" align="right">
+            <template #default="{ row }">{{ row.harnesses }} 条</template>
+          </el-table-column>
+          <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+          <el-table-column prop="time" label="删除时间" width="150" />
+          <el-table-column label="" width="150" align="right">
+            <template #default="{ row }">
+              <el-button size="small" :icon="RefreshLeft" @click="restoreProjectRow(row)">
+                还原
+              </el-button>
+              <el-button
+                size="small"
+                text
+                type="danger"
+                :icon="Delete"
+                title="彻底删除"
+                @click="purgeProjectRow(row)"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-else class="empty-line">没有删掉的项目</div>
+      </template>
+
       <!-- 图片：挂图移除的（能「挂回」）+ 清理面板挪进来的孤儿图（放回原处） -->
-      <template v-if="tab === 'images'">
+      <template v-else-if="tab === 'images'">
         <section class="group">
           <header>
             <span class="group-title">挂图移除</span>

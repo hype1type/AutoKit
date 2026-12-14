@@ -204,6 +204,10 @@ pub fn update_project(row: Project) -> Result<Project, String> {
 }
 
 /// 删一个项目：**整个目录挪进 `harness/.trash/`**，不直接删（AGENTS §0 第三条）。
+///
+/// 挪走的同时往快照里放一份 `.project.json`：项目清单里那一行下面就被移掉了，
+/// 不存一份的话还原出来只剩目录名（「P02 · 某某车型」变成「p-0002」，人不敢认）。
+/// 见 `recycle.rs`。
 pub fn delete_project(id: &str) -> Result<PathBuf, String> {
     require_project(id)?;
     let dir = project_dir(id);
@@ -213,6 +217,11 @@ pub fn delete_project(id: &str) -> Result<PathBuf, String> {
     let target = trash.join(format!("{id}-{stamp}"));
     if dir.is_dir() {
         std::fs::rename(&dir, &target).map_err(|e| format!("项目挪进回收目录失败：{e}"))?;
+    }
+    if let Some(project) = find_project(id) {
+        let text = serde_json::to_string_pretty(&project.to_json())
+            .map_err(|e| format!("序列化项目失败：{e}"))?;
+        crate::catalog::write_atomic(&target.join(".project.json"), text.as_bytes())?;
     }
     let mut all = load_projects();
     all.retain(|item| item.id != id);

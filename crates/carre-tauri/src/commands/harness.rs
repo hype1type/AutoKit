@@ -15,6 +15,7 @@ mod harness_rows;
 mod harness_schematic_rows;
 mod power;
 mod project;
+mod recycle;
 mod schematic;
 mod wires;
 pub use harness_group_rows::*;
@@ -23,6 +24,7 @@ pub use harness_rows::*;
 pub use harness_schematic_rows::*;
 pub use power::*;
 pub use project::*;
+pub use recycle::*;
 pub use schematic::*;
 pub use wires::*;
 

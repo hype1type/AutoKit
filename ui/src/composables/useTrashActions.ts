@@ -1,9 +1,13 @@
 /**
- * 回收站的读盘与还原 / 彻底删除 / 清空（五种回收站各一套）。
+ * 回收站的读盘与还原 / 彻底删除 / 清空（七种回收站各一套）。
  *
  * 从 `TrashPanel.vue` 里提出来：那一段全是「失败时提示什么、删了一半怎么收场」的
  * 业务收尾，和表格长什么样没关系。提出来之后面板只剩画表 + 转发事件，
  * 也不用再为了加一栏就往组件里塞五十行。
+ *
+ * **线束 / 项目这两栏和别的不一样**：它们回收的是**整目录**（`.trash/` 里一个
+ * `{id}-{时间戳}` 文件夹），不是一份 json，所以走 `harness_trash_*` 那四个命令；
+ * 其余五栏还是原来那套「一份文件」的接口。两个共用这一个页签状态。
  *
  * 返回的 `tab` / `currentCount` 也在这里：清空是「按当前页签」动作，页签属于这份状态。
  */
@@ -19,26 +23,48 @@ import {
   type HistoryTrashRow
 } from '../api/parser'
 import {
+  emptyHarnessTrash,
+  harnessTrash,
   orphanTrash,
   pageTrash,
   purgeAllPageTrash,
   purgeAllTemplateTrash,
+  purgeHarnessTrash,
   purgeOrphanTrash,
   purgePageTrash,
   purgeTemplateTrash,
+  restoreHarnessTrash,
   restoreOrphanTrash,
   restorePageTrash,
   restoreTemplateTrash,
   templateTrash,
+  type HarnessTrashRow,
   type OrphanTrashRow,
   type TrashFileRow
 } from '../api/maintenance'
+import { listProjects } from '../api/projects'
+import { useAppStore } from '../stores/app'
+import { bytesText } from '../ui/trashBytes'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 
-export type TrashTab = 'images' | 'pages' | 'templates' | 'entries' | 'history'
+export type TrashTab =
+  | 'harnesses'
+  | 'projects'
+  | 'images'
+  | 'pages'
+  | 'templates'
+  | 'entries'
+  | 'history'
+
+/** 线束 / 项目那两栏用的是同一种行，只是 `kind` 不同。 */
+export interface HarnessTrashView extends HarnessTrashRow {
+  /** 大小标签（`38 KB`），表格直接用。 */
+  sizeText: string
+}
 
 export function useTrashActions(onChanged: () => void) {
-  const tab = ref<TrashTab>('images')
+  const app = useAppStore()
+  const tab = ref<TrashTab>('harnesses')
   const loading = ref(false)
   const images = ref<TrashRow[]>([])
   const pages = ref<TrashFileRow[]>([])
@@ -47,8 +73,15 @@ export function useTrashActions(onChanged: () => void) {
   const historyRows = ref<HistoryTrashRow[]>([])
   /** 孤儿图片（清理面板挪进 `images/.trash` / `media/.trash` 的那种）。 */
   const orphans = ref<OrphanTrashRow[]>([])
+  /** 删掉的线束 / 项目（整目录快照，含所属项目 id）。 */
+  const harnessRows = ref<HarnessTrashView[]>([])
+  const projectRows = ref<HarnessTrashView[]>([])
+  /** 项目 id → `P01 甲方车型`，线束那栏要显示它；项目本身被删了就退回 id。 */
+  const projectNames = ref<Record<string, string>>({})
 
   const TABS: { id: TrashTab; label: string; count: () => number }[] = [
+    { id: 'harnesses', label: '线束', count: () => harnessRows.value.length },
+    { id: 'projects', label: '项目', count: () => projectRows.value.length },
     { id: 'images', label: '图片', count: () => images.value.length + orphans.value.length },
     { id: 'pages', label: '页面', count: () => pages.value.length },
     { id: 'templates', label: '模板', count: () => templates.value.length },
@@ -62,7 +95,11 @@ export function useTrashActions(onChanged: () => void) {
   async function reload() {
     loading.value = true
     try {
-      const [img, orph, pg, tpl, ent, hist] = await Promise.all([
+      const [dirs, projects, img, orph, pg, tpl, ent, hist] = await Promise.all([
+        harnessTrash().catch(() => []),
+        listProjects()
+          .then((doc) => doc.projects)
+          .catch(() => []),
         imageTrash().catch(() => []),
         orphanTrash().catch(() => []),
         pageTrash().catch(() => []),
@@ -70,6 +107,12 @@ export function useTrashActions(onChanged: () => void) {
         entryTrash().catch(() => []),
         historyTrash().catch(() => [])
       ])
+      const rows = dirs.map((row) => ({ ...row, sizeText: bytesText(row.bytes) }))
+      harnessRows.value = rows.filter((row) => row.kind === 'harness')
+      projectRows.value = rows.filter((row) => row.kind === 'project')
+      projectNames.value = Object.fromEntries(
+        projects.map((item) => [item.id, item.code ? `${item.code} ${item.name}`.trim() : item.name])
+      )
       images.value = img
       orphans.value = orph
       pages.value = pg
@@ -82,6 +125,58 @@ export function useTrashActions(onChanged: () => void) {
       loading.value = false
     }
   }
+
+  /** 线束栏的「属于哪个项目」；项目已经不在清单里时说清楚。 */
+  function projectLabel(id: string): string {
+    if (!id) return '—'
+    const known = projectNames.value[id]
+    return known ? `${known}（${id}）` : `${id}（已删除）`
+  }
+
+  /**
+   * 还原一份整目录快照（线束 / 项目共用）。
+   *
+   * **原号被占用时会换号**，提示必须照着后端返回的 id 说 —— 用户点的是「还原」，
+   * 结果东西叫了另一个号，不说清楚就会以为没还原上。项目还原完还要刷一次
+   * 项目下拉：那是 `app.projects`，不刷就只刷新回收站这一页。
+   */
+  async function restoreDirRow(row: HarnessTrashView, what: '线束' | '项目') {
+    try {
+      const landed = await restoreHarnessTrash(row.kind, row.project, row.dir)
+      if (row.kind === 'project') await app.loadProjects()
+      await reload()
+      onChanged()
+      const name = row.code || row.name || row.id
+      const renamed = landed === row.id ? '' : `（原号 ${row.id} 已被占用，改给 ${landed}）`
+      toastOk(`已还原${what}：${name}${renamed}`)
+    } catch (err) {
+      toastError(err, `还原${what}失败`)
+    }
+  }
+
+  /** 彻底删掉一份快照（不可恢复，先确认）。 */
+  async function purgeDirRow(row: HarnessTrashView, what: '线束' | '项目') {
+    const name = row.code || row.name || row.id
+    const more = row.kind === 'project' && row.harnesses > 0 ? `，连同里面 ${row.harnesses} 条线束` : ''
+    const ok = await confirmAction(`彻底删除${what}「${name}」${more}？不可恢复。`, {
+      title: '彻底删除',
+      danger: true,
+      confirmText: '删除'
+    })
+    if (!ok) return
+    try {
+      await purgeHarnessTrash(row.kind, row.project, row.dir)
+      await reload()
+      toastOk('已彻底删除')
+    } catch (err) {
+      toastError(err, '删除失败')
+    }
+  }
+
+  const restoreHarnessRow = (row: HarnessTrashView) => restoreDirRow(row, '线束')
+  const restoreProjectRow = (row: HarnessTrashView) => restoreDirRow(row, '项目')
+  const purgeHarnessRow = (row: HarnessTrashView) => purgeDirRow(row, '线束')
+  const purgeProjectRow = (row: HarnessTrashView) => purgeDirRow(row, '项目')
 
   async function restoreImage(row: TrashRow) {
     try {
@@ -206,6 +301,8 @@ export function useTrashActions(onChanged: () => void) {
 
   async function emptyTab() {
     const labels: Record<TrashTab, string> = {
+      harnesses: '全部线束（所有项目）',
+      projects: '全部项目',
       images: '全部图片',
       pages: '全部页面',
       templates: '全部模板',
@@ -218,7 +315,10 @@ export function useTrashActions(onChanged: () => void) {
     )
     if (!ok) return
     try {
-      if (tab.value === 'images') {
+      if (tab.value === 'harnesses' || tab.value === 'projects') {
+        // 空项目号 = 不按项目过滤：线束那栏本来就是跨项目平铺的
+        await emptyHarnessTrash(tab.value === 'harnesses' ? 'harness' : 'project', '')
+      } else if (tab.value === 'images') {
         for (const row of images.value) await purgeTrashedImage(row.file)
         for (const row of orphans.value) await purgeOrphanTrash(row.file)
       } else if (tab.value === 'pages') {
@@ -250,6 +350,9 @@ export function useTrashActions(onChanged: () => void) {
     templates,
     entries,
     historyRows,
+    harnessRows,
+    projectRows,
+    projectLabel,
     TABS,
     currentCount,
     reload,
@@ -262,6 +365,10 @@ export function useTrashActions(onChanged: () => void) {
     purgeOrphanRow,
     restoreHistoryRow,
     purgeHistoryRow,
+    restoreHarnessRow,
+    restoreProjectRow,
+    purgeHarnessRow,
+    purgeProjectRow,
     emptyTab
   }
 }

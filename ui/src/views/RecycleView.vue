@@ -22,7 +22,7 @@ function reload() {
   <div class="view trash-view">
     <div class="toolbar">
       <span class="hint">
-        图片 / 页面 / 模板 / 条目 / 解析历史 五种回收站：还原放回原处，「清空这一栏」不可恢复
+        线束 / 项目 / 图片 / 页面 / 模板 / 条目 / 解析历史 七种回收站：还原放回原处，「清空这一栏」不可恢复
       </span>
       <span class="fill" />
       <el-button :icon="Refresh" @click="reload">刷新</el-button>

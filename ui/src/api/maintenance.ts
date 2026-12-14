@@ -84,6 +84,55 @@ export const restoreOrphanTrash = (file: string) =>
 export const purgeOrphanTrash = (file: string) => call<void>('purge_orphan_trash', { file })
 export const trashAllOrphans = () => call<[number, number]>('trash_all_orphans')
 
+/**
+ * 回收站里的一份**目录**快照（线束 / 项目）。
+ *
+ * 和上面那些「一份 json 文件」不同：线束和项目是一整个目录（`meta.json` + `pins/`
+ * + `wires/`），删的时候整目录 rename 进 `.trash/`，所以目录名是
+ * `{原 id}-{20261214-195039.367}`。`id` / `code` / `name` 是删之前的身份 ——
+ * 目录名被改了，清单那一行也没了，界面只能靠这几个字段认人。
+ */
+export interface HarnessTrashRow {
+  /** `harness`（线束）或 `project`（项目）。 */
+  kind: 'harness' | 'project'
+  /** `.trash/` 里的目录名（还原 / 彻底删都拿它定位）。 */
+  dir: string
+  /** 线束属于哪个项目；项目自己这一栏是空串。 */
+  project: string
+  /** 删之前的 id（`h-0002` / `p-0002`）。 */
+  id: string
+  code: string
+  name: string
+  /** `2026-12-14 19:50`。 */
+  time: string
+  /** 目录名里那串时间戳，排序用。 */
+  stamp: string
+  /** 占多大地方，字节。 */
+  bytes: number
+  /** 项目里当时有几条线束（线束这一栏是 0）。 */
+  harnesses: number
+}
+
+export const harnessTrash = () => call<HarnessTrashRow[]>('harness_trash_list')
+
+/**
+ * 还原一份快照，返回落到的 id。
+ *
+ * **撞号会换号**：原 id 已被新东西占用时另给一个（线束 `h-` / 项目 `p-`），
+ * 换号时 `meta.json` 里的 id 也一起改 —— 所以返回值和 `row.id` 可能不一样，
+ * 提示要照着返回值说。
+ */
+export const restoreHarnessTrash = (kind: string, project: string, dir: string) =>
+  call<string>('harness_trash_restore', { kind, project, dir })
+
+/** 彻底删掉一份快照（不可恢复）。 */
+export const purgeHarnessTrash = (kind: string, project: string, dir: string) =>
+  call<boolean>('harness_trash_purge', { kind, project, dir })
+
+/** 清空一栏：`project` 空串 = 不按项目过滤（所有项目的线束一起清）。 */
+export const emptyHarnessTrash = (kind: string, project: string) =>
+  call<{ count: number; bytes: number }>('harness_trash_empty', { kind, project })
+
 export const recentLogs = (lines?: number) => call<string>('recent_logs', { lines: lines ?? null })
 export const licenseStatus = () => call<LicenseView>('license_status')
 export const saveLicense = (code: string) => call<LicenseView>('save_license', { code })
