@@ -74,6 +74,12 @@ let source: Parameters<typeof buildBoard>[0] | null = null
 const kind = ref<'all' | 'branch' | 'feature'>('all')
 const branchId = ref('')
 const featureValue = ref('')
+/**
+ * 分支点分线的画法：`elbow` = 折线（山型），`diagonal` = 斜线（扇形）。
+ *
+ * 纯画法开关，不落数据：同一份结构切过去再切回来，节点位置一个也不变。
+ */
+const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
 
 const scope = computed<BoardScope>(() => {
   if (kind.value === 'branch' && branchId.value !== '') return { kind: 'branch', segment: branchId.value }
@@ -201,7 +207,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value })
   ctx.restore()
 }
 
@@ -750,6 +756,14 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
               {{ item.label }}{{ item.mm === null ? '' : ` ${item.mm}mm` }}
             </option>
           </optgroup>
+        </select>
+        <select
+          v-model="linkStyle"
+          title="分支点分线怎么画：折线（先横再竖，像山字）或斜线（从分支点直插汇总线，像扇子）"
+          @change="paint()"
+        >
+          <option value="elbow">分线：折线</option>
+          <option value="diagonal">分线：斜线</option>
         </select>
       </div>
       <span class="ctx">{{ summary }}</span>

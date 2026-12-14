@@ -145,6 +145,16 @@ export interface BoardView {
   branchFocus?: string
   /** 暗色主题：整张图纸换成深色纸（详见 `paletteFor`）。不传 = 浅色纸。 */
   dark?: boolean
+  /**
+   * 分支点分线的画法。
+   *
+   * - `elbow`（默认）= 折线：先横一小段（`house.feed`）再竖下来，像「山」字；
+   * - `diagonal` = 一条斜线，从分支点直接斜插到汇总线，几台一起看是一把扇子。
+   *
+   * 两种都是真实总图里的画法（老图纸偏斜线、现代图纸偏折线），所以只做画法开关，
+   * 不动模型 —— 模型里 `feed` / `drop` 都还在，切回来立刻就是原样。
+   */
+  linkStyle?: 'elbow' | 'diagonal'
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -608,26 +618,41 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   }
 
   /*
-   * 分支点出口 → 吊件落点的横线：同一个分支点上挂了好几台时才有（`house.feed`）。
-   * 先画横线，再画竖线，读起来才是「从那个点分出去，各自下垂」。
+   * 分支点出口到吊件的那条线，两种画法（`view.linkStyle`）：
+   *
+   * - 折线（默认）：先一条横线（`house.feed`）、再一条竖线下来。「先扎一段、再分下去」
+   *   和实体线束的走向一致，几台并排时也不会互相穿过；
+   * - 斜线：从分支点上直接斜插到汇总线，几台一起看就是一把扇子。老图纸（以及现场
+   *   画草图）多半这么画，读起来一眼就是「同一个点分出去几条」。
+   *
+   * 两种都保留：模型里 `feed` / `drop` 都还在，切回去立刻是原样。
    */
-  for (const house of board.houses) {
-    const feed = house.feed
-    if (feed === null) continue
-    line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(DROP_W), pal.ink, pal)
-  }
-
-  // 吊线：从汇总线拉到主干，落点画个小圆头
+  const diagonal = view.linkStyle === 'diagonal'
   for (const house of board.houses) {
     const drop = house.drop
     if (drop === null) continue
+    if (diagonal) {
+      const originX = house.feed === null ? drop.x : house.feed.x1
+      // 起点固定在基线上：`feed.y1` 是基线外 30 的那条线，从它起画会短一截、像断头
+      line(ctx, originX, house.baseY, drop.x, drop.y1, px(DROP_W), pal.ink, pal)
+      continue
+    }
+    const feed = house.feed
+    if (feed !== null) line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(DROP_W), pal.ink, pal)
     line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), pal.ink, pal)
+  }
+
+  // 落点圆头：斜线画法的落点在基线上（不从横线末端起），所以 y 取基线
+  for (const house of board.houses) {
+    const drop = house.drop
+    if (drop === null) continue
     /*
      * 落点正好是个分支点（主干上的、或母件脚下的子分支点），圆头交给那边画的环。
      * 有 `feed` 的吊件，落点不在主干上而是在横线末端 —— 真正的落点是横线起点，
      * 判断与圆头都按那个点算，否则主干上会多出一个没有意义的墩子。
      */
     const footX = house.feed === null ? drop.x : house.feed.x1
+    const footY = diagonal ? house.baseY : drop.y2
     const onTrunk = Math.abs(house.baseY - TRUNK_Y) < 1
     /*
      * 主干上的吊件：落点是不是那个分支点，只看 x（分支点的环画在基线上）。
@@ -638,14 +663,14 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
       ? board.branches.some((item) => Math.abs(item.x - footX) < 1)
       : house.feed === null &&
         board.sideBranches.some(
-          (item) => Math.abs(item.x - footX) < 1 && Math.abs(item.y - drop.y2) < 1
+          (item) => Math.abs(item.x - footX) < 1 && Math.abs(item.y - footY) < 1
         )
     if (onBranch) continue
     ctx.beginPath()
     // 主干粗了以后，2.2 的小圆头会被埋进束里：半径至少比束的半宽大一截
     ctx.arc(
       footX,
-      drop.y2,
+      footY,
       Math.max(2.2, onTrunk ? runWidthAt(board, footX) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
       0,
       Math.PI * 2
@@ -664,15 +689,30 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     ctx.fillText(seg.text, seg.x, seg.y)
   }
 
-  // 吊线长：竖排贴在吊线右侧、沿吊线纵向居中
+  // 吊线长：折线时竖排贴在吊线右侧；斜线时沿那条斜线摆（字跟着线走的，不是横躺在旁边）
   for (const house of board.houses) {
     if (house.drop === null || house.drop.text === '') continue
+    const drop = house.drop
+    const slant = diagonal && house.feed !== null && Math.abs(drop.x - house.feed.x1) > 16
     ctx.save()
-    ctx.translate(house.drop.x + 5, (house.drop.y1 + house.drop.y2) / 2)
-    ctx.rotate(-Math.PI / 2)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    ctx.fillText(house.drop.text, 0, 0)
+    if (slant) {
+      const originX = house.feed!.x1
+      const originY = house.baseY
+      let angle = Math.atan2(drop.y1 - originY, drop.x - originX)
+      // 超过 90° 就是「倒着写」，翻半圈回到可读的方向
+      if (Math.abs(angle) > Math.PI / 2) angle += Math.PI
+      ctx.translate((originX + drop.x) / 2, (originY + drop.y1) / 2)
+      ctx.rotate(angle)
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'bottom'
+      ctx.fillText(drop.text, 0, -3)
+    } else {
+      ctx.translate(drop.x + 5, (drop.y1 + drop.y2) / 2)
+      ctx.rotate(-Math.PI / 2)
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      ctx.fillText(drop.text, 0, 0)
+    }
     ctx.restore()
   }
 

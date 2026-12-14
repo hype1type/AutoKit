@@ -194,6 +194,28 @@ const FLOW_LEG_GAP = 26
  * 加下面的名字（「分支点 C」约 50px）。
  */
 const FLOW_LEG_W = 78
+
+/**
+ * 同一侧 N 支的横向档位：`0` = 父节点正上/正下方，`+k` = 右边第 k 列，`-k` = 左边第 k 列。
+ *
+ * 三支 → 中、右、左（「左边一个、右边一个、中间一个」）；两支 → 右、左（正中留空，对称）；
+ * 五支 → 中、右、左、右二、左二。
+ *
+ * **和图纸的 `lanesOf`（`harnessBoard/boardModel.ts`）必须是同一套**：同一份数据在两张图上
+ * 得给出同一个「中/右/左」读法。两边都很短，各自写一份而不是互相 import ——
+ * `boardModel` 已经从这里 import `DEFAULT_SEG_MM`，反向引用会成环。
+ */
+function lanesOf(count: number): number[] {
+  const lanes: number[] = []
+  if (count % 2 === 1) lanes.push(0)
+  let k = 1
+  while (lanes.length < count) {
+    lanes.push(k)
+    if (lanes.length < count) lanes.push(-k)
+    k += 1
+  }
+  return lanes
+}
 const FLOW_PAD_L = 30
 const FLOW_PAD_T = 26
 const FLOW_PAD_R = 60
@@ -350,37 +372,57 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     let down = SELF_DOWN
     let sideRight = 0
     let sides = 0
-    /** 上 / 下两侧各自的横向游标：同侧第 2 支从这一格继续往右排。 */
-    let upX = 0
-    let downX = 0
+    /*
+     * 上 / 下两侧各自的横向游标（相对父节点：右为正、左为负）与档位序号。
+     *
+     * 侧枝不是一路往右排，而是**中 / 右 / 左对称**（和图纸同一套档位，见 `lanesOf`）：
+     * 一个分支点分出三支，就是「中间一支、两边各一支」。全往右排读起来像一支串一支，
+     * 和图纸对不上。
+     */
+    let upRight = 0
+    let upLeft = 0
+    let upSeen = 0
+    let downRight = 0
+    let downLeft = 0
+    let downSeen = 0
 
+    /*
+     * 先扫一遍定每支挂哪边、两侧各几支 —— 档位 `lanesOf` 要总数才知道「有没有正中」。
+     * 方向仍然是「填了上/下就照它，没填就上下交替」，这一遍不碰任何尺寸。
+     */
+    const plan: { segment: TreeSegmentRow; upwards: boolean }[] = []
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
-      const sub = measure(segment.to)
-      /*
-       * 方向：显式填了 `上` / `下` 就照它摆，那几支不再参与交替；
-       * 没填（老数据全是这种情况）就还是「第 1、3、5… 支向上，第 2、4、6… 支向下」。
-       */
       const dir = dirOf(segment)
       const auto = dir === ''
       const upwards = dir === 'up' ? true : dir === 'down' ? false : sides % 2 === 0
       if (auto) sides += 1
+      plan.push({ segment, upwards })
+    }
+    const upTotal = plan.filter((item) => item.upwards).length
+    const upLanes = lanesOf(upTotal)
+    const downLanes = lanesOf(plan.length - upTotal)
+
+    for (const step of plan) {
+      const segment = step.segment
+      const upwards = step.upwards
+      const sub = measure(segment.to)
       /*
-       * 吊多深也跟着这一段的长短走（图纸：`max(mm × 0.6, 260)`）。结构图尺度小，
+       * 吊多深也跟着这一段的长短走（图纸：`mm × 0.6`）。结构图尺度小，
        * 取 `mm × FLOW_K / 2` 再封顶 96 —— 既看得出「这根支比那根长」，
        * 又不会让一个 8 米的段把侧枝甩到一屏之外。
        */
       const lift = Math.min((segment.lengthMm ?? DEFAULT_SEG_MM) * FLOW_K * 0.5, 96)
       /*
-       * 纵向**不按「上一支占了多少」往下推**：同侧的第 2 支已经在右边另起一列了，
-       * 再往下叠一层就变成「一台串一台」的斜排。图纸里同一分支点分出的两台是并排挂的
+       * 纵向**不按「上一支占了多少」往下推**：同侧的支已经在左右另起一列了，
+       * 再往下叠一层就变成「一台串一台」的斜排。图纸里同一分支点分出的几台是并排挂的
        * （同一个 `railY`），这里也取同一档深度 —— 各自按自己段长算出 `lift`，
        * 所以「这根支吊得比那根深」照样看得出来。
        */
       const depth = FLOW_DY + lift + sub.up
       const span = depth + sub.down
       if (upwards) {
-        // 负偏移：这一支的顶边离主干还有 FLOW_DY
+        // 负偏移：这一支的顶边离主轴还有 FLOW_DY
         offsets.set(segment.id, -depth)
         up = Math.max(up, span)
       } else {
@@ -388,24 +430,42 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
         down = Math.max(down, span)
       }
       /*
-       * 横向：同侧的支必须排成一条列，不许叠在同一根竖线上。
+       * 横向：`0` = 父节点正上/正下方，`+k` = 右边第 k 列，`-k` = 左边第 k 列。
        *
        * `右` 支的「往前走出去一段」也算横向位移 —— 它和「为了让开而错开」是同一件事，
-       * 以前拆成两个 map、只有 `右` 支有值，于是 `hx-0101` 里分支点 C 分出的两台
-       * 都落在 C 的正下方同一条竖线（图上看着像串联），图纸上却是一左一右分出两条。
+       * 两个值加在一起（以前拆成两个 map、只有 `右` 支有值，于是 `hx-0101` 里分支点 C
+       * 分出的两台都落在 C 的正下方同一条竖线，图上看着像串联）。
        */
-      const base = dir === 'right' ? stepOf(segment) : 0
-      const shift = base + (upwards ? upX : downX)
-      legDxOf.set(segment.id, shift)
       const slot = Math.max(sub.right, FLOW_LEG_W)
-      if (upwards) upX = shift + slot + FLOW_LEG_GAP
-      else downX = shift + slot + FLOW_LEG_GAP
-      // 簇的右边界：第 1 支还压在父节点正上/正下方，只有它自己向右长才占地方；
-      // 第 2 支起是自己另起的一列，整格都要算进来，不然主轴节点会压在它身上
-      sideRight = Math.max(
-        sideRight,
-        shift > 0 ? shift + Math.max(sub.right, FLOW_LEG_W) : sub.right
-      )
+      const lane = upwards ? upLanes[upSeen] ?? 0 : downLanes[downSeen] ?? 0
+      if (upwards) upSeen += 1
+      else downSeen += 1
+      let shift = 0
+      if (lane > 0) {
+        const edge = upwards ? upRight : downRight
+        shift = edge + FLOW_LEG_GAP + slot / 2
+        if (upwards) upRight = shift + slot / 2
+        else downRight = shift + slot / 2
+      } else if (lane < 0) {
+        const edge = upwards ? upLeft : downLeft
+        shift = edge - FLOW_LEG_GAP - slot / 2
+        if (upwards) upLeft = shift - slot / 2
+        else downLeft = shift - slot / 2
+      } else {
+        // 正中那一支压在父节点上，两侧游标都从它的一半宽起算
+        if (upwards) {
+          upRight = slot / 2
+          upLeft = -slot / 2
+        } else {
+          downRight = slot / 2
+          downLeft = -slot / 2
+        }
+      }
+      const base = dirOf(segment) === 'right' ? stepOf(segment) : 0
+      if (base > 0) shift += base
+      legDxOf.set(segment.id, shift)
+      // 簇的右边界：正中那支按自己的子树算，右边那几支整格都要算进来，不然主轴会压在它身上
+      sideRight = Math.max(sideRight, shift > 0 ? shift + slot : Math.max(shift + sub.right, sub.right))
     }
 
     right = Math.max(right, sideRight)

@@ -190,6 +190,35 @@ describe('吊线长度按段长等比', () => {
   })
 })
 
+/** 一个分支点、同一侧三台：钉「中 / 右 / 左」对称，不是从左往右斜排。 */
+function threeDown(): BoardSource {
+  const connectors = [
+    conn('c1', 'CN1', 4),
+    conn('c2', 'CN2', 4),
+    conn('c3', 'CN3', 4),
+    conn('c4', 'CN4', 4),
+    conn('c5', 'CN5', 4)
+  ]
+  const nodes = [
+    node('n1', '接插件', 'c1', 'HX.CN1'),
+    node('nc', '分支点', '', '分支点 C'),
+    node('n2', '接插件', 'c2', 'HX.CN2'),
+    node('n3', '接插件', 'c3', 'HX.CN3'),
+    node('n4', '接插件', 'c4', 'HX.CN4'),
+    node('nb', '分支点', '', '分支点 B'),
+    node('n5', '接插件', 'c5', 'HX.CN5')
+  ]
+  const segments: TreeSegmentRow[] = [
+    segment('n1', 'nc', 400),
+    segment('nc', 'nb', 300),
+    segment('nb', 'n5', 200),
+    { ...segment('nc', 'n2', 250), dir: '下' },
+    { ...segment('nc', 'n3', 250), dir: '下' },
+    { ...segment('nc', 'n4', 250), dir: '下' }
+  ]
+  return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
+}
+
 /**
  * 相邻两个分支点的吊件会撞：A 下三台铺到 B 的吊件跟前。
  *
@@ -307,31 +336,60 @@ describe('跨分支点的吊件避让', () => {
 })
 
 describe('同一分支点分出两条（同侧）', () => {
-  it('第二台有一条横线接回分支点，不从主干中间长出来', () => {
+  it('两台对称分居分支点两侧，各有一条横线接回分支点', () => {
     const board = buildBoard(twoDown(), { kind: 'all' })
-    const cn2 = board.houses.find((item) => item.code === 'CN2')
-    const cn3 = board.houses.find((item) => item.code === 'CN3')
-    expect(cn2?.drop).not.toBeNull()
-    expect(cn3?.drop).not.toBeNull()
+    const cn2 = board.houses.find((item) => item.code === 'CN2')!
+    const cn3 = board.houses.find((item) => item.code === 'CN3')!
+    expect(cn2.drop).not.toBeNull()
+    expect(cn3.drop).not.toBeNull()
 
-    // 第一台的竖线就落在分支点上：没有横线
-    expect(cn2!.feed).toBeNull()
-    // 第二台必须有一条横线，起点正好是分支点的 x
-    expect(cn3!.feed).not.toBeNull()
-    expect(cn3!.feed!.x1).toBeCloseTo(cn2!.drop!.x, 1)
-    expect(cn3!.feed!.y1).toBeCloseTo(cn3!.feed!.y2, 1)
-    // 横线终点就是它自己那条竖线的 x
-    expect(cn3!.feed!.x2).toBeCloseTo(cn3!.drop!.x, 1)
+    // 两台都不在分支点正下方（正中留空才叫对称），所以两条都要横线
+    expect(cn2.feed).not.toBeNull()
+    expect(cn3.feed).not.toBeNull()
+    // 两条横线的起点是同一个点：分支点那个出口
+    expect(cn2.feed!.x1).toBeCloseTo(cn3.feed!.x1, 1)
+    // 一右一左
+    expect(cn2.drop!.x).toBeGreaterThan(cn2.feed!.x1)
+    expect(cn3.drop!.x).toBeLessThan(cn3.feed!.x1)
+    // 横线两端同高，终点就是自己那条竖线的 x
+    expect(cn2.feed!.y1).toBeCloseTo(cn2.feed!.y2, 1)
+    expect(cn2.feed!.x2).toBeCloseTo(cn2.drop!.x, 1)
+    expect(cn3.feed!.x2).toBeCloseTo(cn3.drop!.x, 1)
   })
 
   it('两台都不重叠，横线拉在基线外侧而不是压在主干上', () => {
     const board = buildBoard(twoDown(), { kind: 'all' })
     const cn2 = board.houses.find((item) => item.code === 'CN2')!
     const cn3 = board.houses.find((item) => item.code === 'CN3')!
-    expect(cn3.x).toBeGreaterThan(cn2.x + cn2.w)
+    // 左台整体在右台左边，中间不叠
+    expect(cn3.x + cn3.w).toBeLessThan(cn2.x)
     // 横线不能在主干那条线上：否则和主干重合，等于没画
     expect(cn3.feed!.y1).not.toBeCloseTo(board.trunk.y, 1)
-    // 第二台的竖线从横线那儿起，不再一路落到主干
+    // 两台的竖线都从横线那儿起，不再一路落到主干
     expect(cn3.drop!.y2).toBeCloseTo(cn3.feed!.y1, 1)
+    expect(cn2.drop!.y2).toBeCloseTo(cn2.feed!.y1, 1)
+  })
+
+  it('三台是「中 / 右 / 左」，不是从左往右斜排', () => {
+    const board = buildBoard(threeDown(), { kind: 'all' })
+    const hub = board.branches.find((item) => item.name.includes('C'))!
+    const boxes = ['CN2', 'CN3', 'CN4'].map((code) => {
+      const house = board.houses.find((item) => item.code === code)!
+      return { code, mid: house.x + house.w / 2, top: house.y }
+    })
+    // 三台同一个高度档：并排吊着
+    expect(boxes[1].top).toBeCloseTo(boxes[0].top, 0)
+    expect(boxes[2].top).toBeCloseTo(boxes[0].top, 0)
+    // 中间一台压在分支点上，另外两台一右一左（对称）
+    const below = boxes.filter((item) => Math.abs(item.mid - hub.x) < 1)
+    expect(below.length).toBe(1)
+    const right = boxes.filter((item) => item.mid > hub.x + 1)
+    const left = boxes.filter((item) => item.mid < hub.x - 1)
+    expect(right.length).toBe(1)
+    expect(left.length).toBe(1)
+    // 左右离中心的距离不必分毫不差（护套宽度不同），但必须在同一量级
+    const dr = Math.abs(right[0].mid - hub.x)
+    const dl = Math.abs(left[0].mid - hub.x)
+    expect(Math.max(dr, dl) / Math.min(dr, dl)).toBeLessThan(1.8)
   })
 })

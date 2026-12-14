@@ -872,7 +872,7 @@ function readPlacements(source: BoardSource): {
   /** 横向留出 `SIDE_GAP`、纵向必须真的重叠，才算「撞上了」。 */
   const clash = (
     rect: { x1: number; x2: number; y1: number; y2: number }
-  ): { x2: number } | undefined =>
+  ): { x1: number; x2: number } | undefined =>
     taken.find(
       (other) =>
         rect.y1 < other.y2 &&
@@ -887,6 +887,19 @@ function readPlacements(source: BoardSource): {
     const atEnd = item.id === lastId && endSide
     const spotShort = labels.get(item.id) ?? ''
     let first = true
+    /*
+     * 先收再摆：同一分支点下的吊件按「**中 / 右 / 左**」对称摆开。
+     *
+     * 以前是一路往右排（第一台在分支点正下方，第二台往右一格……），三台就成了
+     * 「从左往右一条斜排」。真实图纸里一个捆扎点分出几条支，是中间一台、两边各一台
+     * —— 左右都走。要对称就得先知道这一侧一共几台、各自多宽，所以拆成两遍：
+     * 先收（这一遍也顺手把「右」支和端部那台发出去），再按档位摆。
+     */
+    const legs = new Map<
+      'up' | 'down',
+      { segment: TreeSegmentRow; target: TreeNodeRow; box: { w: number; h: number }; away: number }[]
+    >()
+
     for (const segment of connSegs) {
       const target = nodeById.get(segment.to)
       if (target === undefined || target.connector === '') continue
@@ -912,69 +925,84 @@ function readPlacements(source: BoardSource): {
         const side = fixed !== '' ? fixed : upTurn ? 'up' : 'down'
         // 只有「没填方向」的那几台参与交替：填了「上」的不该把下一台的节奏打乱
         if (fixed === '') upTurn = !upTurn
-        const key = `${item.id}|${side}`
+        const list = legs.get(side) ?? []
+        list.push({
+          segment,
+          target,
+          box: boxOf(connById.get(target.connector)),
+          away: dropOf(segment.lengthMm, DROP_MIN)
+        })
+        legs.set(side, list)
+      }
+      first = false
+    }
+
+    /*
+     * 第二遍：按档位摆。
+     *
+     * `lanesOf` 给的是「中、右、左、右二、左二…」—— 两台时没有正中，一台右一台左；
+     * 三台就是用户要的「左一个、右一个、中间一个」。每一档都从**自己那一侧已占到的
+     * 边缘**往外推一个 `SIDE_GAP`，所以宽窄不同的护套间隙仍然一致。
+     */
+    for (const [side, list] of legs) {
+      const lanes = lanesOf(list.length)
+      let rightEdge = 0
+      let leftEdge = 0
+      for (let i = 0; i < list.length; i += 1) {
+        const leg = list[i]
+        const lane = lanes[i]
+        let at =
+          lane === 0
+            ? item.x
+            : lane > 0
+              ? item.x + rightEdge + SIDE_GAP + leg.box.w / 2
+              : item.x + leftEdge - SIDE_GAP - leg.box.w / 2
         /*
-         * `cursorOf` 存的是**这一侧已经占到哪**（护套右边缘，相对分支点的 x），不是
-         * 「上一台整宽 + 缝」。
-         *
-         * 以前存 `used + box.w + SIDE_GAP`：一台宽护套（21 孔的 CN4 有 228 宽）会把
-         * 后一台推到 274 之外，而下一台自己可能只有 48 宽 —— 图上两台之间空出 76，
-         * 隔一台又只剩 31。同一个「并排」在不同宽度组合下给三种间距，看着像算法在
-         * 随手摆。按边缘算，第二台离第一台**永远是 SIDE_GAP**：
-         *
-         *   第一台：at = 分支点 x（照旧从分支点直接垂下）
-         *   后面几台：at = 右边缘 + SIDE_GAP + 自己半宽
-         */
-        const right = cursorOf.get(key) ?? 0
-        const box = boxOf(connById.get(target.connector))
-        const away = dropOf(segment.lengthMm, DROP_MIN)
-        let at = right === 0 ? item.x : item.x + right + SIDE_GAP + box.w / 2
-        /*
-         * 撞到别的分支点的吊件就往右让一格：让的量是**被撞那台的右边缘** + 缝，
-         * 不是「再挪 46」—— 否则碰上 228 宽的 CN4 要挪四五次才出去。
-         * 上限 64 次只是防脏数据（互相把对方推开）转不出来。
+         * 撞上别人的吊件就往**自己这一侧**让（右边的继续往右、左边的继续往左），
+         * 让到被撞那台的边缘外一个 `SIDE_GAP`。上限 64 次只防脏数据互相推不开。
          */
         for (let guard = 0; guard < 64; guard += 1) {
-          const hit = clash(rectOf(side, at, box, away))
+          const hit = clash(rectOf(side, at, leg.box, leg.away))
           if (hit === undefined) break
-          at = hit.x2 + SIDE_GAP + box.w / 2
+          at = lane < 0 ? hit.x1 - SIDE_GAP - leg.box.w / 2 : hit.x2 + SIDE_GAP + leg.box.w / 2
         }
-        taken.push(rectOf(side, at, box, away))
-        cursorOf.set(
-          key,
-          Math.max(right === 0 ? box.w / 2 : right + SIDE_GAP + box.w, at - item.x + box.w / 2)
-        )
+        taken.push(rectOf(side, at, leg.box, leg.away))
+        if (lane === 0) {
+          rightEdge = leg.box.w / 2
+          leftEdge = -leg.box.w / 2
+        } else if (lane > 0) {
+          rightEdge = at - item.x + leg.box.w / 2
+        } else {
+          leftEdge = at - item.x - leg.box.w / 2
+        }
         /*
-         * 同一个点、同一侧挂了好几台：出口只有分支点那一个，几台并排让开之后
-         * 由一条横线接回分支点（`feedX` / `feedY`）。第一台的 `at` 就等于分支点的 x，
-         * 照旧直接从分支点垂下；第二台起才需要那条横线 —— 否则它的竖线落在
-         * 「让开以后」的主干位置上，图上看起来像从主干中间凭空长出一条线
-         * （HX-0101 的分支点 C 就是这样）。
+         * 出口只有一个：都在分支点那个点上。只要没落在分支点正上/正下方，就由一条
+         * 横线接回去（`feedX` / `feedY`）—— 否则竖线落在「让开以后」的主干位置上，
+         * 图上看起来像从主干中间凭空长出一条线。对称摆开之后几乎每台都需要这条横线。
          */
         placements.push({
-          connector: target.connector,
+          connector: leg.target.connector,
           side,
           at,
-          mm: segment.lengthMm,
+          mm: leg.segment.lengthMm,
           feedX: item.x,
-          // 只要没落在分支点正上/正下方就要横线接回去（同一侧第 2 台起，或为避开别人的吊件让开过）
-          feedY: at > item.x + 0.5 ? TRUNK_Y + (side === 'up' ? -FEED_GAP : FEED_GAP) : undefined
+          feedY:
+            Math.abs(at - item.x) > 0.5
+              ? TRUNK_Y + (side === 'up' ? -FEED_GAP : FEED_GAP)
+              : undefined
         })
-        segX.set(segment.id, { x1: item.x, x2: item.x })
+        segX.set(leg.segment.id, { x1: item.x, x2: item.x })
 
         /*
          * 二级及以下：这台吊线接插件脚下还长着分支点，就再画一层；那一层再长分支点，
          * 继续往下画（`layoutUnder` 递归）。以前这些子树整棵都不出现在图上（静默消失）：
          * 现在每一层都有一个环 + 一条短线，下面的接插件真的有位置可摆。
          */
-        const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
+        const railY = side === 'up' ? TRUNK_Y - leg.away : TRUNK_Y + leg.away
         const edgeY =
-          side === 'up'
-            ? railY - LINE_LEN - STUB - box.h
-            : railY + LINE_LEN + STUB + box.h
-        layoutUnder(target.id, target.connector, edgeY, at, side, spotShort, 0)
+          side === 'up' ? railY - LINE_LEN - STUB - leg.box.h : railY + LINE_LEN + STUB + leg.box.h
+        layoutUnder(leg.target.id, leg.target.connector, edgeY, at, side, spotShort, 0)
       }
-      first = false
     }
   }
 
@@ -1345,6 +1373,25 @@ function buildBranches(
  */
 function dropOf(mm: number | null, floor: number): number {
   return Math.max((mm ?? DEFAULT_SEG_MM) * SCALE, floor)
+}
+
+/**
+ * 同一侧 N 台的横向档位：`0` = 分支点正上/正下方，`+k` = 右边第 k 层，`-k` = 左边第 k 层。
+ *
+ * 三台 → 中、右、左（用户要的「左边一个、右边一个、中间一个」）；
+ * 两台 → 右、左（对称，正中留空）；五台 → 中、右、左、右二、左二。
+ * 偶数时没有正中，是从右边起排 —— 图纸上分支点不会「偏着一台」。
+ */
+function lanesOf(count: number): number[] {
+  const lanes: number[] = []
+  if (count % 2 === 1) lanes.push(0)
+  let k = 1
+  while (lanes.length < count) {
+    lanes.push(k)
+    if (lanes.length < count) lanes.push(-k)
+    k += 1
+  }
+  return lanes
 }
 
 function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPin[]): BoardHouse {
