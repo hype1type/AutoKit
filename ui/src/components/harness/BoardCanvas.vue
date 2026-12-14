@@ -24,6 +24,7 @@ import {
 import { toastError, toastOk } from '../../ui/feedback'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
+import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
@@ -221,7 +222,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value })
   ctx.restore()
 }
 
@@ -283,6 +284,7 @@ function rebuild(fitAfter = true): void {
   focusedId.value = ''
   sideFocus.value = ''
   spliceFocus.value = ''
+  issueFocus.value = null
   if (source === null) {
     board.value = null
     paint()
@@ -380,6 +382,7 @@ function focusOn(x: number, y: number): void {
 function openBranch(item: BoardBranch): void {
   sideFocus.value = ''
   spliceFocus.value = ''
+  issueFocus.value = null
   if (picked.value?.id === item.id && focusedId.value === item.id) {
     picked.value = null
     focusedId.value = ''
@@ -394,10 +397,47 @@ function openBranch(item: BoardBranch): void {
 /** 校验清单开没开。 */
 const checkOpen = ref(false)
 
-/** 从一条校验结论跳到图上那台接插件：先看清是哪个块，再看孔。 */
+/**
+ * 正在看的是哪一条校验结论（存快照，不存对象 —— `issues` 是 computed，
+ * 每次重建都是新对象，存引用会立刻失效）。
+ */
+const issueFocus = ref<{ key: string; connectors: string[]; pins: string[] } | null>(null)
+
+/**
+ * 把一条校验结论翻译成图上要挑出来的东西：
+ * - `pins`：接插件 id → 孔号。只用 `code-孔号` **正向比对**，不反解字符串 ——
+ *   接插件编号里本身带 `-`（`HX-0101.CN1`），反解会切错位。
+ * - `segments`：这些孔的导线在 `经过分支` 里填的分支段，就是「这根线从哪几段束里过」。
+ *
+ * 没有孔信息的提醒（比如缺配对件）就把这台所有已用孔都挑出来，至少框住是哪台。
+ */
+const pinFocus = computed(() => {
+  const issue = issueFocus.value
+  const data = board.value
+  if (issue === null || data === null || source === null) return undefined
+  return pinFocusOf(issue, data.houses, source.wires)
+})
+
+/** 从一条校验结论跳到图上：选中的孔、经过的束段各自挑出来，其余淡下去。 */
+function issueKey(issue: CheckIssue): string {
+  return `${issue.rule}|${issue.pins.join(',')}|${issue.connectors.join(',')}|${issue.title}`
+}
+
+/** 这一条现在是不是正被聚焦（清单里高亮、再点一次就取消）。 */
+function isFocused(issue: CheckIssue): boolean {
+  const cur = issueFocus.value
+  return cur !== null && cur.key === issueKey(issue)
+}
+
 function focusIssue(issue: CheckIssue): void {
   const data = board.value
   if (data === null) return
+  // 再点一次同一条 = 取消聚焦
+  if (isFocused(issue)) {
+    issueFocus.value = null
+    paint()
+    return
+  }
   const id = issue.connectors[0] ?? ''
   if (id === '') return
   const house = data.houses.find((item) => item.id === id)
@@ -406,7 +446,10 @@ function focusIssue(issue: CheckIssue): void {
   focusedId.value = ''
   sideFocus.value = ''
   spliceFocus.value = ''
+  issueFocus.value = { key: issueKey(issue), connectors: [...issue.connectors], pins: [...issue.pins] }
+  // 先跳到第一台，再看孔在哪一行
   focusOn(house.x + house.w / 2, house.y + house.h / 2)
+  paint()
 }
 
 /**
@@ -423,6 +466,7 @@ function openSplice(item: Board['splices'][number] | null): void {
   picked.value = null
   focusedId.value = ''
   sideFocus.value = ''
+  issueFocus.value = null
   spliceFocus.value = item.id
   if (item.placed) focusOn(item.x, item.y)
 }
@@ -442,6 +486,7 @@ function openSide(item: Board['sideBranches'][number] | null): void {
   picked.value = null
   focusedId.value = ''
   spliceFocus.value = ''
+  issueFocus.value = null
   sideFocus.value = item.label
   focusOn(item.x, item.y)
 }
@@ -902,12 +947,12 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <button type="button" class="x" title="关闭" @click="checkOpen = false">×</button>
         </div>
         <p v-if="issues.length === 0" class="bp-tip">没有查出问题。孔位没填、配对件空着的项不在这里报。</p>
-        <p v-else class="bp-tip">点一条 → 图上跳到那台接插件；逐条说明见悬停</p>
+        <p v-else class="bp-tip">点一条 → 图上只挑出这条涉及的孔和它经过的束段，其余淡下去；再点一次取消</p>
         <ul v-if="issues.length > 0">
           <li
             v-for="(item, index) in issues"
             :key="`is-${index}`"
-            :class="{ bad: item.level === 'error' }"
+            :class="{ bad: item.level === 'error', on: isFocused(item) }"
             :title="item.detail"
             @click="focusIssue(item)"
           >
