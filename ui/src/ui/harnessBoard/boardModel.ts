@@ -213,6 +213,28 @@ export interface BoardSegmentLabel {
 }
 
 /**
+ * 主干上的段长字：两段靠得太近就上下错一层，不许叠成一团。
+ *
+ * 字是居中画的，宽按字数估（等宽数字约 5.4px/字）。只有两档：主线一档
+ * （`TRUNK_Y - 12`）和往上让 11px 的备用档。以前所有字都挤在同一档上，
+ * 只要相邻两段的中点近于字宽就会叠 —— 400 和 380 这种相邻段、或者短段
+ * （50mm 只画 30px）连成串时，数字直接糊成一片。
+ */
+function spreadSegmentLabels(rows: BoardSegmentLabel[]): BoardSegmentLabel[] {
+  const widthOf = (text: string): number => text.length * 5.4 + 6
+  const right = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY]
+  for (const row of [...rows].sort((a, b) => a.x - b.x)) {
+    const half = widthOf(row.text) / 2
+    let layer = row.x - half < right[0] + 4 ? 1 : 0
+    // 两档都放不下（连着三段极短）：挪到右边界更小的那档，尽量少叠而不是叠在正中
+    if (layer === 1 && row.x - half < right[1] + 4) layer = right[0] <= right[1] ? 0 : 1
+    right[layer] = row.x + half
+    row.y += layer === 1 ? -11 : 0
+  }
+  return rows
+}
+
+/**
  * 主干上的一段「束」：图上是一根线，物理上是一把扎起来的线。
  *
  * 笔宽由这段里经过的线**截面**算（`bundleDia` → `trunkWidth`），所以走到分叉点
@@ -821,6 +843,44 @@ function readPlacements(source: BoardSource): {
    */
   const cursorOf = new Map<string, number>()
 
+  /**
+   * 已经摆下的护套占位（世界坐标矩形）。
+   *
+   * 同一个分支点内部靠 `cursorOf` 一排就够；但**相邻两个分支点的吊件也会撞**：
+   * A 的三台往下铺完，可能正好落在 B 下面那台的宽度范围里 —— 数据一变（某段从
+   * 300 改成 900），后画的那台护套就盖在前一台身上。以前没有任何检查，图上看不出
+   * 问题只是因为 `h-0001` 这几段恰好深浅差得远。
+   *
+   * 这里逐个记下来，摆新的之前先算矩形、撞了就往右让一格，直到不撞。
+   */
+  const taken: { x1: number; x2: number; y1: number; y2: number }[] = []
+
+  /** 一台吊件护套在图上占的矩形（与 `placeHouse` 里同一套算式，`dropOf` 也共用）。 */
+  const rectOf = (
+    side: 'up' | 'down',
+    at: number,
+    box: { w: number; h: number },
+    away: number
+  ): { x1: number; x2: number; y1: number; y2: number } => {
+    const top =
+      side === 'down'
+        ? TRUNK_Y + away + LINE_LEN + STUB
+        : TRUNK_Y - away - LINE_LEN - STUB - box.h
+    return { x1: at - box.w / 2, x2: at + box.w / 2, y1: top, y2: top + box.h }
+  }
+
+  /** 横向留出 `SIDE_GAP`、纵向必须真的重叠，才算「撞上了」。 */
+  const clash = (
+    rect: { x1: number; x2: number; y1: number; y2: number }
+  ): { x2: number } | undefined =>
+    taken.find(
+      (other) =>
+        rect.y1 < other.y2 &&
+        other.y1 < rect.y2 &&
+        rect.x1 < other.x2 + SIDE_GAP &&
+        other.x1 < rect.x2 + SIDE_GAP
+    )
+
   for (const item of chain) {
     const kids = kidsOf.get(item.id) ?? []
     const connSegs = kids.filter((segment) => nodeById.get(segment.to)?.kind === '接插件')
@@ -853,10 +913,37 @@ function readPlacements(source: BoardSource): {
         // 只有「没填方向」的那几台参与交替：填了「上」的不该把下一台的节奏打乱
         if (fixed === '') upTurn = !upTurn
         const key = `${item.id}|${side}`
-        const used = cursorOf.get(key) ?? 0
-        const at = item.x + used
+        /*
+         * `cursorOf` 存的是**这一侧已经占到哪**（护套右边缘，相对分支点的 x），不是
+         * 「上一台整宽 + 缝」。
+         *
+         * 以前存 `used + box.w + SIDE_GAP`：一台宽护套（21 孔的 CN4 有 228 宽）会把
+         * 后一台推到 274 之外，而下一台自己可能只有 48 宽 —— 图上两台之间空出 76，
+         * 隔一台又只剩 31。同一个「并排」在不同宽度组合下给三种间距，看着像算法在
+         * 随手摆。按边缘算，第二台离第一台**永远是 SIDE_GAP**：
+         *
+         *   第一台：at = 分支点 x（照旧从分支点直接垂下）
+         *   后面几台：at = 右边缘 + SIDE_GAP + 自己半宽
+         */
+        const right = cursorOf.get(key) ?? 0
         const box = boxOf(connById.get(target.connector))
-        cursorOf.set(key, used + box.w + SIDE_GAP)
+        const away = dropOf(segment.lengthMm, DROP_MIN)
+        let at = right === 0 ? item.x : item.x + right + SIDE_GAP + box.w / 2
+        /*
+         * 撞到别的分支点的吊件就往右让一格：让的量是**被撞那台的右边缘** + 缝，
+         * 不是「再挪 46」—— 否则碰上 228 宽的 CN4 要挪四五次才出去。
+         * 上限 64 次只是防脏数据（互相把对方推开）转不出来。
+         */
+        for (let guard = 0; guard < 64; guard += 1) {
+          const hit = clash(rectOf(side, at, box, away))
+          if (hit === undefined) break
+          at = hit.x2 + SIDE_GAP + box.w / 2
+        }
+        taken.push(rectOf(side, at, box, away))
+        cursorOf.set(
+          key,
+          Math.max(right === 0 ? box.w / 2 : right + SIDE_GAP + box.w, at - item.x + box.w / 2)
+        )
         /*
          * 同一个点、同一侧挂了好几台：出口只有分支点那一个，几台并排让开之后
          * 由一条横线接回分支点（`feedX` / `feedY`）。第一台的 `at` 就等于分支点的 x，
@@ -870,7 +957,8 @@ function readPlacements(source: BoardSource): {
           at,
           mm: segment.lengthMm,
           feedX: item.x,
-          feedY: used > 0 ? TRUNK_Y + (side === 'up' ? -FEED_GAP : FEED_GAP) : undefined
+          // 只要没落在分支点正上/正下方就要横线接回去（同一侧第 2 台起，或为避开别人的吊件让开过）
+          feedY: at > item.x + 0.5 ? TRUNK_Y + (side === 'up' ? -FEED_GAP : FEED_GAP) : undefined
         })
         segX.set(segment.id, { x1: item.x, x2: item.x })
 
@@ -879,12 +967,11 @@ function readPlacements(source: BoardSource): {
          * 继续往下画（`layoutUnder` 递归）。以前这些子树整棵都不出现在图上（静默消失）：
          * 现在每一层都有一个环 + 一条短线，下面的接插件真的有位置可摆。
          */
-        const away = dropOf(segment.lengthMm, DROP_MIN)
         const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
         const edgeY =
           side === 'up'
-            ? railY - LINE_LEN - STUB - boxOf(connById.get(target.connector)).h
-            : railY + LINE_LEN + STUB + boxOf(connById.get(target.connector)).h
+            ? railY - LINE_LEN - STUB - box.h
+            : railY + LINE_LEN + STUB + box.h
         layoutUnder(target.id, target.connector, edgeY, at, side, spotShort, 0)
       }
       first = false
@@ -1567,7 +1654,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     sideBranches: sides,
     splices: shownSplices,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
-    segments: segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text })),
+    segments: spreadSegmentLabels(segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))),
     bounds: {
       x1: x1 - 24,
       y1: Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 24,

@@ -190,6 +190,122 @@ describe('吊线长度按段长等比', () => {
   })
 })
 
+/**
+ * 相邻两个分支点的吊件会撞：A 下三台铺到 B 的吊件跟前。
+ *
+ * 同一个点内部靠游标排一排就够了，跨分支点以前**没有任何检查** —— 数据一变
+ * （哪段从 300 改成 900、或者中间插一台宽的），后画的那台护套就盖在前一台身上。
+ * 现在的做法是：算出这台护套的矩形，撞了就挪到被撞那台的右边缘 + `SIDE_GAP`。
+ */
+function crowded(): BoardSource {
+  const connectors = [
+    conn('c1', 'CN1', 4),
+    conn('c2', 'CN2', 6),
+    conn('c3', 'CN3', 6),
+    conn('c4', 'CN4', 6),
+    conn('c5', 'CN5', 6)
+  ]
+  const nodes = [
+    node('n1', '接插件', 'c1', 'HX.CN1'),
+    node('na', '分支点', '', '分支点 A'),
+    node('n2', '接插件', 'c2', 'HX.CN2'),
+    node('n3', '接插件', 'c3', 'HX.CN3'),
+    node('n4', '接插件', 'c4', 'HX.CN4'),
+    node('nb', '分支点', '', '分支点 B'),
+    node('n5', '接插件', 'c5', 'HX.CN5')
+  ]
+  const segments: TreeSegmentRow[] = [
+    segment('n1', 'na', 200),
+    segment('na', 'nb', 400),
+    { ...segment('na', 'n2', 300), dir: '下' },
+    { ...segment('na', 'n3', 300), dir: '下' },
+    { ...segment('na', 'n4', 300), dir: '下' },
+    { ...segment('nb', 'n5', 300), dir: '下' }
+  ]
+  return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
+}
+
+/**
+ * 段长字不许叠：相邻两段太短时，后一个挪到上一层。
+ *
+ * 字是居中画在主干上方的，只有一档高度。段短到字宽以下（30mm 只画 18px）
+ * 时，两个数字直接糊在一起 —— 数字糊了比不写更糟：人会把「3|0」读成别的长度。
+ */
+function tightLabels(): BoardSource {
+  const connectors = [conn('c1', 'CN1', 2), conn('c2', 'CN2', 2)]
+  const nodes = [
+    node('n1', '接插件', 'c1', 'HX.CN1'),
+    node('na', '分支点', '', '分支点 A'),
+    node('nb', '分支点', '', '分支点 B'),
+    node('n2', '接插件', 'c2', 'HX.CN2')
+  ]
+  const segments: TreeSegmentRow[] = [
+    segment('n1', 'na', 30),
+    segment('na', 'nb', 30),
+    segment('nb', 'n2', 30)
+  ]
+  return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
+}
+
+describe('段长字错层', () => {
+  it('连着一串短段时，字分到两层，不再全挤在同一条线上', () => {
+    const board = buildBoard(tightLabels(), { kind: 'all' })
+    const rows = board.segments.filter((item) => item.text !== '')
+    expect(rows.length).toBeGreaterThanOrEqual(2)
+    const levels = new Set(rows.map((item) => item.y))
+    expect(levels.size).toBeGreaterThan(1)
+    // 同一层的字横向不许相交
+    const clash: string[] = []
+    for (let i = 0; i < rows.length; i += 1) {
+      for (let j = i + 1; j < rows.length; j += 1) {
+        if (rows[i].y !== rows[j].y) continue
+        const a = rows[i].x
+        const b = rows[j].x
+        if (Math.abs(a - b) < (rows[i].text.length + rows[j].text.length) * 2.7) {
+          clash.push(`${rows[i].text}@${a}/${rows[j].text}@${b}`)
+        }
+      }
+    }
+    expect(clash).toEqual([])
+  })
+})
+
+describe('跨分支点的吊件避让', () => {
+  it('后摆的那台让到前一登记护套的右边，间隙仍是 SIDE_GAP', () => {
+    const board = buildBoard(crowded(), { kind: 'all' })
+    const last = board.houses.find((item) => item.code === 'CN4')!
+    const next = board.houses.find((item) => item.code === 'CN5')!
+    // 两台都在主干下方、同一档深度 —— 横向必须真的让开
+    expect(next.y).toBeCloseTo(last.y, 0)
+    expect(next.x).toBeGreaterThanOrEqual(last.x + last.w + 45)
+    // 让开之后它必须有一条横线接回自己的分支点，不许在主干上凭空出现
+    expect(next.feed).not.toBeNull()
+    expect(next.feed!.x1).toBeLessThan(next.x)
+  })
+
+  it('三台并排 + 第四台撞上来：四个护套两两不相交', () => {
+    const board = buildBoard(crowded(), { kind: 'all' })
+    const boxes = board.houses.map((house) => ({
+      code: house.code,
+      x1: house.x,
+      x2: house.x + house.w,
+      y1: house.y,
+      y2: house.y + house.h
+    }))
+    const hit: string[] = []
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]
+        const b = boxes[j]
+        if (a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2) {
+          hit.push(`${a.code}/${b.code}`)
+        }
+      }
+    }
+    expect(hit).toEqual([])
+  })
+})
+
 describe('同一分支点分出两条（同侧）', () => {
   it('第二台有一条横线接回分支点，不从主干中间长出来', () => {
     const board = buildBoard(twoDown(), { kind: 'all' })
