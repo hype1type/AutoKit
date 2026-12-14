@@ -42,12 +42,13 @@ import BomTable from '../components/harness/BomTable.vue'
 import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
 import ConnectorNav from '../components/harness/ConnectorNav.vue'
-import GroupDialog from '../components/harness/GroupDialog.vue'
+import GroupPanel from '../components/harness/GroupPanel.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
 import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
+import SplicePanel from '../components/harness/SplicePanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
@@ -110,14 +111,13 @@ const power = usePowerOptions()
 const pickers = useHarnessPickers(() => reloadKey.value)
 
 /**
- * 线组清单（导线表那一列的下拉选项）。
+ * 线组清单（导线页那一列的下拉选项 + 「线组」分区的角标）。
  *
  * 和导线分开取：线组存在 meta.json 里，导线在分片里，**改一组的类型不该
  * 把整张导线表重读一遍**。编辑框存过之后（`@saved`）才重取，那边可能顺手
  * 清掉了指向被删组的引用。
  */
 const groupRows = ref<WireGroupRow[]>([])
-const showGroups = ref(false)
 
 /** 电器库里的护套（加接插件时选型号用）。 */
 const housings = ref<PartRow[]>([])
@@ -233,6 +233,20 @@ const tabs = computed(() => {
       label: '导线',
       count: wire?.total ?? wires.rows.value.length,
       tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : ''
+    },
+    {
+      // 并接点是「几根线在这里是通的」，和导线是一份数据（一起存），
+      // 但看它的角度完全不同：导线表一行是一根线，这一页一行是一个压接点。
+      id: 'splices',
+      label: '并接点',
+      count: wires.splices.value.length,
+      tone: '',
+    },
+    {
+      id: 'groups',
+      label: '线组',
+      count: groupRows.value.length,
+      tone: '',
     },
     {
       id: 'link',
@@ -815,12 +829,34 @@ watch(
                 @redo="wires.redo()"
                 @save="saveWires"
                 @restore="restoreWires"
-                @groups="showGroups = true"
+                @groups="tab = 'groups'"
+                @splices="tab = 'splices'"
               />
-              <GroupDialog
-                v-model="showGroups"
+            </div>
+
+            <!-- 并接点：一行一个压接点，进几根 / 出几根 / 具体哪几根线 -->
+            <div v-show="tab === 'splices'" class="tabpanel">
+              <SplicePanel
+                :splices="wires.splices.value"
+                :wires="wires.rows.value"
+                :connectors="draft.connectors"
+                :dirty="wires.dirty.value"
+                :busy="wireBusy"
+                :issues="wireIssues"
+                @add="wires.addSplice()"
+                @remove="wires.removeSplice($event)"
+                @dirty="wires.touch()"
+                @checkpoint="wires.checkpoint()"
+                @save="saveWires"
+              />
+            </div>
+
+            <!-- 线组：原来是导线页工具条上的弹窗，现在和连接 / 物料同级 -->
+            <div v-show="tab === 'groups'" class="tabpanel">
+              <GroupPanel
                 :harness-id="draft.id"
                 :connectors="draft.connectors"
+                :reload-key="reloadKey"
                 @saved="onGroupsSaved"
               />
             </div>

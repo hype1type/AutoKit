@@ -59,13 +59,14 @@ const emit = defineEmits<{
   (e: 'checkpoint'): void
   (e: 'add'): void
   (e: 'remove', index: number): void
-  (e: 'add-splice'): void
-  (e: 'remove-splice', index: number): void
   (e: 'save'): void
   (e: 'undo'): void
   (e: 'redo'): void
   (e: 'restore', stamp: string): void
+  /** 「去线组」：线组已经是独立分区，这里只负责跳过去。 */
   (e: 'groups'): void
+  /** 「去并接点」：同上。 */
+  (e: 'splices'): void
 }>()
 
 /** 有的接插件一个「已用」孔都没有 —— 那是导线还填不下去，不是表格的错。 */
@@ -221,12 +222,6 @@ function rowKey(item: RowItem): string {
   return item.kind === 'group' ? 'group' : item.wire.id || `new-${item.index}`
 }
 
-/** 并接点改名：图上标的就是这串字，改了图就变。 */
-function onSpliceName(row: SpliceRow, text: string): void {
-  row.name = String(text ?? '')
-  emit('dirty')
-}
-
 function stampText(item: WireHistoryRow): string {
   return `${item.at || item.stamp} · ${item.rows} 根`
 }
@@ -278,37 +273,11 @@ function stampText(item: WireHistoryRow): string {
         <el-button size="small" @click="emit('groups')">
           线组{{ wireGroups.length ? `（${wireGroups.length}）` : '' }}
         </el-button>
-        <el-popover trigger="click" :width="280" placement="bottom-end">
-          <template #reference>
-            <el-button size="small">
-              并接点{{ splices.length ? `（${splices.length}）` : '' }}
-            </el-button>
-          </template>
-          <div class="splice-box">
-            <p class="splice-tip">
-              几根线在这里是通的（图上画成一枚圆点）。端点选「并接点」就接到这儿。
-            </p>
-            <div
-              v-for="(row, index) in splices"
-              :key="row.id || `new-splice-${index}`"
-              class="splice-row"
-            >
-              <el-input
-                :model-value="row.name"
-                size="small"
-                placeholder="466"
-                @focus="emit('checkpoint')"
-                @update:model-value="(value: string) => onSpliceName(row, value)"
-              />
-              <span class="close" title="删掉这个并接点" @click="emit('remove-splice', index)">✕</span>
-            </div>
-            <p v-if="!splices.length" class="splice-empty">还没有并接点</p>
-            <el-button size="small" link type="primary" @click="emit('add-splice')">
-              加一个
-            </el-button>
-            <p class="splice-tip">改完点「保存导线」—— 并接点和导线一起存。</p>
-          </div>
-        </el-popover>
+        <!-- 并接点：这里只跳分区。它自己那页要显示「进几根 / 出几根 / 哪几根线」，
+             塞在工具条的浮层里根本看不全 —— 以前那一版只有一串名字。 -->
+        <el-button size="small" @click="emit('splices')">
+          并接点{{ splices.length ? `（${splices.length}）` : '' }}
+        </el-button>
         <el-button size="small" @click="emit('add')">加一行</el-button>
         <el-button size="small" type="primary" :loading="busy" @click="emit('save')">
           保存导线
@@ -629,31 +598,6 @@ tr.pad td {
   background: var(--toolbar-bg);
   font-size: 11.5px;
   color: var(--hint-text);
-}
-
-.splice-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.splice-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.splice-tip {
-  margin: 0;
-  font-size: 11px;
-  color: var(--hint-text);
-  line-height: 1.5;
-}
-
-.splice-empty {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .close {

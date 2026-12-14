@@ -1,16 +1,20 @@
 <script setup lang="ts">
 /**
- * 线组（双绞 / 屏蔽）编辑框。
+ * 线组分区（双绞 / 屏蔽）：原来是个弹窗，现在是一个常驻分区。
  *
- * **成员不在这里加**：哪几根线被绞在一起，是导线表「线组」那一格说了算
- * （`carre_core::harness::groups`）。这里只管组的属性，成员数是后端反查出来
- * 给这儿显示的 —— 两处都能改成员，必然对不上。
+ * 为什么搬出来：线组和导线是两套数据（组存在 `meta.json`，导线在分片里），
+ * 却挤在导线页的一个按钮里 —— 想核一下「P1 到底绞了哪几根」得先开弹窗，
+ * 弹窗一关成员数就看不见了。做成分区之后它和「连接」「物料」同级：
+ * 左边选线束、点进这一页，看的就是这条束的全部线组。
  *
- * 保存是**一次存整份**（和走向树一样）：加一组、改类型、改引出线都算草稿，
- * 关掉不保存就都不算。删组时后端会把指向它的导线清成未分组，所以保存完
- * 要让父去重读导线表（`saved` 事件），否则界面还显示着刚被清掉的线组。
+ * **成员仍不在这里加**：哪几根线被绞在一起，由导线表「线组」那一列说了算
+ * （`carre_core::harness::groups`）。这里只管组的属性，成员数是后端反查出来的 ——
+ * 两处都能改成员，必然对不上。
+ *
+ * 保存是**一次存整份**：加一组、改类型、改引出线都算草稿，点「保存线组」才落盘。
+ * 删组时后端会把指向它的导线清成未分组，所以存完要让父重读导线表（`saved`）。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 
 import type { ConnectorRow, GroupDoc, WireGroupRow } from '../../api/harness'
@@ -34,29 +38,27 @@ interface GroupDraft extends WireGroupRow {
 }
 
 const props = defineProps<{
-  modelValue: boolean
   harnessId: string
   /** 本束的接插件：引出线要从里面选（人认编号，不认内部 id）。 */
   connectors: ConnectorRow[]
+  /** 导线存过一次就 +1：成员数是导线反查的，得重读才准。 */
+  reloadKey?: number
 }>()
 
 const emit = defineEmits<{
-  (e: 'update:modelValue', value: boolean): void
   /** 存过了：父要重读导线（删组会把引用清成未分组）。 */
-  (e: 'saved'): void
+  saved: []
+  /** 组的个数变了：标签角标用。 */
+  summary: [count: number]
 }>()
-
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => emit('update:modelValue', value)
-})
 
 const rows = ref<GroupDraft[]>([])
 const problems = ref<string[]>([])
 const notes = ref<string[]>([])
 const unassigned = ref(0)
 const busy = ref(false)
-/** 与盘上不同 = 有未保存改动（关框要问一句）。 */
+const loading = ref(false)
+/** 与盘上不同 = 有未保存改动。 */
 const dirty = ref(false)
 let baseline = ''
 
@@ -101,30 +103,34 @@ function apply(doc: GroupDoc): void {
   unassigned.value = doc.unassigned
   baseline = JSON.stringify(rows.value.map(join))
   dirty.value = false
+  emit('summary', rows.value.length)
 }
 
 async function load(): Promise<void> {
   if (!props.harnessId) return
+  loading.value = true
   try {
     apply(await harnessGroups(props.harnessId))
   } catch (err) {
     toastError(err, '读线组')
+  } finally {
+    loading.value = false
   }
 }
 
-watch(
-  () => props.modelValue,
-  (open) => {
-    // 数据会变（导线表刚挂过线）：每次打开重读，别拿上次的成员数
-    if (open) void load()
-  }
-)
+onMounted(() => void load())
 
-// 开着框换了线束（点左边另一条）：读新的那份，别拿上一条的组去改
+// 换了线束：读新的那份，别拿上一条的组去改
 watch(
   () => props.harnessId,
+  () => void load()
+)
+
+// 导线存过：成员数变了，重读。有未保存改动时不覆盖（那是人正在改的草稿）
+watch(
+  () => props.reloadKey,
   () => {
-    if (props.modelValue) void load()
+    if (!dirty.value) void load()
   }
 )
 
@@ -163,18 +169,6 @@ function onPitch(row: GroupDraft, text: string): void {
   row.pitchMm = Number.isFinite(value) && value > 0 ? Math.round(value) : null
 }
 
-async function close(): Promise<void> {
-  if (dirty.value) {
-    const ok = await confirmAction('线组有未保存的改动，关掉就丢了。', {
-      title: '放弃改动？',
-      danger: true,
-      confirmText: '放弃'
-    })
-    if (!ok) return
-  }
-  visible.value = false
-}
-
 async function save(): Promise<void> {
   if (!props.harnessId || busy.value) return
   busy.value = true
@@ -200,17 +194,22 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <el-dialog
-    v-model="visible"
-    title="线组（双绞 / 屏蔽）"
-    width="880px"
-    align-center
-    append-to-body
-  >
-    <p class="hint">
-      这里只定组的属性。<b>哪几根线属于这一组，在导线表的「线组」列里选</b> ——
-      成员由导线反查，不在这里加（两处都能改，必然对不上）。
-    </p>
+  <div class="pane">
+    <div class="bar">
+      <div class="ctx">
+        <span class="hint">
+          这里只定组的属性。<b>哪几根线属于这一组，在导线表的「线组」列里选</b> ——
+          成员由导线反查，不在这里加。
+        </span>
+      </div>
+      <div class="ops">
+        <span class="s" :class="{ warn: dirty }">{{ dirty ? '改动未保存' : '与磁盘一致' }}</span>
+        <el-button size="small" :icon="Plus" :disabled="loading" @click="addRow">加一组</el-button>
+        <el-button size="small" type="primary" :loading="busy" :disabled="!dirty" @click="save">
+          保存线组
+        </el-button>
+      </div>
+    </div>
 
     <div class="rows scroll">
       <div class="row head">
@@ -301,28 +300,56 @@ async function save(): Promise<void> {
       <li v-for="item in problems" :key="item" class="bad">{{ item }}</li>
       <li v-for="item in notes" :key="item" class="warn">{{ item }}</li>
     </ul>
-
-    <template #footer>
-      <div class="footer">
-        <el-button size="small" :icon="Plus" @click="addRow">加一组</el-button>
-        <span class="fill" />
-        <el-button size="small" @click="close">关闭</el-button>
-        <el-button size="small" type="primary" :loading="busy" @click="save">保存线组</el-button>
-      </div>
-    </template>
-  </el-dialog>
+  </div>
 </template>
 
 <style scoped>
+.pane {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 2px 6px;
+}
+
+.bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctx {
+  flex: 1;
+  min-width: 0;
+}
+
 .hint {
-  margin: 0 0 8px;
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.6;
   color: var(--hint-text);
 }
 
+.ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.s {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.s.warn {
+  color: var(--card-warn);
+}
+
 .rows {
-  max-height: 46vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -435,12 +462,14 @@ async function save(): Promise<void> {
 }
 
 .note {
-  margin: 8px 0 0;
+  flex: 0 0 auto;
+  margin: 0;
   font-size: 12px;
 }
 
 .issues {
-  margin: 8px 0 0;
+  flex: 0 0 auto;
+  margin: 0;
   padding-left: 18px;
   font-size: 12px;
   line-height: 1.7;
@@ -452,15 +481,5 @@ async function save(): Promise<void> {
 
 .issues .warn {
   color: var(--card-warn);
-}
-
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fill {
-  flex: 1;
 }
 </style>

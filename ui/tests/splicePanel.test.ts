@@ -1,0 +1,106 @@
+/**
+ * 并接点分区：一行一个压接点，进 / 出几根必须**从导线上数**，不能另存一个数。
+ *
+ * 数错的表现很隐蔽：图上标 `S1 1→3`、这一页写 `2 / 1`，两个人对着看会以为是两张图，
+ * 其实是同一个点在两处各算了一遍。所以这里钉的正是「数出来对不对」。
+ */
+import ElementPlus from 'element-plus'
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+
+import type { ConnectorRow, SpliceRow, WireRow } from '../src/api/harness'
+
+const { default: SplicePanel } = await import('../src/components/harness/SplicePanel.vue')
+
+function connector(id: string, code: string): ConnectorRow {
+  return {
+    id,
+    code,
+    deviceId: '',
+    role: '',
+    model: '',
+    cavities: 2,
+    mate: '',
+    pinMap: '',
+    sheets: [],
+    remark: ''
+  }
+}
+
+/** 一根线：只写这一页要用的字段，其余给空（`WireRow` 有二十来栏）。 */
+function wire(patch: Partial<WireRow>): WireRow {
+  return { id: 'w-0001', no: 'W0001', fromConnector: '', fromPin: '', toConnector: '', toPin: '', ...patch } as WireRow
+}
+
+function mountPanel(patch: {
+  splices?: SpliceRow[]
+  wires?: WireRow[]
+  dirty?: boolean
+} = {}) {
+  return mount(SplicePanel as never, {
+    props: {
+      splices: patch.splices ?? [],
+      wires: patch.wires ?? [],
+      connectors: [connector('c-0001', 'HX-0101.CN1')],
+      dirty: patch.dirty ?? false,
+      busy: false,
+      issues: []
+    } as never,
+    global: { plugins: [ElementPlus] }
+  })
+}
+
+describe('SplicePanel', () => {
+  it('进几根 / 出几根是从导线上数的', () => {
+    const panel = mountPanel({
+      splices: [{ id: 'n-0009', name: '466' }],
+      wires: [
+        wire({ id: 'w-1', no: 'W0001', fromConnector: 'c-0001', fromPin: '1', toNode: 'n-0009' }),
+        wire({ id: 'w-2', no: 'W0002', fromConnector: 'c-0001', fromPin: '2', toNode: 'n-0009' }),
+        wire({ id: 'w-3', no: 'W0003', fromNode: 'n-0009', toConnector: 'c-0001', toPin: '3' })
+      ]
+    })
+    // 第一个 `.c-count` 是表头，数据行从第二个起
+    const count = panel.findAll('.c-count')[1].text()
+    expect(count).toContain('2')
+    expect(count).toContain('1')
+    // 三根线都列在「接在这里的线」里，进的在前面带 ↑
+    const chips = panel.findAll('.chip').map((item) => item.text())
+    expect(chips).toEqual(['↑W0001', '↑W0002', '↓W0003'])
+  })
+
+  it('一根线都没接的点会被点名（不是安静地留在表里）', () => {
+    const panel = mountPanel({ splices: [{ id: 'n-0009', name: 'GND' }], wires: [] })
+    expect(panel.text()).toContain('还没有线接到这里')
+    expect(panel.text()).toContain('空置 1 个')
+  })
+
+  it('改名算改动，抛 dirty', async () => {
+    const panel = mountPanel({ splices: [{ id: 'n-0009', name: '466' }] })
+    const input = panel.find('.c-name input')
+    await input.setValue('466A')
+    expect(panel.emitted('dirty')).toBeTruthy()
+  })
+
+  it('点 ✕ 抛的是这一行的下标（删的时候按原下标删）', async () => {
+    const panel = mountPanel({
+      splices: [
+        { id: 'n-0009', name: '466' },
+        { id: 'n-0010', name: 'GND' }
+      ]
+    })
+    await panel.findAll('.close')[1].trigger('click')
+    expect(panel.emitted('remove')?.[0]).toEqual([1])
+  })
+
+  it('没保存时顶部说「改动未保存」，保存按钮才亮', () => {
+    const dirty = mountPanel({ splices: [{ id: 'n-0009', name: '466' }], dirty: true })
+    expect(dirty.text()).toContain('改动未保存')
+    const save = dirty.findAll('button').find((item) => item.text().includes('保存导线'))
+    expect(save?.attributes('disabled')).toBeUndefined()
+  })
+
+  it('并接点为空时给出现场的例子，而不是一张空表', () => {
+    expect(mountPanel().text()).toContain('搭铁点')
+  })
+})
