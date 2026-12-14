@@ -269,3 +269,78 @@ fn colliding_splice_id_is_renamed_and_wires_follow() {
         "新号只能属于并接点"
     );
 }
+
+/// 导线表有硬错时，**只存并接点照样能存**。
+///
+/// 这条钉的是分区边界：并接点页的保存不该替导线页报账。以前两者共用
+/// `save_wires`，于是「某根导线的孔不在已用」会把压接点改名也一起拒掉，
+/// 人看到的提示是导线的问题，以为保存坏了。
+#[test]
+fn saving_splices_ignores_broken_wires() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-SPL-101");
+
+    let doc = save_wires(
+        PROJECT,
+        &id,
+        vec![
+            wire_to_node((&first, "1"), "n-0001"),
+            wire_row((&second, "1"), (&first, "2")),
+        ],
+        vec![splice_row("466")],
+    )
+    .expect("存导线");
+    let point = doc.splices[0].id.clone();
+    assert_eq!(doc.stats.dangling, 0);
+
+    // 把 first 的孔全改成「空置」：盘上这两根线的端点立刻都不在已用孔上
+    let mut set = pins(PROJECT, &id, &first).expect("读孔位");
+    for pin in set.configs.get_mut("标准").unwrap() {
+        pin.state = "空置".to_string();
+    }
+    save_pins(PROJECT, &id, set).expect("存孔位");
+
+    // 整表保存被拦 —— 这是导线页的门，行为不变
+    let err = save_wires(PROJECT, &id, doc.wires.clone(), doc.splices.clone()).unwrap_err();
+    assert!(err.contains("不在已用孔上"), "{err}");
+
+    // 只存并接点：改名照存，导线一个字都不动
+    let after = save_splices(
+        PROJECT,
+        &id,
+        vec![SpliceRow {
+            id: point.clone(),
+            name: "466A".to_string(),
+        }],
+    )
+    .expect("只存并接点不该被导线的问题挡住");
+    assert_eq!(after.splices.len(), 1);
+    assert_eq!(after.splices[0].id, point, "已有点的号不能变（导线指着它）");
+    assert_eq!(after.splices[0].name, "466A");
+    assert_eq!(after.wires.len(), 2);
+    assert_eq!(after.wires[0].to_node, "n-0001", "导线不能被顺手改掉");
+}
+
+/// 只存并接点这条路也要挡住「删掉一个还接着线的点」。
+#[test]
+fn splice_save_blocks_deleting_a_point_still_in_use() {
+    let _guard = root();
+    let (id, first, _second) = wired_harness("T-SPL-102");
+
+    let doc = save_wires(
+        PROJECT,
+        &id,
+        vec![wire_to_node((&first, "1"), "n-0001")],
+        vec![splice_row("466")],
+    )
+    .expect("存导线");
+    assert!(doc.splices[0].id.starts_with("n-"));
+
+    let err = save_splices(PROJECT, &id, Vec::new()).unwrap_err();
+    assert!(err.contains("还接着线"), "{err}");
+    assert!(err.contains("W0001"), "要指名是哪几根线：{err}");
+
+    // 把导线一起处理掉才能删点：这条路径上要先把端点改到别处
+    let doc = save_wires(PROJECT, &id, Vec::new(), Vec::new()).expect("全清");
+    assert!(doc.splices.is_empty());
+}

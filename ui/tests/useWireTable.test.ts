@@ -173,4 +173,28 @@ describe('并接点草稿（§23）', () => {
     store.undo()
     expect(store.splices.value).toHaveLength(1)
   })
+
+  it('只存并接点：并接点落地了，导线草稿的改动还得算脏', () => {
+    const store = table()
+    store.load([row('W0001')], [splice('', 'J1')], stats, [])
+    // 导线页改了一格没存
+    store.rows.value[0].remark = '双绞'
+    store.touch()
+
+    store.adoptSplices([splice('n-0007', 'J1')], stats, [])
+    expect(store.splices.value[0].id).toBe('n-0007', '并接点换成后端那份')
+    expect(store.dirty.value).toBe(true, '导线那半还没存，不能显示成「与磁盘一致」')
+    expect(store.rows.value[0].remark).toBe('双绞', '导线草稿不能被顺手覆盖掉')
+
+    // 导线也存掉之后才干净
+    store.commit([row('W0001')], [splice('n-0007', 'J1')], stats, [])
+    expect(store.dirty.value).toBe(false)
+  })
+
+  it('只存并接点：导线本来就干净时不留下假脏', () => {
+    const store = table()
+    store.load([row('W0001')], [splice('', 'J1')], stats, [])
+    store.adoptSplices([splice('n-0007', 'J1')], stats, [])
+    expect(store.dirty.value).toBe(false)
+  })
 })

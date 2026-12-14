@@ -17,6 +17,7 @@ mod power;
 mod project;
 mod recycle;
 mod schematic;
+mod splices;
 mod wires;
 pub use harness_group_rows::*;
 pub use harness_power_rows::*;
@@ -26,6 +27,7 @@ pub use power::*;
 pub use project::*;
 pub use recycle::*;
 pub use schematic::*;
+pub use splices::*;
 pub use wires::*;
 
 use tauri::State;

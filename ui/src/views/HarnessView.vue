@@ -28,6 +28,7 @@ import {
   restoreHarnessWires,
   saveHarness,
   saveHarnessPins,
+  saveHarnessSplices,
   saveHarnessWires,
   type BomRow,
   type ConnectorRow,
@@ -659,6 +660,36 @@ async function saveWires(): Promise<void> {
   }
 }
 
+/**
+ * 只存并接点。
+ *
+ * **不走 `wireIssues`**：并接点页只该为并接点自己的错负责。导线那半（孔不在已用、
+ * 线号重复、填了长度没写来源）留给导线页保存时拦 —— 人在修压接点，报「W0003 终点
+ * 不在已用孔上」这种话，只会让人以为保存坏了。
+ */
+async function saveSplices(): Promise<void> {
+  if (!draft.value || wireBusy.value) return
+  wireBusy.value = true
+  try {
+    const doc = await saveHarnessSplices(draft.value.id, wires.splices.value)
+    if (wires.dirty.value) {
+      // 导线页还有没存的改动：只把并接点这一半换成后端那份
+      wires.adoptSplices(doc.splices, doc.stats, doc.history)
+    } else {
+      wires.commit(doc.wires, doc.splices, doc.stats, doc.history)
+    }
+    const fresh = await loadHarness(draft.value.id)
+    draft.value = { ...fresh, connectors: draft.value.connectors }
+    baseline.value = JSON.stringify(draft.value)
+    await loadBom()
+    toastOk(`并接点已保存（${doc.splices.length} 个）`)
+  } catch (err) {
+    toastError(err, '保存并接点')
+  } finally {
+    wireBusy.value = false
+  }
+}
+
 /** 恢复到某份历史快照。恢复本身也会留一份快照，恢复错了还能回去。 */
 async function restoreWires(stamp: string): Promise<void> {
   if (!draft.value || wireBusy.value) return
@@ -846,7 +877,7 @@ watch(
                 @remove="wires.removeSplice($event)"
                 @dirty="wires.touch()"
                 @checkpoint="wires.checkpoint()"
-                @save="saveWires"
+                @save="saveSplices"
               />
             </div>
 

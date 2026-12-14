@@ -7,8 +7,9 @@
  * （一根地线压了五个点、某个点只进不出），名字本身不回答任何问题。
  * 这里按点列出来：进几根、出几根、具体是哪几根线，空着的点一眼就能看见。
  *
- * 数据上并接点仍然是**导线的一部分**（`WireDoc.splices`，和导线一次存盘）：
- * 端口在导线上填的是节点 id，两边分开存必然出现「指着不存在的点」。
+ * 数据上并接点仍挂在导线文档里（`WireDoc.splices`，借导线端点的节点 id 落地），
+ * 但**保存是分开的**：这里点保存只写并接点，不校验整张导线表 —— 压接点名字写错，
+ * 不该因为某根导线的孔位不对而被连带拒掉。
  */
 import { computed } from 'vue'
 
@@ -103,7 +104,7 @@ function rename(line: SpliceLine, text: string): void {
         <span class="s" :class="{ warn: dirty }">{{ dirty ? '改动未保存' : '与磁盘一致' }}</span>
         <el-button size="small" @click="emit('add')">加一个</el-button>
         <el-button size="small" type="primary" :loading="busy" :disabled="!dirty" @click="emit('save')">
-          保存导线
+          保存并接点
         </el-button>
       </div>
     </div>
@@ -174,8 +175,8 @@ function rename(line: SpliceLine, text: string): void {
     </div>
 
     <p class="note muted">
-      改完点「保存导线」—— 并接点和导线是同一份数据，一起存。删掉一个还接着线的点，
-      那几根线会变成「端点失效」，保存时会拦住。
+      改完点「保存并接点」—— 只存并接点，不去动导线，也不拿导线的问题来拦你。
+      删掉一个还接着线的点会拦住：先把那些线的端点改到别处。
     </p>
   </div>
 </template>

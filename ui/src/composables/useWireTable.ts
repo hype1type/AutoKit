@@ -35,8 +35,10 @@ export function useWireTable() {
   const stats = ref<WireStatsRow | null>(null)
   const history = ref<WireHistoryRow[]>([])
 
-  /** 存盘那一刻的内容 —— 判断 dirty 的基准。 */
-  let baseline = ''
+  /** 存盘那一刻的内容 —— 判断 dirty 的基准。导线与并接点**分开记**：
+   * 并接点页单独保存之后，只有并接点那一半算落地了，导线草稿的改动还得继续算脏。 */
+  let baselineRows = ''
+  let baselineSplices = ''
 
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
@@ -52,7 +54,9 @@ export function useWireTable() {
   }
 
   function markDirty(): void {
-    dirty.value = snapshot() !== baseline
+    dirty.value =
+      JSON.stringify(rows.value) !== baselineRows ||
+      JSON.stringify(splices.value) !== baselineSplices
   }
 
   /** 读进来（或存完回填）：重置基准与撤销栈。 */
@@ -66,7 +70,8 @@ export function useWireTable() {
     splices.value = nextSplices.map((row) => ({ ...row }))
     stats.value = nextStats
     history.value = nextHistory
-    baseline = snapshot()
+    baselineRows = JSON.stringify(rows.value)
+    baselineSplices = JSON.stringify(splices.value)
     dirty.value = false
     undoStack.value = []
     redoStack.value = []
@@ -154,6 +159,24 @@ export function useWireTable() {
     load(wires, nextSplices, nextStats, nextHistory)
   }
 
+  /**
+   * 只有并接点落地了（导线页还有没存的改动）。
+   *
+   * 换掉并接点、把并接点那一半的基准挪到新的，**导线草稿原样留着**——
+   * 否则在并接点页点一下保存，导线页刚改的东西会凭空消失。
+   */
+  function adoptSplices(
+    nextSplices: SpliceRow[],
+    nextStats: WireStatsRow | null,
+    nextHistory: WireHistoryRow[]
+  ): void {
+    splices.value = nextSplices.map((row) => ({ ...row }))
+    baselineSplices = JSON.stringify(splices.value)
+    if (nextStats) stats.value = nextStats
+    history.value = nextHistory
+    markDirty()
+  }
+
   return {
     rows,
     splices,
@@ -172,6 +195,7 @@ export function useWireTable() {
     addSplice,
     removeSplice,
     touch,
-    commit
+    commit,
+    adoptSplices
   }
 }

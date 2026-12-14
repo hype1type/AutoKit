@@ -31,7 +31,7 @@ pub fn wire_doc(project: &str, harness_id: &str) -> CmdResult<WireDoc> {
 }
 
 /// 组装导线页：表从分片读，统计与历史都是现算的（**不落盘**）。
-fn collect_wire_doc(harness: &Harness) -> WireDoc {
+pub(super) fn collect_wire_doc(harness: &Harness) -> WireDoc {
     let wires = harness.load_wires();
     let sets: Vec<PinSet> = harness
         .connectors

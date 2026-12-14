@@ -122,11 +122,18 @@ describe('SplicePanel', () => {
   it('没保存时顶部说「改动未保存」，保存按钮才亮', () => {
     const dirty = mountPanel({ splices: [{ id: 'n-0009', name: '466' }], dirty: true })
     expect(dirty.text()).toContain('改动未保存')
-    const save = dirty.findAll('button').find((item) => item.text().includes('保存导线'))
+    // 按钮写的是「保存并接点」：这里只存并接点，不是存整张导线表
+    const save = dirty.findAll('button').find((item) => item.text().includes('保存并接点'))
     expect(save?.attributes('disabled')).toBeUndefined()
   })
 
   it('并接点为空时给出现场的例子，而不是一张空表', () => {
     expect(mountPanel().text()).toContain('搭铁点')
+  })
+
+  it('页脚说的是「只存并接点」，不再让人以为要连导线一起存', () => {
+    const text = mountPanel({ splices: [{ id: 'n-0009', name: '466' }] }).text()
+    expect(text).toContain('只存并接点')
+    expect(text).not.toContain('一起存')
   })
 })

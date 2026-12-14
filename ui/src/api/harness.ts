@@ -292,6 +292,15 @@ export const harnessWires = (harnessId: string) =>
 export const saveHarnessWires = (harnessId: string, wires: WireRow[], splices: SpliceRow[]) =>
   harnessCall<WireDoc>('harness_save_wires', { harnessId, wires, splices })
 
+/**
+ * 只存并接点（**不看导线表**）。
+ *
+ * 并接点页改一个名字，不该因为某根导线「终点不在已用孔上」被整表校验挡住 ——
+ * 导线的问题留给导线页保存时拦。这里只判并接点自己：重名、删掉还接着线的点。
+ */
+export const saveHarnessSplices = (harnessId: string, splices: SpliceRow[]) =>
+  harnessCall<WireDoc>('harness_save_splices', { harnessId, splices })
+
 /** 恢复到某份历史快照（恢复本身也会留一份快照，恢复错了还能回去）。 */
 export const restoreHarnessWires = (harnessId: string, stamp: string) =>
   harnessCall<WireDoc>('harness_restore_wires', { harnessId, stamp })
