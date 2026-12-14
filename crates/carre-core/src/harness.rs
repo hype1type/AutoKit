@@ -179,7 +179,7 @@ impl Harness {
                 serde_json::json!({
                     "id": segment.id, "起点": segment.from, "终点": segment.to,
                     "长度": segment.length_mm, "长度来源": segment.length_src,
-                    "包扎方式": segment.wrap,
+                    "包扎方式": segment.wrap, "方向": segment.dir,
                 })
             })
             .collect();
@@ -252,6 +252,7 @@ impl Harness {
                     length_mm: number_at(segment, "长度").map(|n| n as u32),
                     length_src: text_at(segment, "长度来源"),
                     wrap: text_at(segment, "包扎方式"),
+                    dir: text_at(segment, "方向"),
                 })
                 .collect(),
             groups: list_at(&doc, "线组")

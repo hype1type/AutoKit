@@ -232,6 +232,13 @@ export interface TreeSegmentRow {
   lengthMm: number | null
   lengthSrc: string
   wrap: string
+  /**
+   * 这一段从上级往哪个方向走：`上` / `下` / `右`，空 = 自动。
+   *
+   * **方向不是坐标**：它只说朝哪边，走多远由 `lengthMm` 定，画在哪仍由布局函数算。
+   * 老数据没有这个字段（`undefined`），按自动处理，图与以前完全一致。
+   */
+  dir?: string
 }
 
 /** 走向页要的全部：节点 + 分支段 + 能不能画。 */

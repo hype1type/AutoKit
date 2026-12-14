@@ -496,6 +496,9 @@ pub struct SegmentRow {
     pub length_mm: Option<u32>,
     pub length_src: String,
     pub wrap: String,
+    /// `上` / `下` / `右`，空 = 自动。老前端不带这个字段，`default` 兜住。
+    #[serde(default)]
+    pub dir: String,
 }
 
 impl SegmentRow {
@@ -507,6 +510,7 @@ impl SegmentRow {
             length_mm: segment.length_mm,
             length_src: segment.length_src.clone(),
             wrap: segment.wrap.clone(),
+            dir: segment.dir.clone(),
         }
     }
 
@@ -518,6 +522,7 @@ impl SegmentRow {
             length_mm: self.length_mm,
             length_src: self.length_src,
             wrap: self.wrap,
+            dir: self.dir,
         }
     }
 }

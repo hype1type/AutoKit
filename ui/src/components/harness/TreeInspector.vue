@@ -14,6 +14,7 @@ import { Delete, Plus } from '@element-plus/icons-vue'
 import type { ConnectorRow, TreeNodeRow, TreeSegmentRow } from '../../api/harness'
 import { LENGTH_SOURCES } from '../../ui/harnessWire'
 import {
+  SEG_DIRS,
   TREE_KINDS,
   attachIssue,
   branchLabels,
@@ -35,7 +36,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   patchNode: [patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>]
-  patchSegment: [payload: { lengthMm: number | null; lengthSrc: string }]
+  patchSegment: [payload: { lengthMm: number | null; lengthSrc: string; dir?: string }]
   moveTo: [parentId: string]
   unparent: []
   remove: []
@@ -126,6 +127,22 @@ function onLength(value: number | null): void {
 
 function onSource(value: string): void {
   emit('patchSegment', { lengthMm: lengthMm(), lengthSrc: value })
+}
+
+/** 方向：空 = 自动（上下交替），上 / 下 / 右 由人指定。 */
+function onDir(value: string): void {
+  emit('patchSegment', {
+    lengthMm: lengthMm(),
+    lengthSrc: edge.value?.lengthSrc ?? '',
+    dir: value
+  })
+}
+
+const DIR_LABEL: Record<string, string> = {
+  '': '自动（上下交替）',
+  上: '上：吊在父节点上方',
+  下: '下：吊在父节点下方',
+  右: '右：从父节点往前接'
 }
 
 function metersText(): string {
@@ -275,11 +292,26 @@ function metersText(): string {
             </el-select>
           </div>
         </label>
+        <label class="field wide">
+          <span>方向</span>
+          <div class="ctl">
+            <el-select size="small" :model-value="edge.dir ?? ''" @update:model-value="onDir">
+              <el-option
+                v-for="item in SEG_DIRS"
+                :key="item"
+                :label="DIR_LABEL[item]"
+                :value="item"
+              />
+            </el-select>
+          </div>
+        </label>
       </div>
 
       <div class="ihint">
         填了长度就必须选来源：不写来源的数是猜的，图纸上不能出现猜的数。
-        主干的横轴按段长等比 —— 把 1400 改成 2200，图上这一段会立刻变长。
+        主干的横轴按段长等比 —— 把 1400 改成 2200，图上这一段会立刻变长。<br />
+        方向决定这一支往哪边走：<b>上 / 下</b> 就是图纸上吊在主干哪一侧，<b>右</b> 是继续往前接；
+        留空仍按「上、下交替」。图纸只认这三个方向，向左会压回已画区域，所以不提供。
       </div>
       <div class="iactions">
         <el-button

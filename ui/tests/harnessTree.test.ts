@@ -25,6 +25,7 @@ import {
   childrenOf,
   clipText,
   detach,
+  dirOf,
   layoutFlow,
   layoutTree,
   localTreeIssues,
@@ -34,6 +35,7 @@ import {
   removeNode,
   reparent,
   segmentLabel,
+  setSegmentDir,
   setSegmentLength
 } from '../src/ui/harnessTree'
 
@@ -557,5 +559,90 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
     expect(text).not.toContain('n-91')
     // 树本身没坏，除这条之外不该多出问题
     expect(localTreeIssues(data).length).toBe(1)
+  })
+})
+
+/**
+ * 分支段的方向（`dir`）：`上` / `下` 指定吊在哪边，`右` 从父节点往前接。
+ *
+ * 这一次的目的很具体：**人能在结构图里说「这一支吊在上面」**，而且这句话在图纸上
+ * 是同一个意思（`boardModel` 用的是同一个判断）。留空仍是老的上下交替 —— 老数据
+ * 一个字段都没有，图必须和以前一模一样（上面那些用例就是这条的回归网）。
+ */
+describe('分支段方向（上 / 下 / 右）', () => {
+  function flow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]) {
+    return layoutFlow(nodes, segments)
+  }
+  function xy(layout: ReturnType<typeof layoutFlow>, id: string) {
+    const found = layout.nodes.find((item) => item.id === id)
+    expect(found, `节点 ${id} 应该有坐标`).toBeTruthy()
+    return found as { x: number; y: number }
+  }
+  function withDir(from: string, to: string, dir: string, lengthMm = 300): TreeSegmentRow {
+    return { ...segment(from, to, lengthMm), dir }
+  }
+
+  /** 主干 n-1 → n-2 → n-3，n-2 下面挂 c-1 / c-2 两台。 */
+  function hub(specs: TreeSegmentRow[]) {
+    return flow(
+      [
+        node('n-1', '接插件', 'c-1'),
+        node('n-2'),
+        node('n-3'),
+        node('n-4', '接插件', 'c-2'),
+        node('n-5', '接插件', 'c-3')
+      ],
+      [segment('n-1', 'n-2', 500), segment('n-2', 'n-3', 400), ...specs]
+    )
+  }
+
+  it('填「上」就上、填「下」就下，顺序无关（不再交替）', () => {
+    const layout = hub([withDir('n-2', 'n-4', '下'), withDir('n-2', 'n-5', '上')])
+    const at = xy(layout, 'n-2')
+    expect(xy(layout, 'n-4').y).toBeGreaterThan(at.y)
+    expect(xy(layout, 'n-5').y).toBeLessThan(at.y)
+  })
+
+  it('两台都填「上」时也要错开，不许叠成一个点', () => {
+    const layout = hub([withDir('n-2', 'n-4', '上'), withDir('n-2', 'n-5', '上')])
+    const at = xy(layout, 'n-2')
+    expect(xy(layout, 'n-4').y).toBeLessThan(at.y)
+    expect(xy(layout, 'n-5').y).toBeLessThan(at.y)
+    expect(xy(layout, 'n-4').y).not.toBe(xy(layout, 'n-5').y)
+  })
+
+  it('填「右」：从父节点往前接，横坐标往右推一段，不贴在父节点正下方', () => {
+    const layout = hub([withDir('n-2', 'n-4', '右', 500)])
+    const at = xy(layout, 'n-2')
+    expect(xy(layout, 'n-4').x).toBeGreaterThan(at.x + FLOW_MIN_GAP)
+  })
+
+  it('填了「上 / 下」的段不当主轴：主轴仍穿过分支点', () => {
+    // n-2 下面两支：n-3 是分支点（默认，走主干）、n-4 是接插件且标了「上」
+    const layout = flow(
+      [node('n-1'), node('n-2'), node('n-3'), node('n-4', '接插件', 'c-1')],
+      [segment('n-1', 'n-2', 500), segment('n-2', 'n-3', 400), withDir('n-2', 'n-4', '上')]
+    )
+    expect(xy(layout, 'n-3').x).toBeGreaterThan(xy(layout, 'n-2').x)
+    expect(xy(layout, 'n-4').x).toBe(xy(layout, 'n-2').x)
+  })
+
+  it('方向串只认三个值，别的一律当自动（手改坏的 meta.json 不许改布局）', () => {
+    expect(dirOf({ ...segment('a', 'b'), dir: '上' })).toBe('up')
+    expect(dirOf({ ...segment('a', 'b'), dir: '下' })).toBe('down')
+    expect(dirOf({ ...segment('a', 'b'), dir: '右' })).toBe('right')
+    expect(dirOf({ ...segment('a', 'b'), dir: '左' })).toBe('')
+    expect(dirOf({ ...segment('a', 'b'), dir: '  上 ' })).toBe('up')
+    expect(dirOf(segment('a', 'b'))).toBe('')
+  })
+
+  it('setSegmentDir 只改那一段，别的段和节点都不动', () => {
+    const data = sampleTree()
+    const next = setSegmentDir(data, 'n-2-n-4', '上')
+    expect(next.segments.find((item) => item.id === 'n-2-n-4')?.dir).toBe('上')
+    expect(next.segments.find((item) => item.id === 'n-2-n-3')?.dir).toBeUndefined()
+    expect(next.nodes).toBe(data.nodes)
+    // 传个不认识的値：当成「自动」，不许写进数据
+    expect(setSegmentDir(data, 'n-2-n-4', '左').segments[2].dir).toBe('')
   })
 })

@@ -23,6 +23,7 @@ import {
   removeNode,
   reparent,
   setNode,
+  setSegmentDir,
   setSegmentLength,
   splitSegment,
   type TreeData
@@ -159,8 +160,9 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
     apply(setNode(data(), id, patch))
   }
 
-  function patchSegment(id: string, lengthMm: number | null, lengthSrc: string): void {
-    apply(setSegmentLength(data(), id, lengthMm, lengthSrc))
+  function patchSegment(id: string, lengthMm: number | null, lengthSrc: string, dir?: string): void {
+    const withLength = setSegmentLength(data(), id, lengthMm, lengthSrc)
+    apply(dir === undefined ? withLength : setSegmentDir(withLength, id, dir))
   }
 
   function pick(next: TreePick): void {

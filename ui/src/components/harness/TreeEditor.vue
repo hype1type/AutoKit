@@ -407,7 +407,7 @@ async function removeNodeAt(id: string): Promise<void> {
               :selected-id="selectedId"
               :selected-kind="selectedKind"
               @patch-node="patchNode(selectedId, $event)"
-              @patch-segment="patchSegment(selectedId, $event.lengthMm, $event.lengthSrc)"
+              @patch-segment="patchSegment(selectedId, $event.lengthMm, $event.lengthSrc, $event.dir)"
               @move-to="move({ id: selectedId, parentId: $event })"
               @unparent="unparent(selectedId)"
               @remove="removeNodeAt(selectedId)"

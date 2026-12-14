@@ -162,6 +162,7 @@ export function layoutTree(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Tr
  *
  * 1. 主干只走「子节点是分支点」的那一支（`pickTrunk`）—— 主干必须穿过所有分支点；
  * 2. 侧枝**上、下交替**（第 1、3、5… 支向上，第 2、4、6… 支向下），和图纸吊件一样；
+ *    分支段填了 `方向` 的，照填的走、不再交替（`上` 吊上面、`下` 吊下面、`右` 往前接）；
  * 3. 横轴严格按段长 `mm × FLOW_K`，只有短过 `FLOW_MIN_GAP` 才撑开（标签要放得下），
  *    不再为了让侧枝簇的宽度而额外拉长 —— 一拉长，各段比例就和图纸对不上了。
  */
@@ -192,9 +193,28 @@ const FLOW_PAD_B = 36
 const SELF_UP = 14
 const SELF_DOWN = 40
 
+/**
+ * 分支段能填的方向。**空 = 自动**（上、下交替），老数据不带这个字段就是这一档。
+ *
+ * 只有三个：`上` / `下` 决定这支吊在父节点的哪一边，`右` 表示「从父节点继续往前接」。
+ * `左` 不做 —— 单主干的图上向左必然压回已经画过的区域，两张图都没法自洽（§27）。
+ */
+export const SEG_DIRS = ['', '上', '下', '右'] as const
+
+/** 把数据里的方向串收敛成布局用的三档；认不出来的当自动。 */
+export function dirOf(segment: TreeSegmentRow): '' | 'up' | 'down' | 'right' {
+  const text = (segment.dir ?? '').trim()
+  if (text === '上') return 'up'
+  if (text === '下') return 'down'
+  if (text === '右') return 'right'
+  return ''
+}
+
 /** 一条带「是不是主轴」标记的边（画的时候主干画粗、吊线画细）。 */
 export interface FlowEdge extends PlacedEdge {
   trunk: boolean
+  /** 原始方向串（`上` / `下` / `右` / 空）。画线时「右」支走折线，不拉斜线。 */
+  dir: string
 }
 
 export interface FlowLayout {
@@ -278,8 +298,21 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
    * 分支点优先，其次才是过孔 / 固定点；走到头（下面只剩接插件）才退回接插件那支。
    */
   const pickTrunk = (list: TreeSegmentRow[]): TreeSegmentRow | undefined => {
-    const onTrunk = list.filter((segment) => byId.get(segment.to)?.kind !== '接插件')
-    const pool = onTrunk.length > 0 ? onTrunk : list
+    /*
+     * 显式标了「上 / 下」的段只能是侧枝：人已经说了这支吊在两边，再让它当主轴
+     * 就等于把这个设置吃掉。全都被标成上下时（一棵竖着长的树）就没有主轴 ——
+     * 返回 `undefined`，这一层的孩子全按侧枝摆，图照样画得出来。
+     */
+    const usable = list.filter((segment) => {
+      const dir = dirOf(segment)
+      return dir !== 'up' && dir !== 'down'
+    })
+    if (usable.length === 0) return undefined
+    // 显式标了「右」的最优先：那就是「这一段往前接」，主干跟着它走
+    const goRight = usable.filter((segment) => dirOf(segment) === 'right')
+    if (goRight.length > 0) return trunkChild(goRight, nodes, segments)
+    const onTrunk = usable.filter((segment) => byId.get(segment.to)?.kind !== '接插件')
+    const pool = onTrunk.length > 0 ? onTrunk : usable
     const branch = pool.filter((segment) => byId.get(segment.to)?.kind === '分支点')
     return trunkChild(branch.length > 0 ? branch : pool, nodes, segments)
   }
@@ -289,6 +322,8 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
   const advanceOf = new Map<string, number>()
   /** 侧枝相对父节点的上下偏移（key = 段 id），`measure` 里定，`place` 里照用。 */
   const offsets = new Map<string, number>()
+  /** 「右」向侧枝相对父节点往前推多远（key = 段 id），其余段是 0。 */
+  const dxOf = new Map<string, number>()
   const measuring = new Set<string>()
 
   function measure(id: string): FlowBlock {
@@ -312,9 +347,14 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
       const sub = measure(segment.to)
-      // 和图纸一样：第 1、3、5… 支向上，第 2、4、6… 支向下
-      const upwards = sides % 2 === 0
-      sides += 1
+      /*
+       * 方向：显式填了 `上` / `下` 就照它摆，那几支不再参与交替；
+       * 没填（老数据全是这种情况）就还是「第 1、3、5… 支向上，第 2、4、6… 支向下」。
+       */
+      const dir = dirOf(segment)
+      const auto = dir === ''
+      const upwards = dir === 'up' ? true : dir === 'down' ? false : sides % 2 === 0
+      if (auto) sides += 1
       /*
        * 吊多深也跟着这一段的长短走（图纸：`max(mm × 0.6, 260)`）。结构图尺度小，
        * 取 `mm × FLOW_K / 2` 再封顶 96 —— 既看得出「这根支比那根长」，
@@ -330,7 +370,17 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
         offsets.set(segment.id, accDown + FLOW_DY + lift + sub.up)
         accDown += span
       }
-      sideRight = Math.max(sideRight, sub.right)
+      /*
+       * 「右」支不站在父节点正下方，而是从父节点往前走出去：横向要多让出这一段的长度，
+       * 纵向仍用下面那一支的偏移（不然它和已经堆在下面的支会互相压）。
+       */
+      if (dir === 'right') {
+        const step = stepOf(segment)
+        dxOf.set(segment.id, step)
+        sideRight = Math.max(sideRight, step + sub.right)
+      } else {
+        sideRight = Math.max(sideRight, sub.right)
+      }
     }
 
     up = Math.max(up, accUp)
@@ -383,8 +433,9 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
 
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
-      // 吊线横坐标不动（竖直下去），只在上下方向让开 —— 图纸也是这么吊的
-      place(segment.to, x, y + (offsets.get(segment.id) ?? FLOW_DY))
+      // 吊线横坐标不动（竖直下去），只在上下方向让开 —— 图纸也是这么吊的；
+      // 只有显式标了「右」的那几支要额外往前推一段（`dxOf` 里只有它们有值）
+      place(segment.to, x + (dxOf.get(segment.id) ?? 0), y + (offsets.get(segment.id) ?? FLOW_DY))
     }
   }
 
@@ -416,7 +467,8 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
       to: segment.to,
       lengthMm: segment.lengthMm,
       lengthSrc: segment.lengthSrc,
-      trunk: trunkOf.get(segment.from) === segment.id
+      trunk: trunkOf.get(segment.from) === segment.id,
+      dir: segment.dir ?? ''
     }))
 
   const trunkOrder = trunkBranchOrder(flowNodes, segments).filter((id) => pos.has(id))
@@ -960,6 +1012,17 @@ export function setSegmentLength(  data: TreeData,
       segment.id === segmentId
         ? { ...segment, lengthMm, lengthSrc: lengthMm === null ? '' : lengthSrc }
         : segment
+    )
+  }
+}
+
+/** 改一条分支段的方向（`上` / `下` / `右` / 空 = 自动）。 */
+export function setSegmentDir(data: TreeData, segmentId: string, dir: string): TreeData {
+  const clean = SEG_DIRS.includes(dir as (typeof SEG_DIRS)[number]) ? dir : ''
+  return {
+    nodes: data.nodes,
+    segments: data.segments.map((segment) =>
+      segment.id === segmentId ? { ...segment, dir: clean } : segment
     )
   }
 }

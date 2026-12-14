@@ -500,6 +500,7 @@ fn segment_row(from: &str, to: &str) -> SegmentRow {
         length_mm: None,
         length_src: String::new(),
         wrap: String::new(),
+        dir: String::new(),
     }
 }
 
@@ -528,6 +529,51 @@ fn tree_assigns_ids_and_round_trips() {
     assert_eq!(loaded.nodes.len(), 3);
     assert_eq!(loaded.segments.len(), 2);
     assert_eq!(loaded.nodes[1].kind, "分支点");
+}
+
+/// 分支段的方向要能存住：它是「这一支往哪边走」，不是坐标（§27）。
+///
+/// 顺手钉住两件事：**老数据没有「方向」这一栏也读得回来**（读成空 = 自动），
+/// 否则升级一次，所有人打开旧线束都会报「meta.json 坏了」。
+#[test]
+fn tree_keeps_segment_dir() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-TREE-006");
+    let mut up = segment_row("n-0001", "n-0002");
+    up.dir = "上".to_string();
+    let mut blank = segment_row("n-0002", "n-0003");
+    blank.dir = String::new();
+
+    save_tree(
+        PROJECT,
+        &id,
+        vec![
+            node_row("接插件", &first),
+            node_row("分支点", ""),
+            node_row("接插件", &second),
+        ],
+        vec![up, blank],
+    )
+    .expect("存走向");
+
+    let loaded = tree(PROJECT, &id).expect("读回来");
+    assert_eq!(loaded.segments[0].dir, "上");
+    assert_eq!(loaded.segments[1].dir, "");
+
+    // 老数据：把「方向」整栏摘掉，应当读成空而不是报错
+    let dir = carre_core::harness::harness_dir(&id).expect("线束目录");
+    let text = std::fs::read_to_string(dir.join("meta.json")).expect("读 meta");
+    let mut doc: serde_json::Value = serde_json::from_str(&text).expect("解析 meta");
+    for segment in doc["分支段"].as_array_mut().expect("分支段是数组") {
+        segment.as_object_mut().expect("段是对象").remove("方向");
+    }
+    std::fs::write(
+        dir.join("meta.json"),
+        serde_json::to_string_pretty(&doc).expect("写回"),
+    )
+    .expect("写回 meta");
+    let again = tree(PROJECT, &id).expect("老数据也要读得回来");
+    assert_eq!(again.segments[0].dir, "");
 }
 
 /// 环必须挡在保存前：布局递归遇到环会直接崩。

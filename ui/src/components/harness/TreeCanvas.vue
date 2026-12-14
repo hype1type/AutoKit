@@ -225,6 +225,15 @@ function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
   if (!from || !to) return ''
+  /*
+   * `右` 向支：先横再竖（像一段真的横着走出去再下落的束），不要拉成斜线 ——
+   * 斜线在结构图里会被读成「这两点之间是斜着走的」，而线束不会斜着长。
+   */
+  if (edge.dir === '右' && Math.abs(to.x - from.x) > 2 && Math.abs(to.y - from.y) > 2) {
+    const vx = to.x
+    const step = to.y > from.y ? 1 : -1
+    return `M ${from.x + 7} ${from.y} L ${vx} ${from.y} L ${vx} ${to.y - 8 * step}`
+  }
   // 端点各自朝「远离自己」的方向让 8px：向上的吊线和向下的吊线不一样，
   // 一律写死 `+8` 会让线头从标记里穿出去
   if (isVertical(edge)) {

@@ -710,6 +710,28 @@ function readPlacements(source: BoardSource): {
   const lastHasBranchKid = lastKids.some((segment) => nodeById.get(segment.to)?.kind === '分支点')
   const endSide = lastIsBranch && !lastHasBranchKid
 
+  /**
+   * 分支段填的方向：`上` / `下` 决定这台吊在主干哪一侧，`右` 走右延线，空 = 老规矩。
+   *
+   * 图纸只有一条水平主干，所以方向在这里只有两种落法：离开主干（上下）或沿主干（右）。
+   * 结构图那边同一份 `dir` 走的是同一个判断（`harnessTree.dirOf`），两张图因此不会
+   * 出现「抽屉里在这边、图纸上在那边」。
+   */
+  const fixedSide = (segment: TreeSegmentRow): 'up' | 'down' | '' => {
+    const text = (segment.dir ?? '').trim()
+    if (text === '上') return 'up'
+    if (text === '下') return 'down'
+    return ''
+  }
+
+  /**
+   * 同一个点、同一侧挂好几台时要并排让开，不能叠成一条竖线。
+   *
+   * 以前靠「上下交替」天然避开；一旦人把两台都标成「上」，它们就会在同一个 `at` 上
+   * 完全重合。真实图纸的做法是沿主干方向挨着排、各占一段，所以这里按护套宽度往前推。
+   */
+  const cursorOf = new Map<string, number>()
+
   for (const item of chain) {
     const kids = kidsOf.get(item.id) ?? []
     const connSegs = kids.filter((segment) => nodeById.get(segment.to)?.kind === '接插件')
@@ -719,16 +741,33 @@ function readPlacements(source: BoardSource): {
     for (const segment of connSegs) {
       const target = nodeById.get(segment.to)
       if (target === undefined || target.connector === '') continue
-      if (atEnd && first) {
-        const at = item.x + (segment.lengthMm ?? DEFAULT_SEG_MM) * SCALE
+      const goRight = (segment.dir ?? '').trim() === '右'
+      const fixed = fixedSide(segment)
+      /*
+       * 「主干末端那台摆到右端」是**兜底**：人明确填了「上 / 下」时，那条指令优先级
+       * 更高，否则末端的分支点下面你标了「上」，图还是把它甩到右边去。
+       */
+      if (goRight || (atEnd && first && fixed === '')) {
+        const step = (segment.lengthMm ?? DEFAULT_SEG_MM) * SCALE
+        const key = `${item.id}|right`
+        const used = cursorOf.get(key) ?? 0
+        const at = item.x + used + step
         placements.push({ connector: target.connector, side: 'right', at, mm: segment.lengthMm })
-        links.push({ x: item.x + ((segment.lengthMm ?? DEFAULT_SEG_MM) * SCALE) / 2, text: String(segment.lengthMm ?? '') })
-        segX.set(segment.id, { x1: item.x, x2: at })
+        links.push({ x: item.x + used + step / 2, text: String(segment.lengthMm ?? '') })
+        segX.set(segment.id, { x1: item.x + used, x2: at })
+        // 这一台占掉「往前走多远」，下一台（同侧同点）从它后面接上
+        cursorOf.set(key, used + step + SIDE_GAP)
       } else {
-        const side = upTurn ? 'up' : 'down'
-        placements.push({ connector: target.connector, side, at: item.x, mm: segment.lengthMm })
+        const side = fixed !== '' ? fixed : upTurn ? 'up' : 'down'
+        // 只有「没填方向」的那几台参与交替：填了「上」的不该把下一台的节奏打乱
+        if (fixed === '') upTurn = !upTurn
+        const key = `${item.id}|${side}`
+        const used = cursorOf.get(key) ?? 0
+        const at = item.x + used
+        const box = boxOf(connById.get(target.connector))
+        cursorOf.set(key, used + box.w + SIDE_GAP)
+        placements.push({ connector: target.connector, side, at, mm: segment.lengthMm })
         segX.set(segment.id, { x1: item.x, x2: item.x })
-        upTurn = !upTurn
 
         /*
          * 二级及以下：这台吊线接插件脚下还长着分支点，就再画一层；那一层再长分支点，
@@ -742,7 +781,7 @@ function readPlacements(source: BoardSource): {
           side === 'up'
             ? railY - LINE_LEN - STUB - boxOf(connById.get(target.connector)).h
             : railY + LINE_LEN + STUB + boxOf(connById.get(target.connector)).h
-        layoutUnder(target.id, target.connector, edgeY, item.x, side, spotShort, 0)
+        layoutUnder(target.id, target.connector, edgeY, at, side, spotShort, 0)
       }
       first = false
     }
