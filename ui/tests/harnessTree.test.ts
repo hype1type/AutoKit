@@ -345,4 +345,125 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
     expect(layout.nodes.map((item) => item.id).sort()).toEqual(['a', 'b', 'c'])
     expect(xy(layout, 'c').y).toBeGreaterThan(0)
   })
+
+  /**
+   * 「全都叠在一起」那个 bug 的形状：一个分支点下面**两支都各带一支**。
+   *
+   * 主轴走 `t → t1 → t2 → t3`（三段，段数最多，所以被选成主轴），
+   * `s1`、`s2` 是它的两个侧枝，`s1` 自己又分了 `s1a`（主轴）/ `s1b`（侧枝）。
+   * 老算法「侧枝 y = 父 y + 72 × 第几支」只按父节点避让：
+   * `s2` 落在 `y+144`，而 `s1` 的侧枝 `s1b` 也是 `y+72+72 = y+144` —— 同一坐标的第二个节点。
+   */
+  function twoLegsWithTheirOwnLegs() {
+    return flow(
+      [
+        node('n-1', '接插件', 'c-1'),
+        node('t'),
+        node('t1'),
+        node('t2'),
+        node('t3', '接插件', 'c-2'),
+        node('s1'),
+        node('s1a', '接插件', 'c-3'),
+        node('s1b', '接插件', 'c-4'),
+        node('s2', '接插件', 'c-5')
+      ],
+      [
+        segment('n-1', 't', 800),
+        segment('t', 't1', 600),
+        segment('t1', 't2', 600),
+        segment('t2', 't3', 600),
+        segment('n-1', 's1', 300),
+        segment('s1', 's1a', 300),
+        segment('s1', 's1b', 300),
+        segment('n-1', 's2', 300)
+      ]
+    )
+  }
+
+  it('侧枝的孙子不许压在下一个侧枝身上（按整棵子树避让，不是按父节点）', () => {
+    const layout = twoLegsWithTheirOwnLegs()
+    const s1 = xy(layout, 's1')
+    const s1b = xy(layout, 's1b')
+    const s2 = xy(layout, 's2')
+
+    // 老算法这两点完全重合
+    expect(s2.y).toBeGreaterThan(s1b.y)
+    expect(s1b.x).toBe(s1.x)
+    expect(s2.x).toBe(s1.x)
+  })
+
+  it('任意两个节点都不许落在同一格（图上不再有压字）', () => {
+    const layout = twoLegsWithTheirOwnLegs()
+    const clash: string[] = []
+    for (const a of layout.nodes) {
+      for (const b of layout.nodes) {
+        if (a.id >= b.id) continue
+        if (Math.abs(a.x - b.x) < 30 && Math.abs(a.y - b.y) < 30) clash.push(`${a.id}/${b.id}`)
+      }
+    }
+    expect(clash).toEqual([])
+  })
+
+  it('主轴仍然是一条直的：一串主轴节点同高，侧枝才往下走', () => {
+    const layout = twoLegsWithTheirOwnLegs()
+    const trunkY = xy(layout, 't').y
+    expect(xy(layout, 't1').y).toBe(trunkY)
+    expect(xy(layout, 't2').y).toBe(trunkY)
+    expect(xy(layout, 't3').y).toBe(trunkY)
+    expect(xy(layout, 's1').y).toBeGreaterThan(trunkY)
+    expect(xy(layout, 's2').y).toBeGreaterThan(trunkY)
+  })
+
+  it('侧枝簇伸得比段长还宽时，主轴让开，不钻进去', () => {
+    // `b` 是个长链（占得多），`a` 短；主轴推进必须让开侧枝簇的宽度
+    const layout = flow(
+      [
+        node('r'),
+        node('b'),
+        node('b1'),
+        node('b2'),
+        node('b3'),
+        node('b4'),
+        node('b5'),
+        node('a', '接插件', 'c-1')
+      ],
+      [
+        segment('r', 'b', 800),
+        segment('b', 'b1', 200),
+        segment('b1', 'b2', 200),
+        segment('b2', 'b3', 200),
+        segment('b3', 'b4', 200),
+        segment('b4', 'b5', 200),
+        segment('r', 'a', 200)
+      ]
+    )
+    const root = xy(layout, 'r')
+    const b = xy(layout, 'b')
+    const a = xy(layout, 'a')
+    expect(a.x).toBe(root.x)
+    // 主轴第一段按段长走 800×0.11 = 88，比最小间距大
+    expect(b.x - root.x).toBeGreaterThanOrEqual(88)
+  })
+
+  /**
+   * `meta.json` 里并接点和走向节点挤同一个「节点」数组（core 里它就是 `Node`）。
+   * 它没有段，混进布局就是一堆「孤立节点」竖着排 —— `h-0002` 里 99 个就是 10900px。
+   */
+  it('并接点节点不进走向图（压接点没有位置）', () => {
+    const layout = flow(
+      [node('n-1', '接插件', 'c-1'), node('n-2', '并接点', '', 'J1'), node('n-3')],
+      [segment('n-1', 'n-3', 300)]
+    )
+    expect(layout.nodes.map((item) => item.id).sort()).toEqual(['n-1', 'n-3'])
+  })
+
+  it('并接点不再一个个报「孤立」，只汇成一条，且不添乱', () => {
+    const data = sampleTree()
+    data.nodes.push(node('n-91', '并接点'), node('n-92', '并接点'))
+    const text = localTreeIssues(data).join('\n')
+    expect(text).toContain('2 个并接点节点')
+    expect(text).not.toContain('n-91')
+    // 树本身没坏，除这条之外不该多出问题
+    expect(localTreeIssues(data).length).toBe(1)
+  })
 })

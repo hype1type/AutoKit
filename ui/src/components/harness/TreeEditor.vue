@@ -188,12 +188,24 @@ function onKeyDown(event: KeyboardEvent): void {
   if (segment !== undefined) removeEdge(segment.to)
 }
 
+/**
+ * 结构里只数「走向节点」。
+ *
+ * 并接点在 core 里也是 `Node`，和接插件、分支点挤在 `meta.json` 的同一个数组里，
+ * 但它没有段、不参与走向（图上不画）。混进这个数里，人看到「151 节点」会以为
+ * 走向里真有 151 个点 —— 实际是 52 个走向节点 + 99 个压接点。
+ */
+const spliceCount = computed(
+  () => nodes.value.filter((node) => node.kind === '并接点' || node.kind === 'splice').length
+)
+const treeCount = computed(() => nodes.value.length - spliceCount.value)
+
 /** 摘要往上报一次：标签角标要「这个分区几个节点、几处事」，但判定只在这里做。 */
 watch(
-  () => [nodes.value.length, segments.value.length, problems.value.length],
+  () => [treeCount.value, segments.value.length, problems.value.length],
   () =>
     emit('summary', {
-      nodes: nodes.value.length,
+      nodes: treeCount.value,
       segments: segments.value.length,
       problems: problems.value.length
     }),
@@ -344,7 +356,7 @@ async function removeNodeAt(id: string): Promise<void> {
 
         <div class="drawer-bar">
           <span class="dtitle">走向结构</span>
-          <span class="dcount">{{ nodes.length }} 节点 / {{ segments.length }} 段</span>
+          <span class="dcount">{{ treeCount }} 节点 / {{ segments.length }} 段<span v-if="spliceCount" class="dsub">（另有 {{ spliceCount }} 个并接点在导线页）</span></span>
           <span class="sep" />
           <el-button
             size="small"

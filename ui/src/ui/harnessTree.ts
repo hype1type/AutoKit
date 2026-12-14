@@ -150,7 +150,7 @@ export function layoutTree(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Tr
 // ───────────────────── 主线式布局（结构抽屉用，跟盒子布局并存） ─────────────────────
 
 /**
- * 结构抽屉的画法：**主干沿 x 按段长等比，吊线往下排**。
+ * 结构抽屉的画法：**主干沿 x 按段长等比，侧枝从主干上往下垂**。
  *
  * 为什么不用 `layoutTree` 那套 132×40 的盒子：抽屉只有 560px 宽，16 个盒子缩放后
  * 每个点只剩二十来像素高，名字根本读不出来 —— 图上那个点本来只是「路上的标记」
@@ -162,6 +162,14 @@ export function layoutTree(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Tr
 export const FLOW_K = 0.11
 export const FLOW_MIN_GAP = 78
 export const FLOW_DY = 72
+/**
+ * 侧枝簇和主轴下一个节点之间留的空。
+ *
+ * 侧枝往下垂、再各自向右伸，会和主轴争同一片地方。只按 `FLOW_DY` 分层是不够的：
+ * 两个兄弟侧枝的子树会插进对方（这正是「全叠在一起」的来头）。所以每个节点的子树
+ * 先算成一块矩形，主轴推进时**必须让开左侧节点的侧枝簇宽度**，这里就是那道缝。
+ */
+const FLOW_LEG_GAP = 26
 const FLOW_PAD_L = 30
 const FLOW_PAD_T = 26
 const FLOW_PAD_R = 60
@@ -181,14 +189,41 @@ export interface FlowLayout {
   trunkOrder: string[]
 }
 
+/** 一棵子树从自己原点往右下占的矩形（含自身标记与标签）。 */
+interface FlowBlock {
+  w: number
+  h: number
+}
+
 /**
  * 树 → 主线式坐标（标记中心）。
+ *
+ * **两趟**，和以前「边走边排」不一样：
+ *
+ * 1. `measure`：自底向上算每棵子树占的矩形。主轴那一支占 `max(段长步长, 侧枝簇宽 + 缝)`
+ *    的横向推进 + 它自己的宽；侧枝一支一支往下摞，每支先让 `FLOW_DY` 再让出它自己的深。
+ * 2. `place`：自顶向下按同一把尺子落坐标。
+ *
+ * 原来的写法是「侧枝 y = 父 y + 72 × 第几支」，**只按父节点避让，不按整棵子树避让**：
+ * 第一个侧枝的孙子正好落在第二个侧枝的 y 上（`+72` 与 `+72+72`），于是同一条竖直线上
+ * 两个节点、两段线、两行字全部压在一起。现在兄弟之间按「上一支到底了」再往下，
+ * 任意两块矩形不再相交 —— 换句话说，图上看到的重叠只可能来自真实数据（两个节点同段）。
  *
  * 三条防御和 `layoutTree` 一致（两个上级只认第一个、环上断开、坏数据不许丢节点），
  * 因为它们面对的是同一份可能被手改坏的 `meta.json`。
  */
 export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): FlowLayout {
-  const known = new Set(nodes.map((node) => node.id).filter((id) => id !== ''))
+  /*
+   * 并接点不是走向节点，先摘出去。
+   *
+   * core 里并接点就是 `Node`（`NodeKind::Splice`），所以 `meta.json` 的「节点」数组里
+   * 会和接插件、分支点混在一起。它们**没有分支段**（压接点不在任何一段上），
+   * 混进来就会被当成「孤立节点」，每个往下让 110px —— `h-0002` 里有 99 个，
+   * 光是它们在左侧竖着排就是 10900px 高，真正的走向被挤到右上角一屏之外。
+   * 结构抽屉本来也加不了并接点（`TREE_KINDS` 里没有），画出来只会误导。
+   */
+  const flowNodes = nodes.filter((node) => node.kind !== '并接点' && node.kind !== 'splice')
+  const known = new Set(flowNodes.map((node) => node.id).filter((id) => id !== ''))
   const kids = new Map<string, TreeSegmentRow[]>()
   const hasParent = new Set<string>()
 
@@ -202,6 +237,50 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     else kids.set(segment.from, [segment])
   }
 
+  /** 一段该走多远：按段长等比，短的撑到最小间距（标签不能叠）。 */
+  const stepOf = (segment: TreeSegmentRow): number =>
+    Math.max((segment.lengthMm ?? 0) * FLOW_K, FLOW_MIN_GAP)
+
+  const blocks = new Map<string, FlowBlock>()
+  const measuring = new Set<string>()
+
+  function measure(id: string): FlowBlock {
+    const done = blocks.get(id)
+    if (done !== undefined) return done
+    // 环：返回 0，让上一层照常摆，不在环上转死
+    if (measuring.has(id)) return { w: 0, h: 0 }
+    measuring.add(id)
+
+    const list = kids.get(id) ?? []
+    const trunk = trunkChild(list, nodes, segments)
+    let sideW = 0
+    let sideH = 0
+    let sides = 0
+    for (const segment of list) {
+      if (trunk !== undefined && segment.id === trunk.id) continue
+      const sub = measure(segment.to)
+      sideW = Math.max(sideW, sub.w)
+      // 先往下让一层，再让出这一支自己的深
+      sideH += FLOW_DY + sub.h
+      sides += 1
+    }
+
+    let w = sideW
+    let h = sideH
+    if (trunk !== undefined) {
+      const sub = measure(trunk.to)
+      // 主轴要推得比侧枝簇远，否则侧枝会伸进下一个主轴节点
+      const advance = Math.max(stepOf(trunk), sides > 0 ? sideW + FLOW_LEG_GAP : 0)
+      w = Math.max(w, advance + sub.w)
+      h = Math.max(h, sub.h)
+    }
+
+    measuring.delete(id)
+    const block = { w, h }
+    blocks.set(id, block)
+    return block
+  }
+
   const pos = new Map<string, Point>()
   const trunkOf = new Map<string, string>()
   const seen = new Set<string>()
@@ -211,39 +290,52 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
   function place(id: string, x: number, y: number): void {
     if (seen.has(id)) return
     seen.add(id)
+    // 先把自己这棵子树量出来：`place` 靠 `blocks` 决定主轴让多远、侧枝让多深
+    const block = measure(id)
     pos.set(id, { x, y })
-    maxX = Math.max(maxX, x)
-    maxY = Math.max(maxY, y)
+    // 右边界/下边界按「子树矩形的右上、左下」算：只按标记中心会把最后一段的标签裁掉
+    maxX = Math.max(maxX, x, x + (block?.w ?? 0))
+    maxY = Math.max(maxY, y, y + (block?.h ?? 0))
 
     const list = (kids.get(id) ?? []).filter((segment) => !seen.has(segment.to))
     if (list.length === 0) return
     const trunk = trunkChild(list, nodes, segments)
     if (trunk !== undefined) trunkOf.set(id, trunk.id)
 
-    let leg = 0
+    let sideW = 0
+    let sides = 0
     for (const segment of list) {
-      const step = Math.max((segment.lengthMm ?? 0) * FLOW_K, FLOW_MIN_GAP)
-      if (trunk !== undefined && segment.id === trunk.id) {
-        place(segment.to, x + step, y)
-      } else {
-        leg += 1
-        place(segment.to, x, y + FLOW_DY * leg)
-      }
+      if (trunk !== undefined && segment.id === trunk.id) continue
+      sideW = Math.max(sideW, blocks.get(segment.to)?.w ?? 0)
+      sides += 1
+    }
+
+    if (trunk !== undefined) {
+      const advance = Math.max(stepOf(trunk), sides > 0 ? sideW + FLOW_LEG_GAP : 0)
+      place(trunk.to, x + advance, y)
+    }
+
+    let cursor = y
+    for (const segment of list) {
+      if (trunk !== undefined && segment.id === trunk.id) continue
+      cursor += FLOW_DY
+      place(segment.to, x, cursor)
+      cursor += blocks.get(segment.to)?.h ?? 0
     }
   }
 
   // 有多个根（数据坏的中间态）：一个根一排，全部摆出来，不藏
-  for (const node of nodes) {
+  for (const node of flowNodes) {
     if (node.id === '' || pos.has(node.id) || hasParent.has(node.id)) continue
     place(node.id, FLOW_PAD_L, pos.size === 0 ? FLOW_PAD_T : maxY + 110)
   }
   // 成环的那部分没有根：逐个当根摆，宁可难看也不能少
-  for (const node of nodes) {
+  for (const node of flowNodes) {
     if (node.id === '' || pos.has(node.id)) continue
     place(node.id, FLOW_PAD_L, maxY + 110)
   }
 
-  const placed: PlacedNode[] = nodes
+  const placed: PlacedNode[] = flowNodes
     .filter((node) => pos.has(node.id))
     .map((node) => {
       const point = pos.get(node.id) as Point
@@ -261,7 +353,7 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
       trunk: trunkOf.get(segment.from) === segment.id
     }))
 
-  const trunkOrder = trunkBranchOrder(nodes, segments).filter((id) => pos.has(id))
+  const trunkOrder = trunkBranchOrder(flowNodes, segments).filter((id) => pos.has(id))
   return {
     nodes: placed,
     edges,
@@ -832,7 +924,22 @@ export function setNode(
  */
 export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = []): string[] {
   const issues: string[] = []
-  const live = data.nodes.filter((node) => node.id)
+  /*
+   * 并接点（`NodeKind::Splice`）和走向节点在 `meta.json` 里挤同一个数组，
+   * 但它们没有段、也不该有位置。这里先摘出去：不摘的话每个都会被报成「孤立节点」——
+   * `h-0002` 就是 99 条一样的提示，真正的问题全被淹掉。
+   */
+  const splices = data.nodes.filter(
+    (node) => node.id !== '' && (node.kind === '并接点' || node.kind === 'splice')
+  )
+  const live = data.nodes.filter(
+    (node) => node.id !== '' && node.kind !== '并接点' && node.kind !== 'splice'
+  )
+  if (splices.length > 0) {
+    issues.push(
+      `结构里混了 ${splices.length} 个并接点节点：它们属于导线页、不参与走向（图上看不见，也不许在这里加）`
+    )
+  }
   if (live.length <= 1) return issues
 
   const roots = live.filter((node) => parentOf(data.segments, node.id) === null)
