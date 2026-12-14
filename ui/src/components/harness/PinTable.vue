@@ -18,6 +18,15 @@ import { computed } from 'vue'
 import type { FuseRow, GroundRow, PinRow } from '../../api/harness'
 import { mm2Text, parseMm2 } from '../../ui/electricForm'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
+import {
+  BUILTIN_RULES,
+  applyRule,
+  descCandidates,
+  matchSignal,
+  normSignal,
+  signalOptions,
+  type SignalUsage
+} from '../../ui/signalRules'
 
 const props = defineProps<{
   pins: PinRow[]
@@ -35,6 +44,8 @@ const props = defineProps<{
   /** 全局的保险丝 / 接地点（孔位表里只选「哪一条」，属性在电源分配页改）。 */
   fuses?: FuseRow[]
   grounds?: GroundRow[]
+  /** 本束各信号名的分布（跨全部接插件）：用来标「×32」和列出都在哪。 */
+  usage?: SignalUsage[]
   /** 正在存盘。 */
   busy?: boolean
   /** 有未保存的改动（页脚上写一句，别让人以为已经落了盘）。 */
@@ -49,6 +60,116 @@ const emit = defineEmits<{
 const STATES = ['已用', '空置', '预留']
 const KINDS = ['电源', '接地', '信号', '总线', '模拟', '屏蔽']
 const DIRS = ['入', '出', '双向']
+
+/** 本束各代号的分布。父层给的是全局的；本表新加、还没保存的孔靠自己补。 */
+const usageMap = computed(() => {
+  const map = new Map<string, SignalUsage>()
+  for (const item of props.usage ?? []) map.set(item.key, item)
+  return map
+})
+
+function usageOf(pin: PinRow): SignalUsage | null {
+  const key = normSignal(pin.code) || normSignal(pin.signal)
+  if (!key) return null
+  return usageMap.value.get(key) ?? null
+}
+
+/** `×32` 角标的悬停文案：这个代号在本束里都落在哪。 */
+function usageTitle(pin: PinRow): string {
+  const hit = usageOf(pin)
+  if (!hit) return ''
+  const places = hit.places.join('、')
+  const more = hit.count > hit.places.length ? ` 等 ${hit.count} 处` : ''
+  return `${hit.signal} 在本束共 ${hit.count} 处：${places}${more}`
+}
+
+/**
+ * 信号名下拉：内置规则 + 本束已有的写法，按出处分组。
+ *
+ * 只有在「本束已用」里出现过、又不在任何规则里的名字才算另一组 —— 那多半是
+ * 这个人自己的叫法，不该被规则的默认值盖掉。
+ */
+const sigOptions = computed(() => signalOptions(props.usage ?? [], BUILTIN_RULES))
+
+/**
+ * 描述候选：同代号在本束里已经用过的说法 + 规则默认那句。
+ *
+ * 用户点一下就等于「照这一处抄」，措辞从此统一 —— 以前是靠人手复制
+ * 「常电电源」32 遍。按代号缓存，别每行现算一遍。
+ */
+const descOptionsMap = computed(() => {
+  const map = new Map<string, { label: string; options: { value: string; label: string }[] }[]>()
+  for (const pin of props.pins) {
+    const key = normSignal(pin.code) || normSignal(pin.signal)
+    if (!key || map.has(key)) continue
+    const groups: { label: string; options: { value: string; label: string }[] }[] = []
+    const used = descCandidates(props.pins, key, (row) => `${row.no} 号孔`)
+    if (used.length) {
+      groups.push({
+        label: '本束同代号用过',
+        options: used.map((item) => ({
+          value: item.desc,
+          label: `${item.desc} · ${item.count} 处（${item.from}）`
+        }))
+      })
+    }
+    const rule = matchSignal(key, BUILTIN_RULES)?.rule
+    if (rule) {
+      groups.push({
+        label: `规则：${rule.standard}`,
+        options: [{ value: rule.desc, label: `${rule.desc}（${rule.code}）` }]
+      })
+    }
+    if (groups.length) map.set(key, groups)
+  }
+  return map
+})
+
+function descOptionsOf(pin: PinRow): { label: string; options: { value: string; label: string }[] }[] {
+  const key = normSignal(pin.code) || normSignal(pin.signal)
+  return key ? (descOptionsMap.value.get(key) ?? []) : []
+}
+
+/** 代号认不出来（规则表里没有）的孔数：这些孔的描述得自己写。 */
+const unmatched = computed(
+  () =>
+    props.pins.filter(
+      (pin) => pin.state === '已用' && pin.signal.trim() && !matchSignal(pin.signal, BUILTIN_RULES)
+    ).length
+)
+
+/** 类型不在词表里的孔：`搭铁` 这种 —— 按类型做的检查会对它们静默失效。 */
+const offVocab = computed(
+  () => props.pins.filter((pin) => pin.kind.trim() && !KINDS.includes(pin.kind.trim())).length
+)
+
+/**
+ * 改信号名：代号跟着走，规则只填空位。
+ *
+ * 代号**不是**从旧值继承下来的 —— 信号名换了，代号必须换（`30` 改成 `CAN_H`
+ * 还留着 `30` 的代号，后面的查重和校验全会认错）。描述只在空着 / 上一版是规则填的
+ * 时候才刷新，手写过的留着。
+ */
+function onSignal(pin: PinRow, value: unknown): void {
+  const text = String(value ?? '').trim()
+  pin.signal = text
+  const hit = matchSignal(text, BUILTIN_RULES)
+  if (hit) {
+    pin.code = hit.rule.code
+    applyRule(pin, hit.rule)
+  } else {
+    pin.code = ''
+  }
+  emit('dirty')
+}
+
+/** 改描述：标「手动」，从此不再被规则覆盖。 */
+function onDesc(pin: PinRow, value: unknown): void {
+  const text = String(value ?? '')
+  pin.desc = text
+  pin.descSrc = text.trim() ? '手动' : ''
+  emit('dirty')
+}
 
 /** 电源孔没选保险丝 / 接地孔没选接地点 —— 提示用，不挡保存（还没填完）。 */
 const noSource = computed(
@@ -124,9 +245,15 @@ function toneOf(state: string): string {
     </div>
 
     <!-- 有问题就明说，不折叠：这张表交出去之前这几条必须清掉 -->
-    <div v-if="incomplete || mismatched || noSource" class="warnbar">
+    <div v-if="incomplete || mismatched || noSource || unmatched || offVocab" class="warnbar">
       <span v-if="incomplete">{{ incomplete }} 个已用孔没填信号名</span>
       <span v-if="noSource">{{ noSource }} 个电源 / 接地孔还没选来源</span>
+      <span v-if="unmatched" class="soft">
+        {{ unmatched }} 个信号名不在规则表里：代号留空，描述要自己写
+      </span>
+      <span v-if="offVocab" class="soft">
+        {{ offVocab }} 个「类型」不在词表里（{{ KINDS.join(' / ') }}），按类型做的检查会对它们失效
+      </span>
       <span v-if="mismatched">
         孔数 {{ cavities }} 与表行数 {{ pins.length }} 不一致，保存时按孔数重铺
       </span>
@@ -171,19 +298,36 @@ function toneOf(state: string): string {
               </span>
             </td>
             <td class="c-signal">
-              <el-input
-                v-model="pin.signal"
-                size="small"
-                placeholder="KL30 / GND / CAN_H"
-                @update:model-value="emit('dirty')"
-              />
+              <div class="sig-cell">
+                <el-select-v2
+                  :model-value="pin.signal"
+                  :options="sigOptions"
+                  size="small"
+                  filterable
+                  allow-create
+                  clearable
+                  default-first-option
+                  placeholder="KL30 / GND / CAN_H"
+                  @update:model-value="(value: unknown) => onSignal(pin, value)"
+                />
+                <span
+                  v-if="usageOf(pin)"
+                  class="dup"
+                  :title="usageTitle(pin)"
+                >×{{ usageOf(pin)?.count }}</span>
+              </div>
             </td>
             <td class="c-desc">
-              <el-input
-                v-model="pin.desc"
+              <el-select-v2
+                :model-value="pin.desc"
+                :options="descOptionsOf(pin)"
                 size="small"
+                filterable
+                allow-create
+                clearable
+                default-first-option
                 placeholder="左前门升降开关电源"
-                @update:model-value="emit('dirty')"
+                @update:model-value="(value: unknown) => onDesc(pin, value)"
               />
             </td>
             <td class="c-kind">
@@ -534,6 +678,39 @@ td.c-no {
 
 .c-signal {
   width: 132px;
+}
+
+/* 信号名 + 重复代号角标：`×32` 钉在格子右下，不占输入框的宽度 */
+.sig-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sig-cell :deep(.el-select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.dup {
+  position: absolute;
+  right: 1px;
+  bottom: -1px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--row-hover);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 12px;
+  color: var(--hint-text);
+  pointer-events: auto;
+  cursor: help;
+}
+
+/* 提示分两档：挡事的（没信号名 / 没来源）用正文色，可容忍的用灰字 */
+.warnbar .soft {
+  color: var(--hint-text);
 }
 
 .c-desc {

@@ -14,6 +14,7 @@
  * 人就学会无视它了。
  */
 import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
+import { normSignal } from './signalRules'
 
 export type CheckRule =
   | 'pin-missing'
@@ -221,46 +222,52 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     })
   }
 
-  /* 断路：同一信号分属两个连通体 */
-  const bySignal = new Map<string, string[]>()
+  /* 断路：同一信号分属两个连通体。
+     信号名先归一（`CAN-H` = `CAN_H` = `CANH`）：两种写法在电气上就是一个网络，
+     不归一的话同一个网络会被认成两个，报出一条「断成 2 段」的假错，人爬半天图找不到断点。 */
+  const bySignal = new Map<string, { texts: Set<string>; keys: string[] }>()
   for (const [key, signal] of signalOfKey) {
     if (!touched.has(key)) continue
-    const list = bySignal.get(signal) ?? []
-    list.push(key)
-    bySignal.set(signal, list)
+    const net = normSignal(signal) || signal
+    const hit = bySignal.get(net) ?? { texts: new Set<string>(), keys: [] }
+    hit.texts.add(signal)
+    hit.keys.push(key)
+    bySignal.set(net, hit)
   }
-  for (const [signal, keys] of bySignal) {
-    const roots = new Set(keys.map((key) => find(key)))
+  for (const net of bySignal.values()) {
+    const roots = new Set(net.keys.map((key) => find(key)))
     if (roots.size <= 1) continue
+    const signal = [...net.texts].join(' / ')
     add({
       rule: 'net-open',
       level: 'error',
       title: `信号 ${signal} 断成了 ${roots.size} 段`,
-      detail: `${signal} 出现在 ${keys.slice(0, 4).map((key) => label(...(key.split('|') as [string, string]))).join('、')}${keys.length > 4 ? '…' : ''}，但这几处之间没有任何一根线连通 —— 这个功能装上去不会工作。`,
-      connectors: [...new Set(keys.map((key) => key.split('|')[0]))],
-      pins: keys.map((key) => label(...(key.split('|') as [string, string])))
+      detail: `${signal} 出现在 ${net.keys.slice(0, 4).map((key) => label(...(key.split('|') as [string, string]))).join('、')}${net.keys.length > 4 ? '…' : ''}，但这几处之间没有任何一根线连通 —— 这个功能装上去不会工作。`,
+      connectors: [...new Set(net.keys.map((key) => key.split('|')[0]))],
+      pins: net.keys.map((key) => label(...(key.split('|') as [string, string])))
     })
   }
 
-  /* 短路：同一连通体里两个信号名 */
-  const sigOfRoot = new Map<string, Set<string>>()
+  /* 短路：同一连通体里两个信号名（归一后仍不同才算两个） */
+  const sigOfRoot = new Map<string, Map<string, string>>()
   const connOfRoot = new Map<string, Set<string>>()
   for (const [key, signal] of signalOfKey) {
     if (!touched.has(key)) continue
     const root = find(key)
-    const set = sigOfRoot.get(root) ?? new Set<string>()
-    set.add(signal)
-    sigOfRoot.set(root, set)
+    const inner = sigOfRoot.get(root) ?? new Map<string, string>()
+    inner.set(normSignal(signal) || signal, signal)
+    sigOfRoot.set(root, inner)
     const conns = connOfRoot.get(root) ?? new Set<string>()
     conns.add(key.split('|')[0])
     connOfRoot.set(root, conns)
   }
-  for (const [root, set] of sigOfRoot) {
-    if (set.size <= 1) continue
+  for (const [root, inner] of sigOfRoot) {
+    if (inner.size <= 1) continue
+    const names = [...inner.values()]
     add({
       rule: 'net-short',
       level: 'error',
-      title: `${[...set].join(' 与 ')} 短在一起了`,
+      title: `${names.join(' 与 ')} 短在一起了`,
       detail:
         '同一个连通体里出现两个不同的信号名：要么是接线错了（两头接在同一处），要么是并接点把不同信号压在了一起。' +
         '电源和地短在一起会烧保险。',

@@ -57,6 +57,7 @@ import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { metersText } from '../ui/harnessWire'
+import { signalUsageOf } from '../ui/signalRules'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
@@ -307,6 +308,20 @@ const pins = computed(() => {
   if (!pinSet.value) return []
   const config = Object.keys(pinSet.value.configs)[0] ?? '标准'
   return pinSet.value.configs[config] ?? []
+})
+
+/**
+ * 本束各信号名 / 代号落在哪些孔：孔位表用它标「×32」并列出都在哪。
+ *
+ * 按**代号**统计而不是信号名：同一台接插件上 `B+` 和 `KL30` 是同一个网络，
+ * 分两次数就永远对不上「这个代号用了多少遍」。
+ */
+const pinUsage = computed(() => {
+  const doc = draft.value
+  if (!doc) return []
+  const codeOf = (id: string): string =>
+    doc.connectors.find((item) => item.id === id)?.code ?? id
+  return [...signalUsageOf(doc.pins, codeOf).values()]
 })
 
 /** 端点候选、即时提示与统计：四样都是同一份输入的投影，见那个 composable。 */
@@ -705,6 +720,7 @@ watch(
                   :ctx="connectorCtx"
                   :fuses="power.fuses.value"
                   :grounds="power.grounds.value"
+                  :usage="pinUsage"
                   :busy="pinBusy"
                   @dirty="pinDirty = true"
                   @save="savePins"

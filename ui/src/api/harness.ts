@@ -71,8 +71,13 @@ export type PinState = '已用' | '空置' | '预留'
 export interface PinRow {
   no: string
   state: string
+  /** 信号名：**存用户原文，不回写**（`CAN-H` 就留着 `CAN-H`）。比对用 `code`。 */
   signal: string
+  /** 规范代号（`30` / `CAN_H`）：由信号规则解析出的归一键，查重与匹配用；空 = 还没归到规则。 */
+  code: string
   desc: string
+  /** 描述来源：`规则` / `手动` / `沿用`，空 = 老数据。手动改过的不再自动覆盖。 */
+  descSrc: string
   kind: string
   dir: string
   currentMa: number | null

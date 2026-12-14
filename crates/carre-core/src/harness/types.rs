@@ -229,9 +229,20 @@ pub struct Pin {
     pub no: String,
     pub state: String,
     /// 信号名（`KL30` / `CAN_H`）：**这是键**，不是显示名（§5.3）。
+    ///
+    /// 存的是**用户写的原文**，不做归一化回写 —— 图纸上的字要和这里一致，
+    /// 悄悄改掉别人写的 `CAN-H` 是更坏的事。比对时用 `code`（§24）。
     pub signal: String,
+    /// 规范代号（`30` / `CAN_H`）：由信号规则解析出来的**归一键**，查重与规则匹配用。
+    /// 空 = 还没归到任何规则（老数据、或用户写了个规则表里没有的名字）。
+    pub code: String,
     /// 功能描述：给人看的，随便改。
     pub desc: String,
+    /// 描述是从哪来的：`规则` / `手动` / `沿用`，空 = 老数据。
+    ///
+    /// **手动改过的不再自动覆盖**（§24）：规则只填「空着 / 规则填的」那些，
+    /// 谁手写过一句，系统就再也不动它。
+    pub desc_src: String,
     pub kind: String,
     pub dir: String,
     /// 额定电流，mA 存（§6）。
@@ -255,7 +266,9 @@ impl Pin {
             "孔号": self.no,
             "状态": self.state,
             "信号名": self.signal,
+            "代号": self.code,
             "功能": self.desc,
+            "描述来源": self.desc_src,
             "类型": self.kind,
             "方向": self.dir,
             "额定电流": self.current_ma,
@@ -279,7 +292,9 @@ impl Pin {
                 PinState::parse(&raw).as_str().to_string()
             },
             signal: text_at(value, "信号名"),
+            code: text_at(value, "代号"),
             desc: text_at(value, "功能"),
+            desc_src: text_at(value, "描述来源"),
             kind: text_at(value, "类型"),
             dir: text_at(value, "方向"),
             current_ma: number_at(value, "额定电流").map(|n| n as u32),

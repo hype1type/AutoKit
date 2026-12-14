@@ -45,7 +45,11 @@ pub struct PinRow {
     /// 已用 / 空置 / 预留。
     pub state: String,
     pub signal: String,
+    /// 规范代号（`30` / `CAN_H`）：归一键，查重与规则匹配用；空 = 没归到规则。
+    pub code: String,
     pub desc: String,
+    /// 描述来源：`规则` / `手动` / `沿用`，空 = 老数据。手动改过的不再自动覆盖。
+    pub desc_src: String,
     pub kind: String,
     pub dir: String,
     pub current_ma: Option<u32>,
@@ -65,7 +69,9 @@ impl PinRow {
             no: pin.no.clone(),
             state: pin.state.clone(),
             signal: pin.signal.clone(),
+            code: pin.code.clone(),
             desc: pin.desc.clone(),
+            desc_src: pin.desc_src.clone(),
             kind: pin.kind.clone(),
             dir: pin.dir.clone(),
             current_ma: pin.current_ma,
@@ -82,7 +88,9 @@ impl PinRow {
             no: self.no.trim().to_string(),
             state: self.state,
             signal: self.signal.trim().to_string(),
+            code: self.code.trim().to_string(),
             desc: self.desc,
+            desc_src: self.desc_src.trim().to_string(),
             kind: self.kind,
             dir: self.dir,
             current_ma: self.current_ma,
