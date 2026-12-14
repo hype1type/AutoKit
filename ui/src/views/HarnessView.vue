@@ -33,6 +33,7 @@ import {
   type ConnectorRow,
   type HarnessDoc,
   type HarnessRow,
+  type PinRow,
   type PinSetRow,
   type TreeDoc,
   type WireGroupRow
@@ -78,6 +79,8 @@ const activeIndex = ref(-1)
 const pinSet = ref<PinSetRow | null>(null)
 const pinDirty = ref(false)
 const pinBusy = ref(false)
+/** 这一次读进来的孔位补了几个缺字段（老数据）：提示条上说一句，保存一次就齐了。 */
+const pinPadded = ref(0)
 const busy = ref(false)
 const wireBusy = ref(false)
 const bomBusy = ref(false)
@@ -294,13 +297,62 @@ async function open(id: string): Promise<void> {
 async function loadPins(): Promise<void> {
   pinSet.value = null
   pinDirty.value = false
+  pinPadded.value = 0
   const connectorId = connector.value?.id ?? ''
   if (!connectorId || !draft.value) return
   try {
-    pinSet.value = await harnessPins(draft.value.id, connectorId)
+    const set = await harnessPins(draft.value.id, connectorId)
+    // 老版本存的文件少几个键（`代号`/`描述来源`，个别手改过的连 `类型` 都没）：
+    // 就地补空串再交给界面 —— 一个缺键不该让整张表白屏。
+    let padded = 0
+    for (const rows of Object.values(set.configs ?? {})) {
+      for (const row of rows) padded += fillPinRow(row)
+    }
+    pinPadded.value = padded
+    pinSet.value = set
   } catch (err) {
     toastError(err, '读孔位')
   }
+}
+
+const PIN_TEXT_KEYS = [
+  'no',
+  'state',
+  'signal',
+  'code',
+  'desc',
+  'descSrc',
+  'kind',
+  'dir',
+  'terminal',
+  'fuse',
+  'ground',
+  'remark'
+] as const
+
+/**
+ * 把一行孔位缺的键补成空串，返回补了几个。
+ *
+ * **就地改同一个对象**，不能 map 成新行：界面上的编辑写的就是这份引用，
+ * 换了对象，用户改完保存下去的是旧值（踩过一次这个坑）。
+ */
+function fillPinRow(row: PinRow): number {
+  const view = row as unknown as Record<string, unknown>
+  let fixed = 0
+  for (const key of PIN_TEXT_KEYS) {
+    if (typeof view[key] !== 'string') {
+      view[key] = ''
+      fixed += 1
+    }
+  }
+  for (const key of ['currentMa', 'wire']) {
+    const value = view[key]
+    if (value !== null && value !== undefined && typeof value !== 'number') {
+      view[key] = null
+      fixed += 1
+    }
+  }
+  return fixed
 }
 
 /** 当前配置的孔位行（v1 只有「标准」，但取法按结构来，不写死）。 */
@@ -721,6 +773,7 @@ watch(
                   :fuses="power.fuses.value"
                   :grounds="power.grounds.value"
                   :usage="pinUsage"
+                  :padded="pinPadded"
                   :busy="pinBusy"
                   @dirty="pinDirty = true"
                   @save="savePins"

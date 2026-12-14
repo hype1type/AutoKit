@@ -46,6 +46,8 @@ const props = defineProps<{
   grounds?: GroundRow[]
   /** 本束各信号名的分布（跨全部接插件）：用来标「×32」和列出都在哪。 */
   usage?: SignalUsage[]
+  /** 这次读进来的孔位补了几个缺字段（老数据）。非 0 就在提示条上说一句。 */
+  padded?: number
   /** 正在存盘。 */
   busy?: boolean
   /** 有未保存的改动（页脚上写一句，别让人以为已经落了盘）。 */
@@ -60,6 +62,16 @@ const emit = defineEmits<{
 const STATES = ['已用', '空置', '预留']
 const KINDS = ['电源', '接地', '信号', '总线', '模拟', '屏蔽']
 const DIRS = ['入', '出', '双向']
+
+/**
+ * 读一个字符串字段：缺键给空串。
+ *
+ * 孔位是从 JSON 文件起来的，老版本存的文件少几个键（`代号`、`描述来源`，甚至 `类型`）——
+ * 一个 `.trim()` 打在 `undefined` 上就会把整页带崩，而这本来只是一行数据不完整。
+ */
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
 
 /** 本束各代号的分布。父层给的是全局的；本表新加、还没保存的孔靠自己补。 */
 const usageMap = computed(() => {
@@ -103,7 +115,7 @@ const descOptionsMap = computed(() => {
     const key = normSignal(pin.code) || normSignal(pin.signal)
     if (!key || map.has(key)) continue
     const groups: { label: string; options: { value: string; label: string }[] }[] = []
-    const used = descCandidates(props.pins, key, (row) => `${row.no} 号孔`)
+    const used = descCandidates(props.pins, key, (row) => `${textOf(row.no)} 号孔`)
     if (used.length) {
       groups.push({
         label: '本束同代号用过',
@@ -134,13 +146,18 @@ function descOptionsOf(pin: PinRow): { label: string; options: { value: string; 
 const unmatched = computed(
   () =>
     props.pins.filter(
-      (pin) => pin.state === '已用' && pin.signal.trim() && !matchSignal(pin.signal, BUILTIN_RULES)
+      (pin) =>
+        pin.state === '已用' && textOf(pin.signal).trim() && !matchSignal(textOf(pin.signal), BUILTIN_RULES)
     ).length
 )
 
 /** 类型不在词表里的孔：`搭铁` 这种 —— 按类型做的检查会对它们静默失效。 */
 const offVocab = computed(
-  () => props.pins.filter((pin) => pin.kind.trim() && !KINDS.includes(pin.kind.trim())).length
+  () =>
+    props.pins.filter((pin) => {
+      const kind = textOf(pin.kind).trim()
+      return kind !== '' && !KINDS.includes(kind)
+    }).length
 )
 
 /**
@@ -186,7 +203,7 @@ const blank = computed(() => props.pins.filter((pin) => pin.state === '空置').
 const reserved = computed(() => props.pins.filter((pin) => pin.state === '预留').length)
 /** 已用但没信号名 —— 这张表交出去之前必须清掉。 */
 const incomplete = computed(
-  () => props.pins.filter((pin) => pin.state === '已用' && !pin.signal.trim()).length
+  () => props.pins.filter((pin) => pin.state === '已用' && !textOf(pin.signal).trim()).length
 )
 const mismatched = computed(() => props.cavities > 0 && props.pins.length !== props.cavities)
 
@@ -245,7 +262,10 @@ function toneOf(state: string): string {
     </div>
 
     <!-- 有问题就明说，不折叠：这张表交出去之前这几条必须清掉 -->
-    <div v-if="incomplete || mismatched || noSource || unmatched || offVocab" class="warnbar">
+    <div v-if="incomplete || mismatched || noSource || unmatched || offVocab || padded" class="warnbar">
+      <span v-if="padded" class="soft">
+        这台是老数据：{{ padded }} 个字段缺失，已按空值读进来；保存一次就补齐
+      </span>
       <span v-if="incomplete">{{ incomplete }} 个已用孔没填信号名</span>
       <span v-if="noSource">{{ noSource }} 个电源 / 接地孔还没选来源</span>
       <span v-if="unmatched" class="soft">

@@ -225,6 +225,23 @@ describe('signalOptions：下拉分组', () => {
   })
 })
 
+describe('缺字段的老数据不许把界面带崩', () => {
+  it('行里连 `kind` / `desc` / `code` 都没有时，applyRule 与 descCandidates 都不炸', () => {
+    // 真发生过：老版本存的文件少几个键，`.trim()` 打在 undefined 上整页白屏
+    const broken = { no: '1', state: '已用', signal: 'B+' } as unknown as PinRow
+    expect(() => applyRule(broken, matchSignal('B+')!.rule)).not.toThrow()
+    expect(() => descCandidates([broken], '30')).not.toThrow()
+    expect(broken.code).toBe('30')
+    expect(broken.desc).toBe('常电电源')
+    expect(broken.kind).toBe('电源')
+  })
+
+  it('line 里没有 signal 时 matchSignal / normSignal 都不炸', () => {
+    expect(normSignal(undefined as unknown as string)).toBe('')
+    expect(matchSignal(undefined as unknown as string)).toBeNull()
+  })
+})
+
 describe('内置规则表本身', () => {
   it('代号唯一：重复的永远只会命中前一条，后面的等于没写', () => {
     const keys = BUILTIN_RULES.map((rule) => normSignal(rule.code))

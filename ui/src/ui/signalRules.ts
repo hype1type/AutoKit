@@ -706,35 +706,37 @@ export function matchSignal(
 export function applyRule(pin: PinRow, rule: SignalRule): string[] {
   const touched: string[] = []
 
-  if (!pin.code.trim()) {
+  // 字段读法一律容错：孔位是从 JSON 文件起来的，老数据 / 手改过的可能缺键，
+  // 一个 `.trim()` 打在 undefined 上就会把整张表带崩（真发生过）。
+  if (!(pin.code ?? '').trim()) {
     pin.code = rule.code
     touched.push('代号')
   }
 
-  const descIsFree = !pin.desc.trim() || pin.descSrc === '规则'
+  const descIsFree = !(pin.desc ?? '').trim() || pin.descSrc === '规则'
   if (descIsFree && pin.desc !== rule.desc) {
     pin.desc = rule.desc
     pin.descSrc = '规则'
     touched.push('功能描述')
   }
 
-  if (!pin.kind.trim() && rule.kind) {
+  if (!(pin.kind ?? '').trim() && rule.kind) {
     pin.kind = rule.kind
     touched.push('类型')
   }
-  if (!pin.dir.trim() && rule.dir) {
+  if (!(pin.dir ?? '').trim() && rule.dir) {
     pin.dir = rule.dir
     touched.push('方向')
   }
-  if (pin.wire === null && rule.wire !== undefined && rule.wire !== null) {
+  if ((pin.wire ?? null) === null && rule.wire !== undefined && rule.wire !== null) {
     pin.wire = rule.wire
     touched.push('线径')
   }
-  if (pin.currentMa === null && rule.amp !== undefined && rule.amp !== null) {
+  if ((pin.currentMa ?? null) === null && rule.amp !== undefined && rule.amp !== null) {
     pin.currentMa = rule.amp
     touched.push('额定电流')
   }
-  if (!pin.remark.trim() && rule.remark) {
+  if (!(pin.remark ?? '').trim() && rule.remark) {
     pin.remark = rule.remark
     touched.push('备注')
   }
@@ -767,7 +769,7 @@ export function descCandidates(
   for (const pin of pins) {
     const same = normSignal(pin.code) === key || normSignal(pin.signal) === key
     if (!same) continue
-    const desc = pin.desc.trim()
+    const desc = (pin.desc ?? '').trim()
     if (!desc) continue
     const hit = seen.get(desc)
     if (hit) {
