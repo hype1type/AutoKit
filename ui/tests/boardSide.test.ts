@@ -112,3 +112,61 @@ describe('吊线再分支', () => {
     expect(second!.y).not.toBe(first!.y)
   })
 })
+
+/**
+ * 一个分支点、同一侧挂两台：**出口只有一个**。
+ *
+ * 两台护套要让开（否则叠成一条竖线），但线都从分支点那一点分出去。以前第二台
+ * 的竖线直接落在「让开以后」的主干位置上，图上看起来像主干中间凭空长出一条线，
+ * 和那个分支点毫无关系 —— HX-0101 的分支点 C 就是坏在这上面。
+ */
+function twoDown(): BoardSource {
+  const connectors = [conn('c1', 'CN1', 4), conn('c2', 'CN2', 6), conn('c3', 'CN3', 2), conn('c4', 'CN4', 4)]
+  const nodes = [
+    node('n1', '接插件', 'c1', 'HX.CN1'),
+    node('nc', '分支点', '', '分支点 C'),
+    node('n2', '接插件', 'c2', 'HX.CN2'),
+    node('n3', '接插件', 'c3', 'HX.CN3'),
+    node('nb', '分支点', '', '分支点 B'),
+    node('n4', '接插件', 'c4', 'HX.CN4')
+  ]
+  const segments: TreeSegmentRow[] = [
+    segment('n1', 'nc', 400),
+    segment('nc', 'nb', 300),
+    segment('nb', 'n4', 200),
+    // 同一个点、同一侧（都朝下）的两台
+    { ...segment('nc', 'n2', 250), dir: '下' },
+    { ...segment('nc', 'n3', 250), dir: '下' }
+  ]
+  return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
+}
+
+describe('同一分支点分出两条（同侧）', () => {
+  it('第二台有一条横线接回分支点，不从主干中间长出来', () => {
+    const board = buildBoard(twoDown(), { kind: 'all' })
+    const cn2 = board.houses.find((item) => item.code === 'CN2')
+    const cn3 = board.houses.find((item) => item.code === 'CN3')
+    expect(cn2?.drop).not.toBeNull()
+    expect(cn3?.drop).not.toBeNull()
+
+    // 第一台的竖线就落在分支点上：没有横线
+    expect(cn2!.feed).toBeNull()
+    // 第二台必须有一条横线，起点正好是分支点的 x
+    expect(cn3!.feed).not.toBeNull()
+    expect(cn3!.feed!.x1).toBeCloseTo(cn2!.drop!.x, 1)
+    expect(cn3!.feed!.y1).toBeCloseTo(cn3!.feed!.y2, 1)
+    // 横线终点就是它自己那条竖线的 x
+    expect(cn3!.feed!.x2).toBeCloseTo(cn3!.drop!.x, 1)
+  })
+
+  it('两台都不重叠，横线拉在基线外侧而不是压在主干上', () => {
+    const board = buildBoard(twoDown(), { kind: 'all' })
+    const cn2 = board.houses.find((item) => item.code === 'CN2')!
+    const cn3 = board.houses.find((item) => item.code === 'CN3')!
+    expect(cn3.x).toBeGreaterThan(cn2.x + cn2.w)
+    // 横线不能在主干那条线上：否则和主干重合，等于没画
+    expect(cn3.feed!.y1).not.toBeCloseTo(board.trunk.y, 1)
+    // 第二台的竖线从横线那儿起，不再一路落到主干
+    expect(cn3.drop!.y2).toBeCloseTo(cn3.feed!.y1, 1)
+  })
+})

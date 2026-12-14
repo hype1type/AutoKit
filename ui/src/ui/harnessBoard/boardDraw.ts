@@ -607,25 +607,46 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), pal.ink, pal)
   }
 
+  /*
+   * 分支点出口 → 吊件落点的横线：同一个分支点上挂了好几台时才有（`house.feed`）。
+   * 先画横线，再画竖线，读起来才是「从那个点分出去，各自下垂」。
+   */
+  for (const house of board.houses) {
+    const feed = house.feed
+    if (feed === null) continue
+    line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(DROP_W), pal.ink, pal)
+  }
+
   // 吊线：从汇总线拉到主干，落点画个小圆头
   for (const house of board.houses) {
     const drop = house.drop
     if (drop === null) continue
     line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), pal.ink, pal)
-    // 落点正好是个分支点（主干上的、或母件脚下的子分支点），圆头交给那边画的环
+    /*
+     * 落点正好是个分支点（主干上的、或母件脚下的子分支点），圆头交给那边画的环。
+     * 有 `feed` 的吊件，落点不在主干上而是在横线末端 —— 真正的落点是横线起点，
+     * 判断与圆头都按那个点算，否则主干上会多出一个没有意义的墩子。
+     */
+    const footX = house.feed === null ? drop.x : house.feed.x1
     const onTrunk = Math.abs(house.baseY - TRUNK_Y) < 1
-    const onBranch =
-      (onTrunk && board.branches.some((item) => Math.abs(item.x - drop.x) < 1)) ||
-      board.sideBranches.some(
-        (item) => Math.abs(item.x - drop.x) < 1 && Math.abs(item.y - drop.y2) < 1
-      )
+    /*
+     * 主干上的吊件：落点是不是那个分支点，只看 x（分支点的环画在基线上）。
+     * 有 `feed` 的吊件落点在横线末端，真正挂在分支点上的是横线起点，按起点判。
+     * 二级分支的吊件才需要连 y 一起比 —— 子分支点有自己的一条基线。
+     */
+    const onBranch = onTrunk
+      ? board.branches.some((item) => Math.abs(item.x - footX) < 1)
+      : house.feed === null &&
+        board.sideBranches.some(
+          (item) => Math.abs(item.x - footX) < 1 && Math.abs(item.y - drop.y2) < 1
+        )
     if (onBranch) continue
     ctx.beginPath()
     // 主干粗了以后，2.2 的小圆头会被埋进束里：半径至少比束的半宽大一截
     ctx.arc(
-      drop.x,
+      footX,
       drop.y2,
-      Math.max(2.2, onTrunk ? runWidthAt(board, drop.x) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
+      Math.max(2.2, onTrunk ? runWidthAt(board, footX) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
       0,
       Math.PI * 2
     )

@@ -45,6 +45,14 @@ const SCALE = 0.6
 export const TRUNK_Y = 600
 
 /**
+ * 同一个分支点上同侧挂了好几台时，后面几台的横线拉在基线外多远（世界单位）。
+ *
+ * 不能是 0：几条线的横线和主干重合在一起，看起来就成了「从主干中间长出一条线」，
+ * 分支点等于没画出来。30 够分出「一起捆扎了一小段再分开」的那一小段。
+ */
+const FEED_GAP = 30
+
+/**
  * 主干笔宽的上下限（世界单位）。下限比原来的 2.4 略细、上限加粗，
  * 这样「A 之后束明显变细」在图上才看得出来。
  */
@@ -177,6 +185,14 @@ export interface BoardHouse {
   rail: { x1: number; y1: number; x2: number; y2: number }
   /** 汇总线到主干的那一截：只有上/下挂有；`text` 是段长。 */
   drop: { x: number; y1: number; y2: number; text: string } | null
+  /**
+   * 出口到本台落点的那一小段横线：**同一个分支点上挂了好几台时才有**。
+   *
+   * 分支点只有一个出口（`feed.x1` 就在那个环上），几台护套并排让开之后各自由
+   * 一条横线接过去，竖线再从横线末端垂下。没有它，第二台起会把自己的竖线
+   * 直接落到让开后的主干位置，看起来像「主干中间凭空长出一条线」。
+   */
+  feed: { x1: number; y1: number; x2: number; y2: number } | null
   /** 这一台挂在哪条基线上（主干 `TRUNK_Y`，二级分支是子分支点的 y）。 */
   baseY: number
   /** 落到主干的 x。 */
@@ -437,6 +453,23 @@ interface Placement {
   baseY?: number
   /** 侧向最少要让开多少（默认 `MIN_DROP`）：二级分支不用让那么远。 */
   minDrop?: number
+  /**
+   * 这条吊件真正从哪个 x 分出去（缺省 = `at`）。
+   *
+   * 同一个分支点上挂好几台（都标「下」）时，几台要并排让开，否则护套叠成一条竖线；
+   * 但**出口只有一个**：都在分支点那个点上。没有这个字段，第二台起就会把自己的竖线
+   * 落到「让开以后」的主干位置上 —— 图上看起来像从主干中间长出一条线，
+   * 和那个分支点毫无关系（HX-0101 的分支点 C 就是这样）。
+   */
+  feedX?: number
+  /**
+   * 这条吊件的竖线从哪条 y 开始（缺省 = 基线 `baseY`）。
+   *
+   * 同一个分支点上同侧挂了好几台时，第一台照旧直接从分支点垂下；后面几台在基线
+   * 外 `FEED_GAP` 处拉一条横线过去再垂下 —— 分支点那儿本来就是捆扎的一段，
+   * 几条线并行一小段再分开，正是现场的样子。
+   */
+  feedY?: number
 }
 
 /**
@@ -817,7 +850,21 @@ function readPlacements(source: BoardSource): {
         const at = item.x + used
         const box = boxOf(connById.get(target.connector))
         cursorOf.set(key, used + box.w + SIDE_GAP)
-        placements.push({ connector: target.connector, side, at, mm: segment.lengthMm })
+        /*
+         * 同一个点、同一侧挂了好几台：出口只有分支点那一个，几台并排让开之后
+         * 由一条横线接回分支点（`feedX` / `feedY`）。第一台的 `at` 就等于分支点的 x，
+         * 照旧直接从分支点垂下；第二台起才需要那条横线 —— 否则它的竖线落在
+         * 「让开以后」的主干位置上，图上看起来像从主干中间凭空长出一条线
+         * （HX-0101 的分支点 C 就是这样）。
+         */
+        placements.push({
+          connector: target.connector,
+          side,
+          at,
+          mm: segment.lengthMm,
+          feedX: item.x,
+          feedY: used > 0 ? TRUNK_Y + (side === 'up' ? -FEED_GAP : FEED_GAP) : undefined
+        })
         segX.set(segment.id, { x1: item.x, x2: item.x })
 
         /*
@@ -1159,9 +1206,18 @@ function buildBranches(
       level = 'info'
       note = `并接 ${gain.names.join('、')}：进 ${pass} 根、出 ${own + along} 根，多的 ${diff} 根是同一根铜在这里压接分出去的`
     } else if (own === 0 && pass > 0) {
-      // 一个「过路点」：线都穿过去了，没有一根在这里分开 —— 它不是分叉点，只是主干上多了一个节点
       level = 'info'
-      note = `没有一根线在这里分开（进入 ${pass} 根、继续 ${along} 根）：要么把设备挂到它下面，要么删掉它`
+      /*
+       * 分出去 0 根有两种完全不同的原因，**不能说成同一句**：
+       *
+       * - 这个点下面根本没挂设备（多半是多按了一下「加分叉点」）→ 该挂设备或删掉；
+       * - 设备挂上了，但它们一台都没接线（孔位还没录、或者孔全是空置/预留）→
+       *   这时说「要么把设备挂到它下面」等于让人做一件已经做完的事。
+       */
+      note =
+        devices.length > 0
+          ? `分出去 ${devices.length} 台（${devices.join('、')}），但一根线都没接到它们的孔上：先把孔位录好、把要接的孔设成「已用」，再在导线表里连过去`
+          : `没有一根线在这里分开（进入 ${pass} 根、继续 ${along} 根）：要么把设备挂到它下面，要么删掉它`
     } else if (own <= 1 && pass <= 2) {
       level = 'info'
       note = '只有一进一出的小吊点，可考虑与相邻分支点合并'
@@ -1214,6 +1270,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
   const dots: { x: number; y: number }[] = []
   let rail = { x1: placement.at, y1: TRUNK_Y, x2: placement.at, y2: TRUNK_Y }
   let drop: BoardHouse['drop'] = null
+  let feed: BoardHouse['feed'] = null
 
   if (placement.side === 'left') {
     x = placement.at - LINE_LEN - STUB - w
@@ -1252,7 +1309,16 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     y = placement.side === 'up' ? dotY - STUB - h : dotY + STUB
     for (const offset of offsets) dots.push({ x: placement.at - half + offset, y: dotY })
     rail = { x1: dots[0]?.x ?? placement.at, y1: railY, x2: dots[dots.length - 1]?.x ?? placement.at, y2: railY }
-    drop = { x: placement.at, y1: railY, y2: baseY, text: String(placement.mm ?? '') }
+    /*
+     * 竖线从哪儿起：第一台直接从基线（分支点）垂下；同一个点上同侧的第二台起，
+     * 从基线外 `FEED_GAP` 处的横线垂下 —— 所以 `drop.y2` 也跟着抬/降到那儿。
+     */
+    const footY = placement.feedY ?? baseY
+    drop = { x: placement.at, y1: railY, y2: footY, text: String(placement.mm ?? '') }
+    const origin = placement.feedX ?? placement.at
+    if (Math.abs(origin - placement.at) > 0.5) {
+      feed = { x1: origin, y1: footY, x2: placement.at, y2: footY }
+    }
   }
 
   return {
@@ -1272,6 +1338,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     dots,
     rail,
     drop,
+    feed,
     baseY,
     trunkX: placement.at
   }
