@@ -344,6 +344,63 @@ describe('layoutFlow（结构抽屉的主线式布局）', () => {
     expect(xy(layout, 'n-5').y).toBeGreaterThan(hub.y)
   })
 
+  /**
+   * `hx-0101` 的分支点 C：同一个点分出两台（C01 / C02）都填了「下」。
+   *
+   * 图纸上是并排吊着（同一个 `railY`，靠 `feed` 横线接回分支点），结构图以前把两支
+   * 摆在同一条竖线上、只是一深一浅 —— 读起来像「一台串一台」，和图纸对不上。
+   */
+  it('同一分支点同侧分出两条：并排（同一高度、横向各占一列）', () => {
+    const layout = flow(
+      [
+        node('r', '接插件', 'c-0'),
+        node('c'),
+        node('b'),
+        node('c01', '接插件', 'c-1'),
+        node('c02', '接插件', 'c-2')
+      ],
+      [
+        segment('r', 'c', 350),
+        segment('c', 'b', 459),
+        { ...segment('c', 'c01', 300), id: 's-a', dir: '下' },
+        { ...segment('c', 'c02', 300), id: 's-b', dir: '下' }
+      ]
+    )
+    const at = xy(layout, 'c')
+    const first = xy(layout, 'c01')
+    const second = xy(layout, 'c02')
+    // 两台都吊在下边、同一个高度档（像图纸的同一个 railY）
+    expect(first.y).toBeGreaterThan(at.y)
+    expect(second.y).toBe(first.y)
+    // 横向另起一列，不是在同一根竖线上往下叠
+    expect(second.x).toBeGreaterThan(first.x)
+    expect(second.x - first.x).toBeGreaterThanOrEqual(60)
+  })
+
+  it('同侧三支时主轴节点让开，不压在第 3 支身上', () => {
+    const layout = flow(
+      [
+        node('r', '接插件', 'c-0'),
+        node('c'),
+        node('b'),
+        node('c01', '接插件', 'c-1'),
+        node('c02', '接插件', 'c-2'),
+        node('c03', '接插件', 'c-3')
+      ],
+      [
+        segment('r', 'c', 350),
+        segment('c', 'b', 459),
+        { ...segment('c', 'c01', 300), dir: '下' },
+        { ...segment('c', 'c02', 300), dir: '下' },
+        { ...segment('c', 'c03', 300), dir: '下' }
+      ]
+    )
+    const last = xy(layout, 'c03')
+    const next = xy(layout, 'b')
+    // 主轴节点必须在最后一支的右边（留出那一格 + 缝），不然会压字
+    expect(next.x - last.x).toBeGreaterThanOrEqual(60)
+  })
+
   it('主轴必须穿过分支点：末端接插件那条长链不许把主干拐走', () => {
     // `r` 下两支：`j`（分支点，只带一台件）和 `p`（接插件，还接了 3 段）。
     // 按「子树段数最多」选主轴的旧写法会拐进 `p`；图纸的主干永远穿过分支点。
@@ -603,12 +660,17 @@ describe('分支段方向（上 / 下 / 右）', () => {
     expect(xy(layout, 'n-5').y).toBeLessThan(at.y)
   })
 
-  it('两台都填「上」时也要错开，不许叠成一个点', () => {
+  it('两台都填「上」时并排挂（横向各占一列），不叠成一个点', () => {
     const layout = hub([withDir('n-2', 'n-4', '上'), withDir('n-2', 'n-5', '上')])
     const at = xy(layout, 'n-2')
-    expect(xy(layout, 'n-4').y).toBeLessThan(at.y)
-    expect(xy(layout, 'n-5').y).toBeLessThan(at.y)
-    expect(xy(layout, 'n-4').y).not.toBe(xy(layout, 'n-5').y)
+    const first = xy(layout, 'n-4')
+    const second = xy(layout, 'n-5')
+    expect(first.y).toBeLessThan(at.y)
+    expect(second.y).toBeLessThan(at.y)
+    // 同侧两支：图纸里是并排（同一个 railY），结构图也一样 —— 横向让开，不往下叠
+    expect(second.x).toBeGreaterThan(first.x)
+    // 坐标不许重合
+    expect(Math.abs(second.x - first.x) + Math.abs(second.y - first.y)).toBeGreaterThan(30)
   })
 
   it('填「右」：从父节点往前接，横坐标往右推一段，不贴在父节点正下方', () => {

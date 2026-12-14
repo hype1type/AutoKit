@@ -185,6 +185,15 @@ export const DEFAULT_SEG_MM = 300
  * 主轴就老老实实按段长走。
  */
 const FLOW_LEG_GAP = 26
+/**
+ * 同一侧（都向上 / 都向下）有多支时，每支横向占的最小格子。
+ *
+ * 图纸那边同一分支点分出两台也是**顺着让开**的（`boardModel` 的 `cursorOf`），
+ * 结构图以前把同侧两支画在同一条竖线上 —— 一上一下叠着看，像「一台串一台」，
+ * 和图纸的「一个点分出两条」不是一回事。这个数要容得下节点标记（直径 11）
+ * 加下面的名字（「分支点 C」约 50px）。
+ */
+const FLOW_LEG_W = 78
 const FLOW_PAD_L = 30
 const FLOW_PAD_T = 26
 const FLOW_PAD_R = 60
@@ -322,8 +331,8 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
   const advanceOf = new Map<string, number>()
   /** 侧枝相对父节点的上下偏移（key = 段 id），`measure` 里定，`place` 里照用。 */
   const offsets = new Map<string, number>()
-  /** 「右」向侧枝相对父节点往前推多远（key = 段 id），其余段是 0。 */
-  const dxOf = new Map<string, number>()
+  /** 侧枝相对父节点横向推多远（key = 段 id）：`右` 支至少推一段，同侧第 2 支起再让一格。 */
+  const legDxOf = new Map<string, number>()
   const measuring = new Set<string>()
 
   function measure(id: string): FlowBlock {
@@ -339,10 +348,11 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
     let right = 0
     let up = SELF_UP
     let down = SELF_DOWN
-    let accUp = 0
-    let accDown = 0
     let sideRight = 0
     let sides = 0
+    /** 上 / 下两侧各自的横向游标：同侧第 2 支从这一格继续往右排。 */
+    let upX = 0
+    let downX = 0
 
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
@@ -361,36 +371,51 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
        * 又不会让一个 8 米的段把侧枝甩到一屏之外。
        */
       const lift = Math.min((segment.lengthMm ?? DEFAULT_SEG_MM) * FLOW_K * 0.5, 96)
-      const span = FLOW_DY + lift + sub.up + sub.down
+      /*
+       * 纵向**不按「上一支占了多少」往下推**：同侧的第 2 支已经在右边另起一列了，
+       * 再往下叠一层就变成「一台串一台」的斜排。图纸里同一分支点分出的两台是并排挂的
+       * （同一个 `railY`），这里也取同一档深度 —— 各自按自己段长算出 `lift`，
+       * 所以「这根支吊得比那根深」照样看得出来。
+       */
+      const depth = FLOW_DY + lift + sub.up
+      const span = depth + sub.down
       if (upwards) {
-        // 负偏移：这一支的顶边离上一块（或主干）还有 FLOW_DY
-        offsets.set(segment.id, -(accUp + FLOW_DY + lift + sub.up))
-        accUp += span
+        // 负偏移：这一支的顶边离主干还有 FLOW_DY
+        offsets.set(segment.id, -depth)
+        up = Math.max(up, span)
       } else {
-        offsets.set(segment.id, accDown + FLOW_DY + lift + sub.up)
-        accDown += span
+        offsets.set(segment.id, depth)
+        down = Math.max(down, span)
       }
       /*
-       * 「右」支不站在父节点正下方，而是从父节点往前走出去：横向要多让出这一段的长度，
-       * 纵向仍用下面那一支的偏移（不然它和已经堆在下面的支会互相压）。
+       * 横向：同侧的支必须排成一条列，不许叠在同一根竖线上。
+       *
+       * `右` 支的「往前走出去一段」也算横向位移 —— 它和「为了让开而错开」是同一件事，
+       * 以前拆成两个 map、只有 `右` 支有值，于是 `hx-0101` 里分支点 C 分出的两台
+       * 都落在 C 的正下方同一条竖线（图上看着像串联），图纸上却是一左一右分出两条。
        */
-      if (dir === 'right') {
-        const step = stepOf(segment)
-        dxOf.set(segment.id, step)
-        sideRight = Math.max(sideRight, step + sub.right)
-      } else {
-        sideRight = Math.max(sideRight, sub.right)
-      }
+      const base = dir === 'right' ? stepOf(segment) : 0
+      const shift = base + (upwards ? upX : downX)
+      legDxOf.set(segment.id, shift)
+      const slot = Math.max(sub.right, FLOW_LEG_W)
+      if (upwards) upX = shift + slot + FLOW_LEG_GAP
+      else downX = shift + slot + FLOW_LEG_GAP
+      // 簇的右边界：第 1 支还压在父节点正上/正下方，只有它自己向右长才占地方；
+      // 第 2 支起是自己另起的一列，整格都要算进来，不然主轴节点会压在它身上
+      sideRight = Math.max(
+        sideRight,
+        shift > 0 ? shift + Math.max(sub.right, FLOW_LEG_W) : sub.right
+      )
     }
 
-    up = Math.max(up, accUp)
-    down = Math.max(down, accDown)
     right = Math.max(right, sideRight)
 
     if (trunk !== undefined) {
       const sub = measure(trunk.to)
-      // 主轴要推得比侧枝簇远，否则会长的侧枝会伸进下一个主轴节点
-      const advance = Math.max(stepOf(trunk), sides > 0 ? sideRight + FLOW_LEG_GAP : 0)
+      // 主轴要推得比侧枝簇远，否则会长的侧枝会伸进下一个主轴节点。
+      // 判据是「簇真的占了横向」（`sideRight`），不看有几支是自动方向：
+      // 全部显式标了上/下时 `sides` 还是 0，以前就这么被吃掉，簇会钻到主轴节点底下
+      const advance = Math.max(stepOf(trunk), sideRight > 0 ? sideRight + FLOW_LEG_GAP : 0)
       advanceOf.set(id, advance)
       right = Math.max(right, advance + sub.right)
       // 主轴是一条水平线：上下都按并集取，别让侧枝伸出主轴子树的范围
@@ -433,9 +458,9 @@ export function layoutFlow(nodes: TreeNodeRow[], segments: TreeSegmentRow[]): Fl
 
     for (const segment of list) {
       if (trunk !== undefined && segment.id === trunk.id) continue
-      // 吊线横坐标不动（竖直下去），只在上下方向让开 —— 图纸也是这么吊的；
-      // 只有显式标了「右」的那几支要额外往前推一段（`dxOf` 里只有它们有值）
-      place(segment.to, x + (dxOf.get(segment.id) ?? 0), y + (offsets.get(segment.id) ?? FLOW_DY))
+      // 吊线横坐标：同侧第一支就在父节点正上/正下方，第 2 支起往右让一格；
+      // 显式标了「右」的那几支再额外往前推一段（`legDxOf` 里已含）
+      place(segment.to, x + (legDxOf.get(segment.id) ?? 0), y + (offsets.get(segment.id) ?? FLOW_DY))
     }
   }
 

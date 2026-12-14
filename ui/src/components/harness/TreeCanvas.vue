@@ -231,6 +231,23 @@ function isVertical(edge: FlowEdge): boolean {
   return Math.abs(to.x - from.x) < 2
 }
 
+/**
+ * 侧枝为了避开同侧另一支而横向让开时，横段落在哪条 y 上（`null` = 不是这种斜折）。
+ *
+ * 同一分支点分出两条、又都吊在同一边时，第 2 条在 `x` 上让开一格 —— 这时若照老规矩
+ * 画成一条斜线，读起来像「这两个点斜着走」，还会从主干那一横上穿过去。改成
+ * 竖 → 横 → 竖：分叉的位置在父节点下方一点点，和图纸的「从这一点分出去」一致。
+ */
+function legBendY(edge: FlowEdge): number | null {
+  if (edge.dir === '右') return null
+  const from = points.value.get(edge.from)
+  const to = points.value.get(edge.to)
+  if (!from || !to) return null
+  if (Math.abs(to.x - from.x) < 2 || Math.abs(to.y - from.y) < 2) return null
+  const d = to.y - from.y
+  return from.y + Math.max(18, Math.min(Math.abs(d) * 0.35, 44)) * Math.sign(d)
+}
+
 function edgePath(edge: FlowEdge): string {
   const from = points.value.get(edge.from)
   const to = points.value.get(edge.to)
@@ -243,6 +260,12 @@ function edgePath(edge: FlowEdge): string {
     const vx = to.x
     const step = to.y > from.y ? 1 : -1
     return `M ${from.x + 7} ${from.y} L ${vx} ${from.y} L ${vx} ${to.y - 8 * step}`
+  }
+  // 同侧多支错开：竖 → 横 → 竖
+  const bend = legBendY(edge)
+  if (bend !== null) {
+    const step = to.y > from.y ? 1 : -1
+    return `M ${from.x} ${from.y + 8 * step} L ${from.x} ${bend} L ${to.x} ${bend} L ${to.x} ${to.y - 8 * step}`
   }
   // 端点各自朝「远离自己」的方向让 8px：向上的吊线和向下的吊线不一样，
   // 一律写死 `+8` 会让线头从标记里穿出去
@@ -261,6 +284,11 @@ function edgeLabelAt(edge: FlowEdge): { x: number; y: number; anchor: 'middle' |
   if (!from || !to) return { x: 0, y: 0, anchor: 'middle' }
   if (isVertical(edge)) {
     return { x: from.x + 9, y: (from.y + to.y) / 2 + 3, anchor: 'start' }
+  }
+  // 斜折的侧枝：字压在横段上（摆在父节点正下方那条竖线外侧会盖住别的支）
+  const bend = legBendY(edge)
+  if (bend !== null) {
+    return { x: (from.x + to.x) / 2, y: bend - 5, anchor: 'middle' }
   }
   return { x: (from.x + to.x) / 2, y: from.y - 9, anchor: 'middle' }
 }

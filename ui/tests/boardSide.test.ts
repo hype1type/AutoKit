@@ -141,6 +141,55 @@ function twoDown(): BoardSource {
   return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
 }
 
+/**
+ * 吊线长度必须是**比例**，不是「统一兜底到某个长度」。
+ *
+ * `hx-0101` 里 CN3 的段是 200mm、CN2 是 350mm、CN4 是 750mm，以前三者都被
+ * `max(mm × 0.6, 260)` 兜成同一个 260px —— 图上完全看不出「这束多长」，
+ * 而这正是线束总图最该表达的信息。有线的孔才量得出来，所以每台给一根线。
+ */
+function threeDrops(): BoardSource {
+  const connectors = [
+    conn('c1', 'CN1', 4),
+    conn('c2', 'CN2', 2),
+    conn('c3', 'CN3', 2),
+    conn('c4', 'CN4', 2)
+  ]
+  const nodes = [
+    node('n1', '接插件', 'c1', 'HX.CN1'),
+    node('na', '分支点', '', '分支点 A'),
+    node('n2', '接插件', 'c2', 'HX.CN2'),
+    node('n3', '接插件', 'c3', 'HX.CN3'),
+    node('n4', '接插件', 'c4', 'HX.CN4'),
+    node('nb', '分支点', '', '分支点 B')
+  ]
+  const segments: TreeSegmentRow[] = [
+    segment('n1', 'na', 800),
+    segment('na', 'nb', 600),
+    { ...segment('na', 'n2', 200), dir: '上' },
+    { ...segment('na', 'n3', 350), dir: '下' },
+    { ...segment('na', 'n4', 750), dir: '下' }
+  ]
+  return { connectors, pins: [], wires: [], tree: { nodes, segments, problems: [] } }
+}
+
+describe('吊线长度按段长等比', () => {
+  it('200 / 350 / 750 三段画出来是三档长度，不再是同一个数', () => {
+    const board = buildBoard(threeDrops(), { kind: 'all' })
+    const lengthOf = (code: string): number => {
+      const house = board.houses.find((item) => item.code === code)!
+      return Math.abs(house.drop!.y2 - house.drop!.y1)
+    }
+    const short = lengthOf('CN2')
+    const mid = lengthOf('CN3')
+    const long = lengthOf('CN4')
+    expect(short).toBeLessThan(mid)
+    expect(mid).toBeLessThan(long)
+    // 750 : 350 ≈ 2.14（不是兜底之后的那种 1 : 1）
+    expect(long / mid).toBeGreaterThan(1.9)
+  })
+})
+
 describe('同一分支点分出两条（同侧）', () => {
   it('第二台有一条横线接回分支点，不从主干中间长出来', () => {
     const board = buildBoard(twoDown(), { kind: 'all' })

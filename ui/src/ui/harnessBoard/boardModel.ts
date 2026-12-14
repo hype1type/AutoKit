@@ -29,8 +29,15 @@ const COL_GAP = 24
 const LINE_LEN = 84
 /** 圆点离护套的距离。 */
 const STUB = 9
-/** 上/下挂的最小垂直距离：护套 + 端子线 + 汇总线，再近就压到主干上。 */
-const MIN_DROP = 260
+/**
+ * 上/下挂的**最短**画多长（不是比例尺）：只够放下护套上方那行长度字和圆点。
+ *
+ * 以前这里是 260，而且同时当「没填长度的默认值」用 —— 结果是 200mm 的段
+ * （200×0.6=120）和 750mm 的段（450）**都被撑成一样长的 260**，
+ * 「图上谁长谁短」这条最该有的信息被这条兜底吃掉了（HX-0101 的 CN3 200 与 CN2 350
+ * 画出来一样长）。比例归比例、兜底归兜底，两件事分开。
+ */
+const DROP_MIN = 90
 /** 二级分支点离母件外缘多远：只是「再分一层」的意思，不必像主干吊线那么远。 */
 const SIDE_GAP = 46
 /** 二级分支上的接插件离子分支点多远（最小）。 */
@@ -451,7 +458,7 @@ interface Placement {
   mm: number | null
   /** 挂靠的基线（默认主干）；子分支上的接插件从子分支点起算。 */
   baseY?: number
-  /** 侧向最少要让开多少（默认 `MIN_DROP`）：二级分支不用让那么远。 */
+  /** 侧向最少要让开多少（默认 `DROP_MIN`）：二级分支下面还挂着环，要留得更宽。 */
   minDrop?: number
   /**
    * 这条吊件真正从哪个 x 分出去（缺省 = `at`）。
@@ -872,8 +879,7 @@ function readPlacements(source: BoardSource): {
          * 继续往下画（`layoutUnder` 递归）。以前这些子树整棵都不出现在图上（静默消失）：
          * 现在每一层都有一个环 + 一条短线，下面的接插件真的有位置可摆。
          */
-        const mm = segment.lengthMm ?? DEFAULT_SEG_MM
-        const away = Math.max(mm * SCALE, MIN_DROP)
+        const away = dropOf(segment.lengthMm, DROP_MIN)
         const railY = side === 'up' ? TRUNK_Y - away : TRUNK_Y + away
         const edgeY =
           side === 'up'
@@ -1243,12 +1249,23 @@ function buildBranches(
   })
 }
 
+/**
+ * 一条吊线画多长：**按段长等比**（`mm × SCALE`），只有短得放不下护套上方那行字时才兜住。
+ *
+ * `floor` 不是比例尺，是「再短也要留出这一块」。一级吊线用 `DROP_MIN`，二级分支下面
+ * 还挂着环，所以传 `SIDE_DROP`。两处（给 `layoutUnder` 算第二层基线 y、`placeHouse`
+ * 里画护套）**必须调同一个函数** —— 各写一遍就会错开一截，环和方块对不上。
+ */
+function dropOf(mm: number | null, floor: number): number {
+  return Math.max((mm ?? DEFAULT_SEG_MM) * SCALE, floor)
+}
+
 function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPin[]): BoardHouse {
   // `on` 是「串在主干上的件」：竖放、帘子从下缘出，和吊件同一套排法
   const vertical = placement.side !== 'left' && placement.side !== 'right'
   // 挂在哪条基线上：一级吊线是主干，二级分支是它上头那个子分支点
   const baseY = placement.baseY ?? TRUNK_Y
-  const minDrop = placement.minDrop ?? MIN_DROP
+  const minDrop = placement.minDrop ?? DROP_MIN
   const base = cavityGrid(connector.cavities)
   const grid = orientGrid(base, vertical)
   const w = HEAD_PAD * 2 + grid.cols * CELL_W
@@ -1302,7 +1319,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
       y2: railY
     }
   } else {
-    const away = Math.max((placement.mm ?? minDrop) * SCALE, minDrop)
+    const away = dropOf(placement.mm, minDrop)
     const railY = placement.side === 'up' ? baseY - away : baseY + away
     const dotY = placement.side === 'up' ? railY - LINE_LEN : railY + LINE_LEN
     x = placement.at - w / 2
