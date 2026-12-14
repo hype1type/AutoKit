@@ -718,9 +718,9 @@ fn snapshot_restores_previous_content() {
 #[test]
 fn seed_chain_wires_connectors_in_order() {
     let connectors = vec![connector("c-0001", "HX-0101.C01"), connector("c-0002", "HX-0101.C02")];
-    assert!(seed_chain(&[]).0.is_empty(), "没有接插件就铺不出东西");
+    assert!(seed_chain(&[], 0).0.is_empty(), "没有接插件就铺不出东西");
 
-    let (nodes, segments) = seed_chain(&connectors);
+    let (nodes, segments) = seed_chain(&connectors, 0);
     assert_eq!(nodes.len(), 2);
     assert_eq!(nodes[0].id, "n-0001");
     assert_eq!(nodes[1].id, "n-0002");
@@ -729,6 +729,11 @@ fn seed_chain_wires_connectors_in_order() {
     assert_eq!(segments.len(), 1);
     assert_eq!((segments[0].from.as_str(), segments[0].to.as_str()), ("n-0001", "n-0002"));
     assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
+
+    // 水位：并接点已经占了 n-0001 时，结构节点必须从它后面起（同 id 会让并接点「指向自己」）
+    let (later, _) = seed_chain(&connectors, 3);
+    assert_eq!(later[0].id, "n-0004");
+    assert_eq!(later[1].id, "n-0005");
 }
 
 /// 占位 id → 正式 id：节点换号，边的两端必须跟着换，否则新节点一存就成孤儿。

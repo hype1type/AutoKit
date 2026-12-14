@@ -17,6 +17,13 @@ use super::{
     invalid_owned, problems_message, SpliceRow, WireDoc, WireHistoryRow, WireRow, WireStatsRow,
 };
 
+/// `n-0007` → `7`：只为了算序号水位。
+fn id_number(id: &str, prefix: &str) -> u32 {
+    id.strip_prefix(prefix)
+        .and_then(|rest| rest.parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
 /// 打开导线页：全表 + 统计 + 历史清单。
 pub fn wire_doc(project: &str, harness_id: &str) -> CmdResult<WireDoc> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
@@ -70,18 +77,56 @@ pub fn save_wires(
 
     // 并接点：先补 id（前端不可能知道 `n-0007` 有没有被用掉）
     let mut splice_nodes: Vec<Node> = splices.into_iter().map(SpliceRow::into_node).collect();
+
+    // **并接点和结构节点共用 `n-` 号池，两边必须互相避让。**
+    //
+    // 以前这里只按「现存节点的最大号」补空 id，而两条写入路径互不知情：
+    // 先存导线（树还是空的，并接点拿到 `n-0001`）、后铺走向（`node_seq` 仍是 0，
+    // 结构节点也从 `n-0001` 起）—— 同一个 id 既是接插件又是并接点，并接点于是
+    // 「指向自己」，图上算不出压接位置、彻底不显示（h-0003 就是这么坏的）。
+    //
+    // 现在：空 id 按水位补；**撞号的换号**（老数据自愈），并把指向它的导线端点
+    // 一起改过去；存完把水位抬到已用最大号，后面铺走向不会再捡到同一个号。
     let mut node_ids: Vec<String> = harness
         .nodes
         .iter()
-        .map(|node| node.id.clone())
-        .filter(|id| !id.trim().is_empty())
+        .filter(|node| harness::NodeKind::parse(&node.kind) != harness::NodeKind::Splice)
+        .map(|node| node.id.trim().to_string())
+        .filter(|id| !id.is_empty())
         .collect();
+    let mut floor = harness.node_seq;
+    let mut renames: Vec<(String, String)> = Vec::new();
     for node in splice_nodes.iter_mut() {
-        if node.id.trim().is_empty() {
-            node.id = harness::next_id(node_ids.iter().map(String::as_str), "n-");
-            node_ids.push(node.id.clone());
+        let old = node.id.trim().to_string();
+        if !old.is_empty() && !node_ids.contains(&old) {
+            node_ids.push(old);
+            continue;
+        }
+        let fresh = harness::next_id_after(node_ids.iter().map(String::as_str), "n-", floor);
+        floor = floor.max(id_number(&fresh, "n-"));
+        node.id = fresh.clone();
+        node_ids.push(fresh.clone());
+        if !old.is_empty() {
+            renames.push((old, fresh));
         }
     }
+    // 端点存的是并接点 id：换号之后导线要跟着改，否则线指着刚腾出来的旧号
+    for (old, fresh) in &renames {
+        for wire in wires.iter_mut() {
+            if wire.from_node.trim() == old {
+                wire.from_node = fresh.clone();
+            }
+            if wire.to_node.trim() == old {
+                wire.to_node = fresh.clone();
+            }
+        }
+    }
+    let used_max = node_ids
+        .iter()
+        .map(|id| id_number(id, "n-"))
+        .max()
+        .unwrap_or(0);
+    harness.node_seq = harness.node_seq.max(floor).max(used_max);
     // 校验用的是「这棵树的节点 + 这次提交的并接点」——并接点换了名字，
     // 重名要在存盘之前就挡住
     let mut all_nodes: Vec<Node> = harness

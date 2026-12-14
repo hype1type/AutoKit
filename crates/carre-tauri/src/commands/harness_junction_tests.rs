@@ -177,3 +177,95 @@ fn splice_shows_up_as_a_dot_on_the_schematic() {
     assert_eq!(row.far_code, "466");
     assert!(row.far.no.is_empty());
 }
+
+/// 先存导线、后铺走向：两边都从 `n-0001` 起就会撞号，并接点于是「指向自己」，
+/// 图上算不出压接位置、彻底不显示（h-0003 的坏法）。这里钉住「同一 id 只有一个含义」。
+#[test]
+fn splice_never_shares_an_id_with_a_tree_node() {
+    let _guard = root();
+    let (id, first, _second) = wired_harness("T-SPL-007");
+
+    // ① 树还是空的：并接点先拿到 n-0001
+    let doc = save_wires(
+        PROJECT,
+        &id,
+        vec![wire_to_node((&first, "1"), "n-0001")],
+        vec![splice_row("466")],
+    )
+    .expect("存导线");
+    let splice_id = doc.splices[0].id.clone();
+    assert_eq!(splice_id, "n-0001", "树为空时就是第一个号");
+
+    // ② 现在铺走向：结构节点必须让开 n-0001
+    seed_tree(PROJECT, &id).expect("铺树");
+    let saved = CoreHarness::load(&id).expect("读回来");
+    let mut ids: Vec<&str> = saved.nodes.iter().map(|node| node.id.as_str()).collect();
+    ids.sort_unstable();
+    let count = ids.len();
+    ids.dedup();
+    assert_eq!(
+        ids.len(),
+        count,
+        "节点 id 撞号了：{:?}",
+        saved
+            .nodes
+            .iter()
+            .map(|node| (&node.id, &node.kind))
+            .collect::<Vec<_>>()
+    );
+    // 并接点的号不能被任何结构节点占着（这就是「指向自己」的成因）
+    let tree_ids: Vec<&str> = saved
+        .nodes
+        .iter()
+        .filter(|node| harness::NodeKind::parse(&node.kind) != harness::NodeKind::Splice)
+        .map(|node| node.id.as_str())
+        .collect();
+    for node in saved
+        .nodes
+        .iter()
+        .filter(|node| harness::NodeKind::parse(&node.kind) == harness::NodeKind::Splice)
+    {
+        assert!(!tree_ids.contains(&node.id.as_str()), "并接点 {} 和结构节点同号", node.id);
+    }
+}
+
+/// 撞号的老数据（已经坏在盘上）再存一次导线要**自愈**：并接点换号，指向它的导线跟着换。
+#[test]
+fn colliding_splice_id_is_renamed_and_wires_follow() {
+    let _guard = root();
+    let (id, first, _second) = wired_harness("T-SPL-008");
+    seed_tree(PROJECT, &id).expect("先铺树");
+    let tree = CoreHarness::load(&id).expect("读回来");
+    let node_id = tree
+        .nodes
+        .iter()
+        .find(|node| node.kind == "接插件")
+        .map(|node| node.id.clone())
+        .expect("有个接插件节点");
+
+    // 故意让并接点用接插件节点的 id（这就是坏数据的样子）
+    let doc = save_wires(
+        PROJECT,
+        &id,
+        vec![wire_to_node((&first, "1"), &node_id)],
+        vec![SpliceRow {
+            id: node_id.clone(),
+            name: "466".to_string(),
+        }],
+    )
+    .expect("存导线应当自愈，而不是存进去");
+
+    let fresh = doc.splices[0].id.clone();
+    assert_ne!(fresh, node_id, "撞号的并接点必须换号");
+    assert_eq!(doc.wires[0].to_node, fresh, "导线端点要跟着换到新号");
+
+    let saved = CoreHarness::load(&id).expect("读回来");
+    assert!(
+        saved
+            .nodes
+            .iter()
+            .filter(|node| node.id == fresh)
+            .all(|node| harness::NodeKind::parse(&node.kind) == harness::NodeKind::Splice),
+        "新号只能属于并接点"
+    );
+}

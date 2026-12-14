@@ -285,7 +285,16 @@ pub fn seed_tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
     if harness.connectors.is_empty() {
         return Err(invalid("还没有接插件：先加接插件，走向才有东西可连"));
     }
-    let (mut nodes, segments) = harness::seed_chain(&harness.connectors);
+    // 水位要让开已有并接点的号：先存导线、后铺树时，结构节点不能再从 `n-0001` 起
+    let splice_floor = harness
+        .nodes
+        .iter()
+        .filter(|node| harness::NodeKind::parse(&node.kind) == harness::NodeKind::Splice)
+        .filter_map(|node| node.id.trim().strip_prefix("n-"))
+        .filter_map(|rest| rest.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    let (mut nodes, segments) = harness::seed_chain(&harness.connectors, splice_floor);
     // 铺树只铺接插件那一条链，并接点不在链上 —— 但它不能被顺手删掉
     nodes.extend(splice_nodes(&harness));
     harness.nodes = nodes;
@@ -320,10 +329,20 @@ pub fn save_tree(
     //
     // 序号水位（`node_seq` / `segment_seq`）一起传进去：删掉末尾那个节点以后，
     // 它的号不会被下一个新点捡走（并接点被导线指着时，捡回去就是「同一 id 两个含义」）
+    //
+    // **并接点也在同一个 `n-` 号池里**：补号时必须把上面捞回来的并接点一起算进去，
+    // 否则「先存导线（并接点拿 `n-0001`）、再铺走向（水位还是 0，结构节点也从 `n-0001` 起）」
+    // 就会撞成同一个 id —— 并接点变成「指向自己」，图上算不出压接位置、彻底不显示。
+    let splice_floor = keep
+        .iter()
+        .filter_map(|node| node.id.trim().strip_prefix("n-"))
+        .filter_map(|rest| rest.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
     let seq = harness::assign_ids(
         &mut nodes,
         &mut segments,
-        (harness.node_seq, harness.segment_seq),
+        (harness.node_seq.max(splice_floor), harness.segment_seq),
     );
     harness.node_seq = seq.0;
     harness.segment_seq = seq.1;

@@ -295,11 +295,15 @@ fn max_number<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> u32 {
 ///
 /// id 在这里分配（`n-0001` / `s-0001`）：前端拿不到新节点的 id，让前端拼一套临时
 /// id 会把这套临时值写进 `meta.json`，以后换入口（批量导入）就会撞号。
-pub fn seed_chain(connectors: &[Connector]) -> (Vec<Node>, Vec<Segment>) {
+///
+/// `floor` 是序号水位：并接点和结构节点共用 `n-` 号池，先存了导线（并接点占了
+/// `n-0001`）再铺走向时，结构节点必须从它后面起 —— 否则同一个 id 既是接插件
+/// 又是并接点，并接点就成了「指向自己」，图上算不出压接位置。
+pub fn seed_chain(connectors: &[Connector], floor: u32) -> (Vec<Node>, Vec<Segment>) {
     let mut nodes: Vec<Node> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
     for connector in connectors {
-        let id = next_id(ids.iter().map(String::as_str), "n-");
+        let id = next_id_after(ids.iter().map(String::as_str), "n-", floor);
         ids.push(id.clone());
         nodes.push(Node {
             id,
