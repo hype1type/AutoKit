@@ -27,11 +27,17 @@ export interface BoardPalette {
   ink: string
   /** 纸（画布底色、空心环/断口的内芯）。 */
   sheet: string
-  border: string
   /**
-   * 孔圈的描边色。和 `border`（护套外框）分开是有意的：
-   * 一台上光孔就有八圈，孔边要是和外框一个份量，件看起来就是一叠圆环，
-   * 外框反而立不住。浅色纸上两者本来就接近，可以同值；深色纸上必须让孔边暗一档。
+   * 护套的底色。比纸亮（浅色纸）/ 亮一档（深色纸），让一件在空处也有个「面」。
+   *
+   * 孔**不用**这个色：孔是白的（= 纸色），所以孔看起来是挖穿的空腔 —— 这是跑道图形的
+   * 关键一笔，孔和护套底一个色就成了一片糊。
+   */
+  houseFill: string
+  /**
+   * 母头孔圈的描边色（公头用 `muted`，比它实一档）。
+   *
+   * 一台上光孔就有八圈，孔边要是和护套外框一个份量，件看起来就是一叠圆环。
    */
   pinEdge: string
   muted: string
@@ -43,8 +49,6 @@ export interface BoardPalette {
   dimText: string
   /** 空置孔的叉。 */
   freePin: string
-  /** 已用孔的孔号块底。 */
-  pinBg: string
   /** 被挑出来的孔（校验提醒聚焦）的孔号块底。 */
   hotFill: string
   danger: string
@@ -62,14 +66,13 @@ export interface BoardPalette {
 const PALETTE_LIGHT: BoardPalette = {
   ink: '#1f2430',
   sheet: '#fbfcfd',
-  border: '#c9d1db',
-  pinEdge: '#d9dee5',
+  houseFill: '#f4f7fc',
+  pinEdge: '#c8d0de',
   muted: '#6b7280',
   accent: '#3b58a5',
   splice: '#6a4bb0',
   dimText: '#3a4150',
   freePin: '#c2c9d3',
-  pinBg: '#eef2f8',
   hotFill: '#dce6fa',
   danger: '#d93b30',
   ok: '#2e7d32',
@@ -100,14 +103,13 @@ const PALETTE_LIGHT: BoardPalette = {
 const PALETTE_DARK: BoardPalette = {
   ink: '#e6e9ef',
   sheet: '#1a1d22',
-  border: '#5f6d80',
+  houseFill: '#1e2229',
   pinEdge: '#48525f',
   muted: '#9aa3b2',
   accent: '#7f9be0',
   splice: '#b49ae6',
   dimText: '#c7cdd8',
   freePin: '#5c6675',
-  pinBg: '#2a3039',
   hotFill: '#2c3b57',
   danger: '#ef6b68',
   ok: '#57b96a',
@@ -357,17 +359,25 @@ export function fitText(text: string, maxPx: number, fontPx: number): string {
 }
 
 /**
+ * 护套的圆角半径：矮件两头就是完整半圆（真胶囊），高件留一段直边。
+ *
+ * 一排孔的件高 48，`h/2` = 24 正好是半圆；8 孔竖排高 108，`h/2` 会把两侧一圆到底，
+ * 底边连一段直的都不剩，舌/凹没地方站 —— 所以还要被 `w/2 - 6`（每边留 6 的直边）
+ * 和 24 双重封顶。
+ */
+function pillRadius(house: BoardHouse): number {
+  return Math.min(house.h / 2, house.w / 2 - 6, 24)
+}
+
+/**
  * 护套轮廓：跑道形 + 插合面的舌（公）/ 凹（母）。
  *
- * 圆角半径取 `min(h/2, 16)`：矮件的两头就是半圆（真胶囊），高件（8 孔竖排）保留一段直边，
- * 否则两头一圆到底，孔位排到边上就没地方站。
- *
- * 舌/凹画在**底边**、宽度不超过护套的 1/3：窄到只剩一列孔的件也要留得出两边的直边，
+ * 舌/凹宽度不超过底边直段：窄到只剩一列孔的件也要留得出两边的直边，
  * 不然整条底边都被口吃掉，看起来像被啃了一角。
  */
 function pillPath(ctx: CanvasRenderingContext2D, house: BoardHouse): void {
   const { x, y, w, h } = house
-  const r = Math.min(h / 2 - 2, 20)
+  const r = pillRadius(house)
   const cx0 = x + w / 2
   /*
    * 舌/凹的半宽必须**严格落在底边的直段里**（`x+r … x+w-r`）。
@@ -601,19 +611,40 @@ function drawHouse(
    * 尺寸跟着护套走，窄件不至于把底边吃光。
    */
   pillPath(ctx, house)
-  ctx.fillStyle = pal.sheet
+  ctx.fillStyle = pal.houseFill
   ctx.fill()
-  ctx.strokeStyle = pal.border
-  ctx.lineWidth = px(1.3)
+  /*
+   * 外框的实度按公母分两档，和孔圈同一个道理：公头（插头）是插进来的那一件，
+   * 轮廓最实；母头退一档。角色没填的取中间色，不至于凭空宣称它是公是母。
+   */
+  const male = house.gender === 'male'
+  ctx.strokeStyle = male ? pal.ink : pal.muted
+  ctx.lineWidth = px(male ? 1.7 : 1.5)
   ctx.stroke()
 
   /*
-   * 孔位：圆孔 + 孔号。
+   * 中轴结构线：只有**一排孔**的件才画。
    *
-   * 以前是 22×16 的圆角方格 —— 方格读起来像「格子」，圆孔才像「腔」。空置孔不画孔，
-   * 只打一个叉：「这里没线」比「一个空圈」干净。
+   * 一排时它从孔与孔的空隙里穿过去，是「这几个腔在同一根轴上」的意思；
+   * 两列四行（8 孔竖件）画上去就成了一条横贯的切线，看着像护套被剖成两半。
    */
-  const R = Math.min(CELL_W, CELL_H) / 2 - 1.6
+  const pr = pillRadius(house)
+  if (house.grid.rows === 1 && house.w - pr * 2 > 8) {
+    ctx.beginPath()
+    ctx.moveTo(house.x + pr, house.y + house.h / 2)
+    ctx.lineTo(house.x + house.w - pr, house.y + house.h / 2)
+    ctx.strokeStyle = pal.pinEdge
+    ctx.lineWidth = px(1)
+    ctx.stroke()
+  }
+
+  /*
+   * 孔位：白底圆环 + 孔号。孔底取**纸色**，所以孔看着是挖穿的空腔；
+   * 边框按公母分档（公头 `muted`、母头 `pinEdge`），和外框的实度次序一致。
+   *
+   * 空置孔不画孔，只打一个叉：「这里没线」比「一个空圈」干净。
+   */
+  const R = Math.min(CELL_W, CELL_H) / 2 - 2
   for (let i = 0; i < house.pins.length; i += 1) {
     const pin = house.pins[i]
     if (pin === undefined) continue
@@ -635,10 +666,10 @@ function drawHouse(
     const hot = hotSet?.has(pin.no) ?? false
     ctx.beginPath()
     ctx.arc(cx, cy, R, 0, Math.PI * 2)
-    ctx.fillStyle = hot ? pal.hotFill : pal.pinBg
+    ctx.fillStyle = hot ? pal.hotFill : pal.sheet
     ctx.fill()
-    ctx.strokeStyle = hot ? pal.accent : pal.pinEdge
-    ctx.lineWidth = px(hot ? 2.1 : 1.1)
+    ctx.strokeStyle = hot ? pal.accent : male ? pal.muted : pal.pinEdge
+    ctx.lineWidth = px(hot ? 2.1 : 1.2)
     ctx.stroke()
     ctx.font = LABEL_FONT
     ctx.textAlign = 'center'
