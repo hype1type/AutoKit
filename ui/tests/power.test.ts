@@ -10,6 +10,7 @@ import {
   findFuse,
   findGround,
   fuseTitle,
+  groundCapacity,
   groundSummary,
   groundTitle,
   harnessCount,
@@ -37,14 +38,17 @@ function fuse(over: Partial<FuseRow> = {}): FuseRow {
 }
 
 function ground(over: Partial<GroundRow> = {}): GroundRow {
-  return {
+  const base: GroundRow = {
     id: 'gp-0001',
     code: 'G1',
     place: '左前轮罩螺柱',
     kind: '车身搭铁',
-    remark: '',
-    ...over
+    mount: '螺栓搭铁',
+    remark: ''
   }
+  // `mount` 单独兜一道：`...over` 里的 optional 会把它摊成 `string | undefined`，
+  // 而 `GroundRow.mount` 是必填的字符串
+  return { ...base, ...over, mount: over.mount ?? base.mount }
 }
 
 function use(over: Partial<PinUseRow> = {}): PinUseRow {
@@ -199,5 +203,27 @@ describe('上游下拉', () => {
     const fuses = [fuse(), fuse({ id: 'f-0002', code: 'F02' })]
     const options = sourceOptions(fuses, 'f-0001').map(fuseTitle)
     expect(options).toEqual(['F02'])
+  })
+})
+
+describe('搭铁点的固定形式（§49）', () => {
+  it('能叠几根按形式分档，不是一刀切 6 根', () => {
+    expect(groundCapacity('螺栓搭铁')).toBe(6)
+    expect(groundCapacity('螺纹孔搭铁')).toBe(3)
+    expect(groundCapacity('穿孔螺栓搭铁')).toBe(2)
+    expect(groundCapacity('快插搭铁')).toBe(2)
+    expect(groundCapacity('接地夹')).toBe(1)
+    expect(groundCapacity('编织带')).toBe(2)
+  })
+
+  it('没填 / 认不出来的形式按螺栓搭铁判', () => {
+    // 宁可少报：因为一个字段空着就把所有螺栓报成拥挤，人会直接关掉这条规则
+    expect(groundCapacity('')).toBe(6)
+    expect(groundCapacity('   ')).toBe(6)
+    expect(groundCapacity('焊在管子上的')).toBe(6)
+  })
+
+  it('新加一个接地点默认是螺栓搭铁', () => {
+    expect(emptyGround([]).mount).toBe('螺栓搭铁')
   })
 })

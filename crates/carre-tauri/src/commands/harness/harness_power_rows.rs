@@ -65,6 +65,8 @@ pub struct GroundRow {
     pub place: String,
     /// 车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部。
     pub kind: String,
+    /// 怎么固定在车身上（螺栓搭铁 / 螺纹孔搭铁 / …），空串 = 没填。
+    pub mount: String,
     pub remark: String,
 }
 
@@ -75,6 +77,7 @@ impl GroundRow {
             code: ground.code.clone(),
             place: ground.place.clone(),
             kind: ground.kind.clone(),
+            mount: ground.mount.clone(),
             remark: ground.remark.clone(),
         }
     }
@@ -85,6 +88,7 @@ impl GroundRow {
             code: self.code.trim().to_string(),
             place: self.place.trim().to_string(),
             kind: self.kind.trim().to_string(),
+            mount: self.mount.trim().to_string(),
             remark: self.remark,
         }
     }

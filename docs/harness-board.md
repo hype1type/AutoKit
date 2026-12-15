@@ -2617,3 +2617,79 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 
 基线：前端 **119 files / 1384 tests**；`vue-tsc` 干净；`vite build`、
 `cargo build -p carre-tauri` 通过（仍只余 1 条历史 linker 警告）。
+
+## 49. 搭铁点的「固定形式」：拥挤上限按形式分档
+
+### 49.1 缺的不是类型，是「怎么固定」
+
+`GroundPoint.kind` 答的是**哪里的地**（车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部），
+这个字段早就有了。缺的是**怎么固定在车身上** —— 同一块车身搭铁，拧在 M6 螺柱上、
+拧在钣金螺纹孔里、插在一个快插端子上，能压的线数根本不是一回事。
+
+所以这次不是给「搭铁点」加一个类型，而是给搭铁点加一个字段：
+
+| 字段 | 答什么问题 | 例 |
+| --- | --- | --- |
+| `kind` 型式 | 这是哪种地 | 车身搭铁 |
+| `mount` 固定形式 | 怎么固定到车身 | 螺栓搭铁 |
+
+`GroundPoint` 新增 `pub mount: String`，JSON 键「固定形式」，与 `kind` 一样的读写方式。
+老数据没有这个键 → 读成空串，不报错、不需要迁移。
+
+### 49.2 六种形式与各自的容量
+
+| 固定形式 | 能压几根 | 现实理由 |
+| --- | --- | --- |
+| 螺栓搭铁 | 6 | M6 螺柱 + 平垫，客车最常见的搭铁柱 |
+| 螺纹孔搭铁 | 3 | 直接攻在钣金上的螺纹孔，螺纹牙数少，反复拆装会滑 |
+| 穿孔螺栓搭铁 | 2 | 穿孔 + 单侧螺母，接触面只有一面 |
+| 快插搭铁 | 2 | 端子座本身孔位就少，插片压不了几根 |
+| 接地夹 | 1 | 夹子夹在支架边上，夹一片算一片 |
+| 编织带 | 2 | 编织带本身是**一个**连接，两头各压一处 |
+
+顺序即默认优先级，第一个是新建时的默认值。
+
+### 49.3 为什么不再一刀切 6 根
+
+原来的 `GND_CROWD_LIMIT = 6` 对每个搭铁点都用同一个数。后果是**规则只会两种结果**：
+要么全都合规（因为 6 根足够宽），要么把快插端子座上的 3 根也放过 —— 而现实里
+一个快插端子压 3 根是明确的工艺缺陷。继续放宽没意义，继续收紧会把正常的螺栓柱
+全报红，人索性把整条规则关掉。
+
+分档之后，`gnd-crowded` 的判定是「这个点上压的根数 > 这种形式能压的根数」，
+结论里写清是哪一种形式：
+
+> G1 · 左前轮罩内螺柱：这块地是「快插搭铁」，一个点上最多 2 根，现在压了 3 根
+
+**没填 / 认不出来的形式按螺栓搭铁判（6 根）。** 宁可少报：一个字段空着就把所有螺栓
+报成拥挤，人第一时间会怀疑规则本身。
+
+### 49.4 落在哪
+
+- 后端 `GroundPoint.mount`（`types.rs`）；桥接层 `harness_power_rows.rs` 的 `GroundRow`
+  同步加 `mount`（`of` 与 `into_ground` 两处都要写，漏一处 `cargo build` 直接 E0063）；
+- 前端 `api/harness.ts` 的 `GroundRow.mount`；`ui/power.ts` 加 `GROUND_MOUNTS` 常量与
+  `groundCapacity(mount)`，`emptyGround()` 默认 `螺栓搭铁`；
+- `PowerView.vue` 接地点表格在「型式」列后加「固定形式」列（`el-select` 可清空、
+  可搜、可自填 —— 现场可能叫法不一样，不要逼人从六个词里挑）；
+- `harnessCheck.ts` 删掉 `GND_CROWD_LIMIT`，改成 `GND_MOUNT_FALLBACK` + `mountOf(id)` +
+  `groundCapacity()`；`mountOf` 查的是 `CheckInput.grounds`，查不到（搭铁点已删 /
+  没传 grounds）就走兜底。
+
+### 49.5 测试
+
+`harnessCheck.test.ts` +4 条：快插 3 根报、螺纹孔 4 根报、螺栓 4 根不报、
+没填形式按螺栓判。`power.test.ts` +3 条：六档容量、空串与生词按螺栓、
+`emptyGround` 默认值。`powerView.test.ts`、`harnessWire.test.ts` 的字面量补 `mount`。
+
+`power.test.ts` 的 `ground()` helper 要单独兜一道 `mount`：`{ ...base, ...over }` 会把
+`Partial<GroundRow>` 的 optional 摊成 `string | undefined`，与必填的 `mount: string` 冲突；
+写法是 `{ ...base, ...over, mount: over.mount ?? base.mount }`。
+
+假数据：`p-0001/power.json` 四个搭铁点分别填螺栓 / 螺纹孔 / 快插 / 编织带；
+`p-0002/power.json` 补上缺失的 `gp-0002`（孔表里 `c-0002`、`c-0003` 的孔 2 一直在引它，
+但项目里没有这条记录）并定成快插搭铁 —— 正好 2 个孔位，卡在容量线上，
+既不报错又能看见分档在起作用。
+
+基线：前端 **119 files / 1391 tests**；`vue-tsc` 干净；`vite build`、
+`cargo build -p carre-tauri` 通过。

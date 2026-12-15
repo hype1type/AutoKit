@@ -32,6 +32,7 @@ import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
   FUSE_KINDS,
   GROUND_KINDS,
+  GROUND_MOUNTS,
   ampText,
   chainText,
   duplicateCodes,
@@ -385,6 +386,26 @@ onMounted(load)
                 @update:model-value="mark"
               >
                 <el-option v-for="kind in GROUND_KINDS" :key="kind" :label="kind" :value="kind" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="固定形式" width="130">
+            <template #default="{ row }">
+              <el-select
+                v-model="row.mount"
+                size="small"
+                clearable
+                filterable
+                allow-create
+                placeholder="未填"
+                @update:model-value="mark"
+              >
+                <el-option
+                  v-for="mount in GROUND_MOUNTS"
+                  :key="mount"
+                  :label="mount"
+                  :value="mount"
+                />
               </el-select>
             </template>
           </el-table-column>

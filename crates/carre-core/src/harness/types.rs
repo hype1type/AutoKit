@@ -514,7 +514,16 @@ pub struct GroundPoint {
     /// 在车上的位置：「左前轮罩内螺柱」。
     pub place: String,
     /// 型式：车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部。自由文本。
+    ///
+    /// 回答的是「**这块地属于哪个部位**」，不是「怎么把它固定上去」—— 后者是
+    /// `mount`（§49）。两个问题都得答，混在一列里就答不清。
     pub kind: String,
+    /// 固定形式：螺栓搭铁 / 螺纹孔搭铁 / 穿孔螺栓搭铁 / 快插搭铁 / 接地夹 / 编织带。
+    ///
+    /// 自由文本，但**认得出来的才有专属的拥挤上限**（见前端 `groundCapacity`）：
+    /// 快插搭铁端子只有 1~2 个孔位，按螺栓的 6 根去判永远报不出问题，
+    /// 反过来把螺栓按 1 根判又天天假报警。
+    pub mount: String,
     pub remark: String,
 }
 
@@ -525,6 +534,7 @@ impl GroundPoint {
             "编号": self.code,
             "位置": self.place,
             "型式": self.kind,
+            "固定形式": self.mount,
             "备注": self.remark,
         })
     }
@@ -539,6 +549,7 @@ impl GroundPoint {
             code: text_at(value, "编号"),
             place: text_at(value, "位置"),
             kind: text_at(value, "型式"),
+            mount: text_at(value, "固定形式"),
             remark: text_at(value, "备注"),
         })
     }

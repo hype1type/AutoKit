@@ -644,6 +644,11 @@ export interface GroundRow {
   place: string
   /** 车身搭铁 / 发动机搭铁 / 蓄电池负极 / 模块内部。 */
   kind: string
+  /**
+   * 固定形式：螺栓搭铁 / 螺纹孔搭铁 / 穿孔螺栓搭铁 / 快插搭铁 / 接地夹 / 编织带。
+   * 空 = 没填（按螺栓搭铁的上限判，见 `power.groundCapacity`）。
+   */
+  mount: string
   remark: string
 }
 

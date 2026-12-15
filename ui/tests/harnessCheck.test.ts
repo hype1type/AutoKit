@@ -394,6 +394,63 @@ describe('分支点与工艺', () => {
     expect(rules(input)).not.toContain('gnd-crowded')
   })
 
+  /* ---------- 搭铁的固定形式（§49） ---------- */
+
+  const groundOf = (mount: string) => ({
+    id: 'gp-0001',
+    code: 'G1',
+    place: '左前轮罩内螺柱',
+    kind: '车身搭铁',
+    mount,
+    remark: ''
+  })
+
+  it('快插搭铁只有 2 个孔位：压 3 根就要报', () => {
+    const rows = Array.from({ length: 3 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)],
+      wires: [],
+      grounds: [groundOf('快插搭铁')]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'gnd-crowded')
+    expect(hit).toBeDefined()
+    expect(hit!.detail).toContain('快插搭铁')
+    expect(hit!.detail).toContain('最多 2 根')
+  })
+
+  it('拧在螺纹孔里：4 根就报（丝牙浅，叠不了那么厚）', () => {
+    const rows = Array.from({ length: 4 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)],
+      grounds: [groundOf('螺纹孔搭铁')]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'gnd-crowded')
+    expect(hit).toBeDefined()
+    expect(hit!.detail).toContain('最多 3 根')
+  })
+
+  it('同一个螺栓上 4 根不报（螺栓搭铁能叠 6 根）', () => {
+    const rows = Array.from({ length: 4 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)],
+      grounds: [groundOf('螺栓搭铁')]
+    })
+    expect(rules(input)).not.toContain('gnd-crowded')
+  })
+
+  it('没填固定形式：按螺栓搭铁判，不因缺字段就报满屏', () => {
+    const rows = Array.from({ length: 4 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)],
+      grounds: [{ ...groundOf(''), mount: '' }]
+    })
+    expect(rules(input)).not.toContain('gnd-crowded')
+  })
+
   /* ---------- 搭铁点当端点（§48） ---------- */
 
   it('导线以搭铁点为端点：不算悬空，两个地经车身是通的', () => {
@@ -426,7 +483,9 @@ describe('分支点与工艺', () => {
       connectors: [conn('c1', 'CN1', 8), conn('c2', 'CN2', 2)],
       pins: [pinsOf('c1', rows), pinsOf('c2', [pin('1', 'GND')])],
       wires: [wire('w9', 'c2', '1', '', '', '', 'gnd:gp-0001')],
-      grounds: [{ id: 'gp-0001', code: 'G1', place: '左前轮罩内螺柱', kind: '车身搭铁', remark: '' }]
+      grounds: [
+        { id: 'gp-0001', code: 'G1', place: '左前轮罩内螺柱', kind: '车身搭铁', mount: '螺栓搭铁', remark: '' }
+      ]
     })
     const hit = checkHarness(input).find((issue) => issue.rule === 'gnd-crowded')
     expect(hit).toBeDefined()

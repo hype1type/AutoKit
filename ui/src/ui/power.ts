@@ -17,6 +17,55 @@ export const FUSE_KINDS = ['片式', '方体', 'MEGA', '主保险']
 /** 接地型式。 */
 export const GROUND_KINDS = ['车身搭铁', '发动机搭铁', '蓄电池负极', '模块内部']
 
+/**
+ * 接地的固定形式（§49）：**怎么把它压到车身上**。
+ *
+ * 与 `GROUND_KINDS`（哪里的地）是两个问题，不能合并：同一个「发动机搭铁」可能是
+ * 螺纹孔、也可能是穿孔螺栓，能叠几根差一倍。
+ *
+ * 顺序按「工厂里见得多少」排，第一个是默认值。
+ */
+export const GROUND_MOUNTS = [
+  '螺栓搭铁',
+  '螺纹孔搭铁',
+  '穿孔螺栓搭铁',
+  '快插搭铁',
+  '接地夹',
+  '编织带'
+]
+
+/**
+ * 一个搭铁点上最多能并几根线。
+ *
+ * 依据是**这块地怎么固定**，不是「一颗螺栓的统一标准」：
+ * - 螺栓搭铁：焊接螺柱能叠 3~6 个线鼻，取 6（和旧上限一致，老数据判出来的结论不变）；
+ * - 螺纹孔搭铁：丝牙浅、拧不了太厚，3 根以上最下面那根压不紧；
+ * - 穿孔螺栓搭铁：两面各一个线鼻，再多就夹不牢；
+ * - 快插搭铁：专用端子座只有 1~2 个孔位，**不是「压几根」而是「几个回路」**；
+ * - 接地夹 / 编织带：夹持面积小、每个点各一个端子。
+ *
+ * 认不出来的形式（自由文本，或者老数据空着）用 6：宁可少报，不要因为没填形式
+ * 就把所有螺栓报成拥挤 —— 那会让人直接无视这条规则。
+ */
+export function groundCapacity(mount: string): number {
+  switch ((mount ?? '').trim()) {
+    case '螺栓搭铁':
+      return 6
+    case '螺纹孔搭铁':
+      return 3
+    case '穿孔螺栓搭铁':
+      return 2
+    case '快插搭铁':
+      return 2
+    case '接地夹':
+      return 1
+    case '编织带':
+      return 2
+    default:
+      return 6
+  }
+}
+
 /** 上游的三个常量（其余都该是一条保险丝）。 */
 export const SOURCE_CONSTANTS = ['BAT', 'IG', 'ACC']
 
@@ -71,6 +120,8 @@ export function emptyGround(grounds: GroundRow[]): GroundRow {
     code: nextGroundCode(grounds),
     place: '',
     kind: '车身搭铁',
+    // 默认螺栓搭铁：客车线束上最常见的一种，而且新的点多半就是某颗焊接螺柱
+    mount: '螺栓搭铁',
     remark: ''
   }
 }

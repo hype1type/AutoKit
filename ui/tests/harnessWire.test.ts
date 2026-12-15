@@ -361,7 +361,7 @@ describe('并接点端点（§23）', () => {
 /* ---------- 搭铁点当端点（§48） ---------- */
 
 function ground(id: string, code: string, place = ''): GroundRow {
-  return { id, code, place, kind: '车身搭铁', remark: '' }
+  return { id, code, place, kind: '车身搭铁', mount: '螺栓搭铁', remark: '' }
 }
 
 describe('搭铁点端点', () => {

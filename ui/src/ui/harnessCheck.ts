@@ -34,6 +34,7 @@ import type { PartRow } from '../api/electric'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
 import { GND_PREFIX, isGroundEndpoint } from './harnessWire'
+import { groundCapacity } from './power'
 
 export type CheckRule =
   | 'pin-missing'
@@ -116,8 +117,14 @@ const RULE_ORDER: CheckRule[] = [
   'pin-wire-amp'
 ]
 
-/** 一个搭铁螺栓上最多压几个孔（再多压不紧、也查不清）。 */
-const GND_CROWD_LIMIT = 6
+/**
+ * 一个搭铁点上最多能并几根线 —— **按固定形式分档**（§49）。
+ *
+ * 以前是一刀切 6 根。一刀切两头都错：快插搭铁端子只有 1~2 个孔位，压第 3 根时
+ * 判不出来；而接地夹明明只能夹一根，却要等到 7 根才报。
+ * 分档表在 `power.groundCapacity`（和「新加一条搭铁点」的默认值放在一起）。
+ */
+const GND_MOUNT_FALLBACK = '螺栓搭铁'
 
 /** 要跨束分布的网：这几类的「本束内不闭合」只提醒，不当错。 */
 const GLOBAL_KINDS = new Set(['电源', '接地', '总线'])
@@ -297,23 +304,34 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     }
   }
   for (const id of gndOf.keys()) grounded.union(`gnd:${id}`, BODY)
+  /** 搭铁点 id → 它怎么固定在车身上。没填就说「螺栓搭铁」（最常见、上限最宽的一种）。 */
+  const mountOf = (id: string): string => {
+    const mount = (input.grounds ?? []).find((item) => item.id === id)?.mount ?? ''
+    return mount.trim() || GND_MOUNT_FALLBACK
+  }
+
   /*
-   * 一个搭铁螺栓上压太多根。
+   * 一个搭铁点上压太多根。
    *
    * 这是**工艺**问题不是电气问题：压 8 根进去，最下面那根压不紧，
    * 一年后就是一条「时通时不通」的怪故障。所以 family 记 manufacturing，
    * 电气那一栏可以关掉它不受干扰。
+   *
+   * 上限按**固定形式**分档：快插端子只有 1~2 个孔位，用螺栓的 6 根去判就永远
+   * 报不出来；接地夹只能夹一根，等到第 7 根才报等于没判（§49）。
    */
   for (const [id, keys] of gndOf) {
-    if (keys.length <= GND_CROWD_LIMIT) continue
+    const mount = mountOf(id)
+    const limit = groundCapacity(mount)
+    if (keys.length <= limit) continue
     add({
       rule: 'gnd-crowded',
       family: 'manufacturing',
       level: 'warn',
       title: `搭铁点 ${groundName(id)} 上压了 ${keys.length} 个孔`,
       detail:
-        `一个螺栓压超过 ${GND_CROWD_LIMIT} 根就不一定压得紧了（尤其最下面那根），` +
-        '也难查。把一部分挪到第二个搭铁点上，或者在束内并接后再由一根大线径接到车身。' +
+        `这块地是「${mount}」，一个点上最多 ${limit} 根 —— 再多就压不紧（尤其最下面那根）、也难查。` +
+        '把一部分挪到第二个搭铁点上，或者在束内并接后再由一根大线径接到车身。' +
         '（导线以搭铁点为端点的那几根也算在这里面。）',
       connectors: [...new Set(keys.map(connectorOf).filter((item) => item !== ''))],
       pins: keys.map((key) =>

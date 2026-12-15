@@ -92,6 +92,7 @@ function doc(over: Partial<PowerDoc> = {}): PowerDoc {
           code: 'G1',
           place: '左前轮罩螺柱',
           kind: '车身搭铁',
+          mount: '螺栓搭铁',
           remark: ''
         },
         members: []
