@@ -249,12 +249,48 @@ function gaugeText(wire: number | null): string {
   return (wire / 100).toFixed(2).replace(/0$/, '')
 }
 
-function pinLabel(house: BoardHouse, index: number): string {
+/** 端子线上的信号名最多留几个字：再长就压到隔壁那根线的字上了。 */
+const SIGNAL_MAX = 12
+
+/**
+ * 端子线旁边那行字：`孔号-线径 颜色 信号名`，空的一律不写。
+ *
+ * 信号名优先用 `signal`（`CAN_H`），没填才退到功能描述（`常电电源`）——
+ * 和功能视图、「只看这条回路」同一套口径，否则同一个孔在两种视图里会叫两个名字。
+ * 拿不到信号名的孔不加尾巴，不为凑字段写占位符。
+ */
+export function pinLabel(house: BoardHouse, index: number): string {
   const pin = house.pins[index]
   if (pin === undefined) return ''
-  const color = pin.color === '' ? '' : ` ${pin.color}${pin.color2 === '' ? '' : pin.color2}`
   const gauge = gaugeText(pin.wire)
-  return gauge === '' ? `${pin.no}${color}` : `${pin.no}-${gauge}${color}`
+  const color = pin.color === '' ? '' : ` ${pin.color}${pin.color2 === '' ? '' : pin.color2}`
+  const signal = pin.signal !== '' ? pin.signal : pin.feature
+  const tail = signal === '' ? '' : ` ${signal.length > SIGNAL_MAX ? `${signal.slice(0, SIGNAL_MAX - 1)}…` : signal}`
+  return `${pin.no}${gauge === '' ? '' : `-${gauge}`}${color}${tail}`
+}
+
+/** 估一行字有多宽：中文按字号、西文按 0.55 个字号。只用来判断「放不放得下」。 */
+function textWidth(text: string, fontPx: number): number {
+  let wide = 0
+  for (const ch of text) wide += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? fontPx : fontPx * 0.55
+  return wide
+}
+
+/**
+ * 放到画不下就截断加省略号。
+ *
+ * 端子线的字是**贴着这根线**写的，线长只有 84（`LINE_LEN`），`孔号-线径 颜色 信号名`
+ * 四样凑齐很容易超。宁可截断信号名，也不能让两个字在图上叠成一团 ——
+ * 叠了比少几个字更糟，人会读成一个别的信号。
+ */
+export function fitText(text: string, maxPx: number, fontPx: number): string {
+  if (textWidth(text, fontPx) <= maxPx) return text
+  let out = ''
+  for (const ch of text) {
+    if (textWidth(`${out}${ch}…`, fontPx) > maxPx) break
+    out += ch
+  }
+  return `${out}…`
 }
 
 /**
@@ -317,7 +353,9 @@ function drawHouse(
 
     ctx.font = LABEL_FONT
     ctx.fillStyle = pal.muted
-    const text = pinLabel(house, i)
+    // 字只能占在这根端子线的长度里：放不下就截断信号名，不许压到隔壁那根线的字上
+    const room = Math.max(Math.abs(at.x - house.rail.x1), Math.abs(at.y - house.rail.y1)) - 8
+    const text = fitText(pinLabel(house, i), Math.max(room, 24), 8.5)
     if (vertical) {
       // 竖走：字头朝上，贴在这根线的左侧，从线的下端往上走
       const bottom = Math.max(at.y, house.rail.y1)
