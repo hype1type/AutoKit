@@ -76,10 +76,14 @@ describe('二级并排间距', () => {
     expect(Math.abs(ring!.dxs[1] - ring!.dxs[0])).toBeGreaterThanOrEqual(164)
   })
 
-  it('普通护套还是 132，不为极端情况把图撑开', () => {
+  it('普通护套按自身宽度让开，不白撑', () => {
     const board = buildBoard(source(4), { kind: 'all' })
     const ring = board.sideBranches.find((item) => item.label === 'A1')
     expect(ring!.dxs).toHaveLength(2)
-    expect(Math.abs(ring!.dxs[1] - ring!.dxs[0])).toBe(132)
+    /*
+     * 4 孔的护套排成一排 4 个（`cavityGrid` 的比例是 3:1），宽 15×2 + 4×24 = 126，
+     * 已经超过 132 的老间距，所以按 126 + 26 = 152 让开。
+     */
+    expect(Math.abs(ring!.dxs[1] - ring!.dxs[0])).toBe(152)
   })
 })

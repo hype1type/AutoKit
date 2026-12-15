@@ -169,21 +169,6 @@ export interface BoardView {
   pinFocus?: PinFocus
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const radius = Math.min(r, w / 2, h / 2)
-  ctx.beginPath()
-  ctx.moveTo(x + radius, y)
-  ctx.lineTo(x + w - radius, y)
-  ctx.arcTo(x + w, y, x + w, y + radius, radius)
-  ctx.lineTo(x + w, y + h - radius)
-  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius)
-  ctx.lineTo(x + radius, y + h)
-  ctx.arcTo(x, y + h, x, y + h - radius, radius)
-  ctx.lineTo(x, y + radius)
-  ctx.arcTo(x, y, x + radius, y, radius)
-  ctx.closePath()
-}
-
 /** 线宽在缩小后不能消失：细线至少留一像素。 */
 function stroke(zoom: number) {
   return (w: number) => Math.max(w, 1 / Math.max(zoom, 0.05))
@@ -364,6 +349,123 @@ export function fitText(text: string, maxPx: number, fontPx: number): string {
 }
 
 /**
+ * 护套轮廓：跑道形 + 插合面的舌（公）/ 凹（母）。
+ *
+ * 圆角半径取 `min(h/2, 16)`：矮件的两头就是半圆（真胶囊），高件（8 孔竖排）保留一段直边，
+ * 否则两头一圆到底，孔位排到边上就没地方站。
+ *
+ * 舌/凹画在**底边**、宽度不超过护套的 1/3：窄到只剩一列孔的件也要留得出两边的直边，
+ * 不然整条底边都被口吃掉，看起来像被啃了一角。
+ */
+function pillPath(ctx: CanvasRenderingContext2D, house: BoardHouse): void {
+  const { x, y, w, h } = house
+  const r = Math.min(h / 2 - 2, 20)
+  const cx0 = x + w / 2
+  /*
+   * 舌/凹的半宽必须**严格落在底边的直段里**（`x+r … x+w-r`）。
+   *
+   * 一开始按 `w*0.34` 给，78 宽的件算出 26 —— 比直段的一半（19）还宽，
+   * 路径从右下圆角一路往右折回去，底边整条自交，画出来就是「底边断了、旁边挂个拱」。
+   * 现在的式子保证舌两边各留 4 的直边，任何宽高比都不会折返。
+   */
+  const m = Math.max(6, Math.min(20, w / 2 - r - 4))
+  const d = 8
+  const k = 4
+
+  /*
+   * 舌/凹一律朝**插合面那一侧**：下挂件朝下、上挂件和串在主干上的件朝上。
+   *
+   * 只画在底边再靠翻转解决朝向，比写四套坐标干净：镜像只翻一次路径，
+   * 坐标烘焙进 path 之后外部照常 `fill()` / `stroke()`，不需要把这两个动作塞进来。
+   */
+  const flip = house.side === 'up' || house.side === 'on'
+  ctx.save()
+  if (flip) {
+    ctx.translate(0, 2 * (y + h / 2))
+    ctx.scale(1, -1)
+  }
+
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.lineTo(x + w - r, y)
+  ctx.arcTo(x + w, y, x + w, y + r, r)
+  ctx.lineTo(x + w, y + h - r)
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r)
+
+  if (house.gender === 'male') {
+    ctx.lineTo(cx0 + m, y + h)
+    ctx.lineTo(cx0 + m, y + h + d - k)
+    ctx.quadraticCurveTo(cx0 + m, y + h + d, cx0 + m - k, y + h + d)
+    ctx.lineTo(cx0 - m + k, y + h + d)
+    ctx.quadraticCurveTo(cx0 - m, y + h + d, cx0 - m, y + h + d - k)
+    ctx.lineTo(cx0 - m, y + h)
+  } else if (house.gender === 'female') {
+    ctx.lineTo(cx0 + m, y + h)
+    ctx.lineTo(cx0 + m, y + h - d + k)
+    ctx.quadraticCurveTo(cx0 + m, y + h - d, cx0 + m - k, y + h - d)
+    ctx.lineTo(cx0 - m + k, y + h - d)
+    ctx.quadraticCurveTo(cx0 - m, y + h - d, cx0 - m, y + h - d + k)
+    ctx.lineTo(cx0 - m, y + h)
+  }
+
+  ctx.lineTo(x + r, y + h)
+  ctx.arcTo(x, y + h, x, y + h - r, r)
+  ctx.lineTo(x, y + r)
+  ctx.arcTo(x, y, x + r, y, r)
+  ctx.closePath()
+  ctx.restore()
+}
+
+/**
+ * 编号与型号：写在护套外、插合面那一侧。
+ *
+ * 为什么不在护套里：护套高度是按孔位算的，往里塞两行字就得给每台多留 38 的标题条，
+ * 一条主干上十几台，那一条白白占掉的带子比孔区本身还高。挪到外面，一台矮掉 26 上下，
+ * 而且编号离自己那台最近，不存在「这几行字是哪台的」。
+ *
+ * 上挂件写上方、下挂件写下方、左右两端的件写左右 —— 一律是**背离端子线**的那一侧：
+ * 线从插合面的对面进来，字就写在插合面这边，谁也不会压着线。
+ */
+function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardPalette): void {
+  const cx = house.x + house.w / 2
+  const cy = house.y + house.h / 2
+  const model = house.model === '' ? '\u2014' : house.model
+
+  ctx.save()
+  if (house.side === 'down') {
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.font = HEAD_FONT
+    ctx.fillStyle = pal.ink
+    ctx.fillText(house.code, cx, house.y + house.h + 12)
+    ctx.font = SUB_FONT
+    ctx.fillStyle = pal.muted
+    ctx.fillText(model, cx, house.y + house.h + 23)
+  } else if (house.side === 'left' || house.side === 'right') {
+    const tx = house.side === 'left' ? house.x - 7 : house.x + house.w + 7
+    ctx.textAlign = house.side === 'left' ? 'right' : 'left'
+    ctx.textBaseline = 'bottom'
+    ctx.font = HEAD_FONT
+    ctx.fillStyle = pal.ink
+    ctx.fillText(house.code, tx, cy - 1)
+    ctx.font = SUB_FONT
+    ctx.fillStyle = pal.muted
+    ctx.fillText(model, tx, cy + 10)
+  } else {
+    // `up` / `on`：护套上方是空白（端子线在下面），两行往上叠，给舌留出 8 的空
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    ctx.font = SUB_FONT
+    ctx.fillStyle = pal.muted
+    ctx.fillText(model, cx, house.y - 14)
+    ctx.font = HEAD_FONT
+    ctx.fillStyle = pal.ink
+    ctx.fillText(house.code, cx, house.y - 25)
+  }
+  ctx.restore()
+}
+
+/**
  * 一台接插件：护套 + 孔位 + 端子引线 + 汇总线 + 文字。
  *
  * 端子线**只有已用孔才引出来**：空置孔要装盲堵、预留孔是留给将来的，都不该有线
@@ -479,25 +581,30 @@ function drawHouse(
     ctx.restore()
   }
 
-  // 护套
-  roundRect(ctx, house.x, house.y, house.w, house.h, 5)
+  /*
+   * 护套：跑道形（胶囊）+ 插合面的舌/凹。
+   *
+   * 公母靠轮廓本身区分，不靠颜色也不靠字标：公头（插头）在插合面那一侧**凸出一个圆角舌片**，
+   * 母头（插座）在同一个位置**凹进一个口**。两件并排摆时凸对凹，一眼就能看出谁能插谁 ——
+   * 这是图形该说的话，不该让人回头去查「角色」那一栏。
+   *
+   * 舌/凹固定画在图形底边，不随护套的摆放方向旋转：它是**符号的一部分**（像极性的标记位），
+   * 每台都朝同一个方向，一排看过去才好比。尺寸跟着护套走，窄件不至于把底边吃光。
+   */
+  pillPath(ctx, house)
   ctx.fillStyle = pal.sheet
   ctx.fill()
   ctx.strokeStyle = pal.border
   ctx.lineWidth = px(1.1)
   ctx.stroke()
 
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.font = HEAD_FONT
-  ctx.fillStyle = pal.ink
-  ctx.fillText(house.code, house.x + 9, house.y + 15)
-  ctx.font = SUB_FONT
-  ctx.fillStyle = pal.muted
-  ctx.fillText(house.model === '' ? '—' : house.model, house.x + 9, house.y + 27)
-
-  // 孔位：真实排布的格子。已用孔画格子 + 孔号；空置孔不画格子，只打一个叉 ——
-  // 「这里没线」比「一个空格子」更干净，也不会把护套里塞满方框。
+  /*
+   * 孔位：圆孔 + 孔号。
+   *
+   * 以前是 22×16 的圆角方格 —— 方格读起来像「格子」，圆孔才像「腔」。空置孔不画孔，
+   * 只打一个叉：「这里没线」比「一个空圈」干净。
+   */
+  const R = Math.min(CELL_W, CELL_H) / 2 - 1.6
   for (let i = 0; i < house.pins.length; i += 1) {
     const pin = house.pins[i]
     if (pin === undefined) continue
@@ -505,7 +612,7 @@ function drawHouse(
     const cx = house.x + HEAD_PAD + cell.col * CELL_W + CELL_W / 2
     const cy = house.y + HEAD_H + cell.row * CELL_H + CELL_H / 2
     if (pin.state !== '已用') {
-      const arm = 4.4
+      const arm = 3.8
       ctx.strokeStyle = pal.freePin
       ctx.lineWidth = px(1.1)
       ctx.beginPath()
@@ -516,12 +623,13 @@ function drawHouse(
       ctx.stroke()
       continue
     }
-    roundRect(ctx, cx - 11, cy - 8, 22, 16, 3)
     const hot = hotSet?.has(pin.no) ?? false
+    ctx.beginPath()
+    ctx.arc(cx, cy, R, 0, Math.PI * 2)
     ctx.fillStyle = hot ? pal.hotFill : pal.pinBg
     ctx.fill()
     ctx.strokeStyle = hot ? pal.accent : pal.border
-    ctx.lineWidth = px(hot ? 2 : 0.9)
+    ctx.lineWidth = px(hot ? 2.1 : 1.4)
     ctx.stroke()
     ctx.font = LABEL_FONT
     ctx.textAlign = 'center'
@@ -529,6 +637,9 @@ function drawHouse(
     ctx.fillStyle = pal.ink
     ctx.fillText(pin.no, cx, cy)
   }
+
+  // 编号 / 型号：画在护套**外面**、插合面那一侧，图形本体只留孔
+  pillTitle(ctx, house, pal)
 
   /*
    * 电气校验报了错的接插件：右上角一个红色三角。

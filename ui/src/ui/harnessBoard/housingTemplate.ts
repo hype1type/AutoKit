@@ -13,11 +13,15 @@ export interface Grid {
 }
 
 /**
- * 找最接近「宽略大于高」的网格。
+ * 找最接近「横躺」的网格。
  *
- * 两个罚项：形状太瘦长（`cols/rows` 离 1.4 太远）、格子里留空（`cols*rows > n`）。
- * 空格权重大一些 —— 一个空位比形状差一点更难看。这组权重下 2 孔是 2×1、4 孔是 2×2、
- * 6 孔 3×2、8 孔 4×2、21 孔 7×3，和主流 DJ 护套的实际摆法对得上。
+ * 两个罚项：形状太瘦长（`cols/rows` 离 3.0 太远）、格子里留空（`cols*rows > n`）。
+ * 空格权重大一些 —— 一个空位比形状差一点更难看。
+ *
+ * 目标比例从 1.4 改成 3.0 是跟着护套图形一起定的：护套画成**横向跑道**
+ * （圆角胶囊 + 圆孔）之后，2×2 那种近方的排布塞进胶囊里就是一块方疙瘩，
+ * 跑道感全无；排成一排才立得住。这组权重下 2 孔 2×1、3 孔 3×1、4 孔 4×1、
+ * 6 孔 3×2、8 孔 4×2、21 孔 7×3 —— 8 孔以上仍是双排，再往宽就不再像护套了。
  */
 export function cavityGrid(count: number): Grid {
   const n = Math.max(1, Math.floor(count))
@@ -26,7 +30,7 @@ export function cavityGrid(count: number): Grid {
   for (let cols = 1; cols <= n; cols += 1) {
     const rows = Math.ceil(n / cols)
     const empty = cols * rows - n
-    const score = Math.abs(cols / rows - 1.4) + empty * 0.5
+    const score = Math.abs(cols / rows - 3) + empty * 0.5
     if (score < bestScore - 1e-9) {
       bestScore = score
       bestCols = cols

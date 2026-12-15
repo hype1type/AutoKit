@@ -15,11 +15,18 @@ import { routeBetween } from '../harnessWire'
 import { cavityCell, cavityGrid, orientGrid, type Grid } from './housingTemplate'
 
 /** 孔位格子（护套里孔与孔的间距）。绘制层要照着画格子，所以导出。 */
-export const CELL_W = 30
-export const CELL_H = 24
-/** 护套标题条高度：编号 + 型号要写在孔位上方。 */
-export const HEAD_H = 38
-export const HEAD_PAD = 9
+export const CELL_W = 24
+export const CELL_H = 20
+/**
+ * 护套里孔区之上留多高。
+ *
+ * 编号和型号**不再写在护套里**，挪到图形外面（插合面那一侧，见 `boardDraw` 的 `pillTitle`），
+ * 所以这里只剩胶囊圆头需要的边距 —— 原来 38 的标题条一去掉，一台矮了 26 上下。
+ */
+export const HEAD_H = 16
+export const HEAD_PAD = 15
+/** 孔区之下留多高（胶囊圆头的另一半）。 */
+export const FOOT_PAD = 12
 /** 端子线间距：所有接插件统一，不随护套宽窄变形。 */
 const PIN_STEP = 20
 /** 一列最多几根端子线；超过就拆列，列与列之间空一段。 */
@@ -197,6 +204,11 @@ export interface BoardHouse {
    */
   only: boolean
   side: BoardSide
+  /**
+   * 公母。`male` = 插头（轮廓底部凸出一个圆角舌片），`female` = 插座（凹进一个口），
+   * `null` = 角色没填。直接取 `Connector.role`，不另存一份：公母本来就是件自己的属性。
+   */
+  gender: 'male' | 'female' | null
   /** 护套左上角（世界坐标）。 */
   x: number
   y: number
@@ -620,9 +632,9 @@ function readPlacements(source: BoardSource): {
   const connById = new Map(source.connectors.map((item) => [item.id, item]))
   /** 竖着摆的护套尺寸：二级分支要贴着母件的边算下一层从哪儿起。 */
   const boxOf = (connector: ConnectorRow | undefined): { w: number; h: number } => {
-    if (connector === undefined) return { w: HEAD_PAD * 2 + 2 * CELL_W, h: 86 }
+    if (connector === undefined) return { w: HEAD_PAD * 2 + 2 * CELL_W, h: HEAD_H + 2 * CELL_H + FOOT_PAD }
     const grid = orientGrid(cavityGrid(connector.cavities), true)
-    return { w: HEAD_PAD * 2 + grid.cols * CELL_W, h: HEAD_H + grid.rows * CELL_H + 8 }
+    return { w: HEAD_PAD * 2 + grid.cols * CELL_W, h: HEAD_H + grid.rows * CELL_H + FOOT_PAD }
   }
 
   /*
@@ -1427,7 +1439,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
   const base = cavityGrid(connector.cavities)
   const grid = orientGrid(base, vertical)
   const w = HEAD_PAD * 2 + grid.cols * CELL_W
-  const h = HEAD_H + grid.rows * CELL_H + 8
+  const h = HEAD_H + grid.rows * CELL_H + FOOT_PAD
   // 端子线只挂在**有线的孔**上：空置/预留孔不引线，帘子上也就不给它留槽 ——
   // 留槽会变成一串空档，汇总线还会多出一截没有线连着的黑线。
   // `slotOf` 把「第几个孔」映射到「帘子上的第几根线」，空孔是 -1。
@@ -1507,6 +1519,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     hit: null,
     only: false,
     side: placement.side,
+    gender: connector.role === '插头' ? 'male' : connector.role === '插座' ? 'female' : null,
     x,
     y,
     w,
@@ -1831,10 +1844,14 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: spreadSegmentLabels(segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))),
     bounds: {
-      x1: x1 - 24,
-      y1: Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 24,
-      x2: x2 + 24,
-      y2: y2 + 24
+      /*
+       * 四周留 40：编号/型号现在画在护套外面（见 `boardDraw` 的 `pillTitle`），
+       * 上挂件往上写两行约 31 高，还得让开插合面的舌，留 24 会被裁掉字头。
+       */
+      x1: x1 - 40,
+      y1: Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 40,
+      x2: x2 + 40,
+      y2: y2 + 40
     }
   }
 }
