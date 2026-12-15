@@ -112,6 +112,12 @@ pub struct ElectricPart {
     pub wire_lo: Option<u32>,
     /// 适配线径上限（同上）。
     pub wire_hi: Option<u32>,
+    /// 额定电流（mA，端子专用）。
+    ///
+    /// 为什么放件上而不是放孔上：额定值是**端子件**的属性（同一个 6.3 插片，
+    /// 0.5 和 0.75 的压接区额定值就不一样）。孔只声明「我要过多少」。
+    /// 空 = 库里还没录，校验跳过 —— 没填不等于扛得住。
+    pub rated_current_ma: Option<u32>,
     /// 防水等级（护套专用）：`IP67` 这种。
     pub sealing: String,
     /// 显式适配覆盖：**这些件号一定能配**，跨系列也认。优先于系列匹配。
@@ -130,6 +136,7 @@ impl ElectricPart {
             gender: String::new(),
             wire_lo: None,
             wire_hi: None,
+            rated_current_ma: None,
             sealing: String::new(),
             fits: Vec::new(),
             remark: String::new(),
@@ -182,6 +189,9 @@ impl ElectricPart {
         if let Some(n) = self.wire_hi {
             map.insert("线径上限".into(), n.into());
         }
+        if let Some(n) = self.rated_current_ma {
+            map.insert("额定电流".into(), n.into());
+        }
         if !self.sealing.is_empty() {
             map.insert("防水等级".into(), self.sealing.clone().into());
         }
@@ -210,6 +220,7 @@ impl ElectricPart {
             gender: text_of(obj.get("公母")),
             wire_lo: number_of(obj.get("线径下限")).map(|n| n as u32),
             wire_hi: number_of(obj.get("线径上限")).map(|n| n as u32),
+            rated_current_ma: number_of(obj.get("额定电流")).map(|n| n as u32),
             sealing: text_of(obj.get("防水等级")),
             fits: list_of(obj.get("适配")),
             remark: text_of(obj.get("备注")),

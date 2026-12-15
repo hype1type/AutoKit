@@ -733,6 +733,8 @@ async function savePins(): Promise<void> {
   }
 }
 
+const terminalSeries = ref<string[]>([])
+
 onMounted(async () => {
   await loadList()
   try {
@@ -740,6 +742,15 @@ onMounted(async () => {
     housings.value = await listElectric(undefined, '护套')
   } catch (err) {
     toastError(err, '读电器库')
+  }
+  try {
+    // 端子系列只作孔位表的候选；读不到就当空，那一格仍可手写
+    const parts = await listElectric(undefined, '端子')
+    terminalSeries.value = [...new Set(parts.map((part) => part.series.trim()).filter((series) => series !== ''))].sort(
+      (a, b) => a.localeCompare(b, 'zh')
+    )
+  } catch {
+    terminalSeries.value = []
   }
   await applyNav()
 })
@@ -817,6 +828,7 @@ watch(
                   :ctx="connectorCtx"
                   :fuses="power.fuses.value"
                   :grounds="power.grounds.value"
+                  :series="terminalSeries"
                   :usage="pinUsage"
                   :padded="pinPadded"
                   :busy="pinBusy"

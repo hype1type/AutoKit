@@ -114,7 +114,10 @@ fn drain_splits_connector_and_pin() {
 
 #[test]
 fn twisted_pair_needs_two_wires_but_does_not_block_saving() {
-    let groups = vec![group("g-0001", "P1", "双绞")];
+    // 节距填上：这条只钉「成对」，节距另有自己的提示
+    let mut twisted = group("g-0001", "P1", "双绞");
+    twisted.pitch_mm = Some(20);
+    let groups = vec![twisted];
     let wires = vec![wire("W0001", "g-0001")];
 
     // 提示：一对只挂了一根，图纸上照样标「P1 双绞」，没人会发现
@@ -126,6 +129,17 @@ fn twisted_pair_needs_two_wires_but_does_not_block_saving() {
     // 但不能挡保存：先建组、再去导线表挂线，这中间就是「一根都还没有」
     assert!(group_problems(&groups, &wires, &connectors(), &sets()).is_empty());
     assert!(group_problems(&groups, &[], &connectors(), &sets()).is_empty());
+}
+
+#[test]
+fn twisted_group_without_pitch_is_a_note_only() {
+    // 一对绞线没填节距：图纸上「P1 双绞」照样标得出来，绞线机却不知道按多少绞
+    let groups = vec![group("g-0001", "P1", "双绞")];
+    let wires = vec![wire("W0001", "g-0001"), wire("W0002", "g-0001")];
+    let notes = group_notes(&groups, &wires);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("节距"), "{notes:?}");
+    assert!(group_problems(&groups, &wires, &connectors(), &sets()).is_empty());
 }
 
 #[test]

@@ -33,6 +33,7 @@ export function emptyPart(kind: PartKind = '护套'): PartRow {
     gender: '',
     wireLo: null,
     wireHi: null,
+    currentMa: null,
     sealing: '',
     fits: [],
     remark: ''

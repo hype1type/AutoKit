@@ -22,6 +22,7 @@ import {
   type TreeNodeRow
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
+import { listElectric, type PartRow } from '../../api/electric'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
@@ -41,6 +42,13 @@ const emit = defineEmits<{
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 const board = ref<Board | null>(null)
+/**
+ * 电器库里的端子件：压接范围与额定电流都在件上。
+ *
+ * 只取一次（库很小），随线束一起读；读不到就当没库，压接那条规则不报 ——
+ * 别让「库打不开」变成一屏红三角。
+ */
+const terminals = ref<PartRow[]>([])
 const loading = ref(false)
 const hovered = ref<BoardHouse | null>(null)
 /** 点开的分支点（右下那张卡）。 */
@@ -153,7 +161,8 @@ const issues = computed<CheckIssue[]>(() => {
     pins: source.pins,
     wires: source.wires,
     splices: source.splices,
-    tree: source.tree
+    tree: source.tree,
+    terminals: terminals.value
   })
 })
 
@@ -309,6 +318,8 @@ async function load(): Promise<void> {
       harnessTree(props.harnessId),
       harnessWires(props.harnessId)
     ])
+    // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
+    terminals.value = await listElectric('', '端子').catch(() => [])
     tree.value = treeDoc
     pinRows.value = doc.pins
     source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }

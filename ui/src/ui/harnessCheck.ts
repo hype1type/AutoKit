@@ -30,7 +30,9 @@
  * 人就学会无视它了 —— 那比漏报更糟。
  */
 import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
+import type { PartRow } from '../api/electric'
 import { matchSignal, normSignal } from './signalRules'
+import { ampacityOf, ampacityText } from './wireAmpacity'
 
 export type CheckRule =
   | 'pin-missing'
@@ -47,6 +49,9 @@ export type CheckRule =
   | 'branch-dead'
   | 'gnd-crowded'
   | 'gnd-unset'
+  | 'pin-terminal-fit'
+  | 'pin-terminal-amp'
+  | 'pin-wire-amp'
 
 /** 这条是「设计错了」还是「工艺上有风险」。界面按它分组，开关也按它。 */
 export type CheckFamily = 'electrical' | 'manufacturing'
@@ -78,6 +83,11 @@ export interface CheckInput {
   wires: WireRow[]
   splices?: SpliceRow[]
   tree?: TreeDoc | null
+  /**
+   * 电器库里的端子件。压接范围（`wireLo/wireHi`）与额定电流都在件上，
+   * 不在孔上 —— 孔只写系列（`6.3`）。没传 = 这条束没法判压接，不报。
+   */
+  terminals?: PartRow[]
 }
 
 const RULE_ORDER: CheckRule[] = [
@@ -94,7 +104,10 @@ const RULE_ORDER: CheckRule[] = [
   'branch-single',
   'branch-dead',
   'gnd-crowded',
-  'gnd-unset'
+  'gnd-unset',
+  'pin-terminal-fit',
+  'pin-terminal-amp',
+  'pin-wire-amp'
 ]
 
 /** 一个搭铁螺栓上最多压几个孔（再多压不紧、也查不清）。 */
@@ -671,6 +684,105 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
           pins: [],
           segments: walked
         })
+      }
+    }
+  }
+
+  /*
+   * ── 工艺（DFM）：能不能真做出来 ──────────────────────────────────
+   *
+   * 这几条都不进连通图：端子压不进线、线带不动负载，断了电也照样存在。
+   * 所以 family 一律 manufacturing —— 电气那一栏可以关掉它们不受干扰。
+   *
+   * 端子件按**系列**分组：孔上只写系列（`6.3`），压接范围与额定电流在件上。
+   * 系列在库里一件都没有（还没录）→ 跳过：那是库的事，不是这个孔的错，
+   * 报出来只会逼人改系列名去凑。
+   */
+  const terminalsOf = new Map<string, PartRow[]>()
+  for (const part of input.terminals ?? []) {
+    const series = (part.series ?? '').trim()
+    if (series === '' || (part.kind ?? '').trim() !== '端子') continue
+    const list = terminalsOf.get(series) ?? []
+    list.push(part)
+    terminalsOf.set(series, list)
+  }
+
+  for (const [connector, rows] of rowsOf) {
+    for (const [no, row] of rows) {
+      const series = (row.terminal ?? '').trim()
+      const wire = row.wire ?? null
+      const loadMa = row.currentMa ?? null
+      const parts = series === '' ? undefined : terminalsOf.get(series)
+      const ampText = ampacityText(wire, 'loom')
+
+      // ① 线径压不进这个系列的端子
+      if (parts && parts.length > 0 && wire !== null && wire > 0) {
+        const fit = parts.some((part) => {
+          const lo = part.wireLo ?? 0
+          const hi = part.wireHi ?? 0
+          return hi > 0 && wire >= lo && wire <= hi
+        })
+        if (!fit) {
+          const spans = parts
+            .map((part) => {
+              const lo = part.wireLo ?? 0
+              const hi = part.wireHi ?? 0
+              return `${part.code} ${(lo / 100).toFixed(2)}~${(hi / 100).toFixed(2)} mm²`
+            })
+            .join('、')
+          add({
+            rule: 'pin-terminal-fit',
+            family: 'manufacturing',
+            level: 'error',
+            title: `${label(connector, no)} 的 ${(wire / 100).toFixed(2)} mm² 压不进 ${series} 系列的端子`,
+            detail:
+              `库里这一系列能压的范围是：${spans}。` +
+              '压接范围之外压出来的就是虚接：拉拔力不够、电阻偏大，跑一段时间发热。' +
+              '要么换端子系列，要么改线径，要么库里补一条能覆盖这个线径的端子件。',
+            connectors: [connector],
+            pins: [label(connector, no)]
+          })
+        }
+      }
+
+      // ② 端子额定电流扛不住这个孔声明的负载
+      if (parts && loadMa !== null && loadMa > 0) {
+        const rated = parts
+          .map((part) => part.currentMa ?? null)
+          .filter((value): value is number => value !== null && value > 0)
+          .sort((a, b) => b - a)[0] ?? null
+        if (rated !== null && loadMa > rated) {
+          add({
+            rule: 'pin-terminal-amp',
+            family: 'manufacturing',
+            level: 'warn',
+            title: `${label(connector, no)} 的 ${(loadMa / 1000).toFixed(1)} A 超过 ${series} 系列端子的 ${(rated / 1000).toFixed(1)} A`,
+            detail:
+              '端子本身会发热，长期过流会把护套烤软、把弹片退火。' +
+              '换更大电流的端子系列（或者这个孔拆成两个孔分流）。' +
+              '注意这条只在库里填了额定电流时才判 —— 没填不等于扛得住。',
+            connectors: [connector],
+            pins: [label(connector, no)]
+          })
+        }
+      }
+
+      // ③ 线径带不动这个孔声明的负载（成束降额之后）
+      if (loadMa !== null && loadMa > 0 && wire !== null && wire > 0) {
+        const can = ampacityOf(wire, 'loom')
+        if (can !== null && can * 1000 < loadMa) {
+          add({
+            rule: 'pin-wire-amp',
+            family: 'manufacturing',
+            level: 'warn',
+            title: `${label(connector, no)} 的 ${(loadMa / 1000).toFixed(1)} A 超过 ${ampText} 的载流量`,
+            detail:
+              '载流表按 ISO 6722 薄壁单根 30 ℃，再乘成束系数 0.7（线束里几十根挤在一起，热量出不去）。' +
+              '这根线长期满负荷会在束内热点处先坏 —— 加粗一档，或者把负载分到两个孔。',
+            connectors: [connector],
+            pins: [label(connector, no)]
+          })
+        }
       }
     }
   }

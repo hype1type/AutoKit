@@ -74,7 +74,14 @@ function base(over: Partial<CheckInput>): CheckInput {
     pinsOf('c1', [pin('1', 'B+'), pin('2', 'GND'), pin('3', 'CAN-H'), pin('4', 'CAN-L')]),
     pinsOf('c2', [pin('1', 'B+'), pin('2', 'GND'), pin('3', 'SW'), pin('4', '')])
   ]
-  return { connectors, pins, wires: over.wires ?? [], splices: over.splices ?? [], tree: over.tree ?? null }
+  return {
+    connectors,
+    pins,
+    wires: over.wires ?? [],
+    splices: over.splices ?? [],
+    tree: over.tree ?? null,
+    terminals: over.terminals ?? []
+  }
 }
 
 const rules = (input: CheckInput): string[] => checkHarness(input).map((issue) => issue.rule)
@@ -384,5 +391,90 @@ describe('分支点与工艺', () => {
       pins: [pinsOf('c1', rows)]
     })
     expect(rules(input)).not.toContain('gnd-crowded')
+  })
+})
+
+/**
+ * 第三批：DFM（压接、端子电流、线径载流）。
+ *
+ * 三条都只看「这个孔自己」：孔上写了系列、线径、负载，能不能配成一套。
+ * 不进连通图，所以 family 一律 manufacturing。
+ */
+describe('压接与载流', () => {
+  /** 库里的一条端子。线径是 `mm² × 100`。 */
+  const term = (code: string, series: string, lo: number, hi: number, amp: number | null = null) => ({
+    code,
+    name: code,
+    kind: '端子' as const,
+    series,
+    cavities: null,
+    gender: '插座',
+    wireLo: lo,
+    wireHi: hi,
+    currentMa: amp,
+    sealing: '',
+    fits: [],
+    remark: ''
+  })
+  /** 只改一个孔的字段，别的照 base。 */
+  const withPin = (over: Partial<PinRow>, terminals: ReturnType<typeof term>[]) =>
+    base({
+      connectors: [conn('c1', 'CN1', 4)],
+      pins: [pinsOf('c1', [{ ...pin('1', 'B+'), ...over }])],
+      wires: [],
+      terminals
+    })
+
+  it('线径压不进这个系列：报 pin-terminal-fit（error）', () => {
+    const hit = checkHarness(withPin({ terminal: '6.3', wire: 250 }, [term('DJ621-A', '6.3', 50, 100)]))
+      .find((issue) => issue.rule === 'pin-terminal-fit')
+    expect(hit).toBeDefined()
+    expect(hit!.level).toBe('error')
+    expect(hit!.family).toBe('manufacturing')
+    expect(hit!.title).toContain('2.50 mm²')
+    // 结论要说清库里的范围，人才知道往哪改
+    expect(hit!.detail).toContain('0.50~1.00 mm²')
+  })
+
+  it('落在同系列任一件的区间里：不报（系列里有多档线径尺寸）', () => {
+    const input = withPin({ terminal: '6.3', wire: 75 }, [
+      term('DJ621-BIG', '6.3', 100, 150),
+      term('DJ621-SMALL', '6.3', 50, 100)
+    ])
+    expect(rules(input)).not.toContain('pin-terminal-fit')
+  })
+
+  it('系列在库里一件都没有：不报（是库没录，不是这个孔错了）', () => {
+    const input = withPin({ terminal: '9.5', wire: 250 }, [term('DJ621-A', '6.3', 50, 100)])
+    expect(rules(input)).not.toContain('pin-terminal-fit')
+  })
+
+  it('负载超过端子额定电流：报 pin-terminal-amp', () => {
+    const hit = checkHarness(
+      withPin({ terminal: '1.5', wire: 50, currentMa: 9000 }, [term('DJ621-1.5A', '1.5', 35, 75, 8000)])
+    ).find((issue) => issue.rule === 'pin-terminal-amp')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('9.0 A')
+    expect(hit!.title).toContain('8.0 A')
+  })
+
+  it('端子没填额定电流：不报 pin-terminal-amp（没填不等于扛得住）', () => {
+    const input = withPin({ terminal: '6.3', wire: 100, currentMa: 30000 }, [term('DJ621-A', '6.3', 50, 150)])
+    expect(rules(input)).not.toContain('pin-terminal-amp')
+  })
+
+  it('负载超过线径成束载流量：报 pin-wire-amp', () => {
+    // 0.75 mm² 成束 = 9.8 A；10 A 就超了
+    const hit = checkHarness(withPin({ wire: 75, currentMa: 10000 }, [])).find(
+      (issue) => issue.rule === 'pin-wire-amp'
+    )
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('10.0 A')
+    expect(hit!.title).toContain('9.8 A')
+  })
+
+  it('负载在载流量以内：不报 pin-wire-amp', () => {
+    const input = withPin({ wire: 150, currentMa: 10000 }, [])
+    expect(rules(input)).not.toContain('pin-wire-amp')
   })
 })

@@ -186,6 +186,11 @@ pub fn group_notes(groups: &[WireGroup], wires: &[Wire]) -> Vec<String> {
                 }
             ));
         }
+        if kind.twisted() && group.pitch_mm.is_none() {
+            notes.push(format!(
+                "{title}：双绞没填节距（图纸上要标「20±5」这种，绞线机按它调）"
+            ));
+        }
         if kind.shielded() && members.is_empty() {
             notes.push(format!("{title}：屏蔽束里还没有线"));
         }

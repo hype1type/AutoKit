@@ -22,6 +22,13 @@ export interface PartRow {
   gender: string
   wireLo: number | null
   wireHi: number | null
+  /**
+   * 端子的额定电流（mA）。只对端子有意义，其它类别留空。
+   *
+   * 可选：这是后加的字段，老库文件里没有 —— 缺字段与 `null` 同一个意思
+   * （**没录**，校验跳过），所以不要在这里逼出 `0`：0 A 的端子不存在。
+   */
+  currentMa?: number | null
   sealing: string
   /** 显式适配覆盖：点名这个宿主件号就一定算，跨系列也认。 */
   fits: string[]

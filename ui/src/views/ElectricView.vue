@@ -327,6 +327,8 @@ function onKindChange(): void {
     draft.value.wireLo = null
     draft.value.wireHi = null
   }
+  // 额定电流只有端子有
+  if (kind !== '端子') draft.value.currentMa = null
   void loadRelations()
 }
 
@@ -488,6 +490,23 @@ watch(
             <label class="field">
               <span>线径上限</span>
               <Mm2Input :model-value="draft.wireHi" placeholder="1.5" @update:model-value="(value: number | null) => (draft.wireHi = value)" />
+            </label>
+            <label class="field">
+              <span>额定电流</span>
+              <el-input-number
+                :model-value="draft.currentMa === null || draft.currentMa === undefined ? undefined : draft.currentMa / 1000"
+                size="small"
+                :min="0"
+                :max="300"
+                :step="0.5"
+                :precision="1"
+                :disabled="draft.kind !== '端子'"
+                controls-position="right"
+                @update:model-value="
+                  (value: number | null | undefined) =>
+                    (draft.currentMa = value === null || value === undefined ? null : Math.round(Number(value) * 1000))
+                "
+              />
             </label>
             <label class="field wide">
               <span>适配覆盖</span>
