@@ -302,6 +302,17 @@ export function pinLineLook(hot: boolean, off: PinLineOff): PinLineLook {
   return { width: WIRE_W, opacity: 1, halo: false, draw: true }
 }
 
+/**
+ * 「只看这条回路」时，这个孔的端子线根本不画。
+ *
+ * 和 `pinLineLook` 的 `feature` 档分家的理由：那一档是**淡显**，服务「结构全留」的
+ * 普通功能视图；而只看回路时，淡线挨着命中线并排走，人还是会读成「这个孔也接了」。
+ * 两种视图两种处置，别混成一个档位 —— 混了就只能二选一。
+ */
+export function pinLineHidden(house: BoardHouse, index: number): boolean {
+  return house.only && house.hit !== null && house.hit[index] === false
+}
+
 /** `150` → `1.5`，`75` → `0.75`；空值不写 0。 */
 function gaugeText(wire: number | null): string {
   if (wire === null) return ''
@@ -380,7 +391,9 @@ function drawHouse(
   if (dimHouse) ctx.globalAlpha = 0.2
 
   // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
-  if (!dimHouse) {
+  // （「只看这条回路」时它已收到命中孔那一段；只剩一个孔时这段长度为 0，不画）
+  const railLen = Math.abs(house.rail.x2 - house.rail.x1) + Math.abs(house.rail.y2 - house.rail.y1)
+  if (!dimHouse && railLen > 1) {
     line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)
     // 这台有孔被点中：汇总线也压一道强调色，端子线和吊线才连得起来
     if (hotSet !== undefined) {
@@ -403,6 +416,14 @@ function drawHouse(
     const offFeature = house.hit !== null && house.hit[i] === false
     const offFocus = dimHouse || (hotSet !== undefined && !hotSet.has(pin.no))
     const hot = hotSet?.has(pin.no) ?? false
+    /*
+     * 「只看这条回路」：不在这条回路上的孔**一根都不画**。
+     *
+     * 不能只靠 `pinLineLook(..., 'feature')` 那档 0.16 淡显：淡线还是一条线，
+     * 挨着命中线并排走的时候，人照样会读成「这个孔也接了」。淡显留给普通功能视图 ——
+     * 那里结构要全留着（一台不命中就整台淡掉，看不出这台挂在哪一支上）。
+     */
+    if (pinLineHidden(house, i)) continue
     const look = pinLineLook(hot, offFocus ? 'focus' : offFeature ? 'feature' : 'none')
     if (!look.draw) continue
     ctx.save()

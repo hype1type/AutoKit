@@ -187,6 +187,15 @@ export interface BoardHouse {
   slotOf: number[]
   /** 功能视图下哪些孔命中（按孔索引）；空 = 不筛，全部正常画。 */
   hit: boolean[] | null
+  /**
+   * 「只看这条回路」生效时的这一台。
+   *
+   * 与 `hit` 的区别是**处置方式**：普通功能视图把没命中的孔线淡到 0.16（结构要留着，
+   * 淡一点还是能看出这台有几根线），而只看回路时它们**一根都不画** —— 淡线叠在
+   * 命中线上，人仍然会把那几根读成「这条回路在这儿也接了东西」。
+   * 同一件事：汇总线也跟着收到命中孔那一段，两端不再各留一截空线。
+   */
+  only: boolean
   side: BoardSide
   /** 护套左上角（世界坐标）。 */
   x: number
@@ -1496,6 +1505,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     pins,
     slotOf,
     hit: null,
+    only: false,
     side: placement.side,
     x,
     y,
@@ -1507,6 +1517,38 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
     feed,
     baseY,
     trunkX: placement.at
+  }
+}
+
+/**
+ * 「只看这条回路」：把这一台的汇总线收到命中孔那一段。
+ *
+ * 为什么必须收：汇总线是按**所有已用孔**排的，只有一根孔命中时它上下各留一大截空线 ——
+ * 图上看着就是「端子线的汇合点还接着别的线」。收窄之后只剩命中孔那一小截；
+ * 只有一个命中孔时它退化成一点，画的时候按长度跳过。
+ *
+ * 吊线的横坐标也跟着挪到这段的中点：不然它落在剩下的空处，看着像没接上。
+ */
+function trimHouse(house: BoardHouse): void {
+  const hit = house.hit
+  if (hit === null) return
+  const slots: number[] = []
+  for (let i = 0; i < hit.length; i += 1) {
+    if (!hit[i]) continue
+    const slot = house.slotOf[i] ?? -1
+    if (slot >= 0) slots.push(slot)
+  }
+  if (slots.length === 0) return
+  const first = house.dots[Math.min(...slots)]
+  const last = house.dots[Math.max(...slots)]
+  if (first === undefined || last === undefined) return
+  // 左右挂：汇总线是竖的，收的是 y 范围；上/下挂与串在主干上的件：汇总线是横的，收 x 范围
+  const vertical = house.side !== 'left' && house.side !== 'right'
+  if (vertical) {
+    house.rail = { x1: first.x, y1: house.rail.y1, x2: last.x, y2: house.rail.y1 }
+    if (house.drop !== null) house.drop = { ...house.drop, x: (first.x + last.x) / 2 }
+  } else {
+    house.rail = { x1: house.rail.x1, y1: first.y, x2: house.rail.x1, y2: last.y }
   }
 }
 
@@ -1619,6 +1661,10 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
       const hit = pins.map(matches)
       // 一台都没命中时不留空的 hit 数组：那会把整台都画淡，看不出结构
       house.hit = hit.some(Boolean) ? hit : null
+      if (house.hit !== null && scope.kind === 'feature' && scope.only === true) {
+        house.only = true
+        trimHouse(house)
+      }
     }
     houses.push(house)
   }
