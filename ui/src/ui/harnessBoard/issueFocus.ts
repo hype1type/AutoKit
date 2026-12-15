@@ -21,6 +21,8 @@ export interface PinFocus {
 export interface FocusIssue {
   connectors: string[]
   pins: string[]
+  /** 结论本身已经指名道姓的段（分支点的空支 / 单支）：直接算进来。 */
+  segments?: string[]
 }
 
 export interface FocusHouse {
@@ -62,7 +64,7 @@ export function pinFocusOf(
     }
   }
 
-  const segments = new Set<string>()
+  const segments = new Set<string>(issue.segments ?? [])
   for (const wire of wires) {
     const from = pins.get(wire.fromConnector)
     const to = pins.get(wire.toConnector)

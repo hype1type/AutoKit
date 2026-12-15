@@ -36,12 +36,16 @@ export type CheckRule =
   | 'pin-missing'
   | 'wire-orphan'
   | 'pin-reserved'
+  | 'pin-unwired'
   | 'pin-duplicate'
   | 'net-open'
   | 'net-short'
   | 'mate-mismatch'
   | 'mate-missing'
   | 'splice-thin'
+  | 'branch-single'
+  | 'branch-dead'
+  | 'gnd-crowded'
   | 'gnd-unset'
 
 /** 这条是「设计错了」还是「工艺上有风险」。界面按它分组，开关也按它。 */
@@ -59,6 +63,13 @@ export interface CheckIssue {
   connectors: string[]
   /** 涉及的孔，写成 `CN3-4`。 */
   pins: string[]
+  /**
+   * 涉及的分支段 id。
+   *
+   * 分支点那两条结论（`branch-single` / `branch-dead`）说的是「这段护套」，
+   * 既没有孔也没有台，光靠 `connectors` / `pins` 在图上什么都挑不出来。
+   */
+  segments?: string[]
 }
 
 export interface CheckInput {
@@ -76,11 +87,18 @@ const RULE_ORDER: CheckRule[] = [
   'net-open',
   'pin-duplicate',
   'pin-reserved',
+  'pin-unwired',
   'mate-missing',
   'mate-mismatch',
   'splice-thin',
+  'branch-single',
+  'branch-dead',
+  'gnd-crowded',
   'gnd-unset'
 ]
+
+/** 一个搭铁螺栓上最多压几个孔（再多压不紧、也查不清）。 */
+const GND_CROWD_LIMIT = 6
 
 /** 要跨束分布的网：这几类的「本束内不闭合」只提醒，不当错。 */
 const GLOBAL_KINDS = new Set(['电源', '接地', '总线'])
@@ -169,8 +187,9 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   const seen = new Set<string>()
 
   const add = (issue: Omit<CheckIssue, 'family'> & { family?: CheckFamily }): void => {
-    // 同一件事不重复报（一台设备的同一个孔被两根线各报一次没有意义）
-    const key = `${issue.rule}|${issue.connectors.join(',')}|${issue.pins.join(',')}`
+    // 同一件事不重复报（一台设备的同一个孔被两根线各报一次没有意义）。
+    // 带上 title：同一节点可能有好几条「空支」，只靠孔号区分不开。
+    const key = `${issue.rule}|${issue.title}|${issue.connectors.join(',')}|${issue.pins.join(',')}`
     if (seen.has(key)) return
     seen.add(key)
     issues.push({ family: 'electrical', ...issue })
@@ -219,6 +238,27 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     }
   }
   for (const id of gndOf.keys()) grounded.union(`gnd:${id}`, BODY)
+  /*
+   * 一个搭铁螺栓上压太多根。
+   *
+   * 这是**工艺**问题不是电气问题：压 8 根进去，最下面那根压不紧，
+   * 一年后就是一条「时通时不通」的怪故障。所以 family 记 manufacturing，
+   * 电气那一栏可以关掉它不受干扰。
+   */
+  for (const [id, keys] of gndOf) {
+    if (keys.length <= GND_CROWD_LIMIT) continue
+    add({
+      rule: 'gnd-crowded',
+      family: 'manufacturing',
+      level: 'warn',
+      title: `搭铁点 ${id} 上压了 ${keys.length} 个孔`,
+      detail:
+        `一个螺栓压超过 ${GND_CROWD_LIMIT} 根就不一定压得紧了（尤其最下面那根），` +
+        '也难查。把一部分挪到第二个搭铁点上，或者在束内并接后再由一根大线径接到车身。',
+      connectors: [...new Set(keys.map((key) => key.split('|')[0]))],
+      pins: keys.map((key) => label(...(key.split('|') as [string, string])))
+    })
+  }
   /*
    * 兜底：一个搭铁点都没填时，把「信号是接地类」的孔共用一个虚拟车身地，
    * 否则所有地线会被判成悬空、整张图一片「GND 断成 N 段」。
@@ -376,6 +416,57 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     })
   }
 
+  /*
+   * 标了「已用」却没接线：孔位表说这个孔要接东西，图上却一根线都没到它。
+   *
+   * 两道门槛，都是为了不制造噪声：
+   * - **本束一根导线都没有** → 这是还没开始画，不是错；
+   * - **这台整台一根线都没有** → 同理，整台还没排。这时候只报一条「整台没接线」，
+   *   而不是按孔报 N 条 —— 一台 24 孔的设备能把清单直接刷满。
+   */
+  if (input.wires.length > 0) {
+    const wiredConns = new Set<string>()
+    for (const wire of input.wires) {
+      if (wire.fromConnector !== '') wiredConns.add(wire.fromConnector)
+      if (wire.toConnector !== '') wiredConns.add(wire.toConnector)
+    }
+    for (const [connector, rows] of rowsOf) {
+      const entity = byId.get(connector)
+      if (entity === undefined) continue
+      const used = [...rows.values()].filter((row) => row.state === '已用' && (row.signal ?? '').trim() !== '')
+      if (used.length === 0) continue
+      if (!wiredConns.has(connector)) {
+        add({
+          rule: 'pin-unwired',
+          level: 'warn',
+          title: `${entity.code} 排了 ${used.length} 个已用孔，一根线都没接`,
+          detail:
+            '孔位表给这台排了信号和线径，导线表里却没有任何一根线以它为端点 —— ' +
+            '整台还没排，或者这台已经从图上撤了但孔位表还留着。',
+          connectors: [connector],
+          pins: []
+        })
+        continue
+      }
+      for (const [no, row] of rows) {
+        if (row.state !== '已用') continue
+        const signal = (row.signal ?? '').trim()
+        if (signal === '') continue
+        if (pinUse.has(`${connector}|${no}`)) continue
+        add({
+          rule: 'pin-unwired',
+          level: 'warn',
+          title: `${label(connector, no)} 标着「已用」（${signal}），却没有一根线接到它`,
+          detail:
+            `孔位表把 ${signal} 排在这个孔上，导线表里却没有任何一根线的端点落在这里 —— ` +
+            '要么是漏排了线，要么这个孔其实还没用。物料会按「已用」备端子，装车时却接不上。',
+          connectors: [connector],
+          pins: [label(connector, no)]
+        })
+      }
+    }
+  }
+
   /* 断路：同一信号分属两个连通体。
      信号名先归一（`CAN-H` = `CAN_H` = `CANH`）：两种写法在电气上就是一个网络，
      不归一的话同一个网络会被认成两个，报出一条「断成 2 段」的假错，人爬半天图找不到断点。 */
@@ -504,6 +595,84 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       connectors: [],
       pins: []
     })
+  }
+
+  /*
+   * 分支点：分出去的每一支都得走到东西上。
+   *
+   * 分支点不是电气点（§44），它只是「护套在这里分开走」。所以这里查的不是
+   * 「电气上通不通」，而是**结构上成不成立**：
+   * - 只有一个方向 → 它不分支，图上却画了个分支环，多半漏了一段；
+   * - 某一支走到头一个接插件都没有 → 空管，那段护套、那个分支点都是白做的。
+   *
+   * 两种都只 warn：可能人就是先放个点占位，还没排到那儿。
+   */
+  const treeNodes = input.tree?.nodes ?? []
+  const treeSegments = input.tree?.segments ?? []
+  if (treeNodes.length > 0) {
+    const kindOf = new Map(treeNodes.map((node) => [node.id, node.kind]))
+    const nameOf = new Map(treeNodes.map((node) => [node.id, (node.name ?? '').trim() || node.id]))
+    const around = new Map<string, { to: string; seg: string }[]>()
+    for (const segment of treeSegments) {
+      if (segment.from === '' || segment.to === '' || segment.from === segment.to) continue
+      around.set(segment.from, [...(around.get(segment.from) ?? []), { to: segment.to, seg: segment.id }])
+      around.set(segment.to, [...(around.get(segment.to) ?? []), { to: segment.from, seg: segment.id }])
+    }
+    for (const node of treeNodes) {
+      if (node.kind !== '分支点') continue
+      const raw = around.get(node.id) ?? []
+      const arms = raw.filter(
+        (arm, index) => raw.findIndex((other) => other.to === arm.to) === index
+      )
+      const name = nameOf.get(node.id) ?? node.id
+      if (arms.length <= 1) {
+        add({
+          rule: 'branch-single',
+          level: 'warn',
+          title: `分支点 ${name} 只有 ${arms.length} 个方向`,
+          detail:
+            arms.length === 0
+              ? '这个分支点一段护套都没连：要么是刚建的还没铺，要么该删掉。'
+              : `只有一段连到它，它就不构成分支。要么另一侧的段漏了，要么这个点其实是个普通拐点。`,
+          connectors: [],
+          pins: [],
+          segments: arms.map((arm) => arm.seg)
+        })
+      }
+      for (const arm of arms) {
+        // 从这一支往里走，不回头经过自己，看能不能落在一台接插件上
+        const seen = new Set<string>([node.id])
+        const walked: string[] = [arm.seg]
+        const stack = [arm.to]
+        let lands = false
+        while (stack.length > 0 && !lands) {
+          const cur = stack.pop() as string
+          if (seen.has(cur)) continue
+          seen.add(cur)
+          if (kindOf.get(cur) === '接插件') {
+            lands = true
+            break
+          }
+          for (const next of around.get(cur) ?? []) {
+            if (seen.has(next.to)) continue
+            walked.push(next.seg)
+            stack.push(next.to)
+          }
+        }
+        if (lands) continue
+        add({
+          rule: 'branch-dead',
+          level: 'warn',
+          title: `分支点 ${name} 朝 ${nameOf.get(arm.to) ?? arm.to} 的那一支，走到头没有接插件`,
+          detail:
+            '这一段护套走到底什么也没接：可能是接插件还没摆上去，可能是这段多画了。' +
+            '空支现场会做成一根空管，既浪费长度，又让人误以为这束还带负载。',
+          connectors: [],
+          pins: [],
+          segments: walked
+        })
+      }
+    }
   }
 
   issues.sort((a, b) => {

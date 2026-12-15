@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import type { ConnectorRow, PinRow, PinSetRow, WireRow } from '../src/api/harness'
+import type { ConnectorRow, PinRow, PinSetRow, TreeSegmentRow, TreeNodeRow, WireRow } from '../src/api/harness'
 import { checkHarness, type CheckInput } from '../src/ui/harnessCheck'
 
 function conn(id: string, code: string, cavities: number, mate = ''): ConnectorRow {
@@ -74,7 +74,7 @@ function base(over: Partial<CheckInput>): CheckInput {
     pinsOf('c1', [pin('1', 'B+'), pin('2', 'GND'), pin('3', 'CAN-H'), pin('4', 'CAN-L')]),
     pinsOf('c2', [pin('1', 'B+'), pin('2', 'GND'), pin('3', 'SW'), pin('4', '')])
   ]
-  return { connectors, pins, wires: over.wires ?? [], splices: over.splices ?? [], tree: null }
+  return { connectors, pins, wires: over.wires ?? [], splices: over.splices ?? [], tree: over.tree ?? null }
 }
 
 const rules = (input: CheckInput): string[] => checkHarness(input).map((issue) => issue.rule)
@@ -266,5 +266,123 @@ describe('搭铁点与对插', () => {
     const issues = checkHarness(grounded(false))
     expect(issues.length).toBeGreaterThan(0)
     expect(issues.every((issue) => issue.family === 'electrical')).toBe(true)
+  })
+})
+
+/**
+ * 第二批：结构上成不成立、孔排了却没接线、一个螺栓压太多根。
+ *
+ * 这三条都不是「电气上通不通」，而是「这束线做出来会怎样」：
+ * 空支做成空管、已用孔空着装不上端子、一个搭铁点压 8 根压不紧。
+ */
+describe('分支点与工艺', () => {
+  const node = (id: string, kind: string, connector = '', name = ''): TreeNodeRow => ({
+    id,
+    kind,
+    connector,
+    name: name === '' ? id : name,
+    coord: ''
+  })
+  const seg = (id: string, from: string, to: string): TreeSegmentRow => ({
+    id,
+    from,
+    to,
+    lengthMm: null,
+    lengthSrc: '',
+    wrap: ''
+  })
+
+  it('分支点只连了一段：报 branch-single（它不构成分支）', () => {
+    const input = base({
+      tree: {
+        nodes: [node('n1', '接插件', 'c1'), node('n2', '分支点', '', '分支点 A')],
+        segments: [seg('s1', 'n1', 'n2')],
+        problems: []
+      }
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'branch-single')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('分支点 A')
+    expect(hit!.level).toBe('warn')
+  })
+
+  it('分支点某一支走到头没有接插件：报 branch-dead', () => {
+    const input = base({
+      pins: [pinsOf('c1', [pin('1', 'B+')]), pinsOf('c2', [pin('1', 'B+')])],
+      tree: {
+        nodes: [
+          node('n1', '接插件', 'c1'),
+          node('n2', '分支点', '', '分支点 A'),
+          node('n4', '接插件', 'c2'),
+          node('n5', '分支点', '', '分支点 X'),
+          node('n6', '分支点', '', '分支点 Y')
+        ],
+        // A 有三个方向：CN1、CN2、还有一条走 X → Y 就没下文了
+        segments: [seg('s1', 'n1', 'n2'), seg('s2', 'n2', 'n4'), seg('s3', 'n2', 'n5'), seg('s4', 'n5', 'n6')],
+        problems: []
+      }
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'branch-dead')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('分支点 A')
+    expect(hit!.title).toContain('分支点 X')
+    // 结论自己带段：这条在图上要能点得出来（没孔也没台）
+    expect(hit!.segments).toEqual(['s3', 's4'])
+  })
+
+  it('三支都落到接插件：两条分支规则都不报', () => {
+    const input = base({
+      tree: {
+        nodes: [
+          node('n1', '接插件', 'c1'),
+          node('n2', '分支点', '', '分支点 A'),
+          node('n3', '接插件', 'c2'),
+          node('n4', '接插件', 'c3'),
+          node('n5', '接插件', 'c4')
+        ],
+        segments: [seg('s1', 'n1', 'n2'), seg('s2', 'n2', 'n3'), seg('s3', 'n2', 'n4'), seg('s4', 'n2', 'n5')],
+        problems: []
+      }
+    })
+    expect(rules(input)).not.toContain('branch-dead')
+    expect(rules(input)).not.toContain('branch-single')
+  })
+
+  it('标着「已用」+ 信号名，却没有一根线：报 pin-unwired', () => {
+    const input = base({
+      pins: [pinsOf('c1', [pin('1', 'B+'), pin('2', 'GND')]), pinsOf('c2', [pin('1', 'B+')])],
+      wires: [wire('w1', 'c1', '1', 'c2', '1')]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'pin-unwired')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('CN1-2')
+    expect(hit!.level).toBe('warn')
+  })
+
+  it('一根线都没有的束：不报 pin-unwired（还没开始画，不是错）', () => {
+    const input = base({ wires: [] })
+    expect(rules(input)).not.toContain('pin-unwired')
+  })
+
+  it('一个搭铁点压超过 6 个孔：报 gnd-crowded，记在工艺里', () => {
+    const rows = Array.from({ length: 7 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'gnd-crowded')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('gp-0001')
+    expect(hit!.title).toContain('7')
+    expect(hit!.family).toBe('manufacturing')
+  })
+
+  it('压在限值以内（6 个）：不报 gnd-crowded', () => {
+    const rows = Array.from({ length: 6 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8)],
+      pins: [pinsOf('c1', rows)]
+    })
+    expect(rules(input)).not.toContain('gnd-crowded')
   })
 })

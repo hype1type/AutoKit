@@ -401,7 +401,9 @@ const checkOpen = ref(false)
  * 正在看的是哪一条校验结论（存快照，不存对象 —— `issues` 是 computed，
  * 每次重建都是新对象，存引用会立刻失效）。
  */
-const issueFocus = ref<{ key: string; connectors: string[]; pins: string[] } | null>(null)
+const issueFocus = ref<{ key: string; connectors: string[]; pins: string[]; segments: string[] } | null>(
+  null
+)
 
 /**
  * 把一条校验结论翻译成图上要挑出来的东西：
@@ -439,16 +441,24 @@ function focusIssue(issue: CheckIssue): void {
     return
   }
   const id = issue.connectors[0] ?? ''
-  if (id === '') return
-  const house = data.houses.find((item) => item.id === id)
-  if (house === undefined) return
+  /*
+   * 分支点那两条结论没有台也没有孔（说的是「这一段护套」）：
+   * 这时候不搬视图，只把结论挂上去 —— `focusCutsOf` 按 `segments` 裁，
+   * 图上就只剩那几段。
+   */
+  const house = id === '' ? undefined : data.houses.find((item) => item.id === id)
   picked.value = null
   focusedId.value = ''
   sideFocus.value = ''
   spliceFocus.value = ''
-  issueFocus.value = { key: issueKey(issue), connectors: [...issue.connectors], pins: [...issue.pins] }
+  issueFocus.value = {
+    key: issueKey(issue),
+    connectors: [...issue.connectors],
+    pins: [...issue.pins],
+    segments: [...(issue.segments ?? [])]
+  }
   // 先跳到第一台，再看孔在哪一行
-  focusOn(house.x + house.w / 2, house.y + house.h / 2)
+  if (house !== undefined) focusOn(house.x + house.w / 2, house.y + house.h / 2)
   paint()
 }
 
@@ -942,7 +952,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       </div>
       <div v-if="checkOpen" class="branch-panel check">
         <div class="bp-head">
-          <b>电气校验</b>
+          <b>校验</b>
           <span class="em">{{ errorCount }} 错 · {{ issues.length - errorCount }} 提醒</span>
           <button type="button" class="x" title="关闭" @click="checkOpen = false">×</button>
         </div>
@@ -956,7 +966,9 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
             :title="item.detail"
             @click="focusIssue(item)"
           >
-            <span class="bp-name">{{ item.level === 'error' ? '✕ ' : '! ' }}{{ item.title }}</span>
+            <span class="bp-name"
+              ><span v-if="item.family === 'manufacturing'" class="bp-tag">工艺</span>{{ item.level === 'error' ? '✕ ' : '! ' }}{{ item.title }}</span
+            >
           </li>
         </ul>
       </div>
@@ -1209,6 +1221,20 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 工艺类提醒（压接根数、包扎这类「装得出来但装不好」）单独标一下：
+   它和电气错的处理方式不一样 —— 电气错要改接线，工艺的改施工。 */
+.bp-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(140, 160, 190, 0.18);
+  color: var(--muted, #6b7280);
+  font-size: 9px;
+  font-weight: 500;
+  vertical-align: 1px;
 }
 
 .branch-panel li.bad {

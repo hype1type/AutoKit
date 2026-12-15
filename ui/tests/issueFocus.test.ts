@@ -67,4 +67,18 @@ describe('校验提醒聚焦：挑出哪几个孔、哪几段束', () => {
     expect(focus.pins.size).toBe(0)
     expect(focus.segments.size).toBe(0)
   })
+
+  it('结论自己点了段（分支点的空支）：没有孔也挑得出那一段', () => {
+    /*
+     * 「分支点 A 朝 X 的那一支走到头没有接插件」既没有孔也没有台。
+     * 如果只认孔，这条在图上点了等于没点 —— 所以结论可以自己带 `segments`。
+     */
+    const focus = pinFocusOf(
+      { connectors: [], pins: [], segments: ['s-0008', 's-0011'] },
+      [house('c1', 'CN1', ['1'])],
+      [wire('c1', '1', 'c1', '1', ['s-0001'])]
+    )
+    expect(focus.pins.size).toBe(0)
+    expect([...focus.segments].sort()).toEqual(['s-0008', 's-0011'])
+  })
 })
