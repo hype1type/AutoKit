@@ -11,6 +11,7 @@
  */
 import type { Board, BoardBranch, BoardFork, BoardHouse } from './boardModel'
 import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
+import type { PinFocus } from './issueFocus'
 import { cavityCell } from './housingTemplate'
 
 /*
@@ -160,17 +161,12 @@ export interface BoardView {
    */
   linkStyle?: 'elbow' | 'diagonal'
   /**
-   * 校验提醒聚焦：只把这条提醒涉及的孔和导线经过的束段挑出来，其余淡下去。
+   * 校验提醒聚焦：只画这条提醒涉及的孔和导线经过的束段，其余**不画**。
    *
    * 不重排布局 —— 提醒要「看清这个孔在图的哪儿」，把别的台挪走反而丢上下文。
-   * `segments` 为空（导线没填「经过分支」）时主干不淡，否则图上只剩两台孤岛。
+   * 哪些东西留下、哪些不画由 `focusCutsOf` 决定（模型里算，可测）。
    */
-  pinFocus?: {
-    /** 接插件 id → 要挑出来的孔号。 */
-    pins: Map<string, Set<string>>
-    /** 这些孔的导线经过的分支段 id。 */
-    segments: Set<string>
-  }
+  pinFocus?: PinFocus
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -244,14 +240,50 @@ function dot(
 }
 
 /**
- * 端子引线该怎么画：被点到的那根、其余、以及「没它的份」时压到多淡。
+ * 校验聚焦时「画什么、不画什么」。
+ *
+ * 用户要的是**把无关的线隐藏掉**，不是淡下去：淡一点仍然看不出是哪一根，
+ * 一条回路上并排十几根同色线的时候尤其如此。所以这块判定单独拿出来算，绘制层照着画。
+ *
+ * 三样东西留下来，是因为它们是「这条回路接在哪」本身：
+ * - 命中台的护套（`dimHouses` 之外的台照常画）；
+ * - 命中的端子引线（`pinLineLook` 判）；
+ * - 命中的主干段（`runs`）。
+ *
+ * 其余一律不画：未命中台的线、未命中段、出口竖段、分支环/并接点/断口、段长数字。
+ * `segments` 为空（导线没填「经过分支」）时不裁主干 —— 那等于把主干整条抹掉，
+ * 只剩两台孤岛，比不裁更糟。
+ */
+export interface FocusCuts {
+  /** 只剩护套轮廓的台（台里的线一根不画）。 */
+  dimHouses: Set<string>
+  /** 要画的主干段 id；`null` = 不裁（没给 `segments`）。 */
+  runs: Set<string> | null
+  /** 出口竖段、分支环/并接点/断口、段长数字这些「别人的几何」画不画。 */
+  others: boolean
+}
+
+export function focusCutsOf(board: Board, focus: PinFocus | undefined): FocusCuts {
+  if (focus === undefined) return { dimHouses: new Set(), runs: null, others: true }
+  const dimHouses = new Set<string>()
+  for (const house of board.houses) if (!focus.pins.has(house.id)) dimHouses.add(house.id)
+  let runs: Set<string> | null = null
+  if (focus.segments.size > 0) {
+    runs = new Set<string>()
+    for (const run of board.runs) if (focus.segments.has(run.id)) runs.add(run.id)
+  }
+  return { dimHouses, runs, others: false }
+}
+
+/**
+ * 端子引线该怎么画：被点到的那根、其余、以及「没它的份」时是淡还是根本不画。
  *
  * 三档不是随手定的：
  * - `hot`：加粗一倍 + 铺光晕。十几根同色线挨着，只加粗还是认不出是哪根；
  * - `feature`（功能视图里不在这条功能上）：0.16，**结构和孔位还要能读**，
  *   按功能裁掉结构就不再是线束图了；
- * - `focus`（校验聚焦里不是这条提醒的孔）：0.05，几乎只剩要点的那几根，
- *   和「只看这条回路」一个观感 —— 那里是整台不画，这里只在台内隐掉引线。
+ * - `focus`（校验聚焦里不是这条提醒的孔）：**不画**。聚焦是一条「只看这根线从哪到哪」
+ *   的视图，同一条回路上无关的引线留着就是噪声 —— 和「只看这条回路」一个口径。
  */
 export type PinLineOff = 'none' | 'feature' | 'focus'
 
@@ -259,13 +291,15 @@ export interface PinLineLook {
   width: number
   opacity: number
   halo: boolean
+  /** `false` = 这根线不该出现在图上（不是画得淡，是不画）。 */
+  draw: boolean
 }
 
 export function pinLineLook(hot: boolean, off: PinLineOff): PinLineLook {
-  if (hot) return { width: WIRE_W * 2, opacity: 1, halo: true }
-  if (off === 'focus') return { width: WIRE_W, opacity: 0.05, halo: false }
-  if (off === 'feature') return { width: WIRE_W, opacity: 0.16, halo: false }
-  return { width: WIRE_W, opacity: 1, halo: false }
+  if (hot) return { width: WIRE_W * 2, opacity: 1, halo: true, draw: true }
+  if (off === 'focus') return { width: WIRE_W, opacity: 0, halo: false, draw: false }
+  if (off === 'feature') return { width: WIRE_W, opacity: 0.16, halo: false, draw: true }
+  return { width: WIRE_W, opacity: 1, halo: false, draw: true }
 }
 
 /** `150` → `1.5`，`75` → `0.75`；空值不写 0。 */
@@ -336,19 +370,22 @@ function drawHouse(
   const vertical = house.side !== 'left' && house.side !== 'right'
 
   /*
-   * 校验提醒聚焦时，没被点到的台整台压到很淡：它还在原来的位置（上下文还在），
-   * 但不会跟要点的那台抢眼睛。
+   * 校验提醒聚焦：没被点到的台只剩**护套轮廓 + 孔格子**，台里的线一根不画。
+   * 留轮廓是因为「这条回路接在哪台」本身是要看的信息；线全藏掉，图上就只剩要点的那条回路
+   * —— 和「只看这条回路」一个口径（那里连台都不画，这里至少还看得出接在哪台上）。
    */
   const hotSet = views.pinFocus?.pins.get(house.id)
   const dimHouse = views.pinFocus !== undefined && hotSet === undefined
   ctx.save()
-  if (dimHouse) ctx.globalAlpha = 0.12
+  if (dimHouse) ctx.globalAlpha = 0.2
 
   // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
-  line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)
-  // 这台有孔被点中：汇总线也压一道强调色，端子线和吊线才连得起来
-  if (hotSet !== undefined) {
-    line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), pal.accent, pal)
+  if (!dimHouse) {
+    line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)
+    // 这台有孔被点中：汇总线也压一道强调色，端子线和吊线才连得起来
+    if (hotSet !== undefined) {
+      line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), pal.accent, pal)
+    }
   }
 
   // 端子引线 + 圆点 + 文字
@@ -362,11 +399,12 @@ function drawHouse(
 
     // 功能视图：不在这条功能上的线整根淡下去，结构和孔位照常留着
     // （按功能「裁掉」结构就不再是线束图了，见 `docs/harness-board.md`）
-    // 校验聚焦：不是这条提醒的孔，引线压到几乎看不见 —— 只留要点的那几根
+    // 校验聚焦：不是这条提醒的孔，引线**不画** —— 只留要点的那几根
     const offFeature = house.hit !== null && house.hit[i] === false
-    const offFocus = hotSet !== undefined && !hotSet.has(pin.no)
+    const offFocus = dimHouse || (hotSet !== undefined && !hotSet.has(pin.no))
     const hot = hotSet?.has(pin.no) ?? false
     const look = pinLineLook(hot, offFocus ? 'focus' : offFeature ? 'feature' : 'none')
+    if (!look.draw) continue
     ctx.save()
     ctx.globalAlpha = look.opacity
 
@@ -705,6 +743,7 @@ function drawSplices(
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
   const pal = paletteFor(view.dark)
+  const cuts = focusCutsOf(board, view.pinFocus)
 
   /*
    * 主干：**分段画**，每段的笔宽就是这一段束的粗细。   *
@@ -721,14 +760,13 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     const thinnest = Math.min(...board.runs.map((run) => run.width))
     const lift = Math.min(Math.max(1, 1 / Math.max(view.zoom, 0.05) / thinnest), 3)
     /*
-     * 校验提醒聚焦：只有这根导线真正经过的那几段是「实」的，其余压淡。
-     * 一段都没填（`segments` 空）时不淡 —— 那等于把主干全抹掉，只剩两台孤岛。
+     * 校验提醒聚焦：只画这根导线真正经过的那几段，其余**不画**（`cuts.runs`）。
+     * 一段都没填时不裁（`runs === null`）—— 那等于把主干整条抹掉，只剩两台孤岛。
      */
-    const hotSegs = view.pinFocus === undefined || view.pinFocus.segments.size === 0 ? null : view.pinFocus.segments
     for (const run of board.runs) {
-      const hot = hotSegs?.has(run.id) ?? false
+      if (cuts.runs !== null && !cuts.runs.has(run.id)) continue
+      const hot = view.pinFocus !== undefined && cuts.runs !== null
       ctx.save()
-      if (hotSegs !== null && !hot) ctx.globalAlpha = 0.12
       line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, pal.ink, pal)
       if (hot) {
         // 挑出来的段：中线再压一道强调色 —— 「这根线是从这一段里过的」一眼看见
@@ -758,20 +796,16 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
    * 少了它，一左一右两条横线都悬在离主干 30 的地方，看着就是「跟分支点断开」。
    */
   if (!diagonal) {
-    // 和分支环同档：聚焦一条线路时它是「别人的出口」，压到留个轮廓
-    if (view.pinFocus !== undefined) {
-      ctx.save()
-      ctx.globalAlpha = 0.3
+    // 聚焦一条线路时不画：出口竖段服务左右两支（「别人的出口」），留着就是一根来历不明的线
+    if (cuts.others) {
+      for (const stem of board.stems) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
     }
-    for (const stem of board.stems) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
-    if (view.pinFocus !== undefined) ctx.restore()
   }
   /*
-   * 聚焦时没被点到的那几台，吊线也一起压淡 —— 只淡护套、吊线还是黑的，
-   * 图上会出现一堆「悬空的黑线」，比不淡更乱。
+   * 聚焦时没被点到的那几台，吊线**不画** —— 只淡护套、吊线还留着，
+   * 图上会出现一堆「悬空的黑线」，比不画更乱。
    */
-  const dimHouseOf = (house: BoardHouse): boolean =>
-    view.pinFocus !== undefined && !view.pinFocus.pins.has(house.id)
+  const dimHouseOf = (house: BoardHouse): boolean => cuts.dimHouses.has(house.id)
   /*
    * 反过来，**命中的台**的吊线压一道强调色中线：孔 → 端子线 → 汇总线 → 吊线 →
    * 那几段束，连成一条能顺着看的通路。只亮孔和束段、中间吊线仍是黑的，
@@ -781,11 +815,11 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     view.pinFocus !== undefined && view.pinFocus.pins.has(house.id)
   const hotLinkW = Math.max(DROP_W / 2.4, 1.2)
   for (const house of board.houses) {
+    if (dimHouseOf(house)) continue
     const drop = house.drop
     if (drop === null) continue
     const hotHouse = hotHouseOf(house)
     ctx.save()
-    if (dimHouseOf(house)) ctx.globalAlpha = 0.12
     if (diagonal) {
       const originX = house.feed === null ? drop.x : house.feed.x1
       // 起点固定在基线上：`feed.y1` 是基线外 30 的那条线，从它起画会短一截、像断头
@@ -806,6 +840,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 
   // 落点圆头：斜线画法的落点在基线上（不从横线末端起），所以 y 取基线
   for (const house of board.houses) {
+    if (dimHouseOf(house)) continue
     const drop = house.drop
     if (drop === null) continue
     /*
@@ -849,24 +884,24 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   ctx.fillStyle = pal.dimText
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
-  // 聚焦时这些数字压淡：它们是整条主干的信息，留着定位、但不能比挑出来的那根线还响
-  if (view.pinFocus !== undefined) {
-    ctx.save()
-    ctx.globalAlpha = 0.35
+  /*
+   * 聚焦时一个数字都不写：段长是整条主干的账，这时主干只画了命中的那几段，
+   * 留着数字会指到一段根本没画出来的线上（数字位置按原布局落）。
+   */
+  if (cuts.others) {
+    for (const seg of board.segments) {
+      if (seg.text === '') continue
+      ctx.fillText(seg.text, seg.x, seg.y)
+    }
   }
-  for (const seg of board.segments) {
-    if (seg.text === '') continue
-    ctx.fillText(seg.text, seg.x, seg.y)
-  }
-  if (view.pinFocus !== undefined) ctx.restore()
 
   // 吊线长：折线时竖排贴在吊线右侧；斜线时沿那条斜线摆（字跟着线走的，不是横躺在旁边）
   for (const house of board.houses) {
+    if (dimHouseOf(house)) continue
     if (house.drop === null || house.drop.text === '') continue
     const drop = house.drop
     const slant = diagonal && house.feed !== null && Math.abs(drop.x - house.feed.x1) > 16
     ctx.save()
-    if (dimHouseOf(house)) ctx.globalAlpha = 0.12
     if (slant) {
       const originX = house.feed!.x1
       const originY = house.baseY
@@ -890,19 +925,17 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
 
   for (const house of board.houses) drawHouse(ctx, house, view, pal)
   /*
-   * 分支环、并接点、断口也是「别人的上下文」：聚焦一条线路时压到能看见轮廓就够，
-   * 不压掉是因为它们标着「这里几根、分几支」，读一条线常常要靠它们定位。
+   * 分支环、并接点、断口是**别的几何信息**：聚焦一条回路时整层不画。
+   * 留着它们（哪怕压淡）会让人以为「这个环也在这条回路上」——
+   * 环说的是「这里分成几支」，不是「这根线从这里过」。
    */
-  if (view.pinFocus !== undefined) {
-    ctx.save()
-    ctx.globalAlpha = 0.3
+  if (cuts.others) {
+    drawBranches(ctx, board, view, pal)
+    drawSideBranches(ctx, board, view, pal)
+    drawSplices(ctx, board, view, pal)
+    // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
+    drawForks(ctx, board, view, pal)
   }
-  drawBranches(ctx, board, view, pal)
-  drawSideBranches(ctx, board, view, pal)
-  drawSplices(ctx, board, view, pal)
-  // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
-  drawForks(ctx, board, view, pal)
-  if (view.pinFocus !== undefined) ctx.restore()
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
