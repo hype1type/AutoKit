@@ -29,7 +29,16 @@
  * 数据不全（孔位没填、配对件空着、信号名空）一律不报，否则界面天天一片红，
  * 人就学会无视它了 —— 那比漏报更糟。
  */
-import type { ConnectorRow, GroundRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
+import type {
+  ConnectorRow,
+  FuseRow,
+  GroundRow,
+  PinRow,
+  PinSetRow,
+  SpliceRow,
+  TreeDoc,
+  WireRow
+} from '../api/harness'
 import type { PartRow } from '../api/electric'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
@@ -54,6 +63,8 @@ export type CheckRule =
   | 'pin-terminal-fit'
   | 'pin-terminal-amp'
   | 'pin-wire-amp'
+  | 'pin-fanout-amp'
+  | 'fuse-match'
 
 /** 这条是「设计错了」还是「工艺上有风险」。界面按它分组，开关也按它。 */
 export type CheckFamily = 'electrical' | 'manufacturing'
@@ -95,6 +106,11 @@ export interface CheckInput {
    * 有了它结论里才能写「G1 · 左前轮罩内螺柱」而不是一串内部 id。
    */
   grounds?: GroundRow[]
+  /**
+   * 本项目的保险丝（全局 `power.json`，跨线束）。`fuse-match` 要拿它的额定电流
+   * 去比导线的载流量；没传 = 这条束不判保险丝匹配。
+   */
+  fuses?: FuseRow[]
 }
 
 const RULE_ORDER: CheckRule[] = [
@@ -114,7 +130,9 @@ const RULE_ORDER: CheckRule[] = [
   'gnd-unset',
   'pin-terminal-fit',
   'pin-terminal-amp',
-  'pin-wire-amp'
+  'pin-wire-amp',
+  'pin-fanout-amp',
+  'fuse-match'
 ]
 
 /**
@@ -852,6 +870,202 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
             pins: [label(connector, no)]
           })
         }
+      }
+    }
+  }
+
+  /*
+   * ── 扇出汇总：一个孔带好几条支路时，干线上流的是下游之和 ─────────────
+   *
+   * 上面的载流三条只看「这个孔自己填的额定电流」。可主干孔上填的常常只是它自己
+   * 那一支的负载：一个 2 孔件各引一根线，每根线再分成两支去带 4 个母件 ——
+   * 主干里流过的是下游各支路之和，孔上那一格却只写了一个分支的数。
+   *
+   * 汇总按连通体（`phys`：导线 ∪ 并接点 ∪ 对插）做：
+   *
+   * - **根孔** = 填了保险丝的那个孔；没有的话 = 连通体里唯一一个方向标「出」的孔。
+   *   两个都定不下来（0 个 / 多个）就不判 —— 那是方向没说清，不是错。
+   * - **扇出合计** = 同一连通体里、除根自己以外所有孔声明的额定电流之和。
+   *   根上那一格不参与相加（它要么空着，要么只写了单支）。
+   * - 只有「合计 > 线径成束载流量」或「合计 > 端子额定电流」才报，warn。
+   */
+  const rowAt = (key: string): PinRow | undefined => {
+    const [connector, pin] = key.split('|')
+    return rowsOf.get(connector ?? '')?.get(pin ?? '')
+  }
+  const pinsByRoot = new Map<string, string[]>()
+  for (const [connector, rows] of rowsOf) {
+    for (const [no] of rows) {
+      const key = `${connector}|${no}`
+      const root = phys.find(key)
+      const list = pinsByRoot.get(root) ?? []
+      list.push(key)
+      pinsByRoot.set(root, list)
+    }
+  }
+
+  /** 下游各孔报成一串：`CN2-1 3.0 A、CN3-1 3.0 A…`。 */
+  const loadText = (items: { key: string; ma: number }[]): string => {
+    const list = items.map((item) => {
+      const [connector, pin] = item.key.split('|')
+      return `${label(connector ?? '', pin ?? '')} ${(item.ma / 1000).toFixed(1)} A`
+    })
+    return list.length <= 5 ? list.join('、') : `${list.slice(0, 5).join('、')} 等 ${list.length} 个孔`
+  }
+
+  /** 端子系列的额定电流：同系列取最大那一件的（和压接范围那条一样的宽容口径）。 */
+  const terminalRated = (series: string): number | null => {
+    const parts = terminalsOf.get(series)
+    if (parts === undefined || parts.length === 0) return null
+    const rated = parts
+      .map((part) => part.currentMa ?? null)
+      .filter((value): value is number => value !== null && value > 0)
+      .sort((a, b) => b - a)
+    return rated[0] ?? null
+  }
+
+  for (const keys of pinsByRoot.values()) {
+    if (keys.length < 2) continue
+    const fused = keys.filter((key) => (rowAt(key)?.fuse ?? '').trim() !== '')
+    const outgoing = keys.filter((key) => (rowAt(key)?.dir ?? '').trim() === '出')
+    const rootKey = fused.length === 1 ? fused[0] : fused.length === 0 && outgoing.length === 1 ? outgoing[0] : ''
+    if (rootKey === '') continue
+    const root = rowAt(rootKey)
+    if (root === undefined) continue
+    const loads = keys
+      .filter((key) => key !== rootKey)
+      .map((key) => ({ key, ma: rowAt(key)?.currentMa ?? 0 }))
+      .filter((item) => item.ma > 0)
+    const totalMa = loads.reduce((sum, item) => sum + item.ma, 0)
+    if (totalMa <= 0) continue
+
+    const [connector, pin] = rootKey.split('|')
+    const name = label(connector ?? '', pin ?? '')
+    const totalA = (totalMa / 1000).toFixed(1)
+    const wire = root.wire ?? null
+    const can = ampacityOf(wire, 'loom')
+    const series = (root.terminal ?? '').trim()
+    const rated = series === '' ? null : terminalRated(series)
+    const declared = root.currentMa ?? null
+    // 孔上自己填的值已经把这条线 / 这个端子报过了（pin-wire-amp / pin-terminal-amp）：
+    // 同一件事不报两遍 —— 只有「填的值没超、下游合计却超了」才是新发现。
+    const alreadyWire = declared !== null && can !== null && declared > can * 1000
+    const alreadyTerm = declared !== null && rated !== null && declared > rated
+    const wireOver = can !== null && totalMa > can * 1000 && !alreadyWire
+    const termOver = rated !== null && totalMa > rated && !alreadyTerm
+    if (!wireOver && !termOver) continue
+
+    const partial = declared !== null && declared > 0 && declared < totalMa
+    const lines: string[] = [
+      `${name} 自己连着 ${loads.length} 个孔，它们声明的负载合计 ${totalA} A：${loadText(loads)}。` +
+        (partial ? `孔上填的 ${(declared / 1000).toFixed(1)} A 只算了单支。` : '')
+    ]
+    if (wireOver) {
+      lines.push(
+        `这根线压的是 ${ampacityText(wire)} —— 真正流的是 ${totalA} A，线先发热，保险丝是在它后面才看的。`
+      )
+    }
+    if (termOver) {
+      lines.push(`这个孔的 ${series} 系列端子额定只有 ${((rated ?? 0) / 1000).toFixed(1)} A，端子先退火。`)
+    }
+    lines.push('把主干这一段的线径加粗一档，或者把负载拆到两个孔上分流；孔上的额定电流也应改成下游之和。')
+    add({
+      rule: 'pin-fanout-amp',
+      family: 'manufacturing',
+      level: 'warn',
+      title: wireOver
+        ? `${name} 的下游合计 ${totalA} A 超过 ${ampacityText(wire)} 的载流量`
+        : `${name} 的下游合计 ${totalA} A 超过 ${series} 系列端子的 ${((rated ?? 0) / 1000).toFixed(1)} A`,
+      detail: lines.join(''),
+      connectors: connector === undefined || connector === '' ? [] : [connector],
+      pins: [name]
+    })
+  }
+
+  /*
+   * ── 保险丝匹配：额定值要落在「负载」和「它保护的最细导线」之间 ──────────
+   *
+   * 两头各一条：太大 → 线烧了保险还没断；太小（对满载余量不足 1.25 倍）→ 满载就熔。
+   * 都按挂在这条保险丝上的电源孔所在的连通体来算：
+   *
+   * - 保护范围 = 那个孔的连通体里的全部导线（剪断任意一根都该由这条保险丝来护）；
+   * - 负载合计 = 同一连通体里除这个孔以外各孔声明的额定电流之和（就是上面的扇出汇总）；
+   * - 额定电流没填、或者一根线都没有 → 不判（数据不全）。
+   *
+   * 1.25 倍写死，不做界面可填：和降额系数一样，留个空格没人知道该填几倍。
+   */
+  const FUSE_MARGIN = 1.25
+  for (const fuse of input.fuses ?? []) {
+    const rating = fuse.ratingMa ?? null
+    if (rating === null || rating <= 0) continue
+    const code = fuse.code.trim()
+    const name = code || fuse.id
+    // 认得宽一点：旧数据里孔上写的是编号（`F1`），新的是 id（`f-0001`）
+    const feeds: string[] = []
+    for (const [connector, rows] of rowsOf) {
+      for (const [no, row] of rows) {
+        const ref = (row.fuse ?? '').trim()
+        if (ref === '') continue
+        const hit = ref === fuse.id || (code !== '' && ref.toLowerCase() === code.toLowerCase())
+        if (hit) feeds.push(`${connector}|${no}`)
+      }
+    }
+    const doneRoots = new Set<string>()
+    for (const feedKey of feeds) {
+      const root = phys.find(feedKey)
+      if (doneRoots.has(root)) continue
+      doneRoots.add(root)
+      const [connector, pin] = feedKey.split('|')
+      const pinName = label(connector ?? '', pin ?? '')
+
+      // 保护范围：两端都落在这个连通体里的导线
+      let thinnest: { no: string; gauge: number; amp: number } | null = null
+      let wires = 0
+      for (const wire of input.wires) {
+        const from = endKey(wire.fromConnector, wire.fromPin, wire.fromNode)
+        const to = endKey(wire.toConnector, wire.toPin, wire.toNode)
+        if (from === '' || to === '' || phys.find(from) !== root) continue
+        wires += 1
+        const amp = ampacityOf(wire.wire, 'loom')
+        if (amp === null || wire.wire === null || wire.wire === undefined) continue
+        if (thinnest === null || amp < thinnest.amp) {
+          thinnest = { no: wire.no || wire.id, gauge: wire.wire, amp }
+        }
+      }
+      if (wires === 0) continue
+
+      if (thinnest !== null && rating > thinnest.amp * 1000) {
+        add({
+          rule: 'fuse-match',
+          family: 'manufacturing',
+          level: 'warn',
+          title: `保险丝 ${name} 的 ${(rating / 1000).toFixed(1)} A 比它保护的最细导线还大（${thinnest.no} ${ampacityText(thinnest.gauge)}）`,
+          detail:
+            `保险丝挂在 ${pinName} 上，它保护的回路里最细的一根是 ${thinnest.no}（${ampacityText(thinnest.gauge)}）—— ` +
+            `短路时这根线先烧，${name} 还没熔断。要么换小一档保险丝，要么把这一段线加粗。` +
+            '载流按 ISO 6722 薄壁单根 30 ℃ 再乘成束系数 0.7，是保守口径；对不上时以人对图确认为准。',
+          connectors: connector === undefined || connector === '' ? [] : [connector],
+          pins: [pinName]
+        })
+      }
+
+      const totalMa = (pinsByRoot.get(root) ?? [])
+        .filter((key) => key !== feedKey)
+        .reduce((sum, key) => sum + (rowAt(key)?.currentMa ?? 0), 0)
+      if (totalMa > 0 && rating < totalMa * FUSE_MARGIN) {
+        const needA = ((totalMa * FUSE_MARGIN) / 1000).toFixed(1)
+        add({
+          rule: 'fuse-match',
+          family: 'manufacturing',
+          level: 'warn',
+          title: `保险丝 ${name} 的 ${(rating / 1000).toFixed(1)} A 对下游合计 ${(totalMa / 1000).toFixed(1)} A 余量不够（至少 ${needA} A）`,
+          detail:
+            `这条保险丝下游各孔声明的负载合计 ${(totalMa / 1000).toFixed(1)} A，` +
+            `按 1.25 倍余量要 ${needA} A 才不熔断；现在 ${(rating / 1000).toFixed(1)} A 满载就贴着它。` +
+            '换大一档的保险丝（同时确认它保护的导线扛得住），或者把一部分负载分到另一条保险丝上。',
+          connectors: connector === undefined || connector === '' ? [] : [connector],
+          pins: [pinName]
+        })
       }
     }
   }

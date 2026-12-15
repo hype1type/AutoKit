@@ -6,7 +6,15 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import type { ConnectorRow, PinRow, PinSetRow, TreeSegmentRow, TreeNodeRow, WireRow } from '../src/api/harness'
+import type {
+  ConnectorRow,
+  FuseRow,
+  PinRow,
+  PinSetRow,
+  TreeSegmentRow,
+  TreeNodeRow,
+  WireRow
+} from '../src/api/harness'
 import { checkHarness, type CheckInput } from '../src/ui/harnessCheck'
 
 function conn(id: string, code: string, cavities: number, mate = ''): ConnectorRow {
@@ -81,7 +89,8 @@ function base(over: Partial<CheckInput>): CheckInput {
     splices: over.splices ?? [],
     tree: over.tree ?? null,
     terminals: over.terminals ?? [],
-    grounds: over.grounds ?? []
+    grounds: over.grounds ?? [],
+    fuses: over.fuses ?? []
   }
 }
 
@@ -579,5 +588,192 @@ describe('压接与载流', () => {
   it('负载在载流量以内：不报 pin-wire-amp', () => {
     const input = withPin({ wire: 150, currentMa: 10000 }, [])
     expect(rules(input)).not.toContain('pin-wire-amp')
+  })
+})
+
+/**
+ * 第四批：扇出汇总（`pin-fanout-amp`）与保险丝匹配（`fuse-match`）。
+ *
+ * 前三批都只看「这个孔自己」。这两条顺着连通体把下游几个孔的负载加回来，
+ * 再拿合计去比主干孔的线径与端子额定；保险丝则比「负载 × 1.25」与「最细导线的载流量」。
+ */
+describe('扇出汇总与保险丝匹配', () => {
+  /** 库里的一条端子件。 */
+  const part = (code: string, series: string, amp: number | null) => ({
+    code,
+    name: code,
+    kind: '端子' as const,
+    series,
+    cavities: null,
+    gender: '插座',
+    wireLo: 50,
+    wireHi: 150,
+    currentMa: amp,
+    sealing: '',
+    fits: [],
+    remark: ''
+  })
+
+  const fuseOf = (ratingMa: number | null, code = 'F01', id = 'f-0001'): FuseRow => ({
+    id,
+    code,
+    ratingMa,
+    kind: '片式',
+    upstream: 'BAT',
+    place: '',
+    remark: ''
+  })
+
+  /** 一个孔 + 一个并接点 + 两个下游孔：CN1-1 →(并接点 J1)→ CN2-1 / CN3-1。 */
+  const star = (opts: {
+    trunk: number
+    branch?: number
+    loads: [number, number]
+    rootCurrent?: number | null
+    rootTerminal?: string
+    rootFuse?: string
+    rootDir?: string
+    terminals?: ReturnType<typeof part>[]
+    fuseRatings?: (number | null)[]
+    fuseRef?: string
+  }): CheckInput => {
+    const branch = opts.branch ?? 75
+    const root: PinRow = {
+      ...pin('1', 'B+'),
+      wire: opts.trunk,
+      terminal: opts.rootTerminal ?? '',
+      fuse: opts.rootFuse ?? '',
+      dir: opts.rootDir ?? '出',
+      currentMa: opts.rootCurrent ?? null
+    }
+    const load = (ma: number): PinRow => ({ ...pin('1', 'B+'), dir: '入', wire: branch, currentMa: ma })
+    return base({
+      connectors: [conn('c1', 'CN1', 2), conn('c2', 'CN2', 2), conn('c3', 'CN3', 2)],
+      pins: [pinsOf('c1', [root]), pinsOf('c2', [load(opts.loads[0])]), pinsOf('c3', [load(opts.loads[1])])],
+      wires: [
+        { ...wire('w1', 'c1', '1', '', '', '', 'n1'), wire: opts.trunk },
+        { ...wire('w2', '', '', 'c2', '1', 'n1', ''), wire: branch },
+        { ...wire('w3', '', '', 'c3', '1', 'n1', ''), wire: branch }
+      ],
+      splices: [{ id: 'n1', name: 'J1' }],
+      terminals: opts.terminals ?? [],
+      fuses: (opts.fuseRatings ?? []).map((rating) => fuseOf(rating))
+    })
+  }
+
+  // 注意：根孔填了 fuse 时，fixture 里 fuses 要一并给出才能走到 fuse-match；
+  // 只验扇出汇总的用例 rootFuse 留空、靠「唯一一个方向=出」认根。
+
+  it('下游两个孔各 6 A / 4 A，主干 0.75 mm²：合计 10 A 超过 9.8 A，报 pin-fanout-amp', () => {
+    const hit = checkHarness(star({ trunk: 75, loads: [6000, 4000] })).find(
+      (issue) => issue.rule === 'pin-fanout-amp'
+    )
+    expect(hit).toBeDefined()
+    expect(hit!.family).toBe('manufacturing')
+    expect(hit!.level).toBe('warn')
+    expect(hit!.title).toContain('CN1-1')
+    expect(hit!.title).toContain('10.0 A')
+    expect(hit!.title).toContain('9.8 A')
+    // 结论里要把下游是谁列出来，人才知道这 10 A 从哪来
+    expect(hit!.detail).toContain('CN2-1 6.0 A')
+    expect(hit!.detail).toContain('CN3-1 4.0 A')
+  })
+
+  it('孔上只填了单支（3 A）而下游合计 10 A：提示里点出这一格算少了', () => {
+    const hit = checkHarness(star({ trunk: 75, loads: [6000, 4000], rootCurrent: 3000 })).find(
+      (issue) => issue.rule === 'pin-fanout-amp'
+    )
+    expect(hit).toBeDefined()
+    expect(hit!.detail).toContain('只算了单支')
+  })
+
+  it('孔上自己填的值已经超了载流量：pin-wire-amp 报过，pin-fanout-amp 不重复报', () => {
+    // 声明 12 A（已经 > 9.8 A）会被 pin-wire-amp 抓到；下游合计 10 A 是同一件事
+    const input = star({ trunk: 75, loads: [6000, 4000], rootCurrent: 12000 })
+    const list = rules(input)
+    expect(list).toContain('pin-wire-amp')
+    expect(list).not.toContain('pin-fanout-amp')
+  })
+
+  it('下游合计在载流量以内（6 A ≤ 9.8 A）：不报 pin-fanout-amp', () => {
+    expect(rules(star({ trunk: 75, loads: [3000, 3000] }))).not.toContain('pin-fanout-amp')
+  })
+
+  it('下游合计超过端子额定电流（10 A > 8 A）：报 pin-fanout-amp 并点名端子', () => {
+    const hit = checkHarness(
+      star({ trunk: 150, loads: [6000, 4000], rootTerminal: '1.5', terminals: [part('DJ621-1.5A', '1.5', 8000)] })
+    ).find((issue) => issue.rule === 'pin-fanout-amp')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('8.0 A')
+    expect(hit!.title).toContain('1.5 系列端子')
+  })
+
+  it('根认不出来（没有保险丝、方向也没有唯一的「出」）：不判，不猜', () => {
+    const input = star({ trunk: 75, loads: [6000, 4000], rootDir: '入' })
+    expect(rules(input)).not.toContain('pin-fanout-amp')
+  })
+
+  it('下游一个电流都没填：不判（数据不全）', () => {
+    const input = star({ trunk: 75, loads: [0, 0] })
+    expect(rules(input)).not.toContain('pin-fanout-amp')
+  })
+
+  it('根孔填了保险丝：即使方向标「入」也认它当根', () => {
+    const hit = checkHarness(
+      star({ trunk: 75, loads: [6000, 4000], rootDir: '入', rootFuse: 'f-0001', fuseRatings: [null] })
+    ).find((issue) => issue.rule === 'pin-fanout-amp')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('10.0 A')
+  })
+
+  /* ---------- 保险丝匹配 ---------- */
+
+  it('保险丝 15 A 保护到一根 0.5 mm²（成束 7.7 A）：报 fuse-match，线先烧保险还没断', () => {
+    const hit = checkHarness(
+      star({ trunk: 100, branch: 50, loads: [3000, 2000], rootFuse: 'f-0001', fuseRatings: [15000] })
+    ).find((issue) => issue.rule === 'fuse-match')
+    expect(hit).toBeDefined()
+    expect(hit!.family).toBe('manufacturing')
+    expect(hit!.title).toContain('F01')
+    expect(hit!.title).toContain('15.0 A')
+    expect(hit!.title).toContain('7.7 A')
+  })
+
+  it('保险丝 15 A 对下游合计 13 A 余量不够（需 16.3 A）：报 fuse-match', () => {
+    const hit = checkHarness(
+      star({
+        trunk: 250,
+        branch: 250,
+        loads: [7000, 6000],
+        rootFuse: 'f-0001',
+        fuseRatings: [15000]
+      })
+    ).find((issue) => issue.rule === 'fuse-match')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('余量不够')
+    expect(hit!.title).toContain('16.3 A')
+  })
+
+  it('保险丝 10 A、最细导线 1.0 mm²（11.2 A）、负载 5 A：不报 fuse-match', () => {
+    const input = star({
+      trunk: 100,
+      branch: 100,
+      loads: [3000, 2000],
+      rootFuse: 'f-0001',
+      fuseRatings: [10000]
+    })
+    expect(rules(input)).not.toContain('fuse-match')
+  })
+
+  it('保险丝额定电流没填：不判 fuse-match', () => {
+    const input = star({ trunk: 100, branch: 50, loads: [3000, 2000], rootFuse: 'f-0001', fuseRatings: [null] })
+    expect(rules(input)).not.toContain('fuse-match')
+  })
+
+  it('孔上写的是保险丝编号（F01）而不是 id：照样认', () => {
+    const hit = checkHarness(
+      star({ trunk: 100, branch: 50, loads: [3000, 2000], rootFuse: 'F01', fuseRatings: [15000] })
+    ).find((issue) => issue.rule === 'fuse-match')
+    expect(hit).toBeDefined()
   })
 })

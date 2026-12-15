@@ -18,6 +18,7 @@ import {
   harnessTree,
   harnessWires,
   loadHarness,
+  type FuseRow,
   type GroundRow,
   type PinSetRow,
   type TreeDoc,
@@ -56,6 +57,11 @@ const terminals = ref<PartRow[]>([])
  * 校验结论里要写「G1 · 左前轮罩内螺柱」，光有内部 id 人对着图纸找不到。
  */
 const grounds = ref<GroundRow[]>([])
+/**
+ * 本项目的保险丝（全局 `power.json`）：`fuse-match` 要拿它的额定电流
+ * 去比导线的载流量。读不到就当没填额定，那条规则不报。
+ */
+const fuses = ref<FuseRow[]>([])
 const loading = ref(false)
 const hovered = ref<BoardHouse | null>(null)
 /** 点开的分支点（右下那张卡）。 */
@@ -170,7 +176,8 @@ const issues = computed<CheckIssue[]>(() => {
     splices: source.splices,
     tree: source.tree,
     terminals: terminals.value,
-    grounds: grounds.value
+    grounds: grounds.value,
+    fuses: fuses.value
   })
 })
 
@@ -328,9 +335,9 @@ async function load(): Promise<void> {
     ])
     // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
     terminals.value = await listElectric('', '端子').catch(() => [])
-    grounds.value = await harnessPower()
-      .then((doc) => doc.grounds.map((item) => ({ ...item.ground })))
-      .catch(() => [])
+    const power = await harnessPower().catch(() => null)
+    grounds.value = power === null ? [] : power.grounds.map((item) => ({ ...item.ground }))
+    fuses.value = power === null ? [] : power.fuses.map((item) => ({ ...item.fuse }))
     tree.value = treeDoc
     pinRows.value = doc.pins
     source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }
