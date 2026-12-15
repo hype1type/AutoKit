@@ -11,7 +11,7 @@
 
 import { computed } from 'vue'
 
-import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
+import type { ConnectorRow, GroundRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
 import {
   endpointGroups,
   flattenOptions,
@@ -32,15 +32,20 @@ export function useWireEndpoints(
    * 走向树。有它才能查「这一行填的长度和它走的路径对不对得上」：
    * 没填长度算不出路径，也就算不出这条账，所以它缺席时那两条安静跳过。
    */
-  tree: () => TreeDoc | null = () => null
+  tree: () => TreeDoc | null = () => null,
+  /**
+   * 本束的搭铁点（`电源` 页那几条）。**没接线束的搭铁点就不该出现**：
+   * 端点候选里混进别条线束的螺栓，选完就是一条接错车的线。
+   */
+  grounds: () => GroundRow[] = () => []
 ) {
   /**
-   * 能当导线端点的东西，按接插件分组，并接点自成一组放最后。
+   * 能当导线端点的东西，按接插件分组，并接点与搭铁点各自成一组放最后。
    *
    * 只有「已用」孔进得来：空置孔没端子、预留孔是将来用的。**从源头限制**，
    * 比事后报错便宜十倍 —— 这也是「不做校核页」的前提（约束前移到录入）。
    */
-  const groups = computed(() => endpointGroups(connectors(), pins(), splices()))
+  const groups = computed(() => endpointGroups(connectors(), pins(), splices(), grounds()))
   const options = computed(() => flattenOptions(groups.value))
   /** 录入时的即时提示；真正的门在后端保存时（`wire_problems`）。 */
   const issues = computed(() => localIssues(rows(), options.value, tree()))

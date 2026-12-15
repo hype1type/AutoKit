@@ -164,7 +164,16 @@ pub fn save_wires(
         .iter()
         .map(|connector| harness.load_pins(&connector.id))
         .collect();
-    let problems = harness::wire_problems(&wires, &harness.connectors, &sets, &all_nodes);
+    // 端点可以直接压在搭铁螺栓上（§48）：搭铁点不在本束的接插件里，在项目的
+    // `power.json`（`load_power` 读不出来就当没有，和孔位表同一个处理）
+    let power = harness::load_power(project.trim());
+    let problems = harness::wire_problems(
+        &wires,
+        &harness.connectors,
+        &sets,
+        &all_nodes,
+        &power.grounds,
+    );
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
     }

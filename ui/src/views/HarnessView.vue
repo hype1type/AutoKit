@@ -398,7 +398,9 @@ const wireView = useWireEndpoints(
   () => wires.splices.value,
   () => wires.rows.value,
   // 走向树：导线长度要和它走的路径对账（填的比路径短、同路径长度不一致都要报）
-  () => treeDoc.value
+  () => treeDoc.value,
+  // 搭铁点也能当端点：线鼻压在车身螺栓上，那头不是一个孔（§48）
+  () => power.grounds.value
 )
 const endpointGroupList = wireView.groups
 const endpointList = wireView.options

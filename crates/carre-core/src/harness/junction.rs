@@ -15,15 +15,35 @@
 //!    把它判成错，而它本来就只挂在导线上。
 //! 4. **名称是图上标的那串字**（`466`、`J1`），可改，不是 id。名称重复挡保存：
 //!    图上两个 `466` 分不出是哪一个。
+//! 5. **搭铁点也走同一个字段**（`起点节点` / `终点节点`），靠前缀区分：`gnd:gp-0001`
+//!    是车身螺栓。理由见 `GND_PREFIX`。
+//!
+//! 设备本体（传感器、灯具、起动机这类「线直接进设备、中间没有护套」）**不新增端点
+//! 类型**：把它建成一台 `角色 = 无线` 的接插件，孔位表照填，端点仍然是孔。真实
+//! 线束图上它本来就画成一个方框 + 针号，和接插件是同一个符号。
 
 use super::*;
+
+/// 搭铁点端点值的前缀：`gnd:gp-0001`。
+///
+/// 为什么塞进 `Wire.from_node` 而不是新加「起点搭铁 / 终点搭铁」两个字段：那个字段
+/// 本来的意思就是「不是某个孔的落点」。再加一组字段，一个端点就有四种选法，
+/// 「只能有一个落点」的判定要写成六对互斥；加前缀只让程序多认一种开头，
+/// 老数据（裸 `n-0007`）一个字节都不用改。
+///
+/// 前缀不会和节点 id 撞：节点 id 是 `n-0001`，带冒号的都不可能是它。
+///
+/// 为什么搭铁点必须能当端点：孔上的「接地点」属性只说得清「这个孔的这根线是地」，
+/// 说不清「这根线的另一头压在哪个螺栓上」。而**哪个螺栓**是有意义的 —— 左前轮罩
+/// 的地和尾舱的地不是一回事（电位差、腐蚀、拆装、检修时要拆哪颗螺丝）。§48
+pub const GND_PREFIX: &str = "gnd:";
 
 /// 一个端点落在哪儿。三选一，`node` 非空时前两项必为空。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WireEnd {
     pub connector: String,
     pub pin: String,
-    /// 并接点的节点 id。
+    /// 不是孔的落点：并接点 id（`n-0007`），或者 `gnd:` 开头的搭铁点。
     pub node: String,
 }
 
@@ -33,9 +53,26 @@ impl WireEnd {
         self.connector.trim().is_empty() && self.pin.trim().is_empty() && self.node.trim().is_empty()
     }
 
-    /// 落在并接点上。
+    /// `node` 上有落点（并接点、搭铁点都算）。
     pub fn is_node(&self) -> bool {
         !self.node.trim().is_empty()
+    }
+
+    /// 落在搭铁点上时给出搭铁点 id（`gp-0001`）。
+    pub fn ground_id(&self) -> Option<&str> {
+        let node = self.node.trim();
+        let id = node.strip_prefix(GND_PREFIX)?.trim();
+        if id.is_empty() {
+            None
+        } else {
+            Some(id)
+        }
+    }
+
+    /// 落在并接点上。**只有裸 id 才算** —— `gnd:` 开头的是搭铁点，拿去并接点表里
+    /// 查永远查不到，当成并接点只会得到一句「并接点不存在」的假错。
+    pub fn is_splice(&self) -> bool {
+        self.is_node() && self.ground_id().is_none()
     }
 
     /// 两个字段填了不一样的落点 —— 数据坏了，不是「两个都连」。
@@ -62,9 +99,9 @@ pub fn wire_end(wire: &Wire, from: bool) -> WireEnd {
     }
 }
 
-/// 这一端是不是落在并接点上。
+/// 这一端是不是落在并接点上（外部端点不算）。
 pub fn end_is_splice(wire: &Wire, from: bool) -> bool {
-    wire_end(wire, from).is_node()
+    wire_end(wire, from).is_splice()
 }
 
 /// 本束的全部并接点（按名称排序，空的排后面）。
@@ -150,7 +187,8 @@ pub fn splice_uses(nodes: &[Node], wires: &[Wire], connectors: &[Connector]) -> 
     for wire in wires {
         for from in [true, false] {
             let end = wire_end(wire, from);
-            if !end.is_node() {
+            // 只有裸 id 才是并接点：`gnd:` / `dev:` 是外部端点，去 rows 里查是白查
+            if !end.is_splice() {
                 continue;
             }
             let Some(row) = rows.iter_mut().find(|row| row.id == end.node.trim()) else {
@@ -206,10 +244,13 @@ pub fn splice_problems(nodes: &[Node]) -> Vec<String> {
     problems
 }
 
-/// 导线的两个端点是不是都合法（并接点那条路）。
+/// 导线的两个端点是不是都合法（并接点 / 搭铁点那两条路）。
 ///
-/// 只判并接点相关的那半：接插件孔那半在 `rules::wire_problems` 里（要用孔位表）。
-pub fn wire_end_problems(wire: &Wire, nodes: &[Node]) -> Vec<String> {
+/// 只判「不是孔」的那半：接插件孔那半在 `rules::wire_problems` 里（要用孔位表）。
+///
+/// `grounds` 用来确认 `gnd:` 指着的搭铁点还在 —— 搭铁点被删了而导线还指它，
+/// 图上就会画出「接到一个不存在的螺栓」，这比孔指错更难发现。
+pub fn wire_end_problems(wire: &Wire, nodes: &[Node], grounds: &[GroundPoint]) -> Vec<String> {
     let mut problems = Vec::new();
     let name = if wire.no.trim().is_empty() {
         String::new()
@@ -227,12 +268,29 @@ pub fn wire_end_problems(wire: &Wire, nodes: &[Node]) -> Vec<String> {
         let end = wire_end(wire, from);
         if end.is_conflict() {
             problems.push(format!(
-                "{}{side}同时指了并接点和接插件孔：一个端点只能有一个落点",
+                "{}{side}同时指了节点和接插件孔：一个端点只能有一个落点",
                 label(name.clone())
             ));
             continue;
         }
         if !end.is_node() {
+            continue;
+        }
+        // `gnd:` 后面空着（只手打了前缀）也当没填：指不到具体螺栓就是接不上
+        if end.node.trim().starts_with(GND_PREFIX) {
+            match end.ground_id() {
+                None => problems.push(format!(
+                    "{}{side}写了搭铁点前缀却没写是哪一个（`gnd:gp-0001` 这种）",
+                    label(name.clone())
+                )),
+                Some(id) if !grounds.iter().any(|item| item.id.trim() == id) => {
+                    problems.push(format!(
+                        "{}{side}指向的搭铁点 {id} 不存在（可能被删了）",
+                        label(name.clone())
+                    ))
+                }
+                Some(_) => {}
+            }
             continue;
         }
         match find_splice(nodes, &end.node) {

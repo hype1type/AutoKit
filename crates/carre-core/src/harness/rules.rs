@@ -210,12 +210,19 @@ pub fn wire_stats(
 /// 这些是**会做出错图纸**的错，不是风格问题：线号重复 → 找不到是哪根线；
 /// 端点悬空 → 图纸上连线连到不存在的孔；有长度没来源 → 数据看着可信其实是拍的。
 ///
+/// `grounds` 是给「导线直接压在搭铁螺栓上」这种端点做存在性校验的（§48）—— 搭铁点
+/// 不在本束的接插件里，得从电源页传进来。
+///
+/// 设备本体（传感器、灯具这类「线直接进设备」）**不用新参数**：它是一个
+/// `角色 = 无线` 的接插件，孔就在 `sets` 里。
+///
 /// 返回的是给人看的中文，命令层直接往外抛。
 pub fn wire_problems(
     wires: &[Wire],
     connectors: &[Connector],
     sets: &[PinSet],
     nodes: &[Node],
+    grounds: &[GroundPoint],
 ) -> Vec<String> {
     let used = used_pins(connectors, sets);
     let mut problems = splice_problems(nodes);
@@ -233,14 +240,17 @@ pub fn wire_problems(
         } else {
             *seen.entry(wire.no.trim()).or_insert(0) += 1;
         }
-        // 并接点那一半（指了不存在的节点 / 同时指了节点和孔）单独判
-        problems.extend(wire_end_problems(wire, nodes));
+        // 「不是孔」的那一半（并接点 / 搭铁点）单独判
+        problems.extend(wire_end_problems(wire, nodes, grounds));
 
         for (from, side) in [(true, "起点"), (false, "终点")] {
             let end = wire_end(wire, from);
             if end.is_empty() {
-                problems.push(format!("{name}：{side}没选（接插件 + 孔，或者一个并接点）"));
+                problems.push(format!(
+                    "{name}：{side}没选（接插件 + 孔，或者一个并接点 / 搭铁点）"
+                ));
             } else if end.is_node() {
+                // 并接点、搭铁点都算有落点，存在性由上面那条判
                 continue;
             } else if !used.contains(&(end.connector.clone(), end.pin.clone())) {
                 problems.push(format!(

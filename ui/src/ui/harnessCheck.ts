@@ -29,10 +29,11 @@
  * 数据不全（孔位没填、配对件空着、信号名空）一律不报，否则界面天天一片红，
  * 人就学会无视它了 —— 那比漏报更糟。
  */
-import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
+import type { ConnectorRow, GroundRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../api/harness'
 import type { PartRow } from '../api/electric'
 import { matchSignal, normSignal } from './signalRules'
 import { ampacityOf, ampacityText } from './wireAmpacity'
+import { GND_PREFIX, isGroundEndpoint } from './harnessWire'
 
 export type CheckRule =
   | 'pin-missing'
@@ -88,6 +89,11 @@ export interface CheckInput {
    * 不在孔上 —— 孔只写系列（`6.3`）。没传 = 这条束没法判压接，不报。
    */
   terminals?: PartRow[]
+  /**
+   * 本束的搭铁点。导线可以直接以它为端点（`gnd:gp-0001`，§48），
+   * 有了它结论里才能写「G1 · 左前轮罩内螺柱」而不是一串内部 id。
+   */
+  grounds?: GroundRow[]
 }
 
 const RULE_ORDER: CheckRule[] = [
@@ -119,11 +125,24 @@ const GLOBAL_KINDS = new Set(['电源', '接地', '总线'])
 /** 虚拟车身地：所有接地点在判定断路时都接到它上面。 */
 const BODY = 'gnd:@body'
 
-/** 端点键：孔是 `连接器|孔号`，并接点是 `node:节点 id`，搭铁点是 `gnd:接地点 id`。 */
+/** 端点键：孔是 `连接器|孔号`，并接点是 `node:节点 id`，搭铁点是 `gnd:搭铁点 id`。 */
 function endKey(connector: string, pin: string, node: string): string {
   if (connector !== '') return `${connector}|${pin}`
-  if (node !== '') return `node:${node}`
-  return ''
+  const text = (node ?? '').trim()
+  if (text === '') return ''
+  // 搭铁点的键就是 `gnd:gp-0001` 本身 —— 搭铁那一层用的正是这个写法
+  // （`grounded.union('gnd:gp-0001', BODY)`），于是「这根线压在哪个螺栓上」
+  // 白拿一条到车身的连通，不用再建一张映射表
+  if (text.startsWith(GND_PREFIX)) return text
+  return `node:${text}`
+}
+
+/** 端点键 → 给人看的字。搭铁点不带 `|`，不能按 `连接器|孔号` 硬拆。 */
+function keyLabel(key: string, label: (connector: string, pin: string) => string, groundName: (id: string) => string): string {
+  if (key.startsWith(GND_PREFIX)) return groundName(key.slice(GND_PREFIX.length))
+  if (key.startsWith('node:')) return '并接点'
+  const [connector, pin] = key.split('|')
+  return label(connector ?? key, pin ?? '')
 }
 
 /**
@@ -213,6 +232,17 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     return pin === '' ? code : `${code}-${pin}`
   }
 
+  /** 搭铁点 id → 图上那串字（`G1 · 左前轮罩内螺柱`）。查不到就说它被删了。 */
+  const groundName = (id: string): string => {
+    const hit = (input.grounds ?? []).find((item) => item.id === id)
+    if (hit === undefined) return `${id}（搭铁点已删除）`
+    const code = hit.code.trim() || hit.id
+    return hit.place.trim() ? `${code} · ${hit.place.trim()}` : code
+  }
+
+  /** 端点键属于哪台接插件；并接点 / 搭铁点 / 线号这类挑不出台，给空串。 */
+  const connectorOf = (key: string): string => (key.includes('|') ? key.split('|')[0] : '')
+
   /*
    * 两套连通关系：
    * - `phys`：物理上任一连接（导线 ∪ 并接点 ∪ 对插）。**短路只能看它**；
@@ -230,12 +260,20 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   }
 
   /*
-   * 搭铁点：填了 `接地点` 的孔，接到那个点上；所有点再接到虚拟车身地（只走 `openNet`）。
+   * 搭铁点：三种来源都算进去 ——
+   * 1. 孔上填了「接地点」的地线孔；
+   * 2. 导线端点直接写成 `gnd:gp-0001` 的（这根线的另一头就是那颗螺栓，§48）；
+   * 3. 所有点再接到虚拟车身地（只走断路判定）。
    *
    * 这一层只解决「这根地线有没有落回地」，不解决「两个搭铁点之间电位差多少」——
    * 后者要车身的焊点连续性数据，图纸给不出来。
    */
   const gndOf = new Map<string, string[]>()
+  const press = (id: string, key: string): void => {
+    const list = gndOf.get(id) ?? []
+    list.push(key)
+    gndOf.set(id, list)
+  }
   let groundPins = 0
   for (const [connector, rows] of rowsOf) {
     for (const [no, row] of rows) {
@@ -243,11 +281,19 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       const key = `${connector}|${no}`
       if (ground !== '') {
         grounded.union(key, `gnd:${ground}`)
-        const list = gndOf.get(ground) ?? []
-        list.push(key)
-        gndOf.set(ground, list)
+        press(ground, key)
       }
       if (ground !== '' || isGroundSignal(row.signal)) groundPins += 1
+    }
+  }
+  // 导线直接压在螺栓上：同样是一根线压在这颗螺栓上，拥挤要一起算
+  for (const wire of input.wires) {
+    for (const side of ['from', 'to'] as const) {
+      const connector = side === 'from' ? wire.fromConnector : wire.toConnector
+      const node = (side === 'from' ? wire.fromNode : wire.toNode) ?? ''
+      if (connector !== '' || !isGroundEndpoint(node)) continue
+      const id = node.trim().slice(GND_PREFIX.length).trim()
+      if (id !== '') press(id, `w:${wire.no || wire.id}`)
     }
   }
   for (const id of gndOf.keys()) grounded.union(`gnd:${id}`, BODY)
@@ -264,12 +310,15 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       rule: 'gnd-crowded',
       family: 'manufacturing',
       level: 'warn',
-      title: `搭铁点 ${id} 上压了 ${keys.length} 个孔`,
+      title: `搭铁点 ${groundName(id)} 上压了 ${keys.length} 个孔`,
       detail:
         `一个螺栓压超过 ${GND_CROWD_LIMIT} 根就不一定压得紧了（尤其最下面那根），` +
-        '也难查。把一部分挪到第二个搭铁点上，或者在束内并接后再由一根大线径接到车身。',
-      connectors: [...new Set(keys.map((key) => key.split('|')[0]))],
-      pins: keys.map((key) => label(...(key.split('|') as [string, string])))
+        '也难查。把一部分挪到第二个搭铁点上，或者在束内并接后再由一根大线径接到车身。' +
+        '（导线以搭铁点为端点的那几根也算在这里面。）',
+      connectors: [...new Set(keys.map(connectorOf).filter((item) => item !== ''))],
+      pins: keys.map((key) =>
+        key.startsWith('w:') ? key.slice(2) : keyLabel(key, label, groundName)
+      )
     })
   }
   /*
@@ -507,7 +556,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     const roots = new Set(net.keys.map((key) => find(key)))
     if (roots.size <= 1) continue
     const signal = [...net.texts].join(' / ')
-    const places = net.keys.slice(0, 4).map((key) => label(...(key.split('|') as [string, string]))).join('、')
+    const places = net.keys.slice(0, 4).map((key) => keyLabel(key, label, groundName)).join('、')
     const more = net.keys.length > 4 ? '…' : ''
     if (net.scope === 'global') {
       add({
@@ -517,8 +566,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         detail:
           `${signal} 是电源 / 地 / 总线这类要跨束分布的网，${places}${more} 这 ${net.keys.length} 处在本束里没有线连通。` +
           '它很可能走另一张图、经配对件对插、或者直接搭铁过去 —— 确认没有漏线就把它当正常。',
-        connectors: [...new Set(net.keys.map((key) => key.split('|')[0]))],
-        pins: net.keys.map((key) => label(...(key.split('|') as [string, string])))
+        connectors: [...new Set(net.keys.map(connectorOf).filter((item) => item !== ''))],
+        pins: net.keys.map((key) => keyLabel(key, label, groundName))
       })
       continue
     }
@@ -527,8 +576,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       level: 'error',
       title: `信号 ${signal} 断成了 ${roots.size} 段`,
       detail: `${signal} 出现在 ${places}${more}，但这几处之间没有任何一根线连通 —— 这个功能装上去不会工作。`,
-      connectors: [...new Set(net.keys.map((key) => key.split('|')[0]))],
-      pins: net.keys.map((key) => label(...(key.split('|') as [string, string])))
+      connectors: [...new Set(net.keys.map(connectorOf).filter((item) => item !== ''))],
+      pins: net.keys.map((key) => keyLabel(key, label, groundName))
     })
   }
 
@@ -594,6 +643,8 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   const outOf = new Map<string, number>()
   for (const wire of input.wires) {
     if (wire.fromConnector !== '' || wire.fromNode === '') continue
+    // 搭铁点也走 `fromNode`，但它不是并接点，别算进并接点的挂线数（§48）
+    if (isGroundEndpoint(wire.fromNode)) continue
     outOf.set(wire.fromNode, (outOf.get(wire.fromNode) ?? 0) + 1)
   }
   for (const splice of input.splices ?? []) {

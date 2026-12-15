@@ -80,7 +80,8 @@ function base(over: Partial<CheckInput>): CheckInput {
     wires: over.wires ?? [],
     splices: over.splices ?? [],
     tree: over.tree ?? null,
-    terminals: over.terminals ?? []
+    terminals: over.terminals ?? [],
+    grounds: over.grounds ?? []
   }
 }
 
@@ -391,6 +392,49 @@ describe('分支点与工艺', () => {
       pins: [pinsOf('c1', rows)]
     })
     expect(rules(input)).not.toContain('gnd-crowded')
+  })
+
+  /* ---------- 搭铁点当端点（§48） ---------- */
+
+  it('导线以搭铁点为端点：不算悬空，两个地经车身是通的', () => {
+    const input = base({
+      pins: [pinsOf('c1', [pin('1', 'GND')]), pinsOf('c2', [pin('1', 'GND')])],
+      wires: [
+        wire('w1', 'c1', '1', '', '', '', 'gnd:gp-0001'),
+        wire('w2', 'c2', '1', '', '', '', 'gnd:gp-0001')
+      ]
+    })
+    expect(rules(input)).not.toContain('wire-orphan')
+    // 两个 GND 孔各压在同一颗螺栓上 —— 地类网经车身穿透，不该报「断成 2 段」
+    expect(rules(input)).not.toContain('net-open')
+  })
+
+  it('搭铁点只被导线指着（没孔填它）时，也接到车身上', () => {
+    const input = base({
+      pins: [pinsOf('c1', [pin('1', 'GND')]), pinsOf('c2', [pin('1', 'GND')])],
+      wires: [
+        wire('w1', 'c1', '1', '', '', '', 'gnd:gp-0009'),
+        wire('w2', 'c2', '1', '', '', '', 'gnd:gp-0009')
+      ]
+    })
+    expect(rules(input)).not.toContain('net-open')
+  })
+
+  it('导线压在螺栓上也算拥挤：6 个孔 + 1 根线 = 7', () => {
+    const rows = Array.from({ length: 6 }, (_, index) => pin(String(index + 1), 'GND', '已用', 'gp-0001'))
+    const input = base({
+      connectors: [conn('c1', 'CN1', 8), conn('c2', 'CN2', 2)],
+      pins: [pinsOf('c1', rows), pinsOf('c2', [pin('1', 'GND')])],
+      wires: [wire('w9', 'c2', '1', '', '', '', 'gnd:gp-0001')],
+      grounds: [{ id: 'gp-0001', code: 'G1', place: '左前轮罩内螺柱', kind: '车身搭铁', remark: '' }]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'gnd-crowded')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('7')
+    // 结论里写编号与位置，不写内部 id
+    expect(hit!.title).toContain('G1 · 左前轮罩内螺柱')
+    expect(hit!.pins).toContain('w9')
+    expect(hit!.connectors).toEqual(['c1'])
   })
 })
 

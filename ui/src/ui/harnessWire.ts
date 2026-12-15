@@ -11,7 +11,15 @@
  * （`wire_problems`）。两边规则一致，但只有后端会拒。
  */
 
-import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow, WireStatsRow } from '../api/harness'
+import type {
+  ConnectorRow,
+  GroundRow,
+  PinSetRow,
+  SpliceRow,
+  TreeDoc,
+  WireRow,
+  WireStatsRow
+} from '../api/harness'
 
 /** 国标 11 色。颜色是图纸语言，存代号不存 RGB（§5.4）。 */
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
@@ -31,10 +39,33 @@ export interface EndpointOption {
 /** 并接点端点值的前缀。**不能和接插件 id 撞**：id 里没有冒号。 */
 export const NODE_PREFIX = 'node:'
 
+/**
+ * 搭铁点端点值的前缀，存在 `起点节点` / `终点节点` 里（`gnd:gp-0001`）。
+ *
+ * 为什么不是新字段：那个字段本来的意思就是「不是某个孔的落点」。多开一组
+ * 「起点搭铁 / 终点搭铁」，「只能有一个落点」的判定就要翻倍（§48）。
+ *
+ * 为什么搭铁点要能当端点：孔上的「接地点」属性只说得出「这根线是地」，
+ * 说不到「另一头压在哪个螺栓上」，而压在哪颗螺栓上是有意义的 —— 左前轮罩的地
+ * 和尾舱的地不是一回事。
+ */
+export const GND_PREFIX = 'gnd:'
+
 /** 并接点作为端点时的值。 */
 export function nodeEndpointKey(id: string): string {
   const text = (id ?? '').trim()
   return text ? `${NODE_PREFIX}${text}` : ''
+}
+
+/** 搭铁点作为端点时的值（`gnd:gp-0001`）。 */
+export function groundEndpointKey(id: string): string {
+  const text = (id ?? '').trim()
+  return text ? `${GND_PREFIX}${text}` : ''
+}
+
+/** 这个端点值是不是搭铁点。 */
+export function isGroundEndpoint(value: string): boolean {
+  return (value ?? '').trim().startsWith(GND_PREFIX)
 }
 
 /** 按接插件分组（下拉框的 `el-option-group` 直接用）。 */
@@ -55,10 +86,13 @@ export function endpointKey(connector: string, pin: string): string {
  * 拆端点值；空值全给空串，不抛。
  *
  * `node:` 开头的落在 `node` 上（另外两项为空）—— 三者只有一个会非空。
+ * `gnd:` 开头的是搭铁点：**整串原样落到 `node` 上**（写回 `fromNode` 时不能再加
+ * `node:` 前缀，否则存进去就是 `node:gnd:gp-0001`）。
  */
 export function splitEndpoint(value: string): { connector: string; pin: string; node: string } {
   const text = (value ?? '').trim()
   if (!text) return { connector: '', pin: '', node: '' }
+  if (isGroundEndpoint(text)) return { connector: '', pin: '', node: text }
   if (text.startsWith(NODE_PREFIX)) {
     return { connector: '', pin: '', node: text.slice(NODE_PREFIX.length) }
   }
@@ -67,10 +101,12 @@ export function splitEndpoint(value: string): { connector: string; pin: string; 
   return { connector: text.slice(0, at), pin: text.slice(at + 1), node: '' }
 }
 
-/** 一根导线某一端的端点值（`接插件id|孔号` 或 `node:id`）。 */
+/** 一根导线某一端的端点值（`接插件id|孔号` / `node:id` / `gnd:gp-0001`）。 */
 export function endpointOf(wire: WireRow, side: 'from' | 'to'): string {
-  const node = side === 'from' ? wire.fromNode : wire.toNode
-  if ((node ?? '').trim()) return nodeEndpointKey(node)
+  const node = (side === 'from' ? wire.fromNode : wire.toNode) ?? ''
+  // 搭铁点存的就是整串（带前缀），原样交回去
+  if (isGroundEndpoint(node)) return node.trim()
+  if (node.trim()) return nodeEndpointKey(node)
   return side === 'from'
     ? endpointKey(wire.fromConnector, wire.fromPin)
     : endpointKey(wire.toConnector, wire.toPin)
@@ -85,7 +121,8 @@ export function endpointOf(wire: WireRow, side: 'from' | 'to'): string {
 export function endpointGroups(
   connectors: ConnectorRow[],
   pinSets: PinSetRow[],
-  splices: SpliceRow[] = []
+  splices: SpliceRow[] = [],
+  grounds: GroundRow[] = []
 ): EndpointGroup[] {
   const rows: EndpointGroup[] = connectors.map((connector) => {
     const set = pinSets.find((item) => item.connector === connector.id)
@@ -114,6 +151,19 @@ export function endpointGroups(
       options: splices.map((splice) => ({
         value: nodeEndpointKey(splice.id),
         label: `${splice.name || '（未起名）'} · 并接点`,
+        connector: '',
+        pin: ''
+      }))
+    })
+  }
+  // 搭铁点也自成一组：线鼻压在车身螺栓上，那头不是一个孔（§48）
+  if (grounds.length) {
+    rows.push({
+      connector: GND_PREFIX,
+      label: '搭铁点',
+      options: grounds.map((ground) => ({
+        value: groundEndpointKey(ground.id),
+        label: `${ground.code || ground.id}${ground.place ? ` · ${ground.place}` : ''} · 搭铁`,
         connector: '',
         pin: ''
       }))
@@ -153,18 +203,24 @@ export function endpointTree(groups: EndpointGroup[]): EndpointNode[] {
   return groups.map((group) => {
     const empty = group.options.length === 0
     const splice = group.connector === NODE_PREFIX
+    const ground = group.connector === GND_PREFIX
     return {
       value: group.connector || `group:${group.label}`,
       label: empty
         ? `${group.label}（无已用孔）`
-        : splice
+        : splice || ground
           ? `${group.label}（${group.options.length} 个）`
           : `${group.label} · ${group.options.length} 孔`,
       disabled: empty || undefined,
-      // 第二级的 value：孔号；并接点组给**节点 id**（不带 `node:` 前缀 ——
-      // 前缀由第一级那格表达，拼值的时候再加，不然会拼成 `node:node:n-0003`）
+      // 第二级的 value：孔号；并接点组给**节点 id**、搭铁点组给**搭铁点 id**
+      // （都不带前缀 —— 前缀由第一级那格表达，拼值的时候再加，不然会拼成
+      // `node:node:n-0003` / `gnd:gnd:gp-0001`）
       children: group.options.map((option) => ({
-        value: splice ? splitEndpoint(option.value).node : option.pin,
+        value: splice
+          ? splitEndpoint(option.value).node
+          : ground
+            ? option.value.slice(GND_PREFIX.length)
+            : option.pin,
         label: option.label
       }))
     }
@@ -180,6 +236,10 @@ export function endpointTree(groups: EndpointGroup[]): EndpointNode[] {
 export function endpointPath(value: string): string[] {
   const text = (value ?? '').trim()
   if (!text) return []
+  if (isGroundEndpoint(text)) {
+    const id = text.slice(GND_PREFIX.length)
+    return id ? [GND_PREFIX, id] : []
+  }
   if (text.startsWith(NODE_PREFIX)) {
     const id = text.slice(NODE_PREFIX.length)
     return id ? [NODE_PREFIX, id] : []
@@ -194,7 +254,9 @@ export function endpointFromPath(path: Array<string | number>): string {
   const parent = String(path[0] ?? '').trim()
   const child = String(path[1] ?? '').trim()
   if (!parent || !child) return ''
-  return parent === NODE_PREFIX ? `${NODE_PREFIX}${child}` : `${parent}|${child}`
+  if (parent === NODE_PREFIX) return `${NODE_PREFIX}${child}`
+  if (parent === GND_PREFIX) return `${GND_PREFIX}${child}`
+  return `${parent}|${child}`
 }
 
 /**
@@ -222,12 +284,13 @@ export function visibleRange(
   return { first, count: Math.max(0, Math.min(total - first, span)) }
 }
 
-/** 端点值的可读文字。找不到（接插件删了 / 孔改了 / 并接点删了）就标出来，不假装没事。 */
+/** 端点值的可读文字。找不到（接插件删了 / 孔改了 / 并接点删了 / 搭铁点删了）就标出来，不假装没事。 */
 export function endpointLabel(value: string, options: EndpointOption[]): string {
   const text = (value ?? '').trim()
   if (!text) return ''
   const hit = options.find((option) => option.value === text)
   if (hit) return hit.label
+  if (isGroundEndpoint(text)) return `${text.slice(GND_PREFIX.length) || '(空)'}（搭铁点已删除）`
   const parts = splitEndpoint(text)
   return parts.node ? '（并接点已删除）' : `${parts.pin}（已失效）`
 }
@@ -280,13 +343,13 @@ export function localIssues(
 
     const from = endpointOf(wire, 'from')
     const to = endpointOf(wire, 'to')
-    if (!from) issues.push(`${name}：起点没选（接插件 + 孔，或者一个并接点）`)
-    if (!to) issues.push(`${name}：终点没选（接插件 + 孔，或者一个并接点）`)
+    if (!from) issues.push(`${name}：起点没选（接插件 + 孔，或者一个并接点 / 搭铁点）`)
+    if (!to) issues.push(`${name}：终点没选（接插件 + 孔，或者一个并接点 / 搭铁点）`)
     if (from && !known.has(from)) {
-      issues.push(`${name}：起点 ${splitEndpoint(from).pin} 不在已用孔上`)
+      issues.push(`${name}：起点 ${endpointLabel(from, options)} 找不到落点`)
     }
     if (to && !known.has(to)) {
-      issues.push(`${name}：终点 ${splitEndpoint(to).pin} 不在已用孔上`)
+      issues.push(`${name}：终点 ${endpointLabel(to, options)} 找不到落点`)
     }
     if (from && from === to) issues.push(`${name}：起点和终点是同一个孔`)
 

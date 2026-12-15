@@ -555,7 +555,7 @@ fn wire_problems_reports_every_bad_row() {
         // 线号重复
         wire("W0001", ("c-0001", "1"), ("c-0002", "1")),
     ];
-    let problems = wire_problems(&wires, &connectors, &sets, &[]);
+    let problems = wire_problems(&wires, &connectors, &sets, &[], &[]);
     assert!(problems.iter().any(|text| text.contains("不在已用孔上")), "{problems:?}");
     assert!(problems.iter().any(|text| text.contains("起点和终点是同一个孔")), "{problems:?}");
     assert!(problems.iter().any(|text| text.contains("W0001 有 2 根")), "{problems:?}");
@@ -567,10 +567,10 @@ fn wire_with_length_must_have_source() {
     let (connectors, sets) = wiring_fixture();
     let mut one = wire("W0001", ("c-0001", "1"), ("c-0002", "1"));
     one.length_mm = Some(1200);
-    assert_eq!(wire_problems(&[one.clone()], &connectors, &sets, &[]).len(), 1);
+    assert_eq!(wire_problems(&[one.clone()], &connectors, &sets, &[], &[]).len(), 1);
 
     one.length_src = "实测".to_string();
-    assert!(wire_problems(&[one], &connectors, &sets, &[]).is_empty());
+    assert!(wire_problems(&[one], &connectors, &sets, &[], &[]).is_empty());
 }
 
 #[test]

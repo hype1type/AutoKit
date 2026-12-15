@@ -29,6 +29,72 @@ fn connector(id: &str, code: &str) -> Connector {
     }
 }
 
+fn ground(id: &str, code: &str) -> GroundPoint {
+    GroundPoint {
+        id: id.to_string(),
+        code: code.to_string(),
+        ..GroundPoint::default()
+    }
+}
+
+/* ---------- 搭铁点当端点（§48） ---------- */
+
+#[test]
+fn ground_end_is_read_back_whole() {
+    let mut item = wire("W1", "gnd:gp-0001", "c-0001", "1");
+    let from = wire_end(&item, true);
+    // 是本束之外的落点，不是并接点 —— 拿它去并接点表里查永远查不到
+    assert!(from.is_node());
+    assert!(!from.is_splice());
+    assert_eq!(from.ground_id(), Some("gp-0001"));
+    // 存进去什么样，读出来还是什么样（前缀不许在写回时被吃掉）
+    item.from_node = format!("{GND_PREFIX}{}", from.ground_id().unwrap());
+    assert_eq!(item.from_node, "gnd:gp-0001");
+}
+
+#[test]
+fn splice_end_has_no_ground_id() {
+    let item = wire("W1", "n-0001", "c-0001", "1");
+    let from = wire_end(&item, true);
+    assert_eq!(from.ground_id(), None);
+    assert!(from.is_splice());
+}
+
+#[test]
+fn missing_ground_is_reported() {
+    let item = wire("W1", "gnd:gp-0009", "c-0001", "1");
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("搭铁点 gp-0009 不存在"), "{problems:?}");
+}
+
+#[test]
+fn existing_ground_passes() {
+    let item = wire("W1", "gnd:gp-0001", "c-0001", "1");
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn ground_prefix_without_id_is_reported() {
+    let item = wire("W1", "gnd:", "c-0001", "1");
+    let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("没写是哪一个"), "{problems:?}");
+}
+
+/// 搭铁点挂在导线上时不该被当成并接点：`splice_uses` 只数真的并接点。
+#[test]
+fn ground_end_is_not_counted_as_splice() {
+    let nodes = vec![node("n-0001", NodeKind::Splice, "466")];
+    let wires = vec![
+        wire("A", "n-0001", "c-0001", "1"),
+        wire("B", "gnd:gp-0001", "c-0002", "2"),
+    ];
+    let uses = splice_uses(&nodes, &wires, &[]);
+    assert_eq!(uses[0].wires, 1, "搭铁端点不能算进并接点");
+}
+
 #[test]
 fn end_reads_both_sides() {
     let mut item = wire("466", "n-0001", "c-0002", "1");
@@ -190,7 +256,7 @@ fn unnamed_splice_is_not_an_error() {
 fn wire_to_missing_splice_is_reported() {
     let nodes = vec![node("n-0001", NodeKind::Splice, "466")];
     let item = wire("A", "n-0002", "c-0001", "1");
-    let problems = wire_end_problems(&item, &nodes);
+    let problems = wire_end_problems(&item, &nodes, &[]);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("起点"), "{problems:?}");
     assert!(problems[0].contains("不存在"), "{problems:?}");
@@ -200,7 +266,7 @@ fn wire_to_missing_splice_is_reported() {
 fn wire_to_unnamed_splice_is_reported() {
     let nodes = vec![node("n-0001", NodeKind::Splice, "")];
     let item = wire("A", "n-0001", "c-0001", "1");
-    let problems = wire_end_problems(&item, &nodes);
+    let problems = wire_end_problems(&item, &nodes, &[]);
     assert!(problems[0].contains("没起名"), "{problems:?}");
 }
 
@@ -210,7 +276,7 @@ fn conflict_is_reported_once_per_end() {
     let mut item = wire("A", "n-0001", "c-0001", "1");
     item.from_connector = "c-0001".to_string();
     item.from_pin = "1".to_string();
-    let problems = wire_end_problems(&item, &nodes);
+    let problems = wire_end_problems(&item, &nodes, &[]);
     // 只报一条：起点两个落点；终点是接插件孔，这半不归这里管
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("同时指了"), "{problems:?}");

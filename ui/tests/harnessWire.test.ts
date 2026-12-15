@@ -9,8 +9,9 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import type { ConnectorRow, PinSetRow, WireRow } from '../src/api/harness'
+import type { ConnectorRow, GroundRow, PinSetRow, WireRow } from '../src/api/harness'
 import {
+  GND_PREFIX,
   NODE_PREFIX,
   emptyWire,
   endpointFromPath,
@@ -18,6 +19,8 @@ import {
   endpointOf,
   endpointPath,
   endpointTree,
+  groundEndpointKey,
+  isGroundEndpoint,
   nextSpliceName,
   nodeEndpointKey,
   endpointKey,
@@ -222,7 +225,7 @@ describe('即时问题', () => {
       ],
       options
     )
-    expect(issues.some((text) => text.includes('起点 2 不在已用孔上'))).toBe(true)
+    expect(issues.some((text) => text.includes('起点 2（已失效） 找不到落点'))).toBe(true)
     expect(issues.some((text) => text.includes('终点没选'))).toBe(true)
     expect(issues.some((text) => text.includes('起点和终点是同一个孔'))).toBe(true)
   })
@@ -342,7 +345,7 @@ describe('并接点端点（§23）', () => {
   it('并接点被删了要标出来，不假装还在', () => {
     const options = flattenOptions(endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], []))
     const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'n-9999' }
-    expect(localIssues([wire], options).some((item) => item.includes('不在已用孔上'))).toBe(true)
+    expect(localIssues([wire], options).some((item) => item.includes('找不到落点'))).toBe(true)
     expect(localStats([wire], options).dangling).toBe(1)
     expect(endpointLabel('node:n-9999', options)).toBe('（并接点已删除）')
   })
@@ -352,5 +355,75 @@ describe('并接点端点（§23）', () => {
     expect(nextSpliceName([splice('n-1', 'J1'), splice('n-2', 'J2')])).toBe('J3')
     // 大小写不算两个（图纸上 J1 与 j1 是同一个）
     expect(nextSpliceName([splice('n-1', 'j1')])).toBe('J2')
+  })
+})
+
+/* ---------- 搭铁点当端点（§48） ---------- */
+
+function ground(id: string, code: string, place = ''): GroundRow {
+  return { id, code, place, kind: '车身搭铁', remark: '' }
+}
+
+describe('搭铁点端点', () => {
+  const grounds = [ground('gp-0001', 'G1', '左前轮罩内螺柱'), ground('gp-0002', 'G2')]
+
+  it('值带上前缀，能认出来', () => {
+    expect(groundEndpointKey('gp-0001')).toBe(`${GND_PREFIX}gp-0001`)
+    expect(groundEndpointKey('  ')).toBe('')
+    expect(isGroundEndpoint('gnd:gp-0001')).toBe(true)
+    expect(isGroundEndpoint('node:n-0001')).toBe(false)
+  })
+
+  it('拆开时整串落回 `node`，不剥前缀', () => {
+    // 剥了前缀再写回 `fromNode`，存进去就是裸 id，读回来会当成并接点去查
+    expect(splitEndpoint('gnd:gp-0001')).toEqual({ connector: '', pin: '', node: 'gnd:gp-0001' })
+  })
+
+  it('导线端点来回一趟还是同一个值', () => {
+    const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'gnd:gp-0001' }
+    expect(endpointOf(wire, 'to')).toBe('gnd:gp-0001')
+    expect(splitEndpoint(endpointOf(wire, 'to')).node).toBe('gnd:gp-0001')
+  })
+
+  it('二级菜单是一条 `gnd:` → 搭铁点 id 的路径', () => {
+    expect(endpointPath('gnd:gp-0001')).toEqual([GND_PREFIX, 'gp-0001'])
+    expect(endpointFromPath([GND_PREFIX, 'gp-0001'])).toBe('gnd:gp-0001')
+  })
+
+  it('候选里自成一组，标签带编号与位置', () => {
+    const groups = endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], grounds)
+    const group = groups[groups.length - 1]
+    expect(group.label).toBe('搭铁点')
+    expect(group.options.map((item) => item.value)).toEqual(['gnd:gp-0001', 'gnd:gp-0002'])
+    expect(group.options[0].label).toBe('G1 · 左前轮罩内螺柱 · 搭铁')
+  })
+
+  it('没有搭铁点时不多出一个空组', () => {
+    const groups = endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], [])
+    expect(groups.some((item) => item.label === '搭铁点')).toBe(false)
+  })
+
+  it('树的第一列给前缀、第二列给 id', () => {
+    const tree = endpointTree(endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], grounds))
+    const node = tree[tree.length - 1]
+    expect(node.value).toBe(GND_PREFIX)
+    expect(node.label).toBe('搭铁点（2 个）')
+    expect(node.children?.map((item) => item.value)).toEqual(['gp-0001', 'gp-0002'])
+  })
+
+  it('搭铁点当端点不算悬空，也不报问题', () => {
+    const options = flattenOptions(
+      endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], grounds)
+    )
+    const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'gnd:gp-0001' }
+    expect(localIssues([wire], options)).toEqual([])
+    expect(localStats([wire], options).dangling).toBe(0)
+  })
+
+  it('搭铁点被删了要标出来', () => {
+    const options = flattenOptions(endpointGroups([connector('c-1', 'CN1')], [pinSet('c-1', ['已用'])], [], []))
+    expect(endpointLabel('gnd:gp-9999', options)).toBe('gp-9999（搭铁点已删除）')
+    const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'gnd:gp-9999' }
+    expect(localStats([wire], options).dangling).toBe(1)
   })
 })
