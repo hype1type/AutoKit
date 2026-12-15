@@ -674,6 +674,21 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
    */
   const diagonal = view.linkStyle === 'diagonal'
   /*
+   * 折线画法的「出口竖段」：基线 → 吊件横线（`FEED_GAP`）。
+   *
+   * 偶数台接同一个分支点时没有正中那台，它的直下竖线本来该盖住这 30 像素；
+   * 少了它，一左一右两条横线都悬在离主干 30 的地方，看着就是「跟分支点断开」。
+   */
+  if (!diagonal) {
+    // 和分支环同档：聚焦一条线路时它是「别人的出口」，压到留个轮廓
+    if (view.pinFocus !== undefined) {
+      ctx.save()
+      ctx.globalAlpha = 0.3
+    }
+    for (const stem of board.stems) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
+    if (view.pinFocus !== undefined) ctx.restore()
+  }
+  /*
    * 聚焦时没被点到的那几台，吊线也一起压淡 —— 只淡护套、吊线还是黑的，
    * 图上会出现一堆「悬空的黑线」，比不淡更乱。
    */

@@ -388,6 +388,14 @@ export interface Board {
   /** 并接点（电气压接点，见 `BoardSplice`）。 */
   splices: BoardSplice[]
   trunk: { x1: number; x2: number; y: number }
+  /**
+   * 「分支点出口 → 各台横线」之间那几小段竖线（折线画法用）。
+   *
+   * 吊件都从基线外 `FEED_GAP` 处的横线分出去；分支点在基线上，中间这 30 得有人画。
+   * 奇数台时有正中那台，它的竖线从基线直下，正好把这段补上；**偶数台没有正中**，
+   * 横线就悬在离主干 30 的地方，谁也没画 —— 图上看着像「接插件跟分支点没连上」。
+   */
+  stems: { x1: number; y1: number; x2: number; y2: number }[]
   segments: BoardSegmentLabel[]
   /** 整张图的范围，视图 fit 用。 */
   bounds: { x1: number; y1: number; x2: number; y2: number }
@@ -1723,6 +1731,36 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     (item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1)
   )
 
+  /*
+   * 分支点出口的那一小段竖线：从基线到吊件横线的高度（`FEED_GAP`）。
+   *
+   * 奇数台时正中那台自己就有一条从基线直下的竖线，看不出缺；**偶数台一左一右，
+   * 两条横线都从基线外 30 处起步，中间那 30 没人画** —— 图上就是「两台接插件
+   * 跟分支点断开」。同一个分支点只补一条（key 带上基线 y 和横线 y，二级分支各自独立）。
+   */
+  const stems: Board['stems'] = []
+  const seenStem = new Set<string>()
+  /*
+   * 有正中那台的簇不用补：它自己的竖线就从基线直下，已经把这 30 盖住了。
+   * 补了也不出错（同 x 重叠、颜色不透明），但会多一条「不跟着聚焦淡」的线。
+   */
+  const centered = new Set<string>()
+  for (const house of houses) {
+    if (house.feed !== null || house.drop === null) continue
+    if (house.side !== 'up' && house.side !== 'down') continue
+    centered.add(`${house.drop.x}|${house.baseY}`)
+  }
+  for (const house of houses) {
+    const feed = house.feed
+    if (feed === null) continue
+    if (Math.abs(feed.y1 - house.baseY) < 0.5) continue
+    if (centered.has(`${feed.x1}|${house.baseY}`)) continue
+    const key = `${feed.x1}|${house.baseY}|${feed.y1}`
+    if (seenStem.has(key)) continue
+    seenStem.add(key)
+    stems.push({ x1: feed.x1, y1: house.baseY, x2: feed.x1, y2: feed.y1 })
+  }
+
   return {
     houses,
     branches,
@@ -1730,6 +1768,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     forks,
     sideBranches: sides,
     splices: shownSplices,
+    stems,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
     segments: spreadSegmentLabels(segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))),
     bounds: {

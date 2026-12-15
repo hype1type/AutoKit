@@ -370,6 +370,28 @@ describe('同一分支点分出两条（同侧）', () => {
     expect(cn2.drop!.y2).toBeCloseTo(cn2.feed!.y1, 1)
   })
 
+  it('偶数台没有正中那台时，分支点到横线之间补一小段竖线（不然看着像断开）', () => {
+    const board = buildBoard(twoDown(), { kind: 'all' })
+    const cn2 = board.houses.find((item) => item.code === 'CN2')!
+    const cn3 = board.houses.find((item) => item.code === 'CN3')!
+    // 两条横线都在基线外 FEED_GAP，中间这 30 必须有人画
+    expect(cn2.feed!.y1).not.toBeCloseTo(cn2.baseY, 1)
+    const stem = board.stems.find((item) => Math.abs(item.x1 - cn2.feed!.x1) < 0.5)
+    expect(stem, '同一个分支点应该有一条出口竖段').toBeTruthy()
+    // 一头在基线（分支点），一头接在横线上
+    expect(stem!.y1).toBeCloseTo(cn2.baseY, 1)
+    expect(stem!.y2).toBeCloseTo(cn2.feed!.y1, 1)
+    // 一左一右两条横线共用这一条出口，不许画两条叠在一起
+    expect(board.stems.filter((item) => Math.abs(item.x1 - cn2.feed!.x1) < 0.5)).toHaveLength(1)
+    expect(cn3.feed!.x1).toBeCloseTo(cn2.feed!.x1, 1)
+  })
+
+  it('三台时有正中那台、它的竖线已经盖住这段，不重复补', () => {
+    const board = buildBoard(threeDown(), { kind: 'all' })
+    const hub = board.branches.find((item) => item.name.includes('C'))!
+    expect(board.stems.filter((item) => Math.abs(item.x1 - hub.x) < 0.5)).toHaveLength(0)
+  })
+
   it('三台是「中 / 右 / 左」，不是从左往右斜排', () => {
     const board = buildBoard(threeDown(), { kind: 'all' })
     const hub = board.branches.find((item) => item.name.includes('C'))!
