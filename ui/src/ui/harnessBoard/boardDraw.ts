@@ -28,6 +28,12 @@ export interface BoardPalette {
   /** 纸（画布底色、空心环/断口的内芯）。 */
   sheet: string
   border: string
+  /**
+   * 孔圈的描边色。和 `border`（护套外框）分开是有意的：
+   * 一台上光孔就有八圈，孔边要是和外框一个份量，件看起来就是一叠圆环，
+   * 外框反而立不住。浅色纸上两者本来就接近，可以同值；深色纸上必须让孔边暗一档。
+   */
+  pinEdge: string
   muted: string
   /** 正在看的那一处（分支点、二级环）：强调色。 */
   accent: string
@@ -56,7 +62,8 @@ export interface BoardPalette {
 const PALETTE_LIGHT: BoardPalette = {
   ink: '#1f2430',
   sheet: '#fbfcfd',
-  border: '#d9dee5',
+  border: '#c9d1db',
+  pinEdge: '#d9dee5',
   muted: '#6b7280',
   accent: '#3b58a5',
   splice: '#6a4bb0',
@@ -93,13 +100,14 @@ const PALETTE_LIGHT: BoardPalette = {
 const PALETTE_DARK: BoardPalette = {
   ink: '#e6e9ef',
   sheet: '#1a1d22',
-  border: '#4b5462',
+  border: '#5f6d80',
+  pinEdge: '#48525f',
   muted: '#9aa3b2',
   accent: '#7f9be0',
   splice: '#b49ae6',
   dimText: '#c7cdd8',
-  freePin: '#4b525d',
-  pinBg: '#252a32',
+  freePin: '#5c6675',
+  pinBg: '#2a3039',
   hotFill: '#2c3b57',
   danger: '#ef6b68',
   ok: '#57b96a',
@@ -588,14 +596,15 @@ function drawHouse(
    * 母头（插座）在同一个位置**凹进一个口**。两件并排摆时凸对凹，一眼就能看出谁能插谁 ——
    * 这是图形该说的话，不该让人回头去查「角色」那一栏。
    *
-   * 舌/凹固定画在图形底边，不随护套的摆放方向旋转：它是**符号的一部分**（像极性的标记位），
-   * 每台都朝同一个方向，一排看过去才好比。尺寸跟着护套走，窄件不至于把底边吃光。
+   * 舌/凹**朝插合面那一侧**（下挂件朝下，上挂件和串在主干上的件朝上），不随左右两端的摆放旋转：
+ * 它是符号的一部分（像极性的标记位），每台都朝同一个方向，一排看过去才好比。
+   * 尺寸跟着护套走，窄件不至于把底边吃光。
    */
   pillPath(ctx, house)
   ctx.fillStyle = pal.sheet
   ctx.fill()
   ctx.strokeStyle = pal.border
-  ctx.lineWidth = px(1.1)
+  ctx.lineWidth = px(1.3)
   ctx.stroke()
 
   /*
@@ -628,8 +637,8 @@ function drawHouse(
     ctx.arc(cx, cy, R, 0, Math.PI * 2)
     ctx.fillStyle = hot ? pal.hotFill : pal.pinBg
     ctx.fill()
-    ctx.strokeStyle = hot ? pal.accent : pal.border
-    ctx.lineWidth = px(hot ? 2.1 : 1.4)
+    ctx.strokeStyle = hot ? pal.accent : pal.pinEdge
+    ctx.lineWidth = px(hot ? 2.1 : 1.1)
     ctx.stroke()
     ctx.font = LABEL_FONT
     ctx.textAlign = 'center'

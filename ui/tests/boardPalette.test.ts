@@ -52,4 +52,18 @@ describe('图纸的两套纸', () => {
     expect(lum(paletteFor(false).halo?.edge ?? '#000000')).toBeLessThan(0.75)
     expect(lum(paletteFor(true).halo?.edge ?? '#ffffff')).toBeGreaterThan(0.25)
   })
+
+  it('护套外框比孔边实，孔底和纸分得开', () => {
+    const light = paletteFor(false)
+    const dark = paletteFor(true)
+    /*
+     * 一台上光孔就有八圈。孔边要是和外框一个份量，件看起来就是一叠圆环、外框反而立不住。
+     * 两套纸的「实」方向相反：浅色纸上外框更深，深色纸上外框更亮。
+     */
+    expect(lum(light.border)).toBeLessThan(lum(light.pinEdge))
+    expect(lum(dark.border)).toBeGreaterThan(lum(dark.pinEdge))
+    // 孔底必须和纸分开，否则孔位成了一片空白
+    expect(Math.abs(lum(light.pinBg) - lum(light.sheet))).toBeGreaterThan(0.02)
+    expect(Math.abs(lum(dark.pinBg) - lum(dark.sheet))).toBeGreaterThan(0.03)
+  })
 })
