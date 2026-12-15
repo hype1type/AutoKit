@@ -1521,13 +1521,15 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
 }
 
 /**
- * 「只看这条回路」：把这一台的汇总线收到命中孔那一段。
+ * 「只看这条回路」：把这一台的汇总线收到命中孔那一段 —— **但绝不越过挂点**。
  *
- * 为什么必须收：汇总线是按**所有已用孔**排的，只有一根孔命中时它上下各留一大截空线 ——
- * 图上看着就是「端子线的汇合点还接着别的线」。收窄之后只剩命中孔那一小截；
- * 只有一个命中孔时它退化成一点，画的时候按长度跳过。
+ * 收的原因是汇总线按**所有已用孔**排，只有一根孔命中时它两头各留一大截空线，
+ * 图上看着就是「端子线的汇合点还接着别的线」。
  *
- * 吊线的横坐标也跟着挪到这段的中点：不然它落在剩下的空处，看着像没接上。
+ * 不能做的是把挂点挪过来。线束的物理走法是「孔 → 汇总线 → 挂点 → 主干」，
+ * 挂点由结构定（`drop.x` / 主干上的 `placement.at`），视图过滤只该**去掉不在回路上的孔**，
+ * 不该重新布线。所以汇总线至少要跨到挂点：命中孔偏在一头时，中间那条横线正是真实的折弯；
+ * 把它拉直成「孔直落主干」，就是凭空改了走线。
  */
 function trimHouse(house: BoardHouse): void {
   const hit = house.hit
@@ -1542,13 +1544,24 @@ function trimHouse(house: BoardHouse): void {
   const first = house.dots[Math.min(...slots)]
   const last = house.dots[Math.max(...slots)]
   if (first === undefined || last === undefined) return
-  // 左右挂：汇总线是竖的，收的是 y 范围；上/下挂与串在主干上的件：汇总线是横的，收 x 范围
-  const vertical = house.side !== 'left' && house.side !== 'right'
-  if (vertical) {
-    house.rail = { x1: first.x, y1: house.rail.y1, x2: last.x, y2: house.rail.y1 }
-    if (house.drop !== null) house.drop = { ...house.drop, x: (first.x + last.x) / 2 }
+  if (house.side !== 'left' && house.side !== 'right') {
+    // 汇总线是横的：x 范围要含挂点（`drop.x`）。串在主干上的件没有吊线，方块自己盖住主干
+    const xs = house.drop === null ? [first.x, last.x] : [first.x, last.x, house.drop.x]
+    house.rail = {
+      x1: Math.min(...xs),
+      y1: house.rail.y1,
+      x2: Math.max(...xs),
+      y2: house.rail.y1
+    }
   } else {
-    house.rail = { x1: house.rail.x1, y1: first.y, x2: house.rail.x1, y2: last.y }
+    // 汇总线是竖的：y 范围要含主干（`TRUNK_Y`），否则端子线横过去落在半空
+    const ys = [first.y, last.y, TRUNK_Y]
+    house.rail = {
+      x1: house.rail.x1,
+      y1: Math.min(...ys),
+      x2: house.rail.x1,
+      y2: Math.max(...ys)
+    }
   }
 }
 

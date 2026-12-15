@@ -149,17 +149,20 @@ describe('功能视图：只看这条回路时台内也收干净', () => {
     return data
   }
 
-  it('命中一个孔：汇总线收成一点，两端不再各留一截空线', () => {
+  it('命中一个孔：汇总线只到挂点，不多也不少（不越过挂点、也不断开）', () => {
     const board = buildBoard(four(), { kind: 'feature', value: 'SPD', only: true })
     const house = board.houses.find((item) => item.code === 'CN2')
     expect(house).toBeDefined()
-    const length = Math.abs(house!.rail.x2 - house!.rail.x1) + Math.abs(house!.rail.y2 - house!.rail.y1)
-    expect(length).toBe(0)
+    // 挂点是结构定的：过滤视图不许把它挪到孔底下，否则那条折线被拉直
+    expect(house!.drop?.x).toBe(house!.trunkX)
+    const dot = house!.dots[1]
+    expect([house!.rail.x1, house!.rail.x2]).toEqual([Math.min(dot.x, house!.trunkX), Math.max(dot.x, house!.trunkX)])
+    // 命中孔不在挂点正下方时，中间那条横线就是真实的折弯，长度必须大于 0
+    expect(Math.abs(house!.rail.x2 - house!.rail.x1)).toBeGreaterThan(0)
   })
 
-  it('命中两个孔：汇总线正好跨这两个孔的点，不多不少', () => {
+  it('命中两个孔：汇总线跨这两个孔，且仍要含挂点', () => {
     const data = four()
-    data.pins = [pinSet('c1', [pin('1', { signal: 'B+' })]), ...data.pins.slice(1)]
     data.pins[1] = pinSet('c2', [
       pin('1', { signal: 'SPD' }),
       pin('2', { signal: 'X' }),
@@ -168,11 +171,9 @@ describe('功能视图：只看这条回路时台内也收干净', () => {
     ])
     const board = buildBoard(data, { kind: 'feature', value: 'SPD', only: true })
     const house = board.houses.find((item) => item.code === 'CN2')!
-    const first = house.dots[0]
-    const last = house.dots[2]
-    expect([house.rail.x1, house.rail.x2]).toEqual([first.x, last.x])
-    // 吊线挪到剩下这截的中点，不然它落在空处、看着像没接上
-    expect(house.drop?.x).toBeCloseTo((first.x + last.x) / 2, 5)
+    const xs = [house.dots[0].x, house.dots[2].x, house.trunkX]
+    expect([house.rail.x1, house.rail.x2]).toEqual([Math.min(...xs), Math.max(...xs)])
+    expect(house.drop?.x).toBe(house.trunkX)
   })
 
   it('不勾「只看」时不收：汇总线还是按全部已用孔排', () => {
