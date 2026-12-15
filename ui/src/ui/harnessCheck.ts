@@ -48,6 +48,7 @@ import { groundCapacity } from './power'
 export type CheckRule =
   | 'pin-missing'
   | 'wire-orphan'
+  | 'wire-gauge-mismatch'
   | 'pin-reserved'
   | 'pin-unwired'
   | 'pin-duplicate'
@@ -115,6 +116,7 @@ export interface CheckInput {
 
 const RULE_ORDER: CheckRule[] = [
   'wire-orphan',
+  'wire-gauge-mismatch',
   'pin-missing',
   'net-short',
   'net-open',
@@ -511,6 +513,49 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       detail: '预留是留给以后加装的孔：现在接上就是既占了位、又没在图纸上说明它已用。要么改成「已用」，要么把线挪走。',
       connectors: [connector],
       pins: [label(connector, pin)]
+    })
+  }
+
+  /*
+   * 同一根线的线径有两份：导线表一格，两端的孔位表各一格。
+   *
+   * 两边都是手填的、后端不回写 —— 但同一条线只能有一个规格：`pin-terminal-fit` /
+   * `pin-wire-amp` 看的是孔位表那格，`fuse-match` 看的是导线表那格，对不上就等于
+   * 同一条线在两类校核里是两个规格，哪边的结论都不算数。
+   *
+   * 只判「两边都填了且不相等」：哪边没填不报（没填 ≠ 填错），孔位行不存在也不报
+   * （`pin-missing` 已经说过）。
+   */
+  for (const wire of input.wires) {
+    const gauge = wire.wire ?? null
+    if (gauge === null || gauge <= 0) continue
+    const ends: { connector: string; pin: string; wire: number }[] = []
+    for (const side of [
+      { connector: wire.fromConnector, pin: wire.fromPin },
+      { connector: wire.toConnector, pin: wire.toPin }
+    ]) {
+      if (side.connector === '') continue
+      const row = rowsOf.get(side.connector)?.get(side.pin)
+      if (row === undefined) continue
+      const pinWire = row.wire ?? null
+      if (pinWire === null || pinWire <= 0) continue
+      if (pinWire === gauge) continue
+      ends.push({ connector: side.connector, pin: side.pin, wire: pinWire })
+    }
+    if (ends.length === 0) continue
+    const endText = ends
+      .map((end) => `${label(end.connector, end.pin)} 填的是 ${(end.wire / 100).toFixed(2)} mm²`)
+      .join('、')
+    add({
+      rule: 'wire-gauge-mismatch',
+      level: 'warn',
+      title: `导线 ${wire.no || wire.id} 的线径对不上：导线表 ${(gauge / 100).toFixed(2)} mm²，${endText}`,
+      detail:
+        `导线表写 ${(gauge / 100).toFixed(2)} mm²，${endText}。` +
+        '端子压接、孔载流那几条看孔位表，保险丝匹配看导线表 —— 对不上等于同一条线在两处是两个规格，结论各算各的。' +
+        '以实际下料的线径为准，把两处改成一致。',
+      connectors: [...new Set(ends.map((end) => end.connector))],
+      pins: ends.map((end) => label(end.connector, end.pin))
     })
   }
 

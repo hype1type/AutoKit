@@ -777,3 +777,44 @@ describe('扇出汇总与保险丝匹配', () => {
     expect(hit).toBeDefined()
   })
 })
+
+describe('导线线径：导线表与孔位表要对得上', () => {
+  const gaugeCase = (fromWire: number | null, toWire: number | null, wireGauge: number | null) =>
+    base({
+      pins: [
+        pinsOf('c1', [{ ...pin('1', 'B+'), wire: fromWire }]),
+        pinsOf('c2', [{ ...pin('1', 'B+'), wire: toWire }])
+      ],
+      wires: [{ ...wire('w1', 'c1', '1', 'c2', '1'), wire: wireGauge }]
+    })
+
+  it('导线表 0.75 mm²、起点孔位 1.50 mm²：报 wire-gauge-mismatch，指明哪一端', () => {
+    const hit = checkHarness(gaugeCase(150, 75, 75)).find((issue) => issue.rule === 'wire-gauge-mismatch')
+    expect(hit).toBeDefined()
+    expect(hit!.level).toBe('warn')
+    expect(hit!.title).toContain('w1')
+    expect(hit!.title).toContain('0.75 mm²')
+    expect(hit!.title).toContain('CN1-1')
+    expect(hit!.connectors).toEqual(['c1'])
+    expect(hit!.pins).toEqual(['CN1-1'])
+  })
+
+  it('两端都不同：只报一条，两端都列出来', () => {
+    const list = checkHarness(gaugeCase(150, 100, 75)).filter((issue) => issue.rule === 'wire-gauge-mismatch')
+    expect(list).toHaveLength(1)
+    expect(list[0].connectors).toEqual(['c1', 'c2'])
+    expect(list[0].pins).toEqual(['CN1-1', 'CN2-1'])
+  })
+
+  it('导线表与两端孔位一致：不报', () => {
+    expect(rules(gaugeCase(75, 75, 75))).not.toContain('wire-gauge-mismatch')
+  })
+
+  it('孔位线径没填（null）：不判这一端', () => {
+    expect(rules(gaugeCase(null, 75, 75))).not.toContain('wire-gauge-mismatch')
+  })
+
+  it('导线表线径没填：不判', () => {
+    expect(rules(gaugeCase(150, 150, null))).not.toContain('wire-gauge-mismatch')
+  })
+})
