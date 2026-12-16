@@ -583,6 +583,8 @@ pub struct MateRow {
     pub harness_id: String,
     pub harness_code: String,
     pub code: String,
+    /// 接插件名称（图纸上写在编号下面）。
+    pub name: String,
     pub role: String,
     pub model: String,
     pub cavities: u32,
@@ -607,6 +609,7 @@ impl MateRow {
             harness_id: entry.harness_id.clone(),
             harness_code: entry.harness_code.clone(),
             code: entry.code.clone(),
+            name: entry.name.clone(),
             role: entry.role.clone(),
             model: entry.model.clone(),
             cavities: entry.cavities,
@@ -628,7 +631,20 @@ pub struct DeviceConnRow {
     pub tag: String,
     pub name: String,
     pub category: String,
+    pub system_tag: String,
+    pub location: String,
+    pub coord: String,
+    pub remark: String,
     pub connectors: Vec<MateRow>,
+}
+
+/// 器件页要的全部：本项目所有器件 + 挂接的接插件（跨线束）+ 没挂器件 / 失效引用 + 问题。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceDoc {
+    pub devices: Vec<DeviceConnRow>,
+    pub orphans: Vec<MateRow>,
+    pub problems: Vec<String>,
 }
 
 /// 全路径上的一站。

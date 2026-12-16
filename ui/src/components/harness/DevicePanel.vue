@@ -6,45 +6,28 @@
  * （`docs/harness-model.md` §2.2）。所以这一块读的是全局 `devices.json`，
  * 不是本束的接插件表。
  *
- * **删器件要看清「谁还挂着它」**：器件是跨线束的，只扫本束会删得毫无感觉，
- * 另一条线束的连接页却多出一堆「没挂器件」。删之前先查影响，删完让父重读。
+ * **这里是只读概览**：新建 / 编辑 / 删除都收口到独立「器件」页，避免两处都能改
+ * 导致一边保存完另一边还是旧数据。
  *
  * 「没挂器件」单独一组、标成提示色：空不等于错（可能是对接件或悬空端），
  * 挂着**已删器件**才要报。
  */
-import { harnessImpact, removeDevice } from '../../api/harness'
+import { useAppStore } from '../../stores/app'
 import type { DeviceConnRow, MateRow } from '../../api/harness'
-import { confirmAction, toastError, toastOk } from '../../ui/feedback'
-import { impactMessage, needsImpactConfirm } from '../../ui/harnessImpact'
 
 const props = defineProps<{
   devices: DeviceConnRow[]
   orphans: MateRow[]
 }>()
 
-const emit = defineEmits<{ changed: [] }>()
+const app = useAppStore()
 
-async function removeRow(device: { id: string; tag: string; name: string }): Promise<void> {
-  const name = device.tag || device.name || device.id
-  const impact = await harnessImpact('device', device.id).catch(() => null)
-  const warned = needsImpactConfirm(impact)
-  const message = warned ? impactMessage(impact!, '删除器件') : `删除器件「${name}」？`
-  if (
-    !(await confirmAction(message, {
-      danger: true,
-      confirmText: '删除',
-      preformatted: warned
-    }))
-  ) {
-    return
-  }
-  try {
-    await removeDevice(device.id)
-    emit('changed')
-    toastOk('已删除器件')
-  } catch (err) {
-    toastError(err, '删除器件')
-  }
+function openDevice(id: string): void {
+  void app.requestNav({ tool: 'devices', deviceId: id })
+}
+
+function openConnector(item: MateRow): void {
+  void app.requestNav({ tool: 'harness', harnessId: item.harnessId, connector: item.id })
 }
 
 /** 器件被删掉了，但接插件上还留着它的 id —— 这一组要显眼。 */
@@ -65,20 +48,22 @@ function isDangling(item: MateRow): boolean {
     <div v-for="device in devices" :key="device.id" class="dev-group">
       <div class="dg1">
         <b>{{ device.tag || device.id }}</b>
-        <span>{{ device.name }}</span>
+        <span>{{ device.name || '未命名器件' }}</span>
         <span class="h">· {{ device.connectors.length }} 个插头</span>
         <span class="fill" />
-        <el-button link type="danger" size="small" @click="removeRow(device)">删除</el-button>
+        <el-button link type="primary" size="small" @click="openDevice(device.id)">打开</el-button>
       </div>
       <div class="items">
-        <span
+        <button
           v-for="item in device.connectors"
           :key="item.key"
+          type="button"
           class="it"
           :class="{ gone: isDangling(item) }"
+          @click="openConnector(item)"
         >
           <b>{{ item.code || item.id }}</b> {{ item.harnessCode }}
-        </span>
+        </button>
         <span v-if="!device.connectors.length" class="h">这个器件还没有挂接插件</span>
       </div>
     </div>
@@ -89,14 +74,20 @@ function isDangling(item: MateRow): boolean {
         <span class="h">{{ orphans.length }} 个接插件</span>
       </div>
       <div class="items">
-        <span v-for="item in orphans" :key="item.key" class="it">
+        <button
+          v-for="item in orphans"
+          :key="item.key"
+          type="button"
+          class="it"
+          @click="openConnector(item)"
+        >
           <b>{{ item.code || item.id }}</b> {{ item.harnessCode }}
-        </span>
+        </button>
       </div>
     </div>
 
     <p v-if="!devices.length && !orphans.length" class="hint">
-      还没有器件。器件是全局的（一个 ECU 的 A/B/C 三个插头可能分属三条线束）。
+      还没有器件。到侧边栏「器件」页新建；器件在项目内跨线束共用（一个 ECU 的 A/B/C 三个插头可能分属三条线束）。
     </p>
 
     <div class="tip calm">
@@ -180,10 +171,16 @@ function isDangling(item: MateRow): boolean {
 
 .items .it {
   padding: 1px 6px;
+  border: none;
   border-radius: 3px;
   background: var(--row-hover);
   font-size: 11px;
   color: var(--muted);
+  cursor: pointer;
+}
+
+.items .it:hover {
+  color: var(--text);
 }
 
 .items .it b {

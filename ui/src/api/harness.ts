@@ -338,6 +338,8 @@ export const seedHarnessTree = (harnessId: string, force = false) =>
 
 export const listDevices = () => harnessCall<DeviceRow[]>('harness_devices')
 
+export const harnessDeviceDoc = () => harnessCall<DeviceDoc>('harness_device_doc')
+
 export const saveDevice = (device: DeviceRow) => harnessCall<DeviceRow>('harness_save_device', { device })
 
 export const removeDevice = (id: string) => harnessCall<boolean>('harness_remove_device', { id })
@@ -356,6 +358,8 @@ export interface MateRow {
   harnessId: string
   harnessCode: string
   code: string
+  /** 接插件名称（图纸上写在编号下面）。 */
+  name: string
   role: string
   model: string
   cavities: number
@@ -375,7 +379,18 @@ export interface DeviceConnRow {
   tag: string
   name: string
   category: string
+  systemTag: string
+  location: string
+  coord: string
+  remark: string
   connectors: MateRow[]
+}
+
+/** 器件页全量：器件 + 跨线束挂接 + 没挂器件/失效引用 + 问题。 */
+export interface DeviceDoc {
+  devices: DeviceConnRow[]
+  orphans: MateRow[]
+  problems: string[]
 }
 
 /** 全路径上的一站。 */

@@ -30,6 +30,7 @@ function mate(key: string, harnessCode: string, code: string, back = ''): MateRo
     harnessId,
     harnessCode,
     code,
+    name: '',
     role: '插座',
     model: '',
     cavities: 2,

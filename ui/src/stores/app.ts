@@ -50,6 +50,8 @@ export interface NavIntent {
   harnessId?: string
   /** 线束命中：要选中的接插件（空 = 只打开线束，选第一个） */
   connector?: string
+  /** 器件页命中：要选中的器件 id */
+  deviceId?: string
   /**
    * 反查页命中：要预先填进搜索框的关键词。
    *

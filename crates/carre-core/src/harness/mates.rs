@@ -46,6 +46,8 @@ pub struct MateEntry {
     pub harness_id: String,
     pub harness_code: String,
     pub code: String,
+    /// 接插件名称（给人看的，图纸上写在编号下面）。
+    pub name: String,
     pub device_id: String,
     pub role: String,
     pub model: String,
@@ -125,6 +127,7 @@ impl MateCatalog {
                         harness_id: harness.id.clone(),
                         harness_code: harness.code.clone(),
                         code: connector.code.clone(),
+                        name: connector.name.clone(),
                         device_id: connector.device_id.clone(),
                         role: connector.role.clone(),
                         model: connector.model.clone(),

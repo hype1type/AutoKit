@@ -26,6 +26,7 @@ function mate(patch: Partial<MateRow> = {}): MateRow {
     harnessId: 'h-0001',
     harnessCode: 'HX-0101',
     code: 'HX-0101.C01',
+    name: '',
     role: '插座',
     model: 'DJ7021-6.3-21',
     cavities: 2,

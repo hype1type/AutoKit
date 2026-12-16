@@ -211,12 +211,7 @@ function toneOf(row: MateRow): string {
 
     <div class="link-bottom">
       <TracePanel class="path" :harness-id="harnessId" :connectors="connectors" :wires="wires" />
-      <DevicePanel
-        class="dev"
-        :devices="doc?.devices ?? []"
-        :orphans="doc?.orphans ?? []"
-        @changed="load"
-      />
+      <DevicePanel class="dev" :devices="doc?.devices ?? []" :orphans="doc?.orphans ?? []" />
     </div>
   </div>
 </template>

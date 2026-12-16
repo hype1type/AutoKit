@@ -103,6 +103,16 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./HarnessView.vue'))
   },
   {
+    // 器件是项目级、跨线束的实体：一个 ECU 的多个插头可能分属几条线束，
+    // 所以不挂在线束详情里，单独一页管理。
+    id: 'devices',
+    needsProject: true,
+    title: '器件',
+    icon: '器',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./DeviceView.vue'))
+  },
+  {
     // 端子 / 护套 / 防水栓 / 盲堵。**独立于标准件目录**：边界是「厂家件」vs「国标件」，
     // 混在一起会出现两边都建同一条的情况。
     id: 'electric',

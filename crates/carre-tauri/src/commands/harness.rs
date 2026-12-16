@@ -410,12 +410,57 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
     if device.id.is_empty() {
         device.id = harness::next_id(all.iter().map(|item| item.id.as_str()), "d-");
     }
+    if let Some(other) = all
+        .iter()
+        .find(|item| item.id != device.id && item.tag == device.tag)
+    {
+        return Err(bad(format!(
+            "本项目已经有位号「{}」的器件了（{}），换个位号",
+            device.tag,
+            if other.name.trim().is_empty() {
+                other.id.as_str()
+            } else {
+                other.name.as_str()
+            }
+        )));
+    }
     match all.iter_mut().find(|item| item.id == device.id) {
         Some(slot) => *slot = device.clone(),
         None => all.push(device.clone()),
     }
     harness::save_devices(project.trim(), &mut all).map_err(invalid_owned)?;
     Ok(DeviceRow::of(&device))
+}
+
+/// 器件页：全部器件 + 跨线束挂接的接插件 + 没挂器件/失效引用 + 问题。
+pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
+    let (all, mut problems) = load_all(project);
+    let book = harness::MateCatalog::of(&all);
+    let devices = harness::load_devices(project.trim());
+    problems.extend(harness::device_problems(&book, &devices));
+    let (groups, orphans) = harness::device_groups(&book, &devices);
+    Ok(DeviceDoc {
+        devices: groups
+            .into_iter()
+            .map(|group| DeviceConnRow {
+                id: group.device.id,
+                tag: group.device.tag,
+                name: group.device.name,
+                category: group.device.category,
+                system_tag: group.device.system_tag,
+                location: group.device.location,
+                coord: group.device.coord,
+                remark: group.device.remark,
+                connectors: group
+                    .connectors
+                    .iter()
+                    .map(|entry| MateRow::of(entry, &book))
+                    .collect(),
+            })
+            .collect(),
+        orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),
+        problems,
+    })
 }
 
 /// 删一个器件。已经指向它的接插件**不会**被跟着改（引用留下，界面上标出来）。
@@ -603,6 +648,14 @@ pub fn harness_devices(_state: State<'_, AppState>, project: String) -> CmdResul
 }
 
 #[tauri::command]
+pub fn harness_device_doc(
+    _state: State<'_, AppState>,
+    project: String,
+) -> CmdResult<DeviceDoc> {
+    device_doc(&project)
+}
+
+#[tauri::command]
 pub fn harness_save_device(
     _state: State<'_, AppState>,
     project: String,
@@ -694,6 +747,10 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
                 tag: group.device.tag,
                 name: group.device.name,
                 category: group.device.category,
+                system_tag: group.device.system_tag,
+                location: group.device.location,
+                coord: group.device.coord,
+                remark: group.device.remark,
                 connectors: group
                     .connectors
                     .iter()

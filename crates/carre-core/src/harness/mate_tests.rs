@@ -11,6 +11,7 @@ fn entry(id: &str, harness: &str, code: &str, mate: &str) -> MateEntry {
         harness_id: harness.to_string(),
         harness_code: format!("HX-{harness}"),
         code: code.to_string(),
+        name: String::new(),
         device_id: String::new(),
         role: "插座".to_string(),
         model: String::new(),

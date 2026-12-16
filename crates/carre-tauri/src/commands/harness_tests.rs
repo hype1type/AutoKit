@@ -207,6 +207,82 @@ fn device_roundtrip_and_remove() {
     assert!(!devices(PROJECT, ).iter().any(|item| item.tag == "A1"));
 }
 
+#[test]
+fn save_device_rejects_duplicate_tag_in_same_project() {
+    let _guard = root();
+    let row = |tag: &str| DeviceRow {
+        id: String::new(),
+        tag: tag.to_string(),
+        name: "重复位号测试".to_string(),
+        category: "其他".to_string(),
+        system_tag: String::new(),
+        location: String::new(),
+        coord: String::new(),
+        remark: String::new(),
+    };
+    let first = save_device(PROJECT, row("TAG901")).expect("存第一条");
+    let err = save_device(PROJECT, row("TAG901")).unwrap_err();
+    assert!(err.contains("本项目") && err.contains("TAG901"), "{err}");
+
+    // 改自己不算重复：同一个 id 带着原位号保存必须通过
+    let mut edited = first.clone();
+    edited.location = "改个位置".to_string();
+    let saved = save_device(PROJECT, edited).expect("改自己");
+    assert_eq!(saved.location, "改个位置");
+    assert!(remove_device(PROJECT, &saved.id).expect("清理"));
+}
+
+#[test]
+fn device_doc_collects_connectors_across_harnesses() {
+    let _guard = root();
+    let device = save_device(
+        PROJECT,
+        DeviceRow {
+            id: String::new(),
+            tag: "TAG902".to_string(),
+            name: "跨线束控制器".to_string(),
+            category: "ECU".to_string(),
+            system_tag: "信号".to_string(),
+            location: "仪表台".to_string(),
+            coord: "1,2,3".to_string(),
+            remark: "测试".to_string(),
+        },
+    )
+    .expect("存器件");
+
+    let mut codes = Vec::new();
+    let mut ids = Vec::new();
+    for code in ["T-DEV-001", "T-DEV-002"] {
+        let mut doc = new_harness(code);
+        let mut conn = connector_row("DJ7021-6.3-21", 2);
+        conn.name = format!("{code} 插头");
+        conn.device_id = device.id.clone();
+        doc.connectors.push(conn);
+        let saved = save(PROJECT, doc).expect("存线束");
+        ids.push(saved.id);
+        codes.push(code.to_string());
+    }
+
+    let doc = device_doc(PROJECT).expect("读器件页");
+    let row = doc
+        .devices
+        .iter()
+        .find(|item| item.id == device.id)
+        .expect("器件在列表里");
+    assert_eq!(row.tag, "TAG902");
+    assert_eq!(row.system_tag, "信号");
+    assert_eq!(row.location, "仪表台");
+    assert_eq!(row.connectors.len(), 2);
+    let harnesses: Vec<&str> = row.connectors.iter().map(|item| item.harness_code.as_str()).collect();
+    assert!(harnesses.contains(&"T-DEV-001") && harnesses.contains(&"T-DEV-002"), "{harnesses:?}");
+    assert!(row.connectors.iter().all(|item| !item.name.is_empty()), "接插件名称要带过来");
+
+    for id in ids {
+        delete(PROJECT, &id).expect("清理线束");
+    }
+    remove_device(PROJECT, &device.id).expect("清理器件");
+}
+
 /// 删线束是「挪进 .trash」，不是真删 —— AGENTS §0 第三条。
 #[test]
 fn delete_moves_directory_into_trash() {

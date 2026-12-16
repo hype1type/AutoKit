@@ -21,6 +21,7 @@ import {
   Files,
   Grid,
   Lightning,
+  Monitor,
   Picture,
   Reading,
   Search,
@@ -40,8 +41,9 @@ const ICONS: Record<string, unknown> = {
   template: Grid,
   settings: Setting,
   recycle: Delete,
-  // 电气：束线 / 库房 / 文档+放大镜 / 节点连线 / 闪电
+  // 电气：束线 / 设备 / 库房 / 文档+放大镜 / 节点连线 / 闪电
   harness: Connection,
+  devices: Monitor,
   electric: Box,
   index: ZoomIn,
   schematic: Share,

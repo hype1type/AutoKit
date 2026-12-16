@@ -1,0 +1,143 @@
+/**
+ * 器件页的纯逻辑：筛选、分组、未挂器件/失效引用拆分。
+ *
+ * 这些判断都不依赖界面状态，单独成文件是为了能在 jsdom 之外直接测。
+ */
+import type { DeviceConnRow, DeviceRow, MateRow } from '../api/harness'
+
+export const DEVICE_CATEGORIES = ['开关', '电机', '传感器', 'ECU', '继电器', '其他']
+export const DEVICE_SYSTEMS = ['电源', '灯光', '信号', '底盘', '辅助']
+
+export type DeviceGroupBy = '' | 'category' | 'systemTag'
+
+export interface DeviceGroup {
+  key: string
+  label: string
+  rows: DeviceConnRow[]
+}
+
+export function emptyDevice(): DeviceRow {
+  return {
+    id: '',
+    tag: '',
+    name: '',
+    category: '',
+    systemTag: '',
+    location: '',
+    coord: '',
+    remark: ''
+  }
+}
+
+export function deviceToDraft(row: DeviceConnRow): DeviceRow {
+  return {
+    id: row.id,
+    tag: row.tag,
+    name: row.name,
+    category: row.category,
+    systemTag: row.systemTag,
+    location: row.location,
+    coord: row.coord,
+    remark: row.remark
+  }
+}
+
+function searchText(row: DeviceConnRow): string {
+  const parts = [
+    row.tag,
+    row.name,
+    row.category,
+    row.systemTag,
+    row.location,
+    row.coord,
+    row.remark,
+    ...row.connectors.flatMap((item) => [item.harnessCode, item.code, item.name, item.model])
+  ]
+  return parts.join(' ').toLowerCase()
+}
+
+export function filterDevices(
+  rows: DeviceConnRow[],
+  query: string,
+  category = '',
+  system = ''
+): DeviceConnRow[] {
+  const word = query.trim().toLowerCase()
+  return rows.filter((row) => {
+    if (category && row.category !== category) return false
+    if (system && row.systemTag !== system) return false
+    return !word || searchText(row).includes(word)
+  })
+}
+
+function groupLabel(row: DeviceConnRow, by: Exclude<DeviceGroupBy, ''>): string {
+  const value = (by === 'category' ? row.category : row.systemTag).trim()
+  if (value) return value
+  return by === 'category' ? '未分类' : '未填系统'
+}
+
+export function groupDevices(rows: DeviceConnRow[], by: DeviceGroupBy): DeviceGroup[] {
+  if (!by) return [{ key: '', label: '', rows }]
+
+  const map = new Map<string, DeviceConnRow[]>()
+  for (const row of rows) {
+    const label = groupLabel(row, by)
+    const bucket = map.get(label)
+    if (bucket) bucket.push(row)
+    else map.set(label, [row])
+  }
+
+  const fallback = by === 'category' ? '未分类' : '未填系统'
+  const kind = by === 'category' ? DEVICE_CATEGORIES : DEVICE_SYSTEMS
+  const labels = [...map.keys()].sort((a, b) => {
+    if (a === fallback) return 1
+    if (b === fallback) return -1
+    const ia = kind.indexOf(a)
+    const ib = kind.indexOf(b)
+    if (ia >= 0 && ib >= 0) return ia - ib
+    if (ia >= 0) return -1
+    if (ib >= 0) return 1
+    return a.localeCompare(b, 'zh')
+  })
+
+  return labels.map((label) => ({ key: label, label, rows: map.get(label) ?? [] }))
+}
+
+/**
+ * 没挂器件不等于错（对接件 / 悬空端），但挂着已删器件要单独标出来。
+ */
+export function splitOrphans(
+  orphans: MateRow[],
+  devices: DeviceConnRow[]
+): { unassigned: MateRow[]; broken: MateRow[] } {
+  const ids = new Set(devices.map((item) => item.id))
+  const unassigned: MateRow[] = []
+  const broken: MateRow[] = []
+  for (const item of orphans) {
+    const deviceId = (item.deviceId ?? '').trim()
+    if (deviceId && !ids.has(deviceId)) broken.push(item)
+    else unassigned.push(item)
+  }
+  return { unassigned, broken }
+}
+
+/** 一个器件的接插件按所属线束分组（详情页按线束列出来）。 */
+export function groupConnectors(connectors: MateRow[]): {
+  harnessId: string
+  harnessCode: string
+  rows: MateRow[]
+}[] {
+  const map = new Map<string, { harnessId: string; harnessCode: string; rows: MateRow[] }>()
+  for (const item of connectors) {
+    const bucket = map.get(item.harnessId)
+    if (bucket) bucket.rows.push(item)
+    else {
+      map.set(item.harnessId, {
+        harnessId: item.harnessId,
+        harnessCode: item.harnessCode,
+        rows: [item]
+      })
+    }
+  }
+  return [...map.values()].sort((a, b) => a.harnessCode.localeCompare(b.harnessCode, 'zh'))
+}

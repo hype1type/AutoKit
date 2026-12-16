@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+
+import type { DeviceConnRow, MateRow } from '../src/api/harness'
+import {
+  filterDevices,
+  groupConnectors,
+  groupDevices,
+  splitOrphans
+} from '../src/ui/deviceList'
+
+function mate(patch: Partial<MateRow> = {}): MateRow {
+  return {
+    id: 'c-0001',
+    key: 'h-0001/c-0001',
+    harnessId: 'h-0001',
+    harnessCode: 'HX-0101',
+    code: 'HX-0101.C01',
+    name: '左前门插头',
+    role: '插座',
+    model: 'DJ7021',
+    cavities: 2,
+    deviceId: 'd-0001',
+    mate: '',
+    pinMap: '',
+    state: '未配对',
+    mateCode: '',
+    mateHarness: '',
+    ...patch
+  }
+}
+
+function device(patch: Partial<DeviceConnRow> = {}): DeviceConnRow {
+  return {
+    id: 'd-0001',
+    tag: 'A1',
+    name: '左前门开关',
+    category: '开关',
+    systemTag: '电源',
+    location: '左前门',
+    coord: '',
+    remark: '',
+    connectors: [mate()],
+    ...patch
+  }
+}
+
+describe('器件目录纯逻辑', () => {
+  it('筛选能命中位号 / 名称 / 挂接接插件', () => {
+    const rows = [
+      device(),
+      device({ id: 'd-0002', tag: 'M12', name: '升降电机', category: '电机', systemTag: '底盘', connectors: [] })
+    ]
+    expect(filterDevices(rows, 'a1').map((item) => item.id)).toEqual(['d-0001'])
+    expect(filterDevices(rows, '电机').map((item) => item.id)).toEqual(['d-0002'])
+    expect(filterDevices(rows, 'HX-0101').map((item) => item.id)).toEqual(['d-0001'])
+    expect(filterDevices(rows, '', '开关')).toHaveLength(1)
+    expect(filterDevices(rows, '', '', '底盘').map((item) => item.id)).toEqual(['d-0002'])
+  })
+
+  it('按类别分组时已知类别在前，未分类兜底在最后', () => {
+    const rows = [
+      device({ id: 'd-1', category: '' }),
+      device({ id: 'd-2', category: '其他' }),
+      device({ id: 'd-3', category: '开关' })
+    ]
+    const groups = groupDevices(rows, 'category')
+    expect(groups.map((item) => item.label)).toEqual(['开关', '其他', '未分类'])
+    expect(groupDevices(rows, '')[0].rows).toHaveLength(3)
+  })
+
+  it('没挂器件和失效引用要分开', () => {
+    const broken = mate({ key: 'h-0001/c-0002', id: 'c-0002', deviceId: 'd-9999' })
+    const empty = mate({ key: 'h-0001/c-0003', id: 'c-0003', deviceId: '' })
+    const result = splitOrphans([broken, empty], [device()])
+    expect(result.broken.map((item) => item.id)).toEqual(['c-0002'])
+    expect(result.unassigned.map((item) => item.id)).toEqual(['c-0003'])
+  })
+
+  it('关联接插件按线束分组', () => {
+    const groups = groupConnectors([
+      mate({ harnessId: 'h-0002', harnessCode: 'HX-0102', key: 'h-0002/c-0001' }),
+      mate({ harnessId: 'h-0001', harnessCode: 'HX-0101' }),
+      mate({ key: 'h-0001/c-0002', id: 'c-0002' })
+    ])
+    expect(groups.map((item) => item.harnessCode)).toEqual(['HX-0101', 'HX-0102'])
+    expect(groups[0].rows).toHaveLength(2)
+  })
+})
