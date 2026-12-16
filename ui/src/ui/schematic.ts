@@ -1,191 +1,348 @@
 /**
- * 回路图（线维图）的布局：行 → 坐标，全是纯函数。
+ * 回路图纯函数：几何、筛选、并接点分组、统计。
  *
- * 为什么坐标要单独拿出来：图上的错误**不会报错**，只表现为「看着差一点」——
- * 线压住了型号、孔号对不上护套、备用行挤进已用行里。这类毛病只能靠单测钉住。
- *
- * 三条约定：
- *
- * 1. **坐标只在这里算**，组件只画。和走向画布同一个口径（`docs/harness-model.md`
- *    §8 第 5 条「布局是纯函数」）。
- * 2. **图不存任何东西**：换一次接插件就重算一次，不存在「微调过的位置」。
- * 3. **画不出来就少画、不假装**：没有线径写 `?`，没有信号写 `—`，没接线的孔
- *    单独列在下面 —— 不拿孔号去凑一个像样的名字。
+ * 配色与角色语义在 `./schematicStyle`，这里转出，调用方只认这个入口。
  */
 
-import type { ConnectorOutlineRow, SchematicLine, SchematicPinRow } from '../api/harness'
-import { mm2Text } from './electricForm'
+import type {
+  ConnectorOutlineRow,
+  SchematicDoc,
+  SchematicIssueRow,
+  SchematicLine,
+  SchematicPinRow,
+  SchematicSpliceBranchRow,
+  SchematicSpliceRow
+} from '../api/schematic'
+import { colorText } from './schematicStyle'
 
-/** 画布几何。改这些数字要同时看一眼 `SchematicView` 里的字号。 */
-export const GEOM = {
-  /** viewBox 宽度。中间线区是 224 → 756，540 宽，够放 `466-0.75` 加功能描述。 */
-  width: 980,
-  /** 上方留给接插件型号。 */
-  top: 58,
-  rowH: 30,
-  nearX: 16,
-  nearW: 208,
-  farX: 756,
-  farW: 208,
-  /** 底部留白。 */
-  bottom: 22
+export { colorText, pinKindColor, roleInfo, schematicPalette, wireColor } from './schematicStyle'
+export type { SchematicPalette } from './schematicStyle'
+
+/** 画布世界坐标（未缩放）；视图用 transform 做缩放平移。 */
+export const SCHEMATIC_GEOM = {
+  width: 1180,
+  headerH: 108,
+  topPad: 124,
+  rowH: 46,
+  rowStep: 66,
+  leftX: 26,
+  leftW: 240,
+  rightW: 240,
+  rightX: 914,
+  busX: 790,
+  wireLabelX: 520,
+  extraStep: 54,
+  bottomPad: 36
 } as const
 
-/**
- * 对端的一段：连着同一个接插件时画一个框，连着同一个**并接点**时画一枚圆点。
- *
- * 两者不能合成一种东西：框是「另一个接插件」，圆点是「这几根线在这里是通的」。
- */
-export interface SchematicBlock {
-  /** 对端接插件 id；对端是并接点时为空。 */
-  connector: string
-  code: string
-  /** 这一段的上界 / 下界（含行高的一半）。 */
-  y0: number
-  y1: number
-  /** 对端是并接点时非空：节点 id（画圆点用）。 */
-  splice: string
-  /** 这个并接点一共挂了几根线（图上标「还有 N 路」）。 */
+export type Severity = 'error' | 'warn' | ''
+
+export interface SchematicFilters {
+  query: string
+  issueOnly: boolean
+  /** '' | 信号 | 电源 | 接地 | splice */
+  kind: string
+}
+
+export const EMPTY_FILTERS: SchematicFilters = { query: '', issueOnly: false, kind: '' }
+
+export interface SchematicSummary {
+  lines: number
+  spare: number
+  empty: number
+  dangling: number
+  splices: number
+  errors: number
+  warns: number
+}
+
+export interface LayoutWireRow {
+  key: string
+  kind: 'wire'
+  row: SchematicLine
+  y: number
+  issues: SchematicIssueRow[]
+  severity: Severity
+}
+
+export interface LayoutExtraRow {
+  key: string
+  kind: 'spare' | 'empty' | 'dangling'
+  pin: SchematicPinRow
+  y: number
+  issues: SchematicIssueRow[]
+  severity: Severity
+}
+
+export interface LayoutSpliceGroup {
+  id: string
+  label: string
   wires: number
+  branches: SchematicSpliceBranchRow[]
+  x: number
+  y: number
+  yTop: number
+  yBottom: number
 }
 
 export interface SchematicLayout {
   width: number
   height: number
-  /** 每个连线的行中心 y（顺序与入参一致）。 */
-  rowY: number[]
-  /** 备用行（预留孔）的中心 y，排在连线行下面。 */
-  spareY: number[]
-  /** 按对端接插件分段。 */
-  blocks: SchematicBlock[]
-  /** 本端接插件框。 */
-  nearBox: { x: number; y: number; w: number; h: number }
+  wireRows: LayoutWireRow[]
+  extras: LayoutExtraRow[]
+  splices: LayoutSpliceGroup[]
 }
 
-/**
- * 排一遍图。`spare` 只用来算高度 —— 备用行画在连线行下面。
- */
-export function layoutSchematic(rows: SchematicLine[], spare: SchematicPinRow[] = []): SchematicLayout {
-  const { width, top, rowH, nearX, nearW, bottom } = GEOM
-  const rowY = rows.map((_, index) => top + index * rowH + rowH / 2)
-  const spareY = spare.map((_, index) => top + (rows.length + index) * rowH + rowH / 2)
-  const lines = rows.length + spare.length
-  const innerH = Math.max(lines, 1) * rowH
-  const height = top + innerH + bottom
-
-  // 连续且对端是同一个接插件 → 一段；中间断了就另起一段（线表按孔号排，
-  // 对端会来回跳，合成一个框会画出一条穿回来的线）
-  const blocks: SchematicBlock[] = []
-  // 对端是并接点的行，按节点 id 归段（同一个圆点只画一枚）
-  const keyOf = (row: SchematicLine) => row.farNode?.id ?? row.farConnector
-  rows.forEach((row, index) => {
-    const last = blocks[blocks.length - 1]
-    if (last && (last.splice || last.connector) === keyOf(row)) {
-      last.y1 = rowY[index] + rowH / 2
-      return
-    }
-    blocks.push({
-      connector: row.farNode ? '' : row.farConnector,
-      code: row.farCode,
-      y0: rowY[index] - rowH / 2,
-      y1: rowY[index] + rowH / 2,
-      splice: row.farNode?.id ?? '',
-      wires: row.farNode?.wires ?? 0
-    })
-  })
-
-  return {
-    width,
-    height,
-    rowY,
-    spareY,
-    blocks,
-    nearBox: { x: nearX, y: top, w: nearW, h: innerH }
-  }
-}
-
-/** 线径的文字形态：`0.75` / `1.5`，没填是 `?`（**不是 0**）。 */
+/** 线径文字：`0.75` / `1.5` / `?`（去掉尾零，和 core `size_text` 同一规则）。 */
 export function sizeText(size: number | null | undefined): string {
-  return size === null || size === undefined ? '?' : mm2Text(size)
+  if (size === null || size === undefined) return '?'
+  return (size / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
 }
 
-/** 线上的标注：`466-0.75`。图纸上就是这么写的，线号与线径连在一起。 */
-export function wireLabel(row: SchematicLine): string {
-  return `${row.wire.no}-${sizeText(row.wire.size)}`
+export function wireLabel(wire: { no: string; size: number | null | undefined }): string {
+  return `${wire.no}-${sizeText(wire.size)}`
 }
 
-/** 孔的标注：`CN1.3`（接插件编号.孔号）。 */
-export function pinText(code: string, no: string): string {
-  return `${code}.${no}`
+export function pinRef(code: string, pinNo: string): string {
+  if (!pinNo) return code
+  if (!code) return pinNo
+  return `${code}.${pinNo}`
 }
 
-/**
- * 对端那格该写的字：接插件写 `CN1.3`，并接点只写名字（圆点没有孔）。
- *
- * 并接点写成 `466.` 会把「没有孔」说成「孔号是空的」。
- */
-export function farText(row: SchematicLine): string {
-  return row.farNode ? row.farNode.label : pinText(row.farCode, row.far.no)
+/** 估算文字宽度（中文按 1 字宽，英文数字按 0.56 字宽），用来给标签让位。 */
+export function textWidth(text: string, fontSize: number): number {
+  let units = 0
+  for (const ch of text) units += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? 1 : 0.56
+  return Math.ceil(units * fontSize)
 }
 
-/** 并接点圆点旁边那行小字：`466 · 3 路`。 */
-export function spliceText(block: SchematicBlock): string {
-  return block.wires > 1 ? `${block.code} · ${block.wires} 路` : block.code
+export function truncate(text: string, maxWidth: number, fontSize: number): string {
+  if (textWidth(text, fontSize) <= maxWidth) return text
+  let out = ''
+  for (const ch of text) {
+    if (textWidth(`${out}${ch}…`, fontSize) > maxWidth) break
+    out += ch
+  }
+  return `${out}…`
 }
 
-/** 一行该写的那句人话：优先功能描述，其次信号名，都没有就不编。 */
-export function signalText(pin: SchematicPinRow): string {
-  return pin.desc.trim() || pin.signal.trim() || '—'
-}
-
-/** 颜色：单色是 `蓝`，双色是 `白/蓝`。 */
-export function colorText(row: SchematicLine): string {
-  const main = row.wire.color.trim()
-  const second = row.wire.color2.trim()
-  if (main && second) return `${main}/${second}`
-  return main
-}
-
-/**
- * 搜索命中：线号、信号名、功能描述、对端接插件编号+孔号。
- *
- * 不区分大小写，也认「CN1.3」这种连写的孔位 —— 人在图上看到的就是这个写法。
- */
-export function matches(row: SchematicLine, query: string): boolean {
-  const word = query.trim().toLowerCase()
-  if (!word) return true
-  const far = farText(row).toLowerCase()
-  const near = pinText(row.farCode, row.near.no).toLowerCase()
-  return (
-    row.wire.no.toLowerCase().includes(word) ||
-    row.near.signal.toLowerCase().includes(word) ||
-    row.near.desc.toLowerCase().includes(word) ||
-    row.far.signal.toLowerCase().includes(word) ||
-    row.far.desc.toLowerCase().includes(word) ||
-    far.includes(word) ||
-    near.includes(word)
+/** 一行 / 一个孔 / 一个接插件受哪些问题影响。 */
+export function issuesForLine(issues: SchematicIssueRow[] | undefined, line: SchematicLine): SchematicIssueRow[] {
+  return (issues ?? []).filter(
+    (issue) =>
+      (issue.targetKind === 'wire' && issue.target === line.wire.id) ||
+      (issue.targetKind === 'pin' && issue.target === line.near.no)
   )
 }
 
-/** 过滤：只留命中的行（备用行不参与过滤，它没有线号）。 */
-export function filterRows(rows: SchematicLine[], query: string): SchematicLine[] {
-  if (!query.trim()) return rows
-  return rows.filter((row) => matches(row, query))
+export function issuesForPin(issues: SchematicIssueRow[] | undefined, pinNo: string): SchematicIssueRow[] {
+  return (issues ?? []).filter((issue) => issue.targetKind === 'pin' && issue.target === pinNo)
 }
 
-/** 清单上的那行字：`CN1  8 孔 / 7 根线`。差出来的孔就是数据缺的线。 */
-export function outlineText(item: ConnectorOutlineRow): string {
-  const gap = item.used - item.wired
-  if (gap > 0) return `${item.cavities} 孔 · ${item.wired} 根线 · 缺 ${gap}`
-  return `${item.cavities} 孔 · ${item.wired} 根线`
+export function severityOf(issues: SchematicIssueRow[]): Severity {
+  if (issues.some((issue) => issue.severity === 'error')) return 'error'
+  if (issues.length > 0) return 'warn'
+  return ''
+}
+
+export function summarize(doc: SchematicDoc | null | undefined): SchematicSummary {
+  if (doc === null || doc === undefined) {
+    return { lines: 0, spare: 0, empty: 0, dangling: 0, splices: 0, errors: 0, warns: 0 }
+  }
+  const splices = new Set<string>()
+  for (const row of doc.rows) {
+    if (row.farNode !== null && row.farNode !== undefined) splices.add(row.farNode.id)
+  }
+  const issues = doc.issues ?? []
+  return {
+    lines: doc.rows.length,
+    spare: doc.spare.length,
+    empty: doc.empty.length,
+    dangling: doc.dangling.length,
+    splices: splices.size,
+    errors: issues.filter((issue) => issue.severity === 'error').length,
+    warns: issues.filter((issue) => issue.severity !== 'error').length
+  }
+}
+
+/** 左侧目录的搜索 + 过滤：按编号 / 名称 / 型号 / 角色 / 是否有问题。 */
+export function filterOutline(outline: ConnectorOutlineRow[], query: string, issueOnly: boolean): ConnectorOutlineRow[] {
+  const q = query.trim().toLowerCase()
+  return outline.filter((item) => {
+    if (issueOnly && (item.issues ?? 0) === 0) return false
+    if (!q) return true
+    return [item.code, item.name ?? '', item.model, item.role ?? '', (item.issues ?? 0) > 0 ? '有问题' : '']
+      .join(' ')
+      .toLowerCase()
+      .includes(q)
+  })
+}
+
+function lineMatches(line: SchematicLine, q: string, issueOnly: boolean, kind: string, issues: SchematicIssueRow[]): boolean {
+  if (kind === 'splice') {
+    if (line.farNode === null || line.farNode === undefined) return false
+  } else if (kind !== '' && line.near.kind !== kind) {
+    return false
+  }
+  if (issueOnly && issues.length === 0) return false
+  if (!q) return true
+  const haystack = [
+    line.wire.no,
+    wireLabel(line.wire),
+    line.wire.color,
+    line.wire.color2,
+    colorText(line.wire.color, line.wire.color2),
+    line.wire.group,
+    line.wire.groupName ?? '',
+    line.wire.remark ?? '',
+    line.near.no,
+    line.near.signal,
+    line.near.desc,
+    line.near.kind,
+    line.far.no,
+    line.far.signal,
+    line.far.desc,
+    line.farCode,
+    pinRef(line.farCode, line.far.no),
+    pinRef('', line.near.no),
+    line.farNode?.label ?? '',
+    ...issues.map((issue) => `${issue.title} ${issue.detail}`)
+  ]
+    .join(' ')
+    .toLowerCase()
+  return q.split(/\s+/).every((word) => haystack.includes(word))
+}
+
+function extraMatches(row: LayoutExtraRow, q: string, issueOnly: boolean, kind: string): boolean {
+  if (kind === 'splice') return false
+  if (kind !== '' && row.pin.kind !== kind) return false
+  if (issueOnly && row.kind !== 'dangling') return false
+  if (!q) return true
+  const label = row.kind === 'spare' ? '预留 备用' : row.kind === 'empty' ? '空置 盲堵' : '悬空 已用未接线'
+  const haystack = [
+    row.pin.no,
+    row.pin.signal,
+    row.pin.desc,
+    row.pin.kind,
+    label,
+    ...row.issues.map((issue) => `${issue.title} ${issue.detail}`)
+  ]
+    .join(' ')
+    .toLowerCase()
+  return q.split(/\s+/).every((word) => haystack.includes(word))
 }
 
 /**
- * 线上那枚标签（`466-0.75`）的底宽：12px 字号，拉丁字符按 7.2 估。
- *
- * 估宽而不是量宽：SVG 里量文本要等浏览器排版，图会先抖一下；线号和线径都是
- * ASCII，这个估值误差在一两个像素内，够用。
+ * 把一张图算成可绘制的行：导线行（按孔号排）、备用/空置/悬空行、并接点合并组。
+ * 搜索或筛选后只留下命中的行；并接点圆点只在还有可见分支时保留。
  */
-export function pillWidth(label: string): number {
-  return Math.round(label.length * 7.2) + 14
+export function buildSchematicLayout(doc: SchematicDoc, filters: SchematicFilters = EMPTY_FILTERS): SchematicLayout {
+  const q = filters.query.trim().toLowerCase()
+  const issues = doc.issues ?? []
+  const wireRows: LayoutWireRow[] = []
+  const extras: LayoutExtraRow[] = []
+  let cursor = SCHEMATIC_GEOM.topPad
+
+  for (const line of doc.rows) {
+    const lineIssues = issuesForLine(issues, line)
+    if (!lineMatches(line, q, filters.issueOnly, filters.kind, lineIssues)) continue
+    wireRows.push({
+      key: `wire:${line.wire.id}`,
+      kind: 'wire',
+      row: line,
+      y: cursor + SCHEMATIC_GEOM.rowH / 2,
+      issues: lineIssues,
+      severity: severityOf(lineIssues)
+    })
+    cursor += SCHEMATIC_GEOM.rowStep
+  }
+
+  const rawExtras: { kind: 'spare' | 'empty' | 'dangling'; pin: SchematicPinRow }[] = [
+    ...doc.spare.map((pin) => ({ kind: 'spare' as const, pin })),
+    ...doc.empty.map((pin) => ({ kind: 'empty' as const, pin })),
+    ...doc.dangling.map((pin) => ({ kind: 'dangling' as const, pin }))
+  ]
+  if (wireRows.length > 0 && rawExtras.length > 0) cursor += 8
+  for (const item of rawExtras) {
+    const pinIssues = item.kind === 'dangling' ? issuesForPin(issues, item.pin.no) : []
+    const candidate: LayoutExtraRow = {
+      key: `${item.kind}:${item.pin.no}`,
+      kind: item.kind,
+      pin: item.pin,
+      y: cursor + SCHEMATIC_GEOM.rowH / 2,
+      issues: pinIssues,
+      severity: severityOf(pinIssues)
+    }
+    if (!extraMatches(candidate, q, filters.issueOnly, filters.kind)) continue
+    extras.push(candidate)
+    cursor += SCHEMATIC_GEOM.extraStep
+  }
+
+  const bySplice = new Map<string, { node: SchematicSpliceRow; ys: number[] }>()
+  for (const row of wireRows) {
+    const node = row.row.farNode
+    if (node === null || node === undefined) continue
+    const entry = bySplice.get(node.id) ?? { node, ys: [] }
+    entry.ys.push(row.y)
+    bySplice.set(node.id, entry)
+  }
+  const splices: LayoutSpliceGroup[] = []
+  for (const [id, entry] of bySplice) {
+    const ys = entry.ys
+    splices.push({
+      id,
+      label: entry.node.label,
+      wires: entry.node.wires,
+      branches: entry.node.branches ?? [],
+      x: SCHEMATIC_GEOM.busX,
+      y: (Math.min(...ys) + Math.max(...ys)) / 2,
+      yTop: Math.min(...ys),
+      yBottom: Math.max(...ys)
+    })
+  }
+
+  const height = Math.max(360, cursor + SCHEMATIC_GEOM.bottomPad)
+  return { width: SCHEMATIC_GEOM.width, height, wireRows, extras, splices }
+}
+
+export function layoutIsEmpty(layout: SchematicLayout): boolean {
+  return layout.wireRows.length === 0 && layout.extras.length === 0
+}
+
+/** 问题的兜底：后端没给 `issues` 时用旧 `notes` 生成只读提示项。 */
+export function fallbackIssues(doc: SchematicDoc | null | undefined): SchematicIssueRow[] {
+  if (doc === null || doc === undefined) return []
+  if ((doc.issues ?? []).length > 0) return doc.issues ?? []
+  return doc.notes.map((note, index) => ({
+    id: `note:${index}`,
+    severity: 'warn',
+    targetKind: 'connector',
+    target: doc.connector,
+    title: '校核提示',
+    detail: note
+  }))
+}
+
+/** 选中态统一结构（画布和检查器共用）。 */
+export type SchematicSelection =
+  | { kind: 'wire'; id: string }
+  | { kind: 'pin'; pin: string }
+  | { kind: 'splice'; id: string }
+  | { kind: 'issue'; id: string }
+  | null
+
+export function selectionKey(sel: SchematicSelection): string {
+  return sel === null ? '' : `${sel.kind}:${sel.kind === 'pin' ? sel.pin : sel.id}`
+}
+
+export function sameSelection(a: SchematicSelection, b: SchematicSelection): boolean {
+  return selectionKey(a) === selectionKey(b)
+}
+
+
+/** 跳回线束编辑页要定位的页签与对象。 */
+export interface SchematicEditTarget {
+  tab: 'wires' | 'pins' | 'connectors'
+  connectorId: string
+  wireId?: string
 }

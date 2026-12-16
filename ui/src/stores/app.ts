@@ -50,6 +50,10 @@ export interface NavIntent {
   harnessId?: string
   /** 线束命中：要选中的接插件（空 = 只打开线束，选第一个） */
   connector?: string
+  /** 线束命中：要切到的分区页签（`pins` / `wires` / `splices` / `connectors` 等） */
+  tab?: string
+  /** 线束导线页命中：要定位的导线 id */
+  wireId?: string
   /** 器件页命中：要选中的器件 id */
   deviceId?: string
   /**

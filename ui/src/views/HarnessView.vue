@@ -820,8 +820,12 @@ async function applyNav(): Promise<void> {
   const at = target ? draft.value?.connectors.findIndex((item) => item.id === target) ?? -1 : -1
   if (at >= 0) {
     activeIndex.value = at
-    tab.value = 'pins'
+    // 回路图跳过来会带 `wires` / `pins` / `connectors`：落到对应分区；
+    // 没带或带了不存在的页签仍按老习惯落到「接插件 / 孔位」。
+    const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
+    tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
     await loadPins()
+    if (tab.value === 'wires' || tab.value === 'splices') await loadWires()
   }
 }
 

@@ -476,3 +476,170 @@ fn splice_to_splice_is_not_a_row_on_a_connector() {
     assert_eq!(doc.rows.len(), 1, "两并接点之间的那段不挂在任何接插件上");
     assert_eq!(doc.rows[0].far_node.as_ref().map(|n| n.wires), Some(2));
 }
+
+#[test]
+fn splice_branches_list_every_pin_and_wire() {
+    let dir = TempDir::new("splice-branches");
+    let mut item = harness(
+        &dir.0,
+        vec![
+            pin("1", "已用", "KL30", Some(75)),
+            pin("2", "已用", "KL30B", Some(75)),
+        ],
+        vec![pin("1", "已用", "OUT", Some(75))],
+        &[],
+    );
+    item.nodes.push(splice_node("n-0001", "466"));
+    item.save_wires(&[
+        Wire {
+            id: "w-0001".to_string(),
+            no: "466A".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "1".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+        Wire {
+            id: "w-0002".to_string(),
+            no: "466B".to_string(),
+            from_connector: "c-0001".to_string(),
+            from_pin: "2".to_string(),
+            to_node: "n-0001".to_string(),
+            ..Wire::default()
+        },
+        Wire {
+            id: "w-0003".to_string(),
+            no: "466C".to_string(),
+            from_node: "n-0001".to_string(),
+            to_connector: "c-0002".to_string(),
+            to_pin: "1".to_string(),
+            ..Wire::default()
+        },
+    ])
+    .expect("写导线");
+
+    let doc = schematic(&item, "c-0001").expect("画图");
+    let node = doc.rows[0].far_node.as_ref().expect("并接点");
+    assert_eq!(node.branches.len(), 3, "三路都要能点出来");
+    let labels: Vec<(String, String, String)> = node
+        .branches
+        .iter()
+        .map(|b| (b.code.clone(), b.pin.clone(), b.wire.clone()))
+        .collect();
+    assert!(labels.contains(&("CN1".into(), "1".into(), "466A".into())), "{labels:?}");
+    assert!(labels.contains(&("CN1".into(), "2".into(), "466B".into())), "{labels:?}");
+    assert!(labels.contains(&("CN2".into(), "1".into(), "466C".into())), "{labels:?}");
+    // 同一行重复挂的并接点也要带上全部分支（不是只第一行有）
+    assert_eq!(doc.rows[1].far_node.as_ref().map(|n| n.branches.len()), Some(3));
+}
+
+#[test]
+fn doc_carries_connector_metadata_and_wire_details() {
+    let dir = TempDir::new("meta");
+    let mut item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "SPD", Some(75))],
+        vec![pin("1", "已用", "SPD_IN", Some(75))],
+        &[],
+    );
+    item.connectors[0].name = "组合仪表插头".into();
+    item.connectors[0].role = "插头".into();
+    item.connectors[0].device_id = "d-0001".into();
+    item.connectors[0].mate = "h-0001/c-0002".into();
+    item.groups.push(WireGroup {
+        id: "g-0001".into(),
+        code: "P1".into(),
+        name: "CAN 总线".into(),
+        kind: "双绞".into(),
+        pitch_mm: Some(20),
+        shield: "铝箔".into(),
+        ..WireGroup::default()
+    });
+    item.save_wires(&[Wire {
+        id: "w-0001".into(),
+        no: "C1".into(),
+        from_connector: "c-0001".into(),
+        from_pin: "1".into(),
+        to_connector: "c-0002".into(),
+        to_pin: "1".into(),
+        wire: Some(75),
+        color: "蓝".into(),
+        group: "g-0001".into(),
+        length_mm: Some(420),
+        length_src: "实测".into(),
+        remark: "走仪表台右侧".into(),
+        ..Wire::default()
+    }])
+    .expect("写导线");
+
+    let doc = schematic(&item, "c-0001").expect("画图");
+    assert_eq!(doc.name, "组合仪表插头");
+    assert_eq!(doc.role, "插头");
+    assert_eq!(doc.device_id, "d-0001");
+    assert_eq!(doc.mate, "CN2", "同线束配对件解析成编号");
+    let wire = &doc.rows[0].wire;
+    assert_eq!(wire.length_mm, Some(420));
+    assert_eq!(wire.length_src, "实测");
+    assert_eq!(wire.remark, "走仪表台右侧");
+    assert_eq!(wire.group, "P1");
+    assert_eq!(wire.group_name, "CAN 总线");
+    assert_eq!(wire.group_kind, "双绞");
+    assert_eq!(wire.group_pitch_mm, Some(20));
+    assert_eq!(wire.group_shield, "铝箔");
+    assert_eq!(doc.rows[0].near.wire_req, Some(75));
+}
+
+#[test]
+fn issues_are_structured_with_targets() {
+    let dir = TempDir::new("issues");
+    let item = harness(
+        &dir.0,
+        vec![
+            pin("1", "已用", "SPD", Some(75)),
+            pin("2", "已用", "NC", Some(75)),
+        ],
+        vec![pin("1", "已用", "SPD_IN", None)],
+        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(50))],
+    );
+    let doc = schematic(&item, "c-0001").expect("画图");
+    let size = doc
+        .issues
+        .iter()
+        .find(|issue| issue.target_kind == "wire" && issue.target == "w-0001" && issue.id.ends_with(":size"))
+        .expect("线径不一致要定位到导线");
+    assert_eq!(size.severity, "error");
+    assert!(size.detail.contains("0.75"), "{}", size.detail);
+    let dangling = doc
+        .issues
+        .iter()
+        .find(|issue| issue.target_kind == "pin" && issue.target == "2")
+        .expect("已用未接线要定位到孔");
+    assert_eq!(dangling.severity, "error");
+    // 旧版 notes 仍然保留，兼容没有读 issues 的入口
+    assert!(doc.notes.iter().any(|note| note.contains("要求")));
+}
+
+#[test]
+fn ground_endpoint_is_an_external_end_not_a_deleted_splice() {
+    let dir = TempDir::new("gnd");
+    let item = harness(
+        &dir.0,
+        vec![pin("1", "已用", "GND", Some(75))],
+        vec![],
+        &[],
+    );
+    item.save_wires(&[Wire {
+        id: "w-0001".into(),
+        no: "W1".into(),
+        from_connector: "c-0001".into(),
+        from_pin: "1".into(),
+        to_node: "gnd:gp-0001".into(),
+        ..Wire::default()
+    }])
+    .expect("写导线");
+    let doc = schematic(&item, "c-0001").expect("画图");
+    let row = &doc.rows[0];
+    assert!(row.far_node.is_none(), "搭铁点不是并接点");
+    assert_eq!(row.far_code, "搭铁 gp-0001");
+    assert!(!doc.notes.iter().any(|note| note.contains("并接点")), "{:?}", doc.notes);
+}

@@ -935,6 +935,28 @@ carre/data/harness/
 10. **演示数据**：`carre/data/harness/h-0003`（`HX-0101`）是为这一页造的样例 ——
     四个接插件、九根导线、一个并接点（`466`）、一个双绞组、一个预留孔、
     一个「已用但没接线」的孔。**它是样例，不是真实线束**；真实数据灌进来之后可以删。
+11. **三栏工作台**：左栏是接插件目录（搜索 / 仅看有问题 / 健康度），中栏是 SVG 画布
+    （滚轮缩放、拖空白平移、适应、100%、图内搜索、按导线/并接点/备用等筛选、仅看问题），
+    右栏是检查器（未选中时看接插件概览，选中导线/并接点/孔位/问题时看对应详情）。
+    画布仍只读；详情里的「去导线表修改 / 去孔位表修改」通过导航意图
+    `{ tool: 'harness', harnessId, connector, tab, wireId }` 跳到线束页对应页签。
+    `tab` 取 `wires` / `pins` / `splices`（`connectors` 在 HarnessView 映射到 `pins`）。
+12. **网表带足详情，前端不二次拼**：`SchematicDoc` 增加 `name / role / device_id / mate / issues`；
+    `SchematicPin` 增加 `wire_req`；`SchematicWire` 增加
+    `length_mm / length_src / remark / group_name / group_kind / group_pitch_mm / group_shield`；
+    `diagrams` 里的 `SchematicSplice` 增加 `branches`（每条分支带接插件、孔号、线号、导线 id），
+    由**全部导线扫描**生成，不再依赖「并接点只在第一行出现」的偶然顺序。
+    `ConnectorOutline` 增加 `name / role / spare / empty / dangling / issues`。
+    搭铁端点（`gnd:`）是外部端点，展示成「搭铁 gp-xxxx」，不按已删除并接点报错。
+13. **校核结构化**：`SchematicIssue { id, severity, target_kind, target, title, detail }`，
+    覆盖孔位表无此孔、线径不符、未填线径、同孔多线、已用未接线、对端不在本线束、
+    对端并接点已删除。旧聚合 `notes` 文本保留兼容旧断言；新界面按 `target_kind/target`
+    高亮并定位到具体导线、孔位或并接点 —— 不再是「全部导线标红」。
+14. **并接点在画布上合并**：多根汇入线画到同一根竖向汇流线 + 单圆点 +「N 路」标签，
+    点圆点看全部分支，点分支可下钻到对端接插件或回到当前图里的那根线。
+    备用 / 空置 / 悬空孔仍用虚线行，保留 `line.spare-line` 等旧选择器语义。
+15. **导出与主题**：画布可导出 SVG 与 2× PNG；导出前临时切浅色纸再序列化 SVG，
+    避免深色主题背景进入导出图。画布监听 `data-theme`，深浅两套配色都走设计令牌。
 
 ## 23. 并接点（阶段 14）
 

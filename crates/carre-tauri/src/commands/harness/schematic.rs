@@ -42,7 +42,8 @@ pub fn schematic_doc(project: &str, harness_id: &str, connector: &str) -> CmdRes
     }
 
     let doc = harness::schematic(&item, &target).map_err(invalid_owned)?;
-    Ok(SchematicDocRow::of(&doc, outline))
+    let devices = harness::load_devices(project.trim());
+    Ok(SchematicDocRow::of(&doc, outline, &devices))
 }
 
 #[tauri::command]
