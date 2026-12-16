@@ -379,10 +379,12 @@ export interface BoardSplice {
   id: string
   /** 图上标的字（`J1`）。 */
   name: string
-  /** 压接点的 x（和它所在的那条主干段同一个 x）。 */
+  /** 压接点落在主干线上的 x。同一锚点上有多个并接点时沿导线方向左右错开。 */
   x: number
-  /** 压接点的 y。同一锚点上有多个并接点时会往上错开，避免字叠在一起。 */
+  /** 压接点的 y —— 落在主干线（或接插件轮廓）上，不悬空。 */
   y: number
+  /** 名字那一行字的 y：压在点上方，多个并接点时逐行抬高，避免文字互相压住。 */
+  labelY: number
   /** 进到这里的线根数（这个并接点自己的）。 */
   incoming: number
   /** 从这里引出去的线根数（这个并接点自己的）。 */
@@ -1748,16 +1750,20 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
    * 锚在主干分支点上 → 画在那个环的上方一点点；锚在某台接插件上（两端都短、没经过分支点）
    * → 画在那台接插件下面。定位不到的（端点被删了）也留着，`placed=false`，清单里点名。
    *
+   * 压接点本身落在**导线（主干线）上**：它本来就是束里一个真实的压接位置，悬空画在线的上方
+   * 会被读成「线外还有一个零件」。落到接插件上时同理，点贴在护套轮廓底边上。
+   *
    * **每个并接点单独画、单独标名字**：电气上它们必须按信号分开（不同信号压在一起就是短路），
    * 不能合成一个点把 J2/J3/J4 并成「J2×3」—— 那样图上既看不出各是哪个点，进/出根数也
-   * 加在一起算错了。落在同一锚点上的几个并接点往上错开一行，名字各写各的。
+   * 加在一起算错了。落在同一锚点上的几个并接点沿导线左右错开一点，名字行逐行抬高。
    */
-  const SPLICE_ROW_GAP = 14
+  const SPLICE_DOT_GAP = 14
+  const SPLICE_LABEL_GAP = 13
   const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
   const spotOf = new Map(spots.map((spot) => [spot.nodeId, spot]))
   const houseOf = new Map(houses.map((house) => [house.id, house]))
-  const stacked = new Map<string, number>()
-  const allSplices: BoardSplice[] = []
+  const rawSplices: { info: SpliceInfo; x: number; y: number; at: string; placed: boolean }[] = []
+  const anchorCount = new Map<string, number>()
   for (const info of flow.splices.values()) {
     const spot = spotOf.get(info.anchor)
     const anchorConnector = nodeById.get(info.anchor)?.connector ?? ''
@@ -1768,33 +1774,46 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     let placed = false
     if (spot !== undefined) {
       x = spot.x
-      y = TRUNK_Y - 30
+      y = TRUNK_Y
       at = branches.find((item) => item.id === info.anchor)?.short ?? ''
       placed = true
     } else if (house !== undefined) {
       x = house.x + house.w / 2
-      y = house.y + house.h + 18
+      y = house.y + house.h
       at = house.code
       placed = true
     }
     if (placed) {
       const key = `${x}|${y}`
-      const row = stacked.get(key) ?? 0
-      y -= row * SPLICE_ROW_GAP
-      stacked.set(key, row + 1)
+      anchorCount.set(key, (anchorCount.get(key) ?? 0) + 1)
     }
-    allSplices.push({
+    rawSplices.push({ info, x, y, at, placed })
+  }
+  const anchorIndex = new Map<string, number>()
+  const allSplices: BoardSplice[] = rawSplices.map(({ info, x, y, at, placed }) => {
+    let dotX = x
+    let labelY = y
+    if (placed) {
+      const key = `${x}|${y}`
+      const total = anchorCount.get(key) ?? 1
+      const row = anchorIndex.get(key) ?? 0
+      anchorIndex.set(key, row + 1)
+      dotX = x + (row - (total - 1) / 2) * SPLICE_DOT_GAP
+      labelY = y - 14 - row * SPLICE_LABEL_GAP
+    }
+    return {
       id: info.id,
       name: info.name,
-      x,
+      x: dotX,
       y,
+      labelY,
       incoming: info.incoming,
       outgoing: info.outgoing,
       gain: info.outgoing - info.incoming,
       at,
       placed
-    })
-  }
+    }
+  })
   const shownSplices = allSplices.filter(
     (item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1)
   )

@@ -917,8 +917,10 @@ export function hitSideBranch(
 export function hitSplice(board: Board, x: number, y: number, tol = 8): Board['splices'][number] | null {
   for (const item of board.splices) {
     if (!item.placed) continue
-    if (Math.abs(y - item.y) > tol) continue
-    if (x >= item.x - tol && x <= item.x + 34 + tol) return item
+    const onDot = Math.abs(x - item.x) <= tol && Math.abs(y - item.y) <= tol
+    // 名字那行字在点上方，也把它算进热区 —— 缩小时字比点显眼
+    const onLabel = x >= item.x - 2 && x <= item.x + 64 && Math.abs(y - item.labelY) <= 7
+    if (onDot || onLabel) return item
   }
   return null
 }
@@ -949,7 +951,7 @@ function drawSplices(
     ctx.textBaseline = 'middle'
     const head = item.name === '' ? item.id : item.name
     const text = item.incoming + item.outgoing > 0 ? `${head} ${item.incoming}\u2192${item.outgoing}` : head
-    ctx.fillText(text, item.x + 6, item.y)
+    ctx.fillText(text, item.x + 6, item.labelY)
   }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'

@@ -172,8 +172,10 @@ describe('并接点', () => {
     )
     expect(board.splices.map((item) => item.name)).toEqual(['S1', 'J2', 'J3'])
     expect(board.splices.map((item) => `${item.incoming}→${item.outgoing}`)).toEqual(['1→3', '1→2', '1→2'])
-    expect(new Set(board.splices.map((item) => item.x)).size).toBe(1)
-    expect(new Set(board.splices.map((item) => item.y)).size).toBe(3)
+    expect(new Set(board.splices.map((item) => item.y)).size).toBe(1)
+    // 点在线上（同一个 y），沿导线左右错开；名字行各自抬高一行
+    expect(new Set(board.splices.map((item) => item.x)).size).toBe(3)
+    expect(new Set(board.splices.map((item) => item.labelY)).size).toBe(3)
   })
 
   it('端点被删的并接点不画图，但清单里点名（placed=false）', () => {
