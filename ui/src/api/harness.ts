@@ -52,6 +52,8 @@ export interface HarnessRow {
 export interface ConnectorRow {
   id: string
   code: string
+  /** 名称：给人看的（「顶灯 1」「行李架总插头」），图纸上写在编号下面；空 = 显示型号。 */
+  name: string
   deviceId: string
   role: string
   /** 电器库里的件号 —— 不是自由文本，型号必须能追到库里那条。 */

@@ -452,7 +452,11 @@ function pillPath(ctx: CanvasRenderingContext2D, house: BoardHouse): void {
 function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardPalette): void {
   const cx = house.x + house.w / 2
   const cy = house.y + house.h / 2
-  const model = house.model === '' ? '\u2014' : house.model
+  /*
+   * 第二行写**名称**（「顶灯 1」「行李架总插头」）；名称没填才退回型号，老数据不至于空一行。
+   * 型号仍然在接插件属性里能查到 —— 图上这一行要的是「这是哪台设备」，不是件号。
+   */
+  const sub = house.name.trim() !== '' ? house.name : house.model === '' ? '\u2014' : house.model
 
   ctx.save()
   if (house.side === 'down') {
@@ -463,7 +467,7 @@ function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardP
     ctx.fillText(house.code, cx, house.y + house.h + 12)
     ctx.font = SUB_FONT
     ctx.fillStyle = pal.muted
-    ctx.fillText(model, cx, house.y + house.h + 23)
+    ctx.fillText(sub, cx, house.y + house.h + 23)
   } else if (house.side === 'left' || house.side === 'right') {
     const tx = house.side === 'left' ? house.x - 7 : house.x + house.w + 7
     ctx.textAlign = house.side === 'left' ? 'right' : 'left'
@@ -473,14 +477,14 @@ function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardP
     ctx.fillText(house.code, tx, cy - 1)
     ctx.font = SUB_FONT
     ctx.fillStyle = pal.muted
-    ctx.fillText(model, tx, cy + 10)
+    ctx.fillText(sub, tx, cy + 10)
   } else {
     // `up` / `on`：护套上方是空白（端子线在下面），两行往上叠，给舌留出 8 的空
     ctx.textAlign = 'center'
     ctx.textBaseline = 'bottom'
     ctx.font = SUB_FONT
     ctx.fillStyle = pal.muted
-    ctx.fillText(model, cx, house.y - 14)
+    ctx.fillText(sub, cx, house.y - 14)
     ctx.font = HEAD_FONT
     ctx.fillStyle = pal.ink
     ctx.fillText(house.code, cx, house.y - 25)

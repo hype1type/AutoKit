@@ -35,6 +35,7 @@ fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
     ConnectorRow {
         id: String::new(),
         code: String::new(),
+        name: String::new(),
         device_id: String::new(),
         role: "插座".to_string(),
         model: model.to_string(),

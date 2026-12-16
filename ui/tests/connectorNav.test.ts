@@ -24,6 +24,7 @@ function row(patch: Partial<ConnectorRow>): ConnectorRow {
   return {
     id: 'c-0001',
     code: 'HX-0101.C01',
+    name: '',
     deviceId: '',
     role: '插座',
     model: 'DJ7021-6.3-21',

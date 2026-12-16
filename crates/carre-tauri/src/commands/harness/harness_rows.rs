@@ -131,6 +131,7 @@ impl PinSetRow {
 pub struct ConnectorRow {
     pub id: String,
     pub code: String,
+    pub name: String,
     pub device_id: String,
     pub role: String,
     pub model: String,
@@ -147,6 +148,7 @@ impl ConnectorRow {
         Self {
             id: item.id.clone(),
             code: item.code.clone(),
+            name: item.name.clone(),
             device_id: item.device_id.clone(),
             role: item.role.clone(),
             model: item.model.clone(),
@@ -162,6 +164,7 @@ impl ConnectorRow {
         Connector {
             id: self.id.trim().to_string(),
             code: self.code.trim().to_string(),
+            name: self.name.trim().to_string(),
             device_id: self.device_id,
             role: self.role,
             model: self.model.trim().to_string(),

@@ -19,6 +19,7 @@ function conn(id: string, code: string): ConnectorRow {
   return {
     id,
     code,
+    name: '',
     deviceId: '',
     role: '',
     model: '',
@@ -152,5 +153,14 @@ describe('件连件（接插件后面还接着接插件）', () => {
       { kind: 'all' }
     )
     expect(board.houses.map((item) => item.code).sort()).toEqual(['CN1', 'CN2', 'CN3'])
+  })
+})
+describe('接插件名称：带进图纸的 BoardHouse', () => {
+  it('连接件的「名称」原样落到图上那一台（空 = 空串，图纸退回显示型号）', () => {
+    const source = chainSource()
+    source.connectors[0].name = '行李架总插头'
+    const board = buildBoard(source, { kind: 'all' })
+    expect(houseOf(board.houses, 'CN1').name).toBe('行李架总插头')
+    expect(houseOf(board.houses, 'CN2').name).toBe('')
   })
 })

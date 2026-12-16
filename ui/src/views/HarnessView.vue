@@ -479,6 +479,7 @@ function addConnector(model: string): void {
   const row: ConnectorRow = {
     id: '',
     code: '',
+    name: '',
     deviceId: '',
     role: part.gender || '',
     model: part.code,

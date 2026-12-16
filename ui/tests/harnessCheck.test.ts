@@ -21,6 +21,7 @@ function conn(id: string, code: string, cavities: number, mate = ''): ConnectorR
   return {
     id,
     code,
+    name: '',
     deviceId: '',
     role: '',
     model: '',

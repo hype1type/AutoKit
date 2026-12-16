@@ -101,6 +101,7 @@ describe('主干分叉：长的那支当主轴，另一支记下来', () => {
         ({
           id,
           code: `CN${i + 1}`,
+          name: '',
           deviceId: '',
           role: '',
           model: 'DJ7021',

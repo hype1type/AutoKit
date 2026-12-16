@@ -3012,3 +3012,20 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 - `harnessCheck.test.ts` 的 `net-short` 用例补断言：`pins` 列出真正短在一起的孔。
 
 基线：前端 **119 files / 1425 tests** 全过；`vue-tsc` 干净；`vite build`、`cargo build -p carre-tauri` 通过（1 条 linker warning）。
+
+## 56. 接插件补「名称」，图纸第二行显示名称
+
+接插件原来只有编号（`CN1`，图纸上那串）和型号（护套件号 `DJ7081-6.3-11`），没有给人看的名称。
+
+- 数据：`Connector` 加 `name` / JSON `名称`（`types.rs`、`harness_rows.rs`、`api/harness.ts`）；老数据没有这个键按空串读。
+- 界面：接插件属性弹窗在「编号」旁边加「名称」（`ConnectorDialog.vue`）。
+- 图纸：`BoardHouse.name` 带上名称，`pillTitle` 第二行写名称；名称为空时退回型号，老数据不空行（型号在属性里仍可查）。图纸上仍是 编号（粗）+ 名称（小字）两行。
+- 假数据：HX-0102（`p-0003/h-0001`）的 12 台补了名称（行李架总插头 / 射灯 / 顶灯1~7 / 左脚灯 / 右脚灯 / 行李架灯）。
+
+### 56.1 接插件的唯一内部编号
+
+有：`Connector.id`（如 `c-0001`），线束内唯一、不随编号改；但它**只在一条线束里唯一** —— 每条线束都从 `c-0001` 开始。跨线束引用要带线束（配对件 `h-0002/c-0001`，`mate_ref`）；前端 `MateRow.key` 也是这个格式。界面不显示它，因为它是给程序引用用的；人认的是 `编号`。
+
+### 56.2 测试
+
+`boardChain.test.ts` 新增 1 条（名称落到 BoardHouse）。前端 **119 files / 1426 tests** 全过，`vue-tsc` 干净，`vite build`、`cargo build -p carre-tauri` 通过；`cargo check --tests -p carre-core` 通过（carre-tauri 的测试有两个与本次无关的旧字段缺失错误，未动）。

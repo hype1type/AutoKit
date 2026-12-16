@@ -51,6 +51,7 @@ function connector(id: string, code: string): ConnectorRow {
   return {
     id,
     code,
+    name: '',
     deviceId: '',
     role: '插座',
     model: 'DJ7021-6.3-21',

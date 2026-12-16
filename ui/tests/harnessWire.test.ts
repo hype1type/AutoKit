@@ -38,6 +38,7 @@ function connector(id: string, code: string, model = 'DJ7021-6.3-21'): Connector
   return {
     id,
     code,
+    name: '',
     deviceId: '',
     role: '插座',
     model,

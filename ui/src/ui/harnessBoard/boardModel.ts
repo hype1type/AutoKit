@@ -186,6 +186,8 @@ export interface BoardPin {
 export interface BoardHouse {
   id: string
   code: string
+  /** 名称：图纸上写在编号下面；空 = 退回型号。 */
+  name: string
   model: string
   cavities: number
   grid: Grid
@@ -1511,6 +1513,7 @@ function placeHouse(connector: ConnectorRow, placement: Placement, pins: BoardPi
   return {
     id: connector.id,
     code: connector.code,
+    name: connector.name ?? '',
     model: connector.model,
     cavities: connector.cavities,
     grid,

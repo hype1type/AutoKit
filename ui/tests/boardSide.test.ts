@@ -16,6 +16,7 @@ function conn(id: string, code: string, cavities: number): ConnectorRow {
   return {
     id,
     code,
+    name: '',
     deviceId: '',
     role: '',
     model: '',

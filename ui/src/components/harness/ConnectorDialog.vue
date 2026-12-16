@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 接插件属性弹窗：编号 / 型号 / 孔数 / 角色 / 器件 / 配对件 / 孔号映射 / 图页 / 备注。
+ * 接插件属性弹窗：编号 / 名称 / 型号 / 孔数 / 角色 / 器件 / 配对件 / 孔号映射 / 图页 / 备注。
  *
  * 这九项以前只有「图页」在界面上有入口，其余只能直接改文件。做成弹窗而不是常驻
  * 表单：它们不是每次都要看的（改一次管很久），常驻会把孔位表挤下去 —— 而孔位表
@@ -63,6 +63,7 @@ function empty(): ConnectorRow {
   return {
     id: '',
     code: '',
+    name: '',
     deviceId: '',
     role: '',
     model: '',
@@ -146,6 +147,10 @@ function submit(): void {
       <label class="field">
         <span>编号</span>
         <el-input v-model="form.code" size="small" placeholder="保存后自动分配 HX-0101.C01" />
+      </label>
+      <label class="field">
+        <span>名称</span>
+        <el-input v-model="form.name" size="small" placeholder="图纸上显示，如 顶灯 1；空 = 显示型号" />
       </label>
       <label class="field">
         <span>型号</span>

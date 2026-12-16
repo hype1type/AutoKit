@@ -164,6 +164,8 @@ pub struct Connector {
     pub id: String,
     /// 编号 `HX-0101.C03`：自动生成，可改。
     pub code: String,
+    /// 名称：给人看的，比如「顶灯 1」「行李架总插头」。图纸上写在编号下面；空 = 显示型号。
+    pub name: String,
     /// 所属器件 id。空 = 对接件 / 悬空端。
     pub device_id: String,
     /// 公 / 母 / 无线。
@@ -192,6 +194,7 @@ impl Connector {
         serde_json::json!({
             "id": self.id,
             "编号": self.code,
+            "名称": self.name,
             "器件": self.device_id,
             "角色": self.role,
             "型号": self.model,
@@ -211,6 +214,7 @@ impl Connector {
         Some(Self {
             id,
             code: text_at(value, "编号"),
+            name: text_at(value, "名称"),
             device_id: text_at(value, "器件"),
             role: text_at(value, "角色"),
             model: text_at(value, "型号"),
