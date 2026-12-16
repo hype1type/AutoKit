@@ -419,6 +419,7 @@ const wireView = useWireEndpoints(
 const endpointGroupList = wireView.groups
 const endpointList = wireView.options
 const wireIssues = wireView.issues
+const wireRowIssues = wireView.rowIssues
 const wireStat = wireView.stats
 
 async function saveDoc(): Promise<void> {
@@ -874,6 +875,7 @@ watch(
                 :options="endpointList"
                 :history="wires.history.value"
                 :issues="wireIssues"
+                :row-issues="wireRowIssues"
                 :stats="wireStat"
                 :busy="wireBusy"
                 :dirty="wires.dirty.value"

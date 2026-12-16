@@ -63,9 +63,9 @@ const groups = endpointGroups(connectors as never, sets as never, [{ id: 'n-0003
 const options: EndpointOption[] = flattenOptions(groups)
 const treeOptions = endpointTree(groups)
 
-function mountRow(wire: WireRow = emptyWire(), join = false) {
+function mountRow(wire: WireRow = emptyWire(), join = false, issues: import('../src/ui/harnessWire').WireRowIssue[] = []) {
   return mount(WireRowCells, {
-    props: { wire, index: 0, options, treeOptions, wireGroups: [], join },
+    props: { wire, index: 0, options, treeOptions, wireGroups: [], join, issues },
     global: { plugins: [ElementPlus] }
   })
 }
@@ -131,6 +131,17 @@ describe('端点二级菜单', () => {
     expect(row.find('td.c-no').attributes('title')).toContain('◇')
     // 普通行的线号格不加多余提示
     expect(mountRow().find('td.c-no').attributes('title')).toBeUndefined()
+  })
+
+  it('有问题的线在问题列有角标，对应格子和悬停说明也能指出原因', () => {
+    const row = mountRow(emptyWire(), false, [
+      { field: 'no', level: 'bad', text: '线号 W0001 在本表出现 2 次' },
+      { field: 'length', level: 'warn', text: '还没填长度（mm）' }
+    ])
+    expect(row.find('td.c-flag .flag.bad').text()).toContain('!2')
+    expect(row.find('td.c-flag').attributes('title')).toContain('线号 W0001')
+    expect(row.find('td.c-no').classes()).toContain('cell-bad')
+    expect(row.findAll('td.c-num2')[1].classes()).toContain('cell-warn')
   })
 
   it('已选的值在格子里显示完整名字（悬停也看得到）', () => {

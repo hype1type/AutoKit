@@ -423,6 +423,106 @@ export function localStats(wires: WireRow[], options: EndpointOption[]): WireSta
   return stats
 }
 
+/** 一条导线的问题落在哪个格子上：用于表格里把错的那一格标出来，而不是只在顶上报个数。 */
+export type WireIssueField =
+  | 'no'
+  | 'from'
+  | 'to'
+  | 'both'
+  | 'wire'
+  | 'length'
+  | 'lengthSrc'
+  | 'row'
+
+export interface WireRowIssue {
+  field: WireIssueField
+  level: 'bad' | 'warn'
+  text: string
+}
+
+/**
+ * 逐行问题清单（与 `localIssues` / 后端 `wire_problems` 同一套口径）。
+ *
+ * 顶上统计只报总数，人看不出是哪一根；这个函数把问题钉到具体行和具体格子，
+ * 导线表据此标红/标黄并给悬停说明。
+ */
+export function wireRowIssues(
+  wires: WireRow[],
+  options: EndpointOption[],
+  tree: TreeDoc | null = null
+): WireRowIssue[][] {
+  const known = new Set(options.map((option) => option.value))
+  const seen = new Map<string, number>()
+  for (const wire of wires) {
+    const no = (wire.no ?? '').trim()
+    if (no) seen.set(no, (seen.get(no) ?? 0) + 1)
+  }
+  const nodeOfConnector = new Map<string, string>()
+  if (tree !== null) {
+    for (const node of tree.nodes) {
+      if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
+    }
+  }
+
+  return wires.map((wire) => {
+    const out: WireRowIssue[] = []
+    const no = (wire.no ?? '').trim()
+    if (no && (seen.get(no) ?? 0) > 1) {
+      out.push({
+        field: 'no',
+        level: 'bad',
+        text: `线号 ${no} 在本表出现 ${seen.get(no)} 次：线号是这根线的钥匙，必须唯一`
+      })
+    }
+
+    const from = endpointOf(wire, 'from')
+    const to = endpointOf(wire, 'to')
+    if (!from) {
+      out.push({ field: 'from', level: 'bad', text: '起点没选（接插件 + 孔，或者一个并接点 / 搭铁点）' })
+    } else if (!known.has(from)) {
+      out.push({ field: 'from', level: 'bad', text: `起点 ${endpointLabel(from, options)} 找不到落点` })
+    }
+    if (!to) {
+      out.push({ field: 'to', level: 'bad', text: '终点没选（接插件 + 孔，或者一个并接点 / 搭铁点）' })
+    } else if (!known.has(to)) {
+      out.push({ field: 'to', level: 'bad', text: `终点 ${endpointLabel(to, options)} 找不到落点` })
+    }
+    if (from && from === to) {
+      out.push({ field: 'both', level: 'bad', text: '起点和终点是同一个孔' })
+    }
+
+    if (wire.wire === null || wire.wire === undefined) {
+      out.push({ field: 'wire', level: 'bad', text: '没填线径（截面积，mm²）' })
+    }
+
+    const length = wire.lengthMm
+    if (length === null || length === undefined) {
+      out.push({ field: 'length', level: 'warn', text: '还没填长度（mm）' })
+    } else {
+      if (!(wire.lengthSrc ?? '').trim()) {
+        out.push({
+          field: 'lengthSrc',
+          level: 'bad',
+          text: '填了长度但没写来源（实测 / 计算 / 估算）'
+        })
+      }
+      if (tree !== null) {
+        const fromNode = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
+        const toNode = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
+        const route = routeBetween(tree, fromNode, toNode)
+        if (route !== null && route.pathMm !== null && length < route.pathMm) {
+          out.push({
+            field: 'length',
+            level: 'bad',
+            text: `填了 ${length}mm，比它走的路径 ${route.pathMm}mm 还短（导线只会比路径长，不会短）`
+          })
+        }
+      }
+    }
+    return out
+  })
+}
+
 /** 长度：输入框的文字 ↔ mm 整数。空串给 null（**不给 0**）。 */
 export function parseLengthMm(text: string): number | null {
   const trimmed = String(text ?? '').trim()

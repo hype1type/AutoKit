@@ -16,7 +16,8 @@ import {
   endpointGroups,
   flattenOptions,
   localIssues,
-  localStats
+  localStats,
+  wireRowIssues
 } from '../ui/harnessWire'
 
 export function useWireEndpoints(
@@ -51,6 +52,8 @@ export function useWireEndpoints(
   const issues = computed(() => localIssues(rows(), options.value, tree()))
   /** 即时统计（存过之后以后端返回的为准，两者同规则）。 */
   const stats = computed(() => localStats(rows(), options.value))
+  /** 每一行、每个格子的问题清单：导线表用它把具体哪根线错在哪标出来。 */
+  const rowIssues = computed(() => wireRowIssues(rows(), options.value, tree()))
 
-  return { groups, options, issues, stats }
+  return { groups, options, issues, stats, rowIssues }
 }

@@ -21,7 +21,9 @@ import {
   splitEndpoint,
   wireColorLabel,
   type EndpointNode,
-  type EndpointOption
+  type EndpointOption,
+  type WireIssueField,
+  type WireRowIssue
 } from '../../ui/harnessWire'
 import { groupTitle } from '../../ui/harnessGroup'
 import Mm2Input from '../common/Mm2Input.vue'
@@ -44,6 +46,8 @@ const props = defineProps<{
   wireGroups: WireGroupRow[]
   /** 端点有一头落在并接点上：线号前有 ◇，格子里悬停能看说明。 */
   join?: boolean
+  /** 这一根线的问题清单（父表按行传下来）：错在哪一格就标哪一格。 */
+  issues?: WireRowIssue[]
 }>()
 
 const emit = defineEmits<{
@@ -131,13 +135,47 @@ const SOURCE_OPTIONS = LENGTH_SOURCES.map((source) => ({ value: source, label: s
 
 /** 线组下拉的选项。选项里不再写第二个小字（虚拟下拉只有一条 label），全名仍挂在单元格 `title` 上。 */
 const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: item.id, label: groupTitle(item) })))
+
+const rowIssues = computed<WireRowIssue[]>(() => props.issues ?? [])
+const badCount = computed(() => rowIssues.value.filter((item) => item.level === 'bad').length)
+const hasBad = computed(() => badCount.value > 0)
+
+function issuesOf(field: WireIssueField): WireRowIssue[] {
+  return rowIssues.value.filter((item) => item.field === field || (item.field === 'both' && (field === 'from' || field === 'to')))
+}
+
+function cellClass(field: WireIssueField): Record<string, boolean> {
+  const list = issuesOf(field)
+  return {
+    'cell-bad': list.some((item) => item.level === 'bad'),
+    'cell-warn': list.length > 0 && list.every((item) => item.level === 'warn')
+  }
+}
+
+function cellTitle(field: WireIssueField, base = ''): string | undefined {
+  const texts = issuesOf(field).map((item) => item.text)
+  if (base) texts.push(base)
+  return texts.length > 0 ? texts.join('；') : undefined
+}
+
+/** 线号格：◇ 说明 + 线号重复问题一起放悬停里。 */
+const noTitle = computed(() => {
+  const texts: string[] = []
+  if (props.join) texts.push('线号前的 ◇ 表示这根线有一端接在并接点上（另一端是接插件孔位），不是孔位端点')
+  texts.push(...issuesOf('no').map((item) => item.text))
+  return texts.length > 0 ? texts.join('；') : undefined
+})
+
+const flagTitle = computed(() => rowIssues.value.map((item) => item.text).join('；'))
+const flagCount = computed(() => rowIssues.value.length)
 </script>
 
 <template>
-  <tr class="wire-row">
+  <tr class="wire-row" :class="{ 'row-bad': hasBad }">
     <td
       class="c-no"
-      :title="join ? '线号前的 ◇ 表示这根线有一端接在并接点上（另一端是接插件孔位），不是孔位端点' : undefined"
+      :class="cellClass('no')"
+      :title="noTitle"
     >
       <el-input
         v-model="wire.no"
@@ -147,7 +185,7 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         @update:model-value="emit('dirty')"
       />
     </td>
-    <td class="c-end" :title="labelOf(valueOf('from'))">
+    <td class="c-end" :class="cellClass('from')" :title="cellTitle('from', labelOf(valueOf('from')))">
       <el-cascader
         :model-value="pathOf('from')"
         :options="treeOptions"
@@ -161,7 +199,7 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         @update:model-value="(value: unknown) => setSidePath('from', value)"
       />
     </td>
-    <td class="c-end" :title="labelOf(valueOf('to'))">
+    <td class="c-end" :class="cellClass('to')" :title="cellTitle('to', labelOf(valueOf('to')))">
       <el-cascader
         :model-value="pathOf('to')"
         :options="treeOptions"
@@ -175,7 +213,7 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         @update:model-value="(value: unknown) => setSidePath('to', value)"
       />
     </td>
-    <td class="c-num2 num">
+    <td class="c-num2 num" :class="cellClass('wire')" :title="cellTitle('wire', '线径（截面积，mm²）')">
       <Mm2Input
         :model-value="wire.wire"
         @update:model-value="(value: number | null) => {
@@ -217,7 +255,7 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         />
       </span>
     </td>
-    <td class="c-num2 num">
+    <td class="c-num2 num" :class="cellClass('length')" :title="cellTitle('length', '长度（mm）')">
       <el-input
         :model-value="lengthText(wire.lengthMm)"
         size="small"
@@ -229,7 +267,7 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         }"
       />
     </td>
-    <td class="c-src">
+    <td class="c-src" :class="cellClass('lengthSrc')" :title="cellTitle('lengthSrc', '长度来源：实测 / 计算 / 估算')">
       <el-select-v2
         :model-value="wire.lengthSrc"
         :options="SOURCE_OPTIONS"
@@ -261,6 +299,15 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
         @update:model-value="emit('dirty')"
       />
     </td>
+    <td
+      class="c-flag"
+      :title="flagTitle || undefined"
+      :aria-label="flagTitle || undefined"
+    >
+      <span v-if="flagCount > 0" class="flag" :class="hasBad ? 'bad' : 'warn'">
+        !{{ flagCount > 1 ? flagCount : '' }}
+      </span>
+    </td>
     <td class="c-del">
       <span class="close" title="删掉这根" @click="emit('remove', index)">✕</span>
     </td>
@@ -281,9 +328,47 @@ td {
 }
 
 .c-no {
-  width: 66px;
+  width: 80px;
   font-family: var(--font-mono);
   font-weight: 600;
+}
+
+/* 有问题的格子：底色轻轻标出来，悬停 title 给具体原因 */
+td.cell-bad {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+td.cell-warn {
+  background: color-mix(in srgb, var(--card-warn) 10%, transparent);
+}
+
+.c-flag {
+  width: 40px;
+  text-align: center;
+}
+
+.flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+}
+
+.flag.bad {
+  background: var(--card-bg-error);
+  color: var(--danger);
+}
+
+.flag.warn {
+  background: var(--card-bg-warn);
+  color: var(--card-title-warn);
 }
 
 .c-end {

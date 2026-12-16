@@ -27,7 +27,7 @@ import type {
   WireRow,
   WireStatsRow
 } from '../../api/harness'
-import type { EndpointGroup, EndpointOption } from '../../ui/harnessWire'
+import type { EndpointGroup, EndpointOption, WireRowIssue } from '../../ui/harnessWire'
 import { endpointTree, visibleRange } from '../../ui/harnessWire'
 import WireRowCells from './WireRowCells.vue'
 
@@ -46,6 +46,8 @@ const props = defineProps<{
   options: EndpointOption[]
   history: WireHistoryRow[]
   issues: string[]
+  /** 每一根线的问题清单（按行下标），把问题钉到具体那根线/那一格。 */
+  rowIssues?: WireRowIssue[][]
   stats: WireStatsRow
   busy?: boolean
   /** 有未保存的改动。 */
@@ -123,10 +125,15 @@ const endpointTreeOptions = computed(() => endpointTree(props.groups))
 const spliceRowsCount = computed(() => props.rows.filter(onSpliceEnd).length)
 
 /** 表格要画的东西：就是**全部导线**，一根不落，按表里的顺序。 */
-type RowItem = { wire: WireRow; index: number; join: boolean }
+type RowItem = { wire: WireRow; index: number; join: boolean; issues: WireRowIssue[] }
 
 const items = computed<RowItem[]>(() =>
-  props.rows.map((wire, index) => ({ wire, index, join: onSpliceEnd(wire) }))
+  props.rows.map((wire, index) => ({
+    wire,
+    index,
+    join: onSpliceEnd(wire),
+    issues: props.rowIssues?.[index] ?? []
+  }))
 )
 
 const scroller = ref<HTMLElement | null>(null)
@@ -280,8 +287,8 @@ function stampText(item: WireHistoryRow): string {
       </div>
     </div>
 
-    <p v-if="badCount" class="issue">
-      {{ issues[0] }}<span v-if="badCount > 1">（还有 {{ badCount - 1 }} 条）</span>
+    <p v-if="badCount" class="issue" :title="issues.join('\n')">
+      {{ issues[0] }}<span v-if="badCount > 1">（还有 {{ badCount - 1 }} 条，悬停看全部）</span>
     </p>
     <p v-else-if="!hasEndpoint" class="issue muted">
       还没有「已用」孔：先到「接插件 / 孔位」把孔位标成「已用」并填上信号名，导线才有地方落。
@@ -292,7 +299,7 @@ function stampText(item: WireHistoryRow): string {
         <colgroup>
           <col class="c-no" /><col class="c-end" /><col class="c-end" /><col class="c-num2" />
           <col class="c-color" /><col class="c-c2" /><col class="c-num2" /><col class="c-src" />
-          <col class="c-group" /><col class="c-remark" /><col class="c-del" />
+          <col class="c-group" /><col class="c-remark" /><col class="c-flag" /><col class="c-del" />
         </colgroup>
         <thead>
           <tr>
@@ -305,14 +312,15 @@ function stampText(item: WireHistoryRow): string {
             <th class="num">长度 mm</th>
             <th>长度来源</th>
             <th>线组</th>
-            <th>备注</th>
+            <th class="c-remark">备注</th>
+            <th class="c-flag">问题</th>
             <th />
           </tr>
         </thead>
         <tbody>
           <!-- 被切掉的上面那截：用一条撑高的空行顶住，滚动条总高才和「全画出来」一样 -->
           <tr v-if="padTop > 0" class="pad">
-            <td colspan="11" :style="{ height: padTop + 'px' }" />
+            <td colspan="12" :style="{ height: padTop + 'px' }" />
           </tr>
 
           <!-- 全部导线都在这一张表里，一根不落。端点落在并接点上的那几行左边带个 ◇，
@@ -324,6 +332,7 @@ function stampText(item: WireHistoryRow): string {
             :wire="item.wire"
             :index="item.index"
             :join="item.join"
+            :issues="item.issues"
             :options="options"
             :tree-options="endpointTreeOptions"
             :wire-groups="wireGroups"
@@ -333,11 +342,11 @@ function stampText(item: WireHistoryRow): string {
           />
 
           <tr v-if="padBottom > 0" class="pad">
-            <td colspan="11" :style="{ height: padBottom + 'px' }" />
+            <td colspan="12" :style="{ height: padBottom + 'px' }" />
           </tr>
 
           <tr v-if="!rows.length">
-            <td colspan="11" class="empty">
+            <td colspan="12" class="empty">
               还没有导线。点右上「加一行」，端点从已用的孔里选；线号留空，保存时自动编号。
             </td>
           </tr>
@@ -515,7 +524,7 @@ function stampText(item: WireHistoryRow): string {
 }
 
 .c-no {
-  width: 66px;
+  width: 80px;
 }
 
 .c-end {
@@ -550,6 +559,10 @@ function stampText(item: WireHistoryRow): string {
   min-width: 120px;
 }
 
+.c-flag {
+  width: 40px;
+}
+
 .c-del {
   width: 26px;
 }
@@ -562,15 +575,23 @@ tr.pad td {
 }
 
 /* 端点落在并接点上的行：线号前面一个 ◇，左边一道蓝杠。
-   它们就在表里原来的位置 —— 只是让人知道「这根的终点不是孔，是 J1」 */
+   它们就在表里原来的位置 —— 只是让人知道「这根的终点不是孔，是 J1」。
+   ◇ 绝对定位、不占输入框宽度：以前是行内字符，把线号挤成省略号了。 */
 .grid :deep(tr.wire-row.join td:first-child) {
+  position: relative;
   box-shadow: inset 2px 0 0 var(--selection);
+  padding-left: 15px;
 }
 
 .grid :deep(tr.wire-row.join td.c-no)::before {
   content: '◇';
-  margin-right: 2px;
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
   font-size: 9px;
+  line-height: 1;
   color: var(--accent);
 }
 
