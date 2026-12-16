@@ -264,8 +264,13 @@ export function focusCutsOf(board: Board, focus: PinFocus | undefined): FocusCut
   for (const house of board.houses) if (!focus.pins.has(house.id)) dimHouses.add(house.id)
   let runs: Set<string> | null = null
   if (focus.segments.size > 0) {
-    runs = new Set<string>()
-    for (const run of board.runs) if (focus.segments.has(run.id)) runs.add(run.id)
+    const matched = new Set<string>()
+    for (const run of board.runs) if (focus.segments.has(run.id)) matched.add(run.id)
+    /*
+     * 一段都没对上时**不裁**：宁可主干整条留着，也不能把整条主干抹掉只留几个孤岛。
+     * 段 id 对不上（导线记的是节点 id、这边是段 id）以前就是在这里把主干全画没的。
+     */
+    if (matched.size > 0) runs = matched
   }
   return { dimHouses, runs, others: false }
 }
@@ -512,12 +517,46 @@ function drawHouse(
 
   // 汇总线：比端子线粗一档，两端正好收在首末两根线上，不留线头
   // （「只看这条回路」时它已收到命中孔那一段；只剩一个孔时这段长度为 0，不画）
-  const railLen = Math.abs(house.rail.x2 - house.rail.x1) + Math.abs(house.rail.y2 - house.rail.y1)
+  // 校验聚焦时命中台也只亮一部分孔：同样把汇总线收到命中孔那一段，且不越过挂点 ——
+  // 不然一根端子线旁边会多出半截空线，看着像「汇合点还连着别的线」。
+  let rail = house.rail
+  if (hotSet !== undefined) {
+    const slots: number[] = []
+    for (let i = 0; i < house.pins.length; i += 1) {
+      const pin = house.pins[i]
+      if (pin === undefined || pin.state !== '已用' || !hotSet.has(pin.no)) continue
+      const slot = house.slotOf[i] ?? -1
+      if (slot >= 0) slots.push(slot)
+    }
+    const hotDots = slots.map((slot) => house.dots[slot]).filter((at): at is { x: number; y: number } => at !== undefined)
+    if (hotDots.length > 0) {
+      if (house.side !== 'left' && house.side !== 'right') {
+        const xs = hotDots.map((at) => at.x)
+        if (house.drop !== null) xs.push(house.drop.x)
+        rail = {
+          x1: Math.min(...xs),
+          y1: house.rail.y1,
+          x2: Math.max(...xs),
+          y2: house.rail.y1
+        }
+      } else {
+        const ys = hotDots.map((at) => at.y)
+        ys.push(TRUNK_Y)
+        rail = {
+          x1: house.rail.x1,
+          y1: Math.min(...ys),
+          x2: house.rail.x1,
+          y2: Math.max(...ys)
+        }
+      }
+    }
+  }
+  const railLen = Math.abs(rail.x2 - rail.x1) + Math.abs(rail.y2 - rail.y1)
   if (!dimHouse && railLen > 1) {
-    line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(RAIL_W), pal.ink, pal)
+    line(ctx, rail.x1, rail.y1, rail.x2, rail.y2, px(RAIL_W), pal.ink, pal)
     // 这台有孔被点中：汇总线也压一道强调色，端子线和吊线才连得起来
     if (hotSet !== undefined) {
-      line(ctx, house.rail.x1, house.rail.y1, house.rail.x2, house.rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), pal.accent, pal)
+      line(ctx, rail.x1, rail.y1, rail.x2, rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), pal.accent, pal)
     }
   }
 
@@ -962,18 +1001,6 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
    */
   const diagonal = view.linkStyle === 'diagonal'
   /*
-   * 折线画法的「出口竖段」：基线 → 吊件横线（`FEED_GAP`）。
-   *
-   * 偶数台接同一个分支点时没有正中那台，它的直下竖线本来该盖住这 30 像素；
-   * 少了它，一左一右两条横线都悬在离主干 30 的地方，看着就是「跟分支点断开」。
-   */
-  if (!diagonal) {
-    // 聚焦一条线路时不画：出口竖段服务左右两支（「别人的出口」），留着就是一根来历不明的线
-    if (cuts.others) {
-      for (const stem of board.stems) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
-    }
-  }
-  /*
    * 聚焦时没被点到的那几台，吊线**不画** —— 只淡护套、吊线还留着，
    * 图上会出现一堆「悬空的黑线」，比不画更乱。
    */
@@ -986,6 +1013,32 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   const hotHouseOf = (house: BoardHouse): boolean =>
     view.pinFocus !== undefined && view.pinFocus.pins.has(house.id)
   const hotLinkW = Math.max(DROP_W / 2.4, 1.2)
+  /*
+   * 折线画法的「出口竖段」：基线 → 吊件横线（`FEED_GAP`）。
+   *
+   * 偶数台接同一个分支点时没有正中那台，它的直下竖线本来该盖住这 30 像素；
+   * 少了它，一左一右两条横线都悬在离主干 30 的地方，看着就是「跟分支点断开」。
+   *
+   * 聚焦时只留**命中台用到的那根**出口竖段（`stemHot`）：把整层都藏掉的话，
+   * 命中的吊线横段照样悬在离主干 30 的地方，图上就是「线走到一半消失」。
+   * 别的出口竖段不画 —— 那是别人那一支的。
+   */
+  const stemHot = (stem: Board['stems'][number]): boolean =>
+    board.houses.some(
+      (house) =>
+        !dimHouseOf(house) &&
+        house.feed !== null &&
+        Math.abs(house.feed.x1 - stem.x1) < 0.5 &&
+        Math.abs(house.feed.y1 - stem.y2) < 0.5 &&
+        Math.abs(house.baseY - stem.y1) < 0.5
+    )
+  if (!diagonal) {
+    for (const stem of board.stems) {
+      if (!cuts.others && !stemHot(stem)) continue
+      line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
+      if (!cuts.others) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(hotLinkW), pal.accent, pal)
+    }
+  }
   for (const house of board.houses) {
     if (dimHouseOf(house)) continue
     const drop = house.drop

@@ -170,6 +170,8 @@ describe('电气校验', () => {
     expect(hit).toBeDefined()
     expect(hit!.title).toContain('B+')
     expect(hit!.title).toContain('GND')
+    // 短路要列出真正短在一起的孔，聚焦时图纸只亮这几根线（pins 留空会退化成整台全亮）
+    expect([...hit!.pins].sort()).toEqual(['CN1-1', 'CN1-2', 'CN2-1'])
   })
 
   it('配对件单边填了：报 mate-mismatch', () => {

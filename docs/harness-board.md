@@ -2985,3 +2985,30 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 
 `harnessCheck.test.ts` 新增 `describe('导线表自身：自环、重号、缺线长，以及空信号、保险丝位置')` 11 条，`harnessCheck.test.ts` 65 条全过。
 基线：前端 **119 files / 1421 tests** 全过；`vue-tsc` 干净；`vite build`、`cargo build -p carre-tauri` 通过。
+
+## 55. 电气校验聚焦的两个毛病：整台全亮、主干消失
+
+### 55.1 点一条短路提醒，怎么所有端子线都还在亮
+
+`net-short` 原来只填 `connectors`、`pins` 留空。图纸聚焦遇到 `pins` 为空会退回「这台所有已用孔全挑出来」—— 只看哪台有错。可短路是跨整条网的：B+ 通到 12 台，短路一联网就把 12 台全算进 `connectors`，于是每台 4 根端子线全亮，看起来和没聚焦一样。
+
+修法：`net-short` 把落在这个物理连通体里的孔逐个写进 `pins`（仍用 `keyLabel` 正向比对），`connectors` 不变。HX-0102 的「B+ 与 SPOT+ 短在一起」现在只亮 12 个 1 号孔（B+ 11 个 + CN2-1 的 SPOT+）和它们经过的线，其余 32 个孔不再跟着亮。
+
+### 55.2 怎么有些线看不见了（主干整条没画）
+
+导线的 `经过分支` 存的是**分支点节点 id**（`n-0002`），而图上主干段 `BoardRun.id` 是**分支段 id**（`s-0001`）。`pinFocusOf` 直接把导线里的 `segments` 丢进聚焦集合，`focusCutsOf` 拿 `run.id` 去比一段也对不上 → `cuts.runs` 是个空集合 → 主干段全被跳过，图上只剩外壳、孔和端子线，主干和出口竖段都没了。
+
+修法两处：
+
+- `pinFocusOf` 增加可选参数 `tree`（`BoardCanvas` 传入 `source.tree`）：把导线两端节点（接插件→树节点、并接点若在树上也算）和 `经过分支` 里的分支点节点当锚点，照走向树求这些锚点之间的路径，收进来的是真正的 `s-*` 段 id；并接点节点（`n-0030` 之类）不在树上时靠 `经过分支` 里的分支点照样连得上。给不出树时退回旧做法（直用 `segments`）。
+- `focusCutsOf`：`focus.segments` 非空但和 `board.runs` 一段都对不上时，`runs` 取 `null`（不裁主干），而不是空集合把主干全抹掉。
+- `drawBoard` 的出口竖段 `stems`：聚焦时只留**命中台用到的**那根（`stemHot`），不再整层不画 —— 否则命中的吊线横段还悬在离主干 30 的地方，看着就是线断在半路。
+- `drawHouse`：命中台的汇总线也收到命中孔那一段（不越过挂点），不再在单根端子线旁边多出半截空线。
+
+### 55.3 测试
+
+- `issueFocus.test.ts` 新增 3 条：节点 id 按树还原成段 id（接插件→并接点、并接点→接插件、跨两个分支点）。
+- `boardPinLine.test.ts` 新增 1 条：`segments` 与主干段 id 全对不上时不裁主干。
+- `harnessCheck.test.ts` 的 `net-short` 用例补断言：`pins` 列出真正短在一起的孔。
+
+基线：前端 **119 files / 1425 tests** 全过；`vue-tsc` 干净；`vite build`、`cargo build -p carre-tauri` 通过（1 条 linker warning）。

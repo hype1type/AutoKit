@@ -758,6 +758,13 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
      这里用 `phys`：搭铁点不穿透 —— 两个接地点之间不是「碰在一起」。 */
   const sigOfRoot = new Map<string, Map<string, string>>()
   const connOfRoot = new Map<string, Set<string>>()
+  /*
+   * 连通体里的孔要逐个列出来，不能留空。
+   * `pins` 一空，图纸聚焦就会退回「这台所有已用孔全挑出来」——一个跨到全束的
+   * B+ 短到别的信号上，等于把每台的所有端子线又全亮一遍，看着像校验没生效。
+   * 列的只是真正落在这个连通体里的孔：电源网短了，只亮它自己那排孔和它走过的线。
+   */
+  const keysOfRoot = new Map<string, string[]>()
   for (const [key, signal] of signalOfKey) {
     if (!touched.has(key)) continue
     const root = phys.find(key)
@@ -767,10 +774,14 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     const conns = connOfRoot.get(root) ?? new Set<string>()
     conns.add(key.split('|')[0])
     connOfRoot.set(root, conns)
+    const keys = keysOfRoot.get(root) ?? []
+    keys.push(key)
+    keysOfRoot.set(root, keys)
   }
   for (const [root, inner] of sigOfRoot) {
     if (inner.size <= 1) continue
     const names = [...inner.values()]
+    const keys = keysOfRoot.get(root) ?? []
     add({
       rule: 'net-short',
       level: 'error',
@@ -779,7 +790,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
         '同一个连通体里出现两个不同的信号名：要么是接线错了（两头接在同一处），要么是并接点把不同信号压在了一起。' +
         '电源和地短在一起会烧保险。',
       connectors: [...(connOfRoot.get(root) ?? [])],
-      pins: []
+      pins: keys.map((key) => keyLabel(key, label, groundName))
     })
   }
 

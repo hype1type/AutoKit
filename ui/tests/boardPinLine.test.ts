@@ -86,6 +86,14 @@ describe('校验聚焦：无关的线隐藏掉，不是淡下去', () => {
     expect(cuts.runs).toBeNull()
   })
 
+  it('经过分支的 id 一段都对不上主干段：主干整条留着，不许裁成空白', () => {
+    const cuts = focusCutsOf(board(), {
+      pins: new Map([['c1', new Set(['4'])]]),
+      segments: new Set(['n-0002', 'n-0003'])
+    })
+    expect(cuts.runs).toBeNull()
+  })
+
   it('聚焦时分支环、并接点、断口、段长数字、出口竖段全不画', () => {
     const cuts = focusCutsOf(board(), { pins: new Map([['c1', new Set(['4'])]]), segments: new Set(['s-0001']) })
     expect(cuts.others).toBe(false)

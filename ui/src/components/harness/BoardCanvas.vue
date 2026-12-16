@@ -446,7 +446,7 @@ const pinFocus = computed(() => {
   const issue = issueFocus.value
   const data = board.value
   if (issue === null || data === null || source === null) return undefined
-  return pinFocusOf(issue, data.houses, source.wires)
+  return pinFocusOf(issue, data.houses, source.wires, source.tree)
 })
 
 /** 从一条校验结论跳到图上：选中的孔、经过的束段各自挑出来，其余淡下去。 */

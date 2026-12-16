@@ -81,4 +81,57 @@ describe('校验提醒聚焦：挑出哪几个孔、哪几段束', () => {
     expect(focus.pins.size).toBe(0)
     expect([...focus.segments].sort()).toEqual(['s-0008', 's-0011'])
   })
+
+  describe('导线「经过分支」记的是分支点节点，要按走向树还原成分支段 id', () => {
+    const tree = {
+      nodes: [
+        { id: 'n-0001', connector: 'c1' },
+        { id: 'n-0002', connector: '' },
+        { id: 'n-0003', connector: '' },
+        { id: 'n-0011', connector: 'c2' },
+        { id: 'n-0012', connector: 'c3' }
+      ],
+      segments: [
+        { id: 's-0001', from: 'n-0001', to: 'n-0002' },
+        { id: 's-0002', from: 'n-0002', to: 'n-0003' },
+        { id: 's-0010', from: 'n-0002', to: 'n-0011' },
+        { id: 's-0011', from: 'n-0003', to: 'n-0012' }
+      ]
+    }
+    const hop = (from: string, fromPin: string, to: string, toPin: string, fromNode: string, toNode: string, segments: string[]): FocusWire => ({
+      ...wire(from, fromPin, to, toPin, segments),
+      fromNode,
+      toNode
+    })
+
+    it('接插件 → 并接点：节点 n-0002 还原成进入 A 的那一段 s-0001', () => {
+      const focus = pinFocusOf(
+        { connectors: ['c1'], pins: ['CN1-1'] },
+        [house('c1', 'CN1', ['1'])],
+        [hop('c1', '1', '', '', '', 'n-0030', ['n-0002'])],
+        tree
+      )
+      expect([...focus.segments]).toEqual(['s-0001'])
+    })
+
+    it('并接点 → 接插件：并接点节点不在树上，也照样锚到 n-0002 的那一段 s-0010', () => {
+      const focus = pinFocusOf(
+        { connectors: ['c2'], pins: ['CN2-1'] },
+        [house('c2', 'CN2', ['1'])],
+        [hop('', '', 'c2', '1', 'n-0030', '', ['n-0002'])],
+        tree
+      )
+      expect([...focus.segments]).toEqual(['s-0010'])
+    })
+
+    it('跨两个分支点：路径上的 s-0001 / s-0002 / s-0011 全收进来', () => {
+      const focus = pinFocusOf(
+        { connectors: ['c1', 'c3'], pins: ['CN1-1', 'CN3-1'] },
+        [house('c1', 'CN1', ['1']), house('c3', 'CN3', ['1'])],
+        [hop('c1', '1', 'c3', '1', '', '', ['n-0002', 'n-0003'])],
+        tree
+      )
+      expect([...focus.segments].sort()).toEqual(['s-0001', 's-0002', 's-0011'])
+    })
+  })
 })
