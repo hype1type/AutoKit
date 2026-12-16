@@ -14,6 +14,7 @@
 import { computed } from 'vue'
 
 import type { ConnectorRow, SpliceRow, WireRow } from '../../api/harness'
+import { confirmAction } from '../../ui/feedback'
 
 const props = defineProps<{
   /** 并接点草稿（和导线同一份，一起存）。 */
@@ -76,6 +77,24 @@ function farText(wire: WireRow, incoming: boolean): string {
   return incoming
     ? pinText(wire.fromConnector, wire.fromPin)
     : pinText(wire.toConnector, wire.toPin)
+}
+
+/** 删并接点前先确认；还接着线时顺带说明保存会拦住，不用等人白点一次。 */
+async function removeAt(index: number): Promise<void> {
+  const line = lines.value.find((item) => item.index === index)
+  if (!line) return
+  const name = (line.row.name ?? '').trim() || `第 ${index + 1} 个并接点`
+  const attached = line.incoming.length + line.outgoing.length
+  const message = attached
+    ? `删除并接点「${name}」？\n它上面还接着 ${attached} 根线，保存时会拦住：要先把这些线的端点改到别处。`
+    : `删除并接点「${name}」？`
+  const ok = await confirmAction(message, {
+    title: '删除并接点',
+    danger: true,
+    preformatted: true,
+    confirmText: '删除'
+  })
+  if (ok) emit('remove', index)
 }
 
 function noText(wire: WireRow): string {
@@ -165,7 +184,7 @@ function rename(line: SpliceLine, text: string): void {
           </span>
         </span>
 
-        <span class="c-del close" title="删掉这个并接点" @click="emit('remove', line.index)">✕</span>
+        <span class="c-del close" title="删掉这个并接点" @click="removeAt(line.index)">✕</span>
       </div>
 
       <p v-if="!lines.length" class="empty-tip">

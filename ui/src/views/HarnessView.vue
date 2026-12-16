@@ -525,18 +525,20 @@ async function removeConnector(index: number): Promise<void> {
   if (!doc) return
   const target = doc.connectors[index]
   if (!target) return
-  if (target.id.trim()) {
-    const impact = await harnessImpact('connector', target.id, doc.id).catch(() => null)
-    if (
-      needsImpactConfirm(impact) &&
-      !(await confirmAction(impactMessage(impact!, '删接插件'), {
-        danger: true,
-        confirmText: '删除',
-        preformatted: true
-      }))
-    ) {
-      return
-    }
+  const impact = target.id.trim()
+    ? await harnessImpact('connector', target.id, doc.id).catch(() => null)
+    : null
+  const warned = needsImpactConfirm(impact)
+  const label = target.code.trim() || target.name.trim() || target.model.trim() || '（未保存）'
+  const message = warned ? impactMessage(impact!, '删接插件') : `删除接插件「${label}」？`
+  if (
+    !(await confirmAction(message, {
+      danger: true,
+      confirmText: '删除',
+      preformatted: warned
+    }))
+  ) {
+    return
   }
   doc.connectors = doc.connectors.filter((item) => item !== target)
   if (index === activeIndex.value) {

@@ -188,7 +188,7 @@ function onKeyDown(event: KeyboardEvent): void {
     return
   }
   const segment = segments.value.find((item) => item.id === current.id)
-  if (segment !== undefined) removeEdge(segment.to)
+  if (segment !== undefined) void removeEdge(segment.to)
 }
 
 /**
@@ -325,7 +325,25 @@ async function splitAt(payload: { segmentId: string; atMm: number }): Promise<vo
   await save()
 }
 
-function removeEdge(to: string): void {
+async function removeEdge(to: string): Promise<void> {
+  const segment = segments.value.find((item) => item.to === to)
+  if (segment === undefined) return
+  const fromNode = nodes.value.find((item) => item.id === segment.from)
+  const toNode = nodes.value.find((item) => item.id === segment.to)
+  const labelOf = (node: typeof fromNode, fallback: string): string =>
+    node?.name || node?.connector || node?.id || fallback
+  const from = labelOf(fromNode, segment.from)
+  const end = labelOf(toNode, segment.to)
+  const ok = await confirmAction(
+    `删除分支段「${from} → ${end}」？\n删掉后终点「${end}」节点还在，会变成起点。`,
+    {
+      title: '删除分支段',
+      danger: true,
+      preformatted: true,
+      confirmText: '删除'
+    }
+  )
+  if (!ok) return
   unparent(to)
 }
 

@@ -6,9 +6,15 @@
  */
 import ElementPlus from 'element-plus'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConnectorRow, SpliceRow, WireRow } from '../src/api/harness'
+
+const mocks = vi.hoisted(() => ({ confirmAction: vi.fn() }))
+
+vi.mock('../src/ui/feedback', () => ({
+  confirmAction: mocks.confirmAction
+}))
 
 const { default: SplicePanel } = await import('../src/components/harness/SplicePanel.vue')
 
@@ -51,6 +57,11 @@ function mountPanel(patch: {
 }
 
 describe('SplicePanel', () => {
+  beforeEach(() => {
+    mocks.confirmAction.mockReset()
+    mocks.confirmAction.mockResolvedValue(true)
+  })
+
   it('进几根 / 出几根是从导线上数的', () => {
     const panel = mountPanel({
       splices: [{ id: 'n-0009', name: '466' }],
@@ -82,7 +93,7 @@ describe('SplicePanel', () => {
     expect(panel.emitted('dirty')).toBeTruthy()
   })
 
-  it('点 ✕ 抛的是这一行的下标（删的时候按原下标删）', async () => {
+  it('点 ✕ 先确认，确认后抛的是这一行的下标（删的时候按原下标删）', async () => {
     const panel = mountPanel({
       splices: [
         { id: 'n-0009', name: '466' },
@@ -90,7 +101,16 @@ describe('SplicePanel', () => {
       ]
     })
     await panel.findAll('.close')[1].trigger('click')
+    expect(mocks.confirmAction).toHaveBeenCalledTimes(1)
     expect(panel.emitted('remove')?.[0]).toEqual([1])
+  })
+
+  it('取消二次确认时不删并接点', async () => {
+    mocks.confirmAction.mockResolvedValue(false)
+    const panel = mountPanel({ splices: [{ id: 'n-0009', name: '466' }] })
+    await panel.find('.close').trigger('click')
+    expect(mocks.confirmAction).toHaveBeenCalledTimes(1)
+    expect(panel.emitted('remove')).toBeUndefined()
   })
 
   it('没接到这个点上的导线，一根都不许出现在它下面', () => {

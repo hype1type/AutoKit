@@ -29,6 +29,7 @@ import type {
 } from '../../api/harness'
 import type { EndpointGroup, EndpointOption, WireRowIssue } from '../../ui/harnessWire'
 import { endpointTree, visibleRange } from '../../ui/harnessWire'
+import { confirmAction } from '../../ui/feedback'
 import WireRowCells from './WireRowCells.vue'
 
 /** 一行的固定高度：td 里控件 24 + 上下内边距、1px 线（样式里 `box-sizing: border-box; height: 30px` 钉死）。 */
@@ -74,6 +75,19 @@ const emit = defineEmits<{
 /** 有的接插件一个「已用」孔都没有 —— 那是导线还填不下去，不是表格的错。 */
 const hasEndpoint = computed(() => props.options.length > 0)
 const badCount = computed(() => props.issues.length)
+
+/** 删一根导线前先确认：表格是草稿，但一次删掉整行仍然不该只靠一次误点。 */
+async function removeAt(index: number): Promise<void> {
+  const row = props.rows[index]
+  if (!row) return
+  const name = (row.no ?? '').trim() || `第 ${index + 1} 根导线`
+  const ok = await confirmAction(`删除导线「${name}」？`, {
+    title: '删除导线',
+    danger: true,
+    confirmText: '删除'
+  })
+  if (ok) emit('remove', index)
+}
 
 /** 合计米数：只加填了长度的（缺长度的已经在统计带上单列，不混进去假算）。 */
 const meters = computed(() => {
@@ -338,7 +352,7 @@ function stampText(item: WireHistoryRow): string {
             :wire-groups="wireGroups"
             @dirty="emit('dirty')"
             @checkpoint="emit('checkpoint')"
-            @remove="emit('remove', $event)"
+            @remove="removeAt($event)"
           />
 
           <tr v-if="padBottom > 0" class="pad">
