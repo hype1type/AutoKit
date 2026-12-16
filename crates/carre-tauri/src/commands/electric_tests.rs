@@ -27,6 +27,7 @@ fn sheath_row(code: &str) -> PartRow {
         gender: "母".into(),
         wire_lo: None,
         wire_hi: None,
+        rated_current_ma: None,
         sealing: "IP67".into(),
         fits: Vec::new(),
         remark: String::new(),

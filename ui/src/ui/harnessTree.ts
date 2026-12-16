@@ -895,7 +895,7 @@ export interface TreeData {
 }
 
 function emptyNode(id: string, kind: string): TreeNodeRow {
-  return { id, kind, connector: '', name: '', coord: '' }
+  return { id, kind, connector: '', name: '', remark: '', coord: '' }
 }
 
 function link(from: string, to: string): TreeSegmentRow {
@@ -1116,7 +1116,7 @@ export function setSegmentDir(data: TreeData, segmentId: string, dir: string): T
 export function setNode(
   data: TreeData,
   id: string,
-  patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>
+  patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'remark' | 'coord'>>
 ): TreeData {
   return {
     nodes: data.nodes.map((node) => {

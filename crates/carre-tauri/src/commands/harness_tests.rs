@@ -489,6 +489,7 @@ fn node_row(kind: &str, connector: &str) -> NodeRow {
         kind: kind.to_string(),
         connector: connector.to_string(),
         name: String::new(),
+        remark: String::new(),
         coord: String::new(),
     }
 }

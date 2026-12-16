@@ -69,6 +69,7 @@ fn node(id: &str, connector: &str, name: &str) -> Node {
         kind: NodeKind::Connector.as_str().to_string(),
         connector: connector.to_string(),
         name: name.to_string(),
+        remark: String::new(),
         coord: String::new(),
     }
 }

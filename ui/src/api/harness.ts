@@ -223,6 +223,8 @@ export interface TreeNodeRow {
   /** 接插件 id（只有接插件类节点才有）。 */
   connector: string
   name: string
+  /** 备注：分支点等节点的补充说明，图纸上会显示。 */
+  remark?: string
   coord: string
 }
 

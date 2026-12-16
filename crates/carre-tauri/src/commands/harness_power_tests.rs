@@ -32,6 +32,7 @@ fn ground_row(code: &str) -> GroundRow {
         code: code.to_string(),
         place: "左前轮罩螺柱".to_string(),
         kind: "车身搭铁".to_string(),
+        mount: String::new(),
         remark: String::new(),
     }
 }

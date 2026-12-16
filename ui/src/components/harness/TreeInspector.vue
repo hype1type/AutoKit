@@ -35,7 +35,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  patchNode: [patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>]
+  patchNode: [patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'remark' | 'coord'>>]
   patchSegment: [payload: { lengthMm: number | null; lengthSrc: string; dir?: string }]
   moveTo: [parentId: string]
   unparent: []
@@ -164,13 +164,24 @@ function metersText(): string {
 
       <div class="grid">
         <label class="field">
-          <span>名称</span>
+          <span>{{ node.kind === '分支点' ? '名称（图上字母）' : '名称' }}</span>
           <div class="ctl">
             <el-input
               size="small"
               :model-value="node.name"
-              placeholder="备注（留空就显示接插件编号）"
+              :placeholder="node.kind === '分支点' ? '如 分支点 A（留空自动发字母）' : '备注（留空就显示接插件编号）'"
               @update:model-value="(value: string) => emit('patchNode', { name: value })"
+            />
+          </div>
+        </label>
+        <label v-if="node.kind === '分支点'" class="field wide">
+          <span>备注</span>
+          <div class="ctl">
+            <el-input
+              size="small"
+              :model-value="node.remark ?? ''"
+              placeholder="图上显示的备注，可留空"
+              @update:model-value="(value: string) => emit('patchNode', { remark: value })"
             />
           </div>
         </label>

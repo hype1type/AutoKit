@@ -155,7 +155,7 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
 
   function patchNode(
     id: string,
-    patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'coord'>>
+    patch: Partial<Pick<TreeNodeRow, 'kind' | 'connector' | 'name' | 'remark' | 'coord'>>
   ): void {
     apply(setNode(data(), id, patch))
   }

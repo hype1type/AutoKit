@@ -407,6 +407,7 @@ impl SpliceRow {
             kind: NodeKind::Splice.as_str().to_string(),
             connector: String::new(),
             name: self.name.trim().to_string(),
+            remark: String::new(),
             coord: String::new(),
         }
     }
@@ -464,6 +465,9 @@ pub struct NodeRow {
     /// 接插件 id（只有接插件类节点才有）。
     pub connector: String,
     pub name: String,
+    /// 分支点等节点的备注：老数据不带这个字段，`default` 兜住。
+    #[serde(default)]
+    pub remark: String,
     pub coord: String,
 }
 
@@ -474,6 +478,7 @@ impl NodeRow {
             kind: node.kind.clone(),
             connector: node.connector.clone(),
             name: node.name.clone(),
+            remark: node.remark.clone(),
             coord: node.coord.clone(),
         }
     }
@@ -484,6 +489,7 @@ impl NodeRow {
             kind: self.kind,
             connector: self.connector.trim().to_string(),
             name: self.name,
+            remark: self.remark,
             coord: self.coord,
         }
     }

@@ -9,7 +9,7 @@ import { boardToSvg } from '../src/ui/harnessBoard/boardSvg'
 
 function conn(id: string, code: string, cavities: number): ConnectorRow {
   return {
-    id, code, name: '', deviceId: '', role: '', model: '', cavities, mate: '', pinMap: '', sheets: [], remark: ''
+    id, code, name: '', deviceId: '', role: '', model: 'DJ7021-6.3-21', cavities, mate: '', pinMap: '', sheets: [], remark: ''
   }
 }
 function node(id: string, kind: string, connector = '', name = ''): TreeNodeRow {
@@ -63,6 +63,16 @@ describe('boardToSvg', () => {
     expect(svg).toContain('S1 1→2')
     expect(svg).not.toContain('NaN')
     expect(svg).not.toContain('undefined')
+  })
+
+  it('接插件图上同时写编号、名称和型号', () => {
+    const source = sample()
+    source.connectors[0].name = '顶灯总插头'
+    const board = buildBoard(source, { kind: 'all' })
+    const svg = boardToSvg(board)
+    expect(svg).toContain('>CN1<')
+    expect(svg).toContain('>顶灯总插头<')
+    expect(svg).toContain('>DJ7021-6.3-21<')
   })
 
   it('固定浅色纸：即使传了 dark，导出的底色仍是浅色', () => {

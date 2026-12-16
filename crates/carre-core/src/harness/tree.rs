@@ -310,6 +310,7 @@ pub fn seed_chain(connectors: &[Connector], floor: u32) -> (Vec<Node>, Vec<Segme
             kind: NodeKind::Connector.as_str().to_string(),
             connector: connector.id.clone(),
             name: connector.code.clone(),
+            remark: String::new(),
             coord: String::new(),
         });
     }
@@ -353,6 +354,7 @@ pub fn seed_chain_keeping(
                 kind: NodeKind::Connector.as_str().to_string(),
                 connector: connector.id.clone(),
                 name: previous.name.clone(),
+                remark: previous.remark.clone(),
                 coord: String::new(),
             },
             None => Node {
@@ -360,6 +362,7 @@ pub fn seed_chain_keeping(
                 kind: NodeKind::Connector.as_str().to_string(),
                 connector: connector.id.clone(),
                 name: connector.code.clone(),
+                remark: String::new(),
                 coord: String::new(),
             },
         };

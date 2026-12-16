@@ -87,7 +87,9 @@ fn member_refs_survive_group_code_rename() {
 fn single_wire_pair_is_a_note_not_a_block() {
     let _guard = root();
     let (id, _first, _second) = wired("T-GROUP-003");
-    let saved = save_groups(PROJECT, &id, vec![group_row("P1", "双绞")]).expect("存线组");
+    let mut pair = group_row("P1", "双绞");
+    pair.pitch_mm = Some(20);
+    let saved = save_groups(PROJECT, &id, vec![pair]).expect("存线组");
 
     let mut wires = wire_rows(&id);
     wires[0].group = saved.groups[0].id.clone();

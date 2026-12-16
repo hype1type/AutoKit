@@ -11,8 +11,8 @@ function conn(id: string, code: string): ConnectorRow {
     id, code, name: '', deviceId: '', role: '', model: '', cavities: 2, mate: '', pinMap: '', sheets: [], remark: ''
   }
 }
-function node(id: string, kind: string, connector = '', name = ''): TreeNodeRow {
-  return { id, kind, connector, name, coord: '' }
+function node(id: string, kind: string, connector = '', name = '', remark = ''): TreeNodeRow {
+  return { id, kind, connector, name, remark, coord: '' }
 }
 function segment(from: string, to: string, lengthMm: number): TreeSegmentRow {
   return { id: `s-${from}-${to}`, from, to, lengthMm, lengthSrc: '估算', wrap: '' }
@@ -32,8 +32,8 @@ function sample(): BoardSource {
     tree: {
       nodes: [
         node('n1', '接插件', 'c1', 'CN1'),
-        node('na', '分支点', '', '分支点 A'),
-        node('nb', '分支点', '', '分支点 B'),
+        node('na', '分支点', '', '分支点 A', '顶棚左路分支'),
+        node('nb', '分支点', '', '分支点 B', '后舱灯分支'),
         node('n2', '接插件', 'c2', 'CN2'),
         node('n3', '接插件', 'c3', 'CN3'),
         node('n4', '接插件', 'c4', 'CN4')
@@ -63,14 +63,19 @@ describe('分支点标签避让', () => {
     expect(board.branches.length).toBeGreaterThanOrEqual(2)
     const boxes = board.branches.map((item) => {
       const text = `${item.short} ${item.own}\u00b7${item.along}`
-      const w = (text.length + 1) * 5.4 + 2
-      const box = { x1: item.labelX, y1: item.labelY, x2: item.labelX + w, y2: item.labelY + 10 }
+      const w = Math.max((text.length + 1) * 5.4 + 2, item.remark.length * 9 + 4)
+      const box = { x1: item.labelX, y1: item.labelY, x2: item.labelX + w, y2: item.labelY + (item.remark === '' ? 10 : 21) }
       // 从空心环往下拉的那条竖线在 x = item.x；标签左右都得离它至少 10（旧值 7 贴着线）
       expect(box.x1 - item.x >= 10 || item.x - box.x2 >= 10).toBe(true)
       // 不压主干（主干粗 2.4，给一点余量）
       expect(box.y1 > TRUNK_Y + 2 || box.y2 < TRUNK_Y - 2).toBe(true)
       return box
     })
+    // 备注跟着标签一起落到图上，且另起一行不压标签
+    for (const item of board.branches) {
+      expect(item.remark).toContain('分支')
+      expect(item.remarkY).toBeGreaterThan(item.labelY)
+    }
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) {
         const a = boxes[i]

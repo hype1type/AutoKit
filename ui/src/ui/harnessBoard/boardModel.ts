@@ -258,6 +258,21 @@ interface LabelLine {
   r: number
 }
 
+/** 字宽估算：拉丁字符按等宽 5.4，中文按 9（`DIM_FONT` 是 9px）。 */
+function textW(text: string): number {
+  let w = 0
+  for (const ch of text) w += ch.charCodeAt(0) > 255 ? 9 : 5.4
+  return w
+}
+
+/** 分支记录上的备注：模型里存一份算好的标签/备注位置，画板与 SVG 直接用。 */
+interface BranchLabelPos {
+  labelX: number
+  labelY: number
+  remarkX: number
+  remarkY: number
+}
+
 function segmentHitsBox(seg: LabelLine, box: LabelBox, pad: number): boolean {
   const minX = box.x1 - pad - seg.r
   const maxX = box.x2 + pad + seg.r
@@ -309,7 +324,7 @@ function placeBranchLabels(
   segments: BoardSegmentLabel[],
   left: number,
   right: number
-): BoardBranch[] {
+): { branches: BoardBranch[]; sides: BoardSideBranch[] } {
   const lines: LabelLine[] = []
   const boxes: LabelBox[] = []
   // 主干：按最粗的束让一点，别让字框算出来压在主干的粗边上
@@ -354,19 +369,7 @@ function placeBranchLabels(
   }
 
   const placedBoxes: LabelBox[] = []
-  const out = branches.map((item) => {
-    const text = `${item.short} ${item.own}\u00b7${item.along}`
-    // 留一个勾位的宽：`view.checked` 命中时会多画一个 `✓`
-    const w = (text.length + 1) * 5.4 + 2
-    const h = 10
-    const gapX = 12
-    const gapY = 8
-    const candidates: LabelBox[] = [
-      { x1: item.x + gapX, y1: TRUNK_Y + gapY, x2: item.x + gapX + w, y2: TRUNK_Y + gapY + h },
-      { x1: item.x - gapX - w, y1: TRUNK_Y + gapY, x2: item.x - gapX, y2: TRUNK_Y + gapY + h },
-      { x1: item.x + gapX, y1: TRUNK_Y - gapY - h, x2: item.x + gapX + w, y2: TRUNK_Y - gapY },
-      { x1: item.x - gapX - w, y1: TRUNK_Y - gapY - h, x2: item.x - gapX, y2: TRUNK_Y - gapY }
-    ]
+  const pickBox = (candidates: LabelBox[]): LabelBox => {
     const bad = (box: LabelBox): number => {
       let score = 0
       for (const line of lines) if (segmentHitsBox(line, box, 3)) score += 1
@@ -385,9 +388,67 @@ function placeBranchLabels(
       if (score === 0) break
     }
     placedBoxes.push(pick)
-    return { ...item, labelX: pick.x1, labelY: pick.y1 }
+    return pick
+  }
+
+  const out = branches.map((item) => {
+    const text = `${item.short} ${item.own}\u00b7${item.along}`
+    // 留一个勾位的宽：`view.checked` 命中时会多画一个 `✓`
+    const labelW = textW(text) + 5.4 + 2
+    const remark = item.remark.trim()
+    const remarkW = remark === '' ? 0 : textW(remark) + 4
+    // 有备注时把「标签 + 备注」当成一个两行块一起落位，两块之间不会自己叠上
+    const w = Math.max(labelW, remarkW)
+    const h = remark === '' ? 10 : 21
+    const gapX = 12
+    const gapY = 8
+    const candidates: LabelBox[] = [
+      { x1: item.x + gapX, y1: TRUNK_Y + gapY, x2: item.x + gapX + w, y2: TRUNK_Y + gapY + h },
+      { x1: item.x - gapX - w, y1: TRUNK_Y + gapY, x2: item.x - gapX, y2: TRUNK_Y + gapY + h },
+      { x1: item.x + gapX, y1: TRUNK_Y - gapY - h, x2: item.x + gapX + w, y2: TRUNK_Y - gapY },
+      { x1: item.x - gapX - w, y1: TRUNK_Y - gapY - h, x2: item.x - gapX, y2: TRUNK_Y - gapY }
+    ]
+    const pick = pickBox(candidates)
+    const pos: BranchLabelPos = {
+      labelX: pick.x1,
+      labelY: pick.y1,
+      remarkX: pick.x1,
+      remarkY: pick.y1 + 11
+    }
+    return { ...item, ...pos }
   })
-  return out
+
+  /*
+   * 二级分支点（吊线脚下的 A1 / A1.1）：标签同样落位，备注另起一行。母件轮廓、
+   * 吊线和旁边的接插件都算障碍，所以不会压到护套上。
+   */
+  const sideOut = sides.map((item) => {
+    const text = item.mm === null ? item.label : `${item.label} ${item.mm}`
+    const labelW = textW(text) + 2
+    const remark = item.remark.trim()
+    const remarkW = remark === '' ? 0 : textW(remark) + 4
+    const w = Math.max(labelW, remarkW)
+    const h = remark === '' ? 10 : 21
+    const x = item.x
+    const y = item.y
+    const candidates: LabelBox[] = [
+      { x1: x + 9, y1: y - 5, x2: x + 9 + w, y2: y - 5 + h },
+      { x1: x - 9 - w, y1: y - 5, x2: x - 9, y2: y - 5 + h },
+      { x1: x + 9, y1: y + 9, x2: x + 9 + w, y2: y + 9 + h },
+      { x1: x - 9 - w, y1: y + 9, x2: x - 9, y2: y + 9 + h },
+      { x1: x + 9, y1: y - 9 - h, x2: x + 9 + w, y2: y - 9 },
+      { x1: x - 9 - w, y1: y - 9 - h, x2: x - 9, y2: y - 9 }
+    ]
+    const pick = pickBox(candidates)
+    return {
+      ...item,
+      labelX: pick.x1,
+      labelY: pick.y1,
+      remarkX: pick.x1,
+      remarkY: pick.y1 + 11
+    }
+  })
+  return { branches: out, sides: sideOut }
 }
 
 /**
@@ -447,11 +508,16 @@ export interface BoardBranch {
   name: string
   /** 图上标的短名（`A`）：节点名可能就是「分支点 A」，取末字。 */
   short: string
+  /** 备注（结构里填的节点备注）：有值就画在标签下一行，已经过碰撞避让。 */
+  remark: string
   /** 主干上的 x。 */
   x: number
   /** 标签左上角（画的时候 `textBaseline = 'top'`）：由 `placeBranchLabels` 选位，避开线条和其它文字。 */
   labelX: number
   labelY: number
+  /** 备注左上角（和标签同一个块，下一行）。 */
+  remarkX: number
+  remarkY: number
   /** 距根的累计实际长度（mm）。 */
   mm: number
   /** 从上游进到这一点的线数。 */
@@ -507,6 +573,13 @@ export interface BoardSideBranch {
   fromY: number
   /** 图上标的字：`A1`。 */
   label: string
+  /** 备注（该分支点节点上填的）：有值就画在标签下一行。 */
+  remark: string
+  /** 标签 / 备注左上角：由 `placeBranchLabels` 在模型里算好（避让线条与护套）。 */
+  labelX: number
+  labelY: number
+  remarkX: number
+  remarkY: number
   /** 这一段的 mm。 */
   mm: number | null
   side: 'up' | 'down'
@@ -707,6 +780,13 @@ interface SideBranch {
   mm: number | null
   side: 'up' | 'down'
   label: string
+  /** 备注（该分支点节点上填的）。 */
+  remark: string
+  /** 标签 / 备注左上角（buildBoard 收尾由 placeBranchLabels 算好）。 */
+  labelX: number
+  labelY: number
+  remarkX: number
+  remarkY: number
   /** 下面那几台接插件的横向位置（相对 `x`）：多于一台时环两侧要拉一条横线。 */
   dxs: number[]
   /** 第几层侧枝（0 = 一级吊线脚下那一层）。 */
@@ -717,6 +797,7 @@ interface SideBranch {
 interface BranchSpot {
   nodeId: string
   name: string
+  remark: string
   short: string
   x: number
   /** 距根的累计长度。 */
@@ -827,6 +908,11 @@ function readPlacements(source: BoardSource): {
         mm: kid.lengthMm,
         side,
         label,
+        remark: (spotNode.remark ?? '').trim(),
+        labelX: x + 9,
+        labelY: ringY - 5,
+        remarkX: x + 9,
+        remarkY: ringY + 6,
         dxs,
         depth
       })
@@ -1006,6 +1092,7 @@ function readPlacements(source: BoardSource): {
       spots.push({
         nodeId: cursor.id,
         name: named === '' ? '分支点' : named,
+        remark: (cursor.remark ?? '').trim(),
         short,
         x,
         mm: mmRun,
@@ -1535,9 +1622,12 @@ function buildBranches(
       id: spot.nodeId,
       name: spot.name,
       short,
+      remark: spot.remark,
       x: spot.x,
       labelX: spot.x + 7,
       labelY: TRUNK_Y + 6,
+      remarkX: spot.x + 7,
+      remarkY: TRUNK_Y + 17,
       mm: spot.mm,
       pass,
       own,
@@ -2004,7 +2094,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   const segments = spreadSegmentLabels(
     segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))
   )
-  const branchesWithLabels = placeBranchLabels(
+  const { branches: branchesWithLabels, sides: sidesWithLabels } = placeBranchLabels(
     branches,
     houses,
     stems,
@@ -2016,12 +2106,35 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     right
   )
 
+  // 护套外三行字（编号 / 名称 / 型号）在四侧都要留得下：上方约 55、下方约 42、左右按件号长度留 64。
+  let bx1 = x1 - 64
+  let by1 = Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 62
+  let bx2 = x2 + 64
+  let by2 = y2 + 52
+  for (const item of branchesWithLabels) {
+    const w = Math.max(textW(`${item.short} ${item.own}\u00b7${item.along}`) + 7.4, textW(item.remark) + 4)
+    const h = item.remark === '' ? 10 : 21
+    bx1 = Math.min(bx1, item.labelX - 4)
+    bx2 = Math.max(bx2, item.labelX + w + 4)
+    by1 = Math.min(by1, item.labelY - 4)
+    by2 = Math.max(by2, item.labelY + h + 4)
+  }
+  for (const item of sidesWithLabels) {
+    const text = item.mm === null ? item.label : `${item.label} ${item.mm}`
+    const w = Math.max(textW(text) + 2, textW(item.remark) + 4)
+    const h = item.remark === '' ? 10 : 21
+    bx1 = Math.min(bx1, item.labelX - 4)
+    bx2 = Math.max(bx2, item.labelX + w + 4)
+    by1 = Math.min(by1, item.labelY - 4)
+    by2 = Math.max(by2, item.labelY + h + 4)
+  }
+
   return {
     houses,
     branches: branchesWithLabels,
     runs,
     forks,
-    sideBranches: sides,
+    sideBranches: sidesWithLabels,
     splices: shownSplices,
     stems,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
@@ -2031,10 +2144,10 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
        * 四周留 40：编号/型号现在画在护套外面（见 `boardDraw` 的 `pillTitle`），
        * 上挂件往上写两行约 31 高，还得让开插合面的舌，留 24 会被裁掉字头。
        */
-      x1: x1 - 40,
-      y1: Math.min(y1, ...shownSplices.filter((item) => item.placed).map((item) => item.y)) - 40,
-      x2: x2 + 40,
-      y2: y2 + 40
+      x1: bx1,
+      y1: by1,
+      x2: bx2,
+      y2: by2
     }
   }
 }

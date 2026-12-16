@@ -746,6 +746,8 @@ pub struct Node {
     /// 接插件 id（只有「接插件」类节点才有）。
     pub connector: String,
     pub name: String,
+    /// 备注：给人看的补充说明（分支点上会画到线束图里，带避让）。
+    pub remark: String,
     pub coord: String,
 }
 

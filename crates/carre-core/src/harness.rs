@@ -168,7 +168,7 @@ impl Harness {
             .map(|node| {
                 serde_json::json!({
                     "id": node.id, "类型": node.kind, "接插件": node.connector,
-                    "名称": node.name, "坐标": node.coord,
+                    "名称": node.name, "备注": node.remark, "坐标": node.coord,
                 })
             })
             .collect();
@@ -240,6 +240,7 @@ impl Harness {
                     kind: text_at(node, "类型"),
                     connector: text_at(node, "接插件"),
                     name: text_at(node, "名称"),
+                    remark: text_at(node, "备注"),
                     coord: text_at(node, "坐标"),
                 })
                 .collect(),

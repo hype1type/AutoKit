@@ -453,41 +453,56 @@ function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardP
   const cx = house.x + house.w / 2
   const cy = house.y + house.h / 2
   /*
-   * 第二行写**名称**（「顶灯 1」「行李架总插头」）；名称没填才退回型号，老数据不至于空一行。
-   * 型号仍然在接插件属性里能查到 —— 图上这一行要的是「这是哪台设备」，不是件号。
+   * 三行：编号、名称（有才写）、型号（始终显示，空写 —）。
+   * 以前名称有值时型号被吞掉；用户要在图上直接认件号，所以型号固定占一行。
    */
-  const sub = house.name.trim() !== '' ? house.name : house.model === '' ? '\u2014' : house.model
+  const code = house.code
+  const name = house.name.trim()
+  const model = house.model.trim()
+  const subLines = name !== '' ? [name, model === '' ? '\u2014' : model] : [model === '' ? '\u2014' : model]
+  const lines = [code, ...subLines]
+  const LINE_H = 11
 
   ctx.save()
+  ctx.font = HEAD_FONT
+  ctx.fillStyle = pal.ink
   if (house.side === 'down') {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
-    ctx.font = HEAD_FONT
-    ctx.fillStyle = pal.ink
-    ctx.fillText(house.code, cx, house.y + house.h + 12)
+    ctx.fillText(code, cx, house.y + house.h + 12)
     ctx.font = SUB_FONT
     ctx.fillStyle = pal.muted
-    ctx.fillText(sub, cx, house.y + house.h + 23)
+    for (let i = 0; i < subLines.length; i += 1) {
+      ctx.fillText(subLines[i], cx, house.y + house.h + 23 + i * LINE_H)
+    }
   } else if (house.side === 'left' || house.side === 'right') {
     const tx = house.side === 'left' ? house.x - 7 : house.x + house.w + 7
     ctx.textAlign = house.side === 'left' ? 'right' : 'left'
-    ctx.textBaseline = 'bottom'
-    ctx.font = HEAD_FONT
-    ctx.fillStyle = pal.ink
-    ctx.fillText(house.code, tx, cy - 1)
+    ctx.textBaseline = 'top'
+    const top = cy - (lines.length * LINE_H) / 2
+    ctx.fillText(code, tx, top)
     ctx.font = SUB_FONT
     ctx.fillStyle = pal.muted
-    ctx.fillText(sub, tx, cy + 10)
+    for (let i = 0; i < subLines.length; i += 1) {
+      ctx.fillText(subLines[i], tx, top + (i + 1) * LINE_H)
+    }
   } else {
-    // `up` / `on`：护套上方是空白（端子线在下面），两行往上叠，给舌留出 8 的空
+    // `up` / `on`：护套上方是空白，行序从上到下 = 编号、名称、型号
     ctx.textAlign = 'center'
     ctx.textBaseline = 'bottom'
-    ctx.font = SUB_FONT
-    ctx.fillStyle = pal.muted
-    ctx.fillText(sub, cx, house.y - 14)
-    ctx.font = HEAD_FONT
-    ctx.fillStyle = pal.ink
-    ctx.fillText(house.code, cx, house.y - 25)
+    const bottom = house.y - 14
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i]
+      const y = bottom - (lines.length - 1 - i) * LINE_H
+      if (i === 0) {
+        ctx.font = HEAD_FONT
+        ctx.fillStyle = pal.ink
+      } else {
+        ctx.font = SUB_FONT
+        ctx.fillStyle = pal.muted
+      }
+      ctx.fillText(line, cx, y)
+    }
   }
   ctx.restore()
 }
@@ -781,6 +796,10 @@ function drawBranches(
     ctx.textBaseline = 'top'
     // 位置在模型里选过（避让线条/别的文字），这里不再自己定偏移
     ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.labelX, item.labelY)
+    if (item.remark.trim() !== '') {
+      ctx.fillStyle = pal.muted
+      ctx.fillText(item.remark.trim(), item.remarkX, item.remarkY)
+    }
 
     /*
      * 名字只在鼠标停上去时出：`A` 是图纸上的位置记号，「分支点 A · 顶灯 A 总」是结构抽屉里那行名称。
@@ -886,8 +905,12 @@ function drawSideBranches(
     ctx.font = DIM_FONT
     ctx.fillStyle = focused ? pal.accent : pal.dimText
     ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(item.mm === null ? item.label : `${item.label} ${item.mm}`, item.x + 6, item.y)
+    ctx.textBaseline = 'top'
+    ctx.fillText(item.mm === null ? item.label : `${item.label} ${item.mm}`, item.labelX, item.labelY)
+    if (item.remark.trim() !== '') {
+      ctx.fillStyle = focused ? pal.accent : pal.muted
+      ctx.fillText(item.remark.trim(), item.remarkX, item.remarkY)
+    }
   }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
