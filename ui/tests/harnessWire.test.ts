@@ -432,14 +432,14 @@ describe('搭铁点端点', () => {
   })
 })
 
-describe('导线颜色：下拉显示中文 + 英文代号', () => {
-  it('黄色 Y、红色 R 这类显示名', () => {
-    expect(wireColorLabel('黄')).toBe('黄色 Y')
-    expect(wireColorLabel('红')).toBe('红色 R')
-    expect(wireColorLabel('黑')).toBe('黑色 B')
-    expect(wireColorLabel('蓝')).toBe('蓝色 U')
-    expect(wireColorLabel('棕')).toBe('棕色 Br')
-    expect(wireColorLabel('灰')).toBe('灰色 Gr')
+describe('导线颜色：下拉显示英文代号 + 中文色名', () => {
+  it('Y黄色、R红色 这类显示名（字母在前）', () => {
+    expect(wireColorLabel('黄')).toBe('Y黄色')
+    expect(wireColorLabel('红')).toBe('R红色')
+    expect(wireColorLabel('黑')).toBe('B黑色')
+    expect(wireColorLabel('蓝')).toBe('U蓝色')
+    expect(wireColorLabel('棕')).toBe('Br棕色')
+    expect(wireColorLabel('灰')).toBe('Gr灰色')
   })
 
   it('国标 11 色都有代号，且代号不重复', () => {

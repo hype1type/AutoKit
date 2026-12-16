@@ -43,10 +43,10 @@ export const WIRE_COLOR_CODES: Record<string, string> = {
   粉: 'P'
 }
 
-/** 颜色下拉显示名：`黄` → `黄色 Y`；自定义颜色（allow-create）原样显示。 */
+/** 颜色下拉显示名：`黄` → `Y黄色`；自定义颜色（allow-create）原样显示。 */
 export function wireColorLabel(color: string): string {
   const code = WIRE_COLOR_CODES[color]
-  return code ? `${color}色 ${code}` : color
+  return code ? `${code}${color}色` : color
 }
 
 /** 长度来源。**填了长度就必须选一个**，空着等于「不知从哪来的」。 */
