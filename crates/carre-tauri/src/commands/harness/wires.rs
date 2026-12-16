@@ -8,7 +8,7 @@
 
 use tauri::State;
 
-use carre_core::harness::{self, Harness, Node, PinSet, Wire};
+use carre_core::harness::{self, GroundPoint, Harness, Node, PinSet, Wire};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -27,18 +27,22 @@ fn id_number(id: &str, prefix: &str) -> u32 {
 /// 打开导线页：全表 + 统计 + 历史清单。
 pub fn wire_doc(project: &str, harness_id: &str) -> CmdResult<WireDoc> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
+    let power = harness::load_power(project.trim());
+    Ok(collect_wire_doc(&harness, &power.grounds))
 }
 
 /// 组装导线页：表从分片读，统计与历史都是现算的（**不落盘**）。
-pub(super) fn collect_wire_doc(harness: &Harness) -> WireDoc {
+///
+/// 统计必须带上搭铁点：`gnd:` 端点不在本束接插件里，少了它就会把一根
+/// 正常压到车身螺栓上的地线一直报成「端点失效」。
+pub(super) fn collect_wire_doc(harness: &Harness, grounds: &[GroundPoint]) -> WireDoc {
     let wires = harness.load_wires();
     let sets: Vec<PinSet> = harness
         .connectors
         .iter()
         .map(|connector| harness.load_pins(&connector.id))
         .collect();
-    let stats = harness::wire_stats(&wires, &harness.connectors, &sets, &harness.nodes);
+    let stats = harness::wire_stats(&wires, &harness.connectors, &sets, &harness.nodes, grounds);
     WireDoc {
         wires: wires.iter().map(WireRow::of).collect(),
         splices: harness::splices(&harness.nodes)
@@ -181,7 +185,7 @@ pub fn save_wires(
     harness.nodes = all_nodes;
     harness.save().map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
+    Ok(collect_wire_doc(&harness, &power.grounds))
 }
 
 /// 恢复到某份历史快照。
@@ -192,7 +196,8 @@ pub fn restore_wires(project: &str, harness_id: &str, stamp: &str) -> CmdResult<
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let wires = harness.snapshot(stamp.trim()).map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
-    Ok(collect_wire_doc(&harness))
+    let power = harness::load_power(project.trim());
+    Ok(collect_wire_doc(&harness, &power.grounds))
 }
 
 #[tauri::command]

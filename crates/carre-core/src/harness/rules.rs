@@ -146,8 +146,15 @@ fn end_ok(
     from: bool,
     used: &BTreeSet<(String, String)>,
     live: &BTreeSet<&str>,
+    grounds: &[GroundPoint],
 ) -> bool {
     let end = wire_end(wire, from);
+    if end.is_conflict() {
+        return false;
+    }
+    if let Some(id) = end.ground_id() {
+        return grounds.iter().any(|item| item.id.trim() == id);
+    }
     if end.is_node() {
         return live.contains(end.node.trim());
     }
@@ -175,6 +182,7 @@ pub fn wire_stats(
     connectors: &[Connector],
     sets: &[PinSet],
     nodes: &[Node],
+    grounds: &[GroundPoint],
 ) -> WireStats {
     let used = used_pins(connectors, sets);
     let live = node_ids(nodes);
@@ -192,7 +200,9 @@ pub fn wire_stats(
             Some(_) if wire.length_src.trim().is_empty() => out.no_length_src += 1,
             Some(_) => {}
         }
-        if !end_ok(wire, true, &used, &live) || !end_ok(wire, false, &used, &live) {
+        if !end_ok(wire, true, &used, &live, grounds)
+            || !end_ok(wire, false, &used, &live, grounds)
+        {
             out.dangling += 1;
         }
         *seen.entry(wire.no.trim()).or_insert(0) += 1;

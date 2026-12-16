@@ -582,13 +582,36 @@ fn wire_stats_separate_the_two_kinds_of_missing_length() {
     sourced.length_mm = Some(800);
     sourced.length_src = "估算".to_string();
 
-    let stats = wire_stats(&[missing, sourced], &connectors, &sets, &[]);
+    let stats = wire_stats(&[missing, sourced], &connectors, &sets, &[], &[]);
     assert_eq!(stats.total, 2);
     assert_eq!(stats.no_wire, 1);
     assert_eq!(stats.no_length, 1);
     assert_eq!(stats.no_length_src, 0);
     assert_eq!(stats.dangling, 0);
     assert_eq!(stats.duplicate_no, 0);
+}
+
+/// 搭铁点上的地线不算端点失效：`gnd:` 不是本束的节点，得按电源页的搭铁点查。
+#[test]
+fn wire_stats_accepts_existing_ground_and_counts_missing_ground() {
+    let wire = Wire {
+        no: "W0027".to_string(),
+        from_connector: "c-0001".to_string(),
+        from_pin: "1".to_string(),
+        to_node: "gnd:gp-0001".to_string(),
+        ..Wire::default()
+    };
+    let (connectors, sets) = wiring_fixture();
+    let live: Vec<Node> = Vec::new();
+    let grounds = vec![GroundPoint {
+        id: "gp-0001".to_string(),
+        ..GroundPoint::default()
+    }];
+    let stats = wire_stats(&[wire.clone()], &connectors, &sets, &live, &grounds);
+    assert_eq!(stats.dangling, 0, "搭铁点真实存在时不该报端点失效");
+
+    let stats = wire_stats(&[wire], &connectors, &sets, &live, &[]);
+    assert_eq!(stats.dangling, 1, "搭铁点被删了才该报失效");
 }
 
 // ───────────────────────────── 导线：分片与历史 ─────────────────────────────

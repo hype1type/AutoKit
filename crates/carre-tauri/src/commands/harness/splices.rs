@@ -145,7 +145,8 @@ pub fn save_splices(
     if !renames.is_empty() {
         harness.save_wires(&wires).map_err(invalid_owned)?;
     }
-    Ok(collect_wire_doc(&harness))
+    let power = harness::load_power(project.trim());
+    Ok(collect_wire_doc(&harness, &power.grounds))
 }
 
 #[tauri::command]
