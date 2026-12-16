@@ -2984,4 +2984,4 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 ### 54.3 测试
 
 `harnessCheck.test.ts` 新增 `describe('导线表自身：自环、重号、缺线长，以及空信号、保险丝位置')` 11 条，`harnessCheck.test.ts` 65 条全过。
-全量前端 / `vue-tsc` / `vite build` / `cargo build` 本轮按用户要求**暂未跑**。
+基线：前端 **119 files / 1421 tests** 全过；`vue-tsc` 干净；`vite build`、`cargo build -p carre-tauri` 通过。
