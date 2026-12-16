@@ -31,6 +31,8 @@ import { listElectric, type PartRow } from '../../api/electric'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
+import { writeTextFile } from '../../api/system'
+import { boardToSvg } from '../../ui/harnessBoard/boardSvg'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
 
 const props = defineProps<{
@@ -617,6 +619,43 @@ async function exportPng(): Promise<void> {
   }
 }
 
+/**
+ * 导出 SVG：矢量图，放大不糊。
+ *
+ * 和导出 PNG 走同一套 `drawBoard`，只是把绘制指令记成 SVG 路径和文字；
+ * 出图范围是当前画板（总图 / 分支 / 功能视图），固定浅色纸。
+ */
+async function exportSvg(): Promise<void> {
+  const data = board.value
+  if (data === null || data.houses.length === 0) return
+  const svg = boardToSvg(data, {
+    zoom: 1,
+    checked: checked.value,
+    sideFocus: sideFocus.value,
+    spliceFocus: spliceFocus.value,
+    flagged: flagged.value,
+    branchFocus: hoverBranch.value,
+    linkStyle: linkStyle.value
+  })
+  const name =
+    kind.value === 'branch' && branchId.value !== ''
+      ? `线束图-分支-${branchId.value}.svg`
+      : kind.value === 'feature' && featureValue.value !== ''
+        ? `线束图-功能-${featureValue.value}.svg`
+        : '线束图-总图.svg'
+  try {
+    const path = await saveDialog({
+      defaultPath: name,
+      filters: [{ name: 'SVG 矢量图', extensions: ['svg'] }]
+    })
+    if (path === null || path === '') return
+    await writeTextFile(path, svg)
+    toastOk(`已导出 SVG 矢量图（可无损放大）：${path}`)
+  } catch (err) {
+    toastError(err, '导出 SVG')
+  }
+}
+
 /** 核对：把分支点标成已看过。**只改图上的一圈颜色，不写任何数据** —— 这一步是人在看，不是软件在下结论。 */
 function confirmBranch(): void {
   const item = picked.value
@@ -922,8 +961,11 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           校验 {{ issues.length }}
         </button>
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
-        <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
-          导出
+        <button type="button" class="btn wide" title="导出 PNG 位图（固定 2 倍，整张图）" :disabled="board === null || board.houses.length === 0" @click="exportPng">
+          导出 PNG
+        </button>
+        <button type="button" class="btn wide" title="导出 SVG 矢量图：放大不糊，适合打印 / 贴工艺文件" :disabled="board === null || board.houses.length === 0" @click="exportSvg">
+          导出 SVG
         </button>
         <button
           v-if="!standalone"
