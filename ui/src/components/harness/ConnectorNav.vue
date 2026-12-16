@@ -117,7 +117,10 @@ function add(): void {
             <span class="code mono">{{ item.code || '新接插件' }}</span>
             <span class="cav">{{ item.cavities }} 孔</span>
           </div>
-          <div class="l2 mono">{{ item.model || '未选型号' }}</div>
+          <div class="name" :class="{ empty: !(item.name ?? '').trim() }" :title="item.name">
+            {{ (item.name ?? '').trim() || '未填名称' }}
+          </div>
+          <div class="l2 mono" :title="item.model">{{ item.model || '未选型号' }}</div>
           <div class="bar"><i :style="{ width: `${pct(item)}%` }" /></div>
           <div class="meta">
             <span v-if="item.role">{{ item.role }} · {{ item.cavities }} 孔</span>
@@ -249,6 +252,21 @@ function add(): void {
   font-size: 10.5px;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
+}
+
+.name {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name.empty {
+  font-weight: 400;
+  color: var(--hint-text);
 }
 
 .l2 {

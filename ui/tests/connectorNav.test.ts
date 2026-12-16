@@ -64,14 +64,19 @@ function mountNav(connectors: ConnectorRow[], active = 0, housings: PartRow[] = 
 }
 
 describe('接插件目录', () => {
-  it('一个接插件一行：编号、角色孔数、型号都在', () => {
-    const { wrapper } = mountNav([row({}), row({ id: 'c-0002', code: 'HX-0101.C02', cavities: 4 })])
+  it('一个接插件一行：编号、名称、角色孔数、型号都在', () => {
+    const { wrapper } = mountNav([
+      row({ name: '顶灯 1' }),
+      row({ id: 'c-0002', code: 'HX-0101.C02', cavities: 4 })
+    ])
 
     const rows = wrapper.findAll('.entry')
     expect(rows).toHaveLength(2)
     // 目录里不显示序号：竖排列表硬塞一个数字列，只会挤掉编号和型号
     expect(rows[0].find('.idx').exists()).toBe(false)
     expect(rows[0].text()).toContain('HX-0101.C01')
+    expect(rows[0].text()).toContain('顶灯 1')
+    expect(rows[1].text()).toContain('未填名称')
     expect(rows[0].text()).toContain('插座 · 2 孔')
     expect(rows[0].text()).toContain('DJ7021-6.3-21')
     expect(rows[1].text()).toContain('4 孔')

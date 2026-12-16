@@ -80,9 +80,12 @@ function countText(items: MaterialRow[]): string {
     <!-- 缺项：必须显示、不许折叠。少了几十颗端子的清单比没有清单更危险 -->
     <div v-if="gaps.length" class="gapbar">
       <span class="ic">!</span>
-      <span>
-        <b>{{ gaps.length }} 处没算进去</b> —— 这份清单不全，补完再发出去：{{ gaps.join('；') }}
-      </span>
+      <div class="gap-body">
+        <div><b>{{ gaps.length }} 处没算进去</b> —— 这份清单不全，补完再发出去：</div>
+        <ul class="gap-list">
+          <li v-for="(gap, index) in gaps" :key="index">{{ gap }}</li>
+        </ul>
+      </div>
     </div>
 
     <div class="bom-wrap">
@@ -196,6 +199,22 @@ function countText(items: MaterialRow[]): string {
   color: var(--card-title-warn);
   font-size: 11.5px;
   line-height: 1.55;
+}
+
+.gap-body {
+  min-width: 0;
+}
+
+.gap-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gap-list li {
+  overflow-wrap: anywhere;
 }
 
 .gapbar .ic {
