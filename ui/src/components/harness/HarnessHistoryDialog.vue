@@ -20,6 +20,7 @@ import {
   type HarnessVersionInfo
 } from '../../api/harness'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
+import HarnessDiffView from './HarnessDiffView.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -48,18 +49,21 @@ const diff = ref<HarnessDiff | null>(null)
 
 const entries = computed(() => doc.value?.entries ?? [])
 const activeEntry = computed(() => entries.value.find((item) => item.stamp === activeStamp.value))
+const rightInfo = computed<HarnessVersionInfo | undefined>(() => {
+  if (!rightStamp.value) return doc.value?.current
+  return entries.value.find((item) => item.stamp === rightStamp.value)
+})
 const rightOptions = computed(() => [
-  { stamp: '', label: `当前内容（${doc.value?.current.at || '磁盘' }）` },
+  { stamp: '', label: '当前内容（磁盘）' },
   ...entries.value
     .filter((item) => item.stamp !== activeStamp.value)
     .map((item) => ({ stamp: item.stamp, label: item.at || item.stamp }))
 ])
+const leftCaption = computed(() => activeEntry.value?.at || activeStamp.value || '—')
+const rightCaption = computed(() =>
+  rightStamp.value ? rightInfo.value?.at || rightStamp.value : '当前内容'
+)
 
-function changeText(change: string): string {
-  if (change === 'added') return '新增'
-  if (change === 'removed') return '删除'
-  return '修改'
-}
 
 function versionText(version: HarnessVersionInfo | undefined): string {
   if (!version) return '—'
@@ -201,13 +205,14 @@ watch(
         </div>
         <template v-else>
           <div class="cmp-bar">
-            <div class="cmp-pick">
-              <span class="label">历史版本</span>
-              <span class="picked mono">{{ activeEntry?.at || '—' }}</span>
+            <div class="side-card side-a">
+              <span class="side-tag">A · 基准版本（历史）</span>
+              <span class="picked mono">{{ leftCaption }}</span>
+              <span class="side-stats">{{ versionText(activeEntry) }}</span>
             </div>
             <span class="cmp-arrow">→</span>
-            <div class="cmp-pick">
-              <span class="label">对比到</span>
+            <div class="side-card side-b">
+              <span class="side-tag">B · 对比版本</span>
               <el-select v-model="rightStamp" size="small" class="right-pick" @change="loadDiff">
                 <el-option
                   v-for="option in rightOptions"
@@ -216,61 +221,33 @@ watch(
                   :value="option.stamp"
                 />
               </el-select>
+              <span class="side-stats">{{ versionText(rightInfo) }}</span>
             </div>
-            <div class="cmp-summary" v-if="diff">
-              <span v-if="diff.totalChanges === 0" class="same">内容一致</span>
-              <span v-else><b>{{ diff.totalChanges }}</b> 处差异</span>
+            <div class="cmp-actions">
+              <div class="cmp-summary" v-if="diff">
+                <span v-if="diff.totalChanges === 0" class="same">内容一致</span>
+                <span v-else><b>{{ diff.totalChanges }}</b> 处差异</span>
+              </div>
+              <el-button
+                size="small"
+                type="warning"
+                plain
+                :loading="busy"
+                :disabled="!activeStamp"
+                @click="restore"
+              >
+                恢复 A 版本
+              </el-button>
             </div>
-            <el-button
-              size="small"
-              type="warning"
-              plain
-              :loading="busy"
-              :disabled="!activeStamp"
-              @click="restore"
-            >
-              恢复到这个版本
-            </el-button>
           </div>
 
-          <div class="diff-scroll" v-loading="diffLoading">
-            <div v-if="!activeStamp" class="empty-tip">左边选一份历史版本开始对比。</div>
-            <template v-else-if="diff">
-              <div v-if="!diff.sections.length" class="same-box">
-                这两个版本内容一致，没有需要恢复的差异。
-              </div>
-              <section v-for="section in diff.sections" :key="section.key" class="diff-section">
-                <header class="sec-head">
-                  <span class="sec-title">{{ section.title }}</span>
-                  <span class="sec-counts">
-                    <span v-if="section.added" class="chip add">+{{ section.added }} 新增</span>
-                    <span v-if="section.removed" class="chip del">-{{ section.removed }} 删除</span>
-                    <span v-if="section.changed" class="chip mod">~{{ section.changed }} 修改</span>
-                  </span>
-                </header>
-                <div
-                  v-for="(row, index) in section.rows"
-                  :key="`${section.key}-${row.label}-${index}`"
-                  class="diff-row"
-                  :class="row.change"
-                >
-                  <div class="row-head">
-                    <span class="badge" :class="row.change">{{ changeText(row.change) }}</span>
-                    <span class="row-label">{{ row.label }}</span>
-                    <span v-if="row.note" class="row-note">{{ row.note }}</span>
-                  </div>
-                  <div v-if="row.fields.length" class="row-fields">
-                    <div v-for="field in row.fields" :key="field.field" class="field-line">
-                      <span class="f-name">{{ field.field }}</span>
-                      <span class="f-before">{{ field.before }}</span>
-                      <span class="f-arrow">→</span>
-                      <span class="f-after">{{ field.after }}</span>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            </template>
-          </div>
+          <HarnessDiffView
+            :diff="diff"
+            :left-caption="leftCaption"
+            :right-caption="rightCaption"
+            :loading="diffLoading"
+            :has-active="!!activeStamp"
+          />
         </template>
       </section>
     </div>
@@ -376,41 +353,74 @@ watch(
 
 .cmp-bar {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
+  gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
 
-.cmp-pick {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.side-card {
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--toolbar-bg);
 }
 
-.cmp-pick .label {
-  font-size: 11.5px;
+.side-card.side-a {
+  border-left: 3px solid var(--accent);
+}
+
+.side-card.side-b {
+  border-left: 3px solid var(--card-title-warn);
+}
+
+.side-tag {
+  font-size: 10.5px;
   color: var(--muted);
   white-space: nowrap;
 }
 
-.cmp-pick .picked {
+.side-card .picked {
   font-size: 12px;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-stats {
+  font-size: 10.5px;
+  color: var(--hint-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .right-pick {
-  width: 210px;
+  width: 100%;
 }
 
 .cmp-arrow {
-  color: var(--hint-text);
+  align-self: center;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.cmp-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
 }
 
 .cmp-summary {
-  margin-left: auto;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -418,18 +428,11 @@ watch(
 
 .cmp-summary b {
   color: var(--card-title-warn);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .cmp-summary .same {
   color: var(--ok);
-}
-
-.diff-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px;
 }
 
 .empty-tip {
@@ -447,150 +450,6 @@ watch(
   line-height: 1.8;
   color: var(--muted);
 }
-
-.same-box {
-  padding: 18px;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
-  text-align: center;
-  font-size: 12.5px;
-  color: var(--ok);
-}
-
-.diff-section + .diff-section {
-  margin-top: 14px;
-}
-
-.sec-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 2px 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sec-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.sec-counts {
-  display: flex;
-  gap: 5px;
-  margin-left: auto;
-}
-
-.chip {
-  padding: 0 6px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  line-height: 18px;
-}
-
-.chip.add {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
-}
-
-.chip.del {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-
-.chip.mod {
-  color: var(--card-title-warn);
-  background: color-mix(in srgb, var(--card-title-warn) 14%, transparent);
-}
-
-.diff-row {
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.diff-row:last-child {
-  border-bottom: none;
-}
-
-.row-head {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-}
-
-.badge {
-  flex: 0 0 auto;
-  padding: 0 5px;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 17px;
-}
-
-.badge.added {
-  color: var(--ok);
-  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
-}
-
-.badge.removed {
-  color: var(--danger);
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
-}
-
-.badge.changed {
-  color: var(--card-title-warn);
-  border: 1px solid color-mix(in srgb, var(--card-title-warn) 45%, transparent);
-}
-
-.row-label {
-  font-size: 12px;
-  color: var(--text);
-  word-break: break-all;
-}
-
-.row-note {
-  font-size: 11.5px;
-  color: var(--muted);
-  word-break: break-all;
-}
-
-.row-fields {
-  margin: 5px 0 0 34px;
-  padding: 5px 8px;
-  border-left: 2px solid var(--border);
-  background: color-mix(in srgb, var(--toolbar-bg) 60%, transparent);
-  border-radius: 0 4px 4px 0;
-}
-
-.field-line {
-  display: grid;
-  grid-template-columns: 86px minmax(0, 1fr) 18px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  padding: 2px 0;
-  font-size: 11.5px;
-}
-
-.f-name {
-  color: var(--muted);
-}
-
-.f-before {
-  color: var(--danger);
-  text-decoration: line-through;
-  word-break: break-all;
-}
-
-.f-arrow {
-  color: var(--hint-text);
-  text-align: center;
-}
-
-.f-after {
-  color: var(--ok);
-  word-break: break-all;
-}
-
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
