@@ -947,8 +947,8 @@ function drawSplices(
     ctx.fillStyle = focused ? pal.accent : pal.splice
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    const head = item.count > 1 ? `${item.name}\u00d7${item.count}` : item.name
-    const text = item.gain > 0 ? `${head} ${item.incoming}\u2192${item.outgoing}` : head
+    const head = item.name === '' ? item.id : item.name
+    const text = item.incoming + item.outgoing > 0 ? `${head} ${item.incoming}\u2192${item.outgoing}` : head
     ctx.fillText(text, item.x + 6, item.y)
   }
   ctx.textAlign = 'left'

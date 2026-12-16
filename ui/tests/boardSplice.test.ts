@@ -141,6 +141,41 @@ describe('并接点', () => {
     expect(s.x).toBe(a!.x)
   })
 
+  it('同一锚点上的多个并接点各自成条：名字不合并、根数不混算、上下错开', () => {
+    const base = source(true)
+    const nodes = [
+      ...base.tree!.nodes,
+      node('ns2', '并接点', '', 'J2'),
+      node('ns3', '并接点', '', 'J3')
+    ]
+    const wires = [
+      ...(base.wires ?? []),
+      wire({ connector: 'c1', pin: '2' }, { node: 'ns2' }),
+      wire({ node: 'ns2' }, { connector: 'c2', pin: '2' }),
+      wire({ node: 'ns2' }, { connector: 'c3', pin: '2' }),
+      wire({ connector: 'c1', pin: '3' }, { node: 'ns3' }),
+      wire({ node: 'ns3' }, { connector: 'c2', pin: '3' }),
+      wire({ node: 'ns3' }, { connector: 'c3', pin: '3' })
+    ]
+    const board = buildBoard(
+      {
+        ...base,
+        tree: { ...base.tree!, nodes },
+        wires,
+        splices: [
+          ...(base.splices ?? []),
+          { id: 'ns2', name: 'J2' },
+          { id: 'ns3', name: 'J3' }
+        ]
+      },
+      { kind: 'all' }
+    )
+    expect(board.splices.map((item) => item.name)).toEqual(['S1', 'J2', 'J3'])
+    expect(board.splices.map((item) => `${item.incoming}→${item.outgoing}`)).toEqual(['1→3', '1→2', '1→2'])
+    expect(new Set(board.splices.map((item) => item.x)).size).toBe(1)
+    expect(new Set(board.splices.map((item) => item.y)).size).toBe(3)
+  })
+
   it('端点被删的并接点不画图，但清单里点名（placed=false）', () => {
     const board = buildBoard(source(false), { kind: 'all' })
     expect(board.splices.length).toBe(1)

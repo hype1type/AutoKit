@@ -377,19 +377,15 @@ export interface BoardSideBranch {
  */
 export interface BoardSplice {
   id: string
-  /** 图上标的字（`S1`）。同一点上有好几个并接点时取第一个。 */
+  /** 图上标的字（`J1`）。 */
   name: string
-  /** 图上还会写 `×3`：这一处其实压了三个节点（不同信号各一个，见 `count`）。 */
-  count: number
-  /** 这一处所有并接点的名字（面板展开用）。 */
-  names: string[]
   /** 压接点的 x（和它所在的那条主干段同一个 x）。 */
   x: number
-  /** 压接点的 y。 */
+  /** 压接点的 y。同一锚点上有多个并接点时会往上错开，避免字叠在一起。 */
   y: number
-  /** 进到这里的线根数（这一处合计）。 */
+  /** 进到这里的线根数（这个并接点自己的）。 */
   incoming: number
-  /** 从这里引出去的线根数（这一处合计）。 */
+  /** 从这里引出去的线根数（这个并接点自己的）。 */
   outgoing: number
   /** 断面在这里多出来的根数：`outgoing - incoming`（> 0 就是一根主线分出几根）。 */
   gain: number
@@ -1752,13 +1748,16 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
    * 锚在主干分支点上 → 画在那个环的上方一点点；锚在某台接插件上（两端都短、没经过分支点）
    * → 画在那台接插件下面。定位不到的（端点被删了）也留着，`placed=false`，清单里点名。
    *
-   * **同一个锚点上的多个并接点合成一处画**：电气上它们必须按信号分开（不同信号压在一起就是
-   * 短路），但图上十几个紫点糊在同一个 x 上没法看，所以写成一个点 + `S1×3`，明细放清单。
+   * **每个并接点单独画、单独标名字**：电气上它们必须按信号分开（不同信号压在一起就是短路），
+   * 不能合成一个点把 J2/J3/J4 并成「J2×3」—— 那样图上既看不出各是哪个点，进/出根数也
+   * 加在一起算错了。落在同一锚点上的几个并接点往上错开一行，名字各写各的。
    */
+  const SPLICE_ROW_GAP = 14
   const nodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
   const spotOf = new Map(spots.map((spot) => [spot.nodeId, spot]))
   const houseOf = new Map(houses.map((house) => [house.id, house]))
-  const groups = new Map<string, BoardSplice>()
+  const stacked = new Map<string, number>()
+  const allSplices: BoardSplice[] = []
   for (const info of flow.splices.values()) {
     const spot = spotOf.get(info.anchor)
     const anchorConnector = nodeById.get(info.anchor)?.connector ?? ''
@@ -1778,31 +1777,25 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
       at = house.code
       placed = true
     }
-    const key = placed ? `${x}|${y}` : 'lost'
-    const prev = groups.get(key)
-    if (prev === undefined) {
-      groups.set(key, {
-        id: info.id,
-        name: info.name,
-        count: 1,
-        names: [info.name === '' ? info.id : info.name],
-        x,
-        y,
-        incoming: info.incoming,
-        outgoing: info.outgoing,
-        gain: info.outgoing - info.incoming,
-        at,
-        placed
-      })
-      continue
+    if (placed) {
+      const key = `${x}|${y}`
+      const row = stacked.get(key) ?? 0
+      y -= row * SPLICE_ROW_GAP
+      stacked.set(key, row + 1)
     }
-    prev.count += 1
-    prev.names.push(info.name === '' ? info.id : info.name)
-    prev.incoming += info.incoming
-    prev.outgoing += info.outgoing
-    prev.gain += info.outgoing - info.incoming
+    allSplices.push({
+      id: info.id,
+      name: info.name,
+      x,
+      y,
+      incoming: info.incoming,
+      outgoing: info.outgoing,
+      gain: info.outgoing - info.incoming,
+      at,
+      placed
+    })
   }
-  const shownSplices = [...groups.values()].filter(
+  const shownSplices = allSplices.filter(
     (item) => !item.placed || (item.x >= left - 1 && item.x <= right + 1)
   )
 

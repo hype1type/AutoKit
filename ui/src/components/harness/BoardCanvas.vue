@@ -1002,10 +1002,10 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <li
             v-for="item in board.splices"
             :key="`sp-${item.id}`"
-            :title="item.names.join('、')"
+            :title="item.name || item.id"
             @click="openSplice(item)"
           >
-            <span class="bp-name">{{ item.count > 1 ? `${item.name}×${item.count}` : item.name || item.id }}</span>
+            <span class="bp-name">{{ item.name || item.id }}</span>
             <span class="bp-mm">{{ item.placed ? item.at : '定位不到' }}</span>
             <span class="bp-flow">{{ item.incoming }}→{{ item.outgoing }}</span>
             <span class="bp-dia">{{ item.gain > 0 ? `多 ${item.gain}` : '' }}</span>
