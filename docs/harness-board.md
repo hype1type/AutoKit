@@ -3029,3 +3029,31 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 ### 56.2 测试
 
 `boardChain.test.ts` 新增 1 条（名称落到 BoardHouse）。前端 **119 files / 1426 tests** 全过，`vue-tsc` 干净，`vite build`、`cargo build -p carre-tauri` 通过；`cargo check --tests -p carre-core` 通过（carre-tauri 的测试有两个与本次无关的旧字段缺失错误，未动）。
+
+## 57. 导线颜色下拉显示英文代号（黄色 Y / 红色 R）
+
+导线表颜色、条色两个下拉原来只显示中文单字（`黄`）。现在选项 label 是 `中文色名 + 英文代号`（`黄色 Y`、`红色 R`），**存进数据的仍是中文色名**（领域模型、老数据、图纸配色都读中文，不改存储格式）。
+
+- 代号表集中在 `ui/src/ui/harnessWire.ts` 的 `WIRE_COLOR_CODES` / `wireColorLabel`，与图纸图例同一套：黑 B、白 W、红 R、黄 Y、绿 G、蓝 U、棕 Br、灰 Gr、橙 O、紫 V、粉 P。
+- `WireRowCells.vue` 的 `COLOR_OPTIONS` 用 `wireColorLabel(color)` 生成 label；`allow-create` 的自定义颜色原样显示。
+- 颜色 / 条色列宽跟着加宽（`WireRowCells.vue` 与 `WireTable.vue` 同步）：颜色 92 → 112px、条色 62 → 92px，避免 `黄色 Y` 被截断。
+
+### 57.1 测试
+
+`harnessWire.test.ts` 新增 3 条（中文→显示名、11 色代号齐全且不重复、自定义颜色原样）；`wireRowCells.test.ts` 新增 1 条（颜色与条色下拉选项 label 带代号、value 仍为中文）。
+
+## 58. 线束图独立窗口
+
+图纸工具栏右边加「独立窗口」按钮，把当前线束图开到一个单独的系统窗口里（可拖到副屏，主窗口继续看孔位 / 导线表，不再用全屏盖住主窗口）。
+
+- **后端**：`commands/board_window.rs`，窗口 label = `board`；`BoardCtx { project, harness, title }` 放进 `AppState`（和 `image_context` / `pdf_context` 同一套，不走 URL 参数）。`board_window_context` 给窗口里的前端取上下文；`open_board_window` 是 `async`（建窗要回主线程），已开时叫到前面并广播 `carre:board-open` 换线束 / 换标题，不另开第二个窗口。
+- **项目 id 必须带**：线束按项目分目录，独立窗口是新的 JS 上下文，`api/harness.ts` 的 `currentProject` 不会自动带过去；`BoardWindow.vue` 启动时先 `setHarnessProject(ctx.project)` 再挂画板。
+- **前端**：`ui/src/api/boardWindow.ts`、`BoardWindow.vue`（根组件，跟主窗口对齐深浅主题；监听 `carre:board-open` 和窗口重新获得焦点 → 重读数据）；`main.ts` 按窗口 label 分流到 `BoardWindow`；`capabilities/default.json` 的 `windows` 加 `board`。
+- **画板**：`BoardCanvas.vue` 新增可选 props `title`（窗口标题用「编号 + 名称」）与 `standalone`（独立窗口里隐藏「独立窗口」按钮）；`TreeEditor.vue` / `HarnessView.vue` 把线束标题传下来。
+- 窗口尺寸按主显示器 84% × 92%，最小 900 × 620；标题 `线束图 · HX-0102 右风道`（无标题时为「线束图」）。
+
+### 58.1 测试
+
+`boardWindow.test.ts` 新增 3 条：启动先设项目再挂画板（standalone）、`carre:board-open` 换项目 / 换线束不重开、窗口重新获得焦点让画板重读。
+
+基线：前端 **120 files / 1433 tests** 全过；`vue-tsc` 干净；`vite build`、`cargo build -p carre-tauri` 通过（1 条 linker warning）。

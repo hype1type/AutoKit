@@ -19,6 +19,7 @@ import {
   lengthText,
   parseLengthMm,
   splitEndpoint,
+  wireColorLabel,
   type EndpointNode,
   type EndpointOption
 } from '../../ui/harnessWire'
@@ -123,7 +124,7 @@ function swatch(name: string): string {
 }
 
 /** 颜色 / 长度来源的选项：模块级常量，195 行共用一份（每行现造一份就是白扔节点）。 */
-const COLOR_OPTIONS = WIRE_COLORS.map((color) => ({ value: color, label: color }))
+const COLOR_OPTIONS = WIRE_COLORS.map((color) => ({ value: color, label: wireColorLabel(color) }))
 const SOURCE_OPTIONS = LENGTH_SOURCES.map((source) => ({ value: source, label: source }))
 
 /** 线组下拉的选项。选项里不再写第二个小字（虚拟下拉只有一条 label），全名仍挂在单元格 `title` 上。 */
@@ -299,11 +300,11 @@ td {
 }
 
 .c-color {
-  width: 92px;
+  width: 112px;
 }
 
 .c-c2 {
-  width: 62px;
+  width: 92px;
 }
 
 .c-src {

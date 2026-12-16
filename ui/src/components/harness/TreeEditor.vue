@@ -30,6 +30,8 @@ import TreeInspector from './TreeInspector.vue'
 
 const props = defineProps<{
   harnessId: string
+  /** 线束「编号 + 名称」：传给画板，独立窗口标题用。 */
+  title?: string
   /** 线束里的接插件（节点要指过去，面板里也要选）。 */
   connectors: ConnectorRow[]
   /** 线束本体存过一次就 +1：接插件可能被删了，走向要重读才能报出悬空引用。 */
@@ -389,7 +391,7 @@ async function removeNodeAt(id: string): Promise<void> {
     </div>
 
     <div ref="bodyRef" class="body">
-      <BoardCanvas :harness-id="harnessId" :reload-key="boardKey" @split="splitAt" />
+      <BoardCanvas :harness-id="harnessId" :title="title" :reload-key="boardKey" @split="splitAt" />
 
       <aside v-if="structOpen" class="drawer" :style="{ width: `${drawerW}px` }">
         <div

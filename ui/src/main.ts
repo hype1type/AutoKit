@@ -11,19 +11,27 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import App from './App.vue'
 import PdfWindow from './PdfWindow.vue'
 import ImageWindow from './ImageWindow.vue'
+import BoardWindow from './BoardWindow.vue'
 import './styles/base.css'
 import { installErrorHandlers } from './ui/errors'
 
 /**
- * 三个入口共用一份产物，按**窗口 label** 分流：
- * `main` 主窗口、`pdf` 取图窗口、`image` 看大图窗口。
+ * 四个入口共用一份产物，按**窗口 label** 分流：
+ * `main` 主窗口、`pdf` 取图窗口、`image` 看大图窗口、`board` 线束图窗口。
  *
  * 为什么不用 URL 参数：`WebviewUrl::App` 收的是 PathBuf，`index.html?window=pdf`
  * 里的查询串会被当成文件名的一部分，新窗口就停在 about:blank 了（实测过）。
  * 窗口 label 是 Tauri 注入的元数据，读它不额外要权限。
  */
 const label = getCurrentWindow().label
-const root = label === 'pdf' ? PdfWindow : label === 'image' ? ImageWindow : App
+const root =
+  label === 'pdf'
+    ? PdfWindow
+    : label === 'image'
+      ? ImageWindow
+      : label === 'board'
+        ? BoardWindow
+        : App
 const app = createApp(root)
 
 app.use(createPinia())

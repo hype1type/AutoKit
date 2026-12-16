@@ -510,11 +510,11 @@ function stampText(item: WireHistoryRow): string {
 }
 
 .c-color {
-  width: 92px;
+  width: 112px;
 }
 
 .c-c2 {
-  width: 62px;
+  width: 92px;
 }
 
 .c-src {

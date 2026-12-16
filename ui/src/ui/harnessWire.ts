@@ -24,6 +24,31 @@ import type {
 /** 国标 11 色。颜色是图纸语言，存代号不存 RGB（§5.4）。 */
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
 
+/**
+ * 颜色 → 英文代号。下拉框里显示「黄色 Y」这种，存进数据的仍是中文色名
+ * （老数据和图纸绘制读的都是中文，改存储格式会把已有线束的线色全打断）。
+ * 代号和图纸图例同一套：R/B/W/U/G/Y/Br/Gr/O/V/P。
+ */
+export const WIRE_COLOR_CODES: Record<string, string> = {
+  黑: 'B',
+  白: 'W',
+  红: 'R',
+  黄: 'Y',
+  绿: 'G',
+  蓝: 'U',
+  棕: 'Br',
+  灰: 'Gr',
+  橙: 'O',
+  紫: 'V',
+  粉: 'P'
+}
+
+/** 颜色下拉显示名：`黄` → `黄色 Y`；自定义颜色（allow-create）原样显示。 */
+export function wireColorLabel(color: string): string {
+  const code = WIRE_COLOR_CODES[color]
+  return code ? `${color}色 ${code}` : color
+}
+
 /** 长度来源。**填了长度就必须选一个**，空着等于「不知从哪来的」。 */
 export const LENGTH_SOURCES = ['实测', '计算', '估算']
 

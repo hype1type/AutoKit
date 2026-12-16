@@ -909,6 +909,7 @@ watch(
             <div v-show="tab === 'tree'" class="tabpanel">
               <TreeEditor
                 :harness-id="draft.id"
+                :title="`${draft.code} ${draft.name}`.trim()"
                 :connectors="draft.connectors"
                 :reload-key="reloadKey"
                 @summary="treeSummary = $event"

@@ -13,6 +13,8 @@ import type { ConnectorRow, GroundRow, PinSetRow, WireRow } from '../src/api/har
 import {
   GND_PREFIX,
   NODE_PREFIX,
+  WIRE_COLORS,
+  WIRE_COLOR_CODES,
   emptyWire,
   endpointFromPath,
   endpointGroups,
@@ -31,7 +33,8 @@ import {
   localStats,
   metersText,
   parseLengthMm,
-  splitEndpoint
+  splitEndpoint,
+  wireColorLabel
 } from '../src/ui/harnessWire'
 
 function connector(id: string, code: string, model = 'DJ7021-6.3-21'): ConnectorRow {
@@ -426,5 +429,28 @@ describe('搭铁点端点', () => {
     expect(endpointLabel('gnd:gp-9999', options)).toBe('gp-9999（搭铁点已删除）')
     const wire: WireRow = { ...emptyWire(), no: 'W1', fromConnector: 'c-1', fromPin: '1', toNode: 'gnd:gp-9999' }
     expect(localStats([wire], options).dangling).toBe(1)
+  })
+})
+
+describe('导线颜色：下拉显示中文 + 英文代号', () => {
+  it('黄色 Y、红色 R 这类显示名', () => {
+    expect(wireColorLabel('黄')).toBe('黄色 Y')
+    expect(wireColorLabel('红')).toBe('红色 R')
+    expect(wireColorLabel('黑')).toBe('黑色 B')
+    expect(wireColorLabel('蓝')).toBe('蓝色 U')
+    expect(wireColorLabel('棕')).toBe('棕色 Br')
+    expect(wireColorLabel('灰')).toBe('灰色 Gr')
+  })
+
+  it('国标 11 色都有代号，且代号不重复', () => {
+    expect(WIRE_COLORS).toHaveLength(11)
+    for (const color of WIRE_COLORS) {
+      expect(WIRE_COLOR_CODES[color]).toBeTruthy()
+    }
+    expect(new Set(WIRE_COLORS.map((color) => WIRE_COLOR_CODES[color])).size).toBe(11)
+  })
+
+  it('自定义颜色（allow-create）原样显示，不硬套代号', () => {
+    expect(wireColorLabel('自定义')).toBe('自定义')
   })
 })

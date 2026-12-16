@@ -134,3 +134,15 @@ describe('端点二级菜单', () => {
     expect(row.findAll('td.c-end')[0].attributes('title')).toContain('KL30')
   })
 })
+
+describe('导线颜色下拉：中文 + 英文代号', () => {
+  it('颜色与条色下拉的选项都带英文代号，值仍是中文色名', () => {
+    const row = mountRow()
+    const selects = row.findAllComponents({ name: 'ElSelectV2' })
+    const colorOptions = selects[0].props('options') as { value: string; label: string }[]
+    expect(colorOptions.find((item) => item.value === '黄')).toEqual({ value: '黄', label: '黄色 Y' })
+    expect(colorOptions.find((item) => item.value === '红')).toEqual({ value: '红', label: '红色 R' })
+    // 第二个下拉是条色，共用同一张表
+    expect(selects[1].props('options')).toEqual(colorOptions)
+  })
+})

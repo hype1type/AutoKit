@@ -26,6 +26,11 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
     ("commands/pdf.rs", "pdf_render", "打开 PDF + 光栅化一页"),
     ("commands/pdf.rs", "pdf_crop_to_slot", "再渲染一次整页再裁剪写盘"),
     ("commands/pdf.rs", "open_pdf_window", "建窗要回主线程等自己，同步会死锁"),
+    (
+        "commands/board_window.rs",
+        "open_board_window",
+        "建窗要回主线程等自己，同步会死锁",
+    ),
     ("commands/parser/export.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
     ("commands/maintenance.rs", "make_backup", "复制整个 carre/data"),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),

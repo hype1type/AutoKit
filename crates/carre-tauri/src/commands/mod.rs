@@ -11,6 +11,7 @@ pub mod connector;
 pub mod harness;
 pub mod electric;
 pub mod attach;
+pub mod board_window;
 pub mod image;
 pub mod image_window;
 pub mod image_history;
@@ -266,6 +267,8 @@ catalog::catalog_audit,
         pdf::pdf_page_index,
         image_window::image_window_context,
         image_window::open_image_window,
+        board_window::board_window_context,
+        board_window::open_board_window,
         pdf::open_pdf_window,
         pdf::pdf_window_context,
         pdf::pdf_sync_window,

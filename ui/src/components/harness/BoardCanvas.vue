@@ -15,6 +15,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import {
   exportBoardPng,
   harnessPower,
+  harnessProject,
   harnessTree,
   harnessWires,
   loadHarness,
@@ -25,6 +26,7 @@ import {
   type TreeNodeRow
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
+import { openBoardWindow } from '../../api/boardWindow'
 import { listElectric, type PartRow } from '../../api/electric'
 import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
@@ -33,6 +35,10 @@ import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSpli
 
 const props = defineProps<{
   harnessId: string
+  /** 线束「编号 + 名称」：独立窗口的标题用它，空就只写「线束图」。 */
+  title?: string
+  /** 本画板已经跑在独立窗口里：不再显示「独立窗口」按钮（避免自己再开自己）。 */
+  standalone?: boolean
   /** 线束存过一次就 +1：接插件可能被删了，图要重读。 */
   reloadKey?: number
 }>()
@@ -271,6 +277,24 @@ async function toggleFull(): Promise<void> {
   full.value = !full.value
   await nextTick()
   fit()
+}
+
+/**
+ * 在独立窗口里打开这张图（可拖到副屏，主窗口继续翻数据表）。
+ * 项目 id 必须显式传过去：独立窗口是新的 JS 上下文，`api/harness.ts` 里的当前项目带不过去。
+ */
+async function openInWindow(): Promise<void> {
+  if (props.standalone) return
+  const project = harnessProject()
+  if (project === '') {
+    toastError('还没有选中项目：先在标题栏选一个项目', '打开线束图窗口')
+    return
+  }
+  try {
+    await openBoardWindow(project, props.harnessId, props.title ?? '')
+  } catch (err) {
+    toastError(err, '打开线束图窗口')
+  }
 }
 
 /**
@@ -900,6 +924,15 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" :disabled="board === null || board.houses.length === 0" @click="exportPng">
           导出
+        </button>
+        <button
+          v-if="!standalone"
+          type="button"
+          class="btn wide"
+          title="在单独一个窗口里打开这张图（可以拖到副屏，主窗口继续看数据）"
+          @click="openInWindow"
+        >
+          独立窗口
         </button>
         <button type="button" class="btn wide" @click="toggleFull">{{ full ? '退出全屏' : '全屏' }}</button>
       </div>

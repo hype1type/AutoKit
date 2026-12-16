@@ -62,6 +62,19 @@ pub struct ImageCtx {
     pub title: String,
 }
 
+/// 线束图独立窗口要显示哪条线束（窗口建好后由前端 `board_window_context` 取）。
+///
+/// `project` 必须一起带过去：线束按项目分目录，独立窗口是新的 JS 上下文，
+/// 主窗口里 `api/harness.ts` 记的当前项目传不过去，少了它会读不到线束。
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardCtx {
+    pub project: String,
+    pub harness: String,
+    /// 窗口标题与页内展示用（编号 + 名称），空就只写「线束图」。
+    pub title: String,
+}
+
 pub struct AppState {
     /// 配置管理器（`load()` 每次读盘，`save*()` 每次写盘）。
     pub config: ConfigManager,
@@ -92,6 +105,8 @@ pub struct AppState {
     pdf_context: Mutex<(String, String)>,
     /// 看大图窗口要显示的那组图（同上，由窗口里的前端来取）。
     image_context: Mutex<ImageCtx>,
+    /// 线束图独立窗口要看哪条线束（同上，由窗口里的前端来取）。
+    board_context: Mutex<BoardCtx>,
 }
 
 impl AppState {
@@ -112,6 +127,7 @@ impl AppState {
             electric: RwLock::new(Arc::new(Electric::load_default())),
             pdf_context: Mutex::new((String::new(), carre_core::specs::IMAGE_SLOTS[0].to_string())),
             image_context: Mutex::new(ImageCtx::default()),
+            board_context: Mutex::new(BoardCtx::default()),
         }
     }
 
@@ -130,6 +146,17 @@ impl AppState {
 
     pub fn image_context(&self) -> ImageCtx {
         self.image_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_board_context(&self, ctx: BoardCtx) {
+        *self.board_context.lock().unwrap_or_else(|e| e.into_inner()) = ctx;
+    }
+
+    pub fn board_context(&self) -> BoardCtx {
+        self.board_context
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
