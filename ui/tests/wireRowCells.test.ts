@@ -63,9 +63,9 @@ const groups = endpointGroups(connectors as never, sets as never, [{ id: 'n-0003
 const options: EndpointOption[] = flattenOptions(groups)
 const treeOptions = endpointTree(groups)
 
-function mountRow(wire: WireRow = emptyWire()) {
+function mountRow(wire: WireRow = emptyWire(), join = false) {
   return mount(WireRowCells, {
-    props: { wire, index: 0, options, treeOptions, wireGroups: [] },
+    props: { wire, index: 0, options, treeOptions, wireGroups: [], join },
     global: { plugins: [ElementPlus] }
   })
 }
@@ -123,6 +123,14 @@ describe('端点二级菜单', () => {
     cascader(row, 1).vm.$emit('update:modelValue', [])
     await row.vm.$nextTick()
     expect(row.props('wire').toPin).toBe('')
+  })
+
+  it('接在并接点上的行，线号格悬停说明 ◇ 是什么', () => {
+    const row = mountRow(emptyWire(), true)
+    expect(row.find('td.c-no').attributes('title')).toContain('并接点')
+    expect(row.find('td.c-no').attributes('title')).toContain('◇')
+    // 普通行的线号格不加多余提示
+    expect(mountRow().find('td.c-no').attributes('title')).toBeUndefined()
   })
 
   it('已选的值在格子里显示完整名字（悬停也看得到）', () => {

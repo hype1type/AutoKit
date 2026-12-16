@@ -11,7 +11,7 @@
  * 下面的表上（`el-tabs` 默认 40px + 主题色粗条，像一排按钮）。
  */
 defineProps<{
-  tabs: { id: string; label: string; count: number | null; tone: string }[]
+  tabs: { id: string; label: string; count: number | null; tone: string; hint?: string }[]
   active: string
 }>()
 
@@ -26,6 +26,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
       type="button"
       class="tab"
       :class="{ active: item.id === active }"
+      :title="item.hint ?? (item.count !== null ? `${item.label}：${item.count} 项` : item.label)"
       @click="emit('pick', item.id)"
     >
       {{ item.label }}

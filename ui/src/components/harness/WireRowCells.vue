@@ -42,6 +42,8 @@ const props = defineProps<{
    */
   treeOptions: EndpointNode[]
   wireGroups: WireGroupRow[]
+  /** 端点有一头落在并接点上：线号前有 ◇，格子里悬停能看说明。 */
+  join?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -133,7 +135,10 @@ const groupOptions = computed(() => props.wireGroups.map((item) => ({ value: ite
 
 <template>
   <tr class="wire-row">
-    <td class="c-no">
+    <td
+      class="c-no"
+      :title="join ? '线号前的 ◇ 表示这根线有一端接在并接点上（另一端是接插件孔位），不是孔位端点' : undefined"
+    >
       <el-input
         v-model="wire.no"
         size="small"

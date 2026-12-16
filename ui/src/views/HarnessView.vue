@@ -218,6 +218,19 @@ const headStats = computed(() => ({
 const tabs = computed(() => {
   const wire = wires.stats.value
   const wireBad = !!wire && wire.dangling + wire.duplicateNo + wire.noWire > 0
+  const wireBits = wire
+    ? [
+        `共 ${wire.total} 根`,
+        ...(wire.dangling > 0 ? [`端点失效 ${wire.dangling}`] : []),
+        ...(wire.duplicateNo > 0 ? [`线号重复 ${wire.duplicateNo}`] : []),
+        ...(wire.noWire > 0 ? [`缺线径 ${wire.noWire}`] : []),
+        ...(wire.noLength > 0 ? [`缺长度 ${wire.noLength}`] : []),
+        ...(wire.noLengthSrc > 0 ? [`有长度没来源 ${wire.noLengthSrc}`] : [])
+      ]
+    : []
+  const wireHint = wire
+    ? `导线：${wireBits.join('，')}${wireBad ? '（红色角标只表示有挡保存的问题，数字仍是导线总根数）' : ''}`
+    : '导线'
   return [
     {
       // 图纸排第一：打开一束，先看到这一束长什么样，再往里填数据。
@@ -233,7 +246,8 @@ const tabs = computed(() => {
       id: 'wires',
       label: '导线',
       count: wire?.total ?? wires.rows.value.length,
-      tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : ''
+      tone: wireBad ? 'bad' : (wire?.noLength ?? 0) > 0 ? 'warn' : '',
+      hint: wireHint
     },
     {
       // 并接点是「几根线在这里是通的」，和导线是一份数据（一起存），

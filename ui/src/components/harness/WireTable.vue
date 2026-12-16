@@ -203,15 +203,31 @@ function stampText(item: WireHistoryRow): string {
       <span class="s"><b>{{ stats.total }}</b> 根</span>
       <span v-if="meters" class="s">合计 <b>{{ meters }}</b> m</span>
       <span v-if="longest" class="s">最长 <b>{{ longest }}</b> mm</span>
-      <span class="s" :class="{ bad: stats.noWire > 0 }">缺线径 <b>{{ stats.noWire }}</b></span>
-      <span class="s" :class="{ warn: stats.noLength > 0 }">缺长度 <b>{{ stats.noLength }}</b></span>
-      <span class="s" :class="{ bad: stats.duplicateNo > 0 }">
+      <span class="s" :class="{ bad: stats.noWire > 0 }" title="有导线没填截面积（mm²），会挡住保存">
+        缺线径 <b>{{ stats.noWire }}</b>
+      </span>
+      <span class="s" :class="{ warn: stats.noLength > 0 }" title="有导线没填长度（mm）；不挡保存，但下料算不了">
+        缺长度 <b>{{ stats.noLength }}</b>
+      </span>
+      <span
+        class="s"
+        :class="{ bad: stats.duplicateNo > 0 }"
+        title="两根及以上导线用了同一个线号；会挡住保存"
+      >
         线号重复 <b>{{ stats.duplicateNo }}</b>
       </span>
-      <span class="s" :class="{ bad: stats.dangling > 0 }">
+      <span
+        class="s"
+        :class="{ bad: stats.dangling > 0 }"
+        title="导线的起点或终点指向不存在的接插件孔位或并接点；会挡住保存"
+      >
         端点失效 <b>{{ stats.dangling }}</b>
       </span>
-      <span class="s" :class="{ warn: stats.noLengthSrc > 0 }">
+      <span
+        class="s"
+        :class="{ warn: stats.noLengthSrc > 0 }"
+        title="填了长度却没选来源（实测 / 计算 / 估算）"
+      >
         有长度没来源 <b>{{ stats.noLengthSrc }}</b>
       </span>
       <!-- 端点落在并接点上的行就在表里（带 ◇），这里只报个数，点一下去并接点页 -->
@@ -307,6 +323,7 @@ function stampText(item: WireHistoryRow): string {
             :class="{ join: item.join }"
             :wire="item.wire"
             :index="item.index"
+            :join="item.join"
             :options="options"
             :tree-options="endpointTreeOptions"
             :wire-groups="wireGroups"
@@ -330,6 +347,8 @@ function stampText(item: WireHistoryRow): string {
 
     <div class="wire-foot">
       线号自动发号、删号不复用
+      <span class="sep">|</span>
+      行首 ◇ = 这根线一端接在并接点上
       <span class="sep">|</span>
       填了长度就必须选来源：实测 / 计算 / 估算差一个量级
       <span class="sep">|</span>
