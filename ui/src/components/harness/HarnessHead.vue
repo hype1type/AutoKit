@@ -14,7 +14,7 @@
  * （**不在这里再算一遍** —— 前端算一套就会和导出、和批量导入算出不同结果）。
  */
 import { ref } from 'vue'
-import { Edit } from '@element-plus/icons-vue'
+import { Clock, Edit } from '@element-plus/icons-vue'
 
 import type { HarnessDoc } from '../../api/harness'
 import HarnessDialog from './HarnessDialog.vue'
@@ -33,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: []
   remove: []
+  history: []
 }>()
 
 const showInfo = ref(false)
@@ -80,6 +81,9 @@ function applyInfo(info: {
       <span class="savemark" :class="{ dirty }" :title="dirty ? '改动还在这一屏，没落盘' : '与磁盘一致'">
         <i />{{ dirty ? '有未保存的改动' : '已保存' }}
       </span>
+      <el-button size="small" text :icon="Clock" title="整束历史版本、对比与恢复" @click="emit('history')">
+        版本历史
+      </el-button>
       <el-button size="small" text :icon="Edit" @click="showInfo = true">编辑</el-button>
       <el-button size="small" type="primary" :loading="busy" @click="emit('save')">保存</el-button>
       <el-button size="small" text title="整条线束进回收站（不是真删）" @click="emit('remove')">

@@ -77,6 +77,8 @@ pub fn save_wires(
     splices: Vec<SpliceRow>,
 ) -> CmdResult<WireDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
+    let before_wires = before.load_wires();
     let mut wires: Vec<Wire> = rows.into_iter().map(WireRow::into_wire).collect();
 
     // 并接点：先补 id（前端不可能知道 `n-0007` 有没有被用掉）
@@ -183,6 +185,11 @@ pub fn save_wires(
     }
 
     harness.nodes = all_nodes;
+    if before != harness || before_wires != wires {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness.save().map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
     Ok(collect_wire_doc(&harness, &power.grounds))
@@ -195,6 +202,11 @@ pub fn save_wires(
 pub fn restore_wires(project: &str, harness_id: &str, stamp: &str) -> CmdResult<WireDoc> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let wires = harness.snapshot(stamp.trim()).map_err(invalid_owned)?;
+    if harness.load_wires() != wires {
+        harness
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness.save_wires(&wires).map_err(invalid_owned)?;
     let power = harness::load_power(project.trim());
     Ok(collect_wire_doc(&harness, &power.grounds))

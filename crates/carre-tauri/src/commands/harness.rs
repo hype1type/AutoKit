@@ -13,6 +13,7 @@ mod harness_group_rows;
 mod harness_power_rows;
 mod harness_rows;
 mod harness_schematic_rows;
+mod history;
 mod power;
 mod project;
 mod recycle;
@@ -23,6 +24,7 @@ pub use harness_group_rows::*;
 pub use harness_power_rows::*;
 pub use harness_rows::*;
 pub use harness_schematic_rows::*;
+pub use history::*;
 pub use power::*;
 pub use project::*;
 pub use recycle::*;
@@ -103,6 +105,7 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
         return Err(invalid("线束号不能空"));
     }
     let mut harness = harness::load_in(project.trim(), row.id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
     harness.code = row.code.trim().to_string();
     harness.name = row.name;
     harness.remark = row.remark;
@@ -150,6 +153,11 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
         return Err(invalid("分支段里有环：走向必须是一棵树，先去掉回边"));
     }
 
+    if before != harness {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     let head = harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(HarnessRow::of(&head))
 }
@@ -219,6 +227,12 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
     );
     // 孔数变了就按新孔数重铺（保留同号孔上填过的东西）
     saved.ensure_pins(harness::PinSet::DEFAULT_CONFIG, connector.cavities);
+    let existing = harness.load_pins(&connector.id);
+    if existing != saved {
+        harness
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness.save_pins(&saved).map_err(invalid_owned)?;
     Ok(PinSetRow::of(&saved))
 }
@@ -284,6 +298,7 @@ pub fn tree(project: &str, harness_id: &str) -> CmdResult<TreeDoc> {
 /// 并接点也不在走向树里，一并保住。
 pub fn seed_tree(project: &str, harness_id: &str, force: bool) -> CmdResult<TreeDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
     // 只看走向树里的节点：并接点不算「已经有走向」，否则建了几个并接点就再也铺不了树
     let seeded = harness
         .nodes
@@ -322,6 +337,11 @@ pub fn seed_tree(project: &str, harness_id: &str, force: bool) -> CmdResult<Tree
     nodes.extend(splice_nodes(&harness));
     harness.nodes = nodes;
     harness.segments = segments;
+    if before != harness {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
 }
@@ -339,6 +359,7 @@ pub fn save_tree(
     segments: Vec<SegmentRow>,
 ) -> CmdResult<TreeDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
     let mut nodes: Vec<Node> = nodes.into_iter().map(NodeRow::into_node).collect();
     let mut segments: Vec<Segment> = segments.into_iter().map(SegmentRow::into_segment).collect();
 
@@ -378,6 +399,11 @@ pub fn save_tree(
     nodes.extend(keep);
     harness.nodes = nodes;
     harness.segments = segments;
+    if before != harness {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
 }
@@ -501,6 +527,7 @@ fn collect_group_doc(harness: &Harness, cleared: usize) -> GroupDoc {
 /// 「有 3 根线失去了分组」—— 静默改别人的数据比报错更坏。
 pub fn save_groups(project: &str, harness_id: &str, rows: Vec<GroupRow>) -> CmdResult<GroupDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
     let mut groups: Vec<harness::WireGroup> = rows.into_iter().map(GroupRow::into_group).collect();
 
     // 先补 id：导线引用的是 id，新组没有 id 就永远引用不到
@@ -531,6 +558,11 @@ pub fn save_groups(project: &str, harness_id: &str, rows: Vec<GroupRow>) -> CmdR
     }
 
     harness.groups = groups;
+    if before != harness || cleared > 0 {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     if cleared > 0 {
         harness.save_wires(&wires).map_err(invalid_owned)?;
@@ -871,3 +903,7 @@ pub fn harness_impact(
 #[cfg(test)]
 #[path = "harness_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "harness/history_tests.rs"]
+mod history_tests;

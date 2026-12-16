@@ -309,6 +309,71 @@ export const saveHarnessSplices = (harnessId: string, splices: SpliceRow[]) =>
 export const restoreHarnessWires = (harnessId: string, stamp: string) =>
   harnessCall<WireDoc>('harness_restore_wires', { harnessId, stamp })
 
+// ─────────────────────── 整束版本历史与对比 ───────────────────────
+
+/** 整束快照的摘要（清单与对比两端共用）。`stamp` 空 = 当前内容。 */
+export interface HarnessVersionInfo {
+  stamp: string
+  at: string
+  code: string
+  name: string
+  connectors: number
+  pins: number
+  wires: number
+  nodes: number
+  segments: number
+}
+
+export interface HarnessHistory {
+  current: HarnessVersionInfo
+  /** 新的在前。 */
+  entries: HarnessVersionInfo[]
+}
+
+export interface DiffField {
+  field: string
+  before: string
+  after: string
+}
+
+export interface DiffRow {
+  change: 'added' | 'removed' | 'changed'
+  label: string
+  note: string
+  fields: DiffField[]
+}
+
+export interface DiffSection {
+  key: string
+  title: string
+  added: number
+  removed: number
+  changed: number
+  rows: DiffRow[]
+}
+
+export interface HarnessDiff {
+  left: HarnessVersionInfo
+  right: HarnessVersionInfo
+  totalChanges: number
+  sections: DiffSection[]
+}
+
+/** 整束历史清单（当前状态 + 历史快照）。 */
+export const harnessHistory = (harnessId: string) =>
+  harnessCall<HarnessHistory>('harness_history', { harnessId })
+
+/**
+ * 对比两份整束快照；`rightStamp` 为空 = 和当前磁盘内容比。
+ * 对比是后端读两份快照现算的，前端不再抄一套差异规则。
+ */
+export const harnessCompare = (harnessId: string, leftStamp: string, rightStamp: string) =>
+  harnessCall<HarnessDiff>('harness_compare', { harnessId, leftStamp, rightStamp })
+
+/** 恢复整束到某份历史快照；恢复前当前状态会先留一份新快照。 */
+export const restoreHarnessVersion = (harnessId: string, stamp: string) =>
+  harnessCall<HarnessDoc>('harness_restore_version', { harnessId, stamp })
+
 /** 物料清单：从孔位 + 导线 + 电器库现算。 */
 export const harnessBom = (harnessId: string) => harnessCall<BomRow>('harness_bom', { harnessId })
 

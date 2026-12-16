@@ -42,6 +42,7 @@ pub fn save_splices(
     splices: Vec<SpliceRow>,
 ) -> CmdResult<WireDoc> {
     let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
 
     // ① 结构节点（接插件 / 分支点 / 过孔…）原样留着，只把并接点换掉
     let mut all_nodes: Vec<Node> = harness
@@ -140,6 +141,11 @@ pub fn save_splices(
 
     all_nodes.extend(splice_nodes);
     harness.nodes = all_nodes;
+    if before != harness || !renames.is_empty() {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
     harness.save().map_err(invalid_owned)?;
     // 只有换过号才需要重写导线文件（否则导线文件保持原样，一次都不碰）
     if !renames.is_empty() {

@@ -42,6 +42,8 @@ mod recycle;
 mod rules;
 mod schematic;
 mod sheets;
+mod snapshot;
+mod snapshot_diff;
 mod store;
 mod tree;
 mod types;
@@ -58,6 +60,8 @@ pub use recycle::*;
 pub use rules::*;
 pub use schematic::*;
 pub use sheets::*;
+pub use snapshot::*;
+pub use snapshot_diff::*;
 pub use store::*;
 pub use tree::*;
 pub use types::*;
@@ -158,10 +162,8 @@ impl Harness {
         }
     }
 
-    /// 落盘 `meta.json`。
-    pub fn save(&self) -> Result<(), String> {
-        let dir = self.dir();
-        std::fs::create_dir_all(dir.join("pins")).map_err(|e| format!("线束目录建不出来：{e}"))?;
+    /// `meta.json` 的内容。快照也存这一份，避免两处各拼一套字段。
+    pub(super) fn meta_json(&self) -> Value {
         let nodes: Vec<Value> = self
             .nodes
             .iter()
@@ -201,8 +203,15 @@ impl Harness {
             "节点序号": self.node_seq,
             "段序号": self.segment_seq,
         });
-        let text =
-            serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化线束失败：{e}"))?;
+        doc
+    }
+
+    /// 落盘 `meta.json`。
+    pub fn save(&self) -> Result<(), String> {
+        let dir = self.dir();
+        std::fs::create_dir_all(dir.join("pins")).map_err(|e| format!("线束目录建不出来：{e}"))?;
+        let text = serde_json::to_string_pretty(&self.meta_json())
+            .map_err(|e| format!("序列化线束失败：{e}"))?;
         crate::catalog::write_atomic(&dir.join("meta.json"), text.as_bytes())
     }
 
@@ -220,20 +229,29 @@ impl Harness {
             .map_err(|e| format!("读不到线束 {id}：{e}"))?;
         let doc: Value =
             serde_json::from_str(&text).map_err(|e| format!("线束 {id} 的 meta.json 坏了：{e}"))?;
+        Self::from_meta_json(&doc, Some(dir.to_path_buf()), id)
+    }
+
+    /// 从一份 meta 内容读出线束（快照对比也走这里，避免两套解析）。
+    pub(super) fn from_meta_json(
+        doc: &Value,
+        path: Option<PathBuf>,
+        id: &str,
+    ) -> Result<Self, String> {
         if !doc.is_object() {
             return Err(format!("线束 {id} 的 meta.json 不是对象"));
         }
         Ok(Self {
-            id: text_at(&doc, "id").if_empty(id),
-            code: text_at(&doc, "线束号"),
-            name: text_at(&doc, "名称"),
-            remark: text_at(&doc, "备注"),
+            id: text_at(doc, "id").if_empty(id),
+            code: text_at(doc, "线束号"),
+            name: text_at(doc, "名称"),
+            remark: text_at(doc, "备注"),
             drawings: string_list(doc.get("图号")),
-            connectors: list_at(&doc, "接插件")
+            connectors: list_at(doc, "接插件")
                 .iter()
                 .filter_map(Connector::from_json)
                 .collect(),
-            nodes: list_at(&doc, "节点")
+            nodes: list_at(doc, "节点")
                 .iter()
                 .map(|node| Node {
                     id: text_at(node, "id"),
@@ -244,7 +262,7 @@ impl Harness {
                     coord: text_at(node, "坐标"),
                 })
                 .collect(),
-            segments: list_at(&doc, "分支段")
+            segments: list_at(doc, "分支段")
                 .iter()
                 .map(|segment| Segment {
                     id: text_at(segment, "id"),
@@ -256,13 +274,13 @@ impl Harness {
                     dir: text_at(segment, "方向"),
                 })
                 .collect(),
-            groups: list_at(&doc, "线组")
+            groups: list_at(doc, "线组")
                 .iter()
                 .filter_map(WireGroup::from_json)
                 .collect(),
-            node_seq: number_at(&doc, "节点序号").map(|n| n as u32).unwrap_or(0),
-            segment_seq: number_at(&doc, "段序号").map(|n| n as u32).unwrap_or(0),
-            path: Some(dir.to_path_buf()),
+            node_seq: number_at(doc, "节点序号").map(|n| n as u32).unwrap_or(0),
+            segment_seq: number_at(doc, "段序号").map(|n| n as u32).unwrap_or(0),
+            path,
         })
     }
 
@@ -305,3 +323,7 @@ impl Harness {
 #[cfg(test)]
 #[path = "harness_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "harness/snapshot_tests.rs"]
+mod snapshot_tests;

@@ -4,7 +4,7 @@ use super::*;
 ///
 /// 项目清单是唯一的全局文件，用例之间会互相看见 —— `root()` 保证它存在就够，
 /// 不必每个用例各建一个（那样清单里会堆一串 `p-000N`）。
-const PROJECT: &str = "p-0001";
+pub(super) const PROJECT: &str = "p-0001";
 
 /// 保证测试项目在清单里（清单没了就补一份，已有的不动）。
 fn ensure_project() {
@@ -24,14 +24,14 @@ fn ensure_project() {
 /// 每个用例第一行：定数据根（临时目录）+ 拿到串行锁 + 保证测试项目在。
 ///
 /// 返回值要绑住（`let _guard = root();`），提前 drop 就等于放锁。
-fn root() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn root() -> std::sync::MutexGuard<'static, ()> {
     crate::test_support::home();
     let guard = crate::test_support::harness_lock();
     ensure_project();
     guard
 }
 
-fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
+pub(super) fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
     ConnectorRow {
         id: String::new(),
         code: String::new(),
@@ -47,7 +47,7 @@ fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
     }
 }
 
-fn new_harness(code: &str) -> HarnessDoc {
+pub(super) fn new_harness(code: &str) -> HarnessDoc {
     let row = create(PROJECT, code, "测试线束").expect("建线束");
     load(PROJECT, &row.id).expect("读回来")
 }
@@ -304,7 +304,7 @@ fn delete_moves_directory_into_trash() {
 // ───────────────────────────── 导线 ─────────────────────────────
 
 /// 建一条有两根接插件的线束，每个孔都是「已用」——导线才有地方落。
-fn wired_harness(code: &str) -> (String, String, String) {
+pub(super) fn wired_harness(code: &str) -> (String, String, String) {
     let mut doc = new_harness(code);
     doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
     doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
@@ -326,7 +326,7 @@ fn wired_harness(code: &str) -> (String, String, String) {
     )
 }
 
-fn wire_row(from: (&str, &str), to: (&str, &str)) -> WireRow {
+pub(super) fn wire_row(from: (&str, &str), to: (&str, &str)) -> WireRow {
     WireRow {
         id: String::new(),
         no: String::new(),

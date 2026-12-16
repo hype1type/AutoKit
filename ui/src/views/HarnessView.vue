@@ -45,6 +45,7 @@ import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
 import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupPanel from '../components/harness/GroupPanel.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
+import HarnessHistoryDialog from '../components/harness/HarnessHistoryDialog.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
 import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
@@ -126,6 +127,8 @@ const housings = ref<PartRow[]>([])
 /** 接插件属性弹窗开在哪一条（-1 = 没开）。 */
 const editIndex = ref(-1)
 const showConnector = ref(false)
+/** 整束版本历史弹窗。 */
+const showHistory = ref(false)
 
 /**
  * 三个分区自己算出来的「有多少、有几处事」。
@@ -444,6 +447,34 @@ async function saveDoc(): Promise<void> {
     toastOk('线束已保存')
   } catch (err) {
     toastError(err, '保存线束')
+  } finally {
+    busy.value = false
+  }
+}
+
+/**
+ * 整束恢复到某份历史版本后：整份重读（接插件 / 孔位 / 导线 / 走向 / 线组 / 物料）。
+ * 恢复弹窗里已经确认过「未保存的改动会被覆盖」，这里直接以磁盘为准刷新。
+ */
+async function onVersionRestored(): Promise<void> {
+  if (!draft.value || busy.value) return
+  const id = draft.value.id
+  busy.value = true
+  try {
+    const fresh = await loadHarness(id)
+    draft.value = fresh
+    baseline.value = JSON.stringify(fresh)
+    if (activeIndex.value >= fresh.connectors.length) {
+      activeIndex.value = fresh.connectors.length ? 0 : -1
+    }
+    await loadPins()
+    await loadWires()
+    await loadGroups()
+    await loadBom()
+    await loadList()
+    reloadKey.value += 1
+  } catch (err) {
+    toastError(err, '刷新整束')
   } finally {
     busy.value = false
   }
@@ -823,6 +854,7 @@ watch(
             :stats="headStats"
             @save="saveDoc"
             @remove="remove"
+            @history="showHistory = true"
           />
 
           <HarnessTabs :tabs="tabs" :active="tab" @pick="tab = $event" />
@@ -979,6 +1011,14 @@ watch(
       :mates="pickers.mates.value"
       :create-device="pickers.createDevice"
       @save="applyConnector"
+    />
+
+    <HarnessHistoryDialog
+      v-if="draft"
+      v-model="showHistory"
+      :harness-id="draft.id"
+      :harness-label="`${draft.code} ${draft.name}`.trim()"
+      @restored="onVersionRestored"
     />
   </div>
 </template>
