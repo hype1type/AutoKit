@@ -779,7 +779,8 @@ function drawBranches(
     ctx.fillStyle = item.level === 'ok' || done ? pal.dimText : color
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
-    ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.x + 7, TRUNK_Y + 6)
+    // 位置在模型里选过（避让线条/别的文字），这里不再自己定偏移
+    ctx.fillText(`${done ? '\u2713' : ''}${item.short} ${item.own}\u00b7${item.along}`, item.labelX, item.labelY)
 
     /*
      * 名字只在鼠标停上去时出：`A` 是图纸上的位置记号，「分支点 A · 顶灯 A 总」是结构抽屉里那行名称。

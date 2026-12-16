@@ -242,6 +242,154 @@ export interface BoardSegmentLabel {
   text: string
 }
 
+interface LabelBox {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+interface LabelLine {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  /** 线半宽（世界单位），障碍判定时把字框再往外让这么多。 */
+  r: number
+}
+
+function segmentHitsBox(seg: LabelLine, box: LabelBox, pad: number): boolean {
+  const minX = box.x1 - pad - seg.r
+  const maxX = box.x2 + pad + seg.r
+  const minY = box.y1 - pad - seg.r
+  const maxY = box.y2 + pad + seg.r
+  const dx = seg.x2 - seg.x1
+  const dy = seg.y2 - seg.y1
+  let t0 = 0
+  let t1 = 1
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-9) return q >= 0
+    const t = q / p
+    if (p < 0) {
+      if (t > t1) return false
+      if (t > t0) t0 = t
+    } else {
+      if (t < t0) return false
+      if (t < t1) t1 = t
+    }
+    return true
+  }
+  return (
+    clip(-dx, seg.x1 - minX) &&
+    clip(dx, maxX - seg.x1) &&
+    clip(-dy, seg.y1 - minY) &&
+    clip(dy, maxY - seg.y1)
+  )
+}
+
+function boxesOverlap(a: LabelBox, b: LabelBox, pad: number): boolean {
+  return a.x1 < b.x2 + pad && a.x2 > b.x1 - pad && a.y1 < b.y2 + pad && a.y2 > b.y1 - pad
+}
+
+/**
+ * 分支点标签的落位：空心环旁边四个候选位（右下 / 左下 / 右上 / 左上），挑第一个
+ * 不与线条、别的文字相撞的。默认右下，但分支点那条出口竖线就在环正下方、
+ * 折线/斜线又往两侧铺开，贴着线写会压到线上（用户反馈的 `B 4·30` 就是贴着竖线）。
+ *
+ * 碰撞只看几何，和 `view` 无关：所以位置在模型里算一次，画的时候直接用 `labelX/labelY`，
+ * SVG 导出和截图画面能对上。
+ */
+function placeBranchLabels(
+  branches: BoardBranch[],
+  houses: BoardHouse[],
+  stems: Board['stems'],
+  forks: BoardFork[],
+  sides: BoardSideBranch[],
+  splices: BoardSplice[],
+  segments: BoardSegmentLabel[],
+  left: number,
+  right: number
+): BoardBranch[] {
+  const lines: LabelLine[] = []
+  const boxes: LabelBox[] = []
+  // 主干：按最粗的束让一点，别让字框算出来压在主干的粗边上
+  lines.push({ x1: left, y1: TRUNK_Y, x2: right, y2: TRUNK_Y, r: TRUNK_W_MAX / 2 + 1 })
+  for (const stem of stems) lines.push({ ...stem, r: 1.8 })
+  for (const side of sides) lines.push({ x1: side.x, y1: side.fromY, x2: side.x, y2: side.y, r: 1.5 })
+  for (const house of houses) {
+    boxes.push({ x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h })
+    lines.push({ ...house.rail, r: 1.4 })
+    if (house.drop !== null) {
+      const drop = house.drop
+      lines.push({ x1: drop.x, y1: drop.y1, x2: drop.x, y2: drop.y2, r: 1.8 })
+      // 斜线画法：从基线直接斜插到吊件，折线避让也要算上这一刀
+      const originX = house.feed === null ? drop.x : house.feed.x1
+      if (house.feed !== null) {
+        lines.push({
+          x1: originX,
+          y1: house.baseY,
+          x2: drop.x,
+          y2: drop.y1,
+          r: 1.8
+        })
+      }
+    }
+    if (house.feed !== null) lines.push({ ...house.feed, r: 1.4 })
+  }
+  for (const seg of segments) {
+    if (seg.text === '') continue
+    const half = (seg.text.length * 5.4 + 4) / 2
+    boxes.push({ x1: seg.x - half, y1: seg.y - 9, x2: seg.x + half, y2: seg.y + 2 })
+  }
+  for (const splice of splices) {
+    if (!splice.placed) continue
+    boxes.push({ x1: splice.x - 5, y1: splice.y - 5, x2: splice.x + 5, y2: splice.y + 5 })
+    const head = splice.name === '' ? splice.id : splice.name
+    const w = (head.length + 6) * 5.4
+    boxes.push({ x1: splice.x + 4, y1: splice.labelY - 5, x2: splice.x + 4 + w, y2: splice.labelY + 5 })
+  }
+  for (const fork of forks) {
+    const w = fork.label.length * 5.4 + 10
+    boxes.push({ x1: fork.x - w, y1: fork.y - 9, x2: fork.x + w, y2: fork.y + 9 })
+  }
+
+  const placedBoxes: LabelBox[] = []
+  const out = branches.map((item) => {
+    const text = `${item.short} ${item.own}\u00b7${item.along}`
+    // 留一个勾位的宽：`view.checked` 命中时会多画一个 `✓`
+    const w = (text.length + 1) * 5.4 + 2
+    const h = 10
+    const gapX = 12
+    const gapY = 8
+    const candidates: LabelBox[] = [
+      { x1: item.x + gapX, y1: TRUNK_Y + gapY, x2: item.x + gapX + w, y2: TRUNK_Y + gapY + h },
+      { x1: item.x - gapX - w, y1: TRUNK_Y + gapY, x2: item.x - gapX, y2: TRUNK_Y + gapY + h },
+      { x1: item.x + gapX, y1: TRUNK_Y - gapY - h, x2: item.x + gapX + w, y2: TRUNK_Y - gapY },
+      { x1: item.x - gapX - w, y1: TRUNK_Y - gapY - h, x2: item.x - gapX, y2: TRUNK_Y - gapY }
+    ]
+    const bad = (box: LabelBox): number => {
+      let score = 0
+      for (const line of lines) if (segmentHitsBox(line, box, 3)) score += 1
+      for (const b of boxes) if (boxesOverlap(box, b, 3)) score += 1
+      for (const b of placedBoxes) if (boxesOverlap(box, b, 4)) score += 1
+      return score
+    }
+    let pick = candidates[0]
+    let pickScore = Number.POSITIVE_INFINITY
+    for (const box of candidates) {
+      const score = bad(box)
+      if (score < pickScore) {
+        pick = box
+        pickScore = score
+      }
+      if (score === 0) break
+    }
+    placedBoxes.push(pick)
+    return { ...item, labelX: pick.x1, labelY: pick.y1 }
+  })
+  return out
+}
+
 /**
  * 主干上的段长字：两段靠得太近就上下错一层，不许叠成一团。
  *
@@ -301,6 +449,9 @@ export interface BoardBranch {
   short: string
   /** 主干上的 x。 */
   x: number
+  /** 标签左上角（画的时候 `textBaseline = 'top'`）：由 `placeBranchLabels` 选位，避开线条和其它文字。 */
+  labelX: number
+  labelY: number
   /** 距根的累计实际长度（mm）。 */
   mm: number
   /** 从上游进到这一点的线数。 */
@@ -1385,6 +1536,8 @@ function buildBranches(
       name: spot.name,
       short,
       x: spot.x,
+      labelX: spot.x + 7,
+      labelY: TRUNK_Y + 6,
       mm: spot.mm,
       pass,
       own,
@@ -1848,16 +2001,31 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     stems.push({ x1: feed.x1, y1: house.baseY, x2: feed.x1, y2: feed.y1 })
   }
 
+  const segments = spreadSegmentLabels(
+    segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))
+  )
+  const branchesWithLabels = placeBranchLabels(
+    branches,
+    houses,
+    stems,
+    forks,
+    sides,
+    shownSplices,
+    segments,
+    left,
+    right
+  )
+
   return {
     houses,
-    branches,
+    branches: branchesWithLabels,
     runs,
     forks,
     sideBranches: sides,
     splices: shownSplices,
     stems,
     trunk: { x1: left, x2: right, y: TRUNK_Y },
-    segments: spreadSegmentLabels(segs.map((link) => ({ x: link.x, y: TRUNK_Y - 12, text: link.text }))),
+    segments,
     bounds: {
       /*
        * 四周留 40：编号/型号现在画在护套外面（见 `boardDraw` 的 `pillTitle`），
