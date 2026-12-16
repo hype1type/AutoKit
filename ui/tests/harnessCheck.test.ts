@@ -818,3 +818,110 @@ describe('导线线径：导线表与孔位表要对得上', () => {
     expect(rules(gaugeCase(150, 150, null))).not.toContain('wire-gauge-mismatch')
   })
 })
+
+describe('导线表自身：自环、重号、缺线长，以及空信号、保险丝位置', () => {
+  it('一根线的起点终点是同一个孔：报 wire-self-loop', () => {
+    const input = base({ wires: [wire('w1', 'c1', '1', 'c1', '1')] })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'wire-self-loop')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('同一个孔')
+    expect(hit!.pins).toEqual(['CN1-1'])
+  })
+
+  it('起点终点是同一个并接点：也报 wire-self-loop', () => {
+    const input = base({ wires: [wire('w1', '', '', '', '', 'n-0001', 'n-0001')] })
+    expect(rules(input)).toContain('wire-self-loop')
+  })
+
+  it('两根线同一个线号（忽略大小写）：报 wire-no-dup，说清用了几次', () => {
+    const input = base({
+      wires: [
+        { ...wire('w1', 'c1', '1', 'c2', '1'), no: 'W0001' },
+        { ...wire('w2', 'c1', '3', 'c2', '3'), no: 'w0001' }
+      ]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'wire-no-dup')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('W0001')
+    expect(hit!.title).toContain('2')
+  })
+
+  it('线号互不相同：不报 wire-no-dup', () => {
+    const input = base({
+      wires: [
+        { ...wire('w1', 'c1', '1', 'c2', '1'), no: 'W0001' },
+        { ...wire('w2', 'c1', '3', 'c2', '3'), no: 'W0002' }
+      ]
+    })
+    expect(rules(input)).not.toContain('wire-no-dup')
+  })
+
+  it('导线没填线长（null / 0）：报 wire-length-missing', () => {
+    const input = base({
+      wires: [
+        { ...wire('w1', 'c1', '1', 'c2', '1'), lengthMm: null },
+        { ...wire('w2', 'c1', '3', 'c2', '3'), lengthMm: 0 }
+      ]
+    })
+    const list = checkHarness(input).filter((issue) => issue.rule === 'wire-length-missing')
+    expect(list).toHaveLength(2)
+    expect(list[0].title).toContain('没填线长')
+    expect(list[0].title).toContain('w1')
+  })
+
+  it('导线线长已填：不报 wire-length-missing', () => {
+    const input = base({ wires: [wire('w1', 'c1', '1', 'c2', '1')] })
+    expect(rules(input)).not.toContain('wire-length-missing')
+  })
+
+  it('孔上接了线但信号名空着：报 pin-signal-empty', () => {
+    const input = base({ wires: [wire('w1', 'c1', '4', 'c2', '4')] })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'pin-signal-empty')
+    expect(hit).toBeDefined()
+    expect(hit!.pins).toEqual(['CN2-4'])
+  })
+
+  it('信号名空、但没接线：不报 pin-signal-empty', () => {
+    const input = base({ wires: [wire('w1', 'c1', '1', 'c2', '1')] })
+    expect(rules(input)).not.toContain('pin-signal-empty')
+  })
+
+  it('挂保险丝的孔标「入」、同一回路里却有没挂保险丝的「出」孔：报 fuse-side', () => {
+    const input = base({
+      pins: [
+        pinsOf('c1', [{ ...pin('1', 'B+'), dir: '入', fuse: 'f-0001' }]),
+        pinsOf('c2', [{ ...pin('1', 'B+'), dir: '出' }])
+      ],
+      wires: [wire('w1', 'c1', '1', 'c2', '1')],
+      fuses: [{ id: 'f-0001', code: 'F01', ratingMa: 15000, kind: '片式', upstream: 'BAT', place: '', remark: '' }]
+    })
+    const hit = checkHarness(input).find((issue) => issue.rule === 'fuse-side')
+    expect(hit).toBeDefined()
+    expect(hit!.title).toContain('F01')
+    expect(hit!.title).toContain('CN2-1')
+  })
+
+  it('挂保险丝的孔本身就是「出」（配电盒那一侧）：不报 fuse-side', () => {
+    const input = base({
+      pins: [
+        pinsOf('c1', [{ ...pin('1', 'B+'), dir: '出', fuse: 'f-0001' }]),
+        pinsOf('c2', [{ ...pin('1', 'B+'), dir: '入' }])
+      ],
+      wires: [wire('w1', 'c1', '1', 'c2', '1')],
+      fuses: [{ id: 'f-0001', code: 'F01', ratingMa: 15000, kind: '片式', upstream: 'BAT', place: '', remark: '' }]
+    })
+    expect(rules(input)).not.toContain('fuse-side')
+  })
+
+  it('挂保险丝的孔标「入」、回路里没有别的「出」孔（电源从对插件来）：不报 fuse-side', () => {
+    const input = base({
+      pins: [
+        pinsOf('c1', [{ ...pin('1', 'B+'), dir: '入', fuse: 'f-0001' }]),
+        pinsOf('c2', [{ ...pin('1', 'B+'), dir: '入' }])
+      ],
+      wires: [wire('w1', 'c1', '1', 'c2', '1')],
+      fuses: [{ id: 'f-0001', code: 'F01', ratingMa: 15000, kind: '片式', upstream: 'BAT', place: '', remark: '' }]
+    })
+    expect(rules(input)).not.toContain('fuse-side')
+  })
+})

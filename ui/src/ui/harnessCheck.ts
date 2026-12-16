@@ -49,6 +49,11 @@ export type CheckRule =
   | 'pin-missing'
   | 'wire-orphan'
   | 'wire-gauge-mismatch'
+  | 'wire-self-loop'
+  | 'wire-no-dup'
+  | 'wire-length-missing'
+  | 'pin-signal-empty'
+  | 'fuse-side'
   | 'pin-reserved'
   | 'pin-unwired'
   | 'pin-duplicate'
@@ -117,6 +122,10 @@ export interface CheckInput {
 const RULE_ORDER: CheckRule[] = [
   'wire-orphan',
   'wire-gauge-mismatch',
+  'wire-self-loop',
+  'wire-no-dup',
+  'wire-length-missing',
+  'pin-signal-empty',
   'pin-missing',
   'net-short',
   'net-open',
@@ -134,6 +143,7 @@ const RULE_ORDER: CheckRule[] = [
   'pin-terminal-amp',
   'pin-wire-amp',
   'pin-fanout-amp',
+  'fuse-side',
   'fuse-match'
 ]
 
@@ -560,6 +570,88 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   }
 
   /*
+   * 导线表自身的三件小事（§54）：
+   * - 自环：起点终点是同一个落点 —— `pin-duplicate` 特意跳过这种情况，得有人管；
+   * - 重号：两根线同一个线号 —— 装车查线会认错；
+   * - 缺线长：下料单按线长裁线，空着就没法开单。
+   */
+  for (const wire of input.wires) {
+    const from = endKey(wire.fromConnector, wire.fromPin, wire.fromNode)
+    const to = endKey(wire.toConnector, wire.toPin, wire.toNode)
+    const name = wire.no || wire.id
+    if (from !== '' && from === to) {
+      add({
+        rule: 'wire-self-loop',
+        level: 'warn',
+        title: `导线 ${name} 的两端是同一个${from.startsWith('node:') ? '并接点' : '孔'}`,
+        detail:
+          '一根线的起点和终点落在同一个落点上：电气上它不接通任何东西，装车时却多占一个端子、多压一根线。' +
+          '要么另一端接错了，要么这根线该删。',
+        connectors: wire.fromConnector === '' ? [] : [wire.fromConnector],
+        pins: wire.fromConnector === '' ? [] : [label(wire.fromConnector, wire.fromPin)]
+      })
+    }
+    const len = wire.lengthMm ?? null
+    if (len === null || len <= 0) {
+      add({
+        rule: 'wire-length-missing',
+        family: 'manufacturing',
+        level: 'warn',
+        title: `导线 ${name} 没填线长`,
+        detail:
+          '下料单按线长裁线：这一根空着，到了下料这一步要么手工补、要么整张单子停在这里。' +
+          '长度来源（实测 / 估算）也一起填上，别让人分不清哪个数是量过的。',
+        connectors: [...new Set([wire.fromConnector, wire.toConnector].filter((id) => id !== ''))],
+        pins: []
+      })
+    }
+  }
+  const wiresByNo = new Map<string, WireRow[]>()
+  for (const wire of input.wires) {
+    const no = (wire.no ?? '').trim()
+    if (no === '') continue
+    const key = no.toLowerCase()
+    const list = wiresByNo.get(key) ?? []
+    list.push(wire)
+    wiresByNo.set(key, list)
+  }
+  for (const list of wiresByNo.values()) {
+    if (list.length <= 1) continue
+    const no = list[0].no.trim()
+    add({
+      rule: 'wire-no-dup',
+      level: 'warn',
+      title: `线号 ${no} 用了 ${list.length} 次`,
+      detail:
+        `同一束里 ${list.length} 根线的线号都是 ${no}（${list.map((wire) => wire.id).join('、')}）。` +
+        '线号是装车查线的唯一凭据，重号了两根线会被当成同一根。改成各自不重复的线号。',
+      connectors: [...new Set(list.flatMap((wire) => [wire.fromConnector, wire.toConnector]).filter((id) => id !== ''))],
+      pins: []
+    })
+  }
+
+  /*
+   * 接了线、孔位表里信号名却空着：断路 / 短路只按信号名归网，
+   * 这个孔进不了 `signalOfKey`，整条回路会绕过电气校验。
+   */
+  for (const key of pinUse.keys()) {
+    const [connector, pin] = key.split('|')
+    const row = rowsOf.get(connector)?.get(pin)
+    if (row === undefined) continue
+    if ((row.signal ?? '').trim() !== '') continue
+    add({
+      rule: 'pin-signal-empty',
+      level: 'warn',
+      title: `${label(connector, pin)} 接了线，但信号名空着`,
+      detail:
+        '断路 / 短路（net-open / net-short）只按信号名归网：这个孔没有信号名就进不了网分析，' +
+        '整条回路会悄悄绕过电气校验。把信号名补上，或者把这根线挪走。',
+      connectors: [connector],
+      pins: [label(connector, pin)]
+    })
+  }
+
+  /*
    * 标了「已用」却没接线：孔位表说这个孔要接东西，图上却一根线都没到它。
    *
    * 两道门槛，都是为了不制造噪声：
@@ -946,6 +1038,49 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       const list = pinsByRoot.get(root) ?? []
       list.push(key)
       pinsByRoot.set(root, list)
+    }
+  }
+
+  /*
+   * 保险丝位置（fuse-side，§54）：保险丝该装在电源这一头。
+   *
+   * **不是**「挂了保险丝的孔必须标「入」」：配电盒那一侧的输出孔本来就是「出」
+   * （HX-0102 的 c-0001 全排「出」、保险丝就挂在 1 号孔上，是对的）。
+   * 真出错的样子是：挂保险丝的孔标着「入」（说明电流从别处流进来），
+   * 同一连通体里却又有一个没挂保险丝的「出」孔 —— 源端在那边，保险丝挂在它下游。
+   */
+  const fuseNameOf = (raw: string): string => {
+    const hit = (input.fuses ?? []).find(
+      (fuse) => fuse.id === raw || fuse.code.trim().toLowerCase() === raw.toLowerCase()
+    )
+    return hit === undefined ? raw : hit.code.trim() || hit.id
+  }
+  for (const keys of pinsByRoot.values()) {
+    const sources = keys.filter((key) => {
+      const row = rowAt(key)
+      return (row?.dir ?? '').trim() === '出' && (row?.fuse ?? '').trim() === ''
+    })
+    if (sources.length === 0) continue
+    for (const key of keys) {
+      const row = rowAt(key)
+      const fuseId = (row?.fuse ?? '').trim()
+      if (fuseId === '') continue
+      if ((row?.dir ?? '').trim() !== '入') continue
+      const [connector, pin] = key.split('|')
+      const others = sources.map((other) => {
+        const [c, p] = other.split('|')
+        return label(c ?? '', p ?? '')
+      })
+      add({
+        rule: 'fuse-side',
+        level: 'warn',
+        title: `${label(connector ?? '', pin ?? '')} 挂了保险丝 ${fuseNameOf(fuseId)}，标着「入」，源端却在${others.slice(0, 2).join('、')}`,
+        detail:
+          `同一回路里还有一个没挂保险丝的「出」孔（${others.join('、')}）—— 电流从那边进束，` +
+          '保险丝却记在下游这个「入」孔上：保险丝到源端之间的那一段线没有保护。把保险丝挪记到源端那个出孔上。',
+        connectors: connector === undefined || connector === '' ? [] : [connector],
+        pins: [label(connector ?? '', pin ?? '')]
+      })
     }
   }
 
