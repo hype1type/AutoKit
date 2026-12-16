@@ -1,8 +1,8 @@
 /**
- * 整束版本历史弹窗：选版本 → 看差异 → 确认恢复。
+ * 整束版本历史弹窗：选历史版本 → 以当前版本为基准看新增/删减两列 → 确认恢复。
  *
- * 差异内容完全来自后端 `harness_compare`，这里钉住三件事：
- * 默认和「当前内容」比（rightStamp 空串）、切版本会重新比、恢复前必须确认且恢复后通知父重读。
+ * 差异内容来自后端 `harness_compare(history, '')`，这里钉住：
+ * 固定与当前版本比、后端符号按「当前为基准」反转成新增/删减两列、恢复前确认并通知父重读。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -131,7 +131,7 @@ function mountDialog() {
 }
 
 describe('整束版本历史弹窗', () => {
-  it('打开就选最新一份，默认和当前内容比并画出差异', async () => {
+  it('打开就选最新一份，固定以当前版本为基准对比历史版本', async () => {
     mountDialog()
     await flushPromises()
 
@@ -140,36 +140,45 @@ describe('整束版本历史弹窗', () => {
     const items = document.body.querySelectorAll('.ver-item')
     expect(items.length).toBe(2)
     expect(items[0].classList.contains('active')).toBe(true)
-    expect(document.body.textContent).toContain('W0003')
+    expect(document.body.textContent).toContain('基准 · 当前版本')
+    expect(document.body.textContent).toContain('对比 · 历史版本')
+    expect(document.body.querySelector('.cmp-bar select')).toBeNull()
+    expect(document.body.textContent).toContain('以当前版本为基准')
+    // 后端 added = 当前有、历史无 → 恢复会删减它（不是新增）
+    const removedCol = document.body.querySelector('.diff-col.del')?.textContent ?? ''
+    expect(removedCol).toContain('W0003')
+    expect(removedCol).toContain('删减')
+    expect(document.body.querySelector('.diff-col.add')?.textContent).toContain('恢复不会新增内容')
     expect(document.body.textContent).toContain('1 处差异')
-    expect(document.body.textContent).toContain('仅 B 有 · 新增')
-    expect(document.body.textContent).toContain('A · 基准版本（历史）')
-    expect(document.body.textContent).toContain('B · 对比版本')
   })
 
-  it('新增/删除/修改都标明归属版本，字段修改分列 A/B', async () => {
+  it('新增/删减分两列，修改项分别显示历史新值与当前旧值', async () => {
     vi.mocked(harnessCompare).mockResolvedValue(diffMixed)
     mountDialog()
     await flushPromises()
 
-    const addedRow = document.body.querySelector('.diff-row.added')
-    const removedRow = document.body.querySelector('.diff-row.removed')
-    const changedRow = document.body.querySelector('.diff-row.changed')
-    expect(addedRow?.textContent).toContain('仅 B 有 · 新增')
-    expect(removedRow?.textContent).toContain('仅 A 有 · 删除')
-    expect(changedRow?.textContent).toContain('A → B 修改')
+    const addCol = document.body.querySelector('.diff-col.add')?.textContent ?? ''
+    const delCol = document.body.querySelector('.diff-col.del')?.textContent ?? ''
+    // 历史有、当前无 → 恢复后会新增
+    expect(addCol).toContain('历史版本有 · 当前版本没有（恢复后会加上）')
+    expect(addCol).toContain('W0001')
+    expect(addCol).toContain('新增')
+    expect(addCol).toContain('修改 · 恢复后')
+    expect(addCol).toContain('旧线束名')
+    // 当前有、历史无 → 恢复后会删减
+    expect(delCol).toContain('当前版本有 · 历史版本没有（恢复后会去掉）')
+    expect(delCol).toContain('W0003')
+    expect(delCol).toContain('删减')
+    expect(delCol).toContain('修改 · 当前值')
+    expect(delCol).toContain('新线束名')
+    // 恢复后历史值进新增列，当前值进删减列，不串列
+    expect(addCol).not.toContain('新线束名')
+    expect(delCol).not.toContain('旧线束名')
 
-    expect(document.body.textContent).toContain('仅 B 有 +1')
-    expect(document.body.textContent).toContain('仅 A 有 -1')
-    expect(document.body.textContent).toContain('差异方向：A（2026-12-16 10:20:00） → B（当前内容）')
-
-    const head = document.body.querySelector('.field-head')?.textContent ?? ''
-    expect(head).toContain('A · 基准（2026-12-16 10:20:00）')
-    expect(head).toContain('B · 对比（当前内容）')
-    const field = document.body.querySelector('.field-line')?.textContent ?? ''
-    expect(field).toContain('名称')
-    expect(field).toContain('旧线束名')
-    expect(field).toContain('新线束名')
+    const summary = document.body.querySelector('.diff-summary')?.textContent ?? ''
+    expect(summary).toContain('新增 1 项')
+    expect(summary).toContain('删减 1 项')
+    expect(summary).toContain('修改 1 项')
   })
 
   it('切到另一份历史版本会按新 stamp 重新对比', async () => {
@@ -186,7 +195,7 @@ describe('整束版本历史弹窗', () => {
     const wrapper = mountDialog()
     await flushPromises()
     const restoreBtn = Array.from(document.body.querySelectorAll<HTMLElement>('.cmp-bar button')).find((btn) =>
-      btn.textContent?.includes('恢复 A 版本')
+      btn.textContent?.includes('恢复这个历史版本')
     )
     restoreBtn!.click()
     await flushPromises()
@@ -201,7 +210,7 @@ describe('整束版本历史弹窗', () => {
     mountDialog()
     await flushPromises()
     const restoreBtn = Array.from(document.body.querySelectorAll<HTMLElement>('.cmp-bar button')).find((btn) =>
-      btn.textContent?.includes('恢复 A 版本')
+      btn.textContent?.includes('恢复这个历史版本')
     )
     restoreBtn!.click()
     await flushPromises()

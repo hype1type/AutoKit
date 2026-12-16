@@ -1,85 +1,196 @@
 <script setup lang="ts">
 /**
- * 整束版本差异展示：只负责把后端 `HarnessDiff` 画清楚。
+ * 历史版本与当前版本的差异展示：**以当前版本为基准**。
  *
- * 方向固定为 A（基准/历史）→ B（对比目标）：新增 = 仅 B 有，删除 = 仅 A 有，
- * 修改字段分两列标出 A 值和 B 值；规则由后端算，这里不重新判定。
+ * 方向固定为「当前版本（基准） → 选中的历史版本」，也就是「如果恢复到这个历史版本，
+ * 会发生什么」：
+ * - 左列「新增」：历史版本有、当前版本没有（恢复后会加上）；修改项展示恢复后的历史值。
+ * - 右列「删减」：当前版本有、历史版本没有（恢复后会去掉）；修改项展示当前值。
+ *
+ * 后端 `harnessCompare(history, '')` 的左右是「历史 → 当前」，所以这里按恢复方向
+ * 做符号映射：后端 removed（历史有当前无）→ 新增列，后端 added（当前有历史无）→ 删减列。
+ * 修改项两边都列：新增列取 `before`（历史值），删减列取 `after`（当前值）。
  */
+import { computed } from 'vue'
 import type { HarnessDiff } from '../../api/harness'
 
-defineProps<{
+const props = defineProps<{
   diff: HarnessDiff | null
-  leftCaption: string
-  rightCaption: string
+  historyCaption: string
   loading: boolean
   hasActive: boolean
 }>()
 
-function changeText(change: string): string {
-  if (change === 'added') return '仅 B 有 · 新增'
-  if (change === 'removed') return '仅 A 有 · 删除'
-  return 'A → B 修改'
+interface DiffFieldView {
+  name: string
+  value: string
 }
+
+interface DiffCard {
+  change: 'added' | 'removed' | 'changed'
+  tag: string
+  label: string
+  note: string
+  fields: DiffFieldView[]
+}
+
+interface DiffGroup {
+  key: string
+  title: string
+  items: DiffCard[]
+}
+
+/** 以当前版本为基准统计：新增 = 历史有当前无，删减 = 当前有历史无，修改 = 字段变化。 */
+const summary = computed(() => {
+  let add = 0
+  let del = 0
+  let mod = 0
+  for (const section of props.diff?.sections ?? []) {
+    add += section.removed
+    del += section.added
+    mod += section.changed
+  }
+  return { add, del, mod }
+})
+
+function buildGroups(side: 'add' | 'del'): DiffGroup[] {
+  const groups: DiffGroup[] = []
+  for (const section of props.diff?.sections ?? []) {
+    const items: DiffCard[] = []
+    for (const row of section.rows) {
+      if (side === 'add') {
+        if (row.change === 'removed') {
+          items.push({ change: 'added', tag: '新增', label: row.label, note: row.note, fields: [] })
+        } else if (row.change === 'changed') {
+          items.push({
+            change: 'changed',
+            tag: '修改 · 恢复后',
+            label: row.label,
+            note: row.note,
+            fields: row.fields.map((field) => ({ name: field.field, value: field.before || '（空）' }))
+          })
+        }
+      } else {
+        if (row.change === 'added') {
+          items.push({ change: 'removed', tag: '删减', label: row.label, note: row.note, fields: [] })
+        } else if (row.change === 'changed') {
+          items.push({
+            change: 'changed',
+            tag: '修改 · 当前值',
+            label: row.label,
+            note: row.note,
+            fields: row.fields.map((field) => ({ name: field.field, value: field.after || '（空）' }))
+          })
+        }
+      }
+    }
+    if (items.length) groups.push({ key: section.key, title: section.title, items })
+  }
+  return groups
+}
+
+const addedGroups = computed(() => buildGroups('add'))
+const removedGroups = computed(() => buildGroups('del'))
 </script>
 
 <template>
-  <div class="diff-legend">
-    <span class="legend-title">差异方向：A（{{ leftCaption }}） → B（{{ rightCaption }}）</span>
-    <span class="legend-item add"><i />仅 B 有 · 新增</span>
-    <span class="legend-item del"><i />仅 A 有 · 删除</span>
-    <span class="legend-item mod"><i />A → B 字段修改</span>
+  <div class="diff-summary">
+    <span class="summary-title">以当前版本为基准</span>
+    <span class="summary-desc">恢复这个历史版本将：</span>
+    <span class="summary-item add">新增 {{ summary.add }} 项</span>
+    <span class="summary-item del">删减 {{ summary.del }} 项</span>
+    <span class="summary-item mod">修改 {{ summary.mod }} 项</span>
   </div>
 
   <div class="diff-scroll" v-loading="loading">
     <div v-if="!hasActive" class="empty-tip">左边选一份历史版本开始对比。</div>
     <template v-else-if="diff">
       <div v-if="!diff.sections.length" class="same-box">
-        这两个版本内容一致，没有需要恢复的差异。
+        历史版本与当前版本内容一致，无需恢复。
       </div>
-      <section v-for="section in diff.sections" :key="section.key" class="diff-section">
-        <header class="sec-head">
-          <span class="sec-title">{{ section.title }}</span>
-          <span class="sec-counts">
-            <span v-if="section.added" class="chip add">仅 B 有 +{{ section.added }}</span>
-            <span v-if="section.removed" class="chip del">仅 A 有 -{{ section.removed }}</span>
-            <span v-if="section.changed" class="chip mod">修改 {{ section.changed }}</span>
-          </span>
-        </header>
-        <div
-          v-for="(row, index) in section.rows"
-          :key="`${section.key}-${row.label}-${index}`"
-          class="diff-row"
-          :class="row.change"
-        >
-          <div class="row-head">
-            <span class="badge" :class="row.change">{{ changeText(row.change) }}</span>
-            <span class="row-label">{{ row.label }}</span>
-            <span v-if="row.note" class="row-note">{{ row.note }}</span>
-          </div>
-          <div v-if="row.fields.length" class="row-fields">
-            <div class="field-head">
-              <span>字段</span>
-              <span class="col-a">A · 基准（{{ leftCaption }}）</span>
-              <span class="col-b">B · 对比（{{ rightCaption }}）</span>
+      <div v-else class="diff-columns">
+        <section class="diff-col add">
+          <header class="col-head">
+            <div class="col-title-row">
+              <span class="col-title">新增</span>
+              <span class="col-count">
+                新增 {{ summary.add }}<template v-if="summary.mod"> · 含修改 {{ summary.mod }}</template>
+              </span>
             </div>
-            <div v-for="field in row.fields" :key="field.field" class="field-line">
-              <span class="f-name">{{ field.field }}</span>
-              <span class="f-before" title="A 基准版本的值">{{ field.before || '（空）' }}</span>
-              <span class="f-after" title="B 对比版本的值">{{ field.after || '（空）' }}</span>
-            </div>
+            <span class="col-sub">历史版本有 · 当前版本没有（恢复后会加上）</span>
+          </header>
+          <div class="col-content">
+            <div v-if="!addedGroups.length" class="col-empty">恢复不会新增内容</div>
+            <template v-for="group in addedGroups" :key="group.key">
+              <div class="group-title">{{ group.title }}</div>
+              <div
+                v-for="(item, index) in group.items"
+                :key="`${group.key}-${item.label}-${index}`"
+                class="diff-card"
+                :class="item.change"
+              >
+                <div class="card-head">
+                  <span class="badge">{{ item.tag }}</span>
+                  <span class="label">{{ item.label }}</span>
+                </div>
+                <div v-if="item.note" class="note">{{ item.note }}</div>
+                <div v-if="item.fields.length" class="fields">
+                  <div v-for="field in item.fields" :key="field.name" class="field">
+                    <span class="f-name">{{ field.name }}</span>
+                    <span class="f-val">{{ field.value }}</span>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <section class="diff-col del">
+          <header class="col-head">
+            <div class="col-title-row">
+              <span class="col-title">删减</span>
+              <span class="col-count">
+                删减 {{ summary.del }}<template v-if="summary.mod"> · 含修改 {{ summary.mod }}</template>
+              </span>
+            </div>
+            <span class="col-sub">当前版本有 · 历史版本没有（恢复后会去掉）</span>
+          </header>
+          <div class="col-content">
+            <div v-if="!removedGroups.length" class="col-empty">恢复不会删减内容</div>
+            <template v-for="group in removedGroups" :key="group.key">
+              <div class="group-title">{{ group.title }}</div>
+              <div
+                v-for="(item, index) in group.items"
+                :key="`${group.key}-${item.label}-${index}`"
+                class="diff-card"
+                :class="item.change"
+              >
+                <div class="card-head">
+                  <span class="badge">{{ item.tag }}</span>
+                  <span class="label">{{ item.label }}</span>
+                </div>
+                <div v-if="item.note" class="note">{{ item.note }}</div>
+                <div v-if="item.fields.length" class="fields">
+                  <div v-for="field in item.fields" :key="field.name" class="field">
+                    <span class="f-name">{{ field.name }}</span>
+                    <span class="f-val">{{ field.value }}</span>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.diff-legend {
+.diff-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 6px 12px;
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
@@ -87,35 +198,34 @@ function changeText(change: string): string {
   color: var(--muted);
 }
 
-.legend-title {
-  font-weight: 600;
+.summary-title {
+  font-weight: 700;
   color: var(--text);
 }
 
-.legend-item {
+.summary-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  padding: 0 7px;
+  border-radius: 3px;
+  font-weight: 600;
+  line-height: 19px;
   white-space: nowrap;
 }
 
-.legend-item i {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  display: inline-block;
+.summary-item.add {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
 }
 
-.legend-item.add i {
-  background: var(--ok);
+.summary-item.del {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
-.legend-item.del i {
-  background: var(--danger);
-}
-
-.legend-item.mod i {
-  background: var(--card-title-warn);
+.summary-item.mod {
+  color: var(--card-title-warn);
+  background: color-mix(in srgb, var(--card-title-warn) 16%, transparent);
 }
 
 .diff-scroll {
@@ -141,80 +251,119 @@ function changeText(change: string): string {
   color: var(--ok);
 }
 
-.diff-section + .diff-section {
-  margin-top: 14px;
+.diff-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
 
-.sec-head {
+.diff-col {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.diff-col.add {
+  border-color: color-mix(in srgb, var(--ok) 38%, var(--border));
+}
+
+.diff-col.del {
+  border-color: color-mix(in srgb, var(--danger) 38%, var(--border));
+}
+
+.col-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 2px 6px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
 }
 
-.sec-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
+.diff-col.add .col-head {
+  background: color-mix(in srgb, var(--ok) 9%, transparent);
 }
 
-.sec-counts {
-  display: flex;
-  gap: 5px;
-  margin-left: auto;
+.diff-col.del .col-head {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
 }
 
-.chip {
-  padding: 0 6px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  line-height: 18px;
-}
-
-.chip.add {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
-}
-
-.chip.del {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-
-.chip.mod {
-  color: var(--card-title-warn);
-  background: color-mix(in srgb, var(--card-title-warn) 14%, transparent);
-}
-
-.diff-row {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-left: 3px solid transparent;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--toolbar-bg) 55%, transparent);
-}
-
-.diff-row.added {
-  border-left-color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
-}
-
-.diff-row.removed {
-  border-left-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
-
-.diff-row.changed {
-  border-left-color: var(--card-title-warn);
-  background: color-mix(in srgb, var(--card-title-warn) 8%, transparent);
-}
-
-.row-head {
+.col-title-row {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.col-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.diff-col.add .col-title {
+  color: var(--ok);
+}
+
+.diff-col.del .col-title {
+  color: var(--danger);
+}
+
+.col-count {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.col-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.col-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.col-empty {
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--hint-text);
+}
+
+.group-title {
+  padding: 2px 2px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.diff-card {
+  min-width: 0;
+  padding: 7px 8px;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+}
+
+.diff-col.add .diff-card {
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+}
+
+.diff-col.del .diff-card {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -227,70 +376,50 @@ function changeText(change: string): string {
   line-height: 17px;
 }
 
-.badge.added {
+.diff-col.add .badge {
   color: var(--ok);
   background: color-mix(in srgb, var(--ok) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ok) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ok) 50%, transparent);
 }
 
-.badge.removed {
+.diff-col.del .badge {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
 }
 
-.badge.changed {
+.diff-card.changed .badge {
   color: var(--card-title-warn);
   background: color-mix(in srgb, var(--card-title-warn) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--card-title-warn) 55%, transparent);
+  border-color: color-mix(in srgb, var(--card-title-warn) 50%, transparent);
 }
 
-.row-label {
+.label {
   font-size: 12px;
   color: var(--text);
   word-break: break-all;
 }
 
-.row-note {
-  font-size: 11.5px;
+.note {
+  margin-top: 3px;
+  font-size: 11px;
   color: var(--muted);
   word-break: break-all;
 }
 
-.row-fields {
-  margin: 6px 0 0;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--panel) 72%, transparent);
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
 }
 
-.field-head,
-.field-line {
+.field {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-}
-
-.field-head {
-  padding: 1px 0 4px;
-  margin-bottom: 3px;
-  border-bottom: 1px dashed var(--border);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.field-head .col-a {
-  color: var(--danger);
-}
-
-.field-head .col-b {
-  color: var(--ok);
-}
-
-.field-line {
-  padding: 3px 0;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 6px;
   font-size: 11.5px;
 }
 
@@ -298,19 +427,19 @@ function changeText(change: string): string {
   color: var(--muted);
 }
 
-.f-before {
-  padding: 1px 5px;
+.f-val {
+  padding: 1px 4px;
   border-radius: 3px;
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
   word-break: break-all;
 }
 
-.f-after {
-  padding: 1px 5px;
-  border-radius: 3px;
+.diff-col.add .f-val {
   color: var(--ok);
   background: color-mix(in srgb, var(--ok) 10%, transparent);
-  word-break: break-all;
+}
+
+.diff-col.del .f-val {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 </style>

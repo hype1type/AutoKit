@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * 整束版本历史与对比。
- *
- * 左栏选一份历史快照，右栏默认和「当前内容」比，也可以切到另一份快照。
+ * 左栏选一份历史快照，统一与「当前版本」对比（当前版本为基准，不再跨历史版本互比）。
  * **差异是后端读两份快照现算的**（接插件 / 孔位 / 导线 / 走向 / 线组 / 基本信息），
  * 前端只负责把 `sections` 画出来，不在这里再拼一套对比规则。
  *
@@ -44,26 +42,12 @@ const loading = ref(false)
 const diffLoading = ref(false)
 const busy = ref(false)
 const activeStamp = ref('')
-const rightStamp = ref('')
 const diff = ref<HarnessDiff | null>(null)
 
 const entries = computed(() => doc.value?.entries ?? [])
+const currentInfo = computed(() => doc.value?.current)
 const activeEntry = computed(() => entries.value.find((item) => item.stamp === activeStamp.value))
-const rightInfo = computed<HarnessVersionInfo | undefined>(() => {
-  if (!rightStamp.value) return doc.value?.current
-  return entries.value.find((item) => item.stamp === rightStamp.value)
-})
-const rightOptions = computed(() => [
-  { stamp: '', label: '当前内容（磁盘）' },
-  ...entries.value
-    .filter((item) => item.stamp !== activeStamp.value)
-    .map((item) => ({ stamp: item.stamp, label: item.at || item.stamp }))
-])
 const leftCaption = computed(() => activeEntry.value?.at || activeStamp.value || '—')
-const rightCaption = computed(() =>
-  rightStamp.value ? rightInfo.value?.at || rightStamp.value : '当前内容'
-)
-
 
 function versionText(version: HarnessVersionInfo | undefined): string {
   if (!version) return '—'
@@ -77,7 +61,8 @@ async function loadDiff(): Promise<void> {
   }
   diffLoading.value = true
   try {
-    diff.value = await harnessCompare(props.harnessId, activeStamp.value, rightStamp.value)
+    // 左 = 历史快照，右（空串）= 当前磁盘内容；展示时按「当前为基准」反转符号。
+    diff.value = await harnessCompare(props.harnessId, activeStamp.value, '')
   } catch (err) {
     diff.value = null
     toastError(err, '对比版本')
@@ -97,12 +82,6 @@ async function load(preferStamp = ''): Promise<void> {
     } else if (!activeStamp.value || !stamps.includes(activeStamp.value)) {
       activeStamp.value = next.entries[0]?.stamp ?? ''
     }
-    if (rightStamp.value && !stamps.includes(rightStamp.value)) {
-      rightStamp.value = ''
-    }
-    if (rightStamp.value === activeStamp.value) {
-      rightStamp.value = ''
-    }
     await loadDiff()
   } catch (err) {
     toastError(err, '读取版本历史')
@@ -114,7 +93,6 @@ async function load(preferStamp = ''): Promise<void> {
 function select(stamp: string): void {
   if (activeStamp.value === stamp) return
   activeStamp.value = stamp
-  if (rightStamp.value === stamp) rightStamp.value = ''
   void loadDiff()
 }
 
@@ -154,7 +132,6 @@ watch(
   () => {
     if (props.modelValue) {
       activeStamp.value = ''
-      rightStamp.value = ''
       diff.value = null
       void load()
     }
@@ -206,22 +183,15 @@ watch(
         <template v-else>
           <div class="cmp-bar">
             <div class="side-card side-a">
-              <span class="side-tag">A · 基准版本（历史）</span>
-              <span class="picked mono">{{ leftCaption }}</span>
-              <span class="side-stats">{{ versionText(activeEntry) }}</span>
+              <span class="side-tag">基准 · 当前版本</span>
+              <span class="picked">当前内容（磁盘）</span>
+              <span class="side-stats">{{ versionText(currentInfo) }}</span>
             </div>
             <span class="cmp-arrow">→</span>
             <div class="side-card side-b">
-              <span class="side-tag">B · 对比版本</span>
-              <el-select v-model="rightStamp" size="small" class="right-pick" @change="loadDiff">
-                <el-option
-                  v-for="option in rightOptions"
-                  :key="option.stamp"
-                  :label="option.label"
-                  :value="option.stamp"
-                />
-              </el-select>
-              <span class="side-stats">{{ versionText(rightInfo) }}</span>
+              <span class="side-tag">对比 · 历史版本</span>
+              <span class="picked mono">{{ leftCaption }}</span>
+              <span class="side-stats">{{ versionText(activeEntry) }}</span>
             </div>
             <div class="cmp-actions">
               <div class="cmp-summary" v-if="diff">
@@ -236,15 +206,14 @@ watch(
                 :disabled="!activeStamp"
                 @click="restore"
               >
-                恢复 A 版本
+                恢复这个历史版本
               </el-button>
             </div>
           </div>
 
           <HarnessDiffView
             :diff="diff"
-            :left-caption="leftCaption"
-            :right-caption="rightCaption"
+            :history-caption="leftCaption"
             :loading="diffLoading"
             :has-active="!!activeStamp"
           />
@@ -401,9 +370,6 @@ watch(
   text-overflow: ellipsis;
 }
 
-.right-pick {
-  width: 100%;
-}
 
 .cmp-arrow {
   align-self: center;
