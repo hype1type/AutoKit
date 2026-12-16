@@ -3036,7 +3036,7 @@ DRC 里搭铁点那层的键**本来就是** `gnd:${id}`（`grounded.union('gnd:
 
 - 代号表集中在 `ui/src/ui/harnessWire.ts` 的 `WIRE_COLOR_CODES` / `wireColorLabel`，与图纸图例同一套：黑 B、白 W、红 R、黄 Y、绿 G、蓝 U、棕 Br、灰 Gr、橙 O、紫 V、粉 P。
 - `WireRowCells.vue` 的 `COLOR_OPTIONS` 用 `wireColorLabel(color)` 生成 label；`allow-create` 的自定义颜色原样显示。
-- 颜色 / 条色列宽跟着加宽（`WireRowCells.vue` 与 `WireTable.vue` 同步）：颜色 92 → 112px、条色 62 → 92px，避免 `Y黄色` 被截断。
+- 颜色 / 条色列宽跟着加宽（`WireRowCells.vue` 与 `WireTable.vue` 同步）：颜色 92 → 150px、条色 62 → 130px，避免 `Y黄色` 被截断。
 
 ### 57.1 测试
 

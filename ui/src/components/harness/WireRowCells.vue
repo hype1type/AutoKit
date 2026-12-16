@@ -300,11 +300,11 @@ td {
 }
 
 .c-color {
-  width: 112px;
+  width: 150px;
 }
 
 .c-c2 {
-  width: 92px;
+  width: 130px;
 }
 
 .c-src {
