@@ -52,6 +52,8 @@ import SidebarGroup from './sidebar/SidebarGroup.vue'
 
 const app = useAppStore()
 const mini = computed(() => app.sidebarMini)
+// 展开态底部是一横排，提示放右侧会盖住旁边的按钮；改成向上显示（收起态是竖排，仍放右侧）
+const footerTipPlacement = computed(() => (mini.value ? 'right' : 'top'))
 const bottom = computed(() => bottomTools())
 
 /**
@@ -378,7 +380,8 @@ function newToolPage() {
         v-for="tool in bottom"
         :key="tool.id"
         :content="tool.title"
-        placement="right"
+        :placement="footerTipPlacement"
+        popper-class="sidebar-tip"
         :show-after="300"
       >
         <div
@@ -392,7 +395,8 @@ function newToolPage() {
       </el-tooltip>
       <el-tooltip
         :content="`主题：现在${app.dark ? '深色' : '浅色'}，点了切过去`"
-        placement="right"
+        :placement="footerTipPlacement"
+        popper-class="sidebar-tip"
         :show-after="300"
       >
         <div
@@ -406,7 +410,8 @@ function newToolPage() {
       </el-tooltip>
       <el-tooltip
         :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`"
-        placement="right"
+        :placement="footerTipPlacement"
+        popper-class="sidebar-tip"
         :show-after="300"
       >
         <div
@@ -418,7 +423,12 @@ function newToolPage() {
           <el-icon class="icon"><Top /></el-icon>
         </div>
       </el-tooltip>
-      <el-tooltip :content="sidebarHint" placement="right" :show-after="300">
+      <el-tooltip
+        :content="sidebarHint"
+        :placement="footerTipPlacement"
+        popper-class="sidebar-tip"
+        :show-after="300"
+      >
         <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
         </div>
@@ -670,6 +680,11 @@ function newToolPage() {
    （`scrollbar-width: none` 是标准属性，会盖掉上面的 `::-webkit-scrollbar`）。 */
 .mini .nav {
   scrollbar-width: none;
+}
+
+/* 底部工具提示只做说明，不接收鼠标事件，避免挡住按钮点击 */
+:global(.sidebar-tip) {
+  pointer-events: none;
 }
 
 /* 右键菜单（自绘：位置跟鼠标，Element Plus 的下拉需要锚点元素） */
