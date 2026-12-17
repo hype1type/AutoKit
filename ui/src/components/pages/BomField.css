@@ -1,0 +1,364 @@
+
+.bom {
+  /* 对齐 BOM 下拉列 Demo 的浅色令牌 */
+  --b-panel: #ffffff;
+  --b-sheet: #fbfcfd;
+  --b-line: #e6e8ee;
+  --b-line-strong: #d5d9e2;
+  --b-faint: #9aa3b2;
+  --b-caret: #7c8696;
+  --b-caret-open: #566174;
+  --b-hover: #f2f5fb;
+  --b-accent: #4a69bd;
+  --b-accent-soft: #eef2fb;
+  --b-accent-border: #c9d6f2;
+  --b-chip-bg: #f0f2f6;
+  --b-chip-text: #4b5565;
+  --b-ok: #2f855a;
+  --b-ok-soft: #edf7f1;
+
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 1120px;
+  background: var(--panel);
+  border: 1px solid var(--b-line);
+  border-radius: 11px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(31, 36, 48, 0.03);
+}
+
+:global(:root[data-theme='dark']) .bom {
+  --b-panel: #1b1e24;
+  --b-sheet: #181b20;
+  --b-line: #2b3039;
+  --b-line-strong: #3a414d;
+  --b-faint: #737d8e;
+  --b-caret: #98a3b5;
+  --b-caret-open: #c3cbd8;
+  --b-hover: #222732;
+  --b-accent: #8aa4e8;
+  --b-accent-soft: #232c42;
+  --b-accent-border: #42557f;
+  --b-chip-bg: #2a2f39;
+  --b-chip-text: #c8cfdb;
+  --b-ok: #7cc69b;
+  --b-ok-soft: #1e3329;
+}
+
+/* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */
+.bom.wide {
+  max-width: 100%;
+}
+
+.head.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px 11px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.doc-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--b-accent);
+  background: var(--b-accent-soft);
+  border: 1px solid var(--b-accent-border);
+  flex: none;
+}
+
+.title-wrap {
+  min-width: 0;
+}
+
+.card-title h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.meta {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.count-text,
+.product {
+  flex: none;
+}
+
+/* 产品名是这份清单的出处，等宽字；太长就省略，悬停看全名 */
+.product {
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* 读取时间：快照，超过一天标黄提醒 */
+.read-time {
+  flex: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.read-time.stale {
+  color: #b8860b;
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* 折起的那一行：▸ 3 条提示（悬停看全文，点开变「收起提示」） */
+.warn-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: #b8860b;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.warn-toggle:hover {
+  text-decoration: underline;
+}
+
+.warn-toggle .tw {
+  flex: none;
+  font-size: 9px;
+}
+
+.warn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  /* 展开后太多也别把整块顶下去，超了就自己滚 */
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+/* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉）。
+   展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
+.warn {
+  font-size: 11px;
+  color: #b8860b;
+  border-left: 2px solid #b8860b;
+  padding-left: 6px;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 看法切换：结构 / 汇总 / 路径 ---- */
+
+.view-bar.tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--b-line);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.seg.tabs {
+  display: flex;
+  gap: 18px;
+  flex: none;
+}
+
+.seg .tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  border: 0;
+  padding: 0 1px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* 数量角标用伪元素画：视觉上在标签文字后面，又不污染按钮文本 */
+.seg .tab::after {
+  content: attr(data-count);
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  line-height: 17px;
+  text-align: center;
+  border-radius: 9px;
+  background: var(--b-chip-bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.seg .tab.on {
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--b-accent);
+}
+
+.tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  margin-left: auto;
+}
+
+.tree-actions {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--b-line);
+  border-radius: 7px;
+  background: var(--b-sheet);
+}
+
+.view-bar .tree-action.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.view-bar .tree-action.link svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.view-bar .tree-action.link:hover {
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(31, 36, 48, 0.08);
+}
+
+.view-bar .tree-action.link:active {
+  background: var(--b-chip-bg);
+}
+
+.view-bar .tree-action.link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--b-accent) 38%, transparent);
+  outline-offset: 1px;
+}
+
+.view-bar .hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* 已校对进度：挤在工具栏里不撑高 */
+.marks-progress {
+  flex: none;
+  font-size: 10px;
+}
+
+.table-wrap {
+  padding: 12px 14px 14px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.head .done,
+.head .expand {
+  flex: none;
+  font-size: 11px;
+}
+
+/* 头部控件沿用 Demo 的轻量胶囊观感（仍保留原生的 input，测试与交互不变） */
+.head :deep(.el-checkbox) {
+  height: 26px;
+  margin-right: 0;
+  padding: 0 9px;
+  border: 1px solid var(--b-line);
+  border-radius: 999px;
+  background: var(--b-sheet);
+}
+
+.head :deep(.el-checkbox.is-checked) {
+  color: var(--b-ok);
+  border-color: color-mix(in srgb, var(--b-ok) 30%, var(--b-line));
+  background: var(--b-ok-soft);
+}
+
+.head :deep(.el-checkbox__label) {
+  font-size: 11px;
+  padding-left: 4px;
+  color: inherit;
+}
+
+.head-right :deep(.el-button) {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--b-line);
+  border-radius: 999px;
+  background: var(--b-sheet);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.head-right :deep(.el-button:hover) {
+  color: var(--text);
+  border-color: var(--b-line-strong);
+  background: var(--panel);
+}
+
+.warn-toggle,
+.warn-list {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.warn-toggle {
+  margin-bottom: 6px;
+}

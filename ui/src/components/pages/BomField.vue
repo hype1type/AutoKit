@@ -294,57 +294,67 @@ async function readNow() {
 
 <template>
   <div class="bom" :class="{ wide: view === 'path', 'has-tag': tagConfig }">
-    <div class="head">
-      <span v-if="parts.length === 0" class="hint">
-        还没有清单：在 CATIA 里打开装配，点「读取 BOM」读顶层件
-      </span>
-      <template v-else>
-        <span class="hint count-text">
-          共 {{ totals.kinds }} 个品种 · {{ partPieces }} 个零件<template v-if="extraAssemblies > 0">（另有 {{ extraAssemblies }} 个子装配）</template>
+    <div class="head card-head">
+      <div class="card-title">
+        <span class="doc-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
         </span>
-        <span class="product mono" :title="value.产品">{{ value.产品 }}</span>
-      </template>
-      <span
-        v-if="readNote.text"
-        class="hint read-time"
-        :class="{ stale: readNote.stale }"
-        :title="readNote.stale ? '这份清单是超过一天前读的，CATIA 里的装配可能已经改过了' : ''"
-      >
-        {{ readNote.text }}
-      </span>
-      <span class="fill" />
-      <!-- 校对标记跟着数据存：和知识工程块同一套做法，查看态也能勾 -->
-      <el-checkbox
-        v-if="parts.length > 0"
-        class="done"
-        size="small"
-        :model-value="checked"
-        title="校对完就勾上（查看态也能勾，勾完记得保存）"
-        @update:model-value="toggleChecked(Boolean($event))"
-      >
-        已校对
-      </el-checkbox>
-      <el-button
-        v-if="!readonly"
-        size="small"
-        :icon="Refresh"
-        :loading="busy"
-        :text="parts.length > 0"
-        title="读 CATIA 里当前激活产品的件（先激活装配）"
-        @click="readNow"
-      >
-        {{ parts.length === 0 ? '读取 BOM' : '重读' }}
-      </el-button>
-      <!-- 读法开关：默认钻到子装配里；只看顶层时子装配算一行 -->
-      <el-tooltip
-        v-if="!readonly"
-        content="钻到子装配里面，把它的零件也列出来（大装配会慢一些）"
-        placement="top"
-      >
-        <el-checkbox v-model="expand" size="small" class="expand" :disabled="busy">
-          含子零件
+        <div class="title-wrap">
+          <h2>BOM 清单</h2>
+          <span v-if="parts.length === 0" class="meta hint">
+            还没有清单：在 CATIA 里打开装配，点「读取 BOM」读顶层件
+          </span>
+          <span v-else class="meta">
+            <span class="count-text">
+              共 {{ totals.kinds }} 个品种 · {{ partPieces }} 个零件<template v-if="extraAssemblies > 0">（另有 {{ extraAssemblies }} 个子装配）</template>
+            </span>
+            <template v-if="value.产品"> · <span class="product mono" :title="value.产品">{{ value.产品 }}</span></template>
+            <template v-if="readNote.text">
+              · <span
+                class="read-time"
+                :class="{ stale: readNote.stale }"
+                :title="readNote.stale ? '这份清单是超过一天前读的，CATIA 里的装配可能已经改过了' : ''"
+              >{{ readNote.text }}</span>
+            </template>
+          </span>
+        </div>
+      </div>
+      <div class="head-right">
+        <!-- 校对标记跟着数据存：和知识工程块同一套做法，查看态也能勾 -->
+        <el-checkbox
+          v-if="parts.length > 0"
+          class="done"
+          size="small"
+          :model-value="checked"
+          title="校对完就勾上（查看态也能勾，勾完记得保存）"
+          @update:model-value="toggleChecked(Boolean($event))"
+        >
+          已校对
         </el-checkbox>
-      </el-tooltip>
+        <el-button
+          v-if="!readonly"
+          size="small"
+          :icon="Refresh"
+          :loading="busy"
+          :text="parts.length > 0"
+          title="读 CATIA 里当前激活产品的件（先激活装配）"
+          @click="readNow"
+        >
+          {{ parts.length === 0 ? '读取 BOM' : '重读' }}
+        </el-button>
+        <!-- 读法开关：默认钻到子装配里；只看顶层时子装配算一行 -->
+        <el-tooltip
+          v-if="!readonly"
+          content="钻到子装配里面，把它的零件也列出来（大装配会慢一些）"
+          placement="top"
+        >
+          <el-checkbox v-model="expand" size="small" class="expand" :disabled="busy">
+            含子零件
+          </el-checkbox>
+        </el-tooltip>
+      </div>
     </div>
 
     <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉。
@@ -365,19 +375,54 @@ async function readNow() {
     </div>
 
     <!-- 看法切换：结构看「装在哪」，汇总看「一共多少」，路径看「指到哪个文件」 -->
-    <div v-if="parts.length > 0" class="view-bar">
-      <span v-if="hasTree" class="seg">
-        <button type="button" :class="{ on: view === 'tree' }" @click="view = 'tree'">结构</button>
-        <button type="button" :class="{ on: view === 'summary' }" @click="view = 'summary'">汇总</button>
-        <button type="button" :class="{ on: view === 'path' }" @click="view = 'path'">路径</button>
+    <div v-if="parts.length > 0" class="view-bar tabbar">
+      <span v-if="hasTree" class="seg tabs">
+        <button
+          type="button"
+          class="tab"
+          :class="{ on: view === 'tree' }"
+          :data-count="pathRows.length"
+          aria-label="结构"
+          @click="view = 'tree'"
+        >结构</button>
+        <button
+          type="button"
+          class="tab"
+          :class="{ on: view === 'summary' }"
+          :data-count="parts.length"
+          aria-label="汇总"
+          @click="view = 'summary'"
+        >汇总</button>
+        <button
+          type="button"
+          class="tab"
+          :class="{ on: view === 'path' }"
+          :data-count="pathRows.length"
+          aria-label="路径"
+          @click="view = 'path'"
+        >路径</button>
       </span>
       <template v-if="showTree">
-        <button type="button" class="link" title="展开所有层（大的总成会很长）" @click="expandAll">全展开</button>
-        <button type="button" class="link" title="只留顶层" @click="collapseAll">全收起</button>
-        <span class="hint marks-progress" title="已勾上的零件号 / 树里的零件号（按零件号去重）">
-          图纸 {{ progress.图纸.done }}/{{ progress.图纸.total }} · 数模
-          {{ progress.数模.done }}/{{ progress.数模.total }}
-        </span>
+        <div class="tab-actions">
+          <div class="tree-actions" role="group" aria-label="树展开控制">
+            <button type="button" class="tree-action link" title="展开所有层（大的总成会很长）" @click="expandAll">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m7 6 5 5 5-5" /><path d="m7 13 5 5 5-5" />
+              </svg>
+              <span>展开全部</span>
+            </button>
+            <button type="button" class="tree-action link" title="只留顶层" @click="collapseAll">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m7 17 5-5 5 5" /><path d="m7 10 5-5 5 5" />
+              </svg>
+              <span>只看顶层</span>
+            </button>
+          </div>
+          <span class="hint marks-progress" title="已勾上的零件号 / 树里的零件号（按零件号去重）">
+            图纸 {{ progress.图纸.done }}/{{ progress.图纸.total }} · 数模
+            {{ progress.数模.done }}/{{ progress.数模.total }}
+          </span>
+        </div>
       </template>
       <template v-else-if="showPath">
         <span class="hint">共 {{ pathRows.length }} 行 · 点右边的「打开」到零件所在文件夹</span>
@@ -387,203 +432,22 @@ async function readNow() {
       <span v-else-if="!hasTree" class="hint">这份清单是旧版本读的，没有结构；重读一次就有</span>
     </div>
 
-    <BomTreeTable
-      v-if="showTree"
-      :rows="treeRows"
-      :infos="infos"
-      :marks="marks"
-      :tag-config="tagConfig"
-      :tags="tagMap"
-      @toggle="toggleRow"
-      @mark="onMark"
-      @tag="onTag"
-    />
-    <BomPathTable v-else-if="showPath" :rows="pathRows" :infos="infos" @open="openDir" />
-    <BomSummaryTable v-else-if="parts.length > 0" :parts="parts" :infos="infos" />
+    <div v-if="showTree || showPath || parts.length > 0" class="table-wrap">
+      <BomTreeTable
+        v-if="showTree"
+        :rows="treeRows"
+        :infos="infos"
+        :marks="marks"
+        :tag-config="tagConfig"
+        :tags="tagMap"
+        @toggle="toggleRow"
+        @mark="onMark"
+        @tag="onTag"
+      />
+      <BomPathTable v-else-if="showPath" :rows="pathRows" :infos="infos" @open="openDir" />
+      <BomSummaryTable v-else :parts="parts" :infos="infos" />
+    </div>
   </div>
 </template>
 
-<style scoped>
-.bom {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  /* 按内容自适应：四列都短的时候不必撑满整行（整栏 = 和窗口一样宽，空得很） */
-  width: fit-content;
-  /* 多出图纸 / 数模两列（各 40px），上限跟着放宽，别把名称列挤扁 */
-  max-width: min(100%, 810px);
-}
-
-/* 模板还配了下拉多选列时再放宽一点，别把名称列挤扁 */
-.bom.has-tag {
-  max-width: min(100%, 960px);
-}
-
-/* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */
-.bom.wide {
-  width: 100%;
-  max-width: 100%;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.fill {
-  flex: 1;
-}
-
-.count-text,
-.product {
-  flex: none;
-}
-
-/* 产品名是这份清单的出处，等宽字；太长就省略，悬停看全名 */
-.product {
-  font-size: 11px;
-  color: var(--muted);
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 读取时间：快照，超过一天标黄提醒 */
-.read-time {
-  flex: none;
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.read-time.stale {
-  color: #b8860b;
-}
-
-/* 折起的那一行：▸ 3 条提示（悬停看全文，点开变「收起提示」） */
-.warn-toggle {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  font-size: 11px;
-  color: #b8860b;
-  cursor: pointer;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.warn-toggle:hover {
-  text-decoration: underline;
-}
-
-.warn-toggle .tw {
-  flex: none;
-  font-size: 9px;
-}
-
-.warn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  /* 展开后太多也别把整块顶下去，超了就自己滚 */
-  max-height: 168px;
-  overflow-y: auto;
-}
-
-/* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉）。
-   展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
-.warn {
-  font-size: 11px;
-  color: #b8860b;
-  border-left: 2px solid #b8860b;
-  padding-left: 6px;
-  line-height: 1.45;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* ---- 看法切换：结构 / 汇总 ---- */
-
-.view-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow: hidden;
-  flex: none;
-}
-
-.seg button {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.seg button + button {
-  border-left: 1px solid var(--line);
-}
-
-.seg button.on {
-  background: color-mix(in srgb, var(--border) 45%, transparent);
-  color: var(--text);
-}
-
-.view-bar .link {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  padding: 0 2px;
-  cursor: pointer;
-  flex: none;
-}
-
-.view-bar .link:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-
-/* 已校对：勾选框小一号，挤在工具栏里不撑高 */
-.marks-progress {
-  flex: none;
-  font-size: 10px;
-}
-
-.head .done {
-  flex: none;
-}
-
-/* 「含子零件」开关：和「已校对」一样，别把工具栏撑高 */
-.head .expand {
-  flex: none;
-  font-size: 11px;
-}
-
-.head :deep(.el-checkbox) {
-  height: 20px;
-  margin-right: 0;
-}
-
-.head :deep(.el-checkbox__label) {
-  font-size: 11px;
-  padding-left: 4px;
-}
-</style>
+<style scoped src="./BomField.css"></style>

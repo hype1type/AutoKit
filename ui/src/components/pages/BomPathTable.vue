@@ -89,39 +89,47 @@ function pathTitle(row: PathRow): string {
 .paths {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--b-line, var(--border));
+  border-radius: 7px;
   overflow-x: auto;
+  overflow-y: hidden;
   min-width: 0;
+  background: var(--panel);
 }
 
 /* 五列：序号 / 零件号 / 名称 / 路径（吃掉剩余宽度）/ 按钮 */
 .prow {
   display: grid;
-  grid-template-columns: 36px minmax(110px, 1fr) minmax(120px, 1.2fr) minmax(200px, 3fr) 56px;
+  grid-template-columns: 42px minmax(150px, 1.15fr) minmax(190px, 1.7fr) minmax(220px, 3fr) 56px;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 8px;
+  padding: 0 10px;
   /* 路径一长就撑破表：给个下限，超了由外层横滚 */
-  min-width: 720px;
-  min-height: 24px;
+  min-width: 760px;
+  min-height: 38px;
   font-size: 12px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--b-line, var(--border));
 }
 
 .prow:first-child {
   border-top: 0;
-  background: var(--panel);
+  min-height: 30px;
+  background: var(--b-sheet, var(--sheet-bg));
 }
 
 /* 隔行浅底：路径页常有几百行，不隔行很容易串行 */
-.prow:nth-child(even) {
-  background: var(--sheet-bg);
+.prow:not(:first-child):nth-child(odd) {
+  background: var(--b-sheet, var(--sheet-bg));
+}
+
+.prow:not(:first-child):hover {
+  background: var(--b-hover, var(--row-hover));
 }
 
 .head-cell {
   font-size: 11px;
   color: var(--muted);
+  font-weight: 500;
 }
 
 .no {
@@ -162,11 +170,11 @@ function pathTitle(row: PathRow): string {
 .asm {
   flex: none;
   font-size: 9px;
-  line-height: 1;
-  padding: 2px 4px;
+  line-height: 1.4;
+  padding: 1px 4px;
   border-radius: 3px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--border) 45%, transparent);
+  background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;
 }
 

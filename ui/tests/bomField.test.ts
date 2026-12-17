@@ -347,10 +347,10 @@ describe('结构树', () => {
     mountIt({ modelValue: treeValue })
     await flushPromises()
     const rows = wrapper!.findAll('.tree .trow')
-    expect(rows[1].find('.pcode').attributes('style')).toContain('padding-left: 6px')
+    expect(rows[1].find('.pcode').attributes('style')).toContain('padding-left: 10px')
     await rows[2].find('.caret').trigger('click')
     const bolt = wrapper!.findAll('.tree .trow')[3]
-    expect(bolt.find('.pcode').attributes('style')).toContain('padding-left: 30px')
+    expect(bolt.find('.pcode').attributes('style')).toContain('padding-left: 42px')
   })
 
   it('「全收起」只留顶层，「全展开」把零件都铺出来', async () => {
@@ -634,12 +634,11 @@ describe('模板下拉多选列（只在结构页）', () => {
   it('配了列标题与候选值：结构页显示多选下拉，汇总/路径页不显示', async () => {
     mountIt({ modelValue: treeValueForMarks(), options: ['类别', '自制', '外购'] })
     await flushPromises()
-    expect(wrapper!.find('.tree .trow.head .tag-col').text()).toBe('类别')
+    expect(wrapper!.find('.tree .trow.head .tag-col').text()).toContain('类别')
     const first = wrapper!.findAll('.tree .trow')[1]
-    const select = first.findComponent({ name: 'ElSelect' })
+    const select = first.findComponent({ name: 'BomTagSelect' })
     expect(select.exists()).toBe(true)
-    expect(select.props('multiple')).toBe(true)
-    expect(select.props('clearable')).toBe(true)
+    expect(select.props('options')).toEqual(['自制', '外购'])
     expect(select.props('modelValue')).toEqual([])
 
     await wrapper!.findAll('.seg button')[1].trigger('click') // 汇总
@@ -654,7 +653,7 @@ describe('模板下拉多选列（只在结构页）', () => {
   it('多选写回按零件号记，只收候选值；清空后把字段收掉', async () => {
     mountIt({ modelValue: treeValueForMarks(), options: ['类别', '自制', '外购', '借用'] })
     await flushPromises()
-    const select = wrapper!.findAll('.tree .trow')[1].findComponent({ name: 'ElSelect' })
+    const select = wrapper!.findAll('.tree .trow')[1].findComponent({ name: 'BomTagSelect' })
     select.vm.$emit('update:modelValue', ['外购', '自制', '乱填的'])
     await flushPromises()
     let next = lastValue()
@@ -681,7 +680,7 @@ describe('模板下拉多选列（只在结构页）', () => {
     })
     await flushPromises()
     const row = wrapper!.findAll('.tree .trow')[1]
-    expect(row.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
+    expect(row.findComponent({ name: 'BomTagSelect' }).exists()).toBe(false)
     expect(row.find('.tag-col .dash').exists()).toBe(true)
   })
 

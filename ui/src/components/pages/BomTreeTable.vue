@@ -21,6 +21,7 @@ import {
   type MarkKind,
   type TreeRow
 } from '../../ui/bom'
+import BomTagSelect from './BomTagSelect.vue'
 import KbProductButton from './KbProductButton.vue'
 
 const props = defineProps<{
@@ -63,20 +64,38 @@ const MARKS: MarkKind[] = ['图纸', '数模']
       <span class="head-cell mark" :title="MARK_TITLE['图纸']">图纸</span>
       <span class="head-cell mark" :title="MARK_TITLE['数模']">数模</span>
       <span v-if="props.tagConfig" class="head-cell tag-col" :title="`模板里配置的下拉列（可多选）`">
-        {{ props.tagConfig.title }}
+        <span class="tag-head-name">{{ props.tagConfig.title }}</span>
+        <span class="head-badge">模板配置 · 多选</span>
       </span>
     </div>
-    <div v-for="row in props.rows" :key="row.path" class="trow">
-      <span class="pcode" :style="{ paddingLeft: `${6 + row.depth * 12}px` }" :title="row.node.零件号">
-        <span
+    <div
+      v-for="row in props.rows"
+      :key="row.path"
+      class="trow"
+      :class="{ 'is-open': row.hasChildren && row.open }"
+    >
+      <span class="pcode" :style="{ paddingLeft: `${10 + row.depth * 16}px` }" :title="row.node.零件号">
+        <button
           v-if="row.hasChildren"
+          type="button"
           class="caret"
           :class="{ open: row.open }"
-          role="button"
-          tabindex="0"
+          :aria-expanded="row.open"
+          :aria-label="`${row.open ? '收起' : '展开'} ${row.node.零件号 || row.node.名称 || ''}`"
+          :title="row.open ? '收起子件' : '展开子件'"
           @click="emit('toggle', row)"
-          @keydown.enter.prevent="emit('toggle', row)"
-        >{{ row.open ? '▾' : '▸' }}</span>
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9.2 7 15 12l-5.8 5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="square"
+              stroke-linejoin="miter"
+            />
+          </svg>
+        </button>
         <span v-else class="caret-space" />
         <span class="pn mono">{{ row.node.零件号 || '—' }}</span>
       </span>
@@ -98,25 +117,14 @@ const MARKS: MarkKind[] = ['图纸', '数模']
         <span v-else class="dash">—</span>
       </span>
       <!-- 模板配置的下拉多选列：只在结构页有；只能选候选值，可清空，默认空 -->
-      <span v-if="props.tagConfig" class="tag-col" :title="props.tagConfig.title">
-        <el-select
+      <span v-if="props.tagConfig" class="tag-col">
+        <BomTagSelect
           v-if="row.node.零件号"
           :model-value="props.tags[row.node.零件号] ?? []"
-          multiple
-          collapse-tags
-          collapse-tags-tooltip
-          clearable
-          size="small"
-          :placeholder="''"
-          @update:model-value="(value: unknown) => emit('tag', row.node.零件号, Array.isArray(value) ? value.map(String) : [])"
-        >
-          <el-option
-            v-for="option in props.tagConfig.options"
-            :key="option"
-            :label="option"
-            :value="option"
-          />
-        </el-select>
+          :options="props.tagConfig.options"
+          :label="props.tagConfig.title"
+          @update:model-value="(values: string[]) => emit('tag', row.node.零件号, values)"
+        />
         <span v-else class="dash">—</span>
       </span>
     </div>
@@ -127,73 +135,156 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 .tree {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow: hidden;
+  border: 1px solid var(--b-line, var(--border));
+  border-radius: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
   min-width: 0;
+  background: var(--panel);
 }
 
 /* 六列：零件号（带缩进）/ 名称 / 本层 / 累计 / 图纸 / 数模；配了下拉列再多一列 */
 .trow {
   display: grid;
-  grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px 40px 40px;
+  grid-template-columns: minmax(150px, 1.15fr) minmax(190px, 1.7fr) 48px 52px 44px 44px;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  min-height: 24px;
+  gap: 8px;
+  min-width: 670px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-top: 1px solid var(--b-line, var(--border));
   font-size: 12px;
-  border-top: 1px solid var(--line);
+  transition: background 0.12s ease;
 }
 
 .tree.has-tag .trow {
-  grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px 40px 40px minmax(120px, 150px);
-}
-
-.tag-col {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.tag-col :deep(.el-select) {
-  width: 100%;
-}
-
-.tag-col :deep(.el-select__wrapper) {
-  min-height: 22px;
-  padding: 0 4px;
-}
-
-.tag-col :deep(.el-select__tags) {
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-
-.tag-col .dash {
-  color: var(--muted);
-  font-size: 10px;
+  grid-template-columns: minmax(150px, 1.15fr) minmax(190px, 1.7fr) 48px 52px 44px 44px minmax(214px, 236px);
+  min-width: 850px;
 }
 
 .trow:first-child {
   border-top: 0;
-  background: var(--panel);
+  background: var(--b-sheet, var(--sheet-bg));
+  min-height: 30px;
 }
 
-.trow:nth-child(even) {
-  background: var(--sheet-bg);
+.trow.head .head-cell {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.trow:not(.head):hover {
+  background: var(--b-hover, var(--row-hover));
+}
+
+.trow:not(.head):nth-child(odd) {
+  background: var(--b-sheet, var(--sheet-bg));
+}
+
+.trow:not(.head):nth-child(odd):hover {
+  background: var(--b-hover, var(--row-hover));
+}
+
+.trow.is-open {
+  background: color-mix(in srgb, var(--b-chip-bg, var(--row-hover)) 45%, var(--panel));
 }
 
 .head-cell {
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+.head-cell.qty {
+  text-align: right;
+}
+
+.head-cell.mark {
+  text-align: center;
+}
+
+.head-cell.tag-col {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tag-head-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.head-badge {
+  display: inline-block;
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--b-accent-border, color-mix(in srgb, var(--accent) 35%, var(--border)));
+  border-radius: 4px;
+  color: var(--b-accent, var(--accent));
+  background: var(--b-accent-soft, var(--accent-soft));
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
 }
 
 /* 零件号格：缩进 + caret + 可省略的编号 */
 .pcode {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
+}
+
+/* 展开三角：扁平中性按钮，圆角实心三角（对齐 Demo） */
+.caret {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--b-line-strong, var(--border));
+  border-radius: 6px;
+  background: var(--b-panel, var(--panel));
+  color: var(--b-caret, var(--muted));
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.caret svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.16s ease;
+}
+
+.caret.open {
+  color: var(--b-caret-open, var(--text));
+  border-color: color-mix(in srgb, var(--b-accent, var(--accent)) 35%, var(--b-line-strong, var(--border)));
+}
+
+.caret.open svg {
+  transform: rotate(90deg);
+}
+
+.caret:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--b-chip-bg, var(--row-hover)) 72%, var(--text) 8%);
+}
+
+.caret:active {
+  transform: scale(0.94);
+}
+
+.caret:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 1px;
+}
+
+.caret-space {
+  flex: none;
+  width: 22px;
 }
 
 .pn {
@@ -201,32 +292,14 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.caret {
-  flex: none;
-  width: 12px;
-  text-align: center;
-  font-size: 9px;
-  color: var(--muted);
-  cursor: pointer;
-  user-select: none;
-}
-
-.caret:hover,
-.caret.open {
-  color: var(--text);
-}
-
-.caret-space {
-  flex: none;
-  width: 12px;
+  font-weight: 600;
+  font-size: 11.5px;
 }
 
 .name-cell {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -247,16 +320,16 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 /* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
 .asm {
   flex: none;
-  font-size: 9px;
-  line-height: 1;
-  padding: 2px 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 5px;
   border-radius: 3px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--border) 45%, transparent);
+  background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;
 }
 
-/* 勾选列：居中，别把行撑高（行高 24px，勾选框 20px） */
+/* 勾选列：居中，别把行撑高 */
 .mark {
   display: flex;
   align-items: center;
@@ -269,19 +342,53 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   margin-right: 0;
 }
 
+.mark :deep(.el-checkbox__inner) {
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  border-color: var(--b-line-strong, var(--border));
+  background: var(--panel);
+}
+
+.mark :deep(.el-checkbox__inner::after) {
+  /* 保持 Element Plus 的居中锚点与 transform，只放大对勾，避免偏移 */
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  transform-origin: 50%;
+}
+
+.mark :deep(.el-checkbox__input.is-checked .el-checkbox__inner) {
+  border-color: var(--b-accent, var(--accent));
+  background: var(--b-accent, var(--accent));
+}
+
 .mark .dash {
-  color: var(--muted);
+  color: var(--b-faint, var(--muted));
   font-size: 10px;
 }
 
 .qty {
   text-align: right;
-  font-weight: 600;
-  color: var(--text);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 累计列再重一点：本层是备料数，累计才是整台要几个 */
 .total {
+  color: var(--text);
   font-weight: 700;
+}
+
+.tag-col {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tag-col .dash {
+  color: var(--b-faint, var(--muted));
+  font-size: 10px;
 }
 </style>

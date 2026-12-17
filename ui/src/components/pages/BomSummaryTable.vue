@@ -47,37 +47,52 @@ const props = defineProps<{
 .rows {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow: hidden;
+  border: 1px solid var(--b-line, var(--border));
+  border-radius: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
   min-width: 0;
+  background: var(--panel);
 }
 
 .row {
   display: grid;
-  grid-template-columns: 40px minmax(90px, 1fr) minmax(120px, 1.6fr) 64px;
+  grid-template-columns: 48px minmax(150px, 1.15fr) minmax(190px, 1.7fr) 64px;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  min-height: 24px;
+  gap: 8px;
+  padding: 0 10px;
+  min-width: 480px;
+  min-height: 38px;
   font-size: 12px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--b-line, var(--border));
+  transition: background 0.12s ease;
 }
 
 /* 第一行是表头：不画上边框，用面板色和数据行区分 */
 .row:first-child {
   border-top: 0;
-  background: var(--panel);
+  min-height: 30px;
+  background: var(--b-sheet, var(--sheet-bg));
 }
 
 /* 隔行浅底：BOM 常有几十行，不隔行很容易串行 */
-.row:nth-child(even) {
-  background: var(--sheet-bg);
+.row:not(:first-child):nth-child(odd) {
+  background: var(--b-sheet, var(--sheet-bg));
+}
+
+.row:not(:first-child):hover {
+  background: var(--b-hover, var(--row-hover));
 }
 
 .head-cell {
   font-size: 11px;
   color: var(--muted);
+  font-weight: 500;
+}
+
+.no {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .no,
@@ -115,16 +130,17 @@ const props = defineProps<{
 .asm {
   flex: none;
   font-size: 9px;
-  line-height: 1;
-  padding: 2px 4px;
+  line-height: 1.4;
+  padding: 1px 4px;
   border-radius: 3px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--border) 45%, transparent);
+  background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;
 }
 
 .qty {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 </style>
