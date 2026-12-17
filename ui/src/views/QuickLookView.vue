@@ -1,36 +1,50 @@
 <script setup lang="ts">
 /** 编号查询（旧版 tools/quicklook）：单条即时拆解，只查看、不查重、不写历史库。 */
-import { ref } from 'vue'
-import { CopyDocument, Delete, Search } from '@element-plus/icons-vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
 
 import { quickLookup, type QuickResult } from '../api/parser'
 import { copyText } from '../api/clipboard'
+import QuickLookSearch from '../components/quicklook/QuickLookSearch.vue'
+import QuickResultCard from '../components/quicklook/QuickResultCard.vue'
 import { toast, toastError, toastOk } from '../ui/feedback'
 import { useHotkeys } from '../ui/hotkeys'
 
 const code = ref('HGQ32012T13F61')
 const result = ref<QuickResult | null>(null)
 const busy = ref(false)
+/** 结果展示方式：结构化字段 / 后端原始文本。 */
+const viewMode = ref<'structured' | 'raw'>('structured')
+/** 最近一次成功查询的编号（给示例按钮标选中态；手动改输入就取消高亮）。 */
+const searchedCode = ref('')
+const copied = ref(false)
+const searchRef = ref<InstanceType<typeof QuickLookSearch> | null>(null)
 
-const KIND_TAG: Record<string, { text: string; type: 'success' | 'warning' | 'danger' | 'info' }> = {
-  normal: { text: '正常', type: 'success' },
-  warn: { text: '告警', type: 'warning' },
-  dup: { text: '重复', type: 'info' },
-  error: { text: '错误', type: 'danger' }
-}
+let copyTimer: number | undefined
 
 async function lookup() {
   if (busy.value) return
+  const nextCode = code.value.trim().toUpperCase()
+  code.value = nextCode
+  if (!nextCode) {
+    toast('请输入一个编号，例如：HGQ32012T13F61', 'error')
+    searchRef.value?.focus()
+    return
+  }
   busy.value = true
+  result.value = null
+  copied.value = false
+  viewMode.value = 'structured'
   try {
-    result.value = await quickLookup(code.value)
-    const kind = result.value.kind
+    const next = await quickLookup(nextCode)
+    result.value = next
+    searchedCode.value = next.code.trim().toUpperCase()
+    const kind = next.kind
     toast(
       kind === 'error'
-        ? `无法解析：${result.value.code}`
+        ? `无法解析：${next.code}`
         : kind === 'warn'
-          ? `已解析（有告警）：${result.value.code}`
-          : `已解析：${result.value.code}`,
+          ? `已解析（有告警）：${next.code}`
+          : `已解析：${next.code}`,
       kind === 'error' ? 'error' : 'ok'
     )
   } catch (err) {
@@ -48,7 +62,12 @@ async function copyResult() {
   }
   try {
     await copyText(result.value.text.trim())
+    copied.value = true
     toastOk('已复制解析结果')
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => {
+      copied.value = false
+    }, 1600)
   } catch (err) {
     toastError(err, '复制失败')
   }
@@ -57,123 +76,278 @@ async function copyResult() {
 function clear() {
   code.value = ''
   result.value = null
+  busy.value = false
+  copied.value = false
+  viewMode.value = 'structured'
+  searchedCode.value = ''
   toast('已清空')
+  void nextTick(() => searchRef.value?.focus())
+}
+
+function onInput() {
+  searchedCode.value = ''
+}
+
+function pickSample(sample: string) {
+  code.value = sample
+  void lookup()
 }
 
 useHotkeys(() => [
   { key: 'enter', ctrl: true, inEditable: true, handler: () => void lookup() }
 ])
+
+onBeforeUnmount(() => window.clearTimeout(copyTimer))
 </script>
 
 <template>
-  <div class="view">
+  <div class="view quicklook">
     <div class="toolbar">
-      <span class="hint">编号</span>
-      <el-input
-        v-model="code"
-        class="input mono"
-        placeholder="例如 HGQ32012T13F61"
-        clearable
-        :prefix-icon="Search"
-        @keydown.enter="lookup()"
-      />
-      <el-button type="primary" :loading="busy" @click="lookup">速查</el-button>
-      <el-button :icon="Delete" @click="clear">清空</el-button>
-      <el-button :icon="CopyDocument" :disabled="!result" @click="copyResult">复制结果</el-button>
+      <span class="page-title">编号查询</span>
+      <span class="ui-tag ui-tag--accent">单条速查</span>
+      <span class="sep" />
+      <span class="hint">只查看 · 不查重 · 不写历史库</span>
       <span class="fill" />
-      <span class="hint">（只查看；不查重、不写历史库）Ctrl+Enter 速查</span>
+      <span class="hint">按下</span>
+      <span class="kbd">Ctrl</span>
+      <span class="hint">+</span>
+      <span class="kbd">Enter</span>
+      <span class="hint">速查</span>
     </div>
 
-    <div class="body">
-      <el-card shadow="never" class="result">
-        <template #header>
-          <div class="head">
-            <span>解析结果</span>
-            <span v-if="result" class="mono code">{{ result.code }}</span>
-            <span class="fill" />
-            <el-tag
-              v-if="result"
-              size="small"
-              :type="KIND_TAG[result.kind]?.type ?? 'info'"
-              effect="plain"
-            >
-              {{ KIND_TAG[result.kind]?.text ?? result.kind }}
-            </el-tag>
-          </div>
-        </template>
-        <pre v-if="result" class="text mono selectable">{{ result.text }}</pre>
-        <el-empty
-          v-else
-          description="还没有查询结果：在上方输入编号，点「速查」或按回车"
-          :image-size="80"
+    <div class="page-body scroll">
+      <div class="wrap">
+        <QuickLookSearch
+          ref="searchRef"
+          v-model:code="code"
+          :busy="busy"
+          :active-code="searchedCode"
+          @input="onInput"
+          @lookup="lookup"
+          @clear="clear"
+          @sample="pickSample"
         />
-      </el-card>
+
+        <section v-if="busy" class="skeleton-card">
+          <div class="sk-row">
+            <div class="sk sk-badge" />
+            <div>
+              <div class="sk sk-code" />
+              <div class="sk sk-sub" />
+            </div>
+          </div>
+          <div class="sk-row"><div class="sk sk-seg" /></div>
+          <div class="sk-groups">
+            <div class="sk sk-box" />
+            <div class="sk sk-box" />
+          </div>
+        </section>
+
+        <section v-else-if="!result" class="empty-card">
+          <span class="empty-ico">
+            <svg viewBox="0 0 24 24">
+              <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+              <path d="m15.4 15.4 4.6 4.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              <path d="M8 10.5h5M10.5 8v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55" />
+            </svg>
+          </span>
+          <div class="empty-title">输入编号开始查询</div>
+          <div class="empty-text">
+            在上方输入汽车标准件编号，点「速查」或按回车。结果只在本页查看，不查重、不写入历史库。
+          </div>
+          <div class="empty-keys">
+            <span class="kbd">Enter</span><span>速查</span><span>·</span>
+            <span class="kbd">Ctrl</span><span>+</span><span class="kbd">Enter</span><span>任意位置速查</span>
+          </div>
+        </section>
+
+        <QuickResultCard
+          v-else
+          v-model:view-mode="viewMode"
+          :result="result"
+          :copied="copied"
+          @copy="copyResult"
+        />
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.input {
-  width: 320px;
-  flex: none;
+.quicklook {
+  background: var(--color-surface);
 }
 
-.input :deep(.el-input__inner) {
-  font-family: var(--font-mono);
+.toolbar {
+  padding: 6px 12px;
+  gap: 7px;
 }
 
-.body {
+.toolbar .hint {
+  font-size: var(--font-size-xs);
+}
+
+.page-title {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-family: var(--font-ui);
+  box-shadow: 0 1px 0 var(--color-border);
+}
+
+.page-body {
   flex: 1;
   min-height: 0;
-  padding: 8px;
-  display: flex;
+  background: var(--color-bg);
 }
 
-.result {
-  flex: 1;
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 16px 20px 28px;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  gap: 12px;
 }
 
-.result :deep(.el-card__body) {
-  flex: 1;
-  min-height: 0;
+.empty-card {
+  min-height: 300px;
   display: flex;
-  padding: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+  padding: 36px 20px;
+  text-align: center;
 }
 
-/* 卡片体是 flex 容器，`el-empty` 不写 flex 就按内容宽收缩，整块贴在左边。
-   撑满之后它自己的 flex 居中才真的居中（以前看着像「文字没对齐」）。 */
-.result :deep(.el-empty) {
-  flex: 1;
-  min-width: 0;
+.empty-ico {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent);
+  margin-bottom: 2px;
 }
 
-.head {
+.empty-ico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.empty-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.empty-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-faint);
+  max-width: 420px;
+  line-height: 1.6;
+}
+
+.empty-keys {
   display: flex;
   align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+}
+
+.skeleton-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sk {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-muted) 25%,
+    var(--color-surface-hover) 37%,
+    var(--color-surface-muted) 63%
+  );
+  background-size: 400% 100%;
+  animation: shimmer 1.2s ease infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+.sk-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.sk-code {
+  width: 190px;
+  height: 18px;
+}
+
+.sk-sub {
+  width: 120px;
+  height: 11px;
+  margin-top: 7px;
+}
+
+.sk-seg {
+  height: 46px;
+  margin-top: 18px;
+  flex: 1;
+}
+
+.sk-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
-  font-size: 12px;
+  margin-top: 16px;
 }
 
-.code {
-  color: var(--accent-deep);
-  font-weight: 600;
+.sk-box {
+  height: 130px;
 }
 
-.text {
-  flex: 1;
-  margin: 0;
-  padding: 10px 14px;
-  overflow: auto;
-  font-size: 12px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.fill {
-  flex: 1;
+@media (max-width: 640px) {
+  .wrap {
+    padding: 12px;
+  }
 }
 </style>
