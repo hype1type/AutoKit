@@ -57,6 +57,7 @@ encoding_rs = "0.8"
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_System_Com",
     "Win32_System_Ole",
     "Win32_System_Variant",
