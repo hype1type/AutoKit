@@ -2,8 +2,8 @@
 /**
  * 设置页的一块：标题 + 一句说明 + 若干行（`SettingRow`），右侧可放动作按钮。
  *
- * 拆出来的理由不是行数，是版面一致性：标题字号、说明颜色、行间距、动作区位置
- * 这四处散在视图里，改一块就会有一块对不齐。现在全页共用这一份。
+ * 版面统一成白色圆角卡片：可选 `#icon` 图标、标题区、动作区、内容区、底部说明区。
+ * 标题字号、说明颜色、内边距都在这里，各页不再各写一套。
  */
 defineProps<{
   title: string
@@ -13,8 +13,11 @@ defineProps<{
 </script>
 
 <template>
-  <section class="group">
+  <section class="group s-card">
     <header class="head">
+      <span v-if="$slots.icon" class="head-ico">
+        <slot name="icon" />
+      </span>
       <div class="titles">
         <h3 class="title">{{ title }}</h3>
         <p v-if="desc" class="desc">{{ desc }}</p>
@@ -34,16 +37,35 @@ defineProps<{
 
 <style scoped>
 .group {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 11px 14px 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 .head {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  padding: 13px 16px 11px;
+}
+
+.head-ico {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent);
+}
+
+.head-ico :deep(svg) {
+  width: 15px;
+  height: 15px;
 }
 
 .titles {
@@ -53,16 +75,17 @@ defineProps<{
 
 .title {
   margin: 0;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--text);
+  line-height: 1.45;
+  color: var(--color-text);
 }
 
 .desc {
-  margin: 3px 0 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--color-text-muted);
 }
 
 .actions {
@@ -73,21 +96,29 @@ defineProps<{
   padding-top: 1px;
 }
 
+.actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .body {
-  margin-top: 9px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .foot {
-  margin-top: 9px;
-  font-size: 12px;
-  line-height: 1.75;
-  color: var(--hint-text);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--color-text-muted);
 }
 
 .foot :deep(code) {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--muted);
+  font-size: 11px;
+  color: var(--color-text-secondary);
 }
 </style>

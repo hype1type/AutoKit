@@ -84,8 +84,11 @@ vi.mock('../src/ui/feedback', () => ({
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
     info: { version: '1.3.0' },
+    topmost: false,
+    followCursor: false,
     applyTheme: mocks.applyTheme,
     toggleTopmost: mocks.toggleTopmost,
+    toggleFollowCursor: vi.fn(),
     setStatus: vi.fn(),
     boot: vi.fn(),
     loadPageTools: vi.fn()
@@ -112,7 +115,7 @@ function mountView() {
 }
 
 async function switchTab(wrapper: ReturnType<typeof mountView>, value: string) {
-  wrapper.findComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', value)
+  await wrapper.find(`.nav-item[data-tab="${value}"]`).trigger('click')
   await nextTick()
   await flushPromises()
 }
@@ -194,9 +197,9 @@ describe('设置页的分组', () => {
   it('「恢复默认界面」只在外观页出现', async () => {
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('.toolbar').text()).toContain('恢复默认界面')
+    expect(wrapper.find('.settings-top').text()).toContain('恢复默认界面')
     await switchTab(wrapper, 'data')
-    expect(wrapper.find('.toolbar').text()).not.toContain('恢复默认界面')
+    expect(wrapper.find('.settings-top').text()).not.toContain('恢复默认界面')
   })
 })
 

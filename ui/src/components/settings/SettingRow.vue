@@ -15,7 +15,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="row" :class="{ block }">
+  <!-- 不叫 .row：全局有一个 .row 工具类（§AGENTS.md / base.css），这里用 s-row 避免串样式 -->
+  <div class="s-row" :class="{ block }">
     <div class="meta">
       <div class="label-line">
         <span class="label">{{ label }}</span>
@@ -30,16 +31,16 @@ defineProps<{
 </template>
 
 <style scoped>
-.row {
+.s-row {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 9px 0;
+  gap: 18px;
+  padding: 12px 16px;
   font-size: 12px;
 }
 
-.row + .row {
-  border-top: 1px solid var(--border);
+.s-row + .s-row {
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .meta {
@@ -50,41 +51,44 @@ defineProps<{
 .label-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  flex-wrap: wrap;
 }
 
 .label {
-  color: var(--text);
+  color: var(--color-text);
+  font-size: 12.5px;
   font-weight: 500;
 }
 
 .desc {
-  margin: 2px 0 0;
-  font-size: 12px;
+  margin: 3px 0 0;
+  font-size: 11.5px;
   line-height: 1.6;
-  color: var(--hint-text);
+  color: var(--color-text-muted);
 }
 
 .desc :deep(code) {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .control {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 /* 上下排：控件占满整行，说明还在上面 */
-.row.block {
+.s-row.block {
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
 }
 
-.row.block .control {
+.s-row.block .control {
   width: 100%;
+  flex: 1;
 }
 </style>

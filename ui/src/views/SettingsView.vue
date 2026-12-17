@@ -5,12 +5,10 @@
  * 每个改动都落 core 的 `UiState` / `ConfigManager`，**重启保持**；
  * 备份/还原、孤儿清理、日志读取全部走 command（§4 数据目录兼容）。
  *
- * 版面是「一块一组」（`SettingGroup`）+「一项一行」（`SettingRow`）：
- * 组标题说这块管什么，行里的说明说这一项什么时候要改。事项分成五个标签页，
- * 界面相关的三项（主题 / 布局 / 外部程序）分开 —— 以前全挤在「界面」里，
- * 找 Python 路径要先往下滚三屏。
+ * 版面：左侧设置分类 + 右侧分区卡片（`SettingGroup` / `SettingRow`）。
+ * 页面头部带当前页说明与搜索框，可按关键词筛当前页设置项。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderOpened, Refresh } from '@element-plus/icons-vue'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
@@ -33,12 +31,14 @@ import { isCancelled } from '../api/jobs'
 import { runJob } from '../composables/useJob'
 import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
-import { resetUi, saveUi, settingsView, type SettingsView } from '../api/settings'
+import { resetUi, saveUi, settingsView, type SettingsView, type UiPatch } from '../api/settings'
 import { copyText } from '../api/clipboard'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
-import { TABS, macroDirText, pct, placeTag, px, type SettingsTab } from '../ui/settingsForm'
+import { TABS, type SettingsTab } from '../ui/settingsForm'
 import CleanPane from '../components/settings/CleanPane.vue'
+import LookPane from '../components/settings/LookPane.vue'
+import PathsPane from '../components/settings/PathsPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
 import SettingRow from '../components/settings/SettingRow.vue'
 
@@ -55,9 +55,74 @@ const kb = ref<KbStatus | null>(null)
 const kbPython = ref('')
 const kbBusy = ref(false)
 const tab = ref<SettingsTab>('look')
+const searchQuery = ref('')
+const noMatch = ref(false)
+const paneScroll = ref<HTMLElement | null>(null)
+/** 脚本目录（所有 Python 脚本都从这里找；传给外部程序面板）。 */
+const scriptDir = ref('')
+/** 宏目录（「CATIA宏」块用的 .catvbs；没单独配就跟脚本文件夹走）。 */
+const macroDir = ref('')
 
 const limits = computed(() => settings.value?.limits)
 const ui = computed(() => settings.value?.ui)
+
+const NAV_DESC: Record<SettingsTab, string> = {
+  look: '主题、窗口、比例',
+  paths: 'Python、脚本、CATIA 宏',
+  data: '整库快照与恢复',
+  clean: '孤儿图片与回收站',
+  about: '版本、目录、注册'
+}
+
+const PAGE_DESC: Record<SettingsTab, string> = {
+  look: '配色和窗口行为只改界面，不动数据；布局比例会实时反映在下方预览里。',
+  paths: '配置 Python 解释器、脚本文件夹和 CATIA 宏目录；路径状态会在这里直接标出来。',
+  data: '备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。',
+  clean: '扫描孤儿图片、管理图片回收站；清理前不会改动现有页面数据。',
+  about: '当前版本、各类目录位置以及本机注册信息。'
+}
+
+const heading = computed(() => ({
+  title: TABS.find((item) => item.value === tab.value)?.label ?? '设置',
+  desc: PAGE_DESC[tab.value]
+}))
+
+function setTab(next: SettingsTab) {
+  if (tab.value === next) return
+  tab.value = next
+  searchQuery.value = ''
+  if (paneScroll.value) paneScroll.value.scrollTop = 0
+}
+
+/** 按关键词筛当前页的设置行；只动 DOM 显隐，不改任何业务状态。 */
+function applyFilter() {
+  const host = paneScroll.value
+  if (!host) return
+  const q = searchQuery.value.trim().toLowerCase()
+  const cards = Array.from(host.querySelectorAll<HTMLElement>('.s-card'))
+  let anyVisible = false
+  for (const card of cards) {
+    const rows = Array.from(card.querySelectorAll<HTMLElement>('.s-row, .path-line'))
+    if (rows.length === 0) {
+      card.style.display = ''
+      anyVisible = true
+      continue
+    }
+    let visibleRows = 0
+    for (const row of rows) {
+      const hit = !q || row.textContent.toLowerCase().includes(q)
+      row.style.display = hit ? '' : 'none'
+      if (hit) visibleRows++
+    }
+    card.style.display = !q || visibleRows > 0 ? '' : 'none'
+    if (card.style.display !== 'none') anyVisible = true
+  }
+  noMatch.value = Boolean(q) && !anyVisible
+}
+
+watch([tab, searchQuery], () => {
+  void nextTick(applyFilter)
+})
 
 async function reload() {
   try {
@@ -74,7 +139,7 @@ async function reloadBackups() {
   backups.value = await listBackups().catch(() => [])
 }
 
-async function updateUi(patch: Record<string, unknown>) {
+async function updateUi(patch: UiPatch) {
   try {
     const next = await saveUi(patch)
     if (settings.value) settings.value.ui = next
@@ -97,6 +162,16 @@ async function doResetUi() {
     toastOk('界面设置已恢复默认')
   } catch (err) {
     toastError(err, '恢复默认失败')
+  }
+}
+
+async function copyPath(value: string | undefined) {
+  if (!value) return
+  try {
+    await copyText(value)
+    toastOk('已复制路径')
+  } catch (err) {
+    toastError(err, '复制失败')
   }
 }
 
@@ -197,9 +272,6 @@ async function saveKbPython() {
   }
 }
 
-// ---- 脚本目录（所有 Python 脚本都从这里找） ----
-const scriptDir = ref('')
-
 async function loadScriptDir() {
   try {
     scriptDir.value = await scriptDirGet()
@@ -232,9 +304,6 @@ async function saveScriptDir() {
     kbBusy.value = false
   }
 }
-
-// ---- 宏目录（「CATIA宏」块用的 .catvbs；没单独配就跟脚本文件夹走） ----
-const macroDir = ref('')
 
 async function loadMacroDir() {
   try {
@@ -294,362 +363,536 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar">
-      <strong>设置</strong>
-      <span class="sep" />
-      <el-radio-group v-model="tab" size="small">
-        <el-radio-button v-for="item in TABS" :key="item.value" :value="item.value">
-          {{ item.label }}
-        </el-radio-button>
-      </el-radio-group>
-      <span class="fill" />
-      <el-button v-if="tab === 'look'" @click="doResetUi">恢复默认界面</el-button>
-    </div>
-
-    <div class="body scroll">
-      <!-- ------------------------------ 外观与布局 ------------------------------ -->
-      <template v-if="tab === 'look'">
-        <SettingGroup title="主题与窗口" desc="配色和窗口行为，只改界面，不动数据。">
-          <SettingRow label="深色主题" desc="深色配色。夜里对着零件屏幕看图纸不刺眼">
-            <el-switch
-              :model-value="ui?.themeDark"
-              @change="updateUi({ themeDark: Boolean($event) })"
-            />
-          </SettingRow>
-          <SettingRow label="窗口置顶" desc="总浮在别的程序前面，方便对着 CATIA 抄参数（Ctrl+T 也能切）">
-            <!-- 绑 store 而不是 `ui`：`ui` 是进页面时的快照，Ctrl+T 或侧栏按钮改完之后
-                 它不会更新，开关就停在未选中 —— 看起来像「置顶没生效」。 -->
-            <el-switch :model-value="app.topmost" @change="app.toggleTopmost()" />
-          </SettingRow>
-          <SettingRow
-            label="启动时跟随鼠标屏幕"
-            desc="开在哪块屏，就看启动时鼠标在哪块屏（窗口居中）。关掉则记住上次关闭时的位置"
-          >
-            <!-- 同样绑 store：这个值只在下次启动生效，改完开关要立刻反映出来 -->
-            <el-switch :model-value="app.followCursor" @change="app.toggleFollowCursor()" />
-          </SettingRow>
-          <SettingRow label="监听剪贴板里的编号" desc="复制一段编号就自动填进查询框，省一次粘贴">
-            <el-switch
-              :model-value="ui?.clipboardWatch"
-              @change="updateUi({ clipboardWatch: Boolean($event) })"
-            />
-          </SettingRow>
-        </SettingGroup>
-
-        <SettingGroup
-          title="布局比例"
-          desc="窗口里几块区域各占多宽。直接拖分隔条也行，这里显示的就是当前值。"
-        >
-          <SettingRow label="目录两栏比例" desc="目录页左栏（清单）占整页的宽度">
-            <el-slider
-              class="slider"
-              :model-value="ui?.catalogSplit"
-              :min="limits?.splitMin ?? 0.15"
-              :max="limits?.splitMax ?? 0.85"
-              :step="0.01"
-              @change="updateUi({ catalogSplit: Number($event) })"
-            />
-            <span class="val mono">{{ pct(ui?.catalogSplit) }}</span>
-          </SettingRow>
-          <SettingRow label="选型夹占左栏" desc="目录页左栏里，选型夹（上面那块）占的高度">
-            <el-slider
-              class="slider"
-              :model-value="ui?.pickRatio"
-              :min="limits?.pickMin ?? 0.1"
-              :max="limits?.pickMax ?? 0.6"
-              :step="0.01"
-              @change="updateUi({ pickRatio: Number($event) })"
-            />
-            <span class="val mono">{{ pct(ui?.pickRatio) }}</span>
-          </SettingRow>
-          <SettingRow label="解析输入栏宽度" desc="解析页左边输入栏的宽度，右边结果区自动占剩下的">
-            <el-slider
-              class="slider"
-              :model-value="ui?.parserInputWidth"
-              :min="limits?.inputMin ?? 240"
-              :max="limits?.inputMax ?? 900"
-              :step="10"
-              @change="updateUi({ parserInputWidth: Number($event) })"
-            />
-            <span class="val mono">{{ px(ui?.parserInputWidth) }}</span>
-          </SettingRow>
-        </SettingGroup>
-
-        <p class="page-foot">改动即时保存，重启后保持。</p>
-      </template>
-
-      <!-- ------------------------------ 外部程序 ------------------------------ -->
-      <template v-else-if="tab === 'paths'">
-        <SettingGroup
-          title="知识工程（读 CATIA 参数）"
-          desc="读参数时用这个解释器跑脚本，连上“已经打开”的那份 CATIA。"
-        >
-          <SettingRow
-            label="Python 解释器"
-            block
-            desc="只用它来执行脚本，脚本放在下面那个「脚本文件夹」里，不必和它同目录"
-          >
-            <template #tag>
-              <el-tag size="small" effect="plain" :type="placeTag(kb?.pythonExists, '解释器').type">
-                {{ placeTag(kb?.pythonExists, '解释器').text }}
-              </el-tag>
-            </template>
-            <div class="row-line">
-              <el-input v-model="kbPython" class="mono" placeholder="D:\CarRe\python-3.10.2\python.exe" />
-              <el-button :loading="kbBusy" @click="pickPython">浏览…</el-button>
-              <el-button type="primary" :loading="kbBusy" @click="saveKbPython">保存</el-button>
-              <el-button :loading="kbBusy" @click="testKbRead">试读一次</el-button>
-            </div>
-          </SettingRow>
-
-          <SettingRow
-            label="脚本文件夹"
-            block
-            desc="所有 Python 脚本都从这里找，包括知识工程脚本和模板里的「脚本块」"
-          >
-            <template #tag>
-              <el-tag size="small" effect="plain" :type="placeTag(kb?.scriptExists, '脚本').type">
-                {{ placeTag(kb?.scriptExists, '脚本').text }}
-              </el-tag>
-            </template>
-            <div class="row-line">
-              <el-input v-model="scriptDir" class="mono" placeholder="D:\CarRe\python-3.10.2" />
-              <el-button :loading="kbBusy" @click="pickScriptDir">选目录…</el-button>
-              <el-button type="primary" :loading="kbBusy" @click="saveScriptDir">保存</el-button>
-            </div>
-          </SettingRow>
-
-          <template #foot>
-            <template v-if="kb">
-              当前脚本：<span class="mono">{{ kb.scriptPath || '（还没配）' }}</span><br />
-            </template>
-            读取时连的是当前已打开的那份 CATIA，不会新建实例 —— 先把零件打开再读。
-            CATIA 和本程序的权限要一致（都用普通权限，别一边管理员一边普通）。
-          </template>
-        </SettingGroup>
-
-        <SettingGroup
-          title="CATIA 宏"
-          desc="数据页「CATIA宏」块从这个目录找宏文件；留空就跟脚本文件夹走。"
-        >
-          <SettingRow label="宏文件夹" block :desc="macroDirText(macroDir, scriptDir)">
-            <div class="row-line">
-              <el-input v-model="macroDir" class="mono" placeholder="留空 = 跟脚本文件夹" />
-              <el-button :loading="kbBusy" @click="pickMacroDir">选目录…</el-button>
-              <el-button type="primary" :loading="kbBusy" @click="saveMacroDir">保存</el-button>
-            </div>
-          </SettingRow>
-
-          <template #foot>
-            <ul class="notes">
-              <li>
-                只认 <code>.catvbs</code> 和 <code>.CATScript</code>；普通的 <code>.vbs</code>
-                不是 CATIA 宏，改名成 <code>.catvbs</code> 就能用。
-              </li>
-              <li>
-                入口函数是 <code>CATMain(target)</code>；自己写的宏不需要参数，写成
-                <code>Sub CATMain()</code>。
-              </li>
-              <li>
-                这个目录里有什么，模板的下拉框就列什么 —— 改宏、加宏都不用重新编译程序。
-              </li>
-              <li>
-                宏在 CATIA 进程内执行（<code>SystemService.ExecuteScript</code>），搜索和居中
-                都在里面完成，不会另开一个 CATIA。
-              </li>
-            </ul>
-          </template>
-        </SettingGroup>
-      </template>
-
-      <!-- ------------------------------ 备份与还原 ------------------------------ -->
-      <SettingGroup
-        v-else-if="tab === 'data'"
-        title="备份与还原"
-        desc="备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。"
+  <div class="settings">
+    <!-- 设置分类 -->
+    <nav class="settings-nav">
+      <div class="nav-head">
+        <b>设置</b>
+        <span>界面与工具偏好</span>
+      </div>
+      <button
+        v-for="item in TABS"
+        :key="item.value"
+        class="nav-item"
+        :class="{ active: tab === item.value }"
+        type="button"
+        :data-tab="item.value"
+        @click="setTab(item.value)"
       >
-        <template #actions>
-          <el-button size="small" :icon="FolderOpened" @click="openDir('backups')">
-            打开备份目录
-          </el-button>
-          <el-button size="small" type="primary" :loading="busy" @click="doBackup">
-            立即备份
-          </el-button>
-        </template>
-        <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
-          <el-table-column prop="name" label="备份" min-width="200" />
-          <el-table-column prop="summary" label="大小" width="160" />
-          <el-table-column width="90" align="right">
-            <template #default="{ row }">
-              <el-button size="small" :disabled="busy" @click="doRestore(row)">还原</el-button>
+        <span class="nav-ico">
+          <svg v-if="item.value === 'look'" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <path
+              d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+            />
+          </svg>
+          <svg v-else-if="item.value === 'paths'" viewBox="0 0 16 16">
+            <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <path d="m5 7 2 2-2 2M8.5 11H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <svg v-else-if="item.value === 'data'" viewBox="0 0 16 16">
+            <path d="M3 5.2c0-1 2.2-1.8 5-1.8s5 .8 5 1.8-2.2 1.8-5 1.8-5-.8-5-1.8Z" fill="none" stroke="currentColor" stroke-width="1.35" />
+            <path d="M3 5.2v5.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V5.2M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" fill="none" stroke="currentColor" stroke-width="1.35" />
+          </svg>
+          <svg v-else-if="item.value === 'clean'" viewBox="0 0 16 16">
+            <path d="M2.8 4.6h10.4M6 4.6V3.2h4v1.4M4.3 4.6l.5 8.2h6.4l.5-8.2M6.7 7v3.4M9.3 7v3.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <svg v-else viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <path d="M8 7.2v3.6M8 4.9v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="nav-text">
+          <span class="nav-label">{{ item.label }}</span>
+          <span class="nav-desc">{{ NAV_DESC[item.value] }}</span>
+        </span>
+      </button>
+    </nav>
+
+    <!-- 设置内容 -->
+    <div class="settings-main">
+      <div class="settings-top">
+        <div class="page-heading">
+          <h2>{{ heading.title }}</h2>
+          <p>{{ heading.desc }}</p>
+        </div>
+        <div class="top-actions">
+          <label class="search-box">
+            <svg viewBox="0 0 16 16">
+              <circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <path d="m10.2 10.2 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+            <input v-model="searchQuery" type="text" placeholder="搜索当前页设置项" autocomplete="off" aria-label="搜索当前页设置项" />
+          </label>
+          <button v-if="tab === 'look'" class="btn-ghost" type="button" @click="doResetUi">恢复默认界面</button>
+        </div>
+      </div>
+
+      <div ref="paneScroll" class="pane-scroll scroll">
+        <div class="pane">
+          <LookPane
+            v-if="tab === 'look'"
+            :ui="ui"
+            :limits="limits"
+            :topmost="app.topmost"
+            :follow-cursor="app.followCursor"
+            @patch="updateUi"
+            @toggle-topmost="app.toggleTopmost()"
+            @toggle-follow-cursor="app.toggleFollowCursor()"
+          />
+
+          <PathsPane
+            v-else-if="tab === 'paths'"
+            v-model:kb-python="kbPython"
+            v-model:script-dir="scriptDir"
+            v-model:macro-dir="macroDir"
+            :kb="kb"
+            :kb-busy="kbBusy"
+            @pick-python="pickPython"
+            @save-kb-python="saveKbPython"
+            @test-kb-read="testKbRead"
+            @pick-script-dir="pickScriptDir"
+            @save-script-dir="saveScriptDir"
+            @pick-macro-dir="pickMacroDir"
+            @save-macro-dir="saveMacroDir"
+          />
+
+          <!-- ------------------------------ 备份与还原 ------------------------------ -->
+          <SettingGroup
+            v-else-if="tab === 'data'"
+            title="备份与还原"
+            desc="备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。"
+          >
+            <template #icon>
+              <svg viewBox="0 0 16 16">
+                <path d="M3 5.2c0-1 2.2-1.8 5-1.8s5 .8 5 1.8-2.2 1.8-5 1.8-5-.8-5-1.8Z" fill="none" stroke="currentColor" stroke-width="1.35" />
+                <path d="M3 5.2v5.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V5.2M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" fill="none" stroke="currentColor" stroke-width="1.35" />
+              </svg>
             </template>
-          </el-table-column>
-        </el-table>
-        <template #foot>
-          共 {{ backups.length }} 份，放在 <code>carre/backups/&lt;时间戳&gt;/</code>。
-          还原前建议先做一次新备份。
-        </template>
-      </SettingGroup>
+            <template #actions>
+              <el-button size="small" :icon="FolderOpened" @click="openDir('backups')">打开备份目录</el-button>
+              <el-button size="small" type="primary" :loading="busy" @click="doBackup">立即备份</el-button>
+            </template>
+            <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
+              <el-table-column prop="name" label="备份" min-width="200" />
+              <el-table-column prop="summary" label="大小" width="160" />
+              <el-table-column width="90" align="right">
+                <template #default="{ row }">
+                  <el-button size="small" :disabled="busy" @click="doRestore(row)">还原</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+            <template #foot>
+              共 {{ backups.length }} 份，放在 <code>carre/backups/&lt;时间戳&gt;/</code>。
+              还原前建议先做一次新备份。
+            </template>
+          </SettingGroup>
 
-      <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
-      <CleanPane v-else-if="tab === 'clean'" />
+          <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
+          <CleanPane v-else-if="tab === 'clean'" />
 
-      <!-- ------------------------------ 关于 ------------------------------ -->
-      <template v-else-if="tab === 'about'">
-        <SettingGroup title="版本与目录" :desc="`当前版本 ${app.info?.version ?? '—'}`">
-          <div class="paths-table">
-            <div v-for="row in [
-              { label: '项目根', value: paths?.baseDir },
-              { label: '配置', value: paths?.configDir },
-              { label: '数据', value: paths?.dataDir },
-              { label: '日志', value: paths?.logsDir },
-              { label: '备份', value: paths?.backupsDir }
-            ]" :key="row.label" class="path-line">
-              <span class="path-label">{{ row.label }}</span>
-              <span class="mono selectable">{{ row.value }}</span>
-            </div>
-          </div>
-          <template #foot>
-            <div class="foot-actions">
-              <el-button size="small" :icon="FolderOpened" @click="openDir('data')">
-                打开数据目录
-              </el-button>
-              <el-button size="small" :icon="FolderOpened" @click="openDir('config')">
-                打开配置目录
-              </el-button>
-              <el-button size="small" :icon="FolderOpened" @click="openDir('logs')">
-                打开日志目录
-              </el-button>
-              <el-button size="small" @click="copyLogs">复制最近日志</el-button>
-              <el-button size="small" @click="copyDiag">复制诊断信息</el-button>
-              <el-button size="small" :icon="Refresh" @click="app.boot()">重新连接后端</el-button>
-            </div>
-            出了问题时先「复制诊断信息」（版本、最近错误、最近的日志一起带走），
-            把它发过来能少问好几轮。
+          <!-- ------------------------------ 关于 ------------------------------ -->
+          <template v-else-if="tab === 'about'">
+            <SettingGroup title="版本与目录" :desc="`当前版本 ${app.info?.version ?? '—'}`">
+              <template #icon>
+                <svg viewBox="0 0 16 16">
+                  <circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+                  <path d="M8 7.2v3.6M8 4.9v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+              </template>
+              <div
+                v-for="row in [
+                  { label: '项目根', value: paths?.baseDir },
+                  { label: '配置', value: paths?.configDir },
+                  { label: '数据', value: paths?.dataDir },
+                  { label: '日志', value: paths?.logsDir },
+                  { label: '备份', value: paths?.backupsDir }
+                ]"
+                :key="row.label"
+                class="path-line"
+              >
+                <span class="path-label">{{ row.label }}</span>
+                <span class="mono selectable path-value">{{ row.value }}</span>
+                <button class="icon-btn" type="button" title="复制路径" @click="copyPath(row.value)">
+                  <svg viewBox="0 0 16 16">
+                    <rect x="5.2" y="5.2" width="7.6" height="7.6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+                    <path d="M3.2 10.2V4.8a1.5 1.5 0 0 1 1.5-1.5h5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+              <template #foot>
+                <div class="foot-actions">
+                  <el-button size="small" :icon="FolderOpened" @click="openDir('data')">打开数据目录</el-button>
+                  <el-button size="small" :icon="FolderOpened" @click="openDir('config')">打开配置目录</el-button>
+                  <el-button size="small" :icon="FolderOpened" @click="openDir('logs')">打开日志目录</el-button>
+                  <el-button size="small" @click="copyLogs">复制最近日志</el-button>
+                  <el-button size="small" type="primary" @click="copyDiag">复制诊断信息</el-button>
+                  <el-button size="small" :icon="Refresh" @click="app.boot()">重新连接后端</el-button>
+                </div>
+                出了问题时先「复制诊断信息」（版本、最近错误、最近的日志一起带走），
+                把它发过来能少问好几轮。
+              </template>
+            </SettingGroup>
+
+            <SettingGroup title="注册" desc="注册码绑定本机的机器码，换电脑或重装系统要重新要一份。">
+              <template #icon>
+                <svg viewBox="0 0 16 16">
+                  <path d="M8 2.2 12.6 4v3.7c0 2.8-1.9 4.8-4.6 6.1-2.7-1.3-4.6-3.3-4.6-6.1V4L8 2.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                  <path d="m5.9 7.9 1.5 1.5 2.8-2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </template>
+              <div class="path-line">
+                <span class="path-label">机器码</span>
+                <span class="mono selectable path-value">{{ license?.machine }}</span>
+              </div>
+              <div class="path-line">
+                <span class="path-label">状态</span>
+                <el-tag size="small" :type="license?.ok ? 'success' : 'warning'" effect="plain">
+                  {{ license?.hint }}
+                </el-tag>
+              </div>
+              <SettingRow label="注册码" block desc="粘贴新的注册码后点击保存即可更新授权信息">
+                <div class="row-line">
+                  <el-input v-model="licenseInput" class="mono license-input" placeholder="粘贴注册码" />
+                  <el-button type="primary" @click="doSaveLicense">保存注册码</el-button>
+                </div>
+              </SettingRow>
+            </SettingGroup>
           </template>
-        </SettingGroup>
 
-        <SettingGroup
-          title="注册"
-          desc="注册码绑定本机的机器码，换电脑或重装系统要重新要一份。"
-        >
-          <div class="path-line">
-            <span class="path-label">机器码</span>
-            <span class="mono selectable">{{ license?.machine }}</span>
-          </div>
-          <div class="path-line">
-            <span class="path-label">状态</span>
-            <el-tag size="small" :type="license?.ok ? 'success' : 'warning'" effect="plain">
-              {{ license?.hint }}
-            </el-tag>
-          </div>
-          <div class="row-line paste-line">
-            <el-input v-model="licenseInput" class="mono" placeholder="粘贴注册码" />
-            <el-button type="primary" @click="doSaveLicense">保存注册码</el-button>
-          </div>
-        </SettingGroup>
-      </template>
+          <div v-if="noMatch" class="empty-filter">当前页没有匹配的设置项，换个关键词试试。</div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.body {
+.settings {
   flex: 1;
-  padding: 10px;
+  min-height: 0;
+  display: flex;
+}
+/* ---------- 设置分类 ---------- */
+.settings-nav {
+  width: 194px;
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  padding: 14px 10px 12px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border-subtle);
   overflow: auto;
 }
-
-/* 一列滑杆的右边缘要对齐：宽度写在父级（插槽内容带父级 scope），数值固定占位 */
-.slider {
-  width: 220px;
+.nav-head {
+  padding: 2px 8px 12px;
 }
 
-.val {
-  width: 52px;
-  text-align: right;
-  color: var(--muted);
+.nav-head b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--color-text);
+}
+
+.nav-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--color-text-faint);
+}
+
+.nav-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.nav-item + .nav-item {
+  margin-top: 2px;
+}
+
+.nav-item:hover {
+  background: var(--color-surface-hover);
+}
+
+.nav-item.active {
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent-deep);
+}
+
+.nav-ico {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.nav-item.active .nav-ico {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.nav-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.nav-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.nav-desc {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-item.active .nav-desc {
+  color: var(--color-accent);
+  opacity: 0.78;
+}
+/* ---------- 右侧内容 ---------- */
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+.settings-top {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 18px 10px;
+}
+
+.page-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.page-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.35;
+}
+
+.page-heading p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.top-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 196px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  color: var(--color-text-faint);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.search-box:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.search-box svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
   font-size: 12px;
+  color: var(--color-text);
 }
 
+.search-box input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+.btn-ghost {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.btn-ghost:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 18px 26px;
+}
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 /* 路径 / 注册码那一行：输入框吃掉剩余宽度，按钮不换行 */
 .row-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
 }
 
-.row-line .el-input {
+.row-line :deep(.el-input) {
   flex: 1;
   min-width: 0;
 }
 
-.notes {
-  margin: 0;
-  padding-left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.row-line :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
-.notes li {
-  line-height: 1.7;
-}
-
-.notes code {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.page-foot {
-  margin: 0 2px;
-  font-size: 12px;
-  color: var(--hint-text);
-}
-
-/* 关于页的路径清单：标签定宽，路径可以选中复制 */
-.paths-table {
-  padding: 4px 0;
+.license-input {
+  max-width: 360px;
 }
 
 .path-line {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 0;
+  min-height: 36px;
+  padding: 7px 16px;
   font-size: 12px;
 }
 
-.path-label {
-  width: 52px;
-  flex: none;
-  color: var(--muted);
+.path-line + .path-line {
+  border-top: 1px solid var(--color-border-subtle);
 }
 
-.path-line .mono {
+.path-label {
+  width: 64px;
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+}
+
+.path-value {
+  flex: 1;
   min-width: 0;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
-.paste-line {
-  margin-top: 8px;
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.paste-line .el-input {
-  max-width: 360px;
+.icon-btn:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.icon-btn svg {
+  width: 13px;
+  height: 13px;
 }
 
 .foot-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
+.foot-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.empty-filter {
+  padding: 38px 16px;
+  text-align: center;
+  color: var(--color-text-faint);
+  font-size: 12px;
+}
+
+@media (max-width: 920px) {
+  .settings-nav {
+    width: 168px;
+  }
+  .top-actions .search-box {
+    width: 150px;
+  }
+}
 </style>
