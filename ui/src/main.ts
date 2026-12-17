@@ -26,6 +26,9 @@ import { installErrorHandlers } from './ui/errors'
  * 窗口 label 是 Tauri 注入的元数据，读它不额外要权限。
  */
 const label = getCurrentWindow().label
+// 主窗口是透明窗口（Win10 没有 DWM 圆角，窗口外轮廓由 CSS 的 .shell 圆角裁出来），
+// 页面底色必须透掉；其他窗口仍是系统普通窗口，保持不透明底色，不能一起变透明。
+if (label === 'main') document.documentElement.classList.add('win-main')
 const root =
   label === 'pdf'
     ? PdfWindow

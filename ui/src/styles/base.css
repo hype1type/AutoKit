@@ -14,6 +14,13 @@ body,
   padding: 0;
 }
 
+/* 主窗口是透明窗口：透明区域显示桌面，窗口外形（圆角）由 App.vue 的 .shell 负责 */
+:root.win-main,
+:root.win-main body,
+:root.win-main #app {
+  background: transparent;
+}
+
 body {
   font-family: var(--font-ui);
   font-size: 13px;

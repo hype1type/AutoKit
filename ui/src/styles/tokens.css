@@ -229,6 +229,7 @@
   --shell-pad: 6px;
   --shell-gap: 8px;
   --radius-card: 12px;
+  --radius-window: 14px;
   --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: Consolas, 'Courier New', monospace;
 }

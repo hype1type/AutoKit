@@ -135,6 +135,9 @@ onMounted(() => void app.boot())
   padding: var(--shell-pad);
   gap: var(--shell-gap);
   background: var(--color-shell-bg);
+  /* Win10 没有系统级窗口圆角：主窗口设为透明窗口，由外壳自己裁出圆角 */
+  border-radius: var(--radius-window);
+  overflow: hidden;
 }
 
 /* 右侧主卡片：标题栏 / 内容 / 状态栏收在同一张圆角卡片里，
