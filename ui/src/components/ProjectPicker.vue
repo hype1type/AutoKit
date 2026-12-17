@@ -232,20 +232,31 @@ async function remove(id: string) {
   height: 24px;
   max-width: 260px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--card-bg);
-  color: var(--text);
-  font-size: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .pp-btn:hover {
-  border-color: var(--accent);
+  border-color: var(--color-accent);
+  background: var(--color-surface-hover);
+}
+
+.pp-btn:focus-visible,
+.mini:focus-visible,
+.wide:focus-visible,
+.primary:focus-visible,
+.ghost:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 38%, transparent);
+  outline-offset: 1px;
 }
 
 .pp-btn.empty {
-  color: var(--hint-text);
+  color: var(--color-text-faint);
   border-style: dashed;
 }
 
@@ -256,8 +267,8 @@ async function remove(id: string) {
   width: 15px;
   height: 15px;
   border-radius: 3px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
   font-size: 9px;
   flex: none;
 }
@@ -271,7 +282,7 @@ async function remove(id: string) {
 
 .caret {
   font-size: 9px;
-  color: var(--hint-text);
+  color: var(--color-text-faint);
 }
 
 .pp-mask {
@@ -285,17 +296,17 @@ async function remove(id: string) {
   z-index: 3801;
   width: 292px;
   padding: 8px;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12px;
+  background: var(--color-popover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--font-size-sm);
 }
 
 .pp-head {
   padding: 2px 6px 6px;
-  color: var(--hint-text);
-  font-size: 11px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 
@@ -318,11 +329,11 @@ async function remove(id: string) {
 }
 
 .pp-list li:hover {
-  background: var(--accent-soft);
+  background: var(--color-accent-soft);
 }
 
 .pp-list li.on {
-  background: var(--sidebar-active-bg);
+  background: var(--color-sidebar-active-bg);
 }
 
 .pp-list .code {
@@ -337,7 +348,7 @@ async function remove(id: string) {
 }
 
 .pp-list .meta {
-  color: var(--hint-text);
+  color: var(--color-text-faint);
   font-size: 10.5px;
 }
 
@@ -361,28 +372,37 @@ async function remove(id: string) {
 .mini {
   padding: 0 6px;
   height: 20px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--card-bg);
-  color: var(--text);
-  font-size: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
   cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.mini:hover {
+  border-color: var(--color-border-strong);
 }
 
 .mini.danger {
-  color: var(--danger);
+  color: var(--color-danger);
+}
+
+.mini.danger:hover {
+  border-color: var(--color-danger);
 }
 
 .pp-empty {
   padding: 10px 6px;
-  color: var(--hint-text);
+  color: var(--color-text-faint);
   line-height: 1.6;
 }
 
 .pp-foot {
   padding-top: 8px;
   margin-top: 6px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .pp-foot.row {
@@ -394,17 +414,18 @@ async function remove(id: string) {
 .wide {
   width: 100%;
   height: 26px;
-  border: 1px dashed var(--border);
+  border: 1px dashed var(--color-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text);
-  font-size: 12px;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .wide:hover {
-  border-color: var(--accent);
-  color: var(--accent-deep);
+  border-color: var(--color-accent);
+  color: var(--color-accent-deep);
 }
 
 .primary {
@@ -412,10 +433,15 @@ async function remove(id: string) {
   padding: 0 14px;
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--color-accent);
   color: var(--color-text-on-accent);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--color-accent-deep);
 }
 
 .primary:disabled {
@@ -426,12 +452,18 @@ async function remove(id: string) {
 .ghost {
   height: 26px;
   padding: 0 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text);
-  font-size: 12px;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.ghost:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
 }
 
 .pp-form {
@@ -446,8 +478,8 @@ async function remove(id: string) {
   grid-template-columns: 34px 1fr;
   align-items: center;
   gap: 6px;
-  color: var(--hint-text);
-  font-size: 11px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
 }
 
 .pp-form label.check {
@@ -459,9 +491,9 @@ async function remove(id: string) {
   margin-top: 6px;
   padding: 4px 6px;
   border-radius: 3px;
-  background: var(--card-bg-duplicate);
-  color: var(--danger);
-  font-size: 11px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 </style>

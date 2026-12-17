@@ -38,7 +38,7 @@ function reveal() {
   position: fixed;
   left: 0;
   top: var(--titlebar-h);
-  bottom: 26px;
+  bottom: var(--statusbar-h);
   width: 8px;
   z-index: 900;
   display: flex;
@@ -50,9 +50,9 @@ function reveal() {
 .bar {
   width: 3px;
   height: 100%;
-  background: var(--accent);
+  background: var(--color-accent);
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--transition-fast);
 }
 
 .handle:hover .bar {
@@ -65,14 +65,14 @@ function reveal() {
   padding: 3px 8px;
   font-size: 11px;
   white-space: nowrap;
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--border);
+  color: var(--color-text);
+  background: var(--color-popover);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow-lighter);
+  box-shadow: var(--shadow-md);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--transition-fast);
 }
 
 .handle:hover .hint {

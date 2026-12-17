@@ -65,8 +65,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--sidebar-bg);
-  border-bottom: 1px solid var(--border);
+  background: var(--color-sidebar-bg);
+  border-bottom: 1px solid var(--color-border);
   padding-left: 12px;
   user-select: none;
 }
@@ -85,7 +85,7 @@ onMounted(() => {
   width: 22px;
   height: 22px;
   border-radius: 5px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-deep));
   color: var(--color-text-on-accent);
   font-size: 10px;
   font-weight: 700;
@@ -95,12 +95,12 @@ onMounted(() => {
 .name {
   font-size: 12px;
   font-weight: 600;
-  color: var(--sidebar-fg);
+  color: var(--color-sidebar-fg);
 }
 
 .ver {
   font-size: 10px;
-  color: var(--hint-text);
+  color: var(--color-text-faint);
 }
 
 .spacer {
@@ -114,7 +114,7 @@ onMounted(() => {
 
 .tip {
   font-size: 11px;
-  color: var(--hint-text);
+  color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -134,16 +134,22 @@ onMounted(() => {
   border: none;
   border-radius: 0;
   background: transparent;
-  color: var(--sidebar-fg);
+  color: var(--color-sidebar-fg);
   cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .ctl:hover {
-  background: var(--sidebar-hover);
+  background: var(--color-sidebar-hover);
+}
+
+.ctl:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  outline-offset: -2px;
 }
 
 .ctl.close:hover {
-  background: var(--danger);
+  background: var(--color-danger);
   color: var(--color-text-on-accent);
 }
 </style>

@@ -355,7 +355,7 @@ function newToolPage() {
       />
 
       <el-tooltip content="新建工具页" placement="right" :disabled="!mini">
-        <div class="item new-page" @click.stop="newToolPage">
+        <div class="item ui-nav-item new-page" @click.stop="newToolPage">
           <el-icon class="icon"><Plus /></el-icon>
           <span v-if="!mini" class="label">新建工具页</span>
         </div>
@@ -373,7 +373,7 @@ function newToolPage() {
         :show-after="300"
       >
         <div
-          class="item"
+          class="item ui-nav-item"
           :class="{ on: app.activeTool === tool.id }"
           :aria-label="tool.title"
           @click.stop="app.setTool(tool.id)"
@@ -387,7 +387,7 @@ function newToolPage() {
         :show-after="300"
       >
         <div
-          class="item"
+          class="item ui-nav-item"
           :class="{ on: app.dark }"
           aria-label="切换深色 / 浅色主题"
           @click.stop="app.toggleDark()"
@@ -401,7 +401,7 @@ function newToolPage() {
         :show-after="300"
       >
         <div
-          class="item"
+          class="item ui-nav-item"
           :class="{ on: app.topmost }"
           aria-label="窗口置顶（Ctrl+T）"
           @click.stop="app.toggleTopmost()"
@@ -410,7 +410,7 @@ function newToolPage() {
         </div>
       </el-tooltip>
       <el-tooltip :content="sidebarHint" placement="right" :show-after="300">
-        <div class="item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
+        <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
         </div>
       </el-tooltip>
@@ -454,10 +454,10 @@ function newToolPage() {
   flex-direction: column;
   width: var(--sidebar-w);
   flex: none;
-  background: var(--sidebar-bg);
-  border-right: 1px solid var(--border);
-  color: var(--sidebar-fg);
-  transition: width 0.14s ease;
+  background: var(--color-sidebar-bg);
+  border-right: 1px solid var(--color-border);
+  color: var(--color-sidebar-fg);
+  transition: width var(--transition-base);
   min-height: 0;
 }
 
@@ -494,53 +494,11 @@ function newToolPage() {
   border: 1px solid transparent;
   border-radius: 6px;
   background-clip: content-box;
-  background-color: var(--sidebar-scroll);
+  background-color: var(--color-sidebar-scroll);
 }
 
 .nav:hover::-webkit-scrollbar-thumb {
-  background-color: var(--sidebar-scroll-hover);
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 6px;
-  color: var(--sidebar-fg);
-  font-size: 13px;
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: background-color 0.09s ease, color 0.09s ease;
-}
-
-.item:hover {
-  background: var(--sidebar-hover);
-}
-
-/* 选中：白底 + 左侧 2px 淡蓝条 + 一圈细边 + 一点投影。
-   靠结构认「我在哪一页」，不靠和 hover 的色差 —— 原来两者只差一档灰。 */
-.item.active {
-  background: var(--sidebar-active-bg);
-  color: var(--sidebar-active-fg);
-  font-weight: 600;
-  box-shadow:
-    inset 2px 0 0 var(--sidebar-mark),
-    0 0 0 1px var(--sidebar-sep),
-    var(--shadow-sm);
-}
-
-:root[data-theme='dark'] .item.active {
-  box-shadow:
-    inset 2px 0 0 var(--sidebar-mark),
-    0 0 0 1px var(--sidebar-sep),
-    var(--shadow-sm);
-}
-
-.item.active .icon {
-  color: var(--accent);
+  background-color: var(--color-sidebar-scroll-hover);
 }
 
 .mini .item {
@@ -566,9 +524,9 @@ function newToolPage() {
 .new-page {
   margin-top: 10px;
   padding: 0 9px;
-  border: 1px dashed var(--sidebar-sep);
+  border: 1px dashed var(--color-sidebar-sep);
   border-radius: 6px;
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   font-size: 12.5px;
 }
 
@@ -579,7 +537,7 @@ function newToolPage() {
   display: flex;
   gap: 2px;
   padding: 8px 6px;
-  border-top: 1px solid var(--sidebar-sep);
+  border-top: 1px solid var(--color-sidebar-sep);
 }
 
 .footer .item {
@@ -592,12 +550,12 @@ function newToolPage() {
 
 /* 底部是开关不是页面：开着 = 浅蓝底 + 深一档的字，和页面选中的白底区分开 */
 .footer .item.on {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
 }
 
 .footer .item.on .icon {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .mini .footer {
@@ -632,10 +590,10 @@ function newToolPage() {
   padding: 4px;
   min-width: 168px;
   list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
+  background: var(--color-popover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
   font-size: 12.5px;
 }
 
@@ -643,27 +601,27 @@ function newToolPage() {
   padding: 6px 10px;
   border-radius: 3px;
   cursor: pointer;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
 }
 
 .ctx li.sep {
   height: 1px;
   padding: 0;
   margin: 3px 6px;
-  background: var(--border);
+  background: var(--color-border);
   cursor: default;
 }
 
 .ctx li.danger {
-  color: var(--danger);
+  color: var(--color-danger);
 }
 
 .ctx li.danger:hover {
-  background: var(--card-bg-duplicate);
+  background: var(--color-danger-soft);
 }
 </style>

@@ -135,6 +135,43 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* ---------- 侧栏导航项 ---------- */
+
+/* 侧栏组内项与底部入口共用同一套导航外观。
+   选中态用白底/深底 + 2px 左侧色条 + 细边，靠结构区分「我在哪一页」。 */
+.ui-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-sidebar-fg);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.ui-nav-item:hover {
+  background: var(--color-sidebar-hover);
+}
+
+.ui-nav-item.active {
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-active-fg);
+  font-weight: var(--font-weight-semibold);
+  box-shadow:
+    inset 2px 0 0 var(--color-sidebar-mark),
+    0 0 0 1px var(--color-sidebar-sep),
+    var(--shadow-sm);
+}
+
+.ui-nav-item.active .icon {
+  color: var(--color-accent);
+}
+
 /* ---------- 按钮 ---------- */
 
 .ui-btn {

@@ -18,8 +18,8 @@ body {
   font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--color-text);
+  background: var(--color-bg);
   /* 桌面软件不该有网页那种「选中一片蓝」的观感，只有输入框和明确的文本区可选 */
   user-select: none;
   overflow: hidden;
@@ -63,12 +63,12 @@ textarea,
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--color-text-muted);
 }
 
 .hint {
-  color: var(--hint-text);
-  font-size: 12px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-sm);
 }
 
 .mono {
@@ -76,8 +76,8 @@ textarea,
 }
 
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius);
 }
 
@@ -89,8 +89,8 @@ textarea,
   /* 至少容得下一个 32px 的按钮 + 上下 padding，否则按钮会被外层的 overflow 裁掉半截 */
   min-height: 44px;
   padding: 6px 10px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
+  background: var(--color-toolbar);
+  border-bottom: 1px solid var(--color-border);
   flex: none;
   flex-wrap: wrap;
   row-gap: 4px;
@@ -99,7 +99,7 @@ textarea,
 .toolbar .sep {
   width: 1px;
   height: 18px;
-  background: var(--border);
+  background: var(--color-border);
   margin: 0 4px;
   flex: none;
 }
@@ -119,14 +119,14 @@ textarea,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--sep-text);
+  background: var(--color-text-faint);
   border-radius: 5px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
+  background: var(--color-text-muted);
   background-clip: padding-box;
   border: 2px solid transparent;
 }
@@ -153,9 +153,9 @@ textarea,
 }
 
 .el-table {
-  --el-table-border-color: var(--border);
-  --el-table-header-bg-color: var(--toolbar-bg);
-  --el-table-row-hover-bg-color: var(--row-hover);
+  --el-table-border-color: var(--color-border);
+  --el-table-header-bg-color: var(--color-toolbar);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
 }
 
 /* 错误提示条里的「复制详情」：ElMessage 的 message 是个 VNode，样式得写全局 */

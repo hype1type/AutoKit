@@ -73,7 +73,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
         <div v-if="dropHere && dropBefore === tool.id" class="drop-line" />
         <el-tooltip :content="tool.title" placement="right" :disabled="!mini" :show-after="300">
           <div
-            class="item sb-item"
+            class="item sb-item ui-nav-item"
             :data-tool="tool.id"
             :class="{
               active: activeTool === tool.id,
@@ -103,7 +103,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .sb-group {
   padding: 4px;
   border-radius: 8px;
-  background: var(--sidebar-group);
+  background: var(--color-sidebar-group);
 }
 
 .sb-group + .sb-group {
@@ -120,15 +120,15 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.2px;
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   cursor: pointer;
   user-select: none;
   transition: background-color 0.09s ease, color 0.09s ease;
 }
 
 .sb-group-head:hover {
-  background: var(--sidebar-group-hover);
-  color: var(--sidebar-fg);
+  background: var(--color-sidebar-group-hover);
+  color: var(--color-sidebar-fg);
 }
 
 .mini .sb-group {
@@ -171,64 +171,22 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .group-count {
   margin-left: auto;
   font-size: 10.5px;
-  color: var(--sidebar-count);
+  color: var(--color-sidebar-count);
   font-variant-numeric: tabular-nums;
 }
 
 .group-dash {
   width: 16px;
   height: 1px;
-  background: var(--sidebar-sep);
+  background: var(--color-sidebar-sep);
   display: block;
 }
 
 .group-empty {
   padding: 6px 10px;
   font-size: 11px;
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   opacity: 0.7;
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 6px;
-  color: var(--sidebar-fg);
-  font-size: 13px;
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: background-color 0.09s ease, color 0.09s ease;
-}
-
-.item:hover {
-  background: var(--sidebar-hover);
-}
-
-/* 和 `Sidebar.vue` 的 `.item.active` 是同一套：白底 + 2px 淡蓝条 + 细边
-   （这里不能只改一处 —— 底部与组内项看起来必须是同一个控件） */
-.item.active {
-  background: var(--sidebar-active-bg);
-  color: var(--sidebar-active-fg);
-  font-weight: 600;
-  box-shadow:
-    inset 2px 0 0 var(--sidebar-mark),
-    0 0 0 1px var(--sidebar-sep),
-    var(--shadow-sm);
-}
-
-:root[data-theme='dark'] .item.active {
-  box-shadow:
-    inset 2px 0 0 var(--sidebar-mark),
-    0 0 0 1px var(--sidebar-sep),
-    var(--shadow-sm);
-}
-
-.item.active .icon {
-  color: var(--accent);
 }
 
 .item.dragging {
@@ -237,7 +195,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 /* 没有项目时的电气页：整项压暗，右边挂一个「需项目」（不是禁用 —— 点进去是引导页） */
 .item.locked {
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
 }
 
 .item.locked .icon {
@@ -248,8 +206,8 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   margin-left: auto;
   padding: 0 4px;
   border-radius: 3px;
-  background: var(--sidebar-group-hover);
-  color: var(--sidebar-muted);
+  background: var(--color-sidebar-group-hover);
+  color: var(--color-sidebar-muted);
   font-size: 9.5px;
   line-height: 15px;
   white-space: nowrap;
@@ -280,7 +238,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   height: 2px;
   margin: 1px 4px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--color-accent);
 }
 
 /* 「汽车标准件」不收数据页：整组压暗一点，配合侧栏的禁止光标 */

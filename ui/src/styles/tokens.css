@@ -163,20 +163,35 @@
   --kind-plug-fg: #6b7280;
   --kind-plug-bg: #f1f3f7;
 
+  /* 语义：外壳（标题栏 / 侧栏 / 状态栏） */
+  --color-sidebar-bg: #fbfcfd;
+  --color-sidebar-fg: #3a414e;
+  --color-sidebar-active-bg: #ffffff;
+  --color-sidebar-active-fg: #1b2130;
+  --color-sidebar-sep: #e4e9f1;
+  --color-sidebar-hover: rgba(74, 105, 189, 0.075);
+  --color-sidebar-muted: #666d7a;
+  --color-sidebar-group: #f1f3f7;
+  --color-sidebar-group-hover: #eceff4;
+  --color-sidebar-count: #9aa1ad;
+  --color-sidebar-mark: #93aade;
+  --color-sidebar-scroll: #c8d3e3;
+  --color-sidebar-scroll-hover: #aeb9cc;
+
   /* 兼容：侧栏 */
-  --sidebar-bg: #fbfcfd;
-  --sidebar-fg: #3a414e;
-  --sidebar-active-bg: #ffffff;
-  --sidebar-active-fg: #1b2130;
-  --sidebar-sep: #e4e9f1;
-  --sidebar-hover: rgba(74, 105, 189, 0.075);
-  --sidebar-muted: #666d7a;
-  --sidebar-group: #f1f3f7;
-  --sidebar-group-hover: #eceff4;
-  --sidebar-count: #9aa1ad;
-  --sidebar-mark: #93aade;
-  --sidebar-scroll: #c8d3e3;
-  --sidebar-scroll-hover: #aeb9cc;
+  --sidebar-bg: var(--color-sidebar-bg);
+  --sidebar-fg: var(--color-sidebar-fg);
+  --sidebar-active-bg: var(--color-sidebar-active-bg);
+  --sidebar-active-fg: var(--color-sidebar-active-fg);
+  --sidebar-sep: var(--color-sidebar-sep);
+  --sidebar-hover: var(--color-sidebar-hover);
+  --sidebar-muted: var(--color-sidebar-muted);
+  --sidebar-group: var(--color-sidebar-group);
+  --sidebar-group-hover: var(--color-sidebar-group-hover);
+  --sidebar-count: var(--color-sidebar-count);
+  --sidebar-mark: var(--color-sidebar-mark);
+  --sidebar-scroll: var(--color-sidebar-scroll);
+  --sidebar-scroll-hover: var(--color-sidebar-scroll-hover);
 
   /* 兼容：解析卡片状态 */
   --card-border: var(--color-card-border);
@@ -200,6 +215,7 @@
   /* 兼容：尺寸与布局 */
   --radius: var(--radius-md);
   --titlebar-h: 36px;
+  --statusbar-h: 26px;
   --sidebar-w: 190px;
   --sidebar-w-mini: 56px;
   --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
@@ -295,19 +311,19 @@
   --kind-plug-fg: #9aa3b2;
   --kind-plug-bg: #2a2e36;
 
-  --sidebar-bg: #191c21;
-  --sidebar-fg: #cbd2dc;
-  --sidebar-active-bg: #2c333d;
-  --sidebar-active-fg: #eef1f6;
-  --sidebar-sep: rgba(255, 255, 255, 0.08);
-  --sidebar-hover: rgba(127, 155, 224, 0.12);
-  --sidebar-muted: #8b93a1;
-  --sidebar-group: #21252b;
-  --sidebar-group-hover: #262b33;
-  --sidebar-count: #6d7684;
-  --sidebar-mark: #7f9be0;
-  --sidebar-scroll: #3c434d;
-  --sidebar-scroll-hover: #4e5866;
+  --color-sidebar-bg: #191c21;
+  --color-sidebar-fg: #cbd2dc;
+  --color-sidebar-active-bg: #2c333d;
+  --color-sidebar-active-fg: #eef1f6;
+  --color-sidebar-sep: rgba(255, 255, 255, 0.08);
+  --color-sidebar-hover: rgba(127, 155, 224, 0.12);
+  --color-sidebar-muted: #8b93a1;
+  --color-sidebar-group: #21252b;
+  --color-sidebar-group-hover: #262b33;
+  --color-sidebar-count: #6d7684;
+  --color-sidebar-mark: #7f9be0;
+  --color-sidebar-scroll: #3c434d;
+  --color-sidebar-scroll-hover: #4e5866;
 
   --card-bg: var(--color-surface);
   --card-bg-duplicate: #33201f;

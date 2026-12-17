@@ -132,7 +132,7 @@ onMounted(() => void app.boot())
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg);
+  background: var(--color-bg);
 }
 
 .body {
@@ -148,28 +148,28 @@ onMounted(() => void app.boot())
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--panel);
+  background: var(--color-surface);
 }
 
 .statusbar {
-  height: 26px;
+  height: var(--statusbar-h);
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 0 10px;
   font-size: 11px;
-  color: var(--muted);
-  background: var(--toolbar-bg);
-  border-top: 1px solid var(--border);
+  color: var(--color-text-muted);
+  background: var(--color-toolbar);
+  border-top: 1px solid var(--color-border);
 }
 
 .statusbar.ok .text {
-  color: var(--spec-ok);
+  color: var(--color-spec-ok);
 }
 
 .statusbar.error .text {
-  color: var(--danger);
+  color: var(--color-danger);
 }
 
 .text {
@@ -180,7 +180,7 @@ onMounted(() => void app.boot())
 }
 
 .tip {
-  color: var(--hint-text);
+  color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
