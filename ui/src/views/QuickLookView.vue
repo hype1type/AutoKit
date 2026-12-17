@@ -14,8 +14,6 @@ const result = ref<QuickResult | null>(null)
 const busy = ref(false)
 /** 结果展示方式：结构化字段 / 后端原始文本。 */
 const viewMode = ref<'structured' | 'raw'>('structured')
-/** 最近一次成功查询的编号（给示例按钮标选中态；手动改输入就取消高亮）。 */
-const searchedCode = ref('')
 const copied = ref(false)
 const searchRef = ref<InstanceType<typeof QuickLookSearch> | null>(null)
 
@@ -37,7 +35,6 @@ async function lookup() {
   try {
     const next = await quickLookup(nextCode)
     result.value = next
-    searchedCode.value = next.code.trim().toUpperCase()
     const kind = next.kind
     toast(
       kind === 'error'
@@ -79,18 +76,8 @@ function clear() {
   busy.value = false
   copied.value = false
   viewMode.value = 'structured'
-  searchedCode.value = ''
   toast('已清空')
   void nextTick(() => searchRef.value?.focus())
-}
-
-function onInput() {
-  searchedCode.value = ''
-}
-
-function pickSample(sample: string) {
-  code.value = sample
-  void lookup()
 }
 
 useHotkeys(() => [
@@ -121,11 +108,8 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
           ref="searchRef"
           v-model:code="code"
           :busy="busy"
-          :active-code="searchedCode"
-          @input="onInput"
           @lookup="lookup"
           @clear="clear"
-          @sample="pickSample"
         />
 
         <section v-if="busy" class="skeleton-card">
