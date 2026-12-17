@@ -27,6 +27,7 @@ import { setHarnessProject } from '../api/harness'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
+import { normalizeColorScheme, type ColorSchemeId } from '../ui/colorSchemes'
 
 /** 上次选的项目存在 `ui_extra` 的这个键里（纯界面状态，不进 core 的 config）。 */
 const PROJECT_KEY = 'harnessProject'
@@ -76,6 +77,8 @@ export const useAppStore = defineStore('app', {
     statusKind: 'info' as 'info' | 'ok' | 'error',
     /** 深色主题。 */
     dark: false,
+    /** 配色方案（blue / teal / purple / amber / green / slate），与 core 的 ui.color_scheme 同步。 */
+    colorScheme: 'blue' as ColorSchemeId,
     /**
      * 侧栏宽度档位（`full` / `mini` / `hidden`）。
      *
@@ -171,6 +174,7 @@ export const useAppStore = defineStore('app', {
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
         this.activeTool = resolveTool(ui.activeTool) ? ui.activeTool : 'parser'
         this.applyTheme(ui.themeDark)
+        this.applyColorScheme(ui.colorScheme)
         this.catalogSplit = ui.catalogSplit
         this.parserInputWidth = ui.parserInputWidth
         this.topmost = ui.windowTopmost
@@ -299,6 +303,11 @@ export const useAppStore = defineStore('app', {
       this.dark = dark
       document.documentElement.dataset.theme = dark ? 'dark' : ''
       document.documentElement.classList.toggle('dark', dark)
+    },
+    /** 配色方案：根上写 `data-scheme`，令牌表按它切整套强调色（见 styles/tokens.css）。 */
+    applyColorScheme(id: string) {
+      this.colorScheme = normalizeColorScheme(id)
+      document.documentElement.dataset.scheme = this.colorScheme
     },
     /**
      * 真正切过去（不做任何询问）。只给下面两个入口用。

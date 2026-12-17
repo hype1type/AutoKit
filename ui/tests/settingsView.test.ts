@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   toastOk: vi.fn(),
   toastError: vi.fn(),
   applyTheme: vi.fn(),
+  applyColorScheme: vi.fn(),
   toggleTopmost: vi.fn()
 }))
 
@@ -87,6 +88,7 @@ vi.mock('../src/stores/app', () => ({
     topmost: false,
     followCursor: false,
     applyTheme: mocks.applyTheme,
+    applyColorScheme: mocks.applyColorScheme,
     toggleTopmost: mocks.toggleTopmost,
     toggleFollowCursor: vi.fn(),
     setStatus: vi.fn(),
@@ -107,7 +109,9 @@ const UI = {
   pickRatio: 0.3,
   parserInputWidth: 420,
   clipboardWatch: false,
-  themeDark: false
+  themeDark: false,
+  colorScheme: 'blue',
+  followCursor: false
 }
 
 function mountView() {
@@ -212,6 +216,16 @@ describe('控件接线', () => {
     await flushPromises()
     expect(mocks.saveUi).toHaveBeenCalledWith({ themeDark: true })
     expect(mocks.applyTheme).toHaveBeenCalledWith(true)
+  })
+
+  it('点配色卡片：saveUi 收到 colorScheme，并把配色应用上去', async () => {
+    mocks.saveUi.mockResolvedValue({ ...UI, colorScheme: 'teal' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('.scheme-card[aria-label="松石青"]').trigger('click')
+    await flushPromises()
+    expect(mocks.saveUi).toHaveBeenCalledWith({ colorScheme: 'teal' })
+    expect(mocks.applyColorScheme).toHaveBeenCalledWith('teal')
   })
 
   it('窗口置顶走 store 的 toggleTopmost（它才真的调 set_always_on_top）', async () => {

@@ -423,3 +423,199 @@
   --el-box-shadow-light: var(--shadow-md);
   --el-box-shadow: var(--shadow-overlay);
 }
+/* ==========================================================================
+ * 配色方案（data-scheme）—— 与 `ui/ui/colorSchemes.ts` 的 id 一一对应。
+ *
+ * 只覆盖「强调色 + 由强调色派生的浅底 / 边线 / Element Plus 主色梯度 / 侧栏选中态」，
+ * 中性表面与文字沿用上方的浅色 / 深色两套基础令牌。未设置 data-scheme 时就是经典钴蓝。
+ * ========================================================================== */
+
+/* ---------- 松石青 ---------- */
+:root[data-scheme='teal'] {
+  --color-accent: #1f8079;
+  --color-accent-deep: #176962;
+  --color-accent-soft: #e2f2f0;
+  --color-accent-soft-subtle: #edf8f6;
+  --color-accent-border: #bfe2dd;
+  --color-selection: #bfe2dd;
+  --color-row-hover: #edf8f6;
+  --color-sidebar-active-bg: #e2f2f0;
+  --color-sidebar-active-fg: #176962;
+  --color-sidebar-mark: #1f8079;
+  --el-color-primary-light-3: #62a6a1;
+  --el-color-primary-light-5: #8fbfbc;
+  --el-color-primary-light-7: #bcd9d7;
+  --el-color-primary-light-8: #d2e6e4;
+  --el-color-primary-light-9: #e2f2f0;
+  --el-color-primary-dark-2: #176962;
+}
+:root[data-theme='dark'][data-scheme='teal'] {
+  --color-accent: #5fb8af;
+  --color-accent-deep: #1d4b46;
+  --color-accent-soft: #1e3533;
+  --color-accent-soft-subtle: #192c2b;
+  --color-accent-border: #2c4c49;
+  --color-selection: #2c4c49;
+  --color-row-hover: #192c2b;
+  --color-sidebar-active-bg: #1d3331;
+  --color-sidebar-active-fg: #8ed8d0;
+  --color-sidebar-mark: #5fb8af;
+  --el-color-primary-light-3: #488782;
+  --el-color-primary-light-5: #396764;
+  --el-color-primary-light-7: #2a4747;
+  --el-color-primary-light-8: #233638;
+  --el-color-primary-light-9: #1b2629;
+  --el-color-primary-dark-2: #8bd0c8;
+}
+
+/* ---------- 黛紫 ---------- */
+:root[data-scheme='purple'] {
+  --color-accent: #7357c2;
+  --color-accent-deep: #5d45a5;
+  --color-accent-soft: #eee9fa;
+  --color-accent-soft-subtle: #f5f2fc;
+  --color-accent-border: #d7cbf1;
+  --color-selection: #d7cbf1;
+  --color-row-hover: #f5f2fc;
+  --color-sidebar-active-bg: #eee9fa;
+  --color-sidebar-active-fg: #5d45a5;
+  --color-sidebar-mark: #7357c2;
+  --el-color-primary-light-3: #9d89d4;
+  --el-color-primary-light-5: #b9abe0;
+  --el-color-primary-light-7: #d5cded;
+  --el-color-primary-light-8: #e3ddf3;
+  --el-color-primary-light-9: #eee9fa;
+  --el-color-primary-dark-2: #5d45a5;
+}
+:root[data-theme='dark'][data-scheme='purple'] {
+  --color-accent: #a48be6;
+  --color-accent-deep: #3d3160;
+  --color-accent-soft: #2b2742;
+  --color-accent-soft-subtle: #232036;
+  --color-accent-border: #463e68;
+  --color-selection: #463e68;
+  --color-row-hover: #232036;
+  --color-sidebar-active-bg: #28233d;
+  --color-sidebar-active-fg: #c0aefa;
+  --color-sidebar-mark: #a48be6;
+  --el-color-primary-light-3: #7968a9;
+  --el-color-primary-light-5: #5c5080;
+  --el-color-primary-light-7: #3f3957;
+  --el-color-primary-light-8: #312d43;
+  --el-color-primary-light-9: #262336;
+  --el-color-primary-dark-2: #c3b0f5;
+}
+
+/* ---------- 暖琥珀 ---------- */
+:root[data-scheme='amber'] {
+  --color-accent: #b06a2c;
+  --color-accent-deep: #935621;
+  --color-accent-soft: #fbeee2;
+  --color-accent-soft-subtle: #fdf5ed;
+  --color-accent-border: #efd6bd;
+  --color-selection: #efd6bd;
+  --color-row-hover: #fdf5ed;
+  --color-sidebar-active-bg: #fbeee2;
+  --color-sidebar-active-fg: #935621;
+  --color-sidebar-mark: #b06a2c;
+  --el-color-primary-light-3: #c8976b;
+  --el-color-primary-light-5: #d8b596;
+  --el-color-primary-light-7: #e8d2c0;
+  --el-color-primary-light-8: #f0e1d5;
+  --el-color-primary-light-9: #fbeee2;
+  --el-color-primary-dark-2: #935621;
+}
+:root[data-theme='dark'][data-scheme='amber'] {
+  --color-accent: #d9a066;
+  --color-accent-deep: #4d3320;
+  --color-accent-soft: #362b1f;
+  --color-accent-soft-subtle: #2b241d;
+  --color-accent-border: #513f2b;
+  --color-selection: #513f2b;
+  --color-row-hover: #2b241d;
+  --color-sidebar-active-bg: #30261c;
+  --color-sidebar-active-fg: #ecc08d;
+  --color-sidebar-mark: #d9a066;
+  --el-color-primary-light-3: #9e774f;
+  --el-color-primary-light-5: #775b40;
+  --el-color-primary-light-7: #4f3f31;
+  --el-color-primary-light-8: #3b3229;
+  --el-color-primary-light-9: #2e2822;
+  --el-color-primary-dark-2: #efc08f;
+}
+
+/* ---------- 松叶绿 ---------- */
+:root[data-scheme='green'] {
+  --color-accent: #2f7d54;
+  --color-accent-deep: #256644;
+  --color-accent-soft: #e6f3eb;
+  --color-accent-soft-subtle: #eff8f2;
+  --color-accent-border: #c4e3d1;
+  --color-selection: #c4e3d1;
+  --color-row-hover: #eff8f2;
+  --color-sidebar-active-bg: #e6f3eb;
+  --color-sidebar-active-fg: #256644;
+  --color-sidebar-mark: #2f7d54;
+  --el-color-primary-light-3: #6da487;
+  --el-color-primary-light-5: #97bea9;
+  --el-color-primary-light-7: #c1d8cc;
+  --el-color-primary-light-8: #d5e5dd;
+  --el-color-primary-light-9: #e6f3eb;
+  --el-color-primary-dark-2: #256644;
+}
+:root[data-theme='dark'][data-scheme='green'] {
+  --color-accent: #6dbb8f;
+  --color-accent-deep: #1f4431;
+  --color-accent-soft: #1f3328;
+  --color-accent-soft-subtle: #1a2b22;
+  --color-accent-border: #2f4a3b;
+  --color-selection: #2f4a3b;
+  --color-row-hover: #1a2b22;
+  --color-sidebar-active-bg: #1b2f24;
+  --color-sidebar-active-fg: #9ad8b4;
+  --color-sidebar-mark: #6dbb8f;
+  --el-color-primary-light-3: #528a6c;
+  --el-color-primary-light-5: #416955;
+  --el-color-primary-light-7: #2f483d;
+  --el-color-primary-light-8: #263731;
+  --el-color-primary-light-9: #1d2726;
+  --el-color-primary-dark-2: #9fd9b7;
+}
+
+/* ---------- 墨石蓝灰 ---------- */
+:root[data-scheme='slate'] {
+  --color-accent: #3f566e;
+  --color-accent-deep: #33475c;
+  --color-accent-soft: #e8eef4;
+  --color-accent-soft-subtle: #f0f4f8;
+  --color-accent-border: #c9d6e2;
+  --color-selection: #c9d6e2;
+  --color-row-hover: #f0f4f8;
+  --color-sidebar-active-bg: #e8eef4;
+  --color-sidebar-active-fg: #33475c;
+  --color-sidebar-mark: #3f566e;
+  --el-color-primary-light-3: #79899a;
+  --el-color-primary-light-5: #9faab6;
+  --el-color-primary-light-7: #c5cbd4;
+  --el-color-primary-light-8: #d8dce2;
+  --el-color-primary-light-9: #e8eef4;
+  --el-color-primary-dark-2: #33475c;
+}
+:root[data-theme='dark'][data-scheme='slate'] {
+  --color-accent: #8aa4bd;
+  --color-accent-deep: #2c3d4f;
+  --color-accent-soft: #26313e;
+  --color-accent-soft-subtle: #202a35;
+  --color-accent-border: #3a4a5b;
+  --color-selection: #3a4a5b;
+  --color-row-hover: #202a35;
+  --color-sidebar-active-bg: #222d39;
+  --color-sidebar-active-fg: #b5c8db;
+  --color-sidebar-mark: #8aa4bd;
+  --el-color-primary-light-3: #67798c;
+  --el-color-primary-light-5: #4f5d6c;
+  --el-color-primary-light-7: #37414b;
+  --el-color-primary-light-8: #2c323b;
+  --el-color-primary-light-9: #20242a;
+  --el-color-primary-dark-2: #b5c8db;
+}

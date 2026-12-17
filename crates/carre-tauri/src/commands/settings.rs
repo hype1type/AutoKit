@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use carre_core::storage::{
-    UiState, INPUT_WIDTH_DEFAULT, PICK_RATIO_DEFAULT, SPLIT_DEFAULT,
+    normalize_color_scheme, UiState, INPUT_WIDTH_DEFAULT, PICK_RATIO_DEFAULT, SPLIT_DEFAULT,
 };
 
 use crate::error::{CmdResult, context};
@@ -27,6 +27,7 @@ pub struct UiStateDto {
     pub parser_input_width: f32,
     pub clipboard_watch: bool,
     pub theme_dark: bool,
+    pub color_scheme: String,
     pub follow_cursor: bool,
 }
 
@@ -43,6 +44,7 @@ impl From<&UiState> for UiStateDto {
             parser_input_width: ui.parser_input_width,
             clipboard_watch: ui.clipboard_watch,
             theme_dark: ui.theme_dark,
+            color_scheme: ui.color_scheme.clone(),
             follow_cursor: ui.follow_cursor,
         }
     }
@@ -61,6 +63,7 @@ pub struct UiPatch {
     pub parser_input_width: Option<f32>,
     pub clipboard_watch: Option<bool>,
     pub theme_dark: Option<bool>,
+    pub color_scheme: Option<String>,
     pub follow_cursor: Option<bool>,
 }
 
@@ -137,6 +140,10 @@ fn merge(ui: &mut UiState, patch: UiPatch) {
     }
     if let Some(v) = patch.theme_dark {
         ui.theme_dark = v;
+    }
+    if let Some(v) = patch.color_scheme {
+        // 接受前端的合法 id；认不出的一律落回默认蓝（与 core 读取配置同一套规则）
+        ui.color_scheme = normalize_color_scheme(&v);
     }
     if let Some(v) = patch.follow_cursor {
         ui.follow_cursor = v;
@@ -254,6 +261,30 @@ mod tests {
         assert_eq!(dto.active_tool, "coverage");
         assert_eq!(dto.parser_input_width, 500.0);
         assert!(dto.theme_dark);
+    }
+
+    #[test]
+    fn color_scheme_patch_is_normalized() {
+        let mut ui = UiState::default();
+        merge(
+            &mut ui,
+            UiPatch {
+                color_scheme: Some("Teal".into()),
+                ..UiPatch::default()
+            },
+        );
+        assert_eq!(ui.color_scheme, "teal");
+        assert_eq!(UiStateDto::from(&ui).color_scheme, "teal");
+
+        // 认不出的一律回到默认蓝，不能把非法值写进 config
+        merge(
+            &mut ui,
+            UiPatch {
+                color_scheme: Some("neon".into()),
+                ..UiPatch::default()
+            },
+        );
+        assert_eq!(ui.color_scheme, "blue");
     }
 
     #[test]

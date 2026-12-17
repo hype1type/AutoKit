@@ -144,6 +144,7 @@ async function updateUi(patch: UiPatch) {
     const next = await saveUi(patch)
     if (settings.value) settings.value.ui = next
     app.applyTheme(next.themeDark)
+    app.applyColorScheme(next.colorScheme)
     toastOk('设置已保存')
   } catch (err) {
     toastError(err, '保存设置失败')
@@ -157,8 +158,10 @@ async function doResetUi() {
   })
   if (!ok) return
   try {
-    await resetUi()
+    const next = await resetUi()
     await reload()
+    app.applyTheme(next.themeDark)
+    app.applyColorScheme(next.colorScheme)
     toastOk('界面设置已恢复默认')
   } catch (err) {
     toastError(err, '恢复默认失败')
@@ -789,11 +792,7 @@ onMounted(async () => {
   overflow: auto;
   padding: 4px 18px 26px;
 }
-.pane {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+.pane { display: flex; flex-direction: column; gap: 12px; }
 /* 路径 / 注册码那一行：输入框吃掉剩余宽度，按钮不换行 */
 .row-line {
   display: flex;

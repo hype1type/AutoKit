@@ -17,6 +17,7 @@ onMounted(async () => {
     const ui = await uiState()
     document.documentElement.dataset.theme = ui.themeDark ? 'dark' : ''
     document.documentElement.classList.toggle('dark', ui.themeDark)
+    document.documentElement.dataset.scheme = ui.colorScheme || 'blue'
   } catch {
     /* 读不到主题就用默认亮色 */
   }

@@ -13,6 +13,8 @@ export interface UiState {
   parserInputWidth: number
   clipboardWatch: boolean
   themeDark: boolean
+  /** 配色方案 id（见 ui/colorSchemes.ts）。 */
+  colorScheme: string
   /** 启动时把窗口摆到鼠标所在那块显示器的正中间。 */
   followCursor: boolean
 }
@@ -27,6 +29,7 @@ export interface UiPatch {
   parserInputWidth?: number
   clipboardWatch?: boolean
   themeDark?: boolean
+  colorScheme?: string
   followCursor?: boolean
 }
 

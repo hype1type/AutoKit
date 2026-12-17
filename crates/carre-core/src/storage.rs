@@ -123,6 +123,20 @@ pub const INPUT_WIDTH_MIN: f32 = 240.0;
 pub const INPUT_WIDTH_MAX: f32 = 900.0;
 pub const INPUT_WIDTH_DEFAULT: f32 = 430.0;
 
+/// 界面配色方案的可选值（与前端 `ui/ui/colorSchemes.ts` 的 id 一一对应）。
+pub const COLOR_SCHEMES: [&str; 6] = ["blue", "teal", "purple", "amber", "green", "slate"];
+pub const COLOR_SCHEME_DEFAULT: &str = "blue";
+
+/// 认不出的配色名一律回到默认蓝：手改坏配置不能把界面变成无色。
+pub fn normalize_color_scheme(text: &str) -> String {
+    let id = text.trim().to_lowercase();
+    if COLOR_SCHEMES.contains(&id.as_str()) {
+        id
+    } else {
+        COLOR_SCHEME_DEFAULT.to_string()
+    }
+}
+
 /// 外壳界面状态（config.json 的 ui 段）。
 #[derive(Debug, Clone)]
 pub struct UiState {
@@ -143,6 +157,8 @@ pub struct UiState {
     pub clipboard_watch: bool,
     /// 深色主题（看图时白底黑线的扫描件在深色背景上更省眼）。
     pub theme_dark: bool,
+    /// 配色方案 id（blue / teal / purple / amber / green / slate）。
+    pub color_scheme: String,
     /// 启动时把窗口放到**鼠标所在那块显示器**的正中间。
     ///
     /// 多屏用户的痛点：软件上次关在副屏，这次人在主屏工作，双击后窗口开在
@@ -166,6 +182,7 @@ impl Default for UiState {
             parser_input_width: INPUT_WIDTH_DEFAULT,
             clipboard_watch: false,
             theme_dark: false,
+            color_scheme: COLOR_SCHEME_DEFAULT.to_string(),
             follow_cursor: true,
             extra: BTreeMap::new(),
         }
@@ -203,6 +220,7 @@ impl UiState {
             .clamp(INPUT_WIDTH_MIN, INPUT_WIDTH_MAX);
         state.clipboard_watch = as_bool(obj.get("clipboard_watch"), false);
         state.theme_dark = as_bool(obj.get("theme_dark"), false);
+        state.color_scheme = normalize_color_scheme(&as_str(obj.get("color_scheme")));
         // 缺省 true：老 config 里没有这个键，升级上来的人应当直接受益
         state.follow_cursor = as_bool(obj.get("follow_cursor"), true);
         let known = [
@@ -217,6 +235,7 @@ impl UiState {
             "parser_input_width",
             "clipboard_watch",
             "theme_dark",
+            "color_scheme",
             "follow_cursor",
         ];
         for (k, v) in obj {
@@ -239,6 +258,7 @@ impl UiState {
         obj.insert("parser_input_width".into(), json!(self.parser_input_width));
         obj.insert("clipboard_watch".into(), json!(self.clipboard_watch));
         obj.insert("theme_dark".into(), json!(self.theme_dark));
+        obj.insert("color_scheme".into(), json!(self.color_scheme));
         obj.insert("follow_cursor".into(), json!(self.follow_cursor));
         if let Some((x, y)) = self.floating_ball_position {
             obj.insert("floating_ball_position".into(), json!([x, y]));
@@ -711,5 +731,29 @@ mod tests {
         assert_eq!(back.get("follow_cursor").and_then(|v| v.as_bool()), Some(false));
         // 且不能被当成「未知键」塞进 extra 原样保留
         assert!(!UiState::from_value(Some(&back)).extra.contains_key("follow_cursor"));
+    }
+
+    #[test]
+    fn color_scheme_defaults_and_roundtrips() {
+        // 老 config 没有 color_scheme：默认经典钴蓝
+        let old = UiState::from_value(Some(&json!({ "theme_dark": true })));
+        assert_eq!(old.color_scheme, "blue");
+
+        // 合法值原样读回；大小写 / 前后空格都收
+        let teal = UiState::from_value(Some(&json!({ "color_scheme": " Teal " })));
+        assert_eq!(teal.color_scheme, "teal");
+        assert!(!teal.extra.contains_key("color_scheme"));
+
+        // 手改成不存在的方案：回退默认蓝，不能把界面搞成无色
+        let broken = UiState::from_value(Some(&json!({ "color_scheme": "neon" })));
+        assert_eq!(broken.color_scheme, "blue");
+
+        // 写回去要带上这个键（否则每次读都会回到默认蓝）
+        let back = UiState {
+            color_scheme: "amber".into(),
+            ..Default::default()
+        }
+        .to_value();
+        assert_eq!(back.get("color_scheme").and_then(|v| v.as_str()), Some("amber"));
     }
 }
