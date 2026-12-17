@@ -215,12 +215,12 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 }
 
 .wrap {
-  max-width: 1080px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: 16px 20px 28px;
+  padding: 10px 12px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .empty-card {
