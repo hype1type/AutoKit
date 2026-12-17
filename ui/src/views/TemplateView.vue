@@ -539,10 +539,6 @@ function addBlock(block: BlockDef) {
   draft.value?.块.push(block)
 }
 
-function updateBlock(index: number, block: BlockDef) {
-  if (draft.value) draft.value.块[index] = block
-}
-
 function removeBlockAt(index: number) {
   draft.value?.块.splice(index, 1)
 }
@@ -705,7 +701,6 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         :macros="macros"
         :macros-loading="macrosLoading"
         @add="addBlock"
-        @update="updateBlock"
         @remove="removeBlockAt"
         @move="moveBlock"
         @changed="onSectionChanged"

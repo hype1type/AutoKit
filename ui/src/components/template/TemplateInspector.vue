@@ -2,13 +2,13 @@
 /**
  * 数据模板页「预览 + 检查器」布局里的右侧检查器。
  *
- * 选中字段的快捷属性（显示名 / 类型 / 分组对齐 / 占宽 / 必填 / 上下移 / 删除）在这里；
- * 不常用的键、单位、选项、说明、脚本与宏走「更多设置」打开原来的 BlockEditDialog，
- * 不为了改排版把完整编辑能力弄丢。
+ * 现在完整替代 BlockEditDialog：基本属性（显示名 / 类型 / 占宽 / 必填）直接改，
+ * 类型专属设置（下拉候选值、附件方式、选块、宏 / 脚本、组内子字段）按类型就地展开，
+ * 其余通用属性（键 / 分组 / 单位 / 精确占宽 / 对齐 / 字号 / 加粗 / 说明）在「更多属性」里。
  *
  * 模板设置只保留默认单位、说明、正在使用的工具页（模板名只在顶部与左清单各出现一次）。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
@@ -22,7 +22,11 @@ import {
 
 import type { BlockDef, Problem, Template } from '../../api/pages'
 import { FULL, HALF, setWidth, widthOf } from '../../ui/blockWidth'
+import { subsOf } from '../../ui/blockPresets'
+import { uniqueName } from '../../ui/templateForms'
 import { alignSummary } from '../../ui/templateVisual'
+import TemplateBlockExtra from './TemplateBlockExtra.vue'
+import TemplateBlockTypeConfig from './TemplateBlockTypeConfig.vue'
 import TemplateFieldIcon from './TemplateFieldIcon.vue'
 
 const props = defineProps<{
@@ -34,14 +38,18 @@ const props = defineProps<{
   usedBy: string[]
   problems: Problem[]
   kinds: string[]
+  scripts: string[]
+  scriptsLoading: boolean
+  macros: string[]
+  macrosLoading: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'remove', index: number): void
   (e: 'move', index: number, delta: number): void
-  (e: 'type-change', index: number, kind: string): void
-  (e: 'edit-detail', index: number): void
+  (e: 'reload-scripts'): void
+  (e: 'reload-macros'): void
 }>()
 
 const block = computed<BlockDef | null>(() => props.blocks[props.activeIndex] ?? null)
@@ -56,6 +64,25 @@ const WIDTH_PRESETS: { value: number; label: string }[] = [
   { value: FULL, label: '整' }
 ]
 
+const TYPE_CONFIG_TYPES = new Set([
+  '下拉',
+  'BOM清单',
+  '表格',
+  '附件',
+  '判断',
+  '复制',
+  'CATIA宏',
+  '脚本',
+  '分组',
+  '选型',
+  '原理图',
+  '线束'
+])
+const GROUP_KINDS = ['选型', '原理图', '线束', '分组']
+
+const hasTypeConfig = computed(() => !!block.value && TYPE_CONFIG_TYPES.has(block.value.类型))
+const moreOpen = ref(false)
+
 /** 快照里可能带着 core 新增但前端清单没同步的类型，补进下拉免得当前值显示成空白。 */
 const typeOptions = computed(() => {
   const current = block.value?.类型 ?? ''
@@ -63,17 +90,82 @@ const typeOptions = computed(() => {
   return [current, ...props.kinds]
 })
 
+const otherBlocks = computed(() =>
+  props.blocks.filter((_item, index) => index !== props.activeIndex)
+)
+const otherTitles = computed(() => otherBlocks.value.map((item) => item.显示名).filter(Boolean))
+
 function setTitle(event: Event) {
   const target = block.value
   if (!target || props.readonly) return
   target.显示名 = (event.target as HTMLInputElement).value
 }
 
-function onTypeChange(event: Event) {
+function isAutoTitle(label: string, type: string): boolean {
+  const text = label.trim()
+  if (!text) return true
+  if (!type) return false
+  return text === type || new RegExp(`^${type}\\d+$`).test(text)
+}
+
+function normalizeOptions(target: BlockDef) {
+  const raw = target.选项 ?? []
+  switch (target.类型) {
+    case '下拉':
+    case '表格':
+      target.选项 = raw.map((item) => item.trim()).filter(Boolean)
+      break
+    case 'CATIA宏':
+    case '脚本':
+      target.选项 = [raw[0] ?? '', raw[1] ?? '', raw[2] ?? '']
+      break
+    case '判断':
+      target.选项 = [raw[0] ?? '', raw[1] ?? '']
+      break
+    case '复制':
+      target.选项 = raw.filter(Boolean)
+      break
+    case 'BOM清单': {
+      const candidates = raw.slice(1).map((item) => item.trim()).filter(Boolean)
+      target.选项 = candidates.length > 0 ? [(raw[0] ?? '').trim(), ...candidates] : []
+      break
+    }
+    case '附件':
+      target.选项 = [raw[0] === '复制' ? '复制' : '链接']
+      break
+    default:
+      target.选项 = []
+  }
+}
+
+async function onTypeChange(event: Event) {
   const target = block.value
   if (!target || props.readonly) return
   const kind = (event.target as HTMLSelectElement).value
-  if (kind && kind !== target.类型) emit('type-change', props.activeIndex, kind)
+  if (!kind || kind === target.类型) return
+  const previous = target.类型
+  target.类型 = kind
+  if (isAutoTitle(target.显示名, previous)) {
+    target.显示名 = uniqueName(kind, otherTitles.value)
+  }
+  if (kind === 'BOM清单' && previous !== 'BOM清单') target.选项 = []
+  if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) {
+    target.选项 = [props.macros[0], target.选项?.[1] ?? '', target.选项?.[2] ?? '']
+  }
+  if (GROUP_KINDS.includes(kind)) {
+    setWidth(target, FULL)
+    if (!(target.子块?.length ?? 0)) {
+      const subs = await subsOf(kind)
+      if (props.blocks[props.activeIndex] === target && !(target.子块?.length ?? 0)) {
+        target.子块 = subs
+      }
+    }
+  } else if (kind === '表格' && !(target.选项?.length ?? 0)) {
+    target.选项 = ['序号', '项目', '内容', '备注']
+    setWidth(target, FULL)
+  }
+  normalizeOptions(target)
+  emit('changed')
 }
 
 function pickWidth(value: number) {
@@ -88,6 +180,10 @@ function toggleRequired() {
   if (!target || props.readonly) return
   target.必填 = !target.必填
   emit('changed')
+}
+
+function toggleMore() {
+  moreOpen.value = !moreOpen.value
 }
 
 function setUnit(event: Event) {
@@ -191,11 +287,11 @@ function statusLine(): string {
             type="button"
             class="insp-input readonly as-btn"
             :disabled="readonly"
-            title="分组、对齐、字号在「更多设置」里改"
-            @click="emit('edit-detail', activeIndex)"
+            :title="readonly ? '分组、对齐等更多属性' : '展开「更多属性」改分组、对齐等'"
+            @click="toggleMore"
           >
             <span>{{ alignSummary(block) }}</span>
-            <ArrowDown class="row-chev" />
+            <ArrowDown class="row-chev" :class="{ open: moreOpen }" />
           </button>
         </div>
 
@@ -233,16 +329,6 @@ function statusLine(): string {
         </div>
 
         <button
-          v-if="!readonly"
-          type="button"
-          class="more-btn"
-          @click="emit('edit-detail', activeIndex)"
-        >
-          <Setting class="more-ico" />
-          <span>更多设置（键 / 单位 / 选项 / 说明…）</span>
-        </button>
-
-        <button
           type="button"
           class="danger-btn"
           :disabled="readonly"
@@ -251,6 +337,44 @@ function statusLine(): string {
           <Delete class="danger-ico" />
           <span>删除这个字段</span>
         </button>
+      </div>
+
+      <TemplateBlockTypeConfig
+        v-if="hasTypeConfig"
+        :block="block"
+        :blocks="blocks"
+        :active-index="activeIndex"
+        :readonly="readonly"
+        :scripts="scripts"
+        :scripts-loading="scriptsLoading"
+        :macros="macros"
+        :macros-loading="macrosLoading"
+        @changed="emit('changed')"
+        @reload-scripts="emit('reload-scripts')"
+        @reload-macros="emit('reload-macros')"
+      />
+
+      <div class="insp-section more-section">
+        <button
+          type="button"
+          class="more-toggle"
+          :class="{ open: moreOpen }"
+          :aria-expanded="moreOpen"
+          @click="toggleMore"
+        >
+          <Setting class="more-ico" />
+          <span class="mt-label">更多属性</span>
+          <span class="mt-sum">键 / 分组 / 单位 / 对齐 / 说明</span>
+          <ArrowDown class="mt-chev" />
+        </button>
+        <TemplateBlockExtra
+          v-if="moreOpen"
+          :block="block"
+          :blocks="blocks"
+          :active-index="activeIndex"
+          :readonly="readonly"
+          @changed="emit('changed')"
+        />
       </div>
     </template>
 
