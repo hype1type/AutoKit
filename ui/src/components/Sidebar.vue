@@ -8,6 +8,7 @@
  *   顺序固定在最前面，不参与拖动。它们是程序本体。
  * - **自定义组**：用户右键「新建分组」建的，里面只装**数据页**。
  *   数据页可以在组之间拖、在组内排序；组能折叠、改名、上下移、删除。
+ * - **未分组**：没归进任何自定义组的数据页统一落在末尾的内置虚拟组里。
  *
  * 布局存 `carre/data/ui_extra.json` 的 `sidebarLayout` 键 —— 那是前端自己的界面
  * 状态，`storage::UiState` 的字段是固定的，走 `saveUi` 会被丢掉。
@@ -34,6 +35,7 @@ import { useSidebarDrag } from '../composables/useSidebarDrag'
 import { placeMenu } from '../ui/contextMenu'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import {
+  GROUP_UNGROUPED_ID,
   acceptsPages,
   addGroup,
   defaultLayout,
@@ -142,6 +144,14 @@ const { dragId, dropTarget, blockedGroupId, clickSuppressed, startDrag } = useSi
   }
 })
 
+/** 「未分组」在有空页或有拖拽时才显示（拖出最后一页后不留空壳）。 */
+const visibleRows = computed(() =>
+  rows.value.filter(
+    (row) =>
+      row.node.id !== GROUP_UNGROUPED_ID || row.pages.length > 0 || Boolean(dragId)
+  )
+)
+
 function openTool(tool: ToolDef) {
   // 拖完之后紧跟着的那次 click 不该把工具打开
   if (clickSuppressed()) return
@@ -182,7 +192,7 @@ function move(group: SidebarGroupNode, delta: number) {
 function drop(group: SidebarGroupNode) {
   void (async () => {
     const ok = await confirmAction(
-      `删除分组「${group.title}」？\n组里的工具页会回到「数据工具」，不会被删掉。`,
+      `删除分组「${group.title}」？\n组里的工具页会回到「未分组」，不会被删掉。`,
       { title: '删除分组', danger: true, confirmText: '删除分组' }
     )
     if (!ok) return
@@ -346,7 +356,7 @@ function newToolPage() {
 
     <div class="nav scroll" @contextmenu.self.prevent="onBlankMenu">
       <SidebarGroup
-        v-for="row in rows"
+        v-for="row in visibleRows"
         :key="row.node.id"
         :group="row.node"
         :tools="row.tools"

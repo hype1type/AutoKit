@@ -9,6 +9,7 @@
  * - **自定义组**：用户自己建的，里面只装**数据页**（`page:xxx`）。
  *
  * 所以布局只管两件事：组的顺序与折叠状态、数据页归在哪个组、什么顺序。
+ * 没归进任何自定义组的数据页统一放在末尾的内置虚拟组「未分组」里。
  * 内置工具不参与拖动 —— 它们是程序本体，拖进自定义组只会让「找不到那个功能」。
  *
  * 存 `carre/data/ui_extra.json`（前端自己的界面状态），不走 `saveUi`：
@@ -39,8 +40,10 @@ export const GROUP_PARTS_ID = 'builtin:parts'
  * 这边的孔位），又在「数据工具」之前（数据工具是通用容器）。
  */
 export const GROUP_ELEC_ID = 'builtin:elec'
-/** 「数据工具」：模板 + 所有还没归组的数据页。 */
+/** 「数据工具」：只有程序本体（数据模板）。 */
 export const GROUP_DATA_ID = 'builtin:data'
+/** 「未分组」：没有归进任何自定义组的数据页，固定排在最后。 */
+export const GROUP_UNGROUPED_ID = 'builtin:ungrouped'
 
 const BUILTIN_TITLES: [string, string][] = [
   [GROUP_PARTS_ID, '汽车标准件'],
@@ -48,21 +51,26 @@ const BUILTIN_TITLES: [string, string][] = [
   [GROUP_DATA_ID, '数据工具']
 ]
 
-/** 这个组能不能装数据页（「汽车标准件」不行）。 */
+const UNGROUPED_TITLE = '未分组'
+
+/** 这个组能不能装数据页（「汽车标准件」与「数据工具」不行）。 */
 export function acceptsPages(group: SidebarGroupNode): boolean {
-  return group.id !== GROUP_PARTS_ID
+  return group.id !== GROUP_PARTS_ID && group.id !== GROUP_DATA_ID
 }
 
-/** 默认布局：三个内置组，数据页全在「数据工具」里（与加分组之前一样）。 */
+/** 默认布局：三个前置内置组 + 末尾的「未分组」。 */
 export function defaultLayout(): SidebarLayout {
   return {
-    groups: BUILTIN_TITLES.map(([id, title]) => ({
-      id,
-      title,
-      collapsed: false,
-      builtin: true,
-      pages: []
-    }))
+    groups: [
+      ...BUILTIN_TITLES.map(([id, title]) => ({
+        id,
+        title,
+        collapsed: false,
+        builtin: true,
+        pages: []
+      })),
+      { id: GROUP_UNGROUPED_ID, title: UNGROUPED_TITLE, collapsed: false, builtin: true, pages: [] }
+    ]
   }
 }
 
@@ -100,40 +108,65 @@ export function normalizeLayout(raw: unknown, pageIds: string[]): SidebarLayout 
   const seenPages = new Set<string>()
   const out: SidebarGroupNode[] = []
   const seenGroups = new Set<string>()
+  let ungroupedPages: string[] = []
+  let ungroupedCollapsed = false
+
+  const takePages = (rawPages: unknown): string[] => {
+    const pages: string[] = []
+    if (!Array.isArray(rawPages)) return pages
+    for (const page of rawPages) {
+      if (typeof page !== 'string') continue
+      // 不认识的页（已删）与重复归组都丢掉，保留第一次出现的位置
+      if (trustPages && !known.has(page)) continue
+      if (seenPages.has(page)) continue
+      seenPages.add(page)
+      pages.push(page)
+    }
+    return pages
+  }
 
   for (const item of asGroups(raw)) {
     const group = item as RawGroup
     const id = typeof group.id === 'string' ? group.id.trim() : ''
     if (!id || seenGroups.has(id)) continue
-    const builtin = BUILTIN_TITLES.some(([builtinId]) => builtinId === id)
+    const isFrontBuiltin = BUILTIN_TITLES.some(([builtinId]) => builtinId === id)
+    const isUngrouped = id === GROUP_UNGROUPED_ID
     // 未知的内置 id（以后删掉某个内置组）就当普通组处理，不丢用户数据
-    const title =
-      (builtin ? BUILTIN_TITLES.find(([builtinId]) => builtinId === id)?.[1] : undefined) ??
-      (typeof group.title === 'string' ? group.title.trim() : '')
+    const title = isFrontBuiltin
+      ? BUILTIN_TITLES.find(([builtinId]) => builtinId === id)![1]
+      : isUngrouped
+        ? UNGROUPED_TITLE
+        : (typeof group.title === 'string' ? group.title.trim() : '')
     if (!title) continue
     seenGroups.add(id)
 
-    const pages: string[] = []
-    if (Array.isArray(group.pages)) {
-      for (const page of group.pages) {
-        if (typeof page !== 'string') continue
-        // 不认识的页（已删）与重复归组都丢掉，保留第一次出现的位置
-        if (trustPages && !known.has(page)) continue
-        if (seenPages.has(page)) continue
-        seenPages.add(page)
-        pages.push(page)
-      }
+    if (isUngrouped) {
+      ungroupedCollapsed = group.collapsed === true
+      ungroupedPages = ungroupedPages.concat(takePages(group.pages))
+      continue
+    }
+    if (id === GROUP_DATA_ID) {
+      // 兼容旧布局：未归组的页以前挂在「数据工具」名下，读出来时迁到「未分组」
+      ungroupedPages = ungroupedPages.concat(takePages(group.pages))
+      out.push({
+        id,
+        title,
+        collapsed: group.collapsed === true,
+        builtin: true,
+        pages: []
+      })
+      continue
     }
     out.push({
       id,
       title,
       collapsed: group.collapsed === true,
-      builtin,
-      pages
+      builtin: isFrontBuiltin,
+      pages: takePages(group.pages)
     })
   }
 
-  // 内置组必须都在，且排在前面（顺序是「汽车标准件 → 电气 → 数据工具」）
+  // 前置内置组必须都在，且固定在最前（汽车标准件 → 电气 → 数据工具）
   const builtins: SidebarGroupNode[] = []
   for (const [id, title] of BUILTIN_TITLES) {
     const found = out.find((group) => group.id === id)
@@ -141,14 +174,28 @@ export function normalizeLayout(raw: unknown, pageIds: string[]): SidebarLayout 
   }
   const customs = out.filter((group) => !group.builtin)
 
-  const layout: SidebarLayout = { groups: [...builtins, ...customs] }
-
-  // 没归组的数据页补到「数据工具」末尾
-  const home = layout.groups.find((group) => group.id === GROUP_DATA_ID)!
+  // 没归组的数据页补到「未分组」末尾
   for (const pageId of pageIds) {
-    if (!seenPages.has(pageId)) home.pages.push(pageId)
+    if (!seenPages.has(pageId)) {
+      seenPages.add(pageId)
+      ungroupedPages.push(pageId)
+    }
   }
-  return layout
+
+  // 「未分组」是内置的虚拟组，固定排在所有自定义组之后
+  return {
+    groups: [
+      ...builtins,
+      ...customs,
+      {
+        id: GROUP_UNGROUPED_ID,
+        title: UNGROUPED_TITLE,
+        collapsed: ungroupedCollapsed,
+        builtin: true,
+        pages: ungroupedPages
+      }
+    ]
+  }
 }
 
 function indexOfGroup(layout: SidebarLayout, id: string): number {
@@ -186,13 +233,16 @@ export function movePage(
   return { groups }
 }
 
-/** 建一个自定义组（`id` 由调用方生成，保证唯一）。 */
+/** 建一个自定义组（`id` 由调用方生成，保证唯一）。固定插在「未分组」之前。 */
 export function addGroup(layout: SidebarLayout, id: string, title: string): SidebarLayout {
   const name = title.trim()
   if (!name || indexOfGroup(layout, id) >= 0) return layout
-  return {
-    groups: [...layout.groups, { id, title: name, collapsed: false, builtin: false, pages: [] }]
-  }
+  const groups = [...layout.groups]
+  const at = indexOfGroup(layout, GROUP_UNGROUPED_ID)
+  const node: SidebarGroupNode = { id, title: name, collapsed: false, builtin: false, pages: [] }
+  if (at >= 0) groups.splice(at, 0, node)
+  else groups.push(node)
+  return { groups }
 }
 
 /** 改名（内置组不动，名字没变也返回原对象 —— 免得白写一次盘）。 */
@@ -207,7 +257,7 @@ export function renameGroup(layout: SidebarLayout, id: string, title: string): S
   }
 }
 
-/** 删组：组里的数据页送回「数据工具」，不跟着组一起消失。 */
+/** 删组：组里的数据页送回「未分组」，不跟着组一起消失。 */
 export function removeGroup(layout: SidebarLayout, id: string): SidebarLayout {
   const target = layout.groups.find((group) => group.id === id)
   if (!target || target.builtin) return layout
@@ -215,7 +265,7 @@ export function removeGroup(layout: SidebarLayout, id: string): SidebarLayout {
     groups: layout.groups
       .filter((group) => group.id !== id)
       .map((group) =>
-        group.id === GROUP_DATA_ID
+        group.id === GROUP_UNGROUPED_ID
           ? { ...group, pages: [...group.pages, ...target.pages] }
           : group
       )
@@ -245,8 +295,11 @@ export function shiftGroup(layout: SidebarLayout, id: string, delta: number): Si
   if (to < 0 || to >= customs.length) return layout
   const [moved] = customs.splice(at, 1)
   customs.splice(to, 0, moved)
-  const builtins = layout.groups.filter((group) => group.builtin)
-  return { groups: [...builtins, ...customs] }
+  const front = layout.groups.filter(
+    (group) => group.builtin && group.id !== GROUP_UNGROUPED_ID
+  )
+  const ungrouped = layout.groups.find((group) => group.id === GROUP_UNGROUPED_ID)
+  return { groups: [...front, ...customs, ...(ungrouped ? [ungrouped] : [])] }
 }
 
 // ---------------------------------------------------------------------------
