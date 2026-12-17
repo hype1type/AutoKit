@@ -271,7 +271,7 @@ export const exportPageMarkdownFile = (page_name: string, path: string) =>
   call<number>('export_page_markdown_file', { pageName: page_name, path })
 export const exportPageJsonFile = (page_name: string, path: string) =>
   call<number>('export_page_json_file', { pageName: page_name, path })
-/** 「填写用」JSON：字段/表列说明 + 现有条目（id 原样带），给 AI 或别人填完再导回。 */
+/** 「填写用」JSON：字段/表列说明 + 现有条目（id 原样带），给人工填完再导回。 */
 export const exportPageFill = (pageName: string, path: string) =>
   call<number>('export_page_fill', { name: pageName, path })
 

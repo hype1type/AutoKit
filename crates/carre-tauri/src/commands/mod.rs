@@ -16,7 +16,6 @@ pub mod image;
 pub mod image_window;
 pub mod image_history;
 pub mod checks;
-pub mod checks_ai;
 pub mod checks_match;
 pub mod kb;
 pub mod ui_extra;
@@ -210,12 +209,6 @@ catalog::catalog_audit,
         checks_match::check_set_match_param,
         checks::check_overview,
         checks::check_read,
-        checks_ai::check_ai_config,
-        checks_ai::check_ai_apply_config,
-        checks_ai::check_ai_test,
-        checks_ai::check_ai_recognize,
-        checks_ai::check_ai_save,
-        checks_ai::check_ai_import_text,
         ui_extra::ui_extra_get,
         ui_extra::ui_extra_set,
         ui_extra::script_dir_get,

@@ -642,7 +642,7 @@ onBeforeUnmount(() => {
               导出 PDF（当前条目）…
             </el-dropdown-item>
             <el-dropdown-item @click="doExport(false)">导出整页 JSON…</el-dropdown-item>
-            <el-dropdown-item @click="doExportFill">导出填写用 JSON（给 AI）…</el-dropdown-item>
+            <el-dropdown-item @click="doExportFill">导出填写用 JSON…</el-dropdown-item>
             <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
             <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
             <el-dropdown-item :disabled="!canTable" @click="importCsv">导入 CSV 到表格…</el-dropdown-item>

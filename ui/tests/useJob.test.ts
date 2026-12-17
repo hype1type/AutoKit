@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe('jobPercent', () => {
   it('算不出总数时返回 null（界面显示不确定进度）', () => {
-    expect(jobPercent({ id: 'a', kind: 'ai', done: 0, total: 0, text: '' })).toBeNull()
+    expect(jobPercent({ id: 'a', kind: 'scan', done: 0, total: 0, text: '' })).toBeNull()
   })
 
   it('正常按比例算，并夹在 100 以内', () => {

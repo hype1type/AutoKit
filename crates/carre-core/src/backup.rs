@@ -59,8 +59,9 @@ const SKIP_SUFFIX: [&str; 2] = [".tmp", ".importing"];
 
 /// 复制时跳过的**具体文件名**（哪怕在 `config/` 里）。
 ///
-/// `ai.json` 存的是多模态接口的 api_key：备份目录经常被整个拷给别人（换机器、
-/// 发给同事看数据），密钥不该跟着走。还原时它也不会被覆盖 —— 因为备份里根本没有它。
+/// 历史版本的 `ai.json` 里可能存过接口 api_key：AI 功能已移除，但老数据目录里仍可能
+/// 留着这个文件。备份目录经常被整个拷给别人（换机器、发给同事看数据），密钥不该跟着走；
+/// 还原时它也不会被覆盖 —— 因为备份里根本没有它。
 const SKIP_FILES: [&str; 1] = ["ai.json"];
 
 /// 一次备份的结果。
@@ -304,7 +305,7 @@ fn copy_tree(
             if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s)) {
                 continue;
             }
-            // 密钥文件不进备份（`config/ai.json`）
+            // 历史密钥文件不进备份（`config/ai.json`）
             if SKIP_FILES.iter().any(|s| *s == name_str) {
                 continue;
             }

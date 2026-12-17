@@ -1,7 +1,7 @@
 /**
  * 校核文件（按品种保存的标准尺寸表）与参数校核。
  *
- * 文件格式见仓库根的 `prompt.md`：`{ meta, columns[{key,label,kind,unit}], rows[...] }`，
+ * 文件格式：`{ meta, columns[{key,label,kind,unit}], rows[...] }`，
  * 存放 `carre/data/checks/<组键>.json`（同一组共用一份）。
  */
 import { call } from './ipc'
@@ -74,8 +74,6 @@ export interface CheckOverview {
   group: string
   name: string
   codes: number
-  /** 组里第一个编号：AI 识别拿它去取槽位图 */
-  sample: string
   hasFile: boolean
   file: string
 }

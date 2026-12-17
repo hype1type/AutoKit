@@ -4,7 +4,7 @@ import { call } from './ipc'
 
 export interface JobProgress {
   id: string
-  /** `backup` / `restore` / `scan` / `ai` */
+  /** `backup` / `restore` / `scan` */
   kind: string
   done: number
   /** 0 = 算不出总数（不确定进度）。 */

@@ -15,7 +15,6 @@
 
 #![deny(clippy::too_many_lines, clippy::too_many_arguments)]
 
-pub mod ai;
 pub mod catalog_edits;
 pub mod catia;
 pub mod clipboard;

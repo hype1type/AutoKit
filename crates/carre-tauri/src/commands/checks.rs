@@ -1,7 +1,6 @@
 //! 校核文件：按「品种」保存的一张标准尺寸表（JSON），用来校核知识工程读回来的参数。
 //!
-//! 文件格式与解析规则在 `carre_core::check`（模型、`parse_model_output`、prompt 都在那边），
-//! 这一层只做「读文件 → 算组键 → 落盘 → 回读」。
+//! 校核文件的模型在 `carre_core::check`，这一层只做「读文件 → 算组键 → 落盘 → 回读」。
 //!
 //! ```json
 //! { "meta": { "standard", "part_name", "table_title", "default_unit", "notes" },
@@ -18,8 +17,8 @@ use std::path::PathBuf;
 use serde::Serialize;
 use serde_json::Value;
 
-/// 校核文件的模型在 core 里（AI 识别与手工导入共用同一份结构）。
-pub use carre_core::check::{AiTrace, CheckColumn, CheckFile, CheckMeta};
+/// 校核文件的模型在 core 里（手工导入、预览与校核共用同一份结构）。
+pub use carre_core::check::{CheckColumn, CheckFile, CheckMeta};
 
 use carre_core::check::verdict::{describe, number_of, verdict_of};
 
@@ -118,7 +117,7 @@ pub fn key_of(state: &crate::state::AppState, code: &str) -> String {
     variety
 }
 
-/// 校核文件的落点：**一律按 `key_of`**（和 `check_import` / AI 保存同一个口径）。
+/// 校核文件的落点：**一律按 `key_of`**（和 `check_import` 同一个口径）。
 ///
 /// 以前这里用 `group_of`，而 `check_import` 用 `key_of` 拼文件名 —— 两者不等时
 /// （完整规格号查不到组、`group_key` 给 `P0`），`find_for` 生成的候选路径永远不存在，
@@ -134,7 +133,7 @@ fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
     let text = text.trim_start_matches('\u{feff}');
     serde_json::from_str(text).map_err(|e| {
         format!(
-            "{} 不是合法的校核 JSON：{e}\n（格式见 carre-core/src/check_prompt.md：meta / columns / rows）",
+            "{} 不是合法的校核 JSON：{e}\n（格式为 meta / columns / rows 的校核表）",
             path.display()
         )
     })
@@ -234,7 +233,7 @@ pub const OVERWRITE_FLAG: &str = "NEED_OVERWRITE";
 /// 覆盖前留几份旧文件（`checks/_history/`）。
 const KEEP_HISTORY: usize = 5;
 
-/// 校验一份校核表能不能用（导入与 AI 保存共用同一套）。
+/// 校验一份校核表能不能用。
 fn validate_check(file: &CheckFile) -> Result<(), String> {
     if file.columns.is_empty() {
         return Err("这份 JSON 里没有 columns（列定义），不能当校核表用".to_string());
@@ -268,7 +267,7 @@ fn row_of(path: &PathBuf, file: &CheckFile) -> CheckRow {
 
 /// 落盘一份校核表：**校验 → 补 meta → 留历史 → 原子写**。
 ///
-/// `check_import` 和 AI 识别保存都只做「取参 → 调它」，规则只写一遍。
+/// `check_import` 只做「取参 → 调它」，规则只写一遍。
 /// `overwrite == false` 且目标已存在时返回带 [`OVERWRITE_FLAG`] 的错误。
 pub fn save_check_file(
     state: &crate::state::AppState,
@@ -353,7 +352,7 @@ pub fn check_import(
 /// 命令：删掉一份校核文件。
 ///
 /// **进回收站，不真删**（红线 3）：挪到 `checks/.trash/<组键>-<时间戳>.json`，
-/// 需要时手工挪回来即可。AI 生成的东西删了就找不回来是绝对不能接受的。
+/// 需要时手工挪回来即可。
 #[tauri::command]
 pub fn check_delete(file: String) -> Result<(), String> {
     let path = checks_dir().join(safe_name(&file.replace(".json", "")) + ".json");
@@ -616,7 +615,7 @@ mod tests {
     }
 }
 
-/// 资料进度里「校核文件总览」的一行：按**品种**聚合；`sample` 是组里第一个编号（AI 识别靠它取图）。
+/// 资料进度里「校核文件总览」的一行：按**品种**聚合。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckOverview {
@@ -626,7 +625,6 @@ pub struct CheckOverview {
     pub name: String,
     /// 这个品种下有多少个目录编号
     pub codes: usize,
-    pub sample: String,
     pub has_file: bool,
     /// 已有文件名（没有则空）
     pub file: String,
@@ -648,7 +646,6 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
             group: group.clone(),
             name: entry.name.clone(),
             codes: 0,
-            sample: code.clone(),
             has_file: false,
             file: String::new(),
         });

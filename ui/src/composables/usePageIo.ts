@@ -66,7 +66,7 @@ export function usePageIo(options: {
     }
   }
 
-  /** 导出「填写用」JSON：字段骨架 + 现有数据，交给 AI 填。 */
+  /** 导出「填写用」JSON：字段骨架 + 现有数据，交给人工填写。 */
   async function exportFill() {
     const name = options.pageName()
     try {
