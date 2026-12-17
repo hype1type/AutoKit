@@ -40,6 +40,9 @@
   --color-accent-soft: #e8edf9;
   --color-accent-soft-subtle: #eef2fb;
   --color-accent-border: #c9d6f2;
+  /* 浅底（accent-soft*）上的文字：浅色用深强调色，深色必须换成亮色版本
+     （深色主题的 --color-accent-deep 是给 hover 背景用的深色，直接当字会看不见）。 */
+  --color-accent-soft-fg: var(--color-accent-deep);
   --color-selection: #b9d1f2;
 
   --color-chip-bg: #f0f2f6;
@@ -264,6 +267,7 @@
   --color-accent-soft: #2a3550;
   --color-accent-soft-subtle: #232c42;
   --color-accent-border: #42557f;
+  --color-accent-soft-fg: #a9c0f5;
   --color-selection: #33528c;
 
   --color-chip-bg: #2a2f39;
@@ -455,6 +459,7 @@
   --color-accent-soft: #1e3533;
   --color-accent-soft-subtle: #192c2b;
   --color-accent-border: #2c4c49;
+  --color-accent-soft-fg: #8ed8d0;
   --color-selection: #2c4c49;
   --color-row-hover: #192c2b;
   --color-sidebar-active-bg: #1d3331;
@@ -493,6 +498,7 @@
   --color-accent-soft: #2b2742;
   --color-accent-soft-subtle: #232036;
   --color-accent-border: #463e68;
+  --color-accent-soft-fg: #c0aefa;
   --color-selection: #463e68;
   --color-row-hover: #232036;
   --color-sidebar-active-bg: #28233d;
@@ -531,6 +537,7 @@
   --color-accent-soft: #362b1f;
   --color-accent-soft-subtle: #2b241d;
   --color-accent-border: #513f2b;
+  --color-accent-soft-fg: #ecc08d;
   --color-selection: #513f2b;
   --color-row-hover: #2b241d;
   --color-sidebar-active-bg: #30261c;
@@ -569,6 +576,7 @@
   --color-accent-soft: #1f3328;
   --color-accent-soft-subtle: #1a2b22;
   --color-accent-border: #2f4a3b;
+  --color-accent-soft-fg: #9ad8b4;
   --color-selection: #2f4a3b;
   --color-row-hover: #1a2b22;
   --color-sidebar-active-bg: #1b2f24;
@@ -607,6 +615,7 @@
   --color-accent-soft: #26313e;
   --color-accent-soft-subtle: #202a35;
   --color-accent-border: #3a4a5b;
+  --color-accent-soft-fg: #b5c8db;
   --color-selection: #3a4a5b;
   --color-row-hover: #202a35;
   --color-sidebar-active-bg: #222d39;

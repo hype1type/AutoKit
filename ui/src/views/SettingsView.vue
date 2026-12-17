@@ -634,7 +634,8 @@ onMounted(async () => {
 
 .nav-item.active {
   background: var(--color-accent-soft-subtle);
-  color: var(--color-accent-deep);
+  /* 不能直接用 --color-accent-deep：深色主题里它是深色（给 hover 背景用的），当字会看不见 */
+  color: var(--color-accent-soft-fg);
 }
 
 .nav-ico {
