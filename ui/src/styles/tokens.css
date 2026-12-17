@@ -163,20 +163,28 @@
   --kind-plug-fg: #6b7280;
   --kind-plug-bg: #f1f3f7;
 
-  /* 语义：外壳（标题栏 / 侧栏 / 状态栏） */
+  /* 语义：外壳（悬浮卡片侧栏） */
+  --color-shell-bg: #e8ecf2;
+  --color-shell-border: #dfe5ed;
   --color-sidebar-bg: #fbfcfd;
-  --color-sidebar-fg: #3a414e;
-  --color-sidebar-active-bg: #ffffff;
-  --color-sidebar-active-fg: #1b2130;
-  --color-sidebar-sep: #e4e9f1;
-  --color-sidebar-hover: rgba(74, 105, 189, 0.075);
-  --color-sidebar-muted: #666d7a;
-  --color-sidebar-group: #f1f3f7;
-  --color-sidebar-group-hover: #eceff4;
-  --color-sidebar-count: #9aa1ad;
-  --color-sidebar-mark: #93aade;
-  --color-sidebar-scroll: #c8d3e3;
-  --color-sidebar-scroll-hover: #aeb9cc;
+  --color-sidebar-fg: #3c4757;
+  --color-sidebar-active-bg: #eaf0f7;
+  --color-sidebar-active-fg: #182230;
+  --color-sidebar-sep: #e3e8ef;
+  --color-sidebar-hover: rgba(33, 47, 66, 0.055);
+  --color-sidebar-muted: #7e8a99;
+  --color-sidebar-group: #eef2f6;
+  --color-sidebar-group-hover: #e7edf3;
+  --color-sidebar-count: #a5afbb;
+  --color-sidebar-mark: #5a7592;
+  --color-sidebar-scroll: #cbd3de;
+  --color-sidebar-scroll-hover: #b3bfce;
+  --color-sidebar-icon: #8290a0;
+  --color-sidebar-brand-bg: #273445;
+  --color-sidebar-brand-fg: #ffffff;
+  --color-titlebar-bg: #f9fbfc;
+  --color-statusbar-bg: #f7f9fb;
+  --shadow-sidebar: 0 8px 24px rgba(24, 38, 58, 0.07), 0 1px 2px rgba(24, 38, 58, 0.04);
 
   /* 兼容：侧栏 */
   --sidebar-bg: var(--color-sidebar-bg);
@@ -214,10 +222,13 @@
 
   /* 兼容：尺寸与布局 */
   --radius: var(--radius-md);
-  --titlebar-h: 36px;
+  --titlebar-h: 46px;
   --statusbar-h: 26px;
-  --sidebar-w: 190px;
+  --sidebar-w: 208px;
   --sidebar-w-mini: 56px;
+  --shell-pad: 10px;
+  --shell-gap: 10px;
+  --radius-card: 13px;
   --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: Consolas, 'Courier New', monospace;
 }
@@ -311,19 +322,27 @@
   --kind-plug-fg: #9aa3b2;
   --kind-plug-bg: #2a2e36;
 
-  --color-sidebar-bg: #191c21;
-  --color-sidebar-fg: #cbd2dc;
-  --color-sidebar-active-bg: #2c333d;
-  --color-sidebar-active-fg: #eef1f6;
-  --color-sidebar-sep: rgba(255, 255, 255, 0.08);
-  --color-sidebar-hover: rgba(127, 155, 224, 0.12);
-  --color-sidebar-muted: #8b93a1;
-  --color-sidebar-group: #21252b;
-  --color-sidebar-group-hover: #262b33;
-  --color-sidebar-count: #6d7684;
-  --color-sidebar-mark: #7f9be0;
-  --color-sidebar-scroll: #3c434d;
+  --color-shell-bg: #0f1216;
+  --color-shell-border: #272d36;
+  --color-sidebar-bg: #191d23;
+  --color-sidebar-fg: #c2cad5;
+  --color-sidebar-active-bg: #232d3a;
+  --color-sidebar-active-fg: #f0f3f7;
+  --color-sidebar-sep: #272d36;
+  --color-sidebar-hover: rgba(255, 255, 255, 0.055);
+  --color-sidebar-muted: #7e8998;
+  --color-sidebar-group: #232830;
+  --color-sidebar-group-hover: #2a303a;
+  --color-sidebar-count: #5f6977;
+  --color-sidebar-mark: #93adc9;
+  --color-sidebar-scroll: #3a414b;
   --color-sidebar-scroll-hover: #4e5866;
+  --color-sidebar-icon: #8b97a7;
+  --color-sidebar-brand-bg: #dfe6ef;
+  --color-sidebar-brand-fg: #182230;
+  --color-titlebar-bg: #1b1f25;
+  --color-statusbar-bg: #171b20;
+  --shadow-sidebar: 0 10px 28px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
 
   --card-bg: var(--color-surface);
   --card-bg-duplicate: #33201f;

@@ -29,13 +29,7 @@ onMounted(() => {
 
 <template>
   <header class="titlebar" data-tauri-drag-region>
-    <div class="brand" data-tauri-drag-region>
-      <span class="logo">CR</span>
-      <span class="name">{{ app.info?.title ?? 'CarRe 汽车标准件工具箱' }}</span>
-      <span v-if="app.info" class="ver">v{{ app.info.version }}</span>
-    </div>
-
-    <!-- 项目切换器：电气数据按项目隔离，当前在看谁的库要一直在眼前 -->
+    <!-- 品牌已收进侧栏顶部，顶栏只留项目切换、拖动提示与窗口控制 -->
     <ProjectPicker />
 
     <div class="spacer" data-tauri-drag-region>
@@ -65,42 +59,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--color-sidebar-bg);
-  border-bottom: 1px solid var(--color-border);
-  padding-left: 12px;
+  background: var(--color-titlebar-bg);
+  border-bottom: 1px solid var(--color-sidebar-sep);
+  padding-left: 14px;
   user-select: none;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-deep));
-  color: var(--color-text-on-accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-}
-
-.name {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-sidebar-fg);
-}
-
-.ver {
-  font-size: 10px;
-  color: var(--color-text-faint);
 }
 
 .spacer {
@@ -122,25 +84,30 @@ onMounted(() => {
 
 .controls {
   display: flex;
+  align-items: center;
+  gap: 2px;
   height: 100%;
+  padding: 6px 6px 6px 0;
 }
 
 .ctl {
-  width: 46px;
-  height: 100%;
+  width: 34px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-sidebar-fg);
+  opacity: 0.72;
   cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
 }
 
 .ctl:hover {
   background: var(--color-sidebar-hover);
+  opacity: 1;
 }
 
 .ctl:focus-visible {
@@ -151,5 +118,6 @@ onMounted(() => {
 .ctl.close:hover {
   background: var(--color-danger);
   color: var(--color-text-on-accent);
+  opacity: 1;
 }
 </style>

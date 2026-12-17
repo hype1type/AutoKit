@@ -89,12 +89,13 @@ onMounted(() => void app.boot())
 
 <template>
   <div class="shell">
-    <TitleBar />
-    <div class="body">
-      <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
-           卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
-      <Sidebar v-show="!sidebarHidden" />
-      <SidebarHandle v-if="sidebarHidden" />
+    <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
+         卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
+    <Sidebar v-show="!sidebarHidden" />
+    <SidebarHandle v-if="sidebarHidden" />
+
+    <div class="main-col">
+      <TitleBar />
       <main class="content">
         <template v-if="current">
           <ProjectWelcome v-if="awaitingProject" />
@@ -107,16 +108,16 @@ onMounted(() => void app.boot())
         </template>
         <el-empty v-else description="这个工具还没实现" />
       </main>
+      <footer class="statusbar" :class="app.statusKind">
+        <span class="text" :title="app.status">{{ app.status }}</span>
+        <span class="fill" />
+        <span v-if="sidebarHidden" class="tip">侧栏已隐藏 · Ctrl+\ 展开</span>
+        <span class="tip">F1 快捷键</span>
+        <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
+          {{ app.info.dataDir }}
+        </span>
+      </footer>
     </div>
-    <footer class="statusbar" :class="app.statusKind">
-      <span class="text" :title="app.status">{{ app.status }}</span>
-      <span class="fill" />
-      <span v-if="sidebarHidden" class="tip">侧栏已隐藏 · Ctrl+\ 展开</span>
-      <span class="tip">F1 快捷键</span>
-      <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
-        {{ app.info.dataDir }}
-      </span>
-    </footer>
 
     <!-- 长任务进度（备份 / 还原 / 扫孤儿）挂在外壳上：
          任务跑的时候用户可能已经切到别的页面了 -->
@@ -130,15 +131,25 @@ onMounted(() => void app.boot())
 <style scoped>
 .shell {
   display: flex;
-  flex-direction: column;
   height: 100%;
-  background: var(--color-bg);
+  padding: var(--shell-pad);
+  gap: var(--shell-gap);
+  background: var(--color-shell-bg);
 }
 
-.body {
-  display: flex;
+/* 右侧主卡片：标题栏 / 内容 / 状态栏收在同一张圆角卡片里，
+   和左边独立的侧栏卡片并排悬浮在外壳底色上。 */
+.main-col {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-shell-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sidebar);
 }
 
 .content {
@@ -157,11 +168,11 @@ onMounted(() => void app.boot())
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 11px;
   color: var(--color-text-muted);
-  background: var(--color-toolbar);
-  border-top: 1px solid var(--color-border);
+  background: var(--color-statusbar-bg);
+  border-top: 1px solid var(--color-sidebar-sep);
 }
 
 .statusbar.ok .text {

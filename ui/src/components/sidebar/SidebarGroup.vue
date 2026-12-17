@@ -98,42 +98,34 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 </template>
 
 <style scoped>
-/* 组 = 一个浅色块：分组关系从「11px 灰字」变成一眼能看出来的容器。
-   `padding: 4` 让项和块边留出呼吸，不然选中的白底会贴到组块边缘。 */
+/* 方案 B：分组不再套灰底块，组头轻量成一行小标题，让选中项的整行填充自己说话 */
 .sb-group {
-  padding: 4px;
-  border-radius: 8px;
-  background: var(--color-sidebar-group);
+  padding: 0;
+  background: transparent;
 }
 
 .sb-group + .sb-group {
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 .sb-group-head {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.2px;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
   color: var(--color-sidebar-muted);
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.09s ease, color 0.09s ease;
+  transition: color 0.09s ease;
 }
 
 .sb-group-head:hover {
-  background: var(--color-sidebar-group-hover);
   color: var(--color-sidebar-fg);
-}
-
-.mini .sb-group {
-  padding: 0;
-  background: transparent;
 }
 
 .mini .sb-group + .sb-group {
@@ -153,8 +145,9 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 /* 描边箭头在 10–12px 下不糊成一团（原来实心三角缩到 10px 只剩一个点） */
 .caret {
-  font-size: 12px;
+  font-size: 11px;
   flex: none;
+  opacity: 0.72;
   transition: transform 0.12s ease;
 }
 
@@ -225,6 +218,16 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   font-size: 16px;
   display: flex;
   justify-content: center;
+  color: var(--color-sidebar-icon);
+  transition: color var(--transition-fast);
+}
+
+.item:hover .icon {
+  color: var(--color-sidebar-fg);
+}
+
+.item.active .icon {
+  color: var(--color-sidebar-mark);
 }
 
 .label {
@@ -233,12 +236,12 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   text-overflow: ellipsis;
 }
 
-/* 拖动时的插入线：落在这一项前面就画在它上面（组块有 4px 内距，这里跟着收） */
+/* 拖动时的插入线：落在这一项前面就画在它上面 */
 .drop-line {
   height: 2px;
-  margin: 1px 4px;
+  margin: 1px 6px;
   border-radius: 2px;
-  background: var(--color-accent);
+  background: var(--color-sidebar-mark);
 }
 
 /* 「汽车标准件」不收数据页：整组压暗一点，配合侧栏的禁止光标 */

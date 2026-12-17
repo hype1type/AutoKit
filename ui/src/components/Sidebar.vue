@@ -333,6 +333,15 @@ function newToolPage() {
 
 <template>
   <aside class="sidebar" :class="{ mini, dragging: Boolean(dragId) }" @click="closeMenu">
+    <div class="side-brand">
+      <span class="brand-logo">CR</span>
+      <div v-if="!mini" class="brand-copy">
+        <span class="brand-name">CarRe</span>
+        <span class="brand-sub">汽车标准件工具箱</span>
+      </div>
+      <span v-if="!mini && app.info" class="brand-ver">v{{ app.info.version }}</span>
+    </div>
+
     <div class="nav scroll" @contextmenu.self.prevent="onBlankMenu">
       <SidebarGroup
         v-for="row in rows"
@@ -454,15 +463,86 @@ function newToolPage() {
   flex-direction: column;
   width: var(--sidebar-w);
   flex: none;
+  min-height: 0;
+  overflow: hidden;
   background: var(--color-sidebar-bg);
-  border-right: 1px solid var(--color-border);
+  border: 1px solid var(--color-sidebar-sep);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sidebar);
   color: var(--color-sidebar-fg);
   transition: width var(--transition-base);
-  min-height: 0;
 }
 
 .sidebar.mini {
   width: var(--sidebar-w-mini);
+}
+
+/* 品牌收进侧栏顶部（方案 B）：左 logo、双行品牌名、右侧版本胶囊 */
+.side-brand {
+  flex: none;
+  height: 56px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-sidebar-sep);
+}
+
+.brand-logo {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-sidebar-brand-bg);
+  color: var(--color-sidebar-brand-fg);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.brand-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.1px;
+  color: var(--color-sidebar-active-fg);
+}
+
+.brand-sub {
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--color-sidebar-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-ver {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-mark);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini .side-brand {
+  justify-content: center;
+  padding: 0;
 }
 
 /* 拖动时整栏用禁止光标打底，落到不收数据页的组上也能看出「这里不行」 */
@@ -473,8 +553,12 @@ function newToolPage() {
 
 .nav {
   flex: 1;
-  padding: 8px 8px 4px;
+  padding: 8px 9px 4px;
   min-height: 0;
+}
+
+.mini .nav {
+  padding: 8px 5px 4px;
 }
 
 /* 滚动条：WebView 默认 10px 槽 + 6px 视觉，在 190 宽的侧栏里比内容还显眼。
@@ -513,6 +597,12 @@ function newToolPage() {
   font-size: 16px;
   display: flex;
   justify-content: center;
+  color: var(--color-sidebar-icon);
+  transition: color var(--transition-fast);
+}
+
+.item:hover .icon {
+  color: var(--color-sidebar-fg);
 }
 
 .label {
@@ -523,20 +613,24 @@ function newToolPage() {
 
 .new-page {
   margin-top: 10px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px dashed var(--color-sidebar-sep);
-  border-radius: 6px;
+  border-radius: 9px;
   color: var(--color-sidebar-muted);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-/* 底部 165 → 48：五个入口全成 32×32 图标，一排放下。
-   「设置 / 回收站」变成齿轮 / 垃圾桶以后要靠悬停认，代价换来的是
-   底部从占窗口 21% 降到 6%，不再和工具列表抢高度。 */
+.new-page:hover {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-fg);
+}
+
+/* 底部工具入口：留白 + 细线，五个纯图标一排，开启态与页面选中同一套灰蓝填充 */
 .footer {
   display: flex;
   gap: 2px;
-  padding: 8px 6px;
+  margin: 0 9px 9px;
+  padding: 6px 2px 0;
   border-top: 1px solid var(--color-sidebar-sep);
 }
 
@@ -546,22 +640,24 @@ function newToolPage() {
   gap: 0;
   height: 32px;
   padding: 0;
+  border-radius: 8px;
 }
 
-/* 底部是开关不是页面：开着 = 浅蓝底 + 深一档的字，和页面选中的白底区分开 */
 .footer .item.on {
-  background: var(--color-accent-soft);
-  color: var(--color-accent-deep);
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-active-fg);
+  box-shadow: none;
 }
 
 .footer .item.on .icon {
-  color: var(--color-accent);
+  color: var(--color-sidebar-mark);
 }
 
 .mini .footer {
   flex-direction: column;
-  gap: 0;
-  padding: 6px;
+  gap: 2px;
+  margin: 0 5px 6px;
+  padding: 6px 0 0;
 }
 
 .mini .footer .item {

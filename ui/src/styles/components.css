@@ -138,14 +138,14 @@
 /* ---------- 侧栏导航项 ---------- */
 
 /* 侧栏组内项与底部入口共用同一套导航外观。
-   选中态用白底/深底 + 2px 左侧色条 + 细边，靠结构区分「我在哪一页」。 */
+   选中态 = 低饱和灰蓝整行填充，去掉左侧色条、外框和阴影（方案 B）。 */
 .ui-nav-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: var(--radius-md);
+  height: 35px;
+  padding: 0 10px;
+  border-radius: 9px;
   color: var(--color-sidebar-fg);
   font-size: var(--font-size-md);
   cursor: pointer;
@@ -162,14 +162,11 @@
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-active-fg);
   font-weight: var(--font-weight-semibold);
-  box-shadow:
-    inset 2px 0 0 var(--color-sidebar-mark),
-    0 0 0 1px var(--color-sidebar-sep),
-    var(--shadow-sm);
+  box-shadow: none;
 }
 
 .ui-nav-item.active .icon {
-  color: var(--color-accent);
+  color: var(--color-sidebar-mark);
 }
 
 /* ---------- 按钮 ---------- */

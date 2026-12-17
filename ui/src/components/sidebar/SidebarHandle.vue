@@ -37,8 +37,8 @@ function reveal() {
 .handle {
   position: fixed;
   left: 0;
-  top: var(--titlebar-h);
-  bottom: var(--statusbar-h);
+  top: var(--shell-pad);
+  bottom: var(--shell-pad);
   width: 8px;
   z-index: 900;
   display: flex;

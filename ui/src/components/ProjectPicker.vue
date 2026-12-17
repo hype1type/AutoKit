@@ -229,21 +229,22 @@ async function remove(id: string) {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: 27px;
   max-width: 260px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  padding: 0 9px;
+  border: 1px solid var(--color-sidebar-sep);
+  border-radius: 8px;
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--color-sidebar-fg);
   font-size: var(--font-size-sm);
   cursor: pointer;
   transition: border-color var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .pp-btn:hover {
-  border-color: var(--color-accent);
+  border-color: var(--color-shell-border);
   background: var(--color-surface-hover);
+  color: var(--color-sidebar-active-fg);
 }
 
 .pp-btn:focus-visible,
@@ -264,11 +265,11 @@ async function remove(id: string) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-deep);
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--color-sidebar-active-bg);
+  color: var(--color-sidebar-mark);
   font-size: 9px;
   flex: none;
 }
