@@ -215,7 +215,8 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 }
 
 .wrap {
-  max-width: 1320px;
+  /* 对齐 HTML 原型：宽屏下内容区收在 1080px 内，不要把搜索卡片拉成整屏宽 */
+  max-width: 1080px;
   margin: 0 auto;
   padding: 10px 12px 20px;
   display: flex;
