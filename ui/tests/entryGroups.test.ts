@@ -356,7 +356,25 @@ describe('写入口', () => {
     expect(g.collapsedGroups.value).toEqual({ g1: false, g2: false })
   })
 
-  it('全部展开清空折叠表，全部收起连根组一起收', async () => {
+  it('未分组也能折叠隐藏，归回未分组时自动展开', async () => {
+    const g = setup([entry('1')], {
+      v: 2,
+      groups: [{ id: 'g1', name: '总成', parent: null }],
+      assign: {}
+    })
+    await g.loadGroups()
+
+    g.toggleCollapse('')
+    expect(g.collapsedGroups.value['']).toBe(true)
+    g.toggleCollapse('')
+    expect(g.collapsedGroups.value['']).toBe(false)
+
+    g.collapsedGroups.value = { '': true, g1: true }
+    g.expandGroup('')
+    expect(g.collapsedGroups.value).toEqual({ g1: true })
+  })
+
+  it('全部展开清空折叠表，全部收起连根组和未分组一起收', async () => {
     const g = setup([entry('1'), entry('2')], {
       v: 2,
       groups: [
@@ -372,8 +390,8 @@ describe('写入口', () => {
     expect(g.collapsedGroups.value).toEqual({})
 
     g.collapseAll()
-    // 根组也收：组多的时候侧栏只剩组标题，一屏能扫完
-    expect(g.collapsedGroups.value).toEqual({ g1: true, g2: true })
+    // 根组和未分组也收：组多的时候侧栏只剩组标题，一屏能扫完
+    expect(g.collapsedGroups.value).toEqual({ g1: true, g2: true, '': true })
   })
 })
 

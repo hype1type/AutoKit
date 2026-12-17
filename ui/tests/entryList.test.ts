@@ -145,6 +145,22 @@ describe('EntryList', () => {
     expect(wrapper.findAll('.entry').map((row) => row.attributes('data-id'))).toEqual(['a', 'b'])
   })
 
+  it('未分组也能折叠隐藏，标题保留数量', () => {
+    const wrapper = mountList({ collapsed: { '': true } })
+    expect(wrapper.findAll('.entry').map((row) => row.attributes('data-id'))).toEqual(['a', 'c'])
+    const head = wrapper.findAll('.group-head')[2]
+    expect(head.classes()).toContain('none')
+    expect(head.text()).toContain('未分组')
+    expect(head.text()).toContain('1')
+    expect(head.find('.caret').classes()).not.toContain('open')
+  })
+
+  it('点未分组的折叠箭头也抛 toggle-collapse（空 id）', async () => {
+    const wrapper = mountList()
+    await wrapper.findAll('.group-head')[2].find('.caret').trigger('click')
+    expect(wrapper.emitted('toggle-collapse')![0]).toEqual([''])
+  })
+
   it('拖动压在组标题上：那一行加 drop-target', () => {
     const wrapper = mountList({ dragOverGroup: 'g2' })
     expect(wrapper.findAll('.group-head')[1].classes()).toContain('drop-target')

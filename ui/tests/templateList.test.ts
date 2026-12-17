@@ -174,6 +174,16 @@ describe('TemplateList', () => {
     expect(wrapper.findAll('.group-head')[0].find('.caret').classes()).not.toContain('open')
   })
 
+  it('未分组也能折叠隐藏，标题保留数量', () => {
+    const wrapper = mountList({ collapsed: { '': true } })
+    expect(wrapper.findAll('.entry')).toHaveLength(2)
+    expect(wrapper.findAll('.entry')[1].attributes('data-id')).not.toBe('乙模板')
+    const head = wrapper.findAll('.group-head')[2]
+    expect(head.text()).toContain('未分组')
+    expect(head.text()).toContain('1')
+    expect(head.find('.caret').classes()).not.toContain('open')
+  })
+
   it('拖动落点高亮：压在组上给 drop-target、压在行前后给 drop-before/after', () => {
     expect(
       mountList({ dragOverGroup: 'g1' }).findAll('.group-head')[0].classes()

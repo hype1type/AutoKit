@@ -74,12 +74,10 @@ function folded(): boolean {
  * 以前只有那个 12×12 的三角能点（图形本体 4×7），组名点了没反应 —— 它是整栏里
  * 最小的一块可点区域，却是这棵树唯一的开关。现在整行都算，三角只是它的指示。
  *
- * 未分组（`id === ''`）不做这件事：`useEntryGroups` 的 `toggleCollapse` 对空 id
- * 直接返回（它不是一个真组），所以那颗三角以前点了也毫无反应。既然点不动，
- * 就干脆不画 —— 留一个死控件比没有控件更让人困惑。
+ * 未分组（`id === ''`）同样可以折叠：数据多的时候先收起「未分组」，
+ * 只留标题和数量，和普通组一致。
  */
 function onHeadClick(): void {
-  if (!props.node.id) return
   emit('toggle-collapse', props.node.id)
 }
 
@@ -109,7 +107,6 @@ function nameTip(): string {
       @click="onHeadClick"
     >
       <span
-        v-if="node.id"
         class="caret"
         :class="{ open: !folded() }"
         :title="folded() ? '展开这一组' : '收起这一组'"
@@ -252,8 +249,7 @@ function nameTip(): string {
 }
 
 /* 组标题：文件树的目录行 —— 平铺、无圆角、左侧竖条标记；操作 hover 才出现。
-   整行可点（`@click` 在模板上），所以 cursor 给 pointer；未分组那行不可折叠，
-   保持 default，别给一个点了没反应的指针。 */
+   整行可点（`@click` 在模板上），所以 cursor 给 pointer；未分组也能折叠。 */
 .group-head {
   position: relative;
   display: flex;
@@ -277,10 +273,6 @@ function nameTip(): string {
   transition: background-color 0.1s linear, border-color 0.1s linear;
 }
 
-.group-head.none {
-  cursor: default;
-}
-
 /* 只有根组之间画分隔线：深层的分隔交给引导线，不然一路横线像表格。
    间距给到 4px，让几个根组看起来是分开的几块，而不是一条连续的清单。 */
 .group-head.root {
@@ -296,12 +288,6 @@ function nameTip(): string {
 .group-head.none {
   border-top: 1px dashed var(--border);
   color: var(--hint-text);
-}
-
-/* 未分组那行没有展开箭头（它不是真组，折叠不了），所以组名从最左边开始 ——
-   它下面的条目要跟着缩到同一个起点，不然「未分组」和条目差着 26px，看着像两级。 */
-.group-head.none ~ .entry {
-  padding-left: 10px;
 }
 
 .group-head.none .group-name {

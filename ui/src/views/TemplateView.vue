@@ -93,6 +93,7 @@ const {
   assignEntry: assignTemplate,
   groupOf: templateGroupOf,
   toggleCollapse,
+  expandGroup,
   expandAll,
   collapseAll
 } = useEntryGroups(() => 'templates', () => tplItems.value, {
@@ -150,6 +151,7 @@ const {
   groupOf: (name) => templateGroupOf(name),
   onMoveToGroup: async (item, group) => {
     await assignTemplate(item.id, group)
+    expandGroup(group)
   },
   onReorder: () => {
     /* 模板不打乱顺序：拖到行上只按那一行的组分归类 */

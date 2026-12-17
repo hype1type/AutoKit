@@ -248,8 +248,14 @@ export function useEntryGroups<T extends { id: string }>(
     return id ? pathOf(groupNodes.value, id) : []
   }
 
-  /** 展开一个组，连同它的所有祖先（归到子组时父组收着就看不见）。 */
+  /** 展开一个组（含所有祖先）；空串为「未分组」。 */
   function expandGroup(groupId: string) {
+    if (groupId === '') {
+      const next = { ...collapsedGroups.value }
+      delete next['']
+      collapsedGroups.value = next
+      return
+    }
     const expand = (id: string) => {
       if (!id) return
       collapsedGroups.value[id] = false
@@ -258,24 +264,18 @@ export function useEntryGroups<T extends { id: string }>(
     }
     expand(groupId)
   }
-
+  /** 折叠 / 展开某一组；空 id 的「未分组」也能折叠隐藏。 */
   function toggleCollapse(groupId: string) {
-    if (!groupId) return
-    collapsedGroups.value[groupId] = !collapsedGroups.value[groupId]
+    collapsedGroups.value = { ...collapsedGroups.value, [groupId]: !collapsedGroups.value[groupId] }
   }
-
-  /** 全部展开：清空折叠表（比逐个置 false 少一次遍历）。 */
-  function expandAll() {
-    collapsedGroups.value = {}
-  }
-
-  /** 全部收起：连根组一起收，侧栏只剩组标题 —— 组多的时候一屏就能扫完。 */
+  /** 全部展开：清空折叠表。 */
+  function expandAll() { collapsedGroups.value = {} }
+  /** 全部收起：连根组和未分组一起收，只剩组标题。 */
   function collapseAll() {
-    const next: Record<string, boolean> = {}
+    const next: Record<string, boolean> = { '': true }
     for (const node of groupNodes.value) next[node.id] = true
     collapsedGroups.value = next
   }
-
   return {
     groupNodes,
     groupedTree,

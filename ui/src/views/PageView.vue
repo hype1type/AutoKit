@@ -142,8 +142,8 @@ async function deleteSelected() {
 async function moveToGroup(entry: Entry, groupId: string) {
   if (groupOf(entry.id) === groupId) return
   await assignEntry(entry.id, groupId)
-  // 归进收着的组要把它（和所有祖先）展开，否则拖完屏幕上什么都没变
-  if (groupId) expandGroup(groupId)
+  // 归进收着的组（含未分组）要把它展开，否则拖完屏幕上什么都没变
+  expandGroup(groupId)
   const path = groupPath(entry.id).join(' / ')
   app.setStatus(path ? `已归入「${path}」` : `已移出分组：${entry.标题}`, 'ok')
 }
@@ -155,7 +155,7 @@ async function moveSelectedToGroup(entry: Entry, groupId: string) {
     return
   }
   await assignMany([...selected.value], groupId)
-  if (groupId) expandGroup(groupId)
+  expandGroup(groupId)
   const path = groupPath(entry.id).join(' / ')
   app.setStatus(path ? `已把 ${selected.value.size} 条归入「${path}」` : `已把 ${selected.value.size} 条移出分组`, 'ok')
 }
