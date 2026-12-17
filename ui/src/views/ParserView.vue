@@ -833,8 +833,8 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 /* 选中的那个筛子：徽标反转，别被主色底吃掉 */
 :deep(.el-radio-button.is-active) .fbadge {
-  background: rgba(255, 255, 255, 0.26);
-  color: #fff;
+  background: var(--color-on-accent-soft);
+  color: var(--color-text-on-accent);
   opacity: 1;
 }
 

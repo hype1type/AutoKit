@@ -155,10 +155,10 @@ function rangeTitle(name: string): string {
 }
 
 .mark.ok {
-  color: #2f9e6f;
+  color: var(--color-success);
 }
 
 .mark.bad {
-  color: var(--danger, #d93b30);
+  color: var(--color-danger);
 }
 </style>

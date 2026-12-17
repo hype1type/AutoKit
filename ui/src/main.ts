@@ -12,7 +12,9 @@ import App from './App.vue'
 import PdfWindow from './PdfWindow.vue'
 import ImageWindow from './ImageWindow.vue'
 import BoardWindow from './BoardWindow.vue'
+import './styles/tokens.css'
 import './styles/base.css'
+import './styles/components.css'
 import { installErrorHandlers } from './ui/errors'
 
 /**

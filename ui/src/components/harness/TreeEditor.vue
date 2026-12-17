@@ -552,7 +552,7 @@ async function removeNodeAt(id: string): Promise<void> {
 .btn.on {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 
 /* 画板占剩下的宽度，抽屉**占一列**（不是压上去的一层浮层：压上去 8 米的束永远看不到末端） */
@@ -578,7 +578,7 @@ async function removeNodeAt(id: string): Promise<void> {
   min-height: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
-  box-shadow: -8px 0 22px rgba(15, 23, 42, 0.07);
+  box-shadow: var(--shadow-lg);
   z-index: 5;
 }
 

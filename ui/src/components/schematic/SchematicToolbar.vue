@@ -169,10 +169,10 @@ function toggleIssues(): void {
 .tool-btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .tool-btn.primary:hover:not(:disabled) {
-  color: #fff;
+  color: var(--color-text-on-accent);
   background: var(--accent-deep);
 }
 .tool-btn.icon {
@@ -187,7 +187,7 @@ function toggleIssues(): void {
   padding: 0 4px;
   border-radius: 8px;
   background: var(--danger);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 10px;
   line-height: 16px;
   text-align: center;

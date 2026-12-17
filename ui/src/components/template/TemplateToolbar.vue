@@ -153,8 +153,8 @@ const emit = defineEmits<{
 }
 
 .vbadge.warn {
-  border-color: #e4c07a;
-  color: #a8792a;
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  color: var(--color-warning);
 }
 
 .vbadge.bad {

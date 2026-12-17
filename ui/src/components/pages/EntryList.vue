@@ -239,7 +239,7 @@ const rowState = computed(() => ({
 }
 
 .entry-list.mini:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.04));
+  background: var(--color-surface-hover);
 }
 
 /* 竖排的条数：横着排会占两行宽，竖着只占一列 */
@@ -298,14 +298,14 @@ const rowState = computed(() => ({
 }
 
 .tool:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.06));
+  background: var(--color-surface-hover);
   color: var(--text);
 }
 
 /* 排序生效时点亮：不然分不清现在看到的是哪种顺序 */
 .tool.on {
-  background: color-mix(in srgb, var(--accent, #4070f4) 14%, transparent);
-  color: var(--accent, #4070f4);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
 }
 
 .list {
@@ -324,7 +324,7 @@ const rowState = computed(() => ({
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  background: color-mix(in srgb, var(--danger, #d93b30) 8%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
   border-bottom: 1px solid var(--border);
 }
 

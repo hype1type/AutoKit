@@ -427,6 +427,6 @@ function nameTip(): string {
 }
 
 .group-head .ghost.danger:hover {
-  color: var(--danger, #d93b30);
+  color: var(--color-danger);
 }
 </style>

@@ -205,7 +205,7 @@ function metaLine(meta: TemplateMeta): string {
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  background: color-mix(in srgb, var(--danger, #d93b30) 8%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
   border-bottom: 1px solid var(--border);
 }
 
@@ -251,7 +251,7 @@ function metaLine(meta: TemplateMeta): string {
 }
 
 .name.broken {
-  color: var(--danger, #d93b30);
+  color: var(--color-danger);
 }
 
 .meta {

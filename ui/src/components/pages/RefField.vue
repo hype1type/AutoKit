@@ -343,7 +343,7 @@ function unlink() {
 }
 
 .ref.stale .value {
-  color: var(--warning, #b88230);
+  color: var(--color-warning);
 }
 
 .from {
@@ -361,7 +361,7 @@ function unlink() {
   align-items: baseline;
   padding: 6px 8px;
   border-radius: 4px;
-  background: var(--panel-2, rgba(0, 0, 0, 0.03));
+  background: var(--color-surface-muted);
   font-size: 12px;
 }
 

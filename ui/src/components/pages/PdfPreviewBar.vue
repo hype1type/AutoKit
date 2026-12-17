@@ -48,14 +48,14 @@ defineEmits<{
   gap: 10px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #1f2430;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  background: var(--color-hud-bg);
+  box-shadow: var(--shadow-overlay);
   transform: translateX(-50%);
 }
 
 .tip {
   margin-right: 4px;
-  color: #dfe3ea;
+  color: var(--color-hud-fg);
   font-size: 12px;
 }
 </style>

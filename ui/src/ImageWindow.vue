@@ -485,8 +485,8 @@ onBeforeUnmount(() => {
 .pic {
   flex: none;
   transform-origin: center center;
-  background: #fff;
-  box-shadow: 0 2px 16px rgb(0 0 0 / 18%);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
   pointer-events: none;
 }
 
@@ -520,7 +520,7 @@ onBeforeUnmount(() => {
 }
 
 .band.on {
-  background: color-mix(in srgb, var(--card-warn, #e6a23c) 16%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
 }
 
 .locator {
@@ -533,7 +533,7 @@ onBeforeUnmount(() => {
 }
 
 .locator.on {
-  border-color: var(--card-warn, #e6a23c);
+  border-color: var(--color-warning);
   border-width: 2px;
 }
 
@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
 .locator.on::after {
   content: '';
   position: absolute;
-  background: var(--card-warn, #e6a23c);
+  background: var(--color-warning);
 }
 
 .locator.on::before {

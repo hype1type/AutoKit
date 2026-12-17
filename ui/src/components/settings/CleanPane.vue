@@ -220,7 +220,7 @@ async function doPurgeImage(row: TrashRow) {
 .trash-img {
   width: 56px;
   height: 56px;
-  background: #fff;
+  background: var(--color-surface);
   border: 1px solid var(--border);
 }
 

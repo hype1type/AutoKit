@@ -529,14 +529,14 @@ function newToolPage() {
   box-shadow:
     inset 2px 0 0 var(--sidebar-mark),
     0 0 0 1px var(--sidebar-sep),
-    0 1px 3px rgba(20, 30, 50, 0.08);
+    var(--shadow-sm);
 }
 
 :root[data-theme='dark'] .item.active {
   box-shadow:
     inset 2px 0 0 var(--sidebar-mark),
     0 0 0 1px var(--sidebar-sep),
-    0 1px 3px rgba(0, 0, 0, 0.4);
+    var(--shadow-sm);
 }
 
 .item.active .icon {

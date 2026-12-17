@@ -78,7 +78,7 @@ const emit = defineEmits<{
 }
 
 .tool:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.06));
+  background: var(--color-surface-hover);
   color: var(--text);
 }
 </style>

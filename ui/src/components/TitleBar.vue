@@ -86,7 +86,7 @@ onMounted(() => {
   height: 22px;
   border-radius: 5px;
   background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.3px;
@@ -144,6 +144,6 @@ onMounted(() => {
 
 .ctl.close:hover {
   background: var(--danger);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 </style>

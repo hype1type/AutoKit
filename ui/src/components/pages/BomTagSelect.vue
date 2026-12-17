@@ -447,19 +447,12 @@ onBeforeUnmount(() => {
 }
 
 /* ===== 标签配色（按候选索引固定分配） ===== */
-.tone-0 { --tone-bg: #eaf0fc; --tone-fg: #3e5fa8; }
-.tone-1 { --tone-bg: #e8f5ee; --tone-fg: #2f7a55; }
-.tone-2 { --tone-bg: #fff3df; --tone-fg: #9a651c; }
-.tone-3 { --tone-bg: #f0ecfb; --tone-fg: #6a4caf; }
-.tone-4 { --tone-bg: #e6f4f7; --tone-fg: #2c7381; }
-.tone-5 { --tone-bg: #f8e9ed; --tone-fg: #a14a61; }
-
-:global(:root[data-theme='dark']) .tone-0 { --tone-bg: #253154; --tone-fg: #a9bdf0; }
-:global(:root[data-theme='dark']) .tone-1 { --tone-bg: #20382d; --tone-fg: #8fd0aa; }
-:global(:root[data-theme='dark']) .tone-2 { --tone-bg: #3a2f1e; --tone-fg: #e5bd7d; }
-:global(:root[data-theme='dark']) .tone-3 { --tone-bg: #2e2947; --tone-fg: #bca8ec; }
-:global(:root[data-theme='dark']) .tone-4 { --tone-bg: #1d343a; --tone-fg: #8ccbd7; }
-:global(:root[data-theme='dark']) .tone-5 { --tone-bg: #3d252c; --tone-fg: #e4a3b4; }
+.tone-0 { --tone-bg: var(--tag-tone-0-bg); --tone-fg: var(--tag-tone-0-fg); }
+.tone-1 { --tone-bg: var(--tag-tone-1-bg); --tone-fg: var(--tag-tone-1-fg); }
+.tone-2 { --tone-bg: var(--tag-tone-2-bg); --tone-fg: var(--tag-tone-2-fg); }
+.tone-3 { --tone-bg: var(--tag-tone-3-bg); --tone-fg: var(--tag-tone-3-fg); }
+.tone-4 { --tone-bg: var(--tag-tone-4-bg); --tone-fg: var(--tag-tone-4-fg); }
+.tone-5 { --tone-bg: var(--tag-tone-5-bg); --tone-fg: var(--tag-tone-5-fg); }
 </style>
 
 <style src="./BomTagSelectPop.css"></style>

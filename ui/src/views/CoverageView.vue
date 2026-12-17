@@ -724,7 +724,7 @@ onMounted(() => {
 .code-chip.picked {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 
 .fill {

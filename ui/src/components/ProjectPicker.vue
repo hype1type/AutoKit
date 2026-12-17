@@ -413,7 +413,7 @@ async function remove(id: string) {
   border: none;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: 12px;
   cursor: pointer;
 }

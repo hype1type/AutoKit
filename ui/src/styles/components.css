@@ -1,0 +1,329 @@
+/* CarRe 公共组件样式
+ *
+ * 只放跨页面复用的视觉原语，不放具体业务布局。
+ * 页面里优先组合这些类；确有必要时再封装 Vue 组件（见 components/common/）。
+ * 所有颜色/尺寸必须来自 tokens.css，不在这里写新的十六进制值。
+ */
+
+/* ---------- 卡片 ---------- */
+
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.ui-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 13px var(--space-6) 11px;
+}
+
+.ui-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  color: var(--color-text);
+}
+
+.ui-card__meta {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  min-width: 0;
+}
+
+.ui-card__body {
+  padding: var(--space-5) var(--space-6);
+  min-width: 0;
+}
+
+.ui-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: 10px var(--space-6);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+/* ---------- 工具栏 / 页签 ---------- */
+
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-toolbar);
+  border-bottom: 1px solid var(--color-border);
+  flex: none;
+}
+
+.ui-toolbar__spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ui-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 1px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--transition-fast);
+}
+
+.ui-tab:hover {
+  color: var(--color-text);
+}
+
+.ui-tab.is-active {
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+.ui-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 38%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.ui-tab__count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  line-height: 17px;
+  text-align: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-chip-bg);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: var(--font-weight-medium);
+}
+
+/* ---------- 按钮 ---------- */
+
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-h-lg);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.ui-btn:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.ui-btn:active:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+
+.ui-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 38%, transparent);
+  outline-offset: 1px;
+}
+
+.ui-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-btn--primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.ui-btn--primary:hover:not(:disabled) {
+  border-color: var(--color-accent-deep);
+  background: var(--color-accent-deep);
+  color: var(--color-text-on-accent);
+}
+
+.ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.ui-btn--ghost:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: transparent;
+}
+
+.ui-btn--danger {
+  border-color: color-mix(in srgb, var(--color-danger) 35%, var(--color-border));
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ui-btn--danger:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface));
+  color: var(--color-danger);
+}
+
+.ui-btn--sm {
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-xs);
+}
+
+.ui-btn--lg {
+  height: var(--control-h-xl);
+  padding: 0 var(--space-6);
+  font-size: var(--font-size-md);
+}
+
+.ui-btn__icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- 标签 / 徽章 ---------- */
+
+.ui-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 21px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-chip-bg);
+  color: var(--color-chip-text);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ui-tag--accent {
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent);
+}
+
+.ui-tag--success {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ui-tag--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ui-tag--danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+/* ---------- 提示 / 空态 ---------- */
+
+.ui-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.ui-alert--warning {
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ui-alert--danger {
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.ui-empty__title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.ui-empty__desc {
+  max-width: 360px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+/* ---------- 分隔线 ---------- */
+
+.ui-divider {
+  height: 1px;
+  margin: var(--space-5) 0;
+  border: 0;
+  background: var(--color-border-subtle);
+}

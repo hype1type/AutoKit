@@ -49,7 +49,7 @@ const cancelling = computed(() => jobState.cancelling)
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  box-shadow: var(--shadow-overlay);
   font-size: 12px;
   color: var(--text);
 }

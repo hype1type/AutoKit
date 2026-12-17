@@ -1,21 +1,21 @@
 
 .bom {
-  /* 对齐 BOM 下拉列 Demo 的浅色令牌 */
-  --b-panel: #ffffff;
-  --b-sheet: #fbfcfd;
-  --b-line: #e6e8ee;
-  --b-line-strong: #d5d9e2;
-  --b-faint: #9aa3b2;
-  --b-caret: #7c8696;
-  --b-caret-open: #566174;
-  --b-hover: #f2f5fb;
-  --b-accent: #4a69bd;
-  --b-accent-soft: #eef2fb;
-  --b-accent-border: #c9d6f2;
-  --b-chip-bg: #f0f2f6;
-  --b-chip-text: #4b5565;
-  --b-ok: #2f855a;
-  --b-ok-soft: #edf7f1;
+  /* 局部语义别名，实际取值全部来自全局 tokens.css */
+  --b-panel: var(--color-surface);
+  --b-sheet: var(--color-surface-subtle);
+  --b-line: var(--color-border-subtle);
+  --b-line-strong: var(--color-border-strong);
+  --b-faint: var(--color-text-faint);
+  --b-caret: var(--color-caret);
+  --b-caret-open: var(--color-caret-open);
+  --b-hover: var(--color-surface-hover);
+  --b-accent: var(--color-accent);
+  --b-accent-soft: var(--color-accent-soft-subtle);
+  --b-accent-border: var(--color-accent-border);
+  --b-chip-bg: var(--color-chip-bg);
+  --b-chip-text: var(--color-chip-text);
+  --b-ok: var(--color-success);
+  --b-ok-soft: var(--color-success-soft);
 
   display: flex;
   flex-direction: column;
@@ -23,29 +23,11 @@
   min-width: 0;
   width: 100%;
   max-width: 1120px;
-  background: var(--panel);
+  background: var(--b-panel);
   border: 1px solid var(--b-line);
-  border-radius: 11px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(31, 36, 48, 0.03);
-}
-
-:global(:root[data-theme='dark']) .bom {
-  --b-panel: #1b1e24;
-  --b-sheet: #181b20;
-  --b-line: #2b3039;
-  --b-line-strong: #3a414d;
-  --b-faint: #737d8e;
-  --b-caret: #98a3b5;
-  --b-caret-open: #c3cbd8;
-  --b-hover: #222732;
-  --b-accent: #8aa4e8;
-  --b-accent-soft: #232c42;
-  --b-accent-border: #42557f;
-  --b-chip-bg: #2a2f39;
-  --b-chip-text: #c8cfdb;
-  --b-ok: #7cc69b;
-  --b-ok-soft: #1e3329;
+  box-shadow: var(--shadow-sm);
 }
 
 /* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */
@@ -125,7 +107,7 @@
 }
 
 .read-time.stale {
-  color: #b8860b;
+  color: var(--color-warning);
 }
 
 .head-right {
@@ -146,7 +128,7 @@
   background: transparent;
   padding: 0;
   font-size: 11px;
-  color: #b8860b;
+  color: var(--color-warning);
   cursor: pointer;
   min-width: 0;
   max-width: 100%;
@@ -175,8 +157,8 @@
    展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
 .warn {
   font-size: 11px;
-  color: #b8860b;
-  border-left: 2px solid #b8860b;
+  color: var(--color-warning);
+  border-left: 2px solid var(--color-warning);
   padding-left: 6px;
   line-height: 1.45;
   min-width: 0;
@@ -280,7 +262,7 @@
 .view-bar .tree-action.link:hover {
   color: var(--text);
   background: var(--panel);
-  box-shadow: 0 1px 2px rgba(31, 36, 48, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .view-bar .tree-action.link:active {

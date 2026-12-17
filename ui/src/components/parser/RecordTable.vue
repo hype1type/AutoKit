@@ -292,8 +292,8 @@ defineExpose({ isOpen })
   width: 6px;
   height: 3.5px;
   margin: 2.5px 0 0 2.5px;
-  border-left: 1.5px solid #fff;
-  border-bottom: 1.5px solid #fff;
+  border-left: 1.5px solid var(--color-text-on-accent);
+  border-bottom: 1.5px solid var(--color-text-on-accent);
   transform: rotate(-45deg);
 }
 

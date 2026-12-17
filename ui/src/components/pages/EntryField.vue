@@ -365,7 +365,7 @@ const wide = computed(() => cols.value >= FULL)
 .thumb-img {
   width: 90px;
   height: 90px;
-  background: #fff;
+  background: var(--color-surface);
 }
 
 .thumb-empty {

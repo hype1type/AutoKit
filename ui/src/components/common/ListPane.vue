@@ -126,7 +126,7 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 }
 
 .fold:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.05));
+  background: var(--color-surface-hover);
   color: var(--text);
 }
 
@@ -146,7 +146,7 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 }
 
 .rail:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.04));
+  background: var(--color-surface-hover);
   color: var(--text);
 }
 

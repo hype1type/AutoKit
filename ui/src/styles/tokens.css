@@ -1,0 +1,389 @@
+/* CarRe 设计令牌（唯一来源）
+ *
+ * 分两层：
+ * 1. --color-* / --space-* / --radius-* / --font-size-* / --control-h-* 是新的语义令牌，
+ *    页面和公共组件只应引用这一层。
+ * 2. --bg / --panel / --border / --muted ... 是旧版兼容别名，暂时保留，避免已有页面一次性全改。
+ *    新代码不要再新增旧别名，统一用 --color-*。
+ *
+ * 深色主题只覆盖颜色令牌；尺寸、字号、圆角不分主题。
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- 颜色：基础表面与文字 ---------- */
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fbfcfd;
+  --color-surface-muted: #f0f2f6;
+  --color-surface-hover: #f2f5fb;
+  --color-toolbar: #fafbfc;
+  --color-row-hover: #eef2f8;
+  --color-popover: #ffffff;
+
+  --color-text: #1f2430;
+  --color-text-secondary: #333a47;
+  --color-text-muted: #6b7280;
+  --color-text-faint: #9aa3b2;
+  --color-text-placeholder: #aab1bd;
+  --color-text-on-accent: #ffffff;
+
+  --color-border: #d9dee5;
+  --color-border-subtle: #e6e8ee;
+  --color-border-strong: #d5d9e2;
+  --color-border-light: #e3e7ec;
+  --color-border-lighter: #edf0f4;
+
+  --color-accent: #4a69bd;
+  --color-accent-deep: #3b58a5;
+  --color-accent-soft: #e8edf9;
+  --color-accent-soft-subtle: #eef2fb;
+  --color-accent-border: #c9d6f2;
+  --color-selection: #b9d1f2;
+
+  --color-chip-bg: #f0f2f6;
+  --color-chip-text: #4b5565;
+  --color-caret: #7c8696;
+  --color-caret-open: #566174;
+
+  --color-success: #2f855a;
+  --color-success-soft: #edf7f1;
+  --color-warning: #b8860b;
+  --color-warning-soft: #fffbf0;
+  --color-danger: #d93b30;
+  --color-danger-deep: #b32b22;
+  --color-danger-soft: #fdf2f2;
+  --color-guide: #00897b;
+  --color-hud-bg: #1f2430;
+  --color-hud-fg: #dfe3ea;
+  --color-on-accent-soft: rgba(255, 255, 255, 0.26);
+
+  /* BOM 多选标签的固定色调 */
+  --tag-tone-0-bg: #eaf0fc; --tag-tone-0-fg: #3e5fa8;
+  --tag-tone-1-bg: #e8f5ee; --tag-tone-1-fg: #2f7a55;
+  --tag-tone-2-bg: #fff3df; --tag-tone-2-fg: #9a651c;
+  --tag-tone-3-bg: #f0ecfb; --tag-tone-3-fg: #6a4caf;
+  --tag-tone-4-bg: #e6f4f7; --tag-tone-4-fg: #2c7381;
+  --tag-tone-5-bg: #f8e9ed; --tag-tone-5-fg: #a14a61;
+
+  /* 领域色：解析卡片 / 规格核对 / 文本差异 */
+  --color-card-border: #c0c0c0;
+  --color-card-duplicate: #e53935;
+  --color-card-warn: #ef9a00;
+  --color-card-error: #b00020;
+  --color-card-marked: #2e7d32;
+  --color-card-history-marked: #7a9a7a;
+  --color-card-title-duplicate: #c62828;
+  --color-card-title-warn: #b26a00;
+  --color-card-focus: #1976d2;
+  --color-spec-ok: #2e7d32;
+  --color-spec-attention: #6a1b9a;
+  --color-diff-del: #b32b22;
+  --color-diff-del-bg: #fbe9e7;
+  --color-diff-add: #1f7a3d;
+  --color-diff-add-bg: #e3f3e8;
+
+  /* ---------- 尺寸与排版 ---------- */
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 10px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-8: 24px;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 9px;
+  --radius-xl: 11px;
+  --radius-pill: 999px;
+
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-lg: 14px;
+  --font-size-xl: 18px;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-ui: 1.5;
+
+  --control-h-sm: 22px;
+  --control-h-md: 26px;
+  --control-h-lg: 28px;
+  --control-h-xl: 32px;
+
+  --shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.04);
+  --shadow-md: 0 2px 8px rgba(20, 22, 26, 0.08);
+  --shadow-lg: 0 12px 34px rgba(31, 36, 48, 0.14), 0 2px 8px rgba(31, 36, 48, 0.06);
+  --shadow-overlay: 0 6px 20px rgba(20, 22, 26, 0.12);
+
+  --transition-fast: 120ms ease;
+  --transition-base: 160ms ease;
+
+  --z-popover: 3000;
+
+  /* ---------- 旧版兼容别名（仅过渡期使用） ---------- */
+  --bg: var(--color-bg);
+  --panel: var(--color-surface);
+  --border: var(--color-border);
+  --text: var(--color-text);
+  --muted: var(--color-text-muted);
+  --accent: var(--color-accent);
+  --accent-deep: var(--color-accent-deep);
+  --accent-soft: var(--color-accent-soft);
+  --selection: var(--color-selection);
+  --toolbar-bg: var(--color-toolbar);
+  --sheet-bg: var(--color-surface-subtle);
+  --row-hover: var(--color-row-hover);
+  --shadow: rgba(31, 36, 48, 0.12);
+  --row-mark: #93aade;
+  --sep-text: #c4cad4;
+  --hint-text: var(--color-text-placeholder);
+  --text-on-accent: var(--color-text-on-accent);
+  --danger: var(--color-danger);
+  --danger-deep: var(--color-danger-deep);
+  --guide: var(--color-guide);
+
+  --diff-del: var(--color-diff-del);
+  --diff-del-bg: var(--color-diff-del-bg);
+  --diff-add: var(--color-diff-add);
+  --diff-add-bg: var(--color-diff-add-bg);
+
+  /* 兼容：电器库类别章 */
+  --kind-shield-fg: #3b58a5;
+  --kind-shield-bg: #e8edf9;
+  --kind-term-fg: #00796b;
+  --kind-term-bg: #e0f2ef;
+  --kind-seal-fg: #6a1b9a;
+  --kind-seal-bg: #f3eaf9;
+  --kind-plug-fg: #6b7280;
+  --kind-plug-bg: #f1f3f7;
+
+  /* 兼容：侧栏 */
+  --sidebar-bg: #fbfcfd;
+  --sidebar-fg: #3a414e;
+  --sidebar-active-bg: #ffffff;
+  --sidebar-active-fg: #1b2130;
+  --sidebar-sep: #e4e9f1;
+  --sidebar-hover: rgba(74, 105, 189, 0.075);
+  --sidebar-muted: #666d7a;
+  --sidebar-group: #f1f3f7;
+  --sidebar-group-hover: #eceff4;
+  --sidebar-count: #9aa1ad;
+  --sidebar-mark: #93aade;
+  --sidebar-scroll: #c8d3e3;
+  --sidebar-scroll-hover: #aeb9cc;
+
+  /* 兼容：解析卡片状态 */
+  --card-border: var(--color-card-border);
+  --card-duplicate: var(--color-card-duplicate);
+  --card-warn: var(--color-card-warn);
+  --card-error: var(--color-card-error);
+  --card-marked: var(--color-card-marked);
+  --card-history-marked: var(--color-card-history-marked);
+  --card-title-duplicate: var(--color-card-title-duplicate);
+  --card-title-warn: var(--color-card-title-warn);
+  --card-focus: var(--color-card-focus);
+  --card-bg: var(--color-surface);
+  --card-bg-duplicate: #fff5f5;
+  --card-bg-warn: var(--color-warning-soft);
+  --card-bg-error: var(--color-danger-soft);
+  --card-bg-marked: #e8f5e9;
+  --card-bg-history-marked: #f4f8f4;
+  --spec-ok: var(--color-spec-ok);
+  --spec-attention: var(--color-spec-attention);
+
+  /* 兼容：尺寸与布局 */
+  --radius: var(--radius-md);
+  --titlebar-h: 36px;
+  --sidebar-w: 190px;
+  --sidebar-w-mini: 56px;
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: Consolas, 'Courier New', monospace;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #14161a;
+  --color-surface: #1e2126;
+  --color-surface-subtle: #1a1d22;
+  --color-surface-muted: #2a2f39;
+  --color-surface-hover: #222732;
+  --color-toolbar: #24282f;
+  --color-row-hover: #2a2e36;
+  --color-popover: #1e2126;
+
+  --color-text: #e6e9ef;
+  --color-text-secondary: #d3d9e2;
+  --color-text-muted: #9aa3b2;
+  --color-text-faint: #737d8e;
+  --color-text-placeholder: #8b93a1;
+  --color-text-on-accent: #ffffff;
+
+  --color-border: #3a4048;
+  --color-border-subtle: #2b3039;
+  --color-border-strong: #3a414d;
+  --color-border-light: #2f353d;
+  --color-border-lighter: #2a2f37;
+
+  --color-accent: #7f9be0;
+  --color-accent-deep: #35406a;
+  --color-accent-soft: #2a3550;
+  --color-accent-soft-subtle: #232c42;
+  --color-accent-border: #42557f;
+  --color-selection: #33528c;
+
+  --color-chip-bg: #2a2f39;
+  --color-chip-text: #c8cfdb;
+  --color-caret: #98a3b5;
+  --color-caret-open: #c3cbd8;
+
+  --color-success: #7cc69b;
+  --color-success-soft: #1e3329;
+  --color-warning: #f2b544;
+  --color-warning-soft: #332c1c;
+  --color-danger: #ef6b68;
+  --color-danger-deep: #b32b22;
+  --color-danger-soft: #33201f;
+  --color-guide: #4fd1c5;
+  --color-hud-bg: #14161a;
+  --color-hud-fg: #dfe3ea;
+  --color-on-accent-soft: rgba(255, 255, 255, 0.18);
+
+  --tag-tone-0-bg: #253154; --tag-tone-0-fg: #a9bdf0;
+  --tag-tone-1-bg: #20382d; --tag-tone-1-fg: #8fd0aa;
+  --tag-tone-2-bg: #3a2f1e; --tag-tone-2-fg: #e5bd7d;
+  --tag-tone-3-bg: #2e2947; --tag-tone-3-fg: #bca8ec;
+  --tag-tone-4-bg: #1d343a; --tag-tone-4-fg: #8ccbd7;
+  --tag-tone-5-bg: #3d252c; --tag-tone-5-fg: #e4a3b4;
+
+  --color-card-border: #4a5058;
+  --color-card-duplicate: #ef6b68;
+  --color-card-warn: #f2b544;
+  --color-card-error: #e05a70;
+  --color-card-marked: #5cb85c;
+  --color-card-history-marked: #7f9c7f;
+  --color-card-title-duplicate: #ff7b72;
+  --color-card-title-warn: #f0b55b;
+  --color-card-focus: #5aa9ff;
+  --color-spec-ok: #6cc070;
+  --color-spec-attention: #b98ce0;
+  --color-diff-del: #ff9a94;
+  --color-diff-del-bg: #3a2422;
+  --color-diff-add: #6ede9b;
+  --color-diff-add-bg: #1d3227;
+
+  --shadow: rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 38px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 6px 20px rgba(0, 0, 0, 0.5);
+
+  --row-mark: #7f9be0;
+  --sep-text: #848c99;
+
+  --kind-shield-fg: #a8bfe8;
+  --kind-shield-bg: #26314a;
+  --kind-term-fg: #7fd8cb;
+  --kind-term-bg: #1e3330;
+  --kind-seal-fg: #d3abec;
+  --kind-seal-bg: #322341;
+  --kind-plug-fg: #9aa3b2;
+  --kind-plug-bg: #2a2e36;
+
+  --sidebar-bg: #191c21;
+  --sidebar-fg: #cbd2dc;
+  --sidebar-active-bg: #2c333d;
+  --sidebar-active-fg: #eef1f6;
+  --sidebar-sep: rgba(255, 255, 255, 0.08);
+  --sidebar-hover: rgba(127, 155, 224, 0.12);
+  --sidebar-muted: #8b93a1;
+  --sidebar-group: #21252b;
+  --sidebar-group-hover: #262b33;
+  --sidebar-count: #6d7684;
+  --sidebar-mark: #7f9be0;
+  --sidebar-scroll: #3c434d;
+  --sidebar-scroll-hover: #4e5866;
+
+  --card-bg: var(--color-surface);
+  --card-bg-duplicate: #33201f;
+  --card-bg-warn: var(--color-warning-soft);
+  --card-bg-error: var(--color-danger-soft);
+  --card-bg-marked: #1e2c1f;
+  --card-bg-history-marked: #222722;
+}
+
+/* ---------- Element Plus 主题对齐 ---------- */
+
+:root {
+  --el-color-primary: var(--color-accent);
+  --el-color-primary-light-3: #7d92d1;
+  --el-color-primary-light-5: #a3b3de;
+  --el-color-primary-light-7: #c8d2ec;
+  --el-color-primary-light-8: #dbe1f2;
+  --el-color-primary-light-9: #e8edf9;
+  --el-color-primary-dark-2: var(--color-accent-deep);
+  --el-color-success: #2e7d32;
+  --el-color-warning: #ef9a00;
+  --el-color-danger: var(--color-danger);
+  --el-color-error: var(--color-danger);
+  --el-color-info: var(--color-text-muted);
+
+  --el-text-color-primary: var(--color-text);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-muted);
+  --el-text-color-placeholder: var(--color-text-placeholder);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border-light);
+  --el-border-color-lighter: var(--color-border-lighter);
+  --el-fill-color: var(--color-bg);
+  --el-fill-color-light: var(--color-toolbar);
+  --el-fill-color-lighter: var(--color-surface-subtle);
+  --el-fill-color-blank: var(--color-surface);
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-bg);
+  --el-bg-color-overlay: var(--color-surface);
+
+  --el-border-radius-base: var(--radius-sm);
+  --el-border-radius-small: var(--radius-xs);
+  --el-font-size-base: var(--font-size-md);
+  --el-font-family: var(--font-ui);
+  --el-box-shadow-light: var(--shadow-md);
+  --el-box-shadow: var(--shadow-overlay);
+}
+
+:root[data-theme='dark'] {
+  --el-color-primary: var(--color-accent);
+  --el-color-primary-light-3: #5f78b4;
+  --el-color-primary-light-5: #46598a;
+  --el-color-primary-light-7: #2f3d5f;
+  --el-color-primary-light-8: #283350;
+  --el-color-primary-light-9: #212a42;
+  --el-color-primary-dark-2: #9ab0e8;
+  --el-color-success: #6cc070;
+  --el-color-warning: #f2b544;
+  --el-color-danger: var(--color-danger);
+  --el-color-error: var(--color-danger);
+  --el-color-info: var(--color-text-muted);
+
+  --el-text-color-primary: var(--color-text);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-muted);
+  --el-text-color-placeholder: var(--color-text-placeholder);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border-light);
+  --el-border-color-lighter: var(--color-border-lighter);
+  --el-fill-color: var(--color-toolbar);
+  --el-fill-color-light: var(--color-surface);
+  --el-fill-color-lighter: var(--color-surface-subtle);
+  --el-fill-color-blank: var(--color-surface);
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-bg);
+  --el-bg-color-overlay: var(--color-toolbar);
+  --el-box-shadow-light: var(--shadow-md);
+  --el-box-shadow: var(--shadow-overlay);
+}

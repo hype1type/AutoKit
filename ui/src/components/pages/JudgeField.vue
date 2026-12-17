@@ -90,11 +90,11 @@ const same = computed(() => !bothEmpty.value && left.value === right.value)
 }
 
 .mark.ok {
-  color: #2f9e6f;
+  color: var(--color-success);
 }
 
 .mark.bad {
-  color: var(--danger, #d93b30);
+  color: var(--color-danger);
 }
 
 .verdict {

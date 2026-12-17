@@ -280,8 +280,8 @@ onMounted(() => void run())
 }
 
 :deep(.el-radio-button.is-active) .fbadge {
-  background: rgba(255, 255, 255, 0.26);
-  color: #fff;
+  background: var(--color-on-accent-soft);
+  color: var(--color-text-on-accent);
   opacity: 1;
 }
 

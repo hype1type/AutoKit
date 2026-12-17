@@ -202,8 +202,8 @@ function pathTitle(row: PathRow): string {
   line-height: 1;
   padding: 2px 4px;
   border-radius: 3px;
-  color: #b8860b;
-  background: color-mix(in srgb, #b8860b 12%, transparent);
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
   white-space: nowrap;
 }
 

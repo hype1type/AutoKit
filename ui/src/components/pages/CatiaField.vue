@@ -375,7 +375,7 @@ async function run() {
   min-width: 76px;
   max-width: 148px;
   font-size: 12px;
-  color: var(--muted, #6b7280);
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -391,7 +391,7 @@ async function run() {
 }
 
 .warn {
-  color: var(--danger, #c0392b);
+  color: var(--color-danger);
 }
 
 .out {
@@ -410,7 +410,7 @@ async function run() {
 
 /* 失败时整段标红：宏的错误信息常常很长，靠 toast 会漏看 */
 .out.bad {
-  color: var(--danger, #c0392b);
+  color: var(--color-danger);
   border-color: currentColor;
 }
 </style>

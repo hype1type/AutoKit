@@ -236,7 +236,7 @@ const stroke = computed(() => {
         :x="G.leftX + G.leftW - 4"
         :y="row.y - 19.5"
         text-anchor="middle"
-        fill="#ffffff"
+        fill="var(--color-text-on-accent)"
         font-size="11"
         font-weight="700"
         :font-family="p.font"

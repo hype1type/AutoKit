@@ -14,6 +14,7 @@
 import { onMounted } from 'vue'
 import { Delete, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 
+import EmptyState from '../common/EmptyState.vue'
 import { useTrashActions } from '../../composables/useTrashActions'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
@@ -112,7 +113,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">没有删掉的线束</div>
+        <EmptyState v-else compact title="没有删掉的线束" />
       </template>
 
       <!-- 项目：整个目录（含它的线束、器件）一起进来 -->
@@ -146,7 +147,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">没有删掉的项目</div>
+        <EmptyState v-else compact title="没有删掉的项目" />
       </template>
 
       <!-- 图片：挂图移除的（能「挂回」）+ 清理面板挪进来的孤儿图（放回原处） -->
@@ -188,7 +189,7 @@ defineExpose({ reload })
               </template>
             </el-table-column>
           </el-table>
-          <div v-else class="empty-line">没有「挂图移除」的图片</div>
+          <EmptyState v-else compact title="没有「挂图移除」的图片" />
         </section>
 
         <section class="group">
@@ -226,7 +227,7 @@ defineExpose({ reload })
               </template>
             </el-table-column>
           </el-table>
-          <div v-else class="empty-line">没有孤儿图片</div>
+          <EmptyState v-else compact title="没有孤儿图片" />
         </section>
       </template>
 
@@ -257,7 +258,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">页面回收站是空的</div>
+        <EmptyState v-else compact title="页面回收站是空的" />
       </template>
 
       <!-- 模板 -->
@@ -287,7 +288,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">模板回收站是空的</div>
+        <EmptyState v-else compact title="模板回收站是空的" />
       </template>
 
       <!-- 条目 -->
@@ -309,7 +310,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">条目回收站是空的</div>
+        <EmptyState v-else compact title="条目回收站是空的" />
       </template>
 
       <!-- 解析历史 -->
@@ -343,7 +344,7 @@ defineExpose({ reload })
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="empty-line">解析历史回收站是空的</div>
+        <EmptyState v-else compact title="解析历史回收站是空的" />
       </template>
     </div>
   </div>
@@ -463,14 +464,6 @@ defineExpose({ reload })
   content: ')';
 }
 
-.empty-line {
-  padding: 18px 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--hint-text);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-}
 
 .strong {
   font-weight: 600;

@@ -173,7 +173,7 @@ function roleClass(role: string | undefined): string {
   font-weight: 600;
 }
 .chip.danger.active {
-  background: var(--error-soft, rgba(217, 59, 48, 0.12));
+  background: var(--color-danger-soft);
   border-color: var(--danger);
   color: var(--danger);
 }
@@ -236,9 +236,9 @@ function roleClass(role: string | undefined): string {
   background: var(--accent-soft);
 }
 .item-role.role-female {
-  color: var(--guide, #00897b);
-  border-color: color-mix(in srgb, var(--guide, #00897b) 45%, transparent);
-  background: color-mix(in srgb, var(--guide, #00897b) 10%, transparent);
+  color: var(--color-guide);
+  border-color: color-mix(in srgb, var(--color-guide) 45%, transparent);
+  background: color-mix(in srgb, var(--color-guide) 10%, transparent);
 }
 .item-issues {
   margin-left: auto;

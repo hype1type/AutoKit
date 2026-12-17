@@ -90,7 +90,7 @@ const hasBlocks = computed(() => props.blocks.some((block) => block.类型 !== '
 .paper {
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--panel, #fff);
+  background: var(--color-surface);
   /* 上限高度：块多的时候内部滚，不把弹窗撑到屏幕外 */
   max-height: 68vh;
   overflow: auto;

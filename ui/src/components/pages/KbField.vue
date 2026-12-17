@@ -518,7 +518,7 @@ async function readNow() {
 
 /* 校核没跑成：红字，别和「符合」混在一起 */
 .error-line {
-  color: var(--danger, #d93b30);
+  color: var(--color-danger);
 }
 
 /* 读取时间：一份参数是快照，超过一天标黄提醒 */
@@ -529,14 +529,14 @@ async function readNow() {
 }
 
 .read-time.stale {
-  color: #b8860b;
+  color: var(--color-warning);
 }
 
 /* 与「标准件」块对不上：整条提示，跨所有零件 */
 .mismatch {
   font-size: 11px;
-  color: #b8860b;
-  border-left: 2px solid #b8860b;
+  color: var(--color-warning);
+  border-left: 2px solid var(--color-warning);
   padding-left: 6px;
   overflow: hidden;
   text-overflow: ellipsis;

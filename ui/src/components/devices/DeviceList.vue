@@ -287,7 +287,7 @@ function labelOf(item: MateRow): string {
 }
 
 .orphan.broken .ghead {
-  color: var(--danger, #c45656);
+  color: var(--color-danger);
 }
 
 .onote {
