@@ -26,6 +26,7 @@ import {
   uniqueName,
   type BlockForm
 } from '../../ui/templateForms'
+import BomBlockConfig from './BomBlockConfig.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -130,6 +131,11 @@ async function onTypeChange(kind: string) {
   if (isAutoTitle(target.显示名, lastType)) {
     target.显示名 = uniqueName(kind, props.candidates.map((other) => other.显示名).filter(Boolean))
   }
+  // BOM 清单切过来时把旧类型的位置选项清掉（BOM 的选项是 [列标题, 候选值...]）
+  if (kind === 'BOM清单' && lastType !== 'BOM清单') {
+    target.选项 = []
+    target.选项文本 = ''
+  }
   lastType = kind
   if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) setOption(0, props.macros[0])
   // 组：里面还空着就铺一套——**已经有子块的不动**，否则从「选型」切到「原理图」
@@ -227,19 +233,11 @@ function confirm() {
             <el-radio-button :value="12">整栏</el-radio-button>
           </el-radio-group>
           <el-input-number
-            :model-value="widthCols"
-            :min="MIN_COLS"
-            :max="COLUMNS"
-            :step="1"
-            step-strictly
-            size="small"
-            controls-position="right"
-            class="width-num"
+            :model-value="widthCols" :min="MIN_COLS" :max="COLUMNS" :step="1"
+            step-strictly size="small" controls-position="right" class="width-num"
             @update:model-value="pickWidth"
           />
-          <span class="width-hint" :style="{ color: 'var(--muted)', fontSize: '11px' }"
-            >/ {{ COLUMNS }} 栏</span
-          >
+          <span class="width-hint" :style="{ color: 'var(--muted)', fontSize: '11px' }">/ {{ COLUMNS }} 栏</span>
         </div>
       </el-form-item>
       <el-form-item label="单位">
@@ -248,6 +246,15 @@ function confirm() {
       <el-form-item v-if="form.类型 === '下拉'" label="候选值">
         <el-input v-model="form.选项文本" placeholder="用「、」或逗号分隔" />
       </el-form-item>
+
+      <!-- BOM 清单：结构页每行多一列下拉多选；选项存成 [列标题, 候选值...] -->
+      <BomBlockConfig
+        v-if="form.类型 === 'BOM清单'"
+        :title="form.选项?.[0] ?? ''"
+        :options-text="form.选项文本"
+        @update:title="setOption(0, $event)"
+        @update:options-text="form.选项文本 = $event"
+      />
 
       <!-- 表格块：这几列是「新建条目时预填什么」，条目里还能自己加删改 -->
       <el-form-item v-if="form.类型 === '表格'" label="初始列">
@@ -285,31 +292,17 @@ function confirm() {
       <el-form-item v-if="form.类型 === '判断'" label="比较哪两个块">
         <div class="judge-pick">
           <el-select
-            :model-value="form.选项[0] ?? ''"
-            size="small"
-            placeholder="块 A"
+            :model-value="form.选项[0] ?? ''" size="small" placeholder="块 A"
             @update:model-value="setOption(0, String($event ?? ''))"
           >
-            <el-option
-              v-for="other in candidates"
-              :key="other.键"
-              :label="other.显示名"
-              :value="other.键"
-            />
+            <el-option v-for="other in candidates" :key="other.键" :label="other.显示名" :value="other.键" />
           </el-select>
           <span class="hint">vs</span>
           <el-select
-            :model-value="form.选项[1] ?? ''"
-            size="small"
-            placeholder="块 B"
+            :model-value="form.选项[1] ?? ''" size="small" placeholder="块 B"
             @update:model-value="setOption(1, String($event ?? ''))"
           >
-            <el-option
-              v-for="other in candidates"
-              :key="other.键"
-              :label="other.显示名"
-              :value="other.键"
-            />
+            <el-option v-for="other in candidates" :key="other.键" :label="other.显示名" :value="other.键" />
           </el-select>
         </div>
       </el-form-item>

@@ -44,6 +44,8 @@ import {
   bomMarkSets,
   bomNodes,
   bomParts,
+  bomTagConfig,
+  bomTagMap,
   bomTotals,
   bomValueFrom,
   bomValueOf,
@@ -51,6 +53,7 @@ import {
   defaultOpen,
   markProgress,
   pathRows as pathRowsOf,
+  setTagValues,
   toggleMark,
   visibleTree,
   type MarkKind,
@@ -66,6 +69,8 @@ const props = defineProps<{
   modelValue: unknown
   /** 只读（查看视图）：不给「读取」按钮，表照样能看 */
   readonly?: boolean
+  /** 模板配置的选项：BOM 是 `[列标题, 候选值...]`；空数组 = 老模板，不显示下拉列 */
+  options?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -234,6 +239,16 @@ function onMark(kind: MarkKind, code: string, next: boolean) {
   emit('update:modelValue', toggleMark(value.value, kind, code, next))
 }
 
+/** 模板配置的下拉多选列（老模板为空 → 不显示）。只在结构页画，值按零件号记。 */
+const tagConfig = computed(() => bomTagConfig(props.options))
+const tagMap = computed(() => bomTagMap(value.value))
+
+function onTag(code: string, values: string[]) {
+  const config = tagConfig.value
+  if (!config) return
+  emit('update:modelValue', setTagValues(value.value, code, values, config.options))
+}
+
 /** 已校对（跟着块值存；查看态也能勾，勾完记得保存）。 */
 const checked = computed(() => value.value.已校对 === true)
 
@@ -278,7 +293,7 @@ async function readNow() {
 </script>
 
 <template>
-  <div class="bom" :class="{ wide: view === 'path' }">
+  <div class="bom" :class="{ wide: view === 'path', 'has-tag': tagConfig }">
     <div class="head">
       <span v-if="parts.length === 0" class="hint">
         还没有清单：在 CATIA 里打开装配，点「读取 BOM」读顶层件
@@ -377,8 +392,11 @@ async function readNow() {
       :rows="treeRows"
       :infos="infos"
       :marks="marks"
+      :tag-config="tagConfig"
+      :tags="tagMap"
       @toggle="toggleRow"
       @mark="onMark"
+      @tag="onTag"
     />
     <BomPathTable v-else-if="showPath" :rows="pathRows" :infos="infos" @open="openDir" />
     <BomSummaryTable v-else-if="parts.length > 0" :parts="parts" :infos="infos" />
@@ -395,6 +413,11 @@ async function readNow() {
   width: fit-content;
   /* 多出图纸 / 数模两列（各 40px），上限跟着放宽，别把名称列挤扁 */
   max-width: min(100%, 810px);
+}
+
+/* 模板还配了下拉多选列时再放宽一点，别把名称列挤扁 */
+.bom.has-tag {
+  max-width: min(100%, 960px);
 }
 
 /* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */

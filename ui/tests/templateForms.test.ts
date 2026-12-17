@@ -119,6 +119,20 @@ describe('块的表单', () => {
       }
     })
 
+    it('BOM清单：第一项是下拉列标题，后面是候选值；没有候选值就不配这一列', () => {
+      const form = { ...blankBlockForm([]), 类型: 'BOM清单', 选项: ['类别'], 选项文本: ' 自制、外购，自制, ' }
+      expect(blockFromForm(form).选项).toEqual(['类别', '自制', '外购'])
+      // 标题留空位（界面上显示时退回默认名），候选值仍按位置跟在后面
+      expect(
+        blockFromForm({ ...blankBlockForm([]), 类型: 'BOM清单', 选项: [], 选项文本: 'A、B' }).选项
+      ).toEqual(['', 'A', 'B'])
+      // 老模板 / 清空候选值：选项整个清掉，结构页不显示下拉列
+      expect(blockFromForm({ ...blankBlockForm([]), 类型: 'BOM清单', 选项: ['类别'] }).选项).toEqual([])
+      expect(blockFormOf(block({ 类型: 'BOM清单', 选项: ['类别', '自制', '外购'] })).选项文本).toBe(
+        '自制、外购'
+      )
+    })
+
     it('其它类型一律清空选项（以前留着会让 core 的校验看得莫名其妙）', () => {
       for (const 类型 of ['文字', '长文本', '图片', '分隔线']) {
         const out = blockFromForm({ ...blankBlockForm([]), 类型, 选项: ['脏数据'] })

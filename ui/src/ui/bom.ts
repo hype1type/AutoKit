@@ -62,88 +62,11 @@ export interface BomValue {
   有图纸?: string[]
   /** 系统里已有数模（3D）的零件号。 */
   有数模?: string[]
+  /** 模板配置的下拉多选列：零件号 → 选中的候选值。 */
+  标签?: Record<string, string[]>
 }
 
-/**
- * 人工核对的两列：图纸 / 数模。
- *
- * 键是**零件号**而不是行、不是路径：图纸和数模是「这个件有没有上传」，
- * 一个件装在三个子装配里也只该勾一次；按位置记的话，重新读一次指向就错了。
- */
-export type MarkKind = '图纸' | '数模'
-
-/** 值里的字段名。 */
-const MARK_FIELD: Record<MarkKind, '有图纸' | '有数模'> = {
-  图纸: '有图纸',
-  数模: '有数模'
-}
-
-/** 两种勾选各自命中的零件号（老数据 / 手工改坏的都不让它炸）。 */
-export interface BomMarkSets {
-  图纸: Set<string>
-  数模: Set<string>
-}
-
-function markSet(raw: unknown): Set<string> {
-  if (!Array.isArray(raw)) return new Set()
-  const codes = raw.map((code) => String(code ?? '').trim()).filter((code) => code !== '')
-  return new Set(codes)
-}
-
-export function bomMarkSets(value: BomValue): BomMarkSets {
-  return { 图纸: markSet(value.有图纸), 数模: markSet(value.有数模) }
-}
-
-/** 勾 / 取消一格 → 新的块值（别的字段一个都不动）。 */
-export function toggleMark(value: BomValue, kind: MarkKind, code: string, next: boolean): BomValue {
-  if (code === '') return value
-  const list = [...markSet(value[MARK_FIELD[kind]])]
-  const at = list.indexOf(code)
-  if (next && at < 0) list.push(code)
-  if (!next && at >= 0) list.splice(at, 1)
-  return { ...value, [MARK_FIELD[kind]]: list }
-}
-
-/** 树里能勾的零件号（空编号的行没有可挂的键，界面也不给勾选框）。 */
-export function treeCodes(nodes: readonly BomNodeItem[]): string[] {
-  const seen = new Set<string>()
-  walk(nodes)
-  return [...seen]
-
-  function walk(list: readonly BomNodeItem[]) {
-    for (const node of list) {
-      if (node.零件号 !== '') seen.add(node.零件号)
-      walk(node.子件 ?? [])
-    }
-  }
-}
-
-/** 进度：`3/8` —— 「还有几个没核」。total 是树里去重后的零件号数量。 */
-export function markProgress(
-  nodes: readonly BomNodeItem[],
-  marks: ReadonlySet<string>
-): { done: number; total: number } {
-  const codes = treeCodes(nodes)
-  return { done: codes.filter((code) => marks.has(code)).length, total: codes.length }
-}
-
-/**
- * 重新读一份清单时，把上一份的勾选按零件号带过来。
- *
- * 别的校对标记（`已校对`）重读就清，这一组不清：勾的是「这个件在系统里有图纸」，
- * 是**件本身的属性**，不是这次快照的属性 —— 重读一次就清空，等于让人从头点一遍。
- * 已经不在树里的件顺手丢掉，免得文件里攒一串看不见的编号。
- */
-export function carryMarks(next: BomValue, prev: BomValue): BomValue {
-  const codes = new Set(treeCodes(next.结构 ?? []))
-  const keep = (kind: MarkKind) => [...markSet(prev[MARK_FIELD[kind]])].filter((code) => codes.has(code))
-  const out: BomValue = { ...next }
-  const drawings = keep('图纸')
-  const models = keep('数模')
-  if (drawings.length > 0) out.有图纸 = drawings
-  if (models.length > 0) out.有数模 = models
-  return out
-}
+export * from './bomMarks'
 
 /** 把块值收成能用的形状（老数据 / 手工改坏的字段都不让它炸）。 */
 export function bomValueOf(raw: unknown): BomValue {

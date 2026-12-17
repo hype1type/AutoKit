@@ -175,6 +175,7 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
     props: (block, ctx) => ({
       modelValue: ctx.blockOf(block.键),
       readonly: ctx.readonly || undefined,
+      options: block.选项 ?? [],
       'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
     })
   },

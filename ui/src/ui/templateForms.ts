@@ -70,7 +70,12 @@ export function blankBlockForm(
 
 /** 打开弹窗时：从 core 的块造一份可编辑的表单。 */
 export function blockFormOf(block: BlockDef): BlockForm {
-  return { ...cloneJson(block), 选项文本: (block.选项 ?? []).join('、') }
+  const raw = block.选项 ?? []
+  return {
+    ...cloneJson(block),
+    // BOM 清单的选项是 [列标题, 候选值...]，弹窗里只把候选值拼成一行
+    选项文本: (block.类型 === 'BOM清单' ? raw.slice(1) : raw).join('、')
+  }
 }
 
 /** 确定时：把表单拼回 `BlockDef`（`选项` 按类型分别处理）。 */
@@ -108,9 +113,21 @@ function optionsFromForm(form: BlockForm): string[] {
     case '复制':
     case '脚本':
     case '判断':
-    case 'BOM清单':
-      // BOM 没有可配的参数（读哪个产品由 CATIA 当前激活的那个决定）
       return raw.filter(Boolean)
+    case 'BOM清单': {
+      // 位置参数：[列标题, 候选值1, 候选值2...]。没有候选值就不显示这一列，
+      // 整份清空（老模板的 [] 也走这里）；候选值去空、去重，标题留空给默认名
+      const options = [
+        ...new Set(
+          form.选项文本
+            .split(/[、,，]/)
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      ]
+      if (options.length === 0) return []
+      return [(raw[0] ?? '').trim(), ...options]
+    }
     case '表格':
       // 表格块的「选项」是列名：新建条目时拿它预填一张表的列
       return raw.map((item) => item.trim()).filter(Boolean)

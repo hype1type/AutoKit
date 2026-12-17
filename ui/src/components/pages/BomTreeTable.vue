@@ -17,6 +17,7 @@ import {
   rowCode,
   rowName,
   type BomMarkSets,
+  type BomTagConfig,
   type MarkKind,
   type TreeRow
 } from '../../ui/bom'
@@ -29,12 +30,18 @@ const props = defineProps<{
   infos: Record<string, PartAssist>
   /** 已勾上的零件号（图纸 / 数模各一组） */
   marks: BomMarkSets
+  /** 模板配置的下拉多选列；null = 老模板 / 没配候选值，不显示这一列 */
+  tagConfig: BomTagConfig | null
+  /** 零件号 → 已选中的候选值 */
+  tags: Record<string, string[]>
 }>()
 
 const emit = defineEmits<{
   toggle: [row: TreeRow]
   /** 勾 / 取消一格：`code` 是零件号，父组件负责写回块值 */
   mark: [kind: MarkKind, code: string, next: boolean]
+  /** 改一行下拉多选：只带候选值，父组件写回块值 */
+  tag: [code: string, values: string[]]
 }>()
 
 const MARK_TITLE: Record<MarkKind, string> = {
@@ -47,7 +54,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 </script>
 
 <template>
-  <div class="tree">
+  <div class="tree" :class="{ 'has-tag': props.tagConfig }">
     <div class="trow head">
       <span class="head-cell pcode">零件号</span>
       <span class="head-cell name">名称</span>
@@ -55,6 +62,9 @@ const MARKS: MarkKind[] = ['图纸', '数模']
       <span class="head-cell qty" title="乘上祖先链的用量：整台总成实际要几个">累计</span>
       <span class="head-cell mark" :title="MARK_TITLE['图纸']">图纸</span>
       <span class="head-cell mark" :title="MARK_TITLE['数模']">数模</span>
+      <span v-if="props.tagConfig" class="head-cell tag-col" :title="`模板里配置的下拉列（可多选）`">
+        {{ props.tagConfig.title }}
+      </span>
     </div>
     <div v-for="row in props.rows" :key="row.path" class="trow">
       <span class="pcode" :style="{ paddingLeft: `${6 + row.depth * 12}px` }" :title="row.node.零件号">
@@ -87,6 +97,28 @@ const MARKS: MarkKind[] = ['图纸', '数模']
         />
         <span v-else class="dash">—</span>
       </span>
+      <!-- 模板配置的下拉多选列：只在结构页有；只能选候选值，可清空，默认空 -->
+      <span v-if="props.tagConfig" class="tag-col" :title="props.tagConfig.title">
+        <el-select
+          v-if="row.node.零件号"
+          :model-value="props.tags[row.node.零件号] ?? []"
+          multiple
+          collapse-tags
+          collapse-tags-tooltip
+          clearable
+          size="small"
+          :placeholder="''"
+          @update:model-value="(value: unknown) => emit('tag', row.node.零件号, Array.isArray(value) ? value.map(String) : [])"
+        >
+          <el-option
+            v-for="option in props.tagConfig.options"
+            :key="option"
+            :label="option"
+            :value="option"
+          />
+        </el-select>
+        <span v-else class="dash">—</span>
+      </span>
     </div>
   </div>
 </template>
@@ -101,7 +133,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   min-width: 0;
 }
 
-/* 六列：零件号（带缩进）/ 名称 / 本层 / 累计 / 图纸 / 数模 */
+/* 六列：零件号（带缩进）/ 名称 / 本层 / 累计 / 图纸 / 数模；配了下拉列再多一列 */
 .trow {
   display: grid;
   grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px 40px 40px;
@@ -111,6 +143,35 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   min-height: 24px;
   font-size: 12px;
   border-top: 1px solid var(--line);
+}
+
+.tree.has-tag .trow {
+  grid-template-columns: minmax(104px, 1.1fr) minmax(116px, 1.6fr) 44px 52px 40px 40px minmax(120px, 150px);
+}
+
+.tag-col {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tag-col :deep(.el-select) {
+  width: 100%;
+}
+
+.tag-col :deep(.el-select__wrapper) {
+  min-height: 22px;
+  padding: 0 4px;
+}
+
+.tag-col :deep(.el-select__tags) {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.tag-col .dash {
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .trow:first-child {

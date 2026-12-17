@@ -36,6 +36,7 @@ const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedC
 const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/bom')
 const { bomMarkSets, carryMarks, markProgress, toggleMark, treeCodes } = await import('../src/ui/bom')
 const { bomHasPaths, pathRows } = await import('../src/ui/bom')
+const { bomTagConfig, bomTagMap, bomTagValues, setTagValues } = await import('../src/ui/bom')
 
 const value = {
   读取时间: '2026-11-26 19:00:00',
@@ -618,6 +619,97 @@ describe('图纸 / 数模核对（只在结构页）', () => {
     // 深度优先 = 界面上的行顺序（A 的子件排在 B 前面）
     expect(treeCodes(nodes)).toEqual(['A', 'Q1', 'B'])
     expect(markProgress(nodes, new Set(['Q1']))).toEqual({ done: 1, total: 3 })
+  })
+})
+
+describe('模板下拉多选列（只在结构页）', () => {
+  it('老模板没配候选值：不显示这一列，表头和几何保持原样', async () => {
+    mountIt({ modelValue: treeValueForMarks(), options: [] })
+    await flushPromises()
+    expect(wrapper!.find('.tag-col').exists()).toBe(false)
+    expect(wrapper!.find('.tree').classes()).not.toContain('has-tag')
+    expect(wrapper!.find('.tree .trow').text()).not.toContain('类别')
+  })
+
+  it('配了列标题与候选值：结构页显示多选下拉，汇总/路径页不显示', async () => {
+    mountIt({ modelValue: treeValueForMarks(), options: ['类别', '自制', '外购'] })
+    await flushPromises()
+    expect(wrapper!.find('.tree .trow.head .tag-col').text()).toBe('类别')
+    const first = wrapper!.findAll('.tree .trow')[1]
+    const select = first.findComponent({ name: 'ElSelect' })
+    expect(select.exists()).toBe(true)
+    expect(select.props('multiple')).toBe(true)
+    expect(select.props('clearable')).toBe(true)
+    expect(select.props('modelValue')).toEqual([])
+
+    await wrapper!.findAll('.seg button')[1].trigger('click') // 汇总
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.find('.rows').text()).not.toContain('类别')
+
+    await wrapper!.findAll('.seg button')[2].trigger('click') // 路径
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.text()).not.toContain('类别')
+  })
+
+  it('多选写回按零件号记，只收候选值；清空后把字段收掉', async () => {
+    mountIt({ modelValue: treeValueForMarks(), options: ['类别', '自制', '外购', '借用'] })
+    await flushPromises()
+    const select = wrapper!.findAll('.tree .trow')[1].findComponent({ name: 'ElSelect' })
+    select.vm.$emit('update:modelValue', ['外购', '自制', '乱填的'])
+    await flushPromises()
+    let next = lastValue()
+    expect(next.标签).toEqual({ A: ['自制', '外购'] })
+    expect(next.产品).toBe('总成.CATProduct')
+    expect(next.结构).toHaveLength(1)
+
+    select.vm.$emit('update:modelValue', [])
+    await flushPromises()
+    next = lastValue()
+    expect(next.标签).toBeUndefined()
+    expect(next.产品).toBe('总成.CATProduct')
+  })
+
+  it('没有零件号的行没地方挂标签：给横杠，不画下拉', async () => {
+    mountIt({
+      options: ['类别', '自制', '外购'],
+      modelValue: {
+        产品: 'X',
+        含子零件: true,
+        零件: [],
+        结构: [{ 零件号: '', 名称: '无编号件', 本层: 1, 累计: 1, 实例名: [] }]
+      }
+    })
+    await flushPromises()
+    const row = wrapper!.findAll('.tree .trow')[1]
+    expect(row.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
+    expect(row.find('.tag-col .dash').exists()).toBe(true)
+  })
+
+  it('重新读取按零件号保留标签，已经不在新清单里的丢掉', () => {
+    const prev = { ...treeValueForMarks(), 标签: { A: ['自制'], 旧件: ['外购'] } }
+    const next = carryMarks(treeValueForMarks(), prev)
+    expect(next.标签).toEqual({ A: ['自制'] })
+  })
+
+  it('配置与写回是纯函数：默认标题、去重、按候选顺序存、非法值不落盘', () => {
+    expect(bomTagConfig([])).toBeNull()
+    expect(bomTagConfig(['只有标题'])).toBeNull()
+    expect(bomTagConfig(['', '自制', '外购', '自制'])).toEqual({
+      title: '分类',
+      options: ['自制', '外购']
+    })
+    expect(bomTagConfig(['类别', '自制'])).toEqual({ title: '类别', options: ['自制'] })
+
+    const before: BomValue = { 产品: 'P', 标签: { A: ['自制'] } }
+    const after = setTagValues(before, 'B', ['外购', '自制', '乱填'], ['自制', '外购'])
+    expect(before.标签).toEqual({ A: ['自制'] })
+    expect(after.标签).toEqual({ A: ['自制'], B: ['自制', '外购'] })
+    expect(bomTagValues(after, 'B')).toEqual(['自制', '外购'])
+    expect(bomTagValues(after, '不存在')).toEqual([])
+    expect(bomTagMap(after)).toEqual({ A: ['自制'], B: ['自制', '外购'] })
+
+    const cleared = setTagValues({ 标签: { A: ['自制'] } }, 'A', [], ['自制', '外购'])
+    expect(cleared.标签).toBeUndefined()
   })
 })
 
