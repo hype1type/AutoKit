@@ -78,9 +78,9 @@ pub fn run(moved: Vec<String>) {
             }
             state::restore_window(app.handle())?;
             // 主窗口是无边框自绘外壳：Win11 会给顶层窗口补 1px 深色边框，
-            // 在浅色外壳底色上看起来像一条黑线；这里让 DWM 不画边框（保留窗口阴影）。
+            // 在浅色外壳底色上看起来像一条黑线；这里让 DWM 不画边框并启用圆角（保留窗口阴影）。
             #[cfg(windows)]
-            suppress_window_border(app.get_webview_window("main"));
+            polish_window_frame(app.get_webview_window("main"));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -99,26 +99,37 @@ pub fn run(moved: Vec<String>) {
         .expect("CarRe 启动失败");
 }
 
-/// 去掉 Win11 给无边框窗口自动补的 1px 系统边框。
+/// 修整 Win11 无边框窗口的系统外框：去掉 1px 深色边框，并强制窗口四角为圆角。
 ///
-/// 旧版 Win10 不认识 `DWMWA_BORDER_COLOR`，调用失败直接忽略即可。
+/// 旧版 Win10 不认识 `DWMWA_BORDER_COLOR` / `DWMWA_WINDOW_CORNER_PREFERENCE`，
+/// 调用失败直接忽略即可。
 #[cfg(windows)]
-fn suppress_window_border(window: Option<tauri::WebviewWindow>) {
+fn polish_window_frame(window: Option<tauri::WebviewWindow>) {
     use std::ffi::c_void;
 
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
 
     let Some(window) = window else { return };
     let Ok(hwnd) = window.hwnd() else { return };
     let color = DWMWA_COLOR_NONE;
+    let corner = DWMWCP_ROUND;
     let _ = unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
             &color as *const u32 as *const c_void,
             std::mem::size_of::<u32>() as u32,
+        )
+    };
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const c_void,
+            std::mem::size_of_val(&corner) as u32,
         )
     };
 }
