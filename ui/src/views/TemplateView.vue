@@ -36,8 +36,7 @@ import { useAppStore } from '../stores/app'
 import { askSaveChanges, confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useHotkeys } from '../ui/hotkeys'
-import BlockSection from '../components/template/BlockSection.vue'
-import TableSection from '../components/template/TableSection.vue'
+import TemplateDesigner from '../components/template/TemplateDesigner.vue'
 import TemplateList from '../components/template/TemplateList.vue'
 import TemplatePreview from '../components/template/TemplatePreview.vue'
 import TemplateToolbar from '../components/template/TemplateToolbar.vue'
@@ -407,6 +406,18 @@ async function create() {
   }
 }
 
+/** 顶部模板名的重命名入口（不再在检查器里重复摆一份「名称」输入框）。 */
+async function renameDraft() {
+  if (!draft.value) return
+  const name = await promptText('模板名称（也是模板文件名）', draft.value.名称, {
+    title: '重命名模板'
+  })
+  const trimmed = name?.trim()
+  if (!trimmed || trimmed === draft.value.名称) return
+  draft.value.名称 = trimmed
+  onSectionChanged()
+}
+
 /** 另存为副本：内容照抄，名字换一个，锁定状态清掉（副本是拿来改的）。 */
 async function duplicate() {
   if (!draft.value) return
@@ -677,69 +688,37 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         @drag-start="(name: string, event: PointerEvent) => startTemplateDrag({ id: name }, event)"
       />
 
-      <!-- 右：这个模板的定义 -->
-      <section v-if="draft" class="detail scroll">
-        <div class="basic">
-          <label class="field">
-            <span>名称</span>
-            <el-input
-              v-model="draft.名称"
-              size="small"
-              :disabled="readonly"
-              placeholder="也是模板文件名"
-            />
-          </label>
-          <label class="field">
-            <span>默认单位</span>
-            <el-input v-model="draft.单位" size="small" :disabled="readonly" placeholder="mm" />
-          </label>
-          <label class="field wide">
-            <span>说明</span>
-            <el-input
-              v-model="draft.说明"
-              size="small"
-              :disabled="readonly"
-              placeholder="这个模板是干什么用的"
-            />
-          </label>
-        </div>
-
-        <div class="hint">
-          {{ saved ? `模板文件：${saved.名称}.json` : '还没保存过' }}
-          <template v-if="usedBy.length"> · 有 {{ usedBy.length }} 个工具页在用：{{ usedBy.join('、') }}</template>
-        </div>
-
-        <BlockSection
-          :blocks="draft.块"
-          :locked="readonly"
-          :kinds="kinds"
-          :scripts="scripts"
-          :scripts-loading="scriptsLoading"
-          :macros="macros"
-          :macros-loading="macrosLoading"
-          @add="addBlock"
-          @update="updateBlock"
-          @remove="removeBlockAt"
-          @move="moveBlock"
-          @changed="onSectionChanged"
-          @reload-scripts="reloadScripts"
-          @reload-macros="reloadMacros"
-        />
-
-        <TableSection
-          :table="draft.表 ?? null"
-          :locked="readonly"
-          @create="createTable"
-          @remove="removeTable"
-          @add-column="addColumn"
-          @update-column="updateColumn"
-          @remove-column="removeColumnAt"
-          @move-column="moveColumn"
-          @changed="onSectionChanged"
-        />
-
-        <!-- 校验不在这儿了：它在工具栏的徽标里（页底的位置等于没有 —— 有错也得先滚到底） -->
-      </section>
+      <!-- 右：预览 + 检查器（结构增删改仍 emit 回这里，草稿只由本组件持有） -->
+      <TemplateDesigner
+        v-if="draft"
+        :draft="draft"
+        :blocks="draft.块"
+        :table="draft.表 ?? null"
+        :locked="locked"
+        :readonly="readonly"
+        :saved-name="saved?.名称 ?? ''"
+        :used-by="usedBy"
+        :problems="problems"
+        :kinds="kinds"
+        :scripts="scripts"
+        :scripts-loading="scriptsLoading"
+        :macros="macros"
+        :macros-loading="macrosLoading"
+        @add="addBlock"
+        @update="updateBlock"
+        @remove="removeBlockAt"
+        @move="moveBlock"
+        @changed="onSectionChanged"
+        @rename="renameDraft"
+        @create-table="createTable"
+        @remove-table="removeTable"
+        @add-column="addColumn"
+        @update-column="updateColumn"
+        @remove-column="removeColumnAt"
+        @move-column="moveColumn"
+        @reload-scripts="reloadScripts"
+        @reload-macros="reloadMacros"
+      />
       <el-empty v-else description="左边挑一个模板，或者点「新建」" class="center" />
     </div>
 
@@ -780,45 +759,6 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
   flex: 1;
   display: flex;
   min-height: 0;
-}
-
-/* 右栏：模板定义 */.detail {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: var(--panel);
-}
-
-.center {
-  flex: 1;
-}
-
-.basic {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: flex-end;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 150px;
-}
-
-.field > span {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.field.wide {
-  flex: 1;
-  min-width: 240px;
 }
 
 .starters {
