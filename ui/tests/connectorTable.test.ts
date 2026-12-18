@@ -13,6 +13,9 @@ import {
   connectorRowsOf,
   countsOf,
   matchesFilter,
+  matchesQuery,
+  ruleLabelOf,
+  segSummaryOf,
   summaryOf
 } from '../src/ui/connectorTable'
 
@@ -118,5 +121,40 @@ describe('筛选与计数', () => {
 
   it('统计条说清「几条认得出」', () => {
     expect(summaryOf(countsOf(rows))).toBe('3 条 · 认得出 2 条')
+  })
+})
+
+describe('检查器与搜索', () => {
+  it('识别规则显示名：认不出给「待人工确认」，不认识的原样不编', () => {
+    expect(ruleLabelOf('dj')).toBe('DJ')
+    expect(ruleLabelOf('amp')).toBe('AMP')
+    expect(ruleLabelOf('other')).toBe('其他')
+    expect(ruleLabelOf('')).toBe('待人工确认')
+    expect(connectorRowOf(item(), 0).ruleText).toBe('DJ')
+  })
+
+  it('段命中悬停说明：全对说每一段都在规则表里，有漏段说几段没对上', () => {
+    expect(segSummaryOf(connectorRowOf(item(), 0))).toBe('每一段都在规则表里 · 置信度 90%')
+    const partial = connectorRowOf(
+      item({
+        confidence: 60,
+        segments: [
+          { text: 'DJ', field: '产品代号', meaning: '', ok: true },
+          { text: '6', field: '分类号', meaning: '', ok: false }
+        ]
+      }),
+      0
+    )
+    expect(segSummaryOf(partial)).toBe('1 段没对上 · 置信度 60%')
+  })
+
+  it('搜索在型号和结论里找，不分大小写；空串全留', () => {
+    const row = connectorRowOf(item(), 0)
+    expect(matchesQuery(row, '')).toBe(true)
+    expect(matchesQuery(row, '   ')).toBe(true)
+    expect(matchesQuery(row, 'dj621')).toBe(true)
+    expect(matchesQuery(row, 'bs2-h')).toBe(true)
+    expect(matchesQuery(row, '片形')).toBe(true)
+    expect(matchesQuery(row, '护套')).toBe(false)
   })
 })

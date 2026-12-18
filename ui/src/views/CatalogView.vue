@@ -15,20 +15,22 @@
  *    拼成完整型号（旧版 `Pick::model`），复制清单用的就是它；
  *  - PDF 取图是**独立窗口**（旧版也是单独一个 Wry 窗口），不占侧栏。
  *
- * 这个视图只留「当前选中哪一条 + 各面板之间的接线」，三块内容各自成组件：
+ * 布局按方案 B「看图优先」：顶栏（标题+计数 · 搜索 · 体检 · 更多▾）→ 类别胶囊一行
+ * → 左 272px 窄清单 / 中间一张大画布（槽位页签 + 三张缩略图卡）/ 右 268px 检查器
+ * + 右下角选型夹摘要条（点开是完整选型夹）。外壳样式在 `components/catalog/catalogShell.css`。
  *
- * | 文件 | 管什么 |
- * |---|---|
- * | `components/catalog/PickTray.vue` | 选型夹：三段代号、复制清单、拖高度 |
- * | `components/catalog/CatalogList.vue` | 左栏清单：筛子、表头、行 |
- * | `components/catalog/CatalogDetail.vue` | 右栏详情：2×2 表、同组成员、借用来源 |
- * | `components/catalog/RowMenu.vue` | 列表右键菜单 |
- * | `composables/useCatalogPick.ts` | 选型夹状态与候选缓存 |
- * | `ui/catalogPick.ts` | 型号拼装、筛选、↑↓ 落点、并组目标（纯函数） |
+ * 这个视图只留「当前选中哪一条 + 各面板之间的接线」：
+ *
+ * - `components/catalog/CatalogList.vue`：左栏窄清单（两行式行、勾选=选型）
+ * - `components/catalog/SlotPanel.vue`：中大画布（槽位页签、画布、缩略图卡、裁剪条）
+ * - `components/catalog/CatalogDetail.vue`：右栏检查器（属性、同组、选型、操作）
+ * - `components/catalog/PickTray.vue`：选型夹抽屉（三段代号、复制清单）
+ * - `components/catalog/RowMenu.vue`：列表右键菜单
+ * - `composables/useCatalogPick.ts` / `ui/catalogPick.ts`：选型夹状态与纯函数
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { Picture, Refresh, Search, View } from '@element-plus/icons-vue'
+import { CopyDocument, Search, View } from '@element-plus/icons-vue'
 
 import {
   catalogCategories,
@@ -138,10 +140,10 @@ const keyword = ref('')
 const active = ref('')
 const detail = ref<CatalogDetail | null>(null)
 const loadingDetail = ref(false)
-const split = ref(app.catalogSplit || 0.34)
-/** 选型夹占左栏的高度比例（旧版 UiState.pick_ratio，拖下边界调整）。 */
-const pickRatio = ref(0.42)
-const pickOpen = ref(true)
+/** 右下角的选型夹抽屉展开没有（方案 B 默认收起，只留一条摘要栏）。 */
+const pickOpen = ref(false)
+/** 顶栏「更多」下拉菜单。 */
+const moreOpen = ref(false)
 const filter = ref<'all' | 'missing' | 'picked'>('all')
 /** 类别筛选（旧版：编号第 2 个字符，Q1xx…Q9xx）。 */
 const categories = ref<CategoryRow[]>([])
@@ -449,21 +451,27 @@ async function menuAct(kind: RowMenuKind) {
   }
 }
 
-// ---- 分隔条 ----
-function startDrag(event: MouseEvent) {
-  const startX = event.clientX
-  const startSplit = split.value
-  const width = (event.currentTarget as HTMLElement).parentElement?.getBoundingClientRect().width ?? 1
-  const move = (e: MouseEvent) => {
-    split.value = Math.min(0.7, Math.max(0.16, startSplit + (e.clientX - startX) / width))
+// ---- 检查器里的动作（大多转给单画布面板） ----
+/** 检查器的「加入 / 移出选型夹」就是当前编号那个勾。 */
+function toggleActivePick() {
+  if (!active.value) return
+  void pick.toggle(active.value)
+}
+
+/** 检查器「刷新」：列表与当前编号的详情 / 图片一起重读。 */
+async function refreshAll() {
+  await loadListing()
+  await refreshDetail()
+}
+
+/** 「更多 ▾ → 去重检查」：去重要在当前编号上看，没选中就先拦一下。 */
+function openDedupeMenu() {
+  moreOpen.value = false
+  if (!active.value) {
+    app.setStatus('先在清单里选一个编号，再做去重检查', 'error')
+    return
   }
-  const up = () => {
-    void app.persistSplit(split.value)
-    window.removeEventListener('mousemove', move)
-    window.removeEventListener('mouseup', up)
-  }
-  window.addEventListener('mousemove', move)
-  window.addEventListener('mouseup', up)
+  showDedupe.value = true
 }
 
 useHotkeys(() => [
@@ -475,13 +483,6 @@ useHotkeys(() => [
 ])
 
 onMounted(async () => {
-  try {
-    const { uiState } = await import('../api/settings')
-    const ui = await uiState()
-    if (ui.pickRatio > 0) pickRatio.value = ui.pickRatio
-  } catch {
-    /* 读不到就用默认比例 */
-  }
   void loadListing()
   // PDF 取图窗口挂完图会广播一声，这里刷新挂图状态（旧版也是挂完自动刷新）。
   // 必须走 refreshDetail：挂图是**原地覆盖**同名文件（`{编号}-{槽位}-裁剪.png`），
@@ -533,66 +534,56 @@ watch(
 
 <template>
   <div class="view">
-    <div class="toolbar">
+    <!-- 顶栏 48px：标题 + 计数 · 搜索 · 体检 · 更多▾（方案 B 演示稿的 .topbar） -->
+    <div class="topbar">
+      <div class="page-title">
+        <h1>标准件目录</h1>
+        <span>
+          共 <b>{{ rows.length }}</b> 个编号 · 缺图 <b>{{ missingCount }}</b> · 选型
+          <b>{{ picks.length }}</b>
+        </span>
+      </div>
+      <span class="fill" />
       <el-input
         v-model="keyword"
         class="catalog-search"
         :prefix-icon="Search"
-        placeholder="（空格=且，中文逗号=或）"
+        placeholder="搜索编号 / 品名（空格=且）"
         clearable
       />
-      <span class="sep" />
-      <el-button :icon="Refresh" @click="loadListing()">刷新</el-button>
       <el-button :icon="View" @click="showAudit = true">体检</el-button>
-      <el-button :icon="Picture" @click="previewActive">看大图</el-button>
-      <el-button @click="openCheckDoc">校核文件</el-button>
-      <el-button @click="showHistory = true">图片历史</el-button>
-      <el-button @click="showEditHistory = true">条目历史</el-button>
+      <el-button @click="moreOpen = !moreOpen">更多 ▾</el-button>
+      <div v-if="moreOpen" class="menu-mask" @click="moreOpen = false" />
+      <div v-if="moreOpen" class="more-menu">
+        <button type="button" @click="moreOpen = false; previewActive()">看大图</button>
+        <button type="button" @click="moreOpen = false; openCheckDoc()">校核文件</button>
+        <button type="button" @click="moreOpen = false; showHistory = true">图片历史</button>
+        <button type="button" @click="moreOpen = false; showEditHistory = true">条目历史</button>
+        <button type="button" @click="openDedupeMenu">去重检查</button>
+      </div>
     </div>
 
-    <!-- 类别：紧跟在搜索框下面一行（旧版 catalog_filters 就在搜索行下面） -->
-    <div v-if="categories.length > 0" class="cats">
-      <span class="hint cat-label">类别</span>
-      <el-button
-        size="small"
-        :type="category === null ? 'primary' : 'default'"
-        @click="category = null"
-      >
-        全部<span class="count">{{ rows.length }}</span>
-      </el-button>
-      <el-button
+    <!-- 类别：一整行横跨工具页宽度，放不下就横向滚动（方案 B 的 .catbar 胶囊） -->
+    <div v-if="categories.length > 0" class="catbar">
+      <button type="button" class="cat" :class="{ on: category === null }" @click="category = null">
+        全部<b>{{ rows.length }}</b>
+      </button>
+      <button
         v-for="cat in categories"
         :key="cat.key"
-        size="small"
-        :type="category === cat.key ? 'primary' : 'default'"
+        type="button"
+        class="cat"
+        :class="{ on: category === cat.key }"
         :title="cat.name ? `${cat.name} · ${cat.count} 条` : `${cat.count} 条`"
         @click="category = cat.key"
       >
-        {{ cat.label }}<span v-if="cat.name" class="cat-name">{{ cat.name }}</span
-        ><span class="count">{{ cat.count }}</span>
-      </el-button>
+        {{ cat.label }} {{ cat.name }}<b>{{ cat.count }}</b>
+      </button>
     </div>
 
-    <div class="body">
-      <div class="pane-left" :style="{ width: `${split * 100}%` }">
-        <!-- 选型夹（旧版占左栏 pick_ratio 高度；拖下边界调比例） -->
-        <PickTray
-          v-if="picks.length > 0 && pickOpen"
-          :picks="picks"
-          :ratio="pickRatio"
-          :options-of="pick.optionsOf"
-          @select="selectCode"
-          @remove="(code: string) => pick.toggle(code)"
-          @clear="pick.clear"
-          @copy="pick.copy"
-          @close="pickOpen = false"
-          @update:ratio="(value: number) => (pickRatio = value)"
-          @commit="(value: number) => void app.persistPickRatio(value)"
-        />
-        <div v-else-if="picks.length > 0" class="pick-collapsed" @click="pickOpen = true">
-          选型夹 {{ picks.length }} 条（点开）
-        </div>
-
+    <div class="b-body">
+      <!-- 左：272px 窄清单（两行式：编号+挂图点 / 品名；行首勾选 = 选型） -->
+      <div class="b-left">
         <CatalogList
           :rows="shown"
           :total="rows.length"
@@ -611,20 +602,8 @@ watch(
         />
       </div>
 
-      <div class="splitter" @mousedown.prevent="startDrag" />
-
-      <div class="pane-right">
-        <CatalogDetailPane
-          :detail="detail"
-          :group="groupCtx"
-          :active="active"
-          :slot-names="slotNames"
-          :loading="loadingDetail"
-          @edit="openEdit"
-          @share="shareGroupWithActive"
-          @jump="jumpMember"
-        />
-
+      <!-- 中：一张大画布（槽位页签 + 底部三张缩略图卡） -->
+      <div class="pane-center">
         <SlotPanel
           v-if="active"
           ref="slotPanel"
@@ -633,6 +612,60 @@ watch(
           @preview="openPreview"
           @pdf="openPdf"
         />
+        <div v-else class="center-empty hint">从左边目录里挑一个编号查看图片</div>
+      </div>
+
+      <!-- 右：268px 检查器 + 右下角选型夹摘要条 -->
+      <div class="b-right">
+        <CatalogDetailPane
+          :detail="detail"
+          :group="groupCtx"
+          :active="active"
+          :slot-names="slotNames"
+          :loading="loadingDetail"
+          :picked="pickSet.has(active)"
+          @edit="openEdit"
+          @share="shareGroupWithActive"
+          @jump="jumpMember"
+          @toggle-pick="toggleActivePick"
+          @crop="slotPanel?.toggleCrop()"
+          @pdf="openPdf"
+          @swap="slotPanel?.swap()"
+          @folder="slotPanel?.openFolder()"
+          @refresh="refreshAll"
+        />
+
+        <!-- 选型夹抽屉：展开时在原位置往上长出完整选型夹（三段代号 / 复制清单 / 清空） -->
+        <div v-if="picks.length > 0 && pickOpen" class="pick-drawer">
+          <PickTray
+            :picks="picks"
+            :ratio="1"
+            :options-of="pick.optionsOf"
+            @select="selectCode"
+            @remove="(code: string) => pick.toggle(code)"
+            @clear="pick.clear"
+            @copy="pick.copy"
+            @close="pickOpen = false"
+            @update:ratio="() => {}"
+            @commit="() => {}"
+          />
+        </div>
+
+        <div class="b-tray">
+          <button
+            type="button"
+            class="pick-open"
+            :disabled="picks.length === 0"
+            :title="picks.length === 0 ? '在清单里勾选编号加入选型夹' : '展开 / 收起选型夹'"
+            @click="pickOpen = !pickOpen"
+          >
+            <el-icon class="tray-ico"><CopyDocument /></el-icon>
+            <span>选型夹 <b>{{ picks.length }}</b> 项</span>
+            <span v-if="picks.length > 0" class="tray-arrow">{{ pickOpen ? '▾' : '▴' }}</span>
+          </button>
+          <span class="fill" />
+          <el-button size="small" :disabled="picks.length === 0" @click="pick.copy">复制清单</el-button>
+        </div>
       </div>
     </div>
 
@@ -664,81 +697,5 @@ watch(
 </template>
 
 <style scoped>
-/* 类别：一整行横跨工具页宽度，放不下就横向滚动 */
-.cats {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-  overflow-x: auto;
-  white-space: nowrap;
-}
-
-.cat-label {
-  flex: none;
-  margin-right: 4px;
-}
-
-.cats .count {
-  margin-left: 4px;
-  font-size: 10px;
-  color: var(--hint-text);
-}
-
-.cats .cat-name {
-  margin-left: 4px;
-  font-size: 10px;
-  color: var(--hint-text);
-}
-
-.catalog-search {
-  max-width: 300px;
-}
-
-.body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
-.pane-left {
-  flex: none;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-}
-
-.pick-collapsed {
-  flex: none;
-  padding: 3px 8px;
-  font-size: 11px;
-  color: var(--accent-deep);
-  background: var(--accent-soft);
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.splitter {
-  width: 5px;
-  flex: none;
-  cursor: col-resize;
-}
-
-.splitter:hover {
-  background: var(--accent-soft);
-}
-
-.pane-right {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-}
+@import '../components/catalog/catalogShell.css';
 </style>

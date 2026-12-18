@@ -1,5 +1,5 @@
 /**
- * 解析结果表的纯转换：一条 `RecordRow` → 表格里那一行要显示的字。
+ * 解析结果的纯转换：一条 `RecordRow` → 列表行 / 检查器要显示的字。
  *
  * 只做取值和判定，不碰 DOM、不碰 store —— 这样「哪一列取哪个字段」「异常挂什么标签」
  * 都能被单测钉住，改列的时候不会牵动视图。
@@ -10,24 +10,7 @@
  */
 import type { RecordRow } from '../api/parser'
 
-/**
- * 表头。列的顺序在这里定，宽度在 `RecordTable.vue` 的 grid 里定，两处要一起改。
- *
- * `key` 除了给 `v-for` 当 key，还生成表头与单元格共用的 `col-<key>` 类 ——
- * 窄窗口靠这个类整列收掉（表头和格子必须同时收，否则列宽会整体错一格）。
- */
-export const TABLE_COLUMNS = [
-  { key: 'idx', label: '#' },
-  { key: 'code', label: '编号' },
-  { key: 'name', label: '品种名称' },
-  { key: 'spec', label: '规格' },
-  { key: 'material', label: '材料' },
-  { key: 'surface', label: '表面' },
-  { key: 'standard', label: '采用标准' },
-  { key: 'state', label: '状态' }
-] as const
-
-/** 表格里固定显示的字段（`values` 的键）。名称列单独处理，其余按这个顺序取。 */
+/** 固定取值的字段（`values` 的键）。名称列单独处理。 */
 export const TABLE_FIELDS = {
   spec: '尺寸规格代号',
   material: '机械性能/材料代号',

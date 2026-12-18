@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * 目录左栏的清单：筛子（全部 / 缺图 / 选型）、表头、行。
+ * 目录左栏的清单（方案 B 的窄清单，272px）：筛选胶囊 + 两行式行。
+ *
+ * 第一行：勾选框（= 加入 / 移出选型夹）+ 编号 + 三个挂图圆点；
+ * 第二行：品名（放不下省略）。
  *
  * 纯展示 + 转发：勾选、选中、双击看大图、右键菜单都 emit 回 `CatalogView`，
  * 它才知道该改哪份状态（选型夹在 `useCatalogPick` 里，选中在视图里）。
  * 行上那三个小圆点是三个槽位的挂图标记，顺序跟 `slotNames` 一致。
- *
- * 注意：这个文件以前有一版「自己管筛子、自己算计数」的旧实现，但从来没被视图引用过；
- * 现在换成与 `CatalogView` 真正配套的这版，筛选规则统一在 `ui/catalogPick.ts`。
  */
 import type { CatalogRow } from '../../api/catalog'
 import type { CatalogFilter } from '../../ui/catalogPick'
@@ -37,104 +37,167 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="chips">
-    <el-radio-group
-      :model-value="filter"
-      size="small"
-      @update:model-value="
-        (value: string | number | boolean | undefined) => emit('update:filter', value as CatalogFilter)
-      "
-    >
-      <el-radio-button value="all">全部 {{ total }}</el-radio-button>
-      <el-radio-button value="missing">缺图 {{ missing }}</el-radio-button>
-      <el-radio-button value="picked">选型 {{ pickedCount }}</el-radio-button>
-    </el-radio-group>
-    <span class="fill" />
-  </div>
-
-  <div class="head">
-    <span class="c-check" />
-    <span class="c-code">编号</span>
-    <span class="c-name">产品名称</span>
-    <span class="c-dots">挂图</span>
-  </div>
-
-  <div class="list scroll" @click="emit('blank')">
-    <div
-      v-for="row in rows"
-      :key="row.code"
-      class="row"
-      :class="{ active: row.code === active, picked: pickedCodes.has(row.code) }"
-      :data-code="row.code"
-      @click="emit('select', row.code)"
-      @dblclick="emit('preview')"
-      @contextmenu.prevent="emit('menu', row, $event)"
-    >
-      <span class="c-check" @click.stop="emit('toggle-pick', row.code)">
-        <input type="checkbox" :checked="pickedCodes.has(row.code)" />
-      </span>
-      <span class="c-code mono">{{ row.code }}</span>
-      <span class="c-name">{{ row.name }}</span>
-      <span class="c-dots">
-        <i
-          v-for="(slot, i) in slotNames"
-          :key="slot"
-          class="dot"
-          :class="{ on: row.slots[i] }"
-          :title="`${slot}：${row.slots[i] ? '已挂图' : '缺图'}`"
-        />
-      </span>
+  <div class="list-pane">
+    <div class="b-ltop">
+      <div class="seg">
+        <button
+          type="button"
+          :class="{ on: filter === 'all' }"
+          @click="emit('update:filter', 'all')"
+        >
+          全部<i>{{ total }}</i>
+        </button>
+        <button
+          type="button"
+          :class="{ on: filter === 'missing' }"
+          @click="emit('update:filter', 'missing')"
+        >
+          缺图<i>{{ missing }}</i>
+        </button>
+        <button
+          type="button"
+          :class="{ on: filter === 'picked' }"
+          @click="emit('update:filter', 'picked')"
+        >
+          选型<i>{{ pickedCount }}</i>
+        </button>
+      </div>
     </div>
-    <el-empty v-if="rows.length === 0" description="没有符合筛选的编号" :image-size="60" />
+
+    <div class="list scroll" @click="emit('blank')">
+      <div
+        v-for="row in rows"
+        :key="row.code"
+        class="row"
+        :class="{ active: row.code === active, picked: pickedCodes.has(row.code) }"
+        :data-code="row.code"
+        :title="`${row.code} ${row.name}`"
+        @click="emit('select', row.code)"
+        @dblclick="emit('preview')"
+        @contextmenu.prevent="emit('menu', row, $event)"
+      >
+        <span
+          class="c-check"
+          :class="{ on: pickedCodes.has(row.code) }"
+          role="checkbox"
+          :aria-checked="pickedCodes.has(row.code)"
+          title="加入 / 移出选型"
+          @click.stop="emit('toggle-pick', row.code)"
+        >
+          <input type="checkbox" :checked="pickedCodes.has(row.code)" tabindex="-1" />
+          <svg v-if="pickedCodes.has(row.code)" class="tick" viewBox="0 0 12 12" aria-hidden="true">
+            <path
+              d="M2.4 6.2 5 8.7 9.6 3.6"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </span>
+        <div class="b-main">
+          <div class="b-l1">
+            <span class="code mono">{{ row.code }}</span>
+            <span class="fill" />
+            <span class="c-dots">
+              <i
+                v-for="(slot, i) in slotNames"
+                :key="slot"
+                class="dot"
+                :class="{ on: row.slots[i] }"
+                :title="`${slot}：${row.slots[i] ? '已挂图' : '缺图'}`"
+              />
+            </span>
+          </div>
+          <div class="b-l2">{{ row.name }}</div>
+        </div>
+      </div>
+      <el-empty v-if="rows.length === 0" description="没有符合筛选的编号" :image-size="60" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.chips {
+.list-pane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.b-ltop {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+  padding: 10px 10px 6px;
 }
 
-.chips :deep(.el-radio-group) {
-  flex-wrap: nowrap;
-}
-
-.chips :deep(.el-radio-button__inner) {
-  padding: 4px 10px;
-}
-
-.head,
-.row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
-.head {
+/* 筛选胶囊：全部 / 缺图 / 选型 */
+.seg {
+  display: inline-flex;
   flex: none;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+}
+
+.seg button {
   height: 24px;
-  color: var(--muted);
-  font-size: 11px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.seg button i {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.seg button:hover {
+  color: var(--color-text);
+}
+
+.seg button.on {
+  background: var(--color-surface);
+  color: var(--color-accent-deep);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.seg button.on i {
+  opacity: 0.9;
+  color: var(--color-accent);
 }
 
 .list {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 8px;
+  padding: 2px 0 8px;
 }
 
 .row {
-  height: 25px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 9px;
+  margin: 1px 6px;
+  border-radius: 8px;
   cursor: default;
+  min-width: 0;
 }
 
 .row:hover {
@@ -142,46 +205,95 @@ const emit = defineEmits<{
 }
 
 .row.active {
-  background: var(--accent-soft);
+  background: var(--color-accent-soft-subtle);
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
-.row.picked .c-code {
-  color: var(--spec-ok);
+.b-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.c-check {
-  width: 16px;
-  flex: none;
+.b-l1 {
   display: flex;
   align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
-.c-check input {
-  width: 12px;
-  height: 12px;
-  margin: 0;
-  padding: 0;
-  cursor: pointer;
-}
-
-.c-code {
-  width: 64px;
-  flex: none;
-  color: var(--accent-deep);
+.code {
+  font-size: 12.5px;
   font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
 }
 
-.c-name {
-  flex: 1;
-  overflow: hidden;
+.row.active .code {
+  color: var(--color-accent-deep);
+}
+
+.b-l2 {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
   white-space: nowrap;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.c-dots {
-  width: 46px;
+.row.active .b-l2 {
+  color: var(--color-text-secondary);
+}
+
+/* 行首勾选框 = 选型夹；真 checkbox 透明盖在上面，键盘和测试都能点到 */
+.c-check {
+  position: relative;
   flex: none;
-  display: flex;
+  width: 15px;
+  height: 15px;
+  display: inline-grid;
+  place-items: center;
+  border: 1.3px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-on-accent);
+  cursor: pointer;
+  transition:
+    background-color 0.1s linear,
+    border-color 0.1s linear;
+}
+
+.c-check:hover {
+  border-color: var(--color-accent);
+}
+
+.c-check.on {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.c-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tick {
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.c-dots {
+  flex: none;
+  display: inline-flex;
   gap: 4px;
   align-items: center;
   justify-content: flex-end;
@@ -191,12 +303,12 @@ const emit = defineEmits<{
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--border);
+  background: var(--color-border);
   display: inline-block;
 }
 
 .dot.on {
-  background: var(--spec-ok);
+  background: var(--color-success);
 }
 
 .fill {

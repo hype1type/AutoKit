@@ -250,6 +250,22 @@ pub fn templates_dir() -> PathBuf {
     data_dir().join("templates")
 }
 
+/// 端子代号书目录：`data/terminal-codes/<公司id>.json`。
+///
+/// 一册一个文件（跟模板同一个理由）。内置两册（通用 DIN / YX）在首启时从这里
+/// 落盘 —— 落过之后用户改的就是他的那份，不再被内置内容覆盖。
+pub fn terminal_dir() -> PathBuf {
+    data_dir().join("terminal-codes")
+}
+
+/// 「当前用哪一本代号书」：`config/terminal.json`。
+///
+/// 放 config 而不是 data：这是「这个人/这家厂现在按哪套标准出图」的偏好，
+/// 不是内容数据 —— 丢掉重选一次就行，不该跟着备份/还原走。
+pub fn terminal_current_file() -> PathBuf {
+    config_dir().join("terminal.json")
+}
+
 /// 工具页数据目录：`data/pages/<页名>.json`。
 ///
 /// 一个工具页一个文件，页面里自带条目与它用的模板名；

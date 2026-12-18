@@ -1,0 +1,289 @@
+/* 标准件目录（方案 B「看图优先」）的外壳样式：顶栏 / 类别胶囊 / 三栏 / 右下选型夹摘要条。
+   在 CatalogView.vue 的 scoped style 里 @import，作用域跟着组件走；颜色走 
+   --color-* 主题令牌，深色主题自动跟着换。 */
+
+.view {
+  background: var(--color-bg);
+}
+
+/* 顶栏：标题 + 计数 · 搜索 · 体检 · 更多▾ */
+.topbar {
+  position: relative;
+  flex: none;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
+  z-index: 5;
+}
+
+.page-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+  min-width: 0;
+  margin-right: 4px;
+}
+
+.page-title h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.page-title span {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.page-title b {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
+
+.catalog-search {
+  width: 236px;
+  max-width: 236px;
+  flex: none;
+}
+
+.catalog-search :deep(.el-input__wrapper) {
+  height: 30px;
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+}
+
+.catalog-search :deep(.el-input__wrapper.is-focus) {
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-accent) inset, 0 0 0 3px var(--color-accent-border);
+}
+
+/* 「更多 ▾」下拉：和演示稿的 .menu 一致 */
+.menu-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.more-menu {
+  position: absolute;
+  top: 42px;
+  right: 12px;
+  z-index: 21;
+  min-width: 136px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more-menu button:hover {
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent-deep);
+}
+
+/* 类别胶囊行 */
+.catbar {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
+  scrollbar-width: none;
+}
+
+.catbar::-webkit-scrollbar {
+  display: none;
+}
+
+.cat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s linear, color 0.12s linear, border-color 0.12s linear;
+}
+
+.cat b {
+  font-weight: 500;
+  color: var(--color-text-faint);
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+
+.cat:hover {
+  background: var(--row-hover);
+}
+
+.cat.on {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-deep);
+  font-weight: 600;
+}
+
+.cat.on b {
+  color: var(--color-accent);
+}
+
+/* 三栏主体 */
+.b-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.b-left {
+  width: 272px;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border-subtle);
+}
+
+.pane-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+.center-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.b-right {
+  width: 268px;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+/* 右下角选型夹摘要条（点左边展开 / 收起完整选型夹） */
+.b-tray {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.pick-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.pick-open:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--color-text);
+}
+
+.pick-open:disabled {
+  cursor: default;
+}
+
+.tray-ico {
+  font-size: 13px;
+  color: var(--color-accent);
+}
+
+.b-tray b {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.tray-arrow {
+  font-size: 9px;
+  color: var(--color-text-faint);
+}
+
+/* 展开后的选型夹：固定高度长在摘要条上面，内部自己滚 */
+.pick-drawer {
+  flex: none;
+  height: 278px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.pick-drawer :deep(.pick) {
+  height: 100%;
+  border-bottom: none;
+}
+
+.pick-drawer :deep(.pick-drag) {
+  display: none;
+}
+
+.fill {
+  flex: 1;
+}

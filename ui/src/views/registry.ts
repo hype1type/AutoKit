@@ -91,6 +91,16 @@ const builtinTools: ToolDef[] = [
   },
 
   {
+    // 端子代号查询：按公司（代号表）检索代号 → 功能名。**不挂在线束页里** ——
+    // 它是「画图时随手查一下」的工具，不该先打开一条线束才能查（和接插件解析同理）。
+    id: 'terminal',
+    title: '端子查询',
+    icon: '端',
+    group: GROUP_PARTS,
+    component: defineAsyncComponent(() => import('./TerminalView.vue'))
+  },
+
+  {
     // 线束是「数据域」不是「工具」：孔位 / 导线 / 物料 / 完成度都围绕同一条线束，
     // 所以只有一个主入口，其余做成详情里的分区（多开平级页会让人来回跳，
     // 跳过去还得重建「在看哪条线束」的上下文）。

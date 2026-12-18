@@ -1,14 +1,19 @@
 <script setup lang="ts">
 /**
- * 目录右栏上半截：编号详情（标题、采用标准/备注/挂图状态/规格核对 的 2×2 表、
- * 同组成员跳转、借用来源）。
+ * 目录右栏的检查器（方案 B，268px，整列可滚动）：
  *
- * 纯展示：编辑条目、整组用本编号、跳到同组成员都 emit 出去 —— 这几个动作要改目录数据
- * 或者换选中项，都是 `CatalogView` 的事。`.detail-wrap` 也在这里，父组件只剩「右栏
- * 详情 + 图片区」两段。
+ *   编号名头 + 页次 / 分组标签
+ *   属性竖排：采用标准 / 备注 / 挂图状态（每槽一行）/ 规格核对
+ *   核对说明 / 借用来源
+ *   同组成员跳转（整组用本编号）
+ *   选型：加入 / 移出选型夹
+ *   操作：框选裁剪 / PDF 取图 / 交换槽位 / 打开文件夹 / 刷新 / 编辑条目
+ *
+ * 纯展示：所有动作都 emit 给 `CatalogView`（选型夹在 `useCatalogPick`，图片动作转给
+ * `SlotPanel` 暴露的方法，换选中在视图里）。
  */
 import { computed } from 'vue'
-import { Edit } from '@element-plus/icons-vue'
+import { Crop, Edit, FolderOpened, Picture, Refresh, Switch } from '@element-plus/icons-vue'
 
 import type { CatalogDetail, CatalogRow } from '../../api/catalog'
 import type { GroupContext } from '../../api/catalogGroup'
@@ -20,12 +25,20 @@ const props = defineProps<{
   active: string
   slotNames: string[]
   loading: boolean
+  /** 当前编号在不在选型夹里。 */
+  picked: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'edit', row: CatalogRow): void
   (e: 'share'): void
   (e: 'jump', code: string): void
+  (e: 'toggle-pick'): void
+  (e: 'crop'): void
+  (e: 'pdf'): void
+  (e: 'swap'): void
+  (e: 'folder'): void
+  (e: 'refresh'): void
 }>()
 
 /**
@@ -51,230 +64,361 @@ const members = computed(() => props.group?.members ?? [])
 </script>
 
 <template>
-  <div class="detail-wrap scroll">
+  <div class="ins-scroll">
     <div v-if="loading" class="hint pad">读取中…</div>
     <el-empty v-else-if="!detail" description="从左边的目录里挑一个编号" :image-size="70" />
-    <div v-else class="detail">
-      <div class="title-row">
-        <h2 class="code mono">{{ detail.row.code }}</h2>
-        <span class="name">{{ detail.row.name }}</span>
-        <el-tag v-if="detail.row.page > 0" size="small" effect="plain">
-          页次 {{ detail.row.page }}
-        </el-tag>
-        <!-- 分组就是「同一页」：显示页次，手动并组再单独标一个「手动分组」 -->
-        <el-tag size="small" effect="plain" type="info">
-          分组 {{ detail.row.page > 0 ? `P${detail.row.page}` : '无页次' }}
-        </el-tag>
-        <el-tag v-if="group?.manual" size="small" effect="plain" type="warning">手动分组</el-tag>
-        <span class="fill" />
-        <el-button
-          v-if="members.length > 1"
-          size="small"
-          text
-          title="这一组三个槽位都改用本编号的图（真借用）"
-          @click="emit('share')"
-        >
-          整组用本编号
-        </el-button>
-        <el-button size="small" :icon="Edit" @click="emit('edit', detail.row)">编辑条目</el-button>
+    <template v-else>
+      <div class="ins-h">
+        <div class="ins-code-row">
+          <span class="code mono">{{ detail.row.code }}</span>
+          <span class="name">{{ detail.row.name }}</span>
+        </div>
+        <div class="tag-row">
+          <span v-if="detail.row.page > 0" class="tag">页次 {{ detail.row.page }}</span>
+          <!-- 分组就是「同一页」：显示页次，手动并组再单独标一个「手动分组」 -->
+          <span class="tag">分组 {{ detail.row.page > 0 ? `P${detail.row.page}` : '无页次' }}</span>
+          <span v-if="group?.manual" class="tag warn">手动分组</span>
+        </div>
       </div>
 
-      <!--
-        固定 4 列的 2×2 表：两列宽度各占一半（label 固定 72px），
-        以前用 el-descriptions 时列宽跟着内容走，换一条编号就「跳」一下。
-      -->
-      <div class="kv">
-        <div class="kv-label">采用标准</div>
-        <div class="kv-value selectable">{{ detail.row.standard || '—' }}</div>
-        <div class="kv-label">备注</div>
-        <div class="kv-value selectable">{{ detail.row.remark || '—' }}</div>
-
-        <div class="kv-label">挂图状态</div>
-        <div class="kv-value">
-          <el-tag
-            v-for="(slot, i) in slotNames"
-            :key="slot"
-            size="small"
-            :type="detail.hasFile[i] ? 'success' : 'info'"
-            effect="plain"
-            class="slot-tag"
-          >
-            {{ slot }}{{ detail.hasFile[i] ? ' 已挂' : ' 缺图' }}
-          </el-tag>
-        </div>
-
-        <div class="kv-label">规格核对</div>
-        <div class="kv-value">
+      <div class="dl">
+        <span class="k">采用标准</span>
+        <span class="v selectable">{{ detail.row.standard || '—' }}</span>
+        <span class="k">备注</span>
+        <span class="v selectable">{{ detail.row.remark || '—' }}</span>
+        <span class="k">挂图状态</span>
+        <span class="v col">
+          <span v-for="(slot, i) in slotNames" :key="slot" class="st-row">
+            <i class="dot" :class="{ on: detail.hasFile[i] }" />{{ slot
+            }}<em :class="detail.hasFile[i] ? 'ok' : 'miss'">{{
+              detail.hasFile[i] ? '已挂' : '缺图'
+            }}</em>
+          </span>
+        </span>
+        <span class="k">规格核对</span>
+        <span class="v">
           <span
             v-if="detail.spec"
+            class="chk"
             :class="detail.spec.checkStatus === '符合' ? 'ok' : 'warn'"
             :title="detail.spec.summary || detail.spec.partKey"
           >
             {{ detail.spec.checkStatus || '—' }}
           </span>
-          <span v-else class="hint">—</span>
-          <!-- 同组零件：只显示代号，点了跳过去（旧版 catalog_group_bar 的等价物） -->
-          <template v-if="members.length > 1">
-            <span class="group-label">同组 {{ members.length }} 个</span>
-            <button
-              v-for="member in members"
-              :key="member"
-              type="button"
-              class="member-btn mono"
-              :class="{ current: member === active, data: dataSources.has(member) }"
-              :title="
-                member === active
-                  ? '当前编号'
-                  : `跳到 ${member}${dataSources.has(member) ? '（这一组的数据来自它）' : ''}`
-              "
-              @click="emit('jump', member)"
-            >
-              {{ member }}
-            </button>
-          </template>
-        </div>
+          <span v-else class="chk muted">—</span>
+        </span>
       </div>
-      <div v-if="detail.spec?.checkText" class="check-text hint">
+
+      <div v-if="detail.spec?.checkText" class="note-line">
         规格核对说明：{{ detail.spec.checkText }}
       </div>
       <!-- 旧版信息区那行「借用来源：表/图借自 X、Y」 -->
-      <div v-if="detail.borrowed.length" class="check-text hint">
+      <div v-if="detail.borrowed.length" class="note-line">
         借用来源：表/图借自 {{ detail.borrowed.join('、') }}
       </div>
-    </div>
+
+      <!-- 同组零件：只显示代号，点了跳过去（旧版 catalog_group_bar 的等价物） -->
+      <div v-if="members.length > 1" class="ins-sec">
+        <div class="sec-head">
+          <label>同组 {{ members.length }} 个 · 点代号跳转</label>
+          <span class="fill" />
+          <el-button
+            size="small"
+            text
+            title="这一组三个槽位都改用本编号的图（真借用）"
+            @click="emit('share')"
+          >
+            整组用本编号
+          </el-button>
+        </div>
+        <div class="chips-line">
+          <button
+            v-for="member in members"
+            :key="member"
+            type="button"
+            class="member-btn mono"
+            :class="{ current: member === active, data: dataSources.has(member) }"
+            :title="
+              member === active
+                ? '当前编号'
+                : `跳到 ${member}${dataSources.has(member) ? '（这一组的数据来自它）' : ''}`
+            "
+            @click="emit('jump', member)"
+          >
+            {{ member }}
+          </button>
+        </div>
+      </div>
+
+      <div class="ins-sec">
+        <label>选型</label>
+        <el-button class="pick-toggle" :class="{ picked }" :type="picked ? 'default' : 'primary'" @click="emit('toggle-pick')">
+          {{ picked ? '✓ 已加入选型 · 点击移出' : '＋ 加入选型夹' }}
+        </el-button>
+      </div>
+
+      <div class="ins-sec">
+        <label>操作</label>
+        <div class="act-grid">
+          <el-button size="small" :icon="Crop" @click="emit('crop')">框选裁剪</el-button>
+          <el-button size="small" :icon="Picture" @click="emit('pdf')">PDF 取图</el-button>
+          <el-button size="small" :icon="Switch" @click="emit('swap')">交换槽位</el-button>
+          <el-button size="small" :icon="FolderOpened" @click="emit('folder')">打开文件夹</el-button>
+          <el-button size="small" :icon="Refresh" @click="emit('refresh')">刷新</el-button>
+          <el-button size="small" :icon="Edit" @click="emit('edit', detail.row)">编辑条目</el-button>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.detail-wrap {
-  flex: none;
-  max-height: 46%;
+.ins-scroll {
+  flex: 1;
   min-height: 0;
-  display: flex;
   overflow: auto;
+  padding: 12px 13px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-surface);
 }
 
 .pad {
-  padding: 16px;
+  padding: 4px 0;
 }
 
-.detail {
-  flex: 1;
-  padding: 10px 14px;
+.ins-h {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
-.title-row {
+.ins-code-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
-.code {
+.ins-code-row .code {
   margin: 0;
-  font-size: 19px;
-  letter-spacing: 0.4px;
-  color: var(--accent-deep);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--color-accent-deep);
+  line-height: 1.15;
 }
 
-.name {
-  font-size: 14px;
+.ins-code-row .name {
+  font-size: 13px;
   font-weight: 600;
+  min-width: 0;
+  word-break: break-all;
 }
 
-.slot-tag {
-  margin-right: 6px;
-}
-
-/* 2×2 表：两列等宽（label 固定 72px），换编号时列宽不会跳 */
-.kv {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) 72px minmax(0, 1fr);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  font-size: 12.5px;
-}
-
-.kv > div {
+.tag-row {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
-  min-height: 27px;
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  background: var(--panel);
 }
 
-/* 单数格是标签列：淡底 + 灰字 */
-.kv > div:nth-child(odd) {
-  background: var(--toolbar-bg);
-  color: var(--muted);
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-surface-subtle);
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.tag.warn {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+}
+
+/* 属性竖排：左列标签 54px，右列值 */
+.dl {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 7px 8px;
+  align-items: start;
   font-size: 12px;
 }
 
-/* 每行第 4 格是行尾，不需要右边框；最后一行不需要下边框 */
-.kv > div:nth-child(4n) {
-  border-right: none;
+.dl .k {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  padding-top: 1px;
+  white-space: nowrap;
 }
 
-.kv > div:nth-last-child(-n + 4) {
-  border-bottom: none;
+.dl .v {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  word-break: break-all;
+  line-height: 1.5;
 }
 
-/* 同组编号按钮：比原来那行 11px 的 chip 大一号，代号本身看得清 */
+.dl .v.col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.selectable {
+  user-select: text;
+}
+
+.st-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.st-row em {
+  font-style: normal;
+  font-size: 10.5px;
+}
+
+.st-row em.ok {
+  color: var(--color-success);
+}
+
+.st-row em.miss {
+  color: var(--color-warning);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-border);
+  display: inline-block;
+  flex: none;
+}
+
+.dot.on {
+  background: var(--color-success);
+}
+
+.chk {
+  font-weight: 600;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.chk.ok {
+  color: var(--color-success);
+}
+
+.chk.warn {
+  color: var(--color-warning);
+}
+
+.chk.muted {
+  color: var(--color-text-faint);
+  font-weight: 400;
+}
+
+.note-line {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.ins-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.ins-sec > label,
+.sec-head label {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chips-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* 同组编号按钮 */
 .member-btn {
   padding: 0 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 12px;
   line-height: 19px;
   cursor: pointer;
 }
 
 .member-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent-deep);
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent-deep);
 }
 
 .member-btn.current {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-deep);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-deep);
   font-weight: 700;
   cursor: default;
 }
 
 /* 这一组的数据来自它：底边压一道强调色，不用再写「（数据）」那三个小字 */
 .member-btn.data {
-  box-shadow: inset 0 -2px 0 var(--spec-attention);
+  box-shadow: inset 0 -2px 0 var(--color-spec-attention);
 }
 
-.group-label {
-  margin-left: 6px;
-  font-size: 11px;
-  color: var(--hint-text);
-  white-space: nowrap;
+.pick-toggle {
+  width: 100%;
 }
 
-.check-text {
-  padding: 0 2px;
-  font-size: 11px;
+.pick-toggle.picked {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-deep);
+  font-weight: 600;
 }
 
-.ok {
-  color: var(--spec-ok);
+.act-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
-.warn {
-  color: var(--spec-attention);
+.act-grid :deep(.el-button) {
+  width: 100%;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 11.5px;
 }
 
 .fill {

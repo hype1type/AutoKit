@@ -881,7 +881,15 @@ export function signalOptions(
   const groups: { label: string; options: SignalOption[] }[] = []
   const known = new Set<string>()
 
-  for (const standard of RULE_STANDARDS) {
+  // 分组顺序：先按 `RULE_STANDARDS` 排（内置那几组的固定先后），再按规则里
+  // 出现的新分组补在后面 —— 用户导入自家代号表后分组名是他自己的（`YX`），
+  // 只认写死的那四个会让整册下拉变成空的。
+  const order: string[] = [...RULE_STANDARDS]
+  for (const rule of rules) {
+    if (!order.includes(rule.standard)) order.push(rule.standard)
+  }
+
+  for (const standard of order) {
     const options: SignalOption[] = []
     for (const rule of rules) {
       if (rule.standard !== standard) continue

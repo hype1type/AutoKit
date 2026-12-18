@@ -19,14 +19,14 @@ import type { FuseRow, GroundRow, PinRow } from '../../api/harness'
 import Mm2Input from '../common/Mm2Input.vue'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 import {
-  BUILTIN_RULES,
-  applyRule,
   descCandidates,
   matchSignal,
   normSignal,
   signalOptions,
   type SignalUsage
 } from '../../ui/signalRules'
+import { applyPinSignal, unmatchedCount } from '../../ui/pinState'
+import { useTerminalRules } from '../../composables/useTerminalBooks'
 
 const props = defineProps<{
   pins: PinRow[]
@@ -70,6 +70,12 @@ const KINDS = ['电源', '接地', '信号', '总线', '模拟', '屏蔽']
 const DIRS = ['入', '出', '双向']
 
 /**
+ * 当前公司那册端子代号表（设置里切换）：所有查表都走它，**不要退回
+ * `BUILTIN_RULES`** —— 那等于用户切了公司却没生效。
+ */
+const { rules: terminalRules, currentBook } = useTerminalRules()
+
+/**
  * 读一个字符串字段：缺键给空串。
  *
  * 孔位是从 JSON 文件起来的，老版本存的文件少几个键（`代号`、`描述来源`，甚至 `类型`）——
@@ -102,12 +108,12 @@ function usageTitle(pin: PinRow): string {
 }
 
 /**
- * 信号名下拉：内置规则 + 本束已有的写法，按出处分组。
+ * 端子代号下拉：当前那册代号表 + 本束已有的写法，按出处分组。
  *
  * 只有在「本束已用」里出现过、又不在任何规则里的名字才算另一组 —— 那多半是
  * 这个人自己的叫法，不该被规则的默认值盖掉。
  */
-const sigOptions = computed(() => signalOptions(props.usage ?? [], BUILTIN_RULES))
+const sigOptions = computed(() => signalOptions(props.usage ?? [], terminalRules.value))
 
 /**
  * 描述候选：同代号在本束里已经用过的说法 + 规则默认那句。
@@ -131,7 +137,7 @@ const descOptionsMap = computed(() => {
         }))
       })
     }
-    const rule = matchSignal(key, BUILTIN_RULES)?.rule
+    const rule = matchSignal(key, terminalRules.value)?.rule
     if (rule) {
       groups.push({
         label: `规则：${rule.standard}`,
@@ -148,14 +154,8 @@ function descOptionsOf(pin: PinRow): { label: string; options: { value: string; 
   return key ? (descOptionsMap.value.get(key) ?? []) : []
 }
 
-/** 代号认不出来（规则表里没有）的孔数：这些孔的描述得自己写。 */
-const unmatched = computed(
-  () =>
-    props.pins.filter(
-      (pin) =>
-        pin.state === '已用' && textOf(pin.signal).trim() && !matchSignal(textOf(pin.signal), BUILTIN_RULES)
-    ).length
-)
+/** 认不出的端子代号个数：这些孔的描述得自己写。 */
+const unmatched = computed(() => unmatchedCount(props.pins, terminalRules.value))
 
 /** 类型不在词表里的孔：`搭铁` 这种 —— 按类型做的检查会对它们静默失效。 */
 const offVocab = computed(
@@ -167,22 +167,11 @@ const offVocab = computed(
 )
 
 /**
- * 改信号名：代号跟着走，规则只填空位。
- *
- * 代号**不是**从旧值继承下来的 —— 信号名换了，代号必须换（`30` 改成 `CAN_H`
- * 还留着 `30` 的代号，后面的查重和校验全会认错）。描述只在空着 / 上一版是规则填的
- * 时候才刷新，手写过的留着。
+ * 改端子代号：内部代号跟着走、规则只填空位，**填了代号就把孔标成「已用」**。
+ * 规则本身在 `ui/pinState.ts`（纯函数，能单独测），这里只负责写回 + 标脏。
  */
 function onSignal(pin: PinRow, value: unknown): void {
-  const text = String(value ?? '').trim()
-  pin.signal = text
-  const hit = matchSignal(text, BUILTIN_RULES)
-  if (hit) {
-    pin.code = hit.rule.code
-    applyRule(pin, hit.rule)
-  } else {
-    pin.code = ''
-  }
+  applyPinSignal(pin, value, terminalRules.value)
   emit('dirty')
 }
 
@@ -272,10 +261,10 @@ function toneOf(state: string): string {
       <span v-if="padded" class="soft">
         这台是老数据：{{ padded }} 个字段缺失，已按空值读进来；保存一次就补齐
       </span>
-      <span v-if="incomplete">{{ incomplete }} 个已用孔没填信号名</span>
+      <span v-if="incomplete">{{ incomplete }} 个已用孔没填端子代号</span>
       <span v-if="noSource">{{ noSource }} 个电源 / 接地孔还没选来源</span>
       <span v-if="unmatched" class="soft">
-        {{ unmatched }} 个信号名不在规则表里：代号留空，描述要自己写
+        {{ unmatched }} 个端子代号在「{{ currentBook?.name || '当前代号表' }}」里认不出：代号留空，描述要自己写
       </span>
       <span v-if="offVocab" class="soft">
         {{ offVocab }} 个「类型」不在词表里（{{ KINDS.join(' / ') }}），按类型做的检查会对它们失效
@@ -296,7 +285,7 @@ function toneOf(state: string): string {
           <tr>
             <th class="c-no">孔号</th>
             <th class="c-state">状态</th>
-            <th class="c-signal">信号名</th>
+            <th class="c-signal">端子代号</th>
             <th class="c-desc">功能描述</th>
             <th class="c-kind">类型</th>
             <th class="c-dir">方向</th>
@@ -333,7 +322,7 @@ function toneOf(state: string): string {
                   allow-create
                   clearable
                   default-first-option
-                  placeholder="KL30 / GND / CAN_H"
+                  placeholder="30 / 15 / 77"
                   @update:model-value="(value: unknown) => onSignal(pin, value)"
                 />
                 <span

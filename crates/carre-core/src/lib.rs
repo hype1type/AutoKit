@@ -50,6 +50,7 @@ pub mod storage;
 mod store;
 pub mod tabular;
 pub mod template;
+pub mod terminal;
 pub mod thread;
 pub mod thumb;
 pub mod trash;

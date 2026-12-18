@@ -29,6 +29,7 @@ pub mod pdf;
 pub mod print;
 pub mod settings;
 pub mod system;
+pub mod terminal;
 
 /// 全部 command 的注册表。
 ///
@@ -303,5 +304,12 @@ catalog::catalog_audit,
         settings::set_topmost,
         settings::config_text,
         settings::backup_config,
+        terminal::terminal_books,
+        terminal::terminal_book,
+        terminal::terminal_book_save,
+        terminal::terminal_book_delete,
+        terminal::terminal_book_import,
+        terminal::terminal_current,
+        terminal::terminal_set_current,
     ]
 }

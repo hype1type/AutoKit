@@ -41,6 +41,7 @@ import LookPane from '../components/settings/LookPane.vue'
 import PathsPane from '../components/settings/PathsPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
 import SettingRow from '../components/settings/SettingRow.vue'
+import TerminalPane from '../components/settings/TerminalPane.vue'
 
 const app = useAppStore()
 
@@ -66,25 +67,10 @@ const macroDir = ref('')
 const limits = computed(() => settings.value?.limits)
 const ui = computed(() => settings.value?.ui)
 
-const NAV_DESC: Record<SettingsTab, string> = {
-  look: '主题、窗口、比例',
-  paths: 'Python、脚本、CATIA 宏',
-  data: '整库快照与恢复',
-  clean: '孤儿图片与回收站',
-  about: '版本、目录、注册'
-}
-
-const PAGE_DESC: Record<SettingsTab, string> = {
-  look: '配色和窗口行为只改界面，不动数据；布局比例会实时反映在下方预览里。',
-  paths: '配置 Python 解释器、脚本文件夹和 CATIA 宏目录；路径状态会在这里直接标出来。',
-  data: '备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。',
-  clean: '扫描孤儿图片、管理图片回收站；清理前不会改动现有页面数据。',
-  about: '当前版本、各类目录位置以及本机注册信息。'
-}
-
+const TABLE = TABS
 const heading = computed(() => ({
-  title: TABS.find((item) => item.value === tab.value)?.label ?? '设置',
-  desc: PAGE_DESC[tab.value]
+  title: TABLE.find((item) => item.value === tab.value)?.label ?? '设置',
+  desc: TABLE.find((item) => item.value === tab.value)?.pageDesc ?? ''
 }))
 
 function setTab(next: SettingsTab) {
@@ -392,6 +378,11 @@ onMounted(async () => {
               stroke-linecap="round"
             />
           </svg>
+          <svg v-else-if="item.value === 'terminal'" viewBox="0 0 16 16">
+            <rect x="2.4" y="3" width="11.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
+            <rect x="2.4" y="8.8" width="11.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
+            <path d="M5.2 5.1h.2M7.4 5.1h3.4M5.2 10.9h.2M7.4 10.9h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          </svg>
           <svg v-else-if="item.value === 'paths'" viewBox="0 0 16 16">
             <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
             <path d="m5 7 2 2-2 2M8.5 11H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
@@ -410,7 +401,7 @@ onMounted(async () => {
         </span>
         <span class="nav-text">
           <span class="nav-label">{{ item.label }}</span>
-          <span class="nav-desc">{{ NAV_DESC[item.value] }}</span>
+          <span class="nav-desc">{{ item.navDesc }}</span>
         </span>
       </button>
     </nav>
@@ -446,6 +437,9 @@ onMounted(async () => {
             @toggle-topmost="app.toggleTopmost()"
             @toggle-follow-cursor="app.toggleFollowCursor()"
           />
+
+          <!-- 端子代号：哪一册在用、条目编辑、导入导出（自己读盘，不占视图状态） -->
+          <TerminalPane v-else-if="tab === 'terminal'" />
 
           <PathsPane
             v-else-if="tab === 'paths'"

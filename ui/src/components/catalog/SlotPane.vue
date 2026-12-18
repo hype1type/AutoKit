@@ -25,6 +25,11 @@ const props = defineProps<{
   /** 每次重新读盘都加一：路径没变、文件被覆盖时靠它让 canvas 重新解码。 */
   revision: number
   code: string
+  /**
+   * 方案 B 的单画布模式：标题条由外面的槽位页签承担，这里只留画布本身，
+   * 并把自己包成一张圆角卡片（`SlotPanel` 传 true）。
+   */
+  bare?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -55,8 +60,8 @@ defineExpose({
 </script>
 
 <template>
-  <div class="cell" :class="{ active }" @click="emit('focus')">
-    <div class="pane-head">
+  <div class="cell" :class="{ active, bare }" @click="emit('focus')">
+    <div v-if="!bare" class="pane-head">
       <span class="bar" />
       <slot name="head">
         <span class="label">{{ name }}</span>
@@ -123,6 +128,16 @@ defineExpose({
 
 .cell:last-child {
   border-right: none;
+}
+
+/* 方案 B：单画布卡片（槽位页签在画布外面，不再自己画标题条） */
+.cell.bare {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+  min-height: 0;
+  margin: 8px 0;
 }
 
 /* 当前栏：标题左侧一根竖条（旧版就是这么标的，比 ▶ 这类字符更稳） */

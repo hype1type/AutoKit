@@ -74,12 +74,12 @@ describe('配对', () => {
 })
 
 describe('全路径', () => {
-  it('一站写成「接插件 孔 信号」', () => {
+  it('一站写成「接插件 孔 端子代号」', () => {
     expect(hopText(trace().hops[1])).toBe('HX-0101.C02 孔 1 KL30')
   })
 
-  it('没信号名就直说，不留空白', () => {
-    expect(hopText({ ...trace().hops[0], signal: '  ' })).toContain('（无信号名）')
+  it('没端子代号就直说，不留空白', () => {
+    expect(hopText({ ...trace().hops[0], signal: '  ' })).toContain('（无端子代号）')
   })
 
   it('穿过配对件的那站不写导线（它没有线号）', () => {

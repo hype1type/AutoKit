@@ -642,10 +642,10 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
     add({
       rule: 'pin-signal-empty',
       level: 'warn',
-      title: `${label(connector, pin)} 接了线，但信号名空着`,
+      title: `${label(connector, pin)} 接了线，但端子代号空着`,
       detail:
-        '断路 / 短路（net-open / net-short）只按信号名归网：这个孔没有信号名就进不了网分析，' +
-        '整条回路会悄悄绕过电气校验。把信号名补上，或者把这根线挪走。',
+        '断路 / 短路（net-open / net-short）只按端子代号归网：这个孔没有端子代号就进不了网分析，' +
+        '整条回路会悄悄绕过电气校验。把端子代号补上，或者把这根线挪走。',
       connectors: [connector],
       pins: [label(connector, pin)]
     })
@@ -787,7 +787,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
       level: 'error',
       title: `${names.join(' 与 ')} 短在一起了`,
       detail:
-        '同一个连通体里出现两个不同的信号名：要么是接线错了（两头接在同一处），要么是并接点把不同信号压在了一起。' +
+        '同一个连通体里出现两个不同的端子代号：要么是接线错了（两头接在同一处），要么是并接点把不同端子压在了一起。' +
         '电源和地短在一起会烧保险。',
       connectors: [...(connOfRoot.get(root) ?? [])],
       pins: keys.map((key) => keyLabel(key, label, groundName))

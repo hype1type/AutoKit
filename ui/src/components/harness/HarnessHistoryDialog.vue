@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * 左栏选一份历史快照，统一与「当前版本」对比（当前版本为基准，不再跨历史版本互比）。
+ * 左栏选一份历史快照，**以这份历史版本为基准**与当前版本对比（不再跨历史版本互比）。
+ * 也就是说差异列回答的是「这一版之后改了什么」：新增 = 之后加的，删减 = 之后删的。
  * **差异是后端读两份快照现算的**（接插件 / 孔位 / 导线 / 走向 / 线组 / 基本信息），
  * 前端只负责把 `sections` 画出来，不在这里再拼一套对比规则。
  *
@@ -61,7 +62,8 @@ async function loadDiff(): Promise<void> {
   }
   diffLoading.value = true
   try {
-    // 左 = 历史快照，右（空串）= 当前磁盘内容；展示时按「当前为基准」反转符号。
+    // 左 = 历史快照（基准），右（空串）= 当前磁盘内容；后端方向就是「历史 → 当前」，
+    // 与界面一致，不用反号。
     diff.value = await harnessCompare(props.harnessId, activeStamp.value, '')
   } catch (err) {
     diff.value = null
@@ -183,15 +185,15 @@ watch(
         <template v-else>
           <div class="cmp-bar">
             <div class="side-card side-a">
-              <span class="side-tag">基准 · 当前版本</span>
-              <span class="picked">当前内容（磁盘）</span>
-              <span class="side-stats">{{ versionText(currentInfo) }}</span>
+              <span class="side-tag">基准 · 历史版本</span>
+              <span class="picked mono">{{ leftCaption }}</span>
+              <span class="side-stats">{{ versionText(activeEntry) }}</span>
             </div>
             <span class="cmp-arrow">→</span>
             <div class="side-card side-b">
-              <span class="side-tag">对比 · 历史版本</span>
-              <span class="picked mono">{{ leftCaption }}</span>
-              <span class="side-stats">{{ versionText(activeEntry) }}</span>
+              <span class="side-tag">对比 · 当前版本</span>
+              <span class="picked">当前内容（磁盘）</span>
+              <span class="side-stats">{{ versionText(currentInfo) }}</span>
             </div>
             <div class="cmp-actions">
               <div class="cmp-summary" v-if="diff">

@@ -242,7 +242,8 @@ describe('控件接线', () => {
     const wrapper = mountView()
     await flushPromises()
     expect(wrapper.text()).toContain('34%')
-    expect(wrapper.text()).toContain('420 px')
+    // 解析页改成 C 方案后输入栏固定 286px，宽度滑杆不再可调（只剩一句说明）
+    expect(wrapper.text()).toContain('固定 286px')
     wrapper.findAllComponents({ name: 'ElSlider' })[0].vm.$emit('change', 0.5)
     await flushPromises()
     expect(mocks.saveUi).toHaveBeenCalledWith({ catalogSplit: 0.5 })

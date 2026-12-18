@@ -153,6 +153,12 @@
   overflow-y: auto;
 }
 
+/* 折起：用 class 隐藏而不是 v-if —— 打印稿要把折起的重新显示出来
+   （`PrintSheet.vue` 的 `.print-overlay .warn-list.folded`） */
+.warn-list.folded {
+  display: none;
+}
+
 /* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉）。
    展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
 .warn {

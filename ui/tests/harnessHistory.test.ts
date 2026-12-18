@@ -1,8 +1,9 @@
 /**
- * 整束版本历史弹窗：选历史版本 → 以当前版本为基准看新增/删减两列 → 确认恢复。
+ * 整束版本历史弹窗：选历史版本 → 以历史版本为基准看新增/删减两列 → 确认恢复。
  *
  * 差异内容来自后端 `harness_compare(history, '')`，这里钉住：
- * 固定与当前版本比、后端符号按「当前为基准」反转成新增/删减两列、恢复前确认并通知父重读。
+ * 固定与当前版本比、**基准是选中的历史版本**（后端方向就是历史 → 当前，不反号）、
+ * 恢复前确认并通知父重读。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -131,7 +132,7 @@ function mountDialog() {
 }
 
 describe('整束版本历史弹窗', () => {
-  it('打开就选最新一份，固定以当前版本为基准对比历史版本', async () => {
+  it('打开就选最新一份，以选中的历史版本为基准与当前版本对比', async () => {
     mountDialog()
     await flushPromises()
 
@@ -140,40 +141,40 @@ describe('整束版本历史弹窗', () => {
     const items = document.body.querySelectorAll('.ver-item')
     expect(items.length).toBe(2)
     expect(items[0].classList.contains('active')).toBe(true)
-    expect(document.body.textContent).toContain('基准 · 当前版本')
-    expect(document.body.textContent).toContain('对比 · 历史版本')
+    expect(document.body.textContent).toContain('基准 · 历史版本')
+    expect(document.body.textContent).toContain('对比 · 当前版本')
     expect(document.body.querySelector('.cmp-bar select')).toBeNull()
-    expect(document.body.textContent).toContain('以当前版本为基准')
-    // 后端 added = 当前有、历史无 → 恢复会删减它（不是新增）
-    const removedCol = document.body.querySelector('.diff-col.del')?.textContent ?? ''
-    expect(removedCol).toContain('W0003')
-    expect(removedCol).toContain('删减')
-    expect(document.body.querySelector('.diff-col.add')?.textContent).toContain('恢复不会新增内容')
+    expect(document.body.textContent).toContain('以历史版本为基准')
+    // 后端 added = 当前有、历史无 → 这一版之后新增的
+    const addedCol = document.body.querySelector('.diff-col.add')?.textContent ?? ''
+    expect(addedCol).toContain('W0003')
+    expect(addedCol).toContain('新增')
+    expect(document.body.querySelector('.diff-col.del')?.textContent).toContain('这一版之后没有删减内容')
     expect(document.body.textContent).toContain('1 处差异')
   })
 
-  it('新增/删减分两列，修改项分别显示历史新值与当前旧值', async () => {
+  it('新增/删减分两列，修改项分别显示现在的值和原来的值', async () => {
     vi.mocked(harnessCompare).mockResolvedValue(diffMixed)
     mountDialog()
     await flushPromises()
 
     const addCol = document.body.querySelector('.diff-col.add')?.textContent ?? ''
     const delCol = document.body.querySelector('.diff-col.del')?.textContent ?? ''
-    // 历史有、当前无 → 恢复后会新增
-    expect(addCol).toContain('历史版本有 · 当前版本没有（恢复后会加上）')
-    expect(addCol).toContain('W0001')
+    // 当前有、历史无 → 这一版之后新增的
+    expect(addCol).toContain('当前版本有 · 这一版历史没有（之后新加的）')
+    expect(addCol).toContain('W0003')
     expect(addCol).toContain('新增')
-    expect(addCol).toContain('修改 · 恢复后')
-    expect(addCol).toContain('旧线束名')
-    // 当前有、历史无 → 恢复后会删减
-    expect(delCol).toContain('当前版本有 · 历史版本没有（恢复后会去掉）')
-    expect(delCol).toContain('W0003')
+    expect(addCol).toContain('修改 · 现在')
+    expect(addCol).toContain('新线束名')
+    // 历史有、当前无 → 这一版之后删掉的
+    expect(delCol).toContain('历史版本有 · 当前版本没有（之后删掉的）')
+    expect(delCol).toContain('W0001')
     expect(delCol).toContain('删减')
-    expect(delCol).toContain('修改 · 当前值')
-    expect(delCol).toContain('新线束名')
-    // 恢复后历史值进新增列，当前值进删减列，不串列
-    expect(addCol).not.toContain('新线束名')
-    expect(delCol).not.toContain('旧线束名')
+    expect(delCol).toContain('修改 · 原来')
+    expect(delCol).toContain('旧线束名')
+    // 现在值进新增列、原值进删减列，不串列
+    expect(addCol).not.toContain('旧线束名')
+    expect(delCol).not.toContain('新线束名')
 
     const summary = document.body.querySelector('.diff-summary')?.textContent ?? ''
     expect(summary).toContain('新增 1 项')

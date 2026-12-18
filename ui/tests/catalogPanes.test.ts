@@ -5,7 +5,7 @@
  * 而在接线：props 名、事件名对不上，编译期查不出来，运行时才炸。所以这里挂真的
  * Element Plus，只点几下、看事件有没有正确冒出去。
  */
-import ElementPlus, { ElRadioGroup } from 'element-plus'
+import ElementPlus from 'element-plus'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -68,7 +68,7 @@ describe('CatalogList', () => {
     const rendered = wrapper.findAll('.row')
     expect(rendered).toHaveLength(2)
     expect(wrapper.find('.row.active').text()).toContain('Q1001')
-    expect(wrapper.text()).toContain('全部 2')
+    expect(wrapper.find('.seg').text().replace(/\s+/g, '')).toContain('全部2')
   })
 
   it('点行 → select；点勾选泡 → toggle-pick（不连带选中）', async () => {
@@ -100,10 +100,15 @@ describe('CatalogList', () => {
     expect(wrapper.emitted('blank')).toHaveLength(1)
   })
 
-  it('筛子改动从 el-radio-group 落成 update:filter', async () => {
+  it('筛子改动从筛选胶囊落成 update:filter', async () => {
     const wrapper = mountList()
-    wrapper.findComponent(ElRadioGroup).vm.$emit('update:modelValue', 'missing')
-    await nextTick()
+    const buttons = wrapper.findAll('.seg button')
+    expect(buttons.map((item) => item.text().replace(/\s+/g, ''))).toEqual([
+      '全部2',
+      '缺图1',
+      '选型0'
+    ])
+    await buttons[1].trigger('click')
     expect(wrapper.emitted('update:filter')?.[0]).toEqual(['missing'])
   })
 
@@ -201,13 +206,20 @@ describe('CatalogDetail', () => {
     shares: {}
   }
 
-  function mountDetail(patch: { detail?: CatalogDetail | null; group?: GroupContext | null } = {}) {
+  function mountDetail(
+    patch: {
+      detail?: CatalogDetail | null
+      group?: GroupContext | null
+      picked?: boolean
+    } = {}
+  ) {
     return mountIn(CatalogDetailPane, {
       detail: patch.detail === undefined ? detail : patch.detail,
       group: patch.group === undefined ? group : patch.group,
       active: 'Q1001',
       slotNames: ['标准件', '技术条件', '规格'],
-      loading: false
+      loading: false,
+      picked: patch.picked ?? false
     })
   }
 
@@ -221,8 +233,33 @@ describe('CatalogDetail', () => {
 
   it('挂图状态按 hasFile 标已挂 / 缺图', () => {
     const wrapper = mountDetail()
-    const tags = wrapper.findAll('.slot-tag').map((item) => item.text())
-    expect(tags).toEqual(['标准件 已挂', '技术条件 缺图', '规格 缺图'])
+    const rows = wrapper.findAll('.st-row').map((item) => item.text().replace(/\s+/g, ''))
+    expect(rows).toEqual(['标准件已挂', '技术条件缺图', '规格缺图'])
+  })
+
+  it('选型按钮跟着 picked 变，点了发 toggle-pick', async () => {
+    const single = mountDetail()
+    expect(single.find('.pick-toggle').text()).toContain('加入选型夹')
+    await single.find('.pick-toggle').trigger('click')
+    expect(single.emitted('toggle-pick')).toHaveLength(1)
+    const picked = mountDetail({ picked: true })
+    expect(picked.find('.pick-toggle').text()).toContain('已加入选型')
+  })
+
+  it('检查器里的操作按钮各自发对应事件', async () => {
+    const wrapper = mountDetail()
+    const byText = (label: string) =>
+      wrapper.findAll('.el-button').find((item) => item.text() === label)
+    for (const [label, event] of [
+      ['框选裁剪', 'crop'],
+      ['PDF 取图', 'pdf'],
+      ['交换槽位', 'swap'],
+      ['打开文件夹', 'folder'],
+      ['刷新', 'refresh']
+    ] as const) {
+      await byText(label)?.trigger('click')
+      expect(wrapper.emitted(event)).toHaveLength(1)
+    }
   })
 
   it('借用来源和规格核对说明都显示出来', () => {
@@ -265,7 +302,8 @@ describe('CatalogDetail', () => {
       group: null,
       active: '',
       slotNames: ['标准件', '技术条件', '规格'],
-      loading: true
+      loading: true,
+      picked: false
     })
     expect(loading.text()).toContain('读取中')
   })

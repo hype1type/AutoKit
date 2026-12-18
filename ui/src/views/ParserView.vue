@@ -3,7 +3,8 @@
  * 标准件解析（旧版 tools/parser）。
  *
  * 界面只负责「摆」：拆行、查重、组记录、筛选、导出全在 Rust 侧
- * （迁移文档 §1 铁律 2）。这里调 command 拿卡片数据，画出来。
+ * （迁移文档 §1 铁律 2）。这里调 command 拿数据，按 C 方案摆成
+ * 「左输入栏 · 中结果列表 · 右详情检查器」（与 `docs/parser-redesign-ui.html` 的 C 一致）。
  *
  * 快捷键（与旧版 keys.rs 一致）：
  *   Ctrl+Enter 解析 · Ctrl+S 导出 TXT · Ctrl+Shift+S 导出 CSV ·
@@ -11,7 +12,6 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { Delete, Download, Refresh, Upload } from '@element-plus/icons-vue'
 
 import {
   clearMarks,
@@ -44,7 +44,8 @@ import { useHotkeys } from '../ui/hotkeys'
 import { inputLineCount, tableRowsOf, type TableRow } from '../ui/parserTable'
 import FieldPanel from '../components/parser/FieldPanel.vue'
 import HistoryPanel from '../components/parser/HistoryPanel.vue'
-import RecordTable from '../components/parser/RecordTable.vue'
+import ParserInspector from '../components/parser/ParserInspector.vue'
+import ParserResultList from '../components/parser/ParserResultList.vue'
 
 const app = useAppStore()
 
@@ -59,8 +60,13 @@ const busy = ref(false)
 const config = ref<ParserConfig | null>(null)
 const showFields = ref(false)
 const showHistory = ref(false)
-const inputWidth = ref(app.parserInputWidth || 420)
-const focusedIndex = ref(-1)
+/**
+ * 选中行的 `record.index`（不是数组下标）。
+ *
+ * 筛选 / 搜索会把 `records` 换成子集，下标会变，而 `index` 是解析时发的、不会变；
+ * 按它记选中，换筛子时同一条还选得中，掉出筛选范围就回落到第一条。
+ */
+const selectedKey = ref<number | null>(null)
 
 // ---- 导出项 ----
 /** 「录入状态」不是解析字段，是导出时算出来的列，单独用这个名字表示。 */
@@ -131,21 +137,7 @@ async function saveExportItems() {
   toastOk(`导出项已保存（${picked.length} 项）`)
 }
 
-const FILTERS: { id: RecordFilter; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'dup', label: '重复' },
-  { id: 'warn', label: '告警' },
-  { id: 'error', label: '错误' },
-  { id: 'unmarked', label: '未录入' },
-  { id: 'marked', label: '已录入' }
-]
-
-/** 某个筛子有多少条（徽标）。0 的淡显，但不隐藏 —— 位置固定才好按习惯点。 */
-function countOf(id: RecordFilter): number {
-  return counts.value[id]
-}
-
-/** 表格要显示的行（纯转换在 `ui/parserTable.ts`，这里只管算一次）。 */
+/** 列表要显示的行（纯转换在 `ui/parserTable.ts`，这里只管算一次）。 */
 const tableRows = computed(() => tableRowsOf(records.value))
 
 /** 输入栏底部那行：空行不算，与解析侧一致。 */
@@ -159,6 +151,14 @@ const fastText = computed(
 )
 const markedCount = computed(() => records.value.filter((r) => r.batchMarked).length)
 const inputVisible = computed(() => app.inputPaneVisible)
+
+/** 选中那条在当前筛选结果里的位置（0 起；-1 = 没选中 / 已掉出筛选）。 */
+const selectedPos = computed(() => records.value.findIndex((r) => r.index === selectedKey.value))
+/** 检查器要画的那一行。 */
+const selectedRow = computed<TableRow | null>(() => {
+  const pos = selectedPos.value
+  return pos >= 0 ? (tableRows.value[pos] ?? null) : null
+})
 
 let searchTimer = 0
 
@@ -182,6 +182,7 @@ async function runParse() {
     const result = await parseCodes(input.value)
     batch.value = result
     records.value = result.records
+    selectedKey.value = null
     toast(result.summary, result.fail > 0 ? 'error' : 'ok')
     await refreshFiltered()
   } catch (err) {
@@ -196,14 +197,31 @@ async function refreshFiltered() {
     const result = await filterRecords(filter.value, keyword.value.trim())
     records.value = result.rows
     counts.value = result.counts
-    focusedIndex.value = -1
+    // 原来选中的那条不在当前筛选里了 → 选第一条（没有就空着，检查器整个不显示）
+    if (!records.value.some((r) => r.index === selectedKey.value)) {
+      selectedKey.value = records.value[0]?.index ?? null
+    }
   } catch (err) {
     toastError(err, '筛选失败')
   }
 }
 
-function switchFilter() {
+function onFilter(id: RecordFilter) {
+  if (filter.value === id) return
+  filter.value = id
   void refreshFiltered()
+}
+
+/** 空态上的「看全部 / 清空搜索并看全部」：筛子和关键词一起清掉。 */
+function doResetFilter() {
+  filter.value = 'all'
+  keyword.value = ''
+  window.clearTimeout(searchTimer)
+  void refreshFiltered()
+}
+
+function onSelectRow(row: TableRow) {
+  selectedKey.value = row.index
 }
 
 function onSearch() {
@@ -212,7 +230,7 @@ function onSearch() {
 }
 
 /**
- * 右键一条：跳到标准件目录。
+ * 右键 / 检查器「在标准件目录打开」：跳到标准件目录。
  *
  * 跳的是**品种**（`Q` + 品种代号，例如 `Q1201016TF61` → `Q120`），不是完整编号：
  * 完整编号在目录里通常只有「品种」那一条，规格 / 性能 / 表面处理是它的属性，
@@ -306,6 +324,7 @@ async function doClear() {
   input.value = ''
   batch.value = null
   records.value = []
+  selectedKey.value = null
   try {
     await parserClear()
   } catch {
@@ -403,12 +422,7 @@ async function doCopy() {
   }
 }
 
-/**
- * 「导出 ▾」里的一项。
- *
- * 三个导出 + 复制原本各占一个按钮，四个按钮把工具栏挤成两行（少了 24px 结果高度）；
- * 合成一个下拉以后工具栏回到一行，「解析」也不必再和它们抢位置。
- */
+/** 「导出 ▾」里的一项：TXT / CSV / Excel / 复制到剪贴板。 */
 function onExport(command: unknown) {
   if (command === 'txt') void doExportText()
   else if (command === 'csv') void doExportCsv()
@@ -432,17 +446,19 @@ async function onSaveFields(payload: {
   }
 }
 
-/** 结果行上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。 */
+/** 结果行上下挪（无输入焦点时；旧版 key_idle 的 ↑↓）。挪完检查器跟着换。 */
 function moveFocus(delta: number) {
   if (records.value.length === 0) return
-  focusedIndex.value = Math.min(Math.max(0, focusedIndex.value + delta), records.value.length - 1)
+  const cur = selectedPos.value >= 0 ? selectedPos.value : -1
+  const next = Math.min(records.value.length - 1, Math.max(0, cur + delta))
+  selectedKey.value = records.value[next].index
   document
-    .querySelector(`.trow[data-index="${focusedIndex.value}"]`)
+    .querySelector(`.crow[data-index="${next}"]`)
     ?.scrollIntoView({ block: 'nearest' })
 }
 
 /**
- * 表格点了一行 → 找到对应记录。
+ * 点标记圈 / 检查器按钮 → 找到对应记录。
  *
  * 按 `index` 找，不按编号：同一批里本来就可能出现两条同编号（一条原始、一条重复），
  * 按编号找会永远命中第一条，用户点第二条却标记了第一条。
@@ -462,24 +478,9 @@ function onCatalogRow(row: TableRow) {
 }
 
 function focusSearchInput() {
-  const el = document.querySelector<HTMLInputElement>('.result-search input')
+  const el = document.querySelector<HTMLInputElement>('.c-res .search-inp')
   el?.focus()
   el?.select()
-}
-
-function startDrag(event: MouseEvent) {
-  const startX = event.clientX
-  const startWidth = inputWidth.value
-  const move = (e: MouseEvent) => {
-    inputWidth.value = Math.min(900, Math.max(240, startWidth + (e.clientX - startX)))
-  }
-  const up = () => {
-    void app.persistInputWidth(inputWidth.value)
-    window.removeEventListener('mousemove', move)
-    window.removeEventListener('mouseup', up)
-  }
-  window.addEventListener('mousemove', move)
-  window.addEventListener('mouseup', up)
 }
 
 useHotkeys(() => [
@@ -497,7 +498,7 @@ useHotkeys(() => [
   {
     key: 'space',
     handler: () => {
-      const record = records.value[focusedIndex.value]
+      const record = records.value[selectedPos.value >= 0 ? selectedPos.value : 0]
       if (record) void toggleMark(record)
     }
   }
@@ -533,106 +534,95 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar parse-toolbar">
-      <el-button type="primary" :loading="busy" @click="runParse">解析</el-button>
-      <el-button @click="doClear">清空</el-button>
-      <el-button :icon="Upload" @click="doImport">导入清单</el-button>
+  <div class="view parser-view">
+    <!-- 顶栏：标题 · 收起输入栏 · 本批提示 · 输出字段 / 历史库 -->
+    <div class="parse-top">
+      <span class="p-title">
+        <span class="ico" aria-hidden="true">
+          <svg viewBox="0 0 16 16">
+            <path
+              d="m4 5 3 3-3 3M8.6 11h3.4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </span>
+        标准件解析
+      </span>
       <span class="sep" />
-      <el-button @click="showFields = true">输出字段</el-button>
-      <el-button @click="showHistory = true">历史库</el-button>
-      <!-- 这一项是旧版 Ctrl+I 的入口，不能跟着导出一起收进下拉：收起输入栏是
-           「想把结果区放宽」时最常用的动作，藏进菜单等于多两次点击 -->
-      <el-button :icon="Refresh" @click="app.toggleInputPane()">
+      <el-button text size="small" @click="app.toggleInputPane()">
         {{ inputVisible ? '收起输入栏' : '展开输入栏' }}
       </el-button>
-      <span class="sep" />
-      <el-button
-        :disabled="records.length === 0"
-        :title="`当前导出项：${exportColumns.length ? exportColumns.join('、') : '默认（输出字段 + 录入状态）'}`"
-        @click="openExportItems"
-      >
-        导出项{{ exportColumns.length ? `（${exportColumns.length}）` : '' }}
-      </el-button>
-      <el-dropdown trigger="click" :disabled="records.length === 0" @command="onExport">
-        <el-button :icon="Download" :disabled="records.length === 0">
-          导出<span class="dropdown-caret">▾</span>
-        </el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="txt">导出 TXT</el-dropdown-item>
-            <el-dropdown-item command="csv">导出 CSV</el-dropdown-item>
-            <el-dropdown-item command="xlsx">导出 Excel</el-dropdown-item>
-            <el-dropdown-item command="copy" divided>复制到剪贴板</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <span class="sep" />
-      <el-button :disabled="records.length === 0" @click="markAll">全部标记</el-button>
-      <el-button :disabled="records.length === 0" @click="doUndo">撤销</el-button>
-      <el-button :icon="Delete" :disabled="records.length === 0" @click="doClearMarks">
-        清除标记
-      </el-button>
       <span class="fill" />
-      <span class="hint">
+      <span class="p-hint">
         查重 {{ config?.enableDupCheck ? '开' : '关' }} · 自动记历史
         {{ config?.autoAddHistory ? '开' : '关' }} · 本批标记 {{ markedCount }}
       </span>
+      <el-button size="small" @click="showFields = true">输出字段</el-button>
+      <el-button size="small" @click="showHistory = true">历史库</el-button>
     </div>
 
-    <div class="body">
-      <div v-show="inputVisible" class="input-pane" :style="{ width: `${inputWidth}px` }">
-        <div class="pane-head">
-          <span>输入编号（一行一条，行内空格后是备注）</span>
-          <span class="fill" />
-          <span class="hint">Ctrl+Enter 解析</span>
+    <div class="p-body">
+      <!-- 左：输入栏（固定 286px，不拖宽；要腾地方就收起） -->
+      <div v-show="inputVisible" class="in-pane">
+        <div class="in-head">
+          <b>输入编号</b>
+          <span>一行一条 · 空格后是备注</span>
         </div>
         <el-input
           v-model="input"
           type="textarea"
-          class="input mono"
+          class="in-ta mono"
           resize="none"
           spellcheck="false"
           placeholder="Q32012T13F61&#10;Q150B0650 备注写在这里&#10;Q614B14"
         />
-        <div class="pane-foot">
-          共 {{ inputLines }} 行 · 空行已忽略 · 末行不需要换行
-        </div>
-      </div>
-      <div v-show="inputVisible" class="splitter" @mousedown.prevent="startDrag" />
-
-      <div class="result-pane">
-        <div class="result-head">
-          <el-radio-group v-model="filter" size="small" @change="switchFilter">
-            <el-radio-button v-for="item in FILTERS" :key="item.id" :value="item.id">
-              {{ item.label }}<span class="fbadge" :class="{ zero: countOf(item.id) === 0 }">{{
-                countOf(item.id)
-              }}</span>
-            </el-radio-button>
-          </el-radio-group>
-          <el-input
-            v-model="keyword"
-            class="result-search"
-            size="small"
-            placeholder="在结果里搜（空格=且，中文逗号=或）"
-            clearable
-          />
+        <div class="in-foot">
+          <span class="in-count">共 {{ inputLines }} 行</span>
           <span class="fill" />
-          <span class="hint ellipsis">{{ batch?.summary || '还没有解析结果' }}</span>
-        </div>
-
-        <div class="result-body">
-          <pre v-if="fastMode" class="fast mono selectable">{{ fastText }}</pre>
-          <RecordTable
-            v-else
-            :rows="tableRows"
-            :focused-index="focusedIndex"
-            :has-batch="batch !== null"
-            @mark="onMarkRow"
-            @catalog="onCatalogRow"
-          />
+          <el-button text size="small" @click="doImport">导入</el-button>
+          <el-button text size="small" @click="doClear">清空</el-button>
+          <el-button type="primary" size="small" :loading="busy" @click="runParse">解析</el-button>
         </div>
       </div>
+
+      <!-- 中：筛选 + 搜索 + 摘要 + 本批操作 + 结果列表 -->
+      <ParserResultList
+        :rows="tableRows"
+        :counts="counts"
+        :filter="filter"
+        :keyword="keyword"
+        :summary="batch?.summary || '还没有解析结果'"
+        :has-batch="batch !== null"
+        :fast-mode="fastMode"
+        :fast-text="fastText"
+        :selected-key="selectedKey"
+        :export-picked="exportColumns.length"
+        @filter="onFilter"
+        @keyword="keyword = $event"
+        @select="onSelectRow"
+        @mark="onMarkRow"
+        @catalog="onCatalogRow"
+        @reset="doResetFilter"
+        @mark-all="markAll"
+        @undo="doUndo"
+        @clear-marks="doClearMarks"
+        @export-items="openExportItems"
+        @export="onExport"
+      />
+
+      <!-- 右：选中那条的详情检查器 -->
+      <ParserInspector
+        v-if="selectedRow && !fastMode"
+        :row="selectedRow"
+        :pos="selectedPos"
+        :total="tableRows.length"
+        @mark="onMarkRow"
+        @catalog="onCatalogRow"
+      />
     </div>
 
     <FieldPanel
@@ -691,159 +681,154 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   gap: 6px;
 }
 
-.body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
+.parser-view {
+  background: var(--color-bg);
 }
 
-.input-pane {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-width: 240px;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-}
-
-.pane-head {
+/* 顶栏 40px：标题 + 收起输入栏 + 提示 + 输出字段 / 历史库（演示稿 C 的 .p-top） */
+.parse-top {
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  font-size: 11px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+  height: 40px;
+  padding: 0 12px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
-.input {
-  flex: 1;
-  min-height: 0;
+.parse-top :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
-.input :deep(.el-textarea__inner) {
-  height: 100%;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  padding: 8px 10px;
-  font-family: var(--font-mono);
+.p-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
-  line-height: 1.6;
-  resize: none;
-  background: var(--panel);
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
 }
 
-.splitter {
-  width: 5px;
+.p-title .ico {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.p-title .ico svg {
+  width: 12px;
+  height: 12px;
+}
+
+.parse-top .sep {
+  width: 1px;
+  height: 14px;
   flex: none;
-  cursor: col-resize;
+  background: var(--color-border-subtle);
 }
 
-.splitter:hover {
-  background: var(--accent-soft);
-}
-
-.result-pane {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.result-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.result-search {
-  width: 190px;
-  flex: none;
-}
-
-/* 筛选按钮不许换行（挤成两行会顶掉结果区的第一行） */
-.result-head :deep(.el-radio-group) {
-  flex-wrap: nowrap;
-  flex: none;
-}
-
-.result-head :deep(.el-radio-button__inner) {
-  padding: 4px 9px;
-}
-
-.ellipsis {
+.p-hint {
+  padding-right: 4px;
+  font-size: 10.5px;
+  color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 45%;
 }
 
-.result-body {
+.p-body {
   flex: 1;
   min-height: 0;
   display: flex;
 }
 
-.fast {
-  flex: 1;
-  margin: 0;
-  padding: 10px;
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-/* 工具栏压到一行 40px：14 个按钮变成 12 个（三个导出 + 复制合成「导出 ▾」），
-   但「收起输入栏」留着 —— 它是想放宽结果区时最常点的那个，不该藏进菜单。 */
-.parse-toolbar {
-  min-height: 40px;
-  padding: 4px 10px;
-}
-
-.dropdown-caret {
-  margin-left: 3px;
-  font-size: 9px;
-}
-
-/* 筛选上的计数徽标：0 的淡显但位置不动，免得按钮左右跳 */
-.fbadge {
-  margin-left: 5px;
-  padding: 0 4px;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 10px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.fbadge.zero {
-  opacity: 0.45;
-}
-
-/* 选中的那个筛子：徽标反转，别被主色底吃掉 */
-:deep(.el-radio-button.is-active) .fbadge {
-  background: var(--color-on-accent-soft);
-  color: var(--color-text-on-accent);
-  opacity: 1;
-}
-
-.pane-foot {
+/* 输入栏：固定 286px（演示稿 C），没有分隔条 */
+.in-pane {
+  width: 286px;
   flex: none;
-  padding: 3px 10px 4px;
-  border-top: 1px solid var(--border);
-  background: var(--toolbar-bg);
-  font-size: 11px;
-  color: var(--hint-text);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border-subtle);
+}
+
+.in-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 9px 12px 4px;
+}
+
+.in-head b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.in-head span {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.in-ta {
+  flex: 1;
+  min-height: 0;
+}
+
+.in-ta :deep(.el-textarea) {
+  height: 100%;
+}
+
+.in-ta :deep(.el-textarea__inner) {
+  height: 100%;
+  padding: 4px 12px 10px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.72;
+  color: var(--color-text);
+  resize: none;
+}
+
+.in-ta :deep(.el-textarea__inner::placeholder) {
+  color: var(--color-text-placeholder);
+}
+
+.in-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 8px 8px 10px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+}
+
+.in-foot :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.in-count {
+  padding-left: 2px;
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 </style>
