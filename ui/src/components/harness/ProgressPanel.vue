@@ -15,6 +15,7 @@
 import { computed, watchEffect } from 'vue'
 
 import type { ProgressRow, WireStatsRow } from '../../api/harness'
+import { harnessTodos } from '../../ui/harnessScore'
 
 const props = defineProps<{
   progress: ProgressRow
@@ -37,88 +38,8 @@ const emit = defineEmits<{
   badge: [n: number]
 }>()
 
-interface Todo {
-  text: string
-  /** 为什么算一项（不是「错了」，是「还缺」）。 */
-  why: string
-  tab: string
-  /** 去哪个分区。 */
-  where: string
-}
-
-/** 待办：只有「缺什么」才算，不算对错。顺序就是先做哪一件的顺序。 */
-const todos = computed<Todo[]>(() => {
-  const p = props.progress
-  const w = props.wires
-  const x = props.extra
-  const out: Todo[] = []
-
-  if (p.missingPins > 0) {
-    out.push({
-      text: `${p.missingPins} 个接插件还没有孔位表`,
-      why: '没有孔位表，导线就没有落点，图纸也画不出端子',
-      tab: 'pins',
-      where: '接插件'
-    })
-  }
-  if (p.pinsWithoutSignal > 0) {
-    out.push({
-      text: `${p.pinsWithoutSignal} 个已用孔没填端子代号`,
-      why: '孔用了却不知道走哪个端子代号，别人看不懂这张图',
-      tab: 'pins',
-      where: '接插件'
-    })
-  }
-  if (w && w.dangling > 0) {
-    out.push({
-      text: `${w.dangling} 根导线端点失效`,
-      why: '端点指着一个不存在的孔或并接点，打印出来就是断头线',
-      tab: 'wires',
-      where: '导线'
-    })
-  }
-  if (w && w.duplicateNo > 0) {
-    out.push({
-      text: `${w.duplicateNo} 根线号重复`,
-      why: '线号是这根线的钥匙，重号就没法查线',
-      tab: 'wires',
-      where: '导线'
-    })
-  }
-  if (w && w.noWire > 0) {
-    out.push({
-      text: `${w.noWire} 根缺线径`,
-      why: '缺线径的线算不进物料，用量会少算',
-      tab: 'wires',
-      where: '导线'
-    })
-  }
-  if (w && w.noLengthSrc > 0) {
-    out.push({
-      text: `${w.noLengthSrc} 根有长度没写来源`,
-      why: '实测 / 计算 / 估算差一个量级，不分来源就等于一律可信',
-      tab: 'wires',
-      where: '导线'
-    })
-  }
-  if (x && x.treeConnectors > 0 && x.treeNodes === 0) {
-    out.push({
-      text: '走向还没铺',
-      why: '没有节点就画不出包扎图；可以先「按接插件铺一版」再改',
-      tab: 'tree',
-      where: '走向'
-    })
-  }
-  if (x && x.matesOpen > 0) {
-    out.push({
-      text: `${x.matesOpen} 个接插件没配对或只填了一头`,
-      why: '全路径会在这里断（提示，不是错 —— 现实里常常只有一头有数据）',
-      tab: 'link',
-      where: '连接'
-    })
-  }
-  return out
-})
+/** 待办：算在 `harnessScore.harnessTodos` 里，与右侧检查器共用一份口径。 */
+const todos = computed(() => harnessTodos(props.progress, props.wires, props.extra))
 
 /**
  * 角标只报「挡事」的那几项：缺孔位表、缺信号名、端点失效、线号重复、缺线径。

@@ -46,6 +46,7 @@ import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupPanel from '../components/harness/GroupPanel.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessHistoryDialog from '../components/harness/HarnessHistoryDialog.vue'
+import HarnessInspector from '../components/harness/HarnessInspector.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
 import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
@@ -54,6 +55,7 @@ import SplicePanel from '../components/harness/SplicePanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
+import { useHarnessHistory } from '../composables/useHarnessHistory'
 import { usePowerOptions } from '../composables/usePowerOptions'
 import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
@@ -129,6 +131,16 @@ const editIndex = ref(-1)
 const showConnector = ref(false)
 /** 整束版本历史弹窗。 */
 const showHistory = ref(false)
+/** 检查器收起（把 304px 还给表格）；展开入口是右边缘那条窄轨。 */
+const inspFold = ref(false)
+
+/** 检查器右栏那几条历史摘要（完整列表 / 对比 / 恢复在弹窗里）。 */
+const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory.value)
+
+/** 检查器里点分区：与标签条 / 完成度页同一个落点（只切分区，不动草稿）。 */
+function goTab(id: string): void {
+  tab.value = id
+}
 
 /**
  * 三个分区自己算出来的「有多少、有几处事」。
@@ -320,6 +332,7 @@ async function open(id: string): Promise<void> {
     await loadWires()
     await loadGroups()
     await loadBom()
+    await history.load()
     reloadKey.value += 1
   } catch (err) {
     toastError(err, '打开线束')
@@ -443,6 +456,7 @@ async function saveDoc(): Promise<void> {
     await loadWires()
     await loadGroups()
     await loadBom()
+    await history.load()
     reloadKey.value += 1
     toastOk('线束已保存')
   } catch (err) {
@@ -472,6 +486,7 @@ async function onVersionRestored(): Promise<void> {
     await loadGroups()
     await loadBom()
     await loadList()
+    await history.load()
     reloadKey.value += 1
   } catch (err) {
     toastError(err, '刷新整束')
@@ -506,6 +521,7 @@ async function remove(): Promise<void> {
     activeIndex.value = -1
     wires.load([], [], null, [])
     bom.value = null
+    history.clear()
     reloadKey.value += 1
     await loadList()
     toastOk('已移入回收站')
@@ -703,6 +719,7 @@ async function saveWires(): Promise<void> {
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
     await loadBom()
+    await history.load()
     toastOk(`导线已保存（${doc.wires.length} 根）`)
   } catch (err) {
     toastError(err, '保存导线')
@@ -733,6 +750,7 @@ async function saveSplices(): Promise<void> {
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
     await loadBom()
+    await history.load()
     toastOk(`并接点已保存（${doc.splices.length} 个）`)
   } catch (err) {
     toastError(err, '保存并接点')
@@ -757,6 +775,7 @@ async function restoreWires(stamp: string): Promise<void> {
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
     await loadBom()
+    await history.load()
     toastOk(`已恢复（${doc.wires.length} 根）`)
   } catch (err) {
     toastError(err, '恢复导线')
@@ -776,6 +795,7 @@ async function savePins(): Promise<void> {
     draft.value = { ...doc, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
     await loadBom()
+    await history.load()
     toastOk('孔位已保存')
   } catch (err) {
     toastError(err, '保存孔位')
@@ -1004,6 +1024,24 @@ watch(
 
         <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
       </section>
+
+      <!-- 第三栏：线束检查器（方案 B）。收起后留一条窄轨，随时展开 -->
+      <HarnessInspector
+        v-if="draft"
+        v-model:folded="inspFold"
+        :doc="draft"
+        :stats="headStats"
+        :tabs="tabs"
+        :active-tab="tab"
+        :wires="wires.stats.value"
+        :tree="treeSummary"
+        :mates="mateSummary"
+        :bom="bom"
+        :history="history.entries.value"
+        :history-loading="history.loading.value"
+        @goto="goTab"
+        @history="showHistory = true"
+      />
     </div>
 
     <ConnectorDialog

@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>线束清单 · 界面优化方案 Demo</title>
+<style>
+:root{
+  color-scheme:light;
+  --color-bg:#f5f6f8;
+  --color-surface:#ffffff;
+  --color-surface-subtle:#fbfcfd;
+  --color-surface-muted:#f0f2f6;
+  --color-surface-hover:#f2f5fb;
+  --color-toolbar:#fafbfc;
+  --color-row-hover:#eef2f8;
+  --color-text:#1f2430;
+  --color-text-secondary:#333a47;
+  --color-text-muted:#6b7280;
+  --color-text-faint:#9aa3b2;
+  --color-border:#d9dee5;
+  --color-border-subtle:#e6e8ee;
+  --color-border-strong:#d5d9e2;
+  --color-border-lighter:#edf0f4;
+  --color-accent:#4a69bd;
+  --color-accent-soft:#e8edf9;
+  --color-accent-soft-subtle:#eef2fb;
+  --color-accent-border:#c9d6f2;
+  --color-accent-soft-fg:#3b58a5;
+  --color-chip-bg:#f0f2f6;
+  --color-chip-text:#4b5565;
+  --color-success:#2f855a;
+  --color-success-soft:#edf7f1;
+  --color-warning:#b8860b;
+  --color-warning-soft:#fffbf0;
+  --color-warning-fg:#8a6410;
+  --color-danger:#d93b30;
+  --color-danger-soft:#fdf2f2;
+  --color-danger-fg:#b32b22;
+  --color-track:#e7eaf0;
+  --shadow-card:0 1px 2px rgba(31,36,48,.04);
+  --shadow-pop:0 12px 32px rgba(31,36,48,.16);
+  --demo-bg:#e7eaef;
+  --scroll-thumb:#cbd2dc;
+  --scroll-thumb-hover:#aeb7c4;
+  --font-ui:'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif;
+  --font-mono:Consolas,'SFMono-Regular','Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --color-bg:#14161a;
+  --color-surface:#1e2126;
+  --color-surface-subtle:#1a1d22;
+  --color-surface-muted:#2a2f39;
+  --color-surface-hover:#222732;
+  --color-toolbar:#24282f;
+  --color-row-hover:#2a2e36;
+  --color-text:#e6e9ef;
+  --color-text-secondary:#d3d9e2;
+  --color-text-muted:#9aa3b2;
+  --color-text-faint:#737d8e;
+  --color-border:#3a4048;
+  --color-border-subtle:#2b3039;
+  --color-border-strong:#46505d;
+  --color-border-lighter:#2a2f37;
+  --color-accent:#7f9be0;
+  --color-accent-soft:#2a3550;
+  --color-accent-soft-subtle:#232c42;
+  --color-accent-border:#42557f;
+  --color-accent-soft-fg:#a9c0f5;
+  --color-chip-bg:#2a2f39;
+  --color-chip-text:#c8cfdb;
+  --color-success:#6dbb8f;
+  --color-success-soft:#1f3529;
+  --color-warning:#d9a94a;
+  --color-warning-soft:#322a1a;
+  --color-warning-fg:#e5bd7d;
+  --color-danger:#ec6a5f;
+  --color-danger-soft:#3a2220;
+  --color-danger-fg:#f4a099;
+  --color-track:#2a2f39;
+  --shadow-card:0 1px 2px rgba(0,0,0,.35);
+  --shadow-pop:0 14px 36px rgba(0,0,0,.5);
+  --demo-bg:#0d0f12;
+  --scroll-thumb:#3c444f;
+  --scroll-thumb-hover:#4d5765;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font-family:var(--font-ui);font-size:13px;line-height:1.5;color:var(--color-text);background:var(--demo-bg);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select{font-family:inherit;color:inherit}
+*::-webkit-scrollbar{width:9px;height:9px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:9px;border:2px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);border:2px solid transparent;background-clip:padding-box}
+.mono{font-family:var(--font-mono)}
+svg{display:block}
+
+/* ===== 演示外框 ===== */
+.demo-bar{flex:none;height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--color-surface);border-bottom:1px solid var(--color-border);z-index:10}
+.demo-brand{display:flex;align-items:center;gap:9px;min-width:0}
+.demo-logo{width:28px;height:28px;border-radius:8px;background:var(--color-accent);color:#fff;display:grid;place-items:center;flex:none;box-shadow:0 3px 8px rgba(74,105,189,.25)}
+.demo-brand b{display:block;font-size:13px;line-height:1.2;white-space:nowrap}
+.demo-brand span{display:block;font-size:10.5px;color:var(--color-text-muted);margin-top:1px;white-space:nowrap}
+.demo-tabs{display:flex;align-items:center;gap:3px;margin:0 auto;padding:3px;border-radius:9px;background:var(--color-surface-muted)}
+.demo-tab{height:30px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--color-text-muted);font:500 12px/1 var(--font-ui);cursor:pointer;white-space:nowrap;transition:background .14s,color .14s,box-shadow .14s}
+.demo-tab:hover{color:var(--color-text)}
+.demo-tab.on{background:var(--color-surface);color:var(--color-text);font-weight:600;box-shadow:var(--shadow-card)}
+.demo-tab i{font-style:normal;display:inline-block;width:16px;height:16px;line-height:16px;border-radius:5px;background:var(--color-accent-soft);color:var(--color-accent-soft-fg);font-size:10px;font-weight:700;margin-right:5px;text-align:center}
+.demo-tip{font-size:11px;color:var(--color-text-muted);white-space:nowrap}
+.theme-btn{height:28px;padding:0 11px;border:1px solid var(--color-border);border-radius:7px;background:var(--color-surface);font-size:11.5px;color:var(--color-text-muted);cursor:pointer;white-space:nowrap}
+.theme-btn:hover{color:var(--color-text);border-color:var(--color-border-strong)}
+
+.stage{flex:1;min-height:0;display:none;padding:12px}
+.stage.on{display:flex}
+.app{flex:1;min-width:0;min-height:0;display:flex;background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;overflow:hidden;box-shadow:var(--shadow-card)}
+
+/* ===== 通用：清单侧栏 ===== */
+.nav{flex:none;width:268px;display:flex;flex-direction:column;min-height:0;background:var(--color-surface);border-right:1px solid var(--color-border)}
+.nav-head{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 14px;border-bottom:1px solid var(--color-border-subtle)}
+.nav-title{font-size:13px;font-weight:700;letter-spacing:.2px}
+.nav-count{font:600 10.5px/1 var(--font-mono);padding:3px 6px;border-radius:8px;background:var(--color-surface-muted);color:var(--color-text-muted)}
+.nav-head .grow{flex:1}
+.icon-btn{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--color-text-muted);cursor:pointer}
+.icon-btn:hover{background:var(--color-surface-hover);color:var(--color-text)}
+.nav-search{flex:none;padding:8px 10px 6px}
+.search-box{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid var(--color-border);border-radius:7px;background:var(--color-surface-subtle)}
+.search-box:focus-within{border-color:var(--color-accent);box-shadow:0 0 0 2px var(--color-accent-soft)}
+.search-box svg{flex:none;color:var(--color-text-faint)}
+.search-box input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:12px;color:var(--color-text)}
+.search-box input::placeholder{color:var(--color-text-faint)}
+.nav-list{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px;display:flex;flex-direction:column;gap:4px}
+.h-item{position:relative;padding:8px 10px 8px 11px;border:1px solid transparent;border-radius:8px;cursor:pointer;transition:background .12s,border-color .12s}
+.h-item:hover{background:var(--color-surface-hover)}
+.h-item.on{background:var(--color-accent-soft-subtle);border-color:var(--color-accent-border)}
+.h-item.on::before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--color-accent)}
+.h-top{display:flex;align-items:center;gap:6px}
+.h-code{font:700 12px/1.3 var(--font-mono);letter-spacing:.2px}
+.h-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--color-text-faint)}
+.h-dot.warn{background:var(--color-warning)}
+.h-dot.bad{background:var(--color-danger)}
+.h-dot.ok{background:var(--color-success)}
+.h-pill{margin-left:auto;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:8px;background:var(--color-chip-bg);color:var(--color-chip-text);white-space:nowrap}
+.h-item.on .h-pill{background:var(--color-surface);color:var(--color-accent-soft-fg)}
+.h-name{margin-top:2px;font-size:12px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-item.on .h-name{color:var(--color-text-secondary)}
+.h-meta{display:flex;align-items:center;gap:7px;margin-top:6px}
+.bar{flex:1;height:3px;border-radius:3px;background:var(--color-track);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--color-accent)}
+.bar i.ok{background:var(--color-success)}
+.bar i.warn{background:var(--color-warning)}
+.bar i.bad{background:var(--color-danger)}
+.h-meta span{font-size:10.5px;color:var(--color-text-faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.h-item.off{opacity:.55}
+.new-btn{margin:6px 8px 10px;height:32px;border:1px dashed var(--color-border-strong);border-radius:8px;background:transparent;color:var(--color-text-muted);font-size:12px;cursor:pointer}
+.new-btn:hover{border-color:var(--color-accent);color:var(--color-accent-soft-fg);background:var(--color-accent-soft-subtle)}
+
+/* ===== 页头带 ===== */
+.detail{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--color-surface)}
+.headbelt{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px 9px;border-bottom:1px solid var(--color-border)}
+.hb-id{display:flex;align-items:baseline;gap:7px;min-width:0}
+.hb-code{font:700 15px/1.2 var(--font-mono);letter-spacing:.2px;white-space:nowrap}
+.hb-name{font-size:12.5px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-toolbar);font-size:10.5px;color:var(--color-text-muted);white-space:nowrap}
+.hb-stats{display:flex;align-items:center;gap:14px;padding-left:14px;border-left:1px solid var(--color-border);white-space:nowrap}
+.hb-stats span{font-size:11.5px;color:var(--color-text-muted)}
+.hb-stats b{font-size:13px;font-weight:600;color:var(--color-text);font-variant-numeric:tabular-nums;margin-right:2px}
+.hb-ops{margin-left:auto;display:flex;align-items:center;gap:6px}
+.savemark{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--color-text-muted);white-space:nowrap;margin-right:4px}
+.savemark i{width:6px;height:6px;border-radius:50%;background:var(--color-text-faint)}
+.savemark.dirty{color:var(--color-warning-fg)}
+.savemark.dirty i{background:var(--color-warning)}
+.btn{height:27px;padding:0 10px;border:1px solid var(--color-border);border-radius:6px;background:var(--color-surface);font-size:12px;color:var(--color-text-secondary);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--color-surface-hover);border-color:var(--color-border-strong)}
+.btn.primary{background:var(--color-accent);border-color:var(--color-accent);color:#fff;font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--color-text-muted)}
+.btn.ghost:hover{background:var(--color-surface-hover);color:var(--color-text)}
+.btn.danger{color:var(--color-danger-fg)}
+.btn.sm{height:25px;padding:0 8px;font-size:11.5px}
+
+/* ===== 标签条 ===== */
+.tabs{flex:none;display:flex;align-items:stretch;gap:2px;height:36px;padding:0 12px;border-bottom:1px solid var(--color-border);background:var(--color-toolbar)}
+.tab{position:relative;display:flex;align-items:center;gap:6px;padding:0 11px;border:0;background:transparent;font-size:12.5px;color:var(--color-text-muted);cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--color-text)}
+.tab.on{color:var(--color-text);font-weight:600}
+.tab.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--color-accent)}
+.cnt{min-width:16px;height:15px;padding:0 4px;border-radius:8px;background:var(--color-surface-muted);color:var(--color-text-muted);font:600 10.5px/15px var(--font-mono);text-align:center}
+.cnt.warn{background:var(--color-warning-soft);color:var(--color-warning-fg)}
+.cnt.bad{background:var(--color-danger-soft);color:var(--color-danger-fg)}
+
+/* ===== 导线面板 ===== */
+.panel{flex:1;min-height:0;display:flex;flex-direction:column}
+.statbar{flex:none;display:flex;align-items:center;gap:14px;padding:6px 14px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface);overflow:hidden;white-space:nowrap}
+.statbar .s{font-size:11.5px;color:var(--color-text-muted)}
+.statbar .s b{font:600 12px/1 var(--font-mono);color:var(--color-text);margin-left:2px}
+.statbar .s.bad b{color:var(--color-danger-fg)}
+.statbar .s.warn b{color:var(--color-warning-fg)}
+.statbar .s.link{cursor:pointer;text-decoration:underline dotted var(--color-text-faint);text-underline-offset:3px}
+.statbar .s.link:hover{color:var(--color-accent-soft-fg)}
+.statbar .fill{flex:1}
+.toolbar{flex:none;display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-bottom:1px solid var(--color-border);background:var(--color-toolbar)}
+.toolbar .ctx{font-size:11.5px;color:var(--color-text-muted)}
+.toolbar .ops{margin-left:auto;display:flex;align-items:center;gap:5px}
+.issue-banner{flex:none;display:flex;align-items:center;gap:7px;padding:6px 14px;font-size:11.5px;color:var(--color-warning-fg);background:var(--color-warning-soft);border-bottom:1px solid var(--color-border-subtle)}
+.issue-banner b{font-weight:700}
+.issue-banner .more{margin-left:auto;font-size:11px;color:var(--color-text-muted);cursor:pointer}
+.wscroll{flex:1;min-height:0;overflow:auto}
+.wgrid{min-width:820px}
+.wrow{display:grid;grid-template-columns:72px minmax(150px,1.15fr) minmax(150px,1.15fr) 52px 64px 64px 70px 58px 92px minmax(90px,1fr) 42px;align-items:center}
+.wrow.head{position:sticky;top:0;z-index:2;height:29px;background:var(--color-toolbar);border-bottom:1px solid var(--color-border);font-size:11px;font-weight:600;color:var(--color-text-muted)}
+.wrow.head > span{padding:0 8px}
+.wrow.body{height:31px;border-bottom:1px solid var(--color-border-lighter);background:var(--color-surface);font-size:12px;color:var(--color-text-secondary)}
+.wrow.body:hover{background:var(--color-row-hover)}
+.wrow.body.sel{background:var(--color-accent-soft-subtle);box-shadow:inset 2px 0 0 var(--color-accent)}
+.wrow.body.join > span:first-child{position:relative;padding-left:17px}
+.wrow.body.join > span:first-child::before{content:'◇';position:absolute;left:6px;top:50%;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--color-accent)}
+.wrow.body.badline{box-shadow:inset 2px 0 0 var(--color-danger)}
+.wrow.body.badline.sel{box-shadow:inset 2px 0 0 var(--color-accent)}
+.wrow.body > span{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wrow.body .num{text-align:right}
+.cell{display:block;height:24px;line-height:24px;padding:0 5px;margin:0 -5px;border-radius:4px;overflow:hidden;text-overflow:ellipsis}
+.wrow.body:hover .cell{background:var(--color-surface-hover)}
+.wrow.body .no{font:600 12px/24px var(--font-mono);color:var(--color-text)}
+.wrow.body .dim{color:var(--color-text-faint)}
+.wrow.body .ep b{font-weight:600;color:var(--color-text)}
+.wrow.body .ep i{font-style:normal;color:var(--color-text-faint);margin:0 3px}
+.wrow.body .ep em{font-style:normal;color:var(--color-text-muted);font-size:11.5px}
+.wrow.body .flag{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:10px;font-weight:700}
+.wrow.body .flag.bad{background:var(--color-danger-soft);color:var(--color-danger-fg)}
+.wrow.body .flag.warn{background:var(--color-warning-soft);color:var(--color-warning-fg)}
+.wfoot{flex:none;padding:6px 14px;border-top:1px solid var(--color-border);background:var(--color-toolbar);font-size:11px;color:var(--color-text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wfoot b{color:var(--color-text-muted);font-weight:500}
+
+/* 通用占位面板 */
+.stub{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--color-text-faint);font-size:12.5px;padding:24px;text-align:center}
+.stub .big{font-size:30px;line-height:1;opacity:.35}
+.minigrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;padding:14px;overflow:auto}
+.card{border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface);padding:11px 12px;box-shadow:var(--shadow-card)}
+.card h4{margin:0 0 8px;font-size:12.5px;display:flex;align-items:center;gap:6px}
+.card h4 .mono{font-weight:700}
+
+/* ===== 方案 B：右检查器 ===== */
+.insp{flex:none;width:304px;display:flex;flex-direction:column;min-height:0;background:var(--color-surface);border-left:1px solid var(--color-border);overflow:auto}
+.insp-head{flex:none;display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 14px;border-bottom:1px solid var(--color-border-subtle);font-size:12.5px;font-weight:700}
+.insp-head span{font-size:10.5px;font-weight:500;color:var(--color-text-faint)}
+.insp-sec{padding:12px 14px;border-bottom:1px solid var(--color-border-subtle)}
+.insp-sec h5{margin:0 0 9px;font-size:11px;font-weight:600;letter-spacing:.4px;color:var(--color-text-muted)}
+.donut-wrap{display:flex;align-items:center;gap:14px}
+.donut{position:relative;width:76px;height:76px;flex:none}
+.donut .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;font:700 17px/1 var(--font-mono);color:var(--color-text)}
+.donut .pct small{font:500 9px/1 var(--font-ui);color:var(--color-text-faint);margin-top:3px}
+.donut-txt{font-size:11.5px;color:var(--color-text-muted);line-height:1.65}
+.donut-txt b{color:var(--color-text)}
+.sec-list{display:flex;flex-direction:column;gap:2px}
+.sec-row{display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;margin:0 -6px;border-radius:6px;font-size:12px;color:var(--color-text-secondary);cursor:pointer}
+.sec-row:hover{background:var(--color-surface-hover)}
+.sec-row .nm{flex:1}
+.sec-row .n{font:600 11px/1 var(--font-mono);color:var(--color-text-muted)}
+.sec-row .st{width:7px;height:7px;border-radius:50%;background:var(--color-track)}
+.sec-row .st.ok{background:var(--color-success)}
+.sec-row .st.warn{background:var(--color-warning)}
+.sec-row .st.bad{background:var(--color-danger)}
+.todo{display:flex;flex-direction:column;gap:6px}
+.todo-item{display:flex;align-items:flex-start;gap:7px;padding:7px 9px;border:1px solid var(--color-border-subtle);border-radius:7px;background:var(--color-surface-subtle);font-size:11.5px;line-height:1.45;cursor:pointer}
+.todo-item:hover{border-color:var(--color-border-strong)}
+.todo-item.bad{background:var(--color-danger-soft);border-color:transparent;color:var(--color-danger-fg)}
+.todo-item.warn{background:var(--color-warning-soft);border-color:transparent;color:var(--color-warning-fg)}
+.todo-item .ic{flex:none;font-weight:700}
+.todo-item .go{margin-left:auto;flex:none;color:var(--color-text-muted);font-size:11px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:11.5px}
+.kv dt{color:var(--color-text-muted)}
+.kv dd{margin:0;text-align:right;color:var(--color-text-secondary);font-variant-numeric:tabular-nums}
+.center{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--color-surface)}
+
+/* ===== 方案 C：总览表 ===== */
+.c-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--color-surface);position:relative}
+.c-top{flex:none;padding:16px 20px 12px;border-bottom:1px solid var(--color-border-subtle)}
+.c-title{display:flex;align-items:baseline;gap:10px}
+.c-title h2{margin:0;font-size:17px;letter-spacing:.2px}
+.c-title span{font-size:12px;color:var(--color-text-muted)}
+.c-title .grow{flex:1}
+.c-tools{display:flex;align-items:center;gap:8px;margin-top:12px}
+.c-tools .search-box{width:260px;height:31px}
+.chips{display:flex;gap:4px;padding:3px;border-radius:8px;background:var(--color-surface-muted)}
+.chip{height:25px;padding:0 10px;border:0;border-radius:6px;background:transparent;font-size:11.5px;color:var(--color-text-muted);cursor:pointer;white-space:nowrap}
+.chip:hover{color:var(--color-text)}
+.chip.on{background:var(--color-surface);color:var(--color-text);font-weight:600;box-shadow:var(--shadow-card)}
+.chip b{font:600 10.5px/1 var(--font-mono);margin-left:4px;color:var(--color-text-faint)}
+.c-table{flex:1;min-height:0;overflow:auto}
+.tgrid{min-width:900px}
+.trow{display:grid;grid-template-columns:92px minmax(150px,1.15fr) 86px 66px 60px 62px 74px 128px 118px 104px;align-items:center;height:42px;border-bottom:1px solid var(--color-border-lighter);font-size:12px;padding:0 20px}
+.trow.head{position:sticky;top:0;z-index:2;height:32px;background:var(--color-toolbar);border-bottom:1px solid var(--color-border);font-size:11px;font-weight:600;color:var(--color-text-muted)}
+.trow.body{cursor:pointer}
+.trow.body:hover{background:var(--color-row-hover)}
+.trow.body.on{background:var(--color-accent-soft-subtle);box-shadow:inset 2px 0 0 var(--color-accent)}
+.trow > span{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.trow .r{text-align:right;font-variant-numeric:tabular-nums}
+.trow .code{font:700 12.5px/1.3 var(--font-mono);color:var(--color-text)}
+.trow .state{display:inline-flex;align-items:center;gap:5px;font-size:11.5px}
+.trow .state i{width:6px;height:6px;border-radius:50%;display:inline-block}
+.trow .state.ok{color:var(--color-success)} .trow .state.ok i{background:var(--color-success)}
+.trow .state.warn{color:var(--color-warning-fg)} .trow .state.warn i{background:var(--color-warning)}
+.trow .state.bad{color:var(--color-danger-fg)} .trow .state.bad i{background:var(--color-danger)}
+.pbar{display:flex;align-items:center;gap:7px}
+.pbar .bar{width:70px;flex:none}
+.pbar span{font:600 11px/1 var(--font-mono);color:var(--color-text-muted)}
+.c-drawer{position:absolute;top:0;right:0;bottom:0;width:min(880px,84%);display:flex;flex-direction:column;background:var(--color-surface);border-left:1px solid var(--color-border);box-shadow:var(--shadow-pop);transform:translateX(100%);transition:transform .2s ease;z-index:5}
+.c-drawer.on{transform:none}
+.c-drawer::before{content:'';position:absolute;left:-100vw;top:0;bottom:0;width:100vw;background:rgba(15,18,24,.28)}
+.c-drawer > *{position:relative}
+.dw-top{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 10px 0 14px;border-bottom:1px solid var(--color-border);background:var(--color-toolbar)}
+.dw-top .t{font-size:12.5px;font-weight:700}
+.dw-top .grow{flex:1}
+.dw-body{flex:1;min-height:0;overflow:auto}
+.dw-body .app{display:flex;min-height:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+.dw-body .detail{min-height:0}
+
+/* ===== 方案 D：磁贴 ===== */
+.d-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--color-bg)}
+.d-top{flex:none;padding:18px 22px 12px}
+.d-top .row1{display:flex;align-items:baseline;gap:10px}
+.d-top h2{margin:0;font-size:17px;letter-spacing:.2px}
+.d-top .row1 span{font-size:12px;color:var(--color-text-muted)}
+.d-top .row1 .grow{flex:1}
+.d-top .row2{display:flex;align-items:center;gap:8px;margin-top:12px}
+.d-top .search-box{width:280px;height:32px;background:var(--color-surface)}
+.d-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(282px,1fr));gap:12px;padding:4px 22px 22px;align-content:start}
+.hcard{position:relative;display:flex;flex-direction:column;gap:10px;padding:14px 15px 12px;border:1px solid var(--color-border);border-radius:11px;background:var(--color-surface);box-shadow:var(--shadow-card);cursor:pointer;transition:box-shadow .15s,transform .15s,border-color .15s}
+.hcard:hover{box-shadow:0 6px 18px rgba(31,36,48,.10);transform:translateY(-1px)}
+:root[data-theme="dark"] .hcard:hover{box-shadow:0 8px 22px rgba(0,0,0,.5)}
+.hcard.on{border-color:var(--color-accent);box-shadow:0 0 0 2px var(--color-accent-soft)}
+.hcard .top{display:flex;align-items:flex-start;gap:10px}
+.hcard .code{font:700 14px/1.25 var(--font-mono);letter-spacing:.2px}
+.hcard .name{margin-top:3px;font-size:12px;color:var(--color-text-muted)}
+.hcard .ring{margin-left:auto;flex:none}
+.hcard .facts{display:flex;gap:0;border:1px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface-subtle);overflow:hidden}
+.hcard .facts div{flex:1;padding:7px 8px;text-align:center;border-right:1px solid var(--color-border-subtle)}
+.hcard .facts div:last-child{border-right:0}
+.hcard .facts b{display:block;font:600 13px/1.2 var(--font-mono);color:var(--color-text)}
+.hcard .facts span{display:block;margin-top:2px;font-size:10px;color:var(--color-text-faint)}
+.hcard .flags{display:flex;flex-wrap:wrap;gap:5px;min-height:20px}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:5px;font-size:10.5px;white-space:nowrap}
+.pill.bad{background:var(--color-danger-soft);color:var(--color-danger-fg)}
+.pill.warn{background:var(--color-warning-soft);color:var(--color-warning-fg)}
+.pill.ok{background:var(--color-success-soft);color:var(--color-success)}
+.pill.neutral{background:var(--color-surface-muted);color:var(--color-text-muted)}
+.hcard .foot{display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid var(--color-border-subtle);font-size:11px;color:var(--color-text-faint)}
+.hcard .foot em{font-style:normal;color:var(--color-accent-soft-fg);font-weight:600}
+.d-back{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 8px;margin-right:6px;border:0;border-radius:6px;background:transparent;font-size:12px;color:var(--color-text-muted);cursor:pointer}
+.d-back:hover{background:var(--color-surface-hover);color:var(--color-text)}
+.d-work{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--color-surface);border-top:1px solid var(--color-border)}
+.d-crumb{flex:none;display:flex;align-items:center;height:38px;padding:0 10px;border-bottom:1px solid var(--color-border-subtle);font-size:12px;color:var(--color-text-muted)}
+.d-crumb b{color:var(--color-text);font-family:var(--font-mono);font-size:12px}
+</style>
+</head>
+<body>
+
+<!-- ===== 演示外框 ===== -->
+<header class="demo-bar">
+  <div class="demo-brand">
+    <div class="demo-logo">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 4h3l2 4h7M2 12h3l2-4" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="8" r="1.4" fill="#fff"/></svg>
+    </div>
+    <div><b>线束清单 · 界面优化方案</b><span>CarRe · 电气模块</span></div>
+  </div>
+  <div class="demo-tabs" id="demoTabs"></div>
+  <div class="demo-tip" id="demoTip"></div>
+  <button class="theme-btn" id="themeBtn" type="button">深色模式</button>
+</header>
+
+<main>
+  <section class="stage" data-stage="a"></section>
+  <section class="stage" data-stage="b"></section>
+  <section class="stage" data-stage="c"></section>
+  <section class="stage" data-stage="d"></section>
+</main>
+
+<script>
+/* =====================================================================
+   数据：6 条线束 + 导线样例（与真实界面同口径）
+   ===================================================================== */
+const HARNESSES = [
+  { id:'h1', code:'HX-0101', name:'发动机线束', drawing:'EM-01', connectors:3, pins:62, wires:48, meters:'12.45', pct:92, tone:'warn', updated:'今天 10:24',
+    flags:[{t:'warn',s:'缺长度 3 根'},{t:'warn',s:'ENT-01 1 个孔未配对'}] },
+  { id:'h2', code:'HX-0102', name:'车身线束', drawing:'BD-02', connectors:5, pins:96, wires:71, meters:'18.20', pct:78, tone:'warn', updated:'今天 09:51',
+    flags:[{t:'bad',s:'线号重复 2 处'},{t:'warn',s:'缺长度 5 根'},{t:'warn',s:'物料清单未重算'}] },
+  { id:'h3', code:'HX-0103', name:'仪表台线束', drawing:'IP-03', connectors:4, pins:74, wires:52, meters:'9.80', pct:64, tone:'bad', updated:'昨天 17:32',
+    flags:[{t:'bad',s:'端点失效 2 根'},{t:'bad',s:'缺线径 1 根'}] },
+  { id:'h4', code:'HX-0104', name:'门线束', drawing:'DR-04', connectors:2, pins:18, wires:12, meters:'2.40', pct:100, tone:'ok', updated:'昨天 15:08', flags:[] },
+  { id:'h5', code:'HX-0105', name:'后围线束', drawing:'RR-05', connectors:1, pins:12, wires:0, meters:'—', pct:35, tone:'warn', updated:'12-16 11:20',
+    flags:[{t:'warn',s:'还没有导线'},{t:'warn',s:'完成度 35%'}] },
+  { id:'h6', code:'HX-0106', name:'蓄电池线束', drawing:'BT-06', connectors:2, pins:10, wires:4, meters:'1.60', pct:88, tone:'ok', updated:'12-15 16:04', flags:[] }
+];
+
+const WIRES = [
+  { no:'W001', from:['J1',3,'点火信号'], to:['J2',1,'点火线圈'], size:'0.75', color:'红', stripe:'—', len:1200, src:'实测', grp:'HX-01 绞线', remark:'', flag:'' },
+  { no:'W002', from:['J1',5,'转速信号'], to:['J2',2,'转速输入'], size:'0.75', color:'红', stripe:'白', len:1150, src:'实测', grp:'HX-01 绞线', remark:'', flag:'' },
+  { no:'W003', from:['J1',4,'搭铁'], to:['J2',3,'搭铁'], size:'0.75', color:'黑', stripe:'—', len:800, src:'实测', grp:'HX-01 绞线', remark:'', flag:'' },
+  { no:'W004', from:['J3',1,'12V 常电'], to:['J1',1,'供电'], size:'2.5', color:'红', stripe:'—', len:1600, src:'', grp:'', remark:'', flag:'warn', flagText:'有长度没来源' },
+  { no:'W005', from:['J3',2,'搭铁'], to:['J5',0,'并接点'], size:'4.0', color:'黑', stripe:'—', len:450, src:'实测', grp:'', remark:'', flag:'', join:true },
+  { no:'W006', from:['J6',1,'搭铁'], to:['J5',0,'并接点'], size:'1.0', color:'蓝', stripe:'—', len:900, src:'估算', grp:'', remark:'', flag:'', join:true },
+  { no:'W004', from:['J4',2,'执行器输出'], to:['J6',2,'执行器'], size:'1.5', color:'黄', stripe:'—', len:1350, src:'计算', grp:'', remark:'', flag:'bad', flagText:'线号重复' },
+  { no:'W008', from:['J4',1,'曲轴信号'], to:['J6',3,'曲轴输入'], size:'0.5', color:'绿', stripe:'白', len:null, src:'', grp:'HX-02 屏蔽线', remark:'', flag:'warn', flagText:'缺长度' },
+  { no:'W009', from:['J1',2,'传感器供电'], to:['J4',4,'传感器+'], size:'', color:'红', stripe:'蓝', len:1050, src:'实测', grp:'HX-01 绞线', remark:'', flag:'bad', flagText:'缺线径' },
+  { no:'W010', from:['J2',4,'喷油嘴 1'], to:['J9',1,'喷油嘴 1'], size:'1.0', color:'棕', stripe:'白', len:720, src:'实测', grp:'', remark:'', flag:'bad', flagText:'端点失效', broken:true },
+  { no:'W011', from:['J3',3,'风扇继电器'], to:['J4',5,'风扇控制'], size:'2.5', color:'白', stripe:'—', len:1420, src:'实测', grp:'', remark:'防水胶带', flag:'' },
+  { no:'W012', from:['J1',6,'CAN-H'], to:['J3',6,'CAN-H'], size:'0.5', color:'橙', stripe:'黑', len:980, src:'计算', grp:'HX-02 屏蔽线', remark:'', flag:'' }
+];
+
+const TABS = [
+  { id:'tree', label:'图纸', cnt:18, tone:'' },
+  { id:'pins', label:'接插件 / 孔位', cnt:3, tone:'' },
+  { id:'wires', label:'导线', cnt:48, tone:'warn' },
+  { id:'splices', label:'并接点', cnt:2, tone:'' },
+  { id:'groups', label:'线组', cnt:2, tone:'' },
+  { id:'link', label:'连接', cnt:5, tone:'warn' },
+  { id:'bom', label:'物料', cnt:14, tone:'warn' },
+  { id:'progress', label:'完成度', cnt:2, tone:'bad' }
+];
+
+const SCHEMES = [
+  { id:'a', name:'A · 清单整容' },
+  { id:'b', name:'B · 三栏工作台' },
+  { id:'c', name:'C · 总览表 + 抽屉' },
+  { id:'d', name:'D · 磁贴聚焦' }
+];
+const TIPS = {
+  a:'保留左右双栏：左栏重做条目信息层级，页头收成一条带子',
+  b:'目录 | 当前线束 | 检查器：完成度、待办、物料摘要常驻右侧',
+  c:'先看全部线束的横向对比表，点一行从右侧拉出详情',
+  d:'卡片磁贴总览；点开进入带面包屑的聚焦工作台'
+};
+
+const state = { scheme:'a', active:'h1', tab:'wires', q:'', filter:'all', dMode:'grid', dOpen:'h3', sort:null };
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const byId = id => HARNESSES.find(h => h.id === id) || HARNESSES[0];
+
+/* =====================================================================
+   公共片段
+   ===================================================================== */
+const ICON = {
+  refresh:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.7h-2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  search:'<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  clock:'<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4"/><path d="M8 5v3.2l2 1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
+};
+
+function ring(pct, size, stroke) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  const tone = pct >= 100 ? 'var(--color-success)' : pct >= 75 ? 'var(--color-accent)' : pct >= 50 ? 'var(--color-warning)' : 'var(--color-danger)';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--color-track)" stroke-width="${stroke}"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${tone}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}" transform="rotate(-90 ${size/2} ${size/2})"/>
+  </svg>`;
+}
+function barTone(tone) { return tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : tone === 'warn' ? 'warn' : ''; }
+function filterList() {
+  const q = state.q.trim().toLowerCase();
+  return HARNESSES.filter(h => !q || (h.code + ' ' + h.name + ' ' + h.drawing).toLowerCase().includes(q));
+}
+
+/* ---------- 左侧清单（方案 A/B 共用；compact=true 给 B ---------- */
+function navItem(h, extra) {
+  const on = h.id === state.active;
+  return `<div class="h-item ${on ? 'on' : ''} ${h.wires === 0 ? 'off' : ''}" data-open="${h.id}">
+    <div class="h-top">
+      <span class="h-dot ${h.tone}"></span>
+      <span class="h-code">${esc(h.code)}</span>
+      ${extra || `<span class="h-pill">${h.connectors} 接插件</span>`}
+    </div>
+    <div class="h-name">${esc(h.name)} · ${esc(h.drawing)}</div>
+    <div class="h-meta">
+      <div class="bar"><i class="${barTone(h.tone)}" style="width:${h.pct}%"></i></div>
+      <span>${h.pct}% · ${h.wires} 根${h.meters !== '—' ? ' · ' + h.meters + ' m' : ''}</span>
+    </div>
+  </div>`;
+}
+function navHtml(extraHead) {
+  const list = filterList();
+  return `<aside class="nav">
+    <div class="nav-head">
+      <span class="nav-title">线束</span><span class="nav-count">${HARNESSES.length}</span><span class="grow"></span>
+      ${extraHead || `<button class="icon-btn" title="重新读清单">${ICON.refresh}</button>`}
+    </div>
+    <div class="nav-search"><div class="search-box">${ICON.search}<input data-role="navq" placeholder="搜线束号 / 名称 / 图号" value="${esc(state.q)}"></div></div>
+    <div class="nav-list" data-list="nav">${list.map(h => navItem(h)).join('') || `<div class="stub" style="padding:26px 10px">没有匹配「${esc(state.q)}」的线束</div>`}</div>
+    <button class="new-btn">＋ 新建线束</button>
+  </aside>`;
+}
+
+/* ---------- 页头带 ---------- */
+function headbelt(h, opts={}) {
+  return `<header class="headbelt">
+    ${opts.back ? `<button class="d-back" data-back>← 全部线束</button>` : ''}
+    <div class="hb-id">
+      <span class="hb-code">${esc(h.code)}</span>
+      <span class="hb-name" title="${esc(h.name)}">${esc(h.name)}</span>
+      <span class="tag mono">${esc(h.drawing)}</span>
+    </div>
+    <div class="hb-stats">
+      <span><b>${h.connectors}</b>接插件</span>
+      <span><b>${h.pins}</b>孔</span>
+      <span><b>${h.wires}</b>导线</span>
+      ${h.meters !== '—' ? `<span><b>${h.meters}</b>m</span>` : ''}
+    </div>
+    <div class="hb-ops">
+      <span class="savemark"><i></i>已保存</span>
+      <button class="btn ghost sm">${ICON.clock} 版本历史</button>
+      <button class="btn ghost sm">编辑</button>
+      <button class="btn primary sm">保存</button>
+    </div>
+  </header>`;
+}
+
+/* ---------- 标签条 ---------- */
+function tabsHtml(active) {
+  return `<nav class="tabs">${TABS.map(t => `<button class="tab ${t.id === active ? 'on' : ''}" data-tab="${t.id}">${t.label}<i class="cnt ${t.tone}">${t.cnt}</i></button>`).join('')}</nav>`;
+}
+
+/* ---------- 导线表 ---------- */
+function epHtml(ep, broken) {
+  if (ep[0] === 'J5') return `<span class="cell ep"><b>◇ J5</b><i>·</i><em>并接点</em></span>`;
+  if (broken) return `<span class="cell ep" style="color:var(--color-danger-fg)"><b>${ep[0]}</b><i>·</i>${ep[1]} <em>不存在</em></span>`;
+  return `<span class="cell ep"><b>${ep[0]}</b><i>·</i>${ep[1]} <em>${esc(ep[2])}</em></span>`;
+}
+function wireTableHtml() {
+  const rows = WIRES.map(w => `<div class="wrow body ${w.join ? 'join' : ''} ${w.flag === 'bad' ? 'badline' : ''}" data-wire="${esc(w.no)}">
+    <span><span class="cell no">${esc(w.no)}</span></span>
+    <span>${epHtml(w.from, false)}</span>
+    <span>${epHtml(w.to, w.broken)}</span>
+    <span class="num"><span class="cell ${w.size ? '' : 'dim'}">${w.size || '—'}</span></span>
+    <span><span class="cell">${w.color}</span></span>
+    <span><span class="cell dim">${w.stripe}</span></span>
+    <span class="num"><span class="cell ${w.len == null ? 'dim' : ''}">${w.len == null ? '—' : w.len}</span></span>
+    <span><span class="cell ${w.src ? '' : 'dim'}">${w.src || '—'}</span></span>
+    <span><span class="cell ${w.grp ? '' : 'dim'}">${w.grp || '—'}</span></span>
+    <span><span class="cell ${w.remark ? '' : 'dim'}" title="${esc(w.remark)}">${w.remark || '—'}</span></span>
+    <span style="text-align:center">${w.flag ? `<span class="flag ${w.flag}" title="${esc(w.flagText || '')}">${w.flag === 'bad' ? '!' : '△'}</span>` : ''}</span>
+  </div>`).join('');
+  return `<div class="wscroll"><div class="wgrid">
+    <div class="wrow head"><span>线号</span><span>起点</span><span>终点</span><span style="text-align:right">线径</span><span>颜色</span><span>条色</span><span style="text-align:right">长度 mm</span><span>来源</span><span>线组</span><span>备注</span><span style="text-align:center">问题</span></div>
+    ${rows}
+  </div></div>`;
+}
+function wirePanel(h) {
+  const noLen = h.meters === '—' ? h.wires : Math.max(0, 12 - h.wires);
+  return `<div class="panel">
+    <div class="statbar">
+      <span class="s"><b>${h.wires || 12}</b> 根</span>
+      ${h.meters !== '—' ? `<span class="s">合计 <b>${h.meters}</b> m</span><span class="s">最长 <b>1600</b> mm</span>` : ''}
+      <span class="s ${h.tone === 'bad' ? 'bad' : ''}">缺线径 <b>1</b></span>
+      <span class="s warn">缺长度 <b>${noLen || 3}</b></span>
+      <span class="s ${h.tone === 'bad' ? 'bad' : ''}">线号重复 <b>${h.code === 'HX-0102' ? 2 : 0}</b></span>
+      <span class="s ${h.code === 'HX-0103' ? 'bad' : ''}">端点失效 <b>${h.code === 'HX-0103' ? 2 : 0}</b></span>
+      <span class="s warn">有长度没来源 <b>1</b></span>
+      <span class="s link">接在并接点 <b>2</b> 根</span>
+      <span class="fill"></span>
+      <span class="s">与磁盘一致</span>
+    </div>
+    <div class="toolbar">
+      <span class="ctx">导线表 · 保存单位是整张表</span>
+      <div class="ops">
+        <button class="btn ghost sm">撤销</button><button class="btn ghost sm">重做</button>
+        <span style="width:1px;height:14px;background:var(--color-border)"></span>
+        <button class="btn sm">历史（6）</button>
+        <button class="btn sm">线组（2）</button>
+        <button class="btn sm">并接点（2）</button>
+        <button class="btn sm">加一行</button>
+        <button class="btn primary sm">保存导线</button>
+      </div>
+    </div>
+    ${h.tone === 'bad' ? `<div class="issue-banner"><b>!</b> 端点失效 2 根：W010 终点 J9·1 在接插件表里找不到<span class="more">还有 3 条 ▾</span></div>` :
+      h.tone === 'warn' ? `<div class="issue-banner"><b>△</b> 3 根导线缺长度、1 根有长度没来源（不挡保存，但下料算不了）<span class="more">展开 ▾</span></div>` : ''}
+    ${wireTableHtml()}
+    <div class="wfoot"><b>线号自动发号、删号不复用</b> · 行首 ◇ = 一端接在并接点上 · 填了长度就必须选来源 · 撤销只活在本机，存过后才能从「历史」翻回去</div>
+  </div>`;
+}
+function panelFor(tab, h) {
+  if (tab === 'wires') return wirePanel(h);
+  if (tab === 'pins') {
+    const cons = [['J1','发动机接插件',6,6],['J2','点火线圈插头',4,4],['J3','保险丝盒插头',8,7]];
+    return `<div class="minigrid">${cons.map(([c,n,p,f]) => `<div class="card"><h4><span class="mono">${c}</span> ${n} <span class="pill neutral" style="margin-left:auto">${f}/${p} 孔已填</span></h4>
+      <div style="display:grid;grid-template-columns:repeat(${p},1fr);gap:4px">${Array.from({length:p},(_,i)=>`<span style="height:18px;border-radius:4px;background:${i<f?'var(--color-accent-soft)':'var(--color-surface-muted)'};border:1px solid ${i<f?'var(--color-accent-border)':'var(--color-border-subtle)'}"></span>`).join('')}</div></div>`).join('')}</div>`;
+  }
+  if (tab === 'bom') {
+    return `<div class="minigrid"><div class="card" style="grid-column:1/-1;padding:0;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--color-toolbar);color:var(--color-text-muted);font-size:11px"><th style="text-align:left;padding:8px 12px">名称</th><th style="text-align:left;padding:8px 12px">规格</th><th style="text-align:right;padding:8px 12px">数量</th><th style="text-align:left;padding:8px 12px">来源</th></tr></thead><tbody>
+      ${[['导线 0.75 mm² 红','AVSS','240 m','12 根合计'],['端子 0.75 母端','DJ611-0.75','36 只','孔位已用'],['护套 6 孔','AMP 936','1 只','接插件']].map(r=>`<tr style="border-top:1px solid var(--color-border-lighter)">${r.map((c,i)=>`<td style="padding:8px 12px;${i===2?'text-align:right;font-family:var(--font-mono)':''}">${c}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div></div>`;
+  }
+  const names = { tree:'图纸', splices:'并接点', groups:'线组', link:'连接', progress:'完成度' };
+  return `<div class="stub"><div class="big">◌</div><div>「${names[tab] || tab}」分区沿用现有界面，本次只优化外层清单与工作台框架</div></div>`;
+}
+
+/* =====================================================================
+   方案 A：清单整容（保留左右双栏）
+   ===================================================================== */
+function renderA() {
+  const h = byId(state.active);
+  $('[data-stage="a"]').innerHTML = `<div class="app">
+    ${navHtml()}
+    <div class="detail">
+      ${headbelt(h)}
+      ${tabsHtml(state.tab)}
+      ${panelFor(state.tab, h)}
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   方案 B：三栏工作台（目录 | 当前线束 | 检查器）
+   ===================================================================== */
+function inspectorB(h) {
+  const secs = [
+    ['图纸', 'tree', h.tone === 'warn' ? 'warn' : 'ok', '18 节点'],
+    ['接插件 / 孔位', 'pins', 'ok', h.connectors + ' 台'],
+    ['导线', 'wires', h.tone, h.wires + ' 根'],
+    ['并接点', 'splices', 'ok', '2 个'],
+    ['线组', 'groups', 'ok', '2 组'],
+    ['连接', 'link', 'warn', '5 条'],
+    ['物料', 'bom', 'warn', '14 项'],
+    ['完成度', 'progress', h.tone === 'ok' ? 'ok' : 'warn', h.pct + '%']
+  ];
+  const todoHtml = h.flags.length ? h.flags.map(f => `<div class="todo-item ${f.t}" data-tab="${f.s.includes('线号') || f.s.includes('端点') || f.s.includes('线径') ? 'wires' : f.s.includes('物料') ? 'bom' : f.s.includes('完成') ? 'progress' : 'pins'}">
+      <span class="ic">${f.t === 'bad' ? '!' : '△'}</span><span>${esc(f.s)}</span><span class="go">去处理 →</span></div>`).join('')
+    : `<div class="todo-item" style="cursor:default;color:var(--color-success);background:var(--color-success-soft);border-color:transparent"><span class="ic">✓</span><span>没有待处理的问题</span></div>`;
+  return `<aside class="insp">
+    <div class="insp-head">线束检查器 <span>${esc(h.code)}</span></div>
+    <div class="insp-sec">
+      <h5>完成度</h5>
+      <div class="donut-wrap">
+        <div class="donut">${ring(h.pct, 76, 7)}<div class="pct">${h.pct}<small>%</small></div></div>
+        <div class="donut-txt"><b>${h.connectors}</b> 接插件 · <b>${h.pins}</b> 孔<br><b>${h.wires}</b> 根导线${h.meters !== '—' ? ' · <b>' + h.meters + '</b> m' : ''}<br>最近修改 ${esc(h.updated)}</div>
+      </div>
+    </div>
+    <div class="insp-sec">
+      <h5>待处理 · ${h.flags.length}</h5>
+      <div class="todo">${todoHtml}</div>
+    </div>
+    <div class="insp-sec">
+      <h5>分区状态</h5>
+      <div class="sec-list">${secs.map(([nm, id, tone, cnt]) => `<div class="sec-row" data-tab="${id}"><span class="st ${tone}"></span><span class="nm">${nm}</span><span class="n">${cnt}</span></div>`).join('')}</div>
+    </div>
+    <div class="insp-sec" style="border-bottom:0">
+      <h5>版本历史</h5>
+      <div class="todo">
+        <div class="todo-item" style="cursor:pointer"><span class="ic" style="color:var(--color-text-muted)">◷</span><span>今天 10:24 · 48 根 <span style="color:var(--color-text-faint)">（当前）</span></span></div>
+        <div class="todo-item"><span class="ic" style="color:var(--color-text-muted)">◷</span><span>昨天 16:08 · 46 根</span><span class="go">对比 →</span></div>
+      </div>
+    </div>
+  </aside>`;
+}
+function renderB() {
+  const h = byId(state.active);
+  $('[data-stage="b"]').innerHTML = `<div class="app">
+    ${navHtml()}
+    <div class="center">
+      ${headbelt(h)}
+      ${tabsHtml(state.tab)}
+      ${panelFor(state.tab, h)}
+    </div>
+    ${inspectorB(h)}
+  </div>`;
+}
+
+/* =====================================================================
+   方案 C：总览表 + 右侧抽屉
+   ===================================================================== */
+function cTableRows() {
+  const q = state.q.trim().toLowerCase();
+  let list = HARNESSES.filter(h => !q || (h.code + ' ' + h.name + ' ' + h.drawing).toLowerCase().includes(q));
+  if (state.filter === 'bad') list = list.filter(h => h.tone === 'bad');
+  if (state.filter === 'warn') list = list.filter(h => h.tone === 'warn');
+  if (state.filter === 'ok') list = list.filter(h => h.tone === 'ok');
+  const label = { ok:'已完成', warn:'待补齐', bad:'有阻断' };
+  return list.map(h => `<div class="trow body ${h.id === state.dOpen ? 'on' : ''}" data-d-open="${h.id}">
+    <span class="code">${esc(h.code)}</span>
+    <span>${esc(h.name)}</span>
+    <span class="mono" style="color:var(--color-text-muted)">${esc(h.drawing)}</span>
+    <span class="r">${h.connectors}</span>
+    <span class="r">${h.pins}</span>
+    <span class="r">${h.wires}</span>
+    <span class="r">${h.meters !== '—' ? h.meters + ' m' : '—'}</span>
+    <span><div class="pbar"><div class="bar"><i class="${barTone(h.tone)}" style="width:${h.pct}%"></i></div><span>${h.pct}%</span></div></span>
+    <span><span class="state ${h.tone}"><i></i>${label[h.tone]}</span></span>
+    <span style="color:var(--color-text-muted)">${esc(h.updated)}</span>
+  </div>`).join('') || `<div class="stub"><div class="big">◌</div><div>没有符合条件的线束</div></div>`;
+}
+function renderC() {
+  const counts = { all:HARNESSES.length, bad:HARNESSES.filter(h=>h.tone==='bad').length, warn:HARNESSES.filter(h=>h.tone==='warn').length, ok:HARNESSES.filter(h=>h.tone==='ok').length };
+  const chips = [['all','全部'],['bad','有阻断'],['warn','待补齐'],['ok','已完成']];
+  const open = state.dOpen ? byId(state.dOpen) : null;
+  $('[data-stage="c"]').innerHTML = `<div class="app">
+    <div class="c-main">
+      <div class="c-top">
+        <div class="c-title"><h2>线束清单</h2><span>共 ${HARNESSES.length} 条 · 有阻断 1 条 · 待补齐 3 条</span><span class="grow"></span><button class="btn primary">＋ 新建线束</button></div>
+        <div class="c-tools">
+          <div class="chips">${chips.map(([k,l]) => `<button class="chip ${state.filter===k?'on':''}" data-filter="${k}">${l}<b>${counts[k]}</b></button>`).join('')}</div>
+          <div class="search-box">${ICON.search}<input data-role="cq" placeholder="搜线束号 / 名称 / 图号" value="${esc(state.q)}"></div>
+          <span class="grow" style="flex:1"></span>
+          <span style="font-size:11px;color:var(--color-text-faint)">点一行，右侧拉出详情</span>
+        </div>
+      </div>
+      <div class="c-table">
+        <div class="tgrid">
+          <div class="trow head"><span>线束号</span><span>名称</span><span>图号</span><span style="text-align:right">接插件</span><span style="text-align:right">孔</span><span style="text-align:right">导线</span><span style="text-align:right">米数</span><span>完成度</span><span>状态</span><span>最近修改</span></div>
+          <div data-list="ctable">${cTableRows()}</div>
+        </div>
+      </div>
+      <div class="c-drawer ${open ? 'on' : ''}">
+        <div class="dw-top">
+          <span class="t">${open ? esc(open.code) + ' ' + esc(open.name) : ''}</span>
+          <span class="tag mono">${open ? esc(open.drawing) : ''}</span>
+          <span class="grow"></span>
+          <button class="btn ghost sm">版本历史</button><button class="btn primary sm">保存</button>
+          <button class="btn ghost sm" data-d-close title="关闭 (Esc)">✕</button>
+        </div>
+        <div class="dw-body strip">
+          ${open ? `${headbelt(open)}${tabsHtml(state.tab)}${panelFor(state.tab, open)}` : ''}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   方案 D：磁贴总览 + 聚焦工作台
+   ===================================================================== */
+function renderD() {
+  const h = byId(state.active);
+  if (state.dMode === 'work') {
+    $('[data-stage="d"]').innerHTML = `<div class="app"><div class="detail" style="flex:1">
+      ${headbelt(h, { back:true })}
+      ${tabsHtml(state.tab)}
+      ${panelFor(state.tab, h)}
+    </div></div>`;
+    return;
+  }
+  const q = state.q.trim().toLowerCase();
+  let list = HARNESSES.filter(x => !q || (x.code + ' ' + x.name + ' ' + x.drawing).toLowerCase().includes(q));
+  if (state.filter !== 'all') list = list.filter(x => x.tone === state.filter);
+  const cards = list.map(x => `<article class="hcard" data-open="${x.id}">
+    <div class="top">
+      <div><div class="code">${esc(x.code)}</div><div class="name">${esc(x.name)} · ${esc(x.drawing)}</div></div>
+      <div class="ring">${ring(x.pct, 46, 4.5)}</div>
+    </div>
+    <div class="facts">
+      <div><b>${x.connectors}</b><span>接插件</span></div>
+      <div><b>${x.pins}</b><span>孔</span></div>
+      <div><b>${x.wires}</b><span>导线</span></div>
+      <div><b>${x.meters !== '—' ? x.meters : '—'}</b><span>米数 m</span></div>
+      <div><b>${x.pct}%</b><span>完成度</span></div>
+    </div>
+    <div class="flags">${x.flags.length ? x.flags.map(f => `<span class="pill ${f.t}">${f.t === 'bad' ? '!' : '△'} ${esc(f.s)}</span>`).join('') : `<span class="pill ok">✓ 校验通过</span>`}</div>
+    <div class="foot"><span>最近修改 ${esc(x.updated)}</span><em>打开 →</em></div>
+  </article>`).join('');
+  $('[data-stage="d"]').innerHTML = `<div class="d-main">
+    <div class="d-top">
+      <div class="row1"><h2>线束清单</h2><span>${HARNESSES.length} 条线束 · 1 条有阻断问题</span><span class="grow"></span><button class="btn primary">＋ 新建线束</button></div>
+      <div class="row2">
+        <div class="chips">${[['all','全部'],['bad','有阻断'],['warn','待补齐'],['ok','已完成']].map(([k,l]) => `<button class="chip ${state.filter===k?'on':''}" data-filter="${k}">${l}</button>`).join('')}</div>
+        <div class="search-box">${ICON.search}<input data-role="dq" placeholder="搜线束号 / 名称 / 图号" value="${esc(state.q)}"></div>
+      </div>
+    </div>
+    <div class="d-grid" data-list="dcards">${cards || `<div class="stub" style="grid-column:1/-1"><div class="big">◌</div><div>没有匹配「${esc(state.q)}」的线束</div></div>`}</div>
+  </div>`;
+}
+
+/* =====================================================================
+   渲染与事件
+   ===================================================================== */
+function renderTabs() {
+  $('#demoTabs').innerHTML = SCHEMES.map((s, i) => `<button class="demo-tab ${state.scheme === s.id ? 'on' : ''}" data-scheme="${s.id}"><i>${'ABCD'[i]}</i>${s.name.slice(4)}</button>`).join('');
+  $('#demoTip').textContent = TIPS[state.scheme];
+}
+function render() {
+  renderTabs();
+  $$('.stage').forEach(el => el.classList.toggle('on', el.dataset.stage === state.scheme));
+  if (state.scheme === 'a') renderA();
+  if (state.scheme === 'b') renderB();
+  if (state.scheme === 'c') renderC();
+  if (state.scheme === 'd') renderD();
+  // C 抽屉里是 .app > .detail 结构；补上高度
+  const dw = $('.dw-body');
+  if (dw) { dw.style.display = 'flex'; dw.style.flexDirection = 'column'; }
+}
+function refreshListOnly() {
+  const list = $('[data-list="nav"]');
+  if (list) {
+    list.innerHTML = filterList().map(h => navItem(h)).join('') || `<div class="stub" style="padding:26px 10px">没有匹配「${esc(state.q)}」的线束</div>`;
+  }
+  const ct = $('[data-list="ctable"]'); if (ct) ct.innerHTML = cTableRows();
+  if (state.scheme === 'd') { renderD(); const inp = $('[data-role="dq"]'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-scheme],[data-open],[data-tab],[data-filter],[data-d-open],[data-d-close],[data-back],[data-wire]');
+  if (!t) return;
+  if (t.dataset.scheme) { state.scheme = t.dataset.scheme; render(); return; }
+  if (t.hasAttribute('data-back')) { state.dMode = 'grid'; render(); return; }
+  if (t.hasAttribute('data-d-close')) { state.dOpen = null; renderC(); return; }
+  if (t.dataset.dOpen) { state.dOpen = t.dataset.dOpen; renderC(); return; }
+  if (t.dataset.open) {
+    state.active = t.dataset.open;
+    if (state.scheme === 'd') state.dMode = 'work';
+    state.tab = 'wires';
+    render();
+    return;
+  }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+  if (t.dataset.filter) { state.filter = t.dataset.filter; if (state.scheme === 'c') renderC(); else if (state.scheme === 'd') renderD(); else render(); return; }
+  if (t.dataset.wire) {
+    const row = t.closest('.wrow');
+    $$('.wrow.body', row.parentElement).forEach(r => r.classList.remove('sel'));
+    row.classList.add('sel');
+  }
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.role) return;
+  if (el.dataset.role === 'navq') { state.q = el.value; refreshListOnly(); }
+  if (el.dataset.role === 'cq') { state.q = el.value; const ct = $('[data-list="ctable"]'); if (ct) ct.innerHTML = cTableRows(); }
+  if (el.dataset.role === 'dq') { state.q = el.value; refreshListOnly(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.scheme === 'c' && state.dOpen) { state.dOpen = null; renderC(); }
+});
+$('#themeBtn').addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = dark ? '' : 'dark';
+  $('#themeBtn').textContent = dark ? '深色模式' : '浅色模式';
+});
+
+render();
+</script>
+</body>
+</html>
