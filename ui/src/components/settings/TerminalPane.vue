@@ -7,24 +7,31 @@
  * 切册 / 导入 / 删除之后都要 `reload`，否则孔位表还在用旧的那份 ——
  * 这是唯一会出现「改了没反应」的地方。
  *
- * 两条界面上的取舍：
+ * 三条界面上的取舍：
  *
- * 1. **整册编辑而不是逐条弹窗**：一张代号表几十到上百条，一条一个弹窗改不动；
- *    这里就是一张可编辑表，改完点一次「保存这一册」。
- * 2. **不挡人保存，但把话说清**：别名撞车只是提示（用户要的「不严格」），
- *    所以存盘成功之后把 `warnings` 列在表格上方，而不是弹错误框。
+ * 1. **整册编辑，但一次只看一条**：上一版是一张满屏输入框的表，行里的框常驻、
+ *    横向还挤；现在改成「左目录 + 右检查器」（和「端子查询」页同一种左右结构）：
+ *    左边只在筛选结果里选，右边把这条的代号 / 名称 / 别名（可增删的标签）/
+ *    分组 / 线径 / 类型 / 方向 / 备注一次摆全，改完点一次「保存这一册」。
+ * 2. **选中的那条由本组件持有**（`selected`，按对象引用）：排序、筛选、保存后
+ *    重读都会把条目换成新对象，所以每次换册 / 存盘后按代号把它找回来。
+ * 3. **不挡人保存，但把话说清**：别名撞车只是提示（用户要的「不严格」），
+ *    所以存盘成功之后把 `warnings` 列在条目区上方，而不是弹错误框。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 import * as api from '../../api/terminal'
 import type { TerminalBook, TerminalEntry } from '../../api/terminal'
 import { readTextFile, writeTextFile } from '../../api/system'
 import { useTerminalBooks } from '../../composables/useTerminalBooks'
-import { blankEntry, sortedEntries } from '../../ui/terminalBook'
+import { blankCodeOf, blankEntry, sortedEntries } from '../../ui/terminalBook'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
+import TerminalEntryInspector from './TerminalEntryInspector.vue'
+import TerminalEntryList from './TerminalEntryList.vue'
 
 const { summaries, currentId, loading, reload, switchTo } = useTerminalBooks()
 
@@ -35,10 +42,14 @@ const busy = ref(false)
 const dirty = ref(false)
 const warnings = ref<string[]>([])
 
+/** 右栏正在改的那一条（对象引用，和 `draft.entries` 里的是同一个）。 */
+const selected = ref<TerminalEntry | null>(null)
+const inspector = ref<InstanceType<typeof TerminalEntryInspector> | null>(null)
+
 /** 列表里的每一册（当前那一册打标）。 */
 const books = computed(() => summaries.value)
 
-/** 表里显示哪些行：筛选只影响显示，不影响保存（保存的是整册）。 */
+/** 左栏显示哪些行：筛选只影响显示，不影响保存（保存的是整册）。 */
 const rows = computed(() => {
   const list = sortedEntries(draft.value)
   const q = query.value.trim().toLowerCase()
@@ -54,6 +65,25 @@ const rows = computed(() => {
 
 const entryCount = computed(() => draft.value?.entries.length ?? 0)
 
+/** 右栏显示的那条：选中的那条被筛掉了就落到第一条（不写回 `selected`，清筛选还会回来）。 */
+const active = computed<TerminalEntry | null>(() => {
+  const list = rows.value
+  if (!list.length) return null
+  const picked = selected.value
+  if (picked && list.includes(picked)) return picked
+  return list[0]
+})
+
+const activePos = computed(() => {
+  const picked = active.value
+  return picked ? rows.value.indexOf(picked) : -1
+})
+
+const countText = computed(() => {
+  const total = entryCount.value
+  return query.value.trim() ? `共 ${total} 条 · 筛出 ${rows.value.length} 条` : `共 ${total} 条`
+})
+
 /** 打开某一册来编辑（顺带把它设成当前册：八成人点开就是想用它）。 */
 async function edit(id: string, alsoUse = false) {
   busy.value = true
@@ -62,6 +92,7 @@ async function edit(id: string, alsoUse = false) {
     dirty.value = false
     warnings.value = []
     query.value = ''
+    selected.value = sortedEntries(draft.value)[0] ?? null
     if (alsoUse && id !== currentId.value) await switchTo(id)
   } catch (err) {
     toastError(err, '读代号表失败')
@@ -73,12 +104,22 @@ async function edit(id: string, alsoUse = false) {
 /** 把编辑区写回磁盘。别名冲突等提示在这一步拿回来，显示而不是弹窗。 */
 async function saveDraft() {
   if (!draft.value) return
+  // 别名输入框里半截的字先落进条目，否则一保存就丢了
+  inspector.value?.commitAlias()
   // 代号是键：空的先挡在这里，别让它跑到后端去被静默丢掉
-  const blank = draft.value.entries.findIndex((entry) => !(entry.code ?? '').trim())
+  const blank = blankCodeOf(draft.value.entries)
   if (blank >= 0) {
-    toastError(`第 ${blank + 1} 行没写代号：代号是这册的键，不能空`, '保存失败')
+    const entry = draft.value.entries[blank]
+    const which = entry.name ? `名称「${entry.name}」那条` : '空白那一条'
+    toastError(`${which}没写代号：代号是这册的键，不能空`, '保存失败')
+    // 给它选上（清掉筛选，免得被筛掉看不见），光标落到代号格
+    query.value = ''
+    selected.value = draft.value.entries[blank]
+    await nextTick()
+    inspector.value?.focusCode()
     return
   }
+  const keepCode = active.value?.code ?? ''
   busy.value = true
   try {
     const result = await api.saveBook({
@@ -87,6 +128,11 @@ async function saveDraft() {
     })
     warnings.value = result.warnings
     draft.value = await api.book(result.id)
+    // 重读之后条目是新对象：按代号把刚才看的那条找回来
+    selected.value =
+      draft.value.entries.find((entry) => entry.code === keepCode) ??
+      sortedEntries(draft.value)[0] ??
+      null
     dirty.value = false
     await reload()
     if (result.warnings.length) toastOk(`已保存；有 ${result.warnings.length} 条提醒`)
@@ -192,7 +238,10 @@ async function removeBook(book: api.TerminalBookSummary) {
   busy.value = true
   try {
     const landed = await api.deleteBook(book.id)
-    if (draft.value?.id === book.id) draft.value = null
+    if (draft.value?.id === book.id) {
+      draft.value = null
+      selected.value = null
+    }
     await reload()
     toastOk(`已挪进回收目录：${landed}`)
   } catch (err) {
@@ -202,42 +251,52 @@ async function removeBook(book: api.TerminalBookSummary) {
   }
 }
 
-function addRow() {
+/** 选中左栏的一条（先把右栏输入框里半截的别名落盘，免得切一次就丢）。 */
+function selectRow(entry: TerminalEntry) {
+  if (selected.value === entry) return
+  inspector.value?.commitAlias()
+  selected.value = entry
+}
+
+/** 上一条 / 下一条：在筛选后的列表里挪一格，到头夹住。 */
+function step(delta: number) {
+  const list = rows.value
+  if (!list.length) return
+  inspector.value?.commitAlias()
+  const at = Math.min(list.length - 1, Math.max(0, activePos.value + delta))
+  selected.value = list[at]
+}
+
+/** 加一条：沿用它所在册的第一个分组，选中并清掉筛选，光标直接落进代号格。 */
+async function addRow() {
   if (!draft.value) return
+  inspector.value?.commitAlias()
   const group = draft.value.entries[0]?.group ?? ''
   draft.value.entries.push(blankEntry(group))
+  // 取回数组里的代理对象：直接塞刚 new 出来的原对象，和 rows 里的代理对不上
+  selected.value = draft.value.entries[draft.value.entries.length - 1]
   dirty.value = true
+  query.value = ''
+  await nextTick()
+  inspector.value?.focusCode()
 }
 
+/** 删掉选中的那一条：落位到它原来的位置（后面没条目了就往前一条）。 */
 function removeRow(entry: TerminalEntry) {
   if (!draft.value) return
-  draft.value.entries = draft.value.entries.filter((item) => item !== entry)
+  const list = draft.value.entries
+  const at = list.indexOf(entry)
+  if (at < 0) return
+  const pos = activePos.value
+  list.splice(at, 1)
   dirty.value = true
+  const remaining = rows.value
+  selected.value = remaining.length ? remaining[Math.min(pos, remaining.length - 1)] : null
 }
 
-/** 别名一格用 `,` 分隔（界面上比数组好敲；保存时仍存数组）。 */
-function aliasesText(entry: TerminalEntry): string {
-  return (entry.aliases ?? []).join(', ')
-}
-
-function setAliases(entry: TerminalEntry, text: unknown) {
-  entry.aliases = String(text ?? '')
-    .split(/[,，、\s]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-  dirty.value = true
-}
-
-/** 线径一格：空就是没建议值（`null`，不是 0）。 */
-function wireText(entry: TerminalEntry): string {
-  return typeof entry.wire === 'number' ? String(entry.wire) : ''
-}
-
-function setWire(entry: TerminalEntry, text: unknown) {
-  const raw = String(text ?? '').trim()
-  const value = Number(raw)
-  entry.wire = raw && Number.isFinite(value) && value > 0 ? value : null
-  dirty.value = true
+function removeActive() {
+  const entry = active.value
+  if (entry) removeRow(entry)
 }
 
 onMounted(async () => {
@@ -295,6 +354,7 @@ onMounted(async () => {
     desc="代号是键（册内唯一，不分大小写）；名称会填进孔位的「功能描述」，类型 / 方向 / 线径只填空位。"
   >
     <template #actions>
+      <span v-if="dirty" class="dirty-pill"><i></i>未保存</span>
       <el-button size="small" :disabled="!dirty" :loading="busy" type="primary" @click="saveDraft">
         保存这一册
       </el-button>
@@ -310,74 +370,53 @@ onMounted(async () => {
       />
     </SettingRow>
 
-    <SettingRow
-      label="条目"
-      :desc="`共 ${entryCount} 条${query ? `，当前筛出 ${rows.length} 条` : ''}；筛选只影响显示，保存的是整册。`"
-      block
-    >
-      <div class="toolbar">
+    <!-- 条目区：左目录（选哪条）+ 右检查器（改这条），同「端子查询」页的左右结构 -->
+    <section class="ent">
+      <header class="ent-bar">
+        <b>条目</b>
+        <span class="ent-count">{{ countText }}</span>
+        <span class="fill" />
         <el-input
           v-model="query"
           size="small"
           clearable
+          :prefix-icon="Search"
           placeholder="筛代号 / 名称 / 别名 / 分组"
-          style="width: 240px"
+          class="ent-search"
         />
-        <el-button size="small" @click="addRow">加一条</el-button>
-        <span v-if="dirty" class="dot">未保存</span>
-      </div>
+        <el-button size="small" :icon="Plus" @click="addRow">加一条</el-button>
+      </header>
 
       <div v-if="warnings.length" class="warns">
         <b>存下去了，但这几条要看一眼：</b>
         <div v-for="warn in warnings" :key="warn" class="warn-line">{{ warn }}</div>
       </div>
 
-      <el-table :data="rows" size="small" height="380" empty-text="没有匹配的条目">
-        <el-table-column label="代号" width="110">
-          <template #default="{ row }">
-            <el-input
-              v-model="row.code"
-              size="small"
-              class="mono"
-              @update:model-value="dirty = true"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="名称（填进功能描述）" min-width="200">
-          <template #default="{ row }">
-            <el-input v-model="row.name" size="small" @update:model-value="dirty = true" />
-          </template>
-        </el-table-column>
-        <el-table-column label="别名（逗号分隔）" min-width="150">
-          <template #default="{ row }">
-            <el-input
-              :model-value="aliasesText(row)"
-              size="small"
-              @update:model-value="(value: string | number | boolean | undefined) => setAliases(row, value)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="分组" width="120">
-          <template #default="{ row }">
-            <el-input v-model="row.group" size="small" @update:model-value="dirty = true" />
-          </template>
-        </el-table-column>
-        <el-table-column label="线径 mm²" width="100">
-          <template #default="{ row }">
-            <el-input
-              :model-value="wireText(row)"
-              size="small"
-              @update:model-value="(value: string | number | boolean | undefined) => setWire(row, value)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column width="56" align="center">
-          <template #default="{ row }">
-            <el-button size="small" link type="danger" @click="removeRow(row)">删</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </SettingRow>
+      <div v-if="rows.length" class="split">
+        <TerminalEntryList :rows="rows" :active="active" @pick="selectRow" @step="step" />
+        <TerminalEntryInspector
+          v-if="active"
+          ref="inspector"
+          :entry="active"
+          :pos="activePos"
+          :total="rows.length"
+          @dirty="dirty = true"
+          @remove="removeActive"
+          @step="step"
+        />
+      </div>
+      <div v-else class="ent-empty">
+        <template v-if="query.trim()">
+          <b>没有匹配「{{ query.trim() }}」的条目</b>
+          <span>换个代号、名称或别名试试，或者</span>
+          <el-button size="small" link type="primary" @click="query = ''">清空筛选</el-button>
+        </template>
+        <template v-else>
+          <b>这一册还没有条目</b>
+          <span>点右上角「加一条」开始添加。</span>
+        </template>
+      </div>
+    </section>
 
     <template #foot>
       别名的命中顺序：本册先认代号，再认别名；都认不出才回落到内置 DIN（「不严格」）。
@@ -395,24 +434,66 @@ onMounted(async () => {
   margin-left: 2px;
 }
 
-.toolbar {
-  display: flex;
+.dirty-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 0 8px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-.dot {
+.dirty-pill i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ===== 条目区（左目录 + 右检查器） ===== */
+.ent {
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.ent-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ent-bar b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.ent-count {
   font-size: 11.5px;
-  color: var(--color-warning, #b26a00);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fill {
+  flex: 1;
+}
+
+.ent-search {
+  width: 242px;
 }
 
 .warns {
-  margin-bottom: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-subtle);
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
   font-size: 11.5px;
   line-height: 1.7;
   color: var(--color-text-secondary);
@@ -422,7 +503,28 @@ onMounted(async () => {
   color: var(--color-text-muted);
 }
 
-.mono :deep(input) {
-  font-family: var(--font-mono);
+.split {
+  display: flex;
+  height: 448px;
+  min-height: 0;
+}
+
+.ent-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 210px;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.ent-empty b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 </style>
