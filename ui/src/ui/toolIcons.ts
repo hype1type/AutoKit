@@ -27,6 +27,7 @@ import {
   Search,
   Setting,
   Share,
+  Tickets,
   ZoomIn
 } from '@element-plus/icons-vue'
 
@@ -38,6 +39,7 @@ const ICONS: Record<string, unknown> = {
   catalog: Collection,
   coverage: Picture,
   connector: Cpu,
+  terminal: Tickets,
   template: Grid,
   settings: Setting,
   recycle: Delete,

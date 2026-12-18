@@ -5,23 +5,62 @@
  * （§5.4）。组件那边只负责把它摆出来。
  */
 
-export type SettingsTab = 'look' | 'paths' | 'data' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'terminal' | 'paths' | 'data' | 'clean' | 'about'
 
 export interface TabDef {
   value: SettingsTab
   label: string
+  /** 左栏那一行小字：告诉人这一页在管什么。 */
+  navDesc: string
+  /** 右栏标题下面那句说明：这一页改的东西动不动数据。 */
+  pageDesc: string
 }
 
 /**
- * 标签页的顺序就是用户找东西的顺序：先调外观，再配外部程序，
+ * 标签页的顺序就是用户找东西的顺序：先调外观，再配代号表与外部程序，
  * 备份 / 清理 / 关于放在后面（低频）。
+ *
+ * 文案跟着条目走（不再在 `SettingsView.vue` 里另写两张 `Record`）：
+ * 加一页只改这里一处，漏写会被类型检查当场拦住。
  */
 export const TABS: readonly TabDef[] = [
-  { value: 'look', label: '外观与布局' },
-  { value: 'paths', label: '外部程序' },
-  { value: 'data', label: '备份与还原' },
-  { value: 'clean', label: '清理' },
-  { value: 'about', label: '关于' }
+  {
+    value: 'look',
+    label: '外观与布局',
+    navDesc: '主题、窗口、比例',
+    pageDesc: '配色和窗口行为只改界面，不动数据；布局比例会实时反映在下方预览里。'
+  },
+  {
+    value: 'terminal',
+    label: '端子代号',
+    navDesc: '公司代号表、切换与编辑',
+    pageDesc:
+      '孔位表里「端子代号」认哪一套写法，由这里切换。一册一个文件（carre/data/terminal-codes/），可直接用记事本改，也能导入导出。'
+  },
+  {
+    value: 'paths',
+    label: '外部程序',
+    navDesc: 'Python、脚本、CATIA 宏',
+    pageDesc: '配置 Python 解释器、脚本文件夹和 CATIA 宏目录；路径状态会在这里直接标出来。'
+  },
+  {
+    value: 'data',
+    label: '备份与还原',
+    navDesc: '整库快照与恢复',
+    pageDesc: '备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。'
+  },
+  {
+    value: 'clean',
+    label: '清理',
+    navDesc: '孤儿图片与回收站',
+    pageDesc: '扫描孤儿图片、管理图片回收站；清理前不会改动现有页面数据。'
+  },
+  {
+    value: 'about',
+    label: '关于',
+    navDesc: '版本、目录、注册',
+    pageDesc: '当前版本、各类目录位置以及本机注册信息。'
+  }
 ]
 
 /** 数字兜底：设置还没读回来时是 `undefined`，别让界面闪出 `NaN%`。 */

@@ -305,7 +305,7 @@ function stampText(item: WireHistoryRow): string {
       {{ issues[0] }}<span v-if="badCount > 1">（还有 {{ badCount - 1 }} 条，悬停看全部）</span>
     </p>
     <p v-else-if="!hasEndpoint" class="issue muted">
-      还没有「已用」孔：先到「接插件 / 孔位」把孔位标成「已用」并填上信号名，导线才有地方落。
+      还没有「已用」孔：先到「接插件 / 孔位」把孔位标成「已用」并填上端子代号，导线才有地方落。
     </p>
 
     <div ref="scroller" class="wire-scroll">

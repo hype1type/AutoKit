@@ -54,7 +54,7 @@ export function hopText(hop: TraceHopRow): string {
   const parts = [hop.connector]
   parts.push(`孔 ${hop.pin}`)
   const signal = hop.signal.trim()
-  parts.push(signal || '（无信号名）')
+  parts.push(signal || '（无端子代号）')
   return parts.join(' ')
 }
 

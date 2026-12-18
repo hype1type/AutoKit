@@ -63,8 +63,8 @@ const todos = computed<Todo[]>(() => {
   }
   if (p.pinsWithoutSignal > 0) {
     out.push({
-      text: `${p.pinsWithoutSignal} 个已用孔没填信号名`,
-      why: '孔用了却不知道走什么信号，别人看不懂这张图',
+      text: `${p.pinsWithoutSignal} 个已用孔没填端子代号`,
+      why: '孔用了却不知道走哪个端子代号，别人看不懂这张图',
       tab: 'pins',
       where: '接插件'
     })
@@ -139,7 +139,7 @@ const ready = computed(() => {
   const x = props.extra
   const out: string[] = []
   if (!p.missingPins) out.push(`${p.connectors} 个接插件都有孔位表`)
-  if (!p.pinsWithoutSignal && x?.pins) out.push(`已用孔都填了信号名（${x.pins} 孔）`)
+  if (!p.pinsWithoutSignal && x?.pins) out.push(`已用孔都填了端子代号（${x.pins} 孔）`)
   if (w && !w.dangling && !w.duplicateNo) out.push(`线号不重、端点都在（${w.total} 根）`)
   if (w && w.noWire === 0 && w.noLength === 0) out.push('导线线径与长度齐全')
   if (p.blankPins) out.push(`${p.blankPins} 个空置孔已计入盲堵`)
@@ -167,7 +167,7 @@ const cards = computed(() => {
       ratio: pins ? usedPins / pins : 0,
       foot: `空置 ${p.blankPins} · 预留 ${p.reservedPins}`,
       tone: p.pinsWithoutSignal ? 'warn' : 'ok',
-      note: p.pinsWithoutSignal ? `${p.pinsWithoutSignal} 个缺信号名` : ''
+      note: p.pinsWithoutSignal ? `${p.pinsWithoutSignal} 个缺端子代号` : ''
     },
     {
       label: '导线',
@@ -219,7 +219,7 @@ function barColor(tone: string): string {
         <div class="big">{{ ok ? '可以交给绘图的人了' : '还不能交给绘图的人' }}</div>
         <div class="sub">
           这里只统计「缺什么」，不判对错。下面每一条都能点着跳到要改的地方；
-          挡事的（缺孔位、缺信号名、端点失效、线号重复、缺线径）必须为 0。
+          挡事的（缺孔位、缺端子代号、端点失效、线号重复、缺线径）必须为 0。
         </div>
       </div>
     </div>

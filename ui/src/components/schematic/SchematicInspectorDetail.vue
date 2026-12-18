@@ -218,7 +218,7 @@ function handleIssueAction(item: SchematicIssueRow): void {
           <div class="endpoint-row">
             <span class="end-tag near">本端</span>
             <div>
-              <div class="end-title">{{ doc.code }}.{{ wire.near.no }} · {{ wire.near.signal || '无信号' }}</div>
+              <div class="end-title">{{ doc.code }}.{{ wire.near.no }} · {{ wire.near.signal || '无端子代号' }}</div>
               <div class="end-sub">{{ wire.near.desc || '—' }}</div>
             </div>
           </div>
@@ -309,7 +309,7 @@ function handleIssueAction(item: SchematicIssueRow): void {
         <div class="kv-grid">
           <div class="kv-label">孔号</div>
           <div class="kv-value mono">{{ pinView.pin.no }}</div>
-          <div class="kv-label">信号</div>
+          <div class="kv-label">端子代号</div>
           <div class="kv-value">{{ pinView.pin.signal || '—' }}</div>
           <div class="kv-label">描述</div>
           <div class="kv-value">{{ pinView.pin.desc || '—' }}</div>
