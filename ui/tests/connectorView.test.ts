@@ -1,9 +1,10 @@
 /**
- * 接插件解析页的接线冒烟。
+ * 接插件解析页的接线冒烟（方案 B 三栏工作台）。
  *
  * 分段、查表、置信度全在 core（Rust 那 17 条单测钉着），这里只钉几件
- * 编译期看不出来的事：首屏会自己去解析、一行一条且分段默认收起、
- * 点开能看到字段名与含义、换规则会**按新规则重算**（不是只改个高亮）。
+ * 编译期看不出来的事：首屏会自己去解析、中栏一行一条、点一条右栏检查器跟着换
+ * （分段竖排、没对上的标红、备注与去重键在右栏）、筛选计数按整批算、
+ * 搜索框能筛、换规则会**按新规则重算**（不是只改个高亮）。
  */
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -64,6 +65,9 @@ const parse = vi.hoisted(() => vi.fn(async (_text: string, _rule: string) => [] 
 vi.mock('../src/api/connector', () => ({
   parseConnectors: (text: string, rule: string) => parse(text, rule)
 }))
+vi.mock('../src/api/clipboard', () => ({
+  copyText: vi.fn(async () => undefined)
+}))
 
 const { default: ConnectorView } = await import('../src/views/ConnectorView.vue')
 
@@ -87,13 +91,10 @@ describe('ConnectorView', () => {
     expect(String(parse.mock.calls[0][0])).toContain('DJ621')
   })
 
-  it('一条一行：型号、类型、一句话结论都在行上，分段默认收起', async () => {
+  it('中栏一条一行：型号、类型、一句话结论、段命中都在行上', async () => {
     const wrapper = await mountView()
-    const rows = wrapper.findAll('.crow')
+    const rows = wrapper.findAll('.list-row')
     expect(rows).toHaveLength(2)
-
-    // 收起状态下没有碎片：分段不占常驻高度，这是这一版的核心
-    expect(wrapper.findAll('.pill')).toHaveLength(0)
 
     expect(rows[0].text()).toContain('DJ621-E6.3B/BS2-H')
     expect(rows[0].text()).toContain('端子')
@@ -103,49 +104,82 @@ describe('ConnectorView', () => {
     expect(rows[1].find('.seg').text()).toBe('1/2')
   })
 
-  it('点一行才铺开分段，字段名与含义都要在', async () => {
+  it('首条自动选中：右栏检查器把分段竖排成「字段 / 原文 / 含义」', async () => {
     const wrapper = await mountView()
-    await wrapper.findAll('.crow')[0].trigger('click')
-
-    const pills = wrapper.findAll('.pill')
-    expect(pills).toHaveLength(3)
-    expect(pills[1].text()).toContain('分类号')
-    expect(pills[1].text()).toContain('片形')
-    // 去重键也在展开区里，不再每张卡底重复印一行
-    expect(wrapper.text()).toContain('DJ-62-E6.3-B')
-
-    await wrapper.findAll('.crow')[0].trigger('click')
-    expect(wrapper.findAll('.pill')).toHaveLength(0)
+    expect(wrapper.find('.hero-model').text()).toBe('DJ621-E6.3B/BS2-H')
+    // 第一行是表头，后面是 3 段
+    const segRows = wrapper.findAll('.seg-tr')
+    expect(segRows).toHaveLength(4)
+    expect(segRows[1].text()).toContain('产品代号')
+    expect(segRows[1].text()).toContain('DJ')
+    expect(segRows[1].text()).toContain('插接件')
+    // 空含义给占位，不留一格空白
+    expect(segRows[3].find('.m').text()).toBe('—')
+    // 原文和归一化不同时补「原文 …」
+    expect(wrapper.find('.crumbs').text()).toContain('原文 DJ621—E6.3B/BS2—H')
+    // 去重键在右栏单独的块里
+    expect(wrapper.find('.spec-box').text()).toContain('DJ-62-E6.3-B')
   })
 
-  it('认不出的行：整行降级，结论写「哪一段没对上」，展开后那段标红', async () => {
+  it('点中栏另一条，检查器跟着换；没对上的段标红，备注进备注块', async () => {
     const wrapper = await mountView()
-    const rows = wrapper.findAll('.crow')
-    expect(rows[0].classes()).not.toContain('bad')
+    const rows = wrapper.findAll('.list-row')
+    // 首条自动选中，点在第二条上就换成第二条
+    expect(rows[0].classes()).toContain('on')
+    expect(rows[1].classes()).not.toContain('on')
     expect(rows[1].classes()).toContain('bad')
-    expect(rows[1].find('.concl').text()).toBe('分类号 9 没对上')
 
     await rows[1].trigger('click')
-    const red = wrapper.findAll('.pill.bad')
+    expect(wrapper.findAll('.list-row')[0].classes()).not.toContain('on')
+    expect(wrapper.findAll('.list-row')[1].classes()).toContain('on')
+    expect(wrapper.find('.hero-model').text()).toBe('DJ9999-XX')
+    expect(wrapper.find('.title-line').text()).toBe('分类号 9 没对上')
+    expect(wrapper.find('.title-line').classes()).toContain('bad')
+
+    const red = wrapper.findAll('.seg-tr.bad')
     expect(red).toHaveLength(1)
     expect(red[0].text()).toContain('9')
-    expect(wrapper.text()).toContain('分类号 9 不在表里')
+    expect(wrapper.find('.note-list').text()).toContain('分类号 9 不在表里')
+    // 没有可靠规格时明说不能拿它去合并
+    expect(wrapper.find('.spec-box').text()).toContain('没有可靠的规格')
+    // 一条坏型号也如实写出它试过哪套规则（fixture 里是 dj）
+    expect(wrapper.find('.stat-grid').text()).toContain('识别规则DJ')
   })
 
-  it('筛选按类型过滤，徽标计数始终按整批算', async () => {
+  it('筛选按类型过滤，chip 计数始终按整批算', async () => {
     const wrapper = await mountView([ok, housing, bad])
-    const badges = wrapper.findAll('.fbadge').map((node) => node.text())
+    const badges = wrapper.findAll('.chip-btn .cn').map((node) => node.text())
     expect(badges).toEqual(['3', '1', '1', '1'])
 
-    const radios = wrapper.find('.result-head').findAll('input[type="radio"]')
-    await radios[1].setValue(true) // 待确认
+    // 全部 / 端子 / 护套 / 待确认
+    await wrapper.findAll('.chip-btn')[3].trigger('click')
     await flushPromises()
 
-    const rows = wrapper.findAll('.crow')
+    const rows = wrapper.findAll('.list-row')
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('DJ9999-XX')
     // 筛选没改坏计数
-    expect(wrapper.findAll('.fbadge').map((node) => node.text())).toEqual(['3', '1', '1', '1'])
+    expect(wrapper.findAll('.chip-btn .cn').map((node) => node.text())).toEqual(['3', '1', '1', '1'])
+  })
+
+  it('搜索框按型号或结论筛；筛没了给「查不到」+ 重置筛选', async () => {
+    const wrapper = await mountView()
+    const input = wrapper.find('.searchbox input')
+    await input.setValue('片形')
+    await flushPromises()
+    expect(wrapper.findAll('.list-row')).toHaveLength(1)
+    expect(wrapper.findAll('.list-row')[0].text()).toContain('DJ621-E6.3B/BS2-H')
+    expect(wrapper.find('.count').text()).toBe('1 / 2')
+
+    await wrapper.find('.searchbox input').setValue('zzz')
+    await flushPromises()
+    expect(wrapper.findAll('.list-row')).toHaveLength(0)
+    expect(wrapper.find('.empty').text()).toContain('查不到「zzz」')
+
+    await wrapper.find('.reset-btn').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.list-row')).toHaveLength(2)
+    expect((wrapper.find('.searchbox input').element as HTMLInputElement).value).toBe('')
   })
 
   it('换规则是按新规则重算，不是只换个高亮', async () => {
@@ -162,15 +196,16 @@ describe('ConnectorView', () => {
 
   it('统计条说清「几条认得出」', async () => {
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('2 条 · 认得出 1 条')
+    expect(wrapper.find('.rule-sum').text()).toBe('2 条 · 认得出 1 条')
   })
 
   it('护套也是「认得出」，类型写护套而不是待确认', async () => {
     const wrapper = await mountView([housing])
-    const row = wrapper.find('.crow')
+    const row = wrapper.find('.list-row')
     expect(row.classes()).not.toContain('bad')
     expect(row.text()).toContain('护套')
     expect(row.text()).not.toContain('待确认')
+    expect(wrapper.find('.stat-grid').text()).toContain('DJ')
     expect(wrapper.text()).toContain('1 条 · 认得出 1 条')
   })
 })

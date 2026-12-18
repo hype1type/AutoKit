@@ -1,15 +1,12 @@
 /**
- * 接插件结果表的纯转换：一条 `ParsedConnector` → 表格里那一行要显示的字。
+ * 接插件解析结果的纯转换：一条 `ParsedConnector` → 清单 / 检查器里要显示的字。
  *
- * 只做取值和判定，不碰 DOM、不碰 store —— 「哪一列取哪个字段」「认不出时结论怎么写」
+ * 只做取值和判定，不碰 DOM、不碰 store —— 「哪一栏取哪个字段」「认不出时结论怎么写」
  * 都能被单测钉住，改列的时候不会牵动视图。
  *
- * 分段（segments）原样带出去：展开区要按原顺序铺碎片，前端不重排、不合并。
+ * 分段（segments）原样带出去：检查器要按原顺序竖排，前端不重排、不合并。
  */
 import type { ConnectorSegment, ParsedConnector } from '../api/connector'
-
-/** 表头。列的顺序在这里定，宽度在 `ConnectorTable.vue` 的 grid 里定，两处要一起改。 */
-export const CONNECTOR_COLUMNS = ['#', '型号', '类型', '结论', '段'] as const
 
 /** 三种结论：端子 / 护套 / 待确认（认不出）。`cls` 对应 CSS 配色。 */
 export const CONNECTOR_KINDS: Record<string, { text: string; cls: string }> = {
@@ -19,14 +16,24 @@ export const CONNECTOR_KINDS: Record<string, { text: string; cls: string }> = {
 
 const UNKNOWN = { text: '待确认', cls: 'unknown' }
 
-/** 筛选档位。`all` 之外都按 `kind` 分。 */
-export const CONNECTOR_FILTERS = ['all', 'unknown', 'term', 'housing'] as const
+/** 筛选档位。`all` 之外都按 `kind` 分。顺序就是筛选条上的顺序：全部 / 端子 / 护套 / 待确认。 */
+export const CONNECTOR_FILTERS = ['all', 'term', 'housing', 'unknown'] as const
 export type ConnectorFilter = (typeof CONNECTOR_FILTERS)[number]
 
+/** 筛选按钮上的字。中栏和视图共用这一份，别各写各的。 */
+export const CONNECTOR_FILTER_LABELS: Record<ConnectorFilter, string> = {
+  all: '全部',
+  term: '端子',
+  housing: '护套',
+  unknown: '待确认'
+}
+
 export interface ConnectorRow {
-  /** 行的稳定 key：解析结果按下标定位，展开状态跟着它不会错位。 */
+  /** 行的稳定 key：解析结果按下标定位，选中状态跟着它不会错位。 */
   key: string
   index: number
+  /** 原文（未归一化）；和 `model` 不一样时检查器里补一句「原文 …」。 */
+  input: string
   /** 归一化后的型号；空串时退回原文。 */
   model: string
   kindText: string
@@ -44,6 +51,8 @@ export interface ConnectorRow {
   segments: ConnectorSegment[]
   notes: string[]
   specKey: string
+  /** 实际用的规则显示名（`DJ` / `AMP` / `其他`），认不出是「待人工确认」。 */
+  ruleText: string
 }
 
 /**
@@ -67,6 +76,7 @@ export function connectorRowOf(item: ParsedConnector, index: number): ConnectorR
   return {
     key: `${index}-${item.normalized}`,
     index,
+    input: item.input,
     model: item.normalized || item.input || '（空）',
     kindText: kind.text,
     kindClass: kind.cls,
@@ -78,8 +88,30 @@ export function connectorRowOf(item: ParsedConnector, index: number): ConnectorR
     lowConfidence: item.confidence < 60,
     segments: item.segments,
     notes: item.notes,
-    specKey: item.specKey
+    specKey: item.specKey,
+    ruleText: ruleLabelOf(item.rule)
   }
+}
+
+/** 解析实际用的规则 → 界面上那一格的字。认不出时后端给空串，说「待人工确认」。 */
+export function ruleLabelOf(rule: string): string {
+  switch (rule) {
+    case 'dj':
+      return 'DJ'
+    case 'amp':
+      return 'AMP'
+    case 'other':
+      return '其他'
+    default:
+      return '待人工确认'
+  }
+}
+
+/** 段命中那一格的悬停说明：数字背后是后端的置信度，别让人猜 11/11 是什么意思。 */
+export function segSummaryOf(row: Pick<ConnectorRow, 'okCount' | 'totalCount' | 'confidence'>): string {
+  const missing = row.totalCount - row.okCount
+  const base = missing === 0 ? '每一段都在规则表里' : `${missing} 段没对上`
+  return `${base} · 置信度 ${row.confidence}%`
 }
 
 export function connectorRowsOf(items: readonly ParsedConnector[]): ConnectorRow[] {
@@ -105,6 +137,13 @@ export function countsOf(rows: readonly ConnectorRow[]): ConnectorCounts {
 
 export function matchesFilter(row: ConnectorRow, filter: ConnectorFilter): boolean {
   return filter === 'all' || row.kindClass === filter
+}
+
+/** 中栏搜索：在型号和一句话结论里找（不分大小写），空串全留。 */
+export function matchesQuery(row: ConnectorRow, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  return row.model.toLowerCase().includes(q) || row.conclusion.toLowerCase().includes(q)
 }
 
 /** 结果头那行统计：`8 条 · 认得出 6 条`。 */

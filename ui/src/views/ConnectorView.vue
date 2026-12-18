@@ -1,24 +1,32 @@
 <script setup lang="ts">
 /**
- * 接插件解析：粘一批型号进来，按选定的规则拆段。
+ * 接插件解析（方案 B「三栏工作台」）：粘一批型号进来，按选定的规则拆段。
  *
- * 结果区是「一条一行 + 点开看分段」（见 docs/connector-ui.html 的方案 A）：
- * 结论一行一条、一屏看得全，分段收进展开区。为什么不做固定列的表 —— 端子和护套的段
- * 完全不一样长（11 段 vs 7 段，字段名也不同），排成列必然是空的比有的多。
+ * 三栏布局（与端子查询页同一套视觉语言）：
+ *  - 左栏：型号输入框 + 解析 / 示例 / 清空；
+ *  - 中栏（`ConnectorList`）：搜索 + 类型筛选 + 一行一条的型号清单；
+ *  - 右栏（`ConnectorDetail`）：选中型号的检查器 —— 属性 2×2、分段明细竖排对齐、
+ *    备注与去重键。点中栏一条，右栏跟着换。
+ *
+ * 为什么把「分段铺在行里折叠」换成检查器：端子和护套的段完全不一样长（11 段 vs 7 段），
+ * 行里只能截断，展开后碎片块也没法竖着比对「哪一位没对上」；固定列的表又必然是空的比
+ * 有的多。三栏让清单保持一屏看全、细节在右边竖排看全，两边各干各的。
  *
  * 规则本身全在 core（`carre_core::connector`），这一页只负责显示。
  */
 import { computed, onMounted, ref } from 'vue'
 import { Delete, MagicStick, Promotion } from '@element-plus/icons-vue'
 
+import { copyText } from '../api/clipboard'
 import { parseConnectors, type ParsedConnector } from '../api/connector'
-import ConnectorTable from '../components/connector/ConnectorTable.vue'
-import { toastError } from '../ui/feedback'
+import ConnectorList from '../components/connector/ConnectorList.vue'
+import ConnectorDetail from '../components/connector/ConnectorDetail.vue'
+import { toastError, toastOk } from '../ui/feedback'
 import {
-  CONNECTOR_FILTERS,
   connectorRowsOf,
   countsOf,
   matchesFilter,
+  matchesQuery,
   summaryOf,
   type ConnectorFilter
 } from '../ui/connectorTable'
@@ -50,35 +58,39 @@ const EXAMPLE = [
   'DJD704-1.8-11' // 护套：灯用、4 孔、1.8 mm、插头
 ].join('\n')
 
-/** 筛选标签；计数走同一个 `counts`，`all` 是兜底。 */
-const FILTER_LABELS: Record<ConnectorFilter, string> = {
-  all: '全部',
-  unknown: '待确认',
-  term: '端子',
-  housing: '护套'
-}
-
 const rule = ref('auto')
 const text = ref(EXAMPLE)
 const results = ref<ParsedConnector[]>([])
 const filter = ref<ConnectorFilter>('all')
+const query = ref('')
+/** 中栏选中的行 key；空串 / 不在可见行里时回落到第一条（见 `current`）。 */
+const selected = ref('')
 const busy = ref(false)
 
 const currentRule = computed(() => RULES.find((item) => item.id === rule.value) ?? RULES[0])
+const lineCount = computed(() => text.value.split(/\r?\n/).filter((line) => line.trim().length > 0).length)
 
 /** 整批算一次行，筛选只过滤 —— 徽标计数必须按整批算，不能跟着筛选变。 */
 const rows = computed(() => connectorRowsOf(results.value))
 const counts = computed(() => countsOf(rows.value))
-const visible = computed(() => rows.value.filter((row) => matchesFilter(row, filter.value)))
+const visibleRows = computed(() =>
+  rows.value.filter((row) => matchesFilter(row, filter.value) && matchesQuery(row, query.value))
+)
 const summary = computed(() => summaryOf(counts.value))
+/** 检查器看的那一条：选中的被筛掉了就自动跳到第一条，右栏不留空。 */
+const current = computed(
+  () => visibleRows.value.find((row) => row.key === selected.value) ?? visibleRows.value[0] ?? null
+)
 
 async function run() {
   if (busy.value) return
   busy.value = true
   try {
     results.value = await parseConnectors(text.value, rule.value)
+    selected.value = ''
   } catch (err) {
     results.value = []
+    selected.value = ''
     toastError(err, '解析失败')
   } finally {
     busy.value = false
@@ -92,6 +104,9 @@ function switchRule() {
 
 function fillExample() {
   text.value = EXAMPLE
+  filter.value = 'all'
+  query.value = ''
+  selected.value = ''
   void run()
 }
 
@@ -99,6 +114,39 @@ function clear() {
   text.value = ''
   results.value = []
   filter.value = 'all'
+  query.value = ''
+  selected.value = ''
+}
+
+function onFilter(value: ConnectorFilter) {
+  filter.value = value
+  selected.value = ''
+}
+
+function onQuery(value: string) {
+  query.value = value
+  selected.value = ''
+}
+
+/** 重置筛选：搜索词和类型一起清（中栏空状态那颗按钮）。 */
+function resetFilters() {
+  filter.value = 'all'
+  query.value = ''
+  selected.value = ''
+}
+
+function pick(key: string) {
+  selected.value = key
+}
+
+async function copy(payload: string, label: string) {
+  if (!payload) return
+  try {
+    await copyText(payload)
+    toastOk(`已复制${label} ${payload}`)
+  } catch (err) {
+    toastError(err, '复制失败')
+  }
 }
 
 onMounted(() => void run())
@@ -114,12 +162,13 @@ onMounted(() => void run())
           <span v-if="item.pending" class="pending">·</span>
         </el-radio-button>
       </el-radio-group>
-      <span class="fill" />
       <!-- 规则说明收进一问号：它是「这套规则是什么」的一次性说明，常驻占右半边工具栏
            不值。后端也不再把这句塞进每条结果的 notes（一条型号一条理由就够） -->
       <el-tooltip :content="currentRule.hint" placement="bottom-end" :show-after="200">
         <span class="rule-help" tabindex="0" aria-label="规则说明">?</span>
       </el-tooltip>
+      <span class="fill" />
+      <span v-if="results.length" class="rule-sum">{{ summary }}</span>
     </div>
 
     <div class="body">
@@ -127,6 +176,8 @@ onMounted(() => void run())
         <div class="pane-head">
           <span>型号</span>
           <span class="tip">一行一条，可直接从 Excel 粘贴</span>
+          <span class="fill" />
+          <span class="tip">{{ lineCount }} 行</span>
         </div>
         <el-input
           v-model="text"
@@ -146,20 +197,21 @@ onMounted(() => void run())
         </div>
       </section>
 
-      <section class="pane result-pane">
-        <div class="pane-head result-head">
-          <span>结果</span>
-          <el-radio-group v-model="filter" size="small">
-            <el-radio-button v-for="id in CONNECTOR_FILTERS" :key="id" :value="id">
-              {{ FILTER_LABELS[id] }}<span class="fbadge" :class="{ zero: counts[id] === 0 }">{{ counts[id] }}</span>
-            </el-radio-button>
-          </el-radio-group>
-          <span class="fill" />
-          <span v-if="results.length" class="tip">{{ summary }}</span>
-        </div>
+      <ConnectorList
+        :rows="visibleRows"
+        :total="rows.length"
+        :has-batch="results.length > 0"
+        :filter="filter"
+        :counts="counts"
+        :query="query"
+        :active-key="current?.key ?? ''"
+        @update:filter="onFilter"
+        @update:query="onQuery"
+        @pick="pick"
+        @reset="resetFilters"
+      />
 
-        <ConnectorTable :rows="visible" :has-batch="results.length > 0" />
-      </section>
+      <ConnectorDetail :row="current" @copy="copy" />
     </div>
   </div>
 </template>
@@ -170,20 +222,24 @@ onMounted(() => void run())
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--color-bg);
 }
 
 .toolbar {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+  gap: 9px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-toolbar);
 }
 
 .hint {
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .pending {
@@ -195,9 +251,9 @@ onMounted(() => void run())
   width: 18px;
   height: 18px;
   flex: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 50%;
-  color: var(--muted);
+  color: var(--color-text-muted);
   font-size: 11px;
   line-height: 16px;
   text-align: center;
@@ -205,8 +261,15 @@ onMounted(() => void run())
 }
 
 .rule-help:hover {
-  border-color: var(--accent);
-  color: var(--accent-deep);
+  border-color: var(--color-accent);
+  color: var(--color-accent-soft-fg);
+}
+
+.rule-sum {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .fill {
@@ -217,86 +280,62 @@ onMounted(() => void run())
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
-  padding: 8px;
+  gap: 10px;
+  padding: 10px;
 }
 
 .pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
 .input-pane {
-  width: 360px;
+  width: 300px;
   flex: none;
-}
-
-.result-pane {
-  flex: 1;
-  min-width: 0;
 }
 
 .pane-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 38px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border-subtle);
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--toolbar-bg);
+  font-weight: 700;
+  color: var(--color-text);
+  background: var(--color-surface-subtle);
 }
 
-/* 筛选按钮不许换行（挤成两行会顶掉结果区的第一行） */
-.result-head :deep(.el-radio-group) {
-  flex-wrap: nowrap;
-  flex: none;
-}
-
-.result-head :deep(.el-radio-button__inner) {
-  padding: 4px 9px;
-}
-
-/* 计数徽标：0 的淡显但位置不动，免得按钮左右跳（与解析页同一套） */
-.fbadge {
-  margin-left: 5px;
-  padding: 0 4px;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 10px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.fbadge.zero {
-  opacity: 0.45;
-}
-
-:deep(.el-radio-button.is-active) .fbadge {
-  background: var(--color-on-accent-soft);
-  color: var(--color-text-on-accent);
-  opacity: 1;
+.pane-head .tip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pane-foot {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
+  padding: 7px 9px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
 }
 
 .tip {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  color: var(--muted);
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .input {
@@ -308,10 +347,16 @@ onMounted(() => void run())
 .input :deep(.el-textarea__inner) {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 1.8;
+  font-size: 12.5px;
+  line-height: 1.85;
   border: none;
   box-shadow: none;
-  background: var(--sheet-bg);
+  background: var(--color-surface);
+}
+
+@media (max-width: 1180px) {
+  .input-pane {
+    width: 260px;
+  }
 }
 </style>
