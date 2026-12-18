@@ -165,10 +165,14 @@ const readNote = computed(() => readTimeNote(value.value.读取时间, now.value
 const warns = computed(() => value.value.警告 ?? [])
 
 /**
- * 折叠只给编辑态。查看态 / 打印稿把警告全列出来 —— 纸上没有地方点，
- * 「N 条提示」不能代替警告本身。
+ * 两条以上就折成一行，**查看态也一样** —— 只读时警告多起来同样会把表压下去，
+ * 而查看态正是核对的时候，更需要能收起来。
+ *
+ * 打印稿仍然要全列（纸上没有地方点，`N 条提示` 不能代替警告本身）：
+ * 折起只是 CSS `.warn-list.folded { display: none }`，`PrintSheet.vue` 里的
+ * `.print-overlay` 规则会把它重新显示出来，所以打印不依赖「有没有折」。
  */
-const warnFoldable = computed(() => warns.value.length > 1 && !props.readonly)
+const warnFoldable = computed(() => warns.value.length > 1)
 const warnOpen = ref(false)
 /** 悬停折起那一行时给出全文（折起来也还是能一眼看全）。 */
 const warnTips = computed(() => warns.value.join('\n'))
@@ -358,7 +362,8 @@ async function readNow() {
     </div>
 
     <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉。
-         两条以上默认折成一行（警告多了表就没地方了），点开看全部；悬停也能看到全文 -->
+         两条以上默认折成一行（警告多了表就没地方了），点开看全部；悬停也能看到全文。
+         折起用的是 class 而不是 v-if：打印稿要能把折起的重新显示出来（见 §注释） -->
     <button
       v-if="warnFoldable"
       type="button"
@@ -370,7 +375,11 @@ async function readNow() {
       <span class="tw">{{ warnOpen ? '▾' : '▸' }}</span>
       <span>{{ warnOpen ? '收起提示' : `${warns.length} 条提示` }}</span>
     </button>
-    <div v-if="warns.length > 0 && (!warnFoldable || warnOpen)" class="warn-list">
+    <div
+      v-if="warns.length > 0"
+      class="warn-list"
+      :class="{ folded: warnFoldable && !warnOpen }"
+    >
       <div v-for="(note, index) in warns" :key="index" class="warn" :title="note">{{ note }}</div>
     </div>
 

@@ -12,6 +12,8 @@
  *    汇总页不给这两列。
  */
 import ElementPlus from 'element-plus'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -251,13 +253,14 @@ describe('BomField', () => {
     mountIt({
       modelValue: { ...value, 警告: ['零件号 Q32005 出现了两种名称', '实例 Q32005.9 读不到零件号'] }
     })
-    // 折起时不占地方：一条都不画，只剩那一行「N 条提示」
-    expect(wrapper!.findAll('.warn')).toHaveLength(0)
+    // 折起时不占地方：列表留在 DOM 里（打印要能把折起的重新显示出来），只是带着 folded
+    expect(wrapper!.find('.warn-list').classes()).toContain('folded')
     const toggle = wrapper!.find('.warn-toggle')
     expect(toggle.text()).toContain('2 条提示')
     expect(toggle.attributes('title')).toContain('读不到零件号')
 
     await toggle.trigger('click')
+    expect(wrapper!.find('.warn-list').classes()).not.toContain('folded')
     expect(wrapper!.findAll('.warn')).toHaveLength(2)
     expect(wrapper!.find('.warn-toggle').text()).toContain('收起提示')
   })
@@ -265,13 +268,35 @@ describe('BomField', () => {
   it('只有一条警告就直接显示，不折', () => {
     mountIt({ modelValue: { ...value, 警告: ['实例 Q32005.9 读不到零件号'] } })
     expect(wrapper!.find('.warn-toggle').exists()).toBe(false)
+    expect(wrapper!.find('.warn-list').classes()).not.toContain('folded')
     expect(wrapper!.findAll('.warn')).toHaveLength(1)
   })
 
-  it('查看态（打印稿）不折：警告得全印出来', () => {
+  it('查看态也能折：默认折起，点开能看全', async () => {
     mountIt({ readonly: true, modelValue: { ...value, 警告: ['第一条', '第二条'] } })
-    expect(wrapper!.find('.warn-toggle').exists()).toBe(false)
+    const toggle = wrapper!.find('.warn-toggle')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.text()).toContain('2 条提示')
+    expect(wrapper!.find('.warn-list').classes()).toContain('folded')
+
+    await toggle.trigger('click')
+    expect(wrapper!.find('.warn-list').classes()).not.toContain('folded')
     expect(wrapper!.findAll('.warn')).toHaveLength(2)
+  })
+
+  /**
+   * 折起是 class + CSS，打印稿靠 `PrintSheet.vue` 的 `.print-overlay` 规则把折起的
+   * 重新显示出来 —— 这两条规则必须成对存在。少一条的表现是「纸上的提示凭空消失」，
+   * jsdom 不跑 CSS，测不出来，只能守源码。
+   */
+  it('打印稿上折起的提示要全列出来（两条 CSS 规则成对）', () => {
+    const css = readFileSync(resolve('src/components/pages/BomField.css'), 'utf8')
+    expect(css).toContain('.warn-list.folded')
+
+    const sheet = readFileSync(resolve('src/components/pages/PrintSheet.vue'), 'utf8')
+    const start = sheet.indexOf('.print-overlay .warn-list.folded')
+    expect(start).toBeGreaterThan(-1)
+    expect(sheet.slice(start, sheet.indexOf('}', start))).toContain('!important')
   })
 
   it('查看态不给读取按钮，表还在', () => {
