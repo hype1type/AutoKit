@@ -1,23 +1,22 @@
 <script setup lang="ts">
 /**
- * 目录详情的图片区 —— 与旧版一致的**两栏**布局（旧版 pane.rs / state.rs）：
+ * 标准件目录中间的图片区 —— 方案 B「看图优先」的单张大画布。
  *
- *   左栏：标准件
- *   右栏：技术条件 ↔ 规格（顶部切换；有图的槽位后面点一颗绿点）
+ *   顶上一排槽位页签：标准件 / 技术条件 / 规格，各带挂图圆点 + 已挂 / 缺图；
+ *   中间一张大画布（就是当前槽位的图，HUD 在画布底部）；
+ *   底下一排三张缩略图卡（点一下切槽位）。
  *
- * 「当前栏」（旧版 `active_pane`）用标题左侧的竖条标示：Ctrl+V 贴图、
- * +/-/0 缩放都作用在当前栏上；参考条是画布里跟着鼠标的十字带。
- *
+ * 以前是「左标准件 + 右技术条件↔规格」两栏对看，现在同一时刻只放一张大的；
+ * 裁剪、贴图、旋转、撤销、交换、摘图、PDF 取图这些动作都作用在**当前槽位**上。
  * 落盘动作全走 command；前端不碰文件系统（迁移文档 §1 铁律 2）。
  *
- * 这个面板只剩「组装」：读槽位、两栏的画布、工具栏、分割条、快捷键、换编号时清会话。
- * 一栏的模板在 `SlotPane.vue`，裁剪条在 `CropBar.vue`，裁剪会话在 `useSlotCrop`
- * （块 / 组 / 挂在哪个槽位），换算规则在 `ui/slotCrop.ts`。
+ * 这个面板只负责组装：读槽位、当前槽位、画布、裁剪条、快捷键、换编号时清会话。
+ * 一栏的模板在 `SlotPane.vue`，缩略图卡在 `SlotThumb.vue`，裁剪条在 `CropBar.vue`，
+ * 裁剪会话在 `useSlotCrop`（块 / 组 / 挂在哪个槽位），换算规则在 `ui/slotCrop.ts`。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
-import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
-import { FolderOpened, Refresh, Switch } from '@element-plus/icons-vue'
+import { Picture } from '@element-plus/icons-vue'
 
 import {
   copyImageToClipboard,
@@ -38,6 +37,7 @@ import { marksFor } from '../../ui/slotCrop'
 import AttachDialog from './AttachDialog.vue'
 import CropBar from './CropBar.vue'
 import SlotPane from './SlotPane.vue'
+import SlotThumb from './SlotThumb.vue'
 import type { CropMark } from '../../ui/imageDraw'
 
 const props = defineProps<{ code: string }>()
@@ -51,64 +51,19 @@ const emit = defineEmits<{
 const app = useAppStore()
 const slots = ref<SlotInfo[]>([])
 const loading = ref(false)
-/** 右栏显示哪个槽位（旧版 `right_slot`，默认规格）。 */
-const rightSlot = ref('规格')
-/** 当前栏：0 = 左（标准件），1 = 右（技术条件 / 规格）。 */
-const activePane = ref(0)
+/** 当前画布看的是哪个槽位（默认标准件，和旧版左栏一致）。 */
+const currentSlot = ref('标准件')
 
-const leftPane = ref<InstanceType<typeof SlotPane> | null>(null)
-const rightPane = ref<InstanceType<typeof SlotPane> | null>(null)
+const pane = ref<InstanceType<typeof SlotPane> | null>(null)
 
 /** 待挂的文件（打开「导入图片」对话框用）。 */
 const pending = ref<{ slot: SlotInfo; source: string } | null>(null)
 
 /**
- * 左栏（标准件）占的宽度比例。
- *
- * 为什么要存：
- * - 标准件图多是竖长条、技术条件/规格常是宽表格，不同编号两者的宽度需求差别很大；
- * - 比例存在 `carre/data/ui_extra.json`（core 的 UiState 会丢未知字段）。
- */
-const split = ref(0.5)
-const SPLIT_KEY = 'slotSplit'
-const dragging = ref(false)
-
-/** 读回上次的比例（没有就用 0.5）。 */
-async function loadSplit() {
-  try {
-    const saved = await uiExtraGet<number>(SPLIT_KEY)
-    if (typeof saved === 'number' && saved > 0.15 && saved < 0.85) split.value = saved
-  } catch {
-    /* 读不到就用默认值，不算错误 */
-  }
-}
-
-/** 拖分割条：按容器宽度算比例，夹在 0.2~0.8（两边都别窄到看不见）。 */
-function startSplitDrag(event: PointerEvent) {
-  const grid = (event.currentTarget as HTMLElement).parentElement
-  if (!grid) return
-  event.preventDefault()
-  dragging.value = true
-  const rect = grid.getBoundingClientRect()
-  const move = (moveEvent: PointerEvent) => {
-    const ratio = (moveEvent.clientX - rect.left) / rect.width
-    split.value = Math.min(0.8, Math.max(0.2, ratio))
-  }
-  const up = () => {
-    dragging.value = false
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    void uiExtraSet(SPLIT_KEY, Number(split.value.toFixed(3)))
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-}
-
-/**
  * 图片「重新读盘」的信号。
  *
- * 裁剪 / 撤回之后文件名不变（同一个 `-裁剪.png` 被覆盖），只传路径的话 canvas 不会重读，
- * 界面上就还是老图。每次 reload 都加一，两个 canvas 监听这个数字重新解码。
+ * 裁剪 / 撤回之后文件名不变（同一个 `-裁剪.png` 被覆盖），只传路径的话 canvas 与缩略图
+ * 都不会重读，界面上就还是老图。每次 reload 都加一，它们监听到这个数字重新解码。
  */
 const revision = ref(0)
 
@@ -116,24 +71,13 @@ const IMAGE_FILTERS = [
   { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] }
 ]
 
-const leftSlot = computed(() => slots.value.find((slot) => slot.slot === '标准件') ?? null)
-const rightSlotInfo = computed(
-  () => slots.value.find((slot) => slot.slot === rightSlot.value) ?? null
+const currentInfo = computed(
+  () => slots.value.find((slot) => slot.slot === currentSlot.value) ?? null
 )
 const filled = computed(() => slots.value.filter((slot) => slot.path).length)
-const activeSlotInfo = computed(() =>
-  activePane.value === 0 ? leftSlot.value : rightSlotInfo.value
-)
 const allPaths = computed(() =>
   slots.value.map((slot) => slot.path).filter((p): p is string => !!p)
 )
-
-function slotHas(name: string): boolean {
-  return Boolean(slots.value.find((slot) => slot.slot === name)?.path)
-}
-
-/** 当前这一栏显示的是哪个槽位的图（裁剪时用来判断「这块来自哪张图」）。 */
-const activeSlotName = computed(() => activeSlotInfo.value?.slot ?? '标准件')
 
 const crop = useSlotCrop({
   code: () => props.code,
@@ -158,7 +102,11 @@ async function reload() {
   try {
     const bundle = await slotImages(props.code)
     slots.value = bundle.slots
-    // 路径可能没变、文件却是新裁的：加一，让 canvas 重新读盘
+    // 当前槽位（换编号后可能没有这个槽位名）保底落回第一格
+    if (bundle.slots.length > 0 && !bundle.slots.some((s) => s.slot === currentSlot.value)) {
+      currentSlot.value = bundle.slots[0].slot
+    }
+    // 路径可能没变、文件却是新裁的：加一，让 canvas / 缩略图重新读盘
     revision.value += 1
   } catch (err) {
     toastError(err, '读取图片槽位失败')
@@ -167,38 +115,37 @@ async function reload() {
   }
 }
 
-/** 进 / 出裁剪模式。默认裁当前栏；那栏是空的就自动挪到有图的那栏。 */
+/** 切槽位：页签和缩略图卡都走这里。 */
+function setSlot(name: string) {
+  currentSlot.value = name
+}
+
+/** 进 / 出裁剪模式。默认裁当前槽位；那槽是空的就自动挪到有图的那槽。 */
 function toggleCrop() {
   if (cropOn.value) {
     crop.stop()
     return
   }
-  if (!activeSlotInfo.value?.path) {
+  if (!currentInfo.value?.path) {
     const other = slots.value.find((slot) => slot.path)
     if (!other) {
-      app.setStatus('两张图都还没挂，先挂图再裁', 'error')
+      app.setStatus('三个槽位都还没挂图，先挂图再裁', 'error')
       return
     }
-    if (other.slot === '标准件') {
-      activePane.value = 0
-    } else {
-      rightSlot.value = other.slot
-      activePane.value = 1
-    }
+    currentSlot.value = other.slot
   }
-  crop.start(activeSlotName.value)
+  crop.start(currentSlot.value)
 }
 
-/** 把某张图切到右栏来接着框（旁边写着那张图上已有几块）。 */
+/** 裁剪条上点「哪张图」：直接把它切到画布上接着框。 */
 function switchCropSource(slot: string) {
-  rightSlot.value = slot
-  activePane.value = 1
+  currentSlot.value = slot
 }
 
 /** 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的「打开文件夹」）。 */
 async function openFolder() {
   try {
-    const dir = await openImageFolder(props.code, activeSlotInfo.value?.slot)
+    const dir = await openImageFolder(props.code, currentInfo.value?.slot)
     app.setStatus(`已打开 ${dir}`, 'ok')
   } catch (err) {
     toastError(err, '打开图片文件夹失败')
@@ -221,9 +168,9 @@ async function pickFile(slot: SlotInfo | null) {
   }
 }
 
-/** 把剪贴板里的图贴到**当前栏**（旧版 Ctrl+V）。读剪贴板交给后端，见 api/clipboard.ts。 */
+/** 把剪贴板里的图贴到**当前槽位**（旧版 Ctrl+V）。读剪贴板交给后端，见 api/clipboard.ts。 */
 async function pasteToActive() {
-  const slot = activeSlotInfo.value
+  const slot = currentInfo.value
   if (!slot) return
   try {
     const name = await attachClipboardImage(props.code, slot.slot)
@@ -310,19 +257,17 @@ async function undo() {
   }
 }
 
-function previewSlot(slot: SlotInfo | null) {
+/** 看大图：把当前槽位那张图交给目录页开独立窗口。 */
+function previewCurrent() {
+  const slot = currentInfo.value
   if (!slot) return
   const index = allPaths.value.indexOf(slot.path ?? '')
   emit('preview', allPaths.value, Math.max(0, index))
 }
 
-function setActive(pane: number) {
-  activePane.value = pane
-}
-
-/** 当前栏的画布（快捷键作用对象）。 */
+/** 当前画布（快捷键作用对象）。 */
 function activeCanvas(): InstanceType<typeof SlotPane> | null {
-  return activePane.value === 0 ? leftPane.value : rightPane.value
+  return pane.value
 }
 
 // 旧版目录专用按键：R 旋转 / +-= 放大 / - 缩小 / 0 适应
@@ -337,7 +282,6 @@ useHotkeys(() => [
 
 onMounted(() => {
   void reload()
-  void loadSplit()
 })
 watch(
   () => props.code,
@@ -345,7 +289,6 @@ watch(
     // 换了一条编号：裁剪框是上一件的，留着只会挂错地方
     crop.reset()
     await reload()
-    await nextTick()
   }
 )
 onBeforeUnmount(() => {
@@ -356,6 +299,8 @@ defineExpose({
   pasteToActive,
   undo,
   toggleCrop,
+  swap,
+  openFolder,
   /** 让目录页在「撤销 / 历史回滚 / 回收站还原」之后强制重读图片。 */
   refresh: reload,
   paths: () => allPaths.value
@@ -364,44 +309,15 @@ defineExpose({
 
 <template>
   <div class="slots">
-    <div class="head">
-      <span class="hint nowrap">图片 {{ filled }} / {{ slots.length }}</span>
-      <span class="sep" />
-      <!-- 旧版的图片工具条：裁剪 / PDF 取图 / 交换 / 刷新 都在这一排 -->
-      <el-button size="small" :type="cropOn ? 'primary' : 'default'" @click="toggleCrop">
-        {{ cropOn ? '退出裁剪' : '框选裁剪' }}
-      </el-button>
-      <el-button size="small" @click="emit('pdf')">PDF 取图…</el-button>
-      <el-button size="small" :icon="Switch" title="技术条件和规格挂反了时对调" @click="swap">
-        交换
-      </el-button>
-      <el-button
-        size="small"
-        :icon="FolderOpened"
-        title="在资源管理器里打开这个编号的图片文件夹"
-        @click="openFolder"
-      >
-        打开文件夹
-      </el-button>
-      <el-button size="small" :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-      <span class="fill" />
-      <span
-        class="hint nowrap"
-        title="鼠标移过图片有一条半透明十字参考条（单击钉住 / 再点松开）；R 旋转 · +/- 缩放 · 0 适应窗口"
-      >
-        十字参考条 · R 旋转 · +/- 缩放 · 0 适应窗口
-      </span>
-    </div>
-
-    <!-- 裁剪条：旧版放在工具栏下面（弹窗会挡住要框的区域，所以不做弹窗） -->
+    <!-- 裁剪条：裁剪模式开着时才出现（弹窗会挡住要框的区域，所以不做弹窗） -->
     <CropBar
       v-if="cropOn"
       :boxes="cropBoxes"
       :groups="cropGroups"
       :active-group="cropActiveGroup"
       :busy="cropBusy"
-      :active-pane="activePane"
-      :right-slot="rightSlot"
+      :active-pane="currentSlot === '标准件' ? 0 : 1"
+      :right-slot="currentSlot"
       @new-group="crop.newGroup"
       @undo-box="crop.undoBox"
       @clear="crop.clearBoxes"
@@ -412,81 +328,70 @@ defineExpose({
       @switch-source="switchCropSource"
     />
 
-    <div class="grid">
-      <!-- 左栏：标准件（宽度按 split 比例，可拖动中间的分割条调） -->
-      <SlotPane
-        ref="leftPane"
-        class="left"
-        :style="{ flex: `0 0 ${(split * 100).toFixed(2)}%` }"
-        :slot="leftSlot"
-        fallback-name="标准件"
-        :active="activePane === 0"
-        :crop-on="cropOn"
-        :crop-marks="marksOf('标准件')"
-        :revision="revision"
-        :code="code"
-        @focus="setActive(0)"
-        @preview="previewSlot(leftSlot)"
-        @rotate="leftSlot && rotate(leftSlot, $event)"
-        @crop="crop.addRect('标准件', $event)"
-        @crop-badge="crop.cycleBox"
-        @toggle-crop="toggleCrop"
-        @pick="pickFile(leftSlot)"
-        @paste="pasteToActive"
-        @copy="leftSlot && copyImage(leftSlot)"
-        @detach="leftSlot && detach(leftSlot)"
-        @status="app.setStatus($event, 'ok')"
-        @error="app.setStatus($event, 'error')"
+    <!-- 槽位页签：当前看哪个槽位 + 每个槽位挂没挂图 -->
+    <div class="b-tabs">
+      <div class="vtabs">
+        <button
+          v-for="item in slots"
+          :key="item.slot"
+          type="button"
+          class="btab"
+          :class="{ on: currentSlot === item.slot }"
+          :title="`${item.slot} · ${item.path ? '已挂图' : '缺图'}`"
+          @click="setSlot(item.slot)"
+        >
+          <i class="dot" :class="{ on: Boolean(item.path) }" />{{ item.slot
+          }}<em>{{ item.path ? '已挂' : '缺图' }}</em>
+        </button>
+      </div>
+      <span class="fill" />
+      <span class="slot-count">已挂 {{ filled }} / {{ slots.length }}</span>
+      <el-button
+        size="small"
+        :icon="Picture"
+        :disabled="!currentInfo?.path"
+        @click="previewCurrent"
       >
-        <template #head>
-          <span class="label">标准件</span>
-          <i v-if="leftSlot?.path" class="dot ok" title="已挂图" />
-        </template>
-      </SlotPane>
+        看大图
+      </el-button>
+    </div>
 
-      <!-- 中间分割条：拖动改左右比例（松手记进 ui_extra.json） -->
-      <div
-        class="v-split"
-        :class="{ dragging }"
-        title="拖动调整左右宽度（会记住）"
-        @pointerdown="startSplitDrag"
-        @dblclick="split = 0.5"
+    <!-- 中间那张大画布：只显示当前槽位的图 -->
+    <SlotPane
+      ref="pane"
+      class="stage"
+      bare
+      :slot="currentInfo"
+      :fallback-name="currentSlot"
+      :active="true"
+      :crop-on="cropOn"
+      :crop-marks="marksOf(currentSlot)"
+      :revision="revision"
+      :code="code"
+      @preview="previewCurrent"
+      @rotate="currentInfo && rotate(currentInfo, $event)"
+      @crop="crop.addRect(currentSlot, $event)"
+      @crop-badge="crop.cycleBox"
+      @toggle-crop="toggleCrop"
+      @pick="pickFile(currentInfo)"
+      @paste="pasteToActive"
+      @copy="currentInfo && copyImage(currentInfo)"
+      @detach="currentInfo && detach(currentInfo)"
+      @status="app.setStatus($event, 'ok')"
+      @error="app.setStatus($event, 'error')"
+    />
+
+    <!-- 底下一排缩略图卡：三槽位一眼看全，点一下切过去 -->
+    <div class="b-thumbs">
+      <SlotThumb
+        v-for="item in slots"
+        :key="item.slot"
+        :slot="item"
+        :fallback-name="item.slot"
+        :active="currentSlot === item.slot"
+        :revision="revision"
+        @pick="setSlot(item.slot)"
       />
-
-      <!-- 右栏：技术条件 ↔ 规格 切换 -->
-      <SlotPane
-        ref="rightPane"
-        :slot="rightSlotInfo"
-        :fallback-name="rightSlot"
-        :active="activePane === 1"
-        :crop-on="cropOn"
-        :crop-marks="marksOf(rightSlot)"
-        :revision="revision"
-        :code="code"
-        @focus="setActive(1)"
-        @preview="previewSlot(rightSlotInfo)"
-        @rotate="rightSlotInfo && rotate(rightSlotInfo, $event)"
-        @crop="crop.addRect(rightSlot, $event)"
-        @crop-badge="crop.cycleBox"
-        @toggle-crop="toggleCrop"
-        @pick="pickFile(rightSlotInfo)"
-        @paste="pasteToActive"
-        @copy="rightSlotInfo && copyImage(rightSlotInfo)"
-        @detach="rightSlotInfo && detach(rightSlotInfo)"
-        @status="app.setStatus($event, 'ok')"
-        @error="app.setStatus($event, 'error')"
-      >
-        <template #head>
-          <el-radio-group v-model="rightSlot" size="small" class="switch" @change="setActive(1)">
-            <el-radio-button value="技术条件">
-              技术条件<i v-if="slotHas('技术条件')" class="dot ok inline" />
-            </el-radio-button>
-            <el-radio-button value="规格">
-              规格<i v-if="slotHas('规格')" class="dot ok inline" />
-            </el-radio-button>
-          </el-radio-group>
-        </template>
-      </SlotPane>
     </div>
 
     <AttachDialog
@@ -514,87 +419,107 @@ defineExpose({
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   flex: 1;
-  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  background: var(--color-bg);
 }
 
-.head {
+.b-tabs {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
-  /* 右栏可能被拖得很窄：这一排不折行，放不下的提示直接裁掉（按钮不能被挤成两行） */
-  flex-wrap: nowrap;
-  overflow: hidden;
+  gap: 4px;
+  height: 30px;
+  min-width: 0;
 }
 
-.head .nowrap {
+.vtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.btab {
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--color-text-muted);
   white-space: nowrap;
+  cursor: pointer;
   flex: none;
+  transition:
+    background-color 0.12s linear,
+    color 0.12s linear;
 }
 
-.head :deep(.el-button) {
-  flex: none;
+.btab em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.72;
 }
 
-.grid {
-  flex: 1;
-  display: flex;
-  min-height: 0;
+.btab:hover {
+  color: var(--color-text);
+  background: var(--row-hover);
 }
 
-/* 左栏宽度由 split 决定（内联 style），这里只保底 */
-.grid :deep(.left) {
-  flex: 0 0 auto;
+.btab.on {
+  background: var(--color-surface);
+  border-color: var(--color-border-subtle);
+  color: var(--color-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
-/* 竖向分割条：6px 宽的手感区，视觉上就是一条细线 */
-.v-split {
-  flex: 0 0 6px;
-  cursor: col-resize;
-  background: var(--border);
-  position: relative;
-  z-index: 2;
-  transition: background-color 0.12s linear;
-}
-
-.v-split:hover,
-.v-split.dragging {
-  background: var(--accent);
-}
-
-.switch :deep(.el-radio-button__inner) {
-  padding: 2px 10px;
-}
-
-/* 右栏标题里的绿点（左栏那个在 SlotPane 自己的样式里） */
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   display: inline-block;
-  background: var(--border);
+  background: var(--color-border);
+  flex: none;
 }
 
-.dot.ok {
-  background: var(--spec-ok);
+.dot.on {
+  background: var(--color-success);
 }
 
-.dot.inline {
-  margin-left: 4px;
-  vertical-align: middle;
+.slot-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
-.label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
+.b-thumbs {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  height: 62px;
+  min-width: 0;
 }
 
 .fill {
   flex: 1;
+}
+
+/* 单画布撑满页签和缩略图之间的剩余高度 */
+.stage {
+  flex: 1;
+  min-height: 0;
 }
 </style>
