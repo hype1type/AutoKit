@@ -20,13 +20,13 @@ import Mm2Input from '../common/Mm2Input.vue'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 import {
   BUILTIN_RULES,
-  applyRule,
   descCandidates,
   matchSignal,
   normSignal,
   signalOptions,
   type SignalUsage
 } from '../../ui/signalRules'
+import { applyPinSignal } from '../../ui/pinState'
 
 const props = defineProps<{
   pins: PinRow[]
@@ -167,22 +167,11 @@ const offVocab = computed(
 )
 
 /**
- * 改信号名：代号跟着走，规则只填空位。
- *
- * 代号**不是**从旧值继承下来的 —— 信号名换了，代号必须换（`30` 改成 `CAN_H`
- * 还留着 `30` 的代号，后面的查重和校验全会认错）。描述只在空着 / 上一版是规则填的
- * 时候才刷新，手写过的留着。
+ * 改信号名：代号跟着走、规则只填空位，**填了名字就把孔标成「已用」**。
+ * 规则本身在 `ui/pinState.ts`（纯函数，能单独测），这里只负责写回 + 标脏。
  */
 function onSignal(pin: PinRow, value: unknown): void {
-  const text = String(value ?? '').trim()
-  pin.signal = text
-  const hit = matchSignal(text, BUILTIN_RULES)
-  if (hit) {
-    pin.code = hit.rule.code
-    applyRule(pin, hit.rule)
-  } else {
-    pin.code = ''
-  }
+  applyPinSignal(pin, value)
   emit('dirty')
 }
 

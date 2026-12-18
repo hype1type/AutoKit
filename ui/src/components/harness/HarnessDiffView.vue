@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
- * 历史版本与当前版本的差异展示：**以当前版本为基准**。
+ * 历史版本与当前版本的差异展示：**以历史版本为基准**。
  *
- * 方向固定为「当前版本（基准） → 选中的历史版本」，也就是「如果恢复到这个历史版本，
- * 会发生什么」：
- * - 左列「新增」：历史版本有、当前版本没有（恢复后会加上）；修改项展示恢复后的历史值。
- * - 右列「删减」：当前版本有、历史版本没有（恢复后会去掉）；修改项展示当前值。
+ * 方向固定为「选中的历史版本（基准） → 当前版本」，回答的是「这一版之后改了什么」：
+ * - 左列「新增」：当前版本有、历史版本没有（这一版之后新加的）；修改项展示现在的值。
+ * - 右列「删减」：历史版本有、当前版本没有（这一版之后删掉的）；修改项展示原来的值。
  *
- * 后端 `harnessCompare(history, '')` 的左右是「历史 → 当前」，所以这里按恢复方向
- * 做符号映射：后端 removed（历史有当前无）→ 新增列，后端 added（当前有历史无）→ 删减列。
- * 修改项两边都列：新增列取 `before`（历史值），删减列取 `after`（当前值）。
+ * 后端 `harnessCompare(history, '')` 的左右正好是「历史 → 当前」，所以后端 `added`
+ * 就是新增列、`removed` 就是删减列，**不需要反号**。字段修改项后端给 `before`（历史值）
+ * 和 `after`（当前值），两边各取一侧：新增列看现在、删减列看原来。
+ *
+ * 注意：这里表达的是「历史 → 当前」，不是「恢复会怎样」。恢复是这个方向的反向操作
+ * （恢复会把新增的去掉、把删减的加回来），按钮本身有二次确认写着后果。
  */
 import { computed } from 'vue'
 import type { HarnessDiff } from '../../api/harness'
@@ -40,14 +42,14 @@ interface DiffGroup {
   items: DiffCard[]
 }
 
-/** 以当前版本为基准统计：新增 = 历史有当前无，删减 = 当前有历史无，修改 = 字段变化。 */
+/** 以历史版本为基准统计：新增 = 当前有历史无，删减 = 历史有当前无，修改 = 字段变化。 */
 const summary = computed(() => {
   let add = 0
   let del = 0
   let mod = 0
   for (const section of props.diff?.sections ?? []) {
-    add += section.removed
-    del += section.added
+    add += section.added
+    del += section.removed
     mod += section.changed
   }
   return { add, del, mod }
@@ -59,27 +61,27 @@ function buildGroups(side: 'add' | 'del'): DiffGroup[] {
     const items: DiffCard[] = []
     for (const row of section.rows) {
       if (side === 'add') {
-        if (row.change === 'removed') {
+        if (row.change === 'added') {
           items.push({ change: 'added', tag: '新增', label: row.label, note: row.note, fields: [] })
         } else if (row.change === 'changed') {
           items.push({
             change: 'changed',
-            tag: '修改 · 恢复后',
+            tag: '修改 · 现在',
             label: row.label,
             note: row.note,
-            fields: row.fields.map((field) => ({ name: field.field, value: field.before || '（空）' }))
+            fields: row.fields.map((field) => ({ name: field.field, value: field.after || '（空）' }))
           })
         }
       } else {
-        if (row.change === 'added') {
+        if (row.change === 'removed') {
           items.push({ change: 'removed', tag: '删减', label: row.label, note: row.note, fields: [] })
         } else if (row.change === 'changed') {
           items.push({
             change: 'changed',
-            tag: '修改 · 当前值',
+            tag: '修改 · 原来',
             label: row.label,
             note: row.note,
-            fields: row.fields.map((field) => ({ name: field.field, value: field.after || '（空）' }))
+            fields: row.fields.map((field) => ({ name: field.field, value: field.before || '（空）' }))
           })
         }
       }
@@ -95,8 +97,8 @@ const removedGroups = computed(() => buildGroups('del'))
 
 <template>
   <div class="diff-summary">
-    <span class="summary-title">以当前版本为基准</span>
-    <span class="summary-desc">恢复这个历史版本将：</span>
+    <span class="summary-title">以历史版本为基准</span>
+    <span class="summary-desc">历史 {{ historyCaption }} → 当前版本</span>
     <span class="summary-item add">新增 {{ summary.add }} 项</span>
     <span class="summary-item del">删减 {{ summary.del }} 项</span>
     <span class="summary-item mod">修改 {{ summary.mod }} 项</span>
@@ -106,7 +108,7 @@ const removedGroups = computed(() => buildGroups('del'))
     <div v-if="!hasActive" class="empty-tip">左边选一份历史版本开始对比。</div>
     <template v-else-if="diff">
       <div v-if="!diff.sections.length" class="same-box">
-        历史版本与当前版本内容一致，无需恢复。
+        这一版历史与当前版本内容一致，没有改动。
       </div>
       <div v-else class="diff-columns">
         <section class="diff-col add">
@@ -117,10 +119,10 @@ const removedGroups = computed(() => buildGroups('del'))
                 新增 {{ summary.add }}<template v-if="summary.mod"> · 含修改 {{ summary.mod }}</template>
               </span>
             </div>
-            <span class="col-sub">历史版本有 · 当前版本没有（恢复后会加上）</span>
+            <span class="col-sub">当前版本有 · 这一版历史没有（之后新加的）</span>
           </header>
           <div class="col-content">
-            <div v-if="!addedGroups.length" class="col-empty">恢复不会新增内容</div>
+            <div v-if="!addedGroups.length" class="col-empty">这一版之后没有新增内容</div>
             <template v-for="group in addedGroups" :key="group.key">
               <div class="group-title">{{ group.title }}</div>
               <div
@@ -153,10 +155,10 @@ const removedGroups = computed(() => buildGroups('del'))
                 删减 {{ summary.del }}<template v-if="summary.mod"> · 含修改 {{ summary.mod }}</template>
               </span>
             </div>
-            <span class="col-sub">当前版本有 · 历史版本没有（恢复后会去掉）</span>
+            <span class="col-sub">历史版本有 · 当前版本没有（之后删掉的）</span>
           </header>
           <div class="col-content">
-            <div v-if="!removedGroups.length" class="col-empty">恢复不会删减内容</div>
+            <div v-if="!removedGroups.length" class="col-empty">这一版之后没有删减内容</div>
             <template v-for="group in removedGroups" :key="group.key">
               <div class="group-title">{{ group.title }}</div>
               <div
@@ -201,6 +203,16 @@ const removedGroups = computed(() => buildGroups('del'))
 .summary-title {
   font-weight: 700;
   color: var(--text);
+}
+
+/* 「历史 2026-12-16 10:20 → 当前版本」：时间长，窄窗口下截断而不是把三个计数挤走 */
+.summary-desc {
+  min-width: 0;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--hint-text);
 }
 
 .summary-item {
