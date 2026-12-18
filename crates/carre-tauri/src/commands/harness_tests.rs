@@ -892,6 +892,66 @@ fn index_carries_sheets_and_wire_inherits_them() {
     assert_eq!(sheet.wires, 1);
 }
 
+// ───────────────────────────── 整束版本历史 ─────────────────────────────
+
+/// 历史对比的基准必须是「选中的历史版本」：拿现在的数据去和它对，
+/// 当前多出来的算「新增」，当前没有而历史里有的算「删减」。
+#[test]
+fn compare_uses_history_as_base_and_lists_current_changes() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-CMP-001");
+    let one = save_wires(
+        PROJECT,
+        &id,
+        vec![wire_row((&first, "1"), (&second, "2"))],
+        Vec::new(),
+    )
+    .expect("存第一根");
+    // 再存第二根线：保存前会把「只有第一根」的状态留成快照
+    save_wires(
+        PROJECT,
+        &id,
+        vec![one.wires[0].clone(), wire_row((&second, "2"), (&first, "2"))],
+        Vec::new(),
+    )
+    .expect("存第二根");
+    let base = history(PROJECT, &id).expect("历史").entries[0].stamp.clone();
+    let diff = compare(PROJECT, &id, &base, "").expect("历史 → 当前");
+    let wires = diff
+        .sections
+        .iter()
+        .find(|section| section.key == "wires")
+        .expect("导线区块");
+    assert_eq!(
+        (wires.added, wires.removed, wires.changed),
+        (1, 0, 0),
+        "当前多出来的线应记为新增"
+    );
+    assert!(
+        wires.rows.iter().any(|row| row.change == "added"),
+        "新增行的 change 应是 added"
+    );
+
+    // 再删回一根：保存前快照里是两根，当前一根 → 删减 1
+    save_wires(PROJECT, &id, vec![one.wires[0].clone()], Vec::new()).expect("删回一根");
+    let base = history(PROJECT, &id).expect("历史").entries[0].stamp.clone();
+    let diff = compare(PROJECT, &id, &base, "").expect("历史 → 当前");
+    let wires = diff
+        .sections
+        .iter()
+        .find(|section| section.key == "wires")
+        .expect("导线区块");
+    assert_eq!(
+        (wires.added, wires.removed),
+        (0, 1),
+        "当前少掉的线应记为删减"
+    );
+    assert!(
+        wires.rows.iter().any(|row| row.change == "removed"),
+        "删减行的 change 应是 removed"
+    );
+}
+
 #[path = "harness_impact_tests.rs"]
 mod impact;
 
