@@ -9,7 +9,7 @@ import {
   schemeCardStyle,
   schemeById
 } from '../../ui/colorSchemes'
-import { pct, px } from '../../ui/settingsForm'
+import { pct } from '../../ui/settingsForm'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 
@@ -35,10 +35,6 @@ const activeSchemeName = computed(() => schemeById(activeScheme.value).name)
 
 const catalogPct = computed(() => clampNum(Math.round((props.ui?.catalogSplit ?? 0.42) * 100), 15, 85))
 const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28) * 100), 10, 60))
-const parserPreviewPct = computed(() => {
-  const width = props.ui?.parserInputWidth ?? 360
-  return clampNum(Math.round(28 + ((width - 240) / 660) * 36), 28, 64)
-})
 </script>
 
 <template>
@@ -162,16 +158,8 @@ const parserPreviewPct = computed(() => {
       />
       <span class="val mono">{{ pct(ui?.pickRatio) }}</span>
     </SettingRow>
-    <SettingRow label="解析输入栏宽度" desc="解析页左边输入栏的宽度，右边结果区自动占剩下的">
-      <el-slider
-        class="slider"
-        :model-value="ui?.parserInputWidth"
-        :min="limits?.inputMin ?? 240"
-        :max="limits?.inputMax ?? 900"
-        :step="10"
-        @change="emit('patch', { parserInputWidth: Number($event) })"
-      />
-      <span class="val mono">{{ px(ui?.parserInputWidth) }}</span>
+    <SettingRow label="解析输入栏宽度" desc="解析页（C 方案）输入栏固定 286px 不再可拖宽，要腾地方点顶栏「收起输入栏」">
+      <span class="fixed-val mono">固定 286px</span>
     </SettingRow>
     <div class="preview-box">
       <div class="preview-item">
@@ -182,13 +170,6 @@ const parserPreviewPct = computed(() => {
             <div class="mini-pane mini-list" />
           </div>
           <div class="mini-catalog-right" />
-        </div>
-      </div>
-      <div class="preview-item">
-        <div class="preview-cap"><span>解析页 · 输入栏宽度</span><span>{{ px(ui?.parserInputWidth) }}</span></div>
-        <div class="mini-frame">
-          <div class="mini-pane mini-parser-left" :style="{ width: parserPreviewPct + '%' }" />
-          <div class="mini-parser-right" />
         </div>
       </div>
     </div>
@@ -464,7 +445,7 @@ const parserPreviewPct = computed(() => {
 
 .preview-box {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
   padding: 12px 16px 14px;
   border-top: 1px solid var(--color-border-subtle);
@@ -521,19 +502,9 @@ const parserPreviewPct = computed(() => {
   border-radius: 4px;
 }
 
-.mini-parser-left {
-  transition: width var(--transition-fast);
-}
-
-.mini-parser-right {
-  flex: 1;
-  background: var(--color-surface-muted);
-  border-radius: 4px;
-}
-
-@media (max-width: 920px) {
-  .preview-box {
-    grid-template-columns: 1fr;
-  }
+.fixed-val {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  padding-right: 4px;
 }
 </style>

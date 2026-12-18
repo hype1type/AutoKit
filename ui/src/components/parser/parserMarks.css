@@ -1,0 +1,96 @@
+/* 解析结果列表与详情检查器共用的小件：标记圈（.dot）与状态标签（.tag）。
+   两边各 `@import` 进自己的 scoped style —— 一份口径，不会改了一边忘了另一边。
+   颜色走 --card-* / --panel 这些主题别名，深色主题跟着换。 */
+
+/* 标记圈：空 = 未录入、实心勾 = 本批已录、半透明点 = 历史已录 */
+.dot-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dot-btn:hover {
+  background: var(--color-accent-soft);
+}
+
+.dot {
+  width: 13px;
+  height: 13px;
+  display: inline-block;
+  border-radius: 50%;
+  border: 1.5px solid var(--card-border);
+  background: var(--panel);
+  position: relative;
+}
+
+.dot.on {
+  border-color: var(--card-marked);
+  background: var(--card-marked);
+}
+
+.dot.on::after {
+  content: '';
+  position: absolute;
+  left: 2.7px;
+  top: 1.5px;
+  width: 4.6px;
+  height: 2.5px;
+  border-left: 1.5px solid var(--color-text-on-accent);
+  border-bottom: 1.5px solid var(--color-text-on-accent);
+  transform: rotate(-45deg);
+}
+
+.dot.hist {
+  border-color: var(--card-history-marked);
+}
+
+.dot.hist::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--card-history-marked);
+  opacity: 0.45;
+}
+
+/* 状态标签：不只是底色 —— 灰度打印、深色主题下也得认得出是「重复」 */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tag::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tag.dup {
+  background: var(--card-bg-duplicate);
+  color: var(--card-duplicate);
+}
+
+.tag.warn {
+  background: var(--card-bg-warn);
+  color: var(--card-warn);
+}
+
+.tag.err {
+  background: var(--card-bg-error);
+  color: var(--card-error);
+}
