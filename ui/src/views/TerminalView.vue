@@ -1,10 +1,15 @@
 <script setup lang="ts">
 /**
- * 端子查询：按公司（代号表）查一个端子代号是什么意思。
+ * 端子查询（方案 B「三栏索引」）：按公司（代号表）查一个端子代号是什么意思。
  *
  * 为什么单独一页：画图时最常问的两句话是「`15a` 是什么」和「常电是几号」——
  * 这两句都要在**不打开任何线束**的时候查得到。放进线束详情就得先有项目、
  * 先选一条线束，查一个代号走五步，人就不查了。
+ *
+ * 三栏布局：
+ *  - 左栏（TerminalFilterRail）：按分组 / 类型筛选；
+ *  - 中栏（TerminalList）：搜索 + 按组归类的代号清单，有查询词时平铺命中；
+ *  - 右栏（TerminalDetail）：选中代号的详情、别名 / 备注与同组其他代号。
  *
  * 三条取舍：
  *
@@ -18,14 +23,24 @@
  *    比给一张空表有用。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { CopyDocument, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Check } from '@element-plus/icons-vue'
 
 import * as api from '../api/terminal'
 import type { TerminalBook, TerminalEntry } from '../api/terminal'
 import { copyText } from '../api/clipboard'
 import { useTerminalBooks } from '../composables/useTerminalBooks'
 import { searchEntries, type EntryHit } from '../ui/terminalBook'
+import {
+  ALL,
+  filterHits,
+  groupStatsOf,
+  kindStatsOf,
+  siblingEntries
+} from '../ui/terminalQuery'
 import { toastError, toastOk } from '../ui/feedback'
+import TerminalFilterRail from '../components/terminal/TerminalFilterRail.vue'
+import TerminalList from '../components/terminal/TerminalList.vue'
+import TerminalDetail from '../components/terminal/TerminalDetail.vue'
 
 const { summaries, currentId, reload, switchTo } = useTerminalBooks()
 
@@ -34,28 +49,46 @@ const bookId = ref('')
 const book = ref<TerminalBook | null>(null)
 const query = ref('')
 const activeCode = ref('')
+/** 左栏筛选：`ALL` 表示不限制这一项。 */
+const filterGroup = ref(ALL)
+const filterKind = ref(ALL)
 const loading = ref(false)
 const switching = ref(false)
 
+/** 检索结果（未套左栏筛选）。 */
 const hits = computed<EntryHit[]>(() => searchEntries(book.value, query.value))
+const groups = computed(() => groupStatsOf(book.value))
+const kinds = computed(() => kindStatsOf(book.value))
+const filteredHits = computed<EntryHit[]>(() =>
+  filterHits(hits.value, { group: filterGroup.value, kind: filterKind.value })
+)
+const hasFilter = computed(() => filterGroup.value !== ALL || filterKind.value !== ALL)
 
-/** 选中的那一条：跟着检索结果走，筛掉了就回到第一条。 */
-const active = computed<TerminalEntry | null>(() => {
-  const list = hits.value
+/** 选中的那一条：跟着筛选结果走，筛掉了就回到第一条。 */
+const activeHit = computed<EntryHit | null>(() => {
+  const list = filteredHits.value
   if (!list.length) return null
-  return (list.find((hit) => hit.entry.code === activeCode.value) ?? list[0]).entry
+  return list.find((hit) => hit.entry.code === activeCode.value) ?? list[0] ?? null
 })
+const active = computed<TerminalEntry | null>(() => activeHit.value?.entry ?? null)
 
 /** 命中方式的一句话（别名命中时提醒一下「你写的是别名，正名是这个」）。 */
 const hitNote = computed(() => {
-  const hit = hits.value.find((item) => item.entry.code === active.value?.code)
+  const hit = activeHit.value
   if (!hit) return ''
   if (hit.how === 'alias') return `「${hit.hit}」是别名，正名是 ${hit.entry.code}`
   if (hit.how === 'name') return `按功能名找到的：${hit.entry.name ?? ''}`
   return ''
 })
 
+const siblings = computed(() => siblingEntries(book.value, active.value, 4))
 const total = computed(() => book.value?.entries.length ?? 0)
+const bookName = computed(() => book.value?.name || bookId.value)
+
+/** 查不到时给一个「换到另一册」的快捷入口。 */
+const otherSummary = computed(
+  () => summaries.value.find((item) => item.id !== bookId.value) ?? null
+)
 
 async function loadBook(id: string) {
   if (!id) return
@@ -63,6 +96,8 @@ async function loadBook(id: string) {
   try {
     book.value = await api.book(id)
     activeCode.value = ''
+    filterGroup.value = ALL
+    filterKind.value = ALL
   } catch (err) {
     toastError(err, '读代号表失败')
     book.value = null
@@ -91,6 +126,38 @@ async function copyCode(entry: TerminalEntry | null) {
   toastOk(`已复制 ${entry.code}`)
 }
 
+function onBookSelect(event: Event) {
+  bookId.value = (event.target as HTMLSelectElement).value
+}
+
+function onPick(code: string) {
+  activeCode.value = code
+}
+
+function onPickGroup(value: string) {
+  filterGroup.value = value
+  activeCode.value = ''
+}
+
+function onPickKind(value: string) {
+  filterKind.value = value
+  activeCode.value = ''
+}
+
+function onResetFilters() {
+  filterGroup.value = ALL
+  filterKind.value = ALL
+  activeCode.value = ''
+}
+
+function onQueryChange(value: string) {
+  query.value = value
+}
+
+function onSwitchBook(id: string) {
+  if (id && id !== bookId.value) bookId.value = id
+}
+
 watch(bookId, (id) => {
   if (id && id !== book.value?.id) void loadBook(id)
 })
@@ -103,360 +170,282 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar">
-      <b class="title">端子查询</b>
-      <span class="hint">按公司 / 代号表查一个端子代号的含义</span>
-      <span class="fill" />
-      <el-select v-model="bookId" size="small" class="book" placeholder="选代号表">
-        <el-option
-          v-for="item in summaries"
-          :key="item.id"
-          :value="item.id"
-          :label="`${item.name}（${item.count} 条）`"
-        />
-      </el-select>
-      <el-button v-if="bookId && bookId !== currentId" size="small" :loading="switching" @click="useThisBook">
-        设为当前
-      </el-button>
-    </div>
-
-    <div class="body">
-      <section class="pane list-pane">
-        <div class="pane-head">
-          <el-input
-            v-model="query"
-            size="small"
-            clearable
-            :prefix-icon="Search"
-            placeholder="代号 / 别名 / 功能名，如 30、KL30、常电"
-          />
-          <span class="count">{{ hits.length }}<span class="of"> / {{ total }}</span></span>
-        </div>
-
-        <div v-loading="loading" class="scroll">
-          <button
-            v-for="hit in hits"
-            :key="hit.entry.code"
-            type="button"
-            class="row"
-            :class="{ active: hit.entry.code === active?.code }"
-            @click="activeCode = hit.entry.code"
+  <div class="term-view">
+    <header class="page-bar">
+      <div class="page-title">
+        <span class="title-badge" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           >
-            <span class="code mono">{{ hit.entry.code }}</span>
-            <span class="name">{{ hit.entry.name || '（没写名称）' }}</span>
-            <span v-if="hit.how === 'alias'" class="badge">别名 {{ hit.hit }}</span>
-            <span class="grp">{{ hit.entry.group || '—' }}</span>
-          </button>
-          <div v-if="!loading && !hits.length" class="empty">
-            <b>这一册里查不到「{{ query }}」</b>
-            <p>
-              换个写法试试（<code>KL30</code> = <code>30</code>，<code>CAN-H</code> = <code>CAN_H</code>），
-              或者换一册；确实没有就进「设置 → 端子代号」补一条。
-            </p>
-          </div>
+            <path d="M8 4v4M12 4v4M16 4v4M8 16v4M12 16v4M16 16v4" />
+            <rect x="4" y="8" width="16" height="8" rx="2" />
+          </svg>
+        </span>
+        <div class="title-text">
+          <h1>端子查询</h1>
+          <p>按公司 / 代号表查一个端子代号的含义</p>
         </div>
-      </section>
+      </div>
 
-      <section class="pane detail-pane">
-        <template v-if="active">
-          <div class="detail-head">
-            <span class="big mono">{{ active.code }}</span>
-            <span class="fill" />
-            <el-button size="small" :icon="CopyDocument" @click="copyCode(active)">复制代号</el-button>
-          </div>
-          <div class="detail-name">{{ active.name || '（没写名称）' }}</div>
-          <div v-if="hitNote" class="hit-note">{{ hitNote }}</div>
+      <div class="bar-actions">
+        <label class="book-pick">
+          <span class="label">代号表</span>
+          <span class="select-wrap">
+            <select class="select" :value="bookId" aria-label="代号表" @change="onBookSelect">
+              <option v-for="item in summaries" :key="item.id" :value="item.id">
+                {{ item.name }}（{{ item.count }} 条）
+              </option>
+            </select>
+            <el-icon class="sel-arrow"><ArrowDown /></el-icon>
+          </span>
+        </label>
+        <span v-if="bookId && bookId === currentId" class="current-badge" title="孔位表按这一册识别">
+          <el-icon class="cb-ico"><Check /></el-icon>
+          当前在用
+        </span>
+        <button
+          v-else-if="bookId"
+          type="button"
+          class="btn-current"
+          :disabled="switching"
+          @click="useThisBook"
+        >
+          {{ switching ? '切换中…' : '设为当前' }}
+        </button>
+      </div>
+    </header>
 
-          <dl class="kv">
-            <dt>别名</dt>
-            <dd>
-              <template v-if="active.aliases?.length">
-                <span v-for="alias in active.aliases" :key="alias" class="chip">{{ alias }}</span>
-              </template>
-              <span v-else class="muted">—</span>
-            </dd>
-            <dt>分组</dt>
-            <dd>{{ active.group || '—' }}</dd>
-            <dt>类型</dt>
-            <dd>{{ active.kind || '—' }}</dd>
-            <dt>方向</dt>
-            <dd>{{ active.dir || '—' }}</dd>
-            <dt>建议线径</dt>
-            <dd>{{ typeof active.wire === 'number' ? `${active.wire} mm²` : '—' }}</dd>
-            <dt>备注</dt>
-            <dd class="note">{{ active.note || '—' }}</dd>
-          </dl>
-
-          <div class="foot-tip">
-            这一条来自「{{ book?.name || bookId }}」。代号表在
-            <code>carre/data/terminal-codes/{{ bookId }}.json</code>，可直接用记事本改。
-          </div>
-        </template>
-        <div v-else class="empty detail-empty">
-          <b>左边没有选中条目</b>
-          <p>搜一个代号，或者直接点列表里的一行。</p>
-        </div>
-      </section>
+    <div v-loading="loading" class="terms-body">
+      <TerminalFilterRail
+        :groups="groups"
+        :kinds="kinds"
+        :total="total"
+        :group="filterGroup"
+        :kind="filterKind"
+        :has-filter="hasFilter"
+        @pick-group="onPickGroup"
+        @pick-kind="onPickKind"
+        @reset="onResetFilters"
+      />
+      <TerminalList
+        :hits="filteredHits"
+        :total="total"
+        :unfiltered-count="hits.length"
+        :groups="groups"
+        :query="query"
+        :active-code="active?.code ?? ''"
+        :other-book-id="otherSummary?.id ?? ''"
+        :other-book-name="otherSummary?.name ?? ''"
+        @update:query="onQueryChange"
+        @pick="onPick"
+        @reset="onResetFilters"
+        @switch-book="onSwitchBook"
+      />
+      <TerminalDetail
+        :entry="active"
+        :hit-note="hitNote"
+        :book-name="bookName"
+        :book-id="bookId"
+        :groups="groups"
+        :siblings="siblings"
+        @copy="copyCode(active)"
+        @pick="onPick"
+      />
     </div>
   </div>
 </template>
 
 <style scoped>
-.view {
+.term-view {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--color-bg);
 }
 
-.toolbar {
+.page-bar {
+  flex: none;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--color-toolbar);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.page-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.title {
-  font-size: 13px;
-  color: var(--text);
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.book {
-  width: 220px;
-}
-
-.fill {
-  flex: 1;
-}
-
-.body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 8px;
-  padding: 8px;
-}
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.list-pane {
-  flex: 1;
   min-width: 0;
 }
 
-.detail-pane {
-  width: 320px;
+.title-badge {
+  width: 30px;
+  height: 30px;
   flex: none;
-  padding: 12px 14px;
-  overflow: auto;
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.count {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.count .of {
-  color: var(--muted);
-}
-
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px;
-}
-
-/* 一行一条：代号 / 名称 / 别名提示 / 分组。点一下改右边的详情 */
-.row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.row:hover {
-  background: var(--hover-bg, rgba(127, 127, 127, 0.08));
-}
-
-.row.active {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.code {
-  flex: none;
-  min-width: 58px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-
-.badge {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 10px;
-  line-height: 15px;
-}
-
-.grp {
-  flex: none;
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.detail-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.big {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text);
-}
-
-.detail-name {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.hit-note {
-  margin-top: 6px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-
-.kv {
+  border-radius: var(--radius-lg);
   display: grid;
-  grid-template-columns: 64px 1fr;
-  gap: 6px 10px;
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.6;
+  place-items: center;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  border: 1px solid var(--color-accent-border);
 }
 
-.kv dt {
-  color: var(--muted);
+.title-text {
+  min-width: 0;
 }
 
-.kv dd {
+.title-text h1 {
   margin: 0;
-  color: var(--text);
-  word-break: break-word;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--color-text);
+  white-space: nowrap;
 }
 
-.kv dd.note {
-  color: var(--text-secondary, var(--text));
+.title-text p {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.chip {
-  display: inline-block;
-  margin: 0 4px 4px 0;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  font-size: 11px;
-  line-height: 17px;
-  font-family: var(--font-mono);
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
 }
 
-.muted {
-  color: var(--muted);
+.book-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
-.foot-tip {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--muted);
-  word-break: break-all;
+.book-pick .label {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
-.empty {
-  padding: 26px 18px;
-  text-align: center;
-  color: var(--muted);
+.select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sel-arrow {
+  position: absolute;
+  right: 8px;
   font-size: 12px;
-  line-height: 1.8;
+  color: var(--color-text-muted);
+  pointer-events: none;
 }
 
-.empty b {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--text);
-  font-size: 12.5px;
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  max-width: 250px;
+  padding: 0 26px 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+  outline: none;
+  text-overflow: ellipsis;
 }
 
-.empty p {
-  margin: 0;
+.select:hover {
+  border-color: var(--color-border-strong);
 }
 
-.detail-empty {
-  margin: auto 0;
+.select:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 
-.mono {
-  font-family: var(--font-mono);
+.current-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cb-ico {
+  font-size: 12px;
+  color: var(--color-success);
+}
+
+.btn-current {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.btn-current:hover {
+  background: var(--color-accent-deep);
+  border-color: var(--color-accent-deep);
+}
+
+.btn-current:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.terms-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 178px 332px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+}
+
+@media (max-width: 1120px) {
+  .terms-body {
+    grid-template-columns: 160px 290px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .terms-body {
+    grid-template-columns: 150px 260px minmax(0, 1fr);
+  }
 }
 </style>
