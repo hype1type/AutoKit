@@ -1,16 +1,20 @@
 <script setup lang="ts">
 /**
- * 挂图进度（旧版 `tools/catalog/coverage.rs` 的看板）。
+ * 资料进度（方案 D「工作台」）。
  *
  * 口径全在 core（`standards::coverage_of_effective`）：同一个编号在「标准件 / 技术条件 /
- * 规格」三栏里各自算不算有图，含同组借用。界面这边只做三件事：
- *  1. **筛选**：全部 / 一张都没挂 / 缺标准件图 / 缺规格图 / 缺技术条件图（旧版那 5 个模式）；
- *  2. **改分组**：分组模式下点编号勾选，再「并成一组 / 各自独立 / 恢复自动」；
- *  3. **跳到目录**：点编号直接打开目录页看这一条（不用自己复制编号再搜）。
+ * 规格」三栏里各自算不算有图，含同组借用。页面分三栏：
+ *  - 左栏（CoverageLeft）：完成度圆环、三栏进度、筛选；
+ *  - 中栏（CoverageList）：紧凑分组清单，分组模式下行首可勾整组；
+ *  - 右栏（CoverageInspector）：选中分组的挂图状态、组内编号、图来源、校核文件与分组动作。
+ *
+ * 这里只负责状态编排与命令调用：筛选 / 计数 / 校核匹配走 `ui/coverage.ts`，
+ * 跳目录统一走 `app.requestNav`（唯一导航入口）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Document, Download, Refresh } from '@element-plus/icons-vue'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
 import {
   coverageBoard,
@@ -33,55 +37,72 @@ import {
   type CheckOverview,
   type CheckRow
 } from '../api/checks'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
-import { matchesQuery, parseQuery } from '../ui/query'
+import {
+  coverageCounts,
+  coverageSummary,
+  filterCoverageGroups,
+  findCheckRow,
+  type CoverageFilter
+} from '../ui/coverage'
+import CoverageLeft from '../components/coverage/CoverageLeft.vue'
+import CoverageList from '../components/coverage/CoverageList.vue'
+import CoverageInspector from '../components/coverage/CoverageInspector.vue'
+import CheckFilesDrawer from '../components/coverage/CheckFilesDrawer.vue'
 
 const app = useAppStore()
 const board = ref<CoverageBoard | null>(null)
 const loading = ref(false)
 const keyword = ref('')
-
-/**
- * 筛选模式（和旧版同一套号）：
- * 0 全部 / 1 一张都没挂 / 4 缺标准件图 / 2 缺规格图 / 3 缺技术条件图。
- * 号沿用旧版，方便对照覆盖率那张表的顺序。
- */
-const MODES: { label: string; value: number }[] = [
-  { label: '全部', value: 0 },
-  { label: '一张都没挂', value: 1 },
-  { label: '缺标准件图', value: 4 },
-  { label: '缺规格图', value: 2 },
-  { label: '缺技术条件图', value: 3 }
-]
-const mode = ref(0)
+const filter = ref<CoverageFilter>('all')
 
 /** 分组模式：点编号是「勾选」，不是跳转（旧版 `catalog_tool.group_mode`）。 */
 const groupMode = ref(false)
 const picked = ref<Set<string>>(new Set())
 
-/** 组的三个槽位「有没有」：slotHave 是组里有图的条数，>0 就算这一栏有了。 */
-function hasSlot(group: GroupCoverage, index: number): boolean {
-  return (group.slotHave[index] ?? 0) > 0
+/** 检查器当前展示的分组键；筛掉或不存在时回落到清单第一组。 */
+const activeKey = ref('')
+
+const allGroups = computed<GroupCoverage[]>(() => board.value?.groups ?? [])
+const groups = computed(() => filterCoverageGroups(allGroups.value, filter.value, keyword.value))
+const counts = computed(() => coverageCounts(allGroups.value))
+const summary = computed(() => coverageSummary(board.value, allGroups.value))
+
+const activeGroup = computed<GroupCoverage | null>(
+  () => groups.value.find((group) => group.key === activeKey.value) ?? groups.value[0] ?? null
+)
+
+const activeKeyShown = computed(() => activeGroup.value?.key ?? '')
+const pickedCount = computed(() => picked.value.size)
+
+function onSelect(key: string) {
+  activeKey.value = key
 }
 
-const groups = computed(() => {
-  const list = board.value?.groups ?? []
-  // 空格 = 且，中文逗号 = 或（和目录/全库搜索同一套规则）
-  const query = parseQuery(keyword.value)
-  return list.filter((group) => {
-    if (mode.value === 1 && [0, 1, 2].some((i) => hasSlot(group, i))) return false
-    if (mode.value === 2 && hasSlot(group, 2)) return false
-    if (mode.value === 3 && hasSlot(group, 1)) return false
-    if (mode.value === 4 && hasSlot(group, 0)) return false
-    if (query.length === 0) return true
-    return matchesQuery(`${group.title} ${group.codes.join(' ')}`, query)
-  })
-})
+/** 中栏行首方框：整组编号一起勾 / 一起取消。 */
+function onPickGroup(group: GroupCoverage) {
+  const next = new Set(picked.value)
+  const all = group.codes.length > 0 && group.codes.every((code) => next.has(code))
+  for (const code of group.codes) {
+    if (all) next.delete(code)
+    else next.add(code)
+  }
+  picked.value = next
+}
 
-const percent = (have: number, total: number) => (total === 0 ? 0 : Math.round((have / total) * 100))
-const pickedCount = computed(() => picked.value.size)
+/** 检查器里的编号胶囊（仅分组模式）：单个勾选 / 取消。 */
+function onPickCode(code: string) {
+  const next = new Set(picked.value)
+  if (next.has(code)) next.delete(code)
+  else next.add(code)
+  picked.value = next
+}
+
+/** 跳去标准件目录看这个编号的原图。 */
+function onNavigate(code: string) {
+  app.requestNav({ tool: 'catalog', code })
+}
 
 async function reload() {
   loading.value = true
@@ -119,6 +140,13 @@ async function doExportMissing() {
 const checks = ref<CheckRow[]>([])
 const showChecks = ref(false)
 const checkCode = ref('')
+const overview = ref<CheckOverview[]>([])
+
+const checkedKeys = computed(
+  () => new Set(overview.value.filter((row) => row.hasFile).map((row) => row.group))
+)
+
+const activeCheck = computed(() => findCheckRow(activeGroup.value, overview.value))
 
 async function loadChecks() {
   try {
@@ -127,33 +155,6 @@ async function loadChecks() {
     toastError(err, '读校核文件列表失败')
   }
 }
-
-/** 按品种的总览（有/缺校核文件）。 */
-const overview = ref<CheckOverview[]>([])
-
-/** 校核文件抽屉里的搜索词（品种 / 组 / 零件名一起搜）。 */
-const checkKeyword = ref('')
-
-/** 只看缺校核文件的品种。 */
-const onlyMissing = ref(false)
-
-/** 抽屉里显示的行：缺的排前面，可只显示缺的，再按搜索词过滤。 */
-const shownOverview = computed(() => {
-  // 空格 = 且，中文逗号 = 或（和目录、挂图进度用同一套规则）
-  const query = parseQuery(checkKeyword.value)
-  return overview.value
-    .filter((row) => !onlyMissing.value || !row.hasFile)
-    .filter(
-      (row) =>
-        query.length === 0 ||
-        matchesQuery(`${row.variety} ${row.group} ${row.name}`, query)
-    )
-    .slice()
-    .sort((a, b) => Number(a.hasFile) - Number(b.hasFile) || a.variety.localeCompare(b.variety))
-})
-
-/** 搜索命中的条数（0 = 没搜）。 */
-const checkHits = computed(() => shownOverview.value.length)
 
 async function loadOverview() {
   try {
@@ -168,11 +169,41 @@ async function onDrawerOpen() {
   await loadOverview()
 }
 
-/** 一行的「导入 / 替换」：用这个品种的第一个编号当归属。 */
+/** 检查器里的「导入 / 替换」：用当前组的第一个编号当归属。 */
+async function importForActive() {
+  const group = activeGroup.value
+  if (!group) return
+  checkCode.value = group.codes[0]
+  await doImportCheck()
+  await loadOverview()
+}
+
+/** 抽屉里一行的「导入 / 替换」。 */
 async function importFor(row: CheckOverview) {
   checkCode.value = row.variety
   await doImportCheck()
   await loadOverview()
+}
+
+/** 导入：选一个 JSON 校核表，按输入编号的组存。 */
+async function doImportCheck() {
+  const code = checkCode.value.trim()
+  if (!code) {
+    app.setStatus('先填一个编号（决定这份校核文件归哪个组）', 'error')
+    return
+  }
+  try {
+    const file = await openDialog({
+      multiple: false,
+      filters: [{ name: '校核 JSON', extensions: ['json'] }]
+    })
+    if (!file || Array.isArray(file)) return
+    const row = await checkImport(code, file)
+    await loadChecks()
+    toastOk(`已导入校核文件：${row.group || row.variety} 组 · ${row.columns} 列 / ${row.rows} 行（同页共用）`)
+  } catch (err) {
+    toastError(err, '导入校核文件失败')
+  }
 }
 
 async function deleteFor(row: CheckOverview) {
@@ -187,28 +218,6 @@ async function deleteFor(row: CheckOverview) {
     ok: true,
     error: ''
   })
-  await loadOverview()
-}
-
-/** 导入：选一个 JSON 校核表，按输入编号的组存。 */
-async function doImportCheck() {
-  const code = checkCode.value.trim()
-  if (!code) {
-    app.setStatus('先填一个编号（决定这份校核文件归哪个组）', 'error')
-    return
-  }
-  try {
-    const picked = await openDialog({
-      multiple: false,
-      filters: [{ name: '校核 JSON', extensions: ['json'] }]
-    })
-    if (!picked || Array.isArray(picked)) return
-    const row = await checkImport(code, picked)
-    await loadChecks()
-    toastOk(`已导入校核文件：${row.group || row.variety} 组 · ${row.columns} 列 / ${row.rows} 行（同页共用）`)
-  } catch (err) {
-    toastError(err, '导入校核文件失败')
-  }
 }
 
 async function doDeleteCheck(row: CheckRow) {
@@ -227,23 +236,18 @@ async function doDeleteCheck(row: CheckRow) {
   }
 }
 
-/** 点一个编号：分组模式下是勾选，平时跳去目录看原图（旧版就是这个分工）。 */
-function onCode(code: string) {
-  if (!groupMode.value) {
-    app.requestNav({ tool: 'catalog', code })
-    return
-  }
-  const next = new Set(picked.value)
-  if (next.has(code)) next.delete(code)
-  else next.add(code)
-  picked.value = next
+/** 删除检查器里的校核文件。 */
+async function deleteForActive() {
+  const row = activeCheck.value
+  if (!row) return
+  await deleteFor(row)
 }
 
-/** 分组模式下的三个操作（作用在勾选的编号上）。 */
-async function groupAction(kind: 'merge' | 'split' | 'auto') {
-  const codes = [...picked.value]
+/** 分组模式下的三个操作（默认作用在勾选的编号上；传 codes 时作用于指定编号）。 */
+async function groupAction(kind: 'merge' | 'split' | 'auto', onlyCodes?: string[]) {
+  const codes = onlyCodes ? [...onlyCodes] : [...picked.value]
   if (codes.length === 0) {
-    app.setStatus('先在卡片上点编号勾选', 'error')
+    app.setStatus('先在清单里点编号勾选', 'error')
     return
   }
   if (kind === 'merge' && codes.length < 2) {
@@ -267,10 +271,18 @@ async function groupAction(kind: 'merge' | 'split' | 'auto') {
   }
 }
 
+/** 检查器底部「拆成独立 / 恢复自动分组」：作用于当前组的全部编号。 */
+function activeGroupAction(kind: 'split' | 'auto') {
+  const group = activeGroup.value
+  if (!group) return
+  void groupAction(kind, group.codes)
+}
+
 /** 组内去重：先出清单再确认（旧版 plan_group_dedupe 的流程）。 */
-async function dedupe(group: GroupCoverage) {
-  const first = group.codes[0]
-  if (!first) return
+async function dedupe() {
+  const group = activeGroup.value
+  const first = group?.codes[0]
+  if (!group || !first) return
   try {
     const plan = await groupDedupePlan(first)
     if (plan.length === 0) {
@@ -295,439 +307,290 @@ async function dedupe(group: GroupCoverage) {
   }
 }
 
-const HINT = computed(() =>
-  groupMode.value
-    ? `点编号勾选 · 已勾 ${pickedCount.value} 个 · 再选「并成一组 / 各自独立 / 恢复自动」`
-    : '点编号打开目录看原图 · 打开「分组」可以勾选后并组 / 拆组'
-)
-
 onMounted(() => {
   void reload()
-  // 校核文件抽屉里的「按品种总览」：进页面就先算好，打开抽屉立刻有数
+  // 校核文件抽屉里的「按组总览」：进页面就先算好，打开抽屉立刻有数
   void loadChecks()
   void loadOverview()
 })
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar wrap">
-      <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-      <el-radio-group v-model="mode" size="small">
-        <el-radio-button v-for="item in MODES" :key="item.value" :value="item.value">
-          {{ item.label }}
-        </el-radio-button>
-      </el-radio-group>
-      <el-input
-        v-model="keyword"
-        size="small"
-        placeholder="按编号 / 名称筛（空格=且，中文逗号=或）"
-        clearable
-        class="search"
-      />
-      <el-checkbox v-model="groupMode" border size="small">分组</el-checkbox>
-      <template v-if="groupMode">
-        <el-button size="small" :disabled="pickedCount < 2" @click="groupAction('merge')">
-          并成一组
-        </el-button>
-        <el-button size="small" :disabled="pickedCount === 0" @click="groupAction('split')">
-          各自独立
-        </el-button>
-        <el-button size="small" :disabled="pickedCount === 0" @click="groupAction('auto')">
-          恢复自动
-        </el-button>
-        <el-button size="small" text :disabled="pickedCount === 0" @click="picked = new Set()">
-          清空勾选
-        </el-button>
-      </template>
-      <span class="fill" />
-      <span class="hint">
-        {{ groups.length }} 组 · 缺 {{ board?.missing ?? 0 }} 条 · 完成度
-        {{ Math.round((board?.ratio ?? 0) * 100) }}%
+  <div class="view cov-page">
+    <div class="cov-head">
+      <h1>资料进度</h1>
+      <span class="head-sub">
+        {{ summary.total }} 个编号 · {{ allGroups.length }} 个分组 · 三栏完成度 {{ summary.percent }}%
+        · 待补 {{ summary.partialGroups }} 组
       </span>
-      <el-button :icon="Upload" size="small" @click="doExportMissing">导出缺图清单</el-button>
-      <el-button size="small" @click="showChecks = true">
-        校核文件（{{ checks.length }}）
-      </el-button>
+      <span class="fill" />
+      <button type="button" class="hbtn" :disabled="!board" @click="doExportMissing">
+        <el-icon><Download /></el-icon>导出缺图清单
+      </button>
+      <button type="button" class="hbtn" :disabled="!board" @click="showChecks = true">
+        <el-icon><Document /></el-icon>校核文件（{{ checks.length }}）
+      </button>
+      <button type="button" class="hbtn icon" :disabled="loading" title="刷新" @click="reload">
+        <el-icon :class="{ 'is-loading': loading }"><Refresh /></el-icon>
+      </button>
     </div>
 
-    <div class="hint-line">{{ HINT }}</div>
+    <el-skeleton v-if="!board" :rows="5" animated class="cov-skel" />
+    <template v-else>
+      <div class="cov-body" :class="{ 'group-on': groupMode }">
+        <CoverageLeft
+          :board="board"
+          :summary="summary"
+          :counts="counts"
+          :filter="filter"
+          @filter="filter = $event"
+        />
+        <CoverageList
+          :groups="groups"
+          :active-key="activeKeyShown"
+          :group-mode="groupMode"
+          :picked="picked"
+          :keyword="keyword"
+          :slot-names="board.slotNames"
+          :total="allGroups.length"
+          :checked-keys="checkedKeys"
+          @select="onSelect"
+          @pick-group="onPickGroup"
+          @update:keyword="keyword = $event"
+          @update:group-mode="groupMode = $event"
+        />
+        <CoverageInspector
+          :group="activeGroup"
+          :slot-names="board.slotNames"
+          :check="activeCheck"
+          :picked="picked"
+          :group-mode="groupMode"
+          @navigate="onNavigate"
+          @pick="onPickCode"
+          @dedupe="dedupe"
+          @split="activeGroupAction('split')"
+          @auto="activeGroupAction('auto')"
+          @import-check="importForActive"
+          @delete-check="deleteForActive"
+        />
+      </div>
 
-    <el-skeleton v-if="!board" :rows="4" animated class="pad" />
-    <div v-else class="content scroll">
-      <el-card shadow="never" class="summary">
-        <div class="stats">
-          <div class="stat">
-            <span class="num">{{ board.total }}</span>
-            <span class="label">目录编号</span>
-          </div>
-          <div class="stat">
-            <span class="num ok">{{ board.any }}</span>
-            <span class="label">至少有一张图</span>
-          </div>
-          <div class="stat">
-            <span class="num warn">{{ board.missing }}</span>
-            <span class="label">一张都没有</span>
-          </div>
-          <div class="stat">
-            <span class="num">{{ Math.round(board.ratio * 100) }}%</span>
-            <span class="label">三栏完成度</span>
-          </div>
-        </div>
-        <div class="slots">
-          <div v-for="(slot, i) in board.slotNames" :key="slot" class="slot">
-            <span class="slot-name">{{ slot }}</span>
-            <el-progress
-              :percentage="percent(board.slotHave[i], board.total)"
-              :stroke-width="8"
-              :show-text="false"
-              class="bar"
-            />
-            <span class="slot-num mono">{{ board.slotHave[i] }} / {{ board.total }}</span>
-          </div>
-        </div>
-      </el-card>
-
-      <div class="grid">
-        <div
-          v-for="group in groups"
-          :key="group.key"
-          class="card"
-          :class="{
-            full:
-              hasSlot(group, 0) &&
-              hasSlot(group, 1) &&
-              (group.slotHave[2] ?? 0) > 0,
-            empty: !hasSlot(group, 0) && !hasSlot(group, 1) && (group.slotHave[2] ?? 0) === 0
-          }"
+      <div v-if="groupMode" class="selbar">
+        <span class="sel-txt">
+          <template v-if="pickedCount > 0">已勾 <b>{{ pickedCount }}</b> 个编号</template>
+          <template v-else>点编号 / 方框勾选，再选操作</template>
+        </span>
+        <span class="sep" />
+        <button
+          type="button"
+          class="sbtn"
+          :class="{ primary: pickedCount >= 2 }"
+          :disabled="pickedCount < 2"
+          @click="groupAction('merge')"
         >
-          <div class="card-head">
-            <span class="page mono">{{ group.page > 0 ? `P${group.page}` : '无页次' }}</span>
-            <span class="count">{{ group.codes.length }} 个编号</span>
-            <span v-if="group.manual" class="manual">手动</span>
-            <span class="fill" />
-            <span class="marks" :title="`标准件 / 技术条件 / 规格`">
-              <i v-for="(slot, i) in board.slotNames" :key="slot" :class="{ on: hasSlot(group, i) }">
-                {{ hasSlot(group, i) ? '✓' : '·' }}
-              </i>
-            </span>
-            <!-- 去重按钮固定在最右：以前它跟在「图来自 X」后面，字一多就被挤出卡片 -->
-            <el-button class="dedupe" size="small" text @click="dedupe(group)">去重…</el-button>
-          </div>
-          <div v-if="group.source" class="from" :title="`这一组的图存在 ${group.source} 的目录里`">
-            图来自 {{ group.source }}
-          </div>
-          <div class="chips">
-            <button
-              v-for="code in group.codes"
-              :key="code"
-              class="code-chip mono"
-              :class="{
-                picked: picked.has(code),
-                source: group.source === code
-              }"
-              :title="
-                groupMode
-                  ? '勾选这个编号（再点一次取消）'
-                  : `打开目录看 ${code}${group.source === code ? '（这一组的图存在它目录里）' : ''}`
-              "
-              @click="onCode(code)"
-            >
-              {{ code }}
-            </button>
-          </div>
-        </div>
+          并成一组
+        </button>
+        <button
+          type="button"
+          class="sbtn"
+          :disabled="pickedCount === 0"
+          @click="groupAction('split')"
+        >
+          各自独立
+        </button>
+        <button type="button" class="sbtn" :disabled="pickedCount === 0" @click="groupAction('auto')">
+          恢复自动
+        </button>
+        <button
+          type="button"
+          class="sbtn"
+          :disabled="pickedCount === 0"
+          @click="picked = new Set()"
+        >
+          清空
+        </button>
       </div>
-      <el-empty v-if="groups.length === 0" description="没有符合筛选的分组" :image-size="70" />
-    </div>
-    <!-- 校核文件：按品种一份，同组共用（这个页面既管挂图进度也管校核资料） -->
-    <el-drawer v-model="showChecks" title="校核文件" size="680px" @open="onDrawerOpen">
-      <div class="checks">
-        <!-- 只看表格：顶部输入框 / 导入按钮已去掉（每行自己带导入/替换/删除） -->
-        <div class="check-filter">
-          <el-checkbox v-model="onlyMissing" size="small">只看缺的</el-checkbox>
-          <span class="hint sep">·</span>
-          <!-- 一个框同时搜品种 / 组 / 零件名：按组筛选那个下拉已经被这个替代 -->
-          <el-input
-            v-model="checkKeyword"
-            size="small"
-            clearable
-            :prefix-icon="Search"
-            placeholder="搜品种 / 组 / 零件名"
-            class="check-search"
-          />
-          <span class="fill" />
-          <span class="hint">
-            共 {{ overview.length }} 个组（页）· 已有 {{ overview.filter((r) => r.hasFile).length }} ·
-            缺 {{ overview.filter((r) => !r.hasFile).length }}<template v-if="checkKeyword.trim()">
-              · 命中 {{ checkHits }}</template>
-          </span>
-        </div>
-        <el-table :data="shownOverview" size="small" height="calc(100vh - 190px)" :row-key="(row: CheckOverview) => row.group">
-          <el-table-column prop="group" label="组（= 一页）" width="110" />
-          <el-table-column prop="variety" label="代表品种" width="90" />
-          <el-table-column prop="name" label="零件名" min-width="140" show-overflow-tooltip />
-          <el-table-column label="编号" width="60">
-            <template #default="{ row }">{{ row.codes }}</template>
-          </el-table-column>
-          <el-table-column label="校核文件" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.hasFile ? 'success' : 'info'" size="small" effect="plain">
-                {{ row.hasFile ? '已有' : '缺' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="140">
-            <template #default="{ row }">
-              <el-button size="small" text type="primary" @click="importFor(row)">
-                {{ row.hasFile ? '替换…' : '导入…' }}
-              </el-button>
-              <el-button
-                v-if="row.hasFile"
-                size="small"
-                text
-                type="danger"
-                @click="deleteFor(row)"
-              >
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>        <el-empty v-if="checks.length === 0" description="还没有校核文件" :image-size="70" />
-      </div>
-    </el-drawer>
+    </template>
+
+    <!-- 校核文件：按组一份，同组共用（这个页面既管挂图进度也管校核资料） -->
+    <CheckFilesDrawer
+      v-model="showChecks"
+      :checks="checks"
+      :overview="overview"
+      @open="onDrawerOpen"
+      @import="importFor"
+      @delete="deleteFor"
+    />
   </div>
 </template>
 
 <style scoped>
-.wrap {
-  flex-wrap: wrap;
-  row-gap: 4px;
+.cov-page {
+  position: relative;
+  background: var(--color-bg);
 }
 
-.check-search {
-  width: 220px;
-}
-
-.search {
-  width: 240px;
-}
-
-.hint-line {
+.cov-head {
   flex: none;
-  padding: 0 10px 4px;
-  font-size: 11px;
-  color: var(--hint-text);
-}
-
-.pad {
-  padding: 16px;
-}
-
-.content {
-  flex: 1;
-  padding: 0 10px 10px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 10px;
+  padding: 9px 14px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
-.summary :deep(.el-card__body) {
-  padding: 8px 12px;
-}
-
-/* 这两块都是「按内容高度」的东西：不给 flex: none 的话，在纵向 flex 里会被压成 2px */
-.summary,
-.grid {
-  flex: none;
-}
-
-.stats {
-  display: flex;
-  gap: 26px;
-  flex: none;
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-}
-
-.stat .num {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--accent-deep);
-  line-height: 1.1;
-}
-
-.stat .num.ok {
-  color: var(--spec-ok);
-}
-
-.stat .num.warn {
-  color: var(--spec-attention);
-}
-
-.stat .label {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.slots {
-  display: flex;
-  gap: 18px;
-  margin-top: 6px;
-  flex-wrap: wrap;
-}
-
-.slot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 220px;
-}
-
-.slot-name {
-  font-size: 11px;
-  color: var(--muted);
-  width: 52px;
-  flex: none;
-}
-
-.slot .bar {
-  width: 120px;
-  flex: none;
-}
-
-.slot-num {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 8px;
-}
-
-/* 组与组之间靠顶条分色：全齐绿、缺图橙、一张没挂红（旧版同款，只靠 1px 边线看不出来） */
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--spec-attention);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-}
-
-.card.full {
-  border-top-color: var(--spec-ok);
-}
-
-.card.empty {
-  border-top-color: var(--card-duplicate);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  min-width: 0;
-}
-
-.page {
-  padding: 0 5px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 11px;
-  font-weight: 700;
-  flex: none;
-}
-
-.count {
-  color: var(--muted);
-  flex: none;
-}
-
-.manual {
-  padding: 0 5px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  color: var(--accent);
-  font-size: 11px;
-  flex: none;
-}
-
-.marks {
-  display: flex;
-  gap: 2px;
-  flex: none;
-  font-size: 12px;
-  color: var(--border);
-  font-style: normal;
-}
-
-.marks i {
-  font-style: normal;
-  font-weight: 700;
-}
-
-.marks i.on {
-  color: var(--spec-ok);
-}
-
-.from {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
+.cov-head h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.head-sub {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
 }
 
-.dedupe {
-  flex: none;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-/* 编号按钮：分组模式下是勾选框，平时是「跳去目录」的入口 */
-.code-chip {
-  padding: 1px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  font-size: 12.5px;
-  line-height: 1.6;
-  cursor: pointer;
-}
-
-.code-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent-deep);
-}
-
-/* 这一组的数据来自它：底色轻轻标一下，不用多写字 */
-.code-chip.source {
-  background: var(--accent-soft);
-}
-
-.code-chip.picked {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--color-text-on-accent);
-}
-
 .fill {
   flex: 1;
+  min-width: 6px;
+}
+
+.hbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 8px;
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.hbtn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+
+.hbtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hbtn.icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.hbtn .el-icon {
+  font-size: 12px;
+}
+
+.cov-skel {
+  padding: 16px;
+}
+
+.cov-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px 12px;
+}
+
+/* 底部勾选操作条浮在清单上方：给清单留出滚动余量，最后一行不被盖住 */
+.cov-body.group-on :deep(.mid-list) {
+  padding-bottom: 48px;
+}
+
+.selbar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 30;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  box-shadow: var(--shadow-overlay);
+  white-space: nowrap;
+}
+
+.sel-txt {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  margin-right: 2px;
+}
+
+.sel-txt b {
+  color: var(--color-accent-soft-fg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  margin: 0 2px;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: var(--color-border-subtle);
+  margin: 0 2px;
+}
+
+.sbtn {
+  display: inline-flex;
+  align-items: center;
+  height: 25px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.sbtn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+
+.sbtn.primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-weight: 500;
+}
+
+.sbtn.primary:hover:not(:disabled) {
+  background: var(--color-accent-deep);
+  border-color: var(--color-accent-deep);
+}
+
+.sbtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1180px) {
+  .cov-body {
+    gap: 8px;
+    padding: 8px 8px 10px;
+  }
 }
 </style>
