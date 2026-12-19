@@ -95,6 +95,12 @@ impl Serialize for PartKind {
     }
 }
 
+/// 老库没有「分组」字段：当前电器库只有 DG 一套，读进来按 DG 归档。
+///
+/// 以后新增「安普 / 其他」分组时由录入时显式填写；这里只负责把历史数据
+/// 平滑迁过来，避免老条目全变成「未分组」而被分组筛选藏掉。
+pub const LEGACY_GROUP: &str = "DG";
+
 /// 电器库里的一条。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElectricPart {
@@ -102,6 +108,12 @@ pub struct ElectricPart {
     pub code: String,
     pub name: String,
     pub kind: PartKind,
+    /// 分组：区分不同厂家 / 接插件体系（如 `DG`、`安普`）。
+    ///
+    /// 和「系列」是两回事：系列是 `2.8 / 4.8 / 6.3` 这种安装尺寸，分组是
+    /// 这批件属于哪一套接插件体系。两个分组都叫 `6.3` 的端子不能互配，
+    /// 所以同系列只是第一判据，还要分组相同（显式 `适配` 覆盖仍然优先）。
+    pub group: String,
     /// 系列：`2.8` / `4.8` / `6.3` / `DJ621`。适配的第一判据。
     pub series: String,
     /// 孔数（护套专用）。**孔位定义的行数由它生成** —— 不给自由填孔号。
@@ -131,6 +143,7 @@ impl ElectricPart {
             code: code.into(),
             name: String::new(),
             kind,
+            group: LEGACY_GROUP.to_string(),
             series: String::new(),
             cavities: None,
             gender: String::new(),
@@ -173,6 +186,9 @@ impl ElectricPart {
         if !self.name.is_empty() {
             map.insert("名称".into(), self.name.clone().into());
         }
+        if !self.group.is_empty() {
+            map.insert("分组".into(), self.group.clone().into());
+        }
         map.insert("类别".into(), self.kind.as_str().into());
         if !self.series.is_empty() {
             map.insert("系列".into(), self.series.clone().into());
@@ -211,10 +227,16 @@ impl ElectricPart {
         if code.is_empty() {
             return None;
         }
+        let group = text_of(obj.get("分组"));
         Some(Self {
             code,
             name: text_of(obj.get("名称")),
             kind: PartKind::parse(&text_of(obj.get("类别"))),
+            group: if group.is_empty() {
+                LEGACY_GROUP.to_string()
+            } else {
+                group
+            },
             series: text_of(obj.get("系列")),
             cavities: number_of(obj.get("孔数")).map(|n| n as u32),
             gender: text_of(obj.get("公母")),
@@ -301,6 +323,18 @@ impl Electric {
             .collect()
     }
 
+    /// 库里出现过的分组（给下拉 / 筛选胶囊用，去重后按字典序）。
+    pub fn group_list(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .iter()
+            .map(|part| part.group.trim().to_string())
+            .filter(|group| !group.is_empty())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// 库里出现过的系列（给下拉用，去重后按自然序）。
     pub fn series_list(&self) -> Vec<String> {
         let mut out: Vec<String> = self
@@ -326,8 +360,14 @@ impl Electric {
                     return true;
                 }
                 let haystack = format!(
-                    "{} {} {} {} {}",
-                    part.code, part.name, part.series, part.remark, part.gender
+                    "{} {} {} {} {} {} {}",
+                    part.code,
+                    part.name,
+                    part.group,
+                    part.series,
+                    part.remark,
+                    part.gender,
+                    part.kind.as_str()
                 )
                 .to_uppercase();
                 terms.iter().all(|term| haystack.contains(term))
@@ -338,8 +378,9 @@ impl Electric {
     /// 给一个宿主（通常是一个护套）找能配的 `kind` 类件。
     ///
     /// 判据两条，**覆盖优先**：
-    /// 1. 该件的 `适配` 里点名了这个宿主 → 一定算（跨系列借用就走这条）；
-    /// 2. 否则看系列是否相同（都为空时不算 —— 空系列对空系列会把整个库都配上）。
+    /// 1. 该件的 `适配` 里点名了这个宿主 → 一定算（跨系列 / 跨分组借用就走这条）；
+    /// 2. 否则看分组 + 系列是否都相同（系列都为空时不算 —— 空系列对空系列会把
+    ///    整个库都配上；分组未填时按可兼容处理，留给老数据平滑过渡）。
     pub fn mates(&self, host: &ElectricPart, kind: PartKind) -> Vec<&ElectricPart> {
         let host_series = host.series.trim().to_uppercase();
         let mut out: Vec<&ElectricPart> = self
@@ -349,7 +390,9 @@ impl Electric {
                 if part.fits.iter().any(|code| eq_code(code, &host.code)) {
                     return true;
                 }
-                !host_series.is_empty() && part.series.trim().to_uppercase() == host_series
+                !host_series.is_empty()
+                    && part.series.trim().to_uppercase() == host_series
+                    && groups_compatible(&part.group, &host.group)
             })
             .collect();
         out.sort_by(|a, b| {
@@ -410,7 +453,9 @@ impl Electric {
                 if part.fits.iter().any(|code| eq_code(code, &host.code)) {
                     return true;
                 }
-                !series.is_empty() && host.series.trim().to_uppercase() == series
+                !series.is_empty()
+                    && host.series.trim().to_uppercase() == series
+                    && groups_compatible(&part.group, &host.group)
             })
             .collect()
     }
@@ -450,6 +495,14 @@ impl Electric {
 /// 件号比较：忽略大小写与首尾空格（`dj7021` 和 `DJ7021` 是同一个件）。
 fn eq_code(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// 分组不同就不算自然适配；任一方未填（老数据 / 直接构造）视为兼容，避免升级
+/// 后已有适配关系整批消失。显式 `适配` 覆盖不走这里。
+fn groups_compatible(a: &str, b: &str) -> bool {
+    let left = a.trim();
+    let right = b.trim();
+    left.is_empty() || right.is_empty() || left.eq_ignore_ascii_case(right)
 }
 
 /// 从候选里挑「最贴的」：适配区间最窄优先，同宽按件号 —— 结论必须可复现。

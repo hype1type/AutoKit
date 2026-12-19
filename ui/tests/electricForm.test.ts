@@ -72,6 +72,16 @@ describe('保存前校验', () => {
     expect(validatePart(part)).toContain('件号')
   })
 
+  it('分组必填（区分 DG / 安普等接插件体系）', () => {
+    const part = { ...emptyPart('端子'), code: 'DJ621-E6.3B', group: '  ' }
+    expect(validatePart(part)).toContain('分组')
+  })
+
+  it('新建默认归 DG，也可以填其他分组', () => {
+    expect(emptyPart('护套').group).toBe('DG')
+    expect(emptyPart('护套', '安普').group).toBe('安普')
+  })
+
   it('护套必须填孔数（孔位定义的行数靠它生成）', () => {
     const part = { ...emptyPart('护套'), code: 'DJ7021-6.3-21' }
     part.cavities = null

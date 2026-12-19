@@ -53,7 +53,10 @@ function footText(part: PartRow): string {
       >
         <div class="card-top">
           <PartGlyph :kind="row.kind" :cavities="row.cavities" />
-          <span class="kind" :class="kindChipClass(row.kind)">{{ row.kind }}</span>
+          <div class="badges">
+            <span class="group" :title="`分组：${row.group || '未分组'}`">{{ row.group || '未分组' }}</span>
+            <span class="kind" :class="kindChipClass(row.kind)">{{ row.kind }}</span>
+          </div>
         </div>
         <div class="card-text">
           <div class="code mono" :title="row.code">{{ row.code }}</div>
@@ -167,6 +170,31 @@ function footText(part: PartRow): string {
   align-items: flex-start;
   justify-content: space-between;
   gap: 5px;
+}
+
+.badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.group {
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
 }
 
 .kind {

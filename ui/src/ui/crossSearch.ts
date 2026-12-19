@@ -55,9 +55,9 @@ export function fromFind(hit: FindHit): CrossHit {
   }
 }
 
-/** 电器件的搜索串：件号 / 名称 / 类别 / 系列 / 备注 / 显式适配。 */
+/** 电器件的搜索串：件号 / 名称 / 分组 / 类别 / 系列 / 备注 / 显式适配。 */
 export function electricText(part: PartRow): string {
-  return [part.code, part.name, part.kind, part.series, part.remark, part.fits.join(' ')]
+  return [part.code, part.name, part.group, part.kind, part.series, part.remark, part.fits.join(' ')]
     .filter((piece) => piece && piece.trim())
     .join(' ')
 }

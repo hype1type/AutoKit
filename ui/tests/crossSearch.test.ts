@@ -28,6 +28,7 @@ function part(over: Partial<PartRow> = {}): PartRow {
   return {
     code: 'DJ7021-6.3-21',
     name: '护套 2 孔',
+    group: 'DG',
     kind: '护套',
     series: 'DJ7021',
     cavities: 2,

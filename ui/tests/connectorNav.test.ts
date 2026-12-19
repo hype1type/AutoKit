@@ -41,6 +41,7 @@ function housing(code: string, cavities: number): PartRow {
   return {
     code,
     name: '',
+    group: 'DG',
     kind: '护套',
     series: '6.3',
     cavities,

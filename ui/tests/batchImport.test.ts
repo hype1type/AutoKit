@@ -80,13 +80,13 @@ describe('批量导入弹窗', () => {
 
     button('预览')?.click()
     await flushPromises()
-    expect(mocks.electricImport).toHaveBeenCalledWith('DJ7021-6.3-21\nZD1', false, true)
+    expect(mocks.electricImport).toHaveBeenCalledWith('DJ7021-6.3-21\nZD1', false, true, 'DG')
     // 预览结果里认不出的那行也要露出来
     expect(document.body.textContent).toContain('未识别')
 
     button('导入1条')?.click()
     await flushPromises()
-    expect(mocks.electricImport).toHaveBeenLastCalledWith('DJ7021-6.3-21\nZD1', false, false)
+    expect(mocks.electricImport).toHaveBeenLastCalledWith('DJ7021-6.3-21\nZD1', false, false, 'DG')
     expect(mocks.toastOk).toHaveBeenCalled()
   })
 
@@ -124,6 +124,6 @@ describe('批量导入弹窗', () => {
     button('预览')?.click()
     await flushPromises()
 
-    expect(mocks.electricImport).toHaveBeenCalledWith('DJ7021-6.3-21', true, true)
+    expect(mocks.electricImport).toHaveBeenCalledWith('DJ7021-6.3-21', true, true, 'DG')
   })
 })

@@ -22,11 +22,15 @@ export const KIND_HINTS: Record<string, string> = {
   其它: '以上都不是（支架、卡扣、密封圈 …）'
 }
 
-/** 新建一条时的初始值。件号留空，由用户填。 */
-export function emptyPart(kind: PartKind = '护套'): PartRow {
+/** 当前电器库只有 DG 一套；老数据与新建默认都归这里，新增其它体系时显式填写。 */
+export const DEFAULT_GROUP = 'DG'
+
+/** 新建一条时的初始值。件号留空，由用户填；分组默认 DG（可改 / 可新建）。 */
+export function emptyPart(kind: PartKind = '护套', group: string = DEFAULT_GROUP): PartRow {
   return {
     code: '',
     name: '',
+    group,
     kind,
     series: '',
     cavities: kind === '护套' ? 1 : null,
@@ -84,6 +88,7 @@ export function parseFits(text: string): string[] {
  */
 export function validatePart(part: PartRow): string {
   if (!part.code.trim()) return '件号不能空——它就是这个件在库里的身份'
+  if (!part.group.trim()) return '分组不能空——用来区分 DG / 安普等接插件体系'
   if (part.kind === '护套' && (part.cavities === null || part.cavities < 1)) {
     return '护套必须填孔数：孔位定义的行数按它生成，缺了就没法建孔位'
   }

@@ -18,22 +18,31 @@ const props = defineProps<{
   rows: PartRow[]
   /** 当前类别筛子；`''` = 全部。 */
   kindFilter: string
+  /** 当前分组筛子；`''` = 全部分组。 */
+  groupFilter: string
   /** 当前系列筛子；`''` = 全部。 */
   seriesFilter: string
   /** 各类别条数（按关键字过滤后，不含类别条件）。 */
   counts: Record<string, number>
   /** 关键字命中的总条数。 */
   total: number
-  /** 当前筛选后的可见条数（含系列筛）。 */
+  /** 当前筛选后的可见条数（含分组 / 系列筛）。 */
   visibleCount: number
+  /** 库里出现过的分组（后端下拉 / 筛选候选）。 */
+  groupOptions: string[]
   /** 库里出现过的系列（后端下拉候选）。 */
   seriesOptions: string[]
 }>()
 
 const emit = defineEmits<{
   pickKind: [kind: string]
+  pickGroup: [group: string]
   pickSeries: [series: string]
 }>()
+
+const availableGroups = computed(
+  () => new Set(props.rows.map((row) => row.group).filter((group) => Boolean(group)))
+)
 
 const availableSeries = computed(
   () => new Set(props.rows.map((row) => row.series).filter((series) => Boolean(series)))
@@ -42,6 +51,33 @@ const availableSeries = computed(
 
 <template>
   <aside class="part-nav">
+    <div class="nav-title">分组</div>
+    <div class="chips">
+      <button
+        type="button"
+        class="chip"
+        :class="{ on: groupFilter === '' }"
+        @click="emit('pickGroup', '')"
+      >
+        全部
+      </button>
+      <button
+        v-for="group in groupOptions"
+        :key="group"
+        type="button"
+        class="chip"
+        :class="{
+          on: groupFilter === group,
+          empty: !availableGroups.has(group) && groupFilter !== group
+        }"
+        :title="availableGroups.has(group) ? `只看 ${group} 分组` : `当前筛选下没有 ${group} 分组的件`"
+        @click="emit('pickGroup', groupFilter === group ? '' : group)"
+      >
+        {{ group }}
+      </button>
+    </div>
+
+    <div class="divider" />
     <div class="nav-title">类别</div>
     <button
       type="button"
@@ -68,7 +104,7 @@ const availableSeries = computed(
 
     <div class="divider" />
     <div class="nav-title">系列</div>
-    <div class="series">
+    <div class="chips">
       <button
         type="button"
         class="chip"
@@ -198,7 +234,7 @@ const availableSeries = computed(
   opacity: 0.7;
 }
 
-.series {
+.chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;

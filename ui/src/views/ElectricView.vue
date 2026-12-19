@@ -21,6 +21,7 @@ import { Delete, Plus, Search, Upload } from '@element-plus/icons-vue'
 import {
   electricCounts,
   electricFillAll,
+  electricGroups,
   electricGuessFill,
   electricHosts,
   electricMates,
@@ -40,13 +41,14 @@ import PartList from '../components/electric/PartList.vue'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
-import { emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/electricForm'
+import { DEFAULT_GROUP, emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/electricForm'
 
 /** 左栏类别筛子：`''` = 全部。 */
 const ALL = ''
 
 const keyword = ref('')
 const kindFilter = ref<string>(ALL)
+const groupFilter = ref('')
 const seriesFilter = ref('')
 const rows = ref<PartRow[]>([])
 /**
@@ -56,6 +58,7 @@ const rows = ref<PartRow[]>([])
  * 0 也要显示（`盲堵 0` 是「这库里没有」这个答案），所以后端给的是固定全集。
  */
 const kindCounts = ref<Record<string, number>>({})
+const groupOptions = ref<string[]>([])
 const seriesOptions = ref<string[]>([])
 const active = ref('')
 /** 正在编辑的那份。新增时 `isNew` 为真，件号可改。 */
@@ -94,17 +97,21 @@ const totalCount = computed(() =>
 )
 
 /**
- * 系列筛是前端的二次筛：`list_electric` 只有关键字 + 类别两个参数，
- * 系列本来就已经在取回来的行里，再为它多开一条后端路径不值当。
+ * 分组 / 系列筛选都是前端二次筛：`list_electric` 只有关键字 + 类别两个参数，
+ * 分组和系列本来就已经在取回来的行里，再为它们多开后端路径不值当。
+ * 两个条件同时生效（先分组后系列），并在标题里写明当前筛的是什么。
  */
 const visibleRows = computed(() => {
-  if (!seriesFilter.value) return rows.value
-  return rows.value.filter((row) => row.series === seriesFilter.value)
+  let list = rows.value
+  if (groupFilter.value) list = list.filter((row) => row.group === groupFilter.value)
+  if (seriesFilter.value) list = list.filter((row) => row.series === seriesFilter.value)
+  return list
 })
 
 const boardTitle = computed(() => {
   const pieces: string[] = []
   pieces.push(kindFilter.value || '全部电器件')
+  if (groupFilter.value) pieces.push(`分组 ${groupFilter.value}`)
   if (seriesFilter.value) pieces.push(`系列 ${seriesFilter.value}`)
   return pieces.join(' · ')
 })
@@ -126,8 +133,8 @@ const boardSubtitle = computed(() => {
  * 只是没有防水栓。照着那句话去点「新增」，人会以为库是空的。
  */
 const emptyText = computed(() =>
-  keyword.value.trim() || kindFilter.value || seriesFilter.value
-    ? '这一档没有件：换个类别或系列，或清掉搜索词'
+  keyword.value.trim() || kindFilter.value || groupFilter.value || seriesFilter.value
+    ? '这一档没有件：换个分组、类别或系列，或清掉搜索词'
     : '库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
 )
 
@@ -135,13 +142,16 @@ async function load(): Promise<void> {
   const text = keyword.value.trim() || undefined
   try {
     // 列表与计数一起取：分开取会让两边的关键字差一拍，徽标和列表对不上
-    const [list, counts] = await Promise.all([
+    const [list, counts, groups, series] = await Promise.all([
       listElectric(text, kindFilter.value || undefined),
-      electricCounts(text)
+      electricCounts(text),
+      electricGroups(),
+      electricSeries()
     ])
     rows.value = list
     kindCounts.value = Object.fromEntries(counts.map((item) => [item.kind, item.count]))
-    seriesOptions.value = await electricSeries()
+    groupOptions.value = groups
+    seriesOptions.value = series
     // 首次进来 / 删完当前这条后，把第一条顶上来，右侧检查器不至于空着
     if (!active.value && !isNew.value && list.length) apply(list[0])
   } catch (err) {
@@ -185,9 +195,11 @@ function apply(part: PartRow): void {
 function startNew(): void {
   active.value = ''
   isNew.value = true
-  draft.value = emptyPart(pickKind())
+  // 正在筛某个分组就按那个分组新建（少点一下）；否则默认 DG（当前唯一的体系）
+  const group = groupFilter.value || groupOptions.value[0] || DEFAULT_GROUP
+  draft.value = emptyPart(pickKind(), group)
   // 基线就是「空件」：填了任何字段就算 dirty，保存按钮才会亮
-  baseline.value = emptyPart(pickKind())
+  baseline.value = emptyPart(pickKind(), group)
   fitsText.value = ''
   guessInfo.value = null
   mates.value = {}
@@ -269,7 +281,12 @@ function pickKind(): PartKind {
 
 async function save(): Promise<void> {
   if (busy.value) return
-  const part: PartRow = { ...draft.value, code: draft.value.code.trim(), fits: parseFits(fitsText.value) }
+  const part: PartRow = {
+    ...draft.value,
+    code: draft.value.code.trim(),
+    group: draft.value.group.trim(),
+    fits: parseFits(fitsText.value)
+  }
   const problem = validatePart(part)
   if (problem) {
     toastError(problem, '保存电器件')
@@ -402,6 +419,10 @@ function pickKindFilter(kind: string): void {
   onFilter()
 }
 
+function pickGroupFilter(group: string): void {
+  groupFilter.value = group
+}
+
 function pickSeriesFilter(series: string): void {
   seriesFilter.value = series
 }
@@ -436,7 +457,7 @@ watch(
       <el-input
         v-model="keyword"
         size="small"
-        placeholder="搜索件号 / 名称 / 系列"
+        placeholder="搜索件号 / 名称 / 分组 / 系列"
         clearable
         class="search"
         :prefix-icon="Search"
@@ -456,12 +477,15 @@ watch(
         <PartList
           :rows="rows"
           :kind-filter="kindFilter"
+          :group-filter="groupFilter"
           :series-filter="seriesFilter"
           :counts="kindCounts"
           :total="totalCount"
           :visible-count="visibleRows.length"
+          :group-options="groupOptions"
           :series-options="seriesOptions"
           @pick-kind="pickKindFilter"
+          @pick-group="pickGroupFilter"
           @pick-series="pickSeriesFilter"
         />
       </ListPane>
@@ -482,6 +506,7 @@ watch(
         :guess-info="guessInfo"
         :mates="mates"
         :hosts="hosts"
+        :group-options="groupOptions"
         :series-options="seriesOptions"
         :fits-text="fitsText"
         @update:part="draft = $event"
@@ -494,7 +519,12 @@ watch(
       />
     </div>
 
-    <BatchImportDialog v-model="showImport" @imported="afterImport" />
+    <BatchImportDialog
+      v-model="showImport"
+      :group-options="groupOptions"
+      :default-group="groupFilter"
+      @imported="afterImport"
+    />
   </div>
 </template>
 

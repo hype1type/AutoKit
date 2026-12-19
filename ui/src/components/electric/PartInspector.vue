@@ -21,6 +21,7 @@ const props = defineProps<{
   guessInfo: { ok: boolean; title: string; detail: string } | null
   mates: Record<string, PartRow[]>
   hosts: PartRow[]
+  groupOptions: string[]
   seriesOptions: string[]
   fitsText: string
 }>()
@@ -48,6 +49,7 @@ function useField<K extends keyof PartRow>(key: K) {
 
 const code = useField('code')
 const name = useField('name')
+const group = useField('group')
 const series = useField('series')
 const cavities = useField('cavities')
 const gender = useField('gender')
@@ -85,6 +87,7 @@ const fits = computed<string>({
     <header class="hero">
       <div class="hero-top">
         <span class="kind" :class="kindChipClass(part.kind)">{{ part.kind }}</span>
+        <span class="group-badge" :title="`分组：${part.group || '未分组'}`">{{ part.group || '未分组' }}</span>
         <span v-if="isNew" class="tag new">新增</span>
         <span v-else-if="dirty" class="tag dirty">未保存</span>
         <span class="fill" />
@@ -130,6 +133,20 @@ const fits = computed<string>({
               解析
             </el-button>
           </div>
+        </label>
+
+        <label class="field wide">
+          <span>分组 <em class="req">必填</em></span>
+          <el-select
+            v-model="group"
+            size="small"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="DG / 安普 …"
+          >
+            <el-option v-for="item in groupOptions" :key="item" :label="item" :value="item" />
+          </el-select>
         </label>
 
         <label class="field">
@@ -310,6 +327,29 @@ const fits = computed<string>({
 
 .tag.new {
   background: var(--accent-soft);
+  color: var(--accent-deep, var(--accent));
+}
+
+.group-badge {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.req {
+  font-style: normal;
+  font-weight: 600;
   color: var(--accent-deep, var(--accent));
 }
 

@@ -30,6 +30,8 @@ use crate::state::AppState;
 pub struct PartRow {
     pub code: String,
     pub name: String,
+    /// 分组（DG / 安普 …）：区分不同厂家接插件体系。
+    pub group: String,
     /// 中文类别（护套 / 端子 / 防水栓 / 盲堵 / 其它）。
     pub kind: String,
     pub series: String,
@@ -49,6 +51,7 @@ impl PartRow {
         Self {
             code: part.code.clone(),
             name: part.name.clone(),
+            group: part.group.clone(),
             kind: part.kind.as_str().to_string(),
             series: part.series.clone(),
             cavities: part.cavities,
@@ -67,6 +70,7 @@ impl PartRow {
             code: self.code.trim().to_string(),
             name: self.name.trim().to_string(),
             kind: PartKind::parse(&self.kind),
+            group: self.group.trim().to_string(),
             series: self.series.trim().to_string(),
             cavities: self.cavities,
             gender: self.gender.trim().to_string(),
@@ -127,6 +131,11 @@ pub fn counts(state: &AppState, keyword: Option<&str>) -> CmdResult<Vec<KindCoun
             count: rows.iter().filter(|part| part.kind == *want).count(),
         })
         .collect())
+}
+
+/// 库里出现过的分组（下拉候选）。
+pub fn groups(state: &AppState) -> CmdResult<Vec<String>> {
+    Ok(state.electric().group_list())
 }
 
 /// 库里出现过的系列（下拉候选）。
@@ -213,6 +222,9 @@ pub fn save(state: &AppState, row: PartRow) -> CmdResult<PartRow> {
     if part.code.is_empty() {
         return Err(invalid("件号不能为空"));
     }
+    if part.group.is_empty() {
+        return Err(invalid("分组不能为空：用来区分 DG / 安普等接插件体系"));
+    }
     // 护套必须有孔数：孔位定义的行数是它生成的，「没有孔数的护套」到后面
     // 根本开不出孔位表来。这里挡住，比让它带着空值流到后面强。
     if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
@@ -285,7 +297,12 @@ pub fn import(
     text: &str,
     overwrite: bool,
     dry_run: bool,
+    group: &str,
 ) -> CmdResult<ImportResult> {
+    let group = group.trim();
+    if group.is_empty() {
+        return Err(invalid("批量导入前先填写分组（用来区分 DG / 安普等接插件体系）"));
+    }
     let mut library = (*state.electric()).clone();
     let mut result = ImportResult::default();
     // 同一批里重复出现时只认第一条：后出现的若也写，等于让人对着两行一样的记录猜哪条生效
@@ -331,7 +348,15 @@ pub fn import(
         }
 
         let had = existing.is_some();
-        let mut part = existing.unwrap_or_else(|| ElectricPart::new(code.clone(), PartKind::Other));
+        let mut part = existing.unwrap_or_else(|| {
+            let mut fresh = ElectricPart::new(code.clone(), PartKind::Other);
+            fresh.group = group.to_string();
+            fresh
+        });
+        // 覆盖老条目时保留它原来的分组（那是人工归的类）；只有原来空着才补上本次分组
+        if part.group.trim().is_empty() {
+            part.group = group.to_string();
+        }
         let filled = apply_guess(&mut part, &guess);
         if part.kind == PartKind::Sheath && part.cavities.unwrap_or(0) == 0 {
             // 件号里读不出孔数的护套存不进库（孔位定义的行数按它生成）
@@ -450,6 +475,11 @@ pub fn electric_counts(
 }
 
 #[tauri::command]
+pub fn electric_groups(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    groups(&state)
+}
+
+#[tauri::command]
 pub fn electric_series(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
     series(&state)
 }
@@ -499,8 +529,9 @@ pub fn electric_import(
     text: String,
     overwrite: bool,
     dry_run: bool,
+    group: Option<String>,
 ) -> CmdResult<ImportResult> {
-    import(&state, &text, overwrite, dry_run)
+    import(&state, &text, overwrite, dry_run, group.as_deref().unwrap_or(""))
 }
 
 #[tauri::command]

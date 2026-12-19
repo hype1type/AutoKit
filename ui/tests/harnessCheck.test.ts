@@ -520,6 +520,7 @@ describe('压接与载流', () => {
   const term = (code: string, series: string, lo: number, hi: number, amp: number | null = null) => ({
     code,
     name: code,
+    group: 'DG',
     kind: '端子' as const,
     series,
     cavities: null,
@@ -605,6 +606,7 @@ describe('扇出汇总与保险丝匹配', () => {
   const part = (code: string, series: string, amp: number | null) => ({
     code,
     name: code,
+    group: 'DG',
     kind: '端子' as const,
     series,
     cavities: null,

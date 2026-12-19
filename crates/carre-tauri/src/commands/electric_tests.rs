@@ -21,6 +21,7 @@ fn sheath_row(code: &str) -> PartRow {
     PartRow {
         code: code.to_string(),
         name: "六孔护套".into(),
+        group: "DG".into(),
         kind: "护套".into(),
         series: "6.3".into(),
         cavities: Some(6),
@@ -58,6 +59,16 @@ fn save_refuses_an_empty_code() {
 }
 
 #[test]
+fn save_refuses_a_part_without_a_group() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    let mut row = sheath_row("T-NOGROUP");
+    row.group = "   ".into();
+    let err = save(&state, row).unwrap_err();
+    assert!(err.contains("分组"), "错误要指名缺的分组：{err}");
+}
+
+#[test]
 fn save_refuses_a_reversed_wire_range() {
     let _lock = lock();
     let state = crate::test_support::state();
@@ -80,8 +91,30 @@ fn save_then_list_reads_back_from_disk() {
     let rows = list(&state, Some("T-ROUNDTRIP"), None).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].kind, "护套");
+    assert_eq!(rows[0].group, "DG");
     assert_eq!(rows[0].sealing, "IP67");
     assert_eq!(rows[0].cavities, Some(6));
+}
+
+#[test]
+fn groups_are_deduped_and_used_for_matching() {
+    let _lock = lock();
+    let state = crate::test_support::state();
+    save(&state, sheath_row("T-GRP-HOST")).unwrap();
+    let mut amp = sheath_row("T-GRP-AMP");
+    amp.kind = "端子".into();
+    amp.cavities = None;
+    amp.group = "安普".into();
+    save(&state, amp).unwrap();
+
+    let found = mates(&state, "T-GRP-HOST", "端子").unwrap();
+    assert!(
+        !found.iter().any(|row| row.code == "T-GRP-AMP"),
+        "分组不同的端子不该配到 DG 护套上：{found:?}"
+    );
+    let groups = groups(&state).unwrap();
+    assert!(groups.contains(&"DG".to_string()));
+    assert!(groups.contains(&"安普".to_string()));
 }
 
 #[test]
@@ -199,7 +232,7 @@ fn import_writes_new_codes_and_reports_the_rest() {
     let state = crate::test_support::state();
     let text = "DJ7029-6.3-21\nZD991\nDJ7029-6.3-21\n";
 
-    let first = import(&state, text, false, false).unwrap();
+    let first = import(&state, text, false, false, "DG").unwrap();
     assert_eq!((first.added, first.updated, first.skipped), (1, 0, 2));
     assert_eq!(first.rows[0].status, "新增");
     assert_eq!(first.rows[1].status, "未识别");
@@ -209,9 +242,10 @@ fn import_writes_new_codes_and_reports_the_rest() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].cavities, Some(2));
     assert_eq!(saved[0].series, "6.3");
+    assert_eq!(saved[0].group, "DG");
 
     // 再导一次：不勾覆盖就是「已存在」，不许动库里的值
-    let again = import(&state, "DJ7029-6.3-21", false, false).unwrap();
+    let again = import(&state, "DJ7029-6.3-21", false, false, "DG").unwrap();
     assert_eq!(again.rows[0].status, "已存在");
     assert_eq!(again.added, 0);
 }
@@ -223,7 +257,7 @@ fn import_can_overwrite_an_existing_entry() {
     let state = crate::test_support::state();
     save(&state, sheath_row("DJ7028-6.3-21")).unwrap();
 
-    let result = import(&state, "DJ7028-6.3-21", true, false).unwrap();
+    let result = import(&state, "DJ7028-6.3-21", true, false, "DG").unwrap();
     assert_eq!((result.added, result.updated), (0, 1));
     assert_eq!(result.rows[0].status, "覆盖");
 
@@ -231,6 +265,7 @@ fn import_can_overwrite_an_existing_entry() {
     assert_eq!(saved.cavities, Some(2), "02 = 2 孔，替掉原来手填的 6");
     assert_eq!(saved.gender, "插座");
     assert_eq!(saved.sealing, "IP67", "防护等级是人的判断，不许被冲掉");
+    assert_eq!(saved.group, "DG", "覆盖已有条目时保留原分组");
 }
 
 /// 预览（dry_run）一个字都不写：批量写入不该是「点了才知道」。
@@ -239,12 +274,17 @@ fn import_preview_writes_nothing() {
     let _lock = lock();
     let state = crate::test_support::state();
 
-    let preview = import(&state, "DJ7027-6.3-21", false, true).unwrap();
+    let preview = import(&state, "DJ7027-6.3-21", false, true, "安普").unwrap();
     assert_eq!(preview.added, 1);
     assert!(list(&state, Some("DJ7027-6.3-21"), None).unwrap().is_empty());
 
-    let real = import(&state, "DJ7027-6.3-21", false, false).unwrap();
+    let real = import(&state, "DJ7027-6.3-21", false, false, "安普").unwrap();
     assert_eq!(real.rows[0].status, "新增");
+    let saved = list(&state, Some("DJ7027-6.3-21"), None).unwrap().remove(0);
+    assert_eq!(saved.group, "安普", "新导入条目用本次填的分组");
+
+    let missing = import(&state, "DJ7027-6.3-22", false, true, "  ").unwrap_err();
+    assert!(missing.contains("分组"), "批量导入也要先填分组：{missing}");
 }
 
 /// 批量补齐：全库重算，认不出的原样留着并报出来。

@@ -114,6 +114,47 @@ fn an_explicit_fit_wins_over_a_different_series() {
 }
 
 #[test]
+fn different_groups_do_not_match_even_with_the_same_series() {
+    let host = sheath("DG-HOST");
+    let mut amp = terminal("AMP-TERM");
+    amp.group = "安普".into();
+    let electric = library(vec![host.clone(), amp, terminal("DG-TERM")]);
+
+    let terminals = electric.mates(&host, PartKind::Terminal);
+    assert_eq!(terminals.len(), 1, "DG 护套只配 DG 端子，安普同系列不许掺进来");
+    assert_eq!(terminals[0].code, "DG-TERM");
+}
+
+#[test]
+fn an_explicit_fit_wins_over_a_different_group() {
+    let host = sheath("DG-HOST");
+    let mut borrowed = terminal("AMP-TERM");
+    borrowed.group = "安普".into();
+    borrowed.fits = vec!["DG-HOST".into()];
+    let electric = library(vec![host.clone(), borrowed]);
+
+    let mates = electric.mates(&host, PartKind::Terminal);
+    assert_eq!(mates.len(), 1);
+    assert_eq!(mates[0].code, "AMP-TERM");
+}
+
+#[test]
+fn hosts_of_also_respects_the_group() {
+    let host = sheath("DG-HOST");
+    let amp_host = {
+        let mut h = sheath("AMP-HOST");
+        h.group = "安普".into();
+        h
+    };
+    let term = terminal("DG-TERM");
+    let electric = library(vec![host, amp_host, term.clone()]);
+
+    let hosts = electric.hosts_of(&term);
+    assert_eq!(hosts.len(), 1);
+    assert_eq!(hosts[0].code, "DG-HOST");
+}
+
+#[test]
 fn two_empty_series_do_not_match_each_other() {
     // 否则老数据里没填系列的件会把整个库都配上，看起来"什么都能用"，最危险
     let host = ElectricPart::new("H1", PartKind::Sheath);
@@ -189,6 +230,49 @@ fn search_requires_every_term_like_the_standard_parts_page() {
 }
 
 #[test]
+fn group_list_is_deduped_and_skips_blanks() {
+    let electric = library(vec![
+        sheath("A"),
+        {
+            let mut b = sheath("B");
+            b.group = " 安普 ".into();
+            b
+        },
+        {
+            let mut c = sheath("C");
+            c.group = " 安普 ".into();
+            c
+        },
+        {
+            let mut d = sheath("D");
+            d.group = "  ".into();
+            d
+        },
+    ]);
+    assert_eq!(electric.group_list(), vec!["DG".to_string(), "安普".to_string()]);
+}
+
+#[test]
+fn legacy_entries_without_a_group_load_as_dg() {
+    let dir = temp_dir("legacygroup");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("electric.json");
+    std::fs::write(&path, r#"{"条目":[{"件号":"OLD-1","类别":"护套"}]}"#).unwrap();
+    let electric = Electric::load(&path);
+    assert_eq!(electric.get("OLD-1").unwrap().group, LEGACY_GROUP);
+    assert_eq!(electric.group_list(), vec!["DG".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn search_finds_the_group_name() {
+    let mut amp = sheath("AMP-1");
+    amp.group = "安普".into();
+    let electric = library(vec![sheath("DG-1"), amp]);
+    assert_eq!(electric.search("安普").len(), 1);
+}
+
+#[test]
 fn series_list_is_deduped_and_skips_blanks() {
     let electric = library(vec![
         sheath("A"),
@@ -226,6 +310,7 @@ fn save_writes_chinese_keys_and_keeps_the_meta_note() {
 
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("手写的说明不许丢"), "meta 要原样带回");
+    assert!(text.contains("\"分组\": \"DG\""), "分组要写回中文键");
     assert!(text.contains("\"类别\": \"护套\""));
     assert!(text.contains("\"线径下限\": 75"));
 

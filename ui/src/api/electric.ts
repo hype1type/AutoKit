@@ -15,6 +15,8 @@ export type PartKind = '护套' | '端子' | '防水栓' | '盲堵' | '其它'
 export interface PartRow {
   code: string
   name: string
+  /** 分组：区分 DG / 安普 等不同厂家接插件体系。必填。 */
+  group: string
   kind: PartKind | string
   series: string
   /** 孔数：护套必填，孔位定义的行数按它生成。 */
@@ -77,6 +79,9 @@ export interface KindCount {
 export const electricCounts = (keyword?: string) =>
   call<KindCount[]>('electric_counts', { keyword: keyword ?? null })
 
+/** 库里出现过的分组（下拉 / 筛选候选）。 */
+export const electricGroups = () => call<string[]>('electric_groups')
+
 /** 库里出现过的系列（下拉候选）。 */
 export const electricSeries = () => call<string[]>('electric_series')
 
@@ -138,8 +143,12 @@ export interface GuessFill {
  * `overwrite` 关着时库里已有的跳过；开着时按件号重算那几项。
  * `dryRun` 只算不写 —— 批量写入不该是「点了才知道」。
  */
-export const electricImport = (text: string, overwrite: boolean, dryRun: boolean) =>
-  call<ImportResult>('electric_import', { text, overwrite, dryRun })
+export const electricImport = (
+  text: string,
+  overwrite: boolean,
+  dryRun: boolean,
+  group: string
+) => call<ImportResult>('electric_import', { text, overwrite, dryRun, group })
 
 /** 批量补齐：库里每一条都按件号重算（覆盖已有值，人的判断不动）。 */
 export const electricFillAll = (dryRun = false) => call<ImportResult>('electric_fill_all', { dryRun })

@@ -13,15 +13,27 @@
 import { computed, ref, watch } from 'vue'
 
 import { electricImport, type ImportResult } from '../../api/electric'
+import { DEFAULT_GROUP } from '../../ui/electricForm'
 import { toastError, toastOk } from '../../ui/feedback'
 
-const props = defineProps<{ modelValue: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    /** 库里已有的分组（下拉候选）；也可以直接输入新的，如「安普」。 */
+    groupOptions?: string[]
+    /** 打开时默认选中的分组（当前正在筛的那个；空则用第一个候选或 DG）。 */
+    defaultGroup?: string
+  }>(),
+  { groupOptions: () => [], defaultGroup: '' }
+)
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   /** 已经写进库了（父组件刷新列表）。 */
   (e: 'imported'): void
 }>()
 
+/** 这一批新条目归哪个分组（覆盖已有条目时保留原分组）。必填。 */
+const group = ref(props.defaultGroup || props.groupOptions[0] || DEFAULT_GROUP)
 const text = ref('')
 /** 关着时：库里已有的跳过；开着时：已有条目按件号重算（覆盖已有值）。 */
 const overwrite = ref(false)
@@ -39,6 +51,7 @@ watch(
   () => props.modelValue,
   (open) => {
     if (!open) return
+    group.value = props.defaultGroup || props.groupOptions[0] || DEFAULT_GROUP
     text.value = ''
     overwrite.value = false
     result.value = null
@@ -56,15 +69,21 @@ function invalidate(): void {
   written.value = false
 }
 
+watch(group, invalidate)
+
 async function preview(): Promise<void> {
   if (busy.value) return
+  if (!group.value.trim()) {
+    toastError('先填写分组：用来区分 DG / 安普等接插件体系', '预览导入')
+    return
+  }
   if (!lines.value) {
     result.value = null
     return
   }
   busy.value = true
   try {
-    result.value = await electricImport(text.value, overwrite.value, true)
+    result.value = await electricImport(text.value, overwrite.value, true, group.value.trim())
     written.value = false
   } catch (err) {
     toastError(err, '预览导入')
@@ -83,7 +102,7 @@ async function commit(): Promise<void> {
   if (writable.value === 0) return
   busy.value = true
   try {
-    const done = await electricImport(text.value, overwrite.value, false)
+    const done = await electricImport(text.value, overwrite.value, false, group.value.trim())
     result.value = done
     written.value = true
     emit('imported')
@@ -117,6 +136,22 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
         一行一个件号（从 Excel 粘过来也行，只认第一列）。只解析 DJ 接插件：
         护套读得出孔数 / 系列 / 公母，端子读得出系列 / 公母 / 线径；
         认不出的行会列出来但不入库 —— 这类件（扎带 / 熔断器盒 …）先手填。
+      </div>
+
+      <div class="group-line">
+        <span class="group-label">分组 <b>*</b></span>
+        <el-select
+          v-model="group"
+          size="small"
+          filterable
+          allow-create
+          default-first-option
+          placeholder="选择或输入：DG / 安普 …"
+          class="group-select"
+        >
+          <el-option v-for="item in props.groupOptions" :key="item" :label="item" :value="item" />
+        </el-select>
+        <span class="group-hint">区分不同厂家的接插件体系；覆盖已有条目时保留原分组</span>
       </div>
 
       <el-input
@@ -197,6 +232,32 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
   font-size: 12px;
   line-height: 1.6;
   color: var(--muted);
+}
+
+.group-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.group-label {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.group-label b {
+  color: var(--accent-deep, var(--accent));
+}
+
+.group-select {
+  width: 170px;
+}
+
+.group-hint {
+  font-size: 11px;
+  color: var(--hint-text, var(--muted));
 }
 
 .options {
