@@ -18,7 +18,7 @@ export interface BoardWindowContext {
   title: string
 }
 
-export type SchematicWindowMode = 'sheet' | 'blocks' | 'lanes' | 'wire'
+export type SchematicWindowMode = 'functional' | 'sheet' | 'blocks' | 'lanes' | 'wire'
 
 export interface SchematicWindowContext extends BoardWindowContext {
   /** 打开时停在哪个原理图子视图。 */

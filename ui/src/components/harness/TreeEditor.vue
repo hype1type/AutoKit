@@ -17,8 +17,10 @@ import {
   harnessProject,
   harnessTree,
   saveHarnessTree,
+  saveHarnessExtras,
   seedHarnessTree,
   type ConnectorRow,
+  type SegmentTableRow,
   type TreeDoc
 } from '../../api/harness'
 import { openTreeWindow } from '../../api/boardWindow'
@@ -27,6 +29,7 @@ import { incomingOf, mergeLength } from '../../ui/harnessTree'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import TreeCanvas from './TreeCanvas.vue'
 import TreeInspector from './TreeInspector.vue'
+import TreeExtrasPanel from './TreeExtrasPanel.vue'
 
 const props = defineProps<{
   harnessId: string
@@ -48,8 +51,74 @@ const emit = defineEmits<{
   summary: [{ nodes: number; segments: number; problems: number }]
 }>()
 
-const { nodes, segments, problems: backendProblems, picked, dirty, canUndo, canRedo, issues, load, clear, undo, redo, move: moveNode, unparent, add, remove, patchNode, patchSegment, pick } =
-  useTreeDraft(() => props.connectors)
+const {
+  nodes,
+  segments,
+  fixedPoints,
+  protections,
+  attachments,
+  problems: backendProblems,
+  picked,
+  dirty,
+  canUndo,
+  canRedo,
+  issues,
+  load,
+  clear,
+  undo,
+  redo,
+  move: moveNode,
+  unparent,
+  add,
+  remove,
+  patchNode,
+  patchSegment,
+  setExtras,
+  pick
+} = useTreeDraft(() => props.connectors)
+
+/** 上次保存返回的段表（含准确导线数）；未保存前先用本地预览。 */
+const savedSegmentTable = ref<SegmentTableRow[]>([])
+
+const localSegmentTable = computed<SegmentTableRow[]>(() => {
+  const label = (id: string): string => {
+    const node = nodes.value.find((item) => item.id === id)
+    return node?.name || node?.connector || node?.id || id
+  }
+  return segments.value.map((seg) => {
+    const fps = fixedPoints.value.filter((item) => item.segmentId === seg.id)
+    const pros = protections.value.filter((item) => item.segmentId === seg.id)
+    return {
+      id: seg.id,
+      from: seg.from,
+      to: seg.to,
+      fromLabel: label(seg.from),
+      toLabel: label(seg.to),
+      lengthMm: seg.lengthMm ?? null,
+      lengthSrc: seg.lengthSrc ?? '',
+      wrap: seg.wrap ?? '',
+      wireCount: 0,
+      fixedSummary: fps
+        .map((item) => `${item.kind || '固定点'}${item.positionMm !== null ? `@${item.positionMm}` : ''}`)
+        .join('、'),
+      protectionSummary: pros
+        .map(
+          (item) =>
+            `${item.material || '包覆'} ${item.startMm ?? 0}-${item.endMm ?? seg.lengthMm ?? '?'}${item.spec ? ` ${item.spec}` : ''}`
+        )
+        .join('、')
+    }
+  })
+})
+const segmentTable = computed(() => (dirty.value ? localSegmentTable.value : savedSegmentTable.value.length > 0 ? savedSegmentTable.value : localSegmentTable.value))
+
+function onExtras(patch: {
+  fixedPoints?: typeof fixedPoints.value
+  protections?: typeof protections.value
+  attachments?: typeof attachments.value
+}): void {
+  setExtras(patch)
+}
 const busy = ref(false)
 const loading = ref(false)
 const inspectRef = ref<HTMLElement | null>(null)
@@ -97,6 +166,7 @@ async function reload(): Promise<void> {
   loading.value = true
   try {
     load(await harnessTree(props.harnessId))
+    savedSegmentTable.value = []
   } catch (err) {
     clear()
     toastError(err, '读走向')
@@ -246,7 +316,19 @@ async function save(): Promise<void> {
       segments.value
     )
     // 存回来的 id 是正式的（`n-0007`）：必须用后端那份覆盖，不然接着加节点会重号
-    load(doc)
+    const extrasDoc = await saveHarnessExtras(
+      props.harnessId,
+      fixedPoints.value,
+      protections.value,
+      attachments.value
+    )
+    load({
+      ...doc,
+      fixedPoints: extrasDoc.fixedPoints,
+      protections: extrasDoc.protections,
+      attachments: extrasDoc.attachments
+    })
+    savedSegmentTable.value = extrasDoc.segmentTable
     toastOk('走向已保存')
     emit('saved')
   } catch (err) {
@@ -432,6 +514,18 @@ async function removeNodeAt(id: string): Promise<void> {
           @remove="removeNodeAt(selectedId)"
           @remove-edge="removeEdge"
           @add-child="add($event, selectedId)"
+        />
+        <TreeExtrasPanel
+          :harness-id="harnessId"
+          :segments="segments"
+          :segment-id="selectedKind === 'edge' ? selectedId : ''"
+          :fixed-points="fixedPoints"
+          :protections="protections"
+          :attachments="attachments"
+          :segment-table="segmentTable"
+          @update:fixed-points="onExtras({ fixedPoints: $event })"
+          @update:protections="onExtras({ protections: $event })"
+          @update:attachments="onExtras({ attachments: $event })"
         />
       </div>
     </div>

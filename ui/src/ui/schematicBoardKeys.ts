@@ -11,8 +11,8 @@ export const BOARD_FUSE_H = 64
 export const BOARD_GROUND_W = 144
 export const BOARD_GROUND_H = 74
 
-export function connectorHeight(rows: number): number {
-  return BOARD_HEADER_H + Math.max(1, rows) * BOARD_ROW_H + BOARD_CONN_PAD
+export function connectorHeight(rows: number, functionalHeight = 0): number {
+  return BOARD_HEADER_H + Math.max(1, rows) * BOARD_ROW_H + functionalHeight + BOARD_CONN_PAD
 }
 
 export function connKey(id: string): string {

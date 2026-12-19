@@ -9,20 +9,23 @@
  * 所有视图共用同一份只读模型、检查器与拖拽逻辑；位置表按视图分开保存。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
 
 import type { SchematicBoardLayout } from '../../api/schematic'
 import type { BoardModel, BoardView } from '../../ui/schematicBoard'
+import { resolveDrawingMeta, type DrawingMeta } from '../../ui/drawingSheet'
+import { useSchematicBoardExport } from '../../composables/useSchematicBoardExport'
 import { autoBoardLayout, buildBoardGeometry, mergeBoardLayout, type BoardPoint, type BoardPositions } from '../../ui/schematicBoardLayout'
+import { boardExportStem, boardViewTitle } from '../../ui/schematicBoardCopy'
+import { pageMetaFor } from '../../ui/schematicPaging'
 import { buildNetTableLayout } from '../../ui/schematicBoardNetTable'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
 import { selectedNodeKey } from '../../ui/schematicBoardPick'
 import { schematicPalette, wireColor } from '../../ui/schematicStyle'
-import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
 import SchematicBoardEdge from './SchematicBoardEdge.vue'
 import SchematicBoardLeft from './SchematicBoardLeft.vue'
 import SchematicBoardNetTable from './SchematicBoardNetTable.vue'
 import SchematicBoardNode from './SchematicBoardNode.vue'
+import SchematicBoardPages from './SchematicBoardPages.vue'
 import SchematicBoardRight from './SchematicBoardRight.vue'
 import SchematicBoardSheetChrome from './SchematicBoardSheetChrome.vue'
 
@@ -39,15 +42,28 @@ const props = defineProps<{
   view: BoardView
   savedLayout: SchematicBoardLayout
   saving?: boolean
+  /** 图纸属性 / 修订记录（1.1 / 1.2）：不传时按线束号/名称+默认值回退（单测/旧入口兼容）。 */
+  meta?: DrawingMeta
 }>()
 
 const emit = defineEmits<{
   (e: 'save-layout', layout: SchematicBoardLayout): void
   (e: 'navigate', target: BoardNavigate): void
+  (e: 'open-meta'): void
 }>()
 
+const activePage = ref('')
+const baseSheetMeta = computed<DrawingMeta>(
+  () =>
+    props.meta ??
+    resolveDrawingMeta({ code: props.model.harnessCode, name: props.model.harnessName }, '线束电气原理图')
+)
+const sheetMeta = computed(() => ({
+  ...baseSheetMeta.value,
+  ...pageMetaFor(props.model.pageIndex, activePage.value)
+}))
+
 const dark = ref(false)
-const exporting = ref(false)
 const palette = computed(() => schematicPalette(dark.value && !exporting.value))
 
 const positionsByView = ref<Record<BoardView, BoardPositions>>({ sheet: {}, lanes: {}, blocks: {} })
@@ -71,6 +87,7 @@ function initLayouts(): void {
   dirty.value = false
   selection.value = null
   focusNet.value = ''
+  activePage.value = ''
   void nextTick(fitView)
 }
 
@@ -102,6 +119,30 @@ const issueWireIds = computed(
   () => new Set(props.model.issues.filter((item) => item.targetKind === 'wire').map((item) => item.target))
 )
 const activeNet = computed(() => props.model.nets.find((net) => net.id === focusNet.value) ?? null)
+const pageNodes = computed<Set<string> | null>(() => {
+  if (!activePage.value) return null
+  const page = props.model.pageIndex.pages.find((item) => item.key === activePage.value)
+  return page ? new Set(page.nodes) : null
+})
+const visibleNodes = computed(() =>
+  pageNodes.value === null ? props.model.nodes : props.model.nodes.filter((node) => pageNodes.value!.has(node.key))
+)
+const visibleWires = computed(() =>
+  pageNodes.value === null
+    ? geometry.value.wires
+    : geometry.value.wires.filter((edge) => pageNodes.value!.has(edge.fromKey) && pageNodes.value!.has(edge.toKey))
+)
+function pageNodeLabel(key: string, pin: string): string {
+  const node = nodeMap.value.get(key)
+  const name = node?.code || key
+  return pin ? `${name}.${pin}` : name
+}
+function pickPage(key: string): void {
+  activePage.value = key
+  selection.value = null
+  focusNet.value = ''
+  void nextTick(fitView)
+}
 const focusWireIds = computed(() => new Set(activeNet.value?.wires ?? []))
 const focusNodeIds = computed(() => new Set(activeNet.value?.nodes ?? []))
 const nodeMap = computed(() => new Map(props.model.nodes.map((node) => [node.key, node])))
@@ -291,35 +332,21 @@ function saveLayout(): void {
   emit('save-layout', layout)
 }
 
-const exportStem = computed(() => {
-  const code = props.model.harnessCode || '线束'
-  if (props.view === 'sheet') return `${code}-原理图-图纸`
-  if (props.view === 'blocks') return `${code}-原理图-模块`
-  return `${code}-原理图-${lanesMode.value === 'nets' ? '网络' : '泳道'}`
+const exportStem = computed(() =>
+  boardExportStem(props.model.harnessCode, props.view, lanesMode.value)
+)
+const { exporting, exportFile, exportPages } = useSchematicBoardExport({
+  svg: () => svgRef.value,
+  bounds: () => activeBounds.value,
+  view: () => props.view,
+  pageIndex: () => props.model.pageIndex,
+  activePage: () => activePage.value,
+  setPage: (key) => {
+    activePage.value = key
+  },
+  baseMeta: () => baseSheetMeta.value,
+  stem: () => exportStem.value
 })
-
-async function exportFile(kind: 'svg' | 'png'): Promise<void> {
-  const svg = svgRef.value
-  if (!svg) return
-  exporting.value = true
-  selection.value = null
-  await nextTick()
-  try {
-    const markup = schematicSvgMarkup(svg, activeBounds.value.width, activeBounds.value.height)
-    const stem = exportStem.value
-    if (kind === 'svg') {
-      const path = await exportSchematicSvg(markup, stem)
-      if (path) ElMessage.success('SVG 已导出')
-    } else {
-      const res = await exportSchematicPng(markup, stem, activeBounds.value.width, activeBounds.value.height)
-      if (res) ElMessage.success(`PNG 已导出（${res.bytes} 字节）`)
-    }
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
-  } finally {
-    exporting.value = false
-  }
-}
 
 function syncTheme(): void {
   dark.value = document.documentElement.getAttribute('data-theme') === 'dark'
@@ -374,18 +401,7 @@ onBeforeUnmount(() => {
   onDragEnd()
 })
 
-const viewTitle = computed(() => {
-  if (props.view === 'sheet') {
-    return { strong: '图纸工作台', text: 'A3 横向 · 传统电气原理图 · 拖动元件调版面 · 适合打印导出' }
-  }
-  if (props.view === 'blocks') {
-    return { strong: '模块化图纸', text: '四区模块 · 电源保护 / 主接插件 / 并接分配 / 负载 · 拖动调整' }
-  }
-  if (lanesMode.value === 'nets') {
-    return { strong: '网络优先 · 轨道图', text: '主干在左、分支在右 · 线号挂在线路上 · 点网络定位卡片，点导线 / 端点看详情' }
-  }
-  return { strong: '网络泳道', text: '按系统分层 · 点网络高亮链路 · 适合排查评审' }
-})
+const viewTitle = computed(() => boardViewTitle(props.view, lanesMode.value))
 </script>
 
 <template>
@@ -411,7 +427,14 @@ const viewTitle = computed(() => {
           @click="lanesMode = 'nets'"
         >网络优先</button>
       </div>
+      <SchematicBoardPages
+        :index="model.pageIndex"
+        :active="activePage"
+        :node-label="pageNodeLabel"
+        @pick="pickPage"
+      />
       <span class="fill" />
+      <button type="button" class="tb-btn" title="图号、图幅、版本、签署与修订记录" @click="emit('open-meta')">图纸属性</button>
       <button v-if="!isNetTable" type="button" class="tb-btn" title="按当前视图重新自动排布" @click="resetLayout">自动排布</button>
       <button v-if="!isNetTable" type="button" class="tb-btn primary" :disabled="!dirty || saving" @click="saveLayout">
         {{ saving ? '保存中…' : dirty ? '保存版面' : '版面已保存' }}
@@ -423,6 +446,14 @@ const viewTitle = computed(() => {
       <button type="button" class="tb-btn" title="适应窗口" @click="fitView">适应</button>
       <button type="button" class="tb-btn" @click="exportFile('svg')">导出 SVG</button>
       <button type="button" class="tb-btn" @click="exportFile('png')">导出 PNG</button>
+      <template v-if="model.pageIndex.pages.length > 1">
+        <button type="button" class="tb-btn" title="按图页逐张导出 SVG 到一个文件夹" @click="exportPages('svg')">
+          分页 SVG
+        </button>
+        <button type="button" class="tb-btn" title="按图页逐张导出 PNG 到一个文件夹" @click="exportPages('png')">
+          分页 PNG
+        </button>
+      </template>
     </div>
 
     <div class="board-body">
@@ -461,6 +492,7 @@ const viewTitle = computed(() => {
               :model="model"
               :bounds="activeBounds"
               :palette="palette"
+              :meta="sheetMeta"
             />
 
             <!-- 模块化图纸：四区模块底图 -->
@@ -518,7 +550,7 @@ const viewTitle = computed(() => {
             <template v-else>
               <!-- 导线与归属线 -->
               <SchematicBoardEdge
-                v-for="edge in geometry.wires"
+                v-for="edge in visibleWires"
                 :key="edge.key"
                 :edge="edge"
                 :color="edge.kind === 'wire' ? edgeColor(edge.wireId) : ''"
@@ -533,7 +565,7 @@ const viewTitle = computed(() => {
 
               <!-- 元件符号 -->
               <g
-                v-for="node in model.nodes"
+                v-for="node in visibleNodes"
                 :key="node.key"
                 :opacity="exporting ? 1 : nodeOpacity(node.key)"
               >

@@ -21,6 +21,7 @@ import {
 } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
 import DeviceList from '../components/devices/DeviceList.vue'
+import DeviceFunctionalPanel from '../components/devices/DeviceFunctionalPanel.vue'
 import { useAppStore } from '../stores/app'
 import {
   DEVICE_CATEGORIES,
@@ -295,6 +296,8 @@ watch(
                 <el-input v-model="draft.remark" size="small" type="textarea" :rows="3" />
               </label>
             </div>
+
+            <DeviceFunctionalPanel v-model="draft.functional" />
 
             <section class="links">
               <header class="sec-head">

@@ -4,8 +4,11 @@ import { computed } from 'vue'
 
 import type { BoardNode } from '../../ui/schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from '../../ui/schematicBoardKeys'
+import { functionalBlockHeight } from '../../ui/deviceFunctional'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { pinKindColor } from '../../ui/schematicStyle'
+import { symbolLabel, type SymbolKind } from '../../ui/schematicSymbols'
+import SchematicSymbol from './SchematicSymbol.vue'
 
 const props = defineProps<{
   node: BoardNode
@@ -25,12 +28,54 @@ const emit = defineEmits<{
 
 const rowRows = computed(() => (props.node.kind === 'connector' ? props.node.rows : []))
 const headerSub = computed(() => {
-  const name = props.node.name?.trim()
+  // AN-08：编号 + 名称必须同时在；名称没填就明确写「未填名称」，不许只留型号
+  const name = props.node.name?.trim() || '（未填名称）'
   const sub = props.node.sub?.trim()
-  if (name && sub) return `${name} · ${sub}`
-  return name || sub || ''
+  return sub ? `${name} · ${sub}` : name
 })
-const titleText = computed(() => [props.node.code, props.node.name, props.node.detail].filter(Boolean).join(' · '))
+const connectorTraits = computed(() => {
+  const meta = props.node.connectorMeta
+  if (!meta) return ''
+  return [meta.role, meta.viewSide, meta.latch ? `锁扣${meta.latch}` : ''].filter(Boolean).join(' · ')
+})
+const freeSummary = computed(() => {
+  const meta = props.node.connectorMeta
+  if (!meta) return ''
+  const parts: string[] = []
+  if (meta.blank > 0) parts.push(`盲堵 ${meta.blank}`)
+  if (meta.reserved > 0) parts.push(`预留 ${meta.reserved}`)
+  return parts.join(' · ')
+})
+const hasFreeSummary = computed(() => freeSummary.value !== '')
+const deviceSymbol = computed<SymbolKind | null>(() => {
+  const kind = props.node.symbol
+  return kind && kind !== 'connector' && props.node.kind === 'connector' ? kind : null
+})
+const titleText = computed(() =>
+  [props.node.code, props.node.name, deviceSymbol.value ? `符号 ${symbolLabel(deviceSymbol.value)}` : '', props.node.detail]
+    .filter(Boolean)
+    .join(' · ')
+)
+
+const fn = computed(() => (props.node.kind === 'connector' && props.node.functional?.kind ? props.node.functional : null))
+const fnKindText = computed(() => {
+  if (fn.value?.kind === 'relay') return '继电器功能回路'
+  if (fn.value?.kind === 'switch') return '开关档位导通'
+  if (fn.value?.kind === 'fuseBox') return '配电盒对外端口'
+  return ''
+})
+const fnY = computed(() => BOARD_HEADER_H + Math.max(1, rowRows.value.length) * BOARD_ROW_H + 2)
+const fnH = computed(() => functionalBlockHeight(fn.value ?? undefined))
+
+function bindText(port: string): string {
+  const list = props.node.portBinds?.[port]
+  return list && list.length ? list.join(' / ') : '未绑孔'
+}
+
+function positionText(pos: { name?: string; closed?: [string, string][] }): string {
+  const pairs = (pos.closed ?? []).map(([a, b]) => `${a}→${b}`).join(' ')
+  return pairs || '断开'
+}
 
 function short(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
@@ -57,8 +102,34 @@ function short(text: string, max: number): string {
         :fill="selected ? palette.accentSoft : palette.panelAlt"
       />
       <line :x1="1" :y1="BOARD_HEADER_H" :x2="node.width - 1" :y2="BOARD_HEADER_H" :stroke="palette.border" stroke-width="1" />
-      <text x="11" y="18" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 10) }}</text>
-      <text x="11" y="33" :fill="palette.muted" font-size="9.5">{{ short(headerSub, 24) }}</text>
+      <SchematicSymbol
+        v-if="deviceSymbol"
+        :kind="deviceSymbol"
+        :x="8"
+        :y="7"
+        :size="18"
+        :palette="palette"
+        :selected="selected"
+        class="node-symbol"
+      />
+      <text :x="deviceSymbol ? 31 : 11" y="18" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 10) }}</text>
+      <text
+        v-if="connectorTraits !== ''"
+        :x="node.width - 9"
+        y="18"
+        text-anchor="end"
+        :fill="palette.muted"
+        font-size="8.4"
+      >{{ short(connectorTraits, 14) }}</text>
+      <text x="11" y="33" :fill="palette.muted" font-size="9.5">{{ short(headerSub, hasFreeSummary ? 16 : 24) }}</text>
+      <text
+        v-if="hasFreeSummary"
+        :x="node.width - 9"
+        y="33"
+        text-anchor="end"
+        :fill="palette.faint"
+        font-size="8.4"
+      >{{ freeSummary }}</text>
 
       <g v-for="(row, idx) in rowRows" :key="`${row.pin}:${idx}`">
         <title>{{ row.pin ? `${row.pin} · ${row.signal || '未填'} · ${row.desc || '无功能说明'}` : '未接线' }}</title>
@@ -111,6 +182,15 @@ function short(text: string, max: number): string {
             :fill="palette.warn"
             font-size="8.4"
           >归属</text>
+          <text
+            v-else-if="row.bind"
+            :x="node.width - 9"
+            :y="BOARD_HEADER_H + idx * BOARD_ROW_H + 14.4"
+            text-anchor="end"
+            :fill="palette.accent"
+            font-size="8.2"
+            class="mono"
+          >{{ short(row.bind, 11) }}</text>
           <circle cx="0" :cy="BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2" r="2.7" :fill="pinKindColor(row.kind, palette)" />
           <circle :cx="node.width" :cy="BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2" r="2.7" :fill="pinKindColor(row.kind, palette)" />
         </template>
@@ -121,6 +201,107 @@ function short(text: string, max: number): string {
           :fill="palette.faint"
           font-size="10"
         >未接线</text>
+      </g>
+
+      <!-- 2.2 功能回路：把器件对外功能（线圈→触点 / 开关档位 / 配电盒端口）画在卡片内 -->
+      <g v-if="fn && fnH > 0" class="fn-block" :data-functional="fn.kind">
+        <rect
+          x="6"
+          :y="fnY"
+          :width="node.width - 12"
+          :height="fnH - 4"
+          rx="7"
+          :fill="palette.panelAlt"
+          :stroke="palette.border"
+          stroke-width="1"
+        />
+        <text x="13" :y="fnY + 13" :fill="palette.muted" font-size="8.4" font-weight="700">{{ fnKindText }}</text>
+        <text :x="node.width - 13" :y="fnY + 13" text-anchor="end" :fill="palette.faint" font-size="7.6" class="mono">
+          {{ short(fn.ports?.map((p) => p.id).join(' ') || '未定义端口', 26) }}
+        </text>
+
+        <!-- 继电器：线圈 + 公共端 / 常开 / 常闭 -->
+        <template v-if="fn.kind === 'relay'">
+          <g v-for="(link, i) in fn.links ?? []" :key="link.id || i">
+            <title>{{ `${link.id}: 线圈 ${link.coilA}/${link.coilB} · 公共 ${link.common} · 常开 ${link.no || '—'} · 常闭 ${link.nc || '—'}` }}</title>
+            <rect
+              x="14"
+              :y="fnY + 20 + i * 36"
+              width="52"
+              height="19"
+              rx="3"
+              :fill="palette.chipBg"
+              :stroke="palette.accent"
+              stroke-width="1"
+            />
+            <text x="18" :y="fnY + 33 + i * 36" :fill="palette.text" font-size="8.6" class="mono">{{ short(link.coilA || '—', 3) }}</text>
+            <text x="62" :y="fnY + 33 + i * 36" text-anchor="end" :fill="palette.text" font-size="8.6" class="mono">{{ short(link.coilB || '—', 3) }}</text>
+            <line x1="66" :y1="fnY + 29.5 + i * 36" x2="128" :y2="fnY + 29.5 + i * 36" :stroke="palette.text" stroke-width="1.2" />
+            <circle cx="128" :cy="fnY + 29.5 + i * 36" r="2" :fill="palette.text" />
+            <line
+              :x1="128"
+              :y1="fnY + 29.5 + i * 36"
+              x2="154"
+              :y2="fnY + 21 + i * 36"
+              :stroke="palette.text"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+            <circle cx="156" :cy="fnY + 20 + i * 36" r="1.8" fill="none" :stroke="palette.text" stroke-width="1.2" />
+            <circle v-if="link.nc" cx="156" :cy="fnY + 38 + i * 36" r="1.8" fill="none" :stroke="palette.text" stroke-width="1.2" />
+            <text x="128" :y="fnY + 22 + i * 36" text-anchor="middle" :fill="palette.muted" font-size="7.2" class="mono">{{ short(link.common || '—', 3) }}</text>
+            <text x="172" :y="fnY + 22 + i * 36" :fill="palette.muted" font-size="7.6" class="mono">NO {{ short(link.no || '—', 4) }}</text>
+            <text v-if="link.nc" x="172" :y="fnY + 41 + i * 36" :fill="palette.faint" font-size="7.6" class="mono">NC {{ short(link.nc, 4) }}</text>
+            <text x="224" :y="fnY + 33 + i * 36" text-anchor="end" :fill="palette.accent" font-size="6.8" class="mono">
+              {{ short(`${bindText(link.coilA)} ${bindText(link.coilB)}`, 16) }}
+            </text>
+          </g>
+        </template>
+
+        <!-- 开关：一档一行，画出触点并列出导通对 -->
+        <template v-else-if="fn.kind === 'switch'">
+          <g v-for="(pos, i) in fn.positions ?? []" :key="pos.id || i">
+            <title>{{ `${pos.name || pos.id}: ${positionText(pos)}` }}</title>
+            <circle cx="19" :cy="fnY + 30 + i * 20" r="1.6" fill="none" :stroke="palette.text" stroke-width="1.2" />
+            <circle cx="35" :cy="fnY + 30 + i * 20" r="1.6" fill="none" :stroke="palette.text" stroke-width="1.2" />
+            <line
+              x1="20"
+              :y1="fnY + 29 + i * 20"
+              x2="34"
+              :y2="fnY + 23 + i * 20"
+              :stroke="(pos.closed?.length ?? 0) ? palette.text : palette.faint"
+              stroke-width="1.4"
+              stroke-linecap="round"
+            />
+            <text x="44" :y="fnY + 33 + i * 20" :fill="palette.text" font-size="8.6">{{ short(pos.name || pos.id || `档位${i + 1}`, 8) }}</text>
+            <text x="92" :y="fnY + 33 + i * 20" :fill="(pos.closed?.length ?? 0) ? palette.accent : palette.faint" font-size="8.2" class="mono">
+              {{ short(positionText(pos), 18) }}
+            </text>
+          </g>
+        </template>
+
+        <!-- 配电盒：对外端口 + 各端口绑到哪个孔 -->
+        <template v-else>
+          <g v-for="(port, i) in fn.ports ?? []" :key="port.id || i">
+            <rect
+              :x="14 + (i % 2) * 108"
+              :y="fnY + 20 + Math.floor(i / 2) * 18"
+              width="100"
+              height="15"
+              rx="3"
+              :fill="palette.chipBg"
+              :stroke="palette.border"
+              stroke-width="0.8"
+            />
+            <text
+              :x="18 + (i % 2) * 108"
+              :y="fnY + 30.6 + Math.floor(i / 2) * 18"
+              :fill="palette.text"
+              font-size="7.6"
+              class="mono"
+            >{{ short(`${port.id}·${port.name || port.role || ''}`, 13) }}</text>
+          </g>
+        </template>
       </g>
     </template>
 
@@ -149,11 +330,11 @@ function short(text: string, max: number): string {
         :cx="node.width / 2"
         cy="20"
         r="6.4"
-        :fill="palette.junction"
-        :stroke="selected ? palette.accent : palette.paper"
-        :stroke-width="selected ? 2.4 : 1.6"
+        fill="none"
+        :stroke="palette.junction"
+        stroke-width="2"
       />
-      <circle :cx="node.width / 2" cy="20" r="2.1" :fill="palette.paper" />
+      <circle :cx="node.width / 2" cy="20" r="2.4" :fill="palette.junction" />
     </template>
 
     <!-- 保险丝 -->
@@ -167,20 +348,25 @@ function short(text: string, max: number): string {
         :stroke-width="selected ? 2 : 1.2"
         class="node-body"
       />
-      <rect x="10" y="10" width="4" :height="node.height - 20" rx="2" :fill="palette.warn" />
-      <text x="22" y="23" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 9) }}</text>
-      <text x="22" y="40" :fill="palette.muted" font-size="10">{{ short(node.sub, 20) }}</text>
-      <text x="22" y="55" :fill="palette.faint" font-size="9.5">{{ short(node.name, 22) }}</text>
+      <SchematicSymbol kind="fuse" :x="10" :y="node.height / 2 - 11" :size="22" :palette="palette" :selected="selected" />
+      <text x="40" y="23" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 9) }}</text>
+      <text x="40" y="40" :fill="palette.muted" font-size="10">{{ short(node.sub, 15) }}</text>
+      <text x="40" y="55" :fill="palette.faint" font-size="9.5">{{ short(node.name, 17) }}</text>
       <circle cx="0" :cy="node.height / 2" r="3" :fill="palette.warn" />
       <circle :cx="node.width" :cy="node.height / 2" r="3" :fill="palette.warn" />
     </template>
 
     <!-- 接地点 -->
     <template v-else>
-      <line :x1="node.width / 2" y1="0" :x2="node.width / 2" y2="20" :stroke="selected ? palette.accent : palette.ok" stroke-width="2" />
-      <line :x1="node.width / 2 - 18" y1="20" :x2="node.width / 2 + 18" y2="20" :stroke="selected ? palette.accent : palette.ok" stroke-width="2.2" />
-      <line :x1="node.width / 2 - 12" y1="27" :x2="node.width / 2 + 12" y2="27" :stroke="selected ? palette.accent : palette.ok" stroke-width="2.2" />
-      <line :x1="node.width / 2 - 6" y1="34" :x2="node.width / 2 + 6" y2="34" :stroke="selected ? palette.accent : palette.ok" stroke-width="2.2" />
+      <SchematicSymbol
+        kind="ground"
+        :x="node.width / 2 - 20"
+        :y="1"
+        :size="40"
+        :palette="palette"
+        :selected="selected"
+        :color="selected ? palette.accent : palette.ok"
+      />
       <rect
         x="14"
         y="43"

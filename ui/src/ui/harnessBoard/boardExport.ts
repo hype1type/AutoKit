@@ -9,12 +9,16 @@ import { writeTextFile } from '../../api/system'
 import { toastError, toastOk } from '../feedback'
 import type { Board } from './boardModel'
 import { drawBoard, paletteFor } from './boardDraw'
+import { chromeExportBounds, drawBoardChrome } from './boardChrome'
 import { boardToSvg } from './boardSvg'
+import type { DrawingMeta } from '../drawingSheet'
 
 export type ExportScopeKind = 'all' | 'branch' | 'feature'
 
 export interface BoardExportState {
   kind: ExportScopeKind
+  /** 标题栏数据（1.1）：给了就出带图框/图例的正式图。 */
+  meta?: DrawingMeta
   branchId: string
   featureValue: string
   checked: Set<string>
@@ -36,8 +40,9 @@ export function boardExportName(state: Pick<BoardExportState, 'kind' | 'branchId
 export async function exportBoardPngFile(data: Board, state: BoardExportState): Promise<void> {
   if (data.houses.length === 0) return
   const scale = 2
-  const w = data.bounds.x2 - data.bounds.x1
-  const h = data.bounds.y2 - data.bounds.y1
+  const frame = state.meta === undefined ? data.bounds : chromeExportBounds(data.bounds, state.meta)
+  const w = frame.x2 - frame.x1
+  const h = frame.y2 - frame.y1
   const target = document.createElement('canvas')
   target.width = Math.max(1, Math.round(w * scale))
   target.height = Math.max(1, Math.round(h * scale))
@@ -50,7 +55,8 @@ export async function exportBoardPngFile(data: Board, state: BoardExportState): 
   ctx.fillStyle = paletteFor(false).sheet
   ctx.fillRect(0, 0, target.width, target.height)
   ctx.scale(scale, scale)
-  ctx.translate(-data.bounds.x1, -data.bounds.y1)
+  ctx.translate(-frame.x1, -frame.y1)
+  if (state.meta !== undefined) drawBoardChrome(ctx, data.bounds, state.meta)
   drawBoard(ctx, data, {
     zoom: scale,
     checked: state.checked,
@@ -90,7 +96,7 @@ export async function exportBoardSvgFile(data: Board, state: BoardExportState): 
     flagged: state.flagged,
     branchFocus: state.hoverBranch,
     linkStyle: state.linkStyle
-  })
+  }, state.meta)
   const name = boardExportName(state, 'svg')
   try {
     const path = await saveDialog({

@@ -362,6 +362,7 @@ fn power_set_round_trips() {
     let mut power = PowerSet {
         fuses: vec![fuse("f-0001", "F01", Some(15000), "BAT")],
         grounds: vec![ground("gp-0001", "G1")],
+        ..Default::default()
     };
     std::fs::create_dir_all(&dir.0).expect("建目录");
     // save_power 写的是 harness_root()，这里直接走 write_atomic 验序列化

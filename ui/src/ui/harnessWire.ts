@@ -25,28 +25,31 @@ import type {
 export const WIRE_COLORS = ['黑', '白', '红', '黄', '绿', '蓝', '棕', '灰', '橙', '紫', '粉']
 
 /**
- * 颜色 → 英文代号。下拉框里显示「黄色 Y」这种，存进数据的仍是中文色名
- * （老数据和图纸绘制读的都是中文，改存储格式会把已有线束的线色全打断）。
- * 代号和图纸图例同一套：R/B/W/U/G/Y/Br/Gr/O/V/P。
+ * 颜色 → 代号（0.2 冻结版）：BK/W/R/G/Y/B/GR/BR/O/V/P，另有 C（青）/LB（浅蓝）/DB（深蓝）/YG（黄绿）。
+ * 下拉框显示「BK 黑色」这种；存进数据的仍是中文色名，导出图面按代号标注。
  */
 export const WIRE_COLOR_CODES: Record<string, string> = {
-  黑: 'B',
+  黑: 'BK',
   白: 'W',
   红: 'R',
   黄: 'Y',
   绿: 'G',
-  蓝: 'U',
-  棕: 'Br',
-  灰: 'Gr',
+  蓝: 'B',
+  棕: 'BR',
+  灰: 'GR',
   橙: 'O',
   紫: 'V',
-  粉: 'P'
+  粉: 'P',
+  青: 'C',
+  浅蓝: 'LB',
+  深蓝: 'DB',
+  黄绿: 'YG'
 }
 
-/** 颜色下拉显示名：`黄` → `Y黄色`；自定义颜色（allow-create）原样显示。 */
+/** 颜色下拉显示名：`黑` → `BK 黑色`；自定义颜色（allow-create）原样显示。 */
 export function wireColorLabel(color: string): string {
   const code = WIRE_COLOR_CODES[color]
-  return code ? `${code}${color}色` : color
+  return code ? `${code} ${color}色` : color
 }
 
 /** 长度来源。**填了长度就必须选一个**，空着等于「不知从哪来的」。 */

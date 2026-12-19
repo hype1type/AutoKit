@@ -132,10 +132,7 @@ pub fn terminal_book(id: String) -> CmdResult<TerminalBookDto> {
 /// 存一整册（新增 / 改名 / 删条目都走这一个）。
 #[tauri::command]
 pub fn terminal_book_save(book: TerminalBookDto) -> CmdResult<TerminalSaveResult> {
-    let id = terminal::sanitize_id(&book.id);
-    let warnings = terminal::save(&book.into())?;
-    // 存盘时 core 可能给 id 补了个新的（原来是空的），回读一次把真 id 告诉前端
-    let id = if id.is_empty() { terminal::current_id() } else { id };
+    let (id, warnings) = terminal::save(&book.into())?;
     Ok(TerminalSaveResult { id, warnings })
 }
 

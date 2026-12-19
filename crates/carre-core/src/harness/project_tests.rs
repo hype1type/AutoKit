@@ -123,16 +123,32 @@ fn same_harness_code_is_allowed_in_two_projects() {
     let a = create_project("P01", "A 车型", "").expect("建 A");
     let b = create_project("P02", "B 车型", "").expect("建 B");
 
-    let first = create(&a.id, "HX-0101", "发动机线束").expect("A 里建 HX-0101");
-    let second = create(&b.id, "HX-0101", "发动机线束").expect("B 里建同号的线束");
+    let first = create(&a.id, "EN", "发动机线束").expect("A 里建 EN");
+    let second = create(&b.id, "EN", "发动机线束").expect("B 里建同号的线束");
 
-    // 线束号只在本项目内唯一：沿用上一套图纸时编号本来就该一样
+    // 线束号不唯一：真正区分线束的是内置 id
     assert_ne!(first.id, second.id, "id 必须全局唯一");
     assert_eq!(load_index(&a.id).len(), 1);
     assert_eq!(load_index(&b.id).len(), 1);
     assert_eq!(load_index(&b.id)[0].id, second.id);
     // 按 id 找目录要能找到（配对件那种只有 id 的场景）
     assert_eq!(harness_dir(&second.id), Some(project_dir(&b.id).join(&second.id)));
+}
+
+#[test]
+fn same_harness_code_is_allowed_twice_in_one_project() {
+    let _guard = root("same-project-code");
+    let a = create_project("P01", "A 车型", "").expect("建 A");
+    let first = create(&a.id, "EN", "发动机线束").expect("第一条 EN");
+    let second = create(&a.id, "EN", "发动机线束（改款）").expect("同项目再建同号");
+
+    assert_ne!(first.id, second.id, "同号线束靠内置 id 区分");
+    assert_eq!(first.code, "EN");
+    assert_eq!(second.code, "EN");
+    let rows = load_index(&a.id);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|r| r.id == first.id && r.name == "发动机线束"));
+    assert!(rows.iter().any(|r| r.id == second.id && r.name == "发动机线束（改款）"));
 }
 
 #[test]

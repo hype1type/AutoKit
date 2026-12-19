@@ -1,0 +1,158 @@
+# 线束 / 原理图绘制路线进度
+
+> 更新时间：2026-12-19。分支 `ui/electric-redesign`；工作区未提交（按用户要求最后统一提交）。
+> 规则：只改 `ui/` 跑 `./scripts/check.ps1 -Fast`；动了 `crates/` 跑完整 `./scripts/check.ps1`。
+
+## 一、本轮路线完成情况
+
+| 编号 | 内容 | 状态 | 落地要点 |
+|---|---|---|---|
+| 2.3 | 分区跨页 | ✅ | `schematicPaging.ts` / `SchematicBoardPages.vue` / `schematicPaging.test.ts` |
+| 2.6 | 视图边界 | ✅ | `schematicBoardCopy.ts` 的 `VIEW_SCOPE_NOTES` 进 `SchematicView.vue` |
+| 2.7 | 多页 / 分页出图 | ✅ | `schematicPageExport.ts` / `useSchematicBoardExport.ts` / 工作台分页 SVG·PNG |
+| 3.1 | 线束段表 | ✅ | core `harness/extras.rs` `segment_table` + CSV；命令 `harness_segment_table_csv`；走向页「工艺与附件」可预览并导出 |
+| 3.2 | 固定点 / 卡扣 | ✅ | `FixedPoint` + 校验 + `harness_save_extras`；走向检查器按选中分支段可视化编辑 |
+| 3.3 | 包覆 / 保护件 | ✅ | `Protection` + 校验；走向页按选中分支段编辑起止 / 材料 / 规格 / 搭接率 |
+| 3.5 | 附件物料入 BOM | ✅ | `Attachment` 并入 `bom_of_with_extras`；缺件号 / 名称进 gaps |
+| 4.1 | 拓扑 / 展开双模式 | ✅ | `BoardCanvas.vue` 工具栏「展开图 / 拓扑图」切换；`ExpandedBoard.vue` 与拓扑画板并列 |
+| 4.2 | 长度比例 | ✅ | `expandedBoard.ts::layoutExpanded`：按统一比例缩放段长；未填长度按中位数占位并标记「不按比例」；等长示意单列模式 |
+| 4.4 | 工艺约束上图 | ✅ | `expandedBoard.ts::validateNotes`：长度缺失 / 来源非实测 / 固定点间距 > 600 mm / 包覆越界 / 搭接率；导出与右侧栏逐条列出 |
+| 4.5 | 固定点 / 包覆图示 | ✅ | 展开图包覆色带（按起止里程切子路径）、固定点方块 + 件号、节点与段长标注、图例；`drawingConsistency.ts` 同步做 DFM 校验 |
+| 5.1 | 跨图一致性 | ✅ | `drawingConsistency.ts::checkHarnessConsistency`：原理图端点在孔位表 / 并接点是否成立、线束图节点悬空、导线引用已删段、固定点 / 包覆挂接段存在性 |
+| 5.2 | DFM / 电气校验 | ✅ | 同上：同孔位多线占用（电气错误）、固定点间距 / 越界 / 缺件号、包覆起止 / 搭接率、附件缺信息；展开图右侧栏按来源图种显示 |
+| 6.1 | 正式导出 | ✅ | `expandedExport.ts::buildExpandedSvg`：独立 SVG 带图框、标题栏（图号 / 版本 / 日期 / 页码 / 单位）、比例声明、图例与工艺提示；展开图栏「导出展开图 SVG」 |
+| 6.2 | 报表 | ✅ | 段表 CSV（后端，带 BOM）+ `buildExpandedReportHtml`（段表 / 分支表 / 手册附件 / 工艺提示），展开图栏「导出图纸报表」 |
+| 2.2 | 器件功能表达与功能回路 | ✅ | 器件页 `DeviceFunctionalPanel`（继电器联动 / 开关档位导通 / 器件端口，空导通对即断开档）；孔位表「器件功能端口」绑定；电源页「配电盒 / 保险丝盒」+ 保险丝盒体 / 槽位；符号库 `template` 参数化画法模板 + 新增二极管 / 发光二极管 / 配电盒符号；原理图画板按 `functional.kind` 优先选符号、孔行显示绑定、保险丝显示盒体与槽位，并在检查器里校验端口悬空 / 重复 / 未绑定；命令层 `save_device` / `save_pins` / `save_power_with_boxes` 挡非法定义 |
+
+### 暂不做（用户指定）
+
+4.9、3.4、3.6、4.3、5.3、6.4。（2.2 已由用户改为要做并完成）
+
+### 明确假设（原路线中 4.x–6.x 无逐字说明，按 `docs/harness-drawing-standard.md` 对应）
+
+- 4.4「工艺约束」本轮落地为：固定点最大间距 600 mm 提醒、包覆起止越界 / 起止倒置 / 搭接率 0–100%、长度缺失或非实测来源提示、附件信息完整性；
+- 5.1 跨图一致性以「原理图导线端点 ↔ 孔位表 / 并接点 ↔ 走向树 ↔ 展开图 extras」为闭环；
+- 6.1 正式导出本轮覆盖**展开图 SVG + 图纸报表 HTML**；原理图 / 拓扑图既有 SVG / PNG 导出沿用 `schematicExport.ts` / `boardExport.ts`。
+
+## 二、检查记录（命令与结果）
+
+| 完成项 | 运行命令 | 结果 |
+|---|---|---|
+| 2.3 | `./scripts/check.ps1 -Fast` | 全绿（core 499、command 224、前端 146 文件 1611 项、vue-tsc、vite build） |
+| 2.6 | `./scripts/check.ps1 -Fast` | 全绿（EXIT=0） |
+| 2.7 | `./scripts/check.ps1 -Fast` | 全绿（EXIT=0） |
+| 3.1–3.5（含 3.2/3.3） | `cargo test -p carre-tauri --lib`；`vue-tsc --noEmit`；完整 `./scripts/check.ps1` | command 224 passed；完整检查六段全绿：core 28.6s、command 4.8s、e2e 39.5s、前端单测 166.6s、类型检查 34.7s、构建 14.5s，EXIT=0 |
+| 4.1/4.2/4.4/4.5、5.1/5.2、6.1/6.2 | `vitest run tests/expandedBoard.test.ts tests/drawingConsistency.test.ts`；`vue-tsc --noEmit`；`./scripts/check.ps1 -Fast` | 新增 14 项测试全过；`-Fast` 全绿（core、command、前端单测、vue-tsc、vite build），EXIT=0 |
+| 2.2 | `cargo test -p carre-core`；`cargo test -p carre-tauri --lib`；`cargo test -p carre-tauri --tests`；`vitest run`；`vue-tsc --noEmit`；`vite build`；`./scripts/build.ps1 -DebugBuild` | core 510 passed；command 227 passed；e2e 全绿；前端 151 文件 1636 项全过（新增 `deviceFunctional.test.ts` 6 项、`symbolLibrary.test.ts` 断言更新到 20/21 个内置 + 1 个自定义）；类型检查 EXIT=0；构建成功（`dist` index 1,186.49 kB gzip 389.96 kB）；debug 构建见下方记录 |
+
+### 2.2 边界说明
+
+- 本轮 2.2 只做「对外功能接口」：继电器是线圈端子 → 触点端子联动，开关是按档位声明哪些端口导通，配电盒是盒体 + 上游 + 槽位；**不画器件内部电路**。
+- 补充（同日下午）：功能回路已画到原理图节点卡片里——`SchematicBoardNode.vue` 在孔位行下方新增「功能回路」块：继电器画线圈 + 公共端 / 常开 / 常闭触点并标端口号与线圈绑定孔位，开关按档位画触点并列出导通对，配电盒列出对外端口；节点高度由 `functionalBlockHeight` 自动扩展（布局 / 走线按 `node.height` 计算，不受影响）。SVG / PNG / 分页导出是序列化画布 DOM，因此功能回路块与孔位绑定文本会一并带出。
+- 仍未做：图例面板与报告 HTML 里还没有把功能回路符号单列成图例项；器件内部的线圈 / 触点级完整电路仍按约定不画（仅对外接口级）。
+- debug 构建记录（2026-12-19）：`./scripts/build.ps1 -DebugBuild` EXIT=0，产物 `D:\CarRe\target\debug\carre-tauri.exe`（60.5 MB）与 `D:\CarRe\target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.23 MB）。
+
+> 规模盘点：`BoardCanvas.vue`、`TreeEditor.vue` 等存量超限文件本轮继续承接了少量接线（为保持双模式切换与检测器接线在同一交互面），后续重构优先把展开图与工艺面板从画板主文件继续外移。新增 `expandedBoard.ts`（450 行）与 `drawingConsistency.ts`（403 行）略超 400 行软上限：前者把布局算法与工艺校验放在同一纯函数文件内便于对照，后者为一次性一致性规则表，后续有增量规则时再按「布局 / 校验」拆分。
+
+### 功能分页原理图（2026-12-19 补充，网表驱动）
+
+- **背景**：整束画板在接插件多时自动走线会形成密集线束，读图困难；改为按“网表 → 功能分页 → 短线 + 网络标号 + 跨页引用”生成。
+- **新增**：
+  - `ui/src/ui/netlistModel.ts`：由线束 / 导线 / 配电 / 器件四份数据并查集合并端点（孔、并接点、保险丝、搭铁、器件端口），生成网表并分类 `power` / `ground` / `signal`。
+  - `ui/src/ui/schematicPagePlanner.ts`：`planFunctionalPages()` 规划电源分配页、搭铁页、按模块分组的信号页、接插件针脚表页；支持单卡续页、每页 8 符号 / 46 行上限、跨页引用 `P<n>`。
+  - `ui/src/components/schematic/FunctionalSchematicView.vue`：分页标签、SVG 卡片（复用 `SchematicSymbol`）、网络 chip 点击高亮、跨页引用可点击、当前页 SVG / PNG 导出（复用图框与图例）。
+  - `ui/src/views/SchematicView.vue`：新增 `functional` 模式并设为默认；原“A3 图纸 / 模块 / 泳道 / 接线图”全部保留，整束画板作为物理连通视图。
+  - `ui/src/api/boardWindow.ts`：独立窗口模式类型加入 `functional`。
+  - `ui/tests/netlistPagePlanner.test.ts` + `schematicBoard.test.ts`：网表分类、分页 / 跨页引用、默认入口与旧模式入口测试。
+- **检查**：`vitest run tests/netlistPagePlanner.test.ts tests/schematicBoard.test.ts` 15 项全过；`vue-tsc --noEmit` EXIT=0；`./scripts/check.ps1 -Fast` 全绿（core、command、前端单测 166.4s、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` EXIT=0，产物 `target\debug\carre-tauri.exe`（60.6 MB）与 `target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.28 MB）。
+- **边界**：本轮仍为“对外接口级”功能表达，不画器件内部线圈 / 触点级完整电路；物理线束走向仍在原整束画板 / 泳道 / 展开图里编辑。
+
+### 左上角项目切换器稳定性修复（2026-12-19 补充）
+
+- `ProjectPicker.vue`：项目按钮固定宽度，名称截断不再让标题栏宽度跳动；列表行改为固定两行网格（统计在左下、改名 / 删除常驻右下），取消悬停替换内容的 `display:none`，行高 / 列宽不再随鼠标移动跳动；面板随窗口缩放重算位置并限制在视口内。
+- 操作守卫：选择 / 新建 / 改名 / 删除在 `busy` 时统一禁用；删除被离开守卫拦下时不再误报「已删除」也不会关闭面板；改名与新建提交前 trim；`app.createProject` 在真正建项目前过离开守卫，成功后直接应用新项目；`app.deleteProject` 删除当前项目时停在原位置（末尾退回前一个），不再跳回清单第一项。
+- 测试：新增 `ui/tests/projectPicker.test.ts` 4 项；`./scripts/check.ps1 -Fast` 全绿；`./scripts/build.ps1 -DebugBuild` EXIT=0（`target\debug\carre-tauri.exe` 60.6 MB）。
+
+### 端子代号表新建 / JSON 导入格式修复（2026-12-19 补充）
+
+- **新建失败修复**：`createBook` 不再先调用后端保存“只有空白条目”的空册（会被 normalize 丢弃后触发 `这册一条代号都没有`），改为先在前端建立本地草稿（`newBookDraft()`），第一条代号填好点「保存这一册」时才落盘；保存新册后自动设为当前代号表；未保存草稿禁止导出。
+- **新建 id 修复**：`carre_core::terminal::Store::save` 返回实际落盘的 `(id, warnings)`；`terminal_book_save` 不再误返回 `current_id()`，前端保存新册后能正确回读新 id。
+- **导出格式统一**：`TerminalPane.vue` 导出改用 `bookToJson()` 输出中文键（`格式版本 / id / 名称 / 来源 / 备注 / 条目`，条目字段 `代号 / 名称 / 别名 / 分组 / 类型 / 方向 / 线径 / 备注`），导出文件可直接再导入；新增 `docs/terminal-codes-json.md` 与可导入样例 `docs/terminal-codes-example.json`。
+- **测试**：core 新增 `save_generates_id_and_returns_the_actual_id`、`import_accepts_the_documented_chinese_json_format`；前端 `terminalBook.test.ts` 新增 3 项；完整 `./scripts/check.ps1` 全绿；`./scripts/build.ps1 -DebugBuild` EXIT=0（`target\debug\carre-tauri.exe` 60.6 MB）。
+
+### 线束代号册 / 线束号可重复 / 接插件新编号（2026-12-19 补充）
+
+- **线束代号书（按公司分册）**：新增 `carre_core::harness_code`（`data/harness-codes/<id>.json` + `config/harness-code.json`），首启内置吉利册（CA / EN / EO / IP / SO / DR / RF）；支持新建、编辑、切当前、导出 / 导入中文键 JSON、复制最小示例，删册进 `.trash/`。新增命令 `harness_code_books` / `harness_code_book` / `harness_code_book_save` / `harness_code_book_delete` / `harness_code_book_import` / `harness_code_current` / `harness_code_set_current`。
+- **设置页入口**：设置左栏新增「线束代号」；`HarnessCodePane.vue` 维护公司册与条目。新建线束面板（`HarnessNav.vue`）的下拉读当前册（可手输），选中代号时自动带出名称与备注提示。
+- **线束号可重复**：`harness::store::create` 去掉同项目查重，同号多条线束共用列表展示，唯一性由内置 `h-xxxx` id 区分（新增 core 用例 `same_harness_code_is_allowed_twice_in_one_project`）。
+- **接插件编号**：`harness::rules::connector_code` 改为「线束代号 + 两位序号」（如 `EN03`、`EN35`），兼容旧 `.C03` / `CN1` 尾号续排；接插件仍以 `c-xxxx` 内置 id 区分唯一。更新 `ConnectorDialog` 占位提示与相关测试。
+- **文档与样例**：新增 `docs/harness-codes-json.md`、`docs/harness-codes-example.json`。
+- **测试**：core `harness_code` 7 项 + `connector_code` 新格式用例 + 同号线束用例；command 层 `catalog_sees_connectors_of_every_harness` 适配新编号；前端 `tests/harnessCode.test.ts` 5 项。完整 `./scripts/check.ps1` 全绿，`./scripts/build.ps1 -DebugBuild` 通过。
+- **补充（同日晚）**：「设为当前」后同步把下方编辑区切到该册（`switchTo` 后调用 `edit(id)`）；设置页操作栏新增「复制最小示例」按钮，点击调用剪贴板写入 `minimalBookJson()`；`terminalBook.test.ts` 增至 18 项，`./scripts/check.ps1 -Fast` 全绿并重新完成 debug 构建。
+
+## 三、后续待办（未在本轮路线内）
+
+- 3.7 / 3.8 及 4.6–4.8、6.3 等未在用户本轮点名路线中的条目，需按 `docs/harness-drawing-standard.md` §3.4 继续拆分排期；
+- 原理图 / 拓扑图导出的正式图框与新版报表如要与展开图统一，下一步把 `expandedExport.ts` 的图框标题栏抽成共用模块；
+- 分支段 / 固定点拖拽上图、孔位视图、工装板图（4.9）等仍保持不做。
+### 接插件代号册 / 设置页（2026-12-19 补充）
+
+- **后端**：新增 `carre_core::connector_code`（`data/connector-codes/<id>.json` + `config/connector-code.json`），按公司分册、代号册内去重（不分大小写）、删册进 `.trash/`、支持中文键 JSON 导入（id 撞了自动加序号）。首启落内置吉利册 `assets/connector-codes/geely.json`：共 **238** 条，按用户原始清单完整录入 —— CA 27、EN 33、EO 32、IP 50、RF 8、SO 60、DR 28（用户标题写 CA 26 / DR 22，但清单实际列出 27 / 28 行，按完整清单落库）。
+- **命令层**：新增 `connector_code_books` / `connector_code_book` / `connector_code_book_save` / `connector_code_book_delete` / `connector_code_book_import` / `connector_code_current` / `connector_code_set_current`，DTO 字段为 camelCase，文件仍为中文键。
+- **设置页**：设置左栏新增「接插件代号」；`ConnectorCodePane.vue` 支持公司册新建 / 编辑 / 切换当前 / 删除 / 导入导出中文键 JSON / 复制最小示例；条目表带「线束前缀筛选（CA / EN / EO / IP / RF / SO / DR）+ 关键词搜索」，显示筛选计数；线束分组由代号前缀自动识别；备注列承载「三厢 / 两厢 / 带天窗」等限定。
+- **接插件弹窗联动**：`ConnectorDialog.vue` 的「编号」改为可搜索下拉（读当前接插件代号册，也允许手输新编号），选中代号后若名称还空着自动带出用途名称；已有自定义名称不覆盖；显示所选代号的车型 / 配置备注。
+- **测试**：core `connector_code_tests.rs` 7 项（吉利种子 238 条与 7 组计数、幂等保留用户改动、保存去重、空册拒绝、中文 JSON 导入、删册进回收站、切换当前）；前端 `tests/connectorCode.test.ts` 8 项。
+- **检查与构建**：完整 `./scripts/check.ps1` 全绿（core 527 passed、command 227 passed、e2e 全绿、前端 155 文件 1663 项全过、类型检查 EXIT=0、vite build 成功）；`./scripts/build.ps1 -DebugBuild` EXIT=0，产物 `target\debug\carre-tauri.exe`（60.9 MB）与 `target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.3 MB）。
+
+
+### 接插件代号改为多级分类选择（2026-12-19 补充）
+
+- **接插件属性弹窗**：`ConnectorDialog.vue` 的「编号」从扁平下拉改为 `el-cascader` 两层级联选择 —— 第一层按线束代号分组（优先显示线束代号册里的名称，如「CA 发动机舱线束」；缺名称时退回「SO 线束」），第二层显示该线束下的接插件代号与用途（如「CA01 · 接仪表线束 1 线束连接器」）。支持关键词搜索、清空与 hover 展开，选中后仅回填接插件代号本身。
+- **手动输入兜底**：新增「手动输入新编号 / 从代号册选择」切换；编辑已有但不在代号册里的自定义编号时自动落到手动输入模式，不丢值。
+- **纯逻辑与测试**：`ui/src/ui/connectorCode.ts` 新增 `codeCascaderOptions()`（按 `PREFIX_ORDER` 分组、优先读线束代号册名称）；`ui/tests/connectorCode.test.ts` 增至 9 项。
+- **检查与构建**：仅改 `ui/`，`./scripts/check.ps1 -Fast` 全绿（core 527、command 227、前端 155 文件 1664 项、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` EXIT=0。
+
+
+### 接插件编号改为方案 C 大选择器弹窗（2026-12-19 补充）
+
+- **交互**：`ConnectorDialog.vue` 的「编号」去掉会跳动的 `el-cascader`，改为固定高度的只读触发器（代号胶囊 + 名称 +「选择」+ 清除按钮）；点击打开固定 720×468 的 `ConnectorCodePicker.vue` 模态选择器：左侧线束分类（`ConnectorCodeGroupList.vue`：CA / EN / EO / IP / RF / SO / DR，带线束名称与条数），右侧搜索默认跨全库匹配代号 / 名称 / 车型配置，三列表格（代号 / 名称 / 车型 / 配置），底部显示已选预览与「取消 / 确定选择」。
+- **键盘与稳定性**：支持 ↑↓ 切行、Enter 确认（搜索时默认选首条）、双击行确认、Esc 只关选择器（window capture 拦下，不连带关闭接插件属性弹窗）。编号字段结构固定（触发器 24px + 模式行 18px + 备注占位 16px），展开/搜索/切分类/选号不再影响底下的接插件弹窗高度。
+- **名称回填**：区分「自动带出的名称」与「用户手改名称」：自动带出或名称为空时换代号跟随更新；用户手改后不再覆盖。
+- **纯逻辑与测试**：`ui/src/ui/connectorCode.ts` 用 `codeGroups()` / `codeGroupLabel()` 替换 `codeCascaderOptions()`（固定分组顺序、线束名称优先、缺省 `XX 线束`、无前缀归「其他 / 未分组」排最后，`sortedEntries()` 同步把无字母前缀排到末尾）；`ui/tests/connectorCode.test.ts` 增至 10 项。
+- **检查与构建**：仅改 `ui/`，`./scripts/check.ps1 -Fast` 全绿（core 527、command 227、前端 155 文件 1665 项、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` EXIT=0（`target\debug\carre-tauri.exe` 61 MB、安装包 11.36 MB）。
+
+### 线束领域颜色设置页（2026-12-19 补充）
+
+- **统一颜色注册**：新增 `ui/src/ui/domainColorDefaults.ts`（默认值 / 校验 / 归一化）、`domainColors.ts`（reactive 运行态 + `ui_extra.harnessDomainColors` 持久化 + 导线色解析）、`domainColorMeta.ts`（字段说明）。只管线束领域语义色，界面主题仍走 `styles/tokens.css` / 配色方案。
+- **设置页入口**：设置左栏新增「线束颜色」，`HarnessColorPane.vue` 分四组：导线颜色（15 色）、线束图纸（16 项 × 浅 / 深两套纸）、图框标题栏（11 项 × 浅 / 深两套）、回路图（23 项 × 浅 / 深两套）；支持单项恢复默认、恢复本组默认、全部恢复默认（删除 `ui_extra` 键）。
+- **接线**：
+  - `harnessBoard/boardPalette.ts`、`boardChrome.ts`、`schematicStyle.ts` 全部从 `domainColors` 取当前值，默认值保持原样；
+  - 导线色统一：`boardPalette.wire`、`WireRowCells` 色点、`PinTableView` 色点、`schematicStyle.wireColor` 共用 `wireColorHex`；色名 / BK 等字母代号 / 黄绿别名走同一张表；未自定义时深色纸仍用提亮默认色，自定义后浅 / 深纸统一；
+  - `BoardCanvas` 监听 `domainColorRevision` 重画；`app.boot` 启动时加载；`BoardWindow` / `SchematicWindow` 挂载时加载，窗口重新获得焦点时重读颜色并刷新；
+  - `SchematicBoardSheetChrome.vue` 图例色、`schematicExport.ts` 导出图框、`sheetHtml.ts` / `sheetStyle.ts` 导出 HTML 的图例与纸面改用当前领域色。
+- **测试**：新增 `ui/tests/domainColors.test.ts` 7 项（坏值回落、导线别名 / 浅深纸解析、持久化与恢复默认、各渲染读取）；`settingsView.test.ts` 新增线束颜色页四组切换用例（共 9 项）。
+- **检查与构建**：仅改 `ui/` + 文档，`./scripts/check.ps1 -Fast` 全绿（core 527、command 227、前端 156 文件 1673 项、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` 通过，产物 `D:\CarRe\target\debug\carre-tauri.exe`（61 MB）与 `D:\CarRe\target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.31 MB）。
+
+### 接插件代号支持连接符与显式分组（2026-12-19 补充）
+
+- **背景**：部分公司的接插件代号写成 `CA-01`、`CA_01` 这类中间带连接符的格式；同时前缀不一定等于实际分组（如 `XH-01` 归到 `CA` 或中文自定义分组），仅靠「代号开头字母」不可靠。
+- **JSON 结构（兼容旧文件，格式版本仍为 1）**：`条目` 每条新增可选字段 `分组`（Rust `CodeEntry.group`，命令层 DTO 为 `group`）；导入 / 保存自动去两端空格，旧版没有该字段时默认为空。设置页导出始终写出 `"分组"`，最小示例改为 `CA-01` + `"分组": "CA"`。说明文档同步到 `docs/connector-codes-json.md`。
+- **分组规则**：`ui/connectorCode.ts` 新增 `entryGroup()`：显式 `分组` 优先（大小写不敏感），留空才按代号前缀自动识别；`CA-01` / `CA_01` 都能识别为 `CA`。筛选、排序、设置页筛子、大选择器分类 / 选中定位 / 搜索小标签全部改用 `entryGroup()`；`CA-01` 的尾部序号按 `01` 参与排序。
+- **界面**：设置 → 接插件代号编辑表把只读「线束」列改为可编辑的「分组」列（占位提示自动识别结果如 `自动（CA）`），筛子改为「全部分组」；大选择器左栏支持中文自定义分组名（代号式分组仍优先显示线束代号册里的中文名）。
+- **测试**：core `connector_code_tests.rs` 增至 8 项（新增 `分组` / `CA-01` 落盘读回与旧 JSON 兼容断言）；前端 `tests/connectorCode.test.ts` 增至 12 项（连接符前缀、显式分组覆盖、自定义分组、导出 / 最小示例字段）。
+- **检查与构建**：完整 `./scripts/check.ps1` 全绿（core 528、command 227、端到端 227、前端 156 文件 1675 项、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` 通过，产物 `D:\CarRe\target\debug\carre-tauri.exe`（61 MB）与 `D:\CarRe\target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.3 MB）。
+
+### 代号册「设为当前」后旧数据回写修复（2026-12-20 补充）
+
+- **原因**：`useTerminalBooks` / `useHarnessCodes` / `useConnectorCodes` 三套模块级缓存里，`reload()` 直接清掉 `pending` 并另起一次加载；设置页挂载时又会各触发一次 `ensure` + `reload`。若旧的读取（如 `api.book(旧册)`）比「设为当前」后的新读取晚返回，就会把旧的 `currentId` / `currentBook` / `summaries` 写回去，表现为部分页面仍显示旧册。
+- **修复**：三套 composable 统一改为「串行队列 + 请求序号」：所有加载 / 切换按调用顺序排队执行，旧请求即使晚返回也会因序号过期被丢弃；`switchTo` 把写当前册与重读放在同一项队列任务里，避免中间插入的 `reload` 读到旧当前册；`summaries` / `currentId` / `currentBook` 在数据全部到位后一次写入。
+- **测试**：新增 `ui/tests/codeBookSwitch.test.ts` 3 项（三套代号册分别覆盖「慢的旧加载晚回来不覆盖刚切好的新册」）。
+- **检查与构建**：仅改 `ui/` + 文档，`./scripts/check.ps1 -Fast` 全绿（core 528、command 227、前端 157 文件 1678 项、类型检查、vite build）；`./scripts/build.ps1 -DebugBuild` 通过，产物 `D:\CarRe\target\debug\carre-tauri.exe`（61 MB）与 `D:\CarRe\target\debug\bundle\nsis\CarRe_1.30.27_x64-setup.exe`（11.31 MB）。
+
+### 代号册设置页改为方案 A：左册架 + 右工作台（2026-12-20 补充）
+
+- **三页统一骨架**：新增 `components/settings/CodebookWorkbench.vue`（240px 左栏 + 右工作区、标题/备注内联编辑、动作栏、状态 pill、筛选条、告警块、紧凑行内编辑表格与底栏说明，全部走语义 token 并适配深色）、`CodebookRail.vue`（代号册搜索、册数、卡片列表、当前在用标记、设为当前/删除、新建/导入）、`CodebookAliasesInput.vue`（逗号/顿号/分号分隔，输入时保留尾分隔符，失焦去重归一）。
+- **端子代号**：`TerminalPane.vue` 改为工作台表格，加入分组胶囊筛选（含「未分组」）、覆盖代号/名称/分组/类型/方向/备注/线径/别名的搜索；加条按当前分组落位，空代号保存时清筛选并定位聚焦；线径 `@change` 才转数字，避免输入 `1.` 被吃小数点。
+- **线束代号**：`HarnessCodePane.vue` 改为工作台表格，加入搜索，每行显示 `EN03` / `EN35` 两个自动编号预览 chip，底栏保留示例。
+- **接插件代号**：`ConnectorCodePane.vue` 改为工作台表格，保留排序、显式/自动分组与「自动（CA）」占位，加入分组胶囊、计数、搜索与加条对齐当前分组。
+- **测试与验证**：新增 `ui/tests/codebookPanes.test.ts` 3 项（端子筛选/加条/别名尾逗号；线束预览与切册；接插件分组筛选与左栏设为当前）；`./scripts/check.ps1 -Fast` 全绿（core 528、command 227、前端 157 文件 1678 项、vue-tsc、vite build），新增 3 项单测单独通过、`vue-tsc --noEmit` 通过；`cargo build -p carre-tauri` 通过并重建 `target/debug/carre-tauri.exe`。端子页首版桌面截图核对后微调了工作台高度（`calc(100vh - 170px)`）与端子表 `min-width: 780px`，消除删除列被挤出与外层纵向滚动。

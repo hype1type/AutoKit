@@ -29,8 +29,6 @@ const props = defineProps<{
 const colorMode = ref<'text' | 'code' | 'chip'>('text')
 const hideEmpty = ref(false)
 
-const palette = paletteFor(false)
-
 const rows = computed<PinViewRow[]>(() =>
   pinViewRows(props.connector, props.pins, props.wires, props.connectors, props.splices, props.pinSets)
 )
@@ -65,6 +63,7 @@ function gaugeText(wire: number | null): string {
 
 function swatch(color: string): string {
   if (!color) return 'transparent'
+  const palette = paletteFor(false)
   return palette.wire[color] ?? palette.wireUnknown
 }
 

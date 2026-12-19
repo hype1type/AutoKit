@@ -31,7 +31,10 @@ vi.mock('../src/api/harness', () => ({
   harnessPower: mocks.harnessPower,
   listDevices: mocks.listDevices,
   harnessProject: mocks.harnessProject,
-  exportBoardPng: vi.fn()
+  exportBoardPng: vi.fn(),
+  saveHarnessDrawingMeta: vi.fn(),
+  emptyDrawingProps: () => ({}),
+  emptyRevision: () => ({ version: 'A', date: '', description: '', by: '' })
 }))
 vi.mock('../src/api/boardWindow', () => ({
   openSchematicWindow: mocks.openSchematicWindow
@@ -317,7 +320,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   })
 
   it('默认进原理图 / A3 图纸，可切模块、泳道（含网络优先）与接线图且不重复读数据', async () => {
-    const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
     expect(wrapper.find('.mode-switch button.active').text()).toBe('原理图')
     expect(wrapper.find('.sub-mode-switch button.active').text()).toBe('A3 图纸')
@@ -368,7 +371,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   })
 
   it('原理图工具栏「独立窗口」带当前项目 / 线束 / 模式开窗；独立窗口里按钮隐藏', async () => {
-    const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
     mocks.openSchematicWindow.mockClear()
     const popout = wrapper.findAll('.toolbar button').find((b) => b.text() === '独立窗口')!
@@ -403,7 +406,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   })
 
   it('顶部三板块：线束图只读打开画板，出图打开图纸文档，共用当前线束', async () => {
-    const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
 
     const harnessBtn = wrapper.findAll('.mode-switch button').find((b) => b.text() === '线束图')!
@@ -428,7 +431,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   })
 
   it('点导线进检查器；自动排布后可保存图纸 / 模块 / 泳道三套版面', async () => {
-    const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
     const hit = wrapper.find('.edge-hit')
     expect(hit.exists()).toBe(true)
@@ -448,5 +451,15 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(Object.keys(layout.blocks).length).toBe(5)
     expect(Object.keys(layout.lanes).length).toBe(5)
     expect(mocks.toastOk).toHaveBeenCalled()
+  })
+
+  it('默认进入网表驱动的功能分页原理图，并保留旧走线模式入口', async () => {
+    const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.find('.func-view').exists()).toBe(true)
+    expect(wrapper.find('.func-svg').exists()).toBe(true)
+    const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
+    expect(labels[0]).toBe('功能原理图')
+    expect(labels).toEqual(expect.arrayContaining(['A3 图纸', '模块', '泳道', '接线图']))
   })
 })

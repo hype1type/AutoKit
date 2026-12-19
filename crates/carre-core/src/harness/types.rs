@@ -1,11 +1,13 @@
 //! 线束的数据类型（只放结构与序列化，不放目录读写）。
 //!
 //! 类型那一列对应现有的块类型（`docs/harness-model.md` §3），实现时不新造类型。
-//! 引用一律用内部 id（`c-0001`），编号（`HX-0101.C03`）只是显示用的。
+//! 引用一律用内部 id（`c-0001`），编号（`EN03`）只是显示用的。
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
+
+use super::functional::{DeviceFunctional, DistributionBox};
 
 /// 孔位三态。
 ///
@@ -162,7 +164,7 @@ impl HarnessHead {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Connector {
     pub id: String,
-    /// 编号 `HX-0101.C03`：自动生成，可改。
+    /// 编号 `EN03`（线束代号 + 两位序号）：自动生成，可改。
     pub code: String,
     /// 名称：给人看的，比如「顶灯 1」「行李架总插头」。图纸上写在编号下面；空 = 显示型号。
     pub name: String,
@@ -187,6 +189,13 @@ pub struct Connector {
     /// 接插件几十个，标完导线就自动继承了（`sheets::wire_sheets`）。
     pub sheets: Vec<String>,
     pub remark: String,
+    /// 图纸视角：`插合面`（默认，从插头正面看）/ `接线面`（从压线侧看，左右镜像）。
+    /// 空 = 未填，图上不猜。
+    pub view_side: String,
+    /// 孔号起始角：`左上` / `右上` / `左下` / `右下`；空 = 默认从左上一路排。
+    pub pin_start: String,
+    /// 锁扣位置：`上` / `下` / `左` / `右` / `无`；空 = 未填。
+    pub latch: String,
 }
 
 impl Connector {
@@ -203,6 +212,9 @@ impl Connector {
             "孔号映射": self.pin_map,
             "所在图页": self.sheets,
             "备注": self.remark,
+            "视角": self.view_side,
+            "孔号起始": self.pin_start,
+            "锁扣": self.latch,
         })
     }
 
@@ -223,6 +235,9 @@ impl Connector {
             pin_map: text_at(value, "孔号映射"),
             sheets: string_list(value.get("所在图页")),
             remark: text_at(value, "备注"),
+            view_side: text_at(value, "视角"),
+            pin_start: text_at(value, "孔号起始"),
+            latch: text_at(value, "锁扣"),
         })
     }
 }
@@ -261,6 +276,10 @@ pub struct Pin {
     pub fuse: String,
     /// 接地点 id（`gp-0001`），空 = 没指定。**只有「接地」孔用**（§21）。
     pub ground: String,
+    /// 绑定的器件 id（`d-0001`）：说明「这个孔接在哪个器件的功能端口上」。
+    pub device_id: String,
+    /// 器件的功能端口 id（继电器 86 / 30 / 87，开关 1 / 2）。
+    pub device_port: String,
     pub remark: String,
 }
 
@@ -280,6 +299,8 @@ impl Pin {
             "端子系列": self.terminal,
             "保险丝": self.fuse,
             "接地点": self.ground,
+            "器件": self.device_id,
+            "功能端口": self.device_port,
             "备注": self.remark,
         })
     }
@@ -306,6 +327,8 @@ impl Pin {
             terminal: text_at(value, "端子系列"),
             fuse: text_at(value, "保险丝"),
             ground: text_at(value, "接地点"),
+            device_id: text_at(value, "器件"),
+            device_port: text_at(value, "功能端口"),
             remark: text_at(value, "备注"),
         })
     }
@@ -411,6 +434,8 @@ pub struct Device {
     pub location: String,
     /// 3D 坐标（预留，由 CATIA 宏回填）。
     pub coord: String,
+    /// 功能定义（2.2）：继电器 / 开关 / 配电盒的对外端口与联动。
+    pub functional: DeviceFunctional,
     pub remark: String,
 }
 
@@ -424,6 +449,7 @@ impl Device {
             "系统": self.system_tag,
             "位置": self.location,
             "坐标": self.coord,
+            "功能定义": serde_json::to_value(&self.functional).unwrap_or(Value::Null),
             "备注": self.remark,
         })
     }
@@ -441,6 +467,11 @@ impl Device {
             system_tag: text_at(value, "系统"),
             location: text_at(value, "位置"),
             coord: text_at(value, "坐标"),
+            functional: value
+                .get("功能定义")
+                .cloned()
+                .and_then(|raw| serde_json::from_value(raw).ok())
+                .unwrap_or_default(),
             remark: text_at(value, "备注"),
         })
     }
@@ -472,6 +503,10 @@ pub struct Fuse {
     pub upstream: String,
     /// 装在哪个保险丝盒（`IP-1` / `发动机舱 R/B`）。自由文本。
     pub place: String,
+    /// 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体，沿用 `place`。
+    pub box_id: String,
+    /// 盒内槽位号（`12` / `A3`）。
+    pub slot: String,
     pub remark: String,
 }
 
@@ -484,6 +519,8 @@ impl Fuse {
             "型式": self.kind,
             "上游": self.upstream,
             "位置": self.place,
+            "配电盒": self.box_id,
+            "槽位": self.slot,
             "备注": self.remark,
         })
     }
@@ -500,6 +537,8 @@ impl Fuse {
             kind: text_at(value, "型式"),
             upstream: text_at(value, "上游"),
             place: text_at(value, "位置"),
+            box_id: text_at(value, "配电盒"),
+            slot: text_at(value, "槽位"),
             remark: text_at(value, "备注"),
         })
     }
@@ -567,6 +606,8 @@ impl GroundPoint {
 pub struct PowerSet {
     pub fuses: Vec<Fuse>,
     pub grounds: Vec<GroundPoint>,
+    /// 配电盒 / 保险丝盒（2.2）：盒体、上游进线；保险丝通过 `box_id` / `slot` 落槽。
+    pub boxes: Vec<DistributionBox>,
 }
 
 /// 一根导线（属线束）。

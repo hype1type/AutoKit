@@ -1,6 +1,11 @@
 /**
  * 线束图纸的调色板：浅色纸（打印/白天）与深色纸（暗色主题）两套。
+ *
+ * 默认值在 `domainColorDefaults.ts`，设置页改完后这里读到的是当前值；
+ * 导线颜色由统一的 `wirePaletteFor` 提供，跟导线表 / 回路图共用一套定义。
  */
+import { domainColors, wirePaletteFor } from '../domainColors'
+
 export interface BoardPalette {
   /** 主干、汇总线、吊线的墨色。 */
   ink: string
@@ -42,76 +47,26 @@ export interface BoardPalette {
   wireUnknown: string
 }
 
-const PALETTE_LIGHT: BoardPalette = {
-  ink: '#1f2430',
-  sheet: '#fbfcfd',
-  houseFill: '#f4f7fc',
-  pinEdge: '#c8d0de',
-  muted: '#6b7280',
-  accent: '#3b58a5',
-  splice: '#6a4bb0',
-  dimText: '#3a4150',
-  freePin: '#c2c9d3',
-  hotFill: '#dce6fa',
-  danger: '#d93b30',
-  ok: '#2e7d32',
-  info: '#ef6c00',
-  halo: { color: '#ffffff', edge: '#8d94a1' },
-  wire: {
-    红: '#d93b30',
-    黑: '#1f2430',
-    白: '#ffffff',
-    蓝: '#1976d2',
-    绿: '#2e7d32',
-    黄: '#e6a400',
-    棕: '#8d6e63',
-    灰: '#9aa1ad',
-    橙: '#ef6c00',
-    紫: '#6a1b9a',
-    粉: '#d4518c'
-  },
-  wireUnknown: '#9aa1ad'
-}
-
-/**
- * 深色纸的取值和 `styles/base.css` 的 `--sheet-bg` / `--text` / `--muted` 同一档，别各写一套。
- * 导线只提亮、不改色相：数据说「绿」，看的还是绿，只是亮到黑底上看得见。
- *
- * 边框比 `--border`（#3a4048）亮一档：护套的底色就是纸色，框再和纸一个亮度，
- * 那一排接插件在没有吊线的地方就只剩一团糊 —— 纸深了，框得相应亮。
- */
-const PALETTE_DARK: BoardPalette = {
-  ink: '#e6e9ef',
-  sheet: '#1a1d22',
-  houseFill: '#1e2229',
-  pinEdge: '#48525f',
-  muted: '#9aa3b2',
-  accent: '#7f9be0',
-  splice: '#b49ae6',
-  dimText: '#c7cdd8',
-  freePin: '#5c6675',
-  hotFill: '#2c3b57',
-  danger: '#ef6b68',
-  ok: '#57b96a',
-  info: '#f29a3d',
-  halo: { color: '#1f2430', edge: '#6f7a8c' },
-  wire: {
-    红: '#ef5a4d',
-    黑: '#1f2430',
-    白: '#ffffff',
-    蓝: '#4c9be8',
-    绿: '#4caf50',
-    黄: '#f0b429',
-    棕: '#a98477',
-    灰: '#aab2be',
-    橙: '#ff8a3d',
-    紫: '#a86bd6',
-    粉: '#e87ab0'
-  },
-  wireUnknown: '#8b94a3'
-}
-
 /** 深色主题用哪套颜色。`dark` 未传就是浅色纸（导出永远走浅色纸，见 `BoardCanvas` 的导出）。 */
 export function paletteFor(dark: boolean | undefined): BoardPalette {
-  return dark === true ? PALETTE_DARK : PALETTE_LIGHT
+  const theme = dark === true ? 'dark' : 'light'
+  const colors = domainColors.board[theme]
+  return {
+    ink: colors.ink,
+    sheet: colors.sheet,
+    houseFill: colors.houseFill,
+    pinEdge: colors.pinEdge,
+    muted: colors.muted,
+    accent: colors.accent,
+    splice: colors.splice,
+    dimText: colors.dimText,
+    freePin: colors.freePin,
+    hotFill: colors.hotFill,
+    danger: colors.danger,
+    ok: colors.ok,
+    info: colors.info,
+    halo: { color: colors.haloColor, edge: colors.haloEdge },
+    wire: wirePaletteFor(theme === 'dark'),
+    wireUnknown: colors.wireUnknown
+  }
 }

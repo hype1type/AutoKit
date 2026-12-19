@@ -159,8 +159,8 @@ describe('导线颜色下拉：英文代号 + 中文色名', () => {
     const row = mountRow()
     const selects = row.findAllComponents({ name: 'ElSelectV2' })
     const colorOptions = selects[0].props('options') as { value: string; label: string }[]
-    expect(colorOptions.find((item) => item.value === '黄')).toEqual({ value: '黄', label: 'Y黄色' })
-    expect(colorOptions.find((item) => item.value === '红')).toEqual({ value: '红', label: 'R红色' })
+    expect(colorOptions.find((item) => item.value === '黄')).toEqual({ value: '黄', label: 'Y 黄色' })
+    expect(colorOptions.find((item) => item.value === '红')).toEqual({ value: '红', label: 'R 红色' })
     // 第二个下拉是条色，共用同一张表
     expect(selects[1].props('options')).toEqual(colorOptions)
   })

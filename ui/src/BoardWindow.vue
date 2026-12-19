@@ -15,6 +15,7 @@ import { listen } from '@tauri-apps/api/event'
 import { boardWindowContext, type BoardWindowContext } from './api/boardWindow'
 import { setHarnessProject } from './api/harness'
 import { uiState } from './api/settings'
+import { loadDomainColors } from './ui/domainColors'
 import { reportError } from './ui/errors'
 
 // 画板（连同绘制层）很大，异步加载：别因为独立窗口的入口把它塞进主 chunk，
@@ -46,6 +47,8 @@ onMounted(async () => {
   } catch {
     /* 读不到主题就用默认亮色 */
   }
+  // 独立窗口是新 JS 上下文：领域颜色也要自己读一次
+  await loadDomainColors().catch(() => undefined)
 
   try {
     adopt(await boardWindowContext())
@@ -62,7 +65,14 @@ onMounted(async () => {
 
   try {
     unlistenFocus = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused && ctx.value !== null) reloadKey.value += 1
+      if (focused && ctx.value !== null) {
+        // 切回窗口时顺带重读领域颜色：主窗口刚在设置里改完，不用重开窗口
+        void loadDomainColors(true)
+          .catch(() => undefined)
+          .then(() => {
+            if (ctx.value !== null) reloadKey.value += 1
+          })
+      }
     })
   } catch {
     /* 拿不到窗口焦点事件就不自动重读，不影响看图 */

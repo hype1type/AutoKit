@@ -19,6 +19,7 @@ import {
   listDevices,
   listHarness,
   loadHarness,
+  type HarnessDoc,
   type HarnessRow
 } from '../api/harness'
 import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
@@ -30,8 +31,10 @@ import {
   type SchematicDoc
 } from '../api/schematic'
 import BoardCanvas from '../components/harness/BoardCanvas.vue'
+import DrawingMetaDialog from '../components/common/DrawingMetaDialog.vue'
 import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
+import FunctionalSchematicView from '../components/schematic/FunctionalSchematicView.vue'
 import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
@@ -39,10 +42,13 @@ import SchematicSearch from '../components/schematic/SchematicSearch.vue'
 import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
 import { buildBoardModel, type BoardModel, type BoardView } from '../ui/schematicBoard'
+import { buildNetlistModel, type NetlistModel } from '../ui/netlistModel'
+import { resolveDrawingMeta } from '../ui/drawingSheet'
+import { VIEW_SCOPE_NOTES } from '../ui/schematicBoardCopy'
 import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '../ui/schematic'
 import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSearch'
 
-type ViewMode = 'wire' | BoardView
+type ViewMode = 'functional' | 'wire' | BoardView
 type Section = 'schematic' | 'harness' | 'export'
 
 const props = withDefaults(
@@ -55,7 +61,7 @@ const props = withDefaults(
     /** 独立窗口重新获得焦点时 +1：只重读当前视图数据，不重置缩放。 */
     reloadKey?: number
   }>(),
-  { initialMode: 'sheet', initialHarness: '', standalone: false, reloadKey: 0 }
+  { initialMode: 'functional', initialHarness: '', standalone: false, reloadKey: 0 }
 )
 
 const app = useAppStore()
@@ -67,6 +73,7 @@ const sections: { id: Section; label: string; title: string }[] = [
 ]
 
 const modes: { id: ViewMode; label: string; title: string }[] = [
+  { id: 'functional', label: '功能原理图', title: '网表驱动的功能分页原理图：短线 + 网络标号 + 跨页引用' },
   { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台' },
   { id: 'blocks', label: '模块', title: '整束电气原理图 · 模块化图纸（四区卡片）' },
   { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' },
@@ -78,6 +85,16 @@ const mode = ref<ViewMode>(props.initialMode)
 const harnesses = ref<HarnessRow[]>([])
 const harnessId = ref('')
 const doc = ref<SchematicDoc | null>(null)
+/** 图纸属性来源：整束 meta（标题栏 / 修订记录）。 */
+const boardDoc = ref<HarnessDoc | null>(null)
+const metaOpen = ref(false)
+const boardKind = computed(() => {
+  if (mode.value === 'functional') return '线束功能原理图（分页）'
+  if (mode.value === 'blocks') return '线束电气原理图（模块化图纸）'
+  if (mode.value === 'lanes') return '线束电气原理图（泳道）'
+  return '线束电气原理图（A3 图纸）'
+})
+const drawingMeta = computed(() => resolveDrawingMeta(boardDoc.value ?? {}, boardKind.value))
 const connectorId = ref('')
 const selection = ref<SchematicSelection>(null)
 const filters = ref<SchematicFilters>({ query: '', issueOnly: false, kind: '' })
@@ -88,6 +105,7 @@ let indexSeq = 0
 
 // 整束原理图（A3 图纸 / 模块 / 泳道共用；泳道里再切网络优先）
 const board = ref<BoardModel | null>(null)
+const netlist = ref<NetlistModel | null>(null)
 const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {} })
 const boardBusy = ref(false)
 const boardKey = ref(0)
@@ -107,6 +125,15 @@ const harnessTitle = computed(() => {
   const row = currentHarness.value
   return row ? `${row.code} ${row.name}`.trim() : ''
 })
+const scopeNote = computed(() => {
+  if (section.value === 'schematic' && mode.value === 'functional') {
+    return '功能原理图 = 网表驱动的分页视图：元件只画到网络标号（短线 + 标号），跨页只留 →Pn 引用；物理分支与段长看「线束图」'
+  }
+  if (section.value === 'schematic' && mode.value === 'wire') {
+    return '接线图 = 单只接插件的孔位接线视图（孔位 / 线号 / 去向），不是整束原理图；物理分支与段长看「线束图」'
+  }
+  return VIEW_SCOPE_NOTES[section.value]
+})
 const hintText = computed(() => {
   if (section.value === 'harness') {
     return '只读视图 · 线束图按走向数据现算；改结构请去线束清单的「走向」'
@@ -114,9 +141,11 @@ const hintText = computed(() => {
   if (section.value === 'export') {
     return '以已保存数据为准 · 勾选要包含的图纸块，导出单文件 HTML'
   }
-  return mode.value === 'wire'
-    ? '只读视图 · 图由导线表和孔位表生成，改线请回导线表'
-    : '只读视图 · 整束原理图由导线 / 孔位 / 电源数据自动生成'
+  return mode.value === 'functional'
+    ? '只读视图 · 由网表自动分页（电源 / 搭铁 / 功能模块 / 针脚表），点网络标号高亮、点 →Pn 跳页'
+    : mode.value === 'wire'
+      ? '只读视图 · 图由导线表和孔位表生成，改线请回导线表'
+      : '只读视图 · 整束原理图由导线 / 孔位 / 电源数据自动生成'
 })
 
 function freshFilters(): SchematicFilters {
@@ -194,6 +223,8 @@ async function loadBoard(id: string): Promise<void> {
       splices: wireDoc.splices
     })
     board.value = buildBoardModel({ harness: harnessDoc, wires: wireDoc, power, devices })
+    netlist.value = buildNetlistModel({ harness: harnessDoc, wires: wireDoc, power, devices })
+    boardDoc.value = harnessDoc
     boardLayout.value = {
       sheet: saved?.sheet && typeof saved.sheet === 'object' ? saved.sheet : {},
       blocks: saved?.blocks && typeof saved.blocks === 'object' ? saved.blocks : {},
@@ -201,7 +232,10 @@ async function loadBoard(id: string): Promise<void> {
     }
     boardKey.value++
   } catch (error) {
-    if (seq === boardSeq) board.value = null
+    if (seq === boardSeq) {
+      board.value = null
+      netlist.value = null
+    }
     toastError(error, '读原理图数据失败')
   } finally {
     if (seq === boardSeq) boardBusy.value = false
@@ -289,6 +323,7 @@ function onHarness(id: string): void {
   history.value = []
   doc.value = null
   board.value = null
+  netlist.value = null
   loadCurrent(id)
 }
 
@@ -488,6 +523,8 @@ watch(
       >刷新</el-button>
     </header>
 
+    <p class="scope-note" role="note">{{ scopeNote }}</p>
+
     <p v-if="!harnesses.length && !busy && !boardBusy" class="empty">
       还没有线束。先去「线束清单」建一条，再把导线录进去。
     </p>
@@ -516,21 +553,39 @@ watch(
         />
       </div>
 
+      <FunctionalSchematicView
+        v-else-if="mode === 'functional' && netlist"
+        :model="netlist"
+        :meta="drawingMeta"
+      />
+
       <SchematicBoardWorkbench
-        v-else-if="mode !== 'wire' && board"
+        v-else-if="mode !== 'wire' && mode !== 'functional' && board"
         :key="boardKey"
         :model="board"
         :view="mode"
         :saved-layout="boardLayout"
         :saving="layoutSaving"
+        :meta="drawingMeta"
         @save-layout="onSaveLayout"
         @navigate="navigateEdit"
+        @open-meta="metaOpen = true"
       />
-
       <p v-else-if="loading" class="empty">{{ mode === 'wire' ? '读取接线图…' : '读取原理图数据…' }}</p>
       <p v-else class="empty">
         {{ mode === 'wire' ? '这条线束暂时画不出接线图。' : '这条线束暂时画不出整束原理图。' }}
       </p>
+      <DrawingMetaDialog
+        :open="metaOpen"
+        :harness-id="harnessId"
+        :code="boardDoc?.code ?? ''"
+        :name="boardDoc?.name ?? ''"
+        :drawings="boardDoc?.drawings ?? []"
+        :drawing-props="boardDoc?.drawingProps"
+        :revisions="boardDoc?.revisions"
+        @close="metaOpen = false"
+        @saved="(next) => (boardDoc = next)"
+      />
     </template>
 
     <div v-else-if="section === 'harness'" class="harness-board">
@@ -614,11 +669,25 @@ watch(
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .hint {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted, #6b7280);
+}
+.scope-note {
+  margin: 0;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  background: var(--panel-alt, #f7f8fa);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted, #6b7280);
+}
+:global(html.dark) .scope-note {
+  background: #1c2129;
+  color: #a8b0bd;
 }
 .fill {
   flex: 1 1 auto;

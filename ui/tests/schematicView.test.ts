@@ -32,7 +32,10 @@ vi.mock('../src/api/harness', () => ({
   harnessPower: mocks.harnessPower,
   listDevices: mocks.listDevices,
   harnessProject: () => 'p-0003',
-  exportBoardPng: vi.fn()
+  exportBoardPng: vi.fn(),
+  saveHarnessDrawingMeta: vi.fn(),
+  emptyDrawingProps: () => ({}),
+  emptyRevision: () => ({ version: 'A', date: '', description: '', by: '' })
 }))
 vi.mock('../src/api/boardWindow', () => ({
   openSchematicWindow: vi.fn(async () => true)

@@ -1,9 +1,30 @@
 /**
  * 导出 HTML 的样式表：顶栏、左右双栏、图纸查看器、右栏明细、窄屏堆叠与打印。
  * 单独成文件，免得 sheetHtml.ts 超出纯函数 400 行上限。
+ *
+ * 图面语义色（纸底、图框、图例符号、导线样例）从领域颜色取，设置页改完导出跟着变；
+ * 工作区界面的灰阶仍留在样式表里（那是查看器外壳，不是图纸本身）。
  */
-export const SHEET_CSS = `
-  :root { color-scheme: light; }
+import { wireColorHex, domainColors } from '../domainColors'
+import { paletteFor } from './boardPalette'
+
+export function sheetCss(): string {
+  const pal = paletteFor(false)
+  const chrome = domainColors.chrome.light
+  return `
+  :root {
+    color-scheme: light;
+    --sheet-bg: ${pal.sheet};
+    --chrome-panel: ${chrome.panel};
+    --chrome-border: ${chrome.border};
+    --chrome-ink: ${pal.ink};
+    --chrome-muted: ${pal.muted};
+    --chrome-splice: ${pal.splice};
+    --chrome-ground: ${chrome.ground};
+    --chrome-info: ${pal.info};
+    --wire-blue: ${wireColorHex('蓝')};
+    --wire-red: ${wireColorHex('红')};
+  }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body {
@@ -84,7 +105,7 @@ export const SHEET_CSS = `
   .viewer-stage.dragging { cursor: grabbing; }
   .stage {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform;
-    background: #fbfcfd; border-radius: 3px;
+    background: var(--sheet-bg); border-radius: 3px;
     box-shadow: 0 1px 3px rgba(31, 36, 48, .12), 0 16px 40px -22px rgba(31, 36, 48, .55);
   }
   .stage svg { display: block; max-width: none; }
@@ -110,16 +131,41 @@ export const SHEET_CSS = `
   .doc-nav .nav-note { margin-left: auto; color: #8d94a1; font-size: 10.5px; white-space: nowrap; }
   .doc-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 26px; scroll-behavior: smooth; }
   .paper {
-    max-width: 980px; margin: 0 auto; background: #fff; padding: 18px 20px 24px;
+    max-width: 980px; margin: 0 auto; background: var(--chrome-panel); padding: 18px 20px 24px;
     border-radius: 4px; box-shadow: 0 1px 3px rgba(31, 36, 48, .08), 0 10px 28px -18px rgba(31, 36, 48, .35);
   }
 
   table.titleblock { width: 100%; border-collapse: collapse; }
-  table.titleblock th, table.titleblock td { border: 1px solid #c8d0de; padding: 5px 8px; text-align: left; vertical-align: top; }
+  table.titleblock th, table.titleblock td { border: 1px solid var(--chrome-border); padding: 5px 8px; text-align: left; vertical-align: top; }
   table.titleblock th { width: 72px; background: #f4f7fc; color: #6b7280; font-weight: 500; white-space: nowrap; }
   .paper-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
   .paper-head b { font-size: 13px; }
   .paper-head span { color: #6b7280; font-size: 11px; }
+  .tb-kind { color: #6b7280; font-style: normal; font-size: 11px; margin-left: 8px; }
+  .legend, .revs { margin-top: 10px; border: 1px solid var(--chrome-border); border-radius: 5px; padding: 8px 10px; background: var(--sheet-bg); }
+  .legend > b, .revs > b { display: block; margin-bottom: 6px; font-size: 11.5px; }
+  .legend ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; }
+  .legend li { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #3a4150; }
+  .lg { display: inline-block; width: 20px; height: 12px; flex: none; position: relative; }
+  .lg-joint::before { content: ''; position: absolute; left: 2px; right: 2px; top: 5px; height: 1.5px; background: var(--chrome-ink); box-shadow: 8px -4px 0 -0.2px var(--chrome-ink); }
+  .lg-joint::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--chrome-ink); }
+  .lg-cross::before { content: ''; position: absolute; left: 1px; right: 1px; top: 5px; height: 1.5px; background: var(--chrome-ink); }
+  .lg-cross::after { content: ''; position: absolute; left: 6px; top: 0; width: 8px; height: 6px; border-radius: 8px 8px 0 0; border: 1.5px solid var(--chrome-ink); border-bottom: 0; background: var(--sheet-bg); }
+  .lg-splice::before { content: ''; position: absolute; left: 4px; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid var(--chrome-splice); box-sizing: border-box; }
+  .lg-splice::after { content: ''; position: absolute; left: 7.5px; top: 4.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--chrome-splice); }
+  .lg-ground::before { content: ''; position: absolute; left: 1px; top: 3px; width: 18px; height: 2px; background: var(--chrome-ground); box-shadow: 0 4px 0 -0.3px var(--chrome-ground), 0 8px 0 -0.3px var(--chrome-ground); }
+  .lg-branch::before { content: ''; position: absolute; left: 4px; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--chrome-ink); box-sizing: border-box; background: var(--sheet-bg); }
+  .lg-open::before { content: ''; position: absolute; left: 1px; top: 5px; width: 17px; border-top: 1.5px dashed var(--chrome-info); transform: rotate(-22deg); }
+  .lg-open::after { content: ''; position: absolute; left: 14px; top: 0; width: 5px; height: 5px; border-radius: 50%; border: 1.4px solid var(--chrome-info); background: var(--sheet-bg); box-sizing: border-box; }
+  .lg-male::before, .lg-female::before { content: ''; position: absolute; left: 1px; top: 1px; width: 18px; height: 10px; border-radius: 4px; border: 1.6px solid var(--chrome-ink); box-sizing: border-box; background: transparent; }
+  .lg-male::after { content: ''; position: absolute; left: 7px; top: 10px; width: 6px; height: 3px; background: var(--chrome-ink); }
+  .lg-female::after { content: ''; position: absolute; left: 7px; top: 7px; width: 6px; height: 3px; background: var(--sheet-bg); }
+  .lg-blank::before { content: '×'; position: absolute; left: 3px; top: -2px; font-size: 13px; line-height: 12px; color: #9aa1ad; }
+  .lg-blank::after { content: ''; position: absolute; right: 0; bottom: 0; width: 5px; height: 5px; background: var(--chrome-muted); border-radius: 1px; }
+  .lg-reserved::before { content: '1'; position: absolute; left: 4px; top: 1px; width: 10px; height: 10px; border-radius: 50%; border: 1.3px dashed var(--chrome-muted); box-sizing: border-box; font-size: 7px; line-height: 8px; text-align: center; color: var(--chrome-muted); }
+  .lg-wire::before { content: ''; position: absolute; left: 1px; right: 1px; top: 3px; height: 2px; background: var(--wire-blue); }
+  .lg-wire::after { content: ''; position: absolute; left: 1px; right: 1px; top: 8px; height: 2px; background: var(--wire-red); }
+  .revs .grid { min-width: 0; margin-top: 2px; }
 
   .sec { margin-top: 20px; }
   .sec:first-of-type { margin-top: 18px; }
@@ -196,3 +242,4 @@ export const SHEET_CSS = `
     @page { size: A4 landscape; margin: 10mm; }
   }
 `
+}

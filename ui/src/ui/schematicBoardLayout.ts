@@ -13,6 +13,7 @@
 import type { BoardModel, BoardView } from './schematicBoard'
 import { BLOCK_ZONE_W, BLOCK_ZONE_X } from './schematicBoardAuto'
 import { routeEdges, type EdgeInput } from './schematicBoardRouter'
+import { buildWireAnnotation } from './wireAnnotation'
 
 export { autoBoardLayout, mergeBoardLayout } from './schematicBoardAuto'
 
@@ -55,6 +56,8 @@ export interface RenderedBoardEdge {
   no: string
   label: string
   color: string
+  /** 2.5：与其它边交叉处的半圆跨线桥（横线向上凸 / 竖线向右凸）。 */
+  bridges?: { x: number; y: number; axis: 'h' | 'v' }[]
 }
 
 function blockZones(model: BoardModel, width: number, height: number): BoardZone[] {
@@ -125,7 +128,13 @@ export function buildBoardGeometry(
 ): BoardGeometry {
   const byKey = new Map(model.nodes.map((node) => [node.key, node]))
   const inputs: EdgeInput[] = []
+  let row = 0
   for (const wire of model.wires) {
+    row += 1
+    const signal =
+      (wire.from.pin ? model.pinIndex[`${wire.from.nodeKey}#${wire.from.pin}`]?.signal : '') ||
+      (wire.to.pin ? model.pinIndex[`${wire.to.nodeKey}#${wire.to.pin}`]?.signal : '') ||
+      ''
     inputs.push({
       key: `wire:${wire.id}`,
       kind: 'wire',
@@ -134,6 +143,14 @@ export function buildBoardGeometry(
       to: wire.to,
       no: wire.no,
       label: wire.no,
+      levels: buildWireAnnotation({
+        no: wire.no,
+        size: wire.size,
+        color: wire.color,
+        color2: wire.color2,
+        signal,
+        tableRow: row
+      }),
       color: ''
     })
   }

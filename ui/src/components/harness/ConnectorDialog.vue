@@ -21,6 +21,10 @@ import type { PartRow } from '../../api/electric'
 import type { ConnectorRow, DeviceRow, MateRow } from '../../api/harness'
 import { deviceOptions, mateHint, mateOptions } from '../../ui/harnessPick'
 import { sheetsText } from '../../ui/harnessIndex'
+import { useConnectorCodes } from '../../composables/useConnectorCodes'
+import { useHarnessCodes } from '../../composables/useHarnessCodes'
+import { findCodeEntry } from '../../ui/connectorCode'
+import ConnectorCodePicker from './ConnectorCodePicker.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -50,9 +54,26 @@ const emit = defineEmits<{
 }>()
 
 const ROLES = ['插头', '插座', '无线']
+const VIEW_SIDES = ['插合面', '接线面']
+const PIN_STARTS = ['左上', '右上', '左下', '右下']
+const LATCHES = ['上', '下', '左', '右', '无']
 
 const form = ref<ConnectorRow>(empty())
 const sheetsTextValue = ref('')
+
+/** 当前接插件代号册（设置 → 接插件代号）：编号大选择器的候选与名称回填来源。 */
+const { entries: codeEntries, currentBook: codeBook } = useConnectorCodes()
+const { entries: harnessCodeEntries } = useHarnessCodes()
+const selectedCodeEntry = computed(() => findCodeEntry(codeEntries.value, form.value.code))
+
+/** 大选择器是否打开（方案 C：编号字段本身保持只读触发器，不动弹窗高度）。 */
+const codePickerOpen = ref(false)
+
+/** 名称是否由代号自动带出：是的话换代号时跟着更新，用户手改过就不再覆盖。 */
+const nameAuto = ref(false)
+
+/** 不在代号册里的自定义编号：切回普通输入框手输，避免选择器只认册内节点。 */
+const manualCode = ref(false)
 
 /** 新建器件那一小段（只在动手时才展开，不占常态版面）。 */
 const newDevice = ref(false)
@@ -71,7 +92,10 @@ function empty(): ConnectorRow {
     mate: '',
     pinMap: '',
     sheets: [],
-    remark: ''
+    remark: '',
+    viewSide: '',
+    pinStart: '',
+    latch: ''
   }
 }
 
@@ -101,8 +125,19 @@ watch(
   () => [props.modelValue, props.connector] as const,
   ([open, item]) => {
     if (!open || !item) return
-    form.value = { ...item, sheets: [...item.sheets] }
+    form.value = {
+      ...item,
+      sheets: [...item.sheets],
+      viewSide: item.viewSide ?? '',
+      pinStart: item.pinStart ?? '',
+      latch: item.latch ?? ''
+    }
     sheetsTextValue.value = item.sheets.join('、')
+    const hit = findCodeEntry(codeEntries.value, item.code)
+    manualCode.value = Boolean(item.code.trim()) && !hit
+    // 名称为空、或与当前代号的册内名称一致 → 视为自动带出，换号时继续跟着更新
+    nameAuto.value = !item.name.trim() || (hit?.name ?? '').trim() === item.name.trim()
+    codePickerOpen.value = false
     newDevice.value = false
     deviceTag.value = ''
     deviceName.value = ''
@@ -114,6 +149,30 @@ watch(
 function onModelChange(model: string): void {
   const part = props.housings.find((item) => item.code === model)
   if (part?.cavities) form.value.cavities = part.cavities
+}
+
+/** 大选择器确认：回填编号；名称空着或仍是自动带出的，就跟着带出用途，手改过不覆盖。 */
+function onCodeChange(code: string): void {
+  form.value.code = code
+  const hit = findCodeEntry(codeEntries.value, code)
+  if (hit && (!form.value.name.trim() || nameAuto.value)) {
+    form.value.name = hit.name ?? ''
+    nameAuto.value = true
+  }
+}
+
+function clearCode(): void {
+  form.value.code = ''
+  codePickerOpen.value = false
+}
+
+function onNameInput(): void {
+  nameAuto.value = false
+}
+
+function toggleManualCode(): void {
+  manualCode.value = !manualCode.value
+  codePickerOpen.value = false
 }
 
 async function saveNewDevice(): Promise<void> {
@@ -144,13 +203,58 @@ function submit(): void {
 <template>
   <el-dialog v-model="visible" title="接插件属性" width="560px" append-to-body>
     <div class="grid">
-      <label class="field">
+      <div class="field code-field">
         <span>编号</span>
-        <el-input v-model="form.code" size="small" placeholder="保存后自动分配 HX-0101.C01" />
-      </label>
+        <template v-if="!manualCode">
+          <div class="code-control">
+            <button
+              type="button"
+              class="code-trigger"
+              :class="{ empty: !form.code, 'has-code': Boolean(form.code) }"
+              aria-haspopup="dialog"
+              @click="codePickerOpen = true"
+            >
+              <span v-if="form.code" class="code-pill">{{ form.code }}</span>
+              <span class="code-text">
+                {{ form.code ? selectedCodeEntry?.name || '（未填名称）' : '按分组 → 接插件选择' }}
+              </span>
+              <span class="code-action">选择</span>
+            </button>
+            <button
+              v-if="form.code"
+              type="button"
+              class="code-clear"
+              aria-label="清除编号"
+              title="清除编号"
+              @click="clearCode"
+            >
+              ×
+            </button>
+          </div>
+        </template>
+        <el-input
+          v-else
+          v-model="form.code"
+          size="small"
+          placeholder="手输编号（如 EN03、CA-01）或留空自动编号"
+        />
+        <span class="code-mode">
+          <el-button link size="small" type="primary" @click="toggleManualCode">
+            {{ manualCode ? '从代号册选择' : '手动输入新编号' }}
+          </el-button>
+        </span>
+        <span class="code-note" :title="selectedCodeEntry?.note || ''">
+          {{ selectedCodeEntry?.note ? `车型 / 配置：${selectedCodeEntry.note}` : '' }}
+        </span>
+      </div>
       <label class="field">
         <span>名称</span>
-        <el-input v-model="form.name" size="small" placeholder="图纸上显示，如 顶灯 1；空 = 显示型号" />
+        <el-input
+          v-model="form.name"
+          size="small"
+          placeholder="图纸上显示，如 顶灯 1；空 = 显示型号"
+          @input="onNameInput"
+        />
       </label>
       <label class="field">
         <span>型号</span>
@@ -179,6 +283,25 @@ function submit(): void {
         <span>角色</span>
         <el-select v-model="form.role" size="small" clearable placeholder="公 / 母">
           <el-option v-for="role in ROLES" :key="role" :label="role" :value="role" />
+        </el-select>
+      </label>
+
+      <label class="field">
+        <span>图纸视角</span>
+        <el-select v-model="form.viewSide" size="small" clearable placeholder="未填（图上不猜）">
+          <el-option v-for="item in VIEW_SIDES" :key="item" :label="item" :value="item" />
+        </el-select>
+      </label>
+      <label class="field">
+        <span>孔号起始</span>
+        <el-select v-model="form.pinStart" size="small" clearable placeholder="默认左上起">
+          <el-option v-for="item in PIN_STARTS" :key="item" :label="item" :value="item" />
+        </el-select>
+      </label>
+      <label class="field">
+        <span>锁扣</span>
+        <el-select v-model="form.latch" size="small" clearable placeholder="未填">
+          <el-option v-for="item in LATCHES" :key="item" :label="item" :value="item" />
         </el-select>
       </label>
 
@@ -235,6 +358,10 @@ function submit(): void {
       </label>
     </div>
 
+    <p v-if="codeEntries.length" class="tip">
+      编号候选来自 设置 → 接插件代号 的当前册「{{ codeBook?.name || codeBook?.id }}」（{{ codeEntries.length }} 条）；
+      选中后会带出名称（已有自定义名称不覆盖），手动输入新编号也可以。
+    </p>
     <p v-if="mateNote" class="tip">{{ mateNote }}</p>
     <p v-if="cavitiesChanged" class="warn">
       孔数从 {{ connector?.cavities }} 改成了 {{ form.cavities }}：保存后孔位表按新孔数重铺，
@@ -262,6 +389,15 @@ function submit(): void {
       <el-button size="small" type="primary" @click="submit">确定</el-button>
     </template>
   </el-dialog>
+
+  <ConnectorCodePicker
+    v-model="codePickerOpen"
+    :entries="codeEntries"
+    :harness-entries="harnessCodeEntries"
+    :book-name="codeBook?.name || codeBook?.id"
+    :current-code="form.code"
+    @confirm="onCodeChange"
+  />
 </template>
 
 <style scoped>
@@ -285,6 +421,141 @@ function submit(): void {
 .field > span {
   font-size: 12px;
   color: var(--muted);
+}
+
+.code-field {
+  min-width: 0;
+}
+
+.code-control {
+  position: relative;
+  display: flex;
+  height: 24px;
+}
+
+.code-trigger {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 34px 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.code-trigger.has-code {
+  padding-right: 54px;
+}
+
+.code-trigger:hover {
+  border-color: var(--color-border-strong);
+}
+
+.code-trigger:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.code-pill {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.code-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.code-trigger.empty .code-text {
+  font-size: 11.5px;
+  color: var(--color-text-placeholder);
+}
+
+.code-action {
+  position: absolute;
+  right: 7px;
+  top: 0;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.code-clear {
+  position: absolute;
+  right: 32px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hint-text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.code-clear:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.code-note {
+  display: block;
+  height: 16px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--hint-text);
+}
+
+.code-mode {
+  display: flex;
+  align-items: center;
+  height: 18px;
+  line-height: 18px;
+}
+
+.code-mode :deep(.el-button) {
+  padding: 0;
+  height: auto;
+  font-size: 11px;
 }
 
 .warn {

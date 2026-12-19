@@ -21,6 +21,7 @@ import {
 } from './api/boardWindow'
 import { setHarnessProject } from './api/harness'
 import { uiState } from './api/settings'
+import { loadDomainColors } from './ui/domainColors'
 import { reportError } from './ui/errors'
 
 // 原理图工作台很大，异步加载：别因为独立窗口入口把它塞进主 chunk，
@@ -61,6 +62,7 @@ onMounted(async () => {
   } catch {
     /* 读不到主题就用默认亮色 */
   }
+  await loadDomainColors().catch(() => undefined)
 
   try {
     adopt(await schematicWindowContext())
@@ -78,7 +80,13 @@ onMounted(async () => {
 
   try {
     unlistenFocus = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused && ctx.value !== null) reloadKey.value += 1
+      if (focused && ctx.value !== null) {
+        void loadDomainColors(true)
+          .catch(() => undefined)
+          .then(() => {
+            if (ctx.value !== null) reloadKey.value += 1
+          })
+      }
     })
   } catch {
     /* 拿不到窗口焦点事件就不自动重读，不影响看图 */

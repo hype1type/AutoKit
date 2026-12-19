@@ -9,6 +9,7 @@
 //! 线束**不进 AppState 快照**：它按需从磁盘读（一束一目录、孔位分片），
 //! 不像电器库那样「边打字边查」。列表页读 `index.json`，打开详情才读 meta。
 
+mod extras;
 mod harness_group_rows;
 mod harness_power_rows;
 mod harness_rows;
@@ -20,6 +21,7 @@ mod recycle;
 mod schematic;
 mod splices;
 mod wires;
+pub use extras::*;
 pub use harness_group_rows::*;
 pub use harness_power_rows::*;
 pub use harness_rows::*;
@@ -35,7 +37,7 @@ pub use wires::*;
 use tauri::State;
 
 use carre_core::electric::Electric;
-use carre_core::harness::{self, Harness, Node, PinSet, Segment};
+use carre_core::harness::{self, DrawingProps, Harness, Node, PinSet, RevisionEntry, Segment};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -87,6 +89,8 @@ pub fn load(project: &str, id: &str) -> CmdResult<HarnessDoc> {
         name: harness.name.clone(),
         remark: harness.remark.clone(),
         drawings: harness.drawings.clone(),
+        drawing_props: harness.drawing_props.clone(),
+        revisions: harness.revisions.clone(),
         connectors: harness.connectors.iter().map(ConnectorRow::of).collect(),
         pins: sets.iter().map(PinSetRow::of).collect(),
         progress: ProgressRow::of(&progress),
@@ -110,6 +114,13 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
     harness.name = row.name;
     harness.remark = row.remark;
     harness.drawings = row.drawings;
+    harness.drawing_props = row.drawing_props.normalized();
+    harness.revisions = row
+        .revisions
+        .into_iter()
+        .map(RevisionEntry::normalized)
+        .filter(|entry| !entry.is_blank())
+        .collect();
 
     // 界面传回来的是「这一条线束现在有哪些接插件」。整份换掉，但**新行（id 空）
     // 要边走边分配**：先 clear 再逐条 add，后面那条才能看到前面刚分配的 id 与编号。
@@ -162,6 +173,55 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
     Ok(HarnessRow::of(&head))
 }
 
+/// 只保存图纸属性和修订记录（1.1 / 1.2）。
+///
+/// 和 `save` 分开：标题栏在图纸窗口里改，和线束清单整份保存互不覆盖。
+pub fn save_drawing_meta(
+    project: &str,
+    harness_id: &str,
+    props: DrawingProps,
+    revisions: Vec<RevisionEntry>,
+) -> CmdResult<HarnessDoc> {
+    let mut harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
+    let before = harness.clone();
+    harness.drawing_props = props.normalized();
+    harness.revisions = revisions
+        .into_iter()
+        .map(RevisionEntry::normalized)
+        .filter(|entry| !entry.is_blank())
+        .collect();
+    if before != harness {
+        before
+            .snapshot_before_change()
+            .map_err(invalid_owned)?;
+    }
+    harness::save(project.trim(), &harness).map_err(invalid_owned)?;
+    let progress = {
+        let sets: Vec<PinSet> = harness
+            .connectors
+            .iter()
+            .map(|connector| harness.load_pins(&connector.id))
+            .collect();
+        harness::progress_of(&harness.connectors, &sets)
+    };
+    Ok(HarnessDoc {
+        id: harness.id.clone(),
+        code: harness.code.clone(),
+        name: harness.name.clone(),
+        remark: harness.remark.clone(),
+        drawings: harness.drawings.clone(),
+        drawing_props: harness.drawing_props.clone(),
+        revisions: harness.revisions.clone(),
+        connectors: harness.connectors.iter().map(ConnectorRow::of).collect(),
+        pins: harness
+            .connectors
+            .iter()
+            .map(|connector| PinSetRow::of(&harness.load_pins(&connector.id)))
+            .collect(),
+        progress: ProgressRow::of(&progress),
+    })
+}
+
 /// 删一条线束（目录进本项目回收站，不真删）。
 pub fn delete(project: &str, id: &str) -> CmdResult<bool> {
     harness::delete(project.trim(), id.trim()).map_err(invalid_owned)?;
@@ -206,6 +266,25 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
     // 保险丝 / 接地点的引用当场校验：悬空引用看着像填好了（图上画着 F07，盒子里
     // 却没有这条），没填的一眼看得出来，悬空的要装车才发现（§21）。
     let pins: Vec<harness::Pin> = inner.into_iter().map(PinRow::into_pin).collect();
+    let devices = harness::load_devices(project.trim());
+    let bindings: Vec<(String, String, String)> = pins
+        .iter()
+        .filter(|pin| !pin.device_id.trim().is_empty() || !pin.device_port.trim().is_empty())
+        .map(|pin| {
+            (
+                format!("{} {} 号孔", connector.code, pin.no),
+                pin.device_id.clone(),
+                pin.device_port.clone(),
+            )
+        })
+        .collect();
+    let bind_problems = harness::pin_binding_problems(&devices, &bindings);
+    if !bind_problems.is_empty() {
+        return Err(bad(format!(
+            "{}\n先在「器件」页给器件定义功能端口，或清空孔上的绑定",
+            problems_message(&bind_problems)
+        )));
+    }
     let power = harness::load_power(project.trim());
     let mut refs = Vec::new();
     for pin in &pins {
@@ -248,21 +327,27 @@ pub fn bom(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<Bo
 /// 不在后端写文件：写哪个目录、叫什么名是用户的决定，界面已经有现成的对话框。
 pub fn bom_csv(project: &str, harness_id: &str, electric: &Electric) -> CmdResult<String> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
-    let output = harness::bom_of(
+    let output = harness::bom_of_with_extras(
         &harness.connectors,
         &load_sets(&harness),
         &harness.load_wires(),
         electric,
+        &harness.fixed_points,
+        &harness.protections,
+        &harness.attachments,
     );
     Ok(harness::to_csv(&output))
 }
 
 fn collect_bom(harness: &Harness, electric: &Electric) -> BomRow {
-    let output = harness::bom_of(
+    let output = harness::bom_of_with_extras(
         &harness.connectors,
         &load_sets(harness),
         &harness.load_wires(),
         electric,
+        &harness.fixed_points,
+        &harness.protections,
+        &harness.attachments,
     );
     BomRow {
         materials: output.materials.iter().map(MaterialRow::of).collect(),
@@ -432,6 +517,13 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
     if device.tag.is_empty() {
         return Err(invalid("器件位号不能空（A1 / K3 / M12）"));
     }
+    let mut functional = device.functional.clone();
+    functional.normalize();
+    device.functional = functional;
+    let problems = device.functional.problems();
+    if !problems.is_empty() {
+        return Err(bad(problems_message(&problems)));
+    }
     let mut all = harness::load_devices(project.trim());
     if device.id.is_empty() {
         device.id = harness::next_id(all.iter().map(|item| item.id.as_str()), "d-");
@@ -476,6 +568,7 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
                 system_tag: group.device.system_tag,
                 location: group.device.location,
                 coord: group.device.coord,
+                functional: group.device.functional,
                 remark: group.device.remark,
                 connectors: group
                     .connectors
@@ -599,6 +692,17 @@ pub fn harness_save(
     harness: HarnessDoc,
 ) -> CmdResult<HarnessRow> {
     save(&project, harness)
+}
+
+#[tauri::command]
+pub fn harness_save_drawing_meta(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+    props: DrawingProps,
+    revisions: Vec<RevisionEntry>,
+) -> CmdResult<HarnessDoc> {
+    save_drawing_meta(&project, &harness_id, props, revisions)
 }
 
 #[tauri::command]
@@ -782,6 +886,7 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
                 system_tag: group.device.system_tag,
                 location: group.device.location,
                 coord: group.device.coord,
+                functional: group.device.functional,
                 remark: group.device.remark,
                 connectors: group
                     .connectors

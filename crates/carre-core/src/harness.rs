@@ -5,7 +5,7 @@
 //! 1. **一条线束 = 一个物理总成**（能独立装配、有唯一件号）。
 //! 2. **器件跨线束，接插件归属线束** —— 所以 `Device` 存在全局的 `devices.json`，
 //!    `Connector` 挂在某个 `h-xxxx/meta.json` 里。
-//! 3. **引用一律用内部 id**（`c-0001`），编号只是显示用的（`HX-0101.C03`）。
+//! 3. **引用一律用内部 id**（`c-0001`），编号只是显示用的（`EN03`）。
 //!
 //! 存储是**一束一目录 + 分片**（§7）：清单读 `index.json`，打开一条才读 meta 与
 //! 各接插件的孔位文件。为什么不进 page：page 是「自由 schema + 表格块」，导线表
@@ -32,6 +32,9 @@
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
 
 mod bom;
+mod drawing;
+mod extras;
+mod functional;
 mod groups;
 mod impact;
 mod junction;
@@ -51,6 +54,9 @@ mod types;
 mod wires;
 
 pub use bom::*;
+pub use drawing::*;
+pub use extras::*;
+pub use functional::*;
 pub use groups::*;
 pub use impact::*;
 pub use junction::*;
@@ -82,9 +88,17 @@ pub struct Harness {
     pub remark: String,
     /// 图号（一条线束可以有多个图号 —— 图纸是属性，不是容器）。
     pub drawings: Vec<String>,
+    /// 图纸属性（标题栏 / 图框）：编号、版本、图幅、比例、单位、签发人。
+    pub drawing_props: DrawingProps,
+    /// 修订记录：按时间从旧到新。
+    pub revisions: Vec<RevisionEntry>,
     pub connectors: Vec<Connector>,
     pub nodes: Vec<Node>,
     pub segments: Vec<Segment>,
+    /// 固定点 / 包覆 / 手工附件（阶段 3，3.2 / 3.3 / 3.5）。老数据缺省为空表。
+    pub fixed_points: Vec<FixedPoint>,
+    pub protections: Vec<Protection>,
+    pub attachments: Vec<Attachment>,
     /// 线组（双绞 / 屏蔽）。成员靠 `Wire.group` 反查，不存这里（§20）。
     pub groups: Vec<WireGroup>,
     /// 节点 id 的序号游标：**只增不减**。
@@ -107,9 +121,14 @@ impl Harness {
             name: String::new(),
             remark: String::new(),
             drawings: Vec::new(),
+            drawing_props: DrawingProps::default(),
+            revisions: Vec::new(),
             connectors: Vec::new(),
             nodes: Vec::new(),
             segments: Vec::new(),
+            fixed_points: Vec::new(),
+            protections: Vec::new(),
+            attachments: Vec::new(),
             groups: Vec::new(),
             node_seq: 0,
             segment_seq: 0,
@@ -134,7 +153,7 @@ impl Harness {
         self.path = Some(dir);
     }
 
-    /// 加一个接插件：分配 id 与编号（`<线束号>.C03`）。
+    /// 加一个接插件：分配 id 与编号（`<线束代号><两位序号>`，如 `EN03`）。
     ///
     /// 编号只是显示用的，重复了也不影响引用 —— 但重复会让图纸上看不出是哪一条，
     /// 所以生成时按「现有最大序号 + 1」来，改过的就随它去。
@@ -193,9 +212,14 @@ impl Harness {
             "名称": self.name,
             "备注": self.remark,
             "图号": self.drawings,
+            "图纸属性": self.drawing_props.to_json(),
+            "修订记录": self.revisions.iter().map(RevisionEntry::to_json).collect::<Vec<_>>(),
             "接插件": self.connectors.iter().map(Connector::to_json).collect::<Vec<_>>(),
             "节点": nodes,
             "分支段": segments,
+            "固定点": self.fixed_points.iter().map(FixedPoint::to_json).collect::<Vec<_>>(),
+            "包覆": self.protections.iter().map(Protection::to_json).collect::<Vec<_>>(),
+            "附件": self.attachments.iter().map(Attachment::to_json).collect::<Vec<_>>(),
             "线组": self
                 .groups
                 .iter()
@@ -249,6 +273,12 @@ impl Harness {
             name: text_at(doc, "名称"),
             remark: text_at(doc, "备注"),
             drawings: string_list(doc.get("图号")),
+            drawing_props: DrawingProps::from_json(doc.get("图纸属性")),
+            revisions: list_at(doc, "修订记录")
+                .iter()
+                .map(RevisionEntry::from_json)
+                .filter(|entry| !entry.is_blank())
+                .collect(),
             connectors: list_at(doc, "接插件")
                 .iter()
                 .filter_map(Connector::from_json)
@@ -275,6 +305,18 @@ impl Harness {
                     wrap: text_at(segment, "包扎方式"),
                     dir: text_at(segment, "方向"),
                 })
+                .collect(),
+            fixed_points: list_at(doc, "固定点")
+                .iter()
+                .filter_map(FixedPoint::from_json)
+                .collect(),
+            protections: list_at(doc, "包覆")
+                .iter()
+                .filter_map(Protection::from_json)
+                .collect(),
+            attachments: list_at(doc, "附件")
+                .iter()
+                .filter_map(Attachment::from_json)
                 .collect(),
             groups: list_at(doc, "线组")
                 .iter()
@@ -329,3 +371,7 @@ mod tests;
 #[cfg(test)]
 #[path = "harness/snapshot_tests.rs"]
 mod snapshot_tests;
+
+#[cfg(test)]
+#[path = "harness/functional_tests.rs"]
+mod functional_tests;

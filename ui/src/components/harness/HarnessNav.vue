@@ -11,11 +11,11 @@
  *
  * 组件只管「读清单 / 建一条 / 选一条」，打开的仍是父（它有草稿与未保存确认）。
  */
-import { nextTick, ref } from 'vue'
-import type { InputInstance } from 'element-plus'
+import { computed, nextTick, ref } from 'vue'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import { createHarness, type HarnessRow } from '../../api/harness'
+import { useHarnessCodes } from '../../composables/useHarnessCodes'
 import ListPane from '../common/ListPane.vue'
 import { toastError, toastOk } from '../../ui/feedback'
 
@@ -36,12 +36,27 @@ const creating = ref(false)
 const code = ref('')
 const name = ref('')
 const busy = ref(false)
-const codeInput = ref<InputInstance | null>(null)
+
+/** 当前公司（线束代号册）里的代号：新建时可选，也可手输。 */
+const { entries: codeEntries } = useHarnessCodes()
+const picked = computed(() => codeEntries.value.find((entry) => entry.code === code.value.trim()))
+const pickedHint = computed(() => {
+  const hit = picked.value
+  if (!hit) return ''
+  const nameText = (hit.name ?? '').trim()
+  const noteText = (hit.note ?? '').trim()
+  return [nameText, noteText].filter(Boolean).join(' · ')
+})
+
+/** 选了书里的代号：名称还空着就顺手带上，省一次手打。 */
+function onPickCode(value: string): void {
+  const hit = codeEntries.value.find((entry) => entry.code === (value ?? '').trim())
+  if (hit && !name.value.trim()) name.value = (hit.name ?? '').trim()
+}
 
 async function startCreate(): Promise<void> {
   creating.value = true
   await nextTick()
-  codeInput.value?.focus()
 }
 
 function cancel(): void {
@@ -60,7 +75,7 @@ async function create(): Promise<void> {
   if (busy.value) return
   const value = code.value.trim()
   if (!value) {
-    toastError('线束号不能空（例：HX-0101）', '新建线束')
+    toastError('线束代号不能空（例：EN、CA、IP；可在设置 → 线束代号里维护）', '新建线束')
     return
   }
   busy.value = true
@@ -108,13 +123,28 @@ async function create(): Promise<void> {
           ＋ 新建线束
         </div>
         <div v-else class="new-form">
-          <el-input
-            ref="codeInput"
+          <el-select
             v-model="code"
             size="small"
-            placeholder="线束号，例 HX-0101"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="线束代号，如 EN"
+            class="code-pick"
+            @change="onPickCode"
             @keyup.enter="create"
-          />
+          >
+            <el-option
+              v-for="entry in codeEntries"
+              :key="entry.code"
+              :label="`${entry.code} · ${entry.name || '未命名'}`"
+              :value="entry.code"
+            >
+              <span class="opt-code">{{ entry.code }}</span>
+              <span class="opt-name">{{ entry.name || '未命名' }}</span>
+            </el-option>
+          </el-select>
+          <div v-if="pickedHint" class="pick-hint" :title="pickedHint">{{ pickedHint }}</div>
           <el-input v-model="name" size="small" placeholder="名称（可空）" @keyup.enter="create" />
           <div class="new-ops">
             <el-button size="small" type="primary" :icon="Plus" :loading="busy" @click="create">
@@ -285,6 +315,22 @@ async function create(): Promise<void> {
   border-radius: var(--radius-sm);
 }
 
+.code-pick {
+  width: 100%;
+}
+
+.pick-hint {
+  padding: 0 2px 2px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 .new-ops {
   display: flex;
   gap: 5px;
@@ -292,5 +338,18 @@ async function create(): Promise<void> {
 
 .new-ops :deep(.el-button) {
   flex: 1;
+}
+
+.opt-code {
+  display: inline-block;
+  min-width: 28px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.opt-name {
+  color: var(--muted);
+  font-size: 12px;
 }
 </style>

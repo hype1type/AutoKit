@@ -45,23 +45,32 @@ pub fn next_id_after<'a>(
     format!("{prefix}{:04}", max + 1)
 }
 
-/// 接插件编号：`<线束号>.C<2 位>`，序号按现有编号里的最大值 + 1。
+/// 接插件编号：`<线束代号><两位序号>`（`EN03` / `EN35`），序号按现有编号里的
+/// 最大值 + 1。
+///
+/// 兼容两类旧写法里的序号：一是这条新格式（`EN35` / `EN03`），二是旧版
+/// `<线束号>.C03` / 手写的 `CN1` —— 统一取尾部连续数字，避免删改后跟现存编号
+/// 撞号。线束号本身可重复，接插件仍由内置唯一 id 区分（与编号显示无关）。
 pub fn connector_code(harness_code: &str, existing: &[Connector]) -> String {
     let mut max = 0u32;
     for connector in existing {
-        let Some(at) = connector.code.rfind(".C") else {
-            continue;
-        };
-        if let Ok(number) = connector.code[at + 2..].parse::<u32>() {
+        let digits: String = connector
+            .code
+            .trim()
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if let Ok(number) = digits.parse::<u32>() {
             max = max.max(number);
         }
     }
-    let base = if harness_code.trim().is_empty() {
-        "HX".to_string()
-    } else {
-        harness_code.trim().to_string()
-    };
-    format!("{base}.C{:02}", max + 1)
+    let base = harness_code.trim();
+    let base = if base.is_empty() { "HX" } else { base };
+    format!("{base}{:02}", max + 1)
 }
 
 /// 分支段里有没有环。**树必须无环**，布局算法遇到环会直接崩（§8 第 4 条）。

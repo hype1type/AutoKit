@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   kbRead: vi.fn(),
   scriptDirGet: vi.fn(),
   scriptDirSet: vi.fn(),
+  uiExtraGet: vi.fn(),
+  uiExtraSet: vi.fn(),
   catiaMacroDirGet: vi.fn(),
   catiaMacroDirSet: vi.fn(),
   copyText: vi.fn(),
@@ -69,7 +71,9 @@ vi.mock('../src/api/kb', () => ({
 }))
 vi.mock('../src/api/uiExtra', () => ({
   scriptDirGet: mocks.scriptDirGet,
-  scriptDirSet: mocks.scriptDirSet
+  scriptDirSet: mocks.scriptDirSet,
+  uiExtraGet: mocks.uiExtraGet,
+  uiExtraSet: mocks.uiExtraSet
 }))
 vi.mock('../src/api/catia', () => ({
   catiaMacroDirGet: mocks.catiaMacroDirGet,
@@ -161,6 +165,8 @@ beforeEach(() => {
     scriptExists: false
   })
   mocks.scriptDirGet.mockResolvedValue('D:\\py')
+  mocks.uiExtraGet.mockResolvedValue(null)
+  mocks.uiExtraSet.mockResolvedValue(undefined)
   mocks.catiaMacroDirGet.mockResolvedValue('')
 })
 
@@ -204,6 +210,21 @@ describe('设置页的分组', () => {
     expect(wrapper.find('.settings-top').text()).toContain('恢复默认界面')
     await switchTab(wrapper, 'data')
     expect(wrapper.find('.settings-top').text()).not.toContain('恢复默认界面')
+  })
+
+  it('线束颜色页能切到导线 / 线束图纸 / 图框 / 回路图四组', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await switchTab(wrapper, 'harness-colors')
+    expect(wrapper.text()).toContain('导线颜色')
+    expect(wrapper.text()).toContain('恢复本组默认')
+    expect(wrapper.find('[data-color-tab="board"]').exists()).toBe(true)
+    expect(wrapper.find('[data-color-tab="chrome"]').exists()).toBe(true)
+    expect(wrapper.find('[data-color-tab="schematic"]').exists()).toBe(true)
+    await wrapper.find('[data-color-tab="board"]').trigger('click')
+    expect(wrapper.text()).toContain('浅色纸')
+    expect(wrapper.text()).toContain('深色纸')
+    expect(wrapper.text()).toContain('纸面')
   })
 })
 

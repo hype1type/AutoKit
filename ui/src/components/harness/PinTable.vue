@@ -15,7 +15,7 @@
  */
 import { computed } from 'vue'
 
-import type { FuseRow, GroundRow, PinRow } from '../../api/harness'
+import type { DeviceRow, FunctionalPort, FuseRow, GroundRow, PinRow } from '../../api/harness'
 import Mm2Input from '../common/Mm2Input.vue'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 import {
@@ -44,6 +44,8 @@ const props = defineProps<{
   /** 全局的保险丝 / 接地点（孔位表里只选「哪一条」，属性在电源分配页改）。 */
   fuses?: FuseRow[]
   grounds?: GroundRow[]
+  /** 项目器件（孔位表里把孔绑到器件功能端口）。 */
+  devices?: DeviceRow[]
   /** 本束各信号名的分布（跨全部接插件）：用来标「×32」和列出都在哪。 */
   usage?: SignalUsage[]
   /** 这次读进来的孔位补了几个缺字段（老数据）。非 0 就在提示条上说一句。 */
@@ -230,6 +232,31 @@ function onState(pin: PinRow, state: string): void {
   emit('dirty')
 }
 
+function portsOf(deviceId: string | undefined): FunctionalPort[] {
+  const device = (props.devices ?? []).find((item) => item.id === (deviceId ?? ''))
+  return device?.functional?.ports ?? []
+}
+
+function deviceLabel(device: DeviceRow): string {
+  return `${device.tag}${device.name ? ` ${device.name}` : ''}`
+}
+
+function portLabel(port: FunctionalPort): string {
+  return `${port.id}${port.name ? ` ${port.name}` : ''}`
+}
+
+function onBindDevice(pin: PinRow, value: unknown): void {
+  pin.deviceId = String(value ?? '')
+  const ports = portsOf(pin.deviceId)
+  if (!ports.some((item) => item.id === pin.devicePort)) pin.devicePort = ''
+  emit('dirty')
+}
+
+function onBindPort(pin: PinRow, value: unknown): void {
+  pin.devicePort = String(value ?? '')
+  emit('dirty')
+}
+
 /** 三态的中文与配色：已用是实的、预留是蓝的（将来用）、空置是灰的（要盲堵）。 */
 function toneOf(state: string): string {
   return state === '已用' ? 'used' : state === '预留' ? 'res' : 'blank'
@@ -279,7 +306,7 @@ function toneOf(state: string): string {
         <colgroup>
           <col class="c-no" /><col class="c-state" /><col class="c-signal" /><col class="c-desc" />
           <col class="c-kind" /><col class="c-dir" /><col class="c-amp" /><col class="c-wire" />
-          <col class="c-term" /><col class="c-src" /><col class="c-src" /><col class="c-remark" />
+          <col class="c-term" /><col class="c-bind" /><col class="c-src" /><col class="c-src" /><col class="c-remark" />
         </colgroup>
         <thead>
           <tr>
@@ -292,6 +319,7 @@ function toneOf(state: string): string {
             <th class="c-amp num">额定 A</th>
             <th class="c-wire num">线径 mm²</th>
             <th class="c-term">端子系列</th>
+            <th class="c-bind">器件功能端口</th>
             <th class="c-src">保险丝</th>
             <th class="c-src">接地点</th>
             <th class="c-remark">备注</th>
@@ -393,6 +421,45 @@ function toneOf(state: string): string {
                   <span class="pick-empty">电器库里还没有端子系列：直接输入也行</span>
                 </template>
               </el-select>
+            </td>
+            <td class="c-bind">
+              <div class="bind-cell">
+                <el-select
+                  :model-value="pin.deviceId ?? ''"
+                  size="small"
+                  clearable
+                  filterable
+                  placeholder="器件"
+                  @update:model-value="(value: unknown) => onBindDevice(pin, value)"
+                >
+                  <el-option
+                    v-for="device in devices ?? []"
+                    :key="device.id"
+                    :label="deviceLabel(device)"
+                    :value="device.id"
+                  />
+                </el-select>
+                <el-select
+                  :model-value="pin.devicePort ?? ''"
+                  size="small"
+                  clearable
+                  filterable
+                  allow-create
+                  placeholder="端口"
+                  :disabled="!pin.deviceId"
+                  @update:model-value="(value: unknown) => onBindPort(pin, value)"
+                >
+                  <el-option
+                    v-for="port in portsOf(pin.deviceId)"
+                    :key="port.id"
+                    :label="portLabel(port)"
+                    :value="port.id"
+                  />
+                  <template #empty>
+                    <span class="pick-empty">这个器件还没定义功能端口：去「器件」页补</span>
+                  </template>
+                </el-select>
+              </div>
             </td>
             <td class="c-src">
               <el-select
@@ -540,7 +607,7 @@ function toneOf(state: string): string {
  */
 .grid {
   width: 100%;
-  min-width: 1120px;
+  min-width: 1320px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -767,6 +834,24 @@ td.c-no {
 
 .c-term {
   width: 74px;
+}
+
+.c-bind {
+  width: 154px;
+}
+
+.bind-cell {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.bind-cell > :first-child {
+  flex: 1.25;
+  min-width: 0;
+}
+.bind-cell > :last-child {
+  flex: 0.85;
+  min-width: 0;
 }
 
 .c-src {

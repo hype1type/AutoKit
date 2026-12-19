@@ -10,8 +10,11 @@ import { describe, expect, it } from 'vitest'
 import {
   blankEntry,
   blankCodeOf,
+  bookToJson,
   compareCode,
   groupNamesOf,
+  minimalBookJson,
+  newBookDraft,
   rulesOf,
   searchEntries,
   sortedEntries
@@ -123,5 +126,78 @@ describe('保存前的挡', () => {
   it('空代号能被找出来（保存前要拦）', () => {
     expect(blankCodeOf([{ code: '30' }, blankEntry()])).toBe(1)
     expect(blankCodeOf([{ code: '30' }])).toBe(-1)
+  })
+})
+
+describe('新建草稿与导出 JSON', () => {
+  it('新建草稿是本地未落盘的一册，自带一条空条目', () => {
+    const draft = newBookDraft()
+    expect(draft.id).toBe('')
+    expect(draft.entries).toHaveLength(1)
+    expect(draft.entries[0].code).toBe('')
+    expect(blankCodeOf(draft.entries)).toBe(0)
+  })
+
+  it('导出 JSON 用中文键，和导入 / 磁盘格式完全一致', () => {
+    const parsed = JSON.parse(
+      bookToJson({
+        id: 'ext',
+        name: '外部代号表',
+        source: '自定义',
+        note: '备注',
+        entries: [
+          {
+            code: 'K1',
+            name: '继电器控制',
+            aliases: ['REL1'],
+            group: '底盘',
+            kind: '信号',
+            dir: '出',
+            wire: 0.75,
+            note: '说明'
+          }
+        ]
+      })
+    )
+    expect(parsed).toEqual({
+      格式版本: 1,
+      id: 'ext',
+      名称: '外部代号表',
+      来源: '自定义',
+      备注: '备注',
+      条目: [
+        {
+          代号: 'K1',
+          名称: '继电器控制',
+          别名: ['REL1'],
+          分组: '底盘',
+          类型: '信号',
+          方向: '出',
+          线径: 0.75,
+          备注: '说明'
+        }
+      ]
+    })
+  })
+
+  it('缺失的可选字段导出时补成空串 / null，保证能被后端读回', () => {
+    const parsed = JSON.parse(bookToJson({ id: 'min', entries: [{ code: '30' }] }))
+    expect(parsed.条目[0]).toEqual({
+      代号: '30',
+      名称: '',
+      别名: [],
+      分组: '',
+      类型: '',
+      方向: '',
+      线径: null,
+      备注: ''
+    })
+  })
+
+  it('最小示例是可解析、可直接导入的 JSON', () => {
+    const parsed = JSON.parse(minimalBookJson())
+    expect(parsed.名称).toBe('XX 公司端子代号表')
+    expect(parsed.条目).toHaveLength(1)
+    expect(parsed.条目[0]).toMatchObject({ 代号: '30', 名称: '常电电源', 线径: 1.5 })
   })
 })

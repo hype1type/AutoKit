@@ -19,6 +19,7 @@ import {
   loadHarness,
   type ConnectorRow,
   type FuseRow,
+  type HarnessDoc,
   type GroundRow,
   type PinSetRow,
   type SpliceRow,
@@ -34,8 +35,13 @@ import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
 import { fitBoardView, worldPoint, zoomAround } from '../../ui/harnessBoard/boardViewport'
 import { exportBoardPngFile, exportBoardSvgFile, type BoardExportState } from '../../ui/harnessBoard/boardExport'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
+import { chromeExportBounds, drawBoardChrome } from '../../ui/harnessBoard/boardChrome'
+import { boardDrawingKind, resolveDrawingMeta, type DrawingMetaSource } from '../../ui/drawingSheet'
+import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
 import { branchOptionsOf, connectorNameOf, featureOptionsOf, summaryOf } from '../../ui/harnessBoard/boardCanvasInfo'
+import { domainColorRevision } from '../../ui/domainColors'
 import BoardPanels from './BoardPanels.vue'
+import ExpandedBoard from './ExpandedBoard.vue'
 import BoardSpotCard from './BoardSpotCard.vue'
 import WireTracePanel from './WireTracePanel.vue'
 import type { WireTrace } from '../../ui/harnessBoard/wireTrace'
@@ -112,6 +118,17 @@ function onTracePick(next: WireTrace | null): void {
   paint()
 }
 
+function onMetaSaved(doc: HarnessDoc): void {
+  drawingSource.value = {
+    code: doc.code,
+    name: doc.name,
+    drawings: doc.drawings,
+    drawingProps: doc.drawingProps,
+    revisions: doc.revisions
+  }
+  paint()
+}
+
 function closeTrace(): void {
   traceOpen.value = false
   if (trace.value !== null) {
@@ -133,11 +150,28 @@ const hoverBranch = ref('')
  * 这里只负责问「现在是哪套」，不在组件里再定义一套颜色 —— 同一个色值写两处，早晚会不一致。
  */
 const dark = ref(false)
+/** 图纸属性 / 修订记录（1.1 / 1.2）：从线束 meta 读，标题栏与导出共用。 */
+const drawingSource = ref<DrawingMetaSource>({})
+const metaOpen = ref(false)
+const drawingMeta = computed(() =>
+  resolveDrawingMeta(
+    drawingSource.value,
+    boardDrawingKind(
+      kind.value === 'feature' ? featureValue.value : null,
+      kind.value === 'branch' ? branchId.value : null
+    )
+  )
+)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
 /** 读回来的原始数据：切范围时在内存里重算，不再走一次 IPC。 */
+/** 4.1 双模式：拓扑图（现有画板）与展开图（按长度比例 + 工艺标注）。 */
+const viewMode = ref<'topology' | 'expanded'>('topology')
 const tree = ref<TreeDoc | null>(null)
+const boardConnectors = ref<ConnectorRow[]>([])
+const wireRows = ref<WireRow[]>([])
+const spliceRows = ref<SpliceRow[]>([])
 const pinRows = ref<PinSetRow[]>([])
 let source: Parameters<typeof buildBoard>[0] | null = null
 /** 走线面板要读的几份数据：和 `source` 是同一批对象（不复制数据），只是让模板能响应更新。 */
@@ -248,6 +282,7 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
+  drawBoardChrome(ctx, board.value.bounds, drawingMeta.value, dark.value)
   drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value, trace: trace.value === null ? undefined : { focus: trace.value.focus, color: trace.value.color, splices: trace.value.splices } })
   ctx.restore()
 }
@@ -273,7 +308,7 @@ function fit(): void {
   const w = element.clientWidth
   const h = element.clientHeight
   if (w === 0 || h === 0) return
-  const next = fitBoardView(data.bounds, w, h)
+  const next = fitBoardView(chromeExportBounds(data.bounds, drawingMeta.value), w, h)
   view.zoom = next.zoom
   view.panX = next.panX
   view.panY = next.panY
@@ -384,7 +419,17 @@ async function load(): Promise<void> {
     grounds.value = power === null ? [] : power.grounds.map((item) => ({ ...item.ground }))
     fuses.value = power === null ? [] : power.fuses.map((item) => ({ ...item.fuse }))
     tree.value = treeDoc
+    boardConnectors.value = doc.connectors
+    wireRows.value = wireDoc.wires
+    spliceRows.value = wireDoc.splices
     pinRows.value = doc.pins
+    drawingSource.value = {
+      code: doc.code,
+      name: doc.name,
+      drawings: doc.drawings,
+      drawingProps: doc.drawingProps,
+      revisions: doc.revisions
+    }
     source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }
     traceData.wires = wireDoc.wires
     traceData.splices = wireDoc.splices
@@ -608,6 +653,7 @@ function onWheel(event: WheelEvent): void {
 function exportState(): BoardExportState {
   return {
     kind: kind.value,
+    meta: drawingMeta.value,
     branchId: branchId.value,
     featureValue: featureValue.value,
     checked: checked.value,
@@ -862,13 +908,23 @@ onBeforeUnmount(() => {
 })
 
 watch(() => [props.harnessId, props.reloadKey], () => void load())
+// 领域颜色在设置页改了以后，raf 里的重画不会自己追踪 reactive，靠这个版本号推一把
+watch(domainColorRevision, () => schedulePaint())
 </script>
 
 <template>
   <div class="board" :class="{ full }">
     <div class="bar">
       <div class="scope">
-        <select v-model="kind" @change="onKind">
+        <button
+          type="button"
+          class="btn"
+          :title="viewMode === 'topology' ? '切到线束展开图：按段长比例绘制并标出固定点 / 包覆' : '切回线束拓扑图'"
+          @click="viewMode = viewMode === 'topology' ? 'expanded' : 'topology'"
+        >
+          {{ viewMode === 'topology' ? '展开图' : '拓扑图' }}
+        </button>
+        <select v-if="viewMode === 'topology'" v-model="kind" @change="onKind">
           <option value="all">总图</option>
           <option value="branch">分支</option>
           <option value="feature">功能</option>
@@ -920,6 +976,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       </div>
       <span class="ctx">{{ summary }}</span>
       <div class="ops">
+        <button type="button" class="btn wide" title="标题栏、图幅、版本与修订记录" @click="metaOpen = true">图纸属性</button>
         <button type="button" class="btn" title="缩小" @click="zoomBy(1 / 1.2)">−</button>
         <span class="zval">{{ zoomText }}</span>
         <button type="button" class="btn" title="放大" @click="zoomBy(1.2)">＋</button>
@@ -972,7 +1029,21 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       </div>
     </div>
     <div class="stage" :class="{ 'trace-on': traceOpen }">
+      <ExpandedBoard
+        v-if="viewMode === 'expanded'"
+        :tree="tree"
+        :connectors="boardConnectors"
+        :pins="pinRows"
+        :wires="wireRows"
+        :splices="spliceRows"
+        :harness-code="drawingSource.code ?? ''"
+        :harness-name="drawingSource.name ?? ''"
+        :drawing-no="drawingSource.code ?? ''"
+        :revision="String(drawingSource.revisions?.[drawingSource.revisions.length - 1]?.version ?? '')"
+        style="position: absolute; inset: 0; z-index: 3"
+      />
       <canvas
+        v-show="viewMode === 'topology'"
         ref="canvas"
         @wheel.prevent="onWheel"
         @pointerdown="onDown"
@@ -987,6 +1058,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         {{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '这条线束还没有接插件，先加接插件再来画' }}
       </div>
       <BoardPanels
+        v-if="viewMode === 'topology'"
         :board="board"
         :readonly="readonly"
         :list-open="listOpen"
@@ -1006,7 +1078,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         @focus-issue="focusIssue"
       />
       <WireTracePanel
-        v-if="traceOpen && board !== null"
+        v-if="viewMode === 'topology' && traceOpen && board !== null"
         :wires="traceData.wires"
         :pin-sets="pinRows"
         :connectors="traceData.connectors"
@@ -1017,7 +1089,18 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         @pick="onTracePick"
         @close="closeTrace"
       />
-      <BoardSpotCard v-if="picked !== null" :picked="picked" :checked="checked.has(picked.id)" @close="picked = null" @toggle="confirmBranch" />
+      <BoardSpotCard v-if="viewMode === 'topology' && picked !== null" :picked="picked" :checked="checked.has(picked.id)" @close="picked = null" @toggle="confirmBranch" />
+      <DrawingMetaDialog
+        :open="metaOpen"
+        :harness-id="harnessId"
+        :code="drawingSource.code ?? ''"
+        :name="drawingSource.name ?? ''"
+        :drawings="drawingSource.drawings ?? []"
+        :drawing-props="drawingSource.drawingProps"
+        :revisions="drawingSource.revisions"
+        @close="metaOpen = false"
+        @saved="onMetaSaved"
+      />
     </div>
   </div>
 </template>

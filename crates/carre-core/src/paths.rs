@@ -227,6 +227,11 @@ pub fn electric_file() -> PathBuf {
     data_dir().join("electric.json")
 }
 
+/// 原理图自定义符号库（可写，跨项目共用）：用户绘制的符号。
+pub fn symbol_library_file() -> PathBuf {
+    data_dir().join("symbol_library.json")
+}
+
 /// 规格分片目录：`data/specs/parts/<编号>.json`。
 pub fn specs_dir() -> PathBuf {
     data_dir().join("specs")
@@ -264,6 +269,30 @@ pub fn terminal_dir() -> PathBuf {
 /// 不是内容数据 —— 丢掉重选一次就行，不该跟着备份/还原走。
 pub fn terminal_current_file() -> PathBuf {
     config_dir().join("terminal.json")
+}
+
+/// 线束代号书目录：`data/harness-codes/<公司id>.json`。
+///
+/// 和端子代号书一样按公司分册，一册一个文件；首启落内置的吉利册。
+pub fn harness_code_dir() -> PathBuf {
+    data_dir().join("harness-codes")
+}
+
+/// 「当前用哪本线束代号书」：`config/harness-code.json`。
+pub fn harness_code_current_file() -> PathBuf {
+    config_dir().join("harness-code.json")
+}
+
+/// 接插件代号书目录：`data/connector-codes/<公司id>.json`。
+///
+/// 按公司分册，一册一个文件；首启落内置的吉利册（238 条）。
+pub fn connector_code_dir() -> PathBuf {
+    data_dir().join("connector-codes")
+}
+
+/// 「当前用哪本接插件代号书」：`config/connector-code.json`。
+pub fn connector_code_current_file() -> PathBuf {
+    config_dir().join("connector-code.json")
 }
 
 /// 工具页数据目录：`data/pages/<页名>.json`。

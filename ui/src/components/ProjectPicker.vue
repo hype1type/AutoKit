@@ -18,12 +18,13 @@
  * 3. **切项目要过离开守卫**（`app.pickProject` 里问）：草稿没存时切过去，
  *    等于把 A 项目的改动丢掉再换成 B 的数据。
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 
 const app = useAppStore()
+const PANEL_WIDTH = 292
 
 /** 下拉展开没。 */
 const open = ref(false)
@@ -40,21 +41,30 @@ const label = computed(() =>
   app.project ? `${app.project.code} · ${app.project.name}` : '选择项目'
 )
 
+/** 按触发按钮当前的位置摆面板；窗口缩放时也重新摆，避免面板悬在半空。 */
+function place() {
+  const el = document.getElementById('pp-button')
+  const rect = el?.getBoundingClientRect()
+  if (!rect) return
+  const maxLeft = Math.max(8, window.innerWidth - PANEL_WIDTH - 8)
+  at.value = {
+    left: Math.min(Math.max(8, rect.left), maxLeft),
+    top: Math.min(Math.max(8, rect.bottom + 4), Math.max(8, window.innerHeight - 60))
+  }
+}
+
 function toggle() {
   if (open.value) {
     open.value = false
     return
   }
-  const el = document.getElementById('pp-button')
-  const rect = el?.getBoundingClientRect()
-  if (rect) {
-    // 贴右边缘时往左收，别被窗口裁掉
-    const left = Math.min(rect.left, window.innerWidth - 300)
-    at.value = { left: Math.max(8, left), top: rect.bottom + 4 }
-  }
+  place()
   mode.value = 'list'
   open.value = true
 }
+
+onMounted(() => window.addEventListener('resize', place))
+onBeforeUnmount(() => window.removeEventListener('resize', place))
 
 function close() {
   open.value = false
@@ -62,11 +72,13 @@ function close() {
 }
 
 async function pick(id: string) {
+  if (busy.value) return
   const done = await app.pickProject(id)
   if (done) close()
 }
 
 function startNew() {
+  if (busy.value) return
   editing.value = ''
   form.value = { code: '', name: '', note: '', fromCurrent: false }
   mode.value = 'new'
@@ -74,32 +86,37 @@ function startNew() {
 }
 
 function startEdit(id: string) {
+  if (busy.value) return
   const row = app.projects.find((item) => item.id === id)
   if (!row) return
   editing.value = id
   form.value = { code: row.code, name: row.name, note: row.note, fromCurrent: false }
   mode.value = 'edit'
+  void nextTick(() => document.getElementById('pp-code')?.focus())
 }
 
 async function submit() {
   if (busy.value) return
   busy.value = true
   try {
+    const code = form.value.code.trim()
+    const name = form.value.name.trim()
+    const note = form.value.note.trim()
     if (mode.value === 'edit') {
       const row = app.projects.find((item) => item.id === editing.value)
       if (row) {
         // 只改这三个字段：统计字段是后端现算的，传回去也没人看
         await app.saveProject({
           ...row,
-          code: form.value.code,
-          name: form.value.name,
-          note: form.value.note
+          code,
+          name,
+          note
         })
         toastOk('项目信息已保存')
       }
     } else {
       const from = form.value.fromCurrent ? app.projectId : ''
-      const created = await app.createProject(form.value.code, form.value.name, form.value.note, from)
+      const created = await app.createProject(code, name, note, from)
       if (created) toastOk(from ? `已从当前项目派生 ${created.code}` : `已建立 ${created.code}`)
     }
     close()
@@ -111,6 +128,7 @@ async function submit() {
 }
 
 async function remove(id: string) {
+  if (busy.value) return
   const row = app.projects.find((item) => item.id === id)
   if (!row) return
   const ok = await confirmAction(
@@ -120,7 +138,8 @@ async function remove(id: string) {
   if (!ok) return
   busy.value = true
   try {
-    await app.deleteProject(id)
+    const deleted = await app.deleteProject(id)
+    if (!deleted) return
     toastOk(`已删除 ${row.code}`)
     close()
   } catch (err) {
@@ -162,8 +181,8 @@ async function remove(id: string) {
               <span class="name">{{ row.name || '（没有名称）' }}</span>
               <span class="meta">{{ row.harnesses }} 束 · {{ row.devices }} 器件</span>
               <span class="acts" @click.stop>
-                <button class="mini" title="改代号 / 名称" @click="startEdit(row.id)">改名</button>
-                <button class="mini danger" title="删除（进回收站）" @click="remove(row.id)">删除</button>
+                <button class="mini" :disabled="busy" title="改代号 / 名称" @click="startEdit(row.id)">改名</button>
+                <button class="mini danger" :disabled="busy" title="删除（进回收站）" @click="remove(row.id)">删除</button>
               </span>
             </li>
           </ul>
@@ -208,7 +227,7 @@ async function remove(id: string) {
             </label>
           </div>
           <div class="pp-foot row">
-            <button class="ghost" @click="mode = 'list'">取消</button>
+            <button class="ghost" :disabled="busy" @click="mode = 'list'">取消</button>
             <button class="primary" :disabled="busy" @click="submit">
               {{ mode === 'edit' ? '保存' : form.fromCurrent ? '派生' : '建立' }}
             </button>
@@ -229,8 +248,9 @@ async function remove(id: string) {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 286px;
+  max-width: 38vw;
   height: 27px;
-  max-width: 260px;
   padding: 0 9px;
   border: 1px solid var(--color-sidebar-sep);
   border-radius: 8px;
@@ -275,13 +295,16 @@ async function remove(id: string) {
 }
 
 .ptext {
-  max-width: 200px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-align: left;
 }
 
 .caret {
+  flex: none;
   font-size: 9px;
   color: var(--color-text-faint);
 }
@@ -321,10 +344,15 @@ async function remove(id: string) {
 
 .pp-list li {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'code name'
+    'meta acts';
   align-items: center;
-  gap: 6px;
-  padding: 5px 6px;
+  column-gap: 8px;
+  row-gap: 3px;
+  min-height: 48px;
+  padding: 7px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -338,36 +366,33 @@ async function remove(id: string) {
 }
 
 .pp-list .code {
+  grid-area: code;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .pp-list .name {
+  grid-area: name;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .pp-list .meta {
+  grid-area: meta;
   color: var(--color-text-faint);
   font-size: 10.5px;
+  white-space: nowrap;
 }
 
-/* 改名 / 删除只在悬停那一行出现：常驻会把每行挤成两行 */
+/* 改名 / 删除常驻在第二行右侧：悬停只换底色，行高和列宽都不动，避免按钮躲猫猫 */
 .pp-list .acts {
-  grid-column: 1 / -1;
-  display: none;
-  gap: 4px;
-  justify-content: flex-end;
-}
-
-.pp-list li:hover .acts {
+  grid-area: acts;
   display: flex;
-}
-
-/* 悬停时用「改名 / 删除」换掉统计：两行并排会把列表撑得忽高忽低 */
-.pp-list li:hover .meta {
-  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .mini {
@@ -392,6 +417,13 @@ async function remove(id: string) {
 
 .mini.danger:hover {
   border-color: var(--color-danger);
+}
+
+.mini:disabled,
+.wide:disabled,
+.ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .pp-empty {

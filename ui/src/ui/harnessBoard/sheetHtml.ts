@@ -9,11 +9,12 @@
  * 纯函数（不碰 DOM / api），预览和导出共用同一份输出 —— 预览看到的就是导出的那份。
  * 所有样式与交互脚本都内联，文件拷到别的电脑上双击就能打开、缩放、打印。
  */
-import type { BomRow, ConnectorRow } from '../../api/harness'
+import type { BomRow, ConnectorRow, DrawingProps, RevisionEntry } from '../../api/harness'
+import type { DrawingMeta } from '../drawingSheet'
 import { paletteFor } from './boardDraw'
 import type { PinViewRow } from './pinTable'
 import { WIRE_COLOR_CODES } from '../harnessWire'
-import { SHEET_CSS } from './sheetStyle'
+import { sheetCss } from './sheetStyle'
 import { SHEET_SCRIPT } from './sheetViewer'
 
 export interface SheetPinTable {
@@ -44,6 +45,10 @@ export interface SheetInput {
   drawings: string[]
   /** 生成日期（ISO 日期，`2026-12-19`）。 */
   dateText: string
+  /** 图纸属性 / 修订记录（1.1 / 1.2）；旧调用不带时用基础字段回退。 */
+  drawingProps?: DrawingProps
+  revisions?: RevisionEntry[]
+  meta?: DrawingMeta
   stats: { connectors: number; pins: number; wires: number; meters: string }
   svg: string
   pinTables: SheetPinTable[]
@@ -229,6 +234,27 @@ export function buildSheetHtml(input: SheetInput): string {
     navChips.push(`<a href="#sec-images">标准件图册<b>${input.images.length}</b></a>`)
   }
 
+  // 标题栏：优先用解析后的 DrawingMeta（与图框、导出同一套），没有时退回基础字段
+  const m = input.meta
+  const v = (text: string | undefined, fallback = '—') => esc((text ?? '').trim() || fallback)
+  const number = m?.number ?? (input.drawings[0] || input.code || '—')
+  const titleText = m?.title ?? (input.name || input.code || '未命名线束')
+  const versions = input.revisions ?? []
+  const revHtml =
+    versions.length === 0
+      ? ''
+      : `<div class="revs"><b>修订记录</b><table class="grid"><thead><tr><th>版本</th><th>日期</th><th>修订说明</th><th>编制</th></tr></thead><tbody>${versions
+          .map((item) => `<tr><td class="c">${esc(item.version || '—')}</td><td class="c mono">${esc(item.date || '—')}</td><td>${esc(item.description || '—')}</td><td>${esc(item.by || '—')}</td></tr>`)
+          .join('')}</tbody></table></div>`
+  const legendHtml = `<div class="legend"><b>图例 · 图纸符号（0.2 冻结版）</b><ul>
+<li><i class="lg lg-joint"></i>连通点</li><li><i class="lg lg-cross"></i>跨线不连</li>
+<li><i class="lg lg-splice"></i>并接点 ◎（紫色）</li><li><i class="lg lg-ground"></i>搭铁点</li>
+<li><i class="lg lg-branch"></i>拓扑分支点</li><li><i class="lg lg-open"></i>未画分支断口</li>
+<li><i class="lg lg-male"></i>公头（舌片）</li><li><i class="lg lg-female"></i>母头（凹口）</li>
+<li><i class="lg lg-blank"></i>空置孔 ×+■（盲堵）</li><li><i class="lg lg-reserved"></i>预留孔（虚线圈）</li>
+<li><i class="lg lg-wire"></i>导线按线色 / 线号</li>
+</ul></div>`
+
   const title = [input.code, input.name].filter((item) => item !== '').join(' ')
   const stats = [
     `接插件 ${input.stats.connectors} 台`,
@@ -281,7 +307,7 @@ export function buildSheetHtml(input: SheetInput): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title || '线束图纸文档')}</title>
- <style>${SHEET_CSS}</style>
+ <style>${sheetCss()}</style>
 </head>
 <body data-layout="both" class="${hasDrawing ? '' : 'no-drawing'}">
 <header class="topbar">
@@ -307,17 +333,42 @@ export function buildSheetHtml(input: SheetInput): string {
         <div class="paper-head"><b>图纸明细</b><span>${esc(stats || '—')}</span></div>
         <table class="titleblock">
           <tr>
+            <th>图名</th><td colspan="3">${esc(titleText)} <em class="tb-kind">${esc(m?.kind ?? '线束拓扑图（总图）')}</em></td>
+          </tr>
+          <tr>
+            <th>图号</th><td>${esc(number)}</td>
+            <th>版本</th><td>${v(m?.version, 'A')}</td>
+          </tr>
+          <tr>
             <th>线束编号</th><td>${esc(input.code || '—')}</td>
             <th>线束名称</th><td>${esc(input.name || '—')}</td>
           </tr>
           <tr>
+            <th>图幅</th><td>${v(m?.sheetSize, 'A3')}</td>
+            <th>比例</th><td>${v(m?.scale, '不按比例')}</td>
+          </tr>
+          <tr>
+            <th>单位</th><td>${v(m?.unit, 'mm')}</td>
+            <th>页次</th><td>${m ? `${m.page} / ${m.pages}` : '1 / 1'}</td>
+          </tr>
+          <tr>
+            <th>设计</th><td>${v(m?.designer)}</td>
+            <th>审核</th><td>${v(m?.checker)}</td>
+          </tr>
+          <tr>
+            <th>批准</th><td>${v(m?.approver)}</td>
+            <th>日期</th><td>${v(m?.date, input.dateText)}</td>
+          </tr>
+          <tr>
+            <th>状态</th><td>${v(m?.status, '设计校核图（非生产）')}</td>
             <th>图页</th><td>${esc(input.drawings.join(' / ') || '—')}</td>
-            <th>生成日期</th><td>${esc(input.dateText)}</td>
           </tr>
           <tr>
             <th>备注</th><td colspan="3">${esc(input.remark || '—')}</td>
           </tr>
         </table>
+        ${legendHtml}
+        ${revHtml}
 ${docBody}
         <footer class="doc-foot">
           <span>CarRe 自动生成 · 数据以保存时为准</span>

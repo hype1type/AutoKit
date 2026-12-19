@@ -1,0 +1,165 @@
+/**
+ * 2.2 器件功能定义的纯逻辑：默认模板、校验、摘要。
+ * 与后端 `carre_core::harness::functional` 保持同一口径。
+ */
+import type {
+  DeviceFunctional,
+  FunctionalPort,
+  RelayLink,
+  SwitchPosition
+} from '../api/harness'
+
+export const FUNCTIONAL_KINDS = [
+  { value: '', label: '未定义（黑盒）' },
+  { value: 'relay', label: '继电器' },
+  { value: 'switch', label: '开关' },
+  { value: 'fuseBox', label: '配电盒' }
+] as const
+
+export const PORT_ROLES = [
+  { value: 'coil+', label: '线圈 +' },
+  { value: 'coil-', label: '线圈 −' },
+  { value: 'common', label: '公共端' },
+  { value: 'no', label: '常开' },
+  { value: 'nc', label: '常闭' },
+  { value: 'in', label: '输入' },
+  { value: 'out', label: '输出' },
+  { value: 'supply', label: '供电' },
+  { value: 'load', label: '负载' }
+]
+
+export function emptyFunctional(): DeviceFunctional {
+  return { kind: '', ports: [], links: [], positions: [] }
+}
+
+function port(id: string, name: string, role: string): FunctionalPort {
+  return { id, name, role }
+}
+
+/** 切换类型时的默认骨架；已有同名端口保留用户改过的名称。 */
+export function functionalTemplate(kind: string, current?: DeviceFunctional): DeviceFunctional {
+  const base = current ? cloneFunctional(current) : emptyFunctional()
+  base.kind = kind
+  if (kind === 'relay' && base.ports.length === 0) {
+    base.ports = [
+      port('86', '线圈 +', 'coil+'),
+      port('85', '线圈 −', 'coil-'),
+      port('30', '公共端', 'common'),
+      port('87', '常开', 'no')
+    ]
+    base.links = [{ id: 'K1', coilA: '86', coilB: '85', common: '30', no: '87', nc: '' }]
+    base.positions = []
+  } else if (kind === 'switch' && base.ports.length === 0) {
+    base.ports = [port('1', '公共端', 'in'), port('2', '一档', 'out'), port('3', '二档', 'out')]
+    base.links = []
+    base.positions = [
+      { id: 'off', name: '断开', closed: [] },
+      { id: 'on1', name: '一档', closed: [['1', '2']] },
+      { id: 'on2', name: '二档', closed: [['1', '3']] }
+    ]
+  } else if (kind === 'fuseBox') {
+    if (base.ports.length === 0) {
+      base.ports = [port('IN', '上游进线', 'supply')]
+    }
+    base.links = []
+    base.positions = []
+  } else if (!kind) {
+    base.ports = []
+    base.links = []
+    base.positions = []
+  }
+  return base
+}
+
+export function cloneFunctional(input: DeviceFunctional): DeviceFunctional {
+  return {
+    kind: input.kind ?? '',
+    ports: (input.ports ?? []).map((item) => ({ ...item })),
+    links: (input.links ?? []).map((item) => ({ ...item })),
+    positions: (input.positions ?? []).map((item) => ({
+      ...item,
+      closed: (item.closed ?? []).map((pair) => [pair[0], pair[1]] as [string, string])
+    }))
+  }
+}
+
+/** 前端即时校验（与后端 `DeviceFunctional::problems` 对齐，保存时后端仍会兜底）。 */
+export function functionalProblems(input: DeviceFunctional | undefined | null): string[] {
+  const value = input ?? emptyFunctional()
+  const out: string[] = []
+  const kind = (value.kind ?? '').trim()
+  const ports = value.ports ?? []
+  const ids = new Set<string>()
+  for (const item of ports) {
+    const id = (item.id ?? '').trim()
+    if (!id) continue
+    if (ids.has(id)) out.push(`功能端口代号 ${id} 重复了`)
+    ids.add(id)
+  }
+  if (!kind) {
+    if (ports.length || value.links?.length || value.positions?.length) {
+      out.push('填了功能端口 / 联动，但没选功能类型（继电器 / 开关）')
+    }
+    return out
+  }
+  if (kind === 'relay') {
+    const links = value.links ?? []
+    if (!links.length) out.push('继电器没有定义线圈 → 触点联动')
+    links.forEach((link: RelayLink, index) => {
+      const label = link.id.trim() || `第 ${index + 1} 组联动`
+      const fields: [string, string, boolean][] = [
+        ['线圈 A 端', link.coilA, true],
+        ['线圈 B 端', link.coilB, true],
+        ['公共端', link.common, true],
+        ['常开端', link.no, false],
+        ['常闭端', link.nc, false]
+      ]
+      for (const [name, raw, required] of fields) {
+        const val = (raw ?? '').trim()
+        if (!val) {
+          if (required) out.push(`${label} 缺少${name}`)
+        } else if (!ids.has(val)) {
+          out.push(`${label} 的${name} ${val} 不在功能端口里`)
+        }
+      }
+      if (!link.no.trim() && !link.nc.trim()) out.push(`${label} 至少要有一个常开或常闭触点`)
+    })
+  } else if (kind === 'switch') {
+    const positions = value.positions ?? []
+    if (!positions.length) out.push('开关没有定义任何档位')
+    const names = new Set<string>()
+    positions.forEach((pos: SwitchPosition, index) => {
+      const label = pos.name.trim() || `第 ${index + 1} 档`
+      if (names.has(label)) out.push(`开关档位 ${label} 重名了`)
+      names.add(label)
+      // 「断开」档本来就没有导通对，允许为空
+      const closed = pos.closed ?? []
+      for (const pair of closed) {
+        for (const portId of pair) {
+          if (!ids.has(portId.trim())) out.push(`开关档位 ${label} 引用了不存在的端口 ${portId}`)
+        }
+        if (pair[0].trim() === pair[1].trim()) out.push(`开关档位 ${label} 有一对端口自己连自己：${pair[0]}`)
+      }
+    })
+  } else if (kind === 'fuseBox') {
+    if (!ports.length) out.push('配电盒功能至少需要一个输入 / 输出端口')
+  }
+  return out
+}
+
+/** 功能回路块在原理图节点里占的高度（0 表示没有功能定义，不占位）。 */
+export function functionalBlockHeight(fn: DeviceFunctional | undefined): number {
+  if (!fn?.kind) return 0
+  if (fn.kind === 'relay') return 30 + Math.max(1, fn.links?.length ?? 0) * 36 + 6
+  if (fn.kind === 'switch') return 26 + Math.max(1, fn.positions?.length ?? 0) * 20 + 8
+  return 26 + Math.max(1, Math.ceil((fn.ports?.length ?? 0) / 2)) * 18 + 4
+}
+
+export function functionalSummary(input: DeviceFunctional | undefined | null): string {
+  if (!input || !input.kind) return ''
+  const count = input.ports?.length ?? 0
+  if (input.kind === 'relay') return `继电器 · ${count} 端口 · ${input.links?.length ?? 0} 组联动`
+  if (input.kind === 'switch') return `开关 · ${count} 端口 · ${input.positions?.length ?? 0} 个档位`
+  if (input.kind === 'fuseBox') return `配电盒 · ${count} 端口`
+  return input.kind
+}

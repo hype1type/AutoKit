@@ -144,6 +144,15 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./ElectricView.vue'))
   },
   {
+    // 原理图符号库：内置 GB/T 4728 摘编 + 用户绘制的自定义符号（存 data/symbol_library.json）。
+    // 跨项目共用（和电器库一样），不标 needsProject。
+    id: 'symbols',
+    title: '符号库',
+    icon: '符',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./SymbolLibraryView.vue'))
+  },
+  {
     // 反查：图号 → 谁画的、编号 → 哪张图第几页。**唯一一页要一次看全部线束** ——
     // 放线束详情里做不成，它的每个分区都只围着一束。
     id: 'index',

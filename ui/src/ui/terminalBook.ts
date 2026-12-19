@@ -119,3 +119,56 @@ export function blankCodeOf(entries: TerminalEntry[]): number {
 export function blankEntry(group = ''): TerminalEntry {
   return { code: '', name: '', aliases: [], group, kind: '', dir: '', wire: null, note: '' }
 }
+
+/** 新建一册的本地草稿：先不落盘，填好第一条代号后点保存才生成文件。 */
+export function newBookDraft(name = '新公司'): TerminalBook {
+  return { id: '', name, source: '自定义', note: '', entries: [blankEntry()] }
+}
+
+/** 最小可导入示例（设置页「复制最小示例」与格式文档共用）。 */
+export function minimalBookJson(): string {
+  return JSON.stringify(
+    {
+      名称: 'XX 公司端子代号表',
+      条目: [
+        {
+          代号: '30',
+          名称: '常电电源',
+          别名: ['KL30', 'B+'],
+          分组: 'DIN 72552',
+          类型: '电源',
+          方向: '入',
+          线径: 1.5,
+          备注: '蓄电池正极直连'
+        }
+      ]
+    },
+    null,
+    2
+  )
+}
+
+/** 用户可编辑 / 外部导入共用的磁盘 JSON 格式（中文键，与 terminal-codes/*.json 一致）。 */
+export function bookToJson(book: TerminalBook): string {
+  return JSON.stringify(
+    {
+      格式版本: 1,
+      id: book.id,
+      名称: book.name ?? book.id,
+      来源: book.source ?? '',
+      备注: book.note ?? '',
+      条目: (book.entries ?? []).map((entry) => ({
+        代号: entry.code ?? '',
+        名称: entry.name ?? '',
+        别名: entry.aliases ?? [],
+        分组: entry.group ?? '',
+        类型: entry.kind ?? '',
+        方向: entry.dir ?? '',
+        线径: typeof entry.wire === 'number' ? entry.wire : null,
+        备注: entry.note ?? ''
+      }))
+    },
+    null,
+    2
+  )
+}

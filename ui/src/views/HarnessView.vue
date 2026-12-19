@@ -912,6 +912,7 @@ watch(
                   :ctx="connectorCtx"
                   :fuses="power.fuses.value"
                   :grounds="power.grounds.value"
+                  :devices="pickers.devices.value"
                   :series="terminalSeries"
                   :usage="pinUsage"
                   :padded="pinPadded"

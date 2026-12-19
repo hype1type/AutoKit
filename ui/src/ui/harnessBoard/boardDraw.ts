@@ -437,15 +437,42 @@ function drawHouse(
     const cx = house.x + HEAD_PAD + cell.col * CELL_W + CELL_W / 2
     const cy = house.y + HEAD_H + cell.row * CELL_H + CELL_H / 2
     if (pin.state !== '已用') {
-      const arm = 3.8
-      ctx.strokeStyle = pal.freePin
-      ctx.lineWidth = px(1.1)
-      ctx.beginPath()
-      ctx.moveTo(cx - arm, cy - arm)
-      ctx.lineTo(cx + arm, cy + arm)
-      ctx.moveTo(cx + arm, cy - arm)
-      ctx.lineTo(cx - arm, cy + arm)
-      ctx.stroke()
+      // 0.2 / LG-10：空置 = 灰 × + ■（要装盲堵）；预留 = 虚线圆圈 + 孔号（不装盲堵）。
+      // 两种都带孔号，否则「3 号孔是空的」和「4 号孔是空的」在图上分不出来。
+      const reserved = pin.state === '预留'
+      if (reserved) {
+        ctx.save()
+        ctx.setLineDash([2.2, 1.8])
+        ctx.strokeStyle = pal.freePin
+        ctx.lineWidth = px(1.1)
+        ctx.beginPath()
+        ctx.arc(cx, cy, R - 1, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.restore()
+        ctx.font = '7px Consolas, "Microsoft YaHei", monospace'
+        ctx.fillStyle = pal.muted
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(pin.no, cx, cy + 0.3)
+      } else {
+        const arm = 3.6
+        ctx.strokeStyle = pal.freePin
+        ctx.lineWidth = px(1.1)
+        ctx.beginPath()
+        ctx.moveTo(cx - arm, cy - arm)
+        ctx.lineTo(cx + arm, cy + arm)
+        ctx.moveTo(cx + arm, cy - arm)
+        ctx.lineTo(cx - arm, cy + arm)
+        ctx.stroke()
+        // 盲堵标记 ■：画在格子右下角，不压 ×
+        ctx.fillStyle = pal.muted
+        ctx.fillRect(cx + 2.6, cy + 2.6, 3.4, 3.4)
+        ctx.font = '6.5px Consolas, "Microsoft YaHei", monospace'
+        ctx.fillStyle = pal.muted
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'top'
+        ctx.fillText(pin.no, cx - 9, cy - 8)
+      }
       continue
     }
     const hot = hotSet?.has(pin.no) ?? false
@@ -659,12 +686,19 @@ function drawSplices(
   for (const item of board.splices) {
     if (!item.placed) continue
     const focused = view.spliceFocus === item.id
+    // 0.2 / LG-03 并接点：紫色 ◎（实心核 + 外环），和空心分支点一眼分得开
+    const tint = focused ? pal.accent : pal.splice
     ctx.beginPath()
-    ctx.arc(item.x, item.y, focused ? 4.2 : 3, 0, Math.PI * 2)
-    ctx.fillStyle = focused ? pal.accent : pal.splice
+    ctx.arc(item.x, item.y, focused ? 5.4 : 4.6, 0, Math.PI * 2)
+    ctx.strokeStyle = tint
+    ctx.lineWidth = stroke(view.zoom)(focused ? 2 : 1.7)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(item.x, item.y, focused ? 2.5 : 2.1, 0, Math.PI * 2)
+    ctx.fillStyle = tint
     ctx.fill()
     ctx.font = DIM_FONT
-    ctx.fillStyle = focused ? pal.accent : pal.splice
+    ctx.fillStyle = tint
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     const head = item.name === '' ? item.id : item.name

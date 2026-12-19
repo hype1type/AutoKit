@@ -23,12 +23,12 @@ function house(pins: BoardPin[]): BoardHouse {
 describe('端子线标签', () => {
   it('孔号-线径 颜色 信号名，四样都在', () => {
     const one = house([pin({ no: '4', wire: 75, color: '蓝', signal: 'CAN_H' })])
-    expect(pinLabel(one, 0)).toBe('4-0.75 蓝 CAN_H')
+    expect(pinLabel(one, 0)).toBe('4-0.75 B CAN_H')
   })
 
   it('没填线径就不写破折号（不写 `4-`）', () => {
     const one = house([pin({ no: '4', color: '红' })])
-    expect(pinLabel(one, 0)).toBe('4 红')
+    expect(pinLabel(one, 0)).toBe('4 R')
   })
 
   it('信号名没填时退到功能描述', () => {
@@ -43,7 +43,7 @@ describe('端子线标签', () => {
 
   it('两样都没有：不加尾巴，不写占位符', () => {
     const one = house([pin({ no: '7', wire: 150, color: '黑' })])
-    expect(pinLabel(one, 0)).toBe('7-1.5 黑')
+    expect(pinLabel(one, 0)).toBe('7-1.5 BK')
   })
 
   it('信号名超长时截到上限（12 字），不整段塞进去', () => {
@@ -54,13 +54,13 @@ describe('端子线标签', () => {
   })
 
   it('放不下就截断加省略号，且不会越界', () => {
-    const text = fitText('4-0.75 蓝 LEFT_REAR_TURN_LAMP', 76, 8.5)
+    const text = fitText('4-0.75 B LEFT_REAR_TURN_LAMP', 76, 8.5)
     expect(text.endsWith('…')).toBe(true)
     expect(text.length).toBeLessThan('4-0.75 蓝 LEFT_REAR_TURN_LAMP'.length)
   })
 
   it('放得下就原样返回，不画蛇添足加省略号', () => {
-    for (const text of ['4-0.75 蓝 CAN_H', '2 SPD', '7-1.5 黑']) {
+    for (const text of ['4-0.75 B CAN_H', '2 SPD', '7-1.5 BK']) {
       expect(fitText(text, 76, 8.5)).toBe(text)
     }
   })

@@ -321,8 +321,8 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   background: rgba(74, 105, 189, 0.14);
 }
 .kind-dot.splice {
-  color: #c97a16;
-  background: rgba(201, 122, 22, 0.15);
+  color: #6a4bb0;
+  background: rgba(106, 75, 176, 0.15);
 }
 .kind-dot.ground {
   color: #1f7a3d;

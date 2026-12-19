@@ -4,6 +4,7 @@
  * 这些判断都不依赖界面状态，单独成文件是为了能在 jsdom 之外直接测。
  */
 import type { DeviceConnRow, DeviceRow, MateRow } from '../api/harness'
+import { cloneFunctional, emptyFunctional } from './deviceFunctional'
 
 export const DEVICE_CATEGORIES = ['开关', '电机', '传感器', 'ECU', '继电器', '其他']
 export const DEVICE_SYSTEMS = ['电源', '灯光', '信号', '底盘', '辅助']
@@ -25,6 +26,7 @@ export function emptyDevice(): DeviceRow {
     systemTag: '',
     location: '',
     coord: '',
+    functional: emptyFunctional(),
     remark: ''
   }
 }
@@ -38,6 +40,7 @@ export function deviceToDraft(row: DeviceConnRow): DeviceRow {
     systemTag: row.systemTag,
     location: row.location,
     coord: row.coord,
+    functional: row.functional ? cloneFunctional(row.functional) : emptyFunctional(),
     remark: row.remark
   }
 }

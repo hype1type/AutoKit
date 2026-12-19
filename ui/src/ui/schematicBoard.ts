@@ -2,6 +2,7 @@
 
 import type {
   ConnectorRow,
+  DeviceFunctional,
   DeviceRow,
   HarnessDoc,
   PinRow,
@@ -12,7 +13,10 @@ import type {
   WireRow
 } from '../api/harness'
 
+import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
 import { buildBoardNets } from './schematicBoardNets'
+import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
+import { classifyDevice, type SymbolKind } from './schematicSymbols'
 import {
   BOARD_CONN_W,
   BOARD_FUSE_H,
@@ -38,6 +42,8 @@ export interface BoardPinRow {
   kind: string
   fuse: string
   ground: string
+  /** 2.2：孔绑定的器件功能端口（`K1·86`）。 */
+  bind?: string
 }
 
 export interface BoardNode {
@@ -53,6 +59,30 @@ export interface BoardNode {
   rating: string
   detail: string
   order: number
+  /** 接插件图纸元信息（1.4）：角色 / 视角 / 孔号起始 / 锁扣 / 盲堵与预留数。 */
+  connectorMeta?: {
+    role: string
+    viewSide: string
+    pinStart: string
+    latch: string
+    cavities: number
+    blank: number
+    reserved: number
+  }
+  /** 2.1：挂载器件（用于标准电气符号）与归类结果。 */
+  device?: {
+    tag: string
+    name: string
+    category: string
+    systemTag: string
+  }
+  /** 2.2：器件对外功能定义（继电器联动 / 开关档位 / 配电盒端口）。 */
+  functional?: DeviceFunctional
+  /** 2.2：功能端口 → 绑定孔位标签（`X1·3`），用于在功能回路块里标出接到哪。 */
+  portBinds?: Record<string, string[]>
+  symbol?: SymbolKind
+  /** 2.3：接插件声明的所在图页（`图号/页次`），用于分区与跨页引用。 */
+  sheets?: string[]
 }
 
 export interface BoardEnd {
@@ -107,6 +137,8 @@ export interface BoardModel {
   nets: BoardNet[]
   issues: BoardIssue[]
   pinIndex: Record<string, BoardPinRow & { connector: string; connectorKey: string; connectorCode: string }>
+  /** 2.3：按接插件 `sheets` 分页后的页表与跨页引用。 */
+  pageIndex: BoardPageIndex
 }
 
 export interface BoardInput {
@@ -223,12 +255,31 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
+  // 2.2：按器件汇总「功能端口 → 接插件孔位」，让功能回路块能标出每个端口接到哪。
+  const portBinds = new Map<string, Record<string, string[]>>()
+  for (const set of harness.pins) {
+    const code = connectorMap.get(set.connector)?.code || set.connector
+    for (const pin of defaultPins(set)) {
+      if (!pin.deviceId || !pin.devicePort) continue
+      const byPort = portBinds.get(pin.deviceId) ?? {}
+      const list = byPort[pin.devicePort] ?? []
+      const label = `${code}·${pin.no}`
+      if (!list.includes(label)) list.push(label)
+      byPort[pin.devicePort] = list
+      portBinds.set(pin.deviceId, byPort)
+    }
+  }
+
   const nodes: BoardNode[] = []
   let order = 0
   for (const id of fuseRefs) {
     const use = fuseMap.get(id)!
     const fuse = use.fuse
     const rating = fuse.ratingMa === null ? '额定未填' : `${Math.round(fuse.ratingMa / 100) / 10} A`
+    const box = fuse.boxId ? (power.boxes ?? []).find((item) => item.id === fuse.boxId) : undefined
+    const placement = box
+      ? `${box.code || box.id}${fuse.slot ? ` · 槽 ${fuse.slot}` : ''}`
+      : fuse.place || ''
     nodes.push({
       key: fuseKey(id),
       kind: 'fuse',
@@ -240,8 +291,9 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       height: BOARD_FUSE_H,
       rows: [],
       rating,
-      detail: fuse.place || fuse.remark || '',
-      order: order++
+      detail: [placement, fuse.remark].filter(Boolean).join(' · '),
+      order: order++,
+      symbol: 'fuse'
     })
   }
   for (const id of connectorIds) {
@@ -257,17 +309,25 @@ export function buildBoardModel(input: BoardInput): BoardModel {
           (item.from.nodeKey === connKey(id) && item.from.pin === pin.no) ||
           (item.to.nodeKey === connKey(id) && item.to.pin === pin.no)
       )
-      if (!wired && !pin.fuse && !pin.ground) continue
+      const bound = Boolean(pin.deviceId || pin.devicePort)
+      if (!wired && !pin.fuse && !pin.ground && !bound) continue
+      const boundDevice = pin.deviceId ? deviceMap.get(pin.deviceId) : undefined
+      const bind = pin.deviceId || pin.devicePort
+        ? `${boundDevice?.tag || pin.deviceId}·${pin.devicePort || '?'}`
+        : ''
       rows.push({
         pin: pin.no,
         signal: pin.signal || '',
         desc: pin.desc || pin.remark || '',
         kind: pin.kind || '',
         fuse: pin.fuse || '',
-        ground: pin.ground || ''
+        ground: pin.ground || '',
+        bind
       })
     }
-    if (rows.length === 0) rows.push({ pin: '', signal: '未接线', desc: '', kind: '', fuse: '', ground: '' })
+    if (rows.length === 0) {
+      rows.push({ pin: '', signal: '未接线', desc: '', kind: '', fuse: '', ground: '', bind: '' })
+    }
     const device = connector?.deviceId ? deviceMap.get(connector.deviceId) : undefined
     nodes.push({
       key: connKey(id),
@@ -277,13 +337,36 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       name: connector?.name || '',
       sub: device ? `${device.tag} ${device.name}`.trim() : connector?.model || '',
       width: BOARD_CONN_W,
-      height: connectorHeight(rows.length),
+      height: connectorHeight(rows.length, functionalBlockHeight(device?.functional)),
       rows,
       rating: '',
       detail: [connector?.role, connector?.model, device ? `挂载 ${device.tag} ${device.name}` : '']
         .filter(Boolean)
         .join(' · '),
-      order: order++
+      order: order++,
+      connectorMeta: connector
+        ? {
+            role: connector.role || '',
+            viewSide: connector.viewSide || '',
+            pinStart: connector.pinStart || '',
+            latch: connector.latch || '',
+            cavities: connector.cavities || pins.length,
+            blank: pins.filter((pin) => pin.state === '空置').length,
+            reserved: pins.filter((pin) => pin.state === '预留').length
+          }
+        : undefined,
+      device: device
+        ? {
+            tag: device.tag || '',
+            name: device.name || '',
+            category: device.category || '',
+            systemTag: device.systemTag || ''
+          }
+        : undefined,
+      functional: device?.functional?.kind ? device.functional : undefined,
+      portBinds: device ? portBinds.get(device.id) : undefined,
+      symbol: device ? classifyDevice(device) || 'load' : 'connector',
+      sheets: connector?.sheets ? [...connector.sheets] : []
     })
   }
   for (const id of spliceIds) {
@@ -300,7 +383,8 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       rows: [],
       rating: '',
       detail: '几根线在这里是通的',
-      order: order++
+      order: order++,
+      symbol: 'connector'
     })
   }
   for (const id of groundRefs) {
@@ -318,7 +402,8 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       rows: [],
       rating: '',
       detail: ground.place || ground.remark || '',
-      order: order++
+      order: order++,
+      symbol: 'ground'
     })
   }
 
@@ -365,6 +450,92 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
+  // 2.2 功能回路校验：绑定悬空、功能定义自相矛盾、器件功能端口没绑孔。
+  const boundPorts = new Map<string, Set<string>>()
+  for (const set of harness.pins) {
+    for (const pin of defaultPins(set)) {
+      if (!pin.deviceId && !pin.devicePort) continue
+      const key = connKey(set.connector)
+      if (!nodeMap.has(key)) continue
+      if (!pin.deviceId) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:nodevice`,
+          severity: 'error',
+          title: '功能端口没选器件',
+          detail: `${set.connector} ${pin.no} 号孔填了功能端口 ${pin.devicePort}，但没选器件`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      const dev = deviceMap.get(pin.deviceId)
+      if (!dev) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:missing`,
+          severity: 'error',
+          title: '绑定的器件不存在',
+          detail: `${set.connector} ${pin.no} 号孔绑定的器件已删除或改号`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      if (!pin.devicePort) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:noport`,
+          severity: 'warn',
+          title: '绑定了器件但没填功能端口',
+          detail: `${set.connector} ${pin.no} 号孔选了器件 ${dev.tag}，功能端口为空`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      if (!(dev.functional?.ports ?? []).some((port) => port.id === pin.devicePort)) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:unknown`,
+          severity: 'error',
+          title: '功能端口不存在',
+          detail: `${dev.tag} 的功能定义里没有端口 ${pin.devicePort}`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      const bucket = boundPorts.get(dev.id) ?? new Set<string>()
+      bucket.add(pin.devicePort)
+      boundPorts.set(dev.id, bucket)
+    }
+  }
+  for (const device of devices) {
+    const functional = device.functional
+    if (!functional?.kind) continue
+    const host = connectorIds.find((id) => connectorMap.get(id)?.deviceId === device.id)
+    const target = host ? connKey(host) : device.id
+    for (const [index, problem] of functionalProblems(functional).entries()) {
+      issues.push({
+        id: `func:${device.id}:def:${index}`,
+        severity: 'error',
+        title: `${device.tag} 功能定义有问题`,
+        detail: problem,
+        targetKind: 'node',
+        target
+      })
+    }
+    const bound = boundPorts.get(device.id) ?? new Set<string>()
+    for (const port of functional.ports ?? []) {
+      if (bound.has(port.id)) continue
+      issues.push({
+        id: `func:${device.id}:port:${port.id}`,
+        severity: 'warn',
+        title: '功能端口还没绑定孔位',
+        detail: `${device.tag} 的端口 ${port.id}${port.name ? `（${port.name}）` : ''} 没有孔位指向它`,
+        targetKind: 'node',
+        target
+      })
+    }
+  }
+
   const pinIndex: BoardModel['pinIndex'] = {}
   for (const node of nodes) {
     if (node.kind !== 'connector') continue
@@ -383,6 +554,13 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   const pinSignals: Record<string, string> = {}
   for (const [key, pin] of Object.entries(pinIndex)) pinSignals[key] = pin.signal
   const nets: BoardNet[] = buildBoardNets(boardWires, links, nodes, pinSignals)
+  const pageIndex = buildBoardPages(
+    nodes,
+    [
+      ...boardWires.map((wire) => ({ id: wire.id, no: wire.no, from: wire.from, to: wire.to })),
+      ...links.map((link) => ({ id: link.id, no: link.label, from: link.from, to: link.to }))
+    ]
+  )
 
   return {
     harnessId: harness.id,
@@ -393,6 +571,7 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     links,
     nets,
     issues,
-    pinIndex
+    pinIndex,
+    pageIndex
   }
 }

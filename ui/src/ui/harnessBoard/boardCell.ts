@@ -8,6 +8,7 @@ const SUB_FONT = '8px Consolas, "Microsoft YaHei", monospace'
  */
 import type { BoardHouse } from './boardModel'
 import type { BoardPalette } from './boardPalette'
+import { WIRE_COLOR_CODES } from '../harnessWire'
 
 function gaugeText(wire: number | null): string {
   if (wire === null) return ''
@@ -28,7 +29,11 @@ export function pinLabel(house: BoardHouse, index: number): string {
   const pin = house.pins[index]
   if (pin === undefined) return ''
   const gauge = gaugeText(pin.wire)
-  const color = pin.color === '' ? '' : ` ${pin.color}${pin.color2 === '' ? '' : pin.color2}`
+  // 0.2 / AN-05：图面颜色用代号（R / BK / R/W），中文色名留在录入表里
+  const colorMain = pin.color === '' ? '' : (WIRE_COLOR_CODES[pin.color] ?? pin.color)
+  const colorSecond = pin.color2 === '' ? '' : (WIRE_COLOR_CODES[pin.color2] ?? pin.color2)
+  const colorText = colorMain === '' ? '' : colorSecond === '' ? colorMain : `${colorMain}/${colorSecond}`
+  const color = colorText === '' ? '' : ` ${colorText}`
   const signal = pin.signal !== '' ? pin.signal : pin.feature
   const tail = signal === '' ? '' : ` ${signal.length > SIGNAL_MAX ? `${signal.slice(0, SIGNAL_MAX - 1)}…` : signal}`
   return `${pin.no}${gauge === '' ? '' : `-${gauge}`}${color}${tail}`
@@ -154,7 +159,8 @@ export function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal:
   const code = house.code
   const name = house.name.trim()
   const model = house.model.trim()
-  const subLines = name !== '' ? [name, model === '' ? '\u2014' : model] : [model === '' ? '\u2014' : model]
+  // 0.2 AN-08：名称缺失也要显式占位，不能只剩编号让人猜这个插件干嘛的
+  const subLines = [name !== '' ? name : '（未填名称）', model === '' ? '\u2014' : model]
   const lines = [code, ...subLines]
   const LINE_H = 11
 

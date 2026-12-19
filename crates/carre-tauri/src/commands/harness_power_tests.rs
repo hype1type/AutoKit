@@ -5,7 +5,7 @@
 
 use carre_core::harness;
 
-use super::super::power::{power_doc, save_power};
+use super::super::power::{power_doc, save_power, save_power_with_boxes};
 use super::*;
 
 /// `power.json` 是本项目的，用例之间会互相看见 —— 每次先清空。
@@ -22,6 +22,8 @@ fn fuse_row(code: &str, rating_ma: Option<u32>, upstream: &str) -> FuseRow {
         kind: "片式".to_string(),
         upstream: upstream.to_string(),
         place: String::new(),
+        box_id: String::new(),
+        slot: String::new(),
         remark: String::new(),
     }
 }
@@ -206,4 +208,39 @@ fn power_file_round_trips_through_store() {
     )
     .expect("再存");
     assert_eq!(doc.fuses[0].fuse.id, first);
+}
+
+#[test]
+fn boxes_round_trip_and_fuse_slot_is_kept() {
+    let _guard = root();
+    clear_power();
+    let doc = save_power_with_boxes(
+        PROJECT,
+        vec![fuse_row("F01", Some(15000), "BAT")],
+        vec![],
+        vec![BoxRow {
+            id: String::new(),
+            code: "IP-1".into(),
+            name: "仪表板保险丝盒".into(),
+            supply: "BAT".into(),
+            remark: String::new(),
+        }],
+    )
+    .expect("存配电盒");
+    assert_eq!(doc.boxes.len(), 1);
+    let box_id = doc.boxes[0].id.clone();
+    assert!(box_id.starts_with("box-"));
+    let mut fuse = doc.fuses[0].fuse.clone();
+    fuse.box_id = box_id.clone();
+    fuse.slot = "12".into();
+    let saved = save_power_with_boxes(PROJECT, vec![fuse], vec![], doc.boxes.clone()).expect("槽位保存");
+    assert_eq!(saved.fuses[0].fuse.slot, "12");
+    let back = harness::load_power(PROJECT);
+    assert_eq!(back.boxes[0].code, "IP-1");
+    assert_eq!(back.fuses[0].box_id, box_id);
+
+    let mut dangling = saved.fuses[0].fuse.clone();
+    dangling.box_id = "box-9999".into();
+    let err = save_power_with_boxes(PROJECT, vec![dangling], vec![], saved.boxes.clone()).unwrap_err();
+    assert!(err.contains("配电盒"), "{err}");
 }

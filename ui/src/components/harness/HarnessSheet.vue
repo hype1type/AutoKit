@@ -26,6 +26,7 @@ import { boardToSvg } from '../../ui/harnessBoard/boardSvg'
 import { pinsOfSet, pinViewRows } from '../../ui/harnessBoard/pinTable'
 import { loadPartImage } from '../../ui/harnessBoard/sheetAssets'
 import { buildSheetHtml, type SheetImage, type SheetPinTable } from '../../ui/harnessBoard/sheetHtml'
+import { resolveDrawingMeta } from '../../ui/drawingSheet'
 
 const props = defineProps<{
   harnessId: string
@@ -49,13 +50,6 @@ const hideEmpty = ref(false)
 
 let loadSeq = 0
 
-function today(): string {
-  const d = new Date()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
-
 const stats = computed(() => {
   const d = doc.value
   const w = wires.value
@@ -68,13 +62,20 @@ const stats = computed(() => {
   }
 })
 
+const drawingMeta = computed(() =>
+  resolveDrawingMeta(doc.value ?? {}, '线束拓扑图（总图）', { today: doc.value?.drawingProps?.date ? new Date(doc.value.drawingProps.date) : undefined })
+)
+
 const html = computed(() =>
   buildSheetHtml({
     code: doc.value?.code ?? '',
     name: doc.value?.name ?? '',
     remark: doc.value?.remark ?? '',
     drawings: doc.value?.drawings ?? [],
-    dateText: today(),
+    dateText: drawingMeta.value.date,
+    drawingProps: doc.value?.drawingProps,
+    revisions: doc.value?.revisions,
+    meta: drawingMeta.value,
     stats: stats.value,
     svg: svg.value,
     pinTables: pinTables.value,
@@ -124,7 +125,7 @@ async function load(): Promise<void> {
         { connectors: d.connectors, pins: d.pins, tree, wires: wireList, splices: spliceList },
         { kind: 'all' }
       )
-      svg.value = board.houses.length > 0 ? boardToSvg(board, { zoom: 1 }) : ''
+      svg.value = board.houses.length > 0 ? boardToSvg(board, { zoom: 1 }, drawingMeta.value) : ''
     } catch {
       svg.value = ''
     }

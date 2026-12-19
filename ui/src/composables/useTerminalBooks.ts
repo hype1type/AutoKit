@@ -15,8 +15,11 @@
  *    设置页显示。
  * 3. **改了要 `reload`**：设置页存盘 / 切换当前册之后必须调它，否则孔位表还在用
  *    旧的那份（这是唯一会让「改了没反应」的地方）。
+ *
+ * 并发规则见 `useConnectorCodes` 顶部注释（串行队列 + 请求序号）：排在前面的旧
+ * 加载晚回来会被丢弃，不会把刚切好的当前册写回旧的。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 
 import * as api from '../api/terminal'
 import type { TerminalBook, TerminalBookSummary } from '../api/terminal'
@@ -25,54 +28,74 @@ import { rulesOf } from '../ui/terminalBook'
 
 const summaries = ref<TerminalBookSummary[]>([])
 const currentId = ref('')
-const currentBook = ref<TerminalBook | null>(null)
+const currentBook = ref<TerminalBook | null>(null) as Ref<TerminalBook | null>
 const error = ref('')
 const loading = ref(false)
 
 let pending: Promise<void> | null = null
 let loaded = false
+let seq = 0
+let queue: Promise<unknown> = Promise.resolve()
 
 /** 当前那册的规则表（前面是这册的条目，后面接内置 DIN 兜底）。 */
 const rules = computed<SignalRule[]>(() => rulesOf(currentBook.value))
 
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task)
+  queue = run.catch(() => undefined)
+  return run
+}
+
 async function load(): Promise<void> {
+  const ticket = ++seq
   loading.value = true
   try {
     const [list, id] = await Promise.all([api.books(), api.currentBook()])
+    // 当前册可能刚好被删掉（`currentBook` 后端会退回第一册），以返回的 id 为准
+    const book = id ? await api.book(id) : null
+    if (ticket !== seq) return
     summaries.value = list
     currentId.value = id
-    // 当前册可能刚好被删掉（`currentBook` 后端会退回第一册），以返回的 id 为准
-    currentBook.value = id ? await api.book(id) : null
+    currentBook.value = book
     error.value = ''
     loaded = true
   } catch (err) {
-    error.value = String(err)
+    if (ticket === seq) error.value = String(err)
   } finally {
-    loading.value = false
+    if (ticket === seq) loading.value = false
   }
+}
+
+function trackLoad(): Promise<void> {
+  const p = load()
+  const settled = p.finally(() => {
+    if (pending === settled) pending = null
+  })
+  pending = settled
+  return settled
 }
 
 /** 第一次用到时加载；已经加载过就直接返回。进行中的那一次会被复用。 */
 export function ensureTerminalBooks(): Promise<void> {
   if (loaded) return Promise.resolve()
   if (pending) return pending
-  pending = load().finally(() => {
-    pending = null
-  })
-  return pending
+  return enqueue(trackLoad)
 }
 
 /** 强制作废重读（存盘、切册、导入、删除之后调）。 */
 export function reloadTerminalBooks(): Promise<void> {
   loaded = false
-  pending = null
-  return ensureTerminalBooks()
+  return enqueue(trackLoad)
 }
 
 /** 切换当前册：写后端 → 重读（别只改本地 ref，否则下次启动又回去了）。 */
 export async function switchTerminalBook(id: string): Promise<void> {
-  currentId.value = await api.setCurrentBook(id)
-  await reloadTerminalBooks()
+  await enqueue(async () => {
+    const next = await api.setCurrentBook(id)
+    currentId.value = next
+    loaded = false
+    await trackLoad()
+  })
 }
 
 export function useTerminalBooks() {

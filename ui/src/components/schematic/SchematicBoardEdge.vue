@@ -4,6 +4,7 @@ import { computed } from 'vue'
 
 import type { RenderedBoardEdge } from '../../ui/schematicBoardLayout'
 import type { SchematicPalette } from '../../ui/schematicStyle'
+import { annotationWidth } from '../../ui/wireAnnotation'
 
 const props = defineProps<{
   edge: RenderedBoardEdge
@@ -32,13 +33,19 @@ const dash = computed(() => {
 })
 const active = computed(() => props.selected || props.focused)
 const opacity = computed(() => (props.dimmed ? 0.14 : 1))
-const labelWidth = computed(() => Math.max(30, props.edge.label.length * 5.6 + 10))
+const labelWidth = computed(() => Math.max(30, annotationWidth(props.edge.label, 10) + 12))
 const labelBox = computed(() => ({
   x: props.edge.labelPoint.x - labelWidth.value / 2,
-  y: props.edge.labelPoint.y - 8.5,
+  y: props.edge.labelPoint.y - 9,
   w: labelWidth.value,
-  h: 16
+  h: 18
 }))
+const bridgeRadius = 5
+function bridgePath(x: number, y: number, axis: 'h' | 'v'): string {
+  return axis === 'h'
+    ? `M ${x - bridgeRadius} ${y} A ${bridgeRadius} ${bridgeRadius} 0 0 1 ${x + bridgeRadius} ${y}`
+    : `M ${x} ${y + bridgeRadius} A ${bridgeRadius} ${bridgeRadius} 0 0 1 ${x} ${y - bridgeRadius}`
+}
 const showLabel = computed(() => props.edge.kind === 'wire' && (props.labelVisible || active.value))
 const interactive = computed(() => props.edge.kind === 'wire')
 </script>
@@ -79,6 +86,19 @@ const interactive = computed(() => props.edge.kind === 'wire')
       :pointer-events="interactive ? 'stroke' : 'none'"
       class="edge-line"
     />
+    <!-- 2.5 / LG-02：与不相连导线交叉处画半圆跨线桥，先铺纸底把直线断开再画弧 -->
+    <g v-if="edge.bridges && edge.bridges.length > 0" :opacity="opacity" pointer-events="none">
+      <template v-for="(b, i) in edge.bridges" :key="i">
+        <circle :cx="b.x" :cy="b.y" :r="bridgeRadius + 0.4" :fill="palette.paper" />
+        <path
+          :d="bridgePath(b.x, b.y, b.axis)"
+          fill="none"
+          :stroke="issue ? palette.error : kindColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+        />
+      </template>
+    </g>
     <g v-if="showLabel" :opacity="opacity" pointer-events="none">
       <rect
         :x="labelBox.x"
@@ -92,10 +112,10 @@ const interactive = computed(() => props.edge.kind === 'wire')
       />
       <text
         :x="edge.labelPoint.x"
-        :y="edge.labelPoint.y + 3.2"
+        :y="edge.labelPoint.y + 3.5"
         text-anchor="middle"
         :fill="issue ? palette.error : palette.text"
-        font-size="8.6"
+        font-size="10"
         class="mono"
       >{{ edge.label }}</text>
     </g>
