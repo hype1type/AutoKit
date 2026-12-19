@@ -1,22 +1,21 @@
 <script setup lang="ts">
 /**
- * 电源分配 / 接地（电气组，§21）。
+ * 电源分配 / 接地（电气组，§21）—— 方案 A：路径优先 · 三栏工作台。
  *
  * 这一页回答两句话：
  *  1. **这条保险丝下面挂了谁、够不够**（负载合计 vs 额定，跨线束）；
  *  2. **这个搭铁螺柱上压了哪些线、跨了几条线束**（拆装时会互相牵连）。
  *
- * 和「反查」同一类：**都是跨线束的问题**，放线束详情里做不成 —— 详情每个分区
- * 都只围着一束。所以数据由后端一次汇总（`harness/power.rs`），这里只编辑
- * 保险丝 / 接地点本身，以及显示「谁挂在这儿」。
+ * 分工不变：
+ *  - 归属（哪个孔接哪条保险丝 / 哪个接地点）在**孔位表**里改，不在这里；
+ *  - 这里只改全局实体的属性（编号 / 额定 / 上游 / 位置 / 配电盒归属），
+ *    成员是只读的反查结果，点一下跳回对应线束的接插件。
  *
- * 分工：
- *  - 归属（哪个孔接哪条保险丝 / 哪个接地点）在**孔位表**里改，不在这里 ——
- *    两处都能改归属，必然对不上（§20 第 3 条同一个理由）；
- *  - 这里只改全局实体的属性（编号 / 额定 / 上游 / 位置），成员是只读的反查结果。
+ * 本地编辑副本只有这一份（`fuses` / `grounds` / `boxes`），子组件全部只 emit；
+ * 行内显示的负载 / 超载 / 上游链由 `localFuseUse` 在本地行上重算，不等存盘。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 
 import {
   harnessPower,
@@ -25,87 +24,196 @@ import {
   type FuseRow,
   type FuseUseRow,
   type GroundRow,
+  type GroundUseRow,
   type PinUseRow,
   type PowerDoc
 } from '../api/harness'
+import PowerBoxDialog from '../components/power/PowerBoxDialog.vue'
+import PowerInspector from '../components/power/PowerInspector.vue'
+import PowerList from '../components/power/PowerList.vue'
+import PowerNav from '../components/power/PowerNav.vue'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
-  FUSE_KINDS,
-  GROUND_KINDS,
-  GROUND_MOUNTS,
-  ampText,
-  chainText,
   duplicateCodes,
   emptyFuse,
   emptyGround,
   fuseTitle,
-  groundSummary,
-  groundTitle,
-  loadText,
-  overloadTone,
-  parseAmp,
-  sourceOptions
+  groundTitle
 } from '../ui/power'
+import {
+  NO_BOX,
+  UNSAVED_BOX_PREFIX,
+  boxFilterKey,
+  localFuseUse,
+  workbenchAlerts,
+  type PowerAlert,
+  type PowerFilter,
+  type PowerTab
+} from '../ui/powerWorkbench'
 
 const app = useAppStore()
 
 const doc = ref<PowerDoc | null>(null)
-/** 编辑中的两份表（从 `doc` 拷出来，保存成功才换掉 `doc`）。 */
+/** 编辑中的三份表（从 `doc` 拷出来，保存成功才换掉 `doc`）。 */
 const fuses = ref<FuseRow[]>([])
 const grounds = ref<GroundRow[]>([])
 const boxes = ref<BoxRow[]>([])
 const busy = ref(false)
 const dirty = ref(false)
-/** 下方「挂在这儿的孔」看的是谁。 */
-const picked = ref<{ kind: 'fuse' | 'ground'; id: string } | null>(null)
+
+const tab = ref<PowerTab>('fuse')
+const boxFilter = ref('')
+const filter = ref<PowerFilter>('all')
+const query = ref('')
+const showBoxes = ref(false)
+const issuesExpanded = ref(false)
+/** 右栏检查器看的是哪一行；新加的行还没有 id，用 `index` 兜底定位。 */
+const picked = ref<{ kind: PowerTab; id: string; index: number } | null>(null)
 
 const problems = computed(() => doc.value?.problems ?? [])
-const notes = computed(() => doc.value?.notes ?? [])
 const unreadable = computed(() => doc.value?.unreadable ?? [])
 /** 编号重复当场标红（等到点保存才报，人得回头找是哪一条）。 */
 const dupFuses = computed(() => duplicateCodes(fuses.value.map((fuse) => fuse.code)))
 const dupGrounds = computed(() => duplicateCodes(grounds.value.map((ground) => ground.code)))
 
-/** id → 汇总（负载 / 成员都是后端算的，这里只查）。 */
-const fuseUse = computed(() => {
+/** id → 后端汇总（负载 / 成员是后端算的，这里只查）。 */
+const fuseUseMap = computed(() => {
   const map = new Map<string, FuseUseRow>()
   for (const item of doc.value?.fuses ?? []) map.set(item.fuse.id, item)
   return map
 })
-/** 某个接地点压了几根线（新加的行没有 id，返回「—」）。 */
-function groundSummaryOf(id: string): string {
-  const item = doc.value?.grounds.find((row) => row.ground.id === id)
-  return item ? groundSummary(item.members) : '—'
-}
-
-/** 选中项的成员（新加的行还没有 id，自然也没有成员）。 */
-const members = computed<PinUseRow[]>(() => {
-  const target = picked.value
-  if (!target?.id) return []
-  if (target.kind === 'fuse') return fuseUse.value.get(target.id)?.members ?? []
-  return doc.value?.grounds.find((item) => item.ground.id === target.id)?.members ?? []
+const groundUseMap = computed(() => {
+  const map = new Map<string, GroundUseRow>()
+  for (const item of doc.value?.grounds ?? []) map.set(item.ground.id, item)
+  return map
 })
 
-/** 选中项的标题与一句说明。 */
-const pickedTitle = computed(() => {
+const selectedFuse = computed<{ row: FuseRow; index: number } | null>(() => {
   const target = picked.value
-  if (!target) return ''
-  if (target.kind === 'fuse') {
-    const item = fuseUse.value.get(target.id)
-    if (!item) return '新保险丝（还没保存）'
-    return `${fuseTitle(item.fuse)} · ${chainText(item.chain)}`
+  if (!target || target.kind !== 'fuse') return null
+  let index = -1
+  if (target.id) index = fuses.value.findIndex((row) => row.id === target.id)
+  if (index < 0 && target.index >= 0 && target.index < fuses.value.length) index = target.index
+  return index >= 0 ? { row: fuses.value[index], index } : null
+})
+
+const selectedGround = computed<{ row: GroundRow; index: number } | null>(() => {
+  const target = picked.value
+  if (!target || target.kind !== 'ground') return null
+  let index = -1
+  if (target.id) index = grounds.value.findIndex((row) => row.id === target.id)
+  if (index < 0 && target.index >= 0 && target.index < grounds.value.length) index = target.index
+  return index >= 0 ? { row: grounds.value[index], index } : null
+})
+
+const selectedFuseRow = computed(() => selectedFuse.value?.row ?? null)
+const selectedGroundRow = computed(() => selectedGround.value?.row ?? null)
+
+const selectedFuseUse = computed<FuseUseRow | null>(() => {
+  const target = selectedFuse.value
+  if (!target) return null
+  const base = target.row.id ? fuseUseMap.value.get(target.row.id) ?? null : null
+  return localFuseUse(fuses.value, target.row, base)
+})
+
+const selectedMembers = computed<PinUseRow[]>(() => {
+  if (selectedFuse.value) return selectedFuseUse.value?.members ?? []
+  const target = selectedGround.value
+  if (!target?.row.id) return []
+  return groundUseMap.value.get(target.row.id)?.members ?? []
+})
+
+const selectedFuseDup = computed(() => {
+  const code = (selectedFuseRow.value?.code ?? '').trim().toLowerCase()
+  return Boolean(code) && dupFuses.value.includes(code)
+})
+const selectedGroundDup = computed(() => {
+  const code = (selectedGroundRow.value?.code ?? '').trim().toLowerCase()
+  return Boolean(code) && dupGrounds.value.includes(code)
+})
+
+/** 顶部提示条：本地重算（边改边变）+ 编号重复。 */
+const localAlerts = computed<PowerAlert[]>(() => {
+  const base = workbenchAlerts(
+    fuses.value,
+    grounds.value,
+    doc.value?.fuses ?? [],
+    doc.value?.grounds ?? [],
+    doc.value?.barePower.length ?? 0,
+    doc.value?.bareGround.length ?? 0
+  )
+  const out: PowerAlert[] = []
+  for (const code of dupFuses.value) {
+    const index = fuses.value.findIndex(
+      (fuse) => (fuse.code ?? '').trim().toLowerCase() === code
+    )
+    if (index >= 0) {
+      out.push({
+        tone: 'danger',
+        text: `保险丝编号 ${fuses.value[index].code} 重复：孔会指混，保存前先改开`,
+        kind: 'fuse',
+        index
+      })
+    }
   }
-  const item = doc.value?.grounds.find((row) => row.ground.id === target.id)
-  return item ? `${groundTitle(item.ground)} · ${item.ground.place || '位置未填'}` : ''
+  for (const code of dupGrounds.value) {
+    const index = grounds.value.findIndex(
+      (ground) => (ground.code ?? '').trim().toLowerCase() === code
+    )
+    if (index >= 0) {
+      out.push({
+        tone: 'danger',
+        text: `接地点编号 ${grounds.value[index].code} 重复：孔会指混，保存前先改开`,
+        kind: 'ground',
+        index
+      })
+    }
+  }
+  return [...out, ...base]
 })
 
-const pickedNote = computed(() => {
-  const target = picked.value
-  if (target?.kind !== 'fuse') return ''
-  const item = fuseUse.value.get(target.id)
-  if (!item) return ''
-  return `负载合计 ${ampText(item.loadMa)}，额定 ${ampText(item.fuse.ratingMa)}`
+const hasDanger = computed(() => localAlerts.value.some((alert) => alert.tone === 'danger'))
+
+const boxCounts = computed<Record<string, number>>(() => {
+  const out: Record<string, number> = { [NO_BOX]: 0 }
+  boxes.value.forEach((box, index) => {
+    out[boxFilterKey(box, index)] = 0
+  })
+  const byId = new Map<string, string>()
+  boxes.value.forEach((box, index) => {
+    if (box.id) byId.set(box.id, boxFilterKey(box, index))
+  })
+  for (const fuse of fuses.value) {
+    const key = fuse.boxId ? byId.get(fuse.boxId) : undefined
+    if (key) out[key] = (out[key] ?? 0) + 1
+    else out[NO_BOX] = (out[NO_BOX] ?? 0) + 1
+  }
+  return out
+})
+
+const boxIssues = computed<Record<string, boolean>>(() => {
+  const out: Record<string, boolean> = {}
+  const byId = new Map<string, string>()
+  boxes.value.forEach((box, index) => {
+    const key = boxFilterKey(box, index)
+    out[key] = false
+    if (box.id) byId.set(box.id, key)
+  })
+  out[NO_BOX] = false
+  for (const fuse of fuses.value) {
+    const base = fuse.id ? fuseUseMap.value.get(fuse.id) ?? null : null
+    const use = localFuseUse(fuses.value, fuse, base)
+    const code = (fuse.code ?? '').trim().toLowerCase()
+    const bad =
+      use.overload ||
+      !use.members.length ||
+      (Boolean(code) && dupFuses.value.includes(code))
+    if (!bad) continue
+    const key = fuse.boxId ? byId.get(fuse.boxId) ?? NO_BOX : NO_BOX
+    out[key] = true
+  }
+  return out
 })
 
 function mark(): void {
@@ -113,23 +221,33 @@ function mark(): void {
 }
 
 function apply(next: PowerDoc): void {
+  const prev = picked.value
   doc.value = next
   fuses.value = next.fuses.map((item) => ({ ...item.fuse }))
   grounds.value = next.grounds.map((item) => ({ ...item.ground }))
   boxes.value = (next.boxes ?? []).map((item) => ({ ...item }))
   dirty.value = false
-  // 选中的那条被删掉了就换一条，否则下面空着会让人以为数据丢了
-  const target = picked.value
-  if (target) {
-    const alive =
-      target.kind === 'fuse'
-        ? next.fuses.some((item) => item.fuse.id === target.id)
-        : next.grounds.some((item) => item.ground.id === target.id)
-    if (!alive) picked.value = null
+
+  picked.value = null
+  if (prev) {
+    const rows = prev.kind === 'fuse' ? fuses.value : grounds.value
+    let index = -1
+    if (prev.id) index = rows.findIndex((row) => row.id === prev.id)
+    if (index < 0 && prev.index >= 0 && prev.index < rows.length) index = prev.index
+    if (index >= 0) {
+      picked.value = { kind: prev.kind, id: rows[index].id, index }
+    }
   }
   if (!picked.value) {
-    const first = next.fuses[0]
-    picked.value = first ? { kind: 'fuse', id: first.fuse.id } : null
+    const firstFuse = fuses.value[0]
+    const firstGround = grounds.value[0]
+    if (tab.value === 'ground' && firstGround) {
+      picked.value = { kind: 'ground', id: firstGround.id, index: 0 }
+    } else if (firstFuse) {
+      picked.value = { kind: 'fuse', id: firstFuse.id, index: 0 }
+    } else if (firstGround) {
+      picked.value = { kind: 'ground', id: firstGround.id, index: 0 }
+    }
   }
 }
 
@@ -158,14 +276,95 @@ async function save(): Promise<void> {
   }
 }
 
+function selectTab(next: PowerTab): void {
+  tab.value = next
+  boxFilter.value = ''
+  filter.value = 'all'
+  if (picked.value?.kind === next) return
+  const rows = next === 'fuse' ? fuses.value : grounds.value
+  picked.value = rows[0] ? { kind: next, id: rows[0].id, index: 0 } : null
+}
+
+function selectBox(key: string): void {
+  boxFilter.value = boxFilter.value === key ? '' : key
+  tab.value = 'fuse'
+  filter.value = 'all'
+  if (picked.value?.kind === 'fuse') return
+  const first = fuses.value[0]
+  picked.value = first ? { kind: 'fuse', id: first.id, index: 0 } : null
+}
+
+function pickFuse(index: number): void {
+  const row = fuses.value[index]
+  if (!row) return
+  tab.value = 'fuse'
+  picked.value = { kind: 'fuse', id: row.id, index }
+}
+
+function pickGround(index: number): void {
+  const row = grounds.value[index]
+  if (!row) return
+  tab.value = 'ground'
+  picked.value = { kind: 'ground', id: row.id, index }
+}
+
+function pickAlert(alert: PowerAlert): void {
+  if (alert.kind === undefined || alert.index === undefined) return
+  const rows = alert.kind === 'fuse' ? fuses.value : grounds.value
+  const index = Math.min(Math.max(alert.index, 0), rows.length - 1)
+  if (index < 0 || !rows[index]) return
+  tab.value = alert.kind
+  boxFilter.value = ''
+  filter.value = 'all'
+  query.value = ''
+  picked.value = { kind: alert.kind, id: rows[index].id, index }
+}
+
+function onAdd(): void {
+  if (tab.value === 'fuse') addFuse()
+  else addGround()
+}
+
 function addFuse(): void {
   const row = emptyFuse(fuses.value)
+  const key = boxFilter.value
+  if (key && key !== NO_BOX && !key.startsWith(UNSAVED_BOX_PREFIX)) {
+    const box = boxes.value.find((item) => item.id === key)
+    if (box?.id) {
+      row.boxId = box.id
+      row.slot = ''
+    }
+  }
   fuses.value.push(row)
+  tab.value = 'fuse'
+  filter.value = 'all'
+  query.value = ''
+  if (boxFilter.value.startsWith(UNSAVED_BOX_PREFIX)) boxFilter.value = ''
+  picked.value = { kind: 'fuse', id: '', index: fuses.value.length - 1 }
   mark()
 }
 
 function addGround(): void {
   grounds.value.push(emptyGround(grounds.value))
+  tab.value = 'ground'
+  boxFilter.value = ''
+  filter.value = 'all'
+  query.value = ''
+  picked.value = { kind: 'ground', id: '', index: grounds.value.length - 1 }
+  mark()
+}
+
+function patchFuse(patch: Partial<FuseRow>): void {
+  const target = selectedFuse.value
+  if (!target) return
+  Object.assign(target.row, patch)
+  mark()
+}
+
+function patchGround(patch: Partial<GroundRow>): void {
+  const target = selectedGround.value
+  if (!target) return
+  Object.assign(target.row, patch)
   mark()
 }
 
@@ -180,38 +379,48 @@ function addBox(): void {
   mark()
 }
 
+function patchBox(index: number, patch: Partial<BoxRow>): void {
+  const row = boxes.value[index]
+  if (!row) return
+  Object.assign(row, patch)
+  mark()
+}
+
 function removeBox(index: number): void {
   const row = boxes.value[index]
   if (!row) return
   // 去掉盒体时顺手清掉保险丝上的盒引用，避免保存时被后端悬空引用挡住
   if (row.id) {
     for (const fuse of fuses.value) {
-      if (fuse.boxId === row.id) fuse.boxId = ''
+      if (fuse.boxId === row.id) fuse.boxId = undefined
     }
   }
+  const wasUnsavedFilter = boxFilter.value.startsWith(UNSAVED_BOX_PREFIX)
   boxes.value.splice(index, 1)
+  if (boxFilter.value === row.id || wasUnsavedFilter) boxFilter.value = ''
   mark()
 }
 
-function boxLabel(box: BoxRow): string {
-  return `${box.code || box.id}${box.name ? ` ${box.name}` : ''}`
-}
-
-function fuseInBox(boxId: string): FuseRow[] {
-  if (!boxId) return []
-  return fuses.value.filter((fuse) => fuse.boxId === boxId)
-}
-
-function onRating(fuse: FuseRow, text: string): void {
-  fuse.ratingMa = parseAmp(String(text))
-  mark()
+function syncPickedAfterRemove(kind: PowerTab, removedIndex: number, removedId: string): void {
+  const current = picked.value
+  if (!current || current.kind !== kind) return
+  const rows = kind === 'fuse' ? fuses.value : grounds.value
+  if (current.id && current.id !== removedId) return
+  if ((current.id && current.id === removedId) || (!current.id && current.index === removedIndex)) {
+    const next = Math.min(removedIndex, rows.length - 1)
+    picked.value = next >= 0 ? { kind, id: rows[next].id, index: next } : null
+    return
+  }
+  if (!current.id && current.index > removedIndex) {
+    picked.value = { ...current, index: current.index - 1 }
+  }
 }
 
 /** 删一行：上面挂着孔的话后端会拒（这里先问一句，省得白点一次）。 */
 async function removeFuse(index: number): Promise<void> {
   const row = fuses.value[index]
   if (!row) return
-  const users = fuseUse.value.get(row.id)?.members.length ?? 0
+  const users = row.id ? fuseUseMap.value.get(row.id)?.members.length ?? 0 : 0
   const message = users
     ? `${fuseTitle(row)} 上还挂着 ${users} 个孔，删不掉。\n先去孔位表里把这些孔改到别的保险丝，再回来删。`
     : `删除保险丝 ${fuseTitle(row)}？`
@@ -221,15 +430,16 @@ async function removeFuse(index: number): Promise<void> {
     preformatted: true
   })
   if (!ok) return
+  const removedId = row.id
   fuses.value.splice(index, 1)
-  if (picked.value?.kind === 'fuse' && picked.value.id === row.id) picked.value = null
+  syncPickedAfterRemove('fuse', index, removedId)
   mark()
 }
 
 async function removeGround(index: number): Promise<void> {
   const row = grounds.value[index]
   if (!row) return
-  const users = doc.value?.grounds.find((item) => item.ground.id === row.id)?.members.length ?? 0
+  const users = row.id ? groundUseMap.value.get(row.id)?.members.length ?? 0 : 0
   const message = users
     ? `${groundTitle(row)} 上还接着 ${users} 个孔，删不掉。\n先去孔位表里把这些孔改到别的接地点，再回来删。`
     : `删除接地点 ${groundTitle(row)}？`
@@ -239,9 +449,18 @@ async function removeGround(index: number): Promise<void> {
     preformatted: true
   })
   if (!ok) return
+  const removedId = row.id
   grounds.value.splice(index, 1)
-  if (picked.value?.kind === 'ground' && picked.value.id === row.id) picked.value = null
+  syncPickedAfterRemove('ground', index, removedId)
   mark()
+}
+
+function onDeleteFuse(): void {
+  if (selectedFuse.value) void removeFuse(selectedFuse.value.index)
+}
+
+function onDeleteGround(): void {
+  if (selectedGround.value) void removeGround(selectedGround.value.index)
 }
 
 /** 点一个孔：跳到那条线束并选中它的接插件（不自己切视图，走导航意图）。 */
@@ -257,489 +476,147 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="view">
-    <header class="toolbar">
-      <strong>电源分配 / 接地</strong>
-      <span class="hint">
-        {{ fuses.length }} 条保险丝 · {{ boxes.length }} 个配电盒 · {{ grounds.length }} 个接地点 · 汇总跨全部线束
-      </span>
-      <span v-if="dirty" class="warn">有未保存的改动</span>
+  <div class="view pw-page">
+    <div class="pw-top">
+      <div class="pw-top-title">
+        <b>电源分配 / 接地</b>
+        <span>
+          {{ fuses.length }} 条保险丝 · {{ boxes.length }} 个配电盒 · {{ grounds.length }} 个接地点 · 汇总跨全部线束
+        </span>
+        <span v-if="dirty" class="pw-dirty"><i />有未保存的改动</span>
+      </div>
       <span class="fill" />
-      <el-button size="small" :icon="Refresh" :loading="busy" @click="load">刷新</el-button>
-      <el-button size="small" type="primary" :loading="busy" @click="save">保存</el-button>
-    </header>
+      <button type="button" class="pw-topbtn" :disabled="busy" @click="load">
+        <el-icon :class="{ spinning: busy }"><Refresh /></el-icon>
+        <span>刷新</span>
+      </button>
+      <button type="button" class="pw-topbtn primary" :disabled="busy" @click="save">保存</button>
+    </div>
 
-    <ul v-if="problems.length" class="problems">
+    <ul v-if="problems.length" class="pw-problems">
       <li v-for="(item, index) in problems" :key="`p-${index}`">{{ item }}</li>
     </ul>
-    <ul v-if="notes.length" class="notes">
-      <li v-for="(item, index) in notes" :key="`n-${index}`">{{ item }}</li>
-    </ul>
-    <p v-if="unreadable.length" class="notes">
+    <p v-if="unreadable.length" class="pw-unreadable">
       {{ unreadable.join('；') }} —— 少一条线束，下面的汇总就不全
     </p>
 
-    <div class="panes">
-      <section class="pane">
-        <header class="pane-head">
-          <span class="pane-title">保险丝</span>
-          <span class="count">{{ fuses.length }}</span>
-          <span class="fill" />
-          <el-button size="small" :icon="Plus" @click="addFuse">加一条</el-button>
-        </header>
-        <el-table
-          :data="fuses"
-          size="small"
-          height="100%"
-          empty-text="还没有保险丝。加一条，再去孔位表把电源孔指过来"
-        >
-          <el-table-column label="编号" width="86">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.code"
-                size="small"
-                :class="{ dup: dupFuses.includes(row.code.trim().toLowerCase()) }"
-                @update:model-value="mark"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="额定 A" width="78">
-            <template #default="{ row }">
-              <el-input
-                :model-value="row.ratingMa === null ? '' : String(row.ratingMa / 1000)"
-                size="small"
-                placeholder="15"
-                @update:model-value="(value: string) => onRating(row, value)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="型式" width="96">
-            <template #default="{ row }">
-              <el-select
-                v-model="row.kind"
-                size="small"
-                filterable
-                allow-create
-                @update:model-value="mark"
-              >
-                <el-option v-for="kind in FUSE_KINDS" :key="kind" :label="kind" :value="kind" />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="上游" min-width="120">
-            <template #default="{ row }">
-              <el-select
-                v-model="row.upstream"
-                size="small"
-                filterable
-                allow-create
-                @update:model-value="mark"
-              >
-                <el-option label="常电 BAT" value="BAT" />
-                <el-option label="点火 IG" value="IG" />
-                <el-option label="附件 ACC" value="ACC" />
-                <el-option
-                  v-for="item in sourceOptions(fuses, row.id)"
-                  :key="item.id"
-                  :label="`上游 ${fuseTitle(item)}`"
-                  :value="item.id"
-                />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="配电盒 / 槽位" width="158">
-            <template #default="{ row }">
-              <div class="box-cell">
-                <el-select
-                  v-model="row.boxId"
-                  size="small"
-                  clearable
-                  placeholder="盒体"
-                  @update:model-value="mark"
-                >
-                  <el-option
-                    v-for="box in boxes"
-                    :key="box.id"
-                    :label="boxLabel(box)"
-                    :value="box.id"
-                  />
-                </el-select>
-                <el-input
-                  v-model="row.slot"
-                  size="small"
-                  placeholder="槽"
-                  class="slot-input"
-                  @update:model-value="mark"
-                />
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="位置" min-width="110">
-            <template #default="{ row }">
-              <el-input v-model="row.place" size="small" placeholder="IP-1" @update:model-value="mark" />
-            </template>
-          </el-table-column>
-          <el-table-column label="负载 / 额定" width="120">
-            <template #default="{ row }">
-              <span v-if="fuseUse.get(row.id)" :class="overloadTone(fuseUse.get(row.id)!)">
-                {{ loadText(fuseUse.get(row.id)!) }}
-              </span>
-              <span v-else class="muted">—</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="孔" width="64">
-            <template #default="{ row }">
-              <el-button
-                link
-                size="small"
-                @click="picked = { kind: 'fuse', id: row.id }"
-              >
-                {{ fuseUse.get(row.id)?.members.length ?? 0 }}
-              </el-button>
-            </template>
-          </el-table-column>
-          <el-table-column width="52">
-            <template #default="{ $index }">
-              <el-button link size="small" type="danger" @click="removeFuse($index)">删</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </section>
+    <section
+      v-if="doc"
+      class="pw-issues"
+      :class="{ info: !hasDanger && !localAlerts.length, expanded: issuesExpanded }"
+    >
+      <template v-if="localAlerts.length">
+        <template v-if="!issuesExpanded">
+          <button
+            v-for="(alert, index) in localAlerts.slice(0, 2)"
+            :key="`a-${index}`"
+            type="button"
+            class="pw-issue-chip"
+            :title="alert.text"
+            @click="pickAlert(alert)"
+          >
+            <span class="dot" :class="alert.tone" />
+            <span class="txt">{{ alert.text }}</span>
+          </button>
+          <button
+            v-if="localAlerts.length > 2"
+            type="button"
+            class="pw-more"
+            @click="issuesExpanded = true"
+          >
+            还有 {{ localAlerts.length - 2 }} 项
+          </button>
+        </template>
+        <template v-else>
+          <button
+            v-for="(alert, index) in localAlerts"
+            :key="`ae-${index}`"
+            type="button"
+            class="pw-issue-chip"
+            :title="alert.text"
+            @click="pickAlert(alert)"
+          >
+            <span class="dot" :class="alert.tone" />
+            <span class="txt">{{ alert.text }}</span>
+          </button>
+          <button type="button" class="pw-more" @click="issuesExpanded = false">收起</button>
+        </template>
+      </template>
+      <span v-else class="pw-ok-line"><i />全部电源与接地检查通过</span>
+    </section>
 
-      <section class="pane">
-        <header class="pane-head">
-          <span class="pane-title">接地点</span>
-          <span class="count">{{ grounds.length }}</span>
-          <span class="fill" />
-          <el-button size="small" :icon="Plus" @click="addGround">加一个</el-button>
-        </header>
-        <el-table
-          :data="grounds"
-          size="small"
-          height="100%"
-          empty-text="还没有接地点。加一个（车身螺柱上的记号，G1）"
-        >
-          <el-table-column label="编号" width="76">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.code"
-                size="small"
-                :class="{ dup: dupGrounds.includes(row.code.trim().toLowerCase()) }"
-                @update:model-value="mark"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="位置" min-width="130">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.place"
-                size="small"
-                placeholder="左前轮罩螺柱"
-                @update:model-value="mark"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="型式" width="112">
-            <template #default="{ row }">
-              <el-select
-                v-model="row.kind"
-                size="small"
-                filterable
-                allow-create
-                @update:model-value="mark"
-              >
-                <el-option v-for="kind in GROUND_KINDS" :key="kind" :label="kind" :value="kind" />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="固定形式" width="130">
-            <template #default="{ row }">
-              <el-select
-                v-model="row.mount"
-                size="small"
-                clearable
-                filterable
-                allow-create
-                placeholder="未填"
-                @update:model-value="mark"
-              >
-                <el-option
-                  v-for="mount in GROUND_MOUNTS"
-                  :key="mount"
-                  :label="mount"
-                  :value="mount"
-                />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="压了几根线" width="130">
-            <template #default="{ row }">
-              <el-button link size="small" @click="picked = { kind: 'ground', id: row.id }">
-                {{ groundSummaryOf(row.id) }}
-              </el-button>
-            </template>
-          </el-table-column>
-          <el-table-column width="52">
-            <template #default="{ $index }">
-              <el-button link size="small" type="danger" @click="removeGround($index)">删</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </section>
+    <div class="pw-body">
+      <PowerNav
+        :tab="tab"
+        :box-filter="boxFilter"
+        :boxes="boxes"
+        :fuse-count="fuses.length"
+        :ground-count="grounds.length"
+        :box-counts="boxCounts"
+        :box-issues="boxIssues"
+        @update:tab="selectTab"
+        @update:boxFilter="selectBox"
+        @manage="showBoxes = true"
+      />
+
+      <PowerList
+        :tab="tab"
+        :fuses="fuses"
+        :grounds="grounds"
+        :boxes="boxes"
+        :fuse-use-map="fuseUseMap"
+        :ground-use-map="groundUseMap"
+        :query="query"
+        :filter="filter"
+        :box-filter="boxFilter"
+        :selected-kind="picked?.kind ?? null"
+        :selected-index="picked?.index ?? -1"
+        :dup-fuses="dupFuses"
+        :dup-grounds="dupGrounds"
+        @update:query="query = $event"
+        @update:filter="filter = $event"
+        @pick-fuse="pickFuse"
+        @pick-ground="pickGround"
+        @add="onAdd"
+      />
+
+      <PowerInspector
+        v-if="selectedFuseRow"
+        kind="fuse"
+        :fuse="selectedFuseRow"
+        :use="selectedFuseUse"
+        :members="selectedMembers"
+        :boxes="boxes"
+        :fuses="fuses"
+        :duplicate="selectedFuseDup"
+        @patch-fuse="patchFuse"
+        @delete="onDeleteFuse"
+        @jump="openMember"
+      />
+      <PowerInspector
+        v-else-if="selectedGroundRow"
+        kind="ground"
+        :ground="selectedGroundRow"
+        :members="selectedMembers"
+        :boxes="boxes"
+        :fuses="fuses"
+        :duplicate="selectedGroundDup"
+        @patch-ground="patchGround"
+        @delete="onDeleteGround"
+        @jump="openMember"
+      />
+      <aside v-else class="pw-insp-empty">在左边选一条保险丝或接地点，看负载、上游与挂着的孔。</aside>
     </div>
 
-    <section class="boxes">
-      <header class="pane-head">
-        <span class="pane-title">配电盒 / 保险丝盒</span>
-        <span class="count">{{ boxes.length }}</span>
-        <span class="hint-inline">盒体 → 上游进线；保险丝在上表挂进盒体并填槽位</span>
-        <span class="fill" />
-        <el-button size="small" :icon="Plus" @click="addBox">加盒体</el-button>
-      </header>
-      <div v-if="boxes.length" class="box-list">
-        <div v-for="(box, index) in boxes" :key="index" class="box-row">
-          <el-input v-model="box.code" size="small" class="w-code" placeholder="代号 IP-1" @update:model-value="mark" />
-          <el-input v-model="box.name" size="small" class="w-name" placeholder="名称 仪表板保险丝盒" @update:model-value="mark" />
-          <el-select
-            v-model="box.supply"
-            size="small"
-            class="w-supply"
-            filterable
-            allow-create
-            placeholder="上游进线"
-            @update:model-value="mark"
-          >
-            <el-option label="常电 BAT" value="BAT" />
-            <el-option label="点火 IG" value="IG" />
-            <el-option label="附件 ACC" value="ACC" />
-            <el-option
-              v-for="other in boxes.filter((item) => item !== box)"
-              :key="other.id || other.code"
-              :label="`上游盒 ${boxLabel(other)}`"
-              :value="other.id"
-            />
-            <el-option
-              v-for="fuse in fuses.filter((item) => item.boxId === box.id && box.id)"
-              :key="fuse.id"
-              :label="`盒内保险丝 ${fuseTitle(fuse)}`"
-              :value="fuse.id"
-            />
-          </el-select>
-          <span class="box-slots">
-            {{ box.id ? `${fuseInBox(box.id).length} 条保险丝` : '保存后挂保险丝' }}
-          </span>
-          <span class="fill" />
-          <el-button link size="small" type="danger" @click="removeBox(index)">删</el-button>
-        </div>
-      </div>
-      <p v-else class="empty-line">
-        还没有配电盒。加一个盒体（如 IP-1 仪表板保险丝盒），再给保险丝选盒体与槽位。
-      </p>
-    </section>
-
-    <section class="detail">
-      <header class="pane-head">
-        <span class="pane-title">{{ pickedTitle || '挂在这儿的孔' }}</span>
-        <span v-if="pickedNote" class="hint">{{ pickedNote }}</span>
-        <span class="fill" />
-        <span class="hint-inline">点一行跳到那条线束；归属在孔位表里改</span>
-      </header>
-      <div v-if="!picked" class="empty-line">
-        上面点「孔」那一列，看这条保险丝 / 这个接地点上挂了谁
-      </div>
-      <el-table
-        v-else
-        class="member-table"
-        :data="members"
-        size="small"
-        height="100%"
-        empty-text="还没挂孔。去线束的孔位表，把「类型」设成电源 / 接地，再选上它"
-        @row-click="openMember"
-      >
-        <el-table-column prop="title" label="孔" min-width="220" show-overflow-tooltip />
-        <el-table-column label="线束" width="110">
-          <template #default="{ row }">{{ row.harnessCode || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="功能" min-width="160" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.desc || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="额定电流" width="96">
-          <template #default="{ row }">{{ ampText(row.currentMa) }}</template>
-        </el-table-column>
-      </el-table>
-    </section>
-
+    <PowerBoxDialog
+      v-model="showBoxes"
+      :boxes="boxes"
+      :fuses="fuses"
+      @add="addBox"
+      @patch="patchBox"
+      @remove="removeBox"
+    />
   </div>
 </template>
 
-<style scoped>
-.view {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.fill {
-  flex: 1;
-}
-
-.hint,
-.hint-inline,
-.count {
-  color: var(--hint-text);
-  font-size: 11px;
-}
-
-.warn {
-  color: var(--card-warn);
-  font-size: 12px;
-}
-
-.problems,
-.notes {
-  margin: 0;
-  padding: 6px 10px;
-  list-style: none;
-  font-size: 12px;
-  line-height: 1.7;
-  border-radius: var(--radius-sm);
-}
-
-.problems {
-  color: var(--card-error);
-  background: var(--card-bg-warn);
-  border: 1px solid var(--card-error);
-}
-
-.notes {
-  color: var(--muted);
-  background: var(--panel);
-  border: 1px solid var(--border);
-}
-
-.panes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  /* 两张表各占一半高度，明细区在下面 */
-  height: 38%;
-  min-height: 160px;
-}
-
-.boxes {
-  flex: none;
-  max-height: 118px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-}
-
-.box-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-}
-
-.box-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.w-code {
-  width: 92px;
-  flex: none;
-}
-
-.w-name {
-  width: 190px;
-  flex: none;
-}
-
-.w-supply {
-  width: 170px;
-  flex: none;
-}
-
-.box-slots {
-  font-size: 11px;
-  color: var(--hint-text);
-  white-space: nowrap;
-}
-
-.box-cell {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.box-cell > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.slot-input {
-  width: 44px;
-  flex: none;
-}
-
-.pane,
-.detail {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-}
-
-.detail {
-  flex: 1;
-  min-height: 120px;
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.pane-title {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.empty-line {
-  padding: 14px;
-  font-size: 12px;
-  color: var(--hint-text);
-}
-
-.duplicate :deep(.el-input__wrapper),
-.dup :deep(.el-input__wrapper) {
-  box-shadow: 0 0 0 1px var(--card-error) inset;
-}
-
-.ok {
-  color: var(--muted);
-}
-
-.muted {
-  color: var(--hint-text);
-}
-
-</style>
+<style scoped src="./PowerView.css"></style>

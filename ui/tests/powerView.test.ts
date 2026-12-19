@@ -1,11 +1,10 @@
 /**
- * 电源分配 / 接地页的接线冒烟。
+ * 电源分配 / 接地页的接线冒烟（方案 A 三栏工作台）。
  *
- * 判断全在 core（`harness/power.rs`）与 `ui/power.ts`，这里只钉三件编译期看不出来
- * 的事：首屏自己去读、点了「孔」能看见成员、保存时**带上改过的行**。
- *
- * 删除那条单独钉：有成员时**先问一句**再删 —— 后端也会挡，但让人白点一次
- * 才知道「删不掉」是很差的体验。
+ * 判断全在 core（`harness/power.rs`）与 `ui/power.ts` + `ui/powerWorkbench.ts`，
+ * 这里只钉几件编译期看不出来、改版时最容易断的事：
+ * 首屏自己去读并显示负载与提示；选中一行在检查器里看见成员、点成员跳线束；
+ * 左边切 tab / 配电盒能筛；保存时带上改过的行；有成员时删除先问一句。
  */
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -51,6 +50,8 @@ function doc(over: Partial<PowerDoc> = {}): PowerDoc {
           kind: '片式',
           upstream: 'BAT',
           place: 'IP-1',
+          boxId: 'box-0001',
+          slot: '1',
           remark: ''
         },
         members: [
@@ -98,6 +99,9 @@ function doc(over: Partial<PowerDoc> = {}): PowerDoc {
         members: []
       }
     ],
+    boxes: [
+      { id: 'box-0001', code: 'IP-1', name: '仪表板保险丝盒', supply: 'BAT', remark: '' }
+    ],
     barePower: [],
     bareGround: [],
     problems: [],
@@ -118,29 +122,28 @@ beforeEach(() => {
   mocks.confirmAction.mockResolvedValue(true)
 })
 
-describe('电源分配页', () => {
+describe('电源分配页（方案 A）', () => {
   it('首屏自己去读，并显示负载与提示', async () => {
     const wrapper = mountView()
     await flushPromises()
     expect(mocks.harnessPower).toHaveBeenCalled()
-    // 负载 / 额定两列都写着（12 A 超了 10 A）
+    // 负载 / 额定都写着（12 A 超了 10 A）
     expect(wrapper.text()).toContain('12 A / 10 A')
-    // 提示不挡保存，但要看得见
-    expect(wrapper.text()).toContain('超过保险丝的 10 A')
+    // 提示不挡保存，但要看得见（本地重算的简洁提示）
+    expect(wrapper.text()).toContain('超过额定 10 A')
+    expect(wrapper.find('.pw-issues').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('点「孔」能看见成员，点成员跳到那条线束', async () => {
+  it('选中行能看见成员，点成员跳到那条线束', async () => {
     const wrapper = mountView()
     await flushPromises()
-    // 孔数列显示 2
-    const pill = wrapper.findAll('button').find((item) => item.text() === '2')
-    expect(pill, '孔那一列应显示成员数').toBeTruthy()
-    await pill!.trigger('click')
+    // 默认选中第一条保险丝，右栏检查器里应显示挂着的两个孔
+    await wrapper.find('.pw-list .pw-row').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('HX-0101.C01 的 1 号孔 KL30')
+    expect(wrapper.find('.pw-inspector').text()).toContain('HX-0101.C01 的 1 号孔 KL30')
 
-    await wrapper.find('.member-table .el-table__body tr').trigger('click')
+    await wrapper.find('.member-row').trigger('click')
     expect(mocks.requestNav).toHaveBeenCalledWith({
       tool: 'harness',
       harnessId: 'h-0001',
@@ -149,10 +152,42 @@ describe('电源分配页', () => {
     wrapper.unmount()
   })
 
+  it('左栏能切到接地点并显示容量 / 未接孔，也能按配电盒筛', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const boxBtn = wrapper.findAll('.box-btn').find((item) => item.text().includes('IP-1'))
+    expect(boxBtn, '左栏应列出配电盒').toBeTruthy()
+    await boxBtn!.trigger('click')
+    expect(wrapper.find('.pw-list').text()).toContain('F01')
+
+    const groundBtn = wrapper.findAll('.nav-item').find((item) => item.text().includes('接地点'))
+    await groundBtn!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.pw-list').text()).toContain('G1')
+    expect(wrapper.find('.pw-inspector').text()).toContain('0 / 6')
+    wrapper.unmount()
+  })
+
+  it('改额定值后本地负载提示即时更新，不必先保存', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain('超过额定 10 A')
+
+    const ratingInput = wrapper.find('.pw-form input[placeholder="空 = 没填"]')
+    await ratingInput.setValue('15')
+    await ratingInput.trigger('change')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('超过额定 10 A')
+    expect(wrapper.text()).toContain('12 A / 15 A')
+    expect(wrapper.text()).toContain('有未保存的改动')
+    wrapper.unmount()
+  })
+
   it('加一条之后保存，带的是新编号', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const add = wrapper.findAll('button').find((item) => item.text().includes('加一条'))
+    const add = wrapper.findAll('button').find((item) => item.text().includes('新增保险丝'))
     await add!.trigger('click')
     await flushPromises()
 
@@ -173,8 +208,8 @@ describe('电源分配页', () => {
   it('删有成员的保险丝先问一句', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const del = wrapper.findAll('button').find((item) => item.text() === '删')
-    await del!.trigger('click')
+    const del = wrapper.find('button[title="删除保险丝"]')
+    await del.trigger('click')
     await flushPromises()
     // 问的时候要说清「删不掉」和为什么
     const message = mocks.confirmAction.mock.calls[0][0] as string
