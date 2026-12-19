@@ -1,18 +1,15 @@
 <script setup lang="ts">
 /**
- * 器件概览页签：四张就绪卡 + 基本属性 + 符号（来自符号库）+ 关联接插件。
+ * 器件概览页签：方案 A+ 的四张就绪卡 + 基本信息 + 符号 + 关联接插件。
  *
  * 草稿由父级 `DeviceView` 持有，这里只就地改 `draft` 的字段（保存单位就是整条 draft）。
+ * 视觉对齐 docs/device-page-demo-a-plus.html 的 `.readiness` / `.section-card` / `.a-conns`。
  */
 import { computed } from 'vue'
 
 import type { DeviceConnRow, DeviceRow, MateRow } from '../../api/harness'
 import { FUNCTIONAL_KINDS } from '../../ui/deviceFunctional'
-import {
-  DEVICE_CATEGORIES,
-  DEVICE_SYSTEMS,
-  groupConnectors
-} from '../../ui/deviceList'
+import { DEVICE_CATEGORIES, DEVICE_SYSTEMS, groupConnectors } from '../../ui/deviceList'
 import { buildPinRows, pinCounts } from '../../ui/devicePins'
 import { resolveDeviceSymbol } from '../../ui/deviceSymbols'
 import type { SymbolDef } from '../../ui/symbolLibrary'
@@ -34,6 +31,7 @@ const emit = defineEmits<{
 }>()
 
 const connectorGroups = computed(() => groupConnectors(props.connectors))
+const connectorList = computed(() => connectorGroups.value.flatMap((group) => group.rows))
 const harnessCount = computed(() => connectorGroups.value.length)
 const pinRows = computed(() => buildPinRows(props.draft.functional, props.saved?.bindings))
 const counts = computed(() => pinCounts(pinRows.value))
@@ -58,101 +56,132 @@ const symbolIdModel = computed({
     props.draft.symbolId = value
   }
 })
+
+const hasConn = computed(() => props.connectors.length > 0)
+const portOk = computed(() => counts.value.total > 0 && counts.value.unbound === 0)
+const hasFunctional = computed(() => !!props.draft.functional?.kind)
+const hasUsage = computed(() => props.connectors.length > 0)
+const firstConnector = computed(() => props.connectors[0] ?? null)
 </script>
 
 <template>
   <div class="overview">
-    <div class="ready-grid">
-      <button type="button" class="ready-card" @click="emit('go-pins')">
-        <span class="ready-label">引脚绑定</span>
-        <span class="ready-value">
-          {{ counts.total === 0 ? '未定义端口' : `${counts.bound} / ${counts.total}` }}
-        </span>
-        <span class="ready-sub" :class="{ warn: counts.unbound > 0 }">
-          {{ counts.total === 0 ? '去「功能定义」声明端口' : counts.unbound > 0 ? `${counts.unbound} 个端口未绑定` : '全部端口已落到孔位' }}
+    <div class="readiness">
+      <button
+        type="button"
+        class="ready-card"
+        :class="hasConn ? 'good' : 'bad'"
+        @click="emit('go-pins')"
+      >
+        <span class="rt">接插件关联</span>
+        <span class="rv">{{ hasConn ? `${connectors.length} 个已关联` : '未关联' }}</span>
+        <span class="hint">
+          {{
+            hasConn
+              ? `${harnessCount} 条线束 · ${firstConnector?.harnessCode ?? ''} · ${firstConnector?.code ?? firstConnector?.id ?? ''}`
+              : '先确认由哪条线束供电'
+          }}
         </span>
       </button>
-      <button type="button" class="ready-card" @click="emit('go-functional')">
-        <span class="ready-label">功能定义</span>
-        <span class="ready-value">{{ functionalText }}</span>
-        <span class="ready-sub">{{ (draft.functional?.ports ?? []).length }} 个功能端口 · {{ (draft.functional?.links ?? []).length }} 组联动</span>
+
+      <button
+        type="button"
+        class="ready-card"
+        :class="portOk ? 'good' : 'warn'"
+        @click="emit('go-pins')"
+      >
+        <span class="rt">端口绑定</span>
+        <span class="rv">{{ counts.bound }} / {{ counts.total }} 已绑定</span>
+        <span class="hint">
+          {{
+            counts.total === 0
+              ? '去「功能定义」声明端口'
+              : portOk
+                ? '端口与孔位一一对应'
+                : `${counts.unbound} 个端口待绑定`
+          }}
+        </span>
       </button>
-      <div class="ready-card static">
-        <span class="ready-label">接插件关联</span>
-        <span class="ready-value">{{ connectors.length }} 个</span>
-        <span class="ready-sub">{{ harnessCount }} 条线束 · 点击接插件可直达孔位表</span>
-      </div>
-      <div class="ready-card static">
-        <span class="ready-label">器件符号</span>
-        <span class="ready-value small">{{ symbolText }}</span>
-        <span class="ready-sub">{{ resolution.auto ? '按功能 / 类别自动匹配' : '来自符号库（内置 / 自定义）' }}</span>
+
+      <button
+        type="button"
+        class="ready-card"
+        :class="hasFunctional ? 'good' : 'warn'"
+        @click="emit('go-functional')"
+      >
+        <span class="rt">功能定义</span>
+        <span class="rv">{{ functionalText }}</span>
+        <span class="hint">
+          {{ (draft.functional?.ports ?? []).length }} 个功能端口 ·
+          {{ (draft.functional?.links ?? []).length }} 组联动
+        </span>
+      </button>
+
+      <div class="ready-card" :class="hasUsage ? 'good' : 'warn'">
+        <span class="rt">设计引用</span>
+        <span class="rv">{{ hasUsage ? `${connectors.length} 处引用` : '尚未引用' }}</span>
+        <span class="hint">
+          {{ hasUsage ? firstConnector?.name?.trim() || firstConnector?.code || '接插件' : '先关联接插件，再到原理图引用' }}
+        </span>
       </div>
     </div>
 
-    <section class="block">
-      <header class="sec-head">
+    <section class="section-card">
+      <div class="section-head">
         <b>基本信息</b>
-        <span class="fill" />
-        <span class="note">位号必填；改完点右上角「保存」才落盘</span>
-      </header>
-      <div class="grid">
-        <label class="field">
-          <span>位号</span>
-          <el-input v-model="draft.tag" size="small" placeholder="A1 / K3 / M12" />
+        <span class="note">保存后同步到原理图、线束清单与 BOM</span>
+        <span class="push">
+          <span class="pill muted">{{ saved?.id || (isNew ? '新器件' : draft.tag) }}</span>
+        </span>
+      </div>
+      <div class="a-form-grid">
+        <label class="fld">
+          <span>位号 <em>唯一标识</em></span>
+          <input v-model="draft.tag" class="mono" placeholder="A1 / K3 / M12" />
         </label>
-        <label class="field">
+        <label class="fld">
           <span>名称</span>
-          <el-input v-model="draft.name" size="small" placeholder="左前门升降器开关" />
+          <input v-model="draft.name" placeholder="左前门升降器开关" />
         </label>
-        <label class="field">
+        <label class="fld">
           <span>类别</span>
-          <el-select
-            v-model="draft.category"
-            size="small"
-            clearable
-            filterable
-            allow-create
-            default-first-option
-            placeholder="开关 / 电机 / 传感器 / ECU …"
-          >
-            <el-option v-for="item in DEVICE_CATEGORIES" :key="item" :label="item" :value="item" />
-          </el-select>
+          <input v-model="draft.category" list="device-categories" placeholder="开关 / 电机 / 传感器 / ECU …" />
+          <datalist id="device-categories">
+            <option v-for="item in DEVICE_CATEGORIES" :key="item" :value="item" />
+          </datalist>
         </label>
-        <label class="field">
+        <label class="fld">
           <span>所属系统</span>
-          <el-select
-            v-model="draft.systemTag"
-            size="small"
-            clearable
-            filterable
-            allow-create
-            default-first-option
-            placeholder="电源 / 灯光 / 信号 …"
-          >
-            <el-option v-for="item in DEVICE_SYSTEMS" :key="item" :label="item" :value="item" />
-          </el-select>
+          <input v-model="draft.systemTag" list="device-systems" placeholder="电源 / 灯光 / 信号 …" />
+          <datalist id="device-systems">
+            <option v-for="item in DEVICE_SYSTEMS" :key="item" :value="item" />
+          </datalist>
         </label>
-        <label class="field">
+        <label class="fld">
           <span>安装位置</span>
-          <el-input v-model="draft.location" size="small" placeholder="左前门内饰板后侧" />
+          <input v-model="draft.location" placeholder="左前门内饰板后侧" />
         </label>
-        <label class="field">
-          <span>3D 坐标</span>
-          <el-input v-model="draft.coord" size="small" placeholder="由 CATIA 宏回填，可空" />
+        <label class="fld">
+          <span>3D 坐标 <em>CATIA 回填</em></span>
+          <input v-model="draft.coord" class="mono" placeholder="由 CATIA 宏回填，可空" />
         </label>
-        <label class="field wide">
+        <label class="fld span2">
           <span>备注</span>
-          <el-input v-model="draft.remark" size="small" type="textarea" :rows="2" />
+          <textarea v-model="draft.remark" rows="2" />
         </label>
       </div>
     </section>
 
-    <section class="block">
-      <header class="sec-head">
+    <section class="section-card">
+      <div class="section-head">
         <b>器件符号</b>
-        <span class="note">使用符号库里的内置 / 自定义符号；空 = 自动匹配</span>
-      </header>
-      <div class="block-pad">
+        <span class="note">{{ symbolText }} · 空 = 自动匹配</span>
+        <span class="push">
+          <span v-if="resolution.auto" class="pill accent">自动匹配</span>
+          <span v-else class="pill muted">符号库</span>
+        </span>
+      </div>
+      <div class="symbol-body">
         <DeviceSymbolPicker
           v-model="symbolIdModel"
           :symbols="symbols"
@@ -162,44 +191,38 @@ const symbolIdModel = computed({
       </div>
     </section>
 
-    <section class="block links">
-      <header class="sec-head">
+    <section class="section-card">
+      <div class="section-head">
         <b>关联接插件</b>
-        <span class="note">跨线束</span>
-        <span class="fill" />
-        <span class="cnt">{{ connectors.length }} 个</span>
-      </header>
-
-      <template v-if="connectorGroups.length">
-        <div v-for="group in connectorGroups" :key="group.harnessId" class="cg">
-          <div class="cg-head">
-            <span class="code mono">{{ group.harnessCode }}</span>
-            <span class="h">{{ group.rows.length }} 个接插件</span>
-          </div>
-          <button
-            v-for="item in group.rows"
-            :key="item.key"
-            type="button"
-            class="conn"
-            :title="`在线束 ${item.harnessCode} 中选中 ${item.code || item.id}`"
-            @click="emit('open-connector', item)"
-          >
-            <span class="ccode mono">{{ item.code || item.id }}</span>
-            <span class="cname" :class="{ empty: !item.name?.trim() }">
-              {{ item.name?.trim() || '未命名接插件' }}
+        <span class="note">跨线束 · 点击直达对应接插件孔位表</span>
+        <span class="push">
+          <span class="pill accent">{{ connectors.length }} 个</span>
+        </span>
+      </div>
+      <div v-if="connectorList.length" class="a-conns">
+        <button
+          v-for="item in connectorList"
+          :key="item.key"
+          type="button"
+          class="a-conn conn"
+          :title="`在线束 ${item.harnessCode} 中选中 ${item.code || item.id}`"
+          @click="emit('open-connector', item)"
+        >
+          <span class="harness">{{ item.harnessCode }}</span>
+          <span class="main">
+            <span class="code mono">{{ item.code || item.id }}</span>
+            <span class="nm">{{ item.name?.trim() || '未命名接插件' }}</span>
+            <span class="md">
+              {{ item.role || '无线' }} · {{ item.cavities }} 孔 · {{ item.model || '未选型号' }}
             </span>
-            <span class="pill">{{ item.role || '无线' }}</span>
-            <span class="h">{{ item.cavities }} 孔</span>
-            <span class="h model">{{ item.model || '未选型号' }}</span>
-            <span class="fill" />
-            <span class="go">打开 →</span>
-          </button>
-        </div>
-      </template>
-      <p v-else-if="isNew" class="empty">
+          </span>
+          <span class="go">→</span>
+        </button>
+      </div>
+      <p v-else-if="isNew" class="a-empty-block">
         先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。
       </p>
-      <p v-else class="empty">
+      <p v-else class="a-empty-block">
         这个器件还没有挂接插件：到线束详情的接插件属性里把「所属器件」选成它。
       </p>
     </section>
@@ -213,191 +236,295 @@ const symbolIdModel = computed({
   gap: 12px;
   min-width: 0;
 }
+
 .mono {
   font-family: var(--font-mono);
 }
-.fill {
-  flex: 1;
-}
-.ready-grid {
+
+.readiness {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
+
 .ready-card {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  text-align: left;
-  cursor: pointer;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 9px;
+  background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
 }
-.ready-card:hover:not(.static) {
-  border-color: var(--accent);
-  background: var(--color-accent-soft-subtle);
+
+.ready-card:hover {
+  border-color: var(--color-border);
 }
-.ready-card.static {
+
+div.ready-card {
   cursor: default;
 }
-.ready-label {
+
+.ready-card .rt {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-text-muted);
 }
-.ready-value {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ready-value.small {
+
+.ready-card .rv {
   font-size: 13px;
-  line-height: 22px;
-}
-.ready-sub {
-  font-size: 11px;
-  color: var(--hint-text);
+  font-weight: 650;
+  color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ready-sub.warn {
+
+.ready-card.good .rv {
+  color: var(--color-success);
+}
+
+.ready-card.warn .rv {
   color: var(--color-warning);
 }
-.block {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+
+.ready-card.bad .rv {
+  color: var(--color-danger);
+}
+
+.ready-card .hint {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
   overflow: hidden;
-  background: var(--panel);
+  text-overflow: ellipsis;
 }
-.block-pad {
-  padding: 12px;
+
+.section-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface);
+  overflow: hidden;
 }
-.sec-head {
+
+.section-head {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border-lighter);
+  background: var(--color-surface-subtle);
   font-size: 12px;
 }
-.sec-head .note,
-.sec-head .cnt {
-  font-size: 11px;
-  color: var(--muted);
+
+.section-head b {
+  font-weight: 650;
 }
-.block > .grid {
+
+.section-head .note {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-head .push {
+  margin-left: auto;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pill.accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  border-color: var(--color-accent-border);
+  font-weight: 550;
+}
+
+.pill.muted {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  border-color: var(--color-border-lighter);
+}
+
+.a-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px 14px;
   padding: 12px;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+
+.a-form-grid .span2 {
+  grid-column: 1 / -1;
 }
-.field {
+
+.fld {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11.5px;
-  color: var(--muted);
+  min-width: 0;
 }
-.field.wide {
-  grid-column: 1 / -1;
-}
-.cg {
-  padding: 6px 10px 8px;
-  border-bottom: 1px solid var(--row-hover);
-}
-.cg:last-child {
-  border-bottom: none;
-}
-.cg-head {
+
+.fld > span {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 0 4px;
+  gap: 5px;
   font-size: 11px;
-  color: var(--muted);
-}
-.code {
   font-weight: 600;
-  color: var(--text);
+  color: var(--color-text-secondary);
 }
-.conn {
+
+.fld em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+
+.fld input,
+.fld textarea {
+  width: 100%;
+  min-width: 0;
+  height: 31px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.1s, box-shadow 0.1s;
+}
+
+.fld textarea {
+  height: 58px;
+  padding: 6px 8px;
+  resize: none;
+  line-height: 1.5;
+}
+
+.fld input:focus,
+.fld textarea:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-soft);
+}
+
+.fld input.mono {
+  font-family: var(--font-mono);
+  font-weight: 650;
+}
+
+.symbol-body {
+  padding: 12px;
+}
+
+.a-conns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+
+.a-conn {
+  flex: 1;
+  min-width: 230px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 5px 6px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
 }
-.conn:hover {
-  background: var(--row-hover);
+
+.a-conn:hover {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
 }
-.ccode {
+
+.a-conn .harness {
   flex: none;
-  font-weight: 600;
-}
-.cname {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cname.empty {
-  color: var(--hint-text);
-}
-.pill {
-  flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--chip-bg, var(--row-hover));
-  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
   font-size: 10px;
-  line-height: 17px;
-}
-.h {
-  font-size: 11px;
-  color: var(--muted);
+  font-weight: 600;
   white-space: nowrap;
 }
-.model {
-  max-width: 160px;
+
+.a-conn .main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.a-conn .code {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.a-conn .nm {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.go {
+
+.a-conn .md {
+  font-size: 10px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.a-conn .go {
   flex: none;
-  font-size: 11px;
-  color: var(--accent, var(--muted));
+  color: var(--color-text-faint);
+  font-size: 13px;
 }
-.empty {
+
+.a-empty-block {
   margin: 0;
-  padding: 10px;
-  font-size: 12px;
-  color: var(--hint-text);
+  padding: 12px;
+  font-size: 11.5px;
+  color: var(--color-text-faint);
 }
-@media (max-width: 1200px) {
-  .ready-grid {
+
+@media (max-width: 1100px) {
+  .readiness {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
 @media (max-width: 760px) {
-  .grid {
+  .a-form-grid {
     grid-template-columns: 1fr;
   }
 }

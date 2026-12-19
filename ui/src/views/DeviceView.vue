@@ -7,7 +7,7 @@
  * 器件符号优先使用符号库（内置 + 自定义）；绑定 / 解绑仍在线束孔位表里做。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Delete, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, Refresh } from '@element-plus/icons-vue'
 
 import {
   harnessDeviceDoc,
@@ -20,15 +20,13 @@ import {
   type MateRow
 } from '../api/harness'
 import { listCustomSymbols } from '../api/symbols'
-import ListPane from '../components/common/ListPane.vue'
-import SymbolGlyph from '../components/symbols/SymbolGlyph.vue'
 import DeviceFunctionalPanel from '../components/devices/DeviceFunctionalPanel.vue'
 import DeviceList from '../components/devices/DeviceList.vue'
 import DeviceOverviewPanel from '../components/devices/DeviceOverviewPanel.vue'
 import DevicePinsPanel from '../components/devices/DevicePinsPanel.vue'
 import DeviceUsagePanel from '../components/devices/DeviceUsagePanel.vue'
 import { useAppStore } from '../stores/app'
-import { deviceToDraft, emptyDevice } from '../ui/deviceList'
+import { deviceStatusOf, deviceToDraft, emptyDevice } from '../ui/deviceList'
 import { buildPinRows, pinCounts } from '../ui/devicePins'
 import { resolveDeviceSymbol } from '../ui/deviceSymbols'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -85,6 +83,27 @@ const panelDevice = computed<DeviceConnRow>(() => {
     connectors: [],
     bindings: []
   }
+})
+const headStatus = computed(() =>
+  deviceStatusOf({
+    ...panelDevice.value,
+    connectors: activeConnectors.value,
+    bindings: activeRow.value?.bindings ?? []
+  } as DeviceConnRow)
+)
+const headStatusIcon = computed(() =>
+  headStatus.value.status === 'ok' ? '●' : headStatus.value.status === 'warn' ? '▲' : '⚠'
+)
+const connectorBadge = computed(() => {
+  const list = activeConnectors.value
+  if (!list.length) return ''
+  const codes = list
+    .slice(0, 2)
+    .map((item) => item.code || item.id)
+    .join(' · ')
+  const more = list.length > 2 ? ` +${list.length - 2}` : ''
+  const harnesses = [...new Set(list.map((item) => item.harnessCode).filter(Boolean))]
+  return harnesses.length ? `${codes}${more} · ${harnesses.slice(0, 2).join(' / ')}` : `${codes}${more}`
 })
 
 async function loadSymbols(): Promise<void> {
@@ -253,76 +272,76 @@ watch(
 </script>
 
 <template>
-  <div class="view">
-    <div class="toolbar">
-      <span class="summary">{{ rows.length }} 个器件 · {{ connectorTotal }} 个关联接插件</span>
-      <span class="fill" />
-      <el-button size="small" :icon="Refresh" :loading="busy" @click="reload">刷新</el-button>
-      <el-button size="small" :icon="Plus" :disabled="busy" @click="startNew">新增</el-button>
-      <el-button size="small" type="primary" :disabled="!canSave" @click="save">保存</el-button>
-      <el-button
-        size="small"
-        type="danger"
-        plain
-        :icon="Delete"
-        :disabled="busy || isNew || !activeId"
-        @click="remove"
-      >
-        删除
-      </el-button>
-    </div>
+  <div class="sa">
+    <aside class="sa-rail">
+      <div class="sa-rail-head">
+        <h3>器件</h3>
+        <span>{{ rows.length }} 个器件 · {{ connectorTotal }} 个关联接插件</span>
+      </div>
+      <DeviceList
+        :rows="rows"
+        :orphans="orphanRows"
+        :active-id="activeId"
+        @pick="pick"
+        @new="startNew"
+        @open-connector="openConnector"
+      />
+    </aside>
 
-    <div class="body">
-      <ListPane
-        class="list-pane"
-        tool-id="devices"
-        title="器件"
-        :count="rows.length"
-        :note="`${rows.length} 个 · ${connectorTotal} 个关联接插件`"
-      >
-        <DeviceList
-          :rows="rows"
-          :orphans="orphanRows"
-          :active-id="activeId"
-          @pick="pick"
-          @new="startNew"
-          @open-connector="openConnector"
-        />
-      </ListPane>
-
-      <section class="pane detail-pane">
-        <template v-if="isNew || activeId">
-          <header class="pane-head">
-            <div class="head-avatar">
-              <SymbolGlyph
-                v-if="headResolution.symbol"
-                :sym="headResolution.symbol"
-                :size="22"
-                :x="2"
-                :y="2"
-              />
+    <main class="sa-main">
+      <template v-if="isNew || activeId">
+        <header class="sa-head">
+          <div class="sa-head-top">
+            <div class="sa-title">
+              <span class="tag-big">{{ isNew ? '新器件' : draft.tag || activeId }}</span>
+              <h2>{{ draft.name.trim() || '未命名器件' }}</h2>
+              <span class="pill" :class="headStatus.status">
+                {{ headStatusIcon }} {{ headStatus.text }}
+              </span>
+              <span v-if="dirty" class="pill warn">未保存</span>
             </div>
-            <div class="head-main">
-              <div class="head-line">
-                <span class="pane-title mono">{{ isNew ? '新增器件' : draft.tag || activeId }}</span>
-                <span v-if="draft.name" class="sub-name">{{ draft.name }}</span>
-                <span v-if="dirty" class="dirty">未保存</span>
-              </div>
-              <div class="head-sub">
-                <span>{{ draft.category || '未分类' }}</span>
-                <span v-if="draft.systemTag">· {{ draft.systemTag }}</span>
-                <span>· {{ activeConnectors.length }} 个接插件</span>
-              </div>
+            <div class="sa-head-actions">
+              <button
+                type="button"
+                class="btn sm ghost icon-btn"
+                title="刷新器件"
+                :disabled="busy"
+                @click="reload"
+              >
+                <el-icon><Refresh /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="btn sm danger-ghost icon-btn"
+                title="删除器件"
+                data-act="delete"
+                :disabled="busy || isNew || !activeId"
+                @click="remove"
+              >
+                <el-icon><Delete /></el-icon>
+                <span class="sr-only">删除</span>
+              </button>
+              <button type="button" class="btn sm primary" :disabled="!canSave" @click="save">
+                保存
+              </button>
             </div>
-            <span class="fill" />
-            <span v-if="!isNew" class="id mono">{{ activeId }}</span>
-          </header>
-
-          <nav class="tabs" role="tablist" aria-label="器件详情页签">
+          </div>
+          <div class="sa-badges">
+            <span>{{ draft.category || '未分类' }}</span>
+            <span class="sep">/</span>
+            <span>{{ draft.systemTag || '未填系统' }}</span>
+            <template v-if="draft.location">
+              <span class="sep">·</span>
+              <span>{{ draft.location }}</span>
+            </template>
+            <span v-if="connectorBadge" class="pill accent">{{ connectorBadge }}</span>
+            <span v-else class="pill danger">未关联接插件</span>
+          </div>
+          <nav class="sa-tabs" role="tablist" aria-label="器件详情页签">
             <button
               type="button"
               role="tab"
-              class="tab"
+              class="sa-tab"
               :class="{ active: activeTab === 'overview' }"
               :aria-selected="activeTab === 'overview'"
               @click="activeTab = 'overview'"
@@ -332,13 +351,13 @@ watch(
             <button
               type="button"
               role="tab"
-              class="tab"
+              class="sa-tab"
               :class="{ active: activeTab === 'pins' }"
               :aria-selected="activeTab === 'pins'"
               @click="activeTab = 'pins'"
             >
               引脚与连接
-              <span class="tab-count">{{ livePinCounts.bound }}/{{ livePinCounts.total }}</span>
+              <span class="cnt">{{ livePinCounts.bound }}/{{ livePinCounts.total }}</span>
               <span
                 v-if="livePinCounts.total > 0 && livePinCounts.unbound > 0"
                 class="tab-dot"
@@ -348,254 +367,364 @@ watch(
             <button
               type="button"
               role="tab"
-              class="tab"
+              class="sa-tab"
               :class="{ active: activeTab === 'functional' }"
               :aria-selected="activeTab === 'functional'"
               @click="activeTab = 'functional'"
             >
               功能定义
-              <span class="tab-count">{{ (draft.functional?.ports ?? []).length }}</span>
+              <span class="cnt">{{ (draft.functional?.ports ?? []).length }}</span>
             </button>
             <button
               type="button"
               role="tab"
-              class="tab"
+              class="sa-tab"
               :class="{ active: activeTab === 'usage' }"
               :aria-selected="activeTab === 'usage'"
               @click="activeTab = 'usage'"
             >
               使用位置
-              <span class="tab-count">{{ activeConnectors.length }}</span>
+              <span class="cnt">{{ activeConnectors.length }}</span>
             </button>
           </nav>
+        </header>
 
-          <div class="detail scroll">
-            <div v-if="problems.length && activeTab === 'overview'" class="problems">
-              <b>器件引用有问题：</b>
-              <ul>
-                <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
-              </ul>
+        <div class="sa-content">
+          <div v-if="problems.length && activeTab === 'overview'" class="a-alert danger">
+            <b>器件引用有问题：</b>
+            <div>
+              <div v-for="(text, index) in problems" :key="index">· {{ text }}</div>
             </div>
-
-            <DeviceOverviewPanel
-              v-if="activeTab === 'overview'"
-              :draft="draft"
-              :saved="activeRow"
-              :connectors="activeConnectors"
-              :symbols="symbols"
-              :is-new="isNew"
-              @open-library="openSymbolLibrary"
-              @open-connector="openConnector"
-              @go-pins="activeTab = 'pins'"
-              @go-functional="activeTab = 'functional'"
-            />
-
-            <DevicePinsPanel
-              v-else-if="activeTab === 'pins'"
-              :device="panelDevice"
-              :functional="draft.functional"
-              :connectors="activeConnectors"
-              :symbols="symbols"
-              :symbol-id="draft.symbolId ?? ''"
-              @open-connector="openConnector"
-              @go-functional="activeTab = 'functional'"
-            />
-
-            <section v-else-if="activeTab === 'functional'" class="panel-block">
-              <DeviceFunctionalPanel v-model="draft.functional" />
-            </section>
-
-            <DeviceUsagePanel
-              v-else
-              :connectors="activeConnectors"
-              :is-new="isNew"
-              @open-connector="openConnector"
-              @go-pins="activeTab = 'pins'"
-            />
           </div>
-        </template>
 
-        <el-empty v-else description="左边选一台器件，或者点右上角「新增」" :image-size="80" />
-      </section>
-    </div>
+          <DeviceOverviewPanel
+            v-if="activeTab === 'overview'"
+            :draft="draft"
+            :saved="activeRow"
+            :connectors="activeConnectors"
+            :symbols="symbols"
+            :is-new="isNew"
+            @open-library="openSymbolLibrary"
+            @open-connector="openConnector"
+            @go-pins="activeTab = 'pins'"
+            @go-functional="activeTab = 'functional'"
+          />
+
+          <DevicePinsPanel
+            v-else-if="activeTab === 'pins'"
+            :device="panelDevice"
+            :functional="draft.functional"
+            :connectors="activeConnectors"
+            :symbols="symbols"
+            :symbol-id="draft.symbolId ?? ''"
+            @open-connector="openConnector"
+            @go-functional="activeTab = 'functional'"
+          />
+
+          <DeviceFunctionalPanel
+            v-else-if="activeTab === 'functional'"
+            v-model="draft.functional"
+            :symbol="headResolution.symbol"
+            :symbol-label="headResolution.symbol?.name ?? '自动匹配'"
+            :device-tag="isNew ? '新器件' : draft.tag || activeId"
+            :device-name="draft.name.trim() || '未命名器件'"
+          />
+
+          <DeviceUsagePanel
+            v-else
+            :connectors="activeConnectors"
+            :is-new="isNew"
+            @open-connector="openConnector"
+            @go-pins="activeTab = 'pins'"
+          />
+        </div>
+      </template>
+
+      <div v-else class="sa-empty-main">
+        <p>左边选一台器件，或者点左下角「新增器件」</p>
+        <div class="sa-empty-actions">
+          <button type="button" class="btn sm" :disabled="busy" @click="reload">刷新</button>
+          <button type="button" class="btn sm primary" :disabled="busy" @click="startNew">
+            ＋ 新增器件
+          </button>
+        </div>
+      </div>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.view {
+/* 方案 A+：满幅双栏。视觉值对齐 docs/device-page-demo-a-plus.html，
+   颜色全部走应用令牌，深色主题自动跟随。 */
+.sa {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.summary {
+  display: grid;
+  grid-template-columns: 286px minmax(0, 1fr);
+  background: var(--color-bg);
+  color: var(--color-text);
   font-size: 12px;
-  color: var(--muted);
 }
 
-.fill {
-  flex: 1;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.body {
-  flex: 1;
+.sa-rail {
   min-height: 0;
-  display: flex;
-  gap: 8px;
-  padding: 8px;
-}
-
-.pane {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.list-pane {
-  width: 286px;
-  flex: none;
-}
-
-.detail-pane {
-  flex: 1;
-  min-width: 0;
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  min-height: 32px;
-}
-
-.head-avatar {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: var(--color-surface-subtle);
-  color: var(--text);
+  border-right: 1px solid var(--color-border-subtle);
 }
 
-.head-main {
+.sa-rail-head {
+  padding: 14px 14px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sa-rail-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sa-rail-head span {
+  font-size: 11px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+
+.sa-main {
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+  background: var(--color-surface);
 }
 
-.head-line {
+.sa-head {
+  flex: none;
+  padding: 13px 18px 0;
+  border-bottom: 1px solid var(--color-border-lighter);
+}
+
+.sa-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sa-title {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
-.head-sub {
+.tag-big {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--color-accent-soft-fg);
+  line-height: 1.2;
+}
+
+.sa-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.1px;
+  line-height: 1.35;
+}
+
+.sa-head-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  gap: 6px;
+  flex: none;
 }
 
-.pane-title {
-  font-weight: 650;
-  font-size: 14px;
-}
-
-.sub-name {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dirty {
-  font-size: 11px;
-  color: var(--card-title-warn);
-  white-space: nowrap;
-}
-
-.id {
-  font-size: 11px;
-  color: var(--hint-text);
-}
-
-.tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.tab {
+.btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 7px 10px 6px;
+  height: 29px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.btn:hover {
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.btn.sm {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+
+.btn.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: var(--color-accent-deep);
+  background: var(--color-accent-deep);
+  color: var(--color-text-on-accent);
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.btn.ghost:hover {
+  border-color: transparent;
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.btn.danger-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-faint);
+}
+
+.btn.danger-ghost:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.btn.icon-btn {
+  width: 25px;
+  padding: 0;
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pill.ok {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 25%, transparent);
+  font-weight: 600;
+}
+
+.pill.accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  border-color: var(--color-accent-border);
+  font-weight: 550;
+}
+
+.pill.warn {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 25%, transparent);
+  font-weight: 600;
+}
+
+.pill.issue,
+.pill.danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 25%, transparent);
+  font-weight: 600;
+}
+
+.sa-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 10px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.sa-badges .sep {
+  color: var(--color-border);
+}
+
+.sa-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: -1px;
+}
+
+.sa-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  margin-bottom: -1px;
   border: none;
   border-bottom: 2px solid transparent;
+  border-radius: 7px 7px 0 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.tab:hover {
-  color: var(--text);
+.sa-tab:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
 }
 
-.tab.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+.sa-tab.active {
+  color: var(--color-accent-soft-fg);
   font-weight: 650;
+  border-bottom-color: var(--color-accent);
 }
 
-.tab-count {
-  padding: 0 5px;
+.sa-tab .cnt {
+  padding: 1px 5px;
   border-radius: 999px;
-  background: var(--chip-bg, var(--row-hover));
-  color: var(--muted);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
   font-size: 10px;
-  line-height: 16px;
-  font-weight: 500;
+  font-family: var(--font-mono);
 }
 
-.tab.active .tab-count {
-  background: var(--color-accent-soft-subtle);
-  color: var(--accent);
+.sa-tab.active .cnt {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
 }
 
 .tab-dot {
@@ -605,35 +734,66 @@ watch(
   background: var(--color-warning);
 }
 
-.detail {
+.sa-content {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 14px 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.problems {
-  padding: 7px 10px;
-  border: 1px solid var(--card-bg-warn);
-  border-radius: var(--radius-sm);
-  background: var(--card-bg-warn);
-  color: var(--card-title-warn);
+.a-alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
+  border-radius: 9px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
   font-size: 11.5px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
-.problems ul {
-  margin: 3px 0 0;
-  padding-left: 18px;
+.a-alert.danger {
+  border-color: color-mix(in srgb, var(--color-danger) 28%, transparent);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
-.panel-block {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: 12px;
+.a-alert b {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.sa-empty-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--color-text-faint);
+  font-size: 12px;
+}
+
+.sa-empty-main p {
+  margin: 0;
+}
+
+.sa-empty-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
 }
 </style>

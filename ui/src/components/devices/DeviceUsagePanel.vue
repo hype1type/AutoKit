@@ -1,7 +1,6 @@
 <script setup lang="ts">
-/** 器件「使用位置」：按线束列出挂接的接插件，点击直达孔位表。 */
+/** 器件「使用位置」：列出挂接的接插件（单张 section-card），点击直达孔位表。 */
 import { computed } from 'vue'
-import { ArrowRight } from '@element-plus/icons-vue'
 
 import type { MateRow } from '../../api/harness'
 import { groupConnectors } from '../../ui/deviceList'
@@ -16,45 +15,54 @@ const emit = defineEmits<{
   (e: 'go-pins'): void
 }>()
 
-const groups = computed(() => groupConnectors(props.connectors))
+const rows = computed(() => groupConnectors(props.connectors).flatMap((group) => group.rows))
 </script>
 
 <template>
-  <div class="usage">
-    <div v-if="groups.length === 0" class="usage-empty">
-      <div class="empty-title">{{ isNew ? '保存后再挂接插件' : '这个器件还没有使用位置' }}</div>
-      <p v-if="isNew">先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。</p>
-      <p v-else>到线束详情的接插件属性里把「所属器件」选成当前器件，挂接后会按线束列在这里。</p>
+  <section class="usage">
+    <div v-if="rows.length === 0" class="section-card">
+      <div class="a-empty-block">
+        {{ isNew ? '保存后再挂接插件' : '这个器件还没有使用位置' }}
+        <br />
+        <span class="hint">
+          {{
+            isNew
+              ? '先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。'
+              : '到线束详情的接插件属性里把「所属器件」选成当前器件，挂接后会列在这里。'
+          }}
+        </span>
+      </div>
     </div>
 
-    <section v-for="group in groups" :key="group.harnessId" class="harness-group">
-      <header class="group-head">
-        <span class="mono hcode">{{ group.harnessCode }}</span>
-        <span class="fill" />
-        <span class="count">{{ group.rows.length }} 个接插件</span>
-      </header>
-      <button
-        v-for="item in group.rows"
-        :key="item.key"
-        type="button"
-        class="place-row"
-        @click="emit('open-connector', item)"
-      >
-        <span class="mono pcode">{{ item.code || item.id }}</span>
-        <span class="pname">{{ item.name?.trim() || '未命名接插件' }}</span>
-        <span class="tag">{{ item.role || '无线' }}</span>
-        <span class="meta">{{ item.cavities }} 孔 · {{ item.model || '未选型号' }}</span>
-        <span class="fill" />
-        <span class="go">打开孔位表</span>
-        <el-icon><ArrowRight /></el-icon>
-      </button>
-    </section>
-
-    <div v-if="groups.length > 0" class="usage-foot">
-      <span>端口是否真的落到孔位上，看「引脚与连接」里的映射图和绑定明细。</span>
-      <el-button size="small" @click="emit('go-pins')">查看引脚与连接</el-button>
+    <div v-else class="section-card">
+      <div class="section-head">
+        <b>使用位置</b>
+        <span class="note">修改器件定义会影响以下内容</span>
+        <span class="push">{{ rows.length }} 处</span>
+      </div>
+      <div class="a-usage-list">
+        <button
+          v-for="item in rows"
+          :key="item.key"
+          type="button"
+          class="a-usage-row place-row"
+          :title="`在线束 ${item.harnessCode} 中打开 ${item.code || item.id}`"
+          @click="emit('open-connector', item)"
+        >
+          <span class="ty">线束</span>
+          <span class="nm mono">{{ item.harnessCode }} · {{ item.code || item.id }}</span>
+          <span class="dt">
+            {{ item.name?.trim() || '未命名接插件' }} · {{ item.role || '无线' }} ·
+            {{ item.cavities }} 孔 · {{ item.model || '未选型号' }}
+          </span>
+          <span class="go">定位 →</span>
+        </button>
+      </div>
+      <div class="a-foot-note">
+        器件是逻辑层主数据：这里只维护定义与引脚映射，物理长度、包覆、卡扣仍在线束图维护。
+      </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
@@ -64,112 +72,128 @@ const groups = computed(() => groupConnectors(props.connectors))
   gap: 12px;
   min-width: 0;
 }
+
 .mono {
   font-family: var(--font-mono);
 }
-.fill {
-  flex: 1;
-}
-.usage-empty {
-  padding: 32px 24px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  background: var(--color-surface-subtle);
-  text-align: center;
-}
-.empty-title {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text);
-}
-.usage-empty p {
-  margin: 6px auto 0;
-  max-width: 420px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-.harness-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
+
+.section-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface);
   overflow: hidden;
 }
-.group-head {
+
+.section-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+  gap: 7px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border-lighter);
+  background: var(--color-surface-subtle);
   font-size: 12px;
 }
-.hcode {
-  font-weight: 700;
-  color: var(--text);
+
+.section-head b {
+  font-weight: 650;
 }
-.count {
+
+.section-head .note {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+}
+
+.section-head .push {
+  margin-left: auto;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-text-faint);
 }
-.place-row {
+
+.a-usage-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.a-usage-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
   padding: 9px 12px;
-  border: 0;
+  border: none;
   border-bottom: 1px solid var(--color-border-lighter);
   background: transparent;
-  color: var(--text);
-  font-size: 12px;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
   text-align: left;
   cursor: pointer;
+  transition: background 0.12s;
 }
-.place-row:last-child {
-  border-bottom: 0;
+
+.a-usage-row:last-child {
+  border-bottom: none;
 }
-.place-row:hover {
-  background: var(--row-hover);
+
+.a-usage-row:hover {
+  background: var(--color-surface-hover);
 }
-.pcode {
-  font-weight: 650;
+
+.a-usage-row .ty {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: 10px;
+  font-weight: 600;
   white-space: nowrap;
 }
-.pname {
+
+.a-usage-row .nm {
+  flex: none;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.a-usage-row .dt {
+  flex: 1;
   min-width: 0;
+  color: var(--color-text-muted);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.tag {
+
+.a-usage-row .go {
   flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--chip-bg, var(--row-hover));
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 17px;
-}
-.meta {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-accent-soft-fg);
   white-space: nowrap;
 }
-.go {
-  font-size: 11px;
-  color: var(--accent);
-  white-space: nowrap;
+
+.a-foot-note {
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border-lighter);
+  border-radius: 0 0 10px 10px;
+  background: var(--color-surface-subtle);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-text-faint);
 }
-.usage-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
+
+.a-empty-block {
+  padding: 34px 16px;
+  text-align: center;
+  color: var(--color-text-faint);
   font-size: 12px;
-  color: var(--muted);
+  line-height: 1.7;
+}
+
+.hint {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
 }
 </style>

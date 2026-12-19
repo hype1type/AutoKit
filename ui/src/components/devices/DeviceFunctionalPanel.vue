@@ -2,14 +2,12 @@
 /**
  * 器件「功能定义」面板（2.2）：继电器线圈→触点、开关档位导通、配电盒对外端口。
  * 只描述对外功能，不画内部电路；孔位绑定在接插件孔位表里完成。
+ * 视觉对齐方案 A+ demo：左「功能端口」右「符号预览」，下方行为定义 section-card。
  */
 import { computed } from 'vue'
 import { Delete, Plus } from '@element-plus/icons-vue'
 
-import type {
-  DeviceFunctional,
-  FunctionalPort
-} from '../../api/harness'
+import type { DeviceFunctional, FunctionalPort } from '../../api/harness'
 import {
   FUNCTIONAL_KINDS,
   PORT_ROLES,
@@ -18,12 +16,23 @@ import {
   functionalProblems,
   functionalTemplate
 } from '../../ui/deviceFunctional'
+import type { SymbolDef } from '../../ui/symbolLibrary'
+import SymbolGlyph from '../symbols/SymbolGlyph.vue'
 
-const props = defineProps<{ modelValue?: DeviceFunctional }>()
+const props = defineProps<{
+  modelValue?: DeviceFunctional
+  symbol?: SymbolDef | null
+  symbolLabel?: string
+  deviceTag?: string
+  deviceName?: string
+}>()
 const emit = defineEmits<{ (e: 'update:modelValue', value: DeviceFunctional): void }>()
 
 const value = computed<DeviceFunctional>(() => props.modelValue ?? emptyFunctional())
 const problems = computed(() => functionalProblems(value.value))
+const kindLabel = computed(
+  () => FUNCTIONAL_KINDS.find((item) => item.value === value.value.kind)?.label ?? '未定义'
+)
 
 function commit(next: DeviceFunctional): void {
   emit('update:modelValue', next)
@@ -112,7 +121,11 @@ function roleLabel(role: string): string {
 }
 
 function portLabel(port: FunctionalPort): string {
-  return port.id + (port.name ? ` ${port.name}` : '') + (port.role ? `（${roleLabel(port.role)}）` : '')
+  return (
+    port.id +
+    (port.name ? ` ${port.name}` : '') +
+    (port.role ? `（${roleLabel(port.role)}）` : '')
+  )
 }
 
 const LINK_FIELDS: { key: 'coilA' | 'coilB' | 'common' | 'no' | 'nc'; label: string }[] = [
@@ -123,7 +136,11 @@ const LINK_FIELDS: { key: 'coilA' | 'coilB' | 'common' | 'no' | 'nc'; label: str
   { key: 'nc', label: '常闭（可空）' }
 ]
 
-function syncLink(index: number, field: 'id' | 'coilA' | 'coilB' | 'common' | 'no' | 'nc', next: string): void {
+function syncLink(
+  index: number,
+  field: 'id' | 'coilA' | 'coilB' | 'common' | 'no' | 'nc',
+  next: string
+): void {
   const copy = cloneFunctional(value.value)
   const target = copy.links[index]
   if (!target) return
@@ -148,290 +165,257 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
 
 <template>
   <section class="functional">
-    <header class="sec-head">
-      <b>功能定义</b>
-      <span class="note">继电器 / 开关对外端口与联动，供原理图自动生成回路</span>
-      <span class="fill" />
-    </header>
-
-    <label class="field">
-      <span>功能类型</span>
-      <el-select
-        :model-value="value.kind"
-        size="small"
-        placeholder="未定义（按黑盒处理）"
-        clearable
-        @update:model-value="changeKind"
-      >
-        <el-option
-          v-for="item in FUNCTIONAL_KINDS"
-          :key="item.value"
-          :label="item.label"
-          :value="item.value"
-        />
-      </el-select>
-    </label>
+    <div class="section-card kind-card">
+      <div class="section-head">
+        <b>功能定义</b>
+        <span class="note">继电器 / 开关对外端口与联动，供原理图自动生成回路</span>
+        <span class="push">
+          <span v-if="value.kind" class="pill accent">{{ kindLabel }}</span>
+          <span v-else class="pill muted">未定义</span>
+        </span>
+      </div>
+      <div class="kind-row">
+        <span class="kind-label">功能类型</span>
+        <el-select
+          :model-value="value.kind"
+          class="kind-select"
+          placeholder="未定义（按黑盒处理）"
+          clearable
+          @update:model-value="changeKind"
+        >
+          <el-option
+            v-for="item in FUNCTIONAL_KINDS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <span class="hint">选择类型后自动带出常用端口；修改端口后记得保存器件</span>
+      </div>
+    </div>
 
     <template v-if="value.kind">
-      <div class="sub-block">
-        <div class="sub-head">
-          <span>功能端口</span>
-          <span class="hint">孔位表按端口代号绑定</span>
-          <span class="fill" />
-          <el-button size="small" :icon="Plus" @click="addPort">加端口</el-button>
-        </div>
-        <div v-if="value.ports.length" class="port-rows">
-          <div v-for="(port, index) in value.ports" :key="index" class="port-row">
-            <el-input
-              v-model="port.id"
-              size="small"
-              class="w-id"
-              placeholder="代号 86"
-              @change="touched"
-            />
-            <el-input
-              v-model="port.name"
-              size="small"
-              class="w-name"
-              placeholder="显示名 线圈 +"
-              @change="touched"
-            />
-            <el-select v-model="port.role" size="small" class="w-role" @change="touched">
-              <el-option
-                v-for="role in PORT_ROLES"
-                :key="role.value"
-                :label="role.label"
-                :value="role.value"
+      <div class="a-func-grid">
+        <div class="section-card">
+          <div class="section-head">
+            <b>功能端口</b>
+            <span class="note">孔位表按端口代号绑定</span>
+            <span class="push">
+              <button type="button" class="btn sm" @click="addPort">
+                <el-icon><Plus /></el-icon>
+                加端口
+              </button>
+            </span>
+          </div>
+          <div v-if="value.ports.length" class="a-func-list">
+            <div v-for="(port, index) in value.ports" :key="index" class="edit-port">
+              <el-input
+                v-model="port.id"
+                class="w-id"
+                placeholder="代号 86"
+                @change="touched"
               />
-            </el-select>
-            <el-button size="small" text type="danger" :icon="Delete" @click="removePort(index)" />
+              <el-input
+                v-model="port.name"
+                class="w-name"
+                placeholder="显示名 线圈 +"
+                @change="touched"
+              />
+              <el-select v-model="port.role" class="w-role" @change="touched">
+                <el-option
+                  v-for="role in PORT_ROLES"
+                  :key="role.value"
+                  :label="role.label"
+                  :value="role.value"
+                />
+              </el-select>
+              <button
+                type="button"
+                class="icon-del"
+                title="删除端口"
+                @click="removePort(index)"
+              >
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
+          </div>
+          <div v-else class="a-empty-block">还没有端口：先加端口，再定义联动 / 档位。</div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-head">
+            <b>符号预览</b>
+            <span class="note">{{ symbolLabel || '自动匹配' }}</span>
+            <span class="push">
+              <span class="pill accent">{{ kindLabel }}</span>
+            </span>
+          </div>
+          <div class="a-symbol-box">
+            <SymbolGlyph v-if="symbol" :sym="symbol" :size="92" class="sym-glyph" />
+            <div v-else class="sym-placeholder">未匹配符号</div>
+            <div class="sym-caption">
+              {{ deviceTag || '新器件' }} · {{ deviceName || '未命名器件' }}
+              <br />
+              <span class="hint">原理图中按此符号与端口生成图形</span>
+            </div>
           </div>
         </div>
-        <p v-else class="empty">还没有端口：先加端口，再定义联动 / 档位。</p>
       </div>
 
       <!-- 继电器 -->
-      <div v-if="value.kind === 'relay'" class="sub-block">
-        <div class="sub-head">
-          <span>线圈 → 触点联动</span>
-          <span class="fill" />
-          <el-button size="small" :icon="Plus" @click="addLink">加联动</el-button>
+      <div v-if="value.kind === 'relay'" class="section-card">
+        <div class="section-head">
+          <b>联动定义</b>
+          <span class="note">线圈 → 触点</span>
+          <span class="push group-push">
+            <span class="group-count">{{ value.links.length }} 组</span>
+            <button type="button" class="btn sm" @click="addLink">
+              <el-icon><Plus /></el-icon>
+              加联动
+            </button>
+          </span>
         </div>
-        <div v-for="(link, index) in value.links" :key="index" class="card">
-          <div class="card-head">
-            <el-input
-              :model-value="link.id"
-              size="small"
-              class="w-id"
-              placeholder="联动名 K1"
-              @update:model-value="syncLink(index, 'id', $event)"
-              @change="touched"
-            />
-            <span class="fill" />
-            <el-button size="small" text type="danger" :icon="Delete" @click="removeLink(index)" />
-          </div>
-          <div class="link-grid">
-            <label v-for="field in LINK_FIELDS" :key="field.key" class="field">
-              <span>{{ field.label }}</span>
-              <el-select
-                :model-value="link[field.key]"
-                size="small"
-                clearable
-                filterable
-                allow-create
-                @update:model-value="syncLink(index, field.key, $event ?? '')"
-              >
-                <el-option
-                  v-for="port in value.ports"
-                  :key="port.id"
-                  :label="portLabel(port)"
-                  :value="port.id"
-                />
-              </el-select>
-            </label>
+        <div v-if="value.links.length" class="a-func-list">
+          <div v-for="(link, index) in value.links" :key="index" class="link-card">
+            <div class="card-head">
+              <el-input
+                :model-value="link.id"
+                class="w-id"
+                placeholder="联动名 K1"
+                @update:model-value="syncLink(index, 'id', $event)"
+                @change="touched"
+              />
+              <span class="fill" />
+              <button type="button" class="icon-del" title="删除联动" @click="removeLink(index)">
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
+            <div class="link-grid">
+              <label v-for="field in LINK_FIELDS" :key="field.key" class="fld">
+                <span>{{ field.label }}</span>
+                <el-select
+                  :model-value="link[field.key]"
+                  clearable
+                  filterable
+                  allow-create
+                  @update:model-value="syncLink(index, field.key, $event ?? '')"
+                >
+                  <el-option
+                    v-for="port in value.ports"
+                    :key="port.id"
+                    :label="portLabel(port)"
+                    :value="port.id"
+                  />
+                </el-select>
+              </label>
+            </div>
           </div>
         </div>
-        <p v-if="!value.links.length" class="empty">继电器至少要有一组线圈到触点的联动。</p>
+        <div v-else class="a-empty-block">继电器至少要有一组线圈到触点的联动。</div>
       </div>
 
       <!-- 开关 -->
-      <div v-else-if="value.kind === 'switch'" class="sub-block">
-        <div class="sub-head">
-          <span>档位导通</span>
-          <span class="fill" />
-          <el-button size="small" :icon="Plus" @click="addPosition">加档位</el-button>
+      <div v-else-if="value.kind === 'switch'" class="section-card">
+        <div class="section-head">
+          <b>档位导通</b>
+          <span class="note">开关各档位下导通的端口对</span>
+          <span class="push group-push">
+            <span class="group-count">{{ value.positions.length }} 个档位</span>
+            <button type="button" class="btn sm" @click="addPosition">
+              <el-icon><Plus /></el-icon>
+              加档位
+            </button>
+          </span>
         </div>
-        <div v-for="(position, pi) in value.positions" :key="pi" class="card">
-          <div class="card-head">
-            <el-input
-              :model-value="position.name"
-              size="small"
-              class="w-name"
-              placeholder="档位名"
-              @update:model-value="syncPositionField(pi, 'name', $event)"
-              @change="touched"
-            />
-            <span class="fill" />
-            <el-button size="small" :icon="Plus" @click="addPair(pi)">加导通对</el-button>
-            <el-button size="small" text type="danger" :icon="Delete" @click="removePosition(pi)" />
-          </div>
-          <div v-if="position.closed.length" class="pairs">
-            <div v-for="(pair, ci) in position.closed" :key="ci" class="pair-row">
-              <el-select
-                :model-value="pair[0]"
-                size="small"
-                filterable
-                @update:model-value="syncPair(pi, ci, 0, $event ?? '')"
-              >
-                <el-option
-                  v-for="port in value.ports"
-                  :key="port.id"
-                  :label="portLabel(port)"
-                  :value="port.id"
-                />
-              </el-select>
-              <span class="arrow">↔</span>
-              <el-select
-                :model-value="pair[1]"
-                size="small"
-                filterable
-                @update:model-value="syncPair(pi, ci, 1, $event ?? '')"
-              >
-                <el-option
-                  v-for="port in value.ports"
-                  :key="port.id"
-                  :label="portLabel(port)"
-                  :value="port.id"
-                />
-              </el-select>
-              <el-button size="small" text type="danger" :icon="Delete" @click="removePair(pi, ci)" />
+        <div v-if="value.positions.length" class="a-func-list">
+          <div v-for="(position, pi) in value.positions" :key="pi" class="link-card">
+            <div class="card-head">
+              <el-input
+                :model-value="position.name"
+                class="w-name"
+                placeholder="档位名"
+                @update:model-value="syncPositionField(pi, 'name', $event)"
+                @change="touched"
+              />
+              <span class="fill" />
+              <button type="button" class="btn sm" @click="addPair(pi)">
+                <el-icon><Plus /></el-icon>
+                导通对
+              </button>
+              <button type="button" class="icon-del" title="删除档位" @click="removePosition(pi)">
+                <el-icon><Delete /></el-icon>
+              </button>
             </div>
+            <div v-if="position.closed.length" class="pairs">
+              <div v-for="(pair, ci) in position.closed" :key="ci" class="pair-row">
+                <el-select
+                  :model-value="pair[0]"
+                  filterable
+                  @update:model-value="syncPair(pi, ci, 0, $event ?? '')"
+                >
+                  <el-option
+                    v-for="port in value.ports"
+                    :key="port.id"
+                    :label="portLabel(port)"
+                    :value="port.id"
+                  />
+                </el-select>
+                <span class="arrow">↔</span>
+                <el-select
+                  :model-value="pair[1]"
+                  filterable
+                  @update:model-value="syncPair(pi, ci, 1, $event ?? '')"
+                >
+                  <el-option
+                    v-for="port in value.ports"
+                    :key="port.id"
+                    :label="portLabel(port)"
+                    :value="port.id"
+                  />
+                </el-select>
+                <button
+                  type="button"
+                  class="icon-del"
+                  title="删除导通对"
+                  @click="removePair(pi, ci)"
+                >
+                  <el-icon><Delete /></el-icon>
+                </button>
+              </div>
+            </div>
+            <p v-else class="empty-line">这一档没有导通对（如「断开」档）。</p>
           </div>
-          <p v-else class="empty">这一档没有导通对（如「断开」档）。</p>
         </div>
-        <p v-if="!value.positions.length" class="empty">开关至少要定义一个档位。</p>
+        <div v-else class="a-empty-block">开关至少要定义一个档位。</div>
       </div>
 
       <!-- 配电盒 -->
-      <div v-else-if="value.kind === 'fuseBox'" class="sub-block">
-        <p class="empty">
+      <div v-else-if="value.kind === 'fuseBox'" class="section-card">
+        <div class="section-head">
+          <b>行为定义</b>
+          <span class="note">对外端口与供电类型</span>
+        </div>
+        <div class="a-empty-block small">
           配电盒本体在「电源分配 / 接地」页建盒体并挂槽位；这里只声明对外端口。
-        </p>
+        </div>
       </div>
 
-      <div v-if="problems.length" class="probs">
-        <b>功能定义有问题：</b>
-        <ul>
-          <li v-for="(item, index) in problems" :key="index">{{ item }}</li>
-        </ul>
+      <div v-if="problems.length" class="a-alert danger">
+        <b>⚠ 功能定义有问题：</b>
+        <div>
+          <div v-for="(item, index) in problems" :key="index">· {{ item }}</div>
+        </div>
       </div>
     </template>
+
+    <div v-else class="section-card">
+      <div class="a-empty-block">
+        这台器件还没有功能定义
+        <br />
+        <span class="hint">可以按黑盒处理，或选择功能类型后补充端口与行为</span>
+      </div>
+    </div>
   </section>
 </template>
 
-<style scoped>
-.functional {
-  margin-top: 10px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-.sec-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-.note,
-.hint,
-.empty,
-.arrow {
-  font-size: 11px;
-  color: var(--muted);
-}
-.fill {
-  flex: 1;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.sub-block {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.sub-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-.port-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.port-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.w-id {
-  width: 78px;
-  flex: none;
-}
-.w-name {
-  flex: 1;
-  min-width: 0;
-}
-.w-role {
-  width: 96px;
-  flex: none;
-}
-.card {
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel-soft, transparent);
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.link-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.pairs {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pair-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px;
-}
-.probs {
-  margin-top: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--danger, #e55) 12%, transparent);
-  font-size: 12px;
-}
-.probs ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-</style>
+<style scoped src="./DeviceFunctionalPanel.css"></style>
