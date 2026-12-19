@@ -31,6 +31,16 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
         "open_board_window",
         "建窗要回主线程等自己，同步会死锁",
     ),
+    (
+        "commands/board_window.rs",
+        "open_schematic_window",
+        "建窗要回主线程等自己，同步会死锁",
+    ),
+    (
+        "commands/board_window.rs",
+        "open_tree_window",
+        "建窗要回主线程等自己，同步会死锁",
+    ),
     ("commands/parser/export.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
     ("commands/maintenance.rs", "make_backup", "复制整个 carre/data"),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),

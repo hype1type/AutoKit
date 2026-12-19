@@ -75,6 +75,20 @@ pub struct BoardCtx {
     pub title: String,
 }
 
+/// 走向（结构编辑）独立窗口的上下文：和线束图窗口一样只要项目 + 线束 + 标题。
+pub type TreeCtx = BoardCtx;
+
+/// 原理图独立窗口的上下文：多带一个当前子视图（A3 图纸 / 模块 / 泳道 / 接线图）。
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicCtx {
+    pub project: String,
+    pub harness: String,
+    pub title: String,
+    /// `sheet` / `blocks` / `lanes` / `wire`，空按 `sheet`。
+    pub mode: String,
+}
+
 pub struct AppState {
     /// 配置管理器（`load()` 每次读盘，`save*()` 每次写盘）。
     pub config: ConfigManager,
@@ -107,6 +121,10 @@ pub struct AppState {
     image_context: Mutex<ImageCtx>,
     /// 线束图独立窗口要看哪条线束（同上，由窗口里的前端来取）。
     board_context: Mutex<BoardCtx>,
+    /// 原理图独立窗口看哪条线束、哪个子视图。
+    schematic_context: Mutex<SchematicCtx>,
+    /// 走向独立窗口看哪条线束。
+    tree_context: Mutex<TreeCtx>,
 }
 
 impl AppState {
@@ -128,6 +146,8 @@ impl AppState {
             pdf_context: Mutex::new((String::new(), carre_core::specs::IMAGE_SLOTS[0].to_string())),
             image_context: Mutex::new(ImageCtx::default()),
             board_context: Mutex::new(BoardCtx::default()),
+            schematic_context: Mutex::new(SchematicCtx::default()),
+            tree_context: Mutex::new(TreeCtx::default()),
         }
     }
 
@@ -157,6 +177,31 @@ impl AppState {
 
     pub fn board_context(&self) -> BoardCtx {
         self.board_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_schematic_context(&self, ctx: SchematicCtx) {
+        *self
+            .schematic_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = ctx;
+    }
+
+    pub fn schematic_context(&self) -> SchematicCtx {
+        self.schematic_context
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_tree_context(&self, ctx: TreeCtx) {
+        *self.tree_context.lock().unwrap_or_else(|e| e.into_inner()) = ctx;
+    }
+
+    pub fn tree_context(&self) -> TreeCtx {
+        self.tree_context
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()

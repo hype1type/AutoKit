@@ -1,0 +1,93 @@
+/* 分支点卡片：点主干上的环弹出来，说的是这一点的断面账 */
+.spot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 272px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 18px var(--shadow, rgba(31, 36, 48, 0.1));
+  font-size: 12px;
+  color: var(--text, #1f2430);
+}
+
+.spot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.spot-head b {
+  font-size: 12.5px;
+}
+
+.chip {
+  padding: 1px 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  background: #eef2f8;
+  color: #4a5568;
+}
+
+.chip.warn {
+  background: #fdecea;
+  color: #c62828;
+}
+
+.chip.info {
+  background: #fff4e5;
+  color: #e65100;
+}
+
+.spot-head .x {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted, #6b7280);
+}
+
+.spot-body {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.spot-body > div {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+
+dl dt {
+  color: var(--muted, #6b7280);
+  font-size: 11.5px;
+}
+
+dl dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.em {
+  color: var(--muted, #6b7280);
+}
+
+.spot-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--danger, #c62828);
+}
+
+.spot-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+

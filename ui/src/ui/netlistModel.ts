@@ -1,0 +1,427 @@
+/**
+ * 网表模型：把线束 / 导线 / 孔位 / 电源 / 器件压成与画布无关的连通关系。
+ *
+ * 后续功能分页原理图、跨页引用、接插件针脚表都只读这一层，不再各自从原始表推一遍。
+ * 规则与整束画板一致：导线端点（接插件孔 / 并接点）连通为一网；孔上的保险丝 /
+ * 接地点也算入同一网；孔绑定的器件功能端口作为该网的端点信息挂上，不把不同孔并成一网。
+ */
+
+import type {
+  DeviceFunctional,
+  DeviceRow,
+  HarnessDoc,
+  PinRow,
+  PinSetRow,
+  PowerDoc,
+  WireDoc
+} from '../api/harness'
+
+export type NetKind = 'power' | 'ground' | 'signal'
+
+export interface NetlistEndpoint {
+  key: string
+  kind: 'pin' | 'splice' | 'fuse' | 'ground'
+  label: string
+  detail: string
+  connectorId?: string
+  pin?: string
+  signal?: string
+  desc?: string
+  pinKind?: string
+  wire?: number | null
+  deviceId?: string
+  deviceTag?: string
+  devicePort?: string
+  netId?: string
+}
+
+export interface NetlistWire {
+  id: string
+  no: string
+  color: string
+  size: number | null
+  from: string
+  to: string
+}
+
+export interface NetlistNet {
+  id: string
+  label: string
+  kind: NetKind
+  endpoints: NetlistEndpoint[]
+  wires: NetlistWire[]
+  connectorIds: string[]
+  deviceIds: string[]
+  spliceNames: string[]
+}
+
+export interface NetlistConnectorPin {
+  no: string
+  signal: string
+  desc: string
+  kind: string
+  netId: string
+  wireNos: string[]
+  fuseCode: string
+  groundCode: string
+  devicePort: string
+  deviceTag: string
+}
+
+export interface NetlistConnector {
+  id: string
+  code: string
+  name: string
+  role: string
+  model: string
+  sheets: string[]
+  deviceId: string
+  deviceTag: string
+  deviceName: string
+  category: string
+  systemTag: string
+  pins: NetlistConnectorPin[]
+}
+
+export interface NetlistFuse {
+  id: string
+  code: string
+  upstream: string
+  ratingMa: number | null
+  boxId: string
+  boxCode: string
+  slot: string
+  netIds: string[]
+}
+
+export interface NetlistGround {
+  id: string
+  code: string
+  place: string
+  kind: string
+  netIds: string[]
+}
+
+export interface NetlistDevice {
+  id: string
+  tag: string
+  name: string
+  category: string
+  systemTag: string
+  functional?: DeviceFunctional
+}
+
+export interface NetlistBox {
+  id: string
+  code: string
+  name: string
+  supply: string
+}
+
+export interface NetlistModel {
+  harnessId: string
+  harnessCode: string
+  harnessName: string
+  nets: NetlistNet[]
+  connectors: NetlistConnector[]
+  devices: NetlistDevice[]
+  fuses: NetlistFuse[]
+  grounds: NetlistGround[]
+  boxes: NetlistBox[]
+}
+
+export interface NetlistInput {
+  harness: HarnessDoc
+  wires: WireDoc
+  power: PowerDoc
+  devices: DeviceRow[]
+}
+
+function defaultPins(set: PinSetRow): PinRow[] {
+  const first = Object.values(set.configs ?? {})[0]
+  return Array.isArray(first) ? first : []
+}
+
+function pinKey(connector: string, pin: string): string {
+  return `pin:${connector}:${pin}`
+}
+function spliceKey(id: string): string {
+  return `splice:${id}`
+}
+function fuseKey(id: string): string {
+  return `fuse:${id}`
+}
+function groundKey(id: string): string {
+  return `ground:${id}`
+}
+
+export function buildNetlistModel(input: NetlistInput): NetlistModel {
+  const { harness, wires: wireDoc, power, devices } = input
+  const connectorMap = new Map(harness.connectors.map((item) => [item.id, item]))
+  const spliceMap = new Map(wireDoc.splices.map((item) => [item.id, item]))
+  const deviceMap = new Map(devices.map((item) => [item.id, item]))
+  const fuseMap = new Map(power.fuses.map((item) => [item.fuse.id, item.fuse]))
+  const groundMap = new Map(power.grounds.map((item) => [item.ground.id, item.ground]))
+
+  const pinMeta = new Map<string, { connector: string; row: PinRow }>()
+  for (const set of harness.pins) {
+    for (const row of defaultPins(set)) pinMeta.set(pinKey(set.connector, row.no), { connector: set.connector, row })
+  }
+
+  const parent = new Map<string, string>()
+  const find = (key: string): string => {
+    let cur = key
+    while (parent.has(cur) && parent.get(cur) !== cur) cur = parent.get(cur)!
+    return cur
+  }
+  const union = (a: string, b: string): void => {
+    if (!a || !b) return
+    if (!parent.has(a)) parent.set(a, a)
+    if (!parent.has(b)) parent.set(b, b)
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb) parent.set(ra, rb)
+  }
+
+  const touched = new Set<string>()
+  const touch = (key: string): string => {
+    if (key && !parent.has(key)) parent.set(key, key)
+    if (key) touched.add(key)
+    return key
+  }
+
+  const endKey = (connector: string, pin: string, node: string): string => {
+    if (node) return spliceKey(node)
+    if (connector && pin) return pinKey(connector, pin)
+    return ''
+  }
+
+  for (const wire of wireDoc.wires) {
+    const a = touch(endKey(wire.fromConnector, wire.fromPin, wire.fromNode))
+    const b = touch(endKey(wire.toConnector, wire.toPin, wire.toNode))
+    if (a && b) union(a, b)
+  }
+  for (const [key, meta] of pinMeta) {
+    const { row, connector } = meta
+    if (row.fuse) {
+      touch(key)
+      union(key, touch(fuseKey(row.fuse)))
+    }
+    if (row.ground) {
+      touch(key)
+      union(key, touch(groundKey(row.ground)))
+    }
+    // 绑定了器件功能端口但暂时无导线 / 电源 / 接地的孔，也给它一个单独端点，
+    // 这样模块页上能看出「这个孔接到器件哪个端口」。
+    if (row.deviceId && row.devicePort && !row.fuse && !row.ground) {
+      const used = wireDoc.wires.some(
+        (wire) =>
+          (wire.fromConnector === connector && wire.fromPin === row.no) ||
+          (wire.toConnector === connector && wire.toPin === row.no)
+      )
+      if (!used) touch(key)
+    }
+  }
+
+  const wireNoByEndpoint = new Map<string, string[]>()
+  for (const wire of wireDoc.wires) {
+    for (const key of [endKey(wire.fromConnector, wire.fromPin, wire.fromNode), endKey(wire.toConnector, wire.toPin, wire.toNode)]) {
+      if (!key) continue
+      const list = wireNoByEndpoint.get(key) ?? []
+      if (wire.no && !list.includes(wire.no)) list.push(wire.no)
+      wireNoByEndpoint.set(key, list)
+    }
+  }
+
+  const endpointOf = (key: string): NetlistEndpoint => {
+    const pin = pinMeta.get(key)
+    if (pin) {
+      const connector = connectorMap.get(pin.connector)
+      const code = connector?.code || pin.connector
+      const device = pin.row.deviceId ? deviceMap.get(pin.row.deviceId) : undefined
+      return {
+        key,
+        kind: 'pin',
+        label: `${code}.${pin.row.no}`,
+        detail: pin.row.desc || pin.row.signal || '',
+        connectorId: pin.connector,
+        pin: pin.row.no,
+        signal: pin.row.signal || '',
+        desc: pin.row.desc || '',
+        pinKind: pin.row.kind || '',
+        wire: pin.row.wire,
+        deviceId: pin.row.deviceId || '',
+        deviceTag: device?.tag || '',
+        devicePort: pin.row.devicePort || ''
+      }
+    }
+    if (key.startsWith('splice:')) {
+      const id = key.slice(7)
+      return { key, kind: 'splice', label: spliceMap.get(id)?.name || id, detail: '并接点' }
+    }
+    if (key.startsWith('fuse:')) {
+      const id = key.slice(5)
+      const fuse = fuseMap.get(id)
+      return { key, kind: 'fuse', label: fuse?.code || id, detail: fuse?.upstream || '保险丝' }
+    }
+    if (key.startsWith('ground:')) {
+      const id = key.slice(7)
+      const ground = groundMap.get(id)
+      return { key, kind: 'ground', label: ground?.code || id, detail: ground?.place || '接地点' }
+    }
+    return { key, kind: 'splice', label: key, detail: '' }
+  }
+
+  const groups = new Map<string, string[]>()
+  for (const key of touched) {
+    const root = find(key)
+    const list = groups.get(root) ?? []
+    list.push(key)
+    groups.set(root, list)
+  }
+
+  const nets: NetlistNet[] = []
+  for (const keys of groups.values()) {
+    const endpoints = keys.map(endpointOf)
+    const pins = endpoints.filter((item) => item.kind === 'pin')
+    const splices = endpoints.filter((item) => item.kind === 'splice')
+    const fuses = endpoints.filter((item) => item.kind === 'fuse')
+    const grounds = endpoints.filter((item) => item.kind === 'ground')
+    const spliceNames = splices.map((item) => item.label)
+    const signals: string[] = []
+    for (const pin of pins) {
+      if (pin.signal && !signals.includes(pin.signal)) signals.push(pin.signal)
+    }
+    const label =
+      spliceNames[0] || fuses[0]?.label || grounds[0]?.label || signals[0] || `网络 ${nets.length + 1}`
+    const isGround = grounds.length > 0 || pins.some((pin) => (pin.pinKind || '').includes('接地'))
+    const isPower = fuses.length > 0 || pins.some((pin) => (pin.pinKind || '').includes('电源'))
+    const kind: NetKind = isGround ? 'ground' : isPower ? 'power' : 'signal'
+    const connectorIds: string[] = []
+    const deviceIds: string[] = []
+    for (const pin of pins) {
+      if (pin.connectorId && !connectorIds.includes(pin.connectorId)) connectorIds.push(pin.connectorId)
+      if (pin.deviceId && !deviceIds.includes(pin.deviceId)) deviceIds.push(pin.deviceId)
+    }
+    const wireList: NetlistWire[] = []
+    for (const wire of wireDoc.wires) {
+      const a = endKey(wire.fromConnector, wire.fromPin, wire.fromNode)
+      const b = endKey(wire.toConnector, wire.toPin, wire.toNode)
+      if (!a || !b || find(a) !== find(keys[0])) continue
+      wireList.push({
+        id: wire.id,
+        no: wire.no || wire.id,
+        color: wire.color || '',
+        size: wire.wire === null ? null : wire.wire / 100,
+        from: endpointOf(a).label,
+        to: endpointOf(b).label
+      })
+    }
+    nets.push({
+      id: '',
+      label,
+      kind,
+      endpoints,
+      wires: wireList,
+      connectorIds,
+      deviceIds,
+      spliceNames
+    })
+  }
+
+  const kindOrder: Record<NetKind, number> = { power: 0, ground: 1, signal: 2 }
+  nets.sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || a.label.localeCompare(b.label, 'zh-Hans-CN'))
+  const netIdByKey = new Map<string, string>()
+  nets.forEach((net, index) => {
+    net.id = `net-${index + 1}`
+    for (const endpoint of net.endpoints) {
+      endpoint.netId = net.id
+      netIdByKey.set(endpoint.key, net.id)
+    }
+  })
+
+  const connectors: NetlistConnector[] = harness.connectors.map((connector) => {
+    const device = connector.deviceId ? deviceMap.get(connector.deviceId) : undefined
+    const set = harness.pins.find((item) => item.connector === connector.id)
+    const pins: NetlistConnectorPin[] = (set ? defaultPins(set) : []).map((row) => {
+      const key = pinKey(connector.id, row.no)
+      return {
+        no: row.no,
+        signal: row.signal || '',
+        desc: row.desc || row.remark || '',
+        kind: row.kind || '',
+        netId: netIdByKey.get(key) || '',
+        wireNos: wireNoByEndpoint.get(key) ?? [],
+        fuseCode: row.fuse ? fuseMap.get(row.fuse)?.code || row.fuse : '',
+        groundCode: row.ground ? groundMap.get(row.ground)?.code || row.ground : '',
+        devicePort: row.devicePort || '',
+        deviceTag: row.deviceId ? deviceMap.get(row.deviceId)?.tag || '' : ''
+      }
+    })
+    return {
+      id: connector.id,
+      code: connector.code || connector.id,
+      name: connector.name || '',
+      role: connector.role || '',
+      model: connector.model || '',
+      sheets: [...(connector.sheets ?? [])],
+      deviceId: connector.deviceId || '',
+      deviceTag: device?.tag || '',
+      deviceName: device?.name || '',
+      category: device?.category || '',
+      systemTag: device?.systemTag || '',
+      pins
+    }
+  })
+
+  const netIdsOf = (predicate: (endpoint: NetlistEndpoint) => boolean): string[] => {
+    const out: string[] = []
+    for (const net of nets) {
+      if (net.endpoints.some(predicate) && !out.includes(net.id)) out.push(net.id)
+    }
+    return out
+  }
+
+  const fuses: NetlistFuse[] = power.fuses.map((use) => ({
+    id: use.fuse.id,
+    code: use.fuse.code || use.fuse.id,
+    upstream: use.fuse.upstream || '',
+    ratingMa: use.fuse.ratingMa,
+    boxId: use.fuse.boxId || '',
+    boxCode: (power.boxes ?? []).find((box) => box.id === use.fuse.boxId)?.code || '',
+    slot: use.fuse.slot || '',
+    netIds: netIdsOf((endpoint) => endpoint.key === fuseKey(use.fuse.id))
+  }))
+
+  const grounds: NetlistGround[] = power.grounds.map((use) => ({
+    id: use.ground.id,
+    code: use.ground.code || use.ground.id,
+    place: use.ground.place || '',
+    kind: use.ground.kind || '',
+    netIds: netIdsOf((endpoint) => endpoint.key === groundKey(use.ground.id))
+  }))
+
+  return {
+    harnessId: harness.id,
+    harnessCode: harness.code || harness.id,
+    harnessName: harness.name || '',
+    nets,
+    connectors,
+    devices: devices.map((item) => ({
+      id: item.id,
+      tag: item.tag || '',
+      name: item.name || '',
+      category: item.category || '',
+      systemTag: item.systemTag || '',
+      functional: item.functional
+    })),
+    fuses,
+    grounds,
+    boxes: (power.boxes ?? []).map((box) => ({
+      id: box.id,
+      code: box.code || box.id,
+      name: box.name || '',
+      supply: box.supply || ''
+    }))
+  }
+}

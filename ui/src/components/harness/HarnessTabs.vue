@@ -44,10 +44,20 @@ const emit = defineEmits<{ pick: [id: string] }>()
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
+  /* 分区变多后窄窗口里横向滚动，而不是把标签挤成两行字或裁掉 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab {
   position: relative;
+  flex: 0 0 auto;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 6px;

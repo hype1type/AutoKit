@@ -11,19 +11,19 @@
 
 use tauri::State;
 
-use carre_core::harness::{self, Fuse, GroundPoint, PowerSet};
+use carre_core::harness::{self, DistributionBox, Fuse, GroundPoint, PowerSet};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
 
-use super::{bad, load_all, problems_message, FuseRow, GroundRow, PowerDocRow};
+use super::{bad, load_all, problems_message, BoxRow, FuseRow, GroundRow, PowerDocRow};
 
 /// 汇总：每条保险丝挂谁、每个接地点压谁（本项目内跨线束）。
 pub fn power_doc(project: &str) -> CmdResult<PowerDocRow> {
     let (list, unreadable) = load_all(project);
     let saved = harness::load_power(project.trim());
     let doc = harness::build_power(&list, &saved.fuses, &saved.grounds);
-    Ok(PowerDocRow::of(&doc, &saved.fuses, unreadable))
+    Ok(PowerDocRow::of(&doc, &saved.fuses, &saved.boxes, unreadable))
 }
 
 /// 「谁还挂在这条保险丝上」：删之前的挡箭牌，也是删不成时的解释。
@@ -65,11 +65,37 @@ pub fn save_power(
     fuses: Vec<FuseRow>,
     grounds: Vec<GroundRow>,
 ) -> CmdResult<PowerDocRow> {
+    save_power_with_boxes(project, fuses, grounds, Vec::new())
+}
+
+/// 带配电盒的保存入口（命令层用）。
+pub fn save_power_with_boxes(
+    project: &str,
+    fuses: Vec<FuseRow>,
+    grounds: Vec<GroundRow>,
+    boxes: Vec<BoxRow>,
+) -> CmdResult<PowerDocRow> {
     let mut fuses: Vec<Fuse> = fuses.into_iter().map(FuseRow::into_fuse).collect();
     let mut grounds: Vec<GroundPoint> = grounds
         .into_iter()
         .map(GroundRow::into_ground)
         .collect();
+    let mut boxes: Vec<DistributionBox> = boxes.into_iter().map(BoxRow::into_box).collect();
+    let mut box_ids: Vec<String> = boxes
+        .iter()
+        .map(|item| item.id.clone())
+        .filter(|id| !id.is_empty())
+        .collect();
+    for item in boxes.iter_mut() {
+        if item.id.is_empty() {
+            let drafts: Vec<DistributionBox> = box_ids
+                .iter()
+                .map(|id| DistributionBox { id: id.clone(), ..Default::default() })
+                .collect();
+            item.id = harness::next_box_id(&drafts);
+            box_ids.push(item.id.clone());
+        }
+    }
 
     let mut ids: Vec<String> = fuses
         .iter()
@@ -94,7 +120,7 @@ pub fn save_power(
         }
     }
 
-    let problems = harness::power_problems(&fuses, &grounds);
+    let problems = harness::power_problems_with_boxes(&fuses, &grounds, &boxes);
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
     }
@@ -138,10 +164,10 @@ pub fn save_power(
         )));
     }
 
-    let mut next = PowerSet { fuses, grounds };
+    let mut next = PowerSet { fuses, grounds, boxes };
     harness::save_power(project.trim(), &mut next).map_err(|err| invalid(&err))?;
     let doc = harness::build_power(&list, &next.fuses, &next.grounds);
-    Ok(PowerDocRow::of(&doc, &next.fuses, unreadable))
+    Ok(PowerDocRow::of(&doc, &next.fuses, &next.boxes, unreadable))
 }
 
 #[tauri::command]
@@ -155,6 +181,7 @@ pub fn harness_save_power(
     project: String,
     fuses: Vec<FuseRow>,
     grounds: Vec<GroundRow>,
+    boxes: Option<Vec<BoxRow>>,
 ) -> CmdResult<PowerDocRow> {
-    save_power(&project, fuses, grounds)
+    save_power_with_boxes(&project, fuses, grounds, boxes.unwrap_or_default())
 }

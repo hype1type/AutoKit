@@ -46,14 +46,17 @@ import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupPanel from '../components/harness/GroupPanel.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessHistoryDialog from '../components/harness/HarnessHistoryDialog.vue'
+import HarnessInspector from '../components/harness/HarnessInspector.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
 import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
+import PinTableView from '../components/harness/PinTableView.vue'
 import ProgressPanel from '../components/harness/ProgressPanel.vue'
 import SplicePanel from '../components/harness/SplicePanel.vue'
 import TreeEditor from '../components/harness/TreeEditor.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import { useHarnessPickers } from '../composables/useHarnessPickers'
+import { useHarnessHistory } from '../composables/useHarnessHistory'
 import { usePowerOptions } from '../composables/usePowerOptions'
 import { useWireEndpoints } from '../composables/useWireEndpoints'
 import { useWireTable } from '../composables/useWireTable'
@@ -96,8 +99,10 @@ const bom = ref<BomRow | null>(null)
  * 接插件被删了，树上会悬空、配对会变成空的。
  */
 const reloadKey = ref(0)
-// 默认进「图纸」：打开一束先看图，数据表往后排（视图顺序见 `tabs`）
-const tab = ref('tree')
+// 默认进「接插件 / 孔位」：线束清单只做前期数据准备，图纸统一去「图纸」工作台
+const tab = ref('pins')
+/** 接插件 / 孔位分区里：编辑孔位表，还是只读「孔位表视图」（打印口径）。 */
+const pinView = ref<'edit' | 'sheet'>('edit')
 
 /**
  * 导线草稿 + 撤销栈。**只有它持导线**，视图和 `WireTable` 都用这一份
@@ -129,6 +134,16 @@ const editIndex = ref(-1)
 const showConnector = ref(false)
 /** 整束版本历史弹窗。 */
 const showHistory = ref(false)
+/** 检查器收起（把 304px 还给表格）；展开入口是右边缘那条窄轨。 */
+const inspFold = ref(false)
+
+/** 检查器右栏那几条历史摘要（完整列表 / 对比 / 恢复在弹窗里）。 */
+const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory.value)
+
+/** 检查器里点分区：与标签条 / 完成度页同一个落点（只切分区，不动草稿）。 */
+function goTab(id: string): void {
+  tab.value = id
+}
 
 /**
  * 三个分区自己算出来的「有多少、有几处事」。
@@ -195,6 +210,13 @@ const connectorCtx = computed(() =>
     : null
 )
 
+/** 当前接插件用的护套（孔位表视图要显示性别）。 */
+const connectorHousing = computed<PartRow | null>(() => {
+  const model = connector.value?.model ?? ''
+  if (model === '') return null
+  return housings.value.find((item) => item.code === model) ?? null
+})
+
 /** 孔总数：`draft.pins` 里每张表的行数之和（后端存的就是这么多孔）。 */
 const pinCount = computed(() =>
   (draft.value?.pins ?? []).reduce((sum, set) => {
@@ -235,15 +257,6 @@ const tabs = computed(() => {
     ? `导线：${wireBits.join('，')}${wireBad ? '（红色角标只表示有挡保存的问题，数字仍是导线总根数）' : ''}`
     : '导线'
   return [
-    {
-      // 图纸排第一：打开一束，先看到这一束长什么样，再往里填数据。
-      // 它和「走向」是同一份数据的两种看法，现在合成一个分区 —— 画板是主体，
-      // 结构编辑收进画板右侧的抽屉里，不再单开一个 tab。
-      id: 'tree',
-      label: '图纸',
-      count: treeSummary.value.nodes,
-      tone: treeSummary.value.problems ? 'warn' : ''
-    },
     { id: 'pins', label: '接插件 / 孔位', count: draft.value?.connectors.length ?? null, tone: '' },
     {
       id: 'wires',
@@ -283,6 +296,15 @@ const tabs = computed(() => {
       label: '完成度',
       count: todoCount.value,
       tone: todoCount.value ? 'bad' : ''
+    },
+    {
+      // 走向排在最后：它是线长与路径的输入数据编辑（分支点 / 段长 / 方向），
+      // 不再是「看图」的地方；整束线束图与出图都在「图纸」工作台。
+      id: 'tree',
+      label: '走向',
+      count: treeSummary.value.nodes,
+      tone: treeSummary.value.problems ? 'warn' : '',
+      hint: '走向：分支点、段长与方向（线长与路径的输入数据）；线束图与出图去「图纸」'
     }
   ]
 })
@@ -316,11 +338,12 @@ async function open(id: string): Promise<void> {
     draft.value = doc
     baseline.value = JSON.stringify(doc)
     activeIndex.value = doc.connectors.length ? 0 : -1
-    await loadPins()
-    await loadWires()
-    await loadGroups()
-    await loadBom()
-    reloadKey.value += 1
+    // 并行取：这五项各自 try/catch，互不依赖，串行等只是白等一圈 IPC
+    await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
+    // 子面板（走向 / 配对 / 线组）靠 `harnessId` 变化或挂载时自己读盘，
+    // 这里不再 `reloadKey++`：以前那一下会让它们刚挂载读完又整份重读一遍。
+    // 配对候选（`harness_catalog`）不是子面板管的，照旧刷新一次。
+    void pickers.reload()
   } catch (err) {
     toastError(err, '打开线束')
   }
@@ -438,11 +461,8 @@ async function saveDoc(): Promise<void> {
     if (activeIndex.value >= doc.connectors.length) {
       activeIndex.value = doc.connectors.length ? 0 : -1
     }
-    await loadList()
-    await loadPins()
-    await loadWires()
-    await loadGroups()
-    await loadBom()
+    // 六项互不依赖：并行读，别一行一行等（每项各自 try/catch）
+    await Promise.all([loadList(), loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
     reloadKey.value += 1
     toastOk('线束已保存')
   } catch (err) {
@@ -467,11 +487,7 @@ async function onVersionRestored(): Promise<void> {
     if (activeIndex.value >= fresh.connectors.length) {
       activeIndex.value = fresh.connectors.length ? 0 : -1
     }
-    await loadPins()
-    await loadWires()
-    await loadGroups()
-    await loadBom()
-    await loadList()
+    await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), loadList(), history.load()])
     reloadKey.value += 1
   } catch (err) {
     toastError(err, '刷新整束')
@@ -506,6 +522,7 @@ async function remove(): Promise<void> {
     activeIndex.value = -1
     wires.load([], [], null, [])
     bom.value = null
+    history.clear()
     reloadKey.value += 1
     await loadList()
     toastOk('已移入回收站')
@@ -672,10 +689,14 @@ async function loadWires(): Promise<void> {
     return
   }
   try {
-    const doc = await harnessWires(draft.value.id)
+    // 导线全表与走向树互不依赖：一起发，不再串着等
+    const [doc, tree] = await Promise.all([
+      harnessWires(draft.value.id),
+      // 树是加分项：读不到只是不做「长度 vs 路径」那两条对账，不该连导线都读不出来
+      harnessTree(draft.value.id).catch(() => null)
+    ])
     wires.load(doc.wires, doc.splices, doc.stats, doc.history)
-    // 树是加分项：读不到只是不做「长度 vs 路径」那两条对账，不该连导线都读不出来
-    treeDoc.value = await harnessTree(draft.value.id).catch(() => null)
+    treeDoc.value = tree
   } catch (err) {
     toastError(err, '读导线')
   }
@@ -702,7 +723,7 @@ async function saveWires(): Promise<void> {
     const fresh = await loadHarness(draft.value.id)
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
-    await loadBom()
+    await Promise.all([loadBom(), history.load()])
     toastOk(`导线已保存（${doc.wires.length} 根）`)
   } catch (err) {
     toastError(err, '保存导线')
@@ -732,7 +753,7 @@ async function saveSplices(): Promise<void> {
     const fresh = await loadHarness(draft.value.id)
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
-    await loadBom()
+    await Promise.all([loadBom(), history.load()])
     toastOk(`并接点已保存（${doc.splices.length} 个）`)
   } catch (err) {
     toastError(err, '保存并接点')
@@ -756,7 +777,7 @@ async function restoreWires(stamp: string): Promise<void> {
     const fresh = await loadHarness(draft.value.id)
     draft.value = { ...fresh, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
-    await loadBom()
+    await Promise.all([loadBom(), history.load()])
     toastOk(`已恢复（${doc.wires.length} 根）`)
   } catch (err) {
     toastError(err, '恢复导线')
@@ -775,7 +796,7 @@ async function savePins(): Promise<void> {
     const doc = await loadHarness(draft.value.id)
     draft.value = { ...doc, connectors: draft.value.connectors }
     baseline.value = JSON.stringify(draft.value)
-    await loadBom()
+    await Promise.all([loadBom(), history.load()])
     toastOk('孔位已保存')
   } catch (err) {
     toastError(err, '保存孔位')
@@ -820,7 +841,7 @@ async function applyNav(): Promise<void> {
   const at = target ? draft.value?.connectors.findIndex((item) => item.id === target) ?? -1 : -1
   if (at >= 0) {
     activeIndex.value = at
-    // 回路图跳过来会带 `wires` / `pins` / `connectors`：落到对应分区；
+    // 原理图跳过来会带 `wires` / `pins` / `connectors`：落到对应分区；
     // 没带或带了不存在的页签仍按老习惯落到「接插件 / 孔位」。
     const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
     tab.value = tabs.value.some((item) => item.id === wants) ? wants : 'pins'
@@ -877,19 +898,37 @@ watch(
               />
 
               <div class="pin-pane">
+                <div class="pin-viewbar">
+                  <div class="seg">
+                    <button type="button" :class="{ on: pinView === 'edit' }" @click="pinView = 'edit'">编辑孔位</button>
+                    <button type="button" :class="{ on: pinView === 'sheet' }" @click="pinView = 'sheet'">孔位表视图</button>
+                  </div>
+                  <span v-if="pinView === 'sheet'" class="tip">只读 · 一行一个孔，含线色与去向；可在「图纸 → 出图」里导出 / 打印</span>
+                </div>
                 <PinTable
-                  v-if="connector && connector.id && pins.length"
+                  v-if="pinView === 'edit' && connector && connector.id && pins.length"
                   :pins="pins"
                   :cavities="connector.cavities"
                   :ctx="connectorCtx"
                   :fuses="power.fuses.value"
                   :grounds="power.grounds.value"
+                  :devices="pickers.devices.value"
                   :series="terminalSeries"
                   :usage="pinUsage"
                   :padded="pinPadded"
                   :busy="pinBusy"
                   @dirty="pinDirty = true"
                   @save="savePins"
+                />
+                <PinTableView
+                  v-else-if="pinView === 'sheet' && connector && connector.id && pins.length"
+                  :connector="connector"
+                  :pins="pins"
+                  :wires="wires.rows.value"
+                  :connectors="draft.connectors"
+                  :splices="wires.splices.value"
+                  :pin-sets="draft.pins"
+                  :housing="connectorHousing"
                 />
                 <el-empty
                   v-else-if="draft.connectors.length"
@@ -966,6 +1005,7 @@ watch(
                 :title="`${draft.code} ${draft.name}`.trim()"
                 :connectors="draft.connectors"
                 :reload-key="reloadKey"
+                :active="tab === 'tree'"
                 @summary="treeSummary = $event"
               />
             </div>
@@ -1004,6 +1044,24 @@ watch(
 
         <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
       </section>
+
+      <!-- 第三栏：线束检查器（方案 B）。收起后留一条窄轨，随时展开 -->
+      <HarnessInspector
+        v-if="draft"
+        v-model:folded="inspFold"
+        :doc="draft"
+        :stats="headStats"
+        :tabs="tabs"
+        :active-tab="tab"
+        :wires="wires.stats.value"
+        :tree="treeSummary"
+        :mates="mateSummary"
+        :bom="bom"
+        :history="history.entries.value"
+        :history-loading="history.loading.value"
+        @goto="goTab"
+        @history="showHistory = true"
+      />
     </div>
 
     <ConnectorDialog
@@ -1095,5 +1153,54 @@ watch(
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* 编辑 / 只读孔位表 的切换条：薄薄一行，不抢表格高度 */
+.pin-viewbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.pin-viewbar .seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.pin-viewbar .seg button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pin-viewbar .seg button + button {
+  border-left: 1px solid var(--border);
+}
+
+.pin-viewbar .seg button.on {
+  background: var(--accent-soft, #eef2fb);
+  color: var(--accent, #3b58a5);
+  font-weight: 600;
+}
+
+.pin-viewbar .tip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11.5px;
 }
 </style>

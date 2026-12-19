@@ -73,6 +73,51 @@ fn seeding_is_idempotent_and_keeps_user_edits() {
 }
 
 #[test]
+fn save_generates_id_and_returns_the_actual_id() {
+    let store = store("new-id");
+    let (id, warnings) = store
+        .save(&book("", vec![entry("30", "常电", &[])]))
+        .expect("空 id 的册子应当能存");
+    assert!(!id.is_empty(), "应生成实际 id");
+    assert!(warnings.is_empty(), "没有冲突不该有警告：{warnings:?}");
+    let saved = store.load(&id).expect("按返回的 id 应当能读回");
+    assert_eq!(saved.entries.len(), 1);
+    assert_eq!(saved.entries[0].code, "30");
+}
+
+#[test]
+fn import_accepts_the_documented_chinese_json_format() {
+    let store = store("import-format");
+    store.ensure_seeded().expect("首启");
+    let text = r#"{
+      "格式版本": 1,
+      "id": "external-01",
+      "名称": "外部端子表",
+      "备注": "脚本生成",
+      "条目": [
+        {
+          "代号": "K1",
+          "名称": "外部代号",
+          "别名": ["EXT1", " "],
+          "分组": "外部",
+          "类型": "信号",
+          "方向": "出",
+          "线径": 0.75,
+          "备注": "示例"
+        }
+      ]
+    }"#;
+    let made = store.import_text(text).expect("导入");
+    assert_eq!(made.id, "external-01");
+    assert_eq!(made.name, "外部端子表");
+    assert_eq!(made.source, "导入");
+    assert_eq!(made.entries.len(), 1);
+    assert_eq!(made.entries[0].code, "K1");
+    assert_eq!(made.entries[0].aliases, vec!["EXT1".to_string()]);
+    assert_eq!(made.entries[0].wire, Some(0.75));
+}
+
+#[test]
 fn duplicate_codes_are_dropped_with_warning() {
     let mut b = book(
         "dup",

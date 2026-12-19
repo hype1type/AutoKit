@@ -80,15 +80,27 @@ fn next_id_starts_at_one_and_ignores_foreign_ids() {
 }
 
 #[test]
-fn connector_code_uses_harness_prefix_and_sequence() {
-    let existing = vec![Connector {
+fn connector_code_uses_harness_code_and_two_digit_sequence() {
+    let existing = vec![
+        Connector {
+            code: "EN03".to_string(),
+            ..Connector::default()
+        },
+        Connector {
+            code: "EN35".to_string(),
+            ..Connector::default()
+        },
+    ];
+    assert_eq!(connector_code("EN", &existing), "EN36");
+    // 旧格式 `.C03` 也要认，免得改造前建的接插件跟新编号撞号
+    let legacy = vec![Connector {
         code: "HX-0101.C03".to_string(),
         ..Connector::default()
     }];
-    assert_eq!(connector_code("HX-0101", &existing), "HX-0101.C04");
-    assert_eq!(connector_code("HX-0102", &[]), "HX-0102.C01");
-    // 线束号没填也给一个能看的编号，不产出 `.C01` 这种半个编号
-    assert_eq!(connector_code("", &[]), "HX.C01");
+    assert_eq!(connector_code("EN", &legacy), "EN04");
+    assert_eq!(connector_code("EN", &[]), "EN01");
+    // 线束号没填也给一个能看的编号，不产出单独的数字
+    assert_eq!(connector_code("", &[]), "HX01");
 }
 
 // ───────────────────────────── 三态 ─────────────────────────────
@@ -387,7 +399,7 @@ fn progress_counts_missing_pins_and_signals() {
 #[test]
 fn harness_round_trips_through_its_directory() {
     let temp = TempDir::new("roundtrip");
-    let mut harness = Harness::new("h-0001", "HX-0101");
+    let mut harness = Harness::new("h-0001", "EN");
     harness.name = "发动机线束".to_string();
     harness.drawings = vec!["HX-0101-01".to_string()];
     harness.path = Some(temp.0.join("h-0001"));
@@ -398,11 +410,11 @@ fn harness_round_trips_through_its_directory() {
         ..Connector::default()
     });
     assert_eq!(added.id, "c-0001");
-    assert_eq!(added.code, "HX-0101.C01");
+    assert_eq!(added.code, "EN01");
     harness.save().expect("写 meta");
 
     let loaded = Harness::load_at(&temp.0.join("h-0001"), "h-0001").expect("读 meta");
-    assert_eq!(loaded.code, "HX-0101");
+    assert_eq!(loaded.code, "EN");
     assert_eq!(loaded.name, "发动机线束");
     assert_eq!(loaded.drawings, vec!["HX-0101-01".to_string()]);
     assert_eq!(loaded.connectors.len(), 1);

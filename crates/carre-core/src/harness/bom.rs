@@ -115,6 +115,22 @@ pub fn bom_of(
     wires: &[Wire],
     electric: &Electric,
 ) -> Bom {
+    bom_of_with_extras(connectors, sets, wires, electric, &[], &[], &[])
+}
+
+/// 在孔位推导之外，把阶段 3 的固定点 / 包覆 / 手工附件并进 BOM（3.2 / 3.3 / 3.5）。
+///
+/// 它们不是库件推导出来的，但同样是物料：固定点（卡扣 / 扎带 / 支架）、包覆（胶带 /
+/// 波纹管 / 热缩管…）与支架 / 搭铁端子 / 标签等手工附件。缺件号时仍计一行并报缺项。
+pub fn bom_of_with_extras(
+    connectors: &[Connector],
+    sets: &[PinSet],
+    wires: &[Wire],
+    electric: &Electric,
+    fixed_points: &[FixedPoint],
+    protections: &[Protection],
+    attachments: &[Attachment],
+) -> Bom {
     let mut buckets: BTreeMap<(String, String), Bucket> = BTreeMap::new();
     let mut gaps: Vec<String> = Vec::new();
 
@@ -122,6 +138,13 @@ pub fn bom_of(
         expand_connector(connector, sets, electric, &mut buckets, &mut gaps);
     }
     let totals = collect_wires(wires, &mut buckets, &mut gaps);
+    add_extras(
+        &mut buckets,
+        &mut gaps,
+        fixed_points,
+        protections,
+        attachments,
+    );
 
     let mut materials: Vec<Material> = buckets
         .into_iter()
@@ -223,6 +246,60 @@ fn expand_connector(
             // 预留孔不装任何东西 —— 算进盲堵就得多买一批用不上的
             PinState::Reserved => {}
         }
+    }
+}
+
+/// 固定点 / 包覆 / 附件并入 bucket。件号或名称缺失时仍计一行并记 `gaps`。
+fn add_extras(
+    buckets: &mut BTreeMap<(String, String), Bucket>,
+    gaps: &mut Vec<String>,
+    fixed_points: &[FixedPoint],
+    protections: &[Protection],
+    attachments: &[Attachment],
+) {
+    for item in fixed_points {
+        let kind = if item.kind.trim().is_empty() { "卡扣" } else { item.kind.trim() };
+        let code = if item.code.trim().is_empty() {
+            gaps.push(format!("固定点 {}（{kind}）没填件号 —— 已按未填件号计入", item.id));
+            "（未填件号）"
+        } else {
+            item.code.trim()
+        };
+        let name = if item.name.trim().is_empty() { kind } else { item.name.trim() };
+        let used = if item.segment_id.trim().is_empty() {
+            "整束".to_string()
+        } else {
+            format!("段 {}", item.segment_id.trim())
+        };
+        add(buckets, kind, code, name, 1, &used);
+    }
+    for item in protections {
+        let kind = if item.material.trim().is_empty() { "胶带" } else { item.material.trim() };
+        let code = if item.spec.trim().is_empty() { "（未填规格）" } else { item.spec.trim() };
+        if item.spec.trim().is_empty() {
+            gaps.push(format!("包覆 {}（{kind}）没填规格 —— 已按未填规格计入", item.id));
+        }
+        let name = if item.spec.trim().is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind} {}", item.spec.trim())
+        };
+        let used = if item.segment_id.trim().is_empty() {
+            "整束".to_string()
+        } else {
+            format!("段 {}", item.segment_id.trim())
+        };
+        add(buckets, kind, code, &name, 1, &used);
+    }
+    for item in attachments {
+        let kind = if item.kind.trim().is_empty() { "附件" } else { item.kind.trim() };
+        let code = if item.code.trim().is_empty() { "（未填件号）" } else { item.code.trim() };
+        if item.code.trim().is_empty() && item.name.trim().is_empty() {
+            gaps.push(format!("附件 {} 没有件号和名称 —— 已按未填件号计入", item.id));
+        }
+        let name = if item.name.trim().is_empty() { kind } else { item.name.trim() };
+        let qty = if item.qty == 0 { 1 } else { item.qty };
+        add(buckets, kind, code, name, qty, "整束");
     }
 }
 

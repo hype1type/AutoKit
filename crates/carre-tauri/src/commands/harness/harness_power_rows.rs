@@ -26,6 +26,11 @@ pub struct FuseRow {
     /// `BAT` / `IG` / `ACC`，或上游保险丝 id。
     pub upstream: String,
     pub place: String,
+    #[serde(default)]
+    pub box_id: String,
+    #[serde(default)]
+    pub slot: String,
+    #[serde(default)]
     pub remark: String,
 }
 
@@ -38,6 +43,8 @@ impl FuseRow {
             kind: fuse.kind.clone(),
             upstream: fuse.upstream.clone(),
             place: fuse.place.clone(),
+            box_id: fuse.box_id.clone(),
+            slot: fuse.slot.clone(),
             remark: fuse.remark.clone(),
         }
     }
@@ -50,8 +57,57 @@ impl FuseRow {
             kind: self.kind.trim().to_string(),
             upstream: self.upstream.trim().to_string(),
             place: self.place.trim().to_string(),
+            box_id: self.box_id.trim().to_string(),
+            slot: self.slot.trim().to_string(),
             remark: self.remark,
         }
+    }
+}
+
+/// 配电盒 / 保险丝盒（2.2）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoxRow {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub supply: String,
+    pub remark: String,
+}
+
+impl Default for BoxRow {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            code: String::new(),
+            name: String::new(),
+            supply: String::new(),
+            remark: String::new(),
+        }
+    }
+}
+
+impl BoxRow {
+    pub(super) fn of(item: &carre_core::harness::DistributionBox) -> Self {
+        Self {
+            id: item.id.clone(),
+            code: item.code.clone(),
+            name: item.name.clone(),
+            supply: item.supply.clone(),
+            remark: item.remark.clone(),
+        }
+    }
+
+    pub(super) fn into_box(self) -> carre_core::harness::DistributionBox {
+        let mut item = carre_core::harness::DistributionBox {
+            id: self.id,
+            code: self.code,
+            name: self.name,
+            supply: self.supply,
+            remark: self.remark,
+        };
+        item.normalize();
+        item
     }
 }
 
@@ -181,6 +237,8 @@ impl GroundUseRow {
 pub struct PowerDocRow {
     pub fuses: Vec<FuseUseRow>,
     pub grounds: Vec<GroundUseRow>,
+    /// 配电盒 / 保险丝盒（2.2）。
+    pub boxes: Vec<BoxRow>,
     /// 类型是「电源」但还没指定保险丝的孔。
     pub bare_power: Vec<PinUseRow>,
     /// 类型是「接地」但还没指定接地点的孔。
@@ -195,13 +253,21 @@ pub struct PowerDocRow {
 }
 
 impl PowerDocRow {
-    pub(super) fn of(doc: &harness::PowerDoc, fuses: &[Fuse], unreadable: Vec<String>) -> Self {
+    pub(super) fn of(
+        doc: &harness::PowerDoc,
+        fuses: &[Fuse],
+        boxes: &[carre_core::harness::DistributionBox],
+        unreadable: Vec<String>,
+    ) -> Self {
+        let mut problems = doc.problems.clone();
+        problems.extend(harness::power_box_problems(fuses, boxes));
         Self {
             fuses: doc.fuses.iter().map(|item| FuseUseRow::of(item, fuses)).collect(),
             grounds: doc.grounds.iter().map(GroundUseRow::of).collect(),
+            boxes: boxes.iter().map(BoxRow::of).collect(),
             bare_power: doc.bare_power.iter().map(PinUseRow::of).collect(),
             bare_ground: doc.bare_ground.iter().map(PinUseRow::of).collect(),
-            problems: doc.problems.clone(),
+            problems,
             notes: doc.notes.clone(),
             unreadable,
         }

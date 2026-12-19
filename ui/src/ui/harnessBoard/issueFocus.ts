@@ -92,6 +92,22 @@ export function pinFocusOf(
   return { pins, segments }
 }
 
+/**
+ * 一根导线经过的分支段集合（走线追踪复用）。
+ *
+ * 没给树时退回导线自己的 `经过分支`；给了树就按树还原路径 —— 和校验聚焦同一套口径，
+ * 两边算出来才不会一根线在图上是两段路。
+ */
+export function wireSegmentsOf(wire: FocusWire, tree?: FocusTree | null): Set<string> {
+  const out = new Set<string>()
+  if (tree == null) {
+    for (const id of wire.segments) out.add(id)
+    return out
+  }
+  collectWireSegments(wire, indexTree(tree), out)
+  return out
+}
+
 interface TreeIndex {
   nodeIds: Set<string>
   /** 接插件 id → 树上的接插件节点。 */

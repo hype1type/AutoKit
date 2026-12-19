@@ -14,7 +14,15 @@
 
 import { computed, ref } from 'vue'
 
-import type { ConnectorRow, TreeDoc, TreeNodeRow, TreeSegmentRow } from '../api/harness'
+import type {
+  AttachmentRow,
+  ConnectorRow,
+  FixedPointRow,
+  ProtectionRow,
+  TreeDoc,
+  TreeNodeRow,
+  TreeSegmentRow
+} from '../api/harness'
 import {
   addChild,
   attachIssue,
@@ -42,6 +50,10 @@ export type TreePick = { kind: 'node' | 'edge'; id: string } | null
 export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   const nodes = ref<TreeNodeRow[]>([])
   const segments = ref<TreeSegmentRow[]>([])
+  /** 阶段 3：固定点 / 包覆 / 附件，随走向一起保存。 */
+  const fixedPoints = ref<FixedPointRow[]>([])
+  const protections = ref<ProtectionRow[]>([])
+  const attachments = ref<AttachmentRow[]>([])
   /** 后端上一次保存时算的问题清单（改完就旧了，界面上要说明这一点）。 */
   const problems = ref<string[]>([])
   const picked = ref<TreePick>(null)
@@ -53,7 +65,13 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   let baseline = ''
 
   function snapshot(): string {
-    return JSON.stringify({ nodes: nodes.value, segments: segments.value })
+    return JSON.stringify({
+      nodes: nodes.value,
+      segments: segments.value,
+      fixedPoints: fixedPoints.value,
+      protections: protections.value,
+      attachments: attachments.value
+    })
   }
 
   const dirty = computed(() => snapshot() !== baseline)
@@ -80,6 +98,9 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   function load(doc: TreeDoc): void {
     nodes.value = doc.nodes
     segments.value = doc.segments
+    fixedPoints.value = doc.fixedPoints ?? []
+    protections.value = doc.protections ?? []
+    attachments.value = doc.attachments ?? []
     problems.value = doc.problems
     picked.value = null
     baseline = snapshot()
@@ -92,26 +113,51 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
     load({ nodes: [], segments: [], problems: [] })
   }
 
+  type DraftState = {
+    nodes: TreeNodeRow[]
+    segments: TreeSegmentRow[]
+    fixedPoints?: FixedPointRow[]
+    protections?: ProtectionRow[]
+    attachments?: AttachmentRow[]
+  }
+
+  function restore(state: DraftState): void {
+    nodes.value = state.nodes
+    segments.value = state.segments
+    fixedPoints.value = state.fixedPoints ?? []
+    protections.value = state.protections ?? []
+    attachments.value = state.attachments ?? []
+    revision.value += 1
+    picked.value = null
+  }
+
+  /** 改整份工艺 / 附件表（撤销栈里只存一份快照；保存时一起交给后端）。 */
+  function setExtras(patch: {
+    fixedPoints?: FixedPointRow[]
+    protections?: ProtectionRow[]
+    attachments?: AttachmentRow[]
+  }): void {
+    undoStack.value.push(snapshot())
+    if (undoStack.value.length > MAX_STEPS) undoStack.value.shift()
+    redoStack.value = []
+    if (patch.fixedPoints) fixedPoints.value = patch.fixedPoints
+    if (patch.protections) protections.value = patch.protections
+    if (patch.attachments) attachments.value = patch.attachments
+    revision.value += 1
+  }
+
   function undo(): void {
     const previous = undoStack.value.pop()
     if (previous === undefined) return
     redoStack.value.push(snapshot())
-    const state = JSON.parse(previous) as { nodes: TreeNodeRow[]; segments: TreeSegmentRow[] }
-    nodes.value = state.nodes
-    segments.value = state.segments
-    revision.value += 1
-    picked.value = null
+    restore(JSON.parse(previous) as DraftState)
   }
 
   function redo(): void {
     const next = redoStack.value.pop()
     if (next === undefined) return
     undoStack.value.push(snapshot())
-    const state = JSON.parse(next) as { nodes: TreeNodeRow[]; segments: TreeSegmentRow[] }
-    nodes.value = state.nodes
-    segments.value = state.segments
-    revision.value += 1
-    picked.value = null
+    restore(JSON.parse(next) as DraftState)
   }
 
   /** 挂到某个上级下面（拖拽落点 / 面板里选上级都走这里）。返回拒绝理由。 */
@@ -172,6 +218,9 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
   return {
     nodes,
     segments,
+    fixedPoints,
+    protections,
+    attachments,
     problems,
     picked,
     dirty,
@@ -190,6 +239,7 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
     split,
     patchNode,
     patchSegment,
+    setExtras,
     pick
   }
 }

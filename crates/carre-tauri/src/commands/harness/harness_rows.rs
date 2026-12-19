@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use carre_core::harness::{
-    self, Connector, Device, Harness, HarnessHead, Material, Node, NodeKind, Pin, PinSet, Progress,
-    Segment, Wire, WireStats,
+    self, Attachment, Connector, Device, DrawingProps, FixedPoint, Harness, HarnessHead, Material,
+    Node, NodeKind, Pin, PinSet, Progress, Protection, RevisionEntry, Segment, Wire, WireStats,
 };
 
 /// 清单里的一行。
@@ -60,6 +60,10 @@ pub struct PinRow {
     pub fuse: String,
     /// 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。
     pub ground: String,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub device_port: String,
     pub remark: String,
 }
 
@@ -79,6 +83,8 @@ impl PinRow {
             terminal: pin.terminal.clone(),
             fuse: pin.fuse.clone(),
             ground: pin.ground.clone(),
+            device_id: pin.device_id.clone(),
+            device_port: pin.device_port.clone(),
             remark: pin.remark.clone(),
         }
     }
@@ -98,6 +104,8 @@ impl PinRow {
             terminal: self.terminal,
             fuse: self.fuse.trim().to_string(),
             ground: self.ground.trim().to_string(),
+            device_id: self.device_id.trim().to_string(),
+            device_port: self.device_port.trim().to_string(),
             remark: self.remark,
         }
     }
@@ -141,6 +149,13 @@ pub struct ConnectorRow {
     /// 画在哪几张图上（`图号/页次`）。导线从两端接插件继承，不用自己填。
     pub sheets: Vec<String>,
     pub remark: String,
+    /// 图纸视角 / 孔号起始 / 锁扣（1.4）。
+    #[serde(default)]
+    pub view_side: String,
+    #[serde(default)]
+    pub pin_start: String,
+    #[serde(default)]
+    pub latch: String,
 }
 
 impl ConnectorRow {
@@ -157,6 +172,9 @@ impl ConnectorRow {
             pin_map: item.pin_map.clone(),
             sheets: item.sheets.clone(),
             remark: item.remark.clone(),
+            view_side: item.view_side.clone(),
+            pin_start: item.pin_start.clone(),
+            latch: item.latch.clone(),
         }
     }
 
@@ -178,6 +196,9 @@ impl ConnectorRow {
                 .filter(|item| !item.is_empty())
                 .collect(),
             remark: self.remark,
+            view_side: self.view_side.trim().to_string(),
+            pin_start: self.pin_start.trim().to_string(),
+            latch: self.latch.trim().to_string(),
         }
     }
 }
@@ -191,6 +212,11 @@ pub struct HarnessDoc {
     pub name: String,
     pub remark: String,
     pub drawings: Vec<String>,
+    /// 图纸属性 / 修订记录（1.1 / 1.2）：老前端不带这两个字段时按空值读。
+    #[serde(default)]
+    pub drawing_props: DrawingProps,
+    #[serde(default)]
+    pub revisions: Vec<RevisionEntry>,
     pub connectors: Vec<ConnectorRow>,
     /// 各接插件的孔位表（没建过的接插件不在里面）。
     pub pins: Vec<PinSetRow>,
@@ -233,6 +259,8 @@ pub struct DeviceRow {
     pub system_tag: String,
     pub location: String,
     pub coord: String,
+    #[serde(default)]
+    pub functional: carre_core::harness::DeviceFunctional,
     pub remark: String,
 }
 
@@ -246,6 +274,7 @@ impl DeviceRow {
             system_tag: device.system_tag.clone(),
             location: device.location.clone(),
             coord: device.coord.clone(),
+            functional: device.functional.clone(),
             remark: device.remark.clone(),
         }
     }
@@ -259,6 +288,7 @@ impl DeviceRow {
             system_tag: self.system_tag,
             location: self.location,
             coord: self.coord,
+            functional: self.functional,
             remark: self.remark,
         }
     }
@@ -546,6 +576,13 @@ pub struct TreeDoc {
     pub segments: Vec<SegmentRow>,
     /// 能画就不会有内容；有内容时界面必须显示（画不出来就是画不出来）。
     pub problems: Vec<String>,
+    /// 阶段 3：固定点 / 包覆 / 手工附件。
+    #[serde(default)]
+    pub fixed_points: Vec<FixedPoint>,
+    #[serde(default)]
+    pub protections: Vec<Protection>,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
 }
 
 impl TreeDoc {
@@ -565,6 +602,9 @@ impl TreeDoc {
                 &harness.segments,
                 &harness.connectors,
             ),
+            fixed_points: harness.fixed_points.clone(),
+            protections: harness.protections.clone(),
+            attachments: harness.attachments.clone(),
         }
     }
 }
@@ -634,6 +674,7 @@ pub struct DeviceConnRow {
     pub system_tag: String,
     pub location: String,
     pub coord: String,
+    pub functional: carre_core::harness::DeviceFunctional,
     pub remark: String,
     pub connectors: Vec<MateRow>,
 }

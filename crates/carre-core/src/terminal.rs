@@ -196,8 +196,8 @@ impl Store {
         load_file(&path)
     }
 
-    /// 存一册：校验 → 补 id / 版本 → 原子写。返回**不挡保存的警告**（别名冲突等）。
-    pub fn save(&self, book: &CodeBook) -> Result<Vec<String>, String> {
+    /// 存一册：校验 → 补 id / 版本 → 原子写。返回**实际落盘的 id**与「不挡保存的警告」（别名冲突等）。
+    pub fn save(&self, book: &CodeBook) -> Result<(String, Vec<String>), String> {
         let mut book = book.clone();
         book.id = sanitize_id(&book.id);
         if book.id.is_empty() {
@@ -214,7 +214,7 @@ impl Store {
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("代号表目录建不出来：{e}"))?;
         let text = serde_json::to_string_pretty(&book).map_err(|e| format!("序列化失败：{e}"))?;
         crate::catalog::write_atomic(&self.book_path(&book.id), text.as_bytes())?;
-        Ok(warnings)
+        Ok((book.id, warnings))
     }
 
     /// 删一册：挪进 `data/terminal-codes/.trash/`（不真删）。
@@ -438,7 +438,7 @@ pub fn load(id: &str) -> Result<CodeBook, String> {
     Store::app().load(id)
 }
 
-pub fn save(book: &CodeBook) -> Result<Vec<String>, String> {
+pub fn save(book: &CodeBook) -> Result<(String, Vec<String>), String> {
     Store::app().save(book)
 }
 

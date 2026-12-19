@@ -64,6 +64,55 @@ export interface ConnectorRow {
   /** 画在哪几张图上（`图号/页次`）。导线从两端接插件继承，不单独填。 */
   sheets: string[]
   remark: string
+  /** 图纸视角：`插合面` / `接线面`；空 = 未填，图上不猜。 */
+  viewSide?: string
+  /** 孔号起始角：`左上` / `右上` / `左下` / `右下`；空 = 从左上一路排。 */
+  pinStart?: string
+  /** 锁扣位置：`上` / `下` / `左` / `右` / `无`；空 = 未填。 */
+  latch?: string
+}
+
+/** 图纸标题栏 / 图框属性（1.1）。空串 = 没填，渲染时回退默认值。 */
+export interface DrawingProps {
+  number: string
+  title: string
+  sheetSize: string
+  scale: string
+  unit: string
+  version: string
+  date: string
+  designer: string
+  checker: string
+  approver: string
+  status: string
+}
+
+/** 一条修订记录（1.2）。 */
+export interface RevisionEntry {
+  version: string
+  date: string
+  description: string
+  by: string
+}
+
+export function emptyDrawingProps(): DrawingProps {
+  return {
+    number: '',
+    title: '',
+    sheetSize: 'A3',
+    scale: '不按比例',
+    unit: 'mm',
+    version: 'A',
+    date: '',
+    designer: '',
+    checker: '',
+    approver: '',
+    status: '设计校核图（非生产）'
+  }
+}
+
+export function emptyRevision(): RevisionEntry {
+  return { version: '', date: '', description: '', by: '' }
 }
 
 /** 孔位三态。**「空置」和「预留」不能合并**：只有空置要装盲堵。 */
@@ -89,6 +138,9 @@ export interface PinRow {
   fuse: string
   /** 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。 */
   ground: string
+  /** 绑定的器件 id（`d-0001`）与器件功能端口（86 / 30 / 87）。 */
+  deviceId?: string
+  devicePort?: string
   remark: string
 }
 
@@ -114,6 +166,8 @@ export interface HarnessDoc {
   name: string
   remark: string
   drawings: string[]
+  drawingProps?: DrawingProps
+  revisions?: RevisionEntry[]
   connectors: ConnectorRow[]
   pins: PinSetRow[]
   progress: ProgressRow
@@ -245,15 +299,114 @@ export interface TreeSegmentRow {
   dir?: string
 }
 
+/** 3.2 固定点：位置是距所属分支段起点的 mm。 */
+export interface FixedPointRow {
+  id: string
+  segmentId: string
+  positionMm: number | null
+  /** 卡扣 / 扎带 / 支架 / 胶带固定点。 */
+  kind: string
+  code: string
+  name: string
+  orientation: string
+  remark: string
+}
+
+/** 3.3 包覆 / 保护件：起止是段里程 mm，空 = 从段起点 / 到段终点。 */
+export interface ProtectionRow {
+  id: string
+  segmentId: string
+  startMm: number | null
+  endMm: number | null
+  /** 胶带 / 波纹管 / 热缩管 / 护套 / 护圈。 */
+  material: string
+  spec: string
+  color: string
+  overlapPct: number | null
+  remark: string
+}
+
+/** 3.5 手工附件物料（支架 / 搭铁端子 / 标签等，并入 BOM）。 */
+export interface AttachmentRow {
+  id: string
+  kind: string
+  code: string
+  name: string
+  qty: number
+  unit: string
+  remark: string
+}
+
+/** 3.1 段表一行（由整束数据现算，不落盘）。 */
+export interface SegmentTableRow {
+  id: string
+  from: string
+  to: string
+  fromLabel: string
+  toLabel: string
+  lengthMm: number | null
+  lengthSrc: string
+  wrap: string
+  wireCount: number
+  fixedSummary: string
+  protectionSummary: string
+}
+
+/** 保存工艺 / 附件后的返回。 */
+export interface TreeExtrasDoc {
+  fixedPoints: FixedPointRow[]
+  protections: ProtectionRow[]
+  attachments: AttachmentRow[]
+  segmentTable: SegmentTableRow[]
+  problems: string[]
+}
+
 /** 走向页要的全部：节点 + 分支段 + 能不能画。 */
 export interface TreeDoc {
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
   /** 空 = 能画；有内容时界面必须显示（画不出来就是画不出来）。 */
   problems: string[]
+  /** 阶段 3：固定点 / 包覆 / 附件（老数据可能不带）。 */
+  fixedPoints?: FixedPointRow[]
+  protections?: ProtectionRow[]
+  attachments?: AttachmentRow[]
 }
 
-/** 器件（全局，跨线束：一个 ECU 的 A/B/C 三个插头可能分属三条线束）。 */export interface DeviceRow {
+/** 一个对外功能端口（不随接插件孔号变化）。 */
+export interface FunctionalPort {
+  id: string
+  name: string
+  role: string
+}
+
+/** 继电器：线圈驱动触点。 */
+export interface RelayLink {
+  id: string
+  coilA: string
+  coilB: string
+  common: string
+  no: string
+  nc: string
+}
+
+/** 开关的一个档位：本档里互相导通的端口对。 */
+export interface SwitchPosition {
+  id: string
+  name: string
+  closed: [string, string][]
+}
+
+/** 器件功能定义（2.2）：继电器 / 开关 / 配电盒的对外端口与联动。 */
+export interface DeviceFunctional {
+  kind: string
+  ports: FunctionalPort[]
+  links: RelayLink[]
+  positions: SwitchPosition[]
+}
+
+/** 器件（全局，跨线束：一个 ECU 的 A/B/C 三个插头可能分属三条线束）。 */
+export interface DeviceRow {
   id: string
   tag: string
   name: string
@@ -261,6 +414,7 @@ export interface TreeDoc {
   systemTag: string
   location: string
   coord: string
+  functional?: DeviceFunctional
   remark: string
 }
 
@@ -273,6 +427,13 @@ export const createHarness = (code: string, name: string) =>
 
 export const saveHarness = (harness: HarnessDoc) =>
   harnessCall<HarnessRow>('harness_save', { harness })
+
+/** 只保存图纸属性 + 修订记录（标题栏窗口用，不覆盖线束清单里别的改动）。 */
+export const saveHarnessDrawingMeta = (
+  harnessId: string,
+  props: DrawingProps,
+  revisions: RevisionEntry[]
+) => harnessCall<HarnessDoc>('harness_save_drawing_meta', { harnessId, props, revisions })
 
 export const deleteHarness = (id: string) => harnessCall<boolean>('harness_delete', { id })
 
@@ -391,6 +552,24 @@ export const saveHarnessTree = (
   segments: TreeSegmentRow[]
 ) => harnessCall<TreeDoc>('harness_save_tree', { harnessId, nodes, segments })
 
+/** 存固定点 / 包覆 / 附件（3.2 / 3.3 / 3.5）；空 id 由后端补 `fp-` / `pr-` / `at-`。 */
+export const saveHarnessExtras = (
+  harnessId: string,
+  fixedPoints: FixedPointRow[],
+  protections: ProtectionRow[],
+  attachments: AttachmentRow[]
+) =>
+  harnessCall<TreeExtrasDoc>('harness_save_extras', {
+    harnessId,
+    fixedPoints,
+    protections,
+    attachments
+  })
+
+/** 3.1 段表导出 CSV（带 BOM）。 */
+export const harnessSegmentTableCsv = (harnessId: string) =>
+  harnessCall<string>('harness_segment_table_csv', { harnessId })
+
 /**
  * 「按接插件铺一版」走向（每插件一个节点串成链）。
  *
@@ -447,6 +626,7 @@ export interface DeviceConnRow {
   systemTag: string
   location: string
   coord: string
+  functional?: DeviceFunctional
   remark: string
   connectors: MateRow[]
 }
@@ -635,6 +815,19 @@ export interface FuseRow {
   /** `BAT` / `IG` / `ACC`，或上游保险丝 id。 */
   upstream: string
   place: string
+  /** 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体。 */
+  boxId?: string
+  /** 盒内槽位号。 */
+  slot?: string
+  remark: string
+}
+
+/** 配电盒 / 保险丝盒（2.2）：盒体、上游进线；保险丝通过 `boxId` / `slot` 落槽。 */
+export interface BoxRow {
+  id: string
+  code: string
+  name: string
+  supply: string
   remark: string
 }
 
@@ -693,6 +886,8 @@ export interface GroundUseRow {
 export interface PowerDoc {
   fuses: FuseUseRow[]
   grounds: GroundUseRow[]
+  /** 配电盒 / 保险丝盒。 */
+  boxes?: BoxRow[]
   /** 类型是「电源」但还没指定保险丝的孔。 */
   barePower: PinUseRow[]
   /** 类型是「接地」但还没指定接地点的孔。 */
@@ -714,5 +909,5 @@ export const harnessPower = () => harnessCall<PowerDoc>('harness_power')
  * **删掉的保险丝 / 接地点上还挂着孔时会拒存**，并把「谁在用」列出来 ——
  * 悄悄清掉别人的引用，装车时才发现线没保险丝。
  */
-export const saveHarnessPower = (fuses: FuseRow[], grounds: GroundRow[]) =>
-  harnessCall<PowerDoc>('harness_save_power', { fuses, grounds })
+export const saveHarnessPower = (fuses: FuseRow[], grounds: GroundRow[], boxes: BoxRow[] = []) =>
+  harnessCall<PowerDoc>('harness_save_power', { fuses, grounds, boxes })

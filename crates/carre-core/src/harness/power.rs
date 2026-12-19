@@ -186,6 +186,15 @@ pub fn fuse_chain(fuse: &Fuse, fuses: &[Fuse]) -> Vec<String> {
 /// 只报**会让这份策略自相矛盾**的错：编号重复（盒子上分不清）、上游指到不存在的
 /// 保险丝（链路断了，查不出电从哪来）、上游成环（永远走不到电源）。
 pub fn power_problems(fuses: &[Fuse], grounds: &[GroundPoint]) -> Vec<String> {
+    power_problems_with_boxes(fuses, grounds, &[])
+}
+
+/// 带配电盒的完整校验：在 [`power_problems`] 的基础上追加盒体 / 槽位问题。
+pub fn power_problems_with_boxes(
+    fuses: &[Fuse],
+    grounds: &[GroundPoint],
+    boxes: &[DistributionBox],
+) -> Vec<String> {
     let mut problems = Vec::new();
     // 小写当键（`f01` 和 `F01` 在盒子上分不清），但报错要写**人填的那个写法**
     let mut seen: std::collections::BTreeMap<String, (usize, String)> =
@@ -252,7 +261,7 @@ pub fn power_problems(fuses: &[Fuse], grounds: &[GroundPoint]) -> Vec<String> {
             ));
         }
     }
-
+    problems.extend(power_box_problems(fuses, boxes));
     problems
 }
 

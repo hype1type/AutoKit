@@ -37,6 +37,9 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { TABS, type SettingsTab } from '../ui/settingsForm'
 import CleanPane from '../components/settings/CleanPane.vue'
+import ConnectorCodePane from '../components/settings/ConnectorCodePane.vue'
+import HarnessCodePane from '../components/settings/HarnessCodePane.vue'
+import HarnessColorPane from '../components/settings/HarnessColorPane.vue'
 import LookPane from '../components/settings/LookPane.vue'
 import PathsPane from '../components/settings/PathsPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
@@ -383,6 +386,15 @@ onMounted(async () => {
             <rect x="2.4" y="8.8" width="11.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
             <path d="M5.2 5.1h.2M7.4 5.1h3.4M5.2 10.9h.2M7.4 10.9h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
           </svg>
+          <svg v-else-if="item.value === 'harness-code'" viewBox="0 0 16 16">
+            <path d="M2.5 4.2c0-.7.6-1.2 1.3-1.2h3l1.1 1.3h4.3c.7 0 1.3.5 1.3 1.2v6.3c0 .7-.6 1.2-1.3 1.2H3.8c-.7 0-1.3-.5-1.3-1.2V4.2Z" fill="none" stroke="currentColor" stroke-width="1.35" />
+            <path d="M5 8h6M5 10.2h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          </svg>
+          <svg v-else-if="item.value === 'connector-code'" viewBox="0 0 16 16">
+            <rect x="2.2" y="4.2" width="11.6" height="7.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.35" />
+            <path d="M5.2 4.2V2.8M8 4.2V2.8M10.8 4.2V2.8M5.2 11.8v1.4M8 11.8v1.4M10.8 11.8v1.4" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+            <path d="M5 7.2h2M9 7.2h2M5 9.2h6" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+          </svg>
           <svg v-else-if="item.value === 'paths'" viewBox="0 0 16 16">
             <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
             <path d="m5 7 2 2-2 2M8.5 11H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
@@ -440,6 +452,15 @@ onMounted(async () => {
 
           <!-- 端子代号：哪一册在用、条目编辑、导入导出（自己读盘，不占视图状态） -->
           <TerminalPane v-else-if="tab === 'terminal'" />
+
+          <!-- 线束代号：按公司分册，新建线束下拉与接插件编号都读当前册 -->
+          <HarnessCodePane v-else-if="tab === 'harness-code'" />
+
+          <!-- 接插件代号：按线束前缀分组的完整代号表，接插件属性弹窗读当前册 -->
+          <ConnectorCodePane v-else-if="tab === 'connector-code'" />
+
+          <!-- 线束颜色：导线色、线束图纸 / 图框 / 回路图配色 -->
+          <HarnessColorPane v-else-if="tab === 'harness-colors'" />
 
           <PathsPane
             v-else-if="tab === 'paths'"
@@ -588,20 +609,8 @@ onMounted(async () => {
   padding: 2px 8px 12px;
 }
 
-.nav-head b {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  color: var(--color-text);
-}
-
-.nav-head span {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--color-text-faint);
-}
+.nav-head b { display: block; font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: var(--color-text); }
+.nav-head span { display: block; margin-top: 2px; font-size: 11px; color: var(--color-text-faint); }
 
 .nav-item {
   width: 100%;
@@ -649,10 +658,7 @@ onMounted(async () => {
   color: var(--color-accent);
 }
 
-.nav-ico svg {
-  width: 14px;
-  height: 14px;
-}
+.nav-ico svg { width: 14px; height: 14px; }
 
 .nav-text {
   min-width: 0;
@@ -744,11 +750,7 @@ onMounted(async () => {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
-.search-box svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
+.search-box svg { width: 14px; height: 14px; flex: none; }
 
 .search-box input {
   flex: 1;
@@ -858,10 +860,7 @@ onMounted(async () => {
   color: var(--color-text);
 }
 
-.icon-btn svg {
-  width: 13px;
-  height: 13px;
-}
+.icon-btn svg { width: 13px; height: 13px; }
 
 .foot-actions {
   display: flex;

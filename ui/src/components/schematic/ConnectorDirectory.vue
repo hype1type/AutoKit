@@ -42,7 +42,7 @@ function roleClass(role: string | undefined): string {
     </div>
     <div class="dir-search">
       <span class="search-ico" aria-hidden="true">⌕</span>
-      <input v-model="query" class="dir-search-input" type="search" placeholder="搜索编号 / 名称 / 型号…" aria-label="搜索接插件目录" />
+      <input v-model="query" class="dir-search-input" type="search" placeholder="筛选接插件编号 / 名称 / 型号…" aria-label="搜索接插件目录" />
     </div>
     <div class="dir-chips">
       <button class="chip" :class="{ active: !issueOnly }" type="button" @click="issueOnly = false">

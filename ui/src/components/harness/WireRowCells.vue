@@ -26,6 +26,7 @@ import {
   type WireRowIssue
 } from '../../ui/harnessWire'
 import { groupTitle } from '../../ui/harnessGroup'
+import { wireColorHex } from '../../ui/domainColors'
 import Mm2Input from '../common/Mm2Input.vue'
 
 const props = defineProps<{
@@ -110,23 +111,9 @@ function groupName(id: string): string {
   return item ? groupTitle(item) : ''
 }
 
-/** 颜色 → 色点。只认国标 11 色，其余给中性灰（不假装认得出）。 */
-const COLOR_HEX: Record<string, string> = {
-  黑: '#2b2f34',
-  白: '#ffffff',
-  红: '#d93b30',
-  黄: '#e0b422',
-  绿: '#3f8f5a',
-  蓝: '#3f6fb5',
-  棕: '#8a5a3b',
-  灰: '#9aa3b2',
-  橙: '#e08a2e',
-  紫: '#7a5ca8',
-  粉: '#d98aa8'
-}
-
+/** 颜色 → 色点；统一走设置里的导线颜色，自定义颜色认不出给中性灰。 */
 function swatch(name: string): string {
-  return COLOR_HEX[name] ?? 'var(--sep-text)'
+  return wireColorHex(name) || 'var(--sep-text)'
 }
 
 /** 颜色 / 长度来源的选项：模块级常量，195 行共用一份（每行现造一份就是白扔节点）。 */

@@ -56,7 +56,7 @@ function toggleIssues(): void {
         v-model="query"
         class="search-input"
         type="search"
-        placeholder="搜索线号 / 孔号 / 信号 / 颜色 / 线组…"
+        placeholder="当前图内筛选线号 / 孔号 / 端子代号…"
         aria-label="搜索当前回路图"
       />
     </div>
@@ -75,11 +75,11 @@ function toggleIssues(): void {
     <button v-if="filtersActive" class="tool-btn ghost" type="button" @click="emit('clear')">清除筛选</button>
     <span class="spacer" />
     <div class="zoom-group">
-      <button class="tool-btn icon" type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">−</button>
+      <button class="tool-btn icon" type="button" title="缩小（-）" aria-label="缩小" @click="emit('zoom-out')">−</button>
       <span class="zoom-label">{{ Math.round(zoom * 100) }}%</span>
-      <button class="tool-btn icon" type="button" title="放大" aria-label="放大" @click="emit('zoom-in')">+</button>
-      <button class="tool-btn" type="button" title="适应窗口" @click="emit('fit')">适应</button>
-      <button class="tool-btn" type="button" title="原始大小 100%" @click="emit('actual')">100%</button>
+      <button class="tool-btn icon" type="button" title="放大（+）" aria-label="放大" @click="emit('zoom-in')">+</button>
+      <button class="tool-btn" type="button" title="适应窗口（0）" @click="emit('fit')">适应</button>
+      <button class="tool-btn" type="button" title="原始大小 100%（1）" @click="emit('actual')">100%</button>
     </div>
     <button class="tool-btn" type="button" :disabled="exporting" @click="emit('export-svg')">导出 SVG</button>
     <button class="tool-btn primary" type="button" :disabled="exporting" @click="emit('export-png')">导出 PNG</button>

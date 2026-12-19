@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900" font-family="'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif">
+  <title>CarRe 线束图纸图例与标注样例（0.2 冻结版）</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+
+  <!-- 纸面 -->
+  <rect x="0" y="0" width="1400" height="900" fill="#fbfcfd"/>
+
+  <!-- 标题 -->
+  <text x="28" y="42" font-size="24" font-weight="700" fill="#1f2430">CarRe 线束图纸图例与标注样例</text>
+  <text x="28" y="69" font-size="13" fill="#6b7280">0.2 冻结版 v1 · 符号语义跨图种一致 · 颜色见 docs/harness-drawing-legend.md §2.4 · 本页为图例样例，不是生产图纸</text>
+  <line x1="24" y1="84" x2="1376" y2="84" stroke="#dfe4ec" stroke-width="1"/>
+
+  <!-- ============ 左栏：图例符号 ============ -->
+  <rect x="24" y="100" width="560" height="776" rx="10" fill="#ffffff" stroke="#dfe4ec"/>
+  <text x="44" y="130" font-size="15" font-weight="700" fill="#1f2430">图例符号（LG）</text>
+  <text x="44" y="150" font-size="11.5" fill="#6b7280">符号形状不可互换；线宽/圆径按图幅等比缩放</text>
+
+  <!-- LG-01 连通连接点 -->
+  <g transform="translate(48, 180)">
+    <line x1="0" y1="20" x2="120" y2="20" stroke="#1f2430" stroke-width="2.4"/>
+    <line x1="64" y1="20" x2="64" y2="52" stroke="#1f2430" stroke-width="2.4"/>
+    <circle cx="64" cy="20" r="5" fill="#1f2430"/>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-01 连通连接点（T 接 / 汇接）</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">实心圆点，置于交点居中；三线及以上汇于一点必须画点</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">原理图 / 接线图；不标编号</text>
+  </g>
+
+  <!-- LG-02 跨线不连 -->
+  <g transform="translate(48, 250)">
+    <line x1="0" y1="28" x2="120" y2="28" stroke="#1f2430" stroke-width="2.4"/>
+    <path d="M64,56 L64,34 A6,6 0 0 1 64,22 L64,0" fill="none" stroke="#1f2430" stroke-width="2.4"/>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-02 跨线不相连</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">不画点；首选绕行，无法绕行时画半圆跨线桥（半径 ≥ 1.5×线宽）</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">黑白打印后仍须与 LG-01 可辨</text>
+  </g>
+
+  <!-- LG-03 并接点 -->
+  <g transform="translate(48, 320)">
+    <line x1="0" y1="22" x2="120" y2="22" stroke="#6a4bb0" stroke-width="2.4"/>
+    <circle cx="60" cy="22" r="8.5" fill="none" stroke="#6a4bb0" stroke-width="1.6"/>
+    <circle cx="60" cy="22" r="4.5" fill="#6a4bb0"/>
+    <text x="75" y="8" font-size="11.5" fill="#6a4bb0" font-weight="600">S1 1→3</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-03 并接点（电气压接）</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">紫色 ◎（实心核 + 外环），与 LG-01 单点区分；右侧标「名称/编号 进→出」</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">浅色 #6a4bb0 · 深色 #b49ae6；不代表几何分束</text>
+  </g>
+
+  <!-- LG-04 搭铁点 -->
+  <g transform="translate(48, 390)">
+    <line x1="60" y1="0" x2="60" y2="28" stroke="#1f2430" stroke-width="2.4"/>
+    <line x1="36" y1="28" x2="84" y2="28" stroke="#1f2430" stroke-width="2.4"/>
+    <line x1="44" y1="36" x2="76" y2="36" stroke="#1f2430" stroke-width="2.4"/>
+    <line x1="52" y1="44" x2="68" y2="44" stroke="#1f2430" stroke-width="2.4"/>
+    <text x="60" y="54" text-anchor="middle" font-size="10.5" fill="#1f2430" font-weight="600">G1</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-04 搭铁点</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">一竖三横递减符号；右侧标「G+序号 名称」</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">墨色；搭铁线端子圆点仍按导线色</text>
+  </g>
+
+  <!-- LG-05 屏蔽 -->
+  <g transform="translate(48, 460)">
+    <rect x="8" y="2" width="104" height="44" rx="8" fill="none" stroke="#1f2430" stroke-width="1.3" stroke-dasharray="5 3"/>
+    <line x1="20" y1="18" x2="100" y2="18" stroke="#d93b30" stroke-width="2"/>
+    <line x1="20" y1="30" x2="100" y2="30" stroke="#2f6fc4" stroke-width="2"/>
+    <line x1="100" y1="24" x2="116" y2="24" stroke="#1f2430" stroke-width="1.6"/>
+    <text x="104" y="14" text-anchor="end" font-size="10" fill="#1f2430" font-weight="600">SH1</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-05 屏蔽层</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">虚线圆角框包住被屏蔽导线，排流线引到搭铁；标「SH+序号」</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">目标图例（3.7 有数据后启用）；框线不随导线变色</text>
+  </g>
+
+  <!-- LG-06 双绞 -->
+  <g transform="translate(48, 530)">
+    <path d="M2,22 C14,4 26,4 38,22 S62,40 74,22 S98,4 110,22" fill="none" stroke="#d93b30" stroke-width="2"/>
+    <path d="M2,22 C14,40 26,40 38,22 S62,4 74,22 S98,40 110,22" fill="none" stroke="#2f6fc4" stroke-width="2"/>
+    <text x="60" y="58" text-anchor="middle" font-size="10.5" fill="#1f2430" font-weight="600">TP1 30mm</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-06 双绞线</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">两线反相正弦绞合；标「TP+序号 节距」</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">目标图例（3.7 有数据后启用）</text>
+  </g>
+
+  <!-- LG-07 分支点 -->
+  <g transform="translate(48, 600)">
+    <line x1="0" y1="20" x2="56" y2="20" stroke="#1f2430" stroke-width="7"/>
+    <line x1="64" y1="20" x2="120" y2="20" stroke="#1f2430" stroke-width="5"/>
+    <circle cx="60" cy="20" r="5.2" fill="#fbfcfd" stroke="#1f2430" stroke-width="1.8"/>
+    <text x="74" y="8" font-size="11.5" fill="#2e7d32" font-weight="600">✓ A 17·4</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-07 分支点（几何分束，非电气连接）</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">空心环（纸底色填充）；主干粗细按束径递减；标「断面 本层·沿线」</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">墨色/绿✓已核对/红告警/橙提示；二级分支用更小空心环，如 A1 60</text>
+  </g>
+
+  <!-- LG-08 未画分支断口 -->
+  <g transform="translate(48, 670)">
+    <line x1="0" y1="32" x2="120" y2="32" stroke="#1f2430" stroke-width="5.5"/>
+    <line x1="64" y1="32" x2="84" y2="6" stroke="#ef6c00" stroke-width="1.5" stroke-dasharray="4 3.5"/>
+    <circle cx="85" cy="5" r="3.4" fill="#fbfcfd" stroke="#ef6c00" stroke-width="1.5"/>
+    <text x="60" y="58" text-anchor="middle" font-size="10.5" fill="#ef6c00" font-weight="600">另 3 根 → 分支表</text>
+    <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-08 未画入总图的分支断口</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">橙色虚线斜出 + 空心断口圈 + 指引文字</text>
+    <text x="140" y="50" font-size="11" fill="#6b7280">表示「图上只画了一路」，不是实体岔口</text>
+  </g>
+
+  <!-- LG-09 公母 -->
+  <g transform="translate(48, 740)">
+    <!-- male -->
+    <rect x="4" y="8" width="46" height="24" rx="12" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+    <path d="M50,14 H59 A6,6 0 0 1 59,26 H50" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+    <text x="32" y="50" text-anchor="middle" font-size="10.5" fill="#1f2430">公头</text>
+    <!-- female -->
+    <rect x="110" y="8" width="46" height="24" rx="12" fill="#f4f7fc" stroke="#6b7280" stroke-width="1.5"/>
+    <path d="M156,14 H148 A6,6 0 0 0 148,26 H156" fill="#f4f7fc" stroke="#6b7280" stroke-width="1.5"/>
+    <text x="133" y="50" text-anchor="middle" font-size="10.5" fill="#3a4150">母头</text>
+    <text x="182" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-09 接插件公 / 母</text>
+    <text x="182" y="33" font-size="11.5" fill="#3a4150">公头墨色 1.7、母头 muted 1.5；未填角色取中间，不靠猜</text>
+    <text x="182" y="50" font-size="11" fill="#6b7280">编号必填且常显；名称紧随编号（见 AN-08）；错误右上角红三角</text>
+  </g>
+  <line x1="48" y1="796" x2="560" y2="796" stroke="#eef1f6"/>
+  <text x="48" y="818" font-size="11.5" fill="#3a4150">孔位状态：<tspan font-weight="700">已用</tspan>＝白底圆环 + 孔号 + 彩色端子引线　　<tspan font-weight="700">空置</tspan>＝灰 × + 灰 ■（要装盲堵，计入 BOM）</text>
+  <text x="48" y="838" font-size="11.5" fill="#3a4150"><tspan font-weight="700">预留</tspan>＝灰虚线圆圈 + 孔号（不装盲堵、不计盲堵数）　　三者不得合并成同一种「空」</text>
+  <text x="48" y="860" font-size="11" fill="#6b7280">接插件名称与编号同时显示，例：CN1 前舱保险丝盒 / CN2 右前大灯</text>
+
+  <!-- ============ 右栏：拓扑图样例 ============ -->
+  <rect x="608" y="100" width="768" height="776" rx="10" fill="#ffffff" stroke="#dfe4ec"/>
+  <text x="628" y="130" font-size="15" font-weight="700" fill="#1f2430">线束拓扑图样例（不按比例）</text>
+  <text x="628" y="150" font-size="11.5" fill="#6b7280">图号 H-TOP-001 · 版本 A · 仅示意：主干（墨色按束径）、分支点、并接点、搭铁、孔位状态与标注格式</text>
+
+  <!-- CN1 公头 -->
+  <text x="636" y="214" font-size="12.5" font-weight="700" fill="#1f2430">CN1 前舱保险丝盒</text>
+  <text x="636" y="229" font-size="10.5" fill="#6b7280">公头 · 4 孔 · 对插面</text>
+  <rect x="636" y="244" width="128" height="58" rx="29" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+  <path d="M764,256 H772 A8,8 0 0 1 772,272 H764" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+  <!-- CN1 pins -->
+  <circle cx="668" cy="262" r="8" fill="#ffffff" stroke="#1f2430" stroke-width="1.3"/>
+  <text x="668" y="266" text-anchor="middle" font-size="10" fill="#1f2430">1</text>
+  <circle cx="696" cy="262" r="8" fill="#ffffff" stroke="#1f2430" stroke-width="1.3"/>
+  <text x="696" y="266" text-anchor="middle" font-size="10" fill="#1f2430">2</text>
+  <circle cx="724" cy="262" r="8" fill="#ffffff" stroke="#c2c9d3" stroke-width="1.3"/>
+  <text x="724" y="266" text-anchor="middle" font-size="10" fill="#6b7280">3</text>
+  <rect x="746" y="250" width="7" height="7" fill="#9aa1ad"/>
+  <circle cx="752" cy="290" r="8" fill="none" stroke="#9aa1ad" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="752" y="294" text-anchor="middle" font-size="10" fill="#6b7280">4</text>
+  <!-- pin state tags -->
+  <path d="M718,256 l8,8 M726,256 l-8,8" stroke="#9aa1ad" stroke-width="1.4"/>
+  <text x="628" y="420" font-size="10.5" fill="#3a4150">孔3 空置（× + ■） · 孔4 预留（虚线圈）</text>
+  <!-- lead label CN1-1 -->
+  <line x1="676" y1="262" x2="638" y2="348" stroke="#d93b30" stroke-width="1.6"/>
+  <circle cx="676" cy="262" r="2.6" fill="#d93b30"/>
+  <text x="612" y="362" font-size="10.5" fill="#1f2430" font-weight="600">1-0.75 R KL30</text>
+
+  <!-- 主干 -->
+  <line x1="772" y1="274" x2="1190" y2="274" stroke="#1f2430" stroke-width="7"/>
+  <!-- 分叉后主干变细：用同色覆盖细线表示断面 -->
+  <line x1="960" y1="274" x2="1190" y2="274" stroke="#1f2430" stroke-width="5"/>
+  <rect x="950" y="268" width="20" height="14" fill="#1f2430" opacity="0"/>
+  <!-- 分支点 A -->
+  <circle cx="960" cy="274" r="5.4" fill="#fbfcfd" stroke="#1f2430" stroke-width="1.8"/>
+  <text x="976" y="300" font-size="11.5" fill="#2e7d32" font-weight="600">✓ A 17·4</text>
+  <!-- 段长 -->
+  <text x="782" y="258" font-size="11" fill="#3a4150" font-weight="600">L1 1200 mm · 实测</text>
+  <text x="1018" y="258" font-size="11" fill="#3a4150" font-weight="600">L2 850 mm · 计算</text>
+
+  <!-- 分支竖线到 CN2 -->
+  <line x1="960" y1="279" x2="960" y2="480" stroke="#1f2430" stroke-width="4.5"/>
+  <text x="972" y="398" font-size="11" fill="#3a4150" font-weight="600">L3 650 mm · 估算</text>
+
+  <!-- 并接点 S1 -->
+  <circle cx="960" cy="354" r="9" fill="#fbfcfd" stroke="#6a4bb0" stroke-width="1.6"/>
+  <circle cx="960" cy="354" r="4.5" fill="#6a4bb0"/>
+  <text x="975" y="358" font-size="11.5" fill="#6a4bb0" font-weight="700">S1 1→3</text>
+
+  <!-- 搭铁支路 -->
+  <line x1="1110" y1="274" x2="1110" y2="360" stroke="#1f2430" stroke-width="2.2"/>
+  <line x1="1094" y1="360" x2="1126" y2="360" stroke="#1f2430" stroke-width="2.2"/>
+  <line x1="1100" y1="367" x2="1120" y2="367" stroke="#1f2430" stroke-width="2.2"/>
+  <line x1="1106" y1="374" x2="1114" y2="374" stroke="#1f2430" stroke-width="2.2"/>
+  <text x="1132" y="372" font-size="11" fill="#1f2430" font-weight="600">G1 车身搭铁</text>
+
+  <!-- CN2 母头 -->
+  <rect x="896" y="480" width="128" height="58" rx="29" fill="#f4f7fc" stroke="#6b7280" stroke-width="1.5"/>
+  <path d="M896,492 H888 A8,8 0 0 0 888,508 H896" fill="#f4f7fc" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="896" y="463" font-size="12.5" font-weight="700" fill="#1f2430">CN2 右前大灯</text>
+  <text x="1028" y="492" font-size="10.5" fill="#6b7280">母头 · 3 孔</text>
+  <circle cx="928" cy="498" r="8" fill="#ffffff" stroke="#6b7280" stroke-width="1.3"/>
+  <text x="928" y="502" text-anchor="middle" font-size="10" fill="#1f2430">1</text>
+  <circle cx="956" cy="498" r="8" fill="#ffffff" stroke="#6b7280" stroke-width="1.3"/>
+  <text x="956" y="502" text-anchor="middle" font-size="10" fill="#1f2430">2</text>
+  <circle cx="984" cy="498" r="8" fill="#ffffff" stroke="#c2c9d3" stroke-width="1.3"/>
+  <text x="984" y="502" text-anchor="middle" font-size="10" fill="#6b7280">3</text>
+  <path d="M980,494 l8,8 M988,494 l-8,8" stroke="#9aa1ad" stroke-width="1.4"/>
+  <rect x="997" y="501" width="7" height="7" fill="#9aa1ad"/>
+  <!-- 端子引线标注 -->
+  <line x1="936" y1="506" x2="910" y2="574" stroke="#e3b505" stroke-width="1.6"/>
+  <line x1="964" y1="506" x2="988" y2="574" stroke="#2f6fc4" stroke-width="1.6"/>
+  <circle cx="936" cy="506" r="2.6" fill="#e3b505"/>
+  <circle cx="964" cy="506" r="2.6" fill="#2f6fc4"/>
+  <text x="844" y="590" font-size="10.5" fill="#1f2430" font-weight="600">1-1.50 Y HL-BAT</text>
+  <text x="976" y="590" font-size="10.5" fill="#1f2430" font-weight="600">2-1.50 B HL-GND</text>
+  <text x="896" y="612" font-size="10" fill="#6b7280">3 空置（× + ■ 盲堵，计入 BOM）</text>
+
+  <!-- CN3 公头 -->
+  <text x="1146" y="214" font-size="12.5" font-weight="700" fill="#1f2430">CN3 组合开关</text>
+  <text x="1146" y="229" font-size="10.5" fill="#6b7280">公头 · 2 孔 · 对插面</text>
+  <rect x="1146" y="244" width="120" height="58" rx="29" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+  <path d="M1266,256 H1274 A8,8 0 0 1 1274,272 H1266" fill="#f4f7fc" stroke="#1f2430" stroke-width="1.8"/>
+  <circle cx="1180" cy="278" r="8" fill="#ffffff" stroke="#1f2430" stroke-width="1.3"/>
+  <text x="1180" y="282" text-anchor="middle" font-size="10" fill="#1f2430">1</text>
+  <circle cx="1208" cy="278" r="8" fill="none" stroke="#9aa1ad" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="1208" y="282" text-anchor="middle" font-size="10" fill="#6b7280">2</text>
+  <!-- lead from CN3-1 -->
+  <line x1="1188" y1="278" x2="1170" y2="330" stroke="#2e7d32" stroke-width="1.6"/>
+  <circle cx="1180" cy="278" r="2.6" fill="#2e7d32"/>
+  <text x="1110" y="346" font-size="10.5" fill="#1f2430" font-weight="600">1-0.50 G IGN</text>
+  <text x="1232" y="322" font-size="10" fill="#6b7280">2 预留</text>
+
+  <!-- 标注规则示例盒 -->
+  <rect x="628" y="646" width="728" height="210" rx="8" fill="#f7f9fc" stroke="#dfe4ec"/>
+  <text x="646" y="672" font-size="13" font-weight="700" fill="#1f2430">标注格式（AN）</text>
+  <line x1="646" y1="682" x2="1338" y2="682" stroke="#dfe4ec"/>
+  <g font-size="11.8" fill="#1f2430">
+    <text x="646" y="706"><tspan font-weight="700">导线完整标注</tspan>　<tspan font-family="Consolas, monospace">W0001 0.75 R KL30</tspan>　（线号 · 截面积 mm² · 颜色代号 · 信号名）</text>
+    <text x="646" y="730"><tspan font-weight="700">端子引线短标注</tspan>　<tspan font-family="Consolas, monospace">1-0.75 R KL30</tspan>　（孔号-截面积 颜色代号 信号名；密集区逐级省信号名 → 只留线号）</text>
+    <text x="646" y="754"><tspan font-weight="700">双色线</tspan>　<tspan font-family="Consolas, monospace">W0002 0.50 G/Y HL-GND</tspan>　（主色/条色，斜杠两侧不留空格）</text>
+    <text x="646" y="778"><tspan font-weight="700">起止端</tspan>　<tspan font-family="Consolas, monospace">CN1-1 → S1 → CN3-1</tspan>　（接插件编号-孔号 / 并接点 S+序号 / 搭铁 G+序号）</text>
+    <text x="646" y="802"><tspan font-weight="700">段长</tspan>　<tspan font-family="Consolas, monospace">L1 1200 mm · 实测</tspan>　（未填写「长度未填」；估算必须带来源）</text>
+    <text x="646" y="826"><tspan font-weight="700">接插件</tspan>　<tspan font-family="Consolas, monospace">CN1 前舱保险丝盒</tspan>　（编号必显 + 名称必显，名称不得被编号顶掉）</text>
+  </g>
+</svg>

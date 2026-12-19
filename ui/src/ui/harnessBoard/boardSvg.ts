@@ -10,6 +10,8 @@
  */
 import type { Board } from './boardModel'
 import { drawBoard, paletteFor, type BoardView } from './boardDraw'
+import type { DrawingMeta } from '../drawingSheet'
+import { chromeExportBounds, drawBoardChrome } from './boardChrome'
 
 type Matrix = [number, number, number, number, number, number]
 
@@ -292,6 +294,16 @@ class SvgRecorder {
     if (this.path === '') return
     this.elements.push(`<path d="${this.path}"${this.paintAttrs('fill')}/>`)
   }
+  /** 色块：盲堵 ■ 等小块用；记成一条闭合路径，和 fill 同口径。 */
+  fillRect(x: number, y: number, w: number, h: number): void {
+    this.beginPath()
+    this.moveTo(x, y)
+    this.lineTo(x + w, y)
+    this.lineTo(x + w, y + h)
+    this.lineTo(x, y + h)
+    this.closePath()
+    this.fill()
+  }
   stroke(): void {
     if (this.path === '') return
     this.elements.push(`<path d="${this.path}"${this.paintAttrs('stroke')}/>`)
@@ -329,13 +341,17 @@ class SvgRecorder {
  * - 固定**浅色纸**（和导出 PNG 同一条口径）：拿去印工艺文件、贴报告，不能跟着界面主题变黑；
  * - 不导出交互态（hover / 选中 / 校验聚焦），只导出当前范围与视图画出来的那张图。
  */
-export function boardToSvg(board: Board, view: BoardView = { zoom: 1 }): string {
-  const { x1, y1, x2, y2 } = board.bounds
+export function boardToSvg(board: Board, view: BoardView = { zoom: 1 }, meta?: DrawingMeta): string {
+  const frame = meta === undefined ? board.bounds : chromeExportBounds(board.bounds, meta)
+  const { x1, y1, x2, y2 } = frame
   const w = Math.max(1, x2 - x1)
   const h = Math.max(1, y2 - y1)
   const rec = new SvgRecorder()
-  drawBoard(rec as unknown as CanvasRenderingContext2D, board, { ...view, dark: false, zoom: 1 })
+  const ctx = rec as unknown as CanvasRenderingContext2D
   const sheet = paletteFor(false).sheet
+  // 图框先画、内容后画：底部面板在内容 bounds 之外，不会和内容互相覆盖
+  if (meta !== undefined) drawBoardChrome(ctx, board.bounds, meta)
+  drawBoard(ctx, board, { ...view, dark: false, zoom: 1 })
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${round(w)}" height="${round(h)}" viewBox="${round(x1)} ${round(y1)} ${round(w)} ${round(h)}">`,

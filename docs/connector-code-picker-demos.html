@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 接插件编号多级分类方案</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f5f6f8; --surface:#ffffff; --surface-subtle:#fbfcfd; --surface-muted:#f0f2f6; --surface-hover:#f2f5fb;
+  --row-hover:#eef2f8; --popover:#ffffff;
+  --text:#1f2430; --text-2:#333a47; --muted:#6b7280; --faint:#9aa3b2; --placeholder:#aab1bd; --caret:#7c8696;
+  --border:#d9dee5; --border-subtle:#e6e8ee; --border-light:#e3e7ec; --border-lighter:#edf0f4; --border-strong:#c7ced9;
+  --accent:#4a69bd; --accent-deep:#3b58a5; --accent-soft:#e8edf9; --accent-soft-fg:#3b58a5; --accent-border:#c9d6f2;
+  --success:#2f855a; --success-soft:#edf7f1; --danger:#d93b30; --danger-soft:#fdf2f2; --warning:#b8860b; --warning-soft:#fffbf0;
+  --shadow-md:0 2px 8px rgba(20,22,26,.08);
+  --shadow-lg:0 14px 38px rgba(20,22,26,.18), 0 3px 10px rgba(20,22,26,.06);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;
+  --mono:Consolas,'Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#14161a; --surface:#1e2126; --surface-subtle:#1a1d22; --surface-muted:#2a2f39; --surface-hover:#222732;
+  --row-hover:#2a2e36; --popover:#1e2126;
+  --text:#e6e9ef; --text-2:#d3d9e2; --muted:#9aa3b2; --faint:#737d8e; --placeholder:#8b93a1; --caret:#98a3b5;
+  --border:#3a4048; --border-subtle:#2b3039; --border-light:#2f353d; --border-lighter:#2a2f37; --border-strong:#4a525f;
+  --accent:#7f9be0; --accent-deep:#35406a; --accent-soft:#2a3550; --accent-soft-fg:#a9c0f5; --accent-border:#42557f;
+  --success:#7cc69b; --success-soft:#1e3329; --danger:#ef6b68; --danger-soft:#33201f; --warning:#f2b544; --warning-soft:#332c1c;
+  --shadow-md:0 2px 8px rgba(0,0,0,.4);
+  --shadow-lg:0 16px 42px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+button,input{font-family:inherit}
+button{color:inherit}
+.appbar{
+  position:sticky; top:0; z-index:100; min-height:58px; padding:8px 18px;
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  background:color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex; align-items:center; gap:10px; min-width:0; margin-right:auto}
+.logo{
+  width:28px; height:28px; border-radius:7px; flex:none;
+  background:var(--accent); color:#fff; font-size:10.5px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; letter-spacing:.4px;
+}
+.brand-title{font-size:13.5px; font-weight:600; line-height:1.3; white-space:nowrap}
+.brand-sub{font-size:11px; color:var(--muted); line-height:1.4; white-space:nowrap}
+.scheme-tabs{
+  display:flex; align-items:center; gap:2px; padding:3px;
+  background:var(--surface-muted); border:1px solid var(--border-subtle); border-radius:8px;
+}
+.scheme-tab{
+  border:none; background:transparent; color:var(--muted); font-size:12px;
+  height:28px; padding:0 11px; border-radius:5px; cursor:pointer; white-space:nowrap;
+  transition:background .12s, color .12s;
+}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--surface); color:var(--accent-soft-fg); font-weight:600; box-shadow:var(--shadow-md)}
+.bar-actions{display:flex; align-items:center; gap:6px}
+.btn{
+  height:28px; padding:0 12px; border-radius:5px; border:1px solid var(--border);
+  background:var(--surface); color:var(--text-2); font-size:12px; cursor:pointer; white-space:nowrap;
+  transition:background .12s, border-color .12s;
+}
+.btn:hover{background:var(--surface-hover); border-color:var(--border-strong)}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:500}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:transparent; color:var(--muted)}
+.btn.disabled, .btn:disabled{opacity:.45; cursor:not-allowed; filter:none}
+.main{
+  max-width:1240px; margin:0 auto; padding:18px;
+  display:grid; grid-template-columns:minmax(0,1fr) 348px; gap:18px; align-items:start;
+}
+.stage{
+  position:relative; min-height:636px; padding:56px 24px 30px;
+  display:flex; justify-content:center; align-items:flex-start;
+  border:1px solid var(--border); border-radius:12px;
+  background-color:var(--bg);
+  background-image:radial-gradient(var(--border-light) 1px, transparent 1px);
+  background-size:16px 16px;
+}
+.stage-meta{
+  position:absolute; top:14px; left:18px; right:18px; display:flex; justify-content:space-between; gap:12px;
+  font-size:11.5px; color:var(--faint); pointer-events:none;
+}
+.stage-meta b{color:var(--muted); font-weight:500}
+.dialog{
+  width:560px; max-width:100%; position:relative; z-index:10;
+  background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  box-shadow:var(--shadow-lg); overflow:visible;
+}
+.dialog-head{
+  height:45px; padding:0 18px; display:flex; align-items:center; justify-content:space-between;
+  font-size:15px; font-weight:600;
+}
+.icon-btn{
+  width:24px; height:24px; border:none; border-radius:5px; background:transparent;
+  color:var(--muted); font-size:18px; line-height:1; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; padding:0;
+}
+.icon-btn:hover{background:var(--surface-muted); color:var(--text)}
+.dialog-body{padding:6px 18px 8px}
+.form{display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; align-items:start}
+.field{display:flex; flex-direction:column; gap:4px; min-width:0}
+.field.wide{grid-column:1 / -1}
+.field-label{display:block; height:18px; line-height:18px; font-size:12px; color:var(--muted); white-space:nowrap}
+.label-row{display:flex; align-items:center; justify-content:space-between; height:18px; gap:8px}
+.label-row .field-label{height:18px}
+.control-row{height:30px; display:flex; align-items:center; min-width:0}
+.mode-row{height:18px; display:flex; align-items:center}
+.note-slot{
+  height:16px; line-height:16px; font-size:11px; color:var(--faint);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.code-field{min-width:0}
+.mock-input{
+  width:100%; height:30px; border:1px solid var(--border); border-radius:5px;
+  background:var(--surface); color:var(--text); font-size:12.5px; padding:0 8px; outline:none;
+  transition:border-color .12s, box-shadow .12s; min-width:0;
+}
+.mock-input::placeholder{color:var(--placeholder)}
+.mock-input:focus{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+.mock-select{
+  width:100%; height:30px; border:1px solid var(--border); border-radius:5px;
+  background:var(--surface); color:var(--placeholder); font-size:12.5px; padding:0 8px;
+  display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0;
+}
+.mock-select > span:first-child{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.number-mock{display:flex; align-items:center; justify-content:space-between; color:var(--text)}
+.num-arrows{display:flex; flex-direction:column; gap:1px; font-style:normal; font-size:7px; line-height:1; color:var(--faint)}
+.num-arrows i{font-style:normal}
+.select-trigger{
+  height:30px; border:1px solid var(--border); border-radius:5px; background:var(--surface);
+  display:flex; align-items:center; gap:6px; padding:0 7px; min-width:0; cursor:pointer;
+  user-select:none; outline:none; transition:border-color .12s, box-shadow .12s;
+}
+.select-trigger:hover{border-color:var(--border-strong)}
+.select-trigger:focus-visible, .select-trigger.open{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+.control-row > .select-trigger{flex:1; min-width:0}
+.code-pill{
+  flex:none; font-family:var(--mono); font-size:11.5px; font-weight:700; line-height:16px;
+  color:var(--accent-soft-fg); background:var(--accent-soft); border:1px solid var(--accent-border);
+  padding:1px 5px; border-radius:4px;
+}
+.trigger-text{
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:12.5px; color:var(--text);
+}
+.trigger-text.is-placeholder{color:var(--placeholder); font-size:12px}
+.trigger-clear{
+  flex:none; width:16px; height:16px; border:none; border-radius:50%; background:transparent;
+  color:var(--faint); font-size:14px; line-height:1; padding:0; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.trigger-clear:hover{background:var(--surface-muted); color:var(--text)}
+.trigger-action{flex:none; font-size:11px; color:var(--accent); font-weight:500}
+.chev{
+  flex:none; width:7px; height:7px; margin-left:2px;
+  border-right:1.5px solid var(--caret); border-bottom:1.5px solid var(--caret);
+  transform:rotate(45deg) translateY(-2px); transition:transform .12s; opacity:.85;
+}
+.select-trigger.open .chev{transform:rotate(-135deg) translateY(-1px)}
+.link-btn{
+  border:none; background:transparent; padding:0; height:18px; line-height:18px;
+  font-size:11px; color:var(--accent); cursor:pointer;
+}
+.link-btn:hover{text-decoration:underline}
+.b-controls{display:grid; grid-template-columns:186px minmax(0,1fr); gap:8px; height:30px}
+.b-controls .select-trigger{width:100%}
+.b-controls .manual-code{grid-column:1 / -1; width:100%}
+body[data-scheme="B"] .common-name{grid-column:1 / -1}
+.dialog-tip{
+  margin:9px 0 0; height:18px; line-height:18px; font-size:11px; color:var(--faint);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.dialog-foot{
+  display:flex; justify-content:flex-end; gap:8px; padding:10px 18px 14px;
+  border-top:1px solid var(--border-subtle); margin-top:2px;
+}
+.dialog-foot .btn{min-width:58px}
+
+/* ---------- 通用浮层 ---------- */
+.popover{
+  position:fixed; left:0; top:0; z-index:1500; display:none; flex-direction:column;
+  background:var(--popover); border:1px solid var(--border); border-radius:8px;
+  box-shadow:var(--shadow-lg); color:var(--text); overflow:hidden;
+}
+.popover.open{display:flex}
+.pop-searchbar{flex:none}
+.search-box{position:relative; display:flex; align-items:center; min-width:0}
+.search-box svg{position:absolute; left:8px; width:13px; height:13px; color:var(--faint); pointer-events:none}
+.search-box input{
+  width:100%; height:30px; border:1px solid var(--border); border-radius:5px;
+  background:var(--surface); color:var(--text); font-size:12px; padding:0 8px 0 27px; outline:none;
+}
+.search-box input::placeholder{color:var(--placeholder)}
+.search-box input:focus{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+.pop-info{
+  flex:none; height:18px; line-height:18px; padding:0 4px; font-size:11px; color:var(--muted);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.pop-list{flex:1; min-height:0; overflow-y:auto}
+.pop-list::-webkit-scrollbar, .pop-groups::-webkit-scrollbar, .picker-groups::-webkit-scrollbar,
+.picker-list::-webkit-scrollbar, .d-chips::-webkit-scrollbar{width:8px; height:8px}
+.pop-list::-webkit-scrollbar-thumb, .pop-groups::-webkit-scrollbar-thumb, .picker-groups::-webkit-scrollbar-thumb,
+.picker-list::-webkit-scrollbar-thumb{background:var(--border); border-radius:8px; border:2px solid transparent; background-clip:content-box}
+.group-item{
+  display:flex; align-items:center; gap:6px; height:38px; padding:0 8px;
+  border-radius:5px; cursor:pointer; user-select:none;
+}
+.group-item:hover{background:var(--row-hover)}
+.group-item.active{background:var(--accent-soft)}
+.g-code{flex:none; width:26px; font-family:var(--mono); font-size:11.5px; font-weight:700; color:var(--accent-soft-fg)}
+.g-name{flex:1; min-width:0; font-size:12px; color:var(--text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.g-count{flex:none; font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums}
+.code-row{
+  display:flex; align-items:center; gap:8px; height:36px; padding:0 8px;
+  border-radius:5px; cursor:pointer; user-select:none;
+}
+.code-row:hover, .code-row.active{background:var(--row-hover)}
+.code-row.selected{background:var(--accent-soft)}
+.c-code{flex:none; width:44px; font-family:var(--mono); font-size:12px; font-weight:700; color:var(--accent-soft-fg)}
+.c-name{flex:1; min-width:0; font-size:12.5px; color:var(--text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.c-note{
+  flex:none; max-width:64px; font-size:10.5px; padding:1px 5px; border-radius:3px;
+  background:var(--surface-muted); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.c-group-tag{
+  flex:none; font-family:var(--mono); font-size:10px; font-weight:700; padding:1px 4px; border-radius:3px;
+  color:var(--accent-soft-fg); background:var(--accent-soft); border:1px solid var(--accent-border);
+}
+.empty{padding:28px 12px; text-align:center; color:var(--faint); font-size:12px}
+
+/* 方案 A：固定双栏浮层 */
+#popA{width:480px; height:328px; flex-direction:row}
+.pop-groups{width:160px; flex:none; padding:6px; overflow-y:auto; background:var(--surface-subtle); border-right:1px solid var(--border-subtle)}
+.pop-codes{flex:1; min-width:0; display:flex; flex-direction:column; padding:8px 8px 6px; gap:4px}
+.pop-codes .pop-list{padding:0 0 2px}
+#aGroups .group-item{height:40px}
+#aGroups .g-code{width:24px}
+
+/* 方案 B：两个单列浮层 */
+#popBGroup{width:248px; height:292px; padding:6px}
+.pop-cap{flex:none; height:24px; line-height:24px; padding:0 6px; font-size:11px; color:var(--faint)}
+#bGroupList .group-item{height:34px}
+#popBCode{width:372px; height:306px; padding:8px 8px 6px; gap:4px}
+#bCodeList{padding-bottom:2px}
+
+/* 方案 C：大选择器弹窗 */
+.modal-mask{
+  position:fixed; inset:0; z-index:1700; display:none; align-items:center; justify-content:center;
+  padding:16px; background:rgba(12,15,20,.46); backdrop-filter:blur(1.5px);
+}
+.modal-mask.open{display:flex}
+.picker-modal{
+  width:720px; height:468px; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px);
+  background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  box-shadow:var(--shadow-lg); display:flex; flex-direction:column; overflow:hidden;
+}
+.picker-head{
+  flex:none; height:46px; padding:0 14px 0 18px; display:flex; align-items:center; gap:10px;
+  border-bottom:1px solid var(--border-subtle); font-size:14px; font-weight:600;
+}
+.picker-head .picker-sub{font-size:11.5px; font-weight:400; color:var(--muted); margin-right:auto}
+.picker-body{flex:1; min-height:0; display:grid; grid-template-columns:176px minmax(0,1fr)}
+.picker-groups{
+  border-right:1px solid var(--border-subtle); background:var(--surface-subtle);
+  padding:6px; overflow-y:auto;
+}
+.picker-groups .group-item{height:36px}
+.picker-main{min-width:0; min-height:0; display:flex; flex-direction:column; padding:10px 12px 6px; gap:7px}
+.picker-info{flex:none; height:18px; line-height:18px; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.picker-table-head{
+  flex:none; display:grid; grid-template-columns:68px minmax(0,1fr) 82px; gap:8px;
+  padding:0 8px 5px; font-size:11px; color:var(--faint); border-bottom:1px solid var(--border-subtle);
+}
+.picker-list{flex:1; min-height:0; overflow-y:auto; padding:2px 0 4px}
+.picker-row{
+  display:grid; grid-template-columns:68px minmax(0,1fr) 82px; gap:8px; align-items:center;
+  min-height:34px; padding:5px 8px; border-radius:5px; cursor:pointer; user-select:none;
+}
+.picker-row:hover{background:var(--row-hover)}
+.picker-row.selected{background:var(--accent-soft)}
+.picker-row .c-code{width:auto; display:flex; align-items:center; gap:4px; overflow:hidden}
+.picker-row .c-name{font-size:12.5px}
+.picker-row .c-note-cell{font-size:11.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.picker-row.selected .c-note-cell{color:var(--accent-soft-fg)}
+.mini-tag{
+  flex:none; font-family:var(--mono); font-size:9.5px; font-weight:700; font-style:normal;
+  padding:1px 3px; border-radius:3px; background:var(--surface); border:1px solid var(--accent-border);
+  color:var(--accent-soft-fg); line-height:12px;
+}
+.picker-foot{
+  flex:none; height:48px; padding:0 14px 0 18px; border-top:1px solid var(--border-subtle);
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+.sel-preview{
+  flex:1; min-width:0; font-size:12px; color:var(--muted);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.picker-actions{flex:none; display:flex; align-items:center; gap:8px}
+
+/* 方案 D：单栏搜索分组 */
+#popD{width:420px; height:356px; padding:8px 8px 6px; gap:4px}
+.d-chips{
+  flex:none; display:flex; align-items:center; gap:4px; overflow-x:auto; overflow-y:hidden;
+  min-height:28px; padding-bottom:2px; scrollbar-width:none;
+}
+.d-chips::-webkit-scrollbar{display:none}
+.chip{
+  flex:none; height:24px; border-radius:999px; border:1px solid var(--border);
+  background:var(--surface); color:var(--muted); font-size:11px; padding:0 8px; cursor:pointer;
+  display:inline-flex; align-items:center; gap:4px;
+}
+.chip span{font-size:10px; color:var(--faint); font-variant-numeric:tabular-nums}
+.chip:hover{border-color:var(--border-strong); color:var(--text)}
+.chip.active{background:var(--accent-soft); border-color:var(--accent-border); color:var(--accent-soft-fg); font-weight:600}
+.chip.active span{color:var(--accent-soft-fg); opacity:.75}
+#dList{padding:0 2px 4px}
+.d-group-head{
+  position:sticky; top:0; z-index:1; height:26px; padding:0 8px;
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  background:var(--popover); border-bottom:1px solid var(--border-subtle);
+  font-size:11px; font-weight:600; color:var(--muted);
+}
+.d-group-head span:first-child{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.d-group-head span:last-child{font-weight:400; color:var(--faint); font-variant-numeric:tabular-nums}
+#dList .code-row{margin-top:2px}
+
+/* ---------- 右侧说明 ---------- */
+.side{display:flex; flex-direction:column; gap:12px; position:sticky; top:76px}
+.card{background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 14px 13px}
+.scheme-head{display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px}
+.scheme-title{font-size:14.5px; font-weight:600; line-height:1.4}
+.badge{
+  flex:none; font-size:10.5px; line-height:1.4; padding:2px 7px; border-radius:999px;
+  background:var(--accent-soft); color:var(--accent-soft-fg); border:1px solid var(--accent-border); white-space:nowrap;
+}
+.scheme-desc{margin:0 0 10px; font-size:12px; line-height:1.65; color:var(--muted)}
+.point-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px}
+.point-list li{position:relative; padding-left:14px; font-size:12px; line-height:1.5; color:var(--text-2)}
+.point-list li::before{content:''; position:absolute; left:2px; top:7px; width:5px; height:5px; border-radius:50%; background:var(--accent); opacity:.75}
+.fit{margin-top:11px; padding-top:10px; border-top:1px dashed var(--border); font-size:11.5px; line-height:1.65; color:var(--muted)}
+.fit b{color:var(--text-2); font-weight:600}
+.monitor-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; font-size:12.5px; font-weight:600}
+.monitor-badge{
+  font-size:10.5px; font-weight:500; padding:2px 7px; border-radius:999px;
+  background:var(--success-soft); color:var(--success); white-space:nowrap;
+}
+.monitor-badge.warn{background:var(--danger-soft); color:var(--danger)}
+.monitor-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+.monitor-cell{background:var(--surface-subtle); border:1px solid var(--border-subtle); border-radius:7px; padding:10px 10px 9px}
+.metric{font-size:22px; font-weight:700; line-height:1.1; letter-spacing:-.4px; font-variant-numeric:tabular-nums}
+.metric small{font-size:11px; font-weight:500; color:var(--muted); margin-left:2px; letter-spacing:0}
+.metric-label{margin-top:5px; font-size:10.5px; color:var(--muted); line-height:1.35}
+.monitor-note{margin-top:9px; font-size:11px; line-height:1.55; color:var(--faint)}
+.cmp-title{font-size:12.5px; font-weight:600; margin-bottom:6px}
+.cmp-table{width:100%; border-collapse:collapse}
+.cmp-table th{
+  text-align:left; font-size:10.5px; font-weight:500; color:var(--faint);
+  padding:4px 5px 6px; border-bottom:1px solid var(--border-subtle); white-space:nowrap;
+}
+.cmp-table td{
+  padding:7px 5px; font-size:11.5px; line-height:1.45; color:var(--text-2);
+  border-bottom:1px solid var(--border-lighter); vertical-align:top; cursor:pointer;
+}
+.cmp-table tr:last-child td{border-bottom:none}
+.cmp-table tbody tr:hover td{background:var(--surface-hover)}
+.cmp-table tr.active td:first-child{color:var(--accent-soft-fg); font-weight:700}
+.cmp-table tr.active td{background:var(--accent-soft-subtle, var(--accent-soft))}
+.cmp-table td:last-child{color:var(--muted)}
+@media (max-width:1060px){
+  .main{grid-template-columns:1fr}
+  .side{position:static}
+}
+@media (max-width:760px){
+  .appbar{padding:8px 12px}
+  .brand-sub{display:none}
+  .scheme-tabs{order:3; width:100%; overflow-x:auto}
+  .stage{padding:54px 12px 24px}
+}
+</style>
+</head>
+<body data-scheme="A">
+<header class="appbar">
+  <div class="brand">
+    <span class="logo">CR</span>
+    <div>
+      <div class="brand-title">CarRe · 接插件编号「多级分类」交互方案</div>
+      <div class="brand-sub">弹窗宽度 560px · 吉利接插件代号册 238 条真实数据</div>
+    </div>
+  </div>
+  <nav class="scheme-tabs" id="schemeTabs" aria-label="方案切换">
+    <button type="button" class="scheme-tab active" data-scheme="A">A 固定双栏浮层</button>
+    <button type="button" class="scheme-tab" data-scheme="B">B 两级字段联动</button>
+    <button type="button" class="scheme-tab" data-scheme="C">C 大选择器弹窗</button>
+    <button type="button" class="scheme-tab" data-scheme="D">D 单栏搜索分组</button>
+  </nav>
+  <div class="bar-actions">
+    <button type="button" class="btn ghost" id="resetBtn">重置示例</button>
+    <button type="button" class="btn ghost" id="themeBtn">深色</button>
+  </div>
+</header>
+
+<main class="main">
+  <section class="stage" id="stage">
+    <div class="stage-meta">
+      <span><b>线束图</b> / HX-0101-00 / 接插件属性</span>
+      <span>弹窗宽 560px · 打开浮层不改变弹窗尺寸</span>
+    </div>
+
+    <div class="dialog" id="dialog" role="dialog" aria-label="接插件属性示例">
+      <div class="dialog-head">
+        <span>接插件属性</span>
+        <button type="button" class="icon-btn" aria-label="关闭示例弹窗">×</button>
+      </div>
+      <div class="dialog-body">
+        <div class="form" id="demoForm">
+
+          <!-- 方案 A 编号 -->
+          <div class="field code-field scheme-field" data-scheme-field="A">
+            <span class="field-label">编号</span>
+            <div class="control-row">
+              <div class="select-trigger catalog-trigger js-trigger" id="trigA" tabindex="0" role="combobox" aria-haspopup="listbox">
+                <span class="code-pill" hidden></span>
+                <span class="trigger-text is-placeholder">按线束 → 接插件选择</span>
+                <button type="button" class="trigger-clear" hidden aria-label="清除编号">×</button>
+                <span class="chev"></span>
+              </div>
+              <input class="mock-input manual-code" hidden placeholder="手输编号（如 EN03）或留空自动编号" autocomplete="off" />
+            </div>
+            <div class="mode-row"><button type="button" class="link-btn" data-mode-btn>手动输入新编号</button></div>
+            <div class="note-slot"></div>
+          </div>
+
+          <!-- 方案 C 编号 -->
+          <div class="field code-field scheme-field" data-scheme-field="C" hidden>
+            <span class="field-label">编号</span>
+            <div class="control-row">
+              <div class="select-trigger catalog-trigger js-trigger" id="trigC" tabindex="0" role="button" aria-haspopup="dialog">
+                <span class="code-pill" hidden></span>
+                <span class="trigger-text is-placeholder">按线束 → 接插件选择</span>
+                <button type="button" class="trigger-clear" hidden aria-label="清除编号">×</button>
+                <span class="trigger-action">选择</span>
+              </div>
+              <input class="mock-input manual-code" hidden placeholder="手输编号（如 EN03）或留空自动编号" autocomplete="off" />
+            </div>
+            <div class="mode-row"><button type="button" class="link-btn" data-mode-btn>手动输入新编号</button></div>
+            <div class="note-slot"></div>
+          </div>
+
+          <!-- 方案 D 编号 -->
+          <div class="field code-field scheme-field" data-scheme-field="D" hidden>
+            <span class="field-label">编号</span>
+            <div class="control-row">
+              <div class="select-trigger catalog-trigger js-trigger" id="trigD" tabindex="0" role="combobox" aria-haspopup="listbox">
+                <span class="code-pill" hidden></span>
+                <span class="trigger-text is-placeholder">按线束 → 接插件选择</span>
+                <button type="button" class="trigger-clear" hidden aria-label="清除编号">×</button>
+                <span class="chev"></span>
+              </div>
+              <input class="mock-input manual-code" hidden placeholder="手输编号（如 EN03）或留空自动编号" autocomplete="off" />
+            </div>
+            <div class="mode-row"><button type="button" class="link-btn" data-mode-btn>手动输入新编号</button></div>
+            <div class="note-slot"></div>
+          </div>
+
+          <!-- 方案 B 编号（整行） -->
+          <div class="field code-field wide scheme-field" data-scheme-field="B" hidden>
+            <div class="label-row">
+              <span class="field-label">编号</span>
+              <button type="button" class="link-btn" data-mode-btn>手动输入新编号</button>
+            </div>
+            <div class="control-row b-controls">
+              <div data-b-select>
+                <div class="select-trigger js-trigger" id="trigBGroup" tabindex="0" role="combobox" aria-haspopup="listbox">
+                  <span class="code-pill" id="bGroupCode">CA</span>
+                  <span class="trigger-text" id="bGroupText">发动机舱线束</span>
+                  <span class="chev"></span>
+                </div>
+              </div>
+              <div data-b-select>
+                <div class="select-trigger js-trigger" id="trigBCode" tabindex="0" role="combobox" aria-haspopup="listbox">
+                  <span class="code-pill" hidden></span>
+                  <span class="trigger-text is-placeholder">选择接插件代号</span>
+                  <button type="button" class="trigger-clear" hidden aria-label="清除编号">×</button>
+                  <span class="chev"></span>
+                </div>
+              </div>
+              <input class="mock-input manual-code" hidden placeholder="手输编号（如 EN03）或留空自动编号" autocomplete="off" />
+            </div>
+            <div class="note-slot"></div>
+          </div>
+
+          <!-- 公共字段 -->
+          <div class="field common-name">
+            <span class="field-label">名称</span>
+            <input class="mock-input" id="nameInput" placeholder="图纸上显示，如 顶灯 1；空 = 显示型号" autocomplete="off" />
+          </div>
+          <div class="field">
+            <span class="field-label">型号</span>
+            <div class="mock-select"><span>电器库里的护套</span><span class="chev"></span></div>
+          </div>
+          <div class="field">
+            <span class="field-label">孔数</span>
+            <div class="mock-input number-mock"><span>0</span><span class="num-arrows"><i>▲</i><i>▼</i></span></div>
+          </div>
+          <div class="field">
+            <span class="field-label">角色</span>
+            <div class="mock-select"><span>公 / 母</span><span class="chev"></span></div>
+          </div>
+          <div class="field">
+            <span class="field-label">图纸视角</span>
+            <div class="mock-select"><span>未填（图上不猜）</span><span class="chev"></span></div>
+          </div>
+          <div class="field wide">
+            <span class="field-label">孔号映射</span>
+            <input class="mock-input" placeholder="非 1-1 才填，如 1-2,2-1" autocomplete="off" />
+          </div>
+          <div class="field wide">
+            <span class="field-label">所在图页</span>
+            <input class="mock-input" placeholder="图号/页次，多个用、分隔，如 HX-0101-00/2" autocomplete="off" />
+          </div>
+          <div class="field wide">
+            <span class="field-label">备注</span>
+            <input class="mock-input" autocomplete="off" />
+          </div>
+        </div>
+        <p class="dialog-tip">编号候选来自当前册「吉利」（238 条）；选中后带出名称，已有自定义名称不覆盖。</p>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn">取消</button>
+        <button type="button" class="btn primary">确定</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <div class="scheme-head">
+        <div class="scheme-title" id="infoTitle">方案 A · 固定双栏浮层</div>
+        <span class="badge" id="infoBadge">推荐 · 最接近现方案</span>
+      </div>
+      <p class="scheme-desc" id="infoDesc"></p>
+      <ul class="point-list" id="infoPoints"></ul>
+      <div class="fit" id="infoFit"></div>
+    </section>
+
+    <section class="card">
+      <div class="monitor-head">
+        <span>稳定性实测</span>
+        <span class="monitor-badge" id="monitorBadge">测量中</span>
+      </div>
+      <div class="monitor-grid">
+        <div class="monitor-cell">
+          <div class="metric" id="mDialog">—</div>
+          <div class="metric-label">弹窗高度最大变化</div>
+        </div>
+        <div class="monitor-cell">
+          <div class="metric" id="mField">—</div>
+          <div class="metric-label">编号字段高度最大变化</div>
+        </div>
+      </div>
+      <div class="monitor-note">切换方案后开始测量：展开/收起、搜索、选号、切换手动输入，以及弹出选择器时，弹窗与编号字段的实时高度差。</div>
+    </section>
+
+    <section class="card">
+      <div class="cmp-title">四个方案怎么选</div>
+      <table class="cmp-table">
+        <thead><tr><th>方案</th><th>主要特点</th><th>代价</th></tr></thead>
+        <tbody>
+          <tr data-jump="A" class="active"><td>A 双栏浮层</td><td>最接近现方案，固定尺寸不跳动</td><td>浮层遮住下方一小块</td></tr>
+          <tr data-jump="B"><td>B 字段联动</td><td>两个普通下拉，实现和维护最简</td><td>固定两步，占一整行</td></tr>
+          <tr data-jump="C"><td>C 大弹窗</td><td>滚动浏览、看备注最舒服</td><td>多一次确认动作</td></tr>
+          <tr data-jump="D"><td>D 单栏搜索</td><td>搜索和键盘操作最快</td><td>不先选分类时列表较长</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </aside>
+</main>
+
+<!-- ===== 方案 A 浮层：左分类 / 右代号 ===== -->
+<div class="popover" id="popA" role="listbox" aria-label="按线束选择接插件代号">
+  <div class="pop-groups" id="aGroups"></div>
+  <div class="pop-codes">
+    <div class="pop-searchbar">
+      <div class="search-box">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+        <input id="aSearch" placeholder="搜索全库：代号 / 名称 / 车型配置" autocomplete="off" />
+      </div>
+    </div>
+    <div class="pop-info" id="aInfo"></div>
+    <div class="pop-list" id="aList"></div>
+  </div>
+</div>
+
+<!-- ===== 方案 B 浮层：线束分类 + 接插件代号 ===== -->
+<div class="popover" id="popBGroup" role="listbox" aria-label="线束分类">
+  <div class="pop-cap">线束分类</div>
+  <div class="pop-list" id="bGroupList"></div>
+</div>
+<div class="popover" id="popBCode" role="listbox" aria-label="接插件代号">
+  <div class="pop-searchbar">
+    <div class="search-box">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="bSearch" placeholder="在当前线束分类中搜索" autocomplete="off" />
+    </div>
+  </div>
+  <div class="pop-info" id="bCodeInfo"></div>
+  <div class="pop-list" id="bCodeList"></div>
+</div>
+
+<!-- ===== 方案 C 大选择器弹窗 ===== -->
+<div class="modal-mask" id="modalC" aria-hidden="true">
+  <div class="picker-modal" role="dialog" aria-modal="true" aria-label="选择接插件代号">
+    <div class="picker-head">
+      <span>选择接插件代号</span>
+      <span class="picker-sub">吉利 · 238 条</span>
+      <button type="button" class="icon-btn" id="cClose" aria-label="关闭">×</button>
+    </div>
+    <div class="picker-body">
+      <div class="picker-groups" id="cGroups"></div>
+      <div class="picker-main">
+        <div class="search-box">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          <input id="cSearch" placeholder="搜索全部线束：代号 / 名称 / 车型配置" autocomplete="off" />
+        </div>
+        <div class="picker-info" id="cInfo"></div>
+        <div class="picker-table-head"><span>代号</span><span>名称</span><span>车型 / 配置</span></div>
+        <div class="picker-list" id="cList"></div>
+      </div>
+    </div>
+    <div class="picker-foot">
+      <div class="sel-preview" id="cPreview">尚未选择接插件代号</div>
+      <div class="picker-actions">
+        <button type="button" class="btn" id="cCancel">取消</button>
+        <button type="button" class="btn primary" id="cConfirm">确定选择</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 方案 D 单栏搜索分组 ===== -->
+<div class="popover" id="popD" role="listbox" aria-label="搜索接插件代号">
+  <div class="pop-searchbar">
+    <div class="search-box">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="dSearch" placeholder="搜索全部线束：代号 / 名称 / 车型配置" autocomplete="off" />
+    </div>
+  </div>
+  <div class="d-chips" id="dChips"></div>
+  <div class="pop-info" id="dInfo"></div>
+  <div class="pop-list" id="dList"></div>
+</div>
+
+<script>
+/* ===== 数据（来自 crates/carre-core/assets/connector-codes/geely.json） ===== */
+const RAW = [{"c":"CA01","n":"接仪表线束 1 线束连接器","r":""},{"c":"CA02","n":"接仪表线束 2 线束连接器","r":""},{"c":"CA03","n":"接仪表线束 3 线束连接器","r":""},{"c":"CA04","n":"接底板线束连接器","r":""},{"c":"CA05","n":"室外温度传感器线束连接器","r":""},{"c":"CA06","n":"左侧日行灯 / 左前雾灯线束连接器（两厢：左前雾灯线束连接器）","r":""},{"c":"CA07","n":"左前轮速传感器线束连接器","r":""},{"c":"CA08","n":"接室内保险丝、继电器盒线束连接器 1","r":""},{"c":"CA09","n":"接室内保险丝、继电器盒线束连接器 2","r":""},{"c":"CA10","n":"接室内保险丝、继电器盒线束连接器 3","r":""},{"c":"CA11","n":"左前碰撞传感器线束连接器","r":""},{"c":"CA12","n":"左前组合大灯线束连接器","r":""},{"c":"CA13","n":"ABS 控制模块线束连接器","r":""},{"c":"CA14","n":"前刮水器电机电线束连接器","r":""},{"c":"CA15","n":"低音喇叭线束连接器","r":""},{"c":"CA16","n":"冷却风扇线束连接器","r":""},{"c":"CA17","n":"高音喇叭线束连接器","r":""},{"c":"CA18","n":"右前组合大灯线束连接器（CA18 两厢 — 右前组合大灯线束连接器）","r":""},{"c":"CA19","n":"机舱微动接触开关线束连接器","r":""},{"c":"CA20","n":"制动液液位传感器线束连接器","r":""},{"c":"CA21","n":"右前碰撞传感器线束连接器","r":""},{"c":"CA22","n":"A/C 压力开关线束连接器","r":""},{"c":"CA23","n":"右侧日行灯 / 右前雾灯线束连接器（两厢：右前雾灯线束连接器）","r":""},{"c":"CA24","n":"前刮水器电机电线束连接器","r":""},{"c":"CA25","n":"后刮水器电机电线束连接器","r":"两厢"},{"c":"CA26","n":"右前轮速传感器线束连接器","r":""},{"c":"CA27","n":"接发动机线束连接器","r":""},{"c":"EN01","n":"发动机控制模块线束连接器","r":""},{"c":"EN02","n":"前氧传感器线束连接器","r":""},{"c":"EN03","n":"后氧传感器线束连接器","r":""},{"c":"EN04","n":"接仪表线束连接器","r":""},{"c":"EN05","n":"动力转向开关线束连接器","r":""},{"c":"EN06","n":"压缩机线束连接器","r":""},{"c":"EN07","n":"发电机线束连接器","r":""},{"c":"EN08","n":"爆震传感器线束连接器","r":""},{"c":"EN09","n":"机油压力传感器线束连接器","r":""},{"c":"EN10","n":"VVT 电磁阀线束连接器","r":""},{"c":"EN11","n":"1 缸喷油器线束连接器","r":""},{"c":"EN12","n":"2 缸喷油器线束连接器","r":""},{"c":"EN13","n":"3 缸喷油器线束连接器","r":""},{"c":"EN14","n":"4 缸喷油器线束连接器","r":""},{"c":"EN15","n":"凸轮轴位置传感器线束连接器","r":""},{"c":"EN16","n":"进气压力温度传感器线束连接器","r":""},{"c":"EN17","n":"怠速控制阀线束连接器","r":""},{"c":"EN18","n":"启动机线束连接器","r":""},{"c":"EN19","n":"点火线圈 1 线束连接器","r":""},{"c":"EN20","n":"点火线圈 2 线束连接器","r":""},{"c":"EN21","n":"车速传感器线束连接器","r":""},{"c":"EN22","n":"倒档开关线束连接器","r":""},{"c":"EN23","n":"发动机冷却液传感器线束连接器","r":""},{"c":"EN24","n":"碳罐电磁阀线束连接器","r":""},{"c":"EN26","n":"发动机转速传感器线束连接器","r":""},{"c":"EN27","n":"节气门位置传感器线束连接器","r":""},{"c":"EN28","n":"接机舱配电盒线束连接器","r":""},{"c":"EN29","n":"发电机（接线片）","r":""},{"c":"EN30","n":"启动机吸铁","r":""},{"c":"EN31","n":"接发动机舱保险丝、继电器盒（1）","r":""},{"c":"EN32","n":"接发动机舱保险丝、继电器盒（2）","r":""},{"c":"EN33","n":"蓄电池接线片","r":""},{"c":"EN34","n":"蓄电池保险盒接线片","r":""},{"c":"EO01","n":"ECM(E) 线束连接器","r":""},{"c":"EO02","n":"前氧传感器线束连接器","r":""},{"c":"EO03","n":"后氧传感器线束连接器","r":""},{"c":"EO04","n":"接仪表线束连接器","r":""},{"c":"EO06","n":"压缩机线束连接器","r":""},{"c":"EO07","n":"发电机线束连接器","r":""},{"c":"EO08","n":"爆震传感器线束连接器","r":""},{"c":"EO09","n":"机油压力开关线束连接器","r":""},{"c":"EO10","n":"VVT 电磁阀线束连接器","r":""},{"c":"EO11","n":"燃油喷射器 1 线束连接器","r":""},{"c":"EO12","n":"燃油喷射器 2 线束连接器","r":""},{"c":"EO13","n":"燃油喷射器 3 线束连接器","r":""},{"c":"EO14","n":"燃油喷射器 4 线束连接器","r":""},{"c":"EO15","n":"凸轮轴位置传感器线束连接器","r":""},{"c":"EO16","n":"进气压力 / 温度传感器线束连接器","r":""},{"c":"EO18","n":"启动机线束连接器","r":""},{"c":"EO19","n":"点火线圈线束连接器","r":""},{"c":"EO21","n":"车速传感器线束连接器","r":""},{"c":"EO22","n":"倒档开关线束连接器","r":""},{"c":"EO23","n":"冷却液温度传感器线束连接器","r":""},{"c":"EO24","n":"碳罐电磁阀线束连接器","r":""},{"c":"EO26","n":"曲轴位置传感器线束连接器","r":""},{"c":"EO27","n":"电子节气门体线束连接器","r":""},{"c":"EO28","n":"接机舱配电盒（3）","r":""},{"c":"EO29","n":"发电机（接线片）","r":""},{"c":"EO30","n":"启动机电线束连接器","r":""},{"c":"EO31","n":"接机舱配电盒（1）","r":""},{"c":"EO32","n":"接机舱配电盒（2）","r":""},{"c":"EO33","n":"蓄电池接线片","r":""},{"c":"EO34","n":"蓄电池保险盒接线片","r":""},{"c":"EO35","n":"ECM(C) 线束连接器","r":""},{"c":"EO36","n":"接仪表线束连接器（2）","r":""},{"c":"IP01","n":"多功能仪表线束连接器","r":""},{"c":"IP02","n":"组合仪表至多功能仪表线束连接器","r":""},{"c":"IP03","n":"组合仪表线束连接器","r":""},{"c":"IP04","n":"阳光传感器线束连接器","r":""},{"c":"IP05","n":"接室内保险丝、继电器盒线束连接器","r":""},{"c":"IP06","n":"接发动机舱线束连接器","r":""},{"c":"IP07","n":"接发动机舱线束连接器","r":""},{"c":"IP08","n":"接发动机舱线束连接器","r":""},{"c":"IP09","n":"接顶棚线束连接器","r":""},{"c":"IP10","n":"接底板线束连接器","r":""},{"c":"IP11","n":"接底板线束连接器","r":""},{"c":"IP12","n":"诊断接口线束连接器","r":""},{"c":"IP13","n":"仪表板背光调节开关线束连接器","r":""},{"c":"IP14","n":"行李舱开启开关线束连接器","r":""},{"c":"IP15","n":"防盗指示灯线束连接器","r":""},{"c":"IP16","n":"前大灯调节开关线束连接器","r":""},{"c":"IP17","n":"里程表切换开关线束连接器","r":""},{"c":"IP18","n":"灯光组合开关线束连接器","r":""},{"c":"IP19","n":"刮水器组合开关线束连接器","r":""},{"c":"IP20","n":"时钟弹簧 2（驾驶员安全气囊）线束连接器","r":""},{"c":"IP21","n":"电子防盗天线线束连接器","r":""},{"c":"IP22","n":"时钟弹簧 1（喇叭开关）线束连接器","r":""},{"c":"IP23","n":"点火开关线束连接器","r":""},{"c":"IP24","n":"钥匙防忘线束连接器","r":""},{"c":"IP25","n":"发动机电子防盗控制器线束连接器 1","r":""},{"c":"IP26","n":"发动机电子防盗控制器线束连接器 2","r":""},{"c":"IP27","n":"车身控制模块 3 线束连接器","r":""},{"c":"IP28","n":"车身控制模块 2 线束连接器","r":""},{"c":"IP29","n":"车身控制模块 1 线束连接器","r":""},{"c":"IP30","n":"制动灯开关线束连接器","r":""},{"c":"IP31","n":"危险警示灯开关线束连接器","r":""},{"c":"IP32","n":"音响主机 2 线束连接器","r":""},{"c":"IP33","n":"音响主机 1 线束连接器","r":""},{"c":"IP35","n":"安全气囊模块 1 线束连接器","r":""},{"c":"IP36","n":"安全气囊模块 3 线束连接器","r":""},{"c":"IP37","n":"点烟器+照明线束连接器","r":""},{"c":"IP38","n":"胎压监测系统线束连接器","r":""},{"c":"IP39","n":"室内温度传感器线束连接器","r":""},{"c":"IP40","n":"空调控制模块线束连接器","r":""},{"c":"IP41","n":"后雾灯开关线束连接器","r":""},{"c":"IP42","n":"备用电源线束连接器","r":""},{"c":"IP43","n":"手套箱灯开关线束连接器","r":""},{"c":"IP44","n":"手套箱灯开关线束连接器","r":""},{"c":"IP45","n":"接空调执行器线束连接器","r":""},{"c":"IP46","n":"乘员侧安全气囊线束连接器","r":""},{"c":"IP47","n":"手套箱灯线束连接器","r":""},{"c":"IP48","n":"接发动机线束连接器","r":""},{"c":"IP49","n":"接底板线束（右）线束连接器","r":""},{"c":"IP50","n":"接油门踏板位置传感器（4G15-D）","r":""},{"c":"IP51","n":"接发动机线束（4G15-D）","r":""},{"c":"RF01","n":"接仪表线束连接器","r":""},{"c":"RF02","n":"驾驶员侧侧气帘线束连接器","r":""},{"c":"RF03","n":"乘员侧侧气帘线束连接器","r":""},{"c":"RF04","n":"驾驶员侧化妆镜灯线束连接器","r":""},{"c":"RF05","n":"乘员侧化妆镜灯线束连接器","r":""},{"c":"RF06","n":"室内灯 + 天窗开关线束连接器","r":""},{"c":"RF07","n":"中间顶灯线束连接器","r":"带天窗"},{"c":"RF08","n":"天窗模块线束连接器","r":""},{"c":"SO01","n":"接仪表线束连接器","r":""},{"c":"SO02","n":"接仪表线束连接器","r":""},{"c":"SO03","n":"接仪表线束连接器","r":""},{"c":"SO05","n":"接右前门线束连接器","r":""},{"c":"SO07","n":"接左前门线束连接器","r":""},{"c":"SO08","n":"安全气囊模块 2 线束连接器","r":""},{"c":"SO09","n":"左前座椅加热开关线束连接器","r":""},{"c":"SO10","n":"右前座椅加热开关线束连接器","r":""},{"c":"SO11","n":"接室内保险丝、继电器盒线束连接器","r":""},{"c":"SO12","n":"接机舱线束连接器","r":""},{"c":"SO13","n":"驻车制动开关线束连接器","r":""},{"c":"SO14","n":"接右后门线束连接器","r":""},{"c":"SO15","n":"右侧碰撞传感器线束连接器","r":""},{"c":"SO16","n":"乘员安全带预紧线束连接器","r":""},{"c":"SO17","n":"乘员侧侧安全气囊线束连接器","r":""},{"c":"SO18","n":"乘员识别传感器线束连接器","r":""},{"c":"SO19","n":"右前座椅加热器线束连接器","r":""},{"c":"SO20","n":"乘员侧安全带开关线束连接器","r":""},{"c":"SO21","n":"驾驶员侧安全带开关线束连接器","r":""},{"c":"SO22","n":"左前座椅线束连接器","r":""},{"c":"SO23","n":"驾驶员侧侧气囊线束连接器","r":""},{"c":"SO24","n":"电动窗控制单元线束连接器（不防夹）","r":""},{"c":"SO25","n":"驾驶员侧安全带预紧线束连接器","r":""},{"c":"SO26","n":"驾驶员侧面碰撞传感器线束连接器","r":""},{"c":"SO27","n":"接左后门线束连接器","r":""},{"c":"SO28","n":"左后轮速传感器线束连接器","r":""},{"c":"SO29","n":"燃油泵线束连接器","r":""},{"c":"SO30","n":"右后轮速传感器线束连接器","r":""},{"c":"SO31","n":"右后扬声器线束连接器","r":""},{"c":"SO32","n":"左后扬声器线束连接器","r":""},{"c":"SO33","n":"高位制动灯线束连接器","r":"三厢"},{"c":"SO34","n":"行李舱灯线束连接器","r":""},{"c":"SO35","n":"接行李舱线束连接器","r":"三厢"},{"c":"SO36","n":"后除霜正极线束连接器","r":"三厢"},{"c":"SO37","n":"右后组合尾灯线束连接器","r":""},{"c":"SO38","n":"接尾门线束连接器","r":"两厢"},{"c":"SO39","n":"防盗喇叭线束连接器","r":""},{"c":"SO40","n":"倒车模块线束连接器","r":""},{"c":"SO41","n":"左后组合尾灯线束连接器","r":""},{"c":"SO42","n":"左倒车雷达传感器线束连接器","r":""},{"c":"SO43","n":"左中倒车雷达传感器线束连接器","r":""},{"c":"SO44","n":"右中倒车雷达传感器线束连接器","r":""},{"c":"SO45","n":"右倒车雷达传感器线束连接器","r":""},{"c":"SO46","n":"接底板线束连接器","r":"两厢"},{"c":"SO47","n":"后刮水器电机线束连接器","r":"两厢"},{"c":"SO48","n":"左牌照灯线束连接器","r":"两厢"},{"c":"SO49","n":"右牌照灯线束连接器","r":"两厢"},{"c":"SO50","n":"后除霜负极线束连接器","r":"两厢"},{"c":"SO51","n":"接底板线束连接器","r":"三厢"},{"c":"SO52","n":"接后保险杠线束连接器","r":"三厢"},{"c":"SO54","n":"行李舱锁线束连接器","r":"三厢"},{"c":"SO55","n":"后背箱锁线束连接器","r":"两厢"},{"c":"SO57","n":"接行李舱线束连接器","r":"三厢"},{"c":"SO58","n":"左牌照灯线束连接器","r":"三厢"},{"c":"SO59","n":"右牌照灯线束连接器","r":"三厢"},{"c":"SO60","n":"左后雾灯线束连接器","r":"三厢"},{"c":"SO61","n":"右后雾灯线束连接器","r":"三厢"},{"c":"SO62","n":"后除霜正极线束连接器","r":"两厢"},{"c":"SO63","n":"高位制动灯线束连接器","r":"两厢"},{"c":"SO64","n":"天线电源","r":"两厢"},{"c":"DR01","n":"左前门接底板线束连接器","r":""},{"c":"DR02","n":"左前玻璃升降电机线束连接器（不防夹）","r":""},{"c":"DR03","n":"左前玻璃升降电机线束连接器（带防夹）","r":""},{"c":"DR04","n":"左前高音扬声器线束连接器","r":""},{"c":"DR05","n":"左侧车外后视镜线束连接器","r":""},{"c":"DR06","n":"左前门锁电机线束连接器","r":""},{"c":"DR07","n":"左门迎宾灯线束连接器","r":""},{"c":"DR08","n":"左前玻璃升降开关线束连接器","r":""},{"c":"DR09","n":"左前门扬声器线束连接器","r":""},{"c":"DR11","n":"右前门接底板线束连接器","r":""},{"c":"DR12","n":"右前玻璃升降电机线束连接器（不防夹）","r":""},{"c":"DR13","n":"右前玻璃升降电机线束连接器（带防夹）","r":""},{"c":"DR14","n":"右前高音扬声器线束连接器","r":""},{"c":"DR15","n":"右侧车外后视镜连接器","r":""},{"c":"DR16","n":"右前门锁线束连接器","r":""},{"c":"DR17","n":"右门迎宾灯连接器","r":""},{"c":"DR18","n":"右前玻璃升降开关线束连接器","r":""},{"c":"DR19","n":"右前门扬声器线束连接器","r":""},{"c":"DR21","n":"接底板线束连接器","r":""},{"c":"DR22","n":"左后玻璃升降电机电线束连接器（不防夹）","r":""},{"c":"DR23","n":"左后玻璃升降电机电线束连接器（带防夹）","r":""},{"c":"DR26","n":"左后门锁线束连接器","r":""},{"c":"DR28","n":"左后玻璃升降开关线束连接器","r":""},{"c":"DR31","n":"接底板线束连接器","r":""},{"c":"DR32","n":"右后门玻璃升降电机电线束连接器（不防夹）","r":""},{"c":"DR33","n":"右后门玻璃升降电机电线束连接器（带防夹）","r":""},{"c":"DR36","n":"右后门锁线束连接器","r":""},{"c":"DR38","n":"右后玻璃升降开关线束连接器","r":""}];
+const PREFIX_ORDER = ['CA', 'EN', 'EO', 'IP', 'RF', 'SO', 'DR'];
+const HARNESS_NAMES = {
+  CA: '发动机舱线束',
+  EN: '发动机线束',
+  EO: '发动机线束',
+  IP: '仪表板线束',
+  RF: '室内灯（顶棚）线束',
+  SO: '底板线束 / 行李舱线束（三厢）、背门线束（两厢）、后雾灯线束（三厢）',
+  DR: '门线束'
+};
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const prefixOf = code => (String(code || '').trim().match(/^[A-Za-z]+/) || [''])[0].toUpperCase();
+
+const byPrefix = new Map(PREFIX_ORDER.map(p => [p, []]));
+for (const entry of RAW) {
+  const prefix = prefixOf(entry.c) || '其他';
+  if (!byPrefix.has(prefix)) byPrefix.set(prefix, []);
+  byPrefix.get(prefix).push(entry);
+}
+const groups = Array.from(byPrefix.entries())
+  .map(([code, entries]) => ({
+    code,
+    name: HARNESS_NAMES[code] || (code === '其他' ? '未分组' : code + ' 线束'),
+    entries: entries.slice().sort((a, b) => {
+      const na = Number((a.c.match(/\d+$/) || [Number.MAX_SAFE_INTEGER])[0]);
+      const nb = Number((b.c.match(/\d+$/) || [Number.MAX_SAFE_INTEGER])[0]);
+      return na - nb || a.c.localeCompare(b.c);
+    })
+  }))
+  .filter(group => group.entries.length);
+const byGroup = Object.fromEntries(groups.map(group => [group.code, group]));
+const allEntries = groups.flatMap(group => group.entries);
+
+function entryOf(code) {
+  const key = String(code || '').trim().toLowerCase();
+  if (!key) return null;
+  return RAW.find(entry => entry.c.toLowerCase() === key) || null;
+}
+function matches(entry, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [entry.c || '', entry.n || '', entry.r || ''].join(' ').toLowerCase().includes(q);
+}
+
+const state = {
+  scheme: 'A',
+  code: 'CA01',
+  name: '接仪表线束 1 线束连接器',
+  nameAuto: true,
+  manual: false,
+  aGroup: 'CA',
+  aSearch: '',
+  aActive: 0,
+  bGroup: 'CA',
+  cGroup: 'CA',
+  cSearch: '',
+  cSelected: 'CA01',
+  dGroup: 'ALL',
+  dSearch: '',
+  dActive: 0
+};
+
+const dialogEl = $('#dialog');
+const popA = $('#popA');
+const popBGroup = $('#popBGroup');
+const popBCode = $('#popBCode');
+const popD = $('#popD');
+const modalC = $('#modalC');
+const nameInput = $('#nameInput');
+const trigA = $('#trigA');
+const trigBGroup = $('#trigBGroup');
+const trigBCode = $('#trigBCode');
+const trigC = $('#trigC');
+const trigD = $('#trigD');
+const aSearchInput = $('#aSearch');
+const aGroupsEl = $('#aGroups');
+const aInfo = $('#aInfo');
+const aListEl = $('#aList');
+const bGroupListEl = $('#bGroupList');
+const bSearchInput = $('#bSearch');
+const bCodeInfo = $('#bCodeInfo');
+const bListEl = $('#bCodeList');
+const cGroupsEl = $('#cGroups');
+const cSearchInput = $('#cSearch');
+const cInfo = $('#cInfo');
+const cListEl = $('#cList');
+const cPreview = $('#cPreview');
+const cConfirm = $('#cConfirm');
+const dSearchInput = $('#dSearch');
+const dChipsEl = $('#dChips');
+const dInfo = $('#dInfo');
+const dListEl = $('#dList');
+
+/* ===== 稳定性测量 ===== */
+let monitor = { ready: false };
+
+function activeCodeField() {
+  return document.querySelector(`.scheme-field[data-scheme-field="${state.scheme}"]`);
+}
+function renderMonitor() {
+  const mDialog = $('#mDialog');
+  const mField = $('#mField');
+  const badge = $('#monitorBadge');
+  if (!monitor.ready) {
+    mDialog.textContent = '—';
+    mField.textContent = '—';
+    badge.textContent = '测量中';
+    badge.className = 'monitor-badge';
+    return;
+  }
+  mDialog.innerHTML = monitor.dialogMax.toFixed(1) + '<small>px</small>';
+  mField.innerHTML = monitor.fieldMax.toFixed(1) + '<small>px</small>';
+  const max = Math.max(monitor.dialogMax, monitor.fieldMax);
+  const stable = max < 0.6;
+  badge.textContent = stable ? '布局稳定' : '检测到位移';
+  badge.className = 'monitor-badge' + (stable ? '' : ' warn');
+}
+function measureMonitor() {
+  if (!monitor.ready) return;
+  const dialogHeight = dialogEl.getBoundingClientRect().height;
+  const fieldEl = activeCodeField();
+  const fieldHeight = fieldEl ? fieldEl.getBoundingClientRect().height : 0;
+  monitor.dialogMax = Math.max(monitor.dialogMax, Math.abs(dialogHeight - monitor.dialogBase));
+  monitor.fieldMax = Math.max(monitor.fieldMax, Math.abs(fieldHeight - monitor.fieldBase));
+  renderMonitor();
+}
+function initMonitor() {
+  monitor = { ready: false };
+  renderMonitor();
+  requestAnimationFrame(() => {
+    const dialogHeight = dialogEl.getBoundingClientRect().height;
+    const fieldEl = activeCodeField();
+    const fieldHeight = fieldEl ? fieldEl.getBoundingClientRect().height : 0;
+    monitor = {
+      ready: true,
+      dialogBase: dialogHeight,
+      fieldBase: fieldHeight,
+      dialogMax: 0,
+      fieldMax: 0
+    };
+    renderMonitor();
+  });
+}
+
+/* ===== 触发器与模式同步 ===== */
+function fillCodeTrigger(trigger, code, entry, emptyText) {
+  if (!trigger) return;
+  const pill = $('.code-pill', trigger);
+  const text = $('.trigger-text', trigger);
+  const clear = $('.trigger-clear', trigger);
+  if (!code) {
+    if (pill) pill.hidden = true;
+    if (clear) clear.hidden = true;
+    text.textContent = emptyText;
+    text.classList.add('is-placeholder');
+    trigger.title = '';
+    return;
+  }
+  if (pill) {
+    pill.hidden = false;
+    pill.textContent = code;
+  }
+  if (clear) clear.hidden = false;
+  text.classList.remove('is-placeholder');
+  text.textContent = entry ? entry.n : '自定义编号（不在当前代号册）';
+  trigger.title = entry ? `${entry.c} · ${entry.n}${entry.r ? '（' + entry.r + '）' : ''}` : code;
+}
+
+function syncUI() {
+  const entry = entryOf(state.code);
+  if (entry) state.bGroup = prefixOf(entry.c);
+  const note = entry && entry.r ? `车型 / 配置：${entry.r}` : '';
+  $$('.note-slot').forEach(el => {
+    el.textContent = note;
+    el.title = note;
+  });
+
+  fillCodeTrigger(trigA, state.code, entry, '按线束 → 接插件选择');
+  fillCodeTrigger(trigC, state.code, entry, '按线束 → 接插件选择');
+  fillCodeTrigger(trigD, state.code, entry, '按线束 → 接插件选择');
+  fillCodeTrigger(trigBCode, state.code, entry, '选择接插件代号');
+
+  const group = byGroup[state.bGroup] || groups[0];
+  $('#bGroupCode').textContent = group.code;
+  $('#bGroupText').textContent = group.name;
+  trigBGroup.title = `${group.code} · ${group.name}（${group.entries.length} 条）`;
+
+  if (nameInput.value !== state.name) nameInput.value = state.name;
+  $$('.manual-code').forEach(input => {
+    if (document.activeElement !== input && input.value !== state.code) input.value = state.code;
+  });
+  $$('[data-mode-btn]').forEach(btn => {
+    btn.textContent = state.manual ? '从代号册选择' : '手动输入新编号';
+  });
+  $$('.catalog-trigger').forEach(el => { el.hidden = state.manual; });
+  $$('[data-b-select]').forEach(el => { el.hidden = state.manual; });
+  $$('.manual-code').forEach(el => { el.hidden = !state.manual; });
+}
+
+/* ===== 浮层定位与开关 ===== */
+let activePop = null;
+
+function positionPopover(pop, trigger) {
+  pop.style.left = '0px';
+  pop.style.top = '0px';
+  const rect = trigger.getBoundingClientRect();
+  const popWidth = pop.offsetWidth;
+  const popHeight = pop.offsetHeight;
+  const viewportW = window.innerWidth;
+  const viewportH = window.innerHeight;
+  let left = rect.left;
+  let top = rect.bottom + 6;
+  if (left + popWidth > viewportW - 8) left = Math.max(8, viewportW - popWidth - 8);
+  if (top + popHeight > viewportH - 8) top = Math.max(8, rect.top - popHeight - 6);
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+
+function openPopover(pop, trigger) {
+  if (activePop && activePop.el !== pop) {
+    activePop.el.classList.remove('open');
+    activePop.trigger.classList.remove('open');
+  }
+  pop.classList.add('open');
+  trigger.classList.add('open');
+  activePop = { el: pop, trigger };
+  positionPopover(pop, trigger);
+  measureMonitor();
+}
+
+function closeAllPopovers() {
+  if (activePop) {
+    activePop.el.classList.remove('open');
+    activePop.trigger.classList.remove('open');
+    activePop = null;
+  }
+  $$('.popover.open').forEach(pop => pop.classList.remove('open'));
+  $$('.select-trigger.open').forEach(trigger => trigger.classList.remove('open'));
+}
+
+function repositionActivePopover() {
+  if (activePop && activePop.el.classList.contains('open')) {
+    positionPopover(activePop.el, activePop.trigger);
+  }
+}
+
+/* ===== 选号 / 清空 / 手动输入 ===== */
+function applyCode(code) {
+  const entry = entryOf(code);
+  state.code = entry ? entry.c : String(code || '').trim();
+  if (entry && (!state.name.trim() || state.nameAuto)) {
+    state.name = entry.n;
+    state.nameAuto = true;
+  }
+  closeAllPopovers();
+  closeC();
+  syncUI();
+  measureMonitor();
+}
+
+function clearCode() {
+  state.code = '';
+  closeAllPopovers();
+  syncUI();
+  measureMonitor();
+}
+
+$$('.trigger-clear').forEach(btn => {
+  btn.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    clearCode();
+  });
+});
+
+$$('[data-mode-btn]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.manual = !state.manual;
+    closeAllPopovers();
+    closeC();
+    syncUI();
+    measureMonitor();
+  });
+});
+
+$$('.manual-code').forEach(input => {
+  input.addEventListener('input', () => {
+    state.code = input.value;
+    syncUI();
+    measureMonitor();
+  });
+});
+
+nameInput.addEventListener('input', () => {
+  state.name = nameInput.value;
+  state.nameAuto = false;
+  measureMonitor();
+});
+
+function updateActiveRow(listEl, index) {
+  const rows = $$('.code-row', listEl);
+  rows.forEach((row, i) => row.classList.toggle('active', i === index));
+  const current = rows[index];
+  if (current) current.scrollIntoView({ block: 'nearest' });
+}
+
+/* ===== 方案 A：固定双栏浮层 ===== */
+function aSearchQuery() {
+  return state.aSearch.trim();
+}
+function aVisibleEntries() {
+  const q = aSearchQuery().toLowerCase();
+  if (q) return allEntries.filter(entry => matches(entry, q));
+  return (byGroup[state.aGroup] || groups[0]).entries;
+}
+function renderAGroups() {
+  const searching = Boolean(aSearchQuery());
+  aGroupsEl.innerHTML = groups.map(group => (
+    `<div class="group-item ${!searching && group.code === state.aGroup ? 'active' : ''}" data-group="${esc(group.code)}" title="${esc(group.code + ' · ' + group.name)}">` +
+      `<span class="g-code">${esc(group.code)}</span>` +
+      `<span class="g-name">${esc(group.name)}</span>` +
+      `<span class="g-count">${group.entries.length}</span>` +
+    `</div>`
+  )).join('');
+}
+function renderAList() {
+  const q = aSearchQuery();
+  const entries = aVisibleEntries();
+  const currentGroup = byGroup[state.aGroup] || groups[0];
+  aInfo.textContent = q
+    ? `全库搜索「${q}」 · ${entries.length} 条`
+    : `${currentGroup.code} · ${currentGroup.name} · ${entries.length} 条`;
+  if (!entries.length) {
+    aListEl.innerHTML = '<div class="empty">没有匹配的接插件代号</div>';
+    return;
+  }
+  if (state.aActive >= entries.length) state.aActive = 0;
+  aListEl.innerHTML = entries.map((entry, index) => (
+    `<div class="code-row ${index === state.aActive ? 'active' : ''} ${entry.c === state.code ? 'selected' : ''}" data-idx="${index}" data-code="${esc(entry.c)}" title="${esc(entry.c + ' · ' + entry.n)}">` +
+      (q ? `<span class="c-group-tag">${esc(prefixOf(entry.c))}</span>` : '') +
+      `<span class="c-code">${esc(entry.c)}</span>` +
+      `<span class="c-name">${esc(entry.n || '（未填名称）')}</span>` +
+      (entry.r ? `<span class="c-note" title="${esc(entry.r)}">${esc(entry.r)}</span>` : '') +
+    `</div>`
+  )).join('');
+}
+function renderA() {
+  renderAGroups();
+  renderAList();
+}
+function openA() {
+  if (state.manual) return;
+  const entry = entryOf(state.code);
+  state.aGroup = (entry && prefixOf(entry.c)) || state.aGroup || 'CA';
+  state.aSearch = '';
+  aSearchInput.value = '';
+  const list = (byGroup[state.aGroup] || groups[0]).entries;
+  const hit = list.findIndex(entry => entry.c === state.code);
+  state.aActive = hit >= 0 ? hit : 0;
+  renderA();
+  aListEl.scrollTop = 0;
+  openPopover(popA, trigA);
+  aSearchInput.focus();
+  measureMonitor();
+}
+
+trigA.addEventListener('click', () => {
+  if (state.manual) return;
+  if (popA.classList.contains('open')) {
+    closeAllPopovers();
+    return;
+  }
+  openA();
+});
+aGroupsEl.addEventListener('click', event => {
+  const item = event.target.closest('.group-item');
+  if (!item) return;
+  state.aGroup = item.dataset.group;
+  state.aSearch = '';
+  aSearchInput.value = '';
+  state.aActive = 0;
+  renderA();
+  aListEl.scrollTop = 0;
+  aSearchInput.focus();
+  measureMonitor();
+});
+aListEl.addEventListener('click', event => {
+  const row = event.target.closest('.code-row');
+  if (!row) return;
+  applyCode(row.dataset.code);
+});
+aListEl.addEventListener('mouseover', event => {
+  const row = event.target.closest('.code-row');
+  if (!row) return;
+  const index = Number(row.dataset.idx);
+  if (index === state.aActive) return;
+  state.aActive = index;
+  $$('.code-row', aListEl).forEach((item, i) => item.classList.toggle('active', i === index));
+});
+aSearchInput.addEventListener('input', () => {
+  state.aSearch = aSearchInput.value;
+  state.aActive = 0;
+  renderA();
+  aListEl.scrollTop = 0;
+  measureMonitor();
+});
+aSearchInput.addEventListener('keydown', event => {
+  const entries = aVisibleEntries();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!entries.length) return;
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    state.aActive = (state.aActive + delta + entries.length) % entries.length;
+    updateActiveRow(aListEl, state.aActive);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const hit = entries[state.aActive];
+    if (hit) applyCode(hit.c);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAllPopovers();
+    trigA.focus();
+  }
+});
+
+/* ===== 方案 B：两级字段联动 ===== */
+function bSearchQuery() {
+  return (bSearchInput.value || '').trim().toLowerCase();
+}
+function bVisibleEntries() {
+  const group = byGroup[state.bGroup] || groups[0];
+  const q = bSearchQuery();
+  return q ? group.entries.filter(entry => matches(entry, q)) : group.entries;
+}
+function renderBGroupList() {
+  bGroupListEl.innerHTML = groups.map(group => (
+    `<div class="group-item ${group.code === state.bGroup ? 'active' : ''}" data-group="${esc(group.code)}" title="${esc(group.code + ' · ' + group.name)}">` +
+      `<span class="g-code">${esc(group.code)}</span>` +
+      `<span class="g-name">${esc(group.name)}</span>` +
+      `<span class="g-count">${group.entries.length}</span>` +
+    `</div>`
+  )).join('');
+}
+function renderBCodeList() {
+  const group = byGroup[state.bGroup] || groups[0];
+  const entries = bVisibleEntries();
+  const q = bSearchQuery();
+  bCodeInfo.textContent = q
+    ? `${group.code} 内搜索「${q}」 · ${entries.length} 条`
+    : `${group.code} · ${group.name} · ${entries.length} 条`;
+  if (!entries.length) {
+    bListEl.innerHTML = '<div class="empty">当前线束分类下没有匹配项</div>';
+    return;
+  }
+  bListEl.innerHTML = entries.map(entry => (
+    `<div class="code-row ${entry.c === state.code ? 'selected' : ''}" data-code="${esc(entry.c)}" title="${esc(entry.c + ' · ' + entry.n)}">` +
+      `<span class="c-code">${esc(entry.c)}</span>` +
+      `<span class="c-name">${esc(entry.n || '（未填名称）')}</span>` +
+      (entry.r ? `<span class="c-note" title="${esc(entry.r)}">${esc(entry.r)}</span>` : '') +
+    `</div>`
+  )).join('');
+}
+function openBGroupPanel() {
+  renderBGroupList();
+  openPopover(popBGroup, trigBGroup);
+  measureMonitor();
+}
+function openBCodePanel() {
+  const group = byGroup[state.bGroup] || groups[0];
+  state.bGroup = group.code;
+  bSearchInput.value = '';
+  renderBCodeList();
+  bListEl.scrollTop = 0;
+  openPopover(popBCode, trigBCode);
+  bSearchInput.focus();
+  measureMonitor();
+}
+
+trigBGroup.addEventListener('click', () => {
+  if (state.manual) return;
+  if (popBGroup.classList.contains('open')) closeAllPopovers();
+  else openBGroupPanel();
+});
+trigBCode.addEventListener('click', () => {
+  if (state.manual) return;
+  if (popBCode.classList.contains('open')) closeAllPopovers();
+  else openBCodePanel();
+});
+bGroupListEl.addEventListener('click', event => {
+  const item = event.target.closest('.group-item');
+  if (!item) return;
+  const nextGroup = item.dataset.group;
+  state.bGroup = nextGroup;
+  const current = entryOf(state.code);
+  if (!current || prefixOf(current.c) !== nextGroup) {
+    state.code = '';
+  }
+  syncUI();
+  closeAllPopovers();
+  openBCodePanel();
+  measureMonitor();
+});
+bListEl.addEventListener('click', event => {
+  const row = event.target.closest('.code-row');
+  if (!row) return;
+  applyCode(row.dataset.code);
+});
+bSearchInput.addEventListener('input', () => {
+  renderBCodeList();
+  bListEl.scrollTop = 0;
+  measureMonitor();
+});
+bSearchInput.addEventListener('keydown', event => {
+  const entries = bVisibleEntries();
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    if (entries[0]) applyCode(entries[0].c);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAllPopovers();
+    trigBCode.focus();
+  }
+});
+
+/* ===== 方案 C：大选择器弹窗 ===== */
+function cSearchQuery() {
+  return state.cSearch.trim().toLowerCase();
+}
+function cVisibleEntries() {
+  const q = cSearchQuery();
+  if (q) return allEntries.filter(entry => matches(entry, q));
+  return (byGroup[state.cGroup] || groups[0]).entries;
+}
+function renderCGroups() {
+  cGroupsEl.innerHTML = groups.map(group => (
+    `<div class="group-item ${group.code === state.cGroup ? 'active' : ''}" data-group="${esc(group.code)}" title="${esc(group.code + ' · ' + group.name)}">` +
+      `<span class="g-code">${esc(group.code)}</span>` +
+      `<span class="g-name">${esc(group.name)}</span>` +
+      `<span class="g-count">${group.entries.length}</span>` +
+    `</div>`
+  )).join('');
+}
+function updateCPreview() {
+  const selected = entryOf(state.cSelected);
+  cPreview.textContent = selected
+    ? `已选：${selected.c} · ${selected.n}${selected.r ? '（' + selected.r + '）' : ''}`
+    : '尚未选择接插件代号';
+  cConfirm.disabled = !selected;
+  cConfirm.classList.toggle('disabled', !selected);
+}
+function selectC(code, scrollTo = false) {
+  state.cSelected = code;
+  $$('.picker-row', cListEl).forEach(row => {
+    const active = row.dataset.code === code;
+    row.classList.toggle('selected', active);
+    if (active && scrollTo) row.scrollIntoView({ block: 'nearest' });
+  });
+  updateCPreview();
+}
+function renderCList() {
+  const q = cSearchQuery();
+  const entries = cVisibleEntries();
+  const currentGroup = byGroup[state.cGroup] || groups[0];
+  cInfo.textContent = q
+    ? `全库搜索「${q}」 · ${entries.length} 条`
+    : `${currentGroup.code} · ${currentGroup.name} · ${entries.length} 条`;
+  if (!entries.length) {
+    cListEl.innerHTML = '<div class="empty">没有匹配的接插件代号</div>';
+  } else {
+    cListEl.innerHTML = entries.map(entry => (
+      `<div class="picker-row ${entry.c === state.cSelected ? 'selected' : ''}" data-code="${esc(entry.c)}" title="${esc(entry.c + ' · ' + entry.n)}">` +
+        `<span class="c-code">${q ? `<i class="mini-tag">${esc(prefixOf(entry.c))}</i>` : ''}${esc(entry.c)}</span>` +
+        `<span class="c-name">${esc(entry.n || '（未填名称）')}</span>` +
+        `<span class="c-note-cell" title="${esc(entry.r || '')}">${esc(entry.r || '—')}</span>` +
+      `</div>`
+    )).join('');
+  }
+  updateCPreview();
+  cListEl.scrollTop = 0;
+}
+function renderC() {
+  renderCGroups();
+  renderCList();
+}
+function openC() {
+  if (state.manual) return;
+  const current = entryOf(state.code);
+  state.cSelected = current ? current.c : '';
+  state.cGroup = (current && prefixOf(current.c)) || state.bGroup || 'CA';
+  state.cSearch = '';
+  cSearchInput.value = '';
+  renderC();
+  modalC.classList.add('open');
+  modalC.setAttribute('aria-hidden', 'false');
+  setTimeout(() => cSearchInput.focus(), 20);
+  measureMonitor();
+}
+function closeC() {
+  if (!modalC.classList.contains('open')) return;
+  modalC.classList.remove('open');
+  modalC.setAttribute('aria-hidden', 'true');
+}
+function confirmC() {
+  if (!entryOf(state.cSelected)) return;
+  const chosen = state.cSelected;
+  closeC();
+  applyCode(chosen);
+}
+function moveCSelection(delta) {
+  const entries = cVisibleEntries();
+  if (!entries.length) return;
+  let index = entries.findIndex(entry => entry.c === state.cSelected);
+  if (index < 0) index = delta > 0 ? 0 : entries.length - 1;
+  else index = (index + delta + entries.length) % entries.length;
+  selectC(entries[index].c, true);
+}
+
+trigC.addEventListener('click', () => {
+  if (state.manual) return;
+  openC();
+});
+$('#cClose').addEventListener('click', closeC);
+$('#cCancel').addEventListener('click', closeC);
+cConfirm.addEventListener('click', confirmC);
+modalC.addEventListener('click', event => {
+  if (event.target === modalC) closeC();
+});
+cGroupsEl.addEventListener('click', event => {
+  const item = event.target.closest('.group-item');
+  if (!item) return;
+  state.cGroup = item.dataset.group;
+  state.cSearch = '';
+  cSearchInput.value = '';
+  renderCGroups();
+  renderCList();
+  cSearchInput.focus();
+  measureMonitor();
+});
+cListEl.addEventListener('click', event => {
+  const row = event.target.closest('.picker-row');
+  if (!row) return;
+  selectC(row.dataset.code);
+});
+cListEl.addEventListener('dblclick', event => {
+  const row = event.target.closest('.picker-row');
+  if (!row) return;
+  selectC(row.dataset.code);
+  confirmC();
+});
+cSearchInput.addEventListener('input', () => {
+  state.cSearch = cSearchInput.value;
+  renderCList();
+  measureMonitor();
+});
+cSearchInput.addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    moveCSelection(event.key === 'ArrowDown' ? 1 : -1);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const entries = cVisibleEntries();
+    const selectedVisible = entries.some(entry => entry.c === state.cSelected);
+    if (!selectedVisible && entries[0]) selectC(entries[0].c, true);
+    confirmC();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeC();
+    trigC.focus();
+  }
+});
+
+/* ===== 方案 D：单栏搜索分组 ===== */
+function dSearchQuery() {
+  return state.dSearch.trim().toLowerCase();
+}
+function dFilteredGroups() {
+  const q = dSearchQuery();
+  const scope = state.dGroup === 'ALL' ? groups : groups.filter(group => group.code === state.dGroup);
+  return scope
+    .map(group => ({ ...group, matches: q ? group.entries.filter(entry => matches(entry, q)) : group.entries }))
+    .filter(group => group.matches.length);
+}
+function dFlatEntries() {
+  return dFilteredGroups().flatMap(group => group.matches);
+}
+function renderDChips() {
+  const chip = (code, label, count, title) => (
+    `<button type="button" class="chip ${state.dGroup === code ? 'active' : ''}" data-group="${esc(code)}" title="${esc(title)}">` +
+      `${esc(label)} <span>${count}</span>` +
+    `</button>`
+  );
+  dChipsEl.innerHTML =
+    chip('ALL', '全部', allEntries.length, '全部线束') +
+    groups.map(group => chip(group.code, group.code, group.entries.length, `${group.code} · ${group.name}`)).join('');
+}
+function renderDList() {
+  const q = dSearchQuery();
+  const filtered = dFilteredGroups();
+  const total = filtered.reduce((sum, group) => sum + group.matches.length, 0);
+  const currentGroup = byGroup[state.dGroup];
+  if (q) {
+    dInfo.textContent = `${state.dGroup === 'ALL' ? '全库' : state.dGroup}搜索「${q}」 · ${total} 条`;
+  } else if (state.dGroup === 'ALL') {
+    dInfo.textContent = `全部线束 · ${total} 条`;
+  } else {
+    dInfo.textContent = `${state.dGroup} · ${(currentGroup && currentGroup.name) || ''} · ${total} 条`;
+  }
+  if (!filtered.length) {
+    dListEl.innerHTML = '<div class="empty">没有匹配的接插件代号</div>';
+    return;
+  }
+  let flatIndex = 0;
+  let html = '';
+  for (const group of filtered) {
+    html += `<div class="d-group-head"><span>${esc(group.code)} · ${esc(group.name)}</span><span>${group.matches.length}</span></div>`;
+    for (const entry of group.matches) {
+      html += (
+        `<div class="code-row ${flatIndex === state.dActive ? 'active' : ''} ${entry.c === state.code ? 'selected' : ''}" data-idx="${flatIndex}" data-code="${esc(entry.c)}" title="${esc(entry.c + ' · ' + entry.n)}">` +
+          `<span class="c-code">${esc(entry.c)}</span>` +
+          `<span class="c-name">${esc(entry.n || '（未填名称）')}</span>` +
+          (entry.r ? `<span class="c-note" title="${esc(entry.r)}">${esc(entry.r)}</span>` : '') +
+        `</div>`
+      );
+      flatIndex += 1;
+    }
+  }
+  dListEl.innerHTML = html;
+}
+function renderD(scrollTop = false) {
+  renderDChips();
+  renderDList();
+  if (scrollTop) dListEl.scrollTop = 0;
+}
+function openD() {
+  if (state.manual) return;
+  const current = entryOf(state.code);
+  state.dGroup = 'ALL';
+  state.dSearch = '';
+  dSearchInput.value = '';
+  const entries = dFlatEntries();
+  const hit = entries.findIndex(entry => entry.c === state.code);
+  state.dActive = hit >= 0 ? hit : 0;
+  renderD();
+  openPopover(popD, trigD);
+  const selected = dListEl.querySelector('.code-row.selected');
+  if (selected) selected.scrollIntoView({ block: 'center' });
+  else dListEl.scrollTop = 0;
+  dSearchInput.focus();
+  measureMonitor();
+}
+
+trigD.addEventListener('click', () => {
+  if (state.manual) return;
+  if (popD.classList.contains('open')) {
+    closeAllPopovers();
+    return;
+  }
+  openD();
+});
+dSearchInput.addEventListener('input', () => {
+  state.dSearch = dSearchInput.value;
+  state.dActive = 0;
+  renderDList();
+  dListEl.scrollTop = 0;
+  measureMonitor();
+});
+dChipsEl.addEventListener('click', event => {
+  const chip = event.target.closest('.chip');
+  if (!chip) return;
+  state.dGroup = chip.dataset.group;
+  state.dSearch = '';
+  dSearchInput.value = '';
+  state.dActive = 0;
+  renderD(true);
+  dSearchInput.focus();
+  measureMonitor();
+});
+dListEl.addEventListener('click', event => {
+  const row = event.target.closest('.code-row');
+  if (!row) return;
+  applyCode(row.dataset.code);
+});
+dListEl.addEventListener('mouseover', event => {
+  const row = event.target.closest('.code-row');
+  if (!row) return;
+  const index = Number(row.dataset.idx);
+  if (index === state.dActive) return;
+  state.dActive = index;
+  $$('.code-row', dListEl).forEach((item, i) => item.classList.toggle('active', i === index));
+});
+dSearchInput.addEventListener('keydown', event => {
+  const entries = dFlatEntries();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!entries.length) return;
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    state.dActive = (state.dActive + delta + entries.length) % entries.length;
+    $$('.code-row', dListEl).forEach((row, i) => row.classList.toggle('active', i === state.dActive));
+    const current = $(`.code-row[data-idx="${state.dActive}"]`, dListEl);
+    if (current) current.scrollIntoView({ block: 'nearest' });
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const hit = entries[state.dActive];
+    if (hit) applyCode(hit.c);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAllPopovers();
+    trigD.focus();
+  }
+});
+
+/* ===== 全局事件 ===== */
+document.addEventListener('pointerdown', event => {
+  if (event.target.closest('.popover, .js-trigger, .trigger-clear, .modal-mask')) return;
+  closeAllPopovers();
+});
+window.addEventListener('scroll', event => {
+  const target = event.target;
+  if (target && target.closest && target.closest('.popover, .picker-list, .picker-groups, .modal-mask')) return;
+  repositionActivePopover();
+}, true);
+window.addEventListener('resize', repositionActivePopover);
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (modalC.classList.contains('open')) {
+    event.preventDefault();
+    closeC();
+    return;
+  }
+  if (activePop) {
+    event.preventDefault();
+    const trigger = activePop.trigger;
+    closeAllPopovers();
+    trigger.focus();
+  }
+});
+$$('.js-trigger').forEach(trigger => {
+  trigger.addEventListener('keydown', event => {
+    if (event.target !== trigger) return;
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      trigger.click();
+    }
+  });
+});
+
+/* ===== 方案说明 ===== */
+const SCHEME_INFO = {
+  A: {
+    badge: '推荐 · 最接近现方案',
+    title: '方案 A · 固定双栏浮层',
+    desc: '点击编号字段，在下方展开固定 480 × 328 的浮层：左栏线束分类，右栏该分类下的接插件代号；输入关键词时自动跨全库搜索。',
+    points: [
+      '点击展开，不依赖 hover 自动切换列，消除级联抖动',
+      '面板宽高固定，分类与搜索结果只在内部滚动',
+      '字段里预留固定高度的备注行，选中带出「车型 / 配置」时高度不变',
+      '支持 ↑↓ / Enter / Esc，打开后直接聚焦搜索框'
+    ],
+    fit: '<b>适合</b>：保留现有点击一次展开的体验，改动集中在自定义浮层。<br><b>代价</b>：浮层会遮住弹窗下方一小块区域，但不会把表单顶开。'
+  },
+  B: {
+    badge: '改动最小',
+    title: '方案 B · 两级字段联动',
+    desc: '把编号拆成「线束分类」和「接插件代号」两个并排下拉，先选分类再选代号；两个都是固定高度的单列面板。',
+    points: [
+      '完全不用级联浮层，两个普通下拉最稳',
+      '可直接用现有 el-select 实现，改动和维护成本最低',
+      '切换分类时清空已选代号，避免串组',
+      '编号栏占整行，左右两个控件宽度固定'
+    ],
+    fit: '<b>适合</b>：追求稳定、少写代码、少踩组件坑。<br><b>代价</b>：选号固定两步，编号栏占一整行。'
+  },
+  C: {
+    badge: '适合浏览',
+    title: '方案 C · 大选择器弹窗',
+    desc: '编号字段只读显示当前值，点击打开固定 720 × 468 的选择器：左侧分类，右侧「代号 / 名称 / 条件」表格，底部预览后确认。',
+    points: [
+      '选择器独立模态，完全不触碰原弹窗的布局',
+      '238 条可滚动浏览、跨全库搜索、备注单独成列',
+      '单击选中，双击行或 Enter 直接确认，Esc 取消',
+      '分类栏以后可以扩成三级树，原表单字段高度不受影响'
+    ],
+    fit: '<b>适合</b>：经常翻找代号、需要看备注或按条件筛选。<br><b>代价</b>：多一次「打开 → 确定」的确认动作。'
+  },
+  D: {
+    badge: '搜索最快',
+    title: '方案 D · 单栏搜索分组',
+    desc: '点击字段展开固定 420 × 356 的单栏浮层：顶部搜索框 + 线束筛选胶囊，下面是带吸顶分组标题的平铺列表。',
+    points: [
+      '没有第二列，不会因为二级菜单展开而改变宽度',
+      '输入即跨全库搜索，也可点胶囊只看某个线束',
+      '分组标题吸顶，滚动位置稳定',
+      '面板尺寸固定，↑↓ / Enter / Esc 可全键盘操作'
+    ],
+    fit: '<b>适合</b>：熟悉代号、高频使用搜索和键盘的人。<br><b>代价</b>：不先选分类时，全部分组平铺列表较长。'
+  }
+};
+
+function renderSchemeInfo() {
+  const info = SCHEME_INFO[state.scheme];
+  $('#infoBadge').textContent = info.badge;
+  $('#infoTitle').textContent = info.title;
+  $('#infoDesc').textContent = info.desc;
+  $('#infoPoints').innerHTML = info.points.map(point => `<li>${esc(point)}</li>`).join('');
+  $('#infoFit').innerHTML = info.fit;
+}
+
+function setScheme(next) {
+  if (state.scheme === next) return;
+  state.scheme = next;
+  state.manual = false;
+  closeAllPopovers();
+  closeC();
+  document.body.dataset.scheme = next;
+  $$('.scheme-tab').forEach(tab => tab.classList.toggle('active', tab.dataset.scheme === next));
+  $$('.scheme-field').forEach(field => { field.hidden = field.dataset.schemeField !== next; });
+  $$('.cmp-table tr[data-jump]').forEach(row => row.classList.toggle('active', row.dataset.jump === next));
+  renderSchemeInfo();
+  syncUI();
+  initMonitor();
+}
+
+$('#schemeTabs').addEventListener('click', event => {
+  const tab = event.target.closest('.scheme-tab');
+  if (!tab) return;
+  setScheme(tab.dataset.scheme);
+});
+$$('.cmp-table tr[data-jump]').forEach(row => {
+  row.addEventListener('click', () => setScheme(row.dataset.jump));
+});
+
+function resetDemo() {
+  closeAllPopovers();
+  closeC();
+  Object.assign(state, {
+    code: 'CA01',
+    name: '接仪表线束 1 线束连接器',
+    nameAuto: true,
+    manual: false,
+    aGroup: 'CA',
+    aSearch: '',
+    aActive: 0,
+    bGroup: 'CA',
+    cGroup: 'CA',
+    cSearch: '',
+    cSelected: 'CA01',
+    dGroup: 'ALL',
+    dSearch: '',
+    dActive: 0
+  });
+  aSearchInput.value = '';
+  bSearchInput.value = '';
+  cSearchInput.value = '';
+  dSearchInput.value = '';
+  syncUI();
+  initMonitor();
+}
+$('#resetBtn').addEventListener('click', resetDemo);
+
+$('#themeBtn').addEventListener('click', () => {
+  const isDark = document.documentElement.dataset.theme === 'dark';
+  if (isDark) delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = 'dark';
+  $('#themeBtn').textContent = isDark ? '深色' : '浅色';
+  repositionActivePopover();
+});
+
+/* ===== 初始化 ===== */
+document.body.dataset.scheme = state.scheme;
+renderSchemeInfo();
+syncUI();
+initMonitor();
+</script>
+</body>
+</html>

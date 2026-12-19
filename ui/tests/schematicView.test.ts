@@ -13,7 +13,13 @@ import type { SchematicDoc } from '../src/api/schematic'
 
 const mocks = vi.hoisted(() => ({
   listHarness: vi.fn(),
+  loadHarness: vi.fn(),
+  harnessWires: vi.fn(),
   harnessSchematic: vi.fn(),
+  harnessPower: vi.fn(),
+  listDevices: vi.fn(),
+  harnessSchematicLayout: vi.fn(),
+  saveSchematicLayout: vi.fn(),
   toastError: vi.fn(),
   toastOk: vi.fn(),
   requestNav: vi.fn()
@@ -21,10 +27,23 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../src/api/harness', () => ({
   listHarness: mocks.listHarness,
-  exportBoardPng: vi.fn()
+  loadHarness: mocks.loadHarness,
+  harnessWires: mocks.harnessWires,
+  harnessPower: mocks.harnessPower,
+  listDevices: mocks.listDevices,
+  harnessProject: () => 'p-0003',
+  exportBoardPng: vi.fn(),
+  saveHarnessDrawingMeta: vi.fn(),
+  emptyDrawingProps: () => ({}),
+  emptyRevision: () => ({ version: 'A', date: '', description: '', by: '' })
+}))
+vi.mock('../src/api/boardWindow', () => ({
+  openSchematicWindow: vi.fn(async () => true)
 }))
 vi.mock('../src/api/schematic', () => ({
-  harnessSchematic: mocks.harnessSchematic
+  harnessSchematic: mocks.harnessSchematic,
+  harnessSchematicLayout: mocks.harnessSchematicLayout,
+  saveSchematicLayout: mocks.saveSchematicLayout
 }))
 vi.mock('../src/ui/feedback', () => ({ toastError: mocks.toastError, toastOk: mocks.toastOk }))
 vi.mock('../src/ui/schematicExport', () => ({
@@ -35,6 +54,39 @@ vi.mock('../src/ui/schematicExport', () => ({
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({ requestNav: mocks.requestNav, setStatus: vi.fn() })
 }))
+vi.mock('../src/components/harness/BoardCanvas.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'BoardCanvas',
+      props: {
+        harnessId: { type: String, default: '' },
+        title: { type: String, default: '' },
+        reloadKey: { type: Number, default: 0 },
+        standalone: { type: Boolean, default: false },
+        readonly: { type: Boolean, default: false }
+      },
+      setup() {
+        return () => h('div', { class: 'mock-board' })
+      }
+    })
+  }
+})
+vi.mock('../src/components/harness/HarnessSheet.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'HarnessSheet',
+      props: {
+        harnessId: { type: String, default: '' },
+        reloadKey: { type: Number, default: 0 }
+      },
+      setup() {
+        return () => h('div', { class: 'mock-sheet' })
+      }
+    })
+  }
+})
 
 import SchematicView from '../src/views/SchematicView.vue'
 
@@ -121,7 +173,10 @@ function doc(over: Partial<SchematicDoc> = {}): SchematicDoc {
 }
 
 function mountView() {
-  return mount(SchematicView, { global: { plugins: [ElementPlus] } })
+  return mount(SchematicView, {
+    props: { initialMode: 'wire' as const },
+    global: { plugins: [ElementPlus] }
+  })
 }
 
 beforeEach(() => {
@@ -130,6 +185,43 @@ beforeEach(() => {
     { id: 'h-0003', code: 'HX-0101', name: '仪表线束（演示）', connectorCount: 4, remark: '' }
   ])
   mocks.harnessSchematic.mockResolvedValue(doc())
+  mocks.harnessPower.mockResolvedValue({
+    fuses: [],
+    grounds: [],
+    barePower: [],
+    bareGround: [],
+    problems: [],
+    notes: [],
+    unreadable: []
+  })
+  mocks.listDevices.mockResolvedValue([])
+  mocks.harnessSchematicLayout.mockResolvedValue({ sheet: {}, lanes: {} })
+  mocks.saveSchematicLayout.mockImplementation(async (_id: string, layout: unknown) => layout)
+  mocks.loadHarness.mockResolvedValue({
+    id: 'h-0003',
+    code: 'HX-0101',
+    name: '仪表线束（演示）',
+    remark: '',
+    drawings: [],
+    progress: {},
+    connectors: [
+      { id: 'c-0001', code: 'CN6A', name: '仪表插头', deviceId: '', role: '插头', model: 'DJ7041-1.5-21', cavities: 4, mate: 'CN1', pinMap: '', sheets: [], remark: '' },
+      { id: 'c-0002', code: 'CN1', name: '车身插头', deviceId: '', role: '插座', model: 'DJ7081-6.3-21', cavities: 8, mate: 'CN6A', pinMap: '', sheets: [], remark: '' }
+    ],
+    pins: [
+      { connector: 'c-0001', configs: { 标准: [{ no: '1', state: '已用', signal: 'SPD_OUT', code: '', desc: '车速信号输出(624*8)', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', ground: '', remark: '' }] } },
+      { connector: 'c-0002', configs: { 标准: [{ no: '3', state: '已用', signal: 'SPD', code: '', desc: '', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', ground: '', remark: '' }] } }
+    ]
+  })
+  mocks.harnessWires.mockResolvedValue({
+    wires: [
+      { id: 'w-0001', no: 'C1', fromConnector: 'c-0001', fromPin: '1', fromNode: '', toConnector: 'c-0002', toPin: '3', toNode: '', wire: 75, color: '蓝', color2: '', lengthMm: 420, lengthSrc: '实测', group: 'P1', segments: [], remark: '' },
+      { id: 'w-0002', no: 'E', fromConnector: 'c-0001', fromPin: '4', fromNode: '', toConnector: 'c-0002', toPin: '4', toNode: '', wire: 75, color: '白', color2: '蓝', lengthMm: null, lengthSrc: '', group: '', segments: [], remark: '' }
+    ],
+    splices: [],
+    stats: {},
+    history: []
+  })
 })
 
 describe('回路图三栏', () => {
@@ -351,5 +443,80 @@ describe('并接点圆点与分支（§23）', () => {
     await branch!.trigger('click')
     await flushPromises()
     expect(mocks.harnessSchematic).toHaveBeenLastCalledWith('h-0003', 'c-0002')
+  })
+})
+
+describe('全束搜索与交互', () => {
+  it('全束搜索能跳另一只接插件，并压入返回栈', async () => {
+    mocks.harnessSchematic.mockImplementation(async (_harnessId: string, connector: string) => {
+      if (connector === 'c-0002') return doc({ connector: 'c-0002', code: 'CN1', name: '车身插头', role: '插座' })
+      return doc()
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    const input = wrapper.find('.ss-input')
+    await input.trigger('focus')
+    expect(wrapper.find('.ss-panel').text()).toContain('导线 2')
+    await input.setValue('车身插头')
+    await flushPromises()
+    expect(wrapper.find('.ss-hit').text()).toContain('接插件')
+    await wrapper.find('.ss-hit').trigger('mousedown')
+    await flushPromises()
+    expect(mocks.harnessSchematic).toHaveBeenLastCalledWith('h-0003', 'c-0002')
+    expect(wrapper.find('.doc-head').text()).toContain('CN1')
+    const back = wrapper.findAll('button').find((node) => node.text().includes('返回 CN6A'))
+    expect(back).toBeTruthy()
+  })
+
+  it('命中当前图里的导线只选中，不重读，也不留筛选', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const before = mocks.harnessSchematic.mock.calls.length
+    await wrapper.find('.search-input').setValue('C1')
+    await flushPromises()
+    const input = wrapper.find('.ss-input')
+    await input.trigger('focus')
+    await input.setValue('E')
+    await flushPromises()
+    await wrapper.find('.ss-hit').trigger('mousedown')
+    await flushPromises()
+    expect(mocks.harnessSchematic.mock.calls.length).toBe(before)
+    expect(wrapper.find('.wire-row.selected').text()).toContain('E-0.75')
+    // 图内筛选被清空，两根线都在
+    expect(wrapper.findAll('.wire-row')).toHaveLength(2)
+  })
+
+  it('Ctrl+K 聚焦全束搜索，Enter 选中命中的孔位导线', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+    await flushPromises()
+    expect(wrapper.find('.ss-panel').exists()).toBe(true)
+    await wrapper.find('.ss-input').setValue('CN6A.1')
+    await flushPromises()
+    expect(wrapper.find('.ss-hit').text()).toContain('CN6A.1')
+    await wrapper.find('.ss-input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.find('.wire-row.selected').text()).toContain('C1-0.75')
+  })
+
+  it('画布快捷键：+ 放大、Esc 取消选中，导线行带悬停底色层', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findAll('.wire-row .row-hover')).toHaveLength(2)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }))
+    await flushPromises()
+    expect(wrapper.find('.zoom-label').text()).toBe('100%')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }))
+    await flushPromises()
+    expect(wrapper.find('.zoom-label').text()).toBe('115%')
+    await wrapper.findAll('rect.hit.near-hit')[0].trigger('click')
+    expect(wrapper.find('.wire-row.selected').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('.wire-row.selected').exists()).toBe(false)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '0' }))
+    await flushPromises()
+    expect(wrapper.find('.zoom-label').text()).not.toBe('115%')
   })
 })

@@ -134,3 +134,23 @@ export interface SchematicDoc {
  */
 export const harnessSchematic = (harnessId: string, connector = '') =>
   harnessCall<SchematicDoc>('harness_schematic', { harnessId, connector })
+/** 单个元件的版面坐标（世界坐标，单位 px）。 */
+export interface SchematicBoardPoint {
+  x: number
+  y: number
+}
+
+/** 原理图版面：图纸、模块化图纸与泳道各存一份，互不影响。 */
+export interface SchematicBoardLayout {
+  sheet: Record<string, SchematicBoardPoint>
+  blocks: Record<string, SchematicBoardPoint>
+  lanes: Record<string, SchematicBoardPoint>
+}
+
+/** 读一条线束的原理图版面（没有文件时返回空版面）。 */
+export const harnessSchematicLayout = (harnessId: string) =>
+  harnessCall<SchematicBoardLayout>('harness_schematic_layout', { harnessId })
+
+/** 保存原理图版面；返回后端清洗后的版面（非法坐标会被丢掉）。 */
+export const saveSchematicLayout = (harnessId: string, layout: SchematicBoardLayout) =>
+  harnessCall<SchematicBoardLayout>('harness_save_schematic_layout', { harnessId, layout })

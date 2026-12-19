@@ -44,6 +44,9 @@ pub(super) fn connector_row(model: &str, cavities: u32) -> ConnectorRow {
         pin_map: String::new(),
         sheets: Vec::new(),
         remark: String::new(),
+        view_side: String::new(),
+        pin_start: String::new(),
+        latch: String::new(),
     }
 }
 
@@ -68,30 +71,30 @@ fn create_then_list_and_load() {
 }
 
 #[test]
-fn create_rejects_duplicate_code() {
+fn create_allows_duplicate_code_with_unique_id() {
     let _guard = root();
-    let _ = new_harness("T-DUP-001");
-    let err = create(PROJECT, "T-DUP-001", "又一条").unwrap_err();
-    // 提示要说清「本项目」：线束号只在项目内查重，两个项目都叫 HX-0101 是正常的
-    assert!(err.contains("本项目") && err.contains("T-DUP-001"), "{err}");
+    let first = new_harness("T-DUP-001");
+    let second = create(PROJECT, "T-DUP-001", "又一条").expect("同号线束允许重复");
+    assert_eq!(first.code, second.code);
+    assert_ne!(first.id, second.id, "同号线束靠内置 id 区分");
 }
 
-/// 新行（id 空）要边走边分配：连着加两个，第二个必须是 c-0002 / .C02。
+/// 新行（id 空）要边走边分配：连着加两个，编号按线束代号 + 两位序号排。
 #[test]
 fn save_assigns_ids_and_codes_in_order() {
     let _guard = root();
-    let mut doc = new_harness("T-ID-001");
+    let mut doc = new_harness("EN");
     doc.connectors.push(connector_row("DJ7021-6.3-21", 2));
     doc.connectors.push(connector_row("DJ7021-6.3-21", 4));
     save(PROJECT, doc).expect("保存");
 
-    let loaded = load(PROJECT, list(PROJECT, ).iter().find(|row| row.code == "T-ID-001").unwrap().id.as_str())
-        .expect("读回来");
+    let row = list(PROJECT, ).into_iter().find(|row| row.code == "EN").expect("找到 EN");
+    let loaded = load(PROJECT, row.id.as_str()).expect("读回来");
     assert_eq!(loaded.connectors.len(), 2);
     assert_eq!(loaded.connectors[0].id, "c-0001");
     assert_eq!(loaded.connectors[1].id, "c-0002");
-    assert_eq!(loaded.connectors[0].code, "T-ID-001.C01");
-    assert_eq!(loaded.connectors[1].code, "T-ID-001.C02");
+    assert_eq!(loaded.connectors[0].code, "EN01");
+    assert_eq!(loaded.connectors[1].code, "EN02");
     assert_eq!(loaded.progress.connectors, 2);
 }
 
@@ -197,6 +200,7 @@ fn device_roundtrip_and_remove() {
         system_tag: "电源".to_string(),
         location: "左前门内饰板".to_string(),
         coord: String::new(),
+        functional: Default::default(),
         remark: String::new(),
     };
     let saved = save_device(PROJECT, row).expect("存器件");
@@ -218,6 +222,7 @@ fn save_device_rejects_duplicate_tag_in_same_project() {
         system_tag: String::new(),
         location: String::new(),
         coord: String::new(),
+        functional: Default::default(),
         remark: String::new(),
     };
     let first = save_device(PROJECT, row("TAG901")).expect("存第一条");
@@ -245,6 +250,7 @@ fn device_doc_collects_connectors_across_harnesses() {
             system_tag: "信号".to_string(),
             location: "仪表台".to_string(),
             coord: "1,2,3".to_string(),
+            functional: Default::default(),
             remark: "测试".to_string(),
         },
     )
@@ -767,7 +773,7 @@ fn catalog_sees_connectors_of_every_harness() {
         .filter(|row| row.harness_code.starts_with("T-MATE-00"))
         .map(|row| row.code.as_str())
         .collect();
-    assert!(codes.iter().any(|code| code.ends_with(".C01")), "{codes:?}");
+    assert!(codes.iter().any(|code| code.ends_with("01")), "{codes:?}");
 }
 
 #[test]
@@ -890,6 +896,160 @@ fn index_carries_sheets_and_wire_inherits_them() {
         .expect("应有这张图");
     assert_eq!(sheet.connectors, 2);
     assert_eq!(sheet.wires, 1);
+}
+
+// ───────────────────────────── 整束版本历史 ─────────────────────────────
+
+/// 历史对比的基准必须是「选中的历史版本」：拿现在的数据去和它对，
+/// 当前多出来的算「新增」，当前没有而历史里有的算「删减」。
+#[test]
+fn compare_uses_history_as_base_and_lists_current_changes() {
+    let _guard = root();
+    let (id, first, second) = wired_harness("T-CMP-001");
+    let one = save_wires(
+        PROJECT,
+        &id,
+        vec![wire_row((&first, "1"), (&second, "2"))],
+        Vec::new(),
+    )
+    .expect("存第一根");
+    // 再存第二根线：保存前会把「只有第一根」的状态留成快照
+    save_wires(
+        PROJECT,
+        &id,
+        vec![one.wires[0].clone(), wire_row((&second, "2"), (&first, "2"))],
+        Vec::new(),
+    )
+    .expect("存第二根");
+    let base = history(PROJECT, &id).expect("历史").entries[0].stamp.clone();
+    let diff = compare(PROJECT, &id, &base, "").expect("历史 → 当前");
+    let wires = diff
+        .sections
+        .iter()
+        .find(|section| section.key == "wires")
+        .expect("导线区块");
+    assert_eq!(
+        (wires.added, wires.removed, wires.changed),
+        (1, 0, 0),
+        "当前多出来的线应记为新增"
+    );
+    assert!(
+        wires.rows.iter().any(|row| row.change == "added"),
+        "新增行的 change 应是 added"
+    );
+
+    // 再删回一根：保存前快照里是两根，当前一根 → 删减 1
+    save_wires(PROJECT, &id, vec![one.wires[0].clone()], Vec::new()).expect("删回一根");
+    let base = history(PROJECT, &id).expect("历史").entries[0].stamp.clone();
+    let diff = compare(PROJECT, &id, &base, "").expect("历史 → 当前");
+    let wires = diff
+        .sections
+        .iter()
+        .find(|section| section.key == "wires")
+        .expect("导线区块");
+    assert_eq!(
+        (wires.added, wires.removed),
+        (0, 1),
+        "当前少掉的线应记为删减"
+    );
+    assert!(
+        wires.rows.iter().any(|row| row.change == "removed"),
+        "删减行的 change 应是 removed"
+    );
+}
+
+#[test]
+fn functional_definition_is_validated_and_saved() {
+    let _guard = root();
+    let mut row = DeviceRow {
+        id: String::new(),
+        tag: "K-FUNC-1".to_string(),
+        name: "主继电器".to_string(),
+        category: "继电器".to_string(),
+        system_tag: "电源".to_string(),
+        location: String::new(),
+        coord: String::new(),
+        functional: Default::default(),
+        remark: String::new(),
+    };
+    row.functional = carre_core::harness::DeviceFunctional {
+        kind: "relay".into(),
+        ports: vec![
+            carre_core::harness::FunctionalPort { id: "86".into(), name: "线圈+".into(), role: "coil+".into() },
+            carre_core::harness::FunctionalPort { id: "85".into(), name: "线圈-".into(), role: "coil-".into() },
+            carre_core::harness::FunctionalPort { id: "30".into(), name: "公共".into(), role: "common".into() },
+            carre_core::harness::FunctionalPort { id: "87".into(), name: "常开".into(), role: "no".into() },
+        ],
+        links: vec![carre_core::harness::RelayLink {
+            id: "K1".into(),
+            coil_a: "86".into(),
+            coil_b: "85".into(),
+            common: "30".into(),
+            no: "87".into(),
+            nc: String::new(),
+        }],
+        positions: vec![],
+    };
+    let saved = save_device(PROJECT, row.clone()).expect("合法继电器应能保存");
+    assert_eq!(saved.functional.links.len(), 1);
+    let reloaded = devices(PROJECT);
+    let got = reloaded.iter().find(|item| item.id == saved.id).expect("读回器件");
+    assert_eq!(got.functional.links[0].no, "87");
+
+    let mut bad = row;
+    bad.tag = "K-FUNC-2".to_string();
+    bad.functional.links[0].no = "88".into();
+    let err = save_device(PROJECT, bad).unwrap_err();
+    assert!(err.contains("88"), "{err}");
+    let _ = remove_device(PROJECT, &saved.id);
+}
+
+#[test]
+fn pin_binding_rejects_unknown_port_on_save() {
+    let _guard = root();
+    let device = save_device(
+        PROJECT,
+        DeviceRow {
+            id: String::new(),
+            tag: "K-FUNC-3".to_string(),
+            name: "继电器".to_string(),
+            category: "继电器".to_string(),
+            system_tag: "电源".to_string(),
+            location: String::new(),
+            coord: String::new(),
+            functional: carre_core::harness::DeviceFunctional {
+                kind: "relay".into(),
+                ports: vec![
+                    carre_core::harness::FunctionalPort { id: "86".into(), name: "线圈+".into(), role: "coil+".into() },
+                    carre_core::harness::FunctionalPort { id: "85".into(), name: "线圈-".into(), role: "coil-".into() },
+                    carre_core::harness::FunctionalPort { id: "30".into(), name: "公共".into(), role: "common".into() },
+                    carre_core::harness::FunctionalPort { id: "87".into(), name: "常开".into(), role: "no".into() },
+                ],
+                links: vec![carre_core::harness::RelayLink {
+                    id: "K1".into(),
+                    coil_a: "86".into(),
+                    coil_b: "85".into(),
+                    common: "30".into(),
+                    no: "87".into(),
+                    nc: String::new(),
+                }],
+                positions: vec![],
+            },
+            remark: String::new(),
+        },
+    )
+    .expect("存器件");
+    let (harness_id, connector, _other) = wired_harness("T-FUNC-002");
+    let mut set = pins(PROJECT, &harness_id, &connector).expect("读孔位");
+    set.configs.get_mut("标准").expect("标准配置")[0].device_id = device.id.clone();
+    set.configs.get_mut("标准").expect("标准配置")[0].device_port = "99".into();
+    let err = save_pins(PROJECT, &harness_id, set.clone()).unwrap_err();
+    assert!(err.contains("99"), "{err}");
+
+    set.configs.get_mut("标准").expect("标准配置")[0].device_port = "86".into();
+    let saved = save_pins(PROJECT, &harness_id, set).expect("合法端口应能保存");
+    assert_eq!(saved.configs["标准"][0].device_port, "86");
+    let _ = remove_device(PROJECT, &device.id);
 }
 
 #[path = "harness_impact_tests.rs"]

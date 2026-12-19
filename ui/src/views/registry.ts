@@ -27,7 +27,7 @@ export interface ToolDef {
   /** 放侧栏最下面（设置 / 回收站这类全局入口），不混在工具分组里。 */
   bottom?: boolean
   /**
-   * 这一页要有项目才能进（线束 / 反查 / 回路图 / 电源接地）。
+   * 这一页要有项目才能进（线束 / 图纸 / 反查 / 电源接地）。
    *
    * 电气数据挂在项目下、项目之间物理隔离，所以「没有项目」不是空表格，
    * 而是「还没打开任何一套数据」—— 这时侧栏灰掉、主区显示引导。
@@ -113,6 +113,18 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./HarnessView.vue'))
   },
   {
+    // 图纸（原回路图）：原理图 / 线束图 / 出图 三块工作台，**只读**。
+    // 放在线束清单后面：线束清单管前期数据准备（接插件、导线、走向结构），
+    // 图从这里统一看、统一导出；画一张图要占满整屏，不放线束详情里挤。
+    id: 'schematic',
+    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
+    needsProject: true,
+    title: '图纸',
+    icon: '纸',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./SchematicView.vue'))
+  },
+  {
     // 器件是项目级、跨线束的实体：一个 ECU 的多个插头可能分属几条线束，
     // 所以不挂在线束详情里，单独一页管理。
     id: 'devices',
@@ -132,6 +144,15 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./ElectricView.vue'))
   },
   {
+    // 原理图符号库：内置 GB/T 4728 摘编 + 用户绘制的自定义符号（存 data/symbol_library.json）。
+    // 跨项目共用（和电器库一样），不标 needsProject。
+    id: 'symbols',
+    title: '符号库',
+    icon: '符',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./SymbolLibraryView.vue'))
+  },
+  {
     // 反查：图号 → 谁画的、编号 → 哪张图第几页。**唯一一页要一次看全部线束** ——
     // 放线束详情里做不成，它的每个分区都只围着一束。
     id: 'index',
@@ -141,18 +162,6 @@ const builtinTools: ToolDef[] = [
     icon: '图',
     group: GROUP_ELEC,
     component: defineAsyncComponent(() => import('./IndexView.vue'))
-  },
-
-  {
-    // 回路图（线维图）：导线表的视图，**只读**。放线束详情里会挤 —— 详情每个
-    // 分区只围着一束的一小块，而画一张图要占满整屏（`docs/harness-model.md` §22）。
-    id: 'schematic',
-    // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
-    needsProject: true,
-    title: '回路图',
-    icon: '路',
-    group: GROUP_ELEC,
-    component: defineAsyncComponent(() => import('./SchematicView.vue'))
   },
 
   {

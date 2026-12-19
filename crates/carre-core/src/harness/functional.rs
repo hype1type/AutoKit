@@ -1,0 +1,334 @@
+//! 2.2 功能级表达：继电器 / 开关 / 配电盒。
+//!
+//! - 器件上的 `DeviceFunctional`：描述「对外端口 → 内部怎么通」，不画内部电路；
+//! - `DistributionBox`：配电盒 / 保险丝盒的盒体与上游；
+//! - 孔上的 `device_id` / `device_port`：把接插件孔绑到器件功能端口；
+//! - 校验只报会让回路自相矛盾的错（端口悬空 / 联动不完整 / 档位引用了不存在的端口）。
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use super::types::{Device, Fuse};
+
+/// 器件功能类型。空串 = 未定义（按黑盒处理）。
+pub const FUNCTIONAL_KINDS: [&str; 3] = ["relay", "switch", "fuseBox"];
+
+/// 器件的一个对外功能端口（不随接插件孔号变化）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FunctionalPort {
+    /// 端口代号（同一器件内唯一，如 `86` / `30` / `87`）。
+    pub id: String,
+    /// 显示名（线圈 + / 公共端 / 常开）。
+    pub name: String,
+    /// 角色：coil+ / coil- / common / no / nc / in / out / supply / load。
+    pub role: String,
+}
+
+/// 继电器：一个线圈驱动一组触点（common 接 no 或 nc）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RelayLink {
+    pub id: String,
+    /// 线圈两端（端口 id）。
+    pub coil_a: String,
+    pub coil_b: String,
+    /// 公共端 / 常开 / 常闭（端口 id，可空）。
+    pub common: String,
+    pub no: String,
+    pub nc: String,
+}
+
+/// 开关的一个档位：这一档里哪些端口互相导通。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SwitchPosition {
+    pub id: String,
+    pub name: String,
+    /// 本档导通的端口 id 对（[a, b]）。
+    pub closed: Vec<[String; 2]>,
+}
+
+/// 器件功能定义（存在器件记录的「功能定义」里）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeviceFunctional {
+    /// `relay` / `switch` / `fuseBox`，空 = 未定义。
+    pub kind: String,
+    pub ports: Vec<FunctionalPort>,
+    pub links: Vec<RelayLink>,
+    pub positions: Vec<SwitchPosition>,
+}
+
+impl DeviceFunctional {
+    pub fn is_empty(&self) -> bool {
+        self.kind.trim().is_empty()
+            && self.ports.is_empty()
+            && self.links.is_empty()
+            && self.positions.is_empty()
+    }
+
+    /// 去空白 + 丢掉空端口，限制数量。返回是否发生了改动（调用方可据此决定是否写盘）。
+    pub fn normalize(&mut self) -> bool {
+        let before = self.clone();
+        self.kind = self.kind.trim().to_string();
+        self.ports.truncate(64);
+        for port in &mut self.ports {
+            port.id = port.id.trim().to_string();
+            port.name = port.name.trim().to_string();
+            port.role = port.role.trim().to_string();
+        }
+        self.ports.retain(|port| !port.id.is_empty());
+        self.links.truncate(16);
+        for link in &mut self.links {
+            link.id = link.id.trim().to_string();
+            link.coil_a = link.coil_a.trim().to_string();
+            link.coil_b = link.coil_b.trim().to_string();
+            link.common = link.common.trim().to_string();
+            link.no = link.no.trim().to_string();
+            link.nc = link.nc.trim().to_string();
+        }
+        self.positions.truncate(16);
+        for position in &mut self.positions {
+            position.id = position.id.trim().to_string();
+            position.name = position.name.trim().to_string();
+            position.closed.retain(|pair| {
+                !pair[0].trim().is_empty() && !pair[1].trim().is_empty()
+            });
+            for pair in &mut position.closed {
+                pair[0] = pair[0].trim().to_string();
+                pair[1] = pair[1].trim().to_string();
+            }
+        }
+        *self != before
+    }
+
+    /// 保存前校验：返回会挡保存的错误。空定义（未启用功能）永远合法。
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let kind = self.kind.trim();
+        if kind.is_empty() {
+            if !self.ports.is_empty() || !self.links.is_empty() || !self.positions.is_empty() {
+                out.push("填了功能端口 / 联动，但没选功能类型（继电器 / 开关）".to_string());
+            }
+            return out;
+        }
+        if !FUNCTIONAL_KINDS.contains(&kind) {
+            out.push(format!("未知的功能类型：{kind}"));
+            return out;
+        }
+        let mut ids = BTreeSet::new();
+        for port in &self.ports {
+            if !ids.insert(port.id.as_str()) {
+                out.push(format!("功能端口代号 {} 重复了", port.id));
+            }
+        }
+        let has = |id: &str| ids.contains(id);
+        match kind {
+            "relay" => {
+                if self.links.is_empty() {
+                    out.push("继电器没有定义线圈 → 触点联动".to_string());
+                }
+                for (index, link) in self.links.iter().enumerate() {
+                    let label = if link.id.is_empty() {
+                        format!("第 {} 组联动", index + 1)
+                    } else {
+                        link.id.clone()
+                    };
+                    for (field, value, required) in [
+                        ("线圈 A 端", &link.coil_a, true),
+                        ("线圈 B 端", &link.coil_b, true),
+                        ("公共端", &link.common, true),
+                        ("常开端", &link.no, false),
+                        ("常闭端", &link.nc, false),
+                    ] {
+                        if value.is_empty() {
+                            if required {
+                                out.push(format!("{label} 缺少{field}"));
+                            }
+                        } else if !has(value) {
+                            out.push(format!("{label} 的{field} {value} 不在功能端口里"));
+                        }
+                    }
+                    if link.no.is_empty() && link.nc.is_empty() {
+                        out.push(format!("{label} 至少要有一个常开或常闭触点"));
+                    }
+                }
+            }
+            "switch" => {
+                if self.positions.is_empty() {
+                    out.push("开关没有定义任何档位".to_string());
+                }
+                let mut names = BTreeSet::new();
+                for (index, position) in self.positions.iter().enumerate() {
+                    let label = if position.name.is_empty() {
+                        format!("第 {} 档", index + 1)
+                    } else {
+                        position.name.clone()
+                    };
+                    if !names.insert(label.clone()) {
+                        out.push(format!("开关档位 {label} 重名了"));
+                    }
+                    // 「断开」档本来就没有导通对，允许为空
+                    for pair in &position.closed {
+                        for value in pair {
+                            if !has(value) {
+                                out.push(format!("开关档位 {label} 引用了不存在的端口 {value}"));
+                            }
+                        }
+                        if pair[0] == pair[1] {
+                            out.push(format!("开关档位 {label} 有一对端口自己连自己：{}", pair[0]));
+                        }
+                    }
+                }
+            }
+            "fuseBox" => {
+                if self.ports.is_empty() {
+                    out.push("配电盒功能至少需要一个输入 / 输出端口".to_string());
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// 端口 id → 端口（用于校验孔位绑定）。
+    pub fn port(&self, id: &str) -> Option<&FunctionalPort> {
+        self.ports.iter().find(|port| port.id == id.trim())
+    }
+}
+
+/// 配电盒 / 保险丝盒（`power.json` 的「配电盒」）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DistributionBox {
+    /// 内部 id（`box-0001`），永不改。
+    pub id: String,
+    /// 盒体代号（`IP-1` / `E/R-B`）。
+    pub code: String,
+    /// 名称（仪表板保险丝盒）。
+    pub name: String,
+    /// 上游进线：`BAT` / `IG` / `ACC` 或上游保险丝 id / 配电盒 id。
+    pub supply: String,
+    pub remark: String,
+}
+
+impl DistributionBox {
+    pub fn normalize(&mut self) {
+        self.id = self.id.trim().to_string();
+        self.code = self.code.trim().to_string();
+        self.name = self.name.trim().to_string();
+        self.supply = self.supply.trim().to_string();
+        self.remark = self.remark.trim().to_string();
+    }
+}
+
+/// 下一个配电盒 id（`box-0001`）。
+pub fn next_box_id(boxes: &[DistributionBox]) -> String {
+    let mut max = 0u32;
+    for item in boxes {
+        if let Some(rest) = item.id.strip_prefix("box-") {
+            if let Ok(number) = rest.parse::<u32>() {
+                max = max.max(number);
+            }
+        }
+    }
+    format!("box-{:04}", max + 1)
+}
+
+/// 配电盒校验（挡保存）：编号必填且唯一、上游不能指向不存在的东西、不能自己供自己。
+pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for item in boxes {
+        let code = item.code.trim();
+        if code.is_empty() {
+            out.push("有一个配电盒没填编号：先给它盒体上的记号（IP-1）".to_string());
+            continue;
+        }
+        if !seen.insert(code.to_lowercase()) {
+            out.push(format!("配电盒编号 {code} 重复了"));
+        }
+        let supply = item.supply.trim();
+        if supply.is_empty() || super::is_constant_source(supply) {
+            continue;
+        }
+        let fuse = super::find_fuse(fuses, supply);
+        let box_ref = boxes
+            .iter()
+            .find(|other| other.id == supply || other.code.trim().eq_ignore_ascii_case(supply));
+        if fuse.is_none() && box_ref.is_none() {
+            out.push(format!("配电盒 {code} 的上游 {supply} 不存在"));
+            continue;
+        }
+        if box_ref.is_some_and(|other| !other.id.is_empty() && other.id == item.id) {
+            out.push(format!("配电盒 {code} 的上游指向了自己"));
+        }
+        if let Some(fuse) = fuse {
+            let place = fuse.place.trim();
+            let box_id = fuse.box_id.trim();
+            let belongs = if !box_id.is_empty() {
+                box_id == item.id
+            } else {
+                place.eq_ignore_ascii_case(code)
+            };
+            if belongs {
+                out.push(format!(
+                    "配电盒 {code} 的上游 {} 属于这个盒体自身（盒内上游成环）",
+                    fuse.code.trim()
+                ));
+            } else {
+                out.push(format!(
+                    "配电盒 {code} 的上游 {} 不属于这个盒体（跨盒引用或盒内上游成环）",
+                    fuse.code.trim()
+                ));
+            }
+        }
+    }
+    for fuse in fuses {
+        let box_id = fuse.box_id.trim();
+        if box_id.is_empty() {
+            continue;
+        }
+        if !boxes.iter().any(|item| item.id == box_id) {
+            out.push(format!(
+                "保险丝 {} 指向的配电盒不存在：先建盒体或清空这个槽位",
+                fuse.code.trim()
+            ));
+        }
+    }
+    out
+}
+
+/// 孔位表上的器件端口绑定校验（挡保存）：引用的器件必须存在、端口必须在器件的功能定义里。
+pub fn pin_binding_problems(devices: &[Device], bindings: &[(String, String, String)]) -> Vec<String> {
+    // bindings: (位置标签, device_id, device_port)
+    let mut out = Vec::new();
+    for (label, device_id, device_port) in bindings {
+        let device_id = device_id.trim();
+        let device_port = device_port.trim();
+        if device_id.is_empty() && device_port.is_empty() {
+            continue;
+        }
+        if device_id.is_empty() {
+            out.push(format!("{label} 填了功能端口 {device_port}，但没选器件"));
+            continue;
+        }
+        let Some(device) = devices.iter().find(|item| item.id == device_id) else {
+            out.push(format!("{label} 绑定的器件不存在：{device_id}"));
+            continue;
+        };
+        if device_port.is_empty() {
+            out.push(format!("{label} 选了器件 {} 但没填功能端口", device.tag));
+            continue;
+        }
+        if device.functional.port(device_port).is_none() {
+            out.push(format!(
+                "{label}：器件 {} 的功能定义里没有端口 {device_port}",
+                device.tag
+            ));
+        }
+    }
+    out
+}

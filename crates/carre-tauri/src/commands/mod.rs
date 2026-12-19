@@ -28,8 +28,11 @@ pub mod search;
 pub mod pdf;
 pub mod print;
 pub mod settings;
+pub mod symbols;
 pub mod system;
 pub mod terminal;
+pub mod harness_code;
+pub mod connector_code;
 
 /// 全部 command 的注册表。
 ///
@@ -64,6 +67,9 @@ catalog::catalog_audit,
         catalog_edits::revert_catalog_edit,
         catalog_edits::clear_catalog_edits,
         electric::electric_list,
+        symbols::symbols_list,
+        symbols::symbols_save,
+        symbols::symbols_delete,
         electric::electric_counts,
         electric::electric_series,
         electric::electric_mates,
@@ -79,6 +85,7 @@ catalog::catalog_audit,
         harness::harness_load,
         harness::harness_create,
         harness::harness_save,
+        harness::harness_save_drawing_meta,
         harness::harness_delete,
         harness::harness_history,
         harness::harness_compare,
@@ -101,8 +108,12 @@ catalog::catalog_audit,
         harness::harness_power,
         harness::harness_save_power,
         harness::harness_schematic,
+        harness::harness_schematic_layout,
+        harness::harness_save_schematic_layout,
         harness::harness_tree,
         harness::harness_save_tree,
+        harness::harness_save_extras,
+        harness::harness_segment_table_csv,
         harness::harness_seed_tree,
         harness::harness_projects,
         harness::harness_project_create,
@@ -267,6 +278,10 @@ catalog::catalog_audit,
         image_window::open_image_window,
         board_window::board_window_context,
         board_window::open_board_window,
+        board_window::schematic_window_context,
+        board_window::open_schematic_window,
+        board_window::tree_window_context,
+        board_window::open_tree_window,
         pdf::open_pdf_window,
         pdf::pdf_window_context,
         pdf::pdf_sync_window,
@@ -311,5 +326,19 @@ catalog::catalog_audit,
         terminal::terminal_book_import,
         terminal::terminal_current,
         terminal::terminal_set_current,
+        harness_code::harness_code_books,
+        harness_code::harness_code_book,
+        harness_code::harness_code_book_save,
+        harness_code::harness_code_book_delete,
+        harness_code::harness_code_book_import,
+        harness_code::harness_code_current,
+        harness_code::harness_code_set_current,
+        connector_code::connector_code_books,
+        connector_code::connector_code_book,
+        connector_code::connector_code_book_save,
+        connector_code::connector_code_book_delete,
+        connector_code::connector_code_book_import,
+        connector_code::connector_code_current,
+        connector_code::connector_code_set_current,
     ]
 }

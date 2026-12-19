@@ -94,6 +94,7 @@ const stroke = computed(() => {
 <template>
   <g class="wire-row" :class="{ selected, ['sev-' + row.severity]: row.severity !== '' }">
     <title>{{ hitTitle }}</title>
+    <rect class="row-hover" x="12" :y="row.y - 29" :width="width - 24" height="58" rx="10" />
     <rect
       v-if="tint !== 'none'"
       x="12"
@@ -299,3 +300,16 @@ const stroke = computed(() => {
     </g>
   </g>
 </template>
+
+<style scoped>
+.row-hover {
+  fill: transparent;
+  pointer-events: none;
+}
+.wire-row:hover .row-hover {
+  fill: var(--color-row-hover, #eef2f8);
+}
+.wire-row.selected:hover .row-hover {
+  fill: transparent;
+}
+</style>

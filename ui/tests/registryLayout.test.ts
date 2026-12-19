@@ -1,0 +1,26 @@
+/**
+ * 侧边栏电气组的信息架构：
+ * 线束清单（前期数据准备）→ 图纸（原理图 / 线束图 / 出图工作台）→ 器件 → 电器库 → 符号库 → 反查 → 电源接地。
+ */
+import { describe, expect, it } from 'vitest'
+
+import { builtinGroups, GROUP_ELEC } from '../src/views/registry'
+
+describe('侧边栏电气组', () => {
+  it('「图纸」排在「线束清单」后面，原「回路图」入口不再出现', () => {
+    const elec = builtinGroups().find((group) => group.title === GROUP_ELEC)
+    expect(elec).toBeDefined()
+    expect(elec!.tools.map((tool) => tool.title)).toEqual([
+      '线束清单',
+      '图纸',
+      '器件',
+      '电器库',
+      '符号库',
+      '反查',
+      '电源接地'
+    ])
+    const schematic = elec!.tools.find((tool) => tool.id === 'schematic')
+    expect(schematic?.title).toBe('图纸')
+    expect(elec!.tools.some((tool) => tool.title === '回路图')).toBe(false)
+  })
+})

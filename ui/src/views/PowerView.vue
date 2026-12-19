@@ -21,6 +21,7 @@ import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   harnessPower,
   saveHarnessPower,
+  type BoxRow,
   type FuseRow,
   type FuseUseRow,
   type GroundRow,
@@ -53,6 +54,7 @@ const doc = ref<PowerDoc | null>(null)
 /** 编辑中的两份表（从 `doc` 拷出来，保存成功才换掉 `doc`）。 */
 const fuses = ref<FuseRow[]>([])
 const grounds = ref<GroundRow[]>([])
+const boxes = ref<BoxRow[]>([])
 const busy = ref(false)
 const dirty = ref(false)
 /** 下方「挂在这儿的孔」看的是谁。 */
@@ -114,6 +116,7 @@ function apply(next: PowerDoc): void {
   doc.value = next
   fuses.value = next.fuses.map((item) => ({ ...item.fuse }))
   grounds.value = next.grounds.map((item) => ({ ...item.ground }))
+  boxes.value = (next.boxes ?? []).map((item) => ({ ...item }))
   dirty.value = false
   // 选中的那条被删掉了就换一条，否则下面空着会让人以为数据丢了
   const target = picked.value
@@ -146,7 +149,7 @@ async function save(): Promise<void> {
   if (busy.value) return
   busy.value = true
   try {
-    apply(await saveHarnessPower(fuses.value, grounds.value))
+    apply(await saveHarnessPower(fuses.value, grounds.value, boxes.value))
     toastOk('电源分配已保存')
   } catch (err) {
     toastError(err, '保存电源分配')
@@ -164,6 +167,39 @@ function addFuse(): void {
 function addGround(): void {
   grounds.value.push(emptyGround(grounds.value))
   mark()
+}
+
+function addBox(): void {
+  boxes.value.push({
+    id: '',
+    code: `IP-${boxes.value.length + 1}`,
+    name: '',
+    supply: 'BAT',
+    remark: ''
+  })
+  mark()
+}
+
+function removeBox(index: number): void {
+  const row = boxes.value[index]
+  if (!row) return
+  // 去掉盒体时顺手清掉保险丝上的盒引用，避免保存时被后端悬空引用挡住
+  if (row.id) {
+    for (const fuse of fuses.value) {
+      if (fuse.boxId === row.id) fuse.boxId = ''
+    }
+  }
+  boxes.value.splice(index, 1)
+  mark()
+}
+
+function boxLabel(box: BoxRow): string {
+  return `${box.code || box.id}${box.name ? ` ${box.name}` : ''}`
+}
+
+function fuseInBox(boxId: string): FuseRow[] {
+  if (!boxId) return []
+  return fuses.value.filter((fuse) => fuse.boxId === boxId)
 }
 
 function onRating(fuse: FuseRow, text: string): void {
@@ -225,7 +261,7 @@ onMounted(load)
     <header class="toolbar">
       <strong>电源分配 / 接地</strong>
       <span class="hint">
-        {{ fuses.length }} 条保险丝 · {{ grounds.length }} 个接地点 · 汇总跨全部线束
+        {{ fuses.length }} 条保险丝 · {{ boxes.length }} 个配电盒 · {{ grounds.length }} 个接地点 · 汇总跨全部线束
       </span>
       <span v-if="dirty" class="warn">有未保存的改动</span>
       <span class="fill" />
@@ -309,6 +345,33 @@ onMounted(load)
                   :value="item.id"
                 />
               </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="配电盒 / 槽位" width="158">
+            <template #default="{ row }">
+              <div class="box-cell">
+                <el-select
+                  v-model="row.boxId"
+                  size="small"
+                  clearable
+                  placeholder="盒体"
+                  @update:model-value="mark"
+                >
+                  <el-option
+                    v-for="box in boxes"
+                    :key="box.id"
+                    :label="boxLabel(box)"
+                    :value="box.id"
+                  />
+                </el-select>
+                <el-input
+                  v-model="row.slot"
+                  size="small"
+                  placeholder="槽"
+                  class="slot-input"
+                  @update:model-value="mark"
+                />
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="位置" min-width="110">
@@ -425,6 +488,55 @@ onMounted(load)
       </section>
     </div>
 
+    <section class="boxes">
+      <header class="pane-head">
+        <span class="pane-title">配电盒 / 保险丝盒</span>
+        <span class="count">{{ boxes.length }}</span>
+        <span class="hint-inline">盒体 → 上游进线；保险丝在上表挂进盒体并填槽位</span>
+        <span class="fill" />
+        <el-button size="small" :icon="Plus" @click="addBox">加盒体</el-button>
+      </header>
+      <div v-if="boxes.length" class="box-list">
+        <div v-for="(box, index) in boxes" :key="index" class="box-row">
+          <el-input v-model="box.code" size="small" class="w-code" placeholder="代号 IP-1" @update:model-value="mark" />
+          <el-input v-model="box.name" size="small" class="w-name" placeholder="名称 仪表板保险丝盒" @update:model-value="mark" />
+          <el-select
+            v-model="box.supply"
+            size="small"
+            class="w-supply"
+            filterable
+            allow-create
+            placeholder="上游进线"
+            @update:model-value="mark"
+          >
+            <el-option label="常电 BAT" value="BAT" />
+            <el-option label="点火 IG" value="IG" />
+            <el-option label="附件 ACC" value="ACC" />
+            <el-option
+              v-for="other in boxes.filter((item) => item !== box)"
+              :key="other.id || other.code"
+              :label="`上游盒 ${boxLabel(other)}`"
+              :value="other.id"
+            />
+            <el-option
+              v-for="fuse in fuses.filter((item) => item.boxId === box.id && box.id)"
+              :key="fuse.id"
+              :label="`盒内保险丝 ${fuseTitle(fuse)}`"
+              :value="fuse.id"
+            />
+          </el-select>
+          <span class="box-slots">
+            {{ box.id ? `${fuseInBox(box.id).length} 条保险丝` : '保存后挂保险丝' }}
+          </span>
+          <span class="fill" />
+          <el-button link size="small" type="danger" @click="removeBox(index)">删</el-button>
+        </div>
+      </div>
+      <p v-else class="empty-line">
+        还没有配电盒。加一个盒体（如 IP-1 仪表板保险丝盒），再给保险丝选盒体与槽位。
+      </p>
+    </section>
+
     <section class="detail">
       <header class="pane-head">
         <span class="pane-title">{{ pickedTitle || '挂在这儿的孔' }}</span>
@@ -520,8 +632,67 @@ onMounted(load)
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   /* 两张表各占一半高度，明细区在下面 */
-  height: 46%;
-  min-height: 180px;
+  height: 38%;
+  min-height: 160px;
+}
+
+.boxes {
+  flex: none;
+  max-height: 118px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.box-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.box-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.w-code {
+  width: 92px;
+  flex: none;
+}
+
+.w-name {
+  width: 190px;
+  flex: none;
+}
+
+.w-supply {
+  width: 170px;
+  flex: none;
+}
+
+.box-slots {
+  font-size: 11px;
+  color: var(--hint-text);
+  white-space: nowrap;
+}
+
+.box-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.box-cell > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.slot-input {
+  width: 44px;
+  flex: none;
 }
 
 .pane,

@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 代号册界面优化方案</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f5f9; --panel:#ffffff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#ffffff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5;
+  --danger:#d24a41; --danger-soft:#fdeeed;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08); --shadow-lg:0 18px 42px rgba(20,30,50,.18);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b;
+  --danger:#ef7069; --danger-soft:#382120;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34); --shadow-lg:0 20px 44px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ===== 顶部栏 ===== */
+.appbar{
+  position:sticky;top:0;z-index:100;min-height:58px;padding:8px 18px;
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--panel) 93%,transparent);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}
+.logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:11px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.scheme-tabs{display:flex;align-items:center;gap:2px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.scheme-tab{border:none;background:transparent;color:var(--muted);font-size:12px;height:29px;padding:0 12px;border-radius:6px;white-space:nowrap;transition:background .12s,color .12s;display:inline-flex;align-items:center;gap:6px}
+.scheme-tab i{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;width:17px;height:17px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line-soft);color:var(--muted)}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--panel);color:var(--accent-ink);font-weight:600;box-shadow:var(--shadow-sm)}
+.scheme-tab.active i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar-actions{display:flex;align-items:center;gap:6px}
+
+/* ===== 通用按钮 / 胶囊 ===== */
+.btn{
+  height:28px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text2);
+  font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+  transition:background .12s,border-color .12s,color .12s,filter .12s;
+}
+.btn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent);filter:none}
+.btn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.btn.soft:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);border-color:transparent;color:var(--text)}
+.btn.sm{height:25px;padding:0 9px;font-size:11.5px;border-radius:5px}
+.btn.danger-ghost{background:transparent;border-color:transparent;color:var(--faint)}
+.btn.danger-ghost:hover{background:var(--danger-soft);color:var(--danger);border-color:transparent}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border);font-weight:600}
+.pill.accent{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:550}
+.pill.muted{background:var(--panel-3);color:var(--muted);border-color:var(--line-soft)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.group-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink);font-size:10.5px;font-weight:650;font-family:var(--mono);white-space:nowrap}
+.group-badge.cn{font-family:var(--font)}
+.dirty-pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--warn);margin-right:3px;white-space:nowrap}
+.dirty-pill i{width:6px;height:6px;border-radius:50%;background:var(--warn);display:inline-block}
+
+/* ===== 类型切换条 ===== */
+.ctxbar{max-width:1320px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.type-tabs{display:flex;gap:3px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.type-tab{border:none;background:transparent;color:var(--muted);font-size:12.5px;height:31px;padding:0 12px 0 8px;border-radius:6px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:.12s}
+.type-tab:hover{color:var(--text)}
+.type-tab.active{background:var(--panel);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.type-ico{width:19px;height:19px;border-radius:5px;background:var(--panel);border:1px solid var(--line-soft);display:grid;place-items:center;font-size:10.5px;font-weight:700;color:var(--muted);line-height:1}
+.type-tab.active .type-ico{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.ctx-hint{font-size:11.5px;color:var(--faint);display:flex;align-items:center;gap:6px}
+.ctx-hint b{color:var(--muted);font-weight:500}
+.shell{max-width:1320px;margin:0 auto;padding:12px 18px 32px}
+.stage-scroll{overflow-x:auto;border-radius:14px}
+.frame{min-width:1020px;height:688px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;box-shadow:var(--shadow-md)}
+
+/* ===== 搜索框 ===== */
+.search{position:relative;display:flex;align-items:center;min-width:0}
+.search .i{position:absolute;left:8px;color:var(--faint);pointer-events:none}
+.search input{width:100%;height:30px;padding:0 9px 0 27px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12px;outline:none;transition:border-color .12s,box-shadow .12s}
+.search input::placeholder{color:var(--faint)}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+
+/* ===== 方案 A：双栏工作台 ===== */
+.scheme-a{display:grid;grid-template-columns:252px minmax(0,1fr);height:100%}
+.a-rail{background:var(--panel-2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.a-rail-head{padding:15px 14px 9px;display:flex;align-items:center;justify-content:space-between}
+.a-rail-head h3{margin:0;font-size:13px;font-weight:650;letter-spacing:.1px}
+.a-rail-head span{font-size:11px;color:var(--faint)}
+.a-rail .search{margin:0 12px 10px}
+.a-rail-list{flex:1;min-height:0;overflow:auto;padding:2px 10px 10px;display:flex;flex-direction:column;gap:8px}
+.book-card{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 10px 8px;cursor:pointer;transition:border-color .12s,box-shadow .12s,background .12s}
+.book-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
+.book-card.selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 42%,var(--panel));box-shadow:0 0 0 2px color-mix(in srgb,var(--accent-soft) 75%,transparent)}
+.bc-top{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.bc-name{font-weight:650;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+.bc-note{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bc-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:7px;font-size:10.5px;color:var(--muted)}
+.bc-meta .sep{color:var(--line-strong)}
+.bc-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--line-soft);min-height:29px}
+.bc-state{font-size:10.5px;color:var(--faint)}
+.a-rail-foot{padding:10px 12px;border-top:1px solid var(--line-soft);display:flex;gap:6px}
+.a-rail-foot .btn{flex:1}
+.a-work{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
+.a-head{padding:15px 20px 11px;border-bottom:1px solid var(--line-soft);flex:none}
+.a-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.a-head h2{margin:0;font-size:17px;font-weight:650;letter-spacing:.1px;line-height:1.35}
+.a-head p{margin:4px 0 0;font-size:11.5px;color:var(--muted)}
+.a-head-actions{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.a-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px;font-size:11px;color:var(--muted)}
+.a-meta .path{font-family:var(--mono);font-size:10px;color:var(--faint);background:var(--panel-2);padding:2px 6px;border-radius:4px;border:1px solid var(--line-soft)}
+.a-toolbar{display:flex;align-items:center;gap:8px;padding:10px 20px 9px;flex-wrap:wrap;flex:none}
+.a-toolbar .search{width:224px;flex:none}
+.chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.chip{height:25px;padding:0 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:.12s}
+.chip:hover{border-color:var(--line-strong);color:var(--text)}
+.chip.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:650}
+.chip em{font-style:normal;font-size:9.5px;opacity:.7}
+.a-toolbar .push{margin-left:auto}
+.count{font-size:11px;color:var(--faint);white-space:nowrap}
+.a-table-wrap{flex:1;min-height:0;overflow:auto;padding:0 12px 10px}
+.a-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;table-layout:fixed}
+.a-table thead th{position:sticky;top:0;z-index:2;background:var(--panel-2);color:var(--muted);font-weight:600;font-size:10.5px;text-align:left;padding:8px 6px;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line);white-space:nowrap}
+.a-table thead th.center,.a-table tbody td.center{text-align:center}
+.a-table tbody td{padding:3px 2px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.a-table tbody tr:hover td{background:color-mix(in srgb,var(--hover) 78%,transparent)}
+.a-table tbody tr:last-child td{border-bottom:none}
+.cell{width:100%;height:29px;border:1px solid transparent;border-radius:5px;background:transparent;padding:0 6px;font-size:12px;color:var(--text);outline:none;min-width:0;transition:border-color .1s,background .1s,box-shadow .1s}
+.cell:hover{border-color:var(--line);background:var(--panel)}
+.cell:focus{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 2px var(--accent-soft)}
+.cell.mono{font-family:var(--mono);font-weight:650;color:var(--accent-ink)}
+.cell::placeholder{color:var(--faint);font-weight:400}
+.icon-mini{width:24px;height:24px;border:none;border-radius:5px;background:transparent;color:var(--faint);font-size:14px;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:.1s}
+.icon-mini:hover{background:var(--danger-soft);color:var(--danger)}
+.a-foot{flex:none;padding:8px 20px 10px;font-size:10.5px;color:var(--faint);border-top:1px solid var(--line-soft);display:flex;justify-content:space-between;gap:12px;white-space:nowrap;overflow:hidden}
+.a-empty{padding:52px 16px;text-align:center;color:var(--faint);font-size:12px}
+
+/* ===== 方案 B：主从资料库 ===== */
+.scheme-b{display:grid;grid-template-columns:212px 292px minmax(0,1fr);height:100%}
+.b-books{background:var(--panel-2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.b-col-head{padding:15px 14px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.b-col-head h3{margin:0;font-size:13px;font-weight:650}
+.b-col-head span{font-size:11px;color:var(--faint)}
+.b-books .search{margin:0 12px 8px}
+.b-book-list{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px;display:flex;flex-direction:column;gap:2px}
+.b-book{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent;position:relative;transition:.1s}
+.b-book:hover{background:var(--hover)}
+.b-book.selected{background:var(--accent-soft);border-color:var(--accent-border)}
+.b-book.selected::before{content:"";position:absolute;left:-8px;top:7px;bottom:7px;width:3px;border-radius:0 2px 2px 0;background:var(--accent)}
+.b-book-dot{width:7px;height:7px;border-radius:50%;background:var(--line-strong);flex:none}
+.b-book.current .b-book-dot{background:var(--ok);box-shadow:0 0 0 2px var(--ok-soft)}
+.b-book-main{min-width:0;flex:1}
+.b-book-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-book-sub{font-size:10.5px;color:var(--muted);display:flex;gap:5px;margin-top:1px}
+.b-book-tag{font-size:9px;padding:1px 5px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:650;flex:none;line-height:1.45}
+.b-books-foot{padding:10px 12px;border-top:1px solid var(--line-soft);display:flex;gap:6px;flex:none}
+.b-books-foot .btn{flex:1}
+.b-index{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.b-index-head{padding:15px 14px 9px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.b-index-head h3{margin:0;font-size:13px;font-weight:650}
+.b-index-head span{font-size:11px;color:var(--faint)}
+.b-index .search{margin:0 12px 8px}
+.b-index-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 14px}
+.idx-group{margin-top:6px}
+.idx-group-head{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 4px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.5px}
+.idx-group-head em{font-style:normal;font-weight:500;color:var(--faint);font-family:var(--mono)}
+.idx-row{display:flex;align-items:center;gap:8px;padding:7px 7px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:.1s}
+.idx-row:hover{background:var(--hover)}
+.idx-row.active{background:var(--accent-soft);border-color:var(--accent-border)}
+.idx-code{font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent-ink);min-width:46px;white-space:nowrap}
+.idx-name{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.b-detail{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
+.detail-head{flex:none;padding:13px 20px 11px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.detail-book{min-width:0}
+.detail-book-name{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.detail-book-meta{font-size:10.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail-head-actions{display:flex;align-items:center;gap:6px;flex:none}
+.detail-scroll{flex:1;min-height:0;overflow:auto;padding:18px 20px 26px}
+.detail-hero{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:16px}
+.big-code{font-family:var(--mono);font-size:26px;font-weight:700;line-height:1.1;letter-spacing:-.3px;color:var(--text)}
+.auto-hint{font-size:11px;color:var(--faint)}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px 16px}
+.form-grid .span2{grid-column:1 / -1}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0}
+.fld label{font-size:11.5px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:6px}
+.fld label em{font-style:normal;font-weight:400;color:var(--faint);font-size:10.5px}
+.fld-input,.fld textarea,.fld select{width:100%;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12.5px;outline:none;transition:border-color .1s,box-shadow .1s}
+.fld-input,.fld select{height:32px;padding:0 9px}
+.fld textarea{padding:7px 9px;resize:vertical;min-height:62px;line-height:1.55}
+.fld-input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.fld-input.mono{font-family:var(--mono);font-weight:650}
+.fld-input::placeholder,.fld textarea::placeholder{color:var(--faint)}
+.input-affix{display:flex;align-items:stretch}
+.input-affix .fld-input{border-radius:6px 0 0 6px}
+.input-affix span{display:inline-flex;align-items:center;padding:0 8px;border:1px solid var(--line);border-left:none;border-radius:0 6px 6px 0;background:var(--panel-3);color:var(--muted);font-size:11px;white-space:nowrap}
+.tag-box{min-height:34px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.tag-box .tag{display:inline-flex;align-items:center;gap:2px;height:23px;padding:0 3px 0 7px;border-radius:5px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink);font-size:11px;font-family:var(--mono);font-weight:600}
+.tag-box .tag button{border:none;background:transparent;color:inherit;opacity:.55;font-size:13px;line-height:1;padding:0 3px}
+.tag-box .tag button:hover{opacity:1}
+.tag-add{border:1px dashed var(--line-strong);background:transparent;color:var(--muted);height:23px;padding:0 7px;border-radius:5px;font-size:11px;transition:.1s}
+.tag-add:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.callout{border:1px solid var(--line);border-radius:9px;background:var(--panel-2);padding:13px 14px;margin-top:18px}
+.callout-title{font-size:12px;font-weight:650;color:var(--text2);display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.callout p{margin:6px 0 0;font-size:11.5px;color:var(--muted);line-height:1.6}
+.preview-chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+.preview-chips span{font-family:var(--mono);font-size:12px;font-weight:700;padding:3px 8px;border-radius:5px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink)}
+.same-group{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.code-chip{height:25px;padding:0 8px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--accent-ink);font-family:var(--mono);font-size:11.5px;font-weight:600;transition:.1s}
+.code-chip:hover{border-color:var(--accent);background:var(--accent-soft)}
+.b-empty{padding:80px 20px;text-align:center;color:var(--faint);font-size:12px}
+
+/* ===== 方案 C：总览卡片 + 抽屉 ===== */
+.scheme-c{display:flex;flex-direction:column;height:100%;min-height:0;padding:14px 18px 0;gap:11px}
+.c-shelf{flex:none}
+.shelf-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;font-size:11px;color:var(--faint)}
+.shelf-head b{color:var(--text2);font-size:12px;font-weight:650}
+.shelf-row{display:flex;gap:8px;overflow-x:auto;padding-bottom:1px}
+.shelf-card{flex:1;min-width:205px;display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 10px;cursor:pointer;transition:.12s;text-align:left}
+.shelf-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
+.shelf-card.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);background:color-mix(in srgb,var(--accent-soft) 38%,var(--panel))}
+.shelf-ico{width:30px;height:30px;border-radius:8px;background:var(--panel-3);border:1px solid var(--line-soft);display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:var(--accent-ink);flex:none}
+.shelf-main{min-width:0;flex:1}
+.shelf-name{font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.shelf-meta{font-size:10.5px;color:var(--muted);margin-top:2px;display:flex;gap:5px;align-items:center}
+.shelf-add{flex:0 0 auto;min-width:124px;display:flex;align-items:center;justify-content:center;gap:5px;border:1px dashed var(--line-strong);border-radius:10px;background:transparent;color:var(--muted);font-size:12px;padding:8px 12px;transition:.12s}
+.shelf-add:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.c-hero{flex:none;border-radius:12px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:18px;background:linear-gradient(118deg,#2e4a8f 0%,#4162b6 55%,#5577cb 100%);color:#fff;box-shadow:0 8px 20px rgba(40,66,130,.22);position:relative;overflow:hidden}
+.c-hero::after{content:"";position:absolute;right:-30px;top:-70px;width:230px;height:230px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),rgba(255,255,255,0) 70%);pointer-events:none}
+:root[data-theme="dark"] .c-hero{background:linear-gradient(118deg,#1f2b46 0%,#293d6b 55%,#33508c 100%);border:1px solid #3a4c76;box-shadow:none}
+.c-hero-main{min-width:0;position:relative;z-index:1}
+.c-hero-kicker{font-size:10.5px;letter-spacing:.8px;opacity:.72;display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.c-hero h2{margin:0;font-size:19px;font-weight:650;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-hero p{margin:4px 0 0;font-size:11.5px;opacity:.8;max-width:430px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-hero-tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.hpill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);color:#fff;white-space:nowrap;line-height:1}
+.hpill.ok{background:rgba(126,222,173,.2);border-color:rgba(126,222,173,.42);color:#dcffeb;font-weight:600}
+.hpill.warn{background:rgba(255,204,102,.16);border-color:rgba(255,204,102,.45);color:#ffedc7;font-weight:600}
+.c-hero-side{display:flex;align-items:center;gap:13px;position:relative;z-index:1;flex:none}
+.c-stats{display:flex;gap:7px}
+.c-stat{min-width:60px;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.17);text-align:center}
+.c-stat b{display:block;font-family:var(--mono);font-size:15px;line-height:1.25;font-weight:700}
+.c-stat span{font-size:10px;opacity:.78;white-space:nowrap}
+.c-hero-actions{display:flex;flex-direction:column;gap:5px}
+.c-hero-actions .btn{height:27px;min-width:84px;justify-content:center}
+.btn.hero-ghost{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.26);color:#fff}
+.btn.hero-ghost:hover{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.42);color:#fff}
+.btn.hero-solid{background:#fff;border-color:#fff;color:#2c4584;font-weight:650}
+.btn.hero-solid:hover{background:#f1f5ff;border-color:#f1f5ff;color:#2c4584}
+.c-content{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-bottom:none;border-radius:12px 12px 0 0;overflow:hidden}
+.c-toolbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.c-toolbar .search{width:224px;flex:none}
+.c-grid{flex:1;min-height:0;overflow:auto;padding:12px 13px 20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-content:start}
+.entry-card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;cursor:pointer;transition:border-color .12s,box-shadow .12s,transform .12s;min-width:0;display:flex;flex-direction:column;gap:5px;text-align:left}
+.entry-card:hover{border-color:var(--accent-border);box-shadow:0 4px 13px rgba(30,45,80,.09);transform:translateY(-1px)}
+:root[data-theme="dark"] .entry-card:hover{box-shadow:0 4px 13px rgba(0,0,0,.3)}
+.ec-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ec-code{font-family:var(--mono);font-size:15.5px;font-weight:700;color:var(--accent-ink);letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ec-name{font-size:12.5px;font-weight:550;color:var(--text);line-height:1.45;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:18px}
+.ec-meta{font-size:10.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-height:17px}
+.ec-note{font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-top:1px dashed var(--line-soft);padding-top:5px;margin-top:1px;min-height:22px}
+.ec-auto{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.c-empty{grid-column:1 / -1;padding:48px 12px;text-align:center;color:var(--faint);font-size:12px}
+.c-mask{position:absolute;inset:0;background:rgba(15,22,35,.32);backdrop-filter:blur(1px);z-index:20}
+:root[data-theme="dark"] .c-mask{background:rgba(0,0,0,.46)}
+.c-drawer{position:absolute;top:0;right:0;bottom:0;width:372px;max-width:88%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 36px rgba(15,25,45,.18);z-index:21;display:flex;flex-direction:column}
+.drawer-head{flex:none;padding:14px 16px 11px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.drawer-head h3{margin:0;font-size:14px;font-weight:650}
+.drawer-head .sub{font-size:10.5px;color:var(--muted);margin-top:2px}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:15px 16px 18px}
+.drawer-fields{display:grid;grid-template-columns:1fr;gap:12px}
+.drawer-foot{flex:none;padding:10px 16px;border-top:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.drawer-scope{font-size:11px;color:var(--faint);line-height:1.5;margin-top:14px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;background:var(--panel-2)}
+
+/* ===== 方案说明 ===== */
+.notes{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:13px 16px;display:grid;grid-template-columns:158px minmax(0,1fr);gap:14px;align-items:start}
+.notes-kicker{font-size:12px;font-weight:650;color:var(--accent-ink);display:flex;align-items:center;gap:7px;line-height:1.45}
+.notes-kicker i{width:22px;height:22px;border-radius:6px;background:var(--accent-soft);border:1px solid var(--accent-border);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-family:var(--mono);font-size:11px;font-weight:700;flex:none}
+.notes-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-item b{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:2px}
+.note-item span{font-size:11.5px;color:var(--text2);line-height:1.55}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,12px);opacity:0;pointer-events:none;background:#1d2635;color:#fff;font-size:12px;padding:8px 14px;border-radius:8px;box-shadow:var(--shadow-lg);transition:opacity .18s,transform .18s;z-index:999;white-space:nowrap}
+:root[data-theme="dark"] .toast{background:#e8edf5;color:#161b23}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (max-width:1100px){
+  .notes{grid-template-columns:1fr}
+  .ctx-hint{display:none}
+}
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="brand">
+    <div class="logo">CR</div>
+    <div>
+      <div class="brand-title">CarRe · 代号册界面优化</div>
+      <div class="brand-sub">端子代号 / 线束代号 / 接插件代号</div>
+    </div>
+  </div>
+  <div class="scheme-tabs" role="tablist" aria-label="方案">
+    <button type="button" class="scheme-tab" data-scheme-tab="A"><i>A</i>双栏工作台</button>
+    <button type="button" class="scheme-tab" data-scheme-tab="B"><i>B</i>主从资料库</button>
+    <button type="button" class="scheme-tab" data-scheme-tab="C"><i>C</i>卡片总览</button>
+  </div>
+  <div class="bar-actions">
+    <button type="button" class="btn ghost" id="theme-toggle">☾ 深色</button>
+  </div>
+</header>
+
+<div class="ctxbar">
+  <div class="type-tabs" role="tablist" aria-label="代号册类型">
+    <button type="button" class="type-tab" data-type-tab="terminal"><span class="type-ico">端</span>端子代号</button>
+    <button type="button" class="type-tab" data-type-tab="harness"><span class="type-ico">束</span>线束代号</button>
+    <button type="button" class="type-tab" data-type-tab="connector"><span class="type-ico">接</span>接插件代号</button>
+  </div>
+  <div class="ctx-hint"><b>演示数据</b> · 可切换方案 / 深浅色，点册子、筛分组、改条目都可试</div>
+</div>
+
+<main class="shell">
+  <div class="stage-scroll">
+    <div class="frame" id="stage-root"></div>
+  </div>
+  <section class="notes" id="notes"></section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+ * 演示数据
+ * ============================================================ */
+const DATA = {
+  terminal: {
+    books: [
+      { id: 'geely-yx', name: '吉利 YX', source: '导入', note: '吉利供应商 YX 端子写法，含常用别名与线径', file: 'carre/data/terminal-codes/geely-yx.json' },
+      { id: 'din', name: '通用 DIN 72552', source: '内置', note: '欧洲乘用车端子代号基础册，按 DIN 72552 整理', file: 'carre/data/terminal-codes/din.json' },
+      { id: 'custom', name: '自定义-专车补充', source: '自建', note: '项目专用补充代号，只在本项目内使用', file: 'carre/data/terminal-codes/custom.json' }
+    ],
+    entries: {
+      'geely-yx': [
+        { code: '15', group: '电源', name: '点火开关供电', aliases: ['15a', 'IGN'], wire: 1.5, kind: '电源', dir: '入', note: '点火开关 ON 时有电；起动机吸合时短暂断电（15a）' },
+        { code: '30', group: '电源', name: '常电（蓄电池正极）', aliases: ['KL30', 'B+'], wire: 2.5, kind: '电源', dir: '入', note: '直连蓄电池正极，不经点火开关' },
+        { code: '31', group: '搭铁', name: '搭铁 / 蓄电池负极', aliases: ['KL31', 'GND'], wire: 2.5, kind: '接地', dir: '—', note: '车身搭铁点，按负载电流选线径' },
+        { code: '50', group: '起动', name: '起动机控制', aliases: ['50a'], wire: 2.5, kind: '电源', dir: '出', note: '点火开关 START 档输出' },
+        { code: '61', group: '充电', name: '发电机充电指示', aliases: ['D+', 'L'], wire: 0.75, kind: '信号', dir: '入', note: '充电指示灯控制线' },
+        { code: '85', group: '继电器', name: '继电器线圈负极', aliases: ['85a'], wire: 0.75, kind: '信号', dir: '出', note: '由控制模块低边驱动' },
+        { code: '86', group: '继电器', name: '继电器线圈正极', aliases: [], wire: 0.75, kind: '电源', dir: '入', note: '常与 30 或 15 并接' },
+        { code: '87', group: '继电器', name: '继电器常开触点', aliases: ['87a'], wire: 1.5, kind: '电源', dir: '出', note: '吸合后接通负载电源' },
+        { code: 'CAN-H', group: '总线', name: '动力 CAN 高', aliases: ['CAN_H'], wire: 0.5, kind: '总线', dir: '双向', note: '双绞线，两端 120 Ω 终端电阻' },
+        { code: 'CAN-L', group: '总线', name: '动力 CAN 低', aliases: ['CAN_L'], wire: 0.5, kind: '总线', dir: '双向', note: '双绞线，两端 120 Ω 终端电阻' },
+        { code: 'B+', group: '电源', name: '车内常电', aliases: ['BAT'], wire: 2.5, kind: '电源', dir: '入', note: '保险丝盒取电' }
+      ],
+      'din': [
+        { code: '15', group: '电源', name: '点火开关受控电源', aliases: ['IGN'], wire: 1.5, kind: '电源', dir: '入', note: 'DIN 72552 标准定义' },
+        { code: '30', group: '电源', name: '蓄电池正极常电', aliases: ['B+'], wire: 2.5, kind: '电源', dir: '入', note: '直接连蓄电池正极' },
+        { code: '31', group: '搭铁', name: '蓄电池负极 / 搭铁', aliases: ['GND'], wire: 2.5, kind: '接地', dir: '—', note: '车身搭铁' },
+        { code: '50', group: '起动', name: '起动机控制', aliases: [], wire: 2.5, kind: '电源', dir: '出', note: '起动机电磁开关' },
+        { code: '85', group: '继电器', name: '继电器线圈负端', aliases: [], wire: 0.75, kind: '信号', dir: '出', note: '控制端' },
+        { code: '86', group: '继电器', name: '继电器线圈正端', aliases: [], wire: 0.75, kind: '电源', dir: '入', note: '供电端' }
+      ],
+      'custom': [
+        { code: 'X1', group: '自定义', name: '无钥匙进入模块供电', aliases: [], wire: 1.0, kind: '电源', dir: '入', note: '高配车型专用' },
+        { code: 'X2', group: '自定义', name: '电动尾门控制信号', aliases: [], wire: 0.5, kind: '信号', dir: '双向', note: '带电动尾门配置' }
+      ]
+    }
+  },
+  harness: {
+    books: [
+      { id: 'geely', name: '吉利', source: '内置', note: '吉利线束代号体系（CA / EN / EO / IP / RF / SO / DR）', file: 'carre/data/harness-codes/geely.json' },
+      { id: 'changcheng', name: '长城', source: '导入', note: '长城车型线束代号表', file: 'carre/data/harness-codes/changcheng.json' },
+      { id: 'qirui', name: '奇瑞', source: '导入', note: '奇瑞车型线束代号表', file: 'carre/data/harness-codes/qirui.json' }
+    ],
+    entries: {
+      'geely': [
+        { code: 'CA', name: '发动机舱线束', note: '含机舱保险丝盒至各用电器' },
+        { code: 'EN', name: '发动机线束', note: '发动机控制模块、喷油嘴、点火线圈' },
+        { code: 'EO', name: '发动机附件线束', note: '起动机、发电机、压缩机' },
+        { code: 'IP', name: '仪表板线束', note: '组合仪表、中控、BCM' },
+        { code: 'RF', name: '车身右线束', note: '右车身附件与灯光' },
+        { code: 'SO', name: '顶棚线束', note: '顶灯、天窗、阅读灯' },
+        { code: 'DR', name: '车门线束', note: '四门升降、后视镜、门锁' }
+      ],
+      'changcheng': [
+        { code: 'CA', name: '机舱线束', note: '机舱用电器与保险丝盒' },
+        { code: 'EN', name: '发动机线束', note: '发动机控制相关' },
+        { code: 'IP', name: '仪表线束', note: '仪表台与中控' },
+        { code: 'DR', name: '车门线束', note: '车门附件' },
+        { code: 'SO', name: '顶棚线束', note: '顶棚用电器' }
+      ],
+      'qirui': [
+        { code: 'CA', name: '前舱线束', note: '前舱保险丝盒及用电器' },
+        { code: 'EN', name: '发动机线束', note: '发动机控制相关' },
+        { code: 'IP', name: '仪表板线束', note: '仪表台与车身控制' }
+      ]
+    }
+  },
+  connector: {
+    books: [
+      { id: 'geely', name: '吉利', source: '内置', note: '吉利接插件代号册，按 CA / EN / EO / IP / SO / DR 分组', file: 'carre/data/connector-codes/geely.json' },
+      { id: 'changcheng', name: '长城', source: '导入', note: '长城接插件代号册（带连接符写法）', file: 'carre/data/connector-codes/changcheng.json' },
+      { id: 'project', name: '自定义-项目', source: '自建', note: '项目补充接插件代号，含中文自定义分组', file: 'carre/data/connector-codes/project.json' }
+    ],
+    entries: {
+      'geely': [
+        { code: 'CA-01', group: 'CA', name: '接仪表线束连接器', note: '两厢' },
+        { code: 'CA-02', group: 'CA', name: '接车身控制模块连接器', note: '三厢' },
+        { code: 'CA-03', group: 'CA', name: '接保险丝盒连接器', note: '全系' },
+        { code: 'CA-05', group: '', name: '接无钥匙进入模块连接器', note: '高配（分组留空自动识别 CA）' },
+        { code: 'EN-01', group: 'EN', name: '接发动机 ECU 线束连接器', note: '全系' },
+        { code: 'EN-03', group: 'EN', name: '后氧传感器线束连接器', note: '两厢' },
+        { code: 'EO-01', group: 'EO', name: '接压缩机线束连接器', note: '带空调配置' },
+        { code: 'IP-01', group: 'IP', name: '接组合仪表线束连接器', note: '全系' },
+        { code: 'SO-01', group: 'SO', name: '接顶棚线束连接器', note: '带天窗' },
+        { code: 'DR-01', group: 'DR', name: '接左前门线束连接器', note: '全系' },
+        { code: 'DR-02', group: 'DR', name: '接右前门线束连接器', note: '全系' }
+      ],
+      'changcheng': [
+        { code: 'CA-01', group: 'CA', name: '接机舱线束连接器', note: '全系' },
+        { code: 'CA-02', group: 'CA', name: '接前舱保险丝盒连接器', note: '全系' },
+        { code: 'EN-01', group: 'EN', name: '接发动机 ECU 连接器', note: '国六' },
+        { code: 'IP-01', group: 'IP', name: '接仪表线束连接器', note: '全系' },
+        { code: 'DR-01', group: 'DR', name: '接左前门线束连接器', note: '全系' }
+      ],
+      'project': [
+        { code: 'M-01', group: '动力', name: '接电机控制器连接器', note: '纯电平台' },
+        { code: 'M-02', group: '动力', name: '接电池管理系统连接器', note: '纯电平台' },
+        { code: 'XH-01', group: 'CA', name: '接后备箱附件连接器', note: '自定义前缀归 CA 分组' },
+        { code: 'Z-01', group: '智驾', name: '接前视摄像头连接器', note: '高配' }
+      ]
+    }
+  }
+};
+
+const TYPE_META = {
+  terminal: { label: '端子代号', short: '端', unit: '条代号', groupLabel: '分组' },
+  harness: { label: '线束代号', short: '束', unit: '条代号', groupLabel: '分组' },
+  connector: { label: '接插件代号', short: '接', unit: '条代号', groupLabel: '分组' }
+};
+
+const NOTES = {
+  A: {
+    title: '方案 A · 双栏工作台',
+    items: [
+      ['布局', '左侧固定 252px 册架，右侧整块工作台；切册不跳页、不滚回顶部。'],
+      ['编辑', '表格行内直接改，分组/搜索做成胶囊筛选条，一屏容纳更多列。'],
+      ['适用', '条目多、习惯 Excel 式批量录改的册：接插件、端子最顺手。']
+    ]
+  },
+  B: {
+    title: '方案 B · 主从资料库',
+    items: [
+      ['布局', '册 → 代号索引 → 详情 三栏主从，滚动各自独立、互不影响。'],
+      ['编辑', '右侧按字段分组排版，端子可看别名标签和同组代号，线束带编号预览。'],
+      ['适用', '字段多、需要逐条精修的册；238 条接插件不用在一张大表里找人。']
+    ]
+  },
+  C: {
+    title: '方案 C · 卡片总览',
+    items: [
+      ['布局', '顶部册库横排 + 当前册概览条，正在用哪一册、多少条一眼可见。'],
+      ['浏览', '条目以卡片 + 分组胶囊浏览，点击右侧抽屉编辑，不打断浏览节奏。'],
+      ['适用', '想强化“当前在用”的存在感，降低长表格压迫感，视觉最轻。']
+    ]
+  }
+};
+
+/* ============================================================
+ * 状态
+ * ============================================================ */
+const state = {
+  scheme: 'A',
+  theme: 'light',
+  type: 'terminal',
+  current: { terminal: 'geely-yx', harness: 'geely', connector: 'geely' },
+  selected: { terminal: 'geely-yx', harness: 'geely', connector: 'geely' },
+  query: { terminal: '', harness: '', connector: '' },
+  bookSearch: { terminal: '', harness: '', connector: '' },
+  group: { terminal: '全部', harness: '全部', connector: '全部' },
+  selEntry: { terminal: 0, harness: 0, connector: 0 },
+  drawer: null,
+  dirty: { terminal: false, harness: false, connector: false }
+};
+let newSeq = 0;
+
+/* ============================================================
+ * 工具函数
+ * ============================================================ */
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function booksOf(t) { return DATA[t].books; }
+function catOf(t) { return TYPE_META[t].label; }
+function bookById(t, id) { return booksOf(t).find((b) => b.id === id) || booksOf(t)[0]; }
+function selectedBook(t) { return bookById(t, state.selected[t]); }
+function currentBook(t) { return bookById(t, state.current[t]); }
+function entriesOf(t) { return DATA[t].entries[state.selected[t]] || []; }
+function selectedEntries(t) { return DATA[t].entries[state.current[t]] || []; }
+
+function autoGroupOf(t, entry) {
+  if (t === 'terminal') return (entry.group || '').trim() || '未分组';
+  if (t === 'connector') {
+    const g = (entry.group || '').trim();
+    if (g) return g.toUpperCase();
+    const m = String(entry.code || '').trim().match(/^[A-Za-z]+/);
+    return m ? m[0].toUpperCase() : '其他';
+  }
+  return '全部';
+}
+
+function groupOf(t, entry) { return autoGroupOf(t, entry); }
+
+function groupsWithCounts(t, entries) {
+  const map = new Map();
+  for (const e of entries) {
+    const g = groupOf(t, e);
+    map.set(g, (map.get(g) || 0) + 1);
+  }
+  return [...map.entries()].map(([name, count]) => ({ name, count }));
+}
+
+function groupsOf(t, entries) { return groupsWithCounts(t, entries).map((g) => g.name); }
+
+function queryMatches(t, e, q) {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  const hay = [e.code, e.name, e.group, e.note, ...(e.aliases || [])].filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(needle);
+}
+
+function visibleEntries(t) {
+  const q = state.query[t].trim();
+  const gf = state.group[t];
+  return entriesOf(t)
+    .map((e, idx) => ({ e, idx }))
+    .filter(({ e }) => {
+      if (t !== 'harness' && gf !== '全部' && groupOf(t, e) !== gf) return false;
+      return queryMatches(t, e, q);
+    });
+}
+
+function activeVisible(t) {
+  const list = visibleEntries(t);
+  if (!list.length) return null;
+  const hit = list.find((v) => v.idx === state.selEntry[t]);
+  if (hit) return hit;
+  state.selEntry[t] = list[0].idx;
+  return list[0];
+}
+
+function markDirty(t) { state.dirty[t] = true; }
+function groupsLabel(t) { return t === 'harness' ? '按线束代号首字母' : '按分组'; }
+function autoPlaceholder(t, e) {
+  if (t === 'connector') {
+    const m = String(e.code || '').trim().match(/^[A-Za-z]+/);
+    return `自动（${m ? m[0].toUpperCase() : '—'}）`;
+  }
+  return '留空自动';
+}
+
+/* ============================================================
+ * 通用小组件
+ * ============================================================ */
+const ICON_SEARCH = '<svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>';
+
+function searchBox(id, model, value, placeholder, extra = '') {
+  return `<div class="search ${extra}">${ICON_SEARCH}<input id="${id}" type="text" data-model="${model}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"></div>`;
+}
+
+function groupChips(t, entries, compact = false) {
+  if (t === 'harness') return '';
+  const counts = groupsWithCounts(t, entries);
+  const total = entries.length;
+  const cur = state.group[t];
+  const all = [{ name: '全部', count: total }, ...counts];
+  return all.map((g) => `<button type="button" class="chip${cur === g.name ? ' on' : ''}" data-act="group" data-group="${esc(g.name)}">${esc(g.name)}<em>${g.count}</em></button>`).join('');
+}
+
+function bookSearchList(t) {
+  const q = state.bookSearch[t].trim().toLowerCase();
+  return booksOf(t).filter((b) => !q || (b.name || '').toLowerCase().includes(q) || (b.note || '').toLowerCase().includes(q));
+}
+
+function entryInput(t, idx, field, value, cls = '', ph = '') {
+  return `<input class="cell ${cls}" data-idx="${idx}" data-field="${field}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false">`;
+}
+
+function pillCurrent() { return '<span class="pill ok"><i class="dot"></i>当前在用</span>'; }
+
+function setCurrentBtn(t, bookId, cls = 'btn sm soft') {
+  return `<button type="button" class="${cls}" data-act="set-current" data-book="${esc(bookId)}">设为当前</button>`;
+}
+
+/* ============================================================
+ * 方案 A：双栏工作台
+ * ============================================================ */
+function tplA() {
+  const t = state.type;
+  const book = selectedBook(t);
+  const isCurrent = state.current[t] === book.id;
+  const entries = entriesOf(t);
+  const list = visibleEntries(t);
+  const filtered = state.query[t].trim() !== '' || (t !== 'harness' && state.group[t] !== '全部');
+  const books = bookSearchList(t);
+
+  const bookCards = books.map((b) => {
+    const sel = b.id === book.id;
+    const cur = state.current[t] === b.id;
+    const count = (DATA[t].entries[b.id] || []).length;
+    return `<div class="book-card${sel ? ' selected' : ''}" data-act="select-book" data-book="${esc(b.id)}">
+      <div class="bc-top">
+        <div class="bc-name">${esc(b.name)}</div>
+        ${cur ? '<span class="pill ok"><i class="dot"></i>在用</span>' : ''}
+      </div>
+      <div class="bc-meta"><span>${count} 条</span><span class="sep">·</span><span>${esc(b.source || '自建')}</span></div>
+      <div class="bc-note">${esc(b.note || '')}</div>
+      <div class="bc-foot">
+        <span class="bc-state">${cur ? '正在编辑当前册' : sel ? '正在查看' : '点击查看 / 编辑'}</span>
+        ${cur ? '' : `<button type="button" class="btn ghost sm" data-act="set-current" data-book="${esc(b.id)}">设为当前</button>`}
+      </div>
+    </div>`;
+  }).join('') || `<div class="a-empty">没有匹配的代号册</div>`;
+
+  let tableHead = '';
+  let tableBody = '';
+  if (t === 'terminal') {
+    tableHead = `<colgroup><col style="width:74px"><col style="width:84px"><col><col style="width:118px"><col style="width:56px"><col style="width:68px"><col style="width:112px"><col style="width:36px"></colgroup>
+      <thead><tr><th>代号</th><th>分组</th><th>名称 / 功能</th><th>别名</th><th>线径</th><th>类型</th><th>备注</th><th></th></tr></thead>`;
+    tableBody = list.map(({ e, idx }) => `<tr>
+      <td>${entryInput(t, idx, 'code', e.code, 'mono', '15')}</td>
+      <td>${entryInput(t, idx, 'group', e.group || '', '', '未分组')}</td>
+      <td>${entryInput(t, idx, 'name', e.name || '', '', '名称 / 功能')}</td>
+      <td>${entryInput(t, idx, 'aliases', (e.aliases || []).join(', '), '', '别名，逗号分隔')}</td>
+      <td>${entryInput(t, idx, 'wire', e.wire ?? '', '', 'mm²')}</td>
+      <td>${entryInput(t, idx, 'kind', e.kind || '', '', '类型')}</td>
+      <td>${entryInput(t, idx, 'note', e.note || '', '', '备注')}</td>
+      <td class="center"><button type="button" class="icon-mini" title="删除这一条" data-act="del-entry" data-idx="${idx}">×</button></td>
+    </tr>`).join('');
+  } else if (t === 'harness') {
+    tableHead = `<colgroup><col style="width:38px"><col style="width:84px"><col><col style="width:176px"><col style="width:168px"><col style="width:36px"></colgroup>
+      <thead><tr><th class="center">#</th><th>代号</th><th>线束名称</th><th>接插件编号预览</th><th>备注</th><th></th></tr></thead>`;
+    tableBody = list.map(({ e, idx }, i) => {
+      const base = (e.code || '').trim() || 'EN';
+      return `<tr>
+        <td class="center" style="color:var(--faint);font-family:var(--mono);font-size:11px">${String(i + 1).padStart(2, '0')}</td>
+        <td>${entryInput(t, idx, 'code', e.code || '', 'mono', 'EN')}</td>
+        <td>${entryInput(t, idx, 'name', e.name || '', '', '线束名称')}</td>
+        <td><div style="display:flex;gap:5px;padding:0 4px;flex-wrap:wrap"><span class="ec-auto">${esc(base)}03</span><span class="ec-auto">${esc(base)}35</span></div></td>
+        <td>${entryInput(t, idx, 'note', e.note || '', '', '机型限制 / 包含范围')}</td>
+        <td class="center"><button type="button" class="icon-mini" title="删除这一条" data-act="del-entry" data-idx="${idx}">×</button></td>
+      </tr>`;
+    }).join('');
+  } else {
+    tableHead = `<colgroup><col style="width:106px"><col style="width:96px"><col><col style="width:134px"><col style="width:36px"></colgroup>
+      <thead><tr><th>代号</th><th>分组</th><th>名称 / 用途（连接对象）</th><th>备注（车型 / 配置）</th><th></th></tr></thead>`;
+    tableBody = list.map(({ e, idx }) => `<tr>
+      <td>${entryInput(t, idx, 'code', e.code || '', 'mono', 'CA-01')}</td>
+      <td>${entryInput(t, idx, 'group', e.group || '', '', autoPlaceholder(t, e))}</td>
+      <td>${entryInput(t, idx, 'name', e.name || '', '', '发动机控制模块线束连接器')}</td>
+      <td>${entryInput(t, idx, 'note', e.note || '', '', '两厢 / 三厢')}</td>
+      <td class="center"><button type="button" class="icon-mini" title="删除这一条" data-act="del-entry" data-idx="${idx}">×</button></td>
+    </tr>`).join('');
+  }
+
+  if (!list.length) {
+    tableBody = `<tr><td colspan="8"><div class="a-empty">${entries.length ? '没有匹配的条目，换个关键词或清空筛选' : '这一册还没有条目，点「＋ 加一条」开始'}</div></td></tr>`;
+  }
+
+  const dirty = state.dirty[t];
+  return `<div class="scheme-a">
+    <aside class="a-rail">
+      <div class="a-rail-head"><h3>代号册</h3><span>${booksOf(t).length} 册</span></div>
+      ${searchBox('book-search-input', 'bookSearch', state.bookSearch[t], '搜索代号册 / 公司')}
+      <div class="a-rail-list">${bookCards}</div>
+      <div class="a-rail-foot">
+        <button type="button" class="btn" data-act="new-book">＋ 新建一册</button>
+        <button type="button" class="btn" data-act="import">导入</button>
+      </div>
+    </aside>
+    <section class="a-work">
+      <div class="a-head">
+        <div class="a-head-top">
+          <div>
+            <h2>${esc(book.name)}</h2>
+            <p>${esc(book.note || '')}</p>
+          </div>
+          <div class="a-head-actions">
+            <span class="dirty-pill" style="${dirty ? '' : 'display:none'}"><i></i>未保存</span>
+            ${isCurrent ? pillCurrent() : setCurrentBtn(t, book.id, 'btn sm soft')}
+            <button type="button" class="btn sm" data-act="export">导出 JSON</button>
+            <button type="button" class="btn sm primary" data-act="save">保存这一册</button>
+          </div>
+        </div>
+        <div class="a-meta">
+          <span>${catOf(t)} · ${TYPE_META[t].short}册</span>
+          <span>来源：${esc(book.source || '自建')}</span>
+          <span class="path">${esc(book.file || '')}</span>
+        </div>
+      </div>
+      <div class="a-toolbar">
+        ${searchBox('query-input', 'query', state.query[t], t === 'terminal' ? '搜索代号 / 名称 / 别名 / 备注' : '搜索代号 / 名称 / 备注', '')}
+        <div class="chips">${groupChips(t, entries)}</div>
+        <span class="count push">${filtered ? `筛出 ${list.length} / 共 ${entries.length} 条` : `共 ${entries.length} 条`}</span>
+        <button type="button" class="btn sm primary" data-act="add-entry">＋ 加一条</button>
+      </div>
+      <div class="a-table-wrap">
+        <table class="a-table">${tableHead}<tbody>${tableBody}</tbody></table>
+      </div>
+      <div class="a-foot">
+        <span>${t === 'terminal' ? '代号是键；别名、线径、类型只辅助查表，不改写已保存的孔位。' : t === 'harness' ? '接插件自动编号 = 线束代号 + 两位序号；线束代号本身允许重复。' : '「分组」可留空：留空时按代号开头字母自动识别（CA-01 → CA）。'}</span>
+        <span>中文键 JSON · 保存自动去重</span>
+      </div>
+    </section>
+  </div>`;
+}
+
+/* ============================================================
+ * 方案 B：主从资料库
+ * ============================================================ */
+function detailFields(t, idx) {
+  const entry = entriesOf(t)[idx];
+  if (!entry) return '';
+  const aliasTags = (entry.aliases || []).map((a) => `<span class="tag">${esc(a)}<button type="button" title="移除别名" data-act="del-alias" data-idx="${idx}" data-alias="${esc(a)}">×</button></span>`).join('');
+  if (t === 'terminal') {
+    const kinds = ['电源', '接地', '信号', '总线', '模拟', '屏蔽'];
+    const dirs = ['入', '出', '双向', '—'];
+    return `<div class="form-grid">
+      <div class="fld"><label>代号 <em>册内唯一</em></label><input class="fld-input mono" data-idx="${idx}" data-field="code" value="${esc(entry.code || '')}" placeholder="15 / CAN-H"></div>
+      <div class="fld"><label>分组 <em>索引按它分段</em></label><input class="fld-input" data-idx="${idx}" data-field="group" value="${esc(entry.group || '')}" placeholder="留空 → 未分组"></div>
+      <div class="fld span2"><label>名称 / 功能</label><input class="fld-input" data-idx="${idx}" data-field="name" value="${esc(entry.name || '')}" placeholder="点火开关供电"></div>
+      <div class="fld"><label>线径</label><div class="input-affix"><input class="fld-input" data-idx="${idx}" data-field="wire" value="${esc(entry.wire ?? '')}" placeholder="1.5"><span>mm²</span></div></div>
+      <div class="fld"><label>类型</label><select data-idx="${idx}" data-field="kind">${kinds.map((k) => `<option value="${k}"${k === entry.kind ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="fld"><label>方向</label><select data-idx="${idx}" data-field="dir">${dirs.map((d) => `<option value="${d}"${d === entry.dir ? ' selected' : ''}>${d}</option>`).join('')}</select></div>
+      <div class="fld"><label>分组内位置</label><input class="fld-input" value="${(entriesOf(t).filter((x) => groupOf(t, x) === groupOf(t, entry)).findIndex((x) => x === entry) + 1)} / ${entriesOf(t).filter((x) => groupOf(t, x) === groupOf(t, entry)).length}" disabled style="background:var(--panel-2);color:var(--muted)"></div>
+      <div class="fld span2"><label>别名 / 其他写法 <em>检索与归一都认</em></label>
+        <div class="tag-box">${aliasTags || '<span style="font-size:11px;color:var(--faint);padding:0 2px">暂无别名</span>'}<button type="button" class="tag-add" data-act="add-alias" data-idx="${idx}">＋ 添加别名</button></div>
+      </div>
+      <div class="fld span2"><label>说明 / 备注 <em>只给录入的人看</em></label><textarea data-idx="${idx}" data-field="note" placeholder="使用场景、注意事项…">${esc(entry.note || '')}</textarea></div>
+    </div>
+    <div class="callout">
+      <div class="callout-title"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.7v.1"/></svg>孔位表里怎么用</div>
+      <p>录孔位时输入 <b class="mono">${esc(entry.code || '—')}</b>，自动匹配名称「${esc(entry.name || '未填名称')}」并按规则带出描述；别名和大小写变体都会归一到这一条。</p>
+    </div>`;
+  }
+  if (t === 'harness') {
+    const base = (entry.code || '').trim() || 'EN';
+    const rows = entriesOf(t).map((x, i) => ({ x, i }));
+    const autoRows = rows.slice(0, 4).map(({ x }) => {
+      const b = (x.code || '').trim() || 'EN';
+      return `<span>${esc(b)}01</span><span>${esc(b)}03</span><span>${esc(b)}35</span>`;
+    }).join('');
+    return `<div class="form-grid">
+      <div class="fld"><label>线束代号 <em>册内唯一，不分大小写</em></label><input class="fld-input mono" data-idx="${idx}" data-field="code" value="${esc(entry.code || '')}" placeholder="EN"></div>
+      <div class="fld"><label>线束名称</label><input class="fld-input" data-idx="${idx}" data-field="name" value="${esc(entry.name || '')}" placeholder="发动机线束"></div>
+      <div class="fld span2"><label>备注 <em>机型限制 / 包含范围</em></label><textarea data-idx="${idx}" data-field="note" placeholder="含机舱保险丝盒至各用电器…">${esc(entry.note || '')}</textarea></div>
+    </div>
+    <div class="callout">
+      <div class="callout-title"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 4.5h11v7h-11z"/><path d="M5 8h6M5 10h4"/></svg>接插件自动编号预览</div>
+      <p>新建接插件时取线束代号 <b class="mono">${esc(base)}</b> + 两位序号：</p>
+      <div class="preview-chips"><span>${esc(base)}01</span><span>${esc(base)}03</span><span>${esc(base)}35</span><span>${esc(base)}36</span></div>
+      <p>线束号本身允许重复，实例唯一性由内置 id 保证；${esc(bookNameForHint())} 共 ${entriesOf(t).length} 个代号，全部编号预览：</p>
+      <div class="preview-chips" style="opacity:.82">${autoRows}</div>
+    </div>`;
+  }
+  const g = groupOf(t, entry);
+  const siblings = entriesOf(t).map((x, i) => ({ x, i })).filter(({ x, i }) => i !== idx && groupOf(t, x) === g).slice(0, 8);
+  return `<div class="form-grid">
+    <div class="fld"><label>代号 <em>册内唯一，不分大小写</em></label><input class="fld-input mono" data-idx="${idx}" data-field="code" value="${esc(entry.code || '')}" placeholder="CA-01"></div>
+    <div class="fld"><label>分组 <em>留空自动识别</em></label><input class="fld-input" data-idx="${idx}" data-field="group" value="${esc(entry.group || '')}" placeholder="${esc(autoPlaceholder(t, entry))}"></div>
+    <div class="fld span2"><label>名称 / 用途（连接对象）</label><input class="fld-input" data-idx="${idx}" data-field="name" value="${esc(entry.name || '')}" placeholder="发动机控制模块线束连接器"></div>
+    <div class="fld span2"><label>备注 <em>车型 / 配置限定</em></label><textarea data-idx="${idx}" data-field="note" placeholder="两厢 / 三厢 / 带天窗">${esc(entry.note || '')}</textarea></div>
+  </div>
+  <div class="callout">
+    <div class="callout-title"><svg class="i" viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/><path d="M6 6h4M6 8.5h4M6 11h2"/></svg>分组与同组代号</div>
+    <p>当前分组 <span class="group-badge${/[\u4e00-\u9fa5]/.test(g) ? ' cn' : ''}">${esc(g)}</span> ${entry.group ? '来自「分组」字段' : '由代号前缀自动识别'}；在左侧按组浏览时会归到这一组。</p>
+    <div class="same-group">${siblings.map(({ x, i }) => `<button type="button" class="code-chip" data-act="select-entry" data-idx="${i}">${esc(x.code)}</button>`).join('') || '<span style="font-size:11px;color:var(--faint)">同组暂无其他代号</span>'}</div>
+  </div>`;
+}
+
+let hintBookName = '';
+function bookNameForHint() { return hintBookName; }
+
+function tplB() {
+  const t = state.type;
+  const book = selectedBook(t);
+  const isCurrent = state.current[t] === book.id;
+  const entries = entriesOf(t);
+  const allBooks = bookSearchList(t);
+
+  const bookRows = allBooks.map((b) => {
+    const sel = b.id === book.id;
+    const cur = state.current[t] === b.id;
+    const count = (DATA[t].entries[b.id] || []).length;
+    return `<div class="b-book${sel ? ' selected' : ''}${cur ? ' current' : ''}" data-act="select-book" data-book="${esc(b.id)}">
+      <i class="b-book-dot"></i>
+      <div class="b-book-main">
+        <div class="b-book-name">${esc(b.name)}</div>
+        <div class="b-book-sub"><span>${count} 条</span><span>·</span><span>${esc(b.source || '自建')}</span></div>
+      </div>
+      ${cur ? '<span class="b-book-tag">在用</span>' : ''}
+    </div>`;
+  }).join('') || '<div class="a-empty" style="padding:24px 8px">没有匹配的代号册</div>';
+
+  const visible = visibleEntries(t);
+  const groupsMap = new Map();
+  for (const v of visible) {
+    const g = groupOf(t, v.e);
+    if (!groupsMap.has(g)) groupsMap.set(g, []);
+    groupsMap.get(g).push(v);
+  }
+  const active = activeVisible(t);
+
+  let indexHtml = '';
+  if (!visible.length) {
+    indexHtml = '<div class="a-empty" style="padding:34px 8px">没有匹配的条目</div>';
+  } else {
+    for (const [g, items] of groupsMap) {
+      indexHtml += `<div class="idx-group">
+        <div class="idx-group-head"><span>${esc(g === '全部' && t === 'harness' ? '全部线束代号' : g)}</span><em>${items.length}</em></div>
+        ${items.map(({ e, idx }) => `<div class="idx-row${active && active.idx === idx ? ' active' : ''}" data-act="select-entry" data-idx="${idx}">
+          <span class="idx-code">${esc(e.code || '—')}</span>
+          <span class="idx-name">${esc(e.name || '未填名称')}</span>
+        </div>`).join('')}
+      </div>`;
+    }
+  }
+
+  let detailHtml = '';
+  if (active) {
+    const entry = active.e;
+    hintBookName = book.name;
+    const groupText = groupOf(t, entry);
+    detailHtml = `<div class="detail-hero">
+        <span class="big-code">${esc(entry.code || '（空代号）')}</span>
+        ${t === 'harness' ? `<span class="pill accent">${esc(entry.name || '线束')}</span>` : `<span class="group-badge${/[\u4e00-\u9fa5]/.test(groupText) ? ' cn' : ''}">${esc(groupText)}</span>`}
+        <span class="auto-hint">${t === 'connector' && !entry.group ? '分组留空 · 按代号前缀自动识别' : t === 'terminal' ? `${catOf(t)}条目 · 第 ${active.idx + 1} 条` : t === 'connector' ? '接插件代号条目' : '线束代号条目'}</span>
+      </div>
+      ${detailFields(t, active.idx)}`;
+  } else {
+    detailHtml = `<div class="b-empty">${entries.length ? '左侧没有匹配的条目，换个关键词试试' : '这一册还没有条目，从左侧「＋ 加一条」开始'}</div>`;
+  }
+
+  const dirty = state.dirty[t];
+  return `<div class="scheme-b">
+    <aside class="b-books">
+      <div class="b-col-head"><h3>代号册</h3><span>${booksOf(t).length} 册</span></div>
+      ${searchBox('book-search-input', 'bookSearch', state.bookSearch[t], '搜索代号册')}
+      <div class="b-book-list">${bookRows}</div>
+      <div class="b-books-foot">
+        <button type="button" class="btn" data-act="new-book">＋ 新建</button>
+        <button type="button" class="btn" data-act="import">导入</button>
+      </div>
+    </aside>
+    <section class="b-index">
+      <div class="b-index-head"><h3>${t === 'harness' ? '代号索引' : '分组索引'}</h3><span>${visible.length} / ${entries.length} 条</span></div>
+      ${searchBox('query-input', 'query', state.query[t], t === 'terminal' ? '搜索代号 / 别名 / 名称' : '搜索代号 / 名称 / 备注')}
+      <div class="b-index-scroll">${indexHtml}</div>
+    </section>
+    <main class="b-detail">
+      <div class="detail-head">
+        <div class="detail-book">
+          <div class="detail-book-name">${esc(book.name)} ${isCurrent ? pillCurrent() : '<span class="pill muted">正在查看</span>'}</div>
+          <div class="detail-book-meta">${esc(book.note || '')}</div>
+        </div>
+        <div class="detail-head-actions">
+          <span class="dirty-pill" style="${dirty ? '' : 'display:none'}"><i></i>未保存</span>
+          ${isCurrent ? '' : setCurrentBtn(t, book.id, 'btn sm soft')}
+          <button type="button" class="btn sm" data-act="export">导出</button>
+          <button type="button" class="btn sm primary" data-act="save">保存这一册</button>
+        </div>
+      </div>
+      <div class="detail-scroll">${detailHtml}</div>
+    </main>
+  </div>`;
+}
+
+/* ============================================================
+ * 方案 C：卡片总览 + 抽屉
+ * ============================================================ */
+function shelfCards(t) {
+  const book = selectedBook(t);
+  return booksOf(t).map((b) => {
+    const sel = b.id === book.id;
+    const cur = state.current[t] === b.id;
+    const count = (DATA[t].entries[b.id] || []).length;
+    const ico = (b.name || '?').slice(0, 2);
+    return `<button type="button" class="shelf-card${sel ? ' selected' : ''}" data-act="select-book" data-book="${esc(b.id)}">
+      <span class="shelf-ico">${esc(ico)}</span>
+      <span class="shelf-main">
+        <span class="shelf-name">${esc(b.name)} ${cur ? '<i class="dot" style="color:var(--ok)"></i>' : ''}</span>
+        <span class="shelf-meta">${count} 条 · ${esc(b.source || '自建')}</span>
+      </span>
+    </button>`;
+  }).join('');
+}
+
+function entryCard(t, { e, idx }) {
+  const code = e.code || '—';
+  const g = groupOf(t, e);
+  let meta = '';
+  let bottom = '';
+  if (t === 'terminal') {
+    meta = `<span>线径 ${esc(e.wire ?? '—')} mm²</span><span>${esc(e.kind || '—')} · ${esc(e.dir || '—')}</span>`;
+    bottom = (e.aliases && e.aliases.length) ? `别名：${e.aliases.join(' / ')}` : (e.note || '暂无备注');
+  } else if (t === 'harness') {
+    const base = (e.code || '').trim() || 'EN';
+    meta = `<span class="ec-auto">${esc(base)}01</span><span class="ec-auto">${esc(base)}03</span><span class="ec-auto">${esc(base)}35</span>`;
+    bottom = e.note || '暂无备注';
+  } else {
+    meta = `<span>${e.group ? '分组：' + esc(e.group) : '分组：自动识别'}</span>`;
+    bottom = e.note || '暂无备注';
+  }
+  return `<div class="entry-card" role="button" tabindex="0" data-act="open-drawer" data-idx="${idx}">
+    <div class="ec-top">
+      <span class="ec-code">${esc(code)}</span>
+      ${t === 'harness' ? `<span class="group-badge">${entriesOf(t).length} 条</span>` : `<span class="group-badge${/[\u4e00-\u9fa5]/.test(g) ? ' cn' : ''}">${esc(g)}</span>`}
+    </div>
+    <div class="ec-name">${esc(e.name || '未填名称')}</div>
+    <div class="ec-meta">${meta}</div>
+    <div class="ec-note">${esc(bottom)}</div>
+  </div>`;
+}
+
+function tplC() {
+  const t = state.type;
+  const book = selectedBook(t);
+  const isCurrent = state.current[t] === book.id;
+  const entries = entriesOf(t);
+  const list = visibleEntries(t);
+  const filtered = state.query[t].trim() !== '' || (t !== 'harness' && state.group[t] !== '全部');
+  const groupsCount = groupsWithCounts(t, entries).length;
+  const drawerEntry = state.drawer !== null ? entries[state.drawer] : null;
+
+  let grid = list.map((v) => entryCard(t, v)).join('');
+  if (!list.length) {
+    grid = `<div class="c-empty">${entries.length ? '没有匹配的条目，换个关键词或清空筛选' : '这一册还没有条目，点上方「＋ 加一条」开始'}</div>`;
+  }
+
+  let drawer = '';
+  if (drawerEntry) {
+    hintBookName = book.name;
+    const dg = groupOf(t, drawerEntry);
+    drawer = `<div class="c-mask" data-act="close-drawer"></div>
+    <aside class="c-drawer" role="dialog" aria-label="编辑条目">
+      <div class="drawer-head">
+        <div>
+          <h3>编辑条目</h3>
+          <div class="sub">${esc(book.name)} · ${catOf(t)}第 ${state.drawer + 1} 条</div>
+        </div>
+        <button type="button" class="icon-mini" style="width:28px;height:28px;font-size:18px" data-act="close-drawer" aria-label="关闭">×</button>
+      </div>
+      <div class="drawer-body">
+        <div class="detail-hero" style="margin-bottom:14px">
+          <span class="big-code" style="font-size:22px">${esc(drawerEntry.code || '（空代号）')}</span>
+          ${t === 'harness' ? '' : `<span class="group-badge${/[\u4e00-\u9fa5]/.test(dg) ? ' cn' : ''}">${esc(dg)}</span>`}
+        </div>
+        <div class="drawer-fields">${detailFields(t, state.drawer)}</div>
+        <div class="drawer-scope">修改会先记在当前册草稿里；点下方「完成」回到卡片列表，点「保存这一册」才落盘。</div>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="btn ghost" style="color:var(--danger)" data-act="del-entry" data-idx="${state.drawer}">删除这一条</button>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn" data-act="close-drawer">取消</button>
+          <button type="button" class="btn primary" data-act="close-drawer">完成</button>
+        </div>
+      </div>
+    </aside>`;
+  }
+
+  return `<div class="scheme-c">
+    <section class="c-shelf">
+      <div class="shelf-head"><b>代号册库</b><span>点册子切换查看 · 绿色圆点为当前在用</span></div>
+      <div class="shelf-row">${shelfCards(t)}<button type="button" class="shelf-add" data-act="new-book">＋ 新建一册</button></div>
+    </section>
+    <section class="c-hero">
+      <div class="c-hero-main">
+        <div class="c-hero-kicker">${catOf(t)} · ${TYPE_META[t].unit}</div>
+        <h2>${esc(book.name)}</h2>
+        <p>${esc(book.note || '')}</p>
+        <div class="c-hero-tags">
+          ${isCurrent ? '<span class="hpill ok"><i class="dot"></i>当前在用</span>' : '<span class="hpill warn">正在查看 · 尚未设为当前</span>'}
+          <span class="hpill">来源：${esc(book.source || '自建')}</span>
+          <span class="hpill warn" data-dirty-tag style="${state.dirty[t] ? '' : 'display:none'}">有未保存改动</span>
+        </div>
+      </div>
+      <div class="c-hero-side">
+        <div class="c-stats">
+          <div class="c-stat"><b>${entries.length}</b><span>条目</span></div>
+          <div class="c-stat"><b>${t === 'harness' ? entries.length : groupsCount}</b><span>${t === 'harness' ? '代号' : '分组'}</span></div>
+        </div>
+        <div class="c-hero-actions">
+          ${isCurrent ? '' : `<button type="button" class="btn hero-solid" data-act="set-current" data-book="${esc(book.id)}">设为当前</button>`}
+          <button type="button" class="btn hero-ghost" data-act="export">导出 JSON</button>
+          <button type="button" class="btn hero-ghost" data-act="save">保存这一册</button>
+        </div>
+      </div>
+    </section>
+    <section class="c-content">
+      <div class="c-toolbar">
+        <div class="chips">${groupChips(t, entries)}</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="count">${filtered ? `筛出 ${list.length} / 共 ${entries.length} 条` : `共 ${entries.length} 条`}</span>
+          ${searchBox('query-input', 'query', state.query[t], t === 'terminal' ? '搜索代号 / 名称 / 别名' : '搜索代号 / 名称 / 备注')}
+          <button type="button" class="btn sm primary" data-act="add-entry">＋ 加一条</button>
+        </div>
+      </div>
+      <div class="c-grid">${grid}</div>
+    </section>
+    ${drawer}
+  </div>`;
+}
+
+/* ============================================================
+ * 渲染
+ * ============================================================ */
+const stageRoot = $('#stage-root');
+const notesEl = $('#notes');
+const toastEl = $('#toast');
+let toastTimer = null;
+
+function renderNotes() {
+  const n = NOTES[state.scheme];
+  const label = state.scheme === 'A' ? '方案 A · 双栏工作台' : state.scheme === 'B' ? '方案 B · 主从资料库' : '方案 C · 卡片总览';
+  notesEl.innerHTML = `<div class="notes-kicker"><i>${state.scheme}</i><span>${label}</span></div>
+    <div class="notes-grid">${n.items.map(([k, v]) => `<div class="note-item"><b>${k}</b><span>${v}</span></div>`).join('')}</div>`;
+}
+
+function render(focusId) {
+  if (state.scheme === 'A') stageRoot.innerHTML = tplA();
+  else if (state.scheme === 'B') stageRoot.innerHTML = tplB();
+  else stageRoot.innerHTML = tplC();
+
+  document.querySelectorAll('[data-scheme-tab]').forEach((b) => b.classList.toggle('active', b.dataset.schemeTab === state.scheme));
+  document.querySelectorAll('[data-type-tab]').forEach((b) => b.classList.toggle('active', b.dataset.typeTab === state.type));
+  const tt = $('#theme-toggle');
+  if (tt) tt.textContent = state.theme === 'dark' ? '☀ 浅色' : '☾ 深色';
+  document.documentElement.dataset.theme = state.theme;
+  renderNotes();
+
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el) {
+      el.focus();
+      if (el.setSelectionRange) {
+        const v = el.value || '';
+        try { el.setSelectionRange(v.length, v.length); } catch (_) {}
+      }
+    }
+  }
+}
+
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+}
+
+/* ============================================================
+ * 动作
+ * ============================================================ */
+function selectBook(t, id) {
+  state.selected[t] = id;
+  state.selEntry[t] = 0;
+  state.group[t] = '全部';
+  state.query[t] = '';
+  state.drawer = null;
+  state.dirty[t] = false;
+  render();
+}
+
+function setCurrent(t, id) {
+  state.current[t] = id;
+  state.selected[t] = id;
+  state.selEntry[t] = 0;
+  render();
+  const b = bookById(t, id);
+  toast(`已把「${b.name}」设为当前${catOf(t)}`);
+}
+
+function blankEntry(t) {
+  if (t === 'terminal') return { code: '', group: '', name: '', aliases: [], wire: '', kind: '信号', dir: '入', note: '' };
+  if (t === 'harness') return { code: '', name: '', note: '' };
+  return { code: '', group: '', name: '', note: '' };
+}
+
+function addEntry(t) {
+  const list = entriesOf(t);
+  list.push(blankEntry(t));
+  const idx = list.length - 1;
+  state.query[t] = '';
+  state.group[t] = '全部';
+  state.selEntry[t] = idx;
+  state.dirty[t] = true;
+  if (state.scheme === 'C') state.drawer = idx;
+  render();
+  toast('已加一条空条目，填好后记得保存这一册');
+}
+
+function deleteEntry(t, idx) {
+  const list = entriesOf(t);
+  if (idx < 0 || idx >= list.length) return;
+  list.splice(idx, 1);
+  if (state.selEntry[t] >= list.length) state.selEntry[t] = Math.max(0, list.length - 1);
+  if (state.drawer !== null) {
+    if (state.drawer === idx) state.drawer = null;
+    else if (state.drawer > idx) state.drawer -= 1;
+  }
+  state.dirty[t] = true;
+  render();
+  toast('已删除这一条（演示）');
+}
+
+function newBook(t) {
+  newSeq += 1;
+  const id = 'new-' + newSeq;
+  const name = `新公司${catOf(t)} ${newSeq}`;
+  DATA[t].books.push({
+    id, name, source: '自建', note: '新建草稿：填好第一条代号后保存',
+    file: t === 'terminal' ? `carre/data/terminal-codes/${id}.json` : t === 'harness' ? `carre/data/harness-codes/${id}.json` : `carre/data/connector-codes/${id}.json`
+  });
+  DATA[t].entries[id] = [blankEntry(t)];
+  state.selected[t] = id;
+  state.current[t] = state.current[t];
+  state.query[t] = '';
+  state.bookSearch[t] = '';
+  state.group[t] = '全部';
+  state.selEntry[t] = 0;
+  state.dirty[t] = true;
+  state.drawer = state.scheme === 'C' ? 0 : null;
+  render();
+  toast('已新建一册草稿（演示，尚未设为当前）');
+}
+
+document.addEventListener('click', (e) => {
+  const schemeBtn = e.target.closest('[data-scheme-tab]');
+  if (schemeBtn) {
+    state.scheme = schemeBtn.dataset.schemeTab;
+    state.drawer = null;
+    render();
+    return;
+  }
+  const typeBtn = e.target.closest('[data-type-tab]');
+  if (typeBtn) {
+    state.type = typeBtn.dataset.typeTab;
+    state.drawer = null;
+    render();
+    return;
+  }
+  if (e.target.closest('#theme-toggle')) {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    render();
+    return;
+  }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const t = state.type;
+  if (act === 'select-book') {
+    selectBook(t, el.dataset.book);
+  } else if (act === 'set-current') {
+    setCurrent(t, el.dataset.book || state.selected[t]);
+  } else if (act === 'group') {
+    state.group[t] = el.dataset.group;
+    state.selEntry[t] = 0;
+    render();
+  } else if (act === 'add-entry') {
+    addEntry(t);
+  } else if (act === 'del-entry') {
+    deleteEntry(t, Number(el.dataset.idx));
+  } else if (act === 'select-entry') {
+    if (el.classList.contains('code-chip')) state.query[t] = '';
+    state.selEntry[t] = Number(el.dataset.idx);
+    render();
+  } else if (act === 'open-drawer') {
+    state.drawer = Number(el.dataset.idx);
+    state.selEntry[t] = Number(el.dataset.idx);
+    render();
+  } else if (act === 'close-drawer') {
+    state.drawer = null;
+    render();
+  } else if (act === 'add-alias') {
+    const idx = Number(el.dataset.idx);
+    const entry = entriesOf(t)[idx];
+    if (entry) {
+      entry.aliases = entry.aliases || [];
+      let n = entry.aliases.length + 1;
+      let name = `别名${n}`;
+      while (entry.aliases.includes(name)) { n += 1; name = `别名${n}`; }
+      entry.aliases.push(name);
+      markDirty(t);
+      render();
+      toast(`已添加「${name}」（演示，可直接点 × 移除）`);
+    }
+  } else if (act === 'del-alias') {
+    const idx = Number(el.dataset.idx);
+    const entry = entriesOf(t)[idx];
+    if (entry && entry.aliases) {
+      entry.aliases = entry.aliases.filter((a) => a !== el.dataset.alias);
+      markDirty(t);
+      render();
+    }
+  } else if (act === 'save') {
+    state.dirty[t] = false;
+    render();
+    toast(`已保存「${selectedBook(t).name}」（演示）`);
+  } else if (act === 'export') {
+    toast('已导出 JSON（演示）');
+  } else if (act === 'import') {
+    toast('导入 JSON：演示版未接文件选择');
+  } else if (act === 'new-book') {
+    newBook(t);
+  }
+});
+
+function applyField(el) {
+  const t = state.type;
+  const idx = Number(el.dataset.idx);
+  const field = el.dataset.field;
+  const entry = entriesOf(t)[idx];
+  if (!entry) return;
+  if (field === 'aliases') {
+    entry.aliases = el.value.split(/[,，\/]/).map((s) => s.trim()).filter(Boolean);
+  } else {
+    entry[field] = el.value;
+  }
+  markDirty(t);
+  syncDirtyBadges(t);
+}
+
+document.addEventListener('input', (e) => {
+  const t = state.type;
+  const modelEl = e.target.closest('[data-model]');
+  if (modelEl) {
+    const model = modelEl.dataset.model;
+    if (model === 'query' || model === 'bookSearch') {
+      state[model][t] = modelEl.value;
+      render(modelEl.id);
+    }
+    return;
+  }
+  const fieldEl = e.target.closest('[data-idx][data-field]');
+  if (fieldEl && fieldEl.tagName !== 'SELECT') {
+    applyField(fieldEl);
+    if (state.scheme !== 'A') {
+      // 详情/抽屉里改完不整页重渲染（避免光标丢失），只把未保存标记刷出来
+      syncDirtyBadges(t);
+    }
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const fieldEl = e.target.closest('select[data-idx][data-field]');
+  if (!fieldEl) return;
+  applyField(fieldEl);
+  syncDirtyBadges(state.type);
+});
+
+function syncDirtyBadges(t) {
+  if (!state.dirty[t]) return;
+  document.querySelectorAll('#stage-root .dirty-pill, #stage-root [data-dirty-tag]').forEach((p) => { p.style.display = 'inline-flex'; });
+}
+
+/* 键盘：卡片 / 抽屉 Esc */
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.drawer !== null) {
+    state.drawer = null;
+    render();
+  }
+  if (e.key === 'Enter' && e.target.closest && e.target.closest('[data-act="open-drawer"]')) {
+    e.target.click();
+  }
+});
+
+/* 初始化 */
+render();
+</script>
+</body>
+</html>

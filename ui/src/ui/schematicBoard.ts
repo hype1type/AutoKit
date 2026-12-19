@@ -1,0 +1,577 @@
+/** 整束电气原理图纯模型：元件 + 导线 + 归属线 + 网络 + 校核问题；图纸与泳道共用。 */
+
+import type {
+  ConnectorRow,
+  DeviceFunctional,
+  DeviceRow,
+  HarnessDoc,
+  PinRow,
+  PinSetRow,
+  PowerDoc,
+  SpliceRow,
+  WireDoc,
+  WireRow
+} from '../api/harness'
+
+import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
+import { buildBoardNets } from './schematicBoardNets'
+import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
+import { classifyDevice, type SymbolKind } from './schematicSymbols'
+import {
+  BOARD_CONN_W,
+  BOARD_FUSE_H,
+  BOARD_FUSE_W,
+  BOARD_GROUND_H,
+  BOARD_GROUND_W,
+  BOARD_SPLICE_H,
+  BOARD_SPLICE_W,
+  connKey,
+  connectorHeight,
+  fuseKey,
+  groundKey,
+  spliceKey
+} from './schematicBoardKeys'
+
+export type BoardView = 'sheet' | 'lanes' | 'blocks'
+export type BoardNodeKind = 'connector' | 'splice' | 'fuse' | 'ground'
+
+export interface BoardPinRow {
+  pin: string
+  signal: string
+  desc: string
+  kind: string
+  fuse: string
+  ground: string
+  /** 2.2：孔绑定的器件功能端口（`K1·86`）。 */
+  bind?: string
+}
+
+export interface BoardNode {
+  key: string
+  kind: BoardNodeKind
+  id: string
+  code: string
+  name: string
+  sub: string
+  width: number
+  height: number
+  rows: BoardPinRow[]
+  rating: string
+  detail: string
+  order: number
+  /** 接插件图纸元信息（1.4）：角色 / 视角 / 孔号起始 / 锁扣 / 盲堵与预留数。 */
+  connectorMeta?: {
+    role: string
+    viewSide: string
+    pinStart: string
+    latch: string
+    cavities: number
+    blank: number
+    reserved: number
+  }
+  /** 2.1：挂载器件（用于标准电气符号）与归类结果。 */
+  device?: {
+    tag: string
+    name: string
+    category: string
+    systemTag: string
+  }
+  /** 2.2：器件对外功能定义（继电器联动 / 开关档位 / 配电盒端口）。 */
+  functional?: DeviceFunctional
+  /** 2.2：功能端口 → 绑定孔位标签（`X1·3`），用于在功能回路块里标出接到哪。 */
+  portBinds?: Record<string, string[]>
+  symbol?: SymbolKind
+  /** 2.3：接插件声明的所在图页（`图号/页次`），用于分区与跨页引用。 */
+  sheets?: string[]
+}
+
+export interface BoardEnd {
+  nodeKey: string
+  pin?: string
+}
+
+export interface BoardWire {
+  id: string
+  no: string
+  size: number | null
+  color: string
+  color2: string
+  from: BoardEnd
+  to: BoardEnd
+  lengthMm: number | null
+  remark: string
+}
+
+export interface BoardLink {
+  id: string
+  kind: 'supply' | 'ground'
+  from: BoardEnd
+  to: BoardEnd
+  label: string
+}
+
+export interface BoardNet {
+  id: string
+  label: string
+  wires: string[]
+  nodes: string[]
+  signals: string[]
+}
+
+export interface BoardIssue {
+  id: string
+  severity: 'error' | 'warn'
+  title: string
+  detail: string
+  targetKind: 'wire' | 'node'
+  target: string
+}
+
+export interface BoardModel {
+  harnessId: string
+  harnessCode: string
+  harnessName: string
+  nodes: BoardNode[]
+  wires: BoardWire[]
+  links: BoardLink[]
+  nets: BoardNet[]
+  issues: BoardIssue[]
+  pinIndex: Record<string, BoardPinRow & { connector: string; connectorKey: string; connectorCode: string }>
+  /** 2.3：按接插件 `sheets` 分页后的页表与跨页引用。 */
+  pageIndex: BoardPageIndex
+}
+
+export interface BoardInput {
+  harness: HarnessDoc
+  wires: WireDoc
+  power: PowerDoc
+  devices: DeviceRow[]
+}
+
+function defaultPins(set: PinSetRow): PinRow[] {
+  const configs = set.configs ?? {}
+  const first = Object.values(configs)[0]
+  return Array.isArray(first) ? first : []
+}
+
+function endpoint(connector: string, pin: string, node: string): BoardEnd | null {
+  if (node) return { nodeKey: spliceKey(node) }
+  if (connector && pin) return { nodeKey: connKey(connector), pin }
+  return null
+}
+
+export function sizeLabel(size: number | null): string {
+  return size === null ? '?' : `${(size / 100).toFixed(size % 10 === 0 ? 1 : 2)}`
+}
+
+export function buildBoardModel(input: BoardInput): BoardModel {
+  const { harness, wires: wireDoc, power, devices } = input
+  const deviceMap = new Map(devices.map((item) => [item.id, item]))
+  const pinMap = new Map<string, PinRow>()
+  const pinConnector = new Map<string, string>()
+  for (const set of harness.pins) {
+    for (const pin of defaultPins(set)) {
+      const key = `${set.connector}:${pin.no}`
+      pinMap.set(key, pin)
+      pinConnector.set(key, set.connector)
+    }
+  }
+
+  // 先把所有导线的端点收齐，决定哪些接插件 / 并接点真的需要画在图上。
+  const rawWires: { row: WireRow; from: BoardEnd; to: BoardEnd }[] = []
+  const issues: BoardIssue[] = []
+  for (const row of wireDoc.wires) {
+    const from = endpoint(row.fromConnector, row.fromPin, row.fromNode)
+    const to = endpoint(row.toConnector, row.toPin, row.toNode)
+    if (from === null || to === null) {
+      issues.push({
+        id: `wire:${row.id}:endpoint`,
+        severity: 'error',
+        title: '导线端点没填完整',
+        detail: `${row.no || row.id} 缺少起点或终点，画不到原理图上`,
+        targetKind: 'wire',
+        target: row.id
+      })
+      continue
+    }
+    rawWires.push({ row, from, to })
+    if (row.wire === null) {
+      issues.push({
+        id: `wire:${row.id}:size`,
+        severity: 'warn',
+        title: '导线缺线径',
+        detail: `${row.no || row.id} 没有填线径`,
+        targetKind: 'wire',
+        target: row.id
+      })
+    }
+    if (!row.no.trim()) {
+      issues.push({
+        id: `wire:${row.id}:no`,
+        severity: 'warn',
+        title: '导线缺线号',
+        detail: `${row.id} 还没有线号`,
+        targetKind: 'wire',
+        target: row.id
+      })
+    }
+  }
+
+  const connectorIds: string[] = []
+  const spliceIds: string[] = []
+  const addUnique = (list: string[], value: string) => {
+    if (value && !list.includes(value)) list.push(value)
+  }
+  for (const item of rawWires) {
+    for (const end of [item.from, item.to]) {
+      if (end.nodeKey.startsWith('conn:')) addUnique(connectorIds, end.nodeKey.slice(5))
+      else if (end.nodeKey.startsWith('node:')) addUnique(spliceIds, end.nodeKey.slice(5))
+    }
+  }
+
+  const connectorMap = new Map(harness.connectors.map((item: ConnectorRow) => [item.id, item]))
+  const spliceMap = new Map(wireDoc.splices.map((item: SpliceRow) => [item.id, item]))
+  const fuseMap = new Map(power.fuses.map((item) => [item.fuse.id, item]))
+  const groundMap = new Map(power.grounds.map((item) => [item.ground.id, item]))
+
+  // 孔上的保险丝 / 接地引用：只为本束真正引用的点建符号。
+  const fuseRefs: string[] = []
+  const groundRefs: string[] = []
+  for (const connId of connectorIds) {
+    const set = harness.pins.find((item) => item.connector === connId)
+    const pins = set ? defaultPins(set) : []
+    for (const pin of pins) {
+      const wireKey = `${connId}:${pin.no}`
+      const wired = rawWires.some(
+        (item) =>
+          (item.from.nodeKey === connKey(connId) && item.from.pin === pin.no) ||
+          (item.to.nodeKey === connKey(connId) && item.to.pin === pin.no)
+      )
+      const linked = Boolean(pin.fuse || pin.ground)
+      if (!wired && !linked) continue
+      if (pin.fuse && fuseMap.has(pin.fuse)) addUnique(fuseRefs, pin.fuse)
+      if (pin.ground && groundMap.has(pin.ground)) addUnique(groundRefs, pin.ground)
+      pinConnector.set(wireKey, connId)
+    }
+  }
+
+  // 2.2：按器件汇总「功能端口 → 接插件孔位」，让功能回路块能标出每个端口接到哪。
+  const portBinds = new Map<string, Record<string, string[]>>()
+  for (const set of harness.pins) {
+    const code = connectorMap.get(set.connector)?.code || set.connector
+    for (const pin of defaultPins(set)) {
+      if (!pin.deviceId || !pin.devicePort) continue
+      const byPort = portBinds.get(pin.deviceId) ?? {}
+      const list = byPort[pin.devicePort] ?? []
+      const label = `${code}·${pin.no}`
+      if (!list.includes(label)) list.push(label)
+      byPort[pin.devicePort] = list
+      portBinds.set(pin.deviceId, byPort)
+    }
+  }
+
+  const nodes: BoardNode[] = []
+  let order = 0
+  for (const id of fuseRefs) {
+    const use = fuseMap.get(id)!
+    const fuse = use.fuse
+    const rating = fuse.ratingMa === null ? '额定未填' : `${Math.round(fuse.ratingMa / 100) / 10} A`
+    const box = fuse.boxId ? (power.boxes ?? []).find((item) => item.id === fuse.boxId) : undefined
+    const placement = box
+      ? `${box.code || box.id}${fuse.slot ? ` · 槽 ${fuse.slot}` : ''}`
+      : fuse.place || ''
+    nodes.push({
+      key: fuseKey(id),
+      kind: 'fuse',
+      id,
+      code: fuse.code || '保险丝',
+      name: use.sourceText && use.sourceText !== '未填' ? use.sourceText : fuse.upstream || '电源',
+      sub: `${rating}${fuse.kind ? ` · ${fuse.kind}` : ''}`,
+      width: BOARD_FUSE_W,
+      height: BOARD_FUSE_H,
+      rows: [],
+      rating,
+      detail: [placement, fuse.remark].filter(Boolean).join(' · '),
+      order: order++,
+      symbol: 'fuse'
+    })
+  }
+  for (const id of connectorIds) {
+    const connector = connectorMap.get(id)
+    const rows: BoardPinRow[] = []
+    const pins = (() => {
+      const set = harness.pins.find((item) => item.connector === id)
+      return set ? defaultPins(set) : []
+    })()
+    for (const pin of pins) {
+      const wired = rawWires.some(
+        (item) =>
+          (item.from.nodeKey === connKey(id) && item.from.pin === pin.no) ||
+          (item.to.nodeKey === connKey(id) && item.to.pin === pin.no)
+      )
+      const bound = Boolean(pin.deviceId || pin.devicePort)
+      if (!wired && !pin.fuse && !pin.ground && !bound) continue
+      const boundDevice = pin.deviceId ? deviceMap.get(pin.deviceId) : undefined
+      const bind = pin.deviceId || pin.devicePort
+        ? `${boundDevice?.tag || pin.deviceId}·${pin.devicePort || '?'}`
+        : ''
+      rows.push({
+        pin: pin.no,
+        signal: pin.signal || '',
+        desc: pin.desc || pin.remark || '',
+        kind: pin.kind || '',
+        fuse: pin.fuse || '',
+        ground: pin.ground || '',
+        bind
+      })
+    }
+    if (rows.length === 0) {
+      rows.push({ pin: '', signal: '未接线', desc: '', kind: '', fuse: '', ground: '', bind: '' })
+    }
+    const device = connector?.deviceId ? deviceMap.get(connector.deviceId) : undefined
+    nodes.push({
+      key: connKey(id),
+      kind: 'connector',
+      id,
+      code: connector?.code || id,
+      name: connector?.name || '',
+      sub: device ? `${device.tag} ${device.name}`.trim() : connector?.model || '',
+      width: BOARD_CONN_W,
+      height: connectorHeight(rows.length, functionalBlockHeight(device?.functional)),
+      rows,
+      rating: '',
+      detail: [connector?.role, connector?.model, device ? `挂载 ${device.tag} ${device.name}` : '']
+        .filter(Boolean)
+        .join(' · '),
+      order: order++,
+      connectorMeta: connector
+        ? {
+            role: connector.role || '',
+            viewSide: connector.viewSide || '',
+            pinStart: connector.pinStart || '',
+            latch: connector.latch || '',
+            cavities: connector.cavities || pins.length,
+            blank: pins.filter((pin) => pin.state === '空置').length,
+            reserved: pins.filter((pin) => pin.state === '预留').length
+          }
+        : undefined,
+      device: device
+        ? {
+            tag: device.tag || '',
+            name: device.name || '',
+            category: device.category || '',
+            systemTag: device.systemTag || ''
+          }
+        : undefined,
+      functional: device?.functional?.kind ? device.functional : undefined,
+      portBinds: device ? portBinds.get(device.id) : undefined,
+      symbol: device ? classifyDevice(device) || 'load' : 'connector',
+      sheets: connector?.sheets ? [...connector.sheets] : []
+    })
+  }
+  for (const id of spliceIds) {
+    const name = spliceMap.get(id)?.name || id
+    nodes.push({
+      key: spliceKey(id),
+      kind: 'splice',
+      id,
+      code: name,
+      name: '并接点',
+      sub: '',
+      width: BOARD_SPLICE_W,
+      height: BOARD_SPLICE_H,
+      rows: [],
+      rating: '',
+      detail: '几根线在这里是通的',
+      order: order++,
+      symbol: 'connector'
+    })
+  }
+  for (const id of groundRefs) {
+    const use = groundMap.get(id)!
+    const ground = use.ground
+    nodes.push({
+      key: groundKey(id),
+      kind: 'ground',
+      id,
+      code: ground.code || '搭铁',
+      name: ground.kind || '搭铁',
+      sub: ground.mount || '',
+      width: BOARD_GROUND_W,
+      height: BOARD_GROUND_H,
+      rows: [],
+      rating: '',
+      detail: ground.place || ground.remark || '',
+      order: order++,
+      symbol: 'ground'
+    })
+  }
+
+  const nodeMap = new Map(nodes.map((node) => [node.key, node]))
+
+  const boardWires: BoardWire[] = rawWires
+    .filter((item) => nodeMap.has(item.from.nodeKey) && nodeMap.has(item.to.nodeKey))
+    .map(({ row, from, to }) => ({
+      id: row.id,
+      no: row.no || '—',
+      size: row.wire,
+      color: row.color || '',
+      color2: row.color2 || '',
+      from,
+      to,
+      lengthMm: row.lengthMm,
+      remark: row.remark || ''
+    }))
+
+  const links: BoardLink[] = []
+  for (const connId of connectorIds) {
+    const set = harness.pins.find((item) => item.connector === connId)
+    const pins = set ? defaultPins(set) : []
+    for (const pin of pins) {
+      const to: BoardEnd = { nodeKey: connKey(connId), pin: pin.no }
+      if (pin.fuse && nodeMap.has(fuseKey(pin.fuse))) {
+        links.push({
+          id: `supply:${pin.fuse}:${connId}:${pin.no}`,
+          kind: 'supply',
+          from: { nodeKey: fuseKey(pin.fuse) },
+          to,
+          label: pin.signal || '供电'
+        })
+      }
+      if (pin.ground && nodeMap.has(groundKey(pin.ground))) {
+        links.push({
+          id: `ground:${pin.ground}:${connId}:${pin.no}`,
+          kind: 'ground',
+          from: to,
+          to: { nodeKey: groundKey(pin.ground) },
+          label: pin.signal || '搭铁'
+        })
+      }
+    }
+  }
+
+  // 2.2 功能回路校验：绑定悬空、功能定义自相矛盾、器件功能端口没绑孔。
+  const boundPorts = new Map<string, Set<string>>()
+  for (const set of harness.pins) {
+    for (const pin of defaultPins(set)) {
+      if (!pin.deviceId && !pin.devicePort) continue
+      const key = connKey(set.connector)
+      if (!nodeMap.has(key)) continue
+      if (!pin.deviceId) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:nodevice`,
+          severity: 'error',
+          title: '功能端口没选器件',
+          detail: `${set.connector} ${pin.no} 号孔填了功能端口 ${pin.devicePort}，但没选器件`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      const dev = deviceMap.get(pin.deviceId)
+      if (!dev) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:missing`,
+          severity: 'error',
+          title: '绑定的器件不存在',
+          detail: `${set.connector} ${pin.no} 号孔绑定的器件已删除或改号`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      if (!pin.devicePort) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:noport`,
+          severity: 'warn',
+          title: '绑定了器件但没填功能端口',
+          detail: `${set.connector} ${pin.no} 号孔选了器件 ${dev.tag}，功能端口为空`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      if (!(dev.functional?.ports ?? []).some((port) => port.id === pin.devicePort)) {
+        issues.push({
+          id: `func:${set.connector}:${pin.no}:unknown`,
+          severity: 'error',
+          title: '功能端口不存在',
+          detail: `${dev.tag} 的功能定义里没有端口 ${pin.devicePort}`,
+          targetKind: 'node',
+          target: key
+        })
+        continue
+      }
+      const bucket = boundPorts.get(dev.id) ?? new Set<string>()
+      bucket.add(pin.devicePort)
+      boundPorts.set(dev.id, bucket)
+    }
+  }
+  for (const device of devices) {
+    const functional = device.functional
+    if (!functional?.kind) continue
+    const host = connectorIds.find((id) => connectorMap.get(id)?.deviceId === device.id)
+    const target = host ? connKey(host) : device.id
+    for (const [index, problem] of functionalProblems(functional).entries()) {
+      issues.push({
+        id: `func:${device.id}:def:${index}`,
+        severity: 'error',
+        title: `${device.tag} 功能定义有问题`,
+        detail: problem,
+        targetKind: 'node',
+        target
+      })
+    }
+    const bound = boundPorts.get(device.id) ?? new Set<string>()
+    for (const port of functional.ports ?? []) {
+      if (bound.has(port.id)) continue
+      issues.push({
+        id: `func:${device.id}:port:${port.id}`,
+        severity: 'warn',
+        title: '功能端口还没绑定孔位',
+        detail: `${device.tag} 的端口 ${port.id}${port.name ? `（${port.name}）` : ''} 没有孔位指向它`,
+        targetKind: 'node',
+        target
+      })
+    }
+  }
+
+  const pinIndex: BoardModel['pinIndex'] = {}
+  for (const node of nodes) {
+    if (node.kind !== 'connector') continue
+    for (const row of node.rows) {
+      if (!row.pin) continue
+      pinIndex[`${node.key}#${row.pin}`] = {
+        ...row,
+        connector: node.id,
+        connectorKey: node.key,
+        connectorCode: node.code
+      }
+    }
+  }
+
+  // 连通分量 = 网络：导线把孔 / 并接点连在一起，同一分量里的线共享高亮。
+  const pinSignals: Record<string, string> = {}
+  for (const [key, pin] of Object.entries(pinIndex)) pinSignals[key] = pin.signal
+  const nets: BoardNet[] = buildBoardNets(boardWires, links, nodes, pinSignals)
+  const pageIndex = buildBoardPages(
+    nodes,
+    [
+      ...boardWires.map((wire) => ({ id: wire.id, no: wire.no, from: wire.from, to: wire.to })),
+      ...links.map((link) => ({ id: link.id, no: link.label, from: link.from, to: link.to }))
+    ]
+  )
+
+  return {
+    harnessId: harness.id,
+    harnessCode: harness.code,
+    harnessName: harness.name,
+    nodes,
+    wires: boardWires,
+    links,
+    nets,
+    issues,
+    pinIndex,
+    pageIndex
+  }
+}

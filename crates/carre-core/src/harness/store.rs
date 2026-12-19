@@ -96,8 +96,9 @@ pub fn save_index(project: &str, heads: &mut [HarnessHead]) -> Result<(), String
 
 /// 建一条新线束：分配 id、建目录、写 meta，并把它加进本项目的清单。
 ///
-/// **线束号只在项目内查重**：两个项目都用 `HX-0101` 是正常的（同一套图纸沿用），
-/// 全局查重会逼人给同样的线改个号。
+/// **线束号允许重复**：同一项目里可以有多条同号线束（比如改款并行、不同配置
+/// 套用同一代号），唯一身份是内置 id（`h-0001`）。列表 / 配对 / 项目归属全按
+/// id 走，所以这里不再按线束号查重。
 pub fn create(project: &str, code: &str, name: &str) -> Result<Harness, String> {
     require_project(project)?;
     let code = code.trim().to_string();
@@ -105,9 +106,6 @@ pub fn create(project: &str, code: &str, name: &str) -> Result<Harness, String> 
         return Err("线束号不能空".to_string());
     }
     let mut heads = load_index(project);
-    if heads.iter().any(|head| head.code.eq_ignore_ascii_case(&code)) {
-        return Err(format!("本项目已经有一条 {code} 了"));
-    }
     // id 全局唯一：配对件存的是 `h-0002/c-0001`，按 id 找目录不能有两个结果
     let id = next_id(all_harness_ids().iter().map(String::as_str), "h-");
     let mut harness = Harness::new(&id, &code);
@@ -204,6 +202,11 @@ pub fn load_power(project: &str) -> PowerSet {
             .iter()
             .filter_map(GroundPoint::from_json)
             .collect(),
+        boxes: list_at(&doc, "配电盒")
+            .iter()
+            .filter_map(|raw| serde_json::from_value::<DistributionBox>(raw.clone()).ok())
+            .filter(|item| !item.id.trim().is_empty())
+            .collect(),
     }
 }
 
@@ -220,9 +223,11 @@ pub fn save_power(project: &str, power: &mut PowerSet) -> Result<(), String> {
     power
         .grounds
         .sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    power.boxes.sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
     let doc = serde_json::json!({
         "保险丝": power.fuses.iter().map(Fuse::to_json).collect::<Vec<_>>(),
         "接地点": power.grounds.iter().map(GroundPoint::to_json).collect::<Vec<_>>(),
+        "配电盒": power.boxes,
     });
     let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化电源数据失败：{e}"))?;
     std::fs::create_dir_all(project_dir(project)).map_err(|e| format!("项目目录建不出来：{e}"))?;

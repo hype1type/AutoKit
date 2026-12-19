@@ -10,30 +10,41 @@
  * 功能不切结构、只把这条信号走过的线挑亮。切法在 `buildBoard` 里，这里只管选。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 import {
-  exportBoardPng,
   harnessPower,
   harnessProject,
   harnessTree,
   harnessWires,
   loadHarness,
+  type ConnectorRow,
   type FuseRow,
+  type HarnessDoc,
   type GroundRow,
   type PinSetRow,
+  type SpliceRow,
   type TreeDoc,
-  type TreeNodeRow
+  type WireRow
 } from '../../api/harness'
-import { toastError, toastOk } from '../../ui/feedback'
+import { toastError } from '../../ui/feedback'
 import { openBoardWindow } from '../../api/boardWindow'
 import { listElectric, type PartRow } from '../../api/electric'
-import { buildBoard, TRUNK_Y, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
+import { buildBoard, type Board, type BoardBranch, type BoardHouse, type BoardScope } from '../../ui/harnessBoard/boardModel'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
-import { writeTextFile } from '../../api/system'
-import { boardToSvg } from '../../ui/harnessBoard/boardSvg'
+import { fitBoardView, worldPoint, zoomAround } from '../../ui/harnessBoard/boardViewport'
+import { exportBoardPngFile, exportBoardSvgFile, type BoardExportState } from '../../ui/harnessBoard/boardExport'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
+import { chromeExportBounds, drawBoardChrome } from '../../ui/harnessBoard/boardChrome'
+import { boardDrawingKind, resolveDrawingMeta, type DrawingMetaSource } from '../../ui/drawingSheet'
+import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
+import { branchOptionsOf, connectorNameOf, featureOptionsOf, summaryOf } from '../../ui/harnessBoard/boardCanvasInfo'
+import { domainColorRevision } from '../../ui/domainColors'
+import BoardPanels from './BoardPanels.vue'
+import ExpandedBoard from './ExpandedBoard.vue'
+import BoardSpotCard from './BoardSpotCard.vue'
+import WireTracePanel from './WireTracePanel.vue'
+import type { WireTrace } from '../../ui/harnessBoard/wireTrace'
 
 const props = defineProps<{
   harnessId: string
@@ -41,6 +52,8 @@ const props = defineProps<{
   title?: string
   /** 本画板已经跑在独立窗口里：不再显示「独立窗口」按钮（避免自己再开自己）。 */
   standalone?: boolean
+  /** 只读：关掉「双击 / 右键主干插分支点」，结构编辑回线束清单的「走向」。 */
+  readonly?: boolean
   /** 线束存过一次就 +1：接插件可能被删了，图要重读。 */
   reloadKey?: number
 }>()
@@ -80,6 +93,50 @@ const checked = ref<Set<string>>(new Set())
 const focusedId = ref('')
 /** 正在看的二级（及以下）分支点 label：图上那个环画成强调色。 */
 const sideFocus = ref('')
+/** 走线追踪浮层：选中的单线 / 信号。`null` = 没在追踪。 */
+const trace = ref<WireTrace | null>(null)
+const traceOpen = ref(false)
+
+function toggleTrace(): void {
+  traceOpen.value = !traceOpen.value
+  if (!traceOpen.value && trace.value !== null) {
+    trace.value = null
+    paint()
+  }
+}
+
+function onTracePick(next: WireTrace | null): void {
+  trace.value = next
+  if (next !== null) {
+    // 走线追踪和分支/校验聚焦是两套高亮，同时开会互相盖住：选走线时清掉别的
+    issueFocus.value = null
+    picked.value = null
+    focusedId.value = ''
+    sideFocus.value = ''
+    spliceFocus.value = ''
+  }
+  paint()
+}
+
+function onMetaSaved(doc: HarnessDoc): void {
+  drawingSource.value = {
+    code: doc.code,
+    name: doc.name,
+    drawings: doc.drawings,
+    drawingProps: doc.drawingProps,
+    revisions: doc.revisions
+  }
+  paint()
+}
+
+function closeTrace(): void {
+  traceOpen.value = false
+  if (trace.value !== null) {
+    trace.value = null
+    paint()
+  }
+}
+
 /** 正在看的并接点 id：图上那个实心点画大一圈、强调色。 */
 const spliceFocus = ref('')
 /** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
@@ -93,13 +150,36 @@ const hoverBranch = ref('')
  * 这里只负责问「现在是哪套」，不在组件里再定义一套颜色 —— 同一个色值写两处，早晚会不一致。
  */
 const dark = ref(false)
+/** 图纸属性 / 修订记录（1.1 / 1.2）：从线束 meta 读，标题栏与导出共用。 */
+const drawingSource = ref<DrawingMetaSource>({})
+const metaOpen = ref(false)
+const drawingMeta = computed(() =>
+  resolveDrawingMeta(
+    drawingSource.value,
+    boardDrawingKind(
+      kind.value === 'feature' ? featureValue.value : null,
+      kind.value === 'branch' ? branchId.value : null
+    )
+  )
+)
 const view = reactive({ zoom: 1, panX: 0, panY: 0 })
 const full = ref(false)
 
 /** 读回来的原始数据：切范围时在内存里重算，不再走一次 IPC。 */
+/** 4.1 双模式：拓扑图（现有画板）与展开图（按长度比例 + 工艺标注）。 */
+const viewMode = ref<'topology' | 'expanded'>('topology')
 const tree = ref<TreeDoc | null>(null)
+const boardConnectors = ref<ConnectorRow[]>([])
+const wireRows = ref<WireRow[]>([])
+const spliceRows = ref<SpliceRow[]>([])
 const pinRows = ref<PinSetRow[]>([])
 let source: Parameters<typeof buildBoard>[0] | null = null
+/** 走线面板要读的几份数据：和 `source` 是同一批对象（不复制数据），只是让模板能响应更新。 */
+const traceData = reactive({
+  wires: [] as WireRow[],
+  splices: [] as SpliceRow[],
+  connectors: [] as ConnectorRow[]
+})
 
 const kind = ref<'all' | 'branch' | 'feature'>('all')
 const branchId = ref('')
@@ -129,48 +209,15 @@ const scope = computed<BoardScope>(() => {
   return { kind: 'all' }
 })
 
-const nodeById = computed(() => new Map((tree.value?.nodes ?? []).map((node) => [node.id, node])))
-
 /** 分支下拉：每一条分支段都是一个可切的子树。 */
-const branchOptions = computed(() => {
-  const doc = tree.value
-  if (doc === null) return []
-  const name = (node: TreeNodeRow | undefined): string => {
-    if (node === undefined) return '（未知节点）'
-    const base = node.name !== '' ? node.name : node.kind
-    if (node.connector === '') return base
-    const other = nodeByConnector(node.connector)
-    // 演示数据里节点名本身就是「项目.接插件」，再接一遍就成「CN1 CN1」了
-    if (other === '' || base === other || base.includes(other) || other.includes(base)) return base
-    return `${base} ${other}`
-  }
-  return doc.segments.map((segment) => ({
-    id: segment.id,
-    label: `${name(nodeById.value.get(segment.from))} → ${name(nodeById.value.get(segment.to))}${
-      segment.lengthMm === null ? '' : ` ${segment.lengthMm}mm`
-    }`
-  }))
-})
+const branchOptions = computed(() => branchOptionsOf(tree.value))
 
 function nodeByConnector(id: string): string {
-  const doc = tree.value
-  if (doc === null) return ''
-  const node = doc.nodes.find((item) => item.connector === id)
-  return node === undefined ? id : node.name !== '' ? node.name : id
+  return connectorNameOf(tree.value, id)
 }
 
 /** 功能下拉：优先信号名（`SPD`），没填才退到功能描述；两者混排会出一堆重复项。 */
-const featureOptions = computed(() => {
-  const seen = new Set<string>()
-  for (const set of pinRows.value) {
-    for (const row of set.configs['标准'] ?? []) {
-      const signal = (row.signal ?? '').trim()
-      const pick = signal !== '' ? signal : (row.desc ?? '').trim()
-      if (pick !== '') seen.add(pick)
-    }
-  }
-  return [...seen].sort((a, b) => a.localeCompare(b, 'zh'))
-})
+const featureOptions = computed(() => featureOptionsOf(pinRows.value))
 
 const zoomText = computed(() => `${Math.round(view.zoom * 100)}%`)
 
@@ -201,37 +248,18 @@ const flagged = computed(() => {
 
 const errorCount = computed(() => issues.value.filter((issue) => issue.level === 'error').length)
 
-const summary = computed(() => {
-  const data = board.value
-  if (data === null) return '线束图'
-  const pins = data.houses.reduce((sum, house) => sum + house.pins.filter((pin) => pin.state === '已用').length, 0)
-  const parts = [`${data.houses.length} 台接插件`, `${pins} 根已用端子`]
-  if (data.branches.length > 0) {
-    const open = data.branches.filter((item) => item.level !== 'ok' && !checked.value.has(item.id)).length
-    parts.push(`${data.branches.length} 个分支点${open === 0 ? '' : ` · ${open} 处待核`}`)
-  }
-  if (data.sideBranches.length > 0) {
-    // 二级及以下的分支点不在这本断面账上，但图上画着，标题栏要说清有几处
-    parts.push(`二级 ${data.sideBranches.length} 处`)
-  }
-  if (data.splices.length > 0) {
-    // 并接点让「分出」比「进入」多，不写清数量，人一对断面数字就会以为算错了
-    parts.push(`并接 ${data.splices.length} 处`)
-  }
-  if (issues.value.length > 0) {
-    parts.push(`校验 ${errorCount.value} 错 · ${issues.value.length - errorCount.value} 提醒`)
-  }
-  if (data.forks.length > 0) {
-    // 总图只有一条横轴：多出来的主干支画不下，但必须写在标题栏里，不能让人以为「数据丢了」
-    const off = data.forks.reduce((sum, item) => sum + item.segments.length, 0)
-    parts.push(`另有 ${off} 支主干没画进总图（点分叉标记看）`)
-  }
-  if (kind.value === 'branch' && branchId.value !== '') parts.push('分支图')
-  if (kind.value === 'feature' && featureValue.value !== '') {
-    parts.push(`功能：${featureValue.value}${onlyPath.value ? '（只看回路）' : ''}`)
-  }
-  return parts.join(' · ')
-})
+const summary = computed(() =>
+  summaryOf({
+    board: board.value,
+    checked: checked.value,
+    issueCount: issues.value.length,
+    errorCount: errorCount.value,
+    kind: kind.value,
+    branchId: branchId.value,
+    featureValue: featureValue.value,
+    onlyPath: onlyPath.value
+  })
+)
 
 function context(): CanvasRenderingContext2D | null {
   const element = canvas.value
@@ -254,8 +282,23 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value })
+  drawBoardChrome(ctx, board.value.bounds, drawingMeta.value, dark.value)
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value, trace: trace.value === null ? undefined : { focus: trace.value.focus, color: trace.value.color, splices: trace.value.splices } })
   ctx.restore()
+}
+
+let rafId = 0
+
+/**
+ * 合帧重画：拖拽 / 滚轮 / 悬停每次 pointermove 都全量 `drawBoard` 太费，统一压到下一帧画一次。
+ * 同一帧里连着改了几次状态（拖完紧跟着悬停变化），也只画最后那一份。
+ */
+function schedulePaint(): void {
+  if (rafId !== 0) return
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    paint()
+  })
 }
 
 function fit(): void {
@@ -265,12 +308,10 @@ function fit(): void {
   const w = element.clientWidth
   const h = element.clientHeight
   if (w === 0 || h === 0) return
-  const bw = Math.max(data.bounds.x2 - data.bounds.x1, 40)
-  const bh = Math.max(data.bounds.y2 - data.bounds.y1, 40)
-  const zoom = Math.min((w - 56) / bw, (h - 56) / bh, 2.2)
-  view.zoom = Math.max(zoom, 0.06)
-  view.panX = (w - bw * view.zoom) / 2 - data.bounds.x1 * view.zoom
-  view.panY = (h - bh * view.zoom) / 2 - data.bounds.y1 * view.zoom
+  const next = fitBoardView(chromeExportBounds(data.bounds, drawingMeta.value), w, h)
+  view.zoom = next.zoom
+  view.panX = next.panX
+  view.panY = next.panY
   paint()
 }
 
@@ -324,7 +365,8 @@ function syncSize(): void {
     fit()
     return
   }
-  paint()
+  // 窗口拖动时 ResizeObserver 会连发好几次，合帧
+  schedulePaint()
 }
 
 /** 用内存里的数据重算一张图（切范围用，不再读盘）。 */
@@ -335,6 +377,7 @@ function rebuild(fitAfter = true): void {
   sideFocus.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   if (source === null) {
     board.value = null
     paint()
@@ -345,28 +388,52 @@ function rebuild(fitAfter = true): void {
   else paint()
 }
 
+/** 读盘请求序号：切线束快于读盘完成时，迟到的旧结果必须丢掉（不许把新图盖成旧图）。 */
+let loadSeq = 0
+
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   if (props.harnessId === '') {
     board.value = null
     source = null
+    traceData.wires = []
+    traceData.splices = []
+    traceData.connectors = []
+    trace.value = null
     paint()
     return
   }
   loading.value = true
   try {
-    const [doc, treeDoc, wireDoc] = await Promise.all([
+    // 五份数据互不依赖：一起发（以前电器库与电源是串在前三项后面等的）
+    const [doc, treeDoc, wireDoc, terminalList, power] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId),
-      harnessWires(props.harnessId)
+      harnessWires(props.harnessId),
+      // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
+      listElectric('', '端子').catch(() => []),
+      harnessPower().catch(() => null)
     ])
-    // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
-    terminals.value = await listElectric('', '端子').catch(() => [])
-    const power = await harnessPower().catch(() => null)
+    if (seq !== loadSeq) return
+    terminals.value = terminalList
     grounds.value = power === null ? [] : power.grounds.map((item) => ({ ...item.ground }))
     fuses.value = power === null ? [] : power.fuses.map((item) => ({ ...item.fuse }))
     tree.value = treeDoc
+    boardConnectors.value = doc.connectors
+    wireRows.value = wireDoc.wires
+    spliceRows.value = wireDoc.splices
     pinRows.value = doc.pins
+    drawingSource.value = {
+      code: doc.code,
+      name: doc.name,
+      drawings: doc.drawings,
+      drawingProps: doc.drawingProps,
+      revisions: doc.revisions
+    }
     source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }
+    traceData.wires = wireDoc.wires
+    traceData.splices = wireDoc.splices
+    traceData.connectors = doc.connectors
     const lost =
       (kind.value === 'branch' && branchId.value !== '' && !treeDoc.segments.some((s) => s.id === branchId.value)) ||
       (kind.value === 'feature' && featureValue.value !== '' && !featureOptions.value.includes(featureValue.value))
@@ -377,12 +444,14 @@ async function load(): Promise<void> {
     }
     rebuild()
   } catch (err) {
+    if (seq !== loadSeq) return
     board.value = null
     source = null
+    trace.value = null
     toastError(err, '读线束图')
     paint()
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -438,6 +507,7 @@ function openBranch(item: BoardBranch): void {
   sideFocus.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   if (picked.value?.id === item.id && focusedId.value === item.id) {
     picked.value = null
     focusedId.value = ''
@@ -446,7 +516,7 @@ function openBranch(item: BoardBranch): void {
   }
   picked.value = item
   focusedId.value = item.id
-  focusOn(item.x, TRUNK_Y)
+  focusOn(item.x, item.y)
 }
 
 /** 校验清单开没开。 */
@@ -506,6 +576,8 @@ function focusIssue(issue: CheckIssue): void {
   focusedId.value = ''
   sideFocus.value = ''
   spliceFocus.value = ''
+  issueFocus.value = null
+  trace.value = null
   issueFocus.value = {
     key: issueKey(issue),
     connectors: [...issue.connectors],
@@ -532,6 +604,7 @@ function openSplice(item: Board['splices'][number] | null): void {
   focusedId.value = ''
   sideFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   spliceFocus.value = item.id
   if (item.placed) focusOn(item.x, item.y)
 }
@@ -552,17 +625,15 @@ function openSide(item: Board['sideBranches'][number] | null): void {
   focusedId.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   sideFocus.value = item.label
   focusOn(item.x, item.y)
 }
 
 function zoomAt(sx: number, sy: number, factor: number): void {
-  const next = Math.min(Math.max(view.zoom * factor, 0.06), 8)
-  const k = next / view.zoom
-  view.panX = sx - (sx - view.panX) * k
-  view.panY = sy - (sy - view.panY) * k
-  view.zoom = next
-  paint()
+  zoomAround(view, sx, sy, factor)
+  // 滚轮每格都触发一次，走合帧：一帧最多重画一次
+  schedulePaint()
 }
 
 function zoomBy(factor: number): void {
@@ -579,81 +650,32 @@ function onWheel(event: WheelEvent): void {
 }
 
 /** 出图：按整张图的边界重画一张，不是截当前视口 —— 截屏会带上看缩放的位置。 */
-async function exportPng(): Promise<void> {
-  const data = board.value
-  if (data === null || data.houses.length === 0) return
-  const scale = 2
-  const w = data.bounds.x2 - data.bounds.x1
-  const h = data.bounds.y2 - data.bounds.y1
-  const target = document.createElement('canvas')
-  target.width = Math.max(1, Math.round(w * scale))
-  target.height = Math.max(1, Math.round(h * scale))
-  const ctx = target.getContext('2d')
-  if (ctx === null) return
-  /*
-   * 导出永远是**浅色纸**：这张 PNG 是要贴进工艺文件、拿去打印的。
-   * 屏幕上是深色纸只因为夜里看着不刺眼，那份文件不该跟着变。
-   */
-  ctx.fillStyle = paletteFor(false).sheet
-  ctx.fillRect(0, 0, target.width, target.height)
-  ctx.scale(scale, scale)
-  ctx.translate(-data.bounds.x1, -data.bounds.y1)
-  drawBoard(ctx, data, { zoom: scale, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value })
-  const name =
-    kind.value === 'branch' && branchId.value !== ''
-      ? `线束图-分支-${branchId.value}.png`
-      : kind.value === 'feature' && featureValue.value !== ''
-        ? `线束图-功能-${featureValue.value}.png`
-        : '线束图-总图.png'
-  const url = target.toDataURL('image/png')
-  try {
-    const path = await saveDialog({
-      defaultPath: name,
-      filters: [{ name: 'PNG 图片', extensions: ['png'] }]
-    })
-    if (path === null || path === '') return
-    const bytes = await exportBoardPng(url.slice(url.indexOf(',') + 1), path)
-    toastOk(`已导出 ${Math.round(bytes / 1024)} KB：${path}`)
-  } catch (err) {
-    toastError(err, '导出 PNG')
-  }
-}
-
-/**
- * 导出 SVG：矢量图，放大不糊。
- *
- * 和导出 PNG 走同一套 `drawBoard`，只是把绘制指令记成 SVG 路径和文字；
- * 出图范围是当前画板（总图 / 分支 / 功能视图），固定浅色纸。
- */
-async function exportSvg(): Promise<void> {
-  const data = board.value
-  if (data === null || data.houses.length === 0) return
-  const svg = boardToSvg(data, {
-    zoom: 1,
+function exportState(): BoardExportState {
+  return {
+    kind: kind.value,
+    meta: drawingMeta.value,
+    branchId: branchId.value,
+    featureValue: featureValue.value,
     checked: checked.value,
     sideFocus: sideFocus.value,
     spliceFocus: spliceFocus.value,
     flagged: flagged.value,
-    branchFocus: hoverBranch.value,
+    hoverBranch: hoverBranch.value,
     linkStyle: linkStyle.value
-  })
-  const name =
-    kind.value === 'branch' && branchId.value !== ''
-      ? `线束图-分支-${branchId.value}.svg`
-      : kind.value === 'feature' && featureValue.value !== ''
-        ? `线束图-功能-${featureValue.value}.svg`
-        : '线束图-总图.svg'
-  try {
-    const path = await saveDialog({
-      defaultPath: name,
-      filters: [{ name: 'SVG 矢量图', extensions: ['svg'] }]
-    })
-    if (path === null || path === '') return
-    await writeTextFile(path, svg)
-    toastOk(`已导出 SVG 矢量图（可无损放大）：${path}`)
-  } catch (err) {
-    toastError(err, '导出 SVG')
   }
+}
+
+async function exportPng(): Promise<void> {
+  const data = board.value
+  if (data === null || data.houses.length === 0) return
+  await exportBoardPngFile(data, exportState())
+}
+
+/** 导出 SVG：矢量图，放大不糊（固定浅色纸，范围是当前画板）。 */
+async function exportSvg(): Promise<void> {
+  const data = board.value
+  if (data === null || data.houses.length === 0) return
+  await exportBoardSvgFile(data, exportState())
 }
 
 /** 核对：把分支点标成已看过。**只改图上的一圈颜色，不写任何数据** —— 这一步是人在看，不是软件在下结论。 */
@@ -680,10 +702,7 @@ function worldAt(event: PointerEvent): { x: number; y: number } | null {
   const element = canvas.value
   if (element === null) return null
   const rect = element.getBoundingClientRect()
-  return {
-    x: (event.clientX - rect.left - view.panX) / view.zoom,
-    y: (event.clientY - rect.top - view.panY) / view.zoom
-  }
+  return worldPoint(view, event.clientX - rect.left, event.clientY - rect.top)
 }
 
 /** 分支点的命中容差按缩放放大：屏幕上至少留 7 像素，否则缩到 20% 就点不中了。 */
@@ -702,7 +721,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -712,7 +731,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== near.id) {
         hoverBranch.value = near.id
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -722,7 +741,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -731,7 +750,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -740,7 +759,7 @@ function onMove(event: PointerEvent): void {
     hovered.value = hit
     if (hoverBranch.value !== '') {
       hoverBranch.value = ''
-      paint()
+      schedulePaint()
     }
     element.style.cursor = hit === null ? 'grab' : 'pointer'
     return
@@ -748,7 +767,8 @@ function onMove(event: PointerEvent): void {
   view.panX += event.clientX - drag.x
   view.panY += event.clientY - drag.y
   drag = { x: event.clientX, y: event.clientY }
-  paint()
+  // 拖拽时 pointermove 一帧可能来好几次：合帧，一帧只重画一次
+  schedulePaint()
 }
 
 function onUp(event: PointerEvent): void {
@@ -829,6 +849,10 @@ function splitAtPointer(event: MouseEvent): void {
 }
 
 function onDblClick(event: MouseEvent): void {
+  if (props.readonly) {
+    fit()
+    return
+  }
   const data = board.value
   if (data === null) {
     fit()
@@ -852,6 +876,7 @@ function onDblClick(event: MouseEvent): void {
 }
 
 function onContext(event: MouseEvent): void {
+  if (props.readonly) return
   event.preventDefault()
   splitAtPointer(event)
 }
@@ -872,6 +897,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (rafId !== 0) {
+    cancelAnimationFrame(rafId)
+    rafId = 0
+  }
   observer?.disconnect()
   observer = null
   themeObserver?.disconnect()
@@ -879,13 +908,23 @@ onBeforeUnmount(() => {
 })
 
 watch(() => [props.harnessId, props.reloadKey], () => void load())
+// 领域颜色在设置页改了以后，raf 里的重画不会自己追踪 reactive，靠这个版本号推一把
+watch(domainColorRevision, () => schedulePaint())
 </script>
 
 <template>
   <div class="board" :class="{ full }">
     <div class="bar">
       <div class="scope">
-        <select v-model="kind" @change="onKind">
+        <button
+          type="button"
+          class="btn"
+          :title="viewMode === 'topology' ? '切到线束展开图：按段长比例绘制并标出固定点 / 包覆' : '切回线束拓扑图'"
+          @click="viewMode = viewMode === 'topology' ? 'expanded' : 'topology'"
+        >
+          {{ viewMode === 'topology' ? '展开图' : '拓扑图' }}
+        </button>
+        <select v-if="viewMode === 'topology'" v-model="kind" @change="onKind">
           <option value="all">总图</option>
           <option value="branch">分支</option>
           <option value="feature">功能</option>
@@ -937,6 +976,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       </div>
       <span class="ctx">{{ summary }}</span>
       <div class="ops">
+        <button type="button" class="btn wide" title="标题栏、图幅、版本与修订记录" @click="metaOpen = true">图纸属性</button>
         <button type="button" class="btn" title="缩小" @click="zoomBy(1 / 1.2)">−</button>
         <span class="zval">{{ zoomText }}</span>
         <button type="button" class="btn" title="放大" @click="zoomBy(1.2)">＋</button>
@@ -960,6 +1000,15 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         >
           校验 {{ issues.length }}
         </button>
+        <button
+          type="button"
+          class="btn wide"
+          :class="{ on: traceOpen || trace !== null }"
+          title="走线追踪：选一根导线或一条信号，图上只亮它走过的束段和两端孔"
+          @click="toggleTrace"
+        >
+          走线
+        </button>
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" title="导出 PNG 位图（固定 2 倍，整张图）" :disabled="board === null || board.houses.length === 0" @click="exportPng">
           导出 PNG
@@ -979,8 +1028,22 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         <button type="button" class="btn wide" @click="toggleFull">{{ full ? '退出全屏' : '全屏' }}</button>
       </div>
     </div>
-    <div class="stage">
+    <div class="stage" :class="{ 'trace-on': traceOpen }">
+      <ExpandedBoard
+        v-if="viewMode === 'expanded'"
+        :tree="tree"
+        :connectors="boardConnectors"
+        :pins="pinRows"
+        :wires="wireRows"
+        :splices="spliceRows"
+        :harness-code="drawingSource.code ?? ''"
+        :harness-name="drawingSource.name ?? ''"
+        :drawing-no="drawingSource.code ?? ''"
+        :revision="String(drawingSource.revisions?.[drawingSource.revisions.length - 1]?.version ?? '')"
+        style="position: absolute; inset: 0; z-index: 3"
+      />
       <canvas
+        v-show="viewMode === 'topology'"
         ref="canvas"
         @wheel.prevent="onWheel"
         @pointerdown="onDown"
@@ -994,526 +1057,52 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       <div v-else-if="board !== null && board.houses.length === 0" class="mask">
         {{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '这条线束还没有接插件，先加接插件再来画' }}
       </div>
-      <div v-if="listOpen && board !== null" class="branch-panel">
-        <div class="bp-head">
-          <b>分支点</b>
-          <span class="em">{{ board.branches.length }} 处</span>
-          <button type="button" class="x" title="关闭" @click="listOpen = false">×</button>
-        </div>
-        <p class="bp-tip">在主干上右键（或双击）= 在这里插一个分支点</p>
-        <ul>
-          <li
-            v-for="item in board.branches"
-            :key="item.id"
-            :class="{ on: picked?.id === item.id, warn: item.level === 'warn' }"
-            @click="openBranch(item)"
-          >
-            <span class="bp-name">{{ checked.has(item.id) ? '✓' : '' }}{{ item.short }}</span>
-            <span class="bp-mm">{{ item.mm }}mm</span>
-            <span class="bp-flow">分{{ item.own }} · 过{{ item.along }}</span>
-            <span class="bp-dia">{{ item.diaMm === null ? '—' : `${item.diaMm.toFixed(1)}mm` }}</span>
-          </li>
-        </ul>
-        <div v-if="board.sideBranches.length > 0" class="bp-head sub">
-          <b>二级分支</b>
-          <span class="em">{{ board.sideBranches.length }} 处</span>
-        </div>
-        <p v-if="board.sideBranches.length > 0" class="bp-tip">
-          吊线接插件脚下再分出来的那一层：只有环、段长和母件，没有断面账
-        </p>
-        <ul v-if="board.sideBranches.length > 0">
-          <li
-            v-for="item in board.sideBranches"
-            :key="`s-${item.label}`"
-            :class="{ on: sideFocus === item.label }"
-            @click="openSide(item)"
-          >
-            <span class="bp-name">{{ item.label }}</span>
-            <span class="bp-mm">{{ item.mm ?? '—' }}mm</span>
-            <span class="bp-flow">{{ nodeByConnector(item.parent) }}</span>
-          </li>
-        </ul>
-        <div v-if="board.splices.length > 0" class="bp-head sub">
-          <b>并接点</b>
-          <span class="em">{{ board.splices.length }} 处</span>
-        </div>
-        <p v-if="board.splices.length > 0" class="bp-tip">
-          几根线在这里压在一起：进得少、出得多，所以断面数字会多出来，不是算错
-        </p>
-        <ul v-if="board.splices.length > 0">
-          <li
-            v-for="item in board.splices"
-            :key="`sp-${item.id}`"
-            :title="item.name || item.id"
-            @click="openSplice(item)"
-          >
-            <span class="bp-name">{{ item.name || item.id }}</span>
-            <span class="bp-mm">{{ item.placed ? item.at : '定位不到' }}</span>
-            <span class="bp-flow">{{ item.incoming }}→{{ item.outgoing }}</span>
-            <span class="bp-dia">{{ item.gain > 0 ? `多 ${item.gain}` : '' }}</span>
-          </li>
-        </ul>
-      </div>
-      <div v-if="checkOpen" class="branch-panel check">
-        <div class="bp-head">
-          <b>校验</b>
-          <span class="em">{{ errorCount }} 错 · {{ issues.length - errorCount }} 提醒</span>
-          <button type="button" class="x" title="关闭" @click="checkOpen = false">×</button>
-        </div>
-        <p v-if="issues.length === 0" class="bp-tip">没有查出问题。孔位没填、配对件空着的项不在这里报。</p>
-        <p v-else class="bp-tip">点一条 → 图上只挑出这条涉及的孔和它经过的束段，其余淡下去；再点一次取消</p>
-        <ul v-if="issues.length > 0">
-          <li
-            v-for="(item, index) in issues"
-            :key="`is-${index}`"
-            :class="{ bad: item.level === 'error', on: isFocused(item) }"
-            :title="item.detail"
-            @click="focusIssue(item)"
-          >
-            <span class="bp-name"
-              ><span v-if="item.family === 'manufacturing'" class="bp-tag">工艺</span>{{ item.level === 'error' ? '✕ ' : '! ' }}{{ item.title }}</span
-            >
-          </li>
-        </ul>
-      </div>
-      <div v-if="picked !== null" class="spot">
-        <div class="spot-head">
-          <b>{{ picked.name }}</b>
-          <span class="chip" :class="picked.level">
-            {{ picked.level === 'warn' ? '断面不对' : picked.level === 'info' ? '可合并' : '断面闭合' }}
-          </span>
-          <button type="button" class="x" title="关闭" @click="picked = null">×</button>
-        </div>
-        <dl class="spot-body">
-          <div><dt>距根</dt><dd>{{ picked.mm }} mm</dd></div>
-          <div v-if="picked.diaMm !== null">
-            <dt>束径</dt>
-            <dd>{{ picked.diaMm.toFixed(1) }} mm <span class="em">截面算</span></dd>
-          </div>
-          <div><dt>进入</dt><dd>{{ picked.pass }} 根</dd></div>
-          <div>
-            <dt>分出</dt>
-            <dd>{{ picked.own }} 根 <span class="em">{{ picked.devices.join(' / ') || '没挂设备' }}</span></dd>
-          </div>
-          <div><dt>继续</dt><dd>{{ picked.along }} 根</dd></div>
-          <div v-if="picked.signals.length > 0">
-            <dt>信号</dt>
-            <dd class="em">{{ picked.signals.join(' / ') }}</dd>
-          </div>
-        </dl>
-        <p v-if="picked.note !== ''" class="spot-note">{{ picked.note }}</p>
-        <div class="spot-foot">
-          <button type="button" class="btn" @click="confirmBranch">
-            {{ checked.has(picked.id) ? '取消核对' : '标为已核对' }}
-          </button>
-        </div>
-      </div>
+      <BoardPanels
+        v-if="viewMode === 'topology'"
+        :board="board"
+        :readonly="readonly"
+        :list-open="listOpen"
+        :check-open="checkOpen"
+        :picked="picked"
+        :side-focus="sideFocus"
+        :checked="checked"
+        :issues="issues"
+        :error-count="errorCount"
+        :is-focused="isFocused"
+        :connector-name="nodeByConnector"
+        @close-list="listOpen = false"
+        @close-check="checkOpen = false"
+        @pick-branch="openBranch"
+        @pick-side="openSide"
+        @pick-splice="openSplice"
+        @focus-issue="focusIssue"
+      />
+      <WireTracePanel
+        v-if="viewMode === 'topology' && traceOpen && board !== null"
+        :wires="traceData.wires"
+        :pin-sets="pinRows"
+        :connectors="traceData.connectors"
+        :splices="traceData.splices"
+        :tree="tree"
+        :active-key="trace?.key ?? ''"
+        :dark="dark"
+        @pick="onTracePick"
+        @close="closeTrace"
+      />
+      <BoardSpotCard v-if="viewMode === 'topology' && picked !== null" :picked="picked" :checked="checked.has(picked.id)" @close="picked = null" @toggle="confirmBranch" />
+      <DrawingMetaDialog
+        :open="metaOpen"
+        :harness-id="harnessId"
+        :code="drawingSource.code ?? ''"
+        :name="drawingSource.name ?? ''"
+        :drawings="drawingSource.drawings ?? []"
+        :drawing-props="drawingSource.drawingProps"
+        :revisions="drawingSource.revisions"
+        @close="metaOpen = false"
+        @saved="onMetaSaved"
+      />
     </div>
   </div>
 </template>
 
-<style scoped>
-.board {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  background: var(--sheet-bg, #fbfcfd);
-}
-
-.board.full {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  height: auto;
-}
-
-.bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border, #d9dee5);
-  background: var(--panel, #fff);
-}
-
-.scope {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.scope select {
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--border, #d9dee5);
-  border-radius: 4px;
-  background: var(--panel, #fff);
-  color: var(--text, #1f2430);
-  font: inherit;
-  font-size: 12px;
-  max-width: 150px;
-}
-
-.only {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted, #6b7280);
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-}
-
-.only input {
-  margin: 0;
-  cursor: pointer;
-}
-
-.ctx {
-  font-size: 12px;
-  color: var(--muted, #6b7280);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ops {
-  margin-left: auto;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.btn {
-  height: 24px;
-  min-width: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--border, #d9dee5);
-  border-radius: 4px;
-  background: var(--panel, #fff);
-  color: var(--text, #1f2430);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.btn:hover {
-  border-color: var(--accent, #4a69bd);
-  color: var(--accent, #4a69bd);
-}
-
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  border-color: var(--border, #d9dee5);
-  color: var(--muted, #6b7280);
-}
-
-.btn.wide {
-  padding: 0 10px;
-}
-
-.btn.on {
-  border-color: var(--accent, #4a69bd);
-  color: var(--accent, #4a69bd);
-  background: var(--accent-soft, #eef2fb);
-}
-
-/*
- * 分支点面板。不是「树」也不是「图」，是这两者之间那张**账本**：
- * 哪几处、距根多少、分出几根、留下的束有多粗。
- * 缩到 18% 时图上环只有两三像素，人得先能在这儿看清有几处，再决定去图上核哪一处。
- */
-.branch-panel {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  width: 268px;
-  max-height: calc(100% - 24px);
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border, #d9dee5);
-  border-radius: 6px;
-  background: var(--panel, #fff);
-  box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
-  font-size: 11.5px;
-  overflow: hidden;
-}
-
-.bp-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border, #d9dee5);
-}
-
-.bp-head .em {
-  color: var(--muted, #6b7280);
-  font-size: 11px;
-}
-
-/* 「二级分支」这一节和上面的主干分支点分开：它不算断面账 */
-.bp-head.sub {
-  margin-top: 6px;
-  border-top: 1px solid var(--border, #d9dee5);
-}
-
-.bp-head .x {
-  margin-left: auto;
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-  color: var(--muted, #6b7280);
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.bp-tip {
-  margin: 0;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border, #d9dee5);
-  color: var(--muted, #6b7280);
-  font-size: 11px;
-}
-
-.branch-panel ul {
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  overflow-y: auto;
-}
-
-.branch-panel li {
-  display: grid;
-  grid-template-columns: 34px 1fr auto auto;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
-
-.branch-panel li:hover {
-  background: var(--row-hover, #f3f6fb);
-}
-
-.branch-panel li.on {
-  background: var(--accent-soft, #eef2fb);
-  box-shadow: inset 2px 0 0 var(--accent, #4a69bd);
-}
-
-.branch-panel li.warn {
-  color: var(--danger, #d93b30);
-}
-
-/* 校验清单是「一句话一条」，不是四列表：单列 + 省略号，长标题不换行 */
-.branch-panel.check li {
-  grid-template-columns: 1fr;
-}
-
-.branch-panel.check li .bp-name {
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 工艺类提醒（压接根数、包扎这类「装得出来但装不好」）单独标一下：
-   它和电气错的处理方式不一样 —— 电气错要改接线，工艺的改施工。 */
-.bp-tag {
-  display: inline-block;
-  margin-right: 4px;
-  padding: 0 3px;
-  border-radius: 2px;
-  background: rgba(140, 160, 190, 0.18);
-  color: var(--muted, #6b7280);
-  font-size: 9px;
-  font-weight: 500;
-  vertical-align: 1px;
-}
-
-.branch-panel li.bad {
-  color: var(--danger, #d93b30);
-}
-
-.btn.bad {
-  border-color: var(--danger, #d93b30);
-  color: var(--danger, #d93b30);
-}
-
-.bp-name {
-  font-weight: 600;
-}
-
-.bp-mm,
-.bp-dia {
-  color: var(--muted, #6b7280);
-}
-
-.bp-dia {
-  text-align: right;
-  min-width: 46px;
-}
-
-.zval {
-  min-width: 40px;
-  text-align: center;
-  font-size: 11.5px;
-  color: var(--muted, #6b7280);
-  font-variant-numeric: tabular-nums;
-}
-
-.stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  background: var(--sheet-bg, #fbfcfd);
-}
-
-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-}
-
-.mask {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  color: var(--muted, #6b7280);
-  background: rgba(251, 252, 253, 0.86);
-  pointer-events: none;
-}
-
-/* 分支点卡片：点主干上的环弹出来，说的是这一点的断面账 */
-.spot {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  width: 272px;
-  padding: 10px 12px;
-  border: 1px solid var(--border, #d9dee5);
-  border-radius: 8px;
-  background: var(--panel, #fff);
-  box-shadow: 0 6px 18px var(--shadow, rgba(31, 36, 48, 0.1));
-  font-size: 12px;
-  color: var(--text, #1f2430);
-}
-
-.spot-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.spot-head b {
-  font-size: 12.5px;
-}
-
-.chip {
-  padding: 1px 6px;
-  border-radius: 9px;
-  font-size: 11px;
-  background: #eef2f8;
-  color: #4a5568;
-}
-
-.chip.warn {
-  background: #fdecea;
-  color: #c62828;
-}
-
-.chip.info {
-  background: #fff4e5;
-  color: #e65100;
-}
-
-.spot-head .x {
-  margin-left: auto;
-  border: 0;
-  background: none;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  color: var(--muted, #6b7280);
-}
-
-.spot-body {
-  margin: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.spot-body > div {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  gap: 6px;
-  align-items: baseline;
-}
-
-dl dt {
-  color: var(--muted, #6b7280);
-  font-size: 11.5px;
-}
-
-dl dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.em {
-  color: var(--muted, #6b7280);
-}
-
-.spot-note {
-  margin: 8px 0 0;
-  font-size: 11.5px;
-  color: var(--danger, #c62828);
-}
-
-.spot-foot {
-  margin-top: 8px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-/*
- * 暗色主题里还剩下的几处「浅底」：芯片底、遮罩、面板阴影。
- * 别的都走 `--panel/--sheet-bg/--row-hover/--accent-soft/--danger` 这些变量了，
- * 只有这几块是**语义色**（好/提醒/出错），浅色纸上是淡底 + 深字，深色纸上必须反过来 ——
- * 淡底 #fdecea 放在 #1a1d22 上会亮得刺眼，而且和旁边的图不是一套。
- */
-:root[data-theme='dark'] .chip {
-  background: #2b3038;
-  color: #c8d0dc;
-}
-
-:root[data-theme='dark'] .chip.warn {
-  background: #3b2224;
-  color: #ff9c98;
-}
-
-:root[data-theme='dark'] .chip.info {
-  background: #3a2c1b;
-  color: #ffbe7a;
-}
-
-:root[data-theme='dark'] .mask {
-  background: rgba(22, 25, 30, 0.86);
-  color: var(--muted, #9aa3b2);
-}
-</style>
+<style scoped src="./board-canvas.css"></style>

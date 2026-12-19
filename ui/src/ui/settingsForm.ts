@@ -5,7 +5,7 @@
  * （§5.4）。组件那边只负责把它摆出来。
  */
 
-export type SettingsTab = 'look' | 'terminal' | 'paths' | 'data' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'clean' | 'about'
 
 export interface TabDef {
   value: SettingsTab
@@ -36,6 +36,27 @@ export const TABS: readonly TabDef[] = [
     navDesc: '公司代号表、切换与编辑',
     pageDesc:
       '孔位表里「端子代号」认哪一套写法，由这里切换。一册一个文件（carre/data/terminal-codes/），可直接用记事本改，也能导入导出。'
+  },
+  {
+    value: 'harness-code',
+    label: '线束代号',
+    navDesc: '按公司维护线束代号册',
+    pageDesc:
+      '新建线束时按当前册选线束代号，接插件自动编号用「线束代号 + 两位序号」（如 EN03、EN35）。一册一个文件（carre/data/harness-codes/），线束号可重复，内置 id 区分唯一。'
+  },
+  {
+    value: 'connector-code',
+    label: '接插件代号',
+    navDesc: '按公司维护接插件代号册',
+    pageDesc:
+      '按线束代号前缀维护接插件代号与用途（如 CA01、EN35），一册一家公司。接插件属性弹窗里可直接从当前册选编号并带出名称。'
+  },
+  {
+    value: 'harness-colors',
+    label: '线束颜色',
+    navDesc: '导线、图纸、图框与回路图配色',
+    pageDesc:
+      '线束领域颜色统一在这里管理：导线颜色、线束图纸浅 / 深两套色板、图框标题栏与回路图配色。只影响图纸绘制与导出，不改界面主题。'
   },
   {
     value: 'paths',

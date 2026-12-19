@@ -28,6 +28,7 @@ import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
 import { normalizeColorScheme, type ColorSchemeId } from '../ui/colorSchemes'
+import { loadDomainColors } from '../ui/domainColors'
 
 /** 上次选的项目存在 `ui_extra` 的这个键里（纯界面状态，不进 core 的 config）。 */
 const PROJECT_KEY = 'harnessProject'
@@ -165,6 +166,8 @@ export const useAppStore = defineStore('app', {
             this.sidebarMode = restoreSidebarMode(mode)
           })
           .catch(() => undefined)
+        // 线束领域颜色是全局图纸偏好：启动就读一次，打开线束表 / 图纸时直接生效
+        void loadDomainColors().catch(() => undefined)
         // 界面状态来自 core（config.json 的 ui 段）
         const ui = await uiState()
         // 数据页是扫目录得到的：必须先注册，否则「上次停在某个数据页」会认不出来
@@ -258,12 +261,17 @@ export const useAppStore = defineStore('app', {
      * 只写状态栏太轻，人根本不会去看。
      */
     async createProject(code: string, name: string, note = '', from = ''): Promise<ProjectRow | null> {
+      // 建完会自动切过去；先过离开守卫，避免项目已经建好却又因未保存草稿被留在原项目
+      if (!(await askLeave())) return null
       const before = new Set(this.projects.map((item) => item.id))
       const doc = await createProjectApi(code, name, note, from)
       this.projects = doc.projects
       this.projectProblems = doc.problems
       const created = doc.projects.find((item) => !before.has(item.id)) ?? null
-      if (created) await this.pickProject(created.id)
+      if (created) {
+        this.applyProject(created.id)
+        void uiExtraSet(PROJECT_KEY, created.id).catch(() => undefined)
+      }
       return created
     },
 
@@ -280,11 +288,14 @@ export const useAppStore = defineStore('app', {
      */
     async deleteProject(id: string): Promise<boolean> {
       if (id === this.projectId && !(await askLeave())) return false
+      const index = this.projects.findIndex((item) => item.id === id)
       const doc = await deleteProjectApi(id)
       this.projects = doc.projects
       this.projectProblems = doc.problems
       if (id === this.projectId) {
-        const next = doc.projects[0]?.id ?? ''
+        // 删当前项目时停在原位置（删末尾则退到前一个），不要每次都跳回清单第一项
+        const nextIndex = index >= 0 ? Math.min(index, doc.projects.length - 1) : 0
+        const next = doc.projects[nextIndex]?.id ?? ''
         this.applyProject(next)
         void uiExtraSet(PROJECT_KEY, next).catch(() => undefined)
       }

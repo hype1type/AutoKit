@@ -73,7 +73,7 @@ function submit(): void {
     <div class="form">
       <label class="field">
         <span>线束号 <em>必填</em></span>
-        <el-input v-model="form.code" size="small" placeholder="HX-0101" />
+        <el-input v-model="form.code" size="small" placeholder="EN / CA / IP（见设置 → 线束代号）" />
       </label>
       <label class="field">
         <span>名称</span>
