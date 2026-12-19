@@ -30,6 +30,8 @@ const props = withDefaults(
     title: string
     /** 条数；`undefined` 时不显示（还没加载出来就别写 0）。 */
     count?: number
+    /** 标题行的补充说明（例如「6 个 · 7 个关联接插件」）；给了就替代单独的数字。 */
+    note?: string
     /** 收起后的宽度。默认 26px，够放一个箭头 + 一列竖字。 */
     foldWidth?: number
     /**
@@ -38,7 +40,7 @@ const props = withDefaults(
      */
     hotkey?: boolean
   }>(),
-  { count: undefined, foldWidth: 26, hotkey: true }
+  { count: undefined, note: undefined, foldWidth: 26, hotkey: true }
 )
 
 const app = useAppStore()
@@ -74,7 +76,8 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
     <template v-else>
       <header class="pane-head">
         <span class="pane-title">{{ title }}</span>
-        <span v-if="count !== undefined" class="count">{{ count }}</span>
+        <span v-if="note" class="note">{{ note }}</span>
+        <span v-else-if="count !== undefined" class="count">{{ count }}</span>
         <span class="fill" />
         <!-- 各页自己的小按钮（刷新之类）。不传就什么都没有 -->
         <slot name="actions" />
@@ -105,6 +108,15 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 .count {
   font-size: 12px;
   color: var(--muted);
+}
+
+.note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-text-faint, var(--muted));
 }
 
 .fill {

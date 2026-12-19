@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { DeviceConnRow, MateRow } from '../src/api/harness'
 import {
+  deviceStatusCounts,
+  deviceStatusOf,
   filterDevices,
   groupConnectors,
   groupDevices,
@@ -74,6 +76,54 @@ describe('器件目录纯逻辑', () => {
     const result = splitOrphans([broken, empty], [device()])
     expect(result.broken.map((item) => item.id)).toEqual(['c-0002'])
     expect(result.unassigned.map((item) => item.id)).toEqual(['c-0003'])
+  })
+
+  it('目录状态分三档：未关联 / 需补全 / 已就绪', () => {
+    const functional = {
+      kind: 'switch',
+      ports: [
+        { id: 'p1', name: '进线', role: 'in' },
+        { id: 'p2', name: '出线', role: 'out' }
+      ],
+      links: [],
+      positions: []
+    }
+    const binding = {
+      port: 'p1',
+      harnessId: 'h-0001',
+      harnessCode: 'HX-0101',
+      connectorId: 'c-0001',
+      connectorCode: 'HX-0101.C01',
+      connectorName: '左前门插头',
+      pin: '1',
+      signal: 'IG1',
+      wireNo: 'W1',
+      wireColor: '红',
+      wireColor2: '',
+      wireGauge: 100,
+      peer: ''
+    }
+    const noConn = device({ id: 'd-1', connectors: [] })
+    const noPorts = device({ id: 'd-2', functional: undefined })
+    const partial = device({
+      id: 'd-3',
+      functional,
+      bindings: [binding]
+    })
+    const ready = device({
+      id: 'd-4',
+      functional: { ...functional, ports: [functional.ports[0]] },
+      bindings: [binding]
+    })
+    expect(deviceStatusOf(noConn)).toEqual({ status: 'issue', text: '未关联接插件' })
+    expect(deviceStatusOf(noPorts).status).toBe('warn')
+    expect(deviceStatusOf(partial)).toEqual({ status: 'warn', text: '1 孔未绑定' })
+    expect(deviceStatusOf(ready)).toEqual({ status: 'ok', text: '已就绪' })
+
+    const rows = [noConn, noPorts, partial, ready]
+    expect(deviceStatusCounts(rows)).toEqual({ all: 4, ok: 1, warn: 2, issue: 1 })
+    expect(filterDevices(rows, '', '', '', 'issue').map((item) => item.id)).toEqual(['d-1'])
+    expect(filterDevices(rows, '', '', '', 'ok').map((item) => item.id)).toEqual(['d-4'])
   })
 
   it('关联接插件按线束分组', () => {

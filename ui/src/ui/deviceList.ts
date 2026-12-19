@@ -5,11 +5,46 @@
  */
 import type { DeviceConnRow, DeviceRow, MateRow } from '../api/harness'
 import { cloneFunctional, emptyFunctional } from './deviceFunctional'
+import { buildPinRows, pinCounts } from './devicePins'
 
 export const DEVICE_CATEGORIES = ['开关', '电机', '传感器', 'ECU', '继电器', '其他']
 export const DEVICE_SYSTEMS = ['电源', '灯光', '信号', '底盘', '辅助']
 
 export type DeviceGroupBy = '' | 'category' | 'systemTag'
+
+/** 目录卡片上的就绪状态（与方案 A+ 侧栏的三档一致）。 */
+export type DeviceStatus = 'ok' | 'warn' | 'issue'
+export type DeviceStatusFilter = '' | DeviceStatus
+
+export interface DeviceStatusInfo {
+  status: DeviceStatus
+  text: string
+}
+
+/**
+ * 目录卡片状态：
+ * - issue：还没关联任何接插件；
+ * - warn：有接插件，但端口未定义或有端口没绑孔位；
+ * - ok：端口都已绑定（或本来就没有需要绑定的端口）。
+ */
+export function deviceStatusOf(row: DeviceConnRow): DeviceStatusInfo {
+  if (!(row.connectors ?? []).length) return { status: 'issue', text: '未关联接插件' }
+  const counts = pinCounts(buildPinRows(row.functional, row.bindings))
+  if (counts.total === 0) return { status: 'warn', text: '未定义功能端口' }
+  if (counts.unbound > 0) return { status: 'warn', text: `${counts.unbound} 孔未绑定` }
+  return { status: 'ok', text: '已就绪' }
+}
+
+export function deviceStatusCounts(rows: DeviceConnRow[]): Record<'all' | DeviceStatus, number> {
+  const counts: Record<'all' | DeviceStatus, number> = {
+    all: rows.length,
+    ok: 0,
+    warn: 0,
+    issue: 0
+  }
+  for (const row of rows) counts[deviceStatusOf(row).status] += 1
+  return counts
+}
 
 export interface DeviceGroup {
   key: string
@@ -65,12 +100,14 @@ export function filterDevices(
   rows: DeviceConnRow[],
   query: string,
   category = '',
-  system = ''
+  system = '',
+  status: DeviceStatusFilter = ''
 ): DeviceConnRow[] {
   const word = query.trim().toLowerCase()
   return rows.filter((row) => {
     if (category && row.category !== category) return false
     if (system && row.systemTag !== system) return false
+    if (status && deviceStatusOf(row).status !== status) return false
     return !word || searchText(row).includes(word)
   })
 }

@@ -273,12 +273,19 @@ watch(
     </div>
 
     <div class="body">
-      <ListPane class="list-pane" tool-id="devices" title="器件" :count="rows.length">
+      <ListPane
+        class="list-pane"
+        tool-id="devices"
+        title="器件"
+        :count="rows.length"
+        :note="`${rows.length} 个 · ${connectorTotal} 个关联接插件`"
+      >
         <DeviceList
           :rows="rows"
           :orphans="orphanRows"
           :active-id="activeId"
           @pick="pick"
+          @new="startNew"
           @open-connector="openConnector"
         />
       </ListPane>
