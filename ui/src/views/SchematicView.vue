@@ -23,6 +23,7 @@ import {
   type HarnessRow
 } from '../api/harness'
 import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
+import { listCustomSymbols } from '../api/symbols'
 import {
   harnessSchematic,
   harnessSchematicLayout,
@@ -47,6 +48,7 @@ import { resolveDrawingMeta } from '../ui/drawingSheet'
 import { VIEW_SCOPE_NOTES } from '../ui/schematicBoardCopy'
 import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '../ui/schematic'
 import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSearch'
+import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
 
 type ViewMode = 'functional' | 'wire' | BoardView
 type Section = 'schematic' | 'harness' | 'export'
@@ -208,12 +210,13 @@ async function loadBoard(id: string): Promise<void> {
   }
   boardBusy.value = true
   try {
-    const [harnessDoc, wireDoc, power, devices, saved] = await Promise.all([
+    const [harnessDoc, wireDoc, power, devices, saved, customSymbols] = await Promise.all([
       loadHarness(id),
       harnessWires(id),
       harnessPower(),
       listDevices(),
-      harnessSchematicLayout(id)
+      harnessSchematicLayout(id),
+      listCustomSymbols().catch(() => [])
     ])
     if (seq !== boardSeq) return
     searchEntries.value = buildSchematicSearchIndex({
@@ -222,7 +225,8 @@ async function loadBoard(id: string): Promise<void> {
       wires: wireDoc.wires,
       splices: wireDoc.splices
     })
-    board.value = buildBoardModel({ harness: harnessDoc, wires: wireDoc, power, devices })
+    const symbols = mergeSymbols(BUILTIN_SYMBOLS, customSymbols)
+    board.value = buildBoardModel({ harness: harnessDoc, wires: wireDoc, power, devices, symbols })
     netlist.value = buildNetlistModel({ harness: harnessDoc, wires: wireDoc, power, devices })
     boardDoc.value = harnessDoc
     boardLayout.value = {

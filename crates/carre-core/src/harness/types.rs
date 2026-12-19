@@ -436,6 +436,11 @@ pub struct Device {
     pub coord: String,
     /// 功能定义（2.2）：继电器 / 开关 / 配电盒的对外端口与联动。
     pub functional: DeviceFunctional,
+    /// 符号库引用（`SymbolDef.id`）。空 = 按功能 / 类别自动匹配原理图符号。
+    ///
+    /// 只存 id、不把矢量图抄进器件：符号库是跨项目共享的，改一次图形所有器件跟着更新；
+    /// 删掉 / 停用后由前端回退自动分类并提示，不阻塞器件打开。
+    pub symbol_id: String,
     pub remark: String,
 }
 
@@ -450,6 +455,7 @@ impl Device {
             "位置": self.location,
             "坐标": self.coord,
             "功能定义": serde_json::to_value(&self.functional).unwrap_or(Value::Null),
+            "符号": self.symbol_id,
             "备注": self.remark,
         })
     }
@@ -472,6 +478,7 @@ impl Device {
                 .cloned()
                 .and_then(|raw| serde_json::from_value(raw).ok())
                 .unwrap_or_default(),
+            symbol_id: text_at(value, "符号"),
             remark: text_at(value, "备注"),
         })
     }

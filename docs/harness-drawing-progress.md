@@ -156,3 +156,11 @@
 - **线束代号**：`HarnessCodePane.vue` 改为工作台表格，加入搜索，每行显示 `EN03` / `EN35` 两个自动编号预览 chip，底栏保留示例。
 - **接插件代号**：`ConnectorCodePane.vue` 改为工作台表格，保留排序、显式/自动分组与「自动（CA）」占位，加入分组胶囊、计数、搜索与加条对齐当前分组。
 - **测试与验证**：新增 `ui/tests/codebookPanes.test.ts` 3 项（端子筛选/加条/别名尾逗号；线束预览与切册；接插件分组筛选与左栏设为当前）；`./scripts/check.ps1 -Fast` 全绿（core 528、command 227、前端 157 文件 1678 项、vue-tsc、vite build），新增 3 项单测单独通过、`vue-tsc --noEmit` 通过；`cargo build -p carre-tauri` 通过并重建 `target/debug/carre-tauri.exe`。端子页首版桌面截图核对后微调了工作台高度（`calc(100vh - 170px)`）与端子表 `min-width: 780px`，消除删除列被挤出与外层纵向滚动。
+
+### 器件页方案 A+：符号库接入 + 端口映射图 + 绑定明细（2026-12-20 补充）
+
+- **后端**：`Device` 新增可选 `symbol_id`（JSON 键 `"符号"`，空 = 自动匹配）；新增 `carre_core::harness::device_view::device_bindings()`，遍历全部线束的接插件孔位（`device_id` 匹配且 `device_port` 非空）与导线表，汇总端口 / 线束 / 接插件 / 孔号 / 信号 / 线号 / 主色 / 条色 / 线径 / 对端；`harness_device_doc` 与 `connections` 的 `DeviceConnRow` 透传 `symbolId` 与 `bindings`。绑定 / 解绑仍以线束孔位表为唯一写入入口，器件页只读。
+- **符号库接入**：器件只存 `symbolId`，图形永远取符号库当前版本；空值按 `classifyDevice` 自动分类，引用已删标记失效、已停用标记停用并回退自动分类。新增 `ui/deviceSymbols.ts`、`DeviceSymbolPicker.vue`、`SymbolGlyph.vue`；器件页可搜索选择内置 / 自定义符号并跳转符号库新建；原理图 `buildBoardModel` 携带 `symbols` 解析 `symbolDef`，`SchematicBoardNode.vue` 优先用 `SymbolGlyph` 渲染显式符号。
+- **前端 A+ 工作台**：`DeviceView.vue` 保留左目录 + 右详情，头部显示符号头像 / 位号 / 名称 / 脏标记，下设四个页签 —— 概览（四张就绪卡 + 基本属性 + 器件符号 + 关联接插件）、引脚与连接（关联接插件胶囊 + 固定行高 SVG 符号映射图 + 当前端口条 + 绑定明细表，图 / 表选中联动，未绑定虚线警告，可筛选全部 / 未绑定，改绑 / 去绑定跳回孔位表）、功能定义（原 `DeviceFunctionalPanel`）、使用位置（按线束列出接插件）。新增 `ui/devicePins.ts`、`DeviceOverviewPanel.vue`、`DevicePinsPanel.vue`（样式拆到 `DevicePinsPanel.css`）、`DeviceUsagePanel.vue`。
+- **测试**：后端 `harness_tests.rs` 新增 `device_doc_carries_symbol_and_pin_bindings`；前端新增 `tests/devicePins.test.ts` 4 项、`tests/deviceSymbols.test.ts` 6 项，`deviceView.test.ts` 增至 6 项（引脚页签映射图 / 明细 / 未绑定跳转、打开符号库走 `setTool`）。
+- **检查**：完整 `./scripts/check.ps1` 全绿（core 528、command 228、端到端 228、前端 160 文件 1693 项、类型检查、vite build）。规模盘点非空：这轮只给 `ui/schematicBoard.ts` 增量加了可选的 `symbols` / `symbolDef` 解析，没有拆它，避免在器件页改造中牵动原理图布局；其余新增组件均在软上限内。

@@ -201,6 +201,7 @@ fn device_roundtrip_and_remove() {
         location: "左前门内饰板".to_string(),
         coord: String::new(),
         functional: Default::default(),
+        symbol_id: String::new(),
         remark: String::new(),
     };
     let saved = save_device(PROJECT, row).expect("存器件");
@@ -223,6 +224,7 @@ fn save_device_rejects_duplicate_tag_in_same_project() {
         location: String::new(),
         coord: String::new(),
         functional: Default::default(),
+        symbol_id: String::new(),
         remark: String::new(),
     };
     let first = save_device(PROJECT, row("TAG901")).expect("存第一条");
@@ -251,6 +253,7 @@ fn device_doc_collects_connectors_across_harnesses() {
             location: "仪表台".to_string(),
             coord: "1,2,3".to_string(),
             functional: Default::default(),
+            symbol_id: String::new(),
             remark: "测试".to_string(),
         },
     )
@@ -287,6 +290,70 @@ fn device_doc_collects_connectors_across_harnesses() {
         delete(PROJECT, &id).expect("清理线束");
     }
     remove_device(PROJECT, &device.id).expect("清理器件");
+}
+
+#[test]
+fn device_doc_carries_symbol_and_pin_bindings() {
+    let _guard = root();
+    let device = save_device(
+        PROJECT,
+        DeviceRow {
+            id: String::new(),
+            tag: "K-BIND-1".to_string(),
+            name: "带符号的继电器".to_string(),
+            category: "继电器".to_string(),
+            system_tag: "电源".to_string(),
+            location: String::new(),
+            coord: String::new(),
+            functional: carre_core::harness::DeviceFunctional {
+                kind: "relay".into(),
+                ports: vec![
+                    carre_core::harness::FunctionalPort { id: "86".into(), name: "线圈+".into(), role: "coil+".into() },
+                    carre_core::harness::FunctionalPort { id: "85".into(), name: "线圈-".into(), role: "coil-".into() },
+                    carre_core::harness::FunctionalPort { id: "30".into(), name: "公共".into(), role: "common".into() },
+                    carre_core::harness::FunctionalPort { id: "87".into(), name: "常开".into(), role: "no".into() },
+                ],
+                links: vec![carre_core::harness::RelayLink {
+                    id: "K1".into(),
+                    coil_a: "86".into(),
+                    coil_b: "85".into(),
+                    common: "30".into(),
+                    no: "87".into(),
+                    nc: String::new(),
+                }],
+                positions: vec![],
+            },
+            symbol_id: "user-relay".to_string(),
+            remark: String::new(),
+        },
+    )
+    .expect("存器件");
+    assert_eq!(device.symbol_id, "user-relay", "符号引用要随器件落盘并能读回");
+
+    let (harness_id, first, second) = wired_harness("T-DEV-BIND");
+    let mut set = pins(PROJECT, &harness_id, &first).expect("读孔位");
+    set.configs.get_mut("标准").expect("标准配置")[0].device_id = device.id.clone();
+    set.configs.get_mut("标准").expect("标准配置")[0].device_port = "86".into();
+    save_pins(PROJECT, &harness_id, set).expect("绑定端口");
+    save_wires(PROJECT, &harness_id, vec![wire_row((&first, "1"), (&second, "2"))], Vec::new())
+        .expect("存导线");
+
+    let doc = device_doc(PROJECT).expect("读器件页");
+    let row = doc.devices.iter().find(|item| item.id == device.id).expect("器件在列表里");
+    assert_eq!(row.symbol_id, "user-relay");
+    assert_eq!(row.bindings.len(), 1, "一个孔位绑定对应一行");
+    let bind = &row.bindings[0];
+    assert_eq!(bind.port, "86");
+    assert_eq!(bind.connector_id, first);
+    assert_eq!(bind.pin, "1");
+    assert_eq!(bind.signal, "KL30");
+    assert_eq!(bind.wire_no, "W0001");
+    assert_eq!(bind.wire_color, "黑");
+    assert_eq!(bind.wire_gauge, Some(150));
+    assert!(bind.peer.contains("孔 2"), "对端要能看出另一头孔位：{}", bind.peer);
+
+    let _ = remove_device(PROJECT, &device.id);
+    let _ = delete(PROJECT, &harness_id);
 }
 
 /// 删线束是「挪进 .trash」，不是真删 —— AGENTS §0 第三条。
@@ -970,6 +1037,7 @@ fn functional_definition_is_validated_and_saved() {
         location: String::new(),
         coord: String::new(),
         functional: Default::default(),
+        symbol_id: String::new(),
         remark: String::new(),
     };
     row.functional = carre_core::harness::DeviceFunctional {
@@ -1035,6 +1103,7 @@ fn pin_binding_rejects_unknown_port_on_save() {
                 }],
                 positions: vec![],
             },
+            symbol_id: String::new(),
             remark: String::new(),
         },
     )

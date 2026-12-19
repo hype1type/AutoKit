@@ -415,6 +415,8 @@ export interface DeviceRow {
   location: string
   coord: string
   functional?: DeviceFunctional
+  /** 符号库引用（`SymbolDef.id`）；空 = 按功能 / 类别自动匹配。 */
+  symbolId?: string
   remark: string
 }
 
@@ -627,8 +629,31 @@ export interface DeviceConnRow {
   location: string
   coord: string
   functional?: DeviceFunctional
+  symbolId?: string
   remark: string
   connectors: MateRow[]
+  /** 从各线束孔位表汇总的端口绑定：映射图与绑定表共用。 */
+  bindings?: DeviceBindingRow[]
+}
+
+/** 器件一个功能端口在接插件孔位上的绑定（后端从孔位 + 导线汇总，只读）。 */
+export interface DeviceBindingRow {
+  port: string
+  harnessId: string
+  harnessCode: string
+  connectorId: string
+  connectorCode: string
+  connectorName: string
+  pin: string
+  /** 网络名：优先孔上的信号名，没有退回规范代号。 */
+  signal: string
+  wireNo: string
+  wireColor: string
+  wireColor2: string
+  /** 线径 `mm² × 100`。 */
+  wireGauge: number | null
+  /** 对端：另一头接插件孔位 / 并接点。 */
+  peer: string
 }
 
 /** 器件页全量：器件 + 跨线束挂接 + 没挂器件/失效引用 + 问题。 */

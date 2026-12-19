@@ -261,6 +261,9 @@ pub struct DeviceRow {
     pub coord: String,
     #[serde(default)]
     pub functional: carre_core::harness::DeviceFunctional,
+    /// 符号库引用（空 = 自动匹配）。
+    #[serde(default)]
+    pub symbol_id: String,
     pub remark: String,
 }
 
@@ -275,6 +278,7 @@ impl DeviceRow {
             location: device.location.clone(),
             coord: device.coord.clone(),
             functional: device.functional.clone(),
+            symbol_id: device.symbol_id.clone(),
             remark: device.remark.clone(),
         }
     }
@@ -289,6 +293,7 @@ impl DeviceRow {
             location: self.location,
             coord: self.coord,
             functional: self.functional,
+            symbol_id: self.symbol_id.trim().to_string(),
             remark: self.remark,
         }
     }
@@ -675,8 +680,53 @@ pub struct DeviceConnRow {
     pub location: String,
     pub coord: String,
     pub functional: carre_core::harness::DeviceFunctional,
+    /// 符号库引用（空 = 自动匹配）。
+    #[serde(default)]
+    pub symbol_id: String,
     pub remark: String,
     pub connectors: Vec<MateRow>,
+    /// 从各线束孔位表汇总的端口绑定：图与表共用这一份。
+    #[serde(default)]
+    pub bindings: Vec<DeviceBindingRow>,
+}
+
+/// 器件端口绑定（只读汇总：来自孔位上的「器件 / 功能端口」与导线表）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceBindingRow {
+    pub port: String,
+    pub harness_id: String,
+    pub harness_code: String,
+    pub connector_id: String,
+    pub connector_code: String,
+    pub connector_name: String,
+    pub pin: String,
+    pub signal: String,
+    pub wire_no: String,
+    pub wire_color: String,
+    pub wire_color2: String,
+    pub wire_gauge: Option<u32>,
+    pub peer: String,
+}
+
+impl DeviceBindingRow {
+    pub(super) fn of(value: &harness::DeviceBinding) -> Self {
+        Self {
+            port: value.port.clone(),
+            harness_id: value.harness_id.clone(),
+            harness_code: value.harness_code.clone(),
+            connector_id: value.connector_id.clone(),
+            connector_code: value.connector_code.clone(),
+            connector_name: value.connector_name.clone(),
+            pin: value.pin.clone(),
+            signal: value.signal.clone(),
+            wire_no: value.wire_no.clone(),
+            wire_color: value.wire_color.clone(),
+            wire_color2: value.wire_color2.clone(),
+            wire_gauge: value.wire_gauge,
+            peer: value.peer.clone(),
+        }
+    }
 }
 
 /// 器件页要的全部：本项目所有器件 + 挂接的接插件（跨线束）+ 没挂器件 / 失效引用 + 问题。

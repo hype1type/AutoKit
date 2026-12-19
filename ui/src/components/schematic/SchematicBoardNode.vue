@@ -8,6 +8,7 @@ import { functionalBlockHeight } from '../../ui/deviceFunctional'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { pinKindColor } from '../../ui/schematicStyle'
 import { symbolLabel, type SymbolKind } from '../../ui/schematicSymbols'
+import SymbolGlyph from '../symbols/SymbolGlyph.vue'
 import SchematicSymbol from './SchematicSymbol.vue'
 
 const props = defineProps<{
@@ -51,8 +52,20 @@ const deviceSymbol = computed<SymbolKind | null>(() => {
   const kind = props.node.symbol
   return kind && kind !== 'connector' && props.node.kind === 'connector' ? kind : null
 })
+const hasDeviceSymbol = computed(
+  () => props.node.kind === 'connector' && (deviceSymbol.value !== null || !!props.node.symbolDef)
+)
 const titleText = computed(() =>
-  [props.node.code, props.node.name, deviceSymbol.value ? `符号 ${symbolLabel(deviceSymbol.value)}` : '', props.node.detail]
+  [
+    props.node.code,
+    props.node.name,
+    props.node.symbolDef
+      ? `符号 ${props.node.symbolDef.name}`
+      : deviceSymbol.value
+        ? `符号 ${symbolLabel(deviceSymbol.value)}`
+        : '',
+    props.node.detail
+  ]
     .filter(Boolean)
     .join(' · ')
 )
@@ -102,8 +115,17 @@ function short(text: string, max: number): string {
         :fill="selected ? palette.accentSoft : palette.panelAlt"
       />
       <line :x1="1" :y1="BOARD_HEADER_H" :x2="node.width - 1" :y2="BOARD_HEADER_H" :stroke="palette.border" stroke-width="1" />
+      <SymbolGlyph
+        v-if="node.symbolDef"
+        :sym="node.symbolDef"
+        :x="8"
+        :y="7"
+        :size="18"
+        :style="{ color: palette.text }"
+        class="node-symbol"
+      />
       <SchematicSymbol
-        v-if="deviceSymbol"
+        v-else-if="deviceSymbol"
         :kind="deviceSymbol"
         :x="8"
         :y="7"
@@ -112,7 +134,7 @@ function short(text: string, max: number): string {
         :selected="selected"
         class="node-symbol"
       />
-      <text :x="deviceSymbol ? 31 : 11" y="18" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 10) }}</text>
+      <text :x="hasDeviceSymbol ? 31 : 11" y="18" :fill="palette.text" font-size="12.5" font-weight="700" class="mono">{{ short(node.code, 10) }}</text>
       <text
         v-if="connectorTraits !== ''"
         :x="node.width - 9"

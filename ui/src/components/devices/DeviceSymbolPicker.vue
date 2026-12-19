@@ -1,0 +1,201 @@
+<script setup lang="ts">
+/**
+ * 器件符号选择器：默认走符号库（内置 + 项目自定义）。
+ *
+ * 器件只记 `symbolId`；留空 = 按功能 / 类别自动匹配。符号库里新建 / 改图形
+ * 走「打开符号库」入口，器件页不再造第二套绘图器。
+ */
+import { computed } from 'vue'
+import { CirclePlus, WarningFilled } from '@element-plus/icons-vue'
+
+import type { DeviceRow } from '../../api/harness'
+import { autoSymbolId, pickerSymbols, resolveDeviceSymbol } from '../../ui/deviceSymbols'
+import { symbolLabel } from '../../ui/schematicSymbols'
+import type { SymbolDef } from '../../ui/symbolLibrary'
+import SymbolGlyph from '../symbols/SymbolGlyph.vue'
+
+const props = defineProps<{
+  symbols: SymbolDef[]
+  device: DeviceRow
+}>()
+
+const emit = defineEmits<{
+  (e: 'open-library'): void
+}>()
+
+const model = defineModel<string>({ default: '' })
+
+const resolution = computed(() => resolveDeviceSymbol(model.value, props.device, props.symbols))
+const options = computed(() => pickerSymbols(props.symbols))
+const autoName = computed(() => {
+  const kind = autoSymbolId(props.device)
+  return symbolLabel(kind as Parameters<typeof symbolLabel>[0]) || kind
+})
+const statusText = computed(() => {
+  const r = resolution.value
+  if (r.missing) return '原符号已从符号库删除，当前按类别自动匹配'
+  if (r.disabled) return `符号「${r.requested?.name ?? ''}」已停用，当前按类别自动匹配`
+  if (r.auto) return `自动匹配 · ${autoName.value}`
+  return `${r.symbol?.source === '内置' ? '内置符号' : '项目自定义'} · ${r.symbol?.name ?? ''}`
+})
+const statusWarn = computed(() => resolution.value.missing || resolution.value.disabled)
+
+function pick(value: unknown): void {
+  model.value = typeof value === 'string' ? value : ''
+}
+</script>
+
+<template>
+  <div class="sym-picker">
+    <div class="sym-preview" :class="{ warn: statusWarn }">
+      <span class="sym-art">
+        <SymbolGlyph v-if="resolution.symbol" :sym="resolution.symbol" :size="38" />
+        <span v-else class="sym-empty">?</span>
+      </span>
+      <div class="sym-copy">
+        <div class="sym-name">
+          <span>{{ resolution.symbol?.name ?? '未找到符号' }}</span>
+          <span v-if="statusWarn" class="sym-flag">
+            <el-icon><WarningFilled /></el-icon>
+            回退
+          </span>
+          <span v-else-if="resolution.auto" class="sym-flag auto">自动</span>
+        </div>
+        <div class="sym-status" :class="{ warn: statusWarn }">{{ statusText }}</div>
+        <div class="sym-hint">符号只存引用，图形以符号库为准；不选就按功能 / 类别自动匹配。</div>
+      </div>
+    </div>
+
+    <div class="sym-controls">
+      <el-select
+        :model-value="model"
+        filterable
+        clearable
+        placeholder="自动（按功能 / 类别）"
+        class="sym-select"
+        @update:model-value="pick"
+      >
+        <el-option label="自动匹配（按功能 / 类别）" value="" />
+        <el-option
+          v-for="item in options"
+          :key="item.id"
+          :value="item.id"
+          :label="`${item.name} · ${item.category}`"
+        >
+          <span class="sym-option">
+            <SymbolGlyph :sym="item" :size="22" />
+            <span class="sym-option-name">{{ item.name }}</span>
+            <span class="sym-option-meta">{{ item.source === '内置' ? item.standard : '自定义' }}</span>
+          </span>
+        </el-option>
+      </el-select>
+      <el-button :icon="CirclePlus" @click="emit('open-library')">打开符号库</el-button>
+    </div>
+    <div class="sym-foot">需要新图形时，到符号库「新建符号」画好并启用，再回来这里选。</div>
+  </div>
+</template>
+
+<style scoped>
+.sym-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sym-preview {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
+  min-height: 86px;
+  box-sizing: border-box;
+}
+.sym-preview.warn {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  background: var(--color-warning-soft);
+}
+.sym-art {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-text);
+}
+.sym-empty {
+  color: var(--color-text-faint);
+  font-size: 18px;
+}
+.sym-copy {
+  min-width: 0;
+  flex: 1;
+}
+.sym-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--color-text);
+}
+.sym-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+}
+.sym-flag.auto {
+  color: var(--color-accent-deep);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+}
+.sym-status {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.sym-status.warn {
+  color: var(--color-warning);
+}
+.sym-hint,
+.sym-foot {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-text-faint);
+}
+.sym-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sym-select {
+  flex: 1;
+  min-width: 0;
+}
+.sym-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+}
+.sym-option-name {
+  flex: 1;
+  min-width: 0;
+}
+.sym-option-meta {
+  font-size: 11px;
+  color: var(--color-text-faint);
+}
+</style>

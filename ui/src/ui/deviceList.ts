@@ -27,6 +27,7 @@ export function emptyDevice(): DeviceRow {
     location: '',
     coord: '',
     functional: emptyFunctional(),
+    symbolId: '',
     remark: ''
   }
 }
@@ -41,6 +42,7 @@ export function deviceToDraft(row: DeviceConnRow): DeviceRow {
     location: row.location,
     coord: row.coord,
     functional: row.functional ? cloneFunctional(row.functional) : emptyFunctional(),
+    symbolId: row.symbolId ?? '',
     remark: row.remark
   }
 }

@@ -560,21 +560,29 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     Ok(DeviceDoc {
         devices: groups
             .into_iter()
-            .map(|group| DeviceConnRow {
-                id: group.device.id,
-                tag: group.device.tag,
-                name: group.device.name,
-                category: group.device.category,
-                system_tag: group.device.system_tag,
-                location: group.device.location,
-                coord: group.device.coord,
-                functional: group.device.functional,
-                remark: group.device.remark,
-                connectors: group
-                    .connectors
+            .map(|group| {
+                let bindings = harness::device_bindings(&all, &group.device.id)
                     .iter()
-                    .map(|entry| MateRow::of(entry, &book))
-                    .collect(),
+                    .map(DeviceBindingRow::of)
+                    .collect();
+                DeviceConnRow {
+                    id: group.device.id,
+                    tag: group.device.tag,
+                    name: group.device.name,
+                    category: group.device.category,
+                    system_tag: group.device.system_tag,
+                    location: group.device.location,
+                    coord: group.device.coord,
+                    functional: group.device.functional,
+                    symbol_id: group.device.symbol_id,
+                    remark: group.device.remark,
+                    connectors: group
+                        .connectors
+                        .iter()
+                        .map(|entry| MateRow::of(entry, &book))
+                        .collect(),
+                    bindings,
+                }
             })
             .collect(),
         orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),
@@ -878,21 +886,29 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
         problems,
         devices: groups
             .into_iter()
-            .map(|group| DeviceConnRow {
-                id: group.device.id,
-                tag: group.device.tag,
-                name: group.device.name,
-                category: group.device.category,
-                system_tag: group.device.system_tag,
-                location: group.device.location,
-                coord: group.device.coord,
-                functional: group.device.functional,
-                remark: group.device.remark,
-                connectors: group
-                    .connectors
+            .map(|group| {
+                let bindings = harness::device_bindings(&all, &group.device.id)
                     .iter()
-                    .map(|entry| MateRow::of(entry, &book))
-                    .collect(),
+                    .map(DeviceBindingRow::of)
+                    .collect();
+                DeviceConnRow {
+                    id: group.device.id,
+                    tag: group.device.tag,
+                    name: group.device.name,
+                    category: group.device.category,
+                    system_tag: group.device.system_tag,
+                    location: group.device.location,
+                    coord: group.device.coord,
+                    functional: group.device.functional,
+                    symbol_id: group.device.symbol_id,
+                    remark: group.device.remark,
+                    connectors: group
+                        .connectors
+                        .iter()
+                        .map(|entry| MateRow::of(entry, &book))
+                        .collect(),
+                    bindings,
+                }
             })
             .collect(),
         orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),

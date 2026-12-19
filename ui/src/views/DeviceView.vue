@@ -2,9 +2,9 @@
 /**
  * 器件页（电气组）：项目级、跨线束的用电设备管理。
  *
- * 器件不属于某条线束（一个 ECU 的 A/B/C 三个插头可能分属三条线束），所以它不能
- * 塞进线束详情，也不挂在线束清单下面。这一页左边是器件目录，右边是属性 + 它挂接的
- * 全部接插件；接插件点击走 `requestNav` 跳到线束详情并选中它。
+ * 方案 A+：左边器件目录，右边按页签组织 —— 概览（就绪卡 / 基本属性 / 符号 /
+ * 关联接插件）、引脚与连接（符号映射图 + 绑定明细联动）、功能定义、使用位置。
+ * 器件符号优先使用符号库（内置 + 自定义）；绑定 / 解绑仍在线束孔位表里做。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Delete, Plus, Refresh } from '@element-plus/icons-vue'
@@ -19,20 +19,24 @@ import {
   type DeviceRow,
   type MateRow
 } from '../api/harness'
+import { listCustomSymbols } from '../api/symbols'
 import ListPane from '../components/common/ListPane.vue'
-import DeviceList from '../components/devices/DeviceList.vue'
+import SymbolGlyph from '../components/symbols/SymbolGlyph.vue'
 import DeviceFunctionalPanel from '../components/devices/DeviceFunctionalPanel.vue'
+import DeviceList from '../components/devices/DeviceList.vue'
+import DeviceOverviewPanel from '../components/devices/DeviceOverviewPanel.vue'
+import DevicePinsPanel from '../components/devices/DevicePinsPanel.vue'
+import DeviceUsagePanel from '../components/devices/DeviceUsagePanel.vue'
 import { useAppStore } from '../stores/app'
-import {
-  DEVICE_CATEGORIES,
-  DEVICE_SYSTEMS,
-  deviceToDraft,
-  emptyDevice,
-  groupConnectors
-} from '../ui/deviceList'
+import { deviceToDraft, emptyDevice } from '../ui/deviceList'
+import { buildPinRows, pinCounts } from '../ui/devicePins'
+import { resolveDeviceSymbol } from '../ui/deviceSymbols'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
+import { BUILTIN_SYMBOLS, mergeSymbols, type SymbolDef } from '../ui/symbolLibrary'
+
+type DeviceTab = 'overview' | 'pins' | 'functional' | 'usage'
 
 const app = useAppStore()
 
@@ -44,6 +48,9 @@ const connectorTotal = computed(() =>
   rows.value.reduce((sum, item) => sum + item.connectors.length, 0)
 )
 
+const symbols = ref<SymbolDef[]>(BUILTIN_SYMBOLS)
+
+const activeTab = ref<DeviceTab>('overview')
 const activeId = ref('')
 const draft = ref<DeviceRow>(emptyDevice())
 const baseline = ref<DeviceRow>(emptyDevice())
@@ -53,7 +60,41 @@ const busy = ref(false)
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value))
 const canSave = computed(() => !busy.value && dirty.value)
 const activeRow = computed(() => rows.value.find((item) => item.id === activeId.value) ?? null)
-const connectorGroups = computed(() => groupConnectors(activeRow.value?.connectors ?? []))
+const activeConnectors = computed(() => activeRow.value?.connectors ?? [])
+const headResolution = computed(() =>
+  resolveDeviceSymbol(draft.value.symbolId, draft.value, symbols.value)
+)
+const livePinCounts = computed(() =>
+  pinCounts(buildPinRows(draft.value.functional, activeRow.value?.bindings))
+)
+/** 新器件还没有保存：给引脚面板一份当前草稿形状的空壳（没有绑定）。 */
+const panelDevice = computed<DeviceConnRow>(() => {
+  if (activeRow.value) return activeRow.value
+  const row = draft.value
+  return {
+    id: '',
+    tag: row.tag,
+    name: row.name,
+    category: row.category,
+    systemTag: row.systemTag,
+    location: row.location,
+    coord: row.coord,
+    functional: row.functional,
+    symbolId: row.symbolId,
+    remark: row.remark,
+    connectors: [],
+    bindings: []
+  }
+})
+
+async function loadSymbols(): Promise<void> {
+  try {
+    const custom = await listCustomSymbols()
+    symbols.value = mergeSymbols(BUILTIN_SYMBOLS, custom)
+  } catch {
+    symbols.value = BUILTIN_SYMBOLS
+  }
+}
 
 async function fetchAndSelect(keepId: string): Promise<void> {
   const next = await harnessDeviceDoc()
@@ -75,7 +116,7 @@ async function fetchAndSelect(keepId: string): Promise<void> {
 async function refreshFromServer(keepId = activeId.value): Promise<void> {
   busy.value = true
   try {
-    await fetchAndSelect(keepId)
+    await Promise.all([fetchAndSelect(keepId), loadSymbols()])
   } catch (err) {
     toastError(err, '读器件')
   } finally {
@@ -98,6 +139,7 @@ async function pick(row: DeviceConnRow): Promise<void> {
   }
   isNew.value = false
   activeId.value = row.id
+  activeTab.value = 'overview'
   draft.value = deviceToDraft(row)
   baseline.value = deviceToDraft(row)
 }
@@ -109,6 +151,7 @@ async function startNew(): Promise<void> {
   }
   isNew.value = true
   activeId.value = ''
+  activeTab.value = 'overview'
   draft.value = emptyDevice()
   baseline.value = emptyDevice()
 }
@@ -122,7 +165,12 @@ async function save(): Promise<void> {
   }
   busy.value = true
   try {
-    const saved = await saveDevice({ ...draft.value, tag, name: draft.value.name.trim() })
+    const saved = await saveDevice({
+      ...draft.value,
+      tag,
+      name: draft.value.name.trim(),
+      symbolId: draft.value.symbolId ?? ''
+    })
     toastOk('已保存器件')
     isNew.value = false
     await fetchAndSelect(saved.id)
@@ -169,11 +217,18 @@ function openConnector(item: MateRow): void {
   void app.requestNav({ tool: 'harness', harnessId: item.harnessId, connector: item.id })
 }
 
+function openSymbolLibrary(): void {
+  void app.setTool('symbols')
+}
+
 async function applyNav(): Promise<void> {
   const intent = app.consumeNav('devices')
   if (!intent?.deviceId) return
   const row = rows.value.find((item) => item.id === intent.deviceId)
-  if (row) await pick(row)
+  if (row) {
+    activeTab.value = 'overview'
+    await pick(row)
+  }
 }
 
 const leaveGuard = async (): Promise<boolean> => {
@@ -231,115 +286,125 @@ watch(
       <section class="pane detail-pane">
         <template v-if="isNew || activeId">
           <header class="pane-head">
-            <span class="pane-title">{{ isNew ? '新增器件' : draft.tag || activeId }}</span>
-            <span v-if="draft.name" class="sub-name">{{ draft.name }}</span>
-            <span v-if="dirty" class="dirty">未保存</span>
+            <div class="head-avatar">
+              <SymbolGlyph
+                v-if="headResolution.symbol"
+                :sym="headResolution.symbol"
+                :size="22"
+                :x="2"
+                :y="2"
+              />
+            </div>
+            <div class="head-main">
+              <div class="head-line">
+                <span class="pane-title mono">{{ isNew ? '新增器件' : draft.tag || activeId }}</span>
+                <span v-if="draft.name" class="sub-name">{{ draft.name }}</span>
+                <span v-if="dirty" class="dirty">未保存</span>
+              </div>
+              <div class="head-sub">
+                <span>{{ draft.category || '未分类' }}</span>
+                <span v-if="draft.systemTag">· {{ draft.systemTag }}</span>
+                <span>· {{ activeConnectors.length }} 个接插件</span>
+              </div>
+            </div>
             <span class="fill" />
             <span v-if="!isNew" class="id mono">{{ activeId }}</span>
           </header>
 
+          <nav class="tabs" role="tablist" aria-label="器件详情页签">
+            <button
+              type="button"
+              role="tab"
+              class="tab"
+              :class="{ active: activeTab === 'overview' }"
+              :aria-selected="activeTab === 'overview'"
+              @click="activeTab = 'overview'"
+            >
+              概览
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="tab"
+              :class="{ active: activeTab === 'pins' }"
+              :aria-selected="activeTab === 'pins'"
+              @click="activeTab = 'pins'"
+            >
+              引脚与连接
+              <span class="tab-count">{{ livePinCounts.bound }}/{{ livePinCounts.total }}</span>
+              <span
+                v-if="livePinCounts.total > 0 && livePinCounts.unbound > 0"
+                class="tab-dot"
+                :title="`${livePinCounts.unbound} 个端口未绑定`"
+              />
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="tab"
+              :class="{ active: activeTab === 'functional' }"
+              :aria-selected="activeTab === 'functional'"
+              @click="activeTab = 'functional'"
+            >
+              功能定义
+              <span class="tab-count">{{ (draft.functional?.ports ?? []).length }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="tab"
+              :class="{ active: activeTab === 'usage' }"
+              :aria-selected="activeTab === 'usage'"
+              @click="activeTab = 'usage'"
+            >
+              使用位置
+              <span class="tab-count">{{ activeConnectors.length }}</span>
+            </button>
+          </nav>
+
           <div class="detail scroll">
-            <div v-if="problems.length" class="problems">
+            <div v-if="problems.length && activeTab === 'overview'" class="problems">
               <b>器件引用有问题：</b>
               <ul>
                 <li v-for="(text, index) in problems" :key="index">{{ text }}</li>
               </ul>
             </div>
 
-            <div class="grid">
-              <label class="field">
-                <span>位号</span>
-                <el-input v-model="draft.tag" size="small" placeholder="A1 / K3 / M12" />
-              </label>
-              <label class="field">
-                <span>名称</span>
-                <el-input v-model="draft.name" size="small" placeholder="左前门升降器开关" />
-              </label>
-              <label class="field">
-                <span>类别</span>
-                <el-select
-                  v-model="draft.category"
-                  size="small"
-                  clearable
-                  filterable
-                  allow-create
-                  default-first-option
-                  placeholder="开关 / 电机 / 传感器 / ECU …"
-                >
-                  <el-option v-for="item in DEVICE_CATEGORIES" :key="item" :label="item" :value="item" />
-                </el-select>
-              </label>
-              <label class="field">
-                <span>所属系统</span>
-                <el-select
-                  v-model="draft.systemTag"
-                  size="small"
-                  clearable
-                  filterable
-                  allow-create
-                  default-first-option
-                  placeholder="电源 / 灯光 / 信号 …"
-                >
-                  <el-option v-for="item in DEVICE_SYSTEMS" :key="item" :label="item" :value="item" />
-                </el-select>
-              </label>
-              <label class="field">
-                <span>安装位置</span>
-                <el-input v-model="draft.location" size="small" placeholder="左前门内饰板后侧" />
-              </label>
-              <label class="field">
-                <span>3D 坐标</span>
-                <el-input v-model="draft.coord" size="small" placeholder="由 CATIA 宏回填，可空" />
-              </label>
-              <label class="field wide">
-                <span>备注</span>
-                <el-input v-model="draft.remark" size="small" type="textarea" :rows="3" />
-              </label>
-            </div>
+            <DeviceOverviewPanel
+              v-if="activeTab === 'overview'"
+              :draft="draft"
+              :saved="activeRow"
+              :connectors="activeConnectors"
+              :symbols="symbols"
+              :is-new="isNew"
+              @open-library="openSymbolLibrary"
+              @open-connector="openConnector"
+              @go-pins="activeTab = 'pins'"
+              @go-functional="activeTab = 'functional'"
+            />
 
-            <DeviceFunctionalPanel v-model="draft.functional" />
+            <DevicePinsPanel
+              v-else-if="activeTab === 'pins'"
+              :device="panelDevice"
+              :functional="draft.functional"
+              :connectors="activeConnectors"
+              :symbols="symbols"
+              :symbol-id="draft.symbolId ?? ''"
+              @open-connector="openConnector"
+              @go-functional="activeTab = 'functional'"
+            />
 
-            <section class="links">
-              <header class="sec-head">
-                <b>关联接插件</b>
-                <span class="note">跨线束</span>
-                <span class="fill" />
-                <span class="cnt">{{ activeRow?.connectors.length ?? 0 }} 个</span>
-              </header>
-
-              <template v-if="connectorGroups.length">
-                <div v-for="group in connectorGroups" :key="group.harnessId" class="cg">
-                  <div class="cg-head">
-                    <span class="code mono">{{ group.harnessCode }}</span>
-                    <span class="h">{{ group.rows.length }} 个接插件</span>
-                  </div>
-                  <button
-                    v-for="item in group.rows"
-                    :key="item.key"
-                    type="button"
-                    class="conn"
-                    :title="`在线束 ${item.harnessCode} 中选中 ${item.code || item.id}`"
-                    @click="openConnector(item)"
-                  >
-                    <span class="ccode mono">{{ item.code || item.id }}</span>
-                    <span class="cname" :class="{ empty: !item.name?.trim() }">
-                      {{ item.name?.trim() || '未命名接插件' }}
-                    </span>
-                    <span class="pill">{{ item.role || '无线' }}</span>
-                    <span class="h">{{ item.cavities }} 孔</span>
-                    <span class="h model">{{ item.model || '未选型号' }}</span>
-                    <span class="fill" />
-                    <span class="go">打开 →</span>
-                  </button>
-                </div>
-              </template>
-              <p v-else-if="isNew" class="empty">
-                先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。
-              </p>
-              <p v-else class="empty">
-                这个器件还没有挂接插件：到线束详情的接插件属性里把「所属器件」选成它。
-              </p>
+            <section v-else-if="activeTab === 'functional'" class="panel-block">
+              <DeviceFunctionalPanel v-model="draft.functional" />
             </section>
+
+            <DeviceUsagePanel
+              v-else
+              :connectors="activeConnectors"
+              :is-new="isNew"
+              @open-connector="openConnector"
+              @go-pins="activeTab = 'pins'"
+            />
           </div>
         </template>
 
@@ -375,6 +440,10 @@ watch(
   flex: 1;
 }
 
+.mono {
+  font-family: var(--font-mono);
+}
+
 .body {
   flex: 1;
   min-height: 0;
@@ -405,15 +474,53 @@ watch(
 .pane-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   min-height: 32px;
 }
 
+.head-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  color: var(--text);
+}
+
+.head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.head-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.head-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pane-title {
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 650;
+  font-size: 14px;
 }
 
 .sub-name {
@@ -435,6 +542,62 @@ watch(
   color: var(--hint-text);
 }
 
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px 6px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 650;
+}
+
+.tab-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--chip-bg, var(--row-hover));
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.tab.active .tab-count {
+  background: var(--color-accent-soft-subtle);
+  color: var(--accent);
+}
+
+.tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-warning);
+}
+
 .detail {
   flex: 1;
   min-height: 0;
@@ -442,7 +605,7 @@ watch(
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .problems {
@@ -460,140 +623,10 @@ watch(
   padding-left: 18px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.field.wide {
-  grid-column: 1 / -1;
-}
-
-.links {
+.panel-block {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.sec-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  background: var(--toolbar-bg);
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.sec-head .note {
-  font-size: 11px;
-  color: var(--hint-text);
-}
-
-.sec-head .cnt {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.cg {
-  padding: 6px 10px 8px;
-  border-bottom: 1px solid var(--row-hover);
-}
-
-.cg:last-child {
-  border-bottom: none;
-}
-
-.cg-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0 4px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.code {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.conn {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 5px 6px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.conn:hover {
-  background: var(--row-hover);
-}
-
-.ccode {
-  flex: none;
-  font-weight: 600;
-}
-
-.cname {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cname.empty {
-  color: var(--hint-text);
-}
-
-.pill {
-  flex: none;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--chip-bg, var(--row-hover));
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 17px;
-}
-
-.h {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.model {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.go {
-  flex: none;
-  font-size: 11px;
-  color: var(--accent, var(--muted));
-}
-
-.empty {
-  margin: 0;
-  padding: 10px;
-  font-size: 12px;
-  color: var(--hint-text);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 12px;
 }
 </style>

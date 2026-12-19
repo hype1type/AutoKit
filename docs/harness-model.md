@@ -147,9 +147,14 @@ A 在发动机线束、B 在仪表线束、C 在底盘线束。
 | 所属系统 | 下拉 | 否 | 电源 / 灯光 / 信号 / 底盘 / 辅助 |
 | 安装位置 | 文字 | 否 | 「左前门内饰板后侧」 |
 | 3D 坐标 | 文字（预留） | 否 | 由 CATIA 宏回填，v1 只留字段不填 |
+| 符号 | 引用（符号库） | 否 | 存 `symbolId`（JSON 键 `"符号"`，空串 = 自动匹配）；图形始终取符号库当前版本，失效 / 停用回退自动分类 |
 | 备注 | 长文本 | 否 | — |
 
-器件在电气侧栏有独立页面（`views/DeviceView.vue`）：左侧器件目录，右侧属性 + 跨线束关联接插件。位号在项目内唯一（重复保存直接拒绝）。
+器件在电气侧栏有独立页面（`views/DeviceView.vue`）：左侧器件目录，右侧方案 A+ 页签工作台 ——
+「概览」（就绪卡 / 基本属性 / 符号选择 / 跨线束关联接插件）、「引脚与连接」（符号映射图 + 当前端口条 +
+绑定明细表联动，数据由后端汇总孔位绑定得到，改绑 / 解绑仍在线束孔位表）、「功能定义」、「使用位置」。
+器件符号从符号库（内置 17 个 + 项目自定义）选择，也可跳转符号库新建；原理图优先渲染 `symbolId` 对应符号，
+找不到或已停用时按 `classifyDevice` 自动分类回退。位号在项目内唯一（重复保存直接拒绝）。
 
 ### 3.2 接插件 Connector（属线束）
 
@@ -589,10 +594,18 @@ carre/data/harness/
 | 命令 | `commands/harness.rs` 的 `catalog` / `connections` / `trace` | 索引一次建好；追踪吃「线束 + 接插件 + 孔号」 |
 | 前端 | `ui/src/ui/harnessMate.ts` | 配对文案、状态严重程度、路径文案（纯函数） |
 | 前端 | `components/harness/ConnectionPanel.vue` | 连接分区：配对表 + 全路径 + 器件视角 |
-| 前端 | `views/DeviceView.vue` | 器件页（电气侧栏）：器件目录 + 属性编辑 + 跨线束关联接插件 |
+| 前端 | `views/DeviceView.vue` | 器件页（电气侧栏）：器件目录 + A+ 页签详情（概览 / 引脚与连接 / 功能定义 / 使用位置） |
 | 前端 | `components/devices/DeviceList.vue` | 器件目录：筛选 / 分组 / 未挂器件与失效引用 / 点击跳转 |
+| 前端 | `components/devices/DeviceOverviewPanel.vue` | 概览页签：就绪卡 + 基本属性 + 符号选择 + 关联接插件 |
+| 前端 | `components/devices/DevicePinsPanel.vue` | 引脚与连接：符号映射图 + 当前端口条 + 绑定明细表联动（样式在同目录 `.css`） |
+| 前端 | `components/devices/DeviceSymbolPicker.vue` | 器件符号选择器（符号库内置 + 自定义、预览、打开符号库） |
+| 前端 | `components/devices/DeviceUsagePanel.vue` | 使用位置页签：按线束列出挂接接插件 |
+| 前端 | `components/symbols/SymbolGlyph.vue` | 符号库 `SymbolDef` 的内联 SVG 渲染（原理图节点 / 器件页共用） |
 | 前端 | `ui/deviceList.ts` | 器件筛选、分组、接插件按线束分组、孤立项拆分（纯函数） |
-| 命令 | `commands/harness.rs` 的 `harness_device_doc` | 器件总览：全部器件 + 跨线束挂接 + 孤立项 + 问题；`save_device` 校验位号项目内唯一 |
+| 前端 | `ui/devicePins.ts` | 端口行 / 绑定计数 / 筛选 / 线色线径文案 / 跳转目标（纯函数） |
+| 前端 | `ui/deviceSymbols.ts` | 器件符号解析、自动匹配、失效 / 停用回退、可选列表（纯函数） |
+| core | `harness/device_view.rs` | 从线束接插件孔位与导线表汇总器件端口绑定 `device_bindings()` |
+| 命令 | `commands/harness.rs` 的 `harness_device_doc` / `connections` | 器件总览：全部器件 + 跨线束挂接 + 端口绑定 + 符号 + 孤立项 + 问题；`save_device` 校验位号项目内唯一 |
 | core | `harness/sheets.rs` | 图页解析 / 校验 / 继承（`wire_sheets`）+ 反向索引（`build_index`） |
 | 命令 | `commands/harness.rs` 的 `index` | 一次建全量索引；导线要读盘，所以只建一次 |
 | 前端 | `ui/src/ui/harnessIndex.ts` | 过滤、图页文案、分类计数（纯函数） |

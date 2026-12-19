@@ -14,8 +14,10 @@ import type {
 } from '../api/harness'
 
 import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
+import { resolveDeviceSymbol } from './deviceSymbols'
 import { buildBoardNets } from './schematicBoardNets'
 import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
+import type { SymbolDef } from './symbolLibrary'
 import { classifyDevice, type SymbolKind } from './schematicSymbols'
 import {
   BOARD_CONN_W,
@@ -81,6 +83,8 @@ export interface BoardNode {
   /** 2.2：功能端口 → 绑定孔位标签（`X1·3`），用于在功能回路块里标出接到哪。 */
   portBinds?: Record<string, string[]>
   symbol?: SymbolKind
+  /** 器件显式选择的符号库符号（空 = 没选 / 失效，按 `symbol` 自动画）。 */
+  symbolDef?: SymbolDef
   /** 2.3：接插件声明的所在图页（`图号/页次`），用于分区与跨页引用。 */
   sheets?: string[]
 }
@@ -146,6 +150,8 @@ export interface BoardInput {
   wires: WireDoc
   power: PowerDoc
   devices: DeviceRow[]
+  /** 符号库（内置 + 自定义）：用于解析器件上显式指定的 `symbolId`。 */
+  symbols?: SymbolDef[]
 }
 
 function defaultPins(set: PinSetRow): PinRow[] {
@@ -165,7 +171,7 @@ export function sizeLabel(size: number | null): string {
 }
 
 export function buildBoardModel(input: BoardInput): BoardModel {
-  const { harness, wires: wireDoc, power, devices } = input
+  const { harness, wires: wireDoc, power, devices, symbols = [] } = input
   const deviceMap = new Map(devices.map((item) => [item.id, item]))
   const pinMap = new Map<string, PinRow>()
   const pinConnector = new Map<string, string>()
@@ -366,6 +372,7 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       functional: device?.functional?.kind ? device.functional : undefined,
       portBinds: device ? portBinds.get(device.id) : undefined,
       symbol: device ? classifyDevice(device) || 'load' : 'connector',
+      symbolDef: device ? resolveDeviceSymbol(device.symbolId, device, symbols).symbol ?? undefined : undefined,
       sheets: connector?.sheets ? [...connector.sheets] : []
     })
   }

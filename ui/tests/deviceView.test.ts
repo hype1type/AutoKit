@@ -17,8 +17,10 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   requestNav: vi.fn(),
   consumeNav: vi.fn(),
+  setTool: vi.fn(),
   setLeaveGuard: vi.fn(),
-  clearLeaveGuard: vi.fn()
+  clearLeaveGuard: vi.fn(),
+  listCustomSymbols: vi.fn()
 }))
 
 vi.mock('../src/api/harness', () => ({
@@ -26,6 +28,9 @@ vi.mock('../src/api/harness', () => ({
   saveDevice: mocks.saveDevice,
   removeDevice: mocks.removeDevice,
   harnessImpact: mocks.harnessImpact
+}))
+vi.mock('../src/api/symbols', () => ({
+  listCustomSymbols: mocks.listCustomSymbols
 }))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
@@ -40,6 +45,7 @@ vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
     requestNav: mocks.requestNav,
     consumeNav: mocks.consumeNav,
+    setTool: mocks.setTool,
     pendingNav: null,
     paneFolded: {},
     setPaneFolded: vi.fn(),
@@ -82,6 +88,32 @@ function doc(over: Partial<DeviceDoc> = {}): DeviceDoc {
         location: '左前门内饰板',
         coord: '10,20,30',
         remark: '',
+        functional: {
+          kind: 'switch',
+          ports: [
+            { id: 'p1', name: '进线', role: 'in' },
+            { id: 'p2', name: '出线', role: 'out' }
+          ],
+          links: [],
+          positions: []
+        },
+        bindings: [
+          {
+            port: 'p1',
+            harnessId: 'h-0001',
+            harnessCode: 'HX-0101',
+            connectorId: 'c-0001',
+            connectorCode: 'HX-0101.C01',
+            connectorName: '左前门插头',
+            pin: '2',
+            signal: 'IG1',
+            wireNo: 'W1',
+            wireColor: '黑',
+            wireColor2: '白',
+            wireGauge: 150,
+            peer: '并接点 J1'
+          }
+        ],
         connectors: [connector()]
       },
       {
@@ -130,6 +162,8 @@ beforeEach(() => {
   })
   mocks.confirmAction.mockResolvedValue(true)
   mocks.consumeNav.mockReturnValue(null)
+  mocks.listCustomSymbols.mockResolvedValue([])
+  mocks.setTool.mockResolvedValue(true)
 })
 
 describe('器件页', () => {
@@ -191,6 +225,61 @@ describe('器件页', () => {
     await delBtn!.trigger('click')
     await flushPromises()
     expect(mocks.removeDevice).toHaveBeenCalledWith('d-0001')
+    wrapper.unmount()
+  })
+
+  it('切到「引脚与连接」显示映射图和绑定明细，未绑定端口可跳到孔位表', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const pinsTab = wrapper
+      .findAll('button[role="tab"]')
+      .find((item) => item.text().includes('引脚与连接'))
+    expect(pinsTab).toBeTruthy()
+    expect(pinsTab!.text()).toContain('1/2')
+    await pinsTab!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('svg.pin-map').exists()).toBe(true)
+    expect(wrapper.text()).toContain('符号映射图')
+    expect(wrapper.text()).toContain('HX-0101.C01 · 孔 2')
+    expect(wrapper.text()).toContain('BK/W 黑/白')
+    expect(wrapper.text()).toContain('1.5 mm²')
+    expect(wrapper.text()).toContain('并接点 J1')
+
+    const unboundRow = wrapper.find('tr.unbound')
+    expect(unboundRow.exists()).toBe(true)
+    await unboundRow.trigger('click')
+    await flushPromises()
+    const bindBtn = wrapper
+      .findAll('button')
+      .find((item) => item.text().includes('去孔位表绑定'))
+    expect(bindBtn).toBeTruthy()
+    await bindBtn!.trigger('click')
+    expect(mocks.requestNav).toHaveBeenCalledWith({
+      tool: 'harness',
+      harnessId: 'h-0001',
+      connector: 'c-0001'
+    })
+    wrapper.unmount()
+  })
+
+  it('概览的就绪卡能跳到功能定义页签，「打开符号库」走 setTool', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const libBtn = wrapper
+      .findAll('button')
+      .find((item) => item.text().includes('打开符号库'))
+    expect(libBtn).toBeTruthy()
+    await libBtn!.trigger('click')
+    expect(mocks.setTool).toHaveBeenCalledWith('symbols')
+
+    const functionalTab = wrapper
+      .findAll('button[role="tab"]')
+      .find((item) => item.text().includes('功能定义'))
+    expect(functionalTab).toBeTruthy()
+    await functionalTab!.trigger('click')
+    await flushPromises()
+    expect(functionalTab!.classes()).toContain('active')
     wrapper.unmount()
   })
 })
