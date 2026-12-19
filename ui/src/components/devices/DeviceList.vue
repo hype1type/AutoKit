@@ -135,10 +135,10 @@ function connectorCode(row: DeviceConnRow): string {
         </section>
       </template>
 
-      <div v-else-if="!rows.length" class="empty">
+      <div v-else-if="!rows.length" class="list-empty">
         还没有器件：点下方「新增器件」
       </div>
-      <div v-else class="empty">没有符合条件的器件<br />换个关键词，或把状态切回「全部」</div>
+      <div v-else class="list-empty">没有符合条件的器件<br />换个关键词，或把状态切回「全部」</div>
 
       <section v-if="split.broken.length" class="orphan broken">
         <header class="ghead">

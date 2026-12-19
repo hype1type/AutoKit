@@ -62,10 +62,56 @@ const portOk = computed(() => counts.value.total > 0 && counts.value.unbound ===
 const hasFunctional = computed(() => !!props.draft.functional?.kind)
 const hasUsage = computed(() => props.connectors.length > 0)
 const firstConnector = computed(() => props.connectors[0] ?? null)
+const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | null>(() => {
+  if (props.isNew) return null
+  if (!hasConn.value) {
+    return {
+      tone: 'danger',
+      text: '还没有关联接插件：先在线束详情的接插件属性里把「所属器件」设为当前器件'
+    }
+  }
+  if (counts.value.total > 0 && counts.value.unbound > 0) {
+    const names = pinRows.value
+      .filter((row) => !row.bound)
+      .slice(0, 3)
+      .map((row) => `${row.port.id}${row.port.name ? `「${row.port.name}」` : ''}`)
+      .join('、')
+    const tail = counts.value.unbound > 3 ? ' 等' : ''
+    return {
+      tone: 'warn',
+      text: `端口 ${names}${tail} 还没有绑定到接插件孔位`
+    }
+  }
+  return null
+})
 </script>
 
 <template>
   <div class="overview">
+    <section class="section-card symbol-card">
+      <div class="section-head">
+        <b>器件符号</b>
+        <span class="note">{{ symbolText }} · 空 = 自动匹配</span>
+        <span class="push">
+          <span v-if="resolution.auto" class="pill accent">自动匹配</span>
+          <span v-else class="pill muted">符号库</span>
+        </span>
+      </div>
+      <div class="symbol-body">
+        <DeviceSymbolPicker
+          v-model="symbolIdModel"
+          :symbols="symbols"
+          :device="draft"
+          @open-library="emit('open-library')"
+        />
+      </div>
+    </section>
+
+    <div v-if="overviewWarning" class="a-alert" :class="overviewWarning.tone">
+      <b>需要处理：</b>
+      <div>{{ overviewWarning.text }}</div>
+    </div>
+
     <div class="readiness">
       <button
         type="button"
@@ -174,25 +220,6 @@ const firstConnector = computed(() => props.connectors[0] ?? null)
 
     <section class="section-card">
       <div class="section-head">
-        <b>器件符号</b>
-        <span class="note">{{ symbolText }} · 空 = 自动匹配</span>
-        <span class="push">
-          <span v-if="resolution.auto" class="pill accent">自动匹配</span>
-          <span v-else class="pill muted">符号库</span>
-        </span>
-      </div>
-      <div class="symbol-body">
-        <DeviceSymbolPicker
-          v-model="symbolIdModel"
-          :symbols="symbols"
-          :device="draft"
-          @open-library="emit('open-library')"
-        />
-      </div>
-    </section>
-
-    <section class="section-card">
-      <div class="section-head">
         <b>关联接插件</b>
         <span class="note">跨线束 · 点击直达对应接插件孔位表</span>
         <span class="push">
@@ -253,7 +280,7 @@ const firstConnector = computed(() => props.connectors[0] ?? null)
   gap: 3px;
   min-width: 0;
   padding: 9px 10px;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 9px;
   background: var(--color-surface-subtle);
   color: inherit;
@@ -306,7 +333,7 @@ div.ready-card {
 }
 
 .section-card {
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
   overflow: hidden;
@@ -403,7 +430,7 @@ div.ready-card {
   min-width: 0;
   height: 31px;
   padding: 0 8px;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);
@@ -432,7 +459,31 @@ div.ready-card {
 }
 
 .symbol-body {
-  padding: 12px;
+  padding: 10px 12px 11px;
+}
+
+.a-alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
+  border-radius: 9px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.a-alert.danger {
+  border-color: color-mix(in srgb, var(--color-danger) 28%, transparent);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.a-alert b {
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .a-conns {
@@ -449,7 +500,7 @@ div.ready-card {
   align-items: center;
   gap: 9px;
   padding: 8px 9px;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-surface-subtle);
   color: inherit;

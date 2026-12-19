@@ -6,7 +6,7 @@
 }
 
 .section-card {
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
   overflow: hidden;
@@ -41,7 +41,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pill {
@@ -69,27 +69,26 @@
   border-color: var(--color-border-lighter);
 }
 
-.kind-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
+.kind-inline {
+  width: 112px;
 }
 
-.kind-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
+.kind-inline :deep(.el-select__wrapper),
+.edit-port :deep(.el-select__wrapper),
+.link-card :deep(.el-select__wrapper),
+.pair-row :deep(.el-select__wrapper) {
+  min-height: 28px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+  background: var(--color-surface);
+  font-size: 11.5px;
 }
 
-.kind-select {
-  width: 220px;
-}
-
-.kind-row .hint {
-  font-size: 10.5px;
-  color: var(--color-text-faint);
+.kind-inline :deep(.el-select__wrapper.is-focused),
+.edit-port :deep(.el-select__wrapper.is-focused),
+.link-card :deep(.el-select__wrapper.is-focused),
+.pair-row :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--color-accent) inset;
 }
 
 .a-func-grid {
@@ -110,10 +109,16 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+
+.edit-port:nth-child(odd) {
+  background: var(--color-surface-subtle);
 }
 
 .w-id {
-  width: 92px;
+  width: 78px;
   flex: none;
 }
 
@@ -123,28 +128,21 @@
 }
 
 .w-role {
-  width: 112px;
+  width: 106px;
   flex: none;
 }
 
 .edit-port :deep(.el-input__wrapper),
-.edit-port :deep(.el-select__wrapper),
-.kind-row :deep(.el-select__wrapper),
-.link-card :deep(.el-input__wrapper),
-.link-card :deep(.el-select__wrapper),
-.pair-row :deep(.el-select__wrapper) {
-  min-height: 29px;
+.link-card :deep(.el-input__wrapper) {
+  min-height: 28px;
   border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--color-border-subtle) inset;
+  box-shadow: 0 0 0 1px var(--color-border) inset;
   background: var(--color-surface);
+  font-size: 11.5px;
 }
 
 .edit-port :deep(.el-input__wrapper.is-focus),
-.edit-port :deep(.el-select__wrapper.is-focused),
-.kind-row :deep(.el-select__wrapper.is-focused),
-.link-card :deep(.el-input__wrapper.is-focus),
-.link-card :deep(.el-select__wrapper.is-focused),
-.pair-row :deep(.el-select__wrapper.is-focused) {
+.link-card :deep(.el-input__wrapper.is-focus) {
   box-shadow: 0 0 0 1px var(--color-accent) inset;
 }
 
@@ -174,7 +172,7 @@
   gap: 4px;
   height: 25px;
   padding: 0 9px;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 5px;
   background: var(--color-surface);
   color: var(--color-text-secondary);
@@ -200,9 +198,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 148px;
-  padding: 14px 12px;
+  gap: 8px;
+  min-height: 190px;
+  padding: 12px;
+  background: var(--color-surface-subtle);
 }
 
 .sym-glyph {
@@ -233,8 +232,8 @@
 }
 
 .link-card {
-  padding: 8px 9px;
-  border: 1px solid var(--color-border-subtle);
+  padding: 7px 8px;
+  border: 1px solid var(--color-border-lighter);
   border-radius: 8px;
   background: var(--color-surface-subtle);
 }
@@ -243,7 +242,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 7px;
+  margin-bottom: 6px;
 }
 
 .card-head .w-name {
@@ -256,19 +255,19 @@
 
 .link-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px 8px;
 }
 
 .fld {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 
 .fld > span {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -298,7 +297,7 @@
 }
 
 .a-empty-block {
-  padding: 28px 16px;
+  padding: 34px 16px;
   text-align: center;
   color: var(--color-text-faint);
   font-size: 12px;
@@ -327,8 +326,20 @@
   white-space: nowrap;
 }
 
+@media (max-width: 1180px) {
+  .link-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1080px) {
   .a-func-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 880px) {
+  .link-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

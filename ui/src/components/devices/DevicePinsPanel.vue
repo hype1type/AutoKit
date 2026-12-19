@@ -14,6 +14,7 @@ import type {
   MateRow
 } from '../../api/harness'
 import { resolveDeviceSymbol } from '../../ui/deviceSymbols'
+import { FUNCTIONAL_KINDS } from '../../ui/deviceFunctional'
 import {
   bindingLabel,
   bindingTarget,
@@ -127,23 +128,69 @@ function short(text: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value
 }
 
-// ── 符号映射图几何（viewBox 640 宽，行高固定，不随内容跳动）──
-const MAP_W = 640
-const ROW_TOP = 92
-const ROW_H = 44
-const LEFT_X = 10
-const LEFT_W = 236
-const RIGHT_X = 372
-const RIGHT_W = 258
-const mapHeight = computed(() => ROW_TOP + Math.max(1, rows.value.length) * ROW_H + 12)
-const mapSubtitle = computed(() => {
-  const tag = props.device.tag || props.device.name
-  const ports = `${rows.value.length} 个端口`
-  return `${tag} · ${ports}`
+// ── 符号映射图几何（对齐方案 A+ demo：viewBox 960 宽 / 30 行距 / 50 头高）──
+const MAP_W = 960
+const MAP_TOP = 10
+const MAP_ROW_GAP = 30
+const MAP_HEADER_H = 50
+const DEV_X = 24
+const DEV_W = 280
+const CONN_X = 614
+const CONN_W = 322
+const mapBoxHeight = computed(
+  () => MAP_HEADER_H + Math.max(1, rows.value.length) * MAP_ROW_GAP + 4
+)
+const mapHeight = computed(() => MAP_TOP + mapBoxHeight.value + 10)
+const functionalText = computed(
+  () =>
+    FUNCTIONAL_KINDS.find((item) => item.value === (props.functional?.kind ?? ''))?.label ??
+    '未定义'
+)
+const mapSubtitle = computed(
+  () => `${functionalText.value} · ${rows.value.length} 端口 · ${counts.value.bound} 已绑定`
+)
+const mapConnTitle = computed(() => {
+  const list = props.connectors
+  if (!list.length) return '未关联接插件'
+  if (list.length === 1) {
+    const c = list[0]
+    return c.name?.trim() ? `${c.code || c.id} · ${c.name.trim()}` : c.code || c.id
+  }
+  return `${list.map((c) => c.code || c.id).join(' / ')} · ${list.length} 个接插件`
+})
+const mapConnSub = computed(() => {
+  const list = props.connectors
+  if (!list.length) return '先在线束接插件属性里把「器件」设为当前器件'
+  if (list.length > 1) return `${list[0].harnessCode} · 每个端口按绑定点对应接插件`
+  const c = list[0]
+  return [c.harnessCode, `${c.cavities} 孔`, c.role || '无线', c.model].filter(Boolean).join(' · ')
 })
 
-function rowTop(index: number): number {
-  return ROW_TOP + index * ROW_H
+function rowY(index: number): number {
+  return MAP_TOP + MAP_HEADER_H + 17 + index * MAP_ROW_GAP
+}
+
+function wirePath(y: number, spread: number): string {
+  return `M${DEV_X + DEV_W + 4} ${y} C ${DEV_X + DEV_W + spread} ${y}, ${CONN_X - spread} ${y}, ${CONN_X - 4} ${y}`
+}
+
+function wireStroke(row: DevicePinRow): string | undefined {
+  const color = row.primary?.wireColor ? wireColorHex(row.primary.wireColor) : ''
+  return color || undefined
+}
+
+function rowRoleText(row: DevicePinRow): string {
+  const role = (row.roleText ?? '').trim()
+  const name = (row.port.name ?? '').trim()
+  return role && role !== name ? role : ''
+}
+
+function targetText(row: DevicePinRow): string {
+  if (!row.primary) return '待绑定'
+  const base = `${row.primary.connectorCode} · 孔 ${row.primary.pin}`
+  const peer = row.primary.peer ? ` → ${row.primary.peer}` : ''
+  const more = row.extraCount > 0 ? ` +${row.extraCount}` : ''
+  return short(`${base}${peer}${more}`, 42)
 }
 </script>
 
@@ -194,125 +241,188 @@ function rowTop(index: number): number {
           <svg
             class="pin-map a-map-svg"
             :viewBox="`0 0 ${MAP_W} ${mapHeight}`"
-            preserveAspectRatio="xMinYMin meet"
+            preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label="器件端口与接插件孔位映射图"
           >
-            <text x="18" y="24" class="map-heading">器件符号 · 端口</text>
-            <text :x="RIGHT_X + 4" y="24" class="map-heading">接插件 · 孔位</text>
-
+            <!-- 左侧器件框 -->
             <rect
-              :x="LEFT_X"
-              y="34"
-              :width="LEFT_W"
-              :height="mapHeight - 48"
-              rx="12"
-              class="device-box"
+              :x="DEV_X"
+              :y="MAP_TOP"
+              :width="DEV_W"
+              :height="mapBoxHeight"
+              rx="11"
+              class="dev-box"
             />
-            <line :x1="LEFT_X + 14" y1="80" :x2="LEFT_X + LEFT_W - 14" y2="80" class="box-divider" />
-
             <SymbolGlyph
               v-if="resolution.symbol"
               :sym="resolution.symbol"
-              :x="LEFT_X + 12"
-              :y="42"
-              :size="28"
-              class="device-glyph"
+              :x="DEV_X + 10"
+              :y="MAP_TOP + 8"
+              :size="32"
+              class="map-glyph"
             />
-            <text :x="LEFT_X + 48" y="54" class="t-strong map-device-name">
-              {{ short(device.tag || device.name || '未命名器件', 16) }}
+            <text :x="DEV_X + 50" :y="MAP_TOP + 25" font-size="12.5" class="box-title">
+              {{ short(`${device.tag || device.name || '未命名器件'} · ${device.name || '未命名器件'}`, 26) }}
             </text>
-            <text :x="LEFT_X + 48" y="69" class="t-muted map-device-sub">
-              {{ short(mapSubtitle, 24) }}
+            <text :x="DEV_X + 50" :y="MAP_TOP + 41" font-size="10" class="box-sub">
+              {{ short(mapSubtitle, 34) }}
             </text>
+            <line
+              :x1="DEV_X"
+              :y1="MAP_TOP + MAP_HEADER_H"
+              :x2="DEV_X + DEV_W"
+              :y2="MAP_TOP + MAP_HEADER_H"
+              class="box-divider"
+            />
 
+            <!-- 右侧接插件框 -->
+            <rect
+              :x="CONN_X"
+              :y="MAP_TOP"
+              :width="CONN_W"
+              :height="mapBoxHeight"
+              rx="11"
+              class="conn-box"
+              :class="{ 'no-conn': !connectors.length }"
+            />
+            <text :x="CONN_X + 14" :y="MAP_TOP + 24" font-size="12" class="box-title">
+              {{ short(mapConnTitle, 38) }}
+            </text>
+            <text :x="CONN_X + 14" :y="MAP_TOP + 40" font-size="9.5" class="box-sub">
+              {{ short(mapConnSub, 56) }}
+            </text>
+            <line
+              :x1="CONN_X"
+              :y1="MAP_TOP + MAP_HEADER_H"
+              :x2="CONN_X + CONN_W"
+              :y2="MAP_TOP + MAP_HEADER_H"
+              class="box-divider"
+            />
+
+            <!-- 每一行端口 ↔ 接插件孔位 -->
             <g
               v-for="(row, index) in rows"
               :key="row.port.id"
               class="map-row"
-              :class="{ selected: selectedRow?.port.id === row.port.id, dim: selectedRow && selectedRow.port.id !== row.port.id }"
               @click="selectPort(row.port.id)"
             >
               <title>{{ `${row.port.id} ${row.port.name || row.roleText} · ${bindingLabel(row)}` }}</title>
               <rect
-                :x="LEFT_X + 8"
-                :y="rowTop(index) + 3"
-                :width="LEFT_W - 16"
-                height="36"
-                rx="8"
-                :class="selectedRow?.port.id === row.port.id ? 'port-row-active' : 'port-row'"
+                :x="DEV_X + 6"
+                :y="rowY(index) - 14"
+                :width="DEV_W - 12"
+                height="26"
+                rx="6"
+                class="row-bg"
+                :class="
+                  selectedRow?.port.id === row.port.id
+                    ? ['sel-row', { miss: !row.bound }]
+                    : 'row-hover'
+                "
               />
+              <text :x="DEV_X + 14" :y="rowY(index) + 3" font-size="11" class="port-id">
+                {{ row.port.id }}
+              </text>
+              <text :x="DEV_X + 46" :y="rowY(index) + 3" font-size="10.5" class="port-text">
+                {{ short(row.port.name || row.roleText, 16) }}
+              </text>
+              <text
+                v-if="rowRoleText(row)"
+                :x="DEV_X + DEV_W - 12"
+                :y="rowY(index) + 3"
+                text-anchor="end"
+                font-size="8.5"
+                class="box-sub"
+              >
+                {{ short(rowRoleText(row), 8) }}
+              </text>
+              <circle
+                :cx="DEV_X + DEV_W"
+                :cy="rowY(index)"
+                r="4"
+                class="pin-dot"
+                :class="row.bound ? 'bound' : 'miss'"
+              />
+
+              <path
+                v-if="selectedRow?.port.id === row.port.id"
+                class="wire-halo"
+                :d="wirePath(rowY(index), 84)"
+              />
+              <path
+                class="wire"
+                :class="[row.bound ? '' : 'dash', selectedRow?.port.id === row.port.id ? '' : 'dim']"
+                :style="wireStroke(row) ? { stroke: wireStroke(row) } : undefined"
+                :d="wirePath(rowY(index), 80)"
+              />
+              <template v-if="row.primary">
+                <text
+                  :x="(DEV_X + DEV_W + CONN_X) / 2"
+                  :y="rowY(index) - 5"
+                  text-anchor="middle"
+                  class="net-label strong"
+                >
+                  {{ short(row.primary.signal || '未命名网络', 18) }}
+                </text>
+                <text
+                  :x="(DEV_X + DEV_W + CONN_X) / 2"
+                  :y="rowY(index) + 10"
+                  text-anchor="middle"
+                  class="net-label"
+                >
+                  {{ short(wireSummary(row.primary) || '未布导线', 24) }}
+                </text>
+              </template>
+              <text
+                v-else
+                :x="(DEV_X + DEV_W + CONN_X) / 2"
+                :y="rowY(index) + 3"
+                text-anchor="middle"
+                font-size="9"
+                class="unbound-note"
+              >
+                未绑定孔位
+              </text>
+
               <rect
-                :x="LEFT_X + 14"
-                :y="rowTop(index) + 10"
-                width="30"
-                height="22"
-                rx="5"
-                class="port-pill"
+                :x="CONN_X + 6"
+                :y="rowY(index) - 14"
+                :width="CONN_W - 12"
+                height="26"
+                rx="6"
+                class="row-bg"
+                :class="
+                  selectedRow?.port.id === row.port.id
+                    ? ['sel-row', { miss: !row.bound }]
+                    : 'row-hover'
+                "
+              />
+              <circle
+                :cx="CONN_X"
+                :cy="rowY(index)"
+                r="4"
+                class="pin-dot"
+                :class="row.bound ? 'bound' : 'miss'"
               />
               <text
-                :x="LEFT_X + 29"
-                :y="rowTop(index) + 25"
-                text-anchor="middle"
-                class="t-strong mono port-id"
-              >{{ short(row.port.id, 4) }}</text>
-              <text :x="LEFT_X + 52" :y="rowTop(index) + 19" class="t-strong port-name">
-                {{ short(row.port.name || row.roleText, 14) }}
+                v-if="row.primary"
+                :x="CONN_X + 13"
+                :y="rowY(index) + 3"
+                font-size="10.5"
+                class="port-text"
+              >
+                {{ targetText(row) }}
               </text>
-              <text :x="LEFT_X + 52" :y="rowTop(index) + 33" class="t-faint port-role">
-                {{ row.roleText }} · 端口 {{ row.port.id }}
+              <text
+                v-else
+                :x="CONN_X + 13"
+                :y="rowY(index) + 3"
+                font-size="10"
+                class="unbound-note"
+              >
+                待绑定
               </text>
-
-              <line
-                :x1="LEFT_X + LEFT_W - 8"
-                :y1="rowTop(index) + 21"
-                :x2="RIGHT_X"
-                :y2="rowTop(index) + 21"
-                :class="row.bound ? 'wire-line' : 'wire-line unbound'"
-              />
-              <circle
-                :cx="LEFT_X + LEFT_W - 8"
-                :cy="rowTop(index) + 21"
-                r="3"
-                :class="row.bound ? 'node-dot' : 'node-dot unbound'"
-              />
-              <circle
-                :cx="RIGHT_X"
-                :cy="rowTop(index) + 21"
-                r="3"
-                :class="row.bound ? 'node-dot' : 'node-dot unbound'"
-              />
-
-              <g class="target-card" :class="{ dim: selectedRow && selectedRow.port.id !== row.port.id }" @click.stop="selectPort(row.port.id)">
-                <rect
-                  :x="RIGHT_X"
-                  :y="rowTop(index) + 3"
-                  :width="RIGHT_W"
-                  height="36"
-                  rx="8"
-                  :class="row.bound ? (selectedRow?.port.id === row.port.id ? 'target-rect active' : 'target-rect') : 'target-rect empty'"
-                />
-                <template v-if="row.primary">
-                  <text :x="RIGHT_X + 12" :y="rowTop(index) + 18" class="t-strong target-main mono">
-                    {{ short(`${row.primary.connectorCode} · 孔 ${row.primary.pin}`, 18) }}
-                  </text>
-                  <text :x="RIGHT_X + 12" :y="rowTop(index) + 32" class="t-muted target-sub">
-                    {{ short([row.primary.signal || '未命名网络', wireSummary(row.primary) || '未布导线', row.primary.peer ? `→ ${row.primary.peer}` : ''].filter(Boolean).join(' · '), 34) }}
-                  </text>
-                  <g v-if="row.extraCount > 0">
-                    <rect :x="RIGHT_X + RIGHT_W - 42" :y="rowTop(index) + 9" width="32" height="16" rx="8" class="more-pill" />
-                    <text :x="RIGHT_X + RIGHT_W - 26" :y="rowTop(index) + 20.5" text-anchor="middle" class="t-muted more-text">
-                      +{{ row.extraCount }}
-                    </text>
-                  </g>
-                </template>
-                <template v-else>
-                  <text :x="RIGHT_X + 12" :y="rowTop(index) + 18" class="t-warn target-main">未绑定孔位</text>
-                  <text :x="RIGHT_X + 12" :y="rowTop(index) + 32" class="t-faint target-sub">
-                    在线束孔位表把孔绑定到端口 {{ row.port.id }}
-                  </text>
-                </template>
-              </g>
             </g>
           </svg>
         </div>
@@ -321,7 +431,7 @@ function rowTop(index: number): number {
           <span class="sb-label">当前端口</span>
           <span class="port-code mono">{{ selectedRow?.port.id }}</span>
           <span class="sb-name">{{ selectedRow?.port.name || selectedRow?.roleText }}</span>
-          <span class="sb-role">{{ selectedRow?.roleText }}</span>
+          <span v-if="selectedRow && rowRoleText(selectedRow)" class="sb-role">{{ selectedRow.roleText }}</span>
           <span class="sb-detail">
             <template v-if="selectedRow?.primary">
               <span class="mono strong">{{ bindingLabel(selectedRow) }}</span>
@@ -407,7 +517,7 @@ function rowTop(index: number): number {
               <td>
                 <div class="func-cell">
                   <span class="func-name">{{ row.port.name || row.roleText }}</span>
-                  <span class="a-role">{{ row.roleText }}</span>
+                  <span v-if="rowRoleText(row)" class="a-role">{{ rowRoleText(row) }}</span>
                 </div>
               </td>
               <td>

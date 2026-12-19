@@ -89,9 +89,10 @@ function pick(value: unknown): void {
           </span>
         </el-option>
       </el-select>
-      <el-button :icon="CirclePlus" @click="emit('open-library')">打开符号库</el-button>
+      <el-button class="sym-lib-btn" :icon="CirclePlus" @click="emit('open-library')">
+        打开符号库
+      </el-button>
     </div>
-    <div class="sym-foot">需要新图形时，到符号库「新建符号」画好并启用，再回来这里选。</div>
   </div>
 </template>
 
@@ -99,17 +100,17 @@ function pick(value: unknown): void {
 .sym-picker {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .sym-preview {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
-  padding: 12px 14px;
-  border: 1px solid var(--color-border-subtle);
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface-subtle);
-  min-height: 86px;
+  min-height: 62px;
   box-sizing: border-box;
 }
 .sym-preview.warn {
@@ -117,8 +118,8 @@ function pick(value: unknown): void {
   background: var(--color-warning-soft);
 }
 .sym-art {
-  width: 58px;
-  height: 58px;
+  width: 46px;
+  height: 46px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -138,8 +139,8 @@ function pick(value: unknown): void {
 .sym-name {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  gap: 7px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--color-text);
 }
@@ -161,17 +162,16 @@ function pick(value: unknown): void {
   border-color: var(--color-accent-border);
 }
 .sym-status {
-  margin-top: 3px;
-  font-size: 12px;
+  margin-top: 2px;
+  font-size: 11.5px;
   color: var(--color-text-muted);
 }
 .sym-status.warn {
   color: var(--color-warning);
 }
-.sym-hint,
-.sym-foot {
-  margin-top: 4px;
-  font-size: 11.5px;
+.sym-hint {
+  margin-top: 2px;
+  font-size: 10.5px;
   line-height: 1.5;
   color: var(--color-text-faint);
 }
@@ -183,6 +183,17 @@ function pick(value: unknown): void {
 .sym-select {
   flex: 1;
   min-width: 0;
+}
+.sym-select :deep(.el-select__wrapper) {
+  min-height: 29px;
+  font-size: 12px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+}
+.sym-lib-btn {
+  height: 29px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 .sym-option {
   display: flex;

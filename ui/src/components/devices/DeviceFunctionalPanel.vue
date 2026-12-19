@@ -121,11 +121,9 @@ function roleLabel(role: string): string {
 }
 
 function portLabel(port: FunctionalPort): string {
-  return (
-    port.id +
-    (port.name ? ` ${port.name}` : '') +
-    (port.role ? `（${roleLabel(port.role)}）` : '')
-  )
+  const role = roleLabel(port.role)
+  const showRole = port.role && role !== (port.name ?? '').trim()
+  return port.id + (port.name ? ` ${port.name}` : '') + (showRole ? `（${role}）` : '')
 }
 
 const LINK_FIELDS: { key: 'coilA' | 'coilB' | 'common' | 'no' | 'nc'; label: string }[] = [
@@ -165,42 +163,26 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
 
 <template>
   <section class="functional">
-    <div class="section-card kind-card">
-      <div class="section-head">
-        <b>功能定义</b>
-        <span class="note">继电器 / 开关对外端口与联动，供原理图自动生成回路</span>
-        <span class="push">
-          <span v-if="value.kind" class="pill accent">{{ kindLabel }}</span>
-          <span v-else class="pill muted">未定义</span>
-        </span>
-      </div>
-      <div class="kind-row">
-        <span class="kind-label">功能类型</span>
-        <el-select
-          :model-value="value.kind"
-          class="kind-select"
-          placeholder="未定义（按黑盒处理）"
-          clearable
-          @update:model-value="changeKind"
-        >
-          <el-option
-            v-for="item in FUNCTIONAL_KINDS"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-        <span class="hint">选择类型后自动带出常用端口；修改端口后记得保存器件</span>
-      </div>
-    </div>
-
     <template v-if="value.kind">
       <div class="a-func-grid">
         <div class="section-card">
           <div class="section-head">
             <b>功能端口</b>
-            <span class="note">孔位表按端口代号绑定</span>
+            <span class="note">{{ kindLabel }} · 孔位表按端口代号绑定</span>
             <span class="push">
+              <el-select
+                :model-value="value.kind"
+                class="kind-inline"
+                aria-label="功能类型"
+                @update:model-value="changeKind"
+              >
+                <el-option
+                  v-for="item in FUNCTIONAL_KINDS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
               <button type="button" class="btn sm" @click="addPort">
                 <el-icon><Plus /></el-icon>
                 加端口
@@ -409,6 +391,26 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
     </template>
 
     <div v-else class="section-card">
+      <div class="section-head">
+        <b>功能定义</b>
+        <span class="note">选择功能类型后自动带出常用端口</span>
+        <span class="push">
+          <el-select
+            :model-value="value.kind"
+            class="kind-inline"
+            aria-label="功能类型"
+            placeholder="未定义（黑盒）"
+            @update:model-value="changeKind"
+          >
+            <el-option
+              v-for="item in FUNCTIONAL_KINDS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </span>
+      </div>
       <div class="a-empty-block">
         这台器件还没有功能定义
         <br />

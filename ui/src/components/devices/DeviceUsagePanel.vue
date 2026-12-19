@@ -22,13 +22,13 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   <section class="usage">
     <div v-if="rows.length === 0" class="section-card">
       <div class="a-empty-block">
-        {{ isNew ? '保存后再挂接插件' : '这个器件还没有使用位置' }}
+        这台器件还没有被任何原理图、线束图或 BOM 引用
         <br />
         <span class="hint">
           {{
             isNew
               ? '先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。'
-              : '到线束详情的接插件属性里把「所属器件」选成当前器件，挂接后会列在这里。'
+              : '完成关联接插件与端口绑定后，在原理图中放置它即可建立引用'
           }}
         </span>
       </div>
@@ -78,7 +78,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 }
 
 .section-card {
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
   overflow: hidden;
@@ -112,31 +112,31 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-list {
   display: flex;
   flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
 }
 
 .a-usage-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  padding: 9px 12px;
-  border: none;
-  border-bottom: 1px solid var(--color-border-lighter);
-  background: transparent;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
   font-size: 11.5px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s;
-}
-
-.a-usage-row:last-child {
-  border-bottom: none;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
 }
 
 .a-usage-row:hover {
+  border-color: var(--color-accent);
   background: var(--color-surface-hover);
+  box-shadow: var(--shadow-sm);
 }
 
 .a-usage-row .ty {
@@ -153,7 +153,8 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .nm {
   flex: none;
   font-family: var(--font-mono);
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 650;
   color: var(--color-text);
   white-space: nowrap;
 }
@@ -161,6 +162,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .dt {
   flex: 1;
   min-width: 0;
+  font-size: 10.5px;
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -170,7 +172,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .go {
   flex: none;
   font-size: 11px;
-  color: var(--color-accent-soft-fg);
+  color: var(--color-accent);
   white-space: nowrap;
 }
 
