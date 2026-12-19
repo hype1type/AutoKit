@@ -19,11 +19,14 @@ import {
   harnessTree,
   harnessWires,
   loadHarness,
+  type ConnectorRow,
   type FuseRow,
   type GroundRow,
   type PinSetRow,
+  type SpliceRow,
   type TreeDoc,
-  type TreeNodeRow
+  type TreeNodeRow,
+  type WireRow
 } from '../../api/harness'
 import { toastError, toastOk } from '../../ui/feedback'
 import { openBoardWindow } from '../../api/boardWindow'
@@ -34,6 +37,8 @@ import { pinFocusOf } from '../../ui/harnessBoard/issueFocus'
 import { writeTextFile } from '../../api/system'
 import { boardToSvg } from '../../ui/harnessBoard/boardSvg'
 import { drawBoard, hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, paletteFor } from '../../ui/harnessBoard/boardDraw'
+import WireTracePanel from './WireTracePanel.vue'
+import type { WireTrace } from '../../ui/harnessBoard/wireTrace'
 
 const props = defineProps<{
   harnessId: string
@@ -41,6 +46,8 @@ const props = defineProps<{
   title?: string
   /** 本画板已经跑在独立窗口里：不再显示「独立窗口」按钮（避免自己再开自己）。 */
   standalone?: boolean
+  /** 只读：关掉「双击 / 右键主干插分支点」，结构编辑回线束清单的「走向」。 */
+  readonly?: boolean
   /** 线束存过一次就 +1：接插件可能被删了，图要重读。 */
   reloadKey?: number
 }>()
@@ -80,6 +87,39 @@ const checked = ref<Set<string>>(new Set())
 const focusedId = ref('')
 /** 正在看的二级（及以下）分支点 label：图上那个环画成强调色。 */
 const sideFocus = ref('')
+/** 走线追踪浮层：选中的单线 / 信号。`null` = 没在追踪。 */
+const trace = ref<WireTrace | null>(null)
+const traceOpen = ref(false)
+
+function toggleTrace(): void {
+  traceOpen.value = !traceOpen.value
+  if (!traceOpen.value && trace.value !== null) {
+    trace.value = null
+    paint()
+  }
+}
+
+function onTracePick(next: WireTrace | null): void {
+  trace.value = next
+  if (next !== null) {
+    // 走线追踪和分支/校验聚焦是两套高亮，同时开会互相盖住：选走线时清掉别的
+    issueFocus.value = null
+    picked.value = null
+    focusedId.value = ''
+    sideFocus.value = ''
+    spliceFocus.value = ''
+  }
+  paint()
+}
+
+function closeTrace(): void {
+  traceOpen.value = false
+  if (trace.value !== null) {
+    trace.value = null
+    paint()
+  }
+}
+
 /** 正在看的并接点 id：图上那个实心点画大一圈、强调色。 */
 const spliceFocus = ref('')
 /** 分支点面板：图上环太小的时候，先在这里看清有哪几处、各自什么账。 */
@@ -100,6 +140,12 @@ const full = ref(false)
 const tree = ref<TreeDoc | null>(null)
 const pinRows = ref<PinSetRow[]>([])
 let source: Parameters<typeof buildBoard>[0] | null = null
+/** 走线面板要读的几份数据：和 `source` 是同一批对象（不复制数据），只是让模板能响应更新。 */
+const traceData = reactive({
+  wires: [] as WireRow[],
+  splices: [] as SpliceRow[],
+  connectors: [] as ConnectorRow[]
+})
 
 const kind = ref<'all' | 'branch' | 'feature'>('all')
 const branchId = ref('')
@@ -254,8 +300,22 @@ function paint(): void {
   ctx.save()
   ctx.translate(view.panX, view.panY)
   ctx.scale(view.zoom, view.zoom)
-  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value })
+  drawBoard(ctx, board.value, { zoom: view.zoom, checked: checked.value, sideFocus: sideFocus.value, spliceFocus: spliceFocus.value, flagged: flagged.value, branchFocus: hoverBranch.value, dark: dark.value, linkStyle: linkStyle.value, pinFocus: pinFocus.value, trace: trace.value === null ? undefined : { focus: trace.value.focus, color: trace.value.color, splices: trace.value.splices } })
   ctx.restore()
+}
+
+let rafId = 0
+
+/**
+ * 合帧重画：拖拽 / 滚轮 / 悬停每次 pointermove 都全量 `drawBoard` 太费，统一压到下一帧画一次。
+ * 同一帧里连着改了几次状态（拖完紧跟着悬停变化），也只画最后那一份。
+ */
+function schedulePaint(): void {
+  if (rafId !== 0) return
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    paint()
+  })
 }
 
 function fit(): void {
@@ -324,7 +384,8 @@ function syncSize(): void {
     fit()
     return
   }
-  paint()
+  // 窗口拖动时 ResizeObserver 会连发好几次，合帧
+  schedulePaint()
 }
 
 /** 用内存里的数据重算一张图（切范围用，不再读盘）。 */
@@ -335,6 +396,7 @@ function rebuild(fitAfter = true): void {
   sideFocus.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   if (source === null) {
     board.value = null
     paint()
@@ -345,28 +407,42 @@ function rebuild(fitAfter = true): void {
   else paint()
 }
 
+/** 读盘请求序号：切线束快于读盘完成时，迟到的旧结果必须丢掉（不许把新图盖成旧图）。 */
+let loadSeq = 0
+
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   if (props.harnessId === '') {
     board.value = null
     source = null
+    traceData.wires = []
+    traceData.splices = []
+    traceData.connectors = []
+    trace.value = null
     paint()
     return
   }
   loading.value = true
   try {
-    const [doc, treeDoc, wireDoc] = await Promise.all([
+    // 五份数据互不依赖：一起发（以前电器库与电源是串在前三项后面等的）
+    const [doc, treeDoc, wireDoc, terminalList, power] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId),
-      harnessWires(props.harnessId)
+      harnessWires(props.harnessId),
+      // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
+      listElectric('', '端子').catch(() => []),
+      harnessPower().catch(() => null)
     ])
-    // 电器库读失败不该拖垮整张图：压接那两条规则没库就不判
-    terminals.value = await listElectric('', '端子').catch(() => [])
-    const power = await harnessPower().catch(() => null)
+    if (seq !== loadSeq) return
+    terminals.value = terminalList
     grounds.value = power === null ? [] : power.grounds.map((item) => ({ ...item.ground }))
     fuses.value = power === null ? [] : power.fuses.map((item) => ({ ...item.fuse }))
     tree.value = treeDoc
     pinRows.value = doc.pins
     source = { connectors: doc.connectors, pins: doc.pins, tree: treeDoc, wires: wireDoc.wires, splices: wireDoc.splices }
+    traceData.wires = wireDoc.wires
+    traceData.splices = wireDoc.splices
+    traceData.connectors = doc.connectors
     const lost =
       (kind.value === 'branch' && branchId.value !== '' && !treeDoc.segments.some((s) => s.id === branchId.value)) ||
       (kind.value === 'feature' && featureValue.value !== '' && !featureOptions.value.includes(featureValue.value))
@@ -377,12 +453,14 @@ async function load(): Promise<void> {
     }
     rebuild()
   } catch (err) {
+    if (seq !== loadSeq) return
     board.value = null
     source = null
+    trace.value = null
     toastError(err, '读线束图')
     paint()
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -438,6 +516,7 @@ function openBranch(item: BoardBranch): void {
   sideFocus.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   if (picked.value?.id === item.id && focusedId.value === item.id) {
     picked.value = null
     focusedId.value = ''
@@ -506,6 +585,8 @@ function focusIssue(issue: CheckIssue): void {
   focusedId.value = ''
   sideFocus.value = ''
   spliceFocus.value = ''
+  issueFocus.value = null
+  trace.value = null
   issueFocus.value = {
     key: issueKey(issue),
     connectors: [...issue.connectors],
@@ -532,6 +613,7 @@ function openSplice(item: Board['splices'][number] | null): void {
   focusedId.value = ''
   sideFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   spliceFocus.value = item.id
   if (item.placed) focusOn(item.x, item.y)
 }
@@ -552,6 +634,7 @@ function openSide(item: Board['sideBranches'][number] | null): void {
   focusedId.value = ''
   spliceFocus.value = ''
   issueFocus.value = null
+  trace.value = null
   sideFocus.value = item.label
   focusOn(item.x, item.y)
 }
@@ -562,7 +645,8 @@ function zoomAt(sx: number, sy: number, factor: number): void {
   view.panX = sx - (sx - view.panX) * k
   view.panY = sy - (sy - view.panY) * k
   view.zoom = next
-  paint()
+  // 滚轮每格都触发一次，走合帧：一帧最多重画一次
+  schedulePaint()
 }
 
 function zoomBy(factor: number): void {
@@ -702,7 +786,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -712,7 +796,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== near.id) {
         hoverBranch.value = near.id
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -722,7 +806,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -731,7 +815,7 @@ function onMove(event: PointerEvent): void {
       hovered.value = null
       if (hoverBranch.value !== '') {
         hoverBranch.value = ''
-        paint()
+        schedulePaint()
       }
       element.style.cursor = 'pointer'
       return
@@ -740,7 +824,7 @@ function onMove(event: PointerEvent): void {
     hovered.value = hit
     if (hoverBranch.value !== '') {
       hoverBranch.value = ''
-      paint()
+      schedulePaint()
     }
     element.style.cursor = hit === null ? 'grab' : 'pointer'
     return
@@ -748,7 +832,8 @@ function onMove(event: PointerEvent): void {
   view.panX += event.clientX - drag.x
   view.panY += event.clientY - drag.y
   drag = { x: event.clientX, y: event.clientY }
-  paint()
+  // 拖拽时 pointermove 一帧可能来好几次：合帧，一帧只重画一次
+  schedulePaint()
 }
 
 function onUp(event: PointerEvent): void {
@@ -829,6 +914,10 @@ function splitAtPointer(event: MouseEvent): void {
 }
 
 function onDblClick(event: MouseEvent): void {
+  if (props.readonly) {
+    fit()
+    return
+  }
   const data = board.value
   if (data === null) {
     fit()
@@ -852,6 +941,7 @@ function onDblClick(event: MouseEvent): void {
 }
 
 function onContext(event: MouseEvent): void {
+  if (props.readonly) return
   event.preventDefault()
   splitAtPointer(event)
 }
@@ -872,6 +962,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (rafId !== 0) {
+    cancelAnimationFrame(rafId)
+    rafId = 0
+  }
   observer?.disconnect()
   observer = null
   themeObserver?.disconnect()
@@ -960,6 +1054,15 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         >
           校验 {{ issues.length }}
         </button>
+        <button
+          type="button"
+          class="btn wide"
+          :class="{ on: traceOpen || trace !== null }"
+          title="走线追踪：选一根导线或一条信号，图上只亮它走过的束段和两端孔"
+          @click="toggleTrace"
+        >
+          走线
+        </button>
         <button type="button" class="btn wide" title="适应窗口" @click="fit">适应</button>
         <button type="button" class="btn wide" title="导出 PNG 位图（固定 2 倍，整张图）" :disabled="board === null || board.houses.length === 0" @click="exportPng">
           导出 PNG
@@ -979,7 +1082,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
         <button type="button" class="btn wide" @click="toggleFull">{{ full ? '退出全屏' : '全屏' }}</button>
       </div>
     </div>
-    <div class="stage">
+    <div class="stage" :class="{ 'trace-on': traceOpen }">
       <canvas
         ref="canvas"
         @wheel.prevent="onWheel"
@@ -1000,7 +1103,8 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           <span class="em">{{ board.branches.length }} 处</span>
           <button type="button" class="x" title="关闭" @click="listOpen = false">×</button>
         </div>
-        <p class="bp-tip">在主干上右键（或双击）= 在这里插一个分支点</p>
+        <p v-if="!readonly" class="bp-tip">在主干上右键（或双击）= 在这里插一个分支点</p>
+        <p v-else class="bp-tip">只读视图 · 要改分支点请到线束清单的「走向」</p>
         <ul>
           <li
             v-for="item in board.branches"
@@ -1076,6 +1180,18 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
           </li>
         </ul>
       </div>
+      <WireTracePanel
+        v-if="traceOpen && board !== null"
+        :wires="traceData.wires"
+        :pin-sets="pinRows"
+        :connectors="traceData.connectors"
+        :splices="traceData.splices"
+        :tree="tree"
+        :active-key="trace?.key ?? ''"
+        :dark="dark"
+        @pick="onTracePick"
+        @close="closeTrace"
+      />
       <div v-if="picked !== null" class="spot">
         <div class="spot-head">
           <b>{{ picked.name }}</b>
@@ -1132,18 +1248,21 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 .bar {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
+  gap: 6px 8px;
+  min-height: 36px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--border, #d9dee5);
   background: var(--panel, #fff);
 }
 
 .scope {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
 }
 
 .scope select {
@@ -1175,6 +1294,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 }
 
 .ctx {
+  flex: 1 1 100px;
   font-size: 12px;
   color: var(--muted, #6b7280);
   min-width: 0;
@@ -1396,6 +1516,11 @@ canvas {
   color: var(--muted, #6b7280);
   background: rgba(251, 252, 253, 0.86);
   pointer-events: none;
+}
+
+/* 走线面板打开时，右下角的断面卡往左让一让，别把面板压住 */
+.stage.trace-on .spot {
+  right: 324px;
 }
 
 /* 分支点卡片：点主干上的环弹出来，说的是这一点的断面账 */

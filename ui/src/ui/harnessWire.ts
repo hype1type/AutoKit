@@ -463,6 +463,8 @@ export function wireRowIssues(
       if (node.kind === '接插件' && node.connector !== '') nodeOfConnector.set(node.connector, node.id)
     }
   }
+  // 父指针索引全表只建一次（每行重建一遍是 O(行 × 段)）
+  const index = routeIndex(tree)
 
   return wires.map((wire) => {
     const out: WireRowIssue[] = []
@@ -509,7 +511,7 @@ export function wireRowIssues(
       if (tree !== null) {
         const fromNode = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
         const toNode = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
-        const route = routeBetween(tree, fromNode, toNode)
+        const route = routeWithIndex(index, fromNode, toNode)
         if (route !== null && route.pathMm !== null && length < route.pathMm) {
           out.push({
             field: 'length',
@@ -572,6 +574,29 @@ export interface RouteResult {
 }
 
 /**
+ * 走向树的父指针索引：同一张树算多条路线时只建一次。
+ *
+ * 以前 `routeBetween` 每次调用都遍历 `tree.segments` 重建 `parentOf`，导线表 / 断面
+ * 循环里每根线调一次就是 O(线数 × 段数)。加索引后 `routeBetween` 仍然保留（单独算一条
+ * 路线走它），批量循环用 `routeIndex` + `routeWithIndex`。
+ */
+export interface RouteIndex {
+  parentOf: Map<string, { seg: string; from: string; mm: number | null }>
+  guard: number
+}
+
+export function routeIndex(tree: TreeDoc | null): RouteIndex | null {
+  if (tree === null) return null
+  const parentOf = new Map<string, { seg: string; from: string; mm: number | null }>()
+  for (const segment of tree.segments) {
+    if (segment.to !== segment.from) {
+      parentOf.set(segment.to, { seg: segment.id, from: segment.from, mm: segment.lengthMm })
+    }
+  }
+  return { parentOf, guard: tree.nodes.length + 2 }
+}
+
+/**
  * 走向树上两个节点之间**唯一**的那条路径。
  *
  * 树连通无环，所以两根线只要端点相同，路径就相同、理论长度也相同 —— 这是
@@ -579,25 +604,18 @@ export interface RouteResult {
  *
  * 两边各自往上溯到最近的共同祖先（LCA），起点侧的段正着排、终点侧的段倒着排。
  */
-export function routeBetween(tree: TreeDoc | null, from: string, to: string): RouteResult | null {
-  if (tree === null) return null
+export function routeWithIndex(index: RouteIndex | null, from: string, to: string): RouteResult | null {
+  if (index === null) return null
   const head = (from ?? '').trim()
   const tail = (to ?? '').trim()
   if (!head || !tail || head === tail) return null
 
-  const parentOf = new Map<string, { seg: string; from: string; mm: number | null }>()
-  for (const segment of tree.segments) {
-    if (segment.to !== segment.from) {
-      parentOf.set(segment.to, { seg: segment.id, from: segment.from, mm: segment.lengthMm })
-    }
-  }
-
+  const { parentOf, guard } = index
   const ascend = (node: string): { nodes: string[]; steps: Array<{ seg: string; mm: number | null }> } => {
     const nodes: string[] = []
     const steps: Array<{ seg: string; mm: number | null }> = []
     let cur: string | null = node
     // 数据坏掉（成环）时不能让界面一直转：按节点数封顶
-    const guard = tree.nodes.length + 2
     for (let i = 0; cur !== null && i < guard; i += 1) {
       nodes.push(cur)
       const up = parentOf.get(cur)
@@ -629,6 +647,11 @@ export function routeBetween(tree: TreeDoc | null, from: string, to: string): Ro
   }
 }
 
+/** 单条路线的便捷入口（内部建一次索引）。批量算路请用 `routeIndex` + `routeWithIndex`。 */
+export function routeBetween(tree: TreeDoc | null, from: string, to: string): RouteResult | null {
+  return routeWithIndex(routeIndex(tree), from, to)
+}
+
 /**
  * 导线长度的问题清单。**只有能算的地方才算，算不出来就不吭声**。
  *
@@ -646,6 +669,8 @@ export function lengthIssues(wires: WireRow[], tree: TreeDoc | null): string[] {
   }
 
   const issues: string[] = []
+  // 父指针索引全束只建一次（以前每根线重建一遍是 O(线 × 段)）
+  const routeIdx = routeIndex(tree)
   /** 路径键 → 这一组的行（只在「长度填了」的行里分组）。 */
   const groups = new Map<string, Array<{ name: string; mm: number; pathMm: number | null }>>()
 
@@ -653,7 +678,7 @@ export function lengthIssues(wires: WireRow[], tree: TreeDoc | null): string[] {
     const length = wire.lengthMm
     const from = wire.fromConnector !== '' ? nodeOfConnector.get(wire.fromConnector) ?? '' : wire.fromNode
     const to = wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : wire.toNode
-    const route = routeBetween(tree, from, to)
+    const route = routeWithIndex(routeIdx, from, to)
     if (route === null) return
     if (length === null || length === undefined) {
       // 没填长度就不分组：缺长度是另一条规则（`noLength`），不在这里喊

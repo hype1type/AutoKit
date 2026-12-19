@@ -7,6 +7,7 @@
 //! 不指定接插件时**挑一个「有线的」**，而不是第一个：一条线束里排在最前面的
 //! 常常是电源入口那种只有两三个孔的件，一打开是空图，人第一反应是「坏了」。
 
+use serde_json::Value;
 use tauri::State;
 
 use carre_core::harness;
@@ -54,4 +55,29 @@ pub fn harness_schematic(
     connector: String,
 ) -> CmdResult<SchematicDocRow> {
     schematic_doc(&project, &harness_id, &connector)
+}
+
+/// 读一条线束的原理图版面（图纸 / 泳道各一份坐标）。
+pub fn schematic_layout(project: &str, harness_id: &str) -> CmdResult<Value> {
+    Ok(harness::load_schematic_layout(project.trim(), harness_id.trim()))
+}
+
+#[tauri::command]
+pub fn harness_schematic_layout(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+) -> CmdResult<Value> {
+    schematic_layout(&project, &harness_id)
+}
+
+/// 保存原理图版面；返回值是清洗后的版面（非法坐标会被丢掉）。
+#[tauri::command]
+pub fn harness_save_schematic_layout(
+    _state: State<'_, AppState>,
+    project: String,
+    harness_id: String,
+    layout: Value,
+) -> CmdResult<Value> {
+    harness::save_schematic_layout(project.trim(), harness_id.trim(), &layout).map_err(invalid_owned)
 }

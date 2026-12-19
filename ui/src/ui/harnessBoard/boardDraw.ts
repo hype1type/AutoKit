@@ -88,7 +88,8 @@ const PALETTE_LIGHT: BoardPalette = {
     棕: '#8d6e63',
     灰: '#9aa1ad',
     橙: '#ef6c00',
-    紫: '#6a1b9a'
+    紫: '#6a1b9a',
+    粉: '#d4518c'
   },
   wireUnknown: '#9aa1ad'
 }
@@ -125,7 +126,8 @@ const PALETTE_DARK: BoardPalette = {
     棕: '#a98477',
     灰: '#aab2be',
     橙: '#ff8a3d',
-    紫: '#a86bd6'
+    紫: '#a86bd6',
+    粉: '#e87ab0'
   },
   wireUnknown: '#8b94a3'
 }
@@ -177,6 +179,33 @@ export interface BoardView {
    * 哪些东西留下、哪些不画由 `focusCutsOf` 决定（模型里算，可测）。
    */
   pinFocus?: PinFocus
+  /**
+   * 走线追踪：和校验聚焦同一套裁切/高亮，但中线用被追的导线（或信号）的线色，
+   * 并且把线端点上的并接点也一起点亮。
+   */
+  trace?: {
+    focus: PinFocus
+    /** 线色原值（中文色名）；空 = 退回强调色。 */
+    color: string
+    splices: Set<string>
+  }
+}
+
+/** 走线高亮用的颜色：按当前纸的线色表取；和纸同色的那根用反差边色，免得看不见。 */
+function traceStroke(pal: BoardPalette, color: string): string {
+  if (color === '') return pal.accent
+  if (pal.halo !== null && color === pal.halo.color) return pal.halo.edge
+  return pal.wire[color] ?? pal.accent
+}
+
+/** 当前生效的聚焦：校验聚焦优先，其次走线追踪。 */
+function activeFocusOf(view: BoardView): PinFocus | undefined {
+  return view.pinFocus ?? view.trace?.focus
+}
+
+function focusColorOf(view: BoardView, pal: BoardPalette): string {
+  if (view.pinFocus !== undefined || view.trace === undefined) return pal.accent
+  return traceStroke(pal, view.trace.color)
 }
 
 /** 线宽在缩小后不能消失：细线至少留一像素。 */
@@ -529,8 +558,10 @@ function drawHouse(
    * 留轮廓是因为「这条回路接在哪台」本身是要看的信息；线全藏掉，图上就只剩要点的那条回路
    * —— 和「只看这条回路」一个口径（那里连台都不画，这里至少还看得出接在哪台上）。
    */
-  const hotSet = views.pinFocus?.pins.get(house.id)
-  const dimHouse = views.pinFocus !== undefined && hotSet === undefined
+  const focus = activeFocusOf(views)
+  const hotColor = focusColorOf(views, pal)
+  const hotSet = focus?.pins.get(house.id)
+  const dimHouse = focus !== undefined && hotSet === undefined
   ctx.save()
   if (dimHouse) ctx.globalAlpha = 0.2
 
@@ -575,7 +606,7 @@ function drawHouse(
     line(ctx, rail.x1, rail.y1, rail.x2, rail.y2, px(RAIL_W), pal.ink, pal)
     // 这台有孔被点中：汇总线也压一道强调色，端子线和吊线才连得起来
     if (hotSet !== undefined) {
-      line(ctx, rail.x1, rail.y1, rail.x2, rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), pal.accent, pal)
+      line(ctx, rail.x1, rail.y1, rail.x2, rail.y2, px(Math.max(RAIL_W / 2.4, 1.2)), hotColor, pal)
     }
   }
 
@@ -616,8 +647,8 @@ function drawHouse(
        */
       ctx.save()
       ctx.globalAlpha = 0.26 * look.opacity
-      if (vertical) line(ctx, at.x, at.y, at.x, house.rail.y1, look.width * 2.6, pal.accent, pal)
-      else line(ctx, at.x, at.y, house.rail.x1, at.y, look.width * 2.6, pal.accent, pal)
+      if (vertical) line(ctx, at.x, at.y, at.x, house.rail.y1, look.width * 2.6, hotColor, pal)
+      else line(ctx, at.x, at.y, house.rail.x1, at.y, look.width * 2.6, hotColor, pal)
       ctx.restore()
     }
 
@@ -726,7 +757,7 @@ function drawHouse(
     ctx.arc(cx, cy, R, 0, Math.PI * 2)
     ctx.fillStyle = hot ? pal.hotFill : pal.sheet
     ctx.fill()
-    ctx.strokeStyle = hot ? pal.accent : male ? pal.muted : pal.pinEdge
+    ctx.strokeStyle = hot ? hotColor : male ? pal.muted : pal.pinEdge
     ctx.lineWidth = px(hot ? 2.1 : 1.2)
     ctx.stroke()
     ctx.font = LABEL_FONT
@@ -981,10 +1012,45 @@ function drawSplices(
   ctx.textBaseline = 'alphabetic'
 }
 
+/** 走线追踪里的并接点：只画被追的那几个，颜色跟着高亮走。 */
+function drawTraceSplices(
+  ctx: CanvasRenderingContext2D,
+  board: Board,
+  trace: NonNullable<BoardView['trace']>,
+  pal: BoardPalette
+): void {
+  const color = traceStroke(pal, trace.color)
+  for (const item of board.splices) {
+    if (!item.placed || !trace.splices.has(item.id)) continue
+    ctx.beginPath()
+    ctx.arc(item.x, item.y, 4.4, 0, Math.PI * 2)
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(item.x, item.y, 6.4, 0, Math.PI * 2)
+    ctx.strokeStyle = color
+    ctx.globalAlpha = 0.35
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    ctx.font = DIM_FONT
+    ctx.fillStyle = color
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    const head = item.name === '' ? item.id : item.name
+    const text = item.incoming + item.outgoing > 0 ? `${head} ${item.incoming}\u2192${item.outgoing}` : head
+    ctx.fillText(text, item.x + 7, item.labelY)
+  }
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+}
+
 export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: BoardView): void {
   const px = stroke(view.zoom)
   const pal = paletteFor(view.dark)
-  const cuts = focusCutsOf(board, view.pinFocus)
+  const focus = activeFocusOf(view)
+  const hotColor = focusColorOf(view, pal)
+  const cuts = focusCutsOf(board, focus)
 
   /*
    * 主干：**分段画**，每段的笔宽就是这一段束的粗细。   *
@@ -1006,12 +1072,12 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
      */
     for (const run of board.runs) {
       if (cuts.runs !== null && !cuts.runs.has(run.id)) continue
-      const hot = view.pinFocus !== undefined && cuts.runs !== null
+      const hot = focus !== undefined && cuts.runs !== null
       ctx.save()
       line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, pal.ink, pal)
       if (hot) {
-        // 挑出来的段：中线再压一道强调色 —— 「这根线是从这一段里过的」一眼看见
-        line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, Math.max(run.width / 2.6, 1.4), pal.accent, pal)
+        // 挑出来的段：中线再压一道高亮色（校验 = 强调蓝，走线 = 线色）
+        line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, Math.max(run.width / 2.6, 1.4), hotColor, pal)
       }
       ctx.restore()
     }
@@ -1041,7 +1107,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
    * 眼睛会在半路断掉（和「只看这条回路」观感不一致）。
    */
   const hotHouseOf = (house: BoardHouse): boolean =>
-    view.pinFocus !== undefined && view.pinFocus.pins.has(house.id)
+    focus !== undefined && focus.pins.has(house.id)
   const hotLinkW = Math.max(DROP_W / 2.4, 1.2)
   /*
    * 折线画法的「出口竖段」：基线 → 吊件横线（`FEED_GAP`）。
@@ -1066,7 +1132,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     for (const stem of board.stems) {
       if (!cuts.others && !stemHot(stem)) continue
       line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(DROP_W), pal.ink, pal)
-      if (!cuts.others) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(hotLinkW), pal.accent, pal)
+      if (!cuts.others) line(ctx, stem.x1, stem.y1, stem.x2, stem.y2, px(hotLinkW), hotColor, pal)
     }
   }
   for (const house of board.houses) {
@@ -1079,7 +1145,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
       const originX = house.feed === null ? drop.x : house.feed.x1
       // 起点固定在基线上：`feed.y1` 是基线外 30 的那条线，从它起画会短一截、像断头
       line(ctx, originX, house.baseY, drop.x, drop.y1, px(DROP_W), pal.ink, pal)
-      if (hotHouse) line(ctx, originX, house.baseY, drop.x, drop.y1, px(hotLinkW), pal.accent, pal)
+      if (hotHouse) line(ctx, originX, house.baseY, drop.x, drop.y1, px(hotLinkW), hotColor, pal)
       ctx.restore()
       continue
     }
@@ -1087,8 +1153,8 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     if (feed !== null) line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(DROP_W), pal.ink, pal)
     line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(DROP_W), pal.ink, pal)
     if (hotHouse) {
-      if (feed !== null) line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(hotLinkW), pal.accent, pal)
-      line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(hotLinkW), pal.accent, pal)
+      if (feed !== null) line(ctx, feed.x1, feed.y1, feed.x2, feed.y2, px(hotLinkW), hotColor, pal)
+      line(ctx, drop.x, drop.y1, drop.x, drop.y2, px(hotLinkW), hotColor, pal)
     }
     ctx.restore()
   }
@@ -1190,6 +1256,9 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     drawSplices(ctx, board, view, pal)
     // 分叉符号画在最后：它压在分支环上方，被环盖住就看不见「还有一支没画」了
     drawForks(ctx, board, view, pal)
+  } else if (view.trace !== undefined && view.trace.splices.size > 0) {
+    // 走线追踪：分支环不属于「这根线」，但线端点压着的并接点要亮出来
+    drawTraceSplices(ctx, board, view.trace, pal)
   }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'

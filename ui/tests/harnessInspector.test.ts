@@ -54,7 +54,7 @@ function version(stamp: string, at: string): HarnessVersionInfo {
   return { stamp, at, code: 'HX-0101', name: '前舱线束', connectors: 3, pins: 62, wires: 48, nodes: 3, segments: 2 }
 }
 const TABS = [
-  { id: 'tree', label: '图纸', count: 3, tone: '' },
+  { id: 'tree', label: '走向', count: 3, tone: '' },
   { id: 'pins', label: '接插件 / 孔位', count: 3, tone: '' },
   { id: 'wires', label: '导线', count: 10, tone: 'bad' },
   { id: 'bom', label: '物料', count: 4, tone: 'warn' }
@@ -183,7 +183,7 @@ describe('线束检查器（三栏右栏）', () => {
   it('分区状态用父给的 tabs（不自己判定），点一行发 goto', async () => {
     const wrapper = mountInsp()
     const rows = wrapper.findAll('.srow')
-    expect(rows.map((row) => row.find('.nm').text())).toEqual(['图纸', '接插件 / 孔位', '导线', '物料'])
+    expect(rows.map((row) => row.find('.nm').text())).toEqual(['走向', '接插件 / 孔位', '导线', '物料'])
     expect(rows[0].find('.dot').classes()).toContain('ok')
     expect(rows[2].find('.dot').classes()).toContain('bad')
     expect(wrapper.find('.srow.on').text()).toContain('导线')

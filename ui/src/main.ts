@@ -12,14 +12,17 @@ import App from './App.vue'
 import PdfWindow from './PdfWindow.vue'
 import ImageWindow from './ImageWindow.vue'
 import BoardWindow from './BoardWindow.vue'
+import SchematicWindow from './SchematicWindow.vue'
+import TreeWindow from './TreeWindow.vue'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components.css'
 import { installErrorHandlers } from './ui/errors'
 
 /**
- * 四个入口共用一份产物，按**窗口 label** 分流：
- * `main` 主窗口、`pdf` 取图窗口、`image` 看大图窗口、`board` 线束图窗口。
+ * 六个入口共用一份产物，按**窗口 label** 分流：
+ * `main` 主窗口、`pdf` 取图、`image` 看大图、`board` 线束图、
+ * `schematic` 原理图、`tree` 走向。
  *
  * 为什么不用 URL 参数：`WebviewUrl::App` 收的是 PathBuf，`index.html?window=pdf`
  * 里的查询串会被当成文件名的一部分，新窗口就停在 about:blank 了（实测过）。
@@ -36,7 +39,11 @@ const root =
       ? ImageWindow
       : label === 'board'
         ? BoardWindow
-        : App
+        : label === 'schematic'
+          ? SchematicWindow
+          : label === 'tree'
+            ? TreeWindow
+            : App
 const app = createApp(root)
 
 app.use(createPinia())

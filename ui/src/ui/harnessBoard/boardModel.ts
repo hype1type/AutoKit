@@ -11,7 +11,7 @@
 import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, TreeNodeRow, TreeSegmentRow, WireRow } from '../../api/harness'
 
 import { DEFAULT_SEG_MM, branchLabels, countSubtree, trunkChild } from '../harnessTree'
-import { routeBetween } from '../harnessWire'
+import { routeIndex, routeWithIndex } from '../harnessWire'
 import { cavityCell, cavityGrid, orientGrid, type Grid } from './housingTemplate'
 
 /** 孔位格子（护套里孔与孔的间距）。绘制层要照着画格子，所以导出。 */
@@ -695,10 +695,19 @@ function wireLookup(wires: WireRow[]): Map<string, { color: string; color2: stri
   return found
 }
 
-function pinsOf(source: BoardSource, connector: ConnectorRow): BoardPin[] {
-  const set = source.pins.find((item) => item.connector === connector.id)
+/**
+ * 一台接插件的孔位（连带每个孔上那根线的颜色 / 线径）。
+ *
+ * 两份字典由 `buildBoard` 建一次传进来：以前这里每次调用都 `pins.find` + 重扫整张
+ * 导线表建 `wireLookup`，N 台接插件就是 O(N × 导线数) —— 大线束里这是最大的一块。
+ */
+function pinsOf(
+  pinSets: Map<string, PinSetRow>,
+  found: ReturnType<typeof wireLookup>,
+  connector: ConnectorRow
+): BoardPin[] {
+  const set = pinSets.get(connector.id)
   const rows = set?.configs['标准'] ?? []
-  const found = wireLookup(source.wires)
   const key = (pin: string) => `${connector.id}\u0001${pin}`
 
   if (rows.length === 0) {
@@ -1144,16 +1153,59 @@ function readPlacements(source: BoardSource): {
   }
 
   /** 横向留出 `SIDE_GAP`、纵向必须真的重叠，才算「撞上了」。 */
+  const clashHit = (
+    rect: { x1: number; x2: number; y1: number; y2: number },
+    other: { x1: number; x2: number; y1: number; y2: number }
+  ): boolean =>
+    rect.y1 < other.y2 &&
+    other.y1 < rect.y2 &&
+    rect.x1 < other.x2 + SIDE_GAP &&
+    other.x1 < rect.x2 + SIDE_GAP
+
+  /*
+   * 占位矩形用网格分桶：以前 `clash` 每次扫整张 `taken`（每摆一台还可能让好几格），
+   * 大线束里 branch 一多就是 O(台数²)。分桶只负责缩小候选，判定仍走 `clashHit`，
+   * 命中取**插入顺序最靠前**的那一条 —— 与逐条 `find` 的结果完全一致（让位方向依赖它）。
+   */
+  const CLASH_CELL = 256
+  const takenGrid = new Map<string, number[]>()
+  const cellOf = (cx: number, cy: number): string => `${cx},${cy}`
+  const indexTaken = (index: number): void => {
+    const r = taken[index]
+    const cx1 = Math.floor(r.x1 / CLASH_CELL)
+    const cx2 = Math.floor(r.x2 / CLASH_CELL)
+    const cy1 = Math.floor(r.y1 / CLASH_CELL)
+    const cy2 = Math.floor(r.y2 / CLASH_CELL)
+    for (let cx = cx1; cx <= cx2; cx += 1) {
+      for (let cy = cy1; cy <= cy2; cy += 1) {
+        const key = cellOf(cx, cy)
+        const list = takenGrid.get(key) ?? []
+        list.push(index)
+        takenGrid.set(key, list)
+      }
+    }
+  }
   const clash = (
     rect: { x1: number; x2: number; y1: number; y2: number }
-  ): { x1: number; x2: number } | undefined =>
-    taken.find(
-      (other) =>
-        rect.y1 < other.y2 &&
-        other.y1 < rect.y2 &&
-        rect.x1 < other.x2 + SIDE_GAP &&
-        other.x1 < rect.x2 + SIDE_GAP
-    )
+  ): { x1: number; x2: number } | undefined => {
+    // 候选格子 = 判定条件放宽 `SIDE_GAP` 后的包围盒覆盖到的格子
+    const qx1 = Math.floor((rect.x1 - SIDE_GAP) / CLASH_CELL)
+    const qx2 = Math.floor((rect.x2 + SIDE_GAP) / CLASH_CELL)
+    const qy1 = Math.floor(rect.y1 / CLASH_CELL)
+    const qy2 = Math.floor(rect.y2 / CLASH_CELL)
+    const seen = new Set<number>()
+    for (let cx = qx1; cx <= qx2; cx += 1) {
+      for (let cy = qy1; cy <= qy2; cy += 1) {
+        for (const index of takenGrid.get(cellOf(cx, cy)) ?? []) seen.add(index)
+      }
+    }
+    const order = [...seen].sort((a, b) => a - b)
+    for (const index of order) {
+      const other = taken[index]
+      if (clashHit(rect, other)) return other
+    }
+    return undefined
+  }
 
   for (const item of chain) {
     const kids = kidsOf.get(item.id) ?? []
@@ -1241,6 +1293,7 @@ function readPlacements(source: BoardSource): {
           at = lane < 0 ? hit.x1 - SIDE_GAP - leg.box.w / 2 : hit.x2 + SIDE_GAP + leg.box.w / 2
         }
         taken.push(rectOf(side, at, leg.box, leg.away))
+        indexTaken(taken.length - 1)
         if (lane === 0) {
           rightEdge = leg.box.w / 2
           leftEdge = -leg.box.w / 2
@@ -1351,7 +1404,10 @@ function readSplices(source: BoardSource): Map<string, SpliceInfo> {
   for (const segment of source.tree.segments) {
     if (segment.to !== segment.from) parentOf.set(segment.to, segment.from)
   }
+  const chainCache = new Map<string, string[]>()
   const chainOf = (node: string): string[] => {
+    const hit = chainCache.get(node)
+    if (hit !== undefined) return hit
     const list: string[] = []
     let cur: string | null = node
     const guard = source.tree.nodes.length + 2
@@ -1359,13 +1415,16 @@ function readSplices(source: BoardSource): Map<string, SpliceInfo> {
       list.push(cur)
       cur = parentOf.get(cur) ?? null
     }
+    chainCache.set(node, list)
     return list
   }
   const lca = (nodes: string[]): string => {
     if (nodes.length === 0) return ''
     const first = chainOf(nodes[0])
+    // 每条链建一次 Set：`includes` 在每个候选上都是线性的，深度一上来就成倍放大
+    const sets = nodes.map((id) => new Set(chainOf(id)))
     for (const candidate of first) {
-      if (nodes.every((id) => chainOf(id).includes(candidate))) return candidate
+      if (sets.every((set) => set.has(candidate))) return candidate
     }
     return ''
   }
@@ -1440,6 +1499,8 @@ function readFlow(source: BoardSource): {
   const segFlow = new Map<string, number>()
   const segArea = new Map<string, { sumD2: number; unknown: number }>()
   const splices = readSplices(source)
+  // 走向树的父指针只建一次：以前每根线 `routeBetween` 都重建一遍 Map（O(线 × 段)）
+  const index = routeIndex(source.tree)
 
   for (const wire of source.wires) {
     /*
@@ -1454,7 +1515,7 @@ function readFlow(source: BoardSource): {
     const to =
       wire.toConnector !== '' ? nodeOfConnector.get(wire.toConnector) ?? '' : splices.get(wire.toNode)?.anchor ?? ''
     if (from === '' || to === '') continue
-    const route = routeBetween(source.tree, from, to)
+    const route = routeWithIndex(index, from, to)
     if (route === null) continue
 
     const mm2 =
@@ -1858,6 +1919,9 @@ function forksOf(off: OffBranch[], spots: BranchSpot[], left: number, right: num
 
 export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all' }): Board {
   const byId = new Map(source.connectors.map((connector) => [connector.id, connector]))
+  // 孔位表 + 导线表各建一次索引，供下面每台接插件取自己的孔（以前在 pinsOf 里按台重建）
+  const pinSets = new Map(source.pins.map((item) => [item.connector, item]))
+  const wireAt = wireLookup(source.wires)
   const flow = readFlow(source)
   const { placements, trunkEnd, links, spots, offBranches, segX, sideBranches } = readPlacements(source)
 
@@ -1912,7 +1976,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     const matched = placements.filter((item) => {
       const connector = byId.get(item.connector)
       if (connector === undefined) return false
-      return pinsOf(source, connector).some(matches)
+      return pinsOf(pinSets, wireAt, connector).some(matches)
     })
     if (matched.length > 0) {
       kept = matched
@@ -1925,7 +1989,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   for (const placement of kept) {
     const connector = byId.get(placement.connector)
     if (connector === undefined) continue
-    const pins = pinsOf(source, connector)
+    const pins = pinsOf(pinSets, wireAt, connector)
     const house = placeHouse(connector, placement, pins)
     if (hitOf !== '') {
       const hit = pins.map(matches)
@@ -1963,6 +2027,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
   )
 
   // 主干按段画：每一段的笔宽就是这一段束的粗细，走到分叉点会缩下去
+  const segById = new Map(source.tree.segments.map((segment) => [segment.id, segment]))
   const runs: BoardRun[] = []
   for (const [id, span] of segX) {
     const a = Math.max(span.x1, left)
@@ -1971,7 +2036,7 @@ export function buildBoard(source: BoardSource, scope: BoardScope = { kind: 'all
     const wires = flow.segFlow.get(id) ?? 0
     const area = flow.segArea.get(id)
     const diaMm = area === undefined ? null : bundleDia(area.sumD2, wires)
-    const lenMm = source.tree.segments.find((segment) => segment.id === id)?.lengthMm ?? null
+    const lenMm = segById.get(id)?.lengthMm ?? null
     runs.push({
       id,
       x1: a,

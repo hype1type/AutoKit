@@ -1,24 +1,80 @@
 <script setup lang="ts">
 /**
- * 回路图（线维图）三栏工作台：左接插件目录 / 中画布 / 右详情检查器。
+ * 图纸工作台（原回路图）：电气图纸统一在这里看、在这里出。
  *
- * 这一页**只读**：图是导线表 + 孔位表的视图（`docs/harness-model.md` §22）。
- * 想改线就点详情里的「去导线表修改」跳回线束页；跨接插件下钻用返回栈回到原处。
+ * 三个板块（顶部切换）：
+ * - 原理图：A3 传统电气原理图 / 模块 / 泳道（泳道 / 网络优先）/ 接线图；
+ * - 线束图：原线束清单里的线束画板（总图 / 分支 / 功能、走线追踪、导出），**只读**；
+ * - 出图：图纸文档（图纸 + 孔位表 + 物料 + 件图）预览，勾选块并导出单文件 HTML。
+ *
+ * 页面**只读**：图是导线表、孔位表、电源、走向数据的视图。想改数据请回线束清单。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 
-import { listHarness, type HarnessRow } from '../api/harness'
-import { harnessSchematic, type SchematicDoc } from '../api/schematic'
+import {
+  harnessPower,
+  harnessProject,
+  harnessWires,
+  listDevices,
+  listHarness,
+  loadHarness,
+  type HarnessRow
+} from '../api/harness'
+import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
+import {
+  harnessSchematic,
+  harnessSchematicLayout,
+  saveSchematicLayout,
+  type SchematicBoardLayout,
+  type SchematicDoc
+} from '../api/schematic'
+import BoardCanvas from '../components/harness/BoardCanvas.vue'
+import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
+import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
+import SchematicSearch from '../components/schematic/SchematicSearch.vue'
 import { useAppStore } from '../stores/app'
-import { toastError } from '../ui/feedback'
+import { toastError, toastOk } from '../ui/feedback'
+import { buildBoardModel, type BoardModel, type BoardView } from '../ui/schematicBoard'
 import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '../ui/schematic'
+import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSearch'
+
+type ViewMode = 'wire' | BoardView
+type Section = 'schematic' | 'harness' | 'export'
+
+const props = withDefaults(
+  defineProps<{
+    initialMode?: ViewMode
+    /** 原理图独立窗口：用主窗口传来的当前线束启动（不自动选第一条）。 */
+    initialHarness?: string
+    /** 本页已经跑在独立窗口里：隐藏「独立窗口」按钮，避免自己再开自己。 */
+    standalone?: boolean
+    /** 独立窗口重新获得焦点时 +1：只重读当前视图数据，不重置缩放。 */
+    reloadKey?: number
+  }>(),
+  { initialMode: 'sheet', initialHarness: '', standalone: false, reloadKey: 0 }
+)
 
 const app = useAppStore()
 
+const sections: { id: Section; label: string; title: string }[] = [
+  { id: 'schematic', label: '原理图', title: '电气原理图：A3 图纸 / 模块 / 泳道 / 接线图' },
+  { id: 'harness', label: '线束图', title: '线束图（只读）：总图 / 分支 / 功能与走线追踪' },
+  { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
+]
+
+const modes: { id: ViewMode; label: string; title: string }[] = [
+  { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台' },
+  { id: 'blocks', label: '模块', title: '整束电气原理图 · 模块化图纸（四区卡片）' },
+  { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' },
+  { id: 'wire', label: '接线图', title: '按单只接插件查看接线' }
+]
+
+const section = ref<Section>('schematic')
+const mode = ref<ViewMode>(props.initialMode)
 const harnesses = ref<HarnessRow[]>([])
 const harnessId = ref('')
 const doc = ref<SchematicDoc | null>(null)
@@ -27,15 +83,71 @@ const selection = ref<SchematicSelection>(null)
 const filters = ref<SchematicFilters>({ query: '', issueOnly: false, kind: '' })
 const history = ref<{ connectorId: string; code: string }[]>([])
 const busy = ref(false)
+const searchEntries = ref<SearchEntry[]>([])
+let indexSeq = 0
+
+// 整束原理图（A3 图纸 / 模块 / 泳道共用；泳道里再切网络优先）
+const board = ref<BoardModel | null>(null)
+const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {} })
+const boardBusy = ref(false)
+const boardKey = ref(0)
+const layoutSaving = ref(false)
+let boardSeq = 0
+
+// 线束图 / 出图：各自按当前线束读盘，刷新时用计数戳让子组件重读
+const harnessBoardKey = ref(0)
+const exportKey = ref(0)
+
+const loading = computed(() => {
+  if (section.value !== 'schematic') return false
+  return mode.value === 'wire' ? busy.value : boardBusy.value
+})
+const currentHarness = computed(() => harnesses.value.find((item) => item.id === harnessId.value) ?? null)
+const harnessTitle = computed(() => {
+  const row = currentHarness.value
+  return row ? `${row.code} ${row.name}`.trim() : ''
+})
+const hintText = computed(() => {
+  if (section.value === 'harness') {
+    return '只读视图 · 线束图按走向数据现算；改结构请去线束清单的「走向」'
+  }
+  if (section.value === 'export') {
+    return '以已保存数据为准 · 勾选要包含的图纸块，导出单文件 HTML'
+  }
+  return mode.value === 'wire'
+    ? '只读视图 · 图由导线表和孔位表生成，改线请回导线表'
+    : '只读视图 · 整束原理图由导线 / 孔位 / 电源数据自动生成'
+})
 
 function freshFilters(): SchematicFilters {
   return { query: '', issueOnly: false, kind: '' }
 }
 
+/** 读整条线束的接插件 / 孔位 / 导线，拼出全束搜索索引。失败就空索引，不挡图。 */
+async function loadIndex(id: string): Promise<void> {
+  const seq = ++indexSeq
+  if (!id) {
+    searchEntries.value = []
+    return
+  }
+  try {
+    const [harnessDoc, wireDoc] = await Promise.all([loadHarness(id), harnessWires(id)])
+    if (seq !== indexSeq) return
+    searchEntries.value = buildSchematicSearchIndex({
+      connectors: harnessDoc.connectors,
+      pins: harnessDoc.pins,
+      wires: wireDoc.wires,
+      splices: wireDoc.splices
+    })
+  } catch {
+    if (seq === indexSeq) searchEntries.value = []
+  }
+}
+
 async function load(
   id: string,
   connector = '',
-  opts: { keepHistory?: boolean; preserve?: boolean } = {}
+  opts: { keepHistory?: boolean; preserve?: boolean; selection?: SchematicSelection } = {}
 ): Promise<void> {
   if (!id) {
     doc.value = null
@@ -47,14 +159,62 @@ async function load(
     doc.value = res
     connectorId.value = res.connector
     if (!opts.preserve) {
-      selection.value = null
+      selection.value = opts.selection ?? null
       filters.value = freshFilters()
     }
   } catch (error) {
-    toastError(error, '读回路图失败')
+    toastError(error, '读接线图失败')
     if (opts.keepHistory && history.value.length > 0) history.value.pop()
   } finally {
     busy.value = false
+  }
+}
+
+/** 读整束原理图数据 + 版面；同一份线束 / 导线顺带刷新全束搜索索引，不重复加载。 */
+async function loadBoard(id: string): Promise<void> {
+  const seq = ++boardSeq
+  if (!id) {
+    board.value = null
+    return
+  }
+  boardBusy.value = true
+  try {
+    const [harnessDoc, wireDoc, power, devices, saved] = await Promise.all([
+      loadHarness(id),
+      harnessWires(id),
+      harnessPower(),
+      listDevices(),
+      harnessSchematicLayout(id)
+    ])
+    if (seq !== boardSeq) return
+    searchEntries.value = buildSchematicSearchIndex({
+      connectors: harnessDoc.connectors,
+      pins: harnessDoc.pins,
+      wires: wireDoc.wires,
+      splices: wireDoc.splices
+    })
+    board.value = buildBoardModel({ harness: harnessDoc, wires: wireDoc, power, devices })
+    boardLayout.value = {
+      sheet: saved?.sheet && typeof saved.sheet === 'object' ? saved.sheet : {},
+      blocks: saved?.blocks && typeof saved.blocks === 'object' ? saved.blocks : {},
+      lanes: saved?.lanes && typeof saved.lanes === 'object' ? saved.lanes : {}
+    }
+    boardKey.value++
+  } catch (error) {
+    if (seq === boardSeq) board.value = null
+    toastError(error, '读原理图数据失败')
+  } finally {
+    if (seq === boardSeq) boardBusy.value = false
+  }
+}
+
+function loadCurrent(id: string): void {
+  if (!id || section.value !== 'schematic') return
+  if (mode.value === 'wire') {
+    void loadIndex(id)
+    void load(id)
+  } else {
+    void loadBoard(id)
   }
 }
 
@@ -66,14 +226,70 @@ async function boot(): Promise<void> {
     return
   }
   if (!harnesses.value.length) return
-  harnessId.value = harnesses.value[0].id
-  await load(harnessId.value)
+  const wanted = harnesses.value.find((item) => item.id === props.initialHarness)
+  harnessId.value = wanted?.id ?? harnesses.value[0].id
+  loadCurrent(harnessId.value)
 }
 
-/** 换线束：清空下钻栈，让后端重挑一个接插件。 */
+/**
+ * 在单独窗口里打开当前原理图（可拖到副屏，主窗口继续填导线 / 孔位表）。
+ * 项目 id 必须显式传过去：独立窗口是新的 JS 上下文，当前项目带不过去。
+ */
+async function openInWindow(): Promise<void> {
+  if (props.standalone) return
+  const project = harnessProject()
+  if (project === '') {
+    toastError('还没有选中项目：先在标题栏选一个项目', '打开原理图窗口')
+    return
+  }
+  if (!harnessId.value) {
+    toastError('先选一条线束', '打开原理图窗口')
+    return
+  }
+  try {
+    await openSchematicWindow(
+      project,
+      harnessId.value,
+      harnessTitle.value,
+      mode.value as SchematicWindowMode
+    )
+  } catch (err) {
+    toastError(err, '打开原理图窗口')
+  }
+}
+
+/** 当前原理图视图需要的数据没读过才补读（在线束图 / 出图之间来回切不重读原理图）。 */
+function ensureSchematic(): void {
+  const id = harnessId.value
+  if (!id) return
+  if (mode.value === 'wire') {
+    if (!doc.value) void load(id)
+    if (!searchEntries.value.length) void loadIndex(id)
+  } else if (!board.value) {
+    void loadBoard(id)
+  }
+}
+
+/** 切换板块：当前线束不变；切回原理图时按需补读数据，线束图 / 出图由子组件按 harnessId 自己读。 */
+function setSection(next: Section): void {
+  if (section.value === next) return
+  section.value = next
+  if (next === 'schematic') ensureSchematic()
+}
+
+/** 切换原理图子视图：当前视图数据没读过才补读，重复切换不重读。 */
+function setMode(next: ViewMode): void {
+  if (mode.value === next) return
+  mode.value = next
+  ensureSchematic()
+}
+
+/** 换线束：清空下钻栈与原理图缓存；当前板块按需重读（子组件监听 harnessId）。 */
 function onHarness(id: string): void {
   history.value = []
-  void load(id)
+  doc.value = null
+  board.value = null
+  loadCurrent(id)
 }
 
 /** 左侧目录点选接插件：直接切，不记返回栈。 */
@@ -100,14 +316,52 @@ function back(): void {
 }
 
 function refresh(): void {
-  void load(harnessId.value, connectorId.value, { keepHistory: true, preserve: true })
+  if (section.value === 'harness') {
+    if (harnessId.value) harnessBoardKey.value += 1
+    return
+  }
+  if (section.value === 'export') {
+    if (harnessId.value) exportKey.value += 1
+    return
+  }
+  if (mode.value === 'wire') {
+    void loadIndex(harnessId.value)
+    void load(harnessId.value, connectorId.value, { keepHistory: true, preserve: true })
+  } else {
+    void loadBoard(harnessId.value)
+  }
+}
+
+/** 当前这张图能不能直接选中这个对象（能就别重读）。 */
+function canSelectHere(entry: SearchEntry): boolean {
+  const current = doc.value
+  if (current === null) return false
+  const sel = entry.selection
+  if (sel === null) return entry.connectorId === current.connector
+  if (sel.kind === 'wire') return current.rows.some((row) => row.wire.id === sel.id)
+  if (sel.kind === 'pin') return entry.connectorId === current.connector
+  if (sel.kind === 'splice') return current.rows.some((row) => row.farNode?.id === sel.id)
+  return false
+}
+
+/** 全束搜索结果 → 切到对应接插件并选中对象；跨接插件时压返回栈。 */
+async function onSearchPick(entry: SearchEntry): Promise<void> {
+  const current = doc.value
+  if (current !== null && canSelectHere(entry)) {
+    filters.value = freshFilters()
+    selection.value = entry.selection
+    return
+  }
+  if (busy.value) return
+  if (current !== null) history.value.push({ connectorId: current.connector, code: current.code })
+  await load(harnessId.value, entry.connectorId, { keepHistory: true, selection: entry.selection })
 }
 
 function onSelect(sel: SchematicSelection): void {
   selection.value = sel
 }
 
-/** 「去导线表 / 孔位表 / 接插件属性修改」：跳回线束页并定位到对应页签。 */
+/** 「去导线表 / 孔位表 / 接插件属性修改」：跳回线束清单并定位到对应页签。 */
 function navigateEdit(target: SchematicEditTarget): void {
   void app.requestNav({
     tool: 'harness',
@@ -118,17 +372,72 @@ function navigateEdit(target: SchematicEditTarget): void {
   })
 }
 
+async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
+  if (!harnessId.value) return
+  layoutSaving.value = true
+  try {
+    const saved = await saveSchematicLayout(harnessId.value, layout)
+    boardLayout.value = {
+      sheet: saved?.sheet && typeof saved.sheet === 'object' ? saved.sheet : layout.sheet,
+      blocks: saved?.blocks && typeof saved.blocks === 'object' ? saved.blocks : layout.blocks,
+      lanes: saved?.lanes && typeof saved.lanes === 'object' ? saved.lanes : layout.lanes
+    }
+    toastOk('原理图版面已保存')
+  } catch (error) {
+    toastError(error, '保存原理图版面失败')
+  } finally {
+    layoutSaving.value = false
+  }
+}
+
 onMounted(boot)
+// 独立窗口：切回窗口时重读当前视图（不重读原理图之外的板块，也不动缩放 / 模式）
+watch(
+  () => props.reloadKey,
+  (next, prev) => {
+    if (next !== prev && props.standalone) refresh()
+  }
+)
 </script>
 
 <template>
   <div class="view">
     <header class="toolbar">
-      <strong>回路图</strong>
-      <span class="hint">只读视图 · 图由导线表和孔位表生成，改线请回导线表</span>
+      <strong>图纸</strong>
+      <div class="mode-switch" role="tablist" aria-label="图纸板块">
+        <button
+          v-for="item in sections"
+          :key="item.id"
+          type="button"
+          role="tab"
+          :aria-selected="section === item.id"
+          :class="{ active: section === item.id }"
+          :title="item.title"
+          @click="setSection(item.id)"
+        >{{ item.label }}</button>
+      </div>
+      <div
+        v-if="section === 'schematic'"
+        class="sub-mode-switch"
+        role="tablist"
+        aria-label="原理图视图切换"
+      >
+        <button
+          v-for="item in modes"
+          :key="item.id"
+          type="button"
+          role="tab"
+          :aria-selected="mode === item.id"
+          :class="{ active: mode === item.id }"
+          :title="item.title"
+          @click="setMode(item.id)"
+        >{{ item.label }}</button>
+      </div>
+      <span class="hint">{{ hintText }}</span>
+      <SchematicSearch v-if="section === 'schematic' && mode === 'wire'" :entries="searchEntries" @pick="onSearchPick" />
       <span class="fill" />
       <el-button
-        v-if="history.length > 0"
+        v-if="section === 'schematic' && mode === 'wire' && history.length > 0"
         size="small"
         class="back-btn"
         title="回到上一个接插件"
@@ -151,6 +460,7 @@ onMounted(boot)
         />
       </el-select>
       <el-select
+        v-if="section === 'schematic' && mode === 'wire'"
         v-model="connectorId"
         size="small"
         class="pick wide"
@@ -164,38 +474,81 @@ onMounted(boot)
           :value="item.id"
         />
       </el-select>
-      <el-button size="small" :icon="Refresh" :loading="busy" @click="refresh">刷新</el-button>
+      <el-button
+        v-if="section === 'schematic' && !standalone"
+        size="small"
+        title="在单独一个窗口里打开当前原理图（可拖到副屏，主窗口继续填数据）"
+        @click="openInWindow"
+      >独立窗口</el-button>
+      <el-button
+        size="small"
+        :icon="Refresh"
+        :loading="section === 'schematic' && loading"
+        @click="refresh"
+      >刷新</el-button>
     </header>
 
-    <p v-if="!harnesses.length && !busy" class="empty">
-      还没有线束。先去「线束」建一条，再把导线录进去。
+    <p v-if="!harnesses.length && !busy && !boardBusy" class="empty">
+      还没有线束。先去「线束清单」建一条，再把导线录进去。
     </p>
 
-    <div v-else-if="doc" class="workspace">
-      <ConnectorDirectory
-        :outline="doc.outline"
-        :current="doc.connector"
-        :loading="busy"
-        @pick="pickConnector"
-      />
-      <SchematicCanvas
-        v-model:filters="filters"
-        :doc="doc"
-        :selection="selection"
-        @select="onSelect"
-        @drill="drill"
-      />
-      <SchematicInspector
-        :doc="doc"
-        :selection="selection"
-        @select="onSelect"
-        @drill="drill"
+    <template v-else-if="section === 'schematic'">
+      <div v-if="mode === 'wire' && doc" class="workspace">
+        <ConnectorDirectory
+          :outline="doc.outline"
+          :current="doc.connector"
+          :loading="busy"
+          @pick="pickConnector"
+        />
+        <SchematicCanvas
+          v-model:filters="filters"
+          :doc="doc"
+          :selection="selection"
+          @select="onSelect"
+          @drill="drill"
+        />
+        <SchematicInspector
+          :doc="doc"
+          :selection="selection"
+          @select="onSelect"
+          @drill="drill"
+          @navigate="navigateEdit"
+        />
+      </div>
+
+      <SchematicBoardWorkbench
+        v-else-if="mode !== 'wire' && board"
+        :key="boardKey"
+        :model="board"
+        :view="mode"
+        :saved-layout="boardLayout"
+        :saving="layoutSaving"
+        @save-layout="onSaveLayout"
         @navigate="navigateEdit"
       />
+
+      <p v-else-if="loading" class="empty">{{ mode === 'wire' ? '读取接线图…' : '读取原理图数据…' }}</p>
+      <p v-else class="empty">
+        {{ mode === 'wire' ? '这条线束暂时画不出接线图。' : '这条线束暂时画不出整束原理图。' }}
+      </p>
+    </template>
+
+    <div v-else-if="section === 'harness'" class="harness-board">
+      <BoardCanvas
+        v-if="harnessId"
+        :harness-id="harnessId"
+        :title="harnessTitle"
+        :reload-key="harnessBoardKey"
+        :standalone="standalone"
+        readonly
+      />
+      <p v-else class="empty">先选一条线束。</p>
     </div>
 
-    <p v-else-if="busy" class="empty">读取回路图…</p>
-    <p v-else class="empty">这条线束暂时画不出回路图。</p>
+    <div v-else class="export-sheet">
+      <HarnessSheet v-if="harnessId" :harness-id="harnessId" :reload-key="exportKey" />
+      <p v-else class="empty">先选一条线束。</p>
+    </div>
   </div>
 </template>
 
@@ -223,6 +576,43 @@ onMounted(boot)
   font-size: 14px;
   white-space: nowrap;
 }
+.mode-switch,
+.sub-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-alt, var(--bg));
+  flex: 0 0 auto;
+}
+.sub-mode-switch {
+  background: transparent;
+}
+.mode-switch button,
+.sub-mode-switch button {
+  height: 24px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mode-switch button:hover,
+.sub-mode-switch button:hover {
+  color: var(--text);
+}
+.mode-switch button.active,
+.sub-mode-switch button.active {
+  background: var(--panel, #fff);
+  color: var(--accent, #4a69bd);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
 .hint {
   font-size: 11px;
   color: var(--muted);
@@ -248,6 +638,18 @@ onMounted(boot)
   min-height: 0;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 312px;
+}
+.harness-board,
+.export-sheet {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.harness-board > :first-child,
+.export-sheet > :first-child {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .empty {
   margin: 0;

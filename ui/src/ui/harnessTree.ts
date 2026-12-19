@@ -719,6 +719,8 @@ export function trunkChild(
   nodes: TreeNodeRow[],
   segments: TreeSegmentRow[]
 ): TreeSegmentRow | undefined {
+  // 只有一个候选时不比：`countSubtree` 会把整棵下游子树走一遍，主干链上每个点都算一次就是 O(点 × 段)
+  if (candidates.length === 1) return candidates[0]
   let best: TreeSegmentRow | undefined
   let score = -1
   for (const segment of candidates) {
@@ -781,9 +783,10 @@ export function branchLabels(
     if (short !== '') taken.add(short)
   }
   const labels = new Map<string, string>()
+  const byId = new Map(nodes.map((item) => [item.id, item]))
   let cursor = 0
   for (const id of trunkBranchOrder(nodes, segments)) {
-    const node = nodes.find((item) => item.id === id)
+    const node = byId.get(id)
     if (node === undefined) continue
     const short = shortOfName(node.name)
     if (short !== '') {

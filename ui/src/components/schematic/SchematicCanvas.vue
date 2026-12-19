@@ -39,6 +39,8 @@ const filters = defineModel<SchematicFilters>('filters', { required: true })
 
 const svgRef = ref<SVGSVGElement | null>(null)
 const viewportRef = ref<HTMLDivElement | null>(null)
+const viewportSize = ref({ w: 980, h: 560 })
+let resizeObserver: ResizeObserver | null = null
 
 const W = SCHEMATIC_GEOM.width
 const dark = ref(false)
@@ -77,19 +79,25 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-function fit(): void {
+function measureViewport(): { w: number; h: number } {
   const vp = viewportRef.value
-  const cw = vp !== null && vp.clientWidth > 0 ? vp.clientWidth : 980
-  const ch = vp !== null && vp.clientHeight > 0 ? vp.clientHeight : 560
+  const w = vp !== null && vp.clientWidth > 0 ? vp.clientWidth : 980
+  const h = vp !== null && vp.clientHeight > 0 ? vp.clientHeight : 560
+  if (viewportSize.value.w !== w || viewportSize.value.h !== h) viewportSize.value = { w, h }
+  return { w, h }
+}
+
+function fit(): void {
+  const { w: cw, h: ch } = measureViewport()
   const z = clamp(Math.min((cw - 32) / layout.value.width, (ch - 32) / layout.value.height, 1.15), 0.3, 1.5)
   zoom.value = z
   pan.value = { x: (cw - layout.value.width * z) / 2, y: Math.max(12, (ch - layout.value.height * z) / 2) }
 }
 
 function zoomAt(factor: number, cx?: number, cy?: number): void {
-  const vp = viewportRef.value
-  const px = cx ?? (vp !== null && vp.clientWidth > 0 ? vp.clientWidth / 2 : 480)
-  const py = cy ?? (vp !== null && vp.clientHeight > 0 ? vp.clientHeight / 2 : 280)
+  const { w: cw, h: ch } = measureViewport()
+  const px = cx ?? cw / 2
+  const py = cy ?? ch / 2
   const before = zoom.value
   const next = clamp(before * factor, 0.3, 3)
   if (next === before) return
@@ -166,26 +174,140 @@ async function doExport(kind: 'svg' | 'png'): Promise<void> {
   }
 }
 
+// 画面始终是「视口大小 viewBox + SVG 内部 <g> 平移缩放」：
+// 放大时 SVG 引擎按屏幕像素重新矢量绘制，文字和线条不会糊；导出时再切回完整世界尺寸。
+const svgSize = computed(() =>
+  exporting.value ? { w: layout.value.width, h: layout.value.height } : viewportSize.value
+)
+const worldTransform = computed(() =>
+  exporting.value
+    ? 'translate(0 0) scale(1)'
+    : `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`
+)
+
 // ── 选中态与并接点 ──
 function isSpliceSel(group: LayoutSpliceGroup): boolean {
   return props.selection?.kind === 'splice' && props.selection.id === group.id
+}
+
+// ── 选中定位：搜索/检查器选中一行后，若它不在视口里就把画布平移过去 ──
+function selectionY(): number | null {
+  const sel = props.selection
+  if (sel === null) return null
+  const lay = layout.value
+  if (sel.kind === 'wire') return lay.wireRows.find((r) => r.row.wire.id === sel.id)?.y ?? null
+  if (sel.kind === 'pin') return lay.extras.find((r) => r.pin.no === sel.pin)?.y ?? null
+  if (sel.kind === 'splice') return lay.splices.find((g) => g.id === sel.id)?.y ?? null
+  if (sel.kind === 'issue') {
+    const hit = fallbackIssues(props.doc).find((issue) => issue.id === sel.id)
+    if (hit?.targetKind === 'wire') return lay.wireRows.find((r) => r.row.wire.id === hit.target)?.y ?? null
+    if (hit?.targetKind === 'pin') return lay.extras.find((r) => r.pin.no === hit.target)?.y ?? null
+  }
+  return null
+}
+
+function revealSelection(): void {
+  const vp = viewportRef.value
+  const y = selectionY()
+  if (vp === null || y === null) return
+  const cw = vp.clientWidth
+  const ch = vp.clientHeight
+  if (cw <= 0 || ch <= 0) return
+  const z = zoom.value
+  const top = (0 - pan.value.y) / z
+  const bottom = (ch - pan.value.y) / z
+  // 行高 58，上下各留半行 + 一点呼吸距离
+  const pad = 48 / z
+  if (y < top + pad || y > bottom - pad) {
+    pan.value = { ...pan.value, y: ch / 2 - y * z }
+  }
+  const sx1 = pan.value.x
+  const sx2 = pan.value.x + layout.value.width * z
+  if (sx2 < 80 || sx1 > cw - 80) {
+    pan.value = { ...pan.value, x: (cw - layout.value.width * z) / 2 }
+  }
+}
+
+// ── 键盘快捷键：+ / - 缩放、0 适应、1 原始大小、方向键平移、Esc 取消选中 ──
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (el === null) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+}
+
+function nudgePan(dx: number, dy: number): void {
+  const vp = viewportRef.value
+  const step = vp !== null && vp.clientWidth > 0 ? Math.max(32, Math.round(vp.clientWidth * 0.08)) : 48
+  pan.value = { x: pan.value.x + dx * step, y: pan.value.y + dy * step }
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (isTyping(event.target)) return
+  if (event.key === '+' || event.key === '=') {
+    event.preventDefault()
+    zoomAt(1.15)
+  } else if (event.key === '-' || event.key === '_') {
+    event.preventDefault()
+    zoomAt(1 / 1.15)
+  } else if (event.key === '0') {
+    event.preventDefault()
+    fit()
+  } else if (event.key === '1') {
+    event.preventDefault()
+    actualSize()
+  } else if (event.key === 'Escape') {
+    if (props.selection !== null) emit('select', null)
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    nudgePan(1, 0)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    nudgePan(-1, 0)
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    nudgePan(0, 1)
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    nudgePan(0, -1)
+  }
 }
 
 onMounted(() => {
   syncTheme()
   themeObserver = new MutationObserver(syncTheme)
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  window.addEventListener('keydown', onKeydown)
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      measureViewport()
+    })
+    if (viewportRef.value !== null) resizeObserver.observe(viewportRef.value)
+  }
   void nextTick(fit)
 })
 
 onBeforeUnmount(() => {
   themeObserver?.disconnect()
+  resizeObserver?.disconnect()
+  window.removeEventListener('keydown', onKeydown)
 })
+
+watch(
+  () => props.selection,
+  () => {
+    void nextTick(revealSelection)
+  }
+)
 
 watch(
   () => props.doc.connector,
   () => {
-    void nextTick(fit)
+    void nextTick(() => {
+      fit()
+      revealSelection()
+    })
   }
 )
 </script>
@@ -216,15 +338,16 @@ watch(
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
     >
-      <div class="stage" :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }">
-        <svg
-          ref="svgRef"
-          class="schematic-svg"
-          xmlns="http://www.w3.org/2000/svg"
-          :width="layout.width"
-          :height="layout.height"
-          :viewBox="`0 0 ${layout.width} ${layout.height}`"
-        >
+      <svg
+        ref="svgRef"
+        class="schematic-svg"
+        xmlns="http://www.w3.org/2000/svg"
+        :width="svgSize.w"
+        :height="svgSize.h"
+        :viewBox="`0 0 ${svgSize.w} ${svgSize.h}`"
+        preserveAspectRatio="xMinYMin meet"
+      >
+        <g class="world-layer" :transform="worldTransform">
           <rect
             class="canvas-bg"
             x="0"
@@ -309,8 +432,8 @@ watch(
               在导线表里补线后刷新，回路图会自动更新
             </text>
           </g>
-        </svg>
-      </div>
+        </g>
+      </svg>
     </div>
 
     <div class="status-bar">
@@ -345,17 +468,12 @@ watch(
 .canvas-viewport.dragging {
   cursor: grabbing;
 }
-.stage {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-}
 .schematic-svg {
+  position: absolute;
+  inset: 0;
   display: block;
-  border-radius: 12px;
-  box-shadow: 0 4px 18px var(--shadow);
+  width: 100%;
+  height: 100%;
   user-select: none;
 }
 .schematic-svg text {
