@@ -8,6 +8,9 @@
  * 的 props 带着「缺图 / 三个槽位 / 选型夹」这些标准件目录专有的东西，硬套过来
  * 会让电器库带上一堆不存在的概念。
  *
+ * 页面布局是方案 B：左边类别/系列导览，中间卡片墙，右边固定检查器。
+ * 视图只持有状态与业务动作（`draft` 唯一一份）；三块都只画 + emit。
+ *
  * 适配判据全在后端（`carre_core::electric`）：系列匹配、`适配`显式覆盖优先、
  * 最窄线径区间优先。这一页只把候选画出来 —— 前端抄一份就会和「以后批量导入
  * 走的那条路」算出不同结果。
@@ -30,26 +33,21 @@ import {
 } from '../api/electric'
 import { harnessImpact } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
-import Mm2Input from '../components/common/Mm2Input.vue'
 import BatchImportDialog from '../components/electric/BatchImportDialog.vue'
+import PartBoard from '../components/electric/PartBoard.vue'
+import PartInspector from '../components/electric/PartInspector.vue'
 import PartList from '../components/electric/PartList.vue'
 import { useAppStore } from '../stores/app'
 import { alertText, confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
-import {
-  extraSummary,
-  KIND_HINTS,
-  PART_KINDS,
-  emptyPart,
-  parseFits,
-  validatePart
-} from '../ui/electricForm'
+import { emptyPart, parseFits, validatePart, PART_KINDS } from '../ui/electricForm'
 
 /** 左栏类别筛子：`''` = 全部。 */
 const ALL = ''
 
 const keyword = ref('')
 const kindFilter = ref<string>(ALL)
+const seriesFilter = ref('')
 const rows = ref<PartRow[]>([])
 /**
  * 各类别的条数（按关键字过滤后，不含类别条件）。
@@ -96,14 +94,40 @@ const totalCount = computed(() =>
 )
 
 /**
- * 空列表那一句话要分两种情况。
+ * 系列筛是前端的二次筛：`list_electric` 只有关键字 + 类别两个参数，
+ * 系列本来就已经在取回来的行里，再为它多开一条后端路径不值当。
+ */
+const visibleRows = computed(() => {
+  if (!seriesFilter.value) return rows.value
+  return rows.value.filter((row) => row.series === seriesFilter.value)
+})
+
+const boardTitle = computed(() => {
+  const pieces: string[] = []
+  pieces.push(kindFilter.value || '全部电器件')
+  if (seriesFilter.value) pieces.push(`系列 ${seriesFilter.value}`)
+  return pieces.join(' · ')
+})
+
+const boardSubtitle = computed(() => {
+  const searched = keyword.value.trim()
+  const head = searched ? `搜索「${searched}」 · ` : ''
+  const count =
+    seriesFilter.value || searched
+      ? `${visibleRows.value.length} / ${rows.value.length} 条`
+      : `${rows.value.length} 条`
+  return `${head}${count}`
+})
+
+/**
+ * 空列表那一句话要分三种情况。
  *
  * 「库里还没有电器件」在筛了「防水栓」而这一档是 0 的时候是错的 —— 库里有 9 条，
  * 只是没有防水栓。照着那句话去点「新增」，人会以为库是空的。
  */
 const emptyText = computed(() =>
-  keyword.value.trim() || kindFilter.value
-    ? '这一档没有件：换个类别，或清掉搜索词'
+  keyword.value.trim() || kindFilter.value || seriesFilter.value
+    ? '这一档没有件：换个类别或系列，或清掉搜索词'
     : '库里还没有电器件：点「新增」录一条，或直接把件号填进 carre/data/electric.json'
 )
 
@@ -118,6 +142,8 @@ async function load(): Promise<void> {
     rows.value = list
     kindCounts.value = Object.fromEntries(counts.map((item) => [item.kind, item.count]))
     seriesOptions.value = await electricSeries()
+    // 首次进来 / 删完当前这条后，把第一条顶上来，右侧检查器不至于空着
+    if (!active.value && !isNew.value && list.length) apply(list[0])
   } catch (err) {
     toastError(err, '读电器库')
   }
@@ -131,7 +157,17 @@ async function select(code: string): Promise<void> {
       return
     }
   }
-  const found = rows.value.find((row) => row.code === code)
+  let found = rows.value.find((row) => row.code === code)
+  // 从适配关系点过来的候选可能被当前类别/系列筛掉了，按件号补取一次
+  if (!found) {
+    try {
+      const hits = await listElectric(code)
+      found = hits.find((row) => row.code === code)
+    } catch (err) {
+      toastError(err, '读电器件')
+      return
+    }
+  }
   if (!found) return
   apply(found)
 }
@@ -278,7 +314,13 @@ async function remove(): Promise<void> {
   try {
     await removeElectric(code)
     active.value = ''
+    isNew.value = false
     draft.value = emptyPart()
+    baseline.value = emptyPart()
+    fitsText.value = ''
+    guessInfo.value = null
+    mates.value = {}
+    hosts.value = []
     await load()
     toastOk('已删除')
   } catch (err) {
@@ -332,12 +374,24 @@ function onKindChange(): void {
   void loadRelations()
 }
 
+/** 检查器里点「复制件号」。 */
+async function copyCode(): Promise<void> {
+  const text = draft.value.code.trim()
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    toastOk(`已复制 ${text}`)
+  } catch (err) {
+    toastError(err, '复制件号')
+  }
+}
+
 function onFilter(): void {
   void load()
 }
 
 /**
- * 目录头里切类别。
+ * 导览里切类别。
  *
  * 与工具栏的搜索框是同一套筛子，只是从工具栏搬进了目录里 —— 判断「这个库里有没有
  * 防水栓」本来就要看目录，不该跑到页头最右边去点。
@@ -346,6 +400,10 @@ function pickKindFilter(kind: string): void {
   if (kindFilter.value === kind) return
   kindFilter.value = kind
   onFilter()
+}
+
+function pickSeriesFilter(series: string): void {
+  seriesFilter.value = series
 }
 
 /**
@@ -380,7 +438,7 @@ watch(
         size="small"
         placeholder="搜索件号 / 名称 / 系列"
         clearable
-        style="width: 240px"
+        class="search"
         :prefix-icon="Search"
         @keyup.enter="onFilter"
         @clear="onFilter"
@@ -394,184 +452,46 @@ watch(
     </div>
 
     <div class="body">
-      <ListPane tool-id="electric" title="电器件" :count="rows.length">
+      <ListPane tool-id="electric" title="电器库" :count="visibleRows.length">
         <PartList
           :rows="rows"
-          :active="active"
           :kind-filter="kindFilter"
+          :series-filter="seriesFilter"
           :counts="kindCounts"
           :total="totalCount"
-          :empty-text="emptyText"
-          @select="select"
+          :visible-count="visibleRows.length"
+          :series-options="seriesOptions"
           @pick-kind="pickKindFilter"
+          @pick-series="pickSeriesFilter"
         />
       </ListPane>
 
-      <section class="pane detail-pane">
-        <header class="pane-head">
-          <span class="pane-title">{{ isNew ? '新增电器件' : draft.code || '未选择' }}</span>
-          <span v-if="dirty" class="dirty">未保存</span>
-          <span class="fill" />
-          <span v-if="KIND_HINTS[draft.kind]" class="hint">{{ KIND_HINTS[draft.kind] }}</span>
-        </header>
+      <PartBoard
+        :rows="visibleRows"
+        :active="active"
+        :title="boardTitle"
+        :subtitle="boardSubtitle"
+        :empty-text="emptyText"
+        @select="select"
+      />
 
-        <div class="detail scroll">
-          <div class="grid">
-            <label class="field">
-              <span>件号</span>
-              <div class="code-line">
-                <el-input
-                  v-model="draft.code"
-                  size="small"
-                  :disabled="!isNew"
-                  placeholder="DJ7021-6.3-21"
-                  @change="onCodeChange"
-                />
-                <el-button
-                  size="small"
-                  :disabled="!isNew || !draft.code.trim()"
-                  title="按 DJ 接插件规则把件号拆开，能确定的字段直接填上"
-                  @click="parseCode"
-                >
-                  解析
-                </el-button>
-              </div>
-            </label>
-            <label class="field">
-              <span>类别</span>
-              <el-select v-model="draft.kind" size="small" @change="onKindChange">
-                <el-option v-for="kind in PART_KINDS" :key="kind" :label="kind" :value="kind" />
-              </el-select>
-            </label>
-            <label class="field wide">
-              <span>名称</span>
-              <el-input v-model="draft.name" size="small" placeholder="插座护套 / 片形插座端子" />
-            </label>
-            <label class="field">
-              <span>系列</span>
-              <el-select
-                v-model="draft.series"
-                size="small"
-                filterable
-                allow-create
-                default-first-option
-                placeholder="6.3 / 4.8 / 2.8 …"
-              >
-                <el-option v-for="item in seriesOptions" :key="item" :label="item" :value="item" />
-              </el-select>
-            </label>
-            <label class="field">
-              <span>孔数</span>
-              <el-input-number
-                v-model="draft.cavities"
-                size="small"
-                :min="1"
-                :max="200"
-                :disabled="draft.kind !== '护套'"
-                controls-position="right"
-              />
-            </label>
-            <label class="field">
-              <span>公母</span>
-              <el-select v-model="draft.gender" size="small" clearable placeholder="插头 / 插座">
-                <el-option label="插头" value="插头" />
-                <el-option label="插座" value="插座" />
-                <el-option label="无线" value="无线" />
-              </el-select>
-            </label>
-            <label class="field">
-              <span>防护</span>
-              <el-input v-model="draft.sealing" size="small" placeholder="防水 / 非防水" />
-            </label>
-            <label class="field">
-              <span>线径下限</span>
-              <Mm2Input :model-value="draft.wireLo" placeholder="0.35" @update:model-value="(value: number | null) => (draft.wireLo = value)" />
-            </label>
-            <label class="field">
-              <span>线径上限</span>
-              <Mm2Input :model-value="draft.wireHi" placeholder="1.5" @update:model-value="(value: number | null) => (draft.wireHi = value)" />
-            </label>
-            <label class="field">
-              <span>额定电流</span>
-              <el-input-number
-                :model-value="draft.currentMa === null || draft.currentMa === undefined ? undefined : draft.currentMa / 1000"
-                size="small"
-                :min="0"
-                :max="300"
-                :step="0.5"
-                :precision="1"
-                :disabled="draft.kind !== '端子'"
-                controls-position="right"
-                @update:model-value="
-                  (value: number | null | undefined) =>
-                    (draft.currentMa = value === null || value === undefined ? null : Math.round(Number(value) * 1000))
-                "
-              />
-            </label>
-            <label class="field wide">
-              <span>适配覆盖</span>
-              <el-input
-                v-model="fitsText"
-                size="small"
-                placeholder="点名这些件号就一定算（跨系列也认），用、或空格分隔"
-              />
-            </label>
-            <label class="field wide">
-              <span>备注</span>
-              <el-input v-model="draft.remark" size="small" type="textarea" :rows="2" />
-            </label>
-          </div>
-
-          <!-- 件号解析的结果：认得出就说填了哪几项，认不出就说为什么不填 -->
-          <p v-if="guessInfo" class="guess" :class="{ bad: !guessInfo.ok }">
-            <span class="guess-title">{{ guessInfo.ok ? '按件号填' : '未解析' }}</span>
-            <span class="guess-body">{{ guessInfo.title }}<template v-if="guessInfo.detail"> —— {{ guessInfo.detail }}</template></span>
-          </p>
-
-          <!-- 护套：往下能配什么 -->
-          <div v-if="draft.kind === '护套'" class="relations">
-            <div v-for="kind in ['端子', '防水栓', '盲堵']" :key="kind" class="relation">
-              <header>
-                <span class="rel-title">适配{{ kind }}</span>
-                <span class="count">{{ mates[kind]?.length ?? 0 }}</span>
-              </header>
-              <ul v-if="mates[kind]?.length" class="rel-list">
-                <li v-for="item in mates[kind]" :key="item.code">
-                  <span class="code mono">{{ item.code }}</span>
-                  <span class="name">{{ item.name }}</span>
-                  <span class="fill" />
-                  <span class="summary">{{ extraSummary(item) }}</span>
-                </li>
-              </ul>
-              <p v-else class="empty">
-                没有候选：填这条护套的「系列」，或给端子填同一个系列。系列为空不算匹配
-                （否则整个库都能配上，那是最危险的假阳性）。
-              </p>
-            </div>
-          </div>
-
-          <!-- 端子 / 防水栓 / 盲堵：反向能装进谁 -->
-          <div v-else class="relations">
-            <div class="relation">
-              <header>
-                <span class="rel-title">能装进这些护套</span>
-                <span class="count">{{ hosts.length }}</span>
-              </header>
-              <ul v-if="hosts.length" class="rel-list">
-                <li v-for="item in hosts" :key="item.code">
-                  <span class="code mono">{{ item.code }}</span>
-                  <span class="name">{{ item.name }}</span>
-                  <span class="fill" />
-                  <span class="summary">{{ extraSummary(item) }}</span>
-                </li>
-              </ul>
-              <p v-else class="empty">
-                还没有护套认它：同系列的护套会自动列出，跨系列要写进这条的「适配覆盖」。
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PartInspector
+        :part="draft"
+        :is-new="isNew"
+        :dirty="dirty"
+        :guess-info="guessInfo"
+        :mates="mates"
+        :hosts="hosts"
+        :series-options="seriesOptions"
+        :fits-text="fitsText"
+        @update:part="draft = $event"
+        @update:fits-text="fitsText = $event"
+        @code-change="onCodeChange"
+        @kind-change="onKindChange"
+        @parse="parseCode"
+        @copy="copyCode"
+        @select="select"
+      />
     </div>
 
     <BatchImportDialog v-model="showImport" @imported="afterImport" />
@@ -589,10 +509,14 @@ watch(
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
+}
+
+.search {
+  width: 250px;
 }
 
 .fill {
@@ -605,6 +529,7 @@ watch(
   display: flex;
   gap: 8px;
   padding: 8px;
+  background: var(--bg);
 }
 
 .pane {
@@ -617,168 +542,7 @@ watch(
 }
 
 .list-pane {
-  width: 380px;
+  width: 190px;
   flex: none;
-}
-
-.detail-pane {
-  flex: 1;
-  min-width: 0;
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  min-height: 32px;
-}
-
-.pane-title {
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.count {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.dirty {
-  font-size: 12px;
-  color: var(--card-warn);
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--muted);
-  max-width: 52%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 右栏「适配 xxx / 能装进这些护套」列表里那句摘要 */
-.summary {
-  font-size: 11px;
-  color: var(--hint-text);
-  flex: none;
-}
-
-.detail {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 12px;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 12px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.field > span {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.field.wide {
-  grid-column: span 3;
-}
-
-.code-line {
-  display: flex;
-  gap: 6px;
-}
-
-.code-line :deep(.el-input) {
-  flex: 1;
-  min-width: 0;
-}
-
-.guess {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 5px 8px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--row-hover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.guess.bad {
-  color: var(--muted);
-}
-
-.guess-title {
-  flex: none;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.guess.bad .guess-title {
-  color: var(--card-warn);
-}
-
-.guess-body {
-  min-width: 0;
-}
-
-.relations {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.relation header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.rel-title {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.rel-list {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rel-list li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 2px;
-  font-size: 12px;
-}
-
-.empty {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 </style>

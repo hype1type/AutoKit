@@ -1,0 +1,287 @@
+<script setup lang="ts">
+/**
+ * 电器库中间卡片墙（方案 B）。
+ *
+ * 纯展示 + emit select：卡片上的图形只认 `kind` 和 `cavities`，规格摘要复用
+ * `electricForm` 的 `partSummary`，前端不另算适配关系（那在后端算）。
+ */
+import type { PartRow } from '../../api/electric'
+import { kindChipClass, partSummary } from '../../ui/electricForm'
+import PartGlyph from './PartGlyph.vue'
+
+defineProps<{
+  rows: PartRow[]
+  active: string
+  title: string
+  subtitle: string
+  emptyText: string
+}>()
+
+const emit = defineEmits<{
+  select: [code: string]
+}>()
+
+function specChips(part: PartRow): string[] {
+  return partSummary(part)
+    .split(' · ')
+    .filter(Boolean)
+    .slice(0, 4)
+}
+
+function footText(part: PartRow): string {
+  if (part.kind === '护套') return part.sealing || `${part.cavities ?? '—'} 孔`
+  if (part.kind === '端子') return part.gender || '端子'
+  return part.sealing || part.gender || part.series || '—'
+}
+</script>
+
+<template>
+  <section class="pane board">
+    <div class="board-head">
+      <b>{{ title }}</b>
+      <span class="sub">{{ subtitle }}</span>
+      <span class="fill" />
+      <span class="sort-hint">按类别 / 系列展示</span>
+    </div>
+    <div v-if="rows.length" class="grid scroll">
+      <article
+        v-for="row in rows"
+        :key="row.code"
+        class="card"
+        :class="{ active: row.code === active }"
+        @click="emit('select', row.code)"
+      >
+        <div class="card-top">
+          <PartGlyph :kind="row.kind" :cavities="row.cavities" />
+          <span class="kind" :class="kindChipClass(row.kind)">{{ row.kind }}</span>
+        </div>
+        <div class="card-text">
+          <div class="code mono" :title="row.code">{{ row.code }}</div>
+          <div class="name" :title="row.name">{{ row.name || '（无名）' }}</div>
+        </div>
+        <div class="specs">
+          <span v-for="(item, at) in specChips(row)" :key="at" class="spec">{{ item }}</span>
+        </div>
+        <div class="card-foot">
+          <span class="foot-left">{{ footText(row) }}</span>
+          <span class="foot-right">详情 →</span>
+        </div>
+      </article>
+    </div>
+    <div v-else class="empty">
+      <b>没有匹配的电器件</b>
+      <span>{{ emptyText }}</span>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.board {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 6px);
+  overflow: hidden;
+}
+
+.board-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 8px;
+}
+
+.board-head b {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.board-head .sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--hint-text, var(--muted));
+}
+
+.fill {
+  flex: 1;
+}
+
+.sort-hint {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(182px, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 9px);
+  background: var(--panel);
+  padding: 9px;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s, transform 0.12s;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card:hover {
+  border-color: var(--border-strong, var(--line-strong));
+  box-shadow: 0 1px 3px rgba(25, 35, 55, 0.08);
+  transform: translateY(-1px);
+}
+
+.card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel));
+}
+
+.card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.kind {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.k-shield {
+  background: var(--kind-shield-bg);
+  color: var(--kind-shield-fg);
+}
+
+.k-term {
+  background: var(--kind-term-bg);
+  color: var(--kind-term-fg);
+}
+
+.k-seal {
+  background: var(--kind-seal-bg);
+  color: var(--kind-seal-fg);
+}
+
+.k-plug {
+  background: var(--kind-plug-bg);
+  color: var(--kind-plug-fg);
+}
+
+.card-text {
+  min-width: 0;
+}
+
+.code {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text2, var(--text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 1px;
+}
+
+.spec {
+  font-size: 9.5px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  color: var(--hint-text, var(--muted));
+}
+
+.foot-left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot-right {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent-deep, var(--accent));
+  font-weight: 600;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--hint-text, var(--muted));
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.empty b {
+  font-size: 12.5px;
+  color: var(--text2, var(--text));
+}
+</style>

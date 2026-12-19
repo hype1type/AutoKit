@@ -1,235 +1,248 @@
 <script setup lang="ts">
 /**
- * 电器库左栏目录：类别筛选段 + 件清单。
+ * 电器库左栏导览（方案 B）：类别 + 系列快捷筛选 + 库内统计。
  *
- * **只画 + emit**：选中哪条、筛哪一档归 `ElectricView` —— 切换时可能要先
- * 「有未保存的改动，换一条就丢了」那次确认，那个判断只有视图做得来。
+ * **只画 + emit**：当前筛哪一档、选哪一条归 `ElectricView` —— 切换时可能要先过
+ * 「当前这条有未保存的改动」那一次确认，判断只有视图做得来。
  *
- * 两行一条，不是一行：
- *   第一行  件号（等宽、完整）                          类别章
- *   第二行  名称（正文色，主信息）              名称没说过的补充（端子的线径）
- *
- * 行类名叫 `item` 不叫 `row`：`row` 是 `base.css` 里的**全局**工具类，带
- * `display:flex`，组件里不写 `display` 就压不掉它 —— 两行会被并成一行，
- * 件号与名称各截一半（电器库和线束目录都踩过这一脚）。
+ * 类别计数来自后端 `electric_counts`（按关键字过滤、不含类别条件），所以 0 也显示：
+ * 「盲堵 0」本身是「这库里没有」这个答案。系列快捷筛选是前端对已取回的列表做二次筛。
  */
+import { computed } from 'vue'
+
 import type { PartRow } from '../../api/electric'
-import { extraSummary, kindChipClass, PART_KINDS } from '../../ui/electricForm'
+import { kindChipClass, PART_KINDS } from '../../ui/electricForm'
 
-/** `''` = 全部。与后端「空串表示不限类别」对齐。 */
-const ALL = ''
-
-defineProps<{
+const props = defineProps<{
+  /** 已经按关键字 + 类别筛过、但还没按系列筛的行：用于判断哪些系列当前有件。 */
   rows: PartRow[]
-  /** 当前选中的件号；`''` = 没选。 */
-  active: string
   /** 当前类别筛子；`''` = 全部。 */
   kindFilter: string
+  /** 当前系列筛子；`''` = 全部。 */
+  seriesFilter: string
   /** 各类别条数（按关键字过滤后，不含类别条件）。 */
   counts: Record<string, number>
   /** 关键字命中的总条数。 */
   total: number
-  /** 列表为空时那句话（「这一档没有件」与「库里还没有件」不是一回事）。 */
-  emptyText: string
+  /** 当前筛选后的可见条数（含系列筛）。 */
+  visibleCount: number
+  /** 库里出现过的系列（后端下拉候选）。 */
+  seriesOptions: string[]
 }>()
 
 const emit = defineEmits<{
-  select: [code: string]
   pickKind: [kind: string]
+  pickSeries: [series: string]
 }>()
+
+const availableSeries = computed(
+  () => new Set(props.rows.map((row) => row.series).filter((series) => Boolean(series)))
+)
 </script>
 
 <template>
-  <div class="seg">
+  <aside class="part-nav">
+    <div class="nav-title">类别</div>
     <button
       type="button"
-      class="seg-btn"
-      :class="{ on: kindFilter === ALL }"
-      @click="emit('pickKind', ALL)"
+      class="cat"
+      :class="{ on: kindFilter === '' }"
+      @click="emit('pickKind', '')"
     >
-      全部<b>{{ total }}</b>
+      <span class="dot accent" />
+      <span>全部</span>
+      <em>{{ total }}</em>
     </button>
     <button
       v-for="kind in PART_KINDS"
       :key="kind"
       type="button"
-      class="seg-btn"
-      :class="{ on: kindFilter === kind, empty: (counts[kind] ?? 0) === 0 }"
+      class="cat"
+      :class="{ on: kindFilter === kind }"
       @click="emit('pickKind', kind)"
     >
-      {{ kind }}<b>{{ counts[kind] ?? 0 }}</b>
+      <span class="dot" :class="kindChipClass(kind)" />
+      <span>{{ kind }}</span>
+      <em>{{ counts[kind] ?? 0 }}</em>
     </button>
-  </div>
 
-  <div class="list scroll">
-    <article
-      v-for="row in rows"
-      :key="row.code"
-      class="item"
-      :class="{ active: row.code === active }"
-      @click="emit('select', row.code)"
-    >
-      <div class="l1">
-        <span class="code mono" :title="row.code">{{ row.code }}</span>
-        <span class="kind" :class="kindChipClass(row.kind)">{{ row.kind }}</span>
-      </div>
-      <div class="l2">
-        <span class="name" :title="row.name">{{ row.name || '（无名）' }}</span>
-        <span class="extra">{{ extraSummary(row) }}</span>
-      </div>
-    </article>
-    <el-empty v-if="!rows.length" :description="emptyText" :image-size="70" />
-  </div>
+    <div class="divider" />
+    <div class="nav-title">系列</div>
+    <div class="series">
+      <button
+        type="button"
+        class="chip"
+        :class="{ on: seriesFilter === '' }"
+        @click="emit('pickSeries', '')"
+      >
+        全部
+      </button>
+      <button
+        v-for="series in seriesOptions"
+        :key="series"
+        type="button"
+        class="chip"
+        :class="{
+          on: seriesFilter === series,
+          empty: !availableSeries.has(series) && seriesFilter !== series
+        }"
+        :title="availableSeries.has(series) ? `只看系列 ${series}` : `当前筛选下没有 ${series} 系列`"
+        @click="emit('pickSeries', seriesFilter === series ? '' : series)"
+      >
+        {{ series }}
+      </button>
+    </div>
+
+    <div class="divider" />
+    <div class="nav-title">统计</div>
+    <div class="stats">
+      库内共 <b>{{ total }}</b> 个件<br />
+      当前筛选 <b>{{ visibleCount }}</b> 个件
+    </div>
+  </aside>
 </template>
 
 <style scoped>
-/* 类别筛选：带计数，0 也留着（「盲堵 0」就是这库里没有） */
-.seg {
-  flex: none;
-  display: flex;
-  gap: 5px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.seg-btn {
-  flex: none;
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--panel);
-  color: var(--muted);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.seg-btn b {
-  margin-left: 3px;
-  font-weight: 600;
-  color: var(--sep-text);
-}
-
-.seg-btn:hover {
-  background: var(--row-hover);
-}
-
-.seg-btn.on {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.seg-btn.on b {
-  color: var(--accent);
-}
-
-/* 这一档是 0：还能点（看到空列表也是答案），但先淡下去。
-   正在选中的那一档不淡 —— 它现在是滤镜本身，淡了就看不出「我筛的是空的」。 */
-.seg-btn.empty:not(.on) {
-  opacity: 0.45;
-}
-
-.list {
+.part-nav {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 9px 12px;
+  background: var(--panel-2);
 }
 
-.item {
-  padding: 5px 10px 6px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  box-shadow: inset 2px 0 0 transparent;
+.nav-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--hint-text, var(--muted));
+  letter-spacing: 0.5px;
+  padding: 3px 6px 5px;
 }
 
-.item:hover {
-  background: var(--row-hover);
-}
-
-.item.active {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--row-mark);
-}
-
-.l1 {
+.cat {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text2, var(--text));
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
 }
 
-.l2 {
+.cat:hover {
+  background: var(--color-surface-hover, var(--row-hover));
+}
+
+.cat.on {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--accent-deep, var(--accent));
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(25, 35, 55, 0.05);
+}
+
+.cat em {
+  margin-left: auto;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--hint-text, var(--faint));
+}
+
+.cat.on em {
+  color: var(--accent);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+  background: var(--muted);
+}
+
+.dot.accent {
+  background: var(--accent);
+}
+
+.dot.k-shield {
+  background: var(--kind-shield-fg);
+}
+
+.dot.k-term {
+  background: var(--kind-term-fg);
+}
+
+.dot.k-seal {
+  background: var(--kind-seal-fg);
+}
+
+.dot.k-plug {
+  background: var(--kind-plug-fg);
+}
+
+.divider {
+  height: 1px;
+  background: var(--border);
+  margin: 7px 4px;
+  opacity: 0.7;
+}
+
+.series {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 1px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px;
 }
 
-/* 件号：第一行只放它和类别章，所以 380px 的栏里最长的 DJ621—E6.3B/BS2—H（112px）也读得全 */
-.code {
-  font-size: 12px;
-  line-height: 17px;
+.chip {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s, opacity 0.12s;
+}
+
+.chip:hover {
+  border-color: var(--border-strong, var(--line-strong));
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* 类别章靠右：几行竖着成一列，扫的时候不用横着找 */
-.kind {
-  flex: none;
-  margin-left: auto;
-  padding: 0 5px;
-  border-radius: 3px;
-  font-size: 11px;
-  line-height: 16px;
+.chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-border, var(--border));
+  color: var(--accent-deep, var(--accent));
+  font-weight: 650;
 }
 
-.k-shield {
-  background: var(--kind-shield-bg);
-  color: var(--kind-shield-fg);
+.chip.empty:not(.on) {
+  opacity: 0.45;
 }
 
-.k-term {
-  background: var(--kind-term-bg);
-  color: var(--kind-term-fg);
+.stats {
+  padding: 2px 6px;
+  font-size: 10.5px;
+  line-height: 1.8;
+  color: var(--muted);
 }
 
-.k-seal {
-  background: var(--kind-seal-bg);
-  color: var(--kind-seal-fg);
-}
-
-.k-plug {
-  background: var(--kind-plug-bg);
-  color: var(--kind-plug-fg);
-}
-
-/* 名称是主信息（找件先认「几孔什么护套」），所以正文色、12px，不再是 11px 灰字 */
-.name {
-  font-size: 12px;
-  line-height: 16px;
+.stats b {
+  font-family: var(--font-mono);
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 右边只留名称没说过的（端子的线径区间）；护套的名称自带孔数/系列/公母，这里是空的 */
-.extra {
-  flex: none;
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--hint-text);
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 </style>
