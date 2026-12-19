@@ -27,6 +27,7 @@ pub mod parts;
 pub mod search;
 pub mod pdf;
 pub mod print;
+pub mod readonly;
 pub mod settings;
 pub mod symbols;
 pub mod system;
@@ -43,7 +44,8 @@ pub mod connector_code;
 #[allow(clippy::too_many_lines)]
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
-    tauri::generate_handler![
+    // 显式标成函数指针/`Fn` 类型，给 `generate_handler!` 生成的闭包推断泛型 `R`
+    let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![
         system::ping,
         system::app_info,
         system::open_data_dir,
@@ -341,5 +343,17 @@ catalog::catalog_audit,
         connector_code::connector_code_book_import,
         connector_code::connector_code_current,
         connector_code::connector_code_set_current,
-    ]
+    ];
+
+    // 离线注册的只读闸门：注册码没通过时，业务写命令一律在派发前拦下。
+    // 挂在这里而不是逐个命令体里判断，是为了以后新增命令默认受保护（白名单见 readonly.rs）。
+    move |invoke: tauri::ipc::Invoke<R>| {
+        if readonly::blocked_when_readonly(invoke.message.command()) {
+            invoke
+                .resolver
+                .respond::<()>(Err(tauri::ipc::InvokeError::from(readonly::MESSAGE)));
+            return true;
+        }
+        dispatch(invoke)
+    }
 }

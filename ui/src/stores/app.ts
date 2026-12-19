@@ -15,6 +15,7 @@ import { saveUi, setTopmost, uiState } from '../api/settings'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { setRegexSearch } from '../ui/query'
 import { listPages } from '../api/pages'
+import { licenseStatus, type LicenseView } from '../api/maintenance'
 import { errorText } from '../api/ipc'
 import {
   createProject as createProjectApi,
@@ -71,6 +72,12 @@ export const useAppStore = defineStore('app', {
   state: () => ({
     /** 启动时从后端取一次的应用信息（标题/版本/数据目录）。 */
     info: null as AppInfo | null,
+    /**
+     * 离线注册状态。`licenseLoaded` 为 false（启动读取中）时按「还不知道」处理，
+     * 不闪只读条；读失败时 `license` 保持 null，按未注册只读。
+     */
+    license: null as LicenseView | null,
+    licenseLoaded: false,
     /** 当前工具 id，见 views/registry.ts。 */
     activeTool: 'parser',
     /** 状态栏那句话（成功/失败都走这里，跟旧版一致）。 */
@@ -137,7 +144,9 @@ export const useAppStore = defineStore('app', {
     /** 只留图标那一档（`Sidebar.vue` 用它切 `.mini` 样式）。 */
     sidebarMini: (state) => state.sidebarMode === 'mini',
     /** 当前项目那一行（没有就是 undefined）。 */
-    project: (state) => state.projects.find((item) => item.id === state.projectId)
+    project: (state) => state.projects.find((item) => item.id === state.projectId),
+    /** 注册码校验不通过：所有界面只读，不能修改数据。 */
+    readOnly: (state) => state.licenseLoaded && !state.license?.ok
   },
   actions: {
     async boot() {
@@ -145,6 +154,7 @@ export const useAppStore = defineStore('app', {
         const pong = await ping()
         this.info = await appInfo()
         this.ready = pong === 'pong'
+        await this.loadLicense()
         // 搜索正则开关是界面偏好，启动就读一次，免得进设置页才生效
         void uiExtraGet<boolean>('searchRegex')
           .then((on) => setRegexSearch(on === true))
@@ -188,6 +198,24 @@ export const useAppStore = defineStore('app', {
         this.ready = false
         this.setStatus(`后端未就绪：${errorText(err)}`, 'error')
       }
+    },
+    /**
+     * 读一次注册状态。读不到按未注册处理（宁可按只读锁住，也不放开写）。
+     * 不在这里改状态栏：启动流程后面有统一提示。
+     */
+    async loadLicense() {
+      try {
+        this.license = await licenseStatus()
+      } catch {
+        this.license = null
+      } finally {
+        this.licenseLoaded = true
+      }
+    },
+    /** 设置页保存注册码后同步全局：成功的话整站立即解除只读。 */
+    applyLicense(view: LicenseView) {
+      this.license = view
+      this.licenseLoaded = true
     },
     async loadPageTools() {
       try {

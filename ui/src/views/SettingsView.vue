@@ -119,6 +119,7 @@ async function reload() {
     paths.value = await pathsView()
     license.value = await licenseStatus()
     licenseInput.value = license.value.code
+    app.applyLicense(license.value)
   } catch (err) {
     toastError(err, '读取设置失败')
   }
@@ -219,6 +220,8 @@ async function copyDiag() {
 async function doSaveLicense() {
   try {
     license.value = await saveLicense(licenseInput.value)
+    licenseInput.value = license.value.code
+    app.applyLicense(license.value)
     app.setStatus(license.value.hint, license.value.ok ? 'ok' : 'error')
   } catch (err) {
     app.setStatus(String(err), 'error')
@@ -573,7 +576,7 @@ onMounted(async () => {
                 </el-tag>
               </div>
               <SettingRow label="注册码" block desc="粘贴新的注册码后点击保存即可更新授权信息">
-                <div class="row-line">
+                <div class="row-line" data-readonly-allow>
                   <el-input v-model="licenseInput" class="mono license-input" placeholder="粘贴注册码" />
                   <el-button type="primary" @click="doSaveLicense">保存注册码</el-button>
                 </div>

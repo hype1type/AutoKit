@@ -16,10 +16,17 @@ import Sidebar from './components/Sidebar.vue'
 import SidebarHandle from './components/sidebar/SidebarHandle.vue'
 import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
+import { useReadonlyGuard } from './composables/useReadonlyGuard'
 import { useHotkeys } from './ui/hotkeys'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
+useReadonlyGuard()
+const readOnlyText = computed(() =>
+  app.license?.hint === '注册码跟这台机器对不上'
+    ? '注册码跟这台机器对不上，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
+    : '尚未注册，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
+)
 const current = computed(() => findTool(app.activeTool) ?? null)
 const showHelp = ref(false)
 const showFind = ref(false)
@@ -88,7 +95,7 @@ onMounted(() => void app.boot())
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ 'is-readonly': app.readOnly }">
     <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
          卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
     <Sidebar v-show="!sidebarHidden" />
@@ -96,6 +103,12 @@ onMounted(() => void app.boot())
 
     <div class="main-col">
       <TitleBar />
+      <div v-if="app.readOnly" class="ro-banner" role="status">
+        <span class="ro-badge">只读</span>
+        <span class="ro-text">{{ readOnlyText }}</span>
+        <span class="fill" />
+        <button type="button" class="ro-link" @click="app.setTool('settings')">去「设置 → 注册」</button>
+      </div>
       <main class="content">
         <template v-if="current">
           <ProjectWelcome v-if="awaitingProject" />
@@ -163,6 +176,53 @@ onMounted(() => void app.boot())
   flex-direction: column;
   overflow: hidden;
   background: var(--color-surface);
+}
+
+/* 离线注册只读提示条：内容区顶部一条，切页时一直在 */
+.ro-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+}
+
+.ro-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #fff;
+  background: var(--color-warning);
+}
+
+.ro-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ro-link {
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  background: var(--color-surface);
+  color: var(--color-warning);
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ro-link:hover {
+  border-color: var(--color-warning);
 }
 
 .statusbar {
