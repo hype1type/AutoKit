@@ -141,14 +141,15 @@ describe('主干分叉：长的那支当主轴，另一支记下来', () => {
     } as never)
   }
 
-  it('主轴选段数更多的那支，短支进 forks 而不是消失', () => {
+  it('主轴选段数更多的那支，短支并进独立车道，整张图不丢设备', () => {
     const data = board()
-    // 主轴走 n-2 → n-5 → n-6，图上应该有 CN1、CN3、CN4、CN5（CN2 属于短支，画不下）
-    expect(data.houses.map((item) => item.code).sort()).toEqual(['CN1', 'CN3', 'CN4', 'CN5'])
-    expect(data.forks).toHaveLength(1)
-    expect(data.forks[0].label).toContain('另 1 支')
-    expect(data.forks[0].label).toContain('2 段')
-    expect(data.forks[0].label).toContain('1 台')
+    // 主轴走 n-2 → n-5 → n-6，短支 n-2 → n-3 → n-4 并到下面的车道，不再以断口形式丢掉
+    expect(data.houses.map((item) => item.code).sort()).toEqual(['CN1', 'CN2', 'CN3', 'CN4', 'CN5'])
+    expect(data.forks).toHaveLength(0)
+    const mainHouse = data.houses.find((item) => item.code === 'CN3')!
+    const laneHouse = data.houses.find((item) => item.code === 'CN2')!
+    expect(laneHouse.baseY).toBeGreaterThan(mainHouse.baseY + 100)
+    expect(data.bridges.length).toBeGreaterThan(0)
   })
 })
 

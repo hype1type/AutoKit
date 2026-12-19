@@ -1,0 +1,412 @@
+.board {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  background: var(--sheet-bg, #fbfcfd);
+}
+
+.board.full {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  height: auto;
+}
+
+.bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  background: var(--panel, #fff);
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scope select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 4px;
+  background: var(--panel, #fff);
+  color: var(--text, #1f2430);
+  font: inherit;
+  font-size: 12px;
+  max-width: 150px;
+}
+
+.only {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.only input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.ctx {
+  flex: 1 1 100px;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 4px;
+  background: var(--panel, #fff);
+  color: var(--text, #1f2430);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: var(--accent, #4a69bd);
+  color: var(--accent, #4a69bd);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  border-color: var(--border, #d9dee5);
+  color: var(--muted, #6b7280);
+}
+
+.btn.wide {
+  padding: 0 10px;
+}
+
+.btn.on {
+  border-color: var(--accent, #4a69bd);
+  color: var(--accent, #4a69bd);
+  background: var(--accent-soft, #eef2fb);
+}
+
+/*
+ * 分支点面板。不是「树」也不是「图」，是这两者之间那张**账本**：
+ * 哪几处、距根多少、分出几根、留下的束有多粗。
+ * 缩到 18% 时图上环只有两三像素，人得先能在这儿看清有几处，再决定去图上核哪一处。
+ */
+.branch-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 268px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 6px;
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
+  font-size: 11.5px;
+  overflow: hidden;
+}
+
+.bp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+}
+
+.bp-head .em {
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+/* 「二级分支」这一节和上面的主干分支点分开：它不算断面账 */
+.bp-head.sub {
+  margin-top: 6px;
+  border-top: 1px solid var(--border, #d9dee5);
+}
+
+.bp-head .x {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.bp-tip {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+.branch-panel ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.branch-panel li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-panel li:hover {
+  background: var(--row-hover, #f3f6fb);
+}
+
+.branch-panel li.on {
+  background: var(--accent-soft, #eef2fb);
+  box-shadow: inset 2px 0 0 var(--accent, #4a69bd);
+}
+
+.branch-panel li.warn {
+  color: var(--danger, #d93b30);
+}
+
+/* 校验清单是「一句话一条」，不是四列表：单列 + 省略号，长标题不换行 */
+.branch-panel.check li {
+  grid-template-columns: 1fr;
+}
+
+.branch-panel.check li .bp-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 工艺类提醒（压接根数、包扎这类「装得出来但装不好」）单独标一下：
+   它和电气错的处理方式不一样 —— 电气错要改接线，工艺的改施工。 */
+.bp-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(140, 160, 190, 0.18);
+  color: var(--muted, #6b7280);
+  font-size: 9px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.branch-panel li.bad {
+  color: var(--danger, #d93b30);
+}
+
+.btn.bad {
+  border-color: var(--danger, #d93b30);
+  color: var(--danger, #d93b30);
+}
+
+.bp-name {
+  font-weight: 600;
+}
+
+.bp-mm,
+.bp-dia {
+  color: var(--muted, #6b7280);
+}
+
+.bp-dia {
+  text-align: right;
+  min-width: 46px;
+}
+
+.zval {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted, #6b7280);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--sheet-bg, #fbfcfd);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted, #6b7280);
+  background: rgba(251, 252, 253, 0.86);
+  pointer-events: none;
+}
+
+/* 走线面板打开时，右下角的断面卡往左让一让，别把面板压住 */
+.stage.trace-on .spot {
+  right: 324px;
+}
+
+/* 分支点卡片：点主干上的环弹出来，说的是这一点的断面账 */
+.spot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 272px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 18px var(--shadow, rgba(31, 36, 48, 0.1));
+  font-size: 12px;
+  color: var(--text, #1f2430);
+}
+
+.spot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.spot-head b {
+  font-size: 12.5px;
+}
+
+.chip {
+  padding: 1px 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  background: #eef2f8;
+  color: #4a5568;
+}
+
+.chip.warn {
+  background: #fdecea;
+  color: #c62828;
+}
+
+.chip.info {
+  background: #fff4e5;
+  color: #e65100;
+}
+
+.spot-head .x {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--muted, #6b7280);
+}
+
+.spot-body {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.spot-body > div {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+
+dl dt {
+  color: var(--muted, #6b7280);
+  font-size: 11.5px;
+}
+
+dl dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.em {
+  color: var(--muted, #6b7280);
+}
+
+.spot-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--danger, #c62828);
+}
+
+.spot-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/*
+ * 暗色主题里还剩下的几处「浅底」：芯片底、遮罩、面板阴影。
+ * 别的都走 `--panel/--sheet-bg/--row-hover/--accent-soft/--danger` 这些变量了，
+ * 只有这几块是**语义色**（好/提醒/出错），浅色纸上是淡底 + 深字，深色纸上必须反过来 ——
+ * 淡底 #fdecea 放在 #1a1d22 上会亮得刺眼，而且和旁边的图不是一套。
+ */
+:root[data-theme='dark'] .chip {
+  background: #2b3038;
+  color: #c8d0dc;
+}
+
+:root[data-theme='dark'] .chip.warn {
+  background: #3b2224;
+  color: #ff9c98;
+}
+
+:root[data-theme='dark'] .chip.info {
+  background: #3a2c1b;
+  color: #ffbe7a;
+}
+
+:root[data-theme='dark'] .mask {
+  background: rgba(22, 25, 30, 0.86);
+  color: var(--muted, #9aa3b2);
+}

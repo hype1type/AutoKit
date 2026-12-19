@@ -1,0 +1,132 @@
+.branch-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 268px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 6px;
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
+  font-size: 11.5px;
+  overflow: hidden;
+}
+
+.bp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+}
+
+.bp-head .em {
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+/* 「二级分支」这一节和上面的主干分支点分开：它不算断面账 */
+.bp-head.sub {
+  margin-top: 6px;
+  border-top: 1px solid var(--border, #d9dee5);
+}
+
+.bp-head .x {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.bp-tip {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+}
+
+.branch-panel ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.branch-panel li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-panel li:hover {
+  background: var(--row-hover, #f3f6fb);
+}
+
+.branch-panel li.on {
+  background: var(--accent-soft, #eef2fb);
+  box-shadow: inset 2px 0 0 var(--accent, #4a69bd);
+}
+
+.branch-panel li.warn {
+  color: var(--danger, #d93b30);
+}
+
+/* 校验清单是「一句话一条」，不是四列表：单列 + 省略号，长标题不换行 */
+.branch-panel.check li {
+  grid-template-columns: 1fr;
+}
+
+.branch-panel.check li .bp-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 工艺类提醒（压接根数、包扎这类「装得出来但装不好」）单独标一下：
+   它和电气错的处理方式不一样 —— 电气错要改接线，工艺的改施工。 */
+.bp-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(140, 160, 190, 0.18);
+  color: var(--muted, #6b7280);
+  font-size: 9px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.branch-panel li.bad {
+  color: var(--danger, #d93b30);
+}
+
+.btn.bad {
+  border-color: var(--danger, #d93b30);
+  color: var(--danger, #d93b30);
+}
+
+.bp-name {
+  font-weight: 600;
+}
+
+.bp-mm,
+.bp-dia {
+  color: var(--muted, #6b7280);
+}
+
+.bp-dia {
+  text-align: right;
+  min-width: 46px;
+}

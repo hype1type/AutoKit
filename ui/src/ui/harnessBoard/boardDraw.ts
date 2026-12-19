@@ -9,8 +9,9 @@
  * 2. **文字落在线的侧面，不压线、不断线**。竖走贴线左侧，横走贴线上方。
  * 3. **数字只标在线上**（段长写主干段上方、吊线长写吊线旁），不压任何框。
  */
-import type { Board, BoardBranch, BoardFork, BoardHouse } from './boardModel'
+import type { Board, BoardHouse } from './boardModel'
 import { CELL_H, CELL_W, HEAD_H, HEAD_PAD, TRUNK_Y } from './boardModel'
+import { runWidthAt } from './boardHit'
 import type { PinFocus } from './issueFocus'
 import { cavityCell } from './housingTemplate'
 
@@ -22,124 +23,10 @@ import { cavityCell } from './housingTemplate'
  * 一整套**同色相、提亮度**的映射，只有和底色几乎同色的那根（深色纸上是「黑」）额外描一圈反差边
  * —— 和浅色纸上「白线描灰边」是同一条规矩：颜色照实，靠边线让它可见。
  */
-export interface BoardPalette {
-  /** 主干、汇总线、吊线的墨色。 */
-  ink: string
-  /** 纸（画布底色、空心环/断口的内芯）。 */
-  sheet: string
-  /**
-   * 护套的底色。比纸亮（浅色纸）/ 亮一档（深色纸），让一件在空处也有个「面」。
-   *
-   * 孔**不用**这个色：孔是白的（= 纸色），所以孔看起来是挖穿的空腔 —— 这是跑道图形的
-   * 关键一笔，孔和护套底一个色就成了一片糊。
-   */
-  houseFill: string
-  /**
-   * 母头孔圈的描边色（公头用 `muted`，比它实一档）。
-   *
-   * 一台上光孔就有八圈，孔边要是和护套外框一个份量，件看起来就是一叠圆环。
-   */
-  pinEdge: string
-  muted: string
-  /** 正在看的那一处（分支点、二级环）：强调色。 */
-  accent: string
-  /** 并接点：紫色实心点。和分支点的空心环、断口的橙色虚线都不同。 */
-  splice: string
-  /** 段长数字这类「次要但要读」的字。 */
-  dimText: string
-  /** 空置孔的叉。 */
-  freePin: string
-  /** 被挑出来的孔（校验提醒聚焦）的孔号块底。 */
-  hotFill: string
-  danger: string
-  ok: string
-  info: string
-  /**
-   * 和纸几乎同色的那一种导线颜色 + 它的描边色（`null` = 这纸上不需要描边）。
-   * 浅色纸上是「白」，深色纸上是「黑」。
-   */
-  halo: { color: string; edge: string } | null
-  wire: Record<string, string>
-  wireUnknown: string
-}
-
-const PALETTE_LIGHT: BoardPalette = {
-  ink: '#1f2430',
-  sheet: '#fbfcfd',
-  houseFill: '#f4f7fc',
-  pinEdge: '#c8d0de',
-  muted: '#6b7280',
-  accent: '#3b58a5',
-  splice: '#6a4bb0',
-  dimText: '#3a4150',
-  freePin: '#c2c9d3',
-  hotFill: '#dce6fa',
-  danger: '#d93b30',
-  ok: '#2e7d32',
-  info: '#ef6c00',
-  halo: { color: '#ffffff', edge: '#8d94a1' },
-  wire: {
-    红: '#d93b30',
-    黑: '#1f2430',
-    白: '#ffffff',
-    蓝: '#1976d2',
-    绿: '#2e7d32',
-    黄: '#e6a400',
-    棕: '#8d6e63',
-    灰: '#9aa1ad',
-    橙: '#ef6c00',
-    紫: '#6a1b9a',
-    粉: '#d4518c'
-  },
-  wireUnknown: '#9aa1ad'
-}
-
-/**
- * 深色纸的取值和 `styles/base.css` 的 `--sheet-bg` / `--text` / `--muted` 同一档，别各写一套。
- * 导线只提亮、不改色相：数据说「绿」，看的还是绿，只是亮到黑底上看得见。
- *
- * 边框比 `--border`（#3a4048）亮一档：护套的底色就是纸色，框再和纸一个亮度，
- * 那一排接插件在没有吊线的地方就只剩一团糊 —— 纸深了，框得相应亮。
- */
-const PALETTE_DARK: BoardPalette = {
-  ink: '#e6e9ef',
-  sheet: '#1a1d22',
-  houseFill: '#1e2229',
-  pinEdge: '#48525f',
-  muted: '#9aa3b2',
-  accent: '#7f9be0',
-  splice: '#b49ae6',
-  dimText: '#c7cdd8',
-  freePin: '#5c6675',
-  hotFill: '#2c3b57',
-  danger: '#ef6b68',
-  ok: '#57b96a',
-  info: '#f29a3d',
-  halo: { color: '#1f2430', edge: '#6f7a8c' },
-  wire: {
-    红: '#ef5a4d',
-    黑: '#1f2430',
-    白: '#ffffff',
-    蓝: '#4c9be8',
-    绿: '#4caf50',
-    黄: '#f0b429',
-    棕: '#a98477',
-    灰: '#aab2be',
-    橙: '#ff8a3d',
-    紫: '#a86bd6',
-    粉: '#e87ab0'
-  },
-  wireUnknown: '#8b94a3'
-}
-
-/** 深色主题用哪套颜色。`dark` 未传就是浅色纸（导出永远走浅色纸，见 `BoardCanvas` 的导出）。 */
-export function paletteFor(dark: boolean | undefined): BoardPalette {
-  return dark === true ? PALETTE_DARK : PALETTE_LIGHT
-}
+import { paletteFor, type BoardPalette } from './boardPalette'
+export { paletteFor, type BoardPalette } from './boardPalette'
 
 const LABEL_FONT = '8.5px Consolas, "Microsoft YaHei", monospace'
-const HEAD_FONT = '600 9.5px Consolas, "Microsoft YaHei", monospace'
-const SUB_FONT = '8px Consolas, "Microsoft YaHei", monospace'
 const DIM_FONT = '9px Consolas, "Microsoft YaHei", monospace'
 
 const DOT_R = 2.6
@@ -343,199 +230,8 @@ export function pinLineHidden(house: BoardHouse, index: number): boolean {
 }
 
 /** `150` → `1.5`，`75` → `0.75`；空值不写 0。 */
-function gaugeText(wire: number | null): string {
-  if (wire === null) return ''
-  return (wire / 100).toFixed(2).replace(/0$/, '')
-}
-
-/** 端子线上的信号名最多留几个字：再长就压到隔壁那根线的字上了。 */
-const SIGNAL_MAX = 12
-
-/**
- * 端子线旁边那行字：`孔号-线径 颜色 信号名`，空的一律不写。
- *
- * 信号名优先用 `signal`（`CAN_H`），没填才退到功能描述（`常电电源`）——
- * 和功能视图、「只看这条回路」同一套口径，否则同一个孔在两种视图里会叫两个名字。
- * 拿不到信号名的孔不加尾巴，不为凑字段写占位符。
- */
-export function pinLabel(house: BoardHouse, index: number): string {
-  const pin = house.pins[index]
-  if (pin === undefined) return ''
-  const gauge = gaugeText(pin.wire)
-  const color = pin.color === '' ? '' : ` ${pin.color}${pin.color2 === '' ? '' : pin.color2}`
-  const signal = pin.signal !== '' ? pin.signal : pin.feature
-  const tail = signal === '' ? '' : ` ${signal.length > SIGNAL_MAX ? `${signal.slice(0, SIGNAL_MAX - 1)}…` : signal}`
-  return `${pin.no}${gauge === '' ? '' : `-${gauge}`}${color}${tail}`
-}
-
-/** 估一行字有多宽：中文按字号、西文按 0.55 个字号。只用来判断「放不放得下」。 */
-function textWidth(text: string, fontPx: number): number {
-  let wide = 0
-  for (const ch of text) wide += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? fontPx : fontPx * 0.55
-  return wide
-}
-
-/**
- * 放到画不下就截断加省略号。
- *
- * 端子线的字是**贴着这根线**写的，线长只有 84（`LINE_LEN`），`孔号-线径 颜色 信号名`
- * 四样凑齐很容易超。宁可截断信号名，也不能让两个字在图上叠成一团 ——
- * 叠了比少几个字更糟，人会读成一个别的信号。
- */
-export function fitText(text: string, maxPx: number, fontPx: number): string {
-  if (textWidth(text, fontPx) <= maxPx) return text
-  let out = ''
-  for (const ch of text) {
-    if (textWidth(`${out}${ch}…`, fontPx) > maxPx) break
-    out += ch
-  }
-  return `${out}…`
-}
-
-/**
- * 护套的圆角半径：矮件两头就是完整半圆（真胶囊），高件留一段直边。
- *
- * 一排孔的件高 48，`h/2` = 24 正好是半圆；8 孔竖排高 108，`h/2` 会把两侧一圆到底，
- * 底边连一段直的都不剩，舌/凹没地方站 —— 所以还要被 `w/2 - 6`（每边留 6 的直边）
- * 和 24 双重封顶。
- */
-function pillRadius(house: BoardHouse): number {
-  return Math.min(house.h / 2, house.w / 2 - 6, 24)
-}
-
-/**
- * 护套轮廓：跑道形 + 插合面的舌（公）/ 凹（母）。
- *
- * 舌/凹宽度不超过底边直段：窄到只剩一列孔的件也要留得出两边的直边，
- * 不然整条底边都被口吃掉，看起来像被啃了一角。
- */
-function pillPath(ctx: CanvasRenderingContext2D, house: BoardHouse): void {
-  const { x, y, w, h } = house
-  const r = pillRadius(house)
-  const cx0 = x + w / 2
-  /*
-   * 舌/凹的半宽必须**严格落在底边的直段里**（`x+r … x+w-r`）。
-   *
-   * 一开始按 `w*0.34` 给，78 宽的件算出 26 —— 比直段的一半（19）还宽，
-   * 路径从右下圆角一路往右折回去，底边整条自交，画出来就是「底边断了、旁边挂个拱」。
-   * 现在的式子保证舌两边各留 4 的直边，任何宽高比都不会折返。
-   */
-  const m = Math.max(6, Math.min(20, w / 2 - r - 4))
-  const d = 8
-  const k = 4
-
-  /*
-   * 舌/凹一律朝**插合面那一侧**：下挂件朝下、上挂件和串在主干上的件朝上。
-   *
-   * 只画在底边再靠翻转解决朝向，比写四套坐标干净：镜像只翻一次路径，
-   * 坐标烘焙进 path 之后外部照常 `fill()` / `stroke()`，不需要把这两个动作塞进来。
-   */
-  const flip = house.side === 'up' || house.side === 'on'
-  ctx.save()
-  if (flip) {
-    ctx.translate(0, 2 * (y + h / 2))
-    ctx.scale(1, -1)
-  }
-
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.lineTo(x + w - r, y)
-  ctx.arcTo(x + w, y, x + w, y + r, r)
-  ctx.lineTo(x + w, y + h - r)
-  ctx.arcTo(x + w, y + h, x + w - r, y + h, r)
-
-  if (house.gender === 'male') {
-    ctx.lineTo(cx0 + m, y + h)
-    ctx.lineTo(cx0 + m, y + h + d - k)
-    ctx.quadraticCurveTo(cx0 + m, y + h + d, cx0 + m - k, y + h + d)
-    ctx.lineTo(cx0 - m + k, y + h + d)
-    ctx.quadraticCurveTo(cx0 - m, y + h + d, cx0 - m, y + h + d - k)
-    ctx.lineTo(cx0 - m, y + h)
-  } else if (house.gender === 'female') {
-    ctx.lineTo(cx0 + m, y + h)
-    ctx.lineTo(cx0 + m, y + h - d + k)
-    ctx.quadraticCurveTo(cx0 + m, y + h - d, cx0 + m - k, y + h - d)
-    ctx.lineTo(cx0 - m + k, y + h - d)
-    ctx.quadraticCurveTo(cx0 - m, y + h - d, cx0 - m, y + h - d + k)
-    ctx.lineTo(cx0 - m, y + h)
-  }
-
-  ctx.lineTo(x + r, y + h)
-  ctx.arcTo(x, y + h, x, y + h - r, r)
-  ctx.lineTo(x, y + r)
-  ctx.arcTo(x, y, x + r, y, r)
-  ctx.closePath()
-  ctx.restore()
-}
-
-/**
- * 编号与型号：写在护套外、插合面那一侧。
- *
- * 为什么不在护套里：护套高度是按孔位算的，往里塞两行字就得给每台多留 38 的标题条，
- * 一条主干上十几台，那一条白白占掉的带子比孔区本身还高。挪到外面，一台矮掉 26 上下，
- * 而且编号离自己那台最近，不存在「这几行字是哪台的」。
- *
- * 上挂件写上方、下挂件写下方、左右两端的件写左右 —— 一律是**背离端子线**的那一侧：
- * 线从插合面的对面进来，字就写在插合面这边，谁也不会压着线。
- */
-function pillTitle(ctx: CanvasRenderingContext2D, house: BoardHouse, pal: BoardPalette): void {
-  const cx = house.x + house.w / 2
-  const cy = house.y + house.h / 2
-  /*
-   * 三行：编号、名称（有才写）、型号（始终显示，空写 —）。
-   * 以前名称有值时型号被吞掉；用户要在图上直接认件号，所以型号固定占一行。
-   */
-  const code = house.code
-  const name = house.name.trim()
-  const model = house.model.trim()
-  const subLines = name !== '' ? [name, model === '' ? '\u2014' : model] : [model === '' ? '\u2014' : model]
-  const lines = [code, ...subLines]
-  const LINE_H = 11
-
-  ctx.save()
-  ctx.font = HEAD_FONT
-  ctx.fillStyle = pal.ink
-  if (house.side === 'down') {
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    ctx.fillText(code, cx, house.y + house.h + 12)
-    ctx.font = SUB_FONT
-    ctx.fillStyle = pal.muted
-    for (let i = 0; i < subLines.length; i += 1) {
-      ctx.fillText(subLines[i], cx, house.y + house.h + 23 + i * LINE_H)
-    }
-  } else if (house.side === 'left' || house.side === 'right') {
-    const tx = house.side === 'left' ? house.x - 7 : house.x + house.w + 7
-    ctx.textAlign = house.side === 'left' ? 'right' : 'left'
-    ctx.textBaseline = 'top'
-    const top = cy - (lines.length * LINE_H) / 2
-    ctx.fillText(code, tx, top)
-    ctx.font = SUB_FONT
-    ctx.fillStyle = pal.muted
-    for (let i = 0; i < subLines.length; i += 1) {
-      ctx.fillText(subLines[i], tx, top + (i + 1) * LINE_H)
-    }
-  } else {
-    // `up` / `on`：护套上方是空白，行序从上到下 = 编号、名称、型号
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'bottom'
-    const bottom = house.y - 14
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const line = lines[i]
-      const y = bottom - (lines.length - 1 - i) * LINE_H
-      if (i === 0) {
-        ctx.font = HEAD_FONT
-        ctx.fillStyle = pal.ink
-      } else {
-        ctx.font = SUB_FONT
-        ctx.fillStyle = pal.muted
-      }
-      ctx.fillText(line, cx, y)
-    }
-  }
-  ctx.restore()
-}
-
+import { fitText, pinLabel, pillPath, pillRadius, pillTitle } from './boardCell'
+export { fitText, pinLabel } from './boardCell'
 /**
  * 一台接插件：护套 + 孔位 + 端子引线 + 汇总线 + 文字。
  *
@@ -591,7 +287,7 @@ function drawHouse(
         }
       } else {
         const ys = hotDots.map((at) => at.y)
-        ys.push(TRUNK_Y)
+        ys.push(house.baseY)
         rail = {
           x1: house.rail.x1,
           y1: Math.min(...ys),
@@ -814,7 +510,7 @@ function drawBranches(
           ? pal.info
           : pal.ink
     ctx.beginPath()
-    ctx.arc(item.x, TRUNK_Y, 4.6, 0, Math.PI * 2)
+    ctx.arc(item.x, item.y, 4.6, 0, Math.PI * 2)
     ctx.fillStyle = done ? pal.ok : pal.sheet
     ctx.fill()
     ctx.strokeStyle = color
@@ -847,7 +543,7 @@ function drawBranches(
         ctx.fillStyle = pal.muted
         ctx.textAlign = 'center'
         ctx.textBaseline = 'bottom'
-        ctx.fillText(text, item.x, TRUNK_Y - 8)
+        ctx.fillText(text, item.x, item.y - 8)
       }
     }
   }
@@ -948,39 +644,6 @@ function drawSideBranches(
 }
 
 /**
- * 点到二级（及以下）分支点的环了吗。
- *
- * 环只有 3.4 个世界单位，缩到 20% 时屏幕上两三个像素；所以容差和主干分支点同一套
- * （调用方按缩放放大），并且**环旁边的 `A1 60` 那行字也算热区** —— 缩小时字比环显眼。
- */
-export function hitSideBranch(
-  board: Board,
-  x: number,
-  y: number,
-  tol = 8
-): Board['sideBranches'][number] | null {
-  for (const item of board.sideBranches) {
-    if (Math.abs(x - item.x) <= tol && Math.abs(y - item.y) <= tol) return item
-    if (x >= item.x - tol && x <= item.x + 26 + tol && Math.abs(y - item.y) <= tol) return item
-  }
-  return null
-}
-
-/**
- * 点中并接点了吗。热区把右边那行「S1 1→3」也包进来 —— 缩小时字比点显眼。
- */
-export function hitSplice(board: Board, x: number, y: number, tol = 8): Board['splices'][number] | null {
-  for (const item of board.splices) {
-    if (!item.placed) continue
-    const onDot = Math.abs(x - item.x) <= tol && Math.abs(y - item.y) <= tol
-    // 名字那行字在点上方，也把它算进热区 —— 缩小时字比点显眼
-    const onLabel = x >= item.x - 2 && x <= item.x + 64 && Math.abs(y - item.labelY) <= 7
-    if (onDot || onLabel) return item
-  }
-  return null
-}
-
-/**
  * 并接点：一个**实心**小点，和分支点的空心环故意画得不一样。
  *
  * 分支点是几何分束（束在这里分成几股），并接点是电气压接（几根线在这里是通的）。
@@ -1074,15 +737,19 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
       if (cuts.runs !== null && !cuts.runs.has(run.id)) continue
       const hot = focus !== undefined && cuts.runs !== null
       ctx.save()
-      line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, run.width * lift, pal.ink, pal)
+      line(ctx, run.x1, run.y, run.x2, run.y, run.width * lift, pal.ink, pal)
       if (hot) {
         // 挑出来的段：中线再压一道高亮色（校验 = 强调蓝，走线 = 线色）
-        line(ctx, run.x1, board.trunk.y, run.x2, board.trunk.y, Math.max(run.width / 2.6, 1.4), hotColor, pal)
+        line(ctx, run.x1, run.y, run.x2, run.y, Math.max(run.width / 2.6, 1.4), hotColor, pal)
       }
       ctx.restore()
     }
   } else {
     line(ctx, board.trunk.x1, board.trunk.y, board.trunk.x2, board.trunk.y, px(TRUNK_W), pal.ink, pal)
+  }
+  // 多主干：分叉点垂直落到各条分主干车道的连接线（在束段下面压住，分支环最后盖上去）
+  for (const bridge of board.bridges ?? []) {
+    line(ctx, bridge.x, bridge.y1, bridge.x, bridge.y2, px(TRUNK_W * 0.72), pal.ink, pal)
   }
 
   /*
@@ -1171,14 +838,14 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
      */
     const footX = house.feed === null ? drop.x : house.feed.x1
     const footY = diagonal ? house.baseY : drop.y2
-    const onTrunk = Math.abs(house.baseY - TRUNK_Y) < 1
+    const onTrunk = board.runs.some((run) => Math.abs(run.y - house.baseY) < 1) || Math.abs(house.baseY - TRUNK_Y) < 1
     /*
      * 主干上的吊件：落点是不是那个分支点，只看 x（分支点的环画在基线上）。
      * 有 `feed` 的吊件落点在横线末端，真正挂在分支点上的是横线起点，按起点判。
      * 二级分支的吊件才需要连 y 一起比 —— 子分支点有自己的一条基线。
      */
     const onBranch = onTrunk
-      ? board.branches.some((item) => Math.abs(item.x - footX) < 1)
+      ? board.branches.some((item) => Math.abs(item.x - footX) < 1 && Math.abs(item.y - house.baseY) < 1)
       : house.feed === null &&
         board.sideBranches.some(
           (item) => Math.abs(item.x - footX) < 1 && Math.abs(item.y - footY) < 1
@@ -1191,7 +858,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
     ctx.arc(
       footX,
       footY,
-      Math.max(2.2, onTrunk ? runWidthAt(board, footX) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
+      Math.max(2.2, onTrunk ? runWidthAt(board, footX, footY) / 2 + 1.2 : 2.4, 1.2 / Math.max(view.zoom, 0.05)),
       0,
       Math.PI * 2
     )
@@ -1264,70 +931,5 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board, view: Boa
   ctx.textBaseline = 'alphabetic'
 }
 
-/** 供组件做 hit-test 用：点到哪台护套了。 */
-export function hitHouse(board: Board, x: number, y: number): BoardHouse | null {
-  for (const house of board.houses) {
-    if (x >= house.x && x <= house.x + house.w && y >= house.y && y <= house.y + house.h) return house
-  }
-  return null
-}
-
-/**
- * 点到分支点了吗：环上那一小块，或者右边「A 3·17」那串字。
- *
- * `tol` 是**世界坐标**下的容差，由调用方按缩放算。图上那个环只有 4.6 个世界单位，
- * 缩到 26% 时屏幕上不到 3 像素 —— 容差若写死在数据坐标里，缩着就点不中了。
- */
-export function hitBranch(board: Board, x: number, y: number, tol = 8): BoardBranch | null {
-  for (const item of board.branches) {
-    if (Math.abs(x - item.x) <= tol && Math.abs(y - TRUNK_Y) <= tol * 1.2) return item
-    if (x >= item.x - tol && x <= item.x + 44 + tol && y >= TRUNK_Y + 4 && y <= TRUNK_Y + 14 + tol) return item
-  }
-  return null
-}
-
-/**
- * 点到「没画的那一支」的标记了吗：斜线 + 末端断口 + 那行字，整片都算热区。
- *
- * 这块热区在主干**上方**，和分支环（在主干上、字在下方）不重叠，所以先判这个、
- * 再判 `hitBranch` 也不会抢。
- */
-export function hitFork(board: Board, x: number, y: number, tol = 10): BoardFork | null {
-  for (const item of board.forks) {
-    if (x >= item.x - tol && x <= item.x + 56 + tol && y >= item.y - 36 - tol && y <= item.y - 2) return item
-  }
-  return null
-}
-
-/** 主干在某个 x 处的笔宽（落点圆头要照着它长，不然会被粗束埋掉）。 */
-export function runWidthAt(board: Board, x: number): number {
-  const run = board.runs.find((item) => x >= item.x1 - 0.5 && x <= item.x2 + 0.5)
-  return run === undefined ? TRUNK_W : run.width
-}
-
-/**
- * 双击主干命中了哪一段。
- *
- * 插入分支点这件事只有图上知道「你点在哪」：树里只知道段长，不知道段长被画了多长。
- * 返回 `at` = 离段起点的 mm（按图上的比例换算，再夹在 10mm 与「段长 − 10mm」之间，
- * 免得在端口上插出一个零长度段）。
- */
-export function hitRun(
-  board: Board,
-  x: number,
-  y: number,
-  tol = 6
-): { run: Board['runs'][number]; at: number } | null {
-  for (const run of board.runs) {
-    const band = Math.max(run.width / 2 + tol, tol)
-    if (x < run.x1 - tol || x > run.x2 + tol) continue
-    if (Math.abs(y - TRUNK_Y) > band) continue
-    if (run.lenMm === null || run.lenMm <= 0) continue
-    const span = run.x2 - run.x1
-    const ratio = span <= 0 ? 0.5 : (x - run.x1) / span
-    const at = Math.min(Math.max(Math.round(run.lenMm * ratio), 10), run.lenMm - 10)
-    if (run.lenMm < 20) continue
-    return { run, at }
-  }
-  return null
-}
+/** 命中测试在 `boardHit.ts`，这里只重导出，调用方仍从 boardDraw 取。 */
+export { hitBranch, hitFork, hitHouse, hitRun, hitSideBranch, hitSplice, runWidthAt } from './boardHit'

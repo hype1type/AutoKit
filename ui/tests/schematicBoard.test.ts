@@ -236,6 +236,19 @@ describe('原理图模型与布局', () => {
     expect(mergedBlocks[keys[0]]).toEqual({ x: 666, y: 222 })
   })
 
+  it('自动补位不会压在已有人工坐标上', () => {
+    const model = buildBoardModel({ harness, wires, power, devices })
+    const keys = model.nodes.map((n) => n.key)
+    const auto = autoBoardLayout(model, 'sheet')
+    const manual = { x: auto[keys[0]].x, y: auto[keys[0]].y }
+    const merged = mergeBoardLayout(model, 'sheet', { [keys[1]]: manual })
+    for (const key of keys) {
+      if (key === keys[1]) continue
+      const pos = merged[key]
+      expect(Math.abs(pos.x - manual.x) > 80 || Math.abs(pos.y - manual.y) > 60).toBe(true)
+    }
+  })
+
   it('正交走线生成路径、图幅、模块四区与泳道带', () => {
     const model = buildBoardModel({ harness, wires, power, devices })
     for (const view of ['sheet', 'blocks', 'lanes'] as const) {

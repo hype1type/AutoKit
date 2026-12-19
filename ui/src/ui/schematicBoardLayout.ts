@@ -1,13 +1,18 @@
 /**
- * 整束原理图的几何：自动布局（转出）与正交走线。
+ * 整束原理图的几何：自动布局（转出）与正交走线 / 标签避让。
  *
  * 纯函数：输入模型 + 坐标表，输出画布几何（路径、标签点、图幅边界、泳道带 / 模块分区）。
  * 版面位置由调用方持久化；自动布局只在「没有保存过」或「新增元件」时补位。
+ *
+ * 排线分成两段：
+ * 1. 布线：所有边先各自算一条正交「通道」，同一通道上的边按 8px 分轨，避免完全重合；
+ *    回头线 / 同列线走画布外圈通道，不穿节点。
+ * 2. 标注：线号沿折线挑一个不压节点、不压其它线号的候选点，而不是固定放 50%。
  */
 
-import type { BoardEnd, BoardModel, BoardNode, BoardView } from './schematicBoard'
-import { BOARD_HEADER_H, BOARD_ROW_H } from './schematicBoardKeys'
+import type { BoardModel, BoardView } from './schematicBoard'
 import { BLOCK_ZONE_W, BLOCK_ZONE_X } from './schematicBoardAuto'
+import { routeEdges, type EdgeInput } from './schematicBoardRouter'
 
 export { autoBoardLayout, mergeBoardLayout } from './schematicBoardAuto'
 
@@ -50,95 +55,6 @@ export interface RenderedBoardEdge {
   no: string
   label: string
   color: string
-}
-
-function anchorFor(
-  node: BoardNode,
-  pos: BoardPoint,
-  pin: string | undefined,
-  towardX: number
-): { point: BoardPoint; axis: 'h' | 'v' } {
-  if (node.kind === 'connector') {
-    const idx = Math.max(0, node.rows.findIndex((row) => row.pin === pin))
-    const y = pos.y + BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2
-    const left = towardX < pos.x + node.width / 2
-    return { point: { x: left ? pos.x : pos.x + node.width, y }, axis: 'h' }
-  }
-  if (node.kind === 'splice') {
-    return { point: { x: pos.x + node.width / 2, y: pos.y + node.height / 2 }, axis: 'h' }
-  }
-  if (node.kind === 'fuse') {
-    const left = towardX < pos.x + node.width / 2
-    return { point: { x: left ? pos.x : pos.x + node.width, y: pos.y + node.height / 2 }, axis: 'h' }
-  }
-  return { point: { x: pos.x + node.width / 2, y: pos.y }, axis: 'v' }
-}
-
-function routePoints(a: BoardPoint, aAxis: 'h' | 'v', b: BoardPoint, bAxis: 'h' | 'v'): BoardPoint[] {
-  const dirx = b.x >= a.x ? 1 : -1
-  const diry = b.y >= a.y ? 1 : -1
-  if (aAxis === 'h' && bAxis === 'h') {
-    const midX = Math.abs(b.x - a.x) < 30 ? a.x + dirx * 26 : (a.x + b.x) / 2
-    return [a, { x: midX, y: a.y }, { x: midX, y: b.y }, b]
-  }
-  if (aAxis === 'h' && bAxis === 'v') {
-    return [a, { x: b.x, y: a.y }, b]
-  }
-  if (aAxis === 'v' && bAxis === 'h') {
-    return [a, { x: a.x, y: b.y }, b]
-  }
-  const midY = Math.abs(b.y - a.y) < 26 ? a.y + diry * 22 : (a.y + b.y) / 2
-  return [a, { x: a.x, y: midY }, { x: b.x, y: midY }, b]
-}
-
-function dedupe(points: BoardPoint[]): BoardPoint[] {
-  return points.filter(
-    (pt, i) =>
-      i === 0 || Math.abs(pt.x - points[i - 1].x) > 0.5 || Math.abs(pt.y - points[i - 1].y) > 0.5
-  )
-}
-
-function pointOnPolyline(points: BoardPoint[], ratio: number): BoardPoint {
-  const segs: number[] = []
-  let total = 0
-  for (let i = 1; i < points.length; i++) {
-    const len = Math.abs(points[i].x - points[i - 1].x) + Math.abs(points[i].y - points[i - 1].y)
-    segs.push(len)
-    total += len
-  }
-  if (total === 0) return points[0]
-  let need = total * ratio
-  for (let i = 0; i < segs.length; i++) {
-    if (need <= segs[i] || i === segs.length - 1) {
-      const t = segs[i] === 0 ? 0 : Math.min(1, need / segs[i])
-      return {
-        x: points[i].x + (points[i + 1].x - points[i].x) * t,
-        y: points[i].y + (points[i + 1].y - points[i].y) * t
-      }
-    }
-    need -= segs[i]
-  }
-  return points[points.length - 1]
-}
-
-function edgeGeometry(
-  from: BoardEnd,
-  to: BoardEnd,
-  positions: BoardPositions,
-  byKey: Map<string, BoardNode>
-): { points: BoardPoint[]; d: string; labelPoint: BoardPoint } | null {
-  const aNode = byKey.get(from.nodeKey)
-  const bNode = byKey.get(to.nodeKey)
-  const aPos = positions[from.nodeKey]
-  const bPos = positions[to.nodeKey]
-  if (!aNode || !bNode || !aPos || !bPos) return null
-  const aToward = bPos.x + bNode.width / 2
-  const bToward = aPos.x + aNode.width / 2
-  const a = anchorFor(aNode, aPos, from.pin, aToward)
-  const b = anchorFor(bNode, bPos, to.pin, bToward)
-  const points = dedupe(routePoints(a.point, a.axis, b.point, b.axis))
-  const d = points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ')
-  return { points, d, labelPoint: pointOnPolyline(points, 0.5) }
 }
 
 function blockZones(model: BoardModel, width: number, height: number): BoardZone[] {
@@ -208,41 +124,33 @@ export function buildBoardGeometry(
   view: BoardView
 ): BoardGeometry {
   const byKey = new Map(model.nodes.map((node) => [node.key, node]))
-  const edges: RenderedBoardEdge[] = []
+  const inputs: EdgeInput[] = []
   for (const wire of model.wires) {
-    const geo = edgeGeometry(wire.from, wire.to, positions, byKey)
-    if (!geo) continue
-    edges.push({
+    inputs.push({
       key: `wire:${wire.id}`,
       kind: 'wire',
       wireId: wire.id,
-      fromKey: wire.from.nodeKey,
-      toKey: wire.to.nodeKey,
-      pinFrom: wire.from.pin ?? '',
-      pinTo: wire.to.pin ?? '',
-      ...geo,
+      from: wire.from,
+      to: wire.to,
       no: wire.no,
       label: wire.no,
       color: ''
     })
   }
   for (const item of model.links) {
-    const geo = edgeGeometry(item.from, item.to, positions, byKey)
-    if (!geo) continue
-    edges.push({
+    inputs.push({
       key: `link:${item.id}`,
       kind: item.kind,
       wireId: '',
-      fromKey: item.from.nodeKey,
-      toKey: item.to.nodeKey,
-      pinFrom: item.from.pin ?? '',
-      pinTo: item.to.pin ?? '',
-      ...geo,
+      from: item.from,
+      to: item.to,
       no: '',
       label: item.label,
       color: ''
     })
   }
+  const edges = routeEdges(inputs, positions, byKey)
+
   let maxX = 0
   let maxY = 0
   for (const node of model.nodes) {
