@@ -1121,6 +1121,88 @@ fn pin_binding_rejects_unknown_port_on_save() {
     let _ = remove_device(PROJECT, &device.id);
 }
 
+#[test]
+fn pins_inherit_connector_device_until_port_is_bound() {
+    let _guard = root();
+    let device = save_device(
+        PROJECT,
+        DeviceRow {
+            id: String::new(),
+            tag: "K-INHERIT-1".to_string(),
+            name: "继承器件继电器".to_string(),
+            category: "继电器".to_string(),
+            system_tag: "电源".to_string(),
+            location: String::new(),
+            coord: String::new(),
+            functional: carre_core::harness::DeviceFunctional {
+                kind: "relay".into(),
+                ports: vec![
+                    carre_core::harness::FunctionalPort { id: "86".into(), name: "线圈+".into(), role: "coil+".into() },
+                    carre_core::harness::FunctionalPort { id: "85".into(), name: "线圈-".into(), role: "coil-".into() },
+                    carre_core::harness::FunctionalPort { id: "30".into(), name: "公共".into(), role: "common".into() },
+                    carre_core::harness::FunctionalPort { id: "87".into(), name: "常开".into(), role: "no".into() },
+                ],
+                links: vec![carre_core::harness::RelayLink {
+                    id: "K1".into(),
+                    coil_a: "86".into(),
+                    coil_b: "85".into(),
+                    common: "30".into(),
+                    no: "87".into(),
+                    nc: String::new(),
+                }],
+                positions: vec![],
+            },
+            symbol_id: String::new(),
+            remark: String::new(),
+        },
+    )
+    .expect("存器件");
+
+    let mut doc = new_harness("T-INHERIT-001");
+    let mut connector = connector_row("DJ7021-6.3-21", 2);
+    connector.device_id = device.id.clone();
+    doc.connectors.push(connector);
+    let saved_harness = save(PROJECT, doc).expect("保存线束");
+    let loaded = load(PROJECT, &saved_harness.id).expect("读回线束");
+    let connector_id = loaded.connectors[0].id.clone();
+
+    // 读孔位时：接插件挂了器件，孔位默认填上这台器件，端口仍为空
+    let set = pins(PROJECT, &loaded.id, &connector_id).expect("读孔位");
+    let rows = set.configs.get("标准").expect("标准配置");
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|pin| pin.device_id == device.id), "{rows:?}");
+    assert!(rows.iter().all(|pin| pin.device_port.is_empty()), "{rows:?}");
+
+    // 还没选端口就保存：继承值不落盘，也不挡保存；返回视图仍显示器件
+    let saved = save_pins(PROJECT, &loaded.id, set).expect("未选端口应允许保存");
+    assert_eq!(saved.configs["标准"][0].device_id, device.id, "返回给界面的行仍要带继承器件");
+    let stored = load(PROJECT, &loaded.id).expect("重读线束");
+    let stored_rows = stored
+        .pins
+        .iter()
+        .find(|item| item.connector == connector_id)
+        .and_then(|item| item.configs.get("标准"))
+        .expect("落盘孔位");
+    assert!(stored_rows.iter().all(|pin| pin.device_id.is_empty()), "未绑定端口前不该把继承器件写进孔位文件");
+
+    // 选了端口再保存：器件 + 端口一起落盘
+    let mut bound = pins(PROJECT, &loaded.id, &connector_id).expect("重读孔位");
+    bound.configs.get_mut("标准").expect("标准配置")[0].device_port = "86".into();
+    save_pins(PROJECT, &loaded.id, bound).expect("绑定端口");
+    let after = load(PROJECT, &loaded.id).expect("再读线束");
+    let saved_pin = &after
+        .pins
+        .iter()
+        .find(|item| item.connector == connector_id)
+        .and_then(|item| item.configs.get("标准"))
+        .expect("落盘孔位")[0];
+    assert_eq!(saved_pin.device_id, device.id);
+    assert_eq!(saved_pin.device_port, "86");
+
+    let _ = delete(PROJECT, &loaded.id);
+    let _ = remove_device(PROJECT, &device.id);
+}
+
 #[path = "harness_impact_tests.rs"]
 mod impact;
 

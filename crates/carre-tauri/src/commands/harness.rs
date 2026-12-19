@@ -242,7 +242,40 @@ pub fn pins(project: &str, harness_id: &str, connector_id: &str) -> CmdResult<Pi
     if set.pins(&config).is_empty() {
         set.ensure_pins(&config, connector.cavities);
     }
-    Ok(PinSetRow::of(&set))
+    let mut row = PinSetRow::of(&set);
+    fill_inherited_device(&connector.device_id, &mut row);
+    Ok(row)
+}
+
+/// 接插件已经挂了器件时，没单独指定器件的孔位默认显示这台器件，等待人选端口。
+///
+/// 只在读出来的视图上补，不写进孔位文件：孔上的 `device_id` 语义是「已绑定的端口」，
+/// 空端口时把它算成继承值，接插件以后换器件，未绑定的孔也会跟着换。
+fn fill_inherited_device(connector_device: &str, row: &mut PinSetRow) {
+    let device = connector_device.trim();
+    if device.is_empty() {
+        return;
+    }
+    for pins in row.configs.values_mut() {
+        for pin in pins {
+            if pin.device_id.trim().is_empty() {
+                pin.device_id = device.to_string();
+            }
+        }
+    }
+}
+
+/// 保存前清掉「继承来的、还没选端口」的器件值：它还没形成绑定，不该落盘。
+fn clear_inherited_device(connector_device: &str, pins: &mut [PinRow]) {
+    let device = connector_device.trim();
+    if device.is_empty() {
+        return;
+    }
+    for pin in pins {
+        if pin.device_port.trim().is_empty() && pin.device_id.trim() == device {
+            pin.device_id.clear();
+        }
+    }
 }
 
 /// 存一个接插件的孔位表。孔号以「接插件孔数」为准，多出来的裁掉。
@@ -255,6 +288,8 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
     if inner.is_empty() {
         return Err(invalid("孔位表是空的：先按孔数铺行，再填功能"));
     }
+    let mut inner = inner;
+    clear_inherited_device(&connector.device_id, &mut inner);
     for pin in &inner {
         if pin.no.trim().is_empty() {
             return Err(invalid("有孔位没填孔号"));
@@ -313,7 +348,9 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
             .map_err(invalid_owned)?;
     }
     harness.save_pins(&saved).map_err(invalid_owned)?;
-    Ok(PinSetRow::of(&saved))
+    let mut row = PinSetRow::of(&saved);
+    fill_inherited_device(&connector.device_id, &mut row);
+    Ok(row)
 }
 
 /// 物料清单（从孔位表 + 导线 + 电器库现算）。
