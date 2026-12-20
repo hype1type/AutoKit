@@ -1,28 +1,24 @@
 <script setup lang="ts">
 /**
- * 数据模板页「预览 + 检查器」布局里的右侧检查器。
+ * 数据模板页右侧检查器（方案 A）：顶部「字段属性 / 模板设置」页签。
  *
- * 现在完整替代 BlockEditDialog：基本属性（显示名 / 类型 / 占宽 / 必填）直接改，
- * 类型专属设置（下拉候选值、附件方式、选块、宏 / 脚本、组内子字段）按类型就地展开，
- * 其余通用属性（键 / 分组 / 单位 / 精确占宽 / 对齐 / 字号 / 加粗 / 说明）在「更多属性」里。
- *
- * 模板设置只保留默认单位、说明、正在使用的工具页（模板名只在顶部与左清单各出现一次）。
+ * 字段属性：基本属性、类型专属设置、更多属性、排序 / 删除；
+ * 模板设置：名称 / 说明 / 文件与用量信息 / 校验结果。
+ * 仍直接改草稿对象，改完 emit changed 让父组件重新校验。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
   CircleCheck,
   Delete,
-  Document,
-  Operation,
   Setting,
+  Tickets,
   WarningFilled
 } from '@element-plus/icons-vue'
 
-import type { BlockDef, Problem, Template } from '../../api/pages'
+import type { BlockDef, Problem, TableDef, Template } from '../../api/pages'
 import { FULL, HALF, setWidth, widthOf } from '../../ui/blockWidth'
-import { subsOf } from '../../ui/blockPresets'
 import { uniqueName } from '../../ui/templateForms'
 import { alignSummary } from '../../ui/templateVisual'
 import TemplateBlockExtra from './TemplateBlockExtra.vue'
@@ -32,9 +28,12 @@ import TemplateFieldIcon from './TemplateFieldIcon.vue'
 const props = defineProps<{
   draft: Template
   blocks: BlockDef[]
+  table: TableDef | null
+  tableActive: boolean
   activeIndex: number
   readonly: boolean
   locked: boolean
+  savedName: string
   usedBy: string[]
   problems: Problem[]
   kinds: string[]
@@ -48,20 +47,33 @@ const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'remove', index: number): void
   (e: 'move', index: number, delta: number): void
+  (e: 'edit-table'): void
+  (e: 'remove-table'): void
   (e: 'reload-scripts'): void
   (e: 'reload-macros'): void
 }>()
+
+const tab = ref<'field' | 'tpl'>('field')
 
 const block = computed<BlockDef | null>(() => props.blocks[props.activeIndex] ?? null)
 const cols = computed(() => (block.value ? widthOf(block.value) : HALF))
 const errorCount = computed(() => props.problems.filter((item) => item.error).length)
 const warnCount = computed(() => props.problems.length - errorCount.value)
+const tableColumns = computed(() => props.table?.列 ?? [])
 
-const WIDTH_PRESETS: { value: number; label: string }[] = [
-  { value: HALF, label: '半' },
-  { value: 8, label: '2/3' },
-  { value: 4, label: '4/12' },
-  { value: FULL, label: '整' }
+// 点底部表格 / 清空选择时自动落到「字段属性」页，避免停在模板设置里看不到选择
+watch(
+  () => props.tableActive,
+  (on) => {
+    if (on) tab.value = 'field'
+  }
+)
+
+/** 紧凑三段占宽（精确档走「更多属性」）。 */
+const WIDTH_SEG: { value: number; label: string }[] = [
+  { value: HALF, label: '半栏' },
+  { value: 4, label: '1/3 栏' },
+  { value: FULL, label: '整栏' }
 ]
 
 const TYPE_CONFIG_TYPES = new Set([
@@ -73,17 +85,13 @@ const TYPE_CONFIG_TYPES = new Set([
   '复制',
   'CATIA宏',
   '脚本',
-  '分组',
-  '选型',
-  '原理图',
-  '线束'
+  '组合块'
 ])
-const GROUP_KINDS = ['选型', '原理图', '线束', '分组']
+const GROUP_KINDS = ['组合块']
 
 const hasTypeConfig = computed(() => !!block.value && TYPE_CONFIG_TYPES.has(block.value.类型))
 const moreOpen = ref(false)
 
-/** 快照里可能带着 core 新增但前端清单没同步的类型，补进下拉免得当前值显示成空白。 */
 const typeOptions = computed(() => {
   const current = block.value?.类型 ?? ''
   if (!current || props.kinds.includes(current)) return props.kinds
@@ -99,6 +107,14 @@ function setTitle(event: Event) {
   const target = block.value
   if (!target || props.readonly) return
   target.显示名 = (event.target as HTMLInputElement).value
+  emit('changed')
+}
+
+function setNote(event: Event) {
+  const target = block.value
+  if (!target || props.readonly) return
+  target.说明 = (event.target as HTMLInputElement).value
+  emit('changed')
 }
 
 function isAutoTitle(label: string, type: string): boolean {
@@ -138,7 +154,7 @@ function normalizeOptions(target: BlockDef) {
   }
 }
 
-async function onTypeChange(event: Event) {
+function onTypeChange(event: Event) {
   const target = block.value
   if (!target || props.readonly) return
   const kind = (event.target as HTMLSelectElement).value
@@ -154,12 +170,6 @@ async function onTypeChange(event: Event) {
   }
   if (GROUP_KINDS.includes(kind)) {
     setWidth(target, FULL)
-    if (!(target.子块?.length ?? 0)) {
-      const subs = await subsOf(kind)
-      if (props.blocks[props.activeIndex] === target && !(target.子块?.length ?? 0)) {
-        target.子块 = subs
-      }
-    }
   } else if (kind === '表格' && !(target.选项?.length ?? 0)) {
     target.选项 = ['序号', '项目', '内容', '备注']
     setWidth(target, FULL)
@@ -182,18 +192,22 @@ function toggleRequired() {
   emit('changed')
 }
 
-function toggleMore() {
-  moreOpen.value = !moreOpen.value
-}
-
 function setUnit(event: Event) {
   if (props.readonly) return
   props.draft.单位 = (event.target as HTMLInputElement).value
+  emit('changed')
 }
 
 function setDesc(event: Event) {
   if (props.readonly) return
   props.draft.说明 = (event.target as HTMLInputElement).value
+  emit('changed')
+}
+
+function setName(event: Event) {
+  if (props.readonly) return
+  props.draft.名称 = (event.target as HTMLInputElement).value
+  emit('changed')
 }
 
 function canMove(delta: number): boolean {
@@ -201,251 +215,325 @@ function canMove(delta: number): boolean {
   const next = props.activeIndex + delta
   return next >= 0 && next < props.blocks.length
 }
-
-function statusLine(): string {
-  if (props.locked) return '模板随工具页锁定，字段只读。'
-  if (props.usedBy.length > 0) {
-    return `${props.usedBy.length} 个工具页引用正常，模板未锁定，可以编辑。`
-  }
-  return '模板未锁定，可以编辑。'
-}
 </script>
 
 <template>
-  <aside class="inspector">
-    <div class="insp-head">
-      <Operation class="head-ico" />
-      <b>检查器</b>
-      <template v-if="block">
-        <span class="idx-chip">
-          {{ String(activeIndex + 1).padStart(2, '0') }} / {{ String(blocks.length).padStart(2, '0') }}
-        </span>
-        <button
-          type="button"
-          class="move-btn"
-          title="上移字段"
-          :disabled="!canMove(-1)"
-          @click="emit('move', activeIndex, -1)"
-        >
-          <ArrowUp />
+  <aside class="insp">
+    <div class="insp-top">
+      <div class="insp-tabs">
+        <button type="button" :class="{ on: tab === 'field' }" @click="tab = 'field'">
+          字段属性
         </button>
-        <button
-          type="button"
-          class="move-btn"
-          title="下移字段"
-          :disabled="!canMove(1)"
-          @click="emit('move', activeIndex, 1)"
-        >
-          <ArrowDown />
+        <button type="button" :class="{ on: tab === 'tpl' }" @click="tab = 'tpl'">
+          模板设置
         </button>
-      </template>
+      </div>
     </div>
 
-    <template v-if="block">
-      <div class="insp-hero">
-        <span class="hero-ico"><TemplateFieldIcon :type="block.类型" /></span>
-        <span class="hero-copy">
-          <b>{{ block.显示名 || block.键 }}</b>
-          <span>{{ block.类型 }} · {{ block.必填 ? '必填字段' : '选填字段' }}</span>
-        </span>
-      </div>
-
-      <div class="insp-section">
-        <div class="insp-title"><span>基本属性</span></div>
-
-        <div class="insp-field">
-          <label>显示名</label>
-          <div v-if="readonly" class="insp-input readonly">
-            <span>{{ block.显示名 || block.键 }}</span>
+    <div class="insp-scroll">
+      <!-- ================= 字段属性 ================= -->
+      <template v-if="tab === 'field'">
+        <!-- 选中的是表格 -->
+        <template v-if="tableActive && table">
+          <div class="hero">
+            <span class="hero-ico table"><Tickets /></span>
+            <div class="hero-copy">
+              <b>表 · {{ table.键 || '未命名' }}</b>
+              <span>表格块 · {{ tableColumns.length }} 列 · {{ table.整栏 ? '整栏' : '半栏' }}</span>
+            </div>
           </div>
-          <div v-else class="insp-input">
-            <input
-              :value="block.显示名"
-              placeholder="表单上写什么，空则用键"
-              @input="setTitle"
-              @change="emit('changed')"
-            />
-          </div>
-        </div>
 
-        <div class="insp-field">
-          <label>类型</label>
-          <div v-if="readonly" class="insp-input readonly">
-            <span>{{ block.类型 }}</span>
-            <ArrowDown class="row-chev" />
+          <div class="sec">
+            <div class="sec-title">表属性</div>
+            <div class="field">
+              <label>表名称 <em>打印与导出时作为表名</em></label>
+              <div class="inp">
+                <input
+                  :value="table.键"
+                  :disabled="readonly"
+                  placeholder="如：尺寸 / 参数"
+                  @input="table.键 = ($event.target as HTMLInputElement).value; emit('changed')"
+                />
+              </div>
+            </div>
+            <div class="col-head">
+              <span>列定义</span>
+              <span>{{ tableColumns.length }} 列</span>
+            </div>
+            <div class="col-list">
+              <div v-for="(column, i) in tableColumns" :key="column.键" class="col-row">
+                <span class="col-idx">{{ i + 1 }}</span>
+                <span class="col-name">{{ column.表头?.join(' / ') || column.键 }}</span>
+                <span class="col-type">{{ column.类型 }}</span>
+              </div>
+              <div v-if="tableColumns.length === 0" class="empty-note">
+                这张表还没有列，打开表设置添加列。
+              </div>
+            </div>
           </div>
-          <div v-else class="insp-input">
-            <select :value="block.类型" @change="onTypeChange">
-              <option v-for="kind in typeOptions" :key="kind" :value="kind">{{ kind }}</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="insp-field">
-          <label>分组 / 对齐</label>
-          <button
-            type="button"
-            class="insp-input readonly as-btn"
-            :disabled="readonly"
-            :title="readonly ? '分组、对齐等更多属性' : '展开「更多属性」改分组、对齐等'"
-            @click="toggleMore"
-          >
-            <span>{{ alignSummary(block) }}</span>
-            <ArrowDown class="row-chev" :class="{ open: moreOpen }" />
-          </button>
-        </div>
-
-        <div class="insp-field">
-          <label>占宽</label>
-          <div class="seg" :title="`当前占宽 ${cols}/12`">
+          <div class="sec actions">
+            <button type="button" class="wide-btn" :disabled="readonly" @click="emit('edit-table')">
+              <Setting class="bi" />打开表设置…
+            </button>
             <button
-              v-for="item in WIDTH_PRESETS"
-              :key="item.value"
               type="button"
-              :class="{ on: cols === item.value }"
+              class="wide-btn danger"
               :disabled="readonly"
-              @click="pickWidth(item.value)"
+              @click="emit('remove-table')"
             >
-              {{ item.label }}
+              <Delete class="bi" />移除这张表
             </button>
           </div>
+        </template>
+
+        <!-- 选中的是字段 -->
+        <template v-else-if="block">
+          <div class="hero">
+            <span class="hero-ico"><TemplateFieldIcon :type="block.类型" /></span>
+            <div class="hero-copy">
+              <b>{{ block.显示名 || block.键 }}</b>
+              <span>{{ block.类型 }} · 占宽 {{ cols }}/12</span>
+            </div>
+            <span class="pos">{{ String(activeIndex + 1).padStart(2, '0') }}</span>
+          </div>
+
+          <div class="sec">
+            <div class="sec-title">基本属性</div>
+
+            <div class="field">
+              <label>显示名</label>
+              <div class="inp">
+                <input
+                  :value="block.显示名"
+                  :disabled="readonly"
+                  placeholder="字段名称"
+                  @input="setTitle"
+                />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label>键名</label>
+                <div class="inp ro" :title="block.键">{{ block.键 }}</div>
+              </div>
+              <div class="field">
+                <label>类型</label>
+                <div class="inp">
+                  <select :value="block.类型" :disabled="readonly" @change="onTypeChange">
+                    <option v-for="kind in typeOptions" :key="kind" :value="kind">
+                      {{ kind }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>提示文字</label>
+              <div class="inp">
+                <input
+                  :value="block.说明"
+                  :disabled="readonly"
+                  placeholder="留空则不显示提示"
+                  @input="setNote"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label>占宽 <em>{{ alignSummary(block) }}</em></label>
+              <div class="seg">
+                <button
+                  v-for="preset in WIDTH_SEG"
+                  :key="preset.value"
+                  type="button"
+                  :class="{ on: cols === preset.value }"
+                  :disabled="readonly"
+                  @click="pickWidth(preset.value)"
+                >
+                  {{ preset.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="switch-row">
+              <div>
+                <b>必填</b>
+                <span>保存条目时，这个字段必须有值</span>
+              </div>
+              <button
+                type="button"
+                class="switch"
+                :class="{ on: block.必填 }"
+                :disabled="readonly"
+                @click="toggleRequired"
+              >
+                <i />
+              </button>
+            </div>
+          </div>
+
+          <!-- 类型专属配置 -->
+          <div v-if="hasTypeConfig" class="sec">
+            <div class="sec-title">{{ block.类型 }}设置</div>
+            <TemplateBlockTypeConfig
+              :block="block"
+              :blocks="blocks"
+              :active-index="activeIndex"
+              :readonly="readonly"
+              :scripts="scripts"
+              :scripts-loading="scriptsLoading"
+              :macros="macros"
+              :macros-loading="macrosLoading"
+              @changed="emit('changed')"
+              @reload-scripts="emit('reload-scripts')"
+              @reload-macros="emit('reload-macros')"
+            />
+          </div>
+
+          <!-- 更多属性 -->
+          <div class="sec">
+            <button type="button" class="more-toggle" :class="{ open: moreOpen }" @click="moreOpen = !moreOpen">
+              <span>更多属性</span>
+              <span class="mt-hint">键 / 分组 / 单位 / 精确占宽 / 对齐 / 字号 / 加粗</span>
+              <span class="caret">{{ moreOpen ? '▴' : '▾' }}</span>
+            </button>
+            <div v-if="moreOpen" class="more-body">
+              <TemplateBlockExtra
+                :block="block"
+                :blocks="blocks"
+                :active-index="activeIndex"
+                :readonly="readonly"
+                @changed="emit('changed')"
+              />
+            </div>
+          </div>
+
+          <div class="sec actions">
+            <div class="move-row">
+              <button
+                type="button"
+                class="wide-btn"
+                :disabled="!canMove(-1)"
+                @click="emit('move', activeIndex, -1)"
+              >
+                <ArrowUp class="bi" />上移
+              </button>
+              <button
+                type="button"
+                class="wide-btn"
+                :disabled="!canMove(1)"
+                @click="emit('move', activeIndex, 1)"
+              >
+                <ArrowDown class="bi" />下移
+              </button>
+            </div>
+            <button
+              type="button"
+              class="wide-btn danger"
+              :disabled="readonly"
+              @click="emit('remove', activeIndex)"
+            >
+              <Delete class="bi" />删除字段
+            </button>
+          </div>
+        </template>
+
+        <div v-else class="insp-empty">
+          点纸面上的字段或底部表格<br />在这里改它的属性
+        </div>
+      </template>
+
+      <!-- ================= 模板设置 ================= -->
+      <template v-else>
+        <div class="hero">
+          <span class="hero-ico"><span class="mini-ico">模</span></span>
+          <div class="hero-copy">
+            <b>{{ draft.名称 || '未命名模板' }}</b>
+            <span>数据模板 · {{ blocks.length }} 个字段{{ table ? ' · 1 张表' : '' }}</span>
+          </div>
         </div>
 
-        <div class="toggle-row">
-          <span class="tr-copy">
-            <span>必填</span>
-            <small>录入时为空不能保存</small>
-          </span>
-          <button
-            type="button"
-            class="switch"
-            :class="{ on: block.必填 }"
-            :disabled="readonly"
-            role="switch"
-            :aria-checked="block.必填"
-            aria-label="切换必填"
-            @click="toggleRequired"
-          />
+        <div class="sec">
+          <div class="sec-title">模板信息</div>
+          <div class="field">
+            <label>名称 <em>也是模板文件名</em></label>
+            <div class="inp">
+              <input
+                :value="draft.名称"
+                :disabled="readonly"
+                placeholder="模板名称"
+                @input="setName"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label>说明</label>
+            <div class="inp">
+              <input
+                :value="draft.说明"
+                :disabled="readonly"
+                placeholder="这份模板用来录什么"
+                @input="setDesc"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label>默认单位</label>
+            <div class="inp">
+              <input
+                :value="draft.单位"
+                :disabled="readonly"
+                placeholder="如：mm"
+                @input="setUnit"
+              />
+            </div>
+          </div>
         </div>
 
-        <button
-          type="button"
-          class="danger-btn"
-          :disabled="readonly"
-          @click="emit('remove', activeIndex)"
-        >
-          <Delete class="danger-ico" />
-          <span>删除这个字段</span>
-        </button>
-      </div>
-
-      <TemplateBlockTypeConfig
-        v-if="hasTypeConfig"
-        :block="block"
-        :blocks="blocks"
-        :active-index="activeIndex"
-        :readonly="readonly"
-        :scripts="scripts"
-        :scripts-loading="scriptsLoading"
-        :macros="macros"
-        :macros-loading="macrosLoading"
-        @changed="emit('changed')"
-        @reload-scripts="emit('reload-scripts')"
-        @reload-macros="emit('reload-macros')"
-      />
-
-      <div class="insp-section more-section">
-        <button
-          type="button"
-          class="more-toggle"
-          :class="{ open: moreOpen }"
-          :aria-expanded="moreOpen"
-          @click="toggleMore"
-        >
-          <Setting class="more-ico" />
-          <span class="mt-label">更多属性</span>
-          <span class="mt-sum">键 / 分组 / 单位 / 对齐 / 说明</span>
-          <ArrowDown class="mt-chev" />
-        </button>
-        <TemplateBlockExtra
-          v-if="moreOpen"
-          :block="block"
-          :blocks="blocks"
-          :active-index="activeIndex"
-          :readonly="readonly"
-          @changed="emit('changed')"
-        />
-      </div>
-    </template>
-
-    <div v-else class="insp-placeholder">选一个字段查看属性</div>
-
-    <div class="insp-section">
-      <div class="insp-title"><Document class="title-ico" /><span>模板设置</span></div>
-
-      <div class="insp-field">
-        <label>默认单位</label>
-        <div v-if="readonly" class="insp-input readonly">
-          <span>{{ draft.单位 || '未设置' }}</span>
+        <div class="sec">
+          <div class="sec-title">文件与引用</div>
+          <div class="info-list">
+            <div class="info-row">
+              <span>模板文件</span>
+              <code>{{ savedName ? `${savedName}.json` : '尚未保存' }}</code>
+            </div>
+            <div class="info-row">
+              <span>字段 / 表格</span>
+              <b>{{ blocks.length }} 个字段 · {{ table ? `${tableColumns.length} 列` : '无表' }}</b>
+            </div>
+            <div class="info-row">
+              <span>锁定状态</span>
+              <b :class="{ amber: locked }">{{ locked ? '随工具页锁定' : '未锁定' }}</b>
+            </div>
+            <div class="info-row">
+              <span>使用工具页</span>
+              <b>{{ usedBy.length ? `${usedBy.length} 个：${usedBy.join('、')}` : '未被引用' }}</b>
+            </div>
+          </div>
         </div>
-        <div v-else class="insp-input">
-          <input
-            :value="draft.单位"
-            placeholder="mm"
-            @input="setUnit"
-            @change="emit('changed')"
-          />
+
+        <div class="sec">
+          <div class="sec-title">校验结果</div>
+          <div class="check-card" :class="{ bad: errorCount > 0, warn: errorCount === 0 && warnCount > 0 }">
+            <CircleCheck v-if="errorCount === 0 && warnCount === 0" class="cc-ico" />
+            <WarningFilled v-else class="cc-ico" />
+            <div>
+              <b v-if="errorCount === 0 && warnCount === 0">结构校验通过</b>
+              <b v-else>{{ errorCount }} 个错误 · {{ warnCount }} 个提醒</b>
+              <span v-if="errorCount === 0">保存前会再校验一次，有错误时拒绝写盘。</span>
+              <span v-else>先改掉下面这些错误再保存。</span>
+            </div>
+          </div>
+          <ul v-if="problems.length" class="problems">
+            <li v-for="(problem, index) in problems" :key="index" :class="{ err: problem.error }">
+              {{ problem.error ? '✕' : '!' }} {{ problem.text }}
+            </li>
+          </ul>
         </div>
-      </div>
-
-      <div class="insp-field">
-        <label>说明</label>
-        <div v-if="readonly" class="insp-input readonly">
-          <span>{{ draft.说明 || '—' }}</span>
-        </div>
-        <div v-else class="insp-input">
-          <input
-            :value="draft.说明"
-            placeholder="这个模板是干什么用的"
-            @input="setDesc"
-            @change="emit('changed')"
-          />
-        </div>
-      </div>
-
-      <div class="insp-field">
-        <label>正在使用的工具页（{{ usedBy.length }}）</label>
-        <div v-if="usedBy.length" class="insp-usage">
-          <span v-for="name in usedBy" :key="name" class="chip">{{ name }}</span>
-        </div>
-        <span v-else class="insp-none">还没有工具页引用它</span>
-      </div>
-    </div>
-
-    <div class="insp-section last">
-      <div class="insp-title"><WarningFilled class="title-ico" /><span>校验</span></div>
-
-      <div v-if="errorCount > 0" class="insp-check err">
-        <WarningFilled class="check-ico" />
-        <span>
-          {{ errorCount }} 个错误 · {{ warnCount }} 个提醒。保存前会自动校验，有错误不允许写盘。
-        </span>
-      </div>
-      <div v-else-if="warnCount > 0" class="insp-check">
-        <WarningFilled class="check-ico" />
-        <span>
-          {{ warnCount }} 项提醒 · 0 个错误。保存前会自动校验，有错误不允许写盘。
-        </span>
-      </div>
-      <div v-else class="insp-check ok">
-        <CircleCheck class="check-ico" />
-        <span>校验通过，没有错误或提醒。保存前仍会自动校验。</span>
-      </div>
-
-      <div class="insp-check" :class="{ ok: !locked }">
-        <CircleCheck class="check-ico" />
-        <span>{{ statusLine() }}</span>
-      </div>
+      </template>
     </div>
   </aside>
 </template>

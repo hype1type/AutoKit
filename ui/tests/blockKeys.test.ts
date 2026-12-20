@@ -12,6 +12,7 @@ describe('nextKey', () => {
   it('第一块是 01', () => {
     expect(nextKey('文字', [])).toBe('txt01')
     expect(nextKey('表格', [])).toBe('tbl01')
+    expect(nextKey('组合块', [])).toBe('grp01')
     expect(nextKey('交叉引用', [])).toBe('ref01')
   })
 
@@ -39,7 +40,7 @@ describe('nextKey', () => {
     // 类型列表由 core 下发，这里按 README 的顺序钉住：漏一种就会落到 blk
     const kinds = [
       '文字', '长文本', '数值', '日期', '下拉', '链接', '图片', '附件', '标准件', '标签',
-      '选型', '原理图', '线束', '分组', '表格', '判断', '复制', '脚本', 'CATIA宏',
+      '组合块', '表格', '判断', '复制', '脚本', 'CATIA宏',
       '知识工程', 'BOM清单', '交叉引用', '小标题', '分隔线'
     ]
     for (const kind of kinds) {

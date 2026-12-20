@@ -121,17 +121,14 @@ use serde_json::json;
             BlockKind::Heading,
             BlockKind::Divider,
         ];
-        for kind in &all {
-            assert!(
-                BLOCK_KINDS.contains(&kind.as_str()),
-                "「{}」是认得的类型，但没进 BLOCK_KINDS（界面上会加不出来）",
-                kind.as_str()
-            );
-        }
+        let mut canonical: Vec<&str> = all.iter().map(|kind| kind.as_str()).collect();
+        canonical.sort();
+        canonical.dedup();
+        let mut listed: Vec<&str> = BLOCK_KINDS.to_vec();
+        listed.sort();
         assert_eq!(
-            all.len(),
-            BLOCK_KINDS.len(),
-            "BLOCK_KINDS 里有这个用例没覆盖到的项：{BLOCK_KINDS:?}"
+            canonical, listed,
+            "BLOCK_KINDS 和枚举能写出的类型名必须一一对应：{BLOCK_KINDS:?}"
         );
     }
 
@@ -169,16 +166,22 @@ use serde_json::json;
         assert!(GroupPreset::Plain.sub_blocks().is_empty(), "通用分组出厂应是空的");
     }
 
-    /// 组 / 表格 / 交叉引用都是录入块：占数据键，不是排版块。
+    /// 组合块 / 表格 / 交叉引用都是录入块：占数据键，不是排版块。
     #[test]
     fn composite_kinds_are_inputs() {
-        for name in ["选型", "原理图", "线束", "分组", "表格", "交叉引用"] {
+        for name in ["组合块", "表格", "交叉引用"] {
             let kind = BlockKind::parse(name);
             assert!(kind.is_known(), "「{name}」解析不出来");
             assert_eq!(kind.as_str(), name, "「{name}」写回去换了名字");
             assert!(kind.is_input(), "「{name}」有数据落点，不能当排版块");
             assert!(!kind.is_action(), "「{name}」不是动作按钮");
             assert!(!kind.is_text_value(), "「{name}」的值不是一段文字");
+        }
+        // 旧的选型 / 原理图 / 线束 / 分组类型还能打开老模板，写回统一成组合块
+        for old in ["选型", "原理图", "线束", "分组"] {
+            let kind = BlockKind::parse(old);
+            assert!(kind.is_known(), "旧类型「{old}」要能读");
+            assert_eq!(kind.as_str(), "组合块", "「{old}」写回要归一成组合块");
         }
         // 只有录入型能进组
         assert!(BlockKind::Text.is_group_child());
@@ -189,13 +192,16 @@ use serde_json::json;
     }
 
     /// 组的子块存进模板要能原样读回来（不然「加一套字段」保存一次就丢）。
+    ///
+    /// 旧版本用「选型」等预设名存过模板：子块一个不能丢，但保存后类型归一成组合块。
     #[test]
     fn group_subs_round_trip() {
-        let mut block = BlockDef::new("选型", BlockKind::Group(GroupPreset::Select));
+        let mut block = BlockDef::new("组合块", BlockKind::Group(GroupPreset::Select));
         block.sub = GroupPreset::Select.sub_blocks();
         let json = serde_json::to_string(&block).unwrap();
+        assert!(json.contains("\"组合块\""), "类型名要写回组合块：{json}");
         let back: BlockDef = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.kind, BlockKind::Group(GroupPreset::Select));
+        assert_eq!(back.kind, BlockKind::Group(GroupPreset::Plain));
         assert_eq!(back.sub.len(), block.sub.len());
         assert_eq!(back.sub[0].key, "件号");
         assert_eq!(back.sub[0].label, "件号");

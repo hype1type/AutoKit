@@ -3,11 +3,11 @@
  * 检查器里的「类型专属设置」：原来 BlockEditDialog 按类型展开的那些字段。
  *
  * 覆盖：下拉候选值、BOM 列标题/候选值、表格初始列、附件存放方式、判断/复制选块、
- * CATIA 宏 / 脚本配置，以及组类型（选型 / 原理图 / 线束 / 分组）里的子字段。
+ * CATIA 宏 / 脚本配置，以及组合块里的子字段。
  * 选项的语义与 `ui/templateForms.ts` 的 blockFromForm 保持一致，直接改块对象并 emit changed。
  */
 import { computed, ref, watch } from 'vue'
-import { Plus, Refresh, Setting } from '@element-plus/icons-vue'
+import { Plus, Refresh } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
 import { addSubField, setOptionsText, settleSubKeys, SUB_KINDS } from '../../ui/blockSubForm'
@@ -30,33 +30,12 @@ const emit = defineEmits<{
   (e: 'reload-macros'): void
 }>()
 
-const GROUP_KINDS = ['选型', '原理图', '线束', '分组']
+const GROUP_KINDS = ['组合块']
 
 const isGroup = computed(() => GROUP_KINDS.includes(props.block.类型))
 const candidates = computed(() =>
   props.blocks.filter((_item, index) => index !== props.activeIndex)
 )
-
-const sectionTitle = computed(() => {
-  switch (props.block.类型) {
-    case '下拉':
-      return '下拉候选值'
-    case 'BOM清单':
-      return 'BOM 清单设置'
-    case '表格':
-      return '表格初始列'
-    case '附件':
-      return '附件设置'
-    case '判断':
-    case '复制':
-      return '动作设置'
-    case 'CATIA宏':
-    case '脚本':
-      return '运行设置'
-    default:
-      return isGroup.value ? '组内字段' : '类型设置'
-  }
-})
 
 // ---------------------------------------------------------------------------
 // 文本列表字段：下拉候选值 / 表格初始列 / BOM 清单
@@ -161,7 +140,7 @@ const macroOptions = computed(() => {
 })
 
 // ---------------------------------------------------------------------------
-// 组里的子字段
+// 组合块里的子字段
 // ---------------------------------------------------------------------------
 function addSub() {
   if (props.readonly) return
@@ -205,64 +184,71 @@ function onSubUnit(sub: BlockDef, event: Event) {
 </script>
 
 <template>
-  <div class="insp-section type-section">
-    <div class="insp-title"><Setting class="title-ico" /><span>{{ sectionTitle }}</span></div>
-
-    <div v-if="block.类型 === '下拉'" class="insp-field">
-      <label>候选值</label>
-      <div class="insp-input">
-        <input
-          :value="(block.选项 ?? []).join('、')"
-          :disabled="readonly"
-          placeholder="用「、」或逗号分隔"
-          @change="onDropdownChange"
-        />
+  <div class="type-config">
+    <!-- 下拉 -->
+    <template v-if="block.类型 === '下拉'">
+      <div class="field">
+        <label>候选值 <em>「、」或逗号分隔</em></label>
+        <div class="inp">
+          <input
+            :value="(block.选项 ?? []).join('、')"
+            :disabled="readonly"
+            placeholder="如：合格、待检、不合格"
+            @change="onDropdownChange"
+          />
+        </div>
       </div>
-    </div>
+      <p class="field-hint">录入时展开下拉，只允许从这些候选中选值。</p>
+    </template>
 
+    <!-- BOM 清单 -->
     <template v-if="block.类型 === 'BOM清单'">
-      <div class="insp-field">
-        <label>列标题</label>
-        <div class="insp-input">
+      <div class="field">
+        <label>列标题 <em>空则用「分类」</em></label>
+        <div class="inp">
           <input
             :value="bomTitleDraft"
             :disabled="readonly"
-            placeholder="空则用「分类」"
+            placeholder="分类"
             @input="onBomTitleInput"
             @change="emit('changed')"
           />
         </div>
       </div>
-      <div class="insp-field">
-        <label>候选值</label>
-        <div class="insp-input">
+      <div class="field">
+        <label>候选值 <em>顿号分隔</em></label>
+        <div class="inp">
           <input
             :value="bomOptionsDraft"
             :disabled="readonly"
-            placeholder="顿号分隔，如「自制、外购、借用」"
+            placeholder="如：自制、外购、借用"
             @input="onBomOptionsInput"
             @change="emit('changed')"
           />
         </div>
       </div>
-      <p class="more-hint">填了候选值才显示这一列；留空则整列不显示。</p>
+      <p class="field-hint">填了候选值才显示这一列；留空则整列不显示。</p>
     </template>
 
-    <div v-if="block.类型 === '表格'" class="insp-field">
-      <label>初始列</label>
-      <div class="insp-input">
-        <input
-          :value="(block.选项 ?? []).join('、')"
-          :disabled="readonly"
-          placeholder="顿号分隔，如「线号、起点、终点、线径」"
-          @change="onColumnsChange"
-        />
+    <!-- 表格块初始列 -->
+    <template v-if="block.类型 === '表格'">
+      <div class="field">
+        <label>初始列 <em>顿号分隔</em></label>
+        <div class="inp">
+          <input
+            :value="(block.选项 ?? []).join('、')"
+            :disabled="readonly"
+            placeholder="如：线号、起点、终点、线径"
+            @change="onColumnsChange"
+          />
+        </div>
       </div>
-      <p class="more-hint">新建条目时预填的列，条目里还能自己加删改。</p>
-    </div>
+      <p class="field-hint">新建条目时预填的列，条目里还能自己加删改。</p>
+    </template>
 
+    <!-- 附件 -->
     <template v-if="block.类型 === '附件'">
-      <div class="insp-field">
+      <div class="field">
         <label>文件怎么管</label>
         <div class="seg">
           <button
@@ -283,21 +269,22 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </button>
         </div>
       </div>
-      <p class="more-hint">
+      <p class="field-hint">
         <template v-if="attachMode === '复制'">
-          文件拷进 data/pages/media/&lt;页名&gt;/，块里只存相对路径：数据能跟着数据目录走，代价是占空间。
+          文件拷进 <code>data/pages/media/&lt;页名&gt;/</code>，块里只存相对路径：数据能跟着数据目录走，代价是占空间。
         </template>
         <template v-else>
-          文件留在原处，块里只存绝对路径：省空间，但文件挪走 / 换台机器就断。
+          文件留在原处，块里只存绝对路径：省空间，但文件挪走或换台机器就断。
         </template>
       </p>
     </template>
 
+    <!-- 判断 -->
     <template v-if="block.类型 === '判断'">
-      <div class="insp-field">
+      <div class="field">
         <label>比较哪两个块</label>
         <div class="pair-row">
-          <div class="insp-input">
+          <div class="inp">
             <select :value="block.选项?.[0] ?? ''" :disabled="readonly" @change="setOptionFromEvent(0, $event)">
               <option value="">块 A</option>
               <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -306,7 +293,7 @@ function onSubUnit(sub: BlockDef, event: Event) {
             </select>
           </div>
           <span class="vs">vs</span>
-          <div class="insp-input">
+          <div class="inp">
             <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
               <option value="">块 B</option>
               <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -318,15 +305,16 @@ function onSubUnit(sub: BlockDef, event: Event) {
       </div>
     </template>
 
-    <div v-if="block.类型 === '复制'" class="insp-field">
+    <!-- 复制 -->
+    <div v-if="block.类型 === '复制'" class="field">
       <label>复制哪些块</label>
       <el-select
         :model-value="block.选项 ?? []"
         multiple
         collapse-tags
+        collapse-tags-tooltip
         size="small"
         placeholder="选要复制的块"
-        style="width: 100%"
         :disabled="readonly"
         @update:model-value="setCopyTargets"
       >
@@ -339,8 +327,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
       </el-select>
     </div>
 
+    <!-- CATIA 宏 -->
     <template v-if="block.类型 === 'CATIA宏'">
-      <div class="insp-field">
+      <div class="field">
         <label>宏</label>
         <div class="row-fill">
           <el-select
@@ -349,7 +338,6 @@ function onSubUnit(sub: BlockDef, event: Event) {
             allow-create
             size="small"
             placeholder="宏目录里的 .catvbs / .CATScript"
-            style="flex: 1; min-width: 0"
             :disabled="readonly"
             @update:model-value="onMacroName"
           >
@@ -359,7 +347,7 @@ function onSubUnit(sub: BlockDef, event: Event) {
             type="button"
             class="reload-btn"
             :class="{ spinning: macrosLoading }"
-            :disabled="macrosLoading"
+            :disabled="macrosLoading || readonly"
             title="重新读取宏目录"
             @click="emit('reload-macros')"
           >
@@ -367,9 +355,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </button>
         </div>
       </div>
-      <div class="insp-field">
+      <div class="field">
         <label>目标值取哪个块</label>
-        <div class="insp-input">
+        <div class="inp">
           <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
             <option value="">（零件号 / 实例名所在的块）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -378,9 +366,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </select>
         </div>
       </div>
-      <div class="insp-field">
+      <div class="field">
         <label>状态写回哪个块</label>
-        <div class="insp-input">
+        <div class="inp">
           <select :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
             <option value="">（不写回，只在块里显示）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -389,14 +377,15 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </select>
         </div>
       </div>
-      <p class="more-hint">
+      <p class="field-hint">
         宏里写 <code>' @param 名字 说明</code> 可带参数，<code>' @out 键 说明</code> 声明输出；
         参数里填 <code>@块键</code> 取那个块的值。没写 @param 的老宏只认上面的目标值。
       </p>
     </template>
 
+    <!-- 脚本 -->
     <template v-if="block.类型 === '脚本'">
-      <div class="insp-field">
+      <div class="field">
         <label>脚本</label>
         <div class="row-fill">
           <el-select
@@ -405,7 +394,6 @@ function onSubUnit(sub: BlockDef, event: Event) {
             allow-create
             size="small"
             placeholder="脚本目录里的 .py"
-            style="flex: 1; min-width: 0"
             :disabled="readonly"
             @update:model-value="onScriptName"
           >
@@ -415,7 +403,7 @@ function onSubUnit(sub: BlockDef, event: Event) {
             type="button"
             class="reload-btn"
             :class="{ spinning: scriptsLoading }"
-            :disabled="scriptsLoading"
+            :disabled="scriptsLoading || readonly"
             title="重新读取脚本目录（新拷进去的 .py 会出现在下拉里）"
             @click="emit('reload-scripts')"
           >
@@ -423,9 +411,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </button>
         </div>
       </div>
-      <div class="insp-field">
+      <div class="field">
         <label>参数取哪个块</label>
-        <div class="insp-input">
+        <div class="inp">
           <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
             <option value="">（不传参）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -434,9 +422,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </select>
         </div>
       </div>
-      <div class="insp-field">
+      <div class="field">
         <label>结果写回哪个块</label>
-        <div class="insp-input">
+        <div class="inp">
           <select :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
             <option value="">（只在本块显示）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
@@ -447,55 +435,65 @@ function onSubUnit(sub: BlockDef, event: Event) {
       </div>
     </template>
 
+    <!-- 组合块子字段 -->
     <div v-if="isGroup" class="subs">
+      <div v-if="(block.子块 ?? []).length === 0" class="empty-note">
+        还没有子字段，点下面按钮加一个。
+      </div>
       <div v-for="(sub, index) in block.子块 ?? []" :key="index" class="sub-card">
-        <div class="sub-row">
-          <input
-            class="sub-input"
-            :value="sub.显示名"
-            :disabled="readonly"
-            placeholder="字段名"
-            @input="onSubName(sub, $event)"
-            @change="commitSubName"
-          />
-          <button
-            type="button"
-            class="sub-del"
-            :disabled="readonly"
-            title="删掉这个子字段"
-            @click="removeSub(index)"
-          >
-            ×
-          </button>
-        </div>
-        <div class="sub-row">
-          <select class="sub-input sub-kind" :value="sub.类型" :disabled="readonly" @change="onSubKind(sub, $event)">
-            <option v-for="item in SUB_KINDS" :key="item" :value="item">{{ item }}</option>
-          </select>
-          <input
-            v-if="sub.类型 === '下拉'"
-            class="sub-input"
-            :value="(sub.选项 ?? []).join('、')"
-            :disabled="readonly"
-            placeholder="候选值，顿号分隔"
-            @change="onSubOptions(sub, $event)"
-          />
-          <input
-            v-else
-            class="sub-input"
-            :value="sub.单位"
-            :disabled="readonly"
-            placeholder="单位"
-            @input="onSubUnit(sub, $event)"
-            @change="emit('changed')"
-          />
+        <div class="sub-index">{{ index + 1 }}</div>
+        <div class="sub-fields">
+          <div class="sub-row">
+            <div class="inp sub-name">
+              <input
+                :value="sub.显示名"
+                :disabled="readonly"
+                placeholder="字段名"
+                @input="onSubName(sub, $event)"
+                @change="commitSubName"
+              />
+            </div>
+            <button
+              type="button"
+              class="sub-del"
+              :disabled="readonly"
+              title="删掉这个子字段"
+              @click="removeSub(index)"
+            >
+              ×
+            </button>
+          </div>
+          <div class="sub-row">
+            <div class="inp sub-kind">
+              <select :value="sub.类型" :disabled="readonly" @change="onSubKind(sub, $event)">
+                <option v-for="item in SUB_KINDS" :key="item" :value="item">{{ item }}</option>
+              </select>
+            </div>
+            <div class="inp sub-param">
+              <input
+                v-if="sub.类型 === '下拉'"
+                :value="(sub.选项 ?? []).join('、')"
+                :disabled="readonly"
+                placeholder="候选值，顿号分隔"
+                @change="onSubOptions(sub, $event)"
+              />
+              <input
+                v-else
+                :value="sub.单位"
+                :disabled="readonly"
+                placeholder="单位（可空）"
+                @input="onSubUnit(sub, $event)"
+                @change="emit('changed')"
+              />
+            </div>
+          </div>
         </div>
       </div>
-      <button type="button" class="add-sub-btn" :disabled="readonly" @click="addSub">
-        <Plus class="btn-ico" />
-        <span>加一个字段</span>
+      <button type="button" class="wide-btn add-sub-btn" :disabled="readonly" @click="addSub">
+        <Plus class="bi" />
+        <span>添加子字段</span>
       </button>
-      <p class="more-hint">这些字段只按组内重名查重，和外面的块键不冲突；手机上导出时按顺序排。</p>
+      <p class="field-hint">这些字段只按组内重名查重，和外面的块键不冲突；导出时按当前顺序排。</p>
     </div>
   </div>
 </template>

@@ -222,15 +222,11 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
   },
 
   /**
-   * 组：选型 / 原理图 / 线束 / 分组，同一套渲染。
+   * 组合块：若干可自定义的子字段，同一套渲染。
    *
-   * 四条的 props 完全一样 —— 差别只在模板里的 `子块`（那是数据，不是代码）。
-   * 所以用一个工厂，别抄四遍：抄过的那几处（`BLOCK_KINDS` 与枚举）都出过事。
+   * 子字段内容来自模板里的 `子块`（那是数据，不是代码），所以只注册这一项即可。
    */
-  选型: groupField(),
-  原理图: groupField(),
-  线束: groupField(),
-  分组: groupField(),
+  组合块: groupField(),
 
   /** 表格块：值自带列与行，复用数据页那张表的全部能力。 */
   表格: {
@@ -257,7 +253,7 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
   }
 }
 
-/** 组的四条注册共用这一份属性映射（见上面「选型」的注释）。 */
+/** 组合块的属性映射。 */
 function groupField(): SpecialField {
   return {
     component: GroupField,

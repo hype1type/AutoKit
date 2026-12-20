@@ -16,7 +16,6 @@ import type { BlockDef } from '../../api/pages'
 import { useAppStore } from '../../stores/app'
 import { isAutoKey, nextKey } from '../../ui/blockKeys'
 import { COLUMNS, FULL, MIN_COLS, setWidth, widthOf } from '../../ui/blockWidth'
-import { subsOf } from '../../ui/blockPresets'
 import { addSubField, setOptionsText, settleSubKeys, SUB_KINDS } from '../../ui/blockSubForm'
 import {
   blankBlockForm,
@@ -116,13 +115,13 @@ function setOption(index: number, value: string) {
  * 宏都来自宏目录（程序里不再内置）。切到「CATIA宏」时，如果目录里有宏就预填第一个，
  * 省得人以为「还得自己去放一个文件」；目录是空的就留空，让人自己去放。
  */
-/** 组类型（选型 / 原理图 / 线束 / 分组）：切过去时要铺开出厂子字段。 */
-const GROUP_KINDS = ['选型', '原理图', '线束', '分组']
+/** 组合块：切过去时占整栏，子字段由模板自己配置。 */
+const GROUP_KINDS = ['组合块']
 
-async function onTypeChange(kind: string) {
+function onTypeChange(kind: string) {
   const target = form.value
   if (!target) return
-  // 新块的键是「类型代号 + 序号」，切类型要跟着换（否则选型块顶着 txt01）；
+  // 新块的键是「类型代号 + 序号」，切类型要跟着换（否则组合块顶着 txt01）；
   // **编辑已有的块绝不换键** —— 换键 = 存量数据找不到落点，静默丢值
   if (!props.block && isAutoKey(target.键, lastType || target.类型)) {
     target.键 = nextKey(kind, props.takenKeys)
@@ -138,14 +137,10 @@ async function onTypeChange(kind: string) {
   }
   lastType = kind
   if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) setOption(0, props.macros[0])
-  // 组：里面还空着就铺一套——**已经有子块的不动**，否则从「选型」切到「原理图」
-  // 会把用户改过的字段全冲掉
-  if (GROUP_KINDS.includes(kind)) {
-    setWidth(target, FULL)
-    if (!(target.子块?.length ?? 0)) target.子块 = await subsOf(kind)
-  }
+  // 组合块占整栏；已有子块不动，避免误冲掉用户配置
+  if (GROUP_KINDS.includes(kind)) setWidth(target, FULL)
   if (kind === '表格' && !(target.选项?.length ?? 0)) {
-    // 一张空表没法录入：先给四列常见的，跟「选型」一样是省一次输入
+    // 一张空表没法录入：先给四列常见的，跟组合块一样是省一次输入
     target.选项 = ['序号', '项目', '内容', '备注']
     setWidth(target, FULL)
   }
@@ -169,7 +164,7 @@ function pickWidth(value: string | number | undefined) {
 }
 
 // ---------------------------------------------------------------------------
-// 组里的子字段
+// 组合块里的子字段
 // ---------------------------------------------------------------------------
 
 function removeSub(index: number) {

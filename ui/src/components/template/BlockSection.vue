@@ -205,7 +205,7 @@ function columnCount(block: BlockDef): number {
             {{ row.block.类型 }}
             <span v-if="subCount(row.block)" class="hint">· {{ subCount(row.block) }} 字段</span>
             <span v-else-if="columnCount(row.block)" class="hint">· {{ columnCount(row.block) }} 列</span>
-            <span v-else-if="row.block.类型 === '分组'" class="hint warn">· 空组</span>
+            <span v-else-if="row.block.类型 === '组合块'" class="hint warn">· 空组</span>
           </template>
         </el-table-column>
         <!--

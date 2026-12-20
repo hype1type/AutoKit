@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 检查器「更多属性」里的通用字段：键 / 分组 / 单位 / 精确占宽 / 对齐 / 字号 / 加粗 / 说明。
+ * 检查器「更多属性」里的通用字段：键 / 分组 / 单位 / 精确占宽 / 对齐 / 字号 / 加粗。
  *
  * 这些原来都在 BlockEditDialog 弹窗里；搬到检查器后边改边看预览。
  * 键的查重沿用 `blockFormError`，错误就地显示，保存时 core 还会再校验一遍。
@@ -44,7 +44,7 @@ function commitKey() {
   emit('changed')
 }
 
-function onTextInput(field: '分组' | '单位' | '说明', event: Event) {
+function onTextInput(field: '分组' | '单位', event: Event) {
   if (props.readonly) return
   props.block[field] = (event.target as HTMLInputElement).value
 }
@@ -82,14 +82,14 @@ function toggleBold() {
 
 <template>
   <div class="extra-body">
-    <div class="insp-field">
-      <label>键</label>
-      <div class="insp-input" :class="{ invalid: !!keyError }">
+    <div class="field">
+      <label>键 <em>数据的落点，模板内唯一</em></label>
+      <div class="inp" :class="{ invalid: !!keyError }">
         <input
           class="mono"
           :value="block.键"
           :disabled="readonly"
-          placeholder="数据的落点，模板内唯一"
+          placeholder="如：txt01 / 件号"
           @input="onKeyInput"
           @change="commitKey"
         />
@@ -97,36 +97,37 @@ function toggleBold() {
       <span v-if="keyError" class="field-err">{{ keyError }}</span>
     </div>
 
-    <div class="insp-field">
-      <label>分组</label>
-      <div class="insp-input">
-        <input
-          :value="block.分组"
-          :disabled="readonly"
-          placeholder="分节标题，同组排在一起（可空）"
-          @input="onTextInput('分组', $event)"
-          @change="commit"
-        />
+    <div class="field-row">
+      <div class="field">
+        <label>分组 <em>可空</em></label>
+        <div class="inp">
+          <input
+            :value="block.分组"
+            :disabled="readonly"
+            placeholder="分节标题"
+            @input="onTextInput('分组', $event)"
+            @change="commit"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label>单位 <em>可空</em></label>
+        <div class="inp">
+          <input
+            :value="block.单位"
+            :disabled="readonly"
+            placeholder="mm / °"
+            @input="onTextInput('单位', $event)"
+            @change="commit"
+          />
+        </div>
       </div>
     </div>
 
-    <div class="insp-field">
-      <label>单位</label>
-      <div class="insp-input">
-        <input
-          :value="block.单位"
-          :disabled="readonly"
-          placeholder="mm / °（可空）"
-          @input="onTextInput('单位', $event)"
-          @change="commit"
-        />
-      </div>
-    </div>
-
-    <div class="insp-field">
-      <label>精确占宽</label>
+    <div class="field">
+      <label>精确占宽 <em>{{ cols }} / {{ COLUMNS }} 栏</em></label>
       <div class="width-row">
-        <div class="insp-input width-input">
+        <div class="inp width-input">
           <input
             type="number"
             :min="MIN_COLS"
@@ -141,7 +142,7 @@ function toggleBold() {
       </div>
     </div>
 
-    <div class="insp-field">
+    <div class="field">
       <label>对齐</label>
       <div class="seg">
         <button
@@ -157,7 +158,7 @@ function toggleBold() {
       </div>
     </div>
 
-    <div class="insp-field">
+    <div class="field">
       <label>字号</label>
       <div class="seg">
         <button
@@ -173,11 +174,11 @@ function toggleBold() {
       </div>
     </div>
 
-    <div class="toggle-row">
-      <span class="tr-copy">
-        <span>加粗</span>
-        <small>录入和预览时正文加粗</small>
-      </span>
+    <div class="switch-row">
+      <div>
+        <b>加粗</b>
+        <span>录入和预览时正文加粗</span>
+      </div>
       <button
         type="button"
         class="switch"
@@ -187,20 +188,9 @@ function toggleBold() {
         :aria-checked="block.加粗"
         aria-label="切换加粗"
         @click="toggleBold"
-      />
-    </div>
-
-    <div class="insp-field">
-      <label>说明</label>
-      <div class="insp-input">
-        <input
-          :value="block.说明"
-          :disabled="readonly"
-          placeholder="输入框下面的灰色小字（可空）"
-          @input="onTextInput('说明', $event)"
-          @change="commit"
-        />
-      </div>
+      >
+        <i />
+      </button>
     </div>
   </div>
 </template>

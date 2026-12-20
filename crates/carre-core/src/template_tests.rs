@@ -263,13 +263,14 @@ fn layout_blocks_get_defaults() {
     assert!(!t.blocks[index].is_input());
 }
 
-/// 加一个「选型」块：子字段要一次性铺开，且能过校验。
+/// 加一个「组合块」：键和显示名都用统一类型名，旧预设自带子块时仍原样保留。
 #[test]
 fn group_block_comes_with_preset_subs() {
     use crate::block::GroupPreset;
     let mut t = Template::blank("t");
     let index = t.add_block(BlockKind::Group(GroupPreset::Select));
-    assert_eq!(t.blocks[index].key, "选型");
+    assert_eq!(t.blocks[index].key, "组合块");
+    assert_eq!(t.blocks[index].label, "组合块");
     assert!(!t.blocks[index].sub.is_empty());
     assert!(t.blocks[index].sub.iter().any(|b| b.key == "件号"));
     assert!(t.blocks[index].width == BlockWidth::FULL);
@@ -278,6 +279,16 @@ fn group_block_comes_with_preset_subs() {
         "出厂预设不该有挡保存的问题：{:?}",
         t.validate()
     );
+}
+
+/// 新模板里直接加「组合块」是空的，子字段由模板自己往里配。
+#[test]
+fn plain_group_has_no_preset_subs() {
+    use crate::block::GroupPreset;
+    let mut t = Template::blank("t");
+    let index = t.add_block(BlockKind::Group(GroupPreset::Plain));
+    assert_eq!(t.blocks[index].key, "组合块");
+    assert!(t.blocks[index].sub.is_empty());
 }
 
 /// 组里两个同名字段 → 挡保存（后写的会盖掉先写的）。
