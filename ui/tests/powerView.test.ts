@@ -175,8 +175,8 @@ describe('电源分配页（方案 A）', () => {
     expect(wrapper.text()).toContain('超过额定 10 A')
 
     const ratingInput = wrapper.find('.pw-form input[placeholder="空 = 没填"]')
+    // 只输入、不触发 change：输入框不能被算出来的旧值顶回去
     await ratingInput.setValue('15')
-    await ratingInput.trigger('change')
     await flushPromises()
     expect(wrapper.text()).not.toContain('超过额定 10 A')
     expect(wrapper.text()).toContain('12 A / 15 A')

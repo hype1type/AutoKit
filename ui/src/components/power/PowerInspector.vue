@@ -5,7 +5,7 @@
  * 只画 + emit：改字段往 `PowerView` 回 patch（整行由它持有），删除 / 跳转也归它。
  * 本地未保存的行也能编辑，所以字段都从 `fuse` / `ground` 当前值渲染。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type {
   BoxRow,
@@ -66,6 +66,21 @@ const ratingText = computed(() =>
   fm.value.ratingMa === null || fm.value.ratingMa === undefined
     ? ''
     : String(fm.value.ratingMa / 1000)
+)
+
+/**
+ * 输入框自己的文本草稿：不能在 `:model-value` 上直接绑 `ratingText`，
+ * 否则每敲一个字都被算出来的旧值顶回去（界面表现为「填不进去」）。
+ * 聚焦期间保留用户原文（`1.`、`.5` 这类中间态），失焦再回到规范显示。
+ */
+const ratingDraft = ref('')
+const ratingEditing = ref(false)
+watch(
+  () => [props.fuse?.id, fm.value.ratingMa] as const,
+  () => {
+    if (!ratingEditing.value) ratingDraft.value = ratingText.value
+  },
+  { immediate: true }
 )
 
 const fuseLoadPct = computed(() => {
@@ -178,8 +193,24 @@ function patchGround(patch: Partial<GroundRow>): void {
   emit('patch-ground', patch)
 }
 
-function onRatingChange(value: string | number): void {
-  patchFuse({ ratingMa: parseAmp(String(value ?? '')) })
+function onRatingInput(value: string | number): void {
+  const text = String(value ?? '')
+  ratingDraft.value = text
+  if (!text.trim()) {
+    patchFuse({ ratingMa: null })
+    return
+  }
+  const parsed = parseAmp(text)
+  if (parsed !== null) patchFuse({ ratingMa: parsed })
+}
+
+function onRatingFocus(): void {
+  ratingEditing.value = true
+}
+
+function onRatingBlur(): void {
+  ratingEditing.value = false
+  ratingDraft.value = ratingText.value
 }
 
 function onBoxChange(value: string): void {
@@ -257,11 +288,13 @@ function isSourceChip(index: number): boolean {
           <label class="fld">
             <span>额定 (A)</span>
             <el-input
-              :model-value="ratingText"
+              :model-value="ratingDraft"
               class="mono"
               size="small"
               placeholder="空 = 没填"
-              @change="onRatingChange"
+              @focus="onRatingFocus"
+              @blur="onRatingBlur"
+              @update:model-value="onRatingInput"
             />
           </label>
           <label class="fld">
