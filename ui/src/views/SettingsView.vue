@@ -152,6 +152,7 @@ async function doResetUi() {
     await reload()
     app.applyTheme(next.themeDark)
     app.applyColorScheme(next.colorScheme)
+    await app.resetFontSizes()
     toastOk('界面设置已恢复默认')
   } catch (err) {
     toastError(err, '恢复默认失败')

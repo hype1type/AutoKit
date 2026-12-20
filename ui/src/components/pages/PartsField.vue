@@ -366,6 +366,16 @@ onMounted(() => {
 
 <template>
   <div class="parts">
+    <!-- 只读（查看态 / PDF 纸面）：按方案 D 排成行内条目，不再把编辑用的搜索框和图片栏搬上来 -->
+    <div v-if="readonly" class="parts-readonly">
+      <span v-for="row in rows" :key="row.model" class="part-chip" :title="row.model">
+        <b>{{ row.model }}</b>
+        <span v-if="nameOf(row)">{{ nameOf(row) }}</span>
+      </span>
+      <span v-if="rows.length === 0" class="empty-value">—</span>
+    </div>
+
+    <template v-else>
     <div class="head">
       <span class="hint">
         <template v-if="readonly">
@@ -437,7 +447,7 @@ onMounted(() => {
     </div>
 
     <ThreadNamer
-      v-if="!readonly && pickedRow"
+      v-if="pickedRow"
       v-model:dia="dia"
       v-model:noun="noun"
       :dia-manual="diaManual"
@@ -447,6 +457,7 @@ onMounted(() => {
       @pick-pitch="pitch = $event"
       @use="useThreadName"
     />
+    </template>
   </div>
 </template>
 

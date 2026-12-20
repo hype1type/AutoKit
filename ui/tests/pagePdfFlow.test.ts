@@ -97,6 +97,50 @@ describe('preview', () => {
   })
 })
 
+describe('侧边栏勾选「不上纸」', () => {
+  const block = (键: string, 类型: string) => ({ 键, 类型, 显示名: 键 }) as PagePayload['blocks'][number]
+  const withBlocks = () => ({
+    ...payload([entry('e1', '门锁')]),
+    blocks: [block('a', '文字'), block('b', '图片'), block('t', '表格')]
+  })
+
+  it('默认全部上纸；setHiddenKeys 只重铺这一次预览，时间戳不跳', () => {
+    const pdf = usePagePdf({ payload: () => withBlocks(), pageName: () => '门总成' })
+    pdf.preview('page')
+    expect(pdf.hiddenKeys.value).toEqual([])
+    expect(pdf.sheet.value?.blocks.map((b) => b.键)).toEqual(['a', 'b'])
+    const time = pdf.sheet.value?.time
+
+    pdf.setHiddenKeys(['b', 'b', 't'])
+
+    expect(pdf.hiddenKeys.value).toEqual(['b', 't'])
+    expect(pdf.sheet.value?.blocks.map((b) => b.键)).toEqual(['a'])
+    expect(pdf.sheet.value?.time).toBe(time)
+  })
+
+  it('重新预览从「全部上纸」开始；关闭预览清空勾选', () => {
+    const pdf = usePagePdf({ payload: () => withBlocks(), pageName: () => '门总成' })
+    pdf.preview('page')
+    pdf.setHiddenKeys(['a'])
+    pdf.close()
+    expect(pdf.hiddenKeys.value).toEqual([])
+
+    pdf.preview('page')
+    expect(pdf.hiddenKeys.value).toEqual([])
+    expect(pdf.sheet.value?.blocks.map((b) => b.键)).toEqual(['a', 'b'])
+  })
+
+  it('导出成功后隐藏集合一起清空', async () => {
+    mocks.save.mockResolvedValue('D:/out/门总成.pdf')
+    const pdf = usePagePdf({ payload: () => withBlocks(), pageName: () => '门总成' })
+    pdf.preview('page')
+    pdf.setHiddenKeys(['a'])
+    await pdf.exportNow()
+    expect(pdf.hiddenKeys.value).toEqual([])
+    expect(pdf.sheet.value).toBeNull()
+  })
+})
+
 describe('exportNow', () => {
   it('没预览就调 === 什么都不做（不许绕过预览偷偷出文件）', async () => {
     const pdf = usePagePdf({ payload: () => payload(), pageName: () => '门总成' })

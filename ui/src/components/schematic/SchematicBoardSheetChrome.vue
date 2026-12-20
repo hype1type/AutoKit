@@ -143,8 +143,8 @@ const latestRev = computed(() =>
           <text x="14" y="2.4" text-anchor="middle" :fill="palette.muted" font-size="7">1</text>
         </template>
         <template v-else>
-          <path d="M4 -3H24" :stroke="wireColor('蓝')" stroke-width="2.2" stroke-linecap="round" />
-          <path d="M4 4H24" :stroke="wireColor('红')" stroke-width="2.2" stroke-linecap="round" />
+          <path d="M4 -3H24" :stroke="wireColor('蓝', palette.dark)" stroke-width="2.2" stroke-linecap="round" />
+          <path d="M4 4H24" :stroke="wireColor('红', palette.dark)" stroke-width="2.2" stroke-linecap="round" />
         </template>
         <text x="36" y="3.2" :fill="palette.muted" font-size="9.3">{{ item.label }}</text>
         <text v-if="item.sub" :x="legend.w / 2 - 10" y="3.2" :fill="palette.faint" font-size="8">{{ item.sub }}</text>

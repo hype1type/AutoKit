@@ -10,7 +10,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Clock, Plus, Refresh } from '@element-plus/icons-vue'
+import {
+  Clock,
+  MoreFilled,
+  Plus,
+  Refresh
+} from '@element-plus/icons-vue'
 
 import {
   duplicateEntry,
@@ -41,11 +46,9 @@ import { useHotkeys } from '../ui/hotkeys'
 import EntryForm from '../components/pages/EntryForm.vue'
 import EntryList from '../components/pages/EntryList.vue'
 import EntryMenu from '../components/pages/EntryMenu.vue'
-import TemplateTag from '../components/pages/TemplateTag.vue'
 import EntryVersionsDialog from '../components/pages/EntryVersionsDialog.vue'
 import EntryTable from '../components/pages/EntryTable.vue'
-import PdfPreviewBar from '../components/pages/PdfPreviewBar.vue'
-import PrintSheet from '../components/pages/PrintSheet.vue'
+import PdfPreviewOverlay from '../components/pages/PdfPreviewOverlay.vue'
 
 const props = defineProps<{ pageName: string }>()
 
@@ -403,6 +406,8 @@ const {
 const {
   sheet: printSheet,
   busy: printBusy,
+  hiddenKeys: pdfHiddenKeys,
+  setHiddenKeys: setPdfHiddenKeys,
   preview: previewPdf,
   exportNow: exportPdfNow,
   close: closePdfPreview
@@ -411,6 +416,8 @@ const {
   pageName: () => props.pageName,
   current: () => draft.value
 })
+
+/** 侧边栏（方案 B）收起/展开由 `PdfPreviewOverlay` 自己管（每次铺纸重新挂载）。 */
 
 /** 删整页：先确认，再交给 `usePageIo`（删完切回工具页）。 */
 async function removePage() {
@@ -423,6 +430,56 @@ async function removePage() {
 }
 
 const menu = ref<{ entry: Entry; x: number; y: number } | null>(null)
+
+/** 顶栏「更多」菜单（方案 A 的图标按钮 + 自绘菜单）。 */
+const moreOpen = ref(false)
+const morePos = ref({ top: 44, left: 0 })
+
+function toggleMore(event: MouseEvent) {
+  if (moreOpen.value) {
+    moreOpen.value = false
+    return
+  }
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const height = 390
+  morePos.value = {
+    left: Math.max(8, Math.min(window.innerWidth - 210, rect.right - 198)),
+    top: Math.max(8, Math.min(window.innerHeight - height, rect.bottom + 4))
+  }
+  moreOpen.value = true
+}
+
+function chooseMore(command: string) {
+  moreOpen.value = false
+  if (command === 'remove') void removeActive()
+  else if (command === 'export-md') void doExport(true)
+  else if (command === 'pdf-page') void previewPdf('page')
+  else if (command === 'pdf-entry') void previewPdf('entry', activeId.value)
+  else if (command === 'export-json') void doExport(false)
+  else if (command === 'export-fill') void doExportFill()
+  else if (command === 'import-fill') void doImportFill()
+  else if (command === 'import-entry') void doImportEntry()
+  else if (command === 'import-csv') importCsv()
+  else if (command === 'import-page') void doImport()
+  else if (command === 'remove-page') void removePage()
+}
+
+/** 表格区高度：VirtTable 要明确高度，按行数给（最少 140、最多 420）。 */
+const tableBoxHeight = computed(() => {
+  const base = rows.value.length * 34 + (mode.value === 'edit' ? 118 : 78)
+  return Math.min(420, Math.max(140, base))
+})
+
+function changeMode(next: 'view' | 'edit') {
+  if (next === 'edit' && !draft.value) return
+  mode.value = next
+}
+
+function onTitleInput(event: Event) {
+  if (!draft.value) return
+  draft.value.标题 = (event.target as HTMLInputElement).value
+  markDirty()
+}
 
 // 条目历史：状态在 `usePageHistory`；还原后**不能走 `load()`**（它先 flushDraft，会盖掉刚还原的内容）
 const {
@@ -525,6 +582,13 @@ async function menuAct(
   await removeActive()
 }
 
+/** 顶栏的模板名：点一下去「数据模板」并选中这一份（模板清单按文件名主干对，不按显示名）。 */
+function openTemplate() {
+  const stem = payload.value?.page?.模板
+  if (!stem) return
+  void app.requestNav({ tool: 'template', template: stem })
+}
+
 useHotkeys(() => [
   { key: 's', ctrl: true, inEditable: true, handler: () => void commit() },
   // 菜单里标了 Enter / F2，这里就得真的能按（不标做不到的快捷键）
@@ -590,72 +654,93 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="view">
-    <!-- 工具栏只留「常用三件」：新建 / 查看-编辑 / 刷新；其余进「更多」和条目右键菜单 -->
-    <div class="toolbar">
-      <strong>{{ page?.名称 ?? props.pageName }}</strong>
-      <TemplateTag
-        v-if="payload?.template"
-        :name="payload.template.名称"
-        :stem="payload.page.模板"
-      />
-      <el-tag v-if="payload?.template?.锁定" size="small" effect="plain">锁定</el-tag>
-      <span class="sep" />
-      <el-button type="primary" :icon="Plus" @click="addEntry">新建条目</el-button>
-      <template v-if="draft">
-        <el-radio-group v-model="mode" size="small">
-          <el-radio-button value="view">查看</el-radio-button>
-          <el-radio-button value="edit">编辑</el-radio-button>
-        </el-radio-group>
-        <el-button :icon="Clock" :disabled="!activeId" title="当前条目的历史版本" @click="openHistoryActive">
-          历史
-        </el-button>
-        <!-- 有改动就显示「未保存」，编辑态或脏态都给保存按钮：查看态改过的
-             （比如「已校对」）同样要由用户明确保存，不再静默落盘 -->
-        <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
-        <template v-if="dirty || mode === 'edit'">
-          <el-button type="primary" :loading="saving" :disabled="saving" @click="saveAndView">
-            保存
-          </el-button>
-          <el-button text :disabled="saving" @click="cancelEdit">放弃改动</el-button>
-        </template>
-      </template>
-      <span class="fill" />
-      <el-button :icon="Refresh" @click="load()">刷新</el-button>
-      <el-dropdown trigger="click">
-        <el-button>更多 ▾</el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item divided :disabled="!draft" @click="removeActive">
-              删除条目…
-            </el-dropdown-item>
-            <el-dropdown-item divided @click="doExport(true)">导出 Markdown…</el-dropdown-item>
-            <!-- 纸面上不放挂图（用户定的），表格和 BOM 清单照排 -->
-            <!-- 点了先铺纸预览，预览层上再点「保存为 PDF…」才落盘 -->
-            <el-dropdown-item divided :disabled="printBusy" @click="previewPdf('page')">
-              导出 PDF（整页）…
-            </el-dropdown-item>
-            <el-dropdown-item
-              :disabled="printBusy || !activeId"
-              @click="previewPdf('entry', activeId)"
+  <div class="view dw-page page-view">
+    <!-- 顶栏：方案 A 纸面工作台 -->
+    <div class="dw-bar">
+      <div class="dw-title">
+        <span class="dw-tool-ico">页</span>
+        <div>
+          <b>{{ page?.名称 ?? props.pageName }}</b>
+          <small>
+            数据页 ·
+            <button
+              v-if="payload?.page?.模板"
+              type="button"
+              class="dw-tpl-link"
+              title="点一下去「数据模板」查看这个模板的字段"
+              @click="openTemplate"
+            >模板 {{ payload.template?.名称 || payload.page.模板 }}</button>
+            <template v-else>模板「未指定」</template>
+            · {{ payload?.blocks.length ?? 0 }} 字段<template v-if="canTable"> · 1 张表</template>
+          </small>
+        </div>
+      </div>
+
+      <div class="dw-actions">
+        <button type="button" class="dw-btn soft" @click="addEntry">
+          <Plus />
+          <span>新建条目</span>
+        </button>
+
+        <template v-if="draft">
+          <div class="dw-mode-seg" title="查看 / 编辑">
+            <button type="button" :class="{ on: mode === 'view' }" @click="changeMode('view')">
+              查看
+            </button>
+            <button type="button" :class="{ on: mode === 'edit' }" @click="changeMode('edit')">
+              编辑
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="dw-btn ghost icon"
+            :disabled="!activeId"
+            title="当前条目的历史版本"
+            @click="openHistoryActive"
+          >
+            <Clock />
+          </button>
+
+          <span class="dw-warn-tag" v-if="payload?.template?.锁定">锁定</span>
+
+          <span class="dw-dirty" :class="{ on: dirty }">
+            <i />
+            {{ dirty ? '未保存' : '已保存' }}
+          </span>
+
+          <template v-if="dirty || mode === 'edit'">
+            <button type="button" class="dw-btn" :disabled="saving" @click="cancelEdit">
+              放弃
+            </button>
+            <button
+              type="button"
+              class="dw-btn primary"
+              :disabled="saving"
+              @click="saveAndView"
             >
-              导出 PDF（当前条目）…
-            </el-dropdown-item>
-            <el-dropdown-item @click="doExport(false)">导出整页 JSON…</el-dropdown-item>
-            <el-dropdown-item @click="doExportFill">导出填写用 JSON…</el-dropdown-item>
-            <el-dropdown-item divided @click="doImportFill">导入填写结果…</el-dropdown-item>
-            <el-dropdown-item @click="doImportEntry">导入条目文件…</el-dropdown-item>
-            <el-dropdown-item :disabled="!canTable" @click="importCsv">导入 CSV 到表格…</el-dropdown-item>
-            <el-dropdown-item @click="doImport">导入整页为新页…</el-dropdown-item>
-            <el-dropdown-item divided @click="removePage">删除整页…</el-dropdown-item>
-          </el-dropdown-menu>
+              {{ saving ? '保存中…' : '保存' }}
+            </button>
+          </template>
         </template>
-      </el-dropdown>
+
+        <button type="button" class="dw-btn ghost icon" title="刷新" @click="load()">
+          <Refresh />
+        </button>
+        <button
+          type="button"
+          class="dw-btn ghost icon"
+          title="更多"
+          @click="toggleMore"
+        >
+          <MoreFilled />
+        </button>
+      </div>
     </div>
 
-    <el-skeleton v-if="loading" :rows="4" animated class="pad" />
-    <el-empty v-else-if="!payload" description="读不出这一页" />
-    <div v-else class="body">
+    <div v-if="loading" class="dw-empty">正在读取页面…</div>
+    <div v-else-if="!payload" class="dw-empty">读不出这一页</div>
+    <div v-else class="dw-body">
       <EntryList
         :entries="entries"
         :groups="groupedTree"
@@ -688,212 +773,273 @@ onBeforeUnmount(() => {
         @click-blank="closeMenu"
       />
 
-      <section v-if="draft" class="editor">
-        <div class="editor-head">
-          <!-- 查看态：标题就是一行字；编辑态才换成输入框 -->
-          <h2 v-if="mode === 'view'" class="title-text">{{ draft.标题 || '（无标题）' }}</h2>
-          <el-input
-            v-else
-            v-model="draft.标题"
-            class="title-input"
-            placeholder="条目标题"
-            @update:model-value="markDirty()"
-          />
-          <span class="hint">更新于 {{ draft.更新时间 }}</span>
-          <span v-if="mode === 'view'" class="hint">
-            · {{ payload.blocks.length }} 个字段<template v-if="canTable">
-              · 表格 {{ rows.length }} 行 × {{ columns.length }} 列</template>
-          </span>
-          <span class="fill" />
-          <el-switch
-            v-if="mode === 'edit' && canTable"
-            :model-value="autoWidth"
-            size="small"
-            active-text="列宽自适应"
-            @change="toggleAutoWidth(Boolean($event))"
-          />
-          <el-switch
-            v-if="mode === 'edit' && canTable"
-            :model-value="mergeSame"
-            size="small"
-            active-text="合并相同"
-            title="相邻单元格文本一样时合并显示（更省眼，也更好看）"
-            @change="toggleMerge(Boolean($event))"
-          />
-          <el-checkbox v-if="canTable" v-model="showTable">显示表格</el-checkbox>
-          <!-- 条目标题整页统一取一个块的值（这是必填项） -->
-          <span class="hint title-source">
-            标题来自
-            <el-select
-              :model-value="titleBlock"
-              size="small"
-              class="title-pick"
-              placeholder="选一个块"
-              @update:model-value="pickTitleBlock(String($event ?? ''))"
-            >
-              <el-option
-                v-for="block in titleCandidates"
-                :key="block.键"
-                :label="block.显示名 || block.键"
-                :value="block.键"
-              />
-            </el-select>
-          </span>
-        </div>
+      <div class="dw-canvas-col">
+        <template v-if="draft">
+          <div class="dw-stagebg">
+            <div class="dw-paper entry-paper sheet" data-scheme="D">
+              <!-- 纸面头部：模板名 / 大标题 + 状态 / 元信息 -->
+              <div class="sheet-top">
+                <div class="sheet-head">
+                  <div class="pa-crumb">
+                    <span class="sh-ico">记</span>
+                    <b>{{ payload.template?.名称 || page?.名称 }}</b>
+                    <span class="crumb-sep">/</span>
+                    <span>{{ payload.template ? '数据记录单' : '数据页' }}</span>
+                  </div>
+                  <span class="crumb-index">
+                    条目 {{ entries.findIndex((item) => item.id === draft?.id) + 1 }} /
+                    {{ entries.length }}
+                  </span>
+                </div>
 
-        <div class="editor-body scroll">
-          <EntryForm
-            :page-name="props.pageName"
-            :entry="draft"
-            :blocks="payload.blocks"
-            :orphans="payload.orphans.filter((o) => o.entry === draft?.id)"
-            :readonly="mode === 'view'"
-            @change="onEntryChange()"
-          />
+                <div class="sheet-titlebar">
+                  <div class="st-main">
+                    <div class="st-title-row">
+                      <h2 v-if="mode === 'view'" class="st-title">
+                        {{ draft.标题 || '（无标题）' }}
+                      </h2>
+                      <input
+                        v-else
+                        class="st-title-input"
+                        :value="draft.标题"
+                        placeholder="条目标题"
+                        @input="onTitleInput"
+                      />
+                      <div class="sh-badges">
+                        <span class="dw-pill" :class="mode === 'edit' ? 'accent' : 'muted'">
+                          {{ mode === 'edit' ? '编辑中' : '查看' }}
+                        </span>
+                        <span class="dw-pill" :class="dirty ? 'warn' : 'ok'">
+                          {{ dirty ? '未保存' : '已保存' }}
+                        </span>
+                        <span v-if="payload.template?.锁定" class="dw-pill warn">模板锁定</span>
+                      </div>
+                    </div>
 
-          <EntryTable
-            v-if="canTable && showTable"
-            ref="tablePanel"
-            :draft="draft"
-            :columns="columns"
-            :mode="mode"
-            :key-column="tableKeyColumn"
-            :col-width="colWidth"
-            :row-height="rowHeight"
-            :align="tableAlign"
-            :show-borders="showBorders"
-            :page-name="pageName"
-            :auto-width="autoWidth"
-            :widths="widths"
-            :merge-by-value="mergeSame"
-            :open-columns="openColumns"
-            @dirty="markDirty()"
-            @widths-changed="refreshDraftWidths()"
-          />
-          <el-empty
-            v-else-if="payload.blocks.length === 0"
-            description="这一页的模板里没有块也没有表；到「数据模板」里改，或新建一个带块的工具页"
-            :image-size="70"
-          />
-        </div>
-      </section>
-      <el-empty v-else description="左边挑一条条目" class="center" />
+                    <div class="st-meta">
+                      <span class="meta-item">
+                        <span class="meta-k">更新</span>
+                        <span class="meta-v">{{ draft.更新时间 || '—' }}</span>
+                      </span>
+                      <span class="meta-item">
+                        <span class="meta-k">分组</span>
+                        <span class="meta-v">{{ groupPath(draft.id).join(' / ') || '未分组' }}</span>
+                      </span>
+                      <span class="meta-item">
+                        <span class="meta-k">字段</span>
+                        <span class="meta-v">{{ payload.blocks.length }} 项</span>
+                      </span>
+                      <span v-if="canTable" class="meta-item">
+                        <span class="meta-k">表格</span>
+                        <span class="meta-v">{{ rows.length }} 行 × {{ columns.length }} 列</span>
+                      </span>
+                    </div>
+                  </div>
 
-      <EntryMenu
-        :menu="menu"
-        :groups="groupedTree"
-        :current-group="menu ? groupOf(menu.entry.id) : ''"
-        :selected-count="multiMode ? selected.size : 0"
-        @act="menuAct"
-        @close="closeMenu"
-      />
+                  <div class="st-side">
+                    <label v-if="titleCandidates.length" class="st-source">
+                      <span>标题来源</span>
+                      <select
+                        :value="titleBlock"
+                        @change="
+                          pickTitleBlock(($event.target as HTMLSelectElement).value)
+                        "
+                      >
+                        <option
+                          v-for="block in titleCandidates"
+                          :key="block.键"
+                          :value="block.键"
+                        >
+                          {{ block.显示名 || block.键 }}
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </div>
 
-      <!-- 条目历史：每保存一次留一份旧版，可看差异、可还原 -->
-      <EntryVersionsDialog
-        v-if="historyEntry"
-        v-model="historyOpen"
-        :page-name="payload?.page.名称 ?? pageName"
-        :entry-id="historyEntry.id"
-        :current="draft?.id === historyEntry.id ? draft : historyEntry"
-        @restored="onHistoryRestored"
-      />
+              <!-- 字段 + 表格（方案 A：编号分节记录纸） -->
+              <div class="sheet-body">
+                <EntryForm
+                  :page-name="props.pageName"
+                  :entry="draft"
+                  :blocks="payload.blocks"
+                  :orphans="payload.orphans.filter((o) => o.entry === draft?.id)"
+                  :readonly="mode === 'view'"
+                  sectioned
+                  @change="onEntryChange()"
+                />
 
+                <div v-if="canTable && showTable" class="pa-sec paper-table">
+                  <div class="tblock-head pa-sec-head">
+                    <span class="pa-sec-no" />
+                    <b>{{ payload.template?.表?.键 || '明细表' }}</b>
+                    <span class="tblock-meta">
+                      {{ rows.length }} 行 × {{ columns.length }} 列
+                    </span>
+                    <span class="fill" />
+                    <template v-if="mode === 'edit'">
+                      <button
+                        type="button"
+                        class="mini-toggle"
+                        :class="{ on: autoWidth }"
+                        title="列宽自适应"
+                        @click="toggleAutoWidth(!autoWidth)"
+                      >
+                        列宽自适应
+                      </button>
+                      <button
+                        type="button"
+                        class="mini-toggle"
+                        :class="{ on: mergeSame }"
+                        title="相邻单元格文本一样时合并显示"
+                        @click="toggleMerge(!mergeSame)"
+                      >
+                        合并相同
+                      </button>
+                    </template>
+                    <button
+                      type="button"
+                      class="mini-toggle"
+                      title="隐藏这张表"
+                      @click="showTable = false"
+                    >
+                      隐藏
+                    </button>
+                  </div>
+                  <div class="pt-body" :style="{ height: `${tableBoxHeight}px` }">
+                    <EntryTable
+                      v-if="showTable"
+                      ref="tablePanel"
+                      :draft="draft"
+                      :columns="columns"
+                      :mode="mode"
+                      :key-column="tableKeyColumn"
+                      :col-width="colWidth"
+                      :row-height="rowHeight"
+                      :align="tableAlign"
+                      :show-borders="showBorders"
+                      :page-name="pageName"
+                      :auto-width="autoWidth"
+                      :widths="widths"
+                      :merge-by-value="mergeSame"
+                      :open-columns="openColumns"
+                      @dirty="markDirty()"
+                      @widths-changed="refreshDraftWidths()"
+                    />
+                  </div>
+                </div>
+
+                <div v-else-if="payload.blocks.length === 0 && !canTable" class="paper-empty">
+                  <b>这一页的模板里没有块也没有表</b>
+                  <span>到「数据模板」里改，或新建一个带块的工具页</span>
+                </div>
+              </div>
+
+              <div class="sheet-foot">
+                <span v-if="dirty"><i class="dw-warndot" />草稿有改动，点右上角保存落盘</span>
+                <span v-else><i class="dw-okdot" />内容已保存</span>
+                <span>· {{ entries.length }} 条条目</span>
+                <span class="hint">
+                  <template v-if="canTable && !showTable">
+                    <button
+                      type="button"
+                      class="foot-link"
+                      @click="showTable = true"
+                    >
+                      显示表格
+                    </button>
+                    ·
+                  </template>
+                  {{ mode === 'view' ? '点右上角「编辑」后可修改字段与表格' : '改完点「保存」，Ctrl+S 也可以' }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="dw-canvas-foot">
+            <span v-if="dirty"><i class="dw-warndot" />未保存</span>
+            <span v-else><i class="dw-okdot" />已保存</span>
+            <span>· {{ payload.blocks.length }} 个字段{{ canTable ? ' · 1 张表' : '' }}</span>
+            <span>· 第 {{ entries.findIndex((item) => item.id === draft?.id) + 1 }} / {{ entries.length }} 条</span>
+            <span class="hint">
+              {{ mode === 'view' ? '查看态只读；需要修改时切到编辑' : '正在编辑：字段与表格改动都先落草稿' }}
+            </span>
+          </div>
+        </template>
+
+        <div v-else class="dw-empty paper-empty-box">左边挑一条条目开始查看或编辑</div>
+      </div>
     </div>
 
-    <!--
-      导出 PDF 的**预览**：整屏那张纸。teleport 到 body 是为了 `@media print`
-      一句话藏掉 `#app`。点菜单只铺纸，点「保存为 PDF…」才落盘。
-    -->
-    <Teleport to="body">
-      <div v-if="printSheet" class="print-overlay">
-        <PrintSheet :sheet="printSheet" :page-name="pageName" />
-        <PdfPreviewBar
-          :count="printSheet.entries.length"
-          :single="printSheet.single"
-          :busy="printBusy"
-          @cancel="closePdfPreview"
-          @save="exportPdfNow"
-        />
+    <EntryMenu
+      :menu="menu"
+      :groups="groupedTree"
+      :current-group="menu ? groupOf(menu.entry.id) : ''"
+      :selected-count="multiMode ? selected.size : 0"
+      @act="menuAct"
+      @close="closeMenu"
+    />
 
-        <!-- 生成中给一句话，别让人以为卡住了（打印时它不上纸） -->
-        <div v-if="printBusy" class="print-busy">正在生成 PDF…</div>
+    <!-- 条目历史：每保存一次留一份旧版，可看差异、可还原 -->
+    <EntryVersionsDialog
+      v-if="historyEntry"
+      v-model="historyOpen"
+      :page-name="payload?.page.名称 ?? pageName"
+      :entry-id="historyEntry.id"
+      :current="draft?.id === historyEntry.id ? draft : historyEntry"
+      @restored="onHistoryRestored"
+    />
+
+    <!-- 更多菜单 -->
+    <template v-if="moreOpen">
+      <div class="dw-more-backdrop" @click="moreOpen = false" />
+      <div class="dw-more-menu" :style="{ top: `${morePos.top}px`, left: `${morePos.left}px` }">
+        <button type="button" class="danger" :disabled="!draft" @click="chooseMore('remove')">
+          删除条目…
+        </button>
+        <div class="msep" />
+        <button type="button" @click="chooseMore('export-md')">导出 Markdown…</button>
+        <button type="button" :disabled="printBusy" @click="chooseMore('pdf-page')">
+          导出 PDF（整页）…
+        </button>
+        <button
+          type="button"
+          :disabled="printBusy || !activeId"
+          @click="chooseMore('pdf-entry')"
+        >
+          导出 PDF（当前条目）…
+        </button>
+        <button type="button" @click="chooseMore('export-json')">导出整页 JSON…</button>
+        <button type="button" @click="chooseMore('export-fill')">导出填写用 JSON…</button>
+        <div class="msep" />
+        <button type="button" @click="chooseMore('import-fill')">导入填写结果…</button>
+        <button type="button" @click="chooseMore('import-entry')">导入条目文件…</button>
+        <button type="button" :disabled="!canTable" @click="chooseMore('import-csv')">
+          导入 CSV 到表格…
+        </button>
+        <button type="button" @click="chooseMore('import-page')">导入整页为新页…</button>
+        <div class="msep" />
+        <button type="button" class="danger" @click="chooseMore('remove-page')">
+          删除整页…
+        </button>
       </div>
-    </Teleport>
+    </template>
+
+    <!-- 导出 PDF 的预览：左侧版面大纲（勾选不上纸的块）+ 右侧整屏纸面 -->
+    <PdfPreviewOverlay
+      v-if="printSheet"
+      :sheet="printSheet"
+      :page-name="pageName"
+      :blocks="payload?.blocks ?? []"
+      :hidden-keys="pdfHiddenKeys"
+      :busy="printBusy"
+      @update:hidden-keys="setPdfHiddenKeys"
+      @save="exportPdfNow"
+      @cancel="closePdfPreview"
+    />
   </div>
 </template>
 
-<style scoped>
-.pad {
-  padding: 16px;
-}
+<style scoped src="./PageView.css"></style>
 
-.body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
-.editor {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-}
-
-.center {
-  flex: 1;
-}
-
-.editor-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
-}
-
-.title-text {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-  max-width: 46%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.title-input {
-  max-width: 340px;
-}
-
-.title-input :deep(.el-input__inner) {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.editor-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.title-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.title-pick {
-  width: 150px;
-}
-
-.fill {
-  flex: 1;
-}
-</style>

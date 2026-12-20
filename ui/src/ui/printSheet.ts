@@ -5,18 +5,17 @@
  * 是能写错的判断。写错了界面不会报错，只是打出来少了一行 —— 那种问题只能靠用例钉住。
  *
  * 两个口径：
- * * **块**和界面上查看态一样（顺序、分组都照原样），只去掉四类上不了纸的东西；
+ * * **块**和界面上查看态一样（顺序、分组都照原样），默认全部上纸；预览侧边栏可以按块键
+ *   把这一次不上纸的块挑出来（不改模板、不落盘）；
  * * **表格**按列值拼成二维文本，列宽取 `payload.widths` 折算成百分比，和界面比例一致。
  */
 import type { BlockDef, ColumnDef, Entry, PagePayload, TableRow } from '../api/pages'
 
 /**
- * 不上纸的块：图片（用户定的「不带挂图」）、附件（纸面上只剩文件名）、
- * 脚本 / CATIA 宏（那是操作入口，不是内容）、表格块（它是表，单独按表排 ——
- * 交给 `EntryForm` 画的话，纸上会出现那个虚拟滚动控件被裁掉的一截）。
- * 其余块一律保留 —— 尤其 BOM 清单，它正是要打出来对账的东西。
+ * 「按旧规则隐藏」对应的块类型：图片、附件、脚本、CATIA 宏。
+ * 旧版 PDF 默认把这四类筛掉；现在它们默认也上纸，只作为侧边栏的一键预设。
  */
-export const PRINT_EXCLUDED = ['图片', '附件', '脚本', 'CATIA宏', '表格']
+export const LEGACY_HIDDEN_KINDS = ['图片', '附件', '脚本', 'CATIA宏'] as const
 
 /** 纸上的一列。宽度是**百分比**（合计 100），这样纸宽变了比例也不变。 */
 export interface PrintColumn {
@@ -52,16 +51,45 @@ export interface PrintSheet {
   templateName: string
   /** 导出时间（页头一行，让人知道这纸是什么时候打的）。 */
   time: string
-  /** 已去掉 `PRINT_EXCLUDED` 的块，所有条目共用。 */
+  /** 已去掉本次不上纸的块和表格块（表格单独按表排），所有条目共用。 */
   blocks: BlockDef[]
+  /** 模板里可上纸的块总数（隐藏前；用来区分「全部被隐藏」和「模板本来就没有块」）。 */
+  totalBlocks: number
   entries: PrintEntry[]
   /** 只导了一条（页头就不写「共 N 条」）。 */
   single: boolean
 }
 
-/** 块过一遍筛子：只留能上纸的。 */
-export function printableBlocks(blocks: BlockDef[]): BlockDef[] {
-  return blocks.filter((block) => !PRINT_EXCLUDED.includes(block.类型))
+/** 侧边栏列出的块：分隔线本来就不参与表单渲染，不列出来免得勾了没反应。 */
+export function outlineBlocks(blocks: BlockDef[]): BlockDef[] {
+  return blocks.filter((block) => block.类型 !== '分隔线')
+}
+
+/** 「按旧规则隐藏」要勾上的块键：图片 / 附件 / 脚本 / CATIA 宏。 */
+export function legacyHiddenKeys(blocks: BlockDef[]): string[] {
+  return blocks
+    .filter((block) => (LEGACY_HIDDEN_KINDS as readonly string[]).includes(block.类型))
+    .map((block) => block.键)
+}
+
+/** 把数组 / Set 统一成集合；空值当没有隐藏块。 */
+function hiddenSetOf(keys?: ReadonlySet<string> | readonly string[] | null): Set<string> {
+  if (!keys) return new Set()
+  return keys instanceof Set ? new Set(keys) : new Set(keys)
+}
+
+/**
+ * 交给 `EntryForm` 的块：去掉分隔线（表单不画）、表格块（单独按表排，交给表单会
+ * 出现那个虚拟滚动控件被裁掉的一截）和本次勾了「不上纸」的块键。
+ */
+export function printableBlocks(
+  blocks: BlockDef[],
+  hiddenKeys: ReadonlySet<string> | readonly string[] = []
+): BlockDef[] {
+  const hidden = hiddenSetOf(hiddenKeys)
+  return blocks.filter(
+    (block) => block.类型 !== '分隔线' && block.类型 !== '表格' && !hidden.has(block.键)
+  )
 }
 
 /** 列的对齐：core 存「左 / 中 / 右」，模板编辑器里是「居左 / 居中 / 居右」，两种都认。 */
@@ -165,12 +193,16 @@ export function printBlockTable(block: BlockDef, value: unknown): PrintTable | n
  * `current` 是编辑态下手上那份草稿：**打出来的必须是屏幕上看到的内容**。用户改完
  * 还没保存就点导出，拿保存态去打等于把改动吞了，而且他很难意识到。所以同 id 的条目
  * 用草稿顶上（列表里没有这个 id 就不动，未保存的新条目不该混进整页）。
+ *
+ * `hiddenKeys` 是预览侧边栏里勾了「不上纸」的块键。只影响这一次铺纸，不改模板；
+ * 表格块也按同一个键过滤 —— 否则勾掉表格块，纸上还会留一张表。
  */
 export function buildPrintSheet(
   payload: PagePayload,
   entryId: string | null,
   time: string,
-  current?: Entry | null
+  current?: Entry | null,
+  hiddenKeys: ReadonlySet<string> | readonly string[] = []
 ): PrintSheet {
   const saved = payload.page?.条目 ?? []
   const all =
@@ -179,9 +211,12 @@ export function buildPrintSheet(
       : saved
   const picked = entryId ? all.filter((entry) => entry.id === entryId) : all
   const list = picked.length > 0 ? picked : all
-  const blocks = printableBlocks(payload.blocks ?? [])
-  // 表格块要单独取：`printableBlocks` 把它们滤掉了（不进 EntryForm 画）
-  const tableBlocks = (payload.blocks ?? []).filter((block) => block.类型 === '表格')
+  const hidden = hiddenSetOf(hiddenKeys)
+  const blocks = printableBlocks(payload.blocks ?? [], hidden)
+  // 表格块单独取：不进 EntryForm；隐藏集合里有它的键时整张表都不上纸
+  const tableBlocks = (payload.blocks ?? []).filter(
+    (block) => block.类型 === '表格' && !hidden.has(block.键)
+  )
   const entries = list.map((entry) => ({
     entry,
     title: entry.标题?.trim() || entry.id,
@@ -196,6 +231,7 @@ export function buildPrintSheet(
     templateName: payload.template?.名称 ?? '',
     time,
     blocks,
+    totalBlocks: outlineBlocks(payload.blocks ?? []).length,
     entries,
     single: Boolean(entryId) && entries.length === 1
   }

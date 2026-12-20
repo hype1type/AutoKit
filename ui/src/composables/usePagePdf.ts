@@ -34,8 +34,20 @@ export function usePagePdf(options: {
   const sheet = ref<PrintSheet | null>(null)
   /** 正在生成 PDF。这期间预览层不许关，也不许重复点。 */
   const busy = ref(false)
+  /**
+   * 预览侧边栏里勾了「不上纸」的块键。每次重新铺纸都清空（默认全部上纸），
+   * 只在这一次预览里生效，不写回模板。
+   */
+  const hiddenKeys = ref<string[]>([])
   /** 铺纸时算好的默认文件名（`exportNow` 用，不用再问一遍范围）。 */
   let pendingBase = '条目页'
+  /** 这一次预览的铺纸参数：侧边栏勾选变化时用它原样重铺（时间戳不跳）。 */
+  let pending: {
+    payload: PagePayload
+    entryId: string | null
+    time: string
+    current: Entry | null
+  } | null = null
 
   /** `2026/11/27 17:40` —— 和 core 的 `now_text` 一个写法，纸面上不要两种时间格式。 */
   function stamp(): string {
@@ -68,7 +80,10 @@ export function usePagePdf(options: {
       return false
     }
 
-    const built = buildPrintSheet(payload, id, stamp(), options.current?.() ?? null)
+    // 每次铺纸都从「全部上纸」开始
+    hiddenKeys.value = []
+    const current = options.current?.() ?? null
+    const built = buildPrintSheet(payload, id, stamp(), current, hiddenKeys.value)
     if (built.entries.length === 0) {
       toastError('这一页还没有条目，没什么可导的', '导出 PDF 失败')
       return false
@@ -76,8 +91,30 @@ export function usePagePdf(options: {
 
     // 单条导出时页首不写「共 N 条」，文件名也该是那一条的标题
     pendingBase = scope === 'entry' ? built.entries[0]?.title ?? '' : built.pageTitle
+    pending = { payload, entryId: id, time: built.time, current }
     sheet.value = built
     return true
+  }
+
+  /** 按当前 `hiddenKeys` 重铺纸面。参数用预览时拍下的那份，勾选不会改时间戳/范围。 */
+  function rebuild(): void {
+    if (!pending) return
+    sheet.value = buildPrintSheet(
+      pending.payload,
+      pending.entryId,
+      pending.time,
+      pending.current,
+      hiddenKeys.value
+    )
+  }
+
+  /**
+   * 侧边栏勾选变化：只改这一次预览的纸面，不动 `pendingBase`、不写盘、不改模板。
+   * 传进来的键先排重，避免同一块被重复计数。
+   */
+  function setHiddenKeys(keys: string[]): void {
+    hiddenKeys.value = Array.from(new Set(keys))
+    rebuild()
   }
 
   /**
@@ -105,6 +142,8 @@ export function usePagePdf(options: {
       toastOk(`已导出 PDF：${path}`)
       // 成功才收纸：失败留着，用户能看清是哪一版出的问题
       sheet.value = null
+      pending = null
+      hiddenKeys.value = []
     } catch (err) {
       toastError(err, '导出 PDF 失败')
     } finally {
@@ -116,7 +155,9 @@ export function usePagePdf(options: {
   function close(): void {
     if (busy.value) return
     sheet.value = null
+    pending = null
+    hiddenKeys.value = []
   }
 
-  return { sheet, busy, preview, exportNow, close }
+  return { sheet, busy, hiddenKeys, setHiddenKeys, preview, exportNow, close }
 }

@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 数据工具台 界面方案</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f5f9; --panel:#ffffff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#ffffff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --purple:#7657c2; --purple-soft:#f1ecfb; --purple-border:#d5c7f1;
+  --teal:#287b78; --teal-soft:#e6f5f4; --teal-border:#bfe3e0;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b; --warn-border:#584627;
+  --danger:#ef7069; --danger-soft:#382120; --danger-border:#5f3432;
+  --purple:#b7a2f0; --purple-soft:#2b2444; --purple-border:#4a3d71;
+  --teal:#8bd5d0; --teal-soft:#1b3335; --teal-border:#2f585b;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ===== 顶部 Demo 栏 ===== */
+.appbar{position:sticky;top:0;z-index:100;min-height:58px;padding:8px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--panel) 93%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}
+.logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:11px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.scheme-tabs{display:flex;align-items:center;gap:2px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.scheme-tab{border:none;background:transparent;color:var(--muted);font-size:12px;height:29px;padding:0 11px;border-radius:6px;white-space:nowrap;transition:background .12s,color .12s;display:inline-flex;align-items:center;gap:6px}
+.scheme-tab i{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;width:17px;height:17px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line-soft);color:var(--muted)}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--panel);color:var(--accent-ink);font-weight:600;box-shadow:var(--shadow-sm)}
+.scheme-tab.active i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar-actions{display:flex;align-items:center;gap:6px}
+.btn{height:28px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text2);font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
+.btn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);border-color:transparent;color:var(--text)}
+.btn.sm{height:25px;padding:0 9px;font-size:11.5px;border-radius:5px}
+.btn.icon{width:26px;padding:0;height:26px}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border);font-weight:600}
+.pill.accent{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:550}
+.pill.muted{background:var(--panel-3);color:var(--muted);border-color:var(--line-soft)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border);font-weight:600}
+.pill.danger{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border);font-weight:600}
+.push{margin-left:auto}
+
+/* ===== 页面框架 ===== */
+.intro{max-width:1320px;margin:0 auto;padding:13px 18px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.intro h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.1px}
+.intro p{margin:4px 0 0;font-size:11.5px;color:var(--muted);max-width:930px;line-height:1.65}
+.intro-tags{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:1px solid var(--line-soft);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;white-space:nowrap}
+.tag b{color:var(--accent-ink);font-weight:600}
+.shell{max-width:1320px;margin:0 auto;padding:11px 18px 34px}
+.stage-scroll{overflow-x:auto;border-radius:14px}
+.frame{min-width:1180px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;box-shadow:var(--shadow-md)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+.note{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px;display:flex;align-items:flex-start;gap:8px;min-width:0}
+.note-ico{width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border);font-size:11px;font-weight:700}
+.note.warn .note-ico{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
+.note.ok .note-ico{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border)}
+.note b{display:block;font-size:11px;margin-bottom:2px}
+.note span{display:block;font-size:10.5px;color:var(--muted);line-height:1.55}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:var(--text);color:var(--panel);padding:7px 14px;border-radius:8px;font-size:12px;box-shadow:var(--shadow-md);transition:.18s;z-index:999}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ===== CarRe 外壳 ===== */
+.carre{height:100%;display:flex;background:var(--bg);min-width:0}
+.sb{width:210px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sb-brand{height:58px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);min-width:0}
+.sb-logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.sb-brand b{display:block;font-size:12.5px;line-height:1.25;white-space:nowrap}
+.sb-brand small{display:block;font-size:9.5px;color:var(--faint);white-space:nowrap;margin-top:1px}
+.sb-ver{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--faint);white-space:nowrap}
+.sb-nav{flex:1;min-height:0;overflow:auto;padding:8px 8px 10px;display:flex;flex-direction:column;gap:1px}
+.sb-group-title{display:flex;align-items:center;gap:6px;padding:8px 6px 4px;font-size:10px;font-weight:700;color:var(--faint);letter-spacing:.4px}
+.sb-group-title em{font-style:normal;font-weight:500;font-family:var(--mono);margin-left:auto;font-size:9.5px}
+.sb-item{width:100%;display:flex;align-items:center;gap:8px;height:31px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text2);font-size:11.5px;text-align:left;transition:.1s;min-width:0}
+.sb-item:hover{background:var(--hover);color:var(--text)}
+.sb-item.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:650}
+.sb-ico{width:17px;height:17px;flex:none;display:grid;place-items:center;font-size:10px;color:var(--muted);border:1px solid var(--line-soft);border-radius:5px;background:var(--panel-2);font-weight:650}
+.sb-item.on .sb-ico{color:var(--accent);border-color:var(--accent-border);background:var(--panel)}
+.sb-item .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-data-entry{margin:10px 1px 2px;width:calc(100% - 2px);display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:9px;border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent-ink);font-size:11.5px;font-weight:650;text-align:left;box-shadow:var(--shadow-sm)}
+.sb-data-entry:hover{background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel));border-color:var(--accent)}
+.sb-data-entry .tool-ico{width:24px;height:24px;border-radius:7px;font-size:11px}
+.sb-data-entry em{font-style:normal;font-family:var(--mono);font-size:9.5px;margin-left:auto;opacity:.72}
+.sb-foot{flex:none;border-top:1px solid var(--line-soft);height:42px;display:flex;align-items:center;justify-content:space-around;padding:0 5px;gap:2px}
+.sb-foot button{width:30px;height:28px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0}
+.sb-foot button:hover{background:var(--hover);color:var(--text);border-color:var(--line-soft)}
+
+.main-col{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel)}
+.titlebar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.proj-pill{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2);font-size:11px;color:var(--text2)}
+.proj-pill i{font-style:normal;font-family:var(--mono);font-size:9px;color:var(--faint)}
+.titlebar-center{flex:1;text-align:center;font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win-actions{display:flex;align-items:center;gap:4px;flex:none}
+.win-actions span{width:24px;height:24px;border-radius:5px;display:grid;place-items:center;color:var(--faint);font-size:12px}
+.stage{flex:1;min-height:0;position:relative;display:flex;overflow:hidden;background:var(--bg)}
+.stage-inner{flex:1;min-width:0;min-height:0;display:flex;position:relative;overflow:hidden}
+.statusbar{height:26px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;border-top:1px solid var(--line-soft);background:var(--panel);font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden}
+.statusbar .okdot{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:4px}
+
+/* ===== 工具台列表（A/B/C/D 共用） ===== */
+.bench{height:100%;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.bench-head{flex:none;padding:11px 11px 8px;display:flex;align-items:flex-start;gap:8px;min-width:0}
+.bench-head-main{min-width:0;flex:1}
+.bench-title-row{display:flex;align-items:center;gap:6px;min-width:0}
+.bench-title{font-size:12.5px;font-weight:700;white-space:nowrap}
+.bench-sub{font-size:10px;color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bench-icon-btn{width:25px;height:25px;flex:none;border:1px solid var(--line-soft);background:var(--panel-2);color:var(--muted);border-radius:6px;display:grid;place-items:center;padding:0}
+.bench-icon-btn:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
+.bench-search-wrap{flex:none;padding:0 10px 8px}
+.search{position:relative;display:flex;align-items:center;min-width:0}
+.search .i{position:absolute;left:8px;color:var(--faint);pointer-events:none}
+.search input{width:100%;height:29px;padding:0 25px 0 27px;border:1px solid var(--line);border-radius:7px;background:var(--panel-2);color:var(--text);font-size:11.5px;outline:none;transition:border-color .12s,box-shadow .12s}
+.search input::placeholder{color:var(--faint)}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);background:var(--panel)}
+.search .clear{position:absolute;right:5px;width:18px;height:18px;border:none;background:transparent;color:var(--faint);border-radius:50%;display:none;align-items:center;justify-content:center;font-size:13px;line-height:1;padding:0}
+.search.has-value .clear{display:inline-flex}
+.search .clear:hover{background:var(--hover);color:var(--text)}
+.bench-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px}
+.grp-head{width:100%;border:none;background:transparent;display:flex;align-items:center;gap:6px;height:26px;padding:0 4px;margin-top:4px;border-radius:5px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.3px;text-align:left}
+.grp-head:hover{background:var(--hover);color:var(--text)}
+.grp-head .caret{width:11px;height:11px;flex:none;display:grid;place-items:center;color:var(--faint)}
+.grp-head em{font-style:normal;font-weight:500;font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-left:auto}
+.tool-row{width:100%;display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:8px;border:1px solid transparent;background:transparent;text-align:left;transition:.1s;min-width:0;margin-bottom:2px}
+.tool-row:hover{background:var(--hover);border-color:var(--line-soft)}
+.tool-row.on{background:var(--accent-soft);border-color:var(--accent-border);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent-border) 55%,transparent)}
+.tool-ico{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--panel-3);color:var(--text2);border:1px solid var(--line-soft)}
+.tool-ico.t-blue{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border)}
+.tool-ico.t-green{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border)}
+.tool-ico.t-purple{background:var(--purple-soft);color:var(--purple);border-color:var(--purple-border)}
+.tool-ico.t-amber{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
+.tool-ico.t-teal{background:var(--teal-soft);color:var(--teal);border-color:var(--teal-border)}
+.tool-main{min-width:0;flex:1}
+.tool-main b{display:block;font-size:11.5px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.tool-main small{display:block;font-size:9.8px;color:var(--muted);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.tool-row.on .tool-main b{color:var(--accent-ink)}
+.tool-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.tool-side em{font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--faint)}
+.tool-side .pin{font-size:9px;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:4px;padding:0 4px;line-height:15px}
+.bench-empty{padding:20px 10px;text-align:center;color:var(--faint);font-size:10.5px;line-height:1.6}
+.bench-empty b{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.bench-new{width:100%;height:30px;margin-top:8px;border:1px dashed var(--line-strong);background:transparent;border-radius:7px;color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;gap:5px}
+.bench-new:hover{background:var(--hover);color:var(--accent-ink);border-color:var(--accent-border)}
+.bench-foot{flex:none;border-top:1px solid var(--line-soft);padding:7px 8px;display:flex;align-items:center;gap:5px;background:var(--panel-2)}
+.bench-foot .btn{flex:1;height:26px;font-size:10.5px}
+.bench-foot-tip{margin-left:auto;font-size:9.5px;color:var(--faint);white-space:nowrap;padding-right:2px}
+
+/* ===== 方案 A：右侧悬浮抽屉 ===== */
+.edge-handle{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:18;width:34px;padding:11px 0 9px;border:1px solid var(--accent-border);border-right:none;border-radius:11px 0 0 11px;background:var(--panel);color:var(--accent-ink);box-shadow:-3px 2px 10px rgba(25,35,55,.08);display:flex;flex-direction:column;align-items:center;gap:7px;transition:transform .14s,background .14s}
+.edge-handle:hover{transform:translateY(-50%) translateX(-2px);background:var(--accent-soft)}
+.edge-handle .vtext{writing-mode:vertical-rl;font-size:10.5px;font-weight:700;letter-spacing:2px;line-height:1.1}
+.edge-handle .cnt{font-family:var(--mono);font-size:9px;font-weight:700;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 4px;line-height:15px;min-width:19px;text-align:center}
+.a-mask{position:absolute;inset:0;z-index:20;background:rgba(17,24,39,.16);opacity:0;pointer-events:none;transition:opacity .16s}
+.a-mask.show{opacity:1;pointer-events:auto}
+.drawer{position:absolute;right:0;top:0;bottom:0;width:334px;z-index:21;background:var(--panel);border-left:1px solid var(--line);box-shadow:-10px 0 26px rgba(17,24,39,.15);transform:translateX(102%)}
+.drawer.open{transform:none;animation:slideIn .18s ease}
+@keyframes slideIn{from{transform:translateX(20px);opacity:.5}to{transform:none;opacity:1}}
+.drawer .bench-head{padding-top:10px;border-bottom:1px solid var(--line-soft)}
+
+/* ===== 方案 B：右侧停靠 ===== */
+.b-dock{flex:none;height:100%;display:flex;z-index:6}
+.dock{width:300px;height:100%;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;box-shadow:-3px 0 12px rgba(25,35,55,.04);position:relative}
+.dock-rail{width:46px;height:100%;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 0;color:var(--accent-ink);box-shadow:-2px 0 8px rgba(25,35,55,.04)}
+.dock-rail:hover{background:var(--panel-2)}
+.dock-rail .vtext{writing-mode:vertical-rl;font-size:10px;font-weight:700;letter-spacing:2px}
+.dock-rail .cnt{font-family:var(--mono);font-size:9px;font-weight:700;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink);border-radius:999px;padding:0 4px;line-height:15px;min-width:19px;text-align:center}
+.dock-rail .chev{margin-top:auto;color:var(--muted)}
+
+/* ===== 方案 C：独立数据工具台 ===== */
+.c-bench{display:flex;height:100%;width:100%;min-width:0;background:var(--bg)}
+.c-tools{width:238px;flex:none;height:100%;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.c-tools .bench-head{border-bottom:1px solid var(--line-soft);padding-bottom:9px}
+.c-workspace{flex:1;min-width:0;min-height:0;display:flex;position:relative;background:var(--bg)}
+
+/* ===== 方案 D：右侧图标轨 + 弹出面板 ===== */
+.d-rail{width:58px;flex:none;height:100%;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 0;z-index:14;position:relative}
+.rail-cap{font-size:9px;font-weight:700;color:var(--faint);letter-spacing:.5px;line-height:1.2;text-align:center;padding-bottom:2px}
+.rail-btn{width:38px;height:36px;border-radius:9px;border:1px solid transparent;background:transparent;display:grid;place-items:center;padding:0;position:relative;transition:.1s}
+.rail-btn:hover{background:var(--hover);border-color:var(--line-soft)}
+.rail-btn.on{background:var(--accent-soft);border-color:var(--accent-border)}
+.rail-btn .tool-ico{width:26px;height:26px;border-radius:7px;font-size:10.5px}
+.rail-btn .rail-count{position:absolute;right:2px;bottom:1px;font-family:var(--mono);font-size:8px;line-height:1.1;color:var(--muted);background:var(--panel);border-radius:3px;padding:0 2px}
+.rail-sep{width:24px;height:1px;background:var(--line-soft);margin:3px 0}
+.rail-btn.all span.glyph{width:24px;height:24px;border-radius:7px;border:1px dashed var(--line-strong);display:grid;place-items:center;font-size:12px;color:var(--muted);font-weight:700}
+.rail-btn.all.on span.glyph{border-color:var(--accent-border);color:var(--accent-ink);background:var(--panel)}
+.rail-bottom{margin-top:auto;display:flex;flex-direction:column;gap:5px;align-items:center}
+.d-mask{position:absolute;top:0;bottom:0;left:0;right:58px;background:rgba(17,24,39,.12);z-index:11}
+.d-flyout{position:absolute;right:58px;top:0;bottom:0;width:292px;z-index:13;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(17,24,39,.12);display:flex;flex-direction:column;animation:flyoutIn .16s ease}
+@keyframes flyoutIn{from{transform:translateX(12px);opacity:.4}to{transform:none;opacity:1}}
+.d-flyout .bench-head{border-bottom:1px solid var(--line-soft);padding-bottom:9px}
+
+/* ===== 主内容页 ===== */
+.page{height:100%;width:100%;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+.page-top{height:50px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);min-width:0}
+.page-title{display:flex;align-items:center;gap:9px;min-width:0}
+.page-title .tool-ico{width:30px;height:30px;border-radius:8px;font-size:12px}
+.page-title h2{margin:0;font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-title small{display:block;font-size:10.5px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-actions{display:flex;align-items:center;gap:6px;flex:none}
+.page-body{flex:1;min-height:0;overflow:auto;padding:12px 14px 16px}
+.doc-grid{display:grid;grid-template-columns:172px minmax(0,1fr);gap:10px;height:100%;min-height:0}
+.entry-nav{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto}
+.entry-title{font-size:10px;font-weight:700;color:var(--faint);letter-spacing:.3px;padding:4px 6px 3px}
+.entry-item{display:flex;align-items:center;gap:6px;height:29px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--text2);font-size:11px;text-align:left;width:100%;white-space:nowrap}
+.entry-item:hover{background:var(--hover)}
+.entry-item.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.entry-item em{font-style:normal;margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--faint)}
+.entry-item.on em{color:var(--accent)}
+.sheet{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;min-width:0;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow-sm)}
+.sheet-head{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 11px;border-bottom:1px solid var(--line-soft)}
+.sheet-head b{font-size:11.5px;font-weight:650;white-space:nowrap}
+.sheet-head .meta{font-size:10px;color:var(--faint);white-space:nowrap}
+.sheet-head .btn{margin-left:auto}
+.tbl-wrap{overflow:auto;min-height:0}
+table.tbl{width:100%;border-collapse:collapse;font-size:11px}
+table.tbl th{text-align:left;font-size:10px;font-weight:650;color:var(--muted);background:var(--panel-2);padding:7px 10px;border-bottom:1px solid var(--line-soft);white-space:nowrap}
+table.tbl td{padding:8px 10px;border-bottom:1px solid var(--line-soft);color:var(--text2);white-space:nowrap}
+table.tbl tr:last-child td{border-bottom:none}
+table.tbl tbody tr:hover td{background:var(--hover)}
+table.tbl td.mono{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--text)}
+table.tbl td.dim{color:var(--muted)}
+
+/* 模板页 */
+.tpl-grid{display:grid;grid-template-columns:214px minmax(0,1fr);gap:10px;height:100%;min-height:0}
+.tpl-list{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:3px;overflow:auto}
+.tpl-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 7px;border-radius:8px;border:1px solid transparent;background:transparent;text-align:left}
+.tpl-row:hover{background:var(--hover)}
+.tpl-row.on{background:var(--accent-soft);border-color:var(--accent-border)}
+.tpl-row b{display:block;font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tpl-row small{display:block;font-size:9.5px;color:var(--faint);margin-top:1px}
+.tpl-row.on b{color:var(--accent-ink)}
+.tpl-preview{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.tpl-preview-head{height:42px;flex:none;display:flex;align-items:center;gap:7px;padding:0 11px;border-bottom:1px solid var(--line-soft)}
+.tpl-preview-head b{font-size:11.5px;font-weight:650}
+.tpl-preview-body{flex:1;min-height:0;overflow:auto;padding:12px}
+.form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 10px}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld > span{font-size:10px;font-weight:600;color:var(--muted)}
+.fld input,.fld select{width:100%;height:29px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font-size:11px;outline:none}
+.fld input:focus,.fld select:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);background:var(--panel)}
+.block-card{margin-top:12px;border:1px solid var(--line-soft);border-radius:9px;overflow:hidden}
+.block-card-head{height:34px;display:flex;align-items:center;gap:6px;padding:0 9px;background:var(--panel-2);border-bottom:1px solid var(--line-soft)}
+.block-card-head b{font-size:10.5px;font-weight:650;color:var(--text2)}
+.block-card table{width:100%;border-collapse:collapse;font-size:10.5px}
+.block-card th{text-align:left;padding:6px 9px;color:var(--muted);font-weight:600;font-size:9.5px;background:var(--panel);border-bottom:1px solid var(--line-soft)}
+.block-card td{padding:6px 9px;border-bottom:1px solid var(--line-soft);color:var(--text2)}
+.block-card tr:last-child td{border-bottom:none}
+.preview-foot{display:flex;align-items:center;gap:7px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line-soft)}
+.preview-foot .hint{font-size:10px;color:var(--faint)}
+
+/* 普通工具页占位 */
+.placeholder-wrap{height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+.placeholder-card{max-width:460px;width:100%;background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:26px 24px;text-align:center;box-shadow:var(--shadow-sm)}
+.placeholder-card .big-ico{width:48px;height:48px;border-radius:13px;margin:0 auto 12px;display:grid;place-items:center;font-size:18px;font-weight:700;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink)}
+.placeholder-card h3{margin:0 0 6px;font-size:14px;font-weight:650}
+.placeholder-card p{margin:0;font-size:11.5px;color:var(--muted);line-height:1.7}
+.placeholder-card p.ph-sub{margin-top:4px;font-size:10.5px;color:var(--faint)}
+.placeholder-card .btn{margin-top:16px}
+
+@media (max-width:1360px){.frame{height:740px}}
+</style>
+</head>
+<body>
+<div class="appbar">
+  <div class="brand">
+    <div class="logo">CR</div>
+    <div>
+      <div class="brand-title">CarRe · 数据工具台 界面方案</div>
+      <div class="brand-sub">4 个可交互 Demo · 点击工具、搜索、展开分组与切换方案</div>
+    </div>
+  </div>
+  <div class="scheme-tabs">
+    <button class="scheme-tab active" data-scheme="a"><i>A</i>右侧悬浮抽屉</button>
+    <button class="scheme-tab" data-scheme="b"><i>B</i>右侧停靠工具台</button>
+    <button class="scheme-tab" data-scheme="c"><i>C</i>独立数据工具台</button>
+    <button class="scheme-tab" data-scheme="d"><i>D</i>右侧图标轨</button>
+  </div>
+  <div class="bar-actions">
+    <button class="btn ghost sm" id="reset-btn">重置演示</button>
+    <button class="btn sm" id="theme-btn">◐ 深色</button>
+  </div>
+</div>
+
+<div class="intro">
+  <div>
+    <h1 id="intro-title"></h1>
+    <p id="intro-desc"></p>
+  </div>
+  <div class="intro-tags" id="intro-tags"></div>
+</div>
+
+<div class="shell">
+  <div class="stage-scroll">
+    <div class="frame" id="frame"></div>
+  </div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   数据：数据模板 + 自建工具页（都是演示数据）
+   ============================================================ */
+const TEMPLATE = { id:'template', title:'数据模板', icon:'模', tint:'t-blue', desc:'内置模板与表单设计', meta:'3 份模板 · 12 个区块', fixed:true };
+const GROUPS = [
+  { id:'docs', title:'项目资料' },
+  { id:'test', title:'测试' },
+  { id:'ungrouped', title:'未分组' }
+];
+const PAGES = [
+  { id:'line-check', title:'线束检查记录', icon:'检', group:'docs', tint:'t-blue', updated:'今天 10:24', desc:'导通 / 外观检查', count:24 },
+  { id:'vehicle-config', title:'整车配置清单', icon:'配', group:'docs', tint:'t-green', updated:'昨天 16:08', desc:'选装 / 版本配置', count:18 },
+  { id:'customer-issue', title:'客户问题跟踪', icon:'客', group:'docs', tint:'t-purple', updated:'12-18', desc:'问题 / 责任人', count:12 },
+  { id:'empty-tpl', title:'空模板3321', icon:'空', group:'test', tint:'t-amber', updated:'12-16', desc:'测试 · 空白模板', count:0 },
+  { id:'pin-map', title:'接口对照表', icon:'接', group:'test', tint:'t-teal', updated:'12-15', desc:'接插件 / 孔位对照', count:36 },
+  { id:'quote', title:'报价明细', icon:'报', group:'ungrouped', tint:'t-amber', updated:'12-14', desc:'成本 / 工时', count:9 },
+  { id:'draft', title:'临时草稿', icon:'草', group:'ungrouped', tint:'t-purple', updated:'12-12', desc:'待整理记录', count:3 },
+  { id:'incoming', title:'来料检验记录', icon:'来', group:'ungrouped', tint:'t-green', updated:'12-11', desc:'批次 / 检验结果', count:15 },
+  { id:'fixture', title:'工装点检表', icon:'工', group:'ungrouped', tint:'t-amber', updated:'12-09', desc:'点检 / 保养', count:8 },
+  { id:'sample-track', title:'样线跟踪', icon:'样', group:'ungrouped', tint:'t-teal', updated:'12-08', desc:'样线 / 试制进度', count:21 }
+];
+const RAIL_QUICK = ['line-check', 'vehicle-config', 'quote'];
+
+const SYS_GROUPS = [
+  { id:'parts', title:'汽车标准件', items:[
+    { id:'parser', title:'标准件解析', icon:'析' },
+    { id:'quicklook', title:'编号查询', icon:'查' },
+    { id:'catalog', title:'标准件目录', icon:'目' },
+    { id:'coverage', title:'资料进度', icon:'料' },
+    { id:'connector', title:'接插件解析', icon:'接' },
+    { id:'terminal', title:'端子查询', icon:'端' }
+  ]},
+  { id:'elec', title:'电气', items:[
+    { id:'harness', title:'线束清单', icon:'束' },
+    { id:'schematic', title:'图纸', icon:'纸' },
+    { id:'devices', title:'器件', icon:'器' },
+    { id:'electric', title:'电器库', icon:'电' },
+    { id:'symbols', title:'符号库', icon:'符' },
+    { id:'index', title:'反查', icon:'图' },
+    { id:'power', title:'电源接地', icon:'电' }
+  ]}
+];
+
+const SCHEMES = {
+  a: {
+    title:'方案 A · 右侧悬浮抽屉：按需滑出，主内容不动',
+    desc:'主侧栏只保留「汽车标准件 / 电气」，不再出现数据工具分组。右侧边缘保留一枚「数据工具」把手，点击后滑出 334px 的抽屉：内置模板、分组后的自建工具页、搜索与新建都在里面。',
+    tags:['侧栏零占用','悬浮不挤压主区','适合工具页偶尔切换'],
+    notes:[
+      ['a','交互方式','右侧边缘把手打开，抽屉右上角 × 或点遮罩关闭；点击工具页会立即切换背后内容。',''],
+      ['好','优点','主内容宽度完全不变；工具页再多也不会把侧栏拉长。','ok'],
+      ['注','注意','打开时会盖住右侧内容，查看工具页后顺手关闭即可。','warn']
+    ]
+  },
+  b: {
+    title:'方案 B · 右侧停靠工具台：常驻可折叠，和主区并排',
+    desc:'数据工具成为独立的右侧停靠栏（300px），默认展开，和主内容并排。可随时折叠成一条 46px 的竖条；模板、工具页分组与搜索始终在当前页旁边，切页不用反复开关。',
+    tags:['常驻可见','不遮挡内容','适合高频切换工具页'],
+    notes:[
+      ['b','交互方式','右上角按钮折叠为竖条；点竖条重新展开。工具页分组可折叠，搜索实时过滤。',''],
+      ['好','优点','不需要打开/关闭动作，主区与工具台同时可见，切页路径最短。','ok'],
+      ['注','注意','宽度固定占 300px，小窗口下主内容区会相应变窄。','warn']
+    ]
+  },
+  c: {
+    title:'方案 C · 独立数据工具台：侧栏只留一个入口',
+    desc:'主侧栏完全不放数据工具，只在底部保留一个「数据工具台」入口。进入后是一个独立工作区：左边是该工作台自己的工具栏（模板 / 分组工具页 / 搜索 / 新建），右边是当前工具页内容，和主侧栏彻底解耦。',
+    tags:['侧栏最干净','工具台自成体系','适合工具页持续增长'],
+    notes:[
+      ['c','交互方式','点主侧栏底部「数据工具台」进入；工作区内左侧选择数据模板或工具页。',''],
+      ['好','优点','主侧栏永远只有程序本体；以后加数据工具、分组、排序都不影响主导航。','ok'],
+      ['注','注意','从普通工具页回数据页需要先进入工作台，多一步入口点击。','warn']
+    ]
+  },
+  d: {
+    title:'方案 D · 右侧图标轨：常用直达，全部收进弹出面板',
+    desc:'右侧常驻一条 58px 的竖向图标轨：数据模板、最近使用的 3 个工具页、回收站和设置直接一键直达；「全部」按钮弹出完整的分组面板，里面带搜索、折叠与新建。图标轨一直在但不抢宽度。',
+    tags:['常用一键直达','58px 极窄常驻','适合固定几个工具页'],
+    notes:[
+      ['d','交互方式','点轨道图标直接切页；点「全部」弹出完整工具面板，选完自动收起。',''],
+      ['好','优点','既有零点击的常驻入口，又保留完整分组管理；占用宽度最小。','ok'],
+      ['注','注意','常驻图标只放模板和 3 个常用页，其余工具页要多点一次「全部」。','warn']
+    ]
+  }
+};
+
+const state = {
+  scheme:'a',
+  selected:'line-check',
+  activeView:'data',
+  activeTool:'parser',
+  query:'',
+  collapsed:{},
+  aOpen:false,
+  bDock:true,
+  dFlyout:false,
+  tplSelected:'line-check'
+};
+
+/* ============================================================
+   小工具
+   ============================================================ */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function ico(name, cls){
+  const c = 'i' + (cls ? ' ' + cls : '');
+  const paths = {
+    search:'<circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.4 13.4"/>',
+    plus:'<path d="M8 3v10M3 8h10"/>',
+    close:'<path d="M4 4l8 8M12 4l-8 8"/>',
+    right:'<path d="M6 3.5 10.5 8 6 12.5"/>',
+    left:'<path d="M10 3.5 5.5 8 10 12.5"/>',
+    down:'<path d="M3.5 6 8 10.5 12.5 6"/>',
+    grid:'<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+    trash:'<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.7 7v3.5M9.3 7v3.5"/>',
+    gear:'<circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"/>',
+    moon:'<path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z"/>',
+    pin:'<path d="M9.5 2.5 13.5 6.5 9 7.5 6.5 10 4.5 8 7 5.5 8 1Z"/><path d="M4.5 8 2 13.5 7.5 11"/>',
+    collapse:'<rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M6 3v10"/>',
+    arrow:'<path d="M3 8h10M9 4l4 4-4 4"/>'
+  };
+  return '<svg class="' + c + '" viewBox="0 0 16 16" aria-hidden="true">' + (paths[name] || '') + '</svg>';
+}
+
+function allTools(){ return [TEMPLATE, ...PAGES]; }
+function toolById(id){ return allTools().find(t => t.id === id) || TEMPLATE; }
+function groupById(id){ return GROUPS.find(g => g.id === id); }
+function groupTitle(id){ const g = groupById(id); return g ? g.title : '工具页'; }
+function sysToolById(id){
+  for (const g of SYS_GROUPS) {
+    const t = g.items.find(i => i.id === id);
+    if (t) return { ...t, group: g.title };
+  }
+  return null;
+}
+function totalTools(){ return allTools().length; }
+
+let toastTimer = null;
+function toast(text){
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+/* ============================================================
+   工具列表（A / B / C / D 共用）
+   ============================================================ */
+function searchHtml(placeholder){
+  const has = Boolean(state.query);
+  return '<label class="search' + (has ? ' has-value' : '') + '">' +
+    ico('search') +
+    '<input data-bench-search placeholder="' + esc(placeholder) + '" value="' + esc(state.query) + '" autocomplete="off">' +
+    '<button class="clear" type="button" data-clear-search title="清空搜索">×</button>' +
+  '</label>';
+}
+
+function matchesTool(t){
+  const q = state.query.trim().toLowerCase();
+  if (!q) return true;
+  return (t.title + ' ' + (t.desc || '')).toLowerCase().includes(q);
+}
+
+function toolRowHtml(t){
+  const on = state.activeView === 'data' && state.selected === t.id;
+  const side = t.fixed
+    ? '<span class="pin">内置</span>'
+    : '<em>' + t.count + '</em>';
+  return '<button class="tool-row' + (on ? ' on' : '') + '" type="button" data-tool="' + esc(t.id) + '">' +
+    '<span class="tool-ico ' + (t.tint || 't-blue') + '">' + esc(t.icon) + '</span>' +
+    '<span class="tool-main"><b>' + esc(t.title) + '</b><small>' + esc(t.desc || '') + '</small></span>' +
+    '<span class="tool-side">' + side + '</span>' +
+  '</button>';
+}
+
+function toolListHtml(opt){
+  opt = opt || {};
+  const q = state.query.trim();
+  const hitTpl = matchesTool(TEMPLATE);
+  let html = '';
+  if (hitTpl) {
+    html += '<div class="grp-head" style="cursor:default"><span class="caret">' + ico('down') + '</span><span>固定入口</span><em>1</em></div>';
+    html += toolRowHtml(TEMPLATE);
+  }
+  let shownGroups = 0;
+  for (const g of GROUPS) {
+    const items = PAGES.filter(p => p.group === g.id && matchesTool(p));
+    if (!items.length) continue;
+    shownGroups += 1;
+    const collapsed = !q && Boolean(state.collapsed[g.id]);
+    html += '<button class="grp-head" type="button" data-toggle-group="' + g.id + '">' +
+      '<span class="caret">' + ico(collapsed ? 'right' : 'down') + '</span>' +
+      '<span>' + esc(g.title) + '</span><em>' + items.length + '</em></button>';
+    if (!collapsed) html += items.map(toolRowHtml).join('');
+  }
+  if (!hitTpl && !shownGroups) {
+    html += '<div class="bench-empty"><b>没有匹配的工具页</b>换个关键词试试，或清空搜索。</div>';
+  }
+  html += '<button class="bench-new" type="button" data-action="new-page">' + ico('plus') + ' 新建工具页</button>';
+  return html;
+}
+
+function benchFooterHtml(tip){
+  return '<div class="bench-foot">' +
+    '<button class="btn ghost" type="button" data-toast="打开回收站（演示）">' + ico('trash') + ' 回收站</button>' +
+    '<button class="btn ghost" type="button" data-toast="打开设置（演示）">' + ico('gear') + ' 设置</button>' +
+    (tip ? '<span class="bench-foot-tip">' + esc(tip) + '</span>' : '') +
+  '</div>';
+}
+
+function benchPanelHtml(opts){
+  opts = opts || {};
+  const title = opts.title || '数据工具台';
+  const sub = opts.sub || (totalTools() + ' 个工具 · 模板 + 自建页');
+  const closeAttr = opts.closeAttr || 'data-a-close';
+  const closeHtml = opts.showClose
+    ? '<button class="bench-icon-btn" type="button" ' + closeAttr + ' title="关闭工具台">' + ico('close') + '</button>'
+    : '';
+  const extraHtml = opts.headExtra || '';
+  return '<div class="bench">' +
+    '<div class="bench-head"><div class="bench-head-main">' +
+      '<div class="bench-title-row"><span class="bench-title">' + esc(title) + '</span>' +
+        (opts.badge ? '<span class="pill accent">' + esc(opts.badge) + '</span>' : '') +
+      '</div>' +
+      '<div class="bench-sub">' + esc(sub) + '</div>' +
+    '</div>' +
+    '<button class="bench-icon-btn" type="button" data-action="new-page" title="新建工具页">' + ico('plus') + '</button>' +
+    closeHtml +
+    extraHtml +
+    '</div>' +
+    '<div class="bench-search-wrap">' + searchHtml('搜索模板 / 工具页…') + '</div>' +
+    '<div class="bench-scroll">' + toolListHtml() + '</div>' +
+    benchFooterHtml(opts.footTip || '') +
+  '</div>';
+}
+
+/* ============================================================
+   主内容：数据页 / 模板页 / 普通工具页
+   ============================================================ */
+const SAMPLE_ROWS = {
+  'line-check': [
+    ['HX-0101', '已通过', '张工', '今天 10:24'],
+    ['HX-0102', '待检查', '李工', '今天 09:52'],
+    ['HX-0103', '已通过', '王工', '昨天 17:18'],
+    ['HX-0104', '不合格', '张工', '昨天 15:40'],
+    ['HX-0105', '待检查', '赵工', '昨天 11:06']
+  ]
+};
+
+function statusPill(text){
+  if (text.includes('通过')) return '<span class="pill ok">' + esc(text) + '</span>';
+  if (text.includes('不合格')) return '<span class="pill danger">' + esc(text) + '</span>';
+  return '<span class="pill warn">' + esc(text) + '</span>';
+}
+
+function dataPageRows(tool){
+  if (SAMPLE_ROWS[tool.id]) return SAMPLE_ROWS[tool.id];
+  const prefix = tool.title.slice(0, 2);
+  return ['001','002','003','004','005'].map((n, i) => [
+    prefix + '-' + n,
+    i % 3 === 0 ? '已记录' : i % 3 === 1 ? '待处理' : '已完成',
+    ['张工','李工','王工','赵工','陈工'][i],
+    ['今天 09:' + (40 - i * 6), '昨天 16:2' + i, '12-18 10:' + (20 + i), '12-17 14:0' + i, '12-16 11:3' + i][i]
+  ]);
+}
+
+function dataPageHtml(tool){
+  const rows = dataPageRows(tool);
+  const tbody = rows.map(r =>
+    '<tr><td class="mono">' + esc(r[0]) + '</td><td>' + statusPill(r[1]) + '</td><td class="dim">' + esc(r[2]) + '</td><td class="dim">' + esc(r[3]) + '</td></tr>'
+  ).join('');
+  return '<div class="page">' +
+    '<div class="page-top">' +
+      '<div class="page-title">' +
+        '<span class="tool-ico ' + (tool.tint || 't-blue') + '">' + esc(tool.icon) + '</span>' +
+        '<div><h2>' + esc(tool.title) + '</h2><small>' + esc(groupTitle(tool.group)) + ' · ' + esc(tool.desc || '') + ' · 最近更新 ' + esc(tool.updated || '') + '</small></div>' +
+      '</div>' +
+      '<div class="page-actions">' +
+        '<span class="pill muted">数据页</span>' +
+        '<button class="btn sm" type="button" data-toast="刷新「' + esc(tool.title) + '」（演示）">刷新</button>' +
+        '<button class="btn sm primary" type="button" data-toast="打开「' + esc(tool.title) + '」编辑态（演示）">编辑</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="page-body"><div class="doc-grid">' +
+      '<div class="entry-nav">' +
+        '<div class="entry-title">条目分组</div>' +
+        '<button class="entry-item on" type="button">全部条目<em>' + tool.count + '</em></button>' +
+        '<button class="entry-item" type="button" data-toast="筛选：A 班（演示）">A 班<em>6</em></button>' +
+        '<button class="entry-item" type="button" data-toast="筛选：B 班（演示）">B 班<em>5</em></button>' +
+        '<button class="entry-item" type="button" data-toast="筛选：未分组（演示）">未分组<em>3</em></button>' +
+      '</div>' +
+      '<div class="sheet">' +
+        '<div class="sheet-head"><b>全部条目</b><span class="meta">共 ' + tool.count + ' 条 · 最近更新 ' + esc(tool.updated || '—') + '</span>' +
+          '<button class="btn sm" type="button" data-toast="按标题排序（演示）">排序</button>' +
+        '</div>' +
+        '<div class="tbl-wrap"><table class="tbl">' +
+          '<thead><tr><th>编号</th><th>状态</th><th>负责人</th><th>更新时间</th></tr></thead>' +
+          '<tbody>' + tbody + '</tbody>' +
+        '</table></div>' +
+      '</div>' +
+    '</div></div>' +
+  '</div>';
+}
+
+function templatePageHtml(){
+  const templates = [
+    { id:'line-check', title:'线束检查记录', meta:'12 块 · 2 张表' },
+    { id:'pin-map', title:'接插件校核单', meta:'8 块 · 1 张表' },
+    { id:'fixture', title:'包覆定点表', meta:'6 块 · 1 张表' }
+  ];
+  const list = templates.map(t =>
+    '<button class="tpl-row' + (state.tplSelected === t.id ? ' on' : '') + '" type="button" data-tpl="' + t.id + '">' +
+      '<span class="tool-ico ' + (state.tplSelected === t.id ? 't-blue' : '') + '">' + esc(t.title.slice(0,1)) + '</span>' +
+      '<span style="min-width:0"><b>' + esc(t.title) + '</b><small>' + esc(t.meta) + '</small></span>' +
+    '</button>'
+  ).join('');
+  return '<div class="page">' +
+    '<div class="page-top">' +
+      '<div class="page-title"><span class="tool-ico t-blue">模</span>' +
+        '<div><h2>数据模板</h2><small>数据工具 · 模板决定字段与区块，工具页按模板录入</small></div>' +
+      '</div>' +
+      '<div class="page-actions"><span class="pill accent">内置工具</span>' +
+        '<button class="btn sm" type="button" data-toast="新建模板（演示）">新建模板</button>' +
+        '<button class="btn sm primary" type="button" data-toast="保存模板（演示）">保存</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="page-body"><div class="tpl-grid">' +
+      '<div class="tpl-list">' +
+        '<div class="entry-title">模板清单</div>' + list +
+      '</div>' +
+      '<div class="tpl-preview">' +
+        '<div class="tpl-preview-head"><b>线束检查记录</b><span class="pill muted">预览</span>' +
+          '<span class="pill accent" style="margin-left:auto">12 个区块</span></div>' +
+        '<div class="tpl-preview-body">' +
+          '<div class="form-grid">' +
+            '<label class="fld"><span>线束编号</span><input value="HX-0101" readonly></label>' +
+            '<label class="fld"><span>检查日期</span><input value="2026-12-20" readonly></label>' +
+            '<label class="fld"><span>检查人</span><input value="张工" readonly></label>' +
+            '<label class="fld"><span>车型平台</span><input value="P01 · 吉利" readonly></label>' +
+            '<label class="fld"><span>检查阶段</span><input value="终检" readonly></label>' +
+            '<label class="fld"><span>结论</span><input value="待复核" readonly></label>' +
+          '</div>' +
+          '<div class="block-card">' +
+            '<div class="block-card-head"><b>导通检查</b><span class="pill muted">表格块</span></div>' +
+            '<table><thead><tr><th>孔位</th><th>回路</th><th>导通</th><th>备注</th></tr></thead>' +
+            '<tbody><tr><td>A1 → B1</td><td>KL.30 常电</td><td><span class="pill ok">通过</span></td><td>—</td></tr>' +
+            '<tr><td>A2 → B4</td><td>KL.15 点火</td><td><span class="pill ok">通过</span></td><td>—</td></tr>' +
+            '<tr><td>A5 → C2</td><td>CAN-H</td><td><span class="pill warn">待复测</span></td><td>端子回退</td></tr></tbody></table>' +
+          '</div>' +
+          '<div class="preview-foot"><span class="pill accent">12 栏栅格</span><span class="hint">选中左侧模板可切换预览；这里只演示数据工具台的位置变化。</span></div>' +
+        '</div>' +
+      '</div>' +
+    '</div></div>' +
+  '</div>';
+}
+
+function sysPlaceholderHtml(tool){
+  return '<div class="page">' +
+    '<div class="page-top">' +
+      '<div class="page-title"><span class="tool-ico t-blue">' + esc(tool.icon) + '</span>' +
+        '<div><h2>' + esc(tool.title) + '</h2><small>' + esc(tool.group) + ' · 常规工具页</small></div>' +
+      '</div>' +
+      '<div class="page-actions"><span class="pill muted">主侧栏入口</span></div>' +
+    '</div>' +
+    '<div class="placeholder-wrap"><div class="placeholder-card">' +
+      '<div class="big-ico">' + esc(tool.icon) + '</div>' +
+      '<h3>' + esc(tool.title) + '</h3>' +
+      '<p>这是普通工具页，仍然从左侧主导航进入，页面布局不变。</p>' +
+      '<p class="ph-sub">数据模板与自建工具页已经全部收进「数据工具台」，不再占用侧栏。</p>' +
+      '<button class="btn soft" type="button" data-action="back-data">' + ico('grid') + ' 打开数据工具台</button>' +
+    '</div></div>' +
+  '</div>';
+}
+
+function activeDataPageHtml(){
+  return state.selected === 'template' ? templatePageHtml() : dataPageHtml(toolById(state.selected));
+}
+
+function mainHtml(){
+  if (state.activeView !== 'data') {
+    return sysPlaceholderHtml(sysToolById(state.activeTool) || { title:'工具页', icon:'页', group:'' });
+  }
+  return activeDataPageHtml();
+}
+
+/* ============================================================
+   外壳：主侧栏 / 标题栏 / 状态栏
+   ============================================================ */
+function sidebarHtml(){
+  const groups = SYS_GROUPS.map(g =>
+    '<div class="sb-group-title"><span>' + esc(g.title) + '</span><em>' + g.items.length + '</em></div>' +
+    g.items.map(t =>
+      '<button class="sb-item' + (state.activeView === 'tool' && state.activeTool === t.id ? ' on' : '') + '" type="button" data-sys="' + t.id + '">' +
+        '<span class="sb-ico">' + esc(t.icon) + '</span><span class="lbl">' + esc(t.title) + '</span>' +
+      '</button>'
+    ).join('')
+  ).join('');
+  const cEntry = state.scheme === 'c'
+    ? '<button class="sb-data-entry' + (state.activeView === 'data' ? ' on' : '') + '" type="button" data-action="open-data">' +
+        '<span class="tool-ico t-blue">数</span><span>数据工具台</span><em>' + totalTools() + '</em>' +
+      '</button>'
+    : '';
+  return '<aside class="sb">' +
+    '<div class="sb-brand"><div class="sb-logo">CR</div>' +
+      '<div style="min-width:0"><b>CarRe</b><small>汽车标准件工具箱</small></div><span class="sb-ver">v1.30.27</span>' +
+    '</div>' +
+    '<div class="sb-nav">' + groups + cEntry + '</div>' +
+    '<div class="sb-foot">' +
+      '<button type="button" data-toast="打开回收站（演示）" title="回收站">' + ico('trash') + '</button>' +
+      '<button type="button" data-toast="打开设置（演示）" title="设置">' + ico('gear') + '</button>' +
+      '<button type="button" data-toggle-theme title="切换深色 / 浅色主题">' + ico('moon') + '</button>' +
+      '<button type="button" data-toast="窗口置顶（演示）" title="窗口置顶">' + ico('pin') + '</button>' +
+      '<button type="button" data-toast="收起侧栏（演示）" title="收起侧栏">' + ico('collapse') + '</button>' +
+    '</div>' +
+  '</aside>';
+}
+
+function titlebarHtml(){
+  return '<div class="titlebar">' +
+    '<div class="proj-pill"><b>项</b> P01 · 吉利 <i>▾</i></div>' +
+    '<div class="titlebar-center">Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键</div>' +
+    '<div class="win-actions"><span>—</span><span>□</span><span>×</span></div>' +
+  '</div>';
+}
+
+function statusbarHtml(){
+  return '<div class="statusbar">' +
+    '<span><span class="okdot"></span>已连接后端 · v1.30.27</span>' +
+    '<span>F1 快捷键</span>' +
+    '<span class="mono" title="C:\\CarRe\\carre\\data">C:\\CarRe\\carre\\data</span>' +
+  '</div>';
+}
+
+/* ============================================================
+   四个方案的舞台
+   ============================================================ */
+function stageHtml(){
+  const main = mainHtml();
+  if (state.scheme === 'a') {
+    const open = state.aOpen;
+    return '<div class="stage-inner">' + main + '</div>' +
+      '<button class="edge-handle" type="button" data-a-open title="打开数据工具台">' +
+        ico('grid') + '<span class="vtext">数据工具</span><span class="cnt">' + totalTools() + '</span>' +
+      '</button>' +
+      '<div class="a-mask' + (open ? ' show' : '') + '" data-a-close></div>' +
+      '<aside class="drawer' + (open ? ' open' : '') + '">' +
+        benchPanelHtml({ title:'数据工具台', sub:totalTools() + ' 个工具 · 不占主侧栏', showClose:true, badge:'抽屉', footTip:'' }) +
+      '</aside>';
+  }
+  if (state.scheme === 'b') {
+    const open = state.bDock;
+    const dock = open
+      ? '<aside class="dock">' + benchPanelHtml({
+          title:'数据工具台',
+          sub:totalTools() + ' 个工具 · 停靠右侧',
+          badge:'停靠',
+          headExtra:'<button class="bench-icon-btn" type="button" data-b-toggle title="折叠工具台">' + ico('right') + '</button>'
+        }) + '</aside>'
+      : '<button class="dock-rail" type="button" data-b-toggle title="展开数据工具台">' +
+          ico('grid') + '<span class="vtext">数据工具</span><span class="cnt">' + totalTools() + '</span>' +
+          '<span class="chev">' + ico('left') + '</span>' +
+        '</button>';
+    return '<div class="stage-inner">' + main + '</div>' +
+      '<div class="b-dock">' + dock + '</div>';
+  }
+  if (state.scheme === 'c') {
+    if (state.activeView !== 'data') {
+      return '<div class="stage-inner">' + main + '</div>';
+    }
+    return '<div class="c-bench">' +
+      '<aside class="c-tools">' +
+        benchPanelHtml({ title:'数据工具台', sub:'模板 + 自建页 · ' + totalTools() + ' 个工具', badge:'工作区' }) +
+      '</aside>' +
+      '<div class="c-workspace">' + activeDataPageHtml() + '</div>' +
+    '</div>';
+  }
+  /* d */
+  const fly = state.dFlyout;
+  const quick = RAIL_QUICK.map(id => {
+    const t = toolById(id);
+    const on = state.activeView === 'data' && state.selected === id;
+    return '<button class="rail-btn' + (on ? ' on' : '') + '" type="button" data-tool="' + id + '" title="' + esc(t.title) + '">' +
+      '<span class="tool-ico ' + (t.tint || 't-blue') + '">' + esc(t.icon) + '</span>' +
+    '</button>';
+  }).join('');
+  const tplOn = state.activeView === 'data' && state.selected === 'template';
+  return '<div class="stage-inner">' + main + '</div>' +
+    '<aside class="d-rail">' +
+      '<div class="rail-cap">数据<br>工具</div>' +
+      '<button class="rail-btn' + (tplOn ? ' on' : '') + '" type="button" data-tool="template" title="数据模板">' +
+        '<span class="tool-ico t-blue">' + TEMPLATE.icon + '</span>' +
+      '</button>' +
+      '<div class="rail-sep"></div>' +
+      quick +
+      '<button class="rail-btn all' + (fly ? ' on' : '') + '" type="button" data-d-flyout title="全部数据工具">' +
+        '<span class="glyph">⋯</span><span class="rail-count">' + totalTools() + '</span>' +
+      '</button>' +
+      '<div class="rail-bottom">' +
+        '<button class="rail-btn" type="button" data-toast="打开回收站（演示）" title="回收站">' + ico('trash') + '</button>' +
+        '<button class="rail-btn" type="button" data-toast="打开设置（演示）" title="设置">' + ico('gear') + '</button>' +
+      '</div>' +
+    '</aside>' +
+    (fly
+      ? '<div class="d-mask" data-d-close></div>' +
+        '<aside class="d-flyout">' +
+          benchPanelHtml({ title:'全部数据工具', sub:'模板 + 分组工具页 · ' + totalTools() + ' 个', badge:'全部', showClose:true, closeAttr:'data-d-close' }) +
+        '</aside>'
+      : '');
+}
+
+function renderStage(){
+  $('frame').innerHTML = '<div class="carre">' +
+    sidebarHtml() +
+    '<div class="main-col">' +
+      titlebarHtml() +
+      '<div class="stage">' + stageHtml() + '</div>' +
+      statusbarHtml() +
+    '</div>' +
+  '</div>';
+}
+
+function renderMeta(){
+  const info = SCHEMES[state.scheme];
+  $('intro-title').textContent = info.title;
+  $('intro-desc').textContent = info.desc;
+  $('intro-tags').innerHTML = info.tags.map((tag, i) =>
+    '<span class="tag">' + (i === 0 ? '<b>重点</b> ' : '') + esc(tag) + '</span>'
+  ).join('');
+  $('notes').innerHTML = info.notes.map(n =>
+    '<div class="note ' + n[3] + '"><div class="note-ico">' + esc(n[0]) + '</div><div><b>' + esc(n[1]) + '</b><span>' + esc(n[2]) + '</span></div></div>'
+  ).join('');
+  document.querySelectorAll('.scheme-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.scheme === state.scheme);
+  });
+}
+
+function renderAll(){
+  renderMeta();
+  renderStage();
+}
+
+/* ============================================================
+   事件
+   ============================================================ */
+function selectTool(id){
+  state.selected = id;
+  state.activeView = 'data';
+  if (state.scheme === 'd') state.dFlyout = false;
+  renderStage();
+  toast('演示：打开「' + toolById(id).title + '」');
+}
+
+function selectSys(id){
+  const tool = sysToolById(id);
+  state.activeView = 'tool';
+  state.activeTool = id;
+  if (state.scheme === 'd') state.dFlyout = false;
+  renderStage();
+  toast('演示：打开常规工具页「' + (tool ? tool.title : id) + '」');
+}
+
+document.addEventListener('click', (e) => {
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return;
+
+  const schemeBtn = target.closest('[data-scheme]');
+  if (schemeBtn) {
+    state.scheme = schemeBtn.dataset.scheme;
+    state.query = '';
+    if (state.scheme === 'a') state.aOpen = false;
+    if (state.scheme === 'b') state.bDock = true;
+    if (state.scheme === 'd') state.dFlyout = false;
+    renderAll();
+    return;
+  }
+
+  if (target.closest('[data-toggle-theme]') || target.closest('#theme-btn')) {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    $('theme-btn').textContent = next === 'dark' ? '☀ 浅色' : '◐ 深色';
+    return;
+  }
+
+  if (target.closest('#reset-btn')) {
+    state.selected = 'line-check';
+    state.activeView = 'data';
+    state.query = '';
+    state.collapsed = {};
+    state.aOpen = false;
+    state.bDock = true;
+    state.dFlyout = false;
+    state.tplSelected = 'line-check';
+    renderAll();
+    toast('已重置演示状态');
+    return;
+  }
+
+  const clearSearch = target.closest('[data-clear-search]');
+  if (clearSearch) {
+    state.query = '';
+    renderStage();
+    return;
+  }
+
+  const toolBtn = target.closest('[data-tool]');
+  if (toolBtn) {
+    selectTool(toolBtn.dataset.tool);
+    return;
+  }
+
+  const sysBtn = target.closest('[data-sys]');
+  if (sysBtn) {
+    selectSys(sysBtn.dataset.sys);
+    return;
+  }
+
+  const toggleGroup = target.closest('[data-toggle-group]');
+  if (toggleGroup) {
+    if (state.query.trim()) return;
+    const id = toggleGroup.dataset.toggleGroup;
+    state.collapsed[id] = !state.collapsed[id];
+    renderStage();
+    return;
+  }
+
+  if (target.closest('[data-a-open]')) {
+    state.aOpen = true;
+    renderStage();
+    return;
+  }
+  if (target.closest('[data-a-close]')) {
+    state.aOpen = false;
+    renderStage();
+    return;
+  }
+  if (target.closest('[data-b-toggle]')) {
+    state.bDock = !state.bDock;
+    renderStage();
+    return;
+  }
+  if (target.closest('[data-d-flyout]')) {
+    state.dFlyout = !state.dFlyout;
+    renderStage();
+    return;
+  }
+  if (target.closest('[data-d-close]')) {
+    state.dFlyout = false;
+    renderStage();
+    return;
+  }
+
+  const tplBtn = target.closest('[data-tpl]');
+  if (tplBtn) {
+    state.tplSelected = tplBtn.dataset.tpl;
+    renderStage();
+    toast('演示：预览模板「' + tplBtn.textContent.trim() + '」');
+    return;
+  }
+
+  const action = target.closest('[data-action]');
+  if (action) {
+    const kind = action.dataset.action;
+    if (kind === 'new-page') {
+      toast('演示：打开「新建工具页」向导');
+    } else if (kind === 'open-data' || kind === 'back-data') {
+      state.activeView = 'data';
+      state.selected = state.selected || 'line-check';
+      if (state.scheme === 'a') state.aOpen = true;
+      renderStage();
+    }
+    return;
+  }
+
+  const toastEl = target.closest('[data-toast]');
+  if (toastEl) {
+    toast(toastEl.dataset.toast);
+  }
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || !el.matches('[data-bench-search]')) return;
+  state.query = el.value;
+  renderStage();
+  const next = document.querySelector('[data-bench-search]');
+  if (next) {
+    next.focus();
+    const pos = next.value.length;
+    try { next.setSelectionRange(pos, pos); } catch (_) {}
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

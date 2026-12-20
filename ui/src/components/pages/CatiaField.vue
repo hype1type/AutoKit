@@ -265,6 +265,8 @@ async function run() {
       >
         <el-option v-for="name in macros ?? []" :key="name" :label="name" :value="name" />
       </el-select>
+      <!-- 纸面隐藏下拉框后，宏名仍是内容：只在打印 / PDF 预览里显示 -->
+      <span class="print-name mono">{{ script || '（未选宏）' }}</span>
       <!-- 老宏（没声明参数）只认一个 target，照旧显示它从哪个块取 -->
       <span v-if="!declaredParams.length && targetKey" class="hint">
         目标 ← {{ targetKey }}<template v-if="targetValue">（{{ targetValue }}）</template>
@@ -324,6 +326,7 @@ async function run() {
             :value="`@${key}`"
           />
         </el-select>
+        <span class="print-param mono">{{ sourceOf(field.name, index) || '—' }}</span>
       </div>
       <span v-if="declaredOutputs.length" class="hint">
         输出 → {{ declaredOutputs.map((item) => item.label).join('、') }}（同名块自动写回）
@@ -352,6 +355,11 @@ async function run() {
 
 .macro-pick {
   width: 170px;
+}
+
+.print-name,
+.print-param {
+  display: none;
 }
 
 /* 参数区：宏声明几个就几行，多了就滚动，别把条目顶下去 */

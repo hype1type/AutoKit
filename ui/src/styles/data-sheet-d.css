@@ -1,0 +1,1604 @@
+/*
+ * 方案 D「技术数据单」：条目页渲染与 PDF 纸面共用的一套样式。
+ *
+ * 入口只有两个，都带 `data-scheme="D"` 和 `sheet` 类：
+ * - 条目页纸面：PageView 的 `.dw-paper.entry-paper`
+ * - PDF 纸面：PrintSheet 的 `.sheet`（屏幕预览与真正打印是同一份 DOM）
+ *
+ * 页面跟随应用浅色 / 深色主题（`--d-*` 取自 `.dw-page` 的 `--dw-*`）；
+ * PDF 纸面无论主题一律锁浅色。两边共用下面全部块规则，所以「页面看到的」
+ * 和「PDF 导出的」是同一套颜色、间距和表线。
+ */
+
+/* ---------- 默认值：浅色 D 方案 token（PDF 与兜底） ---------- */
+.sheet[data-scheme="D"].sheet {
+  --d-bg: #f3f5f9;
+  --d-panel: #fff;
+  --d-panel-2: #fafbfd;
+  --d-panel-3: #eef1f6;
+  --d-hover: #f3f6fb;
+  --d-line: #e0e5ee;
+  --d-line-soft: #ecf0f5;
+  --d-line-strong: #c8d1df;
+  --d-text: #1d2433;
+  --d-text2: #3b4557;
+  --d-muted: #697589;
+  --d-faint: #98a3b3;
+  --d-accent: #4a69bd;
+  --d-accent-soft: #eaf0fb;
+  --d-accent-border: #c6d5f3;
+  --d-accent-ink: #34509b;
+  --d-on-accent: #fff;
+  --d-ok: #2c8860;
+  --d-ok-soft: #e9f6ef;
+  --d-ok-border: #bde0cd;
+  --d-warn: #aa7318;
+  --d-warn-soft: #fff6e5;
+  --d-warn-border: #f0d7a6;
+  --d-danger: #d24a41;
+  --d-danger-soft: #fdeeed;
+  --d-danger-border: #f2c2be;
+  --d-purple: #7657c2;
+  --d-purple-soft: #f1ecfb;
+  --d-purple-border: #d5c7f1;
+  --d-teal: #287b78;
+  --d-teal-soft: #e6f5f4;
+  --d-teal-border: #bfe3e0;
+  --d-font: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --d-mono: Consolas, 'Cascadia Mono', 'Courier New', monospace;
+
+  /* 供现有专用块组件（scoped CSS）读取的语义别名 */
+  --panel: var(--d-panel);
+  --panel-2: var(--d-panel-2);
+  --sheet-bg: var(--d-panel);
+  --border: var(--d-line);
+  --text: var(--d-text);
+  --muted: var(--d-muted);
+  --hint-text: var(--d-faint);
+  --accent: var(--d-accent);
+  --accent-soft: var(--d-accent-soft);
+  --accent-deep: var(--d-accent-ink);
+  --row-hover: var(--d-hover);
+  --color-surface: var(--d-panel);
+  --color-surface-subtle: var(--d-panel-2);
+  --color-surface-hover: var(--d-hover);
+  --color-border-subtle: var(--d-line);
+  --color-border-strong: var(--d-line-strong);
+  --color-text-faint: var(--d-faint);
+  --color-accent: var(--d-accent);
+  --color-accent-soft-subtle: var(--d-accent-soft);
+  --color-accent-border: var(--d-accent-border);
+  --color-chip-bg: var(--d-panel-3);
+  --color-chip-text: var(--d-muted);
+  --color-success: var(--d-ok);
+  --color-warning: var(--d-warn);
+  --color-danger: var(--d-danger);
+  --color-caret: var(--d-faint);
+  --color-caret-open: var(--d-accent);
+  --radius-sm: 4px;
+  --radius-xl: 4px;
+
+  border-radius: 3px;
+  font-family: var(--d-font);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--d-text);
+}
+
+/* 条目页跟随 --dw-*（浅色 / 深色由 .dw-page 决定） */
+.dw-page .sheet[data-scheme="D"].sheet {
+  --d-bg: var(--dw-bg);
+  --d-panel: var(--dw-panel);
+  --d-panel-2: var(--dw-panel-2);
+  --d-panel-3: var(--dw-panel-3);
+  --d-hover: var(--dw-hover);
+  --d-line: var(--dw-line);
+  --d-line-soft: var(--dw-line-soft);
+  --d-line-strong: var(--dw-line-strong);
+  --d-text: var(--dw-text);
+  --d-text2: var(--dw-text2);
+  --d-muted: var(--dw-muted);
+  --d-faint: var(--dw-faint);
+  --d-accent: var(--dw-accent);
+  --d-accent-soft: var(--dw-accent-soft);
+  --d-accent-border: var(--dw-accent-border);
+  --d-accent-ink: var(--dw-accent-ink);
+  --d-on-accent: var(--dw-on-accent);
+  --d-ok: var(--dw-ok);
+  --d-ok-soft: var(--dw-ok-soft);
+  --d-ok-border: var(--dw-ok-border);
+  --d-warn: var(--dw-warn);
+  --d-warn-soft: var(--dw-warn-soft);
+  --d-warn-border: var(--dw-warn-border);
+  --d-danger: var(--dw-danger);
+  --d-danger-soft: var(--dw-danger-soft);
+  --d-danger-border: var(--dw-danger-border);
+  --d-purple: var(--dw-purple);
+  --d-purple-soft: var(--dw-purple-soft);
+  --d-purple-border: var(--dw-purple-border);
+  --d-teal: var(--dw-teal);
+  --d-teal-soft: var(--dw-teal-soft);
+  --d-teal-border: var(--dw-teal-border);
+  --d-font: var(--dw-font);
+  --d-mono: var(--dw-mono);
+}
+
+/* PDF 纸面：强制浅色，永不跟随深色主题 */
+.print-overlay .sheet[data-scheme="D"].sheet {
+  color-scheme: light;
+  --d-bg: #f3f5f9;
+  --d-panel: #fff;
+  --d-panel-2: #fafbfd;
+  --d-panel-3: #f1f3f7;
+  --d-hover: #f3f6fb;
+  --d-line: #dfe4ed;
+  --d-line-soft: #e9edf3;
+  --d-line-strong: #c6cfdd;
+  --d-text: #1f2430;
+  --d-text2: #3b4557;
+  --d-muted: #5f6b7d;
+  --d-faint: #8a94a5;
+  --d-accent: #4a69bd;
+  --d-accent-soft: #eef3fc;
+  --d-accent-border: #c7d5f2;
+  --d-accent-ink: #34509b;
+  --d-ok: #2c8860;
+  --d-ok-soft: #e9f6ef;
+  --d-ok-border: #bde0cd;
+  --d-warn: #aa7318;
+  --d-warn-soft: #fff6e5;
+  --d-warn-border: #f0d7a6;
+  --d-danger: #d24a41;
+  --d-danger-soft: #fdeeed;
+  --d-danger-border: #f2c2be;
+  --d-purple: #7657c2;
+  --d-purple-soft: #f1ecfb;
+  --d-purple-border: #d5c7f1;
+  --d-teal: #287b78;
+  --d-teal-soft: #e6f5f4;
+  --d-teal-border: #bfe3e0;
+  background: #fff;
+  border: 1px solid #d5dae3;
+  border-radius: 0;
+  box-shadow: 0 8px 20px rgb(24 32 48 / 16%);
+  padding-bottom: 6px;
+}
+
+/*
+ * 真正打印时必须把这层纸的边框 / 阴影 / 6px 底补白全部清掉。
+ *
+ * 以前只在 PrintSheet.vue 写了 `.print-overlay .sheet { border:0; padding:0;
+ * box-shadow:none }`，但上面那条选择器（`.print-overlay .sheet[data-scheme="D"].sheet`）
+ * 多一个类、优先级更高，把 reset 整条顶掉了 —— 导出的每一页都带着纸的细边框和
+ * 投影，最后一页底部还多出 6px。这里同优先级、且在同文件后面，才压得住。
+ */
+@media print {
+  .print-overlay .sheet[data-scheme="D"].sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* ---------- 纸面外壳：页头 / 正文 / 底栏 ---------- */
+.dw-paper.sheet[data-scheme="D"].sheet {
+  max-width: 800px;
+  border-radius: 3px;
+}
+
+.sheet[data-scheme="D"].sheet .sheet-foot {
+  background: transparent;
+  border-top: 1px solid var(--d-line-soft);
+  padding: 8px 22px;
+  font-size: 9.2px;
+  color: var(--d-faint);
+}
+
+/* 方案 D 不画列间竖线：字段只靠虚线分隔 */
+.sheet[data-scheme="D"].sheet .fields > .field::before {
+  display: none !important;
+}
+
+/* 方案 D 纸面：没有列间竖线，每条单据重新从 01 分节 */
+.print-overlay .sheet[data-scheme="D"].sheet .entry {
+  counter-reset: entry-sec;
+}
+
+.sheet[data-scheme="D"].sheet .sheet-top {
+  padding: 17px 22px 12px;
+  background: transparent;
+  border-bottom: 2px solid var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .pa-crumb {
+  gap: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.4px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .pa-crumb b {
+  color: var(--d-muted);
+  font-weight: 600;
+}
+
+.sheet[data-scheme="D"].sheet .sh-ico {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--d-faint);
+  font-family: var(--d-mono);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.sheet[data-scheme="D"].sheet .sheet-titlebar {
+  margin-top: 6px;
+  gap: 10px;
+}
+
+.sheet[data-scheme="D"].sheet .st-title {
+  font-size: 20px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: 0.4px;
+}
+
+.sheet[data-scheme="D"].sheet .st-title-input {
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: 0.4px;
+}
+
+.sheet[data-scheme="D"].sheet .st-meta {
+  margin-top: 7px;
+  gap: 6px 14px;
+  font-size: 9.6px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .meta-k {
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .meta-v {
+  color: var(--d-text2);
+}
+
+.sheet[data-scheme="D"].sheet .st-source {
+  font-size: 9.2px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .st-source select {
+  height: 24px;
+  border-color: var(--d-line);
+  border-radius: 4px;
+  background: var(--d-panel);
+  color: var(--d-text2);
+}
+
+.sheet[data-scheme="D"].sheet .sheet-body {
+  padding: 0 22px 16px;
+  counter-reset: entry-sec;
+}
+
+.sheet[data-scheme="D"].sheet .form {
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+}
+
+.sheet[data-scheme="D"].sheet .fields {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0 24px;
+  min-width: 0;
+  padding-bottom: 8px;
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec {
+  counter-increment: entry-sec;
+  padding: 15px 0 2px;
+  border-bottom: none;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-head,
+.sheet[data-scheme="D"].sheet .paper-table .pa-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin-bottom: 2px;
+  padding-bottom: 5px;
+  border-bottom: 1.5px solid var(--d-line-strong);
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-head::after,
+.sheet[data-scheme="D"].sheet .paper-table .pa-sec-head::after {
+  content: '';
+  flex: 1;
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-no {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  height: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--d-accent-ink);
+  font-family: var(--d-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1.4;
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-no::before {
+  content: counter(entry-sec, decimal-leading-zero);
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-head b,
+.sheet[data-scheme="D"].sheet .paper-table .pa-sec-head b {
+  flex: none;
+  font-size: 11.8px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--d-text);
+  white-space: nowrap;
+}
+
+.sheet[data-scheme="D"].sheet .pa-sec-hint,
+.sheet[data-scheme="D"].sheet .tblock-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.2px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .pa-fields {
+  gap: 0 24px;
+  padding-bottom: 8px;
+}
+
+/* ---------- 普通字段（全部常规块）：虚线底 + 小灰眉题 ---------- */
+.sheet[data-scheme="D"].sheet .field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 0 9px;
+  border-bottom: 1px dashed var(--d-line);
+  border-radius: 0;
+}
+
+.sheet[data-scheme="D"].sheet .field .label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 0;
+  padding: 0;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.45px;
+  color: var(--d-muted);
+  line-height: 1.45;
+}
+
+.sheet[data-scheme="D"].sheet .blk-ico {
+  display: inline-block;
+  flex: none;
+  color: var(--d-faint);
+  font-family: var(--d-mono);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* 数值块：单位已经跟在数字后面，只读时标签不再重复写一遍（mm） */
+.sheet[data-scheme="D"].sheet .field.is-readonly[data-kind="数值"] > .label .unit {
+  display: none;
+}
+
+.sheet[data-scheme="D"].sheet .field .label .unit,
+.sheet[data-scheme="D"].sheet .num-line .unit {
+  font-family: var(--d-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .field .req {
+  color: var(--d-danger);
+}
+
+.sheet[data-scheme="D"].sheet .field .q {
+  width: 12px;
+  height: 12px;
+  border-color: var(--d-line);
+  color: var(--d-faint);
+  font-size: 8.5px;
+}
+
+.sheet[data-scheme="D"].sheet .field .value {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--d-text);
+  text-align: var(--block-align, left);
+}
+
+.sheet[data-scheme="D"].sheet .field .value.pre {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  color: var(--d-text2);
+}
+
+.sheet[data-scheme="D"].sheet .num-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  text-align: var(--block-align, left);
+}
+
+.sheet[data-scheme="D"].sheet .num-line .value {
+  font-family: var(--d-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="日期"] .value,
+.sheet[data-scheme="D"].sheet .field[data-kind="链接"] .value,
+.sheet[data-scheme="D"].sheet .field[data-kind="文字"].is-mono .value {
+  font-family: var(--d-mono);
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="链接"] .value {
+  color: var(--d-accent-ink);
+  border-bottom: 1px dashed var(--d-accent-border);
+  text-decoration: none;
+}
+
+/* 下拉：只读渲染成带圆点的状态标签（D 方案） */
+.sheet[data-scheme="D"].sheet .d-select-tag,
+.sheet[data-scheme="D"].sheet .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--d-line);
+  border-radius: 4px;
+  background: var(--d-panel-3);
+  color: var(--d-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.sheet[data-scheme="D"].sheet .d-select-tag .tdot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.sheet[data-scheme="D"].sheet .d-select-tag.ok,
+.sheet[data-scheme="D"].sheet .tag.ok {
+  border-color: var(--d-ok-border);
+  background: var(--d-ok-soft);
+  color: var(--d-ok);
+}
+
+.sheet[data-scheme="D"].sheet .d-select-tag.warn,
+.sheet[data-scheme="D"].sheet .tag.warn {
+  border-color: var(--d-warn-border);
+  background: var(--d-warn-soft);
+  color: var(--d-warn);
+}
+
+.sheet[data-scheme="D"].sheet .d-select-tag.bad,
+.sheet[data-scheme="D"].sheet .tag.bad {
+  border-color: var(--d-danger-border);
+  background: var(--d-danger-soft);
+  color: var(--d-danger);
+}
+
+.sheet[data-scheme="D"].sheet .d-select-tag.accent,
+.sheet[data-scheme="D"].sheet .tag.accent {
+  border-color: var(--d-accent-border);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+}
+
+/* 标签块（TagsField）：小圆角 chip，页面可点复制，纸面保留标签只去复制图标 */
+.sheet[data-scheme="D"].sheet .tags {
+  gap: 4px;
+}
+
+.sheet[data-scheme="D"].sheet .tags .list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sheet[data-scheme="D"].sheet .tags .tag {
+  gap: 4px;
+  width: auto;
+  border-color: var(--d-accent-border);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+  cursor: pointer;
+}
+
+.sheet[data-scheme="D"].sheet .tags .tag:hover {
+  border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+}
+
+.sheet[data-scheme="D"].sheet .tags .tag .icon {
+  font-size: 10px;
+  color: var(--d-accent-ink);
+  opacity: 0.6;
+}
+
+.sheet[data-scheme="D"].sheet .tags .value {
+  min-height: 0;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--d-text);
+}
+
+/* ---------- 标准件：只读态行内条目（等宽件号 + 浅色目录名） ---------- */
+.sheet[data-scheme="D"].sheet .parts-readonly {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.sheet[data-scheme="D"].sheet .parts-readonly .part-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--d-line-soft);
+  border-radius: 4px;
+  background: var(--d-panel-2);
+  line-height: 1.45;
+}
+
+.sheet[data-scheme="D"].sheet .parts-readonly .part-chip b {
+  font-family: var(--d-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--d-text);
+  white-space: nowrap;
+}
+
+.sheet[data-scheme="D"].sheet .parts-readonly .part-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .parts-readonly .empty-value {
+  font-size: 12.5px;
+  color: var(--d-faint);
+}
+
+/* ---------- 组合块：左侧 2px 竖线，无卡片框 ---------- */
+.sheet[data-scheme="D"].sheet .group {
+  gap: 8px 14px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .group .sub {
+  gap: 2px;
+  padding: 2px 0 2px 8px;
+  border: none;
+  border-left: 2px solid var(--d-line-strong);
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .group .sub-label {
+  gap: 3px;
+  font-size: 9.4px;
+  font-weight: 500;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .group .sub-label::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  margin-right: 1px;
+  background: var(--d-accent-border);
+}
+
+.sheet[data-scheme="D"].sheet .group .sub-value {
+  font-size: 11.2px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--d-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet[data-scheme="D"].sheet .group .sub-value.pre {
+  white-space: pre-wrap;
+}
+
+.sheet[data-scheme="D"].sheet .group .sub-hint {
+  font-size: 9px;
+  color: var(--d-faint);
+}
+
+/* ---------- 图片：三列网格 + 编号说明 ---------- */
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .images {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .thumb {
+  width: auto;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--d-line);
+  border-radius: 4px;
+  background: var(--d-panel);
+  overflow: hidden;
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .thumb-img,
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .thumb-empty {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 0;
+  background: var(--d-panel-3);
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .thumb-name {
+  max-width: none;
+  padding: 4px 5px;
+  border-top: 1px solid var(--d-line-soft);
+  font-size: 9px;
+  color: var(--d-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet[data-scheme="D"].sheet .field[data-kind="图片"] .thumb-name b {
+  margin-right: 4px;
+  color: var(--d-accent-ink);
+  font-family: var(--d-mono);
+  font-weight: 600;
+}
+
+/* ---------- 附件：无卡片行，虚线分隔 + 类型色块 ---------- */
+.sheet[data-scheme="D"].sheet .attach {
+  gap: 0;
+}
+
+.sheet[data-scheme="D"].sheet .attach .row {
+  min-height: 0;
+  gap: 7px;
+  padding: 5px 2px;
+  border: none;
+  border-bottom: 1px dashed var(--d-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .attach .row:first-child {
+  border-top: 1px solid var(--d-line-soft);
+}
+
+.sheet[data-scheme="D"].sheet .attach .row:last-of-type {
+  border-bottom: 1px dashed var(--d-line);
+}
+
+.sheet[data-scheme="D"].sheet .attach .row .ext {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+  font-family: var(--d-mono);
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.sheet[data-scheme="D"].sheet .attach .row .icon {
+  display: none;
+}
+
+.sheet[data-scheme="D"].sheet .attach .row .name {
+  min-width: 0;
+  font-size: 10.2px;
+  font-weight: 600;
+  color: var(--d-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet[data-scheme="D"].sheet .attach .row .flag {
+  flex: none;
+  font-size: 9px;
+  color: var(--d-danger);
+}
+
+.sheet[data-scheme="D"].sheet .attach .row .el-button {
+  height: 23px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 9.4px;
+}
+
+.sheet[data-scheme="D"].sheet .attach .empty {
+  padding: 2px 0;
+  font-size: 11px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .attach .ops {
+  margin-top: 5px;
+}
+
+/* ---------- 交叉引用：上下细线，无卡片 ---------- */
+.sheet[data-scheme="D"].sheet .ref {
+  gap: 3px;
+  padding: 8px 0 8px 2px;
+  border: none;
+  border-top: 1px solid var(--d-line-soft);
+  border-bottom: 1px solid var(--d-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .ref .line {
+  gap: 7px;
+}
+
+.sheet[data-scheme="D"].sheet .ref .line .value {
+  padding-left: 9px;
+  border-left: 3px solid var(--d-accent);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .ref .from {
+  padding-left: 12px;
+  font-size: 9.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .ref .el-tag {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 9.4px;
+  font-weight: 600;
+}
+
+/* ---------- 知识工程：汇总条 + 双列零件卡 ---------- */
+.sheet[data-scheme="D"].sheet .kb {
+  gap: 7px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .head {
+  gap: 7px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .head .hint {
+  font-size: 10px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .kb .head .read-time {
+  font-family: var(--d-mono);
+  font-size: 9px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .kb .read-time.stale {
+  color: var(--d-warn);
+}
+
+.sheet[data-scheme="D"].sheet .kb .parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+  overflow: visible;
+  padding: 0;
+}
+
+.sheet[data-scheme="D"].sheet .kb .parts:not(.multi) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sheet[data-scheme="D"].sheet .kb .parts .part {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  flex: none;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid var(--d-line-soft);
+  border-radius: 4px;
+  background: var(--d-panel-2);
+}
+
+.sheet[data-scheme="D"].sheet .kb .part-head {
+  gap: 2px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .part-head .name {
+  font-family: var(--d-mono);
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .kb .part-head .part-name {
+  max-width: none;
+  margin-top: 0;
+  font-size: 9.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .kb .part-head .el-checkbox {
+  height: 18px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .part-head .el-checkbox__label {
+  padding-left: 4px;
+  font-size: 9.2px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows {
+  gap: 0 8px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows .row {
+  padding: 3px 0;
+  border-top: 1px solid var(--d-line-soft);
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows .head-cell {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--d-line);
+  font-size: 9.2px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows .row .key {
+  font-size: 9.8px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows .row .val {
+  font-family: var(--d-mono);
+  font-size: 9.8px;
+  font-weight: 600;
+  color: var(--d-text2);
+}
+
+.sheet[data-scheme="D"].sheet .kb .rows .row .range {
+  color: var(--d-accent-ink);
+  font-size: 9.4px;
+}
+
+.sheet[data-scheme="D"].sheet .kb .mark.ok {
+  color: var(--d-ok);
+}
+
+.sheet[data-scheme="D"].sheet .kb .mark.bad {
+  color: var(--d-warn);
+}
+
+.sheet[data-scheme="D"].sheet .kb .check-line,
+.sheet[data-scheme="D"].sheet .kb .error-line {
+  font-size: 9px;
+}
+
+/* ---------- BOM 清单：汇总条 + 无外框实线表 ---------- */
+.sheet[data-scheme="D"].sheet .bom {
+  max-width: 100%;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  --b-panel: transparent;
+  --b-sheet: transparent;
+  --b-hover: var(--d-hover);
+  --b-line: var(--d-line-soft);
+  --b-line-strong: var(--d-line-strong);
+  --b-faint: var(--d-faint);
+  --b-hover: var(--d-hover);
+  --b-accent: var(--d-accent);
+  --b-accent-soft: var(--d-accent-soft);
+  --b-accent-border: var(--d-accent-border);
+  --b-chip-bg: var(--d-panel-3);
+  --b-chip-text: var(--d-muted);
+  --b-ok: var(--d-ok);
+  --b-ok-soft: var(--d-ok-soft);
+}
+
+.sheet[data-scheme="D"].sheet .bom .card-head {
+  padding: 0;
+  align-items: center;
+}
+
+.sheet[data-scheme="D"].sheet .bom .doc-icon {
+  display: none;
+}
+
+.sheet[data-scheme="D"].sheet .bom .card-title h2 {
+  display: none;
+}
+
+.sheet[data-scheme="D"].sheet .bom .meta {
+  margin-top: 0;
+  font-size: 10px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .bom .meta .product {
+  font-family: var(--d-mono);
+  font-size: 9.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .bom .read-time {
+  font-family: var(--d-mono);
+  font-size: 9px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .bom .warn-toggle {
+  font-size: 9.4px;
+  color: var(--d-warn);
+}
+
+.sheet[data-scheme="D"].sheet .bom .warn {
+  font-size: 9.4px;
+  color: var(--d-warn);
+}
+
+.sheet[data-scheme="D"].sheet .bom .view-bar.tabbar {
+  gap: 7px;
+  padding: 0;
+  border-bottom: none;
+}
+
+.sheet[data-scheme="D"].sheet .bom .seg.tabs {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--d-line-soft);
+  border-radius: 5px;
+  background: var(--d-panel-3);
+}
+
+.sheet[data-scheme="D"].sheet .bom .seg .tab {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .bom .seg .tab.on {
+  background: var(--d-panel);
+  color: var(--d-accent-ink);
+  box-shadow: none;
+}
+
+.sheet[data-scheme="D"].sheet .bom .hint {
+  font-size: 9.2px;
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .bom .table-wrap {
+  min-width: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree,
+.sheet[data-scheme="D"].sheet .bom .rows {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree .trow,
+.sheet[data-scheme="D"].sheet .bom .rows .row {
+  min-height: 28px;
+  padding: 0 2px;
+  border-top: none;
+  border-bottom: 1px solid var(--d-line-soft);
+  border-radius: 0;
+  background: transparent;
+  font-size: 10.3px;
+  transition: none;
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree .trow.head,
+.sheet[data-scheme="D"].sheet .bom .rows .row:first-child {
+  min-height: 26px;
+  border-top: 1.4px solid var(--d-text);
+  border-bottom: 1px solid var(--d-line-strong);
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree .trow:last-child,
+.sheet[data-scheme="D"].sheet .bom .rows .row:last-child {
+  border-bottom: 1px solid var(--d-line-strong);
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree .trow:not(.head):nth-child(even),
+.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):nth-child(odd) {
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .bom .tree .trow:not(.head):hover,
+.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):hover {
+  background: var(--d-hover);
+}
+
+.sheet[data-scheme="D"].sheet .bom .head-cell {
+  font-size: 9.6px;
+  font-weight: 650;
+  color: var(--d-text2);
+}
+
+.sheet[data-scheme="D"].sheet .bom .trow .pcode .pn,
+.sheet[data-scheme="D"].sheet .bom .rows .code {
+  font-family: var(--d-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .bom .trow .qty,
+.sheet[data-scheme="D"].sheet .bom .rows .qty {
+  font-family: var(--d-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.sheet[data-scheme="D"].sheet .bom .asm {
+  padding: 1px 4px;
+  border: 1px solid var(--d-line);
+  border-radius: 4px;
+  background: var(--d-panel-3);
+  color: var(--d-muted);
+  font-size: 8.8px;
+}
+
+.sheet[data-scheme="D"].sheet .bom .trow .caret {
+  color: var(--d-faint);
+}
+
+.sheet[data-scheme="D"].sheet .bom .trow .tag-col .el-select,
+.sheet[data-scheme="D"].sheet .bom .trow .tag-col .el-tag {
+  font-size: 9px;
+}
+
+.sheet[data-scheme="D"].sheet .bom .trow .tag-col .el-tag {
+  border-radius: 4px;
+}
+
+/* ---------- 表格块（真实控件 EntryTable / DataTable）：无外框，上粗横线 ---------- */
+.sheet[data-scheme="D"].sheet .table-block {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.sheet[data-scheme="D"].sheet .table-block .tools {
+  justify-content: flex-end;
+  padding: 0 0 2px;
+}
+
+.sheet[data-scheme="D"].sheet .table-block .table-wrap {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .table-block .table-head {
+  padding: 3px 0;
+  border-bottom: none;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table {
+  padding: 15px 0 2px;
+  border-bottom: none;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .pt-body {
+  margin-top: 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .table-wrap,
+.sheet[data-scheme="D"].sheet .paper-table .table-head,
+.sheet[data-scheme="D"].sheet .paper-table .grid,
+.sheet[data-scheme="D"].sheet .table-block .grid {
+  border: none;
+  background: transparent;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .table-head {
+  padding: 3px 0;
+  border-bottom: none;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root,
+.sheet[data-scheme="D"].sheet .table-block .grid .vt-root {
+  --vt-bg: transparent;
+  --vt-header-bg: transparent;
+  --vt-header-bg-hover: transparent;
+  --vt-stripe-bg: transparent;
+  --vt-border-color: var(--d-line-soft);
+  --vt-border-color-light: var(--d-line-soft);
+  --vt-border-color-strong: var(--d-line-strong);
+  --vt-text-color: var(--d-text);
+  --vt-text-secondary: var(--d-text2);
+  --vt-header-text-color: var(--d-text2);
+  --vt-fill-color: transparent;
+  --vt-fill-color-light: transparent;
+  --vt-fill-color-hover: var(--d-hover);
+  --vt-font-family: var(--d-font);
+  --vt-radius-root: 0;
+  --vt-radius-control: 4px;
+  --vt-radius-sm: 4px;
+  --vt-radius-md: 4px;
+  --vt-color-primary: var(--d-accent);
+  --vt-density-font-size: 10.3px;
+  --vt-density-line-height: 18px;
+  --vt-density-cell-padding-x: 6px;
+  --vt-density-cell-padding-y: 5px;
+  --vt-density-header-padding-y: 5px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root .vt-header,
+.sheet[data-scheme="D"].sheet .table-block .grid .vt-root .vt-header {
+  background: transparent;
+  border-top: 1.4px solid var(--d-text);
+  border-bottom: 1px solid var(--d-line-strong);
+  border-radius: 0;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root .vt-th,
+.sheet[data-scheme="D"].sheet .table-block .grid .vt-root .vt-th {
+  background: transparent;
+  color: var(--d-text2);
+  font-weight: 650;
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root .vt-td,
+.sheet[data-scheme="D"].sheet .table-block .grid .vt-root .vt-td {
+  border-bottom: 1px solid var(--d-line-soft);
+  border-radius: 0;
+  background: transparent;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root .vt-thead .vt-th,
+.sheet[data-scheme="D"].sheet .paper-table .grid .vt-root .vt-td--index,
+.sheet[data-scheme="D"].sheet .table-block .grid .vt-root .vt-td--index {
+  font-family: var(--d-mono);
+  color: var(--d-muted);
+}
+
+/* PrintTableBlock 的实线表：与页面表格块同一套表线 */
+.sheet[data-scheme="D"].sheet .print-table .tbl-name {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .tbl,
+.sheet[data-scheme="D"].sheet table.tbl {
+  width: 100%;
+  margin-top: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 10.3px;
+}
+
+.sheet[data-scheme="D"].sheet table.tbl th {
+  padding: 5px 6px;
+  border: none;
+  border-top: 1.4px solid var(--d-text);
+  border-bottom: 1px solid var(--d-line-strong);
+  background: transparent;
+  color: var(--d-text2);
+  font-weight: 650;
+  text-align: left;
+  vertical-align: bottom;
+  word-break: break-word;
+}
+
+.sheet[data-scheme="D"].sheet table.tbl td {
+  padding: 6px 6px;
+  border: none;
+  border-bottom: 1px solid var(--d-line-soft);
+  background: transparent;
+  color: var(--d-text);
+  vertical-align: top;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.sheet[data-scheme="D"].sheet table.tbl tr:last-child td {
+  border-bottom: 1px solid var(--d-line-strong);
+}
+
+.sheet[data-scheme="D"].sheet table.tbl th small {
+  margin-left: 2px;
+  color: var(--d-muted);
+  font-weight: 400;
+}
+
+/* ---------- 判断 / 复制 / 脚本 / CATIA 宏：动作块样式 ---------- */
+.sheet[data-scheme="D"].sheet .judge {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 11px;
+}
+
+.sheet[data-scheme="D"].sheet .judge .pairs {
+  gap: 6px;
+  font-size: 11px;
+}
+
+.sheet[data-scheme="D"].sheet .judge .name {
+  font-family: var(--d-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .judge .hint {
+  font-size: 9.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .judge .mark.ok {
+  color: var(--d-ok);
+}
+
+.sheet[data-scheme="D"].sheet .judge .mark.bad {
+  color: var(--d-danger);
+}
+
+.sheet[data-scheme="D"].sheet .copy,
+.sheet[data-scheme="D"].sheet .script,
+.sheet[data-scheme="D"].sheet .catia {
+  gap: 6px;
+}
+
+.sheet[data-scheme="D"].sheet .copy .preview,
+.sheet[data-scheme="D"].sheet .script .out,
+.sheet[data-scheme="D"].sheet .catia .out,
+.sheet[data-scheme="D"].sheet .script .result,
+.sheet[data-scheme="D"].sheet .catia .result {
+  padding: 5px 7px;
+  border: 1px dashed var(--d-line-strong);
+  border-radius: 3px;
+  background: transparent;
+  font-family: var(--d-mono);
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--d-text2);
+  max-height: 120px;
+}
+
+.sheet[data-scheme="D"].sheet .copy .picks,
+.sheet[data-scheme="D"].sheet .copy-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sheet[data-scheme="D"].sheet .copy .hint,
+.sheet[data-scheme="D"].sheet .script .hint,
+.sheet[data-scheme="D"].sheet .catia .hint {
+  font-size: 9.4px;
+  color: var(--d-muted);
+}
+
+.sheet[data-scheme="D"].sheet .script .out.bad,
+.sheet[data-scheme="D"].sheet .catia .out.bad {
+  border-color: var(--d-danger-border);
+  background: var(--d-danger-soft);
+  color: var(--d-danger);
+}
+
+.sheet[data-scheme="D"].sheet .script .out.ok,
+.sheet[data-scheme="D"].sheet .catia .out.ok {
+  border-color: var(--d-ok-border);
+  background: var(--d-ok-soft);
+}
+
+/* ---------- 编辑控件：D 方案的细线输入，不再是一排灰框 ---------- */
+.sheet[data-scheme="D"].sheet .el-input__wrapper,
+.sheet[data-scheme="D"].sheet .el-select__wrapper,
+.sheet[data-scheme="D"].sheet .el-date-editor.el-input__wrapper {
+  min-height: 28px;
+  height: 28px;
+  padding: 1px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: 0 1px 0 0 var(--d-line-strong) inset;
+  font-size: 11.5px;
+}
+
+.sheet[data-scheme="D"].sheet .el-input__wrapper.is-focus,
+.sheet[data-scheme="D"].sheet .el-select__wrapper.is-focused,
+.sheet[data-scheme="D"].sheet .el-date-editor.el-input__wrapper.is-focus {
+  box-shadow: 0 1px 0 0 var(--d-accent) inset;
+}
+
+.sheet[data-scheme="D"].sheet .el-input__inner,
+.sheet[data-scheme="D"].sheet .el-select__placeholder,
+.sheet[data-scheme="D"].sheet .el-select__selected-item {
+  font-size: 11.5px;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .el-textarea__inner {
+  min-height: 60px;
+  padding: 4px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: 0 1px 0 0 var(--d-line-strong) inset;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--d-text);
+}
+
+.sheet[data-scheme="D"].sheet .el-button,
+.sheet[data-scheme="D"].sheet .el-button.is-text {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border-color: var(--d-line);
+  background: var(--d-panel);
+  color: var(--d-text2);
+  font-size: 9.6px;
+}
+
+.sheet[data-scheme="D"].sheet .el-button:hover {
+  border-color: var(--d-accent-border);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+}
+
+.sheet[data-scheme="D"].sheet .el-tag {
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* ---------- 小标题 / 分隔线 ---------- */
+.sheet[data-scheme="D"].sheet .field.blk-heading {
+  padding: 10px 0 3px;
+  border-bottom: none;
+}
+
+.sheet[data-scheme="D"].sheet .field.blk-heading > .label,
+.sheet[data-scheme="D"].sheet .field.blk-divider > .label {
+  display: none;
+}
+
+.sheet[data-scheme="D"].sheet .field .sub-title {
+  padding: 0 0 0 8px;
+  border: none;
+  border-left: 2px solid var(--d-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  line-height: 1.45;
+  color: var(--d-text);
+  text-align: var(--block-align, left);
+}
+
+.sheet[data-scheme="D"].sheet .field.blk-divider {
+  padding: 3px 0 5px;
+  border-bottom: none;
+}
+
+.sheet[data-scheme="D"].sheet .field .hr-block {
+  margin: 6px 0;
+  padding: 0;
+  border: none;
+  border-top: 1px dashed var(--d-line-strong);
+}
+
+/* ---------- PDF 纸面额外规则：分页、屏幕预览也隐藏操作按钮 ---------- */
+.print-overlay .sheet[data-scheme="D"].sheet .blk,
+.print-overlay .sheet[data-scheme="D"].sheet .field,
+.print-overlay .sheet[data-scheme="D"].sheet tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* 屏幕预览与打印同一套纸面：操作按钮 / 图标都不出现在 PDF 预览里 */
+.print-overlay .sheet[data-scheme="D"].sheet button,
+.print-overlay .sheet[data-scheme="D"].sheet .el-button,
+.print-overlay .sheet[data-scheme="D"].sheet .el-switch,
+.print-overlay .sheet[data-scheme="D"].sheet .el-select,
+.print-overlay .sheet[data-scheme="D"].sheet .seg,
+.print-overlay .sheet[data-scheme="D"].sheet .tags .icon {
+  display: none !important;
+}
+
+/* 附件文件名与标签本身是内容（标签是 button 是为了点一下复制） */
+.print-overlay .sheet[data-scheme="D"].sheet .attach button.name {
+  display: inline-block !important;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .tags button.tag {
+  display: inline-flex !important;
+  width: auto !important;
+}
+
+/* 只读动作块在纸面上保留脚本 / 宏名字与结果的文字：隐藏 el-select 后补出纯文本 */
+.print-overlay .sheet[data-scheme="D"].sheet .script .print-name,
+.print-overlay .sheet[data-scheme="D"].sheet .catia .print-name,
+.print-overlay .sheet[data-scheme="D"].sheet .catia .print-param {
+  display: inline !important;
+  font-family: var(--d-mono);
+  font-size: 10.4px;
+  font-weight: 600;
+  color: var(--d-text);
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .catia .params {
+  max-height: none;
+  overflow: visible;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .script .head,
+.print-overlay .sheet[data-scheme="D"].sheet .catia .head {
+  flex-wrap: wrap;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .bom .view-bar {
+  display: none;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .kb .part-head .head-row,
+.print-overlay .sheet[data-scheme="D"].sheet .kb .name-row,
+.print-overlay .sheet[data-scheme="D"].sheet .kb .mismatch {
+  font-size: 9.4px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .attach .ops {
+  display: none;
+}
+
+/* 小屏和打印边距：沿用 PrintSheet 的 A4 尺寸，内容宽度交给 padding */
+.print-overlay .sheet[data-scheme="D"].sheet .entry h2 {
+  margin: 16px 0 4px;
+  padding-bottom: 5px;
+  border-bottom: 1.5px solid var(--d-line-strong);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--d-text);
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .entry h2 .no {
+  min-width: 18px;
+  color: var(--d-accent-ink);
+  font-family: var(--d-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet > .head {
+  padding: 0 0 12px;
+  border-bottom: 2px solid var(--d-text);
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet > .head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: 0.4px;
+  color: var(--d-text);
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet > .head .meta {
+  margin-top: 7px;
+  font-size: 9.6px;
+  color: var(--d-muted);
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet > .head .note {
+  margin-top: 6px;
+  font-size: 10px;
+  color: var(--d-muted);
+}

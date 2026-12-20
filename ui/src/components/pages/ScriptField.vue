@@ -131,6 +131,8 @@ async function run() {
       >
         <el-option v-for="name in scripts ?? []" :key="name" :label="name" :value="name" />
       </el-select>
+      <!-- 纸面隐藏下拉框后，脚本名仍是内容：只在打印 / PDF 预览里显示 -->
+      <span class="print-name mono">{{ script || '（未选脚本）' }}</span>
       <span v-if="paramKey" class="hint">参数 ← {{ paramKey }}</span>
       <span v-if="targetKey" class="hint">结果 → {{ targetKey }}</span>
       <!-- 往脚本目录里新拷了 .py 时不用重开条目：点一下重新列目录 -->
@@ -185,6 +187,10 @@ async function run() {
 
 .script-pick {
   width: 170px;
+}
+
+.print-name {
+  display: none;
 }
 
 .name {

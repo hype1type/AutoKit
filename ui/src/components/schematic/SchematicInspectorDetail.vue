@@ -10,6 +10,7 @@ import type {
   SchematicSpliceBranchRow,
   SchematicSpliceRow
 } from '../../api/schematic'
+import { useAppStore } from '../../stores/app'
 import {
   colorText,
   issuesForPin,
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   drill: [connectorId: string]
   navigate: [target: SchematicEditTarget]
 }>()
+
+const app = useAppStore()
 
 const wire = computed<SchematicLine | null>(() => {
   const sel = props.selection
@@ -184,10 +187,10 @@ function handleIssueAction(item: SchematicIssueRow): void {
           <div class="kv-value">{{ sizeText(wire.wire.size) }}{{ wire.wire.size === null ? '（未填）' : ' mm²' }}</div>
           <div class="kv-label">颜色</div>
           <div class="kv-value color-cell">
-            <span class="color-dot" :style="{ background: wireColor(wire.wire.color) }" />
+            <span class="color-dot" :style="{ background: wireColor(wire.wire.color, app.dark) }" />
             <span>{{ colorText(wire.wire.color, wire.wire.color2) }}</span>
             <template v-if="wire.wire.color2">
-              <span class="color-dot small" :style="{ background: wireColor(wire.wire.color2) }" />
+              <span class="color-dot small" :style="{ background: wireColor(wire.wire.color2, app.dark) }" />
               <span class="muted">条色</span>
             </template>
           </div>

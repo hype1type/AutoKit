@@ -488,18 +488,21 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   color: var(--muted, #5b6b7d);
   line-height: 1.5;
 }
-:global(html[data-theme='dark']) .sheet {
+/* 整条选择器必须都包在 :global() 里：Vue 的 scoped 编译器会把 :global(html[...]) 后面的
+   .sheet 丢掉，编译成 `html[data-theme=dark]{…}` —— fill / stroke 是可继承属性，
+   写到根元素会让全站所有 SVG 的文字都带上一层深色描边。 */
+:global(html[data-theme='dark'] .sheet) {
   background: #18202b;
   border-color: #334154;
 }
-:global(html[data-theme='dark']) .seg-label {
+:global(html[data-theme='dark'] .seg-label) {
   fill: #c3d0df;
 }
-:global(html[data-theme='dark']) .node-label {
+:global(html[data-theme='dark'] .node-label) {
   fill: #e2e9f2;
   stroke: #18202b;
 }
-:global(html[data-theme='dark']) .fp-label {
+:global(html[data-theme='dark'] .fp-label) {
   fill: #ffb37f;
   stroke: #18202b;
 }

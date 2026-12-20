@@ -17,6 +17,8 @@ import TreeWindow from './TreeWindow.vue'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components.css'
+import './styles/paper-workspace.css'
+import './styles/data-sheet-d.css'
 import { installErrorHandlers } from './ui/errors'
 
 /**

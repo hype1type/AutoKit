@@ -34,6 +34,7 @@ import {
   splitByDrag,
   type RowLayout
 } from '../../ui/blockWidth'
+import { buildEntrySections } from '../../ui/entrySections'
 
 const props = defineProps<{
   pageName: string
@@ -48,6 +49,11 @@ const props = defineProps<{
    * 录入界面拖不动模板（条目只是引用模板，不是它的持有者）。
    */
   resizable?: boolean
+  /**
+   * 条目页的「分节记录纸」：按字段类型分成带编号的小节（见 `ui/entrySections.ts`），
+   * 统一渲染带框的值区。模板排版预览与打印不走这套，默认关闭。
+   */
+  sectioned?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -106,14 +112,39 @@ const groups = computed(() => {
   return [...map.entries()]
 })
 
+interface LayoutSection {
+  key: string
+  title: string
+  hint: string
+  blocks: BlockDef[]
+}
+
+/** 分节模式走 `buildEntrySections`；普通模式还是原来的「按分组名」一节。 */
+const sections = computed<LayoutSection[]>(() => {
+  if (props.sectioned) {
+    return buildEntrySections(props.blocks).map((section) => ({
+      key: section.key,
+      title: section.title,
+      hint: section.hint,
+      blocks: section.blocks
+    }))
+  }
+  return groups.value.map(([group, blocks]) => ({
+    key: group,
+    title: group,
+    hint: '',
+    blocks
+  }))
+})
+
 /**
- * 每组的分行结果（`starts` 决定竖线画不画，`ends` 决定哪块右边给拖拽手柄）。
+ * 每节的分行结果（`starts` 决定竖线画不画，`ends` 决定哪块右边给拖拽手柄）。
  *
- * 算法在 `blockWidth.rowLayoutOf` 里（纯函数，有单测），这里只按分组套一遍。
+ * 算法在 `blockWidth.rowLayoutOf` 里（纯函数，有单测），这里只按分节套一遍。
  */
 const rowLayout = computed(() => {
   const map = new Map<string, RowLayout>()
-  for (const [group, blocks] of groups.value) map.set(group, rowLayoutOf(blocks))
+  for (const section of sections.value) map.set(section.key, rowLayoutOf(section.blocks))
   return map
 })
 
@@ -135,9 +166,9 @@ const resizing = ref(false)
  * **不看 `readonly`** —— 预览本来就是只读渲染（只显示值、不给输入框），
  * 但拖宽是排版动作，和"能不能录值"是两回事。真正的开关只有 `resizable`。
  */
-function canResize(group: string, key: string, hasNext: boolean): boolean {
+function canResize(sectionKey: string, key: string, hasNext: boolean): boolean {
   if (props.resizable !== true || !hasNext) return false
-  return rowLayout.value.get(group)?.ends.has(key) !== true
+  return rowLayout.value.get(sectionKey)?.ends.has(key) !== true
 }
 
 /**
@@ -145,9 +176,14 @@ function canResize(group: string, key: string, hasNext: boolean): boolean {
  *
  * 边界只在按下时量一次 —— 拖动中块宽一直在变，跟着重量会让分隔条自己抖。
  */
-function startResize(left: BlockDef, right: BlockDef | undefined, event: PointerEvent) {
+function startResize(
+  sectionKey: string,
+  left: BlockDef,
+  right: BlockDef | undefined,
+  event: PointerEvent
+) {
   if (!right) return
-  if (!canResize(left.分组 || '', left.键, true)) return
+  if (!canResize(sectionKey, left.键, true)) return
   const handle = event.currentTarget as HTMLElement | null
   const leftEl = handle?.closest('.field') as HTMLElement | null
   const list = leftEl?.parentElement
@@ -415,21 +451,33 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 </script>
 
 <template>
-  <div class="form" :class="{ resizing }">
-    <section v-for="[group, blocks] in groups" :key="group" class="group">
-      <h4 v-if="group">{{ group }}</h4>
-      <div class="fields">
+  <div class="form" :class="{ resizing, sectioned }">
+    <section
+      v-for="section in sections"
+      :key="section.key"
+      :class="sectioned ? 'pa-sec' : 'group'"
+    >
+      <div v-if="sectioned" class="pa-sec-head">
+        <span class="pa-sec-no" />
+        <b>{{ section.title }}</b>
+        <span class="pa-sec-hint">{{ section.hint }}</span>
+      </div>
+      <h4 v-else-if="section.title">{{ section.title }}</h4>
+      <div class="fields" :class="{ 'pa-fields': sectioned }">
         <EntryField
-          v-for="(block, index) in blocks"
+          v-for="(block, index) in section.blocks"
           :key="block.键"
           :block="block"
           :readonly="readonly === true"
           :thumbs="thumbs"
           :api="fieldApi"
           :span="spanOverride[block.键]"
-          :resizable="canResize(group, block.键, index + 1 < blocks.length)"
-          :class="{ 'row-start': rowLayout.get(group)?.starts.has(block.键) === true }"
-          @resize-down="(event: PointerEvent) => startResize(block, blocks[index + 1], event)"
+          :resizable="canResize(section.key, block.键, index + 1 < section.blocks.length)"
+          :class="{ 'row-start': rowLayout.get(section.key)?.starts.has(block.键) === true }"
+          @resize-down="
+            (event: PointerEvent) =>
+              startResize(section.key, block, section.blocks[index + 1], event)
+          "
         />
       </div>
     </section>

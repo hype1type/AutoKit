@@ -4,6 +4,7 @@ import { computed } from 'vue'
 
 import type { RenderedBoardEdge } from '../../ui/schematicBoardLayout'
 import type { SchematicPalette } from '../../ui/schematicStyle'
+import { wireHalo } from '../../ui/schematicStyle'
 import { annotationWidth } from '../../ui/wireAnnotation'
 
 const props = defineProps<{
@@ -66,7 +67,7 @@ const interactive = computed(() => props.edge.kind === 'wire')
       <path
         :d="edge.d"
         fill="none"
-        :stroke="palette.paper"
+        :stroke="wireHalo(issue ? palette.error : kindColor, palette)"
         :stroke-width="active ? 5.4 : 4"
         stroke-linecap="round"
         stroke-linejoin="round"

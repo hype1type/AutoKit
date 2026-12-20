@@ -189,7 +189,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--panel-alt, var(--bg));
+  background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 12px;
   outline: none;
@@ -211,7 +211,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
 .badge {
   padding: 0 6px;
   border-radius: 8px;
-  background: var(--chip-bg, var(--panel-alt, #eef1f6));
+  background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);
   font-size: 10px;
   line-height: 17px;
@@ -222,7 +222,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   padding: 10px 11px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--panel-alt, var(--bg));
+  background: var(--color-surface-subtle, var(--bg));
   flex: 0 0 auto;
 }
 .sheet-card-title {
@@ -292,11 +292,11 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   font: inherit;
 }
 .catalog-item:hover {
-  background: var(--panel-alt, rgba(127, 155, 224, 0.08));
+  background: var(--color-row-hover, rgba(127, 155, 224, 0.08));
 }
 .catalog-item.active {
-  background: var(--accent-soft, rgba(74, 105, 189, 0.12));
-  border-color: var(--accent-border, var(--accent));
+  background: var(--color-accent-soft, rgba(74, 105, 189, 0.12));
+  border-color: var(--color-accent-border, var(--accent));
 }
 .kind-dot {
   display: inline-flex;
@@ -308,25 +308,25 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   font-size: 10px;
   font-weight: 700;
   font-family: var(--font-mono);
-  background: var(--chip-bg, #eef1f6);
+  background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);
   flex: 0 0 auto;
 }
 .kind-dot.fuse {
-  color: #b26a00;
-  background: rgba(178, 106, 0, 0.15);
+  color: var(--color-warning, #b26a00);
+  background: var(--color-warning-soft, rgba(178, 106, 0, 0.15));
 }
 .kind-dot.connector {
-  color: #4a69bd;
-  background: rgba(74, 105, 189, 0.14);
+  color: var(--accent, #4a69bd);
+  background: var(--color-accent-soft, rgba(74, 105, 189, 0.14));
 }
 .kind-dot.splice {
-  color: #6a4bb0;
-  background: rgba(106, 75, 176, 0.15);
+  color: var(--color-spec-attention, #6a4bb0);
+  background: color-mix(in srgb, var(--color-spec-attention, #6a4bb0) 16%, transparent);
 }
 .kind-dot.ground {
-  color: #1f7a3d;
-  background: rgba(31, 122, 61, 0.14);
+  color: var(--color-success, #1f7a3d);
+  background: var(--color-success-soft, rgba(31, 122, 61, 0.14));
 }
 .item-main {
   min-width: 0;
@@ -372,11 +372,11 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   cursor: pointer;
 }
 .net-list li:hover {
-  background: var(--panel-alt, rgba(127, 155, 224, 0.08));
+  background: var(--color-row-hover, rgba(127, 155, 224, 0.08));
 }
 .net-list li.active {
-  background: var(--accent-soft, rgba(74, 105, 189, 0.12));
-  border-color: var(--accent-border, var(--accent));
+  background: var(--color-accent-soft, rgba(74, 105, 189, 0.12));
+  border-color: var(--color-accent-border, var(--accent));
 }
 .net-dot {
   width: 8px;
@@ -414,7 +414,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
 .net-current {
   margin: 0 10px 8px;
   padding: 9px 10px;
-  border: 1px solid var(--accent-border, var(--accent));
+  border: 1px solid var(--color-accent-border, var(--accent));
   border-radius: 9px;
   background: var(--accent-soft, rgba(74, 105, 189, 0.1));
   flex: 0 0 auto;

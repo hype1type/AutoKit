@@ -72,12 +72,32 @@ export function schematicPalette(dark: boolean): SchematicPalette {
 
 const WIRE_FALLBACK = '#7b8794'
 
-/** 线色名（中文 / 字母 / `#hex`）→ 可画的颜色；认不出来给中性灰。 */
-export function wireColor(name: string | undefined | null): string {
+/**
+ * 线色名（中文 / 字母 / `#hex`）→ 可画的颜色；认不出来给中性灰。
+ * `dark` 为真时走深色纸的提亮默认色（用户自定义色两边通用），否则白/黑线会糊在深色纸上。
+ */
+export function wireColor(name: string | undefined | null, dark = false): string {
   const key = (name ?? '').trim()
   if (!key) return WIRE_FALLBACK
   if (key.startsWith('#') && (key.length === 4 || key.length === 7)) return key
-  return wireColorHex(key) || WIRE_FALLBACK
+  return wireColorHex(key, dark) || WIRE_FALLBACK
+}
+
+/** 是否纯白线（`#fff` / `#ffffff`）：浅色纸和白底同色，需要靠描边才看得见。 */
+export function isWhiteWire(color: string): boolean {
+  const c = color.trim().toLowerCase()
+  return c === '#fff' || c === '#ffffff'
+}
+
+/**
+ * 导线底衬（画在线本体下面一层，用来把线从背景/交叉线里托出来）。
+ * 浅色纸保持原来的纸色托底；深色纸用 borderStrong 做对比圈，
+ * 否则深色纸上的黑线（提亮后接近纸色）和白线都没有轮廓。
+ */
+export function wireHalo(color: string, p: SchematicPalette, lightFallback?: string): string {
+  if (p.dark) return p.borderStrong
+  if (isWhiteWire(color)) return p.borderStrong
+  return lightFallback ?? p.paper
 }
 
 export function colorText(color: string, color2 = ''): string {

@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 电源分配 / 接地 界面优化方案</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f5f9; --panel:#ffffff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#ffffff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --purple:#7657c2; --purple-soft:#f1ecfb; --purple-border:#d5c7f1;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b; --warn-border:#584627;
+  --danger:#ef7069; --danger-soft:#382120; --danger-border:#5f3432;
+  --purple:#b7a2f0; --purple-soft:#2b2444; --purple-border:#4a3d71;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ===== 顶部 Demo 栏 ===== */
+.appbar{position:sticky;top:0;z-index:100;min-height:58px;padding:8px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--panel) 93%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}
+.logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:11px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.scheme-tabs{display:flex;align-items:center;gap:2px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.scheme-tab{border:none;background:transparent;color:var(--muted);font-size:12px;height:29px;padding:0 12px;border-radius:6px;white-space:nowrap;transition:background .12s,color .12s;display:inline-flex;align-items:center;gap:6px}
+.scheme-tab i{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;width:17px;height:17px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line-soft);color:var(--muted)}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--panel);color:var(--accent-ink);font-weight:600;box-shadow:var(--shadow-sm)}
+.scheme-tab.active i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar-actions{display:flex;align-items:center;gap:6px}
+
+.btn{height:28px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text2);font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
+.btn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);border-color:transparent;color:var(--text)}
+.btn.sm{height:25px;padding:0 9px;font-size:11.5px;border-radius:5px}
+.btn.icon{width:26px;padding:0;height:26px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border);font-weight:600}
+.pill.accent{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:550}
+.pill.muted{background:var(--panel-3);color:var(--muted);border-color:var(--line-soft)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border);font-weight:600}
+.pill.danger{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border);font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+
+/* ===== 页面框架 ===== */
+.intro{max-width:1360px;margin:0 auto;padding:13px 18px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.intro h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.1px}
+.intro p{margin:4px 0 0;font-size:11.5px;color:var(--muted);max-width:920px;line-height:1.65}
+.intro-tags{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:1px solid var(--line-soft);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;white-space:nowrap}
+.tag b{color:var(--accent-ink);font-weight:600}
+.shell{max-width:1360px;margin:0 auto;padding:11px 18px 34px}
+.stage-scroll{overflow-x:auto;border-radius:14px}
+.frame{min-width:1180px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;box-shadow:var(--shadow-md)}
+
+/* ===== 通用小件 ===== */
+.search{position:relative;display:flex;align-items:center;min-width:0}
+.search .i{position:absolute;left:8px;color:var(--faint);pointer-events:none}
+.search input{width:100%;height:29px;padding:0 25px 0 27px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12px;outline:none;transition:border-color .12s,box-shadow .12s}
+.search input::placeholder{color:var(--faint)}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.search .clear{position:absolute;right:5px;width:18px;height:18px;border:none;background:transparent;color:var(--faint);border-radius:50%;display:none;align-items:center;justify-content:center;font-size:13px;line-height:1;padding:0}
+.search.has-value .clear{display:inline-flex}
+.search .clear:hover{background:var(--hover);color:var(--text)}
+.chips{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.chip{height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:10.5px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:.12s}
+.chip:hover{border-color:var(--line-strong);color:var(--text)}
+.chip.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:650}
+.chip em{font-style:normal;font-size:9.5px;opacity:.72;font-family:var(--mono)}
+.dirty-tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--warn);white-space:nowrap}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld > span{font-size:10.5px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:4px}
+.fld input,.fld select,.fld textarea{width:100%;min-width:0;height:29px;padding:0 7px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:11.5px;outline:none;transition:border-color .1s,box-shadow .1s}
+.fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.fld input.mono{font-family:var(--mono);font-weight:650}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:var(--text);color:var(--panel);padding:7px 14px;border-radius:8px;font-size:12px;box-shadow:var(--shadow-md);transition:.18s;z-index:999}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ===== 共用：右侧检查器 ===== */
+.insp{padding:11px 11px 16px;display:flex;flex-direction:column;gap:9px}
+.insp-hero{display:flex;align-items:center;gap:9px;padding-bottom:9px;border-bottom:1px solid var(--line-soft)}
+.insp-glyph{width:40px;height:40px;border-radius:10px;flex:none;display:grid;place-items:center;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent)}
+.insp-glyph.ground{background:var(--ok-soft);border-color:var(--ok-border);color:var(--ok)}
+.insp-glyph svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.insp-hero-main{min-width:0;flex:1}
+.insp-title-row{display:flex;align-items:center;gap:6px;min-width:0}
+.insp-code{font-family:var(--mono);font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.insp-name{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.insp-actions{display:flex;align-items:center;gap:4px;flex:none}
+.insp-del{width:24px;height:24px;border-radius:5px;border:1px solid transparent;background:transparent;color:var(--faint);display:grid;place-items:center;padding:0}
+.insp-del:hover{color:var(--danger);background:var(--danger-soft);border-color:var(--danger-border)}
+.insp-card{border:1px solid var(--line-soft);background:var(--panel-2);border-radius:9px;padding:8px 9px}
+.insp-card + .insp-card{margin-top:5px}
+.meter-head{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--faint);font-weight:600}
+.meter-head b{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);font-weight:500}
+.meter-value{display:flex;align-items:baseline;gap:5px;margin-top:3px}
+.meter-value big{font-family:var(--mono);font-size:20px;font-weight:700;line-height:1.15;color:var(--text)}
+.meter-value span{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.meter-value.danger big{color:var(--danger)}
+.meter-value.warn big{color:var(--warn)}
+.meter-track{height:7px;border-radius:999px;background:var(--panel-3);overflow:hidden;margin-top:6px;position:relative}
+.meter-track i{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width .2s}
+.meter-track.ok i{background:var(--ok)}
+.meter-track.warn i{background:var(--warn)}
+.meter-track.danger i{background:var(--danger)}
+.meter-foot{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:10.5px;color:var(--muted)}
+.meter-foot .right{margin-left:auto;font-family:var(--mono)}
+.meter-foot .danger{color:var(--danger);font-weight:600}
+.meter-foot .warn{color:var(--warn);font-weight:600}
+.cap-pips{display:flex;align-items:center;gap:4px;margin-top:7px}
+.cap-pip{width:18px;height:7px;border-radius:3px;background:var(--panel-3);border:1px solid var(--line-soft)}
+.cap-pip.on{background:var(--ok);border-color:var(--ok-border)}
+.cap-pip.full{background:var(--warn);border-color:var(--warn-border)}
+.cap-pip.over{background:var(--danger);border-color:var(--danger-border)}
+.insp-sec-title{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:var(--muted);letter-spacing:.2px;margin-top:2px}
+.insp-sec-title .push{margin-left:auto;font-weight:400;color:var(--faint);font-family:var(--mono);font-size:10px}
+.chain-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:7px 8px;border:1px solid var(--line-soft);background:var(--panel-2);border-radius:8px}
+.chain-chip{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:5px;background:var(--panel);border:1px solid var(--line);font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--text2);white-space:nowrap}
+.chain-chip.self{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink)}
+.chain-chip.src{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn)}
+.chain-arrow{color:var(--faint);font-size:11px;line-height:1}
+.insp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 8px}
+.insp-grid .span2{grid-column:1 / -1}
+.member-list{display:flex;flex-direction:column;gap:4px}
+.member-row{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:6px 7px;border:1px solid var(--line-soft);border-radius:7px;background:var(--panel);transition:.1s;min-width:0}
+.member-row:hover{border-color:var(--accent-border);background:var(--hover)}
+.member-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.member-row.ground .member-dot{background:var(--ok)}
+.member-main{min-width:0;flex:1}
+.member-title{display:block;font-size:10.5px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.member-desc{display:block;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.member-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.harness-pill{font-family:var(--mono);font-size:9px;padding:1px 4px;border-radius:3px;background:var(--panel-3);color:var(--muted)}
+.member-amp{font-family:var(--mono);font-size:10px;color:var(--text2);font-weight:600}
+.insp-empty{padding:9px;border:1px dashed var(--line);border-radius:8px;color:var(--faint);font-size:10.5px;line-height:1.6;text-align:center;background:var(--panel-2)}
+.insp-hint{font-size:10px;color:var(--faint);line-height:1.55;padding:0 2px}
+
+/* ===== 方案 A：路径优先 · 三栏工作台 ===== */
+.a-wrap{height:100%;display:flex;flex-direction:column}
+.a-top{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.a-title{display:flex;align-items:center;gap:8px;min-width:0}
+.a-title h2{margin:0;font-size:13px;font-weight:650;white-space:nowrap}
+.a-title span{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.push{margin-left:auto}
+.a-issues{flex:none;display:flex;align-items:center;gap:6px;padding:5px 10px;background:var(--warn-soft);border-bottom:1px solid var(--warn-border);font-size:10.5px;color:var(--warn);overflow:hidden}
+.a-issues.info{background:var(--panel-2);border-bottom-color:var(--line-soft);color:var(--muted)}
+.a-issue-chip{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--warn-border) 80%,transparent);background:color-mix(in srgb,var(--panel) 50%,transparent);font-size:10.5px;color:inherit;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+.a-issue-chip:hover{border-color:var(--warn);background:var(--panel)}
+.a-issues.info .a-issue-chip{border-color:var(--line)}
+.a-issues.info .a-issue-chip:hover{border-color:var(--line-strong)}
+.a-body{flex:1;min-height:0;display:grid;grid-template-columns:205px minmax(0,1fr) 322px;gap:0}
+.a-nav{background:var(--panel-2);border-right:1px solid var(--line);padding:9px 8px 12px;display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto}
+.nav-title{font-size:10px;font-weight:700;color:var(--faint);letter-spacing:.5px;padding:5px 6px 4px}
+.nav-item{display:flex;align-items:center;gap:8px;height:33px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text2);font-size:12px;text-align:left;transition:.1s}
+.nav-item:hover{background:var(--hover)}
+.nav-item.on{background:var(--panel);border-color:var(--line);color:var(--accent-ink);font-weight:650;box-shadow:var(--shadow-sm)}
+.nav-item em{margin-left:auto;font-style:normal;font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.nav-item.on em{color:var(--accent)}
+.nav-dot{width:8px;height:8px;border-radius:2px;flex:none;background:var(--muted)}
+.nav-dot.fuse{background:var(--accent)}
+.nav-dot.ground{background:var(--ok)}
+.a-box-list{display:flex;flex-direction:column;gap:2px;padding:0 1px}
+.a-box-btn{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;border:1px solid transparent;background:transparent;text-align:left;min-width:0;transition:.1s}
+.a-box-btn:hover{background:var(--hover)}
+.a-box-btn.on{background:var(--panel);border-color:var(--line);box-shadow:var(--shadow-sm)}
+.a-box-btn .bcode{font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--text2);white-space:nowrap}
+.a-box-btn .bname{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.a-box-btn .bnum{font-family:var(--mono);font-size:9.5px;color:var(--faint);white-space:nowrap}
+.a-box-btn.on .bcode{color:var(--accent-ink)}
+.a-box-btn.warn .bnum{color:var(--danger)}
+.a-nav-divider{height:1px;background:var(--line-soft);margin:6px 4px}
+.a-nav-tip{margin-top:auto;padding:7px 6px 0;font-size:10px;line-height:1.55;color:var(--faint);border-top:1px solid var(--line-soft)}
+.a-main{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.a-main-head{flex:none;display:flex;align-items:center;gap:8px;padding:9px 11px 7px;background:var(--panel);border-bottom:1px solid var(--line)}
+.a-main-head-title{min-width:0;display:flex;align-items:baseline;gap:6px}
+.a-main-head-title b{font-size:12.5px;font-weight:650;white-space:nowrap}
+.a-main-head-title span{font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-main-head .search{width:200px}
+.a-filters{flex:none;display:flex;align-items:center;gap:5px;padding:6px 11px;background:var(--panel);border-bottom:1px solid var(--line-soft)}
+.a-list{flex:1;min-height:0;overflow:auto;padding:7px 8px 14px}
+.a-group-label{display:flex;align-items:center;gap:6px;padding:7px 5px 4px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.2px}
+.a-group-label .bc{font-family:var(--mono);color:var(--text2)}
+.a-group-label em{font-style:normal;font-weight:500;color:var(--faint);margin-left:auto;font-family:var(--mono)}
+.a-row{display:grid;grid-template-columns:100px minmax(0,1fr) 118px 76px;align-items:center;gap:9px;padding:8px 9px;margin-bottom:4px;background:var(--panel);border:1px solid var(--line-soft);border-radius:8px;cursor:pointer;transition:.1s;min-width:0}
+.a-row:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
+.a-row.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 26%,var(--panel));box-shadow:0 0 0 2px var(--accent-soft)}
+.a-row.active.over{border-color:var(--danger);background:color-mix(in srgb,var(--danger-soft) 36%,var(--panel));box-shadow:0 0 0 2px color-mix(in srgb,var(--danger-soft) 70%,transparent)}
+.a-row-code{display:flex;align-items:center;gap:5px;min-width:0}
+.code-badge{width:29px;height:29px;border-radius:7px;display:grid;place-items:center;flex:none;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent)}
+.code-badge.ground{background:var(--ok-soft);border-color:var(--ok-border);color:var(--ok)}
+.code-badge svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.code-badge.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger)}
+.a-row-code b{font-family:var(--mono);font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-row-main{min-width:0}
+.a-row-title{display:flex;align-items:center;gap:5px;min-width:0;font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-row-title .up{color:var(--faint);font-size:10px;font-family:var(--mono)}
+.a-row-sub{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-mini-meter{min-width:0}
+.a-mini-meter .nums{display:flex;align-items:baseline;justify-content:space-between;gap:4px;font-family:var(--mono);font-size:10px;color:var(--muted);white-space:nowrap}
+.a-mini-meter .nums b{font-weight:600;color:var(--text2)}
+.a-mini-meter .nums.danger b,.a-mini-meter .nums.danger{color:var(--danger)}
+.a-mini-meter .track{height:4px;border-radius:999px;background:var(--panel-3);overflow:hidden;margin-top:3px}
+.a-mini-meter .track i{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.a-mini-meter.warn .track i{background:var(--warn)}
+.a-mini-meter.danger .track i{background:var(--danger)}
+.a-row-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0}
+.a-row-side .members{font-size:9.5px;color:var(--faint);font-family:var(--mono)}
+.a-row-side .cap{display:flex;align-items:center;gap:3px;font-size:9.5px;color:var(--muted);font-family:var(--mono)}
+.a-row-side .cap s{text-decoration:none;color:var(--faint)}
+.a-inspector{background:var(--panel);border-left:1px solid var(--line);min-height:0;overflow:auto}
+
+/* ===== 方案 B：配电盒视图 · 槽位画布 ===== */
+.b-wrap{height:100%;display:flex;flex-direction:column}
+.b-top{height:52px;flex:none;display:flex;align-items:center;gap:9px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.b-title{display:flex;align-items:center;gap:8px;min-width:0;margin-right:2px}
+.b-title h2{margin:0;font-size:13px;font-weight:650;white-space:nowrap}
+.b-title .sub{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.b-top .search{width:230px}
+.b-top-pills{display:flex;align-items:center;gap:5px;margin-left:2px}
+.b-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 322px}
+.b-canvas{min-width:0;min-height:0;overflow:auto;padding:10px 11px 20px;background:var(--bg)}
+.b-sec{display:flex;align-items:center;gap:7px;margin:2px 2px 7px}
+.b-sec b{font-size:12.5px;font-weight:650}
+.b-sec span{font-size:10.5px;color:var(--faint)}
+.b-sec .push{margin-left:auto;font-size:10px;color:var(--faint)}
+.b-box-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:15px;align-items:start}
+.b-box{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden;min-width:0;box-shadow:var(--shadow-sm)}
+.b-box-head{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel),var(--panel-2))}
+.b-box-mark{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--panel-3);border:1px solid var(--line);color:var(--muted)}
+.b-box-mark svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.b-box-main{min-width:0;flex:1}
+.b-box-code-row{display:flex;align-items:center;gap:6px}
+.b-box-code{font-family:var(--mono);font-size:12.5px;font-weight:700}
+.b-box-name{font-size:11px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-box-sub{margin-top:2px;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:9px 10px 10px}
+.b-tile{display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;padding:7px 8px;border:1px solid var(--line-soft);border-radius:8px;background:var(--panel-2);position:relative;transition:.1s}
+.b-tile:hover{border-color:var(--line-strong);background:var(--panel);box-shadow:var(--shadow-sm);transform:translateY(-1px)}
+.b-tile.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 30%,var(--panel));box-shadow:0 0 0 2px var(--accent-soft)}
+.b-tile.danger{border-color:var(--danger-border);background:color-mix(in srgb,var(--danger-soft) 45%,var(--panel))}
+.b-tile.danger.active{border-color:var(--danger);box-shadow:0 0 0 2px color-mix(in srgb,var(--danger-soft) 80%,transparent)}
+.b-tile.empty{border-style:dashed}
+.b-tile-top{display:flex;align-items:center;gap:4px;min-width:0}
+.b-slot{font-family:var(--mono);font-size:9px;font-weight:700;padding:1px 4px;border-radius:3px;background:var(--panel-3);color:var(--muted)}
+.b-tile-kind{font-size:9px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.b-status-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ok)}
+.b-tile.danger .b-status-dot{background:var(--danger)}
+.b-tile.empty .b-status-dot{background:var(--faint)}
+.b-tile-code{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.b-tile-rating{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-tile .track{height:4px;border-radius:999px;background:var(--panel-3);overflow:hidden;margin-top:2px}
+.b-tile .track i{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.b-tile.danger .track i{background:var(--danger)}
+.b-tile-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;font-family:var(--mono);font-size:9px;color:var(--faint);white-space:nowrap}
+.b-tile.danger .b-tile-foot b{color:var(--danger)}
+.b-tile-foot b{font-weight:600;color:var(--muted)}
+.b-unboxed{margin-bottom:15px}
+.b-unboxed .b-box{background:var(--panel-2);border-style:dashed}
+.b-ground-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.b-ground{display:flex;flex-direction:column;gap:5px;text-align:left;padding:9px 10px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-sm);transition:.1s}
+.b-ground:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+.b-ground.active{border-color:var(--ok);background:color-mix(in srgb,var(--ok-soft) 35%,var(--panel));box-shadow:0 0 0 2px color-mix(in srgb,var(--ok-soft) 70%,transparent)}
+.b-ground.danger{border-color:var(--danger-border)}
+.b-ground.danger.active{border-color:var(--danger);box-shadow:0 0 0 2px color-mix(in srgb,var(--danger-soft) 75%,transparent)}
+.b-ground.empty{border-style:dashed}
+.b-ground-top{display:flex;align-items:center;gap:6px}
+.b-ground-code{font-family:var(--mono);font-size:13px;font-weight:700}
+.b-ground-top .pill{margin-left:auto}
+.b-ground-place{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-ground-meta{display:flex;gap:4px;flex-wrap:wrap}
+.b-ground-meta span{font-size:9.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--line-soft);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.b-ground-pips{display:flex;align-items:center;gap:3px;margin-top:2px}
+.b-ground-pips .pip{height:6px;flex:1;border-radius:999px;background:var(--panel-3);border:1px solid var(--line-soft);min-width:6px}
+.b-ground-pips .pip.on{background:var(--ok);border-color:var(--ok-border)}
+.b-ground-pips .pip.full{background:var(--warn);border-color:var(--warn-border)}
+.b-ground-pips .pip.over{background:var(--danger);border-color:var(--danger-border)}
+.b-ground-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:9.5px;color:var(--faint);font-family:var(--mono);white-space:nowrap;margin-top:1px}
+.b-ground.danger .b-ground-foot b{color:var(--danger)}
+.b-ground-foot b{font-weight:600;color:var(--muted)}
+.b-empty-slim{padding:18px;text-align:center;color:var(--faint);font-size:11px;border:1px dashed var(--line);border-radius:10px;background:var(--panel-2)}
+.b-inspector{background:var(--panel);border-left:1px solid var(--line);min-height:0;overflow:auto}
+
+/* ===== 方案 C：电源树 · 健康总览 ===== */
+.c-wrap{height:100%;display:flex;flex-direction:column}
+.c-top{flex:none;padding:9px 12px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.c-title{min-width:0}
+.c-title h2{margin:0;font-size:13.5px;font-weight:650;white-space:nowrap}
+.c-title p{margin:2px 0 0;font-size:10.5px;color:var(--faint);white-space:nowrap}
+.c-kpis{display:flex;align-items:center;gap:5px;margin-left:auto}
+.c-kpi{display:flex;align-items:baseline;gap:5px;border:1px solid var(--line-soft);background:var(--panel-2);border-radius:7px;padding:4px 8px;height:34px;white-space:nowrap}
+.c-kpi span{font-size:10px;color:var(--faint)}
+.c-kpi b{font-size:13.5px;font-weight:700;font-family:var(--mono);color:var(--text)}
+.c-kpi.warn b{color:var(--warn)}
+.c-kpi.danger b{color:var(--danger)}
+.c-kpi.ok b{color:var(--ok)}
+.c-alertbar{flex:none;display:flex;align-items:center;gap:5px;padding:5px 12px;background:var(--panel-2);border-bottom:1px solid var(--line);overflow:hidden}
+.c-alertbar .label{font-size:10px;font-weight:700;color:var(--faint);letter-spacing:.3px;margin-right:2px;white-space:nowrap}
+.c-alert{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:10px;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.c-alert:hover{border-color:var(--line-strong);color:var(--text)}
+.c-alert.warn{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn)}
+.c-alert.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger)}
+.c-alert .dot{width:5px;height:5px}
+.c-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 310px}
+.c-diagram{min-width:0;min-height:0;overflow:auto;padding:10px 11px 20px;background:var(--bg)}
+.c-sec{display:flex;align-items:center;gap:7px;margin:2px 2px 7px}
+.c-sec b{font-size:12.5px;font-weight:650}
+.c-sec span{font-size:10.5px;color:var(--faint)}
+.c-source{display:grid;grid-template-columns:130px minmax(0,1fr);background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden;margin-bottom:8px;box-shadow:var(--shadow-sm)}
+.c-source-node{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:10px 10px;border-right:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel-2),var(--panel));position:relative}
+.c-source-node::after{content:'';position:absolute;right:-5px;top:50%;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--panel);transform:translateY(-50%)}
+.c-source-node.bat::after{background:var(--warn)}
+.c-source-node.ig::after{background:var(--danger)}
+.c-source-node.acc::after{background:var(--purple)}
+.c-source-badge{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;font-weight:700;color:var(--text)}
+.c-source-badge i{width:8px;height:8px;border-radius:2px;display:inline-block;background:var(--accent)}
+.c-source-node.bat .c-source-badge i{background:var(--warn)}
+.c-source-node.ig .c-source-badge i{background:var(--danger)}
+.c-source-node.acc .c-source-badge i{background:var(--purple)}
+.c-source-name{font-size:10.5px;color:var(--muted)}
+.c-source-sum{font-size:9.5px;color:var(--faint);font-family:var(--mono)}
+.c-branches{padding:9px 10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.c-branch{min-width:0}
+.c-root-row{display:flex;align-items:stretch;gap:7px;min-width:0}
+.c-root-label{writing-mode:vertical-rl;font-size:9px;color:var(--faint);display:flex;align-items:center;justify-content:center;padding:1px 0;letter-spacing:.5px;border-right:1px solid var(--line-soft);margin-right:1px}
+.c-children{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px;margin-top:7px;padding-left:10px;border-left:1px dashed var(--accent-border);margin-left:10px}
+.c-fuse{display:flex;flex-direction:column;gap:4px;min-width:0;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 8px;transition:.1s;position:relative}
+.c-fuse:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm);transform:translateY(-1px)}
+.c-fuse.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 28%,var(--panel));box-shadow:0 0 0 2px var(--accent-soft)}
+.c-fuse.danger{border-color:var(--danger-border);background:color-mix(in srgb,var(--danger-soft) 40%,var(--panel))}
+.c-fuse.danger.active{border-color:var(--danger);box-shadow:0 0 0 2px color-mix(in srgb,var(--danger-soft) 75%,transparent)}
+.c-fuse.empty{border-style:dashed}
+.c-fuse.root{flex:0 1 258px;min-width:0}
+.c-fuse-top{display:flex;align-items:center;gap:5px;min-width:0}
+.c-code{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text);white-space:nowrap}
+.c-fuse-kind{font-size:9.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--line-soft);border-radius:3px;padding:0 4px;white-space:nowrap}
+.c-fuse-amp{margin-left:auto;font-family:var(--mono);font-size:9.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.c-fuse.danger .c-fuse-amp{color:var(--danger)}
+.c-fuse-meta{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-fuse-meta .route{margin-left:auto;font-family:var(--mono);flex:none}
+.c-fuse .track{height:4px;border-radius:999px;background:var(--panel-3);overflow:hidden}
+.c-fuse .track i{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.c-fuse.warn .track i{background:var(--warn)}
+.c-fuse.danger .track i{background:var(--danger)}
+.c-fuse-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:9.5px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
+.c-fuse-foot b{font-weight:600;color:var(--text2)}
+.c-fuse.danger .c-fuse-foot b{color:var(--danger)}
+.c-bus{position:relative;margin-top:4px;padding-top:14px}
+.c-bus-line{position:absolute;left:2px;right:2px;top:4px;height:3px;border-radius:999px;background:linear-gradient(90deg,var(--ok),color-mix(in srgb,var(--ok) 45%,var(--line)))}
+.c-bus-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(154px,1fr));gap:7px}
+.c-ground{position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;padding:8px 8px 7px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow-sm);transition:.1s}
+.c-ground::before{content:'';position:absolute;left:50%;top:-11px;width:1px;height:10px;background:var(--ok);opacity:.6}
+.c-ground:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+.c-ground.active{border-color:var(--ok);background:color-mix(in srgb,var(--ok-soft) 34%,var(--panel));box-shadow:0 0 0 2px color-mix(in srgb,var(--ok-soft) 70%,transparent)}
+.c-ground.danger{border-color:var(--danger-border);background:color-mix(in srgb,var(--danger-soft) 24%,var(--panel))}
+.c-ground.danger.active{border-color:var(--danger);box-shadow:0 0 0 2px color-mix(in srgb,var(--danger-soft) 70%,transparent)}
+.c-ground.empty{border-style:dashed}
+.c-ground-top{display:flex;align-items:center;gap:5px}
+.c-ground-code{font-family:var(--mono);font-size:12px;font-weight:700}
+.c-ground-top .pill{margin-left:auto;height:18px;font-size:9.5px;padding:0 5px}
+.c-ground-place{font-size:10.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-ground-meta{font-size:9.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-ground .b-ground-pips{margin-top:1px}
+.c-ground-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:9.5px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
+.c-ground.danger .c-ground-foot b{color:var(--danger)}
+.c-ground-foot b{font-weight:600;color:var(--text2)}
+.c-inspector{background:var(--panel);border-left:1px solid var(--line);min-height:0;overflow:auto}
+@media (max-width:1360px){.frame{height:740px}}
+</style>
+</head>
+<body>
+<div class="appbar">
+  <div class="brand">
+    <div class="logo">CR</div>
+    <div>
+      <div class="brand-title">CarRe · 电源分配 / 接地 界面优化方案</div>
+      <div class="brand-sub">3 个可交互 Demo · 点击保险丝 / 接地点 / 配电盒体验联动与编辑</div>
+    </div>
+  </div>
+  <div class="scheme-tabs">
+    <button class="scheme-tab active" data-scheme="a"><i>A</i>路径优先 · 三栏工作台</button>
+    <button class="scheme-tab" data-scheme="b"><i>B</i>配电盒视图 · 槽位画布</button>
+    <button class="scheme-tab" data-scheme="c"><i>C</i>电源树 · 健康总览</button>
+  </div>
+  <div class="bar-actions">
+    <button class="btn ghost sm" data-reset>重置筛选</button>
+    <button class="btn sm" id="theme-btn">◐ 深色</button>
+  </div>
+</div>
+
+<div class="intro">
+  <div>
+    <h1 id="intro-title"></h1>
+    <p id="intro-desc"></p>
+  </div>
+  <div class="intro-tags" id="intro-tags"></div>
+</div>
+
+<div class="shell">
+  <div class="stage-scroll">
+    <div class="frame">
+
+      <!-- ===== 方案 A ===== -->
+      <section class="a-wrap" data-frame="a">
+        <div class="a-top">
+          <div class="a-title">
+            <h2>电源分配 / 接地</h2>
+            <span id="a-sum"></span>
+          </div>
+          <span class="dirty-tag" data-dirty hidden>● 有未保存的改动</span>
+          <span class="push"></span>
+          <button class="btn sm" data-action="reload">刷新</button>
+          <button class="btn sm primary" data-action="save">保存</button>
+        </div>
+        <div class="a-issues" id="a-issues"></div>
+        <div class="a-body">
+          <aside class="a-nav">
+            <div class="nav-title">总览</div>
+            <button class="nav-item on" data-a-tab="fuse">
+              <span class="nav-dot fuse"></span><span>保险丝</span><em id="a-nav-fuse"></em>
+            </button>
+            <button class="nav-item" data-a-tab="ground">
+              <span class="nav-dot ground"></span><span>接地点</span><em id="a-nav-ground"></em>
+            </button>
+            <div class="a-nav-divider"></div>
+            <div class="nav-title">按配电盒</div>
+            <div class="a-box-list" id="a-boxes"></div>
+            <div class="a-nav-divider"></div>
+            <div class="a-nav-tip">归属在孔位表里改；这里只改编号、额定、上游与位置，并查看挂在这儿的孔。</div>
+          </aside>
+          <main class="a-main">
+            <div class="a-main-head">
+              <div class="a-main-head-title">
+                <b id="a-main-title">保险丝</b>
+                <span id="a-main-sub"></span>
+              </div>
+              <span class="push"></span>
+              <div class="search" id="a-search-wrap">
+                <svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+                <input id="a-search" placeholder="搜索编号 / 位置 / 孔…" autocomplete="off">
+                <button class="clear" id="a-clear" title="清空">×</button>
+              </div>
+              <button class="btn sm" id="a-add" data-action="add">+ 新增</button>
+            </div>
+            <div class="a-filters" id="a-filters"></div>
+            <div class="a-list" id="a-list"></div>
+          </main>
+          <aside class="a-inspector" id="a-inspector"></aside>
+        </div>
+      </section>
+
+      <!-- ===== 方案 B ===== -->
+      <section class="b-wrap" data-frame="b" hidden>
+        <div class="b-top">
+          <div class="b-title">
+            <h2>电源分配 / 接地</h2>
+            <span class="sub">配电盒槽位 · 接地点</span>
+          </div>
+          <div class="search" id="b-search-wrap">
+            <svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+            <input id="b-search" placeholder="搜索 F04 / 保险丝盒 / G1…" autocomplete="off">
+            <button class="clear" id="b-clear" title="清空">×</button>
+          </div>
+          <div class="b-top-pills" id="b-pills"></div>
+          <span class="dirty-tag" data-dirty hidden>● 有未保存的改动</span>
+          <span class="push"></span>
+          <button class="btn sm" id="b-abnormal">只看异常</button>
+          <button class="btn sm" data-action="reload">刷新</button>
+          <button class="btn sm primary" data-action="save">保存</button>
+        </div>
+        <div class="b-body">
+          <main class="b-canvas" id="b-canvas"></main>
+          <aside class="b-inspector" id="b-inspector"></aside>
+        </div>
+      </section>
+
+      <!-- ===== 方案 C ===== -->
+      <section class="c-wrap" data-frame="c" hidden>
+        <div class="c-top">
+          <div class="c-title">
+            <h2>电源分配 / 接地</h2>
+            <p>全车电源树与接地母线 · 跨线束健康总览</p>
+          </div>
+          <div class="c-kpis" id="c-kpis"></div>
+          <span class="dirty-tag" data-dirty hidden>● 有未保存的改动</span>
+          <button class="btn sm" data-action="reload">刷新</button>
+          <button class="btn sm primary" data-action="save">保存</button>
+        </div>
+        <div class="c-alertbar" id="c-alerts"></div>
+        <div class="c-body">
+          <main class="c-diagram" id="c-diagram"></main>
+          <aside class="c-inspector" id="c-inspector"></aside>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   数据：按实际 power.json 的形状造一套可读的演示数据
+   currentMa / ratingMa 都用 mA（15000 = 15 A）
+   ============================================================ */
+const SOURCE_MAP = { BAT: '常电 BAT', IG: '点火 IG', ACC: '附件 ACC' };
+const SOURCE_KEYS = ['BAT', 'IG', 'ACC'];
+const FUSE_KINDS = ['片式', '方体', 'MEGA', '主保险'];
+const GROUND_KINDS = ['车身搭铁', '发动机搭铁', '蓄电池负极', '模块内部'];
+const GROUND_MOUNTS = ['螺栓搭铁', '螺纹孔搭铁', '穿孔螺栓搭铁', '快插搭铁', '接地夹', '编织带'];
+const CAPACITY = {
+  '螺栓搭铁': 6,
+  '螺纹孔搭铁': 3,
+  '穿孔螺栓搭铁': 2,
+  '快插搭铁': 2,
+  '接地夹': 1,
+  '编织带': 2
+};
+
+function pin(harnessCode, connectorCode, pinNo, signal, desc, currentMa) {
+  return {
+    harnessId: 'h-' + harnessCode,
+    harnessCode,
+    connectorCode,
+    pin: String(pinNo),
+    signal,
+    desc,
+    currentMa,
+    title: harnessCode + '.' + connectorCode + ' 的 ' + pinNo + ' 号孔 ' + signal
+  };
+}
+
+const boxes = [
+  { id: 'box-1', code: 'IP-1', name: '仪表板保险丝盒', supply: 'BAT', remark: '' },
+  { id: 'box-2', code: 'IP-2', name: '发动机舱保险丝盒', supply: 'BAT', remark: '' }
+];
+
+const fuses = [
+  {
+    id: 'f01', code: 'F01', ratingMa: 80000, kind: '主保险', upstream: 'BAT',
+    boxId: 'box-2', slot: 'A1', place: '发动机舱左前', remark: '总电源进线',
+    members: [
+      pin('HX-0101', 'C01', 1, 'KL30', '仪表板线束主电源', 30000),
+      pin('HX-0201', 'C01', 1, 'KL30', '机舱线束主电源', 15000)
+    ]
+  },
+  {
+    id: 'f02', code: 'F02', ratingMa: 30000, kind: '方体', upstream: 'f01',
+    boxId: 'box-2', slot: 'A2', place: '发动机舱左前', remark: '冷却风扇',
+    members: [
+      pin('HX-0201', 'C02', 2, 'KL30', '风扇低速继电器供电', 12000),
+      pin('HX-0201', 'C04', 4, 'KL30', '冷凝器风扇供电', 8500),
+      pin('HX-0101', 'C08', 8, 'KL30', '风扇继电器线圈', 2000)
+    ]
+  },
+  {
+    id: 'f03', code: 'F03', ratingMa: 15000, kind: '片式', upstream: 'f01',
+    boxId: 'box-2', slot: 'A3', place: '发动机舱左前', remark: '近光灯',
+    members: [
+      pin('HX-0201', 'C11', 3, 'KL30', '左近光灯', 7000),
+      pin('HX-0201', 'C12', 3, 'KL30', '右近光灯', 4200)
+    ]
+  },
+  {
+    id: 'f04', code: 'F04', ratingMa: 10000, kind: '片式', upstream: 'f01',
+    boxId: 'box-1', slot: '12', place: '仪表板左下', remark: '仪表 / 中控常电',
+    members: [
+      pin('HX-0101', 'C03', 5, 'KL30', '仪表背光与指示灯', 5500),
+      pin('HX-0101', 'C05', 2, 'KL30', '中控屏常电', 4800),
+      pin('HX-0101', 'C06', 4, 'KL30', '时钟 / 音响记忆', 4500)
+    ]
+  },
+  {
+    id: 'f05', code: 'F05', ratingMa: 15000, kind: '片式', upstream: 'f01',
+    boxId: 'box-1', slot: '14', place: '仪表板左下', remark: '雨刮 / 洗涤',
+    members: [
+      pin('HX-0101', 'C09', 1, 'KL30', '雨刮低速供电', 3500),
+      pin('HX-0101', 'C09', 2, 'KL30', '洗涤泵供电', 5100),
+      pin('HX-0101', 'C10', 3, 'KL30', '雨刮间歇继电器', 2200)
+    ]
+  },
+  {
+    id: 'f06', code: 'F06', ratingMa: 20000, kind: '片式', upstream: 'IG',
+    boxId: 'box-1', slot: '16', place: '仪表板左下', remark: '点火开关附件',
+    members: [
+      pin('HX-0101', 'C14', 1, 'KL15', '鼓风机继电器', 6200),
+      pin('HX-0301', 'C02', 2, 'KL15', '后视镜加热', 6200)
+    ]
+  },
+  {
+    id: 'f07', code: 'F07', ratingMa: 7500, kind: '片式', upstream: 'ACC',
+    boxId: 'box-1', slot: '18', place: '仪表板左下', remark: '点烟器 / 附件',
+    members: [
+      pin('HX-0101', 'C15', 2, 'KL15', '点烟器电源', 3200)
+    ]
+  },
+  {
+    id: 'f08', code: 'F08', ratingMa: 25000, kind: '方体', upstream: 'f01',
+    boxId: 'box-2', slot: 'B1', place: '发动机舱左前', remark: 'ABS 备用',
+    members: []
+  },
+  {
+    id: 'f09', code: 'F09', ratingMa: 15000, kind: '片式', upstream: 'f01',
+    boxId: '', slot: '', place: '底盘左纵梁', remark: '燃油泵 / 尾灯',
+    members: [
+      pin('HX-0301', 'C05', 1, 'KL30', '燃油泵电源', 5600),
+      pin('HX-0301', 'C07', 2, 'KL30', '后组合灯供电', 4000)
+    ]
+  }
+];
+
+const grounds = [
+  {
+    id: 'g1', code: 'G1', place: '左前轮罩螺柱', kind: '车身搭铁', mount: '螺栓搭铁', remark: '',
+    members: [
+      pin('HX-0101', 'C01', 5, 'GND', '仪表板线束搭铁', null),
+      pin('HX-0101', 'C09', 4, 'GND', '前围搭铁', null),
+      pin('HX-0201', 'C02', 6, 'GND', '机舱线束搭铁', null),
+      pin('HX-0301', 'C01', 7, 'GND', '底盘线束搭铁', null)
+    ]
+  },
+  {
+    id: 'g2', code: 'G2', place: '仪表台横梁右侧', kind: '车身搭铁', mount: '螺纹孔搭铁', remark: '',
+    members: [
+      pin('HX-0101', 'C03', 8, 'GND', '仪表搭铁', null),
+      pin('HX-0101', 'C05', 6, 'GND', '中控搭铁', null),
+      pin('HX-0101', 'C14', 7, 'GND', '鼓风机搭铁', null)
+    ]
+  },
+  {
+    id: 'g3', code: 'G3', place: '发动机缸体后侧', kind: '发动机搭铁', mount: '穿孔螺栓搭铁', remark: '',
+    members: [
+      pin('HX-0201', 'C09', 5, 'GND', '起动机搭铁', null),
+      pin('HX-0201', 'C10', 4, 'GND', '发动机线束搭铁', null)
+    ]
+  },
+  {
+    id: 'g4', code: 'G4', place: '蓄电池负极桩头', kind: '蓄电池负极', mount: '接地夹', remark: '',
+    members: [
+      pin('HX-0101', 'C01', 6, 'GND', '车身主线搭铁', null),
+      pin('HX-0201', 'C01', 6, 'GND', '机舱主线搭铁', null),
+      pin('HX-0301', 'C02', 5, 'GND', '底盘主线搭铁', null)
+    ]
+  },
+  {
+    id: 'g5', code: 'G5', place: '后围板右侧', kind: '车身搭铁', mount: '快插搭铁', remark: '',
+    members: []
+  }
+];
+
+const barePower = [pin('HX-0301', 'C07', 4, 'KL30', '后雾灯预留电源', 2500)];
+const bareGround = [pin('HX-0101', 'C16', 3, 'GND', '诊断接口搭铁', null)];
+
+const SCHEMES = {
+  a: {
+    title: '方案 A · 路径优先 · 三栏工作台',
+    desc: '左侧按保险丝 / 接地点 / 配电盒导航，中间清单按配电盒分组，每行直接把负载条、上游链路与挂孔数摊开；右侧固定检查器编辑属性、看负载余量和跨线束成员。适合日常逐条核对与改参数。',
+    tags: ['三栏固定布局', '负载 / 额定即时条', '成员跨线束下钻']
+  },
+  b: {
+    title: '方案 B · 配电盒视图 · 槽位画布',
+    desc: '把保险丝放回它在配电盒里的槽位，一屏看清哪个盒、哪一槽超载或空缺；接地点用容量点阵卡片呈现，螺栓 / 螺纹孔 / 接地夹各按上限显示。适合装配审图、查漏与现场对照。',
+    tags: ['按盒体槽位排布', '接地容量点阵', '异常高亮筛选']
+  },
+  c: {
+    title: '方案 C · 电源树 · 健康总览',
+    desc: '顶部 KPI 汇总全车电源与接地健康度，中间从 BAT / IG / ACC 三个电源画成电源树，下面用接地母线串起各搭铁点；右侧检查器负责编辑与成员穿透。适合跨线束评审与方案汇报。',
+    tags: ['电源树拓扑', '接地母线视图', 'KPI + 异常提醒']
+  }
+};
+
+const state = {
+  scheme: 'a',
+  dirty: false,
+  aTab: 'fuse',
+  aBox: '',
+  aFilter: 'all',
+  aQuery: '',
+  bQuery: '',
+  bAbnormal: false,
+  selectedType: 'fuse',
+  selectedFuseId: 'f04',
+  selectedGroundId: 'g1'
+};
+
+/* ============================================================
+   基础换算
+   ============================================================ */
+const $ = (id) => document.getElementById(id);
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function ampText(ma) {
+  if (ma == null) return '未填';
+  if (ma % 1000 === 0) return (ma / 1000) + ' A';
+  return (ma / 1000).toFixed(1) + ' A';
+}
+function fuseLoad(fuse) {
+  return fuse.members.reduce((sum, item) => sum + (item.currentMa || 0), 0);
+}
+function overload(fuse) {
+  return fuse.ratingMa != null && fuse.ratingMa > 0 && fuseLoad(fuse) > fuse.ratingMa;
+}
+function fuseById(id) { return fuses.find((fuse) => fuse.id === id) || null; }
+function groundById(id) { return grounds.find((ground) => ground.id === id) || null; }
+function boxById(id) { return boxes.find((box) => box.id === id) || null; }
+function groundCapacity(mount) { return CAPACITY[mount] || 6; }
+function groundHarnessCount(ground) {
+  return new Set(ground.members.map((item) => item.harnessCode)).size;
+}
+function fuseStatus(fuse) {
+  if (overload(fuse)) return 'danger';
+  if (!fuse.members.length) return 'empty';
+  return 'ok';
+}
+function groundState(ground) {
+  const cap = groundCapacity(ground.mount);
+  const count = ground.members.length;
+  if (!count) return 'empty';
+  if (count > cap) return 'danger';
+  if (count === cap) return 'full';
+  return 'ok';
+}
+function fuseUpstreamText(fuse) {
+  const raw = (fuse.upstream || '').trim();
+  if (!raw) return '未填';
+  const constant = SOURCE_MAP[raw.toUpperCase()];
+  if (constant) return constant;
+  const hit = fuses.find((item) => item.id === raw) || fuses.find((item) => item.code.toLowerCase() === raw.toLowerCase());
+  return hit ? '上游 ' + hit.code : raw;
+}
+function fuseChain(fuse) {
+  const chain = [fuse.code];
+  let cursor = fuse;
+  for (let i = 0; i < 12; i++) {
+    const raw = (cursor.upstream || '').trim();
+    if (!raw) { chain.push('未填'); break; }
+    const constant = SOURCE_MAP[raw.toUpperCase()];
+    if (constant) { chain.push(constant); break; }
+    const hit = fuses.find((item) => item.id === raw) || fuses.find((item) => item.code.toLowerCase() === raw.toLowerCase());
+    if (!hit || hit.id === cursor.id) { chain.push(raw); break; }
+    chain.push(hit.code);
+    cursor = hit;
+  }
+  return chain;
+}
+function boxFuses(boxId) {
+  return fuses.filter((fuse) => boxId === '__none__' ? !fuse.boxId : fuse.boxId === boxId);
+}
+function boxLoad(box) {
+  return boxFuses(box.id).reduce((sum, fuse) => sum + fuseLoad(fuse), 0);
+}
+function fuseMatchesQuery(fuse, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+  const box = boxById(fuse.boxId);
+  const text = [
+    fuse.code, fuse.place, fuse.kind, fuseUpstreamText(fuse), fuse.remark,
+    box ? box.code + ' ' + box.name : '未进配电盒',
+    fuse.members.map((m) => m.title + ' ' + m.desc + ' ' + m.harnessCode).join(' ')
+  ].join(' ').toLowerCase();
+  return text.includes(q);
+}
+function groundMatchesQuery(ground, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+  const text = [
+    ground.code, ground.place, ground.kind, ground.mount, ground.remark,
+    ground.members.map((m) => m.title + ' ' + m.desc + ' ' + m.harnessCode).join(' ')
+  ].join(' ').toLowerCase();
+  return text.includes(q);
+}
+
+function computeNotes() {
+  const out = [];
+  fuses.forEach((fuse) => {
+    if (overload(fuse)) {
+      out.push({
+        tone: 'danger',
+        text: fuse.code + ' 负载合计 ' + ampText(fuseLoad(fuse)) + '，超过额定 ' + ampText(fuse.ratingMa),
+        pick: ['fuse', fuse.id]
+      });
+    } else if (!fuse.members.length) {
+      out.push({ tone: 'warn', text: fuse.code + ' 还没挂孔', pick: ['fuse', fuse.id] });
+    }
+  });
+  grounds.forEach((ground) => {
+    const cap = groundCapacity(ground.mount);
+    if (ground.members.length > cap) {
+      out.push({
+        tone: 'danger',
+        text: ground.code + ' 压了 ' + ground.members.length + ' 根线，超过「' + ground.mount + '」上限 ' + cap + ' 根',
+        pick: ['ground', ground.id]
+      });
+    } else if (!ground.members.length) {
+      out.push({ tone: 'warn', text: ground.code + ' 还没接孔', pick: ['ground', ground.id] });
+    }
+  });
+  if (barePower.length) {
+    out.push({ tone: 'warn', text: barePower.length + ' 个电源孔还没指定保险丝', pick: null });
+  }
+  if (bareGround.length) {
+    out.push({ tone: 'warn', text: bareGround.length + ' 个接地孔还没指定接地点', pick: null });
+  }
+  return out;
+}
+
+function notesSummary() {
+  const list = computeNotes();
+  const warn = list.filter((item) => item.tone === 'danger').length;
+  const pending = list.length - warn;
+  return { list, warn, pending, total: list.length };
+}
+
+/* ============================================================
+   图标
+   ============================================================ */
+const ICON_FUSE = '<svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M8 8V6m8 2V6M8 18v-2m8 2v-2M9 12h6"/></svg>';
+const ICON_GROUND = '<svg viewBox="0 0 24 24"><path d="M12 3v9M5 12h14M8 16h8M10.5 20h3"/></svg>';
+const ICON_BOX = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M8 5v14M13 5v14"/></svg>';
+const ICON_GROUND_SMALL = '<svg viewBox="0 0 24 24"><path d="M12 3v8M6 11h12M8.5 15h7M11 19h2"/></svg>';
+const ICON_FUSE_SMALL = '<svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M8 8V6m8 2V6M8 18v-2m8 2v-2M9 12h6"/></svg>';
+
+/* ============================================================
+   共用：右侧检查器
+   ============================================================ */
+function optionsHtml(items, current) {
+  return items.map((item) => {
+    const value = typeof item === 'string' ? item : item.value;
+    const label = typeof item === 'string' ? item : item.label;
+    return '<option value="' + esc(value) + '"' + (String(value) === String(current) ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }).join('');
+}
+function membersHtml(members, type) {
+  if (!members.length) {
+    return '<div class="insp-empty">' +
+      (type === 'fuse'
+        ? '还没挂孔。去线束的孔位表，把「类型」设成电源，再选上这条保险丝。'
+        : '还没接孔。去线束的孔位表，把「类型」设成接地，再选上这个接地点。') +
+      '</div>';
+  }
+  const rows = members.map((item) => (
+    '<button class="member-row' + (type === 'ground' ? ' ground' : '') + '" data-action="jump" data-harness="' + esc(item.harnessCode) + '" data-conn="' + esc(item.connectorCode) + '">' +
+      '<span class="member-dot"></span>' +
+      '<span class="member-main">' +
+        '<span class="member-title">' + esc(item.title) + '</span>' +
+        '<span class="member-desc">' + esc(item.desc || item.signal || '—') + '</span>' +
+      '</span>' +
+      '<span class="member-side">' +
+        '<span class="harness-pill">' + esc(item.harnessCode) + '</span>' +
+        '<span class="member-amp">' + ampText(item.currentMa) + '</span>' +
+      '</span>' +
+    '</button>'
+  )).join('');
+  return '<div class="member-list">' + rows + '</div>';
+}
+
+function inspectorHtml(type, id) {
+  if (type === 'ground') {
+    const ground = groundById(id);
+    if (!ground) return '<div class="insp"><div class="insp-empty">还没有选中接地点</div></div>';
+    const cap = groundCapacity(ground.mount);
+    const count = ground.members.length;
+    const st = groundState(ground);
+    const pips = Array.from({ length: Math.max(cap, count, 1) }, (_, index) => {
+      let cls = '';
+      if (index < count) cls = st === 'danger' ? 'over' : st === 'full' ? 'full' : 'on';
+      return '<span class="cap-pip ' + cls + '"></span>';
+    }).join('');
+    const statePill = st === 'danger'
+      ? '<span class="pill danger">超过容量</span>'
+      : st === 'full' ? '<span class="pill warn">满载</span>'
+      : st === 'empty' ? '<span class="pill muted">未接孔</span>'
+      : '<span class="pill ok">正常</span>';
+    const kindOptions = GROUND_KINDS.includes(ground.kind) ? GROUND_KINDS : GROUND_KINDS.concat(ground.kind);
+    const mountOptions = GROUND_MOUNTS.includes(ground.mount) ? GROUND_MOUNTS : GROUND_MOUNTS.concat(ground.mount);
+    const harnessCount = groundHarnessCount(ground);
+    return '<div class="insp">' +
+      '<div class="insp-hero">' +
+        '<div class="insp-glyph ground">' + ICON_GROUND + '</div>' +
+        '<div class="insp-hero-main">' +
+          '<div class="insp-title-row"><span class="insp-code">' + esc(ground.code) + '</span>' + statePill + '</div>' +
+          '<div class="insp-name">' + esc(ground.place || '位置未填') + ' · ' + esc(ground.kind) + '</div>' +
+        '</div>' +
+        '<div class="insp-actions">' +
+          '<button class="insp-del" data-action="delete-selected" title="删除接地点">✕</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="insp-card">' +
+        '<div class="meter-head">接地容量 <b>' + count + ' / ' + cap + ' 根</b></div>' +
+        '<div class="meter-value ' + (st === 'danger' ? 'danger' : st === 'full' ? 'warn' : '') + '">' +
+          '<big>' + count + '</big><span>/ ' + cap + ' 根线</span>' +
+        '</div>' +
+        '<div class="cap-pips">' + pips + '</div>' +
+        '<div class="meter-foot">' +
+          '<span>' + esc(ground.mount || '固定形式未填') + '</span>' +
+          '<span class="right">跨 ' + harnessCount + ' 条线束</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="insp-sec-title">属性</div>' +
+      '<div class="insp-grid">' +
+        '<label class="fld"><span>编号</span><input class="mono" data-field="code" value="' + esc(ground.code) + '"></label>' +
+        '<label class="fld"><span>型式</span><select data-field="kind">' + optionsHtml(kindOptions, ground.kind) + '</select></label>' +
+        '<label class="fld span2"><span>位置</span><input data-field="place" value="' + esc(ground.place) + '" placeholder="左前轮罩螺柱"></label>' +
+        '<label class="fld"><span>固定形式</span><select data-field="mount">' + optionsHtml(mountOptions, ground.mount) + '</select></label>' +
+        '<label class="fld"><span>备注</span><input data-field="remark" value="' + esc(ground.remark) + '"></label>' +
+      '</div>' +
+      '<div class="insp-sec-title">压在这儿的孔 <span class="push">' + count + ' 个</span></div>' +
+      membersHtml(ground.members, 'ground') +
+      '<div class="insp-hint">点一行跳到那条线束；归属在孔位表里改。</div>' +
+    '</div>';
+  }
+
+  const fuse = fuseById(id);
+  if (!fuse) return '<div class="insp"><div class="insp-empty">还没有选中保险丝</div></div>';
+  const load = fuseLoad(fuse);
+  const over = overload(fuse);
+  const empty = !fuse.members.length;
+  const rating = fuse.ratingMa;
+  const ratio = rating && rating > 0 ? load / rating : 0;
+  const pct = Math.max(0, Math.min(100, ratio * 100));
+  const tone = over ? 'danger' : empty ? 'warn' : 'ok';
+  const margin = rating == null
+    ? '额定未填，算不出余量'
+    : over
+      ? '超出 ' + ampText(load - rating)
+      : '余量 ' + ampText(rating - load);
+  const statePill = over
+    ? '<span class="pill danger">超载</span>'
+    : empty ? '<span class="pill muted">未挂孔</span>' : '<span class="pill ok">正常</span>';
+  const box = boxById(fuse.boxId);
+  const kindOptions = FUSE_KINDS.includes(fuse.kind) ? FUSE_KINDS : FUSE_KINDS.concat(fuse.kind);
+  const upstreamOptions = [
+    { value: 'BAT', label: '常电 BAT' },
+    { value: 'IG', label: '点火 IG' },
+    { value: 'ACC', label: '附件 ACC' }
+  ].concat(fuses.filter((item) => item.id !== fuse.id).map((item) => ({ value: item.id, label: '上游 ' + item.code })));
+  const boxOptions = [{ value: '', label: '未进配电盒' }].concat(boxes.map((item) => ({ value: item.id, label: item.code + ' ' + item.name })));
+  const chain = fuseChain(fuse);
+  const chainHtml = chain.map((step, index) => {
+    const cls = index === 0 ? 'self' : (SOURCE_MAP[step.replace(/^.*\s/, '')] ? 'src' : '');
+    return (index ? '<span class="chain-arrow">→</span>' : '') +
+      '<span class="chain-chip ' + cls + '">' + esc(step) + '</span>';
+  }).join('');
+  const harnessCount = new Set(fuse.members.map((item) => item.harnessCode)).size;
+  return '<div class="insp">' +
+    '<div class="insp-hero">' +
+      '<div class="insp-glyph' + (over ? '' : '') + '">' + ICON_FUSE + '</div>' +
+      '<div class="insp-hero-main">' +
+        '<div class="insp-title-row"><span class="insp-code">' + esc(fuse.code) + '</span>' + statePill + '</div>' +
+        '<div class="insp-name">' + esc(fuse.kind || '型式未填') + ' · ' + esc(fuse.place || '位置未填') + '</div>' +
+      '</div>' +
+      '<div class="insp-actions">' +
+        '<button class="insp-del" data-action="delete-selected" title="删除保险丝">✕</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="insp-card">' +
+      '<div class="meter-head">负载 / 额定 <b>' + (box ? esc(box.code) + (fuse.slot ? ' · 槽 ' + esc(fuse.slot) : '') : '未进配电盒') + '</b></div>' +
+      '<div class="meter-value ' + (over ? 'danger' : '') + '">' +
+        '<big>' + ampText(load) + '</big><span>/ ' + ampText(rating) + '</span>' +
+      '</div>' +
+      '<div class="meter-track ' + tone + '"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+      '<div class="meter-foot">' +
+        '<span class="' + (over ? 'danger' : '') + '">' + margin + '</span>' +
+        '<span class="right">' + fuse.members.length + ' 孔 · ' + harnessCount + ' 束</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="insp-sec-title">上游链路</div>' +
+    '<div class="chain-row">' + chainHtml + '</div>' +
+    '<div class="insp-sec-title">属性</div>' +
+    '<div class="insp-grid">' +
+      '<label class="fld"><span>编号</span><input class="mono" data-field="code" value="' + esc(fuse.code) + '"></label>' +
+      '<label class="fld"><span>额定 (A)</span><input class="mono" data-field="rating" value="' + (rating == null ? '' : String(rating / 1000)) + '" placeholder="15" inputmode="decimal"></label>' +
+      '<label class="fld"><span>型式</span><select data-field="kind">' + optionsHtml(kindOptions, fuse.kind) + '</select></label>' +
+      '<label class="fld"><span>上游</span><select data-field="upstream">' + optionsHtml(upstreamOptions, fuse.upstream) + '</select></label>' +
+      '<label class="fld"><span>配电盒</span><select data-field="boxId">' + optionsHtml(boxOptions, fuse.boxId || '') + '</select></label>' +
+      '<label class="fld"><span>槽位</span><input class="mono" data-field="slot" value="' + esc(fuse.slot || '') + '" placeholder="12"></label>' +
+      '<label class="fld span2"><span>位置</span><input data-field="place" value="' + esc(fuse.place) + '" placeholder="发动机舱左前"></label>' +
+      '<label class="fld span2"><span>备注</span><input data-field="remark" value="' + esc(fuse.remark) + '"></label>' +
+    '</div>' +
+    '<div class="insp-sec-title">挂在这儿的孔 <span class="push">' + fuse.members.length + ' 个</span></div>' +
+    membersHtml(fuse.members, 'fuse') +
+    '<div class="insp-hint">点一行跳到那条线束；归属在孔位表里改。</div>' +
+  '</div>';
+}
+
+/* ============================================================
+   方案 A 渲染
+   ============================================================ */
+function renderA() {
+  const sum = notesSummary();
+  $('a-sum').textContent = fuses.length + ' 条保险丝 · ' + boxes.length + ' 个配电盒 · ' + grounds.length + ' 个接地点 · 汇总跨全部线束';
+  $('a-nav-fuse').textContent = fuses.length;
+  $('a-nav-ground').textContent = grounds.length;
+  document.querySelectorAll('[data-a-tab]').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.aTab === state.aTab);
+  });
+
+  // 配电盒导航
+  const boxBtns = [];
+  boxBtns.push('<button class="a-box-btn' + (state.aBox === '' ? ' on' : '') + '" data-a-box=""><span class="bcode">ALL</span><span class="bname">全部保险丝</span><span class="bnum">' + fuses.length + '</span></button>');
+  boxes.forEach((box) => {
+    const list = boxFuses(box.id);
+    const bad = list.some((fuse) => overload(fuse) || !fuse.members.length);
+    boxBtns.push(
+      '<button class="a-box-btn' + (state.aBox === box.id ? ' on' : '') + (bad ? ' warn' : '') + '" data-a-box="' + esc(box.id) + '">' +
+        '<span class="bcode">' + esc(box.code) + '</span>' +
+        '<span class="bname">' + esc(box.name) + '</span>' +
+        '<span class="bnum">' + list.length + '</span>' +
+      '</button>'
+    );
+  });
+  const unboxed = boxFuses('__none__');
+  if (unboxed.length) {
+    boxBtns.push(
+      '<button class="a-box-btn' + (state.aBox === '__none__' ? ' on' : '') + '" data-a-box="__none__">' +
+        '<span class="bcode">—</span><span class="bname">未进配电盒</span><span class="bnum">' + unboxed.length + '</span>' +
+      '</button>'
+    );
+  }
+  $('a-boxes').innerHTML = boxBtns.join('');
+
+  // 顶部问题条
+  const issueWrap = $('a-issues');
+  if (sum.list.length) {
+    issueWrap.className = 'a-issues' + (sum.warn ? '' : ' info');
+    const chips = sum.list.slice(0, 2).map((item) => {
+      const pick = item.pick;
+      return '<button class="a-issue-chip" data-c-alert="' + (pick ? pick.join(':') : '') + '" title="' + esc(item.text) + '">' +
+        '<span class="dot"></span>' + esc(item.text) + '</button>';
+    }).join('');
+    issueWrap.innerHTML = chips + (sum.list.length > 2 ? '<span style="margin-left:auto;font-family:var(--mono);font-size:10px">还有 ' + (sum.list.length - 2) + ' 项</span>' : '');
+  } else {
+    issueWrap.className = 'a-issues info';
+    issueWrap.innerHTML = '<span class="dot" style="color:var(--ok)"></span>全部电源与接地检查通过';
+  }
+
+  // 主标题 / 搜索 / 新增按钮
+  const isFuse = state.aTab === 'fuse';
+  $('a-main-title').textContent = isFuse ? (state.aBox ? (state.aBox === '__none__' ? '保险丝 · 未进配电盒' : '保险丝 · ' + (boxById(state.aBox) ? boxById(state.aBox).code : '')) : '保险丝') : '接地点';
+  $('a-main-sub').textContent = isFuse ? '按配电盒分组，行内直接看负载 / 额定' : '按接地型式分组，看容量与跨线束数量';
+  $('a-search').placeholder = isFuse ? '搜索编号 / 位置 / 上游 / 孔…' : '搜索编号 / 位置 / 固定形式 / 孔…';
+  $('a-add').textContent = isFuse ? '+ 新增保险丝' : '+ 新增接地点';
+  const clearA = $('a-clear');
+  $('a-search-wrap').classList.toggle('has-value', Boolean(state.aQuery));
+  clearA.style.display = state.aQuery ? '' : 'none';
+
+  // 筛选 chips
+  const filters = isFuse
+    ? [['all', '全部', fuses.length], ['warn', '超载', fuses.filter(overload).length], ['empty', '未挂孔', fuses.filter((f) => !f.members.length).length]]
+    : [['all', '全部', grounds.length], ['warn', '超限', grounds.filter((g) => g.members.length > groundCapacity(g.mount)).length], ['empty', '未接孔', grounds.filter((g) => !g.members.length).length]];
+  $('a-filters').innerHTML = filters.map(([value, label, count]) =>
+    '<button class="chip' + (state.aFilter === value ? ' on' : '') + '" data-a-filter="' + value + '">' + label + ' <em>' + count + '</em></button>'
+  ).join('') + '<span class="push" style="font-size:10px;color:var(--faint)">点击条目在右侧检查器编辑</span>';
+
+  // 列表
+  const listWrap = $('a-list');
+  if (isFuse) {
+    const matched = fuses.filter((fuse) => {
+      if (!fuseMatchesQuery(fuse, state.aQuery)) return false;
+      if (state.aFilter === 'warn' && !overload(fuse)) return false;
+      if (state.aFilter === 'empty' && fuse.members.length) return false;
+      if (state.aBox === '__none__' && fuse.boxId) return false;
+      if (state.aBox && state.aBox !== '__none__' && fuse.boxId !== state.aBox) return false;
+      return true;
+    });
+    if (!matched.length) {
+      listWrap.innerHTML = '<div class="b-empty-slim"><b>没有匹配的保险丝</b><br>换个筛选条件或清空搜索词</div>';
+    } else {
+      const groups = [];
+      if (state.aBox && state.aBox !== '__none__') {
+        const box = boxById(state.aBox);
+        if (box) groups.push([(box.code + ' ' + box.name + ' · 上游 ' + (SOURCE_MAP[box.supply] || box.supply)), matched]);
+      } else if (state.aBox === '__none__') {
+        groups.push(['未进配电盒', matched]);
+      } else {
+        boxes.forEach((box) => {
+          const list = matched.filter((fuse) => fuse.boxId === box.id);
+          if (list.length) groups.push([box.code + ' ' + box.name + ' · 上游 ' + (SOURCE_MAP[box.supply] || box.supply), list]);
+        });
+        const loose = matched.filter((fuse) => !fuse.boxId);
+        if (loose.length) groups.push(['未进配电盒', loose]);
+      }
+      listWrap.innerHTML = groups.map(([label, list]) => {
+        const rows = list.map((fuse) => aFuseRow(fuse)).join('');
+        return '<div class="a-group-label"><span class="bc">' + esc(label.split(' ')[0]) + '</span><span>' + esc(label.split(' ').slice(1).join(' ')) + '</span><em>' + list.length + ' 条</em></div>' + rows;
+      }).join('');
+    }
+  } else {
+    const matched = grounds.filter((ground) => {
+      if (!groundMatchesQuery(ground, state.aQuery)) return false;
+      if (state.aFilter === 'warn' && ground.members.length <= groundCapacity(ground.mount)) return false;
+      if (state.aFilter === 'empty' && ground.members.length) return false;
+      return true;
+    });
+    if (!matched.length) {
+      listWrap.innerHTML = '<div class="b-empty-slim"><b>没有匹配的接地点</b><br>换个筛选条件或清空搜索词</div>';
+    } else {
+      const kinds = [];
+      matched.forEach((ground) => { if (!kinds.includes(ground.kind)) kinds.push(ground.kind); });
+      listWrap.innerHTML = kinds.map((kind) => {
+        const list = matched.filter((ground) => ground.kind === kind);
+        return '<div class="a-group-label"><span class="bc">' + esc(kind) + '</span><em>' + list.length + ' 个</em></div>' +
+          list.map((ground) => aGroundRow(ground)).join('');
+      }).join('');
+    }
+  }
+
+  $('a-inspector').innerHTML = inspectorHtml(state.selectedType, state.selectedType === 'fuse' ? state.selectedFuseId : state.selectedGroundId);
+}
+
+function aFuseRow(fuse) {
+  const load = fuseLoad(fuse);
+  const rating = fuse.ratingMa;
+  const ratio = rating && rating > 0 ? Math.max(0, Math.min(100, load / rating * 100)) : 0;
+  const over = overload(fuse);
+  const empty = !fuse.members.length;
+  const box = boxById(fuse.boxId);
+  const active = state.selectedType === 'fuse' && state.selectedFuseId === fuse.id;
+  const tone = over ? 'danger' : empty ? 'warn' : 'ok';
+  return '<div class="a-row' + (active ? ' active' : '') + (over ? ' over' : '') + '" data-pick-fuse="' + esc(fuse.id) + '">' +
+    '<div class="a-row-code">' +
+      '<span class="code-badge' + (over ? ' danger' : '') + '">' + ICON_FUSE_SMALL + '</span>' +
+      '<b>' + esc(fuse.code) + '</b>' +
+    '</div>' +
+    '<div class="a-row-main">' +
+      '<div class="a-row-title">' + esc(fuse.kind || '型式未填') + ' · ' + esc(fuse.place || '位置未填') + ' <span class="up">← ' + esc(fuseUpstreamText(fuse)) + '</span></div>' +
+      '<div class="a-row-sub">' + (box ? esc(box.code) + (fuse.slot ? ' · 槽 ' + esc(fuse.slot) : '') : '未进配电盒') + ' · ' + fuse.members.length + ' 个孔</div>' +
+    '</div>' +
+    '<div class="a-mini-meter ' + tone + '">' +
+      '<div class="nums' + (over ? ' danger' : '') + '"><b>' + ampText(load) + ' / ' + ampText(rating) + '</b><span>' + (over ? '超载' : rating == null ? '未填额定' : Math.round(ratio) + '%') + '</span></div>' +
+      '<div class="track"><i style="width:' + ratio.toFixed(1) + '%"></i></div>' +
+    '</div>' +
+    '<div class="a-row-side">' +
+      (over ? '<span class="pill danger">超载</span>' : empty ? '<span class="pill muted">未挂孔</span>' : '<span class="pill ok">正常</span>') +
+      '<span class="members">' + fuse.members.length + ' 孔</span>' +
+    '</div>' +
+  '</div>';
+}
+
+function aGroundRow(ground) {
+  const cap = groundCapacity(ground.mount);
+  const count = ground.members.length;
+  const st = groundState(ground);
+  const active = state.selectedType === 'ground' && state.selectedGroundId === ground.id;
+  const pct = Math.max(0, Math.min(100, cap ? count / cap * 100 : 0));
+  const tone = st === 'danger' ? 'danger' : st === 'full' || st === 'empty' ? 'warn' : 'ok';
+  return '<div class="a-row' + (active ? ' active' : '') + (st === 'danger' ? ' over' : '') + '" data-pick-ground="' + esc(ground.id) + '">' +
+    '<div class="a-row-code">' +
+      '<span class="code-badge ground' + (st === 'danger' ? ' danger' : '') + '">' + ICON_GROUND_SMALL + '</span>' +
+      '<b>' + esc(ground.code) + '</b>' +
+    '</div>' +
+    '<div class="a-row-main">' +
+      '<div class="a-row-title">' + esc(ground.place || '位置未填') + '</div>' +
+      '<div class="a-row-sub">' + esc(ground.kind) + ' · ' + esc(ground.mount || '固定形式未填') + ' · 跨 ' + groundHarnessCount(ground) + ' 条线束</div>' +
+    '</div>' +
+    '<div class="a-mini-meter ' + tone + '">' +
+      '<div class="nums' + (st === 'danger' ? ' danger' : '') + '"><b>' + count + ' / ' + cap + ' 根</b><span>' + (st === 'danger' ? '超限' : st === 'full' ? '满载' : st === 'empty' ? '未接孔' : '容量') + '</span></div>' +
+      '<div class="track"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+    '</div>' +
+    '<div class="a-row-side">' +
+      (st === 'danger' ? '<span class="pill danger">超限</span>' : st === 'full' ? '<span class="pill warn">满载</span>' : st === 'empty' ? '<span class="pill muted">未接孔</span>' : '<span class="pill ok">正常</span>') +
+      '<span class="members">' + count + ' 根</span>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ============================================================
+   方案 B 渲染
+   ============================================================ */
+function renderB() {
+  const sum = notesSummary();
+  $('b-pills').innerHTML = sum.warn
+    ? '<span class="pill danger">' + sum.warn + ' 超载</span><span class="pill warn">' + sum.pending + ' 待补全</span>'
+    : '<span class="pill ok">全部正常</span>';
+  const abnormalBtn = $('b-abnormal');
+  abnormalBtn.classList.toggle('soft', state.bAbnormal);
+  abnormalBtn.textContent = state.bAbnormal ? '只看异常 · 开' : '只看异常';
+  $('b-search-wrap').classList.toggle('has-value', Boolean(state.bQuery));
+  $('b-clear').style.display = state.bQuery ? '' : 'none';
+
+  const matchedFuses = fuses.filter((fuse) => {
+    if (!fuseMatchesQuery(fuse, state.bQuery)) return false;
+    if (state.bAbnormal && !(overload(fuse) || !fuse.members.length)) return false;
+    return true;
+  });
+  const matchedGrounds = grounds.filter((ground) => {
+    if (!groundMatchesQuery(ground, state.bQuery)) return false;
+    if (state.bAbnormal && !(groundState(ground) === 'danger' || groundState(ground) === 'empty')) return false;
+    return true;
+  });
+
+  const canvas = [];
+  canvas.push('<div class="b-sec"><b>配电盒 / 槽位</b><span>' + boxes.length + ' 个盒体 · 点槽位里的保险丝在右侧查看</span><span class="push">按槽位排布</span></div>');
+  const boxHtml = boxes.map((box) => {
+    const all = boxFuses(box.id);
+    const shown = matchedFuses.filter((fuse) => fuse.boxId === box.id);
+    if ((state.bQuery || state.bAbnormal) && !shown.length) return '';
+    const load = boxLoad(box);
+    const badCount = all.filter((fuse) => overload(fuse) || !fuse.members.length).length;
+    const slotHtml = (shown.length ? shown : all).map((fuse) => bTile(fuse)).join('');
+    return '<article class="b-box">' +
+      '<header class="b-box-head">' +
+        '<div class="b-box-mark">' + ICON_BOX + '</div>' +
+        '<div class="b-box-main">' +
+          '<div class="b-box-code-row"><span class="b-box-code">' + esc(box.code) + '</span><span class="b-box-name">' + esc(box.name) + '</span></div>' +
+          '<div class="b-box-sub">上游 ' + esc(SOURCE_MAP[box.supply] || box.supply) + ' · ' + all.length + ' 条保险丝 · 负载合计 ' + ampText(load) + '</div>' +
+        '</div>' +
+        (badCount ? '<span class="pill warn">' + badCount + ' 项待查</span>' : '<span class="pill ok">正常</span>') +
+      '</header>' +
+      '<div class="b-slots">' + slotHtml + '</div>' +
+    '</article>';
+  }).join('');
+  if (boxHtml) {
+    canvas.push('<div class="b-box-grid">' + boxHtml + '</div>');
+  } else {
+    canvas.push('<div class="b-empty-slim">当前筛选下没有匹配的配电盒保险丝</div>');
+  }
+
+  const loose = matchedFuses.filter((fuse) => !fuse.boxId);
+  const looseAll = boxFuses('__none__');
+  if (loose.length || (!state.bQuery && !state.bAbnormal && looseAll.length)) {
+    const list = loose.length ? loose : looseAll;
+    canvas.push('<div class="b-unboxed"><div class="b-box">' +
+      '<header class="b-box-head">' +
+        '<div class="b-box-mark">' + ICON_BOX + '</div>' +
+        '<div class="b-box-main">' +
+          '<div class="b-box-code-row"><span class="b-box-code">—</span><span class="b-box-name">未进配电盒</span></div>' +
+          '<div class="b-box-sub">还没配置盒体 / 槽位 · ' + list.length + ' 条保险丝</div>' +
+        '</div>' +
+        '<span class="pill muted">未归盒</span>' +
+      '</header>' +
+      '<div class="b-slots">' + list.map((fuse) => bTile(fuse)).join('') + '</div>' +
+    '</div></div>');
+  }
+
+  canvas.push('<div class="b-sec"><b>接地点</b><span>' + grounds.length + ' 个搭铁点 · 点阵长度按固定形式容量</span><span class="push">' + (state.bAbnormal ? '只看异常' : '按容量高亮') + '</span></div>');
+  if (matchedGrounds.length) {
+    canvas.push('<div class="b-ground-grid">' + matchedGrounds.map((ground) => bGroundCard(ground)).join('') + '</div>');
+  } else {
+    canvas.push('<div class="b-empty-slim">当前筛选下没有匹配的接地点</div>');
+  }
+
+  $('b-canvas').innerHTML = canvas.join('');
+  $('b-inspector').innerHTML = inspectorHtml(state.selectedType, state.selectedType === 'fuse' ? state.selectedFuseId : state.selectedGroundId);
+}
+
+function bTile(fuse) {
+  const load = fuseLoad(fuse);
+  const rating = fuse.ratingMa;
+  const ratio = rating && rating > 0 ? Math.max(0, Math.min(100, load / rating * 100)) : 0;
+  const over = overload(fuse);
+  const empty = !fuse.members.length;
+  const box = boxById(fuse.boxId);
+  const active = state.selectedType === 'fuse' && state.selectedFuseId === fuse.id;
+  const cls = 'b-tile' + (active ? ' active' : '') + (over ? ' danger' : empty ? ' empty' : '');
+  return '<button class="' + cls + '" data-pick-fuse="' + esc(fuse.id) + '">' +
+    '<div class="b-tile-top">' +
+      '<span class="b-slot">' + esc(fuse.slot || (box ? '—' : '未进盒')) + '</span>' +
+      '<span class="b-tile-kind">' + esc(fuse.kind) + '</span>' +
+      '<span class="b-status-dot"></span>' +
+    '</div>' +
+    '<div class="b-tile-code">' + esc(fuse.code) + '</div>' +
+    '<div class="b-tile-rating">' + ampText(rating) + ' · ' + esc(fuseUpstreamText(fuse)) + '</div>' +
+    '<div class="track"><i style="width:' + ratio.toFixed(1) + '%"></i></div>' +
+    '<div class="b-tile-foot"><b>' + ampText(load) + ' / ' + ampText(rating) + '</b><span>' + fuse.members.length + ' 孔</span></div>' +
+  '</button>';
+}
+
+function bGroundCard(ground) {
+  const cap = groundCapacity(ground.mount);
+  const count = ground.members.length;
+  const st = groundState(ground);
+  const active = state.selectedType === 'ground' && state.selectedGroundId === ground.id;
+  const cls = 'b-ground' + (active ? ' active' : '') + (st === 'danger' ? ' danger' : st === 'empty' ? ' empty' : '');
+  const pips = Array.from({ length: Math.max(cap, count) }, (_, index) => {
+    let c = '';
+    if (index < count) c = st === 'danger' ? 'over' : st === 'full' ? 'full' : 'on';
+    return '<span class="pip ' + c + '"></span>';
+  }).join('');
+  const pill = st === 'danger' ? '<span class="pill danger">超限</span>'
+    : st === 'full' ? '<span class="pill warn">满载</span>'
+    : st === 'empty' ? '<span class="pill muted">未接孔</span>'
+    : '<span class="pill ok">正常</span>';
+  return '<button class="' + cls + '" data-pick-ground="' + esc(ground.id) + '">' +
+    '<div class="b-ground-top"><span class="b-ground-code">' + esc(ground.code) + '</span>' + pill + '</div>' +
+    '<div class="b-ground-place">' + esc(ground.place || '位置未填') + '</div>' +
+    '<div class="b-ground-meta"><span>' + esc(ground.kind) + '</span><span>' + esc(ground.mount || '固定形式未填') + '</span></div>' +
+    '<div class="b-ground-pips">' + pips + '</div>' +
+    '<div class="b-ground-foot"><b>' + count + ' / ' + cap + ' 根</b><span>' + groundHarnessCount(ground) + ' 条线束</span></div>' +
+  '</button>';
+}
+
+/* ============================================================
+   方案 C 渲染
+   ============================================================ */
+function renderC() {
+  const sum = notesSummary();
+  const overloadCount = fuses.filter(overload).length + grounds.filter((g) => groundState(g) === 'danger').length;
+  const pendingCount = fuses.filter((f) => !f.members.length).length + grounds.filter((g) => !g.members.length).length + (barePower.length ? 1 : 0) + (bareGround.length ? 1 : 0);
+  $('c-kpis').innerHTML = [
+    ['保险丝', fuses.length, ''],
+    ['配电盒', boxes.length, ''],
+    ['接地点', grounds.length, ''],
+    ['告警', overloadCount, overloadCount ? 'danger' : 'ok'],
+    ['待补全', pendingCount, pendingCount ? 'warn' : 'ok']
+  ].map(([label, value, tone]) =>
+    '<div class="c-kpi ' + tone + '"><span>' + label + '</span><b>' + value + '</b></div>'
+  ).join('');
+
+  $('c-alerts').innerHTML = '<span class="label">检查项</span>' + sum.list.map((item) => {
+    const pick = item.pick ? item.pick.join(':') : '';
+    const cls = item.tone === 'danger' ? 'danger' : 'warn';
+    return '<button class="c-alert ' + cls + '" data-c-alert="' + pick + '" title="' + esc(item.text) + '"' + (!pick ? ' data-toast="' + esc(item.text) + '"' : '') + '>' +
+      '<span class="dot"></span>' + esc(item.text) + '</button>';
+  }).join('');
+
+  const diagram = [];
+  diagram.push('<div class="c-sec"><b>电源树</b><span>从常电 / 点火 / 附件向下看保险丝与负载</span><span class="push" style="margin-left:auto;font-size:10px;color:var(--faint)">方框为盒内槽位</span></div>');
+
+  SOURCE_KEYS.forEach((source) => {
+    const rootFuses = fuses.filter((fuse) => (fuse.upstream || '').toUpperCase() === source);
+    const sourceLabel = SOURCE_MAP[source];
+    const sourceClass = source.toLowerCase();
+    const desc = source === 'BAT' ? '常电源' : source === 'IG' ? '点火开关' : '附件电源';
+    const sumFuses = rootFuses.reduce((total, root) => total + 1 + fuses.filter((f) => f.upstream === root.id).length, 0);
+    const branches = rootFuses.map((root) => {
+      const children = fuses.filter((fuse) => fuse.upstream === root.id);
+      const childHtml = children.length
+        ? '<div class="c-children">' + children.map((fuse) => cFuseCard(fuse, false)).join('') + '</div>'
+        : '';
+      return '<div class="c-branch">' +
+        '<div class="c-root-row"><span class="c-root-label">主干</span>' + cFuseCard(root, true) + '</div>' +
+        childHtml +
+      '</div>';
+    }).join('');
+    const emptyHtml = rootFuses.length ? '' : '<div class="b-empty-slim" style="padding:12px">这个电源下还没有直接挂保险丝</div>';
+    diagram.push(
+      '<div class="c-source">' +
+        '<div class="c-source-node ' + sourceClass + '">' +
+          '<span class="c-source-badge"><i></i>' + source + '</span>' +
+          '<span class="c-source-name">' + sourceLabel.replace(source + ' ', '') + ' · ' + desc + '</span>' +
+          '<span class="c-source-sum">' + rootFuses.length + ' 条主干 / ' + sumFuses + ' 条链路</span>' +
+        '</div>' +
+        '<div class="c-branches">' + (branches || emptyHtml) + '</div>' +
+      '</div>'
+    );
+  });
+
+  diagram.push('<div class="c-sec" style="margin-top:14px"><b>接地母线</b><span>' + grounds.length + ' 个接地点 · 一点压多束线时高亮容量</span></div>');
+  diagram.push('<div class="c-bus"><div class="c-bus-line"></div><div class="c-bus-grid">' +
+    grounds.map((ground) => cGroundCard(ground)).join('') +
+  '</div></div>');
+
+  $('c-diagram').innerHTML = diagram.join('');
+  $('c-inspector').innerHTML = inspectorHtml(state.selectedType, state.selectedType === 'fuse' ? state.selectedFuseId : state.selectedGroundId);
+}
+
+function cFuseCard(fuse, root) {
+  const load = fuseLoad(fuse);
+  const rating = fuse.ratingMa;
+  const over = overload(fuse);
+  const empty = !fuse.members.length;
+  const ratio = rating && rating > 0 ? Math.max(0, Math.min(100, load / rating * 100)) : 0;
+  const box = boxById(fuse.boxId);
+  const active = state.selectedType === 'fuse' && state.selectedFuseId === fuse.id;
+  const cls = 'c-fuse' + (root ? ' root' : '') + (active ? ' active' : '') + (over ? ' danger' : empty ? ' empty' : '');
+  const route = box ? box.code + (fuse.slot ? ' · ' + fuse.slot : '') : '未进盒';
+  return '<button class="' + cls + '" data-pick-fuse="' + esc(fuse.id) + '">' +
+    '<div class="c-fuse-top">' +
+      '<span class="c-code">' + esc(fuse.code) + '</span>' +
+      '<span class="c-fuse-kind">' + esc(fuse.kind) + '</span>' +
+      '<span class="c-fuse-amp">' + ampText(load) + ' / ' + ampText(rating) + '</span>' +
+    '</div>' +
+    '<div class="c-fuse-meta"><span>' + esc(fuse.place || '位置未填') + '</span><span class="route">' + esc(route) + '</span></div>' +
+    '<div class="track"><i style="width:' + ratio.toFixed(1) + '%"></i></div>' +
+    '<div class="c-fuse-foot"><b>' + esc(fuseUpstreamText(fuse)) + '</b><span>' + fuse.members.length + ' 孔</span></div>' +
+  '</button>';
+}
+
+function cGroundCard(ground) {
+  const cap = groundCapacity(ground.mount);
+  const count = ground.members.length;
+  const st = groundState(ground);
+  const active = state.selectedType === 'ground' && state.selectedGroundId === ground.id;
+  const cls = 'c-ground' + (active ? ' active' : '') + (st === 'danger' ? ' danger' : st === 'empty' ? ' empty' : '');
+  const pips = Array.from({ length: Math.max(cap, count) }, (_, index) => {
+    let c = '';
+    if (index < count) c = st === 'danger' ? 'over' : st === 'full' ? 'full' : 'on';
+    return '<span class="pip ' + c + '"></span>';
+  }).join('');
+  const pill = st === 'danger' ? '<span class="pill danger">超限</span>'
+    : st === 'full' ? '<span class="pill warn">满载</span>'
+    : st === 'empty' ? '<span class="pill muted">未接孔</span>'
+    : '<span class="pill ok">正常</span>';
+  return '<button class="' + cls + '" data-pick-ground="' + esc(ground.id) + '">' +
+    '<div class="c-ground-top"><span class="c-ground-code">' + esc(ground.code) + '</span>' + pill + '</div>' +
+    '<div class="c-ground-place">' + esc(ground.place || '位置未填') + '</div>' +
+    '<div class="c-ground-meta">' + esc(ground.kind) + ' · ' + esc(ground.mount || '固定形式未填') + '</div>' +
+    '<div class="b-ground-pips">' + pips + '</div>' +
+    '<div class="c-ground-foot"><b>' + count + ' / ' + cap + ' 根</b><span>' + groundHarnessCount(ground) + ' 条线束</span></div>' +
+  '</button>';
+}
+
+/* ============================================================
+   渲染入口 / 外壳
+   ============================================================ */
+function renderMeta() {
+  document.querySelectorAll('[data-frame]').forEach((section) => {
+    section.hidden = section.dataset.frame !== state.scheme;
+  });
+  document.querySelectorAll('.scheme-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.scheme === state.scheme);
+  });
+  document.querySelectorAll('[data-dirty]').forEach((el) => { el.hidden = !state.dirty; });
+  const info = SCHEMES[state.scheme];
+  $('intro-title').textContent = info.title;
+  $('intro-desc').textContent = info.desc;
+  $('intro-tags').innerHTML = info.tags.map((tag, index) =>
+    '<span class="tag">' + (index === 0 ? '<b>重点</b> ' : '') + esc(tag) + '</span>'
+  ).join('');
+}
+
+function renderAll() {
+  renderMeta();
+  renderA();
+  renderB();
+  renderC();
+}
+
+let toastTimer = null;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+function resetFilters() {
+  state.aTab = 'fuse';
+  state.aBox = '';
+  state.aFilter = 'all';
+  state.aQuery = '';
+  state.bQuery = '';
+  state.bAbnormal = false;
+  state.selectedType = 'fuse';
+  state.selectedFuseId = 'f04';
+  state.selectedGroundId = 'g1';
+  state.dirty = false;
+  syncSearchInputs();
+  renderAll();
+  toast('已重置筛选');
+}
+
+function syncSearchInputs() {
+  $('a-search').value = state.aQuery;
+  $('b-search').value = state.bQuery;
+  $('a-search-wrap').classList.toggle('has-value', Boolean(state.aQuery));
+  $('b-search-wrap').classList.toggle('has-value', Boolean(state.bQuery));
+  $('a-clear').style.display = state.aQuery ? '' : 'none';
+  $('b-clear').style.display = state.bQuery ? '' : 'none';
+}
+
+function selectedFuse() {
+  return fuseById(state.selectedFuseId);
+}
+function selectedGround() {
+  return groundById(state.selectedGroundId);
+}
+
+function pickItem(type, id) {
+  state.selectedType = type;
+  if (type === 'fuse') state.selectedFuseId = id;
+  else state.selectedGroundId = id;
+  renderAll();
+}
+
+function addFuse() {
+  let max = 0;
+  fuses.forEach((fuse) => {
+    const match = /^F(\d+)$/i.exec(fuse.code.trim());
+    if (match) max = Math.max(max, Number(match[1]));
+  });
+  const code = 'F' + String(max + 1).padStart(2, '0');
+  const currentBox = state.aBox && state.aBox !== '__none__' ? state.aBox : '';
+  const fuse = {
+    id: 'f-' + Date.now(),
+    code,
+    ratingMa: 15000,
+    kind: '片式',
+    upstream: 'BAT',
+    boxId: currentBox,
+    slot: '',
+    place: '',
+    remark: '',
+    members: []
+  };
+  fuses.push(fuse);
+  state.selectedType = 'fuse';
+  state.selectedFuseId = fuse.id;
+  state.dirty = true;
+  renderAll();
+  toast('已新增保险丝 ' + code + '（演示）');
+}
+
+function addGround() {
+  let max = 0;
+  grounds.forEach((ground) => {
+    const match = /^G(\d+)$/i.exec(ground.code.trim());
+    if (match) max = Math.max(max, Number(match[1]));
+  });
+  const code = 'G' + (max + 1);
+  const ground = {
+    id: 'g-' + Date.now(),
+    code,
+    place: '',
+    kind: '车身搭铁',
+    mount: '螺栓搭铁',
+    remark: '',
+    members: []
+  };
+  grounds.push(ground);
+  state.selectedType = 'ground';
+  state.selectedGroundId = ground.id;
+  state.dirty = true;
+  renderAll();
+  toast('已新增接地点 ' + code + '（演示）');
+}
+
+function deleteSelected() {
+  if (state.selectedType === 'fuse') {
+    const fuse = selectedFuse();
+    if (!fuse) return;
+    if (fuse.members.length) {
+      toast(fuse.code + ' 上还挂着 ' + fuse.members.length + ' 个孔，删不掉：先去孔位表改归属');
+      return;
+    }
+    const index = fuses.findIndex((item) => item.id === fuse.id);
+    fuses.splice(index, 1);
+    const next = fuses[0];
+    state.selectedFuseId = next ? next.id : '';
+    state.dirty = true;
+    renderAll();
+    toast('已删除保险丝 ' + fuse.code + '（演示）');
+  } else {
+    const ground = selectedGround();
+    if (!ground) return;
+    if (ground.members.length) {
+      toast(ground.code + ' 上还接着 ' + ground.members.length + ' 个孔，删不掉：先去孔位表改归属');
+      return;
+    }
+    const index = grounds.findIndex((item) => item.id === ground.id);
+    grounds.splice(index, 1);
+    const next = grounds[0];
+    state.selectedGroundId = next ? next.id : '';
+    state.dirty = true;
+    renderAll();
+    toast('已删除接地点 ' + ground.code + '（演示）');
+  }
+}
+
+function applyField(field, value) {
+  const type = state.selectedType;
+  if (type === 'fuse') {
+    const fuse = selectedFuse();
+    if (!fuse) return;
+    if (field === 'rating') {
+      const raw = String(value).trim();
+      const number = raw === '' ? null : Number(raw);
+      fuse.ratingMa = number == null || !Number.isFinite(number) || number < 0 ? null : Math.round(number * 1000);
+    } else if (field === 'boxId') {
+      fuse.boxId = value;
+    } else {
+      fuse[field] = String(value);
+    }
+  } else {
+    const ground = selectedGround();
+    if (!ground) return;
+    ground[field] = String(value);
+  }
+  state.dirty = true;
+  renderAll();
+}
+
+/* ============================================================
+   事件
+   ============================================================ */
+document.addEventListener('click', (event) => {
+  const target = event.target;
+
+  const schemeTab = target.closest('.scheme-tab');
+  if (schemeTab) {
+    state.scheme = schemeTab.dataset.scheme;
+    renderAll();
+    return;
+  }
+
+  if (target.closest('[data-reset]')) {
+    resetFilters();
+    return;
+  }
+
+  if (target.closest('#theme-btn')) {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    $('theme-btn').textContent = next === 'dark' ? '☀ 浅色' : '◐ 深色';
+    return;
+  }
+
+  const aTab = target.closest('[data-a-tab]');
+  if (aTab) {
+    state.aTab = aTab.dataset.aTab;
+    state.aBox = '';
+    state.aFilter = 'all';
+    renderA();
+    return;
+  }
+
+  const aBox = target.closest('[data-a-box]');
+  if (aBox) {
+    state.aTab = 'fuse';
+    const value = aBox.dataset.aBox;
+    state.aBox = state.aBox === value ? '' : value;
+    state.aFilter = 'all';
+    renderA();
+    return;
+  }
+
+  const aFilter = target.closest('[data-a-filter]');
+  if (aFilter) {
+    state.aFilter = aFilter.dataset.aFilter;
+    renderA();
+    return;
+  }
+
+  if (target.closest('#a-clear')) {
+    state.aQuery = '';
+    syncSearchInputs();
+    renderA();
+    return;
+  }
+  if (target.closest('#b-clear')) {
+    state.bQuery = '';
+    syncSearchInputs();
+    renderB();
+    return;
+  }
+
+  if (target.closest('#b-abnormal')) {
+    state.bAbnormal = !state.bAbnormal;
+    renderB();
+    return;
+  }
+
+  const pickFuse = target.closest('[data-pick-fuse]');
+  if (pickFuse) {
+    pickItem('fuse', pickFuse.dataset.pickFuse);
+    return;
+  }
+
+  const pickGround = target.closest('[data-pick-ground]');
+  if (pickGround) {
+    pickItem('ground', pickGround.dataset.pickGround);
+    return;
+  }
+
+  const alertItem = target.closest('[data-c-alert]');
+  if (alertItem && alertItem.dataset.cAlert) {
+    const [type, id] = alertItem.dataset.cAlert.split(':');
+    pickItem(type, id);
+    return;
+  }
+
+  const actionEl = target.closest('[data-action]');
+  if (actionEl) {
+    const action = actionEl.dataset.action;
+    if (action === 'save') {
+      state.dirty = false;
+      renderAll();
+      toast('电源分配已保存（演示）');
+    } else if (action === 'reload') {
+      state.dirty = false;
+      renderAll();
+      toast('已刷新（演示）');
+    } else if (action === 'add') {
+      if (state.aTab === 'fuse') addFuse();
+      else addGround();
+    } else if (action === 'delete-selected') {
+      deleteSelected();
+    } else if (action === 'jump') {
+      toast('打开线束 ' + actionEl.dataset.harness + ' · 接插件 ' + actionEl.dataset.conn + '（演示）');
+    }
+    return;
+  }
+
+  const toastEl = target.closest('[data-toast]');
+  if (toastEl) {
+    toast(toastEl.dataset.toast);
+  }
+});
+
+document.addEventListener('change', (event) => {
+  const field = event.target.closest('[data-field]');
+  if (!field) return;
+  applyField(field.dataset.field, field.value);
+});
+
+$('a-search').addEventListener('input', (event) => {
+  state.aQuery = event.target.value;
+  $('a-search-wrap').classList.toggle('has-value', Boolean(state.aQuery));
+  $('a-clear').style.display = state.aQuery ? '' : 'none';
+  renderA();
+});
+$('b-search').addEventListener('input', (event) => {
+  state.bQuery = event.target.value;
+  $('b-search-wrap').classList.toggle('has-value', Boolean(state.bQuery));
+  $('b-clear').style.display = state.bQuery ? '' : 'none';
+  renderB();
+});
+
+/* 初始渲染 */
+renderAll();
+</script>
+</body>
+</html>

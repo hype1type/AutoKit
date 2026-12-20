@@ -683,15 +683,11 @@ watch(
 .scope-note {
   margin: 0;
   padding: 5px 14px;
-  border-bottom: 1px solid var(--border, #e5e7eb);
-  background: var(--panel-alt, #f7f8fa);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
   font-size: 11px;
   line-height: 1.5;
-  color: var(--muted, #6b7280);
-}
-:global(html.dark) .scope-note {
-  background: #1c2129;
-  color: #a8b0bd;
+  color: var(--color-text-muted);
 }
 .fill {
   flex: 1 1 auto;

@@ -6,20 +6,41 @@
  * `<table>` —— 界面上的表格是虚拟滚动控件（sticky 表头 + 内部滚动），打印时会被裁成
  * 一屏，不能直接复用。
  *
- * 图片块已在 `ui/printSheet.ts` 里筛掉（用户要「不带挂图」），所以这里不会去取 blob。
+ * 哪些块上纸由 `ui/printSheet.ts` 的隐藏集合决定（默认全部上纸）；这里只画传进来的
+ * `sheet.blocks`，不再自己判断块类型。
  */
+import { computed } from 'vue'
+
 import EntryForm from './EntryForm.vue'
 import PrintTableBlock from './PrintTableBlock.vue'
 import type { PrintSheet } from '../../ui/printSheet'
 
-defineProps<{
+const props = defineProps<{
   sheet: PrintSheet
   pageName: string
+  /** 模板排版预览里打开：纸面上的块给拖宽手柄（PDF 导出本身不传）。 */
+  resizable?: boolean
 }>()
+
+const emit = defineEmits<{
+  /** 拖完分隔条：一对「块键 + 新栏数」，模板预览拿去改模板草稿。 */
+  (e: 'resize', pairs: { 键: string; cols: number }[]): void
+}>()
+
+/**
+ * 模板有块但被侧边栏全部隐藏、又没表格时，纸上只剩页头和一堆空条目 ——
+ * 这时只写一句空态。模板本来就没有块（`totalBlocks === 0`）时保持原样（只画条目名）。
+ */
+const allBlocksHidden = computed(() => {
+  const hasTable = props.sheet.entries.some(
+    (item) => item.table !== null || (item.tables?.length ?? 0) > 0
+  )
+  return props.sheet.totalBlocks > 0 && props.sheet.blocks.length === 0 && !hasTable
+})
 </script>
 
 <template>
-  <div class="sheet">
+  <div class="sheet" data-scheme="D">
     <header class="head">
       <h1>{{ sheet.pageTitle || '（未命名页）' }}</h1>
       <div class="meta">
@@ -31,26 +52,36 @@ defineProps<{
     </header>
 
     <p v-if="sheet.entries.length === 0" class="empty">这一页还没有条目。</p>
+    <p v-else-if="allBlocksHidden" class="empty">当前页面没有可上纸的块。</p>
 
-    <article v-for="(item, index) in sheet.entries" :key="item.entry.id" class="entry">
-      <h2>
-        <span class="no">{{ index + 1 }}</span>
-        <span class="name">{{ item.title }}</span>
-      </h2>
+    <template v-else>
+      <article v-for="(item, index) in sheet.entries" :key="item.entry.id" class="entry">
+        <h2>
+          <span class="no">{{ index + 1 }}</span>
+          <span class="name">{{ item.title }}</span>
+        </h2>
 
-      <!-- 必须写 `:readonly="true"`：简写 `readonly` 到这个 prop 上是**空字符串**，
-           `EntryForm` 里判的是 `readonly === true`，会被当成编辑态 -->
-      <EntryForm
-        :page-name="pageName"
-        :entry="item.entry"
-        :blocks="sheet.blocks"
-        :orphans="[]"
-        :readonly="true"
-      />
+        <!-- 必须写 `:readonly="true"`：简写 `readonly` 到这个 prop 上是**空字符串**，
+             `EntryForm` 里判的是 `readonly === true`，会被当成编辑态 -->
+        <EntryForm
+          :page-name="pageName"
+          :entry="item.entry"
+          :blocks="sheet.blocks"
+          :orphans="[]"
+          :readonly="true"
+          :sectioned="true"
+          :resizable="resizable === true"
+          @resize="(pairs) => emit('resize', pairs)"
+        />
 
-      <PrintTableBlock v-if="item.table" :table="item.table" />
-      <PrintTableBlock v-for="(table, tIndex) in item.tables ?? []" :key="`t${tIndex}`" :table="table" />
-    </article>
+        <PrintTableBlock v-if="item.table" :table="item.table" />
+        <PrintTableBlock
+          v-for="(table, tIndex) in item.tables ?? []"
+          :key="`t${tIndex}`"
+          :table="table"
+        />
+      </article>
+    </template>
   </div>
 </template>
 
@@ -59,12 +90,17 @@ defineProps<{
   那是组件外面的东西，scoped 够不着。所以类名一律挂在 `.print-overlay` 下面，不污染别处。
 -->
 <style>
-/* 屏幕上：一张白纸居中，扫一眼就知道 PDF 会长什么样 */
+/*
+ * 屏幕上：左侧 PDF 版面大纲（方案 B）+ 右侧白纸，扫一眼就知道 PDF 会长什么样。
+ * 侧栏宽度用 `--print-side-w` 传给侧栏和底部预览条 —— 收起时改成 0，预览条就自动回到整屏居中。
+ */
 .print-overlay {
+  --print-side-w: 288px;
   position: fixed;
   inset: 0;
   z-index: 4000;
-  overflow: auto;
+  display: flex;
+  overflow: hidden;
   background: #e9ecf1;
   /* 打印一律浅色：用户可能开着深色主题，纸上不该出现黑底 */
   --bg: #ffffff;
@@ -80,16 +116,129 @@ defineProps<{
   color: #1f2430;
 }
 
+.print-overlay.side-collapsed {
+  --print-side-w: 0px;
+}
+
+.print-overlay.side-collapsed .print-side {
+  display: none;
+}
+
+.print-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 0 104px;
+  background: #e9ecf1;
+}
+
+.print-stage-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  height: 24px;
+  margin: 0 0 6px 16px;
+  padding: 0 8px;
+  border: 1px solid #e0e5ee;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 3px rgba(25, 35, 55, 0.04);
+  color: #697589;
+  font-size: 9.4px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.print-stage-meta b {
+  color: #3b4557;
+  font-weight: 600;
+}
+
+.print-stage-meta i {
+  color: #c8d1df;
+  font-style: normal;
+}
+
+.stage-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4a69bd;
+  flex: none;
+}
+
+.print-side-fab {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 4003;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #c6d5f3;
+  border-radius: 5px;
+  background: #fff;
+  color: #34509b;
+  box-shadow: 0 4px 14px rgba(25, 35, 55, 0.1);
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.print-side-fab em {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid #c6d5f3;
+  border-radius: 3px;
+  background: #eaf0fb;
+  color: #34509b;
+  font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
+  font-size: 9.5px;
+  font-style: normal;
+  line-height: 1;
+}
+
 .print-overlay .sheet {
   box-sizing: border-box;
   width: 210mm;
+  /*
+   * 不要 max-width:100%：窗口窄时纸被压窄，列的换行位置就和 A4 实际导出的不一样了。
+   * 纸永远按 210mm 画，窗口不够宽时由 `.print-stage` 横向滚动。
+   */
+  flex: none;
   min-height: 297mm;
-  margin: 16px auto;
+  margin: 0 auto 16px;
   padding: 14mm 15mm;
   background: #fff;
   box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
   font-size: 12px;
   line-height: 1.65;
+}
+
+@media (max-width: 1280px) {
+  .print-overlay {
+    --print-side-w: 266px;
+  }
+}
+
+@media (max-width: 1020px) {
+  .print-stage {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .print-stage-meta {
+    margin-left: 0;
+  }
 }
 
 .print-overlay .head {
@@ -222,6 +371,7 @@ defineProps<{
   position: fixed;
   right: 24px;
   bottom: 24px;
+  z-index: 4005;
   padding: 8px 14px;
   border-radius: 6px;
   background: #1f2430;
@@ -248,9 +398,24 @@ defineProps<{
   }
 
   .print-overlay {
+    display: block;
     position: static;
     overflow: visible;
     background: #fff;
+  }
+
+  /* 侧边栏、纸面信息条、收起后的展开按钮都只是屏幕上的操作外壳，一律不上纸 */
+  .print-side,
+  .print-stage-meta,
+  .print-side-fab {
+    display: none !important;
+  }
+
+  .print-stage {
+    display: block;
+    overflow: visible;
+    padding: 0;
+    background: transparent;
   }
 
   /*
@@ -263,6 +428,11 @@ defineProps<{
   .print-overlay .el-switch,
   .print-overlay .seg {
     display: none !important;
+  }
+
+  /* 附件块的文件名本身就是个 <button>（屏幕上点它用默认程序打开），在纸上是内容，不能跟着操作按钮藏 */
+  .print-overlay .attach button.name {
+    display: inline-block !important;
   }
 
   .print-overlay .sheet {

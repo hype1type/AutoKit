@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 方案 D 技术数据单 · 21 种数据块渲染样张</title>
+<style>
+/* ============================================================
+   Tokens（CarRe 纸面工作台）
+   ============================================================ */
+:root{
+  color-scheme:light;
+  --bg:#f3f5f9; --panel:#fff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#fff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --purple:#7657c2; --purple-soft:#f1ecfb; --purple-border:#d5c7f1;
+  --teal:#287b78; --teal-soft:#e6f5f4; --teal-border:#bfe3e0;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08); --paper-shadow:0 12px 30px rgba(25,35,55,.10);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b; --warn-border:#584627;
+  --danger:#ef7069; --danger-soft:#382120; --danger-border:#5f3432;
+  --purple:#b7a2f0; --purple-soft:#2b2444; --purple-border:#4a3d71;
+  --teal:#8bd5d0; --teal-soft:#1b3335; --teal-border:#2f585b;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34); --paper-shadow:0 14px 34px rgba(0,0,0,.36);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ============================================================
+   页面外壳：顶栏 / 目录 / 主区
+   ============================================================ */
+.topbar{position:sticky;top:0;z-index:50;min-height:56px;padding:8px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9px;min-width:0;margin-right:2px}
+.logo{width:29px;height:29px;border-radius:4px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13px;font-weight:680;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:9.6px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.top-crumb{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--faint);white-space:nowrap;margin-left:4px}
+.top-crumb i{font-style:normal;color:var(--line-strong)}
+.top-crumb b{color:var(--text2);font-weight:600}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seg{display:flex;padding:2px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:5px;gap:1px}
+.seg button{border:none;background:transparent;color:var(--muted);height:26px;padding:0 10px;border-radius:3px;font-size:10.5px;font-weight:550;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--panel);color:var(--accent-ink);font-weight:650;box-shadow:var(--shadow-sm)}
+.tbtn{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text2);font-size:10.5px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tbtn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.count-pill{height:32px;padding:0 9px;border:1px solid var(--line-soft);border-radius:4px;background:var(--panel-2);color:var(--muted);font-size:10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.count-pill b{font-family:var(--mono);color:var(--accent-ink)}
+
+.wrap{max-width:1500px;margin:0 auto;padding:14px 16px 46px;display:grid;grid-template-columns:212px minmax(0,1fr);gap:14px;align-items:start}
+
+/* 左侧目录 */
+.toc{position:sticky;top:70px;max-height:calc(100vh - 84px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:13px 10px 11px}
+.toc-kicker{font-family:var(--mono);font-size:8.6px;font-weight:700;letter-spacing:.9px;color:var(--accent-ink)}
+.toc-title{display:flex;align-items:baseline;gap:6px;margin-top:3px;font-size:14px;font-weight:680;letter-spacing:.2px}
+.toc-title em{font-style:normal;font-family:var(--mono);font-size:10px;font-weight:600;color:var(--faint)}
+.toc-desc{margin:4px 0 0;font-size:9.8px;line-height:1.55;color:var(--muted)}
+.toc-group{margin-top:9px;padding-top:7px;border-top:1px solid var(--line-soft)}
+.toc-cap{display:flex;align-items:center;gap:5px;padding:0 5px 3px;font-size:9px;font-weight:650;color:var(--faint);letter-spacing:.3px}
+.toc-cap i{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.toc-cap i[data-cat="compound"]{background:var(--teal)}
+.toc-cap i[data-cat="action"]{background:var(--warn)}
+.toc-cap em{margin-left:auto;font-style:normal;font-family:var(--mono);font-size:8.5px;font-weight:500}
+.toc-link{display:flex;align-items:center;gap:6px;height:23px;padding:0 6px;border-left:2px solid transparent;border-radius:0 3px 3px 0;color:var(--text2);font-size:10px;text-decoration:none;transition:background .1s,color .1s,border-color .1s}
+.toc-link:hover{background:var(--hover);color:var(--text)}
+.toc-link.active{background:var(--accent-soft);border-left-color:var(--accent);color:var(--accent-ink);font-weight:650}
+.toc-no{font-family:var(--mono);font-size:8.5px;color:var(--faint);width:16px;flex:none}
+.toc-link.active .toc-no{color:var(--accent-ink)}
+.toc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toc-note{margin-top:11px;padding:8px 8px 7px;border-top:1px solid var(--line-soft);background:var(--panel-2);border-radius:3px}
+.toc-note b{display:block;font-size:9.6px;margin-bottom:3px;color:var(--text2)}
+.toc-note ul{margin:0;padding-left:12px;display:flex;flex-direction:column;gap:2px}
+.toc-note li{font-size:8.9px;line-height:1.5;color:var(--muted)}
+
+/* 主区开头说明 */
+.intro{background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--text);border-radius:4px;padding:16px 18px 0;display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.intro-main{flex:1;min-width:280px;padding-bottom:13px}
+.intro-kicker{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.9px;color:var(--accent-ink)}
+.intro h1{margin:4px 0 0;font-size:21px;line-height:1.25;font-weight:700;letter-spacing:.4px}
+.intro h1 span{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.2px;margin-left:7px;vertical-align:middle;font-family:var(--mono)}
+.intro p{margin:6px 0 0;font-size:11px;line-height:1.65;color:var(--muted);max-width:720px}
+.intro-specs{flex:none;width:300px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);margin-bottom:13px}
+.spec-tile{background:var(--panel);padding:7px 9px 6px}
+.spec-tile small{display:block;font-size:8.6px;color:var(--faint);line-height:1.4;letter-spacing:.2px}
+.spec-tile b{display:block;font-size:10.5px;font-weight:650;color:var(--text2);line-height:1.5}
+.intro-foot{flex:0 0 100%;border-top:1px dashed var(--line);padding:7px 0 8px;display:flex;align-items:center;gap:8px;font-size:9.4px;color:var(--muted);line-height:1.55}
+.intro-foot b{font-family:var(--mono);font-size:8.6px;font-weight:700;letter-spacing:.6px;color:var(--faint);flex:none}
+.intro-foot i{font-style:normal;color:var(--line-strong)}
+
+/* 分组标题 */
+.group{margin-top:4px}
+.group-head{display:flex;align-items:baseline;gap:8px;padding:6px 2px 6px;margin:13px 0 9px;border-bottom:1.5px solid var(--line-strong);min-width:0}
+.group-no{font-family:var(--mono);font-size:9.2px;font-weight:700;letter-spacing:.7px;color:var(--accent-ink);flex:none}
+.group-head h2{margin:0;font-size:12.5px;font-weight:700;letter-spacing:.5px;white-space:nowrap}
+.group-head p{margin:0;font-size:9.6px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.group-count{margin-left:auto;font-family:var(--mono);font-size:9.4px;color:var(--faint);flex:none;white-space:nowrap}
+
+/* 样张卡片 */
+.spec{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:12px;overflow:hidden;scroll-margin-top:70px;transition:border-color .18s,box-shadow .18s}
+.spec.target{border-color:var(--accent-border);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent)}
+.spec-head{display:flex;align-items:flex-start;gap:10px;padding:10px 14px 9px;border-bottom:1px solid var(--line-soft);background:var(--panel)}
+.spec-id{display:flex;align-items:center;gap:7px;flex:none;padding-top:1px}
+.spec-no{font-family:var(--mono);font-size:10px;font-weight:700;color:var(--accent-ink);letter-spacing:.3px}
+.spec-ico{width:24px;height:24px;border-radius:4px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent-ink);flex:none}
+.spec-ico[data-cat="compound"]{border-color:var(--teal-border);background:var(--teal-soft);color:var(--teal)}
+.spec-ico[data-cat="action"]{border-color:var(--warn-border);background:var(--warn-soft);color:var(--warn)}
+.spec-ico[data-cat="layout"]{border-color:var(--line);background:var(--panel-3);color:var(--muted)}
+.spec-name{flex:1;min-width:0;padding-top:1px}
+.spec-name-row{display:flex;align-items:baseline;gap:7px;min-width:0}
+.spec-name h2{margin:0;font-size:13px;font-weight:680;letter-spacing:.2px;line-height:1.35;white-space:nowrap}
+.spec-code{font-family:var(--mono);font-size:8.5px;color:var(--faint);letter-spacing:.45px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spec-desc{margin:2px 0 0;font-size:10.3px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.spec-flags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;flex:none;max-width:44%}
+.sflag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--line);border-radius:3px;background:var(--panel-2);color:var(--muted);font-size:9.1px;font-weight:600;white-space:nowrap;line-height:1}
+.sflag.cat.input{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink)}
+.sflag.cat.compound{background:var(--teal-soft);border-color:var(--teal-border);color:var(--teal)}
+.sflag.cat.action{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn)}
+.sflag.cat.layout{background:var(--panel-3);border-color:var(--line);color:var(--muted)}
+.sflag.ok{background:var(--ok-soft);border-color:var(--ok-border);color:var(--ok)}
+.sflag.warn{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn)}
+.sflag.info{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink)}
+
+.spec-views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--panel)}
+.sp-pane{min-width:0;display:flex;flex-direction:column}
+.sp-pane + .sp-pane{border-left:1px solid var(--line-soft)}
+.sp-cap{display:flex;align-items:center;gap:6px;height:30px;padding:0 13px;border-bottom:1px solid var(--line-soft);font-size:9.6px;color:var(--muted);background:var(--panel);white-space:nowrap}
+.sp-cap i{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.sp-cap b{font-weight:650;color:var(--text2);font-size:10px}
+.sp-cap em{margin-left:auto;font-style:normal;font-size:8.9px;color:var(--faint);overflow:hidden;text-overflow:ellipsis}
+.sp-pane.pdf .sp-cap i{background:var(--danger)}
+.sp-body{flex:1;padding:12px 13px 13px;min-width:0}
+.sp-pane.screen .sp-body{background:radial-gradient(circle,var(--line-soft) 1px,transparent 1.2px) 0 0/16px 16px,var(--bg)}
+.sp-pane.pdf .sp-body{background:#e8ebf0}
+
+/* 视图切换：并排 / 只看页面 / 只看 PDF */
+body[data-view="screen"] .sp-pane.pdf,
+body[data-view="pdf"] .sp-pane.screen{display:none}
+body[data-view="screen"] .spec-views,
+body[data-view="pdf"] .spec-views{grid-template-columns:minmax(0,1fr)}
+body[data-view="screen"] .sp-pane + .sp-pane,
+body[data-view="pdf"] .sp-pane + .sp-pane{border-left:none}
+body[data-view="screen"] .sp-pane .sheet,
+body[data-view="pdf"] .sp-pane .sheet{max-width:760px}
+
+.sp-pane.screen .sheet{max-width:660px;margin:0 auto;box-shadow:0 3px 10px rgba(25,35,55,.07)}
+.sp-pane.pdf .sheet{max-width:660px;margin:0 auto}
+
+/* PDF 不上纸占位 */
+.omit-box{max-width:660px;margin:0 auto;min-height:112px;border:1px dashed #c6cfdd;border-radius:4px;background:rgba(255,255,255,.58);color:#5f6b7d;display:flex;align-items:center;gap:12px;padding:13px 16px}
+.omit-ico{width:32px;height:32px;border-radius:4px;border:1px solid #c6cfdd;background:#fff;display:grid;place-items:center;font-family:var(--mono);font-size:15px;font-weight:700;color:#8a94a5;flex:none}
+.omit-box b{display:block;font-size:11px;font-weight:650;color:#3b4557;line-height:1.5}
+.omit-box p{margin:2px 0 0;font-size:9.8px;line-height:1.6;color:#6c7789}
+
+/* ============================================================
+   CarRe 块样式（与方案 D Demo 保持一致）
+   ============================================================ */
+.sheet{
+  --sheet-bg:var(--panel);
+  position:relative;
+  max-width:800px;margin:0 auto;
+  background:var(--sheet-bg);color:var(--text);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  box-shadow:var(--paper-shadow);
+  font-size:12px;line-height:1.6;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;
+}
+.sheet-top{padding:15px 22px 13px;border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel),var(--panel-2))}
+.crumb{display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--faint);letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb i{font-style:normal;color:var(--line-strong)}
+.crumb b{color:var(--muted);font-weight:600}
+.title-row{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.title-row h1{margin:0;font-size:20px;line-height:1.2;font-weight:680;letter-spacing:.2px}
+.title-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.meta-row{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:8px;font-size:9.6px;color:var(--muted)}
+.meta-row span{display:inline-flex;align-items:center;gap:4px}
+.meta-row i{font-style:normal;color:var(--faint)}
+.meta-row b{font-weight:600;color:var(--text2)}
+.sheet-body{padding:0 22px 16px}
+
+.sec{padding:14px 0 2px;border-bottom:1px solid var(--line-soft)}
+.sec:last-child{border-bottom:none}
+.sec-head{display:flex;align-items:center;gap:7px;margin-bottom:10px;min-width:0}
+.sec-no{font-family:var(--mono);font-size:9px;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:4px;height:18px;padding:0 5px;display:inline-flex;align-items:center;flex:none}
+.sec-head b{font-size:11.6px;font-weight:650;letter-spacing:.2px;white-space:nowrap}
+.sec-sub{font-size:9.2px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fields{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:11px 12px;padding-bottom:12px}
+.span-4{grid-column:span 4}
+.span-6{grid-column:span 6}
+.span-12{grid-column:span 12}
+
+.blk{position:relative;min-width:0;border-radius:6px}
+.blk-label{display:flex;align-items:center;gap:5px;min-width:0}
+.lbl{font-size:10.5px;color:var(--muted);font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.req{color:var(--danger);font-weight:700;font-size:11px;line-height:1}
+.kind-flag{position:absolute;top:0;right:0;display:none;font-family:var(--mono);font-size:8px;line-height:1;padding:2px 4px;border:1px dashed var(--line-strong);border-radius:3px;color:var(--faint);background:var(--sheet-bg);white-space:nowrap;pointer-events:none;z-index:4}
+.sheet[data-paper="1"] .kind-flag{display:none!important}
+.blk-ico{display:none;width:20px;height:20px;border-radius:5px;flex:none;align-items:center;justify-content:center;font-family:var(--mono);font-size:9.5px;font-weight:700;border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent-ink)}
+.blk-body{min-width:0;font-size:12.5px;color:var(--text)}
+
+/* 值 / 标签 / 链接等基础元素 */
+.txt{font-size:12.5px;line-height:1.6;color:var(--text);overflow-wrap:anywhere}
+.txt.strong{font-weight:650}
+.txt.long{line-height:1.75;color:var(--text2)}
+.unit{font-size:10px;color:var(--muted);margin-left:3px;font-weight:500}
+.num-line{display:inline-flex;align-items:baseline;gap:2px}
+.tag{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 7px;border-radius:5px;border:1px solid var(--line);background:var(--panel-2);color:var(--text2);font-size:10px;font-weight:600;line-height:1;white-space:nowrap;flex:none}
+.tag.ok{background:var(--ok-soft);border-color:var(--ok-border);color:var(--ok)}
+.tag.warn{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn)}
+.tag.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger)}
+.tag.accent{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink)}
+.tag.muted{background:var(--panel-3);border-color:var(--line-soft);color:var(--muted);font-weight:500}
+.tag.purple{background:var(--purple-soft);border-color:var(--purple-border);color:var(--purple)}
+.tag.teal{background:var(--teal-soft);border-color:var(--teal-border);color:var(--teal)}
+.tdot{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.alink{display:inline-flex;align-items:center;gap:5px;max-width:100%;border:none;background:transparent;padding:0;color:var(--accent-ink);font-size:12px;text-align:left;text-decoration:none;border-bottom:1px dashed var(--accent-border);line-height:1.55;cursor:pointer}
+.alink .mono{font-size:10.5px;color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alink > span:first-child{white-space:nowrap;flex:none}
+.alink:hover{color:var(--accent-hover);border-bottom-style:solid}
+.alink .ic{font-size:10px;flex:none;opacity:.7}
+.chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:23px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text2);font-size:10px;line-height:1;white-space:nowrap;transition:background .1s,border-color .1s,color .1s}
+button.chip:hover{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent-ink)}
+.chip .ct{overflow:hidden;text-overflow:ellipsis}
+.chip .ic{font-size:9px;opacity:.45;flex:none}
+.chip.part{background:var(--panel-2);height:25px;padding:0 8px;gap:5px}
+.chip.part b{font-family:var(--mono);font-size:10px;color:var(--accent-ink);font-weight:700}
+.chip.part span{font-size:9.6px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.tag-wrap,.parts-wrap{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+
+.uibtn{height:25px;padding:0 9px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--text2);font-size:10px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;font-weight:550;flex:none;transition:background .1s,border-color .1s,color .1s}
+.uibtn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.uibtn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:650}
+.uibtn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
+.uibtn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.uibtn.sm{height:23px;padding:0 7px;font-size:9.5px}
+
+/* 表格 */
+.tbl-wrap{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);min-width:0}
+table.tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10.3px}
+.tbl th{background:var(--panel-2);color:var(--muted);font-size:9.2px;font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbl td{padding:6px 8px;border-bottom:1px solid var(--line-soft);color:var(--text2);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbl tr:last-child td{border-bottom:none}
+.tbl .num{font-family:var(--mono);text-align:right}
+.tbl .strong{color:var(--text);font-weight:600}
+.tbl .tbl-sub{color:var(--muted);font-size:9.2px}
+
+/* 图片 */
+.img-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.img-card{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);min-width:0}
+.img-art{display:block;width:100%;aspect-ratio:4/3;background:var(--panel-3)}
+.img-art svg{width:100%;height:100%;display:block}
+.img-cap{display:flex;align-items:center;gap:4px;padding:4px 6px;font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.img-cap b{font-family:var(--mono);color:var(--accent-ink);font-weight:700;flex:none}
+.img-cap span{overflow:hidden;text-overflow:ellipsis}
+.art-bg{fill:var(--panel-3)}
+.art-ln1{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.art-ln2{fill:none;stroke:var(--teal);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.art-ln3{fill:none;stroke:var(--warn);stroke-width:1.6;stroke-dasharray:4 3;stroke-linecap:round}
+.art-part{fill:var(--panel);stroke:var(--line-strong);stroke-width:1.3}
+.art-node{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.art-pin{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.3}
+.art-line{fill:none;stroke:var(--line-strong);stroke-width:1}
+.art-fill{fill:var(--accent-soft)}
+
+/* 附件 */
+.file-list{display:flex;flex-direction:column;gap:5px}
+.file-row{display:flex;align-items:center;gap:7px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--panel);min-width:0}
+.file-ico{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;font-family:var(--mono);font-size:7px;font-weight:700;letter-spacing:.1px;flex:none}
+.file-ico.pdf{background:var(--danger-soft);color:var(--danger);border:1px solid var(--danger-border)}
+.file-ico.step{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border)}
+.file-ico.xls{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-border)}
+.file-main{flex:1;min-width:0}
+.file-main b{display:block;font-size:10.2px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file-main small{display:block;font-size:8.8px;color:var(--faint);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file-btn{width:23px;height:23px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--muted);display:grid;place-items:center;flex:none;font-size:10px}
+.file-btn:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
+
+/* 组合块 */
+.group-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sub{min-width:0;padding:6px 8px;border:1px solid var(--line-soft);border-radius:5px;background:var(--panel)}
+.sub-label{font-size:9.4px;color:var(--muted);margin-bottom:2px;display:flex;align-items:center;gap:4px}
+.sub-label::before{content:'';width:4px;height:4px;border-radius:1px;background:var(--accent-border);flex:none}
+.sub-val{font-size:11.2px;color:var(--text);font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub-val small{font-size:9px;color:var(--muted);font-weight:500}
+
+/* 交叉引用 */
+.ref-card{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);min-width:0}
+.ref-rail{width:3px;align-self:stretch;border-radius:2px;background:var(--accent);flex:none}
+.ref-main{flex:1;min-width:0}
+.ref-src{font-size:9.4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ref-src b{color:var(--text2);font-weight:600}
+.ref-val{font-size:12.5px;font-weight:650;color:var(--text);margin:2px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ref-state{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ref-time{font-size:9px;color:var(--faint)}
+
+/* 判断 / 复制 / 动作块 */
+.judge-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.judge-pair{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:11px}
+.judge-pair b{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:8em}
+.judge-pair i{font-style:normal;font-family:var(--mono);font-size:9px;color:var(--faint)}
+.judge-row .fill{flex:1;min-width:4px}
+.copy-wrap{display:flex;flex-direction:column;gap:6px;min-width:0}
+.copy-picks{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.copy-picks .mini-lbl{font-size:9px;color:var(--faint);margin-right:2px}
+.pick{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--accent-border);border-radius:4px;background:var(--accent-soft);color:var(--accent-ink);font-size:9.4px;font-weight:600}
+.copy-preview{padding:6px 8px;border:1px dashed var(--line-strong);border-radius:5px;background:var(--panel);font-size:10px;line-height:1.6;color:var(--text2);white-space:pre-line;overflow:hidden;max-height:58px}
+.copy-bar{display:flex;align-items:center;gap:7px}
+.copy-note{font-size:9px;color:var(--faint);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.action-wrap{display:flex;flex-direction:column;gap:6px;min-width:0}
+.act-head{display:flex;align-items:center;gap:7px;min-width:0}
+.act-ico{width:25px;height:25px;border-radius:6px;display:grid;place-items:center;background:var(--warn-soft);border:1px solid var(--warn-border);color:var(--warn);font-size:10px;flex:none}
+.act-ico.accent{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink)}
+.act-main{flex:1;min-width:0}
+.act-main b{display:block;font-size:10.6px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-main small{display:block;font-size:9px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-result{display:flex;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--line-soft);border-radius:5px;background:var(--panel);font-size:9.6px;color:var(--text2);min-width:0}
+.act-result .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act-result.ok{border-color:var(--ok-border);background:var(--ok-soft)}
+
+/* 知识工程 */
+.kb-wrap,.bom-wrap{display:flex;flex-direction:column;gap:7px;min-width:0}
+.kb-bar,.bom-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.kb-sum,.bom-sum{font-size:10px;color:var(--muted);min-width:0}
+.kb-sum b,.bom-sum b{font-family:var(--mono);font-size:11px;color:var(--text);font-weight:700}
+.kb-time,.bom-time{font-family:var(--mono);font-size:9px;color:var(--faint)}
+.kb-actions,.bom-tools{margin-left:auto;display:flex;align-items:center;gap:5px;flex:none}
+.kb-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kb-part{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:7px 8px;min-width:0}
+.kb-part.bad{border-color:var(--warn-border);background:var(--warn-soft)}
+.kb-name{display:flex;align-items:center;gap:5px;margin-bottom:5px;min-width:0}
+.kb-name b{font-size:10px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-name .tag{margin-left:auto;height:19px;font-size:9px;padding:0 5px}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;gap:5px;padding:4px 0;border-top:1px solid var(--line-soft);font-size:9.8px}
+.kv span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv b{font-family:var(--mono);font-size:9.8px;font-weight:600;color:var(--text2);white-space:nowrap}
+.kv i{font-style:normal;font-weight:700;text-align:center;font-size:10px}
+.kv i.ok{color:var(--ok)}
+.kv i.bad{color:var(--warn)}
+.kb-foot{font-size:9.2px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-foot.warn{color:var(--warn)}
+.bom-sum span{font-family:var(--mono);font-size:9px;color:var(--faint);margin-left:4px}
+.seg.mini{display:flex;padding:2px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:5px;gap:1px}
+.seg.mini button{height:19px;padding:0 6px;font-size:9px;border-radius:3px}
+.bom-foot{font-size:9.1px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 标题 / 分隔线 */
+.blk-heading{padding:1px 0 0}
+.blk-heading-body{font-size:12px;font-weight:650;color:var(--text);display:flex;align-items:center;gap:6px;letter-spacing:.2px}
+.blk-heading-body::before{content:'';width:3px;height:12px;border-radius:1px;background:var(--accent);flex:none}
+.blk-divider{padding:1px 0}
+.blk-divider hr{border:none;border-top:1px solid var(--line);margin:4px 0}
+
+/* ============================================================
+   方案 D · 技术数据单（与选定的 D 方案一致）
+   ============================================================ */
+.sheet[data-scheme="D"]{border-radius:3px}
+.sheet[data-scheme="D"] .sheet-top{padding:17px 22px 12px;background:transparent;border-bottom:2px solid var(--text)}
+.sheet[data-scheme="D"] .crumb{letter-spacing:.4px}
+.sheet[data-scheme="D"] .title-row{margin-top:6px}
+.sheet[data-scheme="D"] .title-row h1{font-size:20px;letter-spacing:.4px}
+.sheet[data-scheme="D"] .meta-row{margin-top:7px}
+.sheet[data-scheme="D"] .sec{padding:15px 0 2px;border-bottom:none}
+.sheet[data-scheme="D"] .sec-head{align-items:baseline;border-bottom:1.5px solid var(--line-strong);padding-bottom:5px;margin-bottom:2px}
+.sheet[data-scheme="D"] .sec-head::after{content:'';flex:1}
+.sheet[data-scheme="D"] .sec-no{height:auto;padding:0;border:none;background:transparent;border-radius:0;font-size:10.5px;letter-spacing:.4px}
+.sheet[data-scheme="D"] .sec-head b{font-size:11.8px;font-weight:700;letter-spacing:.5px}
+.sheet[data-scheme="D"] .sec-sub{margin-left:0}
+.sheet[data-scheme="D"] .fields{gap:0 24px;padding-bottom:8px}
+.sheet[data-scheme="D"] .blk-field{
+  display:flex;flex-direction:column;gap:3px;padding:8px 0 9px;
+  border-bottom:1px dashed var(--line);border-radius:0;
+}
+.sheet[data-scheme="D"] .lbl{font-size:9.5px;color:var(--muted);letter-spacing:.45px;font-weight:600}
+.sheet[data-scheme="D"] .blk-field .blk-body{font-weight:500}
+.sheet[data-scheme="D"] .blk:not(.blk-field):not(.blk-heading):not(.blk-divider){
+  padding:9px 0 11px;border-bottom:1px solid var(--line-soft);border-radius:0;
+}
+.sheet[data-scheme="D"] .blk:not(.blk-field):not(.blk-heading):not(.blk-divider) > .blk-label{margin-bottom:5px}
+.sheet[data-scheme="D"] .kind-flag{top:8px;right:0;border-color:var(--line);border-style:dotted}
+.sheet[data-scheme="D"] .blk-label{padding-right:42px}
+.sheet[data-scheme="D"] .blk-heading{padding:10px 0 3px}
+.sheet[data-scheme="D"] .blk-heading-body{font-size:11.5px;letter-spacing:.5px;padding-left:8px;border-left:2px solid var(--accent);font-weight:700}
+.sheet[data-scheme="D"] .blk-heading-body::before{display:none}
+.sheet[data-scheme="D"] .blk-divider{padding:3px 0 5px}
+.sheet[data-scheme="D"] .blk-divider hr{border-top:1px dashed var(--line-strong);margin:6px 0}
+.sheet[data-scheme="D"] .blk[data-kind="表格"] > .blk-body{padding-top:2px}
+.sheet[data-scheme="D"] .tbl-wrap{border:none;border-radius:0;background:transparent;overflow:visible}
+.sheet[data-scheme="D"] table.tbl th{
+  background:transparent;color:var(--text2);border-top:1.4px solid var(--text);
+  border-bottom:1px solid var(--line-strong);padding:5px 6px;font-weight:650;
+}
+.sheet[data-scheme="D"] table.tbl td{padding:6px 6px;border-bottom:1px solid var(--line-soft)}
+.sheet[data-scheme="D"] table.tbl tr:last-child td{border-bottom:1px solid var(--line-strong)}
+.sheet[data-scheme="D"] .img-card{border-radius:4px}
+.sheet[data-scheme="D"] .img-cap{padding:4px 5px}
+.sheet[data-scheme="D"] .file-row{border:none;border-bottom:1px dashed var(--line);border-radius:0;background:transparent;padding:5px 2px}
+.sheet[data-scheme="D"] .file-list{gap:0}
+.sheet[data-scheme="D"] .file-row:first-child{border-top:1px solid var(--line-soft)}
+.sheet[data-scheme="D"] .sub{border:none;border-left:2px solid var(--line-strong);border-radius:0;background:transparent;padding:2px 0 2px 8px}
+.sheet[data-scheme="D"] .group-grid{gap:8px 14px}
+.sheet[data-scheme="D"] .ref-card{border:none;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);border-radius:0;background:transparent;padding:8px 0 8px 2px}
+.sheet[data-scheme="D"] .ref-rail{background:var(--accent)}
+.sheet[data-scheme="D"] .kb-part{border:none;border:1px solid var(--line-soft);border-radius:4px;background:var(--panel-2)}
+.sheet[data-scheme="D"] .kb-part.bad{background:var(--warn-soft)}
+.sheet[data-scheme="D"] .copy-preview{background:transparent;border-radius:3px;border-color:var(--line-strong)}
+.sheet[data-scheme="D"] .act-result{background:transparent;border-radius:4px}
+.sheet[data-scheme="D"] .act-result.ok{background:var(--ok-soft)}
+.sheet[data-scheme="D"] .uibtn,.sheet[data-scheme="D"] .chip,.sheet[data-scheme="D"] .tag{border-radius:4px}
+.sheet[data-scheme="D"] .blk:not(.blk-field):not(.blk-heading):not(.blk-divider) > .blk-body > *{width:100%}
+
+/* ============================================================
+   PDF 纸面：同一套 D 块样式 + 纸面规则
+   ============================================================ */
+.sp-pane.pdf .sheet{
+  color-scheme:light;
+  --bg:#f3f5f9; --panel:#fff; --panel-2:#fafbfd; --panel-3:#f1f3f7; --hover:#f3f6fb;
+  --line:#dfe4ed; --line-soft:#e9edf3; --line-strong:#c6cfdd;
+  --text:#1f2430; --text2:#3b4557; --muted:#5f6b7d; --faint:#8a94a5;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eef3fc; --accent-border:#c7d5f2; --accent-ink:#34509b; --on-accent:#fff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --purple:#7657c2; --purple-soft:#f1ecfb; --purple-border:#d5c7f1;
+  --teal:#287b78; --teal-soft:#e6f5f4; --teal-border:#bfe3e0;
+  --shadow-sm:none; --shadow-md:none; --paper-shadow:none;
+  background:#fff;color:#1f2430;
+  border:1px solid #d5dae3;border-radius:0;
+  box-shadow:0 8px 20px rgba(24,32,48,.16);
+  padding-bottom:6px;
+}
+.sp-pane.pdf .sheet[data-scheme="D"]{border-radius:0}
+.sp-pane.pdf button,
+.sp-pane.pdf .file-btn,
+.sp-pane.pdf .seg.mini,
+.sp-pane.pdf .kb-actions,
+.sp-pane.pdf .bom-tools,
+.sp-pane.pdf .chip .ic,
+.sp-pane.pdf .alink .ic{display:none!important}
+.sp-pane.pdf .blk,
+.sp-pane.pdf tr{break-inside:avoid;page-break-inside:avoid}
+
+/* Toast */
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:var(--text);color:var(--panel);padding:7px 13px;border-radius:5px;font-size:11.5px;box-shadow:var(--shadow-md);transition:.18s;z-index:999;max-width:80vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* 响应式 */
+@media (max-width:1180px){
+  .top-crumb{display:none}
+  .wrap{grid-template-columns:188px minmax(0,1fr)}
+  .toc-desc{display:none}
+}
+@media (max-width:1040px){
+  .wrap{display:block;padding:12px 12px 36px}
+  .toc{position:static;max-height:none;overflow:visible;margin-bottom:12px;padding:10px 10px 9px}
+  .toc-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .toc-title{margin-top:0}
+  #tocNav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px;margin-top:2px}
+  .toc-group{margin-top:7px;padding-top:6px}
+  .toc-note{display:none}
+  .spec{scroll-margin-top:66px}
+}
+@media (max-width:760px){
+  .topbar{padding:8px 10px;gap:8px}
+  .brand-sub{display:none}
+  .top-right{margin-left:0}
+  .intro{padding:13px 13px 0;gap:10px}
+  .intro h1{font-size:18px}
+  .intro-specs{width:100%}
+  #tocNav{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .spec-head{flex-wrap:wrap;padding:9px 11px 8px}
+  .spec-flags{max-width:none;justify-content:flex-start;width:100%;padding-left:0}
+  .spec-views{grid-template-columns:minmax(0,1fr)}
+  .sp-pane + .sp-pane{border-left:none;border-top:1px solid var(--line-soft)}
+  .sp-body{padding:10px}
+  .sp-cap{padding:0 10px}
+  .sheet[data-scheme="D"] .fields{gap:0 14px}
+  .sheet[data-scheme="D"] .span-4{grid-column:span 12}
+  .sheet[data-scheme="D"] .span-6{grid-column:span 12}
+  .kb-parts{grid-template-columns:1fr}
+  .group-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body data-view="split">
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">CR</span>
+    <div>
+      <div class="brand-title">CarRe · 数据块样张</div>
+      <div class="brand-sub">方案 D · 技术数据单</div>
+    </div>
+  </div>
+  <div class="top-crumb"><span>数据模板</span><i>/</i><b>数据块渲染样张</b><i>/</i><span>方案 D</span></div>
+  <div class="top-right">
+    <div class="seg" id="viewSeg" aria-label="对照视图">
+      <button data-view="split">并排对照</button>
+      <button data-view="screen">只看页面</button>
+      <button data-view="pdf">只看 PDF</button>
+    </div>
+    <button class="tbtn" id="themeBtn" title="切换浅色 / 深色">深色</button>
+    <span class="count-pill"><b>21</b>种块</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside class="toc" id="toc">
+    <div class="toc-head">
+      <div class="toc-kicker">SPECIMEN INDEX</div>
+      <div class="toc-title">块样张目录 <em>21 / 21</em></div>
+      <p class="toc-desc">按类型逐项列出；每组并列显示页面渲染与 PDF 纸面，点目录跳转。</p>
+    </div>
+    <nav id="tocNav" aria-label="块样张目录"></nav>
+    <div class="toc-note">
+      <b>渲染口径</b>
+      <ul>
+        <li>页面 / PDF 共用 D 样式与块标记</li>
+        <li>纸面强制浅色，去按钮与外链图标</li>
+        <li>图片 / 附件 / 脚本 / CATIA 宏不上纸</li>
+        <li>表格在纸面输出为实线表</li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="intro">
+      <div class="intro-main">
+        <div class="intro-kicker">SCHEME D · TECHNICAL DATA SHEET</div>
+        <h1>数据块渲染样张<span>21 种 · 每块独立展示</span></h1>
+        <p>方案 D「技术数据单」：去边框的留白线稿，标签是灰色小字眉题，值落在虚线上，复合块用细线与留白分区。下面把 21 种块逐个取出来，各自并排渲染「页面查看态」与「PDF 纸面」。</p>
+      </div>
+      <div class="intro-specs">
+        <div class="spec-tile"><small>圆角</small><b>3px</b></div>
+        <div class="spec-tile"><small>标签</small><b>小字眉题</b></div>
+        <div class="spec-tile"><small>分隔</small><b>虚线 / 细线</b></div>
+        <div class="spec-tile"><small>最适合</small><b>打印优先</b></div>
+      </div>
+      <div class="intro-foot"><b>对照说明</b><span>同一份块标记分别按页面与纸面渲染；纸面保留 D 方案的值、标签、分节与细线，只隐藏操作按钮、外链图标并强制浅色。切换顶部视图可单独放大查看。</span></div>
+    </section>
+    <div id="specList"></div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   元数据与块清单
+   ============================================================ */
+const KIND_META = {
+  '文字': { cat: 'input', icon: 'T' },
+  '长文本': { cat: 'input', icon: '¶' },
+  '数值': { cat: 'input', icon: '#' },
+  '日期': { cat: 'input', icon: '◷' },
+  '下拉': { cat: 'input', icon: '▾' },
+  '链接': { cat: 'input', icon: '↗' },
+  '标签': { cat: 'input', icon: '⌗' },
+  '标准件': { cat: 'input', icon: '⬡' },
+  '组合块': { cat: 'compound', icon: '◫' },
+  '表格': { cat: 'compound', icon: '▦' },
+  '图片': { cat: 'compound', icon: '▧' },
+  '附件': { cat: 'compound', icon: '⊕' },
+  '知识工程': { cat: 'compound', icon: '◈' },
+  'BOM清单': { cat: 'compound', icon: '☰' },
+  '交叉引用': { cat: 'compound', icon: '⇄' },
+  '判断': { cat: 'action', icon: '✓' },
+  '复制': { cat: 'action', icon: '⧉' },
+  '脚本': { cat: 'action', icon: '▶' },
+  'CATIA宏': { cat: 'action', icon: '⚙' },
+  '小标题': { cat: 'layout', icon: 'H' },
+  '分隔线': { cat: 'layout', icon: '—' }
+};
+
+const CAT_LABEL = { input: '基础录入', compound: '复合与数据', action: '动作', layout: '排版' };
+
+const GROUPS = [
+  { cat: 'input', label: '基础录入', sub: '文字 / 长文本 / 数值 / 日期 / 下拉 / 链接 / 标签 / 标准件', kinds: ['文字', '长文本', '数值', '日期', '下拉', '链接', '标签', '标准件'] },
+  { cat: 'compound', label: '复合与数据', sub: '组合块 / 表格 / 图片 / 附件 / 知识工程 / BOM 清单 / 交叉引用', kinds: ['组合块', '表格', '图片', '附件', '知识工程', 'BOM清单', '交叉引用'] },
+  { cat: 'action', label: '动作与排版', sub: '判断 / 复制 / 脚本 / CATIA 宏 / 小标题 / 分隔线', kinds: ['判断', '复制', '脚本', 'CATIA宏', '小标题', '分隔线'] }
+];
+
+/** PDF 现有规则：这些块不上纸（表格块走实线表，仍输出）。 */
+const PDF_SKIP = ['图片', '附件', '脚本', 'CATIA宏'];
+
+/* 21 种块的样张定义（顺序 = 目录顺序 = 01–21） */
+const SPECS = [
+  { kind: '文字', code: 'TEXT', span: 4, desc: '单行文本。图号 / 客户图号 / 名称都用它；支持等宽、加粗，必填时标签后带红色星号。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '文字', span: 4, label: '图号', required: true, value: 'HX-0101-A', mono: true, strong: true } },
+  { kind: '长文本', code: 'LONG TEXT', span: 12, desc: '多行说明文本，按自然换行排版，行高更松；适合工艺备注、技术要求。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '长文本', span: 12, label: '工艺备注' } },
+  { kind: '数值', code: 'NUMBER', span: 4, desc: '等宽数字 + 小号灰色单位，数值与单位同基线，不换行。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '数值', span: 4, label: '线长', value: '1200', unit: 'mm' } },
+  { kind: '日期', code: 'DATE', span: 4, desc: '等宽日期 YYYY-MM-DD，与普通文字共用同一行高与基线。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '日期', span: 4, label: '校核日期', value: '2026-12-18' } },
+  { kind: '下拉', code: 'SELECT', span: 4, desc: '已选值渲染为带圆点的状态标签；选项差异通过标签色区分。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '下拉', span: 4, label: '状态' } },
+  { kind: '链接', code: 'LINK', span: 6, desc: '标题 + 地址的单行链接；页面可点击并带外链箭头，纸面去掉箭头只留文字与地址。', pdfLabel: '保留文字', pdfType: 'ok', item: { kind: '链接', span: 6, label: '工艺文件', value: 'plm.carre.local/wire/HX-0101-A' } },
+  { kind: '标签', code: 'TAGS', span: 6, desc: '多值标签组，自动换行；页面每枚可点击复制，纸面去掉复制图标保留标签。', pdfLabel: '保留标签', pdfType: 'ok', item: { kind: '标签', span: 6, label: '适用车型' } },
+  { kind: '标准件', code: 'PART', span: 12, desc: '标准件引用：等宽零件号 + 浅色目录名，按行内条目排布，可换行。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '标准件', span: 12, label: '标准件引用' } },
+  { kind: '组合块', code: 'GROUP', span: 12, desc: '复合字段：子字段三列排布，每项以左侧竖线标记；子键只在本块内有效。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '组合块', span: 12, label: '接插件配置' } },
+  { kind: '表格', code: 'TABLE', span: 12, desc: '块内表格：D 方案用上粗横线 + 细行线，无外框与圆角；PDF 按实线表同款输出。', pdfLabel: '实线表输出', pdfType: 'info', item: { kind: '表格', span: 12, label: '导线明细' } },
+  { kind: '图片', code: 'IMAGE', span: 12, desc: '图片缩略图 3 列网格，带编号与说明；页面查看态显示，PDF 按现有规则不上纸。', skip: true, item: { kind: '图片', span: 12, label: '现场照片' } },
+  { kind: '附件', code: 'FILE', span: 12, desc: '附件清单：文件类型图标 + 文件名 + 大小说明 + 打开按钮；页面显示，PDF 按现有规则不上纸。', skip: true, item: { kind: '附件', span: 12, label: '相关附件' } },
+  { kind: '知识工程', code: 'KNOWLEDGE', span: 12, desc: 'CATIA 参数读取：汇总条 + 双列零件卡，逐项 ✓ / ! 标示；页面带校对 / 重读按钮，纸面只留数据。', pdfLabel: '保留结构', pdfType: 'ok', item: { kind: '知识工程', span: 12, label: 'CATIA 参数' } },
+  { kind: 'BOM清单', code: 'BOM', span: 12, desc: '总成 BOM：结构 / 汇总切换 + 5 列实线表 + 读取提醒；纸面保留表格与汇总，去切换与按钮。', pdfLabel: '保留表格', pdfType: 'ok', item: { kind: 'BOM清单', span: 12, label: '总成 BOM' } },
+  { kind: '交叉引用', code: 'REFERENCE', span: 12, desc: '引用其他记录的字段：来源、当前值、同步状态；页面带「定位」按钮，纸面只留内容。', pdfLabel: '保留内容', pdfType: 'ok', item: { kind: '交叉引用', span: 12, label: '引用图号' } },
+  { kind: '判断', code: 'JUDGE', span: 12, desc: '两个字段的一致性比较：左字段 vs 右字段 + 结果状态标签，整行不折行。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '判断', span: 12, label: '一致性判断' } },
+  { kind: '复制', code: 'COPY', span: 12, desc: '复制范围 + 等宽预览 + 复制按钮；页面可一键复制，纸面保留范围与预览文本，去按钮。', pdfLabel: '保留预览', pdfType: 'ok', item: { kind: '复制', span: 12, label: '复制摘要' } },
+  { kind: '脚本', code: 'SCRIPT', span: 12, desc: '脚本块：脚本名、参数、运行按钮与执行结果；执行属交互动作，PDF 按现有规则不上纸。', skip: true, item: { kind: '脚本', span: 12, label: '长度校核' } },
+  { kind: 'CATIA宏', code: 'MACRO', span: 12, desc: 'CATIA 宏：宏文件、目标 / 回写字段与执行结果；页面可执行，PDF 按现有规则不上纸。', skip: true, item: { kind: 'CATIA宏', span: 12, label: '重量同步' } },
+  { kind: '小标题', code: 'HEADING', span: 12, desc: '分组小标题：左侧 2px 强调竖线 + 加粗文字，用于切开长记录。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '小标题', span: 12, text: '标识与状态' } },
+  { kind: '分隔线', code: 'DIVIDER', span: 12, desc: '段间分隔：一条虚线，只做节奏分隔，不携带数据。', pdfLabel: '原样输出', pdfType: 'ok', item: { kind: '分隔线', span: 12 } }
+];
+
+/* ============================================================
+   块内容（与 D 方案 Demo 同一套示例数据）
+   ============================================================ */
+function safeAttr(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function artThumb1() {
+  return `<svg viewBox="0 0 160 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect class="art-bg" width="160" height="110"/>
+    <path class="art-ln3" d="M14 24 V88 M146 22 V88"/>
+    <path class="art-ln2" d="M0 78 H50 L64 64 H108 L122 50 H160"/>
+    <path class="art-ln1" d="M0 62 H38 L52 48 H92 L106 34 H160"/>
+    <path class="art-ln2" d="M0 92 H74 L88 78 H132"/>
+    <circle class="art-node" cx="38" cy="56" r="5.5"/>
+    <circle class="art-node" cx="92" cy="48" r="5.5"/>
+    <circle class="art-node" cx="130" cy="78" r="5.5"/>
+    <rect class="art-part" x="20" y="20" width="28" height="16" rx="2"/>
+    <rect class="art-part" x="100" y="76" width="32" height="16" rx="2"/>
+    <path class="art-line" d="M27 36 V48 M112 76 V66"/>
+  </svg>`;
+}
+
+function artThumb2() {
+  return `<svg viewBox="0 0 160 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect class="art-bg" width="160" height="110"/>
+    <rect class="art-part" x="34" y="28" width="92" height="54" rx="7"/>
+    <rect class="art-fill" x="43" y="37" width="74" height="36" rx="4"/>
+    <circle class="art-pin" cx="58" cy="55" r="8"/>
+    <circle class="art-pin" cx="80" cy="55" r="8"/>
+    <circle class="art-pin" cx="102" cy="55" r="8"/>
+    <path class="art-ln1" d="M58 55 h0 M80 55 h0 M102 55 h0" stroke-width="3"/>
+    <path class="art-line" d="M80 28 V14 M70 14 H90"/>
+    <path class="art-ln3" d="M34 68 H126"/>
+    <path class="art-line" d="M44 92 H116 M44 87 V97 M116 87 V97"/>
+  </svg>`;
+}
+
+function artThumb3() {
+  return `<svg viewBox="0 0 160 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect class="art-bg" width="160" height="110"/>
+    <path class="art-ln1" d="M18 82 H58 V66 Q58 44 80 44 Q102 44 102 66 V82 H142"/>
+    <path class="art-ln2" d="M70 44 V32 Q70 24 78 24 H86 Q94 24 94 32 V44"/>
+    <path class="art-ln3" d="M30 96 H130 M30 91 V101 M130 91 V101"/>
+    <path class="art-line" d="M80 44 V96"/>
+    <circle class="art-node" cx="80" cy="62" r="4"/>
+    <path class="art-part" d="M54 82 H68 V90 H54 Z M96 82 H110 V90 H96 Z"/>
+  </svg>`;
+}
+
+function imagesHTML() {
+  return `<div class="img-grid">
+    <div class="img-card"><div class="img-art">${artThumb1()}</div><div class="img-cap"><b>01</b><span>整车布置</span></div></div>
+    <div class="img-card"><div class="img-art">${artThumb2()}</div><div class="img-cap"><b>02</b><span>插接端面</span></div></div>
+    <div class="img-card"><div class="img-art">${artThumb3()}</div><div class="img-cap"><b>03</b><span>卡扣细节</span></div></div>
+  </div>`;
+}
+
+function filesHTML() {
+  const files = [
+    ['PDF', 'pdf', 'HX-0101-A.pdf', '图纸 · PDF · 1.8 MB'],
+    ['STEP', 'step', 'HX-0101-A.step', '3D 数模 · STEP · 24.6 MB'],
+    ['XLS', 'xls', '检验记录_HX-0101.xlsx', '检验记录 · XLSX · 86 KB']
+  ];
+  return `<div class="file-list">${files.map(f => `
+    <div class="file-row">
+      <span class="file-ico ${f[1]}">${f[0]}</span>
+      <div class="file-main"><b>${f[2]}</b><small>${f[3]}</small></div>
+      <button class="file-btn" data-toast="打开附件：${f[2]}" title="打开附件">↗</button>
+    </div>`).join('')}</div>`;
+}
+
+function kbHTML() {
+  return `<div class="kb-wrap">
+    <div class="kb-bar">
+      <div class="kb-sum"><b>2</b> 个零件 · 已校对 <b>1/2</b> <span class="kb-time">读取 2026-12-19 10:42</span></div>
+      <div class="kb-actions">
+        <button class="uibtn sm soft" data-toast="正按校核文件比对 2 个零件的参数">校对参数</button>
+        <button class="uibtn sm" data-toast="重新从 CATIA 读取当前零件的参数">重读</button>
+      </div>
+    </div>
+    <div class="kb-parts">
+      <div class="kb-part">
+        <div class="kb-name"><b class="mono">Q32005.CATPart</b><span class="tag ok">3 / 3 通过</span></div>
+        <div class="kv"><span>长度</span><b>1200 mm</b><i class="ok">✓</i></div>
+        <div class="kv"><span>宽度</span><b>38.6 mm</b><i class="ok">✓</i></div>
+        <div class="kv"><span>孔距</span><b>24.0 mm</b><i class="ok">✓</i></div>
+      </div>
+      <div class="kb-part bad">
+        <div class="kb-name"><b class="mono">Q32412.CATPart</b><span class="tag warn">2 / 3 超差</span></div>
+        <div class="kv"><span>长度</span><b>22.0 mm</b><i class="ok">✓</i></div>
+        <div class="kv"><span>宽度</span><b>15.8 mm</b><i class="ok">✓</i></div>
+        <div class="kv"><span>孔径</span><b>4.15 mm</b><i class="bad">!</i></div>
+      </div>
+    </div>
+    <div class="kb-foot warn"><span class="tag warn">1 项超差</span><span>Q32412 孔径标准 4.00 ± 0.10 mm，实际 4.15 mm，待确认</span></div>
+  </div>`;
+}
+
+function bomHTML() {
+  return `<div class="bom-wrap">
+    <div class="bom-bar">
+      <div class="bom-sum"><b>3</b> 个品种 · <b>14</b> 个零件 <span class="bom-time">读取 2026-12-19 10:44</span></div>
+      <div class="bom-tools">
+        <span class="seg mini"><button class="on" data-seg="结构">结构</button><button data-seg="汇总">汇总</button></span>
+        <button class="uibtn sm soft" data-toast="从 CATIA 重新读取当前装配的 BOM">读取 BOM</button>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl bom-tbl">
+        <colgroup><col style="width:22%"><col style="width:40%"><col style="width:11%"><col style="width:11%"><col style="width:16%"></colgroup>
+        <thead><tr><th>零件号</th><th>名称</th><th class="num">本层</th><th class="num">累计</th><th>标记</th></tr></thead>
+        <tbody>
+          <tr><td class="mono strong">HX-0101-A</td><td>前舱线束总成</td><td class="num">—</td><td class="num">1</td><td><span class="tag muted">装配</span></td></tr>
+          <tr><td class="mono">Q32005</td><td>护套 6 孔</td><td class="num">1</td><td class="num">2</td><td><span class="tbl-sub">标准件</span></td></tr>
+          <tr><td class="mono">Q32412</td><td>端子 0.5 mm²</td><td class="num">4</td><td class="num">8</td><td><span class="tbl-sub">标准件</span></td></tr>
+          <tr><td class="mono">Q33008</td><td>卡扣 8 mm</td><td class="num">2</td><td class="num">4</td><td><span class="tbl-sub">标准件</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="bom-foot">含子零件已展开 · 同一父件内合并数量 · 2 条读取提醒</div>
+  </div>`;
+}
+
+const TAG_LIST = ['HX-01', 'HX-02', '长轴', '右舵', '出口版'];
+
+/* 只返回 blk-body 内部 */
+const BLOCK_BODY = {
+  '文字': (item) => `<div class="txt ${item.strong ? 'strong' : ''} ${item.mono ? 'mono' : ''}">${item.value}</div>`,
+  '长文本': () => `<div class="txt long">1. 线束走向避开热源 ≥ 80 mm；<br>2. 扎带间距 150 ± 20 mm，卡扣朝下；<br>3. 插接件二次锁止到位后做通断检测。</div>`,
+  '数值': (item) => `<div class="num-line"><span class="txt mono strong">${item.value}</span><span class="unit">${item.unit || ''}</span></div>`,
+  '日期': (item) => `<div class="txt mono">${item.value}</div>`,
+  '下拉': () => `<span class="tag ok"><span class="tdot"></span>已校核</span>`,
+  '链接': (item, mode) => mode === 'pdf'
+    ? `<span class="alink"><span>工艺文件</span><span class="mono">${item.value}</span></span>`
+    : `<button class="alink" data-toast="打开工艺文件：${item.value}"><span>工艺文件</span><span class="mono">${item.value}</span><span class="ic">↗</span></button>`,
+  '标签': (_item, mode) => `<div class="tag-wrap">${TAG_LIST.map(t => mode === 'pdf'
+    ? `<span class="chip"><span class="ct">${t}</span></span>`
+    : `<button class="chip" data-copy="${t}" title="点一下复制 ${t}"><span class="ct">${t}</span><span class="ic">⧉</span></button>`).join('')}</div>`,
+  '标准件': () => `<div class="parts-wrap">
+      <span class="chip part"><b>Q32005</b><span>护套 6 孔</span></span>
+      <span class="chip part"><b>Q32412</b><span>端子 0.5 mm²</span></span>
+      <span class="chip part"><b>Q33008</b><span>卡扣 8 mm</span></span>
+    </div>`,
+  '组合块': () => `<div class="group-grid">
+      <div class="sub"><div class="sub-label">型号</div><div class="sub-val mono">DJ7021-3.5-11</div></div>
+      <div class="sub"><div class="sub-label">孔位</div><div class="sub-val mono">3 <small>P</small></div></div>
+      <div class="sub"><div class="sub-label">颜色</div><div class="sub-val"><span class="tag muted">黑色</span></div></div>
+    </div>`,
+  '表格': () => `<div class="tbl-wrap">
+      <table class="tbl">
+        <colgroup><col style="width:13%"><col style="width:23%"><col style="width:28%"><col style="width:18%"><col style="width:18%"></colgroup>
+        <thead><tr><th>线号</th><th>起点</th><th>终点</th><th>截面积</th><th>颜色</th></tr></thead>
+        <tbody>
+          <tr><td class="mono strong">W01</td><td>J1-A</td><td>J2-B</td><td class="mono">0.75 mm²</td><td>红</td></tr>
+          <tr><td class="mono strong">W02</td><td>J1-A</td><td>J3-C</td><td class="mono">0.75 mm²</td><td>黑</td></tr>
+          <tr><td class="mono strong">W03</td><td>J2-B</td><td>搭铁点 M6</td><td class="mono">1.0 mm²</td><td>黑</td></tr>
+          <tr><td class="mono strong">W04</td><td>J3-C</td><td>J4-D</td><td class="mono">0.5 mm²</td><td>白</td></tr>
+        </tbody>
+      </table>
+    </div>`,
+  '图片': () => imagesHTML(),
+  '附件': () => filesHTML(),
+  '知识工程': () => kbHTML(),
+  'BOM清单': () => bomHTML(),
+  '交叉引用': () => `<div class="ref-card">
+      <span class="ref-rail"></span>
+      <div class="ref-main">
+        <div class="ref-src">来自 <b>前舱线束</b> · 条目 <span class="mono">HX-0102</span> · 块「图号」</div>
+        <div class="ref-val mono">HX-0102-B</div>
+        <div class="ref-state"><span class="tag ok"><span class="tdot"></span>实时同步</span><span class="ref-time">快照 2026-12-19 10:40</span></div>
+      </div>
+      <button class="uibtn sm" data-toast="定位到 前舱线束 · HX-0102">定位 ↗</button>
+    </div>`,
+  '判断': () => `<div class="judge-row">
+      <span class="judge-pair"><b>图号</b><i>vs</i><b>客户图号</b></span>
+      <span class="fill"></span>
+      <span class="tag ok">✓ 一致</span>
+    </div>`,
+  '复制': () => `<div class="copy-wrap">
+      <div class="copy-picks"><span class="mini-lbl">复制范围</span><span class="pick">图号</span><span class="pick">线长</span><span class="pick">状态</span></div>
+      <div class="copy-preview mono">HX-0101-A
+1200
+已校核</div>
+      <div class="copy-bar"><span class="copy-note">只复制值，每块一行</span><button class="uibtn sm primary" data-copy="HX-0101-A / 1200 / 已校核">复制 3 项</button></div>
+    </div>`,
+  '脚本': () => `<div class="action-wrap">
+      <div class="act-head">
+        <span class="act-ico">▶</span>
+        <div class="act-main"><b class="mono">check_length.py</b><small>参数：线长 → 校验 ≤ 1500 mm</small></div>
+        <button class="uibtn sm primary" data-toast="运行 check_length.py：通过，1200 ≤ 1500 mm">运行</button>
+      </div>
+      <div class="act-result ok"><span class="tag ok">通过</span><span class="mono">1200 ≤ 1500 mm · 已写回「长度校核」</span></div>
+    </div>`,
+  'CATIA宏': () => `<div class="action-wrap">
+      <div class="act-head">
+        <span class="act-ico accent">⚙</span>
+        <div class="act-main"><b class="mono">SyncWeight.catvbs</b><small>目标：图号 HX-0101-A · 回写：重量</small></div>
+        <button class="uibtn sm primary" data-toast="执行 SyncWeight.catvbs：成功，重量 0.84 kg 已回写">执行宏</button>
+      </div>
+      <div class="act-result ok"><span class="tag ok">CATIA 已连接</span><span class="mono">重量 0.84 kg · 已回写「重量」</span></div>
+    </div>`
+};
+
+/* ============================================================
+   渲染
+   ============================================================ */
+function renderOneBlock(item, mode) {
+  if (item.kind === '小标题') {
+    return `<div class="blk blk-heading span-12" data-kind="小标题" data-cat="layout">
+      <div class="blk-heading-body">${item.text}</div>
+    </div>`;
+  }
+  if (item.kind === '分隔线') {
+    return `<div class="blk blk-divider span-12" data-kind="分隔线" data-cat="layout">
+      <hr>
+    </div>`;
+  }
+  const meta = KIND_META[item.kind] || { cat: 'input', icon: '·' };
+  const body = BLOCK_BODY[item.kind] ? BLOCK_BODY[item.kind](item, mode) : '<span class="txt empty">—</span>';
+  return `<div class="blk blk-field span-${item.span || 12}" data-kind="${item.kind}" data-cat="${meta.cat}">
+    <div class="blk-label">
+      <span class="blk-ico">${meta.icon}</span>
+      <span class="lbl">${item.label}</span>
+      ${item.required ? '<span class="req">*</span>' : ''}
+    </div>
+    <div class="blk-body">${body}</div>
+  </div>`;
+}
+
+function previewHTML(spec, mode) {
+  if (mode === 'pdf' && spec.skip) {
+    return `<div class="omit-box">
+      <span class="omit-ico">${KIND_META[spec.kind].icon}</span>
+      <div><b>按现有纸面规则：「${spec.kind}」整块跳过</b><p>该块在 PDF 导出中不输出、不留占位；页面查看态仍按方案 D 完整渲染，可在左侧查看。</p></div>
+    </div>`;
+  }
+  const item = { ...spec.item };
+  return `<div class="sheet" data-scheme="D" data-paper="${mode === 'pdf' ? 1 : 0}">
+    <div class="sheet-body">
+      <section class="sec">
+        <div class="fields">${renderOneBlock(item, mode)}</div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function specCardHTML(spec, idx) {
+  const num = String(idx + 1).padStart(2, '0');
+  const meta = KIND_META[spec.kind];
+  const catLabel = CAT_LABEL[meta.cat] || '';
+  const spanLabel = spec.span === 12 ? '整栏 12' : `${spec.span} 栏`;
+  const pdfBadge = spec.skip
+    ? '<span class="sflag warn">PDF 不上纸</span>'
+    : `<span class="sflag ${spec.pdfType || 'ok'}">PDF ${spec.pdfLabel}</span>`;
+  const pdfCap = spec.skip ? '按现有规则：不上纸' : '强制浅色 · 隐藏按钮与图标';
+  return `<article class="spec" id="spec-${idx}" data-kind="${spec.kind}" data-cat="${meta.cat}">
+    <header class="spec-head">
+      <div class="spec-id"><span class="spec-no">${num}</span><span class="spec-ico" data-cat="${meta.cat}">${meta.icon}</span></div>
+      <div class="spec-name">
+        <div class="spec-name-row"><h2>${spec.kind}</h2><span class="spec-code">${spec.code}</span></div>
+        <p class="spec-desc">${spec.desc}</p>
+      </div>
+      <div class="spec-flags">
+        <span class="sflag cat ${meta.cat}">${catLabel}</span>
+        <span class="sflag">占宽 ${spanLabel}</span>
+        ${pdfBadge}
+      </div>
+    </header>
+    <div class="spec-views">
+      <section class="sp-pane screen">
+        <div class="sp-cap"><i></i><b>页面渲染</b><em>条目查看态 · 同源块标记</em></div>
+        <div class="sp-body">${previewHTML(spec, 'screen')}</div>
+      </section>
+      <section class="sp-pane pdf">
+        <div class="sp-cap"><i></i><b>PDF 纸面</b><em>${pdfCap}</em></div>
+        <div class="sp-body">${previewHTML(spec, 'pdf')}</div>
+      </section>
+    </div>
+  </article>`;
+}
+
+function renderToc() {
+  const nav = document.getElementById('tocNav');
+  let idx = 0;
+  nav.innerHTML = GROUPS.map(group => {
+    const links = group.kinds.map(kind => {
+      const i = SPECS.findIndex(s => s.kind === kind);
+      const s = SPECS[i];
+      const meta = KIND_META[kind];
+      return `<a class="toc-link" href="#spec-${i}" data-idx="${i}">
+        <span class="toc-no">${String(i + 1).padStart(2, '0')}</span><span class="toc-name">${kind}</span>
+      </a>`;
+    }).join('');
+    return `<div class="toc-group"><div class="toc-cap"><i data-cat="${group.cat}"></i>${group.label}<em>${group.kinds.length}</em></div>${links}</div>`;
+  }).join('');
+}
+
+function renderSpecs() {
+  let idx = 0;
+  const html = GROUPS.map(group => {
+    const cards = group.kinds.map(kind => {
+      const i = SPECS.findIndex(s => s.kind === kind);
+      return specCardHTML(SPECS[i], i);
+    }).join('');
+    return `<section class="group" id="group-${group.cat}">
+      <div class="group-head">
+        <span class="group-no">GROUP ${String(GROUPS.indexOf(group) + 1).padStart(2, '0')}</span>
+        <h2>${group.label}</h2>
+        <p>${group.sub}</p>
+        <span class="group-count">${group.kinds.length} 种</span>
+      </div>
+      ${cards}
+    </section>`;
+  }).join('');
+  document.getElementById('specList').innerHTML = html;
+}
+
+/* ============================================================
+   状态与交互
+   ============================================================ */
+const state = {
+  view: 'split',
+  theme: 'light'
+};
+try {
+  const q = new URLSearchParams(location.search);
+  if (['split', 'screen', 'pdf'].includes(q.get('view'))) state.view = q.get('view');
+  if (q.get('theme') === 'dark') state.theme = 'dark';
+} catch (_) { /* file:// 下忽略 query 异常 */ }
+
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+}
+
+function applyView() {
+  document.body.dataset.view = state.view;
+  document.querySelectorAll('#viewSeg button').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.view === state.view);
+  });
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme;
+  document.getElementById('themeBtn').textContent = state.theme === 'dark' ? '浅色' : '深色';
+}
+
+document.getElementById('viewSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-view]');
+  if (!btn) return;
+  state.view = btn.dataset.view;
+  applyView();
+});
+
+document.getElementById('themeBtn').addEventListener('click', () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+});
+
+/* 目录点击：平滑滚动 + 短暂强调 */
+document.getElementById('tocNav').addEventListener('click', (e) => {
+  const link = e.target.closest('.toc-link');
+  if (!link) return;
+  e.preventDefault();
+  const target = document.getElementById('spec-' + link.dataset.idx);
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.querySelectorAll('.spec.target').forEach(el => el.classList.remove('target'));
+  target.classList.add('target');
+  setTimeout(() => target.classList.remove('target'), 1600);
+  history.replaceState(null, '', '#spec-' + link.dataset.idx);
+});
+
+/* 滚动同步目录高亮 */
+let ticking = false;
+function syncActiveToc() {
+  const specs = [...document.querySelectorAll('.spec')];
+  let active = 0;
+  const line = 110;
+  specs.forEach((el, i) => {
+    if (el.getBoundingClientRect().top <= line) active = i;
+  });
+  document.querySelectorAll('.toc-link').forEach((el, i) => {
+    el.classList.toggle('active', i === active);
+  });
+  ticking = false;
+}
+window.addEventListener('scroll', () => {
+  if (!ticking) {
+    ticking = true;
+    requestAnimationFrame(syncActiveToc);
+  }
+}, { passive: true });
+
+/* 预览区交互：复制 / 打开 / 运行动作 / BOM 切换 */
+document.getElementById('specList').addEventListener('click', (e) => {
+  const segBtn = e.target.closest('.seg.mini button');
+  if (segBtn) {
+    const group = segBtn.closest('.seg.mini');
+    group.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === segBtn));
+    showToast(`BOM 视图切换为「${segBtn.dataset.seg}」（示例）`);
+    return;
+  }
+  const copyEl = e.target.closest('[data-copy]');
+  if (copyEl) {
+    const val = copyEl.dataset.copy;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(val.replace(/ \/ /g, '\n')).catch(() => {});
+    }
+    showToast(`已复制「${val.replace(/\n/g, ' / ')}」`);
+    return;
+  }
+  const toastTarget = e.target.closest('[data-toast]');
+  if (toastTarget) {
+    showToast(toastTarget.dataset.toast);
+  }
+});
+
+/* 初始渲染 */
+renderToc();
+renderSpecs();
+applyView();
+applyTheme();
+syncActiveToc();
+</script>
+</body>
+</html>

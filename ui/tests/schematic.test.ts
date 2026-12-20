@@ -16,6 +16,7 @@ import {
   summarize,
   truncate,
   wireColor,
+  wireHalo,
   wireLabel
 } from '../src/ui/schematic'
 
@@ -110,6 +111,22 @@ describe('文字与颜色', () => {
     expect(wireColor('不存在的颜色')).toBe('#7b8794')
     expect(colorText('白', '蓝')).toBe('白/蓝')
     expect(colorText('红')).toBe('红')
+  })
+
+  it('深色纸上的导线取提亮色，黑/白线靠对比描边可见', () => {
+    const light = schematicPalette(false)
+    const dark = schematicPalette(true)
+    expect(wireColor('红', true)).not.toBe(wireColor('红', false))
+    expect(wireColor('红', true)).toBe('#ef5a4d')
+    // 显式 hex 与认不出的灰不跟主题变
+    expect(wireColor('#d93b30', true)).toBe('#d93b30')
+    expect(wireColor('不存在的颜色', true)).toBe('#7b8794')
+    // 深色纸任何线都换 borderStrong 做底衬，不能再拿纸色托底（黑线会糊掉）
+    expect(wireHalo(wireColor('黑', true), dark)).toBe(dark.borderStrong)
+    expect(wireHalo(wireColor('白', true), dark)).toBe(dark.borderStrong)
+    // 浅色纸非白线仍用纸色，白线才加描边
+    expect(wireHalo(wireColor('红', false), light)).toBe(light.paper)
+    expect(wireHalo('#fff', light)).toBe(light.borderStrong)
   })
 
   it('角色同时认插头/插座与公/母，映射到公母章', () => {

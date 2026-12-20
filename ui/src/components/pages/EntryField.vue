@@ -19,6 +19,7 @@ import { computed } from 'vue'
 import { Files, Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
+import { blockIcon } from '../../ui/blockIcons'
 import { specialField } from '../../ui/blockKinds'
 import { blockStyleVars } from '../../ui/blockStyle'
 import { FULL, layoutCols } from '../../ui/blockWidth'
@@ -55,13 +56,31 @@ const cols = computed(() => props.span ?? layoutCols(props.block))
 
 /** 整栏：块与块之间的分隔线要横着画，竖线没意义。 */
 const wide = computed(() => cols.value >= FULL)
+
+/** 块根元素的类型修饰类：方案 D 用它们区分小标题 / 分隔线 / 普通字段。 */
+const kindClass = computed(() =>
+  props.block.类型 === '小标题'
+    ? 'blk-heading'
+    : props.block.类型 === '分隔线'
+      ? 'blk-divider'
+      : 'blk-field'
+)
+
+/** 下拉值 → 状态标签色调（通过 / 待定 / 异常 / 普通），让查看态一眼分出状态。 */
+function selectTone(text: string): 'ok' | 'warn' | 'bad' | 'accent' {
+  if (/超差|不合格|失败|异常|停用|否|断链/.test(text)) return 'bad'
+  if (/待|草稿|暂|未|停用前/.test(text)) return 'warn'
+  if (/通过|合格|已校核|正常|是|完成|有效|启用/.test(text)) return 'ok'
+  return 'accent'
+}
 </script>
 
 <template>
   <div
     class="field"
-    :class="{ wide }"
+    :class="[wide && 'wide', kindClass, { 'is-readonly': readonly }]"
     :data-block="block.键"
+    :data-kind="block.类型"
     :style="[blockStyleVars(block), { gridColumn: `span ${cols}` }]"
   >
     <!--
@@ -76,6 +95,7 @@ const wide = computed(() => cols.value >= FULL)
     />
 
     <label class="label">
+      <span class="blk-ico" aria-hidden="true">{{ blockIcon(block.类型) }}</span>
       <!--
         没填显示名时这里显示的是**键**（`txt01` 这种）。标成等宽体 + 虚线底，
         让录入的人知道「这不是给我看的字段名，是模板里没起名」——
@@ -98,12 +118,21 @@ const wide = computed(() => cols.value >= FULL)
       {{ api.textOf(block.键) || block.显示名 || '（小标题）' }}
     </div>
 
+    <!-- 分隔线：查看态和编辑态都只画一条线；以前查看态会落到通用分支显示一个「—」 -->
+    <div v-else-if="block.类型 === '分隔线'" class="hr-block">
+      <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
+    </div>
+
     <component :is="special" v-else-if="special" v-bind="api.specialProps(block)" />
 
     <!-- 通用块 · 查看视图：值直接排出来，不给输入框 -->
     <template v-else-if="readonly">
       <div v-if="block.类型 === '图片'" class="images">
-        <div v-for="stored in api.listOf(block.键)" :key="stored" class="thumb">
+        <div
+          v-for="(stored, index) in api.listOf(block.键)"
+          :key="stored"
+          class="thumb"
+        >
           <el-image
             v-if="thumbs[stored]"
             :src="thumbs[stored]"
@@ -113,9 +142,26 @@ const wide = computed(() => cols.value >= FULL)
             preview-teleported
           />
           <div v-else class="thumb-empty hint">无预览</div>
+          <span class="thumb-name mono" :title="stored">
+            <b>{{ String(index + 1).padStart(2, '0') }}</b>{{ stored.split('/').pop() }}
+          </span>
         </div>
         <span v-if="api.listOf(block.键).length === 0" class="value">—</span>
       </div>
+
+      <div v-else-if="block.类型 === '数值'" class="num-line">
+        <span class="value">{{ api.textOf(block.键) || '—' }}</span>
+        <span v-if="block.单位" class="unit">{{ block.单位 }}</span>
+      </div>
+
+      <div v-else-if="block.类型 === '下拉'" class="select-value">
+        <span v-if="api.textOf(block.键)" class="d-select-tag" :class="selectTone(api.textOf(block.键))">
+          <span class="tdot" />
+          {{ api.textOf(block.键) }}
+        </span>
+        <span v-else class="value">—</span>
+      </div>
+
       <div v-else class="value" :class="{ pre: block.类型 === '长文本' }">
         {{ api.textOf(block.键) || '—' }}
       </div>
@@ -191,11 +237,6 @@ const wide = computed(() => cols.value >= FULL)
       </el-button>
     </div>
 
-    <!-- 分隔线：core 里的类型，界面画一条线就够，不占录入空间 -->
-    <div v-else-if="block.类型 === '分隔线'" class="hr-block">
-      <span v-if="block.显示名" class="hint">{{ block.显示名 }}</span>
-    </div>
-
     <el-input
       v-else
       :model-value="api.textOf(block.键)"
@@ -250,6 +291,10 @@ const wide = computed(() => cols.value >= FULL)
   border-top: 1px solid var(--border);
   padding-top: 2px;
   min-height: 1px;
+}
+
+.blk-ico {
+  display: none;
 }
 
 .label {

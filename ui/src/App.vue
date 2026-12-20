@@ -8,6 +8,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 
+import DataToolsBench from './components/DataToolsBench.vue'
 import FindDialog from './components/FindDialog.vue'
 import HelpDialog from './components/HelpDialog.vue'
 import JobBar from './components/JobBar.vue'
@@ -49,6 +50,15 @@ const awaitingProject = computed(() => Boolean(current.value?.needsProject) && !
 const viewKey = computed(() =>
   current.value?.needsProject ? `${app.activeTool}@${app.projectId}` : app.activeTool
 )
+
+/**
+ * 页面内容区按设置里的字号缩放。
+ *
+ * 各页样式基本是固定 px，所以用 zoom 等比缩放整页。Chromium 的 zoom 会缩放元素
+ * 内部布局，但外层 100% 宽高仍按容器算 —— 所以只设 zoom，宽度/高度保持 100%
+ * 就能正好铺满内容区（反向除 zoom 反而会缩成不到一屏，已在无头 Chrome 验过）。
+ */
+const viewHostStyle = computed(() => ({ zoom: app.contentZoom }))
 
 /** 侧栏全隐藏了：左边缘留一条把手，状态栏也给一句话，否则就是「侧栏不见了」。 */
 const sidebarHidden = computed(() => app.sidebarMode === 'hidden')
@@ -109,18 +119,24 @@ onMounted(() => void app.boot())
         <span class="fill" />
         <button type="button" class="ro-link" @click="app.setTool('settings')">去「设置 → 注册」</button>
       </div>
-      <main class="content">
-        <template v-if="current">
-          <ProjectWelcome v-if="awaitingProject" />
-          <component
-            v-else
-            :is="current.component"
-            :key="viewKey"
-            v-bind="current.props ?? {}"
-          />
-        </template>
-        <el-empty v-else description="这个工具还没实现" />
-      </main>
+      <div class="workspace-row">
+        <main class="content">
+          <div class="view-host" :style="viewHostStyle">
+            <template v-if="current">
+              <ProjectWelcome v-if="awaitingProject" />
+              <component
+                v-else
+                :is="current.component"
+                :key="viewKey"
+                v-bind="current.props ?? {}"
+              />
+            </template>
+            <el-empty v-else description="这个工具还没实现" />
+          </div>
+        </main>
+        <!-- 数据工具台停靠在主内容右侧（方案 B）：标题栏仍在它上面，状态栏仍在它下面 -->
+        <DataToolsBench />
+      </div>
       <footer class="statusbar" :class="app.statusKind">
         <span class="text" :title="app.status">{{ app.status }}</span>
         <span class="fill" />
@@ -168,7 +184,17 @@ onMounted(() => void app.boot())
   box-shadow: var(--shadow-sidebar);
 }
 
+/* 内容区 + 右侧数据工具台并排；工具台展开时压主内容，不遮标题栏/状态栏 */
+.workspace-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
 .content {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -176,6 +202,21 @@ onMounted(() => void app.boot())
   flex-direction: column;
   overflow: hidden;
   background: var(--color-surface);
+}
+
+/* 字号缩放层：只由 zoom 缩放内部字号，自身仍铺满内容区 */
+.view-host {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
 }
 
 /* 离线注册只读提示条：内容区顶部一条，切页时一直在 */
@@ -195,7 +236,7 @@ onMounted(() => void app.boot())
 .ro-badge {
   flex: none;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 5px;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.4px;

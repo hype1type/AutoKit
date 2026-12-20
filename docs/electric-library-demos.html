@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 电器库界面优化方案</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f5f9; --panel:#ffffff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#ffffff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+
+  --k-shield:#3d6fd6; --k-shield-bg:#e9f0fd; --k-shield-bd:#bfd2f6;
+  --k-term:#b7791f; --k-term-bg:#fff4df; --k-term-bd:#f0d6a3;
+  --k-seal:#1f8a70; --k-seal-bg:#e6f6f1; --k-seal-bd:#b4e0d3;
+  --k-plug:#7a58c4; --k-plug-bg:#f0ebfc; --k-plug-bd:#d2c4f3;
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b; --warn-border:#584627;
+  --danger:#ef7069; --danger-soft:#382120; --danger-border:#5f3432;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34);
+  --k-shield:#7ea8f5; --k-shield-bg:#1e2b46; --k-shield-bd:#334c7c;
+  --k-term:#efb454; --k-term-bg:#332b1b; --k-term-bd:#5c4927;
+  --k-seal:#6fc597; --k-seal-bg:#1c3328; --k-seal-bd:#2f5b45;
+  --k-plug:#a68be8; --k-plug-bg:#2a2342; --k-plug-bd:#4a3c75;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ===== 顶部 Demo 栏 ===== */
+.appbar{position:sticky;top:0;z-index:100;min-height:58px;padding:8px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--panel) 93%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}
+.logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:11px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.scheme-tabs{display:flex;align-items:center;gap:2px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.scheme-tab{border:none;background:transparent;color:var(--muted);font-size:12px;height:29px;padding:0 12px;border-radius:6px;white-space:nowrap;transition:background .12s,color .12s;display:inline-flex;align-items:center;gap:6px}
+.scheme-tab i{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;width:17px;height:17px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line-soft);color:var(--muted)}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--panel);color:var(--accent-ink);font-weight:600;box-shadow:var(--shadow-sm)}
+.scheme-tab.active i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar-actions{display:flex;align-items:center;gap:6px}
+
+.btn{height:28px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text2);font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
+.btn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);border-color:transparent;color:var(--text)}
+.btn.sm{height:25px;padding:0 9px;font-size:11.5px;border-radius:5px}
+.btn.icon{width:28px;padding:0}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border);font-weight:600}
+.pill.accent{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:550}
+.pill.muted{background:var(--panel-3);color:var(--muted);border-color:var(--line-soft)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border);font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+
+/* ===== 页面框架 ===== */
+.intro{max-width:1360px;margin:0 auto;padding:13px 18px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.intro h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.1px}
+.intro p{margin:4px 0 0;font-size:11.5px;color:var(--muted);max-width:880px;line-height:1.6}
+.intro-tags{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:1px solid var(--line-soft);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;white-space:nowrap}
+.tag b{color:var(--accent-ink);font-weight:600}
+.shell{max-width:1360px;margin:0 auto;padding:11px 18px 34px}
+.stage-scroll{overflow-x:auto;border-radius:14px}
+.frame{min-width:1180px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;box-shadow:var(--shadow-md)}
+
+/* ===== 通用小件 ===== */
+.search{position:relative;display:flex;align-items:center;min-width:0}
+.search .i{position:absolute;left:8px;color:var(--faint);pointer-events:none}
+.search input{width:100%;height:29px;padding:0 25px 0 27px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12px;outline:none;transition:border-color .12s,box-shadow .12s}
+.search input::placeholder{color:var(--faint)}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.search .clear{position:absolute;right:5px;width:18px;height:18px;border:none;background:transparent;color:var(--faint);border-radius:50%;display:none;align-items:center;justify-content:center;font-size:13px;line-height:1;padding:0}
+.search.has-value .clear{display:inline-flex}
+.search .clear:hover{background:var(--hover);color:var(--text)}
+.chips{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.chip{height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:10.5px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:.12s}
+.chip:hover{border-color:var(--line-strong);color:var(--text)}
+.chip.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:650}
+.chip em{font-style:normal;font-size:9.5px;opacity:.72;font-family:var(--mono)}
+.chip.empty:not(.on){opacity:.5}
+.kind-badge{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.kind-护套{color:var(--k-shield);background:var(--k-shield-bg);border-color:var(--k-shield-bd)}
+.kind-端子{color:var(--k-term);background:var(--k-term-bg);border-color:var(--k-term-bd)}
+.kind-防水栓{color:var(--k-seal);background:var(--k-seal-bg);border-color:var(--k-seal-bd)}
+.kind-盲堵{color:var(--k-plug);background:var(--k-plug-bg);border-color:var(--k-plug-bd)}
+.glyph{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--kc,var(--accent));background:var(--kb,var(--accent-soft));border:1px solid var(--kbd,var(--accent-border));border-radius:10px}
+.glyph.k-护套{--kc:var(--k-shield);--kb:var(--k-shield-bg);--kbd:var(--k-shield-bd)}
+.glyph.k-端子{--kc:var(--k-term);--kb:var(--k-term-bg);--kbd:var(--k-term-bd)}
+.glyph.k-防水栓{--kc:var(--k-seal);--kb:var(--k-seal-bg);--kbd:var(--k-seal-bd)}
+.glyph.k-盲堵{--kc:var(--k-plug);--kb:var(--k-plug-bg);--kbd:var(--k-plug-bd)}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld label{font-size:10.5px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:4px}
+.fld label em{font-style:normal;font-weight:400;color:var(--faint);font-size:9.5px}
+.fld input,.fld select,.fld textarea{width:100%;min-width:0;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12px;outline:none;transition:border-color .1s,box-shadow .1s}
+.fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.fld input.mono{font-family:var(--mono);font-weight:650}
+.fld input[disabled]{background:var(--panel-2);color:var(--muted);cursor:not-allowed}
+.empty-box{padding:24px 12px;text-align:center;color:var(--faint);font-size:11.5px;line-height:1.7}
+.empty-box b{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:var(--text);color:var(--panel);padding:7px 14px;border-radius:8px;font-size:12px;box-shadow:var(--shadow-md);transition:.18s;z-index:999}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ===== 方案 A：双栏精修工作台 ===== */
+.a-wrap{height:100%;display:flex;flex-direction:column}
+.a-top{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.a-top-title{display:flex;align-items:center;gap:8px;min-width:0}
+.a-top-title h2{margin:0;font-size:13px;font-weight:650;white-space:nowrap}
+.a-top-title span{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.a-top .push,.push{margin-left:auto}
+.a-body{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);gap:8px;padding:8px}
+.a-rail{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.a-rail-head{padding:10px 10px 7px;display:flex;align-items:center;gap:6px}
+.a-rail-head b{font-size:12px;font-weight:650}
+.a-rail-head span{margin-left:auto;font-size:10px;color:var(--faint);font-family:var(--mono)}
+.a-cats{display:flex;flex-wrap:wrap;gap:4px;padding:0 9px 8px;border-bottom:1px solid var(--line-soft)}
+.a-list{flex:1;min-height:0;overflow:auto;padding:4px 6px 8px}
+.a-group-head{display:flex;align-items:center;gap:5px;padding:8px 5px 4px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.3px}
+.a-group-head em{font-style:normal;font-family:var(--mono);font-weight:500;color:var(--faint);margin-left:auto}
+.a-item{border:1px solid transparent;border-radius:7px;padding:6px 8px;cursor:pointer;transition:.1s;margin-bottom:2px}
+.a-item:hover{background:var(--hover)}
+.a-item.active{background:var(--accent-soft);border-color:var(--accent-border);box-shadow:inset 2px 0 0 var(--accent)}
+.a-item-l1{display:flex;align-items:center;gap:6px;min-width:0}
+.a-item-code{font-family:var(--mono);font-size:11.5px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-item-l2{display:flex;align-items:center;gap:6px;margin-top:2px;min-width:0}
+.a-item-name{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.a-item-extra{font-size:10px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
+.a-item.active .a-item-name{color:var(--text)}
+.a-detail{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0;min-height:0;overflow:auto}
+.a-detail-inner{padding:12px 14px 16px;display:flex;flex-direction:column;gap:10px}
+.a-hero{display:flex;align-items:center;gap:11px}
+.a-hero .glyph{width:54px;height:46px}
+.a-hero-main{min-width:0;flex:1}
+.a-hero-line1{display:flex;align-items:center;gap:7px;min-width:0}
+.a-hero-code{font-family:var(--mono);font-size:15px;font-weight:700;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-hero-name{font-size:12.5px;color:var(--text2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-hero-tags{display:flex;align-items:center;gap:5px;margin-top:5px;flex-wrap:wrap}
+.a-hero-actions{display:flex;align-items:center;gap:5px;flex:none}
+.a-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.a-stat{border:1px solid var(--line-soft);background:var(--panel-2);border-radius:8px;padding:7px 9px;min-width:0}
+.a-stat span{display:block;font-size:10px;color:var(--faint);white-space:nowrap}
+.a-stat b{display:block;font-size:13px;font-weight:650;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-stat b small{font-size:10px;font-weight:400;color:var(--muted);margin-left:2px}
+.a-card{border:1px solid var(--line);border-radius:9px;background:var(--panel);overflow:hidden}
+.a-card-head{display:flex;align-items:center;gap:7px;padding:7px 10px;background:var(--panel-2);border-bottom:1px solid var(--line-soft);font-size:11.5px;font-weight:650}
+.a-card-head .note{font-weight:400;color:var(--faint);font-size:10px}
+.a-card-head .push{margin-left:auto;font-weight:400}
+.a-card-body{padding:9px 10px 10px}
+.a-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px}
+.a-fields .span2{grid-column:span 2}
+.a-fields .span3{grid-column:span 3}
+.a-hint{display:flex;align-items:flex-start;gap:6px;margin-top:8px;padding:6px 8px;border-radius:6px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink);font-size:10.5px;line-height:1.55}
+.a-hint b{flex:none}
+.a-rel-tabs{display:flex;align-items:center;gap:4px;margin-bottom:7px}
+.a-rel-tab{height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:4px}
+.a-rel-tab b{font-family:var(--mono);font-size:10px;font-weight:600}
+.a-rel-tab.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:650}
+.a-rel-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.a-rel-item{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--line-soft);border-radius:7px;cursor:pointer;transition:.1s;min-width:0}
+.a-rel-item:hover{border-color:var(--line-strong);background:var(--hover)}
+.a-rel-item .mono{font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-rel-item .rel-name{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.a-rel-item .rel-spec{font-size:10px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
+
+/* ===== 方案 B：分类导览 + 卡片矩阵 ===== */
+.b-wrap{height:100%;display:flex;flex-direction:column}
+.b-top{height:46px;flex:none;display:flex;align-items:center;gap:9px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.b-top .search{width:280px}
+.b-top-title{display:flex;align-items:center;gap:7px;margin-right:4px}
+.b-top-title h2{margin:0;font-size:13px;font-weight:650;white-space:nowrap}
+.b-body{flex:1;min-height:0;display:grid;grid-template-columns:190px minmax(0,1fr) 330px;gap:0}
+.b-cats{background:var(--panel-2);border-right:1px solid var(--line);padding:10px 9px;display:flex;flex-direction:column;gap:3px;min-height:0;overflow:auto}
+.b-cats-title{font-size:10px;font-weight:700;color:var(--faint);letter-spacing:.5px;padding:2px 6px 5px}
+.b-cat{display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text2);font-size:12px;text-align:left;transition:.1s}
+.b-cat:hover{background:var(--hover)}
+.b-cat.on{background:var(--panel);border-color:var(--line);color:var(--accent-ink);font-weight:650;box-shadow:var(--shadow-sm)}
+.b-cat-dot{width:8px;height:8px;border-radius:2px;flex:none;background:var(--muted)}
+.b-cat-dot.k-护套{background:var(--k-shield)} .b-cat-dot.k-端子{background:var(--k-term)} .b-cat-dot.k-防水栓{background:var(--k-seal)} .b-cat-dot.k-盲堵{background:var(--k-plug)}
+.b-cat em{font-style:normal;font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-left:auto}
+.b-cat.on em{color:var(--accent)}
+.b-cat-divider{height:1px;background:var(--line-soft);margin:7px 4px}
+.b-series{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px}
+.b-series .chip{height:23px;font-size:10.5px}
+.b-main{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.b-main-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+.b-main-head b{font-size:12px;font-weight:650}
+.b-main-head span{font-size:10.5px;color:var(--faint)}
+.b-grid{flex:1;min-height:0;overflow:auto;padding:0 12px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start}
+.b-card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:9px;cursor:pointer;transition:.12s;min-width:0;display:flex;flex-direction:column;gap:6px;position:relative}
+.b-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm);transform:translateY(-1px)}
+.b-card.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);background:color-mix(in srgb,var(--accent-soft) 24%,var(--panel))}
+.b-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:5px}
+.b-card .glyph{width:48px;height:40px}
+.b-card-code{font-family:var(--mono);font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.b-card-name{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-card-specs{display:flex;flex-wrap:wrap;gap:3px;margin-top:1px}
+.b-spec{font-size:9.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--line-soft);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.b-card-foot{display:flex;align-items:center;gap:5px;padding-top:6px;border-top:1px solid var(--line-soft);font-size:10px;color:var(--faint)}
+.b-card-foot .m{border:none;background:var(--panel-3);color:var(--muted);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-weight:600}
+.b-card-foot .push{font-family:var(--mono)}
+.b-inspector{background:var(--panel);border-left:1px solid var(--line);min-width:0;min-height:0;overflow:auto}
+.b-inspector-inner{padding:12px 12px 16px;display:flex;flex-direction:column;gap:10px}
+.b-insp-hero{display:flex;align-items:center;gap:9px}
+.b-insp-hero .glyph{width:48px;height:42px}
+.b-insp-code{font-family:var(--mono);font-size:13.5px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-insp-name{font-size:11.5px;color:var(--text2);margin-top:2px;line-height:1.4}
+.b-insp-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.b-insp-stat{background:var(--panel-2);border:1px solid var(--line-soft);border-radius:7px;padding:6px 8px}
+.b-insp-stat span{display:block;font-size:9.5px;color:var(--faint)}
+.b-insp-stat b{display:block;font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-sec-title{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:650;padding-bottom:5px;border-bottom:1px solid var(--line-soft)}
+.b-sec-title .push{margin-left:auto;font-family:var(--mono);font-size:10px;font-weight:500;color:var(--faint)}
+.b-mini-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+.b-mini-fields .fld input{height:28px;font-size:11px}
+.b-rel-list{display:flex;flex-direction:column;gap:4px}
+.b-rel-item{display:flex;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--line-soft);border-radius:6px;cursor:pointer;min-width:0}
+.b-rel-item:hover{background:var(--hover);border-color:var(--line-strong)}
+.b-rel-item .mono{font-size:10.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-rel-item .rel-name{font-size:10px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ===== 方案 C：数据表工作台 ===== */
+.c-wrap{height:100%;display:flex;flex-direction:column}
+.c-top{flex:none;padding:10px 12px 8px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+.c-title h2{margin:0;font-size:13.5px;font-weight:650;white-space:nowrap}
+.c-title p{margin:2px 0 0;font-size:10.5px;color:var(--faint);white-space:nowrap}
+.c-kpis{display:flex;align-items:center;gap:6px;margin-left:auto}
+.c-kpi{display:flex;align-items:baseline;gap:5px;border:1px solid var(--line-soft);background:var(--panel-2);border-radius:7px;padding:4px 9px;height:34px}
+.c-kpi span{font-size:10px;color:var(--faint);white-space:nowrap}
+.c-kpi b{font-size:14px;font-weight:700;font-family:var(--mono)}
+.c-kpi.warn b{color:var(--warn)}
+.c-tools{flex:none;display:flex;align-items:center;gap:8px;padding:7px 12px;background:var(--panel-2);border-bottom:1px solid var(--line)}
+.c-tools .search{width:230px}
+.c-tools .chips{flex:1;min-width:0}
+.c-table-wrap{flex:1;min-height:0;overflow:auto;background:var(--panel)}
+.c-table{width:100%;border-collapse:separate;border-spacing:0;font-size:11.5px}
+.c-table th{position:sticky;top:0;z-index:2;text-align:left;font-size:10px;font-weight:650;color:var(--faint);letter-spacing:.2px;background:var(--panel-2);border-bottom:1px solid var(--line);padding:6px 10px;white-space:nowrap}
+.c-table td{padding:7px 10px;border-bottom:1px solid var(--line-soft);vertical-align:middle;white-space:nowrap}
+.c-row{cursor:pointer}
+.c-row:hover td{background:var(--hover)}
+.c-row.active td{background:var(--accent-soft)}
+.c-row.active td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.c-code{font-family:var(--mono);font-weight:650}
+.c-name{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.c-spec{color:var(--muted);font-size:11px}
+.c-num{font-family:var(--mono);color:var(--muted);font-size:11px}
+.c-dock{flex:none;height:238px;background:var(--panel);border-top:1px solid var(--line);display:grid;grid-template-columns:255px minmax(0,1fr) 300px;gap:0;min-height:0}
+.c-dock-part{padding:11px 13px;display:flex;align-items:flex-start;gap:10px;border-right:1px solid var(--line-soft);min-width:0}
+.c-dock-part .glyph{width:52px;height:46px}
+.c-dock-code{font-family:var(--mono);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-dock-name{font-size:11.5px;color:var(--text2);margin-top:3px;line-height:1.45}
+.c-dock-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.c-dock-fields{padding:11px 13px;border-right:1px solid var(--line-soft);min-width:0;overflow:auto}
+.c-field-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 9px}
+.c-field-grid .fld input{height:28px;font-size:11px}
+.c-dock-rel{padding:11px 13px;min-width:0;overflow:auto}
+.c-dock-rel .b-rel-list{margin-top:6px}
+.c-dock-actions{display:flex;gap:5px;margin-top:8px}
+@media (max-width:1360px){.frame{height:740px}}
+</style>
+</head>
+<body>
+<div class="appbar">
+  <div class="brand">
+    <div class="logo">CR</div>
+    <div>
+      <div class="brand-title">CarRe · 电器库界面优化方案</div>
+      <div class="brand-sub">3 个可交互 Demo · 搜索 / 切换类别 / 点击条目体验联动</div>
+    </div>
+  </div>
+  <div class="scheme-tabs" id="scheme-tabs">
+    <button class="scheme-tab active" data-scheme="a"><i>A</i>双栏精修工作台</button>
+    <button class="scheme-tab" data-scheme="b"><i>B</i>分类导览 + 卡片矩阵</button>
+    <button class="scheme-tab" data-scheme="c"><i>C</i>数据表工作台</button>
+  </div>
+  <div class="bar-actions">
+    <button class="btn ghost sm" data-reset>重置筛选</button>
+    <button class="btn sm" id="theme-btn" title="切换明暗主题">◐ 深色</button>
+  </div>
+</div>
+
+<div class="intro">
+  <div>
+    <h1 id="intro-title"></h1>
+    <p id="intro-desc"></p>
+  </div>
+  <div class="intro-tags" id="intro-tags"></div>
+</div>
+
+<div class="shell">
+  <div class="stage-scroll">
+    <div class="frame" id="stage">
+
+      <!-- ===== 方案 A ===== -->
+      <section class="a-wrap" data-frame="a">
+        <div class="a-top">
+          <div class="a-top-title">
+            <h2>电器库</h2>
+            <span>厂家件 · 护套 / 端子 / 防水栓 / 盲堵</span>
+          </div>
+          <span class="push"></span>
+          <button class="btn sm" data-toast="批量导入：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 10V3m0 0L5.5 5.5M8 3l2.5 2.5M3 10.5V13h10v-2.5"/></svg>批量导入</button>
+          <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
+          <button class="btn sm" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+          <button class="btn sm primary" data-toast="保存：演示占位">保存</button>
+          <button class="btn sm ghost" data-toast="删除：演示占位">删除</button>
+        </div>
+        <div class="a-body">
+          <aside class="a-rail">
+            <div class="a-rail-head">
+              <b>电器件</b>
+              <span id="a-total"></span>
+            </div>
+            <div class="search" style="margin:0 9px 8px">
+              <svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+              <input data-search placeholder="搜索件号 / 名称 / 系列" autocomplete="off">
+              <button class="clear" data-clear-search title="清空">×</button>
+            </div>
+            <div class="a-cats" id="a-cats"></div>
+            <div class="a-list" id="a-list"></div>
+          </aside>
+          <main class="a-detail" id="a-detail"></main>
+        </div>
+      </section>
+
+      <!-- ===== 方案 B ===== -->
+      <section class="b-wrap" data-frame="b" hidden>
+        <div class="b-top">
+          <div class="b-top-title">
+            <h2>电器库</h2>
+            <span class="pill muted">厂家件</span>
+          </div>
+          <div class="search">
+            <svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+            <input data-search placeholder="搜索件号 / 名称 / 系列" autocomplete="off">
+            <button class="clear" data-clear-search title="清空">×</button>
+          </div>
+          <span class="push"></span>
+          <button class="btn sm" data-toast="批量导入：演示占位">批量导入</button>
+          <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
+          <button class="btn sm primary" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+        </div>
+        <div class="b-body">
+          <aside class="b-cats" id="b-cats"></aside>
+          <main class="b-main">
+            <div class="b-main-head">
+              <b id="b-summary-title"></b>
+              <span id="b-summary-sub"></span>
+              <span class="push"></span>
+              <span class="pill muted" id="b-sort">按类别分组</span>
+            </div>
+            <div class="b-grid" id="b-grid"></div>
+          </main>
+          <aside class="b-inspector" id="b-inspector"></aside>
+        </div>
+      </section>
+
+      <!-- ===== 方案 C ===== -->
+      <section class="c-wrap" data-frame="c" hidden>
+        <div class="c-top">
+          <div class="c-title">
+            <h2>电器库</h2>
+            <p>厂家件主数据 · 批量维护视图</p>
+          </div>
+          <div class="c-kpis" id="c-kpis"></div>
+        </div>
+        <div class="c-tools">
+          <div class="search">
+            <svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+            <input data-search placeholder="搜索件号 / 名称" autocomplete="off">
+            <button class="clear" data-clear-search title="清空">×</button>
+          </div>
+          <div class="chips" id="c-cats"></div>
+          <button class="btn sm" data-toast="批量导入：演示占位">批量导入</button>
+          <button class="btn sm" data-toast="批量补齐：演示占位">批量补齐</button>
+          <button class="btn sm primary" data-toast="新增电器件：演示占位"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>新增</button>
+        </div>
+        <div class="c-table-wrap">
+          <table class="c-table">
+            <thead>
+              <tr>
+                <th style="width:200px">件号</th>
+                <th>名称</th>
+                <th style="width:86px">类别</th>
+                <th style="width:62px">系列</th>
+                <th style="width:230px">关键规格</th>
+                <th style="width:72px">适配</th>
+                <th style="width:78px">状态</th>
+              </tr>
+            </thead>
+            <tbody id="c-rows"></tbody>
+          </table>
+        </div>
+        <section class="c-dock" id="c-dock"></section>
+      </section>
+
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 数据 ================= */
+const PART_KINDS = ['护套', '端子', '防水栓', '盲堵'];
+const PARTS = [
+  { code:'DJ7021-6.3-21', name:'2 孔 6.3 扁平护套（插座）', kind:'护套', series:'6.3', cavities:2, gender:'插座', sealing:'防水', remark:'' },
+  { code:'DJ7041-6.3-11', name:'4 孔 6.3 扁平护套（插头）', kind:'护套', series:'6.3', cavities:4, gender:'插头', sealing:'防水', remark:'' },
+  { code:'DJ7061-6.3-21', name:'6 孔 6.3 扁平护套（插座）', kind:'护套', series:'6.3', cavities:6, gender:'插座', sealing:'防水', remark:'' },
+  { code:'DJ7011-6.3-21', name:'1 孔 6.3 扁平护套（插座）', kind:'护套', series:'6.3', cavities:1, gender:'插座', sealing:'非防水', remark:'' },
+  { code:'DJ7021-1.5-11', name:'2 孔 1.5 扁平护套（插头）', kind:'护套', series:'1.5', cavities:2, gender:'插头', sealing:'防水', remark:'' },
+  { code:'DJ7041-1.8-11', name:'4 孔 1.8 扁平护套（插头）', kind:'护套', series:'1.8', cavities:4, gender:'插头', sealing:'非防水', remark:'' },
+  { code:'DJ621-E6.3B', name:'6.3 片形插座端子', kind:'端子', series:'6.3', gender:'插座', wireLo:0.75, wireHi:1.5, currentA:15, remark:'' },
+  { code:'DJ621-A6.3', name:'6.3 片形插座端子（细线）', kind:'端子', series:'6.3', gender:'插座', wireLo:0.5, wireHi:1.0, currentA:15, remark:'' },
+  { code:'DJ621-B6.3', name:'6.3 片形插座端子（超细线）', kind:'端子', series:'6.3', gender:'插座', wireLo:0.35, wireHi:0.5, currentA:10, remark:'' },
+  { code:'DJ621-1.5A', name:'1.5 片形插座端子', kind:'端子', series:'1.5', gender:'插座', wireLo:0.35, wireHi:0.75, currentA:8, remark:'' },
+  { code:'DJ611-1.5A', name:'1.5 片形插片端子', kind:'端子', series:'1.5', gender:'插头', wireLo:0.35, wireHi:0.75, currentA:8, remark:'' },
+  { code:'DJ621-1.8A', name:'1.8 片形插座端子', kind:'端子', series:'1.8', gender:'插座', wireLo:0.5, wireHi:1.0, currentA:null, remark:'额定电流待厂家资料确认' },
+  { code:'S-6.3-1.5', name:'6.3 系列防水栓（1.0–1.5 mm²）', kind:'防水栓', series:'6.3', wireLo:1.0, wireHi:1.5, sealing:'防水', remark:'' },
+  { code:'S-1.5-0.75', name:'1.5 系列防水栓（0.35–0.75 mm²）', kind:'防水栓', series:'1.5', wireLo:0.35, wireHi:0.75, sealing:'防水', remark:'' },
+  { code:'S-1.8-1.0', name:'1.8 系列防水栓（0.5–1.0 mm²）', kind:'防水栓', series:'1.8', wireLo:0.5, wireHi:1.0, sealing:'防水', remark:'' },
+  { code:'B-6.3-2', name:'6.3 系列盲堵', kind:'盲堵', series:'6.3', gender:'无线', remark:'' },
+  { code:'B-1.5-1', name:'1.5 系列盲堵', kind:'盲堵', series:'1.5', gender:'无线', remark:'' },
+];
+
+const SCHEMES = {
+  a: {
+    title:'方案 A · 双栏精修工作台',
+    desc:'左栏保留「分类 + 件清单」的熟悉结构，但把类别收成可换行计数标签，并按类别分组；右栏重做成三张卡片：身份与关键指标、基本信息、适配关系，复杂字段有了明确分组，仍适合日常逐条编辑。',
+    tags:['结构分区','关系可视化','适合日常编辑']
+  },
+  b: {
+    title:'方案 B · 分类导览 + 卡片矩阵',
+    desc:'左侧是带类别色的竖向导览（附系列快捷筛选），中间用器件卡片墙展示，每张卡自带类别图形、关键规格与适配数量；右侧固定检查器，点选任何卡片即刻联动，浏览和选型更直觉。',
+    tags:['类别色区分','卡片浏览','侧栏检查器']
+  },
+  c: {
+    title:'方案 C · 数据表工作台',
+    desc:'顶部是库健康度指标，主体是紧凑的数据表（件号 / 名称 / 类别 / 系列 / 规格 / 适配 / 状态），底部停靠当前选中件的详情坞；适合批量录入、批量补齐和快速核对整个库。',
+    tags:['高信息密度','批量维护','表格扫描']
+  }
+};
+
+const state = { scheme:'a', query:'', kind:'', series:'', active:PARTS[0].code, relTab:'端子' };
+
+/* ================= 工具函数 ================= */
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"]/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]));
+}
+function fmtWire(value) {
+  if (value === null || value === undefined) return '';
+  return Number(value).toFixed(2).replace(/\.?0+$/, '');
+}
+function wireRange(part) {
+  const lo = fmtWire(part.wireLo);
+  const hi = fmtWire(part.wireHi);
+  if (!lo && !hi) return '不限线径';
+  if (!lo) return `≤ ${hi} mm²`;
+  if (!hi) return `≥ ${lo} mm²`;
+  return `${lo}–${hi} mm²`;
+}
+function matchesQuery(part, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [part.code, part.name, part.kind, part.series, part.gender, part.sealing]
+    .filter(Boolean).some((text) => String(text).toLowerCase().includes(q));
+}
+function filteredParts() {
+  return PARTS.filter((part) =>
+    matchesQuery(part, state.query) &&
+    (!state.kind || part.kind === state.kind) &&
+    (!state.series || part.series === state.series)
+  );
+}
+function queryAndSeriesParts() {
+  return PARTS.filter((part) => matchesQuery(part, state.query) && (!state.series || part.series === state.series));
+}
+function kindCounts() {
+  const base = queryAndSeriesParts();
+  const map = { '': base.length };
+  PART_KINDS.forEach((kind) => { map[kind] = base.filter((part) => part.kind === kind).length; });
+  return map;
+}
+function activePart() {
+  return PARTS.find((part) => part.code === state.active) || null;
+}
+function ensureActive() {
+  const rows = filteredParts();
+  if (!rows.some((part) => part.code === state.active)) {
+    state.active = rows[0] ? rows[0].code : '';
+  }
+}
+function seriesList() {
+  return [...new Set(PARTS.map((part) => part.series))].sort((a, b) => Number(a) - Number(b));
+}
+function specChips(part) {
+  const list = [];
+  if (part.kind === '护套') {
+    list.push(`${part.cavities} 孔`, `系列 ${part.series}`, part.gender);
+    if (part.sealing) list.push(part.sealing);
+  } else if (part.kind === '端子') {
+    list.push(`系列 ${part.series}`, wireRange(part), part.currentA == null ? '电流待补' : `${part.currentA} A`, part.gender);
+  } else if (part.kind === '防水栓') {
+    list.push(`系列 ${part.series}`, wireRange(part), part.sealing || '防水');
+  } else {
+    list.push(`系列 ${part.series}`, part.gender || '通用');
+  }
+  return list;
+}
+function specLine(part) {
+  return specChips(part).join(' · ');
+}
+function relTargets(part, targetKind) {
+  return PARTS.filter((item) => item.kind === targetKind && item.series === part.series && item.code !== part.code);
+}
+function hostsOf(part) {
+  return PARTS.filter((item) => item.kind === '护套' && (
+    item.series === part.series || (item.fits && item.fits.split(/[、,，\s]+/).includes(part.code))
+  ));
+}
+function relationTotal(part) {
+  if (!part) return 0;
+  if (part.kind === '护套') return PART_KINDS.slice(1).reduce((sum, kind) => sum + relTargets(part, kind).length, 0);
+  return hostsOf(part).length;
+}
+function statusOf(part) {
+  if (!part) return { text:'—', cls:'muted' };
+  if (part.kind === '端子' && part.currentA == null) return { text:'待补齐', cls:'warn' };
+  if (part.kind === '护套' && !part.cavities) return { text:'待补齐', cls:'warn' };
+  if (part.kind === '防水栓' && (part.wireLo == null || part.wireHi == null)) return { text:'待补齐', cls:'warn' };
+  return { text:'完整', cls:'ok' };
+}
+
+/* ================= 图形 ================= */
+function designGlyph(part, cls='') {
+  const kindClass = `k-${part.kind}`;
+  let inner = '';
+  if (part.kind === '护套') {
+    const count = Math.max(1, Math.min(6, Number(part.cavities) || 1));
+    const cols = count <= 2 ? count : Math.ceil(count / 2);
+    const rows = count <= 2 ? 1 : 2;
+    const dots = [];
+    for (let i = 0; i < count; i += 1) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = 32 - ((cols - 1) * 7) / 2 + col * 7;
+      const y = 25 - ((rows - 1) * 7) / 2 + row * 7;
+      dots.push(`<rect x="${x - 2.2}" y="${y - 2.2}" width="4.4" height="4.4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/>`);
+    }
+    inner = `<rect x="12" y="12" width="40" height="26" rx="5" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M18 12v-4h8v4M38 12v-4h8v4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+      ${dots.join('')}`;
+  } else if (part.kind === '端子') {
+    inner = `<path d="M12 25h17l6-7h17v14H35l-6-7H12z" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      <rect x="15" y="20.5" width="15" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>
+      <path d="M43 20h5v10h-5" fill="none" stroke="currentColor" stroke-width="1.3"/>`;
+  } else if (part.kind === '防水栓') {
+    inner = `<circle cx="32" cy="25" r="13" fill="currentColor" fill-opacity=".06" stroke="currentColor" stroke-width="1.6"/>
+      <circle cx="32" cy="25" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <circle cx="32" cy="25" r="3.2" fill="none" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M12 25h4M48 25h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>`;
+  } else {
+    inner = `<rect x="14" y="14" width="36" height="22" rx="6" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M20 20h24M20 25h24M20 30h24" stroke="currentColor" stroke-width="1.1" opacity=".55"/>
+      <path d="M27 14v-4h10v4" fill="none" stroke="currentColor" stroke-width="1.3"/>`;
+  }
+  return `<span class="glyph ${kindClass} ${cls}"><svg width="64" height="48" viewBox="0 0 64 48" aria-hidden="true">${inner}</svg></span>`;
+}
+
+/* ================= 方案 A ================= */
+function renderA() {
+  const counts = kindCounts();
+  const rows = filteredParts();
+  const part = activePart();
+  document.querySelector('#a-total').textContent = `${rows.length} / ${PARTS.length}`;
+
+  const cats = [
+    `<button class="chip ${state.kind === '' ? 'on' : ''} ${counts[''] === 0 ? 'empty' : ''}" data-kind="">全部 <em>${counts['']}</em></button>`,
+    ...PART_KINDS.map((kind) => `<button class="chip ${state.kind === kind ? 'on' : ''} ${counts[kind] === 0 ? 'empty' : ''}" data-kind="${kind}">${kind} <em>${counts[kind]}</em></button>`)
+  ].join('');
+  document.querySelector('#a-cats').innerHTML = cats;
+
+  let listHtml = '';
+  if (!rows.length) {
+    listHtml = `<div class="empty-box"><b>没有匹配的电器件</b>换个关键词，或清空搜索与类别筛选</div>`;
+  } else if (state.kind) {
+    listHtml = rows.map((item) => aItemHtml(item)).join('');
+  } else {
+    PART_KINDS.forEach((kind) => {
+      const group = rows.filter((item) => item.kind === kind);
+      if (!group.length) return;
+      listHtml += `<div class="a-group-head"><span>${kind}</span><em>${group.length}</em></div>`;
+      listHtml += group.map((item) => aItemHtml(item)).join('');
+    });
+  }
+  document.querySelector('#a-list').innerHTML = listHtml;
+
+  const detail = document.querySelector('#a-detail');
+  if (!part) {
+    detail.innerHTML = `<div class="empty-box" style="padding:80px 20px"><b>没有选中的电器件</b>从左侧挑选一条，或清空筛选条件</div>`;
+    return;
+  }
+  const stats = aStats(part);
+  const fields = aFields(part);
+  const relHtml = aRelations(part);
+  const status = statusOf(part);
+  detail.innerHTML = `
+    <div class="a-detail-inner">
+      <header class="a-hero">
+        ${designGlyph(part)}
+        <div class="a-hero-main">
+          <div class="a-hero-line1">
+            <span class="a-hero-code">${esc(part.code)}</span>
+            <span class="kind-badge kind-${part.kind}">${part.kind}</span>
+          </div>
+          <div class="a-hero-name">${esc(part.name)}</div>
+          <div class="a-hero-tags">
+            <span class="pill ${status.cls}">${status.text}</span>
+            <span class="pill muted">系列 ${esc(part.series)}</span>
+            ${part.sealing ? `<span class="pill muted">${esc(part.sealing)}</span>` : ''}
+          </div>
+        </div>
+        <div class="a-hero-actions">
+          <button class="btn sm" data-toast="已复制件号 ${esc(part.code)}">复制件号</button>
+          <button class="btn sm ghost" data-toast="更多操作：演示占位">···</button>
+        </div>
+      </header>
+
+      <div class="a-stats">
+        ${stats.map((stat) => `<div class="a-stat"><span>${stat.label}</span><b title="${esc(stat.value)}">${esc(stat.value)}${stat.unit ? `<small>${stat.unit}</small>` : ''}</b></div>`).join('')}
+      </div>
+
+      <section class="a-card">
+        <div class="a-card-head">
+          <span>基本信息</span>
+          <span class="note">件号与名称是列表和物料清单的主索引</span>
+          <span class="push pill muted">只读预览</span>
+        </div>
+        <div class="a-card-body">
+          <div class="a-fields">${fields}</div>
+          <div class="a-hint"><b>件号规则</b><span>DJ 系列件号可自动解析系列、孔数、公母和线径；批量导入与界面解析走同一套规则，避免两边结果不一致。</span></div>
+        </div>
+      </section>
+
+      <section class="a-card">
+        <div class="a-card-head">
+          <span>适配关系</span>
+          <span class="note">${part.kind === '护套' ? '同系列自动匹配，也可在「适配覆盖」中显式指定' : '同系列护套自动列出，跨系列需写进「适配覆盖」'}</span>
+        </div>
+        <div class="a-card-body">${relHtml}</div>
+      </section>
+    </div>`;
+}
+function aItemHtml(item) {
+  const active = item.code === state.active ? 'active' : '';
+  return `<article class="a-item ${active}" data-code="${esc(item.code)}">
+    <div class="a-item-l1">
+      <span class="a-item-code">${esc(item.code)}</span>
+      <span class="kind-badge kind-${item.kind}" style="margin-left:auto">${item.kind}</span>
+    </div>
+    <div class="a-item-l2">
+      <span class="a-item-name">${esc(item.name)}</span>
+      <span class="a-item-extra">${item.kind === '护套' ? `${item.cavities} 孔` : (item.kind === '端子' ? `${item.currentA == null ? '—' : item.currentA + ' A'}` : partExtra(item))}</span>
+    </div>
+  </article>`;
+}
+function partExtra(part) {
+  if (part.kind === '防水栓') return wireRange(part);
+  return part.gender || '';
+}
+function aStats(part) {
+  if (part.kind === '护套') {
+    return [
+      { label:'孔数', value:String(part.cavities ?? '—'), unit:'孔' },
+      { label:'系列', value:part.series || '—' },
+      { label:'公母', value:part.gender || '—' },
+      { label:'适配件', value:String(relationTotal(part)), unit:'件' },
+    ];
+  }
+  if (part.kind === '端子') {
+    return [
+      { label:'系列', value:part.series || '—' },
+      { label:'适用线径', value:wireRange(part) },
+      { label:'额定电流', value:part.currentA == null ? '待补' : String(part.currentA), unit:part.currentA == null ? '' : 'A' },
+      { label:'可装护套', value:String(relationTotal(part)), unit:'种' },
+    ];
+  }
+  if (part.kind === '防水栓') {
+    return [
+      { label:'系列', value:part.series || '—' },
+      { label:'适用线径', value:wireRange(part) },
+      { label:'防护', value:part.sealing || '防水' },
+      { label:'可装护套', value:String(relationTotal(part)), unit:'种' },
+    ];
+  }
+  return [
+    { label:'系列', value:part.series || '—' },
+    { label:'公母', value:part.gender || '通用' },
+    { label:'可装护套', value:String(relationTotal(part)), unit:'种' },
+  ];
+}
+function aFields(part) {
+  const disabled = 'disabled';
+  let html = `
+    <label class="fld"><label>件号</label><input class="mono" value="${esc(part.code)}" ${disabled}></label>
+    <label class="fld"><label>类别</label><input value="${esc(part.kind)}" ${disabled}></label>
+    <label class="fld"><label>系列</label><input value="${esc(part.series || '')}" ${disabled}></label>
+    <label class="fld span2"><label>名称</label><input value="${esc(part.name)}" ${disabled}></label>
+    <label class="fld"><label>公母</label><input value="${esc(part.gender || '')}" placeholder="—" ${disabled}></label>`;
+  if (part.kind === '护套') {
+    html += `
+      <label class="fld"><label>孔数</label><input value="${esc(part.cavities ?? '')}" ${disabled}></label>
+      <label class="fld"><label>防护</label><input value="${esc(part.sealing || '')}" placeholder="—" ${disabled}></label>
+      <label class="fld"><label>备注</label><input value="${esc(part.remark || '')}" placeholder="—" ${disabled}></label>`;
+  } else if (part.kind === '端子') {
+    html += `
+      <label class="fld"><label>线径下限</label><input value="${esc(fmtWire(part.wireLo) || '—')}" ${disabled}></label>
+      <label class="fld"><label>线径上限</label><input value="${esc(fmtWire(part.wireHi) || '—')}" ${disabled}></label>
+      <label class="fld"><label>额定电流</label><input value="${part.currentA == null ? '待补' : esc(part.currentA) + ' A'}" ${disabled}></label>`;
+  } else if (part.kind === '防水栓') {
+    html += `
+      <label class="fld"><label>线径下限</label><input value="${esc(fmtWire(part.wireLo) || '—')}" ${disabled}></label>
+      <label class="fld"><label>线径上限</label><input value="${esc(fmtWire(part.wireHi) || '—')}" ${disabled}></label>
+      <label class="fld"><label>防护</label><input value="${esc(part.sealing || '')}" placeholder="—" ${disabled}></label>`;
+  } else {
+    html += `<label class="fld span2"><label>备注</label><input value="${esc(part.remark || '')}" placeholder="—" ${disabled}></label>`;
+  }
+  html += `<label class="fld span3"><label>适配覆盖 <em>点名件号后，跨系列也强制认作适配</em></label><input value="${esc(part.fits || '')}" placeholder="未设置：只按同系列匹配" ${disabled}></label>`;
+  return html;
+}
+function relationsListHtml(part, targetKind) {
+  if (part.kind === '护套') {
+    const rows = relTargets(part, targetKind);
+    if (!rows.length) return `<div class="empty-box" style="padding:12px"><b>没有适配${targetKind}</b>给${targetKind}填同一个系列，或把件号写进护套的「适配覆盖」</div>`;
+    return `<div class="a-rel-list">${rows.map((item) => `
+      <div class="a-rel-item" data-code="${esc(item.code)}">
+        <span class="mono">${esc(item.code)}</span>
+        <span class="rel-name">${esc(item.name)}</span>
+        <span class="rel-spec">${item.kind === '端子' ? (item.currentA == null ? '电流待补' : `${item.currentA} A`) : item.kind === '防水栓' ? wireRange(item) : `${item.series} 系列`}</span>
+      </div>`).join('')}</div>`;
+  }
+  const rows = hostsOf(part);
+  if (!rows.length) return `<div class="empty-box" style="padding:12px"><b>还没有护套认它</b>同系列护套会自动列出，跨系列需写进「适配覆盖」</div>`;
+  return `<div class="a-rel-list">${rows.map((item) => `
+    <div class="a-rel-item" data-code="${esc(item.code)}">
+      <span class="mono">${esc(item.code)}</span>
+      <span class="rel-name">${esc(item.name)}</span>
+      <span class="rel-spec">${item.cavities} 孔</span>
+    </div>`).join('')}</div>`;
+}
+function aRelations(part) {
+  if (part.kind === '护套') {
+    const tabs = ['端子', '防水栓', '盲堵'];
+    if (!tabs.includes(state.relTab)) state.relTab = '端子';
+    return `
+      <div class="a-rel-tabs">
+        ${tabs.map((kind) => `<button class="a-rel-tab ${state.relTab === kind ? 'on' : ''}" data-rel="${kind}">${kind}<b>${relTargets(part, kind).length}</b></button>`).join('')}
+        <span class="push" style="font-size:10px;color:var(--faint)">点击候选可切换查看</span>
+      </div>
+      ${relationsListHtml(part, state.relTab)}`;
+  }
+  return `<div class="a-rel-tabs"><span class="a-rel-tab on">能装进这些护套<b>${hostsOf(part).length}</b></span></div>${relationsListHtml(part, '')}`;
+}
+
+/* ================= 方案 B ================= */
+function renderB() {
+  const counts = kindCounts();
+  const rows = filteredParts();
+  const part = activePart();
+  const cats = document.querySelector('#b-cats');
+  cats.innerHTML = `
+    <div class="b-cats-title">类别</div>
+    <button class="b-cat ${state.kind === '' ? 'on' : ''}" data-kind="">
+      <span class="b-cat-dot" style="background:var(--accent)"></span><span>全部</span><em>${counts['']}</em>
+    </button>
+    ${PART_KINDS.map((kind) => `
+      <button class="b-cat ${state.kind === kind ? 'on' : ''}" data-kind="${kind}">
+        <span class="b-cat-dot k-${kind}"></span><span>${kind}</span><em>${counts[kind]}</em>
+      </button>`).join('')}
+    <div class="b-cat-divider"></div>
+    <div class="b-cats-title">系列</div>
+    <div class="b-series">
+      <button class="chip ${state.series === '' ? 'on' : ''}" data-series="">全部</button>
+      ${seriesList().map((series) => `<button class="chip ${state.series === series ? 'on' : ''}" data-series="${series}">${series}</button>`).join('')}
+    </div>
+    <div class="b-cat-divider"></div>
+    <div class="b-cats-title">统计</div>
+    <div style="padding:2px 6px;font-size:10.5px;color:var(--muted);line-height:1.8">
+      库内共 <b class="mono" style="color:var(--text)">${PARTS.length}</b> 个件<br>
+      当前筛选 <b class="mono" style="color:var(--text)">${rows.length}</b> 个件
+    </div>`;
+
+  document.querySelector('#b-summary-title').textContent = state.kind || '全部电器件';
+  document.querySelector('#b-summary-sub').textContent = `${rows.length} 个件${state.series ? ` · 系列 ${state.series}` : ''}${state.query ? ` · 搜索“${state.query}”` : ''}`;
+
+  const grid = document.querySelector('#b-grid');
+  if (!rows.length) {
+    grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 20px"><b>没有匹配的电器件</b>换个关键词，或清空左侧筛选</div>`;
+  } else {
+    grid.innerHTML = rows.map((item) => {
+      const status = statusOf(item);
+      const active = item.code === state.active ? 'active' : '';
+      return `<article class="b-card ${active}" data-code="${esc(item.code)}">
+        <div class="b-card-top">
+          ${designGlyph(item)}
+          <span class="kind-badge kind-${item.kind}">${item.kind}</span>
+        </div>
+        <div>
+          <div class="b-card-code" title="${esc(item.code)}">${esc(item.code)}</div>
+          <div class="b-card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+        </div>
+        <div class="b-card-specs">
+          ${specChips(item).slice(0, 4).map((text) => `<span class="b-spec">${esc(text)}</span>`).join('')}
+        </div>
+        <div class="b-card-foot">
+          ${status.cls === 'warn' ? `<span class="pill warn" style="height:18px">${status.text}</span>` : `<span><span class="dot ok" style="margin-right:4px"></span>${status.text}</span>`}
+          <span class="m">${item.kind === '护套' ? `${item.cavities} 孔` : (item.gender || item.series)}</span>
+          <span class="push">适配 ${relationTotal(item)}</span>
+        </div>
+      </article>`;
+    }).join('');
+  }
+  renderBInspector(part);
+}
+function renderBInspector(part) {
+  const host = document.querySelector('#b-inspector');
+  if (!part) {
+    host.innerHTML = `<div class="empty-box" style="padding:80px 16px"><b>未选中电器件</b>从中间卡片墙选一条查看详情</div>`;
+    return;
+  }
+  const status = statusOf(part);
+  const fields = bFields(part);
+  const relationRows = part.kind === '护套' ? (() => {
+    const tabs = ['端子', '防水栓', '盲堵'];
+    if (!tabs.includes(state.relTab)) state.relTab = '端子';
+    const rows = relTargets(part, state.relTab);
+    const list = rows.length
+      ? `<div class="b-rel-list">${rows.map((item) => `<div class="b-rel-item" data-code="${esc(item.code)}"><span class="mono">${esc(item.code)}</span><span class="rel-name">${esc(item.name)}</span></div>`).join('')}</div>`
+      : `<div class="empty-box" style="padding:10px 4px"><b>没有适配${state.relTab}</b>同系列自动匹配，或在「适配覆盖」里点名</div>`;
+    return `<div class="a-rel-tabs">${tabs.map((kind) => `<button class="a-rel-tab ${state.relTab === kind ? 'on' : ''}" data-rel="${kind}">${kind}<b>${relTargets(part, kind).length}</b></button>`).join('')}</div>${list}`;
+  })() : (() => {
+    const rows = hostsOf(part);
+    const list = rows.length
+      ? `<div class="b-rel-list">${rows.map((item) => `<div class="b-rel-item" data-code="${esc(item.code)}"><span class="mono">${esc(item.code)}</span><span class="rel-name">${esc(item.name)}</span></div>`).join('')}</div>`
+      : `<div class="empty-box" style="padding:10px 4px"><b>还没有护套认它</b>同系列护套会自动列出，跨系列需写进「适配覆盖」</div>`;
+    return list;
+  })();
+
+  host.innerHTML = `
+    <div class="b-inspector-inner">
+      <div class="b-insp-hero">
+        ${designGlyph(part)}
+        <div style="min-width:0;flex:1">
+          <div class="b-insp-code">${esc(part.code)}</div>
+          <div class="b-insp-name">${esc(part.name)}</div>
+          <div style="display:flex;gap:4px;margin-top:5px;flex-wrap:wrap">
+            <span class="kind-badge kind-${part.kind}">${part.kind}</span>
+            <span class="pill ${status.cls}">${status.text}</span>
+          </div>
+        </div>
+      </div>
+      <div class="b-insp-stats">
+        ${aStats(part).slice(0, 4).map((stat) => `<div class="b-insp-stat"><span>${stat.label}</span><b>${esc(stat.value)}${stat.unit ? ` ${stat.unit}` : ''}</b></div>`).join('')}
+      </div>
+      <div>
+        <div class="b-sec-title"><span>规格参数</span><span class="push">${part.series} 系列</span></div>
+        <div class="b-mini-fields" style="margin-top:7px">${fields}</div>
+      </div>
+      <div>
+        <div class="b-sec-title"><span>${part.kind === '护套' ? '适配候选' : '能装进这些护套'}</span><span class="push">${part.kind === '护套' ? '按类别切换' : hostsOf(part).length + ' 种'}</span></div>
+        <div style="margin-top:7px">${relationRows}</div>
+      </div>
+      <div style="display:flex;gap:5px">
+        <button class="btn sm primary" style="flex:1" data-toast="编辑 ${esc(part.code)}：演示占位">编辑这条</button>
+        <button class="btn sm" data-toast="已复制件号 ${esc(part.code)}">复制件号</button>
+      </div>
+    </div>`;
+}
+function bFields(part) {
+  const dis = 'disabled';
+  if (part.kind === '护套') {
+    return `
+      <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>
+      <label class="fld"><label>孔数</label><input value="${esc(part.cavities)}" ${dis}></label>
+      <label class="fld"><label>公母</label><input value="${esc(part.gender || '')}" ${dis}></label>
+      <label class="fld"><label>防护</label><input value="${esc(part.sealing || '')}" ${dis}></label>`;
+  }
+  if (part.kind === '端子') {
+    return `
+      <label class="fld"><label>线径范围</label><input value="${esc(wireRange(part))}" ${dis}></label>
+      <label class="fld"><label>额定电流</label><input value="${part.currentA == null ? '待补' : esc(part.currentA) + ' A'}" ${dis}></label>
+      <label class="fld"><label>公母</label><input value="${esc(part.gender || '')}" ${dis}></label>
+      <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>`;
+  }
+  if (part.kind === '防水栓') {
+    return `
+      <label class="fld"><label>线径范围</label><input value="${esc(wireRange(part))}" ${dis}></label>
+      <label class="fld"><label>防护</label><input value="${esc(part.sealing || '服务')}" ${dis}></label>
+      <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>`;
+  }
+  return `
+    <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>
+    <label class="fld"><label>公母</label><input value="${esc(part.gender || '通用')}" ${dis}></label>`;
+}
+
+/* ================= 方案 C ================= */
+function renderC() {
+  const rows = filteredParts();
+  const counts = kindCounts();
+  const part = activePart();
+
+  const allKinds = PART_KINDS.map((kind) => PARTS.filter((item) => item.kind === kind).length);
+  const pending = PARTS.filter((item) => statusOf(item).cls === 'warn').length;
+  document.querySelector('#c-kpis').innerHTML = `
+    <div class="c-kpi"><span>总条目</span><b>${PARTS.length}</b></div>
+    <div class="c-kpi"><span>护套</span><b>${allKinds[0]}</b></div>
+    <div class="c-kpi"><span>端子</span><b>${allKinds[1]}</b></div>
+    <div class="c-kpi"><span>系列</span><b>${seriesList().length}</b></div>
+    <div class="c-kpi ${pending ? 'warn' : ''}"><span>待补齐</span><b>${pending}</b></div>`;
+
+  document.querySelector('#c-cats').innerHTML = [
+    `<button class="chip ${state.kind === '' ? 'on' : ''} ${counts[''] === 0 ? 'empty' : ''}" data-kind="">全部 <em>${counts['']}</em></button>`,
+    ...PART_KINDS.map((kind) => `<button class="chip ${state.kind === kind ? 'on' : ''} ${counts[kind] === 0 ? 'empty' : ''}" data-kind="${kind}">${kind} <em>${counts[kind]}</em></button>`)
+  ].join('');
+
+  const tbody = document.querySelector('#c-rows');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-box"><b>没有匹配的电器件</b>换个关键词，或清空类别筛选</div></td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map((item) => {
+      const status = statusOf(item);
+      const active = item.code === state.active ? 'active' : '';
+      return `<tr class="c-row ${active}" data-code="${esc(item.code)}">
+        <td><span class="c-code">${esc(item.code)}</span></td>
+        <td><div class="c-name" title="${esc(item.name)}">${esc(item.name)}</div></td>
+        <td><span class="kind-badge kind-${item.kind}">${item.kind}</span></td>
+        <td class="c-num">${esc(item.series)}</td>
+        <td class="c-spec">${esc(specLine(item))}</td>
+        <td class="c-num">${relationTotal(item)} 件</td>
+        <td><span class="pill ${status.cls}">${status.text}</span></td>
+      </tr>`;
+    }).join('');
+  }
+  renderCDock(part);
+}
+function renderCDock(part) {
+  const dock = document.querySelector('#c-dock');
+  if (!part) {
+    dock.innerHTML = `<div class="empty-box" style="grid-column:1/-1;padding:70px 16px"><b>未选中电器件</b>点击表格任意一行，在底部快速查看和编辑</div>`;
+    return;
+  }
+  const status = statusOf(part);
+  const dis = 'disabled';
+  let inputs = '';
+  if (part.kind === '护套') {
+    inputs = `
+      <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>
+      <label class="fld"><label>孔数</label><input value="${esc(part.cavities)}" ${dis}></label>
+      <label class="fld"><label>公母</label><input value="${esc(part.gender || '')}" ${dis}></label>
+      <label class="fld"><label>防护</label><input value="${esc(part.sealing || '')}" ${dis}></label>
+      <label class="fld span2" style="grid-column:span 2"><label>名称</label><input value="${esc(part.name)}" ${dis}></label>
+      <label class="fld" style="grid-column:span 2"><label>适配覆盖</label><input value="${esc(part.fits || '')}" placeholder="未设置" ${dis}></label>`;
+  } else {
+    inputs = `
+      <label class="fld"><label>系列</label><input value="${esc(part.series)}" ${dis}></label>
+      <label class="fld" style="grid-column:span 2"><label>适用线径</label><input value="${esc(wireRange(part))}" ${dis}></label>
+      <label class="fld"><label>${part.kind === '端子' ? '额定电流' : '防护'}</label><input value="${part.kind === '端子' ? (part.currentA == null ? '待补' : esc(part.currentA) + ' A') : esc(part.sealing || '—')}" ${dis}></label>
+      <label class="fld" style="grid-column:span 2"><label>名称</label><input value="${esc(part.name)}" ${dis}></label>
+      <label class="fld" style="grid-column:span 2"><label>备注</label><input value="${esc(part.remark || '')}" placeholder="—" ${dis}></label>`;
+  }
+  const relList = (part.kind === '护套' ? relTargets(part, state.relTab) : hostsOf(part));
+  const relTitle = part.kind === '护套' ? `适配${state.relTab}` : '能装进这些护套';
+  const relHtml = relList.length
+    ? `<div class="b-rel-list">${relList.slice(0, 4).map((item) => `<div class="b-rel-item" data-code="${esc(item.code)}"><span class="mono">${esc(item.code)}</span><span class="rel-name">${esc(item.name)}</span></div>`).join('')}</div>`
+    : `<div class="empty-box" style="padding:8px 4px;font-size:10.5px">暂无同系列适配候选</div>`;
+
+  dock.innerHTML = `
+    <div class="c-dock-part">
+      ${designGlyph(part)}
+      <div style="min-width:0;flex:1">
+        <div class="c-dock-code">${esc(part.code)}</div>
+        <div class="c-dock-name">${esc(part.name)}</div>
+        <div class="c-dock-tags">
+          <span class="kind-badge kind-${part.kind}">${part.kind}</span>
+          <span class="pill ${status.cls}">${status.text}</span>
+        </div>
+      </div>
+    </div>
+    <div class="c-dock-fields">
+      <div class="b-sec-title" style="margin-bottom:7px"><span>快速查看</span><span class="push">${specLine(part)}</span></div>
+      <div class="c-field-grid">${inputs}</div>
+    </div>
+    <div class="c-dock-rel">
+      <div class="b-sec-title"><span>${relTitle}</span><span class="push">${relList.length} 件</span></div>
+      ${part.kind === '护套' ? `<div class="a-rel-tabs" style="margin-top:6px">${['端子','防水栓','盲堵'].map((kind) => `<button class="a-rel-tab ${state.relTab === kind ? 'on' : ''}" data-rel="${kind}">${kind}<b>${relTargets(part, kind).length}</b></button>`).join('')}</div>` : ''}
+      ${relHtml}
+      <div class="c-dock-actions">
+        <button class="btn sm primary" data-toast="打开完整编辑：演示占位">打开完整编辑</button>
+        <button class="btn sm" data-toast="已复制件号 ${esc(part.code)}">复制件号</button>
+      </div>
+    </div>`;
+}
+
+/* ================= 总渲染与交互 ================= */
+function updateIntro() {
+  const meta = SCHEMES[state.scheme];
+  document.querySelector('#intro-title').textContent = meta.title;
+  document.querySelector('#intro-desc').textContent = meta.desc;
+  document.querySelector('#intro-tags').innerHTML = meta.tags.map((tag) => `<span class="tag"><b>·</b>${tag}</span>`).join('');
+}
+function render() {
+  ensureActive();
+  renderA();
+  renderB();
+  renderC();
+  document.querySelectorAll('[data-frame]').forEach((frame) => {
+    frame.hidden = frame.dataset.frame !== state.scheme;
+  });
+  document.querySelectorAll('.scheme-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.scheme === state.scheme);
+  });
+  updateIntro();
+  syncSearchInputs();
+}
+function syncSearchInputs() {
+  document.querySelectorAll('[data-search]').forEach((input) => {
+    if (document.activeElement !== input && input.value !== state.query) input.value = state.query;
+    input.closest('.search')?.classList.toggle('has-value', Boolean(input.value));
+  });
+}
+function setSearch(value) {
+  state.query = value;
+  syncSearchInputs();
+  render();
+}
+let toastTimer = null;
+function toast(text) {
+  const el = document.querySelector('#toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1700);
+}
+
+document.addEventListener('click', (event) => {
+  const schemeBtn = event.target.closest('[data-scheme]');
+  if (schemeBtn && !schemeBtn.hasAttribute('data-reset')) {
+    state.scheme = schemeBtn.dataset.scheme;
+    render();
+    return;
+  }
+  const clearBtn = event.target.closest('[data-clear-search]');
+  if (clearBtn) {
+    setSearch('');
+    return;
+  }
+  if (event.target.closest('[data-reset]')) {
+    state.query = '';
+    state.kind = '';
+    state.series = '';
+    render();
+    toast('已重置筛选');
+    return;
+  }
+  const kindBtn = event.target.closest('[data-kind]');
+  if (kindBtn) {
+    state.kind = kindBtn.dataset.kind || '';
+    render();
+    return;
+  }
+  const seriesBtn = event.target.closest('[data-series]');
+  if (seriesBtn) {
+    const value = seriesBtn.dataset.series || '';
+    state.series = state.series === value ? '' : value;
+    render();
+    return;
+  }
+  const relBtn = event.target.closest('[data-rel]');
+  if (relBtn) {
+    state.relTab = relBtn.dataset.rel;
+    render();
+    return;
+  }
+  const item = event.target.closest('[data-code]');
+  if (item) {
+    state.active = item.dataset.code;
+    render();
+    return;
+  }
+  const toastBtn = event.target.closest('[data-toast]');
+  if (toastBtn) {
+    toast(toastBtn.dataset.toast);
+  }
+});
+
+document.addEventListener('input', (event) => {
+  const input = event.target.closest('[data-search]');
+  if (!input) return;
+  state.query = input.value;
+  document.querySelectorAll('[data-search]').forEach((other) => {
+    if (other !== input) other.value = input.value;
+    other.closest('.search')?.classList.toggle('has-value', Boolean(other.value));
+  });
+  render();
+});
+
+document.querySelector('#theme-btn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === 'dark';
+  root.dataset.theme = dark ? 'light' : 'dark';
+  document.querySelector('#theme-btn').textContent = dark ? '◐ 深色' : '◑ 浅色';
+});
+
+render();
+</script>
+</body>
+</html>

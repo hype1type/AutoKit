@@ -1,24 +1,17 @@
 <script setup lang="ts">
 /**
- * 数据模板页的「预览 + 检查器」工作区（Scheme D）。
+ * 数据模板页「纸面工作台」（方案 A）。
  *
- * 左边模板清单在 TemplateView 里；这里是中间预览 + 右侧检查器：
- * - 顶部一行模板名（只出现一次）+ 锁定标签 + 说明/字段数 + 工具页引用 + 文件名；
- * - 字段条：点哪个字段，预览和检查器一起选中；
- * - 预览：真实块定义画成表单骨架，点字段 / 表；
- * - 检查器：完整替代原来的块编辑弹窗（基本属性、类型专属设置、脚本/宏/子字段都在右侧改），
- *   底部模板设置与校验。
- *
- * 父组件仍是草稿唯一持有者：结构性增删改 emit 回 TemplateView，检查器里的快捷属性直接
- * 改块对象（和 TableSection 同一口径），改完 emit changed 让父重新校验。
+ * 中间画布列：模板文档条 → 点阵画布 + 白色纸面 → 底部状态条；右侧 296px 检查器
+ * （字段属性 / 模板设置 两个页签）。父组件仍是草稿唯一持有者。
  */
 import { computed, ref, watch } from 'vue'
-import { Document, EditPen, Plus } from '@element-plus/icons-vue'
+import { EditPen } from '@element-plus/icons-vue'
 
 import type { BlockDef, ColumnDef, Problem, TableDef, Template } from '../../api/pages'
 import { blankBlockForm, blockFromForm } from '../../ui/templateForms'
-import { padIndex } from '../../ui/templateVisual'
 import { confirmAction } from '../../ui/feedback'
+import { useAppStore } from '../../stores/app'
 import TableSection from './TableSection.vue'
 import TemplateInspector from './TemplateInspector.vue'
 import TemplatePreviewSheet from './TemplatePreviewSheet.vue'
@@ -55,14 +48,26 @@ const emit = defineEmits<{
   (e: 'reload-macros'): void
 }>()
 
-/** 当前选中的字段下标（-1 = 没选）。 */
+/** 当前选中的字段下标（-1 = 没选字段）。 */
 const activeIndex = ref(props.blocks.length > 0 ? 0 : -1)
+/** 当前选中的是底部那张表（Demo A 的「表格属性」页）。 */
+const tableActive = ref(false)
 
-// 换模板（draft 整份替换）回到第一个字段；与旧版选中第一条的口径一致
+const app = useAppStore()
+/**
+ * 中间纸面 / 右栏检查器的字号缩放。
+ *
+ * 整页已经按 `template` 缩放过了，这里只补乘「独立字号 ÷ 整页字号」的相对比例：
+ * 没单独设置时是 1（完全跟随数据模板），设置后只改变自己这一块。
+ */
+const previewStyle = computed(() => ({ zoom: app.templatePreviewScale }))
+const inspectorStyle = computed(() => ({ zoom: app.templateInspectorScale }))
+
 watch(
   () => props.draft,
   () => {
     activeIndex.value = props.blocks.length > 0 ? 0 : -1
+    tableActive.value = false
   }
 )
 
@@ -70,18 +75,38 @@ watch(
   () => props.blocks.length,
   (length) => {
     if (length === 0) activeIndex.value = -1
-    else if (activeIndex.value < 0) activeIndex.value = 0
+    else if (!tableActive.value && activeIndex.value < 0) activeIndex.value = 0
     else if (activeIndex.value >= length) activeIndex.value = length - 1
+  }
+)
+
+watch(
+  () => props.table,
+  (table) => {
+    if (!table) tableActive.value = false
   }
 )
 
 const subtitle = computed(() => {
   const desc = props.draft.说明?.trim() || '这个模板的字段定义'
-  return `${desc} · ${props.blocks.length} 个字段${props.table ? ' · 1 张表' : ''}`
+  return `${desc} · ${props.blocks.length} 个块${props.table ? '（含 1 张表）' : ''}`
 })
 
+const errorCount = computed(() => props.problems.filter((item) => item.error).length)
+const warnCount = computed(() => props.problems.length - errorCount.value)
+
+function selectBlock(index: number) {
+  tableActive.value = false
+  activeIndex.value = index
+}
+
+function selectTable() {
+  tableActive.value = true
+  activeIndex.value = -1
+}
+
 // ---------------------------------------------------------------------------
-// 加一块：不再弹窗，直接按「文字」空块落到草稿里并选中，全部在检查器里改
+// 加一块：直接按「文字」空块落到草稿并选中，全部在检查器里改
 // ---------------------------------------------------------------------------
 const takenKeys = computed(() => props.blocks.map((block) => block.键))
 const takenTitles = computed(() => props.blocks.map((block) => block.显示名).filter(Boolean))
@@ -91,6 +116,7 @@ function addBlockQuick() {
   const block = blockFromForm(blankBlockForm(takenKeys.value, takenTitles.value))
   const addedIndex = props.blocks.length
   emit('add', block)
+  tableActive.value = false
   activeIndex.value = addedIndex
   emit('changed')
 }
@@ -105,6 +131,7 @@ async function removeBlock(index: number) {
   if (!ok) return
   emit('remove', index)
   activeIndex.value = props.blocks.length > 0 ? Math.min(index, props.blocks.length - 1) : -1
+  tableActive.value = false
   emit('changed')
 }
 
@@ -138,15 +165,29 @@ function createTable() {
   emit('create-table')
   emit('changed')
 }
+
+async function removeTableQuick() {
+  if (props.readonly || !props.table) return
+  const ok = await confirmAction('移除这张表？\n表里已经录的行会变成孤儿数据，仍然保留在文件里。', {
+    title: '移除表',
+    danger: true,
+    confirmText: '移除'
+  })
+  if (!ok) return
+  emit('remove-table')
+  tableActive.value = false
+  emit('changed')
+}
 </script>
 
 <template>
-  <div class="designer">
-    <div class="d-head">
-      <div class="d-head-main">
-        <span class="d-head-ico"><Document /></span>
-        <div class="d-head-copy">
-          <div class="d-head-title">
+  <div class="designer dw-workspace">
+    <div class="dw-canvas-col">
+      <!-- 文档条：模板名 + 状态 + 用量 / 文件名 -->
+      <div class="docbar">
+        <span class="doc-ico">模</span>
+        <div class="doc-copy">
+          <div class="doc-title">
             <b>{{ draft.名称 || '未命名模板' }}</b>
             <button
               v-if="!readonly"
@@ -157,79 +198,73 @@ function createTable() {
             >
               <EditPen />
             </button>
-            <span class="tag" :class="{ amber: locked }">{{ locked ? '随页锁定' : '未锁定' }}</span>
+            <span class="dw-pill" :class="locked ? 'warn' : 'muted'">
+              {{ locked ? '随页锁定' : '未锁定' }}
+            </span>
           </div>
-          <span class="d-head-sub">{{ subtitle }}</span>
+          <small>{{ subtitle }}</small>
+        </div>
+        <div class="doc-right">
+          <span class="usage">
+            <i :class="{ off: usedBy.length === 0 }" />
+            <span>{{ usedBy.length ? `${usedBy.length} 个工具页在用` : '未被引用' }}</span>
+          </span>
+          <span class="filechip">{{ savedName ? `${savedName}.json` : '尚未保存' }}</span>
         </div>
       </div>
-      <div class="d-head-right">
-        <span class="usage">
-          <span class="udot" :class="{ off: usedBy.length === 0 }" />
-          <span>{{ usedBy.length ? `${usedBy.length} 个工具页在用` : '还没有工具页在用' }}</span>
-        </span>
-        <span class="file-chip">{{ savedName ? `${savedName}.json` : '尚未保存' }}</span>
-      </div>
-    </div>
 
-    <div class="d-chips-bar">
-      <span class="d-chips-label">字段</span>
-      <div class="d-chips">
-        <button
-          v-for="(block, index) in blocks"
-          :key="block.键"
-          type="button"
-          class="d-chip"
-          :class="{ on: activeIndex === index }"
-          :title="`${block.显示名 || block.键} · ${block.类型}`"
-          @click="activeIndex = index"
-        >
-          <span class="d-chip-idx">{{ padIndex(index) }}</span>
-          <span class="d-chip-name">{{ block.显示名 || block.键 }}</span>
-          <span v-if="block.必填" class="d-chip-req" />
-        </button>
-        <span v-if="blocks.length === 0" class="d-chips-empty">还没有字段</span>
-      </div>
-      <button type="button" class="soft-btn" :disabled="readonly" @click="addBlockQuick">
-        <Plus class="btn-ico" />
-        <span>加一块</span>
-      </button>
-    </div>
-
-    <div class="c-body">
-      <div class="c-stage">
+      <!-- 点阵画布 + 纸面 -->
+      <div class="dw-stagebg" :style="previewStyle">
         <TemplatePreviewSheet
           :blocks="blocks"
           :table="table"
           :active-index="activeIndex"
+          :table-active="tableActive"
           :readonly="readonly"
-          @select="activeIndex = $event"
+          @select="selectBlock"
+          @select-table="selectTable"
+          @add-field="addBlockQuick"
           @create-table="createTable"
           @edit-table="openTableDialog"
         />
       </div>
 
-      <TemplateInspector
-        :draft="draft"
-        :blocks="blocks"
-        :active-index="activeIndex"
-        :readonly="readonly"
-        :locked="locked"
-        :used-by="usedBy"
-        :problems="problems"
-        :kinds="kinds"
-        :scripts="scripts"
-        :scripts-loading="scriptsLoading"
-        :macros="macros"
-        :macros-loading="macrosLoading"
-        @changed="emit('changed')"
-        @remove="removeBlock"
-        @move="moveBlock"
-        @reload-scripts="emit('reload-scripts')"
-        @reload-macros="emit('reload-macros')"
-      />
+      <!-- 底栏状态 -->
+      <div class="dw-canvas-foot">
+        <span v-if="errorCount > 0"><i class="dw-warndot" />{{ errorCount }} 个错误</span>
+        <span v-else-if="warnCount > 0"><i class="dw-warndot" />{{ warnCount }} 个提醒</span>
+        <span v-else><i class="dw-okdot" />结构校验通过</span>
+        <span>· {{ blocks.length }} 个字段{{ table ? ' · 1 张表' : '' }}</span>
+        <span class="hint">点字段选中，属性修改即时反映到纸面</span>
+      </div>
     </div>
 
-    <!-- 表设置：列与表属性都沿用原来的 TableSection，不在检查器里硬塞宽表 -->
+    <TemplateInspector
+      :style="inspectorStyle"
+      :draft="draft"
+      :blocks="blocks"
+      :table="table"
+      :table-active="tableActive"
+      :active-index="activeIndex"
+      :readonly="readonly"
+      :locked="locked"
+      :saved-name="savedName"
+      :used-by="usedBy"
+      :problems="problems"
+      :kinds="kinds"
+      :scripts="scripts"
+      :scripts-loading="scriptsLoading"
+      :macros="macros"
+      :macros-loading="macrosLoading"
+      @changed="emit('changed')"
+      @remove="removeBlock"
+      @move="moveBlock"
+      @edit-table="openTableDialog"
+      @remove-table="removeTableQuick"
+      @reload-scripts="emit('reload-scripts')"
+      @reload-macros="emit('reload-macros')"
+    />
+
     <el-dialog v-model="tableDialog" title="表设置" width="min(860px, 92vw)" align-center>
       <TableSection
         v-if="table"

@@ -149,7 +149,7 @@ const nodeMap = computed(() => new Map(props.model.nodes.map((node) => [node.key
 
 function edgeColor(wireId: string): string {
   const wire = wireMap.value.get(wireId)
-  return wire ? wireColor(wire.color) : ''
+  return wire ? wireColor(wire.color, palette.value.dark) : ''
 }
 
 function edgeDimmed(kind: string, wireId: string): boolean {

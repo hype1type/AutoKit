@@ -11,7 +11,7 @@
 
 import { defineAsyncComponent, ref, type Component } from 'vue'
 
-import { GROUP_DATA_ID, GROUP_ELEC_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
+import { GROUP_ELEC_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
 
 export interface ToolDef {
   /** 与 core 里 tools::TOOL_* 一致的 id（数据页是 `page:<名字>`）。 */
@@ -203,7 +203,7 @@ const builtinTools: ToolDef[] = [
   }
 ]
 
-/** 运行时注册的数据页（扫 `carre/data/pages/*.json`）。 */
+/** 运行时注册的数据页（扫 `carre/data/pages/*.json`），由右侧数据工具台展示。 */
 export const pageTools = ref<ToolDef[]>([])
 
 export const PAGE_PREFIX = 'page:'
@@ -222,10 +222,10 @@ export function setPageTools(
 }
 
 /**
- * 三个内置组的成员。
+ * 主侧栏的两个内置组（汽车标准件 / 电气）。
  *
- * 数据页**不再混进来**：它们的组、顺序、折叠状态由 `ui/sidebarLayout.ts` 管，
- * 用户可以自己建组、拖来拖去。内置组固定在最前面，组里只有程序本体的工具。
+ * 数据工具（数据模板、自建工具页、分组）已经整体搬到右侧停靠的「数据工具台」，
+ * 不再出现在主侧栏；它们的分组与折叠由 `ui/sidebarLayout.ts` 管。
  */
 export function builtinGroups(): BuiltinGroup[] {
   return [
@@ -238,11 +238,6 @@ export function builtinGroups(): BuiltinGroup[] {
       id: GROUP_ELEC_ID,
       title: GROUP_ELEC,
       tools: builtinTools.filter((tool) => tool.group === GROUP_ELEC && !tool.bottom)
-    },
-    {
-      id: GROUP_DATA_ID,
-      title: GROUP_DATA,
-      tools: builtinTools.filter((tool) => tool.group === GROUP_DATA && !tool.bottom)
     }
   ]
 }

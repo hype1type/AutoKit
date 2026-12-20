@@ -418,7 +418,7 @@ function short(text: string, max: number): string {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.12));
 }
 .row-hit:hover {
-  fill: var(--hover-bg, rgba(127, 155, 224, 0.12));
+  fill: var(--color-row-hover, rgba(127, 155, 224, 0.12));
 }
 text {
   user-select: none;

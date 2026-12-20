@@ -210,30 +210,14 @@ function nameTip(): string {
   border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
 }
 
-/* 条目行只提供外壳：缩进、选中竖条、拖拽指示线；内容由插槽决定。
-   左内边距 30 = 组名的起点（组头 4 + caret 18 + gap 6 = 28）再右 2px：
-   条目文字从组名下面开始，才看得出「这条属于上面那个组」。
-   以前写 12，比组名还靠左，条目像挂在组的上一级。 */
+/* 条目行只提供外壳与拖拽状态；选中 / 悬停 / 圆角边框一律由行内的
+   `.dw-row.on`（paper-workspace.css）绘制。
+   这里再叠一层 `.entry.active` 底色或边框，会和内层 `.dw-row.on` 形成
+   双层描边，选中态就会和方案 A Demo 对不上。 */
 .entry {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px 6px 30px;
   min-width: 0;
-  border-left: 2px solid transparent;
-  transition: background-color 0.1s linear;
-}
-
-.entry:hover {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
-}
-
-.entry.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-left-color: var(--accent);
-}
-
-.entry.selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .entry.dragging {

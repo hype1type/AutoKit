@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarRe · 条目页显示优化方案</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f3f5f9; --panel:#fff; --panel-2:#fafbfd; --panel-3:#eef1f6; --hover:#f3f6fb;
+  --line:#e0e5ee; --line-soft:#ecf0f5; --line-strong:#c8d1df;
+  --text:#1d2433; --text2:#3b4557; --muted:#697589; --faint:#98a3b3;
+  --accent:#4a69bd; --accent-hover:#3c59a8; --accent-soft:#eaf0fb; --accent-border:#c6d5f3; --accent-ink:#34509b; --on-accent:#fff;
+  --ok:#2c8860; --ok-soft:#e9f6ef; --ok-border:#bde0cd;
+  --warn:#aa7318; --warn-soft:#fff6e5; --warn-border:#f0d7a6;
+  --danger:#d24a41; --danger-soft:#fdeeed; --danger-border:#f2c2be;
+  --purple:#7657c2; --purple-soft:#f1ecfb; --purple-border:#d5c7f1;
+  --teal:#287b78; --teal-soft:#e6f5f4; --teal-border:#bfe3e0;
+  --shadow-sm:0 1px 2px rgba(25,35,55,.05); --shadow-md:0 6px 18px rgba(25,35,55,.08); --paper-shadow:0 12px 30px rgba(25,35,55,.10);
+  --font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono:Consolas,'Cascadia Mono','Courier New',monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#11141a; --panel:#1b1f27; --panel-2:#171b22; --panel-3:#252b36; --hover:#222834;
+  --line:#2e3542; --line-soft:#262c37; --line-strong:#414b5c;
+  --text:#e7ebf3; --text2:#cbd3df; --muted:#95a0b2; --faint:#6f7a8c;
+  --accent:#7f9be0; --accent-hover:#93ace8; --accent-soft:#243152; --accent-border:#3e5280; --accent-ink:#abc2f5; --on-accent:#101723;
+  --ok:#76c99d; --ok-soft:#1c3328; --ok-border:#2f5b45;
+  --warn:#efb454; --warn-soft:#332b1b; --warn-border:#584627;
+  --danger:#ef7069; --danger-soft:#382120; --danger-border:#5f3432;
+  --purple:#b7a2f0; --purple-soft:#2b2444; --purple-border:#4a3d71;
+  --teal:#8bd5d0; --teal-soft:#1b3335; --teal-border:#2f585b;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.32); --shadow-md:0 6px 18px rgba(0,0,0,.34); --paper-shadow:0 14px 34px rgba(0,0,0,.36);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono)}
+.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--line-strong);background-clip:content-box}
+
+/* ===== Demo 顶栏 ===== */
+.appbar{position:sticky;top:0;z-index:100;min-height:58px;padding:8px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--panel) 93%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}
+.logo{width:29px;height:29px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10.5px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.brand-title{font-size:13.5px;font-weight:650;line-height:1.3;white-space:nowrap}
+.brand-sub{font-size:11px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.scheme-tabs{display:flex;align-items:center;gap:2px;padding:3px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:9px}
+.scheme-tab{border:none;background:transparent;color:var(--muted);font-size:12px;height:29px;padding:0 11px;border-radius:6px;white-space:nowrap;transition:background .12s,color .12s;display:inline-flex;align-items:center;gap:6px}
+.scheme-tab i{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;width:17px;height:17px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line-soft);color:var(--muted)}
+.scheme-tab:hover{color:var(--text)}
+.scheme-tab.active{background:var(--panel);color:var(--accent-ink);font-weight:600;box-shadow:var(--shadow-sm)}
+.scheme-tab.active i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar-actions{display:flex;align-items:center;gap:6px}
+.btn{height:28px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text2);font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
+.btn:hover{background:var(--hover);border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
+.btn.soft{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);border-color:transparent;color:var(--text)}
+.btn.sm{height:25px;padding:0 9px;font-size:11.5px;border-radius:5px}
+.btn.icon{width:26px;padding:0;height:26px}
+.pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid transparent;white-space:nowrap;line-height:1;font-weight:600}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border)}
+.pill.accent{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border)}
+.pill.muted{background:var(--panel-3);color:var(--muted);border-color:var(--line-soft);font-weight:500}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
+.pill.danger{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border)}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:var(--text);color:var(--panel);padding:7px 14px;border-radius:8px;font-size:12px;box-shadow:var(--shadow-md);transition:.18s;z-index:999}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ===== 页面框架 ===== */
+.intro{max-width:1320px;margin:0 auto;padding:13px 18px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.intro h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.1px}
+.intro p{margin:4px 0 0;font-size:11.5px;color:var(--muted);max-width:980px;line-height:1.65}
+.intro-tags{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:1px solid var(--line-soft);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;white-space:nowrap}
+.shell{max-width:1320px;margin:0 auto;padding:11px 18px 34px}
+.stage-scroll{overflow-x:auto;border-radius:14px}
+.frame{min-width:1230px;height:790px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;box-shadow:var(--shadow-md)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+.note{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px;display:flex;align-items:flex-start;gap:8px;min-width:0}
+.note-ico{width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border);font-size:11px;font-weight:700}
+.note.warn .note-ico{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
+.note.ok .note-ico{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-border)}
+.note b{display:block;font-size:11px;margin-bottom:2px}
+.note span{display:block;font-size:10.5px;color:var(--muted);line-height:1.55}
+
+/* ===== CarRe 外壳 ===== */
+.carre{height:100%;display:flex;background:var(--bg);min-width:0;font-size:12px}
+.sb{width:168px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sb-brand{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:0 11px;border-bottom:1px solid var(--line-soft);min-width:0}
+.sb-logo{width:28px;height:28px;border-radius:8px;flex:none;background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:700;display:grid;place-items:center;letter-spacing:.4px}
+.sb-brand b{display:block;font-size:12px;line-height:1.25;white-space:nowrap}
+.sb-brand small{display:block;font-size:9.5px;color:var(--faint);white-space:nowrap;margin-top:1px}
+.sb-ver{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--faint);white-space:nowrap}
+.sb-nav{flex:1;min-height:0;overflow:auto;padding:6px 7px 8px;display:flex;flex-direction:column;gap:1px}
+.sb-group-title{display:flex;align-items:center;gap:6px;padding:7px 6px 3px;font-size:9.5px;font-weight:700;color:var(--faint);letter-spacing:.4px}
+.sb-group-title em{font-style:normal;font-weight:500;font-family:var(--mono);margin-left:auto;font-size:9px}
+.sb-item{width:100%;display:flex;align-items:center;gap:7px;height:28px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--text2);font-size:10.8px;text-align:left;min-width:0;cursor:default}
+.sb-ico{width:16px;height:16px;flex:none;display:grid;place-items:center;font-size:9px;color:var(--muted);border:1px solid var(--line-soft);border-radius:4px;background:var(--panel-2);font-weight:650}
+.sb-item .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-item .need{margin-left:auto;font-size:8.5px;color:var(--faint);border:1px solid var(--line-soft);border-radius:4px;padding:0 3px;line-height:14px;white-space:nowrap}
+.sb-item.active{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.sb-item.active .sb-ico{background:var(--panel);border-color:var(--accent-border);color:var(--accent-ink)}
+.sb-foot{flex:none;border-top:1px solid var(--line-soft);height:38px;display:flex;align-items:center;justify-content:space-around;padding:0 5px;color:var(--muted)}
+.sb-foot span{width:26px;height:24px;display:grid;place-items:center;border-radius:5px}
+.main-col{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel)}
+.titlebar{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 11px;background:var(--panel);border-bottom:1px solid var(--line)}
+.proj-pill{height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);font-size:10.5px;color:var(--text2)}
+.proj-pill i{font-style:normal;font-family:var(--mono);font-size:8.5px;color:var(--faint)}
+.titlebar-center{flex:1;text-align:center;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win-actions{display:flex;align-items:center;gap:3px;color:var(--faint);font-size:12px}
+
+/* 页面栏 */
+.pagebar{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 11px;background:var(--panel);border-bottom:1px solid var(--line-soft)}
+.page-id{display:flex;align-items:center;gap:8px;min-width:0}
+.page-ico{width:25px;height:25px;border-radius:7px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border);font-size:10px;font-weight:700;flex:none}
+.page-id b{display:block;font-size:11.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+.page-id small{display:block;font-size:9.2px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.page-actions{margin-left:auto;display:flex;align-items:center;gap:5px}
+.save-state{display:inline-flex;align-items:center;gap:4px;font-size:9.5px;color:var(--muted);white-space:nowrap}
+.save-state i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.save-state.dirty i{background:var(--warn)}
+.seg{display:flex;padding:2px;background:var(--panel-3);border:1px solid var(--line-soft);border-radius:7px;gap:1px}
+.seg button{border:none;background:transparent;color:var(--muted);height:22px;padding:0 8px;border-radius:5px;font-size:10px;font-weight:500}
+.seg button.on{background:var(--panel);color:var(--accent-ink);font-weight:650;box-shadow:var(--shadow-sm)}
+
+/* 工作区 + 条目库 */
+.workspace{flex:1;min-height:0;display:flex;gap:9px;padding:9px;background:var(--bg);min-width:0}
+.lib{width:222px;flex:none;background:var(--panel);border:1px solid var(--line-soft);border-radius:11px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.lib-head{padding:10px 10px 8px;display:flex;align-items:flex-start;gap:8px;border-bottom:1px solid var(--line-soft)}
+.lib-title{min-width:0;flex:1}
+.lib-title b{display:block;font-size:11.5px;font-weight:650;line-height:1.3}
+.lib-title small{display:block;font-size:9.2px;color:var(--faint);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lib-mini{width:23px;height:23px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--muted);display:grid;place-items:center;flex:none}
+.lib-mini:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
+.lib-search{padding:7px 8px 5px;display:flex;gap:5px;align-items:center}
+.search{height:26px;display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);padding:0 7px;color:var(--faint);flex:1;min-width:0}
+.search input{width:100%;min-width:0;border:none;outline:none;background:transparent;font-size:10px;color:var(--text)}
+.search input::placeholder{color:var(--faint)}
+.lib-filters{display:flex;gap:3px;padding:0 8px 6px;flex-wrap:wrap}
+.lib-chip{height:20px;border:1px solid transparent;background:transparent;border-radius:5px;padding:0 6px;font-size:9.4px;color:var(--muted)}
+.lib-chip:hover{color:var(--text);border-color:var(--line)}
+.lib-chip.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);font-weight:600}
+.lib-scroll{flex:1;min-height:0;overflow:auto;padding:0 5px 7px}
+.lib-gh{width:100%;display:flex;align-items:center;gap:5px;height:25px;padding:0 4px;margin-top:3px;border:none;background:transparent;color:var(--muted);font-size:9.8px;font-weight:700;letter-spacing:.2px;text-align:left;border-radius:5px}
+.lib-gh:hover{background:var(--hover);color:var(--text)}
+.lib-gh em{margin-left:auto;font-style:normal;font-family:var(--mono);font-size:9px;font-weight:500;color:var(--faint)}
+.entry-row{width:100%;display:flex;align-items:center;gap:7px;padding:6px;margin-bottom:2px;border-radius:8px;border:1px solid transparent;background:transparent;text-align:left;min-width:0}
+.entry-row:hover{background:var(--hover)}
+.entry-row.on{background:var(--accent-soft);border-color:var(--accent-border)}
+.entry-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--line-strong);box-shadow:0 0 0 3px var(--panel-3)}
+.entry-dot.ok{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+.entry-dot.warn{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+.entry-dot.danger{background:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+.entry-main{min-width:0;flex:1}
+.entry-main b{display:block;font-size:10.8px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.entry-main small{display:block;font-size:9.2px;color:var(--faint);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.entry-row.on .entry-main b{color:var(--accent-ink)}
+.entry-side{flex:none;display:flex;align-items:center;gap:3px;color:var(--faint);font-size:8.5px}
+.entry-side .dirtypin{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.lib-empty{padding:22px 8px;text-align:center;color:var(--faint);font-size:10px;line-height:1.7}
+.lib-foot{flex:none;border-top:1px solid var(--line-soft);padding:6px 7px;background:var(--panel-2);display:flex;gap:5px}
+.lib-foot .btn{flex:1;height:25px;padding:0 5px;font-size:9.8px}
+
+/* ===== 共用记录控件 ===== */
+.stage{flex:1;min-width:0;min-height:0;position:relative}
+.dw-input{width:100%;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0 8px;font-size:11.5px;color:var(--text);outline:none}
+.dw-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.dw-input.area{height:78px;padding:7px 8px;resize:none;line-height:1.6}
+.dw-input.num{font-family:var(--mono)}
+.view-val{font-size:12px;color:var(--text);line-height:1.65;word-break:break-word}
+.view-val.empty{color:var(--faint)}
+.tagchip{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:5px;border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent-ink);font-size:9.8px;font-weight:600}
+.tagchip.muted{border-color:var(--line-soft);background:var(--panel-3);color:var(--muted);font-weight:500}
+.photo-strip{display:flex;gap:6px;flex-wrap:wrap}
+.photo-thumb{width:98px;height:65px;border-radius:7px;border:1px solid var(--line-soft);position:relative;overflow:hidden;background:linear-gradient(145deg,#d5e5f2,#a6c2dc);display:flex;align-items:flex-end;padding:4px 5px;flex:none}
+.photo-thumb.t2{background:linear-gradient(145deg,#d3ece2,#94cbb8)}
+.photo-thumb span{font-family:var(--mono);font-size:7.5px;color:rgba(255,255,255,.92);text-shadow:0 1px 2px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.photo-thumb::before{content:'';position:absolute;width:28px;height:28px;border-radius:50%;left:50%;top:42%;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.55)}
+.scroll-pane{height:100%;overflow:auto}
+
+/* ============================================================
+   方案 A · 分节记录纸
+   ============================================================ */
+.stage-a{background:radial-gradient(circle,var(--line-soft) 1px,transparent 1.2px) 0 0/16px 16px,var(--bg);height:100%;overflow:auto;padding:14px 16px 22px}
+.paper-a{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--paper-shadow);overflow:hidden}
+.pa-top{padding:14px 20px 12px;border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel),var(--panel-2))}
+.pa-crumb{display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--faint);letter-spacing:.2px}
+.pa-crumb b{color:var(--muted);font-weight:600}
+.pa-title-row{display:flex;align-items:center;gap:9px;margin-top:7px;flex-wrap:wrap}
+.pa-title-row h2{margin:0;font-size:21px;line-height:1.2;font-weight:680;letter-spacing:.2px}
+.pa-badges{display:flex;gap:5px;align-items:center}
+.pa-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:9.6px;color:var(--muted)}
+.pa-meta span{display:inline-flex;align-items:center;gap:4px}
+.pa-meta b{font-weight:600;color:var(--text2)}
+.pa-body{padding:4px 20px 16px}
+.pa-sec{padding:13px 0 2px;border-bottom:1px solid var(--line-soft)}
+.pa-sec:last-child{border-bottom:none}
+.pa-sec-head{display:flex;align-items:center;gap:7px;margin-bottom:9px}
+.pa-sec-no{font-family:var(--mono);font-size:9px;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:4px;height:17px;padding:0 4px;display:grid;place-items:center}
+.pa-sec-head b{font-size:11.5px;font-weight:650;letter-spacing:.2px}
+.pa-sec-head span{font-size:9.2px;color:var(--faint)}
+.pa-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.pa-grid.full{grid-template-columns:1fr}
+.pa-field{min-width:0}
+.pa-label{display:flex;align-items:center;gap:4px;font-size:9.8px;color:var(--muted);margin-bottom:4px;font-weight:500}
+.pa-label em{font-style:normal;color:var(--danger)}
+.pa-box{border:1px solid var(--line);border-radius:6px;background:var(--panel-2);padding:7px 9px;min-height:32px;font-size:11.5px;line-height:1.65}
+.pa-box.plain{border:none;background:transparent;padding:0;min-height:0}
+.pa-table{width:100%;border-collapse:collapse;font-size:10.5px;border:1px solid var(--line);border-radius:7px;overflow:hidden;table-layout:fixed}
+.pa-table th{background:var(--panel-2);color:var(--muted);font-size:9.5px;font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.pa-table td{padding:7px 8px;border-bottom:1px solid var(--line-soft);color:var(--text2);vertical-align:middle}
+.pa-table tr:last-child td{border-bottom:none}
+.pa-table td:last-child,.pa-table th:last-child{width:42%}
+.pa-result{font-weight:600}
+.pa-result.ok{color:var(--ok)}
+.pa-result.warn{color:var(--warn)}
+.pa-result.danger{color:var(--danger)}
+.pa-foot{padding:10px 20px;border-top:1px solid var(--line-soft);display:flex;align-items:center;gap:8px;font-size:9.5px;color:var(--faint);background:var(--panel-2)}
+
+/* ============================================================
+   方案 B · 双栏记录工作台
+   ============================================================ */
+.stage-b{height:100%;padding:2px;display:flex;min-height:0}
+.sheet-b{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);overflow:hidden;display:flex;min-height:0}
+.ov-b{width:208px;flex:none;background:var(--panel-2);border-right:1px solid var(--line-soft);padding:13px 11px;overflow:auto}
+.ov-top{display:flex;align-items:center;gap:8px}
+.ov-ico{width:30px;height:30px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-ink);font-weight:700;font-size:11px;display:grid;place-items:center;flex:none}
+.ov-top small{display:block;font-size:9px;color:var(--faint)}
+.ov-top b{display:block;font-size:12px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-progress{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.ov-progress-head{display:flex;align-items:baseline;justify-content:space-between;font-size:9.5px;color:var(--muted)}
+.ov-progress-head b{font-family:var(--mono);font-size:15px;color:var(--accent-ink)}
+.ov-bar{height:5px;border-radius:999px;background:var(--panel-3);margin-top:7px;overflow:hidden}
+.ov-bar i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.ov-block{margin-top:12px}
+.ov-block-title{font-size:9px;font-weight:700;color:var(--faint);letter-spacing:.6px;margin-bottom:6px}
+.ov-kv{display:grid;grid-template-columns:56px 1fr;gap:5px 7px;font-size:9.8px}
+.ov-kv dt{color:var(--faint);margin:0}
+.ov-kv dd{margin:0;color:var(--text2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.ov-nav{display:flex;flex-direction:column;gap:2px}
+.ov-nav button{width:100%;height:28px;border:none;background:transparent;border-radius:6px;display:flex;align-items:center;gap:7px;padding:0 7px;font-size:10.3px;color:var(--muted);text-align:left}
+.ov-nav button:hover{background:var(--hover);color:var(--text)}
+.ov-nav button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.ov-nav button em{margin-left:auto;font-style:normal;font-family:var(--mono);font-size:8.8px;color:var(--faint)}
+.ov-tags{display:flex;gap:4px;flex-wrap:wrap}
+.form-b{flex:1;min-width:0;overflow:auto;padding:14px 18px 24px}
+.fb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line-soft);margin-bottom:14px}
+.fb-head h2{margin:0;font-size:19px;font-weight:680;line-height:1.2}
+.fb-head small{display:block;font-size:9.5px;color:var(--faint);margin-bottom:4px}
+.fb-sec{margin-bottom:17px}
+.fb-sec-title{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:650;color:var(--text2);margin-bottom:8px}
+.fb-sec-title i{width:3px;height:12px;border-radius:2px;background:var(--accent);flex:none}
+.fb-sec-title span{font-size:9px;color:var(--faint);font-weight:400;margin-left:auto}
+.fb-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:9px 10px}
+.fb-field{grid-column:span 6;min-width:0}
+.fb-field.full{grid-column:span 12}
+.fb-field.third{grid-column:span 4}
+.fb-label{font-size:9.5px;color:var(--muted);margin-bottom:4px;display:flex;gap:4px;align-items:center}
+.fb-label em{font-style:normal;color:var(--danger)}
+.fb-field .dw-input,.fb-field .view-val{border:1px solid var(--line);border-radius:6px;background:var(--panel-2);padding:6px 8px;min-height:32px}
+.fb-field .dw-input{border-color:var(--line);background:var(--panel)}
+.fb-field .view-val{padding:6px 9px}
+.fb-photos{display:flex;gap:7px}
+.fb-table-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+
+/* ============================================================
+   方案 C · 卡片式记录
+   ============================================================ */
+.stage-c{height:100%;overflow:auto;padding:4px 2px 22px}
+.hero-c{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);padding:14px 16px;display:flex;gap:14px;align-items:center;position:relative;overflow:hidden}
+.hero-c::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--accent)}
+.hero-main{min-width:0;flex:1;padding-left:4px}
+.hero-kicker{font-size:9px;letter-spacing:.8px;color:var(--faint);font-weight:700}
+.hero-title-row{display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}
+.hero-title-row h2{margin:0;font-size:21px;font-weight:680;line-height:1.2}
+.hero-sub{font-size:9.8px;color:var(--muted);margin-top:5px;display:flex;gap:9px;flex-wrap:wrap}
+.hero-metrics{display:flex;gap:7px;flex:none}
+.hm{width:88px;padding:8px 9px;border:1px solid var(--line-soft);border-radius:8px;background:var(--panel-2)}
+.hm:first-child{width:104px;padding:8px 8px}
+.hm small{display:block;font-size:8.8px;color:var(--faint)}
+.hm b{display:block;margin-top:3px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm b.ok{color:var(--ok)} .hm b.warn{color:var(--warn)} .hm b.danger{color:var(--danger)}
+.cards-c{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:9px;margin-top:9px}
+.fcard{grid-column:span 6;background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;box-shadow:var(--shadow-sm);padding:10px 11px;min-width:0;transition:border-color .12s,box-shadow .12s,transform .12s}
+.fcard:hover{border-color:var(--line-strong);box-shadow:var(--shadow-md)}
+.fcard.active{border-color:var(--accent-border);box-shadow:0 0 0 2px var(--accent-soft),var(--shadow-sm)}
+.fcard.full{grid-column:span 12}
+.fcard.third{grid-column:span 4}
+.fcard-head{display:flex;align-items:center;gap:5px;margin-bottom:7px}
+.ftype{width:17px;height:17px;border-radius:5px;display:grid;place-items:center;background:var(--panel-3);color:var(--muted);font-size:8px;font-weight:700;flex:none}
+.fcard-head b{font-size:10.2px;font-weight:600;color:var(--text2)}
+.fcard-head .req{color:var(--danger);font-size:10px}
+.fcard-head small{margin-left:auto;font-size:8.5px;color:var(--faint);font-family:var(--mono)}
+.fcard-val{font-size:12.5px;line-height:1.65;color:var(--text);min-height:20px}
+.fcard-val.mono{font-family:var(--mono);font-weight:600;letter-spacing:.1px}
+.fcard .dw-input{background:var(--panel);margin-top:-2px}
+.fcard .tagchip{height:22px;padding:0 8px;font-size:10px;margin:0 4px 4px 0}
+.c-table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed}
+.c-table th{font-size:9px;color:var(--faint);font-weight:600;text-align:left;padding:0 7px 5px;border-bottom:1px solid var(--line)}
+.c-table td{padding:6px 7px;border-bottom:1px solid var(--line-soft);color:var(--text2)}
+.c-table tr:last-child td{border-bottom:none}
+.c-table td:last-child,.c-table th:last-child{width:40%}
+
+/* ============================================================
+   方案 D · 工程台账 / 技术规格单
+   ============================================================ */
+.stage-d{height:100%;overflow:auto;padding:2px}
+.dossier{background:var(--panel);border:1px solid var(--line-strong);border-radius:7px;box-shadow:var(--shadow-sm);min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 86px;overflow:hidden;min-height:100%}
+.dsheet{min-width:0;display:flex;flex-direction:column}
+.ds-foot{margin-top:auto}
+.ds-head{padding:11px 15px;border-bottom:1.5px solid var(--line-strong);display:flex;align-items:center;gap:10px;background:var(--panel-2)}
+.ds-doc{width:30px;height:30px;border:1px solid var(--line-strong);border-radius:4px;display:grid;place-items:center;font-size:8.5px;font-weight:700;color:var(--muted);line-height:1.15;text-align:center;flex:none;background:var(--panel)}
+.ds-title{min-width:0;flex:1}
+.ds-title small{display:block;font-size:8.8px;color:var(--faint);letter-spacing:.5px}
+.ds-title-row{display:flex;align-items:baseline;gap:7px;margin-top:2px;flex-wrap:wrap}
+.ds-title-row h2{margin:0;font-size:17px;font-weight:680;letter-spacing:.2px}
+.ds-docno{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.ds-stamp{flex:none;height:30px;padding:0 10px;border:1.5px solid var(--ok-border);border-radius:4px;color:var(--ok);font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;background:var(--ok-soft);transform:rotate(-2deg)}
+.ds-stamp.warn{border-color:var(--warn-border);color:var(--warn);background:var(--warn-soft)}
+.ds-stamp.danger{border-color:var(--danger-border);color:var(--danger);background:var(--danger-soft)}
+.ds-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.ds-cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:56px;min-width:0}
+.ds-cell:nth-child(4n){border-right:none}
+.ds-cell.full{grid-column:1/-1;border-right:none}
+.ds-cell.half{grid-column:span 2}
+.ds-cell:nth-last-child(-n+4){border-bottom:none}
+.ds-lbl{padding:5px 9px 0;font-size:8.6px;color:var(--faint);font-weight:600;letter-spacing:.3px;display:flex;align-items:center;gap:3px}
+.ds-lbl em{font-style:normal;color:var(--danger)}
+.ds-val{padding:3px 9px 7px;font-size:11px;line-height:1.55;color:var(--text);min-height:27px;word-break:break-word}
+.ds-val.empty{color:var(--faint)}
+.ds-val .dw-input{height:27px;font-size:11px;border-radius:4px;margin-top:-1px}
+.ds-val .dw-input.area{height:58px}
+.ds-sec-head{padding:7px 15px;background:var(--panel-2);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;font-size:9.5px;font-weight:700;color:var(--text2);letter-spacing:.3px}
+.ds-sec-head span{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--faint);font-weight:400}
+.ds-table{width:100%;border-collapse:collapse;font-size:10.3px;table-layout:fixed}
+.ds-table th{background:var(--panel-2);border-bottom:1px solid var(--line);border-right:1px solid var(--line-soft);padding:5px 8px;text-align:left;font-size:8.8px;color:var(--muted);font-weight:600;letter-spacing:.2px}
+.ds-table td{border-bottom:1px solid var(--line-soft);border-right:1px solid var(--line-soft);padding:6px 8px;color:var(--text2)}
+.ds-table th:last-child,.ds-table td:last-child{border-right:none}
+.ds-table tr:last-child td{border-bottom:none}
+.ds-table .rowno{width:34px;text-align:center;font-family:var(--mono);color:var(--faint)}
+.ds-table td:last-child{width:42%}
+.ds-table .dw-input{height:25px;font-size:10.2px;border-radius:4px}
+.ds-foot{padding:8px 15px;display:flex;align-items:center;gap:8px;font-size:8.8px;color:var(--faint);border-top:1px solid var(--line-soft)}
+.ds-rail{background:var(--panel-2);border-left:1px solid var(--line);padding:10px 7px;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.rail-box{border:1px solid var(--line);border-radius:5px;background:var(--panel);padding:6px 5px;text-align:center}
+.rail-box small{display:block;font-size:7.8px;color:var(--faint);letter-spacing:.4px}
+.rail-box b{display:block;font-size:11px;margin-top:2px}
+.rail-key{font-family:var(--mono);font-size:8.5px;color:var(--muted);border:1px solid var(--line-soft);border-radius:4px;padding:3px 4px;text-align:center;background:var(--panel)}
+.rail-actions{display:flex;flex-direction:column;gap:4px;margin-top:auto}
+.rail-actions button{height:24px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--muted);font-size:9px;padding:0 3px}
+.rail-actions button:hover{color:var(--accent-ink);border-color:var(--accent-border);background:var(--accent-soft)}
+.rail-dots{display:flex;flex-direction:column;gap:5px;align-items:center;padding:4px 0}
+.rail-dots i{width:5px;height:5px;border-radius:50%;background:var(--line-strong)}
+.rail-dots i.on{background:var(--accent)}
+.rail-note{font-size:7.8px;color:var(--faint);text-align:center;line-height:1.5}
+
+/* 编辑态小提示 */
+.edit-hint{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:6px;padding:4px 8px;margin-bottom:9px}
+</style>
+</head>
+<body>
+<div class="appbar">
+  <div class="brand">
+    <div class="logo">CR</div>
+    <div>
+      <div class="brand-title">CarRe · 条目页显示优化方案</div>
+      <div class="brand-sub">4 个可交互 Demo · 复用当前条目库与工具页外壳，对比记录纸面的 4 种显示方式</div>
+    </div>
+  </div>
+  <div class="scheme-tabs" id="scheme-tabs">
+    <button class="scheme-tab active" data-scheme="a"><i>A</i>分节记录纸</button>
+    <button class="scheme-tab" data-scheme="b"><i>B</i>双栏工作台</button>
+    <button class="scheme-tab" data-scheme="c"><i>C</i>卡片式记录</button>
+    <button class="scheme-tab" data-scheme="d"><i>D</i>工程台账单</button>
+  </div>
+  <div class="bar-actions">
+    <button class="btn ghost sm" id="reset-btn">重置演示</button>
+    <button class="btn sm" id="theme-btn">◐ 深色</button>
+  </div>
+</div>
+
+<div class="intro">
+  <div>
+    <h1 id="intro-title"></h1>
+    <p id="intro-desc"></p>
+  </div>
+  <div class="intro-tags" id="intro-tags"></div>
+</div>
+
+<div class="shell">
+  <div class="stage-scroll">
+    <div class="frame" id="frame"></div>
+  </div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   基础工具
+   ============================================================ */
+const PATHS = {
+  search:'<circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.4 13.4"/>',
+  plus:'<path d="M8 3v10M3 8h10"/>',
+  down:'<path d="M3.5 6 8 10.5 12.5 6"/>',
+  more:'<circle cx="3" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="13" cy="8" r="1"/>',
+  eye:'<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/>',
+  edit:'<path d="M10.8 2.6 13.4 5.2 5.2 13.4 2.4 13.6l.2-2.8z"/>',
+  history:'<path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 3v3h3M8 5.2V8l2 1.2"/>',
+  refresh:'<path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.5v3h-3"/>',
+  calendar:'<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M5 2v3M11 2v3M2.5 6.5h11"/>',
+  folder:'<path d="M2.5 4.2h4l1.3 1.6h5.7v6.7h-11z"/>',
+  sort:'<path d="M4.5 2.5v11M2.3 5.2l2.2-2.7 2.2 2.7M11.5 13.5v-11M9.3 10.8l2.2 2.7 2.2-2.7"/>',
+  file:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  image:'<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.2" r="1.1"/><path d="m2.8 11.3 3.1-3 2.3 2.2 1.8-1.6 3.2 2.7"/>',
+  check:'<path d="M3 8.5 6.5 12 13 4.5"/>',
+  lock:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'
+};
+function ico(name, cls){ return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 16 16" aria-hidden="true">' + (PATHS[name] || '') + '</svg>'; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function $(id){ return document.getElementById(id); }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+
+/* ============================================================
+   演示数据（与 CarRe 条目页一致的真实结构）
+   ============================================================ */
+const TEMPLATE = {
+  name:'线束检查记录', icon:'检', file:'线束检查记录.json',
+  fields:[
+    { id:'f1', key:'txt01', name:'编号', type:'文字', width:'half', required:true, ph:'请输入编号' },
+    { id:'f2', key:'date02', name:'检查日期', type:'日期', width:'half', required:true, ph:'请选择日期' },
+    { id:'f3', key:'long01', name:'检查记录', type:'长文本', width:'full', required:false, ph:'填写导通、外观检查记录…' },
+    { id:'f4', key:'sel01', name:'检查状态', type:'下拉', width:'half', required:true, ph:'请选择状态', options:['待检查','已通过','不合格'] },
+    { id:'f5', key:'img01', name:'现场照片', type:'图片', width:'half', required:false, ph:'' },
+    { id:'f6', key:'tag01', name:'标签', type:'标签', width:'half', required:false, ph:'' }
+  ],
+  table:{ key:'检查项明细', cols:['检查项','结果','备注'] }
+};
+const GROUPS = [
+  { id:'g1', name:'吉利 P01' },
+  { id:'g2', name:'测试' },
+  { id:'g3', name:'未分组' }
+];
+const STATUSES = ['待检查','已通过','不合格'];
+const PHOTO_NAMES = ['IMG_2418.jpg','IMG_2419.jpg','IMG_2420.jpg','IMG_2421.jpg','IMG_2422.jpg'];
+
+let ENTRIES = [
+  { id:'e1', 标题:'HX-0101', group:'g1', updated:'2026-12-18 16:42',
+    values:{ f1:'HX-0101', f2:'2026-12-18', f3:'导通测试 24/24 通过；外观无破损、无错位，端子锁止到位。', f4:'已通过', f5:['IMG_2418.jpg','IMG_2419.jpg'], f6:['首件','样车'] },
+    rows:[['导通测试','通过','24 / 24 全通'],['外观检查','通过','无破损、无错位']] },
+  { id:'e2', 标题:'HX-0102', group:'g1', updated:'2026-12-18 15:10',
+    values:{ f1:'HX-0102', f2:'2026-12-18', f3:'', f4:'待检查', f5:[], f6:['样车'] },
+    rows:[['导通测试','待检',''],['外观检查','待检','']] },
+  { id:'e3', 标题:'HX-0103', group:'g1', updated:'2026-12-17 11:26',
+    values:{ f1:'HX-0103', f2:'2026-12-17', f3:'第 12 孔位端子退针，需返修后复检。', f4:'不合格', f5:['IMG_2420.jpg'], f6:['返修'] },
+    rows:[['导通测试','不通过','12 孔端子退针'],['外观检查','通过','—']] },
+  { id:'e4', 标题:'HX-0201', group:'g2', updated:'2026-12-16 09:35',
+    values:{ f1:'HX-0201', f2:'2026-12-16', f3:'测试样线，导通与绝缘均正常。', f4:'已通过', f5:['IMG_2421.jpg'], f6:['测试样线'] },
+    rows:[['导通测试','通过','12 / 12 全通'],['绝缘测试','通过','> 20 MΩ']] },
+  { id:'e5', 标题:'HX-0202', group:'g2', updated:'2026-12-16 08:52',
+    values:{ f1:'HX-0202', f2:'', f3:'', f4:'待检查', f5:[], f6:[] },
+    rows:[['导通测试','待检',''],['外观检查','待检','']] },
+  { id:'e6', 标题:'HX-0301', group:'g3', updated:'2026-12-15 17:04',
+    values:{ f1:'HX-0301', f2:'2026-12-15', f3:'备用线束，检查通过。', f4:'已通过', f5:['IMG_2422.jpg'], f6:['备用'] },
+    rows:[['导通测试','通过','18 / 18 全通'],['外观检查','通过','—']] }
+];
+const INITIAL_ENTRIES = JSON.stringify(ENTRIES);
+let SAVED = new Map();
+function resetSaved(){ SAVED = new Map(ENTRIES.map(e => [e.id, clone(e)])); }
+resetSaved();
+let entrySeq = 6;
+
+const state = {
+  scheme:'a', activeId:'e1', mode:'view', selField:'',
+  libQuery:'', libFilter:'all', collapsed:{}
+};
+const dirty = new Set();
+
+const SCHEMES = {
+  a: {
+    title:'方案 A · 分节记录纸：把长记录整理成有编号的章节，阅读与核对都更顺',
+    desc:'保留当前方案 A 的纸面工作台，但把纸面内部从“一整片字段网格”升级为分节结构：顶部是紧凑的记录抬头（标题、状态、关键元数据），下面按「基本信息 / 检查内容 / 现场附件 / 检查项明细」分区，每区带编号和细分割线。适合字段较多的检查记录，看起来像一张真正的工程记录单。',
+    tags:['改动最小','结构清晰','适合长记录'],
+    notes:[
+      ['a','交互方式','沿用左侧条目库；点「编辑」字段就地变成输入框，改完保存。分节标题和表头让阅读顺序固定，滚动查找更快。',''],
+      ['好','优点','和当前纸面渲染一脉相承，迁移成本低；通过分节、编号和分割线解决字段堆在一起的问题，质感和正式度更高。','ok'],
+      ['注','注意','分节标题是“自动按字段分组”的展示，模板设计时仍以字段顺序为准，不额外要求用户手填分组。','warn']
+    ]
+  },
+  b: {
+    title:'方案 B · 双栏记录工作台：左边一屏看概览，右边专心看内容',
+    desc:'把记录纸拆成左右两栏：左栏是浅底的「记录概览」，集中显示状态、填写完整度、编号 / 日期 / 分组 / 更新时间、标签和章节导航；右栏是可滚动的表单正文。切条目时左栏概览同步更新，长表单可以点章节直接定位。',
+    tags:['信息分层','长表单好定位','像专业工作台'],
+    notes:[
+      ['b','交互方式','左栏概览常驻，点章节导航滚动正文；右栏保留完整字段与明细表。编辑 / 保存流程与当前一致。',''],
+      ['好','优点','状态、完整度和元数据不再占用正文顶部空间；正文区更专注，适合字段超过 8 个的模板。','ok'],
+      ['注','注意','比方案 A 多占用约 200px 宽，窄窗口下半栏字段会显得偏紧；窗口很小时可折叠左栏。','warn']
+    ]
+  },
+  c: {
+    title:'方案 C · 卡片式记录：每个字段是一张小卡片，扫读和看关键值最快',
+    desc:'顶部是带强调色边条的记录头卡，用三格关键指标展示日期、状态和附件数量；下面每个字段独立成白色圆角卡片，按 12 栏栅格排布，长文本、图片、表格各占整行或半行。整体更轻盈现代，适合高频查看和快速扫读。',
+    tags:['扫读最快','现代轻盈','适合高频查看'],
+    notes:[
+      ['c','交互方式','点击字段卡片选中并高亮；编辑时卡片内原位置变成输入框。明细表作为整行卡片放在最后。',''],
+      ['好','优点','每个字段有明确边界和类型标记，关键值一眼可见；空值、长文本、图片各自有合适的卡片形态，不会挤在一起。','ok'],
+      ['注','注意','卡片之间间距会占用更多垂直空间，字段多时需要滚动；深色模式下卡片阴影要相应减弱。','warn']
+    ]
+  },
+  d: {
+    title:'方案 D · 工程台账单：像看技术规格表一样紧凑，最适合核对与打印',
+    desc:'把记录做成一张带边框的工程台账：顶部是文档编号、标题和状态印章；字段按带标签格的规格表排布，标签占浅灰底，值占白底，备注和图片整行铺开；右侧保留一条窄侧栏放记录序号、关键编号和操作。密度高、对扫读和打印都友好。',
+    tags:['密度最高','工程单质感','适合核对 / 打印'],
+    notes:[
+      ['d','交互方式','字段在规格格里直接编辑；右侧窄栏显示记录快捷信息与操作。表格与字段共用一张单据边框，整张纸没有零散卡片。',''],
+      ['好','优点','一屏能看到最多字段和信息，字段标签固定左/上位置，适合对照图纸逐项核对，也很接近打印出来的正式表单。','ok'],
+      ['注','注意','视觉上更偏传统工程文档，圆角和留白较少；如果希望界面更轻松现代，优先看 A / C。','warn']
+    ]
+  }
+};
+
+/* ============================================================
+   数据工具
+   ============================================================ */
+function currentEntry(){ return ENTRIES.find(e => e.id === state.activeId) || ENTRIES[0]; }
+function groupName(gid){ const g = GROUPS.find(x => x.id === gid); return g ? g.name : '未分组'; }
+function statusOf(entry){ return entry.values.f4 || '待检查'; }
+function statusClass(v){ return v === '已通过' ? 'ok' : v === '不合格' ? 'danger' : 'warn'; }
+function isDirty(id){ return dirty.has(id || state.activeId); }
+function filledCount(entry){
+  let n = 0;
+  for(const f of TEMPLATE.fields){
+    const v = entry.values[f.id];
+    if(Array.isArray(v) ? v.length > 0 : String(v || '').trim() !== '') n += 1;
+  }
+  return n;
+}
+function completionPct(entry){ return Math.round(filledCount(entry) / TEMPLATE.fields.length * 100); }
+function filteredLibEntries(){
+  const q = state.libQuery.trim().toLowerCase();
+  return ENTRIES.filter(e => {
+    if(state.libFilter !== 'all' && statusOf(e) !== state.libFilter) return false;
+    if(q){
+      const hay = (e.标题 + ' ' + (e.values.f1 || '') + ' ' + (e.values.f3 || '') + ' ' + (e.values.f6 || []).join(' ')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function entryCanLeave(){
+  if(dirty.has(state.activeId)){ toast('当前条目有未保存改动，请先保存或「放弃」'); return false; }
+  return true;
+}
+function toast(msg){
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* ============================================================
+   条目库
+   ============================================================ */
+function entryRowHtml(e){
+  const on = e.id === state.activeId, st = statusOf(e);
+  return '<button class="entry-row' + (on ? ' on' : '') + '" type="button" data-action="select-entry" data-id="' + e.id + '">' +
+    '<span class="entry-dot ' + statusClass(st) + '"></span>' +
+    '<span class="entry-main"><b>' + esc(e.标题 || '（无标题）') + '</b><small>' + esc(e.values.f2 || '未填日期') + ' · ' + esc(st) + '</small></span>' +
+    '<span class="entry-side">' + (isDirty(e.id) ? '<span class="dirtypin"></span>' : '') + '</span>' +
+  '</button>';
+}
+function libraryHtml(){
+  const shown = filteredLibEntries();
+  let tree = '';
+  for(const g of GROUPS){
+    const items = shown.filter(e => e.group === g.id);
+    if(!items.length) continue;
+    const closed = !!state.collapsed[g.id];
+    tree += '<button class="lib-gh" type="button" data-action="collapse-group" data-id="' + g.id + '">' +
+      '<span style="display:inline-grid;place-items:center;transform:rotate(' + (closed ? '-90deg' : '0') + ');transition:transform .15s">' + ico('down') + '</span>' + ico('folder') +
+      '<span>' + esc(g.name) + '</span><em>' + items.length + '</em></button>';
+    if(!closed) tree += items.map(entryRowHtml).join('');
+  }
+  if(!tree) tree = '<div class="lib-empty">没有匹配的条目<br>换个关键词或状态筛选</div>';
+  const chip = (k,label) => '<button class="lib-chip' + (state.libFilter === k ? ' on' : '') + '" type="button" data-action="lib-filter" data-filter="' + k + '">' + label + '</button>';
+  return '<aside class="lib">' +
+    '<div class="lib-head"><div class="lib-title"><b>条目库</b><small>' + ENTRIES.length + ' 条条目 · ' + GROUPS.length + ' 个分组</small></div>' +
+      '<button class="lib-mini" type="button" data-action="new-entry" title="新建条目">' + ico('plus') + '</button></div>' +
+    '<div class="lib-search"><label class="search">' + ico('search') +
+      '<input data-edit="lib-query" value="' + esc(state.libQuery) + '" placeholder="搜索条目…" autocomplete="off"></label>' +
+      '<button class="lib-mini" type="button" data-action="expand-all" title="全部展开">＋</button>' +
+      '<button class="lib-mini" type="button" data-action="collapse-all" title="全部收起">−</button></div>' +
+    '<div class="lib-filters">' + chip('all','全部') + STATUSES.map(s => chip(s,s)).join('') + '</div>' +
+    '<div class="lib-scroll">' + tree + '</div>' +
+    '<div class="lib-foot"><button class="btn sm" type="button" data-action="toast">' + ico('plus') + ' 分组</button>' +
+      '<button class="btn sm" type="button" data-action="toast">多选</button>' +
+      '<button class="btn sm ghost icon" type="button" title="按名称排序" data-action="toast">' + ico('sort') + '</button></div>' +
+  '</aside>';
+}
+
+/* ============================================================
+   字段渲染共用
+   ============================================================ */
+function fieldDef(id){ return TEMPLATE.fields.find(f => f.id === id); }
+function fieldRaw(entry, id){ return entry.values[id]; }
+function tagsHtml(arr, emptyText){
+  if(!arr || !arr.length) return '<span class="view-val empty">' + (emptyText || '未填写') + '</span>';
+  return arr.map(t => '<span class="tagchip">' + esc(t) + '</span>').join(' ');
+}
+function photosHtml(entry, sizeClass, showName){
+  const arr = entry.values.f5 || [];
+  if(!arr.length) return '<span class="view-val empty">暂无现场照片</span>';
+  return '<div class="photo-strip">' + arr.map((name, i) =>
+    '<div class="photo-thumb' + (i === 1 ? ' t2' : '') + '"><span>' + (showName === false ? '' : esc(name)) + '</span></div>'
+  ).join('') + '</div>';
+}
+function inputFor(entry, f, extraClass){
+  const v = entry.values[f.id];
+  if(state.mode !== 'edit'){
+    if(f.type === '下拉'){
+      const cls = statusClass(v || '待检查');
+      return '<span class="pill ' + cls + '">' + esc(v || f.ph || '未选择') + '</span>';
+    }
+    if(f.type === '长文本') return v ? '<div class="view-val">' + esc(v).replace(/\n/g,'<br>') + '</div>' : '<span class="view-val empty">未填写</span>';
+    if(f.type === '标签') return tagsHtml(v);
+    if(f.type === '图片') return photosHtml(entry);
+    return v ? '<span class="view-val' + (f.type === '文字' && /^HX-/.test(v) ? ' mono' : '') + '">' + esc(v) + '</span>' : '<span class="view-val empty">未填写</span>';
+  }
+  if(f.type === '下拉'){
+    return '<select class="dw-input" data-edit="field:' + f.id + '">' + f.options.map(o => '<option value="' + o + '"' + (o === v ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>';
+  }
+  if(f.type === '长文本'){
+    return '<textarea class="dw-input area ' + (extraClass || '') + '" data-edit="field:' + f.id + '" placeholder="' + esc(f.ph || '') + '">' + esc(v || '') + '</textarea>';
+  }
+  if(f.type === '图片') return photosHtml(entry) + '<div style="margin-top:6px"><button class="btn sm" type="button" data-action="toast">选择文件</button></div>';
+  if(f.type === '标签') return tagsHtml(v) + ' <span class="tagchip muted">+ 添加</span>';
+  return '<input class="dw-input" data-edit="field:' + f.id + '" value="' + esc(v || '') + '" placeholder="' + esc(f.ph || '') + '">';
+}
+
+/* ============================================================
+   方案 A · 分节记录纸
+   ============================================================ */
+function renderA(entry){
+  const editHint = state.mode === 'edit' ? '<div class="edit-hint">' + ico('edit') + ' 编辑中：字段可直接修改，改完点右上角「保存」</div>' : '';
+  const st = statusOf(entry);
+  const f1 = fieldDef('f1'), f2 = fieldDef('f2'), f4 = fieldDef('f4'), f6 = fieldDef('f6'), f3 = fieldDef('f3'), f5 = fieldDef('f5');
+  const rowsHtml = entry.rows.map((row, ri) => {
+    const cells = row.map((c, ci) => ci === 0
+      ? '<td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':' + ci + '" value="' + esc(c) + '">' : esc(c)) + '</td>'
+      : ci === 1
+        ? '<td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':' + ci + '" value="' + esc(c) + '">' : '<span class="pa-result ' + (c.includes('通过') ? 'ok' : c.includes('待') ? 'warn' : c.includes('不') ? 'danger' : '') + '">' + esc(c || '—') + '</span>') + '</td>'
+        : '<td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':' + ci + '" value="' + esc(c) + '">' : esc(c || '—')) + '</td>'
+    ).join('');
+    return '<tr>' + cells + '</tr>';
+  }).join('');
+  return '<div class="stage-a"><div class="paper-a">' +
+    '<div class="pa-top">' +
+      '<div class="pa-crumb">' + ico('file') + ' <b>线束检查记录</b><span>/</span><span>数据记录单</span></div>' +
+      '<div class="pa-title-row"><h2>' + (state.mode === 'edit' ? '<input class="dw-input" style="height:34px;font-size:17px;font-weight:650;width:240px" data-edit="title" value="' + esc(entry.标题) + '">' : esc(entry.标题 || '（无标题）')) + '</h2>' +
+        '<div class="pa-badges"><span class="pill ' + statusClass(st) + '">' + esc(st) + '</span>' +
+        (isDirty(entry.id) ? '<span class="pill warn">未保存</span>' : '<span class="pill ok">已保存</span>') + '</div></div>' +
+      '<div class="pa-meta"><span>' + ico('calendar') + '日期 <b>' + esc(entry.values.f2 || '—') + '</b></span><span>' + ico('folder') + '分组 <b>' + esc(groupName(entry.group)) + '</b></span><span>更新时间 <b>' + esc(entry.updated || '—') + '</b></span><span>必填 <b>' + filledCount(entry) + ' / ' + TEMPLATE.fields.length + '</b> 已填</span></div>' +
+    '</div>' +
+    '<div class="pa-body">' + editHint +
+      '<div class="pa-sec"><div class="pa-sec-head"><span class="pa-sec-no">01</span><b>基本信息</b><span>编号、日期与检查结论</span></div>' +
+        '<div class="pa-grid">' +
+          '<div class="pa-field"><div class="pa-label">' + esc(f1.name) + '<em>*</em></div><div class="pa-box">' + inputFor(entry, f1) + '</div></div>' +
+          '<div class="pa-field"><div class="pa-label">' + esc(f2.name) + '<em>*</em></div><div class="pa-box">' + inputFor(entry, f2) + '</div></div>' +
+          '<div class="pa-field"><div class="pa-label">' + esc(f4.name) + '<em>*</em></div><div class="pa-box">' + inputFor(entry, f4) + '</div></div>' +
+          '<div class="pa-field"><div class="pa-label">' + esc(f6.name) + '</div><div class="pa-box">' + inputFor(entry, f6) + '</div></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pa-sec"><div class="pa-sec-head"><span class="pa-sec-no">02</span><b>检查内容</b><span>导通、外观与返修记录</span></div>' +
+        '<div class="pa-field"><div class="pa-label">' + esc(f3.name) + '</div><div class="pa-box">' + inputFor(entry, f3) + '</div></div>' +
+      '</div>' +
+      '<div class="pa-sec"><div class="pa-sec-head"><span class="pa-sec-no">03</span><b>现场附件</b><span>' + ((entry.values.f5 || []).length) + ' 张现场照片</span></div>' +
+        '<div class="pa-field"><div class="pa-label">' + esc(f5.name) + '</div>' + inputFor(entry, f5) + '</div>' +
+      '</div>' +
+      '<div class="pa-sec"><div class="pa-sec-head"><span class="pa-sec-no">04</span><b>' + esc(TEMPLATE.table.key) + '</b><span>' + entry.rows.length + ' 行 × ' + TEMPLATE.table.cols.length + ' 列</span></div>' +
+        '<table class="pa-table"><thead><tr>' + TEMPLATE.table.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+      '</div>' +
+    '</div>' +
+    '<div class="pa-foot"><span>' + (isDirty(entry.id) ? '● 草稿有改动，请保存' : '● 内容已保存') + '</span><span>· ' + esc(TEMPLATE.file) + '</span><span style="margin-left:auto">模板：' + esc(TEMPLATE.name) + '</span></div>' +
+  '</div></div>';
+}
+
+/* ============================================================
+   方案 B · 双栏记录工作台
+   ============================================================ */
+function renderB(entry){
+  const st = statusOf(entry);
+  const pct = completionPct(entry);
+  const editHint = state.mode === 'edit' ? '<div class="edit-hint">' + ico('edit') + ' 编辑中：修改后请点右上角「保存」</div>' : '';
+  const f1 = fieldDef('f1'), f2 = fieldDef('f2'), f3 = fieldDef('f3'), f4 = fieldDef('f4'), f5 = fieldDef('f5'), f6 = fieldDef('f6');
+  const rowsHtml = entry.rows.map((row, ri) => '<tr>' + row.map((c, ci) => '<td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':' + ci + '" value="' + esc(c) + '">' : esc(c || '—')) + '</td>').join('') + '</tr>').join('');
+  return '<div class="stage-b"><div class="sheet-b">' +
+    '<aside class="ov-b">' +
+      '<div class="ov-top"><span class="ov-ico">检</span><div style="min-width:0"><small>线束检查记录</small><b>' + esc(entry.标题 || '（无标题）') + '</b></div></div>' +
+      '<div class="ov-progress"><div class="ov-progress-head"><span>填写完整度</span><b>' + pct + '%</b></div><div class="ov-bar"><i style="width:' + pct + '%"></i></div></div>' +
+      '<div class="ov-block"><div class="ov-block-title">记录信息</div><dl class="ov-kv">' +
+        '<dt>编号</dt><dd>' + esc(entry.values.f1 || '—') + '</dd>' +
+        '<dt>检查日期</dt><dd>' + esc(entry.values.f2 || '—') + '</dd>' +
+        '<dt>状态</dt><dd><span class="pill ' + statusClass(st) + '">' + esc(st) + '</span></dd>' +
+        '<dt>分组</dt><dd>' + esc(groupName(entry.group)) + '</dd>' +
+        '<dt>更新时间</dt><dd>' + esc(entry.updated || '—') + '</dd>' +
+      '</dl></div>' +
+      '<div class="ov-block"><div class="ov-block-title">章节导航</div><div class="ov-nav">' +
+        '<button type="button" class="on" data-action="scroll-to" data-target="b-basic">' + ico('file') + '基本信息<em>4</em></button>' +
+        '<button type="button" data-action="scroll-to" data-target="b-content">' + ico('edit') + '检查内容<em>1</em></button>' +
+        '<button type="button" data-action="scroll-to" data-target="b-photo">' + ico('image') + '现场照片<em>' + ((entry.values.f5 || []).length) + '</em></button>' +
+        '<button type="button" data-action="scroll-to" data-target="b-table">' + ico('grid') + '检查项明细<em>' + entry.rows.length + '</em></button>' +
+      '</div></div>' +
+      '<div class="ov-block"><div class="ov-block-title">标签</div><div class="ov-tags">' + tagsHtml(entry.values.f6) + '</div></div>' +
+    '</aside>' +
+    '<div class="form-b">' + editHint +
+      '<div class="fb-head"><div><small>数据记录单 · 条目 ' + (ENTRIES.findIndex(e => e.id === entry.id) + 1) + ' / ' + ENTRIES.length + '</small><h2>' + (state.mode === 'edit' ? '<input class="dw-input" style="height:32px;font-size:17px;font-weight:650;width:230px" data-edit="title" value="' + esc(entry.标题) + '">' : esc(entry.标题 || '（无标题）')) + '</h2></div><span class="pill ' + statusClass(st) + '">' + esc(st) + '</span></div>' +
+      '<section class="fb-sec" id="b-basic"><div class="fb-sec-title"><i></i>基本信息<span>必填项带 *</span></div><div class="fb-grid">' +
+        '<div class="fb-field third"><div class="fb-label">' + esc(f1.name) + '<em>*</em></div>' + inputFor(entry, f1) + '</div>' +
+        '<div class="fb-field third"><div class="fb-label">' + esc(f2.name) + '<em>*</em></div>' + inputFor(entry, f2) + '</div>' +
+        '<div class="fb-field third"><div class="fb-label">' + esc(f4.name) + '<em>*</em></div>' + inputFor(entry, f4) + '</div>' +
+        '<div class="fb-field full"><div class="fb-label">' + esc(f6.name) + '</div>' + inputFor(entry, f6) + '</div>' +
+      '</div></section>' +
+      '<section class="fb-sec" id="b-content"><div class="fb-sec-title"><i></i>检查内容<span>导通 / 外观 / 返修</span></div>' +
+        '<div class="fb-field full"><div class="fb-label">' + esc(f3.name) + '</div>' + inputFor(entry, f3) + '</div>' +
+      '</section>' +
+      '<section class="fb-sec" id="b-photo"><div class="fb-sec-title"><i></i>现场照片<span>' + ((entry.values.f5 || []).length) + ' 张</span></div>' +
+        '<div class="fb-field full"><div class="fb-label">' + esc(f5.name) + '</div>' + inputFor(entry, f5) + '</div>' +
+      '</section>' +
+      '<section class="fb-sec" id="b-table"><div class="fb-sec-title"><i></i>' + esc(TEMPLATE.table.key) + '<span>' + entry.rows.length + ' 行 × ' + TEMPLATE.table.cols.length + ' 列</span></div>' +
+        '<div class="fb-table-wrap"><table class="pa-table"><thead><tr>' + TEMPLATE.table.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+      '</section>' +
+    '</div>' +
+  '</div></div>';
+}
+
+/* ============================================================
+   方案 C · 卡片式记录
+   ============================================================ */
+function fcard(entry, f, span, typeLabel){
+  const active = state.selField === f.id ? ' active' : '';
+  return '<div class="fcard' + (span ? ' ' + span : '') + active + '" data-action="pick-field" data-field="' + f.id + '">' +
+    '<div class="fcard-head"><span class="ftype">' + typeLabel + '</span><b>' + esc(f.name) + '</b>' + (f.required ? '<span class="req">*</span>' : '') +
+      '<small>' + esc(f.key) + '</small></div>' +
+    '<div class="fcard-val">' + inputFor(entry, f) + '</div>' +
+  '</div>';
+}
+function renderC(entry){
+  const st = statusOf(entry);
+  const f1 = fieldDef('f1'), f2 = fieldDef('f2'), f3 = fieldDef('f3'), f4 = fieldDef('f4'), f5 = fieldDef('f5'), f6 = fieldDef('f6');
+  const rowsHtml = entry.rows.map((row, ri) => '<tr><td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':0" value="' + esc(row[0]) + '">' : esc(row[0])) + '</td><td>' +
+    (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':1" value="' + esc(row[1]) + '">' : esc(row[1] || '—')) + '</td><td>' +
+    (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':2" value="' + esc(row[2]) + '">' : esc(row[2] || '—')) + '</td></tr>').join('');
+  const editHint = state.mode === 'edit' ? '<div class="edit-hint">' + ico('edit') + ' 编辑中：点击卡片直接修改，改完点右上角「保存」</div>' : '';
+  return '<div class="stage-c">' + editHint +
+    '<div class="hero-c"><div class="hero-main"><div class="hero-kicker">CHECK RECORD / 线束检查记录</div>' +
+      '<div class="hero-title-row"><h2>' + (state.mode === 'edit' ? '<input class="dw-input" style="height:34px;font-size:17px;font-weight:650;width:240px" data-edit="title" value="' + esc(entry.标题) + '">' : esc(entry.标题 || '（无标题）')) + '</h2>' +
+        '<span class="pill ' + statusClass(st) + '">' + esc(st) + '</span>' + (isDirty(entry.id) ? '<span class="pill warn">未保存</span>' : '') + '</div>' +
+      '<div class="hero-sub"><span>条目 ' + (ENTRIES.findIndex(e => e.id === entry.id) + 1) + ' / ' + ENTRIES.length + '</span><span>·</span><span>' + esc(groupName(entry.group)) + '</span><span>·</span><span>更新于 ' + esc(entry.updated || '—') + '</span></div>' +
+    '</div><div class="hero-metrics">' +
+      '<div class="hm"><small>检查日期</small><b>' + esc(entry.values.f2 || '—') + '</b></div>' +
+      '<div class="hm"><small>检查状态</small><b class="' + statusClass(st) + '">' + esc(st) + '</b></div>' +
+      '<div class="hm"><small>附件 / 明细</small><b>' + ((entry.values.f5 || []).length) + ' 张 · ' + entry.rows.length + ' 项</b></div>' +
+    '</div></div>' +
+    '<div class="cards-c">' +
+      fcard(entry, f1, '', '文') +
+      fcard(entry, f2, '', '日') +
+      fcard(entry, f4, '', '选') +
+      fcard(entry, f6, '', '签') +
+      fcard(entry, f3, 'full', '长') +
+      fcard(entry, f5, 'full', '图') +
+      '<div class="fcard full"><div class="fcard-head"><span class="ftype">表</span><b>' + esc(TEMPLATE.table.key) + '</b><small>' + entry.rows.length + ' 行 × ' + TEMPLATE.table.cols.length + ' 列</small></div>' +
+        '<div class="c-table-wrap"><table class="c-table"><thead><tr>' + TEMPLATE.table.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ============================================================
+   方案 D · 工程台账单
+   ============================================================ */
+function renderD(entry){
+  const st = statusOf(entry);
+  const f1 = fieldDef('f1'), f2 = fieldDef('f2'), f3 = fieldDef('f3'), f4 = fieldDef('f4'), f5 = fieldDef('f5'), f6 = fieldDef('f6');
+  const rowsHtml = entry.rows.map((row, ri) => '<tr><td class="rowno">' + String(ri + 1).padStart(2, '0') + '</td>' +
+    row.map((c, ci) => '<td>' + (state.mode === 'edit' ? '<input class="dw-input" data-edit="cell:' + ri + ':' + ci + '" value="' + esc(c) + '">' : esc(c || '—')) + '</td>').join('') + '</tr>').join('');
+  const stampCls = statusClass(st);
+  const editHint = state.mode === 'edit' ? '<div class="edit-hint" style="margin:8px 15px 0">' + ico('edit') + ' 编辑中：规格格内可直接修改，改完点右上角「保存」</div>' : '';
+  return '<div class="stage-d"><div class="dossier">' +
+    '<div class="dsheet">' +
+      '<div class="ds-head"><div class="ds-doc">CARRE<br>FORM</div>' +
+        '<div class="ds-title"><small>DATA RECORD SHEET / 数据记录单</small>' +
+          '<div class="ds-title-row"><h2>' + (state.mode === 'edit' ? '<input class="dw-input" style="height:30px;font-size:15px;font-weight:650;width:220px" data-edit="title" value="' + esc(entry.标题) + '">' : esc(entry.标题 || '（无标题）')) + '</h2>' +
+            '<span class="ds-docno">NO. ' + esc(entry.values.f1 || '—') + ' · REV A</span></div></div>' +
+        '<div class="ds-stamp ' + stampCls + '">' + esc(st) + '</div>' +
+      '</div>' + editHint +
+      '<div class="ds-sec-head">字段信息<span>共 ' + TEMPLATE.fields.length + ' 项 · 已填 ' + filledCount(entry) + ' 项</span></div>' +
+      '<div class="ds-grid">' +
+        '<div class="ds-cell half"><div class="ds-lbl">' + esc(f1.name) + ' <em>*</em></div><div class="ds-val">' + inputFor(entry, f1) + '</div></div>' +
+        '<div class="ds-cell half"><div class="ds-lbl">' + esc(f2.name) + ' <em>*</em></div><div class="ds-val">' + inputFor(entry, f2) + '</div></div>' +
+        '<div class="ds-cell half"><div class="ds-lbl">' + esc(f4.name) + ' <em>*</em></div><div class="ds-val">' + inputFor(entry, f4) + '</div></div>' +
+        '<div class="ds-cell half"><div class="ds-lbl">' + esc(f6.name) + '</div><div class="ds-val">' + inputFor(entry, f6) + '</div></div>' +
+        '<div class="ds-cell full"><div class="ds-lbl">' + esc(f3.name) + '</div><div class="ds-val">' + inputFor(entry, f3) + '</div></div>' +
+        '<div class="ds-cell full"><div class="ds-lbl">' + esc(f5.name) + '</div><div class="ds-val">' + inputFor(entry, f5) + '</div></div>' +
+      '</div>' +
+      '<div class="ds-sec-head">' + esc(TEMPLATE.table.key) + '<span>' + entry.rows.length + ' 行 × ' + TEMPLATE.table.cols.length + ' 列</span></div>' +
+      '<table class="ds-table"><thead><tr><th class="rowno">#</th>' + TEMPLATE.table.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+      '<div class="ds-foot"><span>● ' + (isDirty(entry.id) ? '草稿有改动' : '内容已保存') + '</span><span>· 模板「' + esc(TEMPLATE.name) + '」</span><span style="margin-left:auto">CARRE 1.30.27</span></div>' +
+    '</div>' +
+    '<aside class="ds-rail">' +
+      '<div class="rail-box"><small>条目序号</small><b>' + (ENTRIES.findIndex(e => e.id === entry.id) + 1) + ' / ' + ENTRIES.length + '</b></div>' +
+      '<div class="rail-key">' + esc(entry.values.f1 || 'NO-ID') + '</div>' +
+      '<div class="rail-box"><small>分组</small><b style="font-size:9.5px">' + esc(groupName(entry.group)) + '</b></div>' +
+      '<div class="rail-box"><small>更新日期</small><b style="font-size:9px">' + esc((entry.values.f2 || '—').slice(5)) + '</b></div>' +
+      '<div class="rail-dots">' + Array.from({length:5}, (_,i) => '<i' + (i === 0 ? ' class="on"' : '') + '></i>').join('') + '</div>' +
+      '<div class="rail-note">版本记录<br>v1.0</div>' +
+      '<div class="rail-actions"><button type="button" data-action="toast">历史</button><button type="button" data-action="toast">打印</button></div>' +
+    '</aside>' +
+  '</div></div>';
+}
+
+/* ============================================================
+   页面外壳
+   ============================================================ */
+function shellHtml(inner){
+  const navItems = [
+    ['汽车标准件', [['标','标准件解析'],['查','编号查询'],['录','标准件目录']]],
+    ['电气', [['线','线束清单','需'],['图','图纸'],['器','器件'],['库','电器库'],['号','符号库'],['接','电源接地']]],
+    ['数据工具', [['页','线束检查记录','内']]]
+  ];
+  let nav = '';
+  for(const [group, items] of navItems){
+    nav += '<div class="sb-group-title">' + group + '<em>' + items.length + '</em></div>';
+    for(const it of items){
+      nav += '<div class="sb-item' + (it[0] === '页' ? ' active' : '') + '"><span class="sb-ico">' + it[0] + '</span><span class="lbl">' + it[1] + '</span>' + (it[2] ? '<span class="need">' + it[2] + '</span>' : '') + '</div>';
+    }
+  }
+  const entry = currentEntry();
+  const dirtyNow = isDirty(entry.id);
+  return '<div class="carre">' +
+    '<aside class="sb"><div class="sb-brand"><span class="sb-logo">CR</span><div><b>CarRe</b><small>汽车标准件工具箱</small></div><span class="sb-ver">v1.30.27</span></div>' +
+      '<div class="sb-nav">' + nav + '</div>' +
+      '<div class="sb-foot"><span>⚙</span><span>🗑</span><span>◐</span><span>↥</span><span>▦</span></div></aside>' +
+    '<div class="main-col">' +
+      '<div class="titlebar"><div class="proj-pill"><i>项</i> P01 · 吉利</div><div class="titlebar-center">Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键</div><div class="win-actions"><span>—</span><span style="margin:0 8px">□</span><span>×</span></div></div>' +
+      '<div class="pagebar"><div class="page-id"><span class="page-ico">检</span><div><b>线束检查记录</b><small>数据页 · 模板「线束检查记录」· 6 字段 · 1 张表</small></div></div>' +
+        '<div class="page-actions">' +
+          '<button class="btn soft sm" type="button" data-action="new-entry">' + ico('plus') + ' 新建条目</button>' +
+          '<div class="seg"><button type="button" class="' + (state.mode === 'view' ? 'on' : '') + '" data-action="mode-view">' + ico('eye') + ' 查看</button><button type="button" class="' + (state.mode === 'edit' ? 'on' : '') + '" data-action="mode-edit">' + ico('edit') + ' 编辑</button></div>' +
+          '<button class="btn ghost icon" type="button" title="历史版本" data-action="toast">' + ico('history') + '</button>' +
+          '<span class="save-state' + (dirtyNow ? ' dirty' : '') + '"><i></i>' + (dirtyNow ? '未保存' : '已保存') + '</span>' +
+          (state.mode === 'edit' ? '<button class="btn sm" type="button" data-action="discard">放弃</button><button class="btn primary sm" type="button" data-action="save">保存</button>' : '') +
+          '<button class="btn ghost icon" type="button" title="刷新" data-action="toast">' + ico('refresh') + '</button>' +
+          '<button class="btn ghost icon" type="button" title="更多" data-action="toast">' + ico('more') + '</button>' +
+        '</div></div>' +
+      '<div class="workspace">' + libraryHtml() + '<div class="stage">' + inner + '</div></div>' +
+      '<div style="height:24px;flex:none;display:flex;align-items:center;gap:10px;padding:0 11px;background:var(--panel);border-top:1px solid var(--line);font-size:9px;color:var(--faint)"><span>● ' + (dirtyNow ? '草稿未保存' : '已保存') + '</span><span>· 6 个字段</span><span>· 第 ' + (ENTRIES.findIndex(e => e.id === entry.id) + 1) + ' / ' + ENTRIES.length + ' 条</span><span style="margin-left:auto">' + (state.mode === 'edit' ? '编辑态：字段可修改' : '查看态只读；需要修改时切到编辑') + '</span></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderFrame(preserveFocus){
+  const entry = currentEntry();
+  const c = SCHEMES[state.scheme];
+  $('intro-title').textContent = c.title;
+  $('intro-desc').textContent = c.desc;
+  $('intro-tags').innerHTML = c.tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('');
+  $('notes').innerHTML = c.notes.map(([icon, title, text, cls]) =>
+    '<div class="note ' + (cls || '') + '"><div class="note-ico">' + icon + '</div><div><b>' + title + '</b><span>' + text + '</span></div></div>'
+  ).join('');
+  document.querySelectorAll('.scheme-tab').forEach(b => b.classList.toggle('active', b.dataset.scheme === state.scheme));
+  const inner = state.scheme === 'a' ? renderA(entry) : state.scheme === 'b' ? renderB(entry) : state.scheme === 'c' ? renderC(entry) : renderD(entry);
+  $('frame').innerHTML = shellHtml(inner);
+  if(preserveFocus){
+    const el = document.querySelector('[data-edit="lib-query"]');
+    if(el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }
+}
+
+/* ============================================================
+   交互
+   ============================================================ */
+function newEntry(){
+  if(!entryCanLeave()) return;
+  entrySeq += 1;
+  const id = 'e' + entrySeq;
+  const title = 'HX-0' + (300 + entrySeq);
+  const entry = {
+    id, 标题:title, group:'g3', updated:'刚刚',
+    values:{ f1:title, f2:'2026-12-20', f3:'', f4:'待检查', f5:[], f6:[] },
+    rows:[['导通测试','待检',''],['外观检查','待检','']]
+  };
+  ENTRIES.push(entry); SAVED.set(id, clone(entry));
+  state.activeId = id; state.mode = 'edit'; state.libFilter = 'all'; state.libQuery = '';
+  if(state.collapsed.g3) delete state.collapsed.g3;
+  renderFrame(); toast('已新建条目：' + title);
+}
+function saveEntry(){
+  const entry = currentEntry();
+  dirty.delete(entry.id); SAVED.set(entry.id, clone(entry));
+  state.mode = 'view'; state.selField = '';
+  renderFrame(); toast('已保存：' + entry.标题);
+}
+function discardEdit(){
+  const entry = currentEntry();
+  const saved = SAVED.get(entry.id);
+  if(saved) Object.assign(entry, clone(saved));
+  dirty.delete(entry.id); state.mode = 'view'; state.selField = '';
+  renderFrame(); toast('已放弃本次修改');
+}
+function selectEntry(id){
+  if(id === state.activeId) return;
+  if(!entryCanLeave()) return;
+  state.activeId = id; state.selField = '';
+  renderFrame();
+}
+function resetDemo(){
+  ENTRIES = JSON.parse(INITIAL_ENTRIES);
+  resetSaved(); dirty.clear(); entrySeq = 6;
+  state.activeId = 'e1'; state.mode = 'view'; state.selField = '';
+  state.libQuery = ''; state.libFilter = 'all'; state.collapsed = {};
+  renderFrame(); toast('演示已重置');
+}
+
+document.addEventListener('click', (ev) => {
+  const tab = ev.target.closest('.scheme-tab');
+  if(tab){ state.scheme = tab.dataset.scheme; renderFrame(); return; }
+  const actEl = ev.target.closest('[data-action]');
+  if(!actEl) return;
+  const action = actEl.dataset.action;
+  if(action === 'select-entry') selectEntry(actEl.dataset.id);
+  else if(action === 'lib-filter'){ state.libFilter = actEl.dataset.filter; renderFrame(); }
+  else if(action === 'collapse-group'){
+    const id = actEl.dataset.id; state.collapsed[id] = !state.collapsed[id]; renderFrame();
+  }
+  else if(action === 'expand-all'){ state.collapsed = {}; renderFrame(); }
+  else if(action === 'collapse-all'){ state.collapsed = { g1:true, g2:true, g3:true }; renderFrame(); }
+  else if(action === 'new-entry') newEntry();
+  else if(action === 'mode-edit'){ state.mode = 'edit'; renderFrame(); }
+  else if(action === 'mode-view'){
+    if(dirty.has(state.activeId)){ toast('当前条目有未保存改动，请先保存或「放弃」'); return; }
+    state.mode = 'view'; renderFrame();
+  }
+  else if(action === 'save') saveEntry();
+  else if(action === 'discard') discardEdit();
+  else if(action === 'pick-field'){
+    state.selField = actEl.dataset.field;
+    document.querySelectorAll('.fcard').forEach(el => el.classList.toggle('active', el.dataset.field === state.selField));
+  }
+  else if(action === 'scroll-to'){
+    const target = $(actEl.dataset.target);
+    if(target){
+      document.querySelectorAll('.ov-nav button').forEach(b => b.classList.toggle('on', b === actEl));
+      target.scrollIntoView({behavior:'smooth', block:'start'});
+    }
+  }
+  else if(action === 'toast') toast('演示占位按钮');
+});
+
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if(el.dataset.edit === 'lib-query'){ state.libQuery = el.value; renderFrame(true); return; }
+  const edit = el.dataset.edit || '';
+  const entry = currentEntry();
+  if(edit === 'title'){ entry.标题 = el.value; dirty.add(entry.id); updateSaveHints(); return; }
+  if(edit.startsWith('field:')){
+    const id = edit.slice(6); entry.values[id] = el.value;
+    dirty.add(entry.id); updateSaveHints();
+    return;
+  }
+  if(edit.startsWith('cell:')){
+    const [, ri, ci] = edit.split(':'); entry.rows[Number(ri)][Number(ci)] = el.value;
+    dirty.add(entry.id); updateSaveHints();
+  }
+});
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if(!el.dataset || !el.dataset.edit) return;
+  if(el.dataset.edit.startsWith('field:')){
+    const entry = currentEntry();
+    const id = el.dataset.edit.slice(6);
+    entry.values[id] = el.value;
+    dirty.add(entry.id); updateSaveHints();
+    if(id === 'f4' || id === 'f2') renderFrame();
+  }
+});
+function updateSaveHints(){
+  const entry = currentEntry();
+  document.querySelectorAll('.save-state').forEach(el => {
+    el.classList.toggle('dirty', isDirty(entry.id));
+    el.innerHTML = '<i></i>' + (isDirty(entry.id) ? '未保存' : '已保存');
+  });
+}
+
+$('theme-btn').addEventListener('click', () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  $('theme-btn').textContent = root.dataset.theme === 'dark' ? '◑ 浅色' : '◐ 深色';
+});
+$('reset-btn').addEventListener('click', resetDemo);
+
+renderFrame();
+</script>
+</body>
+</html>

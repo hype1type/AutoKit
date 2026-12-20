@@ -2,8 +2,9 @@
  * 条目页 → PDF 的纸面整理（`ui/printSheet.ts`）。
  *
  * 守的是「打出来少东西 / 排歪」这类**不报错**的错：
- *  1. 图片、附件、脚本、宏不能上纸（用户明确要「不带挂图」）；
- *  2. 表格列宽必须是百分比且合计 100 —— 直接拿像素宽会顶出纸边；
+ *  1. 默认全部块上纸；侧边栏勾了「不上纸」的块键（表单块 / 表格块）必须在纸面上消失；
+ *  2. 表格块永远不进 EntryForm（它单独按表排），列宽必须是百分比且合计 100 —— 直接拿
+ *     像素宽会顶出纸边；
  *  3. 「只导当前条目」找不到那条时不许打一张空白纸；
  *  4. 表头认「居左/居中/居右」和「左/中/右」两种写法。
  */
@@ -11,9 +12,11 @@ import { describe, expect, it } from 'vitest'
 
 import type { BlockDef, ColumnDef, Entry, PagePayload } from '../src/api/pages'
 import {
-  PRINT_EXCLUDED,
+  LEGACY_HIDDEN_KINDS,
   alignOf,
   buildPrintSheet,
+  legacyHiddenKeys,
+  outlineBlocks,
   printBlockTable,
   printTable,
   printableBlocks,
@@ -49,7 +52,7 @@ function payload(overrides: Partial<PagePayload> = {}): PagePayload {
 }
 
 describe('printableBlocks', () => {
-  it('去掉图片 / 附件 / 脚本 / 宏，其余照留（BOM 清单必须留着）', () => {
+  it('默认把图片 / 附件 / 脚本 / 宏 / BOM 都交给纸面（旧规则只是一键预设）', () => {
     const blocks = [
       block('a', '文字'),
       block('b', '图片'),
@@ -57,16 +60,52 @@ describe('printableBlocks', () => {
       block('d', '脚本'),
       block('e', '附件'),
       block('f', 'CATIA宏'),
-      block('g', '长文本')
+      block('g', '长文本'),
+      block('h', '分隔线'),
+      block('i', '表格')
     ]
-    expect(printableBlocks(blocks).map((item) => item.键)).toEqual(['a', 'c', 'g'])
-    expect(PRINT_EXCLUDED).toContain('图片')
+    expect(printableBlocks(blocks).map((item) => item.键)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+      'f',
+      'g'
+    ])
+  })
+
+  it('按块键隐藏：数组和 Set 都认', () => {
+    const blocks = [block('a', '文字'), block('b', '图片'), block('c', '脚本')]
+    expect(printableBlocks(blocks, ['b']).map((item) => item.键)).toEqual(['a', 'c'])
+    expect(printableBlocks(blocks, new Set(['c'])).map((item) => item.键)).toEqual(['a', 'b'])
   })
 
   it('不改原数组', () => {
     const blocks = [block('a', '图片'), block('b', '文字')]
-    printableBlocks(blocks)
+    printableBlocks(blocks, ['a'])
     expect(blocks).toHaveLength(2)
+  })
+})
+
+describe('侧边栏候选与旧规则', () => {
+  it('分隔线不进大纲（EntryForm 本来就不画它，列出来勾了没反应）', () => {
+    const blocks = [block('a', '文字'), block('s', '分隔线'), block('b', '图片')]
+    expect(outlineBlocks(blocks).map((item) => item.键)).toEqual(['a', 'b'])
+  })
+
+  it('旧规则只勾图片 / 附件 / 脚本 / CATIA 宏，不勾表格和普通文字', () => {
+    const blocks = [
+      block('a', '文字'),
+      block('b', '图片'),
+      block('c', '附件'),
+      block('d', '脚本'),
+      block('e', 'CATIA宏'),
+      block('f', '表格'),
+      block('g', 'BOM清单')
+    ]
+    expect(LEGACY_HIDDEN_KINDS).toEqual(['图片', '附件', '脚本', 'CATIA宏'])
+    expect(legacyHiddenKeys(blocks)).toEqual(['b', 'c', 'd', 'e'])
   })
 })
 
@@ -248,8 +287,9 @@ describe('buildPrintSheet · 编辑态的草稿', () => {
  * 表格块上纸。
  *
  * 表格块不走 `EntryForm`（那会把虚拟滚动控件裁成一屏），所以它必须被
- * `PRINT_EXCLUDED` 挡掉、再由 `printBlockTable` 单独排成真表 ——
- * 这两步漏一步，纸面上要么少一张表，要么出现一条被裁的滚动条。
+ * `printableBlocks` 挡掉、再由 `printBlockTable` 单独排成真表；侧边栏隐藏它时
+ * 还要按块键把整张表从 `entry.tables` 里拿掉 —— 这两步漏一步，纸面上要么少一张表，
+ * 要么出现一条被裁的滚动条，或者勾了「不上纸」却还印出来。
  */
 describe('表格块', () => {
   const value = {
@@ -260,9 +300,38 @@ describe('表格块', () => {
     行: [{ 线号: 'W1', 长度: '1200' }]
   }
 
-  it('表格块不上纸（要单独排，不能交给表单画）', () => {
-    expect(PRINT_EXCLUDED).toContain('表格')
-    expect(printableBlocks([block('导线表', '表格'), block('名称', '文字')])).toHaveLength(1)
+  it('整页默认不偷偷筛掉块：图片 / 脚本也进 blocks，表格仍单独排', () => {
+    const sheet = buildPrintSheet(
+      payload({
+        blocks: [block('名', '文字'), block('图', '图片'), block('脚', '脚本'), block('表', '表格')],
+        page: { ...payload().page, 条目: [entry('e1', '门锁')] }
+      }),
+      null,
+      't'
+    )
+    expect(sheet.blocks.map((b) => b.键)).toEqual(['名', '图', '脚'])
+  })
+
+  it('hiddenKeys 按块键隐藏表单块和表格块（表格整张消失）', () => {
+    const value = {
+      列: [{ 键: '线号', 表头: ['线号'], 单位: '', 类型: '文字', 对齐: '', 宽度: 0 }],
+      行: [{ 线号: 'W1' }]
+    }
+    const sheet = buildPrintSheet(
+      payload({
+        blocks: [block('导线表', '表格'), block('名称', '文字'), block('图', '图片')],
+        page: {
+          ...payload().page,
+          条目: [entry('e1', '门锁', { 块: { 导线表: value, 名称: '前门', 图: ['x.png'] } })]
+        }
+      }),
+      null,
+      't',
+      null,
+      ['导线表', '图']
+    )
+    expect(sheet.blocks.map((b) => b.键)).toEqual(['名称'])
+    expect(sheet.entries[0].tables).toEqual([])
   })
 
   it('值 → 纸面表：表名用块的显示名，列宽是百分比', () => {

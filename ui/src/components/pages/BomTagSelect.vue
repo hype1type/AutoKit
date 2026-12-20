@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
   margin-top: -1px;
 }
 
-:global(.trow:hover) .placeholder,
+:global(.trow:hover .placeholder),
 .tag-trigger:focus-visible .placeholder,
 .tag-trigger.open .placeholder {
   opacity: 1;

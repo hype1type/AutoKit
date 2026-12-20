@@ -43,7 +43,10 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   applyTheme: vi.fn(),
   applyColorScheme: vi.fn(),
-  toggleTopmost: vi.fn()
+  toggleTopmost: vi.fn(),
+  setDefaultFontSize: vi.fn(),
+  setPageFontSize: vi.fn(),
+  resetFontSizes: vi.fn()
 }))
 
 vi.mock('../src/api/settings', () => ({
@@ -94,6 +97,10 @@ vi.mock('../src/stores/app', () => ({
     applyTheme: mocks.applyTheme,
     applyColorScheme: mocks.applyColorScheme,
     toggleTopmost: mocks.toggleTopmost,
+    fontSettings: { default: 13, pages: {} },
+    setDefaultFontSize: mocks.setDefaultFontSize,
+    setPageFontSize: mocks.setPageFontSize,
+    resetFontSizes: mocks.resetFontSizes,
     toggleFollowCursor: vi.fn(),
     setStatus: vi.fn(),
     boot: vi.fn(),
@@ -177,6 +184,9 @@ describe('设置页的分组', () => {
     const text = wrapper.text()
     expect(text).toContain('深色主题')
     expect(text).toContain('布局比例')
+    expect(text).toContain('字体大小')
+    expect(text).toContain('默认字号')
+    expect(text).toContain('数据工具台')
     expect(text).not.toContain('Python 解释器')
   })
 

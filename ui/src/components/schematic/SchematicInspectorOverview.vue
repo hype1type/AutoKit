@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 
 import type { SchematicDoc, SchematicIssueRow, SchematicSpliceRow } from '../../api/schematic'
+import { useAppStore } from '../../stores/app'
 import {
   roleInfo,
   wireColor,
@@ -22,6 +23,8 @@ const emit = defineEmits<{
   select: [sel: SchematicSelection]
   navigate: [target: SchematicEditTarget]
 }>()
+
+const app = useAppStore()
 
 const role = computed(() => roleInfo(props.doc.role))
 const meta = computed(() => [
@@ -185,7 +188,7 @@ function openIssue(issue: SchematicIssueRow): void {
           @click="emit('select', { kind: 'wire', id: row.wire.id })"
         >
           <span class="wire-chip">
-            <i class="wire-dot" :style="{ background: wireColor(row.wire.color) }" />
+            <i class="wire-dot" :style="{ background: wireColor(row.wire.color, app.dark) }" />
             {{ row.near.no }}
           </span>
           <span class="mini-name">{{ wireLabel(row.wire) }}</span>

@@ -1,28 +1,22 @@
 <script setup lang="ts">
 /**
- * 数据模板页的左栏：模板清单（嵌套分组 / 多选 / 拖拽归类）。
+ * 数据模板页左栏：模板库卡片（方案 A）。
  *
- * 和数据页的 `EntryList.vue` 共用 `components/common/GroupTreeNode.vue`（递归渲染
- * 分组树）与 `useEntryDrag` 的 DOM 约定：`.entry[data-id]` 与 `.group-head[data-group]`
- * 不能改名，否则拖拽会静默失效。
- *
- * 这里**只画**：建组、勾选、归组、删除全部 emit 回 `TemplateView` —— 那边才持有
- * 草稿、知道哪个模板被工具页锁着。模板用**名字**当 id。
+ * 结构 / 交互照旧：嵌套分组、搜索、多选、拖拽归类都保留；只是外观换成 Demo A 的
+ * 圆角模板库。`GroupTreeNodeView` 的 `.entry[data-id]` / `.group-head[data-group]`
+ * 与拖拽 class 一个都不改名。
  */
 import { computed, ref } from 'vue'
+import { Expand, Fold, FolderAdd, Plus, Search, Select } from '@element-plus/icons-vue'
 
 import type { TemplateMeta } from '../../api/pages'
 import { filterTree } from '../../ui/groupTree'
 import type { GroupTreeNode } from '../../ui/groupTree'
 import GroupTreeNodeView from '../common/GroupTreeNode.vue'
-import TreeFilterBar from '../common/TreeFilterBar.vue'
 
 const props = defineProps<{
-  /** 全部模板（未分组时按名字排）。 */
   metas: TemplateMeta[]
-  /** 分组树：'' = 未分组，永远最后。 */
   groups: GroupTreeNode<TemplateMeta>[]
-  /** 当前打开的模板名（空串 = 没开）。 */
   activeName: string
   dirty: boolean
   multiMode: boolean
@@ -37,6 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open', name: string): void
+  (e: 'create'): void
   (e: 'add-group'): void
   (e: 'add-subgroup', id: string): void
   (e: 'toggle-multi'): void
@@ -51,19 +46,44 @@ const emit = defineEmits<{
   (e: 'drag-start', name: string, event: PointerEvent): void
 }>()
 
-/** 侧栏搜索词（只在本地筛，不动落盘的分组）。 */
 const keyword = ref('')
+const pickFilter = ref<'all' | 'table' | 'locked'>('all')
 
-/** 模板没有标题字段，搜名字 + 备注。 */
-const shown = computed(() =>
+const searching = computed(() => keyword.value.trim() !== '')
+
+/** 搜索结果（按分组树筛，保留命中的祖先组）。 */
+const searched = computed(() =>
   filterTree(props.groups, keyword.value, (item, kw) => {
     const meta = item as TemplateMeta
-    return `${meta.name} ${meta.note ?? ''}`.toLowerCase().includes(kw)
+    return `${meta.name} ${meta.title ?? ''} ${meta.note ?? ''}`.toLowerCase().includes(kw)
   })
 )
 
-const searching = computed(() => keyword.value.trim() !== '')
-const noHit = computed(() => searching.value && shown.value.length === 0)
+function keptByChip(meta: TemplateMeta): boolean {
+  if (pickFilter.value === 'table') return meta.hasTable
+  if (pickFilter.value === 'locked') return meta.locked
+  return true
+}
+
+/** 第二道筛选：分组树里只留满足筛选的模板。 */
+function filterChipTree(nodes: GroupTreeNode<TemplateMeta>[]): GroupTreeNode<TemplateMeta>[] {
+  if (pickFilter.value === 'all') return nodes
+  const out: GroupTreeNode<TemplateMeta>[] = []
+  for (const node of nodes) {
+    const entries = node.entries.filter(keptByChip)
+    const children = filterChipTree(node.children)
+    const total = entries.length + children.reduce((sum, child) => sum + child.total, 0)
+    if (entries.length === 0 && children.length === 0 && node.id !== '') continue
+    out.push({ ...node, entries, children, total })
+  }
+  return out
+}
+
+const shown = computed(() => filterChipTree(searched.value))
+const noHit = computed(() => (searching.value || pickFilter.value !== 'all') && shown.value.length === 0)
+
+const usedCount = computed(() => props.metas.filter((m) => m.hasTable).length)
+const lockedCount = computed(() => props.metas.filter((m) => m.locked).length)
 
 const rowState = computed(() => ({
   activeId: props.activeName,
@@ -74,59 +94,107 @@ const rowState = computed(() => ({
   dragOverId: props.dragOverId,
   dragAfter: props.dragAfter,
   dragOverGroup: props.dragOverGroup,
-  forceOpen: searching.value
+  forceOpen: searching.value || pickFilter.value !== 'all'
 }))
 
-/** 一个模板的副标题：块数 / 带表 / 锁定 / 读不出来。 */
 function metaLine(meta: TemplateMeta): string {
   if (meta.error) return `读不出来：${meta.error}`
-  const parts = [`${meta.blocks} 块`]
+  const parts = [`${meta.blocks} 个字段`]
   if (meta.hasTable) parts.push('带表')
   if (meta.locked) parts.push('随页锁定')
   return parts.join(' · ')
 }
+
+function rowTone(meta: TemplateMeta): string {
+  if (meta.error) return 't-amber'
+  if (meta.locked) return 't-purple'
+  if (meta.hasTable) return 't-teal'
+  return 't-blue'
+}
+
+function rowGlyph(meta: TemplateMeta): string {
+  if (meta.error) return '!'
+  if (meta.locked) return '锁'
+  if (meta.hasTable) return '表'
+  return '模'
+}
 </script>
 
 <template>
-  <aside class="tpl-side">
-    <div class="head">
-      <span class="title">模板 {{ metas.length }}</span>
-      <span class="fill" />
-      <el-button size="small" type="primary" plain @click="emit('add-group')">分组</el-button>
-      <el-button
-        size="small"
-        :type="multiMode ? 'danger' : 'default'"
-        plain
-        @click="emit('toggle-multi')"
-      >
-        {{ multiMode ? '退出多选' : '多选' }}
-      </el-button>
+  <aside class="dw-lib narrow tpl-side">
+    <div class="dw-lib-head">
+      <div class="dw-lib-title">
+        <b>模板库</b>
+        <small>{{ metas.length }} 份模板 · {{ groups.length }} 个分组</small>
+      </div>
+      <button type="button" class="dw-lib-mini" title="新建模板" @click="emit('create')">
+        <Plus />
+      </button>
     </div>
 
-    <TreeFilterBar
-      v-model:keyword="keyword"
-      placeholder="搜索模板"
-      @expand-all="emit('expand-all')"
-      @collapse-all="emit('collapse-all')"
-    />
+    <div class="dw-lib-search filter-bar">
+      <div class="dw-search">
+        <Search />
+        <input v-model="keyword" type="search" placeholder="搜索模板…" />
+      </div>
+      <button type="button" class="tool" title="全部展开" @click="emit('expand-all')">
+        <Expand />
+      </button>
+      <button type="button" class="tool" title="全部收起" @click="emit('collapse-all')">
+        <Fold />
+      </button>
+    </div>
 
-    <div v-if="multiMode" class="multi-bar">
-      <el-checkbox :model-value="allPicked" size="small" @change="emit('toggle-all', Boolean($event))">
-        全选
-      </el-checkbox>
-      <span class="hint">已选 {{ selected.size }}</span>
+    <div class="dw-lib-filters">
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'all' }"
+        @click="pickFilter = 'all'"
+      >
+        全部
+      </button>
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'table' }"
+        @click="pickFilter = 'table'"
+      >
+        带表 {{ usedCount }}
+      </button>
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'locked' }"
+        @click="pickFilter = 'locked'"
+      >
+        锁定 {{ lockedCount }}
+      </button>
+    </div>
+
+    <div v-if="multiMode" class="dw-multi-bar multi-bar">
+      <button
+        type="button"
+        class="dw-chk"
+        :class="{ on: allPicked }"
+        title="全选 / 取消全选"
+        @click="emit('toggle-all', !allPicked)"
+      >
+        {{ allPicked ? '✓' : '' }}
+      </button>
+      <b>已选 {{ selected.size }}</b>
       <span class="fill" />
-      <el-button
-        size="small"
-        type="danger"
+      <button
+        type="button"
+        class="dw-btn danger-ghost sm"
         :disabled="selected.size === 0"
         @click="emit('delete-selected')"
       >
         删除所选
-      </el-button>
+      </button>
     </div>
 
-    <div class="list scroll">
+    <div class="dw-lib-scroll">
       <GroupTreeNodeView
         v-for="node in shown"
         :key="node.id || '__none'"
@@ -141,126 +209,132 @@ function metaLine(meta: TemplateMeta): string {
         @row-pointerdown="(item, event) => emit('drag-start', (item as TemplateMeta).name, event)"
       >
         <template #row="{ item }">
-          <div class="entry-main" :title="(item as TemplateMeta).error
-            ? `读不出来：${(item as TemplateMeta).error}`
-            : (item as TemplateMeta).note || (item as TemplateMeta).name">
-            <el-checkbox
+          <div
+            class="dw-row entry-row"
+            :class="{ on: !multiMode && (item as TemplateMeta).name === activeName }"
+            :title="
+              (item as TemplateMeta).error
+                ? `读不出来：${(item as TemplateMeta).error}`
+                : (item as TemplateMeta).note || (item as TemplateMeta).name
+            "
+          >
+            <button
               v-if="multiMode"
-              :model-value="selected.has(item.id)"
-              size="small"
-              class="pick"
-              @click.stop
-              @change="emit('toggle-pick', (item as TemplateMeta).name, Boolean($event))"
-            />
-            <span class="name" :class="{ broken: Boolean((item as TemplateMeta).error) }">
-              {{ (item as TemplateMeta).title }}
+              type="button"
+              class="dw-chk pick"
+              :class="{ on: selected.has(item.id) }"
+              @click.stop="emit('toggle-pick', (item as TemplateMeta).name, !selected.has(item.id))"
+            >
+              {{ selected.has(item.id) ? '✓' : '' }}
+            </button>
+            <span class="dw-row-ico" :class="rowTone(item as TemplateMeta)">
+              {{ rowGlyph(item as TemplateMeta) }}
             </span>
-            <span class="meta">{{ metaLine(item as TemplateMeta) }}</span>
+            <div class="dw-row-main entry-main">
+              <b
+                class="name"
+                :class="{ broken: Boolean((item as TemplateMeta).error) }"
+              >{{ (item as TemplateMeta).title }}</b>
+              <small class="meta">{{ metaLine(item as TemplateMeta) }}</small>
+            </div>
+            <div class="dw-row-side">
+              <span
+                v-if="(item as TemplateMeta).name === activeName && dirty"
+                class="dirtypin"
+                title="有未保存改动"
+              />
+              <span
+                v-else
+                class="dot"
+                :class="{
+                  on: !(item as TemplateMeta).error && !(item as TemplateMeta).locked,
+                  warn: (item as TemplateMeta).locked || Boolean((item as TemplateMeta).error)
+                }"
+              />
+              <em>{{ (item as TemplateMeta).name === activeName ? '当前' : '' }}</em>
+            </div>
           </div>
         </template>
       </GroupTreeNodeView>
 
-      <el-empty v-if="noHit" description="没有匹配的模板" :image-size="60" />
-      <el-empty
-        v-else-if="metas.length === 0"
-        description="还没有模板，点右上角「新建」"
-        :image-size="60"
-      />
+      <div v-if="noHit" class="dw-lib-empty">没有匹配的模板<br />换个关键词或筛选试试</div>
+      <div v-else-if="metas.length === 0" class="dw-lib-empty">
+        还没有模板<br />点下面「新建模板」开始
+      </div>
+    </div>
+
+    <div class="dw-lib-foot">
+      <button type="button" class="dw-lib-new" @click="emit('create')">
+        <Plus />
+        <span>新建模板</span>
+      </button>
+      <button
+        type="button"
+        class="dw-btn ghost icon"
+        title="新建分组"
+        :disabled="metas.length === 0"
+        @click="emit('add-group')"
+      >
+        <FolderAdd />
+      </button>
+      <button
+        type="button"
+        class="dw-btn ghost icon"
+        :class="{ primary: multiMode }"
+        title="多选 / 退出多选"
+        :disabled="metas.length === 0"
+        @click="emit('toggle-multi')"
+      >
+        <Select />
+      </button>
     </div>
   </aside>
 </template>
 
 <style scoped>
-.tpl-side {
-  flex: none;
-  width: 230px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
+.dw-lib-scroll :deep(.dw-row) {
+  min-height: 39px;
 }
 
-.head {
-  flex: none;
+.dw-lib-scroll :deep(.entry .dw-row) {
+  padding: 4px 5px;
+}
+
+.dw-lib-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
+  gap: 4px;
 }
 
-.head .title {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.fill {
+.dw-lib-search .dw-search {
   flex: 1;
 }
 
-.multi-bar {
+.dw-lib-search .tool {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
-  border-bottom: 1px solid var(--border);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dw-muted);
 }
 
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 2px 0 8px;
+.dw-lib-search .tool:hover {
+  background: var(--dw-hover);
+  border-color: var(--dw-line-soft);
+  color: var(--dw-text);
 }
 
-/* 模板行：名字 + 副标题**同一行**。
-   以前是上下两行（名字一列、`3 块 · 带表` 一列），单行 48px —— 15 个模板要滚 1.4 屏，
-   而这一行里真正用来认人的只有名字。改成同行后名字吃剩余宽度、副标题靠右，
-   行高降到 30 左右，一屏放得下整份清单。
-   外壳（缩进 / 选中竖条 / 拖拽线）在 `GroupTreeNode` 里，这里只收紧内距。 */
-.list :deep(.entry) {
-  padding-top: 5px;
-  padding-bottom: 5px;
+.dw-lib-search .tool svg {
+  width: 12px;
+  height: 12px;
 }
 
-.entry-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.entry-main .pick {
-  flex: none;
-}
-
-/* 类名**不能叫 `.row`**：`styles/base.css` 里有个全局工具类 `.row { display:flex;
-   align-items:center }`，会把这个容器的排版改掉（电器库目录踩过这个坑，
-   两行被并成一行）。这里用独立类名并显式写全三个属性。 */
-.name {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.name.broken {
-  color: var(--color-danger);
-}
-
-.meta {
-  flex: none;
-  max-width: 62%;
-  font-size: 10.5px;
-  color: var(--hint-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.entry-main .name.broken {
+  color: var(--dw-danger);
 }
 </style>

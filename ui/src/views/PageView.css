@@ -1,0 +1,661 @@
+.page-view {
+  position: relative;
+}
+
+/* 顶栏副标题里的模板名：小圆角细边标签，点了跳去数据模板并选中它 */
+.dw-tpl-link {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 1px;
+  padding: 0 5px;
+  height: 16px;
+  border: 1px solid var(--dw-accent-border);
+  border-radius: 4px;
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: -2px;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.dw-tpl-link:hover {
+  background: var(--dw-accent);
+  border-color: var(--dw-accent);
+  color: var(--dw-on-accent);
+}
+
+.dw-warn-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--dw-warn-border);
+  background: var(--dw-warn-soft);
+  color: var(--dw-warn);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.paper-empty-box {
+  flex: 1;
+  border: 1px dashed var(--dw-line);
+  border-radius: 12px;
+  background: var(--dw-panel-2);
+}
+
+/* ---------- 纸面头部（方案 A：模板名 / 大标题 + 状态 / 元信息） ---------- */
+.sheet-top {
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--dw-line-soft);
+  background: linear-gradient(180deg, var(--dw-panel), var(--dw-panel-2));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pa-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 9.5px;
+  color: var(--dw-faint);
+  letter-spacing: 0.2px;
+}
+
+.pa-crumb b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dw-muted);
+  font-weight: 600;
+}
+
+.pa-crumb .crumb-sep {
+  color: var(--dw-line-strong);
+  flex: none;
+}
+
+.sh-ico {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--dw-accent-soft);
+  border: 1px solid var(--dw-accent-border);
+  color: var(--dw-accent-ink);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.crumb-index {
+  margin-left: auto;
+  flex: none;
+  font-size: 9.5px;
+  color: var(--dw-faint);
+  white-space: nowrap;
+}
+
+/* ---------- 标题栏 ---------- */
+.sheet-titlebar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 7px;
+}
+
+.st-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.st-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.st-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: 0.2px;
+  color: var(--dw-text);
+  word-break: break-word;
+}
+
+.st-title-input {
+  width: min(360px, 100%);
+  margin: 0;
+  padding: 0 0 2px;
+  border: none;
+  border-bottom: 1px dashed var(--dw-line-strong);
+  outline: none;
+  background: transparent;
+  font-size: 19px;
+  font-weight: 680;
+  line-height: 1.25;
+  color: var(--dw-text);
+}
+
+.st-title-input:focus {
+  border-bottom-color: var(--dw-accent);
+}
+
+.sh-badges {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.st-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 9.6px;
+  color: var(--dw-muted);
+}
+
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.meta-k {
+  color: var(--dw-faint);
+}
+
+.meta-v {
+  font-weight: 600;
+  color: var(--dw-text2);
+}
+
+.st-side {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-source {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9.2px;
+  color: var(--dw-faint);
+  white-space: nowrap;
+}
+
+.st-source select {
+  height: 24px;
+  max-width: 132px;
+  padding: 0 5px;
+  border: 1px solid var(--dw-line);
+  border-radius: 5px;
+  background: var(--dw-panel);
+  font-size: 9.4px;
+  color: var(--dw-text2);
+  outline: none;
+}
+
+.st-source select:focus {
+  border-color: var(--dw-accent);
+}
+
+/* ---------- 表单区（覆盖 EntryForm / EntryField 的旧外观） ---------- */
+.sheet-body {
+  padding: 4px 20px 16px;
+  counter-reset: entry-sec;
+}
+
+.sheet-body :deep(.form) {
+  padding: 0;
+  gap: 11px;
+  overflow: visible;
+}
+
+.sheet-body :deep(.fields) {
+  gap: 9px 10px;
+  min-width: 0;
+}
+
+/* 分节记录纸：每节一条细分隔线 + 等宽编号，节内沿用 12 栏栅格 */
+.sheet-body :deep(.form.sectioned) {
+  gap: 0;
+}
+
+.sheet-body :deep(.pa-sec) {
+  counter-increment: entry-sec;
+  padding: 13px 0 2px;
+  border-bottom: 1px solid var(--dw-line-soft);
+}
+
+.sheet-body :deep(.pa-sec:last-child) {
+  border-bottom: none;
+}
+
+.sheet-body :deep(.pa-sec-head) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-bottom: 9px;
+  flex-wrap: wrap;
+}
+
+.sheet-body :deep(.pa-sec-no) {
+  flex: none;
+  height: 17px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--dw-accent-border);
+  border-radius: 4px;
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  font-family: var(--dw-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sheet-body :deep(.pa-sec-no::before) {
+  content: counter(entry-sec, decimal-leading-zero);
+}
+
+.sheet-body :deep(.pa-sec-head b) {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  color: var(--dw-text);
+  white-space: nowrap;
+}
+
+.sheet-body :deep(.pa-sec-hint),
+.tblock-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.2px;
+  color: var(--dw-faint);
+}
+
+.sheet-body :deep(.pa-fields) {
+  gap: 10px 14px;
+  padding-bottom: 10px;
+}
+
+.sheet-body :deep(.pa-fields .field) {
+  gap: 4px;
+}
+
+.sheet-body :deep(.pa-fields .field .label) {
+  min-height: 0;
+  font-size: 9.8px;
+  font-weight: 500;
+  color: var(--dw-muted);
+}
+
+.sheet-body :deep(.pa-fields .field .value) {
+  min-height: 32px;
+  padding: 7px 9px;
+  border: 1px solid var(--dw-line);
+  border-radius: 6px;
+  background: var(--dw-panel-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--dw-text);
+}
+
+.sheet-body :deep(.pa-fields .field .value.pre) {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.sheet-body :deep(.fields > .field:not(:first-child)::before) {
+  display: none;
+}
+
+.sheet-body :deep(.group h4) {
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--dw-muted);
+  border-bottom: 1px solid var(--dw-line-soft);
+}
+
+.sheet-body :deep(.field) {
+  gap: 3px;
+}
+
+.sheet-body :deep(.field .label) {
+  font-size: 10.2px;
+  font-weight: 600;
+  color: var(--dw-text2);
+  gap: 3px;
+  min-height: 16px;
+}
+
+.sheet-body :deep(.field .label .unit) {
+  font-weight: 400;
+  color: var(--dw-faint);
+}
+
+.sheet-body :deep(.field .req) {
+  color: var(--dw-danger);
+}
+
+.sheet-body :deep(.field .q) {
+  width: 12px;
+  height: 12px;
+  font-size: 8.5px;
+  border-color: var(--dw-line);
+  color: var(--dw-faint);
+}
+
+.sheet-body :deep(.field .value) {
+  min-height: 0;
+  padding: 1px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dw-text);
+}
+
+.sheet-body :deep(.field .value.pre) {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.sheet-body :deep(.field .sub-title) {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid var(--dw-line-soft);
+}
+
+.sheet-body :deep(.field .hr-block) {
+  border-top-color: var(--dw-line);
+  padding-top: 2px;
+}
+
+/* 编辑态控件：紧凑圆角，和模板纸面同一套尺寸 */
+.sheet-body :deep(.el-input__wrapper),
+.sheet-body :deep(.el-select__wrapper),
+.sheet-body :deep(.el-date-editor.el-input__wrapper) {
+  min-height: 30px;
+  height: 30px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--dw-panel);
+  box-shadow: 0 0 0 1px var(--dw-line) inset;
+  font-size: 11px;
+}
+
+.sheet-body :deep(.el-input__wrapper.is-focus),
+.sheet-body :deep(.el-select__wrapper.is-focused),
+.sheet-body :deep(.el-date-editor.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1px var(--dw-accent) inset;
+}
+
+.sheet-body :deep(.el-input__inner),
+.sheet-body :deep(.el-select__placeholder),
+.sheet-body :deep(.el-select__selected-item) {
+  font-size: 11px;
+  color: var(--dw-text);
+}
+
+.sheet-body :deep(.el-textarea__inner) {
+  min-height: 64px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--dw-panel);
+  box-shadow: 0 0 0 1px var(--dw-line) inset;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--dw-text);
+}
+
+.sheet-body :deep(.el-date-editor.el-input) {
+  width: 100%;
+}
+
+.sheet-body :deep(.el-button) {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  border-color: var(--dw-line);
+  background: var(--dw-panel);
+  color: var(--dw-text2);
+}
+
+.sheet-body :deep(.el-button:hover) {
+  border-color: var(--dw-accent-border);
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+}
+
+/* 图片缩略图 */
+.sheet-body :deep(.images) {
+  gap: 7px;
+}
+
+.sheet-body :deep(.thumb) {
+  width: 118px;
+  padding: 4px;
+  gap: 3px;
+  border: 1px solid var(--dw-line);
+  border-radius: 7px;
+  background: var(--dw-panel-2);
+}
+
+.sheet-body :deep(.thumb-img),
+.sheet-body :deep(.thumb-empty) {
+  width: 108px;
+  height: 78px;
+  border-radius: 5px;
+  background: var(--dw-panel-3);
+}
+
+.sheet-body :deep(.thumb-name) {
+  max-width: 108px;
+  font-size: 8.3px;
+  color: var(--dw-faint);
+}
+
+/* ---------- 表格块（分节记录纸第 04 节） ---------- */
+.paper-table {
+  margin-top: 0;
+  padding: 13px 0 10px;
+  border: none;
+  border-bottom: 1px solid var(--dw-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.paper-table:last-child {
+  border-bottom: none;
+}
+
+.tblock-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tblock-head .fill {
+  flex: 1;
+  min-width: 4px;
+}
+
+.mini-toggle {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--dw-line);
+  border-radius: 5px;
+  background: var(--dw-panel-2);
+  color: var(--dw-muted);
+  font-size: 8.8px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.mini-toggle:hover {
+  border-color: var(--dw-accent-border);
+  color: var(--dw-accent-ink);
+  background: var(--dw-accent-soft);
+}
+
+.mini-toggle.on {
+  border-color: var(--dw-accent-border);
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  font-weight: 600;
+}
+
+.pt-body {
+  margin-top: 2px;
+  overflow: hidden;
+  border: 1px solid var(--dw-line);
+  border-radius: 7px;
+  background: var(--dw-panel);
+}
+
+.paper-table :deep(.table-wrap) {
+  height: 100%;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+
+.paper-table :deep(.table-head) {
+  padding: 5px 8px;
+  background: var(--dw-panel-2);
+  border-bottom: 1px solid var(--dw-line);
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.paper-table :deep(.table-head > .hint:first-child) {
+  display: none;
+}
+
+.paper-table :deep(.table-head .hint.small) {
+  font-size: 8.6px;
+  color: var(--dw-faint);
+}
+
+.paper-table :deep(.table-head .el-button) {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border-color: var(--dw-line);
+  background: var(--dw-panel);
+  font-size: 8.8px;
+  color: var(--dw-text2);
+}
+
+.paper-table :deep(.table-head .el-button:hover) {
+  border-color: var(--dw-accent-border);
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+}
+
+.paper-table :deep(.grid) {
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+}
+
+.paper-table :deep(.grid .vt-root) {
+  width: 100%;
+  --vt-density-cell-padding-x: 7px;
+  --vt-density-cell-padding-y: 3px;
+  --vt-density-header-padding-y: 4px;
+  --vt-density-font-size: 10.5px;
+  --vt-density-line-height: 20px;
+}
+
+/* ---------- 纸面底栏 ---------- */
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--dw-line-soft);
+  background: var(--dw-panel-2);
+  font-size: 9.5px;
+  color: var(--dw-faint);
+  flex-wrap: wrap;
+}
+
+.sheet-foot .hint {
+  margin-left: auto;
+  color: var(--dw-faint);
+  font-size: 9.2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.foot-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--dw-accent-ink);
+  font-size: 9.2px;
+  text-decoration: underline;
+}
+
+.paper-empty {
+  padding: 28px 10px;
+  text-align: center;
+  color: var(--dw-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paper-empty b {
+  color: var(--dw-text2);
+  font-size: 11.5px;
+}
+
+.paper-empty span {
+  font-size: 9.8px;
+}
+

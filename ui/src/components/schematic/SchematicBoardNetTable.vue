@@ -17,7 +17,7 @@ import {
   type NetTopoNode
 } from '../../ui/schematicBoardNetTable'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
-import { colorText, wireColor, type SchematicPalette } from '../../ui/schematicStyle'
+import { colorText, isWhiteWire, wireColor, wireHalo, type SchematicPalette } from '../../ui/schematicStyle'
 
 const props = defineProps<{
   model: BoardModel
@@ -192,8 +192,16 @@ function wireSelected(id: string): boolean {
   return props.selection?.kind === 'wire' && props.selection.id === id
 }
 
+function wireStroke(wire: BoardWire, name = wire.color): string {
+  return wireColor(name, props.palette.dark)
+}
+
 function wireOutline(wire: BoardWire): string {
-  return wireColor(wire.color).toLowerCase() === '#ffffff' ? props.palette.borderStrong : props.palette.paper
+  return wireHalo(wireStroke(wire), props.palette)
+}
+
+function wireOutlineWidth(wire: BoardWire): number {
+  return isWhiteWire(wireStroke(wire)) ? 4.2 : 6
 }
 
 function edgeTooltip(wire: BoardWire): string {
@@ -342,14 +350,14 @@ function edgeTooltip(wire: BoardWire): string {
           :d="edge.d"
           fill="none"
           :stroke="wireOutline(edge.wire)"
-          :stroke-width="wireColor(edge.wire.color).toLowerCase() === '#ffffff' ? 4.2 : 6"
+          :stroke-width="wireOutlineWidth(edge.wire)"
           stroke-linecap="round"
           pointer-events="none"
         />
         <path
           :d="edge.d"
           fill="none"
-          :stroke="wireColor(edge.wire.color)"
+          :stroke="wireStroke(edge.wire)"
           :stroke-width="wireSelected(edge.wire.id) ? 3.4 : 2.4"
           stroke-linecap="round"
           pointer-events="none"
@@ -358,7 +366,7 @@ function edgeTooltip(wire: BoardWire): string {
           v-if="edge.wire.color2"
           :d="edge.d"
           fill="none"
-          :stroke="wireColor(edge.wire.color2)"
+          :stroke="wireStroke(edge.wire, edge.wire.color2)"
           stroke-width="1.3"
           stroke-dasharray="5 4"
           pointer-events="none"

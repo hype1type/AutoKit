@@ -1,0 +1,227 @@
+<script setup lang="ts">
+/**
+ * 设置 → 外观与布局：字体大小。
+ *
+ * 一个全局默认字号 + 按页面覆盖；改动直接进 store（那里负责落 `ui_extra` 和回滚），
+ * 页面内容区通过 `contentZoom` / `benchZoom` 立即跟着缩放。
+ */
+import { computed, ref, watch } from 'vue'
+
+import { useAppStore } from '../../stores/app'
+import {
+  FONT_PAGES,
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  effectiveFontPx,
+  type FontPageDef
+} from '../../ui/fontSize'
+import SettingGroup from './SettingGroup.vue'
+import SettingRow from './SettingRow.vue'
+
+const app = useAppStore()
+
+const sizeOptions = Array.from(
+  { length: FONT_SIZE_MAX - FONT_SIZE_MIN + 1 },
+  (_, index) => FONT_SIZE_MIN + index
+)
+
+const dirty = computed(() => {
+  const settings = app.fontSettings
+  return settings.default !== FONT_SIZE_DEFAULT || Object.keys(settings.pages).length > 0
+})
+
+/**
+ * 滑块拖动期间用本地值显示，松手（change）才落盘。
+ *
+ * 不能只绑 `:model-value` + `@change`：Element Plus 的 change 事件回传的是
+ * 还没更新的 `props.modelValue`（旧字号），store 看到值没变就直接 return 了，
+ * 表现出来就是「默认字号滑块怎么拖都没反应」。
+ */
+const defaultDraft = ref(app.fontSettings.default)
+watch(
+  () => app.fontSettings.default,
+  (value) => {
+    defaultDraft.value = value
+  }
+)
+
+function onDefaultInput(value: number | number[]) {
+  const next = Array.isArray(value) ? value[0] : value
+  defaultDraft.value = Number(next)
+}
+
+function onDefaultCommit() {
+  void app.setDefaultFontSize(defaultDraft.value)
+}
+
+function selectValue(key: string): string {
+  const own = app.fontSettings.pages[key]
+  return typeof own === 'number' ? String(own) : 'default'
+}
+
+/** 「跟随 XXX」的文案：有父项就说清跟随父项当前的实际字号。 */
+function defaultOptionLabel(page: FontPageDef): string {
+  if (!page.follow) return `跟随默认（${app.fontSettings.default}px）`
+  const parent = FONT_PAGES.find((item) => item.key === page.follow)
+  if (!parent) return `跟随默认（${app.fontSettings.default}px）`
+  return `跟随${parent.label}（${effectiveFontPx(app.fontSettings, parent.key)}px）`
+}
+
+function onPageChange(key: string, value: unknown) {
+  if (value === 'default' || value === null || value === undefined) {
+    void app.setPageFontSize(key, null)
+    return
+  }
+  void app.setPageFontSize(key, Number(value))
+}
+
+</script>
+
+<template>
+  <SettingGroup
+    title="字体大小"
+    desc="所有页面共用一个默认字号；某个页面觉得偏大或偏小，可以在下面单独覆盖。改动立即生效并自动保存。"
+  >
+    <template #icon>
+      <svg viewBox="0 0 16 16">
+        <path d="M2.2 12.6 5.9 3.4h1.5l3.7 9.2M3.4 9.7h5.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M11 12.6l1.4-3.8L13.8 12.6m-2.4-1.2h1.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </template>
+    <template #actions>
+      <el-button v-if="dirty" size="small" text @click="app.resetFontSizes()">恢复默认</el-button>
+    </template>
+
+    <SettingRow label="默认字号" desc="没单独设置的页面都用这个字号（13 px 是当前界面的基准，调大后各页等比放大）">
+      <el-slider
+        class="font-slider"
+        :model-value="defaultDraft"
+        :min="FONT_SIZE_MIN"
+        :max="FONT_SIZE_MAX"
+        :step="1"
+        :show-tooltip="false"
+        @update:model-value="onDefaultInput"
+        @change="onDefaultCommit"
+      />
+      <span class="font-val mono">{{ defaultDraft }} px</span>
+    </SettingRow>
+
+    <SettingRow
+      label="单独设置各页面"
+      desc="默认全部跟随默认字号；选一个具体字号即覆盖这一项。数据模板的字段预览、字段属性默认跟随「数据模板」，可以单独调大 / 调小；所有数据页（条目页）共用同一份配置。"
+      block
+    >
+      <div class="page-grid">
+        <div v-for="page in FONT_PAGES" :key="page.key" class="page-item" :data-page-key="page.key">
+          <div class="page-meta">
+            <span class="page-name">{{ page.label }}</span>
+            <span class="page-tag">{{ page.group }}</span>
+          </div>
+          <el-select
+            class="page-select"
+            :model-value="selectValue(page.key)"
+            size="small"
+            :aria-label="`${page.label}字号`"
+            @change="onPageChange(page.key, $event)"
+          >
+            <el-option value="default" :label="defaultOptionLabel(page)" />
+            <el-option
+              v-for="size in sizeOptions"
+              :key="size"
+              :value="String(size)"
+              :label="`${size} px`"
+            />
+          </el-select>
+        </div>
+      </div>
+    </SettingRow>
+
+    <template #foot>
+      设置页本身不缩放（不然调字号时面板自己跟着跳）；调完切到对应页面即可看到效果。PDF 纸面仍按固定出版版式排版。
+    </template>
+  </SettingGroup>
+</template>
+
+<style scoped>
+.font-slider {
+  width: 226px;
+}
+
+.font-val {
+  width: 56px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 7px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 7px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+}
+
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.page-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.page-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.page-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.page-select {
+  flex: none;
+  width: 126px;
+}
+
+.page-select :deep(.el-select__wrapper) {
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 900px) {
+  .page-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

@@ -30,6 +30,14 @@ import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
 import { normalizeColorScheme, type ColorSchemeId } from '../ui/colorSchemes'
 import { loadDomainColors } from '../ui/domainColors'
+import {
+  defaultFontSettings,
+  fontZoomOf,
+  normalizeFontSettings,
+  parseFontPx,
+  toolFontZoom,
+  type FontSettings
+} from '../ui/fontSize'
 
 /** 上次选的项目存在 `ui_extra` 的这个键里（纯界面状态，不进 core 的 config）。 */
 const PROJECT_KEY = 'harnessProject'
@@ -88,12 +96,25 @@ export const useAppStore = defineStore('app', {
     /** 配色方案（blue / teal / purple / amber / green / slate），与 core 的 ui.color_scheme 同步。 */
     colorScheme: 'blue' as ColorSchemeId,
     /**
+     * 字体大小：全局默认字号 + 按页面覆盖（存 ui_extra.fontSizes）。
+     * 各页面按换算后的缩放比展示，默认 13px 与当前界面完全一致。
+     */
+    fontSettings: defaultFontSettings() as FontSettings,
+    /**
      * 侧栏宽度档位（`full` / `mini` / `hidden`）。
      *
      * 三档而不是「折叠 bool」：电气那几页（回路图 / 线束表 / 电器库表）最吃横向
      * 空间，`mini` 仍占 56px。全隐藏是给它们用的，但恢复得靠左边缘把手或 Ctrl+\。
      */
     sidebarMode: 'full' as SidebarMode,
+    /**
+     * 右侧「数据工具台」是否展开（默认展开，收起后留 46px 竖条）。
+     *
+     * 数据模板、自建工具页和分组管理都从主侧栏搬到这里了，所以它不再是某个工具页
+     * 的局部面板，而是全局外壳的一部分 —— 状态放在 store，切页不会弹回。
+     * 落盘到 `ui_extra`，重启保留用户的选择。
+     */
+    dataBenchOpen: true,
     /**
      * 数据页「条目栏」收起来了（只留一条窄边）。全局放这儿是因为切页会重建
      * `EntryList`，状态留在组件里每换一页就弹回来。
@@ -141,6 +162,38 @@ export const useAppStore = defineStore('app', {
     projectsLoaded: false
   }),
   getters: {
+    /** 当前页面内容区的字号缩放比（设置页固定 1，因为字就在这一页调）。 */
+    contentZoom(state): number {
+      return toolFontZoom(state.fontSettings, state.activeTool)
+    },
+    /** 右侧数据工具台的缩放比（按 `bench` 这一项配置）。 */
+    benchZoom(state): number {
+      return fontZoomOf(state.fontSettings, 'bench')
+    },
+    /** 数据模板整体缩放比（顶栏 / 清单 / 画布外壳）。 */
+    templateZoom(state): number {
+      return fontZoomOf(state.fontSettings, 'template')
+    },
+    /** 数据模板中间字段纸面的绝对缩放比（弹窗预览也用它，弹窗 teleport 到 body 不继承页面缩放）。 */
+    templatePreviewZoom(state): number {
+      return fontZoomOf(state.fontSettings, 'template-preview')
+    },
+    /** 右栏字段属性检查器的绝对缩放比。 */
+    templateInspectorZoom(state): number {
+      return fontZoomOf(state.fontSettings, 'template-inspector')
+    },
+    /** 已乘过页面 `template` 缩放后，中间纸面还要补乘的相对比例。 */
+    templatePreviewScale(state): number {
+      const base = fontZoomOf(state.fontSettings, 'template')
+      const target = fontZoomOf(state.fontSettings, 'template-preview')
+      return base > 0 ? Math.round((target / base) * 10000) / 10000 : 1
+    },
+    /** 右栏字段属性还要补乘的相对比例。 */
+    templateInspectorScale(state): number {
+      const base = fontZoomOf(state.fontSettings, 'template')
+      const target = fontZoomOf(state.fontSettings, 'template-inspector')
+      return base > 0 ? Math.round((target / base) * 10000) / 10000 : 1
+    },
     /** 只留图标那一档（`Sidebar.vue` 用它切 `.mini` 样式）。 */
     sidebarMini: (state) => state.sidebarMode === 'mini',
     /** 当前项目那一行（没有就是 undefined）。 */
@@ -176,6 +229,13 @@ export const useAppStore = defineStore('app', {
             this.sidebarMode = restoreSidebarMode(mode)
           })
           .catch(() => undefined)
+        void uiExtraGet<boolean>('dataBenchOpen')
+          .then((open) => {
+            if (typeof open === 'boolean') this.dataBenchOpen = open
+          })
+          .catch(() => undefined)
+        // 字体大小要在页面挂载前读回来，否则会先按 13px 画一帧再跳一下
+        await this.loadFontSettings()
         // 线束领域颜色是全局图纸偏好：启动就读一次，打开线束表 / 图纸时直接生效
         void loadDomainColors().catch(() => undefined)
         // 界面状态来自 core（config.json 的 ui 段）
@@ -230,6 +290,54 @@ export const useAppStore = defineStore('app', {
       } catch (err) {
         this.fail(err, '读取数据页失败')
       }
+    },
+
+    async loadFontSettings() {
+      try {
+        const raw = await uiExtraGet<FontSettings>('fontSizes')
+        this.fontSettings = normalizeFontSettings(raw)
+      } catch {
+        this.fontSettings = defaultFontSettings()
+      }
+    },
+    /** 统一落盘入口：失败回滚到改之前的字号，避免界面与磁盘不一致。 */
+    async saveFontSettings(next: FontSettings) {
+      const previous = this.fontSettings
+      this.fontSettings = next
+      try {
+        await uiExtraSet('fontSizes', next)
+      } catch (err) {
+        this.fontSettings = previous
+        this.fail(err, '保存字号设置失败')
+      }
+    },
+    async setDefaultFontSize(px: number) {
+      const value = parseFontPx(px)
+      if (value === null || value === this.fontSettings.default) return
+      await this.saveFontSettings({ ...this.fontSettings, default: value })
+    },
+    /** 传 null = 这一页恢复「跟随默认」。 */
+    async setPageFontSize(pageKey: string, px: number | null) {
+      const pages = { ...this.fontSettings.pages }
+      if (px === null) {
+        if (!(pageKey in pages)) return
+        delete pages[pageKey]
+      } else {
+        const value = parseFontPx(px)
+        if (value === null || pages[pageKey] === value) return
+        pages[pageKey] = value
+      }
+      await this.saveFontSettings({ ...this.fontSettings, pages })
+    },
+    async resetFontSizes() {
+      const next = defaultFontSettings()
+      if (
+        this.fontSettings.default === next.default &&
+        Object.keys(this.fontSettings.pages).length === 0
+      ) {
+        return
+      }
+      await this.saveFontSettings(next)
     },
 
     // ---- 项目（电气模块的隔离单位） ----
@@ -419,6 +527,18 @@ export const useAppStore = defineStore('app', {
         await uiExtraSet('paneFolded', this.paneFolded)
       } catch {
         /* 存盘失败不该让目录卡在切换中途 */
+      }
+    },
+    /** 右侧数据工具台展开 / 收起：落盘到 `ui_extra`，失败不拦住本次切换。 */
+    toggleDataBench() {
+      void this.setDataBenchOpen(!this.dataBenchOpen)
+    },
+    async setDataBenchOpen(open: boolean) {
+      this.dataBenchOpen = open
+      try {
+        await uiExtraSet('dataBenchOpen', open)
+      } catch {
+        /* 存盘失败本次照常生效，下次启动回默认展开 */
       }
     },
     /** 条目栏展开/收起（Ctrl+B）。 */

@@ -27,6 +27,8 @@ describe('PdfPreviewBar', () => {
 
   it('显示条目数，让人先确认没漏', () => {
     expect(mountBar({ count: 12 }).text()).toContain('12 条')
+    expect(mountBar({ count: 12, hiddenCount: 3 }).text()).toContain('不上纸 3 块')
+    expect(mountBar({ count: 12, hiddenCount: 0 }).text()).not.toContain('不上纸')
   })
 
   it('点「保存为 PDF…」冒 save，点「取消」冒 cancel', async () => {

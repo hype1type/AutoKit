@@ -10,6 +10,7 @@ import {
   schemeById
 } from '../../ui/colorSchemes'
 import { pct } from '../../ui/settingsForm'
+import FontSizeGroup from './FontSizeGroup.vue'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 
@@ -174,6 +175,8 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
       </div>
     </div>
   </SettingGroup>
+
+  <FontSizeGroup />
 </template>
 
 <style scoped>

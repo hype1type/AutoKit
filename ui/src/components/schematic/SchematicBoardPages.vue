@@ -125,7 +125,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
 }
 .xref-empty {
   font-size: 10.5px;
-  color: var(--faint, #9ca3af);
+  color: var(--color-text-faint, #9ca3af);
   white-space: nowrap;
 }
 .xref-chip {

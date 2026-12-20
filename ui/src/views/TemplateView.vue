@@ -636,7 +636,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 </script>
 
 <template>
-  <div class="view">
+  <div class="view dw-page">
     <TemplateToolbar
       :mode="mode"
       :has-draft="Boolean(draft)"
@@ -646,6 +646,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
       :warn-count="warnCount"
       :problems="problems"
       :show-problems="showProblems"
+      :meta-count="metas.length"
       @create="openStarter"
       @edit="startEdit"
       @save="save"
@@ -656,7 +657,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
       @revalidate="revalidate"
     />
 
-    <div class="body">
+    <div class="dw-body">
       <!-- 左：模板清单（分组 / 多选 / 拖拽归类） -->
       <TemplateList
         :metas="metas"
@@ -684,6 +685,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         @rename-group="renameGroup"
         @remove-group="removeGroup"
         @drag-start="(name: string, event: PointerEvent) => startTemplateDrag({ id: name }, event)"
+        @create="openStarter"
       />
 
       <!-- 右：预览 + 检查器（结构增删改仍 emit 回这里，草稿只由本组件持有） -->
@@ -716,13 +718,14 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
         @reload-scripts="reloadScripts"
         @reload-macros="reloadMacros"
       />
-      <el-empty v-else description="左边挑一个模板，或者点「新建」" class="center" />
+      <div v-else class="dw-empty">左边挑一个模板，或者点「新建模板」</div>
     </div>
 
     <!-- 排版预览：拖分隔条改块的占宽（改动落到草稿，仍然要「保存」才写盘） -->
     <TemplatePreview
       v-model="previewOpen"
       :blocks="draft?.块 ?? []"
+      :table="draft?.表 ?? null"
       :name="draft?.名称 ?? ''"
       :locked="locked"
       @resize="resizeBlocks"

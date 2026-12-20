@@ -15,7 +15,7 @@ import type {
 } from '../api/schematic'
 import { colorText } from './schematicStyle'
 
-export { colorText, pinKindColor, roleInfo, schematicPalette, wireColor } from './schematicStyle'
+export { colorText, isWhiteWire, pinKindColor, roleInfo, schematicPalette, wireColor, wireHalo } from './schematicStyle'
 export type { SchematicPalette } from './schematicStyle'
 
 /** 画布世界坐标（未缩放）；视图用 transform 做缩放平移。 */

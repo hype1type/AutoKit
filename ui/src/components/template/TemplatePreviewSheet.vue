@@ -5,11 +5,11 @@
  * 只画预览、只 emit：点字段 / 点表选中，点「添加字段」「配置表」抛给 Designer，
  * 真正的改动都在右侧检查器或 TableSection 弹窗里。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { InfoFilled, Paperclip, Picture, Plus, Tickets } from '@element-plus/icons-vue'
 
 import type { BlockDef, TableDef } from '../../api/pages'
-import { layoutCols, widthOf } from '../../ui/blockWidth'
+import { isSameRow, layoutCols, rowLayoutOf, splitByDrag, widthOf } from '../../ui/blockWidth'
 import { widthLabel } from '../../ui/templateVisual'
 import TemplateFieldIcon from './TemplateFieldIcon.vue'
 
@@ -19,6 +19,8 @@ const props = defineProps<{
   activeIndex: number
   tableActive: boolean
   readonly: boolean
+  /** 排版预览弹窗里打开：块之间给拖宽手柄（和旧版 EntryForm 预览一样能拖）。 */
+  resizable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   (e: 'add-field'): void
   (e: 'create-table'): void
   (e: 'edit-table'): void
+  (e: 'resize', pairs: { 键: string; cols: number }[]): void
 }>()
 
 const columns = computed(() => props.table?.列 ?? [])
@@ -61,8 +64,78 @@ function specialText(block: BlockDef): string {
   return `${block.类型}专用控件`
 }
 
+function isFullRow(block: BlockDef): boolean {
+  return block.类型 === '分隔线' || block.类型 === '小标题'
+}
+
 function fieldCols(block: BlockDef): number {
   return layoutCols(block)
+}
+
+/** 拖动中的实时栏数覆盖：块键 → 栏数。松手提交后清空。 */
+const spanOverride = ref<Record<string, number>>({})
+const resizing = ref(false)
+
+/** 分隔线 / 小标题固定整行，算相邻关系时按整栏算，和实际渲染一致。 */
+const layoutBlocks = computed(() =>
+  props.blocks.map((block) => (isFullRow(block) ? { ...block, 占宽: '整栏' } : block))
+)
+const rowLayout = computed(() => rowLayoutOf(layoutBlocks.value))
+
+function spanOf(block: BlockDef): number {
+  if (isFullRow(block)) return 12
+  return spanOverride.value[block.键] ?? fieldCols(block)
+}
+
+function canResize(block: BlockDef, hasNext: boolean): boolean {
+  if (props.resizable !== true || !hasNext || isFullRow(block)) return false
+  return rowLayout.value.ends.has(block.键) !== true
+}
+
+/** 拖手柄改左右两块的栏数；逻辑与 EntryForm 拖动一致，只是这里画的是纸面预览块。 */
+function startResize(left: BlockDef, right: BlockDef | undefined, event: PointerEvent) {
+  if (!right || !canResize(left, true)) return
+  const handle = event.currentTarget as HTMLElement | null
+  const leftEl = handle?.closest('.fblock') as HTMLElement | null
+  const list = leftEl?.parentElement
+  if (!leftEl || !list) return
+  const rightEl = list.querySelector<HTMLElement>(`[data-block="${CSS.escape(right.键)}"]`)
+  if (!rightEl) return
+
+  const a = leftEl.getBoundingClientRect()
+  const b = rightEl.getBoundingClientRect()
+  if (!isSameRow(a, b)) return
+
+  const total = layoutCols(left) + layoutCols(right)
+  const width = b.right - a.left
+  if (width <= 0 || splitByDrag(total, 0.5) === null) return
+
+  resizing.value = true
+  event.preventDefault()
+
+  const onMove = (moveEvent: PointerEvent) => {
+    const pair = splitByDrag(total, (moveEvent.clientX - a.left) / width)
+    if (!pair) return
+    spanOverride.value = { ...spanOverride.value, [left.键]: pair[0], [right.键]: pair[1] }
+  }
+
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    resizing.value = false
+    const final = spanOverride.value
+    spanOverride.value = {}
+    const leftCols = final[left.键]
+    const rightCols = final[right.键]
+    if (leftCols === undefined || rightCols === undefined) return
+    if (leftCols === layoutCols(left) && rightCols === layoutCols(right)) return
+    emit('resize', [
+      { 键: left.键, cols: leftCols },
+      { 键: right.键, cols: rightCols }
+    ])
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp, { once: true })
 }
 
 function typeLine(block: BlockDef): string {
@@ -76,7 +149,7 @@ function tagPreview(block: BlockDef): string[] {
 </script>
 
 <template>
-  <div class="dw-paper form-sheet">
+  <div class="dw-paper form-sheet" :class="{ resizing }">
     <div v-if="blocks.length === 0" class="paper-empty">
       <InfoFilled class="pe-ico" />
       <b>这张纸目前是空的</b>
@@ -87,15 +160,22 @@ function tagPreview(block: BlockDef): string[] {
       <div
         v-for="(block, index) in blocks"
         :key="block.键"
+        :data-block="block.键"
         class="fblock"
         :class="{
           on: !tableActive && activeIndex === index,
           sep: block.类型 === '分隔线',
           subtitle: block.类型 === '小标题'
         }"
-        :style="{ gridColumn: `span ${block.类型 === '分隔线' || block.类型 === '小标题' ? 12 : fieldCols(block)}` }"
+        :style="{ gridColumn: `span ${spanOf(block)}` }"
         @click="emit('select', index)"
       >
+        <span
+          v-if="canResize(block, index + 1 < blocks.length)"
+          class="resizer"
+          title="拖动调整宽度"
+          @pointerdown.stop="startResize(block, blocks[index + 1], $event)"
+        />
         <template v-if="block.类型 === '分隔线'">
           <div class="preview-hr">
             <span v-if="block.显示名">{{ block.显示名 }}</span>

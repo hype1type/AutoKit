@@ -43,7 +43,7 @@
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--panel-alt, var(--bg));
+  background: var(--color-surface-subtle, var(--bg));
   flex: 0 0 auto;
 }
 .sub-switch button {
@@ -71,7 +71,7 @@
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--panel-alt, var(--bg));
+  background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 10.5px;
   cursor: pointer;
@@ -90,7 +90,7 @@
 .tb-btn.primary:disabled {
   opacity: 0.55;
   cursor: default;
-  background: var(--panel-alt, var(--bg));
+  background: var(--color-surface-subtle, var(--bg));
   color: var(--muted);
   border-color: var(--border);
 }
@@ -155,7 +155,7 @@
   pointer-events: none;
 }
 .dirty-dot {
-  color: var(--warn, #b26a00);
+  color: var(--color-warning, #b26a00);
   font-weight: 600;
 }
 @media (max-width: 1180px) {

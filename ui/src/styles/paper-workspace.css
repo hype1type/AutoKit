@@ -1,0 +1,1087 @@
+/* ==========================================================================
+ * 数据模板页 / 数据页（纸面工作台，方案 A）
+ *
+ * 两页共用同一套视觉：左侧圆角清单卡片 + 中间点阵画布上的白色纸面 + 底栏状态。
+ * 数值与 docs/data-template-demos.html、docs/entry-page-demos.html 的方案 A 对齐。
+ * 只挂在 `.dw-page` 下，不影应用其它页面。
+ * ========================================================================== */
+
+.dw-page {
+  --dw-bg: #f3f5f9;
+  --dw-panel: #ffffff;
+  --dw-panel-2: #fafbfd;
+  --dw-panel-3: #eef1f6;
+  --dw-hover: #f3f6fb;
+  --dw-line: #e0e5ee;
+  --dw-line-soft: #ecf0f5;
+  --dw-line-strong: #c8d1df;
+  --dw-text: #1d2433;
+  --dw-text2: #3b4557;
+  --dw-muted: #697589;
+  --dw-faint: #98a3b3;
+  --dw-accent: #4a69bd;
+  --dw-accent-hover: #3c59a8;
+  --dw-accent-soft: #eaf0fb;
+  --dw-accent-border: #c6d5f3;
+  --dw-accent-ink: #34509b;
+  --dw-on-accent: #ffffff;
+  --dw-ok: #2c8860;
+  --dw-ok-soft: #e9f6ef;
+  --dw-ok-border: #bde0cd;
+  --dw-warn: #aa7318;
+  --dw-warn-soft: #fff6e5;
+  --dw-warn-border: #f0d7a6;
+  --dw-danger: #d24a41;
+  --dw-danger-soft: #fdeeed;
+  --dw-danger-border: #f2c2be;
+  --dw-purple: #7657c2;
+  --dw-purple-soft: #f1ecfb;
+  --dw-purple-border: #d5c7f1;
+  --dw-teal: #287b78;
+  --dw-teal-soft: #e6f5f4;
+  --dw-teal-border: #bfe3e0;
+  --dw-shadow-sm: 0 1px 2px rgba(25, 35, 55, 0.05);
+  --dw-shadow-md: 0 6px 18px rgba(25, 35, 55, 0.08);
+  --dw-paper-shadow: 0 12px 30px rgba(25, 35, 55, 0.1);
+  --dw-mono: Consolas, 'Cascadia Mono', 'Courier New', monospace;
+
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--dw-bg);
+  color: var(--dw-text);
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme='dark'] .dw-page {
+  --dw-bg: #11141a;
+  --dw-panel: #1b1f27;
+  --dw-panel-2: #171b22;
+  --dw-panel-3: #252b36;
+  --dw-hover: #222834;
+  --dw-line: #2e3542;
+  --dw-line-soft: #262c37;
+  --dw-line-strong: #414b5c;
+  --dw-text: #e7ebf3;
+  --dw-text2: #cbd3df;
+  --dw-muted: #95a0b2;
+  --dw-faint: #6f7a8c;
+  --dw-accent: #7f9be0;
+  --dw-accent-hover: #93ace8;
+  --dw-accent-soft: #243152;
+  --dw-accent-border: #3e5280;
+  --dw-accent-ink: #abc2f5;
+  --dw-on-accent: #101723;
+  --dw-ok: #76c99d;
+  --dw-ok-soft: #1c3328;
+  --dw-ok-border: #2f5b45;
+  --dw-warn: #efb454;
+  --dw-warn-soft: #332b1b;
+  --dw-warn-border: #584627;
+  --dw-danger: #ef7069;
+  --dw-danger-soft: #382120;
+  --dw-danger-border: #5f3432;
+  --dw-purple: #b7a2f0;
+  --dw-purple-soft: #2b2444;
+  --dw-purple-border: #4a3d71;
+  --dw-teal: #8bd5d0;
+  --dw-teal-soft: #1b3335;
+  --dw-teal-border: #2f585b;
+  --dw-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --dw-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.34);
+  --dw-paper-shadow: 0 14px 34px rgba(0, 0, 0, 0.36);
+}
+
+.dw-page * {
+  box-sizing: border-box;
+}
+
+.dw-page button,
+.dw-page input,
+.dw-page select,
+.dw-page textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+.dw-page button {
+  cursor: pointer;
+}
+
+/* ---------- 顶栏 ---------- */
+.dw-bar {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  background: var(--dw-panel);
+  border-bottom: 1px solid var(--dw-line);
+  min-width: 0;
+}
+
+.dw-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dw-title > div {
+  min-width: 0;
+}
+
+.dw-title b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-title small {
+  display: block;
+  font-size: 9.8px;
+  color: var(--dw-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex: none;
+}
+
+.dw-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--dw-line-soft);
+  flex: none;
+}
+
+.dw-tool-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  border: 1px solid var(--dw-accent-border);
+}
+
+.dw-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--dw-line);
+  background: var(--dw-panel);
+  color: var(--dw-text2);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.dw-btn:hover:not(:disabled) {
+  background: var(--dw-hover);
+  border-color: var(--dw-line-strong);
+  color: var(--dw-text);
+}
+
+.dw-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dw-btn.primary {
+  background: var(--dw-accent);
+  border-color: var(--dw-accent);
+  color: var(--dw-on-accent);
+  font-weight: 600;
+}
+
+.dw-btn.primary:hover:not(:disabled) {
+  background: var(--dw-accent-hover);
+  border-color: var(--dw-accent-hover);
+  color: var(--dw-on-accent);
+}
+
+.dw-btn.soft {
+  background: var(--dw-accent-soft);
+  border-color: var(--dw-accent-border);
+  color: var(--dw-accent-ink);
+  font-weight: 600;
+}
+
+.dw-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dw-muted);
+}
+
+.dw-btn.ghost:hover:not(:disabled) {
+  background: var(--dw-hover);
+  border-color: transparent;
+  color: var(--dw-text);
+}
+
+.dw-btn.danger-ghost {
+  background: var(--dw-danger-soft);
+  border-color: var(--dw-danger-border);
+  color: var(--dw-danger);
+  font-weight: 600;
+}
+
+.dw-btn.sm {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+
+.dw-btn.icon {
+  width: 26px;
+  padding: 0;
+  height: 26px;
+}
+
+.dw-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.dw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.dw-pill.ok {
+  background: var(--dw-ok-soft);
+  color: var(--dw-ok);
+  border-color: var(--dw-ok-border);
+  font-weight: 600;
+}
+
+.dw-pill.accent {
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  border-color: var(--dw-accent-border);
+  font-weight: 550;
+}
+
+.dw-pill.muted {
+  background: var(--dw-panel-3);
+  color: var(--dw-muted);
+  border-color: var(--dw-line-soft);
+}
+
+.dw-pill.warn {
+  background: var(--dw-warn-soft);
+  color: var(--dw-warn);
+  border-color: var(--dw-warn-border);
+  font-weight: 600;
+}
+
+.dw-pill.danger {
+  background: var(--dw-danger-soft);
+  color: var(--dw-danger);
+  border-color: var(--dw-danger-border);
+  font-weight: 600;
+}
+
+.dw-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--dw-ok);
+  white-space: nowrap;
+  padding: 0 3px;
+}
+
+.dw-dirty i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dw-ok);
+  display: inline-block;
+}
+
+.dw-dirty.on {
+  color: var(--dw-warn);
+}
+
+.dw-dirty.on i {
+  background: var(--dw-warn);
+}
+
+.dw-mode-seg {
+  display: flex;
+  padding: 2px;
+  background: var(--dw-panel-3);
+  border-radius: 6px;
+  gap: 2px;
+}
+
+.dw-mode-seg button {
+  height: 23px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--dw-muted);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dw-mode-seg button:hover {
+  color: var(--dw-text);
+}
+
+.dw-mode-seg button.on {
+  background: var(--dw-panel);
+  color: var(--dw-accent-ink);
+  font-weight: 650;
+  box-shadow: var(--dw-shadow-sm);
+}
+
+.dw-mode-seg svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* ---------- 主体布局 ---------- */
+.dw-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  display: flex;
+  gap: 9px;
+}
+
+.dw-canvas-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dw-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: 9px;
+}
+
+.dw-stagebg {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--dw-line-soft);
+  background-color: var(--dw-panel-3);
+  background-image: radial-gradient(var(--dw-line) 1px, transparent 1px);
+  background-size: 14px 14px;
+  padding: 13px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.dw-canvas-foot {
+  flex: none;
+  height: 29px;
+  border: 1px solid var(--dw-line-soft);
+  background: var(--dw-panel);
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  font-size: 9.6px;
+  color: var(--dw-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dw-okdot,
+.dw-warndot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 4px;
+}
+
+.dw-okdot {
+  background: var(--dw-ok);
+}
+
+.dw-warndot {
+  background: var(--dw-warn);
+}
+
+.dw-canvas-foot .hint {
+  margin-left: auto;
+  color: var(--dw-faint);
+  font-size: inherit;
+}
+
+/* ---------- 左侧清单卡片 ---------- */
+.dw-lib {
+  width: 230px;
+  flex: none;
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line-soft);
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  box-shadow: var(--dw-shadow-sm);
+}
+
+.dw-lib.narrow {
+  width: 220px;
+}
+
+.dw-lib-head {
+  padding: 9px 9px 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.dw-lib-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.dw-lib-title b {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.dw-lib-title small {
+  display: block;
+  font-size: 9.5px;
+  color: var(--dw-faint);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-lib-mini {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--dw-line-soft);
+  background: var(--dw-panel-2);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--dw-muted);
+  padding: 0;
+  flex: none;
+}
+
+.dw-lib-mini:hover {
+  background: var(--dw-hover);
+  color: var(--dw-text);
+}
+
+.dw-lib-mini svg {
+  width: 12px;
+  height: 12px;
+}
+
+.dw-lib-search {
+  padding: 0 8px 6px;
+}
+
+.dw-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dw-search svg {
+  position: absolute;
+  left: 7px;
+  color: var(--dw-faint);
+  pointer-events: none;
+  width: 13px;
+  height: 13px;
+}
+
+.dw-search input {
+  width: 100%;
+  height: 27px;
+  padding: 0 23px 0 24px;
+  border: 1px solid var(--dw-line);
+  border-radius: 6px;
+  background: var(--dw-panel-2);
+  color: var(--dw-text);
+  font-size: 10.8px;
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.dw-search input::placeholder {
+  color: var(--dw-faint);
+}
+
+.dw-search input:focus {
+  border-color: var(--dw-accent);
+  box-shadow: 0 0 0 2px var(--dw-accent-soft);
+  background: var(--dw-panel);
+}
+
+.dw-lib-filters {
+  display: flex;
+  gap: 4px;
+  padding: 0 8px 6px;
+  flex-wrap: wrap;
+}
+
+.dw-lib-chip {
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--dw-line-soft);
+  background: var(--dw-panel);
+  border-radius: 5px;
+  font-size: 9.4px;
+  color: var(--dw-muted);
+  white-space: nowrap;
+}
+
+.dw-lib-chip:hover {
+  color: var(--dw-text);
+  border-color: var(--dw-line);
+}
+
+.dw-lib-chip.on {
+  background: var(--dw-accent-soft);
+  border-color: var(--dw-accent-border);
+  color: var(--dw-accent-ink);
+  font-weight: 600;
+}
+
+.dw-lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 5px 7px;
+}
+
+.dw-lib-foot {
+  flex: none;
+  border-top: 1px solid var(--dw-line-soft);
+  padding: 6px 7px;
+  background: var(--dw-panel-2);
+  display: flex;
+  gap: 5px;
+}
+
+.dw-lib-foot .dw-btn {
+  flex: 1;
+  height: 25px;
+  padding: 0 5px;
+  font-size: 9.8px;
+}
+
+.dw-lib-foot .dw-btn.icon {
+  flex: none;
+}
+
+.dw-lib-foot .dw-btn.ghost {
+  background: var(--dw-panel);
+}
+
+.dw-lib-new {
+  width: 100%;
+  height: 27px;
+  border: 1px dashed var(--dw-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dw-muted);
+  font-size: 10.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.dw-lib-new:hover {
+  border-color: var(--dw-accent-border);
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+}
+
+.dw-lib-new svg {
+  width: 11px;
+  height: 11px;
+}
+
+.dw-lib-empty {
+  padding: 22px 8px;
+  text-align: center;
+  color: var(--dw-faint);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.dw-multi-bar {
+  margin: 0 8px 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--dw-danger-border);
+  background: var(--dw-danger-soft);
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.8px;
+  color: var(--dw-danger);
+}
+
+.dw-multi-bar b {
+  font-weight: 600;
+}
+
+.dw-multi-bar .dw-btn {
+  margin-left: auto;
+  height: 21px;
+  padding: 0 6px;
+  font-size: 9.5px;
+}
+
+.dw-multi-bar .fill {
+  flex: 1;
+}
+
+/* 清单里的行（模板行 / 条目行）共用 */
+.dw-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.dw-row:hover {
+  background: var(--dw-hover);
+}
+
+.dw-row.on {
+  background: var(--dw-accent-soft);
+  border-color: var(--dw-accent-border);
+}
+
+.dw-row-ico {
+  width: 25px;
+  height: 25px;
+  border-radius: 7px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--dw-panel-3);
+  color: var(--dw-text2);
+  border: 1px solid var(--dw-line-soft);
+}
+
+.dw-row-ico.t-blue {
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent-ink);
+  border-color: var(--dw-accent-border);
+}
+
+.dw-row-ico.t-green {
+  background: var(--dw-ok-soft);
+  color: var(--dw-ok);
+  border-color: var(--dw-ok-border);
+}
+
+.dw-row-ico.t-purple {
+  background: var(--dw-purple-soft);
+  color: var(--dw-purple);
+  border-color: var(--dw-purple-border);
+}
+
+.dw-row-ico.t-amber {
+  background: var(--dw-warn-soft);
+  color: var(--dw-warn);
+  border-color: var(--dw-warn-border);
+}
+
+.dw-row-ico.t-teal {
+  background: var(--dw-teal-soft);
+  color: var(--dw-teal);
+  border-color: var(--dw-teal-border);
+}
+
+.dw-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.dw-row-main b {
+  display: block;
+  font-size: 10.8px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dw-text);
+}
+
+.dw-row-main small {
+  display: block;
+  font-size: 9.2px;
+  color: var(--dw-faint);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.dw-row.on .dw-row-main b {
+  color: var(--dw-accent-ink);
+}
+
+.dw-row-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--dw-faint);
+  font-size: 8.5px;
+}
+
+.dw-row-side em {
+  font-style: normal;
+}
+
+.dw-row-side .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dw-line-strong);
+}
+
+.dw-row-side .dot.on {
+  background: var(--dw-ok);
+}
+
+.dw-row-side .dirtypin {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dw-warn);
+}
+
+.dw-row-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dw-line-strong);
+  box-shadow: 0 0 0 3px var(--dw-panel-3);
+}
+
+.dw-row-dot.ok {
+  background: var(--dw-ok);
+  box-shadow: 0 0 0 3px var(--dw-ok-soft);
+}
+
+.dw-row-dot.warn {
+  background: var(--dw-warn);
+  box-shadow: 0 0 0 3px var(--dw-warn-soft);
+}
+
+.dw-row-dot.danger {
+  background: var(--dw-danger);
+  box-shadow: 0 0 0 3px var(--dw-danger-soft);
+}
+
+.dw-chk {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--dw-line-strong);
+  background: var(--dw-panel);
+  display: grid;
+  place-items: center;
+  color: transparent;
+  font-size: 9px;
+  flex: none;
+  padding: 0;
+}
+
+.dw-chk.on {
+  background: var(--dw-accent);
+  border-color: var(--dw-accent);
+  color: var(--dw-on-accent);
+  font-weight: 700;
+}
+
+/* 分组树的 DOM 契约：.group-head / .entry 由 GroupTreeNode 渲染，这里只调外观 */
+.dw-lib-scroll .group-head {
+  height: 25px;
+  min-height: 25px;
+  padding: 0 4px;
+  margin-top: 3px;
+  gap: 5px;
+  border: none !important;
+  border-radius: 5px;
+  font-size: 9.8px;
+  font-weight: 700;
+  color: var(--dw-muted);
+  background: transparent;
+}
+
+.dw-lib-scroll .group-head:hover {
+  background: var(--dw-hover);
+  color: var(--dw-text);
+}
+
+.dw-lib-scroll .group-head .caret {
+  width: 12px;
+  height: 12px;
+  color: var(--dw-faint);
+}
+
+.dw-lib-scroll .group-head .caret svg {
+  width: 11px;
+  height: 11px;
+}
+
+.dw-lib-scroll .group-head .group-name {
+  font-size: 9.8px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.dw-lib-scroll .group-head .count {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  font-family: var(--dw-mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--dw-faint);
+}
+
+.dw-lib-scroll .group-head.root {
+  border-top: none;
+}
+
+/* 外壳只负责定位和拖拽落点线；底色 / 边框 / 圆角由行内 `.dw-row.on` 画一遍，
+   外层不能再叠同样的背景和边框，否则选中时会出现双层蓝框。 */
+.dw-lib-scroll .entry {
+  padding: 0;
+  margin-bottom: 2px;
+  border: none !important;
+  border-radius: 8px;
+  background: transparent !important;
+}
+
+.dw-lib-scroll .entry:hover,
+.dw-lib-scroll .entry.active,
+.dw-lib-scroll .entry.selected {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.dw-lib-scroll .entry.drop-before {
+  box-shadow: inset 0 2px 0 0 var(--dw-accent);
+}
+
+.dw-lib-scroll .entry.drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--dw-accent);
+}
+
+.dw-lib-scroll .g-children {
+  margin-left: 9px;
+  border-left-color: color-mix(in srgb, var(--dw-muted) 26%, transparent);
+}
+
+.dw-lib-scroll .group-head .head-actions {
+  background: linear-gradient(to right, transparent 0, var(--dw-panel) 10px);
+}
+
+/* ---------- 纸面 ---------- */
+.dw-paper {
+  width: 100%;
+  max-width: 720px;
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 22px rgba(25, 35, 55, 0.08);
+  padding: 16px 14px 12px;
+  min-height: 100%;
+  position: relative;
+  min-width: 0;
+}
+
+:root[data-theme='dark'] .dw-paper {
+  box-shadow: var(--dw-paper-shadow);
+}
+
+.dw-paper.entry-paper {
+  max-width: 720px;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--dw-paper-shadow);
+}
+
+.dw-fgrid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 9px 10px;
+}
+
+/* ---------- 通用控件外观（模板预览 / 条目查看编辑） ---------- */
+.dw-ctrl {
+  min-height: 28px;
+  border: 1px solid var(--dw-line);
+  background: var(--dw-panel);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 10.3px;
+  color: var(--dw-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-ctrl.tall {
+  min-height: 54px;
+  align-items: flex-start;
+  padding: 7px 8px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.dw-ctrl.num {
+  font-family: var(--dw-mono);
+  color: var(--dw-text2);
+}
+
+.dw-ctrl .chev {
+  margin-left: auto;
+  color: var(--dw-faint);
+  font-size: 9px;
+}
+
+.dw-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dw-faint);
+  font-size: 12px;
+}
+
+.dw-more-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 194px;
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line);
+  border-radius: 9px;
+  box-shadow: var(--dw-shadow-md);
+  padding: 4px;
+}
+
+.dw-more-menu button {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dw-text2);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.dw-more-menu button:hover:not(:disabled) {
+  background: var(--dw-hover);
+  color: var(--dw-text);
+}
+
+.dw-more-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dw-more-menu button.danger {
+  color: var(--dw-danger);
+}
+
+.dw-more-menu .msep {
+  height: 1px;
+  background: var(--dw-line-soft);
+  margin: 4px 2px;
+}
+
+.dw-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2999;
+}

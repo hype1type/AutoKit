@@ -1,42 +1,38 @@
 <script setup lang="ts">
 /**
- * 数据页的左栏：条目清单（含嵌套分组、多选条、拖拽高亮）。
+ * 数据页左栏：条目库卡片（方案 A）。
  *
- * 分组树的递归渲染在 `components/common/GroupTreeNode.vue`：一个节点画「标题 + 条目 + 子组」，
- * 折叠就是「不渲染 children」，不用在父层拍平算缩进。
- *
- * 这里只管**画**：勾选、建组、拖拽的判定全部 emit 回视图，因为那些动作都要和
- * 草稿、落盘打交道（`PageView` 才拿得到）。
- *
- * 拖拽高亮的四个状态（`dragId` / `dragOverId` / `dragAfter` / `dragOverGroup`）
- * 原样传下去：落点判定在 `useEntryDrag` 里，靠的是 DOM 上的
- * `.entry[data-id]` 与 `.group-head[data-group]`，所以这两个 class 不能改名字。
+ * 分组树 / 多选 / 拖拽 / 排序都保留；DOM 契约 `.entry[data-id]` 与
+ * `.group-head[data-group]` 由 GroupTreeNode 渲染，不改名。
  */
 import type { Entry } from '../../api/pages'
 import type { GroupTreeNode } from '../../ui/groupTree'
 import { computed, onMounted, ref } from 'vue'
-import { DArrowLeft, DArrowRight, Sort } from '@element-plus/icons-vue'
+import {
+  DArrowLeft,
+  DArrowRight,
+  Expand,
+  Fold,
+  FolderAdd,
+  Search,
+  Select,
+  Sort
+} from '@element-plus/icons-vue'
 import { filterTree, sortTreeByTitle } from '../../ui/groupTree'
 import { useAppStore } from '../../stores/app'
 import { useEntrySort } from '../../composables/useEntrySort'
 import { useHotkeys } from '../../ui/hotkeys'
 import GroupTreeNodeView from '../common/GroupTreeNode.vue'
-import TreeFilterBar from '../common/TreeFilterBar.vue'
 
 const props = defineProps<{
-  /** 页面名：排序偏好按页存（`entryGroupsSort:<页名>`）。 */
   pageName: string
   entries: Entry[]
-  /** 分组树（未分组是 id 为空的最后一项）。 */
   groups: GroupTreeNode<Entry>[]
   activeId: string
-  /** 有没保存的改动。 */
   dirty: boolean
   multiMode: boolean
   selected: Set<string>
-  /** 当前页是不是全勾上了（空列表算没勾，见 `ui/entrySelect.allPicked`）。 */
   allPicked: boolean
-  /** 哪个组收起来了（按组 id）。 */
   collapsed: Record<string, boolean>
   dragId: string
   dragOverId: string
@@ -60,33 +56,42 @@ const emit = defineEmits<{
   (e: 'open', entry: Entry, event: MouseEvent): void
   (e: 'context', entry: Entry, event: MouseEvent): void
   (e: 'drag-start', entry: Entry, event: PointerEvent): void
-  /** 点在空白处：视图借此收起右键菜单。 */
   (e: 'click-blank'): void
 }>()
 
-/** 侧栏搜索词（只在本地筛，不动落盘的分组）。 */
 const keyword = ref('')
+const pickFilter = ref<'all' | 'grouped' | 'loose'>('all')
 
 const app = useAppStore()
-/** 整栏收起：状态在 store 里，切页重建这个组件时不会弹回来。 */
 const mini = computed(() => app.entryListMini)
 
-/**
- * 组内条目排序（按页存）。**排的是树里每个节点的 entries**，不动节点顺序 ——
- * 组的先后是用户手建的，按组名重排会把它打乱。
- */
 const entrySort = useEntrySort(() => `entryGroupsSort:${props.pageName}`)
 const sortMode = computed(() => entrySort.mode.value)
 onMounted(() => void entrySort.load())
 
-/** 收起/展开（Ctrl+B）。注册在组件里：条目栏只在数据页存在。 */
 useHotkeys(() => [
   { key: 'b', ctrl: true, inEditable: true, handler: () => app.toggleEntryList() }
 ])
 
-/** 搜「组名命中整组、条目命中留祖先」的规则在 `filterTree` 里。 */
-const shown = computed(() => {
-  // 先筛后排：被筛掉的条目没必要参与排序
+/** 每个条目所在的组 id（未分组 = ''）。 */
+const groupOfEntry = computed(() => {
+  const map = new Map<string, string>()
+  function walk(nodes: GroupTreeNode<Entry>[]) {
+    for (const node of nodes) {
+      for (const entry of node.entries) map.set(entry.id, node.id)
+      walk(node.children)
+    }
+  }
+  walk(props.groups)
+  return map
+})
+
+const groupCount = computed(() => props.groups.filter((node) => node.id !== '').length)
+const groupedCount = computed(
+  () => props.entries.filter((entry) => (groupOfEntry.value.get(entry.id) ?? '') !== '').length
+)
+
+const searched = computed(() => {
   const filtered = filterTree(props.groups, keyword.value, (item, kw) =>
     ((item as Entry).标题 || '').toLowerCase().includes(kw)
   )
@@ -95,8 +100,31 @@ const shown = computed(() => {
     : filtered
 })
 
+function keptByChip(entry: Entry): boolean {
+  const group = groupOfEntry.value.get(entry.id) ?? ''
+  if (pickFilter.value === 'grouped') return group !== ''
+  if (pickFilter.value === 'loose') return group === ''
+  return true
+}
+
+function filterChipTree(nodes: GroupTreeNode<Entry>[]): GroupTreeNode<Entry>[] {
+  if (pickFilter.value === 'all') return nodes
+  const out: GroupTreeNode<Entry>[] = []
+  for (const node of nodes) {
+    const entries = node.entries.filter(keptByChip)
+    const children = filterChipTree(node.children)
+    const total = entries.length + children.reduce((sum, child) => sum + child.total, 0)
+    if (entries.length === 0 && children.length === 0 && node.id !== '') continue
+    out.push({ ...node, entries, children, total })
+  }
+  return out
+}
+
+const shown = computed(() => filterChipTree(searched.value))
 const searching = computed(() => keyword.value.trim() !== '')
-const noHit = computed(() => searching.value && shown.value.length === 0)
+const noHit = computed(
+  () => (searching.value || pickFilter.value !== 'all') && shown.value.length === 0
+)
 
 const rowState = computed(() => ({
   activeId: props.activeId,
@@ -107,73 +135,126 @@ const rowState = computed(() => ({
   dragOverId: props.dragOverId,
   dragAfter: props.dragAfter,
   dragOverGroup: props.dragOverGroup,
-  // 搜索时全部展开：命中的条目要是藏在收起的组里，等于没搜到
-  forceOpen: searching.value
+  forceOpen: searching.value || pickFilter.value !== 'all'
 }))
+
+function shortTime(text: string): string {
+  if (!text) return ''
+  const match = text.match(/\d{4}-(\d{2}-\d{2})[ T]?(\d{2}:\d{2})?/)
+  if (match) return `${match[1]}${match[2] ? ` ${match[2]}` : ''}`
+  return text.length > 16 ? `${text.slice(0, 16)}…` : text
+}
 </script>
 
 <template>
-  <!-- 收起态：只留一条窄边，点它或按 Ctrl+B 再展开 -->
+  <!-- 收起态：只留一条窄边，点它或 Ctrl+B 再展开 -->
   <aside
     v-if="mini"
     class="entry-list mini"
     :title="`条目 ${entries.length}（点击展开）`"
     @click="app.toggleEntryList()"
   >
-    <button type="button" class="tool" title="展开条目栏（Ctrl+B）"
-      @click.stop="app.toggleEntryList()">
-      <el-icon><DArrowRight /></el-icon>
+    <button
+      type="button"
+      class="mini-btn"
+      title="展开条目栏（Ctrl+B）"
+      @click.stop="app.toggleEntryList()"
+    >
+      <DArrowRight />
     </button>
     <span class="mini-count">{{ entries.length }}</span>
   </aside>
 
-  <aside v-else class="entry-list" @click="emit('click-blank')">
-    <div class="list-head">
-      <span class="head-count">条目 {{ entries.length }}</span>
-      <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
-      <span class="fill" />
-      <button type="button" class="tool" title="收起条目栏（Ctrl+B）"
-        @click.stop="app.toggleEntryList()">
-        <el-icon><DArrowLeft /></el-icon>
+  <aside v-else class="dw-lib entry-list" @click="emit('click-blank')">
+    <div class="dw-lib-head list-head">
+      <div class="dw-lib-title">
+        <b>条目库</b>
+        <small>{{ entries.length }} 条条目 · {{ groupCount }} 个分组</small>
+      </div>
+      <span v-if="dirty" class="head-badge">未保存</span>
+      <button
+        type="button"
+        class="dw-lib-mini tool"
+        title="收起条目栏（Ctrl+B）"
+        @click.stop="app.toggleEntryList()"
+      >
+        <DArrowLeft />
       </button>
     </div>
 
-    <!-- 分组 / 多选 / 排序单独一行：215px 塞进标题行会挤掉「未保存」 -->
-    <div class="list-actions">
-      <el-button size="small" type="primary" plain @click="emit('add-group')">分组</el-button>
-      <el-button size="small" :type="multiMode ? 'danger' : 'default'" plain
-        @click="emit('toggle-multi')">
-        {{ multiMode ? '退出多选' : '多选' }}
-      </el-button>
-      <span class="fill" />
-      <button type="button" class="tool" :class="{ on: sortMode === 'name' }"
-        :title="sortMode === 'name' ? '正在按名称排序（点一下回到默认顺序）' : '按名称排序'"
-        @click.stop="void entrySort.toggle()">
-        <el-icon><Sort /></el-icon>
+    <div class="dw-lib-search filter-bar">
+      <div class="dw-search">
+        <Search />
+        <input v-model="keyword" type="search" placeholder="搜索条目…" />
+      </div>
+      <button
+        type="button"
+        class="tool"
+        title="全部展开"
+        @click="emit('expand-all')"
+      >
+        <Expand />
+      </button>
+      <button
+        type="button"
+        class="tool"
+        title="全部收起"
+        @click="emit('collapse-all')"
+      >
+        <Fold />
       </button>
     </div>
 
-    <TreeFilterBar
-      v-model:keyword="keyword"
-      placeholder="搜索条目"
-      @expand-all="emit('expand-all')"
-      @collapse-all="emit('collapse-all')"
-    />
+    <div class="dw-lib-filters">
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'all' }"
+        @click="pickFilter = 'all'"
+      >
+        全部
+      </button>
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'grouped' }"
+        @click="pickFilter = 'grouped'"
+      >
+        已分组 {{ groupedCount }}
+      </button>
+      <button
+        type="button"
+        class="dw-lib-chip"
+        :class="{ on: pickFilter === 'loose' }"
+        @click="pickFilter = 'loose'"
+      >
+        未分组 {{ entries.length - groupedCount }}
+      </button>
+    </div>
 
-    <div v-if="multiMode" class="multi-bar">
-      <el-checkbox :model-value="allPicked" size="small"
-        @change="emit('toggle-all', Boolean($event))">
-        全选
-      </el-checkbox>
-      <span class="hint">已选 {{ selected.size }}</span>
+    <div v-if="multiMode" class="dw-multi-bar multi-bar">
+      <button
+        type="button"
+        class="dw-chk"
+        :class="{ on: allPicked }"
+        title="全选 / 取消全选"
+        @click="emit('toggle-all', !allPicked)"
+      >
+        {{ allPicked ? '✓' : '' }}
+      </button>
+      <b>已选 {{ selected.size }}</b>
       <span class="fill" />
-      <el-button size="small" type="danger" :disabled="selected.size === 0"
-        @click="emit('delete-selected')">
+      <button
+        type="button"
+        class="dw-btn danger-ghost sm"
+        :disabled="selected.size === 0"
+        @click="emit('delete-selected')"
+      >
         删除所选
-      </el-button>
+      </button>
     </div>
 
-    <div class="list scroll">
+    <div class="dw-lib-scroll entry-scroll">
       <GroupTreeNodeView
         v-for="node in shown"
         :key="node.id || '__none'"
@@ -189,177 +270,191 @@ const rowState = computed(() => ({
         @row-pointerdown="(item, event) => emit('drag-start', item as Entry, event)"
       >
         <template #row="{ item }">
-          <div class="entry-main">
-            <el-checkbox
+          <div
+            class="dw-row entry-row"
+            :class="{ on: !multiMode && (item as Entry).id === activeId }"
+            :title="(item as Entry).标题 || '（无标题）'"
+          >
+            <button
               v-if="multiMode"
-              :model-value="selected.has(item.id)"
-              size="small"
-              class="pick"
-              @click.stop
-              @change="emit('toggle-pick', item as Entry, Boolean($event))"
-            />
-            <div class="entry-text">
-              <span class="title" :title="(item as Entry).标题 || '（无标题）'">
-                {{ (item as Entry).标题 || '（无标题）' }}
-              </span>
-              <span class="time hint">{{ (item as Entry).更新时间 }}</span>
+              type="button"
+              class="dw-chk pick"
+              :class="{ on: selected.has((item as Entry).id) }"
+              @click.stop="
+                emit('toggle-pick', item as Entry, !selected.has((item as Entry).id))
+              "
+            >
+              {{ selected.has((item as Entry).id) ? '✓' : '' }}
+            </button>
+            <span
+              class="dw-row-ico"
+              :class="
+                (item as Entry).id === activeId
+                  ? 't-blue'
+                  : pickFilter === 'all'
+                    ? 't-teal'
+                    : 't-blue'
+              "
+            >
+              {{ ((item as Entry).标题 || '·').slice(0, 1) }}
+            </span>
+            <div class="dw-row-main entry-main">
+              <b class="title">{{ (item as Entry).标题 || '（无标题）' }}</b>
+              <small class="time hint">更新于 {{ shortTime((item as Entry).更新时间) || '—' }}</small>
             </div>
+            <span
+              v-if="!multiMode && (item as Entry).id === activeId"
+              class="dw-row-dot"
+              :class="dirty ? 'warn' : 'ok'"
+            />
           </div>
         </template>
       </GroupTreeNodeView>
-      <el-empty v-if="noHit" description="没有匹配的条目" :image-size="56" />
-      <el-empty
-        v-else-if="entries.length === 0"
-        :description="hasTemplate ? '还没有条目，点「新建条目」开始' : '先给它指定一个模板'"
-        :image-size="56"
-      />
+
+      <div v-if="noHit" class="dw-lib-empty">没有匹配的条目<br />换个关键词或筛选试试</div>
+      <div v-else-if="entries.length === 0" class="dw-lib-empty">
+        {{ hasTemplate ? '还没有条目' : '先给它指定一个模板' }}<br />
+        {{ hasTemplate ? '点右上角「新建条目」开始' : '到数据模板里选好模板再来' }}
+      </div>
+    </div>
+
+    <div class="dw-lib-foot list-actions">
+      <button
+        type="button"
+        class="dw-btn ghost"
+        title="新建分组"
+        :disabled="entries.length === 0"
+        @click="emit('add-group')"
+      >
+        <FolderAdd />
+        <span>分组</span>
+      </button>
+      <button
+        type="button"
+        class="dw-btn ghost"
+        :class="{ primary: multiMode }"
+        :title="multiMode ? '退出多选' : '多选'"
+        :disabled="entries.length === 0"
+        @click="emit('toggle-multi')"
+      >
+        <Select />
+        <span>{{ multiMode ? '退出' : '多选' }}</span>
+      </button>
+      <button
+        type="button"
+        class="dw-btn ghost icon tool"
+        :class="{ on: sortMode === 'name', primary: sortMode === 'name' }"
+        :title="sortMode === 'name' ? '正在按名称排序（点一下回到默认顺序）' : '按名称排序'"
+        @click.stop="void entrySort.toggle()"
+      >
+        <Sort />
+      </button>
     </div>
   </aside>
 </template>
 
 <style scoped>
-.entry-list {
-  width: 215px;
+.entry-list.mini {
   flex: none;
+  width: 26px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  min-height: 0;
-}
-
-/* 收起后只占一条窄边：正文变宽，但仍然点得到「展开」 */
-.entry-list.mini {
-  width: 24px;
   align-items: center;
-  padding-top: 3px;
-  gap: 6px;
+  padding-top: 6px;
+  gap: 7px;
   cursor: pointer;
   user-select: none;
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line-soft);
+  border-radius: 11px;
+  box-shadow: var(--dw-shadow-sm);
+  color: var(--dw-muted);
 }
 
 .entry-list.mini:hover {
-  background: var(--color-surface-hover);
+  background: var(--dw-hover);
+  color: var(--dw-text);
 }
 
-/* 竖排的条数：横着排会占两行宽，竖着只占一列 */
+.mini-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+}
+
+.mini-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
 .mini-count {
   writing-mode: vertical-rl;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1;
-  color: var(--muted);
+  color: inherit;
   letter-spacing: 1px;
 }
 
-.list-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  font-size: 11px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
-  background: var(--toolbar-bg);
+.entry-scroll :deep(.entry-row) {
+  min-height: 41px;
+  padding: 5px 6px;
 }
 
-/* 条数字可以被压缩：窄栏里它比按钮更能让位 */
-.head-count {
-  min-width: 0;
-  overflow: hidden;
+.entry-scroll :deep(.entry .dw-row) {
+  padding: 4px 5px;
+}
+
+.head-badge {
+  flex: none;
+  align-self: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--dw-warn-border);
+  background: var(--dw-warn-soft);
+  color: var(--dw-warn);
+  font-size: 8.6px;
+  font-weight: 600;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
-.list-actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-/* 纯图标按钮（收起箭头 / 排序）：和 TreeFilterBar 里那对保持一致 */
-.tool {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.tool:hover {
-  background: var(--color-surface-hover);
-  color: var(--text);
-}
-
-/* 排序生效时点亮：不然分不清现在看到的是哪种顺序 */
-.tool.on {
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
-}
-
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px;
-}
-
-.fill {
-  flex: 1;
-}
-
-.multi-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
-  border-bottom: 1px solid var(--border);
-}
-
-/* 条目内容：勾选框（多选时）+ 标题 / 时间竖排；外壳与缩进在 `GroupTreeNode` */
-.entry-main {
+.dw-lib-search {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-width: 0;
 }
 
-.entry-main .pick {
-  flex: none;
-}
-
-.entry-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+.dw-lib-search .dw-search {
   flex: 1;
 }
 
-.entry-main .title {
-  font-size: 12px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.dw-lib-search .tool {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dw-muted);
 }
 
-.entry-main .time {
-  font-size: 10px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.dw-lib-search .tool:hover {
+  background: var(--dw-hover);
+  border-color: var(--dw-line-soft);
+  color: var(--dw-text);
+}
+
+.dw-lib-search .tool svg {
+  width: 12px;
+  height: 12px;
 }
 </style>

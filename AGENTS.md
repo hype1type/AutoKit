@@ -510,8 +510,16 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
   （`@dirty`）才写回条目 —— 免得「只是看一眼」就把条目标脏、还写进三列占位列。
 * **表格块的 CSV 是一对**：导入 `EntryTable::importCsv`（`ui/csvImport.ts::planCsvImport`），
   导出 `toCsv` + 命令 `write_text_file`。导出必须带 BOM，否则 WPS 打开中文是乱码。
-* **打印**：表格块在 `PRINT_EXCLUDED` 里（不能被 `EntryForm` 画成虚拟滚动控件），
-  由 `printSheet.ts::printBlockTable` 单独排成真表，`PrintTableBlock.vue` 渲染。
+* **表格块与纸面**：表格块永远不进 `EntryForm`（不能被画成虚拟滚动控件），由
+  `printSheet.ts::printBlockTable` 单独排成真表，`PrintTableBlock.vue` 渲染。
+  其余块默认全部上纸；预览侧边栏（`PdfBlocksSidebar.vue`）勾「不上纸」的块键
+  通过 `buildPrintSheet(..., hiddenKeys)` 同时过滤表单块和表格块（不改模板）。
+* **方案 D（页面渲染 = PDF 纸面）**：`docs/data-block-d-specimens.html` 是样式准稿，
+  落地样式只在 `ui/src/styles/data-sheet-d.css`；条目页 `.dw-paper.entry-paper.sheet` 与
+  `PrintSheet` 的 `.sheet` 都带 `data-scheme="D"`。改任何块渲染只改这一套（块图标在
+  `ui/src/ui/blockIcons.ts`），别在组件里另写配色。页面跟随 `--dw-*` 主题，PDF 纸面锁浅色；
+  纸面隐藏 `button / .el-button / .el-select`，要读的内容（附件文件名、标签、脚本与宏名称、
+  标准件只读行内条目）必须另有纯文本或专用类，不能随操作件一起消失。
 
 ### 2.1 块的键（数据落点）与显示名
 

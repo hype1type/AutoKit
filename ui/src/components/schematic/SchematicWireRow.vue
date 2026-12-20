@@ -108,13 +108,13 @@ const stroke = computed(() => {
     />
 
     <!-- 导线：底描边保证白线在浅色纸上也看得见；条色用虚线叠一层 -->
-    <line :x1="startX" :y1="row.y" :x2="endX" :y2="row.y" :stroke="p.wireEdge" stroke-width="5" stroke-linecap="round" />
+    <line :x1="startX" :y1="row.y" :x2="endX" :y2="row.y" :stroke="p.dark ? p.borderStrong : p.wireEdge" stroke-width="5" stroke-linecap="round" />
     <line
       :x1="startX"
       :y1="row.y"
       :x2="endX"
       :y2="row.y"
-      :stroke="wireColor(row.row.wire.color)"
+      :stroke="wireColor(row.row.wire.color, p.dark)"
       stroke-width="2.6"
       stroke-linecap="round"
     />
@@ -124,7 +124,7 @@ const stroke = computed(() => {
       :y1="row.y"
       :x2="endX"
       :y2="row.y"
-      :stroke="wireColor(row.row.wire.color2)"
+      :stroke="wireColor(row.row.wire.color2, p.dark)"
       stroke-width="2.6"
       stroke-dasharray="9 7"
       stroke-linecap="butt"
@@ -149,7 +149,7 @@ const stroke = computed(() => {
       :cx="midX - labelWidth / 2 - 7"
       :cy="row.y - 12.5"
       r="4"
-      :fill="wireColor(row.row.wire.color)"
+      :fill="wireColor(row.row.wire.color, p.dark)"
       :stroke="p.borderStrong"
       stroke-width="0.8"
     />

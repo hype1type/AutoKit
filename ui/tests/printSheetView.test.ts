@@ -3,7 +3,8 @@
  *
  * 组件本身只画「页头 / 条目标题 / 表格」三样，块交给 `EntryForm` 的只读态。
  * 守的是纸面上一眼能看出来的错：序号从 1 开始、表头带单位、列宽是百分比、
- * 图片块不许混进去、单条导出时不写「共 N 条」。
+ * 全部块被隐藏时给空态、单条导出时不写「共 N 条」。
+ * 隐藏哪些块由 `ui/printSheet.ts` 算好（用例在 `printSheet.test.ts`）。
  *
  * `EntryForm` 用 stub 替掉：这里验的是「传下去的块已经筛过 / 只读」，不是块怎么画
  * （那条链在 `blockKinds` 与各 Field 的用例里）。
@@ -27,6 +28,7 @@ function sheet(overrides: Partial<Sheet> = {}): Sheet {
     templateName: '检查表模板',
     time: '2026/11/27 17:40',
     blocks: [],
+    totalBlocks: 0,
     entries: [{ entry: entry('e1', '门锁'), title: '门锁', table: null }],
     single: false,
     ...overrides
@@ -40,9 +42,9 @@ function mountIt(props: Sheet) {
       stubs: {
         // stub 没有 name，props 打到 DOM 属性上取（比 findComponent 稳）
         EntryForm: {
-          props: ['pageName', 'entry', 'blocks', 'orphans', 'readonly'],
+          props: ['pageName', 'entry', 'blocks', 'orphans', 'readonly', 'sectioned'],
           template:
-            '<div class="stub-form" :data-readonly="String(readonly)" :data-keys="(blocks || []).map((b) => b.键).join(\',\')" />'
+            '<div class="stub-form" :data-readonly="String(readonly)" :data-sectioned="String(sectioned)" :data-keys="(blocks || []).map((b) => b.键).join(\',\')" />'
         }
       }
     }
@@ -94,6 +96,12 @@ describe('PrintSheet', () => {
     expect(form.attributes('data-keys')).toBe('a')
   })
 
+  it('纸面按方案 D 排：根节点带 data-scheme="D"，EntryForm 开启分节', () => {
+    const wrapper = mountIt(sheet())
+    expect(wrapper.find('.sheet').attributes('data-scheme')).toBe('D')
+    expect(wrapper.find('.stub-form').attributes('data-sectioned')).toBe('true')
+  })
+
   it('表格：列宽是百分比、表头带单位、单元格按列对齐', () => {
     const wrapper = mountIt(
       sheet({
@@ -135,6 +143,32 @@ describe('PrintSheet', () => {
     expect(wrapper.find('.empty').text()).toContain('还没有条目')
   })
 
+  it('块全被隐藏且没有表格时，纸面给一句空态，不再画空条目', () => {
+    const wrapper = mountIt(sheet({ blocks: [], totalBlocks: 2 }))
+    expect(wrapper.find('.empty').text()).toContain('没有可上纸的块')
+    expect(wrapper.find('.entry').exists()).toBe(false)
+  })
+
+  it('块全隐藏但还有页面表格时，纸面照样画表和条目', () => {
+    const wrapper = mountIt(
+      sheet({
+        blocks: [],
+        entries: [
+          {
+            entry: entry('e1', '门锁'),
+            title: '门锁',
+            table: {
+              columns: [{ key: 'a', label: '名称', unit: '', align: 'left', width: 100 }],
+              rows: [['螺栓']]
+            }
+          }
+        ]
+      })
+    )
+    expect(wrapper.find('.empty').exists()).toBe(false)
+    expect(wrapper.find('.tbl').exists()).toBe(true)
+  })
+
   it('页说明有才显示', () => {
     expect(mountIt(sheet({ note: '含左右两侧' })).find('.note').text()).toBe('含左右两侧')
     expect(mountIt(sheet()).find('.note').exists()).toBe(false)
@@ -150,7 +184,7 @@ describe('PrintSheet', () => {
  * 只有拿到 PDF 的人看得出来，所以在这里钉一下。
  */
 describe('PrintSheet 的打印样式', () => {
-  it('必须藏掉应用外壳和按钮', () => {
+  it('必须藏掉应用外壳、侧边栏、纸面信息条和按钮', () => {
     const src = readFileSync(
       resolve(process.cwd(), 'src/components/pages/PrintSheet.vue'),
       'utf8'
@@ -158,5 +192,11 @@ describe('PrintSheet 的打印样式', () => {
     expect(src).toContain('@media print')
     expect(src).toContain('#app')
     expect(src).toContain('.print-overlay button')
+    // 新增的左侧大纲、纸面顶部信息条和收起后的悬浮按钮都是屏幕外壳，不许进 PDF
+    expect(src).toContain('.print-side,')
+    expect(src).toContain('.print-stage-meta,')
+    expect(src).toContain('.print-side-fab')
+    // 附件块的文件名是 button，藏操作按钮时不能把它一起藏掉
+    expect(src).toContain('.attach button.name')
   })
 })
