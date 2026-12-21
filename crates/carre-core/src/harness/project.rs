@@ -112,7 +112,8 @@ pub fn save_projects(projects: &mut [Project]) -> Result<(), String> {
     let doc = serde_json::json!({
         "项目": projects.iter().map(Project::to_json).collect::<Vec<_>>(),
     });
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化项目清单失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化项目清单失败：{e}"))?;
     std::fs::create_dir_all(harness_root()).map_err(|e| format!("线束根目录建不出来：{e}"))?;
     crate::catalog::write_atomic(&projects_path(), text.as_bytes())
 }
@@ -309,7 +310,8 @@ fn rewrite_meta(dir: &Path, new_id: &str, map: &[(String, String)]) -> Result<()
             }
         }
     }
-    let out = serde_json::to_string_pretty(&doc).map_err(|e| format!("派生时序列化线束失败：{e}"))?;
+    let out =
+        serde_json::to_string_pretty(&doc).map_err(|e| format!("派生时序列化线束失败：{e}"))?;
     crate::catalog::write_atomic(&path, out.as_bytes())
 }
 
@@ -335,7 +337,11 @@ pub fn duplicate_harness_ids() -> Vec<String> {
     }
     seen.into_iter()
         .filter(|(_, count)| *count > 1)
-        .map(|(id, count)| format!("线束 id {id} 在 {count} 个项目里重复：多半是手工复制过项目目录，请联系维护者清理"))
+        .map(|(id, count)| {
+            format!(
+                "线束 id {id} 在 {count} 个项目里重复：多半是手工复制过项目目录，请联系维护者清理"
+            )
+        })
         .collect()
 }
 
@@ -409,7 +415,8 @@ pub fn migrate_legacy() -> Option<Project> {
 /// 递归复制目录（`skip` 里的名字整枝跳过）。
 fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("派生时建目录失败：{e}"))?;
-    let entries = std::fs::read_dir(from).map_err(|e| format!("派生时读不到 {}：{e}", from.display()))?;
+    let entries =
+        std::fs::read_dir(from).map_err(|e| format!("派生时读不到 {}：{e}", from.display()))?;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if skip.contains(&name.as_str()) {

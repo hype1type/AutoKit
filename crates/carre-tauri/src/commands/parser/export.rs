@@ -12,9 +12,7 @@ fn matches_filter(record: &Record, filter: &str) -> bool {
         "dup" => record.kind == Kind::Dup,
         "warn" => record.kind == Kind::Warn,
         "error" => record.kind == Kind::Error,
-        "unmarked" => {
-            record.kind != Kind::Error && !record.batch_marked && !record.history_marked
-        }
+        "unmarked" => record.kind != Kind::Error && !record.batch_marked && !record.history_marked,
         "marked" => record.batch_marked || record.history_marked,
         _ => true,
     }
@@ -42,7 +40,9 @@ fn visible_indices(state: &AppState, filter: &str, keyword: &str) -> Vec<usize> 
         .records
         .iter()
         .enumerate()
-        .filter(|(_, record)| matches_filter(record, filter) && matches_search(record, keyword, &query))
+        .filter(|(_, record)| {
+            matches_filter(record, filter) && matches_search(record, keyword, &query)
+        })
         .map(|(index, _)| index)
         .collect()
 }
@@ -90,11 +90,7 @@ pub(crate) fn counts_of(state: &AppState, keyword: &str) -> RecordCounts {
 
 /// 只返回符合筛选的记录（前端切 chip / 搜索时调）。
 #[tauri::command]
-pub fn filter_records(
-    state: State<'_, AppState>,
-    filter: String,
-    keyword: String,
-) -> FilteredRows {
+pub fn filter_records(state: State<'_, AppState>, filter: String, keyword: String) -> FilteredRows {
     let keyword = keyword.trim();
     FilteredRows {
         rows: filtered(&state, &filter, keyword),
@@ -351,7 +347,12 @@ fn summary_sep() -> String {
     "=".repeat(70)
 }
 
-pub(crate) fn filter_note(filter: &str, keyword: &str, shown: usize, total: usize) -> Option<String> {
+pub(crate) fn filter_note(
+    filter: &str,
+    keyword: &str,
+    shown: usize,
+    total: usize,
+) -> Option<String> {
     let mut parts = Vec::new();
     if filter != "all" {
         parts.push(match filter {

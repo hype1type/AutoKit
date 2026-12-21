@@ -76,8 +76,14 @@ fn next_code_counts_max_not_rows() {
 fn finds_group_by_id_then_code() {
     let groups = vec![group("g-0001", "P1", "双绞")];
     // 旧数据里手填的是组号，新数据引用 id —— 两种都得认
-    assert_eq!(find_group(&groups, "g-0001").map(|g| g.id.as_str()), Some("g-0001"));
-    assert_eq!(find_group(&groups, "p1").map(|g| g.id.as_str()), Some("g-0001"));
+    assert_eq!(
+        find_group(&groups, "g-0001").map(|g| g.id.as_str()),
+        Some("g-0001")
+    );
+    assert_eq!(
+        find_group(&groups, "p1").map(|g| g.id.as_str()),
+        Some("g-0001")
+    );
     // 认不出来就是没有，不要退化成「第一个」
     assert!(find_group(&groups, "P9").is_none());
     assert!(find_group(&groups, "").is_none());
@@ -243,5 +249,8 @@ fn dangling_wire_group_is_reported_not_silent() {
     let problems = group_problems(&groups, &wires, &connectors(), &sets());
     // 「只有一根」是提示，「指向不存在的组」是硬错 —— 只报后者
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].contains("W0002") && problems[0].contains("不存在"), "{problems:?}");
+    assert!(
+        problems[0].contains("W0002") && problems[0].contains("不存在"),
+        "{problems:?}"
+    );
 }

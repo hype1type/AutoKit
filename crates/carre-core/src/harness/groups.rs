@@ -65,14 +65,11 @@ pub fn find_group<'a>(groups: &'a [WireGroup], key: &str) -> Option<&'a WireGrou
     if key.is_empty() {
         return None;
     }
-    groups
-        .iter()
-        .find(|group| group.id == key)
-        .or_else(|| {
-            groups
-                .iter()
-                .find(|group| group.code.trim().eq_ignore_ascii_case(key))
-        })
+    groups.iter().find(|group| group.id == key).or_else(|| {
+        groups
+            .iter()
+            .find(|group| group.code.trim().eq_ignore_ascii_case(key))
+    })
 }
 
 /// 这个组里的线，**按导线表顺序**（线号不排序：人看到的顺序就是表里的顺序）。

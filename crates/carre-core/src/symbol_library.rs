@@ -88,7 +88,11 @@ impl SymbolElement {
         self.w = round2(self.w);
         self.h = round2(self.h);
         self.r = round2(self.r);
-        self.size = round2(if self.size <= 0.0 { default_text_size() } else { self.size });
+        self.size = round2(if self.size <= 0.0 {
+            default_text_size()
+        } else {
+            self.size
+        });
         self.sweep = if self.sweep < 0.0 { -1.0 } else { 1.0 };
         self.text = self.text.trim().chars().take(24).collect();
         self.points = self
@@ -103,12 +107,19 @@ impl SymbolElement {
         let in_range = |v: f64| v.is_finite() && (-8.0..=32.0).contains(&v);
         match self.kind.as_str() {
             "line" | "arc" => {
-                if !(in_range(self.x) && in_range(self.y) && in_range(self.x2) && in_range(self.y2)) {
+                if !(in_range(self.x) && in_range(self.y) && in_range(self.x2) && in_range(self.y2))
+                {
                     return Err("线段 / 圆弧坐标超出 24×24 符号范围".into());
                 }
             }
             "rect" => {
-                if !(in_range(self.x) && in_range(self.y) && self.w > 0.0 && self.h > 0.0 && self.w <= 32.0 && self.h <= 32.0) {
+                if !(in_range(self.x)
+                    && in_range(self.y)
+                    && self.w > 0.0
+                    && self.h > 0.0
+                    && self.w <= 32.0
+                    && self.h <= 32.0)
+                {
                     return Err("矩形宽高必须大于 0".into());
                 }
             }
@@ -121,7 +132,11 @@ impl SymbolElement {
                 if self.points.len() < 2 {
                     return Err("折线至少需要两个点".into());
                 }
-                if self.points.iter().any(|p| !(in_range(p[0]) && in_range(p[1]))) {
+                if self
+                    .points
+                    .iter()
+                    .any(|p| !(in_range(p[0]) && in_range(p[1])))
+                {
                     return Err("折线坐标超出 24×24 符号范围".into());
                 }
             }
@@ -240,9 +255,15 @@ impl SymbolRecord {
             .filter(|k| !k.is_empty())
             .take(24)
             .collect();
-        self.pins.iter_mut().take(MAX_PINS).for_each(SymbolPin::sanitize);
+        self.pins
+            .iter_mut()
+            .take(MAX_PINS)
+            .for_each(SymbolPin::sanitize);
         self.pins.retain(|p| !p.code.is_empty());
-        self.elements.iter_mut().take(MAX_ELEMENTS).for_each(SymbolElement::normalize);
+        self.elements
+            .iter_mut()
+            .take(MAX_ELEMENTS)
+            .for_each(SymbolElement::normalize);
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -386,8 +407,8 @@ impl SymbolLibrary {
             version: VERSION,
             symbols: self.symbols.values().cloned().collect(),
         };
-        let text = serde_json::to_string_pretty(&file)
-            .map_err(|e| format!("序列化符号库失败：{e}"))?;
+        let text =
+            serde_json::to_string_pretty(&file).map_err(|e| format!("序列化符号库失败：{e}"))?;
         crate::catalog::write_atomic(&target, text.as_bytes())
     }
 
@@ -449,7 +470,6 @@ mod tests {
         }
     }
 
-    
     #[test]
     fn roundtrip_and_rounding() {
         let dir = std::env::temp_dir().join(format!("carre-symbol-test-{}", std::process::id()));

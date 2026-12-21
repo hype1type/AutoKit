@@ -4,9 +4,7 @@
 
 use tauri::State;
 
-use carre_core::harness::{
-    self, Attachment, FixedPoint, Harness, Protection, SegmentTableRow,
-};
+use carre_core::harness::{self, Attachment, FixedPoint, Harness, Protection, SegmentTableRow};
 
 use crate::error::CmdResult;
 use crate::state::AppState;
@@ -53,12 +51,8 @@ pub fn save_extras(
     let before = harness.clone();
     harness::normalize_extras(&mut fixed_points, &mut protections, &mut attachments);
     harness::assign_extra_ids(&mut fixed_points, &mut protections, &mut attachments);
-    let problems = harness::extras_problems(
-        &fixed_points,
-        &protections,
-        &attachments,
-        &harness.segments,
-    );
+    let problems =
+        harness::extras_problems(&fixed_points, &protections, &attachments, &harness.segments);
     if !problems.is_empty() {
         return Err(crate::error::invalid(&problems_message(&problems)));
     }
@@ -83,14 +77,22 @@ pub fn harness_save_extras(
     attachments: Vec<Attachment>,
 ) -> CmdResult<TreeExtrasDoc> {
     let _ = &state;
-    save_extras(&project, &harness_id, fixed_points, protections, attachments)
+    save_extras(
+        &project,
+        &harness_id,
+        fixed_points,
+        protections,
+        attachments,
+    )
 }
 
 /// 段表 CSV 文本（前端拿「另存为」路径写盘，带 BOM）。
 pub fn segment_table_csv(project: &str, harness_id: &str) -> CmdResult<String> {
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let wires = harness.load_wires();
-    Ok(harness::segment_table_csv(&harness::segment_table(&harness, &wires)))
+    Ok(harness::segment_table_csv(&harness::segment_table(
+        &harness, &wires,
+    )))
 }
 
 /// `harness_segment_table_csv`（Tauri 命令壳）。

@@ -61,7 +61,12 @@ fn wire(id: &str, no: &str, from: (&str, &str), to: (&str, &str), size: Option<u
 }
 
 /// 一条两接插件的小线束：`c-0001`（3 孔）与 `c-0002`（2 孔）。
-fn harness(dir: &std::path::Path, pins_one: Vec<Pin>, pins_two: Vec<Pin>, wires: &[Wire]) -> Harness {
+fn harness(
+    dir: &std::path::Path,
+    pins_one: Vec<Pin>,
+    pins_two: Vec<Pin>,
+    wires: &[Wire],
+) -> Harness {
     let mut item = Harness::new("h-0001", "HX-0101");
     item.path = Some(dir.join("h-0001"));
     item.add_connector(Connector {
@@ -98,7 +103,13 @@ fn basic(dir: &std::path::Path) -> Harness {
         dir,
         vec![pin("1", "已用", "SPD", Some(75))],
         vec![pin("1", "已用", "SPD_IN", Some(75))],
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-0002", "1"),
+            Some(75),
+        )],
     )
 }
 
@@ -168,7 +179,13 @@ fn unused_pins_split_into_three_kinds() {
             pin("4", "已用", "NC", Some(75)),
         ],
         vec![pin("1", "已用", "SPD_IN", Some(75))],
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-0002", "1"),
+            Some(75),
+        )],
     );
     let doc = schematic(&item, "c-0001").expect("画图");
     assert_eq!(doc.rows.len(), 1);
@@ -178,8 +195,16 @@ fn unused_pins_split_into_three_kinds() {
     assert_eq!(doc.dangling.len(), 1, "已用但没接线");
     assert_eq!(doc.dangling[0].no, "4");
     // 两件事都要说清楚，但都不挡（这一页只读）
-    assert!(doc.notes.iter().any(|note| note.contains("没接线")), "{:?}", doc.notes);
-    assert!(doc.notes.iter().any(|note| note.contains("盲堵")), "{:?}", doc.notes);
+    assert!(
+        doc.notes.iter().any(|note| note.contains("没接线")),
+        "{:?}",
+        doc.notes
+    );
+    assert!(
+        doc.notes.iter().any(|note| note.contains("盲堵")),
+        "{:?}",
+        doc.notes
+    );
 }
 
 #[test]
@@ -190,7 +215,13 @@ fn missing_pin_definition_is_reported_but_still_drawn() {
         vec![pin("1", "已用", "SPD", Some(75))],
         vec![pin("1", "已用", "SPD_IN", Some(75))],
         // 9 号孔在孔位表里根本不存在
-        &[wire("w-0001", "C1", ("c-0001", "9"), ("c-0002", "1"), Some(75))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "9"),
+            ("c-0002", "1"),
+            Some(75),
+        )],
     );
     let doc = schematic(&item, "c-0001").expect("画图");
     assert_eq!(doc.rows.len(), 1, "画不出来就真看不见了，还是要画");
@@ -232,7 +263,13 @@ fn size_mismatch_is_reported_with_both_numbers() {
         vec![pin("1", "已用", "SPD", Some(75))],
         vec![pin("1", "已用", "SPD_IN", None)],
         // 实际下的是 0.50
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(50))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-0002", "1"),
+            Some(50),
+        )],
     );
     let doc = schematic(&item, "c-0001").expect("画图");
     assert_eq!(doc.rows[0].wire.size, Some(50));
@@ -290,7 +327,13 @@ fn wire_to_another_harness_is_reported() {
         &dir.0,
         vec![pin("1", "已用", "SPD", Some(75))],
         vec![pin("1", "已用", "SPD_IN", None)],
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-9999", "1"), Some(75))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-9999", "1"),
+            Some(75),
+        )],
     );
     let doc = schematic(&item, "c-0001").expect("画图");
     assert_eq!(doc.rows.len(), 1);
@@ -321,7 +364,13 @@ fn outline_counts_used_and_wired() {
             pin("3", "预留", "", None),
         ],
         vec![pin("1", "已用", "SPD_IN", None)],
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(75))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-0002", "1"),
+            Some(75),
+        )],
     );
     let rows = outline(&item);
     assert_eq!(rows.len(), 2);
@@ -526,11 +575,23 @@ fn splice_branches_list_every_pin_and_wire() {
         .iter()
         .map(|b| (b.code.clone(), b.pin.clone(), b.wire.clone()))
         .collect();
-    assert!(labels.contains(&("CN1".into(), "1".into(), "466A".into())), "{labels:?}");
-    assert!(labels.contains(&("CN1".into(), "2".into(), "466B".into())), "{labels:?}");
-    assert!(labels.contains(&("CN2".into(), "1".into(), "466C".into())), "{labels:?}");
+    assert!(
+        labels.contains(&("CN1".into(), "1".into(), "466A".into())),
+        "{labels:?}"
+    );
+    assert!(
+        labels.contains(&("CN1".into(), "2".into(), "466B".into())),
+        "{labels:?}"
+    );
+    assert!(
+        labels.contains(&("CN2".into(), "1".into(), "466C".into())),
+        "{labels:?}"
+    );
     // 同一行重复挂的并接点也要带上全部分支（不是只第一行有）
-    assert_eq!(doc.rows[1].far_node.as_ref().map(|n| n.branches.len()), Some(3));
+    assert_eq!(
+        doc.rows[1].far_node.as_ref().map(|n| n.branches.len()),
+        Some(3)
+    );
 }
 
 #[test]
@@ -599,13 +660,21 @@ fn issues_are_structured_with_targets() {
             pin("2", "已用", "NC", Some(75)),
         ],
         vec![pin("1", "已用", "SPD_IN", None)],
-        &[wire("w-0001", "C1", ("c-0001", "1"), ("c-0002", "1"), Some(50))],
+        &[wire(
+            "w-0001",
+            "C1",
+            ("c-0001", "1"),
+            ("c-0002", "1"),
+            Some(50),
+        )],
     );
     let doc = schematic(&item, "c-0001").expect("画图");
     let size = doc
         .issues
         .iter()
-        .find(|issue| issue.target_kind == "wire" && issue.target == "w-0001" && issue.id.ends_with(":size"))
+        .find(|issue| {
+            issue.target_kind == "wire" && issue.target == "w-0001" && issue.id.ends_with(":size")
+        })
         .expect("线径不一致要定位到导线");
     assert_eq!(size.severity, "error");
     assert!(size.detail.contains("0.75"), "{}", size.detail);
@@ -622,12 +691,7 @@ fn issues_are_structured_with_targets() {
 #[test]
 fn ground_endpoint_is_an_external_end_not_a_deleted_splice() {
     let dir = TempDir::new("gnd");
-    let item = harness(
-        &dir.0,
-        vec![pin("1", "已用", "GND", Some(75))],
-        vec![],
-        &[],
-    );
+    let item = harness(&dir.0, vec![pin("1", "已用", "GND", Some(75))], vec![], &[]);
     item.save_wires(&[Wire {
         id: "w-0001".into(),
         no: "W1".into(),
@@ -641,5 +705,9 @@ fn ground_endpoint_is_an_external_end_not_a_deleted_splice() {
     let row = &doc.rows[0];
     assert!(row.far_node.is_none(), "搭铁点不是并接点");
     assert_eq!(row.far_code, "搭铁 gp-0001");
-    assert!(!doc.notes.iter().any(|note| note.contains("并接点")), "{:?}", doc.notes);
+    assert!(
+        !doc.notes.iter().any(|note| note.contains("并接点")),
+        "{:?}",
+        doc.notes
+    );
 }

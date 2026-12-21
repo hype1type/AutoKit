@@ -225,7 +225,12 @@ fn diff_entities(left: Vec<Entity>, right: Vec<Entity>) -> DiffSection {
     section
 }
 
-fn entity(key: impl Into<String>, label: String, summary: String, fields: Vec<(&str, String)>) -> Entity {
+fn entity(
+    key: impl Into<String>,
+    label: String,
+    summary: String,
+    fields: Vec<(&str, String)>,
+) -> Entity {
     Entity {
         key: key.into(),
         label,
@@ -331,7 +336,12 @@ fn wire_entities(version: &HarnessVersion) -> Vec<Entity> {
         .wires
         .iter()
         .map(|wire| {
-            let from = endpoint(version, &wire.from_connector, &wire.from_pin, &wire.from_node);
+            let from = endpoint(
+                version,
+                &wire.from_connector,
+                &wire.from_pin,
+                &wire.from_node,
+            );
             let to = endpoint(version, &wire.to_connector, &wire.to_pin, &wire.to_node);
             let no = if wire.no.trim().is_empty() {
                 format!("（未编号 {}）", wire.id)

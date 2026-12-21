@@ -28,6 +28,7 @@ import {
 import { groupTitle } from '../../ui/harnessGroup'
 import { wireColorHex } from '../../ui/domainColors'
 import Mm2Input from '../common/Mm2Input.vue'
+import DraftInput from '../common/DraftInput.vue'
 
 const props = defineProps<{
   wire: WireRow
@@ -102,6 +103,18 @@ function labelOf(value: string): string {
 /** 线组：存的是组 id（组号可改，id 不改）；清空 = 未分组。 */
 function onGroup(value: string): void {
   props.wire.group = String(value ?? '')
+  emit('dirty')
+}
+
+/** 长度：照旧落在整数毫米上；打了一半的非法字先别把原值清掉（草稿由输入框留）。 */
+function onLength(value: string): void {
+  const raw = String(value ?? '').trim()
+  if (!raw) {
+    props.wire.lengthMm = null
+  } else {
+    const mm = parseLengthMm(raw)
+    if (mm !== null) props.wire.lengthMm = mm
+  }
   emit('dirty')
 }
 
@@ -243,15 +256,12 @@ const flagCount = computed(() => rowIssues.value.length)
       </span>
     </td>
     <td class="c-num2 num" :class="cellClass('length')" :title="cellTitle('length', '长度（mm）')">
-      <el-input
+      <DraftInput
         :model-value="lengthText(wire.lengthMm)"
         size="small"
         placeholder="1200"
         @focus="emit('checkpoint')"
-        @update:model-value="(value: string | number | boolean | undefined) => {
-          wire.lengthMm = parseLengthMm(String(value ?? ''))
-          emit('dirty')
-        }"
+        @update:model-value="onLength"
       />
     </td>
     <td class="c-src" :class="cellClass('lengthSrc')" :title="cellTitle('lengthSrc', '长度来源：实测 / 计算 / 估算')">

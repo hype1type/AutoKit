@@ -50,7 +50,8 @@ fn registered_commands() -> BTreeSet<String> {
 fn invoked_commands() -> BTreeSet<String> {
     let dir = crate_dir().join("../../ui/src/api");
     let mut out = BTreeSet::new();
-    let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("读不到 {}：{e}", dir.display()));
+    let entries =
+        std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("读不到 {}：{e}", dir.display()));
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) != Some("ts") {
@@ -194,7 +195,10 @@ fn extra_windows_are_covered_by_capabilities() {
         }
     }
 
-    assert!(!labels.is_empty(), "一个窗口 label 常量都没找到，测试本身失效了");
+    assert!(
+        !labels.is_empty(),
+        "一个窗口 label 常量都没找到，测试本身失效了"
+    );
     for label in labels {
         assert!(
             caps.contains(&format!("\"{label}\"")),

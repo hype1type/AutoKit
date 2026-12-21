@@ -107,7 +107,7 @@ function pinTableHtml(table: SheetPinTable, hideEmpty: boolean): string {
           })
           .join('\n')
   const c = table.connector
-  const meta = [c.model || '未选型号', `${c.cavities} 孔`, c.role].filter((item) => item !== '').join(' · ')
+  const meta = [c.model || '未绑定型号', `${c.cavities} 孔`, c.role].filter((item) => item !== '').join(' · ')
   return `<div class="pin-card">
   <div class="pin-head">
     <b>${esc(c.code || '未编号')}</b>

@@ -14,13 +14,11 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use carre_core::constants::{all_fields, DEFAULT_FIELDS};
 use carre_core::parser::{normalize_code, parse_code};
-use carre_core::report::{
-    build_record, build_summary, DupSource, DuplicateInfo, Kind, Record,
-};
+use carre_core::report::{build_record, build_summary, DupSource, DuplicateInfo, Kind, Record};
 use carre_core::specs::attach_to;
 use carre_core::tabular::MARK_COLUMN;
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 use crate::state::{AppState, ParseState};
 
 /// 结果卡片的序列化形态（`Record` 没有 derive Serialize，这里是一层薄 DTO）。
@@ -325,7 +323,13 @@ fn save_config_impl(
     let cfg = state.cfg();
     state
         .config
-        .save(&order, &checked, enable_dup_check, auto_add_history, &cfg.ui)
+        .save(
+            &order,
+            &checked,
+            enable_dup_check,
+            auto_add_history,
+            &cfg.ui,
+        )
         .map_err(|e| context("保存配置失败", e))?;
     Ok(state.cfg().selected_fields())
 }
@@ -395,7 +399,10 @@ pub fn clear_history(state: State<'_, AppState>) -> CmdResult<()> {
             let _ = crate::history_trash::push(item);
         }
     }
-    state.history().clear().map_err(|e| context("清空历史库失败", e))
+    state
+        .history()
+        .clear()
+        .map_err(|e| context("清空历史库失败", e))
 }
 
 /// 历史库回收站的一行。
@@ -440,9 +447,7 @@ pub fn restore_history_trash(state: State<'_, AppState>, code: String) -> CmdRes
             last: item.last,
         },
     );
-    history
-        .save()
-        .map_err(|e| context("还原历史记录失败", e))?;
+    history.save().map_err(|e| context("还原历史记录失败", e))?;
     crate::log_info!("从回收站还原历史记录：{}", item.code);
     Ok(())
 }
@@ -470,7 +475,11 @@ pub fn marked_codes(state: State<'_, AppState>) -> Vec<String> {
 
 #[tauri::command]
 pub fn set_marked(state: State<'_, AppState>, codes: Vec<String>, marked: bool) -> CmdResult<()> {
-    let label = if marked { "标记为已录入" } else { "取消已录入" };
+    let label = if marked {
+        "标记为已录入"
+    } else {
+        "取消已录入"
+    };
     state
         .apply_marks(&codes, marked, label)
         .map_err(|e| context("录入标记保存失败", e))
@@ -502,6 +511,6 @@ pub use lookup::*;
 #[cfg(test)]
 pub(crate) use export::{export_csv_impl, export_headers, filter_note};
 
-#[cfg(test)]
+#[cfg(test)]
 #[path = "parser_tests.rs"]
 mod tests;

@@ -514,7 +514,11 @@ pub fn load_page_from(path: &Path) -> Result<Page, String> {
             .to_string();
     }
     // 比本机新的页面不读：读了再存会把新字段冲掉（见 `schema`）。
-    crate::schema::check(&format!("页面「{}」", page.name), page.version, FORMAT_VERSION)?;
+    crate::schema::check(
+        &format!("页面「{}」", page.name),
+        page.version,
+        FORMAT_VERSION,
+    )?;
     Ok(page)
 }
 
@@ -555,10 +559,7 @@ fn save_page_to_locked(page: &Page, path: &Path) -> Result<(), String> {
 /// ```
 ///
 /// 注意：闭包里**别**再调 `save_page`（锁不可重入，会死锁）。
-pub fn update<T>(
-    name: &str,
-    f: impl FnOnce(&mut Page) -> Result<T, String>,
-) -> Result<T, String> {
+pub fn update<T>(name: &str, f: impl FnOnce(&mut Page) -> Result<T, String>) -> Result<T, String> {
     let _guard = crate::store::write_guard();
     let old_path = page_path(name)?;
     let mut page = load_page(name)?;
@@ -694,6 +695,6 @@ mod tool_page;
 pub use recycle::*;
 pub use tool_page::*;
 
-#[cfg(test)]
+#[cfg(test)]
 #[path = "page_tests.rs"]
 mod tests;

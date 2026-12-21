@@ -105,11 +105,7 @@ pub fn diff(before: &EntrySnapshot, after: &EntrySnapshot) -> Vec<FieldChange> {
     push("产品名称", &before.name, &after.name);
     push("采用标准", &before.standard, &after.standard);
     push("备注", &before.remark, &after.remark);
-    push(
-        "页次",
-        &before.page.to_string(),
-        &after.page.to_string(),
-    );
+    push("页次", &before.page.to_string(), &after.page.to_string());
     out
 }
 

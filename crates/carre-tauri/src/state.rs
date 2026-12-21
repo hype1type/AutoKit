@@ -554,8 +554,14 @@ mod tests {
 
     #[test]
     fn parse_geometry_reads_the_old_format() {
-        assert_eq!(parse_geometry("1250x780+100+80"), Some((1250.0, 780.0, 100.0, 80.0)));
-        assert_eq!(parse_geometry("860x520-20-30"), Some((860.0, 520.0, -20.0, -30.0)));
+        assert_eq!(
+            parse_geometry("1250x780+100+80"),
+            Some((1250.0, 780.0, 100.0, 80.0))
+        );
+        assert_eq!(
+            parse_geometry("860x520-20-30"),
+            Some((860.0, 520.0, -20.0, -30.0))
+        );
         assert_eq!(parse_geometry(""), None);
         assert_eq!(parse_geometry("abc"), None);
         assert_eq!(parse_geometry("1250x780"), None);

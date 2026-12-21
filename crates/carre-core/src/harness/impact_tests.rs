@@ -217,8 +217,15 @@ fn device_reports_connectors_across_harnesses() {
     // 器件是跨线束的：两条线束各挂一个，漏一条就删出两个孤儿
     assert_eq!(impact.broken_count(), 2);
     assert_eq!(impact.target, "K3 启动继电器");
-    let places: Vec<&str> = impact.items.iter().map(|item| item.place.as_str()).collect();
-    assert_eq!(places, vec!["HX-0101 · HX-0101.C01", "HX-0102 · HX-0102.C01"]);
+    let places: Vec<&str> = impact
+        .items
+        .iter()
+        .map(|item| item.place.as_str())
+        .collect();
+    assert_eq!(
+        places,
+        vec!["HX-0101 · HX-0101.C01", "HX-0102 · HX-0102.C01"]
+    );
 }
 
 #[test]

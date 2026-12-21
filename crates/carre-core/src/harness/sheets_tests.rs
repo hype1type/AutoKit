@@ -160,7 +160,12 @@ fn reports_unreadable_and_duplicate_sheets() {
 fn unchanged_connector_has_no_problems() {
     // 不标图页不是错：不是每个接插件都在图上单独画了一页
     let dir = TempDir::new("clean");
-    let item = harness("h-0001", "HX-0101", vec![connector("c-0001", "C01", "", &[])], &dir.0);
+    let item = harness(
+        "h-0001",
+        "HX-0101",
+        vec![connector("c-0001", "C01", "", &[])],
+        &dir.0,
+    );
     assert!(sheet_problems(&item).is_empty());
 }
 
@@ -252,7 +257,11 @@ fn wire_entry_inherits_sheets() {
         .expect("应有导线条目");
     assert_eq!(entry.sheets.len(), 2, "{:?}", entry.sheets);
     // 两端按「编号:孔号」显示，图纸上认的就是这个
-    assert!(entry.subtitle.contains("HX-0101.C01:1"), "{}", entry.subtitle);
+    assert!(
+        entry.subtitle.contains("HX-0101.C01:1"),
+        "{}",
+        entry.subtitle
+    );
 }
 
 #[test]

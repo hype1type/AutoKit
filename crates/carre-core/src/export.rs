@@ -270,11 +270,7 @@ fn render_bom(value: &Value) -> Option<String> {
     if parts.is_empty() {
         return None;
     }
-    let product = map
-        .get("产品")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
+    let product = map.get("产品").and_then(Value::as_str).unwrap_or("").trim();
     let mut out = String::from("### 物料清单\n\n");
     if !product.is_empty() {
         out.push_str(&format!("_{product}_\n\n"));

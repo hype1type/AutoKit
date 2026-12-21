@@ -118,15 +118,24 @@ fn ground_codes_do_not_pad() {
 #[test]
 fn finds_by_id_then_code() {
     let fuses = vec![fuse("f-0001", "F01", None, "")];
-    assert_eq!(find_fuse(&fuses, "f-0001").map(fuse_label), Some("F01".to_string()));
+    assert_eq!(
+        find_fuse(&fuses, "f-0001").map(fuse_label),
+        Some("F01".to_string())
+    );
     // 孔位表里人照着盒子手填过 F01，不能因为改成 id 引用就全变成「不存在」
-    assert_eq!(find_fuse(&fuses, "f01").map(fuse_label), Some("F01".to_string()));
+    assert_eq!(
+        find_fuse(&fuses, "f01").map(fuse_label),
+        Some("F01".to_string())
+    );
     // 常量不是保险丝
     assert!(find_fuse(&fuses, "BAT").is_none());
     assert!(find_fuse(&fuses, "").is_none());
 
     let grounds = vec![ground("gp-0001", "G1")];
-    assert_eq!(find_ground(&grounds, "g1").map(ground_label), Some("G1".to_string()));
+    assert_eq!(
+        find_ground(&grounds, "g1").map(ground_label),
+        Some("G1".to_string())
+    );
     assert!(find_ground(&grounds, "G9").is_none());
 }
 
@@ -187,10 +196,15 @@ fn problems_on_duplicate_and_missing_codes() {
     let problems = power_problems(&fuses, &[]);
     // 报错写人填的那个写法（`F01`），但要认出 `f01` 是同一个号
     assert!(
-        problems.iter().any(|item| item.contains("F01") && item.contains("2 次")),
+        problems
+            .iter()
+            .any(|item| item.contains("F01") && item.contains("2 次")),
         "{problems:?}"
     );
-    assert!(problems.iter().any(|item| item.contains("没填编号")), "{problems:?}");
+    assert!(
+        problems.iter().any(|item| item.contains("没填编号")),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -208,7 +222,10 @@ fn problems_on_cycle() {
         fuse("f-0002", "F02", None, "F01"),
     ];
     let problems = power_problems(&fuses, &[]);
-    assert!(problems.iter().any(|item| item.contains("成环")), "{problems:?}");
+    assert!(
+        problems.iter().any(|item| item.contains("成环")),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -372,7 +389,8 @@ fn power_set_round_trips() {
     }))
     .expect("序列化");
     crate::catalog::write_atomic(&path, text.as_bytes()).expect("写文件");
-    let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("读回")).expect("解析");
+    let back: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("读回")).expect("解析");
     let fuses: Vec<Fuse> = list_at(&back, "保险丝")
         .iter()
         .filter_map(Fuse::from_json)

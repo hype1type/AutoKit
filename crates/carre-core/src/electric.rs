@@ -86,7 +86,13 @@ impl PartKind {
     /// 计数徽标要能显示「盲堵 0」—— 0 也是一个答案（这库里没有），不能因为
     /// 「没数到就不返回」让那一档悄悄消失。所以这里给出的是一份**固定的全集**，
     /// 前端照着它摆按钮，不按「数到什么画什么」。
-    pub const ALL: [Self; 5] = [Self::Sheath, Self::Terminal, Self::Seal, Self::Plug, Self::Other];
+    pub const ALL: [Self; 5] = [
+        Self::Sheath,
+        Self::Terminal,
+        Self::Seal,
+        Self::Plug,
+        Self::Other,
+    ];
 }
 
 impl Serialize for PartKind {
@@ -409,7 +415,12 @@ impl Electric {
     ///
     /// 防水栓和盲堵的日常用法就是「给一个孔，告诉我用哪个型号」，
     /// 所以除了 `mates`（列候选给人挑）之外还要有这一条（直接给结论）。
-    pub fn pick(&self, host: &ElectricPart, kind: PartKind, wire: Option<u32>) -> Option<&ElectricPart> {
+    pub fn pick(
+        &self,
+        host: &ElectricPart,
+        kind: PartKind,
+        wire: Option<u32>,
+    ) -> Option<&ElectricPart> {
         self.pick_series(host, kind, wire, "")
     }
 
@@ -484,7 +495,8 @@ impl Electric {
         if !self.meta.is_null() {
             doc.insert("_meta".into(), self.meta.clone());
         }
-        let items: Vec<serde_json::Value> = self.parts.values().map(|part| part.to_json()).collect();
+        let items: Vec<serde_json::Value> =
+            self.parts.values().map(|part| part.to_json()).collect();
         doc.insert("条目".into(), serde_json::Value::Array(items));
         let text = serde_json::to_string_pretty(&serde_json::Value::Object(doc))
             .map_err(|e| format!("序列化电器库失败：{e}"))?;
@@ -550,9 +562,15 @@ fn number_of(value: Option<&serde_json::Value>) -> Option<i64> {
 }
 
 fn list_of(value: Option<&serde_json::Value>) -> Vec<String> {
-    let Some(value) = value else { return Vec::new() };
+    let Some(value) = value else {
+        return Vec::new();
+    };
     match value {
-        serde_json::Value::Array(items) => items.iter().map(|v| text_of(Some(v))).filter(|s| !s.is_empty()).collect(),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .map(|v| text_of(Some(v)))
+            .filter(|s| !s.is_empty())
+            .collect(),
         serde_json::Value::String(text) => text
             .split(['、', ',', '，', ' ', '\n'])
             .map(|s| s.trim().to_string())

@@ -7,8 +7,7 @@
 use serde::Serialize;
 use tauri::State;
 
-
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 use crate::state::AppState;
 
 /// 分组写操作之后要一起做的事：存盘 + 重读快照。
@@ -135,12 +134,14 @@ pub fn update_catalog_entry(
         return Err("产品名称不能为空".to_string());
     }
     let mut catalog = (*state.catalog()).clone();
-    let before = catalog.get(&code).map(|entry| crate::catalog_edits::EntrySnapshot {
-        name: entry.name.clone(),
-        standard: entry.standard.clone(),
-        remark: entry.remark.clone(),
-        page: entry.page,
-    });
+    let before = catalog
+        .get(&code)
+        .map(|entry| crate::catalog_edits::EntrySnapshot {
+            name: entry.name.clone(),
+            standard: entry.standard.clone(),
+            remark: entry.remark.clone(),
+            page: entry.page,
+        });
     catalog.update_entry(&code, &name, &standard, &remark, page)?;
     state.reload_catalog();
 
@@ -210,13 +211,17 @@ pub fn group_dedupe_plan(state: State<'_, AppState>, code: String) -> Vec<Dedupe
             .filter(|source| path_of(source).is_some())
             .or_else(|| members.iter().find(|m| path_of(m).is_some()).cloned());
         let Some(keeper) = keeper else { continue };
-        let Some(keeper_path) = path_of(&keeper) else { continue };
+        let Some(keeper_path) = path_of(&keeper) else {
+            continue;
+        };
 
         for member in &members {
             if member == &keeper {
                 continue;
             }
-            let Some(path) = path_of(member) else { continue };
+            let Some(path) = path_of(member) else {
+                continue;
+            };
             if !carre_core::specs::same_file_content(&path, &keeper_path) {
                 continue;
             }
@@ -257,12 +262,16 @@ pub fn group_dedupe_apply(state: State<'_, AppState>, code: String) -> CmdResult
                 .filter(|source| path_of(source).is_some())
                 .or_else(|| members.iter().find(|m| path_of(m).is_some()).cloned());
             let Some(keeper) = keeper else { continue };
-            let Some(keeper_path) = path_of(&keeper) else { continue };
+            let Some(keeper_path) = path_of(&keeper) else {
+                continue;
+            };
             for member in &members {
                 if member == &keeper {
                     continue;
                 }
-                let Some(path) = path_of(member) else { continue };
+                let Some(path) = path_of(member) else {
+                    continue;
+                };
                 if carre_core::specs::same_file_content(&path, &keeper_path) {
                     rows.push((member.clone(), slot.to_string()));
                 }

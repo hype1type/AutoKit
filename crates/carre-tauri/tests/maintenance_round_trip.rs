@@ -49,7 +49,10 @@ fn backup_restore_and_orphans() {
     let restored = maintenance::restore_impl(&state, &backup.name).expect("还原失败");
     assert!(restored.files > 0);
     let text = std::fs::read_to_string(&page).unwrap();
-    assert!(text.contains("测试页"), "还原后应该回到备份里的内容：{text}");
+    assert!(
+        text.contains("测试页"),
+        "还原后应该回到备份里的内容：{text}"
+    );
 
     // 3) 孤儿图片：放一张没有任何页面引用的图，扫出来 → 进回收站
     let media = base
@@ -61,7 +64,8 @@ fn backup_restore_and_orphans() {
     std::fs::create_dir_all(&media).unwrap();
     let orphan = media.join("没人用.png");
     let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255]));
-    img.save_with_format(&orphan, image::ImageFormat::Png).unwrap();
+    img.save_with_format(&orphan, image::ImageFormat::Png)
+        .unwrap();
 
     let found = maintenance::scan_orphans_impl().expect("扫描失败");
     assert!(
@@ -78,7 +82,9 @@ fn backup_restore_and_orphans() {
     .unwrap();
     let after_reference = maintenance::scan_orphans_impl().expect("扫描失败");
     assert!(
-        !after_reference.iter().any(|row| row.rel.contains("没人用.png")),
+        !after_reference
+            .iter()
+            .any(|row| row.rel.contains("没人用.png")),
         "被引用之后不该再算孤儿"
     );
 

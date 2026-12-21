@@ -11,13 +11,12 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-
 use carre_core::entry_history;
 use carre_core::page::{self, Entry, Orphan, Page, PageMeta};
 
 use carre_core::template::{self, Problem, Starter, TableDef, Template, TemplateMeta};
 
-use crate::error::{CmdResult, invalid};
+use crate::error::{invalid, CmdResult};
 
 // ---------------------------------------------------------------------------
 // 页面
@@ -153,11 +152,7 @@ pub fn load_payload(name: &str) -> CmdResult<PagePayload> {
         .map(|t| t.blocks.clone())
         .unwrap_or_default();
 
-    let mut problems: Vec<ProblemDto> = page
-        .validate()
-        .iter()
-        .map(ProblemDto::from)
-        .collect();
+    let mut problems: Vec<ProblemDto> = page.validate().iter().map(ProblemDto::from).collect();
     if let Some(tpl) = &template {
         problems.extend(tpl.validate().iter().map(ProblemDto::from));
     }
@@ -215,7 +210,9 @@ fn layout_widths(
             // 而我们的列是弹窗改的、格子里没有输入框。传 true 的话「列宽自适应」会被
             // 116 的底一夹，短列全变成一样宽 —— 看着就像没生效。
             editing: false,
-            open_cols: template.map(|t| t.table.as_ref().is_some_and(|x| x.open_columns)).unwrap_or(false),
+            open_cols: template
+                .map(|t| t.table.as_ref().is_some_and(|x| x.open_columns))
+                .unwrap_or(false),
         },
     )
 }
@@ -378,11 +375,7 @@ pub fn entry_history(page_name: String, entry_id: String) -> CmdResult<Vec<entry
 
 /// 读某一版历史（预览用，不落盘）。
 #[tauri::command]
-pub fn entry_history_read(
-    page_name: String,
-    entry_id: String,
-    file: String,
-) -> CmdResult<Entry> {
+pub fn entry_history_read(page_name: String, entry_id: String, file: String) -> CmdResult<Entry> {
     entry_history::read(&page_name, &entry_id, &file)
 }
 

@@ -23,7 +23,12 @@ pub fn power_doc(project: &str) -> CmdResult<PowerDocRow> {
     let (list, unreadable) = load_all(project);
     let saved = harness::load_power(project.trim());
     let doc = harness::build_power(&list, &saved.fuses, &saved.grounds);
-    Ok(PowerDocRow::of(&doc, &saved.fuses, &saved.boxes, unreadable))
+    Ok(PowerDocRow::of(
+        &doc,
+        &saved.fuses,
+        &saved.boxes,
+        unreadable,
+    ))
 }
 
 /// 「谁还挂在这条保险丝上」：删之前的挡箭牌，也是删不成时的解释。
@@ -76,10 +81,7 @@ pub fn save_power_with_boxes(
     boxes: Vec<BoxRow>,
 ) -> CmdResult<PowerDocRow> {
     let mut fuses: Vec<Fuse> = fuses.into_iter().map(FuseRow::into_fuse).collect();
-    let mut grounds: Vec<GroundPoint> = grounds
-        .into_iter()
-        .map(GroundRow::into_ground)
-        .collect();
+    let mut grounds: Vec<GroundPoint> = grounds.into_iter().map(GroundRow::into_ground).collect();
     let mut boxes: Vec<DistributionBox> = boxes.into_iter().map(BoxRow::into_box).collect();
     let mut box_ids: Vec<String> = boxes
         .iter()
@@ -90,7 +92,10 @@ pub fn save_power_with_boxes(
         if item.id.is_empty() {
             let drafts: Vec<DistributionBox> = box_ids
                 .iter()
-                .map(|id| DistributionBox { id: id.clone(), ..Default::default() })
+                .map(|id| DistributionBox {
+                    id: id.clone(),
+                    ..Default::default()
+                })
                 .collect();
             item.id = harness::next_box_id(&drafts);
             box_ids.push(item.id.clone());
@@ -164,7 +169,11 @@ pub fn save_power_with_boxes(
         )));
     }
 
-    let mut next = PowerSet { fuses, grounds, boxes };
+    let mut next = PowerSet {
+        fuses,
+        grounds,
+        boxes,
+    };
     harness::save_power(project.trim(), &mut next).map_err(|err| invalid(&err))?;
     let doc = harness::build_power(&list, &next.fuses, &next.grounds);
     Ok(PowerDocRow::of(&doc, &next.fuses, &next.boxes, unreadable))

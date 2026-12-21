@@ -22,7 +22,10 @@ fn parses_full_terminal_number() {
     assert_eq!(parsed.kind, "term");
     assert_eq!(parsed.rule, "dj");
     assert_eq!(parsed.confidence, 90);
-    assert_eq!(seg(&parsed, "产品代号"), ("DJ".into(), "插接件（护套 / 端子）".into()));
+    assert_eq!(
+        seg(&parsed, "产品代号"),
+        ("DJ".into(), "插接件（护套 / 端子）".into())
+    );
     assert_eq!(seg(&parsed, "分类号"), ("6".into(), "片形".into()));
     assert_eq!(seg(&parsed, "分组号"), ("2".into(), "插座".into()));
     assert_eq!(seg(&parsed, "设计序号"), ("1".into(), "".into()));
@@ -122,7 +125,11 @@ fn housing_application_and_series() {
     assert_eq!(seg(&parsed, "用途"), ("D".into(), "灯".into()));
     assert_eq!(seg(&parsed, "孔数").1, "4 孔");
     assert_eq!(seg(&parsed, "规格").1, "070 系列");
-    assert!(parsed.title.starts_with("灯用 · 扁平护套"), "{}", parsed.title);
+    assert!(
+        parsed.title.starts_with("灯用 · 扁平护套"),
+        "{}",
+        parsed.title
+    );
 }
 
 /// 分类 3 = 圆柱形护套。
@@ -202,7 +209,14 @@ fn mark_z_is_straight_row() {
 fn unknown_mark_keeps_the_rest() {
     let parsed = dj("DJ621-E6.3B/BS2-X");
     assert_eq!(seg(&parsed, "特殊标记").0, "X");
-    assert!(!parsed.segments.iter().find(|s| s.field == "特殊标记").unwrap().ok);
+    assert!(
+        !parsed
+            .segments
+            .iter()
+            .find(|s| s.field == "特殊标记")
+            .unwrap()
+            .ok
+    );
     assert_eq!(parsed.kind, "unknown", "有一段没对上，整条就别算能用了");
     assert_eq!(seg(&parsed, "材质").1, "黄铜", "别的段不该被连坐");
 }
@@ -219,7 +233,11 @@ fn non_plating_tail_is_not_guessed() {
 #[test]
 fn non_numeric_spec_is_flagged() {
     let parsed = dj("DJ621-EB/BS2");
-    let spec = parsed.segments.iter().find(|s| s.field == "规格代号").unwrap();
+    let spec = parsed
+        .segments
+        .iter()
+        .find(|s| s.field == "规格代号")
+        .unwrap();
     assert!(!spec.ok);
     assert!(parsed.notes.join(" ").contains("规格"));
 }

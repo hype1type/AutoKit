@@ -111,7 +111,12 @@ pub fn begin(code: &str, slot: &str) -> history::Pending {
 /// 写盘之后落一条记录。
 pub fn end(code: &str, slot: &str, action: &str, note: &str, pending: history::Pending) {
     if let Some(edit) = history::end(code, slot, action, note, pending) {
-        crate::log_info!("记一条图片历史：{} {} · {}", edit.action, edit.code, edit.slot);
+        crate::log_info!(
+            "记一条图片历史：{} {} · {}",
+            edit.action,
+            edit.code,
+            edit.slot
+        );
     }
 }
 

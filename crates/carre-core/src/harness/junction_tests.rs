@@ -65,7 +65,10 @@ fn missing_ground_is_reported() {
     let item = wire("W1", "gnd:gp-0009", "c-0001", "1");
     let problems = wire_end_problems(&item, &[], &[ground("gp-0001", "G1")]);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].contains("搭铁点 gp-0009 不存在"), "{problems:?}");
+    assert!(
+        problems[0].contains("搭铁点 gp-0009 不存在"),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -230,7 +233,10 @@ fn duplicate_names_block_saving() {
     let problems = splice_problems(&nodes);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("466"), "{problems:?}");
-    assert!(problems[0].contains("n-0001"), "要说清另一个是哪个：{problems:?}");
+    assert!(
+        problems[0].contains("n-0001"),
+        "要说清另一个是哪个：{problems:?}"
+    );
 }
 
 #[test]
@@ -295,9 +301,18 @@ fn notes_warn_about_lonely_splices() {
         wire("C", "n-0002", "c-0001", "3"),
     ];
     let notes = splice_notes(&nodes, &wires);
-    assert!(notes.iter().any(|note| note.contains("孤立圆点")), "{notes:?}");
-    assert!(notes.iter().any(|note| note.contains("只挂了 1 根线")), "{notes:?}");
-    assert!(notes.iter().any(|note| note.contains("没起名")), "{notes:?}");
+    assert!(
+        notes.iter().any(|note| note.contains("孤立圆点")),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().any(|note| note.contains("只挂了 1 根线")),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().any(|note| note.contains("没起名")),
+        "{notes:?}"
+    );
 }
 
 #[test]

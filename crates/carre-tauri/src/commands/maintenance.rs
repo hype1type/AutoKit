@@ -7,7 +7,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -116,7 +116,11 @@ pub async fn restore_backup<R: Runtime>(
         let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut on)?;
         // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
         state.reload();
-        crate::log_info!("已还原备份 {}：{files} 个文件 → {}", info.name, dir.display());
+        crate::log_info!(
+            "已还原备份 {}：{files} 个文件 → {}",
+            info.name,
+            dir.display()
+        );
         Ok(RestoreResult {
             files,
             dir: dir.display().to_string(),
@@ -135,7 +139,11 @@ pub fn restore_impl(state: &AppState, name: &str) -> CmdResult<RestoreResult> {
     let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut |_, _, _| true)?;
     // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
     state.reload();
-    crate::log_info!("已还原备份 {}：{files} 个文件 → {}", info.name, dir.display());
+    crate::log_info!(
+        "已还原备份 {}：{files} 个文件 → {}",
+        info.name,
+        dir.display()
+    );
     Ok(RestoreResult {
         files,
         dir: dir.display().to_string(),
@@ -457,10 +465,7 @@ pub fn paths_view() -> PathsView {
 
 /// 在资源管理器里打开某个目录（日志 / 备份 / 配置）。
 #[tauri::command]
-pub fn open_dir<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    kind: String,
-) -> CmdResult<()> {
+pub fn open_dir<R: tauri::Runtime>(app: tauri::AppHandle<R>, kind: String) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
     let dir = match kind.as_str() {
         "logs" => carre_core::paths::logs_dir(),

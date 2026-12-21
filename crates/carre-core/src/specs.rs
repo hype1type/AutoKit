@@ -687,11 +687,9 @@ mod image_trash;
 
 pub use coverage::{coverage_of, slots_of, Coverage};
 pub use image_rotation::{load_rotations, rotation_key, rotation_of, set_rotation};
-pub use image_store::{
-    attach_image, default_image_name, image_dir_of, shard_path, AttachedImage,
-};
+pub use image_store::{attach_image, default_image_name, image_dir_of, shard_path, AttachedImage};
 pub use image_trash::*;
 
-#[cfg(test)]
+#[cfg(test)]
 #[path = "specs_tests.rs"]
 mod tests;

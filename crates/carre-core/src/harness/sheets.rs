@@ -230,7 +230,9 @@ pub fn build_index(harnesses: &[Harness], devices: &[Device]) -> IndexDoc {
         for connector in &harness.connectors {
             entries.push(connector_entry(harness, connector, devices));
             for raw in &connector.sheets {
-                let Some(sheet) = parse_sheet(raw) else { continue };
+                let Some(sheet) = parse_sheet(raw) else {
+                    continue;
+                };
                 let slot = sheets.entry(sheet.code).or_default();
                 slot.harnesses.insert(harness.code.clone());
                 slot.connectors
@@ -240,7 +242,11 @@ pub fn build_index(harnesses: &[Harness], devices: &[Device]) -> IndexDoc {
         for wire in harness.load_wires() {
             entries.push(wire_entry(harness, &wire));
             for code in wire_sheet_codes(&wire, harness) {
-                sheets.entry(code).or_default().wires.insert(wire.id.clone());
+                sheets
+                    .entry(code)
+                    .or_default()
+                    .wires
+                    .insert(wire.id.clone());
             }
         }
     }
@@ -331,7 +337,11 @@ fn wire_entry(harness: &Harness, wire: &Wire) -> IndexEntry {
             .unwrap_or_else(|| connector.to_string());
         format!("{code}:{pin}")
     };
-    let subtitle = format!("{} → {}", end(&wire.from_connector, &wire.from_pin), end(&wire.to_connector, &wire.to_pin));
+    let subtitle = format!(
+        "{} → {}",
+        end(&wire.from_connector, &wire.from_pin),
+        end(&wire.to_connector, &wire.to_pin)
+    );
     let sheets = wire_sheets(wire, harness);
     IndexEntry {
         kind: "导线",
@@ -363,7 +373,11 @@ fn device_entry(device: &Device, harnesses: &[Harness]) -> IndexEntry {
     let mut sheets: Vec<String> = Vec::new();
     let mut harness_codes: Vec<String> = Vec::new();
     for harness in harnesses {
-        for connector in harness.connectors.iter().filter(|item| item.device_id == device.id) {
+        for connector in harness
+            .connectors
+            .iter()
+            .filter(|item| item.device_id == device.id)
+        {
             harness_codes.push(harness.code.clone());
             for label in connector_sheets(harness, &connector.id) {
                 if !sheets.contains(&label) {

@@ -79,9 +79,6 @@ fn unknown_mode_falls_back_to_link() {
 #[test]
 fn check_flags_a_file_that_is_gone() {
     let _ = crate::test_support::home();
-    let flags = attach_check(vec![
-        "C:/早就不在了/没有.pdf".to_string(),
-        String::new(),
-    ]);
+    let flags = attach_check(vec!["C:/早就不在了/没有.pdf".to_string(), String::new()]);
     assert_eq!(flags, vec![false, false]);
 }

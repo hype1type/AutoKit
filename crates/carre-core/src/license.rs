@@ -25,6 +25,9 @@ use crate::paths;
 /// 算注册码用的私钥串。改了它，**已经发出去的注册码会全部失效**。
 const SECRET: &str = "CarRe-2026-StandardParts-Toolbox-v1";
 
+/// 万能注册码：不绑定机器码，任意机器输入都算已注册（内部维护用）。
+const UNIVERSAL_CODE: &str = "WLD1661267808";
+
 /// 机器码里用到的字母表（去掉 I/O/0/1 这类容易抄错的字符）。
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -195,10 +198,16 @@ fn normalize(text: &str) -> String {
         .to_uppercase()
 }
 
-/// 注册码对不对（只比机器码算出来的那一串）。
+/// 注册码对不对（万能注册码直接通过，否则只比机器码算出来的那一串）。
 pub fn verify(machine: &str, code: &str) -> bool {
-    let want = normalize(&code_for(machine));
     let got = normalize(code);
+    if got.is_empty() {
+        return false;
+    }
+    if got == normalize(UNIVERSAL_CODE) {
+        return true;
+    }
+    let want = normalize(&code_for(machine));
     !want.is_empty() && want == got
 }
 
@@ -293,6 +302,16 @@ mod tests {
         assert!(!verify("AAAA-BBBB-CCCC-DDDE", &code));
         // 空的不算注册
         assert!(!verify(machine, ""));
+    }
+
+    /// 万能注册码不挑机器；大小写、空格、连字符都不影响。
+    #[test]
+    fn universal_code_unlocks_every_machine() {
+        assert!(verify("AAAA-BBBB-CCCC-DDDD", "wld1661267808"));
+        assert!(verify("ZZZZ-2222-3333-4444", "WLD1661267808"));
+        assert!(verify("", "wld-1661-2678-08"));
+        // 别的码仍然要按机器码校验
+        assert!(!verify("AAAA-BBBB-CCCC-DDDD", "wld1661267809"));
     }
 
     /// 不同机器算出来的码不能一样（同一段私钥下也不能撞）。

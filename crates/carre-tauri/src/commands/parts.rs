@@ -37,7 +37,10 @@ pub fn part_assist(state: tauri::State<'_, AppState>, model: String) -> PartAssi
 #[tauri::command]
 pub fn part_infos(state: tauri::State<'_, AppState>, models: Vec<String>) -> Vec<PartAssist> {
     let catalog = state.catalog();
-    models.iter().map(|model| assist_of(&catalog, model)).collect()
+    models
+        .iter()
+        .map(|model| assist_of(&catalog, model))
+        .collect()
 }
 
 /// `part_assist` 的本体：型号 → 目录里那一条。
@@ -121,7 +124,10 @@ pub fn screw_diameter(noun: &str, diameter: &str) -> String {
     let snapped = carre_core::thread::nearest(&fixed).unwrap_or_else(|| fixed.clone());
     // 表里那几档都写成 `M5`：输入本来没带 M（`63` / `6`）就还原成不带 M 的写法，
     // 免得界面上「直径」框突然多出个 M（老行为是纯数字）
-    if diameter.trim().starts_with(|c: char| c.is_ascii_alphabetic()) {
+    if diameter
+        .trim()
+        .starts_with(|c: char| c.is_ascii_alphabetic())
+    {
         snapped
     } else {
         snapped.trim_start_matches(['M', 'm']).to_string()
@@ -201,7 +207,10 @@ mod infos_tests {
         let state = crate::test_support::state();
         let catalog = state.catalog();
         let models = ["Q32005", "Q121B05"];
-        let infos: Vec<_> = models.iter().map(|model| assist_of(&catalog, model)).collect();
+        let infos: Vec<_> = models
+            .iter()
+            .map(|model| assist_of(&catalog, model))
+            .collect();
 
         assert_eq!(infos[0].code, "Q320");
         assert_eq!(infos[1].code, "Q121B", "带变更代号的品种不能被截短");

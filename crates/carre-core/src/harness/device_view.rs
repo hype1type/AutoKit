@@ -92,8 +92,18 @@ pub fn device_bindings(harnesses: &[Harness], device_id: &str) -> Vec<DeviceBind
         }
     }
     out.sort_by(|a, b| {
-        (a.port.as_str(), a.harness_code.as_str(), a.connector_code.as_str(), a.pin.as_str())
-            .cmp(&(b.port.as_str(), b.harness_code.as_str(), b.connector_code.as_str(), b.pin.as_str()))
+        (
+            a.port.as_str(),
+            a.harness_code.as_str(),
+            a.connector_code.as_str(),
+            a.pin.as_str(),
+        )
+            .cmp(&(
+                b.port.as_str(),
+                b.harness_code.as_str(),
+                b.connector_code.as_str(),
+                b.pin.as_str(),
+            ))
     });
     out
 }

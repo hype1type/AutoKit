@@ -26,6 +26,7 @@ import {
   type BlockForm
 } from '../../ui/templateForms'
 import BomBlockConfig from './BomBlockConfig.vue'
+import DraftInput from '../common/DraftInput.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -253,10 +254,10 @@ function confirm() {
 
       <!-- 表格块：这几列是「新建条目时预填什么」，条目里还能自己加删改 -->
       <el-form-item v-if="form.类型 === '表格'" label="初始列">
-        <el-input
+        <DraftInput
           :model-value="(form.选项 ?? []).join('、')"
           placeholder="顿号分隔，如「线号、起点、终点、线径」"
-          @update:model-value="(text: string) => setBlockColumns(String(text ?? ''))"
+          @update:model-value="setBlockColumns"
         />
       </el-form-item>
 
@@ -450,13 +451,13 @@ function confirm() {
             <el-select v-model="sub.类型" size="small" class="sub-kind">
               <el-option v-for="item in SUB_KINDS" :key="item" :label="item" :value="item" />
             </el-select>
-            <el-input
+            <DraftInput
               v-if="sub.类型 === '下拉'"
               :model-value="(sub.选项 ?? []).join('、')"
               size="small"
               class="sub-options"
               placeholder="候选值，顿号分隔"
-              @update:model-value="(text: string) => setOptionsText(sub, String(text ?? ''))"
+              @update:model-value="(text: string) => setOptionsText(sub, text)"
             />
             <el-input v-else v-model="sub.单位" size="small" class="sub-unit" placeholder="单位" />
             <el-button size="small" text type="danger" @click="removeSub(index)">×</el-button>

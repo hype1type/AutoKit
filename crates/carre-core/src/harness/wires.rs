@@ -134,8 +134,8 @@ impl Harness {
                 }))
                 .collect::<Vec<_>>(),
         });
-        let text = serde_json::to_string_pretty(&index)
-            .map_err(|e| format!("序列化导线索引失败：{e}"))?;
+        let text =
+            serde_json::to_string_pretty(&index).map_err(|e| format!("序列化导线索引失败：{e}"))?;
         crate::catalog::write_atomic(&dir.join("index.json"), text.as_bytes())?;
         Ok(true)
     }

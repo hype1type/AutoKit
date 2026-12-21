@@ -142,10 +142,83 @@ fn pin_binding_rejects_unknown_device_or_port() {
 }
 
 #[test]
+fn simple_functional_kinds_require_ports() {
+    let templates: Vec<(&str, Vec<FunctionalPort>)> = vec![
+        ("fuse", vec![port("IN", "in"), port("OUT", "out")]),
+        ("load", vec![port("PWR", "supply"), port("GND", "ground")]),
+        ("motor", vec![port("+", "supply"), port("-", "ground")]),
+        ("lamp", vec![port("+", "supply"), port("-", "ground")]),
+        ("horn", vec![port("+", "supply"), port("-", "ground")]),
+        ("heater", vec![port("+", "supply"), port("-", "ground")]),
+        ("valve", vec![port("+", "supply"), port("-", "ground")]),
+        ("source", vec![port("B+", "supply"), port("B-", "ground")]),
+        (
+            "module",
+            vec![
+                port("PWR", "supply"),
+                port("GND", "ground"),
+                port("IN1", "in"),
+                port("SIG", "signal"),
+                port("COM", "comm"),
+            ],
+        ),
+        (
+            "sensor",
+            vec![
+                port("PWR", "supply"),
+                port("GND", "ground"),
+                port("SIG", "signal"),
+            ],
+        ),
+        ("diode", vec![port("A", "anode"), port("K", "cathode")]),
+    ];
+    for (kind, ports) in templates {
+        assert!(
+            FUNCTIONAL_KINDS.contains(&kind),
+            "{kind} 没登记到 FUNCTIONAL_KINDS"
+        );
+        let ok = DeviceFunctional {
+            kind: kind.into(),
+            ports,
+            ..Default::default()
+        };
+        assert!(ok.problems().is_empty(), "{kind}: {:?}", ok.problems());
+        let empty = DeviceFunctional {
+            kind: kind.into(),
+            ..Default::default()
+        };
+        assert!(!empty.problems().is_empty(), "{kind} 空端口应该报错");
+    }
+    for kind in ["fuse", "diode"] {
+        let one = DeviceFunctional {
+            kind: kind.into(),
+            ports: vec![port("1", "in")],
+            ..Default::default()
+        };
+        assert!(!one.problems().is_empty(), "{kind} 只有一个端口应该报错");
+    }
+    let unknown = DeviceFunctional {
+        kind: "connector".into(),
+        ports: vec![port("1", "in")],
+        ..Default::default()
+    };
+    assert!(unknown
+        .problems()
+        .iter()
+        .any(|p| p.contains("未知的功能类型")));
+}
+
+#[test]
 fn next_box_id_never_reuses_gaps() {
     let boxes = vec![
-        DistributionBox { id: "box-0001".into(), ..Default::default() },
-        DistributionBox { id: "box-0003".into(), ..Default::default() },
+        DistributionBox {
+            id: "box-0001".into(),
+            ..Default::default()
+        },
+        DistributionBox {
+            id: "box-0003".into(),
+            ..Default::default()
+        },
     ];
     assert_eq!(next_box_id(&boxes), "box-0004");
 }

@@ -13,6 +13,7 @@ import {
   PORT_ROLES,
   cloneFunctional,
   emptyFunctional,
+  functionalKindLabel,
   functionalProblems,
   functionalTemplate
 } from '../../ui/deviceFunctional'
@@ -33,6 +34,39 @@ const problems = computed(() => functionalProblems(value.value))
 const kindLabel = computed(
   () => FUNCTIONAL_KINDS.find((item) => item.value === value.value.kind)?.label ?? '未定义'
 )
+const simpleNote = computed(() =>
+  value.value.kind === 'fuseBox' ? '对外端口与供电类型' : '对外端口与端口角色'
+)
+const simpleHint = computed(() => {
+  switch (value.value.kind) {
+    case 'fuseBox':
+      return '配电盒本体在「电源分配 / 接地」页建盒体并挂槽位；这里只声明对外端口。'
+    case 'fuse':
+      return '这里声明输入 / 输出端；额定电流、所属配电盒与槽位在「电源分配 / 接地」页维护。'
+    case 'load':
+      return '声明供电输入与回路 / 搭铁端；具体额定功率或电流可在备注里补充。'
+    case 'motor':
+      return '声明正极 / 负极（或供电与回路端）；电机按负载行为处理。'
+    case 'lamp':
+      return '声明正极 / 负极（或供电与回路端）；灯 / 灯泡按负载行为处理。'
+    case 'horn':
+      return '声明正极 / 负极（或供电与回路端）；喇叭 / 蜂鸣器按负载行为处理。'
+    case 'heater':
+      return '声明正极 / 负极（或供电与回路端）；加热器按负载行为处理。'
+    case 'valve':
+      return '声明正极 / 负极（或供电与回路端）；电磁阀按负载行为处理。'
+    case 'source':
+      return '声明正极、负极（如 B+ / B−）；发电机等可只声明对外输出端。'
+    case 'module':
+      return '声明供电、搭铁、输入、输出、信号与通信端口；不画内部电路。'
+    case 'sensor':
+      return '声明供电、搭铁与信号端口；两线制可只保留供电 / 信号端。'
+    case 'diode':
+      return '声明阳极 A 与阴极 K；发光二极管用备注或专用符号说明。'
+    default:
+      return `声明${functionalKindLabel(value.value.kind)}的对外端口。`
+  }
+})
 
 function commit(next: DeviceFunctional): void {
   emit('update:modelValue', next)
@@ -371,14 +405,14 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
         <div v-else class="a-empty-block">开关至少要定义一个档位。</div>
       </div>
 
-      <!-- 配电盒 -->
-      <div v-else-if="value.kind === 'fuseBox'" class="section-card">
+      <!-- 配电盒 / 保险丝 / 负载 / 电源 / 控制器 / 传感器 / 二极管：对外端口 + 端口角色 -->
+      <div v-else class="section-card">
         <div class="section-head">
           <b>行为定义</b>
-          <span class="note">对外端口与供电类型</span>
+          <span class="note">{{ simpleNote }}</span>
         </div>
         <div class="a-empty-block small">
-          配电盒本体在「电源分配 / 接地」页建盒体并挂槽位；这里只声明对外端口。
+          {{ simpleHint }}
         </div>
       </div>
 

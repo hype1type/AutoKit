@@ -33,7 +33,9 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// 而文件本身是靠 `write_atomic` 的临时文件 + rename 保证的，被 panic 打断也不会
 /// 留下半个文件。为一个已经崩掉的线程把后续所有保存都变成失败，损失更大。
 pub(crate) fn write_guard() -> MutexGuard<'static, ()> {
-    WRITE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// 给 `write_atomic` 用的一次性临时文件名里的序号。

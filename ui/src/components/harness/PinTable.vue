@@ -17,6 +17,7 @@ import { computed } from 'vue'
 
 import type { DeviceRow, FunctionalPort, FuseRow, GroundRow, PinRow } from '../../api/harness'
 import Mm2Input from '../common/Mm2Input.vue'
+import DraftInput from '../common/DraftInput.vue'
 import { ampText as ampOf, fuseTitle, groundTitle } from '../../ui/power'
 import {
   descCandidates,
@@ -211,12 +212,13 @@ function ampText(ma: number | null): string {
 }
 
 function onAmp(pin: PinRow, text: string): void {
-  const trimmed = String(text).trim()
+  const trimmed = String(text ?? '').trim()
   if (!trimmed) {
     pin.currentMa = null
   } else {
     const value = Number(trimmed)
-    pin.currentMa = Number.isFinite(value) && value >= 0 ? Math.round(value * 1000) : null
+    // 半截字（`0.`、`.`）认成 0 或认不出时先别覆盖旧值，草稿由输入框自己留着
+    if (Number.isFinite(value) && value >= 0) pin.currentMa = Math.round(value * 1000)
   }
   emit('dirty')
 }
@@ -268,7 +270,7 @@ function toneOf(state: string): string {
     <div class="pane-bar">
       <div class="ctx">
         <b>{{ ctx?.code || '—' }}</b>
-        <span class="sep">·</span>{{ ctx?.model || '未选型号' }}
+        <span class="sep">·</span>{{ ctx?.model || '未绑定型号' }}
         <span class="sep">·</span>{{ ctx?.cavities ?? cavities }} 孔
         <template v-if="ctx?.role"><span class="sep">·</span>{{ ctx.role }}</template>
         <template v-if="ctx?.sheets?.length">
@@ -394,11 +396,11 @@ function toneOf(state: string): string {
               </el-select>
             </td>
             <td class="c-amp num">
-              <el-input
+              <DraftInput
                 :model-value="ampText(pin.currentMa)"
                 size="small"
                 placeholder="8"
-                @update:model-value="(value: string | number | boolean | undefined) => onAmp(pin, String(value))"
+                @update:model-value="(value: string) => onAmp(pin, value)"
               />
             </td>
             <td class="c-wire num">

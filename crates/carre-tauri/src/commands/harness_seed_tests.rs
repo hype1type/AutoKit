@@ -56,7 +56,10 @@ fn reseed_keeps_connector_node_ids_and_splices() {
     )
     .expect("存导线");
     let splice_id = doc.splices[0].id.clone();
-    assert_eq!(splice_id, "n-0003", "树占了 n-0001..n-0002，并接点从下一个号起");
+    assert_eq!(
+        splice_id, "n-0003",
+        "树占了 n-0001..n-0002，并接点从下一个号起"
+    );
     assert_eq!(doc.stats.dangling, 0);
 
     // ③ 人又在中间插了一个分支点：CN1 — 分支点 — CN2
@@ -103,7 +106,12 @@ fn reseed_keeps_connector_node_ids_and_splices() {
     );
 
     // ⑥ 导线仍然指着原来那个并接点：再存一次不报错、悬空数还是 0
-    let after = save_wires(PROJECT, &id, doc.wires.clone(), doc.splices.clone()).expect("重铺后再存导线");
-    assert_eq!(after.stats.dangling, 0, "重铺之后导线悬空了：{:?}", after.stats);
+    let after =
+        save_wires(PROJECT, &id, doc.wires.clone(), doc.splices.clone()).expect("重铺后再存导线");
+    assert_eq!(
+        after.stats.dangling, 0,
+        "重铺之后导线悬空了：{:?}",
+        after.stats
+    );
     assert_eq!(after.wires[0].to_node, splice_id);
 }

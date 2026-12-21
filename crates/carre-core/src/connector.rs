@@ -405,7 +405,6 @@ fn parse_dj(model: &str) -> Parsed {
 // ─────────────────────────── 端子 ───────────────────────────
 
 fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
-
     // ── 2. 用 `-` 切成「头 / 主体 / 特殊标记」，最多三段 ──
     let mut pieces = rest.splitn(3, '-');
     let head = pieces.next().unwrap_or("");
@@ -415,9 +414,10 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
     // ── 3. 头：分类 + 分组 + 设计序号（按位） ──
     let chars: Vec<char> = head.chars().collect();
     if chars.len() < 2 {
-        out.segments.push(Segment::new(head, "分类+分组", "", false));
+        out.segments
+            .push(Segment::new(head, "分类+分组", "", false));
         return out.fail(vec![
-            "「DJ」后面至少要有分类号、分组号两位（例：DJ621…）".to_string(),
+            "「DJ」后面至少要有分类号、分组号两位（例：DJ621…）".to_string()
         ]);
     }
 
@@ -434,8 +434,12 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
 
     let group = chars[1].to_string();
     let group_name = lookup(GROUPS, &group);
-    out.segments
-        .push(Segment::new(&group, "分组号", group_name.unwrap_or(""), group_name.is_some()));
+    out.segments.push(Segment::new(
+        &group,
+        "分组号",
+        group_name.unwrap_or(""),
+        group_name.is_some(),
+    ));
     if group_name.is_none() {
         out.notes.push(format!(
             "分组号 {group} 不在表里（1 插头 … 7 旗形），下面按「分类 + 未知分组」继续"
@@ -444,15 +448,17 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
 
     let serial: String = chars[2..].iter().collect();
     if serial.is_empty() {
-        out.notes.push("缺设计序号：正常写法是 DJ + 分类 + 分组 + 设计序号".to_string());
+        out.notes
+            .push("缺设计序号：正常写法是 DJ + 分类 + 分组 + 设计序号".to_string());
     } else if serial.chars().all(|c| c.is_ascii_digit()) {
         out.segments
             .push(Segment::new(&serial, "设计序号", "", true));
     } else {
         out.segments
             .push(Segment::new(&serial, "设计序号", "", false));
-        out.notes
-            .push(format!("设计序号「{serial}」里混了非数字，可能切分位置不对"));
+        out.notes.push(format!(
+            "设计序号「{serial}」里混了非数字，可能切分位置不对"
+        ));
     }
 
     // ── 4. 主体：型式 + 规格 + 导线 / 材质 + 包装 + 表面处理 ──
@@ -479,7 +485,8 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
         }
         _ => {
             out.notes.push(
-                "只写到设计序号：没有型式 / 规格 / 导线，也没有材质段，这条只能看出系列".to_string(),
+                "只写到设计序号：没有型式 / 规格 / 导线，也没有材质段，这条只能看出系列"
+                    .to_string(),
             );
         }
     }
@@ -488,12 +495,15 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
     match mark {
         Some(mark) if !mark.is_empty() => {
             let name = lookup(MARKS, mark);
-            out.segments
-                .push(Segment::new(mark, "特殊标记", name.unwrap_or(""), name.is_some()));
+            out.segments.push(Segment::new(
+                mark,
+                "特殊标记",
+                name.unwrap_or(""),
+                name.is_some(),
+            ));
             if name.is_none() {
-                out.notes.push(format!(
-                    "特殊标记「{mark}」不在表里（Z 直排 / H 横排）"
-                ));
+                out.notes
+                    .push(format!("特殊标记「{mark}」不在表里（Z 直排 / H 横排）"));
             }
         }
         _ => {}
@@ -509,7 +519,11 @@ fn parse_terminal(mut out: Parsed, rest: &str) -> Parsed {
         (true, _, _) => 60,
         (false, _, _) => 55,
     };
-    out.kind = if bad == 0 { "term".to_string() } else { "unknown".to_string() };
+    out.kind = if bad == 0 {
+        "term".to_string()
+    } else {
+        "unknown".to_string()
+    };
     out.title = title_of(&out);
     out.spec_key = spec_key(&out);
     out
@@ -549,10 +563,12 @@ fn parse_front(out: &mut Parsed, text: &str) {
         .rev()
         .collect();
     // 全字母（`E` 后没有数字）时 lead 会吃掉整串，tail 要清空，别重复算
-    let tail = if lead.len() + tail.len() > chars.len() { String::new() } else { tail };
-    let middle: String = chars[lead.len()..chars.len() - tail.len()]
-        .iter()
-        .collect();
+    let tail = if lead.len() + tail.len() > chars.len() {
+        String::new()
+    } else {
+        tail
+    };
+    let middle: String = chars[lead.len()..chars.len() - tail.len()].iter().collect();
 
     if !lead.is_empty() {
         out.segments
@@ -570,7 +586,8 @@ fn parse_front(out: &mut Parsed, text: &str) {
     } else {
         out.segments
             .push(Segment::new(&middle, "规格代号", "", false));
-        out.notes.push(format!("规格「{middle}」不是数字，可能切分位置不对"));
+        out.notes
+            .push(format!("规格「{middle}」不是数字，可能切分位置不对"));
     }
     if !tail.is_empty() {
         let name = lookup(WIRES, &tail);
@@ -581,9 +598,8 @@ fn parse_front(out: &mut Parsed, text: &str) {
             name.is_some(),
         ));
         if name.is_none() {
-            out.notes.push(format!(
-                "适应导线代号「{tail}」不在表里（T/A/B/C/D/E/F）"
-            ));
+            out.notes
+                .push(format!("适应导线代号「{tail}」不在表里（T/A/B/C/D/E/F）"));
         }
     }
 }
@@ -601,21 +617,23 @@ fn parse_back(out: &mut Parsed, text: &str) {
     }
 
     let (head, plate) = match chars.last() {
-        Some(c) if c.is_ascii_digit() && ('0'..='7').contains(c) => (
-            &chars[..chars.len() - 1],
-            Some(c.to_string()),
-        ),
+        Some(c) if c.is_ascii_digit() && ('0'..='7').contains(c) => {
+            (&chars[..chars.len() - 1], Some(c.to_string()))
+        }
         _ => (&chars[..], None),
     };
 
     if let Some(code) = plate {
         let name = lookup(PLATINGS, &code);
-        out.segments
-            .push(Segment::new(&code, "表面处理", name.unwrap_or(""), name.is_some()));
+        out.segments.push(Segment::new(
+            &code,
+            "表面处理",
+            name.unwrap_or(""),
+            name.is_some(),
+        ));
     } else {
-        out.notes.push(
-            "末位不是表面处理代号（0~7）：这张表缺了，没法判断加工状态".to_string(),
-        );
+        out.notes
+            .push("末位不是表面处理代号（0~7）：这张表缺了，没法判断加工状态".to_string());
     }
 
     match head.len() {
@@ -626,24 +644,36 @@ fn parse_back(out: &mut Parsed, text: &str) {
                 Some(name) => out.segments.push(Segment::new(&code, "材质", name, true)),
                 None => {
                     let name = lookup(PACKAGES, &code);
-                    out.segments
-                        .push(Segment::new(&code, "包装", name.unwrap_or(""), name.is_some()));
+                    out.segments.push(Segment::new(
+                        &code,
+                        "包装",
+                        name.unwrap_or(""),
+                        name.is_some(),
+                    ));
                 }
             }
         }
         _ => {
             let code = head[0].to_string();
             let name = lookup(MATERIALS, &code);
-            out.segments
-                .push(Segment::new(&code, "材质", name.unwrap_or(""), name.is_some()));
+            out.segments.push(Segment::new(
+                &code,
+                "材质",
+                name.unwrap_or(""),
+                name.is_some(),
+            ));
             if name.is_none() {
                 out.notes
                     .push(format!("材质代号「{code}」不在表里（A/B/P/C/K/F/S/Z/Q/G）"));
             }
             let pack: String = head[1..].iter().collect();
             let pack_name = lookup(PACKAGES, &pack);
-            out.segments
-                .push(Segment::new(&pack, "包装", pack_name.unwrap_or(""), pack_name.is_some()));
+            out.segments.push(Segment::new(
+                &pack,
+                "包装",
+                pack_name.unwrap_or(""),
+                pack_name.is_some(),
+            ));
             if pack_name.is_none() {
                 out.notes.push(format!(
                     "包装代号「{pack}」不在表里（文档只给了 S = 链式，单粒的代号没写）"
@@ -712,11 +742,7 @@ fn spec_key(parsed: &Parsed) -> String {
         // 连规格都没解析出来，不许拿去合并
         return String::new();
     }
-    let head = format!(
-        "{}{}",
-        text_of(parsed, "分类号"),
-        text_of(parsed, "分组号")
-    );
+    let head = format!("{}{}", text_of(parsed, "分类号"), text_of(parsed, "分组号"));
     // 设计序号是「同分类同规格下的另一种结构」（键位、锁扣不同），合并不了
     let parts: Vec<String> = vec![
         head,

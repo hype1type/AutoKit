@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use tauri::{Runtime, WebviewWindow};
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 
 /// 等 WebView2 打完的上限。大表格 + 多条目也就几秒，120 秒还没回来说明卡死了。
 const PRINT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -74,18 +74,18 @@ unsafe fn print_to_pdf(
     path: &str,
 ) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_7, ICoreWebView2Environment6,
+        ICoreWebView2Environment6, ICoreWebView2_7,
     };
     use webview2_com::PrintToPdfCompletedHandler;
-    use windows::core::{Error, Interface, HSTRING, HRESULT};
+    use windows::core::{Error, Interface, HRESULT, HSTRING};
 
     let controller = webview.controller();
     let core = controller
         .CoreWebView2()
         .map_err(|err| format!("读不到 WebView2：{err}"))?;
-    let printable: ICoreWebView2_7 = core
-        .cast()
-        .map_err(|_| "这台机器的 WebView2 太旧，不支持直接导出 PDF（更新 Edge WebView2 运行时）".to_string())?;
+    let printable: ICoreWebView2_7 = core.cast().map_err(|_| {
+        "这台机器的 WebView2 太旧，不支持直接导出 PDF（更新 Edge WebView2 运行时）".to_string()
+    })?;
     let environment: ICoreWebView2Environment6 = webview
         .environment()
         .cast()
@@ -126,18 +126,20 @@ unsafe fn print_to_pdf(
         // 启动打印：返回 webview2_com 的 Result，`?` 会把 windows 的错误转成它自己的
         Box::new(move |handler| Ok(printable.PrintToPdf(&file, &settings, &handler)?)),
         // 打完：第一个参数已经是 HRESULT 转好的 Result（webview2-com 的宏做的）
-        Box::new(|result: windows::core::Result<()>, ok: bool| -> windows::core::Result<()> {
-            result?;
-            if ok {
-                Ok(())
-            } else {
-                // HRESULT 是 S_OK 但布尔是 false：WebView2 自己没写出来（磁盘满 / 路径被占）
-                Err(Error::new(
-                    HRESULT(0x8000_4005u32 as i32),
-                    "WebView2 没能写出 PDF（磁盘满或路径没有写权限）",
-                ))
-            }
-        }),
+        Box::new(
+            |result: windows::core::Result<()>, ok: bool| -> windows::core::Result<()> {
+                result?;
+                if ok {
+                    Ok(())
+                } else {
+                    // HRESULT 是 S_OK 但布尔是 false：WebView2 自己没写出来（磁盘满 / 路径被占）
+                    Err(Error::new(
+                        HRESULT(0x8000_4005u32 as i32),
+                        "WebView2 没能写出 PDF（磁盘满或路径没有写权限）",
+                    ))
+                }
+            },
+        ),
     )
     .map_err(|err| format!("导出 PDF 失败：{err}"))
 }

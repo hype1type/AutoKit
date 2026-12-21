@@ -71,7 +71,10 @@ pub struct ProjectsDoc {
 pub fn projects() -> ProjectsDoc {
     harness::migrate_legacy();
     ProjectsDoc {
-        projects: harness::load_projects().iter().map(ProjectRow::of).collect(),
+        projects: harness::load_projects()
+            .iter()
+            .map(ProjectRow::of)
+            .collect(),
         problems: harness::duplicate_harness_ids(),
     }
 }

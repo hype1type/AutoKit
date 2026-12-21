@@ -10,7 +10,7 @@
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindowBuilder};
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 use crate::state::{AppState, BoardCtx, SchematicCtx, TreeCtx};
 
 /// 窗口 label（前端 `main.ts` 按它分流到各自的根组件）。

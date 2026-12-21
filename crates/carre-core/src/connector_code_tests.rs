@@ -3,11 +3,17 @@
 use super::*;
 
 fn store(tag: &str) -> Store {
-    let base =
-        std::env::temp_dir().join(format!("carre-connector-code-{}-{}", std::process::id(), tag));
+    let base = std::env::temp_dir().join(format!(
+        "carre-connector-code-{}-{}",
+        std::process::id(),
+        tag
+    ));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).expect("建临时目录");
-    Store::new(base.join("connector-codes"), base.join("connector-code.json"))
+    Store::new(
+        base.join("connector-codes"),
+        base.join("connector-code.json"),
+    )
 }
 
 fn entry(code: &str, name: &str) -> CodeEntry {
@@ -42,7 +48,13 @@ fn book(id: &str, entries: Vec<CodeEntry>) -> CodeBook {
 fn prefix_count(book: &CodeBook, prefix: &str) -> usize {
     book.entries
         .iter()
-        .filter(|e| e.code.starts_with(prefix) && e.code.chars().skip(prefix.len()).all(|c| c.is_ascii_digit()))
+        .filter(|e| {
+            e.code.starts_with(prefix)
+                && e.code
+                    .chars()
+                    .skip(prefix.len())
+                    .all(|c| c.is_ascii_digit())
+        })
         .count()
 }
 
@@ -96,7 +108,14 @@ fn seeding_keeps_user_edits() {
 fn save_generates_id_and_deduplicates_codes() {
     let store = store("save");
     let (id, warnings) = store
-        .save(&book("", vec![entry("ca01", "甲"), entry("CA01", "重复"), entry("CA02", "乙")]))
+        .save(&book(
+            "",
+            vec![
+                entry("ca01", "甲"),
+                entry("CA01", "重复"),
+                entry("CA02", "乙"),
+            ],
+        ))
         .expect("存");
     assert!(!id.is_empty());
     assert!(warnings.iter().any(|w| w.contains("重复")), "{warnings:?}");
@@ -126,7 +145,10 @@ fn import_accepts_chinese_json_and_avoids_id_collision() {
     assert_eq!(made.id, "geely-2");
     assert_eq!(made.source, "导入");
     assert_eq!(made.entries[0].code, "EN03");
-    assert!(made.entries[0].group.is_empty(), "旧册没有「分组」时应留空，由前端按前缀识别");
+    assert!(
+        made.entries[0].group.is_empty(),
+        "旧册没有「分组」时应留空，由前端按前缀识别"
+    );
 }
 
 #[test]
@@ -158,7 +180,9 @@ fn cannot_delete_current_and_delete_moves_to_trash() {
     let err = store.delete(&current).expect_err("当前册不许删");
     assert!(err.contains("正在用"), "{err}");
 
-    store.save(&book("other", vec![entry("CA01", "甲")])).expect("存");
+    store
+        .save(&book("other", vec![entry("CA01", "甲")]))
+        .expect("存");
     let moved = store.delete("other").expect("删");
     assert!(moved.is_file());
     assert!(moved.starts_with(store.trash_dir()));
@@ -167,7 +191,9 @@ fn cannot_delete_current_and_delete_moves_to_trash() {
 #[test]
 fn switch_current_round_trips() {
     let store = store("switch");
-    store.save(&book("other", vec![entry("CA01", "甲")])).expect("存");
+    store
+        .save(&book("other", vec![entry("CA01", "甲")]))
+        .expect("存");
     assert_eq!(store.set_current("other").expect("切换"), "other");
     assert_eq!(store.current_id(), "other");
     let ids: Vec<String> = store

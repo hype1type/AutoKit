@@ -7,7 +7,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::catalog_edits::{self, EntryEdit, EntrySnapshot, FieldChange};
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 use crate::state::AppState;
 
 /// 给界面看的一条记录（带下标，还原时用它）。

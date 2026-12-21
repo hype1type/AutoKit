@@ -38,21 +38,17 @@ impl CheckFile {
     ///    `note` 里说清楚「指定的没用上」，不要静默换一个；
     /// 3. 都没命中 → `index = None`，`note` 里列出表里有哪些规格，方便用户判断是
     ///    「参数选错了」还是「表里本来就没这档」。
-    pub fn match_row(
-        &self,
-        params: &BTreeMap<String, String>,
-        designated: &str,
-    ) -> MatchOutcome {
+    pub fn match_row(&self, params: &BTreeMap<String, String>, designated: &str) -> MatchOutcome {
         let designated = designated.trim();
         let mut outcome = MatchOutcome::default();
 
-        let candidates: Vec<String> = if !designated.is_empty() && params.contains_key(designated)
-        {
+        let candidates: Vec<String> = if !designated.is_empty() && params.contains_key(designated) {
             vec![designated.to_string()]
         } else {
             let mut names: Vec<String> = Vec::new();
             if !designated.is_empty() {
-                outcome.note = format!("指定的匹配参数「{designated}」这次没读回来，改按 D / d / da 猜");
+                outcome.note =
+                    format!("指定的匹配参数「{designated}」这次没读回来，改按 D / d / da 猜");
             }
             for name in MATCH_GUESS {
                 if params.contains_key(name) {
@@ -111,14 +107,18 @@ impl CheckFile {
                 return false;
             };
             // 数值口径优先：`6` 与 `6.00`、`M6` 里的 6 都要认
-            if let (Some(left), Some(right)) = (wanted_number, number_in(&cell_text(cell).unwrap_or_default())) {
+            if let (Some(left), Some(right)) = (
+                wanted_number,
+                number_in(&cell_text(cell).unwrap_or_default()),
+            ) {
                 if (left - right).abs() <= 0.011 {
                     return true;
                 }
             }
             // 文本口径：去掉空格、括号、大小写差异（`(M14)` vs `M14`）
             let cell_norm = norm_text(&cell_text(cell).unwrap_or_default());
-            !cell_norm.is_empty() && (cell_norm == wanted || strip_m(&cell_norm) == strip_m(&wanted))
+            !cell_norm.is_empty()
+                && (cell_norm == wanted || strip_m(&cell_norm) == strip_m(&wanted))
         })
     }
 
@@ -201,7 +201,6 @@ mod tests {
         {"d": "8", "da": {"min": 8.0, "max": 8.9}, "s": {"value": 13}}
       ]
     }"#;
-
 
     // ---- 规格行匹配 ----
 

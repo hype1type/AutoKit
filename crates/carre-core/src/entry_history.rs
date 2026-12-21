@@ -103,11 +103,13 @@ pub fn record(page: &str, entry: &Entry) -> Result<(), String> {
     };
     let target = match items.len() {
         // 满了：复用最旧那一格（不删文件，见模块注释）
-        n if n >= MAX_PER_ENTRY => dir.join(items.last().map(|i| i.file.clone()).unwrap_or_default()),
+        n if n >= MAX_PER_ENTRY => {
+            dir.join(items.last().map(|i| i.file.clone()).unwrap_or_default())
+        }
         _ => dir.join(next_name(&dir)),
     };
-    let text = serde_json::to_string_pretty(&snapshot)
-        .map_err(|e| format!("条目序列化失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(&snapshot).map_err(|e| format!("条目序列化失败：{e}"))?;
     crate::catalog::write_atomic(&target, format!("{text}\n").as_bytes())
 }
 
@@ -151,7 +153,11 @@ pub fn list(page: &str, entry_id: &str) -> Vec<Item> {
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        let Some(file) = path.file_name().and_then(|s| s.to_str()).map(str::to_string) else {
+        let Some(file) = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_string)
+        else {
             continue;
         };
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -179,8 +185,8 @@ pub fn read(page: &str, entry_id: &str, file: &str) -> Result<Entry, String> {
     let name = component(file, "历史文件名")?;
     let path = dir_of(page, entry_id)?.join(name);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("这份历史读不出来：{e}"))?;
-    let snapshot: Snapshot =
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("历史格式不对：{e}"))?;
+    let snapshot: Snapshot = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("历史格式不对：{e}"))?;
     Ok(snapshot.entry)
 }
 

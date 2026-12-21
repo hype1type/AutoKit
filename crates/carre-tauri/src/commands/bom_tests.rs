@@ -13,12 +13,20 @@ fn asm(instance: &str, part_number: &str, children: Vec<RawNode>) -> RawNode {
 #[test]
 fn keeps_both_kinds_of_warnings_in_order() {
     let list = vec![part("螺栓.1", "Q1"), part("螺母.1", "Q1")];
-    let read = merge_read("总成.CATProduct".into(), &list, vec!["有 1 个实例读不出来".into()]);
+    let read = merge_read(
+        "总成.CATProduct".into(),
+        &list,
+        vec!["有 1 个实例读不出来".into()],
+    );
     assert_eq!(read.product, "总成.CATProduct");
     assert_eq!(read.warnings.len(), 2);
     assert_eq!(read.warnings[0], "有 1 个实例读不出来");
     // 1.30.1（1290ff7）起文案改成「有多个名称，已合并显示」，断言跟着走
-    assert!(read.warnings[1].contains("多个名称"), "{}", read.warnings[1]);
+    assert!(
+        read.warnings[1].contains("多个名称"),
+        "{}",
+        read.warnings[1]
+    );
 }
 
 /// 汇总表：数量与实例名都保留（悬停要看得出「这 2 件是哪两个实例」）。
@@ -58,7 +66,13 @@ fn assembly_flag_reaches_the_wire() {
 /// A 装 2 个 B，B 里 3 个螺栓 → B 行 2/2，螺栓行 3/6。
 #[test]
 fn tree_carries_layer_and_total_quantities() {
-    let bolts = || vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1"), part("螺栓.3", "Q1")];
+    let bolts = || {
+        vec![
+            part("螺栓.1", "Q1"),
+            part("螺栓.2", "Q1"),
+            part("螺栓.3", "Q1"),
+        ]
+    };
     let list = vec![asm(
         "总成.1",
         "A",
@@ -80,13 +94,21 @@ fn tree_carries_layer_and_total_quantities() {
 #[test]
 fn tree_stays_apart_while_rows_merge() {
     let list = vec![
-        asm("支架总成.1", "A1", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
+        asm(
+            "支架总成.1",
+            "A1",
+            vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")],
+        ),
         asm("门总成.1", "A2", vec![part("螺栓.1", "Q1")]),
     ];
     let read = merge_read("总成.CATProduct".into(), &list, Vec::new());
     assert_eq!(read.tree[0].children[0].quantity, 2);
     assert_eq!(read.tree[1].children[0].quantity, 1);
-    let bolt = read.rows.iter().find(|row| row.part_number == "Q1").unwrap();
+    let bolt = read
+        .rows
+        .iter()
+        .find(|row| row.part_number == "Q1")
+        .unwrap();
     assert_eq!(bolt.quantity, 3);
 }
 

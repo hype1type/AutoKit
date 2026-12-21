@@ -108,15 +108,15 @@ fn free_name(dir: &Path, source: &Path, bytes: &[u8]) -> String {
         if !target.exists() {
             return name;
         }
-        if std::fs::read(&target).map(|old| old == bytes).unwrap_or(false) {
+        if std::fs::read(&target)
+            .map(|old| old == bytes)
+            .unwrap_or(false)
+        {
             return name;
         }
     }
     // 一千个同名的极端情况：带时间戳总能落一个，不在这里死循环
-    format!(
-        "{stem}-{}{ext}",
-        chrono::Local::now().format("%H%M%S%3f")
-    )
+    format!("{stem}-{}{ext}", chrono::Local::now().format("%H%M%S%3f"))
 }
 
 /// 块里的值 → 真实路径（`media/…` 按数据目录拼，绝对路径原样返回）。

@@ -43,7 +43,11 @@ fn written_xlsx_can_be_read_back() {
     use calamine::{open_workbook_auto, Reader};
     let mut book = open_workbook_auto(&path).expect("calamine 打不开这个 xlsx");
     let names = book.sheet_names().to_vec();
-    assert_eq!(names.first().map(|s| s.as_str()), Some("解析结果"), "工作表名不对");
+    assert_eq!(
+        names.first().map(|s| s.as_str()),
+        Some("解析结果"),
+        "工作表名不对"
+    );
 
     let range = book.worksheet_range("解析结果").expect("读不出工作表");
     let (rows_count, cols_count) = range.get_size();
@@ -56,7 +60,9 @@ fn written_xlsx_can_be_read_back() {
     }
     for (row, expect) in rows.iter().enumerate() {
         for (col, want) in expect.iter().enumerate() {
-            let got = range.get_value((row as u32 + 1, col as u32)).map(|v| v.to_string());
+            let got = range
+                .get_value((row as u32 + 1, col as u32))
+                .map(|v| v.to_string());
             assert_eq!(
                 got.as_deref(),
                 Some(want.as_str()),

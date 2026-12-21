@@ -44,11 +44,7 @@ pub fn export_page_json(page_name: String) -> CmdResult<String> {
 
 /// 只导出某一条（旧版条目右键菜单的「导出这一条…」）。
 #[tauri::command]
-pub fn export_single_entry(
-    page_name: String,
-    entry_id: String,
-    path: String,
-) -> CmdResult<usize> {
+pub fn export_single_entry(page_name: String, entry_id: String, path: String) -> CmdResult<usize> {
     let page = page::load_page(&page_name)?;
     let entry = page
         .entry(&entry_id)
@@ -68,7 +64,8 @@ pub fn export_single_entry(
 /// 从文件导入一页数据（`carre-page` 格式），落盘后返回新页面名。
 #[tauri::command]
 pub fn import_page_file(path: String) -> CmdResult<String> {
-    let text = std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
     let imported = carre_core::export::read_import(&text)?;
     let (page, notes) = carre_core::export::save_import(imported)?;
     crate::log_info!("导入页面：{} → {notes:?}", page.name);
@@ -181,7 +178,8 @@ pub fn export_page_fill(name: String, path: String) -> CmdResult<usize> {
         "条目": entries,
     });
     let text = serde_json::to_string_pretty(&value).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(&path, format!("{text}\n")).map_err(|e| context(&format!("写 {path} 失败"), e))?;
+    std::fs::write(&path, format!("{text}\n"))
+        .map_err(|e| context(&format!("写 {path} 失败"), e))?;
     crate::log_info!("导出填写用 JSON：{name} → {path}");
     Ok(text.len() + 1)
 }
@@ -191,8 +189,13 @@ const FILL_FORMAT: &str = "carre-fill";
 
 /// 导入填写结果：按 id（其次标题）就地写回条目，多出来的追加，返回（改了, 新增, 跳过）。
 #[tauri::command]
-pub fn import_page_fill(state: tauri::State<'_, AppState>, name: String, path: String) -> CmdResult<(usize, usize, usize)> {
-    let text = std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
+pub fn import_page_fill(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    path: String,
+) -> CmdResult<(usize, usize, usize)> {
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("这个文件不是 JSON：{e}"))?;
     if let Some(mark) = value.get("格式").and_then(Value::as_str) {
@@ -224,15 +227,27 @@ pub fn import_page_fill(state: tauri::State<'_, AppState>, name: String, path: S
         let mut skipped = 0usize;
 
         for item in items {
-            let id = item.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            let title = item.get("标题").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let title = item
+                .get("标题")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let blocks = item.get("块").cloned().unwrap_or_else(|| json!({}));
             let table = item.get("表").cloned().unwrap_or(Value::Null);
 
             let target = if !id.is_empty() {
                 page.entries.iter().position(|entry| entry.id == id)
             } else if !title.is_empty() {
-                page.entries.iter().position(|entry| entry.title.trim() == title)
+                page.entries
+                    .iter()
+                    .position(|entry| entry.title.trim() == title)
             } else {
                 None
             };
@@ -258,12 +273,18 @@ pub fn import_page_fill(state: tauri::State<'_, AppState>, name: String, path: S
                     updated += 1;
                 }
                 None => {
-                    if blocks.as_object().map(|map| map.is_empty()).unwrap_or(true) && table.is_null() {
+                    if blocks.as_object().map(|map| map.is_empty()).unwrap_or(true)
+                        && table.is_null()
+                    {
                         // 一行空骨架（导出模板时预填的那种）不算数据
                         skipped += 1;
                         continue;
                     }
-                    let mut entry = Entry::new(if title.is_empty() { "新条目" } else { &title });
+                    let mut entry = Entry::new(if title.is_empty() {
+                        "新条目"
+                    } else {
+                        &title
+                    });
                     if let Some(map) = blocks.as_object() {
                         for (key, value) in map {
                             entry.blocks.insert(key.clone(), value.clone());
@@ -300,7 +321,8 @@ pub fn import_entry_file(
     page_name: String,
     path: String,
 ) -> CmdResult<String> {
-    let text = std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| context(&format!("读 {path} 失败"), e))?;
     let (entry, _template) = carre_core::export::read_entry_import(&text)?;
     let message = page::update(&page_name, move |page| {
         let duplicates = carre_core::export::duplicate_positions(page, &entry);
@@ -376,8 +398,11 @@ pub fn page_media(page_name: String) -> Vec<String> {
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp")
-                .then(|| path.display().to_string())
+            matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp"
+            )
+            .then(|| path.display().to_string())
         })
         .collect();
     files.sort();

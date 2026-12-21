@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &str, &str)] = &[];
 
 fn commands_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("commands")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("commands")
 }
 
 /// 目录下的 `.rs`，**含子目录**。
@@ -81,8 +83,10 @@ fn commands_never_hand_roll_read_modify_write() {
                 continue;
             }
 
-            let loads = body.contains("page::load_page(") || body.contains("template::load_template(");
-            let saves = body.contains("page::save_page(") || body.contains("template::save_template(");
+            let loads =
+                body.contains("page::load_page(") || body.contains("template::load_template(");
+            let saves =
+                body.contains("page::save_page(") || body.contains("template::save_template(");
             if !(loads && saves) {
                 continue;
             }

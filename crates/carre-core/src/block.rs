@@ -144,7 +144,9 @@ impl BlockKind {
             "附件" | "附件组" | "文件" | "文件组" | "attach" | "files" => Self::Attach,
             "标准件" | "标准件引用" | "零件" | "零件清单" => Self::Parts,
             "标签" | "标签组" | "tag" | "tags" => Self::Tags,
-            "组合块" | "组合" | "分组" | "组" | "卡片" | "group" => Self::Group(GroupPreset::Plain),
+            "组合块" | "组合" | "分组" | "组" | "卡片" | "group" => {
+                Self::Group(GroupPreset::Plain)
+            }
             // 旧模板兼容：老类型读进来仍是组块，保存时统一归一成「组合块」，已有子块不丢。
             "选型" | "电器选型" | "器件选型" => Self::Group(GroupPreset::Select),
             "原理图" | "原理图信息" | "图纸信息" => Self::Group(GroupPreset::Schematic),

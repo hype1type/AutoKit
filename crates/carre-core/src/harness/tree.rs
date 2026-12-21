@@ -33,7 +33,9 @@ pub fn tree_problems(
                 .iter()
                 .find(|node| node.id.trim() == *id)
                 .map_or_else(|| (*id).to_string(), |node| label(node, connectors));
-            problems.push(format!("节点 {name} 有 {count} 个上级：树里每个节点只能挂在一个上级下"));
+            problems.push(format!(
+                "节点 {name} 有 {count} 个上级：树里每个节点只能挂在一个上级下"
+            ));
         }
     }
 
@@ -42,7 +44,12 @@ pub fn tree_problems(
         problems.push("分支段里有环：走向必须是一棵树，先去掉回边".to_string());
     }
 
-    problems.extend(check_connectivity(nodes, &scan.parents, &scan.touched, connectors));
+    problems.extend(check_connectivity(
+        nodes,
+        &scan.parents,
+        &scan.touched,
+        connectors,
+    ));
     problems
 }
 
@@ -76,7 +83,10 @@ fn check_nodes<'a>(
             continue;
         }
         if node.connector.trim().is_empty() {
-            problems.push(format!("节点 {} 是接插件类，但没选接插件", label(node, connectors)));
+            problems.push(format!(
+                "节点 {} 是接插件类，但没选接插件",
+                label(node, connectors)
+            ));
         } else if !connectors.iter().any(|item| item.id == node.connector) {
             problems.push(format!(
                 "节点 {} 指向的接插件不在线束里（可能被删了）",
@@ -116,7 +126,8 @@ fn scan_segments<'a>(segments: &'a [Segment], ids: &BTreeSet<&str>) -> EdgeScan<
         let (from, to) = (segment.from.trim(), segment.to.trim());
         if from.is_empty() || to.is_empty() {
             let missing = if from.is_empty() { "起点" } else { "终点" };
-            scan.problems.push(format!("第 {line} 条分支段没有{missing}"));
+            scan.problems
+                .push(format!("第 {line} 条分支段没有{missing}"));
             scan.malformed = true;
             continue;
         }
@@ -218,11 +229,7 @@ fn is_placeholder(id: &str) -> bool {
 /// `floors` 是上次保存留下的序号水位（`Harness::node_seq` / `segment_seq`）：新号
 /// **不低于**它，所以删掉末尾那个节点以后，它的号不会被下一个新点捡走。返回值是
 /// 这次用到的最高序号，调用方要写回 `meta.json` —— 只存在内存里，重启就退回去了。
-pub fn assign_ids(
-    nodes: &mut [Node],
-    segments: &mut [Segment],
-    floors: (u32, u32),
-) -> (u32, u32) {
+pub fn assign_ids(nodes: &mut [Node], segments: &mut [Segment], floors: (u32, u32)) -> (u32, u32) {
     let (node_floor, segment_floor) = floors;
     let mut taken: Vec<String> = nodes
         .iter()

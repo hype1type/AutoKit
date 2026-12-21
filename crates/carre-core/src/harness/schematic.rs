@@ -295,7 +295,10 @@ fn build_doc(item: &Harness, target: &Connector, wires: &[Wire], table: &[Pin]) 
                 id: far_end.node.clone(),
                 label,
                 wires: load,
-                branches: branches.get(far_end.node.trim()).cloned().unwrap_or_default(),
+                branches: branches
+                    .get(far_end.node.trim())
+                    .cloned()
+                    .unwrap_or_default(),
             })
         } else {
             None
@@ -392,7 +395,10 @@ fn mate_text(item: &Harness, target: &Connector) -> String {
 fn splice_branches(item: &Harness, wires: &[Wire]) -> BTreeMap<String, Vec<SchematicSpliceBranch>> {
     let mut map: BTreeMap<String, Vec<SchematicSpliceBranch>> = BTreeMap::new();
     for wire in wires {
-        let ends = [(wire_end(wire, true), wire_end(wire, false)), (wire_end(wire, false), wire_end(wire, true))];
+        let ends = [
+            (wire_end(wire, true), wire_end(wire, false)),
+            (wire_end(wire, false), wire_end(wire, true)),
+        ];
         for (here, other) in ends {
             if !here.is_splice() {
                 continue;
@@ -676,15 +682,13 @@ fn group_meta(item: &Harness, group: &str) -> GroupMeta {
 
 /// 线径的文字形态（`0.75` / `1.5` / `?`）。图和表必须是同一个写法，所以放在 core。
 ///
-/// 去掉尾零：图纸上写 `1.5`，不写 `1.50`（前端 `mm2Text` 是同一条规则 —— 
+/// 去掉尾零：图纸上写 `1.5`，不写 `1.50`（前端 `mm2Text` 是同一条规则 ——
 /// 两处写法不一致，图上和表里就会出现「0.8」与「0.80」被当成两个值）。
 pub fn size_text(size: Option<u32>) -> String {
     match size {
         Some(value) => {
             let text = format!("{:.2}", value as f64 / 100.0);
-            text.trim_end_matches('0')
-                .trim_end_matches('.')
-                .to_string()
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
         }
         None => "?".to_string(),
     }

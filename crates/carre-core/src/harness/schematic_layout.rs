@@ -21,7 +21,9 @@ use serde_json::{json, Map, Value};
 use super::*;
 
 fn layout_path(project: &str, harness_id: &str) -> PathBuf {
-    project_dir(project).join(harness_id).join("schematic-layout.json")
+    project_dir(project)
+        .join(harness_id)
+        .join("schematic-layout.json")
 }
 
 fn clean_view(value: Option<&Value>) -> Map<String, Value> {
@@ -31,7 +33,10 @@ fn clean_view(value: Option<&Value>) -> Map<String, Value> {
     };
     for (key, raw) in obj {
         let Some(pos) = raw.as_object() else { continue };
-        let (Some(x), Some(y)) = (pos.get("x").and_then(Value::as_f64), pos.get("y").and_then(Value::as_f64)) else {
+        let (Some(x), Some(y)) = (
+            pos.get("x").and_then(Value::as_f64),
+            pos.get("y").and_then(Value::as_f64),
+        ) else {
             continue;
         };
         if !x.is_finite() || !y.is_finite() {
@@ -65,11 +70,16 @@ pub fn load_schematic_layout(project: &str, harness_id: &str) -> Value {
 }
 
 /// 写一条线束的原理图版面。先确认线束归属当前项目，再原子写盘。
-pub fn save_schematic_layout(project: &str, harness_id: &str, layout: &Value) -> Result<Value, String> {
+pub fn save_schematic_layout(
+    project: &str,
+    harness_id: &str,
+    layout: &Value,
+) -> Result<Value, String> {
     require_project(project)?;
     let _ = load_in(project, harness_id)?;
     let doc = normalize(layout);
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化原理图版面失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化原理图版面失败：{e}"))?;
     crate::catalog::write_atomic(&layout_path(project, harness_id), text.as_bytes())?;
     Ok(doc)
 }

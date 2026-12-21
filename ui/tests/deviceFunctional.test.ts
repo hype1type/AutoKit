@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import type { DeviceFunctional } from '../src/api/harness'
 import {
+  PORT_ROLES,
   cloneFunctional,
   emptyFunctional,
   functionalBlockHeight,
+  functionalKindLabel,
   functionalProblems,
   functionalSummary,
   functionalTemplate
@@ -69,9 +71,61 @@ describe('deviceFunctional', () => {
     expect(functionalBlockHeight(multi)).toBeGreaterThan(functionalBlockHeight(single))
   })
 
+  it('simple functional kinds provide templates and pass validation', () => {
+    const kinds = [
+      'fuse',
+      'load',
+      'motor',
+      'lamp',
+      'horn',
+      'heater',
+      'valve',
+      'source',
+      'module',
+      'sensor',
+      'diode'
+    ]
+    for (const kind of kinds) {
+      const fn = functionalTemplate(kind)
+      expect(fn.kind).toBe(kind)
+      expect(fn.ports.length).toBeGreaterThan(0)
+      expect(functionalProblems(fn)).toEqual([])
+      expect(functionalBlockHeight(fn)).toBeGreaterThan(0)
+      expect(functionalSummary(fn)).toContain(functionalKindLabel(kind))
+    }
+    for (const kind of ['fuse', 'diode']) {
+      const broken = functionalTemplate(kind)
+      broken.ports = broken.ports.slice(0, 1)
+      expect(functionalProblems(broken).some((item) => item.includes('端口'))).toBe(true)
+    }
+  })
+
+  it('switching functional kind replaces old behavior template', () => {
+    const relay = functionalTemplate('relay')
+    const sensor = functionalTemplate('sensor', relay)
+    expect(sensor.kind).toBe('sensor')
+    expect(sensor.links).toEqual([])
+    expect(sensor.ports.map((port) => port.role)).toEqual(['supply', 'ground', 'signal'])
+    expect(functionalProblems(sensor)).toEqual([])
+  })
+
+  it('port roles include ground / signal / comm / diode roles', () => {
+    const values = PORT_ROLES.map((item) => item.value)
+    expect(values).toEqual(
+      expect.arrayContaining(['ground', 'signal', 'comm', 'anode', 'cathode', 'bidirectional'])
+    )
+  })
+
   it('functional kind overrides keyword classification', () => {
     expect(classifyDevice({ tag: 'K1', name: '动作件', functional: { kind: 'relay' } })).toBe('relay')
     expect(classifyDevice({ tag: 'S1', name: '动作件', functional: { kind: 'switch' } })).toBe('switch')
     expect(classifyDevice({ tag: 'PDM', name: '动作件', functional: { kind: 'fuseBox' } })).toBe('fuse')
+    expect(classifyDevice({ tag: 'F1', name: '动作件', functional: { kind: 'fuse' } })).toBe('fuse')
+    expect(classifyDevice({ tag: 'M1', name: '动作件', functional: { kind: 'motor' } })).toBe('motor')
+    expect(classifyDevice({ tag: 'L1', name: '动作件', functional: { kind: 'lamp' } })).toBe('lamp')
+    expect(classifyDevice({ tag: 'A1', name: '动作件', functional: { kind: 'source' } })).toBe('battery')
+    expect(classifyDevice({ tag: 'ECU1', name: '动作件', functional: { kind: 'module' } })).toBe('controller')
+    expect(classifyDevice({ tag: 'S2', name: '动作件', functional: { kind: 'sensor' } })).toBe('controller')
+    expect(classifyDevice({ tag: 'D1', name: '动作件', functional: { kind: 'diode' } })).toBe('load')
   })
 })

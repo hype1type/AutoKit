@@ -12,7 +12,9 @@ pub(crate) fn render_group(block: &BlockDef, value: Option<&Value>) -> Option<St
     let map = value?.as_object()?;
     let mut lines: Vec<String> = Vec::new();
     for sub in &block.sub {
-        let Some(raw) = map.get(&sub.key) else { continue };
+        let Some(raw) = map.get(&sub.key) else {
+            continue;
+        };
         if crate::block::is_empty_value(Some(raw)) {
             continue;
         }

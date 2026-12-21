@@ -20,12 +20,32 @@ use std::path::{Path, PathBuf};
 /// 只放「确实重」的：轻量的纯内存命令保持同步更好（少一次线程切换，
 /// 而且 `State` 借用不用绕 AppHandle）。
 const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
-    ("catia.rs", "catia_status", "碰 COM：会把线程改成 MTA，主线程必须是 STA"),
-    ("catia.rs", "catia_center", "碰 COM + 在 CATIA 里跑宏，几百毫秒到几秒"),
-    ("commands/pdf.rs", "pdf_open", "建整份 PDF 的对象树，几百页能到上百毫秒"),
+    (
+        "catia.rs",
+        "catia_status",
+        "碰 COM：会把线程改成 MTA，主线程必须是 STA",
+    ),
+    (
+        "catia.rs",
+        "catia_center",
+        "碰 COM + 在 CATIA 里跑宏，几百毫秒到几秒",
+    ),
+    (
+        "commands/pdf.rs",
+        "pdf_open",
+        "建整份 PDF 的对象树，几百页能到上百毫秒",
+    ),
     ("commands/pdf.rs", "pdf_render", "打开 PDF + 光栅化一页"),
-    ("commands/pdf.rs", "pdf_crop_to_slot", "再渲染一次整页再裁剪写盘"),
-    ("commands/pdf.rs", "open_pdf_window", "建窗要回主线程等自己，同步会死锁"),
+    (
+        "commands/pdf.rs",
+        "pdf_crop_to_slot",
+        "再渲染一次整页再裁剪写盘",
+    ),
+    (
+        "commands/pdf.rs",
+        "open_pdf_window",
+        "建窗要回主线程等自己，同步会死锁",
+    ),
     (
         "commands/board_window.rs",
         "open_board_window",
@@ -41,8 +61,16 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
         "open_tree_window",
         "建窗要回主线程等自己，同步会死锁",
     ),
-    ("commands/parser/export.rs", "export_xlsx", "几万行 OOXML 打包 + 写盘"),
-    ("commands/maintenance.rs", "make_backup", "复制整个 carre/data"),
+    (
+        "commands/parser/export.rs",
+        "export_xlsx",
+        "几万行 OOXML 打包 + 写盘",
+    ),
+    (
+        "commands/maintenance.rs",
+        "make_backup",
+        "复制整个 carre/data",
+    ),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),
     (
         "commands/kb.rs",
@@ -126,7 +154,8 @@ fn commands_calling_heavy_work_are_async() {
 
 /// 扫出目录下所有 `.rs`（含子目录）。
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("读不到 {}：{e}", dir.display())) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("读不到 {}：{e}", dir.display()))
+    {
         let path = entry.expect("目录项读不出来").path();
         if path.is_dir() {
             collect_rs(&path, out);

@@ -240,7 +240,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
             <span class="code mono">{{ item.code || item.id }}</span>
             <span class="nm">{{ item.name?.trim() || '未命名接插件' }}</span>
             <span class="md">
-              {{ item.role || '无线' }} · {{ item.cavities }} 孔 · {{ item.model || '未选型号' }}
+              {{ item.role || '无线' }} · {{ item.cavities }} 孔 · {{ item.model || '未绑定型号' }}
             </span>
           </span>
           <span class="go">→</span>

@@ -16,7 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 use carre_core::specs::{self};
 use carre_core::{imaging, standards};
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 use crate::state::AppState;
 
 /// 一张图给前端的元信息（不含字节）。
@@ -247,7 +247,15 @@ pub fn attach_image_file(
     page: Option<i64>,
     note: Option<String>,
 ) -> CmdResult<String> {
-    attach_file(&state, &code, &slot, &path, file_name.as_deref(), page, note.as_deref())
+    attach_file(
+        &state,
+        &code,
+        &slot,
+        &path,
+        file_name.as_deref(),
+        page,
+        note.as_deref(),
+    )
 }
 
 pub fn attach_file(
@@ -403,7 +411,15 @@ pub fn crop_to_slot(
     rotation: u32,
     note: Option<String>,
 ) -> CmdResult<String> {
-    crop(&state, &code, &slot, &source, &rect, rotation, note.as_deref())
+    crop(
+        &state,
+        &code,
+        &slot,
+        &source,
+        &rect,
+        rotation,
+        note.as_deref(),
+    )
 }
 
 pub fn crop(
@@ -451,9 +467,9 @@ pub fn crop(
     // 默认文件名 + 「-裁剪」，跟旧版一致（Q677-规格-裁剪.png）
     let base = specs::default_image_name(code, slot, &from);
     let name = crop_file_name(&base);
-    let detail_note = note.map(|n| n.to_string()).unwrap_or_else(|| {
-        format!("裁剪（{w}×{h} · 来自 {}）", from.display())
-    });
+    let detail_note = note
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| format!("裁剪（{w}×{h} · 来自 {}）", from.display()));
     let pending = crate::commands::image_history::begin(code, slot);
     let result = specs::attach_image(
         code,
@@ -591,7 +607,10 @@ pub fn crop_rects(
         state.reload_catalog();
     }
 
-    crate::log_info!("多框裁剪挂图：{target} · {slot}（{} 块 → {mw}×{mh}）", rects.len());
+    crate::log_info!(
+        "多框裁剪挂图：{target} · {slot}（{} 块 → {mw}×{mh}）",
+        rects.len()
+    );
     Ok(attached.name)
 }
 

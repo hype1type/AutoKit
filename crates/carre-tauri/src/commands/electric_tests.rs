@@ -276,7 +276,9 @@ fn import_preview_writes_nothing() {
 
     let preview = import(&state, "DJ7027-6.3-21", false, true, "安普").unwrap();
     assert_eq!(preview.added, 1);
-    assert!(list(&state, Some("DJ7027-6.3-21"), None).unwrap().is_empty());
+    assert!(list(&state, Some("DJ7027-6.3-21"), None)
+        .unwrap()
+        .is_empty());
 
     let real = import(&state, "DJ7027-6.3-21", false, false, "安普").unwrap();
     assert_eq!(real.rows[0].status, "新增");

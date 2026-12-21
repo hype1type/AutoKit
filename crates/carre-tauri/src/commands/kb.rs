@@ -243,7 +243,9 @@ pub fn read() -> Result<KbSnapshot, String> {
     if !envelope.ok {
         let error = envelope.error.unwrap_or_default();
         let hint = match error.code.as_str() {
-            "COM_CONNECT_FAILED" => "\n提示：CATIA 没开，或者 CATIA 与程序的权限级别不一致（都用普通权限或都用管理员）",
+            "COM_CONNECT_FAILED" => {
+                "\n提示：CATIA 没开，或者 CATIA 与程序的权限级别不一致（都用普通权限或都用管理员）"
+            }
             "PYWIN32_MISSING" | "PYCATIA_MISSING" => "\n提示：这份 Python 里没装 pywin32 / pycatia",
             "NO_DOCUMENTS" => "\n提示：CATIA 里还没打开任何文档",
             "NO_CATPART" => "\n提示：打开的文档里没有 .CATPart",
@@ -299,7 +301,10 @@ mod tests {
         let envelope: KbEnvelope = serde_json::from_str(text).unwrap();
         assert!(envelope.ok);
         assert_eq!(envelope.parts.len(), 1);
-        assert_eq!(envelope.parts[0].parameters.get("D").map(String::as_str), Some("5mm"));
+        assert_eq!(
+            envelope.parts[0].parameters.get("D").map(String::as_str),
+            Some("5mm")
+        );
     }
 
     #[test]

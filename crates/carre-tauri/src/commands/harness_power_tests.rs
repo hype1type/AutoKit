@@ -44,7 +44,8 @@ fn save_assigns_ids_and_codes() {
     let _guard = root();
     clear_power();
 
-    let doc = save_power(PROJECT, 
+    let doc = save_power(
+        PROJECT,
         vec![
             fuse_row("F01", Some(15000), "BAT"),
             fuse_row("F02", Some(10000), "F01"),
@@ -68,7 +69,8 @@ fn save_assigns_ids_and_codes() {
 fn duplicate_codes_are_rejected() {
     let _guard = root();
     clear_power();
-    let err = save_power(PROJECT, 
+    let err = save_power(
+        PROJECT,
         vec![fuse_row("F01", None, "BAT"), fuse_row("F01", None, "BAT")],
         vec![],
     )
@@ -83,7 +85,8 @@ fn deleting_a_fuse_in_use_is_blocked() {
     let (harness_id, connector, _other) = wired_harness("T-PWR-001");
 
     // 建两条：F01 留着不动（别的用例的孔可能指着 f-0001），只针对第二条做删除
-    let doc = save_power(PROJECT, 
+    let doc = save_power(
+        PROJECT,
         vec![
             fuse_row("F01", Some(30000), "BAT"),
             fuse_row("F02", Some(10000), "F01"),
@@ -112,13 +115,17 @@ fn deleting_a_fuse_in_use_is_blocked() {
     let mut set = pins(PROJECT, &harness_id, &connector).expect("读孔位");
     set.configs.get_mut("标准").expect("标准配置")[0].fuse = String::new();
     save_pins(PROJECT, &harness_id, set).expect("存孔位");
-    let doc = save_power(PROJECT, vec![FuseRow::of(&carre_core::harness::Fuse {
-        id: doc.fuses[0].fuse.id.clone(),
-        code: "F01".to_string(),
-        rating_ma: Some(30000),
-        upstream: "BAT".to_string(),
-        ..Default::default()
-    })], vec![])
+    let doc = save_power(
+        PROJECT,
+        vec![FuseRow::of(&carre_core::harness::Fuse {
+            id: doc.fuses[0].fuse.id.clone(),
+            code: "F01".to_string(),
+            rating_ma: Some(30000),
+            upstream: "BAT".to_string(),
+            ..Default::default()
+        })],
+        vec![],
+    )
     .expect("这次能删");
     assert_eq!(doc.fuses.len(), 1);
     assert_eq!(doc.fuses[0].fuse.code, "F01");
@@ -145,7 +152,8 @@ fn power_doc_aggregates_across_connectors() {
     let _guard = root();
     clear_power();
     let (harness_id, connector, other) = wired_harness("T-PWR-003");
-    let saved = save_power(PROJECT, 
+    let saved = save_power(
+        PROJECT,
         vec![fuse_row("F01", Some(10000), "BAT")],
         vec![ground_row("G1")],
     )
@@ -169,23 +177,31 @@ fn power_doc_aggregates_across_connectors() {
         let _ = index;
     }
 
-    let doc = power_doc(PROJECT, ).expect("汇总");
+    let doc = power_doc(PROJECT).expect("汇总");
     let fuse = &doc.fuses[0];
     // 两个接插件各挂一个 6 A 的孔 → 12 A > 10 A
     assert_eq!(fuse.members.len(), 2);
     assert_eq!(fuse.load_ma, 12000);
     assert!(fuse.overload);
-    assert!(doc.notes.iter().any(|note| note.contains("超过")), "{:?}", doc.notes);
+    assert!(
+        doc.notes.iter().any(|note| note.contains("超过")),
+        "{:?}",
+        doc.notes
+    );
     assert_eq!(doc.grounds[0].members.len(), 2);
     // 类型对上了就不该再算「没指定来源」（别条用例的线束也会出现在汇总里，
     // 这里只看自己这一条）
     assert!(
-        !doc.bare_power.iter().any(|row| row.harness_id == harness_id),
+        !doc.bare_power
+            .iter()
+            .any(|row| row.harness_id == harness_id),
         "{:?}",
         doc.bare_power
     );
     assert!(
-        !doc.bare_ground.iter().any(|row| row.harness_id == harness_id),
+        !doc.bare_ground
+            .iter()
+            .any(|row| row.harness_id == harness_id),
         "{:?}",
         doc.bare_ground
     );
@@ -195,14 +211,20 @@ fn power_doc_aggregates_across_connectors() {
 fn power_file_round_trips_through_store() {
     let _guard = root();
     clear_power();
-    save_power(PROJECT, vec![fuse_row("F1", Some(5000), "IG")], vec![ground_row("G1")]).expect("存");
+    save_power(
+        PROJECT,
+        vec![fuse_row("F1", Some(5000), "IG")],
+        vec![ground_row("G1")],
+    )
+    .expect("存");
     let back = harness::load_power(PROJECT);
     assert_eq!(back.fuses.len(), 1);
     assert_eq!(back.fuses[0].rating_ma, Some(5000));
     assert_eq!(back.grounds[0].code, "G1");
     // 再存一次：编号没变，id 也不能变（孔引用的是 id）
     let first = back.fuses[0].id.clone();
-    let doc = save_power(PROJECT, 
+    let doc = save_power(
+        PROJECT,
         vec![FuseRow::of(&back.fuses[0])],
         vec![GroundRow::of(&back.grounds[0])],
     )
@@ -233,7 +255,8 @@ fn boxes_round_trip_and_fuse_slot_is_kept() {
     let mut fuse = doc.fuses[0].fuse.clone();
     fuse.box_id = box_id.clone();
     fuse.slot = "12".into();
-    let saved = save_power_with_boxes(PROJECT, vec![fuse], vec![], doc.boxes.clone()).expect("槽位保存");
+    let saved =
+        save_power_with_boxes(PROJECT, vec![fuse], vec![], doc.boxes.clone()).expect("槽位保存");
     assert_eq!(saved.fuses[0].fuse.slot, "12");
     let back = harness::load_power(PROJECT);
     assert_eq!(back.boxes[0].code, "IP-1");
@@ -241,6 +264,7 @@ fn boxes_round_trip_and_fuse_slot_is_kept() {
 
     let mut dangling = saved.fuses[0].fuse.clone();
     dangling.box_id = "box-9999".into();
-    let err = save_power_with_boxes(PROJECT, vec![dangling], vec![], saved.boxes.clone()).unwrap_err();
+    let err =
+        save_power_with_boxes(PROJECT, vec![dangling], vec![], saved.boxes.clone()).unwrap_err();
     assert!(err.contains("配电盒"), "{err}");
 }

@@ -28,12 +28,27 @@ fn fixed(segment: &str, pos: Option<u32>, code: &str) -> FixedPoint {
 #[test]
 fn normalize_assigns_sequential_ids_and_keeps_existing_max() {
     let mut fixed = vec![
-        FixedPoint { id: "fp-0007".to_string(), ..fixed("s1", None, "A") },
+        FixedPoint {
+            id: "fp-0007".to_string(),
+            ..fixed("s1", None, "A")
+        },
         FixedPoint::default(),
-        FixedPoint { kind: "  ".to_string(), code: " B ".to_string(), ..FixedPoint::default() },
+        FixedPoint {
+            kind: "  ".to_string(),
+            code: " B ".to_string(),
+            ..FixedPoint::default()
+        },
     ];
-    let mut prot = vec![Protection { material: "  ".to_string(), ..Protection::default() }];
-    let mut att = vec![Attachment { qty: 0, unit: " ".to_string(), code: "X".to_string(), ..Attachment::default() }];
+    let mut prot = vec![Protection {
+        material: "  ".to_string(),
+        ..Protection::default()
+    }];
+    let mut att = vec![Attachment {
+        qty: 0,
+        unit: " ".to_string(),
+        code: "X".to_string(),
+        ..Attachment::default()
+    }];
     normalize_extras(&mut fixed, &mut prot, &mut att);
     assign_extra_ids(&mut fixed, &mut prot, &mut att);
     assert_eq!(fixed[0].id, "fp-0007");
@@ -133,15 +148,29 @@ fn extras_round_trip_through_meta_json() {
     obj.remove("包覆");
     obj.remove("附件");
     let old_back = Harness::from_meta_json(&old, None, "h-0001").expect("老数据");
-    assert!(old_back.fixed_points.is_empty() && old_back.protections.is_empty() && old_back.attachments.is_empty());
+    assert!(
+        old_back.fixed_points.is_empty()
+            && old_back.protections.is_empty()
+            && old_back.attachments.is_empty()
+    );
 }
 
 #[test]
 fn segment_table_labels_wires_and_csv() {
     let mut harness = Harness::new("h-0001", "HX-0101");
     harness.nodes = vec![
-        Node { id: "n-1".to_string(), kind: NodeKind::Connector.as_str().to_string(), connector: "c-1".to_string(), ..Node::default() },
-        Node { id: "n-2".to_string(), kind: NodeKind::Junction.as_str().to_string(), name: "分支点1".to_string(), ..Node::default() },
+        Node {
+            id: "n-1".to_string(),
+            kind: NodeKind::Connector.as_str().to_string(),
+            connector: "c-1".to_string(),
+            ..Node::default()
+        },
+        Node {
+            id: "n-2".to_string(),
+            kind: NodeKind::Junction.as_str().to_string(),
+            name: "分支点1".to_string(),
+            ..Node::default()
+        },
     ];
     harness.connectors = vec![crate::harness::Connector {
         id: "c-1".to_string(),
@@ -195,8 +224,20 @@ fn bom_merges_extras_and_reports_missing_codes() {
         ..Attachment::default()
     };
     let no_code = fixed("s1", None, "");
-    let bom = bom_of_with_extras(&[], &[], &[], &Electric::default(), &[f, no_code], &[prot], &[att]);
-    let find = |kind: &str, code: &str| bom.materials.iter().find(|m| m.kind == kind && m.code == code);
+    let bom = bom_of_with_extras(
+        &[],
+        &[],
+        &[],
+        &Electric::default(),
+        &[f, no_code],
+        &[prot],
+        &[att],
+    );
+    let find = |kind: &str, code: &str| {
+        bom.materials
+            .iter()
+            .find(|m| m.kind == kind && m.code == code)
+    };
     assert_eq!(find("卡扣", "C01").map(|m| m.qty), Some(1));
     assert_eq!(find("波纹管", "Φ10").map(|m| m.qty), Some(1));
     assert_eq!(find("支架", "BR-01").map(|m| m.qty), Some(2));

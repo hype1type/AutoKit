@@ -62,6 +62,23 @@ export interface DeviceLike {
   functional?: { kind?: string }
 }
 
+const FUNCTIONAL_SYMBOLS: Record<string, SymbolKind> = {
+  relay: 'relay',
+  switch: 'switch',
+  fuseBox: 'fuse',
+  fuse: 'fuse',
+  load: 'load',
+  motor: 'motor',
+  lamp: 'lamp',
+  horn: 'load',
+  heater: 'load',
+  valve: 'load',
+  source: 'battery',
+  module: 'controller',
+  sensor: 'controller',
+  diode: 'load'
+}
+
 const RULES: { kind: SymbolKind; words: string[] }[] = [
   { kind: 'relay', words: ['继电器', 'relay'] },
   { kind: 'switch', words: ['开关', '按钮', 'switch', 'button'] },
@@ -81,10 +98,8 @@ const RULES: { kind: SymbolKind; words: string[] }[] = [
  */
 export function classifyDevice(device: DeviceLike | null | undefined): SymbolKind | '' {
   if (!device) return ''
-  const functional = device.functional?.kind
-  if (functional === 'relay') return 'relay'
-  if (functional === 'switch') return 'switch'
-  if (functional === 'fuseBox') return 'fuse'
+  const functionalSymbol = FUNCTIONAL_SYMBOLS[(device.functional?.kind ?? '').trim()]
+  if (functionalSymbol) return functionalSymbol
   const text = `${device.category ?? ''} ${device.name ?? ''} ${device.tag ?? ''}`.toLowerCase()
   if (text.trim() === '') return 'load'
   for (const rule of RULES) {

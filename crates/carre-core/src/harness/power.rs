@@ -79,14 +79,11 @@ pub fn find_fuse<'a>(fuses: &'a [Fuse], key: &str) -> Option<&'a Fuse> {
     if key.is_empty() || is_constant_source(key) {
         return None;
     }
-    fuses
-        .iter()
-        .find(|fuse| fuse.id == key)
-        .or_else(|| {
-            fuses
-                .iter()
-                .find(|fuse| !fuse.code.trim().is_empty() && fuse.code.trim().eq_ignore_ascii_case(key))
-        })
+    fuses.iter().find(|fuse| fuse.id == key).or_else(|| {
+        fuses
+            .iter()
+            .find(|fuse| !fuse.code.trim().is_empty() && fuse.code.trim().eq_ignore_ascii_case(key))
+    })
 }
 
 /// 找接地点：先认 id，再认编号。
@@ -95,14 +92,11 @@ pub fn find_ground<'a>(grounds: &'a [GroundPoint], key: &str) -> Option<&'a Grou
     if key.is_empty() {
         return None;
     }
-    grounds
-        .iter()
-        .find(|ground| ground.id == key)
-        .or_else(|| {
-            grounds.iter().find(|ground| {
-                !ground.code.trim().is_empty() && ground.code.trim().eq_ignore_ascii_case(key)
-            })
+    grounds.iter().find(|ground| ground.id == key).or_else(|| {
+        grounds.iter().find(|ground| {
+            !ground.code.trim().is_empty() && ground.code.trim().eq_ignore_ascii_case(key)
         })
+    })
 }
 
 /// 界面上怎么称呼它：编号优先，没编号就退回 id（空着也能选中，不显示成空白）。

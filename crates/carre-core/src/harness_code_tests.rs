@@ -3,7 +3,8 @@
 use super::*;
 
 fn store(tag: &str) -> Store {
-    let base = std::env::temp_dir().join(format!("carre-harness-code-{}-{}", std::process::id(), tag));
+    let base =
+        std::env::temp_dir().join(format!("carre-harness-code-{}-{}", std::process::id(), tag));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).expect("建临时目录");
     Store::new(base.join("harness-codes"), base.join("harness-code.json"))
@@ -46,7 +47,11 @@ fn seeds_geely_book_with_the_seven_codes() {
     assert_eq!(eo.name, "发动机线束");
     assert!(eo.note.contains("4G15-D"), "{}", eo.note);
     let so = geely.entries.iter().find(|e| e.code == "SO").unwrap();
-    assert!(so.name.contains("底板线束") && so.name.contains("背门线束"), "{}", so.name);
+    assert!(
+        so.name.contains("底板线束") && so.name.contains("背门线束"),
+        "{}",
+        so.name
+    );
     let dr = geely.entries.iter().find(|e| e.code == "DR").unwrap();
     assert_eq!(dr.name, "门线束");
     assert!(dr.note.contains("四个车门"), "{}", dr.note);
@@ -71,7 +76,14 @@ fn seeding_keeps_user_edits() {
 fn save_generates_id_and_deduplicates_codes() {
     let store = store("save");
     let (id, warnings) = store
-        .save(&book("", vec![entry("en", "发动机"), entry("EN", "重复的"), entry("CA", "机舱")]))
+        .save(&book(
+            "",
+            vec![
+                entry("en", "发动机"),
+                entry("EN", "重复的"),
+                entry("CA", "机舱"),
+            ],
+        ))
         .expect("存");
     assert!(!id.is_empty());
     assert!(warnings.iter().any(|w| w.contains("重复")), "{warnings:?}");
@@ -111,7 +123,9 @@ fn cannot_delete_current_and_delete_moves_to_trash() {
     let err = store.delete(&current).expect_err("当前册不许删");
     assert!(err.contains("正在用"), "{err}");
 
-    store.save(&book("other", vec![entry("EN", "发动机")])).expect("存");
+    store
+        .save(&book("other", vec![entry("EN", "发动机")]))
+        .expect("存");
     let moved = store.delete("other").expect("删");
     assert!(moved.is_file());
     assert!(moved.starts_with(store.trash_dir()));
@@ -120,9 +134,17 @@ fn cannot_delete_current_and_delete_moves_to_trash() {
 #[test]
 fn switch_current_round_trips() {
     let store = store("switch");
-    store.save(&book("other", vec![entry("EN", "发动机")])).expect("存");
+    store
+        .save(&book("other", vec![entry("EN", "发动机")]))
+        .expect("存");
     assert_eq!(store.set_current("other").expect("切换"), "other");
     assert_eq!(store.current_id(), "other");
-    let ids: Vec<String> = store.list().unwrap().into_iter().filter(|b| b.current).map(|b| b.id).collect();
+    let ids: Vec<String> = store
+        .list()
+        .unwrap()
+        .into_iter()
+        .filter(|b| b.current)
+        .map(|b| b.id)
+        .collect();
     assert_eq!(ids, vec!["other"]);
 }

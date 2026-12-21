@@ -72,7 +72,11 @@ fn same_name_different_content_gets_a_suffix() {
     let first = copy_into(&dst, &a.join("图纸.pdf")).unwrap();
     let second = copy_into(&dst, &b.join("图纸.pdf")).unwrap();
     assert_eq!(first.file_name().unwrap(), "图纸.pdf");
-    assert_eq!(second.file_name().unwrap(), "图纸-2.pdf", "同名不同内容要错开");
+    assert_eq!(
+        second.file_name().unwrap(),
+        "图纸-2.pdf",
+        "同名不同内容要错开"
+    );
 
     for dir in [a, b, dst] {
         let _ = std::fs::remove_dir_all(dir);
@@ -116,7 +120,12 @@ fn add_in_link_mode_only_records_paths() {
 
 #[test]
 fn add_rejects_a_missing_file_instead_of_attaching_nothing() {
-    let err = add("任意页", AttachMode::Link, &["C:/根本没有这个文件.pdf".to_string()]).unwrap_err();
+    let err = add(
+        "任意页",
+        AttachMode::Link,
+        &["C:/根本没有这个文件.pdf".to_string()],
+    )
+    .unwrap_err();
     assert!(err.contains("找不到这个文件"), "{err}");
     assert!(add("任意页", AttachMode::Link, &[]).is_err());
 }

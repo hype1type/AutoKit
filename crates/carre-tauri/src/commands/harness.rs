@@ -54,7 +54,12 @@ fn invalid_owned(what: String) -> String {
 
 /// 一串问题折成一条错误：前几条全列，剩下的只报个数（一次给二十条反而看不清）。
 fn problems_message(problems: &[String]) -> String {
-    let mut message = problems.iter().take(6).cloned().collect::<Vec<_>>().join("\n");
+    let mut message = problems
+        .iter()
+        .take(6)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
     if problems.len() > 6 {
         message.push_str(&format!("\n…还有 {} 条", problems.len() - 6));
     }
@@ -127,16 +132,6 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
     harness.connectors.clear();
     for item in row.connectors {
         let connector = item.into_connector();
-        if connector.model.is_empty() {
-            return Err(bad(format!(
-                "{} 没有型号：接插件必须指向电器库里的一个件号",
-                if connector.code.is_empty() {
-                    "某个接插件"
-                } else {
-                    &connector.code
-                }
-            )));
-        }
         if connector.cavities == 0 {
             return Err(bad(format!(
                 "{} 的孔数是 0：孔位定义的行数靠它生成，先补孔数",
@@ -164,12 +159,55 @@ pub fn save(project: &str, row: HarnessDoc) -> CmdResult<HarnessRow> {
         return Err(invalid("分支段里有环：走向必须是一棵树，先去掉回边"));
     }
 
-    if before != harness {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+    // 已有接插件改了孔数（含绑定不同孔数的护套型号）：孔位表跟着长 / 缩。
+    // 先全部校验再落盘 —— 缩孔时被裁掉的孔如果填过内容或还有导线引用，整次保存拒绝，
+    // 不能留下「接插件已经 2 孔、3 号孔上的线还悬着」的半截数据。
+    let mut pin_updates: Vec<PinSet> = Vec::new();
+    for connector in &harness.connectors {
+        let Some(previous) = before.connector(&connector.id) else {
+            continue;
+        };
+        if previous.cavities == connector.cavities {
+            continue;
+        }
+        let mut set = harness.load_pins(&connector.id);
+        if set.configs.is_empty() {
+            continue;
+        }
+        let config = set.active_config();
+        let current = set.pins(&config).to_vec();
+        if current.is_empty() {
+            continue;
+        }
+        if current.len() as u32 > connector.cavities {
+            let wires = harness.load_wires();
+            let problems =
+                harness::pin_trim_problems(connector, &current, &wires, connector.cavities);
+            if !problems.is_empty() {
+                let label = if !connector.code.trim().is_empty() {
+                    connector.code.trim()
+                } else {
+                    connector.id.trim()
+                };
+                return Err(bad(format!(
+                    "{label} 的孔数从 {} 改成 {}，但多余孔位还在使用：\n{}",
+                    previous.cavities,
+                    connector.cavities,
+                    problems_message(&problems)
+                )));
+            }
+        }
+        set.ensure_pins(&config, connector.cavities);
+        pin_updates.push(set);
+    }
+
+    if before != harness || !pin_updates.is_empty() {
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     let head = harness::save(project.trim(), &harness).map_err(invalid_owned)?;
+    for set in &pin_updates {
+        harness.save_pins(set).map_err(invalid_owned)?;
+    }
     Ok(HarnessRow::of(&head))
 }
 
@@ -191,9 +229,7 @@ pub fn save_drawing_meta(
         .filter(|entry| !entry.is_blank())
         .collect();
     if before != harness {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     let progress = {
@@ -284,7 +320,10 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
     let connector = harness
         .connector(set.connector.trim())
         .ok_or_else(|| bad(format!("线束里没有接插件 {}", set.connector)))?;
-    let inner = set.configs.remove(harness::PinSet::DEFAULT_CONFIG).unwrap_or_default();
+    let inner = set
+        .configs
+        .remove(harness::PinSet::DEFAULT_CONFIG)
+        .unwrap_or_default();
     if inner.is_empty() {
         return Err(invalid("孔位表是空的：先按孔数铺行，再填功能"));
     }
@@ -295,7 +334,10 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
             return Err(invalid("有孔位没填孔号"));
         }
         if pin.state.trim().is_empty() {
-            return Err(bad(format!("{} 号孔没有状态：已用 / 空置 / 预留 三选一", pin.no)));
+            return Err(bad(format!(
+                "{} 号孔没有状态：已用 / 空置 / 预留 三选一",
+                pin.no
+            )));
         }
     }
     // 保险丝 / 接地点的引用当场校验：悬空引用看着像填好了（图上画着 F07，盒子里
@@ -335,17 +377,14 @@ pub fn save_pins(project: &str, harness_id: &str, mut set: PinSetRow) -> CmdResu
         connector: connector.id.clone(),
         configs: std::collections::BTreeMap::new(),
     };
-    saved.configs.insert(
-        harness::PinSet::DEFAULT_CONFIG.to_string(),
-        pins,
-    );
+    saved
+        .configs
+        .insert(harness::PinSet::DEFAULT_CONFIG.to_string(), pins);
     // 孔数变了就按新孔数重铺（保留同号孔上填过的东西）
     saved.ensure_pins(harness::PinSet::DEFAULT_CONFIG, connector.cavities);
     let existing = harness.load_pins(&connector.id);
     if existing != saved {
-        harness
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        harness.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness.save_pins(&saved).map_err(invalid_owned)?;
     let mut row = PinSetRow::of(&saved);
@@ -460,9 +499,7 @@ pub fn seed_tree(project: &str, harness_id: &str, force: bool) -> CmdResult<Tree
     harness.nodes = nodes;
     harness.segments = segments;
     if before != harness {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
@@ -522,9 +559,7 @@ pub fn save_tree(
     harness.nodes = nodes;
     harness.segments = segments;
     if before != harness {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     Ok(TreeDoc::of(&harness))
@@ -622,7 +657,10 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
                 }
             })
             .collect(),
-        orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),
+        orphans: orphans
+            .iter()
+            .map(|entry| MateRow::of(entry, &book))
+            .collect(),
         problems,
     })
 }
@@ -685,21 +723,15 @@ pub fn save_groups(project: &str, harness_id: &str, rows: Vec<GroupRow>) -> CmdR
     let mut wires = harness.load_wires();
     let cleared = harness::detach_missing(&groups, &mut wires);
 
-    let problems = harness::group_problems(
-        &groups,
-        &wires,
-        &harness.connectors,
-        &load_sets(&harness),
-    );
+    let problems =
+        harness::group_problems(&groups, &wires, &harness.connectors, &load_sets(&harness));
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
     }
 
     harness.groups = groups;
     if before != harness || cleared > 0 {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
     if cleared > 0 {
@@ -716,7 +748,11 @@ pub fn harness_list(_state: State<'_, AppState>, project: String) -> CmdResult<V
 }
 
 #[tauri::command]
-pub fn harness_load(_state: State<'_, AppState>, project: String, id: String) -> CmdResult<HarnessDoc> {
+pub fn harness_load(
+    _state: State<'_, AppState>,
+    project: String,
+    id: String,
+) -> CmdResult<HarnessDoc> {
     load(&project, &id)
 }
 
@@ -829,10 +865,7 @@ pub fn harness_devices(_state: State<'_, AppState>, project: String) -> CmdResul
 }
 
 #[tauri::command]
-pub fn harness_device_doc(
-    _state: State<'_, AppState>,
-    project: String,
-) -> CmdResult<DeviceDoc> {
+pub fn harness_device_doc(_state: State<'_, AppState>, project: String) -> CmdResult<DeviceDoc> {
     device_doc(&project)
 }
 
@@ -899,7 +932,11 @@ fn load_all(project: &str) -> (Vec<Harness>, Vec<String>) {
 pub fn catalog(project: &str) -> CmdResult<Vec<MateRow>> {
     let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
-    Ok(book.all().into_iter().map(|item| MateRow::of(item, &book)).collect())
+    Ok(book
+        .all()
+        .into_iter()
+        .map(|item| MateRow::of(item, &book))
+        .collect())
 }
 
 /// 连接页：配对表 + 配对问题 + 器件视角。
@@ -948,7 +985,10 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
                 }
             })
             .collect(),
-        orphans: orphans.iter().map(|entry| MateRow::of(entry, &book)).collect(),
+        orphans: orphans
+            .iter()
+            .map(|entry| MateRow::of(entry, &book))
+            .collect(),
     })
 }
 
@@ -957,10 +997,7 @@ pub fn trace(project: &str, harness_id: &str, connector: &str, pin: &str) -> Cmd
     let (all, _) = load_all(project);
     let book = harness::MateCatalog::of(&all);
     Ok(TraceDoc::of(&harness::trace_terminal(
-        &book,
-        harness_id,
-        connector,
-        pin,
+        &book, harness_id, connector, pin,
     )))
 }
 

@@ -47,8 +47,7 @@ fn make_png(path: &Path) {
     let img = image::RgbaImage::from_fn(40, 30, |x, y| {
         image::Rgba([(x * 6) as u8, (y * 8) as u8, 128, 255])
     });
-    img.save_with_format(path, image::ImageFormat::Png)
-        .unwrap();
+    img.save_with_format(path, image::ImageFormat::Png).unwrap();
 }
 
 /// 取二进制响应里的字节。
@@ -80,7 +79,10 @@ fn image_pipeline_round_trip() {
 
     // 1) 读字节：PNG 原样给前端
     let bytes = raw(api::read_image(part_img.display().to_string()).expect("读图失败"));
-    assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "PNG 应该原样返回");
+    assert!(
+        bytes.starts_with(&[0x89, b'P', b'N', b'G']),
+        "PNG 应该原样返回"
+    );
     assert_eq!(png_size(&bytes), (40, 30));
 
     // 2) 三个槽位：两个有图，一个缺
@@ -94,7 +96,10 @@ fn image_pipeline_round_trip() {
     // 3) 旋转角写进 image_rotation.json，重启后还能读回来
     let key = bundle.slots[0].path.clone().unwrap();
     api::set_rotation(key.clone(), 90).expect("写旋转角失败");
-    let rotation_file = base.join("carre").join("config").join("image_rotation.json");
+    let rotation_file = base
+        .join("carre")
+        .join("config")
+        .join("image_rotation.json");
     assert!(
         rotation_file.is_file(),
         "旋转角应该落在 core 的 image_rotation.json"
@@ -124,17 +129,27 @@ fn image_pipeline_round_trip() {
         None,
     )
     .expect("裁剪失败");
-    assert!(name.contains("裁剪"), "裁剪结果的文件名要带「-裁剪」：{name}");
+    assert!(
+        name.contains("裁剪"),
+        "裁剪结果的文件名要带「-裁剪」：{name}"
+    );
     let after = api::slots(&state, "Q676");
     let cropped_path = after.slots[2].path.clone().expect("裁剪后规格槽位应该有图");
     let cropped = raw(api::read_image(cropped_path).unwrap());
-    assert_eq!(png_size(&cropped), (20, 12), "裁出来的尺寸应该正好是框选的大小");
+    assert_eq!(
+        png_size(&cropped),
+        (20, 12),
+        "裁出来的尺寸应该正好是框选的大小"
+    );
 
     // 5) 摘图 → 进回收站 → 挂回去
     let moved = api::detach(&state, "Q676", "规格")
         .expect("摘图失败")
         .expect("摘图后应该留下回收站文件");
-    assert!(Path::new(&moved).is_file(), "摘下来的文件应该还在（回收站）");
+    assert!(
+        Path::new(&moved).is_file(),
+        "摘下来的文件应该还在（回收站）"
+    );
     assert!(
         api::slots(&state, "Q676").slots[2].path.is_none(),
         "摘图后这个槽位应当是缺图状态"

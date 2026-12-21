@@ -10,7 +10,7 @@ use std::io::Cursor;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 use crate::state::AppState;
 
 /// 往系统剪贴板写一段文本（复制编号 / 复制清单 / 复制解析结果都走它）。

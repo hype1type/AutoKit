@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWind
 use carre_core::pdf::{PdfDoc, PdfPrefs};
 use carre_core::specs;
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 use crate::state::AppState;
 
 /// 裁剪时重新渲染用的倍率：屏幕上按 1.2 倍看，裁的时候按 2.6 倍出图。
@@ -270,15 +270,7 @@ pub async fn pdf_crop_to_slot<R: Runtime>(
 ) -> CmdResult<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        crop_to_slot_impl(
-            &state,
-            &code,
-            &slot,
-            &path,
-            index,
-            &rect,
-            note.as_deref(),
-        )
+        crop_to_slot_impl(&state, &code, &slot, &path, index, &rect, note.as_deref())
     })
     .await
     .map_err(|e| format!("PDF 裁剪线程异常：{e}"))?
@@ -299,7 +291,10 @@ pub fn crop_to_slot_impl(
     }
     let doc = PdfDoc::open(&path)?;
     let rendered = doc.render(index, CROP_SCALE)?;
-    let (iw, ih) = (rendered.image.width() as f64, rendered.image.height() as f64);
+    let (iw, ih) = (
+        rendered.image.width() as f64,
+        rendered.image.height() as f64,
+    );
 
     // 比例夹在 0~1：鼠标拖到画面外时不能信前端给的数
     let fx = rect.x.clamp(0.0, 1.0);
@@ -327,9 +322,8 @@ pub fn crop_to_slot_impl(
         .save_with_format(&temp, image::ImageFormat::Png)
         .map_err(|e| context("写裁剪结果失败", e))?;
 
-    let name = crate::commands::image::crop_file_name(&specs::default_image_name(
-        code, slot, &source,
-    ));
+    let name =
+        crate::commands::image::crop_file_name(&specs::default_image_name(code, slot, &source));
     let detail = note.map(|n| n.to_string()).unwrap_or_else(|| {
         format!(
             "PDF 裁剪（{cw}×{ch} · {} 第 {} 页）",

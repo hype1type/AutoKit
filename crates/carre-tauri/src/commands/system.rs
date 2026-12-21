@@ -27,7 +27,6 @@ pub fn read_text_file(path: String, max_bytes: Option<u64>) -> CmdResult<String>
     Ok(text.trim_start_matches('\u{feff}').to_string())
 }
 
-
 /// 把一个**文本文件**写到用户刚在「另存为」里选好的位置（表格块导出 CSV 用）。
 ///
 /// 和读一样收紧：只收文本、限个大小。路径由对话框给，后端不自己拼路径 ——

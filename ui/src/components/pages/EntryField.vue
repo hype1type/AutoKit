@@ -19,6 +19,7 @@ import { computed } from 'vue'
 import { Files, Plus } from '@element-plus/icons-vue'
 
 import type { BlockDef } from '../../api/pages'
+import DraftInput from '../common/DraftInput.vue'
 import { blockIcon } from '../../ui/blockIcons'
 import { specialField } from '../../ui/blockKinds'
 import { blockStyleVars } from '../../ui/blockStyle'
@@ -186,11 +187,11 @@ function selectTone(text: string): 'ok' | 'warn' | 'bad' | 'accent' {
       @update:model-value="api.setText(block.键, String($event ?? ''))"
     />
 
-    <el-input
+    <DraftInput
       v-else-if="block.类型 === '数值'"
       :model-value="api.textOf(block.键)"
-      type="number"
-      @update:model-value="api.setNumber(block.键, String($event ?? ''))"
+      inputmode="decimal"
+      @update:model-value="(value: string) => api.setNumber(block.键, value)"
     />
 
     <el-date-picker

@@ -50,7 +50,9 @@ pub struct WireEnd {
 impl WireEnd {
     /// 什么都没选（新加的行）。
     pub fn is_empty(&self) -> bool {
-        self.connector.trim().is_empty() && self.pin.trim().is_empty() && self.node.trim().is_empty()
+        self.connector.trim().is_empty()
+            && self.pin.trim().is_empty()
+            && self.node.trim().is_empty()
     }
 
     /// `node` 上有落点（并接点、搭铁点都算）。
@@ -203,13 +205,16 @@ pub fn splice_uses(nodes: &[Node], wires: &[Wire], connectors: &[Connector]) -> 
             let code = connectors
                 .iter()
                 .find(|item| item.id == other.connector.trim())
-                .map_or_else(|| other.connector.trim().to_string(), |item| {
-                    if item.code.trim().is_empty() {
-                        item.id.clone()
-                    } else {
-                        item.code.clone()
-                    }
-                });
+                .map_or_else(
+                    || other.connector.trim().to_string(),
+                    |item| {
+                        if item.code.trim().is_empty() {
+                            item.id.clone()
+                        } else {
+                            item.code.clone()
+                        }
+                    },
+                );
             row.connectors.push(code);
         }
     }

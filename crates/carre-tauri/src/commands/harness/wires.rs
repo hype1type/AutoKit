@@ -186,9 +186,7 @@ pub fn save_wires(
 
     harness.nodes = all_nodes;
     if before != harness || before_wires != wires {
-        before
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness.save().map_err(invalid_owned)?;
     harness.save_wires(&wires).map_err(invalid_owned)?;
@@ -203,9 +201,7 @@ pub fn restore_wires(project: &str, harness_id: &str, stamp: &str) -> CmdResult<
     let harness = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let wires = harness.snapshot(stamp.trim()).map_err(invalid_owned)?;
     if harness.load_wires() != wires {
-        harness
-            .snapshot_before_change()
-            .map_err(invalid_owned)?;
+        harness.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness.save_wires(&wires).map_err(invalid_owned)?;
     let power = harness::load_power(project.trim());

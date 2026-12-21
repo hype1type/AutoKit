@@ -139,6 +139,80 @@ fn used_pins(connectors: &[Connector], sets: &[PinSet]) -> BTreeSet<(String, Str
     out
 }
 
+/// 缩孔前检查哪些孔会被裁掉、其中有没有还在用的。
+///
+/// 「孔数先行」的未绑定接插件绑定护套型号时，型号孔数可能比当前少；
+/// 空置 / 预留且没有导线引用的多余孔可以裁掉，但**填过内容或还有导线指着的孔
+/// 绝不能悄悄删** —— 删了会让导线端点悬空、填过的信号丢失。
+///
+/// 返回给人看的中文问题列表；空 = 可以安全裁掉。
+pub fn pin_trim_problems(
+    connector: &Connector,
+    pins: &[Pin],
+    wires: &[Wire],
+    cavities: u32,
+) -> Vec<String> {
+    let keep: BTreeSet<String> = pin_numbers(cavities).into_iter().collect();
+    let label = if !connector.code.trim().is_empty() {
+        connector.code.trim()
+    } else if !connector.name.trim().is_empty() {
+        connector.name.trim()
+    } else if !connector.id.trim().is_empty() {
+        connector.id.trim()
+    } else {
+        "接插件"
+    };
+    let mut problems = Vec::new();
+    for pin in pins.iter().filter(|pin| !keep.contains(&pin.no)) {
+        let mut reasons = Vec::new();
+        let has_content = PinState::parse(&pin.state) == PinState::Used
+            || !pin.signal.trim().is_empty()
+            || !pin.code.trim().is_empty()
+            || !pin.desc.trim().is_empty()
+            || !pin.desc_src.trim().is_empty()
+            || !pin.kind.trim().is_empty()
+            || !pin.dir.trim().is_empty()
+            || pin.current_ma.is_some()
+            || pin.wire.is_some()
+            || !pin.terminal.trim().is_empty()
+            || !pin.fuse.trim().is_empty()
+            || !pin.ground.trim().is_empty()
+            || !pin.device_id.trim().is_empty()
+            || !pin.device_port.trim().is_empty()
+            || !pin.remark.trim().is_empty();
+        if has_content {
+            reasons.push("已填了内容或状态是「已用」".to_string());
+        }
+        let wired: Vec<String> = wires
+            .iter()
+            .enumerate()
+            .filter(|(_, wire)| {
+                (wire.from_connector == connector.id && wire.from_pin == pin.no)
+                    || (wire.to_connector == connector.id && wire.to_pin == pin.no)
+            })
+            .map(|(index, wire)| {
+                let no = wire.no.trim();
+                if no.is_empty() {
+                    format!("第 {} 行", index + 1)
+                } else {
+                    no.to_string()
+                }
+            })
+            .collect();
+        if !wired.is_empty() {
+            reasons.push(format!("还有导线引用（{}）", wired.join("、")));
+        }
+        if !reasons.is_empty() {
+            problems.push(format!(
+                "{label}：{} 号孔{}，不能随缩孔裁掉",
+                pin.no,
+                reasons.join("，")
+            ));
+        }
+    }
+    problems
+}
+
 /// 节点 id 集合（并接点端点要靠它判「这个并接点还在不在」）。
 fn node_ids(nodes: &[Node]) -> BTreeSet<&str> {
     nodes
@@ -209,8 +283,7 @@ pub fn wire_stats(
             Some(_) if wire.length_src.trim().is_empty() => out.no_length_src += 1,
             Some(_) => {}
         }
-        if !end_ok(wire, true, &used, &live, grounds)
-            || !end_ok(wire, false, &used, &live, grounds)
+        if !end_ok(wire, true, &used, &live, grounds) || !end_ok(wire, false, &used, &live, grounds)
         {
             out.dangling += 1;
         }
@@ -282,15 +355,15 @@ pub fn wire_problems(
             problems.push(format!("{name}：起点和终点是同一个孔"));
         }
         if wire.length_mm.is_some() && wire.length_src.trim().is_empty() {
-            problems.push(format!(
-                "{name}：填了长度但没写来源（实测 / 计算 / 估算）"
-            ));
+            problems.push(format!("{name}：填了长度但没写来源（实测 / 计算 / 估算）"));
         }
     }
 
     for (no, count) in &seen {
         if *count > 1 {
-            problems.push(format!("线号 {no} 有 {count} 根：线号是这根线的钥匙，必须唯一"));
+            problems.push(format!(
+                "线号 {no} 有 {count} 根：线号是这根线的钥匙，必须唯一"
+            ));
         }
     }
     problems

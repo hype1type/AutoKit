@@ -92,7 +92,10 @@ pub fn auto_diameter(catalog: &Catalog, model: &str) -> Option<String> {
     }
     let code = catalog_code_of(catalog, model);
     // 名称用来判断「是不是螺钉」：自攻螺钉的规格代号少了小数点（`35` = `3.5`）
-    let mut noun = catalog.get(&code).map(|e| e.name.clone()).unwrap_or_default();
+    let mut noun = catalog
+        .get(&code)
+        .map(|e| e.name.clone())
+        .unwrap_or_default();
     let parsed = crate::parser::parse_code(model, Some(catalog));
     let mut size = parsed.get("尺寸规格代号").trim().to_string();
     if size.is_empty() {
@@ -285,9 +288,15 @@ mod tests {
         // 目录里那三种自攻写法：自钻自攻、自攻锁紧、自攻螺钉组合件
         assert_eq!(screw_diameter("六角法兰面自钻自攻螺钉", "35"), "3");
         assert_eq!(screw_diameter("六角头自攻锁紧螺钉", "35"), "3");
-        assert_eq!(screw_diameter("十字槽盘头自攻螺钉和平垫圈组合件", "35"), "3");
+        assert_eq!(
+            screw_diameter("十字槽盘头自攻螺钉和平垫圈组合件", "35"),
+            "3"
+        );
         // 垫圈自己（名字里带「自攻螺钉」）不是螺钉
-        assert_eq!(screw_diameter("平垫圈 用于自攻螺钉和垫圈组合件", "35"), "35");
+        assert_eq!(
+            screw_diameter("平垫圈 用于自攻螺钉和垫圈组合件", "35"),
+            "35"
+        );
         // 机螺钉 / 紧定螺钉 / 螺母写 35 就是 35
         assert_eq!(screw_diameter("十字槽盘头螺钉", "35"), "35");
         assert_eq!(screw_diameter("内六角紧定螺钉", "63"), "63");

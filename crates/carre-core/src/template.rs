@@ -736,7 +736,6 @@ mod store;
 pub use recycle::*;
 pub use store::*;
 
-
 #[cfg(test)]
 #[path = "template_tests.rs"]
 mod tests;

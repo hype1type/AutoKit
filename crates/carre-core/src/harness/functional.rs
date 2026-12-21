@@ -12,7 +12,13 @@ use serde::{Deserialize, Serialize};
 use super::types::{Device, Fuse};
 
 /// 器件功能类型。空串 = 未定义（按黑盒处理）。
-pub const FUNCTIONAL_KINDS: [&str; 3] = ["relay", "switch", "fuseBox"];
+///
+/// 接插件和搭铁点已有独立模型（Connector / GroundPoint），不在这里重复建模；
+/// 其余会在原理图里出现的器件都给一个对外功能类型。
+pub const FUNCTIONAL_KINDS: [&str; 14] = [
+    "relay", "switch", "fuseBox", "fuse", "load", "motor", "lamp", "horn", "heater", "valve",
+    "source", "module", "sensor", "diode",
+];
 
 /// 器件的一个对外功能端口（不随接插件孔号变化）。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -54,7 +60,7 @@ pub struct SwitchPosition {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeviceFunctional {
-    /// `relay` / `switch` / `fuseBox`，空 = 未定义。
+    /// `FUNCTIONAL_KINDS` 里的值，空 = 未定义。
     pub kind: String,
     pub ports: Vec<FunctionalPort>,
     pub links: Vec<RelayLink>,
@@ -93,9 +99,9 @@ impl DeviceFunctional {
         for position in &mut self.positions {
             position.id = position.id.trim().to_string();
             position.name = position.name.trim().to_string();
-            position.closed.retain(|pair| {
-                !pair[0].trim().is_empty() && !pair[1].trim().is_empty()
-            });
+            position
+                .closed
+                .retain(|pair| !pair[0].trim().is_empty() && !pair[1].trim().is_empty());
             for pair in &mut position.closed {
                 pair[0] = pair[0].trim().to_string();
                 pair[1] = pair[1].trim().to_string();
@@ -110,7 +116,7 @@ impl DeviceFunctional {
         let kind = self.kind.trim();
         if kind.is_empty() {
             if !self.ports.is_empty() || !self.links.is_empty() || !self.positions.is_empty() {
-                out.push("填了功能端口 / 联动，但没选功能类型（继电器 / 开关）".to_string());
+                out.push("填了功能端口 / 联动，但没选功能类型".to_string());
             }
             return out;
         }
@@ -178,7 +184,10 @@ impl DeviceFunctional {
                             }
                         }
                         if pair[0] == pair[1] {
-                            out.push(format!("开关档位 {label} 有一对端口自己连自己：{}", pair[0]));
+                            out.push(format!(
+                                "开关档位 {label} 有一对端口自己连自己：{}",
+                                pair[0]
+                            ));
                         }
                     }
                 }
@@ -186,6 +195,36 @@ impl DeviceFunctional {
             "fuseBox" => {
                 if self.ports.is_empty() {
                     out.push("配电盒功能至少需要一个输入 / 输出端口".to_string());
+                }
+            }
+            "fuse" => {
+                if self.ports.len() < 2 {
+                    out.push("保险丝功能至少需要输入、输出两个端口".to_string());
+                }
+            }
+            "diode" => {
+                if self.ports.len() < 2 {
+                    out.push("二极管功能至少需要阳极、阴极两个端口".to_string());
+                }
+            }
+            "source" => {
+                if self.ports.is_empty() {
+                    out.push("电源功能至少需要一个对外端口".to_string());
+                }
+            }
+            "module" => {
+                if self.ports.is_empty() {
+                    out.push("控制器 / 模块功能至少需要一个端口".to_string());
+                }
+            }
+            "sensor" => {
+                if self.ports.is_empty() {
+                    out.push("传感器功能至少需要一个端口（供电 / 地 / 信号）".to_string());
+                }
+            }
+            "load" | "motor" | "lamp" | "horn" | "heater" | "valve" => {
+                if self.ports.is_empty() {
+                    out.push("负载功能至少需要一个对外端口".to_string());
                 }
             }
             _ => {}
@@ -302,7 +341,10 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
 }
 
 /// 孔位表上的器件端口绑定校验（挡保存）：引用的器件必须存在、端口必须在器件的功能定义里。
-pub fn pin_binding_problems(devices: &[Device], bindings: &[(String, String, String)]) -> Vec<String> {
+pub fn pin_binding_problems(
+    devices: &[Device],
+    bindings: &[(String, String, String)],
+) -> Vec<String> {
     // bindings: (位置标签, device_id, device_port)
     let mut out = Vec::new();
     for (label, device_id, device_port) in bindings {

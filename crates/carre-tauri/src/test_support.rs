@@ -39,7 +39,12 @@ pub fn home() -> &'static Path {
         let _ = std::fs::remove_dir_all(&base);
         copy_dir(&fixture_dir(), &base);
         // 运行期会往这几个目录写东西，fixture 里没有就先建出来
-        for sub in ["carre/config", "carre/data/pages", "carre/data/templates", "carre/logs"] {
+        for sub in [
+            "carre/config",
+            "carre/data/pages",
+            "carre/data/templates",
+            "carre/logs",
+        ] {
             let _ = std::fs::create_dir_all(base.join(sub));
         }
 
@@ -77,7 +82,8 @@ pub fn harness_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|err| err.into_inner())
 }
 
-fn copy_dir(from: &Path, to: &Path) {    let Ok(entries) = std::fs::read_dir(from) else {
+fn copy_dir(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
         return;
     };
     for entry in entries.flatten() {
@@ -88,7 +94,11 @@ fn copy_dir(from: &Path, to: &Path) {    let Ok(entries) = std::fs::read_dir(fro
             copy_dir(&path, &target);
         } else if std::fs::copy(&path, &target).is_err() {
             // fixture 里的文件必须都能拷；拷不动说明路径算错了
-            panic!("fixture 拷贝失败：{} → {}", path.display(), target.display());
+            panic!(
+                "fixture 拷贝失败：{} → {}",
+                path.display(),
+                target.display()
+            );
         }
     }
 }

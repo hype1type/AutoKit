@@ -241,8 +241,7 @@ pub fn update<T>(
     let out = f(&mut template)?;
     // 改名叫另一个名字时要写到新路径，顺手把旧文件删掉（留着列表里会多一条）
     let saved = template_path(&template.name)?;
-    let after =
-        serde_json::to_vec_pretty(&template).map_err(|e| format!("模板序列化失败：{e}"))?;
+    let after = serde_json::to_vec_pretty(&template).map_err(|e| format!("模板序列化失败：{e}"))?;
     // 闭包没改内容就不写盘（同 `page::update`：别把修改时间顶新）
     if saved == old_path && before.as_deref() == Some(after.as_slice()) {
         return Ok(out);

@@ -214,7 +214,7 @@ function targetText(row: DevicePinRow): string {
             :key="`${item.harnessId}/${item.id}`"
             type="button"
             class="a-conn-pill conn"
-            :title="`打开线束 ${item.harnessCode} · ${item.code} · ${item.model || '未选型号'}`"
+            :title="`打开线束 ${item.harnessCode} · ${item.code} · ${item.model || '未绑定型号'}`"
             @click="emit('open-connector', item)"
           >
             <span class="harness">{{ item.harnessCode }}</span>

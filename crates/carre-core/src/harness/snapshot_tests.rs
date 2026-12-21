@@ -110,7 +110,10 @@ fn snapshot_only_when_content_changed_and_round_trips() {
 
     item.name = "第二版".to_string();
     item.save().expect("存第二版");
-    let second = item.snapshot_before_change().expect("第二份").expect("有变化");
+    let second = item
+        .snapshot_before_change()
+        .expect("第二份")
+        .expect("有变化");
     assert_ne!(first, second);
 
     let history = item.harness_history();
@@ -136,10 +139,12 @@ fn restore_restores_meta_pins_wires_and_keeps_current_snapshot() {
         .expect("写导线");
 
     // 先留一份原始状态，再改 meta / 孔位 / 导线 / 加一个接插件
-    let first = item.snapshot_before_change().expect("拍原始状态").expect("有内容");
+    let first = item
+        .snapshot_before_change()
+        .expect("拍原始状态")
+        .expect("有内容");
     item.name = "改坏版".to_string();
-    item.connectors
-        .push(connector("c-0002", "HX-0001.C02", 2));
+    item.connectors.push(connector("c-0002", "HX-0001.C02", 2));
     item.save().expect("存 meta");
     let mut set2 = pins("c-0001", 2);
     set2.configs
@@ -164,10 +169,7 @@ fn restore_restores_meta_pins_wires_and_keeps_current_snapshot() {
 
     let history = restored.harness_history();
     assert_eq!(history.current.name, "原始版");
-    assert!(
-        history.entries.len() >= 2,
-        "恢复前当前状态也要留一份快照"
-    );
+    assert!(history.entries.len() >= 2, "恢复前当前状态也要留一份快照");
     assert!(
         history.entries.iter().any(|entry| entry.name == "改坏版"),
         "恢复前被覆盖的那一版应能从历史里找回"
@@ -240,10 +242,7 @@ fn diff_lists_meta_connector_pin_wire_and_tree_changes() {
         at: "2026-12-16 11:00:00".to_string(),
         meta: right,
         pins: vec![right_pins],
-        wires: vec![
-            right_wire,
-            wire("w-0002", "W0002", "c-0001", "c-0001"),
-        ],
+        wires: vec![right_wire, wire("w-0002", "W0002", "c-0001", "c-0001")],
     };
 
     let diff = left_version.diff(&right_version);

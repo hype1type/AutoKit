@@ -59,8 +59,7 @@ fn save(store: &Store) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;
     }
-    let mut text =
-        serde_json::to_string_pretty(store).map_err(|e| format!("序列化失败：{e}"))?;
+    let mut text = serde_json::to_string_pretty(store).map_err(|e| format!("序列化失败：{e}"))?;
     text.push('\n');
     carre_core::catalog::write_atomic(&path, text.as_bytes())
 }
@@ -105,7 +104,11 @@ pub fn check_set_match_param(code: String, param: String) -> Result<String, Stri
     crate::log_info!(
         "校核匹配参数：{} → {}",
         key_of(&code),
-        if saved.is_empty() { "（自动猜）" } else { &saved }
+        if saved.is_empty() {
+            "（自动猜）"
+        } else {
+            &saved
+        }
     );
     Ok(saved)
 }

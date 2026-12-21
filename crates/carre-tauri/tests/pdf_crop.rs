@@ -95,12 +95,21 @@ fn pdf_render_and_crop_to_slot() {
     assert!(name.contains("裁剪"), "文件名应该带「-裁剪」：{name}");
 
     // 4) 裁剪结果确实是一张图，且尺寸比整页小
-    let images = base.join("carre").join("data").join("specs").join("images").join("Q676");
+    let images = base
+        .join("carre")
+        .join("data")
+        .join("specs")
+        .join("images")
+        .join("Q676");
     let cropped = std::fs::read_dir(&images)
         .expect("图片目录应该建出来了")
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.file_name().map(|n| n.to_string_lossy().contains("裁剪")).unwrap_or(false))
+        .find(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().contains("裁剪"))
+                .unwrap_or(false)
+        })
         .expect("裁剪结果文件应该存在");
     let cropped_img = image::open(&cropped).expect("裁剪结果解不开");
     assert!(
@@ -128,17 +137,35 @@ fn pdf_render_and_crop_to_slot() {
         pdf::PdfSlotBatch {
             slot: "技术条件".to_string(),
             rects: vec![
-                pdf::PdfPageRect { page: 0, x: 0.05, y: 0.05, w: 0.5, h: 0.2 },
-                pdf::PdfPageRect { page: other_page, x: 0.05, y: 0.35, w: 0.5, h: 0.2 },
+                pdf::PdfPageRect {
+                    page: 0,
+                    x: 0.05,
+                    y: 0.05,
+                    w: 0.5,
+                    h: 0.2,
+                },
+                pdf::PdfPageRect {
+                    page: other_page,
+                    x: 0.05,
+                    y: 0.35,
+                    w: 0.5,
+                    h: 0.2,
+                },
             ],
         },
         pdf::PdfSlotBatch {
             slot: "规格".to_string(),
-            rects: vec![pdf::PdfPageRect { page: 0, x: 0.5, y: 0.6, w: 0.3, h: 0.2 }],
+            rects: vec![pdf::PdfPageRect {
+                page: 0,
+                x: 0.5,
+                y: 0.6,
+                w: 0.3,
+                h: 0.2,
+            }],
         },
     ];
-    let rows = pdf::attach_rects(&state, "Q676", &info.path, Some(503), &batches)
-        .expect("多框挂图失败");
+    let rows =
+        pdf::attach_rects(&state, "Q676", &info.path, Some(503), &batches).expect("多框挂图失败");
     assert_eq!(rows.len(), 2, "两个槽位各出一行结果");
     assert_eq!(rows[0].slot, "技术条件");
     assert_eq!(rows[0].count, 2);

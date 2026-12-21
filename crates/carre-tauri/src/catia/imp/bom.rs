@@ -44,9 +44,7 @@
 use std::collections::HashSet;
 
 use windows::core::{BSTR, GUID};
-use windows::Win32::System::Com::{
-    DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPPARAMS, IDispatch,
-};
+use windows::Win32::System::Com::{IDispatch, DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPPARAMS};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_DISPATCH, VT_I4};
 
 use carre_core::bom::{merge_key, RawNode};
@@ -68,12 +66,17 @@ const MAX_DEPTH: i32 = 12;
 pub fn read(expand: bool) -> Result<BomSnapshot, String> {
     let _scope = super::ComScope::new()?;
     let app = super::catia_app()?;
-    let doc = super::property_object(&app, "ActiveDocument")
-        .map_err(|_| "CATIA 里没有打开的文档。\n先在 CATIA 里打开要读的装配（.CATProduct）".to_string())?;
+    let doc = super::property_object(&app, "ActiveDocument").map_err(|_| {
+        "CATIA 里没有打开的文档。\n先在 CATIA 里打开要读的装配（.CATProduct）".to_string()
+    })?;
 
     let file = text_of(&doc, "Name").unwrap_or_default();
     if !file.to_lowercase().ends_with(".catproduct") {
-        let what = if file.is_empty() { "未命名文档".to_string() } else { file };
+        let what = if file.is_empty() {
+            "未命名文档".to_string()
+        } else {
+            file
+        };
         return Err(format!(
             "当前激活的是「{what}」，不是产品（.CATProduct）。\n产品结构只在 .CATProduct 里，先切到装配再读。"
         ));
@@ -94,7 +97,11 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
 
     crate::log_info!(
         "读 BOM：{file}（顶层 {count} 个实例，{}）",
-        if expand { "展开子件" } else { "只看顶层" }
+        if expand {
+            "展开子件"
+        } else {
+            "只看顶层"
+        }
     );
 
     let mut walk = Walk::default();
@@ -106,7 +113,10 @@ pub fn read(expand: bool) -> Result<BomSnapshot, String> {
         crate::log_info!("BOM 零件号诊断：{line}");
     }
     if walk.failed > 0 {
-        warnings.push(format!("有 {} 个实例读不出名字和零件号，已跳过", walk.failed));
+        warnings.push(format!(
+            "有 {} 个实例读不出名字和零件号，已跳过",
+            walk.failed
+        ));
     }
     crate::log_info!(
         "读 BOM 完成：{} 个实例（{} 个装配）",
@@ -369,7 +379,8 @@ fn number_of(
         walk.empty_samples.push(display(name));
     }
     if walk.trace.len() < 3 {
-        walk.trace.push(format!("{}〔{}〕", display(name), notes.join("；")));
+        walk.trace
+            .push(format!("{}〔{}〕", display(name), notes.join("；")));
     }
     String::new()
 }
@@ -378,7 +389,8 @@ fn number_of(
 fn takes_stem(walk: &mut Walk, name: &str, stem: String) -> String {
     walk.stem_number += 1;
     if walk.stem_samples.len() < 3 {
-        walk.stem_samples.push(format!("{} → {stem}", display(name)));
+        walk.stem_samples
+            .push(format!("{} → {stem}", display(name)));
     }
     stem
 }
@@ -394,8 +406,8 @@ fn takes_stem(walk: &mut Walk, name: &str, stem: String) -> String {
 /// （`.CATPart` / `.CATProduct`），否则「支架总成」会顺着这条路混进编号列。
 fn file_stem_of(reference: &IDispatch) -> Option<String> {
     if let Ok(parent) = super::property_object(reference, "Parent") {
-        if let Some(stem) = text_of(&parent, "Name")
-            .and_then(|name| carre_core::bom::document_stem_of(&name))
+        if let Some(stem) =
+            text_of(&parent, "Name").and_then(|name| carre_core::bom::document_stem_of(&name))
         {
             return Some(stem);
         }

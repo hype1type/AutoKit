@@ -18,7 +18,11 @@ use crate::state::AppState;
 use super::{invalid_owned, ConnectorOutlineRow, SchematicDocRow};
 
 /// 画一张回路图。`connector` 空 = 让后端挑一个。
-pub fn schematic_doc(project: &str, harness_id: &str, connector: &str) -> CmdResult<SchematicDocRow> {
+pub fn schematic_doc(
+    project: &str,
+    harness_id: &str,
+    connector: &str,
+) -> CmdResult<SchematicDocRow> {
     let item = harness::load_in(project.trim(), harness_id.trim()).map_err(invalid_owned)?;
     let outline: Vec<ConnectorOutlineRow> = harness::outline(&item)
         .iter()
@@ -59,7 +63,10 @@ pub fn harness_schematic(
 
 /// 读一条线束的原理图版面（图纸 / 泳道各一份坐标）。
 pub fn schematic_layout(project: &str, harness_id: &str) -> CmdResult<Value> {
-    Ok(harness::load_schematic_layout(project.trim(), harness_id.trim()))
+    Ok(harness::load_schematic_layout(
+        project.trim(),
+        harness_id.trim(),
+    ))
 }
 
 #[tauri::command]
@@ -79,5 +86,6 @@ pub fn harness_save_schematic_layout(
     harness_id: String,
     layout: Value,
 ) -> CmdResult<Value> {
-    harness::save_schematic_layout(project.trim(), harness_id.trim(), &layout).map_err(invalid_owned)
+    harness::save_schematic_layout(project.trim(), harness_id.trim(), &layout)
+        .map_err(invalid_owned)
 }

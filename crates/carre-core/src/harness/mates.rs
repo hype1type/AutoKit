@@ -279,7 +279,8 @@ fn pin_map_issue(pin_map: &str, cavities: u32) -> Option<String> {
         let Some((from, to)) = pair.split_once('-') else {
             return Some("看不懂：要写成 1-2,2-1".to_string());
         };
-        let (Ok(from_no), Ok(to_no)) = (from.trim().parse::<u32>(), to.trim().parse::<u32>()) else {
+        let (Ok(from_no), Ok(to_no)) = (from.trim().parse::<u32>(), to.trim().parse::<u32>())
+        else {
             return Some("里有不是数字的孔号".to_string());
         };
         if cavities > 0 && (from_no == 0 || from_no > cavities || to_no == 0 || to_no > cavities) {
@@ -340,7 +341,9 @@ pub fn trace_terminal(
 
     loop {
         if trace.hops.len() > 64 {
-            trace.notes.push("追了 64 站还没到底：数据可能成了环".to_string());
+            trace
+                .notes
+                .push("追了 64 站还没到底：数据可能成了环".to_string());
             break;
         }
         if !seen.insert(cursor.clone()) {
@@ -350,7 +353,9 @@ pub fn trace_terminal(
             break;
         }
         let Some(hop) = hop_at(catalog, &cursor.0, &cursor.1, &cursor.2, &arrive) else {
-            trace.notes.push(missing_note(catalog, &cursor.0, &cursor.1, &cursor.2));
+            trace
+                .notes
+                .push(missing_note(catalog, &cursor.0, &cursor.1, &cursor.2));
             break;
         };
         let (harness_code, connector_label) = (hop.harness.clone(), hop.connector.clone());
@@ -379,7 +384,9 @@ pub fn trace_terminal(
             break;
         }
         let Some(far_hop) = hop_at(catalog, &cursor.0, &far.0, &far.1, &wire.no) else {
-            trace.notes.push(missing_note(catalog, &cursor.0, &far.0, &far.1));
+            trace
+                .notes
+                .push(missing_note(catalog, &cursor.0, &far.0, &far.1));
             break;
         };
         let far_signal = far_hop.signal.clone();
@@ -387,7 +394,9 @@ pub fn trace_terminal(
 
         // ③ 跨线束的断点：配对件 + 信号名
         let Some(far_entry) = catalog.get(&cursor.0, &far.0) else {
-            trace.notes.push(format!("{harness_code} 里找不到 {} 这个接插件", far.0));
+            trace
+                .notes
+                .push(format!("{harness_code} 里找不到 {} 这个接插件", far.0));
             break;
         };
         let raw_mate = far_entry.mate.trim().to_string();
@@ -521,7 +530,10 @@ pub struct DeviceGroup {
 }
 
 /// 按器件分组；没挂器件的接插件（对接件 / 悬空端）单独留在 `orphans` 里。
-pub fn device_groups(catalog: &MateCatalog, devices: &[Device]) -> (Vec<DeviceGroup>, Vec<MateEntry>) {
+pub fn device_groups(
+    catalog: &MateCatalog,
+    devices: &[Device],
+) -> (Vec<DeviceGroup>, Vec<MateEntry>) {
     let mut groups: Vec<DeviceGroup> = devices
         .iter()
         .map(|device| DeviceGroup {

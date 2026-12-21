@@ -397,7 +397,7 @@ export interface SwitchPosition {
   closed: [string, string][]
 }
 
-/** 器件功能定义（2.2）：继电器 / 开关 / 配电盒的对外端口与联动。 */
+/** 器件功能定义（2.2）：继电器 / 开关 / 保险丝 / 负载 / 电源 / 控制器 / 传感器 / 二极管等对外端口与行为。 */
 export interface DeviceFunctional {
   kind: string
   ports: FunctionalPort[]

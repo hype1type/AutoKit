@@ -192,7 +192,12 @@ pub fn normalize_extras(
         if item.kind.is_empty() {
             item.kind = "卡扣".to_string();
         }
-        for field in [&mut item.code, &mut item.name, &mut item.orientation, &mut item.remark] {
+        for field in [
+            &mut item.code,
+            &mut item.name,
+            &mut item.orientation,
+            &mut item.remark,
+        ] {
             *field = field.trim().to_string();
         }
         item.segment_id = item.segment_id.trim().to_string();
@@ -240,7 +245,11 @@ pub fn extras_problems(
             .map(|seg| seg.length_mm)
     };
     for item in fixed_points {
-        let label = if item.name.is_empty() { &item.kind } else { &item.name };
+        let label = if item.name.is_empty() {
+            &item.kind
+        } else {
+            &item.name
+        };
         match seg_len(&item.segment_id) {
             None => problems.push(format!(
                 "固定点 {label} 没选分支段（或指向了不存在的段 {}）",
@@ -365,7 +374,11 @@ pub fn segment_table(harness: &Harness, wires: &[Wire]) -> Vec<SegmentTableRow> 
                 .iter()
                 .filter(|item| item.segment_id == seg.id)
                 .map(|item| {
-                    let name = if item.name.is_empty() { &item.kind } else { &item.name };
+                    let name = if item.name.is_empty() {
+                        &item.kind
+                    } else {
+                        &item.name
+                    };
                     match item.position_mm {
                         Some(pos) => format!("{name}@{pos}"),
                         None => name.clone(),
@@ -415,7 +428,8 @@ pub fn segment_table_csv(rows: &[SegmentTableRow]) -> String {
             value.to_string()
         }
     };
-    let mut lines = vec!["段号,起点,终点,长度(mm),长度来源,包扎方式,关联导线数,固定点,包覆".to_string()];
+    let mut lines =
+        vec!["段号,起点,终点,长度(mm),长度来源,包扎方式,关联导线数,固定点,包覆".to_string()];
     for row in rows {
         let cells = [
             row.id.clone(),
@@ -428,7 +442,13 @@ pub fn segment_table_csv(rows: &[SegmentTableRow]) -> String {
             row.fixed_summary.clone(),
             row.protection_summary.clone(),
         ];
-        lines.push(cells.iter().map(|cell| esc(cell)).collect::<Vec<_>>().join(","));
+        lines.push(
+            cells
+                .iter()
+                .map(|cell| esc(cell))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
     }
     format!("\u{feff}{}\r\n", lines.join("\r\n"))
 }

@@ -15,7 +15,7 @@ use carre_core::catalog::{Catalog, CatalogEntry};
 use carre_core::specs::{self, SpecBook, SpecView};
 use carre_core::standards::{self, CatalogGroup};
 
-use crate::error::{CmdResult, invalid};
+use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
 
 /// 目录里的一条 + 它在界面列表里要显示的分组与挂图状态。
@@ -199,7 +199,11 @@ pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<Cata
             if out.len() >= cap {
                 return out;
             }
-            let hay = format!("{} {}", entry.code.to_lowercase(), entry.name.to_lowercase());
+            let hay = format!(
+                "{} {}",
+                entry.code.to_lowercase(),
+                entry.name.to_lowercase()
+            );
             let hit = terms
                 .split_whitespace()
                 .all(|term| hay.contains(&term.to_lowercase()));
@@ -374,7 +378,10 @@ pub fn pick_options(state: State<'_, AppState>, code: String) -> PickOptions {
                         if value.is_empty() || sizes.iter().any(|item| item.value == value) {
                             continue;
                         }
-                        sizes.push(PickOption { value, note: String::new() });
+                        sizes.push(PickOption {
+                            value,
+                            note: String::new(),
+                        });
                     }
                 }
             }

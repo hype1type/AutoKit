@@ -27,7 +27,8 @@ fn wire_rows(id: &str) -> Vec<WireRow> {
 /// 一条两接插件、两根导线的线束（导线端点都在「已用」孔上）。
 fn wired(code: &str) -> (String, String, String) {
     let (id, first, second) = wired_harness(code);
-    save_wires(PROJECT, 
+    save_wires(
+        PROJECT,
         &id,
         vec![
             wire_row((&first, "1"), (&second, "1")),

@@ -258,14 +258,25 @@ fn add_extras(
     attachments: &[Attachment],
 ) {
     for item in fixed_points {
-        let kind = if item.kind.trim().is_empty() { "卡扣" } else { item.kind.trim() };
+        let kind = if item.kind.trim().is_empty() {
+            "卡扣"
+        } else {
+            item.kind.trim()
+        };
         let code = if item.code.trim().is_empty() {
-            gaps.push(format!("固定点 {}（{kind}）没填件号 —— 已按未填件号计入", item.id));
+            gaps.push(format!(
+                "固定点 {}（{kind}）没填件号 —— 已按未填件号计入",
+                item.id
+            ));
             "（未填件号）"
         } else {
             item.code.trim()
         };
-        let name = if item.name.trim().is_empty() { kind } else { item.name.trim() };
+        let name = if item.name.trim().is_empty() {
+            kind
+        } else {
+            item.name.trim()
+        };
         let used = if item.segment_id.trim().is_empty() {
             "整束".to_string()
         } else {
@@ -274,10 +285,21 @@ fn add_extras(
         add(buckets, kind, code, name, 1, &used);
     }
     for item in protections {
-        let kind = if item.material.trim().is_empty() { "胶带" } else { item.material.trim() };
-        let code = if item.spec.trim().is_empty() { "（未填规格）" } else { item.spec.trim() };
+        let kind = if item.material.trim().is_empty() {
+            "胶带"
+        } else {
+            item.material.trim()
+        };
+        let code = if item.spec.trim().is_empty() {
+            "（未填规格）"
+        } else {
+            item.spec.trim()
+        };
         if item.spec.trim().is_empty() {
-            gaps.push(format!("包覆 {}（{kind}）没填规格 —— 已按未填规格计入", item.id));
+            gaps.push(format!(
+                "包覆 {}（{kind}）没填规格 —— 已按未填规格计入",
+                item.id
+            ));
         }
         let name = if item.spec.trim().is_empty() {
             kind.to_string()
@@ -292,12 +314,27 @@ fn add_extras(
         add(buckets, kind, code, &name, 1, &used);
     }
     for item in attachments {
-        let kind = if item.kind.trim().is_empty() { "附件" } else { item.kind.trim() };
-        let code = if item.code.trim().is_empty() { "（未填件号）" } else { item.code.trim() };
+        let kind = if item.kind.trim().is_empty() {
+            "附件"
+        } else {
+            item.kind.trim()
+        };
+        let code = if item.code.trim().is_empty() {
+            "（未填件号）"
+        } else {
+            item.code.trim()
+        };
         if item.code.trim().is_empty() && item.name.trim().is_empty() {
-            gaps.push(format!("附件 {} 没有件号和名称 —— 已按未填件号计入", item.id));
+            gaps.push(format!(
+                "附件 {} 没有件号和名称 —— 已按未填件号计入",
+                item.id
+            ));
         }
-        let name = if item.name.trim().is_empty() { kind } else { item.name.trim() };
+        let name = if item.name.trim().is_empty() {
+            kind
+        } else {
+            item.name.trim()
+        };
         let qty = if item.qty == 0 { 1 } else { item.qty };
         add(buckets, kind, code, name, qty, "整束");
     }
@@ -388,11 +425,20 @@ pub fn to_csv(bom: &Bom) -> String {
             item.used_in.join(" "),
             item.remark.join(" "),
         ];
-        lines.push(cells.iter().map(|cell| escape(cell)).collect::<Vec<_>>().join(","));
+        lines.push(
+            cells
+                .iter()
+                .map(|cell| escape(cell))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
     }
     if !bom.gaps.is_empty() {
         lines.push(String::new());
-        lines.push(format!("# 缺项 {} 条（这些物料没算进去，补完数据再导一次）", bom.gaps.len()));
+        lines.push(format!(
+            "# 缺项 {} 条（这些物料没算进去，补完数据再导一次）",
+            bom.gaps.len()
+        ));
         for gap in &bom.gaps {
             lines.push(escape(gap));
         }

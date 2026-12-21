@@ -20,7 +20,7 @@ use std::path::Path;
 
 use zip::write::SimpleFileOptions;
 
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 
 /// 把一张表写进 xlsx。
 ///
@@ -47,8 +47,7 @@ pub fn write(path: &Path, sheet: &str, headers: &[String], rows: &[Vec<String>])
         zip.write_all(body.as_bytes())
             .map_err(|e| context("写 xlsx 内容失败", e))?;
     }
-    zip.finish()
-        .map_err(|e| context("打包 xlsx 失败", e))?;
+    zip.finish().map_err(|e| context("打包 xlsx 失败", e))?;
     crate::log_info!(
         "导出 XLSX：{} 行 × {} 列 → {}",
         rows.len(),
@@ -113,9 +112,7 @@ fn cell(row: usize, col: usize, value: &str) -> String {
 }
 
 fn row_xml(index: usize, cells: &[String], style: Option<u32>) -> String {
-    let style = style
-        .map(|id| format!(r#" s="{id}""#))
-        .unwrap_or_default();
+    let style = style.map(|id| format!(r#" s="{id}""#)).unwrap_or_default();
     let body: String = cells
         .iter()
         .enumerate()
@@ -173,7 +170,13 @@ fn workbook(sheet: &str) -> String {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheets><sheet name="{}" sheetId="1" r:id="rId1"/></sheets>
 </workbook>"#,
-        escape(&sheet.replace(['[', ']', ':', '*', '?', '/', '\\'], " ").chars().take(31).collect::<String>())
+        escape(
+            &sheet
+                .replace(['[', ']', ':', '*', '?', '/', '\\'], " ")
+                .chars()
+                .take(31)
+                .collect::<String>()
+        )
     )
 }
 

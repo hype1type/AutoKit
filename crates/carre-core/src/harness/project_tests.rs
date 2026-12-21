@@ -103,7 +103,10 @@ fn delete_project_moves_the_whole_tree_into_trash() {
     create(&project.id, "HX-0101", "发动机线束").expect("建线束");
     let moved = delete_project(&project.id).expect("删项目");
     assert!(moved.is_dir(), "整个目录要挪进回收站");
-    assert!(moved.starts_with(harness_root().join(".trash")), "回收站位置");
+    assert!(
+        moved.starts_with(harness_root().join(".trash")),
+        "回收站位置"
+    );
     assert!(!project_dir(&project.id).exists());
     assert!(load_projects().is_empty());
 }
@@ -132,7 +135,10 @@ fn same_harness_code_is_allowed_in_two_projects() {
     assert_eq!(load_index(&b.id).len(), 1);
     assert_eq!(load_index(&b.id)[0].id, second.id);
     // 按 id 找目录要能找到（配对件那种只有 id 的场景）
-    assert_eq!(harness_dir(&second.id), Some(project_dir(&b.id).join(&second.id)));
+    assert_eq!(
+        harness_dir(&second.id),
+        Some(project_dir(&b.id).join(&second.id))
+    );
 }
 
 #[test]
@@ -147,8 +153,12 @@ fn same_harness_code_is_allowed_twice_in_one_project() {
     assert_eq!(second.code, "EN");
     let rows = load_index(&a.id);
     assert_eq!(rows.len(), 2);
-    assert!(rows.iter().any(|r| r.id == first.id && r.name == "发动机线束"));
-    assert!(rows.iter().any(|r| r.id == second.id && r.name == "发动机线束（改款）"));
+    assert!(rows
+        .iter()
+        .any(|r| r.id == first.id && r.name == "发动机线束"));
+    assert!(rows
+        .iter()
+        .any(|r| r.id == second.id && r.name == "发动机线束（改款）"));
 }
 
 #[test]
@@ -238,7 +248,10 @@ fn derive_skips_trash() {
 
     let (copy, count) = derive_project(&src.id, "P02", "B").expect("派生");
     assert_eq!(count, 0, "回收站里的东西不该复制过去");
-    assert!(!project_dir(&copy.id).join(".trash").exists(), "整个 .trash 都跳过");
+    assert!(
+        !project_dir(&copy.id).join(".trash").exists(),
+        "整个 .trash 都跳过"
+    );
 }
 
 // ───────────────────────────── 重复 id ─────────────────────────────

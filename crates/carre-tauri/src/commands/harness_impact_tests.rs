@@ -9,7 +9,13 @@ use super::*;
 fn impact_lists_wires_and_pins_before_deleting() {
     let _guard = root();
     let (id, first, second) = wired_harness("T-IMPACT-001");
-    save_wires(PROJECT, &id, vec![wire_row((&first, "1"), (&second, "1"))], Vec::new()).expect("存导线");
+    save_wires(
+        PROJECT,
+        &id,
+        vec![wire_row((&first, "1"), (&second, "1"))],
+        Vec::new(),
+    )
+    .expect("存导线");
 
     let doc = impact(PROJECT, "connector", &first, &id).expect("查影响");
 
@@ -20,7 +26,11 @@ fn impact_lists_wires_and_pins_before_deleting() {
         .find(|item| item.kind == "导线")
         .expect("应报出导线");
     assert_eq!(line.level, "断引用");
-    assert!(line.detail.contains(':'), "要写清从哪孔到哪孔：{}", line.detail);
+    assert!(
+        line.detail.contains(':'),
+        "要写清从哪孔到哪孔：{}",
+        line.detail
+    );
     assert_eq!(doc.broken, 1);
     // wired_harness 把两个孔都填了信号名 → 孔位表会跟着删
     assert_eq!(doc.lost, 1);

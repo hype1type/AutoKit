@@ -15,8 +15,8 @@
 
 // 体积门禁：与 carre-app 一致（阈值在 rust/clippy.toml）。
 #![deny(clippy::too_many_lines, clippy::too_many_arguments)]
-pub mod audit;
 pub mod attach;
+pub mod audit;
 pub mod backup;
 pub mod block;
 pub mod block_group;
@@ -28,12 +28,12 @@ pub mod connector_code;
 pub mod constants;
 pub mod electric;
 pub mod enhance;
-pub mod harness;
-pub mod harness_code;
 pub mod entry_history;
 pub mod export;
 mod export_group;
 pub mod find;
+pub mod harness;
+pub mod harness_code;
 pub mod history;
 pub mod imaging;
 pub mod layout;
@@ -49,8 +49,8 @@ pub mod schema;
 pub mod specs;
 pub mod standards;
 pub mod storage;
-pub mod symbol_library;
 mod store;
+pub mod symbol_library;
 pub mod tabular;
 pub mod template;
 pub mod terminal;

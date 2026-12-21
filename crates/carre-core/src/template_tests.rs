@@ -172,7 +172,11 @@ fn old_widths_survive_a_rewrite_untouched() {
     save_template_to(&back, &path).unwrap();
     let after = std::fs::read_to_string(&path).unwrap();
     // 文件末尾会补一个换行（写文件的惯例），其余必须一字不差
-    assert_eq!(after.trim_end(), before.trim_end(), "老模板重存后内容应该完全没变");
+    assert_eq!(
+        after.trim_end(),
+        before.trim_end(),
+        "老模板重存后内容应该完全没变"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -297,11 +301,17 @@ fn duplicate_sub_keys_are_errors() {
     use crate::block::GroupPreset;
     let mut t = Template::blank("t");
     let index = t.add_block(BlockKind::Group(GroupPreset::Plain));
-    t.blocks[index].sub.push(BlockDef::new("件号", BlockKind::Text));
-    t.blocks[index].sub.push(BlockDef::new("件号", BlockKind::Text));
+    t.blocks[index]
+        .sub
+        .push(BlockDef::new("件号", BlockKind::Text));
+    t.blocks[index]
+        .sub
+        .push(BlockDef::new("件号", BlockKind::Text));
     let problems = t.validate();
     assert!(
-        problems.iter().any(|p| p.is_error() && p.text.contains("两个字段")),
+        problems
+            .iter()
+            .any(|p| p.is_error() && p.text.contains("两个字段")),
         "{problems:?}"
     );
 }
@@ -312,10 +322,14 @@ fn nested_group_or_table_is_an_error() {
     use crate::block::GroupPreset;
     let mut t = Template::blank("t");
     let index = t.add_block(BlockKind::Group(GroupPreset::Plain));
-    t.blocks[index].sub.push(BlockDef::new("内表", BlockKind::Table));
+    t.blocks[index]
+        .sub
+        .push(BlockDef::new("内表", BlockKind::Table));
     let problems = t.validate();
     assert!(
-        problems.iter().any(|p| p.is_error() && p.text.contains("只放录入型")),
+        problems
+            .iter()
+            .any(|p| p.is_error() && p.text.contains("只放录入型")),
         "{problems:?}"
     );
 }

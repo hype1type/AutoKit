@@ -201,7 +201,7 @@ const connectorCtx = computed(() =>
   connector.value
     ? {
         code: connector.value.code || '新接插件',
-        model: connector.value.model || '未选型号',
+        model: connector.value.model || '未绑定型号',
         cavities: connector.value.cavities,
         role: connector.value.role,
         sheets: connector.value.sheets,
@@ -410,11 +410,26 @@ function fillPinRow(row: PinRow): number {
   return fixed
 }
 
+function rowsOfPinSet(set: PinSetRow | null | undefined): PinRow[] {
+  if (!set) return []
+  const config = Object.keys(set.configs)[0] ?? '标准'
+  return set.configs[config] ?? []
+}
+
 /** 当前配置的孔位行（v1 只有「标准」，但取法按结构来，不写死）。 */
-const pins = computed(() => {
-  if (!pinSet.value) return []
-  const config = Object.keys(pinSet.value.configs)[0] ?? '标准'
-  return pinSet.value.configs[config] ?? []
+const pins = computed(() => rowsOfPinSet(pinSet.value))
+
+/**
+ * 属性弹窗要检查的那条接插件的孔位行。
+ *
+ * 正在编辑的可能是非当前选中的接插件（点目录行的铅笔不会切选中）：
+ * 当前选中的用内存里的 `pinSet`（可能有未保存改动），否则用 `draft.pins` 里那条。
+ */
+const editTargetPins = computed<PinRow[]>(() => {
+  const target = editTarget.value
+  if (!target?.id) return []
+  if (editIndex.value === activeIndex.value && pinSet.value?.connector === target.id) return pins.value
+  return rowsOfPinSet(draft.value?.pins.find((row) => row.connector === target.id))
 })
 
 /**
@@ -531,12 +546,22 @@ async function remove(): Promise<void> {
   }
 }
 
-/** 加一个接插件：型号从电器库的护套里选，孔数由型号带出。 */
-function addConnector(model: string): void {
+/**
+ * 加一个接插件：先定孔数，护套型号可选。
+ *
+ * 不选型号时建的是「未绑定型号」的占位接插件，孔位仍按孔数铺；
+ * 之后在属性弹窗里绑定护套型号，孔数会按型号的孔数保留同号孔并追加 / 裁掉多余孔。
+ */
+function addConnector(model: string, cavities: number): void {
   if (!draft.value) return
-  const part = housings.value.find((item) => item.code === model)
-  if (!part) {
-    toastError('先在电器库里录一个护套，再回这里选型号', '加接插件')
+  const count = Math.floor(Number(cavities))
+  if (!(count > 0)) {
+    toastError('孔数必须大于 0', '加接插件')
+    return
+  }
+  const part = model.trim() ? housings.value.find((item) => item.code === model) : null
+  if (model.trim() && !part) {
+    toastError('电器库里没有这个护套：先录进去，或者暂不绑定型号', '加接插件')
     return
   }
   const row: ConnectorRow = {
@@ -544,9 +569,9 @@ function addConnector(model: string): void {
     code: '',
     name: '',
     deviceId: '',
-    role: part.gender || '',
-    model: part.code,
-    cavities: part.cavities ?? 0,
+    role: part?.gender || '',
+    model: part?.code ?? '',
+    cavities: count,
     mate: '',
     pinMap: '',
     sheets: [],
@@ -1071,6 +1096,8 @@ watch(
       :harness-id="draft?.id ?? ''"
       :devices="pickers.devices.value"
       :mates="pickers.mates.value"
+      :pins="editTargetPins"
+      :wires="wires.rows.value"
       :create-device="pickers.createDevice"
       @save="applyConnector"
     />

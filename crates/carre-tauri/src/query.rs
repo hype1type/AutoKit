@@ -31,10 +31,7 @@ impl Query {
 
     /// 每一组拼回 core 认识的「空格分隔」形式。
     pub fn group_terms(&self) -> Vec<String> {
-        self.groups
-            .iter()
-            .map(|group| group.join(" "))
-            .collect()
+        self.groups.iter().map(|group| group.join(" ")).collect()
     }
 
     /// 一段文本是否命中：**任意一组**里的词全都出现。
@@ -99,7 +96,10 @@ mod tests {
         );
         assert!(query.matches("Q120 焊接螺柱"));
         assert!(query.matches("Q210 螺钉"));
-        assert!(!query.matches("Q120 螺钉"), "第一组缺「螺柱」、第二组缺「Q2」");
+        assert!(
+            !query.matches("Q120 螺钉"),
+            "第一组缺「螺柱」、第二组缺「Q2」"
+        );
     }
 
     #[test]
@@ -148,7 +148,10 @@ mod tests {
     }
 
     fn shared_cases() -> Vec<Case> {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/query_cases.json");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/query_cases.json"
+        );
         let text = std::fs::read_to_string(path).expect("读不到 testdata/query_cases.json");
         #[derive(serde::Deserialize)]
         struct File {

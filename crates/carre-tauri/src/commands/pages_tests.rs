@@ -19,12 +19,12 @@ fn kinds_are_unique_and_parseable() {
 fn kinds_include_action_and_parts_blocks() {
     let kinds = super::block_kinds();
     for wanted in ["标准件", "知识工程", "脚本", "CATIA宏", "复制", "判断"] {
-        assert!(kinds.iter().any(|kind| kind == wanted), "缺少「{wanted}」：{kinds:?}");
+        assert!(
+            kinds.iter().any(|kind| kind == wanted),
+            "缺少「{wanted}」：{kinds:?}"
+        );
     }
 }
-
-
-
 
 use super::*;
 
@@ -72,7 +72,10 @@ fn template_round_trips_through_serialization() {
     let back: Template = serde_json::from_str(&text).expect("反序列化模板失败");
     assert_eq!(tpl.name, back.name);
     assert_eq!(tpl.blocks.len(), back.blocks.len());
-    assert!(!tpl.blocks.is_empty(), "Clause 起点应该有块，否则这个用例什么也没验");
+    assert!(
+        !tpl.blocks.is_empty(),
+        "Clause 起点应该有块，否则这个用例什么也没验"
+    );
 }
 
 #[test]
@@ -85,7 +88,6 @@ fn entry_round_trips_through_serialization() {
     assert_eq!(back.title, "测试条目");
     assert_eq!(back.value("名称").and_then(|v| v.as_str()), Some("值"));
 }
-
 
 fn unique(prefix: &str) -> String {
     format!("{prefix}-{}", std::process::id())
@@ -144,7 +146,6 @@ fn legacy_page_gets_an_id_on_first_open() {
     assert_eq!(again.page.template_id, id);
 }
 
-
 /// 保存一次 = 把**旧的那一份**留档；同一内容重复保存不刷两条。
 #[test]
 fn save_keeps_the_previous_version() {
@@ -173,17 +174,16 @@ fn save_keeps_the_previous_version() {
     let old = entry_history::read(&page_name, &entry_id, &items[0].file).unwrap();
     assert_eq!(old.value("名称").and_then(|v| v.as_str()), Some("第一版"));
 
-    let payload = entry_history_restore(
-        page_name.clone(),
-        entry_id.clone(),
-        items[0].file.clone(),
-    )
-    .unwrap();
+    let payload =
+        entry_history_restore(page_name.clone(), entry_id.clone(), items[0].file.clone()).unwrap();
     let restored = payload
         .page
         .entries
         .iter()
         .find(|e| e.id == entry_id)
         .expect("还原后条目还在");
-    assert_eq!(restored.value("名称").and_then(|v| v.as_str()), Some("第一版"));
+    assert_eq!(
+        restored.value("名称").and_then(|v| v.as_str()),
+        Some("第一版")
+    );
 }

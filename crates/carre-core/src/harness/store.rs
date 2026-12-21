@@ -223,13 +223,16 @@ pub fn save_power(project: &str, power: &mut PowerSet) -> Result<(), String> {
     power
         .grounds
         .sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
-    power.boxes.sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    power
+        .boxes
+        .sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
     let doc = serde_json::json!({
         "保险丝": power.fuses.iter().map(Fuse::to_json).collect::<Vec<_>>(),
         "接地点": power.grounds.iter().map(GroundPoint::to_json).collect::<Vec<_>>(),
         "配电盒": power.boxes,
     });
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化电源数据失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化电源数据失败：{e}"))?;
     std::fs::create_dir_all(project_dir(project)).map_err(|e| format!("项目目录建不出来：{e}"))?;
     crate::catalog::write_atomic(&power_path(project), text.as_bytes())
 }

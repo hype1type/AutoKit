@@ -267,9 +267,7 @@ impl<'a> ScanCtx<'a> {
 ///
 /// 先数一遍图片总数（`read_dir` 递归，不读内容），进度条才是确定的；
 /// 然后两个目录各扫一遍，每 20 个文件汇报一次并查取消标志。
-pub fn scan_all_orphans_with(
-    on: &mut ScanProgress<'_>,
-) -> Result<Vec<OrphanFile>, String> {
+pub fn scan_all_orphans_with(on: &mut ScanProgress<'_>) -> Result<Vec<OrphanFile>, String> {
     let media_root = paths::pages_dir().join("media");
     let specs_root = paths::images_dir();
     let total = count_images(&media_root) + count_images(&specs_root);
@@ -286,7 +284,14 @@ pub fn scan_all_orphans_with(
 
     ctx.stage("收集规格分片引用…");
     let used = specs_referenced_images();
-    collect_unused(&specs_root, &specs_root, "specs/images", &used, &mut out, &mut ctx)?;
+    collect_unused(
+        &specs_root,
+        &specs_root,
+        "specs/images",
+        &used,
+        &mut out,
+        &mut ctx,
+    )?;
 
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(out)

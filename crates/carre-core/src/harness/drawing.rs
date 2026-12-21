@@ -153,5 +153,9 @@ impl RevisionEntry {
 }
 
 fn text(doc: &Value, key: &str) -> String {
-    doc.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    doc.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }

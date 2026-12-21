@@ -78,14 +78,16 @@ fn restore_whole_harness_version_brings_back_meta_pins_and_wires() {
     assert_eq!(wire_doc(PROJECT, &id).expect("读导线").wires.len(), 0);
     let pin_after = pins(PROJECT, &id, &first).expect("读孔位");
     assert_eq!(
-        pin_after.configs["标准"][0].signal,
-        "KL30",
+        pin_after.configs["标准"][0].signal, "KL30",
         "孔位也要回到快照里那一版"
     );
 
     let history_after = history(PROJECT, &id).expect("恢复后的历史");
     assert!(
-        history_after.entries.iter().any(|item| item.name == "改坏的名字"),
+        history_after
+            .entries
+            .iter()
+            .any(|item| item.name == "改坏的名字"),
         "恢复前那一版必须先留快照，不能丢"
     );
 }

@@ -728,9 +728,14 @@ mod tests {
             ..Default::default()
         }
         .to_value();
-        assert_eq!(back.get("follow_cursor").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            back.get("follow_cursor").and_then(|v| v.as_bool()),
+            Some(false)
+        );
         // 且不能被当成「未知键」塞进 extra 原样保留
-        assert!(!UiState::from_value(Some(&back)).extra.contains_key("follow_cursor"));
+        assert!(!UiState::from_value(Some(&back))
+            .extra
+            .contains_key("follow_cursor"));
     }
 
     #[test]
@@ -754,6 +759,9 @@ mod tests {
             ..Default::default()
         }
         .to_value();
-        assert_eq!(back.get("color_scheme").and_then(|v| v.as_str()), Some("amber"));
+        assert_eq!(
+            back.get("color_scheme").and_then(|v| v.as_str()),
+            Some("amber")
+        );
     }
 }

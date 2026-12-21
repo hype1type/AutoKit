@@ -150,7 +150,10 @@ fn parse_directive(line: &str) -> Option<(&'static str, &str)> {
     let line = line.trim_start();
     let body = if let Some(rest) = line.strip_prefix('\'') {
         rest
-    } else if line.get(..4).is_some_and(|head| head.eq_ignore_ascii_case("rem ")) {
+    } else if line
+        .get(..4)
+        .is_some_and(|head| head.eq_ignore_ascii_case("rem "))
+    {
         // `Rem` 后面跟空格才算注释，`Remark = 1` 不是
         line.get(4..)?
     } else {
@@ -315,8 +318,8 @@ pub fn read_bom(expand: bool) -> Result<BomSnapshot, String> {
 #[tauri::command]
 pub fn catia_macro_schema(script: String) -> Result<MacroSchema, String> {
     let (_dir, path) = resolve_macro(&script)?;
-    let bytes = std::fs::read(&path)
-        .map_err(|err| format!("读宏文件失败（{}）：{err}", path.display()))?;
+    let bytes =
+        std::fs::read(&path).map_err(|err| format!("读宏文件失败（{}）：{err}", path.display()))?;
     Ok(parse_macro_schema(&decode_text(&bytes)))
 }
 
@@ -331,10 +334,10 @@ mod imp {
     use std::path::Path;
     use std::time::Instant;
 
-    use windows::core::{BSTR, GUID, HSTRING, PCWSTR, Interface};
+    use windows::core::{Interface, BSTR, GUID, HSTRING, PCWSTR};
     use windows::Win32::System::Com::{
-        CoInitializeEx, CoUninitialize, CLSIDFromProgID, IDispatch, COINIT_MULTITHREADED,
-        DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPATCH_FLAGS, DISPPARAMS,
+        CLSIDFromProgID, CoInitializeEx, CoUninitialize, IDispatch, COINIT_MULTITHREADED,
+        DISPATCH_FLAGS, DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPPARAMS,
     };
     use windows::Win32::System::Ole::{
         GetActiveObject, SafeArrayCreateVector, SafeArrayDestroy, SafeArrayPutElement,
@@ -400,7 +403,11 @@ mod imp {
         let target = params.first().cloned().unwrap_or_default();
 
         let (dir, macro_path) = super::resolve_macro(script)?;
-        crate::log_info!("CATIA 宏：{}（库目录 {}）", macro_path.display(), dir.display());
+        crate::log_info!(
+            "CATIA 宏：{}（库目录 {}）",
+            macro_path.display(),
+            dir.display()
+        );
 
         // 上一次的结果文件必须先删掉，否则「这次没写」会被当成「上次的结论」。
         let result_path = std::env::temp_dir().join(RESULT_FILE);
@@ -460,9 +467,8 @@ mod imp {
         let mut message = compose_message(script, &target, matched, &by_field, elapsed_ms);
         if report.contains_key("cmd") {
             if command.is_empty() {
-                message.push_str(
-                    "；但居中命令一个都没被接受 —— 多半是装配设计工作台下不支持这个命令",
-                );
+                message
+                    .push_str("；但居中命令一个都没被接受 —— 多半是装配设计工作台下不支持这个命令");
             } else if command != "Hdr" {
                 message.push_str(&format!("；居中用的是备用命令（{command}）"));
             }
@@ -485,7 +491,6 @@ mod imp {
         })
     }
 
-
     /// 校验宏回写的结论：`ok` / `err` / `sel` 三个协议字段。
     ///
     /// 只有宏自己写了 `ok` 才判成败 —— 通用宏（只回写业务数据）不该因为没写 `ok`
@@ -497,7 +502,9 @@ mod imp {
                 let code = report.get("err").cloned().unwrap_or_default();
                 return Err(match code.as_str() {
                     "empty_target" => "查找值为空".to_string(),
-                    "no_active_document" => "CATIA 里没有打开的文档（先打开整车装配体）".to_string(),
+                    "no_active_document" => {
+                        "CATIA 里没有打开的文档（先打开整车装配体）".to_string()
+                    }
                     "no_selection_object" => "拿不到当前文档的 Selection".to_string(),
                     "not_found" => format!("没找到「{target}」：PartNumber 和 Name 都没命中"),
                     "item_failed" => "搜索结果取不回来（宏里 sel.Item(1) 失败）".to_string(),
@@ -510,7 +517,9 @@ mod imp {
             }
         }
 
-        let selected = report.get("sel").and_then(|text| text.parse::<usize>().ok());
+        let selected = report
+            .get("sel")
+            .and_then(|text| text.parse::<usize>().ok());
         if selected == Some(0) {
             return Err(format!(
                 "宏跑完了，但「{target}」没留在 CATIA 的选择集里（Selection.Add 被拒）。\n\
@@ -544,7 +553,6 @@ mod imp {
             format!("宏 {script} 已执行完成（{elapsed_ms} ms，参数「{target}」）")
         }
     }
-
 
     // ------------------------------------------------------------------ COM
 

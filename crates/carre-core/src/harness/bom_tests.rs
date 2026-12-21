@@ -107,7 +107,11 @@ fn expands_sheath_terminals_seals_and_plugs() {
     assert!(bom.gaps.is_empty(), "{:?}", bom.gaps);
 
     // 护套排在端子前面（照装配顺序）
-    let kinds: Vec<&str> = bom.materials.iter().map(|item| item.kind.as_str()).collect();
+    let kinds: Vec<&str> = bom
+        .materials
+        .iter()
+        .map(|item| item.kind.as_str())
+        .collect();
     assert_eq!(kinds.first(), Some(&"护套"));
 }
 
@@ -150,7 +154,9 @@ fn unknown_or_wrong_kind_model_is_reported() {
     let bom = bom_of(&[connector("DJ9999")], &[], &[], &electric);
     assert!(bom.materials.is_empty());
     assert!(
-        bom.gaps.iter().any(|gap| gap.contains("电器库里没有 DJ9999")),
+        bom.gaps
+            .iter()
+            .any(|gap| gap.contains("电器库里没有 DJ9999")),
         "{:?}",
         bom.gaps
     );
@@ -270,8 +276,16 @@ fn wires_group_by_gauge_and_report_missing_length() {
     assert_eq!(small.length_mm, 2000);
     assert_eq!(small.remark, vec!["实测", "计算"]);
 
-    assert!(bom.gaps.iter().any(|gap| gap.contains("没有长度")), "{:?}", bom.gaps);
-    assert!(bom.gaps.iter().any(|gap| gap.contains("没写来源")), "{:?}", bom.gaps);
+    assert!(
+        bom.gaps.iter().any(|gap| gap.contains("没有长度")),
+        "{:?}",
+        bom.gaps
+    );
+    assert!(
+        bom.gaps.iter().any(|gap| gap.contains("没写来源")),
+        "{:?}",
+        bom.gaps
+    );
 }
 
 /// 线径标签：存的是 `mm² × 100`，显示时要还原，且不留多余的零。

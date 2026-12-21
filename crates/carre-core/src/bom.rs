@@ -69,7 +69,11 @@ impl RawNode {
     }
 
     /// 装配：`children` 是这一层装的东西。
-    pub fn assembly(instance: impl Into<String>, part_number: impl Into<String>, children: Vec<RawNode>) -> Self {
+    pub fn assembly(
+        instance: impl Into<String>,
+        part_number: impl Into<String>,
+        children: Vec<RawNode>,
+    ) -> Self {
         Self {
             instance: instance.into(),
             part_number: part_number.into(),
@@ -158,7 +162,10 @@ fn flatten_into(nodes: &[Node], rows: &mut Vec<Row>, index: &mut Vec<(String, us
         let found = if node.part_number.is_empty() {
             None
         } else {
-            index.iter().find(|(seen, _)| *seen == lower).map(|(_, at)| *at)
+            index
+                .iter()
+                .find(|(seen, _)| *seen == lower)
+                .map(|(_, at)| *at)
         };
         match found {
             Some(at) => {
@@ -240,7 +247,10 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
             None
         } else {
             let lower = key.to_lowercase();
-            index.iter().find(|(seen, _)| *seen == lower).map(|(_, at)| *at)
+            index
+                .iter()
+                .find(|(seen, _)| *seen == lower)
+                .map(|(_, at)| *at)
         };
 
         if let Some(pos) = found {
@@ -252,7 +262,12 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
             }
             // 同号不同文件：两条都留着（路径页就是拿这个差异去核对的），
             // 比较时忽略大小写（Windows 路径）并去重，免得同一份出现两次
-            if !path.is_empty() && !group.paths.iter().any(|seen| seen.eq_ignore_ascii_case(&path)) {
+            if !path.is_empty()
+                && !group
+                    .paths
+                    .iter()
+                    .any(|seen| seen.eq_ignore_ascii_case(&path))
+            {
                 group.paths.push(path.clone());
             }
             let merged = absorb_name(&group.name, &name);
@@ -276,9 +291,21 @@ fn build_level(raw: &[RawNode], parent_total: usize, issues: &mut Issues) -> Vec
                 conflict: false,
                 count: 1,
                 assembly: item.assembly,
-                instances: if instance.is_empty() { Vec::new() } else { vec![instance] },
-                paths: if path.is_empty() { Vec::new() } else { vec![path] },
-                children_at: if item.children.is_empty() { None } else { Some(at) },
+                instances: if instance.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![instance]
+                },
+                paths: if path.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![path]
+                },
+                children_at: if item.children.is_empty() {
+                    None
+                } else {
+                    Some(at)
+                },
             });
         }
     }
@@ -404,7 +431,9 @@ fn absorb_name(current: &str, next: &str) -> String {
 fn instance_no_suffix(instance: &str) -> String {
     let trimmed = instance.trim();
     match trimmed.rsplit_once('.') {
-        Some((head, tail)) if !head.is_empty() && !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => {
+        Some((head, tail))
+            if !head.is_empty() && !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) =>
+        {
             head.to_string()
         }
         _ => trimmed.to_string(),

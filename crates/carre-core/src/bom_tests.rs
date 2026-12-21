@@ -33,9 +33,15 @@ fn merges_by_part_number_and_counts() {
 /// 行序按首次出现，不按零件号重排（图纸 BOM 就是装配顺序）。
 #[test]
 fn keeps_first_seen_order() {
-    let (rows, _) = one_level(vec![part("b.1", "Q9"), part("a.1", "Q1"), part("b.2", "Q9")]);
+    let (rows, _) = one_level(vec![
+        part("b.1", "Q9"),
+        part("a.1", "Q1"),
+        part("b.2", "Q9"),
+    ]);
     assert_eq!(
-        rows.iter().map(|row| row.part_number.as_str()).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|row| row.part_number.as_str())
+            .collect::<Vec<_>>(),
         vec!["Q9", "Q1"]
     );
 }
@@ -132,7 +138,10 @@ fn flatten_merges_names_across_assemblies() {
     ];
     let (nodes, _) = build(&tree);
     let rows = flatten(&nodes);
-    let bolt = rows.iter().find(|row| row.part_number == "Q1").expect("Q1 应在表里");
+    let bolt = rows
+        .iter()
+        .find(|row| row.part_number == "Q1")
+        .expect("Q1 应在表里");
     assert_eq!(bolt.name, "螺栓/垫圈");
     assert_eq!(bolt.quantity, 2);
 }
@@ -226,9 +235,11 @@ fn plain_parts_are_not_assemblies() {
 /// 同父下的同名实例并成一条，本层数量 = 出现次数。
 #[test]
 fn siblings_under_the_same_parent_are_merged() {
-    let (tree, _) = build(&[
-        asm("总成.1", "A", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
-    ]);
+    let (tree, _) = build(&[asm(
+        "总成.1",
+        "A",
+        vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")],
+    )]);
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].quantity, 1);
     let kids = &tree[0].children;
@@ -243,7 +254,11 @@ fn siblings_under_the_same_parent_are_merged() {
 #[test]
 fn same_part_under_different_assemblies_stays_apart() {
     let (tree, _) = build(&[
-        asm("支架总成.1", "A1", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")]),
+        asm(
+            "支架总成.1",
+            "A1",
+            vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")],
+        ),
         asm("门总成.1", "A2", vec![part("螺栓.1", "Q1")]),
     ]);
     assert_eq!(tree.len(), 2);
@@ -263,16 +278,24 @@ fn layer_quantity_and_total_are_both_reported() {
         "支架总成.1",
         "A",
         vec![
-            asm("分总成.1", "B", vec![
-                part("螺栓.1", "Q1"),
-                part("螺栓.2", "Q1"),
-                part("螺栓.3", "Q1"),
-            ]),
-            asm("分总成.2", "B", vec![
-                part("螺栓.1", "Q1"),
-                part("螺栓.2", "Q1"),
-                part("螺栓.3", "Q1"),
-            ]),
+            asm(
+                "分总成.1",
+                "B",
+                vec![
+                    part("螺栓.1", "Q1"),
+                    part("螺栓.2", "Q1"),
+                    part("螺栓.3", "Q1"),
+                ],
+            ),
+            asm(
+                "分总成.2",
+                "B",
+                vec![
+                    part("螺栓.1", "Q1"),
+                    part("螺栓.2", "Q1"),
+                    part("螺栓.3", "Q1"),
+                ],
+            ),
         ],
     )]);
     let b = &tree[0].children[0];
@@ -289,14 +312,14 @@ fn layer_quantity_and_total_are_both_reported() {
 /// 三层再乘：A 装 2 个 B，B 装 4 个 C，C 里 5 个螺钉 → 螺钉累计 40。
 #[test]
 fn totals_multiply_through_the_whole_chain() {
-    let c = |n: usize| asm(&format!("分总成.{n}"), "C", vec![part(&format!("螺钉.{n}"), "Q9")]);
-    let b = |n: usize| {
+    let c = |n: usize| {
         asm(
-            &format!("组件.{n}"),
-            "B",
-            vec![c(1), c(2), c(3), c(4)],
+            &format!("分总成.{n}"),
+            "C",
+            vec![part(&format!("螺钉.{n}"), "Q9")],
         )
     };
+    let b = |n: usize| asm(&format!("组件.{n}"), "B", vec![c(1), c(2), c(3), c(4)]);
     let (tree, _) = build(&[asm("总成.1", "A", vec![b(1), b(2)])]);
     let screw = &tree[0].children[0].children[0].children[0];
     assert_eq!(screw.part_number, "Q9");
@@ -310,7 +333,11 @@ fn flatten_keeps_assemblies_and_parts_apart() {
     let (tree, _) = build(&[asm(
         "总成.1",
         "A",
-        vec![asm("分总成.1", "B", vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")])],
+        vec![asm(
+            "分总成.1",
+            "B",
+            vec![part("螺栓.1", "Q1"), part("螺栓.2", "Q1")],
+        )],
     )]);
     let rows = flatten(&tree);
     assert_eq!(rows.len(), 3);
@@ -348,8 +375,16 @@ fn document_stem_strips_only_the_extension() {
 #[test]
 fn document_stem_keeps_names_that_are_not_files() {
     assert_eq!(document_stem("Q32005"), "Q32005");
-    assert_eq!(document_stem("Q32005.1"), "Q32005.1", "纯数字尾巴是编号不是扩展名");
-    assert_eq!(document_stem(".gitignore"), ".gitignore", "全是扩展名就原样");
+    assert_eq!(
+        document_stem("Q32005.1"),
+        "Q32005.1",
+        "纯数字尾巴是编号不是扩展名"
+    );
+    assert_eq!(
+        document_stem(".gitignore"),
+        ".gitignore",
+        "全是扩展名就原样"
+    );
     assert_eq!(document_stem("图纸 最终版.CATPart"), "图纸 最终版");
     assert_eq!(document_stem(""), "");
     // 超长后缀不当扩展名（说明这不是文件）
@@ -370,7 +405,10 @@ fn document_stem_of_only_accepts_files() {
         Some("ABC-1")
     );
     assert_eq!(document_stem_of("总成.CATProduct").as_deref(), Some("总成"));
-    assert_eq!(document_stem_of("Q32005.catpart").as_deref(), Some("Q32005"));
+    assert_eq!(
+        document_stem_of("Q32005.catpart").as_deref(),
+        Some("Q32005")
+    );
     assert_eq!(document_stem_of("支架总成"), None);
     assert_eq!(document_stem_of("Q32005"), None);
     assert_eq!(document_stem_of(""), None);

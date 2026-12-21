@@ -103,7 +103,6 @@ pub fn coverage_board(state: State<'_, AppState>) -> CoverageBoard {
     }
 }
 
-
 /// 缺图清单（旧版 coverage.rs 的 `export_missing_list`）：一行一个「三个槽位都缺」的编号。
 ///
 /// 格式与旧版一致：`编号\t产品名称\t页次\t缺什么`，Tab 分隔，粘进 Excel 正好四列。
@@ -126,7 +125,10 @@ pub fn missing_list_text(state: State<'_, AppState>) -> String {
             if has_any {
                 continue;
             }
-            let name = catalog.get(code).map(|e| e.name.clone()).unwrap_or_default();
+            let name = catalog
+                .get(code)
+                .map(|e| e.name.clone())
+                .unwrap_or_default();
             lines.push(format!("{code}\t{name}\t{page}\t标准件/规格/技术条件 都缺"));
         }
     }

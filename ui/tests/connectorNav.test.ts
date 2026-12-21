@@ -103,7 +103,7 @@ describe('接插件目录', () => {
 
     const entry = wrapper.find('.entry')
     expect(entry.text()).toContain('新接插件')
-    expect(entry.text()).toContain('未选型号')
+    expect(entry.text()).toContain('未绑定型号')
 
     await entry.trigger('click')
     // 索引 0 是合法的选中值；以前这里是 pick('') 直接被父挡掉
@@ -166,19 +166,35 @@ describe('加接插件', () => {
     expect(wrapper.find('.add').exists()).toBe(false)
   })
 
-  it('选完型号点「加」才加，加完表单收起', async () => {
+  it('选完型号自动带出孔数，点「加」发出型号和孔数', async () => {
     const { wrapper } = mountNav([], 0, housings)
     await wrapper.find('.add').trigger('click')
 
-    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'DJ7021-6.3-21')
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'DJ621-E6.3B')
     await flushPromises()
+    expect(
+      wrapper.findComponent({ name: 'ElInputNumber' }).props('modelValue')
+    ).toBe(6)
+
     await wrapper.find('.add-ops .el-button').trigger('click')
 
-    expect(wrapper.emitted('add')?.[0]).toEqual(['DJ7021-6.3-21'])
+    expect(wrapper.emitted('add')?.[0]).toEqual(['DJ621-E6.3B', 6])
     expect(wrapper.find('.add-form').exists()).toBe(false)
   })
 
-  it('没选型号时「加」是禁用的，不会加出空型号', async () => {
+  it('不选型号、只填孔数也能加（先按孔数占位）', async () => {
+    const { wrapper } = mountNav([], 0, housings)
+    await wrapper.find('.add').trigger('click')
+    expect(wrapper.find('.pick-hint').text()).toContain('未绑定型号')
+
+    wrapper.findComponent({ name: 'ElInputNumber' }).vm.$emit('update:modelValue', 4)
+    await flushPromises()
+    await wrapper.find('.add-ops .el-button').trigger('click')
+
+    expect(wrapper.emitted('add')?.[0]).toEqual(['', 4])
+  })
+
+  it('没填孔数时「加」是禁用的，不会加出 0 孔', async () => {
     const { wrapper } = mountNav([], 0, housings)
     await wrapper.find('.add').trigger('click')
 
@@ -189,20 +205,31 @@ describe('加接插件', () => {
     expect(wrapper.emitted('add')).toBeUndefined()
   })
 
-  it('取消只收表单，不发任何事件', async () => {
+  it('取消只收表单并清掉已填内容，不发任何事件', async () => {
     const { wrapper } = mountNav([], 0, housings)
     await wrapper.find('.add').trigger('click')
+    wrapper.findComponent({ name: 'ElInputNumber' }).vm.$emit('update:modelValue', 2)
+    await flushPromises()
 
     await wrapper.findAll('.add-ops .el-button')[1].trigger('click')
     expect(wrapper.find('.add-form').exists()).toBe(false)
     expect(wrapper.emitted('add')).toBeUndefined()
+
+    await wrapper.find('.add').trigger('click')
+    expect(wrapper.findComponent({ name: 'ElInputNumber' }).props('modelValue')).toBeUndefined()
+    expect(wrapper.find('.add-ops .el-button').attributes('disabled')).toBeDefined()
   })
 
-  it('电器库没有护套：展开也选不了，并说清为什么', async () => {
+  it('电器库没有护套：仍可按孔数建占位接插件，并说清之后可绑定', async () => {
     const { wrapper } = mountNav([], 0, [])
     await wrapper.find('.add').trigger('click')
 
-    expect(wrapper.find('.pick-hint').text()).toContain('电器库里还没有护套')
-    expect(wrapper.findComponent({ name: 'ElSelect' }).props('disabled')).toBe(true)
+    expect(wrapper.find('.pick-hint').text()).toContain('可以先按孔数建占位接插件')
+    expect(wrapper.findComponent({ name: 'ElSelect' }).props('disabled')).toBeFalsy()
+
+    wrapper.findComponent({ name: 'ElInputNumber' }).vm.$emit('update:modelValue', 3)
+    await flushPromises()
+    await wrapper.find('.add-ops .el-button').trigger('click')
+    expect(wrapper.emitted('add')?.[0]).toEqual(['', 3])
   })
 })

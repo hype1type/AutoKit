@@ -67,7 +67,9 @@ pub fn split_dir(name: &str) -> (String, String, String) {
     let clock = parts.next().unwrap_or_default();
     let day = parts.next().unwrap_or_default();
     let id = parts.next().unwrap_or_default();
-    let digits = |text: &str, len: usize| text.len() >= len && text[..len].bytes().all(|b| b.is_ascii_digit());
+    let digits = |text: &str, len: usize| {
+        text.len() >= len && text[..len].bytes().all(|b| b.is_ascii_digit())
+    };
     if id.is_empty() || day.len() != 8 || !digits(day, 8) || !digits(clock, 4) {
         return (name.to_string(), String::new(), String::new());
     }
@@ -133,7 +135,11 @@ pub fn list() -> Vec<TrashEntry> {
     let mut out = Vec::new();
 
     let root_trash = harness_root().join(".trash");
-    for entry in std::fs::read_dir(&root_trash).into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir(&root_trash)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if !entry.path().is_dir() {
             continue;
         }
@@ -168,8 +174,14 @@ pub fn list() -> Vec<TrashEntry> {
                 dir: name,
                 project: project.id.clone(),
                 id: id.clone(),
-                code: head.as_ref().map(|item| item.code.clone()).unwrap_or_default(),
-                name: head.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
+                code: head
+                    .as_ref()
+                    .map(|item| item.code.clone())
+                    .unwrap_or_default(),
+                name: head
+                    .as_ref()
+                    .map(|item| item.name.clone())
+                    .unwrap_or_default(),
                 time,
                 stamp,
                 bytes: dir_size(&entry.path()),
@@ -221,11 +233,12 @@ fn restore_project(dir: &str) -> Result<String, String> {
     let (original, _, _) = split_dir(dir);
     let mut all = load_projects();
     let taken: Vec<String> = all.iter().map(|item| item.id.clone()).collect();
-    let id = if taken.iter().any(|item| item == &original) || harness_root().join(&original).is_dir() {
-        next_id(taken.iter().map(String::as_str), "p-")
-    } else {
-        original
-    };
+    let id =
+        if taken.iter().any(|item| item == &original) || harness_root().join(&original).is_dir() {
+            next_id(taken.iter().map(String::as_str), "p-")
+        } else {
+            original
+        };
 
     let target = harness_root().join(&id);
     if target.exists() {
@@ -271,7 +284,8 @@ fn restore_harness(project: &str, dir: &str) -> Result<String, String> {
     let meta_path = target.join("meta.json");
     if reused {
         // 换号了：meta 里的 id 必须跟着改，否则目录叫 h-0007、文件里写 h-0002
-        let text = std::fs::read_to_string(&meta_path).map_err(|e| format!("读不到 meta.json：{e}"))?;
+        let text =
+            std::fs::read_to_string(&meta_path).map_err(|e| format!("读不到 meta.json：{e}"))?;
         let mut doc: Value =
             serde_json::from_str(&text).map_err(|e| format!("meta.json 坏了：{e}"))?;
         doc["id"] = Value::String(id.clone());

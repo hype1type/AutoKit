@@ -178,12 +178,7 @@ fn strip_stamp(path: &Path) -> String {
         return name[20..].to_string();
     }
     // 不带毫秒：20261102-204512-（16 个字符，分隔符在下标 15）
-    if name.len() > 16
-        && bytes[8] == b'-'
-        && bytes[15] == b'-'
-        && digits(0, 8)
-        && digits(9, 15)
-    {
+    if name.len() > 16 && bytes[8] == b'-' && bytes[15] == b'-' && digits(0, 8) && digits(9, 15) {
         return name[16..].to_string();
     }
     name

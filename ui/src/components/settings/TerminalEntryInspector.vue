@@ -14,6 +14,7 @@ import { ArrowDown, ArrowUp, Delete } from '@element-plus/icons-vue'
 import type { InputInstance } from 'element-plus'
 
 import type { TerminalEntry } from '../../api/terminal'
+import DraftInput from '../common/DraftInput.vue'
 
 const props = defineProps<{
   entry: TerminalEntry
@@ -76,10 +77,15 @@ function wireText(entry: TerminalEntry): string {
   return typeof entry.wire === 'number' ? String(entry.wire) : ''
 }
 
-function onWire(value: string | number | undefined) {
+function onWire(value: string): void {
   const raw = String(value ?? '').trim()
-  const num = Number(raw)
-  props.entry.wire = raw && Number.isFinite(num) && num > 0 ? num : null
+  if (!raw) {
+    props.entry.wire = null
+  } else {
+    const num = Number(raw)
+    // `0.` 这类半截字先别清掉旧值，草稿由输入框留着；认成有效正数才回写
+    if (Number.isFinite(num) && num > 0) props.entry.wire = num
+  }
   emit('dirty')
 }
 
@@ -176,7 +182,7 @@ defineExpose({ commitAlias, focusCode })
       </label>
       <label class="fld">
         <span class="fld-l">线径 mm²</span>
-        <el-input
+        <DraftInput
           :model-value="wireText(entry)"
           size="small"
           placeholder="—"

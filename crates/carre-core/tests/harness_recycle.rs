@@ -58,7 +58,9 @@ fn harness_and_project_trash_round_trip() {
     );
     let heads = harness::load_index(&p1.id);
     assert_eq!(heads.len(), 3, "还原要把清单那一行补回来");
-    assert!(heads.iter().any(|head| head.id == back && head.code == "HX-0102"));
+    assert!(heads
+        .iter()
+        .any(|head| head.id == back && head.code == "HX-0102"));
 
     // ---------- 4. 彻底删：目录真的没了 ----------
     harness::delete(&p1.id, &c.id).unwrap();

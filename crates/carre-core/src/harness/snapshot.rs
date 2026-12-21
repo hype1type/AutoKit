@@ -168,11 +168,15 @@ impl Harness {
         files
     }
 
-    fn read_version_file(&self, stamp: &str, path: &std::path::Path) -> Result<HarnessVersion, String> {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| format!("读不到整束快照 {stamp}：{e}"))?;
-        let doc: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("整束快照 {stamp} 坏了：{e}"))?;
+    fn read_version_file(
+        &self,
+        stamp: &str,
+        path: &std::path::Path,
+    ) -> Result<HarnessVersion, String> {
+        let text =
+            std::fs::read_to_string(path).map_err(|e| format!("读不到整束快照 {stamp}：{e}"))?;
+        let doc: Value =
+            serde_json::from_str(&text).map_err(|e| format!("整束快照 {stamp} 坏了：{e}"))?;
         let content = doc
             .get("内容")
             .ok_or_else(|| format!("整束快照 {stamp} 缺少「内容」"))?;

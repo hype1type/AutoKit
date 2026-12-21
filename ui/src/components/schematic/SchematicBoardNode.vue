@@ -4,7 +4,7 @@ import { computed } from 'vue'
 
 import type { BoardNode } from '../../ui/schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from '../../ui/schematicBoardKeys'
-import { functionalBlockHeight } from '../../ui/deviceFunctional'
+import { functionalBlockHeight, functionalKindLabel } from '../../ui/deviceFunctional'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { pinKindColor } from '../../ui/schematicStyle'
 import { symbolLabel, type SymbolKind } from '../../ui/schematicSymbols'
@@ -75,7 +75,7 @@ const fnKindText = computed(() => {
   if (fn.value?.kind === 'relay') return '继电器功能回路'
   if (fn.value?.kind === 'switch') return '开关档位导通'
   if (fn.value?.kind === 'fuseBox') return '配电盒对外端口'
-  return ''
+  return fn.value?.kind ? `${functionalKindLabel(fn.value.kind)} · 对外端口` : ''
 })
 const fnY = computed(() => BOARD_HEADER_H + Math.max(1, rowRows.value.length) * BOARD_ROW_H + 2)
 const fnH = computed(() => functionalBlockHeight(fn.value ?? undefined))

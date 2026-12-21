@@ -116,8 +116,10 @@ pub fn guess_parsed(parsed: &Parsed) -> Guess {
             // 认不出：`kind` 留 `None`。把理由带上，界面照原话说给人听；
             // 这里不追加「请手填」之类的废话 —— 界面自己会说。
             if out.notes.is_empty() {
-                out.notes
-                    .push("这条件号不在 DJ 规则表里：DJ 以外的件（扎带 / 熔断器盒 …）暂不解析".to_string());
+                out.notes.push(
+                    "这条件号不在 DJ 规则表里：DJ 以外的件（扎带 / 熔断器盒 …）暂不解析"
+                        .to_string(),
+                );
             }
         }
     }
@@ -126,7 +128,10 @@ pub fn guess_parsed(parsed: &Parsed) -> Guess {
 
 fn fill_housing(parsed: &Parsed, out: &mut Guess) {
     out.kind = Some(PartKind::Sheath);
-    out.cavities = text_of(parsed, "孔数").parse::<u32>().ok().filter(|n| *n > 0);
+    out.cavities = text_of(parsed, "孔数")
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0);
     out.series = text_of(parsed, "规格");
     // 配用代号① 1 = 插头 / 2 = 插座；② 是本体/附件，跟公母无关
     out.gender = match meaning_of(parsed, "配用代号①").as_str() {

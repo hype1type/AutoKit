@@ -48,10 +48,7 @@ fn catalog(
     wires: Vec<(&str, Vec<Wire>)>,
 ) -> MateCatalog {
     MateCatalog {
-        entries: entries
-            .into_iter()
-            .map(|item| (item.key(), item))
-            .collect(),
+        entries: entries.into_iter().map(|item| (item.key(), item)).collect(),
         pins: pins
             .into_iter()
             .map(|((harness, connector), list)| (mate_ref(harness, connector), list))
@@ -73,7 +70,13 @@ fn across_harnesses() -> MateCatalog {
             entry("c-4", "h-2", "HX-h2.C02", ""),
         ],
         vec![
-            (("h-1", "c-1"), vec![pin("1", PinState::Used, "KL30"), pin("2", PinState::Blank, "")]),
+            (
+                ("h-1", "c-1"),
+                vec![
+                    pin("1", PinState::Used, "KL30"),
+                    pin("2", PinState::Blank, ""),
+                ],
+            ),
             (("h-1", "c-2"), vec![pin("1", PinState::Used, "KL30")]),
             (("h-2", "c-3"), vec![pin("1", PinState::Used, "KL30")]),
             (("h-2", "c-4"), vec![pin("1", PinState::Used, "GND")]),
@@ -90,8 +93,16 @@ fn across_harnesses() -> MateCatalog {
 #[test]
 fn state_separates_unpaired_one_way_and_missing() {
     let book = across_harnesses();
-    assert_eq!(book.state(book.get("h-1", "c-1").unwrap()), MateState::None, "器件那头的插头不配对");
-    assert_eq!(book.state(book.get("h-1", "c-2").unwrap()), MateState::Ok, "对接的两头互指");
+    assert_eq!(
+        book.state(book.get("h-1", "c-1").unwrap()),
+        MateState::None,
+        "器件那头的插头不配对"
+    );
+    assert_eq!(
+        book.state(book.get("h-1", "c-2").unwrap()),
+        MateState::Ok,
+        "对接的两头互指"
+    );
     assert_eq!(book.state(book.get("h-2", "c-3").unwrap()), MateState::Ok);
 
     // 只填了一头：现实里常见，必须和「没填」分开显示
@@ -101,11 +112,17 @@ fn state_separates_unpaired_one_way_and_missing() {
         Vec::new(),
         Vec::new(),
     );
-    assert_eq!(book2.state(book2.get("h-2", "c-3").unwrap()), MateState::OneWay);
+    assert_eq!(
+        book2.state(book2.get("h-2", "c-3").unwrap()),
+        MateState::OneWay
+    );
 
     let gone = entry("c-9", "h-2", "HX-h2.C09", "h-2/c-404");
     let book3 = catalog(vec![gone], Vec::new(), Vec::new());
-    assert_eq!(book3.state(book3.get("h-2", "c-9").unwrap()), MateState::Missing);
+    assert_eq!(
+        book3.state(book3.get("h-2", "c-9").unwrap()),
+        MateState::Missing
+    );
 }
 
 #[test]
@@ -138,8 +155,14 @@ fn mate_problems_reports_self_dangling_and_one_way() {
     );
 
     let problems = mate_problems(&harness, &book);
-    assert!(problems.iter().any(|item| item.contains("是它自己")), "{problems:?}");
-    assert!(problems.iter().any(|item| item.contains("不在任何线束里")), "{problems:?}");
+    assert!(
+        problems.iter().any(|item| item.contains("是它自己")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|item| item.contains("不在任何线束里")),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -149,8 +172,15 @@ fn mate_problems_stays_quiet_when_nothing_is_filled() {
         id: "c-1".to_string(),
         ..Connector::default()
     }];
-    let book = catalog(vec![entry("c-1", "h-1", "HX-h1.C01", "")], Vec::new(), Vec::new());
-    assert!(mate_problems(&harness, &book).is_empty(), "没填配对件不算错");
+    let book = catalog(
+        vec![entry("c-1", "h-1", "HX-h1.C01", "")],
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(
+        mate_problems(&harness, &book).is_empty(),
+        "没填配对件不算错"
+    );
 }
 
 #[test]
@@ -187,17 +217,26 @@ fn trace_crosses_a_mate_pair_by_signal() {
         trace.hops
     );
     assert!(trace.hops[2].via_mate(), "跨线束那一站不是导线带过来的");
-    assert!(trace.notes.iter().any(|item| item.contains("没填配对件")), "{:?}", trace.notes);
+    assert!(
+        trace.notes.iter().any(|item| item.contains("没填配对件")),
+        "{:?}",
+        trace.notes
+    );
 }
 
 #[test]
 fn trace_stops_when_signal_is_missing_on_the_mate() {
     let mut book = across_harnesses();
     // 对方 1 号孔换成别的信号：路径必须断在这里并说明原因，而不是硬接一个孔
-    book.pins.insert("h-2/c-3".to_string(), vec![pin("1", PinState::Used, "GND")]);
+    book.pins
+        .insert("h-2/c-3".to_string(), vec![pin("1", PinState::Used, "GND")]);
     let trace = trace_terminal(&book, "h-1", "c-1", "1");
     assert_eq!(trace.hops.len(), 2, "{:?} / {:?}", trace.hops, trace.notes);
-    assert!(trace.notes.iter().any(|item| item.contains("没有信号")), "{:?}", trace.notes);
+    assert!(
+        trace.notes.iter().any(|item| item.contains("没有信号")),
+        "{:?}",
+        trace.notes
+    );
 }
 
 #[test]
@@ -205,8 +244,10 @@ fn trace_uses_pin_map_before_signal() {
     let mut book = across_harnesses();
     // c-2 上 1 号孔在对方是 2 号（非同信号名的映射）
     book.entries.get_mut("h-1/c-2").unwrap().pin_map = "1-2".to_string();
-    book.pins
-        .insert("h-2/c-3".to_string(), vec![pin("2", PinState::Used, "KL30-2")]);
+    book.pins.insert(
+        "h-2/c-3".to_string(),
+        vec![pin("2", PinState::Used, "KL30-2")],
+    );
     let trace = trace_terminal(&book, "h-1", "c-1", "1");
     assert_eq!(trace.hops[2].pin, "2", "{:?}", trace.hops);
 }
@@ -226,7 +267,11 @@ fn trace_is_not_fooled_by_a_cycle() {
     );
     let trace = trace_terminal(&book, "h-1", "c-1", "1");
     assert!(trace.hops.len() <= 8, "{:?}", trace.hops);
-    assert!(trace.notes.iter().any(|item| item.contains("环")), "{:?}", trace.notes);
+    assert!(
+        trace.notes.iter().any(|item| item.contains("环")),
+        "{:?}",
+        trace.notes
+    );
 }
 
 #[test]
@@ -234,7 +279,11 @@ fn trace_says_so_when_the_pin_has_no_wire() {
     let book = across_harnesses();
     let trace = trace_terminal(&book, "h-1", "c-1", "2");
     assert_eq!(trace.hops.len(), 1);
-    assert!(trace.notes.iter().any(|item| item.contains("没有导线")), "{:?}", trace.notes);
+    assert!(
+        trace.notes.iter().any(|item| item.contains("没有导线")),
+        "{:?}",
+        trace.notes
+    );
 }
 
 // ───────────────────────────── 器件视角 ─────────────────────────────
@@ -253,7 +302,11 @@ fn device_groups_collect_connectors_across_harnesses() {
     }];
     let (groups, orphans) = device_groups(&book, &devices);
     assert_eq!(groups.len(), 1);
-    let ids: Vec<&str> = groups[0].connectors.iter().map(|item| item.id.as_str()).collect();
+    let ids: Vec<&str> = groups[0]
+        .connectors
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
     assert_eq!(ids, vec!["c-1", "c-3"], "跨线束的两个插头挂在同一个器件下");
     assert_eq!(orphans.len(), 2, "没挂器件的接插件要单独留着，不能悄悄丢");
 }
@@ -264,7 +317,10 @@ fn device_groups_keep_connectors_pointing_at_a_deleted_device() {
     book.entries.get_mut("h-1/c-1").unwrap().device_id = "d-404".to_string();
     let (groups, orphans) = device_groups(&book, &[]);
     assert!(groups.is_empty());
-    assert!(orphans.iter().any(|item| item.id == "c-1"), "挂在已删器件上要露出来");
+    assert!(
+        orphans.iter().any(|item| item.id == "c-1"),
+        "挂在已删器件上要露出来"
+    );
 }
 
 #[test]
@@ -277,7 +333,10 @@ fn device_problems_only_speak_up_when_the_reference_is_broken() {
         tag: "A1".to_string(),
         ..Device::default()
     }];
-    assert!(device_problems(&book, &devices).is_empty(), "没挂 / 挂对了都不算问题");
+    assert!(
+        device_problems(&book, &devices).is_empty(),
+        "没挂 / 挂对了都不算问题"
+    );
 }
 
 #[test]

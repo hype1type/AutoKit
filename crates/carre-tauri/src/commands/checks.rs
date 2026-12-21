@@ -63,7 +63,13 @@ pub fn checks_dir() -> PathBuf {
 
 fn safe_name(text: &str) -> String {
     text.chars()
-        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -128,7 +134,8 @@ fn file_for(state: &crate::state::AppState, code: &str) -> PathBuf {
 
 /// 读一份校核文件（解析失败就返回错误文本，界面上直接显示）。
 fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("读不到 {}：{e}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("读不到 {}：{e}", path.display()))?;
     // 记事本 / PowerShell 写出来的 JSON 常带 BOM，serde 会当成非法字符
     let text = text.trim_start_matches('\u{feff}');
     serde_json::from_str(text).map_err(|e| {
@@ -146,7 +153,8 @@ fn read_file(path: &PathBuf) -> Result<CheckFile, String> {
 /// ① 这个编号的组 → ② 品种代号所在的组 → ③ 直接按品种代号命名。
 pub fn find_for(state: &crate::state::AppState, code: &str) -> Option<(PathBuf, CheckFile)> {
     let variety = variety_of(code);
-    let mut candidates: Vec<PathBuf> = vec![checks_dir().join(format!("{}.json", safe_name(&key_of(state, code))))];
+    let mut candidates: Vec<PathBuf> =
+        vec![checks_dir().join(format!("{}.json", safe_name(&key_of(state, code))))];
     let by_variety_group = file_for(state, &variety);
     if !candidates.contains(&by_variety_group) {
         candidates.push(by_variety_group);
@@ -300,8 +308,7 @@ fn backup_existing(target: &PathBuf, group: &str) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("建历史目录失败：{e}"))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
     let name = format!("{}-{stamp}.json", safe_name(group));
-    std::fs::copy(target, dir.join(name))
-        .map_err(|e| format!("覆盖前备份旧校核文件失败：{e}"))?;
+    std::fs::copy(target, dir.join(name)).map_err(|e| format!("覆盖前备份旧校核文件失败：{e}"))?;
     prune_history(&dir, &safe_name(group), KEEP_HISTORY);
     Ok(())
 }
@@ -411,7 +418,11 @@ pub fn verify(
     let matched = outcome.index.map(|index| &file.rows[index]);
     let match_note = match outcome.index {
         Some(index) if !outcome.param.is_empty() => {
-            let head = if outcome.designated { "按指定参数" } else { "按参数" };
+            let head = if outcome.designated {
+                "按指定参数"
+            } else {
+                "按参数"
+            };
             let base = format!(
                 "{head} {} = {} 匹配第 {} 行",
                 outcome.param,
@@ -543,7 +554,10 @@ mod tests {
 
         let row = save_check_file(&state, code, sample(), false).unwrap();
         assert_eq!(row.group, key_of(&state, code));
-        assert_eq!(row.file, format!("{}.json", safe_name(&key_of(&state, code))));
+        assert_eq!(
+            row.file,
+            format!("{}.json", safe_name(&key_of(&state, code)))
+        );
         assert!(file_for(&state, code).is_file());
         assert!(row.rows > 0 && row.ok);
 
@@ -589,9 +603,17 @@ mod tests {
 
         // 指定了一个没读回来的参数：退回猜，但说明里要说清楚
         crate::commands::checks_match::set_designated(code, "不存在的").unwrap();
-        let fallback = verify(&state, code, BTreeMap::from([("D".to_string(), "6".to_string())]));
+        let fallback = verify(
+            &state,
+            code,
+            BTreeMap::from([("D".to_string(), "6".to_string())]),
+        );
         assert_eq!(fallback.row, "6");
-        assert!(fallback.match_note.contains("指定的匹配参数"), "{}", fallback.match_note);
+        assert!(
+            fallback.match_note.contains("指定的匹配参数"),
+            "{}",
+            fallback.match_note
+        );
 
         let _ = crate::commands::checks_match::set_designated(code, "");
         let _ = std::fs::remove_file(file_for(&state, code));
@@ -655,7 +677,9 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
         // 和 `find_for` 同一个口径：组文件 → 品种文件（哪个在就算有）
         let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
         let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
-        let hit = [group_file, variety_file].into_iter().find(|path| path.is_file());
+        let hit = [group_file, variety_file]
+            .into_iter()
+            .find(|path| path.is_file());
         if let Some(path) = hit {
             row.has_file = true;
             row.file = path

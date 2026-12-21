@@ -48,7 +48,11 @@ fn seeds_two_builtin_books_once() {
     // 两册都得真有内容：YX 是用户那份线号表（一百多条），DIN 至少几十条
     let din = store.load("din").expect("读 din");
     let yx = store.load("yx").expect("读 yx");
-    assert!(din.entries.len() > 40, "DIN 条目太少：{}", din.entries.len());
+    assert!(
+        din.entries.len() > 40,
+        "DIN 条目太少：{}",
+        din.entries.len()
+    );
     assert!(yx.entries.len() > 100, "YX 条目太少：{}", yx.entries.len());
     assert!(yx.entries.iter().any(|e| e.code == "30"));
     assert!(
@@ -137,7 +141,10 @@ fn duplicate_codes_are_dropped_with_warning() {
 fn alias_collision_warns_but_does_not_block() {
     let mut b = book(
         "alias",
-        vec![entry("30", "常电", &["B+"]), entry("15", "点火", &["B+", "KL15"])],
+        vec![
+            entry("30", "常电", &["B+"]),
+            entry("15", "点火", &["B+", "KL15"]),
+        ],
     );
     let warnings = normalize(&mut b);
     assert_eq!(b.entries.len(), 2, "冲突不挡保存");
@@ -151,10 +158,16 @@ fn alias_collision_warns_but_does_not_block() {
 #[test]
 fn blank_entries_rejected_but_blank_alias_trimmed() {
     let store = store("blank");
-    assert!(store.save(&book("empty", vec![])).is_err(), "一条都没有不该存盘");
+    assert!(
+        store.save(&book("empty", vec![])).is_err(),
+        "一条都没有不该存盘"
+    );
 
     store
-        .save(&book("one", vec![entry("7", "无触点分电器", &["  ", "D-7"])]))
+        .save(&book(
+            "one",
+            vec![entry("7", "无触点分电器", &["  ", "D-7"])],
+        ))
         .expect("存");
     let back = store.load("one").expect("读");
     assert_eq!(back.entries[0].aliases, vec!["D-7".to_string()]);
@@ -174,7 +187,9 @@ fn delete_moves_to_trash_instead_of_removing() {
     let store = store("trash");
     store.ensure_seeded().expect("首启");
     store.set_current("din").expect("先把当前册定住");
-    store.save(&book("del", vec![entry("30", "常电", &[])])).expect("存");
+    store
+        .save(&book("del", vec![entry("30", "常电", &[])]))
+        .expect("存");
     let moved = store.delete("del").expect("删");
     assert!(moved.is_file(), "文件应当进了回收目录");
     assert!(moved.starts_with(store.trash_dir()), "得在 .trash 里");
@@ -196,7 +211,11 @@ fn current_falls_back_when_pointing_at_missing_book() {
 fn switching_current_sticks() {
     let store = store("switch");
     store.ensure_seeded().expect("首启");
-    assert_eq!(store.set_current("YX").expect("切到 yx"), "yx", "id 要转小写");
+    assert_eq!(
+        store.set_current("YX").expect("切到 yx"),
+        "yx",
+        "id 要转小写"
+    );
     assert_eq!(store.current_id(), "yx");
     let books = store.list().expect("列册");
     let yx = books.iter().find(|b| b.id == "yx").expect("有 yx");

@@ -11,7 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 use carre_core::attach;
 use carre_core::block::AttachMode;
 
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 
 /// 挂附件：返回该写进块里的值（复制模式是 `media/<页名>/文件名`，链接模式是绝对路径）。
 ///

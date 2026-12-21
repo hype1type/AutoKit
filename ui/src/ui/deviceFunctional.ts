@@ -13,7 +13,18 @@ export const FUNCTIONAL_KINDS = [
   { value: '', label: '未定义（黑盒）' },
   { value: 'relay', label: '继电器' },
   { value: 'switch', label: '开关' },
-  { value: 'fuseBox', label: '配电盒' }
+  { value: 'fuseBox', label: '配电盒' },
+  { value: 'fuse', label: '保险丝 / 熔断器' },
+  { value: 'load', label: '负载' },
+  { value: 'motor', label: '电机' },
+  { value: 'lamp', label: '灯 / 灯泡' },
+  { value: 'horn', label: '喇叭 / 蜂鸣器' },
+  { value: 'heater', label: '加热器' },
+  { value: 'valve', label: '电磁阀' },
+  { value: 'source', label: '电源（蓄电池 / 发电机）' },
+  { value: 'module', label: '控制器 / ECU' },
+  { value: 'sensor', label: '传感器' },
+  { value: 'diode', label: '二极管 / LED' }
 ] as const
 
 export const PORT_ROLES = [
@@ -25,8 +36,41 @@ export const PORT_ROLES = [
   { value: 'in', label: '输入' },
   { value: 'out', label: '输出' },
   { value: 'supply', label: '供电' },
-  { value: 'load', label: '负载' }
-]
+  { value: 'load', label: '负载' },
+  { value: 'ground', label: '地 / 搭铁' },
+  { value: 'signal', label: '信号' },
+  { value: 'comm', label: '通信（CAN/LIN）' },
+  { value: 'anode', label: '阳极 A' },
+  { value: 'cathode', label: '阴极 K' },
+  { value: 'bidirectional', label: '双向' }
+] as const
+
+const SIMPLE_TEMPLATES: Record<string, () => FunctionalPort[]> = {
+  fuse: () => [port('IN', '输入', 'in'), port('OUT', '输出', 'out')],
+  load: () => [port('PWR', '供电输入', 'supply'), port('GND', '回路 / 搭铁', 'ground')],
+  motor: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
+  lamp: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
+  horn: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
+  heater: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
+  valve: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
+  source: () => [port('B+', '正极', 'supply'), port('B-', '负极', 'ground')],
+  module: () => [
+    port('PWR', '供电', 'supply'),
+    port('GND', '搭铁', 'ground'),
+    port('IN1', '输入', 'in'),
+    port('OUT1', '输出', 'out')
+  ],
+  sensor: () => [
+    port('PWR', '供电', 'supply'),
+    port('GND', '搭铁', 'ground'),
+    port('SIG', '信号', 'signal')
+  ],
+  diode: () => [port('A', '阳极 A', 'anode'), port('K', '阴极 K', 'cathode')]
+}
+
+export function functionalKindLabel(kind: string): string {
+  return FUNCTIONAL_KINDS.find((item) => item.value === kind)?.label ?? kind
+}
 
 export function emptyFunctional(): DeviceFunctional {
   return { kind: '', ports: [], links: [], positions: [] }
@@ -36,31 +80,46 @@ function port(id: string, name: string, role: string): FunctionalPort {
   return { id, name, role }
 }
 
-/** 切换类型时的默认骨架；已有同名端口保留用户改过的名称。 */
+/**
+ * 切换类型时的默认骨架：换了类型就按新类型重算模板（旧类型的端口/联动/档位
+ * 不属于新类型）；同类型再取一次则保留用户已改的内容。
+ */
 export function functionalTemplate(kind: string, current?: DeviceFunctional): DeviceFunctional {
-  const base = current ? cloneFunctional(current) : emptyFunctional()
+  const base = current && current.kind === kind ? cloneFunctional(current) : emptyFunctional()
   base.kind = kind
-  if (kind === 'relay' && base.ports.length === 0) {
-    base.ports = [
-      port('86', '线圈 +', 'coil+'),
-      port('85', '线圈 −', 'coil-'),
-      port('30', '公共端', 'common'),
-      port('87', '常开', 'no')
-    ]
-    base.links = [{ id: 'K1', coilA: '86', coilB: '85', common: '30', no: '87', nc: '' }]
+  if (kind === 'relay') {
+    if (base.ports.length === 0) {
+      base.ports = [
+        port('86', '线圈 +', 'coil+'),
+        port('85', '线圈 −', 'coil-'),
+        port('30', '公共端', 'common'),
+        port('87', '常开', 'no')
+      ]
+    }
+    if (base.links.length === 0) {
+      base.links = [{ id: 'K1', coilA: '86', coilB: '85', common: '30', no: '87', nc: '' }]
+    }
     base.positions = []
-  } else if (kind === 'switch' && base.ports.length === 0) {
-    base.ports = [port('1', '公共端', 'in'), port('2', '一档', 'out'), port('3', '二档', 'out')]
+  } else if (kind === 'switch') {
+    if (base.ports.length === 0) {
+      base.ports = [port('1', '公共端', 'in'), port('2', '一档', 'out'), port('3', '二档', 'out')]
+    }
+    if (base.positions.length === 0) {
+      base.positions = [
+        { id: 'off', name: '断开', closed: [] },
+        { id: 'on1', name: '一档', closed: [['1', '2']] },
+        { id: 'on2', name: '二档', closed: [['1', '3']] }
+      ]
+    }
     base.links = []
-    base.positions = [
-      { id: 'off', name: '断开', closed: [] },
-      { id: 'on1', name: '一档', closed: [['1', '2']] },
-      { id: 'on2', name: '二档', closed: [['1', '3']] }
-    ]
   } else if (kind === 'fuseBox') {
     if (base.ports.length === 0) {
       base.ports = [port('IN', '上游进线', 'supply')]
     }
+    base.links = []
+    base.positions = []
+  } else if (SIMPLE_TEMPLATES[kind]) {
+    if (base.ports.length === 0) base.ports = SIMPLE_TEMPLATES[kind]()
     base.links = []
     base.positions = []
   } else if (!kind) {
@@ -98,8 +157,12 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
   }
   if (!kind) {
     if (ports.length || value.links?.length || value.positions?.length) {
-      out.push('填了功能端口 / 联动，但没选功能类型（继电器 / 开关）')
+      out.push('填了功能端口 / 联动，但没选功能类型')
     }
+    return out
+  }
+  if (!FUNCTIONAL_KINDS.some((item) => item.value === kind)) {
+    out.push(`未知的功能类型：${kind}`)
     return out
   }
   if (kind === 'relay') {
@@ -143,6 +206,18 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
     })
   } else if (kind === 'fuseBox') {
     if (!ports.length) out.push('配电盒功能至少需要一个输入 / 输出端口')
+  } else if (kind === 'fuse') {
+    if (ports.length < 2) out.push('保险丝功能至少需要输入、输出两个端口')
+  } else if (kind === 'diode') {
+    if (ports.length < 2) out.push('二极管功能至少需要阳极、阴极两个端口')
+  } else if (kind === 'source') {
+    if (!ports.length) out.push('电源功能至少需要一个对外端口')
+  } else if (kind === 'module') {
+    if (!ports.length) out.push('控制器 / 模块功能至少需要一个端口')
+  } else if (kind === 'sensor') {
+    if (!ports.length) out.push('传感器功能至少需要一个端口（供电 / 地 / 信号）')
+  } else if (['load', 'motor', 'lamp', 'horn', 'heater', 'valve'].includes(kind)) {
+    if (!ports.length) out.push('负载功能至少需要一个对外端口')
   }
   return out
 }
@@ -160,6 +235,7 @@ export function functionalSummary(input: DeviceFunctional | undefined | null): s
   const count = input.ports?.length ?? 0
   if (input.kind === 'relay') return `继电器 · ${count} 端口 · ${input.links?.length ?? 0} 组联动`
   if (input.kind === 'switch') return `开关 · ${count} 端口 · ${input.positions?.length ?? 0} 个档位`
-  if (input.kind === 'fuseBox') return `配电盒 · ${count} 端口`
-  return input.kind
+  const label = FUNCTIONAL_KINDS.find((item) => item.value === input.kind)?.label
+  if (!label) return input.kind
+  return `${label} · ${count} 端口`
 }

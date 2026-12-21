@@ -10,7 +10,7 @@ use carre_core::storage::{
     normalize_color_scheme, UiState, INPUT_WIDTH_DEFAULT, PICK_RATIO_DEFAULT, SPLIT_DEFAULT,
 };
 
-use crate::error::{CmdResult, context};
+use crate::error::{context, CmdResult};
 use crate::state::AppState;
 
 /// `UiState` 的序列化形态（core 的结构体没有 derive Serialize）。
@@ -203,10 +203,13 @@ pub fn set_topmost<R: tauri::Runtime>(
     window
         .set_always_on_top(topmost)
         .map_err(|e| context("设置置顶失败", e))?;
-    apply_patch(&state, UiPatch {
-        window_topmost: Some(topmost),
-        ..UiPatch::default()
-    })
+    apply_patch(
+        &state,
+        UiPatch {
+            window_topmost: Some(topmost),
+            ..UiPatch::default()
+        },
+    )
 }
 
 /// 读一份原始配置（「设置 → 打开配置文件」用不着弹框，直接给文本）。

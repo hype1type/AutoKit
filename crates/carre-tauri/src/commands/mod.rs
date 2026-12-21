@@ -2,38 +2,38 @@
 //!
 //! 这一层只做三件事：收参数、调 core、序列化。**不写业务规则**。
 
+pub mod attach;
+pub mod board_window;
 pub mod bom;
 pub mod catalog;
 pub mod catalog_edits;
 pub mod catalog_group;
-pub mod clipboard;
-pub mod connector;
-pub mod harness;
-pub mod electric;
-pub mod attach;
-pub mod board_window;
-pub mod image;
-pub mod image_window;
-pub mod image_history;
 pub mod checks;
 pub mod checks_match;
+pub mod clipboard;
+pub mod connector;
+pub mod connector_code;
+pub mod electric;
+pub mod harness;
+pub mod harness_code;
+pub mod image;
+pub mod image_history;
+pub mod image_window;
 pub mod kb;
-pub mod ui_extra;
+pub mod maintenance;
 pub mod page_io;
 pub mod pages;
-pub mod maintenance;
 pub mod parser;
 pub mod parts;
-pub mod search;
 pub mod pdf;
 pub mod print;
 pub mod readonly;
+pub mod search;
 pub mod settings;
 pub mod symbols;
 pub mod system;
 pub mod terminal;
-pub mod harness_code;
-pub mod connector_code;
+pub mod ui_extra;
 
 /// 全部 command 的注册表。
 ///
@@ -52,7 +52,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         catalog::list_catalog,
         catalog::search_catalog,
         catalog::get_catalog_detail,
-catalog::catalog_audit,
+        catalog::catalog_audit,
         catalog::catalog_entry,
         catalog::catalog_categories,
         catalog::pick_options,

@@ -29,12 +29,7 @@ fn temp_home(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("carre-page-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("carre").join("data")).unwrap();
-    std::fs::create_dir_all(
-        base.join("carre")
-            .join("data")
-            .join("templates"),
-    )
-    .unwrap();
+    std::fs::create_dir_all(base.join("carre").join("data").join("templates")).unwrap();
     std::fs::create_dir_all(base.join("carre").join("pages")).unwrap();
     base
 }
@@ -59,8 +54,12 @@ fn page_and_template_round_trip() {
         key_column: "规格".to_string(),
         ..Default::default()
     };
-    table.columns.push(carre_core::template::ColumnDef::new("规格"));
-    table.columns.push(carre_core::template::ColumnDef::new("直径"));
+    table
+        .columns
+        .push(carre_core::template::ColumnDef::new("规格"));
+    table
+        .columns
+        .push(carre_core::template::ColumnDef::new("直径"));
     template.table = Some(table);
     pages::save_template(template.clone()).expect("保存模板失败");
 
@@ -121,7 +120,11 @@ fn page_and_template_round_trip() {
         list[0]["直径"] = serde_json::json!("8.5");
     }
     let payload = pages::save_entry("测试页".to_string(), edited).expect("更新条目失败");
-    assert_eq!(payload.page.entries.len(), 1, "同 id 保存应该覆盖，不是新增");
+    assert_eq!(
+        payload.page.entries.len(),
+        1,
+        "同 id 保存应该覆盖，不是新增"
+    );
     assert_eq!(
         payload.page.entries[0]
             .table
@@ -156,7 +159,6 @@ fn page_and_template_round_trip() {
     // 8) 坏输入要报错，不 panic
     assert!(pages::load_payload("没有这一页").is_err());
     assert!(pages::get_template("没有这个模板".to_string()).is_err());
-
 }
 
 /// 新建工具页（旧版向导的等价路径）：页面 + 随页锁定的模板一次建好。
@@ -200,7 +202,11 @@ fn create_tool_page_locks_its_template() {
     let template = carre_core::template::load_template(&meta.template).expect("模板应该建出来了");
     assert!(template.locked, "工具页的模板必须是锁定的");
     assert_eq!(template.blocks.len(), 2);
-    assert!(template.table.as_ref().map(|t| t.open_columns).unwrap_or(false));
+    assert!(template
+        .table
+        .as_ref()
+        .map(|t| t.open_columns)
+        .unwrap_or(false));
 
     // 新页能直接加条目
     let payload = pages::load_payload("检验记录").expect("新页应该能读出来");

@@ -262,7 +262,11 @@ impl PowerDocRow {
         let mut problems = doc.problems.clone();
         problems.extend(harness::power_box_problems(fuses, boxes));
         Self {
-            fuses: doc.fuses.iter().map(|item| FuseUseRow::of(item, fuses)).collect(),
+            fuses: doc
+                .fuses
+                .iter()
+                .map(|item| FuseUseRow::of(item, fuses))
+                .collect(),
             grounds: doc.grounds.iter().map(GroundUseRow::of).collect(),
             boxes: boxes.iter().map(BoxRow::of).collect(),
             bare_power: doc.bare_power.iter().map(PinUseRow::of).collect(),

@@ -44,7 +44,11 @@ pub(super) fn parse_housing(mut out: Parsed, rest: &str) -> Parsed {
     } else {
         55
     };
-    out.kind = if bad == 0 { "housing".to_string() } else { "unknown".to_string() };
+    out.kind = if bad == 0 {
+        "housing".to_string()
+    } else {
+        "unknown".to_string()
+    };
     out.title = title_of_housing(&out);
     out.spec_key = housing_key(&out);
     out
@@ -58,8 +62,12 @@ fn read_application(out: &mut Parsed, chars: &[char], at: &mut usize) {
     }
     let code = c.to_string();
     let name = lookup(APPLICATIONS, &code);
-    out.segments
-        .push(Segment::new(&code, "用途", name.unwrap_or(""), name.is_some()));
+    out.segments.push(Segment::new(
+        &code,
+        "用途",
+        name.unwrap_or(""),
+        name.is_some(),
+    ));
     if name.is_none() {
         out.notes
             .push(format!("用途代号「{code}」不在表里（Y/J/D/B/K/F）"));
@@ -108,7 +116,8 @@ fn read_pins_and_serial(out: &mut Parsed, chars: &[char], at: &mut usize) {
         .take_while(|c| c.is_ascii_digit())
         .collect();
     if !serial.is_empty() {
-        out.segments.push(Segment::new(&serial, "设计序号", "", true));
+        out.segments
+            .push(Segment::new(&serial, "设计序号", "", true));
     }
     let deform: String = rest_head
         .chars()
@@ -138,7 +147,10 @@ fn read_spec(out: &mut Parsed, spec: Option<&str>) -> bool {
             out.segments.push(Segment::new(
                 text,
                 "规格",
-                series.map(|code| format!("{code} 系列")).unwrap_or_default().as_str(),
+                series
+                    .map(|code| format!("{code} 系列"))
+                    .unwrap_or_default()
+                    .as_str(),
                 true,
             ));
             true
@@ -163,7 +175,8 @@ fn read_alloc(out: &mut Parsed, alloc: Option<&str>) -> bool {
     };
     if !(text.len() >= 2 && text.chars().take(2).all(|c| c.is_ascii_digit())) {
         out.segments.push(Segment::new(text, "配用代号", "", false));
-        out.notes.push("配用代号是两位数字，例 11（插头）/ 21（插座）".to_string());
+        out.notes
+            .push("配用代号是两位数字，例 11（插头）/ 21（插座）".to_string());
         return false;
     }
 
@@ -177,8 +190,9 @@ fn read_alloc(out: &mut Parsed, alloc: Option<&str>) -> bool {
         first_name.is_some(),
     ));
     if first_name.is_none() {
-        out.notes
-            .push(format!("配用代号第一位「{first}」不在表里（1 插头 / 2 插座）"));
+        out.notes.push(format!(
+            "配用代号第一位「{first}」不在表里（1 插头 / 2 插座）"
+        ));
     }
 
     let second_name = lookup(ALLOC2, second);
@@ -223,7 +237,6 @@ fn meaning_of(parsed: &Parsed, field: &str) -> String {
         .map(|segment| segment.meaning.clone())
         .unwrap_or_default()
 }
-
 
 /// 护套结论：`扁平护套 · 1 孔 · 6.3 mm · 插座护套（母端）`。
 fn title_of_housing(parsed: &Parsed) -> String {

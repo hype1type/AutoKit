@@ -33,7 +33,8 @@ fn save_assigns_splice_ids() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-001");
 
-    let doc = save_wires(PROJECT, 
+    let doc = save_wires(
+        PROJECT,
         &id,
         vec![
             wire_to_node((&first, "1"), "n-0001"),
@@ -53,12 +54,7 @@ fn save_assigns_splice_ids() {
     assert_eq!(doc.wires.len(), 2);
 
     // 再存一次：id 不能变（导线指着它）
-    let again = save_wires(PROJECT, 
-        &id,
-        doc.wires.clone(),
-        doc.splices.clone(),
-    )
-    .expect("再存");
+    let again = save_wires(PROJECT, &id, doc.wires.clone(), doc.splices.clone()).expect("再存");
     assert_eq!(again.splices.len(), 2);
     assert!(again.splices.iter().any(|row| row.id == first_splice.id));
 }
@@ -68,7 +64,8 @@ fn dropping_a_splice_in_use_is_blocked() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-002");
 
-    let doc = save_wires(PROJECT, 
+    let doc = save_wires(
+        PROJECT,
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
@@ -90,7 +87,8 @@ fn duplicate_splice_names_are_rejected() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-003");
 
-    let err = save_wires(PROJECT, 
+    let err = save_wires(
+        PROJECT,
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466"), splice_row("466")],
@@ -116,7 +114,8 @@ fn wire_cannot_point_at_both_a_splice_and_a_pin() {
 fn saving_the_tree_keeps_splices() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-005");
-    save_wires(PROJECT, 
+    save_wires(
+        PROJECT,
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
@@ -136,12 +135,7 @@ fn saving_the_tree_keeps_splices() {
     assert_eq!(splices[0].name, "466");
 
     // 再存一次走向树（原样），并接点还得在
-    let again = save_tree(PROJECT, 
-        &id,
-        tree.nodes.clone(),
-        tree.segments.clone(),
-    )
-    .expect("存树");
+    let again = save_tree(PROJECT, &id, tree.nodes.clone(), tree.segments.clone()).expect("存树");
     // 走向画面上不该出现并接点（它没有位置）
     assert!(again
         .nodes
@@ -162,7 +156,8 @@ fn saving_the_tree_keeps_splices() {
 fn splice_shows_up_as_a_dot_on_the_schematic() {
     let _guard = root();
     let (id, first, _second) = wired_harness("T-SPL-006");
-    save_wires(PROJECT, 
+    save_wires(
+        PROJECT,
         &id,
         vec![wire_to_node((&first, "1"), "n-0001")],
         vec![splice_row("466")],
@@ -170,7 +165,11 @@ fn splice_shows_up_as_a_dot_on_the_schematic() {
     .expect("存导线");
 
     let doc = schematic_doc(PROJECT, &id, &first).expect("画图");
-    let row = doc.rows.iter().find(|row| row.wire.no == "W0001").expect("这一根");
+    let row = doc
+        .rows
+        .iter()
+        .find(|row| row.wire.no == "W0001")
+        .expect("这一根");
     let node = row.far_node.as_ref().expect("对端是圆点");
     assert_eq!(node.label, "466");
     assert_eq!(node.wires, 1);
@@ -225,7 +224,11 @@ fn splice_never_shares_an_id_with_a_tree_node() {
         .iter()
         .filter(|node| harness::NodeKind::parse(&node.kind) == harness::NodeKind::Splice)
     {
-        assert!(!tree_ids.contains(&node.id.as_str()), "并接点 {} 和结构节点同号", node.id);
+        assert!(
+            !tree_ids.contains(&node.id.as_str()),
+            "并接点 {} 和结构节点同号",
+            node.id
+        );
     }
 }
 

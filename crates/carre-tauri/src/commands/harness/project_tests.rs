@@ -36,11 +36,17 @@ fn create_lists_project_with_its_own_counts() {
 #[test]
 fn a_second_project_starts_empty() {
     let _guard = root();
-    let first = create("P01", "A 车型", "", "").expect("建 A").projects[0].id.clone();
+    let first = create("P01", "A 车型", "", "").expect("建 A").projects[0]
+        .id
+        .clone();
     crate::commands::harness::create(&first, "HX-0101", "仪表线束").expect("建线束");
 
     let doc = create("P02", "B 车型", "", "").expect("建 B");
-    let second = doc.projects.iter().find(|item| item.code == "P02").expect("B");
+    let second = doc
+        .projects
+        .iter()
+        .find(|item| item.code == "P02")
+        .expect("B");
     assert_eq!(second.harnesses, 0, "新项目不能继承别人的线束");
     // 同号线束在 B 里也能建
     crate::commands::harness::create(&second.id, "HX-0101", "仪表线束").expect("B 里同号");
@@ -49,12 +55,18 @@ fn a_second_project_starts_empty() {
 #[test]
 fn derive_copies_harness_count() {
     let _guard = root();
-    let src = create("P01", "A 车型", "", "").expect("建 A").projects[0].id.clone();
+    let src = create("P01", "A 车型", "", "").expect("建 A").projects[0]
+        .id
+        .clone();
     crate::commands::harness::create(&src, "HX-0101", "仪表线束").expect("c1");
     crate::commands::harness::create(&src, "HX-0102", "底盘线束").expect("c2");
 
     let doc = create("P02", "A 车型 改款", "", &src).expect("派生");
-    let copy = doc.projects.iter().find(|item| item.code == "P02").expect("副本");
+    let copy = doc
+        .projects
+        .iter()
+        .find(|item| item.code == "P02")
+        .expect("副本");
     assert_eq!(copy.harnesses, 2);
     assert_ne!(copy.id, src);
 }
@@ -73,7 +85,11 @@ fn rename_keeps_id_and_rejects_duplicate_code() {
     let mut row = first.clone();
     row.name = "A 车型 小改".to_string();
     let doc = save(row).expect("改名");
-    let renamed = doc.projects.iter().find(|item| item.id == first.id).expect("还在");
+    let renamed = doc
+        .projects
+        .iter()
+        .find(|item| item.id == first.id)
+        .expect("还在");
     assert_eq!(renamed.name, "A 车型 小改");
     assert_eq!(renamed.id, first.id, "id 不能变：目录名就是它");
 }
@@ -81,7 +97,9 @@ fn rename_keeps_id_and_rejects_duplicate_code() {
 #[test]
 fn delete_removes_it_from_the_list() {
     let _guard = root();
-    let id = create("P01", "A 车型", "", "").expect("建 A").projects[0].id.clone();
+    let id = create("P01", "A 车型", "", "").expect("建 A").projects[0]
+        .id
+        .clone();
     let doc = delete(&id).expect("删");
     assert!(doc.projects.is_empty());
 }

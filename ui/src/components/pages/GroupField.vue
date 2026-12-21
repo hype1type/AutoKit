@@ -17,6 +17,7 @@ import { computed } from 'vue'
 import type { BlockDef } from '../../api/pages'
 import { widthOf } from '../../ui/blockWidth'
 import AttachField from './AttachField.vue'
+import DraftInput from '../common/DraftInput.vue'
 import TagsField from './TagsField.vue'
 
 const props = defineProps<{
@@ -131,12 +132,12 @@ function setNumber(key: string, text: string) {
         @update:model-value="(value: string) => setText(sub.键, String(value ?? ''))"
       />
 
-      <el-input
+      <DraftInput
         v-else-if="sub.类型 === '数值'"
         :model-value="textOf(sub.键)"
         size="small"
-        type="number"
-        @update:model-value="(value: string) => setNumber(sub.键, String(value ?? ''))"
+        inputmode="decimal"
+        @update:model-value="(value: string) => setNumber(sub.键, value)"
       />
 
       <el-date-picker

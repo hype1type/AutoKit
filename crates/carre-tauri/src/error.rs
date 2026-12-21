@@ -37,7 +37,10 @@ mod tests {
 
     #[test]
     fn context_keeps_the_operation_name() {
-        assert_eq!(context("读取图片失败", "找不到文件"), "读取图片失败：找不到文件");
+        assert_eq!(
+            context("读取图片失败", "找不到文件"),
+            "读取图片失败：找不到文件"
+        );
     }
 
     #[test]

@@ -115,11 +115,7 @@ pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
 ///
 /// 复制前先数一遍文件总数（只 `read_dir`，不读内容，几百毫秒），这样进度条从
 /// 一开始就是确定的；数不出来（权限问题）就当 0，界面退化成不确定进度。
-pub fn make_with(
-    base: &Path,
-    tag: &str,
-    on: &mut Progress<'_>,
-) -> Result<BackupInfo, String> {
+pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<BackupInfo, String> {
     let root = backup_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
 
@@ -142,11 +138,7 @@ pub fn make_with(
             total += count_tree(&src);
         }
     }
-    let mut ctx = CopyCtx {
-        done: 0,
-        total,
-        on,
-    };
+    let mut ctx = CopyCtx { done: 0, total, on };
 
     // 内容数据 + 设置，两棵子树各自整棵复制
     for tree in TREES {
@@ -232,7 +224,11 @@ pub fn restore_with(
 
     // 先把手头这份存起来：宁可多花几秒，也不能让「选错备份」变成不可逆
     let safety = make_with(base, "还原前", &mut |done, _sub, text| {
-        on(done.min(safety_total), total, &format!("先备份当前库：{text}"))
+        on(
+            done.min(safety_total),
+            total,
+            &format!("先备份当前库：{text}"),
+        )
     })?;
 
     let mut stats = Stats::default();
@@ -245,8 +241,7 @@ pub fn restore_with(
         let src = backup.join(tree);
         if src.is_dir() {
             let dst = base.join("carre").join(tree);
-            copy_tree(&src, &dst, &mut stats, &mut ctx)
-                .map_err(|e| copy_error(e, tree))?;
+            copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
         }
     }
     // 1.3.x 的备份：三个 json 摊在顶层，还原时落回 carre/config/
@@ -283,12 +278,7 @@ struct Stats {
 }
 
 /// 递归复制目录。`dst` 不存在就建。每 20 个文件汇报一次进度并检查取消。
-fn copy_tree(
-    src: &Path,
-    dst: &Path,
-    stats: &mut Stats,
-    ctx: &mut CopyCtx<'_>,
-) -> io::Result<()> {
+fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats, ctx: &mut CopyCtx<'_>) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

@@ -18,7 +18,9 @@
 import { computed, ref, watch } from 'vue'
 
 import type { PartRow } from '../../api/electric'
-import type { ConnectorRow, DeviceRow, MateRow } from '../../api/harness'
+import type { ConnectorRow, DeviceRow, MateRow, PinRow, WireRow } from '../../api/harness'
+import { checkPinTrim } from '../../ui/connectorBind'
+import { alertText, confirmAction } from '../../ui/feedback'
 import { deviceOptions, mateHint, mateOptions } from '../../ui/harnessPick'
 import { sheetsText } from '../../ui/harnessIndex'
 import { useConnectorCodes } from '../../composables/useConnectorCodes'
@@ -38,6 +40,10 @@ const props = defineProps<{
   devices: DeviceRow[]
   /** 全部线束的接插件（配对要跨线束选，所以不能只给本束的）。 */
   mates: MateRow[]
+  /** 这条接插件当前的孔位行：缩孔 / 绑定更少孔型号时检查哪些孔还在用。 */
+  pins?: PinRow[]
+  /** 本束导线：被裁掉的孔如果还有导线引用，要拦下来。 */
+  wires?: WireRow[]
   /**
    * 新建一台器件，返回建好的那条（失败返回 null，由它自己提示）。
    *
@@ -145,11 +151,23 @@ watch(
   { immediate: true }
 )
 
-/** 选型号时把孔数带过来 —— 但只在用户主动改型号时，打开弹窗不能覆盖手填的孔数。 */
+/**
+ * 选型号时把孔数带过来，并补空着的角色。
+ * 只在用户主动改型号时触发；打开弹窗不能覆盖手填的孔数。
+ */
 function onModelChange(model: string): void {
   const part = props.housings.find((item) => item.code === model)
-  if (part?.cavities) form.value.cavities = part.cavities
+  if (!part) return
+  if (part.cavities) form.value.cavities = part.cavities
+  if (!form.value.role.trim() && part.gender) form.value.role = part.gender
 }
+
+/** 当前绑定的护套（用于提示孔数与电器库不一致）。 */
+const selectedPart = computed(() => props.housings.find((item) => item.code === form.value.model) ?? null)
+const modelCavityMismatch = computed(() => {
+  const part = selectedPart.value
+  return Boolean(part?.cavities && form.value.cavities !== part.cavities)
+})
 
 /** 大选择器确认：回填编号；名称空着或仍是自动带出的，就跟着带出用途，手改过不覆盖。 */
 function onCodeChange(code: string): void {
@@ -185,12 +203,34 @@ async function saveNewDevice(): Promise<void> {
   deviceName.value = ''
 }
 
-/** 孔数变了，原来的孔位表就不作数了：这一句必须在保存前就看到。 */
+/** 和打开时相比孔数是否变了（只用于提示增加孔数的结果）。 */
 const cavitiesChanged = computed(
   () => props.connector !== null && form.value.cavities !== props.connector.cavities
 )
 
-function submit(): void {
+/** 比打开时少了孔：检查会被裁掉的孔还在不在用（填过内容 / 有导线引用）。 */
+const trimCheck = computed(() => {
+  if (!props.connector || form.value.cavities >= props.connector.cavities) {
+    return { removed: [] as string[], problems: [] as string[] }
+  }
+  return checkPinTrim(props.connector.id, props.pins ?? [], props.wires ?? [], form.value.cavities)
+})
+
+async function submit(): Promise<void> {
+  if (trimCheck.value.problems.length) {
+    await alertText(
+      `不能把孔数缩到 ${form.value.cavities}：\n${trimCheck.value.problems.join('\n')}\n\n先把这些孔清空 / 解除导线引用，再缩孔。`,
+      '多余孔位还在使用'
+    )
+    return
+  }
+  if (trimCheck.value.removed.length) {
+    const ok = await confirmAction(
+      `保存后会裁掉 ${trimCheck.value.removed.join('、')} 号孔（均为空置 / 预留，且没有导线引用）。继续吗？`,
+      { title: '确认缩小孔数', danger: true, confirmText: '裁掉并保存' }
+    )
+    if (!ok) return
+  }
   const sheets = sheetsTextValue.value
     .split(/[,，、;；\s]+/)
     .map((text) => text.trim())
@@ -257,13 +297,17 @@ function submit(): void {
         />
       </label>
       <label class="field">
+        <span>孔数</span>
+        <el-input-number v-model="form.cavities" size="small" :min="0" :max="200" controls-position="right" />
+      </label>
+      <label class="field">
         <span>型号</span>
         <el-select
           v-model="form.model"
           size="small"
           filterable
           clearable
-          placeholder="电器库里的护套"
+          placeholder="暂不绑定型号"
           @change="onModelChange"
         >
           <el-option
@@ -273,11 +317,6 @@ function submit(): void {
             :value="part.code"
           />
         </el-select>
-      </label>
-
-      <label class="field">
-        <span>孔数</span>
-        <el-input-number v-model="form.cavities" size="small" :min="0" :max="200" controls-position="right" />
       </label>
       <label class="field">
         <span>角色</span>
@@ -363,9 +402,26 @@ function submit(): void {
       选中后会带出名称（已有自定义名称不覆盖），手动输入新编号也可以。
     </p>
     <p v-if="mateNote" class="tip">{{ mateNote }}</p>
-    <p v-if="cavitiesChanged" class="warn">
-      孔数从 {{ connector?.cavities }} 改成了 {{ form.cavities }}：保存后孔位表按新孔数重铺，
-      多出来的孔是「空置」，删掉的孔连同里面的信号名一起去掉。
+    <p v-if="!form.model.trim()" class="tip">
+      未绑定型号：当前按孔数 {{ form.cavities }} 生成孔位；之后可在这里选护套型号，
+      同号孔会保留，多出 / 缺少的孔按型号孔数调整。
+    </p>
+    <p v-if="modelCavityMismatch" class="warn">
+      型号 {{ form.model }} 在电器库是 {{ selectedPart?.cavities }} 孔，当前填了 {{ form.cavities }} 孔
+      （同型号有多孔数规格时可以这样填）。
+    </p>
+    <p v-if="cavitiesChanged && form.cavities > (connector?.cavities ?? 0)" class="warn">
+      孔数从 {{ connector?.cavities }} 增加到了 {{ form.cavities }}：已有孔位保留，新增的孔按「空置」追加。
+    </p>
+    <div v-if="trimCheck.problems.length" class="warn danger">
+      <p>不能把孔数缩到 {{ form.cavities }}：以下孔位还在使用</p>
+      <ul>
+        <li v-for="item in trimCheck.problems" :key="item">{{ item }}</li>
+      </ul>
+      <p>先把这些孔清空 / 解除导线引用，再缩孔。</p>
+    </div>
+    <p v-else-if="trimCheck.removed.length" class="warn">
+      保存后会裁掉 {{ trimCheck.removed.join('、') }} 号孔（均为空置 / 预留，且没有导线引用）。
     </p>
     <p v-if="form.sheets.length" class="tip">
       现有 {{ form.sheets.length }} 张图页：{{ sheetsText(form.sheets) }}
@@ -567,6 +623,20 @@ function submit(): void {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+
+.warn p {
+  margin: 0;
+}
+
+.warn ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.warn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
 .tip {

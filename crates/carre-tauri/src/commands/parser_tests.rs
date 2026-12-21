@@ -4,7 +4,6 @@ use super::*;
 /// 两个用例同时写同一个文件在 Windows 上会「拒绝访问」，所以写标记的用例串行跑。
 static MARKS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-
 fn state() -> AppState {
     crate::test_support::state()
 }
@@ -20,7 +19,12 @@ fn export_headers_follow_the_selection() {
 
     let picked = export_headers(
         &fields,
-        &["品种名称".into(), " 备注 ".into(), "品种名称".into(), "".into()],
+        &[
+            "品种名称".into(),
+            " 备注 ".into(),
+            "品种名称".into(),
+            "".into(),
+        ],
     );
     assert_eq!(picked, vec!["品种名称", "备注"]);
 }
@@ -36,7 +40,8 @@ fn custom_text_export_keeps_conclusion_lines() {
 }
 
 #[test]
-fn input_lines_split_code_from_remark() {        let lines = read_input_lines("q32012t13f61 备注一\n\n  \nQ32006\t备注二 带空格\n");
+fn input_lines_split_code_from_remark() {
+    let lines = read_input_lines("q32012t13f61 备注一\n\n  \nQ32006\t备注二 带空格\n");
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0].0, "Q32012T13F61");
     assert_eq!(lines[0].1, "备注一");
@@ -110,7 +115,11 @@ fn marks_survive_a_page_switch() {
     assert_eq!(marked[0].mark_text, "本批已录入");
     // 筛选也得按当下的标记算
     assert_eq!(filtered(&state, "marked", "").len(), 1);
-    assert_eq!(filtered(&state, "unmarked", "").len(), 0, "错误记录不算未录入");
+    assert_eq!(
+        filtered(&state, "unmarked", "").len(),
+        0,
+        "错误记录不算未录入"
+    );
 
     // 撤销之后同样要反映回来
     state.undo_marks().expect("应该能撤销");

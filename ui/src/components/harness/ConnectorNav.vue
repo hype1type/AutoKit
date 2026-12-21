@@ -16,7 +16,7 @@
  * 编辑入口两处：行右侧的铅笔（hover 才显形）、双击整行。后者是顺手，前者是给
  * 「不知道能双击」的人留的。
  */
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Edit, Plus } from '@element-plus/icons-vue'
 
 import ListPane from '../common/ListPane.vue'
@@ -35,14 +35,25 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   pick: [index: number]
-  add: [model: string]
+  /** 加一条接插件：先定孔数，护套型号可以留空（之后在属性里绑定）。 */
+  add: [model: string, cavities: number]
   remove: [index: number]
   edit: [index: number]
 }>()
 
 const modelPick = ref('')
+const cavitiesPick = ref<number | undefined>(undefined)
 const adding = ref(false)
 const pickRef = ref<{ focus?: () => void } | null>(null)
+
+const canAdd = computed(() => Number(cavitiesPick.value) > 0)
+
+/** 选护套型号时把孔数带出来；不选型号则保留用户先定的孔数。 */
+watch(modelPick, (model) => {
+  if (!model) return
+  const part = props.housings.find((item) => item.code === model)
+  if (part?.cavities) cavitiesPick.value = part.cavities
+})
 
 /**
  * 这个接插件填了几孔 —— 目录上一眼看出「哪个还空着」。
@@ -73,11 +84,6 @@ function pct(item: ConnectorRow): number {
 }
 
 async function startAdd(): Promise<void> {
-  if (!props.housings.length) {
-    // 没护套可选时也展开，让那句「先去电器库录一条」露出来（禁用状态下展开）
-    adding.value = true
-    return
-  }
   adding.value = true
   await nextTick()
   pickRef.value?.focus?.()
@@ -86,11 +92,13 @@ async function startAdd(): Promise<void> {
 function cancelAdd(): void {
   adding.value = false
   modelPick.value = ''
+  cavitiesPick.value = undefined
 }
 
 function add(): void {
-  if (!modelPick.value) return
-  emit('add', modelPick.value)
+  const cavities = Number(cavitiesPick.value)
+  if (!(cavities > 0)) return
+  emit('add', modelPick.value, cavities)
   cancelAdd()
 }
 </script>
@@ -120,7 +128,7 @@ function add(): void {
           <div class="name" :class="{ empty: !(item.name ?? '').trim() }" :title="item.name">
             {{ (item.name ?? '').trim() || '未填名称' }}
           </div>
-          <div class="l2 mono" :title="item.model">{{ item.model || '未选型号' }}</div>
+          <div class="l2 mono" :title="item.model">{{ item.model || '未绑定型号' }}</div>
           <div class="bar"><i :style="{ width: `${pct(item)}%` }" /></div>
           <div class="meta">
             <span v-if="item.role">{{ item.role }} · {{ item.cavities }} 孔</span>
@@ -152,28 +160,47 @@ function add(): void {
         按钮才能加。展开成列表里的一块，点选项不算外面。
       -->
       <div v-else class="add-form">
-        <el-select
-          ref="pickRef"
-          v-model="modelPick"
-          size="small"
-          filterable
-          placeholder="选护套型号"
-          :disabled="!housings.length"
-          style="width: 100%"
-          @keyup.enter="add"
-        >
-          <el-option
-            v-for="part in housings"
-            :key="part.code"
-            :label="`${part.code}（${part.cavities ?? '?'} 孔 · ${part.gender || '—'}）`"
-            :value="part.code"
+        <div class="add-field">
+          <span class="add-label">孔数</span>
+          <el-input-number
+            v-model="cavitiesPick"
+            size="small"
+            :min="1"
+            :max="200"
+            controls-position="right"
+            placeholder="先定孔数"
+            style="width: 100%"
+            @keyup.enter="add"
           />
-        </el-select>
+        </div>
+        <div class="add-field">
+          <span class="add-label">护套型号 <em>可选</em></span>
+          <el-select
+            ref="pickRef"
+            v-model="modelPick"
+            size="small"
+            filterable
+            clearable
+            placeholder="暂不绑定型号"
+            style="width: 100%"
+            @keyup.enter="add"
+          >
+            <el-option
+              v-for="part in housings"
+              :key="part.code"
+              :label="`${part.code}（${part.cavities ?? '?'} 孔 · ${part.gender || '—'}）`"
+              :value="part.code"
+            />
+          </el-select>
+        </div>
         <p v-if="!housings.length" class="pick-hint">
-          电器库里还没有护套：先去电器库录一条，再回这里选型号。
+          电器库里还没有护套：可以先按孔数建占位接插件，之后在属性里绑定型号。
+        </p>
+        <p v-else-if="!modelPick" class="pick-hint">
+          未绑定型号：孔位按填的孔数生成，之后可在属性里补护套型号。
         </p>
         <div class="add-ops">
-          <el-button size="small" type="primary" :disabled="!modelPick" @click="add">
+          <el-button size="small" type="primary" :disabled="!canAdd" @click="add">
             加
           </el-button>
           <el-button size="small" @click="cancelAdd">取消</el-button>
@@ -389,6 +416,22 @@ function add(): void {
   padding: 7px;
   border: 1px dashed var(--accent);
   border-radius: var(--radius-sm);
+}
+
+.add-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.add-label {
+  font-size: 10.5px;
+  color: var(--hint-text);
+}
+
+.add-label em {
+  font-style: normal;
+  color: var(--muted);
 }
 
 .add-ops {

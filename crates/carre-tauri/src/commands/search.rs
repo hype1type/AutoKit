@@ -68,16 +68,12 @@ fn page_texts(page: &page::Page) -> Vec<(String, String, String)> {
 fn value_text(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Array(items) => items
-            .iter()
-            .map(value_text)
-            .collect::<Vec<_>>()
-            .join(" "),
-        serde_json::Value::Object(map) => map
-            .values()
-            .map(value_text)
-            .collect::<Vec<_>>()
-            .join(" "),
+        serde_json::Value::Array(items) => {
+            items.iter().map(value_text).collect::<Vec<_>>().join(" ")
+        }
+        serde_json::Value::Object(map) => {
+            map.values().map(value_text).collect::<Vec<_>>().join(" ")
+        }
         other => other.to_string(),
     }
 }

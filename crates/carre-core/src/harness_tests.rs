@@ -158,6 +158,48 @@ fn ensure_pins_keeps_what_was_filled() {
     assert_eq!(pins[1].state, "已用");
 }
 
+/// 缩孔安全检查：空置 / 预留孔可以裁；填过内容或还有导线引用的孔必须报出来。
+#[test]
+fn pin_trim_blocks_used_or_wired_pins_only() {
+    let connector = Connector {
+        id: "c-0001".to_string(),
+        code: "EN01".to_string(),
+        ..Connector::default()
+    };
+
+    // 2 号孔是预留、没有其他内容：裁掉没问题
+    let pins = vec![
+        pin("1", PinState::Used, "KL30"),
+        pin("2", PinState::Reserved, ""),
+    ];
+    assert!(pin_trim_problems(&connector, &pins, &[], 1).is_empty());
+
+    // 2 号孔填了信号：拒绝并点名
+    let pins = vec![
+        pin("1", PinState::Used, "KL30"),
+        pin("2", PinState::Used, "GND"),
+    ];
+    let problems = pin_trim_problems(&connector, &pins, &[], 1);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("2 号孔"), "{:?}", problems);
+    assert!(problems[0].contains("已用"), "{:?}", problems);
+
+    // 2 号孔本身是空的，但有导线引用：同样拒绝并带上线号
+    let pins = vec![
+        pin("1", PinState::Used, "KL30"),
+        pin("2", PinState::Blank, ""),
+    ];
+    let wires = vec![Wire {
+        no: "W0009".to_string(),
+        from_connector: "c-0001".to_string(),
+        from_pin: "2".to_string(),
+        ..Wire::default()
+    }];
+    let problems = pin_trim_problems(&connector, &pins, &wires, 1);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("W0009"), "{:?}", problems);
+}
+
 #[test]
 fn active_config_falls_back_to_first_one() {
     let mut set = PinSet::default();
@@ -185,13 +227,21 @@ fn seg(from: &str, to: &str) -> Segment {
 #[test]
 fn segments_without_cycle_pass() {
     assert!(!has_cycle(&[]));
-    assert!(!has_cycle(&[seg("n1", "n2"), seg("n2", "n3"), seg("n2", "n4")]));
+    assert!(!has_cycle(&[
+        seg("n1", "n2"),
+        seg("n2", "n3"),
+        seg("n2", "n4")
+    ]));
 }
 
 /// 三角形就是环 —— 布局算法遇到环会直接崩，所以加边时必须能判出来。
 #[test]
 fn triangle_is_a_cycle() {
-    assert!(has_cycle(&[seg("n1", "n2"), seg("n2", "n3"), seg("n3", "n1")]));
+    assert!(has_cycle(&[
+        seg("n1", "n2"),
+        seg("n2", "n3"),
+        seg("n3", "n1")
+    ]));
 }
 
 #[test]
@@ -235,7 +285,11 @@ fn tree_fixture() -> (Vec<Connector>, Vec<Node>, Vec<Segment>) {
         node("n-0003", NodeKind::Connector, "c-0002"),
         node("n-0004", NodeKind::Connector, "c-0003"),
     ];
-    let segments = vec![seg("n-0001", "n-0002"), seg("n-0002", "n-0003"), seg("n-0002", "n-0004")];
+    let segments = vec![
+        seg("n-0001", "n-0002"),
+        seg("n-0002", "n-0003"),
+        seg("n-0002", "n-0004"),
+    ];
     (connectors, nodes, segments)
 }
 
@@ -262,7 +316,9 @@ fn dangling_edge_is_reported() {
     segments.push(seg("n-0002", "n-9999"));
     let problems = tree_problems(&nodes, &segments, &connectors);
     assert!(
-        problems.iter().any(|text| text.contains("n-9999") && text.contains("不在节点里")),
+        problems
+            .iter()
+            .any(|text| text.contains("n-9999") && text.contains("不在节点里")),
         "{problems:?}"
     );
 }
@@ -306,7 +362,9 @@ fn orphan_node_and_multiple_roots_are_reported() {
         "{problems:?}"
     );
     assert!(
-        problems.iter().any(|text| text.contains("没有连到任何分支段")),
+        problems
+            .iter()
+            .any(|text| text.contains("没有连到任何分支段")),
         "{problems:?}"
     );
 }
@@ -324,7 +382,10 @@ fn connector_node_must_point_to_a_real_connector() {
 
     nodes[2].connector = String::new();
     let problems = tree_problems(&nodes, &segments, &connectors);
-    assert!(problems.iter().any(|text| text.contains("没选接插件")), "{problems:?}");
+    assert!(
+        problems.iter().any(|text| text.contains("没选接插件")),
+        "{problems:?}"
+    );
 }
 
 /// 和导线同一条规矩：有长度就必须有来源，不然那段长度看着可信其实是拍的。
@@ -333,7 +394,10 @@ fn segment_with_length_must_have_source() {
     let (connectors, nodes, mut segments) = tree_fixture();
     segments[0].length_mm = Some(1200);
     let problems = tree_problems(&nodes, &segments, &connectors);
-    assert!(problems.iter().any(|text| text.contains("没写来源")), "{problems:?}");
+    assert!(
+        problems.iter().any(|text| text.contains("没写来源")),
+        "{problems:?}"
+    );
 
     segments[0].length_src = "实测".to_string();
     assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
@@ -345,7 +409,10 @@ fn duplicate_node_ids_are_rejected() {
     let (connectors, mut nodes, segments) = tree_fixture();
     nodes[3].id = "n-0003".to_string();
     let problems = tree_problems(&nodes, &segments, &connectors);
-    assert!(problems.iter().any(|text| text.contains("重复")), "{problems:?}");
+    assert!(
+        problems.iter().any(|text| text.contains("重复")),
+        "{problems:?}"
+    );
 }
 
 /// 同一台接插件被两个节点占用：画板上会画两台同名护套，导线却只能算到其中一台，
@@ -460,14 +527,13 @@ fn pins_round_trip_and_missing_file_is_not_an_error() {
         configs: BTreeMap::new(),
     };
     set.ensure_pins(PinSet::DEFAULT_CONFIG, 2);
-    set.configs.get_mut(PinSet::DEFAULT_CONFIG).unwrap()[0] =
-        Pin {
-            signal: "KL30".to_string(),
-            current_ma: Some(8000),
-            wire: Some(150),
-            terminal: "6.3".to_string(),
-            ..pin("1", PinState::Used, "KL30")
-        };
+    set.configs.get_mut(PinSet::DEFAULT_CONFIG).unwrap()[0] = Pin {
+        signal: "KL30".to_string(),
+        current_ma: Some(8000),
+        wire: Some(150),
+        terminal: "6.3".to_string(),
+        ..pin("1", PinState::Used, "KL30")
+    };
     harness.save_pins(&set).expect("写孔位");
 
     let loaded = harness.load_pins("c-0001");
@@ -510,7 +576,10 @@ fn wire(no: &str, from: (&str, &str), to: (&str, &str)) -> Wire {
 #[test]
 fn wire_no_counts_from_max() {
     assert_eq!(wire_no(&[]), "W0001");
-    let existing = vec![wire("W0003", ("c-1", "1"), ("c-2", "1")), wire("W0007", ("c-1", "2"), ("c-2", "2"))];
+    let existing = vec![
+        wire("W0003", ("c-1", "1"), ("c-2", "1")),
+        wire("W0007", ("c-1", "2"), ("c-2", "2")),
+    ];
     assert_eq!(wire_no(&existing), "W0008");
     // 人改过的线号（不是 W+数字）不参与取最大值，但也不影响生成
     let odd = vec![
@@ -548,8 +617,7 @@ fn wiring_fixture() -> (Vec<Connector>, Vec<PinSet>) {
         configs: BTreeMap::new(),
     };
     second.ensure_pins(PinSet::DEFAULT_CONFIG, 1);
-    second.configs.get_mut(PinSet::DEFAULT_CONFIG).unwrap()[0] =
-        pin("1", PinState::Used, "GND");
+    second.configs.get_mut(PinSet::DEFAULT_CONFIG).unwrap()[0] = pin("1", PinState::Used, "GND");
 
     (connectors, vec![first, second])
 }
@@ -568,9 +636,20 @@ fn wire_problems_reports_every_bad_row() {
         wire("W0001", ("c-0001", "1"), ("c-0002", "1")),
     ];
     let problems = wire_problems(&wires, &connectors, &sets, &[], &[]);
-    assert!(problems.iter().any(|text| text.contains("不在已用孔上")), "{problems:?}");
-    assert!(problems.iter().any(|text| text.contains("起点和终点是同一个孔")), "{problems:?}");
-    assert!(problems.iter().any(|text| text.contains("W0001 有 2 根")), "{problems:?}");
+    assert!(
+        problems.iter().any(|text| text.contains("不在已用孔上")),
+        "{problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|text| text.contains("起点和终点是同一个孔")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|text| text.contains("W0001 有 2 根")),
+        "{problems:?}"
+    );
 }
 
 /// 有长度没来源必须拦住 —— 那是最像「可信数据」的假数据。
@@ -579,7 +658,10 @@ fn wire_with_length_must_have_source() {
     let (connectors, sets) = wiring_fixture();
     let mut one = wire("W0001", ("c-0001", "1"), ("c-0002", "1"));
     one.length_mm = Some(1200);
-    assert_eq!(wire_problems(&[one.clone()], &connectors, &sets, &[], &[]).len(), 1);
+    assert_eq!(
+        wire_problems(&[one.clone()], &connectors, &sets, &[], &[]).len(),
+        1
+    );
 
     one.length_src = "实测".to_string();
     assert!(wire_problems(&[one], &connectors, &sets, &[], &[]).is_empty());
@@ -631,11 +713,7 @@ fn wire_stats_accepts_existing_ground_and_counts_missing_ground() {
 fn sample_wires(count: usize) -> Vec<Wire> {
     (1..=count)
         .map(|index| {
-            let mut one = wire(
-                &format!("W{index:04}"),
-                ("c-0001", "1"),
-                ("c-0002", "1"),
-            );
+            let mut one = wire(&format!("W{index:04}"), ("c-0001", "1"), ("c-0002", "1"));
             one.id = format!("w-{index:04}");
             one
         })
@@ -681,7 +759,10 @@ fn saving_identical_wires_writes_nothing() {
     let wires = sample_wires(3);
     assert!(harness.save_wires(&wires).expect("第一次写"));
     assert!(!harness.save_wires(&wires).expect("第二次不该写"));
-    assert!(harness.wire_history().is_empty(), "第一次写盘前没有旧内容，不该有快照");
+    assert!(
+        harness.wire_history().is_empty(),
+        "第一次写盘前没有旧内容，不该有快照"
+    );
 }
 
 /// 行数变少之后多出来的分片进 `.trash/`，不 remove_file。
@@ -748,11 +829,13 @@ fn snapshot_restores_previous_content() {
     assert!(harness.snapshot("20000101-000000-000").is_err());
 }
 
-
 /// 初版走向：一个接插件一个节点，串成一条链（n-1 条边），立刻就是一棵合法的树。
 #[test]
 fn seed_chain_wires_connectors_in_order() {
-    let connectors = vec![connector("c-0001", "HX-0101.C01"), connector("c-0002", "HX-0101.C02")];
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+    ];
     assert!(seed_chain(&[], 0).0.is_empty(), "没有接插件就铺不出东西");
 
     let (nodes, segments) = seed_chain(&connectors, 0);
@@ -762,7 +845,10 @@ fn seed_chain_wires_connectors_in_order() {
     assert_eq!(nodes[0].kind, "接插件");
     assert_eq!(nodes[0].connector, "c-0001");
     assert_eq!(segments.len(), 1);
-    assert_eq!((segments[0].from.as_str(), segments[0].to.as_str()), ("n-0001", "n-0002"));
+    assert_eq!(
+        (segments[0].from.as_str(), segments[0].to.as_str()),
+        ("n-0001", "n-0002")
+    );
     assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
 
     // 水位：并接点已经占了 n-0001 时，结构节点必须从它后面起（同 id 会让并接点「指向自己」）
@@ -841,23 +927,38 @@ fn assign_ids_renames_nodes_and_rewrites_edges() {
 
     assign_ids(&mut nodes, &mut segments, (0, 0));
 
-    assert_eq!(nodes[0].id, "n-0001", "已经存在的节点不该因为加了个新节点就换号");
+    assert_eq!(
+        nodes[0].id, "n-0001",
+        "已经存在的节点不该因为加了个新节点就换号"
+    );
     assert_eq!(nodes[1].id, "n-0002");
     assert_eq!(nodes[2].id, "n-0003");
-    assert_eq!((segments[0].from.as_str(), segments[0].to.as_str()), ("n-0001", "n-0002"));
-    assert_eq!((segments[1].from.as_str(), segments[1].to.as_str()), ("n-0002", "n-0003"));
+    assert_eq!(
+        (segments[0].from.as_str(), segments[0].to.as_str()),
+        ("n-0001", "n-0002")
+    );
+    assert_eq!(
+        (segments[1].from.as_str(), segments[1].to.as_str()),
+        ("n-0002", "n-0003")
+    );
     assert_eq!(segments[0].id, "s-0001");
     assert_eq!(segments[1].id, "s-0002", "新边也要补 id");
 
     // 换完号之后必须是一棵合法的树（不然上面这些断言只是自娱自乐）
-    let connectors = vec![connector("c-0001", "HX-0101.C01"), connector("c-0002", "HX-0101.C02")];
+    let connectors = vec![
+        connector("c-0001", "HX-0101.C01"),
+        connector("c-0002", "HX-0101.C02"),
+    ];
     assert!(tree_problems(&nodes, &segments, &connectors).is_empty());
 }
 
 /// 空 id 也当占位：老数据 / 手改的文件里会有空 id，别让它一路带到 `meta.json`。
 #[test]
 fn assign_ids_fills_empty_ids() {
-    let mut nodes = vec![node("", NodeKind::Junction, ""), node("", NodeKind::Junction, "")];
+    let mut nodes = vec![
+        node("", NodeKind::Junction, ""),
+        node("", NodeKind::Junction, ""),
+    ];
     let mut segments: Vec<Segment> = Vec::new();
     assign_ids(&mut nodes, &mut segments, (0, 0));
     assert_eq!(nodes[0].id, "n-0001");
@@ -893,4 +994,3 @@ fn assign_ids_keeps_the_watermark_when_nothing_is_added() {
     let seq = assign_ids(&mut nodes, &mut segments, (9, 4));
     assert_eq!(seq, (9, 4));
 }
-

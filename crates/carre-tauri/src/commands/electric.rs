@@ -13,9 +13,7 @@ use tauri::State;
 
 use std::collections::HashSet;
 
-use carre_core::electric::{
-    apply_guess, guess_lines, guess_part, ElectricPart, Guess, PartKind,
-};
+use carre_core::electric::{apply_guess, guess_lines, guess_part, ElectricPart, Guess, PartKind};
 
 use crate::error::{invalid, CmdResult};
 use crate::state::AppState;
@@ -89,7 +87,11 @@ impl PartRow {
 // ---------------------------------------------------------------------------
 
 /// 列表 / 搜索。`kind` 空串或 `None` = 不限类别。
-pub fn list(state: &AppState, keyword: Option<&str>, kind: Option<&str>) -> CmdResult<Vec<PartRow>> {
+pub fn list(
+    state: &AppState,
+    keyword: Option<&str>,
+    kind: Option<&str>,
+) -> CmdResult<Vec<PartRow>> {
     let library = state.electric();
     // 空串当「不限」，别当成「找其它」——前者是默认值，后者是用户真选了「其它」
     let want = kind
@@ -172,7 +174,9 @@ pub fn pick(
         return Err(invalid(&format!("库里没有件号 {code}")));
     };
     let host = host.clone();
-    Ok(library.pick(&host, PartKind::parse(kind), wire).map(PartRow::of))
+    Ok(library
+        .pick(&host, PartKind::parse(kind), wire)
+        .map(PartRow::of))
 }
 
 /// 「按件号填一份草稿」的结果。
@@ -209,7 +213,11 @@ pub fn hosts(state: &AppState, code: &str) -> CmdResult<Vec<PartRow>> {
         return Err(invalid(&format!("库里没有件号 {code}")));
     };
     let part = part.clone();
-    Ok(library.hosts_of(&part).into_iter().map(PartRow::of).collect())
+    Ok(library
+        .hosts_of(&part)
+        .into_iter()
+        .map(PartRow::of)
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +309,9 @@ pub fn import(
 ) -> CmdResult<ImportResult> {
     let group = group.trim();
     if group.is_empty() {
-        return Err(invalid("批量导入前先填写分组（用来区分 DG / 安普等接插件体系）"));
+        return Err(invalid(
+            "批量导入前先填写分组（用来区分 DG / 安普等接插件体系）",
+        ));
     }
     let mut library = (*state.electric()).clone();
     let mut result = ImportResult::default();
@@ -326,7 +336,10 @@ pub fn import(
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: guess.kind.map(|kind| kind.as_str().to_string()).unwrap_or_default(),
+                kind: guess
+                    .kind
+                    .map(|kind| kind.as_str().to_string())
+                    .unwrap_or_default(),
                 name: guess.name.clone(),
                 note: "同一批里出现了两次，只写第一条".to_string(),
                 status: "重复".to_string(),
@@ -339,7 +352,10 @@ pub fn import(
             result.skipped += 1;
             result.rows.push(ImportRow {
                 code,
-                kind: guess.kind.map(|kind| kind.as_str().to_string()).unwrap_or_default(),
+                kind: guess
+                    .kind
+                    .map(|kind| kind.as_str().to_string())
+                    .unwrap_or_default(),
                 name: guess.name.clone(),
                 note: "库里已有这一条：要按件号重算就勾「覆盖已存在的条目」".to_string(),
                 status: "已存在".to_string(),
@@ -424,7 +440,11 @@ pub fn fill_all(state: &AppState, dry_run: bool) -> CmdResult<ImportResult> {
             continue;
         }
         let changed = apply_guess(&mut part, &guess);
-        let status = if changed.is_empty() { "无变化" } else { "覆盖" };
+        let status = if changed.is_empty() {
+            "无变化"
+        } else {
+            "覆盖"
+        };
         if changed.is_empty() {
             result.skipped += 1;
         } else {
@@ -531,7 +551,13 @@ pub fn electric_import(
     dry_run: bool,
     group: Option<String>,
 ) -> CmdResult<ImportResult> {
-    import(&state, &text, overwrite, dry_run, group.as_deref().unwrap_or(""))
+    import(
+        &state,
+        &text,
+        overwrite,
+        dry_run,
+        group.as_deref().unwrap_or(""),
+    )
 }
 
 #[tauri::command]

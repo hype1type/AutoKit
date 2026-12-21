@@ -94,7 +94,7 @@ function colorTitle(row: PinViewRow): string {
         <div class="title">
           <b>{{ connector.code || '未编号' }}</b>
           <span v-if="connector.name" class="name">{{ connector.name }}</span>
-          <span class="model">{{ connector.model || '未选型号' }}</span>
+          <span class="model">{{ connector.model || '未绑定型号' }}</span>
         </div>
         <div class="tags">
           <span class="tag">{{ genderText }}</span>

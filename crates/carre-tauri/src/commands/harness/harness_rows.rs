@@ -614,7 +614,6 @@ impl TreeDoc {
     }
 }
 
-
 /// 配对页的一行：接插件 + 配对状态 + 对方在哪儿。
 ///
 /// 状态由后端算（`MateState`），**界面不自己推**：前端推一套、后端存一套，
@@ -663,7 +662,9 @@ impl MateRow {
             pin_map: entry.pin_map.clone(),
             state: state.as_str().to_string(),
             mate_code: other.map(|item| item.label()).unwrap_or_default(),
-            mate_harness: other.map(|item| item.harness_code.clone()).unwrap_or_default(),
+            mate_harness: other
+                .map(|item| item.harness_code.clone())
+                .unwrap_or_default(),
         }
     }
 }

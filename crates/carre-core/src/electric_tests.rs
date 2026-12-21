@@ -95,9 +95,7 @@ fn mates_match_by_series() {
     let seals = electric.mates(&host, PartKind::Seal);
     assert_eq!(seals.len(), 1);
     // 不同类别不该串门
-    assert!(electric
-        .mates(&host, PartKind::Plug)
-        .is_empty());
+    assert!(electric.mates(&host, PartKind::Plug).is_empty());
 }
 
 #[test]
@@ -121,7 +119,11 @@ fn different_groups_do_not_match_even_with_the_same_series() {
     let electric = library(vec![host.clone(), amp, terminal("DG-TERM")]);
 
     let terminals = electric.mates(&host, PartKind::Terminal);
-    assert_eq!(terminals.len(), 1, "DG 护套只配 DG 端子，安普同系列不许掺进来");
+    assert_eq!(
+        terminals.len(),
+        1,
+        "DG 护套只配 DG 端子，安普同系列不许掺进来"
+    );
     assert_eq!(terminals[0].code, "DG-TERM");
 }
 
@@ -174,11 +176,29 @@ fn pick_takes_the_narrowest_range_that_covers_the_wire() {
     ]);
 
     // 1.0 mm² = 100：三条都覆盖，取最窄的 S-NARROW
-    assert_eq!(electric.pick(&host, PartKind::Seal, Some(100)).unwrap().code, "S-NARROW");
+    assert_eq!(
+        electric
+            .pick(&host, PartKind::Seal, Some(100))
+            .unwrap()
+            .code,
+        "S-NARROW"
+    );
     // 1.5 mm² = 150：S-NARROW 不覆盖了，取 S-MID
-    assert_eq!(electric.pick(&host, PartKind::Seal, Some(150)).unwrap().code, "S-MID");
+    assert_eq!(
+        electric
+            .pick(&host, PartKind::Seal, Some(150))
+            .unwrap()
+            .code,
+        "S-MID"
+    );
     // 2.5 mm² = 250：只剩 S-WIDE
-    assert_eq!(electric.pick(&host, PartKind::Seal, Some(250)).unwrap().code, "S-WIDE");
+    assert_eq!(
+        electric
+            .pick(&host, PartKind::Seal, Some(250))
+            .unwrap()
+            .code,
+        "S-WIDE"
+    );
 }
 
 #[test]
@@ -225,7 +245,10 @@ fn search_requires_every_term_like_the_standard_parts_page() {
 
     assert_eq!(electric.search("6.3 六孔").len(), 1);
     assert_eq!(electric.search("护套").len(), 2);
-    assert!(electric.search("六孔 2.8").is_empty(), "两个词分属两条记录，不算命中");
+    assert!(
+        electric.search("六孔 2.8").is_empty(),
+        "两个词分属两条记录，不算命中"
+    );
     assert_eq!(electric.search("   ").len(), 2, "空关键字等于不过滤");
 }
 
@@ -249,7 +272,10 @@ fn group_list_is_deduped_and_skips_blanks() {
             d
         },
     ]);
-    assert_eq!(electric.group_list(), vec!["DG".to_string(), "安普".to_string()]);
+    assert_eq!(
+        electric.group_list(),
+        vec!["DG".to_string(), "安普".to_string()]
+    );
 }
 
 #[test]
@@ -295,11 +321,7 @@ fn save_writes_chinese_keys_and_keeps_the_meta_note() {
     let dir = temp_dir("save");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("electric.json");
-    std::fs::write(
-        &path,
-        r#"{"_meta":{"说明":"手写的说明不许丢"},"条目":[]}"#,
-    )
-    .unwrap();
+    std::fs::write(&path, r#"{"_meta":{"说明":"手写的说明不许丢"},"条目":[]}"#).unwrap();
 
     let mut electric = Electric::load(&path);
     let mut part = sheath("dj7021");
@@ -334,7 +356,10 @@ fn save_of_a_library_that_was_never_loadable_creates_the_file() {
     electric.upsert(terminal("DJ621"));
     electric.save().unwrap();
 
-    assert!(path.exists(), "目录不存在也要能建出来（write_atomic 负责建父目录）");
+    assert!(
+        path.exists(),
+        "目录不存在也要能建出来（write_atomic 负责建父目录）"
+    );
     assert_eq!(Electric::load(&path).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -351,5 +376,10 @@ fn remove_is_idempotent() {
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("carre-electric-{}-{}-{}", std::process::id(), tag, n))
+    std::env::temp_dir().join(format!(
+        "carre-electric-{}-{}-{}",
+        std::process::id(),
+        tag,
+        n
+    ))
 }

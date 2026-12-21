@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::error::{CmdResult, context, invalid};
+use crate::error::{context, invalid, CmdResult};
 
 /// 结构树的一个节点（同一父装配下同零件号的实例已合并）。
 #[derive(Debug, Clone, Serialize)]
@@ -73,7 +73,11 @@ pub async fn bom_read(expand: Option<bool>) -> CmdResult<BomRead> {
     let snapshot = tauri::async_runtime::spawn_blocking(move || crate::catia::read_bom(expand))
         .await
         .map_err(|err| context("读取 BOM 的后台线程异常退出", err))??;
-    Ok(merge_read(snapshot.product, &snapshot.nodes, snapshot.warnings))
+    Ok(merge_read(
+        snapshot.product,
+        &snapshot.nodes,
+        snapshot.warnings,
+    ))
 }
 
 /// 原始树 → 合并树 + 汇总表。

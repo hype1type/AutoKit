@@ -57,7 +57,12 @@ pub fn describe(value: &Value) -> String {
 }
 
 /// 按校核表判一个参数：`ok` / `bad` / `unknown`（表里没有这一项）。
-pub fn verdict_of(column: &CheckColumn, cell: Option<&Value>, actual: Option<f64>, raw: &str) -> String {
+pub fn verdict_of(
+    column: &CheckColumn,
+    cell: Option<&Value>,
+    actual: Option<f64>,
+    raw: &str,
+) -> String {
     let Some(cell) = cell else {
         return "unknown".to_string();
     };
@@ -90,8 +95,12 @@ pub fn verdict_of(column: &CheckColumn, cell: Option<&Value>, actual: Option<f64
         }
         "range" => {
             let object = cell.as_object();
-            let min = object.and_then(|object| object.get("min")).and_then(Value::as_f64);
-            let max = object.and_then(|object| object.get("max")).and_then(Value::as_f64);
+            let min = object
+                .and_then(|object| object.get("min"))
+                .and_then(Value::as_f64);
+            let max = object
+                .and_then(|object| object.get("max"))
+                .and_then(Value::as_f64);
             let single = object
                 .and_then(|object| object.get("value"))
                 .and_then(Value::as_f64);
@@ -142,16 +151,31 @@ mod tests {
     #[test]
     fn value_kind_respects_tolerance() {
         let cell = json!({"value": 6.0});
-        assert_eq!(verdict_of(&column("value"), Some(&cell), Some(6.0), "6mm"), "ok");
-        assert_eq!(verdict_of(&column("value"), Some(&cell), Some(6.4), "6.4mm"), "bad");
+        assert_eq!(
+            verdict_of(&column("value"), Some(&cell), Some(6.0), "6mm"),
+            "ok"
+        );
+        assert_eq!(
+            verdict_of(&column("value"), Some(&cell), Some(6.4), "6.4mm"),
+            "bad"
+        );
     }
 
     #[test]
     fn range_kind_checks_both_bounds() {
         let cell = json!({"min": 9.64, "max": 10.0});
-        assert_eq!(verdict_of(&column("range"), Some(&cell), Some(9.8), "9.8"), "ok");
-        assert_eq!(verdict_of(&column("range"), Some(&cell), Some(9.0), "9.0"), "bad");
-        assert_eq!(verdict_of(&column("range"), Some(&cell), Some(10.5), "10.5"), "bad");
+        assert_eq!(
+            verdict_of(&column("range"), Some(&cell), Some(9.8), "9.8"),
+            "ok"
+        );
+        assert_eq!(
+            verdict_of(&column("range"), Some(&cell), Some(9.0), "9.0"),
+            "bad"
+        );
+        assert_eq!(
+            verdict_of(&column("range"), Some(&cell), Some(10.5), "10.5"),
+            "bad"
+        );
     }
 
     #[test]
@@ -163,6 +187,9 @@ mod tests {
 
     #[test]
     fn missing_cell_is_unknown_not_bad() {
-        assert_eq!(verdict_of(&column("range"), None, Some(1.0), "1"), "unknown");
+        assert_eq!(
+            verdict_of(&column("range"), None, Some(1.0), "1"),
+            "unknown"
+        );
     }
 }
