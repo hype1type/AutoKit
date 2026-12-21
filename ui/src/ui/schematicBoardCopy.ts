@@ -12,7 +12,7 @@ export function boardViewTitle(
     return { strong: '图纸工作台', text: 'A3 横向 · 传统电气原理图 · 默认只显示线号标签 · 点线号展开整条通路' }
   }
   if (view === 'blocks') {
-    return { strong: '模块化图纸', text: '四区模块 · 电源保护 / 主接插件 / 并接分配 / 负载 · 点孔位线号追踪通路' }
+    return { strong: 'A3 图纸 · 四区模块', text: 'A3 布局预设 · 电源保护 / 主接插件 / 并接分配 / 负载 · 点孔位线号追踪通路' }
   }
   if (lanesMode === 'nets') {
     return { strong: '网络优先 · 轨道图', text: '主干在左、分支在右 · 线号挂在线路上 · 点网络定位卡片，点导线 / 端点看详情' }

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
  * 整束电气原理图工作台：
- * - 图纸：A3 传统电气原理图（自动排布 + 可拖拽 + 打印导出）；
- * - 模块：四区模块化图纸（电源保护 / 主接插件 / 并接分配 / 负载）；
+ * - A3 图纸：标准横向 / 四区模块布局预设（电源保护 / 主接插件 / 并接分配 / 负载）；
  * - 泳道：按系统分层的整束视图，内部可切「泳道 / 网络优先」；
  * - 接线图在 `SchematicView` 里单独保留。
  *
@@ -13,7 +12,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 
 import type { SchematicBoardLayout } from '../../api/schematic'
 import { harnessProject } from '../../api/harness'
-import type { BoardModel, BoardView } from '../../ui/schematicBoard'
+import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
 import { resolveDrawingMeta, type DrawingMeta } from '../../ui/drawingSheet'
 import { useBoardDrag } from '../../composables/useBoardDrag'
 import { useBoardLocks } from '../../composables/useBoardLocks'
@@ -64,6 +63,8 @@ interface BoardNavigate {
 const props = defineProps<{
   model: BoardModel
   view: BoardView
+  /** A3 视图启动时的布局预设；旧版「模块」入口回落到 blocks 预设。 */
+  initialSheetPreset?: SheetLayoutPreset
   savedLayout: SchematicBoardLayout
   saving?: boolean
   /** 图纸属性 / 修订记录（1.1 / 1.2）：不传时按线束号/名称+默认值回退（单测/旧入口兼容）。 */
@@ -92,6 +93,11 @@ const dark = ref(false)
 const palette = computed(() => schematicPalette(dark.value && !exporting.value))
 
 const positionsByView = ref<Record<BoardView, BoardPositions>>({ sheet: {}, lanes: {}, blocks: {} })
+const sheetLayout = ref<SheetLayoutPreset>(props.initialSheetPreset ?? 'standard')
+/** A3 视图内部切到 blocks 时，沿用旧「模块」视图的版面、锁定与导出规则。 */
+const activeView = computed<BoardView>(() =>
+  props.view === 'sheet' && sheetLayout.value === 'blocks' ? 'blocks' : props.view
+)
 const lanesMode = ref<LanesMode>('lanes')
 const dirty = ref(false)
 const selection = ref<BoardSelection>(null)
@@ -113,8 +119,8 @@ let suppressClick = false
 let suppressBlankClick = false
 
 const { lockedByView, load: loadLocks, toggle: toggleLockKeys, unlockAll: unlockAllLocks } = useBoardLocks()
-const lockedSet = computed(() => new Set(lockedByView.value[props.view]))
-const lockedCount = computed(() => lockedByView.value[props.view].length)
+const lockedSet = computed(() => new Set(lockedByView.value[activeView.value]))
+const lockedCount = computed(() => lockedByView.value[activeView.value].length)
 const {
   templates: layoutTemplates,
   load: loadLayoutTemplates,
@@ -153,10 +159,10 @@ function initLayouts(): void {
   void nextTick(fitView)
 }
 
-const currentPositions = computed<BoardPositions>(() => positionsByView.value[props.view])
-const geometry = computed(() => buildBoardGeometry(props.model, currentPositions.value, props.view))
+const currentPositions = computed<BoardPositions>(() => positionsByView.value[activeView.value])
+const geometry = computed(() => buildBoardGeometry(props.model, currentPositions.value, activeView.value))
 const netLayout = computed(() => buildNetTableLayout(props.model))
-const isNetTable = computed(() => props.view === 'lanes' && lanesMode.value === 'nets')
+const isNetTable = computed(() => activeView.value === 'lanes' && lanesMode.value === 'nets')
 const activeBounds = computed(() =>
   isNetTable.value
     ? { width: netLayout.value.width, height: netLayout.value.height }
@@ -164,12 +170,12 @@ const activeBounds = computed(() =>
 )
 const bounds = computed(() => geometry.value.bounds)
 const exportStem = computed(() =>
-  boardExportStem(props.model.harnessCode, props.view, lanesMode.value)
+  boardExportStem(props.model.harnessCode, activeView.value, lanesMode.value)
 )
 const { exporting, exportFile, exportPages } = useSchematicBoardExport({
   svg: () => svgRef.value,
   bounds: () => activeBounds.value,
-  view: () => props.view,
+  view: () => activeView.value,
   pageIndex: () => props.model.pageIndex,
   activePage: () => activePage.value,
   setPage: (key) => {
@@ -253,7 +259,7 @@ const pageWires = computed(() => {
 })
 
 function applyDragPositions(updates: Record<string, BoardPoint>): void {
-  const target = positionsByView.value[props.view]
+  const target = positionsByView.value[activeView.value]
   let changed = false
   for (const [key, point] of Object.entries(updates)) {
     const x = Math.max(8, point.x)
@@ -464,7 +470,7 @@ function nudgeSelection(dx: number, dy: number): void {
 
 function toggleLockSelection(keys = selectedNodeKeys.value): void {
   if (isNetTable.value || keys.length === 0) return
-  toggleLockKeys(props.view, keys)
+  toggleLockKeys(activeView.value, keys)
 }
 
 function centerOnPoint(point: BoardPoint): void {
@@ -596,7 +602,7 @@ function openTemplates(): void {
 
 const { onSaveTemplate, onApplyTemplate, onRemoveTemplate, onImportTemplates } = useBoardTemplateActions({
   model: () => props.model,
-  view: () => props.view,
+  view: () => activeView.value,
   lanesMode: () => lanesMode.value,
   positions: () => currentPositions.value,
   positionsByView,
@@ -656,7 +662,7 @@ function pickNet(id: string): void {
   }
 }
 
-const hasAutoBackup = computed(() => Boolean(layoutBackups.value[props.view]))
+const hasAutoBackup = computed(() => Boolean(layoutBackups.value[activeView.value]))
 async function resetLayout(): Promise<void> {
   if (isNetTable.value) return
   try {
@@ -669,20 +675,20 @@ async function resetLayout(): Promise<void> {
     return
   }
   cancelNodeDrag()
-  layoutBackups.value = { ...layoutBackups.value, [props.view]: clonePositions(currentPositions.value) }
-  positionsByView.value[props.view] = autoBoardLayout(props.model, props.view)
+  layoutBackups.value = { ...layoutBackups.value, [activeView.value]: clonePositions(currentPositions.value) }
+  positionsByView.value[activeView.value] = autoBoardLayout(props.model, activeView.value)
   dirty.value = true
   selection.value = null
   selectedNodeKeys.value = []
   void nextTick(fitView)
 }
 function restoreAutoBackup(): void {
-  const backup = layoutBackups.value[props.view]
+  const backup = layoutBackups.value[activeView.value]
   if (!backup) return
   cancelNodeDrag()
-  positionsByView.value[props.view] = clonePositions(backup)
+  positionsByView.value[activeView.value] = clonePositions(backup)
   const next = { ...layoutBackups.value }
-  delete next[props.view]
+  delete next[activeView.value]
   layoutBackups.value = next
   dirty.value = true
   selection.value = null
@@ -735,7 +741,12 @@ watch(() => props.savedLayout, (next) => {
   if (same) dirty.value = false
 })
 watch(dirty, (value) => emit('dirty-change', value), { immediate: true })
-watch(() => props.view, () => void nextTick(fitView))
+watch(activeView, () => {
+  contextMenu.value = null
+  selection.value = null
+  selectedNodeKeys.value = []
+  void nextTick(fitView)
+})
 watch(lanesMode, () => void nextTick(fitView))
 onMounted(() => {
   initLayouts()
@@ -772,8 +783,9 @@ onBeforeUnmount(() => {
   <div class="board-workbench">
     <SchematicBoardToolbar
       :model="model"
-      :view="view"
+      :view="activeView"
       :lanes-mode="lanesMode"
+      :sheet-layout="view === 'sheet' ? sheetLayout : null"
       :active-page="activePage"
       :node-label="pageNodeLabel"
       :is-net-table="isNetTable"
@@ -788,12 +800,13 @@ onBeforeUnmount(() => {
       :locked-count="lockedCount"
       :has-auto-backup="hasAutoBackup"
       @update:lanes-mode="lanesMode = $event"
+      @update:sheet-layout="sheetLayout = $event"
       @pick-page="pickPage"
       @open-meta="emit('open-meta')"
       @select-all="selectAll"
       @select-kind="selectByKind"
       @toggle-lock="toggleLockSelection()"
-      @unlock-all="unlockAllLocks(view)"
+      @unlock-all="unlockAllLocks(activeView)"
       @focus-search="searchRef?.focus()"
       @open-templates="openTemplates"
       @toggle-marquee="marqueeMode = !marqueeMode"
@@ -815,7 +828,7 @@ onBeforeUnmount(() => {
     <div class="board-body">
       <SchematicBoardLeft
         :model="model"
-        :view="view"
+        :view="activeView"
         :selection="selection"
         :focus-net="focusNet"
         @pick-node="onSidePickNode"
@@ -829,7 +842,7 @@ onBeforeUnmount(() => {
           :viewBox="svgViewBox"
           preserveAspectRatio="xMidYMid meet"
           class="board-svg"
-          :data-view="view"
+          :data-view="activeView"
         >
           <defs>
             <pattern :id="gridPatternId" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -849,7 +862,7 @@ onBeforeUnmount(() => {
 
           <SchematicBoardViewport
             :model="model"
-            :view="view"
+            :view="activeView"
             :geometry="geometry"
             :bounds="bounds"
             :positions="currentPositions"
@@ -866,7 +879,7 @@ onBeforeUnmount(() => {
             :grid-pattern-id="gridPatternId"
             :selection="selection"
             :selected-node-keys="selectedNodeKeys"
-            :locked-keys="lockedByView[view]"
+            :locked-keys="lockedByView[activeView]"
             :selected-wire-id="selectedWireId"
             :active-wire-ids="activeWireIds"
             :traced-splice-keys="[...tracedSpliceKeys]"
@@ -949,7 +962,7 @@ onBeforeUnmount(() => {
 
       <SchematicBoardRight
         :model="model"
-        :view="view"
+        :view="activeView"
         :net-mode="isNetTable"
         :selection="selection"
         :focus-net="focusNet"
@@ -969,7 +982,7 @@ onBeforeUnmount(() => {
     />
     <SchematicBoardTemplateDialog
       :open="templatesOpen"
-      :view="view"
+      :view="activeView"
       :templates="layoutTemplates"
       @close="templatesOpen = false"
       @save="onSaveTemplate"

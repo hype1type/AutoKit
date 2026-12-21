@@ -3,7 +3,7 @@
  * 图纸工作台（原回路图）：电气图纸统一在这里看、在这里出。
  *
  * 三个板块（顶部切换）：
- * - 原理图：A3 传统电气原理图 / 模块 / 泳道（泳道 / 网络优先）/ 接线图；
+ * - 原理图：功能原理图 / A3 图纸（含标准横向、四区模块布局预设）/ 泳道（泳道 / 网络优先）/ 接线图；
  * - 线束图：原线束清单里的线束画板（总图 / 分支 / 功能、走线追踪、导出），**只读**；
  * - 出图：图纸文档（图纸 + 孔位表 + 物料 + 件图）预览，勾选块并导出单文件 HTML。
  *
@@ -43,7 +43,7 @@ import SchematicInspector from '../components/schematic/SchematicInspector.vue'
 import SchematicSearch from '../components/schematic/SchematicSearch.vue'
 import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
-import { buildBoardModel, type BoardModel, type BoardView } from '../ui/schematicBoard'
+import { buildBoardModel, type BoardModel, type SheetLayoutPreset } from '../ui/schematicBoard'
 import { buildNetlistModel, type NetlistModel } from '../ui/netlistModel'
 import { resolveDrawingMeta } from '../ui/drawingSheet'
 import { VIEW_SCOPE_NOTES } from '../ui/schematicBoardCopy'
@@ -52,12 +52,13 @@ import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSear
 import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 
-type ViewMode = 'functional' | 'wire' | BoardView
+type ViewMode = 'functional' | 'wire' | 'sheet' | 'lanes'
+type InitialViewMode = ViewMode | 'blocks'
 type Section = 'schematic' | 'harness' | 'export'
 
 const props = withDefaults(
   defineProps<{
-    initialMode?: ViewMode
+    initialMode?: InitialViewMode
     /** 原理图独立窗口：用主窗口传来的当前线束启动（不自动选第一条）。 */
     initialHarness?: string
     /** 本页已经跑在独立窗口里：隐藏「独立窗口」按钮，避免自己再开自己。 */
@@ -71,21 +72,21 @@ const props = withDefaults(
 const app = useAppStore()
 
 const sections: { id: Section; label: string; title: string }[] = [
-  { id: 'schematic', label: '原理图', title: '电气原理图：A3 图纸 / 模块 / 泳道 / 接线图' },
+  { id: 'schematic', label: '原理图', title: '电气原理图：A3 图纸 / 泳道 / 接线图' },
   { id: 'harness', label: '线束图', title: '线束图（只读）：总图 / 分支 / 功能与走线追踪' },
   { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
 ]
 
 const modes: { id: ViewMode; label: string; title: string }[] = [
   { id: 'functional', label: '功能原理图', title: '网表驱动的功能分页原理图：短线 + 网络标号 + 跨页引用' },
-  { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台' },
-  { id: 'blocks', label: '模块', title: '整束电气原理图 · 模块化图纸（四区卡片）' },
+  { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台（含四区模块布局预设）' },
   { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' },
   { id: 'wire', label: '接线图', title: '按单只接插件查看接线' }
 ]
 
 const section = ref<Section>('schematic')
-const mode = ref<ViewMode>(props.initialMode)
+const mode = ref<ViewMode>(props.initialMode === 'blocks' ? 'sheet' : props.initialMode)
+const initialSheetPreset = ref<SheetLayoutPreset>(props.initialMode === 'blocks' ? 'blocks' : 'standard')
 const harnesses = ref<HarnessRow[]>([])
 const harnessId = ref('')
 let committedHarnessId = ''
@@ -95,7 +96,6 @@ const boardDoc = ref<HarnessDoc | null>(null)
 const metaOpen = ref(false)
 const boardKind = computed(() => {
   if (mode.value === 'functional') return '线束功能原理图（分页）'
-  if (mode.value === 'blocks') return '线束电气原理图（模块化图纸）'
   if (mode.value === 'lanes') return '线束电气原理图（泳道）'
   return '线束电气原理图（A3 图纸）'
 })
@@ -108,7 +108,7 @@ const busy = ref(false)
 const searchEntries = ref<SearchEntry[]>([])
 let indexSeq = 0
 
-// 整束原理图（A3 图纸 / 模块 / 泳道共用；泳道里再切网络优先）
+// 整束原理图（A3 图纸含四区模块预设 / 泳道共用；泳道里再切网络优先）
 const board = ref<BoardModel | null>(null)
 const netlist = ref<NetlistModel | null>(null)
 const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {} })
@@ -118,8 +118,8 @@ const layoutSaving = ref(false)
 const boardDirty = ref(false)
 let boardSeq = 0
 
-function isBoardMode(value: ViewMode): value is BoardView {
-  return value === 'sheet' || value === 'blocks' || value === 'lanes'
+function isBoardMode(value: ViewMode): value is 'sheet' | 'lanes' {
+  return value === 'sheet' || value === 'lanes'
 }
 async function confirmDiscardBoard(
   message = '原理图版面有未保存的改动，离开后这些改动会丢失。'
@@ -633,6 +633,7 @@ watch(
         :key="boardKey"
         :model="board"
         :view="mode"
+        :initial-sheet-preset="initialSheetPreset"
         :saved-layout="boardLayout"
         :saving="layoutSaving"
         :meta="drawingMeta"

@@ -35,6 +35,8 @@ import {
 } from './schematicBoardKeys'
 
 export type BoardView = 'sheet' | 'lanes' | 'blocks'
+/** A3 图纸布局预设：标准横向 / 四区模块（旧版独立「模块」视图并入 A3 后保留的版面键）。 */
+export type SheetLayoutPreset = 'standard' | 'blocks'
 export type BoardNodeKind = 'connector' | 'splice' | 'fuse' | 'ground'
 
 export interface BoardPinRow {

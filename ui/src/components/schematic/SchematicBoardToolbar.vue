@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { BoardModel, BoardView } from '../../ui/schematicBoard'
+import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
 import { boardViewTitle } from '../../ui/schematicBoardCopy'
 import SchematicBoardPages from './SchematicBoardPages.vue'
 
@@ -10,6 +10,8 @@ type LanesMode = 'lanes' | 'nets'
 const props = defineProps<{
   model: BoardModel
   view: BoardView
+  /** A3 视图内部布局预设；泳道视图为 null（不显示切换）。 */
+  sheetLayout: SheetLayoutPreset | null
   lanesMode: LanesMode
   activePage: string
   nodeLabel: (key: string, pin: string) => string
@@ -28,6 +30,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:lanesMode', value: LanesMode): void
+  (e: 'update:sheetLayout', value: SheetLayoutPreset): void
   (e: 'pick-page', key: string): void
   (e: 'open-meta'): void
   (e: 'select-all'): void
@@ -82,6 +85,22 @@ function onKindPick(event: Event): void {
         :aria-pressed="lanesMode === 'nets'"
         @click="emit('update:lanesMode', 'nets')"
       >网络优先</button>
+    </div>
+    <div v-if="sheetLayout" class="sub-switch" role="group" aria-label="A3 布局预设">
+      <button
+        type="button"
+        title="标准 A3 横向排版（传统电气原理图）"
+        :class="{ active: sheetLayout === 'standard' }"
+        :aria-pressed="sheetLayout === 'standard'"
+        @click="emit('update:sheetLayout', 'standard')"
+      >标准横向</button>
+      <button
+        type="button"
+        title="四区模块布局预设：电源保护 / 主接插件 / 并接分配 / 负载"
+        :class="{ active: sheetLayout === 'blocks' }"
+        :aria-pressed="sheetLayout === 'blocks'"
+        @click="emit('update:sheetLayout', 'blocks')"
+      >四区模块</button>
     </div>
     <SchematicBoardPages
       :index="model.pageIndex"

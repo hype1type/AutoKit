@@ -5,7 +5,7 @@ import { boardExportStem, boardViewTitle, VIEW_SCOPE_NOTES } from '../src/ui/sch
 describe('原理图文案与视图边界（2.6）', () => {
   it('各视图标题与导出文件名稳定', () => {
     expect(boardViewTitle('sheet', 'lanes').strong).toBe('图纸工作台')
-    expect(boardViewTitle('blocks', 'lanes').strong).toBe('模块化图纸')
+    expect(boardViewTitle('blocks', 'lanes').strong).toBe('A3 图纸 · 四区模块')
     expect(boardViewTitle('lanes', 'nets').strong).toBe('网络优先 · 轨道图')
     expect(boardViewTitle('lanes', 'lanes').strong).toBe('网络泳道')
     expect(boardExportStem('HX-0101', 'sheet', 'lanes')).toBe('HX-0101-原理图-图纸')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 原理图工作台左栏：
- * - 图纸 / 模块视图：图纸信息 + 元件目录（按类型分组）；
+ * - A3 图纸（含四区模块预设）：图纸信息 + 元件目录（按类型分组）；
  * - 泳道（含网络优先）：网络检索 + 网络列表（点击高亮整条网络）。
  */
 import { computed, ref } from 'vue'
@@ -120,13 +120,13 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
       <p v-if="filteredNets.length === 0" class="empty-hint">没有匹配的网络</p>
     </template>
 
-    <!-- 图纸 / 模块：图纸信息 + 元件目录 -->
+    <!-- A3 图纸（含四区模块预设）：图纸信息 + 元件目录 -->
     <template v-else>
       <section class="sheet-card">
-        <div class="sheet-card-title">{{ view === 'blocks' ? '模块化图纸' : '图纸' }}</div>
+        <div class="sheet-card-title">{{ view === 'blocks' ? 'A3 图纸 · 四区模块' : 'A3 图纸' }}</div>
         <strong>{{ model.harnessCode }} {{ model.harnessName }}</strong>
         <dl class="sheet-meta">
-          <dt>版式</dt><dd>{{ view === 'blocks' ? '四区模块 · 自动布局' : 'A3 横向 · 电气原理图' }}</dd>
+          <dt>版式</dt><dd>{{ view === 'blocks' ? '四区模块预设 · 自动布局' : '标准横向 · 电气原理图' }}</dd>
           <dt>导线</dt><dd>{{ counts.wire }} 根</dd>
           <dt>元件</dt><dd>{{ model.nodes.length }} 个</dd>
         </dl>

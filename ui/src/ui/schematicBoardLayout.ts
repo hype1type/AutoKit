@@ -13,6 +13,7 @@
 import type { BoardModel, BoardView } from './schematicBoard'
 import { BLOCK_ZONE_W, BLOCK_ZONE_X } from './schematicBoardAuto'
 import { routeEdges, type EdgeInput } from './schematicBoardRouter'
+import { planSplicePorts, type SpliceNodePlan } from './schematicBoardSplice'
 import { buildWireAnnotation } from './wireAnnotation'
 
 export { autoBoardLayout, mergeBoardLayout } from './schematicBoardAuto'
@@ -40,6 +41,8 @@ export interface BoardGeometry {
   lanes: { key: string; label: string; y: number; height: number }[]
   blocks: BoardZone[]
   positions: BoardPositions
+  /** 每个并接点当前的母线朝向与四侧端口数（与路由器共用同一份计划）。 */
+  splicePlans: Record<string, SpliceNodePlan>
 }
 
 export interface RenderedBoardEdge {
@@ -164,7 +167,13 @@ export function buildBoardGeometry(
       color: ''
     })
   }
-  const edges = routeEdges(inputs, positions, byKey)
+  const portPlan = planSplicePorts(
+    inputs.map((input) => ({ key: input.key, from: input.from, to: input.to })),
+    byKey,
+    positions
+  )
+  const edges = routeEdges(inputs, positions, byKey, portPlan)
+  const splicePlans = Object.fromEntries(portPlan.nodes)
 
   let maxX = 0
   let maxY = 0
@@ -186,7 +195,8 @@ export function buildBoardGeometry(
       wires: edges,
       lanes: [],
       blocks: [],
-      positions
+      positions,
+      splicePlans
     }
   }
   if (view === 'blocks') {
@@ -197,7 +207,8 @@ export function buildBoardGeometry(
       wires: edges,
       lanes: [],
       blocks: blockZones(model, width, height),
-      positions
+      positions,
+      splicePlans
     }
   }
   const lanes: BoardGeometry['lanes'] = []
@@ -213,7 +224,8 @@ export function buildBoardGeometry(
     wires: edges,
     lanes,
     blocks: [],
-    positions
+    positions,
+    splicePlans
   }
 }
 

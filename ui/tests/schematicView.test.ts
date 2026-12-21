@@ -256,6 +256,18 @@ describe('回路图三栏', () => {
     expect(wrapper.find('.extra-row').text()).toContain('备用 · 不接线')
   })
 
+  it('端子正视图按真实孔号铺满孔位，点已接线孔选中导线', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const panel = wrapper.find('.terminal-panel')
+    expect(panel.text()).toContain('端子正视图')
+    expect(panel.findAll('.pin-tile')).toHaveLength(4)
+    const wired = panel.findAll('.pin-tile').find((node) => node.classes().includes('pin-wired'))
+    expect(wired).toBeTruthy()
+    await wired!.trigger('click')
+    expect(wrapper.find('.insp-detail').text()).toContain('C1')
+  })
+
   it('点导线进检查器，能看到参数并能跳去导线表修改', async () => {
     const wrapper = mountView()
     await flushPromises()

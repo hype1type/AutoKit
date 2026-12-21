@@ -283,11 +283,11 @@ async function exportPng(): Promise<void> {
             :data-fn-row="row.label"
             :data-net-id="row.netId"
           >
-            <!-- 孔号 / 端口号 -->
-            <rect x="8" y="2" width="38" height="17" rx="4" :fill="p.chipBg" />
-            <text x="27" y="14" text-anchor="middle" :fill="p.text" font-size="9" class="mono">{{ short(row.label, 4) }}</text>
+            <!-- 孔号 / 端口号（保留完整「接插件.孔」如 HX01.5） -->
+            <rect x="8" y="2" width="62" height="17" rx="4" :fill="p.chipBg" />
+            <text x="39" y="14" text-anchor="middle" :fill="p.text" font-size="8.2" class="mono">{{ short(row.label, 10) }}</text>
             <!-- 端子代号 / 名称 -->
-            <text x="52" y="14" :fill="row.signal ? p.text : p.faint" font-size="9.8">
+            <text x="76" y="14" :fill="row.signal ? p.text : p.faint" font-size="9.8">
               {{ short(row.signal || '—', 13) }}
             </text>
             <!-- 说明 / 绑定 -->

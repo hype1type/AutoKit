@@ -140,7 +140,7 @@ export interface SchematicBoardPoint {
   y: number
 }
 
-/** 原理图版面：图纸、模块化图纸与泳道各存一份，互不影响。 */
+/** 原理图版面：图纸（含标准 / 四区模块预设）与泳道各存一份，互不影响。 */
 export interface SchematicBoardLayout {
   sheet: Record<string, SchematicBoardPoint>
   blocks: Record<string, SchematicBoardPoint>

@@ -211,6 +211,7 @@ function isNodeSelected(key: string): boolean {
           :selected-wire-id="selectedWireId"
           :active-wire-ids="activeWireIds"
           :chain-active="tracedSpliceKeys.includes(node.key)"
+          :splice-plan="geometry.splicePlans[node.key]"
           @pick-pin="(key, pin) => emit('pick-pin', key, pin)"
           @pick-wire="emit('pick-wire', $event)"
           @pointerdown.stop="emit('start-node-drag', $event, node.key)"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 备用 / 空置 / 悬空孔行：虚线画出来，点击选中看详情。 */
+/** 备用 / 空置 / 悬空孔行：同样落在接线表里，虚线表示未接线，点击选中看详情。 */
 import {
   SCHEMATIC_GEOM,
   truncate,
@@ -19,20 +19,22 @@ const emit = defineEmits<{
 }>()
 
 const G = SCHEMATIC_GEOM
-const startX = G.leftX + G.leftW
+const startX = G.leftX + G.leftW + 6
+const endX = G.busX + 6
 const META: Record<string, { label: string; tip: string }> = {
   spare: { label: '备用孔', tip: '备用 · 不接线' },
   empty: { label: '空置孔', tip: '空置 · 装盲堵' },
   dangling: { label: '悬空孔', tip: '已用但未接线' }
 }
+const tipWidth: Record<string, number> = { spare: 108, empty: 108, dangling: 118 }
 
 function isSelected(row: LayoutExtraRow): boolean {
   return props.selectedPin !== '' && props.selectedPin === row.pin.no
 }
 
 function subOf(row: LayoutExtraRow): string {
-  if (row.kind === 'dangling') return truncate(row.pin.signal || row.pin.desc || '已用但未接线', 140, 10.5)
-  return truncate(row.pin.signal || row.pin.desc || '—', 140, 10.5)
+  if (row.kind === 'dangling') return truncate(row.pin.signal || row.pin.desc || '已用但未接线', 186, 9.5)
+  return truncate(row.pin.signal || row.pin.desc || '—', 186, 9.5)
 }
 
 function strokeOf(row: LayoutExtraRow): string {
@@ -56,91 +58,127 @@ function tintOf(row: LayoutExtraRow): string {
     :class="[row.kind, { selected: isSelected(row) }]"
   >
     <title>{{ META[row.kind].label }} {{ row.pin.no }} {{ subOf(row) }}</title>
+    <rect class="row-hover" x="28" :y="row.y - 20" width="944" height="40" rx="5" />
     <rect
       v-if="tintOf(row) !== 'none'"
-      x="12"
-      :y="row.y - 29"
-      :width="width - 24"
-      height="58"
-      rx="10"
+      x="28"
+      :y="row.y - 20"
+      width="944"
+      height="40"
+      rx="5"
       :fill="tintOf(row)"
-    />
-    <line
-      :class="row.kind === 'spare' ? 'spare-line' : 'extra-line'"
-      :x1="startX"
-      :y1="row.y"
-      :x2="G.busX"
-      :y2="row.y"
-      :stroke="row.kind === 'dangling' ? p.error : p.faint"
-      stroke-width="1.6"
-      :stroke-dasharray="row.kind === 'empty' ? '2 5' : '6 5'"
-    />
-    <text
-      :x="(startX + G.busX) / 2"
-      :y="row.y - 8"
-      text-anchor="middle"
-      :fill="row.kind === 'dangling' ? p.error : p.muted"
-      font-size="10.5"
-      font-weight="600"
-      :font-family="p.font"
-    >
-      {{ META[row.kind].tip }}
-    </text>
-    <rect
-      :x="G.leftX"
-      :y="row.y - 23"
-      :width="G.leftW"
-      height="46"
-      rx="8"
-      :fill="row.kind === 'dangling' ? p.errorSoft : p.panel"
-      :stroke="strokeOf(row)"
-      :stroke-width="isSelected(row) ? 1.8 : 1.2"
-      stroke-dasharray="5 4"
-    />
-    <circle
-      :cx="G.leftX + 24"
-      :cy="row.y"
-      r="13"
-      :fill="p.panelAlt"
-      :stroke="strokeOf(row)"
+      :stroke="isSelected(row) ? p.accentBorder : 'none'"
       stroke-width="1"
+    />
+    <line x1="34" :y1="row.y + 21" x2="966" :y2="row.y + 21" :stroke="p.border" stroke-width="0.7" opacity="0.65" />
+
+    <!-- 本端孔位 -->
+    <rect
+      :x="G.leftX + 8"
+      :y="row.y - 11"
+      width="24"
+      height="22"
+      rx="4"
+      :fill="row.kind === 'dangling' ? p.errorSoft : p.paper"
+      :stroke="strokeOf(row)"
+      stroke-width="0.9"
       stroke-dasharray="4 3"
     />
     <text
-      :x="G.leftX + 24"
+      :x="G.leftX + 20"
       :y="row.y + 4"
       text-anchor="middle"
       :fill="p.text"
-      font-size="12"
+      font-size="10.5"
       font-weight="700"
       :font-family="p.mono"
     >
-      {{ truncate(row.pin.no, 18, 12) }}
+      {{ truncate(row.pin.no, 18, 10.5) }}
     </text>
     <text
-      :x="G.leftX + 46"
-      :y="row.y - 4"
+      :x="G.leftX + 44"
+      :y="row.y - 2.5"
       :fill="row.kind === 'dangling' ? p.error : p.muted"
-      font-size="12"
+      font-size="11"
       font-weight="600"
       :font-family="p.font"
     >
       {{ META[row.kind].label }}
     </text>
-    <text :x="G.leftX + 46" :y="row.y + 12" :fill="p.muted" font-size="10" :font-family="p.font">
+    <text :x="G.leftX + 44" :y="row.y + 11" :fill="p.muted" font-size="9.5" :font-family="p.font">
       {{ subOf(row) }}
     </text>
+
+    <!-- 虚线占位 -->
+    <line
+      :class="row.kind === 'spare' ? 'spare-line' : 'extra-line'"
+      :x1="startX"
+      :y1="row.y"
+      :x2="endX"
+      :y2="row.y"
+      :stroke="row.kind === 'dangling' ? p.error : p.faint"
+      stroke-width="1.5"
+      :stroke-dasharray="row.kind === 'empty' ? '2 5' : '6 5'"
+    />
+    <rect
+      :x="G.wireLabelX - tipWidth[row.kind] / 2"
+      :y="row.y - 8"
+      :width="tipWidth[row.kind]"
+      height="16"
+      rx="3"
+      :fill="p.paper"
+      pointer-events="none"
+    />
+    <text
+      :x="G.wireLabelX"
+      :y="row.y + 3"
+      text-anchor="middle"
+      :fill="row.kind === 'dangling' ? p.error : p.muted"
+      font-size="9.5"
+      font-weight="600"
+      :font-family="p.font"
+      pointer-events="none"
+    >
+      {{ META[row.kind].tip }}
+    </text>
+
+    <!-- 本端孔位整块可点 -->
     <rect
       class="hit extra-hit"
       data-interactive="1"
       :x="G.leftX"
-      :y="row.y - 23"
+      :y="row.y - 20"
       :width="G.leftW"
-      height="46"
-      rx="8"
+      height="40"
+      rx="5"
+      fill="transparent"
+      style="cursor: pointer"
+      @click.stop="emit('select', row.pin.no)"
+    />
+    <!-- 占位线也可点 -->
+    <rect
+      class="hit extra-wire-hit"
+      data-interactive="1"
+      :x="startX"
+      :y="row.y - 12"
+      :width="endX - startX"
+      height="24"
       fill="transparent"
       style="cursor: pointer"
       @click.stop="emit('select', row.pin.no)"
     />
   </g>
 </template>
+
+<style scoped>
+.row-hover {
+  fill: transparent;
+  pointer-events: none;
+}
+.extra-row:hover .row-hover {
+  fill: var(--color-row-hover, #eef2f8);
+}
+.extra-row.selected:hover .row-hover {
+  fill: transparent;
+}
+</style>

@@ -348,7 +348,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     })
   })
 
-  it('默认进原理图 / A3 图纸，可切模块、泳道（含网络优先）与接线图且不重复读数据', async () => {
+  it('默认进原理图 / A3 图纸，A3 内可切四区模块预设，可切泳道（含网络优先）与接线图且不重复读数据', async () => {
     const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
     expect(wrapper.find('.mode-switch button.active').text()).toBe('原理图')
@@ -361,7 +361,10 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(wrapper.text()).toContain('G1')
     expect(mocks.loadHarness).toHaveBeenCalledTimes(1)
 
-    const blocksBtn = wrapper.findAll('.sub-mode-switch button').find((b) => b.text() === '模块')!
+    expect(wrapper.findAll('.sub-mode-switch button').map((b) => b.text())).not.toContain('模块')
+    const presetBtns = wrapper.findAll('.board-toolbar .sub-switch button')
+    expect(presetBtns.map((b) => b.text())).toEqual(['标准横向', '四区模块'])
+    const blocksBtn = presetBtns.find((b) => b.text() === '四区模块')!
     await blocksBtn.trigger('click')
     await flushPromises()
     expect(wrapper.find('svg.board-svg').attributes('data-view')).toBe('blocks')
@@ -577,7 +580,18 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(wrapper.find('.func-svg').exists()).toBe(true)
     const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
     expect(labels[0]).toBe('功能原理图')
-    expect(labels).toEqual(expect.arrayContaining(['A3 图纸', '模块', '泳道', '接线图']))
+    expect(labels).toEqual(['功能原理图', 'A3 图纸', '泳道', '接线图'])
+    const firstRow = wrapper.find('.func-svg [data-fn-row="CN1.1"]')
+    expect(firstRow.exists()).toBe(true)
+    expect(firstRow.text()).toContain('CN1.1')
+  })
+
+  it('旧入口 initialMode=blocks 回落为 A3 图纸并默认启用四区模块预设', async () => {
+    const wrapper = mount(SchematicView, { props: { initialMode: 'blocks' as never }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.find('.sub-mode-switch button.active').text()).toBe('A3 图纸')
+    expect(wrapper.find('svg.board-svg').attributes('data-view')).toBe('blocks')
+    expect(wrapper.findAll('.board-svg [data-zone]')).toHaveLength(4)
   })
 
   it('选中线号后拖动接插件：连接线保持显示，并在松手前实时重算路径', async () => {

@@ -250,6 +250,41 @@ describe('原理图走线器', () => {
     expect(first.x1 < second.x2 + 4 && first.x2 > second.x1 - 4 && first.y1 < second.y2 + 4 && first.y2 > second.y1 - 4).toBe(false)
   })
 
+  it('上下汇入为主时并接点从顶部/底部端口出线，母线排横向展开', () => {
+    const splice = node('splice:s', 'splice', 300, 200, 110, 44)
+    splice.splicePorts = { inCount: 1, outCount: 1 }
+    const top = node('conn:top', 'connector', 300, 40, 110, CONN_H)
+    const bottom = node('conn:bottom', 'connector', 300, 420, 110, CONN_H)
+    const positions = {
+      'splice:s': { x: 300, y: 200 },
+      'conn:top': { x: 300, y: 40 },
+      'conn:bottom': { x: 300, y: 420 }
+    }
+    const byKey = new Map<string, BoardNode>([
+      ['splice:s', splice],
+      ['conn:top', top],
+      ['conn:bottom', bottom]
+    ])
+    const edges = routeEdges(
+      [
+        wire('up', { nodeKey: 'splice:s' }, { nodeKey: 'conn:top', pin: '1' }),
+        wire('down', { nodeKey: 'splice:s' }, { nodeKey: 'conn:bottom', pin: '1' })
+      ],
+      positions,
+      byKey
+    )
+    const up = edges.find((edge) => edge.wireId === 'up')!
+    const down = edges.find((edge) => edge.wireId === 'down')!
+    // 顶部端口：从横向母线排上沿出发，第一段竖直向上。
+    expect(up.points[0].y).toBeCloseTo(212)
+    expect(up.points[1].y).toBeLessThan(up.points[0].y)
+    expect(Math.abs(up.points[1].x - up.points[0].x)).toBeLessThan(1e-6)
+    // 底部端口：从母线排下沿出发，第一段竖直向下。
+    expect(down.points[0].y).toBeCloseTo(240)
+    expect(down.points[1].y).toBeGreaterThan(down.points[0].y)
+    expect(Math.abs(down.points[1].x - down.points[0].x)).toBeLessThan(1e-6)
+  })
+
   it('方案 A：并接点入线走左侧端口、出线走右侧端口且各自独占反排通道', () => {
     const splice = node('splice:s', 'splice', 300, 112, 110, spliceBusHeight(2, 5))
     splice.splicePorts = { inCount: 2, outCount: 5 }
@@ -451,5 +486,32 @@ describe('并接点名牌', () => {
     expect(wrapper.findAll('.splice-port-in')).toHaveLength(2)
     expect(wrapper.findAll('.splice-port-out')).toHaveLength(5)
     expect(wrapper.find('.splice-summary').text()).toBe('2 进 · 5 出')
+  })
+
+  it('横向母线排：上下端口按计划落点，spine 横向展开', () => {
+    const palette = schematicPalette(false)
+    const splice = node('splice:s', 'splice', 64, 112, 110, 44)
+    splice.code = 'J2'
+    splice.splicePorts = { inCount: 2, outCount: 1 }
+    const wrapper = mount(SchematicBoardNode, {
+      props: {
+        node: splice,
+        x: 64,
+        y: 112,
+        selected: false,
+        selectedPin: '',
+        palette,
+        splicePlan: {
+          orientation: 'horizontal',
+          sideCounts: { left: 0, right: 0, top: 2, bottom: 1 }
+        }
+      }
+    })
+    expect(wrapper.findAll('.splice-port-top')).toHaveLength(2)
+    expect(wrapper.findAll('.splice-port-bottom')).toHaveLength(1)
+    expect(wrapper.findAll('.splice-port-left')).toHaveLength(0)
+    const spine = wrapper.find('.splice-spine')
+    expect(Number(spine.attributes('y1'))).toBeCloseTo(Number(spine.attributes('y2')))
+    expect(Number(spine.attributes('x1'))).toBeLessThan(Number(spine.attributes('x2')))
   })
 })

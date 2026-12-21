@@ -9,19 +9,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SchematicDoc } from '../../api/schematic'
 import { toastError, toastOk } from '../../ui/feedback'
 import {
-  SCHEMATIC_GEOM,
-  buildSchematicLayout,
   fallbackIssues,
   layoutIsEmpty,
   schematicPalette,
   summarize,
-  type LayoutSpliceGroup,
   type SchematicFilters,
   type SchematicSelection
 } from '../../ui/schematic'
+import { SHEET, buildSchematicSheet } from '../../ui/schematicSheet'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
 import SchematicExtrasSvg from './SchematicExtrasSvg.vue'
 import SchematicHeaderSvg from './SchematicHeaderSvg.vue'
+import SchematicSheetTitleBlockSvg from './SchematicSheetTitleBlockSvg.vue'
+import SchematicSpliceOverlaySvg from './SchematicSpliceOverlaySvg.vue'
+import SchematicTerminalViewSvg from './SchematicTerminalViewSvg.vue'
 import SchematicToolbar from './SchematicToolbar.vue'
 import SchematicWireRow from './SchematicWireRow.vue'
 
@@ -42,14 +43,17 @@ const viewportRef = ref<HTMLDivElement | null>(null)
 const viewportSize = ref({ w: 980, h: 560 })
 let resizeObserver: ResizeObserver | null = null
 
-const W = SCHEMATIC_GEOM.width
+const W = SHEET.width
 const dark = ref(false)
 const exportLight = ref(false)
 const exporting = ref(false)
 let themeObserver: MutationObserver | null = null
 
 const p = computed(() => schematicPalette(dark.value && !exportLight.value))
-const layout = computed(() => buildSchematicLayout(props.doc, filters.value))
+const sheet = computed(() => buildSchematicSheet(props.doc, filters.value))
+const layout = computed(() => sheet.value.layout)
+const metrics = computed(() => sheet.value.metrics)
+const worldHeight = computed(() => sheet.value.height)
 const summary = computed(() => summarize(props.doc))
 const issueTotal = computed(() => fallbackIssues(props.doc).length)
 const outlineIds = computed(() => props.doc.outline.map((item) => item.id))
@@ -59,6 +63,7 @@ const filtersActive = computed(() => {
 })
 const selectedWireId = computed(() => (props.selection?.kind === 'wire' ? props.selection.id : ''))
 const selectedPin = computed(() => (props.selection?.kind === 'pin' ? props.selection.pin : ''))
+const selectedSpliceId = computed(() => (props.selection?.kind === 'splice' ? props.selection.id : ''))
 const hasRows = computed(() => props.doc.rows.length === 0 && filtersActive.value === false)
 
 function clearFilters(): void {
@@ -89,9 +94,10 @@ function measureViewport(): { w: number; h: number } {
 
 function fit(): void {
   const { w: cw, h: ch } = measureViewport()
-  const z = clamp(Math.min((cw - 32) / layout.value.width, (ch - 32) / layout.value.height, 1.15), 0.3, 1.5)
+  const h = worldHeight.value
+  const z = clamp(Math.min((cw - 40) / W, (ch - 40) / h, 1.08), 0.3, 1.5)
   zoom.value = z
-  pan.value = { x: (cw - layout.value.width * z) / 2, y: Math.max(12, (ch - layout.value.height * z) / 2) }
+  pan.value = { x: Math.max(20, (cw - W * z) / 2), y: Math.max(14, (ch - h * z) / 2) }
 }
 
 function zoomAt(factor: number, cx?: number, cy?: number): void {
@@ -151,7 +157,7 @@ async function doExport(kind: 'svg' | 'png'): Promise<void> {
   await nextTick()
   let markup = ''
   try {
-    markup = schematicSvgMarkup(svg, layout.value.width, layout.value.height)
+    markup = schematicSvgMarkup(svg, W, worldHeight.value)
   } catch (err) {
     toastError(err, '生成导出文件')
     exportLight.value = false
@@ -160,13 +166,13 @@ async function doExport(kind: 'svg' | 'png'): Promise<void> {
   }
   exportLight.value = false
   exporting.value = false
-  const base = `回路图-${props.doc.code || '未命名'}${props.doc.name ? `-${props.doc.name}` : ''}`
+  const base = `接线图-${props.doc.code || '未命名'}${props.doc.name ? `-${props.doc.name}` : ''}`
   try {
     if (kind === 'svg') {
       const path = await exportSchematicSvg(markup, base)
       if (path !== null) toastOk(`已导出 SVG 矢量图（可无损放大）：${path}`)
     } else {
-      const res = await exportSchematicPng(markup, base, layout.value.width, layout.value.height)
+      const res = await exportSchematicPng(markup, base, W, worldHeight.value)
       if (res !== null) toastOk(`已导出 PNG（${Math.round(res.bytes / 1024)} KB）：${res.path}`)
     }
   } catch (err) {
@@ -177,18 +183,13 @@ async function doExport(kind: 'svg' | 'png'): Promise<void> {
 // 画面始终是「视口大小 viewBox + SVG 内部 <g> 平移缩放」：
 // 放大时 SVG 引擎按屏幕像素重新矢量绘制，文字和线条不会糊；导出时再切回完整世界尺寸。
 const svgSize = computed(() =>
-  exporting.value ? { w: layout.value.width, h: layout.value.height } : viewportSize.value
+  exporting.value ? { w: W, h: worldHeight.value } : viewportSize.value
 )
 const worldTransform = computed(() =>
   exporting.value
     ? 'translate(0 0) scale(1)'
     : `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`
 )
-
-// ── 选中态与并接点 ──
-function isSpliceSel(group: LayoutSpliceGroup): boolean {
-  return props.selection?.kind === 'splice' && props.selection.id === group.id
-}
 
 // ── 选中定位：搜索/检查器选中一行后，若它不在视口里就把画布平移过去 ──
 function selectionY(): number | null {
@@ -216,15 +217,15 @@ function revealSelection(): void {
   const z = zoom.value
   const top = (0 - pan.value.y) / z
   const bottom = (ch - pan.value.y) / z
-  // 行高 58，上下各留半行 + 一点呼吸距离
-  const pad = 48 / z
+  // 行高 40，上下各留半行 + 一点呼吸距离
+  const pad = 38 / z
   if (y < top + pad || y > bottom - pad) {
     pan.value = { ...pan.value, y: ch / 2 - y * z }
   }
   const sx1 = pan.value.x
-  const sx2 = pan.value.x + layout.value.width * z
+  const sx2 = pan.value.x + W * z
   if (sx2 < 80 || sx1 > cw - 80) {
-    pan.value = { ...pan.value, x: (cw - layout.value.width * z) / 2 }
+    pan.value = { ...pan.value, x: (cw - W * z) / 2 }
   }
 }
 
@@ -352,16 +353,74 @@ watch(
             class="canvas-bg"
             x="0"
             y="0"
-            :width="layout.width"
-            :height="layout.height"
-            rx="12"
+            :width="W"
+            :height="worldHeight"
+            rx="8"
             :fill="p.paper"
             :stroke="p.border"
             stroke-width="1"
             @click="emit('select', null)"
           />
+          <rect
+            class="sheet-frame"
+            x="16"
+            y="16"
+            :width="W - 32"
+            :height="worldHeight - 32"
+            fill="none"
+            :stroke="p.borderStrong"
+            stroke-width="1.2"
+            pointer-events="none"
+          />
 
           <SchematicHeaderSvg :doc="doc" :p="p" :summary="summary" :width="W" />
+
+          <SchematicTerminalViewSvg
+            :doc="doc"
+            :p="p"
+            :metrics="metrics"
+            :selected-wire-id="selectedWireId"
+            :selected-pin="selectedPin"
+            @select="(sel) => emit('select', sel)"
+          />
+
+          <!-- 接线表头 -->
+          <g class="table-head" pointer-events="none">
+            <rect
+              x="34"
+              :y="metrics.tableHeadY"
+              width="932"
+              :height="26"
+              :fill="p.panelAlt"
+              :stroke="p.border"
+              stroke-width="0.8"
+            />
+            <line
+              x1="306"
+              :y1="metrics.tableHeadY"
+              x2="306"
+              :y2="metrics.tableHeadY + 26"
+              :stroke="p.border"
+              stroke-width="0.8"
+            />
+            <line
+              x1="650"
+              :y1="metrics.tableHeadY"
+              x2="650"
+              :y2="metrics.tableHeadY + 26"
+              :stroke="p.border"
+              stroke-width="0.8"
+            />
+            <text x="46" :y="metrics.tableHeadY + 16.5" :fill="p.muted" font-size="9.5" font-weight="600" :font-family="p.font">
+              孔位 / 信号
+            </text>
+            <text x="318" :y="metrics.tableHeadY + 16.5" :fill="p.muted" font-size="9.5" font-weight="600" :font-family="p.font">
+              导线 / 线号
+            </text>
+            <text x="666" :y="metrics.tableHeadY + 16.5" :fill="p.muted" font-size="9.5" font-weight="600" :font-family="p.font">
+              对端 / 并接点
+            </text>
+          </g>
 
           <SchematicWireRow
             v-for="r in layout.wireRows"
@@ -375,35 +434,13 @@ watch(
             @drill="(id) => emit('drill', id)"
           />
 
-          <!-- 并接点汇流：同一点的多根线汇到一根竖线 + 一枚圆点 -->
-          <g
-            v-for="g in layout.splices"
-            :key="g.id"
-            class="splice-group"
-            data-interactive="1"
-            style="cursor: pointer"
-            @click.stop="emit('select', { kind: 'splice', id: g.id })"
-          >
-            <title>并接点 {{ g.label }} · {{ g.wires }} 路（点击查看全部分支）</title>
-            <line
-              v-if="g.yBottom > g.yTop"
-              :x1="g.x"
-              :y1="g.yTop"
-              :x2="g.x"
-              :y2="g.yBottom"
-              :stroke="p.junction"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-            <circle v-if="isSpliceSel(g)" :cx="g.x" :cy="g.y" r="14" fill="none" :stroke="p.accent" stroke-width="2.5" />
-            <circle class="junction" :cx="g.x" :cy="g.y" r="6.5" :fill="p.junction" :stroke="p.paper" stroke-width="2" />
-            <text :x="g.x + 18" :y="g.y - 3" :fill="p.text" font-size="12" font-weight="700" :font-family="p.font">
-              {{ g.label }} · {{ g.wires }} 路
-            </text>
-            <text :x="g.x + 18" :y="g.y + 12" :fill="p.muted" font-size="10" :font-family="p.font">
-              点击查看 {{ g.branches.length }} 路分支
-            </text>
-          </g>
+          <!-- 并接点汇流：同组导线汇到竖线与圆点，右列挂可点击的分支卡 -->
+          <SchematicSpliceOverlaySvg
+            :groups="layout.splices"
+            :p="p"
+            :selected-id="selectedSpliceId"
+            @select="(id) => emit('select', { kind: 'splice', id })"
+          />
 
           <SchematicExtrasSvg
             :extras="layout.extras"
@@ -415,29 +452,37 @@ watch(
 
           <!-- 筛选后没有命中 -->
           <g v-if="layoutIsEmpty(layout)" pointer-events="none">
-            <text :x="W / 2" :y="layout.height / 2 - 8" text-anchor="middle" :fill="p.muted" font-size="14" font-weight="600" :font-family="p.font">
+            <text :x="W / 2" :y="sheet.bodyEmptyY - 8" text-anchor="middle" :fill="p.muted" font-size="13" font-weight="600" :font-family="p.font">
               没有符合当前条件的导线或孔位
             </text>
-            <text :x="W / 2" :y="layout.height / 2 + 14" text-anchor="middle" :fill="p.faint" font-size="11.5" :font-family="p.font">
+            <text :x="W / 2" :y="sheet.bodyEmptyY + 12" text-anchor="middle" :fill="p.faint" font-size="10.5" :font-family="p.font">
               清空搜索或筛选条件后重试
             </text>
           </g>
 
           <!-- 这只接插件还没接线 -->
           <g v-if="hasRows" pointer-events="none">
-            <text :x="W / 2" :y="layout.height / 2 - 8" text-anchor="middle" :fill="p.muted" font-size="14" font-weight="600" :font-family="p.font">
+            <text :x="W / 2" :y="sheet.bodyEmptyY - 8" text-anchor="middle" :fill="p.muted" font-size="13" font-weight="600" :font-family="p.font">
               这只接插件还没有接线
             </text>
-            <text :x="W / 2" :y="layout.height / 2 + 14" text-anchor="middle" :fill="p.faint" font-size="11.5" :font-family="p.font">
-              在导线表里补线后刷新，回路图会自动更新
+            <text :x="W / 2" :y="sheet.bodyEmptyY + 12" text-anchor="middle" :fill="p.faint" font-size="10.5" :font-family="p.font">
+              在导线表里补线后刷新，接线图会自动更新
             </text>
           </g>
+
+          <SchematicSheetTitleBlockSvg
+            :doc="doc"
+            :p="p"
+            :summary="summary"
+            :width="W"
+            :title-top="sheet.titleTop"
+          />
         </g>
       </svg>
     </div>
 
     <div class="status-bar">
-      <span>滚轮缩放 · 拖拽空白平移 · 点击导线 / 并接点 / 备用孔查看详情</span>
+      <span>滚轮缩放 · 拖拽空白平移 · 点击端子孔位 / 导线 / 并接点 / 备用孔查看详情</span>
       <span class="status-stats">
         {{ doc.code }} · {{ summary.lines }} 根线 · {{ summary.errors }} 错误 / {{ summary.warns }} 警告
       </span>

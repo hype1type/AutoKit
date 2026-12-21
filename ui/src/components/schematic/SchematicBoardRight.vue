@@ -95,7 +95,7 @@ const errorCount = computed(() => props.model.issues.filter((item) => item.sever
 const pinCount = computed(() => props.model.nodes.filter((n) => n.kind === 'connector').reduce((sum, n) => sum + n.rows.filter((r) => r.pin).length, 0))
 const overviewTitle = computed(() => {
   if (props.view === 'sheet') return '图纸工作台'
-  if (props.view === 'blocks') return '模块化图纸'
+  if (props.view === 'blocks') return 'A3 图纸 · 四区模块'
   return props.netMode ? '网络优先' : '网络泳道'
 })
 const overviewTip = computed(() => {
@@ -103,7 +103,7 @@ const overviewTip = computed(() => {
     return '传统电气原理图：左侧电源与保护、主接插件，中间并接分配，右侧负载。拖动元件调整版面，保存后单独存图纸坐标。'
   }
   if (props.view === 'blocks') {
-    return '四区模块化图纸：按电源保护 / 主接插件 / 并接分配 / 负载分区。卡片直接显示孔位对应线号，拖动只改模块版面坐标。'
+    return 'A3 图纸的四区模块布局预设：按电源保护 / 主接插件 / 并接分配 / 负载分区。卡片直接显示孔位对应线号，拖动只改四区模块版面坐标。'
   }
   if (props.netMode) {
     return '网络优先 · 轨道图：主干在左、分支在右；导线是轨道、线号在轨道上、端点卡片是站点。点网络高亮，点导线或端点看详情。'

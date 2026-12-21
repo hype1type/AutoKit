@@ -1,10 +1,10 @@
 /**
- * 原理图节点的出线锚点：接插件按孔位行高、并接点按总线柱端口、保险丝与搭铁点按固定边。
+ * 原理图节点的出线锚点：接插件按孔位行高、并接点按总线柱四侧端口、保险丝与搭铁点按固定边。
  * 纯几何计算，供路由器使用。
  */
 import type { BoardNode } from './schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from './schematicBoardKeys'
-import { spliceBusGeometry, type SplicePortAssignment } from './schematicBoardSplice'
+import { spliceNodeGeometry, type SplicePortAssignment } from './schematicBoardSplice'
 import type { BoardPoint } from './schematicBoardLayout'
 
 export interface Anchor {
@@ -40,22 +40,24 @@ export function anchorFor(
     }
   }
   if (node.kind === 'splice') {
-    // 方案 A：总线柱左右各占自己的端口，入线从左侧进、出线从右侧出。
-    const counts = splicePort?.counts ?? node.splicePorts ?? { inCount: 1, outCount: 1 }
-    const geo = spliceBusGeometry(node.width, node.height, counts.inCount, counts.outCount)
-    const side = splicePort?.side ?? (towardX < pos.x + node.width / 2 ? 'in' : 'out')
-    const portsY = side === 'in' ? geo.inPortsY : geo.outPortsY
-    const y =
-      portsY.length > 0
-        ? portsY[Math.min(Math.max(0, splicePort?.index ?? 0), portsY.length - 1)]
-        : geo.centerY
+    // 并接点按实际走线方向分到 left / right / top / bottom 四侧端口。
+    const orientation = splicePort?.orientation ?? 'vertical'
+    const sideCounts = splicePort?.sideCounts ?? {
+      left: node.splicePorts?.inCount ?? 1,
+      right: node.splicePorts?.outCount ?? 1,
+      top: 0,
+      bottom: 0
+    }
+    const geo = spliceNodeGeometry(node.width, node.height, { orientation, sideCounts })
+    const side = splicePort?.side ?? (towardX < pos.x + node.width / 2 ? 'left' : 'right')
+    const points = geo.sides[side]
+    const index = Math.min(Math.max(0, splicePort?.index ?? 0), Math.max(0, points.length - 1))
+    const point = points[index] ?? { x: geo.centerX, y: geo.centerY }
+    const horizontal = side === 'left' || side === 'right'
     return {
-      point: {
-        x: pos.x + (side === 'in' ? geo.barX : geo.barRight),
-        y: pos.y + y
-      },
-      axis: 'h',
-      dir: side === 'in' ? -1 : 1,
+      point: { x: pos.x + point.x, y: pos.y + point.y },
+      axis: horizontal ? 'h' : 'v',
+      dir: side === 'left' || side === 'top' ? -1 : 1,
       lead: PART_LEAD
     }
   }

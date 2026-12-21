@@ -5,7 +5,7 @@
 
 import type { BoardEnd, BoardNode } from './schematicBoard'
 import { anchorFor, PART_LEAD, type Anchor } from './schematicBoardAnchors'
-import { planSpliceBusChannels, planSplicePorts, spliceEndKey } from './schematicBoardSplice'
+import { planSpliceBusChannels, planSplicePorts, spliceEndKey, type SplicePortPlan } from './schematicBoardSplice'
 import type { BoardPoint, BoardPositions, RenderedBoardEdge } from './schematicBoardLayout'
 import { routeOrthogonal } from './orthoRoute'
 import { fitWireAnnotation, wireLabelSize, type WireAnnotationLevels } from './wireAnnotation'
@@ -252,7 +252,8 @@ function routeAroundObstacles(a: Anchor, b: Anchor, boxes: Box[]): BoardPoint[] 
 export function routeEdges(
   inputs: EdgeInput[],
   positions: BoardPositions,
-  byKey: Map<string, BoardNode>
+  byKey: Map<string, BoardNode>,
+  presetPortPlan?: SplicePortPlan
 ): RenderedBoardEdge[] {
   const linked: {
     input: EdgeInput
@@ -270,12 +271,14 @@ export function routeEdges(
     linked.push({ input, aNode, bNode, aPos, bPos })
   }
 
-  // 方案 A：先按「线头落在并接点哪一侧 + 对端高度」给每个端点固定端口位次。
-  const portPlan = planSplicePorts(
-    linked.map(({ input }) => ({ key: input.key, from: input.from, to: input.to })),
-    byKey,
-    positions
-  )
+  // 并接点端口按实际走线方向分四侧；布局阶段传入同一份计划，节点绘制与走线共用。
+  const portPlan =
+    presetPortPlan ??
+    planSplicePorts(
+      linked.map(({ input }) => ({ key: input.key, from: input.from, to: input.to })),
+      byKey,
+      positions
+    )
 
   const anchors = linked.map(({ input, aNode, bNode, aPos, bPos }) => {
     const a = anchorFor(
@@ -560,3 +563,4 @@ export interface RoutedSegment {
   /** 所属边在 edges 里的下标；同一底座分开画。 */
   route: number
 }
+

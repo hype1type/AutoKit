@@ -4,7 +4,7 @@ import { computed } from 'vue'
 
 import type { BoardNode } from '../../ui/schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from '../../ui/schematicBoardKeys'
-import { spliceBusGeometry } from '../../ui/schematicBoardSplice'
+import { spliceNodeGeometry, type SpliceNodePlan } from '../../ui/schematicBoardSplice'
 import { functionalBlockHeight, functionalKindLabel } from '../../ui/deviceFunctional'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { pinKindColor } from '../../ui/schematicStyle'
@@ -29,6 +29,8 @@ const props = defineProps<{
   activeWireIds?: string[]
   /** 并接点位于当前追踪通路上时，在节点外圈加提示环。 */
   chainActive?: boolean
+  /** 并接点随走线方向自适应的母线朝向与四侧端口数。 */
+  splicePlan?: SpliceNodePlan
 }>()
 
 const emit = defineEmits<{
@@ -94,17 +96,48 @@ const spliceLabelW = computed(() =>
 const spliceLabelX = computed(() => (props.node.width - spliceLabelW.value) / 2)
 const spliceCounts = computed(() => props.node.splicePorts ?? { inCount: 1, outCount: 1 })
 const spliceGeo = computed(() =>
-  spliceBusGeometry(
+  spliceNodeGeometry(
     props.node.width,
     props.node.height,
-    spliceCounts.value.inCount,
-    spliceCounts.value.outCount
+    props.splicePlan ?? {
+      orientation: 'vertical',
+      sideCounts: {
+        left: spliceCounts.value.inCount,
+        right: spliceCounts.value.outCount,
+        top: 0,
+        bottom: 0
+      }
+    }
+  )
+)
+const splicePorts = computed(() =>
+  (['left', 'right', 'top', 'bottom'] as const).flatMap((side) =>
+    spliceGeo.value.sides[side].map((point, index) => ({
+      key: `${side}-${index}`,
+      side,
+      x: point.x,
+      y: point.y
+    }))
   )
 )
 const spliceSpine = computed(() => {
-  const ys = [...spliceGeo.value.inPortsY, ...spliceGeo.value.outPortsY]
-  if (ys.length === 0) return { top: spliceGeo.value.centerY, bottom: spliceGeo.value.centerY }
-  return { top: Math.min(...ys), bottom: Math.max(...ys) }
+  const geo = spliceGeo.value
+  if (geo.orientation === 'horizontal') {
+    const xs = splicePorts.value.map((port) => port.x)
+    return {
+      x1: xs.length ? Math.min(...xs) : geo.barX + 6,
+      y1: geo.centerY,
+      x2: xs.length ? Math.max(...xs) : geo.barRight - 6,
+      y2: geo.centerY
+    }
+  }
+  const ys = splicePorts.value.map((port) => port.y)
+  return {
+    x1: geo.centerX,
+    y1: ys.length ? Math.min(...ys) : geo.bodyTop + 4,
+    x2: geo.centerX,
+    y2: ys.length ? Math.max(...ys) : geo.bodyBottom - 4
+  }
 })
 const spliceSub = computed(() => `${spliceCounts.value.inCount} 进 · ${spliceCounts.value.outCount} 出`)
 const spliceSubY = computed(() => Math.min(props.node.height - 4, spliceGeo.value.bodyBottom + 15))
@@ -452,35 +485,34 @@ function tagActive(id: string): boolean {
         class="splice-body"
       />
       <line
-        :x1="spliceGeo.barMid"
-        :y1="spliceSpine.top"
-        :x2="spliceGeo.barMid"
-        :y2="spliceSpine.bottom"
+        :x1="spliceSpine.x1"
+        :y1="spliceSpine.y1"
+        :x2="spliceSpine.x2"
+        :y2="spliceSpine.y2"
         :stroke="selected ? palette.accent : palette.junction"
         stroke-width="1.6"
         class="splice-spine"
       />
       <circle
-        v-for="(py, index) in spliceGeo.inPortsY"
-        :key="`in-${index}`"
-        :cx="spliceGeo.barX"
-        :cy="py"
+        v-for="port in splicePorts"
+        :key="port.key"
+        :cx="port.x"
+        :cy="port.y"
         r="4"
-        :fill="selected ? palette.accent : palette.junction"
-        :stroke="selected ? palette.accent : palette.junction"
-        stroke-width="1"
-        class="splice-port splice-port-in"
-      />
-      <circle
-        v-for="(py, index) in spliceGeo.outPortsY"
-        :key="`out-${index}`"
-        :cx="spliceGeo.barRight"
-        :cy="py"
-        r="4"
-        :fill="palette.panel"
+        :fill="
+          selected
+            ? palette.accent
+            : port.side === 'left' || port.side === 'top'
+              ? palette.junction
+              : palette.panel
+        "
         :stroke="selected ? palette.accent : palette.junction"
         stroke-width="1.4"
-        class="splice-port splice-port-out"
+        :class="[
+          'splice-port',
+          `splice-port-${port.side}`,
+          port.side === 'left' ? 'splice-port-in' : port.side === 'right' ? 'splice-port-out' : ''
+        ]"
       />
       <text
         :x="node.width / 2"

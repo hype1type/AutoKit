@@ -18,7 +18,7 @@ export interface BoardWindowContext {
   title: string
 }
 
-export type SchematicWindowMode = 'functional' | 'sheet' | 'blocks' | 'lanes' | 'wire'
+export type SchematicWindowMode = 'functional' | 'sheet' | 'lanes' | 'wire'
 
 export interface SchematicWindowContext extends BoardWindowContext {
   /** 打开时停在哪个原理图子视图。 */
@@ -45,7 +45,7 @@ export const boardWindowContext = () => call<BoardWindowContext>('board_window_c
 
 /**
  * 打开原理图独立窗口（窗口已开着则前置并广播 `carre:schematic-open`）。
- * `mode` 是当前原理图子视图：A3 图纸 / 模块 / 泳道 / 接线图。
+ * `mode` 是当前原理图子视图：A3 图纸 / 泳道 / 接线图。
  */
 export const openSchematicWindow = (
   project: string,

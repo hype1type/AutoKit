@@ -1,9 +1,10 @@
 /**
- * 并接点「总线柱」几何（方案 A）：把汇聚点展开成一条带独立端口的竖向小母线。
+ * 并接点「总线柱」几何：把汇聚点展开成一条带独立端口的母线。
  *
- * 入线（导线终点落在并接点）从左侧端口进，出线（导线起点落在并接点）从右侧端口出。
- * 这里的纯函数同时给模型算节点高度、给路由器算锚点、给节点组件画端口，避免三处
- * 各自算一套坐标导致端口和线头对不上。
+ * 方向跟随实际走线：左右连接为主时画竖向母线柱（端口在左右），
+ * 上下连接为主时画横向母线排（端口在上下）；四个方向都有连接时，
+ * 每个端口按对端相对位置落到对应侧，不再全部挤在左右两侧。
+ * 纯函数同时给模型算节点高度、给路由器算锚点、给节点组件画端口，避免三处坐标不一致。
  */
 import type { BoardNode } from './schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H, BOARD_SPLICE_H } from './schematicBoardKeys'
@@ -12,15 +13,33 @@ export const SPLICE_BAR_W = 28
 export const SPLICE_PORT_GAP = 24
 export const SPLICE_BODY_TOP = 14
 export const SPLICE_BODY_BOTTOM_PAD = 20
-/** 端口离母线柱上下边的留白。 */
+/** 端口离母线柱端部的留白。 */
 const SPLICE_PORT_INSET = 14
+
+export type SpliceOrientation = 'vertical' | 'horizontal'
+export type SpliceSide = 'left' | 'right' | 'top' | 'bottom'
 
 export interface SplicePortCounts {
   inCount: number
   outCount: number
 }
 
+export interface SpliceNodePlan {
+  orientation: SpliceOrientation
+  sideCounts: Record<SpliceSide, number>
+}
+
+export interface SplicePoint {
+  x: number
+  y: number
+}
+
+export interface SplicePortMark extends SplicePoint {
+  side: SpliceSide
+}
+
 export interface SpliceBusGeometry {
+  orientation: SpliceOrientation
   /** 母线柱左 / 右边界（相对节点左上角）。 */
   barX: number
   barRight: number
@@ -28,7 +47,11 @@ export interface SpliceBusGeometry {
   bodyTop: number
   bodyBottom: number
   bodyHeight: number
+  centerX: number
   centerY: number
+  /** 四个方向各自的端口坐标（相对节点左上角）。 */
+  sides: Record<SpliceSide, SplicePoint[]>
+  /** 兼容旧调用：左右两侧端口的 y 列表。 */
   inPortsY: number[]
   outPortsY: number[]
 }
@@ -43,40 +66,113 @@ export function spliceBusHeight(inCount: number, outCount: number): number {
   return Math.max(BOARD_SPLICE_H, SPLICE_BODY_TOP + bodyHeight + SPLICE_BODY_BOTTOM_PAD)
 }
 
-/** 给定节点尺寸与两侧端口数，算出母线柱、端口和标签的几何。 */
-export function spliceBusGeometry(
+function distribute(count: number, start: number, end: number, gapCap = SPLICE_PORT_GAP): number[] {
+  if (count <= 0) return []
+  if (count === 1) return [(start + end) / 2]
+  const span = Math.max(0, end - start)
+  const gap = Math.min(gapCap, Math.max(6, span / (count - 1)))
+  const total = (count - 1) * gap
+  const mid = (start + end) / 2
+  return Array.from({ length: count }, (_, index) => mid - total / 2 + index * gap)
+}
+
+/** 给定节点尺寸与四侧端口数，算出母线柱、端口和标签几何。 */
+export function spliceNodeGeometry(
   width: number,
   height: number,
-  inCount: number,
-  outCount: number
+  plan: SpliceNodePlan
 ): SpliceBusGeometry {
+  const horizontal = plan.orientation === 'horizontal'
+  if (horizontal) {
+    const bodyHeight = SPLICE_BAR_W
+    const bodyTop = Math.max(12, (height - bodyHeight) / 2)
+    const bodyBottom = bodyTop + bodyHeight
+    const centerY = (bodyTop + bodyBottom) / 2
+    const maxPorts = Math.max(1, plan.sideCounts.top, plan.sideCounts.bottom)
+    const maxSpan = Math.max(28, width - 28)
+    const bodyWidth = Math.min(maxSpan, Math.max(SPLICE_BAR_W + 24, (maxPorts - 1) * SPLICE_PORT_GAP + SPLICE_BAR_W))
+    const barX = (width - bodyWidth) / 2
+    const barRight = barX + bodyWidth
+    const centerX = width / 2
+    const topXs = distribute(plan.sideCounts.top, barX + 6, barRight - 6, 20)
+    const bottomXs = distribute(plan.sideCounts.bottom, barX + 6, barRight - 6, 20)
+    const sideYs = (count: number) => distribute(count, bodyTop + 4, bodyBottom - 4, 10)
+    const leftYs = sideYs(plan.sideCounts.left)
+    const rightYs = sideYs(plan.sideCounts.right)
+    const sides: Record<SpliceSide, SplicePoint[]> = {
+      left: leftYs.map((y) => ({ x: barX, y })),
+      right: rightYs.map((y) => ({ x: barRight, y })),
+      top: topXs.map((x) => ({ x, y: bodyTop })),
+      bottom: bottomXs.map((x) => ({ x, y: bodyBottom }))
+    }
+    return {
+      orientation: 'horizontal',
+      barX,
+      barRight,
+      barMid: centerX,
+      bodyTop,
+      bodyBottom,
+      bodyHeight,
+      centerX,
+      centerY,
+      sides,
+      inPortsY: leftYs,
+      outPortsY: rightYs
+    }
+  }
   const barX = width / 2 - SPLICE_BAR_W / 2
   const barRight = barX + SPLICE_BAR_W
   const bodyTop = SPLICE_BODY_TOP
   const bodyBottom = Math.max(bodyTop + 12, height - SPLICE_BODY_BOTTOM_PAD)
   const bodyHeight = bodyBottom - bodyTop
   const centerY = (bodyTop + bodyBottom) / 2
-  const portsY = (count: number): number[] => {
-    if (count <= 0) return []
-    const gap =
-      count > 1
-        ? Math.min(SPLICE_PORT_GAP, Math.max(8, (bodyHeight - 12) / (count - 1)))
-        : 0
-    const span = (count - 1) * gap
-    const start = centerY - span / 2
-    return Array.from({ length: count }, (_, index) => start + index * gap)
+  const centerX = width / 2
+  const sideYs = (count: number) => distribute(count, bodyTop + 6, bodyBottom - 6, SPLICE_PORT_GAP)
+  const leftYs = sideYs(plan.sideCounts.left)
+  const rightYs = sideYs(plan.sideCounts.right)
+  const capXs = (count: number) => distribute(count, barX + 4, barRight - 4, 10)
+  const sides: Record<SpliceSide, SplicePoint[]> = {
+    left: leftYs.map((y) => ({ x: barX, y })),
+    right: rightYs.map((y) => ({ x: barRight, y })),
+    top: capXs(plan.sideCounts.top).map((x) => ({ x, y: bodyTop })),
+    bottom: capXs(plan.sideCounts.bottom).map((x) => ({ x, y: bodyBottom }))
   }
   return {
+    orientation: 'vertical',
     barX,
     barRight,
-    barMid: width / 2,
+    barMid: centerX,
     bodyTop,
     bodyBottom,
     bodyHeight,
+    centerX,
     centerY,
-    inPortsY: portsY(inCount),
-    outPortsY: portsY(outCount)
+    sides,
+    inPortsY: leftYs,
+    outPortsY: rightYs
   }
+}
+
+/** 兼容旧调用：只给左右两侧端口数，默认竖向母线柱。 */
+export function spliceBusGeometry(
+  width: number,
+  height: number,
+  inCount: number,
+  outCount: number,
+  orientation: SpliceOrientation = 'vertical'
+): SpliceBusGeometry {
+  return spliceNodeGeometry(width, height, {
+    orientation,
+    sideCounts: { left: inCount, right: outCount, top: 0, bottom: 0 }
+  })
+}
+
+export function splicePortMarks(geo: SpliceBusGeometry): SplicePortMark[] {
+  const marks: SplicePortMark[] = []
+  for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+    for (const point of geo.sides[side]) marks.push({ ...point, side })
+  }
+  return marks
 }
 
 /** 按导线方向统计每个并接点的入/出端口数（终点落在并接点 = 入，起点落在并接点 = 出）。 */
@@ -100,9 +196,11 @@ export function countSplicePorts(
 }
 
 export interface SplicePortAssignment {
-  side: 'in' | 'out'
+  side: SpliceSide
   index: number
   counts: SplicePortCounts
+  orientation: SpliceOrientation
+  sideCounts: Record<SpliceSide, number>
 }
 
 export interface SplicePortLinkInput {
@@ -112,14 +210,20 @@ export interface SplicePortLinkInput {
 }
 
 export interface SplicePortPlan {
-  /** `${edgeKey}\0${from|to}` → 这条线在并接点该占哪个端口。 */
+  /** `${edgeKey}\0${from|to}` → 这条线在并接点占哪个端口。 */
   byEnd: Map<string, SplicePortAssignment>
-  /** 并接点 key → 右侧出线按端口从上到下排列的导线 key。 */
+  /** 并接点 key → 右侧出线（起点落在并接点）按端口从上到下排列的导线 key。 */
   outgoing: Map<string, string[]>
+  /** 并接点 key → 当前朝向与四侧端口数（给节点绘制使用）。 */
+  nodes: Map<string, SpliceNodePlan>
 }
 
 export function spliceEndKey(edgeKey: string, end: 'from' | 'to'): string {
   return `${edgeKey}\u0000${end}`
+}
+
+function centerOf(node: BoardNode, pos: { x: number; y: number }): SplicePoint {
+  return { x: pos.x + node.width / 2, y: pos.y + node.height / 2 }
 }
 
 function endpointAnchorY(
@@ -136,29 +240,62 @@ function endpointAnchorY(
 }
 
 /**
- * 方案 A 的端口分派：入线（终点落在并接点）走左侧，出线（起点落在并接点）走右侧；
- * 同侧按对端锚点 y 升序排，端口从上到下对应目标从上到下，出线通道反排时不会互相交叉。
+ * 端口落在哪一侧：主轴方向（竖向柱看左右、横向排看上下）优先，
+ * 只有目标真正落在正交方向的投影范围内时才从端部接出。
+ * 直接按 |dx| / |dy| 比大小会把「右下方很远的接插件」误分到下边，看起来像母线方向乱跳。
+ */
+function sideForTarget(
+  node: BoardNode,
+  pos: { x: number; y: number },
+  target: { x: number; y: number },
+  orientation: SpliceOrientation
+): SpliceSide {
+  if (orientation === 'vertical') {
+    if (target.x < pos.x) return 'left'
+    if (target.x > pos.x + node.width) return 'right'
+    return target.y >= pos.y + node.height / 2 ? 'bottom' : 'top'
+  }
+  if (target.y < pos.y) return 'top'
+  if (target.y > pos.y + node.height) return 'bottom'
+  return target.x >= pos.x + node.width / 2 ? 'right' : 'left'
+}
+
+function emptySideCounts(): Record<SpliceSide, number> {
+  return { left: 0, right: 0, top: 0, bottom: 0 }
+}
+
+/**
+ * 端口分派：先按相邻节点相对位置投票决定并接点朝向（左右为主→竖向柱，上下为主→横向排），
+ * 再按「主轴优先」把每条线的端点落到对应侧，同侧按对端坐标升序排，减少交叉。
  */
 export function planSplicePorts(
   links: SplicePortLinkInput[],
   byKey: Map<string, BoardNode>,
   positions: Record<string, { x: number; y: number }>
 ): SplicePortPlan {
+  const votes = new Map<string, { vertical: number; horizontal: number }>()
+  for (const node of byKey.values()) {
+    if (node.kind === 'splice') votes.set(node.key, { vertical: 0, horizontal: 0 })
+  }
   interface SpliceEntry {
-    edgeKey: string
+    nodeKey: string
+    side: SpliceSide
     end: 'from' | 'to'
+    edgeKey: string
+    otherX: number
     otherY: number
   }
-  const groups = new Map<string, { nodeKey: string; side: 'in' | 'out'; list: SpliceEntry[] }>()
-  const groupOf = (nodeKey: string, side: 'in' | 'out') => {
-    const key = `${nodeKey}\u0000${side}`
-    let group = groups.get(key)
-    if (!group) {
-      group = { nodeKey, side, list: [] }
-      groups.set(key, group)
-    }
-    return group
+  interface RawEntry {
+    nodeKey: string
+    node: BoardNode
+    pos: { x: number; y: number }
+    target: SplicePoint
+    end: 'from' | 'to'
+    edgeKey: string
+    otherX: number
+    otherY: number
   }
+  const raw: RawEntry[] = []
   for (const link of links) {
     if (link.from.nodeKey === link.to.nodeKey) continue
     const aNode = byKey.get(link.from.nodeKey)
@@ -167,41 +304,118 @@ export function planSplicePorts(
     const bPos = positions[link.to.nodeKey]
     if (!aNode || !bNode || !aPos || !bPos) continue
     if (aNode.kind === 'splice') {
-      groupOf(link.from.nodeKey, 'out').list.push({
-        edgeKey: link.key,
+      const sc = centerOf(aNode, aPos)
+      const oc = centerOf(bNode, bPos)
+      const dx = oc.x - sc.x
+      const dy = oc.y - sc.y
+      const vote = votes.get(aNode.key)
+      if (vote) {
+        if (Math.abs(dy) > Math.abs(dx)) vote.vertical += 1
+        else vote.horizontal += 1
+      }
+      raw.push({
+        nodeKey: aNode.key,
+        node: aNode,
+        pos: aPos,
+        target: oc,
         end: 'from',
+        edgeKey: link.key,
+        otherX: oc.x,
         otherY: endpointAnchorY(bNode, bPos, link.to.pin)
       })
     }
     if (bNode.kind === 'splice') {
-      groupOf(link.to.nodeKey, 'in').list.push({
-        edgeKey: link.key,
+      const sc = centerOf(bNode, bPos)
+      const ac = centerOf(aNode, aPos)
+      const dx = ac.x - sc.x
+      const dy = ac.y - sc.y
+      const vote = votes.get(bNode.key)
+      if (vote) {
+        if (Math.abs(dy) > Math.abs(dx)) vote.vertical += 1
+        else vote.horizontal += 1
+      }
+      raw.push({
+        nodeKey: bNode.key,
+        node: bNode,
+        pos: bPos,
+        target: ac,
         end: 'to',
+        edgeKey: link.key,
+        otherX: ac.x,
         otherY: endpointAnchorY(aNode, aPos, link.from.pin)
       })
     }
   }
-  for (const group of groups.values()) {
-    group.list.sort((x, y) => x.otherY - y.otherY || x.edgeKey.localeCompare(y.edgeKey))
+  const nodes = new Map<string, SpliceNodePlan>()
+  const orientationOf = (key: string): SpliceOrientation => {
+    const vote = votes.get(key) ?? { vertical: 0, horizontal: 0 }
+    return vote.vertical > vote.horizontal ? 'horizontal' : 'vertical'
   }
-  const countsBySplice = new Map<string, SplicePortCounts>()
   for (const node of byKey.values()) {
     if (node.kind !== 'splice') continue
-    countsBySplice.set(node.key, {
-      inCount: groups.get(`${node.key}\u0000in`)?.list.length ?? 0,
-      outCount: groups.get(`${node.key}\u0000out`)?.list.length ?? 0
+    nodes.set(node.key, { orientation: orientationOf(node.key), sideCounts: emptySideCounts() })
+  }
+  const groups = new Map<string, { nodeKey: string; side: SpliceSide; list: SpliceEntry[] }>()
+  const groupOf = (nodeKey: string, side: SpliceSide) => {
+    const key = `${nodeKey}\u0000${side}`
+    let group = groups.get(key)
+    if (!group) {
+      group = { nodeKey, side, list: [] }
+      groups.set(key, group)
+    }
+    return group
+  }
+  for (const entry of raw) {
+    const side = sideForTarget(entry.node, entry.pos, entry.target, orientationOf(entry.nodeKey))
+    groupOf(entry.nodeKey, side).list.push({
+      nodeKey: entry.nodeKey,
+      side,
+      end: entry.end,
+      edgeKey: entry.edgeKey,
+      otherX: entry.otherX,
+      otherY: entry.otherY
     })
+  }
+  for (const group of groups.values()) {
+    const byY = group.side === 'left' || group.side === 'right'
+    group.list.sort((x, y) =>
+      byY
+        ? x.otherY - y.otherY || x.edgeKey.localeCompare(y.edgeKey)
+        : x.otherX - y.otherX || x.edgeKey.localeCompare(y.edgeKey)
+    )
+    const plan = nodes.get(group.nodeKey)
+    if (plan) plan.sideCounts[group.side] = group.list.length
   }
   const byEnd = new Map<string, SplicePortAssignment>()
   const outgoing = new Map<string, string[]>()
   for (const group of groups.values()) {
-    const counts = countsBySplice.get(group.nodeKey) ?? { inCount: 0, outCount: 0 }
+    const plan = nodes.get(group.nodeKey) ?? {
+      orientation: 'vertical' as const,
+      sideCounts: emptySideCounts()
+    }
+    const counts: SplicePortCounts = {
+      inCount: 0,
+      outCount: 0
+    }
+    for (const item of group.list) {
+      if (item.end === 'to') counts.inCount += 1
+      else counts.outCount += 1
+    }
     group.list.forEach((entry, index) => {
-      byEnd.set(spliceEndKey(entry.edgeKey, entry.end), { side: group.side, index, counts })
+      byEnd.set(spliceEndKey(entry.edgeKey, entry.end), {
+        side: group.side,
+        index,
+        counts: group.nodeKey ? (byKey.get(group.nodeKey)?.splicePorts ?? counts) : counts,
+        orientation: plan.orientation,
+        sideCounts: plan.sideCounts
+      })
     })
-    if (group.side === 'out') outgoing.set(group.nodeKey, group.list.map((entry) => entry.edgeKey))
+    if (group.side === 'right') {
+      const rightOutgoing = group.list.filter((entry) => entry.end === 'from').map((entry) => entry.edgeKey)
+      if (rightOutgoing.length > 0) outgoing.set(group.nodeKey, rightOutgoing)
+    }
   }
-  return { byEnd, outgoing }
+  return { byEnd, outgoing, nodes }
 }
 
 export interface SpliceBusAnchorItem {

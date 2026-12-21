@@ -18,21 +18,21 @@ import { colorText } from './schematicStyle'
 export { colorText, isWhiteWire, pinKindColor, roleInfo, schematicPalette, wireColor, wireHalo } from './schematicStyle'
 export type { SchematicPalette } from './schematicStyle'
 
-/** 画布世界坐标（未缩放）；视图用 transform 做缩放平移。 */
+/** 画布世界坐标（未缩放）；接线图采用 A3 工程图纸式表格。 */
 export const SCHEMATIC_GEOM = {
-  width: 1180,
-  headerH: 108,
-  topPad: 124,
-  rowH: 46,
-  rowStep: 66,
-  leftX: 26,
-  leftW: 240,
-  rightW: 240,
-  rightX: 914,
-  busX: 790,
-  wireLabelX: 520,
-  extraStep: 54,
-  bottomPad: 36
+  width: 1000,
+  headerH: 130,
+  topPad: 288,
+  rowH: 42,
+  rowStep: 42,
+  leftX: 34,
+  leftW: 268,
+  rightW: 304,
+  rightX: 654,
+  busX: 640,
+  wireLabelX: 477,
+  extraStep: 42,
+  bottomPad: 70
 } as const
 
 export type Severity = 'error' | 'warn' | ''
@@ -236,12 +236,16 @@ function extraMatches(row: LayoutExtraRow, q: string, issueOnly: boolean, kind: 
  * 把一张图算成可绘制的行：导线行（按孔号排）、备用/空置/悬空行、并接点合并组。
  * 搜索或筛选后只留下命中的行；并接点圆点只在还有可见分支时保留。
  */
-export function buildSchematicLayout(doc: SchematicDoc, filters: SchematicFilters = EMPTY_FILTERS): SchematicLayout {
+export function buildSchematicLayout(
+  doc: SchematicDoc,
+  filters: SchematicFilters = EMPTY_FILTERS,
+  topPad: number = SCHEMATIC_GEOM.topPad
+): SchematicLayout {
   const q = filters.query.trim().toLowerCase()
   const issues = doc.issues ?? []
   const wireRows: LayoutWireRow[] = []
   const extras: LayoutExtraRow[] = []
-  let cursor = SCHEMATIC_GEOM.topPad
+  let cursor = topPad
 
   for (const line of doc.rows) {
     const lineIssues = issuesForLine(issues, line)
