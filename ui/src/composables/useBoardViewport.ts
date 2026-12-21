@@ -17,6 +17,7 @@ interface UseBoardViewportOptions {
 export function useBoardViewport(opts: UseBoardViewportOptions) {
   const zoom = ref(1)
   const pan = ref<BoardPoint>({ x: 0, y: 0 })
+  const panning = ref(false)
   const stageSize = ref({ w: 960, h: 640 })
 
   const viewportTransform = computed(() => {
@@ -82,6 +83,7 @@ export function useBoardViewport(opts: UseBoardViewportOptions) {
   function startPan(event: PointerEvent): void {
     if (event.button !== 0 && event.button !== 1) return
     if (event.button === 1) event.preventDefault()
+    panning.value = true
     panState = { startX: event.clientX, startY: event.clientY, origX: pan.value.x, origY: pan.value.y, moved: false }
     window.addEventListener('pointermove', onPanMove)
     window.addEventListener('pointerup', onPanEnd)
@@ -97,6 +99,7 @@ export function useBoardViewport(opts: UseBoardViewportOptions) {
   function onPanEnd(): void {
     if (panState?.moved) opts.onPanMoved()
     panState = null
+    panning.value = false
     window.removeEventListener('pointermove', onPanMove)
     window.removeEventListener('pointerup', onPanEnd)
     window.removeEventListener('pointercancel', onPanEnd)
@@ -107,6 +110,7 @@ export function useBoardViewport(opts: UseBoardViewportOptions) {
   return {
     zoom,
     pan,
+    panning,
     stageSize,
     viewportTransform,
     measureStage,

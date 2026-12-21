@@ -162,7 +162,12 @@
   font-family: var(--font-ui, 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif);
 }
 .board-svg .stage-bg {
-  cursor: default;
+  cursor: grab;
+}
+.board-stage.panning,
+.board-stage.panning .board-svg,
+.board-stage.panning .board-svg .stage-bg {
+  cursor: grabbing;
 }
 .board-stage .marquee-box {
   position: absolute;

@@ -563,4 +563,25 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(labels[0]).toBe('功能原理图')
     expect(labels).toEqual(expect.arrayContaining(['A3 图纸', '模块', '泳道', '接线图']))
   })
+
+  it('选中线号后拖动接插件：连接线保持显示，并在松手前实时重算路径', async () => {
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    await wrapper.find('.pin-wire-tag').trigger('click')
+    await flushPromises()
+    const wirePath = () => wrapper.findAll('.board-edge .edge-line').map((p) => p.attributes('d')).join('|')
+    const before = wirePath()
+    const node = wrapper.findAll('.board-node').find((n) => n.attributes('data-node') === 'conn:c-0002')!
+    expect(node).toBeTruthy()
+    node.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 100, clientY: 100, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 180, bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    await flushPromises()
+    // 还没松手：线号选中态与连接线仍在，路径已经跟着接插件的新位置变了。
+    expect(wrapper.find('.edge-hit').exists()).toBe(true)
+    expect(wirePath()).not.toBe(before)
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 200, clientY: 180, bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('.edge-hit').exists()).toBe(true)
+  })
 })

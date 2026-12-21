@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarRe · 多线并接点走线方案 Demo</title>
+<style>
+:root {
+  --sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+  --bg: #0c1118;
+  --panel: #121a24;
+  --panel-2: #172231;
+  --canvas: #0a0f15;
+  --line: #223043;
+  --line-strong: #33485f;
+  --text: #e7eef8;
+  --text-soft: #bfcedf;
+  --muted: #7f94ab;
+  --accent: #55a8ff;
+  --accent-soft: #17324e;
+  --label-bg: #121c28;
+  --label-border: #31465e;
+  --grid: rgba(123, 164, 204, 0.075);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
+  --w1: #79b8ff;
+  --w2: #ffc861;
+  --w3: #5fd4a0;
+  --w4: #ff8fa0;
+  --w5: #bd9dff;
+  --w6: #62d5e8;
+  --w7: #f6a06f;
+}
+:root[data-theme="light"] {
+  --bg: #eef3f8;
+  --panel: #ffffff;
+  --panel-2: #f5f8fc;
+  --canvas: #f8fafc;
+  --line: #d9e3ee;
+  --line-strong: #aebfd0;
+  --text: #162334;
+  --text-soft: #33475e;
+  --muted: #6f8398;
+  --accent: #1f74d8;
+  --accent-soft: #e3f0ff;
+  --label-bg: #ffffff;
+  --label-border: #c6d5e4;
+  --grid: rgba(32, 71, 110, 0.07);
+  --shadow: 0 16px 38px rgba(35, 60, 88, 0.12);
+  --w1: #2d78d8;
+  --w2: #b37810;
+  --w3: #1c8a58;
+  --w4: #d14862;
+  --w5: #7545cc;
+  --w6: #14859b;
+  --w7: #c2561f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+body {
+  min-height: 100vh;
+  background-image:
+    radial-gradient(circle at 15% 0%, rgba(70, 140, 220, 0.13), transparent 34%),
+    radial-gradient(circle at 90% 8%, rgba(78, 168, 130, 0.08), transparent 30%);
+}
+.page { max-width: 1540px; margin: 0 auto; padding: 22px 22px 40px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-bottom: 7px; }
+h1 { margin: 0; font-size: 25px; letter-spacing: -0.02em; }
+.top p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 800px; }
+.top-actions { display: flex; gap: 8px; flex-shrink: 0; }
+button { font-family: inherit; }
+.ghost-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text-soft);
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .18s ease, color .18s ease, background .18s ease;
+}
+.ghost-btn:hover { border-color: var(--accent); color: var(--text); background: var(--panel-2); }
+
+.workspace { display: grid; grid-template-columns: 218px minmax(0, 1fr) 286px; gap: 14px; align-items: stretch; }
+.scheme-panel, .canvas-panel, .info-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.scheme-panel { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.panel-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--muted); padding: 3px 7px 5px; }
+.scheme-btn {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.scheme-btn:hover { background: var(--panel-2); }
+.scheme-btn.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+.scheme-btn .letter {
+  width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  flex: 0 0 auto; font: 700 12px var(--mono); color: var(--muted);
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.scheme-btn.active .letter { background: var(--accent); color: #07101a; border-color: transparent; }
+.scheme-btn strong { display: block; font-size: 12.5px; line-height: 1.3; }
+.scheme-btn small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.45; margin-top: 3px; }
+
+.canvas-panel { min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.canvas-head { padding: 13px 16px 11px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.canvas-head strong { font-size: 13.5px; }
+.canvas-head .head-tip { color: var(--muted); font-size: 11px; }
+.canvas-host { padding: 10px 12px 4px; min-height: 480px; flex: 1; display: flex; align-items: center; }
+.canvas-host svg { width: 100%; height: auto; display: block; border-radius: 10px; user-select: none; }
+.stage-bar { display: flex; justify-content: space-between; gap: 12px; padding: 8px 16px 11px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
+.stage-bar #stageNote { color: var(--text-soft); }
+
+.info-panel { padding: 18px 17px; display: flex; flex-direction: column; gap: 12px; }
+.info-kicker { font-family: var(--mono); font-size: 10px; letter-spacing: .13em; color: var(--accent); }
+.info-panel h2 { margin: 0; font-size: 18px; line-height: 1.3; }
+.tagline { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.info-panel h3 { margin: 4px 0 -3px; font-size: 11px; color: var(--muted); font-family: var(--mono); letter-spacing: .08em; font-weight: 600; }
+.info-panel ul { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 7px; color: var(--text-soft); font-size: 12px; line-height: 1.65; }
+.info-note { padding: 10px 11px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
+.info-note b { display: block; color: var(--muted); font-size: 10.5px; margin-bottom: 4px; }
+.info-note p { margin: 0; color: var(--text-soft); font-size: 12px; line-height: 1.6; }
+
+.compare { margin-top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 15px 16px 6px; box-shadow: var(--shadow); }
+.compare h2 { margin: 0 0 10px; font-size: 14px; }
+.compare-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 760px; }
+th, td { text-align: left; padding: 10px 11px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.55; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 11px; border-top: 0; white-space: nowrap; }
+tbody tr { transition: background .18s ease; }
+tbody tr.active { background: var(--accent-soft); }
+td:first-child { font-weight: 700; white-space: nowrap; }
+td:first-child .dot { display: inline-grid; place-items: center; width: 21px; height: 21px; margin-right: 7px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); font: 700 10px var(--mono); color: var(--muted); }
+tbody tr.active td:first-child .dot { background: var(--accent); color: #07101a; border-color: transparent; }
+
+/* ---------- SVG 画布样式 ---------- */
+.stage-bg-hit { fill: var(--canvas); cursor: default; }
+.grid-line { stroke: var(--grid); stroke-width: 1; }
+.conn-body { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.1; }
+.conn-head { fill: var(--panel); }
+.conn-rule { stroke: var(--line); stroke-width: 1; }
+.conn-title { fill: var(--text); font: 700 12px var(--mono); }
+.conn-sub { fill: var(--muted); font: 400 8px var(--sans); }
+.conn-label { fill: var(--text-soft); font: 500 9.5px var(--sans); }
+.conn-num { fill: var(--muted); font: 500 8px var(--mono); }
+.pin-dot { fill: var(--pin-c, var(--muted)); stroke: var(--canvas); stroke-width: 1.4; }
+.pin-dot.idle { fill: var(--line-strong); }
+.pin-ring { fill: none; stroke: var(--accent); stroke-width: 1.4; }
+.row-active { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.wire-hit { fill: none; stroke: transparent; stroke-width: 15; pointer-events: stroke; cursor: pointer; }
+.wire-line { fill: none; stroke: var(--wc); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; transition: opacity .16s ease, stroke-width .16s ease; }
+.wire-group { cursor: pointer; transition: opacity .16s ease; }
+.wire-group:hover .wire-line { stroke-width: 4; }
+.wire-group.is-selected .wire-line { stroke-width: 4.4; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--wc) 55%, transparent)); }
+.wire-group.is-dimmed { opacity: .13; }
+.wire-group.is-ghost { opacity: .2; }
+.wire-group.is-ghost .wire-line { stroke-width: 1.6; stroke-dasharray: 4 5; }
+.wire-group.is-ghost:hover { opacity: .55; }
+.wire-group.is-ghost.is-selected { opacity: 1; }
+
+.trunk-line { fill: none; stroke: var(--accent); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.trunk-ghost { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-dasharray: 5 6; stroke-linecap: round; }
+.trunk-dot { fill: var(--accent); stroke: var(--canvas); stroke-width: 1.4; }
+
+.wire-label { cursor: pointer; transition: opacity .16s ease; }
+.wire-label rect { fill: var(--label-bg); stroke: var(--label-border); stroke-width: 1; }
+.wire-label .wl-id { fill: var(--text); font: 700 9px var(--mono); }
+.wire-label .wl-spec { fill: var(--muted); font: 500 7px var(--mono); }
+.wire-label:hover rect { stroke: var(--wc); }
+.wire-label.is-selected rect { stroke: var(--wc); stroke-width: 1.5; }
+.wire-label.is-selected .wl-id { fill: var(--wc); }
+.wire-label.is-dimmed { opacity: .25; }
+
+.pin-chip { cursor: pointer; transition: opacity .16s ease; }
+.pin-chip rect { fill: var(--label-bg); stroke: var(--label-border); stroke-width: 1; }
+.pin-chip text { fill: var(--text-soft); font: 700 8.5px var(--mono); }
+.pin-chip:hover rect { stroke: var(--wc); }
+.pin-chip.is-selected rect { fill: var(--wc); stroke: var(--wc); }
+.pin-chip.is-selected text { fill: #07101a; }
+.pin-chip.is-dimmed { opacity: .55; }
+
+.splice-body { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.3; }
+.splice-spine { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.splice-port { fill: var(--panel); stroke: var(--accent); stroke-width: 1.4; }
+.splice-port.filled { fill: var(--accent); }
+.splice-code { fill: var(--text); font: 700 10.5px var(--mono); }
+.splice-sub { fill: var(--muted); font: 500 8px var(--sans); }
+
+@media (max-width: 1180px) {
+  .workspace { grid-template-columns: 1fr; }
+  .scheme-panel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .scheme-panel .panel-label { grid-column: 1 / -1; }
+  .scheme-btn { min-height: 78px; }
+  .info-panel { order: 3; }
+}
+@media (max-width: 760px) {
+  .page { padding: 14px 12px 28px; }
+  .top { flex-direction: column; }
+  .scheme-panel { grid-template-columns: 1fr 1fr; }
+  .canvas-host { min-height: 0; padding: 8px; }
+  .stage-bar { flex-direction: column; gap: 3px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <div class="eyebrow">CARRE · SCHEMATIC BOARD</div>
+      <h1>多线并接点走线方案 Demo</h1>
+      <p>同一个示例：并接点 J1 有 2 根入线、5 根出线，分别接到右侧 5 个接插件的 GND 孔位。切换左侧 4 个方案对比走线方式；点击任意线号或导线可以单独高亮那一条线。</p>
+    </div>
+    <div class="top-actions">
+      <button class="ghost-btn" id="clearBtn" type="button">清除高亮</button>
+      <button class="ghost-btn" id="themeBtn" type="button">浅色模式</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="scheme-panel">
+      <div class="panel-label">走线方案</div>
+      <div id="schemeList" style="display:contents"></div>
+    </aside>
+
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <strong id="schemeTitle"></strong>
+        <span class="head-tip">点击线号 / 导线追踪 · 点击空白处取消</span>
+      </div>
+      <div class="canvas-host" id="canvasHost"></div>
+      <div class="stage-bar">
+        <span id="stageNote"></span>
+        <span>演示色仅用于区分分支，不代表实际导线颜色</span>
+      </div>
+    </section>
+
+    <aside class="info-panel" id="infoPanel"></aside>
+  </main>
+
+  <section class="compare">
+    <h2>四种方案对比</h2>
+    <div class="compare-scroll">
+      <table>
+        <thead>
+          <tr><th>方案</th><th>视觉特征</th><th>主要优点</th><th>代价 / 限制</th><th>适合场景</th></tr>
+        </thead>
+        <tbody id="compareBody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const SVG_W = 1070;
+  const SVG_H = 792;
+  const HEADER_H = 34;
+  const ROW_TOP = 56;
+  const ROW_STEP = 28;
+  const TRUNK_X = 448;
+
+  const CONNECTORS = [
+    {
+      id: 'HX01', code: 'HX01', sub: '主插头 / 24P', x: 36, y: 96, w: 148, side: 'left',
+      rows: ['CAN_H', 'CAN_L', 'IGN', 'BAT', 'GND', 'LIN', 'M_CAN_H', 'M_CAN_L', '5V', 'DOOR', 'LAMP', 'NC']
+    },
+    {
+      id: 'HX08', code: 'HX08', sub: '右前轮速 · DJ7021-6.3-21', x: 800, y: 40, w: 240, side: 'right',
+      rows: ['ABS_R_P', 'ABS_P_N', 'GND']
+    },
+    {
+      id: 'HX02', code: 'HX02', sub: '右大灯总成 · DJ7061', x: 800, y: 190, w: 240, side: 'right',
+      rows: ['LAMP_R_LOW', 'LAMP_R_HIGH', 'LAMP_R_TURN', 'GND']
+    },
+    {
+      id: 'HX04', code: 'HX04', sub: '右雾灯 · DJ7021-6.3-21', x: 800, y: 366, w: 240, side: 'right',
+      rows: ['FOG_R_PWR', 'GND']
+    },
+    {
+      id: 'HX03', code: 'HX03', sub: '左大灯总成 · DJ7061', x: 800, y: 486, w: 240, side: 'right',
+      rows: ['LAMP_L_LOW', 'LAMP_L_HIGH', 'LAMP_L_TURN', 'GND']
+    },
+    {
+      id: 'HX05', code: 'HX05', sub: '喇叭 · DJ7021-6.3-21', x: 800, y: 654, w: 240, side: 'right',
+      rows: ['HORN_PWR', 'GND']
+    }
+  ];
+
+  const CONN_MAP = Object.fromEntries(CONNECTORS.map((c) => [c.id, c]));
+
+  function connectorHeight(c) {
+    return 50 + c.rows.length * ROW_STEP;
+  }
+  function pinX(c) {
+    return c.side === 'left' ? c.x + c.w : c.x;
+  }
+  function pinY(c, rowIndex) {
+    return c.y + ROW_TOP + rowIndex * ROW_STEP;
+  }
+
+  const WIRES = [
+    { id: 'W0001', spec: '0.75 BK GND', conn: 'HX01', row: 0, incoming: true, cvar: '--w1' },
+    { id: 'W0002', spec: '1.5 BK GND', conn: 'HX01', row: 1, incoming: true, cvar: '--w2' },
+    { id: 'W0026', spec: '1.5 BK GND', conn: 'HX08', row: 2, incoming: false, cvar: '--w3' },
+    { id: 'W0025', spec: '1.5 BK GND', conn: 'HX02', row: 3, incoming: false, cvar: '--w4' },
+    { id: 'W0027', spec: '1.0 BK GND', conn: 'HX04', row: 1, incoming: false, cvar: '--w5' },
+    { id: 'W0028', spec: '1.5 BK GND', conn: 'HX03', row: 3, incoming: false, cvar: '--w6' },
+    { id: 'W0021', spec: '1.0 BK GND', conn: 'HX05', row: 1, incoming: false, cvar: '--w7' }
+  ].map((w) => {
+    const c = CONN_MAP[w.conn];
+    const pin = { x: pinX(c), y: pinY(c, w.row) };
+    return {
+      ...w,
+      y: pin.y,
+      pin,
+      from: w.incoming ? `${w.conn}.${w.row + 1}` : 'J1',
+      to: w.incoming ? 'J1' : `${w.conn}.GND`
+    };
+  });
+
+  const OUTGOING = WIRES.filter((w) => !w.incoming).sort((a, b) => a.y - b.y);
+  const ROW_WIRE = new Map(WIRES.map((w) => [`${w.conn}:${w.row}`, w]));
+  const SPLICE_Y = 166;
+  const J1_CENTER_Y = 166;
+  const A_PORTS_Y = [116, 140, 164, 188, 212];
+  const A_BAR = { x: 326, w: 26, top: 100, bottom: 228 };
+  const CAPSULE = { x: 326, y: 130, w: 26, h: 72 };
+  const STRIP = { x: 636, y: 112, w: 36, h: 644 };
+
+  const SCHEME_META = {
+    A: {
+      name: '总线柱',
+      short: '并接点展开成 7 端口小母线',
+      title: 'A · 总线柱（Junction Bus）',
+      tagline: '把“一个点”展开成一条有端口的小母线，所有线各走各的出口。',
+      steps: [
+        '2 根入线从左侧固定端口进入，5 根出线从右侧 5 个端口按目标高度排序引出。',
+        '每根出线先到自己的竖向通道，再水平进入目标孔位；通道顺序反排，同组线不互相交叉。',
+        '端口顺序固定，后续增删分支不会把整束线推倒重排。'
+      ],
+      pros: '汇聚点不再糊成一团；每根线都有独立出口，线号和路径一一对应。',
+      cons: '并接点符号比普通圆点更宽，需要预留一点横向空间。',
+      best: '一个并接点挂 3–8 根线，希望每根导线都独立可追踪的图纸。',
+      table: ['7 端口小母线 + 平行分道', '单点汇聚变端口分线，互不遮挡', '并接点符号占横向空间', '中等扇出、需要逐根追踪']
+    },
+    B: {
+      name: '共享主干',
+      short: '同一网络共用一条竖向主干',
+      title: 'B · 共享主干（Net Trunk）',
+      tagline: '同一个并接网络只画一条主干，分支用 T 接点横向到孔位。',
+      steps: [
+        '并接点右侧只引出一条主干，沿线覆盖所有目标孔位的高度。',
+        '每根分支从主干上用 T 接点水平引到接插件，不重复画并排竖线。',
+        '线号标在各自的水平分支上，主干本身保持中性色，不叠满多根线。'
+      ],
+      pros: '线条最少，最接近“同一电气节点”的阅读方式，5 根以上扇出优势明显。',
+      cons: '主干上的路径由分支共享；如果每根线的物理走向必须不同，就不适合。',
+      best: 'GND / 电源等大扇出网络；逻辑原理图与线束拓扑图。',
+      table: ['一条竖向主干 + T 接分支', '最省线、逻辑关系最直观', '主干路径共享，不区分物理走线', '大扇出、同网络供电 / 搭铁']
+    },
+    C: {
+      name: '标签折叠',
+      short: '默认只看线号，点击才展开单线',
+      title: 'C · 标签折叠（Tag-on-Demand）',
+      tagline: '默认只显示孔位线号标签，点击某个线号才展开那一条走线。',
+      steps: [
+        '接插件孔位旁只保留线号小标签，并接点保留一个小汇聚符号。',
+        '未选中的分支只留很淡的虚线骨架，不抢视觉。',
+        '点击任意线号即可展开“并接点 → 目标孔位”的完整正交走线；再次点击收起。'
+      ],
+      pros: '最克制，图纸再密也不会被线淹没；延续 A3 图纸“默认只显示线号”的思路。',
+      cons: '需要点击才能看到具体走线；静态打印时看不到未展开的线。',
+      best: '多并接点、大线束、屏幕交互查看；或 A3 图纸默认态。',
+      table: ['线号标签 + 极淡骨架', '最干净，标签永不遮挡', '需要点击展开，静态图不显示', '密集图纸、交互查看']
+    },
+    D: {
+      name: '竖向接线排',
+      short: '并接点拉长，输出端子对齐孔高',
+      title: 'D · 竖向接线排（Terminal Strip）',
+      tagline: '把并接点拉成一条竖向端子排，输出端子直接对齐目标孔位高度。',
+      steps: [
+        '并接点变成竖向端子排：左侧 2 个入线端子，右侧 5 个出线端子。',
+        '每个出线端子对齐目标孔位高度，出线是纯水平直线，中间不再拐竖弯。',
+        '线号标签集中在端子排与目标接插件之间的固定列，天然不会被竖线穿过。'
+      ],
+      pros: '出线路径最短、最整洁，标签位置完全固定；分支增删只需挪动端子。',
+      cons: '端子排占用纵向空间较多，并接点不再是一个小符号。',
+      best: '并接点与目标接插件横向间距充足、分支多且高度分散的场景。',
+      table: ['拉长并接点为竖向端子排', '出线全水平、路径最短、标签成列', '占纵向空间，并接点符号变大', '横向空间充足、分支高度分散']
+    }
+  };
+  const SCHEME_ORDER = ['A', 'B', 'C', 'D'];
+
+  const state = { scheme: 'A', selectedWire: '' };
+
+  const host = document.getElementById('canvasHost');
+  const schemeList = document.getElementById('schemeList');
+  const infoPanel = document.getElementById('infoPanel');
+  const schemeTitle = document.getElementById('schemeTitle');
+  const stageNote = document.getElementById('stageNote');
+  const compareBody = document.getElementById('compareBody');
+  const themeBtn = document.getElementById('themeBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  function f(n) {
+    return Math.round(n * 10) / 10;
+  }
+
+  function pathD(points, radius) {
+    if (!points || points.length < 2) return '';
+    const r = radius == null ? 8 : radius;
+    let d = `M ${f(points[0].x)} ${f(points[0].y)}`;
+    for (let i = 1; i < points.length; i += 1) {
+      const cur = points[i];
+      if (i === points.length - 1) {
+        d += ` L ${f(cur.x)} ${f(cur.y)}`;
+        break;
+      }
+      const prev = points[i - 1];
+      const next = points[i + 1];
+      const ax = cur.x - prev.x;
+      const ay = cur.y - prev.y;
+      const bx = next.x - cur.x;
+      const by = next.y - cur.y;
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la < 1e-6 || lb < 1e-6) {
+        d += ` L ${f(cur.x)} ${f(cur.y)}`;
+        continue;
+      }
+      const cross = (ax / la) * (by / lb) - (ay / la) * (bx / lb);
+      if (Math.abs(cross) < 1e-6) {
+        d += ` L ${f(cur.x)} ${f(cur.y)}`;
+        continue;
+      }
+      const rr = Math.min(r, la / 2, lb / 2);
+      const p1 = { x: cur.x - (ax / la) * rr, y: cur.y - (ay / la) * rr };
+      const p2 = { x: cur.x + (bx / lb) * rr, y: cur.y + (by / lb) * rr };
+      d += ` L ${f(p1.x)} ${f(p1.y)} Q ${f(cur.x)} ${f(cur.y)} ${f(p2.x)} ${f(p2.y)}`;
+    }
+    return d;
+  }
+
+  function fullOutgoingPoints(wire) {
+    return [
+      { x: 352, y: J1_CENTER_Y },
+      { x: TRUNK_X, y: J1_CENTER_Y },
+      { x: TRUNK_X, y: wire.y },
+      { x: 800, y: wire.y }
+    ];
+  }
+
+  function buildRoutes() {
+    const scheme = state.scheme;
+    const routes = {};
+    const incomingPoints = (wire) => {
+      if (scheme === 'D') return [{ x: 184, y: wire.y }, { x: STRIP.x, y: wire.y }];
+      return [{ x: 184, y: wire.y }, { x: 326, y: wire.y }];
+    };
+    WIRES.filter((w) => w.incoming).forEach((wire) => {
+      const lx = scheme === 'D' ? 430 : 250;
+      routes[wire.id] = { points: incomingPoints(wire), label: { x: lx, y: wire.y - 18 } };
+    });
+
+    OUTGOING.forEach((wire, index) => {
+      if (scheme === 'A') {
+        const portY = A_PORTS_Y[index];
+        const channelX = 420 + (OUTGOING.length - 1 - index) * 18;
+        routes[wire.id] = {
+          points: [
+            { x: 352, y: portY },
+            { x: channelX, y: portY },
+            { x: channelX, y: wire.y },
+            { x: 800, y: wire.y }
+          ],
+          label: { x: 620, y: wire.y - 18 }
+        };
+      } else if (scheme === 'D') {
+        routes[wire.id] = {
+          points: [{ x: 672, y: wire.y }, { x: 800, y: wire.y }],
+          label: { x: 736, y: wire.y - 18 }
+        };
+      } else {
+        routes[wire.id] = {
+          points: [{ x: TRUNK_X, y: wire.y }, { x: 800, y: wire.y }],
+          label: { x: 620, y: wire.y - 18 }
+        };
+      }
+    });
+    return routes;
+  }
+
+  function wireGroupMarkup(wire, points, mode) {
+    const selected = state.selectedWire === wire.id;
+    const dimmed = state.selectedWire && !selected;
+    const cls = [
+      'wire-group',
+      selected ? 'is-selected' : '',
+      dimmed ? 'is-dimmed' : '',
+      mode === 'ghost' ? 'is-ghost' : ''
+    ].filter(Boolean).join(' ');
+    const d = pathD(points, 8);
+    return `<g class="${cls}" data-wire="${wire.id}" style="--wc:var(${wire.cvar})">
+      <path class="wire-hit" d="${d}"/>
+      <path class="wire-line" d="${d}"/>
+    </g>`;
+  }
+
+  function wireLabelMarkup(wire, pos) {
+    const selected = state.selectedWire === wire.id;
+    const dimmed = state.selectedWire && !selected;
+    const cls = ['wire-label', selected ? 'is-selected' : '', dimmed ? 'is-dimmed' : ''].filter(Boolean).join(' ');
+    return `<g class="${cls}" data-wire="${wire.id}" style="--wc:var(${wire.cvar})" transform="translate(${f(pos.x)} ${f(pos.y)})">
+      <rect x="-49" y="-13" width="98" height="26" rx="5"/>
+      <text class="wl-id" y="-1.5" text-anchor="middle">${wire.id}</text>
+      <text class="wl-spec" y="8.5" text-anchor="middle">${wire.spec}</text>
+    </g>`;
+  }
+
+  function pinChipMarkup(wire) {
+    const selected = state.selectedWire === wire.id;
+    const dimmed = state.selectedWire && !selected;
+    const cls = ['pin-chip', selected ? 'is-selected' : '', dimmed ? 'is-dimmed' : ''].filter(Boolean).join(' ');
+    let cx;
+    if (wire.incoming) cx = 220;
+    else cx = 760;
+    return `<g class="${cls}" data-wire="${wire.id}" style="--wc:var(${wire.cvar})" transform="translate(${cx} ${f(wire.y)})">
+      <rect x="-30" y="-9" width="60" height="18" rx="5"/>
+      <text y="3" text-anchor="middle">${wire.id}</text>
+    </g>`;
+  }
+
+  function connectorMarkup(c) {
+    const h = connectorHeight(c);
+    const parts = [];
+    parts.push(`<rect class="conn-body" x="${c.x}" y="${c.y}" width="${c.w}" height="${h}" rx="10"/>`);
+    parts.push(`<path class="conn-head" d="M ${c.x + 10} ${c.y} H ${c.x + c.w - 10} Q ${c.x + c.w} ${c.y} ${c.x + c.w} ${c.y + 10} V ${c.y + HEADER_H} H ${c.x} V ${c.y + 10} Q ${c.x} ${c.y} ${c.x + 10} ${c.y} Z"/>`);
+    parts.push(`<line class="conn-rule" x1="${c.x}" y1="${c.y + HEADER_H}" x2="${c.x + c.w}" y2="${c.y + HEADER_H}"/>`);
+    parts.push(`<text class="conn-title" x="${c.x + 12}" y="${c.y + 20}">${c.code}</text>`);
+    parts.push(`<text class="conn-sub" x="${c.x + 12}" y="${c.y + 45}">${c.sub}</text>`);
+
+    c.rows.forEach((label, idx) => {
+      const y = pinY(c, idx);
+      const px = pinX(c);
+      const wire = ROW_WIRE.get(`${c.id}:${idx}`);
+      const selected = wire && state.selectedWire === wire.id;
+      if (selected) {
+        const rx = c.side === 'left' ? c.x + 4 : c.x + 4;
+        parts.push(`<rect class="row-active" x="${rx}" y="${f(y - 13)}" width="${c.w - 8}" height="26" rx="5"/>`);
+      }
+      if (c.side === 'left') {
+        parts.push(`<text class="conn-label" x="${c.x + 12}" y="${f(y + 3.2)}">${label}</text>`);
+        parts.push(`<text class="conn-num" x="${px - 18}" y="${f(y + 3)}" text-anchor="end">${idx + 1}</text>`);
+        if (selected) parts.push(`<circle class="pin-ring" cx="${px}" cy="${f(y)}" r="7.5"/>`);
+        parts.push(`<circle class="pin-dot${wire ? '' : ' idle'}" cx="${px}" cy="${f(y)}" r="4" ${wire ? `style="--pin-c:var(${wire.cvar})"` : ''}/>`);
+      } else {
+        parts.push(`<text class="conn-num" x="${c.x + 14}" y="${f(y + 3)}">${idx + 1}</text>`);
+        parts.push(`<text class="conn-label" x="${c.x + 32}" y="${f(y + 3.2)}">${label}</text>`);
+        if (selected) parts.push(`<circle class="pin-ring" cx="${px}" cy="${f(y)}" r="7.5"/>`);
+        parts.push(`<circle class="pin-dot${wire ? '' : ' idle'}" cx="${px}" cy="${f(y)}" r="4" ${wire ? `style="--pin-c:var(${wire.cvar})"` : ''}/>`);
+      }
+    });
+    return `<g class="connector">${parts.join('')}</g>`;
+  }
+
+  function spliceMarkup() {
+    const scheme = state.scheme;
+    if (scheme === 'A') {
+      const ports = A_PORTS_Y.map((y) => `<circle class="splice-port" cx="${A_BAR.x + A_BAR.w}" cy="${y}" r="4.2"/>`).join('');
+      const inputs = [152, 180].map((y) => `<circle class="splice-port filled" cx="${A_BAR.x}" cy="${y}" r="4.4"/>`).join('');
+      const spine = `<line class="splice-spine" x1="${A_BAR.x + A_BAR.w / 2}" y1="${A_PORTS_Y[0]}" x2="${A_BAR.x + A_BAR.w / 2}" y2="${A_PORTS_Y[A_PORTS_Y.length - 1]}"/>`;
+      return `<g class="splice">
+        <text class="splice-code" x="${A_BAR.x + A_BAR.w / 2}" y="${A_BAR.top - 9}" text-anchor="middle">J1</text>
+        <text class="splice-sub" x="${A_BAR.x + A_BAR.w / 2}" y="${A_BAR.bottom + 15}" text-anchor="middle">2 进 · 5 出</text>
+        <rect class="splice-body" x="${A_BAR.x}" y="${A_BAR.top}" width="${A_BAR.w}" height="${A_BAR.bottom - A_BAR.top}" rx="12"/>
+        ${spine}${inputs}${ports}
+      </g>`;
+    }
+    if (scheme === 'D') {
+      const inputs = [152, 180].map((y) => `<circle class="splice-port filled" cx="${STRIP.x}" cy="${y}" r="4.2"/>`).join('');
+      const outputs = OUTGOING.map((w, i) => `<circle class="splice-port" cx="${STRIP.x + STRIP.w}" cy="${f(w.y)}" r="4.2"/>`).join('');
+      const inner = `<line class="splice-spine" x1="${STRIP.x + STRIP.w / 2}" y1="152" x2="${STRIP.x + STRIP.w / 2}" y2="${f(OUTGOING[OUTGOING.length - 1].y)}"/>`;
+      const stubs = [
+        `<line class="conn-rule" x1="${STRIP.x}" y1="152" x2="${STRIP.x + STRIP.w / 2}" y2="152"/>`,
+        `<line class="conn-rule" x1="${STRIP.x}" y1="180" x2="${STRIP.x + STRIP.w / 2}" y2="180"/>`,
+        ...OUTGOING.map((w) => `<line class="conn-rule" x1="${STRIP.x + STRIP.w / 2}" y1="${f(w.y)}" x2="${STRIP.x + STRIP.w}" y2="${f(w.y)}"/>`)
+      ].join('');
+      return `<g class="splice">
+        <text class="splice-code" x="${STRIP.x + STRIP.w / 2}" y="${STRIP.y - 12}" text-anchor="middle">J1 · 并接排</text>
+        <rect class="splice-body" x="${STRIP.x}" y="${STRIP.y}" width="${STRIP.w}" height="${STRIP.h}" rx="13"/>
+        ${inner}${stubs}${inputs}${outputs}
+      </g>`;
+    }
+    const filled = `<circle class="splice-port filled" cx="${CAPSULE.x}" cy="152" r="3.8"/><circle class="splice-port filled" cx="${CAPSULE.x}" cy="180" r="3.8"/>`;
+    const out = `<circle class="splice-port" cx="${CAPSULE.x + CAPSULE.w}" cy="${J1_CENTER_Y}" r="4"/>`;
+    const spine = `<line class="splice-spine" x1="${CAPSULE.x + CAPSULE.w / 2}" y1="152" x2="${CAPSULE.x + CAPSULE.w / 2}" y2="180"/>`;
+    const sub = scheme === 'C' ? '5 出 · 点击展开' : '共享主干';
+    return `<g class="splice">
+      <text class="splice-code" x="${CAPSULE.x + CAPSULE.w / 2}" y="${CAPSULE.y - 9}" text-anchor="middle">J1</text>
+      <text class="splice-sub" x="${CAPSULE.x + CAPSULE.w / 2}" y="${CAPSULE.y + CAPSULE.h + 15}" text-anchor="middle">${sub}</text>
+      <rect class="splice-body" x="${CAPSULE.x}" y="${CAPSULE.y}" width="${CAPSULE.w}" height="${CAPSULE.h}" rx="13"/>
+      ${spine}${filled}${out}
+    </g>`;
+  }
+
+  function backgroundMarkup() {
+    return `<rect class="stage-bg-hit" x="0" y="0" width="${SVG_W}" height="${SVG_H}"/>
+      <rect x="0" y="0" width="${SVG_W}" height="${SVG_H}" fill="url(#boardGrid)" pointer-events="none"/>
+      <rect x="1" y="1" width="${SVG_W - 2}" height="${SVG_H - 2}" rx="14" fill="none" stroke="var(--line)" stroke-width="1.5" pointer-events="none"/>`;
+  }
+
+  function trunkMarkup() {
+    const minY = OUTGOING[0].y;
+    const maxY = OUTGOING[OUTGOING.length - 1].y;
+    if (state.scheme === 'C') {
+      const d = pathD([
+        { x: 352, y: J1_CENTER_Y },
+        { x: TRUNK_X, y: J1_CENTER_Y },
+        { x: TRUNK_X, y: maxY }
+      ], 8) + ` M ${TRUNK_X} ${minY} L ${TRUNK_X} ${maxY}`;
+      return `<g class="net-trunk" pointer-events="none"><path class="trunk-ghost" d="${d}"/></g>`;
+    }
+    const feed = pathD([
+      { x: 352, y: J1_CENTER_Y },
+      { x: TRUNK_X, y: J1_CENTER_Y },
+      { x: TRUNK_X, y: maxY }
+    ], 8);
+    const dots = OUTGOING.map((w) => `<circle class="trunk-dot" cx="${TRUNK_X}" cy="${f(w.y)}" r="3.3"/>`).join('');
+    return `<g class="net-trunk" pointer-events="none">
+      <path class="trunk-line" d="${feed}"/>
+      <line class="trunk-line" x1="${TRUNK_X}" y1="${f(minY)}" x2="${TRUNK_X}" y2="${f(J1_CENTER_Y)}"/>
+      ${dots}
+    </g>`;
+  }
+
+  function renderBoard() {
+    const scheme = state.scheme;
+    const routes = buildRoutes();
+    const parts = [];
+
+    parts.push(`<defs>
+      <pattern id="boardGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+        <path d="M 24 0 L 0 0 0 24" fill="none" stroke="var(--grid)" stroke-width="1"/>
+      </pattern>
+    </defs>`);
+    parts.push(backgroundMarkup());
+
+    if (scheme === 'B' || scheme === 'C') parts.push(trunkMarkup());
+
+    WIRES.forEach((wire) => {
+      let points;
+      let mode = '';
+      if (wire.incoming) {
+        points = routes[wire.id].points;
+        if (scheme === 'C' && state.selectedWire !== wire.id) mode = 'ghost';
+      } else if (scheme === 'A' || scheme === 'D') {
+        points = routes[wire.id].points;
+      } else if (scheme === 'C') {
+        if (state.selectedWire === wire.id) points = fullOutgoingPoints(wire);
+        else {
+          points = [{ x: TRUNK_X, y: wire.y }, { x: 800, y: wire.y }];
+          mode = 'ghost';
+        }
+      } else {
+        if (state.selectedWire === wire.id) points = fullOutgoingPoints(wire);
+        else points = routes[wire.id].points;
+      }
+      parts.push(wireGroupMarkup(wire, points, mode));
+    });
+
+    CONNECTORS.forEach((c) => parts.push(connectorMarkup(c)));
+    parts.push(spliceMarkup());
+
+    if (scheme === 'C') {
+      WIRES.forEach((wire) => parts.push(pinChipMarkup(wire)));
+    } else {
+      WIRES.forEach((wire) => parts.push(wireLabelMarkup(wire, routes[wire.id].label)));
+    }
+
+    host.innerHTML = `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="多线并接点走线方案 ${scheme}">${parts.join('')}</svg>`;
+  }
+
+  function renderSchemeList() {
+    schemeList.innerHTML = SCHEME_ORDER.map((id) => {
+      const m = SCHEME_META[id];
+      const active = state.scheme === id ? ' active' : '';
+      return `<button type="button" class="scheme-btn${active}" data-scheme="${id}">
+        <span class="letter">${id}</span>
+        <span><strong>${m.name}</strong><small>${m.short}</small></span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderInfo() {
+    const m = SCHEME_META[state.scheme];
+    schemeTitle.textContent = m.title;
+    infoPanel.innerHTML = `
+      <div class="info-kicker">方案 ${state.scheme}</div>
+      <h2>${m.name}</h2>
+      <p class="tagline">${m.tagline}</p>
+      <h3>怎么走线</h3>
+      <ul>${m.steps.map((s) => `<li>${s}</li>`).join('')}</ul>
+      <div class="info-note"><b>优点</b><p>${m.pros}</p></div>
+      <div class="info-note"><b>取舍</b><p>${m.cons}</p></div>
+      <div class="info-note"><b>适合</b><p>${m.best}</p></div>
+    `;
+    compareBody.innerHTML = SCHEME_ORDER.map((id) => {
+      const x = SCHEME_META[id];
+      const active = state.scheme === id ? ' class="active"' : '';
+      const t = x.table;
+      return `<tr${active} data-scheme="${id}">
+        <td><span class="dot">${id}</span>${x.name}</td>
+        <td>${t[0]}</td><td>${t[1]}</td><td>${t[2]}</td><td>${t[3]}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderStageNote() {
+    if (state.selectedWire) {
+      const w = WIRES.find((item) => item.id === state.selectedWire);
+      if (w) {
+        stageNote.textContent = `已高亮 ${w.id} · ${w.spec} · ${w.from} → ${w.to}（再次点击取消）`;
+        return;
+      }
+    }
+    if (state.scheme === 'C') {
+      stageNote.textContent = '当前为折叠态：点击任意线号展开单线走线';
+    } else {
+      stageNote.textContent = '点击任意线号或导线可单独高亮；再次点击或点击空白处取消';
+    }
+  }
+
+  function renderAll() {
+    renderSchemeList();
+    renderInfo();
+    renderBoard();
+    renderStageNote();
+  }
+
+  schemeList.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-scheme]');
+    if (!btn) return;
+    state.scheme = btn.getAttribute('data-scheme');
+    renderAll();
+  });
+
+  host.addEventListener('click', (event) => {
+    const wireEl = event.target.closest ? event.target.closest('[data-wire]') : null;
+    if (wireEl) {
+      const id = wireEl.getAttribute('data-wire');
+      state.selectedWire = state.selectedWire === id ? '' : id;
+    } else {
+      state.selectedWire = '';
+    }
+    renderBoard();
+    renderStageNote();
+  });
+
+  clearBtn.addEventListener('click', () => {
+    state.selectedWire = '';
+    renderBoard();
+    renderStageNote();
+  });
+
+  themeBtn.addEventListener('click', () => {
+    const root = document.documentElement;
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    themeBtn.textContent = next === 'dark' ? '浅色模式' : '深色模式';
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

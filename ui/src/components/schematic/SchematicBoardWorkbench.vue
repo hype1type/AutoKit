@@ -178,7 +178,7 @@ const { exporting, exportFile, exportPages } = useSchematicBoardExport({
   baseMeta: () => baseSheetMeta.value,
   stem: () => exportStem.value
 })
-const { zoom, pan, stageSize, viewportTransform, measureStage, fitView, zoomBy, onWheel, startPan, cancelPan } =
+const { zoom, pan, panning, stageSize, viewportTransform, measureStage, fitView, zoomBy, onWheel, startPan, cancelPan } =
   useBoardViewport({
     stage: () => stageRef.value,
     bounds: () => activeBounds.value,
@@ -241,7 +241,10 @@ const pageWires = computed(() => {
   const frozen = dragFrozenEdges.value
   const keys = dragKeySet.value
   const routed = geometry.value.wires.map((edge) => {
-    if (!frozen || keys.size === 0 || keys.has(edge.fromKey) || keys.has(edge.toKey)) return edge
+    // 选中线号时，整条追踪通路都要实时重算：即使拖的是路径中间/旁侧的接插件，
+    // 也不能用拖动快照冻结，否则线会停在旧路径上直到松手。
+    const live = keys.has(edge.fromKey) || keys.has(edge.toKey) || tracedWireIds.value.has(edge.wireId)
+    if (!frozen || keys.size === 0 || live) return edge
     return frozen.get(edge.key) ?? edge
   })
   return pageNodes.value === null
@@ -349,6 +352,11 @@ function startNodeDrag(event: PointerEvent, key: string): void {
     keys = selectedNodeKeys.value.includes(key) ? [...selectedNodeKeys.value] : [key]
   } else if (selectedNodeKeys.value.includes(key)) {
     keys = [...selectedNodeKeys.value]
+  } else if (selection.value?.kind === 'wire') {
+    // 选中线号后拖动接插件时保留线号追踪：只把被拖节点记入选择，不覆盖 wire 选中态，
+    // 这样连接线不会在 pointerdown 时被 nodes 选择顶掉，路径随节点位置实时重算。
+    selectedNodeKeys.value = [key]
+    keys = [key]
   } else {
     setNodeSelection([key], key)
     keys = [key]
@@ -815,7 +823,7 @@ onBeforeUnmount(() => {
         @focus-net="pickNet"
       />
 
-      <section ref="stageRef" class="board-stage" @wheel.prevent="onWheel" @contextmenu="openBlankContextMenu">
+      <section ref="stageRef" class="board-stage" :class="{ panning }" @wheel.prevent="onWheel" @contextmenu="openBlankContextMenu">
         <svg
           ref="svgRef"
           :viewBox="svgViewBox"

@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原理图画板 · 小地图优化方案 Demo</title>
+<style>
+  :root {
+    --bg: #eef1f6;
+    --panel: #ffffff;
+    --panel-2: #f7f9fc;
+    --line: #d8dee9;
+    --line-strong: #b9c3d2;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --accent: #2f6fed;
+    --accent-soft: #e8efff;
+    --green: #16a36a;
+    --amber: #d98b1f;
+    --shadow: 0 16px 44px rgba(24, 39, 75, 0.14);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f141c;
+      --panel: #171e29;
+      --panel-2: #1c2532;
+      --line: #2b3748;
+      --line-strong: #425269;
+      --ink: #e7edf6;
+      --muted: #93a1b5;
+      --accent: #6ea0ff;
+      --accent-soft: #243657;
+      --green: #35c98a;
+      --amber: #f0b451;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 700px at 12% -8%, rgba(47, 111, 237, 0.12), transparent 62%), var(--bg);
+    color: var(--ink);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  .page {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px 24px 34px;
+  }
+  .page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 16px;
+  }
+  .page-head h1 {
+    margin: 0 0 5px;
+    font-size: 22px;
+    letter-spacing: -0.01em;
+  }
+  .page-head p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .scheme-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    padding: 8px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: border-color 0.18s, background 0.18s, color 0.18s, transform 0.18s;
+  }
+  .tab:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .tab.active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(47, 111, 237, 0.28);
+  }
+  .tab .letter {
+    font-weight: 800;
+    font-size: 11px;
+    opacity: 0.72;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 292px;
+    gap: 16px;
+    align-items: start;
+  }
+  .demo-shell {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .demo-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel-2);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .demo-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .demo-bar strong { color: var(--ink); font-size: 13px; }
+  .demo-bar .spacer { flex: 1; }
+  .demo-bar .chip {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 2px 7px;
+    background: var(--panel);
+  }
+  .stage {
+    position: relative;
+    height: 560px;
+    overflow: hidden;
+    background: #f8fafc;
+    cursor: grab;
+    touch-action: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    .stage { background: #121a25; }
+  }
+  .stage.dragging { cursor: grabbing; }
+  .stage svg.board {
+    width: 100%;
+    height: 100%;
+    display: block;
+    user-select: none;
+  }
+  .stage-tip {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    color: var(--muted);
+    font-size: 11px;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  .side {
+    display: grid;
+    gap: 14px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: 0 8px 24px rgba(24, 39, 75, 0.06);
+  }
+  .card .eyebrow {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 7px;
+  }
+  .card h2 {
+    margin: 0 0 9px;
+    font-size: 17px;
+  }
+  .card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .points {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 0;
+    display: grid;
+    gap: 7px;
+  }
+  .points li {
+    position: relative;
+    padding-left: 16px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+  .points li::before {
+    content: "";
+    position: absolute;
+    left: 1px;
+    top: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .compare {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .compare button {
+    text-align: left;
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    cursor: pointer;
+    transition: border-color 0.16s, transform 0.16s;
+  }
+  .compare button:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .compare b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+  .compare span { font-size: 11px; color: var(--muted); }
+
+  /* ===== 小地图公共外观与各方案 ===== */
+  .minimap {
+    position: absolute;
+    right: 18px;
+    bottom: 22px;
+    z-index: 8;
+    user-select: none;
+    touch-action: none;
+    cursor: crosshair;
+    color: #fff;
+  }
+  .minimap svg { display: block; overflow: visible; }
+  .minimap .mm-frame { fill: #ffffff; stroke: #cbd5e1; }
+  .minimap .mm-paper { fill: #f8fafc; stroke: #dbe3ee; }
+  .minimap .mm-node { fill: #94a3b8; }
+  .minimap .mm-connector { fill: #b7c8ee; }
+  .minimap .mm-selected { fill: #2f6fed; }
+  .minimap .mm-wire { stroke: #cbd5e1; stroke-width: 0.8; fill: none; }
+  .minimap .mm-view { fill: rgba(47, 111, 237, 0.12); stroke: #2f6fed; stroke-width: 1.4; }
+  .minimap .mm-label { fill: #64748b; font-size: 8.5px; font-family: inherit; }
+
+  /* A 极简悬浮 */
+  .scheme-a .minimap-inner {
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    border: 1px solid rgba(185, 195, 210, 0.75);
+    overflow: hidden;
+    opacity: 0.92;
+    transition: opacity 0.35s ease, transform 0.25s ease, box-shadow 0.25s ease;
+    transform-origin: right bottom;
+  }
+  .scheme-a .minimap:not(:hover) .minimap-inner { opacity: 0.56; }
+  .scheme-a .minimap:hover .minimap-inner {
+    opacity: 1;
+    transform: scale(1.04);
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+  }
+  .scheme-a .minimap-inner svg { border-radius: 10px; background: #fff; }
+  .scheme-a .mm-label { display: none; }
+  .scheme-a .minimap::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 14px;
+    pointer-events: none;
+  }
+
+  /* B 蓝图遮罩 */
+  .scheme-b .minimap {
+    padding: 0;
+  }
+  .scheme-b .minimap-inner {
+    border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
+    border: 1px solid #9fb4d6;
+    overflow: hidden;
+    background: #eef4ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    .scheme-b .minimap-inner { background: #16253c; border-color: #36527d; }
+    .scheme-b .minimap .mm-frame { fill: #111c2c; stroke: #36527d; }
+    .scheme-b .minimap .mm-paper { fill: #152238; stroke: #2b4366; }
+    .scheme-b .minimap .mm-node { fill: #4c5f79; }
+    .scheme-b .minimap .mm-connector { fill: #35517d; }
+    .scheme-b .minimap .mm-selected { fill: #75a6ff; }
+    .scheme-b .minimap .mm-wire { stroke: #2b4366; }
+    .scheme-b .minimap .mm-view { fill: rgba(117, 166, 255, 0.14); stroke: #75a6ff; }
+    .scheme-b .minimap .mm-label { fill: #9db4d6; }
+  }
+  .scheme-b .mm-footer {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px 5px;
+    font-size: 9.5px;
+    color: #64748b;
+    background: #fff;
+    border-top: 1px solid #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    .scheme-b .mm-footer { background: #111c2c; border-top-color: #2b4366; color: #9db4d6; }
+  }
+  .scheme-b .mm-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #2f6fed; margin-right: 4px; }
+
+  /* C 导航卡片 */
+  .scheme-c .minimap-card {
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
+    overflow: hidden;
+    transition: width 0.22s ease, height 0.22s ease, border-radius 0.22s ease;
+    width: 204px;
+  }
+  .scheme-c .mm-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    font-size: 10.5px;
+    color: var(--ink);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .scheme-c .mm-head b { font-weight: 700; }
+  .scheme-c .mm-head .spacer { flex: 1; }
+  .scheme-c .mm-head .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .scheme-c .mm-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: pointer;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--muted);
+  }
+  .scheme-c .mm-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .scheme-c .mm-head .mm-btn { color: var(--accent); }
+  .scheme-c .mm-body { display: block; background: var(--panel); }
+  .scheme-c .minimap-card.collapsed { width: 34px; border-radius: 10px; }
+  .scheme-c .minimap-card.collapsed .mm-head { padding: 6px; border-bottom: 0; }
+  .scheme-c .minimap-card.collapsed .mm-head .title,
+  .scheme-c .minimap-card.collapsed .mm-head .pct,
+  .scheme-c .minimap-card.collapsed .mm-head .fit-btn,
+  .scheme-c .minimap-card.collapsed .mm-body { display: none; }
+  .scheme-c .minimap-card.collapsed .mm-head .spacer { display: none; }
+
+  /* D 悬浮放大 */
+  .scheme-d .minimap {
+    transform-origin: right bottom;
+    transition: transform 0.24s cubic-bezier(.2,.8,.2,1), filter 0.24s ease;
+    filter: drop-shadow(0 5px 12px rgba(15, 23, 42, 0.16));
+  }
+  .scheme-d .minimap:hover { transform: scale(1.38); filter: drop-shadow(0 12px 28px rgba(15, 23, 42, 0.28)); }
+  .scheme-d .minimap-inner {
+    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    overflow: hidden;
+    background: var(--panel);
+  }
+  .scheme-d .minimap .mm-label { display: none; }
+  .scheme-d .minimap:hover .mm-label { display: block; }
+  .scheme-d .mm-zoom-hint {
+    position: absolute;
+    right: 7px;
+    bottom: 6px;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.62);
+    color: #fff;
+    pointer-events: none;
+  }
+  .scheme-d .minimap:hover .mm-zoom-hint { opacity: 0; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    .side { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 680px) {
+    .page { padding: 16px; }
+    .page-head { align-items: flex-start; flex-direction: column; }
+    .side { grid-template-columns: 1fr; }
+    .stage { height: 460px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>原理图画板 · 小地图优化方案</h1>
+      <p>四个方向都接入了同一块模拟画板：拖动 / 滚轮缩放画布，点击或拖动小地图可快速定位。</p>
+    </div>
+    <div class="chip" style="font-size:12px;color:var(--muted);border:1px solid var(--line);padding:5px 10px;border-radius:999px;background:var(--panel)">交互 Demo · 可切换方案</div>
+  </header>
+
+  <nav class="scheme-tabs" id="tabs">
+    <button class="tab active" data-scheme="a"><span class="letter">A</span>极简悬浮</button>
+    <button class="tab" data-scheme="b"><span class="letter">B</span>蓝图遮罩</button>
+    <button class="tab" data-scheme="c"><span class="letter">C</span>导航卡片</button>
+    <button class="tab" data-scheme="d"><span class="letter">D</span>悬浮放大</button>
+  </nav>
+
+  <div class="layout">
+    <section class="demo-shell" id="shell">
+      <div class="demo-bar">
+        <span class="dot"></span>
+        <strong>A3 逻辑连接图</strong>
+        <span class="chip">P-0001 / 主线束</span>
+        <span class="spacer"></span>
+        <span class="chip" id="zoomChip">100%</span>
+        <span class="chip">1600 × 1000</span>
+      </div>
+      <div class="stage" id="stage">
+        <svg class="board" id="boardSvg" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#dbe3ee" stroke-width="0.7" opacity="0.8"/>
+            </pattern>
+          </defs>
+          <rect width="1000" height="560" fill="url(#grid)" class="stage-bg"/>
+          <g id="world">
+            <rect x="0" y="0" width="1600" height="1000" rx="18" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+            <rect x="18" y="18" width="1564" height="964" rx="12" fill="none" stroke="#e2e8f0" stroke-width="2" stroke-dasharray="8 6"/>
+            <g id="worldContent"></g>
+          </g>
+        </svg>
+        <div class="minimap-host" id="minimapHost"></div>
+        <div class="stage-tip">按住空白拖动平移 · 滚轮缩放 · 点击小地图跳转</div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="card">
+        <div class="eyebrow" id="schemeEyebrow">方案 A</div>
+        <h2 id="schemeTitle">极简悬浮</h2>
+        <p id="schemeDesc"></p>
+        <ul class="points" id="schemePoints"></ul>
+      </div>
+      <div class="card">
+        <div class="eyebrow">快速切换</div>
+        <div class="compare" id="compare"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  const WORLD = { width: 1600, height: 1000 };
+  const nodes = [
+    { id: 'c1', label: 'X101 主驾接插件', x: 90, y: 120, w: 180, h: 110, type: 'connector' },
+    { id: 'c2', label: 'X102 仪表接插件', x: 640, y: 90, w: 170, h: 96, type: 'connector' },
+    { id: 'c3', label: 'X103 发动机接插件', x: 1280, y: 140, w: 190, h: 118, type: 'connector' },
+    { id: 'c4', label: 'X104 门线接插件', x: 120, y: 670, w: 176, h: 104, type: 'connector' },
+    { id: 'c5', label: 'X105 尾灯接插件', x: 700, y: 760, w: 170, h: 96, type: 'connector' },
+    { id: 'c6', label: 'X106 保险丝盒', x: 1260, y: 650, w: 210, h: 135, type: 'connector' },
+    { id: 'm1', label: 'M20 继电器', x: 360, y: 360, w: 130, h: 76, type: 'module', selected: true },
+    { id: 'm2', label: 'M21 控制模块', x: 820, y: 360, w: 150, h: 82, type: 'module' },
+    { id: 'm3', label: 'M22 接地排', x: 1100, y: 470, w: 128, h: 70, type: 'module' },
+    { id: 's1', label: 'S101 并接点', x: 470, y: 200, w: 84, h: 40, type: 'splice' },
+    { id: 's2', label: 'S102 并接点', x: 1030, y: 250, w: 84, h: 40, type: 'splice' },
+    { id: 's3', label: 'S103 并接点', x: 500, y: 560, w: 84, h: 40, type: 'splice' }
+  ];
+  const wires = [
+    ['c1','s1'],['s1','c2'],['s1','m1'],['c2','c3'],['c2','s2'],['s2','m2'],['s2','m3'],
+    ['m1','s3'],['m2','s3'],['s3','c4'],['s3','c5'],['m3','c6'],['c5','c6']
+  ];
+  const center = (n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+  const nodeById = Object.fromEntries(nodes.map((n) => [n.id, n]));
+
+  const schemes = {
+    a: {
+      eyebrow: '方案 A',
+      title: '极简悬浮',
+      desc: '最小化视觉存在感：没有标题栏和多余装饰，空闲时自动半透明，鼠标移上去或拖动时恢复清晰。',
+      points: [
+        '默认 148×96，缩成一块轻量导航贴片，不挡图纸内容',
+        '空闲 56% 透明度，悬停 / 拖动时淡入并轻微放大',
+        '只保留节点块与视口框，适合熟练用户和高频绘图'
+      ]
+    },
+    b: {
+      eyebrow: '方案 B',
+      title: '蓝图遮罩',
+      desc: '强调“当前看到哪里”：视口外区域整体压暗，视口内部保持明亮，同时底部显示缩放比与图纸尺寸。',
+      points: [
+        '用遮罩聚焦当前视口，缩略图一眼能读出全局位置',
+        '接插件、模块、并接点用不同冷暖色区分，选中项高亮',
+        '底部信息条显示「缩放比 · 图纸尺寸」，信息密度最高'
+      ]
+    },
+    c: {
+      eyebrow: '方案 C',
+      title: '导航卡片',
+      desc: '把小地图升级成一张可折叠的导航卡片：标题栏带缩放百分比、「适应窗口」按钮和收起入口。',
+      points: [
+        '标题栏信息明确，可直接看到当前缩放比',
+        '支持一键「适应窗口」和折叠成 34px 小按钮，节省角落空间',
+        '展开状态 204×140，功能完整但会多占一点画布角落'
+      ]
+    },
+    d: {
+      eyebrow: '方案 D',
+      title: '悬浮放大',
+      desc: '默认保持小巧，鼠标悬停时以右下角为锚点放大到 1.38 倍，并显示关键接插件名称，适合需要精细定位的场景。',
+      points: [
+        '平时 136×90 不打扰，悬停瞬间放大，不改变布局',
+        '放大后显示节点名称，可精准辨别接插件与模块',
+        '适合大图、多页原理图；缺点是悬停放大可能短暂遮挡右下角'
+      ]
+    }
+  };
+
+  const state = {
+    scheme: 'a',
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+    collapsed: false
+  };
+
+  const stage = document.getElementById('stage');
+  const world = document.getElementById('world');
+  const worldContent = document.getElementById('worldContent');
+  const minimapHost = document.getElementById('minimapHost');
+  const zoomChip = document.getElementById('zoomChip');
+  const shell = document.getElementById('shell');
+
+  // ---- 画板内容（一次性构建）----
+  function buildWorld() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const wireGroup = document.createElementNS(ns, 'g');
+    wires.forEach(([aId, bId]) => {
+      const a = center(nodeById[aId]);
+      const b = center(nodeById[bId]);
+      const path = document.createElementNS(ns, 'path');
+      const midX = (a.x + b.x) / 2;
+      path.setAttribute('d', `M ${a.x} ${a.y} H ${midX} V ${b.y} H ${b.x}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', '#c5d0e0');
+      path.setAttribute('stroke-width', '3');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      wireGroup.appendChild(path);
+    });
+    worldContent.appendChild(wireGroup);
+
+    nodes.forEach((n) => {
+      const g = document.createElementNS(ns, 'g');
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', n.x); rect.setAttribute('y', n.y);
+      rect.setAttribute('width', n.w); rect.setAttribute('height', n.h);
+      rect.setAttribute('rx', n.type === 'splice' ? '20' : '12');
+      rect.setAttribute('fill', n.selected ? '#e8efff' : n.type === 'module' ? '#ffffff' : '#f8fafc');
+      rect.setAttribute('stroke', n.selected ? '#2f6fed' : n.type === 'module' ? '#8fa3bf' : '#b9c7da');
+      rect.setAttribute('stroke-width', n.selected ? '3' : '2');
+      g.appendChild(rect);
+      const title = document.createElementNS(ns, 'text');
+      title.setAttribute('x', n.x + n.w / 2);
+      title.setAttribute('y', n.y + n.h / 2 - 5);
+      title.setAttribute('text-anchor', 'middle');
+      title.setAttribute('font-size', n.type === 'splice' ? '12' : '15');
+      title.setAttribute('font-weight', '700');
+      title.setAttribute('fill', '#334155');
+      title.textContent = n.label.split(' ')[0];
+      g.appendChild(title);
+      const sub = document.createElementNS(ns, 'text');
+      sub.setAttribute('x', n.x + n.w / 2);
+      sub.setAttribute('y', n.y + n.h / 2 + 15);
+      sub.setAttribute('text-anchor', 'middle');
+      sub.setAttribute('font-size', '10');
+      sub.setAttribute('fill', '#7c8ba1');
+      sub.textContent = n.label.split(' ').slice(1).join(' ');
+      g.appendChild(sub);
+      worldContent.appendChild(g);
+    });
+  }
+
+  // ---- 小地图几何换算 ----
+  function frameFor(w, h, pad) {
+    const bw = WORLD.width;
+    const bh = WORLD.height;
+    const usableW = w - pad * 2;
+    const usableH = h - pad * 2;
+    const scale = Math.min(usableW / bw, usableH / bh);
+    return {
+      scale,
+      ox: pad + (usableW - bw * scale) / 2,
+      oy: pad + (usableH - bh * scale) / 2
+    };
+  }
+  function viewportWorldRect() {
+    const rect = stage.getBoundingClientRect();
+    const z = Math.max(0.01, state.zoom);
+    return {
+      x: -state.panX / z,
+      y: -state.panY / z,
+      width: rect.width / z,
+      height: rect.height / z
+    };
+  }
+  function minimapSvg(w, h, pad, showMask, showLabels, detailed) {
+    const f = frameFor(w, h, pad);
+    const vp = viewportWorldRect();
+    const cid = 'mmclip-' + Math.random().toString(36).slice(2, 7);
+    let parts = [];
+    parts.push(`<defs><clipPath id="${cid}"><rect x="${pad - 2}" y="${pad - 2}" width="${w - pad * 2 + 4}" height="${h - pad * 2 + 4}" rx="6"/></clipPath></defs>`);
+    parts.push(`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="10" class="mm-frame"/>`);
+    parts.push(`<rect x="${pad - 2}" y="${pad - 2}" width="${w - pad * 2 + 4}" height="${h - pad * 2 + 4}" rx="6" class="mm-paper"/>`);
+    parts.push(`<g clip-path="url(#${cid})">`);
+    if (detailed) {
+      wires.forEach(([aId, bId]) => {
+        const a = center(nodeById[aId]);
+        const b = center(nodeById[bId]);
+        const ax = f.ox + a.x * f.scale, ay = f.oy + a.y * f.scale;
+        const bx = f.ox + b.x * f.scale, by = f.oy + b.y * f.scale;
+        parts.push(`<path class="mm-wire" d="M ${ax} ${ay} L ${bx} ${by}"/>`);
+      });
+    }
+    nodes.forEach((n) => {
+      const x = f.ox + n.x * f.scale;
+      const y = f.oy + n.y * f.scale;
+      const nw = Math.max(detailed ? 5 : 3.2, n.w * f.scale);
+      const nh = Math.max(detailed ? 3.5 : 2.4, n.h * f.scale);
+      let cls = 'mm-node';
+      if (n.type === 'connector') cls = 'mm-connector';
+      if (n.selected) cls = 'mm-selected';
+      parts.push(`<rect class="${cls}" x="${x}" y="${y}" width="${nw}" height="${nh}" rx="${n.type === 'splice' ? 2 : 1.3}"/>`);
+      if (showLabels && (n.type === 'connector' || n.type === 'module')) {
+        parts.push(`<text class="mm-label" x="${x + nw + 3}" y="${y + nh - 0.5}">${n.label.split(' ')[0]}</text>`);
+      }
+    });
+    const vx = f.ox + vp.x * f.scale;
+    const vy = f.oy + vp.y * f.scale;
+    const vw = Math.max(7, vp.width * f.scale);
+    const vh = Math.max(5, vp.height * f.scale);
+    if (showMask) {
+      const maskId = 'mmmask-' + Math.random().toString(36).slice(2, 7);
+      parts.push(`<defs><mask id="${maskId}"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/><rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx="2" fill="black"/></mask></defs>`);
+      parts.push(`<rect x="0" y="0" width="${w}" height="${h}" fill="rgba(15,23,42,0.48)" mask="url(#${maskId})"/>`);
+    }
+    parts.push(`<rect class="mm-view" x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx="2"/>`);
+    parts.push(`</g>`);
+    if (!showMask) {
+      parts.push(`<text class="mm-label" x="8" y="14">小地图</text>`);
+    }
+    return parts.join('');
+  }
+
+  function renderMinimap() {
+    const zPct = Math.round(state.zoom * 100) + '%';
+    zoomChip.textContent = zPct;
+    if (state.scheme === 'a') {
+      minimapHost.innerHTML = `<div class="minimap"><div class="minimap-inner"><svg width="148" height="96" viewBox="0 0 148 96">${minimapSvg(148, 96, 5, false, false, false)}</svg></div></div>`;
+    } else if (state.scheme === 'b') {
+      minimapHost.innerHTML = `<div class="minimap"><div class="minimap-inner"><svg width="204" height="132" viewBox="0 0 204 132">${minimapSvg(204, 132, 6, true, false, true)}</svg><div class="mm-footer"><span><i class="mm-dot"></i>当前视口</span><span>${zPct} · 1600×1000</span></div></div></div>`;
+    } else if (state.scheme === 'c') {
+      const collapsed = state.collapsed;
+      const w = collapsed ? 34 : 204;
+      const h = collapsed ? 34 : 166;
+      const body = collapsed ? '' : `<div class="mm-body"><svg width="204" height="132" viewBox="0 0 204 132">${minimapSvg(204, 132, 6, false, false, true)}</svg></div>`;
+      const head = collapsed
+        ? `<div class="mm-head"><button class="mm-btn" data-action="expand" title="展开小地图">▦</button></div>`
+        : `<div class="mm-head"><b class="title">导航</b><span class="pct">${zPct}</span><span class="spacer"></span><button class="mm-btn fit-btn" data-action="fit" title="适应窗口">⤢</button><button class="mm-btn" data-action="collapse" title="收起小地图">—</button></div>${body}`;
+      minimapHost.innerHTML = `<div class="minimap"><div class="minimap-card ${collapsed ? 'collapsed' : ''}" style="width:${w}px">${head}</div></div>`;
+    } else {
+      minimapHost.innerHTML = `<div class="minimap"><div class="minimap-inner"><svg width="136" height="90" viewBox="0 0 136 90">${minimapSvg(136, 90, 5, false, true, true)}</svg></div><span class="mm-zoom-hint">${zPct}</span></div>`;
+    }
+    bindMinimap();
+  }
+
+  function minimapGeometry() {
+    if (state.scheme === 'b') return { w: 204, h: 132, pad: 6 };
+    if (state.scheme === 'c') return state.collapsed ? null : { w: 204, h: 132, pad: 6 };
+    if (state.scheme === 'd') return { w: 136, h: 90, pad: 5 };
+    return { w: 148, h: 96, pad: 5 };
+  }
+
+  function bindMinimap() {
+    const host = minimapHost;
+    const cardBtn = host.querySelector('.minimap-card .mm-btn');
+    if (cardBtn) {
+      host.querySelectorAll('.minimap-card .mm-btn').forEach((btn) => {
+        btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const action = btn.dataset.action;
+          if (action === 'collapse') { state.collapsed = true; renderMinimap(); }
+          if (action === 'expand') { state.collapsed = false; renderMinimap(); }
+          if (action === 'fit') { fitView(); }
+        });
+      });
+    }
+    const target = host.querySelector('.minimap');
+    const geom = minimapGeometry();
+    if (!target || !geom) return;
+    const pointToWorld = (e) => {
+      const svgEl = host.querySelector('svg');
+      if (!svgEl) return null;
+      const rect = svgEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const g = frameFor(geom.w, geom.h, geom.pad);
+      const mx = ((e.clientX - rect.left) / rect.width) * geom.w;
+      const my = ((e.clientY - rect.top) / rect.height) * geom.h;
+      return { x: (mx - g.ox) / g.scale, y: (my - g.oy) / g.scale };
+    };
+    let dragging = false;
+    const down = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      dragging = true;
+      const p = pointToWorld(e);
+      if (p) centerOn(p);
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    };
+    const move = (e) => {
+      if (!dragging) return;
+      const p = pointToWorld(e);
+      if (p) centerOn(p);
+    };
+    const up = () => {
+      dragging = false;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    target.addEventListener('pointerdown', down);
+  }
+
+  // ---- 画布平移 / 缩放 ----
+  function applyTransform() {
+    world.setAttribute('transform', `translate(${state.panX} ${state.panY}) scale(${state.zoom})`);
+    renderMinimap();
+  }
+  function fitView() {
+    const rect = stage.getBoundingClientRect();
+    const pad = 44;
+    const z = Math.min((rect.width - pad * 2) / WORLD.width, (rect.height - pad * 2) / WORLD.height);
+    state.zoom = Math.max(0.2, Math.min(1.6, Math.round(z * 100) / 100));
+    state.panX = (rect.width - WORLD.width * state.zoom) / 2;
+    state.panY = (rect.height - WORLD.height * state.zoom) / 2;
+    applyTransform();
+  }
+  function centerOn(p) {
+    const rect = stage.getBoundingClientRect();
+    state.panX = rect.width / 2 - p.x * state.zoom;
+    state.panY = rect.height / 2 - p.y * state.zoom;
+    applyTransform();
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('.minimap-host')) return;
+    state.dragging = true;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    stage.classList.add('dragging');
+    stage.setPointerCapture?.(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!state.dragging) return;
+    state.panX += e.clientX - state.lastX;
+    state.panY += e.clientY - state.lastY;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    applyTransform();
+  });
+  const endDrag = () => { state.dragging = false; stage.classList.remove('dragging'); };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const next = Math.max(0.22, Math.min(2.6, state.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    const wx = (px - state.panX) / state.zoom;
+    const wy = (py - state.panY) / state.zoom;
+    state.panX = px - wx * next;
+    state.panY = py - wy * next;
+    state.zoom = Math.round(next * 100) / 100;
+    applyTransform();
+  }, { passive: false });
+
+  // ---- 方案 UI ----
+  function renderSchemeUI() {
+    const s = schemes[state.scheme];
+    document.getElementById('schemeEyebrow').textContent = s.eyebrow;
+    document.getElementById('schemeTitle').textContent = s.title;
+    document.getElementById('schemeDesc').textContent = s.desc;
+    document.getElementById('schemePoints').innerHTML = s.points.map((p) => `<li>${p}</li>`).join('');
+    document.querySelectorAll('.tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.scheme === state.scheme));
+    shell.className = 'demo-shell scheme-' + state.scheme;
+    document.querySelectorAll('#compare button').forEach((btn) => btn.classList.toggle('active', btn.dataset.scheme === state.scheme));
+    renderMinimap();
+  }
+  document.getElementById('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    state.scheme = btn.dataset.scheme;
+    if (state.scheme !== 'c') state.collapsed = false;
+    renderSchemeUI();
+  });
+  document.getElementById('compare').innerHTML = Object.entries(schemes).map(([key, s]) =>
+    `<button data-scheme="${key}"><b>${s.eyebrow} · ${s.title}</b><span>${s.desc.split('：')[0]}</span></button>`
+  ).join('');
+  document.getElementById('compare').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state.scheme = btn.dataset.scheme;
+    if (state.scheme !== 'c') state.collapsed = false;
+    renderSchemeUI();
+  });
+
+  buildWorld();
+  fitView();
+  renderSchemeUI();
+  window.addEventListener('resize', () => { if (state.zoom > 0) applyTransform(); });
+})();
+</script>
+</body>
+</html>

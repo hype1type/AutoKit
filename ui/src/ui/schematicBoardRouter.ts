@@ -6,6 +6,7 @@
 import type { BoardEnd, BoardNode } from './schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from './schematicBoardKeys'
 import type { BoardPoint, BoardPositions, RenderedBoardEdge } from './schematicBoardLayout'
+import { routeOrthogonal } from './orthoRoute'
 import { fitWireAnnotation, wireLabelSize, type WireAnnotationLevels } from './wireAnnotation'
 
 interface Anchor {
@@ -268,38 +269,23 @@ function routeCrossesBox(points: BoardPoint[], boxes: Box[]): boolean {
   return false
 }
 
-/** 跨列直连被中间一列元件挡住时，从挡路元件的上方或下方绕过去（6 点折线）。 */
-function detourHh(a: Anchor, b: Anchor, boxes: Box[]): BoardPoint[] | null {
-  const left = a.point.x <= b.point.x ? a : b
-  const right = left === a ? b : a
-  const xL = left.point.x
-  const xR = right.point.x
-  const yL = left.point.y
-  const yR = right.point.y
-  const spanBoxes = boxes.filter((box) => box.x2 > xL + 2 && box.x1 < xR - 2)
-  const blockers = spanBoxes.filter(
-    (box) => box.y2 > Math.min(yL, yR) - 8 && box.y1 < Math.max(yL, yR) + 8
-  )
-  if (blockers.length === 0 || xR - xL < 80) return null
-  const top = Math.min(...spanBoxes.map((box) => box.y1)) - 18
-  const bottom = Math.max(...spanBoxes.map((box) => box.y2)) + 18
-  const avg = (yL + yR) / 2
-  const corridor = Math.abs(avg - top) <= Math.abs(avg - bottom) ? top : bottom
-  const lo = xL + 12
-  const hi = xR - 12
-  const spanW = xR - xL
-  const lead = Math.min(44, Math.max(24, spanW / 3))
-  const x1 = freeChannelX(xL + lead, lo, hi, yL, corridor, spanBoxes)
-  const x2 = freeChannelX(xR - lead, lo, hi, corridor, yR, spanBoxes)
-  const pts: BoardPoint[] = [
-    left.point,
-    { x: x1, y: yL },
-    { x: x1, y: corridor },
-    { x: x2, y: corridor },
-    { x: x2, y: yR },
-    right.point
-  ]
-  return a.point.x <= b.point.x ? pts : pts.reverse()
+function anchorStub(anchor: Anchor): BoardPoint {
+  return anchor.axis === 'h'
+    ? { x: anchor.point.x + anchor.dir * anchor.lead, y: anchor.point.y }
+    : { x: anchor.point.x, y: anchor.point.y + anchor.dir * anchor.lead }
+}
+
+/** 正常通道被元件挡住时，用正交可见性网格 A* 从出线留白点绕过去。 */
+function routeAroundObstacles(a: Anchor, b: Anchor, boxes: Box[]): BoardPoint[] | null {
+  const start = anchorStub(a)
+  const goal = anchorStub(b)
+  const path = routeOrthogonal(start, goal, boxes, {
+    clearance: 10,
+    bendPenalty: 20,
+    startAxis: a.axis
+  })
+  if (!path) return null
+  return [a.point, ...path, b.point]
 }
 
 /**
@@ -449,13 +435,6 @@ export function routeEdges(
     } else if (plan.shape === 'hh') {
       const midX = plan.base + offset
       points = [a.point, { x: midX, y: a.point.y }, { x: midX, y: b.point.y }, b.point]
-      const facing =
-        (a.dir === 1 && b.dir === -1 && a.point.x < b.point.x) ||
-        (a.dir === -1 && b.dir === 1 && a.point.x > b.point.x)
-      if (facing && routeCrossesBox(points, obstaclesOf(plan.input))) {
-        const around = detourHh(a, b, obstaclesOf(plan.input))
-        if (around) points = around
-      }
     } else if (plan.shape === 'hv') {
       // 水平出 → 竖通道 → 竖向锚点的外侧再水平对准，最后沿锚点方向竖着进入（不能再横着贴顶进搭铁点）。
       const x = plan.base + offset
@@ -478,6 +457,11 @@ export function routeEdges(
         { x: b.point.x, y: by },
         b.point
       ]
+    }
+    const obstacles = obstaclesOf(plan.input)
+    if (routeCrossesBox(points, obstacles)) {
+      const around = routeAroundObstacles(a, b, obstacles)
+      if (around) points = around
     }
     points = simplify(points)
     const d = roundedPath(points, 9)

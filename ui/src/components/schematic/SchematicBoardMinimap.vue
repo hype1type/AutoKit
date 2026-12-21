@@ -12,9 +12,9 @@ import {
   worldToMinimap
 } from '../../ui/boardMinimap'
 
-const W = 176
-const H = 116
-const PAD = 6
+const W = 148
+const H = 96
+const PAD = 5
 
 const props = defineProps<{
   model: BoardModel
@@ -111,8 +111,9 @@ onBeforeUnmount(stopDrag)
 </script>
 
 <template>
-  <div class="board-minimap" title="点击或拖动小地图快速定位" @pointerdown.stop @click.stop @contextmenu.stop>
-    <svg ref="svgRef" :width="W" :height="H" :viewBox="`0 0 ${W} ${H}`" @pointerdown="onPointerDown">
+  <div class="board-minimap" :class="{ dragging }" title="点击或拖动小地图快速定位" @pointerdown.stop @click.stop @contextmenu.stop>
+    <div class="minimap-inner">
+      <svg ref="svgRef" :width="W" :height="H" :viewBox="`0 0 ${W} ${H}`" @pointerdown="onPointerDown">
       <defs>
         <clipPath :id="clipId">
           <rect :x="PAD" :y="PAD" :width="W - PAD * 2" :height="H - PAD * 2" rx="5" />
@@ -123,7 +124,7 @@ onBeforeUnmount(stopDrag)
         y="0.5"
         :width="W - 1"
         :height="H - 1"
-        rx="8"
+        rx="10"
         :fill="palette.panelAlt"
         :stroke="palette.borderStrong"
         stroke-width="1"
@@ -162,8 +163,8 @@ onBeforeUnmount(stopDrag)
           pointer-events="none"
         />
       </g>
-      <text x="7" y="13" :fill="palette.muted" font-size="8.5" pointer-events="none">小地图</text>
-    </svg>
+      </svg>
+    </div>
   </div>
 </template>
 
@@ -173,14 +174,26 @@ onBeforeUnmount(stopDrag)
   right: 14px;
   bottom: 26px;
   z-index: 8;
-  border-radius: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
   cursor: crosshair;
   user-select: none;
   touch-action: none;
 }
+.minimap-inner {
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  opacity: 0.56;
+  transition: opacity 0.35s ease, transform 0.25s ease, box-shadow 0.25s ease;
+  transform-origin: right bottom;
+}
+.board-minimap:hover .minimap-inner,
+.board-minimap.dragging .minimap-inner {
+  opacity: 1;
+  transform: scale(1.04);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+}
 .board-minimap svg {
   display: block;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 </style>
