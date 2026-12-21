@@ -4,6 +4,7 @@ import { computed } from 'vue'
 
 import type { BoardNode } from '../../ui/schematicBoard'
 import { BOARD_HEADER_H, BOARD_ROW_H } from '../../ui/schematicBoardKeys'
+import { spliceBusGeometry } from '../../ui/schematicBoardSplice'
 import { functionalBlockHeight, functionalKindLabel } from '../../ui/deviceFunctional'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { pinKindColor } from '../../ui/schematicStyle'
@@ -91,6 +92,22 @@ const spliceLabelW = computed(() =>
   Math.max(44, Math.min(props.node.width - 20, spliceCode.value.length * 7.2 + 20))
 )
 const spliceLabelX = computed(() => (props.node.width - spliceLabelW.value) / 2)
+const spliceCounts = computed(() => props.node.splicePorts ?? { inCount: 1, outCount: 1 })
+const spliceGeo = computed(() =>
+  spliceBusGeometry(
+    props.node.width,
+    props.node.height,
+    spliceCounts.value.inCount,
+    spliceCounts.value.outCount
+  )
+)
+const spliceSpine = computed(() => {
+  const ys = [...spliceGeo.value.inPortsY, ...spliceGeo.value.outPortsY]
+  if (ys.length === 0) return { top: spliceGeo.value.centerY, bottom: spliceGeo.value.centerY }
+  return { top: Math.min(...ys), bottom: Math.max(...ys) }
+})
+const spliceSub = computed(() => `${spliceCounts.value.inCount} 进 · ${spliceCounts.value.outCount} 出`)
+const spliceSubY = computed(() => Math.min(props.node.height - 4, spliceGeo.value.bodyBottom + 15))
 const fnY = computed(() => BOARD_HEADER_H + Math.max(1, rowRows.value.length) * BOARD_ROW_H + 2)
 const fnH = computed(() => functionalBlockHeight(fn.value ?? undefined))
 
@@ -381,13 +398,13 @@ function tagActive(id: string): boolean {
       </g>
     </template>
 
-    <!-- 并接点：小圆角工程名牌 + 压接实心点 -->
+    <!-- 并接点：方案 A 总线柱（左右独立端口 + 中间 spine + 小圆角名牌） -->
     <template v-else-if="node.kind === 'splice'">
       <line
         :x1="node.width / 2"
         y1="8"
         :x2="node.width / 2"
-        y2="14"
+        :y2="spliceGeo.bodyTop"
         :stroke="selected ? palette.accent : palette.borderStrong"
         stroke-width="1"
       />
@@ -411,25 +428,68 @@ function tagActive(id: string): boolean {
         font-weight="700"
         class="mono"
       >{{ spliceCode }}</text>
-      <circle
+      <rect
         v-if="chainActive"
-        :cx="node.width / 2"
-        cy="20"
-        r="11.5"
+        :x="spliceGeo.barX - 5"
+        :y="spliceGeo.bodyTop - 5"
+        :width="spliceGeo.barRight - spliceGeo.barX + 10"
+        :height="spliceGeo.bodyHeight + 10"
+        rx="15"
         fill="none"
         :stroke="palette.warn"
         stroke-width="1.8"
         stroke-dasharray="4 3"
       />
+      <rect
+        :x="spliceGeo.barX"
+        :y="spliceGeo.bodyTop"
+        :width="spliceGeo.barRight - spliceGeo.barX"
+        :height="spliceGeo.bodyHeight"
+        rx="14"
+        :fill="selected ? palette.accentSoft : palette.panelAlt"
+        :stroke="selected ? palette.accent : palette.junction"
+        stroke-width="1.5"
+        class="splice-body"
+      />
+      <line
+        :x1="spliceGeo.barMid"
+        :y1="spliceSpine.top"
+        :x2="spliceGeo.barMid"
+        :y2="spliceSpine.bottom"
+        :stroke="selected ? palette.accent : palette.junction"
+        stroke-width="1.6"
+        class="splice-spine"
+      />
       <circle
-        :cx="node.width / 2"
-        cy="20"
-        r="5.8"
+        v-for="(py, index) in spliceGeo.inPortsY"
+        :key="`in-${index}`"
+        :cx="spliceGeo.barX"
+        :cy="py"
+        r="4"
+        :fill="selected ? palette.accent : palette.junction"
+        :stroke="selected ? palette.accent : palette.junction"
+        stroke-width="1"
+        class="splice-port splice-port-in"
+      />
+      <circle
+        v-for="(py, index) in spliceGeo.outPortsY"
+        :key="`out-${index}`"
+        :cx="spliceGeo.barRight"
+        :cy="py"
+        r="4"
         :fill="palette.panel"
         :stroke="selected ? palette.accent : palette.junction"
-        stroke-width="1.9"
+        stroke-width="1.4"
+        class="splice-port splice-port-out"
       />
-      <circle :cx="node.width / 2" cy="20" r="2.3" :fill="selected ? palette.accent : palette.junction" />
+      <text
+        :x="node.width / 2"
+        :y="spliceSubY"
+        text-anchor="middle"
+        :fill="palette.muted"
+        font-size="7.4"
+        class="mono splice-summary"
+      >{{ spliceSub }}</text>
     </template>
 
     <!-- 保险丝 -->

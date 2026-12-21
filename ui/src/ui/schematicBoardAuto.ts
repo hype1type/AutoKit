@@ -256,6 +256,8 @@ export function autoBoardLayout(model: BoardModel, view: BoardView): BoardPositi
  *
  * 补位时不是直接覆盖：先登记所有人工坐标，再把新元件从自动位置往右推，
  * 直到不压住已有人工元件。否则用户刚把一台拖开，下一次新增元件又把它盖住。
+ * 并且按 y 顺序检查已保存坐标自身：并接点改总线柱后变高，旧版面里下面的元件
+ * 如果被压住，会原地往下让出 16px 间距，避免打开就看到两个符号叠在一起。
  */
 export function mergeBoardLayout(model: BoardModel, view: BoardView, saved: BoardPositions): BoardPositions {
   const auto = autoBoardLayout(model, view)
@@ -270,12 +272,27 @@ export function mergeBoardLayout(model: BoardModel, view: BoardView, saved: Boar
   const overlap = (a: { x1: number; y1: number; x2: number; y2: number }, b: typeof a) =>
     a.x1 < b.x2 + 16 && a.x2 + 16 > b.x1 && a.y1 < b.y2 + 16 && a.y2 + 16 > b.y1
 
-  for (const node of model.nodes) {
-    const pos = saved[node.key]
-    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
-      out[node.key] = { x: pos.x, y: pos.y }
-      occupied.push(boxOf(node, pos))
+  const savedNodes = model.nodes
+    .filter((node) => {
+      const pos = saved[node.key]
+      return pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)
+    })
+    .sort((a, b) => {
+      const pa = saved[a.key]
+      const pb = saved[b.key]
+      return pa.y - pb.y || pa.x - pb.x || a.key.localeCompare(b.key)
+    })
+  for (const node of savedNodes) {
+    const source = saved[node.key]
+    let candidate = { x: source.x, y: source.y }
+    for (let guard = 0; guard < 64; guard++) {
+      const box = boxOf(node, candidate)
+      const hit = occupied.find((other) => overlap(box, other))
+      if (!hit) break
+      candidate = { x: candidate.x, y: hit.y2 + 16 }
     }
+    out[node.key] = candidate
+    occupied.push(boxOf(node, candidate))
   }
   for (const node of model.nodes) {
     if (out[node.key]) continue

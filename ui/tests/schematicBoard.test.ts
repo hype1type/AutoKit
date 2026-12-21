@@ -106,6 +106,7 @@ vi.mock('../src/components/harness/HarnessSheet.vue', async () => {
 
 import SchematicView from '../src/views/SchematicView.vue'
 import { buildBoardModel } from '../src/ui/schematicBoard'
+import { spliceBusHeight } from '../src/ui/schematicBoardSplice'
 import {
   autoBoardLayout,
   buildBoardGeometry,
@@ -201,6 +202,9 @@ describe('原理图模型与布局', () => {
   it('把接插件 / 并接点 / 保险丝 / 搭铁和归属线都生成出来', () => {
     const model = buildBoardModel({ harness, wires, power, devices })
     expect(model.nodes.map((n) => n.kind).sort()).toEqual(['connector', 'connector', 'fuse', 'ground', 'splice'])
+    const spliceNode = model.nodes.find((n) => n.kind === 'splice')!
+    expect(spliceNode.splicePorts).toEqual({ inCount: 1, outCount: 1 })
+    expect(spliceNode.height).toBe(spliceBusHeight(1, 1))
     expect(model.nodes.find((n) => n.code === 'CN1')?.sub).toContain('A1 控制器')
     expect(model.wires).toHaveLength(2)
     expect(model.links.map((l) => l.kind).sort()).toEqual(['ground', 'supply'])
@@ -249,6 +253,18 @@ describe('原理图模型与布局', () => {
     expect(merged[keys[1]]).toEqual(sheet[keys[1]])
     const mergedBlocks = mergeBoardLayout(model, 'blocks', { [keys[0]]: { x: 666, y: 222 } })
     expect(mergedBlocks[keys[0]]).toEqual({ x: 666, y: 222 })
+  })
+
+  it('旧版面里并接点变高后，压住的已有元件会下移让位', () => {
+    const model = buildBoardModel({ harness, wires, power, devices })
+    const splice = model.nodes.find((n) => n.kind === 'splice')!
+    const conn = model.nodes.find((n) => n.code === 'CN6A')!
+    const merged = mergeBoardLayout(model, 'sheet', {
+      [splice.key]: { x: 500, y: 112 },
+      [conn.key]: { x: 500, y: 150 }
+    })
+    expect(merged[splice.key]).toEqual({ x: 500, y: 112 })
+    expect(merged[conn.key]).toEqual({ x: 500, y: 112 + splice.height + 16 })
   })
 
   it('自动补位不会压在已有人工坐标上', () => {

@@ -4,19 +4,11 @@
  */
 
 import type { BoardEnd, BoardNode } from './schematicBoard'
-import { BOARD_HEADER_H, BOARD_ROW_H } from './schematicBoardKeys'
+import { anchorFor, PART_LEAD, type Anchor } from './schematicBoardAnchors'
+import { planSpliceBusChannels, planSplicePorts, spliceEndKey } from './schematicBoardSplice'
 import type { BoardPoint, BoardPositions, RenderedBoardEdge } from './schematicBoardLayout'
 import { routeOrthogonal } from './orthoRoute'
 import { fitWireAnnotation, wireLabelSize, type WireAnnotationLevels } from './wireAnnotation'
-
-interface Anchor {
-  point: BoardPoint
-  axis: 'h' | 'v'
-  /** 从节点内部朝外的方向：水平 ±1，垂直 ±1。 */
-  dir: 1 | -1
-  /** 第一次拐弯离节点边缘的距离；接插件留得更宽，拐角不贴脸。 */
-  lead: number
-}
 
 /** 线段与轴对齐矩形是否相交（Liang–Barsky 裁剪，纯函数；标签避让评分用）。 */
 function segmentHitsBox(
@@ -45,45 +37,6 @@ function segmentHitsBox(
     clip(-dy, s.y1 - b.y1) &&
     clip(dy, b.y2 - s.y1)
   )
-}
-
-const SPLICE_CENTER_Y = 20
-/** 接插件出线后的第一拐角留白；原来的 26px 贴着本体，看起来像线挂在引脚边上拐弯。 */
-const CONNECTOR_LEAD = 44
-const PART_LEAD = 34
-const GROUND_LEAD = 26
-
-function anchorFor(node: BoardNode, pos: BoardPoint, pin: string | undefined, towardX: number): Anchor {
-  if (node.kind === 'connector') {
-    const idx = Math.max(0, node.rows.findIndex((row) => row.pin === pin))
-    const y = pos.y + BOARD_HEADER_H + idx * BOARD_ROW_H + BOARD_ROW_H / 2
-    const left = towardX < pos.x + node.width / 2
-    return {
-      point: { x: left ? pos.x : pos.x + node.width, y },
-      axis: 'h',
-      dir: left ? -1 : 1,
-      lead: CONNECTOR_LEAD
-    }
-  }
-  if (node.kind === 'splice') {
-    const left = towardX < pos.x + node.width / 2
-    return {
-      point: { x: pos.x + node.width / 2, y: pos.y + SPLICE_CENTER_Y },
-      axis: 'h',
-      dir: left ? -1 : 1,
-      lead: PART_LEAD
-    }
-  }
-  if (node.kind === 'fuse') {
-    const left = towardX < pos.x + node.width / 2
-    return {
-      point: { x: left ? pos.x : pos.x + node.width, y: pos.y + node.height / 2 },
-      axis: 'h',
-      dir: left ? -1 : 1,
-      lead: PART_LEAD
-    }
-  }
-  return { point: { x: pos.x + node.width / 2, y: pos.y }, axis: 'v', dir: -1, lead: GROUND_LEAD }
 }
 
 function dedupe(points: BoardPoint[]): BoardPoint[] {
@@ -120,6 +73,8 @@ interface EdgePlan {
   outer: boolean
   /** 同组并排时向外堆叠（沿 stackDir 方向），而不是以 0 为中心上下铺开。 */
   stackOut?: 1 | -1
+  /** 方案 A：并接点出线独占一条竖向通道，不再参与 8px 分轨偏移。 */
+  bus?: boolean
 }
 
 interface Box {
@@ -299,16 +254,46 @@ export function routeEdges(
   positions: BoardPositions,
   byKey: Map<string, BoardNode>
 ): RenderedBoardEdge[] {
-  const anchors = inputs.map((input) => {
+  const linked: {
+    input: EdgeInput
+    aNode: BoardNode
+    bNode: BoardNode
+    aPos: BoardPoint
+    bPos: BoardPoint
+  }[] = []
+  for (const input of inputs) {
     const aNode = byKey.get(input.from.nodeKey)
     const bNode = byKey.get(input.to.nodeKey)
     const aPos = positions[input.from.nodeKey]
     const bPos = positions[input.to.nodeKey]
-    if (!aNode || !bNode || !aPos || !bPos) return null
-    const a = anchorFor(aNode, aPos, input.from.pin, bPos.x + bNode.width / 2)
-    const b = anchorFor(bNode, bPos, input.to.pin, aPos.x + aNode.width / 2)
+    if (!aNode || !bNode || !aPos || !bPos) continue
+    linked.push({ input, aNode, bNode, aPos, bPos })
+  }
+
+  // 方案 A：先按「线头落在并接点哪一侧 + 对端高度」给每个端点固定端口位次。
+  const portPlan = planSplicePorts(
+    linked.map(({ input }) => ({ key: input.key, from: input.from, to: input.to })),
+    byKey,
+    positions
+  )
+
+  const anchors = linked.map(({ input, aNode, bNode, aPos, bPos }) => {
+    const a = anchorFor(
+      aNode,
+      aPos,
+      input.from.pin,
+      bPos.x + bNode.width / 2,
+      portPlan.byEnd.get(spliceEndKey(input.key, 'from'))
+    )
+    const b = anchorFor(
+      bNode,
+      bPos,
+      input.to.pin,
+      aPos.x + aNode.width / 2,
+      portPlan.byEnd.get(spliceEndKey(input.key, 'to'))
+    )
     return { input, a, b, aNode, bNode, aPos, bPos }
-  }).filter((item): item is NonNullable<typeof item> => item !== null)
+  })
 
   let minY = Number.POSITIVE_INFINITY
   let maxY = Number.NEGATIVE_INFINITY
@@ -327,19 +312,36 @@ export function routeEdges(
   const outer = { top: minY - 64, bottom: maxY + 64 }
   /*
    * 障碍盒里不能带本线的起止节点：
-   * 并接点的锚点就是节点中心（在它自己的包围盒里），不排除自己的话，
+   * 并接点的端口在自己的包围盒里，不排除自己的话，
    * 每条连到并接点的线都会被判定「穿过节点」，触发绕上/绕下，
    * 拖动并接点时平均高度一变，绕行方向就在上/下之间跳，线看起来一直在晃。
    */
   const obstaclesOf = (input: EdgeInput): Box[] =>
     nodeBoxes.filter((box) => box.key !== input.from.nodeKey && box.key !== input.to.nodeKey)
 
+  // 方案 A：并接点有多根出线时，每根出线独占一条竖向通道。
+  const busChannelOf = planSpliceBusChannels(
+    portPlan.outgoing.values(),
+    new Map(anchors.map((item) => [item.input.key, item])),
+    PART_LEAD
+  )
+
   const plans: EdgePlan[] = []
   for (const item of anchors) {
     const { input, a, b } = item
     const planBase = { input, a, b }
     const obstacles = obstaclesOf(input)
-    if (a.axis === 'h' && b.axis === 'h') {
+    const busX = busChannelOf.get(input.key)
+    if (busX !== undefined) {
+      plans.push({
+        ...planBase,
+        shape: 'hh',
+        base: busX,
+        group: `bus:${input.from.nodeKey}:${input.key}`,
+        outer: false,
+        bus: true
+      })
+    } else if (a.axis === 'h' && b.axis === 'h') {
       const facing =
         (a.dir === 1 && b.dir === -1 && a.point.x < b.point.x) ||
         (a.dir === -1 && b.dir === 1 && a.point.x > b.point.x)
@@ -407,9 +409,11 @@ export function routeEdges(
   const offsetOf = new Map<EdgePlan, number>()
   for (const list of groups.values()) {
     list.forEach((plan, index) => {
-      const offset = plan.stackOut
-        ? index * 8 * plan.stackOut
-        : (index - (list.length - 1) / 2) * 8
+      const offset = plan.bus
+        ? 0
+        : plan.stackOut
+          ? index * 8 * plan.stackOut
+          : (index - (list.length - 1) / 2) * 8
       offsetOf.set(plan, offset)
     })
   }

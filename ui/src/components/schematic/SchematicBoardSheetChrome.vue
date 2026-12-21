@@ -43,7 +43,7 @@ const titleBlock = computed(() => ({
 const legendItems: { key: LegendItem['key']; label: string; sub?: string }[] = [
   { key: 'joint', label: '连通点' },
   { key: 'cross', label: '跨线不连' },
-  { key: 'splice', label: '并接点 ◎', sub: 'S1 1→3' },
+  { key: 'splice', label: '并接点（总线柱）' },
   { key: 'ground', label: '搭铁点', sub: 'G1 名称' },
   { key: 'branch', label: '拓扑分支点' },
   { key: 'openBranch', label: '未画分支断口' },
@@ -115,8 +115,11 @@ const latestRev = computed(() =>
           <path d="M11 0A3 3 0 0 1 17 0" fill="none" :stroke="palette.text" stroke-width="1.2" />
         </template>
         <template v-else-if="item.key === 'splice'">
-          <circle cx="14" cy="0" r="5" fill="none" :stroke="palette.junction" stroke-width="1.5" />
-          <circle cx="14" cy="0" r="2.1" :fill="palette.junction" />
+          <rect x="10" y="-8" width="8" height="16" rx="4" fill="none" :stroke="palette.junction" stroke-width="1.4" />
+          <circle cx="10" cy="-3.5" r="1.6" :fill="palette.junction" />
+          <circle cx="10" cy="3.5" r="1.6" :fill="palette.junction" />
+          <circle cx="18" cy="-2.5" r="1.6" :fill="palette.paper" :stroke="palette.junction" stroke-width="1" />
+          <circle cx="18" cy="2.5" r="1.6" :fill="palette.paper" :stroke="palette.junction" stroke-width="1" />
         </template>
         <template v-else-if="item.key === 'ground'">
           <path d="M14 -7V0M6 0H22M9 3H19M12 6H16" fill="none" :stroke="palette.warn" stroke-width="1.4" stroke-linecap="round" />

@@ -6,6 +6,7 @@ import SchematicBoardNode from '../src/components/schematic/SchematicBoardNode.v
 import type { BoardNode } from '../src/ui/schematicBoard'
 import type { RenderedBoardEdge } from '../src/ui/schematicBoardLayout'
 import { routeEdges, type EdgeInput, type RoutedSegment } from '../src/ui/schematicBoardRouter'
+import { spliceBusHeight } from '../src/ui/schematicBoardSplice'
 import { wireLabelSize } from '../src/ui/wireAnnotation'
 import { schematicPalette } from '../src/ui/schematicStyle'
 
@@ -142,7 +143,7 @@ describe('原理图走线器', () => {
     expect(edge.points.some((pt) => pt.y > 205)).toBe(true)
   })
 
-  it('并接点连线从节点中心直接出线，不把自己当成障碍绕到上/下方', () => {
+  it('并接点连线从总线柱右侧端口出线，不把自己当成障碍绕到上/下方', () => {
     const splice = node('splice:s', 'splice', 64, 112, 110, 40)
     const conn = node('conn:a', 'connector', 386, 112, 236, CONN_H)
     const [edge] = routeEdges(
@@ -153,11 +154,12 @@ describe('原理图走线器', () => {
         ['conn:a', conn]
       ])
     )
-    // 锚点 = 并接点圆心 (64 + 55, 112 + 20)，接插件孔 1 中心 y = 112 + 51
+    // 锚点 = 并接点母线柱右边缘 (64 + 41 + 28 = 133)，端口在柱体中心 y = 112 + 20；
+    // 接插件孔 1 中心 y = 112 + 51
     expect(edge.points).toEqual([
-      { x: 119, y: 132 },
-      { x: 252.5, y: 132 },
-      { x: 252.5, y: 163 },
+      { x: 133, y: 132 },
+      { x: 259.5, y: 132 },
+      { x: 259.5, y: 163 },
       { x: 386, y: 163 }
     ])
   })
@@ -186,8 +188,8 @@ describe('原理图走线器', () => {
       ])
     )
     const verticalX = edges.map((edge) => edge.points.find((pt, i) => i > 0 && Math.abs(pt.x - edge.points[i - 1].x) < 0.1)?.x)
-    // 两条线的自然通道中心分别是 252.5 / 259.5；以前分桶会额外加 ±4 的分轨偏移
-    expect(verticalX).toEqual([252.5, 259.5])
+    // 两条线的自然通道中心分别是 259.5 / 266.5；以前分桶会额外加 ±4 的分轨偏移
+    expect(verticalX).toEqual([259.5, 266.5])
   })
 
   it('多条线汇在并接点时，标签互相避让且不压在线上', () => {
@@ -246,6 +248,56 @@ describe('原理图走线器', () => {
     }
     const [first, second] = boxes
     expect(first.x1 < second.x2 + 4 && first.x2 > second.x1 - 4 && first.y1 < second.y2 + 4 && first.y2 > second.y1 - 4).toBe(false)
+  })
+
+  it('方案 A：并接点入线走左侧端口、出线走右侧端口且各自独占反排通道', () => {
+    const splice = node('splice:s', 'splice', 300, 112, 110, spliceBusHeight(2, 5))
+    splice.splicePorts = { inCount: 2, outCount: 5 }
+    const leftNodes = [112, 206].map((y, index) => node(`conn:l${index}`, 'connector', 64, y, 236, CONN_H))
+    const rightYs = [112, 240, 360, 480, 600]
+    const rightNodes = rightYs.map((y, index) => node(`conn:r${index}`, 'connector', 520, y, 236, CONN_H))
+    const positions: Record<string, { x: number; y: number }> = {
+      'splice:s': { x: 300, y: 112 }
+    }
+    leftNodes.forEach((item, index) => {
+      positions[item.key] = { x: 64, y: [112, 206][index] }
+    })
+    rightNodes.forEach((item, index) => {
+      positions[item.key] = { x: 520, y: rightYs[index] }
+    })
+    const inputs: EdgeInput[] = [
+      ...leftNodes.map((item, index) =>
+        wire(`in-${index}`, { nodeKey: item.key, pin: '1' }, { nodeKey: 'splice:s' })
+      ),
+      ...rightNodes.map((item, index) =>
+        wire(`out-${index}`, { nodeKey: 'splice:s' }, { nodeKey: item.key, pin: '1' })
+      )
+    ]
+    const byKey = new Map<string, BoardNode>([
+      ['splice:s', splice],
+      ...leftNodes.map((item) => [item.key, item] as [string, BoardNode]),
+      ...rightNodes.map((item) => [item.key, item] as [string, BoardNode])
+    ])
+    const edges = routeEdges(inputs, positions, byKey)
+    const byWire = new Map(edges.map((edge) => [edge.wireId, edge]))
+
+    // 2 根入线从左侧固定端口进：端口按对端 y 升序分到上下两个口。
+    expect(byWire.get('in-0')!.points[byWire.get('in-0')!.points.length - 1]).toEqual({ x: 341, y: 176 })
+    expect(byWire.get('in-1')!.points[byWire.get('in-1')!.points.length - 1]).toEqual({ x: 341, y: 200 })
+
+    // 5 根出线从右侧各自端口出：端口 y 按目标高度排开。
+    const outPortYs = rightNodes.map((_, index) => byWire.get(`out-${index}`)!.points[0].y)
+    expect(outPortYs).toEqual([140, 164, 188, 212, 236])
+    expect(rightNodes.map((_, index) => byWire.get(`out-${index}`)!.points[0].x)).toEqual([369, 369, 369, 369, 369])
+
+    // 每根出线独占一条竖向通道；目标越靠上的线通道越靠右，避免同组线交叉。
+    const verticalXs = rightNodes.map((_, index) => {
+      const points = byWire.get(`out-${index}`)!.points
+      const vertical = points.find((pt, i) => i > 0 && Math.abs(pt.x - points[i - 1].x) < 0.1)
+      return vertical!.x
+    })
+    expect(verticalXs).toEqual([475, 457, 439, 421, 403])
+    expect([...verticalXs].sort((a, b) => b - a)).toEqual(verticalXs)
   })
 })
 
@@ -377,5 +429,27 @@ describe('并接点名牌', () => {
     expect(Number(label.attributes('height'))).toBe(20)
     expect(Number(label.attributes('width'))).toBe(44)
     expect(wrapper.text()).toContain('J1')
+  })
+
+  it('方案 A：总线柱按入/出端口数绘制端口、spine 和汇总', () => {
+    const palette = schematicPalette(false)
+    const splice = node('splice:s', 'splice', 64, 112, 110, spliceBusHeight(2, 5))
+    splice.code = 'J1'
+    splice.splicePorts = { inCount: 2, outCount: 5 }
+    const wrapper = mount(SchematicBoardNode, {
+      props: {
+        node: splice,
+        x: 64,
+        y: 112,
+        selected: false,
+        selectedPin: '',
+        palette
+      }
+    })
+    expect(wrapper.find('.splice-body').exists()).toBe(true)
+    expect(wrapper.find('.splice-spine').exists()).toBe(true)
+    expect(wrapper.findAll('.splice-port-in')).toHaveLength(2)
+    expect(wrapper.findAll('.splice-port-out')).toHaveLength(5)
+    expect(wrapper.find('.splice-summary').text()).toBe('2 进 · 5 出')
   })
 })

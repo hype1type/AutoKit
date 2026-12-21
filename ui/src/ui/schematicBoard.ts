@@ -16,6 +16,7 @@ import type {
 import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
 import { resolveDeviceSymbol } from './deviceSymbols'
 import { buildBoardNets } from './schematicBoardNets'
+import { countSplicePorts, spliceBusHeight, type SplicePortCounts } from './schematicBoardSplice'
 import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
 import type { SymbolDef } from './symbolLibrary'
 import { classifyDevice, type SymbolKind } from './schematicSymbols'
@@ -25,7 +26,6 @@ import {
   BOARD_FUSE_W,
   BOARD_GROUND_H,
   BOARD_GROUND_W,
-  BOARD_SPLICE_H,
   BOARD_SPLICE_W,
   connKey,
   connectorHeight,
@@ -87,6 +87,8 @@ export interface BoardNode {
   symbolDef?: SymbolDef
   /** 2.3：接插件声明的所在图页（`图号/页次`），用于分区与跨页引用。 */
   sheets?: string[]
+  /** 方案 A：并接点两侧端口数（入线走左侧、出线走右侧），节点高度按端口数展开。 */
+  splicePorts?: SplicePortCounts
 }
 
 export interface BoardEnd {
@@ -235,6 +237,9 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
+  // 方案 A 总线柱：导线终点落在并接点 = 入线（左端口），起点落在并接点 = 出线（右端口）。
+  const splicePortCounts = countSplicePorts(spliceIds, rawWires)
+
   const connectorMap = new Map(harness.connectors.map((item: ConnectorRow) => [item.id, item]))
   const spliceMap = new Map(wireDoc.splices.map((item: SpliceRow) => [item.id, item]))
   const fuseMap = new Map(power.fuses.map((item) => [item.fuse.id, item]))
@@ -378,6 +383,7 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   }
   for (const id of spliceIds) {
     const name = spliceMap.get(id)?.name || id
+    const splicePorts = splicePortCounts.get(id) ?? { inCount: 0, outCount: 0 }
     nodes.push({
       key: spliceKey(id),
       kind: 'splice',
@@ -386,12 +392,13 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       name: '并接点',
       sub: '',
       width: BOARD_SPLICE_W,
-      height: BOARD_SPLICE_H,
+      height: spliceBusHeight(splicePorts.inCount, splicePorts.outCount),
       rows: [],
       rating: '',
       detail: '几根线在这里是通的',
       order: order++,
-      symbol: 'connector'
+      symbol: 'connector',
+      splicePorts
     })
   }
   for (const id of groundRefs) {
