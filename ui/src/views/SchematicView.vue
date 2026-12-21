@@ -4,10 +4,11 @@
  *
  * 三个板块（顶部切换）：
  * - 原理图：功能原理图 / A3 图纸（含标准横向、四区模块布局预设）/ 泳道（泳道 / 网络优先）/ 接线图；
- * - 线束图：原线束清单里的线束画板（总图 / 分支 / 功能、走线追踪、导出），**只读**；
+ * - 线束图：公共画板内核重构的线束图（总图 / 分支 / 功能、走线追踪、导出），
+ *   结构编辑（加节点 / 插入分支点 / 改上级 / 改段长）也在这里做；
  * - 出图：图纸文档（图纸 + 孔位表 + 物料 + 件图）预览，勾选块并导出单文件 HTML。
  *
- * 页面**只读**：图是导线表、孔位表、电源、走向数据的视图。想改数据请回线束清单。
+ * 原理图页视图只读；线束图里的结构编辑会写回走向树（仍走 saveHarnessTree）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
@@ -73,7 +74,7 @@ const app = useAppStore()
 
 const sections: { id: Section; label: string; title: string }[] = [
   { id: 'schematic', label: '原理图', title: '电气原理图：A3 图纸 / 泳道 / 接线图' },
-  { id: 'harness', label: '线束图', title: '线束图（只读）：总图 / 分支 / 功能与走线追踪' },
+  { id: 'harness', label: '线束图', title: '线束图：总图 / 分支 / 功能、走线追踪与结构编辑' },
   { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
 ]
 
@@ -161,7 +162,7 @@ const scopeNote = computed(() => {
 })
 const hintText = computed(() => {
   if (section.value === 'harness') {
-    return '只读视图 · 线束图按走向数据现算；改结构请去线束清单的「走向」'
+    return '线束图 · 拖动节点只改版面（连线实时重算）；加节点 / 插入分支点 / 改上级 / 改段长改走向树，保存后生效'
   }
   if (section.value === 'export') {
     return '以已保存数据为准 · 勾选要包含的图纸块，导出单文件 HTML'
@@ -666,7 +667,6 @@ watch(
         :title="harnessTitle"
         :reload-key="harnessBoardKey"
         :standalone="standalone"
-        readonly
       />
       <p v-else class="empty">先选一条线束。</p>
     </div>

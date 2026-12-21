@@ -7,7 +7,11 @@
  */
 import { onBeforeUnmount, ref } from 'vue'
 
-import type { BoardNode } from '../ui/schematicBoard'
+interface DragNode {
+  key: string
+  width: number
+  height: number
+}
 import type { BoardPoint, BoardPositions } from '../ui/schematicBoardLayout'
 import {
   BOARD_GRID_STEP,
@@ -23,7 +27,7 @@ interface UseBoardDragOptions {
   pan: () => BoardPoint
   setPan: (next: BoardPoint) => void
   stage: () => HTMLElement | null
-  nodes: () => BoardNode[]
+  nodes: () => DragNode[]
   positions: () => BoardPositions
   onBegin: (keys: string[]) => void
   onPreview: (updates: Record<string, BoardPoint>, guides: BoardGuides) => void

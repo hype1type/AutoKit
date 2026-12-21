@@ -7,7 +7,11 @@
  */
 import { onBeforeUnmount, ref } from 'vue'
 
-import type { BoardNode } from '../ui/schematicBoard'
+interface MarqueeNode {
+  key: string
+  width: number
+  height: number
+}
 import type { BoardPoint, BoardPositions } from '../ui/schematicBoardLayout'
 import { nodesInMarquee, type BoardBox, type BoardRect } from '../ui/boardArrange'
 
@@ -16,7 +20,7 @@ interface UseBoardMarqueeOptions {
   marqueeBox: () => HTMLElement | null
   zoom: () => number
   pan: () => BoardPoint
-  nodes: () => BoardNode[]
+  nodes: () => MarqueeNode[]
   positions: () => BoardPositions
   selectedKeys: () => string[]
   setSelection: (keys: string[], primary?: string) => void

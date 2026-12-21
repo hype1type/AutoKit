@@ -437,7 +437,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(standalone.findAll('.toolbar button').some((b) => b.text() === '独立窗口')).toBe(false)
   })
 
-  it('顶部三板块：线束图只读打开画板，出图打开图纸文档，共用当前线束', async () => {
+  it('顶部三板块：线束图可编辑打开画板，出图打开图纸文档，共用当前线束', async () => {
     const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
 
@@ -448,7 +448,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     const board = wrapper.find('.mock-board')
     expect(board.exists()).toBe(true)
     expect(board.attributes('data-harness')).toBe('h-0001')
-    expect(board.attributes('data-readonly')).toBe('true')
+    expect(board.attributes('data-readonly')).toBe('false')
 
     const exportBtn = wrapper.findAll('.mode-switch button').find((b) => b.text() === '出图')!
     await exportBtn.trigger('click')

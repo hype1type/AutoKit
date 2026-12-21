@@ -17,7 +17,9 @@ const H = 96
 const PAD = 5
 
 const props = defineProps<{
-  model: BoardModel
+  model?: BoardModel
+  /** 公共画板场景节点（线束图等非 BoardModel 画板）。传了它就不看 model。 */
+  nodes?: { key: string; kind: string; width: number; height: number }[]
   positions: BoardPositions
   bounds: { width: number; height: number }
   pan: { x: number; y: number }
@@ -38,7 +40,8 @@ const selected = computed(() => new Set(props.selectedKeys))
 
 const miniNodes = computed(() => {
   const f = frame.value
-  return props.model.nodes
+  const source = props.nodes ?? props.model?.nodes ?? []
+  return source
     .map((node) => {
       const pos = props.positions[node.key]
       if (!pos) return null
