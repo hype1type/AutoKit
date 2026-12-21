@@ -83,26 +83,21 @@ vi.mock('../src/ui/feedback', () => ({
 
 const stubs = {
   DrawingMetaDialog: true,
-  ExpandedBoard: true,
-  HarnessTopologyView: {
-    props: ['board', 'frame', 'zoom', 'pan', 'stageSize', 'dark', 'exporting', 'drawingMeta', 'selectedHouseId', 'branchFocus', 'spliceFocus', 'checked', 'flagged', 'trace', 'linkStyle'],
-    template: '<div class="topology-stub" :data-houses="board.houses.length" />'
-  },
-  TreeCanvas: {
-    props: ['nodes', 'segments', 'problems', 'connectors', 'busy', 'editable', 'selectedId'],
-    template: '<div class="panel route-tree-stub" />'
-  },
   SchematicBoardContextMenu: true,
   SchematicBoardMinimap: true,
   SchematicBoardRulers: true
 }
 
+function fakeResizeObserver(): void {
+  ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+    observe(): void {}
+    disconnect(): void {}
+  }
+}
+
 describe('线束图画板工作台', () => {
-  it('默认是线束图（旧风格），走向编辑独立，拓扑图是 SVG 卡片场景', async () => {
-    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
-      observe(): void {}
-      disconnect(): void {}
-    }
+  it('单页现代线束图：端子线 / 原理图双模式，结构编辑并入同一画板', async () => {
+    fakeResizeObserver()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
@@ -112,48 +107,40 @@ describe('线束图画板工作台', () => {
     await flushPromises()
 
     expect(wrapper.find('.hb-workbench').exists()).toBe(true)
-    const tabs = wrapper.findAll('.sub-switch button').map((b) => b.text())
-    expect(tabs).toEqual(['线束图', '走向', '拓扑图'])
+    // 不再有「线束图 / 走向 / 拓扑图」三页签，改为接插件双显示模式
+    expect(wrapper.findAll('.sub-switch')).toHaveLength(0)
+    const modes = wrapper.findAll('.hb-mode-switch button').map((b) => b.text())
+    expect(modes).toEqual(['端子线', '原理图'])
 
-    // 默认线束图：旧线束图模型里有一台接插件，工具栏不再提供结构编辑
-    expect(wrapper.findAll('.topology-stub')).toHaveLength(1)
-    expect(wrapper.find('.topology-stub').attributes('data-houses')).toBe('1')
-    expect(wrapper.findAll('button').some((b) => b.text() === '加节点')).toBe(false)
-    expect(wrapper.findAll('button').some((b) => b.text() === '去走向编辑')).toBe(true)
-
-    // 切到拓扑图：上一版 SVG 场景卡片回来
-    const topologyTab = wrapper.findAll('.sub-switch button').find((b) => b.text() === '拓扑图')!
-    await topologyTab.trigger('click')
-    await nextTick()
-    await flushPromises()
+    // 默认端子线：公共画板 SVG 场景，节点按 terminal 模式渲染
     expect(wrapper.find('.hb-scene-svg').exists()).toBe(true)
     expect(wrapper.findAll('.harness-scene-node').length).toBeGreaterThan(0)
-    expect(wrapper.findAll('.topology-stub')).toHaveLength(0)
+    expect(wrapper.find('.harness-scene-node.mode-terminal').exists()).toBe(true)
+    expect(wrapper.find('.pin-row').exists()).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text() === '去走向编辑')).toBe(false)
 
-    // 切到走向：左侧仍是结构列表，右侧变成结构检查器，可加节点
-    const routeTab = wrapper.findAll('.sub-switch button').find((b) => b.text() === '走向')!
-    expect(routeTab.exists()).toBe(true)
-    await routeTab.trigger('click')
+    // 切原理图：同一场景、同一节点，只换成孔位表绘制
+    const schematicBtn = wrapper.findAll('.hb-mode-switch button').find((b) => b.text() === '原理图')!
+    await schematicBtn.trigger('click')
     await nextTick()
-    expect(wrapper.find('.hb-route').exists()).toBe(true)
-    expect(wrapper.find('.hb-route .panel').exists()).toBe(true)
-    expect(wrapper.text()).toContain('拖节点＝挂到它下面')
+    expect(wrapper.find('.harness-scene-node.mode-schematic').exists()).toBe(true)
+    expect(wrapper.find('.harness-scene-node.mode-terminal').exists()).toBe(false)
 
-    const addBtn = wrapper.findAll('button').find((b) => b.text() === '加节点')!
+    // 结构编辑并入本页：打开后出现编辑条，可加分支点并产生未保存改动
+    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await editBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.hb-editbar').exists()).toBe(true)
+    const addBtn = wrapper.findAll('.hb-editbar button').find((b) => b.text() === '加分支点')!
     expect(addBtn.attributes('disabled')).toBeUndefined()
     await addBtn.trigger('click')
     await nextTick()
     expect(wrapper.text()).toContain('结构有改动')
-    expect(wrapper.find('button.primary').text()).toContain('保存结构')
-    expect(wrapper.find('.route-tree-stub').attributes('data-nodes')).toBeUndefined()
-    expect((wrapper.vm as unknown as { nodes?: unknown[] }).nodes?.length ?? 0).toBeGreaterThanOrEqual(0)
+    expect(wrapper.findAll('.hb-editbar button').some((b) => b.text().includes('保存结构'))).toBe(true)
   })
 
   it('线束图里勾「只看此回路」保留已选功能，不清空 range', async () => {
-    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
-      observe(): void {}
-      disconnect(): void {}
-    }
+    fakeResizeObserver()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
       global: { stubs }
