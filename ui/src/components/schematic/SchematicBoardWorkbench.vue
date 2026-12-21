@@ -98,6 +98,7 @@ const selection = ref<BoardSelection>(null)
 const selectedNodeKeys = ref<string[]>([])
 const focusNet = ref('')
 const stageRef = ref<HTMLElement | null>(null)
+const marqueeBoxRef = ref<HTMLElement | null>(null)
 const svgRef = ref<SVGSVGElement | null>(null)
 const showGrid = ref(false)
 const showRulers = ref(true)
@@ -275,8 +276,9 @@ function finishDrag(updates: Record<string, BoardPoint>): void {
     suppressClick = false
   }, 0)
 }
-const { marqueeMode, marqueeRect, start: startMarquee, cancel: cancelMarquee } = useBoardMarquee({
+const { marqueeMode, start: startMarquee, cancel: cancelMarquee } = useBoardMarquee({
   stage: () => stageRef.value,
+  marqueeBox: () => marqueeBoxRef.value,
   zoom: () => zoom.value,
   pan: () => pan.value,
   nodes: () => visibleNodes.value,
@@ -867,7 +869,6 @@ onBeforeUnmount(() => {
             :has-active-net="Boolean(activeNet)"
             :wire-tags-by-end="wireTagsByEnd"
             :guides="guides"
-            :marquee-rect="marqueeRect"
             @pick="onPick"
             @focus-net="pickNet"
             @pick-wire="selectWire"
@@ -887,6 +888,14 @@ onBeforeUnmount(() => {
             :palette="palette"
           />
         </svg>
+
+        <!-- 框选选框：屏幕坐标 HTML 浮层，拖动时由 useBoardMarquee 直接更新样式 -->
+        <div
+          ref="marqueeBoxRef"
+          class="marquee-box"
+          aria-hidden="true"
+          :style="{ color: palette.accent }"
+        ></div>
 
         <SchematicBoardSearch ref="searchRef" :model="model" @pick="locateSearchHit" />
 

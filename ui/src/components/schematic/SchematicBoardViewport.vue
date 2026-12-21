@@ -5,7 +5,7 @@
  */
 import { computed } from 'vue'
 
-import type { BoardGuides, BoardBox } from '../../ui/boardArrange'
+import type { BoardGuides } from '../../ui/boardArrange'
 import type { DrawingMeta } from '../../ui/drawingSheet'
 import type { BoardModel, BoardNode, BoardView } from '../../ui/schematicBoard'
 import type { BoardGeometry, BoardPositions, RenderedBoardEdge } from '../../ui/schematicBoardLayout'
@@ -48,7 +48,6 @@ const props = defineProps<{
   hasActiveNet: boolean
   wireTagsByEnd: Record<string, { id: string; no: string }[]>
   guides: BoardGuides
-  marqueeRect: BoardBox | null
 }>()
 
 const emit = defineEmits<{
@@ -273,20 +272,5 @@ function isNodeSelected(key: string): boolean {
       />
     </g>
 
-    <!-- 框选选框（世界坐标，随画布缩放平移） -->
-    <rect
-      v-if="marqueeRect && !isNetTable"
-      class="marquee-box"
-      pointer-events="none"
-      :x="Math.min(marqueeRect.x1, marqueeRect.x2)"
-      :y="Math.min(marqueeRect.y1, marqueeRect.y2)"
-      :width="Math.abs(marqueeRect.x2 - marqueeRect.x1)"
-      :height="Math.abs(marqueeRect.y2 - marqueeRect.y1)"
-      fill="none"
-      :stroke="palette.accent"
-      stroke-width="1"
-      stroke-dasharray="6 4"
-      vector-effect="non-scaling-stroke"
-    />
-  </g>
+      </g>
 </template>

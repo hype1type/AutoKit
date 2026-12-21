@@ -164,8 +164,15 @@
 .board-svg .stage-bg {
   cursor: default;
 }
-.board-svg .marquee-box {
+.board-stage .marquee-box {
+  position: absolute;
+  z-index: 6;
+  display: none;
+  box-sizing: border-box;
+  border: 1px dashed currentColor;
+  background: transparent;
   pointer-events: none;
+  will-change: left, top, width, height;
 }
 .board-grid,
 .snap-guides {
