@@ -16,15 +16,23 @@ const props = defineProps<{
   x: number
   y: number
   selected: boolean
+  /** 锁定节点：不可拖动 / 对齐 / 微调，右上角显示小锁。 */
+  locked?: boolean
   selectedPin: string
   palette: SchematicPalette
-  /** block = 模块化图纸卡片：孔位右侧显示对应线号。 */
+  /** block = 模块化图纸卡片（保留为变体样式）；所有视图的孔位右侧都显示可点击线号标签。 */
   variant?: 'default' | 'block'
-  wireLabels?: Record<string, string>
+  /** 孔位 key（`节点key#孔号`）→ 该孔接出的导线（通常一根）。 */
+  wireTags?: Record<string, { id: string; no: string }[]>
+  selectedWireId?: string
+  activeWireIds?: string[]
+  /** 并接点位于当前追踪通路上时，在节点外圈加提示环。 */
+  chainActive?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'pick-pin', key: string, pin: string): void
+  (e: 'pick-wire', id: string): void
 }>()
 
 const rowRows = computed(() => (props.node.kind === 'connector' ? props.node.rows : []))
@@ -77,6 +85,12 @@ const fnKindText = computed(() => {
   if (fn.value?.kind === 'fuseBox') return '配电盒对外端口'
   return fn.value?.kind ? `${functionalKindLabel(fn.value.kind)} · 对外端口` : ''
 })
+const spliceCode = computed(() => short(props.node.code, 8))
+/** 并接点名牌随编号收窄，不再固定撑满整块；短编号不会顶着一个大空胶囊。 */
+const spliceLabelW = computed(() =>
+  Math.max(44, Math.min(props.node.width - 20, spliceCode.value.length * 7.2 + 20))
+)
+const spliceLabelX = computed(() => (props.node.width - spliceLabelW.value) / 2)
 const fnY = computed(() => BOARD_HEADER_H + Math.max(1, rowRows.value.length) * BOARD_ROW_H + 2)
 const fnH = computed(() => functionalBlockHeight(fn.value ?? undefined))
 
@@ -93,10 +107,29 @@ function positionText(pos: { name?: string; closed?: [string, string][] }): stri
 function short(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
+
+function wireTagsAt(pin: string): { id: string; no: string }[] {
+  return props.wireTags?.[`${props.node.key}#${pin}`] ?? []
+}
+
+function tagWidth(no: string): number {
+  return Math.max(34, Math.min(84, no.length * 5.8 + 12))
+}
+
+/** 多根线落在同一个孔时从右向左排，第一枚贴齐孔位行右边缘。 */
+function tagLeft(tags: { id: string; no: string }[], index: number): number {
+  let cursor = props.node.width - 8
+  for (let i = 0; i < index; i++) cursor -= tagWidth(tags[i].no) + 3
+  return cursor - tagWidth(tags[index].no)
+}
+
+function tagActive(id: string): boolean {
+  return (props.activeWireIds ?? []).includes(id)
+}
 </script>
 
 <template>
-  <g :transform="`translate(${x} ${y})`" class="board-node" :data-node="node.key">
+  <g :transform="`translate(${x} ${y})`" class="board-node" :class="{ locked }" :data-node="node.key">
     <title>{{ titleText }}</title>
 
     <!-- 接插件：表头 + 孔位行 -->
@@ -187,15 +220,36 @@ function short(text: string, max: number): string {
             :fill="row.signal ? palette.text : palette.faint"
             font-size="9.8"
           >{{ short(row.signal || row.desc || '—', variant === 'block' ? 13 : 18) }}</text>
-          <text
-            v-if="variant === 'block' && wireLabels?.[`${node.key}#${row.pin}`]"
-            :x="node.width - 9"
-            :y="BOARD_HEADER_H + idx * BOARD_ROW_H + 14.4"
-            text-anchor="end"
-            :fill="palette.muted"
-            font-size="8.4"
-            class="mono"
-          >{{ short(wireLabels[`${node.key}#${row.pin}`], 8) }}</text>
+          <g v-if="wireTagsAt(row.pin).length > 0" class="pin-wire-tags">
+            <g
+              v-for="(tag, ti) in wireTagsAt(row.pin)"
+              :key="tag.id"
+              class="pin-wire-tag"
+              :class="{ selected: selectedWireId === tag.id, active: tagActive(tag.id) }"
+              :transform="`translate(${tagLeft(wireTagsAt(row.pin), ti)} ${BOARD_HEADER_H + idx * BOARD_ROW_H + 3})`"
+              @pointerdown.stop
+              @click.stop="emit('pick-wire', tag.id)"
+            >
+              <title>{{ selectedWireId === tag.id ? '点击收起' : '点击追踪' }} {{ tag.no }} 通路（沿并接点查到最终孔位）</title>
+              <rect
+                :width="tagWidth(tag.no)"
+                height="16"
+                rx="8"
+                :fill="selectedWireId === tag.id ? palette.accent : tagActive(tag.id) ? palette.accentSoft : palette.chipBg"
+                :stroke="selectedWireId === tag.id || tagActive(tag.id) ? palette.accent : palette.border"
+                stroke-width="0.9"
+              />
+              <text
+                :x="tagWidth(tag.no) / 2"
+                y="11.3"
+                text-anchor="middle"
+                :fill="selectedWireId === tag.id ? palette.paper : tagActive(tag.id) ? palette.accent : palette.muted"
+                font-size="8.6"
+                font-weight="700"
+                class="mono"
+              >{{ short(tag.no, 7) }}</text>
+            </g>
+          </g>
           <text
             v-else-if="variant === 'block' && (row.fuse || row.ground)"
             :x="node.width - 9"
@@ -327,36 +381,55 @@ function short(text: string, max: number): string {
       </g>
     </template>
 
-    <!-- 并接点：实心节点 + 名称 -->
+    <!-- 并接点：小圆角工程名牌 + 压接实心点 -->
     <template v-else-if="node.kind === 'splice'">
-      <rect
-        x="14"
-        y="-10"
-        :width="node.width - 28"
-        height="19"
-        rx="9.5"
-        :fill="palette.panel"
-        :stroke="selected ? palette.accent : palette.border"
+      <line
+        :x1="node.width / 2"
+        y1="8"
+        :x2="node.width / 2"
+        y2="14"
+        :stroke="selected ? palette.accent : palette.borderStrong"
         stroke-width="1"
+      />
+      <rect
+        :x="spliceLabelX"
+        y="-12"
+        :width="spliceLabelW"
+        height="20"
+        rx="3.5"
+        :fill="selected ? palette.accentSoft : palette.panelAlt"
+        :stroke="selected ? palette.accent : palette.borderStrong"
+        :stroke-width="selected ? 1.5 : 1"
+        class="splice-label"
       />
       <text
         :x="node.width / 2"
-        y="3.2"
+        y="2.4"
         text-anchor="middle"
-        :fill="palette.text"
+        :fill="selected ? palette.accent : palette.text"
         font-size="10"
         font-weight="700"
         class="mono"
-      >{{ short(node.code, 8) }}</text>
+      >{{ spliceCode }}</text>
+      <circle
+        v-if="chainActive"
+        :cx="node.width / 2"
+        cy="20"
+        r="11.5"
+        fill="none"
+        :stroke="palette.warn"
+        stroke-width="1.8"
+        stroke-dasharray="4 3"
+      />
       <circle
         :cx="node.width / 2"
         cy="20"
-        r="6.4"
-        fill="none"
-        :stroke="palette.junction"
-        stroke-width="2"
+        r="5.8"
+        :fill="palette.panel"
+        :stroke="selected ? palette.accent : palette.junction"
+        stroke-width="1.9"
       />
-      <circle :cx="node.width / 2" cy="20" r="2.4" :fill="palette.junction" />
+      <circle :cx="node.width / 2" cy="20" r="2.3" :fill="selected ? palette.accent : palette.junction" />
     </template>
 
     <!-- 保险丝 -->
@@ -401,6 +474,17 @@ function short(text: string, max: number): string {
       />
       <text :x="node.width / 2" y="59" text-anchor="middle" :fill="palette.text" font-size="10.5" font-weight="700" class="mono">{{ short(node.code, 10) }}</text>
     </template>
+
+    <g
+      v-if="locked"
+      class="node-lock"
+      :transform="`translate(${node.width - 8} ${node.kind === 'splice' ? 6 : 8})`"
+    >
+      <title>已锁定：右键或 Ctrl+L 解锁</title>
+      <circle r="7.5" :fill="palette.panelAlt" :stroke="palette.border" stroke-width="0.9" />
+      <path d="M -2.4 -0.4 v -2.1 a 2.4 2.4 0 0 1 4.8 0 v 2.1" fill="none" :stroke="palette.muted" stroke-width="1.25" />
+      <rect x="-3.2" y="-0.4" width="6.4" height="5.1" rx="1.1" :fill="palette.muted" />
+    </g>
   </g>
 </template>
 
@@ -410,6 +494,10 @@ function short(text: string, max: number): string {
 }
 .board-node:active {
   cursor: grabbing;
+}
+.board-node.locked,
+.board-node.locked:active {
+  cursor: default;
 }
 .mono {
   font-family: var(--font-mono);
@@ -426,5 +514,11 @@ text {
 }
 .row-hit {
   cursor: pointer;
+}
+.pin-wire-tag {
+  cursor: pointer;
+}
+.pin-wire-tag:hover rect {
+  filter: brightness(0.97);
 }
 </style>

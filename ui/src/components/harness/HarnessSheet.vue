@@ -87,7 +87,8 @@ const html = computed(() =>
       bom: showBom.value,
       images: showImages.value,
       hideEmpty: hideEmpty.value
-    }
+    },
+    embed: true
   })
 )
 

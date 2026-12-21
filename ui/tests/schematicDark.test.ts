@@ -24,8 +24,8 @@ describe('图纸页深色模式', () => {
   })
 
   it('A3/模块图纸的导线色按当前纸色取，深色纸换对比底衬', () => {
-    const workbench = comp('SchematicBoardWorkbench.vue')
-    expect(workbench).toContain('wireColor(wire.color, palette.value.dark)')
+    const viewport = comp('SchematicBoardViewport.vue')
+    expect(viewport).toContain('wireColor(wire.color, props.palette.dark)')
     const net = comp('SchematicBoardNetTable.vue')
     expect(net).toContain('wireColor(name, props.palette.dark)')
     expect(net).toContain('wireHalo(wireStroke(wire), props.palette)')

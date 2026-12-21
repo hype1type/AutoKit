@@ -6,10 +6,10 @@ import {
   fitWireAnnotation,
   truncateSignal,
   wireColorCode,
+  wireLabelLines,
+  wireLabelSize,
   wireSizeText
 } from '../src/ui/wireAnnotation'
-import { applyCrossingBridges, type RoutedSegment } from '../src/ui/schematicBoardRouter'
-import type { RenderedBoardEdge } from '../src/ui/schematicBoardLayout'
 
 describe('wireAnnotation (2.4 / AN-01～AN-05)', () => {
   const levels = buildWireAnnotation({ no: 'W0001', size: 75, color: '红', color2: '白', signal: 'KL30', tableRow: 3 })
@@ -45,31 +45,11 @@ describe('wireAnnotation (2.4 / AN-01～AN-05)', () => {
     expect(truncateSignal('前照灯远光控制', 40, 10)).toBe('前照灯…')
     expect(truncateSignal('KL30', 100, 10)).toBe('KL30')
   })
-})
 
-describe('跨线桥 (2.5 / LG-02)', () => {
-  const edge = (wireId: string, fromKey: string, toKey: string) =>
-    ({ wireId, fromKey, toKey, pinFrom: '', pinTo: '' }) as unknown as RenderedBoardEdge
-
-  it('不相连导线的十字交叉在横线上生成向上凸的桥，竖线不画', () => {
-    const edges = [edge('w1', 'A', 'B'), edge('w2', 'C', 'D')]
-    const segments: RoutedSegment[] = [
-      { x1: 0, y1: 50, x2: 200, y2: 50, route: 0 },
-      { x1: 120, y1: 0, x2: 120, y2: 150, route: 1 }
-    ]
-    applyCrossingBridges(edges, segments)
-    expect(edges[0].bridges).toEqual([{ x: 120, y: 50, axis: 'h' }])
-    expect(edges[1].bridges).toBeUndefined()
-  })
-
-  it('同一条线、共享端点和贴着端点的交叉不算跨线', () => {
-    const edges = [edge('w1', 'A', 'B'), edge('w1', 'C', 'D'), edge('w2', 'A', 'E')]
-    const segments: RoutedSegment[] = [
-      { x1: 0, y1: 50, x2: 200, y2: 50, route: 0 },
-      { x1: 120, y1: 0, x2: 120, y2: 150, route: 1 },
-      { x1: 0, y1: 0, x2: 0, y2: 150, route: 2 }
-    ]
-    applyCrossingBridges(edges, segments)
-    expect(edges.every((e) => !e.bridges)).toBe(true)
+  it('线号标签拆成两行：线号一行，截面积/颜色/信号一行；只有线号时保持一行', () => {
+    expect(wireLabelLines('W0001 0.75 R/W KL30')).toEqual(['W0001', '0.75 R/W KL30'])
+    expect(wireLabelLines('W0001')).toEqual(['W0001'])
+    expect(wireLabelSize('W0001 0.75 R/W KL30', 10).height).toBe(28)
+    expect(wireLabelSize('W0001', 10).height).toBe(18)
   })
 })

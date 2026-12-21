@@ -9,7 +9,8 @@
  *
  * 页面**只读**：图是导线表、孔位表、电源、走向数据的视图。想改数据请回线束清单。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import {
@@ -49,6 +50,7 @@ import { VIEW_SCOPE_NOTES } from '../ui/schematicBoardCopy'
 import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '../ui/schematic'
 import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSearch'
 import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
+import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 
 type ViewMode = 'functional' | 'wire' | BoardView
 type Section = 'schematic' | 'harness' | 'export'
@@ -86,6 +88,7 @@ const section = ref<Section>('schematic')
 const mode = ref<ViewMode>(props.initialMode)
 const harnesses = ref<HarnessRow[]>([])
 const harnessId = ref('')
+let committedHarnessId = ''
 const doc = ref<SchematicDoc | null>(null)
 /** 图纸属性来源：整束 meta（标题栏 / 修订记录）。 */
 const boardDoc = ref<HarnessDoc | null>(null)
@@ -112,7 +115,27 @@ const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {}
 const boardBusy = ref(false)
 const boardKey = ref(0)
 const layoutSaving = ref(false)
+const boardDirty = ref(false)
 let boardSeq = 0
+
+function isBoardMode(value: ViewMode): value is BoardView {
+  return value === 'sheet' || value === 'blocks' || value === 'lanes'
+}
+async function confirmDiscardBoard(
+  message = '原理图版面有未保存的改动，离开后这些改动会丢失。'
+): Promise<boolean> {
+  if (!boardDirty.value) return true
+  try {
+    await ElMessageBox.confirm(message, '未保存的版面', {
+      confirmButtonText: '放弃改动并离开',
+      cancelButtonText: '留在这里',
+      type: 'warning'
+    })
+    return true
+  } catch {
+    return false
+  }
+}
 
 // 线束图 / 出图：各自按当前线束读盘，刷新时用计数戳让子组件重读
 const harnessBoardKey = ref(0)
@@ -266,6 +289,7 @@ async function boot(): Promise<void> {
   if (!harnesses.value.length) return
   const wanted = harnesses.value.find((item) => item.id === props.initialHarness)
   harnessId.value = wanted?.id ?? harnesses.value[0].id
+  committedHarnessId = harnessId.value
   loadCurrent(harnessId.value)
 }
 
@@ -309,21 +333,40 @@ function ensureSchematic(): void {
 }
 
 /** 切换板块：当前线束不变；切回原理图时按需补读数据，线束图 / 出图由子组件按 harnessId 自己读。 */
-function setSection(next: Section): void {
+async function setSection(next: Section): Promise<void> {
   if (section.value === next) return
+  if (section.value === 'schematic' && isBoardMode(mode.value) && boardDirty.value) {
+    if (!(await confirmDiscardBoard())) return
+    boardDirty.value = false
+  }
   section.value = next
   if (next === 'schematic') ensureSchematic()
 }
 
 /** 切换原理图子视图：当前视图数据没读过才补读，重复切换不重读。 */
-function setMode(next: ViewMode): void {
+async function setMode(next: ViewMode): Promise<void> {
   if (mode.value === next) return
+  const leavingBoard = isBoardMode(mode.value) && !isBoardMode(next)
+  if (leavingBoard && boardDirty.value) {
+    if (!(await confirmDiscardBoard())) return
+    boardDirty.value = false
+  }
   mode.value = next
   ensureSchematic()
 }
 
 /** 换线束：清空下钻栈与原理图缓存；当前板块按需重读（子组件监听 harnessId）。 */
-function onHarness(id: string): void {
+async function onHarness(id: string): Promise<void> {
+  if (id === committedHarnessId) return
+  if (section.value === 'schematic' && isBoardMode(mode.value) && boardDirty.value) {
+    if (!(await confirmDiscardBoard())) {
+      harnessId.value = committedHarnessId
+      return
+    }
+    boardDirty.value = false
+  }
+  committedHarnessId = id
+  harnessId.value = id
   history.value = []
   doc.value = null
   board.value = null
@@ -354,7 +397,7 @@ function back(): void {
   void load(harnessId.value, prev.connectorId, { keepHistory: true })
 }
 
-function refresh(): void {
+async function reloadCurrent(): Promise<void> {
   if (section.value === 'harness') {
     if (harnessId.value) harnessBoardKey.value += 1
     return
@@ -369,6 +412,15 @@ function refresh(): void {
   } else {
     void loadBoard(harnessId.value)
   }
+}
+
+async function refresh(): Promise<void> {
+  if (section.value === 'schematic' && isBoardMode(mode.value) && boardDirty.value) {
+    const ok = await confirmDiscardBoard('刷新会重新读取已保存的版面，未保存的版面改动会丢失。')
+    if (!ok) return
+    boardDirty.value = false
+  }
+  await reloadCurrent()
 }
 
 /** 当前这张图能不能直接选中这个对象（能就别重读）。 */
@@ -429,12 +481,25 @@ async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
   }
 }
 
-onMounted(boot)
-// 独立窗口：切回窗口时重读当前视图（不重读原理图之外的板块，也不动缩放 / 模式）
+async function boardLeaveGuard(): Promise<boolean> {
+  if (!boardDirty.value) return true
+  const ok = await confirmDiscardBoard()
+  if (ok) boardDirty.value = false
+  return ok
+}
+
+onMounted(() => {
+  setLeaveGuard(boardLeaveGuard)
+  void boot()
+})
+onBeforeUnmount(() => clearLeaveGuard(boardLeaveGuard))
+// 独立窗口：切回窗口时重读当前视图（版面有未保存改动时不覆盖草稿，也不动缩放 / 模式）
 watch(
   () => props.reloadKey,
   (next, prev) => {
-    if (next !== prev && props.standalone) refresh()
+    if (next === prev || !props.standalone) return
+    if (section.value === 'schematic' && isBoardMode(mode.value) && boardDirty.value) return
+    void reloadCurrent()
   }
 )
 </script>
@@ -572,6 +637,7 @@ watch(
         :saving="layoutSaving"
         :meta="drawingMeta"
         @save-layout="onSaveLayout"
+        @dirty-change="boardDirty = $event"
         @navigate="navigateEdit"
         @open-meta="metaOpen = true"
       />

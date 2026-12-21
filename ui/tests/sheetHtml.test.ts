@@ -203,4 +203,17 @@ describe('图纸文档 HTML', () => {
     expect(html).toContain('class="no-drawing"')
     expect(html).toContain('id="sec-pins"')
   })
+
+  it('预览嵌入模式不显示文档自带顶栏，导出件仍保留完整顶栏', () => {
+    const preview = buildSheetHtml(input({ embed: true }))
+    expect(preview).toContain('data-embed="1"')
+    expect(preview).not.toContain('class="topbar"')
+    expect(preview).not.toContain('id="printBtn"')
+    expect(preview).toContain('class="workspace"')
+    expect(preview).toContain('id="viewer"')
+    const exported = buildSheetHtml(input())
+    expect(exported).not.toContain('data-embed="1"')
+    expect(exported).toContain('class="topbar"')
+    expect(exported).toContain('id="printBtn"')
+  })
 })

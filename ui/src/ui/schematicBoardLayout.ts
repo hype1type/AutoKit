@@ -56,8 +56,6 @@ export interface RenderedBoardEdge {
   no: string
   label: string
   color: string
-  /** 2.5：与其它边交叉处的半圆跨线桥（横线向上凸 / 竖线向右凸）。 */
-  bridges?: { x: number; y: number; axis: 'h' | 'v' }[]
 }
 
 function blockZones(model: BoardModel, width: number, height: number): BoardZone[] {

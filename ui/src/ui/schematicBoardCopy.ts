@@ -9,15 +9,15 @@ export function boardViewTitle(
   lanesMode: 'lanes' | 'nets'
 ): { strong: string; text: string } {
   if (view === 'sheet') {
-    return { strong: '图纸工作台', text: 'A3 横向 · 传统电气原理图 · 拖动元件调版面 · 适合打印导出' }
+    return { strong: '图纸工作台', text: 'A3 横向 · 传统电气原理图 · 默认只显示线号标签 · 点线号展开整条通路' }
   }
   if (view === 'blocks') {
-    return { strong: '模块化图纸', text: '四区模块 · 电源保护 / 主接插件 / 并接分配 / 负载 · 拖动调整' }
+    return { strong: '模块化图纸', text: '四区模块 · 电源保护 / 主接插件 / 并接分配 / 负载 · 点孔位线号追踪通路' }
   }
   if (lanesMode === 'nets') {
     return { strong: '网络优先 · 轨道图', text: '主干在左、分支在右 · 线号挂在线路上 · 点网络定位卡片，点导线 / 端点看详情' }
   }
-  return { strong: '网络泳道', text: '按系统分层 · 点网络高亮链路 · 适合排查评审' }
+  return { strong: '网络泳道', text: '按系统分层 · 默认显示线号标签 · 点线号沿并接点追踪到最终孔位' }
 }
 
 export function boardExportStem(

@@ -5,9 +5,9 @@ import { computed } from 'vue'
 import type { RenderedBoardEdge } from '../../ui/schematicBoardLayout'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import { wireHalo } from '../../ui/schematicStyle'
-import { annotationWidth } from '../../ui/wireAnnotation'
+import { wireLabelSize } from '../../ui/wireAnnotation'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   edge: RenderedBoardEdge
   color: string
   labelVisible: boolean
@@ -16,7 +16,9 @@ const props = defineProps<{
   dimmed: boolean
   issue: boolean
   palette: SchematicPalette
-}>()
+  /** halo 整层垫底；line 只画导线；label 最后盖在所有线上面；main 兼容单组件全画。 */
+  phase?: 'halo' | 'line' | 'label' | 'main'
+}>(), { phase: 'main' })
 
 const emit = defineEmits<{
   (e: 'pick', id: string): void
@@ -34,25 +36,47 @@ const dash = computed(() => {
 })
 const active = computed(() => props.selected || props.focused)
 const opacity = computed(() => (props.dimmed ? 0.14 : 1))
-const labelWidth = computed(() => Math.max(30, annotationWidth(props.edge.label, 10) + 12))
+const labelSize = computed(() => wireLabelSize(props.edge.label, 10))
+const labelLines = computed(() => labelSize.value.lines)
+const labelHeight = computed(() => labelSize.value.height)
 const labelBox = computed(() => ({
-  x: props.edge.labelPoint.x - labelWidth.value / 2,
-  y: props.edge.labelPoint.y - 9,
-  w: labelWidth.value,
-  h: 18
+  x: props.edge.labelPoint.x - labelSize.value.width / 2,
+  y: props.edge.labelPoint.y - labelHeight.value / 2,
+  w: labelSize.value.width,
+  h: labelHeight.value
 }))
-const bridgeRadius = 5
-function bridgePath(x: number, y: number, axis: 'h' | 'v'): string {
-  return axis === 'h'
-    ? `M ${x - bridgeRadius} ${y} A ${bridgeRadius} ${bridgeRadius} 0 0 1 ${x + bridgeRadius} ${y}`
-    : `M ${x} ${y + bridgeRadius} A ${bridgeRadius} ${bridgeRadius} 0 0 1 ${x} ${y - bridgeRadius}`
-}
+/** 两行标签：第一行线号、第二行规格/信号；单行时保持原来的居中基线。 */
+const labelBaselines = computed(() =>
+  labelLines.value.length > 1
+    ? labelLines.value.map((_, index) => (index === 0 ? -2.5 : 9.5))
+    : [3.5]
+)
+const issueY = computed(
+  () => props.edge.labelPoint.y - (showLabel.value ? labelHeight.value / 2 + 5 : 0)
+)
 const showLabel = computed(() => props.edge.kind === 'wire' && (props.labelVisible || active.value))
 const interactive = computed(() => props.edge.kind === 'wire')
 </script>
 
 <template>
-  <g class="board-edge" :class="{ dimmed, interactive }" :data-edge="edge.key">
+  <g
+    v-if="phase === 'halo'"
+    class="board-edge-halo"
+    :data-edge="edge.key"
+    :opacity="opacity * 0.82"
+    pointer-events="none"
+  >
+    <path
+      v-if="interactive"
+      :d="edge.d"
+      fill="none"
+      :stroke="wireHalo(issue ? palette.error : kindColor, palette)"
+      :stroke-width="active ? 5.4 : 4"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+  <g v-if="phase !== 'halo' && phase !== 'label'" class="board-edge" :class="{ dimmed, interactive }" :data-edge="edge.key">
     <template v-if="interactive">
       <path
         :d="edge.d"
@@ -63,16 +87,6 @@ const interactive = computed(() => props.edge.kind === 'wire')
         stroke-linejoin="round"
         class="edge-hit"
         @click.stop="emit('pick', edge.wireId)"
-      />
-      <path
-        :d="edge.d"
-        fill="none"
-        :stroke="wireHalo(issue ? palette.error : kindColor, palette)"
-        :stroke-width="active ? 5.4 : 4"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        :opacity="opacity * 0.82"
-        pointer-events="none"
       />
     </template>
     <path
@@ -87,20 +101,15 @@ const interactive = computed(() => props.edge.kind === 'wire')
       :pointer-events="interactive ? 'stroke' : 'none'"
       class="edge-line"
     />
-    <!-- 2.5 / LG-02：与不相连导线交叉处画半圆跨线桥，先铺纸底把直线断开再画弧 -->
-    <g v-if="edge.bridges && edge.bridges.length > 0" :opacity="opacity" pointer-events="none">
-      <template v-for="(b, i) in edge.bridges" :key="i">
-        <circle :cx="b.x" :cy="b.y" :r="bridgeRadius + 0.4" :fill="palette.paper" />
-        <path
-          :d="bridgePath(b.x, b.y, b.axis)"
-          fill="none"
-          :stroke="issue ? palette.error : kindColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-        />
-      </template>
-    </g>
-    <g v-if="showLabel" :opacity="opacity" pointer-events="none">
+  </g>
+  <g
+    v-if="phase === 'label' || phase === 'main'"
+    class="board-edge-label"
+    :data-edge="edge.key"
+    :opacity="opacity"
+    pointer-events="none"
+  >
+    <g v-if="showLabel">
       <rect
         :x="labelBox.x"
         :y="labelBox.y"
@@ -112,18 +121,20 @@ const interactive = computed(() => props.edge.kind === 'wire')
         stroke-width="0.9"
       />
       <text
+        v-for="(line, index) in labelLines"
+        :key="index"
         :x="edge.labelPoint.x"
-        :y="edge.labelPoint.y + 3.5"
+        :y="edge.labelPoint.y + (labelBaselines[index] ?? 3.5)"
         text-anchor="middle"
         :fill="issue ? palette.error : palette.text"
         font-size="10"
         class="mono"
-      >{{ edge.label }}</text>
+      >{{ line }}</text>
     </g>
     <circle
       v-if="issue"
       :cx="edge.labelPoint.x"
-      :cy="edge.labelPoint.y - (showLabel ? 14 : 0)"
+      :cy="issueY"
       r="5"
       :fill="palette.error"
       pointer-events="none"
@@ -131,7 +142,7 @@ const interactive = computed(() => props.edge.kind === 'wire')
     <text
       v-if="issue"
       :x="edge.labelPoint.x"
-      :y="edge.labelPoint.y - (showLabel ? 14 : 0) + 3"
+      :y="issueY + 3"
       text-anchor="middle"
       fill="#fff"
       font-size="8.5"

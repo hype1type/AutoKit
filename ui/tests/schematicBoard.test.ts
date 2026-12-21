@@ -21,7 +21,8 @@ const mocks = vi.hoisted(() => ({
   toastOk: vi.fn(),
   requestNav: vi.fn(),
   harnessProject: vi.fn(() => 'p-0003'),
-  openSchematicWindow: vi.fn(async () => true)
+  openSchematicWindow: vi.fn(async () => true),
+  uiExtra: new Map<string, unknown>()
 }))
 
 vi.mock('../src/api/harness', () => ({
@@ -45,6 +46,17 @@ vi.mock('../src/api/schematic', () => ({
   saveSchematicLayout: mocks.saveSchematicLayout
 }))
 vi.mock('../src/ui/feedback', () => ({ toastError: mocks.toastError, toastOk: mocks.toastOk }))
+vi.mock('../src/api/uiExtra', () => ({
+  uiExtraGet: vi.fn(async (key: string) => {
+    if (!mocks.uiExtra.has(key)) return null
+    return JSON.parse(JSON.stringify(mocks.uiExtra.get(key)))
+  }),
+  uiExtraSet: vi.fn(async (key: string, value: unknown) => {
+    if (value === null) mocks.uiExtra.delete(key)
+    else mocks.uiExtra.set(key, JSON.parse(JSON.stringify(value)))
+    return value
+  })
+}))
 vi.mock('../src/ui/schematicExport', () => ({
   exportSchematicSvg: vi.fn(),
   exportSchematicPng: vi.fn(),
@@ -298,6 +310,7 @@ describe('原理图模型与布局', () => {
 describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.uiExtra.clear()
     mocks.listHarness.mockResolvedValue([{ id: 'h-0001', code: 'HX-0102', name: '右风道线束', connectorCount: 2, remark: '' }])
     mocks.loadHarness.mockResolvedValue(harness)
     mocks.harnessWires.mockResolvedValue(wires)
@@ -433,13 +446,23 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
   it('点导线进检查器；自动排布后可保存图纸 / 模块 / 泳道三套版面', async () => {
     const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
     await flushPromises()
-    const hit = wrapper.find('.edge-hit')
-    expect(hit.exists()).toBe(true)
-    await hit.trigger('click')
+    // 默认只显示孔位线号标签，不绘制连线；点线号后展开整条通路并进检查器
+    expect(wrapper.find('.edge-hit').exists()).toBe(false)
+    const tag = wrapper.find('.pin-wire-tag')
+    expect(tag.exists()).toBe(true)
+    await tag.trigger('click')
+    expect(wrapper.find('.edge-hit').exists()).toBe(true)
     expect(wrapper.find('[data-card="wire"]').text()).toContain('W01')
 
     const autoBtn = wrapper.findAll('.tb-btn').find((b) => b.text() === '自动排布')!
     await autoBtn.trigger('click')
+    await flushPromises()
+    // 自动排布先确认，并保留当前版面为可恢复版本
+    const confirmBtn = document.querySelector('.el-message-box__btns .el-button--primary') as HTMLElement | null
+    expect(confirmBtn).not.toBeNull()
+    confirmBtn!.click()
+    await flushPromises()
+    expect(wrapper.findAll('.tb-btn').some((b) => b.text() === '撤销排布')).toBe(true)
     const saveBtn = wrapper.findAll('.tb-btn').find((b) => b.text().includes('保存版面'))!
     expect(saveBtn.attributes('disabled')).toBeUndefined()
     await saveBtn.trigger('click')
@@ -451,6 +474,84 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(Object.keys(layout.blocks).length).toBe(5)
     expect(Object.keys(layout.lanes).length).toBe(5)
     expect(mocks.toastOk).toHaveBeenCalled()
+  })
+
+  it('搜索能定位线号；锁定后方向键不移动，解锁后微调会让版面变脏', async () => {
+    const wrapper = mount(SchematicView, {
+      props: { initialMode: 'sheet' as const },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    await wrapper.findAll('.tb-btn').find((b) => b.text() === '搜索')!.trigger('click')
+    const input = wrapper.find('.board-search .search-input')
+    await input.setValue('W01')
+    await flushPromises()
+    expect(wrapper.find('.search-hit').exists()).toBe(true)
+    await wrapper.find('.search-hit').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-card="wire"]').text()).toContain('W01')
+    expect(wrapper.find('.edge-hit').exists()).toBe(true)
+
+    const node = wrapper.find('.board-node[data-node="conn:c-0001"]')
+    await node.trigger('click')
+    await wrapper.findAll('.tb-btn').find((b) => b.text().startsWith('锁定/解锁'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.board-node.locked .node-lock').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    await flushPromises()
+    expect(wrapper.find('.dirty-dot').exists()).toBe(false)
+    await wrapper.findAll('.tb-btn').find((b) => b.text().startsWith('解锁全部'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.node-lock').exists()).toBe(false)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    await flushPromises()
+    expect(wrapper.find('.dirty-dot').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('右键菜单可锁定节点，小地图可开关，版面模板可保存并套用', async () => {
+    const wrapper = mount(SchematicView, {
+      props: { initialMode: 'sheet' as const },
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(wrapper.find('.board-minimap').exists()).toBe(true)
+    await wrapper.findAll('.tb-btn').find((b) => b.text() === '小地图')!.trigger('click')
+    expect(wrapper.find('.board-minimap').exists()).toBe(false)
+    await wrapper.findAll('.tb-btn').find((b) => b.text() === '小地图')!.trigger('click')
+    expect(wrapper.find('.board-minimap').exists()).toBe(true)
+
+    const node = wrapper.find('.board-node[data-node="conn:c-0001"]')
+    await node.trigger('contextmenu', { clientX: 120, clientY: 120 })
+    await flushPromises()
+    const menu = document.querySelector('.board-context-menu') as HTMLElement | null
+    expect(menu).not.toBeNull()
+    const lockBtn = [...menu!.querySelectorAll('.menu-item')].find((el) => el.textContent?.includes('锁定选中')) as HTMLElement
+    lockBtn.click()
+    await flushPromises()
+    expect(wrapper.find('.board-node.locked').exists()).toBe(true)
+
+    await wrapper.findAll('.tb-btn').find((b) => b.text() === '版面模板')!.trigger('click')
+    await flushPromises()
+    expect(document.querySelector('.tpl-dialog')).not.toBeNull()
+    const nameInput = document.querySelector('.tpl-save input') as HTMLInputElement
+    nameInput.value = '标准版面'
+    nameInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+    ;(document.querySelector('.tpl-save .tpl-btn.primary') as HTMLElement).click()
+    await flushPromises()
+    expect(document.querySelector('.tpl-row')?.textContent).toContain('标准版面')
+    ;(document.querySelector('.tpl-row .tpl-btn.primary') as HTMLElement).click()
+    await flushPromises()
+    const confirms = document.querySelectorAll('.el-message-box__btns .el-button--primary')
+    const confirm = confirms[confirms.length - 1] as HTMLElement | undefined
+    expect(confirm).not.toBeUndefined()
+    confirm!.click()
+    await flushPromises()
+    expect(wrapper.find('.dirty-dot').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('默认进入网表驱动的功能分页原理图，并保留旧走线模式入口', async () => {

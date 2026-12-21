@@ -55,6 +55,8 @@ export interface SheetInput {
   bom: BomRow | null
   images: SheetImage[]
   options: SheetOptions
+  /** 嵌在 CarRe「出图」页预览里时去掉文档自带顶栏，避免看起来像又套了一层主界面；导出文件仍带完整顶栏。 */
+  embed?: boolean
 }
 
 function esc(value: unknown): string {
@@ -301,16 +303,10 @@ export function buildSheetHtml(input: SheetInput): string {
   </div>`
     : ''
 
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(title || '线束图纸文档')}</title>
- <style>${sheetCss()}</style>
-</head>
-<body data-layout="both" class="${hasDrawing ? '' : 'no-drawing'}">
-<header class="topbar">
+  const embed = input.embed === true
+  const topbar = embed
+    ? ''
+    : `<header class="topbar">
   <div class="brand"><b>线束图纸文档</b><span>CarRe · 线束设计</span></div>
   <div class="top-title">
     <b>${esc(title || '未命名线束')}</b>
@@ -319,7 +315,18 @@ export function buildSheetHtml(input: SheetInput): string {
   <div class="spacer"></div>
   ${layoutSwitch}
   <button type="button" class="top-act primary" id="printBtn" title="打开打印预览：图纸与明细会按顺序排成可打印页面">打印 / 预览</button>
-</header>
+</header>`
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${esc(title || '线束图纸文档')}</title>
+ <style>${sheetCss()}</style>
+</head>
+<body data-layout="both"${embed ? ' data-embed="1"' : ''} class="${hasDrawing ? '' : 'no-drawing'}">
+${topbar}
 <main class="workspace" id="workspace">
   ${viewer}
   ${splitter}

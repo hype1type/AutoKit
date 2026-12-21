@@ -34,7 +34,7 @@
     <line x1="0" y1="28" x2="120" y2="28" stroke="#1f2430" stroke-width="2.4"/>
     <path d="M64,56 L64,34 A6,6 0 0 1 64,22 L64,0" fill="none" stroke="#1f2430" stroke-width="2.4"/>
     <text x="140" y="14" font-size="13" font-weight="600" fill="#1f2430">LG-02 跨线不相连</text>
-    <text x="140" y="33" font-size="11.5" fill="#3a4150">不画点；首选绕行，无法绕行时画半圆跨线桥（半径 ≥ 1.5×线宽）</text>
+    <text x="140" y="33" font-size="11.5" fill="#3a4150">不画点；当前设计不使用跨线桥，交叉导线直接正交通过</text>
     <text x="140" y="50" font-size="11" fill="#6b7280">黑白打印后仍须与 LG-01 可辨</text>
   </g>
 

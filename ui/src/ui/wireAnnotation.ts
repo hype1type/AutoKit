@@ -84,6 +84,23 @@ export function annotationWidth(text: string, fontPx = 10): number {
   return units * fontPx
 }
 
+/** 图面标签拆成两行：第一行线号，第二行规格 / 颜色 / 信号；没有后续信息时保持一行。 */
+export function wireLabelLines(text: string): string[] {
+  const trimmed = text.trim()
+  const match = trimmed.match(/^(\S+)\s+(.+)$/s)
+  return match ? [match[1], match[2].trim()] : [trimmed]
+}
+
+/** 标签外框尺寸（路由避让与边组件共用同一份口径，避免实际文字框和避让框不一致）。 */
+export function wireLabelSize(
+  text: string,
+  fontPx = 10
+): { width: number; height: number; lines: string[] } {
+  const lines = wireLabelLines(text)
+  const width = Math.max(30, ...lines.map((line) => annotationWidth(line, fontPx) + 12))
+  return { width, height: lines.length > 1 ? 28 : 18, lines }
+}
+
 /** AN-05：按可用宽度选最高等级；仍放不下就落到导线表行号。 */
 export function fitWireAnnotation(levels: WireAnnotationLevels, maxWidth: number, fontPx = 10): string {
   if (annotationWidth(levels.full, fontPx) <= maxWidth) return levels.full
