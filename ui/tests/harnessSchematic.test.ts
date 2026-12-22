@@ -312,6 +312,48 @@ describe('原理图式线束图层', () => {
     expect(wrapper.findAll('.hsl-pin-row')).toHaveLength(16)
     expect(wrapper.findAll('.hsl-terminal').length).toBeGreaterThan(0)
     expect(wrapper.find('.hsl-edges').exists()).toBe(true)
+
+    // 接插件行字段顺序与原理图一致：孔号 → 信号 → 线号
+    const rowHtml = wrapper.findAll('.hsl-pin-row')[0].html()
+    expect(rowHtml.indexOf('>1<')).toBeGreaterThan(-1)
+    expect(rowHtml.indexOf('>1<')).toBeLessThan(rowHtml.indexOf('>30<'))
+    expect(rowHtml.indexOf('>30<')).toBeLessThan(rowHtml.indexOf('>W1<'))
+
+    // 端子线上标线径和颜色（单色 / 双色）
+    expect(html).toContain('1mm² 红')
+    expect(html).toContain('0.75mm² 蓝/白')
+  })
+
+  it('束级走线会绕开其它接插件矩形（正交避障）', () => {
+    const source = fixture()
+    const custom = buildHarnessSchematicBoard(source, {
+      positions: {
+        'house:cA': { x: 100, y: 400 },
+        'branch:nJ': { x: 300, y: 400 },
+        'house:cC': { x: 600, y: 400 },
+        'house:cB': { x: 900, y: 400 },
+        'house:cD': { x: 600, y: 760 }
+      }
+    })
+    const auto = buildHarnessSchematicBoard(fixture())
+    for (const board of [auto, custom]) {
+      for (const edge of board.edges) {
+        for (let i = 0; i + 1 < edge.points.length; i += 1) {
+          const a = edge.points[i]
+          const b = edge.points[i + 1]
+          // 取线段上不止中点：按端点覆盖检查（正交段沿 x 或 y 扫描几个采样点）
+          for (const t of [0.25, 0.5, 0.75]) {
+            const px = a.x + (b.x - a.x) * t
+            const py = a.y + (b.y - a.y) * t
+            for (const house of board.houses) {
+              if (house.key === edge.fromKey || house.key === edge.toKey) continue
+              const inside = px > house.x && px < house.x + house.w && py > house.y && py < house.y + house.h
+              expect(inside).toBe(false)
+            }
+          }
+        }
+      }
+    }
   })
 
   it('选中单线时隐藏总线，三种单线显示模式生效，双色线用双色虚线', async () => {
@@ -339,5 +381,22 @@ describe('原理图式线束图层', () => {
     expect(wrapper.findAll('.hsl-house')).toHaveLength(0)
     expect(wrapper.find('.hsl-solo-markers').exists()).toBe(true)
     expect(wrapper.findAll('.hsl-trace-leg')).toHaveLength(1)
+  })
+
+  it('同一电气网络追踪多根线时按束内通道并行分轨，选中线保持在中心', async () => {
+    const board = buildHarnessSchematicBoard(fixture())
+    const frame = diagramFrameOf(board.bounds)
+    const wrapper = mount(HarnessSchematicLayer, {
+      props: { board, frame, selectedWireId: 'w4', wireMode: 'faint' }
+    })
+    await nextTick()
+    const legs = wrapper.findAll('.hsl-trace-leg')
+    expect(legs).toHaveLength(3)
+    const pointsOf = (wireId: string): string =>
+      legs.find((leg) => leg.attributes('data-wire') === wireId)!.find('polyline').attributes('points')!
+    expect(pointsOf('w4')).toBe(board.wireById.get('w4')!.points.map((p) => `${p.x},${p.y}`).join(' '))
+    expect(pointsOf('w3')).not.toBe(pointsOf('w4'))
+    expect(pointsOf('w5')).not.toBe(pointsOf('w4'))
+    expect(pointsOf('w3')).not.toBe(pointsOf('w5'))
   })
 })

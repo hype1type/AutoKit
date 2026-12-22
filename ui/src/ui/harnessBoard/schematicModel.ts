@@ -22,6 +22,7 @@ import { buildBoard, type BoardScope, type BoardSource } from './boardModel'
 import { readFlow } from './boardFlow'
 import { bundleDia, trunkWidth } from './boardMetrics'
 import { pinsOfSet } from './pinTable'
+import { routeOrthogonal, type OrthoBox } from '../orthoRoute'
 
 export interface SchematicPoint {
   x: number
@@ -273,7 +274,7 @@ const CONNECTOR_W = 184
 const CONNECTOR_HEADER_H = 40
 const CONNECTOR_ROW_H = 19
 const CONNECTOR_PAD_BOTTOM = 6
-const CONNECTOR_RAIL_OFFSET = 16
+const CONNECTOR_RAIL_OFFSET = 96
 const SPLICE_W = 88
 const SPLICE_H = 38
 const GROUND_W = 100
@@ -607,6 +608,50 @@ function routePolyline(
   }
   pushPoint(points, { x: b.x, y: b.y })
   return simplifyPoints(points)
+}
+
+const ROUTE_STUB = 14
+const ROUTE_CLEARANCE = 10
+const ROUTE_BEND_PENALTY = 34
+
+interface SchematicPortPoint {
+  x: number
+  y: number
+  side?: 'left' | 'right'
+}
+
+/**
+ * 束级正交避障走线：保留树拓扑语义，但让折线绕开其它接插件矩形。
+ * - 带出线侧的端口先向外伸 14px 短桩，保证从汇总口垂直引出；
+ * - 中间段交给正交可见性网格 A*（拐弯有代价，优先长直线、少拐弯）；
+ * - 找不到路时退回原来的中点折线，绝不把线弄丢。
+ */
+function routeAvoiding(
+  a: SchematicPortPoint,
+  b: SchematicPortPoint,
+  style: 'elbow' | 'diagonal',
+  obstacles: OrthoBox[]
+): SchematicPoint[] {
+  if (style === 'diagonal') {
+    return simplifyPoints([{ x: a.x, y: a.y }, { x: b.x, y: b.y }])
+  }
+  const sa = a.side === undefined
+    ? { x: a.x, y: a.y }
+    : { x: a.x + (a.side === 'left' ? -ROUTE_STUB : ROUTE_STUB), y: a.y }
+  const sb = b.side === undefined
+    ? { x: b.x, y: b.y }
+    : { x: b.x + (b.side === 'left' ? -ROUTE_STUB : ROUTE_STUB), y: b.y }
+  const options = {
+    bendPenalty: ROUTE_BEND_PENALTY,
+    startAxis: (a.side !== undefined ? 'h' : Math.abs(sb.x - sa.x) >= Math.abs(sb.y - sa.y) ? 'h' : 'v') as 'h' | 'v'
+  }
+  // 节点靠得很近时，10px 安全距离可能把端口短桩也圈进邻居的避障框里；
+  // 这时把安全距离收紧到 2px 再找一次，仍找不到才退回旧折线。
+  const routed =
+    routeOrthogonal(sa, sb, obstacles, { ...options, clearance: ROUTE_CLEARANCE }) ??
+    routeOrthogonal(sa, sb, obstacles, { ...options, clearance: 2 })
+  const middle = routed ?? routePolyline(sa, sb, style)
+  return simplifyPoints([{ x: a.x, y: a.y }, ...middle, { x: b.x, y: b.y }])
 }
 
 export function buildHarnessSchematicBoard(
@@ -1176,6 +1221,13 @@ export function buildHarnessSchematicBoard(
     house.x = house.cx - house.w / 2
     house.y = house.cy - house.h / 2
   }
+  // 避障障碍：其他接插件矩形（端点接插件不参与，否则端口自身会被判成障碍）。
+  const houseObstacles: { key: string; box: OrthoBox }[] = houses.map((house) => ({
+    key: house.key,
+    box: { x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h }
+  }))
+  const obstaclesExcept = (...keys: string[]): OrthoBox[] =>
+    houseObstacles.filter((item) => !keys.includes(item.key)).map((item) => item.box)
 
   // ── 树边（原理图正交走线）────────────────────────────────────────────
   const visibleEdgeByKey = new Map<string, SchematicEdge>()
@@ -1256,7 +1308,7 @@ export function buildHarnessSchematicBoard(
     const a = portOfKey(fromKey)
     const b = portOfKey(toKey)
     if (a === null || b === null) continue
-    const points = routePolyline(a, b, style)
+    const points = routeAvoiding(a, b, style, obstaclesExcept(fromKey, toKey))
     const mid = midpointAlong(points)
     const xs = points.map((p) => p.x)
     const ys = points.map((p) => p.y)
@@ -1476,20 +1528,10 @@ export function buildHarnessSchematicBoard(
       return
     }
     if (basePoint !== null) {
-      const connector = endToConnectorSegment(basePoint, { x: end.x, y: end.y })
+      const connector = routeAvoiding(basePoint, { x: end.x, y: end.y }, 'elbow', obstaclesExcept())
       for (const p of connector) pushPoint(path, p)
     }
     pushPoint(path, { x: end.x, y: end.y })
-  }
-
-  // 从端口 / 节点外沿到并接点 / 搭铁 / 悬空端的简单正交连接。
-  const endToConnectorSegment = (
-    a: SchematicPoint,
-    b: SchematicPoint,
-    aSide?: 'left' | 'right'
-  ): SchematicPoint[] => {
-    const route = routePolyline({ ...a, side: aSide }, b, 'elbow')
-    return route
   }
 
   const wirePaths: SchematicWirePath[] = []
@@ -1508,10 +1550,11 @@ export function buildHarnessSchematicBoard(
     if (from.kind === 'pin') {
       appendLocalFromEnd(path, from)
     } else if (from.nodeKey !== fromBase) {
-      const route = endToConnectorSegment(
+      const route = routeAvoiding(
         { x: from.x, y: from.y },
-        { x: fromBasePort.x, y: fromBasePort.y },
-        fromBasePort.side
+        { x: fromBasePort.x, y: fromBasePort.y, side: fromBasePort.side },
+        'elbow',
+        obstaclesExcept(fromBase)
       )
       for (const p of route) pushPoint(path, p)
     } else {
@@ -1523,7 +1566,12 @@ export function buildHarnessSchematicBoard(
     if (treeRoute !== null) {
       for (const p of treeRoute.points) pushPoint(path, p)
     } else if (fromBase !== toBase) {
-      const route = routePolyline(fromBasePort, toBasePort, style)
+      const route = routeAvoiding(
+        fromBasePort,
+        toBasePort,
+        style,
+        obstaclesExcept(fromBase, toBase)
+      )
       for (const p of route) pushPoint(path, p)
     }
     const usedSegments = treeRoute?.segIds ?? []
@@ -1532,10 +1580,11 @@ export function buildHarnessSchematicBoard(
     if (to.kind === 'pin') {
       appendLocalToEnd(path, to, null)
     } else if (to.nodeKey !== toBase) {
-      const route = endToConnectorSegment(
-        { x: toBasePort.x, y: toBasePort.y },
+      const route = routeAvoiding(
+        { x: toBasePort.x, y: toBasePort.y, side: toBasePort.side },
         { x: to.x, y: to.y },
-        toBasePort.side
+        'elbow',
+        obstaclesExcept(toBase)
       )
       for (const p of route) pushPoint(path, p)
     } else {

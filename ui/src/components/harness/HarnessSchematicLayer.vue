@@ -11,6 +11,8 @@
 import { computed } from 'vue'
 
 import { schematicPalette, wireColor } from '../../ui/schematicStyle'
+import { wireColorName } from '../../ui/domainColors'
+import { mm2Text } from '../../ui/electricForm'
 import {
   schematicWireTrace,
   type HarnessSchematicBoard,
@@ -104,6 +106,64 @@ function rowTop(index: number, house: SchematicHouse): number {
 function rowY(index: number, house: SchematicHouse): number {
   return rowTop(index, house) + house.rowH / 2
 }
+
+/** 端子线上的线径 + 颜色标注，例如 `0.75mm² 蓝/白`。 */
+function wireSpecText(pin: SchematicPin): string {
+  const gauge = pin.wire === null ? '' : `${mm2Text(pin.wire)}mm²`
+  const first = wireColorName(pin.color) || (pin.color ?? '').trim()
+  const second = wireColorName(pin.color2) || (pin.color2 ?? '').trim()
+  const color = first === '' ? second : second === '' ? first : `${first}/${second}`
+  return [gauge, color].filter((item) => item !== '').join(' ')
+}
+
+/** 轴对齐折线整体向左侧法线平移，用于同一束内多根追踪线的并行分轨。 */
+function offsetOrthogonalPath(points: SchematicPoint[], distance: number): SchematicPoint[] {
+  if (points.length < 2 || Math.abs(distance) < 1e-6) return points
+  const normals: SchematicPoint[] = []
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const dx = points[i + 1].x - points[i].x
+    const dy = points[i + 1].y - points[i].y
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      normals.push({ x: 0, y: dx >= 0 ? 1 : -1 })
+    } else {
+      normals.push({ x: dy >= 0 ? -1 : 1, y: 0 })
+    }
+  }
+  const shifted = (index: number, point: SchematicPoint): SchematicPoint => ({
+    x: point.x + normals[index].x * distance,
+    y: point.y + normals[index].y * distance
+  })
+  const out: SchematicPoint[] = [shifted(0, points[0])]
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const prevNormal = normals[i - 1]
+    const prevPoint = shifted(i - 1, points[i])
+    const nextPoint = shifted(i, points[i])
+    // 正交拐角：取前一段平移线的法向坐标 + 后一段平移线的切向坐标。
+    out.push({
+      x: prevNormal.x !== 0 ? prevPoint.x : nextPoint.x,
+      y: prevNormal.y !== 0 ? prevPoint.y : nextPoint.y
+    })
+  }
+  out.push(shifted(points.length - 2, points[points.length - 1]))
+  return out
+}
+
+const traceLegs = computed(() => {
+  const current = trace.value
+  if (current === null) return []
+  if (current.legs.length <= 1) return current.legs
+  const seedIndex = Math.max(
+    0,
+    current.legs.findIndex((leg) => leg.wireId === props.selectedWireId)
+  )
+  let plus = 0
+  let minus = 0
+  return current.legs.map((leg, index) => {
+    if (index === seedIndex) return leg
+    const lane = plus <= minus ? (plus += 1) : -(minus += 1)
+    return { ...leg, points: offsetOrthogonalPath(leg.points, lane * 3.2) }
+  })
+})
 
 function isSelected(key: string): boolean {
   return selectedKeySet.value.has(key)
@@ -425,6 +485,21 @@ const legendItems: { label: string; kind: string }[] = [
                 @pointerdown.stop
                 @click.stop="onWirePick(pin.wireId)"
               />
+              <!-- 端子线标注：线径 + 线色 -->
+              <text
+                v-if="wireSpecText(pin) !== ''"
+                class="hsl-terminal-spec"
+                :x="house.exitSide === 'left' ? pin.x - 8 : pin.x + 8"
+                :y="pin.y - 4"
+                :text-anchor="house.exitSide === 'left' ? 'end' : 'start'"
+                :fill="pal.muted"
+                :stroke="pal.paper"
+                stroke-width="2.2"
+                paint-order="stroke"
+                font-size="7.3"
+                :font-family="pal.mono"
+                pointer-events="none"
+              >{{ wireSpecText(pin) }}</text>
               <circle
                 v-if="isTerminalHighlighted(house, pin)"
                 :cx="pin.x"
@@ -562,7 +637,7 @@ const legendItems: { label: string; kind: string }[] = [
           />
           <!-- 孔格 -->
           <rect
-            :x="house.exitSide === 'left' ? 8 : house.w - 26"
+            x="8"
             :y="rowTop(index, house) + 1.5"
             width="18"
             :height="house.rowH - 4"
@@ -573,7 +648,7 @@ const legendItems: { label: string; kind: string }[] = [
           />
           <text
             v-if="showPinLabels"
-            :x="house.exitSide === 'left' ? 17 : house.w - 17"
+            x="17"
             :y="rowY(index, house) + 3"
             text-anchor="middle"
             :fill="pin.used ? pal.text : pal.muted"
@@ -582,10 +657,21 @@ const legendItems: { label: string; kind: string }[] = [
             :font-family="pal.mono"
           >{{ clipText(pin.no, 3) }}</text>
 
+          <!-- 端子代号 -->
+          <text
+            v-if="showPinLabels"
+            x="32"
+            :y="rowY(index, house) + 3"
+            text-anchor="start"
+            :fill="pin.signal || pin.desc ? pal.muted : pal.faint"
+            font-size="8.2"
+            :font-family="pal.font"
+          >{{ clipText(pin.signal || pin.desc || (pin.used ? pin.state : '空置'), 6) }}</text>
+
           <!-- 线号标签 -->
           <g v-if="showPinLabels && pin.wireNo !== ''" class="hsl-wire-tag" @pointerdown.stop @click.stop="onWirePick(pin.wireId)">
             <rect
-              :x="house.exitSide === 'left' ? 30 : house.w - 86"
+              x="96"
               :y="rowTop(index, house) + 2"
               width="56"
               :height="house.rowH - 5"
@@ -595,7 +681,7 @@ const legendItems: { label: string; kind: string }[] = [
               stroke-width="0.6"
             />
             <text
-              :x="house.exitSide === 'left' ? 58 : house.w - 58"
+              x="124"
               :y="rowY(index, house) + 2.7"
               text-anchor="middle"
               :fill="pinTagActive(pin) ? pal.paper : pal.text"
@@ -604,20 +690,10 @@ const legendItems: { label: string; kind: string }[] = [
               :font-family="pal.mono"
             >{{ clipText(pin.wireNo, 8) }}</text>
           </g>
-          <!-- 端子代号 -->
-          <text
-            v-if="showPinLabels"
-            :x="house.exitSide === 'left' ? 92 : house.w - 92"
-            :y="rowY(index, house) + 3"
-            :text-anchor="house.exitSide === 'left' ? 'start' : 'end'"
-            :fill="pin.signal || pin.desc ? pal.muted : pal.faint"
-            font-size="8.2"
-            :font-family="pal.font"
-          >{{ clipText(pin.signal || pin.desc || (pin.used ? pin.state : '空置'), 6) }}</text>
           <!-- 线色圆点 -->
           <template v-if="pin.used && (pin.color || pin.color2)">
             <circle
-              :cx="house.exitSide === 'left' ? house.w - 14 : 13"
+              :cx="pin.color2 ? 162 : 167"
               :cy="rowY(index, house)"
               r="3"
               :fill="wireHex(pin.color)"
@@ -626,7 +702,7 @@ const legendItems: { label: string; kind: string }[] = [
             />
             <circle
               v-if="pin.color2"
-              :cx="house.exitSide === 'left' ? house.w - 8 : 19"
+              :cx="170"
               :cy="rowY(index, house)"
               r="3"
               :fill="wireHex(pin.color2)"
@@ -871,7 +947,7 @@ const legendItems: { label: string; kind: string }[] = [
 
     <!-- 单线追踪：选中的同一电气网络 -->
     <g v-if="trace" class="hsl-trace">
-      <template v-for="leg in trace.legs" :key="leg.wireId">
+      <template v-for="leg in traceLegs" :key="leg.wireId">
         <g
           class="hsl-trace-leg"
           :class="{ selected: leg.wireId === selectedWireId }"
