@@ -190,6 +190,11 @@
   border-radius: 3px;
 }
 
+/* BOM 结构 / 汇总 / 路径三页统一用宽纸面：长零件号与 CATPart 路径在 800px 里放不下 */
+.dw-paper.entry-paper.sheet[data-scheme="D"].sheet:has(.bom) {
+  max-width: 1120px;
+}
+
 .sheet[data-scheme="D"].sheet .sheet-foot {
   background: transparent;
   border-top: 1px solid var(--d-line-soft);
@@ -1028,25 +1033,35 @@
 }
 
 .sheet[data-scheme="D"].sheet .bom .seg.tabs {
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--d-line-soft);
-  border-radius: 5px;
-  background: var(--d-panel-3);
+  gap: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
 }
 
 .sheet[data-scheme="D"].sheet .bom .seg .tab {
-  height: 19px;
-  padding: 0 6px;
-  border-radius: 3px;
-  font-size: 9px;
+  position: relative;
+  height: 25px;
+  padding: 0 1px;
+  border-radius: 0;
+  font-size: 10.3px;
   color: var(--d-muted);
 }
 
 .sheet[data-scheme="D"].sheet .bom .seg .tab.on {
-  background: var(--d-panel);
-  color: var(--d-accent-ink);
-  box-shadow: none;
+  background: transparent;
+  color: var(--d-text);
+  font-weight: 600;
+  box-shadow: inset 0 -1.5px 0 var(--d-accent);
+}
+
+.sheet[data-scheme="D"].sheet .bom .seg .tab::after {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--d-muted);
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .sheet[data-scheme="D"].sheet .bom .hint {
@@ -1065,15 +1080,22 @@
 }
 
 .sheet[data-scheme="D"].sheet .bom .tree,
-.sheet[data-scheme="D"].sheet .bom .rows {
+.sheet[data-scheme="D"].sheet .bom .rows,
+.sheet[data-scheme="D"].sheet .bom .paths {
   border: none;
   border-radius: 0;
   background: transparent;
   overflow: visible;
 }
 
+.sheet[data-scheme="D"].sheet .bom .paths {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .sheet[data-scheme="D"].sheet .bom .tree .trow,
-.sheet[data-scheme="D"].sheet .bom .rows .row {
+.sheet[data-scheme="D"].sheet .bom .rows .row,
+.sheet[data-scheme="D"].sheet .bom .paths .prow {
   min-height: 28px;
   padding: 0 2px;
   border-top: none;
@@ -1085,7 +1107,8 @@
 }
 
 .sheet[data-scheme="D"].sheet .bom .tree .trow.head,
-.sheet[data-scheme="D"].sheet .bom .rows .row:first-child {
+.sheet[data-scheme="D"].sheet .bom .rows .row:first-child,
+.sheet[data-scheme="D"].sheet .bom .paths .prow:first-child {
   min-height: 26px;
   border-top: 1.4px solid var(--d-text);
   border-bottom: 1px solid var(--d-line-strong);
@@ -1093,17 +1116,20 @@
 }
 
 .sheet[data-scheme="D"].sheet .bom .tree .trow:last-child,
-.sheet[data-scheme="D"].sheet .bom .rows .row:last-child {
+.sheet[data-scheme="D"].sheet .bom .rows .row:last-child,
+.sheet[data-scheme="D"].sheet .bom .paths .prow:last-child {
   border-bottom: 1px solid var(--d-line-strong);
 }
 
 .sheet[data-scheme="D"].sheet .bom .tree .trow:not(.head):nth-child(even),
-.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):nth-child(odd) {
+.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):nth-child(odd),
+.sheet[data-scheme="D"].sheet .bom .paths .prow:not(:first-child):nth-child(odd) {
   background: transparent;
 }
 
 .sheet[data-scheme="D"].sheet .bom .tree .trow:not(.head):hover,
-.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):hover {
+.sheet[data-scheme="D"].sheet .bom .rows .row:not(:first-child):hover,
+.sheet[data-scheme="D"].sheet .bom .paths .prow:not(:first-child):hover {
   background: var(--d-hover);
 }
 
@@ -1114,7 +1140,8 @@
 }
 
 .sheet[data-scheme="D"].sheet .bom .trow .pcode .pn,
-.sheet[data-scheme="D"].sheet .bom .rows .code {
+.sheet[data-scheme="D"].sheet .bom .rows .code,
+.sheet[data-scheme="D"].sheet .bom .paths .pcode .pn {
   font-family: var(--d-mono);
   font-size: 10px;
   font-weight: 500;
@@ -1134,7 +1161,20 @@
   border-radius: 4px;
   background: var(--d-panel-3);
   color: var(--d-muted);
-  font-size: 8.8px;
+  font-size: inherit;
+}
+
+.sheet[data-scheme="D"].sheet .bom .paths .act .el-button {
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.6px;
+}
+
+.sheet[data-scheme="D"].sheet .bom .rows .no,
+.sheet[data-scheme="D"].sheet .bom .paths .no {
+  font-family: var(--d-mono);
+  font-size: 9.6px;
 }
 
 .sheet[data-scheme="D"].sheet .bom .trow .caret {
@@ -1501,6 +1541,96 @@
 .print-overlay .sheet[data-scheme="D"].sheet tr {
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+/*
+ * PDF 里的 BOM：块一律占满整行，且允许按行跨页断开。
+ *
+ * 以前 BOM 块沿用上面的 `break-inside: avoid`，十几页的清单被当成"
+ * 一整块不可分割"：一页放不下就整块推到下一页，上一页底部留下大片空白；
+ * 半栏宽加内部横向滚动在纸上也会把右半截裁掉。这里覆盖成整行、容器
+ * 改成块级流式布局（flex 容器在 Chromium 打印时不可靠地分页），只让
+ * 单行 `trow / row / prow` 保持整体，不在行中间被切开。
+ */
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] {
+  display: block;
+  grid-column: 1 / -1 !important;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] > .label {
+  margin-bottom: 3px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom {
+  display: block;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom > * + * {
+  margin-top: 5px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .table-wrap,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tree,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .rows,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .paths {
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .table-wrap,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tree,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .rows,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .paths {
+  display: block;
+  overflow: visible !important;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom .trow,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom .row,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom .prow {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/*
+ * 带下拉列的 BOM 在界面上按 850px 排（多出一列 214–236px 的多选）。
+ * 纸面可用宽度只有 A4 减去左右页边距约 680px，照搬界面列宽会让最右侧
+ * 的标签列顶出纸外：屏幕预览里直接溢到灰底上，实际 PDF 虽然被页边裁掉
+ * 「看着还行」，但右侧内容其实缺了一截。两处必须用同一套纸面列宽：
+ * 收窄固定列和间距，让标签列也跟着收缩，整张表落在纸内。
+ */
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .bom .tree.has-tag .trow {
+  grid-template-columns:
+    minmax(0, 1.1fr) minmax(0, 1.5fr) 32px 36px 30px 30px minmax(0, 1.15fr);
+  gap: 4px;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .chip {
+  max-width: 58px;
+  padding: 0 4px;
+}
+
+/* 纸面上标签列只展示已选值，不保留「可点开下拉」的外框、箭头、移除和添加提示 */
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-trigger {
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-trigger .chevron,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-trigger .clear-trigger,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-trigger .placeholder,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-trigger .chip-x,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] .tag-col .head-badge {
+  display: none !important;
 }
 
 /* 屏幕预览与打印同一套纸面：操作按钮 / 图标都不出现在 PDF 预览里 */

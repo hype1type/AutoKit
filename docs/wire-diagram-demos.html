@@ -1,0 +1,1543 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarRe 接线图 UI · 方案 Demo</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    background: #0d121a;
+    color: #1b2433;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; }
+  button { color: inherit; }
+  .mono { font-family: "Cascadia Code", "JetBrains Mono", "Consolas", monospace; }
+
+  /* ===== 顶部 Demo 切换条 ===== */
+  .demo-shell { height: 100%; display: flex; flex-direction: column; }
+  .demo-bar {
+    flex: 0 0 auto;
+    min-height: 62px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 8px 20px;
+    background: #0f1620;
+    border-bottom: 1px solid #222d3d;
+    color: #eaf1fb;
+    position: relative;
+    z-index: 50;
+  }
+  .demo-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .demo-logo {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(145deg, #32d6c6, #2488e8);
+    color: #06121c; font-weight: 800; font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center;
+    letter-spacing: -.5px; box-shadow: 0 0 20px rgba(50,214,198,.25);
+  }
+  .demo-brand b { display: block; font-size: 13.5px; letter-spacing: .2px; }
+  .demo-brand small { display: block; margin-top: 2px; font-size: 10.5px; color: #8291a8; }
+  .demo-tabs {
+    display: flex; align-items: center; gap: 6px; padding: 4px;
+    border-radius: 11px; background: #0a1018; border: 1px solid #1e2a3a;
+  }
+  .demo-tabs button {
+    border: 0; background: transparent; color: #8f9fb6;
+    border-radius: 8px; padding: 7px 12px; cursor: pointer;
+    font-size: 12px; line-height: 1.2; text-align: left;
+    transition: all .16s ease;
+  }
+  .demo-tabs button b { display: block; font-size: 12.5px; color: #c4d0e0; font-weight: 600; }
+  .demo-tabs button span { display: block; font-size: 10px; margin-top: 2px; color: #64748b; }
+  .demo-tabs button.active { background: #1b293b; box-shadow: inset 0 0 0 1px #2a405a; }
+  .demo-tabs button.active b { color: #4fe0d0; }
+  .demo-tabs button.active span { color: #95abc3; }
+  .demo-tabs button:hover:not(.active) { background: #131d2b; }
+  .demo-note { font-size: 10.5px; color: #6d7e95; max-width: 220px; text-align: right; line-height: 1.45; }
+  .stage { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+
+  /* ===== 通用滚动条 ===== */
+  .stage * { scrollbar-width: thin; scrollbar-color: rgba(125,145,170,.4) transparent; }
+  .stage *::-webkit-scrollbar { width: 8px; height: 8px; }
+  .stage *::-webkit-scrollbar-thumb { background: rgba(125,145,170,.35); border-radius: 8px; }
+  .stage *::-webkit-scrollbar-track { background: transparent; }
+
+  /* ============================================================
+     方案 A · 精工三栏
+     ============================================================ */
+  .app-a {
+    --bg: #edf1f6;
+    --panel: #ffffff;
+    --panel-2: #f7f9fc;
+    --paper: #fcfbf8;
+    --ink: #172033;
+    --muted: #68758a;
+    --faint: #94a0b2;
+    --line: #dfe5ee;
+    --line-strong: #c8d2e0;
+    --accent: #1f6feb;
+    --accent-soft: #eaf2ff;
+    --accent-line: #a9c8fb;
+    --ok: #18835a;
+    --warn: #bb7610;
+    --err: #cf4040;
+    --shadow: 0 8px 28px rgba(30,47,74,.08);
+    height: 100%; display: flex; flex-direction: column; min-height: 0;
+    background: var(--bg); color: var(--ink); font-size: 12px;
+  }
+  .app-a .app-top {
+    flex: 0 0 auto; height: 48px; display: flex; align-items: center; gap: 16px;
+    padding: 0 16px; background: #fff; border-bottom: 1px solid var(--line);
+  }
+  .a-brand { display: flex; align-items: center; gap: 9px; min-width: 144px; }
+  .a-brand .logo {
+    width: 27px; height: 27px; border-radius: 7px; background: #172033; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 800; letter-spacing: -.3px;
+  }
+  .a-brand b { font-size: 13.5px; }
+  .a-brand small { font-size: 10px; color: var(--muted); margin-left: 4px; }
+  .a-crumb { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .a-crumb b { color: var(--ink); font-weight: 600; }
+  .a-modes { margin-left: auto; display: flex; align-items: center; gap: 2px; background: #f0f3f8; padding: 3px; border-radius: 9px; }
+  .a-modes span { padding: 5px 10px; border-radius: 7px; font-size: 11px; color: #68758a; white-space: nowrap; }
+  .a-modes span.on { background: #fff; color: #1c5bc4; font-weight: 700; box-shadow: 0 1px 4px rgba(30,50,80,.12); }
+  .a-top-right { display: flex; align-items: center; gap: 7px; margin-left: 6px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; font-size: 10px; line-height: 1; white-space: nowrap; }
+  .pill.gray { background: #f1f4f8; color: var(--muted); border: 1px solid #e2e8f1; }
+  .pill.blue { background: var(--accent-soft); color: var(--accent); border: 1px solid #c9ddfd; font-weight: 600; }
+  .pill.warn { background: #fff4df; color: var(--warn); border: 1px solid #f5dca9; }
+  .pill.err { background: #feecec; color: var(--err); border: 1px solid #f4c4c4; }
+  .pill.ok { background: #e8f6ee; color: var(--ok); border: 1px solid #bfe3cf; }
+  .mini-btn {
+    height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line);
+    background: #fff; color: #35435a; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap; transition: all .14s ease;
+  }
+  .mini-btn:hover { border-color: var(--accent-line); color: var(--accent); background: #f8fbff; }
+  .mini-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .mini-btn.primary:hover { background: #185fc9; color: #fff; }
+
+  .a-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 272px minmax(0,1fr) 304px; }
+  /* 左目录 */
+  .a-dir { min-height: 0; display: flex; flex-direction: column; background: #f8fafc; border-right: 1px solid var(--line); }
+  .a-dir-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 14px 14px 8px; }
+  .a-dir-head h2 { margin: 0; font-size: 13px; font-weight: 750; letter-spacing: .1px; }
+  .a-dir-head p { margin: 4px 0 0; font-size: 10.5px; color: var(--muted); }
+  .a-plus { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: #fff; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+  .a-search { margin: 0 12px 8px; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .a-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px rgba(31,111,235,.08); }
+  .a-search span { color: var(--faint); font-size: 14px; line-height: 1; }
+  .a-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 11.5px; color: var(--ink); }
+  .a-search input::placeholder { color: #a4afbf; }
+  .a-chips { display: flex; gap: 6px; padding: 0 12px 9px; }
+  .a-chip { height: 25px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 10.5px; padding: 0 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .a-chip b { font-weight: 600; font-family: "Cascadia Code", Consolas, monospace; font-size: 10px; }
+  .a-chip.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: 600; }
+  .a-chip.danger.active { color: var(--err); border-color: #f1b9b9; background: #fff0f0; }
+  .a-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 12px 10px; }
+  .a-stat { background: #fff; border: 1px solid #e6ebf2; border-radius: 8px; padding: 7px 8px; }
+  .a-stat b { display: block; font-size: 14px; line-height: 1.1; font-weight: 700; letter-spacing: -.2px; }
+  .a-stat span { display: block; margin-top: 3px; font-size: 9.5px; color: var(--faint); }
+  .a-stat.hot b { color: var(--err); }
+  .a-dir-list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .a-card {
+    position: relative; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 10px;
+    background: transparent; padding: 9px 10px 8px 13px; cursor: pointer; transition: all .14s ease;
+  }
+  .a-card:hover { background: #fff; border-color: #e3e9f2; }
+  .a-card.active { background: #fff; border-color: #d3e2fa; box-shadow: var(--shadow); }
+  .a-card.active::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  .a-card-top { display: flex; align-items: center; gap: 6px; }
+  .a-card-code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 800; letter-spacing: .2px; }
+  .a-role { font-size: 9.5px; padding: 2px 5px; border-radius: 4px; line-height: 1; font-weight: 600; }
+  .a-role.male { background: #e7f2ff; color: #246bcf; }
+  .a-role.female { background: #f3e9ff; color: #7a49c9; }
+  .a-issue-count { margin-left: auto; font-size: 9.5px; color: var(--err); background: #feecec; border-radius: 999px; padding: 2px 6px; font-weight: 600; }
+  .a-card-name { margin-top: 4px; font-size: 12px; font-weight: 600; color: #243147; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-card-model { margin-top: 1px; font-size: 9.5px; color: var(--faint); font-family: "Cascadia Code", Consolas, monospace; }
+  .a-meter-row { display: flex; align-items: center; gap: 7px; margin-top: 7px; }
+  .a-meter { flex: 1; height: 4px; border-radius: 99px; background: #e8edf4; overflow: hidden; }
+  .a-meter i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #5fa0ff, #1f6feb); }
+  .a-meter-row span { font-size: 9.5px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; white-space: nowrap; }
+  .a-card-foot { display: flex; gap: 8px; margin-top: 5px; font-size: 9.5px; color: var(--muted); flex-wrap: wrap; }
+  .a-card-foot em { font-style: normal; }
+  .a-card-foot .bad { color: var(--err); }
+
+  /* 中间画布 */
+  .a-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .a-tools { flex: 0 0 auto; height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); background: #fff; }
+  .a-tool-group { display: flex; align-items: center; gap: 5px; }
+  .a-tab { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+  .a-tab:hover { background: #f2f5f9; color: #2c3b52; }
+  .a-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .a-divider { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+  .a-zoom { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #fff; }
+  .a-zoom button { width: 25px; height: 26px; border: 0; background: #fff; color: #58677c; cursor: pointer; font-size: 13px; }
+  .a-zoom button:hover { background: #f1f5fa; color: var(--accent); }
+  .a-zoom span { min-width: 42px; text-align: center; font-size: 10px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; border-left: 1px solid var(--line); border-right: 1px solid var(--line); line-height: 26px; }
+  .a-canvas {
+    flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 24px;
+    background-color: #e9edf3;
+    background-image: radial-gradient(circle, rgba(92,111,138,.18) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .a-sheet { max-width: 980px; margin: 0 auto; background: var(--paper); border: 1px solid #d8dee7; border-radius: 14px; box-shadow: 0 12px 32px rgba(34,51,79,.10); overflow: hidden; }
+  .a-sheet-head { padding: 18px 22px 14px; border-bottom: 1px solid #e4e8ef; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; background: linear-gradient(180deg,#fffefb,#faf9f5); }
+  .a-sheet-title { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .a-sheet-title h1 { margin: 0; font-family: "Cascadia Code", Consolas, monospace; font-size: 22px; letter-spacing: -.3px; }
+  .a-sheet-title h2 { margin: 0; font-size: 14px; font-weight: 600; color: #2d3a4d; }
+  .a-sheet-desc { margin: 6px 0 0; font-size: 10.5px; color: var(--muted); }
+  .a-sheet-stats { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .a-col-head { display: flex; align-items: center; padding: 9px 22px 7px; font-size: 9.5px; color: #8b97a9; letter-spacing: .8px; font-weight: 600; text-transform: uppercase; }
+  .a-col-head span:nth-child(1) { width: 29%; }
+  .a-col-head span:nth-child(2) { flex: 1; text-align: center; }
+  .a-col-head span:nth-child(3) { width: 29%; text-align: right; }
+  .a-svg-wrap { padding: 0 8px 4px; }
+  .a-svg-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .a-svg-wrap .wrow:hover .row-bg { fill: #f2f5fa; }
+  .a-sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 22px 12px; border-top: 1px solid #e6e9ee; color: var(--muted); font-size: 9.5px; flex-wrap: wrap; }
+  .a-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .a-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .a-legend i { width: 14px; height: 3px; border-radius: 3px; display: inline-block; }
+  .a-legend i.dash { background: repeating-linear-gradient(90deg,#c4cedb 0 3px,transparent 3px 6px); height: 1px; }
+
+  /* 右侧检查器（A/B/C 共用骨架，按根变量换肤） */
+  .insp { height: 100%; min-height: 0; overflow-y: auto; padding: 14px 14px 22px; background: var(--panel); color: var(--ink); }
+  .insp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .insp-kicker { font-size: 9.5px; letter-spacing: 1.2px; font-weight: 700; color: var(--accent); text-transform: uppercase; }
+  .insp-title { margin-top: 5px; font-size: 16px; font-weight: 750; letter-spacing: -.2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .insp-sub { margin-top: 4px; font-size: 10.5px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; }
+  .insp-close { width: 25px; height: 25px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; flex: 0 0 auto; }
+  .insp-close:hover { color: var(--err); border-color: #e8b8b8; background: #fff4f4; }
+  .insp-cta { margin-top: 11px; display: flex; gap: 6px; }
+  .insp-cta .mini-btn { flex: 1; justify-content: center; }
+  .occ-card { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); display: flex; align-items: center; gap: 12px; }
+  .occ-ring { --pct: 70; --ring: var(--accent); width: 62px; height: 62px; border-radius: 50%; flex: 0 0 auto; background: conic-gradient(var(--ring) calc(var(--pct) * 1%), var(--line) 0); display: grid; place-items: center; position: relative; }
+  .occ-ring::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--panel-2); }
+  .occ-ring b { position: relative; z-index: 1; font-size: 13px; font-family: "Cascadia Code", Consolas, monospace; }
+  .occ-info { min-width: 0; flex: 1; }
+  .occ-info strong { display: block; font-size: 12px; }
+  .occ-info span { display: block; margin-top: 3px; font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 10px; }
+  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--panel); }
+  .kpi b { display: block; font-size: 15px; line-height: 1.1; font-family: "Cascadia Code", Consolas, monospace; }
+  .kpi span { display: block; margin-top: 3px; font-size: 9.5px; color: var(--muted); }
+  .kpi.bad b { color: var(--err); }
+  .kpi.warn b { color: var(--warn); }
+  .insp-sec { margin-top: 16px; }
+  .insp-sec-title { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 750; color: #56657a; letter-spacing: .7px; text-transform: uppercase; margin-bottom: 7px; }
+  .insp-sec-title .count { font-family: "Cascadia Code", Consolas, monospace; font-weight: 600; font-size: 9.5px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; letter-spacing: 0; text-transform: none; }
+  .kv-grid { display: grid; grid-template-columns: 61px 1fr; gap: 6px 8px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); font-size: 10.5px; }
+  .kv-grid dt { color: var(--muted); margin: 0; }
+  .kv-grid dd { margin: 0; color: var(--ink); word-break: break-word; }
+  .issue-box { border: 1px solid #f2d7a8; background: #fff8ea; color: #8e5a08; border-radius: 10px; padding: 9px 10px; font-size: 10.5px; line-height: 1.45; }
+  .issue-box.error { border-color: #f0c1c1; background: #fff2f2; color: #a83232; }
+  .ok-box { border: 1px solid #cbe7d7; background: #f0faf4; color: #1b7a54; border-radius: 10px; padding: 9px 10px; font-size: 10.5px; }
+  .issue-list { display: flex; flex-direction: column; gap: 6px; }
+  .issue-item { width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); cursor: pointer; text-align: left; }
+  .issue-item:hover { border-color: var(--line-strong); }
+  .sev-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; flex: 0 0 auto; background: var(--warn); }
+  .sev-dot.error { background: var(--err); }
+  .issue-item b { display: block; font-size: 10.5px; line-height: 1.35; font-weight: 600; }
+  .issue-item small { display: block; margin-top: 2px; font-size: 9.5px; color: var(--muted); }
+  .mini-list { display: flex; flex-direction: column; gap: 2px; }
+  .mini-item { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 7px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; font-size: 10.5px; }
+  .mini-item:hover { background: var(--panel-2); }
+  .mini-item.static { cursor: default; }
+  .mini-item .wdot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .mini-item .wno { font-family: "Cascadia Code", Consolas, monospace; font-weight: 700; font-size: 10.5px; flex: 0 0 auto; }
+  .mini-item .wname { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .mini-item .chev { color: var(--faint); font-size: 13px; margin-left: auto; }
+  .wdetail-hero { margin-top: 12px; padding: 12px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); display: flex; align-items: center; gap: 11px; }
+  .wdetail-swatch { width: 6px; height: 42px; border-radius: 99px; flex: 0 0 auto; }
+  .wdetail-no { font-family: "Cascadia Code", Consolas, monospace; font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
+  .wdetail-meta { margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+  .endpoint-flow { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--panel-2); }
+  .endpoint { padding: 10px 11px; }
+  .endpoint small { display: block; font-size: 9px; letter-spacing: .6px; color: var(--muted); text-transform: uppercase; }
+  .endpoint b { display: block; margin-top: 3px; font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+  .endpoint span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+  .endpoint-mid { border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); padding: 6px 11px; display: flex; align-items: center; justify-content: space-between; font-size: 9.5px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; }
+  .branch-list { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .branch-item { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 10px; cursor: pointer; }
+  .branch-item:hover { border-color: var(--line-strong); }
+  .branch-item b { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; }
+  .branch-item span { color: var(--muted); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pin-state-card { margin-top: 12px; border: 1px dashed var(--line-strong); border-radius: 11px; padding: 13px; background: var(--panel-2); }
+  .pin-state-card h3 { margin: 0 0 5px; font-size: 13px; }
+  .pin-state-card p { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--muted); }
+  .insp-note { margin-top: 14px; font-size: 9.5px; line-height: 1.55; color: var(--faint); border-top: 1px solid var(--line); padding-top: 10px; }
+
+  /* ============================================================
+     方案 B · 工程图纸
+     ============================================================ */
+  .app-b {
+    --bg: #e5e0d5;
+    --panel: #fbf8ef;
+    --panel-2: #f4f0e4;
+    --ink: #1c2b3b;
+    --muted: #6b7785;
+    --faint: #969b9d;
+    --line: #d8d2c4;
+    --line-strong: #bfb8a7;
+    --accent: #1f5287;
+    --accent-soft: #e8eff7;
+    --accent-line: #adc2da;
+    --ok: #2d7a58;
+    --warn: #ac7015;
+    --err: #b33b35;
+    height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--bg); color: var(--ink); font-size: 12px;
+  }
+  .app-b .app-top { flex: 0 0 auto; height: 46px; background: #1e3349; color: #edf3fa; display: flex; align-items: center; gap: 16px; padding: 0 18px; border-bottom: 1px solid #142738; }
+  .b-brand { display: flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 700; letter-spacing: .4px; white-space: nowrap; }
+  .b-brand .mark { width: 22px; height: 22px; border: 1.5px solid #e6c27a; color: #e6c27a; display: inline-flex; align-items: center; justify-content: center; font-family: Georgia, serif; font-size: 12px; font-weight: 700; }
+  .b-crumb { font-size: 10.5px; color: #aebfd2; border-left: 1px solid #3b526a; padding-left: 14px; white-space: nowrap; }
+  .b-modes { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .b-modes span { padding: 5px 9px; font-size: 10.5px; color: #a9bbd0; border-bottom: 2px solid transparent; }
+  .b-modes span.on { color: #fff; border-bottom-color: #e6c27a; font-weight: 600; }
+  .b-top-actions { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+  .b-top-btn { height: 26px; padding: 0 9px; border: 1px solid #476079; border-radius: 2px; background: transparent; color: #d7e3f0; font-size: 10.5px; cursor: pointer; }
+  .b-top-btn:hover { background: #2a4560; color: #fff; }
+  .b-top-btn.gold { border-color: #c8a35f; color: #f1d8a6; }
+  .app-b .app-top-2 { height: 24px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: #f6f2e8; border-bottom: 1px solid #d8d2c4; color: #7b776a; font-size: 9.5px; letter-spacing: .3px; }
+  .b-body { flex: 1 1 auto; min-height: 0; display: flex; }
+  .b-rail { flex: 0 0 72px; background: #22374c; color: #e7eef6; display: flex; flex-direction: column; border-right: 1px solid #142738; overflow-y: auto; }
+  .b-rail-cap { padding: 10px 0 8px; text-align: center; font-size: 8.5px; letter-spacing: 1px; color: #89a1ba; border-bottom: 1px solid #36506a; }
+  .b-rail-btn { position: relative; border: 0; border-bottom: 1px solid #30495f; background: transparent; color: #cbd8e6; height: 56px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .b-rail-btn b { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; letter-spacing: .2px; }
+  .b-rail-btn small { font-size: 8.5px; color: #8fa7be; }
+  .b-rail-btn:hover { background: #2a425a; }
+  .b-rail-btn.active { background: #e7e0d0; color: #1d2e3f; box-shadow: inset 3px 0 0 #c38f32; }
+  .b-rail-btn.active small { color: #6d6657; }
+  .b-rail-btn .badge { position: absolute; right: 10px; top: 8px; width: 14px; height: 14px; border-radius: 50%; background: #c24a40; color: #fff; font-size: 8px; line-height: 14px; font-weight: 700; }
+  .b-desk { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 22px 26px 34px; background-color: #e5e0d5; background-image: linear-gradient(rgba(90,82,64,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(90,82,64,.05) 1px, transparent 1px); background-size: 20px 20px; }
+  .b-paper { width: min(970px, 100%); margin: 0 auto; background: #fffdf8; box-shadow: 0 1px 2px rgba(54,49,38,.18), 0 18px 46px rgba(54,49,38,.16); padding: 26px 28px 0; position: relative; }
+  .b-paper::before { content: ""; position: absolute; left: 12px; top: 12px; right: 12px; bottom: 12px; border: 1px solid #d9d2c0; pointer-events: none; }
+  .b-frame { border: 1.6px solid #25445f; position: relative; padding: 14px 16px 0; }
+  .b-sheet-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 9px; border-bottom: 1.6px solid #25445f; }
+  .b-sheet-top .title { font-family: "SimSun", "Songti SC", Georgia, serif; font-size: 16px; font-weight: 700; letter-spacing: 1.2px; color: #18354f; }
+  .b-sheet-top .en { margin-top: 3px; font-family: "Cascadia Code", Consolas, monospace; font-size: 8.5px; letter-spacing: 1px; color: #72808e; text-transform: uppercase; }
+  .b-sheet-top .docno { text-align: right; font-family: "Cascadia Code", Consolas, monospace; font-size: 9.5px; color: #3e5061; line-height: 1.6; }
+  .b-conn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 9px; }
+  .b-conn-main { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .b-conn-main h1 { margin: 0; font-family: "Cascadia Code", Consolas, monospace; font-size: 21px; color: #18354f; letter-spacing: -.4px; }
+  .b-conn-main h2 { margin: 0; font-family: "SimSun", "Songti SC", serif; font-size: 13px; font-weight: 700; color: #2e455a; }
+  .b-conn-meta { margin: 4px 0 0; font-size: 9.5px; color: #697684; display: flex; gap: 10px; flex-wrap: wrap; }
+  .b-conn-meta b { font-weight: 600; color: #354b60; }
+  .b-stamps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .b-stamp { border: 1px solid #99a8b7; border-radius: 2px; padding: 3px 6px; font-size: 9px; color: #3c5369; background: #f8f6ee; font-family: "Cascadia Code", Consolas, monospace; }
+  .b-stamp.red { border-color: #c77970; color: #a23f36; background: #fdf1ee; }
+  .b-table-head { display: flex; border-top: 1.2px solid #25445f; border-bottom: 1px solid #7e93a5; background: #f3f0e6; font-size: 9px; color: #3f556a; font-weight: 700; letter-spacing: .8px; padding: 5px 0; }
+  .b-table-head span:nth-child(1) { width: 28%; padding-left: 8px; }
+  .b-table-head span:nth-child(2) { flex: 1; text-align: center; }
+  .b-table-head span:nth-child(3) { width: 27%; text-align: right; padding-right: 8px; }
+  .b-svg-wrap { padding: 0 0 2px; }
+  .b-svg-wrap svg { display: block; width: 100%; height: auto; }
+  .b-svg-wrap .brow:hover .row-bg { fill: #f5f2e8; }
+  .b-titleblock { display: grid; grid-template-columns: 1.15fr 1.15fr 1.2fr .9fr .75fr; border-top: 1.6px solid #25445f; margin: 4px -16px 0; background: #fbf9f1; }
+  .b-tb-cell { border-right: 1px solid #6f8394; padding: 5px 7px 6px; min-width: 0; }
+  .b-tb-cell:last-child { border-right: 0; }
+  .b-tb-cell small { display: block; font-size: 7.5px; letter-spacing: .6px; color: #7e8993; text-transform: uppercase; }
+  .b-tb-cell b { display: block; margin-top: 2px; font-size: 9.5px; font-weight: 600; color: #1e3a52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-footnote { padding: 6px 4px 12px; text-align: center; font-size: 8.5px; color: #9b968a; letter-spacing: .4px; }
+  .b-insp { flex: 0 0 292px; min-width: 0; min-height: 0; border-left: 1px solid var(--line); transition: flex-basis .2s ease; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .b-insp .insp { background: #fbf8ef; }
+  .b-insp .b-insp-bar { height: 31px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); background: #f4f0e4; font-size: 9.5px; letter-spacing: .8px; color: #5f6c79; font-weight: 700; }
+  .b-insp .b-collapse { border: 1px solid var(--line-strong); background: #fffdf8; color: #5e6e7d; border-radius: 2px; font-size: 9px; padding: 2px 6px; cursor: pointer; }
+  .b-insp-inner { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .app-b.insp-collapsed .b-insp { flex-basis: 32px; min-width: 32px; border-left: 1px solid var(--line); }
+  .app-b.insp-collapsed .b-insp-inner { display: none; }
+  .app-b.insp-collapsed .b-insp .b-insp-bar { width: 32px; height: 100%; flex-direction: column; padding: 8px 0; border-bottom: 0; border-left: 1px solid var(--line); background: #f1ede1; }
+  .app-b.insp-collapsed .b-insp .b-insp-bar span { display: none; }
+  .app-b.insp-collapsed .b-collapse { width: 24px; padding: 3px 0; line-height: 1.25; white-space: normal; }
+  .b-insp-reopen { display: none; }
+  .app-b.insp-collapsed .b-collapse { display: block; }
+
+  /* ============================================================
+     方案 C · 暗夜孔位
+     ============================================================ */
+  .app-c {
+    --bg: #0a0f16;
+    --panel: #111823;
+    --panel-2: #151f2d;
+    --ink: #e7eef7;
+    --muted: #8798ad;
+    --faint: #5c6c80;
+    --line: #223044;
+    --line-strong: #33465f;
+    --accent: #3dd6c6;
+    --accent-soft: rgba(61,214,198,.11);
+    --accent-line: rgba(61,214,198,.45);
+    --ok: #48d69a;
+    --warn: #ffb454;
+    --err: #ff6b7a;
+    height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--bg); color: var(--ink); font-size: 12px;
+    background-image: radial-gradient(ellipse at 50% -20%, rgba(44,116,142,.18), transparent 55%);
+  }
+  .app-c .app-top { flex: 0 0 auto; height: 46px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: rgba(13,20,30,.9); border-bottom: 1px solid var(--line); }
+  .c-brand { display: flex; align-items: center; gap: 9px; }
+  .c-brand .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(145deg, #3dd6c6, #1d86c9); color: #06121a; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 10px; }
+  .c-brand b { font-size: 13px; letter-spacing: .3px; }
+  .c-brand small { font-size: 9.5px; color: var(--faint); margin-left: 4px; }
+  .c-crumb { font-size: 10.5px; color: var(--muted); border-left: 1px solid var(--line); padding-left: 14px; white-space: nowrap; }
+  .c-modes { margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 8px; border: 1px solid var(--line); background: #0c131d; }
+  .c-modes span { padding: 4px 9px; border-radius: 6px; font-size: 10.5px; color: #73849a; }
+  .c-modes span.on { background: #172538; color: var(--accent); font-weight: 650; box-shadow: inset 0 0 0 1px rgba(61,214,198,.22); }
+  .c-top-right { display: flex; align-items: center; gap: 7px; margin-left: 8px; }
+  .c-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--ok); font-family: "Cascadia Code", Consolas, monospace; }
+  .c-sync i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .app-c .mini-btn { background: #131d2b; border-color: var(--line); color: #c5d3e3; }
+  .app-c .mini-btn:hover { background: #1a2a3d; border-color: var(--accent-line); color: var(--accent); }
+  .app-c .mini-btn.primary { background: rgba(61,214,198,.16); border-color: rgba(61,214,198,.42); color: var(--accent); }
+  .app-c .mini-btn.primary:hover { background: rgba(61,214,198,.24); }
+  .app-c .pill.gray { background: #162234; border-color: #2a3c52; color: #9aafc6; }
+  .app-c .pill.err { background: rgba(255,107,122,.1); border-color: rgba(255,107,122,.32); color: #ff8e99; }
+  .app-c .pill.warn { background: rgba(255,180,84,.1); border-color: rgba(255,180,84,.3); color: #ffc77c; }
+  .app-c .pill.ok { background: rgba(72,214,154,.1); border-color: rgba(72,214,154,.3); color: #7fe5b7; }
+  .c-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 260px minmax(0,1fr) 308px; }
+  .c-side { min-height: 0; display: flex; flex-direction: column; background: rgba(15,22,33,.86); border-right: 1px solid var(--line); }
+  .c-side-head { padding: 14px 13px 8px; display: flex; align-items: flex-start; justify-content: space-between; }
+  .c-side-head h2 { margin: 0; font-size: 12.5px; letter-spacing: .3px; }
+  .c-side-head p { margin: 3px 0 0; font-size: 9.5px; color: var(--faint); }
+  .c-search { margin: 0 11px 8px; height: 31px; display: flex; align-items: center; gap: 6px; padding: 0 9px; background: #0c131d; border: 1px solid var(--line); border-radius: 8px; }
+  .c-search:focus-within { border-color: var(--accent-line); }
+  .c-search span { color: var(--faint); }
+  .c-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 11.5px; }
+  .c-search input::placeholder { color: #526277; }
+  .c-chip-row { display: flex; gap: 6px; padding: 0 11px 9px; }
+  .c-schip { height: 23px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 10px; cursor: pointer; }
+  .c-schip.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  .c-side-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 0 11px 9px; }
+  .c-side-stat { border: 1px solid var(--line); background: #0e1620; border-radius: 8px; padding: 7px 7px; }
+  .c-side-stat b { display: block; font-family: "Cascadia Code", Consolas, monospace; font-size: 14px; line-height: 1.1; color: var(--ink); }
+  .c-side-stat span { display: block; margin-top: 3px; font-size: 9px; color: var(--faint); }
+  .c-side-stat.bad b { color: var(--err); }
+  .c-conn-list { flex: 1; min-height: 0; overflow-y: auto; padding: 1px 8px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .c-conn { width: 100%; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 10px; padding: 9px 9px 8px; cursor: pointer; color: var(--ink); }
+  .c-conn:hover { background: #131d2a; border-color: #223044; }
+  .c-conn.active { background: linear-gradient(135deg,#142232,#101a26); border-color: rgba(61,214,198,.36); box-shadow: inset 3px 0 0 var(--accent); }
+  .c-conn-top { display: flex; align-items: center; gap: 6px; }
+  .c-conn-code { font-family: "Cascadia Code", Consolas, monospace; font-weight: 800; font-size: 11.5px; letter-spacing: .3px; }
+  .c-conn-role { font-size: 8.5px; padding: 2px 5px; border-radius: 4px; border: 1px solid #2b3d53; color: #91a6bf; }
+  .c-conn-role.male { color: #78b9ff; border-color: #2e547d; background: rgba(70,140,220,.1); }
+  .c-conn-role.female { color: #cf9cff; border-color: #5e4385; background: rgba(160,110,240,.1); }
+  .c-conn-issue { margin-left: auto; font-size: 9px; color: var(--err); font-family: "Cascadia Code", Consolas, monospace; }
+  .c-conn-name { margin-top: 4px; font-size: 11px; color: #c7d4e3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-conn-sub { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; font-size: 9px; color: var(--faint); font-family: "Cascadia Code", Consolas, monospace; }
+  .c-mini-dots { display: flex; gap: 2.5px; margin-top: 7px; flex-wrap: wrap; }
+  .c-mini-dots i { width: 5px; height: 5px; border-radius: 50%; background: #263448; display: inline-block; }
+  .c-mini-dots i.used { background: #3d86c8; }
+  .c-mini-dots i.warn { background: var(--warn); }
+  .c-mini-dots i.err { background: var(--err); }
+
+  .c-main { min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 16px 26px; display: flex; flex-direction: column; gap: 12px; }
+  .c-card { background: linear-gradient(160deg, rgba(20,31,46,.96), rgba(15,23,35,.96)); border: 1px solid var(--line); border-radius: 13px; box-shadow: 0 8px 26px rgba(0,0,0,.18); }
+  .c-hero { padding: 15px 17px 12px; }
+  .c-hero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .c-hero-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .c-hero-title h1 { margin: 0; font-family: "Cascadia Code", Consolas, monospace; font-size: 20px; letter-spacing: -.2px; color: #f2f7fd; }
+  .c-hero-title h2 { margin: 0; font-size: 13px; font-weight: 600; color: #c3d2e2; }
+  .c-hero-meta { margin: 5px 0 0; font-size: 9.5px; color: var(--faint); display: flex; gap: 10px; flex-wrap: wrap; }
+  .c-hero-meta b { color: #aebdd0; font-family: "Cascadia Code", Consolas, monospace; font-weight: 500; }
+  .c-hero-pills { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+  .c-pill { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px; font-size: 9.5px; color: #98aac0; background: #0e1620; white-space: nowrap; }
+  .c-pill.cyan { color: var(--accent); border-color: rgba(61,214,198,.32); background: var(--accent-soft); }
+  .c-pill.red { color: var(--err); border-color: rgba(255,107,122,.3); background: rgba(255,107,122,.08); }
+  .c-pill.amber { color: var(--warn); border-color: rgba(255,180,84,.3); background: rgba(255,180,84,.08); }
+  .c-shell-wrap { margin-top: 13px; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 0 2px; }
+  .c-shell-side { width: 92px; font-size: 9px; line-height: 1.55; color: var(--faint); text-align: right; }
+  .c-shell-side.right { text-align: left; }
+  .c-shell-side b { display: block; color: #9eb1c7; font-size: 9.5px; font-weight: 600; margin-bottom: 2px; }
+  .c-shell {
+    position: relative; max-width: 100%; padding: 14px 17px; border: 1.5px solid #354c66; border-radius: 15px;
+    background: radial-gradient(ellipse at 50% 0%, #1d2d40, #101a27 72%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.03), inset 0 12px 24px rgba(0,0,0,.25), 0 10px 24px rgba(0,0,0,.25);
+  }
+  .c-shell::before, .c-shell::after { content: ""; position: absolute; top: 24%; width: 5px; height: 26%; border-radius: 3px; background: #3d5875; }
+  .c-shell::before { left: -4px; }
+  .c-shell::after { right: -4px; }
+  .c-pinmap { display: grid; gap: 6px 5px; justify-content: center; }
+  .c-pin {
+    position: relative; width: 29px; height: 29px; border-radius: 8px; border: 1px solid #2b3b50; background: #0e1722;
+    color: #8fa3ba; font-family: "Cascadia Code", Consolas, monospace; font-size: 9.5px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: all .12s ease; padding: 0;
+  }
+  .c-pin::after { content: ""; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%; background: var(--pc, transparent); }
+  .c-pin:hover { border-color: #6c8baa; color: #fff; transform: translateY(-1px); }
+  .c-pin.wired { color: #e7eff8; border-color: color-mix(in srgb, var(--pc) 55%, #314257); background: color-mix(in srgb, var(--pc) 9%, #101925); }
+  .c-pin.spare { border-style: dashed; border-color: #3b4f67; color: #70839a; }
+  .c-pin.dangling { border-color: rgba(255,107,122,.65); color: #ffbcc3; }
+  .c-pin.issue { box-shadow: 0 0 0 1px var(--err), 0 0 9px rgba(255,107,122,.22); }
+  .c-pin.empty { opacity: .32; cursor: default; }
+  .c-pin.empty:hover { transform: none; border-color: #2b3b50; color: #8fa3ba; }
+  .c-pin.selected { outline: 2px solid var(--accent); outline-offset: 1px; background: rgba(61,214,198,.16); color: #fff; }
+  .c-pin-legend { display: flex; justify-content: center; gap: 13px; margin-top: 11px; padding-top: 9px; border-top: 1px dashed #233247; font-size: 9px; color: var(--faint); flex-wrap: wrap; }
+  .c-pin-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .c-pin-legend i { width: 8px; height: 8px; border-radius: 3px; border: 1px solid #40546d; display: inline-block; }
+  .c-pin-legend i.used { background: #3d86c8; border-color: #58a6ec; }
+  .c-pin-legend i.spare { border-style: dashed; }
+  .c-pin-legend i.dangling { border-color: var(--err); }
+  .c-pin-legend i.empty { opacity: .35; }
+
+  .c-wires { padding: 13px 13px 12px; }
+  .c-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 0 3px 9px; }
+  .c-sec-head h3 { margin: 0; font-size: 11px; letter-spacing: .7px; color: #b4c4d7; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .c-sec-head h3 em { font-style: normal; font-family: "Cascadia Code", Consolas, monospace; font-size: 9px; color: var(--faint); font-weight: 400; }
+  .c-sec-head span { font-size: 9.5px; color: var(--faint); }
+  .c-wlist { display: flex; flex-direction: column; gap: 4px; }
+  .c-wrow {
+    display: grid; grid-template-columns: 38px minmax(0,1fr) 104px 106px; align-items: center; gap: 9px;
+    width: 100%; text-align: left; padding: 7px 9px; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--ink); cursor: pointer; transition: all .12s ease;
+  }
+  .c-wrow:hover { background: #142031; border-color: #223247; }
+  .c-wrow.selected { background: linear-gradient(90deg, rgba(61,214,198,.12), rgba(61,214,198,.03)); border-color: rgba(61,214,198,.36); }
+  .c-wpin { width: 31px; height: 31px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--wc) 55%, #3a4b60); background: color-mix(in srgb, var(--wc) 12%, #111b28); display: inline-flex; align-items: center; justify-content: center; font-family: "Cascadia Code", Consolas, monospace; font-weight: 700; font-size: 10.5px; color: #eef5fc; }
+  .c-wmain { min-width: 0; }
+  .c-wmain b { display: block; font-size: 11.5px; font-weight: 600; color: #dce8f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-wmain span { display: block; margin-top: 2px; font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-wmain span em { font-style: normal; color: #90a4bc; font-family: "Cascadia Code", Consolas, monospace; }
+  .c-wsize { min-width: 0; }
+  .c-wsize b { display: block; font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; font-weight: 700; color: #b7c9dc; }
+  .c-wsize div { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+  .c-wsize i { display: inline-block; width: 26px; height: 4px; border-radius: 99px; background: var(--wc); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .c-wsize span { font-size: 9px; color: var(--faint); }
+  .c-wtarget { min-width: 0; text-align: right; }
+  .c-wtarget b { display: block; font-family: "Cascadia Code", Consolas, monospace; font-size: 10px; color: #9fb4ca; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-wtarget span { display: block; margin-top: 2px; font-size: 9px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-wrow.special .c-wpin { border-style: dashed; color: #8395ab; }
+  .c-wrow.has-issue .c-wmain b { color: #ffd2d7; }
+  .c-wtag { display: inline-block; margin-left: 5px; padding: 1px 5px; border-radius: 4px; font-size: 8px; vertical-align: 1px; }
+  .c-wtag.warn { color: var(--warn); background: rgba(255,180,84,.12); border: 1px solid rgba(255,180,84,.3); }
+  .c-wtag.err { color: var(--err); background: rgba(255,107,122,.12); border: 1px solid rgba(255,107,122,.3); }
+  .c-wtag.spare { color: #91a4bb; background: #182538; border: 1px solid #2b3d54; }
+
+  .c-insp { border-left: 1px solid var(--line); background: rgba(14,21,32,.92); }
+  .app-c .insp { background: transparent; }
+  .app-c .insp-sec-title { color: #7f93aa; }
+  .app-c .kv-grid { background: #101a27; border-color: var(--line); }
+  .app-c .occ-card, .app-c .wdetail-hero { background: #101a27; }
+  .app-c .kpi { background: #111c2a; }
+  .app-c .endpoint-flow { background: #0e1723; }
+  .app-c .endpoint-mid { border-color: #26364b; }
+  .app-c .mini-item:hover { background: #152131; }
+  .app-c .issue-item { background: #111c2a; border-color: var(--line); }
+  .app-c .branch-item { background: #101a27; border-color: var(--line); }
+  .app-c .issue-box { background: rgba(255,180,84,.08); border-color: rgba(255,180,84,.26); color: #ffca85; }
+  .app-c .issue-box.error { background: rgba(255,107,122,.08); border-color: rgba(255,107,122,.28); color: #ffb4bd; }
+  .app-c .ok-box { background: rgba(72,214,154,.08); border-color: rgba(72,214,154,.26); color: #7ce4b4; }
+  .app-c .pin-state-card { background: #101a27; border-color: #3b506a; }
+  .app-c .insp-close:hover { background: rgba(255,107,122,.1); border-color: rgba(255,107,122,.35); }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+    background: #101b29; color: #e9f2fc; border: 1px solid #2c4158; border-radius: 9px; padding: 8px 14px;
+    font-size: 11.5px; box-shadow: 0 10px 30px rgba(0,0,0,.3); transition: all .18s ease; z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 1080px) {
+    .a-body { grid-template-columns: 240px minmax(0,1fr) 270px; }
+    .c-body { grid-template-columns: 232px minmax(0,1fr) 276px; }
+    .demo-note { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="demo-shell">
+  <div class="demo-bar">
+    <div class="demo-brand">
+      <div class="demo-logo">CR</div>
+      <div>
+        <b>接线图 UI · 方案演示</b>
+        <small>CarRe · 单接插件孔位接线视图（演示数据 HX-0101）</small>
+      </div>
+    </div>
+    <div class="demo-tabs" id="demoTabs">
+      <button data-scheme="a" class="active"><b>A · 精工三栏</b><span>浅色 · 保留三栏结构</span></button>
+      <button data-scheme="b"><b>B · 工程图纸</b><span>白纸 · 图纸化归档</span></button>
+      <button data-scheme="c"><b>C · 暗夜孔位</b><span>深色 · 孔位正视图</span></button>
+    </div>
+    <div class="demo-note" id="demoNote">最保守：沿用现有三栏，仅升级视觉与信息层级，落地最快。</div>
+  </div>
+  <div class="stage" id="stage"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   数据
+   ============================================================ */
+const COLOR_HEX = {
+  '红': '#e04444', '黄': '#e5b52e', '橙': '#ed862b', '白': '#eef2f7',
+  '绿': '#33a66b', '黑': '#3c4654', '蓝': '#3380e6', '粉': '#e36aa4',
+  '灰': '#8b96a5', '棕': '#996237'
+};
+
+function hexOf(color, dark = false) {
+  if (dark && color === '黑') return '#7f8ea3';
+  if (dark && color === '白') return '#eef4fb';
+  const h = COLOR_HEX[color] || '#8b96a5';
+  if (!dark && color === '白') return '#cfd6e1';
+  return h;
+}
+
+function colorText(row) {
+  return row.color2 ? row.color + '/' + row.color2 : row.color;
+}
+
+const SPLICE_J1 = {
+  label: 'J1', wires: 5, note: '雨刮 / 洗涤供电汇流',
+  branches: [
+    { code: 'HX01', pin: '13', wire: 'W0014', signal: '雨刮低速' },
+    { code: 'HX01', pin: '14', wire: 'W0015', signal: '雨刮高速' },
+    { code: 'HX04', pin: '1', wire: 'W0016', signal: '雨刮电机低速' },
+    { code: 'HX04', pin: '2', wire: 'W0017', signal: '雨刮电机高速' },
+    { code: 'HX06', pin: '7', wire: 'W0022', signal: '洗涤泵正极' }
+  ]
+};
+const SPLICE_J2 = {
+  label: 'J2', wires: 5, note: '灯光 / 喇叭搭铁汇流',
+  branches: [
+    { code: 'HX01', pin: '2', wire: 'W0002', signal: '搭铁主干' },
+    { code: 'HX01', pin: '3', wire: 'W0001', signal: '搭铁主干' },
+    { code: 'HX02', pin: '5', wire: 'W0010', signal: '右前近光搭铁' },
+    { code: 'HX02', pin: '6', wire: 'W0011', signal: '右前远光搭铁' },
+    { code: 'HX04', pin: '4', wire: 'W0018', signal: '雨刮搭铁' }
+  ]
+};
+const SPLICE_J3 = {
+  label: 'J3', wires: 3, note: '右前转向 / 示宽搭铁',
+  branches: [
+    { code: 'HX02', pin: '7', wire: 'W0012', signal: '右前转向搭铁' },
+    { code: 'HX02', pin: '8', wire: 'W0013', signal: '右前示宽搭铁' },
+    { code: 'HX03', pin: '5', wire: 'W0035', signal: '左前搭铁' }
+  ]
+};
+const SPLICE_J4 = {
+  label: 'J4', wires: 3, note: '喇叭 / 雨刮搭铁',
+  branches: [
+    { code: 'HX04', pin: '3', wire: 'W0028', signal: '雨刮搭铁' },
+    { code: 'HX05', pin: '2', wire: 'W0019', signal: '喇叭搭铁' },
+    { code: 'HX06', pin: '15', wire: 'W0040', signal: '仪表搭铁' }
+  ]
+};
+
+function wire(pin, signal, sub, no, size, color, color2, length, src, target, targetPin, targetSignal, remark, extra = {}) {
+  return {
+    pin, signal, sub, wire: no, size, color, color2, length, src,
+    targetCode: target, targetPin, targetSignal, remark,
+    ...extra
+  };
+}
+
+const connectors = [
+  {
+    id: 'hx01', code: 'HX01', role: 'male', roleText: '公头', name: '前舱穿舱插头',
+    model: 'DJ7021-1.5-21', cavities: 26, used: 18, wired: 11, spare: 3, empty: 4, dangling: 1, issueCount: 2,
+    mate: 'HX01-A 前舱对接座', device: '前舱配电盒 FB-1',
+    rows: [
+      wire('2', '搭铁主干', '雨刮洗涤搭铁汇流', 'W0002', '0.5', '黑', '', 520, '实测', '', '', '', '雨刮洗涤搭铁汇流主干', { splice: SPLICE_J2 }),
+      wire('3', '搭铁主干', '灯光喇叭搭铁汇流', 'W0001', '0.5', '黑', '', 450, '实测', '', '', '', '灯光喇叭搭铁汇流主干', { splice: SPLICE_J2 }),
+      wire('4', '右前近光', '近光灯供电', 'W0003', '1.5', '红', '', 1420, '实测', 'HX02', '1', '右前近光正极', '右前近光'),
+      wire('5', '右前远光', '远光灯供电', 'W0004', '1.5', '黄', '', 1420, '实测', 'HX02', '2', '右前远光正极', '右前远光'),
+      wire('6', '右前转向', '转向灯供电', 'W0005', '0.75', '橙', '', 1450, '计算', 'HX02', '3', '右前转向灯正极', '右前转向'),
+      wire('7', '右前示宽', '示宽灯供电', 'W0006', '0.75', '白', '', 1450, '计算', 'HX02', '4', '右前示宽正极', '右前示宽'),
+      wire('8', '左前转向', '转向灯供电', 'W0007', '0.75', '橙', '', 1510, '计算', 'HX03', '3', '左前转向灯正极', '左前转向'),
+      wire('9', '喇叭供电', '喇叭正极', 'W0008', '0.5', '蓝', '', 760, '实测', 'HX05', '1', '喇叭正极', '喇叭供电'),
+      wire('10', 'IG1 点火', '点火开关电源', 'W0009', '0.75', '粉', '', 1120, '计算', 'HX06', '3', '点火开关 IG1', '通往仪表线束', { issue: { sev: 'warn', text: '线径 0.75 mm² 与端子额定电流不匹配' } }),
+      wire('13', '雨刮低速', '雨刮电机低速档', 'W0014', '0.75', '绿', '白', 980, '实测', '', '', '', '雨刮电机供电', { splice: SPLICE_J1 }),
+      wire('14', '雨刮高速', '雨刮电机高速档', 'W0015', '0.75', '绿', '', 980, '实测', '', '', '', '雨刮电机供电', { splice: SPLICE_J1 }),
+      { pin: '20', signal: '备用', sub: '备用孔 · 0.5 mm² 蓝', spare: true, color: '蓝', size: '0.5' },
+      { pin: '21', signal: '预留输出', sub: '孔位表标为已用，但导线表无接线', dangling: true, issue: { sev: 'error', text: '悬空孔：孔位表已用但导线表没有接线' } }
+    ]
+  },
+  {
+    id: 'hx02', code: 'HX02', role: 'female', roleText: '母头', name: '右前大灯总成',
+    model: 'XC-08A-2.8', cavities: 8, used: 8, wired: 8, spare: 0, empty: 0, dangling: 0, issueCount: 1,
+    mate: '右前组合灯', device: '右前大灯总成',
+    rows: [
+      wire('1', '右前近光正极', '近光灯输入', 'W0003', '1.5', '红', '', 1420, '实测', 'HX01', '4', '右前近光', '与 HX01 对接'),
+      wire('2', '右前远光正极', '远光灯输入', 'W0004', '1.5', '黄', '', 1420, '实测', 'HX01', '5', '右前远光', '与 HX01 对接'),
+      wire('3', '右前转向灯正极', '转向灯输入', 'W0005', '0.75', '橙', '', 1450, '计算', 'HX01', '6', '右前转向', '与 HX01 对接', { issue: { sev: 'error', text: '线号 W0005 缺少端子压接记录' } }),
+      wire('4', '右前示宽正极', '示宽灯输入', 'W0006', '0.75', '白', '', 1450, '计算', 'HX01', '7', '右前示宽', '与 HX01 对接'),
+      wire('5', '右前近光搭铁', '灯具回路搭铁', 'W0010', '0.5', '黑', '', 380, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J2 }),
+      wire('6', '右前远光搭铁', '灯具回路搭铁', 'W0011', '0.5', '黑', '', 380, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J2 }),
+      wire('7', '右前转向搭铁', '灯具回路搭铁', 'W0012', '0.5', '黑', '', 420, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('8', '右前示宽搭铁', '灯具回路搭铁', 'W0013', '0.5', '黑', '', 420, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 })
+    ]
+  },
+  {
+    id: 'hx03', code: 'HX03', role: 'female', roleText: '母头', name: '左前大灯总成',
+    model: 'XC-08A-2.8', cavities: 8, used: 7, wired: 7, spare: 0, empty: 1, dangling: 0, issueCount: 0,
+    mate: '左前组合灯', device: '左前大灯总成',
+    rows: [
+      wire('1', '左前近光正极', '近光灯输入', 'W0031', '1.5', '红', '', 1480, '实测', 'HX06', '9', '左前近光输出', '左前近光'),
+      wire('2', '左前远光正极', '远光灯输入', 'W0032', '1.5', '黄', '', 1480, '实测', 'HX06', '10', '左前远光输出', '左前远光'),
+      wire('3', '左前转向灯正极', '转向灯输入', 'W0007', '0.75', '橙', '', 1510, '计算', 'HX01', '8', '左前转向', '与 HX01 对接'),
+      wire('4', '左前示宽正极', '示宽灯输入', 'W0033', '0.75', '白', '', 1510, '计算', 'HX06', '11', '左前示宽输出', '左前示宽'),
+      wire('5', '左前搭铁', '灯具回路搭铁', 'W0035', '0.5', '黑', '', 460, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('6', '左前搭铁', '灯具回路搭铁', 'W0036', '0.5', '黑', '', 460, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('7', '左前日行灯', '日行灯输入', 'W0037', '0.5', '绿', '白', 1490, '计算', 'HX06', '12', '日行灯输出', '日行灯')
+    ]
+  },
+  {
+    id: 'hx04', code: 'HX04', role: 'female', roleText: '母头', name: '雨刮电机',
+    model: 'ZD-06W-2.8', cavities: 6, used: 5, wired: 5, spare: 1, empty: 0, dangling: 0, issueCount: 0,
+    mate: '雨刮电机本体', device: '前雨刮电机',
+    rows: [
+      wire('1', '雨刮低速', '低速档输入', 'W0016', '0.75', '绿', '白', 310, '实测', '', '', '', '雨刮低速', { splice: SPLICE_J1 }),
+      wire('2', '雨刮高速', '高速档输入', 'W0017', '0.75', '绿', '', 310, '实测', '', '', '', '雨刮高速', { splice: SPLICE_J1 }),
+      wire('3', '雨刮搭铁', '电机搭铁', 'W0028', '0.5', '黑', '', 260, '实测', '', '', '', '雨刮电机搭铁', { splice: SPLICE_J4 }),
+      wire('4', '雨刮搭铁', '电机搭铁', 'W0018', '0.5', '黑', '', 260, '实测', '', '', '', '雨刮电机搭铁', { splice: SPLICE_J2 }),
+      wire('5', '自动回位', '回位信号', 'W0029', '0.5', '蓝', '', 640, '计算', 'HX06', '11', '雨刮回位信号', '回位信号'),
+      { pin: '6', signal: '备用', sub: '备用孔 · 0.5 mm² 灰', spare: true, color: '灰', size: '0.5' }
+    ]
+  },
+  {
+    id: 'hx05', code: 'HX05', role: 'male', roleText: '公头', name: '前舱喇叭',
+    model: 'LB-02P', cavities: 2, used: 2, wired: 2, spare: 0, empty: 0, dangling: 0, issueCount: 0,
+    mate: '前舱低音喇叭', device: '前舱喇叭',
+    rows: [
+      wire('1', '喇叭正极', '喇叭供电', 'W0008', '0.5', '蓝', '', 760, '实测', 'HX01', '9', '喇叭供电', '与 HX01 对接'),
+      wire('2', '喇叭搭铁', '喇叭回路搭铁', 'W0019', '0.5', '黑', '', 340, '实测', '', '', '', '喇叭搭铁', { splice: SPLICE_J4 })
+    ]
+  },
+  {
+    id: 'hx06', code: 'HX06', role: 'female', roleText: '母头', name: '仪表线束对接',
+    model: 'YH-16P-1.5', cavities: 16, used: 12, wired: 9, spare: 0, empty: 4, dangling: 0, issueCount: 0,
+    mate: '仪表线束 YH-16', device: '组合仪表',
+    rows: [
+      wire('1', '常电 30', '蓄电池常电', 'W0030', '0.75', '红', '白', 1340, '实测', 'HX06', '16', '常电输出', '常电供电'),
+      wire('3', '点火开关 IG1', '点火电源', 'W0009', '0.75', '粉', '', 1120, '计算', 'HX01', '10', 'IG1 点火', '与 HX01 对接', { issue: { sev: 'warn', text: '该线束上游孔位存在线径告警' } }),
+      wire('7', '洗涤泵正极', '洗涤泵供电', 'W0022', '0.5', '蓝', '白', 880, '计算', '', '', '', '洗涤泵供电', { splice: SPLICE_J1 }),
+      wire('9', '左前近光输出', '灯具控制输出', 'W0031', '1.5', '红', '', 1480, '实测', 'HX03', '1', '左前近光正极', '左前近光'),
+      wire('10', '左前远光输出', '灯具控制输出', 'W0032', '1.5', '黄', '', 1480, '实测', 'HX03', '2', '左前远光正极', '左前远光'),
+      wire('11', '雨刮回位信号', '回位反馈', 'W0029', '0.5', '蓝', '', 640, '计算', 'HX04', '5', '自动回位', '回位信号'),
+      wire('12', '日行灯输出', '日行灯控制', 'W0037', '0.5', '绿', '白', 1490, '计算', 'HX03', '7', '左前日行灯', '日行灯'),
+      wire('15', '仪表搭铁', '仪表回路搭铁', 'W0040', '0.5', '黑', '', 300, '实测', '', '', '', '仪表搭铁', { splice: SPLICE_J4 }),
+      wire('16', '常电输出', '常电转接', 'W0030', '0.75', '红', '白', 1340, '实测', 'HX06', '1', '常电 30', '常电转接')
+    ]
+  }
+];
+
+const SCHEME_NOTES = {
+  a: '最保守：沿用现有三栏，仅升级视觉与信息层级，落地最快。',
+  b: '偏归档与打印：A3 图纸感白纸、标题栏与正式接线表，适合出图。',
+  c: '最大胆：深色控制台 + 连接器孔位正视图，排查故障最快。'
+};
+
+const state = {
+  scheme: 'a',
+  connId: 'hx01',
+  selectedPin: null,
+  query: '',
+  filter: 'all',
+  inspectorCollapsed: false
+};
+
+function currentConnector() {
+  return connectors.find((c) => c.id === state.connId) || connectors[0];
+}
+
+function escapeHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (s) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+}
+
+function wireLabel(r) {
+  return (r.size || '—') + ' mm²';
+}
+
+function issuesOf(conn) {
+  return conn.rows.filter((r) => r.issue).map((r) => ({
+    sev: r.issue.sev,
+    title: r.issue.text,
+    target: r.wire ? '导线 ' + r.wire + ' · 孔 ' + r.pin : '孔位 ' + r.pin,
+    pin: r.pin
+  }));
+}
+
+function splicesOf(conn) {
+  const seen = new Map();
+  for (const r of conn.rows) {
+    if (r.splice) seen.set(r.splice.label, r.splice);
+  }
+  return Array.from(seen.values());
+}
+
+function occupancy(conn) {
+  return Math.max(0, Math.min(100, Math.round((conn.used / conn.cavities) * 100)));
+}
+
+function filterRowsA(conn) {
+  const f = state.filter;
+  return conn.rows.filter((r) => {
+    if (f === 'all') return true;
+    if (f === 'signal') return !r.splice && !r.spare && !r.dangling && !r.signal.includes('搭铁');
+    if (f === 'ground') return r.signal.includes('搭铁') || (r.splice && r.splice.label === 'J2') || (r.splice && r.splice.label === 'J4');
+    if (f === 'issue') return !!r.issue;
+    return true;
+  });
+}
+
+function dirCardA(conn) {
+  const pct = occupancy(conn);
+  return `<button class="a-card ${conn.id === state.connId ? 'active' : ''}" data-conn="${conn.id}" data-search="${escapeHtml((conn.code + ' ' + conn.name + ' ' + conn.model).toLowerCase())}">
+    <div class="a-card-top">
+      <span class="a-card-code">${conn.code}</span>
+      <span class="a-role ${conn.role}">${conn.roleText}</span>
+      ${conn.issueCount ? `<span class="a-issue-count">${conn.issueCount} 问题</span>` : ''}
+    </div>
+    <div class="a-card-name">${escapeHtml(conn.name)}</div>
+    <div class="a-card-model">${escapeHtml(conn.model)}</div>
+    <div class="a-meter-row"><div class="a-meter"><i style="width:${pct}%"></i></div><span>${conn.used}/${conn.cavities} 孔</span></div>
+    <div class="a-card-foot">
+      <em>有线 ${conn.wired}</em>
+      ${conn.spare ? `<em>备用 ${conn.spare}</em>` : ''}
+      ${conn.empty ? `<em>空置 ${conn.empty}</em>` : ''}
+      ${conn.dangling ? `<em class="bad">悬空 ${conn.dangling}</em>` : ''}
+    </div>
+  </button>`;
+}
+
+function svgRowA(conn, r, index, selected) {
+  const y = 26 + index * 58;
+  const special = r.spare || r.dangling;
+  const col = hexOf(r.color, false);
+  const col2 = r.color2 ? hexOf(r.color2, false) : '';
+  const issueColor = r.issue ? (r.issue.sev === 'error' ? '#cf4040' : '#bb7610') : '';
+  const leftStroke = r.issue ? issueColor : (selected ? '#1f6feb' : '#dbe2ec');
+  const rightStroke = r.splice ? '#d7dfe8' : (r.issue ? '#eed3d3' : '#dbe2ec');
+  const targetExists = !r.splice && !special && connectors.some((c) => c.code === r.targetCode);
+  const parts = [];
+  parts.push(`<rect class="row-bg" x="0" y="${y - 29}" width="920" height="58" rx="11" fill="${selected ? '#eaf2ff' : 'transparent'}"/>`);
+
+  if (special) {
+    const dashed = r.spare ? 'stroke-dasharray="5 4"' : 'stroke-dasharray="3 3"';
+    parts.push(`<rect x="8" y="${y - 23}" width="262" height="46" rx="9" fill="${r.dangling ? '#fff6f6' : '#f8fafc'}" stroke="${r.dangling ? '#e4b2b2' : '#cbd5e1'}" stroke-width="1.2" ${dashed}/>`);
+    parts.push(`<circle cx="34" cy="${y}" r="14" fill="#eef2f7" stroke="${r.dangling ? '#cf4040' : '#b8c4d4'}" stroke-width="1.2" ${r.spare ? 'stroke-dasharray="4 3"' : ''}/>`);
+    parts.push(`<text x="34" y="${y + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4b5a70" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.pin)}</text>`);
+    parts.push(`<text x="58" y="${y - 3}" font-size="12.5" font-weight="600" fill="#64748b">${escapeHtml(r.signal)}</text>`);
+    parts.push(`<text x="58" y="${y + 13}" font-size="10.2" fill="#8b97a9">${escapeHtml(r.sub || '')}</text>`);
+    parts.push(`<line x1="270" y1="${y}" x2="652" y2="${y}" stroke="#ccd5e1" stroke-width="1.4" stroke-dasharray="6 5"/>`);
+    parts.push(`<rect x="409" y="${y - 24}" width="104" height="18" rx="9" fill="#fbfcfe" stroke="#d7dfe9" stroke-width="1"/>`);
+    parts.push(`<text x="461" y="${y - 11}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#7d8a9c" font-family="Cascadia Code,Consolas,monospace">${r.dangling ? '悬空孔' : '备用孔 · 不接线'}</text>`);
+    parts.push(`<rect x="652" y="${y - 23}" width="260" height="46" rx="9" fill="#fbfcfe" stroke="${r.dangling ? '#e4b2b2' : '#d7dfe9'}" stroke-width="1.1" stroke-dasharray="4 4"/>`);
+    parts.push(`<text x="666" y="${y - 3}" font-size="11.5" font-weight="600" fill="${r.dangling ? '#b33d3d' : '#8b97a9'}">${r.dangling ? '已用未接线' : '— 不接线 —'}</text>`);
+    parts.push(`<text x="666" y="${y + 13}" font-size="10" fill="#94a0b2">${r.dangling ? '请补线或把孔位状态改回空置' : '备用孔保留，不占导线'}</text>`);
+  } else {
+    // 左侧孔位卡
+    parts.push(`<rect x="8" y="${y - 23}" width="262" height="46" rx="9" fill="#ffffff" stroke="${leftStroke}" stroke-width="${selected ? 1.7 : 1.1}"/>`);
+    parts.push(`<circle cx="34" cy="${y}" r="14" fill="${selected ? '#e3efff' : '#f3f6fa'}" stroke="${selected ? '#1f6feb' : '#d2dbe8'}" stroke-width="1"/>`);
+    parts.push(`<text x="34" y="${y + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d2b42" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.pin)}</text>`);
+    parts.push(`<text x="58" y="${y - 3}" font-size="12.5" font-weight="650" fill="#1c2a40">${escapeHtml(r.signal)}</text>`);
+    parts.push(`<text x="58" y="${y + 13}" font-size="10.2" fill="#7b8799">${escapeHtml(r.sub || '')}</text>`);
+    if (r.issue) {
+      parts.push(`<circle cx="266" cy="${y - 23}" r="8.5" fill="${issueColor}" stroke="#fcfbf8" stroke-width="1.5"/>`);
+      parts.push(`<text x="266" y="${y - 19.5}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">!</text>`);
+    }
+    // 导线
+    parts.push(`<line x1="270" y1="${y}" x2="652" y2="${y}" stroke="#d4dbe5" stroke-width="5" stroke-linecap="round"/>`);
+    parts.push(`<line x1="270" y1="${y}" x2="652" y2="${y}" stroke="${col}" stroke-width="2.7" stroke-linecap="round"/>`);
+    if (col2) parts.push(`<line x1="270" y1="${y}" x2="652" y2="${y}" stroke="${col2}" stroke-width="2.7" stroke-dasharray="9 7"/>`);
+    parts.push(`<polygon points="646,${y} 634,${y - 4.5} 634,${y + 4.5}" fill="#66758a"/>`);
+    // 线号标签
+    parts.push(`<rect x="403" y="${y - 26}" width="116" height="18" rx="9" fill="#fffefb" stroke="#d4dde9" stroke-width="1"/>`);
+    parts.push(`<circle cx="416" cy="${y - 17}" r="3.8" fill="${col}" stroke="#b9c4d2" stroke-width=".7"/>`);
+    if (col2) parts.push(`<circle cx="424" cy="${y - 17}" r="3.4" fill="${col2}" stroke="#b9c4d2" stroke-width=".7"/>`);
+    parts.push(`<text x="${col2 ? 442 : 435}" y="${y - 13}" text-anchor="middle" font-size="10.3" font-weight="700" fill="#26364e" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.wire)}</text>`);
+    parts.push(`<text x="497" y="${y - 13}" text-anchor="middle" font-size="9" fill="#7f8c9f" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.size)}mm²</text>`);
+    // 右侧去向卡
+    parts.push(`<rect x="652" y="${y - 23}" width="260" height="46" rx="9" fill="${r.splice ? '#f7fafc' : '#ffffff'}" stroke="${rightStroke}" stroke-width="${selected ? 1.5 : 1.1}"/>`);
+    if (r.splice) {
+      parts.push(`<circle cx="670" cy="${y}" r="5" fill="#1f6feb"/>`);
+      parts.push(`<line x1="670" y1="${y - 11}" x2="670" y2="${y + 11}" stroke="#1f6feb" stroke-width="2" stroke-linecap="round"/>`);
+      parts.push(`<text x="685" y="${y - 3}" font-size="12" font-weight="700" fill="#1d2b42" font-family="Cascadia Code,Consolas,monospace">并接点 ${escapeHtml(r.splice.label)}</text>`);
+      parts.push(`<text x="685" y="${y + 13}" font-size="10.2" fill="#7b8799">${r.splice.wires} 路汇流 · 点击查看分支</text>`);
+      parts.push(`<text x="895" y="${y + 4}" text-anchor="middle" font-size="15" fill="#1f6feb">›</text>`);
+    } else {
+      const targetTitle = r.targetCode + (r.targetPin ? '.' + r.targetPin : '');
+      parts.push(`<text x="666" y="${y - 3}" font-size="12.2" font-weight="700" fill="#1d2b42" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(targetTitle)}</text>`);
+      parts.push(`<text x="666" y="${y + 13}" font-size="10.2" fill="#7b8799">${escapeHtml(r.targetSignal || '外部端点')}</text>`);
+      if (targetExists) parts.push(`<text x="895" y="${y + 4}" text-anchor="middle" font-size="15" fill="#1f6feb">›</text>`);
+    }
+  }
+  // 点击热区（覆盖在内容之上）
+  parts.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="0" y="${y - 29}" width="652" height="58" fill="transparent" style="cursor:pointer"/>`);
+  if (!r.splice && !special && targetExists) {
+    parts.push(`<rect data-drill="${r.targetCode}" x="652" y="${y - 29}" width="268" height="58" fill="transparent" style="cursor:pointer"/>`);
+  } else {
+    parts.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="652" y="${y - 29}" width="268" height="58" fill="transparent" style="cursor:pointer"/>`);
+  }
+  return `<g class="wrow">${parts.join('')}</g>`;
+}
+
+function svgA(conn) {
+  const rows = filterRowsA(conn);
+  const height = 26 + rows.length * 58 + 10;
+  const body = rows.length
+    ? rows.map((r, i) => svgRowA(conn, r, i, state.selectedPin === r.pin)).join('')
+    : `<text x="460" y="90" text-anchor="middle" font-size="13" font-weight="600" fill="#7b8799">当前筛选下没有导线</text>
+       <text x="460" y="112" text-anchor="middle" font-size="10.5" fill="#9aa5b5">切换「全部」查看全部回路</text>`;
+  return `<svg viewBox="0 0 920 ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${conn.code} 接线图">${body}</svg>`;
+}
+
+function renderA(conn) {
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  const pct = occupancy(conn);
+  const rows = filterRowsA(conn);
+  return `<div class="app-a">
+    <header class="app-top">
+      <div class="a-brand"><span class="logo">CR</span><div><b>CarRe</b><small>图纸工作台</small></div></div>
+      <div class="a-crumb">HX-0101 前舱线束 <span style="margin:0 5px;color:#b3bdca">/</span> <b>接线图</b></div>
+      <div class="a-modes"><span>功能原理图</span><span>A3 图纸</span><span>泳道</span><span class="on">接线图</span></div>
+      <div class="a-top-right">
+        <span class="pill gray">● 只读视图</span>
+        <button class="mini-btn" data-toast="已从导线表刷新接线图">↻ 刷新</button>
+      </div>
+    </header>
+    <div class="a-body">
+      <aside class="a-dir">
+        <div class="a-dir-head">
+          <div><h2>接插件目录</h2><p>${connectors.length} 只 · 3 只有问题 · 2 只未满</p></div>
+          <button class="a-plus" title="新建接插件">＋</button>
+        </div>
+        <div class="a-search"><span>⌕</span><input id="connSearch" type="search" placeholder="筛选编号 / 名称 / 型号…" aria-label="搜索接插件"></div>
+        <div class="a-chips">
+          <button class="a-chip active">全部 <b>${connectors.length}</b></button>
+          <button class="a-chip danger">有问题 <b>3</b></button>
+        </div>
+        <div class="a-stats">
+          <div class="a-stat"><b>${connectors.reduce((s, c) => s + c.cavities, 0)}</b><span>总孔位</span></div>
+          <div class="a-stat"><b>${connectors.reduce((s, c) => s + c.wired, 0)}</b><span>已接线</span></div>
+          <div class="a-stat hot"><b>3</b><span>待处理</span></div>
+        </div>
+        <div class="a-dir-list" id="connListA">${connectors.map(dirCardA).join('')}</div>
+      </aside>
+      <main class="a-main">
+        <div class="a-tools">
+          <div class="a-tool-group">
+            ${[
+              ['all', '全部'], ['signal', '信号'], ['ground', '搭铁'], ['issue', '异常']
+            ].map(([id, label]) => `<button class="a-tab ${state.filter === id ? 'active' : ''}" data-filter="${id}">${label}</button>`).join('')}
+            <span class="a-divider"></span>
+            <span style="font-size:10px;color:#8b97a9">显示 ${rows.length} / ${conn.rows.length} 行</span>
+          </div>
+          <div class="a-tool-group">
+            <div class="a-zoom"><button data-toast="缩小画布">−</button><span>100%</span><button data-toast="放大画布">＋</button></div>
+            <button class="mini-btn" data-toast="适应窗口（演示）">适应</button>
+            <span class="a-divider"></span>
+            <button class="mini-btn" data-toast="已导出 ${conn.code}-接线图.svg">导出 SVG</button>
+            <button class="mini-btn primary" data-toast="已导出 ${conn.code}-接线图.png">导出 PNG</button>
+          </div>
+        </div>
+        <div class="a-canvas">
+          <div class="a-sheet">
+            <div class="a-sheet-head">
+              <div>
+                <div class="a-sheet-title">
+                  <h1>${conn.code}</h1><h2>${escapeHtml(conn.name)}</h2>
+                  <span class="a-role ${conn.role}">${conn.roleText}</span>
+                  ${conn.issueCount ? `<span class="pill err">${conn.issueCount} 项问题</span>` : `<span class="pill ok">检查通过</span>`}
+                </div>
+                <p class="a-sheet-desc">型号 ${escapeHtml(conn.model)} · 配对件 ${escapeHtml(conn.mate)} · 器件 ${escapeHtml(conn.device)}</p>
+              </div>
+              <div class="a-sheet-stats">
+                <span class="pill gray">${conn.cavities} 孔</span>
+                <span class="pill blue">已用 ${conn.used}</span>
+                <span class="pill gray">导线 ${conn.wired}</span>
+                <span class="pill gray">并接点 ${splices.length}</span>
+              </div>
+            </div>
+            <div class="a-col-head"><span>本端孔位</span><span>导线 / 线号</span><span>对端去向</span></div>
+            <div class="a-svg-wrap">${svgA(conn)}</div>
+            <div class="a-sheet-foot">
+              <div class="a-legend">
+                <span><i style="background:#e04444"></i>导线主色</span>
+                <span><i class="dash"></i>条色 / 备用孔</span>
+                <span><i style="background:#1f6feb;height:6px;width:6px;border-radius:50%"></i>并接点汇流</span>
+              </div>
+              <span>由导线表 / 孔位表自动生成 · 点击导线或右侧对端可交互</span>
+            </div>
+          </div>
+        </div>
+      </main>
+      <aside class="a-insp">${inspectorHTML(conn)}</aside>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   方案 B · 工程图纸
+   ============================================================ */
+function svgRowB(conn, r, index, selected) {
+  const y = 24 + index * 46;
+  const special = r.spare || r.dangling;
+  const col = hexOf(r.color, true);
+  const col2 = r.color2 ? hexOf(r.color2, true) : '';
+  const issueColor = r.issue ? (r.issue.sev === 'error' ? '#b33b35' : '#ac7015') : '';
+  const parts = [];
+  parts.push(`<rect class="row-bg" x="0" y="${y - 23}" width="860" height="46" fill="${selected ? '#edf3fa' : 'transparent'}"/>`);
+  parts.push(`<line x1="16" y1="${y + 23}" x2="844" y2="${y + 23}" stroke="#ddd6c8" stroke-width=".8"/>`);
+
+  if (special) {
+    parts.push(`<rect x="22" y="${y - 12}" width="26" height="24" fill="none" stroke="${r.dangling ? '#b33b35' : '#9e9787'}" stroke-width="1" stroke-dasharray="3 2"/>`);
+    parts.push(`<text x="35" y="${y + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#4f5a65" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.pin)}</text>`);
+    parts.push(`<text x="60" y="${y - 2}" font-size="11.5" font-weight="700" fill="${r.dangling ? '#a23f36' : '#66717c'}">${escapeHtml(r.signal)}</text>`);
+    parts.push(`<text x="60" y="${y + 11}" font-size="9" fill="#8b8b82">${escapeHtml(r.sub || '')}</text>`);
+    parts.push(`<line x1="265" y1="${y}" x2="580" y2="${y}" stroke="#b8b2a4" stroke-width="1.2" stroke-dasharray="5 4"/>`);
+    parts.push(`<rect x="386" y="${y - 20}" width="74" height="15" fill="#fbf8ef" stroke="#c9c2b2" stroke-width=".8"/>`);
+    parts.push(`<text x="423" y="${y - 9.5}" text-anchor="middle" font-size="8" fill="#7c7970" font-family="Cascadia Code,Consolas,monospace">${r.dangling ? '悬空孔' : '备用孔'}</text>`);
+    parts.push(`<text x="604" y="${y - 2}" font-size="10.5" font-weight="600" fill="${r.dangling ? '#a23f36' : '#7e7c74'}">${r.dangling ? '已用未接线' : '— 不接线 —'}</text>`);
+    parts.push(`<text x="604" y="${y + 11}" font-size="8.5" fill="#98968d">${r.dangling ? '补线或改回空置' : '保留备用，不占导线'}</text>`);
+  } else {
+    parts.push(`<rect x="22" y="${y - 12}" width="26" height="24" fill="#faf7ee" stroke="${r.issue ? issueColor : '#a7a091'}" stroke-width="1"/>`);
+    parts.push(`<text x="35" y="${y + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#253a4f" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.pin)}</text>`);
+    parts.push(`<text x="60" y="${y - 2}" font-size="11.5" font-weight="700" fill="#1f3449">${escapeHtml(r.signal)}</text>`);
+    parts.push(`<text x="60" y="${y + 11}" font-size="9" fill="#7b8085">${escapeHtml(r.sub || '')}</text>`);
+    if (r.issue) {
+      parts.push(`<rect x="256" y="${y - 15}" width="14" height="14" fill="${issueColor}"/>`);
+      parts.push(`<text x="263" y="${y - 4.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">!</text>`);
+    }
+    parts.push(`<line x1="265" y1="${y}" x2="580" y2="${y}" stroke="#d9d3c7" stroke-width="4.6" stroke-linecap="round"/>`);
+    parts.push(`<line x1="265" y1="${y}" x2="580" y2="${y}" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`);
+    if (col2) parts.push(`<line x1="265" y1="${y}" x2="580" y2="${y}" stroke="${col2}" stroke-width="2.2" stroke-dasharray="7 5"/>`);
+    parts.push(`<polygon points="576,${y} 566,${y - 3.5} 566,${y + 3.5}" fill="#4e6073"/>`);
+    parts.push(`<rect x="374" y="${y - 21}" width="100" height="14.5" fill="#fffdf8" stroke="#b8b1a1" stroke-width=".8"/>`);
+    parts.push(`<circle cx="384" cy="${y - 13.8}" r="3.1" fill="${col}" stroke="#6e716f" stroke-width=".5"/>`);
+    if (col2) parts.push(`<circle cx="391" cy="${y - 13.8}" r="2.8" fill="${col2}" stroke="#6e716f" stroke-width=".5"/>`);
+    parts.push(`<text x="${col2 ? 407 : 403}" y="${y - 9.5}" text-anchor="middle" font-size="8.6" font-weight="700" fill="#273c51" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(r.wire)} / ${escapeHtml(r.size)}²</text>`);
+    if (r.splice) {
+      parts.push(`<circle cx="586" cy="${y}" r="4.5" fill="#1f5287"/>`);
+      parts.push(`<line x1="586" y1="${y - 10}" x2="586" y2="${y + 10}" stroke="#1f5287" stroke-width="1.8" stroke-linecap="round"/>`);
+      parts.push(`<text x="604" y="${y - 2}" font-size="10.5" font-weight="700" fill="#1d3b58" font-family="Cascadia Code,Consolas,monospace">并接点 ${escapeHtml(r.splice.label)}</text>`);
+      parts.push(`<text x="604" y="${y + 11}" font-size="8.8" fill="#727c85">${r.splice.wires} 路分支汇流 · 点击查看</text>`);
+      parts.push(`<text x="838" y="${y + 3.5}" text-anchor="middle" font-size="13" fill="#1f5287">›</text>`);
+    } else {
+      const targetTitle = r.targetCode + (r.targetPin ? '.' + r.targetPin : '');
+      parts.push(`<text x="604" y="${y - 2}" font-size="10.8" font-weight="700" fill="#1d3b58" font-family="Cascadia Code,Consolas,monospace">${escapeHtml(targetTitle)}</text>`);
+      parts.push(`<text x="604" y="${y + 11}" font-size="8.8" fill="#727c85">${escapeHtml(r.targetSignal || '外部端点')}</text>`);
+      const targetExists = connectors.some((c) => c.code === r.targetCode);
+      if (targetExists) parts.push(`<text x="838" y="${y + 3.5}" text-anchor="middle" font-size="13" fill="#1f5287">›</text>`);
+    }
+  }
+  parts.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="0" y="${y - 23}" width="594" height="46" fill="transparent" style="cursor:pointer"/>`);
+  const drillable = !special && !r.splice && connectors.some((c) => c.code === r.targetCode);
+  if (drillable) {
+    parts.push(`<rect data-drill="${r.targetCode}" x="594" y="${y - 23}" width="250" height="46" fill="transparent" style="cursor:pointer"/>`);
+  } else {
+    parts.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="594" y="${y - 23}" width="250" height="46" fill="transparent" style="cursor:pointer"/>`);
+  }
+  return `<g class="brow">${parts.join('')}</g>`;
+}
+
+function svgB(conn) {
+  const rows = conn.rows;
+  const height = 24 + rows.length * 46 + 8;
+  return `<svg viewBox="0 0 860 ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${conn.code} 接线表">${rows.map((r, i) => svgRowB(conn, r, i, state.selectedPin === r.pin)).join('')}</svg>`;
+}
+
+function renderB(conn) {
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  const pct = occupancy(conn);
+  return `<div class="app-b ${state.inspectorCollapsed ? 'insp-collapsed' : ''}">
+    <header class="app-top">
+      <div class="b-brand"><span class="mark">C</span> CarRe · 图纸工作台</div>
+      <div class="b-crumb">HX-0101 前舱线束 / 单只接插件接线图</div>
+      <div class="b-modes"><span>功能原理图</span><span>A3 图纸</span><span>泳道</span><span class="on">接线图</span></div>
+      <div class="b-top-actions">
+        <button class="b-top-btn" data-toast="已刷新">刷新</button>
+        <button class="b-top-btn" data-toast="打印预览（演示）">打印</button>
+        <button class="b-top-btn gold" data-toast="已导出 ${conn.code}-接线图.svg">导出 SVG</button>
+      </div>
+    </header>
+    <div class="app-top-2">
+      <span>图纸类型：电气接线图 · 单只接插件回路</span>
+      <span>图号 HX-0101-WD-01 · 版本 A · 1:1（逻辑图，不按比例）</span>
+    </div>
+    <div class="b-body">
+      <aside class="b-rail">
+        <div class="b-rail-cap">接插件</div>
+        ${connectors.map((c) => `<button class="b-rail-btn ${c.id === state.connId ? 'active' : ''}" data-conn="${c.id}">
+          <b>${c.code}</b><small>${c.cavities} 孔</small>
+          ${c.issueCount ? `<i class="badge">${c.issueCount}</i>` : ''}
+        </button>`).join('')}
+      </aside>
+      <main class="b-desk">
+        <article class="b-paper">
+          <div class="b-frame">
+            <div class="b-sheet-top">
+              <div>
+                <div class="title">电气接线图 · 单只接插件接线表</div>
+                <div class="en">Electrical Wiring Diagram · Single Connector Schedule</div>
+              </div>
+              <div class="docno">DWG. NO. HX-0101-WD-01<br>REV. A · SHEET 1 / 1</div>
+            </div>
+            <div class="b-conn-head">
+              <div>
+                <div class="b-conn-main">
+                  <h1>${conn.code}</h1>
+                  <h2>${escapeHtml(conn.name)}</h2>
+                </div>
+                <div class="b-conn-meta">
+                  <span>型号 <b>${escapeHtml(conn.model)}</b></span>
+                  <span>角色 <b>${conn.roleText}</b></span>
+                  <span>孔数 <b>${conn.cavities}</b></span>
+                  <span>已用 <b>${conn.used}</b></span>
+                  <span>配对件 <b>${escapeHtml(conn.mate)}</b></span>
+                </div>
+              </div>
+              <div class="b-stamps">
+                <span class="b-stamp">导线 ${conn.wired}</span>
+                <span class="b-stamp">并接点 ${splices.length}</span>
+                ${conn.issueCount ? `<span class="b-stamp red">问题 ${conn.issueCount}</span>` : `<span class="b-stamp">检查通过</span>`}
+              </div>
+            </div>
+            <div class="b-table-head"><span>本端孔位 / 信号</span><span>导线路径 / 线号 / 线径 / 颜色</span><span>对端孔位 / 去向</span></div>
+            <div class="b-svg-wrap">${svgB(conn)}</div>
+            <div class="b-titleblock">
+              <div class="b-tb-cell"><small>项目 / PROJECT</small><b>CarRe 线束设计</b></div>
+              <div class="b-tb-cell"><small>图名 / TITLE</small><b>接线图 · ${conn.code} ${escapeHtml(conn.name)}</b></div>
+              <div class="b-tb-cell"><small>图号 / DWG NO.</small><b>HX-0101-WD-01</b></div>
+              <div class="b-tb-cell"><small>设计 / DATE</small><b>wld · 2026-12-22</b></div>
+              <div class="b-tb-cell"><small>比例 / SHEET</small><b>1:1 · 1/1</b></div>
+            </div>
+          </div>
+          <div class="b-footnote">由导线表 / 孔位表 / 并接点数据自动生成 · 物理分支与段长请参阅线束图</div>
+        </article>
+      </main>
+      <aside class="b-insp">
+        <div class="b-insp-bar">
+          <span>检查器 · INSPECTOR</span>
+          <button class="b-collapse" data-toggle-insp title="收起 / 展开检查器">${state.inspectorCollapsed ? '‹ 展开' : '收起 ›'}</button>
+        </div>
+        <div class="b-insp-inner">${inspectorHTML(conn)}</div>
+      </aside>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   方案 C · 暗夜孔位
+   ============================================================ */
+function pinInfo(conn, pinNo) {
+  const r = conn.rows.find((x) => x.pin === String(pinNo));
+  if (!r) return { cls: 'empty', row: null };
+  if (r.dangling) return { cls: 'dangling issue', row: r };
+  if (r.spare) return { cls: 'spare', row: r };
+  return { cls: 'wired' + (r.issue ? ' issue' : ''), row: r };
+}
+
+function miniDots(conn) {
+  const max = Math.min(conn.cavities, 26);
+  let out = '';
+  for (let i = 1; i <= max; i++) {
+    const info = pinInfo(conn, i);
+    const cls = info.cls.includes('dangling') || info.cls.includes('issue') ? 'err' : info.cls === 'wired' ? 'used' : '';
+    out += `<i class="${cls}"></i>`;
+  }
+  return out;
+}
+
+function renderPinmap(conn) {
+  const perRow = Math.ceil(conn.cavities / 2);
+  const totalCols = perRow;
+  const pins = [];
+  for (let n = 1; n <= conn.cavities; n++) {
+    const info = pinInfo(conn, n);
+    const r = info.row;
+    const selected = state.selectedPin === String(n);
+    const wired = info.cls.includes('wired') || info.cls.includes('dangling');
+    const pc = r && r.color ? hexOf(r.color, true) : 'transparent';
+    const title = r ? `${conn.code}.${n} · ${r.signal}${r.wire ? ' · ' + r.wire : ''}` : `${conn.code}.${n} · 空置`;
+    if (r) {
+      pins.push(`<button class="c-pin ${info.cls} ${selected ? 'selected' : ''}" style="--pc:${pc}" data-row="${n}" data-conn="${conn.id}" title="${escapeHtml(title)}">${n}</button>`);
+    } else {
+      pins.push(`<button class="c-pin empty" disabled title="${escapeHtml(title)}">${n}</button>`);
+    }
+  }
+  return `<div class="c-pinmap" style="grid-template-columns:repeat(${totalCols}, 29px)">${pins.join('')}</div>`;
+}
+
+function cWireRow(conn, r) {
+  const special = r.spare || r.dangling;
+  const selected = state.selectedPin === r.pin;
+  const col = hexOf(r.color, true);
+  const col2 = r.color2 ? hexOf(r.color2, true) : '';
+  const tag = r.spare ? `<span class="c-wtag spare">备用</span>` : r.dangling ? `<span class="c-wtag err">悬空</span>` : r.issue ? `<span class="c-wtag ${r.issue.sev}">${r.issue.sev === 'error' ? '错误' : '警告'}</span>` : '';
+  const sub = r.splice
+    ? `→ <em>并接点 ${r.splice.label}</em> · ${r.splice.wires} 路汇流`
+    : special
+      ? escapeHtml(r.sub || '')
+      : `→ <em>${escapeHtml(r.targetCode + (r.targetPin ? '.' + r.targetPin : ''))}</em> · ${escapeHtml(r.targetSignal || '外部端点')}`;
+  return `<button class="c-wrow ${selected ? 'selected' : ''} ${special ? 'special' : ''} ${r.issue ? 'has-issue' : ''}" style="--wc:${col}" data-row="${r.pin}" data-conn="${conn.id}">
+    <span class="c-wpin">${escapeHtml(r.pin)}</span>
+    <span class="c-wmain"><b>${escapeHtml(r.signal)}${tag}</b><span>${sub}</span></span>
+    <span class="c-wsize">
+      <b>${special ? '—' : escapeHtml(r.wire)}</b>
+      <div>${special ? `<span>${escapeHtml(wireLabel(r))}</span>` : `<i></i>${col2 ? `<i style="background:${col2}"></i>` : ''}<span>${escapeHtml(r.size)}mm² · ${escapeHtml(colorText(r))}</span>`}</div>
+    </span>
+    <span class="c-wtarget">
+      <b>${special ? '—' : r.splice ? '并接点 ' + escapeHtml(r.splice.label) : escapeHtml(connectors.some((c) => c.code === r.targetCode) ? r.targetCode + (r.targetPin ? '.' + r.targetPin : '') : r.targetCode || '外部端点')}</b>
+      <span>${special ? (r.spare ? '保留孔位' : '未接线') : (r.length ? r.length + ' mm · ' + r.src : '—')}</span>
+    </span>
+  </button>`;
+}
+
+function renderC(conn) {
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  const pct = occupancy(conn);
+  return `<div class="app-c">
+    <header class="app-top">
+      <div class="c-brand"><span class="logo">CR</span><div><b>CarRe</b><small>接线图 · 暗夜工作台</small></div></div>
+      <div class="c-crumb">HX-0101 前舱线束 / 接线图 / ${conn.code}</div>
+      <div class="c-modes"><span>功能原理图</span><span>A3 图纸</span><span>泳道</span><span class="on">接线图</span></div>
+      <div class="c-top-right">
+        <span class="c-sync"><i></i>LIVE</span>
+        <button class="mini-btn" data-toast="已同步导线表">↻ 刷新</button>
+        <button class="mini-btn primary" data-toast="已导出 ${conn.code}-接线图.svg">导出</button>
+      </div>
+    </header>
+    <div class="c-body">
+      <aside class="c-side">
+        <div class="c-side-head"><div><h2>接插件目录</h2><p>${connectors.length} 只 · 点击切换端子图</p></div></div>
+        <div class="c-search"><span>⌕</span><input id="connSearch" type="search" placeholder="搜索编号 / 名称…" aria-label="搜索接插件"></div>
+        <div class="c-chip-row"><button class="c-schip active">全部 6</button><button class="c-schip">异常 3</button></div>
+        <div class="c-side-stats">
+          <div class="c-side-stat"><b>${connectors.reduce((s, c) => s + c.wired, 0)}</b><span>导线根数</span></div>
+          <div class="c-side-stat"><b>${connectors.length}</b><span>接插件</span></div>
+          <div class="c-side-stat bad"><b>3</b><span>校核问题</span></div>
+        </div>
+        <div class="c-conn-list" id="connListC">
+          ${connectors.map((c) => `<button class="c-conn ${c.id === state.connId ? 'active' : ''}" data-conn="${c.id}" data-search="${escapeHtml((c.code + ' ' + c.name + ' ' + c.model).toLowerCase())}">
+            <div class="c-conn-top">
+              <span class="c-conn-code">${c.code}</span>
+              <span class="c-conn-role ${c.role}">${c.roleText}</span>
+              ${c.issueCount ? `<span class="c-conn-issue">! ${c.issueCount}</span>` : ''}
+            </div>
+            <div class="c-conn-name">${escapeHtml(c.name)}</div>
+            <div class="c-conn-sub"><span>${escapeHtml(c.model)}</span><span>${c.used}/${c.cavities}</span></div>
+            <div class="c-mini-dots">${miniDots(c)}</div>
+          </button>`).join('')}
+        </div>
+      </aside>
+      <main class="c-main">
+        <section class="c-card c-hero">
+          <div class="c-hero-head">
+            <div>
+              <div class="c-hero-title"><h1>${conn.code}</h1><h2>${escapeHtml(conn.name)}</h2><span class="c-pill cyan">${conn.roleText}</span></div>
+              <div class="c-hero-meta">
+                <span>型号 <b>${escapeHtml(conn.model)}</b></span>
+                <span>配对件 <b>${escapeHtml(conn.mate)}</b></span>
+                <span>孔数 <b>${conn.cavities}</b></span>
+                <span>已用 <b>${conn.used}</b></span>
+              </div>
+            </div>
+            <div class="c-hero-pills">
+              <span class="c-pill cyan">孔位占用 ${pct}%</span>
+              ${conn.issueCount ? `<span class="c-pill red">${conn.issueCount} 项异常</span>` : `<span class="c-pill cyan">检查通过</span>`}
+            </div>
+          </div>
+          <div class="c-shell-wrap">
+            <div class="c-shell-side"><b>端子正视图</b>按实际孔号排布<br>点击孔位查看对应导线<br>${conn.cavities} 孔 · ${conn.wired} 已接线</div>
+            <div class="c-shell">${renderPinmap(conn)}</div>
+            <div class="c-shell-side right"><b>图例</b>实线 = 已接线<br>虚线 = 备用孔<br>红框 = 悬空 / 异常</div>
+          </div>
+          <div class="c-pin-legend">
+            <span><i class="used"></i>已接线 ${conn.wired}</span>
+            <span><i class="spare"></i>备用 ${conn.spare}</span>
+            <span><i class="dangling"></i>悬空 ${conn.dangling}</span>
+            <span><i class="empty"></i>空置 ${conn.empty}</span>
+          </div>
+        </section>
+        <section class="c-card c-wires">
+          <div class="c-sec-head">
+            <h3>导线回路 <em>${conn.rows.length} 项</em></h3>
+            <span>点击任意行查看右侧详情 · 点击端子图孔位可定位</span>
+          </div>
+          <div class="c-wlist">${conn.rows.map((r) => cWireRow(conn, r)).join('')}</div>
+        </section>
+      </main>
+      <aside class="c-insp">${inspectorHTML(conn)}</aside>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   检查器（A/B/C 共用）
+   ============================================================ */
+function overviewHTML(conn) {
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  const pct = occupancy(conn);
+  return `<div class="insp">
+    <div class="insp-head">
+      <div>
+        <div class="insp-kicker">接插件概览</div>
+        <div class="insp-title">${conn.code} · ${escapeHtml(conn.name)} <span class="pill gray">${conn.roleText}</span></div>
+        <div class="insp-sub">${escapeHtml(conn.model)}</div>
+      </div>
+    </div>
+    <div class="occ-card">
+      <div class="occ-ring" style="--pct:${pct}"><b>${pct}%</b></div>
+      <div class="occ-info">
+        <strong>孔位占用 ${conn.used} / ${conn.cavities}</strong>
+        <span>已接线 ${conn.wired} · 备用 ${conn.spare} · 空置 ${conn.empty}${conn.dangling ? ' · 悬空 ' + conn.dangling : ''}</span>
+      </div>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi"><b>${conn.wired}</b><span>导线根数</span></div>
+      <div class="kpi"><b>${splices.length}</b><span>并接点</span></div>
+      <div class="kpi ${issues.length ? 'warn' : ''}"><b>${issues.length}</b><span>校核问题</span></div>
+      <div class="kpi ${conn.dangling ? 'bad' : ''}"><b>${conn.dangling}</b><span>悬空孔</span></div>
+    </div>
+    <div class="insp-sec">
+      <div class="insp-sec-title">基本信息</div>
+      <dl class="kv-grid">
+        <dt>编号</dt><dd class="mono">${conn.code}</dd>
+        <dt>名称</dt><dd>${escapeHtml(conn.name)}</dd>
+        <dt>型号</dt><dd class="mono">${escapeHtml(conn.model)}</dd>
+        <dt>角色</dt><dd>${conn.roleText}</dd>
+        <dt>配对件</dt><dd>${escapeHtml(conn.mate)}</dd>
+        <dt>器件</dt><dd>${escapeHtml(conn.device)}</dd>
+        <dt>孔数</dt><dd>${conn.cavities}（已用 ${conn.used}）</dd>
+      </dl>
+    </div>
+    <div class="insp-sec">
+      <div class="insp-sec-title">校核问题 <span class="count">${issues.length}</span></div>
+      ${issues.length === 0
+        ? `<div class="ok-box">未发现校核问题</div>`
+        : `<div class="issue-list">${issues.map((it) => `<button class="issue-item" data-row="${it.pin}" data-conn="${conn.id}">
+            <span class="sev-dot ${it.sev === 'error' ? 'error' : ''}"></span>
+            <span><b>${escapeHtml(it.title)}</b><small>${escapeHtml(it.target)}</small></span>
+          </button>`).join('')}</div>`}
+    </div>
+    ${splices.length ? `<div class="insp-sec">
+      <div class="insp-sec-title">并接点 <span class="count">${splices.length}</span></div>
+      <div class="mini-list">${splices.map((sp) => {
+        const row = conn.rows.find((r) => r.splice && r.splice.label === sp.label);
+        return `<button class="mini-item" data-row="${row ? row.pin : ''}" data-conn="${conn.id}">
+          <span class="wdot" style="background:var(--accent)"></span>
+          <span class="wno">${escapeHtml(sp.label)}</span>
+          <span class="wname">${escapeHtml(sp.note)}</span>
+          <span class="chev">${sp.wires} 路 ›</span>
+        </button>`;
+      }).join('')}</div>
+    </div>` : ''}
+    <div class="insp-sec">
+      <div class="insp-sec-title">导线清单 <span class="count">${conn.rows.length}</span></div>
+      <div class="mini-list">${conn.rows.map((r) => `<button class="mini-item" data-row="${r.pin}" data-conn="${conn.id}">
+        <span class="wdot" style="background:${hexOf(r.color, state.scheme === 'c')}"></span>
+        <span class="wno">${escapeHtml(r.wire || r.pin)}</span>
+        <span class="wname">${escapeHtml(r.signal)}</span>
+        <span class="chev">›</span>
+      </button>`).join('')}</div>
+    </div>
+    <div class="insp-note">接线图由导线表 / 孔位表自动生成，页面只读。需要改线请到「线束清单 → 导线表」。</div>
+  </div>`;
+}
+
+function detailHTML(conn, r) {
+  const special = r.spare || r.dangling;
+  if (special) {
+    const title = r.dangling ? '悬空孔' : '备用孔';
+    const cls = r.dangling ? 'err' : 'warn';
+    return `<div class="insp">
+      <div class="insp-head">
+        <div>
+          <div class="insp-kicker">孔位详情</div>
+          <div class="insp-title">孔位 ${escapeHtml(r.pin)} <span class="pill ${cls}">${title}</span></div>
+          <div class="insp-sub">${conn.code} · ${escapeHtml(conn.name)}</div>
+        </div>
+        <button class="insp-close" data-clear-sel title="返回概览">×</button>
+      </div>
+      <div class="pin-state-card">
+        <h3>${r.signal}</h3>
+        <p>${escapeHtml(r.sub || '')}${r.issue ? '<br><br>' + escapeHtml(r.issue.text) : ''}</p>
+      </div>
+      ${r.issue ? `<div class="insp-sec"><div class="insp-sec-title">处理建议</div><div class="issue-box ${r.issue.sev === 'error' ? 'error' : ''}">${escapeHtml(r.issue.text)}。请在导线表补一根线，或把孔位状态改回空置。</div></div>` : ''}
+      <div class="insp-sec">
+        <div class="insp-cta"><button class="mini-btn primary" data-toast="前往孔位表（演示）">前往孔位表</button><button class="mini-btn" data-toast="前往导线表（演示）">补导线</button></div>
+      </div>
+    </div>`;
+  }
+  const col = hexOf(r.color, state.scheme === 'c');
+  const col2 = r.color2 ? hexOf(r.color2, state.scheme === 'c') : '';
+  const farTitle = r.splice ? `并接点 ${r.splice.label}` : (r.targetCode + (r.targetPin ? '.' + r.targetPin : ''));
+  const farSub = r.splice ? `${r.splice.wires} 路汇流` : (r.targetSignal || '外部端点');
+  return `<div class="insp">
+    <div class="insp-head">
+      <div>
+        <div class="insp-kicker">导线详情</div>
+        <div class="insp-title">${escapeHtml(r.wire)} <span class="pill gray">导线</span></div>
+        <div class="insp-sub">${escapeHtml(wireLabel(r))} · ${escapeHtml(colorText(r))}</div>
+      </div>
+      <button class="insp-close" data-clear-sel title="返回接插件概览">×</button>
+    </div>
+    <div class="wdetail-hero">
+      <span class="wdetail-swatch" style="background:${col}"></span>
+      <div>
+        <div class="wdetail-no">${escapeHtml(r.wire)}</div>
+        <div class="wdetail-meta">${escapeHtml(r.signal)} · ${escapeHtml(r.sub || '')}</div>
+      </div>
+    </div>
+    <div class="insp-sec">
+      <div class="insp-sec-title">连接关系</div>
+      <div class="endpoint-flow">
+        <div class="endpoint">
+          <small>本端 · FROM</small>
+          <b>${conn.code}.${escapeHtml(r.pin)}</b>
+          <span>${escapeHtml(r.signal)}${r.sub ? ' · ' + escapeHtml(r.sub) : ''}</span>
+        </div>
+        <div class="endpoint-mid">
+          <span>${escapeHtml(r.wire)}</span>
+          <span>${escapeHtml(r.size)} mm² · ${escapeHtml(colorText(r))}</span>
+          <span>→</span>
+        </div>
+        <div class="endpoint">
+          <small>对端 · TO</small>
+          <b>${escapeHtml(farTitle)}</b>
+          <span>${escapeHtml(farSub)}</span>
+        </div>
+      </div>
+      ${r.splice ? `<div class="branch-list">${r.splice.branches.map((br) => `<button class="branch-item" data-drill="${br.code}">
+        <b>${br.code}.${br.pin}</b><small class="mono" style="color:var(--muted)">${br.wire}</small><span>${escapeHtml(br.signal)}</span>
+      </button>`).join('')}</div>` : ''}
+    </div>
+    <div class="insp-sec">
+      <div class="insp-sec-title">导线参数</div>
+      <dl class="kv-grid">
+        <dt>线号</dt><dd class="mono">${escapeHtml(r.wire)}</dd>
+        <dt>线径</dt><dd>${escapeHtml(r.size)} mm²</dd>
+        <dt>颜色</dt><dd><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:5px;vertical-align:-1px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>${escapeHtml(colorText(r))}${col2 ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col2};margin-left:6px;margin-right:4px;vertical-align:-1px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>条色` : ''}</dd>
+        <dt>长度</dt><dd>${r.length} mm <span style="color:var(--muted)">（${escapeHtml(r.src || '未填')}）</span></dd>
+        <dt>备注</dt><dd>${escapeHtml(r.remark || '—')}</dd>
+      </dl>
+    </div>
+    ${r.issue ? `<div class="insp-sec"><div class="insp-sec-title">校核问题</div><div class="issue-box ${r.issue.sev === 'error' ? 'error' : ''}">${escapeHtml(r.issue.text)}</div></div>` : ''}
+    <div class="insp-sec">
+      <div class="insp-cta">
+        <button class="mini-btn primary" data-toast="已在导线表中定位 ${escapeHtml(r.wire)}（演示）">去导线表编辑</button>
+        <button class="mini-btn" data-toast="已复制线号 ${escapeHtml(r.wire)}">复制线号</button>
+      </div>
+    </div>
+    <div class="insp-note">点击左侧画布上的其它导线可继续切换详情；点击空白处或 × 返回接插件概览。</div>
+  </div>`;
+}
+
+function inspectorHTML(conn) {
+  if (!state.selectedPin) return overviewHTML(conn);
+  const row = conn.rows.find((r) => r.pin === state.selectedPin);
+  if (!row) return overviewHTML(conn);
+  return detailHTML(conn, row);
+}
+
+/* ============================================================
+   渲染与交互
+   ============================================================ */
+function renderApp() {
+  const stage = document.getElementById('stage');
+  const conn = currentConnector();
+  const html = state.scheme === 'a' ? renderA(conn) : state.scheme === 'b' ? renderB(conn) : renderC(conn);
+  stage.innerHTML = html;
+  document.getElementById('demoNote').textContent = SCHEME_NOTES[state.scheme];
+  document.querySelectorAll('#demoTabs button').forEach((b) => b.classList.toggle('active', b.dataset.scheme === state.scheme));
+  const input = document.getElementById('connSearch');
+  if (input) {
+    input.value = state.query;
+    input.addEventListener('input', () => {
+      state.query = input.value.trim().toLowerCase();
+      const list = document.getElementById('connListA') || document.getElementById('connListC');
+      if (!list) return;
+      list.querySelectorAll('[data-search]').forEach((el) => {
+        el.style.display = !state.query || el.dataset.search.includes(state.query) ? '' : 'none';
+      });
+    });
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+document.getElementById('demoTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-scheme]');
+  if (!btn) return;
+  state.scheme = btn.dataset.scheme;
+  state.selectedPin = null;
+  state.filter = 'all';
+  renderApp();
+});
+
+document.getElementById('stage').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-conn],[data-row],[data-filter],[data-drill],[data-clear-sel],[data-toggle-insp],[data-toast]');
+  if (!el) return;
+  if (el.dataset.toast) { showToast(el.dataset.toast); return; }
+  if (el.dataset.toggleInsp !== undefined) {
+    state.inspectorCollapsed = !state.inspectorCollapsed;
+    renderApp();
+    return;
+  }
+  if (el.dataset.scheme) return;
+  if (el.dataset.filter) {
+    state.filter = el.dataset.filter;
+    renderApp();
+    return;
+  }
+  if (el.dataset.clearSel !== undefined) {
+    state.selectedPin = null;
+    renderApp();
+    return;
+  }
+  if (el.dataset.drill) {
+    const target = connectors.find((c) => c.code === el.dataset.drill);
+    if (target) {
+      state.connId = target.id;
+      state.selectedPin = null;
+      state.filter = 'all';
+      state.query = '';
+      renderApp();
+      showToast('已跳转到对端接插件 ' + target.code);
+    }
+    return;
+  }
+  if (el.dataset.row !== undefined) {
+    const conn = connectors.find((c) => c.id === el.dataset.conn) || currentConnector();
+    if (state.connId !== conn.id) {
+      state.connId = conn.id;
+      state.query = '';
+    }
+    state.selectedPin = el.dataset.row;
+    renderApp();
+    return;
+  }
+  if (el.dataset.conn) {
+    if (state.connId !== el.dataset.conn) {
+      state.connId = el.dataset.conn;
+      state.selectedPin = null;
+      state.query = '';
+      renderApp();
+    }
+  }
+});
+
+renderApp();
+</script>
+</body>
+</html>

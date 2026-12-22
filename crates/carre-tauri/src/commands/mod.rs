@@ -27,6 +27,7 @@ pub mod parser;
 pub mod parts;
 pub mod pdf;
 pub mod print;
+pub mod python_env;
 pub mod readonly;
 pub mod search;
 pub mod settings;
@@ -232,6 +233,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         ui_extra::catia_macro_dir_get,
         ui_extra::catia_macro_dir_set,
         ui_extra::catia_macro_list,
+        python_env::python_env_scan,
         crate::catia::catia_status,
         crate::catia::catia_center,
         crate::catia::catia_macro_schema,

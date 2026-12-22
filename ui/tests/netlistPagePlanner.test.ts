@@ -156,12 +156,15 @@ describe('schematicPagePlanner', () => {
     // 跨页：电源 / 搭铁网络的模块行应指向电源页 / 搭铁页
     const planPage = plan.pages.find((page) => page.kind === 'power')!
     expect(pageOfNet(plan, model.nets.find((net) => net.kind === 'power')!.id)).toBe(planPage.pageNo)
-    // 针脚表不作为跨页引用目标
-    for (const page of plan.pages.filter((item) => item.kind === 'connector')) {
-      for (const symbol of page.symbols) {
-        for (const row of symbol.rows) expect(row.crossPages).toEqual([])
-      }
-    }
+    // 针脚表也参与跨页引用：功能页的线号后能看到 →Pn，针脚表行也能跳回功能页
+    const connectorPages = plan.pages.filter((item) => item.kind === 'connector')
+    expect(connectorPages.length).toBeGreaterThan(0)
+    const pinoutRefs = connectorPages.flatMap((page) => page.symbols.flatMap((symbol) => symbol.rows))
+    expect(pinoutRefs.some((row) => row.netId && row.crossPages.length > 0)).toBe(true)
+    const functionalRefs = plan.pages
+      .filter((item) => item.kind !== 'connector')
+      .flatMap((page) => page.symbols.flatMap((symbol) => symbol.rows))
+    expect(functionalRefs.some((row) => row.crossPages.some((ref) => connectorPages.some((page) => ref === `P${page.pageNo}`)))).toBe(true)
   })
 
   it('每页卡片不重叠，且都落在页宽内', () => {

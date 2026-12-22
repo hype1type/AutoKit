@@ -10,6 +10,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 import {
   harnessBom,
+  harnessPower,
   harnessTree,
   harnessWires,
   loadHarness,
@@ -19,10 +20,16 @@ import {
   type WireDoc
 } from '../../api/harness'
 import { writeTextFile } from '../../api/system'
+import { uiExtraGet } from '../../api/uiExtra'
 import { toastError, toastOk } from '../../ui/feedback'
 import { metersText } from '../../ui/harnessWire'
-import { buildBoard } from '../../ui/harnessBoard/boardModel'
-import { boardToSvg } from '../../ui/harnessBoard/boardSvg'
+import {
+  buildHarnessSchematicBoard,
+  harnessBoardLayoutKey,
+  normalizeHarnessBoardLayout,
+  type HarnessBoardLayout
+} from '../../ui/harnessBoard/schematicModel'
+import { renderHarnessSchematicSvg } from '../../ui/harnessBoard/schematicDocument'
 import { pinsOfSet, pinViewRows } from '../../ui/harnessBoard/pinTable'
 import { loadPartImage } from '../../ui/harnessBoard/sheetAssets'
 import { buildSheetHtml, type SheetImage, type SheetPinTable } from '../../ui/harnessBoard/sheetHtml'
@@ -101,13 +108,16 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [d, treeDoc, wireDoc, bomDoc] = await Promise.all([
+    const [d, treeDoc, wireDoc, bomDoc, powerDoc, rawLayout] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId).catch(() => null),
       harnessWires(props.harnessId).catch(() => null),
-      harnessBom(props.harnessId).catch(() => null)
+      harnessBom(props.harnessId).catch(() => null),
+      harnessPower().catch(() => null),
+      uiExtraGet<HarnessBoardLayout>(harnessBoardLayoutKey(props.harnessId)).catch(() => null)
     ])
     if (seq !== loadSeq) return
+    const layout = normalizeHarnessBoardLayout(rawLayout ?? null)
     const tree: TreeDoc = treeDoc ?? { nodes: [], segments: [], problems: [] }
     const wireList = wireDoc?.wires ?? []
     const spliceList = wireDoc?.splices ?? []
@@ -122,14 +132,24 @@ async function load(): Promise<void> {
       }
     })
     try {
-      const board = buildBoard(
+      const board = buildHarnessSchematicBoard(
         { connectors: d.connectors, pins: d.pins, tree, wires: wireList, splices: spliceList },
-        { kind: 'all' }
+        {
+          scope: { kind: 'all' },
+          positions: layout.positions ?? {},
+          spliceAnchors: layout.spliceAnchors ?? {},
+          grounds: powerDoc?.grounds.map((item) => ({ ...item.ground })) ?? []
+        }
       )
-      svg.value = board.houses.length > 0 ? boardToSvg(board, { zoom: 1 }, drawingMeta.value) : ''
+      const meta = drawingMeta.value
+      const title = `${d.code || '线束图'} · ${d.name || '线束图'}`
+      const subtitle = `${meta.kind} · ${meta.sheetSize} · ${meta.scale} · 单位 ${meta.unit} · 原理图线束图`
+      svg.value =
+        board.houses.length > 0 ? await renderHarnessSchematicSvg(board, meta, title, subtitle) : ''
     } catch {
       svg.value = ''
     }
+    if (seq !== loadSeq) return
     // 件图：只取物料清单里真的出现的标准件，去重后逐张缩成内联图（读不到就留占位）
     const partMap = new Map<string, { name: string; kind: string }>()
     for (const row of bomDoc?.materials ?? []) {

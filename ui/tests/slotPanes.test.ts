@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/components/ImageCanvas.vue', () => ({
   default: {
     name: 'ImageCanvas',
-    props: ['src', 'rotation', 'title', 'cropMode', 'cropMarks', 'revision'],
+    props: ['src', 'rotation', 'title', 'cropMode', 'cropMarks', 'revision', 'stateKey'],
     emits: ['rotate', 'crop', 'crop-badge', 'toggle-crop', 'preview', 'status', 'error'],
     template: '<div class="fake-canvas"><slot name="empty" /><slot name="tools" /></div>',
     methods: {
@@ -82,6 +82,16 @@ describe('SlotPane', () => {
     const wrapper = mountPane({}, { slot: null, fallbackName: '技术条件' })
     expect(wrapper.find('.label').exists() || wrapper.text()).toBeTruthy()
     expect(wrapper.findComponent({ name: 'ImageCanvas' }).props('src')).toBeNull()
+    expect(wrapper.findComponent({ name: 'ImageCanvas' }).props('stateKey')).toBe('Q1001/技术条件')
+  })
+
+  it('每个槽位带自己的光标状态键（不共用同一槽位）', () => {
+    expect(mountPane().findComponent({ name: 'ImageCanvas' }).props('stateKey')).toBe(
+      'Q1001/标准件'
+    )
+    expect(
+      mountPane({ slot: '规格' }).findComponent({ name: 'ImageCanvas' }).props('stateKey')
+    ).toBe('Q1001/规格')
   })
 
   it('画布的事件原样冒出去（旋转 / 拖框 / 换组 / 状态）', async () => {

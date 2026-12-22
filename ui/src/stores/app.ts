@@ -170,6 +170,16 @@ export const useAppStore = defineStore('app', {
     benchZoom(state): number {
       return fontZoomOf(state.fontSettings, 'bench')
     },
+    /** 数据页中间条目纸面的绝对缩放比。 */
+    pageEntryZoom(state): number {
+      return fontZoomOf(state.fontSettings, 'page-entry')
+    },
+    /** 已乘过页面 `page` 缩放后，中间条目纸面还要补乘的相对比例。 */
+    pageEntryScale(state): number {
+      const base = fontZoomOf(state.fontSettings, 'page')
+      const target = fontZoomOf(state.fontSettings, 'page-entry')
+      return base > 0 ? Math.round((target / base) * 10000) / 10000 : 1
+    },
     /** 数据模板整体缩放比（顶栏 / 清单 / 画布外壳）。 */
     templateZoom(state): number {
       return fontZoomOf(state.fontSettings, 'template')

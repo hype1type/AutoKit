@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clampPan,
   clampToImage,
+  clientToCanvas,
   fitView,
   rectBetween,
   rotatedSize,
@@ -36,6 +37,29 @@ describe('rotatedSize', () => {
     expect(rotatedSize(400, 300, 180)).toEqual({ w: 400, h: 300 })
     expect(rotatedSize(400, 300, 90)).toEqual({ w: 300, h: 400 })
     expect(rotatedSize(400, 300, 270)).toEqual({ w: 300, h: 400 })
+  })
+})
+
+describe('clientToCanvas', () => {
+  it('页面字号 CSS zoom 后按缩放比还原到画布本地坐标', () => {
+    // 画布本地 500×400，zoom 1.5 后视觉 750×600，左上角在 (100, 80)
+    const bounds = { left: 100, top: 80, width: 750, height: 600 }
+    expect(clientToCanvas({ x: 400, y: 380 }, bounds, { w: 500, h: 400 })).toEqual({
+      x: 200,
+      y: 200
+    })
+  })
+
+  it('没有缩放时与直接相减一致，尺寸为 0 不产生 NaN', () => {
+    const bounds = { left: 10, top: 20, width: 500, height: 400 }
+    expect(clientToCanvas({ x: 110, y: 120 }, bounds, { w: 500, h: 400 })).toEqual({
+      x: 100,
+      y: 100
+    })
+    expect(clientToCanvas({ x: 110, y: 120 }, { ...bounds, width: 0, height: 0 }, { w: 500, h: 400 })).toEqual({
+      x: 100,
+      y: 100
+    })
   })
 })
 

@@ -39,6 +39,7 @@ const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/
 const { bomMarkSets, carryMarks, markProgress, toggleMark, treeCodes } = await import('../src/ui/bom')
 const { bomHasPaths, pathRows } = await import('../src/ui/bom')
 const { bomTagConfig, bomTagMap, bomTagValues, setTagValues } = await import('../src/ui/bom')
+const { clearBomViewStates } = await import('../src/ui/bomViewState')
 
 const value = {
   读取时间: '2026-11-26 19:00:00',
@@ -66,6 +67,7 @@ function lastValue(): Record<string, any> {
 }
 
 beforeEach(() => {
+  clearBomViewStates()
   mocks.bomRead.mockReset()
   mocks.bomOpenDir.mockClear()
   mocks.partInfos.mockClear()
@@ -285,18 +287,21 @@ describe('BomField', () => {
   })
 
   /**
-   * 折起是 class + CSS，打印稿靠 `PrintSheet.vue` 的 `.print-overlay` 规则把折起的
-   * 重新显示出来 —— 这两条规则必须成对存在。少一条的表现是「纸上的提示凭空消失」，
-   * jsdom 不跑 CSS，测不出来，只能守源码。
+   * PDF 导出（`print`）时读取警告是排查信息，不是清单内容：一条都不渲染。
+   * 否则长警告既会把纸面撑出空白，还会被当成清单正文读进 PDF。
    */
-  it('打印稿上折起的提示要全列出来（两条 CSS 规则成对）', () => {
-    const css = readFileSync(resolve('src/components/pages/BomField.css'), 'utf8')
-    expect(css).toContain('.warn-list.folded')
+  it('打印稿忽略读取警告（一条也不渲染）', () => {
+    mountIt({
+      print: true,
+      readonly: true,
+      modelValue: { ...value, 警告: ['第一条', '第二条'] }
+    })
+    expect(wrapper!.find('.warn-toggle').exists()).toBe(false)
+    expect(wrapper!.find('.warn-list').exists()).toBe(false)
+    expect(wrapper!.findAll('.warn')).toHaveLength(0)
 
     const sheet = readFileSync(resolve('src/components/pages/PrintSheet.vue'), 'utf8')
-    const start = sheet.indexOf('.print-overlay .warn-list.folded')
-    expect(start).toBeGreaterThan(-1)
-    expect(sheet.slice(start, sheet.indexOf('}', start))).toContain('!important')
+    expect(sheet).toContain(':printing="true"')
   })
 
   it('查看态不给读取按钮，表还在', () => {
@@ -353,6 +358,54 @@ describe('结构树', () => {
     expect(rows[1].text()).toContain('支架总成')
     expect(rows[2].text()).toContain('分总成')
     expect(rows[2].text()).not.toContain('螺栓')
+  })
+
+  it('PDF 导出沿用界面折叠状态：没展开的层不擅自展开，展开过的层照原样导', async () => {
+    const stateKey = 'p::e1::bom01'
+    mountIt({ modelValue: treeValue, readonly: true, stateKey })
+    await flushPromises()
+    // 屏幕默认只到 B（Q1 收着）
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(3)
+    wrapper!.unmount()
+    wrapper = null
+
+    mountIt({ print: true, readonly: true, modelValue: treeValue, stateKey })
+    await flushPromises()
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(3)
+    expect(wrapper!.text()).not.toContain('Q1')
+    wrapper!.unmount()
+    wrapper = null
+
+    // 界面上手动展开 B 后再导：纸面跟着展开到 Q1
+    mountIt({ modelValue: treeValue, readonly: true, stateKey })
+    await flushPromises()
+    await wrapper!.findAll('.tree .trow')[2].find('.caret').trigger('click')
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4)
+    wrapper!.unmount()
+    wrapper = null
+
+    mountIt({ print: true, readonly: true, modelValue: treeValue, stateKey })
+    await flushPromises()
+    const rows = wrapper!.findAll('.tree .trow')
+    expect(rows).toHaveLength(4)
+    expect(rows[3].text()).toContain('Q1')
+    expect(rows[3].findAll('.qty').map((cell) => cell.text())).toEqual(['3', '6'])
+  })
+
+  it('PDF 导出沿用界面当前页签：选的是汇总页就导汇总，不是结构页', async () => {
+    const stateKey = 'p::e2::bom01'
+    mountIt({ modelValue: treeValue, readonly: true, stateKey })
+    await flushPromises()
+    await wrapper!.findAll('.seg button')[1].trigger('click')
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.findAll('.rows .row')).toHaveLength(4)
+    wrapper!.unmount()
+    wrapper = null
+
+    mountIt({ print: true, readonly: true, modelValue: treeValue, stateKey })
+    await flushPromises()
+    expect(wrapper!.find('.tree').exists()).toBe(false)
+    expect(wrapper!.findAll('.rows .row')).toHaveLength(4)
   })
 
   it('本层和累计分两列：B 是 2/2，点开后的螺栓是 3/6', async () => {
@@ -824,8 +877,21 @@ describe('路径页', () => {
 
     const rows = wrapper!.findAll('.paths .prow')
     expect(rows[1].find('.path').text()).toBe('D:\\PJ\\A.CATProduct')
-    // 悬停看全放在单元格上（文字本身省略号，悬停才有全文）
+    // 悬停仍给出整行所有路径（同号多文件时用来核对）
     expect(rows[1].find('.path-cell').attributes('title')).toBe('D:\\PJ\\A.CATProduct')
+  })
+
+  it('结构 / 汇总 / 路径三页统一宽纸面，路径完整折行显示而不是省略号截断', () => {
+    const sheetCss = readFileSync(resolve('src/styles/data-sheet-d.css'), 'utf8')
+    expect(sheetCss).toMatch(/\.dw-paper\.entry-paper\.sheet\[data-scheme="D"\]\.sheet:has\(\.bom\)\s*\{[^}]*max-width:\s*1120px/)
+    // 路径页要跟着结构 / 汇总一起套 D 方案的实线表：28px 行高、透明底、无圆角外框
+    expect(sheetCss).toMatch(/\.bom \.paths \.prow\s*\{[^}]*min-height:\s*28px/)
+    expect(sheetCss).toMatch(/\.bom \.paths \.prow:first-child\s*\{[^}]*border-top:\s*1\.4px solid/)
+    const sheet = readFileSync(resolve('src/components/pages/BomField.vue'), 'utf8')
+    expect(sheet).not.toContain('wide: view')
+    const source = readFileSync(resolve('src/components/pages/BomPathTable.vue'), 'utf8')
+    expect(source).toMatch(/\.path-cell \.path\s*\{[^}]*overflow-wrap:\s*anywhere/)
+    expect(source).not.toMatch(/\.path-cell \.path\s*\{[^}]*text-overflow:\s*ellipsis/)
   })
 
   it('点「打开」把这条路径交给后端（去开所在文件夹）', async () => {

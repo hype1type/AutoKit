@@ -17,10 +17,13 @@ describe('placeMenu', () => {
     expect(placeMenu({ x: 100, y: 100 }, SIZE, VIEW)).toEqual({ x: 100, y: 100 })
   })
 
-  it('底下放不下 → 翻到指针上方', () => {
+  it('底下放不下 → 往上收刚好贴底，不整块翻到鼠标上方', () => {
     const at = placeMenu({ x: 100, y: 760 }, SIZE, VIEW)
-    expect(at.y).toBe(460)
+    expect(at.y).toBe(492)
     expect(at.x).toBe(100)
+    // 鼠标仍在菜单范围内，而不是被甩到菜单外面
+    expect(at.y).toBeLessThanOrEqual(760)
+    expect(at.y + SIZE.height).toBeLessThanOrEqual(800)
   })
 
   it('右边放不下 → 往左收，但不越过左边缘', () => {
@@ -34,6 +37,6 @@ describe('placeMenu', () => {
   })
 
   it('左上角点右键也留 8px 边距', () => {
-    expect(placeMenu({ x: 0, y: 0 }, SIZE, VIEW)).toEqual({ x: 8, y: 0 })
+    expect(placeMenu({ x: 0, y: 0 }, SIZE, VIEW)).toEqual({ x: 8, y: 8 })
   })
 })

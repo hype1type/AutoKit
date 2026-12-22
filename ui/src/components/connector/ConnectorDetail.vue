@@ -2,7 +2,7 @@
 /**
  * 接插件解析右栏（方案 B 三栏工作台）：选中型号的检查器。
  *
- * 大型号 + 一句话结论 + 属性 2×2 卡片 + 「字段 / 原文 / 含义」竖排对齐的分段明细表
+ * 大型号 + 一句话结论 + 一行紧凑属性 + 「字段 / 原文 / 含义」竖排对齐的分段明细表
  * + 备注 + 去重键。为什么分段竖排而不是碎片块：检查器要的是「哪一位没对上」
  * 一眼扫下来，三列对齐比一长串色块好找；碎片块留给中栏折叠区就够了（已改掉）。
  *
@@ -25,15 +25,8 @@ const emit = defineEmits<{
   <aside class="conn-detail">
     <template v-if="row">
       <div class="detail-scroll">
-        <div class="crumbs">
-          <span class="kind-tag" :class="row.kindClass">{{ row.kindText }}</span>
-          <span>{{ row.kindText }}</span>
-          <span class="sep">·</span>
-          <span>置信度 {{ row.confidence }}%</span>
-          <template v-if="row.input && row.input !== row.model">
-            <span class="sep">·</span>
-            <span class="raw" :title="row.input">原文 {{ row.input }}</span>
-          </template>
+        <div v-if="row.input && row.input !== row.model" class="crumbs">
+          <span class="raw" :title="row.input">原文 {{ row.input }}</span>
         </div>
 
         <div class="hero">
@@ -269,31 +262,51 @@ const emit = defineEmits<{
   color: var(--card-error);
 }
 
+/* 属性压成一行：类型 / 置信度 / 分段命中 / 识别规则横向排，把纵向空间留给分段明细 */
 .stat-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  margin-top: 13px;
-}
-
-.stat {
-  min-width: 0;
-  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-top: 10px;
+  padding: 6px 9px;
   border-radius: var(--radius-md);
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-subtle);
+  overflow: hidden;
+}
+
+.stat {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 9px;
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.stat:last-child {
+  flex: 1 1 auto;
+  padding-right: 0;
 }
 
 .stat .k {
-  display: block;
-  margin-bottom: 2px;
-  font-size: 10.5px;
+  flex: none;
+  display: inline;
+  margin: 0;
+  font-size: 10px;
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .stat .v {
-  display: block;
-  font-size: 12.5px;
+  display: inline;
+  min-width: 0;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
@@ -303,7 +316,7 @@ const emit = defineEmits<{
 
 .stat .v.mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .stat .v.no {

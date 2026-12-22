@@ -1,0 +1,757 @@
+/* 功能原理图 · 沉浸画布（B 方案）
+ * 左侧窄轨分页 / 顶部悬浮工具条 / 右侧本页网络面板 / 底部缩略图胶片 / 左下角图例。
+ * 只用 tokens.css 的语义令牌，深浅主题自动跟随。 */
+
+.func-view {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ---------- 左侧窄轨 ---------- */
+.fn-rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  z-index: 6;
+  width: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 5px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+}
+.fn-rail::-webkit-scrollbar {
+  display: none;
+}
+.fn-rail-cap {
+  padding: 2px 0 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--color-text-faint);
+}
+.fn-rail-sep {
+  width: 22px;
+  height: 1px;
+  margin: 2px 0;
+  flex: none;
+  background: var(--color-border);
+}
+.fn-rail-page {
+  width: 42px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.fn-rail-page:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+.fn-rail-page.active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
+}
+.fn-rail-no {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.fn-rail-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+.fn-rail-empty {
+  color: var(--color-text-faint);
+  font-size: 12px;
+}
+
+/* ---------- 主舞台 ---------- */
+.fn-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin-left: 80px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 顶部悬浮工具条 ---------- */
+.fn-top {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: calc(100% - 280px);
+  height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+}
+.fn-icon-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fn-icon-btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+.fn-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.fn-pageno {
+  flex: none;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.fn-title {
+  flex: 0 1 auto;
+  min-width: 60px;
+  max-width: 260px;
+  overflow: hidden;
+  line-height: 1.25;
+}
+.fn-title b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fn-title small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fn-top-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--color-border);
+}
+.fn-zoom {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+}
+.fn-zoom .fn-icon-btn {
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+}
+.fn-zoom-label {
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.fn-zoom-label:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+.fn-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.fn-btn:hover:not(:disabled) {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft-subtle);
+  color: var(--color-accent-soft-fg);
+}
+.fn-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- 网络面板开关 ---------- */
+.fn-toggle {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 8;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-popover);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.fn-toggle:hover {
+  border-color: var(--color-accent-border);
+  background: var(--color-surface-hover);
+}
+.fn-toggle b {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: 10px;
+  font-weight: 600;
+}
+.fn-toggle-caret {
+  transition: transform 0.15s;
+}
+.fn-toggle.open .fn-toggle-caret {
+  transform: rotate(180deg);
+}
+.fn-active-badge {
+  position: absolute;
+  top: 54px;
+  right: 14px;
+  z-index: 7;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: 10.5px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+.fn-active-badge b {
+  font-weight: 600;
+}
+.fn-active-badge button {
+  padding: 1px 5px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-accent-soft-fg);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+/* ---------- 画布 ---------- */
+.fn-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background-color: var(--color-bg);
+  background-image: radial-gradient(var(--color-border-subtle) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.fn-scroll-inner {
+  display: flex;
+  justify-content: center;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  /* 顶部让出悬浮工具条（左上角图例与它同一行） */
+  padding: 76px 34px 128px;
+}
+.fn-scroll.with-panel .fn-scroll-inner {
+  padding-right: 304px;
+}
+.fn-paper-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.fn-paper {
+  flex: none;
+  line-height: 0;
+}
+.empty-page {
+  margin: 10px 0 0;
+  padding: 18px 22px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.fn-empty-canvas {
+  align-self: center;
+  margin: 0;
+}
+
+/* ---------- 右侧网络面板 ---------- */
+.fn-panel {
+  position: absolute;
+  top: 56px;
+  right: 14px;
+  bottom: 122px;
+  z-index: 5;
+  width: 282px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+}
+.fn-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.fn-panel-head b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.fn-panel-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fn-clear {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.fn-clear:hover {
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
+}
+.fn-net-list {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  padding: 6px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.fn-net-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fn-net-item:hover {
+  background: var(--color-surface-hover);
+}
+.fn-net-item.active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+}
+.fn-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  display: inline-block;
+  border-radius: 50%;
+}
+.fn-net-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.fn-net-item small {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--color-text-faint);
+}
+.fn-panel-empty {
+  margin: 0;
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--color-text-faint);
+}
+.fn-net-detail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 12px;
+}
+.fn-net-hero {
+  padding: 9px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+}
+.fn-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fn-hero-top b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+.fn-kind-tag {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+.fn-hero-meta {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+.fn-wires {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+}
+.fn-wires span {
+  margin-right: 2px;
+  font-size: 9.5px;
+  color: var(--color-text-faint);
+}
+.fn-wires code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-chip-bg);
+  color: var(--color-chip-text);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+.fn-ep-title {
+  margin: 10px 2px 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--color-text-faint);
+}
+.fn-ep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fn-ep {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.fn-ep:hover {
+  background: var(--color-surface-hover);
+}
+.fn-ep.current {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+}
+.fn-ep-main {
+  flex: 1;
+  min-width: 0;
+}
+.fn-ep-main b {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fn-ep-main small {
+  display: block;
+  margin-top: 1px;
+  font-size: 9.5px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fn-ep-page {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--color-accent);
+}
+.fn-ep.current .fn-ep-page {
+  color: var(--color-accent-soft-fg);
+}
+.fn-empty-detail {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.75;
+}
+.fn-empty-detail p {
+  margin: 8px 0 0;
+}
+.fn-empty-icon {
+  font-size: 22px;
+  color: var(--color-text-faint);
+  opacity: 0.55;
+}
+
+/* ---------- 左上角图例（单行，与顶部工具条平齐） ---------- */
+.fn-legend {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 4;
+  height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.fn-legend-items {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.fn-legend-items > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fn-legend .fn-dot {
+  width: 6px;
+  height: 6px;
+}
+.fn-legend-tip {
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border-subtle);
+  color: var(--color-text-faint);
+}
+
+/* ---------- 底部缩略图胶片 ---------- */
+.fn-film {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 4;
+  /* 居中在功能页区域：默认无面板时就是画布区中线；有右侧面板时左移到纸面中线 */
+  max-width: calc(100% - 100px);
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 9px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+  scrollbar-width: thin;
+}
+.fn-film-item {
+  flex: none;
+  width: 132px;
+  padding: 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.fn-film-item:hover {
+  background: var(--color-surface-hover);
+}
+.fn-film-item.active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+}
+.fn-film-thumb {
+  width: 100%;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 5px;
+  background: var(--color-surface-muted);
+}
+.fn-film-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 1px;
+}
+.fn-film-no {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--color-text-faint);
+}
+.fn-film-meta b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+.fn-film-item.active .fn-film-no,
+.fn-film-item.active .fn-film-meta b {
+  color: var(--color-accent-soft-fg);
+}
+
+/* 右侧「本页网络」面板打开时，纸面左侧留 34、右侧留 304；
+ * 功能页中线 = 50% - (304 - 34) / 2 = 50% - 135px，胶片跟着纸面对齐。 */
+.fn-main.with-panel .fn-film {
+  left: calc(50% - 135px);
+  max-width: calc(100% - 370px);
+}
+
+@media (max-width: 1400px) {
+  /* 单行图例在窄窗口下只保留三个色点，避免和居中工具条相撞 */
+  .fn-legend-tip {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .fn-title small {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .fn-title {
+    max-width: 120px;
+  }
+  .fn-main .fn-film {
+    max-width: calc(100% - 60px);
+  }
+  .fn-main.with-panel .fn-film {
+    max-width: calc(100% - 330px);
+  }
+}

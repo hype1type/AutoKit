@@ -3,7 +3,7 @@
  *
  * 三页共用同一套骨架，但各自的条目字段 / 筛子不同：
  * - 端子：分组胶囊筛 + 别名输入保留正在输入的尾逗号；
- * - 线束：接插件自动编号预览（EN03 / EN35）；
+ * - 线束：只维护线束代号本身，不显示接插件编号预览；
  * - 接插件：点左侧非当前册「设为当前」走 setCurrentBook，分组胶囊能筛条目。
  */
 import ElementPlus from 'element-plus'
@@ -192,19 +192,21 @@ describe('代号册工作台（方案 A）', () => {
     expect(wrapper.find('.cb-dirty').exists()).toBe(true)
   })
 
-  it('线束：接插件编号预览按「线束代号 + 两位序号」拼，点卡片会切册', async () => {
+  it('线束：只维护线束代号本身，不带接插件编号预览，点卡片会切册', async () => {
     const wrapper = mountPane(HarnessCodePane)
     await flushPromises()
 
     expect((wrapper.find('.cb-title-input').element as HTMLInputElement).value).toBe('吉利线束')
-    expect(wrapper.text()).toContain('EN03')
-    expect(wrapper.text()).toContain('EN35')
-    expect(wrapper.text()).toContain('CA03')
+    const heads = wrapper.findAll('thead th').map((th) => th.text().trim())
+    expect(heads).toEqual(['#', '代号', '线束名称', '备注', '删'])
+    expect(wrapper.text()).not.toContain('接插件编号预览')
+    expect(wrapper.text()).not.toContain('EN03')
+    expect(wrapper.text()).not.toContain('EN35')
 
     await wrapper.findAll('.book-card')[1].trigger('click')
     await flushPromises()
     expect((wrapper.find('.cb-title-input').element as HTMLInputElement).value).toBe('备用线束')
-    expect(wrapper.text()).toContain('IP03')
+    expect(wrapper.text()).not.toContain('IP03')
   })
 
   it('接插件：左栏「设为当前」走接口，分组胶囊按显式分组筛', async () => {

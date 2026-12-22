@@ -1,0 +1,1245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarRe 接线图 · B+C 结合方案 Demo</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --surface-subtle: #fbfcfd;
+    --surface-muted: #f0f2f6;
+    --surface-hover: #f2f5fb;
+    --toolbar: #fafbfc;
+    --row-hover: #eef2f8;
+
+    --text: #1f2430;
+    --text-2: #333a47;
+    --muted: #6b7280;
+    --faint: #9aa3b2;
+
+    --line: #d9dee5;
+    --line-soft: #e6e8ee;
+    --line-strong: #c8d1df;
+
+    --accent: #4a69bd;
+    --accent-deep: #3b58a5;
+    --accent-soft: #e8edf9;
+    --accent-soft-subtle: #eef2fb;
+    --accent-border: #c9d6f2;
+
+    --ok: #2f855a;
+    --ok-soft: #edf7f1;
+    --ok-border: #bde0cd;
+    --warn: #a97014;
+    --warn-soft: #fffbf0;
+    --warn-border: #eed8aa;
+    --danger: #d93b30;
+    --danger-soft: #fdf2f2;
+    --danger-border: #f0c4c0;
+
+    --cyan: #2c7d86;
+    --cyan-soft: #e8f4f6;
+    --cyan-border: #bfe0e4;
+
+    --radius-xs: 3px;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 9px;
+
+    --ui-font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+    --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+
+    --shadow-sm: 0 1px 2px rgba(25, 35, 55, 0.05);
+    --shadow-md: 0 6px 18px rgba(25, 35, 55, 0.08);
+    --paper-shadow: 0 12px 30px rgba(25, 35, 55, 0.10);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--ui-font);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .mono { font-family: var(--mono); }
+
+  /* ===== 应用外壳 ===== */
+  .app { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+
+  .titlebar {
+    height: 46px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line-soft);
+    min-width: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .brand-logo {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: var(--accent); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; letter-spacing: -.2px;
+    box-shadow: var(--shadow-sm);
+  }
+  .brand b { font-size: 13px; font-weight: 650; letter-spacing: .1px; white-space: nowrap; }
+  .brand small { font-size: 10px; color: var(--faint); white-space: nowrap; }
+  .v-sep { width: 1px; height: 18px; background: var(--line-soft); flex: 0 0 auto; }
+  .crumb { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .crumb b { color: var(--text-2); font-weight: 600; }
+  .crumb .slash { margin: 0 5px; color: #c0c7d2; }
+  .title-spacer { flex: 1 1 auto; }
+  .title-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 22px; padding: 0 7px;
+    border: 1px solid var(--line-soft); border-radius: var(--radius-sm);
+    background: var(--surface-subtle); color: var(--muted);
+    font-size: 10px; white-space: nowrap;
+  }
+  .chip .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+  .chip.accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-deep); font-weight: 600; }
+
+  /* ===== 工具栏（对齐 SchematicBoardToolbar） ===== */
+  .board-toolbar {
+    height: 38px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .view-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin-right: 2px; }
+  .view-title strong { font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+  .view-title span { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-switch {
+    display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: var(--surface-subtle); flex: 0 0 auto;
+  }
+  .sub-switch span {
+    height: 21px; padding: 0 8px; border-radius: 5px;
+    display: inline-flex; align-items: center;
+    color: var(--muted); font-size: 10.5px; white-space: nowrap;
+  }
+  .sub-switch span.active { background: var(--accent); color: #fff; font-weight: 600; }
+  .tb-sep { width: 1px; height: 16px; background: var(--line-soft); margin: 0 3px; flex: 0 0 auto; }
+  .tb-tabs { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+  .tb-tab {
+    height: 25px; padding: 0 8px;
+    border: 1px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--muted);
+    font-size: 10.5px; white-space: nowrap;
+  }
+  .tb-tab:hover { background: var(--surface-hover); color: var(--text-2); }
+  .tb-tab.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
+  .tb-tab .n { margin-left: 4px; font-family: var(--mono); font-size: 9.5px; opacity: .75; }
+  .row-count { font-size: 10px; color: var(--faint); white-space: nowrap; margin-left: 2px; }
+  .tb-fill { flex: 1 1 auto; }
+  .tb-btn {
+    height: 25px; padding: 0 9px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface-subtle); color: var(--text-2);
+    font-size: 10.5px; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    transition: border-color .12s, color .12s, background .12s;
+  }
+  .tb-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-hover); }
+  .tb-btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+  .tb-btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+  .tb-btn.icon { width: 25px; padding: 0; font-size: 13px; }
+  .zoom-box { display: inline-flex; align-items: center; flex: 0 0 auto; }
+  .zoom-box .tb-btn { border-radius: 0; width: 25px; padding: 0; }
+  .zoom-box .tb-btn:first-child { border-radius: 6px 0 0 6px; }
+  .zoom-box .tb-btn:last-child { border-radius: 0 6px 6px 0; }
+  .zoom-val { height: 25px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 10px; color: var(--muted); background: var(--surface); }
+
+  /* ===== 工作区三栏 ===== */
+  .board-body { flex: 1 1 auto; min-height: 0; display: flex; }
+  .workspace { flex: 1 1 auto; min-width: 0; min-height: 0; display: grid; grid-template-columns: 244px minmax(0, 1fr) 304px; }
+
+  /* 左侧接插件选择栏 */
+  .dir {
+    min-height: 0;
+    display: flex; flex-direction: column;
+    background: var(--surface-subtle);
+    border-right: 1px solid var(--line);
+  }
+  .dir-head { padding: 11px 11px 7px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .dir-head h2 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--text); }
+  .dir-head p { margin: 2px 0 0; font-size: 10px; color: var(--muted); }
+  .icon-btn {
+    width: 25px; height: 25px; flex: 0 0 auto;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface); color: var(--muted);
+    font-size: 14px; line-height: 1; display: grid; place-items: center;
+  }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .dir-search {
+    margin: 0 10px 7px; height: 28px;
+    display: flex; align-items: center; gap: 5px;
+    padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface);
+  }
+  .dir-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(74,105,189,.10); }
+  .dir-search svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--faint); }
+  .dir-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 11px; color: var(--text); }
+  .dir-search input::placeholder { color: var(--faint); }
+  .dir-chips { display: flex; gap: 5px; padding: 0 10px 7px; }
+  .dir-chip {
+    height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); color: var(--muted); font-size: 10px;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .dir-chip b { font-family: var(--mono); font-size: 9.5px; font-weight: 600; }
+  .dir-chip.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
+  .dir-chip.danger.active { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+  .dir-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 0 10px 8px; }
+  .dir-sum { padding: 6px 7px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface); }
+  .dir-sum b { display: block; font-family: var(--mono); font-size: 12px; line-height: 1.15; font-weight: 600; color: var(--text-2); }
+  .dir-sum span { display: block; margin-top: 2px; font-size: 9px; color: var(--faint); }
+  .dir-sum.bad b { color: var(--danger); }
+  .dir-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 7px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .conn-card {
+    position: relative; width: 100%; text-align: left;
+    border: 1px solid transparent; border-radius: 7px;
+    background: transparent; padding: 8px 9px 7px 11px;
+    transition: background .12s, border-color .12s;
+  }
+  .conn-card:hover { background: var(--surface); border-color: var(--line-soft); }
+  .conn-card.active { background: var(--surface); border-color: var(--accent-border); box-shadow: var(--shadow-sm); }
+  .conn-card.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2.5px; border-radius: 0 2px 2px 0; background: var(--accent); }
+  .conn-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .conn-code { font-family: var(--mono); font-size: 11.5px; font-weight: 700; letter-spacing: .2px; color: var(--text); }
+  .role-tag { height: 17px; padding: 0 5px; border-radius: 3px; display: inline-flex; align-items: center; font-size: 9px; font-weight: 600; line-height: 1; }
+  .role-tag.male { background: #eaf1fb; color: #3560a8; }
+  .role-tag.female { background: #f1ecfa; color: #6b4bb3; }
+  .conn-issue { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--danger); font-weight: 600; }
+  .conn-issue::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--danger); }
+  .conn-name { margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conn-model { margin-top: 1px; font-family: var(--mono); font-size: 9px; color: var(--faint); }
+  .occ-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .occ-bar { flex: 1; height: 3px; border-radius: 99px; background: var(--surface-muted); overflow: hidden; }
+  .occ-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .occ-row span { font-family: var(--mono); font-size: 9px; color: var(--muted); white-space: nowrap; }
+  .mini-dots { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+  .mini-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; background: #dfe4ec; display: block; }
+  .mini-dots i.used { background: #8da4d6; }
+  .mini-dots i.warn { background: #d9a548; }
+  .mini-dots i.err { background: var(--danger); }
+  .conn-foot { display: flex; flex-wrap: wrap; gap: 3px 7px; margin-top: 5px; font-size: 9px; color: var(--muted); }
+  .conn-foot .bad { color: var(--danger); }
+
+  /* 中间图纸显示区 */
+  .desk {
+    min-width: 0; min-height: 0; overflow: auto;
+    background-color: #f2f4f8;
+    background-image: radial-gradient(rgba(122, 136, 158, 0.25) 0.8px, transparent 0.8px);
+    background-size: 16px 16px;
+    padding: 16px 18px 28px;
+  }
+  .paper-wrap { width: min(960px, 100%); margin: 0 auto; }
+  .paper {
+    background: #fff;
+    border: 1px solid #d5dbe4;
+    border-radius: 8px;
+    box-shadow: var(--paper-shadow);
+    padding: 16px 18px 0;
+    color: #24364c;
+  }
+  .draw-frame { border: 1.4px solid #40536a; padding: 11px 13px 0; background: #fff; }
+  .frame-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding-bottom: 8px; border-bottom: 1.4px solid #40536a;
+  }
+  .frame-head h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: .5px; color: #203549; line-height: 1.35; }
+  .frame-head .en { margin-top: 2px; font-family: var(--mono); font-size: 8px; letter-spacing: .8px; color: #7d8a99; text-transform: uppercase; }
+  .docno { text-align: right; font-family: var(--mono); font-size: 8.8px; line-height: 1.65; color: #506175; white-space: nowrap; }
+
+  .conn-band { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 0 8px; }
+  .conn-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .conn-title .code { font-family: var(--mono); font-size: 19px; font-weight: 700; letter-spacing: -.3px; color: #20364c; line-height: 1.15; }
+  .conn-title h2 { margin: 0; font-size: 12.5px; font-weight: 650; color: #2f4257; }
+  .conn-title .role-tag { height: 18px; }
+  .conn-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 9.3px; color: #718091; }
+  .conn-meta b { color: #3f5165; font-weight: 600; }
+  .stamps { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; padding-top: 2px; }
+  .stamp {
+    height: 20px; padding: 0 6px; display: inline-flex; align-items: center;
+    border: 1px solid #b9c5d3; border-radius: 3px; background: #fbfcfd;
+    font-family: var(--mono); font-size: 8.7px; color: #456077; white-space: nowrap;
+  }
+  .stamp.red { border-color: #dba8a3; color: #b43c33; background: #fff6f5; }
+  .stamp.green { border-color: #b8d7c6; color: #2f7755; background: #f5fbf7; }
+
+  /* 端子正视图（来自 C 方案，改为软件浅色语言） */
+  .terminal-panel {
+    display: grid; grid-template-columns: 126px minmax(0, 1fr) 154px; gap: 12px; align-items: center;
+    border: 1px solid #c8d2df; border-radius: 4px; background: #fbfcfe;
+    padding: 9px 11px; margin-bottom: 9px;
+  }
+  .terminal-label { border-right: 1px dashed #d4dce7; padding-right: 10px; min-width: 0; }
+  .block-no { font-family: var(--mono); font-size: 8px; letter-spacing: .8px; color: #8a98a8; }
+  .terminal-label h3 { margin: 3px 0 0; font-size: 11.5px; font-weight: 700; color: #2d4258; letter-spacing: .3px; }
+  .terminal-label p { margin: 4px 0 0; font-size: 9px; line-height: 1.55; color: #7a8898; }
+  .terminal-center { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  .terminal-shell {
+    position: relative; border: 1.5px solid #7f91a7; border-radius: 9px;
+    background: linear-gradient(180deg, #f8fafc, #eef2f7);
+    padding: 9px 12px;
+    box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(35,55,80,.06);
+  }
+  .terminal-shell::before, .terminal-shell::after {
+    content: ""; position: absolute; top: 27%; width: 3px; height: 28%;
+    border-radius: 2px; background: #9dafc1;
+  }
+  .terminal-shell::before { left: -3px; }
+  .terminal-shell::after { right: -3px; }
+  .pinmap { display: grid; gap: 4px; justify-content: center; }
+  .pin-tile {
+    position: relative; width: 27px; height: 27px; padding: 0;
+    border: 1px solid #b6c3d2; border-radius: 4px;
+    background: #fff; color: #3e5065;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: border-color .12s, background .12s, transform .12s;
+  }
+  .pin-tile::after {
+    content: ""; position: absolute; bottom: 2.5px; left: 50%; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%; background: var(--pc, transparent);
+    box-shadow: inset 0 0 0 .5px rgba(30, 45, 65, .12);
+  }
+  .pin-tile.wired { border-color: color-mix(in srgb, var(--pc) 42%, #9fb0c3); color: #263a50; background: color-mix(in srgb, var(--pc) 5%, #fff); }
+  .pin-tile:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft-subtle); transform: translateY(-1px); }
+  .pin-tile.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); box-shadow: 0 0 0 2px var(--accent-border); }
+  .pin-tile.spare { border-style: dashed; border-color: #9fadbe; color: #7e8c9c; background: #fafbfd; }
+  .pin-tile.dangling { border-color: #c66c64; color: #b43c33; background: #fff7f6; }
+  .pin-tile.issue { box-shadow: 0 0 0 1px var(--danger); }
+  .pin-tile.empty { opacity: .34; cursor: default; background: #f5f7fa; }
+  .pin-legend-inline { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 9px; margin-top: 6px; font-size: 8.5px; color: #7e8c9c; }
+  .pin-legend-inline span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .pin-legend-inline i { width: 7px; height: 7px; border-radius: 2px; border: 1px solid #9eacbd; display: inline-block; background: #fff; }
+  .pin-legend-inline i.used { background: #8da4d6; border-color: #7d95c9; }
+  .pin-legend-inline i.spare { border-style: dashed; }
+  .pin-legend-inline i.dangling { border-color: var(--danger); background: #fff5f4; }
+  .pin-legend-inline i.empty { opacity: .35; background: #e8ecf2; }
+  .terminal-side { border-left: 1px dashed #d4dce7; padding-left: 11px; min-width: 0; }
+  .term-occ-top { display: flex; align-items: baseline; gap: 6px; }
+  .term-occ-top b { font-family: var(--mono); font-size: 16px; line-height: 1; color: #2b4056; letter-spacing: -.4px; }
+  .term-occ-top span { font-size: 9px; color: #758394; }
+  .term-occ-bar { height: 4px; border-radius: 99px; background: #e4e9f0; overflow: hidden; margin-top: 6px; }
+  .term-occ-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .term-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 8px; margin-top: 7px; }
+  .term-stats span { display: flex; align-items: center; justify-content: space-between; font-size: 9px; color: #758394; white-space: nowrap; }
+  .term-stats b { font-family: var(--mono); font-size: 9.5px; color: #3d5066; font-weight: 600; }
+  .term-stats b.bad { color: var(--danger); }
+
+  /* 接线表（来自 B 方案） */
+  .table-head {
+    display: flex; align-items: center; justify-content: space-between;
+    border-top: 1.2px solid #40536a; border-bottom: 1px solid #8496a9;
+    background: #f5f7fa; padding: 4px 0;
+    font-size: 8.8px; font-weight: 700; letter-spacing: .5px; color: #495d73;
+  }
+  .table-head span:nth-child(1) { width: 33%; padding-left: 14px; }
+  .table-head span:nth-child(2) { flex: 1; text-align: center; }
+  .table-head span:nth-child(3) { width: 32%; text-align: right; padding-right: 14px; }
+  .svg-wrap { padding: 0 0 1px; }
+  .svg-wrap svg { display: block; width: 100%; height: auto; }
+  .svg-wrap .wrow:hover .row-bg { fill: #f3f6fb; }
+
+  .titleblock {
+    display: grid; grid-template-columns: 1.1fr 1.5fr 1.05fr .62fr .82fr .55fr;
+    margin: 4px -13px 0; border-top: 1.4px solid #40536a; background: #fbfcfd;
+  }
+  .tb-cell { border-right: 1px solid #9dabb9; padding: 4px 6px 5px; min-width: 0; }
+  .tb-cell:last-child { border-right: 0; }
+  .tb-cell small { display: block; font-size: 7.2px; letter-spacing: .5px; color: #8b97a4; text-transform: uppercase; white-space: nowrap; }
+  .tb-cell b { display: block; margin-top: 2px; font-size: 9px; font-weight: 600; color: #2e4257; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .paper-foot { padding: 7px 2px 10px; text-align: center; font-size: 8.5px; letter-spacing: .2px; color: #98a3b1; }
+
+  /* 右侧检查器 */
+  .inspector { min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); min-width: 0; }
+  .insp-bar {
+    height: 36px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 9px 0 12px; border-bottom: 1px solid var(--line-soft); background: var(--toolbar);
+  }
+  .insp-bar span { font-size: 11px; font-weight: 650; color: var(--text-2); letter-spacing: .2px; white-space: nowrap; }
+  .insp-toggle { height: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 10px; }
+  .insp-toggle:hover { border-color: var(--accent); color: var(--accent); }
+  .insp-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 11px 11px 18px; }
+  .app.insp-collapsed .workspace { grid-template-columns: 244px minmax(0, 1fr) 34px; }
+  .app.insp-collapsed .insp-bar { padding: 0; justify-content: center; }
+  .app.insp-collapsed .insp-bar span { display: none; }
+  .app.insp-collapsed .insp-scroll { display: none; }
+
+  .ins-kicker { font-size: 9px; font-weight: 700; letter-spacing: 1px; color: var(--accent); text-transform: uppercase; }
+  .ins-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .ins-title { margin-top: 4px; font-size: 14px; font-weight: 700; letter-spacing: -.1px; color: var(--text); line-height: 1.35; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .ins-sub { margin-top: 3px; font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
+  .ins-close { width: 23px; height: 23px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--muted); font-size: 14px; line-height: 1; display: grid; place-items: center; }
+  .ins-close:hover { border-color: var(--danger-border); color: var(--danger); background: var(--danger-soft); }
+  .ins-tag { height: 18px; padding: 0 5px; border-radius: 3px; display: inline-flex; align-items: center; border: 1px solid var(--line-soft); background: var(--surface-muted); color: var(--muted); font-size: 9px; font-weight: 500; }
+  .ins-tag.err { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+  .ins-tag.warn { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
+  .ins-tag.ok { border-color: var(--ok-border); background: var(--ok-soft); color: var(--ok); }
+
+  .ins-occ { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--surface-subtle); }
+  .occ-ring { --pct: 70; width: 50px; height: 50px; border-radius: 50%; flex: 0 0 auto; background: conic-gradient(var(--accent) calc(var(--pct) * 1%), #e4e9f0 0); display: grid; place-items: center; position: relative; }
+  .occ-ring::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface-subtle); }
+  .occ-ring b { position: relative; z-index: 1; font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--text-2); }
+  .occ-info strong { display: block; font-size: 11.5px; color: var(--text-2); }
+  .occ-info span { display: block; margin-top: 2px; font-size: 9.5px; color: var(--muted); line-height: 1.45; }
+
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; margin-top: 8px; }
+  .kpi { padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface); }
+  .kpi b { display: block; font-family: var(--mono); font-size: 13px; line-height: 1.15; font-weight: 600; color: var(--text-2); }
+  .kpi span { display: block; margin-top: 2px; font-size: 9px; color: var(--muted); }
+  .kpi.warn b { color: var(--warn); }
+  .kpi.bad b { color: var(--danger); }
+
+  .ins-sec { margin-top: 13px; }
+  .ins-sec-title { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: .6px; color: #58687b; text-transform: uppercase; }
+  .ins-sec-title .cnt { font-family: var(--mono); font-size: 9px; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--surface-subtle); color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .kv { display: grid; grid-template-columns: 56px 1fr; gap: 5px 7px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface-subtle); font-size: 10px; }
+  .kv dt { color: var(--muted); margin: 0; }
+  .kv dd { margin: 0; color: var(--text-2); word-break: break-word; }
+
+  .issue-list { display: flex; flex-direction: column; gap: 4px; }
+  .issue-item { width: 100%; display: flex; align-items: flex-start; gap: 7px; text-align: left; padding: 6px 7px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface); }
+  .issue-item:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+  .sev { width: 6px; height: 6px; border-radius: 50%; margin-top: 4px; flex: 0 0 auto; background: var(--warn); }
+  .sev.error { background: var(--danger); }
+  .issue-item b { display: block; font-size: 10px; font-weight: 600; color: var(--text-2); line-height: 1.4; }
+  .issue-item small { display: block; margin-top: 1px; font-size: 9px; color: var(--muted); }
+  .ok-box { padding: 7px 9px; border: 1px solid var(--ok-border); border-radius: 6px; background: var(--ok-soft); color: var(--ok); font-size: 10px; }
+  .warn-box { padding: 7px 9px; border: 1px solid var(--warn-border); border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 10px; line-height: 1.55; }
+  .warn-box.error { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+
+  .mini-list { display: flex; flex-direction: column; gap: 1px; }
+  .mini-item { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 0; border-radius: 5px; background: transparent; text-align: left; font-size: 10px; }
+  .mini-item:hover { background: var(--surface-hover); }
+  .wdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(20,35,55,.14); }
+  .wno { font-family: var(--mono); font-size: 9.8px; font-weight: 600; color: var(--text-2); flex: 0 0 auto; }
+  .wname { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+  .wchev { color: #bdc6d2; font-size: 12px; flex: 0 0 auto; }
+
+  .w-hero { margin-top: 10px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--surface-subtle); display: flex; align-items: center; gap: 9px; }
+  .w-hero-bar { width: 5px; height: 38px; border-radius: 99px; flex: 0 0 auto; }
+  .w-hero-no { font-family: var(--mono); font-size: 19px; font-weight: 700; line-height: 1.15; color: var(--text); letter-spacing: -.4px; }
+  .w-hero-meta { margin-top: 2px; font-size: 10px; color: var(--muted); }
+  .flow { border: 1px solid var(--line-soft); border-radius: 7px; overflow: hidden; background: var(--surface-subtle); }
+  .flow-end { padding: 8px 9px; }
+  .flow-end small { display: block; font-size: 8.5px; font-weight: 600; letter-spacing: .5px; color: var(--faint); text-transform: uppercase; }
+  .flow-end b { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+  .flow-end span { display: block; margin-top: 1px; font-size: 10px; color: var(--muted); }
+  .flow-mid { padding: 5px 9px; border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); display: flex; align-items: center; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 9px; color: var(--muted); }
+  .branch-list { margin-top: 5px; display: flex; flex-direction: column; gap: 3px; }
+  .branch-item { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 1px solid var(--line-soft); border-radius: 5px; background: var(--surface); font-size: 9.5px; text-align: left; }
+  .branch-item:hover { border-color: var(--accent-border); background: var(--surface-hover); }
+  .branch-item b { font-family: var(--mono); font-size: 9.5px; color: var(--text-2); }
+  .branch-item small { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+  .branch-item span { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .state-card { margin-top: 10px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 7px; background: var(--surface-subtle); }
+  .state-card h3 { margin: 0 0 3px; font-size: 12px; color: var(--text-2); }
+  .state-card p { margin: 0; font-size: 10px; line-height: 1.55; color: var(--muted); }
+  .ins-actions { display: flex; gap: 5px; margin-top: 10px; }
+  .ins-actions .tb-btn { flex: 1; }
+  .ins-note { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--line-soft); font-size: 9px; line-height: 1.55; color: var(--faint); }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; z-index: 99;
+    transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
+    background: #1f2430; color: #f0f3f7; border: 1px solid #333a47;
+    border-radius: 6px; padding: 7px 13px; font-size: 10.5px;
+    box-shadow: 0 8px 24px rgba(15, 22, 32, .24);
+    transition: opacity .16s, transform .16s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .desk::-webkit-scrollbar, .dir-list::-webkit-scrollbar, .insp-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+  .desk::-webkit-scrollbar-thumb, .dir-list::-webkit-scrollbar-thumb, .insp-scroll::-webkit-scrollbar-thumb { background: #c8d0dc; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+  .desk::-webkit-scrollbar-thumb:hover, .dir-list::-webkit-scrollbar-thumb:hover, .insp-scroll::-webkit-scrollbar-thumb:hover { background: #aeb9c8; background-clip: content-box; }
+
+  @media (max-width: 1180px) {
+    .workspace { grid-template-columns: 220px minmax(0, 1fr) 278px; }
+    .app.insp-collapsed .workspace { grid-template-columns: 220px minmax(0, 1fr) 34px; }
+    .view-title span { display: none; }
+    .terminal-panel { grid-template-columns: 108px minmax(0, 1fr) 138px; gap: 9px; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="titlebar">
+    <div class="brand">
+      <span class="brand-logo">CR</span>
+      <b>CarRe</b>
+      <small>图纸工作台</small>
+    </div>
+    <span class="v-sep"></span>
+    <div class="crumb">前舱线束 HX-0101 <span class="slash">/</span> <b>接线图</b></div>
+    <div class="title-spacer"></div>
+    <div class="title-right">
+      <span class="chip"><i class="dot"></i>只读视图</span>
+      <span class="chip">演示数据</span>
+      <button class="tb-btn" data-toast="已从导线表刷新接线图">↻ 刷新</button>
+    </div>
+  </header>
+  <div class="board-toolbar" id="toolbar"></div>
+  <div class="board-body">
+    <div class="workspace" id="workspace"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   数据（沿用 HX-0101 前舱线束演示数据）
+   ============================================================ */
+const COLOR_HEX = {
+  '红': '#dc4a43', '黄': '#d8a52c', '橙': '#e18132', '白': '#d9dfe8',
+  '绿': '#3b9b70', '黑': '#3f4a59', '蓝': '#3d7bd9', '粉': '#d5689e',
+  '灰': '#8d99a8', '棕': '#97633a'
+};
+function hexOf(color) { return COLOR_HEX[color] || '#8d99a8'; }
+function colorText(r) { return r.color2 ? r.color + '/' + r.color2 : r.color; }
+
+const SPLICE_J1 = {
+  label: 'J1', wires: 5, note: '雨刮 / 洗涤供电汇流',
+  branches: [
+    { code: 'HX01', pin: '13', wire: 'W0014', signal: '雨刮低速' },
+    { code: 'HX01', pin: '14', wire: 'W0015', signal: '雨刮高速' },
+    { code: 'HX04', pin: '1', wire: 'W0016', signal: '雨刮电机低速' },
+    { code: 'HX04', pin: '2', wire: 'W0017', signal: '雨刮电机高速' },
+    { code: 'HX06', pin: '7', wire: 'W0022', signal: '洗涤泵正极' }
+  ]
+};
+const SPLICE_J2 = {
+  label: 'J2', wires: 5, note: '灯光 / 喇叭搭铁汇流',
+  branches: [
+    { code: 'HX01', pin: '2', wire: 'W0002', signal: '搭铁主干' },
+    { code: 'HX01', pin: '3', wire: 'W0001', signal: '搭铁主干' },
+    { code: 'HX02', pin: '5', wire: 'W0010', signal: '右前近光搭铁' },
+    { code: 'HX02', pin: '6', wire: 'W0011', signal: '右前远光搭铁' },
+    { code: 'HX04', pin: '4', wire: 'W0018', signal: '雨刮搭铁' }
+  ]
+};
+const SPLICE_J3 = {
+  label: 'J3', wires: 3, note: '右前转向 / 示宽搭铁',
+  branches: [
+    { code: 'HX02', pin: '7', wire: 'W0012', signal: '右前转向搭铁' },
+    { code: 'HX02', pin: '8', wire: 'W0013', signal: '右前示宽搭铁' },
+    { code: 'HX03', pin: '5', wire: 'W0035', signal: '左前搭铁' }
+  ]
+};
+const SPLICE_J4 = {
+  label: 'J4', wires: 3, note: '喇叭 / 雨刮搭铁',
+  branches: [
+    { code: 'HX04', pin: '3', wire: 'W0028', signal: '雨刮搭铁' },
+    { code: 'HX05', pin: '2', wire: 'W0019', signal: '喇叭搭铁' },
+    { code: 'HX06', pin: '15', wire: 'W0040', signal: '仪表搭铁' }
+  ]
+};
+
+function wire(pin, signal, sub, no, size, color, color2, length, src, target, targetPin, targetSignal, remark, extra = {}) {
+  return {
+    pin, signal, sub, wire: no, size, color, color2, length, src,
+    targetCode: target, targetPin, targetSignal, remark, ...extra
+  };
+}
+
+const connectors = [
+  {
+    id: 'hx01', code: 'HX01', role: 'male', roleText: '公头', name: '前舱穿舱插头',
+    model: 'DJ7021-1.5-21', cavities: 26, used: 18, wired: 11, spare: 3, empty: 4, dangling: 1, issueCount: 2,
+    mate: 'HX01-A 前舱对接座', device: '前舱配电盒 FB-1',
+    rows: [
+      wire('2', '搭铁主干', '雨刮洗涤搭铁汇流', 'W0002', '0.5', '黑', '', 520, '实测', '', '', '', '雨刮洗涤搭铁汇流主干', { splice: SPLICE_J2 }),
+      wire('3', '搭铁主干', '灯光喇叭搭铁汇流', 'W0001', '0.5', '黑', '', 450, '实测', '', '', '', '灯光喇叭搭铁汇流主干', { splice: SPLICE_J2 }),
+      wire('4', '右前近光', '近光灯供电', 'W0003', '1.5', '红', '', 1420, '实测', 'HX02', '1', '右前近光正极', '右前近光'),
+      wire('5', '右前远光', '远光灯供电', 'W0004', '1.5', '黄', '', 1420, '实测', 'HX02', '2', '右前远光正极', '右前远光'),
+      wire('6', '右前转向', '转向灯供电', 'W0005', '0.75', '橙', '', 1450, '计算', 'HX02', '3', '右前转向灯正极', '右前转向'),
+      wire('7', '右前示宽', '示宽灯供电', 'W0006', '0.75', '白', '', 1450, '计算', 'HX02', '4', '右前示宽正极', '右前示宽'),
+      wire('8', '左前转向', '转向灯供电', 'W0007', '0.75', '橙', '', 1510, '计算', 'HX03', '3', '左前转向灯正极', '左前转向'),
+      wire('9', '喇叭供电', '喇叭正极', 'W0008', '0.5', '蓝', '', 760, '实测', 'HX05', '1', '喇叭正极', '喇叭供电'),
+      wire('10', 'IG1 点火', '点火开关电源', 'W0009', '0.75', '粉', '', 1120, '计算', 'HX06', '3', '点火开关 IG1', '通往仪表线束', { issue: { sev: 'warn', text: '线径 0.75 mm² 与端子额定电流不匹配' } }),
+      wire('13', '雨刮低速', '雨刮电机低速档', 'W0014', '0.75', '绿', '白', 980, '实测', '', '', '', '雨刮电机供电', { splice: SPLICE_J1 }),
+      wire('14', '雨刮高速', '雨刮电机高速档', 'W0015', '0.75', '绿', '', 980, '实测', '', '', '', '雨刮电机供电', { splice: SPLICE_J1 }),
+      { pin: '20', signal: '备用', sub: '备用孔 · 0.5 mm² 蓝', spare: true, color: '蓝', size: '0.5' },
+      { pin: '21', signal: '预留输出', sub: '孔位表标为已用，但导线表无接线', dangling: true, issue: { sev: 'error', text: '悬空孔：孔位表已用但导线表没有接线' } }
+    ]
+  },
+  {
+    id: 'hx02', code: 'HX02', role: 'female', roleText: '母头', name: '右前大灯总成',
+    model: 'XC-08A-2.8', cavities: 8, used: 8, wired: 8, spare: 0, empty: 0, dangling: 0, issueCount: 1,
+    mate: '右前组合灯', device: '右前大灯总成',
+    rows: [
+      wire('1', '右前近光正极', '近光灯输入', 'W0003', '1.5', '红', '', 1420, '实测', 'HX01', '4', '右前近光', '与 HX01 对接'),
+      wire('2', '右前远光正极', '远光灯输入', 'W0004', '1.5', '黄', '', 1420, '实测', 'HX01', '5', '右前远光', '与 HX01 对接'),
+      wire('3', '右前转向灯正极', '转向灯输入', 'W0005', '0.75', '橙', '', 1450, '计算', 'HX01', '6', '右前转向', '与 HX01 对接', { issue: { sev: 'error', text: '线号 W0005 缺少端子压接记录' } }),
+      wire('4', '右前示宽正极', '示宽灯输入', 'W0006', '0.75', '白', '', 1450, '计算', 'HX01', '7', '右前示宽', '与 HX01 对接'),
+      wire('5', '右前近光搭铁', '灯具回路搭铁', 'W0010', '0.5', '黑', '', 380, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J2 }),
+      wire('6', '右前远光搭铁', '灯具回路搭铁', 'W0011', '0.5', '黑', '', 380, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J2 }),
+      wire('7', '右前转向搭铁', '灯具回路搭铁', 'W0012', '0.5', '黑', '', 420, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('8', '右前示宽搭铁', '灯具回路搭铁', 'W0013', '0.5', '黑', '', 420, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 })
+    ]
+  },
+  {
+    id: 'hx03', code: 'HX03', role: 'female', roleText: '母头', name: '左前大灯总成',
+    model: 'XC-08A-2.8', cavities: 8, used: 7, wired: 7, spare: 0, empty: 1, dangling: 0, issueCount: 0,
+    mate: '左前组合灯', device: '左前大灯总成',
+    rows: [
+      wire('1', '左前近光正极', '近光灯输入', 'W0031', '1.5', '红', '', 1480, '实测', 'HX06', '9', '左前近光输出', '左前近光'),
+      wire('2', '左前远光正极', '远光灯输入', 'W0032', '1.5', '黄', '', 1480, '实测', 'HX06', '10', '左前远光输出', '左前远光'),
+      wire('3', '左前转向灯正极', '转向灯输入', 'W0007', '0.75', '橙', '', 1510, '计算', 'HX01', '8', '左前转向', '与 HX01 对接'),
+      wire('4', '左前示宽正极', '示宽灯输入', 'W0033', '0.75', '白', '', 1510, '计算', 'HX06', '11', '左前示宽输出', '左前示宽'),
+      wire('5', '左前搭铁', '灯具回路搭铁', 'W0035', '0.5', '黑', '', 460, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('6', '左前搭铁', '灯具回路搭铁', 'W0036', '0.5', '黑', '', 460, '实测', '', '', '', '灯具搭铁', { splice: SPLICE_J3 }),
+      wire('7', '左前日行灯', '日行灯输入', 'W0037', '0.5', '绿', '白', 1490, '计算', 'HX06', '12', '日行灯输出', '日行灯')
+    ]
+  },
+  {
+    id: 'hx04', code: 'HX04', role: 'female', roleText: '母头', name: '雨刮电机',
+    model: 'ZD-06W-2.8', cavities: 6, used: 5, wired: 5, spare: 1, empty: 0, dangling: 0, issueCount: 0,
+    mate: '雨刮电机本体', device: '前雨刮电机',
+    rows: [
+      wire('1', '雨刮低速', '低速档输入', 'W0016', '0.75', '绿', '白', 310, '实测', '', '', '', '雨刮低速', { splice: SPLICE_J1 }),
+      wire('2', '雨刮高速', '高速档输入', 'W0017', '0.75', '绿', '', 310, '实测', '', '', '', '雨刮高速', { splice: SPLICE_J1 }),
+      wire('3', '雨刮搭铁', '电机搭铁', 'W0028', '0.5', '黑', '', 260, '实测', '', '', '', '雨刮电机搭铁', { splice: SPLICE_J4 }),
+      wire('4', '雨刮搭铁', '电机搭铁', 'W0018', '0.5', '黑', '', 260, '实测', '', '', '', '雨刮电机搭铁', { splice: SPLICE_J2 }),
+      wire('5', '自动回位', '回位信号', 'W0029', '0.5', '蓝', '', 640, '计算', 'HX06', '11', '雨刮回位信号', '回位信号'),
+      { pin: '6', signal: '备用', sub: '备用孔 · 0.5 mm² 灰', spare: true, color: '灰', size: '0.5' }
+    ]
+  },
+  {
+    id: 'hx05', code: 'HX05', role: 'male', roleText: '公头', name: '前舱喇叭',
+    model: 'LB-02P', cavities: 2, used: 2, wired: 2, spare: 0, empty: 0, dangling: 0, issueCount: 0,
+    mate: '前舱低音喇叭', device: '前舱喇叭',
+    rows: [
+      wire('1', '喇叭正极', '喇叭供电', 'W0008', '0.5', '蓝', '', 760, '实测', 'HX01', '9', '喇叭供电', '与 HX01 对接'),
+      wire('2', '喇叭搭铁', '喇叭回路搭铁', 'W0019', '0.5', '黑', '', 340, '实测', '', '', '', '喇叭搭铁', { splice: SPLICE_J4 })
+    ]
+  },
+  {
+    id: 'hx06', code: 'HX06', role: 'female', roleText: '母头', name: '仪表线束对接',
+    model: 'YH-16P-1.5', cavities: 16, used: 12, wired: 9, spare: 0, empty: 4, dangling: 0, issueCount: 0,
+    mate: '仪表线束 YH-16', device: '组合仪表',
+    rows: [
+      wire('1', '常电 30', '蓄电池常电', 'W0030', '0.75', '红', '白', 1340, '实测', 'HX06', '16', '常电输出', '常电供电'),
+      wire('3', '点火开关 IG1', '点火电源', 'W0009', '0.75', '粉', '', 1120, '计算', 'HX01', '10', 'IG1 点火', '与 HX01 对接', { issue: { sev: 'warn', text: '该线束上游孔位存在线径告警' } }),
+      wire('7', '洗涤泵正极', '洗涤泵供电', 'W0022', '0.5', '蓝', '白', 880, '计算', '', '', '', '洗涤泵供电', { splice: SPLICE_J1 }),
+      wire('9', '左前近光输出', '灯具控制输出', 'W0031', '1.5', '红', '', 1480, '实测', 'HX03', '1', '左前近光正极', '左前近光'),
+      wire('10', '左前远光输出', '灯具控制输出', 'W0032', '1.5', '黄', '', 1480, '实测', 'HX03', '2', '左前远光正极', '左前远光'),
+      wire('11', '雨刮回位信号', '回位反馈', 'W0029', '0.5', '蓝', '', 640, '计算', 'HX04', '5', '自动回位', '回位信号'),
+      wire('12', '日行灯输出', '日行灯控制', 'W0037', '0.5', '绿', '白', 1490, '计算', 'HX03', '7', '左前日行灯', '日行灯'),
+      wire('15', '仪表搭铁', '仪表回路搭铁', 'W0040', '0.5', '黑', '', 300, '实测', '', '', '', '仪表搭铁', { splice: SPLICE_J4 }),
+      wire('16', '常电输出', '常电转接', 'W0030', '0.75', '红', '白', 1340, '实测', 'HX06', '1', '常电 30', '常电转接')
+    ]
+  }
+];
+
+const state = {
+  connId: 'hx01',
+  selectedPin: null,
+  filter: 'all',
+  query: '',
+  connFilter: 'all',
+  zoom: 1,
+  inspCollapsed: false
+};
+
+/* ============================================================
+   工具函数
+   ============================================================ */
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (s) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+}
+function curr() { return connectors.find((c) => c.id === state.connId) || connectors[0]; }
+function occupancy(conn) { return Math.round((conn.used / conn.cavities) * 100); }
+function issuesOf(conn) {
+  return conn.rows.filter((r) => r.issue).map((r) => ({
+    sev: r.issue.sev, title: r.issue.text,
+    target: r.wire ? '导线 ' + r.wire + ' · 孔 ' + r.pin : '孔位 ' + r.pin,
+    pin: r.pin
+  }));
+}
+function splicesOf(conn) {
+  const map = new Map();
+  conn.rows.forEach((r) => { if (r.splice) map.set(r.splice.label, r.splice); });
+  return Array.from(map.values());
+}
+function filterRows(conn) {
+  return conn.rows.filter((r) => {
+    if (state.filter === 'all') return true;
+    if (state.filter === 'signal') return !r.splice && !r.spare && !r.dangling && !r.signal.includes('搭铁');
+    if (state.filter === 'ground') return r.signal.includes('搭铁') || (r.splice && (r.splice.label === 'J2' || r.splice.label === 'J4'));
+    if (state.filter === 'issue') return !!r.issue;
+    return true;
+  });
+}
+function pinStatus(conn, n) {
+  const r = conn.rows.find((x) => x.pin === String(n));
+  if (!r) return { cls: 'empty', row: null };
+  if (r.dangling) return { cls: 'dangling issue', row: r };
+  if (r.spare) return { cls: 'spare', row: r };
+  return { cls: 'wired' + (r.issue ? ' issue' : ''), row: r };
+}
+
+/* ============================================================
+   左侧选择栏
+   ============================================================ */
+function miniDots(conn) {
+  let out = '';
+  const max = Math.min(conn.cavities, 26);
+  for (let i = 1; i <= max; i++) {
+    const info = pinStatus(conn, i);
+    let cls = '';
+    if (info.cls.includes('dangling') || info.cls.includes('issue')) cls = 'err';
+    else if (info.cls === 'wired') cls = 'used';
+    else if (info.cls === 'spare') cls = 'warn';
+    out += `<i class="${cls}"></i>`;
+  }
+  return out;
+}
+
+function renderDir(conn) {
+  const shown = state.connFilter === 'issue' ? connectors.filter((c) => c.issueCount > 0) : connectors;
+  return `<aside class="dir">
+    <div class="dir-head">
+      <div><h2>接插件目录</h2><p>${connectors.length} 只 · 3 只有问题</p></div>
+      <button class="icon-btn" title="新建接插件" data-toast="新建接插件（演示）">＋</button>
+    </div>
+    <div class="dir-search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="connSearch" type="search" placeholder="筛选编号 / 名称 / 型号…" aria-label="筛选接插件">
+    </div>
+    <div class="dir-chips">
+      <button class="dir-chip ${state.connFilter === 'all' ? 'active' : ''}" data-conn-filter="all">全部 <b>${connectors.length}</b></button>
+      <button class="dir-chip danger ${state.connFilter === 'issue' ? 'active' : ''}" data-conn-filter="issue">有问题 <b>3</b></button>
+    </div>
+    <div class="dir-summary">
+      <div class="dir-sum"><b>${connectors.reduce((s, c) => s + c.cavities, 0)}</b><span>总孔位</span></div>
+      <div class="dir-sum"><b>${connectors.reduce((s, c) => s + c.wired, 0)}</b><span>已接线</span></div>
+      <div class="dir-sum bad"><b>3</b><span>待处理</span></div>
+    </div>
+    <div class="dir-list" id="connList">
+      ${shown.map((c) => {
+        const pct = occupancy(c);
+        const hidden = state.query && !(c.code + ' ' + c.name + ' ' + c.model).toLowerCase().includes(state.query);
+        return `<button class="conn-card ${c.id === state.connId ? 'active' : ''}" data-conn="${c.id}" data-search="${esc((c.code + ' ' + c.name + ' ' + c.model).toLowerCase())}" ${hidden ? 'style="display:none"' : ''}>
+          <div class="conn-top">
+            <span class="conn-code">${c.code}</span>
+            <span class="role-tag ${c.role}">${c.roleText}</span>
+            ${c.issueCount ? `<span class="conn-issue">${c.issueCount}</span>` : ''}
+          </div>
+          <div class="conn-name">${esc(c.name)}</div>
+          <div class="conn-model">${esc(c.model)}</div>
+          <div class="occ-row"><div class="occ-bar"><i style="width:${pct}%"></i></div><span>${c.used}/${c.cavities} 孔</span></div>
+          <div class="mini-dots">${miniDots(c)}</div>
+          <div class="conn-foot">
+            <span>有线 ${c.wired}</span>
+            ${c.spare ? `<span>备用 ${c.spare}</span>` : ''}
+            ${c.empty ? `<span>空置 ${c.empty}</span>` : ''}
+            ${c.dangling ? `<span class="bad">悬空 ${c.dangling}</span>` : ''}
+          </div>
+        </button>`;
+      }).join('')}
+    </div>
+  </aside>`;
+}
+
+/* ============================================================
+   中间 Svg 接线表（B 方案表格）
+   ============================================================ */
+function svgRow(conn, r, index, selected) {
+  const y = 21 + index * 42;
+  const special = r.spare || r.dangling;
+  const col = hexOf(r.color);
+  const col2 = r.color2 ? hexOf(r.color2) : '';
+  const issueColor = r.issue ? (r.issue.sev === 'error' ? '#d93b30' : '#b8860b') : '';
+  const p = [];
+  p.push(`<rect class="row-bg" x="0" y="${y - 21}" width="880" height="42" fill="${selected ? '#eef2fb' : 'transparent'}"/>`);
+  if (selected) p.push(`<rect x="0" y="${y - 21}" width="2.5" height="42" fill="#4a69bd"/>`);
+  p.push(`<line x1="8" y1="${y + 21}" x2="872" y2="${y + 21}" stroke="#edf0f4" stroke-width=".8"/>`);
+
+  if (special) {
+    p.push(`<rect x="14" y="${y - 11}" width="24" height="22" rx="3" fill="#fafbfd" stroke="${r.dangling ? '#cf7b74' : '#9fadbe'}" stroke-width="1" stroke-dasharray="3 2.5"/>`);
+    p.push(`<text x="26" y="${y + 3.4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${r.dangling ? '#b43c33' : '#5f6f81'}" font-family="Consolas,monospace">${esc(r.pin)}</text>`);
+    p.push(`<text x="48" y="${y - 2}" font-size="11" font-weight="600" fill="${r.dangling ? '#ae3b33' : '#526174'}">${esc(r.signal)}</text>`);
+    p.push(`<text x="48" y="${y + 10}" font-size="8.8" fill="#8995a3">${esc(r.sub || '')}</text>`);
+    p.push(`<line x1="272" y1="${y}" x2="590" y2="${y}" stroke="#b9c4d2" stroke-width="1.2" stroke-dasharray="5 4"/>`);
+    p.push(`<rect x="393" y="${y - 18}" width="76" height="13.5" rx="2" fill="#fbfcfd" stroke="#c6d0dc" stroke-width=".8"/>`);
+    p.push(`<text x="431" y="${y - 8.3}" text-anchor="middle" font-size="8" fill="#788596" font-family="Consolas,monospace">${r.dangling ? '悬空孔' : '备用孔'}</text>`);
+    p.push(`<text x="604" y="${y - 2}" font-size="10" font-weight="600" fill="${r.dangling ? '#ae3b33' : '#7e8b9a'}">${r.dangling ? '已用未接线' : '— 不接线 —'}</text>`);
+    p.push(`<text x="604" y="${y + 10}" font-size="8.6" fill="#909ba8">${r.dangling ? '补线或改回空置' : '保留备用，不占导线'}</text>`);
+  } else {
+    const targetExists = !r.splice && connectors.some((c) => c.code === r.targetCode);
+    const pinStroke = r.issue ? issueColor : (selected ? '#4a69bd' : '#aab8c9');
+    p.push(`<rect x="14" y="${y - 11}" width="24" height="22" rx="3" fill="${selected ? '#e8edf9' : '#f8fafc'}" stroke="${pinStroke}" stroke-width="1"/>`);
+    p.push(`<text x="26" y="${y + 3.4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${selected ? '#3b58a5' : '#33485e'}" font-family="Consolas,monospace">${esc(r.pin)}</text>`);
+    p.push(`<text x="48" y="${y - 2}" font-size="11" font-weight="600" fill="#243447">${esc(r.signal)}</text>`);
+    p.push(`<text x="48" y="${y + 10}" font-size="8.8" fill="#7e8b99">${esc(r.sub || '')}</text>`);
+    if (r.issue) {
+      p.push(`<circle cx="258" cy="${y - 15}" r="6" fill="${issueColor}" stroke="#fff" stroke-width="1.2"/>`);
+      p.push(`<text x="258" y="${y - 11.8}" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">!</text>`);
+    }
+    // 导线（B 方案：底描边 + 彩色 + 条色）
+    p.push(`<line x1="272" y1="${y}" x2="590" y2="${y}" stroke="#d3dae4" stroke-width="4.2" stroke-linecap="round"/>`);
+    p.push(`<line x1="272" y1="${y}" x2="590" y2="${y}" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>`);
+    if (col2) p.push(`<line x1="272" y1="${y}" x2="590" y2="${y}" stroke="${col2}" stroke-width="2.1" stroke-dasharray="7 5"/>`);
+    p.push(`<polygon points="586,${y} 577,${y - 3.2} 577,${y + 3.2}" fill="#586b80"/>`);
+    // 线号小标签
+    p.push(`<rect x="384" y="${y - 19.5}" width="94" height="14" rx="2" fill="#fff" stroke="#c2ccd9" stroke-width=".8"/>`);
+    p.push(`<circle cx="394" cy="${y - 12.5}" r="2.8" fill="${col}" stroke="#8b98a8" stroke-width=".5"/>`);
+    if (col2) p.push(`<circle cx="401" cy="${y - 12.5}" r="2.7" fill="${col2}" stroke="#8b98a8" stroke-width=".5"/>`);
+    p.push(`<text x="${col2 ? 444 : 438}" y="${y - 9.6}" text-anchor="middle" font-size="8.1" font-weight="600" fill="#2f4257" font-family="Consolas,monospace">${esc(r.wire)} / ${esc(r.size)}²</text>`);
+    // 对端
+    if (r.splice) {
+      p.push(`<circle cx="590" cy="${y}" r="3.8" fill="#4a69bd"/>`);
+      p.push(`<line x1="590" y1="${y - 9}" x2="590" y2="${y + 9}" stroke="#4a69bd" stroke-width="1.6" stroke-linecap="round"/>`);
+      p.push(`<text x="604" y="${y - 2}" font-size="10" font-weight="600" fill="#2f4257">并接点 ${esc(r.splice.label)}</text>`);
+      p.push(`<text x="604" y="${y + 10}" font-size="8.6" fill="#7e8b99">${r.splice.wires} 路分支汇流 · 点击查看</text>`);
+      p.push(`<text x="862" y="${y + 3.5}" text-anchor="middle" font-size="12" fill="#4a69bd">›</text>`);
+    } else {
+      const t = r.targetCode + (r.targetPin ? '.' + r.targetPin : '');
+      p.push(`<text x="604" y="${y - 2}" font-size="10" font-weight="600" fill="#2f4257" font-family="Consolas,monospace">${esc(t)}</text>`);
+      p.push(`<text x="604" y="${y + 10}" font-size="8.6" fill="#7e8b99">${esc(r.targetSignal || '外部端点')}</text>`);
+      if (targetExists) p.push(`<text x="862" y="${y + 3.5}" text-anchor="middle" font-size="12" fill="#4a69bd">›</text>`);
+    }
+    p.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="0" y="${y - 21}" width="596" height="42" fill="transparent" style="cursor:pointer"/>`);
+    if (targetExists) {
+      p.push(`<rect data-drill="${r.targetCode}" x="596" y="${y - 21}" width="276" height="42" fill="transparent" style="cursor:pointer"/>`);
+    } else {
+      p.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="596" y="${y - 21}" width="276" height="42" fill="transparent" style="cursor:pointer"/>`);
+    }
+    return `<g class="wrow">${p.join('')}</g>`;
+  }
+  p.push(`<rect data-row="${r.pin}" data-conn="${conn.id}" x="0" y="${y - 21}" width="880" height="42" fill="transparent" style="cursor:pointer"/>`);
+  return `<g class="wrow">${p.join('')}</g>`;
+}
+
+function svgTable(conn) {
+  const rows = filterRows(conn);
+  const height = 21 + rows.length * 42 + 6;
+  const body = rows.length
+    ? rows.map((r, i) => svgRow(conn, r, i, state.selectedPin === r.pin)).join('')
+    : `<text x="440" y="70" text-anchor="middle" font-size="11" font-weight="600" fill="#7e8b9a">当前筛选下没有导线</text>
+       <text x="440" y="89" text-anchor="middle" font-size="9.5" fill="#9aa5b2">切换「全部」查看完整接线表</text>`;
+  return `<svg viewBox="0 0 880 ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${conn.code} 接线表">${body}</svg>`;
+}
+
+/* ============================================================
+   端子正视图（C 方案核心）
+   ============================================================ */
+function renderPinmap(conn) {
+  const perRow = Math.min(13, Math.max(2, Math.ceil(conn.cavities / 2)));
+  const tiles = [];
+  for (let n = 1; n <= conn.cavities; n++) {
+    const info = pinStatus(conn, n);
+    const r = info.row;
+    const selected = state.selectedPin === String(n);
+    const title = r
+      ? `${conn.code}.${n} · ${r.signal}${r.wire ? ' · ' + r.wire : ''}`
+      : `${conn.code}.${n} · 空置`;
+    if (r) {
+      const pc = hexOf(r.color);
+      tiles.push(`<button class="pin-tile ${info.cls} ${selected ? 'selected' : ''}" style="--pc:${pc}" data-row="${n}" data-conn="${conn.id}" title="${esc(title)}">${n}</button>`);
+    } else {
+      tiles.push(`<button class="pin-tile empty" disabled title="${esc(title)}">${n}</button>`);
+    }
+  }
+  return `<div class="pinmap" style="grid-template-columns:repeat(${perRow}, 27px)">${tiles.join('')}</div>`;
+}
+
+/* ============================================================
+   右侧检查器
+   ============================================================ */
+function detailHTML(conn, r) {
+  const special = r.spare || r.dangling;
+  if (special) {
+    const title = r.dangling ? '悬空孔' : '备用孔';
+    const tagCls = r.dangling ? 'err' : 'warn';
+    return `<div class="ins-head">
+        <div>
+          <div class="ins-kicker">孔位详情</div>
+          <div class="ins-title">孔位 ${esc(r.pin)} <span class="ins-tag ${tagCls}">${title}</span></div>
+          <div class="ins-sub">${conn.code} · ${esc(conn.name)}</div>
+        </div>
+        <button class="ins-close" data-clear-sel title="返回概览">×</button>
+      </div>
+      <div class="state-card">
+        <h3>${esc(r.signal)}</h3>
+        <p>${esc(r.sub || '')}${r.issue ? '<br><br>' + esc(r.issue.text) : ''}</p>
+      </div>
+      ${r.issue ? `<div class="ins-sec"><div class="ins-sec-title">处理建议</div><div class="warn-box error">${esc(r.issue.text)}。请在导线表补一根线，或把孔位状态改回空置。</div></div>` : ''}
+      <div class="ins-actions">
+        <button class="tb-btn" data-toast="前往孔位表（演示）">前往孔位表</button>
+        <button class="tb-btn primary" data-toast="前往导线表（演示）">补导线</button>
+      </div>`;
+  }
+  const col = hexOf(r.color);
+  const col2 = r.color2 ? hexOf(r.color2) : '';
+  const farTitle = r.splice ? `并接点 ${r.splice.label}` : (r.targetCode + (r.targetPin ? '.' + r.targetPin : ''));
+  const farSub = r.splice ? `${r.splice.wires} 路汇流` : (r.targetSignal || '外部端点');
+  return `<div class="ins-head">
+      <div>
+        <div class="ins-kicker">导线详情</div>
+        <div class="ins-title">${esc(r.wire)} <span class="ins-tag">导线</span></div>
+        <div class="ins-sub">${esc(r.size)} mm² · ${esc(colorText(r))} · ${r.length} mm</div>
+      </div>
+      <button class="ins-close" data-clear-sel title="返回接插件概览">×</button>
+    </div>
+    <div class="w-hero">
+      <span class="w-hero-bar" style="background:${col}"></span>
+      <div>
+        <div class="w-hero-no">${esc(r.wire)}</div>
+        <div class="w-hero-meta">${esc(r.signal)} · ${esc(r.sub || '')}</div>
+      </div>
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-title">连接关系</div>
+      <div class="flow">
+        <div class="flow-end"><small>本端 · FROM</small><b>${conn.code}.${esc(r.pin)}</b><span>${esc(r.signal)}${r.sub ? ' · ' + esc(r.sub) : ''}</span></div>
+        <div class="flow-mid"><span>${esc(r.wire)}</span><span>${esc(r.size)} mm² · ${esc(colorText(r))}</span><span>→</span></div>
+        <div class="flow-end"><small>对端 · TO</small><b>${esc(farTitle)}</b><span>${esc(farSub)}</span></div>
+      </div>
+      ${r.splice ? `<div class="branch-list">${r.splice.branches.map((br) => `<button class="branch-item" data-drill="${br.code}">
+        <b>${br.code}.${br.pin}</b><small>${br.wire}</small><span>${esc(br.signal)}</span>
+      </button>`).join('')}</div>` : ''}
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-title">导线参数</div>
+      <dl class="kv">
+        <dt>线号</dt><dd class="mono">${esc(r.wire)}</dd>
+        <dt>线径</dt><dd>${esc(r.size)} mm²</dd>
+        <dt>颜色</dt><dd><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:4px;vertical-align:0;box-shadow:inset 0 0 0 1px rgba(20,35,55,.14)"></span>${esc(colorText(r))}${col2 ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col2};margin:0 3px 0 7px;box-shadow:inset 0 0 0 1px rgba(20,35,55,.14)"></span>条色` : ''}</dd>
+        <dt>长度</dt><dd>${r.length} mm <span style="color:var(--muted)">（${esc(r.src || '未填')}）</span></dd>
+        <dt>备注</dt><dd>${esc(r.remark || '—')}</dd>
+      </dl>
+    </div>
+    ${r.issue ? `<div class="ins-sec"><div class="ins-sec-title">校核问题</div><div class="warn-box ${r.issue.sev === 'error' ? 'error' : ''}">${esc(r.issue.text)}</div></div>` : ''}
+    <div class="ins-actions">
+      <button class="tb-btn primary" data-toast="已在导线表中定位 ${esc(r.wire)}（演示）">去导线表编辑</button>
+      <button class="tb-btn" data-toast="已复制线号 ${esc(r.wire)}">复制线号</button>
+    </div>
+    <div class="ins-note">点击端子正视图孔位或接线表行可继续切换导线详情；点击 × 返回接插件概览。</div>`;
+}
+
+function inspectorHTML(conn) {
+  const row = state.selectedPin ? conn.rows.find((r) => r.pin === state.selectedPin) : null;
+  if (row) return detailHTML(conn, row);
+
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  const pct = occupancy(conn);
+  return `<div class="ins-head">
+      <div>
+        <div class="ins-kicker">接插件概览</div>
+        <div class="ins-title">${conn.code} · ${esc(conn.name)} <span class="ins-tag">${conn.roleText}</span></div>
+        <div class="ins-sub">${esc(conn.model)}</div>
+      </div>
+    </div>
+    <div class="ins-occ">
+      <div class="occ-ring" style="--pct:${pct}"><b>${pct}%</b></div>
+      <div class="occ-info">
+        <strong>孔位占用 ${conn.used} / ${conn.cavities}</strong>
+        <span>已接线 ${conn.wired} · 备用 ${conn.spare} · 空置 ${conn.empty}${conn.dangling ? ' · 悬空 ' + conn.dangling : ''}</span>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b>${conn.wired}</b><span>导线根数</span></div>
+      <div class="kpi"><b>${splices.length}</b><span>并接点</span></div>
+      <div class="kpi ${issues.length ? 'warn' : ''}"><b>${issues.length}</b><span>校核问题</span></div>
+      <div class="kpi ${conn.dangling ? 'bad' : ''}"><b>${conn.dangling}</b><span>悬空孔</span></div>
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-title">基本信息</div>
+      <dl class="kv">
+        <dt>编号</dt><dd class="mono">${conn.code}</dd>
+        <dt>名称</dt><dd>${esc(conn.name)}</dd>
+        <dt>型号</dt><dd class="mono">${esc(conn.model)}</dd>
+        <dt>角色</dt><dd>${conn.roleText}</dd>
+        <dt>配对件</dt><dd>${esc(conn.mate)}</dd>
+        <dt>器件</dt><dd>${esc(conn.device)}</dd>
+        <dt>孔数</dt><dd>${conn.cavities}（已用 ${conn.used}）</dd>
+      </dl>
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-title">校核问题 <span class="cnt">${issues.length}</span></div>
+      ${issues.length === 0
+        ? `<div class="ok-box">未发现校核问题</div>`
+        : `<div class="issue-list">${issues.map((it) => `<button class="issue-item" data-row="${it.pin}" data-conn="${conn.id}">
+            <span class="sev ${it.sev === 'error' ? 'error' : ''}"></span>
+            <span><b>${esc(it.title)}</b><small>${esc(it.target)}</small></span>
+          </button>`).join('')}</div>`}
+    </div>
+    ${splices.length ? `<div class="ins-sec">
+      <div class="ins-sec-title">并接点 <span class="cnt">${splices.length}</span></div>
+      <div class="mini-list">${splices.map((sp) => {
+        const first = conn.rows.find((r) => r.splice && r.splice.label === sp.label);
+        return `<button class="mini-item" data-row="${first ? first.pin : ''}" data-conn="${conn.id}">
+          <span class="wdot" style="background:var(--accent)"></span>
+          <span class="wno">${esc(sp.label)}</span>
+          <span class="wname">${esc(sp.note)}</span>
+          <span class="wchev">${sp.wires} 路 ›</span>
+        </button>`;
+      }).join('')}</div>
+    </div>` : ''}
+    <div class="ins-sec">
+      <div class="ins-sec-title">导线清单 <span class="cnt">${conn.rows.length}</span></div>
+      <div class="mini-list">${conn.rows.map((r) => `<button class="mini-item" data-row="${r.pin}" data-conn="${conn.id}">
+        <span class="wdot" style="background:${hexOf(r.color)}"></span>
+        <span class="wno">${esc(r.wire || '孔 ' + r.pin)}</span>
+        <span class="wname">${esc(r.signal)}</span>
+        <span class="wchev">›</span>
+      </button>`).join('')}</div>
+    </div>
+    <div class="ins-note">接线图由导线表 / 孔位表自动生成，当前为只读视图。修改线束请前往「线束清单 → 导线表」。</div>`;
+}
+
+/* ============================================================
+   页面渲染
+   ============================================================ */
+function renderToolbar(conn) {
+  const rows = filterRows(conn);
+  const filters = [['all', '全部'], ['signal', '信号'], ['ground', '搭铁'], ['issue', '异常']];
+  return `<div class="view-title"><strong>接线图</strong><span>HX-0101 前舱线束 · ${conn.code} ${esc(conn.name)}</span></div>
+    <div class="sub-switch" aria-label="图纸视图">
+      <span>功能原理图</span><span>A3 图纸</span><span>泳道</span><span class="active">接线图</span>
+    </div>
+    <span class="tb-sep"></span>
+    <div class="tb-tabs">
+      ${filters.map(([id, label]) => `<button class="tb-tab ${state.filter === id ? 'active' : ''}" data-filter="${id}">${label}</button>`).join('')}
+    </div>
+    <span class="row-count">显示 ${rows.length} / ${conn.rows.length} 行</span>
+    <span class="tb-fill"></span>
+    <div class="zoom-box">
+      <button class="tb-btn" data-zoom="out" title="缩小">−</button>
+      <span class="zoom-val">${Math.round(state.zoom * 100)}%</span>
+      <button class="tb-btn" data-zoom="in" title="放大">＋</button>
+    </div>
+    <button class="tb-btn" data-zoom="fit" title="适应窗口">适应</button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn" data-toast="已导出 ${conn.code}-接线图.svg">导出 SVG</button>
+    <button class="tb-btn primary" data-toast="已导出 ${conn.code}-接线图.png">导出 PNG</button>`;
+}
+
+function renderSheet(conn) {
+  const pct = occupancy(conn);
+  const issues = issuesOf(conn);
+  const splices = splicesOf(conn);
+  return `<div class="paper-wrap">
+    <article class="paper" style="zoom:${state.zoom}">
+      <div class="draw-frame">
+        <div class="frame-head">
+          <div>
+            <h1>电气接线图 · 单只接插件接线表</h1>
+            <div class="en">Electrical Wiring Diagram · Connector Pin Schedule</div>
+          </div>
+          <div class="docno">图号 HX-0101-WD-01<br>版本 A · 页 1 / 1</div>
+        </div>
+        <div class="conn-band">
+          <div>
+            <div class="conn-title">
+              <span class="code">${conn.code}</span>
+              <h2>${esc(conn.name)}</h2>
+              <span class="role-tag ${conn.role}">${conn.roleText}</span>
+            </div>
+            <div class="conn-meta">
+              <span>型号 <b>${esc(conn.model)}</b></span>
+              <span>配对件 <b>${esc(conn.mate)}</b></span>
+              <span>器件 <b>${esc(conn.device)}</b></span>
+              <span>孔数 <b>${conn.cavities}</b></span>
+              <span>已用 <b>${conn.used}</b></span>
+            </div>
+          </div>
+          <div class="stamps">
+            <span class="stamp">导线 ${conn.wired}</span>
+            <span class="stamp">并接点 ${splices.length}</span>
+            ${issues.length ? `<span class="stamp red">问题 ${issues.length}</span>` : `<span class="stamp green">检查通过</span>`}
+          </div>
+        </div>
+
+        <div class="terminal-panel">
+          <div class="terminal-label">
+            <div class="block-no">SECTION 01 / FRONT VIEW</div>
+            <h3>端子正视图</h3>
+            <p>按实际孔号排列<br>点击孔位定位右侧导线详情</p>
+          </div>
+          <div class="terminal-center">
+            <div class="terminal-shell">${renderPinmap(conn)}</div>
+            <div class="pin-legend-inline">
+              <span><i class="used"></i>已接线</span>
+              <span><i class="spare"></i>备用</span>
+              <span><i class="dangling"></i>悬空</span>
+              <span><i class="empty"></i>空置</span>
+            </div>
+          </div>
+          <div class="terminal-side">
+            <div class="term-occ-top"><b>${pct}%</b><span>孔位占用 · ${conn.used}/${conn.cavities}</span></div>
+            <div class="term-occ-bar"><i style="width:${pct}%"></i></div>
+            <div class="term-stats">
+              <span>已接线 <b>${conn.wired}</b></span>
+              <span>备用 <b>${conn.spare}</b></span>
+              <span>空置 <b>${conn.empty}</b></span>
+              <span>悬空 <b class="${conn.dangling ? 'bad' : ''}">${conn.dangling}</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-head">
+          <span>本端孔位 / 信号</span>
+          <span>导线路径 / 线号 / 线径 / 颜色</span>
+          <span>对端孔位 / 去向</span>
+        </div>
+        <div class="svg-wrap">${svgTable(conn)}</div>
+
+        <div class="titleblock">
+          <div class="tb-cell"><small>项目 / PROJECT</small><b>CarRe 线束设计</b></div>
+          <div class="tb-cell"><small>图名 / TITLE</small><b>接线图 · ${conn.code} ${esc(conn.name)}</b></div>
+          <div class="tb-cell"><small>图号 / DWG NO.</small><b>HX-0101-WD-01</b></div>
+          <div class="tb-cell"><small>版本</small><b>A</b></div>
+          <div class="tb-cell"><small>设计 / DATE</small><b>wld · 2026-12-22</b></div>
+          <div class="tb-cell"><small>比例</small><b>1:1</b></div>
+        </div>
+      </div>
+      <div class="paper-foot">由导线表 / 孔位表 / 并接点数据自动生成 · 物理分支与段长请参阅线束图</div>
+    </article>
+  </div>`;
+}
+
+function renderApp() {
+  const conn = curr();
+  document.getElementById('app').classList.toggle('insp-collapsed', state.inspCollapsed);
+  document.getElementById('toolbar').innerHTML = renderToolbar(conn);
+  document.getElementById('workspace').innerHTML = `
+    ${renderDir(conn)}
+    <main class="desk" id="desk">${renderSheet(conn)}</main>
+    <aside class="inspector">
+      <div class="insp-bar">
+        <span>检查器</span>
+        <button class="insp-toggle" data-toggle-insp title="收起 / 展开检查器">${state.inspCollapsed ? '‹' : '收起 ›'}</button>
+      </div>
+      <div class="insp-scroll">${inspectorHTML(conn)}</div>
+    </aside>`;
+  const input = document.getElementById('connSearch');
+  if (input) {
+    input.value = state.query;
+    input.addEventListener('input', () => {
+      state.query = input.value.trim().toLowerCase();
+      document.querySelectorAll('#connList [data-search]').forEach((el) => {
+        el.style.display = !state.query || el.dataset.search.includes(state.query) ? '' : 'none';
+      });
+    });
+  }
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 1700);
+}
+
+/* ============================================================
+   事件委托
+   ============================================================ */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-conn],[data-row],[data-filter],[data-conn-filter],[data-drill],[data-clear-sel],[data-toggle-insp],[data-zoom],[data-toast]');
+  if (!el) return;
+
+  if (el.dataset.toast) { toast(el.dataset.toast); return; }
+
+  if (el.dataset.zoom) {
+    const z = el.dataset.zoom;
+    if (z === 'in') state.zoom = Math.min(1.25, +(state.zoom + 0.05).toFixed(2));
+    else if (z === 'out') state.zoom = Math.max(0.75, +(state.zoom - 0.05).toFixed(2));
+    else if (z === 'fit') state.zoom = 0.9;
+    else state.zoom = 1;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.toggleInsp !== undefined) {
+    state.inspCollapsed = !state.inspCollapsed;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.clearSel !== undefined) {
+    state.selectedPin = null;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.filter) {
+    state.filter = el.dataset.filter;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.connFilter) {
+    state.connFilter = el.dataset.connFilter;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.drill) {
+    const target = connectors.find((c) => c.code === el.dataset.drill);
+    if (target) {
+      state.connId = target.id;
+      state.selectedPin = null;
+      state.filter = 'all';
+      state.query = '';
+      state.connFilter = 'all';
+      renderApp();
+      toast('已跳转到对端接插件 ' + target.code);
+    }
+    return;
+  }
+
+  if (el.dataset.row !== undefined) {
+    const conn = connectors.find((c) => c.id === el.dataset.conn) || curr();
+    if (state.connId !== conn.id) {
+      state.connId = conn.id;
+      state.query = '';
+    }
+    state.selectedPin = state.selectedPin === el.dataset.row ? null : el.dataset.row;
+    renderApp();
+    return;
+  }
+
+  if (el.dataset.conn) {
+    if (state.connId !== el.dataset.conn) {
+      state.connId = el.dataset.conn;
+      state.selectedPin = null;
+      state.filter = 'all';
+      state.query = '';
+      renderApp();
+    }
+  }
+});
+
+renderApp();
+</script>
+</body>
+</html>

@@ -77,7 +77,14 @@ describe('字体大小纯函数', () => {
     const keys = FONT_PAGES.map((page) => page.key)
     expect(new Set(keys).size).toBe(keys.length)
     expect(keys).toEqual(
-      expect.arrayContaining(['template', 'template-preview', 'template-inspector', 'page', 'bench'])
+      expect.arrayContaining([
+        'template',
+        'template-preview',
+        'template-inspector',
+        'page',
+        'page-entry',
+        'bench'
+      ])
     )
   })
 
@@ -95,6 +102,15 @@ describe('字体大小纯函数', () => {
     expect(effectiveFontPx(ownPreview, 'template-inspector')).toBe(16)
     expect(fontZoomOf(ownPreview, 'template-preview')).toBeCloseTo(18 / 13, 4)
     expect(fontZoomOf(ownPreview, 'template-inspector')).toBeCloseTo(16 / 13, 4)
+  })
+
+  it('数据页中间条目默认跟随数据页，单独设置后只覆盖自己', () => {
+    expect(effectiveFontPx({ default: 13, pages: {} }, 'page-entry')).toBe(13)
+    expect(effectiveFontPx({ default: 13, pages: { page: 16 } }, 'page-entry')).toBe(16)
+    const ownEntry = { default: 13, pages: { page: 16, 'page-entry': 18 } }
+    expect(effectiveFontPx(ownEntry, 'page-entry')).toBe(18)
+    expect(effectiveFontPx(ownEntry, 'page')).toBe(16)
+    expect(fontZoomOf(ownEntry, 'page-entry')).toBeCloseTo(18 / 13, 4)
   })
 })
 
@@ -129,6 +145,14 @@ describe('字体大小设置接线', () => {
     expect(group).toContain(':model-value="defaultDraft"')
     expect(group).not.toContain('onDefaultChange')
     expect(group).toContain('onDefaultCommit')
+  })
+
+  it('数据页中间条目单独消费字号缩放', () => {
+    const store = src('stores/app.ts')
+    expect(store).toContain('pageEntryScale(state)')
+    const page = src('views/PageView.vue')
+    expect(page).toContain('const entryPaperStyle = computed(() => ({ zoom: app.pageEntryScale }))')
+    expect(page).toContain('<div class="dw-stagebg" :style="entryPaperStyle">')
   })
 
   it('数据模板的中间字段预览 / 右栏字段属性各自消费字号缩放', () => {

@@ -15,6 +15,7 @@
 import type { Component } from 'vue'
 
 import type { BlockDef } from '../api/pages'
+import { bomStateKey } from './bomViewState'
 import AttachField from '../components/pages/AttachField.vue'
 import BomField from '../components/pages/BomField.vue'
 import CatiaField from '../components/pages/CatiaField.vue'
@@ -37,8 +38,12 @@ import TagsField from '../components/pages/TagsField.vue'
 export interface BlockFieldContext {
   /** 查看视图：只读，不写回条目。 */
   readonly: boolean
+  /** 正在生成打印纸面 / 导出 PDF：BOM 等块不打印警告。 */
+  printing: boolean
   /** 当前工具页名（附件块复制文件时要落到 `media/<页名>/` 下）。 */
   pageName: string
+  /** 当前条目 id（BOM 的界面状态按条目隔离，导出纸面按它读回当前看法）。 */
+  entryId: string
   /** 取块的值，读成一行文字。 */
   textOf: (key: string) => string
   /** 取块的列表值（图片 / 标准件那种）。 */
@@ -175,6 +180,8 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
     props: (block, ctx) => ({
       modelValue: ctx.blockOf(block.键),
       readonly: ctx.readonly || undefined,
+      print: ctx.printing || undefined,
+      stateKey: bomStateKey(ctx.pageName, ctx.entryId, block.键),
       options: block.选项 ?? [],
       'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
     })

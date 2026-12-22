@@ -42,7 +42,7 @@ export const TABS: readonly TabDef[] = [
     label: '线束代号',
     navDesc: '按公司维护线束代号册',
     pageDesc:
-      '新建线束时按当前册选线束代号，接插件自动编号用「线束代号 + 两位序号」（如 EN03、EN35）。一册一个文件（carre/data/harness-codes/），线束号可重复，内置 id 区分唯一。'
+      '新建线束时按当前册选线束代号。一册一个文件（carre/data/harness-codes/），线束号可重复，内置 id 区分唯一。接插件编号请在「接插件代号」中单独维护。'
   },
   {
     value: 'connector-code',

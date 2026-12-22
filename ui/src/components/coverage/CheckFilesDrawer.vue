@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * 校核文件抽屉：按组（= 一页）总览校核资料的「有 / 缺」，
+ * 校核文件弹窗：按组（= 一页）总览校核资料的「有 / 缺」，
  * 每行自己带导入 / 替换 / 删除。
  *
+ * 改成居中的紧凑弹窗 + 表格内部滚动（原全高抽屉拉得太长，页面显得空荡）；
  * 数据与写操作都在 CoverageView（它负责调命令和刷新），这里只做过滤与展示：
  * 过滤口径用 `ui/coverage.ts` 的 `filterCheckOverview`（缺的在前、按组稳定排序）。
  */
@@ -43,10 +44,12 @@ function onOpen() {
 </script>
 
 <template>
-  <el-drawer
+  <el-dialog
     :model-value="modelValue"
     title="校核文件"
-    size="680px"
+    width="min(740px, 92vw)"
+    align-center
+    class="check-files-dialog"
     @update:model-value="emit('update:modelValue', $event)"
     @open="onOpen"
   >
@@ -74,7 +77,7 @@ function onOpen() {
         v-else
         :data="shown"
         size="small"
-        height="calc(100vh - 190px)"
+        max-height="min(48vh, 420px)"
         :row-key="(row: CheckOverview) => row.group"
       >
         <el-table-column prop="group" label="组（= 一页）" width="110" />
@@ -108,7 +111,7 @@ function onOpen() {
         </el-table-column>
       </el-table>
     </div>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -116,6 +119,19 @@ function onOpen() {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+:global(.check-files-dialog) {
+  border-radius: 8px;
+}
+
+:global(.check-files-dialog .el-dialog__header) {
+  padding: 14px 18px 8px;
+  margin-right: 0;
+}
+
+:global(.check-files-dialog .el-dialog__body) {
+  padding: 8px 18px 16px;
 }
 
 .check-filter {

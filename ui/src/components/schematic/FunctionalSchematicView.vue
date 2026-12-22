@@ -2,24 +2,24 @@
 /**
  * 功能分页原理图（只读）：网表 → 分页规划 → SVG。
  *
- * 不复用整束画板的长距离自动走线：元件只画到网络标号（短线 + 标号），
- * 跨页连接只留 `→Pn` 引用。页面 / 卡片 / 坐标全部由 `planFunctionalPages`
- * 纯函数算好，本组件只负责显示、跳页与导出。
+ * 版式采用「沉浸画布」：左侧窄轨分页、顶部悬浮工具条、右侧本页网络面板、
+ * 底部缩略图胶片、左下角图例。页面 / 卡片 / 坐标仍全部由 `planFunctionalPages`
+ * 纯函数算好；本组件负责显示、高亮、跳页、缩放与导出。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { DrawingMeta } from '../../ui/drawingSheet'
-import type { NetlistModel } from '../../ui/netlistModel'
+import type { NetKind, NetlistModel } from '../../ui/netlistModel'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup, withDrawingFrame } from '../../ui/schematicExport'
 import {
-  FUNC_CARD_HEADER,
-  FUNC_ROW_H,
+  FUNC_PAGE_WIDTH,
   planFunctionalPages,
-  type FunctionalSymbol
+  type FunctionalRow
 } from '../../ui/schematicPagePlanner'
 import { schematicPalette } from '../../ui/schematicStyle'
 import { toastError, toastOk } from '../../ui/feedback'
-import SchematicSymbol from './SchematicSymbol.vue'
+import FunctionalPagePaper from './FunctionalPagePaper.vue'
+import FunctionalPageThumb from './FunctionalPageThumb.vue'
 
 const props = defineProps<{
   model: NetlistModel
@@ -28,21 +28,11 @@ const props = defineProps<{
 
 const dark = ref(false)
 let themeObserver: MutationObserver | null = null
+let resizeObserver: ResizeObserver | null = null
 
 function syncTheme(): void {
   dark.value = document.documentElement.dataset.theme === 'dark'
 }
-
-onMounted(() => {
-  syncTheme()
-  themeObserver = new MutationObserver(syncTheme)
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-})
-
-onBeforeUnmount(() => {
-  themeObserver?.disconnect()
-  themeObserver = null
-})
 
 function short(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text
@@ -52,22 +42,66 @@ const plan = computed(() => planFunctionalPages(props.model))
 const pageIndex = ref(0)
 const activeNet = ref('')
 const exporting = ref('')
-const svgEl = ref<SVGSVGElement | null>(null)
 const page = computed(() => plan.value.pages[pageIndex.value] ?? null)
+const paperRef = ref<InstanceType<typeof FunctionalPagePaper> | null>(null)
+const scroller = ref<HTMLElement | null>(null)
+const svgEl = computed<SVGSVGElement | null>(() => paperRef.value?.svgEl ?? null)
 
 /** 屏幕跟随界面主题切换浅/深纸；导出时固定浅色纸（与图纸导出口径一致）。 */
 const p = computed(() => schematicPalette(dark.value && !exporting.value))
+const palSignal = computed(() => (p.value.dark ? p.value.accent : '#1d4ed8'))
 
-const netTone = computed(() => {
-  const pal = p.value
-  return {
-    power: pal.warn,
-    powerBg: pal.warnSoft,
-    ground: pal.ok,
-    groundBg: pal.dark ? `color-mix(in srgb, ${pal.ok} 18%, transparent)` : '#dcfce7',
-    signal: pal.dark ? pal.accent : '#1d4ed8',
-    signalBg: pal.dark ? pal.accentSoft : '#e0e7ff'
+// ---------- 缩放：适应画布 / 手动档位 ----------
+const ZOOM_STEPS = [0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6]
+const zoomMode = ref<'fit' | number>('fit')
+const viewportWidth = ref(0)
+const panelOpen = ref(true)
+
+const fitScale = computed(() => {
+  const width = viewportWidth.value || 1000
+  const sides = 34 + (panelOpen.value ? 304 : 34)
+  const avail = Math.max(320, width - sides)
+  return Math.min(1, Math.max(0.45, avail / FUNC_PAGE_WIDTH))
+})
+const scale = computed(() => (zoomMode.value === 'fit' ? fitScale.value : zoomMode.value))
+const paperWidth = computed(() => Math.round(FUNC_PAGE_WIDTH * scale.value))
+const zoomLabel = computed(() => `${zoomMode.value === 'fit' ? '适应 ' : ''}${Math.round(scale.value * 100)}%`)
+
+function zoomIn(): void {
+  const next = ZOOM_STEPS.find((v) => v > scale.value + 0.01)
+  if (next !== undefined) zoomMode.value = next
+}
+
+function zoomOut(): void {
+  const prev = [...ZOOM_STEPS].reverse().find((v) => v < scale.value - 0.01)
+  if (prev !== undefined) zoomMode.value = prev
+}
+
+function zoomFit(): void {
+  zoomMode.value = 'fit'
+}
+
+function measure(): void {
+  if (scroller.value) viewportWidth.value = scroller.value.clientWidth
+}
+
+onMounted(() => {
+  syncTheme()
+  themeObserver = new MutationObserver(syncTheme)
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  measure()
+  void nextTick(measure)
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(measure)
+    if (scroller.value) resizeObserver.observe(scroller.value)
   }
+})
+
+onBeforeUnmount(() => {
+  themeObserver?.disconnect()
+  themeObserver = null
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 watch(
@@ -75,13 +109,23 @@ watch(
   () => {
     pageIndex.value = 0
     activeNet.value = ''
+    resetScroll()
   }
 )
+
+function resetScroll(): void {
+  void nextTick(() => {
+    if (!scroller.value) return
+    scroller.value.scrollTop = 0
+    scroller.value.scrollLeft = 0
+  })
+}
 
 function goPage(index: number): void {
   if (index < 0 || index >= plan.value.pages.length) return
   pageIndex.value = index
   activeNet.value = ''
+  resetScroll()
 }
 
 function goPageNo(no: number): void {
@@ -99,45 +143,119 @@ function toggleNet(netId: string): void {
   activeNet.value = activeNet.value === netId ? '' : netId
 }
 
-function rowDim(rowNetId: string): number {
-  if (!activeNet.value) return 1
-  return rowNetId === activeNet.value ? 1 : 0.28
+// ---------- 网络与连接点 ----------
+interface NetEndpoint {
+  pageNo: number
+  pageTitle: string
+  symbolTitle: string
+  row: FunctionalRow
 }
 
-function netText(label: string, wires: string[]): string {
-  const list = wires.slice(0, 3).join('/')
-  return list ? `${label} · ${list}` : label
+const endpointsByNet = computed(() => {
+  const map = new Map<string, NetEndpoint[]>()
+  for (const item of plan.value.pages) {
+    for (const symbol of item.symbols) {
+      for (const row of symbol.rows) {
+        if (!row.netId) continue
+        const list = map.get(row.netId) ?? []
+        list.push({ pageNo: item.pageNo, pageTitle: item.title, symbolTitle: symbol.title, row })
+        map.set(row.netId, list)
+      }
+    }
+  }
+  return map
+})
+
+const currentNets = computed(() => {
+  const map = new Map<string, { id: string; label: string; kind: NetKind; wires: string[] }>()
+  for (const symbol of page.value?.symbols ?? []) {
+    for (const row of symbol.rows) {
+      if (!row.netId || map.has(row.netId)) continue
+      map.set(row.netId, {
+        id: row.netId,
+        label: row.netLabel || row.netId,
+        kind: row.netKind || 'signal',
+        wires: row.wires
+      })
+    }
+  }
+  return [...map.values()]
+})
+
+const activeInfo = computed(() => {
+  const id = activeNet.value
+  if (!id) return null
+  const endpoints = endpointsByNet.value.get(id) ?? []
+  const first = endpoints[0]
+  const onPage = page.value?.symbols.flatMap((symbol) => symbol.rows).find((row) => row.netId === id)
+  const label = onPage?.netLabel || first?.row.netLabel || id
+  const kind: NetKind = onPage?.netKind || first?.row.netKind || 'signal'
+  const wires = [...new Set(endpoints.flatMap((item) => item.row.wires))]
+  const pageCount = new Set(endpoints.map((item) => item.pageNo)).size
+  return { id, label, kind, wires, endpoints, pageCount }
+})
+
+function netCount(netId: string): number {
+  return endpointsByNet.value.get(netId)?.length ?? 0
+}
+
+function isCurrentPage(no: number): boolean {
+  return page.value?.pageNo === no
+}
+
+/** 从网络面板点连接点：跳到那一页并保留该网络高亮。 */
+function goEndpoint(no: number, netId: string): void {
+  const idx = plan.value.pages.findIndex((item) => item.pageNo === no)
+  if (idx < 0) return
+  pageIndex.value = idx
+  activeNet.value = netId
+  resetScroll()
+}
+
+function netTone(): { power: string; ground: string; signal: string } {
+  const pal = p.value
+  return {
+    power: pal.warn,
+    ground: pal.ok,
+    signal: pal.dark ? pal.accent : '#1d4ed8'
+  }
 }
 
 function netColor(kind: string): string {
-  if (kind === 'power') return netTone.value.power
-  if (kind === 'ground') return netTone.value.ground
-  return netTone.value.signal
+  const tone = netTone()
+  if (kind === 'power') return tone.power
+  if (kind === 'ground') return tone.ground
+  return tone.signal
 }
 
 function netBg(kind: string): string {
-  if (kind === 'power') return netTone.value.powerBg
-  if (kind === 'ground') return netTone.value.groundBg
-  return netTone.value.signalBg
-}
-
-function iconKind(symbol: FunctionalSymbol): 'connector' | 'relay' | 'switch' | 'fuse' | 'ground' | 'load' {
-  if (symbol.kind === 'connector') return 'connector'
-  if (symbol.kind === 'fuse') return 'fuse'
-  if (symbol.kind === 'ground') return 'ground'
-  if (symbol.subtitle.includes('继电器')) return 'relay'
-  if (symbol.subtitle.includes('开关')) return 'switch'
-  if (symbol.subtitle.includes('fuseBox')) return 'fuse'
-  return 'load'
+  const pal = p.value
+  if (kind === 'power') return pal.warnSoft
+  if (kind === 'ground') return pal.dark ? `color-mix(in srgb, ${pal.ok} 18%, transparent)` : '#dcfce7'
+  return pal.dark ? pal.accentSoft : '#e0e7ff'
 }
 
 function pageTone(kind: string): string {
   if (kind === 'power') return p.value.warn
   if (kind === 'ground') return p.value.ok
-  if (kind === 'connector') return p.value.muted
+  if (kind === 'connector') return p.value.junction
   return p.value.accent
 }
 
+function netKindText(kind: string): string {
+  if (kind === 'power') return '电源'
+  if (kind === 'ground') return '搭铁'
+  return '信号'
+}
+
+function pageKindText(kind: string): string {
+  if (kind === 'power') return '电源'
+  if (kind === 'ground') return '搭铁'
+  if (kind === 'connector') return '针脚表'
+  return '信号'
+}
+
+/** 导出：固定浅色纸 + 拼正式图框，文件名带当前页号与页名。 */
 function pageMeta(): DrawingMeta {
   const current = page.value
   return {
@@ -158,7 +276,9 @@ async function exportSvg(): Promise<void> {
   exporting.value = 'svg'
   try {
     await nextTick()
-    const raw = schematicSvgMarkup(svgEl.value, page.value.width, page.value.height)
+    const svg = svgEl.value
+    if (!svg) return
+    const raw = schematicSvgMarkup(svg, page.value.width, page.value.height)
     const framed = withDrawingFrame(raw, page.value.width, page.value.height, pageMeta())
     const path = await exportSchematicSvg(framed.markup, exportName('svg'))
     if (path) toastOk(`已导出 ${path}`)
@@ -174,7 +294,9 @@ async function exportPng(): Promise<void> {
   exporting.value = 'png'
   try {
     await nextTick()
-    const raw = schematicSvgMarkup(svgEl.value, page.value.width, page.value.height)
+    const svg = svgEl.value
+    if (!svg) return
+    const raw = schematicSvgMarkup(svg, page.value.width, page.value.height)
     const framed = withDrawingFrame(raw, page.value.width, page.value.height, pageMeta())
     const res = await exportSchematicPng(framed.markup, exportName('png'), framed.width, framed.height)
     if (res) toastOk(`已导出 ${res.path}`)
@@ -184,264 +306,232 @@ async function exportPng(): Promise<void> {
     exporting.value = ''
   }
 }
-
 </script>
 
 <template>
   <div class="func-view">
-    <div class="func-bar">
-      <div class="page-tabs" role="tablist" aria-label="功能原理图分页">
+    <!-- 左侧窄轨：按类别分组的页按钮 -->
+    <nav class="fn-rail" aria-label="功能原理图分页">
+      <span class="fn-rail-cap">图册</span>
+      <template v-for="(item, idx) in plan.pages" :key="item.id">
+        <span v-if="idx > 0 && item.kind !== plan.pages[idx - 1].kind" class="fn-rail-sep" />
+        <button
+          type="button"
+          class="fn-rail-page"
+          role="tab"
+          :aria-selected="idx === pageIndex"
+          :aria-label="`第 ${item.pageNo} 页 ${item.title}`"
+          :class="{ active: idx === pageIndex }"
+          :title="`P${item.pageNo} · ${item.title}（${pageKindText(item.kind)}）`"
+          @click="goPage(idx)"
+        >
+          <span class="fn-rail-no mono">P{{ item.pageNo }}</span>
+          <i class="fn-rail-dot" :style="{ background: pageTone(item.kind) }" />
+        </button>
+      </template>
+      <span v-if="plan.pages.length === 0" class="fn-rail-empty">—</span>
+    </nav>
+
+    <main class="fn-main" :class="{ 'with-panel': panelOpen }">
+      <!-- 顶部悬浮工具条 -->
+      <header class="fn-top">
+        <button
+          type="button"
+          class="fn-icon-btn"
+          :disabled="pageIndex <= 0"
+          title="上一页"
+          aria-label="上一页"
+          @click="goPage(pageIndex - 1)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="fn-pageno mono">P{{ page?.pageNo ?? 1 }} / {{ plan.total }}</span>
+        <div class="fn-title">
+          <b>{{ page?.title || '暂无页面' }}</b>
+          <small>{{ page?.subtitle || '补接插件孔位和导线后自动生成' }}</small>
+        </div>
+        <button
+          type="button"
+          class="fn-icon-btn"
+          :disabled="pageIndex >= plan.pages.length - 1"
+          title="下一页"
+          aria-label="下一页"
+          @click="goPage(pageIndex + 1)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
+        <span class="fn-top-sep" />
+
+        <div class="fn-zoom" role="group" aria-label="缩放">
+          <button type="button" class="fn-icon-btn" title="缩小" aria-label="缩小" @click="zoomOut">−</button>
+          <button type="button" class="fn-zoom-label mono" title="适应窗口" @click="zoomFit">{{ zoomLabel }}</button>
+          <button type="button" class="fn-icon-btn" title="放大" aria-label="放大" @click="zoomIn">+</button>
+        </div>
+
+        <span class="fn-top-sep" />
+
+        <button type="button" class="fn-btn" :disabled="!page || !!exporting" @click="exportSvg">
+          {{ exporting === 'svg' ? '导出中…' : '导出 SVG' }}
+        </button>
+        <button type="button" class="fn-btn" :disabled="!page || !!exporting" @click="exportPng">
+          {{ exporting === 'png' ? '导出中…' : '导出 PNG' }}
+        </button>
+      </header>
+
+      <!-- 网络面板开关 -->
+      <button
+        type="button"
+        class="fn-toggle"
+        :class="{ open: panelOpen }"
+        :aria-expanded="panelOpen"
+        :title="panelOpen ? '收起网络面板' : '展开网络面板'"
+        @click="panelOpen = !panelOpen"
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="10" y1="3" x2="10" y2="13" stroke="currentColor" stroke-width="1.3"/></svg>
+        <span>本页网络</span>
+        <b class="mono">{{ currentNets.length }}</b>
+        <svg class="fn-toggle-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+
+      <!-- 面板收起时保留高亮提示与清除入口 -->
+      <div v-if="!panelOpen && activeInfo" class="fn-active-badge">
+        <i class="fn-dot" :style="{ background: netColor(activeInfo.kind) }" />
+        <span>高亮 <b class="mono">{{ activeInfo.label }}</b></span>
+        <button type="button" @click="activeNet = ''">清除</button>
+      </div>
+
+      <!-- 可滚动画布 -->
+      <div ref="scroller" class="fn-scroll" :class="{ 'with-panel': panelOpen }">
+        <div class="fn-scroll-inner">
+          <template v-if="page">
+            <div class="fn-paper-col">
+              <div class="fn-paper" :style="{ width: `${paperWidth}px` }">
+                <FunctionalPagePaper
+                  ref="paperRef"
+                  :page="page"
+                  :palette="p"
+                  :active-net="activeNet"
+                  :total="plan.total"
+                  :harness-code="model.harnessCode"
+                  :harness-name="model.harnessName"
+                  @toggle-net="toggleNet"
+                  @go-ref="goRef"
+                />
+              </div>
+              <p v-if="page.symbols.length === 0" class="empty-page">这一页暂时没有符号，补充导线或孔位后会自动生成。</p>
+            </div>
+          </template>
+          <p v-else class="empty-page fn-empty-canvas">暂时没有可生成的功能原理图数据：先补接插件孔位和导线。</p>
+        </div>
+      </div>
+
+      <!-- 右侧本页网络面板 -->
+      <aside v-if="panelOpen" class="fn-panel" aria-label="本页网络">
+        <div class="fn-panel-head">
+          <div>
+            <b>本页网络</b>
+            <small>{{ page?.title || '—' }} · {{ currentNets.length }} 个</small>
+          </div>
+          <button v-if="activeNet" type="button" class="fn-clear" @click="activeNet = ''">清除高亮</button>
+        </div>
+
+        <div class="fn-net-list">
+          <button
+            v-for="net in currentNets"
+            :key="net.id"
+            type="button"
+            class="fn-net-item"
+            :class="{ active: activeNet === net.id }"
+            :title="`${net.label}${net.wires.length ? ` · 线号 ${net.wires.join(' / ')}` : ''}`"
+            @click="toggleNet(net.id)"
+          >
+            <i class="fn-dot" :style="{ background: netColor(net.kind) }" />
+            <span class="fn-net-label mono">{{ net.label }}</span>
+            <small>{{ netCount(net.id) }} 点 · {{ netKindText(net.kind) }}</small>
+          </button>
+          <p v-if="currentNets.length === 0" class="fn-panel-empty">本页没有网络标号</p>
+        </div>
+
+        <div class="fn-net-detail">
+          <template v-if="activeInfo">
+            <div class="fn-net-hero">
+              <div class="fn-hero-top">
+                <i class="fn-dot" :style="{ background: netColor(activeInfo.kind) }" />
+                <b class="mono">{{ activeInfo.label }}</b>
+                <span
+                  class="fn-kind-tag"
+                  :style="{ color: netColor(activeInfo.kind), background: netBg(activeInfo.kind), borderColor: netColor(activeInfo.kind) }"
+                >{{ netKindText(activeInfo.kind) }}</span>
+              </div>
+              <div class="fn-hero-meta">{{ activeInfo.endpoints.length }} 个连接点 · {{ activeInfo.pageCount }} 页</div>
+              <div v-if="activeInfo.wires.length" class="fn-wires">
+                <span>线号</span>
+                <code v-for="wire in activeInfo.wires" :key="wire" class="mono">{{ wire }}</code>
+              </div>
+            </div>
+
+            <div class="fn-ep-title">连接点</div>
+            <div class="fn-ep-list">
+              <button
+                v-for="(ep, i) in activeInfo.endpoints"
+                :key="`${ep.pageNo}:${ep.symbolTitle}:${ep.row.label}:${i}`"
+                type="button"
+                class="fn-ep"
+                :class="{ current: isCurrentPage(ep.pageNo) }"
+                :title="`${ep.row.label} · ${ep.symbolTitle} · ${ep.row.signal || ep.row.detail || ''}`"
+                @click="goEndpoint(ep.pageNo, activeInfo.id)"
+              >
+                <i class="fn-dot" :style="{ background: netColor(activeInfo.kind) }" />
+                <span class="fn-ep-main">
+                  <b class="mono">{{ ep.row.label }}</b>
+                  <small>{{ ep.symbolTitle }} · {{ short(ep.row.signal || ep.row.detail || '—', 14) }}</small>
+                </span>
+                <span class="fn-ep-page mono">{{ isCurrentPage(ep.pageNo) ? '当前页' : `P${ep.pageNo}` }}</span>
+              </button>
+            </div>
+          </template>
+          <div v-else class="fn-empty-detail">
+            <div class="fn-empty-icon">◈</div>
+            <p>点击上方网络，或点纸面上的网络标号<br />查看连接点、线号并高亮同网络</p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 左下角图例 -->
+      <div class="fn-legend" aria-label="图例">
+        <div class="fn-legend-items">
+          <span><i class="fn-dot" :style="{ background: p.warn }" />电源</span>
+          <span><i class="fn-dot" :style="{ background: p.ok }" />搭铁</span>
+          <span><i class="fn-dot" :style="{ background: palSignal }" />信号</span>
+        </div>
+        <span class="fn-legend-tip">点标号高亮 · →Pn 跳页</span>
+      </div>
+
+      <!-- 底部缩略图胶片 -->
+      <div class="fn-film" role="tablist" aria-label="页面缩略图">
         <button
           v-for="(item, idx) in plan.pages"
           :key="item.id"
           type="button"
           role="tab"
+          class="fn-film-item"
           :aria-selected="idx === pageIndex"
           :class="{ active: idx === pageIndex }"
-          :title="`第 ${item.pageNo} 页 · ${item.title}`"
+          :title="`P${item.pageNo} · ${item.title}`"
           @click="goPage(idx)"
         >
-          <span class="pno">P{{ item.pageNo }}</span>
-          <span class="pname">{{ short(item.title, 10) }}</span>
+          <span class="fn-film-thumb">
+            <FunctionalPageThumb :page="item" :palette="p" />
+          </span>
+          <span class="fn-film-meta">
+            <span class="fn-film-no mono">P{{ item.pageNo }}</span>
+            <b>{{ short(item.title, 8) }}</b>
+          </span>
         </button>
       </div>
-      <span class="bar-fill" />
-      <span v-if="activeNet" class="active-net">
-        高亮网络 {{ activeNet }}
-        <button type="button" @click="activeNet = ''">清除</button>
-      </span>
-      <el-button size="small" :loading="exporting === 'svg'" :disabled="!page" @click="exportSvg">导出 SVG</el-button>
-      <el-button size="small" :loading="exporting === 'png'" :disabled="!page" @click="exportPng">导出 PNG</el-button>
-    </div>
-
-    <div v-if="page" class="func-canvas">
-      <svg
-        ref="svgEl"
-        class="func-svg"
-        :style="{ background: p.paper, boxShadow: p.dark ? '0 4px 18px rgba(0, 0, 0, 0.45)' : undefined }"
-        :data-functional-page="page.kind"
-        :viewBox="`0 0 ${page.width} ${page.height}`"
-        :width="page.width"
-        :height="page.height"
-        xmlns="http://www.w3.org/2000/svg"
-        font-family="Microsoft YaHei, Consolas, sans-serif"
-      >
-        <rect x="0" y="0" :width="page.width" :height="page.height" :fill="p.paper" />
-        <rect x="12" y="12" :width="page.width - 24" :height="page.height - 24" fill="none" :stroke="p.border" stroke-width="1" />
-
-        <!-- 页眉 -->
-        <rect x="12" y="12" :width="page.width - 24" height="56" :fill="p.panelAlt" />
-        <line x1="12" y1="68" :x2="page.width - 12" y2="68" :stroke="p.border" stroke-width="1" />
-        <rect x="24" y="27" width="6" height="28" rx="3" :fill="pageTone(page.kind)" />
-        <text x="40" y="40" :fill="p.text" font-size="20" font-weight="700">{{ page.title }}</text>
-        <text x="40" y="57" :fill="p.muted" font-size="10.5">{{ page.subtitle }}</text>
-        <text :x="page.width - 26" y="38" text-anchor="end" :fill="p.text" font-size="14" font-weight="700" class="mono">
-          P{{ page.pageNo }} / {{ plan.total }}
-        </text>
-        <text :x="page.width - 26" y="56" text-anchor="end" :fill="p.muted" font-size="10">
-          {{ model.harnessCode }} {{ model.harnessName }}
-        </text>
-
-        <!-- 符号卡片 -->
-        <g
-          v-for="sym in page.symbols"
-          :key="sym.id"
-          :transform="`translate(${sym.x} ${sym.y})`"
-          :data-fn-symbol="sym.kind"
-          :data-symbol-title="sym.title"
-        >
-          <title>{{ `${sym.title} · ${sym.subtitle}` }}</title>
-          <rect
-            :width="sym.width"
-            :height="sym.height"
-            rx="8"
-            :fill="p.panel"
-            :stroke="p.border"
-            stroke-width="1.2"
-          />
-          <path
-            :d="`M 1 9 Q 1 1 9 1 H ${sym.width - 9} Q ${sym.width - 1} 1 ${sym.width - 1} 9 V ${FUNC_CARD_HEADER} H 1 Z`"
-            :fill="p.panelAlt"
-          />
-          <line x1="1" :y1="FUNC_CARD_HEADER" :x2="sym.width - 1" :y2="FUNC_CARD_HEADER" :stroke="p.border" stroke-width="1" />
-          <SchematicSymbol
-            :kind="iconKind(sym)"
-            :x="10"
-            :y="11"
-            :size="24"
-            :palette="p"
-            :selected="false"
-          />
-          <text x="42" y="22" :fill="p.text" font-size="13" font-weight="700" class="mono">{{ short(sym.title, 26) }}</text>
-          <text x="42" y="37" :fill="p.muted" font-size="9">{{ short(sym.subtitle, 62) }}</text>
-
-          <g
-            v-for="(row, idx) in sym.rows"
-            :key="`${row.label}:${idx}:${row.netId}`"
-            :transform="`translate(0 ${FUNC_CARD_HEADER + idx * FUNC_ROW_H})`"
-            :opacity="rowDim(row.netId)"
-            :data-fn-row="row.label"
-            :data-net-id="row.netId"
-          >
-            <!-- 孔号 / 端口号（保留完整「接插件.孔」如 HX01.5） -->
-            <rect x="8" y="2" width="62" height="17" rx="4" :fill="p.chipBg" />
-            <text x="39" y="14" text-anchor="middle" :fill="p.text" font-size="8.2" class="mono">{{ short(row.label, 10) }}</text>
-            <!-- 端子代号 / 名称 -->
-            <text x="76" y="14" :fill="row.signal ? p.text : p.faint" font-size="9.8">
-              {{ short(row.signal || '—', 13) }}
-            </text>
-            <!-- 说明 / 绑定 -->
-            <text x="170" y="14" :fill="p.faint" font-size="8.2">{{ short(row.detail, 22) }}</text>
-
-            <template v-if="row.netId">
-              <!-- 短线 + 网络标号 -->
-              <line x1="316" y1="10.5" x2="342" y2="10.5" :stroke="netColor(row.netKind)" stroke-width="1.4" />
-              <circle cx="316" cy="10.5" r="2" :fill="netColor(row.netKind)" />
-              <g class="net-chip" @click.stop="toggleNet(row.netId)">
-                <title>{{ `${row.netLabel}${row.wires.length ? ` · 线号 ${row.wires.join(' / ')}` : ''}（点击高亮同网络）` }}</title>
-                <rect
-                  x="342"
-                  y="2"
-                  :width="row.crossPages.length ? 142 : 190"
-                  height="17"
-                  rx="4"
-                  :fill="netBg(row.netKind)"
-                  :stroke="netColor(row.netKind)"
-                  :stroke-width="activeNet === row.netId ? 1.8 : 0.8"
-                />
-                <text x="348" y="14" :fill="netColor(row.netKind)" font-size="8.8" class="mono">
-                  {{ short(netText(row.netLabel, row.wires), row.crossPages.length ? 20 : 27) }}
-                </text>
-              </g>
-              <text
-                v-if="row.crossPages.length"
-                :x="sym.width - 8"
-                y="14"
-                text-anchor="end"
-                :fill="p.accent"
-                font-size="8.2"
-                class="cross-ref mono"
-                @click.stop="goRef(row.crossPages[0])"
-              >→{{ short(row.crossPages.join(','), 5) }}</text>
-            </template>
-            <text v-else x="342" y="14" :fill="p.faint" font-size="8.6">未接线</text>
-          </g>
-        </g>
-
-        <!-- 页脚 -->
-        <line x1="12" :y1="page.height - 44" :x2="page.width - 12" :y2="page.height - 44" :stroke="p.border" stroke-width="1" />
-        <text x="26" :y="page.height - 24" :fill="p.muted" font-size="9.5">
-          读图：短线接到网络标号（同标号即同网络）；→Pn 为跨页引用，点击可跳页；点击网络标号高亮同网络
-        </text>
-        <text :x="page.width - 26" :y="page.height - 24" text-anchor="end" :fill="p.faint" font-size="9">
-          {{ model.harnessCode }} · 功能原理图 · 共 {{ plan.total }} 页
-        </text>
-      </svg>
-      <p v-if="page.symbols.length === 0" class="empty-page">这一页暂时没有符号，补充导线或孔位后会自动生成。</p>
-    </div>
-    <p v-else class="empty-page">暂时没有可生成的功能原理图数据：先补接插件孔位和导线。</p>
+    </main>
   </div>
 </template>
 
-<style scoped>
-.func-view {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  background: var(--bg);
-}
-.func-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  flex-wrap: wrap;
-}
-.page-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  max-width: 70%;
-}
-.page-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.page-tabs button:hover {
-  border-color: var(--accent);
-}
-.page-tabs button.active {
-  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-}
-.page-tabs .pno {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  opacity: 0.75;
-}
-.bar-fill {
-  flex: 1;
-}
-.active-net {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--accent);
-}
-.active-net button {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  border-radius: 4px;
-  font-size: 10.5px;
-  padding: 1px 5px;
-  cursor: pointer;
-}
-.func-canvas {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.func-svg {
-  width: 100%;
-  max-width: 1180px;
-  height: auto;
-  flex: none;
-  border-radius: 8px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
-}
-.func-svg .mono {
-  font-family: Consolas, 'Microsoft YaHei', monospace;
-}
-.net-chip {
-  cursor: pointer;
-}
-.cross-ref {
-  cursor: pointer;
-  text-decoration: underline;
-}
-.empty-page {
-  padding: 24px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 13px;
-}
-</style>
+<style scoped src="./FunctionalSchematicView.css"></style>

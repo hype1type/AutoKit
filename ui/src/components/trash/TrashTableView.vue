@@ -1,0 +1,426 @@
+<script setup lang="ts">
+/**
+ * 回收站 · 非图片分类的列表区（线束 / 项目 / 页面 / 模板 / 条目 / 解析历史）。
+ *
+ * 面板头 + 表格 + 空态只在这里画；数据已由 `TrashPanel` 按当前搜索词筛好，
+ * 行内动作只回传「哪一栏的哪一行」，具体调用仍归 `useTrashActions`。
+ */
+import { Delete, RefreshLeft } from '@element-plus/icons-vue'
+
+import EmptyState from '../common/EmptyState.vue'
+import type { TrashTab, HarnessTrashView } from '../../composables/useTrashActions'
+import type { EntryTrashRow } from '../../api/pages'
+import type { HistoryTrashRow } from '../../api/parser'
+import type { TrashFileRow } from '../../api/maintenance'
+import type { TrashActionRow } from './trashRows'
+
+type DataTab = Exclude<TrashTab, 'images'>
+
+defineProps<{
+  tab: DataTab
+  label: string
+  desc: string
+  summary: string
+  hasQuery: boolean
+  harnessRows: HarnessTrashView[]
+  projectRows: HarnessTrashView[]
+  pages: TrashFileRow[]
+  templates: TrashFileRow[]
+  entries: EntryTrashRow[]
+  historyRows: HistoryTrashRow[]
+  projectLabel: (id: string) => string
+}>()
+
+const emit = defineEmits<{
+  (e: 'restore', target: TrashActionRow): void
+  (e: 'purge', target: TrashActionRow): void
+}>()
+
+const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。'
+</script>
+
+<template>
+  <div class="panel-bar">
+    <b>{{ label }}</b>
+    <span class="hint">{{ desc }}</span>
+    <span class="fill" />
+    <span class="summary">{{ summary }}</span>
+  </div>
+
+  <div class="table-wrap">
+    <!-- 线束：跨项目平铺，删掉的整目录快照 -->
+    <template v-if="tab === 'harnesses'">
+      <el-table v-if="harnessRows.length" :data="harnessRows" size="small" height="100%">
+        <el-table-column label="线束号" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.code || '（未填代号）' }}</span>
+            <span class="sub"> · {{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+        <el-table-column label="所属项目" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="sub">{{ projectLabel(row.project) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'harnesses', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'harnesses', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的线束' : '没有删掉的线束'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 项目：整个目录（含它的线束、器件）一起进来 -->
+    <template v-else-if="tab === 'projects'">
+      <el-table v-if="projectRows.length" :data="projectRows" size="small" height="100%">
+        <el-table-column label="代号" min-width="130" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.code || '（未填代号）' }}</span>
+            <span class="sub"> · {{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+        <el-table-column label="线束" width="80" align="right">
+          <template #default="{ row }">{{ row.harnesses }} 条</template>
+        </el-table-column>
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'projects', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'projects', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的项目' : '没有删掉的项目'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 页面 -->
+    <template v-else-if="tab === 'pages'">
+      <el-table v-if="pages.length" :data="pages" size="small" height="100%">
+        <el-table-column label="页面" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="note" label="说明" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'pages', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'pages', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的页面' : '页面回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 模板 -->
+    <template v-else-if="tab === 'templates'">
+      <el-table v-if="templates.length" :data="templates" size="small" height="100%">
+        <el-table-column label="模板" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="note" label="说明" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'templates', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'templates', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的模板' : '模板回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 条目：只提供还原，没有「彻底删除」入口 -->
+    <template v-else-if="tab === 'entries'">
+      <el-table v-if="entries.length" :data="entries" size="small" height="100%">
+        <el-table-column label="条目文件" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.file }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="note" label="来自哪一页" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="90" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'entries', row })"
+              >
+                还原
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的条目' : '条目回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 解析历史 -->
+    <template v-else>
+      <el-table v-if="historyRows.length" :data="historyRows" size="small" height="100%">
+        <el-table-column label="编号" min-width="160">
+          <template #default="{ row }">
+            <span class="mono strong">{{ row.code }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="录入次数" width="110" align="right">
+          <template #default="{ row }">{{ row.count }} 次</template>
+        </el-table-column>
+        <el-table-column label="首次录入" width="150">
+          <template #default="{ row }">{{ row.first || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="at" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'history', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'history', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的解析历史' : '解析历史回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.panel-bar {
+  flex: none;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.panel-bar b {
+  flex: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.panel-bar .hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.fill {
+  flex: 1;
+}
+
+.summary {
+  flex: none;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.empty-wrap {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.empty-wrap :deep(.ui-empty) {
+  width: 100%;
+  max-width: 360px;
+}
+
+:deep(.el-table) {
+  --el-table-border-color: var(--color-border-subtle);
+  --el-table-header-bg-color: var(--color-surface-subtle);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
+  font-size: var(--font-size-sm);
+}
+
+:deep(.el-table th.el-table__cell) {
+  padding: 6px 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+:deep(.el-table td.el-table__cell) {
+  padding: 7px 0;
+}
+
+:deep(.el-table .cell) {
+  line-height: 1.5;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.sub {
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row-actions :deep(.el-button) {
+  height: 24px;
+  padding: 0 5px;
+  font-size: var(--font-size-sm);
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+</style>

@@ -34,6 +34,7 @@ import {
 import {
   clampPan as clampPanTo,
   clampToImage,
+  clientToCanvas,
   fitView,
   rectBetween,
   rotatedSize,
@@ -45,6 +46,7 @@ import {
   type Size,
   type ViewFrame
 } from '../ui/imageView'
+import { switchCursorPin } from '../ui/imageCursor'
 
 const props = defineProps<{
   /** 图片文件路径；空 = 这个槽位还没有图。 */
@@ -70,6 +72,12 @@ const props = defineProps<{
   revision?: number
   /** 已经提交的裁剪框（**转正后**的像素坐标），画在图上，带组号徽章。 */
   cropMarks?: CropMark[]
+  /**
+   * 光标状态的归属键（目录里用「编号/槽位」）。
+   *
+   * 同一张画布切槽位时，钉住的十字必须各槽位分开；不传时退回按图片路径分开。
+   */
+  stateKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -121,6 +129,9 @@ const selEnd = ref<Point | null>(null)
 const pointer = ref<Point | null>(null)
 /** 钉住的十字（转正后位图像素）：单击图片钉住、再点一次松开（旧版「单击固定」）。 */
 const pinnedPoint = ref<Point | null>(null)
+/** 各槽位自己的钉住点：切槽位时换回那一槽的光标，不把上一槽的带过来。 */
+const pinnedByKey = new Map<string, Point>()
+const cursorKey = computed(() => `${props.stateKey ?? ''}\u0000${props.src ?? ''}`)
 /** 这次按下累计移动了多少像素（用来区分「拖动平移」和「单击钉十字」，旧版阈值 3px）。 */
 let dragDist = 0
 /** 上次绘制算出来的组号徽章（点它 = 换组）。 */
@@ -291,8 +302,25 @@ function onDoubleClick() {
 }
 
 function localPoint(event: MouseEvent): Point {
-  const rect = canvas.value?.getBoundingClientRect()
-  return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
+  const cv = canvas.value
+  const rect = cv?.getBoundingClientRect()
+  if (!rect) return { x: 0, y: 0 }
+  return clientToCanvas(
+    { x: event.clientX, y: event.clientY },
+    rect,
+    { w: cw.value, h: ch.value }
+  )
+}
+
+/** 视觉坐标与画布本地坐标的缩放比（页面字号用了 CSS zoom 时不为 1）。 */
+function canvasScale(): Point {
+  const cv = canvas.value
+  const rect = cv?.getBoundingClientRect()
+  if (!cv || !rect) return { x: 1, y: 1 }
+  return {
+    x: cw.value > 0 && rect.width > 0 ? rect.width / cw.value : 1,
+    y: ch.value > 0 && rect.height > 0 ? rect.height / ch.value : 1
+  }
 }
 
 function onWheel(event: WheelEvent) {
@@ -303,8 +331,9 @@ function onWheel(event: WheelEvent) {
     zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y)
     return
   }
-  tx.value -= event.deltaX
-  ty.value -= event.deltaY
+  const scale = canvasScale()
+  tx.value -= event.deltaX / scale.x
+  ty.value -= event.deltaY / scale.y
   clampPan()
   schedule()
 }
@@ -346,8 +375,9 @@ function onPointerMove(event: PointerEvent) {
     selEnd.value = clampToImage(toRotatedPx(p.x, p.y), rotated())
   } else if (dragging.value) {
     dragDist += Math.abs(event.movementX) + Math.abs(event.movementY)
-    tx.value += event.movementX
-    ty.value += event.movementY
+    const moveScale = canvasScale()
+    tx.value += event.movementX / moveScale.x
+    ty.value += event.movementY / moveScale.y
     clampPan()
   }
   schedule()
@@ -410,9 +440,10 @@ function resize() {
   const el = host.value
   const cv = canvas.value
   if (!el || !cv) return
-  const rect = el.getBoundingClientRect()
-  cw.value = Math.max(1, Math.floor(rect.width))
-  ch.value = Math.max(1, Math.floor(rect.height))
+  // 用 clientWidth / clientHeight（本地 CSS 像素），不要用缩放后的 getBoundingClientRect：
+  // 页面字号 zoom 时后者会把画布缓冲和样式同时再放大一次，指针坐标就全偏了。
+  cw.value = Math.max(1, Math.floor(el.clientWidth))
+  ch.value = Math.max(1, Math.floor(el.clientHeight))
   const dpr = window.devicePixelRatio || 1
   cv.width = Math.floor(cw.value * dpr)
   cv.height = Math.floor(ch.value * dpr)
@@ -440,10 +471,34 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.src, () => void load())
+// 换槽位：上一槽的钉住点存起来，当前槽恢复自己的；跟鼠标的十字 / 读数立即清掉，
+// 不能把上一张图的光标状态留在新图上。每个槽位的光标彼此独立。
+watch(cursorKey, (next, previous) => {
+  pinnedPoint.value = switchCursorPin(
+    pinnedByKey,
+    previous ?? '',
+    pinnedPoint.value,
+    next
+  )
+  pointer.value = null
+  readout.value = ''
+  selStart.value = null
+  selEnd.value = null
+  dragging.value = false
+  selecting.value = false
+  schedule()
+})
 // 路径不变但文件被覆盖（裁剪 / 撤回 / 回滚）：靠这个数字触发重新读盘
+// 图换了 / 槽位交换了，旧像素坐标的钉住点已不可信，一并清掉。
 watch(
   () => props.revision,
-  () => void load()
+  () => {
+    pinnedByKey.clear()
+    pinnedPoint.value = null
+    pointer.value = null
+    readout.value = ''
+    void load()
+  }
 )
 watch(
   () => props.rotation,

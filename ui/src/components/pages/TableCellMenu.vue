@@ -2,9 +2,25 @@
 /**
  * 表格单元格 / 表头 的右键菜单（从 `EntryTable.vue` 拆出来）。
  *
- * 只发 `act(kind)`：插入行、删列这些动作要改草稿，只有页面那边拿得到。
- * 菜单用 teleport 挂到 body：表格本身是 `overflow:auto`，挂在里面会被裁掉。
+ * 只负责把当前上下文翻译成共用菜单项并发 `act(kind)`：插入行、删列这些动作要改草稿，
+ * 只有页面那边拿得到。定位、遮罩、键盘与样式统一由 `ContextMenu` 处理。
  */
+import { computed } from 'vue'
+import {
+  Back,
+  Bottom,
+  CopyDocument,
+  Delete,
+  DocumentAdd,
+  DocumentCopy,
+  Right,
+  Setting,
+  Top
+} from '@element-plus/icons-vue'
+
+import type { ContextMenuRow } from '../../ui/contextMenu'
+import ContextMenu from '../common/ContextMenu.vue'
+
 export type CellMenuKind =
   | 'copy'
   | 'paste'
@@ -35,112 +51,69 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-function act(kind: CellMenuKind) {
-  emit('act', kind)
+const items = computed<ContextMenuRow[]>(() => {
+  const rows: ContextMenuRow[] = [
+    { kind: 'copy', label: '复制选中区域（Tab 分隔）', icon: CopyDocument }
+  ]
+  if (props.editable) {
+    rows.push(
+      { kind: 'paste', label: '粘贴（从 Excel 复制一片）', icon: DocumentAdd },
+      { section: '填充' },
+      { kind: 'fill-copy', label: '向下填充（复制）', icon: Bottom },
+      { kind: 'fill-series', label: '向下填充（递增）', icon: Bottom },
+      { section: '行' },
+      {
+        kind: 'insert-above',
+        label: props.rowIndex >= 0 ? '在上面插一行' : '在末尾加一行',
+        icon: Top
+      }
+    )
+    if (props.rowIndex >= 0) {
+      rows.push(
+        { kind: 'insert-below', label: '在下面插一行', icon: Bottom },
+        { kind: 'duplicate', label: '复制这一行', icon: DocumentCopy },
+        { kind: 'delete-row', label: '删除这一行', icon: Delete, danger: true }
+      )
+    }
+  } else {
+    rows.push(
+      { section: '行 / 列' },
+      { hintText: '切到「编辑」才能插入 / 删除行列' }
+    )
+  }
+  if (props.editable && props.openColumns) {
+    rows.push(
+      { section: '列' },
+      {
+        kind: 'insert-left',
+        label: props.colKey ? '左边插一列…' : '在末尾加一列…',
+        icon: Back
+      }
+    )
+    if (props.colKey) {
+      rows.push(
+        { kind: 'insert-right', label: '右边插一列…', icon: Right },
+        { kind: 'edit-column', label: '设置这一列…', icon: Setting },
+        { kind: 'delete-column', label: '删除这一列…', icon: Delete, danger: true }
+      )
+    }
+  }
+  return rows
+})
+
+function onPick(kind: string): void {
+  emit('act', kind as CellMenuKind)
 }
 </script>
 
 <template>
-  <teleport to="body">
-    <div class="ctx-mask" @click="emit('close')" @contextmenu.prevent="emit('close')" />
-    <ul class="ctx" :style="{ left: `${props.x}px`, top: `${props.y}px` }">
-      <li @click="act('copy')">复制选中区域（Tab 分隔）</li>
-      <template v-if="editable">
-        <li @click="act('paste')">粘贴（从 Excel 复制一片）</li>
-        <li class="sep group">填充</li>
-        <li @click="act('fill-copy')">向下填充（复制）</li>
-        <li @click="act('fill-series')">向下填充（递增）</li>
-        <li class="sep group">行</li>
-        <li @click="act('insert-above')">
-          {{ rowIndex >= 0 ? '在上面插一行' : '在末尾加一行' }}
-        </li>
-        <li v-if="rowIndex >= 0" @click="act('insert-below')">在下面插一行</li>
-        <li v-if="rowIndex >= 0" @click="act('duplicate')">复制这一行</li>
-        <li v-if="rowIndex >= 0" class="danger" @click="act('delete-row')">删除这一行</li>
-      </template>
-      <template v-else>
-        <li class="sep group">行 / 列</li>
-        <li class="hint-item">切到「编辑」才能插入 / 删除行列</li>
-      </template>
-      <template v-if="editable && openColumns">
-        <li class="sep group">列</li>
-        <li @click="act('insert-left')">{{ colKey ? '左边插一列…' : '在末尾加一列…' }}</li>
-        <li v-if="colKey" @click="act('insert-right')">右边插一列…</li>
-        <li v-if="colKey" @click="act('edit-column')">设置这一列…</li>
-        <li v-if="colKey" class="danger" @click="act('delete-column')">删除这一列…</li>
-      </template>
-    </ul>
-  </teleport>
+  <ContextMenu
+    :open="true"
+    :x="x"
+    :y="y"
+    :items="items"
+    :width="236"
+    @pick="onPick"
+    @close="emit('close')"
+  />
 </template>
-
-<style scoped>
-.ctx-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-}
-
-.ctx {
-  position: fixed;
-  z-index: 4001;
-  margin: 0;
-  padding: 4px;
-  min-width: 168px;
-  list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12.5px;
-}
-
-.ctx li {
-  padding: 6px 10px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.ctx li.hint-item {
-  font-size: 11px;
-  color: var(--hint-text);
-  cursor: default;
-}
-
-.ctx li.hint-item:hover {
-  background: transparent;
-}
-
-.ctx li.group {
-  padding: 4px 10px 2px;
-  font-size: 10px;
-  color: var(--hint-text);
-  letter-spacing: 0.08em;
-  cursor: default;
-}
-
-.ctx li.group:hover {
-  background: transparent;
-}
-
-.ctx li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 3px 6px;
-  background: var(--border);
-  cursor: default;
-}
-
-.ctx li.danger {
-  color: var(--danger);
-}
-
-.ctx li.danger:hover {
-  background: var(--card-bg-duplicate);
-}
-</style>

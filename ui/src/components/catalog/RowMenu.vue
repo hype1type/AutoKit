@@ -4,12 +4,28 @@
  *
  * 只有「显示哪几项」和坐标是它自己的事；每一项点下去要干什么全部 emit 回
  * `CatalogView`（它才拿得到选型夹、分组接口和正在看的那一条）。
- * 用 teleport 挂到 body：列表是 `overflow: auto` 的，菜单留在里面会被裁掉。
+ * 外观 / 定位 / 遮罩统一走共用 `ContextMenu`。
  */
+import { computed } from 'vue'
+import {
+  Check,
+  Close,
+  CollectionTag,
+  CopyDocument,
+  EditPen,
+  Files,
+  FolderOpened,
+  Picture,
+  Refresh,
+  Share
+} from '@element-plus/icons-vue'
+
 import type { CatalogRow } from '../../api/catalog'
 import type { RowMenuKind } from '../../ui/catalogPick'
+import type { ContextMenuRow } from '../../ui/contextMenu'
+import ContextMenu from '../common/ContextMenu.vue'
 
-defineProps<{
+const props = defineProps<{
   /** 菜单开着的位置；`null` 表示没开。 */
   menu: { row: CatalogRow; x: number; y: number } | null
   /** 右键这一条是否已在选型夹里。 */
@@ -21,68 +37,43 @@ const emit = defineEmits<{
   (e: 'act', kind: RowMenuKind): void
   (e: 'close'): void
 }>()
+
+const items = computed<ContextMenuRow[]>(() => [
+  {
+    kind: 'pick',
+    label: props.picked ? '移出选型夹' : '加入选型夹',
+    icon: props.picked ? Close : Check
+  },
+  { kind: 'copy', label: '复制编号', icon: CopyDocument },
+  { separator: true },
+  { kind: 'preview', label: '看大图', icon: Picture },
+  { kind: 'edit', label: '编辑目录条目…', icon: EditPen },
+  { separator: true },
+  {
+    kind: 'merge',
+    label: `并成一组${props.pickedCount > 1 ? `（含选型 ${props.pickedCount} 条）` : ''}`,
+    icon: FolderOpened
+  },
+  { kind: 'split', label: '各自拆成单条', icon: Files },
+  { kind: 'auto', label: '恢复按页次自动分组', icon: Refresh },
+  { separator: true },
+  { kind: 'share', label: '组共用…', icon: Share },
+  { kind: 'dedupe', label: '组内去重…', icon: CollectionTag }
+])
+
+function onPick(kind: string): void {
+  emit('act', kind as RowMenuKind)
+}
 </script>
 
 <template>
-  <teleport to="body">
-    <div v-if="menu" class="ctx-mask" @click="emit('close')" @contextmenu.prevent="emit('close')" />
-    <ul v-if="menu" class="ctx" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
-      <li @click="emit('act', 'pick')">{{ picked ? '移出选型夹' : '加入选型夹' }}</li>
-      <li @click="emit('act', 'copy')">复制编号</li>
-      <li class="sep" />
-      <li @click="emit('act', 'preview')">看大图</li>
-      <li @click="emit('act', 'edit')">编辑目录条目…</li>
-      <li class="sep" />
-      <li @click="emit('act', 'merge')">
-        并成一组{{ pickedCount > 1 ? `（含选型 ${pickedCount} 条）` : '' }}
-      </li>
-      <li @click="emit('act', 'split')">各自拆成单条</li>
-      <li @click="emit('act', 'auto')">恢复按页次自动分组</li>
-      <li class="sep" />
-      <li @click="emit('act', 'share')">组共用…</li>
-      <li @click="emit('act', 'dedupe')">组内去重…</li>
-    </ul>
-  </teleport>
+  <ContextMenu
+    :open="Boolean(menu)"
+    :x="menu?.x ?? 0"
+    :y="menu?.y ?? 0"
+    :items="items"
+    :width="230"
+    @pick="onPick"
+    @close="emit('close')"
+  />
 </template>
-
-<style scoped>
-.ctx-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 4000;
-}
-
-.ctx {
-  position: fixed;
-  z-index: 4001;
-  margin: 0;
-  padding: 4px;
-  min-width: 200px;
-  list-style: none;
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--el-box-shadow);
-  font-size: 12.5px;
-}
-
-.ctx li {
-  padding: 6px 10px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.ctx li:hover {
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-}
-
-.ctx li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 3px 6px;
-  background: var(--border);
-  cursor: default;
-}
-</style>

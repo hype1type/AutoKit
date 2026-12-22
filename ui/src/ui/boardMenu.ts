@@ -1,36 +1,31 @@
-/** 画板右键菜单的纯工具：菜单项形状 + 贴边翻面。 */
+/** 画板右键菜单的纯工具：按「选中节点 / 空白」生成共用菜单项。 */
+import { Aim, Close, CopyDocument, Lock, Unlock } from '@element-plus/icons-vue'
 
-export interface BoardMenuItem {
-  id: string
-  label: string
-  shortcut?: string
-  disabled?: boolean
-  danger?: boolean
-  separator?: boolean
-}
+import type { ContextMenuRow } from './contextMenu'
 
-export function nodeMenuItems(selectedCount: number, allLocked: boolean): BoardMenuItem[] {
+export function nodeMenuItems(selectedCount: number, allLocked: boolean): ContextMenuRow[] {
   return [
     {
-      id: 'toggle-lock',
+      kind: 'toggle-lock',
       label: `${allLocked ? '解锁' : '锁定'}选中${selectedCount > 1 ? ` (${selectedCount})` : ''}`,
-      shortcut: 'Ctrl+L'
+      icon: allLocked ? Unlock : Lock,
+      hint: 'Ctrl+L'
     },
-    { id: 'center', label: '居中显示' },
-    { id: 'copy-code', label: '复制编号' },
-    { id: 'node-sep', label: '', separator: true },
-    { id: 'clear-selection', label: '取消选择', shortcut: 'Esc' }
+    { kind: 'center', label: '居中显示', icon: Aim },
+    { kind: 'copy-code', label: '复制编号', icon: CopyDocument },
+    { separator: true },
+    { kind: 'clear-selection', label: '取消选择', icon: Close, hint: 'Esc' }
   ]
 }
 
-export function blankMenuItems(showMinimap: boolean): BoardMenuItem[] {
+export function blankMenuItems(showMinimap: boolean): ContextMenuRow[] {
   return [
-    { id: 'select-all', label: '全选', shortcut: 'Ctrl+A' },
-    { id: 'open-templates', label: '版面模板…' },
-    { id: 'blank-sep', label: '', separator: true },
-    { id: 'fit', label: '适应窗口', shortcut: '0' },
-    { id: 'toggle-minimap', label: showMinimap ? '隐藏小地图' : '显示小地图' },
-    { id: 'clear-selection', label: '取消选择', shortcut: 'Esc' }
+    { kind: 'select-all', label: '全选', hint: 'Ctrl+A' },
+    { kind: 'open-templates', label: '版面模板…' },
+    { separator: true },
+    { kind: 'fit', label: '适应窗口', hint: '0' },
+    { kind: 'toggle-minimap', label: showMinimap ? '隐藏小地图' : '显示小地图' },
+    { kind: 'clear-selection', label: '取消选择', hint: 'Esc' }
   ]
 }
 

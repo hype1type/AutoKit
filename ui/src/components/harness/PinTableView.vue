@@ -10,7 +10,7 @@ import { computed, ref } from 'vue'
 
 import type { ConnectorRow, PinRow, PinSetRow, SpliceRow, WireRow } from '../../api/harness'
 import type { PartRow } from '../../api/electric'
-import { paletteFor } from '../../ui/harnessBoard/boardDraw'
+import { paletteFor } from '../../ui/harnessBoard/boardPalette'
 import { pinViewRows, type PinViewRow } from '../../ui/harnessBoard/pinTable'
 import { WIRE_COLOR_CODES, wireColorLabel } from '../../ui/harnessWire'
 

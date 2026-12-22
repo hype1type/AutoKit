@@ -37,7 +37,6 @@ import { usePagePdf } from '../composables/usePagePdf'
 import { useEntryGroups } from '../composables/useEntryGroups'
 import { usePageHistory } from '../composables/usePageHistory'
 import { usePageDraft } from '../composables/usePageDraft'
-import { placeMenu } from '../ui/contextMenu'
 import { copyText } from '../api/clipboard'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { useAppStore } from '../stores/app'
@@ -53,6 +52,8 @@ import PdfPreviewOverlay from '../components/pages/PdfPreviewOverlay.vue'
 const props = defineProps<{ pageName: string }>()
 
 const app = useAppStore()
+/** 整页已按 `page` 缩放；中间条目纸面再补乘自己的相对字号。 */
+const entryPaperStyle = computed(() => ({ zoom: app.pageEntryScale }))
 
 const payload = ref<PagePayload | null>(null)
 /**
@@ -441,10 +442,12 @@ function toggleMore(event: MouseEvent) {
     return
   }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const width = 194
   const height = 390
+  const edge = 8
   morePos.value = {
-    left: Math.max(8, Math.min(window.innerWidth - 210, rect.right - 198)),
-    top: Math.max(8, Math.min(window.innerHeight - height, rect.bottom + 4))
+    left: Math.max(edge, Math.min(window.innerWidth - width - edge, rect.right - width)),
+    top: Math.max(edge, Math.min(window.innerHeight - height - edge, rect.bottom + 4))
   }
   moreOpen.value = true
 }
@@ -501,14 +504,8 @@ const {
 )
 
 function onEntryContext(entry: Entry, event: MouseEvent) {
-  // 菜单要夹在可视区里：点最下面那条条目时，菜单从上往下排会被窗口底边裁掉。
-  // 估一个尺寸（宽 236 + 头部 ≈ 400px），放不下就翻到指针上方 —— 算法在 `ui/contextMenu`。
-  const at = placeMenu(
-    { x: event.clientX, y: event.clientY },
-    { width: 236, height: 400 },
-    { width: window.innerWidth, height: window.innerHeight }
-  )
-  menu.value = { entry, x: at.x, y: at.y }
+  // 贴边翻转与窗口夹取统一交给 EntryMenu 里的共用 ContextMenu 处理
+  menu.value = { entry, x: event.clientX, y: event.clientY }
 }
 
 function closeMenu() {
@@ -775,7 +772,7 @@ onBeforeUnmount(() => {
 
       <div class="dw-canvas-col">
         <template v-if="draft">
-          <div class="dw-stagebg">
+          <div class="dw-stagebg" :style="entryPaperStyle">
             <div class="dw-paper entry-paper sheet" data-scheme="D">
               <!-- 纸面头部：模板名 / 大标题 + 状态 / 元信息 -->
               <div class="sheet-top">
@@ -991,40 +988,42 @@ onBeforeUnmount(() => {
       @restored="onHistoryRestored"
     />
 
-    <!-- 更多菜单 -->
-    <template v-if="moreOpen">
-      <div class="dw-more-backdrop" @click="moreOpen = false" />
-      <div class="dw-more-menu" :style="{ top: `${morePos.top}px`, left: `${morePos.left}px` }">
-        <button type="button" class="danger" :disabled="!draft" @click="chooseMore('remove')">
-          删除条目…
-        </button>
-        <div class="msep" />
-        <button type="button" @click="chooseMore('export-md')">导出 Markdown…</button>
-        <button type="button" :disabled="printBusy" @click="chooseMore('pdf-page')">
-          导出 PDF（整页）…
-        </button>
-        <button
-          type="button"
-          :disabled="printBusy || !activeId"
-          @click="chooseMore('pdf-entry')"
-        >
-          导出 PDF（当前条目）…
-        </button>
-        <button type="button" @click="chooseMore('export-json')">导出整页 JSON…</button>
-        <button type="button" @click="chooseMore('export-fill')">导出填写用 JSON…</button>
-        <div class="msep" />
-        <button type="button" @click="chooseMore('import-fill')">导入填写结果…</button>
-        <button type="button" @click="chooseMore('import-entry')">导入条目文件…</button>
-        <button type="button" :disabled="!canTable" @click="chooseMore('import-csv')">
-          导入 CSV 到表格…
-        </button>
-        <button type="button" @click="chooseMore('import-page')">导入整页为新页…</button>
-        <div class="msep" />
-        <button type="button" class="danger" @click="chooseMore('remove-page')">
-          删除整页…
-        </button>
-      </div>
-    </template>
+    <!-- 更多菜单：Teleport 到 body，避免被内容区的 overflow / zoom 裁掉或压住 -->
+    <Teleport to="body">
+      <template v-if="moreOpen">
+        <div class="dw-more-backdrop" @click="moreOpen = false" />
+        <div class="dw-more-menu" :style="{ top: `${morePos.top}px`, left: `${morePos.left}px` }">
+          <button type="button" class="danger" :disabled="!draft" @click="chooseMore('remove')">
+            删除条目…
+          </button>
+          <div class="msep" />
+          <button type="button" @click="chooseMore('export-md')">导出 Markdown…</button>
+          <button type="button" :disabled="printBusy" @click="chooseMore('pdf-page')">
+            导出 PDF（整页）…
+          </button>
+          <button
+            type="button"
+            :disabled="printBusy || !activeId"
+            @click="chooseMore('pdf-entry')"
+          >
+            导出 PDF（当前条目）…
+          </button>
+          <button type="button" @click="chooseMore('export-json')">导出整页 JSON…</button>
+          <button type="button" @click="chooseMore('export-fill')">导出填写用 JSON…</button>
+          <div class="msep" />
+          <button type="button" @click="chooseMore('import-fill')">导入填写结果…</button>
+          <button type="button" @click="chooseMore('import-entry')">导入条目文件…</button>
+          <button type="button" :disabled="!canTable" @click="chooseMore('import-csv')">
+            导入 CSV 到表格…
+          </button>
+          <button type="button" @click="chooseMore('import-page')">导入整页为新页…</button>
+          <div class="msep" />
+          <button type="button" class="danger" @click="chooseMore('remove-page')">
+            删除整页…
+          </button>
+        </div>
+      </template>
+    </Teleport>
 
     <!-- 导出 PDF 的预览：左侧版面大纲（勾选不上纸的块）+ 右侧整屏纸面 -->
     <PdfPreviewOverlay

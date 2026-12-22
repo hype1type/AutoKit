@@ -83,9 +83,29 @@ vi.mock('../src/ui/feedback', () => ({
 
 const stubs = {
   DrawingMetaDialog: true,
-  SchematicBoardContextMenu: true,
+  ContextMenu: true,
   SchematicBoardMinimap: true,
-  SchematicBoardRulers: true
+  SchematicBoardRulers: true,
+  HarnessSchematicLayer: {
+    props: [
+      'board',
+      'frame',
+      'dark',
+      'selectedNodeKey',
+      'selectedKeys',
+      'selectedEdgeId',
+      'selectedPinKey',
+      'selectedWireId',
+      'wireMode',
+      'flagged',
+      'showPinLabels',
+      'editStructure',
+      'reparentTargetKey',
+      'dragGhost'
+    ],
+    template:
+      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))"></g>'
+  }
 }
 
 function fakeResizeObserver(): void {
@@ -96,7 +116,7 @@ function fakeResizeObserver(): void {
 }
 
 describe('线束图画板工作台', () => {
-  it('单页现代线束图：端子线 / 原理图双模式，结构编辑并入同一画板', async () => {
+  it('原理图式线束图为唯一主视图：孔位标注开关 + 结构编辑并入同一画板', async () => {
     fakeResizeObserver()
     const wrapper = mount(HarnessBoardWorkbench, {
       props: { harnessId: 'h-1' },
@@ -107,30 +127,57 @@ describe('线束图画板工作台', () => {
     await flushPromises()
 
     expect(wrapper.find('.hb-workbench').exists()).toBe(true)
-    // 不再有「线束图 / 走向 / 拓扑图」三页签，改为接插件双显示模式
+    // 不再有「线束图 / 走向 / 拓扑图」三页签，也不再保留双显示模式切换
     expect(wrapper.findAll('.sub-switch')).toHaveLength(0)
-    const modes = wrapper.findAll('.hb-mode-switch button').map((b) => b.text())
-    expect(modes).toEqual(['端子线', '原理图'])
+    expect(wrapper.find('.hb-mode-switch').exists()).toBe(false)
+    expect(wrapper.text()).toContain('原理图式线束图')
 
-    // 默认端子线：公共画板 SVG 场景，节点按 terminal 模式渲染
+    // 唯一 SVG 画板舞台承载原理图式线束图层（全孔位接插件 + 整束端子线 + 单线追踪）
     expect(wrapper.find('.hb-scene-svg').exists()).toBe(true)
-    expect(wrapper.findAll('.harness-scene-node').length).toBeGreaterThan(0)
-    expect(wrapper.find('.harness-scene-node.mode-terminal').exists()).toBe(true)
-    expect(wrapper.find('.pin-row').exists()).toBe(true)
-    expect(wrapper.findAll('button').some((b) => b.text() === '去走向编辑')).toBe(false)
+    expect(wrapper.find('.hb-scene-svg').attributes('data-view')).toBe('schematic-harness')
+    const layer = wrapper.find('.diagram-layer-stub')
+    expect(layer.exists()).toBe(true)
+    expect(Number(layer.attributes('data-houses'))).toBeGreaterThan(0)
+    expect(Number(layer.attributes('data-runs'))).toBeGreaterThanOrEqual(0)
+    expect(layer.attributes('data-labels')).toBe('true')
+    expect(layer.attributes('data-edit')).toBe('false')
 
-    // 切原理图：同一场景、同一节点，只换成孔位表绘制
-    const schematicBtn = wrapper.findAll('.hb-mode-switch button').find((b) => b.text() === '原理图')!
-    await schematicBtn.trigger('click')
+    // 原理图画板同款网格：默认显示，可一键显隐；导出由 exporting 控制不进入图纸
+    expect(wrapper.find('.hb-paper-grid').exists()).toBe(true)
+    const gridBtn = wrapper.findAll('button').find((b) => b.text() === '网格')!
+    expect(gridBtn.classes()).toContain('active')
+    await gridBtn.trigger('click')
     await nextTick()
-    expect(wrapper.find('.harness-scene-node.mode-schematic').exists()).toBe(true)
-    expect(wrapper.find('.harness-scene-node.mode-terminal').exists()).toBe(false)
+    expect(wrapper.find('.hb-paper-grid').exists()).toBe(false)
+    await gridBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.hb-paper-grid').exists()).toBe(true)
 
-    // 结构编辑并入本页：打开后出现编辑条，可加分支点并产生未保存改动
+    // 孔位标注开关在工具栏上，可切换
+    const labelBtn = wrapper.findAll('button').find((b) => b.text() === '孔位标注')!
+    expect(labelBtn.classes()).toContain('active')
+    await labelBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.diagram-layer-stub').attributes('data-labels')).toBe('false')
+    expect(labelBtn.classes()).not.toContain('active')
+
+    // 点左侧接插件：检查器给出只读孔位表
+    const houseRow = wrapper.findAll('.hb-left .hb-row').find((b) => b.text().includes('HX01'))!
+    await houseRow.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.find('.hb-pin-table').exists()).toBe(true)
+    expect(wrapper.find('.hb-pin-table').text()).toContain('端子代号')
+
+    // 结构编辑直接在当前端子接线视图进行：不换视图、不换舞台，可加分支点并产生未保存改动
     const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
     await editBtn.trigger('click')
     await nextTick()
+    await nextTick()
     expect(wrapper.find('.hb-editbar').exists()).toBe(true)
+    expect(wrapper.find('.hb-scene-svg').exists()).toBe(true)
+    expect(wrapper.find('.diagram-layer-stub').exists()).toBe(true)
+    expect(wrapper.find('.diagram-layer-stub').attributes('data-edit')).toBe('true')
     const addBtn = wrapper.findAll('.hb-editbar button').find((b) => b.text() === '加分支点')!
     expect(addBtn.attributes('disabled')).toBeUndefined()
     await addBtn.trigger('click')

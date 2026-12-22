@@ -1,0 +1,1334 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarRe 功能原理图 UI · 方案 Demo</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    background: #0d121a; color: #1b2433; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; }
+  button { color: inherit; }
+  .mono { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; }
+
+  /* ===== Demo 顶栏 ===== */
+  .demo-shell { height: 100%; display: flex; flex-direction: column; }
+  .demo-bar {
+    flex: 0 0 auto; min-height: 56px; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 7px 18px; background: #0f1620; border-bottom: 1px solid #222d3d;
+    color: #eaf1fb; position: relative; z-index: 50;
+  }
+  .demo-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .demo-logo {
+    width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(145deg, #32d6c6, #2488e8);
+    color: #06121c; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center;
+    justify-content: center; letter-spacing: -.5px; box-shadow: 0 0 20px rgba(50,214,198,.22);
+  }
+  .demo-brand b { display: block; font-size: 13px; letter-spacing: .2px; }
+  .demo-brand small { display: block; margin-top: 2px; font-size: 10px; color: #8291a8; }
+  .demo-tabs { display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 11px; background: #0a1018; border: 1px solid #1e2a3a; }
+  .demo-tabs button {
+    border: 0; background: transparent; color: #8f9fb6; border-radius: 8px; padding: 6px 12px;
+    cursor: pointer; font-size: 12px; line-height: 1.2; text-align: left; transition: all .16s ease;
+  }
+  .demo-tabs button b { display: block; font-size: 12.5px; color: #c4d0e0; font-weight: 600; }
+  .demo-tabs button span { display: block; font-size: 10px; margin-top: 2px; color: #64748b; }
+  .demo-tabs button.active { background: #1b293b; box-shadow: inset 0 0 0 1px #2a405a; }
+  .demo-tabs button.active b { color: #4fe0d0; }
+  .demo-tabs button.active span { color: #95abc3; }
+  .demo-tabs button:hover:not(.active) { background: #131d2b; }
+  .demo-right { display: flex; align-items: center; gap: 12px; }
+  .demo-note { font-size: 10.5px; color: #6d7e95; line-height: 1.45; text-align: right; max-width: 250px; }
+  .theme-btn {
+    height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid #2a3a50; background: #121c29;
+    color: #cfe0f4; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .theme-btn:hover { border-color: #3d5775; background: #172435; }
+  .stage { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+
+  /* ===== 主题令牌（与 CarRe tokens.css 对齐） ===== */
+  .scheme {
+    --bg: #f5f6f8; --panel: #ffffff; --panel-2: #fbfcfd; --muted2: #f0f2f6; --row-hover: #eef2f8;
+    --toolbar: #fafbfc; --canvas: #eef1f5; --dot: rgba(74, 105, 189, .16); --paper-bg: #fbfcfd;
+    --border: #d9dee5; --border-soft: #e6e8ee; --border-lighter: #edf0f4;
+    --text: #1f2430; --text-2: #333a47; --muted: #6b7280; --faint: #9aa3b2;
+    --accent: #4a69bd; --accent-deep: #3b58a5; --accent-soft: #e8edf9; --accent-soft-subtle: #eef2fb; --accent-border: #c9d6f2;
+    --ok: #2f855a; --ok-soft: #edf7f1; --warn: #b8860b; --warn-soft: #fffbf0; --danger: #d93b30; --danger-soft: #fdf2f2;
+    --splice: #6a4bb0; --splice-soft: #f0ecfb;
+    --shadow-sm: 0 1px 2px rgba(31,36,48,.04); --shadow-md: 0 2px 8px rgba(20,22,26,.08);
+    --shadow-lg: 0 12px 34px rgba(31,36,48,.14), 0 2px 8px rgba(31,36,48,.06);
+    --paper-shadow: 0 8px 28px rgba(24, 38, 66, .14), 0 1px 3px rgba(24, 38, 66, .08);
+    height: 100%; display: flex; flex-direction: column; min-height: 0;
+    background: var(--bg); color: var(--text); font-size: 12px; position: relative;
+  }
+  html[data-theme="dark"] .scheme {
+    --bg: #12151a; --panel: #1d222a; --panel-2: #191e25; --muted2: #252c36; --row-hover: #242c38;
+    --toolbar: #1a1f27; --canvas: #121418; --dot: rgba(143, 177, 255, .13); --paper-bg: #1c2128;
+    --border: #343d4b; --border-soft: #2a323e; --border-lighter: #232a34;
+    --text: #e6e9ef; --text-2: #cdd4df; --muted: #9aa3b2; --faint: #778394;
+    --accent: #8fb1ff; --accent-deep: #b5cbff; --accent-soft: #25324c; --accent-soft-subtle: #1d2738; --accent-border: #3f5680;
+    --ok: #62c998; --ok-soft: #1a3128; --warn: #e5ac45; --warn-soft: #352b1a; --danger: #ef8078; --danger-soft: #3a2022;
+    --splice: #bfa4f2; --splice-soft: #2d2542;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow-md: 0 2px 10px rgba(0,0,0,.35);
+    --shadow-lg: 0 14px 38px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.35);
+    --paper-shadow: 0 10px 34px rgba(0, 0, 0, .55), 0 1px 4px rgba(0, 0, 0, .4);
+  }
+  .scheme * { scrollbar-width: thin; scrollbar-color: rgba(125,145,170,.42) transparent; }
+  .scheme *::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scheme *::-webkit-scrollbar-thumb { background: rgba(125,145,170,.35); border-radius: 8px; }
+  .scheme *::-webkit-scrollbar-track { background: transparent; }
+
+  /* ===== 应用顶栏 ===== */
+  .app-top {
+    flex: 0 0 auto; height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden;
+  }
+  .app-title { font-size: 13px; font-weight: 700; letter-spacing: .2px; }
+  .mode-seg { display: inline-flex; padding: 2px; background: var(--muted2); border-radius: 7px; gap: 2px; flex: none; }
+  .mode-seg span { padding: 4px 9px; border-radius: 5px; font-size: 11px; color: var(--muted); }
+  .mode-seg span.on { background: var(--panel); color: var(--accent-deep); font-weight: 600; box-shadow: 0 1px 3px rgba(20,30,50,.12); }
+  .scope-text { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 40px; }
+  .app-right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+  .pick {
+    height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel);
+    font-size: 11px; color: var(--text-2); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .pick b { font-family: "Cascadia Code", Consolas, monospace; font-weight: 600; }
+  .ghost-btn {
+    height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel);
+    font-size: 11px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px;
+  }
+  .ico { width: 13px; height: 13px; flex: none; display: inline-block; vertical-align: -2px; }
+  .ico-sm { width: 11px; height: 11px; }
+
+  /* ===== 公共控件 ===== */
+  .btn {
+    height: 26px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); border-radius: 6px;
+    padding: 0 9px; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    transition: all .12s ease;
+  }
+  .btn:hover { border-color: var(--accent-border); color: var(--accent-deep); background: var(--accent-soft-subtle); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+  .btn.icon-only { width: 26px; padding: 0; justify-content: center; }
+  .zoom-box { display: inline-flex; align-items: center; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); overflow: hidden; flex: none; }
+  .zoom-box button { width: 25px; height: 100%; border: 0; background: transparent; cursor: pointer; color: var(--text-2); font-size: 14px; line-height: 1; padding: 0; }
+  .zoom-box button:hover { background: var(--row-hover); color: var(--accent-deep); }
+  .zoom-box .zlabel { min-width: 56px; height: 100%; padding: 0 6px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); font-size: 10.5px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
+  .zoom-box .zlabel:hover { color: var(--accent-deep); background: var(--row-hover); }
+  .tool-sep { width: 1px; height: 20px; background: var(--border); margin: 0 1px; flex: none; }
+  .search-box { position: relative; }
+  .search-box input {
+    width: 100%; height: 28px; padding: 0 8px 0 26px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--panel-2); color: var(--text); font-size: 11px; outline: none;
+  }
+  .search-box input::placeholder { color: var(--faint); }
+  .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); background: var(--panel); }
+  .search-box .s-ico { position: absolute; left: 8px; top: 8px; width: 12px; height: 12px; color: var(--faint); pointer-events: none; }
+  .canvas-scroll { flex: 1; min-height: 0; overflow: auto; background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 18px 18px; }
+  .scroll-inner { display: flex; justify-content: center; width: max-content; min-width: 100%; box-sizing: border-box; padding: 18px 22px 28px; }
+  .paper-holder { flex: none; line-height: 0; border-radius: 7px; }
+  .paper-holder svg { display: block; width: 100%; height: auto; border-radius: 7px; box-shadow: var(--paper-shadow); }
+  .paper-svg .net-chip { cursor: pointer; }
+  .paper-svg .net-chip:hover rect { stroke-width: 1.8; }
+  .paper-svg .xref { cursor: pointer; text-decoration: underline; }
+  .paper-svg .sym-card.sym-active > rect:first-of-type { stroke-width: 2.4; }
+  .thumb-svg { pointer-events: none; }
+  .toast {
+    position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 30;
+    background: #1f2430; color: #f4f6fa; font-size: 11.5px; padding: 7px 14px; border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.12); white-space: nowrap;
+  }
+  .empty-note { padding: 26px 14px; color: var(--muted); font-size: 11.5px; text-align: center; line-height: 1.6; }
+
+  /* ============================================================
+     方案 A · 三栏工作台
+     ============================================================ */
+  .a-body { flex: 1; min-height: 0; display: flex; }
+  .a-left { width: 226px; flex: none; border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .side-head { height: 38px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-soft); flex: none; }
+  .side-head b { font-size: 12px; font-weight: 700; }
+  .side-head .count { font-size: 10.5px; color: var(--muted); }
+  .a-left .search-box { margin: 8px 10px 4px; flex: none; }
+  .a-nav { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 10px; }
+  .nav-group-title { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--faint); padding: 10px 6px 5px; letter-spacing: .3px; }
+  .nav-group-title i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .pg-item {
+    width: 100%; border: 1px solid transparent; background: transparent; display: flex; align-items: center; gap: 7px;
+    padding: 7px 7px; border-radius: 7px; cursor: pointer; text-align: left; color: var(--text); margin-bottom: 2px; transition: all .12s ease;
+  }
+  .pg-item:hover { background: var(--row-hover); }
+  .pg-item.active { background: var(--accent-soft); border-color: var(--accent-border); }
+  .pg-item.active .pg-main b { color: var(--accent-deep); }
+  .pg-no { font-family: Consolas, monospace; font-size: 9.5px; font-weight: 700; color: var(--muted); background: var(--muted2); padding: 2px 5px; border-radius: 4px; flex: none; }
+  .pg-item.active .pg-no { background: var(--accent); color: #fff; }
+  .pg-main { min-width: 0; flex: 1; }
+  .pg-main b { display: block; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pg-main small { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-legend { flex: none; border-top: 1px solid var(--border-soft); padding: 9px 11px 11px; background: var(--panel-2); }
+  .a-legend-title { font-size: 9.5px; color: var(--faint); letter-spacing: .4px; margin-bottom: 6px; }
+  .legend-row { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); line-height: 1.75; }
+  .lg-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .lg-dot.power { background: var(--warn); } .lg-dot.ground { background: var(--ok); } .lg-dot.signal { background: var(--accent); }
+  .legend-link { color: var(--accent); font-family: Consolas, monospace; font-weight: 600; }
+  .a-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .work-toolbar { height: 46px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 11px; background: var(--panel); border-bottom: 1px solid var(--border); overflow: hidden; }
+  .page-title-block { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
+  .page-badge { font-family: Consolas, monospace; font-weight: 700; font-size: 10.5px; padding: 3px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-deep); border: 1px solid var(--accent-border); flex: none; }
+  .page-title-block .pt { min-width: 0; }
+  .page-title-block b { display: block; font-size: 12.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .page-title-block small { display: block; font-size: 9.8px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta-pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 999px; font-size: 10px; background: var(--muted2); color: var(--muted); white-space: nowrap; flex: none; }
+  .meta-pill.net { background: var(--accent-soft); color: var(--accent-deep); border: 1px solid var(--accent-border); max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  .meta-pill button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1; padding: 0 0 0 2px; opacity: .75; }
+  .toolbar-fill { flex: 1; min-width: 4px; }
+  .a-canvas { flex: 1; min-height: 0; overflow: auto; background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 18px 18px; }
+  .a-right { width: 274px; flex: none; border-left: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .insp-head { height: 38px; flex: none; padding: 0 11px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-soft); }
+  .insp-head b { font-size: 12px; font-weight: 700; }
+  .insp-head .x-btn { width: 22px; height: 22px; border: 0; background: transparent; border-radius: 5px; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
+  .insp-head .x-btn:hover { background: var(--row-hover); color: var(--text); }
+  .insp-body { flex: 1; min-height: 0; overflow: auto; padding: 11px 12px 16px; }
+  .net-hero { border: 1px solid var(--border-soft); border-radius: 8px; padding: 10px 10px 9px; background: var(--panel-2); }
+  .net-hero-top { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+  .net-hero-top i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .net-hero-top b { font-family: Consolas, monospace; font-size: 15px; font-weight: 700; line-height: 1.2; }
+  .net-kind-tag { margin-left: auto; font-size: 9.5px; padding: 2px 6px; border-radius: 999px; font-weight: 600; }
+  .net-hero-sub { font-size: 10.5px; color: var(--muted); margin-bottom: 8px; }
+  .sub-title { font-size: 9.5px; color: var(--faint); letter-spacing: .4px; margin: 13px 0 6px; display: flex; align-items: center; justify-content: space-between; }
+  .sub-title span { font-family: Consolas, monospace; }
+  .wire-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .wire-chip { font-family: Consolas, monospace; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: var(--muted2); border: 1px solid var(--border-soft); color: var(--text-2); }
+  .ep-item {
+    width: 100%; display: flex; align-items: center; gap: 7px; padding: 6px 7px; border: 1px solid var(--border-soft);
+    border-radius: 6px; background: var(--panel-2); margin-bottom: 5px; cursor: pointer; text-align: left; color: var(--text);
+  }
+  .ep-item:hover { border-color: var(--accent-border); background: var(--accent-soft-subtle); }
+  .ep-page { font-family: Consolas, monospace; font-size: 9.5px; font-weight: 600; padding: 2px 4px; border-radius: 4px; background: var(--muted2); color: var(--muted); flex: none; }
+  .ep-main { min-width: 0; flex: 1; }
+  .ep-main b { display: block; font-size: 10.8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ep-main small { display: block; font-size: 9.3px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .here-tag { font-size: 9px; color: var(--accent-deep); background: var(--accent-soft); padding: 1px 4px; border-radius: 3px; flex: none; }
+  .outline-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 10px; }
+  .fact { border: 1px solid var(--border-soft); background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
+  .fact b { display: block; font-family: Consolas, monospace; font-size: 13px; line-height: 1.25; }
+  .fact span { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+  .sym-item {
+    width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--border-soft);
+    border-radius: 7px; background: var(--panel-2); margin-bottom: 6px; cursor: pointer; text-align: left; color: var(--text);
+  }
+  .sym-item:hover { border-color: var(--accent-border); background: var(--accent-soft-subtle); }
+  .sym-item.active { border-color: var(--accent); background: var(--accent-soft-subtle); box-shadow: 0 0 0 1px var(--accent-border); }
+  .sym-ico { width: 26px; height: 26px; border-radius: 6px; background: var(--muted2); display: inline-flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
+  .sym-main { min-width: 0; flex: 1; }
+  .sym-main b { display: block; font-family: Consolas, "Microsoft YaHei", monospace; font-size: 11.2px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sym-main small { display: block; font-size: 9.6px; color: var(--muted); margin-top: 1px; line-height: 1.4; }
+  .sym-count { font-size: 9.5px; color: var(--muted); background: var(--muted2); border-radius: 4px; padding: 1px 4px; flex: none; margin-top: 2px; }
+  .tips-card { border: 1px dashed var(--border); border-radius: 7px; padding: 8px 9px; font-size: 10px; color: var(--muted); line-height: 1.7; background: var(--panel-2); }
+  .tips-card b { color: var(--text-2); font-weight: 600; display: block; margin-bottom: 2px; font-size: 10.5px; }
+
+  /* ============================================================
+     方案 B · 沉浸画布
+     ============================================================ */
+  .scheme-b .b-stage { position: relative; flex: 1; min-height: 0; background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 20px 20px; overflow: hidden; }
+  .b-rail {
+    position: absolute; left: 12px; top: 12px; bottom: 12px; width: 56px; z-index: 6; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 13px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column;
+    align-items: center; padding: 9px 0 8px; gap: 4px;
+  }
+  .b-rail-title { font-size: 9px; color: var(--faint); letter-spacing: 1px; margin-bottom: 3px; }
+  .rail-page {
+    width: 40px; height: 40px; border-radius: 9px; border: 1px solid transparent; background: transparent; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted);
+    font-family: Consolas, monospace; font-size: 10px; font-weight: 700; padding: 0; position: relative;
+  }
+  .rail-page:hover { background: var(--row-hover); color: var(--text); }
+  .rail-page.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-deep); }
+  .rail-page .rdot { width: 5px; height: 5px; border-radius: 50%; }
+  .rail-sep { width: 24px; height: 1px; background: var(--border-soft); margin: 2px 0; flex: none; }
+  .b-float-top {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; height: 40px;
+    display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 11px; box-shadow: var(--shadow-lg); max-width: calc(100% - 190px); overflow: hidden;
+  }
+  .b-title { min-width: 0; padding: 0 4px; }
+  .b-title b { display: block; font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-title small { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-pageno { font-family: Consolas, monospace; font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-deep); border: 1px solid var(--accent-border); flex: none; }
+  .b-top-btn { width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); cursor: pointer; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
+  .b-top-btn:hover { border-color: var(--accent-border); color: var(--accent-deep); background: var(--accent-soft-subtle); }
+  .b-top-btn:disabled { opacity: .4; cursor: default; }
+  .b-toggle {
+    position: absolute; top: 14px; right: 14px; z-index: 6; height: 34px; padding: 0 11px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--panel); box-shadow: var(--shadow-lg); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-2);
+  }
+  .b-toggle:hover { border-color: var(--accent-border); color: var(--accent-deep); }
+  .b-toggle b { font-family: Consolas, monospace; font-size: 10.5px; color: var(--accent-deep); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; font-weight: 700; }
+  .b-toggle .chev { transition: transform .15s ease; display: inline-flex; }
+  .b-toggle.open .chev { transform: rotate(180deg); }
+  .b-main { position: relative; height: 100%; margin-left: 80px; display: flex; flex-direction: column; min-height: 0; }
+  .b-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .b-scroll .scroll-inner { padding: 68px 34px 128px; }
+  .b-film {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; display: flex; gap: 7px;
+    padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
+    max-width: calc(100% - 190px); overflow-x: auto;
+  }
+  .film-item {
+    width: 124px; flex: none; border: 1px solid var(--border-soft); border-radius: 7px; padding: 4px; background: var(--panel-2);
+    cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 3px; transition: all .12s ease;
+  }
+  .film-item:hover { border-color: var(--accent-border); }
+  .film-item.active { border-color: var(--accent); background: var(--accent-soft-subtle); box-shadow: 0 0 0 1px var(--accent-border); }
+  .film-thumb { height: 58px; overflow: hidden; border-radius: 4px; background: var(--paper-bg); border: 1px solid var(--border-soft); }
+  .film-thumb svg { display: block; width: 100%; height: 100%; }
+  .film-meta { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .film-meta .fp { font-family: Consolas, monospace; font-size: 9px; font-weight: 700; color: var(--muted); flex: none; }
+  .film-item.active .film-meta .fp { color: var(--accent-deep); }
+  .film-meta b { font-size: 9.8px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .b-netpanel {
+    position: absolute; top: 56px; right: 14px; bottom: 122px; width: 282px; z-index: 5; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .b-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px; border-bottom: 1px solid var(--border-soft); }
+  .b-panel-head b { font-size: 12px; }
+  .b-panel-head small { font-size: 9.8px; color: var(--muted); }
+  .b-net-list { flex: 0 0 auto; max-height: 42%; overflow: auto; padding: 6px 7px; }
+  .b-net-item {
+    width: 100%; display: flex; align-items: center; gap: 7px; padding: 6px 7px; border: 1px solid transparent; border-radius: 6px;
+    background: transparent; cursor: pointer; text-align: left; color: var(--text); margin-bottom: 1px;
+  }
+  .b-net-item:hover { background: var(--row-hover); }
+  .b-net-item.active { background: var(--accent-soft); border-color: var(--accent-border); }
+  .b-net-item i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .b-net-item b { font-family: Consolas, monospace; font-size: 10.8px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-net-item small { font-size: 9.3px; color: var(--muted); flex: none; }
+  .b-net-detail { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border-soft); padding: 10px 11px 12px; background: var(--panel-2); }
+  .b-empty-detail { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 10.5px; text-align: center; padding: 10px; line-height: 1.6; }
+  .b-empty-detail .ring { width: 30px; height: 30px; border-radius: 50%; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; color: var(--faint); }
+  .b-legend {
+    position: absolute; left: 96px; bottom: 20px; z-index: 4; display: inline-flex; align-items: center; gap: 10px;
+    font-size: 9.8px; color: var(--muted); background: var(--panel); border: 1px solid var(--border-soft);
+    border-radius: 8px; padding: 5px 9px; box-shadow: var(--shadow-md);
+  }
+  .b-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+  /* ============================================================
+     方案 C · 图册总览 + 单页阅读
+     ============================================================ */
+  .scheme-c .c-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 9px 16px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .c-head h2 { margin: 0; font-size: 13px; font-weight: 700; }
+  .c-sub { font-size: 10.5px; color: var(--muted); }
+  .c-filters { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; flex-wrap: wrap; }
+  .c-pill {
+    border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 3px 9px; font-size: 10.5px;
+    color: var(--text-2); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .c-pill:hover { border-color: var(--accent-border); }
+  .c-pill.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-deep); font-weight: 600; }
+  .c-pill i { width: 5px; height: 5px; border-radius: 50%; }
+  .c-head .fill { flex: 1; }
+  .c-body { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+  .c-overview-wrap { max-width: 1340px; margin: 0 auto; padding: 16px 20px 30px; }
+  .c-summary { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; align-items: stretch; }
+  .stat-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; display: flex; align-items: baseline; gap: 6px; min-width: 92px; box-shadow: var(--shadow-sm); }
+  .stat-card b { font-family: Consolas, monospace; font-size: 15px; color: var(--text); line-height: 1.2; }
+  .stat-card span { font-size: 10px; color: var(--muted); }
+  .stat-hint { margin-left: auto; font-size: 10.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .c-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .c-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0; overflow: hidden;
+    cursor: pointer; text-align: left; display: flex; flex-direction: column; transition: all .15s ease; box-shadow: var(--shadow-sm);
+  }
+  .c-card:hover { border-color: var(--accent-border); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+  .c-thumb { height: 152px; background-color: var(--canvas); padding: 8px 10px; border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .c-thumb svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.12)); }
+  .c-card-body { padding: 10px 12px 11px; }
+  .c-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .kind-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; padding: 2px 6px; border-radius: 999px; font-weight: 600; background: var(--accent-soft); color: var(--accent-deep); }
+  .kind-pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .kind-pill.power { background: var(--warn-soft); color: var(--warn); }
+  .kind-pill.ground { background: var(--ok-soft); color: var(--ok); }
+  .kind-pill.connector { background: var(--splice-soft); color: var(--splice); }
+  .c-card-top .pno { font-family: Consolas, monospace; font-size: 10.5px; font-weight: 700; color: var(--muted); }
+  .c-card-body > b { display: block; font-size: 13px; margin-bottom: 3px; }
+  .c-card-body small { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+  .c-card-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 10px; color: var(--muted); }
+  .c-card-foot span { display: inline-flex; align-items: center; gap: 4px; }
+  .c-card-foot .open { margin-left: auto; color: var(--accent-deep); font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+  .c-reader { flex: 1; min-height: 0; display: flex; }
+  .c-spine { width: 178px; flex: none; border-right: 1px solid var(--border); background: var(--panel); overflow: auto; padding: 8px; }
+  .c-spine-title { font-size: 9.5px; color: var(--faint); letter-spacing: .4px; padding: 2px 4px 7px; display: flex; justify-content: space-between; }
+  .c-spine-card {
+    width: 100%; border: 1px solid var(--border-soft); background: var(--panel-2); border-radius: 7px; padding: 5px;
+    margin-bottom: 7px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 4px; transition: all .12s ease;
+  }
+  .c-spine-card:hover { border-color: var(--accent-border); }
+  .c-spine-card.active { border-color: var(--accent); background: var(--accent-soft-subtle); box-shadow: 0 0 0 1px var(--accent-border); }
+  .c-spine-thumb { height: 68px; border-radius: 4px; overflow: hidden; background: var(--paper-bg); border: 1px solid var(--border-soft); }
+  .c-spine-thumb svg { display: block; width: 100%; height: 100%; }
+  .c-spine-meta { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .c-spine-meta .sp { font-family: Consolas, monospace; font-size: 9px; font-weight: 700; color: var(--muted); flex: none; }
+  .c-spine-card.active .c-spine-meta .sp { color: var(--accent-deep); }
+  .c-spine-meta b { font-size: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .c-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .c-reader-bar { height: 44px; flex: none; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 7px; padding: 0 11px; overflow: hidden; }
+  .c-canvas { flex: 1; min-height: 0; overflow: auto; background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 18px 18px; }
+  .c-status { height: 26px; flex: none; background: var(--panel); border-top: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 9.8px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .c-status .fill { flex: 1; }
+  .c-status .st-item { display: inline-flex; align-items: center; gap: 4px; }
+
+  @media (max-width: 1080px) {
+    .scope-text, .b-legend { display: none; }
+    .a-left { width: 196px; } .a-right { width: 244px; }
+    .demo-note { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="demo-shell">
+  <div class="demo-bar">
+    <div class="demo-brand">
+      <span class="demo-logo">CR</span>
+      <div><b>功能原理图 · UI 优化方案</b><small>CarRe 图纸模块 · 3 个可交互方向</small></div>
+    </div>
+    <div class="demo-tabs" id="demoTabs">
+      <button data-scheme="A" class="active"><b>A · 三栏工作台</b><span>图册导航 + 纸面 + 网络检查器</span></button>
+      <button data-scheme="B"><b>B · 沉浸画布</b><span>窄轨分页 + 悬浮工具 + 底部胶片</span></button>
+      <button data-scheme="C"><b>C · 图册总览</b><span>多页缩略总览 + 单页阅读</span></button>
+    </div>
+    <div class="demo-right">
+      <div class="demo-note">点击网络标号可高亮同网络；点击 →Pn 可跨页跳转；深浅主题跟随 CarRe 令牌</div>
+      <button class="theme-btn" id="themeBtn">深色主题</button>
+    </div>
+  </div>
+  <div class="stage" id="stage"></div>
+</div>
+
+<script>
+/* ============================================================
+   主题 / 图标
+   ============================================================ */
+const S = {
+  scheme: 'A',
+  dark: false,
+  page: 1,
+  activeNet: '',
+  activeSymbol: '',
+  zoom: 'fit',
+  query: '',
+  bPanel: true,
+  cOverview: true,
+  cKind: 'all',
+  cQuery: '',
+  toast: '',
+  resetScroll: false
+};
+let toastTimer = null;
+let effectiveScale = 1;
+
+const ICONS = {
+  search: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3" stroke-linecap="round"/></svg>',
+  chevronL: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m9.8 3.8-4 4.2 4 4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chevronR: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m6.2 3.8 4 4.2-4 4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chevronDown: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  download: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5v7m0 0 2.6-2.6M8 9.5 5.4 6.9M3 12.8h10" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  image: '<svg class="ico ico-sm" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.8" y="2.2" width="10.4" height="9.6" rx="1.5"/><circle cx="5" cy="5.5" r="1"/><path d="m2.2 10 2.8-2.6 1.8 1.6 2-1.8 2.8 2.7" stroke-linejoin="round"/></svg>',
+  layers: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m8 2.4 5.2 2.7L8 7.8 2.8 5.1 8 2.4Z" stroke-linejoin="round"/><path d="m2.8 8 5.2 2.6L13.2 8M2.8 10.7 8 13.3l5.2-2.6" stroke-linejoin="round"/></svg>',
+  harness: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="4" width="4" height="8" rx="1"/><rect x="9.5" y="4" width="4" height="8" rx="1"/><path d="M6.5 6.5h3M6.5 9.5h3"/></svg>',
+  refresh: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.8v2.7h-2.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  window: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.4" y="3" width="11.2" height="10" rx="1.5"/><path d="M2.4 6h11.2"/></svg>',
+  panel: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.6"/><path d="M9.8 2.8v10.4"/></svg>',
+  fit: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke-linecap="round"/></svg>',
+  grid: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1"/><rect x="9" y="9" width="4.8" height="4.8" rx="1"/></svg>',
+  reader: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.4" y="2.6" width="11.2" height="10.8" rx="1.5"/><path d="M5.4 5.4h5.2M5.4 8h5.2M5.4 10.6h3.2" stroke-linecap="round"/></svg>',
+  sun: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" stroke-linecap="round"/></svg>',
+  moon: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 9.5A5.4 5.4 0 0 1 6.5 2.8a5.4 5.4 0 1 0 6.7 6.7Z" stroke-linejoin="round"/></svg>'
+};
+
+/* ============================================================
+   模拟数据（与功能原理图规划器的输出形状一致）
+   ============================================================ */
+const HARNESS = { code: 'HX-BODY-01', name: '车身线束', total: 5 };
+
+const NET_DEFS = {
+  K30:    { label: 'K30', kind: 'power', wires: ['W0001', 'W0002', 'W0014'] },
+  K15:    { label: 'K15 · ON', kind: 'power', wires: ['W0020', 'W0021'] },
+  GND:    { label: 'GND', kind: 'ground', wires: ['W0050', 'W0051', 'W0052'] },
+  ILL:    { label: 'ILL · 小灯', kind: 'signal', wires: ['W0101', 'W0102'] },
+  LAMP_R: { label: 'LAMP_R', kind: 'signal', wires: ['W0014', 'W0015'] },
+  LAMP_L: { label: 'LAMP_L', kind: 'signal', wires: ['W0016', 'W0017'] },
+  HI_BEAM:{ label: 'HB_L', kind: 'signal', wires: ['W0018'] },
+  TURN_L: { label: 'TURN_L', kind: 'signal', wires: ['W0022', 'W0023'] },
+  HORN:   { label: 'HORN', kind: 'signal', wires: ['W0048'] },
+  WIPER:  { label: 'WIPER', kind: 'signal', wires: ['W0030', 'W0031'] },
+  CAN_H:  { label: 'CAN-H', kind: 'signal', wires: ['W0040'] },
+  CAN_L:  { label: 'CAN-L', kind: 'signal', wires: ['W0041'] },
+  DOOR_L: { label: 'DOOR_L', kind: 'signal', wires: ['W0044'] }
+};
+
+const KINDS = {
+  power:     { label: '电源分配', color: '#b26a00', soft: '#fff4e5' },
+  ground:    { label: '搭铁回路', color: '#1f7a3d', soft: '#eaf6ee' },
+  module:    { label: '信号回路', color: '#4a69bd', soft: '#e8edf9' },
+  connector: { label: '针脚表',   color: '#6a4bb0', soft: '#f0ecfb' }
+};
+
+function R(label, signal, detail, net) { return { label, signal, detail, net: net || '' }; }
+
+const RAW_PAGES = [
+  {
+    no: 1, kind: 'power', title: '电源分配', subtitle: '主保险丝与灯光保险 · 电源分配单元',
+    symbols: [
+      { title: 'KF1', subtitle: '主保险丝 · 30 A · 上游 K30 · PDU 槽 1', icon: 'fuse', rows: [
+        R('F1.1', 'K30', '常电 → 蓄电池', 'K30'),
+        R('F1.2', 'K15', '点火开关 → IG1', 'K15'),
+        R('F1.3', 'LAMP_R', '右前灯 → 灯光页', 'LAMP_R'),
+        R('F1.4', 'HORN', '喇叭 → 前舱', 'HORN')
+      ]},
+      { title: 'EF04', subtitle: '灯光保险 · 15 A · 上游 K15 · PDU 槽 4', icon: 'fuse', rows: [
+        R('EF04.1', 'LAMP_R', '右前近光 → HX01.5', 'LAMP_R'),
+        R('EF04.2', 'ILL', '位置灯 → HX02.7', 'ILL'),
+        R('EF04.3', 'TURN_L', '左转向 → HX01.11', 'TURN_L'),
+        R('EF04.4', 'HORN', '喇叭 → HX03.2', 'HORN')
+      ]}
+    ]
+  },
+  {
+    no: 2, kind: 'ground', title: '搭铁回路', subtitle: '车身搭铁点 · 并接点汇总',
+    symbols: [
+      { title: 'G101', subtitle: '前舱左搭铁 · 螺栓 M6', icon: 'ground', rows: [
+        R('G101.1', 'GND', '灯光搭铁 → HX01.8', 'GND'),
+        R('G101.2', 'GND', '喇叭搭铁 → HX03.2', 'GND'),
+        R('G101.3', 'GND', '控制器搭铁 → BCM.A2', 'GND')
+      ]},
+      { title: 'G102', subtitle: '仪表台右搭铁 · 螺栓 M6', icon: 'ground', rows: [
+        R('G102.1', 'GND', '雨刮搭铁 → HX05.4', 'GND'),
+        R('G102.2', 'GND', '诊断搭铁 → HX04.5', 'GND'),
+        R('G102.3', 'GND', '预留搭铁', '')
+      ]}
+    ]
+  },
+  {
+    no: 3, kind: 'module', title: '灯光系统', subtitle: '信号回路 · 短线接网络标号 / 跨页引用',
+    symbols: [
+      { title: 'HX01', subtitle: '右前组合灯 · 6 孔接插件', icon: 'connector', rows: [
+        R('1', 'K15', '供电 → EF04.4', 'K15'),
+        R('3', 'GND', '搭铁 → G101.1', 'GND'),
+        R('5', 'LAMP_R', '右前近光 → EF04.1', 'LAMP_R'),
+        R('7', 'ILL', '位置灯 → HX02.7', 'ILL'),
+        R('9', 'HI_BEAM', '远光 → HX02.9', 'HI_BEAM'),
+        R('11', 'TURN_L', '左转向 → EF04.3', 'TURN_L')
+      ]},
+      { title: 'HX02', subtitle: '左前组合灯 · 6 孔接插件', icon: 'connector', rows: [
+        R('1', 'K15', '供电 → EF04.4', 'K15'),
+        R('3', 'GND', '搭铁 → G101.1', 'GND'),
+        R('5', 'LAMP_L', '左前近光', 'LAMP_L'),
+        R('7', 'ILL', '位置灯 → HX01.7', 'ILL'),
+        R('9', 'HI_BEAM', '远光 → HX01.9', 'HI_BEAM'),
+        R('11', 'TURN_L', '左转向 → EF04.3', 'TURN_L')
+      ]},
+      { title: 'HX03', subtitle: '前舱喇叭 · 2 孔接插件', icon: 'connector', rows: [
+        R('1', 'HORN', '喇叭控制 → EF04.4', 'HORN'),
+        R('2', 'GND', '搭铁 → G101.2', 'GND')
+      ]}
+    ]
+  },
+  {
+    no: 4, kind: 'module', title: '车身控制', subtitle: '信号回路 · 控制器 / 诊断 / 雨刮',
+    symbols: [
+      { title: 'BCM', subtitle: '车身控制器 · 功能定义 · body', icon: 'device', rows: [
+        R('A1', 'K30', '常电 → KF1', 'K30'),
+        R('A2', 'GND', '搭铁 → G101.3', 'GND'),
+        R('B1', 'CAN-H', '车身 CAN → HX04', 'CAN_H'),
+        R('B2', 'CAN-L', '车身 CAN → HX04', 'CAN_L'),
+        R('C1', 'WIPER', '雨刮 → HX05', 'WIPER'),
+        R('C2', 'DOOR_L', '左门锁', 'DOOR_L'),
+        R('C3', 'HORN', '喇叭控制 → HX03', 'HORN')
+      ]},
+      { title: 'HX04', subtitle: '诊断接口 · OBD · 16 孔', icon: 'connector', rows: [
+        R('4', 'K30', '常电 → KF1', 'K30'),
+        R('5', 'GND', '搭铁 → G101.3', 'GND'),
+        R('6', 'CAN-H', '诊断 CAN-H → BCM', 'CAN_H'),
+        R('14', 'CAN-L', '诊断 CAN-L → BCM', 'CAN_L'),
+        R('16', 'K15', '点火 → EF04', 'K15')
+      ]},
+      { title: 'HX05', subtitle: '雨刮电机 · 4 孔接插件', icon: 'connector', rows: [
+        R('1', 'K15', '供电 → EF04', 'K15'),
+        R('2', 'WIPER', '雨刮信号 → BCM', 'WIPER'),
+        R('4', 'GND', '搭铁 → G102.1', 'GND')
+      ]}
+    ]
+  },
+  {
+    no: 5, kind: 'connector', title: '接插件针脚表', subtitle: '接插件孔位总览 · 按接插件分卡',
+    symbols: [
+      { title: 'HX06', subtitle: '车身转接插头 · 仪表台中部 · 8 孔', icon: 'connector', rows: [
+        R('1', 'CAN-H', '诊断 CAN-H', 'CAN_H'),
+        R('2', 'CAN-L', '诊断 CAN-L', 'CAN_L'),
+        R('3', 'ILL', '小灯电源', 'ILL'),
+        R('4', 'GND', '搭铁', 'GND'),
+        R('6', 'K30', '常电', 'K30'),
+        R('8', 'K15', '点火', 'K15')
+      ]},
+      { title: 'HX01', subtitle: '右前组合灯 · 6 孔 · 针脚表', icon: 'connector', rows: [
+        R('1', 'K15', '供电', 'K15'),
+        R('3', 'GND', '搭铁', 'GND'),
+        R('5', 'LAMP_R', '近光', 'LAMP_R'),
+        R('9', 'HI_BEAM', '远光', 'HI_BEAM')
+      ]},
+      { title: 'HX02', subtitle: '左前组合灯 · 6 孔 · 针脚表', icon: 'connector', rows: [
+        R('1', 'K15', '供电', 'K15'),
+        R('3', 'GND', '搭铁', 'GND'),
+        R('5', 'LAMP_L', '近光', 'LAMP_L'),
+        R('7', 'ILL', '位置灯', 'ILL')
+      ]}
+    ]
+  }
+];
+
+const PAGES = RAW_PAGES.map((page) => ({
+  ...page,
+  symbols: page.symbols.map((sym) => ({
+    ...sym,
+    rows: sym.rows.map((row) => ({ ...row }))
+  }))
+}));
+
+function pageHasNet(page, netId) {
+  return page.symbols.some((sym) => sym.rows.some((row) => row.net === netId));
+}
+
+PAGES.forEach((page) => {
+  page.symbols.forEach((sym) => {
+    sym.rows.forEach((row) => {
+      const def = row.net ? NET_DEFS[row.net] : null;
+      row.netId = def ? row.net : '';
+      row.netLabel = def ? def.label : '';
+      row.netKind = def ? def.kind : '';
+      row.wires = def ? def.wires : [];
+      row.crossPages = def
+        ? PAGES.filter((p) => p.no !== page.no && pageHasNet(p, row.net)).map((p) => 'P' + p.no)
+        : [];
+    });
+  });
+});
+
+function pageNets(page) {
+  const ids = [];
+  page.symbols.forEach((sym) => sym.rows.forEach((row) => {
+    if (row.netId && !ids.includes(row.netId)) ids.push(row.netId);
+  }));
+  return ids;
+}
+function pageRowCount(page) {
+  return page.symbols.reduce((n, sym) => n + sym.rows.length, 0);
+}
+function pageCrossCount(page) {
+  let n = 0;
+  page.symbols.forEach((sym) => sym.rows.forEach((row) => { if (row.crossPages.length) n += 1; }));
+  return n;
+}
+function endpointsOf(netId) {
+  const list = [];
+  PAGES.forEach((page) => page.symbols.forEach((sym) => sym.rows.forEach((row) => {
+    if (row.netId === netId) list.push({ page, sym, row });
+  })));
+  return list;
+}
+function netCount() {
+  const ids = new Set();
+  PAGES.forEach((page) => pageNets(page).forEach((id) => ids.add(id)));
+  return ids.size;
+}
+function symbolCount() {
+  return PAGES.reduce((n, p) => n + p.symbols.length, 0);
+}
+function pageByNo(no) { return PAGES.find((p) => p.no === Number(no)) || PAGES[0]; }
+
+/* ============================================================
+   画纸 SVG 渲染
+   ============================================================ */
+const PAL = {
+  light: {
+    dark: false, paper: '#fbfcfd', panel: '#ffffff', panelAlt: '#f4f6fa', border: '#d9dee5', borderStrong: '#b9c2cf',
+    text: '#1f2430', muted: '#5f6b7d', faint: '#8792a4', accent: '#4a69bd', accentDeep: '#3b58a5',
+    accentSoft: '#e8edf9', accentBorder: '#a9bce6', chipBg: '#eef1f6',
+    warn: '#b26a00', warnSoft: '#fff4e5', ok: '#1f7a3d', okSoft: '#eaf6ee', splice: '#6a4bb0', spliceSoft: '#f0ecfb',
+    rowStripe: '#f7f9fc', rowLine: '#edf0f4'
+  },
+  dark: {
+    dark: true, paper: '#1c2128', panel: '#252c37', panelAlt: '#2e3643', border: '#586476', borderStrong: '#7a889d',
+    text: '#f4f6fa', muted: '#d6dde8', faint: '#aab5c5', accent: '#a8c3ff', accentDeep: '#d3e0ff',
+    accentSoft: '#34446b', accentBorder: '#738fc9', chipBg: '#3a4657',
+    warn: '#ffcb75', warnSoft: 'rgba(255,203,117,.18)', ok: '#99ecdf', okSoft: 'rgba(153,236,223,.16)',
+    splice: '#d6c2ff', spliceSoft: 'rgba(214,194,255,.16)',
+    rowStripe: 'rgba(255,255,255,.025)', rowLine: 'rgba(255,255,255,.07)'
+  }
+};
+const PW = 1180, PM = 32, CARD_GAP = 18, CARD_W = (PW - PM * 2 - CARD_GAP) / 2;
+const CARD_HEAD = 50, ROW_H = 27, CARD_PAD_B = 8, HEADER_H = 84, FOOTER_H = 42;
+
+function esc(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function short(text, max) {
+  const s = String(text == null ? '' : text);
+  return s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s;
+}
+function netTone(kind, p) {
+  if (kind === 'power') return { fg: p.warn, bg: p.warnSoft };
+  if (kind === 'ground') return { fg: p.ok, bg: p.okSoft };
+  return { fg: p.accent, bg: p.accentSoft };
+}
+function kindTone(kind, p) {
+  if (kind === 'power') return { fg: p.warn, bg: p.warnSoft };
+  if (kind === 'ground') return { fg: p.ok, bg: p.okSoft };
+  if (kind === 'connector') return { fg: p.splice, bg: p.spliceSoft };
+  return { fg: p.accent, bg: p.accentSoft };
+}
+function symbolIcon(icon, cx, cy, color) {
+  const s = `fill="none" stroke="${color}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"`;
+  if (icon === 'ground') {
+    return `<g ${s}><path d="M${cx - 6} ${cy - 5}v4M${cx - 3} ${cy - 1}v4M${cx} ${cy - 5}v4M${cx + 3} ${cy - 1}v4M${cx + 6} ${cy - 5}v4M${cx - 6} ${cy + 5}h12"/></g>`;
+  }
+  if (icon === 'fuse') {
+    return `<g ${s}><rect x="${cx - 6}" y="${cy - 3}" width="12" height="6" rx="1.2"/><path d="M${cx - 6} ${cy}h12"/><path d="M${cx - 2.5} ${cy}v3M${cx + 2.5} ${cy}v-3"/></g>`;
+  }
+  if (icon === 'connector') {
+    return `<g ${s}><rect x="${cx - 6}" y="${cy - 5}" width="12" height="10" rx="1.6"/><path d="M${cx - 3} ${cy - 2.4}h6M${cx - 3} ${cy}v2.4M${cx} ${cy}v2.4M${cx + 3} ${cy}v2.4"/></g>`;
+  }
+  return `<g ${s}><rect x="${cx - 6}" y="${cy - 6}" width="12" height="12" rx="2"/><rect x="${cx - 2.6}" y="${cy - 2.6}" width="5.2" height="5.2" rx="1"/><path d="M${cx - 6} ${cy - 2.5}h-2M${cx - 6} ${cy + 2.5}h-2M${cx + 6} ${cy - 2.5}h2M${cx + 6} ${cy + 2.5}h2"/></g>`;
+}
+
+function layoutPage(page) {
+  const cols = [[], []];
+  const colH = [0, 0];
+  page.symbols.forEach((sym) => {
+    const h = CARD_HEAD + sym.rows.length * ROW_H + CARD_PAD_B;
+    const ci = colH[0] <= colH[1] ? 0 : 1;
+    const node = { sym, x: PM + ci * (CARD_W + CARD_GAP), y: HEADER_H + colH[ci], w: CARD_W, h, ci };
+    cols[ci].push(node);
+    colH[ci] += h + 16;
+  });
+  const bodyBottom = Math.max(HEADER_H + colH[0], HEADER_H + colH[1]);
+  const height = Math.max(520, bodyBottom + FOOTER_H + 10);
+  return { cols, nodes: cols[0].concat(cols[1]).sort((a, b) => a.y - b.y || a.x - b.x), height };
+}
+
+function paperSvg(page, opts) {
+  opts = opts || {};
+  const p = PAL[S.dark ? 'dark' : 'light'];
+  const layout = layoutPage(page);
+  const H = layout.height;
+  const activeNet = opts.activeNet || '';
+  const activeSym = opts.activeSymbol || '';
+  const thumb = !!opts.thumb;
+  const kt = kindTone(page.kind, p);
+  const total = PAGES.length;
+  const chunks = [];
+  chunks.push(`<svg class="paper-svg${thumb ? ' thumb-svg' : ''}" viewBox="0 0 ${PW} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, Segoe UI, sans-serif" role="img" aria-label="${esc('P' + page.no + ' ' + page.title)}">`);
+  chunks.push(`<rect x="0" y="0" width="${PW}" height="${H}" fill="${p.paper}"/>`);
+  chunks.push(`<rect x="12" y="12" width="${PW - 24}" height="${H - 24}" fill="none" stroke="${p.border}" stroke-width="1"/>`);
+
+  // 页眉
+  chunks.push(`<rect x="12" y="12" width="${PW - 24}" height="56" fill="${p.panelAlt}"/>`);
+  chunks.push(`<line x1="12" y1="68" x2="${PW - 12}" y2="68" stroke="${p.border}" stroke-width="1"/>`);
+  chunks.push(`<rect x="26" y="26" width="4" height="30" rx="2" fill="${kt.fg}"/>`);
+  chunks.push(`<text x="40" y="39" fill="${p.text}" font-size="20" font-weight="700">${esc(page.title)}</text>`);
+  chunks.push(`<text x="40" y="56" fill="${p.muted}" font-size="10.8">${esc(page.subtitle)}</text>`);
+  chunks.push(`<rect x="${PW - 126}" y="22" width="100" height="24" rx="12" fill="${kt.bg}" stroke="${kt.fg}" stroke-opacity=".35"/>`);
+  chunks.push(`<text x="${PW - 76}" y="38" text-anchor="middle" fill="${kt.fg}" font-size="10.5" font-weight="700" font-family="Consolas, monospace">${esc('P' + page.no + ' / ' + total)}</text>`);
+  chunks.push(`<text x="${PW - 26}" y="60" text-anchor="end" fill="${p.muted}" font-size="9.8">${esc(HARNESS.code + ' ' + HARNESS.name)} · 功能原理图</text>`);
+
+  // 符号卡片
+  layout.nodes.forEach((node) => {
+    const sym = node.sym;
+    const x = node.x, y = node.y, w = node.w;
+    const icon = sym.icon || (page.kind === 'power' ? 'fuse' : page.kind === 'ground' ? 'ground' : 'connector');
+    const it = icon === 'ground' ? { fg: p.ok, bg: p.okSoft } : icon === 'fuse' ? { fg: p.warn, bg: p.warnSoft } : icon === 'device' ? { fg: p.splice, bg: p.spliceSoft } : { fg: p.accent, bg: p.accentSoft };
+    const active = activeSym && activeSym === sym.title;
+    const borderColor = active ? p.accent : p.border;
+    const borderW = active ? 2.4 : 1.1;
+    chunks.push(`<g class="sym-card${active ? ' sym-active' : ''}" data-sym="${esc(sym.title)}" transform="translate(${x} ${y})">`);
+    chunks.push(`<rect x="0" y="0" width="${w}" height="${node.h}" rx="10" fill="${p.panel}" stroke="${borderColor}" stroke-width="${borderW}"/>`);
+    chunks.push(`<path d="M 10 0 H ${w - 10} Q ${w} 0 ${w} 10 V ${CARD_HEAD} H 0 V 10 Q 0 0 10 0 Z" fill="${p.panelAlt}"/>`);
+    chunks.push(`<line x1="0" y1="${CARD_HEAD}" x2="${w}" y2="${CARD_HEAD}" stroke="${p.border}" stroke-width="1"/>`);
+    chunks.push(`<rect x="11" y="11" width="27" height="27" rx="7" fill="${it.bg}" stroke="${it.fg}" stroke-opacity=".28"/>`);
+    chunks.push(symbolIcon(icon, 24.5, 24.5, it.fg));
+    chunks.push(`<text x="46" y="24" fill="${p.text}" font-size="13.5" font-weight="700" font-family="Consolas, Microsoft YaHei, monospace">${esc(short(sym.title, 24))}</text>`);
+    chunks.push(`<text x="46" y="40" fill="${p.muted}" font-size="9.8">${esc(short(sym.subtitle, 54))}</text>`);
+    chunks.push(`<rect x="${w - 58}" y="17" width="46" height="18" rx="9" fill="${p.chipBg}"/>`);
+    chunks.push(`<text x="${w - 35}" y="29.5" text-anchor="middle" fill="${p.muted}" font-size="9">${esc(sym.rows.length + ' 路')}</text>`);
+
+    sym.rows.forEach((row, idx) => {
+      const ry = CARD_HEAD + idx * ROW_H;
+      const dim = activeNet && row.netId !== activeNet;
+      const nt = netTone(row.netKind, p);
+      const isHot = activeNet && row.netId === activeNet;
+      chunks.push(`<g data-row="${esc(row.label)}" data-net-id="${esc(row.netId)}"${dim ? ' opacity="0.26"' : ''} transform="translate(0 ${ry})">`);
+      if (idx % 2 === 1) chunks.push(`<rect x="1" y="0" width="${w - 2}" height="${ROW_H}" fill="${p.rowStripe}"/>`);
+      if (idx > 0) chunks.push(`<line x1="12" y1="0" x2="${w - 12}" y2="0" stroke="${p.rowLine}" stroke-width="0.8"/>`);
+      // 孔号 / 端口
+      chunks.push(`<rect x="12" y="4.5" width="63" height="18" rx="4" fill="${p.chipBg}"/>`);
+      chunks.push(`<text x="43.5" y="17" text-anchor="middle" fill="${p.text}" font-size="9.4" font-family="Consolas, monospace">${esc(short(row.label, 10))}</text>`);
+      // 信号名
+      chunks.push(`<text x="85" y="17.8" fill="${row.signal ? p.text : p.faint}" font-size="10.8" font-weight="${row.signal ? '600' : '400'}">${esc(short(row.signal || '—', 12))}</text>`);
+      // 说明
+      chunks.push(`<text x="194" y="17.5" fill="${p.faint}" font-size="9.3">${esc(short(row.detail || '', 20))}</text>`);
+      if (row.netId) {
+        const chipW = row.crossPages.length ? 152 : 184;
+        const chipX = 348;
+        chunks.push(`<line x1="334" y1="13.5" x2="${chipX}" y2="13.5" stroke="${nt.fg}" stroke-width="1.5"/>`);
+        chunks.push(`<circle cx="334" cy="13.5" r="2.4" fill="${nt.fg}"/>`);
+        const netText = row.wires.length ? `${row.netLabel} · ${row.wires.slice(0, 2).join('/')}${row.wires.length > 2 ? '+1' : ''}` : row.netLabel;
+        chunks.push(`<g class="net-chip" data-act="net" data-net="${esc(row.netId)}">`);
+        chunks.push(`<title>${esc(row.netLabel + (row.wires.length ? ' · 线号 ' + row.wires.join(' / ') : '') + '（点击高亮同网络）')}</title>`);
+        chunks.push(`<rect x="${chipX}" y="4" width="${chipW}" height="19" rx="4.5" fill="${nt.bg}" stroke="${nt.fg}" stroke-width="${isHot ? 1.8 : 0.8}"/>`);
+        chunks.push(`<text x="${chipX + 6}" y="17.2" fill="${nt.fg}" font-size="9.2" font-family="Consolas, monospace">${esc(short(netText, row.crossPages.length ? 23 : 28))}</text>`);
+        chunks.push(`</g>`);
+        if (row.crossPages.length) {
+          chunks.push(`<text class="xref" data-act="page" data-page="${esc(row.crossPages[0].slice(1))}" x="${w - 10}" y="17.2" text-anchor="end" fill="${p.accent}" font-size="9.5" font-weight="600" font-family="Consolas, monospace">→${esc(short(row.crossPages.join(','), 4))}</text>`);
+        }
+      } else {
+        chunks.push(`<text x="${348}" y="17.2" fill="${p.faint}" font-size="9.4">未接线</text>`);
+      }
+      chunks.push(`</g>`);
+    });
+    chunks.push(`</g>`);
+  });
+
+  // 页脚
+  chunks.push(`<line x1="12" y1="${H - 40}" x2="${PW - 12}" y2="${H - 40}" stroke="${p.border}" stroke-width="1"/>`);
+  const ly = H - 23;
+  const legend = [['电源', p.warn], ['搭铁', p.ok], ['信号', p.accent]];
+  legend.forEach((item, i) => {
+    const lx = 28 + i * 52;
+    chunks.push(`<circle cx="${lx}" cy="${ly - 3}" r="3.2" fill="${item[1]}"/>`);
+    chunks.push(`<text x="${lx + 8}" y="${ly}" fill="${p.muted}" font-size="9.2">${item[0]}</text>`);
+  });
+  chunks.push(`<text x="200" y="${ly}" fill="${p.faint}" font-size="9.2">短线接网络标号 · 同标号即同网络 · →Pn 跨页引用</text>`);
+  chunks.push(`<text x="${PW - 26}" y="${ly}" text-anchor="end" fill="${p.faint}" font-size="9.2">${esc(HARNESS.code)} · 功能原理图 · 共 ${total} 页</text>`);
+  chunks.push(`</svg>`);
+  return chunks.join('');
+}
+
+/* ============================================================
+   通用 HTML 片段
+   ============================================================ */
+function appHeader() {
+  return `<header class="app-top">
+    <strong class="app-title">图纸</strong>
+    <div class="mode-seg"><span class="on">原理图</span><span>线束图</span><span>出图</span></div>
+    <div class="mode-seg"><span class="on">功能原理图</span><span>A3 图纸</span><span>泳道</span><span>接线图</span></div>
+    <span class="scope-text">网表驱动 · 短线接网络标号，跨页只留 →Pn 引用</span>
+    <div class="app-right">
+      <span class="pick">${ICONS.harness}<b>${HARNESS.code}</b>${HARNESS.name}${ICONS.chevronDown}</span>
+      <span class="ghost-btn">${ICONS.window}独立窗口</span>
+      <span class="ghost-btn">${ICONS.refresh}刷新</span>
+    </div>
+  </header>`;
+}
+
+function zoomBox() {
+  return `<div class="zoom-box">
+    <button data-act="zoom-out" title="缩小">−</button>
+    <span class="zlabel" data-zoom-label data-act="zoom-fit" title="点击适应窗口">适应</span>
+    <button data-act="zoom-in" title="放大">+</button>
+  </div>`;
+}
+
+function exportButtons(primary) {
+  return `<button class="btn${primary ? ' primary' : ''}" data-act="export-svg">${ICONS.download}导出 SVG</button>
+    <button class="btn" data-act="export-png">${ICONS.image}PNG</button>`;
+}
+
+function netColorVar(kind) {
+  return kind === 'power' ? 'var(--warn)' : kind === 'ground' ? 'var(--ok)' : 'var(--accent)';
+}
+function netSoftVar(kind) {
+  return kind === 'power' ? 'var(--warn-soft)' : kind === 'ground' ? 'var(--ok-soft)' : 'var(--accent-soft)';
+}
+function netKindLabel(kind) {
+  return kind === 'power' ? '电源网络' : kind === 'ground' ? '搭铁网络' : '信号网络';
+}
+
+function netDetailHtml(netId, currentPageNo) {
+  const def = NET_DEFS[netId];
+  if (!def) return '';
+  const eps = endpointsOf(netId);
+  return `
+    <div class="net-hero" style="border-color:${netSoftVar(def.kind)}">
+      <div class="net-hero-top">
+        <i style="background:${netColorVar(def.kind)}"></i>
+        <b>${esc(def.label)}</b>
+        <span class="net-kind-tag" style="background:${netSoftVar(def.kind)};color:${netColorVar(def.kind)}">${netKindLabel(def.kind)}</span>
+      </div>
+      <div class="net-hero-sub">${eps.length} 个连接点 · ${eps.map((e) => 'P' + e.page.no).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</div>
+      <div class="sub-title">线号<span>${def.wires.length} 根</span></div>
+      <div class="wire-chips">${def.wires.map((w) => `<span class="wire-chip">${esc(w)}</span>`).join('')}</div>
+      <div class="sub-title">连接点<span>${eps.length}</span></div>
+      ${eps.map((ep) => `
+        <button class="ep-item" data-act="goto-endpoint" data-page="${ep.page.no}" data-net="${esc(netId)}" title="跳到 P${ep.page.no}">
+          <span class="ep-page">P${ep.page.no}</span>
+          <span class="ep-main"><b>${esc(ep.sym.title)} · ${esc(ep.row.label)} ${esc(ep.row.signal || '')}</b><small>${esc(ep.row.detail || ep.sym.subtitle)}</small></span>
+          ${ep.page.no === currentPageNo ? '<span class="here-tag">当前页</span>' : ICONS.chevronR}
+        </button>`).join('')}
+    </div>`;
+}
+
+/* ============================================================
+   方案 A · 三栏工作台
+   ============================================================ */
+function filteredPages(query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return PAGES;
+  return PAGES.filter((page) => {
+    const hay = [page.title, page.subtitle, page.kind]
+      .concat(page.symbols.map((s) => s.title + ' ' + s.subtitle))
+      .concat(page.symbols.flatMap((s) => s.rows.map((r) => r.label + ' ' + r.signal + ' ' + r.detail + ' ' + r.netLabel)))
+      .join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function renderSchemeA() {
+  const page = pageByNo(S.page);
+  const q = S.query;
+  const groups = [
+    { kind: 'power', label: '电源分配' },
+    { kind: 'ground', label: '搭铁回路' },
+    { kind: 'module', label: '信号回路' },
+    { kind: 'connector', label: '接插件针脚表' }
+  ];
+  const visible = filteredPages(q);
+  const navHtml = groups.map((g) => {
+    const list = visible.filter((p) => p.kind === g.kind);
+    if (!list.length) return '';
+    const gk = kindTone(g.kind, PAL.light);
+    return `<div class="nav-group-title"><i style="background:${gk.fg}"></i>${g.label}</div>` + list.map((p) => {
+      const k = kindTone(p.kind, PAL.light);
+      return `<button class="pg-item${p.no === page.no ? ' active' : ''}" data-act="page" data-page="${p.no}">
+        <span class="pg-no" style="color:${k.fg}">P${p.no}</span>
+        <span class="pg-main"><b>${esc(p.title)}</b><small>${p.symbols.length} 个符号 · ${pageNets(p).length} 个网络</small></span>
+      </button>`;
+    }).join('');
+  }).join('');
+
+  const activeDef = S.activeNet ? NET_DEFS[S.activeNet] : null;
+  const pageTitle = page ? page.title : '';
+  let rightHtml;
+  if (activeDef) {
+    rightHtml = `<div class="insp-head"><b>网络详情</b><button class="x-btn" data-act="clear-net" title="清除高亮">×</button></div>
+      <div class="insp-body">${netDetailHtml(S.activeNet, page.no)}</div>`;
+  } else {
+    const k = kindTone(page.kind, PAL.light);
+    const syms = page.symbols.map((sym) => `
+      <button class="sym-item${S.activeSymbol === sym.title ? ' active' : ''}" data-act="symbol" data-symbol="${esc(sym.title)}">
+        <span class="sym-ico" style="background:${k.bg};color:${k.fg}">${ICONS.layers}</span>
+        <span class="sym-main"><b>${esc(sym.title)}</b><small>${esc(sym.subtitle)}</small></span>
+        <span class="sym-count">${sym.rows.length} 路</span>
+      </button>`).join('');
+    rightHtml = `<div class="insp-head"><b>本页概览</b><span class="count">${kindTone(page.kind, PAL.light) ? KINDS[page.kind].label : ''}</span></div>
+      <div class="insp-body">
+        <div class="outline-grid">
+          <div class="fact"><b>${page.symbols.length}</b><span>符号卡片</span></div>
+          <div class="fact"><b>${pageNets(page).length}</b><span>网络标号</span></div>
+          <div class="fact"><b>${pageRowCount(page)}</b><span>端口 / 孔位</span></div>
+          <div class="fact"><b>${pageCrossCount(page)}</b><span>跨页引用</span></div>
+        </div>
+        <div class="sub-title">本页符号<span>${page.symbols.length}</span></div>
+        ${syms}
+        <div class="tips-card"><b>读图提示</b>短线接到网络标号，同标号即同网络；点击网络标号高亮全束；<span class="legend-link">→Pn</span> 点击跳页。</div>
+      </div>`;
+  }
+
+  return `<div class="scheme scheme-a">
+    ${appHeader()}
+    <div class="a-body">
+      <aside class="a-left">
+        <div class="side-head"><b>图册</b><span class="count">${visible.length} / ${PAGES.length} 页</span></div>
+        <div class="search-box">${ICONS.search.replace('class="ico"', 'class="ico s-ico"')}<input data-search="a" value="${esc(q)}" placeholder="搜索页面 / 符号 / 线号"></div>
+        <div class="a-nav" data-scroll="a-nav">${navHtml || '<div class="empty-note">没有匹配的页面<br>试试页面名、接插件或线号</div>'}</div>
+        <div class="a-legend">
+          <div class="a-legend-title">图例</div>
+          <div class="legend-row"><span class="lg-dot power"></span>电源网络</div>
+          <div class="legend-row"><span class="lg-dot ground"></span>搭铁网络</div>
+          <div class="legend-row"><span class="lg-dot signal"></span>信号网络</div>
+          <div class="legend-row"><span class="legend-link">→P1</span>跨页引用，点击跳转</div>
+        </div>
+      </aside>
+      <main class="a-center">
+        <div class="work-toolbar">
+          <div class="page-title-block">
+            <span class="page-badge">P${page.no} / ${PAGES.length}</span>
+            <div class="pt"><b>${esc(page.title)}</b><small>${esc(page.subtitle)}</small></div>
+          </div>
+          <span class="meta-pill">${page.symbols.length} 符号</span>
+          <span class="meta-pill">${pageNets(page).length} 网络</span>
+          ${activeDef ? `<span class="meta-pill net" style="background:${netSoftVar(activeDef.kind)};border-color:${netColorVar(activeDef.kind)};color:${netColorVar(activeDef.kind)}">高亮 ${esc(activeDef.label)}<button data-act="clear-net" title="清除">×</button></span>` : ''}
+          <span class="toolbar-fill"></span>
+          ${zoomBox()}
+          ${exportButtons(true)}
+        </div>
+        <div class="a-canvas" data-canvas data-scroll="a-canvas">
+          <div class="scroll-inner"><div class="paper-holder" data-paper>${paperSvg(page, { activeNet: S.activeNet, activeSymbol: S.activeSymbol })}</div></div>
+        </div>
+      </main>
+      <aside class="a-right">${rightHtml}</aside>
+    </div>
+    ${S.toast ? `<div class="toast">${esc(S.toast)}</div>` : ''}
+  </div>`;
+}
+
+/* ============================================================
+   方案 B · 沉浸画布
+   ============================================================ */
+function renderSchemeB() {
+  const page = pageByNo(S.page);
+  const idx = PAGES.findIndex((p) => p.no === page.no);
+  const railGroups = [
+    { label: '电源与搭铁', pages: PAGES.filter((p) => p.kind === 'power' || p.kind === 'ground') },
+    { label: '信号回路', pages: PAGES.filter((p) => p.kind === 'module') },
+    { label: '针脚表', pages: PAGES.filter((p) => p.kind === 'connector') }
+  ];
+  let railHtml = '';
+  railGroups.forEach((g, gi) => {
+    if (gi > 0) railHtml += '<span class="rail-sep"></span>';
+    g.pages.forEach((p) => {
+      const t = kindTone(p.kind, PAL.light);
+      railHtml += `<button class="rail-page${p.no === page.no ? ' active' : ''}" data-act="page" data-page="${p.no}" title="P${p.no} ${esc(p.title)}">P${p.no}<i class="rdot" style="background:${t.fg}"></i></button>`;
+    });
+  });
+
+  const nets = pageNets(page);
+  const activeDef = S.activeNet ? NET_DEFS[S.activeNet] : null;
+  const netList = nets.map((id) => {
+    const d = NET_DEFS[id];
+    const n = endpointsOf(id).length;
+    return `<button class="b-net-item${S.activeNet === id ? ' active' : ''}" data-act="net" data-net="${esc(id)}">
+      <i style="background:${netColorVar(d.kind)}"></i><b>${esc(d.label)}</b><small>${n} 点 · ${esc(netKindLabel(d.kind).replace('网络', ''))}</small>
+    </button>`;
+  }).join('');
+  const netDetail = activeDef
+    ? netDetailHtml(S.activeNet, page.no)
+    : `<div class="b-empty-detail"><span class="ring">${ICONS.layers}</span><span>点击上方的网络标号<br>查看线号与全束连接点</span></div>`;
+
+  const film = PAGES.map((p) => `
+    <button class="film-item${p.no === page.no ? ' active' : ''}" data-act="page" data-page="${p.no}" title="P${p.no} ${esc(p.title)}">
+      <span class="film-thumb">${paperSvg(p, { thumb: true })}</span>
+      <span class="film-meta"><span class="fp">P${p.no}</span><b>${esc(short(p.title, 8))}</b></span>
+    </button>`).join('');
+
+  return `<div class="scheme scheme-b">
+    ${appHeader()}
+    <div class="b-stage">
+      <aside class="b-rail"><span class="b-rail-title">图册</span>${railHtml}</aside>
+      <div class="b-main">
+        <div class="b-float-top">
+          <button class="b-top-btn" data-act="prev-page" ${idx <= 0 ? 'disabled' : ''} title="上一页">${ICONS.chevronL}</button>
+          <span class="b-pageno">P${page.no}</span>
+          <div class="b-title"><b>${esc(page.title)}</b><small>${esc(page.subtitle)}</small></div>
+          <button class="b-top-btn" data-act="next-page" ${idx >= PAGES.length - 1 ? 'disabled' : ''} title="下一页">${ICONS.chevronR}</button>
+          <span class="tool-sep"></span>
+          ${zoomBox()}
+          <span class="tool-sep"></span>
+          ${exportButtons(false)}
+        </div>
+        <button class="b-toggle${S.bPanel ? ' open' : ''}" data-act="toggle-panel">${ICONS.panel}本页网络 <b>${nets.length}</b><span class="chev">${ICONS.chevronDown}</span></button>
+        <div class="b-scroll" data-scroll="b-scroll">
+          <div class="scroll-inner"><div class="paper-holder" data-paper>${paperSvg(page, { activeNet: S.activeNet, activeSymbol: S.activeSymbol })}</div></div>
+        </div>
+        ${S.bPanel ? `<aside class="b-netpanel">
+          <div class="b-panel-head"><b>本页网络</b><small>${page.title} · ${nets.length} 个</small></div>
+          <div class="b-net-list">${netList || '<div class="empty-note">本页没有网络标号</div>'}</div>
+          <div class="b-net-detail">${netDetail}</div>
+        </aside>` : ''}
+        <div class="b-legend">
+          <span><i class="lg-dot power" style="width:6px;height:6px;border-radius:50%;display:inline-block;background:var(--warn)"></i>电源</span>
+          <span><i class="lg-dot ground" style="width:6px;height:6px;border-radius:50%;display:inline-block;background:var(--ok)"></i>搭铁</span>
+          <span><i class="lg-dot signal" style="width:6px;height:6px;border-radius:50%;display:inline-block;background:var(--accent)"></i>信号</span>
+          <span>点标号高亮 · →Pn 跳页</span>
+        </div>
+        <div class="b-film">${film}</div>
+      </div>
+    </div>
+    ${S.toast ? `<div class="toast">${esc(S.toast)}</div>` : ''}
+  </div>`;
+}
+
+/* ============================================================
+   方案 C · 图册总览 + 单页阅读
+   ============================================================ */
+function renderSchemeC() {
+  if (S.cOverview) {
+    const filters = [
+      { id: 'all', label: '全部', color: '' },
+      { id: 'power', label: '电源', color: 'var(--warn)' },
+      { id: 'ground', label: '搭铁', color: 'var(--ok)' },
+      { id: 'module', label: '信号', color: 'var(--accent)' },
+      { id: 'connector', label: '针脚表', color: 'var(--splice)' }
+    ];
+    const q = (S.cQuery || '').trim().toLowerCase();
+    const list = PAGES.filter((p) => {
+      if (S.cKind !== 'all' && p.kind !== S.cKind) return false;
+      if (!q) return true;
+      const hay = [p.title, p.subtitle].concat(p.symbols.map((s) => s.title + ' ' + s.subtitle)).concat(p.symbols.flatMap((s) => s.rows.map((r) => r.signal + ' ' + r.netLabel + ' ' + r.detail))).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+    const cards = list.map((p) => `
+      <button class="c-card" data-act="open-page" data-page="${p.no}">
+        <span class="c-thumb">${paperSvg(p, { thumb: true })}</span>
+        <span class="c-card-body">
+          <span class="c-card-top">
+            <span class="kind-pill ${p.kind}"><i></i>${KINDS[p.kind].label}</span>
+            <span class="pno">P${p.no} / ${PAGES.length}</span>
+          </span>
+          <b>${esc(p.title)}</b>
+          <small>${esc(p.subtitle)}</small>
+          <span class="c-card-foot">
+            <span>${p.symbols.length} 符号</span><span>${pageNets(p).length} 网络</span><span>${pageCrossCount(p)} 处跨页</span>
+            <span class="open">打开图纸 ${ICONS.chevronR}</span>
+          </span>
+        </span>
+      </button>`).join('');
+
+    return `<div class="scheme scheme-c">
+      ${appHeader()}
+      <div class="c-head">
+        <h2>功能原理图 · 图册</h2><span class="c-sub">${HARNESS.code} ${HARNESS.name}</span>
+        <div class="c-filters">
+          ${filters.map((f) => `<button class="c-pill${S.cKind === f.id ? ' on' : ''}" data-act="c-kind" data-kind="${f.id}">${f.color ? `<i style="background:${f.color}"></i>` : ''}${f.label}</button>`).join('')}
+        </div>
+        <span class="fill"></span>
+        <div class="search-box" style="width:180px">${ICONS.search.replace('class="ico"', 'class="ico s-ico"')}<input data-search="c" value="${esc(S.cQuery)}" placeholder="搜索页面 / 符号 / 网络"></div>
+      </div>
+      <div class="c-body">
+        <div class="c-overview-wrap">
+          <div class="c-summary">
+            <div class="stat-card"><b>${PAGES.length}</b><span>张图纸</span></div>
+            <div class="stat-card"><b>${symbolCount()}</b><span>个符号卡片</span></div>
+            <div class="stat-card"><b>${netCount()}</b><span>个网络</span></div>
+            <div class="stat-card"><b>${PAGES.reduce((n, p) => n + pageCrossCount(p), 0)}</b><span>处跨页引用</span></div>
+            <div class="stat-hint">${ICONS.grid}点击任意图纸进入阅读 · 支持深浅主题</div>
+          </div>
+          ${list.length ? `<div class="c-grid">${cards}</div>` : '<div class="empty-note">没有匹配的图纸<br>换个关键词，或切回「全部」分类</div>'}
+        </div>
+      </div>
+      ${S.toast ? `<div class="toast">${esc(S.toast)}</div>` : ''}
+    </div>`;
+  }
+
+  const page = pageByNo(S.page);
+  const idx = PAGES.findIndex((p) => p.no === page.no);
+  const spine = PAGES.map((p) => `
+    <button class="c-spine-card${p.no === page.no ? ' active' : ''}" data-act="page" data-page="${p.no}" title="P${p.no} ${esc(p.title)}">
+      <span class="c-spine-thumb">${paperSvg(p, { thumb: true })}</span>
+      <span class="c-spine-meta"><span class="sp">P${p.no}</span><b>${esc(short(p.title, 7))}</b></span>
+    </button>`).join('');
+  const activeDef = S.activeNet ? NET_DEFS[S.activeNet] : null;
+
+  return `<div class="scheme scheme-c">
+    ${appHeader()}
+    <div class="c-reader">
+      <aside class="c-spine">
+        <div class="c-spine-title"><span>图册缩略图</span><span>${PAGES.length} 页</span></div>
+        ${spine}
+      </aside>
+      <div class="c-main">
+        <div class="c-reader-bar">
+          <button class="btn" data-act="c-overview">${ICONS.grid}图册总览</button>
+          <span class="tool-sep"></span>
+          <button class="b-top-btn" data-act="prev-page" ${idx <= 0 ? 'disabled' : ''} title="上一页">${ICONS.chevronL}</button>
+          <button class="b-top-btn" data-act="next-page" ${idx >= PAGES.length - 1 ? 'disabled' : ''} title="下一页">${ICONS.chevronR}</button>
+          <span class="page-badge">P${page.no} / ${PAGES.length}</span>
+          <div class="page-title-block"><div class="pt"><b>${esc(page.title)}</b><small>${esc(page.subtitle)}</small></div></div>
+          ${activeDef ? `<span class="meta-pill net" style="background:${netSoftVar(activeDef.kind)};border-color:${netColorVar(activeDef.kind)};color:${netColorVar(activeDef.kind)}">高亮 ${esc(activeDef.label)}<button data-act="clear-net" title="清除">×</button></span>` : ''}
+          <span class="toolbar-fill"></span>
+          ${zoomBox()}
+          ${exportButtons(true)}
+        </div>
+        <div class="c-canvas" data-canvas data-scroll="c-canvas">
+          <div class="scroll-inner"><div class="paper-holder" data-paper>${paperSvg(page, { activeNet: S.activeNet, activeSymbol: S.activeSymbol })}</div></div>
+        </div>
+        <div class="c-status">
+          <span class="st-item"><span class="lg-dot power"></span>电源</span>
+          <span class="st-item"><span class="lg-dot ground"></span>搭铁</span>
+          <span class="st-item"><span class="lg-dot signal"></span>信号</span>
+          <span>短线接网络标号 · 同标号即同网络 · →Pn 可跳页</span>
+          <span class="fill"></span>
+          <span>${esc(HARNESS.code)} · ${page.symbols.length} 符号 · ${pageNets(page).length} 网络</span>
+        </div>
+      </div>
+    </div>
+    ${S.toast ? `<div class="toast">${esc(S.toast)}</div>` : ''}
+  </div>`;
+}
+
+/* ============================================================
+   渲染 / 缩放 / 滚动 / 事件
+   ============================================================ */
+const stage = document.getElementById('stage');
+const themeBtn = document.getElementById('themeBtn');
+
+function captureScroll() {
+  const map = {};
+  stage.querySelectorAll('[data-scroll]').forEach((el) => { map[el.dataset.scroll] = [el.scrollTop, el.scrollLeft]; });
+  return map;
+}
+function restoreScroll(map, reset) {
+  stage.querySelectorAll('[data-scroll]').forEach((el) => {
+    if (reset) { el.scrollTop = 0; el.scrollLeft = 0; return; }
+    const pos = map[el.dataset.scroll];
+    if (pos) { el.scrollTop = pos[0]; el.scrollLeft = pos[1]; }
+  });
+}
+
+function applyZoom() {
+  const holder = stage.querySelector('[data-paper]');
+  const scroller = stage.querySelector('[data-canvas], [data-scroll="b-scroll"]');
+  if (!holder || !scroller || S.scheme === 'C' && S.cOverview) return;
+  const horizontalPad = S.scheme === 'B' ? 68 : S.scheme === 'C' ? 182 : 44;
+  const avail = Math.max(320, scroller.clientWidth - horizontalPad);
+  const fit = Math.min(1, Math.max(0.45, avail / PW));
+  const scale = S.zoom === 'fit' ? fit : Number(S.zoom);
+  effectiveScale = scale;
+  holder.style.width = Math.round(PW * scale) + 'px';
+  stage.querySelectorAll('[data-zoom-label]').forEach((el) => {
+    el.textContent = S.zoom === 'fit' ? `适应 ${Math.round(scale * 100)}%` : `${Math.round(scale * 100)}%`;
+  });
+}
+
+function render(opts) {
+  opts = opts || {};
+  const scroll = opts.resetScroll ? null : captureScroll();
+  const active = document.activeElement;
+  const focusRole = active && active.dataset ? active.dataset.search : '';
+  const selStart = focusRole ? active.selectionStart : null;
+  stage.innerHTML = S.scheme === 'A' ? renderSchemeA() : S.scheme === 'B' ? renderSchemeB() : renderSchemeC();
+  restoreScroll(scroll, !!opts.resetScroll);
+  if (focusRole) {
+    const input = stage.querySelector(`[data-search="${focusRole}"]`);
+    if (input) { input.focus(); if (selStart != null) { try { input.setSelectionRange(selStart, selStart); } catch (e) {} } }
+  }
+  if (S.scheme !== 'C' || !S.cOverview) requestAnimationFrame(applyZoom);
+  else effectiveScale = 1;
+  document.querySelectorAll('#demoTabs button').forEach((b) => b.classList.toggle('active', b.dataset.scheme === S.scheme));
+  themeBtn.innerHTML = S.dark ? `${ICONS.sun}浅色主题` : `${ICONS.moon}深色主题`;
+}
+
+function showToast(msg) {
+  S.toast = msg;
+  render();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { S.toast = ''; render(); }, 1800);
+}
+
+function currentScale() {
+  return effectiveScale || 1;
+}
+function changeZoom(dir) {
+  const steps = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6];
+  const cur = currentScale();
+  let next = cur;
+  if (dir > 0) next = steps.find((s) => s > cur + 0.015) || steps[steps.length - 1];
+  else next = [...steps].reverse().find((s) => s < cur - 0.015) || steps[0];
+  S.zoom = next;
+  render();
+}
+
+function goPage(no, keepNet) {
+  const n = Number(no);
+  if (!Number.isFinite(n) || n < 1 || n > PAGES.length) return;
+  S.page = n;
+  S.resetScroll = true;
+  if (!keepNet) S.activeNet = '';
+  S.activeSymbol = '';
+  render({ resetScroll: true });
+}
+function nextPage(delta) {
+  const no = S.page + delta;
+  if (no >= 1 && no <= PAGES.length) goPage(no);
+}
+
+stage.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'page') { goPage(el.dataset.page); return; }
+  if (act === 'open-page') { S.page = Number(el.dataset.page); S.cOverview = false; S.activeNet = ''; S.activeSymbol = ''; S.resetScroll = true; render({ resetScroll: true }); return; }
+  if (act === 'c-overview') { S.cOverview = true; S.activeNet = ''; S.resetScroll = true; render({ resetScroll: true }); return; }
+  if (act === 'net') {
+    const id = el.dataset.net;
+    S.activeNet = S.activeNet === id ? '' : id;
+    if (!S.activeNet) S.activeSymbol = '';
+    render(); return;
+  }
+  if (act === 'clear-net') { S.activeNet = ''; render(); return; }
+  if (act === 'goto-endpoint') {
+    const net = el.dataset.net;
+    S.page = Number(el.dataset.page);
+    S.activeNet = net;
+    S.activeSymbol = '';
+    render({ resetScroll: true }); return;
+  }
+  if (act === 'symbol') {
+    const name = el.dataset.symbol;
+    const page = pageByNo(S.page);
+    const exists = page.symbols.some((s) => s.title === name);
+    S.activeSymbol = exists && S.activeSymbol === name ? '' : name;
+    S.activeNet = '';
+    render(); return;
+  }
+  if (act === 'zoom-in') { changeZoom(1); return; }
+  if (act === 'zoom-out') { changeZoom(-1); return; }
+  if (act === 'zoom-fit') { S.zoom = 'fit'; render(); return; }
+  if (act === 'prev-page') { nextPage(-1); return; }
+  if (act === 'next-page') { nextPage(1); return; }
+  if (act === 'toggle-panel') { S.bPanel = !S.bPanel; render(); return; }
+  if (act === 'c-kind') { S.cKind = el.dataset.kind; render(); return; }
+  if (act === 'export-svg') { showToast(`已导出 HX-BODY-01-P${S.page}-${pageByNo(S.page).title}.svg（示例）`); return; }
+  if (act === 'export-png') { showToast(`已导出 HX-BODY-01-P${S.page}-${pageByNo(S.page).title}.png（示例）`); return; }
+});
+
+stage.addEventListener('input', (e) => {
+  const role = e.target.dataset && e.target.dataset.search;
+  if (!role) return;
+  if (role === 'a') { S.query = e.target.value; render(); }
+  if (role === 'c') { S.cQuery = e.target.value; render(); }
+});
+
+document.getElementById('demoTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-scheme]');
+  if (!btn) return;
+  S.scheme = btn.dataset.scheme;
+  S.zoom = 'fit';
+  S.toast = '';
+  S.activeNet = '';
+  S.activeSymbol = '';
+  if (S.scheme === 'C') S.cOverview = true;
+  render({ resetScroll: true });
+});
+
+themeBtn.addEventListener('click', () => {
+  S.dark = !S.dark;
+  document.documentElement.dataset.theme = S.dark ? 'dark' : 'light';
+  render();
+});
+
+window.addEventListener('resize', () => {
+  if (S.scheme !== 'C' || !S.cOverview) requestAnimationFrame(applyZoom);
+});
+
+render({ resetScroll: true });
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 外部程序：Python 解释器 / 脚本文件夹 / CATIA 宏目录（状态与路径由 SettingsView 持有）。 */
+import { Search } from '@element-plus/icons-vue'
 import type { KbStatus } from '../../api/kb'
 import { macroDirText, placeTag } from '../../ui/settingsForm'
 import SettingGroup from './SettingGroup.vue'
@@ -8,6 +9,7 @@ import SettingRow from './SettingRow.vue'
 defineProps<{
   kb: KbStatus | null
   kbBusy: boolean
+  kbScanning: boolean
   kbPython: string
   scriptDir: string
   macroDir: string
@@ -17,6 +19,7 @@ const emit = defineEmits<{
   'update:kbPython': [value: string]
   'update:scriptDir': [value: string]
   'update:macroDir': [value: string]
+  scanEnv: []
   pickPython: []
   saveKbPython: []
   testKbRead: []
@@ -30,13 +33,24 @@ const emit = defineEmits<{
 <template>
   <SettingGroup
     title="知识工程（读 CATIA 参数）"
-    desc="读参数时用这个解释器跑脚本，连上“已经打开”的那份 CATIA。"
+    desc="读参数时用这个解释器跑脚本，连上“已经打开”的那份 CATIA。自动检索：Python 在程序所在目录与当前目录里找，脚本文件夹在数据目录（carre/data）下找。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
         <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
         <path d="m5 7 2 2-2 2M8.5 11H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
+    </template>
+    <template #actions>
+      <el-button
+        size="small"
+        :icon="Search"
+        :loading="kbScanning"
+        title="程序目录 / 当前目录里找 python.exe；数据目录（carre/data）里找 .py 脚本文件夹"
+        @click="emit('scanEnv')"
+      >
+        自动检索
+      </el-button>
     </template>
     <SettingRow
       label="Python 解释器"

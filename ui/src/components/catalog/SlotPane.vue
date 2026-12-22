@@ -85,6 +85,7 @@ defineExpose({
       :crop-mode="cropOn"
       :crop-marks="cropMarks"
       :revision="revision"
+      :state-key="`${code}/${name}`"
       @rotate="emit('rotate', $event)"
       @crop="emit('crop', $event)"
       @crop-badge="emit('crop-badge', $event)"

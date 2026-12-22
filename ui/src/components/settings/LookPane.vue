@@ -17,6 +17,7 @@ import SettingRow from './SettingRow.vue'
 const props = defineProps<{
   ui?: UiState
   limits?: Limits
+  dark: boolean
   topmost: boolean
   followCursor: boolean
 }>()
@@ -108,7 +109,9 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
       </svg>
     </template>
     <SettingRow label="深色主题" desc="深色配色，夜里对着零件屏幕看图纸不刺眼">
-      <el-switch :model-value="ui?.themeDark" @change="emit('patch', { themeDark: Boolean($event) })" />
+      <!-- 绑 store 而不是 `ui`：`ui` 是进页面时的快照，侧栏的浅 / 深切换不经过设置页，
+           它不会更新，开关就停在旧状态 —— 看起来像「主题没切过去」。 -->
+      <el-switch :model-value="dark" @change="emit('patch', { themeDark: Boolean($event) })" />
     </SettingRow>
     <SettingRow label="窗口置顶" desc="总浮在别的程序前面，方便对着 CATIA 抄参数（Ctrl+T 也能切）">
       <!-- 绑 store 而不是 `ui`：`ui` 是进页面时的快照，Ctrl+T 或侧栏按钮改完之后

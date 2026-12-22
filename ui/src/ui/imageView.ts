@@ -44,6 +44,23 @@ export interface Rect extends Point {
   h: number
 }
 
+/**
+ * 指针事件的 `clientX / clientY` → 画布本地 CSS 像素。
+ *
+ * 页面字号会通过 CSS `zoom` 缩放整个内容区；这时 `getBoundingClientRect()` 拿到的是
+ * 缩放后的尺寸，而 canvas 的绘图坐标仍是本地 CSS 像素。两者差一个缩放比，不除的话
+ * 十字光标、放大镜和裁剪框都会按比例跑在鼠标前面。
+ */
+export function clientToCanvas(
+  client: Point,
+  bounds: { left: number; top: number; width: number; height: number },
+  canvas: Size
+): Point {
+  const sx = canvas.w > 0 && bounds.width > 0 ? bounds.width / canvas.w : 1
+  const sy = canvas.h > 0 && bounds.height > 0 ? bounds.height / canvas.h : 1
+  return { x: (client.x - bounds.left) / sx, y: (client.y - bounds.top) / sy }
+}
+
 /** 图心在画布上的位置。 */
 export function viewCenter(frame: ViewFrame): Point {
   return { x: frame.cw / 2 + frame.tx, y: frame.ch / 2 + frame.ty }

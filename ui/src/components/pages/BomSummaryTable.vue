@@ -129,8 +129,8 @@ const props = defineProps<{
 /* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
 .asm {
   flex: none;
-  font-size: 9px;
-  line-height: 1.4;
+  font-size: inherit;
+  line-height: 1.2;
   padding: 1px 4px;
   border-radius: 3px;
   color: var(--muted);

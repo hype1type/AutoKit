@@ -11,7 +11,7 @@
  */
 import type { BomRow, ConnectorRow, DrawingProps, RevisionEntry } from '../../api/harness'
 import type { DrawingMeta } from '../drawingSheet'
-import { paletteFor } from './boardDraw'
+import { paletteFor } from './boardPalette'
 import type { PinViewRow } from './pinTable'
 import { WIRE_COLOR_CODES } from '../harnessWire'
 import { sheetCss } from './sheetStyle'

@@ -27,56 +27,6 @@
   accent-color: var(--accent);
 }
 
-/* 接插件显示模式：端子线 / 原理图 */
-.hb-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--color-surface-subtle, var(--bg));
-  flex: 0 0 auto;
-}
-.hb-mode-switch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 23px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.hb-mode-switch button:hover {
-  color: var(--text);
-}
-.hb-mode-switch button.active {
-  background: var(--accent, #4a69bd);
-  color: #fff;
-  font-weight: 600;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.hb-mode-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  flex: 0 0 auto;
-}
-.hb-mode-dot.terminal {
-  background: currentColor;
-}
-.hb-mode-dot.schematic {
-  background: transparent;
-}
-
 /* 结构编辑条 */
 .hb-editbar {
   display: flex;
@@ -395,6 +345,70 @@
   color: var(--muted);
 }
 
+/* 护套孔位表（检查器只读） */
+.hb-pin-block {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.hb-pin-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  background: var(--color-surface-subtle, var(--bg));
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.hb-pin-title em {
+  font-style: normal;
+  font-weight: 500;
+}
+.hb-pin-table-wrap {
+  max-height: 260px;
+  overflow: auto;
+}
+.hb-pin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.hb-pin-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 7px;
+  background: var(--color-surface-subtle, var(--bg));
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+.hb-pin-table td {
+  padding: 4px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  color: var(--text);
+  vertical-align: middle;
+}
+.hb-pin-table tr:last-child td {
+  border-bottom: 0;
+}
+.hb-pin-table td.mono {
+  font-family: var(--font-mono, Consolas, monospace);
+}
+.hb-pin-color {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong, var(--border));
+  vertical-align: -1px;
+}
+
 /* 舞台 */
 .hb-stage {
   position: relative;
@@ -405,8 +419,14 @@
   cursor: grab;
 }
 .hb-stage.panning,
-.hb-stage.panning .hb-scene-svg {
+.hb-stage.panning .hb-scene-svg,
+.hb-stage.panning .hb-legacy-canvas {
   cursor: grabbing;
+}
+.hb-stage .hb-legacy-canvas {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 .hb-scene-svg {
   width: 100%;

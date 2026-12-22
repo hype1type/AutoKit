@@ -61,6 +61,11 @@ import {
 } from '../../ui/bom'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
+import {
+  bomViewStateOf,
+  rememberBomViewState,
+  type BomView
+} from '../../ui/bomViewState'
 import BomPathTable from './BomPathTable.vue'
 import BomSummaryTable from './BomSummaryTable.vue'
 import BomTreeTable from './BomTreeTable.vue'
@@ -69,6 +74,10 @@ const props = defineProps<{
   modelValue: unknown
   /** 只读（查看视图）：不给「读取」按钮，表照样能看 */
   readonly?: boolean
+  /** 打印纸面 / 导出 PDF：不把读取警告印到纸上，并沿用界面上当前看法与折叠状态 */
+  print?: boolean
+  /** 界面状态键（页面 + 条目 + 块）：界面实例写、打印实例读，保证 PDF 跟着屏幕走 */
+  stateKey?: string
   /** 模板配置的选项：BOM 是 `[列标题, 候选值...]`；空数组 = 老模板，不显示下拉列 */
   options?: string[]
 }>()
@@ -99,8 +108,11 @@ const busy = ref(false)
 
 // ---- 三种看法 ----
 
+/** 打印实例沿用导出前屏幕上那个 BOM 块正在看的页签与折叠层，不擅自改成全展开。 */
+const savedView = props.print && props.stateKey ? bomViewStateOf(props.stateKey) : undefined
+
 /** 结构 / 汇总 / 路径。老清单没有 `结构` 字段，只能看汇总（也就没有路径）。 */
-const view = ref<'tree' | 'summary' | 'path'>('tree')
+const view = ref<BomView>(savedView?.view ?? 'tree')
 const showTree = computed(() => view.value === 'tree' && hasTree.value)
 /** 路径页也是从树上摊出来的：没有树就没有路径可核。 */
 const showPath = computed(() => view.value === 'path' && hasTree.value)
@@ -111,16 +123,48 @@ const pathRows = computed(() => pathRowsOf(tree.value))
 const hasPaths = computed(() => bomHasPaths(tree.value))
 
 /** 折叠状态按位置路径记（节点没有稳定 id）。 */
-const treeOpen = ref<Record<string, boolean>>({})
+const treeOpen = ref<Record<string, boolean>>(savedView ? { ...savedView.open } : {})
 const treeRows = computed(() => visibleTree(tree.value, treeOpen.value))
 
-// 换一份清单（重读 / 切条目）就回到默认展开，别把上一个条目的折叠状态带过来
+// 换一份清单（重读 / 切条目）就回到默认展开，别把上一个条目的折叠状态带过来。
+// 打印实例如果读到了界面存下的快照，第一轮保留快照里的折叠层。
+let keepSavedOpen = savedView !== undefined
 watch(
   () => value.value.结构,
   () => {
+    if (keepSavedOpen) {
+      keepSavedOpen = false
+      return
+    }
     treeOpen.value = defaultOpen(tree.value)
   },
   { immediate: true }
+)
+
+// 界面实例（非打印）每次切换页签或折叠树都记一笔，导出 PDF 时纸面按这份状态画。
+watch(
+  () => [view.value, treeOpen.value] as const,
+  () => {
+    if (props.print || !props.stateKey) return
+    rememberBomViewState(props.stateKey, { view: view.value, open: treeOpen.value })
+  },
+  { immediate: true, deep: true }
+)
+
+// 同一条目表单被复用到另一条记录时，切回那条记录上次看的页签 / 折叠状态。
+watch(
+  () => props.stateKey,
+  (next, prev) => {
+    if (props.print || next === prev) return
+    const saved = next ? bomViewStateOf(next) : undefined
+    if (saved) {
+      view.value = saved.view
+      treeOpen.value = { ...saved.open }
+    } else {
+      view.value = 'tree'
+      treeOpen.value = defaultOpen(tree.value)
+    }
+  }
 )
 
 function toggleRow(row: TreeRow) {
@@ -168,9 +212,8 @@ const warns = computed(() => value.value.警告 ?? [])
  * 两条以上就折成一行，**查看态也一样** —— 只读时警告多起来同样会把表压下去，
  * 而查看态正是核对的时候，更需要能收起来。
  *
- * 打印稿仍然要全列（纸上没有地方点，`N 条提示` 不能代替警告本身）：
- * 折起只是 CSS `.warn-list.folded { display: none }`，`PrintSheet.vue` 里的
- * `.print-overlay` 规则会把它重新显示出来，所以打印不依赖「有没有折」。
+ * 打印稿（PDF 导出）直接忽略警告：警告只是读取时的排查提示，不是清单内容，
+ * 而且长警告会把纸面撑出大片空白。模板同样用 `v-if="!print"` 不渲染。
  */
 const warnFoldable = computed(() => warns.value.length > 1)
 const warnOpen = ref(false)
@@ -297,7 +340,7 @@ async function readNow() {
 </script>
 
 <template>
-  <div class="bom" :class="{ wide: view === 'path', 'has-tag': tagConfig }">
+  <div class="bom" :class="{ 'has-tag': tagConfig }">
     <div class="head card-head">
       <div class="card-title">
         <span class="doc-icon" aria-hidden="true">
@@ -363,9 +406,9 @@ async function readNow() {
 
     <!-- 读取 / 合并时发现的问题（同名不同件、读不出的实例）：一条一行，别咽掉。
          两条以上默认折成一行（警告多了表就没地方了），点开看全部；悬停也能看到全文。
-         折起用的是 class 而不是 v-if：打印稿要能把折起的重新显示出来（见 §注释） -->
+         PDF 导出时忽略警告，不渲染。 -->
     <button
-      v-if="warnFoldable"
+      v-if="warnFoldable && !print"
       type="button"
       class="warn-toggle"
       :aria-expanded="warnOpen"
@@ -376,7 +419,7 @@ async function readNow() {
       <span>{{ warnOpen ? '收起提示' : `${warns.length} 条提示` }}</span>
     </button>
     <div
-      v-if="warns.length > 0"
+      v-if="warns.length > 0 && !print"
       class="warn-list"
       :class="{ folded: warnFoldable && !warnOpen }"
     >

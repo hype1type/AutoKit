@@ -325,15 +325,15 @@ onBeforeUnmount(() => {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex: none;
   max-width: 78px;
-  height: 21px;
-  padding: 0 4px 0 7px;
-  border-radius: 4px;
+  height: 19px;
+  padding: 0 4px 0 6px;
+  border-radius: 3px;
   background: var(--tone-bg);
   color: var(--tone-fg);
-  font-size: 11px;
+  font-size: inherit;
   line-height: 1;
   white-space: nowrap;
   border: 1px solid transparent;
@@ -350,13 +350,13 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
   color: currentColor;
   opacity: 0.55;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
 }
 
@@ -367,14 +367,14 @@ onBeforeUnmount(() => {
 
 .more-chip {
   flex: none;
-  height: 21px;
-  padding: 0 6px;
+  height: 19px;
+  padding: 0 5px;
   display: inline-flex;
   align-items: center;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--b-chip-bg, var(--row-hover));
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: inherit;
   line-height: 1;
   white-space: nowrap;
 }
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 3px;
   color: var(--b-faint, var(--muted));
-  font-size: 11px;
+  font-size: inherit;
   opacity: 0.72;
   transition: opacity 0.12s ease, color 0.12s ease;
   white-space: nowrap;
@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
 }
 
 .placeholder .plus {
-  font-size: 14px;
+  font-size: 1.15em;
   line-height: 1;
   margin-top: -1px;
 }

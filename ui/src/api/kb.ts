@@ -18,6 +18,17 @@ export const kbStatus = () => call<KbStatus>('kb_status')
 /** 设定解释器路径（后端会先校验文件存在）。 */
 export const kbSetPython = (path: string) => call<string>('kb_set_python', { path })
 
+/** 自动检索当前目录的结果（找不到的项为 null）。 */
+export interface PythonEnvScan {
+  searched: string[]
+  pythonPath: string | null
+  scriptDir: string | null
+  scriptCount: number
+}
+
+/** 扫描程序目录 / 当前目录里的 python.exe，以及数据目录下的 .py 脚本文件夹。 */
+export const pythonEnvScan = () => call<PythonEnvScan>('python_env_scan')
+
 /** 一个 CATPart 读回来的知识工程参数。 */
 export interface KbPart {
   fileName: string

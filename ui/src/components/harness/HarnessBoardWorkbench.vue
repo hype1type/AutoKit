@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * 线束图画板（现代线束图）：
+ * 线束图画板（现代线束图 · 单一 SVG 画板引擎）：
  *
- * - 用公共画板内核（视口 / 拖动 / 框选 / 小地图 / 标尺 / 导出）承载 `buildHarnessScene` 场景；
- * - 接插件两种显示模式：`端子线`（护套孔位 + 彩色端子引线 + 汇总线）/ `原理图`（孔位表，孔格标线号 / 信号）；
- * - 走向编辑并入同一张图：`结构编辑` 打开后拖节点挂到目标节点下、改段长 / 来源 / 方向、段中插分支点、增删节点；
- *   普通模式拖节点只调整版面（自动保存到 ui_extra），连线实时跟着重算。
+ * - 唯一主视图「端子接线」：护套正视图孔位 → 彩色端子引线 → 汇总线 → 黑色主干 / 吊线 /
+ *   分支环 / 并接点；主干粗细按断面变化，走线用 SVG 直接绘制，不再使用旧 Canvas 渲染；
+ * - 孔位标注是端子接线上的显示层：孔号 / 线号 / 信号可一键显隐，选中护套时检查器给出完整孔位表；
+ * - 结构编辑并入本视图：拖接插件 / 分支点到另一个节点上改上级，改段长 / 来源 / 方向，
+ *   段中插分支点、增删节点；保存后按新结构重算整张线束图。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -33,31 +34,37 @@ import { listElectric, type PartRow } from '../../api/electric'
 import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import { useTreeDraft } from '../../composables/useTreeDraft'
 import { useBoardViewport } from '../../composables/useBoardViewport'
-import { useBoardDrag } from '../../composables/useBoardDrag'
 import { useBoardMarquee } from '../../composables/useBoardMarquee'
 import { boardDrawingKind, resolveDrawingMeta, type DrawingMetaSource } from '../../ui/drawingSheet'
-import type { BoardMenuItem } from '../../ui/boardMenu'
+import type { ContextMenuRow } from '../../ui/contextMenu'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { attachIssue, parentOf, TREE_KINDS } from '../../ui/harnessTree'
 import { branchOptionsOf, featureOptionsOf } from '../../ui/harnessBoard/boardCanvasInfo'
-import { wireTraceOfWire } from '../../ui/harnessBoard/wireTrace'
+import { diagramFrameOf } from '../../ui/harnessBoard/diagramDocument'
+import { BOARD_GRID_STEP, computeGuideSnap, emptyGuides, gridSnapDelta, type BoardGuides, type BoardRect } from '../../ui/boardArrange'
+import {
+  buildHarnessSchematicBoard,
+  harnessBoardLayoutKey,
+  normalizeHarnessBoardLayout,
+  type HarnessBoardLayout,
+  type HarnessSchematicBoard,
+  type SchematicNodeSummary,
+  type SchematicPoint
+} from '../../ui/harnessBoard/schematicModel'
 import {
   buildHarnessScene,
-  cleanPositions,
-  type HarnessSceneEdge,
-  type HarnessSceneNode,
   type HarnessSceneInput,
   type HarnessScope
 } from '../../ui/harnessBoard/scene'
+import { pinViewRows, pinsOfSet, type PinViewRow } from '../../ui/harnessBoard/pinTable'
 import { errorText } from '../../api/ipc'
 import { confirmAction, toastError, toastOk } from '../../ui/feedback'
 import { schematicPalette } from '../../ui/schematicStyle'
 import { wireColorHex } from '../../ui/domainColors'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
+import ContextMenu from '../common/ContextMenu.vue'
 import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
-import HarnessSceneNodeCard from './HarnessSceneNode.vue'
-import SchematicBoardContextMenu from '../schematic/SchematicBoardContextMenu.vue'
-import SchematicBoardEdge from '../schematic/SchematicBoardEdge.vue'
+import HarnessSchematicLayer from './HarnessSchematicLayer.vue'
 import SchematicBoardMinimap from '../schematic/SchematicBoardMinimap.vue'
 import SchematicBoardRulers from '../schematic/SchematicBoardRulers.vue'
 
@@ -85,10 +92,16 @@ const dark = ref(false)
 const full = ref(false)
 const metaOpen = ref(false)
 const showRulers = ref(true)
+const showGrid = ref(true)
 const showMinimap = ref(true)
+/** 拖动节点时的对齐参考线（画板世界坐标，由拖动逻辑实时更新）。 */
+const guides = ref<BoardGuides>(emptyGuides())
 const editStructure = ref(false)
-/** 接插件显示模式：端子线（默认）/ 原理图孔位表。 */
-const displayMode = ref<'terminal' | 'schematic'>('terminal')
+/** 孔位标注：控制孔号 / 线号 / 端子代号文字，关闭只保留孔格、线色和端子线。 */
+const showPinLabels = ref(true)
+const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
+/** 单线追踪时其它元素的处理方式：极浅淡显 / 隐藏其余 / 只留端点。 */
+const wireMode = ref<'faint' | 'hide' | 'solo'>('faint')
 
 const connectors = ref<ConnectorRow[]>([])
 const pinRows = ref<PinSetRow[]>([])
@@ -98,6 +111,10 @@ const terminals = ref<PartRow[]>([])
 const grounds = ref<GroundRow[]>([])
 const fuses = ref<FuseRow[]>([])
 const drawingSource = ref<DrawingMetaSource>({})
+
+/** 人工拖动后的节点位置与并接点锚点（按线束持久化在 ui_extra）。 */
+const layoutPositions = ref<Record<string, SchematicPoint>>({})
+const spliceAnchors = ref<Record<string, string>>({})
 
 const {
   nodes,
@@ -147,17 +164,7 @@ const scope = computed<HarnessScope>(() => {
   return { kind: 'all' }
 })
 
-/** 版面坐标单独存 ui_extra；拖动中的预览也进场景，所以连线跟着实时重算。 */
-const positionOverrides = ref<Record<string, { x: number; y: number }>>({})
-const dragPositions = ref<Record<string, { x: number; y: number }>>({})
-const layoutKey = computed(() => `harness-board-layout:${props.harnessId}`)
-const displayKey = computed(() => `harness-board-display:${props.harnessId}`)
-
-const mergedPositions = computed(() => ({
-  ...positionOverrides.value,
-  ...dragPositions.value
-}))
-
+/** 公共 scene 仍用于顶部摘要统计，不再参与画布拾取（拾取统一用新模型节点 key）。 */
 const sceneInput = computed<HarnessSceneInput>(() => ({
   connectors: connectors.value,
   pins: pinRows.value,
@@ -165,95 +172,76 @@ const sceneInput = computed<HarnessSceneInput>(() => ({
   splices: spliceRows.value,
   tree: treeDoc.value
 }))
+const scene = computed(() => buildHarnessScene(sceneInput.value, { scope: scope.value }))
 
-const scene = computed(() =>
-  buildHarnessScene(sceneInput.value, { positions: mergedPositions.value, scope: scope.value })
+/** 原理图式线束图模型：自动布局 + 人工位置覆盖 + 并接锚点覆盖，统一由新画板引擎绘制。 */
+const topoBoard = computed<HarnessSchematicBoard>(() =>
+  buildHarnessSchematicBoard(
+    {
+      connectors: connectors.value,
+      pins: pinRows.value,
+      tree: treeDoc.value,
+      wires: wireRows.value,
+      splices: spliceRows.value
+    },
+    {
+      scope: scope.value,
+      positions: layoutPositions.value,
+      spliceAnchors: spliceAnchors.value,
+      grounds: grounds.value,
+      linkStyle: linkStyle.value
+    }
+  )
 )
-const positions = computed(() => scene.value.positions)
-const bounds = computed(() => scene.value.bounds)
+const liveFrame = computed(() => diagramFrameOf(topoBoard.value.bounds))
+/** 拖动期间锁住图纸框，避免节点移动导致画幅伸缩时整张图在屏幕上来回跳。 */
+const dragFrame = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
+const topoFrame = computed(() => dragFrame.value ?? liveFrame.value)
+const topoBounds = computed(() => ({
+  width: Math.max(1, topoFrame.value.x2 - topoFrame.value.x1),
+  height: Math.max(1, topoFrame.value.y2 - topoFrame.value.y1)
+}))
+const bounds = computed(() => topoBounds.value)
 const palette = computed(() => schematicPalette(dark.value && !exporting.value))
+
+/** 画布选中对象统一从节点 key / 边 id 派生：检查器 / 结构编辑 / 高亮共用同一份状态。 */
+type TopoPick = { kind: 'house' | 'branch' | 'splice' | 'edge' | 'ground' | 'float'; id: string }
 
 const selection = ref<{ kind: 'node' | 'edge' | 'pin'; key?: string; id?: string; pin?: string } | null>(null)
 const selectedNodeKeys = ref<string[]>([])
 const selectedEdgeId = ref('')
 const selectedPinKey = ref('')
 const selectedWireId = ref('')
-const lockedKeys = ref<string[]>([])
 const selectedNodeKey = computed(() => selectedNodeKeys.value[selectedNodeKeys.value.length - 1] ?? '')
-const nodeByKey = computed(() => new Map(scene.value.nodes.map((node) => [node.key, node])))
+const nodeByKey = computed(() => new Map(topoBoard.value.nodes.map((node) => [node.key, node])))
 
-const selectedNode = computed<HarnessSceneNode | null>(
+const selectedNode = computed<SchematicNodeSummary | null>(
   () => (selectedNodeKey.value ? nodeByKey.value.get(selectedNodeKey.value) ?? null : null)
 )
-const selectedEdge = computed<HarnessSceneEdge | null>(
-  () => (selectedEdgeId.value ? scene.value.edges.find((edge) => edge.segmentId === selectedEdgeId.value) ?? null : null)
-)
+
+const topoPick = computed<TopoPick | null>(() => {
+  if (selectedEdgeId.value) return { kind: 'edge', id: selectedEdgeId.value }
+  const node = selectedNode.value
+  if (!node) return null
+  if (node.kind === 'connector') return { kind: 'house', id: node.id }
+  if (node.kind === 'branch') return { kind: 'branch', id: node.id }
+  if (node.kind === 'splice') return { kind: 'splice', id: node.id }
+  if (node.kind === 'ground') return { kind: 'ground', id: node.id }
+  return { kind: 'float', id: node.id }
+})
 
 const selectedTreeNode = computed<TreeNodeRow | null>(() => {
   const node = selectedNode.value
-  if (!node || !node.nodeId || node.kind === 'splice') return null
-  return nodes.value.find((item) => item.id === node.nodeId) ?? null
+  if (!node) return null
+  const treeId = node.kind === 'connector' ? node.treeNodeId : node.kind === 'branch' ? node.id : ''
+  if (treeId === '') return null
+  return nodes.value.find((item) => item.id === treeId) ?? null
 })
 
 const selectedTreeSegment = computed(() => {
-  const edge = selectedEdge.value
-  if (!edge) return null
-  return segments.value.find((item) => item.id === edge.segmentId) ?? null
+  if (!selectedEdgeId.value) return null
+  return segments.value.find((item) => item.id === selectedEdgeId.value) ?? null
 })
-
-const tracedWire = computed(() => wireRows.value.find((wire) => wire.id === selectedWireId.value) ?? null)
-const tracing = computed(() => tracedWire.value !== null)
-const activeTrace = computed(() => {
-  const wire = tracedWire.value
-  if (!wire) return null
-  return wireTraceOfWire(wire, {
-    wires: wireRows.value,
-    pinSets: pinRows.value,
-    connectors: connectors.value,
-    splices: spliceRows.value,
-    tree: treeDoc.value
-  })
-})
-const traceSegmentIds = computed<Set<string>>(() => activeTrace.value?.focus.segments ?? new Set<string>())
-const traceNodeKeys = computed<Set<string> | null>(() => {
-  const trace = activeTrace.value
-  if (!trace) return null
-  const keys = new Set<string>()
-  for (const edge of scene.value.edges) {
-    if (traceSegmentIds.value.has(edge.segmentId)) {
-      keys.add(edge.fromKey)
-      keys.add(edge.toKey)
-    }
-  }
-  for (const node of scene.value.nodes) {
-    if (node.connectorId && trace.focus.pins.has(node.connectorId)) keys.add(node.key)
-    if (node.kind === 'splice' && node.nodeId && trace.splices.has(node.nodeId)) keys.add(node.key)
-  }
-  return keys
-})
-const activeWireIds = computed(() => activeTrace.value?.wireIds ?? [])
-
-function edgeColor(edge: HarnessSceneEdge): string {
-  const trace = activeTrace.value
-  if (trace && traceSegmentIds.value.has(edge.segmentId) && trace.color) {
-    return wireColorHex(trace.color, palette.value.dark) || palette.value.accent
-  }
-  return ''
-}
-function edgeLabelVisible(edge: HarnessSceneEdge): boolean {
-  if (!tracing.value) return true
-  return traceSegmentIds.value.has(edge.segmentId)
-}
-function nodeDimmed(node: HarnessSceneNode): boolean {
-  const keys = traceNodeKeys.value
-  return keys ? !keys.has(node.key) : false
-}
-function edgeFocused(edge: HarnessSceneEdge): boolean {
-  return selectedEdgeId.value === edge.segmentId || traceSegmentIds.value.has(edge.segmentId)
-}
-function edgeDimmed(edge: HarnessSceneEdge): boolean {
-  return tracing.value && !traceSegmentIds.value.has(edge.segmentId)
-}
 
 const allIssues = computed(() =>
   dirty.value
@@ -283,9 +271,67 @@ const checkIssues = computed<CheckIssue[]>(() => {
   })
 })
 
-const sceneMinimapNodes = computed(() =>
-  scene.value.nodes.map((node) => ({ key: node.key, kind: node.kind, width: node.width, height: node.height }))
+const topoSelectedHouseId = computed(() => (topoPick.value?.kind === 'house' ? topoPick.value.id : ''))
+const topoSelectedHouse = computed(() =>
+  topoPick.value?.kind === 'house' ? topoBoard.value.houses.find((item) => item.id === topoPick.value?.id) ?? null : null
 )
+const topoSelectedBranch = computed(() =>
+  topoPick.value?.kind === 'branch' ? topoBoard.value.branches.find((item) => item.id === topoPick.value?.id) ?? null : null
+)
+const topoSelectedSplice = computed(() =>
+  topoPick.value?.kind === 'splice' ? topoBoard.value.splices.find((item) => item.id === topoPick.value?.id) ?? null : null
+)
+const topoSelectedGround = computed(() =>
+  topoPick.value?.kind === 'ground' ? topoBoard.value.grounds.find((item) => item.id === topoPick.value?.id) ?? null : null
+)
+const topoSelectedFloat = computed(() =>
+  topoPick.value?.kind === 'float' ? topoBoard.value.floats.find((item) => item.id === topoPick.value?.id) ?? null : null
+)
+const topoSelectedRun = computed(() =>
+  topoPick.value?.kind === 'edge' ? topoBoard.value.runs.find((item) => item.id === topoPick.value?.id) ?? null : null
+)
+/** 选中护套的只读孔位表：在检查器里保留线号 / 线色 / 端子代号，不占一个独立模式。 */
+const selectedHousePinRows = computed<PinViewRow[]>(() => {
+  const house = topoSelectedHouse.value
+  if (!house) return []
+  const connector = connectors.value.find((item) => item.id === house.id)
+  if (!connector) return []
+  const pins = pinsOfSet(pinRows.value.find((set) => set.connector === connector.id))
+  return pinViewRows(connector, pins, wireRows.value, connectors.value, spliceRows.value, pinRows.value)
+})
+
+const topoFlagged = computed<Set<string>>(() => {
+  const set = new Set<string>()
+  for (const issue of checkIssues.value) {
+    if (issue.level !== 'error') continue
+    for (const id of issue.connectors) set.add(id)
+  }
+  return set
+})
+
+/** 小地图 / 框选直接用新模型节点。 */
+const topoMinimapNodes = computed(() =>
+  topoBoard.value.nodes.map((node) => ({
+    key: node.key,
+    kind: node.kind,
+    width: node.w,
+    height: node.h
+  }))
+)
+const topoMinimapPositions = computed<Record<string, { x: number; y: number }>>(() => {
+  const { x1, y1 } = topoFrame.value
+  const out: Record<string, { x: number; y: number }> = {}
+  for (const node of topoBoard.value.nodes) {
+    out[node.key] = { x: node.x - x1, y: node.y - y1 }
+  }
+  return out
+})
+const topoMinimapSelected = computed(() => selectedNodeKeys.value)
+const topoMarqueeNodes = computed(() =>
+  topoBoard.value.nodes.map((node) => ({ key: node.key, width: node.w, height: node.h }))
+)
+const topoMarqueePositions = computed<Record<string, { x: number; y: number }>>(() => topoMinimapPositions.value)
+
 const sceneViewBox = computed(() =>
   exporting.value
     ? `0 0 ${bounds.value.width} ${bounds.value.height}`
@@ -306,12 +352,12 @@ const summaryText = computed(() => {
   return parts.join(' · ')
 })
 
-function nodeKindLabel(node: HarnessSceneNode): string {
+function nodeKindLabel(node: SchematicNodeSummary): string {
   if (node.kind === 'connector') return '接插件节点'
   if (node.kind === 'branch') return '分支点'
   if (node.kind === 'splice') return '并接点'
-  if (node.kind === 'fixed') return '固定点'
-  return '过孔 / 走向节点'
+  if (node.kind === 'ground') return '搭铁'
+  return '悬空 / 未接端'
 }
 function wireColor(wire: WireRow): string {
   return wireColorHex(wire.color, palette.value.dark) || palette.value.wireFallback || palette.value.borderStrong
@@ -347,61 +393,14 @@ const {
   marqueeBox: () => marqueeBoxRef.value,
   zoom: () => zoom.value,
   pan: () => pan.value,
-  nodes: () => scene.value.nodes,
-  positions: () => positions.value,
-  selectedKeys: () => selectedNodeKeys.value,
-  setSelection: (keys, primary) => {
-    setNodeSelection(keys, primary)
-  },
+  nodes: () => topoMarqueeNodes.value,
+  positions: () => topoMarqueePositions.value,
+  selectedKeys: () => topoMinimapSelected.value,
+  setSelection: (keys, primary) => selectNodeKeys(keys, primary),
   onBlankGesture: () => {
-    selectedEdgeId.value = ''
-    selectedPinKey.value = ''
-    selectedWireId.value = ''
+    clearSelection()
   }
 })
-
-const { begin: beginNodeDrag, cancel: cancelNodeDrag } = useBoardDrag({
-  zoom: () => zoom.value,
-  pan: () => pan.value,
-  setPan: (next) => {
-    pan.value = next
-  },
-  stage: () => stageRef.value,
-  nodes: () => scene.value.nodes.map((node) => ({ key: node.key, width: node.width, height: node.height })),
-  positions: () => positions.value,
-  onBegin: () => {
-    contextMenu.value = null
-    suppressBlankClick = true
-  },
-  onPreview: (updates) => {
-    dragPositions.value = updates
-  },
-  onFinish: (updates) => {
-    const next = { ...positionOverrides.value }
-    for (const [key, point] of Object.entries(updates)) next[key] = point
-    positionOverrides.value = next
-    dragPositions.value = {}
-    void persistPositions()
-    window.setTimeout(() => {
-      suppressBlankClick = false
-    }, 0)
-  }
-})
-
-function persistPositions(): Promise<void> {
-  if (!props.harnessId) return Promise.resolve()
-  return uiExtraSet(layoutKey.value, positionOverrides.value).then(
-    () => undefined,
-    () => undefined
-  )
-}
-
-function setDisplayMode(mode: 'terminal' | 'schematic'): void {
-  if (displayMode.value === mode) return
-  displayMode.value = mode
-  contextMenu.value = null
-  if (props.harnessId) void uiExtraSet(displayKey.value, mode).catch(() => undefined)
-}
 
 function toggleEditStructure(): void {
   if (props.readonly) return
@@ -416,35 +415,7 @@ function syncTheme(): void {
 
 function measureAndFit(): void {
   measureStage()
-  if (scope.value.kind === 'all') {
-    fitView()
-    return
-  }
-  const w = stageSize.value.w
-  const h = stageSize.value.h
-  const visible = scene.value.nodes
-  if (visible.length === 0) {
-    fitView()
-    return
-  }
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const node of visible) {
-    minX = Math.min(minX, node.x)
-    minY = Math.min(minY, node.y)
-    maxX = Math.max(maxX, node.x + node.width)
-    maxY = Math.max(maxY, node.y + node.height)
-  }
-  const bw = Math.max(1, maxX - minX)
-  const bh = Math.max(1, maxY - minY)
-  const z = Math.min(1, Math.max(0.22, Math.min((w - 40) / bw, (h - 40) / bh)))
-  zoom.value = Math.round(z * 100) / 100
-  pan.value = {
-    x: (w - bw * zoom.value) / 2 - minX * zoom.value,
-    y: (h - bh * zoom.value) / 2 - minY * zoom.value
-  }
+  fitView()
 }
 
 function onResize(): void {
@@ -477,8 +448,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   cancelMarquee()
   cancelPan()
-  cancelNodeDrag()
   cancelReparentDrag()
+  cancelNodeMove()
 })
 
 let loadSeq = 0
@@ -490,20 +461,21 @@ async function loadData(): Promise<void> {
     pinRows.value = []
     wireRows.value = []
     spliceRows.value = []
-    positionOverrides.value = {}
+    layoutPositions.value = {}
+    spliceAnchors.value = {}
     sceneReset()
     return
   }
   loading.value = true
   try {
-    const [doc, tree, wireDoc, terminalList, power, stored, storedDisplay] = await Promise.all([
+    const layoutKey = harnessBoardLayoutKey(props.harnessId)
+    const [doc, tree, wireDoc, terminalList, power, rawLayout] = await Promise.all([
       loadHarness(props.harnessId),
       harnessTree(props.harnessId),
       harnessWires(props.harnessId),
       listElectric('', '端子').catch(() => []),
       harnessPower().catch(() => null),
-      uiExtraGet<unknown>(layoutKey.value).catch(() => null),
-      uiExtraGet<unknown>(displayKey.value).catch(() => null)
+      uiExtraGet<HarnessBoardLayout>(layoutKey).catch(() => null)
     ])
     if (seq !== loadSeq) return
     connectors.value = doc.connectors
@@ -513,17 +485,15 @@ async function loadData(): Promise<void> {
     terminals.value = terminalList
     grounds.value = power?.grounds.map((item) => ({ ...item.ground })) ?? []
     fuses.value = power?.fuses.map((item) => ({ ...item.fuse })) ?? []
+    const loadedLayout = normalizeHarnessBoardLayout(rawLayout ?? null)
+    layoutPositions.value = loadedLayout.positions ?? {}
+    spliceAnchors.value = loadedLayout.spliceAnchors ?? {}
     drawingSource.value = {
       code: doc.code,
       name: doc.name,
       drawings: doc.drawings,
       drawingProps: doc.drawingProps,
       revisions: doc.revisions
-    }
-    positionOverrides.value = cleanPositions(stored)
-    dragPositions.value = {}
-    if (storedDisplay === 'terminal' || storedDisplay === 'schematic') {
-      displayMode.value = storedDisplay
     }
     load(tree)
     // 数据换了：之前选中的节点 / 段可能不在了
@@ -554,6 +524,7 @@ function sceneReset(): void {
   selectedWireId.value = ''
   contextMenu.value = null
   cancelReparentDrag()
+  cancelNodeMove()
 }
 
 // ───────────────────────────── 选中 / 定位 ─────────────────────────────
@@ -565,37 +536,64 @@ function clearSelection(clearWire = true): void {
   if (clearWire) selectedWireId.value = ''
 }
 
-function selectNode(key: string): void {
+/** 新画板拾取 → 统一选中态（检查器 / 结构编辑 / 高亮共用）。 */
+function selectTopoPick(pick: TopoPick): void {
+  if (pick.kind === 'edge') {
+    pickEdge(pick.id)
+    return
+  }
+  const key =
+    pick.kind === 'house'
+      ? `house:${pick.id}`
+      : pick.kind === 'splice'
+        ? `splice:${pick.id}`
+        : pick.kind === 'ground'
+          ? topoBoard.value.grounds.find((item) => item.id === pick.id)?.key ?? ''
+          : pick.kind === 'float'
+            ? topoBoard.value.floats.find((item) => item.id === pick.id)?.key ?? ''
+            : `branch:${pick.id}`
+  if (key === '' || !nodeByKey.value.has(key)) {
+    selection.value = null
+    selectedNodeKeys.value = []
+    selectedEdgeId.value = ''
+    selectedPinKey.value = ''
+    selectedWireId.value = ''
+    return
+  }
+  selectNodeByKey(key, true)
+}
+
+function selectNodeByKey(key: string, notify = true): void {
   const node = nodeByKey.value.get(key)
   if (!node) return
-  if (!selectedNodeKeys.value.includes(key)) setNodeSelection([key], key)
-  selection.value = { kind: 'node', key }
+  selectedNodeKeys.value = [key]
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  if (node.connectorId) emit('pick', node.connectorId)
+  selectedWireId.value = ''
+  selection.value = { kind: 'node', key }
+  if (notify && node.kind === 'connector') emit('pick', node.id)
 }
 
-function onScenePin(key: string, pin: string): void {
-  selectNode(key)
-  selectedPinKey.value = `${key}#${pin}`
-}
-
-function setNodeSelection(keys: string[], primary?: string): void {
+/** 框选 / 多选：统一收进节点 key 列表。 */
+function selectNodeKeys(keys: string[], primary?: string): void {
   const unique = [...new Set(keys)].filter((key) => nodeByKey.value.has(key))
   selectedNodeKeys.value = unique
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
+  selectedWireId.value = ''
   if (unique.length === 0) {
-    if (selection.value?.kind === 'node') selection.value = null
+    selection.value = null
     return
   }
   const key = primary && unique.includes(primary) ? primary : unique[unique.length - 1]
   selection.value = { kind: 'node', key }
+  const node = nodeByKey.value.get(key)
+  if (node?.kind === 'connector') emit('pick', node.id)
 }
 
 function pickEdge(id: string): void {
   if (!id) return
-  const edge = scene.value.edges.find((item) => item.segmentId === id)
+  const edge = topoBoard.value.edges.find((item) => item.id === id)
   if (!edge) return
   selectedNodeKeys.value = []
   selectedPinKey.value = ''
@@ -604,21 +602,37 @@ function pickEdge(id: string): void {
   selection.value = { kind: 'edge', id }
 }
 
-function traceWireId(id: string): void {
+function traceWireId(id: string, center = true): void {
   if (!id) return
   const wire = wireRows.value.find((item) => item.id === id)
   if (!wire) return
-  selectedWireId.value = selectedWireId.value === id ? '' : id
-  if (!selectedWireId.value) return
+  // 重复点击同一根线 = 取消追踪（Esc / 空白同理）。
+  if (selectedWireId.value === id) {
+    selectedWireId.value = ''
+    return
+  }
+  selectedWireId.value = id
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  const node = scene.value.nodes.find(
-    (item) => item.connectorId === wire.fromConnector || item.connectorId === wire.toConnector
-  )
-  if (node) {
-    selectedNodeKeys.value = [node.key]
-    selection.value = { kind: 'node', key: node.key }
-    centerOnPoint({ x: node.x + node.width / 2, y: node.y + node.height / 2 })
+  const path = topoBoard.value.wireById.get(id)
+  const connectorId =
+    wire.fromConnector ||
+    wire.toConnector ||
+    path?.from.connectorId ||
+    path?.to.connectorId ||
+    ''
+  const house = connectorId !== '' ? topoBoard.value.houses.find((item) => item.id === connectorId) : undefined
+  if (house) {
+    selectedNodeKeys.value = [house.key]
+    selection.value = { kind: 'node', key: house.key }
+    emit('pick', house.id)
+  } else {
+    selectedNodeKeys.value = []
+    selection.value = null
+  }
+  if (center && path) {
+    if (zoom.value < 0.7) zoom.value = 0.7
+    centerOnPoint(topoLocal(path.labelAt.x, path.labelAt.y))
   }
 }
 
@@ -629,42 +643,32 @@ function centerOnPoint(point: { x: number; y: number }): void {
   pan.value = { x: w / 2 - point.x * zoom.value, y: h / 2 - point.y * zoom.value }
 }
 
-function centerOnEdge(edge: HarnessSceneEdge): void {
-  const pts = edge.points
-  if (pts.length === 0) return
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const pt of pts) {
-    minX = Math.min(minX, pt.x)
-    maxX = Math.max(maxX, pt.x)
-    minY = Math.min(minY, pt.y)
-    maxY = Math.max(maxY, pt.y)
-  }
-  centerOnPoint({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 })
+/** 图纸世界坐标 → 画板纸面局部坐标（减去图框左上角）。 */
+function topoLocal(x: number, y: number): { x: number; y: number } {
+  return { x: x - topoFrame.value.x1, y: y - topoFrame.value.y1 }
 }
 
 function focusEdge(id: string): void {
-  const edge = scene.value.edges.find((item) => item.segmentId === id)
+  if (!segments.value.some((item) => item.id === id)) return
+  selectTopoPick({ kind: 'edge', id })
+  const edge = topoBoard.value.edges.find((item) => item.id === id)
   if (!edge) return
-  pickEdge(id)
   if (zoom.value < 0.7) zoom.value = 0.7
-  centerOnEdge(edge)
+  centerOnPoint(topoLocal(edge.mid.x, edge.mid.y))
 }
 
 function focusConnector(connectorId: string): void {
-  const node = scene.value.nodes.find((item) => item.connectorId === connectorId)
-  if (!node) return
-  setNodeSelection([node.key], node.key)
+  const house = topoBoard.value.houses.find((item) => item.id === connectorId)
+  if (!house) return
+  selectTopoPick({ kind: 'house', id: house.id })
   if (zoom.value < 0.7) zoom.value = 0.7
-  centerOnPoint({ x: node.x + node.width / 2, y: node.y + node.height / 2 })
+  centerOnPoint(topoLocal(house.cx, house.cy))
   emit('pick', connectorId)
 }
 
 function selectAll(): void {
-  const keys = scene.value.nodes.map((node) => node.key)
-  setNodeSelection(keys, keys[keys.length - 1])
+  const keys = topoBoard.value.houses.map((house) => house.key)
+  selectNodeKeys(keys, keys[keys.length - 1])
 }
 
 function clearSelectionOnBlank(): void {
@@ -676,39 +680,199 @@ function clearSelectionOnBlank(): void {
 }
 
 let suppressBlankClick = false
+let suppressNodeClick = false
+
+// ───────────────────────────── 版面持久化 / 重置 ─────────────────────────────
+async function persistLayout(): Promise<void> {
+  if (!props.harnessId) return
+  const payload: HarnessBoardLayout = {}
+  if (Object.keys(layoutPositions.value).length > 0) payload.positions = { ...layoutPositions.value }
+  if (Object.keys(spliceAnchors.value).length > 0) payload.spliceAnchors = { ...spliceAnchors.value }
+  const value = payload.positions || payload.spliceAnchors ? payload : null
+  try {
+    await uiExtraSet(harnessBoardLayoutKey(props.harnessId), value)
+  } catch (err) {
+    toastError(err, '保存版面')
+  }
+}
+
+const hasLayoutOverride = computed(
+  () => Object.keys(layoutPositions.value).length > 0 || Object.keys(spliceAnchors.value).length > 0
+)
 
 async function resetLayout(): Promise<void> {
-  positionOverrides.value = {}
-  dragPositions.value = {}
-  await persistPositions()
+  if (!hasLayoutOverride.value) return
+  const ok = await confirmAction('恢复自动排版？\n人工拖动的节点位置与并接锚点会清空，可再手动拖回。', {
+    title: '重置版面',
+    confirmText: '恢复自动排版'
+  })
+  if (!ok) return
+  layoutPositions.value = {}
+  spliceAnchors.value = {}
+  dragFrame.value = null
+  await persistLayout()
+  clearSelection()
   await nextTick()
   measureAndFit()
+  toastOk('已恢复自动排版')
 }
 
-function toggleLockSelection(): void {
-  if (selectedNodeKeys.value.length === 0) return
-  const set = new Set(lockedKeys.value)
-  const allLocked = selectedNodeKeys.value.every((key) => set.has(key))
-  for (const key of selectedNodeKeys.value) {
-    if (allLocked) set.delete(key)
-    else set.add(key)
+async function resetNodePosition(key: string): Promise<void> {
+  if (!(key in layoutPositions.value)) return
+  const next = { ...layoutPositions.value }
+  delete next[key]
+  layoutPositions.value = next
+  await persistLayout()
+}
+
+// ───────────────────────────── 普通拖动：移动节点（连线自动跟随重排） ─────────────────────────────
+interface MoveDragState {
+  key: string
+  startX: number
+  startY: number
+  origin: SchematicPoint
+  width: number
+  height: number
+  active: boolean
+}
+let moveState: MoveDragState | null = null
+
+/** 节点中心的最终落点换算成画板世界坐标里的节点矩形（含对齐吸附修正量）。 */
+function dragRectOf(key: string, center: SchematicPoint, width: number, height: number): BoardRect {
+  return { key, x: center.x - width / 2, y: center.y - height / 2, width, height }
+}
+
+function onNodeMove(event: PointerEvent): void {
+  const state = moveState
+  if (!state) return
+  const dist = Math.abs(event.clientX - state.startX) + Math.abs(event.clientY - state.startY)
+  if (!state.active && dist < 4) return
+  state.active = true
+  suppressNodeClick = true
+  suppressBlankClick = true
+  const dx = (event.clientX - state.startX) / zoom.value
+  const dy = (event.clientY - state.startY) / zoom.value
+  const raw: SchematicPoint = { x: state.origin.x + dx, y: state.origin.y + dy }
+  // 与原理图画板同一套行为：拖动中靠近其它节点的左/中/右、顶/中/底时吸附加对齐参考线；Alt 绕过。
+  if (event.altKey) {
+    guides.value = emptyGuides()
+    layoutPositions.value = { ...layoutPositions.value, [state.key]: raw }
+    return
   }
-  lockedKeys.value = [...set]
+  const moving = dragRectOf(state.key, raw, state.width, state.height)
+  const stationary = topoBoard.value.nodes
+    .filter((node) => node.key !== state.key)
+    .map((node) => ({ key: node.key, x: node.x, y: node.y, width: node.w, height: node.h }))
+  const snap = computeGuideSnap([moving], stationary, 6 / Math.max(0.01, zoom.value))
+  guides.value = snap.guides
+  layoutPositions.value = {
+    ...layoutPositions.value,
+    [state.key]: { x: raw.x + snap.dx, y: raw.y + snap.dy }
+  }
 }
 
-// ───────────────────────────── 节点拖动：版面排版 / 改上级 ─────────────────────────────
+function onNodeMoveUp(event: PointerEvent): void {
+  const state = moveState
+  window.removeEventListener('pointermove', onNodeMove)
+  window.removeEventListener('pointerup', onNodeMoveUp)
+  window.removeEventListener('pointercancel', onNodeMoveUp)
+  moveState = null
+  if (state?.active) {
+    const point = layoutPositions.value[state.key]
+    if (point && !event.altKey) {
+      // 松手按 5px 网格吸附（已经有对齐参考线的轴跳过，避免把刚对齐好的位置拽走）。
+      const finalRect = dragRectOf(state.key, point, state.width, state.height)
+      const adjust = gridSnapDelta([finalRect], BOARD_GRID_STEP, guides.value.x.length > 0, guides.value.y.length > 0)
+      if (adjust.dx !== 0 || adjust.dy !== 0) {
+        layoutPositions.value = {
+          ...layoutPositions.value,
+          [state.key]: { x: point.x + adjust.dx, y: point.y + adjust.dy }
+        }
+      }
+    }
+    guides.value = emptyGuides()
+    const frozen = dragFrame.value
+    dragFrame.value = null
+    if (frozen) {
+      // 图层坐标系原点随图框左上角移动：用平移量抵消，松手后图不变位置、图框再自然生长。
+      const next = liveFrame.value
+      pan.value = {
+        x: pan.value.x - (next.x1 - frozen.x1) * zoom.value,
+        y: pan.value.y - (next.y1 - frozen.y1) * zoom.value
+      }
+    }
+    void persistLayout()
+  } else {
+    guides.value = emptyGuides()
+    dragFrame.value = null
+  }
+  window.setTimeout(() => {
+    suppressBlankClick = false
+  }, 0)
+  if (state?.active) {
+    // 拖动松手后浏览器还会补一个 click：留一小段时间窗吃掉它，避免把刚拖过的节点当成单击。
+    window.setTimeout(() => {
+      suppressNodeClick = false
+    }, 140)
+  }
+  if (state?.active) event.preventDefault()
+}
+
+function cancelNodeMove(): void {
+  if (!moveState) return
+  window.removeEventListener('pointermove', onNodeMove)
+  window.removeEventListener('pointerup', onNodeMoveUp)
+  window.removeEventListener('pointercancel', onNodeMoveUp)
+  moveState = null
+  dragFrame.value = null
+  guides.value = emptyGuides()
+  suppressBlankClick = false
+  suppressNodeClick = false
+}
+
+function startMoveNode(key: string, event: PointerEvent): void {
+  const node = nodeByKey.value.get(key)
+  if (!node) return
+  suppressBlankClick = true
+  dragFrame.value = liveFrame.value
+  guides.value = emptyGuides()
+  moveState = {
+    key,
+    startX: event.clientX,
+    startY: event.clientY,
+    origin: { x: node.cx, y: node.cy },
+    width: node.w,
+    height: node.h,
+    active: false
+  }
+  window.addEventListener('pointermove', onNodeMove)
+  window.addEventListener('pointerup', onNodeMoveUp)
+  window.addEventListener('pointercancel', onNodeMoveUp)
+}
+
+function treeIdOfNodeKey(key: string): string {
+  const node = nodeByKey.value.get(key)
+  if (!node) return ''
+  if (node.kind === 'connector') return node.treeNodeId
+  if (node.kind === 'branch') return node.id
+  return ''
+}
+
+// ───────────────────────────── 结构编辑：拖到另一个节点上改上级 ─────────────────────────────
 interface ReparentDragState {
   key: string
   nodeId: string
   startX: number
   startY: number
-  origX: number
-  origY: number
   active: boolean
   targetKey: string
+  targetNodeId: string
 }
 let reparentState: ReparentDragState | null = null
 const reparent = ref<{ key: string; targetKey: string } | null>(null)
+/** 拖动中的光标位置（图层世界坐标），给新画板图层画十字反馈。 */
+const diagramGhost = ref<SchematicPoint | null>(null)
+const reparentTargetKey = computed(() => reparent.value?.targetKey ?? '')
 
 function worldPoint(event: MouseEvent): { x: number; y: number } {
   const rect = stageRef.value?.getBoundingClientRect()
@@ -719,24 +883,32 @@ function worldPoint(event: MouseEvent): { x: number; y: number } {
   }
 }
 
-function reparentTargetAt(point: { x: number; y: number }, sourceKey: string): string {
-  const source = nodeByKey.value.get(sourceKey)
-  if (!source?.nodeId) return ''
-  for (const candidate of scene.value.nodes) {
-    if (candidate.key === sourceKey || !candidate.nodeId || candidate.kind === 'splice') continue
-    const pad = 8
+/** 指针换算到图层世界坐标（纸面坐标 + 图框左上角偏移）。 */
+function layerPoint(event: MouseEvent): SchematicPoint {
+  const point = worldPoint(event)
+  return { x: point.x + topoFrame.value.x1, y: point.y + topoFrame.value.y1 }
+}
+
+function reparentTargetAtDiagram(
+  point: SchematicPoint,
+  sourceNodeId: string
+): { key: string; treeNodeId: string } | null {
+  const pad = 8
+  for (const node of topoBoard.value.nodes) {
+    if (node.kind !== 'connector' && node.kind !== 'branch') continue
+    if (node.treeNodeId === '' || node.treeNodeId === sourceNodeId) continue
     if (
-      point.x < candidate.x - pad ||
-      point.x > candidate.x + candidate.width + pad ||
-      point.y < candidate.y - pad ||
-      point.y > candidate.y + candidate.height + pad
+      point.x < node.x - pad ||
+      point.x > node.x + node.w + pad ||
+      point.y < node.y - pad ||
+      point.y > node.y + node.h + pad
     ) {
       continue
     }
-    if (attachIssue(nodes.value, segments.value, source.nodeId, candidate.nodeId) !== null) continue
-    return candidate.key
+    if (attachIssue(nodes.value, segments.value, sourceNodeId, node.treeNodeId) !== null) continue
+    return { key: node.key, treeNodeId: node.treeNodeId }
   }
-  return ''
+  return null
 }
 
 function onReparentMove(event: PointerEvent): void {
@@ -745,16 +917,13 @@ function onReparentMove(event: PointerEvent): void {
   const dist = Math.abs(event.clientX - state.startX) + Math.abs(event.clientY - state.startY)
   if (!state.active && dist < 4) return
   state.active = true
-  const point = worldPoint(event)
-  dragPositions.value = {
-    [state.key]: {
-      x: state.origX + (event.clientX - state.startX) / zoom.value,
-      y: state.origY + (event.clientY - state.startY) / zoom.value
-    }
-  }
-  const targetKey = reparentTargetAt(point, state.key)
-  state.targetKey = targetKey
-  reparent.value = { key: state.key, targetKey }
+  suppressBlankClick = true
+  const point = layerPoint(event)
+  const hit = reparentTargetAtDiagram(point, state.nodeId)
+  state.targetKey = hit?.key ?? ''
+  state.targetNodeId = hit?.treeNodeId ?? ''
+  reparent.value = { key: state.key, targetKey: state.targetKey }
+  diagramGhost.value = point
 }
 
 function onReparentUp(event: PointerEvent): void {
@@ -764,15 +933,21 @@ function onReparentUp(event: PointerEvent): void {
   window.removeEventListener('pointercancel', onReparentUp)
   reparentState = null
   reparent.value = null
-  dragPositions.value = {}
+  diagramGhost.value = null
   window.setTimeout(() => {
     suppressBlankClick = false
   }, 0)
-  if (!state || !state.active) return
-  if (event.type === 'pointercancel' || !state.targetKey) return
-  const target = nodeByKey.value.get(state.targetKey)
-  if (!target?.nodeId) return
-  const issue = move(state.nodeId, target.nodeId)
+  if (state?.active) {
+    window.setTimeout(() => {
+      suppressNodeClick = false
+    }, 140)
+  }
+  if (!state || !state.active) {
+    suppressNodeClick = false
+    return
+  }
+  if (event.type === 'pointercancel' || state.targetNodeId === '') return
+  const issue = move(state.nodeId, state.targetNodeId)
   if (issue) toastError(issue, '改上级')
 }
 
@@ -783,130 +958,271 @@ function cancelReparentDrag(): void {
   window.removeEventListener('pointercancel', onReparentUp)
   reparentState = null
   reparent.value = null
-  dragPositions.value = {}
+  diagramGhost.value = null
+  suppressBlankClick = false
+  suppressNodeClick = false
 }
 
-function onNodePointerDown(event: PointerEvent, key: string): void {
-  if (exporting.value || panning.value || event.button !== 0) return
-  if (marqueeMode.value || event.shiftKey) return
+function startDiagramReparent(key: string, event: PointerEvent): void {
+  if (!editStructure.value || props.readonly || exporting.value || panning.value) return
+  if (event.button !== 0 || marqueeMode.value || event.shiftKey) return
   event.stopPropagation()
+  event.preventDefault()
   contextMenu.value = null
-  const node = nodeByKey.value.get(key)
-  if (!node) return
-  let keys = selectedNodeKeys.value
-  if (!keys.includes(key)) {
-    setNodeSelection([key], key)
-    keys = [key]
-  } else {
-    selection.value = { kind: 'node', key }
+  const nodeId = treeIdOfNodeKey(key)
+  if (nodeId === '') return
+  suppressBlankClick = true
+  suppressNodeClick = true
+  reparentState = {
+    key,
+    nodeId,
+    startX: event.clientX,
+    startY: event.clientY,
+    active: false,
+    targetKey: '',
+    targetNodeId: ''
   }
-
-  // 结构编辑模式：拖动节点 = 挂到目标节点下面（改上级），连线实时重排。
-  if (editStructure.value) {
-    if (props.readonly || !node.nodeId || node.kind === 'splice') return
-    event.preventDefault()
-    suppressBlankClick = true
-    reparentState = {
-      key,
-      nodeId: node.nodeId,
-      startX: event.clientX,
-      startY: event.clientY,
-      origX: node.x,
-      origY: node.y,
-      active: false,
-      targetKey: ''
-    }
-    window.addEventListener('pointermove', onReparentMove)
-    window.addEventListener('pointerup', onReparentUp)
-    window.addEventListener('pointercancel', onReparentUp)
-    return
-  }
-
-  const movable = keys.filter((item) => !lockedKeys.value.includes(item))
-  if (movable.length === 0) return
-  beginNodeDrag(event, movable)
+  window.addEventListener('pointermove', onReparentMove)
+  window.addEventListener('pointerup', onReparentUp)
+  window.addEventListener('pointercancel', onReparentUp)
 }
 
-function onNodeDoubleClick(key: string): void {
-  const node = nodeByKey.value.get(key)
-  if (!node) return
-  if (!editStructure.value && !node.connectorId && !props.readonly) {
-    editStructure.value = true
+// ───────────────────────────── 图层次数回调 ─────────────────────────────
+function onLayerPickNode(key: string): void {
+  if (suppressNodeClick) {
+    suppressNodeClick = false
     return
   }
-  if (node.connectorId) focusConnector(node.connectorId)
+  selectNodeByKey(key, true)
+}
+
+function onLayerPin(connectorId: string, pinNo: string): void {
+  const house = topoBoard.value.houses.find((item) => item.id === connectorId)
+  if (!house) return
+  selectedNodeKeys.value = [house.key]
+  selectedEdgeId.value = ''
+  selectedWireId.value = ''
+  selectedPinKey.value = `${house.key}#${pinNo}`
+  selection.value = { kind: 'pin', key: house.key, pin: pinNo }
+  emit('pick', connectorId)
+}
+
+function onLayerEdge(id: string): void {
+  selectTopoPick({ kind: 'edge', id })
+}
+
+function onLayerWire(wireId: string): void {
+  if (!wireId) return
+  traceWireId(wireId, false)
+}
+
+function onLayerNodePointerDown(payload: { key: string; event: PointerEvent }): void {
+  const { key, event } = payload
+  if (event.button !== 0 || exporting.value || panning.value) return
+  if (event.shiftKey || marqueeMode.value) return
+  event.preventDefault()
+  contextMenu.value = null
+  selectNodeByKey(key, true)
+  if (editStructure.value && !props.readonly && treeIdOfNodeKey(key) !== '') {
+    startDiagramReparent(key, event)
+    return
+  }
+  if (!props.readonly) startMoveNode(key, event)
+}
+
+function onLayerNodeDblClick(key: string): void {
+  const node = nodeByKey.value.get(key)
+  if (node?.kind === 'connector') focusConnector(node.id)
+}
+
+function onLayerContextNode(payload: { key: string; event: MouseEvent }): void {
+  const { key, event } = payload
+  if (exporting.value) return
+  selectNodeByKey(key, true)
+  contextMenu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    nodeKey: key,
+    edgeId: '',
+    wireId: ''
+  }
+}
+
+function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
+  const { id, event } = payload
+  if (exporting.value) return
+  selectTopoPick({ kind: 'edge', id })
+  contextMenu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    nodeKey: '',
+    edgeId: id,
+    wireId: ''
+  }
+}
+
+function onLayerContextWire(payload: { wireId: string; event: MouseEvent }): void {
+  const { wireId, event } = payload
+  if (exporting.value) return
+  if (selectedWireId.value !== wireId) traceWireId(wireId, false)
+  contextMenu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    nodeKey: '',
+    edgeId: '',
+    wireId
+  }
 }
 
 // ───────────────────────────── 右键菜单 / 舞台手势 ─────────────────────────────
-const contextMenu = ref<{ x: number; y: number; nodeKey: string; edgeId: string } | null>(null)
-
-function openNodeContextMenu(event: MouseEvent, key: string): void {
-  if (exporting.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (!selectedNodeKeys.value.includes(key)) setNodeSelection([key], key)
-  contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: key, edgeId: '' }
-}
-
-function openEdgeContextMenu(event: MouseEvent, id: string): void {
-  if (exporting.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  pickEdge(id)
-  contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: '', edgeId: id }
-}
+const contextMenu = ref<{ x: number; y: number; nodeKey: string; edgeId: string; wireId: string } | null>(null)
 
 function openBlankContextMenu(event: MouseEvent): void {
   if (exporting.value) return
   event.preventDefault()
-  contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: '', edgeId: '' }
+  contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: '', edgeId: '', wireId: '' }
 }
 
-const contextItems = computed<BoardMenuItem[]>(() => {
+function onStageContextMenu(event: MouseEvent): void {
+  if (exporting.value) return
+  openBlankContextMenu(event)
+}
+
+function nodeDisplayName(treeId: string): string {
+  const node = nodes.value.find((item) => item.id === treeId)
+  if (!node) return treeId
+  const connector = node.connector ? connectors.value.find((item) => item.id === node.connector) : undefined
+  return node.name || connector?.code || connector?.name || node.id
+}
+
+const contextItems = computed<ContextMenuRow[]>(() => {
   const menu = contextMenu.value
   if (!menu) return []
   if (menu.nodeKey) {
-    const items: BoardMenuItem[] = [
-      { id: 'center', label: '居中显示' },
-      { id: 'toggle-lock', label: selectedNodeKeys.value.every((key) => lockedKeys.value.includes(key)) ? '解锁节点' : '锁定节点' }
-    ]
-    if (editStructure.value && !props.readonly) {
+    const node = nodeByKey.value.get(menu.nodeKey)
+    const items: ContextMenuRow[] = [{ kind: 'center', label: '居中显示' }]
+    if (menu.nodeKey in layoutPositions.value) {
+      items.push({ kind: 'reset-node-pos', label: '恢复自动位置' })
+    }
+    if (node?.kind === 'splice' && !props.readonly) {
+      const splice = topoBoard.value.splices.find((item) => item.id === node.id)
+      const anchorOptions: ContextMenuRow[] = topoBoard.value.nodes
+        .filter((item) => item.kind === 'branch' || (item.kind === 'connector' && item.treeNodeId !== ''))
+        .map((item) => ({
+          kind: `reanchor:${node.id}:${item.treeNodeId}`,
+          label: item.label || item.treeNodeId,
+          hint: item.kind === 'connector' ? '接插件' : '分支点',
+          checked: splice?.anchorNodeId === item.treeNodeId
+        }))
+      if (anchorOptions.length > 0) {
+        items.push(
+          { separator: true },
+          { kind: 'reanchor-menu', label: '改并接锚点…', children: anchorOptions }
+        )
+      }
+    }
+    if (!props.readonly && node && (node.kind === 'connector' || node.kind === 'branch')) {
+      const treeId = node.kind === 'connector' ? node.treeNodeId : node.id
+      if (treeId !== '') {
+        const currentParent = parentOf(segments.value, treeId)
+        const candidates = nodes.value.filter(
+          (item) => item.id !== treeId && attachIssue(nodes.value, segments.value, treeId, item.id) === null
+        )
+        const reparentOptions: ContextMenuRow[] = [
+          {
+            kind: `reparent:${treeId}:`,
+            label: '作为起点（无上级）',
+            checked: currentParent === null
+          },
+          ...candidates.map((item) => ({
+            kind: `reparent:${treeId}:${item.id}`,
+            label: nodeDisplayName(item.id),
+            hint: item.kind,
+            checked: currentParent === item.id
+          }))
+        ]
+        items.push(
+          { separator: true },
+          { kind: 'reparent-menu', label: '改上级…', children: reparentOptions }
+        )
+      }
+    }
+    if (editStructure.value && !props.readonly && node && (node.kind === 'connector' || node.kind === 'branch')) {
       items.push(
-        { id: 'node-sep', label: '', separator: true },
-        { id: 'add-child', label: '加下级接插件' },
-        { id: 'add-branch', label: '加下级分支点' },
-        { id: 'delete-node', label: '删除节点', danger: true }
+        { separator: true },
+        { kind: 'add-child', label: '加下级接插件' },
+        { kind: 'add-branch', label: '加下级分支点' },
+        { kind: 'delete-node', label: '删除节点', danger: true }
       )
     }
-    items.push({ id: 'node-sep2', label: '', separator: true }, { id: 'clear-selection', label: '取消选择', shortcut: 'Esc' })
+    items.push({ separator: true }, { kind: 'clear-selection', label: '取消选择', hint: 'Esc' })
     return items
   }
   if (menu.edgeId) {
-    const items: BoardMenuItem[] = [{ id: 'center-edge', label: '居中显示' }]
+    const items: ContextMenuRow[] = [{ kind: 'center-edge', label: '居中显示' }]
     if (editStructure.value && !props.readonly) {
       items.push(
-        { id: 'edge-sep', label: '', separator: true },
-        { id: 'split-edge', label: '段中插分支点' },
-        { id: 'delete-edge', label: '断开此段', danger: true }
+        { separator: true },
+        { kind: 'split-edge', label: '段中插分支点' },
+        { kind: 'delete-edge', label: '断开此段', danger: true }
       )
     }
-    items.push({ id: 'edge-sep2', label: '', separator: true }, { id: 'clear-selection', label: '取消选择', shortcut: 'Esc' })
+    items.push({ separator: true }, { kind: 'clear-selection', label: '取消选择', hint: 'Esc' })
     return items
   }
+  if (menu.wireId) {
+    return [
+      { kind: 'cancel-wire-trace', label: '取消单线追踪', hint: 'Esc' },
+      { separator: true },
+      { kind: 'clear-selection', label: '取消选择', hint: 'Esc' }
+    ]
+  }
   return [
-    { id: 'fit', label: '适应窗口', shortcut: '0' },
-    { id: 'reset-layout', label: '重置版面' },
-    { id: 'toggle-minimap', label: showMinimap.value ? '隐藏小地图' : '显示小地图' },
-    { id: 'blank-sep', label: '', separator: true },
-    { id: 'select-all', label: '全选', shortcut: 'Ctrl+A' },
-    { id: 'clear-selection', label: '取消选择', shortcut: 'Esc' }
+    { kind: 'fit', label: '适应窗口', hint: '0' },
+    { kind: 'toggle-grid', label: showGrid.value ? '隐藏网格' : '显示网格' },
+    { kind: 'toggle-minimap', label: showMinimap.value ? '隐藏小地图' : '显示小地图' },
+    ...(hasLayoutOverride.value && !props.readonly
+      ? [{ separator: true } as ContextMenuRow, { kind: 'reset-layout', label: '重置版面（恢复自动排版）' }]
+      : []),
+    { separator: true },
+    { kind: 'select-all', label: '全选', hint: 'Ctrl+A' },
+    { kind: 'clear-selection', label: '取消选择', hint: 'Esc' }
   ]
 })
+
+function parseScopedId(id: string, prefix: string): [string, string] {
+  const rest = id.slice(prefix.length)
+  const sep = rest.indexOf(':')
+  if (sep < 0) return [rest, '']
+  return [rest.slice(0, sep), rest.slice(sep + 1)]
+}
 
 function onContextPick(id: string): void {
   const menu = contextMenu.value
   contextMenu.value = null
   if (!menu) return
+  if (id.startsWith('reparent:')) {
+    const [sourceId, targetId] = parseScopedId(id, 'reparent:')
+    if (!sourceId) return
+    const issue = targetId === '' ? unparent(sourceId) : move(sourceId, targetId)
+    if (issue) toastError(issue, '改上级')
+    return
+  }
+  if (id.startsWith('reanchor:')) {
+    const [spliceId, treeId] = parseScopedId(id, 'reanchor:')
+    if (!spliceId || !treeId) return
+    spliceAnchors.value = { ...spliceAnchors.value, [spliceId]: treeId }
+    void persistLayout()
+    return
+  }
+  if (id === 'reset-node-pos' && menu.nodeKey) {
+    void resetNodePosition(menu.nodeKey)
+    return
+  }
+  if (id === 'reset-layout') {
+    void resetLayout()
+    return
+  }
   if (id === 'add-branch') {
     addNode('分支点')
     return
@@ -915,13 +1231,9 @@ function onContextPick(id: string): void {
     addNode('接插件')
     return
   }
-  if (id === 'toggle-lock') {
-    toggleLockSelection()
-    return
-  }
   if (id === 'center' && menu.nodeKey) {
     const node = nodeByKey.value.get(menu.nodeKey)
-    if (node) centerOnPoint({ x: node.x + node.width / 2, y: node.y + node.height / 2 })
+    if (node) centerOnPoint(topoLocal(node.cx, node.cy))
     return
   }
   if (id === 'delete-node') {
@@ -929,8 +1241,8 @@ function onContextPick(id: string): void {
     return
   }
   if (id === 'center-edge' && menu.edgeId) {
-    const edge = scene.value.edges.find((item) => item.segmentId === menu.edgeId)
-    if (edge) centerOnEdge(edge)
+    const edge = topoBoard.value.edges.find((item) => item.id === menu.edgeId)
+    if (edge) centerOnPoint(topoLocal(edge.mid.x, edge.mid.y))
     return
   }
   if (id === 'split-edge') {
@@ -941,9 +1253,13 @@ function onContextPick(id: string): void {
     void deleteSelectedEdge()
     return
   }
+  if (id === 'cancel-wire-trace') {
+    selectedWireId.value = ''
+    return
+  }
   if (id === 'select-all') selectAll()
   else if (id === 'fit') measureAndFit()
-  else if (id === 'reset-layout') void resetLayout()
+  else if (id === 'toggle-grid') showGrid.value = !showGrid.value
   else if (id === 'toggle-minimap') showMinimap.value = !showMinimap.value
   else if (id === 'clear-selection') clearSelection()
 }
@@ -996,13 +1312,13 @@ const searchResults = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) return []
   const out: { key: string; label: string; sub: string; nodeKey?: string; edgeId?: string; wireId?: string }[] = []
-  for (const node of scene.value.nodes) {
-    const text = `${node.code} ${node.name} ${node.sub}`.toLowerCase()
+  for (const node of topoBoard.value.nodes) {
+    const text = `${node.label} ${node.sub} ${nodeKindLabel(node)}`.toLowerCase()
     if (!text.includes(query)) continue
     out.push({
       key: `node:${node.key}`,
-      label: `${node.code} · ${node.name}`,
-      sub: node.kind === 'connector' ? '接插件' : node.kind === 'branch' ? '分支点' : node.kind === 'splice' ? '并接点' : '走向节点',
+      label: node.label,
+      sub: nodeKindLabel(node),
       nodeKey: node.key
     })
   }
@@ -1018,13 +1334,29 @@ const searchResults = computed(() => {
   return out.slice(0, 40)
 })
 
+function locateTreeNode(id: string): void {
+  const splice = topoBoard.value.splices.find((item) => item.id === id)
+  if (splice) {
+    selectTopoPick({ kind: 'splice', id: splice.id })
+    centerOnPoint(topoLocal(splice.x, splice.y))
+    return
+  }
+  const boardNode = topoBoard.value.nodes.find(
+    (item) => item.treeNodeId === id || (item.kind === 'branch' && item.id === id)
+  )
+  if (!boardNode) return
+  selectNodeByKey(boardNode.key, true)
+  if (zoom.value < 0.7) zoom.value = 0.7
+  centerOnPoint(topoLocal(boardNode.cx, boardNode.cy))
+}
+
 function locateSearchResult(hit: { nodeKey?: string; edgeId?: string; wireId?: string }): void {
   if (hit.nodeKey) {
     const node = nodeByKey.value.get(hit.nodeKey)
     if (!node) return
-    setNodeSelection([node.key], node.key)
-    centerOnPoint({ x: node.x + node.width / 2, y: node.y + node.height / 2 })
-    if (node.connectorId) emit('pick', node.connectorId)
+    selectNodeByKey(node.key, true)
+    if (zoom.value < 0.7) zoom.value = 0.7
+    centerOnPoint(topoLocal(node.cx, node.cy))
     return
   }
   if (hit.edgeId) {
@@ -1040,12 +1372,20 @@ function addNode(nodeKind: string): void {
   const parentId = selectedTreeNode.value?.id ?? null
   const id = add(nodeKind, parentId)
   selectedEdgeId.value = ''
-  selectedNodeKeys.value = [id]
-  selection.value = { kind: 'node', key: id }
+  selectedPinKey.value = ''
+  selectedWireId.value = ''
   editStructure.value = true
   void nextTick(() => {
-    const node = nodeByKey.value.get(id)
-    if (node) centerOnPoint({ x: node.x + node.width / 2, y: node.y + node.height / 2 })
+    locateTreeNode(id)
+    const boardNode = topoBoard.value.nodes.find(
+      (item) => item.treeNodeId === id || (item.kind === 'branch' && item.id === id)
+    )
+    if (boardNode) {
+      selectNodeByKey(boardNode.key, true)
+    } else {
+      selectedNodeKeys.value = []
+      selection.value = null
+    }
   })
 }
 
@@ -1070,31 +1410,30 @@ async function deleteSelectedNode(): Promise<void> {
 }
 
 async function deleteSelectedEdge(): Promise<void> {
-  const edge = selectedEdge.value
-  if (props.readonly || !edge) return
+  const seg = selectedTreeSegment.value
+  if (props.readonly || !seg) return
   const ok = await confirmAction('断开这条分支段？终点节点会保留并变成新的起点，撤销可以恢复。', {
     title: '断开分支段',
     danger: true,
     confirmText: '断开'
   })
   if (!ok) return
-  unparent(edge.toKey)
+  unparent(seg.to)
   clearSelection()
 }
 
 function splitSelectedEdge(): void {
-  const edge = selectedEdge.value
-  if (props.readonly || !edge) return
-  const at = Math.max(1, Math.round((edge.lengthMm ?? 300) / 2))
-  const issue = split(edge.segmentId, at)
+  const seg = selectedTreeSegment.value
+  if (props.readonly || !seg) return
+  const at = Math.max(1, Math.round((seg.lengthMm ?? 300) / 2))
+  const issue = split(seg.id, at)
   if (issue) {
     toastError(issue, '插入分支点')
     return
   }
   const newId = picked.value?.kind === 'node' ? picked.value.id : ''
   if (newId) {
-    selectedNodeKeys.value = [newId]
-    selection.value = { kind: 'node', key: newId }
+    void nextTick(() => locateTreeNode(newId))
   }
   selectedEdgeId.value = ''
 }
@@ -1267,11 +1606,16 @@ async function exportFile(kindOut: 'svg' | 'png'): Promise<void> {
   contextMenu.value = null
   await nextTick()
   try {
+    if (topoBoard.value.houses.length === 0) {
+      throw new Error('当前范围没有可导出的接插件')
+    }
     const svg = sceneSvgRef.value
     const width = Math.max(1, bounds.value.width)
     const height = Math.max(1, bounds.value.height)
     if (!svg) throw new Error('线束图还没渲染完成')
-    const name = drawingMeta.value.name || props.title || '线束图'
+    let name = drawingMeta.value.name || props.title || '线束图'
+    if (kind.value === 'branch' && branchId.value) name = `线束图-分支-${branchId.value}`
+    else if (kind.value === 'feature' && featureValue.value) name = `线束图-功能-${featureValue.value}`
     if (kindOut === 'svg') await exportSchematicSvg(schematicSvgMarkup(svg, width, height), name)
     else await exportSchematicPng(schematicSvgMarkup(svg, width, height), name, width, height)
   } catch (err) {
@@ -1297,6 +1641,10 @@ function onKeyDown(event: KeyboardEvent): void {
   if (key === 'escape') {
     if (reparentState) {
       cancelReparentDrag()
+      return
+    }
+    if (moveState) {
+      cancelNodeMove()
       return
     }
     clearSelection()
@@ -1328,7 +1676,7 @@ function onKeyDown(event: KeyboardEvent): void {
     if (selectedTreeNode.value) {
       event.preventDefault()
       void deleteSelectedNode()
-    } else if (selectedEdge.value) {
+    } else if (selectedTreeSegment.value) {
       event.preventDefault()
       void deleteSelectedEdge()
     }
@@ -1344,33 +1692,50 @@ function onKeyDown(event: KeyboardEvent): void {
         <span>{{ summaryText }}</span>
       </div>
 
-      <div class="hb-mode-switch" role="group" aria-label="接插件显示模式" title="切换接插件的绘制方式">
-        <button
-          type="button"
-          :class="{ active: displayMode === 'terminal' }"
-          title="护套孔位 + 彩色端子引线 + 汇总线"
-          @click="setDisplayMode('terminal')"
-        >
-          <span class="hb-mode-dot terminal" />
-          端子线
-        </button>
-        <button
-          type="button"
-          :class="{ active: displayMode === 'schematic' }"
-          title="原理图式孔位表：孔格内标线号 / 信号，不画端子引线"
-          @click="setDisplayMode('schematic')"
-        >
-          <span class="hb-mode-dot schematic" />
-          原理图
-        </button>
-      </div>
+      <select
+        v-if="selectedWireId"
+        class="tb-select"
+        v-model="wireMode"
+        title="单线追踪时其它元素的显示方式"
+      >
+        <option value="faint">单线：极浅淡显</option>
+        <option value="hide">单线：隐藏其余</option>
+        <option value="solo">单线：只留端点</option>
+      </select>
+      <button
+        v-if="selectedWireId"
+        type="button"
+        class="tb-btn active"
+        title="取消单线追踪（Esc / 空白点击 / 再点同一根线）"
+        @click="selectedWireId = ''"
+      >
+        取消追踪
+      </button>
+
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ active: showPinLabels }"
+        title="孔位标注：显示 / 隐藏孔号、线号、端子代号与线色文字；关闭后仍保留孔位和线色"
+        @click="showPinLabels = !showPinLabels"
+      >
+        孔位标注
+      </button>
+      <button
+        type="button"
+        class="tb-btn"
+        :title="linkStyle === 'diagonal' ? '当前：斜线走线（分支点直接斜插吊件）；点击改为折线' : '当前：折线走线（先横向再垂直）；点击改为斜线'"
+        @click="linkStyle = linkStyle === 'elbow' ? 'diagonal' : 'elbow'"
+      >
+        {{ linkStyle === 'diagonal' ? '斜线走线' : '折线走线' }}
+      </button>
 
       <button
         type="button"
         class="tb-btn"
         :class="{ active: editStructure }"
         :disabled="readonly"
-        title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点"
+        title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点，全部在端子接线视图完成"
         @click="toggleEditStructure"
       >
         {{ editStructure ? '退出编辑' : '结构编辑' }}
@@ -1438,6 +1803,7 @@ function onKeyDown(event: KeyboardEvent): void {
         框选
       </button>
       <button type="button" class="tb-btn" title="显示 / 隐藏标尺" :class="{ active: showRulers }" @click="showRulers = !showRulers">标尺</button>
+      <button type="button" class="tb-btn" title="显示 / 隐藏网格（拖动松手时按 5px 网格吸附，按住 Alt 绕过）" :class="{ active: showGrid }" @click="showGrid = !showGrid">网格</button>
       <button type="button" class="tb-btn" title="显示 / 隐藏小地图" :class="{ active: showMinimap }" @click="showMinimap = !showMinimap">小地图</button>
       <span class="tb-sep" />
       <button type="button" class="tb-btn" title="缩小" @click="zoomBy(1 / 1.15)">−</button>
@@ -1460,6 +1826,15 @@ function onKeyDown(event: KeyboardEvent): void {
         {{ nodes.length === 0 ? '按接插件铺一版' : '重铺一版' }}
       </button>
       <span class="tb-sep" />
+      <button
+        type="button"
+        class="tb-btn"
+        :disabled="readonly || !hasLayoutOverride"
+        title="清空人工拖动的位置与并接锚点，恢复自动排版"
+        @click="resetLayout"
+      >
+        重置版面
+      </button>
       <button type="button" class="tb-btn" :disabled="readonly || !canUndo" title="撤销（Ctrl+Z）" @click="undo(); clearSelection()">撤销</button>
       <button type="button" class="tb-btn" :disabled="readonly || !canRedo" title="重做（Ctrl+Shift+Z）" @click="redo(); clearSelection()">重做</button>
       <button type="button" class="tb-btn primary" :disabled="readonly || !dirty || saving" @click="saveTree">
@@ -1498,7 +1873,7 @@ function onKeyDown(event: KeyboardEvent): void {
               :key="item.id || item.code"
               type="button"
               class="hb-row"
-              :class="{ active: selectedNode?.connectorId === item.id }"
+              :class="{ active: topoSelectedHouseId === item.id }"
               @click="focusConnector(item.id)"
             >
               <span class="hb-row-main">{{ item.code || '（未编号）' }} · {{ item.name }}</span>
@@ -1516,7 +1891,7 @@ function onKeyDown(event: KeyboardEvent): void {
               :key="item.id"
               type="button"
               class="hb-row"
-              :class="{ active: item.id === selectedEdgeId }"
+              :class="{ active: topoPick?.kind === 'edge' && topoPick.id === item.id }"
               @click="focusEdge(item.id)"
             >
               <span class="hb-row-main">{{ item.label }}</span>
@@ -1552,10 +1927,20 @@ function onKeyDown(event: KeyboardEvent): void {
         </div>
       </aside>
 
-      <section ref="stageRef" class="hb-stage" :class="{ 'is-edit': editStructure, panning }">
+      <section
+        ref="stageRef"
+        class="hb-stage"
+        :class="{ 'is-edit': editStructure, panning }"
+        @pointerdown="onStagePointerDown"
+        @wheel.prevent="onWheel"
+        @contextmenu="onStageContextMenu($event)"
+      >
         <template v-if="!exporting">
           <div v-if="loading" class="hb-mask">正在读线束…</div>
-          <div v-else-if="scene.nodes.length === 0" class="hb-mask hb-mask-card">
+          <div
+            v-else-if="topoBoard.houses.length === 0"
+            class="hb-mask hb-mask-card"
+          >
             <strong>这张线束图还没有可画的节点</strong>
             <span>{{ kind === 'branch' || kind === 'feature' ? '这个范围里没有可画的接插件' : '先按接插件铺一版走向，再拖节点 / 填段长' }}</span>
             <button
@@ -1571,27 +1956,25 @@ function onKeyDown(event: KeyboardEvent): void {
               v-if="!readonly && kind === 'all'"
               type="button"
               class="tb-btn"
-              @click="editStructure = true; addNode('分支点')"
+              @click="addNode('分支点')"
             >
               手动加分支点
             </button>
           </div>
         </template>
 
+        <!-- 统一 SVG 画板舞台：原理图式线束图（新画板引擎，唯一主视图） -->
         <svg
-          v-if="exporting || (!loading && scene.nodes.length > 0)"
+          v-if="exporting || (!loading && topoBoard.houses.length > 0)"
           ref="sceneSvgRef"
-          class="board-svg hb-scene-svg"
+          class="board-svg hb-scene-svg view-schematic-harness"
           :viewBox="sceneViewBox"
           preserveAspectRatio="xMidYMid meet"
-          :data-view="displayMode"
-          @pointerdown="onStagePointerDown"
-          @wheel.prevent="onWheel"
-          @contextmenu="openBlankContextMenu"
+          data-view="schematic-harness"
         >
           <defs>
-            <pattern id="hb-board-dots" width="20" height="20" patternUnits="userSpaceOnUse">
-              <circle cx="1.2" cy="1.2" r="0.9" :fill="palette.borderStrong" opacity="0.38" />
+            <pattern id="hb-board-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M 20 0 L 0 0 0 20" fill="none" :stroke="palette.border" stroke-width="0.7" opacity="0.55" />
             </pattern>
           </defs>
           <rect
@@ -1613,23 +1996,23 @@ function onKeyDown(event: KeyboardEvent): void {
               stroke-width="1.2"
               pointer-events="none"
             />
+            <!-- 网格底纹：只在工作界面显示，导出不画 -->
             <rect
-              x="1"
-              y="1"
-              :width="Math.max(0, bounds.width - 2)"
-              :height="Math.max(0, bounds.height - 2)"
-              fill="url(#hb-board-dots)"
+              v-if="!exporting && showGrid"
+              class="hb-paper-grid"
+              x="0"
+              y="0"
+              :width="bounds.width"
+              :height="bounds.height"
+              fill="url(#hb-board-grid)"
               pointer-events="none"
             />
-
             <g class="hb-scene-title" pointer-events="none">
               <text x="20" y="25" :fill="palette.text" font-size="14" font-weight="700">
                 {{ drawingSource.code || '线束图' }} · {{ drawingSource.name || title || '线束图' }}
               </text>
               <text x="20" y="42" :fill="palette.muted" font-size="10">
-                {{ drawingMeta.kind }} · {{ drawingMeta.sheetSize }} · {{ drawingMeta.scale }} · 单位 {{ drawingMeta.unit }}
-                <template v-if="displayMode === 'schematic'"> · 原理图孔位模式</template>
-                <template v-else> · 端子线模式</template>
+                {{ drawingMeta.kind }} · {{ drawingMeta.sheetSize }} · {{ drawingMeta.scale }} · 单位 {{ drawingMeta.unit }} · 原理图式线束图
               </text>
             </g>
 
@@ -1663,79 +2046,61 @@ function onKeyDown(event: KeyboardEvent): void {
               </text>
             </g>
 
-            <!-- 连线 -->
-            <g
-              v-for="edge in scene.edges"
-              :key="`${edge.key}:halo`"
-              @pointerdown.stop
-              @contextmenu.stop="openEdgeContextMenu($event, edge.segmentId)"
-            >
-              <SchematicBoardEdge
-                :edge="edge"
-                :color="edgeColor(edge)"
-                :label-visible="edgeLabelVisible(edge)"
-                :selected="selectedEdgeId === edge.segmentId"
-                :focused="edgeFocused(edge)"
-                :dimmed="edgeDimmed(edge)"
-                :issue="false"
-                :palette="palette"
-                phase="halo"
+            <!-- 原理图式线束图（新画板 SVG 图层）：全孔位接插件 + 整束端子线 / 单线追踪 + 可拖动节点 -->
+            <g class="hb-diagram-wrap" :transform="`translate(${-topoFrame.x1} ${-topoFrame.y1})`">
+              <HarnessSchematicLayer
+                :board="topoBoard"
+                :frame="topoFrame"
+                :dark="dark && !exporting"
+                :selected-node-key="exporting ? '' : selectedNodeKey"
+                :selected-keys="exporting ? [] : selectedNodeKeys"
+                :selected-edge-id="exporting ? '' : selectedEdgeId"
+                :selected-pin-key="exporting ? '' : selectedPinKey"
+                :selected-wire-id="exporting ? '' : selectedWireId"
+                :wire-mode="wireMode"
+                :show-pin-labels="exporting ? true : showPinLabels"
+                :edit-structure="editStructure && !readonly && !exporting"
+                :reparent-target-key="reparentTargetKey"
+                :drag-ghost="diagramGhost"
+                :flagged="[...topoFlagged]"
+                @pick-node="onLayerPickNode"
+                @pick-pin="onLayerPin"
+                @pick-edge="onLayerEdge"
+                @pick-wire="onLayerWire"
+                @node-pointerdown="onLayerNodePointerDown"
+                @node-dblclick="onLayerNodeDblClick"
+                @context-node="onLayerContextNode"
+                @context-edge="onLayerContextEdge"
+                @context-wire="onLayerContextWire"
               />
+              <!-- 拖动时的对齐参考线（与原理图画板一致） -->
+              <g v-if="!exporting && (guides.x.length || guides.y.length)" class="snap-guides" pointer-events="none">
+                <line
+                  v-for="(x, i) in guides.x"
+                  :key="'hb-guide-x-' + i"
+                  :x1="x"
+                  :y1="topoFrame.y1 - 40"
+                  :x2="x"
+                  :y2="topoFrame.y2 + 40"
+                  :stroke="palette.accent"
+                  stroke-width="1"
+                  stroke-dasharray="5 4"
+                  opacity="0.9"
+                />
+                <line
+                  v-for="(y, i) in guides.y"
+                  :key="'hb-guide-y-' + i"
+                  :x1="topoFrame.x1 - 40"
+                  :y1="y"
+                  :x2="topoFrame.x2 + 40"
+                  :y2="y"
+                  :stroke="palette.accent"
+                  stroke-width="1"
+                  stroke-dasharray="5 4"
+                  opacity="0.9"
+                />
+              </g>
             </g>
-            <g
-              v-for="edge in scene.edges"
-              :key="edge.key"
-              @pointerdown.stop
-              @contextmenu.stop="openEdgeContextMenu($event, edge.segmentId)"
-            >
-              <SchematicBoardEdge
-                :edge="edge"
-                :color="edgeColor(edge)"
-                :label-visible="edgeLabelVisible(edge)"
-                :selected="selectedEdgeId === edge.segmentId"
-                :focused="edgeFocused(edge)"
-                :dimmed="edgeDimmed(edge)"
-                :issue="false"
-                :palette="palette"
-                phase="line"
-                @pick="pickEdge"
-              />
-            </g>
-            <SchematicBoardEdge
-              v-for="edge in scene.edges"
-              :key="`${edge.key}:label`"
-              :edge="edge"
-              :color="edgeColor(edge)"
-              :label-visible="edgeLabelVisible(edge)"
-              :selected="selectedEdgeId === edge.segmentId"
-              :focused="edgeFocused(edge)"
-              :dimmed="edgeDimmed(edge)"
-              :issue="false"
-              :palette="palette"
-              phase="label"
-            />
-
-            <!-- 节点 -->
-            <HarnessSceneNodeCard
-              v-for="node in scene.nodes"
-              :key="node.key"
-              :node="node"
-              :selected="selectedNodeKeys.includes(node.key)"
-              :locked="lockedKeys.includes(node.key)"
-              :selected-pin="selectedPinKey"
-              :selected-wire-id="selectedWireId"
-              :active-wire-ids="activeWireIds"
-              :palette="palette"
-              :dimmed="nodeDimmed(node)"
-              :display-mode="displayMode"
-              :drop-target="reparent?.targetKey === node.key"
-              @click.stop="selectNode(node.key)"
-              @dblclick.stop="onNodeDoubleClick(node.key)"
-              @contextmenu.stop="openNodeContextMenu($event, node.key)"
-              @pointerdown.stop="onNodePointerDown($event, node.key)"
-              @pick-pin="onScenePin"
-              @pick-wire="traceWireId"
-            />
           </g>
         </svg>
 
@@ -1759,32 +2124,29 @@ function onKeyDown(event: KeyboardEvent): void {
         <div ref="marqueeBoxRef" class="marquee-box" aria-hidden="true" :style="{ color: palette.accent }"></div>
 
         <SchematicBoardMinimap
-          v-if="!exporting && showMinimap && scene.nodes.length > 0"
-          :nodes="sceneMinimapNodes"
-          :positions="positions"
-          :bounds="scene.bounds"
+          v-if="!exporting && showMinimap && topoBoard.houses.length > 0"
+          :nodes="topoMinimapNodes"
+          :positions="topoMinimapPositions"
+          :bounds="topoBounds"
           :pan="pan"
           :zoom="zoom"
           :stage-size="stageSize"
           :palette="palette"
-          :selected-keys="selectedNodeKeys"
+          :selected-keys="topoMinimapSelected"
           @center="centerOnPoint"
         />
 
         <div class="stage-hint">
+          <span>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
           <template v-if="editStructure">
-            <span>结构编辑</span>
-            <span>拖节点到另一个节点上＝改上级</span>
+            <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
             <span>拖空白平移 · 滚轮缩放</span>
-            <span>Shift+拖空白框选</span>
-            <span>双击节点看接插件</span>
+            <span>空白 / Esc / 再点同线取消追踪</span>
           </template>
           <template v-else>
-            <span>拖动平移</span>
-            <span>滚轮缩放</span>
-            <span>拖节点调整版面（自动吸附）</span>
-            <span>Shift+拖空白框选</span>
-            <span>点接插件 / 分支段 / 导线看信息</span>
+            <span>拖节点自由排版 · 连线自动重排</span>
+            <span>拖空白平移 · 滚轮缩放</span>
+            <span>右键节点改上级 / 并接锚点 / 恢复自动位置</span>
           </template>
           <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
         </div>
@@ -1795,137 +2157,184 @@ function onKeyDown(event: KeyboardEvent): void {
           <strong>检查器</strong>
           <span v-if="dirty" class="hb-dirty">未保存</span>
         </div>
-        <div class="hb-inspector">
-          <template v-if="selectedNode">
+<div class="hb-inspector">
+          <template v-if="topoSelectedHouse">
             <div class="hb-card">
-              <div class="hb-card-kicker">{{ nodeKindLabel(selectedNode) }}</div>
-              <div class="hb-card-title">{{ selectedNode.code }} · {{ selectedNode.name }}</div>
-              <div class="hb-card-sub">{{ selectedNode.detail || selectedNode.sub }}</div>
+              <div class="hb-card-kicker">接插件护套</div>
+              <div class="hb-card-title">{{ topoSelectedHouse.code }} · {{ topoSelectedHouse.name }}</div>
+              <div class="hb-card-sub">{{ topoSelectedHouse.model || '未填型号' }} · {{ topoSelectedHouse.pins.length }} 孔</div>
             </div>
-
-            <template v-if="selectedNode.kind === 'splice'">
-              <div class="hb-form">
-                <div class="hb-kv"><span>导线数</span><b>{{ selectedNode.splice?.count ?? 0 }}</b></div>
-                <div class="hb-kv"><span>线号</span><b class="mono">{{ selectedNode.splice?.wires.join(' / ') || '—' }}</b></div>
+            <div class="hb-form">
+              <div class="hb-kv"><span>孔位</span><b>{{ topoSelectedHouse.pins.length }}</b></div>
+              <div class="hb-kv"><span>公母</span><b>{{ topoSelectedHouse.gender === 'male' ? '插头' : topoSelectedHouse.gender === 'female' ? '插座' : '—' }}</b></div>
+              <div class="hb-kv"><span>位置</span><b class="mono">{{ Math.round(topoSelectedHouse.cx) }}, {{ Math.round(topoSelectedHouse.cy) }}</b></div>
+            </div>
+            <div v-if="selectedHousePinRows.length > 0" class="hb-pin-block">
+              <div class="hb-pin-title">孔位表 <em>{{ selectedHousePinRows.length }}</em></div>
+              <div class="hb-pin-table-wrap">
+                <table class="hb-pin-table">
+                  <thead>
+                    <tr>
+                      <th>孔</th>
+                      <th>线号</th>
+                      <th>端子代号</th>
+                      <th>线色 / 线径</th>
+                      <th>去向</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in selectedHousePinRows" :key="row.no">
+                      <td class="mono">{{ row.no || '—' }}</td>
+                      <td class="mono">{{ row.wireNo || '—' }}</td>
+                      <td>{{ row.signal || '—' }}</td>
+                      <td>
+                        <template v-if="row.wireNo">
+                          <span
+                            class="hb-pin-color"
+                            :style="{ background: wireColor({ color: row.color, color2: row.color2 } as WireRow) }"
+                          />
+                          {{ row.color || '—' }}
+                          <template v-if="row.wire !== null"> {{ (row.wire / 100).toFixed(2) }} mm²</template>
+                        </template>
+                        <template v-else>—</template>
+                      </td>
+                      <td>{{ row.depart || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              <p class="hb-note">并接点在导线页维护；这里只显示它连了哪些导线。</p>
-            </template>
+            </div>
+            <p v-else class="hb-note">这台接插件还没有孔位表。</p>
+            <p class="hb-note">普通拖动＝移动符号并保存位置；勾选「结构编辑」后拖到另一个节点上＝改上级。孔位标注可用工具栏开关显隐。</p>
+          </template>
 
-            <template v-else-if="selectedTreeNode">
+          <template v-else-if="topoSelectedBranch">
+            <div class="hb-card">
+              <div class="hb-card-kicker">分支点</div>
+              <div class="hb-card-title">{{ topoSelectedBranch.short }} · {{ topoSelectedBranch.name }}</div>
+              <div class="hb-card-sub">
+                分 {{ topoSelectedBranch.own }} · 过 {{ topoSelectedBranch.along }} · 上 {{ topoSelectedBranch.pass }} 根
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="topoSelectedSplice">
+            <div class="hb-card">
+              <div class="hb-card-kicker">并接点</div>
+              <div class="hb-card-title">{{ topoSelectedSplice.name }}</div>
+              <div class="hb-card-sub">
+                进 {{ topoSelectedSplice.incoming }} 根 · 出 {{ topoSelectedSplice.outgoing }} 根 · 位于 {{ topoSelectedSplice.at }}
+              </div>
+            </div>
+            <p class="hb-note">拖动可移动并接点位置；右键可改并接锚点，改锚点后从新锚点沿束中心线重排。并接点在导线页维护。</p>
+          </template>
+
+          <template v-else-if="topoSelectedGround">
+            <div class="hb-card">
+              <div class="hb-card-kicker">搭铁点</div>
+              <div class="hb-card-title">{{ topoSelectedGround.code || topoSelectedGround.ref }}</div>
+              <div class="hb-card-sub">
+                {{ topoSelectedGround.name || '搭铁' }} · {{ topoSelectedGround.place || '未填位置' }}
+              </div>
+            </div>
+            <div class="hb-form">
+              <div class="hb-kv"><span>编号</span><b class="mono">{{ topoSelectedGround.code || topoSelectedGround.ref }}</b></div>
+              <div class="hb-kv"><span>搭铁方式</span><b>{{ topoSelectedGround.kind || '—' }}</b></div>
+              <div class="hb-kv"><span>位置</span><b class="mono">{{ Math.round(topoSelectedGround.x + topoSelectedGround.w / 2) }}, {{ Math.round(topoSelectedGround.y + topoSelectedGround.h / 2) }}</b></div>
+            </div>
+            <p class="hb-note">拖动可移动搭铁符号位置并保存；搭铁点信息在配电页维护。</p>
+          </template>
+
+          <template v-else-if="topoSelectedFloat">
+            <div class="hb-card">
+              <div class="hb-card-kicker">悬空 / 未接端</div>
+              <div class="hb-card-title">{{ topoSelectedFloat.label }}</div>
+              <div class="hb-card-sub">线端未接终端，保留悬空端点</div>
+            </div>
+            <div class="hb-form">
+              <div class="hb-kv"><span>线号</span><b class="mono">{{ topoSelectedFloat.label }}</b></div>
+              <div class="hb-kv"><span>端侧</span><b>{{ topoSelectedFloat.side === 'from' ? '起点端' : '终点端' }}</b></div>
+              <div class="hb-kv"><span>位置</span><b class="mono">{{ Math.round(topoSelectedFloat.x + topoSelectedFloat.w / 2) }}, {{ Math.round(topoSelectedFloat.y + topoSelectedFloat.h / 2) }}</b></div>
+            </div>
+            <p class="hb-note">拖动可移动悬空端点位置并保存；端点关系在导线页维护。</p>
+          </template>
+
+          <template v-else-if="topoSelectedRun">
+            <div class="hb-card">
+              <div class="hb-card-kicker">主干分支段</div>
+              <div class="hb-card-title">{{ topoSelectedRun.id }}</div>
+              <div class="hb-card-sub">
+                {{ topoSelectedRun.wires }} 根 ·
+                {{ topoSelectedRun.lenMm !== null ? `${topoSelectedRun.lenMm} mm` : '长度未填' }}
+                <template v-if="topoSelectedRun.diaMm !== null"> · Ø{{ topoSelectedRun.diaMm }} mm</template>
+              </div>
+            </div>
+            <div class="hb-form">
+              <div class="hb-kv"><span>根数</span><b>{{ topoSelectedRun.wires }}</b></div>
+              <div class="hb-kv"><span>段长</span><b>{{ topoSelectedRun.lenMm !== null ? `${topoSelectedRun.lenMm} mm` : '未填' }}</b></div>
+              <div class="hb-kv"><span>线径</span><b>{{ topoSelectedRun.diaMm !== null ? `Ø${topoSelectedRun.diaMm} mm` : '未填' }}</b></div>
+            </div>
+            <template v-if="selectedTreeSegment">
               <div class="hb-form">
                 <label class="hb-field">
-                  <span>名称</span>
+                  <span>段长（mm）</span>
                   <input
-                    type="text"
-                    :value="selectedTreeNode.name"
+                    type="number"
+                    min="0"
+                    :value="selectedTreeSegment.lengthMm ?? ''"
                     :disabled="readonly"
-                    placeholder="如 分支点 A / 顶灯 1"
-                    @change="onNodeFieldChange('name', $event)"
+                    placeholder="未填"
+                    @change="onEdgeLengthChange"
                   />
                 </label>
-                <label
-                  v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
-                  class="hb-field"
-                >
-                  <span>节点类型</span>
-                  <select :value="selectedTreeNode.kind" :disabled="readonly" @change="onNodeKindChange">
-                    <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
-                  </select>
-                </label>
-                <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
-                  <span>接插件</span>
-                  <select :value="selectedTreeNode.connector" :disabled="readonly" @change="onNodeFieldChange('connector', $event)">
-                    <option value="">（未选）</option>
-                    <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
+                <label class="hb-field">
+                  <span>长度来源</span>
+                  <select :value="selectedTreeSegment.lengthSrc || ''" :disabled="readonly" @change="onEdgeSrcChange">
+                    <option value="">未填</option>
+                    <option value="图纸">图纸</option>
+                    <option value="实测">实测</option>
+                    <option value="估算">估算</option>
                   </select>
                 </label>
                 <label class="hb-field">
-                  <span>上级节点</span>
-                  <select
-                    :value="parentOf(segments, selectedTreeNode.id) ?? ''"
-                    :disabled="readonly || parentOptions.length === 0"
-                    @change="onParentChange(selectedTreeNode.id, $event)"
-                  >
-                    <option value="">（作为起点）</option>
-                    <option v-for="item in parentOptions" :key="item.id" :value="item.id">{{ item.name || item.id }}</option>
+                  <span>走向方向</span>
+                  <select :value="selectedTreeSegment.dir ?? ''" :disabled="readonly" @change="onEdgeDirChange">
+                    <option value="">自动</option>
+                    <option value="上">上</option>
+                    <option value="下">下</option>
+                    <option value="右">右</option>
                   </select>
-                </label>
-                <label class="hb-field">
-                  <span>备注</span>
-                  <input
-                    type="text"
-                    :value="selectedTreeNode.remark ?? ''"
-                    :disabled="readonly"
-                    @change="onNodeFieldChange('remark', $event)"
-                  />
                 </label>
               </div>
               <div v-if="!readonly" class="hb-actions">
-                <button type="button" class="tb-btn" @click="addChildNode('分支点')">加下级分支点</button>
-                <button type="button" class="tb-btn" @click="addChildNode('接插件')">加下级接插件</button>
-                <button type="button" class="tb-btn hb-danger" @click="deleteSelectedNode">删除节点</button>
+                <button
+                  type="button"
+                  class="tb-btn"
+                  :disabled="selectedTreeSegment.lengthMm === null"
+                  title="按段长的一半插入分支点"
+                  @click="splitSelectedEdge"
+                >
+                  段中插分支点
+                </button>
+                <button type="button" class="tb-btn hb-danger" @click="deleteSelectedEdge">断开此段</button>
               </div>
-              <p class="hb-note">结构编辑模式下，也可直接拖这个节点到另一个节点上改上级；连线会实时重排。</p>
             </template>
           </template>
 
-          <template v-else-if="selectedEdge && selectedTreeSegment">
+          <template v-else-if="selectedTreeNode">
             <div class="hb-card">
-              <div class="hb-card-kicker">分支段</div>
-              <div class="hb-card-title">{{ selectedTreeSegment.id }}</div>
-              <div class="hb-card-sub">{{ selectedTreeSegment.from }} → {{ selectedTreeSegment.to }}</div>
-            </div>
-            <div class="hb-form">
-              <label class="hb-field">
-                <span>段长（mm）</span>
-                <input
-                  type="number"
-                  min="0"
-                  :value="selectedTreeSegment.lengthMm ?? ''"
-                  :disabled="readonly"
-                  placeholder="未填"
-                  @change="onEdgeLengthChange"
-                />
-              </label>
-              <label class="hb-field">
-                <span>长度来源</span>
-                <select :value="selectedTreeSegment.lengthSrc || ''" :disabled="readonly" @change="onEdgeSrcChange">
-                  <option value="">未填</option>
-                  <option value="图纸">图纸</option>
-                  <option value="实测">实测</option>
-                  <option value="估算">估算</option>
-                </select>
-              </label>
-              <label class="hb-field">
-                <span>走向方向</span>
-                <select :value="selectedTreeSegment.dir ?? ''" :disabled="readonly" @change="onEdgeDirChange">
-                  <option value="">自动</option>
-                  <option value="上">上</option>
-                  <option value="下">下</option>
-                  <option value="右">右</option>
-                </select>
-              </label>
-            </div>
-            <div v-if="!readonly" class="hb-actions">
-              <button
-                type="button"
-                class="tb-btn"
-                :disabled="selectedTreeSegment.lengthMm === null"
-                title="按段长的一半插入分支点"
-                @click="splitSelectedEdge"
-              >
-                段中插分支点
-              </button>
-              <button type="button" class="tb-btn hb-danger" @click="deleteSelectedEdge">断开此段</button>
+              <div class="hb-card-kicker">{{ selectedNode ? nodeKindLabel(selectedNode) : '走向节点' }}</div>
+              <div class="hb-card-title">{{ selectedTreeNode.name || selectedTreeNode.id }}</div>
+              <div class="hb-card-sub">{{ selectedTreeNode.kind }} · {{ selectedTreeNode.id }}</div>
             </div>
           </template>
 
           <template v-else>
             <div class="hb-card">
               <div class="hb-card-kicker">未选中</div>
-              <div class="hb-card-title">点节点看信息，点分支段改段长</div>
+              <div class="hb-card-title">点接插件看全孔位，点导线看单线走向</div>
               <div class="hb-card-sub">
-                同一张现代线束图画板：接插件可在「端子线 / 原理图」两种显示方式间切换；结构编辑并入本页，保存后按新结构重算。
+                原理图式线束图：接插件按原理图符号画全孔位，默认端子线汇入汇总线与整束主线；点选导线后隐藏总线，从孔位沿束中心线追踪到终点。
               </div>
             </div>
             <div class="hb-form">
@@ -1936,24 +2345,86 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv"><span>总长</span><b>{{ scene.summary.lengthMm }} mm</b></div>
             </div>
             <div class="hb-actions">
-              <button type="button" class="tb-btn" title="清掉手动拖动的位置，回到自动排版" @click="resetLayout">重置版面</button>
-              <button v-if="!readonly" type="button" class="tb-btn" :class="{ active: editStructure }" @click="toggleEditStructure">
+              <button
+                v-if="!readonly"
+                type="button"
+                class="tb-btn"
+                :class="{ active: editStructure }"
+                @click="toggleEditStructure"
+              >
                 {{ editStructure ? '退出结构编辑' : '进入结构编辑' }}
               </button>
             </div>
-            <p class="hb-note">
-              当前分支 / 功能范围只筛显示；改结构、改段长会影响所有视图与出图。未保存前可按 Ctrl+Z 撤销。
-            </p>
+            <p class="hb-note">当前分支 / 功能范围只筛显示；改结构、改段长会影响所有视图与出图。未保存前可按 Ctrl+Z 撤销。</p>
+          </template>
+
+          <!-- 走向节点编辑表单：护套 / 分支点 / 固定点等共用 -->
+          <template v-if="selectedTreeNode && !topoSelectedRun">
+            <div class="hb-form">
+              <label class="hb-field">
+                <span>名称</span>
+                <input
+                  type="text"
+                  :value="selectedTreeNode.name"
+                  :disabled="readonly"
+                  placeholder="如 分支点 A / 顶灯 1"
+                  @change="onNodeFieldChange('name', $event)"
+                />
+              </label>
+              <label
+                v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
+                class="hb-field"
+              >
+                <span>节点类型</span>
+                <select :value="selectedTreeNode.kind" :disabled="readonly" @change="onNodeKindChange">
+                  <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
+                </select>
+              </label>
+              <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
+                <span>接插件</span>
+                <select :value="selectedTreeNode.connector" :disabled="readonly" @change="onNodeFieldChange('connector', $event)">
+                  <option value="">（未选）</option>
+                  <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
+                </select>
+              </label>
+              <label class="hb-field">
+                <span>上级节点</span>
+                <select
+                  :value="parentOf(segments, selectedTreeNode.id) ?? ''"
+                  :disabled="readonly || parentOptions.length === 0"
+                  @change="onParentChange(selectedTreeNode.id, $event)"
+                >
+                  <option value="">（作为起点）</option>
+                  <option v-for="item in parentOptions" :key="item.id" :value="item.id">{{ item.name || item.id }}</option>
+                </select>
+              </label>
+              <label class="hb-field">
+                <span>备注</span>
+                <input
+                  type="text"
+                  :value="selectedTreeNode.remark ?? ''"
+                  :disabled="readonly"
+                  @change="onNodeFieldChange('remark', $event)"
+                />
+              </label>
+            </div>
+            <div v-if="!readonly" class="hb-actions">
+              <button type="button" class="tb-btn" @click="addChildNode('分支点')">加下级分支点</button>
+              <button type="button" class="tb-btn" @click="addChildNode('接插件')">加下级接插件</button>
+              <button type="button" class="tb-btn hb-danger" @click="deleteSelectedNode">删除节点</button>
+            </div>
+            <p class="hb-note">勾选工具栏「结构编辑」后，也可以直接把节点拖到另一个节点上改上级；连线会实时重排。</p>
           </template>
         </div>
       </aside>
     </div>
 
-    <SchematicBoardContextMenu
+    <ContextMenu
       :open="Boolean(contextMenu)"
       :x="contextMenu?.x ?? 0"
       :y="contextMenu?.y ?? 0"
       :items="contextItems"
+      :width="214"
       @pick="onContextPick"
       @close="contextMenu = null"
     />

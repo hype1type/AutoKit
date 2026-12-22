@@ -392,8 +392,6 @@ export function planFunctionalPages(model: NetlistModel): FunctionalPagePlan {
       }
     }
     page.netIds = ids
-    // 针脚表是查阅页，不作为原理图跨页引用目标（否则每个信号都会多一个 →Pn）
-    if (page.kind === 'connector') continue
     for (const netId of ids) {
       const list = netPages[netId] ?? []
       list.push({ pageNo: page.pageNo, pageId: page.id, title: page.title })
@@ -401,7 +399,6 @@ export function planFunctionalPages(model: NetlistModel): FunctionalPagePlan {
     }
   }
   for (const page of pages) {
-    if (page.kind === 'connector') continue
     for (const symbol of page.symbols) {
       for (const row of symbol.rows) {
         if (!row.netId) continue

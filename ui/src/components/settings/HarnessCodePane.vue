@@ -3,8 +3,8 @@
  * 设置 → 线束代号：按公司维护线束代号册（方案 A：左册架 + 右工作台）。
  *
  * 一册 = 一家公司 / 一套命名标准（首启内置吉利册：CA / EN / EO / IP / SO / DR / RF）。
- * 新建线束时从当前册选代号；接插件编号按「线束代号 + 两位序号」自动生成
- * （如 EN03 / EN35），线束号本身可重复，靠内置 id 区分唯一。
+ * 新建线束时从当前册选代号；线束号本身可重复，靠内置 id 区分唯一。
+ * 接插件编号在「接插件代号」里单独维护，这页只维护线束代号本身。
  */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Plus, Search } from '@element-plus/icons-vue'
@@ -19,7 +19,6 @@ import {
   blankCodeOf,
   blankEntry,
   bookToJson,
-  connectorCodeSample,
   minimalBookJson,
   newBookDraft
 } from '../../ui/harnessCode'
@@ -58,19 +57,6 @@ const visibleRows = computed(() => {
 })
 const visibleCount = computed(() => visibleRows.value.length)
 const hasFilter = computed(() => Boolean(query.value.trim()))
-
-/** 编辑区里第一条有效代号：用它拼「EN03 / EN35」这种编号示例。 */
-const exampleBase = computed(() => {
-  const hit = draft.value?.entries.find((entry) => entry.code.trim())
-  return hit?.code.trim() || 'EN'
-})
-const example3 = computed(() => connectorCodeSample(exampleBase.value, 3))
-const example35 = computed(() => connectorCodeSample(exampleBase.value, 35))
-
-function preview(code: string | undefined, serial: number): string {
-  const base = (code ?? '').trim() || 'EN'
-  return connectorCodeSample(base, serial)
-}
 
 async function focusRow(index: number) {
   await nextTick()
@@ -368,8 +354,7 @@ onMounted(async () => {
             <col style="width: 38px" />
             <col style="width: 86px" />
             <col />
-            <col style="width: 168px" />
-            <col style="width: 156px" />
+            <col style="width: 200px" />
             <col style="width: 34px" />
           </colgroup>
           <thead>
@@ -377,7 +362,6 @@ onMounted(async () => {
               <th class="center">#</th>
               <th>代号</th>
               <th>线束名称</th>
-              <th>接插件编号预览</th>
               <th>备注</th>
               <th class="center" title="删除这一条">删</th>
             </tr>
@@ -407,12 +391,6 @@ onMounted(async () => {
                 />
               </td>
               <td>
-                <div class="cb-auto-chips">
-                  <span class="cb-auto-chip">{{ preview(row.code, 3) }}</span>
-                  <span class="cb-auto-chip">{{ preview(row.code, 35) }}</span>
-                </div>
-              </td>
-              <td>
                 <input
                   v-model="row.note"
                   class="cb-cell"
@@ -433,7 +411,7 @@ onMounted(async () => {
               </td>
             </tr>
             <tr v-if="!visibleRows.length">
-              <td colspan="6">
+              <td colspan="5">
                 <div class="cb-row-empty">
                   {{
                     hasFilter
@@ -450,8 +428,7 @@ onMounted(async () => {
 
     <template #foot>
       <span class="left">
-        接插件自动编号 = 线束代号 + 两位序号（示例 <code>{{ example3 }}</code>、<code>{{ example35 }}</code>，取自
-        <code>{{ exampleBase }}</code>）；线束代号允许重复，唯一性由内置 id 保证。
+        线束代号允许重复，唯一性由内置 id 保证；接插件编号请在「接插件代号」中单独维护。
       </span>
       <span class="right">中文键 JSON · 保存自动去重</span>
     </template>

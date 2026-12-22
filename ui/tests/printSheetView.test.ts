@@ -199,4 +199,28 @@ describe('PrintSheet 的打印样式', () => {
     // 附件块的文件名是 button，藏操作按钮时不能把它一起藏掉
     expect(src).toContain('.attach button.name')
   })
+
+  it('BOM 块在纸面上整行宽、允许按行跨页（避免整块被推到下一页留白）', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/styles/data-sheet-d.css'),
+      'utf8'
+    )
+    expect(css).toContain('.field[data-kind="BOM清单"]')
+    expect(css).toContain('grid-column: 1 / -1 !important')
+    expect(css).toContain('break-inside: auto')
+    expect(css).toContain('overflow: visible !important')
+  })
+
+  it('BOM 标签下拉列在纸面上收进纸宽，且只留已选标签（预览与导出同一套）', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/styles/data-sheet-d.css'),
+      'utf8'
+    )
+    // 界面的 has-tag 表格是 850px，纸面必须覆盖列宽并去掉最小宽度，否则右侧标签列顶出纸边
+    expect(css).toContain('.bom .tree.has-tag .trow')
+    expect(css).toMatch(/\.tree\.has-tag \.trow\s*\{[^}]*min-width:\s*0/s)
+    // 下拉箭头 / 移除 / 添加提示不上纸，避免预览里看着像还在等用户点
+    expect(css).toContain('.tag-trigger .chevron')
+    expect(css).toContain('.tag-trigger .placeholder')
+  })
 })

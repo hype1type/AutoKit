@@ -100,11 +100,11 @@ function pathTitle(row: PathRow): string {
 /* 五列：序号 / 零件号 / 名称 / 路径（吃掉剩余宽度）/ 按钮 */
 .prow {
   display: grid;
-  grid-template-columns: 42px minmax(150px, 1.15fr) minmax(190px, 1.7fr) minmax(220px, 3fr) 56px;
+  grid-template-columns: 42px minmax(130px, 1fr) minmax(160px, 1.3fr) minmax(280px, 4.2fr) 56px;
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  /* 路径一长就撑破表：给个下限，超了由外层横滚 */
+  /* 窗口太窄时保底横滚；正常宽度下路径列拿最多的余量 */
   min-width: 760px;
   min-height: 38px;
   font-size: 12px;
@@ -169,8 +169,8 @@ function pathTitle(row: PathRow): string {
 /* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
 .asm {
   flex: none;
-  font-size: 9px;
-  line-height: 1.4;
+  font-size: inherit;
+  line-height: 1.2;
   padding: 1px 4px;
   border-radius: 3px;
   color: var(--muted);
@@ -178,7 +178,7 @@ function pathTitle(row: PathRow): string {
   white-space: nowrap;
 }
 
-/* 路径格：整条路径一行显示，超长省略；悬停看全（也可能是多条） */
+/* 路径格：完整折行显示，不再用省略号藏掉后半段；悬停仍可看同号的全部路径 */
 .path-cell {
   display: flex;
   align-items: center;
@@ -188,10 +188,12 @@ function pathTitle(row: PathRow): string {
 
 .path-cell .path {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.45;
+  padding: 4px 0;
   color: var(--text);
 }
 

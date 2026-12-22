@@ -29,7 +29,8 @@ import {
   type DistributeAxis
 } from '../../ui/boardArrange'
 import type { BoardSearchHit } from '../../ui/boardSearch'
-import { blankMenuItems, nodeMenuItems, type BoardMenuItem } from '../../ui/boardMenu'
+import { blankMenuItems, nodeMenuItems } from '../../ui/boardMenu'
+import type { ContextMenuRow } from '../../ui/contextMenu'
 import { copyText, isEditableTarget } from '../../ui/clipboard'
 import { boardShortcut } from '../../ui/boardShortcuts'
 import { panToCenter } from '../../ui/boardMinimap'
@@ -41,8 +42,8 @@ import { pageMetaFor } from '../../ui/schematicPaging'
 import { buildNetTableLayout } from '../../ui/schematicBoardNetTable'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
 import { schematicPalette } from '../../ui/schematicStyle'
+import ContextMenu from '../common/ContextMenu.vue'
 import SchematicBoardArrangeBar from './SchematicBoardArrangeBar.vue'
-import SchematicBoardContextMenu from './SchematicBoardContextMenu.vue'
 import SchematicBoardLeft from './SchematicBoardLeft.vue'
 import SchematicBoardMinimap from './SchematicBoardMinimap.vue'
 import SchematicBoardRight from './SchematicBoardRight.vue'
@@ -554,7 +555,7 @@ function openBlankContextMenu(event: MouseEvent): void {
   contextMenu.value = { x: event.clientX, y: event.clientY, nodeKey: '' }
 }
 
-const contextItems = computed<BoardMenuItem[]>(() => {
+const contextItems = computed<ContextMenuRow[]>(() => {
   const menu = contextMenu.value
   if (!menu) return []
   if (menu.nodeKey) {
@@ -972,11 +973,12 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <SchematicBoardContextMenu
+    <ContextMenu
       :open="Boolean(contextMenu)"
       :x="contextMenu?.x ?? 0"
       :y="contextMenu?.y ?? 0"
       :items="contextItems"
+      :width="214"
       @pick="onContextPick"
       @close="contextMenu = null"
     />

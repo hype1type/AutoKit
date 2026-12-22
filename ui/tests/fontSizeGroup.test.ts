@@ -48,4 +48,17 @@ describe('FontSizeGroup · 默认字号滑块', () => {
     expect(preview.text()).toContain('数据模板 · 字段预览')
     expect(inspector.text()).toContain('数据模板 · 字段属性')
   })
+
+  it('页面字号按页面分组展示，组内顺序与页面清单一致', () => {
+    const wrapper = mount(FontSizeGroup, { global: { plugins: [ElementPlus] } })
+    const groups = wrapper.findAll('.font-group')
+    expect(groups.map((group) => group.attributes('data-group'))).toEqual([
+      '数据工具',
+      '汽车标准件',
+      '电气',
+      '其他'
+    ])
+    expect(groups.map((group) => group.findAll('[data-page-key]').length)).toEqual([6, 6, 7, 1])
+    expect(groups[0].find('[data-page-key="page-entry"]').exists()).toBe(true)
+  })
 })

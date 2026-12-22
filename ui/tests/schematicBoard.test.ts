@@ -545,9 +545,9 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     const node = wrapper.find('.board-node[data-node="conn:c-0001"]')
     await node.trigger('contextmenu', { clientX: 120, clientY: 120 })
     await flushPromises()
-    const menu = document.querySelector('.board-context-menu') as HTMLElement | null
+    const menu = document.querySelector('.ctx') as HTMLElement | null
     expect(menu).not.toBeNull()
-    const lockBtn = [...menu!.querySelectorAll('.menu-item')].find((el) => el.textContent?.includes('锁定选中')) as HTMLElement
+    const lockBtn = [...menu!.querySelectorAll('.item')].find((el) => el.textContent?.includes('锁定选中')) as HTMLElement
     lockBtn.click()
     await flushPromises()
     expect(wrapper.find('.board-node.locked').exists()).toBe(true)

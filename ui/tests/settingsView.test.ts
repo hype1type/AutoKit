@@ -8,6 +8,9 @@
  * 2. 开关 / 滑杆拨了会真的去存（`saveUi` 收到哪个字段）；
  * 3. 「恢复默认界面」只在外观页出现（它是整页重置，不该跟着别的页跑）。
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   kbStatus: vi.fn(),
   kbSetPython: vi.fn(),
   kbRead: vi.fn(),
+  pythonEnvScan: vi.fn(),
   scriptDirGet: vi.fn(),
   scriptDirSet: vi.fn(),
   uiExtraGet: vi.fn(),
@@ -70,7 +74,8 @@ vi.mock('../src/api/maintenance', () => ({
 vi.mock('../src/api/kb', () => ({
   kbStatus: mocks.kbStatus,
   kbSetPython: mocks.kbSetPython,
-  kbRead: mocks.kbRead
+  kbRead: mocks.kbRead,
+  pythonEnvScan: mocks.pythonEnvScan
 }))
 vi.mock('../src/api/uiExtra', () => ({
   scriptDirGet: mocks.scriptDirGet,
@@ -92,6 +97,7 @@ vi.mock('../src/ui/feedback', () => ({
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
     info: { version: '1.3.0' },
+    dark: false,
     topmost: false,
     followCursor: false,
     applyTheme: mocks.applyTheme,
@@ -109,6 +115,7 @@ vi.mock('../src/stores/app', () => ({
 }))
 
 import SettingsView from '../src/views/SettingsView.vue'
+import LookPane from '../src/components/settings/LookPane.vue'
 
 const UI = {
   inputPaneVisible: true,
@@ -205,6 +212,49 @@ describe('设置页的分组', () => {
     expect(text).toContain('（跟脚本文件夹）')
   })
 
+  it('外部程序：自动检索会把找到的 Python 与脚本文件夹填好并保存', async () => {
+    mocks.pythonEnvScan.mockResolvedValue({
+      searched: ['D:\\CarRe'],
+      pythonPath: 'D:\\CarRe\\python-3.10.2\\python.exe',
+      scriptDir: 'D:\\CarRe\\python-3.10.2',
+      scriptCount: 3
+    })
+    mocks.kbSetPython.mockResolvedValue('D:\\CarRe\\python-3.10.2\\python.exe')
+    mocks.scriptDirSet.mockResolvedValue('D:\\CarRe\\python-3.10.2')
+    const wrapper = mountView()
+    await flushPromises()
+    await switchTab(wrapper, 'paths')
+    const scanButton = wrapper.findAll('button').find((button) => button.text().includes('自动检索'))
+    expect(scanButton).toBeTruthy()
+    await scanButton!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.kbSetPython).toHaveBeenCalledWith('D:\\CarRe\\python-3.10.2\\python.exe')
+    expect(mocks.scriptDirSet).toHaveBeenCalledWith('D:\\CarRe\\python-3.10.2')
+    expect(mocks.toastOk).toHaveBeenCalledWith(expect.stringContaining('脚本文件夹（3 个 .py）'))
+  })
+
+  it('外部程序：检索不到时给出明确提示，不改现有路径', async () => {
+    mocks.pythonEnvScan.mockResolvedValue({
+      searched: ['D:\\CarRe'],
+      pythonPath: null,
+      scriptDir: null,
+      scriptCount: 0
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await switchTab(wrapper, 'paths')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('自动检索'))!
+      .trigger('click')
+    await flushPromises()
+
+    expect(mocks.kbSetPython).not.toHaveBeenCalled()
+    expect(mocks.scriptDirSet).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('没在'), '自动检索')
+  })
+
   it('宏目录的说明由纯逻辑拼，不在模板里拼字符串', async () => {
     mocks.catiaMacroDirGet.mockResolvedValueOnce('E:\\macros')
     const wrapper = mountView()
@@ -257,6 +307,16 @@ describe('控件接线', () => {
     await flushPromises()
     expect(mocks.saveUi).toHaveBeenCalledWith({ colorScheme: 'teal' })
     expect(mocks.applyColorScheme).toHaveBeenCalledWith('teal')
+  })
+
+  it('深色主题开关跟随 store 的 dark（侧栏切换后设置页同步）', async () => {
+    const look = mount(LookPane, {
+      props: { dark: true, topmost: false, followCursor: false },
+      global: { plugins: [ElementPlus] }
+    })
+    expect(look.findAllComponents({ name: 'ElSwitch' })[0].props('modelValue')).toBe(true)
+    const view = readFileSync(join(process.cwd(), 'src/views/SettingsView.vue'), 'utf8')
+    expect(view).toContain(':dark="app.dark"')
   })
 
   it('窗口置顶走 store 的 toggleTopmost（它才真的调 set_always_on_top）', async () => {

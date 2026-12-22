@@ -70,6 +70,7 @@ const allBlocksHidden = computed(() => {
           :orphans="[]"
           :readonly="true"
           :sectioned="true"
+          :printing="true"
           :resizable="resizable === true"
           @resize="(pairs) => emit('resize', pairs)"
         />
@@ -345,26 +346,7 @@ const allBlocksHidden = computed(() => {
   display: table-header-group;
 }
 
-/*
- * BOM 的提示在界面上可以折起来，纸上没有「点开」这回事 —— 一律全列：
- * 折起那一行隐掉，列表强制显示、去掉内部滚动（否则超出一屏的被裁掉）。
- * 屏幕上的预览也按纸面走，所见即所得。
- *
- * 要 !important：`BomField.css` 是 scoped，选择器带 `[data-v-…]`，样式顺序又不保证，
- * 两边特异性打平时谁在后面谁赢 —— 折起的提示会凭空消失，或者被裁掉半截。
- */
-.print-overlay .warn-toggle {
-  display: none !important;
-}
-
-.print-overlay .warn-list.folded {
-  display: flex !important;
-}
-
-.print-overlay .warn-list {
-  max-height: none !important;
-  overflow: visible !important;
-}
+/* BOM 的读取警告不上纸：在 BomField 里由 `print` 属性直接不渲染，纸面只留清单本身。 */
 
 /* 「正在生成 PDF…」：只看屏幕，不上纸 */
 .print-overlay .print-busy {

@@ -87,12 +87,12 @@ const MARKS: MarkKind[] = ['图纸', '数模']
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
-              d="M9.2 7 15 12l-5.8 5"
+              d="m9.5 7 5 5-5 5"
               fill="none"
               stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="square"
-              stroke-linejoin="miter"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             />
           </svg>
         </button>
@@ -223,7 +223,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   border-radius: 4px;
   color: var(--b-accent, var(--accent));
   background: var(--b-accent-soft, var(--accent-soft));
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.35;
   font-weight: 500;
 }
@@ -236,32 +236,34 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   min-width: 0;
 }
 
-/* 展开三角：扁平中性按钮，圆角实心三角（对齐 Demo） */
+/* 展开箭头：留 18px 点击区，但不画边框 / 底色、用浅灰细线 —— 它只是辅助标记，
+   不能抢了零件号的注意力（之前 22px 带边框的按钮太显眼）。 */
 .caret {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--b-line-strong, var(--border));
-  border-radius: 6px;
-  background: var(--b-panel, var(--panel));
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--b-caret, var(--muted));
+  opacity: 0.72;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
 .caret svg {
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   transition: transform 0.16s ease;
 }
 
 .caret.open {
-  color: var(--b-caret-open, var(--text));
-  border-color: color-mix(in srgb, var(--b-accent, var(--accent)) 35%, var(--b-line-strong, var(--border)));
+  color: var(--b-caret-open, var(--muted));
+  opacity: 0.9;
 }
 
 .caret.open svg {
@@ -270,7 +272,8 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 
 .caret:hover {
   color: var(--text);
-  background: color-mix(in srgb, var(--b-chip-bg, var(--row-hover)) 72%, var(--text) 8%);
+  opacity: 1;
+  background: color-mix(in srgb, var(--b-chip-bg, var(--row-hover)) 55%, transparent);
 }
 
 .caret:active {
@@ -278,13 +281,13 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 }
 
 .caret:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
   outline-offset: 1px;
 }
 
 .caret-space {
   flex: none;
-  width: 22px;
+  width: 18px;
 }
 
 .pn {
@@ -317,12 +320,12 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   font-size: 11px;
 }
 
-/* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */
+/* 装配标记：小标签，跟在名称后面（不是列，不占宽度）；和汇总 / 路径页同一字号 */
 .asm {
   flex: none;
-  font-size: 11px;
-  line-height: 1.4;
-  padding: 1px 5px;
+  font-size: inherit;
+  line-height: 1.2;
+  padding: 1px 4px;
   border-radius: 3px;
   color: var(--muted);
   background: var(--b-chip-bg, var(--row-hover));

@@ -54,6 +54,8 @@ const props = defineProps<{
    * 统一渲染带框的值区。模板排版预览与打印不走这套，默认关闭。
    */
   sectioned?: boolean
+  /** 打印纸面 / 导出 PDF：让块按纸面口径呈现（BOM 全展开、忽略警告）。 */
+  printing?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -252,7 +254,9 @@ function writeOutputs(map: Record<string, string>) {
 function fieldContext(): BlockFieldContext {
   return {
     readonly: props.readonly === true,
+    printing: props.printing === true,
     pageName: props.pageName,
+    entryId: props.entry.id,
     textOf,
     listOf,
     blockOf,

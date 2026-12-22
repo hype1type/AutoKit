@@ -1,0 +1,1818 @@
+/**
+ * 原理图式线束图模型（新画板引擎）：
+ *
+ * - 接插件按原理图风格画成「表头 + 全孔位表」，不折叠空置孔；每个孔标线号 / 端子代号 / 线色；
+ * - 走向树节点、并接点、搭铁、悬空端统一成可移动节点，位置由自动布局 + 人工覆盖（持久化）合成；
+ * - 树边自动正交 / 直连走线，粗细按断面；端子线仍从孔位汇到汇总线再并入总线；
+ * - 每根导线有真实走线几何：从孔位出发，经束中心线到另一端；并接点沿同一电气网络追踪到全部终点。
+ *
+ * 老的 `buildBoard` 只作为「自动布局初始位置」的来源，不在新图层里渲染。
+ */
+import type {
+  ConnectorRow,
+  GroundRow,
+  PinRow,
+  PinSetRow,
+  TreeDoc,
+  TreeSegmentRow,
+  WireRow
+} from '../../api/harness'
+
+import { buildBoard, type BoardScope, type BoardSource } from './boardModel'
+import { readFlow } from './boardFlow'
+import { bundleDia, trunkWidth } from './boardMetrics'
+import { pinsOfSet } from './pinTable'
+
+export interface SchematicPoint {
+  x: number
+  y: number
+}
+
+export interface SchematicPin {
+  no: string
+  state: string
+  signal: string
+  desc: string
+  kind: string
+  dir: string
+  wire: number | null
+  terminal: string
+  wireNo: string
+  wireId: string
+  color: string
+  color2: string
+  used: boolean
+  hit: boolean
+  /** 孔位出线口（符号边缘）与汇总线坐标（世界坐标）。 */
+  x: number
+  y: number
+  railX: number
+  railY: number
+}
+
+export interface SchematicHouse {
+  id: string
+  key: string
+  treeNodeId: string
+  code: string
+  name: string
+  model: string
+  cavities: number
+  role: string
+  gender: 'male' | 'female' | null
+  latch: string
+  pinMap: string
+  pins: SchematicPin[]
+  /** 左上角（兼容原检查器 x/y）。 */
+  x: number
+  y: number
+  w: number
+  h: number
+  cx: number
+  cy: number
+  headerH: number
+  rowH: number
+  /** 引脚出线方向：按接入方向自动选左 / 右。 */
+  exitSide: 'left' | 'right'
+  railX: number
+  portX: number
+  portY: number
+  hit: boolean[] | null
+  only: boolean
+}
+
+export interface SchematicBranch {
+  id: string
+  key: string
+  treeNodeId: string
+  kind: string
+  name: string
+  short: string
+  remark: string
+  x: number
+  y: number
+  w: number
+  h: number
+  pass: number
+  own: number
+  along: number
+  up: { id: string; mm: number | null } | null
+  downs: { id: string; mm: number | null }[]
+  devices: string[]
+}
+
+export interface SchematicSplice {
+  id: string
+  key: string
+  name: string
+  x: number
+  y: number
+  labelY: number
+  incoming: number
+  outgoing: number
+  gain: number
+  at: string
+  placed: boolean
+  anchorNodeId: string
+  w: number
+  h: number
+}
+
+export interface SchematicGround {
+  key: string
+  id: string
+  ref: string
+  code: string
+  name: string
+  place: string
+  kind: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface SchematicFloat {
+  key: string
+  id: string
+  wireId: string
+  side: 'from' | 'to'
+  label: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface SchematicNodeSummary {
+  key: string
+  kind: 'connector' | 'branch' | 'splice' | 'ground' | 'float'
+  id: string
+  treeNodeId: string
+  x: number
+  y: number
+  w: number
+  h: number
+  cx: number
+  cy: number
+  label: string
+  sub: string
+}
+
+export interface SchematicEdgeLabel {
+  x: number
+  y: number
+  text: string
+}
+
+export interface SchematicEdge {
+  id: string
+  fromKey: string
+  toKey: string
+  points: SchematicPoint[]
+  mid: SchematicPoint
+  x1: number
+  x2: number
+  y: number
+  wires: number
+  diaMm: number | null
+  width: number
+  unknown: number
+  lenMm: number | null
+  label: SchematicEdgeLabel | null
+}
+
+export type SchematicEndKind = 'pin' | 'splice' | 'ground' | 'tree' | 'float'
+
+export interface SchematicWireEnd {
+  kind: SchematicEndKind
+  /** 端点所在图元 key（house:/splice:/ground:/branch:/float:）。 */
+  nodeKey: string
+  label: string
+  connectorId: string
+  pinNo: string
+  x: number
+  y: number
+}
+
+export interface SchematicWirePath {
+  id: string
+  wireId: string
+  no: string
+  color: string
+  color2: string
+  wire: number | null
+  points: SchematicPoint[]
+  from: SchematicWireEnd
+  to: SchematicWireEnd
+  usedSegments: string[]
+  labelAt: SchematicPoint
+}
+
+export interface HarnessSchematicBoard {
+  houses: SchematicHouse[]
+  branches: SchematicBranch[]
+  splices: SchematicSplice[]
+  grounds: SchematicGround[]
+  floats: SchematicFloat[]
+  nodes: SchematicNodeSummary[]
+  edges: SchematicEdge[]
+  /** 兼容原工作台字段：与 edges 同源。 */
+  runs: SchematicEdge[]
+  wirePaths: SchematicWirePath[]
+  wireById: Map<string, SchematicWirePath>
+  bounds: { x1: number; y1: number; x2: number; y2: number }
+  trunk: { x1: number; x2: number; y: number }
+  forks: []
+  bridges: []
+  sideBranches: []
+  stems: []
+  segments: []
+}
+
+export interface HarnessBoardLayout {
+  positions?: Record<string, SchematicPoint>
+  spliceAnchors?: Record<string, string>
+}
+
+export interface SchematicBuildOptions {
+  scope?: BoardScope
+  positions?: Record<string, SchematicPoint>
+  spliceAnchors?: Record<string, string>
+  grounds?: GroundRow[]
+  linkStyle?: 'elbow' | 'diagonal'
+}
+
+export function harnessBoardLayoutKey(harnessId: string): string {
+  return `harness-board-layout-v2:${harnessId}`
+}
+
+export function normalizeHarnessBoardLayout(raw: unknown): HarnessBoardLayout {
+  if (raw === null || typeof raw !== 'object') return {}
+  const data = raw as { positions?: unknown; spliceAnchors?: unknown }
+  const positions: Record<string, SchematicPoint> = {}
+  if (data.positions !== null && typeof data.positions === 'object') {
+    for (const [key, value] of Object.entries(data.positions as Record<string, unknown>)) {
+      if (value === null || typeof value !== 'object') continue
+      const x = Number((value as { x?: unknown }).x)
+      const y = Number((value as { y?: unknown }).y)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      positions[key] = { x, y }
+    }
+  }
+  const spliceAnchors: Record<string, string> = {}
+  if (data.spliceAnchors !== null && typeof data.spliceAnchors === 'object') {
+    for (const [key, value] of Object.entries(data.spliceAnchors as Record<string, unknown>)) {
+      if (typeof value === 'string') spliceAnchors[key] = value
+    }
+  }
+  return { positions, spliceAnchors }
+}
+
+const CONNECTOR_W = 184
+const CONNECTOR_HEADER_H = 40
+const CONNECTOR_ROW_H = 19
+const CONNECTOR_PAD_BOTTOM = 6
+const CONNECTOR_RAIL_OFFSET = 16
+const SPLICE_W = 88
+const SPLICE_H = 38
+const GROUND_W = 100
+const GROUND_H = 38
+const FLOAT_W = 86
+const FLOAT_H = 30
+const BRANCH_SIZE = 24
+
+function sortPinNo<T extends { no: string }>(rows: T[]): T[] {
+  const keyOf = (no: string): [string, number] => {
+    const m = /^([^\d]*)(\d+)$/.exec(no.trim())
+    if (m === null) return [no, 0]
+    return [m[1], Number(m[2])]
+  }
+  return [...rows].sort((a, b) => {
+    const ka = keyOf(a.no)
+    const kb = keyOf(b.no)
+    if (ka[0] !== kb[0]) return ka[0] < kb[0] ? -1 : 1
+    return ka[1] - kb[1]
+  })
+}
+
+function clip(text: string, max = 12): string {
+  const value = (text ?? '').trim()
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
+}
+
+function shortBranchName(name: string, id: string): string {
+  const text = (name ?? '').trim()
+  if (text !== '') {
+    const stripped = text.replace(/^分支点\s*/u, '').trim()
+    if (stripped !== '') return stripped.slice(0, 2)
+    return text.slice(0, 2)
+  }
+  return id.slice(-2).toUpperCase()
+}
+
+function samePoint(a: SchematicPoint, b: SchematicPoint): boolean {
+  return Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01
+}
+
+function pushPoint(path: SchematicPoint[], point: SchematicPoint): void {
+  if (path.length === 0 || !samePoint(path[path.length - 1], point)) {
+    path.push({ x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 })
+  }
+}
+
+function simplifyPoints(points: SchematicPoint[]): SchematicPoint[] {
+  const dedup: SchematicPoint[] = []
+  for (const point of points) pushPoint(dedup, point)
+  if (dedup.length <= 2) return dedup
+  const out: SchematicPoint[] = [dedup[0]]
+  for (let i = 1; i < dedup.length - 1; i += 1) {
+    const a = out[out.length - 1]
+    const b = dedup[i]
+    const c = dedup[i + 1]
+    const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    const collinear = Math.abs(cross) < 0.05
+    if (!collinear) {
+      out.push(b)
+      continue
+    }
+    // 同一直线上且方向一致时丢掉中间点；折返（比如并接点引线）则保留。
+    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)
+    if (dot < 0) out.push(b)
+  }
+  out.push(dedup[dedup.length - 1])
+  return out
+}
+
+function midpointAlong(points: SchematicPoint[]): SchematicPoint {
+  if (points.length === 0) return { x: 0, y: 0 }
+  if (points.length === 1) return points[0]
+  let total = 0
+  for (let i = 1; i < points.length; i += 1) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+  }
+  let remain = total / 2
+  for (let i = 1; i < points.length; i += 1) {
+    const seg = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+    if (remain <= seg && seg > 0.001) {
+      const t = remain / seg
+      return {
+        x: points[i - 1].x + (points[i].x - points[i - 1].x) * t,
+        y: points[i - 1].y + (points[i].y - points[i - 1].y) * t
+      }
+    }
+    remain -= seg
+  }
+  return points[points.length - 1]
+}
+
+function reversePoints(points: SchematicPoint[]): SchematicPoint[] {
+  return [...points].reverse().map((point) => ({ ...point }))
+}
+
+function buildPins(
+  connector: ConnectorRow,
+  set: PinSetRow | undefined,
+  wires: WireRow[],
+  featureValue: string
+): SchematicPin[] {
+  let rows: PinRow[] = pinsOfSet(set)
+  if (rows.length === 0) {
+    rows = Array.from({ length: Math.max(1, connector.cavities) }, (_, i) => ({
+      no: String(i + 1),
+      state: '空置',
+      signal: '',
+      code: '',
+      desc: '',
+      descSrc: '',
+      kind: '',
+      dir: '',
+      currentMa: null,
+      wire: null,
+      terminal: '',
+      fuse: '',
+      ground: '',
+      deviceId: '',
+      devicePort: '',
+      remark: ''
+    }))
+  }
+  const byNo = new Map(rows.map((row) => [row.no, row]))
+  for (const wire of wires) {
+    if (wire.fromConnector === connector.id && wire.fromPin !== '' && !byNo.has(wire.fromPin)) {
+      byNo.set(wire.fromPin, {
+        no: wire.fromPin,
+        state: '已用',
+        signal: '',
+        code: '',
+        desc: '',
+        descSrc: '',
+        kind: '',
+        dir: '',
+        currentMa: null,
+        wire: wire.wire,
+        terminal: '',
+        fuse: '',
+        ground: '',
+        deviceId: '',
+        devicePort: '',
+        remark: ''
+      })
+    }
+    if (wire.toConnector === connector.id && wire.toPin !== '' && !byNo.has(wire.toPin)) {
+      byNo.set(wire.toPin, {
+        no: wire.toPin,
+        state: '已用',
+        signal: '',
+        code: '',
+        desc: '',
+        descSrc: '',
+        kind: '',
+        dir: '',
+        currentMa: null,
+        wire: wire.wire,
+        terminal: '',
+        fuse: '',
+        ground: '',
+        deviceId: '',
+        devicePort: '',
+        remark: ''
+      })
+    }
+  }
+  const sorted = sortPinNo([...byNo.values()])
+  const hitOn = featureValue !== ''
+  return sorted.map((row) => {
+    let hitWire: WireRow | null = null
+    for (const wire of wires) {
+      if (wire.fromConnector === connector.id && wire.fromPin === row.no) {
+        hitWire = wire
+        break
+      }
+      if (wire.toConnector === connector.id && wire.toPin === row.no) {
+        hitWire = wire
+        break
+      }
+    }
+    const signal = row.signal ?? ''
+    const desc = row.desc ?? ''
+    const featureHit =
+      hitOn && (signal !== '' ? signal : desc) === featureValue
+    const used = hitWire !== null || row.state === '已用'
+    return {
+      no: row.no,
+      state: row.state || (used ? '已用' : '空置'),
+      signal,
+      desc,
+      kind: row.kind ?? '',
+      dir: row.dir ?? '',
+      wire: hitWire?.wire ?? row.wire ?? null,
+      terminal: row.terminal ?? '',
+      wireNo: hitWire !== null ? hitWire.no || hitWire.id : '',
+      wireId: hitWire?.id ?? '',
+      color: hitWire?.color ?? '',
+      color2: hitWire?.color2 ?? '',
+      used,
+      hit: !hitOn || featureHit,
+      x: 0,
+      y: 0,
+      railX: 0,
+      railY: 0
+    }
+  })
+}
+
+function computeVisibility(source: BoardSource, scope: BoardScope): {
+  allowedConnectorIds: Set<string> | null
+  visibleNodeIds: Set<string>
+  visibleSegmentIds: Set<string>
+} {
+  const allNodes = new Set(source.tree.nodes.map((node) => node.id))
+  const allSegs = new Set(source.tree.segments.map((seg) => seg.id))
+  if (scope.kind === 'all') {
+    return { allowedConnectorIds: null, visibleNodeIds: allNodes, visibleSegmentIds: allSegs }
+  }
+  if (scope.kind === 'branch') {
+    const head = source.tree.segments.find((seg) => seg.id === scope.segment)
+    if (head === undefined) {
+      return { allowedConnectorIds: new Set(), visibleNodeIds: new Set(), visibleSegmentIds: new Set() }
+    }
+    const kids = new Map<string, TreeSegmentRow[]>()
+    for (const seg of source.tree.segments) {
+      const list = kids.get(seg.from) ?? []
+      list.push(seg)
+      kids.set(seg.from, list)
+    }
+    const subtree = new Set<string>()
+    const queue = [head.to]
+    while (queue.length > 0) {
+      const id = queue.shift() as string
+      if (subtree.has(id)) continue
+      subtree.add(id)
+      for (const kid of kids.get(id) ?? []) queue.push(kid.to)
+    }
+    const visibleNodeIds = new Set([head.from, ...subtree])
+    const visibleSegmentIds = new Set([
+      head.id,
+      ...source.tree.segments.filter((seg) => subtree.has(seg.from)).map((seg) => seg.id)
+    ])
+    const allowedConnectorIds = new Set(
+      source.tree.nodes
+        .filter((node) => node.kind === '接插件' && visibleNodeIds.has(node.id) && node.connector !== '')
+        .map((node) => node.connector)
+    )
+    return { allowedConnectorIds, visibleNodeIds, visibleSegmentIds }
+  }
+  // feature: only 时只留命名中的接插件；否则全部结构保留，仅把不相关孔淡显。
+  if (scope.only === true) {
+    const matched = new Set<string>()
+    const hit = scope.value
+    const wireAt = new Map<string, string>()
+    for (const wire of source.wires) {
+      if (wire.fromConnector !== '' && wire.fromPin !== '') {
+        wireAt.set(`${wire.fromConnector}\u0001${wire.fromPin}`, wire.id)
+      }
+      if (wire.toConnector !== '' && wire.toPin !== '') {
+        wireAt.set(`${wire.toConnector}\u0001${wire.toPin}`, wire.id)
+      }
+    }
+    for (const set of source.pins) {
+      for (const row of pinsOfSet(set)) {
+        const key = row.signal !== '' ? row.signal : row.desc
+        if (key === hit) {
+          matched.add(set.connector)
+        }
+      }
+    }
+    // 命中的接插件若没有孔位表，也保持整台可见，避免空图。
+    if (matched.size > 0) {
+      const nodeConnector = new Map<string, string>()
+      for (const node of source.tree.nodes) {
+        if (node.kind === '接插件' && node.connector !== '') nodeConnector.set(node.id, node.connector)
+      }
+      const visibleNodeIds = new Set<string>()
+      const visibleSegmentIds = new Set<string>()
+      const parentSeg = new Map<string, TreeSegmentRow>()
+      for (const seg of source.tree.segments) parentSeg.set(seg.to, seg)
+      const includeNode = (id: string): void => {
+        let cur = id
+        let guard = source.tree.nodes.length + 2
+        while (cur !== '' && guard > 0) {
+          guard -= 1
+          if (visibleNodeIds.has(cur)) break
+          visibleNodeIds.add(cur)
+          const parent = parentSeg.get(cur)
+          if (parent === undefined) break
+          visibleSegmentIds.add(parent.id)
+          cur = parent.from
+        }
+      }
+      for (const node of source.tree.nodes) {
+        if (node.kind === '接插件' && matched.has(node.connector)) includeNode(node.id)
+      }
+      const keepConnectors = new Set(matched)
+      return { allowedConnectorIds: keepConnectors, visibleNodeIds, visibleSegmentIds }
+    }
+    return { allowedConnectorIds: null, visibleNodeIds: allNodes, visibleSegmentIds: allSegs }
+  }
+  return { allowedConnectorIds: null, visibleNodeIds: allNodes, visibleSegmentIds: allSegs }
+}
+
+function routePolyline(
+  a: { x: number; y: number; side?: 'left' | 'right' },
+  b: { x: number; y: number; side?: 'left' | 'right' },
+  style: 'elbow' | 'diagonal'
+): SchematicPoint[] {
+  if (style === 'diagonal') {
+    return simplifyPoints([{ x: a.x, y: a.y }, { x: b.x, y: b.y }])
+  }
+  const points: SchematicPoint[] = []
+  pushPoint(points, { x: a.x, y: a.y })
+  const sa = a.side === undefined
+    ? { x: a.x, y: a.y }
+    : { x: a.x + (a.side === 'left' ? -14 : 14), y: a.y }
+  pushPoint(points, sa)
+  const sb = b.side === undefined
+    ? { x: b.x, y: b.y }
+    : { x: b.x + (b.side === 'left' ? -14 : 14), y: b.y }
+  if (Math.abs(sa.y - sb.y) < 0.5) {
+    pushPoint(points, sb)
+  } else if (Math.abs(sa.x - sb.x) < 0.5) {
+    pushPoint(points, { x: sa.x, y: sb.y })
+  } else {
+    const midX = (sa.x + sb.x) / 2
+    pushPoint(points, { x: midX, y: sa.y })
+    pushPoint(points, { x: midX, y: sb.y })
+    pushPoint(points, sb)
+  }
+  pushPoint(points, { x: b.x, y: b.y })
+  return simplifyPoints(points)
+}
+
+export function buildHarnessSchematicBoard(
+  source: BoardSource,
+  options: SchematicBuildOptions = {}
+): HarnessSchematicBoard {
+  const scope = options.scope ?? { kind: 'all' }
+  const style = options.linkStyle ?? 'elbow'
+  const featureValue = scope.kind === 'feature' ? scope.value : ''
+  const oldBoard = buildBoard(source, scope)
+  const visibility = computeVisibility(source, scope)
+  const treeNodeById = new Map(source.tree.nodes.map((node) => [node.id, node]))
+  const connectorById = new Map(source.connectors.map((connector) => [connector.id, connector]))
+  const pinSetByConnector = new Map(source.pins.map((set) => [set.connector, set]))
+  const flow = readFlow(source)
+  const spliceInfoById = flow.splices
+  const spliceRowsById = new Map((source.splices ?? []).map((row) => [row.id, row]))
+
+  const connectorNodeId = new Map<string, string>()
+  for (const node of source.tree.nodes) {
+    if (node.kind !== '接插件' || node.connector === '') continue
+    if (!connectorNodeId.has(node.connector)) connectorNodeId.set(node.connector, node.id)
+  }
+
+  const treeNodeKey = (nodeId: string): string => {
+    const node = treeNodeById.get(nodeId)
+    if (node === undefined) return ''
+    if (node.kind === '接插件' && node.connector !== '' && connectorById.has(node.connector)) {
+      return `house:${node.connector}`
+    }
+    return `branch:${node.id}`
+  }
+
+  // ── 接插件（原理图符号）────────────────────────────────────────────
+  const houses: SchematicHouse[] = []
+  const visibleConnectorIds = new Set<string>()
+  for (const connector of source.connectors) {
+    if (visibility.allowedConnectorIds !== null && !visibility.allowedConnectorIds.has(connector.id)) {
+      continue
+    }
+    // 分支范围只显示落在可见树节点里的接插件；总图保留所有接插件。
+    if (scope.kind === 'branch') {
+      const inTree = source.tree.nodes.some(
+        (node) =>
+          node.kind === '接插件' &&
+          node.connector === connector.id &&
+          visibility.visibleNodeIds.has(node.id)
+      )
+      if (!inTree) continue
+    }
+    const pins = buildPins(connector, pinSetByConnector.get(connector.id), source.wires, featureValue)
+    const rows = Math.max(1, pins.length)
+    const h = CONNECTOR_HEADER_H + CONNECTOR_PAD_BOTTOM + rows * CONNECTOR_ROW_H
+    const hitOn = featureValue !== ''
+    const hit = hitOn ? pins.map((pin) => pin.hit) : null
+    const gender: 'male' | 'female' | null =
+      connector.role === '插头' || connector.role === '公头' || connector.role === '公'
+        ? 'male'
+        : connector.role === '插座' || connector.role === '母头' || connector.role === '母'
+          ? 'female'
+          : null
+    houses.push({
+      id: connector.id,
+      key: `house:${connector.id}`,
+      treeNodeId: connectorNodeId.get(connector.id) ?? '',
+      code: connector.code || connector.model || connector.id,
+      name: connector.name ?? '',
+      model: connector.model ?? '',
+      cavities: connector.cavities,
+      role: connector.role ?? '',
+      gender,
+      latch: connector.latch ?? '',
+      pinMap: connector.pinMap ?? '',
+      pins,
+      x: 0,
+      y: 0,
+      w: CONNECTOR_W,
+      h,
+      cx: 0,
+      cy: 0,
+      headerH: CONNECTOR_HEADER_H,
+      rowH: CONNECTOR_ROW_H,
+      exitSide: 'right',
+      railX: 0,
+      portX: 0,
+      portY: 0,
+      hit,
+      only: scope.kind === 'feature' && scope.only === true
+    })
+    visibleConnectorIds.add(connector.id)
+  }
+  const houseById = new Map(houses.map((house) => [house.id, house]))
+  const houseByKey = new Map(houses.map((house) => [house.key, house]))
+
+  // ── 分支 / 过孔 / 固定点等树节点 ─────────────────────────────────
+  const branches: SchematicBranch[] = []
+  const branchByTreeNodeId = new Map<string, SchematicBranch>()
+  const branchByKey = new Map<string, SchematicBranch>()
+  const nodeByIdForBranch = new Map<string, TreeSegmentRow[]>()
+  const parentSegmentOf = new Map<string, TreeSegmentRow>()
+  for (const seg of source.tree.segments) {
+    const list = nodeByIdForBranch.get(seg.from) ?? []
+    list.push(seg)
+    nodeByIdForBranch.set(seg.from, list)
+    parentSegmentOf.set(seg.to, seg)
+  }
+  for (const node of source.tree.nodes) {
+    if (!visibility.visibleNodeIds.has(node.id)) continue
+    if (node.kind === '接插件') continue
+    if (!nodeByIdForBranch.has(node.id) && !parentSegmentOf.has(node.id)) continue
+    const parentSeg = parentSegmentOf.get(node.id)
+    const downSegs = nodeByIdForBranch.get(node.id) ?? []
+    const own = downSegs.reduce((sum, seg) => {
+      const target = treeNodeById.get(seg.to)
+      const isLeafConnector =
+        target?.kind === '接插件' ||
+        (target !== undefined && (nodeByIdForBranch.get(target.id) ?? []).length === 0)
+      return sum + (isLeafConnector ? flow.segFlow.get(seg.id) ?? 0 : 0)
+    }, 0)
+    const along = downSegs.reduce((sum, seg) => {
+      const target = treeNodeById.get(seg.to)
+      const isLeafConnector =
+        target?.kind === '接插件' ||
+        (target !== undefined && (nodeByIdForBranch.get(target.id) ?? []).length === 0)
+      return sum + (isLeafConnector ? 0 : flow.segFlow.get(seg.id) ?? 0)
+    }, 0)
+    const pass = parentSeg ? flow.segFlow.get(parentSeg.id) ?? 0 : own + along
+    const branch: SchematicBranch = {
+      id: node.id,
+      key: `branch:${node.id}`,
+      treeNodeId: node.id,
+      kind: node.kind,
+      name: node.name || node.id,
+      short: shortBranchName(node.name, node.id),
+      remark: node.remark ?? '',
+      x: 0,
+      y: 0,
+      w: BRANCH_SIZE,
+      h: BRANCH_SIZE,
+      pass,
+      own,
+      along,
+      up: parentSeg ? { id: parentSeg.id, mm: parentSeg.lengthMm ?? null } : null,
+      downs: downSegs.map((seg) => ({ id: seg.id, mm: seg.lengthMm ?? null })),
+      devices: downSegs
+        .map((seg) => {
+          const target = treeNodeById.get(seg.to)
+          if (target?.kind !== '接插件') return ''
+          return connectorById.get(target.connector)?.code ?? ''
+        })
+        .filter((code) => code !== '')
+    }
+    branches.push(branch)
+    branchByTreeNodeId.set(node.id, branch)
+    branchByKey.set(branch.key, branch)
+  }
+
+  // ── 节点尺寸与初始位置（来自旧自动布局提示，再做避让）──────────────
+  const houseHint = new Map<string, SchematicPoint>()
+  for (const oldHouse of oldBoard.houses) {
+    houseHint.set(`house:${oldHouse.id}`, {
+      x: oldHouse.x + oldHouse.w / 2,
+      y: oldHouse.y + oldHouse.h / 2
+    })
+  }
+  const branchHint = new Map<string, SchematicPoint>()
+  for (const oldBranch of oldBoard.branches) {
+    branchHint.set(`branch:${oldBranch.id}`, { x: oldBranch.x, y: oldBranch.y })
+  }
+  const spliceHint = new Map<string, SchematicPoint>()
+  for (const oldSplice of oldBoard.splices) {
+    if (oldSplice.placed) {
+      spliceHint.set(`splice:${oldSplice.id}`, { x: oldSplice.x, y: oldSplice.y })
+    }
+  }
+
+  const LAYOUT_SCALE = 1.6
+  const scaled = (point: SchematicPoint): SchematicPoint => ({
+    x: point.x * LAYOUT_SCALE,
+    y: point.y * LAYOUT_SCALE
+  })
+
+  // 1) 接插件与分支点提示坐标
+  let maxX = 0
+  let maxY = 0
+  let hintCount = 0
+  for (const house of houses) {
+    const hint = houseHint.get(house.key)
+    if (hint !== undefined) {
+      const p = scaled(hint)
+      house.cx = p.x
+      house.cy = p.y
+      maxX = Math.max(maxX, p.x)
+      maxY = Math.max(maxY, p.y)
+      hintCount += 1
+    }
+  }
+  for (const branch of branches) {
+    const hint = branchHint.get(branch.key)
+    if (hint !== undefined) {
+      const p = scaled(hint)
+      branch.x = p.x
+      branch.y = p.y
+      maxX = Math.max(maxX, p.x)
+      maxY = Math.max(maxY, p.y)
+      hintCount += 1
+    }
+  }
+  if (hintCount === 0) {
+    // 没有任何旧提示：接插件按网格铺开，分支点取邻接点均值。
+    let col = 0
+    for (const house of houses) {
+      house.cx = (col % 3) * 240 + 120
+      house.cy = Math.floor(col / 3) * 190 + 100
+      maxX = Math.max(maxX, house.cx)
+      maxY = Math.max(maxY, house.cy)
+      col += 1
+    }
+  }
+  // 没有旧提示的接插件（比如树外接插件）：排在右侧。
+  let orphan = 0
+  for (const house of houses) {
+    if (house.cx !== 0 || house.cy !== 0) continue
+    house.cx = maxX + 240 + (orphan % 3) * 230
+    house.cy = 100 + Math.floor(orphan / 3) * 190
+    orphan += 1
+  }
+
+  // 2) 分支点缺位置时，对可见邻居做几轮平均。
+  const neighborCenters = (branch: SchematicBranch): SchematicPoint[] => {
+    const out: SchematicPoint[] = []
+    for (const seg of source.tree.segments) {
+      if (!visibility.visibleSegmentIds.has(seg.id)) continue
+      let other = ''
+      if (seg.from === branch.treeNodeId) other = seg.to
+      else if (seg.to === branch.treeNodeId) other = seg.from
+      if (other === '') continue
+      const otherNode = treeNodeById.get(other)
+      if (otherNode === undefined) continue
+      if (otherNode.kind === '接插件') {
+        const h = houseById.get(otherNode.connector)
+        if (h !== undefined) out.push({ x: h.cx, y: h.cy })
+      } else {
+        const b = branchByTreeNodeId.get(other)
+        if (b !== undefined && (b.x !== 0 || b.y !== 0)) out.push({ x: b.x, y: b.y })
+      }
+    }
+    return out
+  }
+  for (let pass = 0; pass < 12; pass += 1) {
+    let changed = false
+    for (const branch of branches) {
+      if (branch.x !== 0 || branch.y !== 0) continue
+      const neighbors = neighborCenters(branch)
+      if (neighbors.length === 0) continue
+      branch.x = neighbors.reduce((sum, p) => sum + p.x, 0) / neighbors.length
+      branch.y = neighbors.reduce((sum, p) => sum + p.y, 0) / neighbors.length
+      changed = true
+    }
+    if (!changed) break
+  }
+  for (const branch of branches) {
+    if (branch.x === 0 && branch.y === 0) {
+      branch.x = maxX * 0.5
+      branch.y = maxY * 0.5
+    }
+  }
+
+  // 3) 并接点位置（先给接插件 / 分支点，再给并接点）
+  const spliceAnchors = options.spliceAnchors ?? {}
+  const spliceAnchorNodeId = new Map<string, string>()
+  const spliceAnchorCount = new Map<string, number>()
+  const splices: SchematicSplice[] = []
+  for (const info of spliceInfoById.values()) {
+    const override = spliceAnchors[info.id]
+    const anchorNodeId = override !== undefined && override !== '' ? override : info.anchor
+    spliceAnchorNodeId.set(info.id, anchorNodeId)
+    const anchorKey = anchorNodeId !== '' ? treeNodeKey(anchorNodeId) : ''
+    const anchorHouse = anchorKey !== '' ? houseByKey.get(anchorKey) : undefined
+    const anchorBranch = anchorKey !== '' ? branchByKey.get(anchorKey) : undefined
+    const anchorPoint: SchematicPoint | null = anchorHouse
+      ? { x: anchorHouse.cx, y: anchorHouse.cy }
+      : anchorBranch
+        ? { x: anchorBranch.x, y: anchorBranch.y }
+        : null
+    const anchorNode = treeNodeById.get(anchorNodeId)
+    let at = ''
+    if (anchorNode !== undefined) {
+      if (anchorNode.kind === '接插件') {
+        at = connectorById.get(anchorNode.connector)?.code ?? anchorNode.connector
+      } else {
+        at = anchorNode.name || anchorNode.id
+      }
+    }
+    let x = 0
+    let y = 0
+    const hint = spliceHint.get(info.id)
+    const useOverridePlacement = override !== undefined && override !== info.anchor
+    if (!useOverridePlacement && hint !== undefined) {
+      const p = scaled(hint)
+      x = p.x
+      y = p.y
+    } else if (anchorPoint !== null) {
+      const index = spliceAnchorCount.get(anchorKey) ?? 0
+      spliceAnchorCount.set(anchorKey, index + 1)
+      x = anchorPoint.x + 36 + index * 106
+      y = anchorPoint.y + 96
+    } else {
+      // 没有可靠锚点也画出来：就近找一台接插件落位，避免静默消失。
+      const first = houses[0]
+      x = (first?.cx ?? 0) + 80
+      y = (first?.cy ?? 0) + 120
+    }
+    splices.push({
+      id: info.id,
+      key: `splice:${info.id}`,
+      name: info.name || spliceRowsById.get(info.id)?.name || info.id,
+      x,
+      y,
+      labelY: y - SPLICE_H / 2 - 8,
+      incoming: info.incoming,
+      outgoing: info.outgoing,
+      gain: info.outgoing - info.incoming,
+      at,
+      placed: anchorKey !== '',
+      anchorNodeId,
+      w: SPLICE_W,
+      h: SPLICE_H
+    })
+  }
+  const spliceById = new Map(splices.map((item) => [item.id, item]))
+  const spliceByKey = new Map(splices.map((item) => [item.key, item]))
+
+  // ── 搭铁 / 悬空端（从导线端点反推）────────────────────────────────
+  const wireRefs = (wire: WireRow, side: 'from' | 'to'): { conn: string; pin: string; node: string } => ({
+    conn: side === 'from' ? wire.fromConnector : wire.toConnector,
+    pin: side === 'from' ? wire.fromPin : wire.toPin,
+    node: side === 'from' ? wire.fromNode : wire.toNode
+  })
+  const rawCenterOf = (ref: { conn: string; pin: string; node: string }): SchematicPoint | null => {
+    if (ref.conn !== '') {
+      const house = houseById.get(ref.conn)
+      return house ? { x: house.cx, y: house.cy } : null
+    }
+    if (ref.node === '') return null
+    if (spliceById.has(ref.node)) {
+      const sp = spliceById.get(ref.node) as SchematicSplice
+      return { x: sp.x, y: sp.y }
+    }
+    if (branchByTreeNodeId.has(ref.node)) {
+      const b = branchByTreeNodeId.get(ref.node) as SchematicBranch
+      return { x: b.x, y: b.y }
+    }
+    return null
+  }
+  const wireIsUsable = (wire: WireRow): boolean => {
+    const from = wireRefs(wire, 'from')
+    const to = wireRefs(wire, 'to')
+    for (const ref of [from, to]) {
+      if (ref.conn !== '') {
+        if (!visibleConnectorIds.has(ref.conn)) return false
+        continue
+      }
+      if (ref.node === '') continue
+      if (spliceById.has(ref.node)) continue
+      if (ref.node.startsWith('gnd:')) continue
+      if (treeNodeById.has(ref.node)) {
+        if (!visibility.visibleNodeIds.has(ref.node)) return false
+        if (!branchByTreeNodeId.has(ref.node)) {
+          // 接插件节点已经由 connector 分支处理；如果这里还找不到，说明被过滤。
+          const node = treeNodeById.get(ref.node)
+          if (node?.kind === '接插件') return false
+        }
+      }
+    }
+    return true
+  }
+  const usableWires = source.wires.filter(wireIsUsable)
+
+  const groundAnchors = new Map<string, SchematicPoint[]>()
+  for (const wire of usableWires) {
+    for (const side of ['from', 'to'] as const) {
+      const ref = wireRefs(wire, side)
+      if (ref.conn !== '' || !ref.node.startsWith('gnd:')) continue
+      const groundRef = ref.node.slice('gnd:'.length) || 'G'
+      const other = rawCenterOf(wireRefs(wire, side === 'from' ? 'to' : 'from'))
+      const list = groundAnchors.get(groundRef) ?? []
+      if (other !== null) list.push(other)
+      groundAnchors.set(groundRef, list)
+    }
+  }
+  const groundRows = options.grounds ?? []
+  const grounds: SchematicGround[] = []
+  const groundByRef = new Map<string, SchematicGround>()
+  const groundByKey = new Map<string, SchematicGround>()
+  let groundIndex = 0
+  for (const [ref, anchors] of groundAnchors) {
+    const row = groundRows.find((item) => item.code === ref || item.id === ref)
+    const ax = anchors.length > 0 ? anchors.reduce((s, p) => s + p.x, 0) / anchors.length : maxX + 160
+    const ay = anchors.length > 0 ? anchors.reduce((s, p) => s + p.y, 0) / anchors.length : 100
+    const ground: SchematicGround = {
+      key: `ground:${ref}`,
+      id: row?.id ?? ref,
+      ref,
+      code: row?.code ?? ref,
+      name: row?.place ?? '',
+      place: row?.place ?? '',
+      kind: row?.kind ?? '',
+      x: ax + 80 + (groundIndex % 2) * 60,
+      y: ay + 110 + Math.floor(groundIndex / 2) * 34,
+      w: GROUND_W,
+      h: GROUND_H
+    }
+    grounds.push(ground)
+    groundByRef.set(ref, ground)
+    groundByKey.set(ground.key, ground)
+    groundIndex += 1
+  }
+
+  // 悬空 / 未识别端点：每一根线每一侧一个节点。
+  const floats: SchematicFloat[] = []
+  const floatByKey = new Map<string, SchematicFloat>()
+  let floatIndex = 0
+  for (const wire of usableWires) {
+    for (const side of ['from', 'to'] as const) {
+      const ref = wireRefs(wire, side)
+      if (ref.conn !== '') continue
+      if (ref.node !== '') {
+        if (spliceById.has(ref.node)) continue
+        if (ref.node.startsWith('gnd:')) continue
+        if (branchByTreeNodeId.has(ref.node)) continue
+        // 接插件树节点应有接头，否则视为悬空；但仍按未知端点显示。
+        if (treeNodeById.get(ref.node)?.kind === '接插件') continue
+      }
+      const key = `float:${wire.id}:${side}`
+      if (floatByKey.has(key)) continue
+      const other = rawCenterOf(wireRefs(wire, side === 'from' ? 'to' : 'from'))
+      const bx = other?.x ?? maxX + 200
+      const by = other?.y ?? 100
+      const label = ref.node !== '' ? clip(ref.node, 10) : '悬空'
+      const node: SchematicFloat = {
+        key,
+        id: `${wire.id}:${side}`,
+        wireId: wire.id,
+        side,
+        label,
+        x: bx + (side === 'from' ? -72 : 72) + (floatIndex % 2) * 12,
+        y: by + 92 + (floatIndex % 3) * 26,
+        w: FLOAT_W,
+        h: FLOAT_H
+      }
+      floats.push(node)
+      floatByKey.set(key, node)
+      floatIndex += 1
+    }
+  }
+
+  // 4) 自动避让：节点框两两不重叠（人工覆盖的位置在之后覆盖，不受此步影响）。
+  interface BoxNode {
+    cx: number
+    cy: number
+    w: number
+    h: number
+    weight: number
+    ref:
+      | { kind: 'house'; item: SchematicHouse }
+      | { kind: 'branch'; item: SchematicBranch }
+      | { kind: 'splice'; item: SchematicSplice }
+      | { kind: 'ground'; item: SchematicGround }
+      | { kind: 'float'; item: SchematicFloat }
+  }
+  const boxes: BoxNode[] = [
+    ...houses.map((item) => ({ cx: item.cx, cy: item.cy, w: item.w, h: item.h, weight: 1, ref: { kind: 'house' as const, item } })),
+    ...branches.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.35, ref: { kind: 'branch' as const, item } })),
+    ...splices.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.9, ref: { kind: 'splice' as const, item } })),
+    ...grounds.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, ref: { kind: 'ground' as const, item } })),
+    ...floats.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, ref: { kind: 'float' as const, item } }))
+  ]
+  for (let iter = 0; iter < 48; iter += 1) {
+    let moved = false
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]
+        const b = boxes[j]
+        if (a.ref.kind === 'branch' && b.ref.kind === 'branch') continue
+        const pad = 26
+        let dx = b.cx - a.cx
+        let dy = b.cy - a.cy
+        if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
+          dx = (i % 2 === 0 ? 1 : -1) * 0.1
+          dy = 0.1
+        }
+        const overlapX = (a.w + b.w) / 2 + pad - Math.abs(dx)
+        const overlapY = (a.h + b.h) / 2 + pad - Math.abs(dy)
+        if (overlapX <= 0 || overlapY <= 0) continue
+        const totalWeight = a.weight + b.weight
+        const shift = (magnitude: number, sign: number, axis: 'x' | 'y'): void => {
+          const amount = magnitude + 0.2
+          const da = (amount * a.weight) / totalWeight
+          const db = (amount * b.weight) / totalWeight
+          if (axis === 'x') {
+            a.cx -= sign * da
+            b.cx += sign * db
+          } else {
+            a.cy -= sign * da
+            b.cy += sign * db
+          }
+        }
+        if (overlapX < overlapY) shift(overlapX, dx >= 0 ? 1 : -1, 'x')
+        else shift(overlapY, dy >= 0 ? 1 : -1, 'y')
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  for (const box of boxes) {
+    const ref = box.ref
+    if (ref.kind === 'house') {
+      ref.item.cx = box.cx
+      ref.item.cy = box.cy
+    } else if (ref.kind === 'branch') {
+      ref.item.x = box.cx
+      ref.item.y = box.cy
+    } else {
+      ref.item.x = box.cx
+      ref.item.y = box.cy
+    }
+  }
+
+  // 5) 应用人工位置覆盖（落盘恢复的坐标，不参与避让）。
+  const overrides = options.positions ?? {}
+  for (const key of Object.keys(overrides)) {
+    const point = overrides[key]
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue
+    const house = houseByKey.get(key)
+    if (house) {
+      house.cx = point.x
+      house.cy = point.y
+      continue
+    }
+    const branch = branchByKey.get(key)
+    if (branch) {
+      branch.x = point.x
+      branch.y = point.y
+      continue
+    }
+    const splice = spliceByKey.get(key)
+    if (splice) {
+      splice.x = point.x
+      splice.y = point.y
+      splice.labelY = point.y - splice.h / 2 - 8
+      continue
+    }
+    const ground = groundByKey.get(key)
+    if (ground) {
+      ground.x = point.x
+      ground.y = point.y
+      continue
+    }
+    const float = floatByKey.get(key)
+    if (float) {
+      float.x = point.x
+      float.y = point.y
+    }
+  }
+  for (const house of houses) {
+    house.x = house.cx - house.w / 2
+    house.y = house.cy - house.h / 2
+  }
+
+  // ── 树边（原理图正交走线）────────────────────────────────────────────
+  const visibleEdgeByKey = new Map<string, SchematicEdge>()
+  const findTreeNodeKey = (nodeId: string): string => {
+    const node = treeNodeById.get(nodeId)
+    if (node === undefined) return ''
+    if (node.kind === '接插件' && node.connector !== '') {
+      return houseById.has(node.connector) ? `house:${node.connector}` : ''
+    }
+    return branchByTreeNodeId.has(node.id) ? `branch:${node.id}` : ''
+  }
+  const portOfKey = (key: string): { x: number; y: number; side?: 'left' | 'right' } | null => {
+    const house = houseByKey.get(key)
+    if (house !== undefined) return { x: house.portX, y: house.portY, side: house.exitSide }
+    const branch = branchByKey.get(key)
+    if (branch !== undefined) return { x: branch.x, y: branch.y }
+    const splice = spliceByKey.get(key)
+    if (splice !== undefined) return { x: splice.x, y: splice.y }
+    const ground = groundByKey.get(key)
+    if (ground !== undefined) return { x: ground.x, y: ground.y }
+    const float = floatByKey.get(key)
+    if (float !== undefined) return { x: float.x, y: float.y }
+    return null
+  }
+
+  // 先决定每个接插件的引脚出线侧：按接入树的方向自动选左 / 右。
+  const adjacencyOfTree = new Map<string, string[]>()
+  const addNeighbor = (a: string, b: string): void => {
+    if (a === '' || b === '') return
+    const list = adjacencyOfTree.get(a) ?? []
+    list.push(b)
+    adjacencyOfTree.set(a, list)
+  }
+  const visibleSegments = source.tree.segments.filter(
+    (seg) => visibility.visibleSegmentIds.has(seg.id)
+  )
+  for (const seg of visibleSegments) {
+    const fromKey = findTreeNodeKey(seg.from)
+    const toKey = findTreeNodeKey(seg.to)
+    addNeighbor(fromKey, toKey)
+    addNeighbor(toKey, fromKey)
+  }
+  for (const house of houses) {
+    const neighbors = adjacencyOfTree.get(house.key) ?? []
+    let dx = 0
+    for (const key of neighbors) {
+      const p = portOfKey(key)
+      if (p === null) continue
+      const nx = houseByKey.get(key)?.cx ?? branchByKey.get(key)?.x ?? p.x
+      dx += nx - house.cx
+    }
+    if (Math.abs(dx) > 0.5) house.exitSide = dx < 0 ? 'left' : 'right'
+    else {
+      const oldHouse = oldBoard.houses.find((item) => item.id === house.id)
+      house.exitSide = oldHouse?.side === 'left' ? 'left' : 'right'
+    }
+    const railX = house.exitSide === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
+    house.railX = railX
+    const usedYs: number[] = []
+    for (let i = 0; i < house.pins.length; i += 1) {
+      const pin = house.pins[i]
+      const rowY = house.y + house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
+      pin.y = rowY
+      pin.railY = rowY
+      pin.x = house.exitSide === 'left' ? house.x : house.x + house.w
+      pin.railX = railX
+      if (pin.used) usedYs.push(rowY)
+    }
+    house.portX = railX
+    house.portY = usedYs.length > 0 ? (Math.min(...usedYs) + Math.max(...usedYs)) / 2 : house.y + house.h / 2
+  }
+
+  const edges: SchematicEdge[] = []
+  for (const seg of visibleSegments) {
+    const fromKey = findTreeNodeKey(seg.from)
+    const toKey = findTreeNodeKey(seg.to)
+    if (fromKey === '' || toKey === '') continue
+    const a = portOfKey(fromKey)
+    const b = portOfKey(toKey)
+    if (a === null || b === null) continue
+    const points = routePolyline(a, b, style)
+    const mid = midpointAlong(points)
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const wires = flow.segFlow.get(seg.id) ?? 0
+    const area = flow.segArea.get(seg.id)
+    const diaMm = area === undefined ? null : bundleDia(area.sumD2, wires)
+    const width = Math.max(2.4, trunkWidth(diaMm))
+    const lenMm = seg.lengthMm ?? null
+    const edge: SchematicEdge = {
+      id: seg.id,
+      fromKey,
+      toKey,
+      points,
+      mid,
+      x1: Math.min(...xs),
+      x2: Math.max(...xs),
+      y: ys.reduce((sum, y) => sum + y, 0) / ys.length,
+      wires,
+      diaMm,
+      width,
+      unknown: area?.unknown ?? 0,
+      lenMm,
+      label:
+        lenMm === null
+          ? null
+          : { x: mid.x, y: mid.y - 9, text: `${Math.round(lenMm)} mm` }
+    }
+    edges.push(edge)
+    visibleEdgeByKey.set(seg.id, edge)
+  }
+
+  // ── 导线路径 ───────────────────────────────────────────────────────
+  const adjacency = new Map<string, { edge: SchematicEdge; other: string }[]>()
+  for (const edge of edges) {
+    const a = adjacency.get(edge.fromKey) ?? []
+    a.push({ edge, other: edge.toKey })
+    adjacency.set(edge.fromKey, a)
+    const b = adjacency.get(edge.toKey) ?? []
+    b.push({ edge, other: edge.fromKey })
+    adjacency.set(edge.toKey, b)
+  }
+  interface TreeRoute {
+    points: SchematicPoint[]
+    segIds: string[]
+  }
+  const findTreeRoute = (fromKey: string, toKey: string): TreeRoute | null => {
+    if (fromKey === toKey) return { points: [], segIds: [] }
+    const queue: string[] = [fromKey]
+    const visited = new Set<string>([fromKey])
+    const prev = new Map<string, { key: string; edge: SchematicEdge; forward: boolean }>()
+    while (queue.length > 0) {
+      const cur = queue.shift() as string
+      for (const item of adjacency.get(cur) ?? []) {
+        if (visited.has(item.other)) continue
+        visited.add(item.other)
+        prev.set(item.other, {
+          key: cur,
+          edge: item.edge,
+          forward: item.edge.fromKey === cur
+        })
+        if (item.other === toKey) {
+          const chain: { edge: SchematicEdge; forward: boolean }[] = []
+          let pointer = toKey
+          while (pointer !== fromKey) {
+            const entry = prev.get(pointer)
+            if (entry === undefined) return null
+            chain.unshift({ edge: entry.edge, forward: entry.forward })
+            pointer = entry.key
+          }
+          const points: SchematicPoint[] = []
+          const segIds: string[] = []
+          for (const leg of chain) {
+            const legPoints = leg.forward ? leg.edge.points : reversePoints(leg.edge.points)
+            for (const point of legPoints) pushPoint(points, point)
+            segIds.push(leg.edge.id)
+          }
+          return { points: simplifyPoints(points), segIds }
+        }
+        queue.push(item.other)
+      }
+    }
+    return null
+  }
+
+  const resolveWireEnd = (wire: WireRow, side: 'from' | 'to'): SchematicWireEnd | null => {
+    const ref = wireRefs(wire, side)
+    if (ref.conn !== '') {
+      const house = houseById.get(ref.conn)
+      if (house === undefined) return null
+      const pin = house.pins.find((item) => item.no === ref.pin)
+      if (pin !== undefined) {
+        return {
+          kind: 'pin',
+          nodeKey: house.key,
+          label: `${house.code}-${ref.pin || '?'}`,
+          connectorId: ref.conn,
+          pinNo: ref.pin,
+          x: pin.x,
+          y: pin.y
+        }
+      }
+      return {
+        kind: 'pin',
+        nodeKey: house.key,
+        label: `${house.code}-${ref.pin || '?'}`,
+        connectorId: ref.conn,
+        pinNo: ref.pin,
+        x: house.portX,
+        y: house.portY
+      }
+    }
+    if (ref.node === '') {
+      const float = floatByKey.get(`float:${wire.id}:${side}`)
+      if (float === undefined) return null
+      return {
+        kind: 'float',
+        nodeKey: float.key,
+        label: float.label,
+        connectorId: '',
+        pinNo: '',
+        x: float.x,
+        y: float.y
+      }
+    }
+    if (spliceById.has(ref.node)) {
+      const sp = spliceById.get(ref.node) as SchematicSplice
+      return {
+        kind: 'splice',
+        nodeKey: sp.key,
+        label: sp.name || sp.id,
+        connectorId: '',
+        pinNo: '',
+        x: sp.x,
+        y: sp.y
+      }
+    }
+    if (ref.node.startsWith('gnd:')) {
+      const groundRef = ref.node.slice('gnd:'.length) || 'G'
+      const ground = groundByRef.get(groundRef)
+      if (ground === undefined) return null
+      return {
+        kind: 'ground',
+        nodeKey: ground.key,
+        label: `搭铁 ${ground.code}`,
+        connectorId: '',
+        pinNo: '',
+        x: ground.x,
+        y: ground.y
+      }
+    }
+    if (branchByTreeNodeId.has(ref.node)) {
+      const branch = branchByTreeNodeId.get(ref.node) as SchematicBranch
+      return {
+        kind: 'tree',
+        nodeKey: branch.key,
+        label: branch.name,
+        connectorId: '',
+        pinNo: '',
+        x: branch.x,
+        y: branch.y
+      }
+    }
+    const float = floatByKey.get(`float:${wire.id}:${side}`)
+    if (float === undefined) return null
+    return {
+      kind: 'float',
+      nodeKey: float.key,
+      label: float.label,
+      connectorId: '',
+      pinNo: '',
+      x: float.x,
+      y: float.y
+    }
+  }
+
+  const baseKeyOfEnd = (end: SchematicWireEnd, other: SchematicWireEnd | null): string => {
+    if (end.kind === 'pin') return end.nodeKey
+    if (end.kind === 'tree') return end.nodeKey
+    if (end.kind === 'splice') {
+      const anchorId = spliceAnchorNodeId.get(end.nodeKey.slice('splice:'.length)) ?? ''
+      const anchorKey = anchorId !== '' ? treeNodeKey(anchorId) : ''
+      if (anchorKey !== '' && portOfKey(anchorKey) !== null) return anchorKey
+      if (other !== null) return baseKeyOfEnd(other, null)
+      return end.nodeKey
+    }
+    if (other !== null) return baseKeyOfEnd(other, null)
+    return end.nodeKey
+  }
+
+  const appendLocalFromEnd = (path: SchematicPoint[], end: SchematicWireEnd): void => {
+    if (end.kind === 'pin') {
+      const house = houseByKey.get(end.nodeKey)
+      const pin = house?.pins.find((item) => item.no === end.pinNo)
+      if (house !== undefined && pin !== undefined) {
+        pushPoint(path, { x: pin.x, y: pin.y })
+        pushPoint(path, { x: pin.railX, y: pin.railY })
+        pushPoint(path, { x: house.portX, y: house.portY })
+      } else {
+        pushPoint(path, { x: end.x, y: end.y })
+      }
+      return
+    }
+    pushPoint(path, { x: end.x, y: end.y })
+  }
+
+  const appendLocalToEnd = (path: SchematicPoint[], end: SchematicWireEnd, basePoint: SchematicPoint | null): void => {
+    if (end.kind === 'pin') {
+      const house = houseByKey.get(end.nodeKey)
+      const pin = house?.pins.find((item) => item.no === end.pinNo)
+      if (house !== undefined && pin !== undefined) {
+        pushPoint(path, { x: house.portX, y: house.portY })
+        pushPoint(path, { x: pin.railX, y: pin.railY })
+        pushPoint(path, { x: pin.x, y: pin.y })
+      } else {
+        pushPoint(path, { x: end.x, y: end.y })
+      }
+      return
+    }
+    if (basePoint !== null) {
+      const connector = endToConnectorSegment(basePoint, { x: end.x, y: end.y })
+      for (const p of connector) pushPoint(path, p)
+    }
+    pushPoint(path, { x: end.x, y: end.y })
+  }
+
+  // 从端口 / 节点外沿到并接点 / 搭铁 / 悬空端的简单正交连接。
+  const endToConnectorSegment = (
+    a: SchematicPoint,
+    b: SchematicPoint,
+    aSide?: 'left' | 'right'
+  ): SchematicPoint[] => {
+    const route = routePolyline({ ...a, side: aSide }, b, 'elbow')
+    return route
+  }
+
+  const wirePaths: SchematicWirePath[] = []
+  const wireById = new Map<string, SchematicWirePath>()
+  for (const wire of usableWires) {
+    const from = resolveWireEnd(wire, 'from')
+    const to = resolveWireEnd(wire, 'to')
+    if (from === null || to === null) continue
+    const fromBase = baseKeyOfEnd(from, to)
+    const toBase = baseKeyOfEnd(to, from)
+    const fromBasePort = portOfKey(fromBase)
+    const toBasePort = portOfKey(toBase)
+    if (fromBasePort === null || toBasePort === null) continue
+    const path: SchematicPoint[] = []
+    // 起点：接插件从孔位经端子线到汇总口；并接 / 搭铁 / 悬空从自身到锚点。
+    if (from.kind === 'pin') {
+      appendLocalFromEnd(path, from)
+    } else if (from.nodeKey !== fromBase) {
+      const route = endToConnectorSegment(
+        { x: from.x, y: from.y },
+        { x: fromBasePort.x, y: fromBasePort.y },
+        fromBasePort.side
+      )
+      for (const p of route) pushPoint(path, p)
+    } else {
+      pushPoint(path, { x: fromBasePort.x, y: fromBasePort.y })
+    }
+
+    // 束内：沿走向树从起点锚点走到终点锚点（与总线走同一路径）。
+    const treeRoute = findTreeRoute(fromBase, toBase)
+    if (treeRoute !== null) {
+      for (const p of treeRoute.points) pushPoint(path, p)
+    } else if (fromBase !== toBase) {
+      const route = routePolyline(fromBasePort, toBasePort, style)
+      for (const p of route) pushPoint(path, p)
+    }
+    const usedSegments = treeRoute?.segIds ?? []
+
+    // 终点：从终点锚点回接插件孔位，或引到并接 / 搭铁 / 悬空端。
+    if (to.kind === 'pin') {
+      appendLocalToEnd(path, to, null)
+    } else if (to.nodeKey !== toBase) {
+      const route = endToConnectorSegment(
+        { x: toBasePort.x, y: toBasePort.y },
+        { x: to.x, y: to.y },
+        toBasePort.side
+      )
+      for (const p of route) pushPoint(path, p)
+    } else {
+      pushPoint(path, { x: to.x, y: to.y })
+    }
+
+    const simplified = simplifyPoints(path)
+    const entry: SchematicWirePath = {
+      id: wire.id,
+      wireId: wire.id,
+      no: wire.no || wire.id,
+      color: wire.color,
+      color2: wire.color2,
+      wire: wire.wire,
+      points: simplified,
+      from,
+      to,
+      usedSegments,
+      labelAt: midpointAlong(simplified)
+    }
+    wirePaths.push(entry)
+    wireById.set(entry.wireId, entry)
+  }
+
+  // ── 摘要节点与画幅 ─────────────────────────────────────────────────
+  const nodes: SchematicNodeSummary[] = [
+    ...houses.map((house) => ({
+      key: house.key,
+      kind: 'connector' as const,
+      id: house.id,
+      treeNodeId: house.treeNodeId,
+      x: house.x,
+      y: house.y,
+      w: house.w,
+      h: house.h,
+      cx: house.cx,
+      cy: house.cy,
+      label: `${house.code}${house.name ? ` · ${house.name}` : ''}`,
+      sub: house.model || `${house.pins.length} 孔`
+    })),
+    ...branches.map((branch) => ({
+      key: branch.key,
+      kind: 'branch' as const,
+      id: branch.id,
+      treeNodeId: branch.treeNodeId,
+      x: branch.x - branch.w / 2,
+      y: branch.y - branch.h / 2,
+      w: branch.w,
+      h: branch.h,
+      cx: branch.x,
+      cy: branch.y,
+      label: `${branch.short} · ${branch.name}`,
+      sub: branch.kind
+    })),
+    ...splices.map((splice) => ({
+      key: splice.key,
+      kind: 'splice' as const,
+      id: splice.id,
+      treeNodeId: '',
+      x: splice.x - splice.w / 2,
+      y: splice.y - splice.h / 2,
+      w: splice.w,
+      h: splice.h,
+      cx: splice.x,
+      cy: splice.y,
+      label: splice.name,
+      sub: `并接点 · 进 ${splice.incoming} 出 ${splice.outgoing}`
+    })),
+    ...grounds.map((ground) => ({
+      key: ground.key,
+      kind: 'ground' as const,
+      id: ground.id,
+      treeNodeId: '',
+      x: ground.x - ground.w / 2,
+      y: ground.y - ground.h / 2,
+      w: ground.w,
+      h: ground.h,
+      cx: ground.x,
+      cy: ground.y,
+      label: `搭铁 ${ground.code}`,
+      sub: ground.place || ground.kind
+    })),
+    ...floats.map((float) => ({
+      key: float.key,
+      kind: 'float' as const,
+      id: float.id,
+      treeNodeId: '',
+      x: float.x - float.w / 2,
+      y: float.y - float.h / 2,
+      w: float.w,
+      h: float.h,
+      cx: float.x,
+      cy: float.y,
+      label: float.label,
+      sub: '悬空 / 未接端'
+    }))
+  ]
+
+  let minX = Infinity
+  let minY = Infinity
+  let maxBX = -Infinity
+  let maxBY = -Infinity
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x - 12)
+    minY = Math.min(minY, node.y - 26)
+    maxBX = Math.max(maxBX, node.x + node.w + 12)
+    maxBY = Math.max(maxBY, node.y + node.h + 18)
+  }
+  for (const edge of edges) {
+    for (const p of edge.points) {
+      minX = Math.min(minX, p.x - 8)
+      minY = Math.min(minY, p.y - 8)
+      maxBX = Math.max(maxBX, p.x + 8)
+      maxBY = Math.max(maxBY, p.y + 8)
+    }
+    if (edge.label !== null) {
+      minX = Math.min(minX, edge.label.x - 24)
+      minY = Math.min(minY, edge.label.y - 12)
+    }
+  }
+  for (const wire of wirePaths) {
+    for (const p of wire.points) {
+      minX = Math.min(minX, p.x - 6)
+      minY = Math.min(minY, p.y - 6)
+      maxBX = Math.max(maxBX, p.x + 6)
+      maxBY = Math.max(maxBY, p.y + 6)
+    }
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    minX = -220
+    minY = -160
+    maxBX = 220
+    maxBY = 160
+  }
+  // 留出图框页眉 / 标题栏 / 拖动余量，避免拖到边缘时画幅抖动。
+  const bounds = {
+    x1: minX - 120,
+    y1: minY - 100,
+    x2: maxBX + 120,
+    y2: maxBY + 120
+  }
+  const edgeXs = edges.flatMap((edge) => edge.points.map((p) => p.x))
+  const edgeYs = edges.flatMap((edge) => edge.points.map((p) => p.y))
+  const trunk =
+    edgeXs.length > 0
+      ? {
+          x1: Math.min(...edgeXs),
+          x2: Math.max(...edgeXs),
+          y: edgeYs.reduce((s, y) => s + y, 0) / edgeYs.length
+        }
+      : { x1: 0, x2: 0, y: 0 }
+
+  return {
+    houses,
+    branches,
+    splices,
+    grounds,
+    floats,
+    nodes,
+    edges,
+    runs: edges,
+    wirePaths,
+    wireById,
+    bounds,
+    trunk,
+    forks: [],
+    bridges: [],
+    sideBranches: [],
+    stems: [],
+    segments: []
+  }
+}
+
+// ── 单线 / 电气网络追踪 ─────────────────────────────────────────────
+
+export interface SchematicTraceLeg {
+  wireId: string
+  no: string
+  color: string
+  color2: string
+  points: SchematicPoint[]
+}
+
+export interface SchematicWireTrace {
+  wireId: string
+  wireIds: string[]
+  /** 沿同一电气网络追踪到的并接点 / 树节点。 */
+  junctionKeys: string[]
+  /** 追踪到的端点图元 key（接插件 / 搭铁 / 悬空 / 并接）。 */
+  endpointNodeKeys: string[]
+  /** 具体孔位端点：`house:xxx#pinNo`。 */
+  endpointPinKeys: string[]
+  legs: SchematicTraceLeg[]
+  /** 所有相关导线走线，选中图层直接绘制。 */
+  points: SchematicPoint[][]
+}
+
+/**
+ * 从某根线出发，沿并接点 / 树节点扩展到同一电气网络的所有导线，
+ * 直到接插件孔、搭铁、悬空等真正终点（满足「并接点要一直画到终点」）。
+ */
+export function schematicWireTrace(
+  board: HarnessSchematicBoard,
+  wireId: string
+): SchematicWireTrace | null {
+  const seed = board.wireById.get(wireId)
+  if (seed === undefined) return null
+  const junctionMap = new Map<string, string[]>()
+  for (const wire of board.wirePaths) {
+    for (const end of [wire.from, wire.to]) {
+      if (end.kind !== 'splice') continue
+      const list = junctionMap.get(end.nodeKey) ?? []
+      list.push(wire.wireId)
+      junctionMap.set(end.nodeKey, list)
+    }
+  }
+  const visitedWires = new Set<string>([wireId])
+  const expandedJunctions = new Set<string>()
+  const queue: string[] = [wireId]
+  while (queue.length > 0) {
+    const id = queue.shift() as string
+    const wire = board.wireById.get(id)
+    if (wire === undefined) continue
+    for (const end of [wire.from, wire.to]) {
+      if (end.kind !== 'splice') continue
+      if (expandedJunctions.has(end.nodeKey)) continue
+      expandedJunctions.add(end.nodeKey)
+      for (const otherId of junctionMap.get(end.nodeKey) ?? []) {
+        if (!visitedWires.has(otherId)) {
+          visitedWires.add(otherId)
+          queue.push(otherId)
+        }
+      }
+    }
+  }
+  const wireIds = [...visitedWires]
+  const legs: SchematicTraceLeg[] = []
+  const endpointNodeKeys = new Set<string>()
+  const endpointPinKeys = new Set<string>()
+  for (const id of wireIds) {
+    const wire = board.wireById.get(id)
+    if (wire === undefined) continue
+    legs.push({
+      wireId: wire.wireId,
+      no: wire.no,
+      color: wire.color,
+      color2: wire.color2,
+      points: wire.points
+    })
+    for (const end of [wire.from, wire.to]) {
+      if (end.kind === 'pin') {
+        endpointNodeKeys.add(end.nodeKey)
+        endpointPinKeys.add(`${end.nodeKey}#${end.pinNo}`)
+      } else if (end.kind !== 'splice') {
+        endpointNodeKeys.add(end.nodeKey)
+      }
+    }
+  }
+  for (const key of expandedJunctions) endpointNodeKeys.add(key)
+  return {
+    wireId,
+    wireIds,
+    junctionKeys: [...expandedJunctions],
+    endpointNodeKeys: [...endpointNodeKeys],
+    endpointPinKeys: [...endpointPinKeys],
+    legs,
+    points: legs.map((leg) => leg.points)
+  }
+}
+
+/** 给检查器 / 状态栏用：某个 nodeKey 对应的抽象树节点 id。 */
+export function schematicTreeIdOfNode(node: SchematicNodeSummary): string {
+  if (node.kind === 'connector' || node.kind === 'branch') return node.treeNodeId
+  return ''
+}
+
+/** 导出给测试 / 调试：不需要 TreeDoc 字段时留空文档。 */
+export function emptyTreeDoc(): TreeDoc {
+  return { nodes: [], segments: [], problems: [] }
+}

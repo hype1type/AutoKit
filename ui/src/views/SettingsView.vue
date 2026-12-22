@@ -25,7 +25,7 @@ import {
   type LicenseView,
   type PathsView
 } from '../api/maintenance'
-import { kbRead, kbSetPython, kbStatus, type KbStatus } from '../api/kb'
+import { kbRead, kbSetPython, kbStatus, pythonEnvScan, type KbStatus } from '../api/kb'
 import { copyDiagnosis } from '../ui/errors'
 import { isCancelled } from '../api/jobs'
 import { runJob } from '../composables/useJob'
@@ -58,6 +58,7 @@ const busy = ref(false)
 const kb = ref<KbStatus | null>(null)
 const kbPython = ref('')
 const kbBusy = ref(false)
+const kbScanning = ref(false)
 const tab = ref<SettingsTab>('look')
 const searchQuery = ref('')
 const noMatch = ref(false)
@@ -268,6 +269,38 @@ async function saveKbPython() {
   }
 }
 
+/** 自动检索：扫描程序目录 / 当前目录，找到的 Python 与脚本文件夹直接填好并保存。 */
+async function scanPythonEnv() {
+  if (kbScanning.value) return
+  kbScanning.value = true
+  try {
+    const found = await pythonEnvScan()
+    const saved: string[] = []
+    if (found.pythonPath) {
+      kbPython.value = found.pythonPath
+      await kbSetPython(found.pythonPath)
+      saved.push('Python 解释器')
+    }
+    if (found.scriptDir) {
+      scriptDir.value = found.scriptDir
+      await scriptDirSet(found.scriptDir)
+      saved.push(`脚本文件夹（${found.scriptCount} 个 .py）`)
+    }
+    const where = found.searched.join('、') || '当前目录'
+    if (!saved.length) {
+      toastError(`没在 ${where} 下找到 python.exe 或包含 .py 的脚本文件夹`, '自动检索')
+      return
+    }
+    await loadKb()
+    await loadScriptDir()
+    toastOk(`已自动配置 ${saved.join('、')}（扫描：${where}）`)
+  } catch (err) {
+    toastError(err, '自动检索失败')
+  } finally {
+    kbScanning.value = false
+  }
+}
+
 async function loadScriptDir() {
   try {
     scriptDir.value = await scriptDirGet()
@@ -447,6 +480,7 @@ onMounted(async () => {
             v-if="tab === 'look'"
             :ui="ui"
             :limits="limits"
+            :dark="app.dark"
             :topmost="app.topmost"
             :follow-cursor="app.followCursor"
             @patch="updateUi"
@@ -473,6 +507,8 @@ onMounted(async () => {
             v-model:macro-dir="macroDir"
             :kb="kb"
             :kb-busy="kbBusy"
+            :kb-scanning="kbScanning"
+            @scan-env="scanPythonEnv"
             @pick-python="pickPython"
             @save-kb-python="saveKbPython"
             @test-kb-read="testKbRead"

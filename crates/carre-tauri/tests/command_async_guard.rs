@@ -77,6 +77,11 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
         "kb_read",
         "起 Python 子进程 + 连 CATIA 的 COM，正常几秒、零件多时十几秒",
     ),
+    (
+        "commands/python_env.rs",
+        "python_env_scan",
+        "递归遍历程序目录 / 当前目录找 python.exe 与 .py 脚本文件夹",
+    ),
 ];
 
 /// 出现这些调用就说明是重活（自动检查用）。

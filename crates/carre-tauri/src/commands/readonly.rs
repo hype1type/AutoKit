@@ -186,6 +186,7 @@ const ALLOWED: &[&str] = &[
     "check_read",
     "kb_status",
     "kb_read",
+    "python_env_scan",
     // ---- CATIA 状态读取 ----
     "catia_status",
     "catia_macro_schema",

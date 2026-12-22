@@ -13,7 +13,22 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog'
-import { ArrowLeft, ArrowRight, Close, Plus, Search } from '@element-plus/icons-vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bottom,
+  Close,
+  Delete,
+  Download,
+  EditPen,
+  Expand,
+  Fold,
+  FolderOpened,
+  Plus,
+  Search,
+  Top,
+  Upload
+} from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
 import {
@@ -26,7 +41,7 @@ import {
 import { deletePage, exportPageJsonFile, importPageFile, renamePage } from '../api/pages'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { useSidebarDrag } from '../composables/useSidebarDrag'
-import { placeMenu } from '../ui/contextMenu'
+import type { ContextMenuRow } from '../ui/contextMenu'
 import { confirmAction, promptText, toastError, toastOk } from '../ui/feedback'
 import {
   GROUP_DATA_ID,
@@ -46,6 +61,7 @@ import {
   type SidebarLayout
 } from '../ui/sidebarLayout'
 import NewPageWizard from './pages/NewPageWizard.vue'
+import ContextMenu from './common/ContextMenu.vue'
 import ToolBenchGroup from './data-tools/ToolBenchGroup.vue'
 import ToolBenchRow from './data-tools/ToolBenchRow.vue'
 
@@ -276,18 +292,54 @@ function closeMenu() {
   menu.value = null
 }
 
-const menuStyle = computed(() => {
+const menuItems = computed<ContextMenuRow[]>(() => {
   const current = menu.value
-  if (!current) return {}
-  const items =
-    current.kind === 'tool' ? 7 : current.kind === 'group' ? (current.group.builtin ? 2 : 6) : 1
-  const at = placeMenu(
-    { x: current.x, y: current.y },
-    { width: 186, height: items * 28 + 20 },
-    { width: window.innerWidth, height: window.innerHeight }
-  )
-  return { left: `${at.x}px`, top: `${at.y}px` }
+  if (!current) return []
+  if (current.kind === 'tool') {
+    return [
+      { kind: 'open', label: '打开', icon: FolderOpened },
+      { kind: 'rename', label: '改名…', icon: EditPen },
+      { separator: true },
+      { kind: 'export', label: '导出 JSON…', icon: Download },
+      { kind: 'import', label: '导入 JSON…', icon: Upload },
+      { separator: true },
+      { kind: 'delete', label: '删除这一页…', icon: Delete, danger: true }
+    ]
+  }
+  if (current.kind === 'group') {
+    const rows: ContextMenuRow[] = [{ kind: 'new', label: '新建分组…', icon: Plus }]
+    if (!current.group.builtin) {
+      rows.push(
+        { kind: 'rename', label: '重命名分组…', icon: EditPen },
+        { kind: 'up', label: '上移一位', icon: Top },
+        { kind: 'down', label: '下移一位', icon: Bottom }
+      )
+    }
+    rows.push({
+      kind: 'collapse',
+      label: current.group.collapsed ? '展开' : '折叠',
+      icon: current.group.collapsed ? Expand : Fold
+    })
+    if (!current.group.builtin) {
+      rows.push(
+        { separator: true },
+        { kind: 'drop', label: '删除分组…', icon: Delete, danger: true }
+      )
+    }
+    return rows
+  }
+  return [{ kind: 'new', label: '新建分组…', icon: Plus }]
 })
+
+function onMenuPick(kind: string) {
+  const current = menu.value
+  if (!current) return
+  if (current.kind === 'tool') {
+    void act(kind as 'open' | 'rename' | 'export' | 'import' | 'delete')
+  } else {
+    actGroup(kind as 'new' | 'rename' | 'up' | 'down' | 'collapse' | 'drop')
+  }
+}
 
 /**
  * 分组菜单的动作。
@@ -508,31 +560,15 @@ function newToolPage() {
       <el-icon class="chev"><ArrowLeft /></el-icon>
     </button>
 
-    <teleport to="body">
-      <div v-if="menu" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
-      <ul v-if="menu" class="ctx" :style="menuStyle">
-        <template v-if="menu.kind === 'tool'">
-          <li @click="act('open')">打开</li>
-          <li @click="act('rename')">改名…</li>
-          <li class="sep" />
-          <li @click="act('export')">导出 JSON…</li>
-          <li @click="act('import')">导入 JSON…</li>
-          <li class="sep" />
-          <li class="danger" @click="act('delete')">删除这一页…</li>
-        </template>
-        <template v-else-if="menu.kind === 'group'">
-          <li @click="actGroup('new')">新建分组…</li>
-          <li v-if="!menu.group.builtin" @click="actGroup('rename')">重命名分组…</li>
-          <li v-if="!menu.group.builtin" @click="actGroup('up')">上移一位</li>
-          <li v-if="!menu.group.builtin" @click="actGroup('down')">下移一位</li>
-          <li @click="actGroup('collapse')">{{ menu.group.collapsed ? '展开' : '折叠' }}</li>
-          <li v-if="!menu.group.builtin" class="danger" @click="actGroup('drop')">删除分组…</li>
-        </template>
-        <template v-else>
-          <li @click="actGroup('new')">新建分组…</li>
-        </template>
-      </ul>
-    </teleport>
+    <ContextMenu
+      :open="Boolean(menu)"
+      :x="menu?.x ?? 0"
+      :y="menu?.y ?? 0"
+      :items="menuItems"
+      :width="206"
+      @pick="onMenuPick"
+      @close="closeMenu"
+    />
 
     <NewPageWizard v-model="showWizard" />
   </aside>

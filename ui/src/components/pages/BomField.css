@@ -30,10 +30,7 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* 路径页要满宽：一条 CATPart 路径就得两三百像素，照 810 的壳子放必然截成省略号 */
-.bom.wide {
-  max-width: 100%;
-}
+/* 结构 / 汇总 / 路径三页共用同一个块宽，不再单独放宽某一页 */
 
 .head.card-head {
   display: flex;
@@ -208,14 +205,14 @@
 .seg .tab::after {
   content: attr(data-count);
   display: inline-block;
-  min-width: 18px;
-  padding: 0 5px;
-  line-height: 17px;
+  min-width: 0;
+  padding: 0;
+  line-height: inherit;
   text-align: center;
-  border-radius: 9px;
-  background: var(--b-chip-bg);
-  color: var(--muted);
-  font-size: 10px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.62;
+  font-size: inherit;
   font-weight: 500;
 }
 
@@ -236,23 +233,23 @@
 .tree-actions {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  border: 1px solid var(--b-line);
-  border-radius: 7px;
-  background: var(--b-sheet);
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .view-bar .tree-action.link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
+  gap: 3px;
+  height: 22px;
+  padding: 0 5px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10.5px;
   cursor: pointer;
   white-space: nowrap;
   flex: none;
@@ -261,14 +258,13 @@
 
 .view-bar .tree-action.link svg {
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
 }
 
 .view-bar .tree-action.link:hover {
   color: var(--text);
-  background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  background: var(--b-chip-bg);
 }
 
 .view-bar .tree-action.link:active {

@@ -1,0 +1,343 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+
+import type { ConnectorRow, PinRow, PinSetRow, TreeDoc, WireRow } from '../src/api/harness'
+import {
+  buildHarnessSchematicBoard,
+  harnessBoardLayoutKey,
+  normalizeHarnessBoardLayout,
+  schematicWireTrace
+} from '../src/ui/harnessBoard/schematicModel'
+import { diagramFrameOf } from '../src/ui/harnessBoard/diagramDocument'
+import HarnessSchematicLayer from '../src/components/harness/HarnessSchematicLayer.vue'
+
+function connector(id: string, code: string, name: string, extra: Partial<ConnectorRow> = {}): ConnectorRow {
+  return {
+    id,
+    code,
+    name,
+    deviceId: '',
+    role: '',
+    model: `${code}-MODEL`,
+    cavities: 4,
+    mate: '',
+    pinMap: '',
+    sheets: [],
+    remark: '',
+    ...extra
+  }
+}
+
+function pinRow(no: string, extra: Partial<PinRow> = {}): PinRow {
+  return {
+    no,
+    state: '空置',
+    signal: '',
+    code: '',
+    desc: '',
+    descSrc: '',
+    kind: '',
+    dir: '',
+    currentMa: null,
+    wire: null,
+    terminal: '',
+    fuse: '',
+    ground: '',
+    deviceId: '',
+    devicePort: '',
+    remark: '',
+    ...extra
+  }
+}
+
+function pinSet(connectorId: string, rows: PinRow[]): PinSetRow {
+  return { connector: connectorId, configs: { 标准: rows } }
+}
+
+function wireRow(id: string, no: string, extra: Partial<WireRow> = {}): WireRow {
+  return {
+    id,
+    no,
+    fromConnector: '',
+    fromPin: '',
+    fromNode: '',
+    toConnector: '',
+    toPin: '',
+    toNode: '',
+    wire: 100,
+    color: '红',
+    color2: '',
+    lengthMm: null,
+    lengthSrc: '',
+    group: '',
+    segments: [],
+    remark: '',
+    ...extra
+  }
+}
+
+function fixture() {
+  const connectors = [
+    connector('cA', 'CA-01', '电源', { role: '插头', pinMap: 'A' }),
+    connector('cB', 'CB-01', '前灯', { role: '插座', latch: '左' }),
+    connector('cC', 'CC-01', '尾灯'),
+    connector('cD', 'CD-01', '仪表')
+  ]
+  const pins: PinSetRow[] = [
+    pinSet('cA', [
+      pinRow('1', { state: '已用', signal: '30', terminal: 'T1', wire: 100 }),
+      pinRow('2', { state: '已用', signal: '15', wire: 75 }),
+      pinRow('3'),
+      pinRow('4')
+    ]),
+    pinSet('cB', [
+      pinRow('1', { state: '已用', signal: '30', wire: 100 }),
+      pinRow('2', { state: '已用', signal: '31', wire: 100 }),
+      pinRow('3'),
+      pinRow('4')
+    ]),
+    pinSet('cC', [
+      pinRow('1', { state: '已用', signal: '15', wire: 75 }),
+      pinRow('2', { state: '已用', signal: '31', wire: 75 }),
+      pinRow('3'),
+      pinRow('4', { state: '空置' })
+    ]),
+    pinSet('cD', [
+      pinRow('1', { state: '已用', signal: '31', wire: 75 }),
+      pinRow('2'),
+      pinRow('3'),
+      pinRow('4')
+    ])
+  ]
+  const tree: TreeDoc = {
+    nodes: [
+      { id: 'nA', kind: '接插件', connector: 'cA', name: '电源 1', remark: '', coord: '' },
+      { id: 'nJ', kind: '分支点', connector: '', name: '分支点 A', remark: '主分支', coord: '' },
+      { id: 'nB', kind: '接插件', connector: 'cB', name: '前灯 1', remark: '', coord: '' },
+      { id: 'nC', kind: '接插件', connector: 'cC', name: '尾灯 1', remark: '', coord: '' },
+      { id: 'nD', kind: '接插件', connector: 'cD', name: '仪表 1', remark: '', coord: '' }
+    ],
+    segments: [
+      { id: 's1', from: 'nA', to: 'nJ', lengthMm: 600, lengthSrc: '图纸', wrap: '胶带' },
+      { id: 's2', from: 'nJ', to: 'nB', lengthMm: 420, lengthSrc: '图纸', wrap: '胶带' },
+      { id: 's3', from: 'nJ', to: 'nC', lengthMm: 380, lengthSrc: '图纸', wrap: '胶带' },
+      { id: 's4', from: 'nJ', to: 'nD', lengthMm: 260, lengthSrc: '图纸', wrap: '胶带' }
+    ],
+    problems: []
+  }
+  const wires: WireRow[] = [
+    wireRow('w1', 'W1', {
+      fromConnector: 'cA',
+      fromPin: '1',
+      toConnector: 'cB',
+      toPin: '1'
+    }),
+    wireRow('w2', 'W2', {
+      fromConnector: 'cA',
+      fromPin: '2',
+      toConnector: 'cC',
+      toPin: '1',
+      color: '蓝',
+      color2: '白',
+      wire: 75
+    }),
+    wireRow('w3', 'W3', {
+      fromConnector: 'cD',
+      fromPin: '1',
+      toNode: 'sp-1'
+    }),
+    wireRow('w4', 'W4', {
+      fromConnector: 'cB',
+      fromPin: '2',
+      toNode: 'sp-1'
+    }),
+    wireRow('w5', 'W5', {
+      fromNode: 'sp-1',
+      toConnector: 'cC',
+      toPin: '2'
+    }),
+    // 两端都落在分支点上的线：追踪单线时不能被当成并接点把两根线串起来。
+    wireRow('w6', 'W6', {
+      fromConnector: 'cA',
+      fromPin: '3',
+      toNode: 'nJ'
+    }),
+    wireRow('w7', 'W7', {
+      fromConnector: 'cD',
+      fromPin: '2',
+      toNode: 'nJ'
+    }),
+    wireRow('w8', 'W8', {
+      fromConnector: 'cA',
+      fromPin: '4',
+      toNode: 'gnd:G1'
+    }),
+    wireRow('w9', 'W9', {
+      fromConnector: 'cB',
+      fromPin: '3'
+    })
+  ]
+  const splices = [{ id: 'sp-1', name: 'SP1' }]
+  return { connectors, pins, tree, wires, splices }
+}
+
+describe('原理图式线束图模型', () => {
+  it('接插件按原理图符号输出全孔位，保留公母 / 防呆与孔内线号信息', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source)
+
+    const ca = board.houses.find((item) => item.id === 'cA')!
+    const cb = board.houses.find((item) => item.id === 'cB')!
+    const cc = board.houses.find((item) => item.id === 'cC')!
+    expect(ca.key).toBe('house:cA')
+    expect(ca.gender).toBe('male')
+    expect(ca.pinMap).toBe('A')
+    expect(cb.gender).toBe('female')
+    expect(cb.latch).toBe('左')
+    expect(ca.pins).toHaveLength(4)
+    expect(ca.pins.find((pin) => pin.no === '1')?.wireNo).toBe('W1')
+    expect(ca.pins.find((pin) => pin.no === '1')?.signal).toBe('30')
+    expect(ca.pins.find((pin) => pin.no === '1')?.terminal).toBe('T1')
+    expect(ca.pins.find((pin) => pin.no === '1')?.color).toBe('红')
+    // 空置孔不折叠：仍保留在孔位表里
+    expect(cc.pins).toHaveLength(4)
+    expect(cc.pins.find((pin) => pin.no === '4')).toMatchObject({ used: false, wireNo: '' })
+    expect(board.edges.map((edge) => edge.id)).toEqual(['s1', 's2', 's3', 's4'])
+    expect(board.runs).toBe(board.edges)
+  })
+
+  it('默认整束视图有束边与端子线；导线路径从孔位沿束中心线走到另一端', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source)
+    const w1 = board.wireById.get('w1')!
+    expect(w1).toBeDefined()
+    expect(w1.from.kind).toBe('pin')
+    expect(w1.to.kind).toBe('pin')
+    const ca = board.houses.find((item) => item.id === 'cA')!
+    const cb = board.houses.find((item) => item.id === 'cB')!
+    const pinA1 = ca.pins.find((pin) => pin.no === '1')!
+    const pinB1 = cb.pins.find((pin) => pin.no === '1')!
+    expect(w1.points[0]).toEqual({ x: pinA1.x, y: pinA1.y })
+    const last = w1.points[w1.points.length - 1]
+    expect(last.x).toBeCloseTo(pinB1.x, 1)
+    expect(last.y).toBeCloseTo(pinB1.y, 1)
+    expect(w1.usedSegments).toEqual(['s1', 's2'])
+    expect(w1.points.length).toBeGreaterThan(2)
+  })
+
+  it('位置覆盖与并接锚点会进入版面，并可归一化保存', () => {
+    const source = fixture()
+    const custom = buildHarnessSchematicBoard(source, {
+      positions: {
+        'house:cA': { x: 900, y: 480 },
+        'branch:nJ': { x: 560, y: 360 },
+        'splice:sp-1': { x: 640, y: 520 },
+        'ground:G1': { x: 1200, y: 600 },
+        'float:w9:to': { x: 120, y: 80 }
+      },
+      spliceAnchors: { 'sp-1': 'nA' }
+    })
+    const ca = custom.houses.find((item) => item.id === 'cA')!
+    expect([ca.cx, ca.cy]).toEqual([900, 480])
+    expect([ca.x, ca.y]).toEqual([900 - ca.w / 2, 480 - ca.h / 2])
+    expect(custom.branches.find((item) => item.id === 'nJ')).toMatchObject({ x: 560, y: 360 })
+    const splice = custom.splices.find((item) => item.id === 'sp-1')!
+    expect(splice.anchorNodeId).toBe('nA')
+    expect(splice.at).toBe('CA-01')
+    expect([splice.x, splice.y]).toEqual([640, 520])
+    expect(custom.grounds.find((item) => item.ref === 'G1')).toMatchObject({ x: 1200, y: 600 })
+    expect(custom.floats.find((item) => item.key === 'float:w9:to')).toMatchObject({ x: 120, y: 80 })
+
+    expect(harnessBoardLayoutKey('h1')).toBe('harness-board-layout-v2:h1')
+    expect(
+      normalizeHarnessBoardLayout({
+        positions: {
+          'house:cA': { x: 10, y: 20 },
+          bad: { x: 'oops', y: 1 },
+          nope: null
+        },
+        spliceAnchors: { 'sp-1': 'nA', ignored: 123 }
+      })
+    ).toEqual({
+      positions: { 'house:cA': { x: 10, y: 20 } },
+      spliceAnchors: { 'sp-1': 'nA' }
+    })
+  })
+
+  it('单线追踪沿并接点扩展到同一电气网络的所有终点，不把树节点当并接点', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source)
+    const trace = schematicWireTrace(board, 'w4')!
+    expect(trace).not.toBeNull()
+    expect(new Set(trace.wireIds)).toEqual(new Set(['w3', 'w4', 'w5']))
+    expect(trace.junctionKeys).toContain('splice:sp-1')
+    expect(trace.endpointPinKeys).toContain('house:cB#2')
+    expect(trace.endpointPinKeys).toContain('house:cC#2')
+    expect(trace.endpointPinKeys).toContain('house:cD#1')
+    expect(trace.legs).toHaveLength(3)
+
+    const branchTrace = schematicWireTrace(board, 'w6')!
+    expect(branchTrace.wireIds).toEqual(['w6'])
+
+    const groundTrace = schematicWireTrace(board, 'w8')!
+    expect(groundTrace.endpointNodeKeys).toContain('ground:G1')
+    const floatTrace = schematicWireTrace(board, 'w9')!
+    expect(floatTrace.endpointNodeKeys).toContain('float:w9:to')
+  })
+})
+
+describe('原理图式线束图层', () => {
+  function mountLayer(extra: Record<string, unknown> = {}) {
+    const board = buildHarnessSchematicBoard(fixture())
+    const frame = diagramFrameOf(board.bounds)
+    return mount(HarnessSchematicLayer, {
+      props: {
+        board,
+        frame,
+        ...extra
+      }
+    })
+  }
+
+  it('显示全孔位、公母、防呆与端子线，默认保留束边', () => {
+    const wrapper = mountLayer()
+    const html = wrapper.html()
+    expect(html).toContain('CA-01')
+    expect(html).toContain('公')
+    expect(html).toContain('防呆 A')
+    expect(html).toContain('W1')
+    // 孔里展示端子代号（signal 字段）
+    expect(html).toContain('>30<')
+    expect(wrapper.findAll('.hsl-pin-row')).toHaveLength(16)
+    expect(wrapper.findAll('.hsl-terminal').length).toBeGreaterThan(0)
+    expect(wrapper.find('.hsl-edges').exists()).toBe(true)
+  })
+
+  it('选中单线时隐藏总线，三种单线显示模式生效，双色线用双色虚线', async () => {
+    const board = buildHarnessSchematicBoard(fixture())
+    const frame = diagramFrameOf(board.bounds)
+    const wrapper = mount(HarnessSchematicLayer, {
+      props: { board, frame, selectedWireId: 'w2', wireMode: 'faint' }
+    })
+    await nextTick()
+    expect(wrapper.find('.hsl-edges').exists()).toBe(false)
+    expect(wrapper.findAll('.hsl-trace-leg')).toHaveLength(1)
+    expect(wrapper.findAll('.hsl-trace-leg polyline[stroke-dasharray]')).toHaveLength(2)
+    // 极浅淡显：无关接插件仍在，透明到很浅
+    expect(wrapper.findAll('.hsl-house')).toHaveLength(4)
+    const dimmed = wrapper.findAll('.hsl-house.dimmed')
+    expect(dimmed.length).toBeGreaterThan(0)
+    expect(dimmed[0].attributes('opacity')).toBe('0.07')
+
+    await wrapper.setProps({ wireMode: 'hide' })
+    await nextTick()
+    expect(wrapper.findAll('.hsl-house').length).toBeLessThan(4)
+
+    await wrapper.setProps({ wireMode: 'solo' })
+    await nextTick()
+    expect(wrapper.findAll('.hsl-house')).toHaveLength(0)
+    expect(wrapper.find('.hsl-solo-markers').exists()).toBe(true)
+    expect(wrapper.findAll('.hsl-trace-leg')).toHaveLength(1)
+  })
+})

@@ -11,7 +11,7 @@
 import { computed, ref } from 'vue'
 
 import type { ConnectorRow, PinSetRow, SpliceRow, TreeDoc, WireRow } from '../../api/harness'
-import { paletteFor } from '../../ui/harnessBoard/boardDraw'
+import { paletteFor } from '../../ui/harnessBoard/boardPalette'
 import {
   traceEndsText,
   traceSignals,

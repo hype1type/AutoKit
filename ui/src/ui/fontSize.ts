@@ -35,6 +35,9 @@ export const FONT_PAGES: FontPageDef[] = [
   { key: 'template-preview', label: '数据模板 · 字段预览', group: '数据工具', follow: 'template' },
   { key: 'template-inspector', label: '数据模板 · 字段属性', group: '数据工具', follow: 'template' },
   { key: 'page', label: '数据页（条目页）', group: '数据工具' },
+  // 数据页中间那张条目纸面（标题 / 字段 / 表格）；没单独设置时跟着「数据页（条目页）」，
+  // 设置后只改变中间这一条的内容，顶部工具栏和左侧条目库仍按页面字号。
+  { key: 'page-entry', label: '数据页 · 中间条目', group: '数据工具', follow: 'page' },
   { key: 'bench', label: '数据工具台', group: '数据工具' },
   { key: 'parser', label: '标准件解析', group: '汽车标准件' },
   { key: 'quicklook', label: '编号查询', group: '汽车标准件' },

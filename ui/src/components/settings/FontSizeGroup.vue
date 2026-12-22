@@ -60,6 +60,25 @@ function selectValue(key: string): string {
   return typeof own === 'number' ? String(own) : 'default'
 }
 
+function isOverridden(key: string): boolean {
+  return typeof app.fontSettings.pages[key] === 'number'
+}
+
+/** 页面按 FONT_PAGES 里的分组聚成几块，保持原有顺序。 */
+const pageGroups = computed(() => {
+  const groups: { name: string; pages: FontPageDef[]; overridden: number }[] = []
+  for (const page of FONT_PAGES) {
+    let group = groups.find((item) => item.name === page.group)
+    if (!group) {
+      group = { name: page.group, pages: [], overridden: 0 }
+      groups.push(group)
+    }
+    group.pages.push(page)
+    if (isOverridden(page.key)) group.overridden += 1
+  }
+  return groups
+})
+
 /** 「跟随 XXX」的文案：有父项就说清跟随父项当前的实际字号。 */
 function defaultOptionLabel(page: FontPageDef): string {
   if (!page.follow) return `跟随默认（${app.fontSettings.default}px）`
@@ -109,31 +128,54 @@ function onPageChange(key: string, value: unknown) {
 
     <SettingRow
       label="单独设置各页面"
-      desc="默认全部跟随默认字号；选一个具体字号即覆盖这一项。数据模板的字段预览、字段属性默认跟随「数据模板」，可以单独调大 / 调小；所有数据页（条目页）共用同一份配置。"
+      desc="默认全部跟随默认字号；选一个具体字号即覆盖这一项。数据模板的字段预览、字段属性默认跟随「数据模板」，数据页中间的条目默认跟随「数据页（条目页）」，都可以单独调大 / 调小；所有数据页（条目页）共用同一份配置。"
       block
     >
-      <div class="page-grid">
-        <div v-for="page in FONT_PAGES" :key="page.key" class="page-item" :data-page-key="page.key">
-          <div class="page-meta">
-            <span class="page-name">{{ page.label }}</span>
-            <span class="page-tag">{{ page.group }}</span>
+      <div class="font-groups">
+        <section
+          v-for="group in pageGroups"
+          :key="group.name"
+          class="font-group"
+          :data-group="group.name"
+        >
+          <header class="group-head">
+            <span class="group-name">{{ group.name }}</span>
+            <span class="group-count">{{ group.pages.length }}</span>
+            <span class="fill" />
+            <span v-if="group.overridden" class="group-override">
+              已单独设置 {{ group.overridden }} 项
+            </span>
+          </header>
+          <div class="page-grid">
+            <div
+              v-for="page in group.pages"
+              :key="page.key"
+              class="page-item"
+              :class="{ overridden: isOverridden(page.key) }"
+              :data-page-key="page.key"
+            >
+              <div class="page-meta">
+                <span class="page-dot" />
+                <span class="page-name" :title="page.label">{{ page.label }}</span>
+              </div>
+              <el-select
+                class="page-select"
+                :model-value="selectValue(page.key)"
+                size="small"
+                :aria-label="`${page.label}字号`"
+                @change="onPageChange(page.key, $event)"
+              >
+                <el-option value="default" :label="defaultOptionLabel(page)" />
+                <el-option
+                  v-for="size in sizeOptions"
+                  :key="size"
+                  :value="String(size)"
+                  :label="`${size} px`"
+                />
+              </el-select>
+            </div>
           </div>
-          <el-select
-            class="page-select"
-            :model-value="selectValue(page.key)"
-            size="small"
-            :aria-label="`${page.label}字号`"
-            @change="onPageChange(page.key, $event)"
-          >
-            <el-option value="default" :label="defaultOptionLabel(page)" />
-            <el-option
-              v-for="size in sizeOptions"
-              :key="size"
-              :value="String(size)"
-              :label="`${size} px`"
-            />
-          </el-select>
-        </div>
+        </section>
       </div>
     </SettingRow>
 
@@ -162,11 +204,65 @@ function onPageChange(key: string, value: unknown) {
   font-size: 11.5px;
 }
 
+.font-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.font-group {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+  overflow: hidden;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-muted);
+}
+
+.group-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.group-count {
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.group-override {
+  font-size: 10.5px;
+  color: var(--color-accent-soft-fg);
+  white-space: nowrap;
+}
+
+.fill {
+  flex: 1;
+}
+
 .page-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  width: 100%;
+  padding: 9px;
 }
 
 .page-item {
@@ -174,10 +270,16 @@ function onPageChange(key: string, value: unknown) {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.page-item.overridden {
+  border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-border-subtle));
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
 .page-meta {
@@ -185,7 +287,19 @@ function onPageChange(key: string, value: unknown) {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+}
+
+.page-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.page-item.overridden .page-dot {
+  background: var(--color-accent);
 }
 
 .page-name {
@@ -196,17 +310,6 @@ function onPageChange(key: string, value: unknown) {
   font-size: 12px;
   font-weight: 500;
   color: var(--color-text);
-}
-
-.page-tag {
-  flex: none;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--color-surface-muted);
-  color: var(--color-text-faint);
-  font-size: 10px;
-  line-height: 16px;
-  white-space: nowrap;
 }
 
 .page-select {

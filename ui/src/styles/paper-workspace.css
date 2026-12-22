@@ -1034,14 +1034,15 @@
   font-size: 12px;
 }
 
+/* Teleport 到 body 后不在 .dw-page 下，颜色改用全局主题令牌，深浅主题都能跟着走 */
 .dw-more-menu {
   position: fixed;
   z-index: 3000;
   min-width: 194px;
-  background: var(--dw-panel);
-  border: 1px solid var(--dw-line);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 9px;
-  box-shadow: var(--dw-shadow-md);
+  box-shadow: var(--shadow-lg);
   padding: 4px;
 }
 
@@ -1052,7 +1053,7 @@
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--dw-text2);
+  color: var(--color-text-secondary);
   font-size: 11px;
   display: flex;
   align-items: center;
@@ -1061,8 +1062,8 @@
 }
 
 .dw-more-menu button:hover:not(:disabled) {
-  background: var(--dw-hover);
-  color: var(--dw-text);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 
 .dw-more-menu button:disabled {
@@ -1071,12 +1072,12 @@
 }
 
 .dw-more-menu button.danger {
-  color: var(--dw-danger);
+  color: var(--color-danger);
 }
 
 .dw-more-menu .msep {
   height: 1px;
-  background: var(--dw-line-soft);
+  background: var(--color-border-subtle);
   margin: 4px 2px;
 }
 
