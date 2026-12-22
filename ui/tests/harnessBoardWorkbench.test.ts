@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
+import { uiExtraSet } from '../src/api/uiExtra'
 
 const connectors = [
   {
@@ -184,6 +185,37 @@ describe('线束图画板工作台', () => {
     await nextTick()
     expect(wrapper.text()).toContain('结构有改动')
     expect(wrapper.findAll('.hb-editbar button').some((b) => b.text().includes('保存结构'))).toBe(true)
+  })
+
+  it('接插件检查器可手动覆盖出线方向并随版面保存', async () => {
+    fakeResizeObserver()
+    vi.mocked(uiExtraSet).mockClear()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const houseRow = wrapper.findAll('.hb-left .hb-row').find((b) => b.text().includes('HX01'))!
+    await houseRow.trigger('click')
+    await nextTick()
+    await nextTick()
+    const select = wrapper.find('select.hb-exit-select')
+    expect(select.exists()).toBe(true)
+    expect((select.element as HTMLSelectElement).value).toBe('auto')
+    await select.setValue('up')
+    await flushPromises()
+    await nextTick()
+    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', {
+      exits: { 'house:c-1': 'up' }
+    })
+    expect((wrapper.find('select.hb-exit-select').element as HTMLSelectElement).value).toBe('up')
+
+    await wrapper.find('select.hb-exit-select').setValue('auto')
+    await flushPromises()
+    expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
   })
 
   it('线束图里勾「只看此回路」保留已选功能，不清空 range', async () => {

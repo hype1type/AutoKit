@@ -51,6 +51,10 @@ export interface SchematicPin {
   railY: number
 }
 
+export type SchematicExitSide = 'left' | 'right' | 'up' | 'down'
+
+export type SchematicLeadSide = 'left' | 'right'
+
 export interface SchematicHouse {
   id: string
   key: string
@@ -73,8 +77,10 @@ export interface SchematicHouse {
   cy: number
   headerH: number
   rowH: number
-  /** 引脚出线方向：按接入方向自动选左 / 右。 */
-  exitSide: 'left' | 'right'
+  /** 出线方向：按接入方向自动在左 / 右 / 上 / 下里选，也允许手动覆盖。 */
+  exitSide: SchematicExitSide
+  /** 端子线汇总线所在侧（上/下出线时仍从左或右侧收线，再沿外侧引到顶部/底部端口）。 */
+  leadSide: SchematicLeadSide
   railX: number
   portX: number
   portY: number
@@ -234,12 +240,15 @@ export interface HarnessSchematicBoard {
 export interface HarnessBoardLayout {
   positions?: Record<string, SchematicPoint>
   spliceAnchors?: Record<string, string>
+  /** 人工指定/切换的出线方向覆盖（接插件 key → 方向）；缺省为自动判定。 */
+  exits?: Record<string, SchematicExitSide>
 }
 
 export interface SchematicBuildOptions {
   scope?: BoardScope
   positions?: Record<string, SchematicPoint>
   spliceAnchors?: Record<string, string>
+  exits?: Record<string, SchematicExitSide>
   grounds?: GroundRow[]
   linkStyle?: 'elbow' | 'diagonal'
 }
@@ -267,7 +276,18 @@ export function normalizeHarnessBoardLayout(raw: unknown): HarnessBoardLayout {
       if (typeof value === 'string') spliceAnchors[key] = value
     }
   }
-  return { positions, spliceAnchors }
+  const exits: Record<string, SchematicExitSide> = {}
+  const rawExits = (raw as { exits?: unknown }).exits
+  if (rawExits !== null && typeof rawExits === 'object') {
+    for (const [key, value] of Object.entries(rawExits as Record<string, unknown>)) {
+      if (value === 'left' || value === 'right' || value === 'up' || value === 'down') {
+        exits[key] = value
+      }
+    }
+  }
+  return Object.keys(exits).length > 0
+    ? { positions, spliceAnchors, exits }
+    : { positions, spliceAnchors }
 }
 
 const CONNECTOR_W = 184
@@ -579,9 +599,17 @@ function computeVisibility(source: BoardSource, scope: BoardScope): {
   return { allowedConnectorIds: null, visibleNodeIds: allNodes, visibleSegmentIds: allSegs }
 }
 
+function stubOffsetOf(side: SchematicExitSide | undefined, stub: number): SchematicPoint {
+  if (side === 'left') return { x: -stub, y: 0 }
+  if (side === 'right') return { x: stub, y: 0 }
+  if (side === 'up') return { x: 0, y: -stub }
+  if (side === 'down') return { x: 0, y: stub }
+  return { x: 0, y: 0 }
+}
+
 function routePolyline(
-  a: { x: number; y: number; side?: 'left' | 'right' },
-  b: { x: number; y: number; side?: 'left' | 'right' },
+  a: { x: number; y: number; side?: SchematicExitSide },
+  b: { x: number; y: number; side?: SchematicExitSide },
   style: 'elbow' | 'diagonal'
 ): SchematicPoint[] {
   if (style === 'diagonal') {
@@ -589,13 +617,11 @@ function routePolyline(
   }
   const points: SchematicPoint[] = []
   pushPoint(points, { x: a.x, y: a.y })
-  const sa = a.side === undefined
-    ? { x: a.x, y: a.y }
-    : { x: a.x + (a.side === 'left' ? -14 : 14), y: a.y }
+  const offA = stubOffsetOf(a.side, 14)
+  const offB = stubOffsetOf(b.side, 14)
+  const sa = { x: a.x + offA.x, y: a.y + offA.y }
   pushPoint(points, sa)
-  const sb = b.side === undefined
-    ? { x: b.x, y: b.y }
-    : { x: b.x + (b.side === 'left' ? -14 : 14), y: b.y }
+  const sb = { x: b.x + offB.x, y: b.y + offB.y }
   if (Math.abs(sa.y - sb.y) < 0.5) {
     pushPoint(points, sb)
   } else if (Math.abs(sa.x - sb.x) < 0.5) {
@@ -617,7 +643,7 @@ const ROUTE_BEND_PENALTY = 34
 interface SchematicPortPoint {
   x: number
   y: number
-  side?: 'left' | 'right'
+  side?: SchematicExitSide
 }
 
 /**
@@ -635,15 +661,19 @@ function routeAvoiding(
   if (style === 'diagonal') {
     return simplifyPoints([{ x: a.x, y: a.y }, { x: b.x, y: b.y }])
   }
-  const sa = a.side === undefined
-    ? { x: a.x, y: a.y }
-    : { x: a.x + (a.side === 'left' ? -ROUTE_STUB : ROUTE_STUB), y: a.y }
-  const sb = b.side === undefined
-    ? { x: b.x, y: b.y }
-    : { x: b.x + (b.side === 'left' ? -ROUTE_STUB : ROUTE_STUB), y: b.y }
+  const offA = stubOffsetOf(a.side, ROUTE_STUB)
+  const offB = stubOffsetOf(b.side, ROUTE_STUB)
+  const sa = { x: a.x + offA.x, y: a.y + offA.y }
+  const sb = { x: b.x + offB.x, y: b.y + offB.y }
   const options = {
     bendPenalty: ROUTE_BEND_PENALTY,
-    startAxis: (a.side !== undefined ? 'h' : Math.abs(sb.x - sa.x) >= Math.abs(sb.y - sa.y) ? 'h' : 'v') as 'h' | 'v'
+    startAxis: (a.side === 'left' || a.side === 'right'
+      ? 'h'
+      : a.side === 'up' || a.side === 'down'
+        ? 'v'
+        : Math.abs(sb.x - sa.x) >= Math.abs(sb.y - sa.y)
+          ? 'h'
+          : 'v') as 'h' | 'v'
   }
   // 节点靠得很近时，10px 安全距离可能把端口短桩也圈进邻居的避障框里；
   // 这时把安全距离收紧到 2px 再找一次，仍找不到才退回旧折线。
@@ -735,6 +765,7 @@ export function buildHarnessSchematicBoard(
       headerH: CONNECTOR_HEADER_H,
       rowH: CONNECTOR_ROW_H,
       exitSide: 'right',
+      leadSide: 'right',
       railX: 0,
       portX: 0,
       portY: 0,
@@ -1109,6 +1140,134 @@ export function buildHarnessSchematicBoard(
     }
   }
 
+  // 树邻接关系（决定接插件出线方向 / 走线成本用）。
+  const keyOfTreeNodeId = (nodeId: string): string => {
+    const node = treeNodeById.get(nodeId)
+    if (node === undefined) return ''
+    if (node.kind === '接插件' && node.connector !== '') {
+      return houseById.has(node.connector) ? `house:${node.connector}` : ''
+    }
+    return branchByTreeNodeId.has(node.id) ? `branch:${node.id}` : ''
+  }
+  const adjacencyOfTree = new Map<string, string[]>()
+  const addNeighbor = (a: string, b: string): void => {
+    if (a === '' || b === '') return
+    const list = adjacencyOfTree.get(a) ?? []
+    list.push(b)
+    adjacencyOfTree.set(a, list)
+  }
+  const visibleSegments = source.tree.segments.filter(
+    (seg) => visibility.visibleSegmentIds.has(seg.id)
+  )
+  for (const seg of visibleSegments) {
+    const fromKey = keyOfTreeNodeId(seg.from)
+    const toKey = keyOfTreeNodeId(seg.to)
+    addNeighbor(fromKey, toKey)
+    addNeighbor(toKey, fromKey)
+  }
+  const treeCenterOf = (key: string): SchematicPoint | null => {
+    const house = houseByKey.get(key)
+    if (house !== undefined) return { x: house.cx, y: house.cy }
+    const branch = branchByKey.get(key)
+    if (branch !== undefined) return { x: branch.x, y: branch.y }
+    return null
+  }
+  const oldExitOf = (house: SchematicHouse): SchematicExitSide => {
+    const old = oldBoard.houses.find((item) => item.id === house.id)
+    const side = old?.side
+    return side === 'left' || side === 'right' || side === 'up' || side === 'down' ? side : 'right'
+  }
+  const EXIT_DIRS: SchematicExitSide[] = ['left', 'right', 'up', 'down']
+  const candidatePortOf = (house: SchematicHouse, dir: SchematicExitSide): SchematicPoint => {
+    if (dir === 'left') return { x: house.cx - house.w / 2 - CONNECTOR_RAIL_OFFSET, y: house.cy }
+    if (dir === 'right') return { x: house.cx + house.w / 2 + CONNECTOR_RAIL_OFFSET, y: house.cy }
+    if (dir === 'up') return { x: house.cx, y: house.cy - house.h / 2 - 18 }
+    return { x: house.cx, y: house.cy + house.h / 2 + 18 }
+  }
+  const leadBoxOf = (
+    house: SchematicHouse,
+    side: SchematicLeadSide
+  ): { x1: number; y1: number; x2: number; y2: number } => {
+    const x1 = house.cx - house.w / 2
+    const x2 = house.cx + house.w / 2
+    return {
+      x1: side === 'left' ? x1 - CONNECTOR_RAIL_OFFSET : x1,
+      y1: house.cy - house.h / 2,
+      x2: side === 'left' ? x2 : x2 + CONNECTOR_RAIL_OFFSET,
+      y2: house.cy + house.h / 2
+    }
+  }
+  const overlapsOtherHouse = (box: { x1: number; y1: number; x2: number; y2: number }, self: SchematicHouse): number => {
+    let area = 0
+    for (const other of houses) {
+      if (other.key === self.key) continue
+      const ox1 = other.cx - other.w / 2
+      const ox2 = other.cx + other.w / 2
+      const oy1 = other.cy - other.h / 2
+      const oy2 = other.cy + other.h / 2
+      const w = Math.min(box.x2, ox2) - Math.max(box.x1, ox1)
+      const h = Math.min(box.y2, oy2) - Math.max(box.y1, oy1)
+      if (w > 0 && h > 0) area += w * h
+    }
+    return area
+  }
+  const chooseLeadSide = (house: SchematicHouse, dir: SchematicExitSide): SchematicLeadSide => {
+    if (dir === 'left' || dir === 'right') return dir
+    const neighbors = adjacencyOfTree.get(house.key) ?? []
+    let dx = 0
+    for (const key of neighbors) {
+      const c = treeCenterOf(key)
+      if (c !== null) dx += c.x - house.cx
+    }
+    let preferred: SchematicLeadSide = dx < -0.5 ? 'left' : dx > 0.5 ? 'right' : oldExitOf(house) === 'left' ? 'left' : 'right'
+    const leftOverlap = overlapsOtherHouse(leadBoxOf(house, 'left'), house)
+    const rightOverlap = overlapsOtherHouse(leadBoxOf(house, 'right'), house)
+    if (leftOverlap > rightOverlap + 40 && preferred === 'left') preferred = 'right'
+    else if (rightOverlap > leftOverlap + 40 && preferred === 'right') preferred = 'left'
+    return preferred
+  }
+  // 按邻居位置评估四向走线代价：距离 + 穿邻居代价 + 汇总线/标注区重叠代价，选总代价最小的方向。
+  const chooseExitSide = (house: SchematicHouse): SchematicExitSide => {
+    const manual = options.exits?.[house.key]
+    if (manual === 'left' || manual === 'right' || manual === 'up' || manual === 'down') return manual
+    const neighbors = (adjacencyOfTree.get(house.key) ?? [])
+      .map((key) => treeCenterOf(key))
+      .filter((point): point is SchematicPoint => point !== null)
+    const oldSide = oldExitOf(house)
+    const ordered: SchematicExitSide[] = [oldSide, ...EXIT_DIRS.filter((dir) => dir !== oldSide)]
+    let best = ordered[0]
+    let bestCost = Infinity
+    for (const dir of ordered) {
+      const port = candidatePortOf(house, dir)
+      let cost = 0
+      for (const neighbor of neighbors) {
+        cost += Math.abs(port.x - neighbor.x) + Math.abs(port.y - neighbor.y)
+      }
+      if (neighbors.length === 0 && (dir === 'up' || dir === 'down')) cost += 40
+      if (dir === 'up' || dir === 'down') cost += 18
+      const leadBox = leadBoxOf(house, chooseLeadSide(house, dir))
+      cost += overlapsOtherHouse(leadBox, house) * 1.5
+      // 端口正好落进别的接插件里，基本不能选。
+      for (const other of houses) {
+        if (other.key === house.key) continue
+        const inside =
+          port.x > other.cx - other.w / 2 && port.x < other.cx + other.w / 2 &&
+          port.y > other.cy - other.h / 2 && port.y < other.cy + other.h / 2
+        if (inside) cost += 1200
+      }
+      if (cost < bestCost - 1e-6) {
+        best = dir
+        bestCost = cost
+      }
+    }
+    return best
+  }
+  // 自动布局前先按初始位置定一轮方向，让碰撞避让把汇总线 / 标注区一起算进去。
+  for (const house of houses) {
+    house.exitSide = chooseExitSide(house)
+    house.leadSide = chooseLeadSide(house, house.exitSide)
+  }
+
   // 4) 自动避让：节点框两两不重叠（人工覆盖的位置在之后覆盖，不受此步影响）。
   interface BoxNode {
     cx: number
@@ -1116,6 +1275,9 @@ export function buildHarnessSchematicBoard(
     w: number
     h: number
     weight: number
+    /** 盒子中心相对节点真实中心的偏移（接插件把出线侧汇总线/标注区一起纳入避让）。 */
+    biasX: number
+    biasY: number
     ref:
       | { kind: 'house'; item: SchematicHouse }
       | { kind: 'branch'; item: SchematicBranch }
@@ -1124,11 +1286,26 @@ export function buildHarnessSchematicBoard(
       | { kind: 'float'; item: SchematicFloat }
   }
   const boxes: BoxNode[] = [
-    ...houses.map((item) => ({ cx: item.cx, cy: item.cy, w: item.w, h: item.h, weight: 1, ref: { kind: 'house' as const, item } })),
-    ...branches.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.35, ref: { kind: 'branch' as const, item } })),
-    ...splices.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.9, ref: { kind: 'splice' as const, item } })),
-    ...grounds.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, ref: { kind: 'ground' as const, item } })),
-    ...floats.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, ref: { kind: 'float' as const, item } }))
+    ...houses.map((item) => {
+      const extraX = CONNECTOR_RAIL_OFFSET
+      const biasX = item.leadSide === 'left' ? -extraX / 2 : extraX / 2
+      const extraY = item.exitSide === 'up' || item.exitSide === 'down' ? 30 : 0
+      const biasY = item.exitSide === 'up' ? -15 : item.exitSide === 'down' ? 15 : 0
+      return {
+        cx: item.cx + biasX,
+        cy: item.cy + biasY,
+        w: item.w + extraX,
+        h: item.h + extraY,
+        weight: 1,
+        biasX,
+        biasY,
+        ref: { kind: 'house' as const, item }
+      }
+    }),
+    ...branches.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.35, biasX: 0, biasY: 0, ref: { kind: 'branch' as const, item } })),
+    ...splices.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.9, biasX: 0, biasY: 0, ref: { kind: 'splice' as const, item } })),
+    ...grounds.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, biasX: 0, biasY: 0, ref: { kind: 'ground' as const, item } })),
+    ...floats.map((item) => ({ cx: item.x, cy: item.y, w: item.w, h: item.h, weight: 0.8, biasX: 0, biasY: 0, ref: { kind: 'float' as const, item } }))
   ]
   for (let iter = 0; iter < 48; iter += 1) {
     let moved = false
@@ -1170,8 +1347,8 @@ export function buildHarnessSchematicBoard(
   for (const box of boxes) {
     const ref = box.ref
     if (ref.kind === 'house') {
-      ref.item.cx = box.cx
-      ref.item.cy = box.cy
+      ref.item.cx = box.cx - box.biasX
+      ref.item.cy = box.cy - box.biasY
     } else if (ref.kind === 'branch') {
       ref.item.x = box.cx
       ref.item.y = box.cy
@@ -1239,7 +1416,7 @@ export function buildHarnessSchematicBoard(
     }
     return branchByTreeNodeId.has(node.id) ? `branch:${node.id}` : ''
   }
-  const portOfKey = (key: string): { x: number; y: number; side?: 'left' | 'right' } | null => {
+  const portOfKey = (key: string): { x: number; y: number; side?: SchematicExitSide } | null => {
     const house = houseByKey.get(key)
     if (house !== undefined) return { x: house.portX, y: house.portY, side: house.exitSide }
     const branch = branchByKey.get(key)
@@ -1253,38 +1430,12 @@ export function buildHarnessSchematicBoard(
     return null
   }
 
-  // 先决定每个接插件的引脚出线侧：按接入树的方向自动选左 / 右。
-  const adjacencyOfTree = new Map<string, string[]>()
-  const addNeighbor = (a: string, b: string): void => {
-    if (a === '' || b === '') return
-    const list = adjacencyOfTree.get(a) ?? []
-    list.push(b)
-    adjacencyOfTree.set(a, list)
-  }
-  const visibleSegments = source.tree.segments.filter(
-    (seg) => visibility.visibleSegmentIds.has(seg.id)
-  )
-  for (const seg of visibleSegments) {
-    const fromKey = findTreeNodeKey(seg.from)
-    const toKey = findTreeNodeKey(seg.to)
-    addNeighbor(fromKey, toKey)
-    addNeighbor(toKey, fromKey)
-  }
+  // 位置（含人工覆盖）最终确定后，重新按四向代价模型判定出线方向；
+  // 上 / 下出线时端子线仍从左或右侧汇总，再沿接插件外侧引到顶部 / 底部端口。
   for (const house of houses) {
-    const neighbors = adjacencyOfTree.get(house.key) ?? []
-    let dx = 0
-    for (const key of neighbors) {
-      const p = portOfKey(key)
-      if (p === null) continue
-      const nx = houseByKey.get(key)?.cx ?? branchByKey.get(key)?.x ?? p.x
-      dx += nx - house.cx
-    }
-    if (Math.abs(dx) > 0.5) house.exitSide = dx < 0 ? 'left' : 'right'
-    else {
-      const oldHouse = oldBoard.houses.find((item) => item.id === house.id)
-      house.exitSide = oldHouse?.side === 'left' ? 'left' : 'right'
-    }
-    const railX = house.exitSide === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
+    house.exitSide = chooseExitSide(house)
+    house.leadSide = chooseLeadSide(house, house.exitSide)
+    const railX = house.leadSide === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
     house.railX = railX
     const usedYs: number[] = []
     for (let i = 0; i < house.pins.length; i += 1) {
@@ -1292,12 +1443,31 @@ export function buildHarnessSchematicBoard(
       const rowY = house.y + house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
       pin.y = rowY
       pin.railY = rowY
-      pin.x = house.exitSide === 'left' ? house.x : house.x + house.w
+      pin.x = house.leadSide === 'left' ? house.x : house.x + house.w
       pin.railX = railX
       if (pin.used) usedYs.push(rowY)
     }
-    house.portX = railX
-    house.portY = usedYs.length > 0 ? (Math.min(...usedYs) + Math.max(...usedYs)) / 2 : house.y + house.h / 2
+    if (house.exitSide === 'up' || house.exitSide === 'down') {
+      house.portX = house.cx
+      house.portY = house.exitSide === 'up' ? house.y : house.y + house.h
+    } else {
+      house.portX = railX
+      house.portY = usedYs.length > 0 ? (Math.min(...usedYs) + Math.max(...usedYs)) / 2 : house.y + house.h / 2
+    }
+  }
+
+  const railLeadPoints = (house: SchematicHouse, railY: number): SchematicPoint[] => {
+    const out: SchematicPoint[] = [{ x: house.railX, y: railY }]
+    if (house.exitSide === 'up' || house.exitSide === 'down') {
+      // 上 / 下出线：沿接插件外侧绕到顶部 / 底部中心端口，不压住表头文字。
+      const yExt = house.exitSide === 'up' ? house.y - 16 : house.y + house.h + 16
+      out.push({ x: house.railX, y: yExt })
+      out.push({ x: house.portX, y: yExt })
+      out.push({ x: house.portX, y: house.portY })
+    } else {
+      out.push({ x: house.portX, y: house.portY })
+    }
+    return out
   }
 
   const edges: SchematicEdge[] = []
@@ -1504,8 +1674,7 @@ export function buildHarnessSchematicBoard(
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
         pushPoint(path, { x: pin.x, y: pin.y })
-        pushPoint(path, { x: pin.railX, y: pin.railY })
-        pushPoint(path, { x: house.portX, y: house.portY })
+        for (const point of railLeadPoints(house, pin.railY)) pushPoint(path, point)
       } else {
         pushPoint(path, { x: end.x, y: end.y })
       }
@@ -1520,7 +1689,8 @@ export function buildHarnessSchematicBoard(
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
         pushPoint(path, { x: house.portX, y: house.portY })
-        pushPoint(path, { x: pin.railX, y: pin.railY })
+        const lead = railLeadPoints(house, pin.railY)
+        for (let i = lead.length - 2; i >= 0; i -= 1) pushPoint(path, lead[i])
         pushPoint(path, { x: pin.x, y: pin.y })
       } else {
         pushPoint(path, { x: end.x, y: end.y })

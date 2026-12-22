@@ -258,6 +258,14 @@ function railY2(house: SchematicHouse): number {
   return ys.length > 0 ? Math.max(...ys) : house.portY
 }
 
+/** 上 / 下出线时，从侧边汇总线沿接插件外侧绕到顶部或底部端口。 */
+function railLeadPath(house: SchematicHouse): string {
+  if (house.exitSide !== 'up' && house.exitSide !== 'down') return ''
+  const startY = house.exitSide === 'up' ? railY1(house) : railY2(house)
+  const ext = house.exitSide === 'up' ? house.y - 16 : house.y + house.h + 16
+  return `M ${house.railX} ${startY} V ${ext} H ${house.portX} V ${house.portY}`
+}
+
 function houseHasTerminals(house: SchematicHouse): boolean {
   return house.pins.some((pin) => pin.used)
 }
@@ -307,7 +315,7 @@ const soloPinMarkers = computed<SoloPinMarker[]>(() => {
     const house = houseByKey.value.get(houseKey)
     const pin = house?.pins.find((item) => item.no === pinNo)
     if (house === undefined || pin === undefined) continue
-    const left = house.exitSide === 'left'
+    const left = house.leadSide === 'left'
     const bits = [`${house.code}-${pin.no}`]
     if (pin.wireNo) bits.push(pin.wireNo)
     if (pin.signal) bits.push(pin.signal)
@@ -489,9 +497,9 @@ const legendItems: { label: string; kind: string }[] = [
               <text
                 v-if="wireSpecText(pin) !== ''"
                 class="hsl-terminal-spec"
-                :x="house.exitSide === 'left' ? pin.x - 8 : pin.x + 8"
+                :x="house.leadSide === 'left' ? pin.x - 8 : pin.x + 8"
                 :y="pin.y - 4"
-                :text-anchor="house.exitSide === 'left' ? 'end' : 'start'"
+                :text-anchor="house.leadSide === 'left' ? 'end' : 'start'"
                 :fill="pal.muted"
                 :stroke="pal.paper"
                 stroke-width="2.2"
@@ -520,6 +528,17 @@ const legendItems: { label: string; kind: string }[] = [
             :stroke="pal.text"
             stroke-width="2"
             stroke-linecap="round"
+            opacity="0.9"
+          />
+          <path
+            v-if="railLeadPath(house) !== ''"
+            class="hsl-rail-lead"
+            :d="railLeadPath(house)"
+            fill="none"
+            :stroke="pal.text"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
             opacity="0.9"
           />
           <circle :cx="house.portX" :cy="house.portY" r="2.3" :fill="pal.text" />
@@ -726,8 +745,8 @@ const legendItems: { label: string; kind: string }[] = [
         <!-- 尾部端口（出线方向侧） -->
         <circle
           v-if="house.pins.some((pin) => pin.used)"
-          :cx="house.exitSide === 'left' ? 0 : house.w"
-          :cy="house.portY - house.y"
+          :cx="house.exitSide === 'left' ? 0 : house.exitSide === 'right' ? house.w : house.w / 2"
+          :cy="house.exitSide === 'up' ? 0 : house.exitSide === 'down' ? house.h : house.portY - house.y"
           r="3"
           :fill="pal.panel"
           :stroke="pal.text"

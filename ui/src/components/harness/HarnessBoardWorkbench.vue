@@ -48,6 +48,7 @@ import {
   normalizeHarnessBoardLayout,
   type HarnessBoardLayout,
   type HarnessSchematicBoard,
+  type SchematicExitSide,
   type SchematicNodeSummary,
   type SchematicPoint
 } from '../../ui/harnessBoard/schematicModel'
@@ -115,6 +116,8 @@ const drawingSource = ref<DrawingMetaSource>({})
 /** 人工拖动后的节点位置与并接点锚点（按线束持久化在 ui_extra）。 */
 const layoutPositions = ref<Record<string, SchematicPoint>>({})
 const spliceAnchors = ref<Record<string, string>>({})
+/** 人工覆盖的接插件出线方向（缺省为自动四向判定）。 */
+const exitOverrides = ref<Record<string, SchematicExitSide>>({})
 
 const {
   nodes,
@@ -188,6 +191,7 @@ const topoBoard = computed<HarnessSchematicBoard>(() =>
       scope: scope.value,
       positions: layoutPositions.value,
       spliceAnchors: spliceAnchors.value,
+      exits: exitOverrides.value,
       grounds: grounds.value,
       linkStyle: linkStyle.value
     }
@@ -463,6 +467,7 @@ async function loadData(): Promise<void> {
     spliceRows.value = []
     layoutPositions.value = {}
     spliceAnchors.value = {}
+    exitOverrides.value = {}
     sceneReset()
     return
   }
@@ -488,6 +493,7 @@ async function loadData(): Promise<void> {
     const loadedLayout = normalizeHarnessBoardLayout(rawLayout ?? null)
     layoutPositions.value = loadedLayout.positions ?? {}
     spliceAnchors.value = loadedLayout.spliceAnchors ?? {}
+    exitOverrides.value = loadedLayout.exits ?? {}
     drawingSource.value = {
       code: doc.code,
       name: doc.name,
@@ -688,7 +694,8 @@ async function persistLayout(): Promise<void> {
   const payload: HarnessBoardLayout = {}
   if (Object.keys(layoutPositions.value).length > 0) payload.positions = { ...layoutPositions.value }
   if (Object.keys(spliceAnchors.value).length > 0) payload.spliceAnchors = { ...spliceAnchors.value }
-  const value = payload.positions || payload.spliceAnchors ? payload : null
+  if (Object.keys(exitOverrides.value).length > 0) payload.exits = { ...exitOverrides.value }
+  const value = payload.positions || payload.spliceAnchors || payload.exits ? payload : null
   try {
     await uiExtraSet(harnessBoardLayoutKey(props.harnessId), value)
   } catch (err) {
@@ -697,7 +704,10 @@ async function persistLayout(): Promise<void> {
 }
 
 const hasLayoutOverride = computed(
-  () => Object.keys(layoutPositions.value).length > 0 || Object.keys(spliceAnchors.value).length > 0
+  () =>
+    Object.keys(layoutPositions.value).length > 0 ||
+    Object.keys(spliceAnchors.value).length > 0 ||
+    Object.keys(exitOverrides.value).length > 0
 )
 
 async function resetLayout(): Promise<void> {
@@ -709,6 +719,7 @@ async function resetLayout(): Promise<void> {
   if (!ok) return
   layoutPositions.value = {}
   spliceAnchors.value = {}
+  exitOverrides.value = {}
   dragFrame.value = null
   await persistLayout()
   clearSelection()
@@ -722,6 +733,29 @@ async function resetNodePosition(key: string): Promise<void> {
   const next = { ...layoutPositions.value }
   delete next[key]
   layoutPositions.value = next
+  await persistLayout()
+}
+
+const EXIT_LABELS: Record<SchematicExitSide, string> = {
+  left: '向左',
+  right: '向右',
+  up: '向上',
+  down: '向下'
+}
+
+function exitDirectionLabel(side: SchematicExitSide): string {
+  return EXIT_LABELS[side] ?? side
+}
+
+async function setHouseExit(houseKey: string, value: string): Promise<void> {
+  if (!houseKey) return
+  const next = { ...exitOverrides.value }
+  if (value === 'left' || value === 'right' || value === 'up' || value === 'down') {
+    next[houseKey] = value
+  } else {
+    delete next[houseKey]
+  }
+  exitOverrides.value = next
   await persistLayout()
 }
 
@@ -1104,6 +1138,24 @@ const contextItems = computed<ContextMenuRow[]>(() => {
     if (menu.nodeKey in layoutPositions.value) {
       items.push({ kind: 'reset-node-pos', label: '恢复自动位置' })
     }
+    if (!props.readonly && node?.kind === 'connector') {
+      const currentExit = exitOverrides.value[menu.nodeKey]
+      const house = topoBoard.value.houses.find((item) => item.key === menu.nodeKey)
+      const exitOptions: ContextMenuRow[] = [
+        {
+          kind: `exit:${menu.nodeKey}:auto`,
+          label: '自动判定',
+          hint: house ? `当前 ${exitDirectionLabel(house.exitSide)}` : '',
+          checked: currentExit === undefined
+        },
+        ...(['left', 'right', 'up', 'down'] as SchematicExitSide[]).map((dir) => ({
+          kind: `exit:${menu.nodeKey}:${dir}`,
+          label: exitDirectionLabel(dir),
+          checked: currentExit === dir
+        }))
+      ]
+      items.push({ separator: true }, { kind: 'exit-menu', label: '出线方向', children: exitOptions })
+    }
     if (node?.kind === 'splice' && !props.readonly) {
       const splice = topoBoard.value.splices.find((item) => item.id === node.id)
       const anchorOptions: ContextMenuRow[] = topoBoard.value.nodes
@@ -1217,6 +1269,12 @@ function onContextPick(id: string): void {
   }
   if (id === 'reset-node-pos' && menu.nodeKey) {
     void resetNodePosition(menu.nodeKey)
+    return
+  }
+  if (id.startsWith('exit:')) {
+    const rest = id.slice('exit:'.length)
+    const split = rest.lastIndexOf(':')
+    if (split > 0) void setHouseExit(rest.slice(0, split), rest.slice(split + 1))
     return
   }
   if (id === 'reset-layout') {
@@ -2168,6 +2226,23 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv"><span>孔位</span><b>{{ topoSelectedHouse.pins.length }}</b></div>
               <div class="hb-kv"><span>公母</span><b>{{ topoSelectedHouse.gender === 'male' ? '插头' : topoSelectedHouse.gender === 'female' ? '插座' : '—' }}</b></div>
               <div class="hb-kv"><span>位置</span><b class="mono">{{ Math.round(topoSelectedHouse.cx) }}, {{ Math.round(topoSelectedHouse.cy) }}</b></div>
+              <div class="hb-kv">
+                <span>出线方向</span>
+                <b>
+                  <select
+                    class="hb-exit-select"
+                    :value="exitOverrides[topoSelectedHouse.key] ?? 'auto'"
+                    :disabled="readonly"
+                    @change="setHouseExit(topoSelectedHouse.key, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option value="auto">自动（{{ exitDirectionLabel(topoSelectedHouse.exitSide) }}）</option>
+                    <option value="left">向左</option>
+                    <option value="right">向右</option>
+                    <option value="up">向上</option>
+                    <option value="down">向下</option>
+                  </select>
+                </b>
+              </div>
             </div>
             <div v-if="selectedHousePinRows.length > 0" class="hb-pin-block">
               <div class="hb-pin-title">孔位表 <em>{{ selectedHousePinRows.length }}</em></div>

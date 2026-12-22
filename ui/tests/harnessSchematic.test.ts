@@ -265,6 +265,44 @@ describe('原理图式线束图模型', () => {
     })
   })
 
+  it('接插件出线方向按邻居位置四向自动判定，手动覆盖优先且可归一化', () => {
+    const source = fixture()
+    const auto = buildHarnessSchematicBoard(source, {
+      positions: {
+        'house:cA': { x: 500, y: 160 },
+        'branch:nJ': { x: 500, y: 760 }
+      }
+    })
+    const caAuto = auto.houses.find((item) => item.id === 'cA')!
+    expect(caAuto.exitSide).toBe('down')
+    expect(caAuto.portX).toBeCloseTo(caAuto.cx, 1)
+    expect(caAuto.portY).toBeCloseTo(caAuto.y + caAuto.h, 1)
+
+    const manual = buildHarnessSchematicBoard(source, {
+      positions: {
+        'house:cA': { x: 500, y: 160 },
+        'branch:nJ': { x: 500, y: 760 }
+      },
+      exits: { 'house:cA': 'up', 'house:cB': 'left' }
+    })
+    const caManual = manual.houses.find((item) => item.id === 'cA')!
+    const cbManual = manual.houses.find((item) => item.id === 'cB')!
+    expect(caManual.exitSide).toBe('up')
+    expect(caManual.portX).toBeCloseTo(caManual.cx, 1)
+    expect(caManual.portY).toBeCloseTo(caManual.y, 1)
+    expect(cbManual.exitSide).toBe('left')
+    expect(cbManual.leadSide).toBe('left')
+
+    const normalized = normalizeHarnessBoardLayout({
+      exits: { 'house:cA': 'up', 'house:cB': 'bad', bad: 3 }
+    })
+    expect(normalized.exits).toEqual({ 'house:cA': 'up' })
+    expect(normalizeHarnessBoardLayout({ exits: { bad: 'sideways' } })).toEqual({
+      positions: {},
+      spliceAnchors: {}
+    })
+  })
+
   it('单线追踪沿并接点扩展到同一电气网络的所有终点，不把树节点当并接点', () => {
     const source = fixture()
     const board = buildHarnessSchematicBoard(source)
@@ -381,6 +419,25 @@ describe('原理图式线束图层', () => {
     expect(wrapper.findAll('.hsl-house')).toHaveLength(0)
     expect(wrapper.find('.hsl-solo-markers').exists()).toBe(true)
     expect(wrapper.findAll('.hsl-trace-leg')).toHaveLength(1)
+  })
+
+  it('上 / 下出线时端子线仍从侧边汇总线收束，再绕到顶部或底部端口', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      exits: { 'house:cA': 'up', 'house:cB': 'down' }
+    })
+    const frame = diagramFrameOf(board.bounds)
+    const wrapper = mount(HarnessSchematicLayer, {
+      props: { board, frame }
+    })
+    const leads = wrapper.findAll('.hsl-rail-lead')
+    expect(leads.length).toBeGreaterThanOrEqual(2)
+    const cA = board.houses.find((item) => item.id === 'cA')!
+    const cB = board.houses.find((item) => item.id === 'cB')!
+    expect(cA.exitSide).toBe('up')
+    expect(cB.exitSide).toBe('down')
+    expect(
+      leads.some((lead) => lead.attributes('d')?.endsWith(`H ${cA.portX} V ${cA.portY}`))
+    ).toBe(true)
   })
 
   it('同一电气网络追踪多根线时按束内通道并行分轨，选中线保持在中心', async () => {
