@@ -77,9 +77,14 @@ export interface SchematicHouse {
   cy: number
   headerH: number
   rowH: number
+  /** 横放时的原始尺寸，旋转 / 竖放时用来换算包围盒。 */
+  naturalW: number
+  naturalH: number
+  /** true = 上 / 下出线，接插件符号竖放（孔位、文字一并旋转 -90°）。 */
+  vertical: boolean
   /** 出线方向：按接入方向自动在左 / 右 / 上 / 下里选，也允许手动覆盖。 */
   exitSide: SchematicExitSide
-  /** 端子线汇总线所在侧（上/下出线时仍从左或右侧收线，再沿外侧引到顶部/底部端口）。 */
+  /** 横放时汇线在左 / 右侧；竖放时不再使用左右汇总，仅保留兼容字段。 */
   leadSide: SchematicLeadSide
   railX: number
   portX: number
@@ -764,6 +769,9 @@ export function buildHarnessSchematicBoard(
       cy: 0,
       headerH: CONNECTOR_HEADER_H,
       rowH: CONNECTOR_ROW_H,
+      naturalW: CONNECTOR_W,
+      naturalH: h,
+      vertical: false,
       exitSide: 'right',
       leadSide: 'right',
       railX: 0,
@@ -1179,22 +1187,33 @@ export function buildHarnessSchematicBoard(
   }
   const EXIT_DIRS: SchematicExitSide[] = ['left', 'right', 'up', 'down']
   const candidatePortOf = (house: SchematicHouse, dir: SchematicExitSide): SchematicPoint => {
-    if (dir === 'left') return { x: house.cx - house.w / 2 - CONNECTOR_RAIL_OFFSET, y: house.cy }
-    if (dir === 'right') return { x: house.cx + house.w / 2 + CONNECTOR_RAIL_OFFSET, y: house.cy }
-    if (dir === 'up') return { x: house.cx, y: house.cy - house.h / 2 - 18 }
-    return { x: house.cx, y: house.cy + house.h / 2 + 18 }
+    // 上 / 下出线时符号旋转 -90°：包围盒宽 = naturalH，高 = naturalW，汇总线在顶 / 底外侧。
+    if (dir === 'left') return { x: house.cx - house.naturalW / 2 - CONNECTOR_RAIL_OFFSET, y: house.cy }
+    if (dir === 'right') return { x: house.cx + house.naturalW / 2 + CONNECTOR_RAIL_OFFSET, y: house.cy }
+    if (dir === 'up') return { x: house.cx, y: house.cy - house.naturalW / 2 - CONNECTOR_RAIL_OFFSET }
+    return { x: house.cx, y: house.cy + house.naturalW / 2 + CONNECTOR_RAIL_OFFSET }
   }
   const leadBoxOf = (
     house: SchematicHouse,
-    side: SchematicLeadSide
+    dir: SchematicExitSide
   ): { x1: number; y1: number; x2: number; y2: number } => {
-    const x1 = house.cx - house.w / 2
-    const x2 = house.cx + house.w / 2
+    const cx = house.cx
+    const cy = house.cy
+    const nw = house.naturalW
+    const nh = house.naturalH
+    if (dir === 'left' || dir === 'right') {
+      return {
+        x1: dir === 'left' ? cx - nw / 2 - CONNECTOR_RAIL_OFFSET : cx - nw / 2,
+        y1: cy - nh / 2,
+        x2: dir === 'left' ? cx + nw / 2 : cx + nw / 2 + CONNECTOR_RAIL_OFFSET,
+        y2: cy + nh / 2
+      }
+    }
     return {
-      x1: side === 'left' ? x1 - CONNECTOR_RAIL_OFFSET : x1,
-      y1: house.cy - house.h / 2,
-      x2: side === 'left' ? x2 : x2 + CONNECTOR_RAIL_OFFSET,
-      y2: house.cy + house.h / 2
+      x1: cx - nh / 2,
+      y1: dir === 'up' ? cy - nw / 2 - CONNECTOR_RAIL_OFFSET : cy - nw / 2,
+      x2: cx + nh / 2,
+      y2: dir === 'up' ? cy + nw / 2 : cy + nw / 2 + CONNECTOR_RAIL_OFFSET
     }
   }
   const overlapsOtherHouse = (box: { x1: number; y1: number; x2: number; y2: number }, self: SchematicHouse): number => {
@@ -1213,18 +1232,14 @@ export function buildHarnessSchematicBoard(
   }
   const chooseLeadSide = (house: SchematicHouse, dir: SchematicExitSide): SchematicLeadSide => {
     if (dir === 'left' || dir === 'right') return dir
+    // 上 / 下出线：符号竖放、汇总线在顶 / 底外侧，不再有左右侧汇线；leadSide 仅作兼容记录。
     const neighbors = adjacencyOfTree.get(house.key) ?? []
     let dx = 0
     for (const key of neighbors) {
       const c = treeCenterOf(key)
       if (c !== null) dx += c.x - house.cx
     }
-    let preferred: SchematicLeadSide = dx < -0.5 ? 'left' : dx > 0.5 ? 'right' : oldExitOf(house) === 'left' ? 'left' : 'right'
-    const leftOverlap = overlapsOtherHouse(leadBoxOf(house, 'left'), house)
-    const rightOverlap = overlapsOtherHouse(leadBoxOf(house, 'right'), house)
-    if (leftOverlap > rightOverlap + 40 && preferred === 'left') preferred = 'right'
-    else if (rightOverlap > leftOverlap + 40 && preferred === 'right') preferred = 'left'
-    return preferred
+    return dx < -0.5 ? 'left' : 'right'
   }
   // 按邻居位置评估四向走线代价：距离 + 穿邻居代价 + 汇总线/标注区重叠代价，选总代价最小的方向。
   const chooseExitSide = (house: SchematicHouse): SchematicExitSide => {
@@ -1245,8 +1260,8 @@ export function buildHarnessSchematicBoard(
       }
       if (neighbors.length === 0 && (dir === 'up' || dir === 'down')) cost += 40
       if (dir === 'up' || dir === 'down') cost += 18
-      const leadBox = leadBoxOf(house, chooseLeadSide(house, dir))
-      cost += overlapsOtherHouse(leadBox, house) * 1.5
+      const roleBox = leadBoxOf(house, dir)
+      cost += overlapsOtherHouse(roleBox, house) * 1.5
       // 端口正好落进别的接插件里，基本不能选。
       for (const other of houses) {
         if (other.key === house.key) continue
@@ -1262,9 +1277,20 @@ export function buildHarnessSchematicBoard(
     }
     return best
   }
-  // 自动布局前先按初始位置定一轮方向，让碰撞避让把汇总线 / 标注区一起算进去。
+  const applyOrientation = (house: SchematicHouse, dir: SchematicExitSide): void => {
+    house.exitSide = dir
+    house.vertical = dir === 'up' || dir === 'down'
+    house.w = house.vertical ? house.naturalH : house.naturalW
+    house.h = house.vertical ? house.naturalW : house.naturalH
+  }
+  // 自动布局前先按初始位置定一轮方向，并切换包围盒（竖放时宽高互换），
+  // 让碰撞避让把接插件实体、汇总线与标注区一起算进去。
+  const initialExits = new Map<string, SchematicExitSide>()
   for (const house of houses) {
-    house.exitSide = chooseExitSide(house)
+    initialExits.set(house.key, chooseExitSide(house))
+  }
+  for (const house of houses) {
+    applyOrientation(house, initialExits.get(house.key) ?? 'right')
     house.leadSide = chooseLeadSide(house, house.exitSide)
   }
 
@@ -1287,10 +1313,12 @@ export function buildHarnessSchematicBoard(
   }
   const boxes: BoxNode[] = [
     ...houses.map((item) => {
-      const extraX = CONNECTOR_RAIL_OFFSET
-      const biasX = item.leadSide === 'left' ? -extraX / 2 : extraX / 2
-      const extraY = item.exitSide === 'up' || item.exitSide === 'down' ? 30 : 0
-      const biasY = item.exitSide === 'up' ? -15 : item.exitSide === 'down' ? 15 : 0
+      // 横放：避让框把左右侧汇总线一起包进去；竖放：汇总线在顶 / 底外侧。
+      const vertical = item.vertical
+      const extraX = vertical ? 0 : CONNECTOR_RAIL_OFFSET
+      const biasX = vertical ? 0 : item.exitSide === 'left' ? -extraX / 2 : extraX / 2
+      const extraY = vertical ? CONNECTOR_RAIL_OFFSET : 0
+      const biasY = vertical ? (item.exitSide === 'up' ? -extraY / 2 : extraY / 2) : 0
       return {
         cx: item.cx + biasX,
         cy: item.cy + biasY,
@@ -1394,18 +1422,6 @@ export function buildHarnessSchematicBoard(
       float.y = point.y
     }
   }
-  for (const house of houses) {
-    house.x = house.cx - house.w / 2
-    house.y = house.cy - house.h / 2
-  }
-  // 避障障碍：其他接插件矩形（端点接插件不参与，否则端口自身会被判成障碍）。
-  const houseObstacles: { key: string; box: OrthoBox }[] = houses.map((house) => ({
-    key: house.key,
-    box: { x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h }
-  }))
-  const obstaclesExcept = (...keys: string[]): OrthoBox[] =>
-    houseObstacles.filter((item) => !keys.includes(item.key)).map((item) => item.box)
-
   // ── 树边（原理图正交走线）────────────────────────────────────────────
   const visibleEdgeByKey = new Map<string, SchematicEdge>()
   const findTreeNodeKey = (nodeId: string): string => {
@@ -1430,45 +1446,65 @@ export function buildHarnessSchematicBoard(
     return null
   }
 
-  // 位置（含人工覆盖）最终确定后，重新按四向代价模型判定出线方向；
-  // 上 / 下出线时端子线仍从左或右侧汇总，再沿接插件外侧引到顶部 / 底部端口。
+  // 位置（含人工覆盖）最终确定后，重新判定出线方向，并按方向决定接插件朝向：
+  // - 左 / 右出线：横放符号，孔位排成行，端子线水平收至左侧 / 右侧竖汇总线；
+  // - 上 / 下出线：符号旋转 -90° 竖放，孔位排成列，端子线竖直收至顶部 / 底部横汇总线，
+  //   连接器中心保持在原位置，竖放包围盒宽高互换。
   for (const house of houses) {
-    house.exitSide = chooseExitSide(house)
-    house.leadSide = chooseLeadSide(house, house.exitSide)
-    const railX = house.leadSide === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
-    house.railX = railX
-    const usedYs: number[] = []
-    for (let i = 0; i < house.pins.length; i += 1) {
-      const pin = house.pins[i]
-      const rowY = house.y + house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
-      pin.y = rowY
-      pin.railY = rowY
-      pin.x = house.leadSide === 'left' ? house.x : house.x + house.w
-      pin.railX = railX
-      if (pin.used) usedYs.push(rowY)
-    }
-    if (house.exitSide === 'up' || house.exitSide === 'down') {
+    const dir = chooseExitSide(house)
+    applyOrientation(house, dir)
+    house.leadSide = chooseLeadSide(house, dir)
+    house.x = house.cx - house.w / 2
+    house.y = house.cy - house.h / 2
+    if (house.vertical) {
+      const railY =
+        dir === 'up' ? house.y - CONNECTOR_RAIL_OFFSET : house.y + house.h + CONNECTOR_RAIL_OFFSET
+      const usedXs: number[] = []
+      for (let i = 0; i < house.pins.length; i += 1) {
+        const pin = house.pins[i]
+        // 原横放局部的行中心 v，经 rotate(-90°) 映射到世界 x = cx + (v - naturalH / 2)。
+        const vLocal = house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
+        const wx = house.cx + (vLocal - house.naturalH / 2)
+        const attachY = dir === 'up' ? house.y : house.y + house.h
+        pin.x = wx
+        pin.y = attachY
+        pin.railX = wx
+        pin.railY = railY
+        if (pin.used) usedXs.push(wx)
+      }
+      house.railX = house.cx
       house.portX = house.cx
-      house.portY = house.exitSide === 'up' ? house.y : house.y + house.h
+      house.portY = railY
     } else {
+      const railX = dir === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
+      house.railX = railX
+      const usedYs: number[] = []
+      for (let i = 0; i < house.pins.length; i += 1) {
+        const pin = house.pins[i]
+        const rowY = house.y + house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
+        pin.y = rowY
+        pin.railY = rowY
+        pin.x = dir === 'left' ? house.x : house.x + house.w
+        pin.railX = railX
+        if (pin.used) usedYs.push(rowY)
+      }
       house.portX = railX
       house.portY = usedYs.length > 0 ? (Math.min(...usedYs) + Math.max(...usedYs)) / 2 : house.y + house.h / 2
     }
   }
 
-  const railLeadPoints = (house: SchematicHouse, railY: number): SchematicPoint[] => {
-    const out: SchematicPoint[] = [{ x: house.railX, y: railY }]
-    if (house.exitSide === 'up' || house.exitSide === 'down') {
-      // 上 / 下出线：沿接插件外侧绕到顶部 / 底部中心端口，不压住表头文字。
-      const yExt = house.exitSide === 'up' ? house.y - 16 : house.y + house.h + 16
-      out.push({ x: house.railX, y: yExt })
-      out.push({ x: house.portX, y: yExt })
-      out.push({ x: house.portX, y: house.portY })
-    } else {
-      out.push({ x: house.portX, y: house.portY })
-    }
-    return out
-  }
+  const obstaclesExcept = (...keys: string[]): OrthoBox[] =>
+    houseObstacles.filter((item) => !keys.includes(item.key)).map((item) => item.box)
+
+  const railLeadPoints = (house: SchematicHouse, pin: SchematicPin): SchematicPoint[] => [
+    { x: pin.railX, y: pin.railY },
+    { x: house.portX, y: house.portY }
+  ]
+  // 避障障碍：最终朝向 / 尺寸确定后的接插件实体矩形（端点接插件不参与，否则端口自身会被判成障碍）。
+  const houseObstacles: { key: string; box: OrthoBox }[] = houses.map((house) => ({
+    key: house.key,
+    box: { x1: house.x, y1: house.y, x2: house.x + house.w, y2: house.y + house.h }
+  }))
 
   const edges: SchematicEdge[] = []
   for (const seg of visibleSegments) {
@@ -1674,7 +1710,7 @@ export function buildHarnessSchematicBoard(
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
         pushPoint(path, { x: pin.x, y: pin.y })
-        for (const point of railLeadPoints(house, pin.railY)) pushPoint(path, point)
+        for (const point of railLeadPoints(house, pin)) pushPoint(path, point)
       } else {
         pushPoint(path, { x: end.x, y: end.y })
       }
@@ -1689,7 +1725,7 @@ export function buildHarnessSchematicBoard(
       const pin = house?.pins.find((item) => item.no === end.pinNo)
       if (house !== undefined && pin !== undefined) {
         pushPoint(path, { x: house.portX, y: house.portY })
-        const lead = railLeadPoints(house, pin.railY)
+        const lead = railLeadPoints(house, pin)
         for (let i = lead.length - 2; i >= 0; i -= 1) pushPoint(path, lead[i])
         pushPoint(path, { x: pin.x, y: pin.y })
       } else {

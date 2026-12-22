@@ -248,6 +248,18 @@ function onWirePick(wireId: string): void {
   emit('pick-wire', wireId)
 }
 
+function railX1(house: SchematicHouse): number {
+  if (!house.vertical) return house.railX
+  const xs = house.pins.filter((pin) => pin.used).map((pin) => pin.railX)
+  return xs.length > 0 ? Math.min(...xs) : house.portX
+}
+
+function railX2(house: SchematicHouse): number {
+  if (!house.vertical) return house.railX
+  const xs = house.pins.filter((pin) => pin.used).map((pin) => pin.railX)
+  return xs.length > 0 ? Math.max(...xs) : house.portX
+}
+
 function railY1(house: SchematicHouse): number {
   const ys = house.pins.filter((pin) => pin.used).map((pin) => pin.railY)
   return ys.length > 0 ? Math.min(...ys) : house.portY
@@ -258,12 +270,39 @@ function railY2(house: SchematicHouse): number {
   return ys.length > 0 ? Math.max(...ys) : house.portY
 }
 
-/** 上 / 下出线时，从侧边汇总线沿接插件外侧绕到顶部或底部端口。 */
-function railLeadPath(house: SchematicHouse): string {
-  if (house.exitSide !== 'up' && house.exitSide !== 'down') return ''
-  const startY = house.exitSide === 'up' ? railY1(house) : railY2(house)
-  const ext = house.exitSide === 'up' ? house.y - 16 : house.y + house.h + 16
-  return `M ${house.railX} ${startY} V ${ext} H ${house.portX} V ${house.portY}`
+/** 横放符号的原始宽高（竖放时 house.w / house.h 已交换）。 */
+function symW(house: SchematicHouse): number {
+  return house.vertical ? house.h : house.w
+}
+
+function symH(house: SchematicHouse): number {
+  return house.vertical ? house.w : house.h
+}
+
+/** 竖放符号绕左上角旋转 -90°，使孔位行变成竖列、文字随符号旋转。 */
+function symbolTransform(house: SchematicHouse): string | undefined {
+  if (!house.vertical) return undefined
+  return `translate(0 ${house.h}) rotate(-90)`
+}
+
+function terminalSpecX(house: SchematicHouse, pin: SchematicPin): number {
+  if (house.vertical) return pin.x - 4
+  return house.leadSide === 'left' ? pin.x - 8 : pin.x + 8
+}
+
+function terminalSpecY(house: SchematicHouse, pin: SchematicPin): number {
+  if (house.vertical) return (pin.y + pin.railY) / 2
+  return pin.y - 4
+}
+
+function terminalSpecTransform(house: SchematicHouse, pin: SchematicPin): string | undefined {
+  if (!house.vertical) return undefined
+  return `rotate(-90 ${terminalSpecX(house, pin)} ${terminalSpecY(house, pin)})`
+}
+
+function terminalSpecAnchor(house: SchematicHouse): 'start' | 'middle' | 'end' {
+  if (house.vertical) return 'middle'
+  return house.leadSide === 'left' ? 'end' : 'start'
 }
 
 function houseHasTerminals(house: SchematicHouse): boolean {
@@ -497,9 +536,11 @@ const legendItems: { label: string; kind: string }[] = [
               <text
                 v-if="wireSpecText(pin) !== ''"
                 class="hsl-terminal-spec"
-                :x="house.leadSide === 'left' ? pin.x - 8 : pin.x + 8"
-                :y="pin.y - 4"
-                :text-anchor="house.leadSide === 'left' ? 'end' : 'start'"
+                :class="{ vertical: house.vertical }"
+                :x="terminalSpecX(house, pin)"
+                :y="terminalSpecY(house, pin)"
+                :transform="terminalSpecTransform(house, pin)"
+                :text-anchor="terminalSpecAnchor(house)"
                 :fill="pal.muted"
                 :stroke="pal.paper"
                 stroke-width="2.2"
@@ -519,26 +560,17 @@ const legendItems: { label: string; kind: string }[] = [
               />
             </g>
           </template>
-          <!-- 汇总线 -->
+          <!-- 汇总线：横放为竖线，竖放为横线 -->
           <line
-            :x1="house.railX"
+            class="hsl-summary-rail"
+            :data-node="house.key"
+            :x1="railX1(house)"
             :y1="railY1(house)"
-            :x2="house.railX"
+            :x2="railX2(house)"
             :y2="railY2(house)"
             :stroke="pal.text"
             stroke-width="2"
             stroke-linecap="round"
-            opacity="0.9"
-          />
-          <path
-            v-if="railLeadPath(house) !== ''"
-            class="hsl-rail-lead"
-            :d="railLeadPath(house)"
-            fill="none"
-            :stroke="pal.text"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             opacity="0.9"
           />
           <circle :cx="house.portX" :cy="house.portY" r="2.3" :fill="pal.text" />
@@ -551,8 +583,9 @@ const legendItems: { label: string; kind: string }[] = [
       <g
         v-if="nodeVisible(house.key)"
         class="hsl-node hsl-house"
-        :class="{ selected: isSelected(house.key), flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
+        :class="{ selected: isSelected(house.key), vertical: house.vertical, flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
         :transform="`translate(${house.x} ${house.y})`"
+        :data-vertical="String(house.vertical)"
         :opacity="houseOpacity(house)"
         :data-node="house.key"
         @pointerdown.stop="onNodePointerDown(house.key, $event)"
@@ -561,9 +594,11 @@ const legendItems: { label: string; kind: string }[] = [
         @contextmenu="onNodeContext(house.key, $event)"
       >
         <title>{{ house.code }} · {{ house.name || house.model || '接插件' }}｜{{ house.gender === 'male' ? '公头' : house.gender === 'female' ? '母头' : '公母未填' }}｜防呆：{{ house.pinMap || house.latch || '未填' }}</title>
+        <!-- 接插件符号本体：上 / 下出线时整体竖放旋转，孔位列与文字方向一并跟随 -->
+        <g class="hsl-house-symbol" :transform="symbolTransform(house)">
         <rect
-          :width="house.w"
-          :height="house.h"
+          :width="symW(house)"
+          :height="symH(house)"
           rx="10"
           :fill="pal.panel"
           :stroke="isSelected(house.key) ? pal.accent : isFlagged(house.id) ? pal.error : pal.borderStrong"
@@ -571,11 +606,11 @@ const legendItems: { label: string; kind: string }[] = [
           class="hsl-house-body"
         />
         <path
-          :d="`M 1 10 Q 1 1 10 1 H ${house.w - 10} Q ${house.w - 1} 1 ${house.w - 1} 10 V ${house.headerH} H 1 Z`"
+          :d="`M 1 10 Q 1 1 10 1 H ${symW(house) - 10} Q ${symW(house) - 1} 1 ${symW(house) - 1} 10 V ${house.headerH} H 1 Z`"
           :fill="isSelected(house.key) ? pal.accentSoft : pal.panelAlt"
           pointer-events="none"
         />
-        <line x1="1" :y1="house.headerH" :x2="house.w - 1" :y2="house.headerH" :stroke="pal.border" stroke-width="0.9" pointer-events="none" />
+        <line x1="1" :y1="house.headerH" :x2="symW(house) - 1" :y2="house.headerH" :stroke="pal.border" stroke-width="0.9" pointer-events="none" />
         <rect x="1" y="8" width="3.5" :height="house.headerH - 12" rx="1.5" :fill="isSelected(house.key) ? pal.accent : pal.accentBorder" opacity="0.8" pointer-events="none" />
 
         <!-- 表头：编号 / 名称 / 公母 / 防呆 -->
@@ -584,7 +619,7 @@ const legendItems: { label: string; kind: string }[] = [
         </text>
         <g pointer-events="none">
           <rect
-            :x="house.w - 22"
+            :x="symW(house) - 22"
             y="6"
             width="16"
             height="14"
@@ -594,7 +629,7 @@ const legendItems: { label: string; kind: string }[] = [
             stroke-width="0.7"
           />
           <text
-            :x="house.w - 14"
+            :x="symW(house) - 14"
             y="16"
             text-anchor="middle"
             :fill="house.gender === 'male' ? pal.accent : house.gender === 'female' ? pal.warn : pal.muted"
@@ -603,7 +638,7 @@ const legendItems: { label: string; kind: string }[] = [
             :font-family="pal.font"
           >{{ house.gender === 'male' ? '公' : house.gender === 'female' ? '母' : '—' }}</text>
           <rect
-            :x="house.w - 82"
+            :x="symW(house) - 82"
             y="6"
             width="56"
             height="14"
@@ -613,7 +648,7 @@ const legendItems: { label: string; kind: string }[] = [
             stroke-width="0.6"
           />
           <text
-            :x="house.w - 54"
+            :x="symW(house) - 54"
             y="15.8"
             text-anchor="middle"
             :fill="pal.muted"
@@ -625,7 +660,7 @@ const legendItems: { label: string; kind: string }[] = [
           {{ clipText(house.name || house.model || '未填名称', 12) }}
         </text>
         <text
-          :x="house.w - 8"
+          :x="symW(house) - 8"
           y="32"
           text-anchor="end"
           :fill="pal.faint"
@@ -647,7 +682,7 @@ const legendItems: { label: string; kind: string }[] = [
           <rect
             x="5"
             :y="rowTop(index, house) - 1"
-            :width="house.w - 10"
+            :width="symW(house) - 10"
             :height="house.rowH - 2"
             rx="4"
             :fill="pinSelected(house, pin) ? pal.accentSoft : pin.used ? pal.panelAlt : 'transparent'"
@@ -733,13 +768,14 @@ const legendItems: { label: string; kind: string }[] = [
             v-if="index < house.pins.length - 1"
             x1="8"
             :y1="rowTop(index + 1, house) - 1"
-            :x2="house.w - 8"
+            :x2="symW(house) - 8"
             :y2="rowTop(index + 1, house) - 1"
             :stroke="pal.border"
             stroke-width="0.45"
             opacity="0.55"
             pointer-events="none"
           />
+        </g>
         </g>
 
         <!-- 尾部端口（出线方向侧） -->
