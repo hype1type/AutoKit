@@ -353,12 +353,18 @@ impl Walk {
         for child in product_children(item) {
             self.collect_branches(&child, depth + 1, &params, &mut branches);
         }
+        // CATIA EHI 把分支/束段的约束与电气属性平铺在产品参数里：
+        // `…\约束\分支.1\参考指示符`、`…\约束\束段.1\直径/弯曲半径/长度/灵活性`。
+        // 参数顺序就是树顺序：分支参数后面跟着它自己的束段参数。
+        if branches.is_empty() {
+            branches = self.read_branches_from_params(&params);
+        }
         if branches.is_empty() {
             branches = self.read_branches_from_publications(item, reference, &params);
         }
         if branches.is_empty() {
             self.warnings.push(format!(
-                "多分支「{}」下面没有找到分支/束段（已检查产品子件与 Publications）",
+                "多分支「{}」下面没有找到分支/束段（已检查产品子件、Publications 与 Part 参数约束）",
                 name.trim()
             ));
         }
@@ -426,6 +432,141 @@ impl Walk {
             }
             _ => {}
         }
+    }
+
+    /// 从 Part/Product 的电气约束参数重建分支与束段。
+    ///
+    /// 参数名形如 `几何束2-多分支2\约束\分支.1\参考指示符`、
+    /// `几何束2-多分支2\约束\束段.1\直径`（英文环境为 `Constraints`）。
+    /// 参数按树顺序排列：分支参数之后紧跟它下面的束段参数，据此归组。
+    fn read_branches_from_params(&mut self, params: &ParamMap) -> Vec<RawNode> {
+        let mut branches: Vec<RawNode> = Vec::new();
+        let mut current_branch: Option<usize> = None;
+        let mut segment_owner: Vec<(String, usize, usize)> = Vec::new();
+
+        for (_key, raw, value) in &params.entries {
+            let mut parts = raw.rsplit('\\');
+            let Some(prop) = parts.next() else {
+                continue;
+            };
+            let Some(item) = parts.next() else {
+                continue;
+            };
+            let Some(group) = parts.next() else {
+                continue;
+            };
+            let group_key = normalize_key(group);
+            if !(group_key.contains("约束") || group_key.contains("constraint")) {
+                continue;
+            }
+            let item = item.trim();
+            let prop = prop.trim();
+            match Level::classify(item) {
+                Some(Level::Branch) => {
+                    if let Some(index) = branches.iter().position(|b| b.name == item) {
+                        current_branch = Some(index);
+                    } else {
+                        branches.push(RawNode::new(Level::Branch, item, ""));
+                        current_branch = Some(branches.len() - 1);
+                    }
+                }
+                Some(Level::Segment) => {
+                    let (branch_index, child_index) =
+                        if let Some(found) = segment_owner.iter().find(|(name, _, _)| name == item) {
+                            (found.1, found.2)
+                        } else {
+                            let branch_index = match current_branch {
+                                Some(index) => index,
+                                None => {
+                                    branches.push(RawNode::new(Level::Branch, "分支", ""));
+                                    current_branch = Some(branches.len() - 1);
+                                    branches.len() - 1
+                                }
+                            };
+                            branches[branch_index]
+                                .children
+                                .push(RawNode::new(Level::Segment, item, ""));
+                            let child_index = branches[branch_index].children.len() - 1;
+                            segment_owner.push((item.to_string(), branch_index, child_index));
+                            (branch_index, child_index)
+                        };
+                    let segment = &mut branches[branch_index].children[child_index];
+                    let key = normalize_key(prop);
+                    let number = value
+                        .number
+                        .or_else(|| value.text.trim().parse::<f64>().ok());
+                    if key.contains("直径") || key.contains("diameter") {
+                        if let Some(number) = number {
+                            segment.diameter_mm = Some(number);
+                        }
+                    } else if key.contains("弯曲半径") || key.contains("bendradius") {
+                        if let Some(number) = number {
+                            segment.bend_radius_mm = Some(number);
+                        }
+                    } else if key == "长度" || key == "length" {
+                        if let Some(number) = number {
+                            segment.length_mm = Some(number);
+                        }
+                    } else if key.contains("灵活性") || key.contains("flexibility") {
+                        let text = param_val_text(value);
+                        if !text.is_empty() {
+                            segment.flexibility = Some(text);
+                        }
+                    } else if key.contains("创造模式")
+                        || key.contains("创建模式")
+                        || key.contains("构造模式")
+                        || key.contains("creationmode")
+                        || key.contains("constructionmode")
+                    {
+                        let text = param_val_text(value);
+                        if !text.is_empty() {
+                            segment.creation_mode = Some(text);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for branch in &branches {
+            for segment in &branch.children {
+                self.segments += 1;
+                if segment.diameter_mm.is_some() {
+                    self.got_diameter += 1;
+                }
+                if segment.bend_radius_mm.is_some() {
+                    self.got_bend += 1;
+                }
+                if segment.length_mm.is_some() {
+                    self.got_length += 1;
+                }
+                if segment.creation_mode.is_some() {
+                    self.got_mode += 1;
+                }
+                if segment.flexibility.is_some() {
+                    self.got_flex += 1;
+                }
+            }
+        }
+        let segments: usize = branches.iter().map(|b| b.children.len()).sum();
+        if segments > 0 {
+            self.note_trace(format!(
+                "从 Part 参数约束读到 {} 个分支、{} 个束段（直径 {}/{}，弯曲半径 {}/{}，长度 {}/{}，灵活度 {}/{}，创造模式 {}/{}）",
+                branches.len(),
+                segments,
+                self.got_diameter,
+                segments,
+                self.got_bend,
+                segments,
+                self.got_length,
+                segments,
+                self.got_flex,
+                segments,
+                self.got_mode,
+                segments,
+            ));
+        }
+        branches
     }
 
     fn read_branches_from_publications(
@@ -1076,6 +1217,18 @@ fn normalize_key(text: &str) -> String {
         .filter(|ch| ch.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+fn param_val_text(value: &ParamVal) -> String {
+    let text = value.text.trim();
+    if !text.is_empty() {
+        return text.to_string();
+    }
+    match value.number {
+        Some(number) if (number.fract()).abs() < 1e-9 => format!("{}", number.trunc()),
+        Some(number) => format!("{number}"),
+        None => String::new(),
+    }
 }
 
 fn collect_param_map(item: &IDispatch, reference: Option<&IDispatch>) -> ParamMap {
