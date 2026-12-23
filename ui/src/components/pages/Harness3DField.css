@@ -153,21 +153,7 @@
 .tree-actions {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   margin-left: auto;
-}
-
-.tree-action {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  font-size: 11px;
-  color: var(--color-accent);
-  cursor: pointer;
-}
-
-.tree-action:hover {
-  text-decoration: underline;
 }
 
 .table-wrap {

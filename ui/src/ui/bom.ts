@@ -58,6 +58,8 @@ export interface BomValue {
   已校对?: boolean
   /** 这次读的是不是展开子件（老数据没有这个字段，按「只看顶层」算）。 */
   含子零件?: boolean
+  /** 结构树默认展开到第几层（根为第 1 层；老数据没有按 2 算）。 */
+  展开级别?: number
   /** 系统里已有图纸的零件号（结构页逐行勾的那一列，见 `MarkKind`）。 */
   有图纸?: string[]
   /** 系统里已有数模（3D）的零件号。 */
@@ -72,6 +74,23 @@ export * from './bomMarks'
 export function bomValueOf(raw: unknown): BomValue {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   return raw as BomValue
+}
+
+/** 默认展开到第 2 层：根装配 + 它的直接子件（沿用原来只看根层的口径）。 */
+export const BOM_DEFAULT_LEVEL = 2
+
+/** 块值里的展开级别（老数据没有按默认算；坏值夹到至少 1，树最大深度由界面再夹一次）。 */
+export function bomLevelOf(value: BomValue): number {
+  const raw = Number(value.展开级别)
+  if (!Number.isFinite(raw)) return BOM_DEFAULT_LEVEL
+  return Math.max(1, Math.trunc(raw))
+}
+
+/** 只改「展开级别」这一个字段，其余值原样带回（避免整体覆盖丢字段）。 */
+export function withBomLevel(value: BomValue, level: number): BomValue {
+  const raw = Number(level)
+  const next = Number.isFinite(raw) ? Math.max(1, Math.trunc(raw)) : BOM_DEFAULT_LEVEL
+  return { ...value, 展开级别: next }
 }
 
 /** 数量：非数字按 0 算（宁可显示 0，也不要 NaN 铺满整列）。 */

@@ -38,9 +38,9 @@ import { Refresh } from '@element-plus/icons-vue'
 import { bomOpenDir, bomRead } from '../../api/bom'
 import { partInfos, type PartAssist } from '../../api/parts'
 import {
-  allOpen,
   bomAssemblyPieces,
   bomHasPaths,
+  bomLevelOf,
   bomMarkSets,
   bomNodes,
   bomParts,
@@ -50,15 +50,16 @@ import {
   bomValueFrom,
   bomValueOf,
   carryMarks,
-  defaultOpen,
   markProgress,
   pathRows as pathRowsOf,
   setTagValues,
   toggleMark,
   visibleTree,
+  withBomLevel,
   type MarkKind,
   type TreeRow
 } from '../../ui/bom'
+import { clampLevel, maxTreeLevel, openToLevel } from '../../ui/expandLevel'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
 import {
@@ -69,6 +70,7 @@ import {
 import BomPathTable from './BomPathTable.vue'
 import BomSummaryTable from './BomSummaryTable.vue'
 import BomTreeTable from './BomTreeTable.vue'
+import ExpandLevelStepper from './ExpandLevelStepper.vue'
 
 const props = defineProps<{
   modelValue: unknown
@@ -123,7 +125,14 @@ const pathRows = computed(() => pathRowsOf(tree.value))
 const hasPaths = computed(() => bomHasPaths(tree.value))
 
 /** 折叠状态按位置路径记（节点没有稳定 id）。 */
-const treeOpen = ref<Record<string, boolean>>(savedView ? { ...savedView.open } : {})
+const maxLevel = computed(() => maxTreeLevel(tree.value, (node) => node.子件))
+const level = ref(clampLevel(bomLevelOf(value.value), maxLevel.value))
+const treeCaption = computed(() => `层级 ${level.value} / 共 ${maxLevel.value} 层`)
+const treeOpen = ref<Record<string, boolean>>(
+  savedView
+    ? { ...savedView.open }
+    : openToLevel(tree.value, (node) => node.子件, level.value)
+)
 const treeRows = computed(() => visibleTree(tree.value, treeOpen.value))
 
 // 换一份清单（重读 / 切条目）就回到默认展开，别把上一个条目的折叠状态带过来。
@@ -132,13 +141,26 @@ let keepSavedOpen = savedView !== undefined
 watch(
   () => value.value.结构,
   () => {
+    level.value = clampLevel(bomLevelOf(value.value), maxLevel.value)
     if (keepSavedOpen) {
       keepSavedOpen = false
       return
     }
-    treeOpen.value = defaultOpen(tree.value)
+    treeOpen.value = openToLevel(tree.value, (node) => node.子件, level.value)
   },
   { immediate: true }
+)
+
+// 同一个条目的值被外部改了展开级别（或切到另一条带不同级别的记录）时同步视图。
+watch(
+  () => value.value.展开级别,
+  (next) => {
+    if (next === undefined) return
+    const clamped = clampLevel(next, maxLevel.value)
+    if (clamped === level.value) return
+    level.value = clamped
+    treeOpen.value = openToLevel(tree.value, (node) => node.子件, clamped)
+  }
 )
 
 // 界面实例（非打印）每次切换页签或折叠树都记一笔，导出 PDF 时纸面按这份状态画。
@@ -156,13 +178,14 @@ watch(
   () => props.stateKey,
   (next, prev) => {
     if (props.print || next === prev) return
+    level.value = clampLevel(bomLevelOf(value.value), maxLevel.value)
     const saved = next ? bomViewStateOf(next) : undefined
     if (saved) {
       view.value = saved.view
       treeOpen.value = { ...saved.open }
     } else {
       view.value = 'tree'
-      treeOpen.value = defaultOpen(tree.value)
+      treeOpen.value = openToLevel(tree.value, (node) => node.子件, level.value)
     }
   }
 )
@@ -172,13 +195,15 @@ function toggleRow(row: TreeRow) {
   treeOpen.value = { ...treeOpen.value, [row.path]: !row.open }
 }
 
-/** 全部展开 / 只留顶层。大总成展开后很长，所以不默认展开。 */
-function expandAll() {
-  treeOpen.value = allOpen(tree.value)
-}
-
-function collapseAll() {
-  treeOpen.value = {}
+/** 步进设置展开级别：重建折叠状态，并把级别记进块值（别的字段原样带去）。 */
+function setLevel(next: number) {
+  const clamped = clampLevel(next, maxLevel.value)
+  const changed = clamped !== level.value
+  level.value = clamped
+  treeOpen.value = openToLevel(tree.value, (node) => node.子件, clamped)
+  if (changed || value.value.展开级别 !== clamped) {
+    emit('update:modelValue', withBomLevel(value.value, clamped))
+  }
 }
 
 /**
@@ -328,8 +353,10 @@ async function readNow() {
       toastError(new Error(expand.value ? '这个产品下面没有件' : '这个产品的顶层没有件'), '读取 BOM 失败')
       return
     }
-    // 勾的是「件在系统里有没有图纸」，不是这次快照的属性：按零件号带过来，重读不用重点一遍
-    emit('update:modelValue', carryMarks(bomValueFrom(result, expand.value), value.value))
+    // 勾的是「件在系统里有没有图纸」，不是这次快照的属性：按零件号带过来，重读不用重点一遍。
+    // 当前展开级别也保留（新树更浅时由 maxLevel 夹取，不会指到不存在的层）。
+    const next = withBomLevel(carryMarks(bomValueFrom(result, expand.value), value.value), level.value)
+    emit('update:modelValue', next)
     toastOk(`已读入 ${result.rows.length} 个品种 · ${result.rows.reduce((sum, row) => sum + row.quantity, 0)} 件 —— 记得保存`)
   } catch (err) {
     toastError(err, '读取 BOM 失败')
@@ -456,20 +483,13 @@ async function readNow() {
       </span>
       <template v-if="showTree">
         <div class="tab-actions">
-          <div class="tree-actions" role="group" aria-label="树展开控制">
-            <button type="button" class="tree-action link" title="展开所有层（大的总成会很长）" @click="expandAll">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m7 6 5 5 5-5" /><path d="m7 13 5 5 5-5" />
-              </svg>
-              <span>展开全部</span>
-            </button>
-            <button type="button" class="tree-action link" title="只留顶层" @click="collapseAll">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m7 17 5-5 5 5" /><path d="m7 10 5-5 5 5" />
-              </svg>
-              <span>只看顶层</span>
-            </button>
-          </div>
+          <ExpandLevelStepper
+            v-if="!print"
+            :level="level"
+            :max-level="maxLevel"
+            :caption="treeCaption"
+            @update:level="setLevel"
+          />
           <span class="hint marks-progress" title="已勾上的零件号 / 树里的零件号（按零件号去重）">
             图纸 {{ progress.图纸.done }}/{{ progress.图纸.total }} · 数模
             {{ progress.数模.done }}/{{ progress.数模.total }}

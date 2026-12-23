@@ -225,55 +225,10 @@
 .tab-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 5px 0;
   margin-left: auto;
-}
-
-.tree-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.view-bar .tree-action.link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 10.5px;
-  cursor: pointer;
-  white-space: nowrap;
-  flex: none;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.view-bar .tree-action.link svg {
-  flex: none;
-  width: 10px;
-  height: 10px;
-}
-
-.view-bar .tree-action.link:hover {
-  color: var(--text);
-  background: var(--b-chip-bg);
-}
-
-.view-bar .tree-action.link:active {
-  background: var(--b-chip-bg);
-}
-
-.view-bar .tree-action.link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--b-accent) 38%, transparent);
-  outline-offset: 1px;
+  flex-wrap: wrap;
 }
 
 .view-bar .hint {

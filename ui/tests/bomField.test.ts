@@ -38,6 +38,7 @@ const { bomParts, bomTotals, bomValueFrom, displayName, instanceTitle, resolvedC
 const { allOpen, bomNodes, defaultOpen, visibleTree } = await import('../src/ui/bom')
 const { bomMarkSets, carryMarks, markProgress, toggleMark, treeCodes } = await import('../src/ui/bom')
 const { bomHasPaths, pathRows } = await import('../src/ui/bom')
+const { bomLevelOf, withBomLevel } = await import('../src/ui/bom')
 const { bomTagConfig, bomTagMap, bomTagValues, setTagValues } = await import('../src/ui/bom')
 const { clearBomViewStates } = await import('../src/ui/bomViewState')
 
@@ -358,6 +359,51 @@ describe('结构树', () => {
     expect(rows[1].text()).toContain('支架总成')
     expect(rows[2].text()).toContain('分总成')
     expect(rows[2].text()).not.toContain('螺栓')
+    // 步进控件显示当前层级与总层数
+    expect(wrapper!.find('.expand-level .step-caption').text()).toBe('层级 2 / 共 3 层')
+    expect(wrapper!.find('.expand-level .level-dots').findAll('button')).toHaveLength(3)
+  })
+
+  it('方案 C 步进：层级点 / + − 改变展开，并把展开级别写回块值（不丢别的字段）', async () => {
+    mountIt({ modelValue: { ...treeValue, 已校对: true, 有图纸: ['A'] } })
+    await flushPromises()
+    const dots = () => wrapper!.findAll('.expand-level .level-dots button')
+
+    await dots()[0].trigger('click') // 层级 1：只看 A
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(2)
+    expect(wrapper!.find('.expand-level .step-caption').text()).toBe('层级 1 / 共 3 层')
+    let written = lastValue()
+    expect(written['展开级别']).toBe(1)
+    expect(written['已校对']).toBe(true)
+    expect(written['有图纸']).toEqual(['A'])
+    expect(written['结构']).toHaveLength(1)
+
+    await dots()[2].trigger('click') // 层级 3：铺到 Q1
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4)
+    expect(wrapper!.text()).toContain('Q1')
+    expect(wrapper!.find('.expand-level .step-caption').text()).toBe('层级 3 / 共 3 层')
+    expect(lastValue()['展开级别']).toBe(3)
+
+    // + / − 逐级调节，首尾禁用
+    const stepBtns = wrapper!.findAll('.expand-level .step-btn')
+    expect(stepBtns[1].attributes('disabled')).toBeDefined() // 已在最高层
+    await stepBtns[0].trigger('click')
+    expect(lastValue()['展开级别']).toBe(2)
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(3)
+  })
+
+  it('老数据没有展开级别按 2 算；带展开级别的值按保存的层级展开', async () => {
+    expect(bomLevelOf({})).toBe(2)
+    expect(bomLevelOf({ 展开级别: 99 })).toBe(99)
+    expect(bomLevelOf({ 展开级别: -1 })).toBe(1)
+    const next = withBomLevel({ 产品: 'P', 已校对: true }, 3)
+    expect(next).toEqual({ 产品: 'P', 已校对: true, 展开级别: 3 })
+    expect(next.已校对).toBe(true)
+
+    mountIt({ modelValue: { ...treeValue, 展开级别: 3 } })
+    await flushPromises()
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4)
+    expect(wrapper!.find('.expand-level .step-caption').text()).toBe('层级 3 / 共 3 层')
   })
 
   it('PDF 导出沿用界面折叠状态：没展开的层不擅自展开，展开过的层照原样导', async () => {
@@ -431,15 +477,14 @@ describe('结构树', () => {
     expect(bolt.find('.pcode').attributes('style')).toContain('padding-left: 42px')
   })
 
-  it('「全收起」只留顶层，「全展开」把零件都铺出来', async () => {
+  it('点当前层级点可重置手动折叠：先手动展开，再点层级 2 回到默认两层', async () => {
     mountIt({ modelValue: treeValue })
     await flushPromises()
-    const links = wrapper!.findAll('.view-bar .link')
-    await links[1].trigger('click') // 全收起
-    expect(wrapper!.findAll('.tree .trow')).toHaveLength(2) // 表头 + A
+    await wrapper!.findAll('.tree .trow')[2].find('.caret').trigger('click')
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4)
 
-    await links[0].trigger('click') // 全展开
-    expect(wrapper!.findAll('.tree .trow')).toHaveLength(4) // 表头 + A + B + 螺栓
+    await wrapper!.findAll('.expand-level .level-dots button')[1].trigger('click')
+    expect(wrapper!.findAll('.tree .trow')).toHaveLength(3)
   })
 
   it('切到汇总就回到平表（按零件号合并）', async () => {
@@ -640,7 +685,7 @@ describe('图纸 / 数模核对（只在结构页）', () => {
   it('同一个零件号挂在两处：勾一次两边都算已上传（按号记，不按行记）', async () => {
     mountIt({ modelValue: { ...twice, 有图纸: ['Q1'] } })
     await flushPromises()
-    await wrapper!.findAll('.view-bar .link')[0].trigger('click') // 全展开
+    await wrapper!.findAll('.view-bar .level-dots button').slice(-1)[0].trigger('click') // 全展开
     const rows = wrapper!.findAll('.tree .trow')
     const bolts = rows.filter((row) => row.text().includes('Q1'))
     expect(bolts).toHaveLength(2)

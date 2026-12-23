@@ -5,14 +5,18 @@ import {
   allOpen,
   defaultOpen,
   formatMm,
+  harness3dLevelOf,
   harness3dNodes,
   harness3dValueFrom,
+  harnessLevelName,
   harnessStats,
   levelLabel,
   statsText,
   visibleRows,
-  withChecked
+  withChecked,
+  withHarness3dLevel
 } from '../src/ui/harness3d'
+import { clampLevel, openToLevel } from '../src/ui/expandLevel'
 
 const sample: Harness3DRead = {
   product: 'Harness.CATProduct',
@@ -153,5 +157,33 @@ describe('harness3d 块值', () => {
     const stats = harnessStats(nodes)
     expect(stats).toEqual({ geo: 1, multi: 1, branch: 1, segment: 1 })
     expect(statsText(stats)).toBe('1 个几何线束 · 1 个多分支 · 1 个分支 · 1 个束段')
+  })
+
+  it('展开级别：默认 3 层，按层级名对应，写回只动展开级别', () => {
+    const value = harness3dValueFrom(sample)
+    expect(harness3dLevelOf(value)).toBe(3)
+    expect(harness3dLevelOf({ 展开级别: 1 })).toBe(1)
+    expect(harness3dLevelOf({ 展开级别: -2 })).toBe(1)
+    expect(harnessLevelName(1)).toBe('几何线束')
+    expect(harnessLevelName(2)).toBe('多分支')
+    expect(harnessLevelName(3)).toBe('分支')
+    expect(harnessLevelName(4)).toBe('束段')
+
+    const next = withHarness3dLevel({ ...value, 已校对: true }, 4)
+    expect(next.展开级别).toBe(4)
+    expect(next.已校对).toBe(true)
+    expect(next.结构).toBe(value.结构)
+    expect(value.展开级别).toBeUndefined()
+  })
+
+  it('可见行随展开级别变化：层级 1 只看几何线束，层级 4 到束段', () => {
+    const nodes = harness3dNodes(harness3dValueFrom(sample))
+    const rowsAt = (level: number) =>
+      visibleRows(nodes, openToLevel(nodes, (node) => node.子项, clampLevel(level, 4)))
+    expect(rowsAt(1).map((row) => row.node.层级)).toEqual(['几何线束'])
+    expect(rowsAt(2).map((row) => row.node.层级)).toEqual(['几何线束', '多分支'])
+    expect(rowsAt(3).map((row) => row.node.层级)).toEqual(['几何线束', '多分支', '分支'])
+    expect(rowsAt(4).map((row) => row.node.层级)).toEqual(['几何线束', '多分支', '分支', '束段'])
+    expect(rowsAt(99).map((row) => row.node.层级)).toEqual(rowsAt(4).map((row) => row.node.层级))
   })
 })

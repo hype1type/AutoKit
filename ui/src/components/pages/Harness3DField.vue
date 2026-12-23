@@ -13,17 +13,20 @@ import { harness3dRead } from '../../api/harness3d'
 import { toastError, toastOk } from '../../ui/feedback'
 import { readTimeNote } from '../../ui/readTime'
 import {
-  allOpen,
-  defaultOpen,
+  harness3dLevelOf,
   harness3dNodes,
   harness3dValueFrom,
   harness3dValueOf,
+  harnessLevelName,
   harnessStats,
   statsText,
   visibleRows,
   withChecked,
+  withHarness3dLevel,
   type HarnessTreeRow
 } from '../../ui/harness3d'
+import { clampLevel, openToLevel } from '../../ui/expandLevel'
+import ExpandLevelStepper from './ExpandLevelStepper.vue'
 
 const props = defineProps<{
   modelValue: unknown
@@ -43,19 +46,33 @@ const summary = computed(() => statsText(stats.value))
 const checked = computed(() => value.value.已校对 === true)
 const busy = ref(false)
 
-const treeOpen = ref<Record<string, boolean>>(defaultOpen(nodes.value))
-const rows = computed<HarnessTreeRow[]>(() =>
-  props.print
-    ? visibleRows(nodes.value, allOpen(nodes.value))
-    : visibleRows(nodes.value, treeOpen.value)
+/** 固定四层：几何线束 → 多分支 → 分支 → 束段。 */
+const maxLevel = computed(() => (hasTree.value ? 4 : 1))
+const level = ref(clampLevel(harness3dLevelOf(value.value), maxLevel.value))
+const levelCaption = computed(() => `层级 ${level.value} · ${harnessLevelName(level.value)}`)
+const treeOpen = ref<Record<string, boolean>>(
+  openToLevel(nodes.value, (node) => node.子项, level.value)
 )
+const rows = computed<HarnessTreeRow[]>(() => visibleRows(nodes.value, treeOpen.value))
 
 watch(
   () => value.value.结构,
   () => {
-    treeOpen.value = defaultOpen(nodes.value)
+    level.value = clampLevel(harness3dLevelOf(value.value), maxLevel.value)
+    treeOpen.value = openToLevel(nodes.value, (node) => node.子项, level.value)
   },
   { immediate: true }
+)
+
+watch(
+  () => value.value.展开级别,
+  (next) => {
+    if (next === undefined) return
+    const clamped = clampLevel(next, maxLevel.value)
+    if (clamped === level.value) return
+    level.value = clamped
+    treeOpen.value = openToLevel(nodes.value, (node) => node.子项, clamped)
+  }
 )
 
 function toggleRow(row: HarnessTreeRow) {
@@ -63,12 +80,15 @@ function toggleRow(row: HarnessTreeRow) {
   treeOpen.value = { ...treeOpen.value, [row.path]: !row.open }
 }
 
-function expandAll() {
-  treeOpen.value = allOpen(nodes.value)
-}
-
-function collapseAll() {
-  treeOpen.value = {}
+/** 步进设置展开级别：重建折叠状态，并把级别记进块值（别的字段原样带去）。 */
+function setLevel(next: number) {
+  const clamped = clampLevel(next, maxLevel.value)
+  const changed = clamped !== level.value
+  level.value = clamped
+  treeOpen.value = openToLevel(nodes.value, (node) => node.子项, clamped)
+  if (changed || value.value.展开级别 !== clamped) {
+    emit('update:modelValue', withHarness3dLevel(value.value, clamped))
+  }
 }
 
 const now = ref(new Date())
@@ -100,7 +120,7 @@ async function readNow() {
   busy.value = true
   try {
     const result = await harness3dRead()
-    const next = harness3dValueFrom(result)
+    const next = withHarness3dLevel(harness3dValueFrom(result), level.value)
     emit('update:modelValue', next)
     if ((result.tree ?? []).length === 0) {
       toastError(new Error(result.warnings?.[0] || '当前激活产品里没有找到几何线束'), '读取三维线束失败')
@@ -186,9 +206,14 @@ function cell(text: string): string {
 
     <div v-if="hasTree" class="view-bar">
       <span class="hint">束段显示电气属性；分支 / 多分支 / 几何线束只汇总长度</span>
-      <div v-if="!print" class="tree-actions" role="group" aria-label="树展开控制">
-        <button type="button" class="tree-action" title="展开所有层" @click="expandAll">展开全部</button>
-        <button type="button" class="tree-action" title="只留几何线束和多分支" @click="collapseAll">只看顶层</button>
+      <div v-if="!print" class="tree-actions">
+        <ExpandLevelStepper
+          :level="level"
+          :max-level="maxLevel"
+          :caption="levelCaption"
+          :level-names="['', '几何线束', '多分支', '分支', '束段']"
+          @update:level="setLevel"
+        />
       </div>
     </div>
 

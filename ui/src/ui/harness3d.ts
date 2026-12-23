@@ -25,6 +25,8 @@ export interface Harness3DValue {
   结构?: Harness3DNodeItem[]
   警告?: string[]
   已校对?: boolean
+  /** 结构树默认展开到第几层（根为第 1 层；老数据没有按 3 算）。 */
+  展开级别?: number
 }
 
 const LEVEL_LABELS: Record<Harness3DLevel, string> = {
@@ -38,10 +40,32 @@ export function levelLabel(level: string): string {
   return LEVEL_LABELS[level as Harness3DLevel] ?? String(level || '').trim()
 }
 
+/** 按层级序号给中文名：1 几何线束 / 2 多分支 / 3 分支 / 4 束段。 */
+export function harnessLevelName(level: number): string {
+  return ['', '几何线束', '多分支', '分支', '束段'][Math.trunc(level)] ?? ''
+}
+
 /** 把块值收成能用的形状（老数据 / 手工改坏不炸）。 */
 export function harness3dValueOf(raw: unknown): Harness3DValue {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   return raw as Harness3DValue
+}
+
+/** 默认展开到分支层（沿用原来只看几何线束 / 多分支 / 分支的口径）。 */
+export const HARNESS3D_DEFAULT_LEVEL = 3
+
+/** 块值里的展开级别（老数据没有按默认算；坏值夹到至少 1，最大 4 由界面再夹一次）。 */
+export function harness3dLevelOf(value: Harness3DValue): number {
+  const raw = Number(value.展开级别)
+  if (!Number.isFinite(raw)) return HARNESS3D_DEFAULT_LEVEL
+  return Math.max(1, Math.trunc(raw))
+}
+
+/** 只改「展开级别」这一个字段，其余值原样带回。 */
+export function withHarness3dLevel(value: Harness3DValue, level: number): Harness3DValue {
+  const raw = Number(level)
+  const next = Number.isFinite(raw) ? Math.max(1, Math.trunc(raw)) : HARNESS3D_DEFAULT_LEVEL
+  return { ...value, 展开级别: next }
 }
 
 function text(value: unknown): string {
