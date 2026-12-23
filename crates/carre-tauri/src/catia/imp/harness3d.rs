@@ -345,6 +345,10 @@ impl Walk {
         depth: usize,
     ) -> RawNode {
         let params = collect_param_map(item, reference);
+        // CATIA 默认把多分支起成「几何束2-多分支2 (几何束2-多分支2.1)」：
+        // 名称与零件号都去掉上级前缀和实例后缀，界面只留「多分支2」。
+        let name = tidy_multi_name(name);
+        let part_number = tidy_multi_name(part_number);
         let mut branches = Vec::new();
         for child in product_children(item) {
             self.collect_branches(&child, depth + 1, &params, &mut branches);
@@ -358,7 +362,7 @@ impl Walk {
                 name.trim()
             ));
         }
-        RawNode::new(Level::MultiBranch, name, part_number).with_children(branches)
+        RawNode::new(Level::MultiBranch, &name, &part_number).with_children(branches)
     }
 
     fn collect_branches(
@@ -430,14 +434,22 @@ impl Walk {
         reference: Option<&IDispatch>,
         params: &ParamMap,
     ) -> Vec<RawNode> {
-        let pubs = match publications_of(item, reference) {
+        let (pubs, pub_log) = publications_with_trace(item, reference);
+        let pubs = match pubs {
             Some(pubs) => pubs,
             None => {
-                self.note_trace("Publications 取不到（产品或引用件都没有 Publications）".to_string());
+                self.note_trace(format!(
+                    "Publications 取不到：{}",
+                    pub_log.join("；")
+                ));
                 return Vec::new();
             }
         };
         let count = int_of(&pubs, "Count").unwrap_or(0).clamp(0, 5_000);
+        if let Some(how) = pub_log.iter().find(|line| line.contains("Count=")) {
+            self.note_trace(format!("Publications 来源：{how}"));
+        }
+        let mut names_sample = Vec::new();
         let mut branches: Vec<RawNode> = Vec::new();
         let mut seen = 0usize;
         for index in 1..=count {
@@ -447,6 +459,13 @@ impl Walk {
             let pub_name = text_of(&pub_item, "Name")
                 .map(|name| name.trim().to_string())
                 .unwrap_or_default();
+            if names_sample.len() < 8 {
+                names_sample.push(if pub_name.is_empty() {
+                    "<空>".to_string()
+                } else {
+                    pub_name.clone()
+                });
+            }
             let Some(level) = Level::classify(&pub_name) else {
                 continue;
             };
@@ -492,6 +511,12 @@ impl Walk {
                 }
                 _ => {}
             }
+        }
+        if count > 0 {
+            self.note_trace(format!(
+                "Publications 共 {count} 个，前几个：{}",
+                names_sample.join("、")
+            ));
         }
         if seen == 0 {
             self.note_trace(format!(
@@ -774,39 +799,116 @@ fn implied_branch_name(segment_name: &str) -> String {
 
 // ------------------------------------------------------------------ Publications
 
-fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
-    let direct = |owner: &IDispatch| -> Option<IDispatch> {
-        let collection = super::property_object(owner, "Publications").ok()?;
-        (int_of(&collection, "Count").unwrap_or(0) > 0).then_some(collection)
+/// 多分支显示名：去掉「几何束2-」这种上级前缀和「 (几何束2-多分支2.1)」实例后缀。
+fn tidy_multi_name(raw: &str) -> String {
+    let base = raw.trim();
+    // 先去掉 CATIA 树里跟在名字后面的实例括号；括号里可能还有空格
+    let base = match base.find(" (") {
+        Some(cut) => base[..cut].trim(),
+        None => base,
     };
-    if let Some(collection) = direct(item) {
-        return Some(collection);
-    }
-    if let Some(reference) = reference {
-        if let Some(collection) = direct(reference) {
-            return Some(collection);
+    // 「几何束2-多分支2」→「多分支2」（右半边仍然是多分支才切，避免误切自定义名）
+    for sep in ['-', '/'] {
+        if let Some((_, right)) = base.rsplit_once(sep) {
+            let right = right.trim();
+            if Level::classify(right) == Some(Level::MultiBranch) {
+                return right.to_string();
+            }
         }
     }
-    // 产品引用件背后是 Part（Multi-Branchable 的 CATPart）：Publications 挂在 Part 上。
-    // Product.Parent 在不同版本下可能是 ProductDocument 或上层 Product，逐级往上试。
-    for owner in std::iter::once(item).chain(reference) {
-        let mut current: Option<IDispatch> = Some(owner.clone());
-        for _ in 0..3 {
+    base.to_string()
+}
+
+fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
+    publications_with_trace(item, reference).0
+}
+
+/// 依次探测 Publications 挂在哪儿，并返回每一步的结果（写进诊断日志）。
+///
+/// 不只要读 `item.Publications`：在 CATIA 里这个产品可能是 CATPart 的实例，
+/// Publications 实际挂在 `ReferenceProduct`、`ReferenceProduct.Parent.Part`，
+/// 或者同一份 Part 的另一个 Product 包装上；多分支尤其常见。
+fn publications_with_trace(
+    item: &IDispatch,
+    reference: Option<&IDispatch>,
+) -> (Option<IDispatch>, Vec<String>) {
+    let mut log: Vec<String> = Vec::new();
+    let probe = |label: &str, owner: &IDispatch, log: &mut Vec<String>| -> Option<IDispatch> {
+        for flags in [DISPATCH_PROPERTYGET, DISPATCH_METHOD] {
+            match invoke(owner, "Publications", flags, Vec::new()) {
+                Ok(value) => {
+                    let collection = dispatch_from_variant(&value).ok();
+                    if let Some(collection) = collection {
+                        let count = int_of(&collection, "Count").unwrap_or(-1);
+                        log.push(format!("{label}.Publications 取到，Count={count}"));
+                        if count > 0 {
+                            return Some(collection);
+                        }
+                        return None;
+                    }
+                    log.push(format!("{label}.Publications 不是对象"));
+                }
+                Err(error) => {
+                    log.push(format!("{label}.Publications 失败：{error}"));
+                }
+            }
+        }
+        None
+    };
+
+    if let Some(collection) = probe("产品", item, &mut log) {
+        return (Some(collection), log);
+    }
+    let mut refs: Vec<(&str, IDispatch)> = Vec::new();
+    if let Some(reference) = reference {
+        refs.push(("引用产品", reference.clone()));
+    }
+    // 不依赖上层传进来的 ReferenceProduct：有时它没取到，但产品自己还拿得到
+    if let Ok(own_ref) = super::property_object(item, "ReferenceProduct") {
+        let duplicate = reference.is_some_and(|r| std::ptr::eq(r, &own_ref));
+        if !duplicate {
+            refs.push(("自取引用产品", own_ref));
+        }
+    }
+    for (label, reference) in refs.iter() {
+        if let Some(collection) = probe(label, reference, &mut log) {
+            return (Some(collection), log);
+        }
+        // 引用件的 Part 对象：ReferenceProduct.Parent.Part
+        let mut current: Option<IDispatch> = Some(reference.clone());
+        for depth in 0..3 {
             let Some(product) = current else {
                 break;
             };
             let Ok(parent) = super::property_object(&product, "Parent") else {
+                log.push(format!("{label}.Parent 取不到"));
                 break;
             };
             if let Ok(part) = super::property_object(&parent, "Part") {
-                if let Some(collection) = direct(&part) {
-                    return Some(collection);
+                if let Some(collection) =
+                    probe(&format!("{label}.Parent{depth}..Part"), &part, &mut log)
+                {
+                    return (Some(collection), log);
                 }
             }
             current = Some(parent);
         }
     }
-    None
+    (None, log)
+}
+
+fn dispatch_from_variant(value: &VARIANT) -> Result<IDispatch, String> {
+    unsafe {
+        let raw = &*value.Anonymous.Anonymous;
+        if !raw.vt.contains(VT_DISPATCH) {
+            return Err("变体不是对象".to_string());
+        }
+        // pdispVal 在 ManuallyDrop 里：先按引用取再 clone
+        let dispatch: &Option<IDispatch> = &raw.Anonymous.pdispVal;
+        dispatch
+            .clone()
+            .ok_or_else(|| "对象变体为空".to_string())
+    }
 }
 
 fn publication_value(pub_item: &IDispatch) -> Option<IDispatch> {
