@@ -31,6 +31,9 @@ fn classifies_catia_electrical_names() {
     );
     assert_eq!(Level::classify("BundleSegment_3"), Some(Level::Segment));
     assert_eq!(Level::classify("几何线束1"), Some(Level::GeometricalBundle));
+    // CATIA 中文界面 / 电气属性 Type 的原文（几何束 / 多段）
+    assert_eq!(Level::classify("几何束1"), Some(Level::GeometricalBundle));
+    assert_eq!(Level::classify("多段1"), Some(Level::MultiBranch));
     assert_eq!(Level::classify("多分支1"), Some(Level::MultiBranch));
     assert_eq!(Level::classify("分支1"), Some(Level::Branch));
     assert_eq!(Level::classify("束段1"), Some(Level::Segment));

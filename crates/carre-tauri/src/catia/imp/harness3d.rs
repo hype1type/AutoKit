@@ -65,6 +65,22 @@ const FLEX_NAMES: &[&str] = &[
     "Flexibility",
 ];
 
+/// 产品「属性 → 电气」页里的 Type（几何束 / 多段 / 分支 / 束段）。
+///
+/// 名字可以被用户改掉，所以层级优先认这个属性；`Type` 放最后只取能认出来的值，
+/// 避免把普通产品误判成线束层级。
+const PRODUCT_TYPE_NAMES: &[&str] = &[
+    "Elec_Type",
+    "ElecType",
+    "Elec_Product_Type",
+    "Elec_ProductType",
+    "Electrical_Type",
+    "ElectricalType",
+    "Electrical_Product_Type",
+    "Elec_Category",
+    "Type",
+];
+
 pub fn read() -> Result<Harness3DSnapshot, String> {
     let _scope = super::ComScope::new()?;
     let app = super::catia_app()?;
@@ -87,21 +103,51 @@ pub fn read() -> Result<Harness3DSnapshot, String> {
 
     crate::log_info!("读三维线束：{file}");
     let mut walk = Walk::default();
-    let mut roots = walk.find_bundles(&root, 0);
-    if roots.is_empty() {
-        // 兜底：当前文档本身就是多分支（有的用户会直接打开 Multi-Branchable 的 CATPart）
-        let reference = super::property_object(&root, "ReferenceProduct").ok();
-        let name = name_of(&root, reference.as_ref());
-        let label = format!("{name} {}", text_of(&root, "PartNumber").unwrap_or_default());
-        if Level::classify(&label) == Some(Level::MultiBranch) {
+    let root_ref = super::property_object(&root, "ReferenceProduct").ok();
+    let root_name = name_of(&root, root_ref.as_ref());
+    let root_pn = product_number(&root, root_ref.as_ref(), &root_name, true);
+    let root_elec = product_electrical_type(&root, root_ref.as_ref());
+    let file_level = Level::classify(&file);
+    // 根产品本身可能是几何线束（GeometricalBundle2.CATProduct），也可能只是外层总成；
+    // 文件名 / 电气属性 / 产品名任一个能认出层级就在此判定，其余情况才递归找子件。
+    let root_level = root_elec
+        .as_deref()
+        .and_then(Level::classify)
+        .or_else(|| Level::classify(&format!("{root_name} {root_pn}")))
+        .or(file_level);
+    walk.note_trace(format!(
+        "根产品：名称={root_name}，零件号={root_pn}，电气类型={:?}，判定={root_level:?}，文件={file}",
+        root_elec
+    ));
+
+    let mut roots = Vec::new();
+    match root_level {
+        Some(Level::GeometricalBundle) => {
+            roots.push(walk.read_geo(&root, root_ref.as_ref(), &root_name, &root_pn, 0));
+        }
+        Some(Level::MultiBranch) => {
+            // 当前文档本身就是多分支（有的用户会直接打开 Multi-Branchable 的 CATPart/CATProduct）
             let stem = carre_core::bom::document_stem(&file);
-            let multi = walk.read_multi(&root, reference.as_ref(), &name, "", 0);
+            let multi = walk.read_multi(&root, root_ref.as_ref(), &root_name, &root_pn, 0);
             roots.push(RawNode::new(Level::GeometricalBundle, stem, "").with_children(vec![multi]));
             walk.warnings.push(
-                "当前文档本身是多分支（Multi-Branchable），已补一层几何线束便于按四层展示"
+                "当前文档本身是多分支（Multi-Branchable / 多段），已补一层几何线束便于按四层展示"
                     .to_string(),
             );
         }
+        _ => {
+            roots = walk.find_bundles(&root, 0);
+        }
+    }
+
+    // 再兜一层：根产品名字被改过、电气属性也读不到时，只要它下面确实挂了多分支，
+    // 就把它当几何线束（CATIA 的四层结构里几何线束本身就是个 Product）。
+    if roots.is_empty() && walk.has_branch_children(&root, root_ref.as_ref()) {
+        roots.push(walk.read_geo(&root, root_ref.as_ref(), &root_name, &root_pn, 0));
+        walk.warnings.push(format!(
+            "根产品「{}」没有可识别的名称/电气类型，但下面存在多分支，已按几何线束读取",
+            root_name.trim()
+        ));
     }
     if roots.is_empty() {
         walk.warnings.push(
@@ -180,9 +226,25 @@ impl Walk {
     }
 
     fn note_trace(&mut self, line: String) {
-        if self.trace.len() < 6 {
+        if self.trace.len() < 12 {
             self.trace.push(line);
         }
+    }
+
+    /// 某个产品下面是否挂着可识别的多分支（按电气类型/名称/Publications 判断）。
+    fn has_branch_children(&self, item: &IDispatch, reference: Option<&IDispatch>) -> bool {
+        for child in product_children(item) {
+            let child_ref = super::property_object(&child, "ReferenceProduct").ok();
+            let name = name_of(&child, child_ref.as_ref());
+            let pn = product_number(&child, child_ref.as_ref(), &name, true);
+            if classify_product(&child, child_ref.as_ref(), &name, &pn).0
+                == Some(Level::MultiBranch)
+                || publications_look_like_harness(&child, child_ref.as_ref())
+            {
+                return true;
+            }
+        }
+        publications_look_like_harness(item, reference)
     }
 
     fn find_bundles(&mut self, item: &IDispatch, depth: usize) -> Vec<RawNode> {
@@ -195,8 +257,14 @@ impl Walk {
         let reference = super::property_object(item, "ReferenceProduct").ok();
         let name = name_of(item, reference.as_ref());
         let part_number = product_number(item, reference.as_ref(), &name, true);
-        let label = format!("{name} {part_number}");
-        match Level::classify(&label) {
+        let (level, elec) = classify_product(item, reference.as_ref(), &name, &part_number);
+        self.note_trace(format!(
+            "产品：名称={}，零件号={}，电气类型={:?}，判定={level:?}",
+            name.trim(),
+            part_number.trim(),
+            elec
+        ));
+        match level {
             Some(Level::GeometricalBundle) => {
                 return vec![self.read_geo(item, reference.as_ref(), &name, &part_number, depth)];
             }
@@ -243,7 +311,18 @@ impl Walk {
         let reference = super::property_object(item, "ReferenceProduct").ok();
         let name = name_of(item, reference.as_ref());
         let part_number = product_number(item, reference.as_ref(), &name, true);
-        match Level::classify(&format!("{name} {part_number}")) {
+        let (level, elec) = classify_product(item, reference.as_ref(), &name, &part_number);
+        let level = level.or_else(|| {
+            publications_look_like_harness(item, reference.as_ref())
+                .then_some(Level::MultiBranch)
+        });
+        self.note_trace(format!(
+            "几何线束子件：名称={}，零件号={}，电气类型={:?}，判定={level:?}",
+            name.trim(),
+            part_number.trim(),
+            elec
+        ));
+        match level {
             Some(Level::MultiBranch) => {
                 out.push(self.read_multi(item, reference.as_ref(), &name, &part_number, depth));
             }
@@ -296,7 +375,8 @@ impl Walk {
         let reference = super::property_object(item, "ReferenceProduct").ok();
         let name = name_of(item, reference.as_ref());
         let part_number = product_number(item, reference.as_ref(), &name, false);
-        match Level::classify(&format!("{name} {part_number}")) {
+        let (level, _) = classify_product(item, reference.as_ref(), &name, &part_number);
+        match level {
             Some(Level::Branch) => {
                 let mut segments = Vec::new();
                 for child in product_children(item) {
@@ -328,7 +408,8 @@ impl Walk {
         let reference = super::property_object(item, "ReferenceProduct").ok();
         let name = name_of(item, reference.as_ref());
         let part_number = product_number(item, reference.as_ref(), &name, false);
-        match Level::classify(&format!("{name} {part_number}")) {
+        let (level, _) = classify_product(item, reference.as_ref(), &name, &part_number);
+        match level {
             Some(Level::Segment) => {
                 let mut segment = RawNode::new(Level::Segment, &name, &part_number);
                 self.read_segment_attrs(item, reference.as_ref(), &name, params, &mut segment);
@@ -480,6 +561,141 @@ impl Walk {
     }
 }
 
+/// 产品层级：**电气属性 Type 优先**，其次才是产品名 / 零件号兜底。
+/// 返回 `(判定层级, 读到的电气类型原文)`，后者写进诊断日志方便排查。
+fn classify_product(
+    item: &IDispatch,
+    reference: Option<&IDispatch>,
+    name: &str,
+    part_number: &str,
+) -> (Option<Level>, Option<String>) {
+    let elec = product_electrical_type(item, reference);
+    let level = elec
+        .as_deref()
+        .and_then(Level::classify)
+        .or_else(|| Level::classify(&format!("{name} {part_number}")));
+    (level, elec)
+}
+
+/// 读产品「属性 → 电气 → Type」（几何束 / 多段 / 分支 / 束段）。
+///
+/// 不同 CATIA 版本 / 界面语言下这个值的暴露方式不一样，按四条路都试一遍：
+/// 产品对象直接属性 → 引用件直接属性 → 用户自定义属性（UserProps / UserRefProps）
+/// → 参数表。只采取能认出线束层级的字符串，认不出的当没读到。
+fn product_electrical_type(item: &IDispatch, reference: Option<&IDispatch>) -> Option<String> {
+    if let Some(text) = direct_level_text(item) {
+        return Some(text);
+    }
+    if let Some(reference) = reference {
+        if let Some(text) = direct_level_text(reference) {
+            return Some(text);
+        }
+    }
+    if let Some(text) = user_prop_level(item) {
+        return Some(text);
+    }
+    if let Some(reference) = reference {
+        if let Some(text) = user_prop_level(reference) {
+            return Some(text);
+        }
+    }
+    let parameters = find_parameters(item, reference)?;
+    let count = int_of(&parameters, "Count").unwrap_or(0).clamp(0, 2_000);
+    for index in 1..=count {
+        let Ok(param) = item_at(&parameters, index) else {
+            continue;
+        };
+        let Some(name) = text_of(&param, "Name") else {
+            continue;
+        };
+        let key = normalize_key(&name);
+        let looks_type = key.contains("type") && (key.contains("elec") || key.contains("harn"));
+        if !looks_type {
+            continue;
+        }
+        for field in ["ValueAsString", "Value"] {
+            if let Ok(value) = invoke(&param, field, DISPATCH_PROPERTYGET, Vec::new()) {
+                if let Some(text) = text_from_variant(&value, 0) {
+                    if Level::classify(&text).is_some() {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn direct_level_text(obj: &IDispatch) -> Option<String> {
+    for name in PRODUCT_TYPE_NAMES {
+        for flags in [DISPATCH_PROPERTYGET, DISPATCH_METHOD] {
+            if let Ok(value) = invoke(obj, name, flags, Vec::new()) {
+                if let Some(text) = text_from_variant(&value, 0) {
+                    if Level::classify(&text).is_some() {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn user_prop_level(obj: &IDispatch) -> Option<String> {
+    for collection in ["UserProps", "UserRefProps"] {
+        let Ok(props) = super::property_object(obj, collection) else {
+            continue;
+        };
+        let count = int_of(&props, "Count").unwrap_or(0).clamp(0, 500);
+        for index in 1..=count {
+            let Ok(prop) = item_at(&props, index) else {
+                continue;
+            };
+            let prop_name = text_of(&prop, "Name").unwrap_or_default();
+            let key = normalize_key(&prop_name);
+            let looks_type = key.contains("type")
+                || key.contains("类型")
+                || key.contains("电气")
+                || (key.contains("elec") && key.contains("level"));
+            if !looks_type {
+                continue;
+            }
+            if let Ok(value) = invoke(&prop, "Value", DISPATCH_PROPERTYGET, Vec::new()) {
+                if let Some(text) = text_from_variant(&value, 0) {
+                    if Level::classify(&text).is_some() {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `Publications` 里是否有 Branchable / Bundle Segment 发布项 —— 多分支的 CATPart
+/// 参考件即使名字被改过，也能靠这个认出它是多分支。
+fn publications_look_like_harness(item: &IDispatch, reference: Option<&IDispatch>) -> bool {
+    let Some(pubs) = publications_of(item, reference) else {
+        return false;
+    };
+    let count = int_of(&pubs, "Count").unwrap_or(0).clamp(0, 5_000);
+    for index in 1..=count {
+        let Ok(pub_item) = item_at(&pubs, index) else {
+            continue;
+        };
+        let Some(name) = text_of(&pub_item, "Name") else {
+            continue;
+        };
+        if matches!(
+            Level::classify(&name),
+            Some(Level::Branch) | Some(Level::Segment)
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
 fn product_children(item: &IDispatch) -> Vec<IDispatch> {
     let Ok(products) = super::property_object(item, "Products") else {
         return Vec::new();
@@ -559,25 +775,35 @@ fn implied_branch_name(segment_name: &str) -> String {
 // ------------------------------------------------------------------ Publications
 
 fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
-    if let Ok(collection) = super::property_object(item, "Publications") {
-        if int_of(&collection, "Count").unwrap_or(0) > 0 {
+    let direct = |owner: &IDispatch| -> Option<IDispatch> {
+        let collection = super::property_object(owner, "Publications").ok()?;
+        (int_of(&collection, "Count").unwrap_or(0) > 0).then_some(collection)
+    };
+    if let Some(collection) = direct(item) {
+        return Some(collection);
+    }
+    if let Some(reference) = reference {
+        if let Some(collection) = direct(reference) {
             return Some(collection);
         }
     }
-    if let Some(reference) = reference {
-        if let Ok(collection) = super::property_object(reference, "Publications") {
-            if int_of(&collection, "Count").unwrap_or(0) > 0 {
-                return Some(collection);
-            }
-        }
-        if let Ok(parent) = super::property_object(reference, "Parent") {
+    // 产品引用件背后是 Part（Multi-Branchable 的 CATPart）：Publications 挂在 Part 上。
+    // Product.Parent 在不同版本下可能是 ProductDocument 或上层 Product，逐级往上试。
+    for owner in std::iter::once(item).chain(reference) {
+        let mut current: Option<IDispatch> = Some(owner.clone());
+        for _ in 0..3 {
+            let Some(product) = current else {
+                break;
+            };
+            let Ok(parent) = super::property_object(&product, "Parent") else {
+                break;
+            };
             if let Ok(part) = super::property_object(&parent, "Part") {
-                if let Ok(collection) = super::property_object(&part, "Publications") {
-                    if int_of(&collection, "Count").unwrap_or(0) > 0 {
-                        return Some(collection);
-                    }
+                if let Some(collection) = direct(&part) {
+                    return Some(collection);
                 }
             }
+            current = Some(parent);
         }
     }
     None
