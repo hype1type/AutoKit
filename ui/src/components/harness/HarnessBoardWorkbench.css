@@ -8,7 +8,8 @@
   background: var(--bg);
 }
 .hb-workbench .board-body {
-  grid-template-columns: 236px minmax(0, 1fr) 300px;
+  position: relative;
+  grid-template-columns: 236px minmax(0, 1fr);
 }
 .hb-main-toolbar {
   gap: 6px;
@@ -77,6 +78,66 @@
   border-right: 0;
   border-left: 1px solid var(--border);
 }
+/* 悬浮检查器：脱离网格浮在画布上，可拖动、可隐藏 */
+.hb-inspector-host {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+.hb-inspector-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  width: min(340px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  height: auto;
+  max-height: calc(100% - 20px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel, var(--bg));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+}
+.hb-inspector-panel.dragging,
+.hb-inspector-panel.resizing {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+}
+.hb-inspector-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.hb-inspector-resize-left {
+  left: 0;
+  border-radius: 10px 0 0 10px;
+}
+.hb-inspector-resize-right {
+  right: 0;
+  border-radius: 0 10px 10px 0;
+}
+.hb-inspector-resize::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: var(--border);
+  opacity: 0.65;
+}
+.hb-inspector-resize:hover::after,
+.hb-inspector-panel.resizing .hb-inspector-resize::after {
+  background: var(--accent);
+  opacity: 0.95;
+}
 .hb-side-head {
   display: flex;
   align-items: center;
@@ -87,6 +148,60 @@
   font-size: 11px;
   color: var(--text);
   flex: 0 0 auto;
+}
+.hb-inspector-panel .hb-side-head {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.hb-inspector-panel.dragging .hb-side-head {
+  cursor: grabbing;
+}
+.hb-side-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hb-hide-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.hb-hide-btn:hover {
+  color: var(--text);
+}
+.hb-inspector-restore {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel, var(--bg));
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.hb-inspector-restore:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.hb-restore-grip {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
 }
 .hb-count,
 .hb-dirty {
@@ -245,11 +360,16 @@
 .hb-inspector {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+/* 检查器内容按自身高度排版，空间不够时整栏滚动，绝不能被 flex 压扁后裁掉 */
+.hb-inspector > * {
+  flex: 0 0 auto;
 }
 .hb-card {
   padding: 10px 11px;
@@ -356,6 +476,63 @@
   color: var(--muted);
 }
 
+/* 上下级思维导图（检查器） */
+.hb-mindmap {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--color-surface-subtle, var(--bg));
+  overflow: hidden;
+}
+.hb-mindmap-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text);
+}
+.hb-mindmap-head em {
+  font-style: normal;
+  font-weight: 500;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.hb-mindmap-body {
+  padding: 7px 7px 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* 走向节点信息块（检查器：查看态摘要 / 编辑态表单） */
+.hb-node-block {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.hb-node-body {
+  padding: 8px 9px;
+}
+.hb-node-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hb-node-summary .hb-kv {
+  align-items: flex-start;
+}
+.hb-node-summary .hb-kv > span {
+  flex: 0 0 56px;
+}
+.hb-node-summary .hb-kv > b {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* 护套孔位表（检查器只读） */
 .hb-pin-block {
   border: 1px solid var(--border);
@@ -378,31 +555,34 @@
   font-weight: 500;
 }
 .hb-pin-table-wrap {
-  max-height: 260px;
+  max-height: 236px;
   overflow: auto;
 }
 .hb-pin-table {
   width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: 9.5px;
   white-space: nowrap;
 }
 .hb-pin-table th {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 5px 7px;
+  padding: 5px 5px;
   background: var(--color-surface-subtle, var(--bg));
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-weight: 600;
   text-align: left;
+  white-space: nowrap;
 }
 .hb-pin-table td {
-  padding: 4px 7px;
+  padding: 4px 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   color: var(--text);
   vertical-align: middle;
+  white-space: nowrap;
 }
 .hb-pin-table tr:last-child td {
   border-bottom: 0;
@@ -499,7 +679,7 @@
 
 @media (max-width: 1240px) {
   .hb-workbench .board-body {
-    grid-template-columns: 206px minmax(0, 1fr) 258px;
+    grid-template-columns: 206px minmax(0, 1fr);
   }
   .hb-main-toolbar .view-title span {
     display: none;

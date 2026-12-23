@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
+import { harnessTree, harnessWires } from '../src/api/harness'
 import { uiExtraSet } from '../src/api/uiExtra'
 
 const connectors = [
@@ -105,7 +106,7 @@ const stubs = {
       'dragGhost'
     ],
     template:
-      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))"></g>'
+      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-mode="wireMode"></g>'
   }
 }
 
@@ -205,7 +206,14 @@ describe('线束图画板工作台', () => {
     const select = wrapper.find('select.hb-exit-select')
     expect(select.exists()).toBe(true)
     expect((select.element as HTMLSelectElement).value).toBe('auto')
-    await select.setValue('up')
+    // 查看态不准直接改：必须进入结构编辑
+    expect((select.element as HTMLSelectElement).disabled).toBe(true)
+    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await editBtn.trigger('click')
+    await nextTick()
+    const editSelect = wrapper.find('select.hb-exit-select')
+    expect((editSelect.element as HTMLSelectElement).disabled).toBe(false)
+    await editSelect.setValue('up')
     await flushPromises()
     await nextTick()
     expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', {
@@ -216,6 +224,74 @@ describe('线束图画板工作台', () => {
     await wrapper.find('select.hb-exit-select').setValue('auto')
     await flushPromises()
     expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
+  })
+
+  it('点击分支点：检查器显示上下级思维导图，且上下级与相关信息只在结构编辑里可改', async () => {
+    fakeResizeObserver()
+    vi.mocked(harnessTree).mockResolvedValueOnce({
+      nodes: [
+        { id: 'n-1', kind: '接插件', connector: 'c-1', name: '顶灯 1', remark: '', coord: '' },
+        { id: 'n-2', kind: '分支点', connector: '', name: '分支点 A', remark: '', coord: '' },
+        { id: 'n-3', kind: '分支点', connector: '', name: '分支点 B', remark: '', coord: '' },
+        { id: 'n-4', kind: '固定点', connector: '', name: '卡扣 1', remark: '', coord: '' }
+      ],
+      segments: [
+        { id: 's-1', from: 'n-1', to: 'n-2', lengthMm: 300, lengthSrc: '图纸', wrap: '' },
+        { id: 's-2', from: 'n-2', to: 'n-3', lengthMm: 200, lengthSrc: '图纸', wrap: '' },
+        { id: 's-3', from: 'n-3', to: 'n-4', lengthMm: 100, lengthSrc: '图纸', wrap: '' }
+      ],
+      problems: []
+    })
+    const branchStub = {
+      ...stubs,
+      HarnessSchematicLayer: {
+        props: stubs.HarnessSchematicLayer.props,
+        template:
+          '<g class="diagram-layer-stub"><button class="pick-branch" type="button" @click="$emit(\'pick-node\', \'branch:n-2\')">选分支</button></g>'
+      }
+    }
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs: branchStub }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    await wrapper.find('.pick-branch').trigger('click')
+    await nextTick()
+    const mindmap = wrapper.find('.hb-mindmap')
+    expect(mindmap.exists()).toBe(true)
+    expect(mindmap.text()).toContain('分支点 A')
+    expect(mindmap.text()).toContain('顶灯 1')
+    expect(mindmap.text()).toContain('分支点 B')
+    expect(mindmap.text()).toContain('卡扣 1')
+    expect(mindmap.find('.is-current').text()).toContain('分支点 A')
+
+    // 查看态：节点信息渲染成紧凑只读摘要（不塞一堆禁用输入框），也不显示加下级和删除按钮
+    expect(wrapper.find('.hb-field input[placeholder="如 分支点 A / 顶灯 1"]').exists()).toBe(false)
+    const summary = wrapper.find('.hb-node-summary')
+    expect(summary.exists()).toBe(true)
+    expect(summary.text()).toContain('分支点 A')
+    expect(summary.text()).toContain('顶灯 1')
+    expect(summary.text()).toContain('上级节点')
+    expect(wrapper.findAll('.hb-actions').some((el) => el.text().includes('加下级分支点'))).toBe(false)
+    // 思维导图排在节点详情之后，而不是压在基础信息中间
+    const nodeBlock = wrapper.find('.hb-node-block').element
+    const mindmapEl = wrapper.find('.hb-mindmap').element
+    expect(nodeBlock.compareDocumentPosition(mindmapEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // 进入结构编辑后：上下级与相关信息才展开为可修改表单
+    const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
+    await editBtn.trigger('click')
+    await nextTick()
+    expect((wrapper.find('.hb-field input[placeholder="如 分支点 A / 顶灯 1"]').element as HTMLInputElement).disabled).toBe(false)
+    const editParent = wrapper
+      .findAll('.hb-field')
+      .find((field) => field.find('span').text() === '上级节点')!
+      .find('select')
+    expect((editParent.element as HTMLSelectElement).disabled).toBe(false)
+    expect(wrapper.findAll('.hb-actions').some((el) => el.text().includes('加下级分支点'))).toBe(true)
   })
 
   it('线束图里勾「只看此回路」保留已选功能，不清空 range', async () => {
@@ -244,5 +320,150 @@ describe('线束图画板工作台', () => {
     const selected = wrapper.findAll('select.tb-select').find((s) => s.text().includes('30'))!
     expect((selected.element as HTMLSelectElement).value).toBe('30')
     expect((box.element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('检查器悬浮在工作区里：可隐藏，隐藏后保留恢复入口', async () => {
+    fakeResizeObserver()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.find('.hb-inspector-host').exists()).toBe(true)
+    const panel = wrapper.find('.hb-inspector-panel')
+    expect(panel.exists()).toBe(true)
+    expect(panel.isVisible()).toBe(true)
+    expect(wrapper.find('.hb-side-head[title]').attributes('title')).toContain('拖动')
+
+    await wrapper.find('.hb-hide-btn').trigger('click')
+    await nextTick()
+    // v-show 通过内联 display:none 隐藏面板
+    expect((panel.element as HTMLElement).style.display).toBe('none')
+    const restore = wrapper.find('.hb-inspector-restore')
+    expect(restore.exists()).toBe(true)
+    expect(restore.text()).toContain('检查器')
+
+    await restore.trigger('click')
+    await nextTick()
+    expect((panel.element as HTMLElement).style.display).toBe('')
+    expect(wrapper.find('.hb-inspector-restore').exists()).toBe(false)
+  })
+
+  it('左侧特征栏列出分支点与并接点，点击可定位并选中', async () => {
+    fakeResizeObserver()
+    vi.mocked(harnessTree).mockResolvedValueOnce({
+      nodes: [
+        { id: 'n-1', kind: '接插件', connector: 'c-1', name: '顶灯 1', remark: '', coord: '' },
+        { id: 'n-2', kind: '分支点', connector: '', name: '分支点 A', remark: '', coord: '' }
+      ],
+      segments: [{ id: 's-1', from: 'n-1', to: 'n-2', lengthMm: 300, lengthSrc: '图纸', wrap: '' }],
+      problems: []
+    })
+    vi.mocked(harnessWires).mockResolvedValueOnce({
+      wires: [],
+      splices: [{ id: 'sp-1', name: 'J1' }]
+    } as never)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const sections = wrapper.findAll('.hb-section')
+    const branchSection = sections.find((s) => s.find('.hb-section-title').text().startsWith('分支点'))!
+    expect(branchSection.exists()).toBe(true)
+    expect(branchSection.find('.hb-section-title').text()).toContain('1')
+    expect(branchSection.text()).toContain('分支点 A')
+    await branchSection.find('.hb-row').trigger('click')
+    await nextTick()
+    expect(branchSection.find('.hb-row').classes()).toContain('active')
+    expect(wrapper.find('.hb-card-kicker').text()).toContain('分支点')
+
+    const spliceSection = sections.find((s) => s.find('.hb-section-title').text().startsWith('并接点'))!
+    expect(spliceSection.exists()).toBe(true)
+    expect(spliceSection.find('.hb-section-title').text()).toContain('1')
+    expect(spliceSection.text()).toContain('J1')
+    await spliceSection.find('.hb-row').trigger('click')
+    await nextTick()
+    expect(spliceSection.find('.hb-row').classes()).toContain('active')
+    expect(wrapper.find('.hb-card-kicker').text()).toContain('并接点')
+    expect(wrapper.find('.hb-card-title').text()).toContain('J1')
+  })
+
+  it('锁定显示后，选中节点与切换导线都不改变当前单线追踪状态', async () => {
+    fakeResizeObserver()
+    vi.mocked(harnessWires).mockResolvedValueOnce({
+      wires: [
+        {
+          id: 'w-1',
+          no: 'W01',
+          fromConnector: 'c-1',
+          fromPin: '1',
+          fromNode: '',
+          toConnector: '',
+          toPin: '',
+          toNode: '',
+          wire: 100,
+          color: '红',
+          color2: '',
+          lengthMm: 300,
+          lengthSrc: '图纸',
+          group: '',
+          segments: [],
+          remark: ''
+        }
+      ],
+      splices: []
+    } as never)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    await wrapper.find('.hb-wire-row').trigger('click')
+    await nextTick()
+    const layer = () => wrapper.find('.diagram-layer-stub')
+    expect(layer().attributes('data-wire')).toBe('w-1')
+    const wireSelect = () => wrapper.find('select.tb-select')
+    await wireSelect().setValue('hide')
+    await nextTick()
+    expect(layer().attributes('data-mode')).toBe('hide')
+
+    const lockBtn = wrapper.findAll('button').find((b) => b.text() === '锁定显示')!
+    await lockBtn.trigger('click')
+    await nextTick()
+    expect(lockBtn.text()).toBe('已锁定显示')
+    expect(lockBtn.classes()).toContain('active')
+    expect(wireSelect().attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('显示已锁定')
+
+    // 选中 / 拖动节点（走 selectNodeByKey）：追踪与隐藏模式保持不变
+    await wrapper.find('.hb-left .hb-row').trigger('click')
+    await nextTick()
+    expect(layer().attributes('data-wire')).toBe('w-1')
+    expect(layer().attributes('data-mode')).toBe('hide')
+
+    // 锁定期间再点同一根线也不会取消追踪
+    await wrapper.find('.hb-wire-row').trigger('click')
+    await nextTick()
+    expect(layer().attributes('data-wire')).toBe('w-1')
+
+    // Esc 先解锁但保留当前追踪，再按一次才真正取消
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(layer().attributes('data-wire')).toBe('w-1')
+    expect(wrapper.findAll('button').some((b) => b.text() === '锁定显示')).toBe(true)
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(layer().attributes('data-wire')).toBe('')
+    wrapper.unmount()
   })
 })

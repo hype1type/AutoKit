@@ -10,7 +10,7 @@
  */
 import { computed } from 'vue'
 
-import { schematicPalette, wireColor } from '../../ui/schematicStyle'
+import { pinKindColor, schematicPalette, wireColor } from '../../ui/schematicStyle'
 import { wireColorName } from '../../ui/domainColors'
 import { mm2Text } from '../../ui/electricForm'
 import {
@@ -75,6 +75,8 @@ const fadeOthers = computed(() => traced.value && props.wireMode === 'faint')
 const traceNodes = computed(() => new Set(trace.value?.endpointNodeKeys ?? []))
 const tracePins = computed(() => new Set(trace.value?.endpointPinKeys ?? []))
 const traceWireIds = computed(() => new Set(trace.value?.wireIds ?? []))
+/** 追踪路径经过的并接点：任何单线模式下都要保留显示，不能跟着其它元素一起藏掉。 */
+const traceJunctionKeys = computed(() => new Set(trace.value?.junctionKeys ?? []))
 const selectedKeySet = computed(() => {
   const out = new Set(props.selectedKeys)
   if (props.selectedNodeKey) out.add(props.selectedNodeKey)
@@ -100,11 +102,60 @@ function clipText(text: string, max = 10): string {
 }
 
 function rowTop(index: number, house: SchematicHouse): number {
-  return house.headerH + 6 + index * house.rowH
+  // 与原理图接插件同一套行几何：表头下直接排孔位行，底部留白由 PAD 承担。
+  return house.headerH + index * house.rowH
 }
 
 function rowY(index: number, house: SchematicHouse): number {
   return rowTop(index, house) + house.rowH / 2
+}
+
+/** 接插件公母文字（表头胶囊徽标）。 */
+function genderLabel(house: SchematicHouse): string {
+  return house.gender === 'male' ? '公头' : house.gender === 'female' ? '母头' : '未填'
+}
+
+function genderBadgeFill(house: SchematicHouse): string {
+  return house.gender === 'female' ? pal.value.accentSoft : house.gender === 'male' ? pal.value.warnSoft : pal.value.chipBg
+}
+
+function genderBadgeStroke(house: SchematicHouse): string {
+  return house.gender === 'female' ? pal.value.accentBorder : house.gender === 'male' ? pal.value.warn : pal.value.border
+}
+
+function genderBadgeText(house: SchematicHouse): string {
+  return house.gender === 'female' ? pal.value.accentDeep : house.gender === 'male' ? pal.value.warn : pal.value.muted
+}
+
+/** 防呆 / 锁扣标注（与公母徽标一起放在表头）。 */
+function connectorTraitText(house: SchematicHouse): string {
+  if (house.pinMap !== '') return `防呆 ${house.pinMap}`
+  if (house.latch !== '') return `锁扣 ${house.latch}`
+  return ''
+}
+
+function wireTagWidth(no: string): number {
+  return Math.max(34, Math.min(84, no.length * 5.8 + 12))
+}
+
+function wireTagLeft(house: SchematicHouse, pin: SchematicPin): number {
+  return house.w - 8 - wireTagWidth(pin.wireNo)
+}
+
+/** 上 / 下出线：卡片不旋转，端子线与汇总线沿竖直方向排布。 */
+function isTopBottomExit(house: SchematicHouse): boolean {
+  return house.exitSide === 'up' || house.exitSide === 'down'
+}
+
+/** 端点颜色：已接线的端点用线色，与端子线 / 主束颜色连续；空置孔画空心灰点。 */
+function endpointFill(pin: SchematicPin): string {
+  if (!pin.used) return pal.value.paper
+  if (pin.color || pin.color2) return wireHex(pin.color, pin.color2)
+  return pinKindColor(pin.kind, pal.value)
+}
+
+function endpointStroke(pin: SchematicPin): string {
+  return pin.used ? pal.value.paper : pal.value.faint
 }
 
 /** 端子线上的线径 + 颜色标注，例如 `0.75mm² 蓝/白`。 */
@@ -174,16 +225,18 @@ function isFlagged(houseId: string): boolean {
 }
 
 function nodeVisible(key: string): boolean {
-  if (solo.value) return false
+  if (solo.value) return traceJunctionKeys.value.has(key)
   if (!traced.value) return true
   if (fadeOthers.value) return true
-  return traceNodes.value.has(key)
+  return traceNodes.value.has(key) || traceJunctionKeys.value.has(key)
 }
 
 function nodeOpacity(key: string): number {
   if (!traced.value) return 1
-  if (fadeOthers.value) return traceNodes.value.has(key) ? 1 : 0.07
-  return traceNodes.value.has(key) ? 1 : 0
+  const active = traceNodes.value.has(key) || traceJunctionKeys.value.has(key)
+  if (solo.value) return traceJunctionKeys.value.has(key) ? 1 : 0
+  if (fadeOthers.value) return active ? 1 : 0.07
+  return active ? 1 : 0
 }
 
 function houseOpacity(house: SchematicHouse): number {
@@ -248,60 +301,48 @@ function onWirePick(wireId: string): void {
   emit('pick-wire', wireId)
 }
 
+/** 汇总线范围：左 / 右出线为竖线，上 / 下出线为横线；只连到最外侧端子线与端口，不向外多留线头。 */
 function railX1(house: SchematicHouse): number {
-  if (!house.vertical) return house.railX
+  if (!isTopBottomExit(house)) return house.railX
   const xs = house.pins.filter((pin) => pin.used).map((pin) => pin.railX)
-  return xs.length > 0 ? Math.min(...xs) : house.portX
+  return xs.length > 0 ? Math.min(house.portX, ...xs) : house.portX
 }
 
 function railX2(house: SchematicHouse): number {
-  if (!house.vertical) return house.railX
+  if (!isTopBottomExit(house)) return house.railX
   const xs = house.pins.filter((pin) => pin.used).map((pin) => pin.railX)
-  return xs.length > 0 ? Math.max(...xs) : house.portX
+  return xs.length > 0 ? Math.max(house.portX, ...xs) : house.portX
 }
 
 function railY1(house: SchematicHouse): number {
+  if (isTopBottomExit(house)) return house.portY
   const ys = house.pins.filter((pin) => pin.used).map((pin) => pin.railY)
-  return ys.length > 0 ? Math.min(...ys) : house.portY
+  return ys.length > 0 ? Math.min(house.portY, ...ys) : house.portY
 }
 
 function railY2(house: SchematicHouse): number {
+  if (isTopBottomExit(house)) return house.portY
   const ys = house.pins.filter((pin) => pin.used).map((pin) => pin.railY)
-  return ys.length > 0 ? Math.max(...ys) : house.portY
-}
-
-/** 横放符号的原始宽高（竖放时 house.w / house.h 已交换）。 */
-function symW(house: SchematicHouse): number {
-  return house.vertical ? house.h : house.w
-}
-
-function symH(house: SchematicHouse): number {
-  return house.vertical ? house.w : house.h
-}
-
-/** 竖放符号绕左上角旋转 -90°，使孔位行变成竖列、文字随符号旋转。 */
-function symbolTransform(house: SchematicHouse): string | undefined {
-  if (!house.vertical) return undefined
-  return `translate(0 ${house.h}) rotate(-90)`
+  return ys.length > 0 ? Math.max(house.portY, ...ys) : house.portY
 }
 
 function terminalSpecX(house: SchematicHouse, pin: SchematicPin): number {
-  if (house.vertical) return pin.x - 4
+  if (isTopBottomExit(house)) return pin.x - 6
   return house.leadSide === 'left' ? pin.x - 8 : pin.x + 8
 }
 
 function terminalSpecY(house: SchematicHouse, pin: SchematicPin): number {
-  if (house.vertical) return (pin.y + pin.railY) / 2
-  return pin.y - 4
+  if (isTopBottomExit(house)) return (pin.y + pin.railY) / 2
+  return pin.y - 5
 }
 
 function terminalSpecTransform(house: SchematicHouse, pin: SchematicPin): string | undefined {
-  if (!house.vertical) return undefined
+  if (!isTopBottomExit(house)) return undefined
   return `rotate(-90 ${terminalSpecX(house, pin)} ${terminalSpecY(house, pin)})`
 }
 
 function terminalSpecAnchor(house: SchematicHouse): 'start' | 'middle' | 'end' {
-  if (house.vertical) return 'middle'
+  if (isTopBottomExit(house)) return 'middle'
   return house.leadSide === 'left' ? 'end' : 'start'
 }
 
@@ -338,7 +379,7 @@ interface SoloPinMarker {
   y: number
   text: string
   color: string
-  anchor: 'start' | 'end'
+  anchor: 'start' | 'middle' | 'end'
   tx: number
   ty: number
 }
@@ -354,10 +395,25 @@ const soloPinMarkers = computed<SoloPinMarker[]>(() => {
     const house = houseByKey.value.get(houseKey)
     const pin = house?.pins.find((item) => item.no === pinNo)
     if (house === undefined || pin === undefined) continue
-    const left = house.leadSide === 'left'
     const bits = [`${house.code}-${pin.no}`]
     if (pin.wireNo) bits.push(pin.wireNo)
     if (pin.signal) bits.push(pin.signal)
+    if (isTopBottomExit(house)) {
+      // 上 / 下出线时端点落在顶 / 底边，标注放在卡片外侧（上方 / 下方）避免压住孔位表。
+      const up = house.exitSide === 'up'
+      out.push({
+        key: pinKey,
+        x: pin.x,
+        y: pin.y,
+        text: bits.join(' · '),
+        color: wireHex(pin.color, pin.color2),
+        anchor: 'middle',
+        tx: pin.x,
+        ty: pin.y + (up ? -10 : 17)
+      })
+      continue
+    }
+    const left = house.leadSide === 'left'
     out.push({
       key: pinKey,
       x: pin.x,
@@ -384,6 +440,8 @@ const soloNodeMarkers = computed<SoloNodeMarker[]>(() => {
   if (!solo.value || trace.value === null) return out
   for (const key of trace.value.endpointNodeKeys) {
     if (houseByKey.value.has(key)) continue
+    // 并接点显示完整节点卡片，不再叠一个只留端点用的圆点标记。
+    if (traceJunctionKeys.value.has(key)) continue
     const node = nodeByKey.value.get(key)
     if (node === undefined) continue
     out.push({ key, x: node.cx, y: node.cy, text: node.label })
@@ -536,7 +594,7 @@ const legendItems: { label: string; kind: string }[] = [
               <text
                 v-if="wireSpecText(pin) !== ''"
                 class="hsl-terminal-spec"
-                :class="{ vertical: house.vertical }"
+                :class="{ vertical: isTopBottomExit(house) }"
                 :x="terminalSpecX(house, pin)"
                 :y="terminalSpecY(house, pin)"
                 :transform="terminalSpecTransform(house, pin)"
@@ -560,7 +618,7 @@ const legendItems: { label: string; kind: string }[] = [
               />
             </g>
           </template>
-          <!-- 汇总线：横放为竖线，竖放为横线 -->
+          <!-- 汇总线：左 / 右出线为竖线，上 / 下出线为横线 -->
           <line
             class="hsl-summary-rail"
             :data-node="house.key"
@@ -583,9 +641,9 @@ const legendItems: { label: string; kind: string }[] = [
       <g
         v-if="nodeVisible(house.key)"
         class="hsl-node hsl-house"
-        :class="{ selected: isSelected(house.key), vertical: house.vertical, flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
+        :class="{ selected: isSelected(house.key), flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
         :transform="`translate(${house.x} ${house.y})`"
-        :data-vertical="String(house.vertical)"
+        :data-exit="house.exitSide"
         :opacity="houseOpacity(house)"
         :data-node="house.key"
         @pointerdown.stop="onNodePointerDown(house.key, $event)"
@@ -594,82 +652,74 @@ const legendItems: { label: string; kind: string }[] = [
         @contextmenu="onNodeContext(house.key, $event)"
       >
         <title>{{ house.code }} · {{ house.name || house.model || '接插件' }}｜{{ house.gender === 'male' ? '公头' : house.gender === 'female' ? '母头' : '公母未填' }}｜防呆：{{ house.pinMap || house.latch || '未填' }}</title>
-        <!-- 接插件符号本体：上 / 下出线时整体竖放旋转，孔位列与文字方向一并跟随 -->
-        <g class="hsl-house-symbol" :transform="symbolTransform(house)">
+        <!-- 接插件符号本体：方案 B 四向共用同一张卡片（圆角卡片 + 表头 + 全孔位表），不旋转、不改变尺寸 -->
+        <g class="hsl-house-symbol">
         <rect
-          :width="symW(house)"
-          :height="symH(house)"
+          :width="house.w"
+          :height="house.h"
           rx="10"
           :fill="pal.panel"
           :stroke="isSelected(house.key) ? pal.accent : isFlagged(house.id) ? pal.error : pal.borderStrong"
-          :stroke-width="isSelected(house.key) ? 2.1 : 1.1"
+          :stroke-width="isSelected(house.key) ? 2 : 1.2"
           class="hsl-house-body"
         />
         <path
-          :d="`M 1 10 Q 1 1 10 1 H ${symW(house) - 10} Q ${symW(house) - 1} 1 ${symW(house) - 1} 10 V ${house.headerH} H 1 Z`"
+          :d="`M 1 11 Q 1 1 11 1 H ${house.w - 11} Q ${house.w - 1} 1 ${house.w - 1} 11 V ${house.headerH} H 1 Z`"
           :fill="isSelected(house.key) ? pal.accentSoft : pal.panelAlt"
           pointer-events="none"
         />
-        <line x1="1" :y1="house.headerH" :x2="symW(house) - 1" :y2="house.headerH" :stroke="pal.border" stroke-width="0.9" pointer-events="none" />
-        <rect x="1" y="8" width="3.5" :height="house.headerH - 12" rx="1.5" :fill="isSelected(house.key) ? pal.accent : pal.accentBorder" opacity="0.8" pointer-events="none" />
+        <line x1="1" :y1="house.headerH" :x2="house.w - 1" :y2="house.headerH" :stroke="pal.border" stroke-width="1" pointer-events="none" />
 
-        <!-- 表头：编号 / 名称 / 公母 / 防呆 -->
-        <text x="10" y="17" :fill="pal.text" font-size="12" font-weight="700" :font-family="pal.mono" pointer-events="none">
-          {{ clipText(house.code, 9) }}
-        </text>
-        <g pointer-events="none">
-          <rect
-            :x="symW(house) - 22"
-            y="6"
-            width="16"
-            height="14"
-            rx="4"
-            :fill="house.gender === 'male' ? pal.accentSoft : house.gender === 'female' ? pal.warnSoft : pal.chipBg"
-            :stroke="house.gender === null ? pal.border : house.gender === 'male' ? pal.accentBorder : pal.warn"
-            stroke-width="0.7"
-          />
-          <text
-            :x="symW(house) - 14"
-            y="16"
-            text-anchor="middle"
-            :fill="house.gender === 'male' ? pal.accent : house.gender === 'female' ? pal.warn : pal.muted"
-            font-size="7.6"
-            font-weight="700"
-            :font-family="pal.font"
-          >{{ house.gender === 'male' ? '公' : house.gender === 'female' ? '母' : '—' }}</text>
-          <rect
-            :x="symW(house) - 82"
-            y="6"
-            width="56"
-            height="14"
-            rx="4"
-            :fill="pal.chipBg"
-            :stroke="pal.border"
-            stroke-width="0.6"
-          />
-          <text
-            :x="symW(house) - 54"
-            y="15.8"
-            text-anchor="middle"
-            :fill="pal.muted"
-            font-size="7.3"
-            :font-family="pal.font"
-          >{{ `防呆 ${clipText(house.pinMap || house.latch || '—', 5)}` }}</text>
-        </g>
-        <text x="10" y="32" :fill="pal.muted" font-size="9.2" :font-family="pal.font" pointer-events="none">
-          {{ clipText(house.name || house.model || '未填名称', 12) }}
+        <!-- 表头：编号 / 防呆 / 公母徽标 / 名称 / 完整型号 -->
+        <text x="11" y="18" :fill="pal.text" font-size="12.5" font-weight="700" :font-family="pal.mono" pointer-events="none">
+          {{ clipText(house.code, 10) }}
         </text>
         <text
-          :x="symW(house) - 8"
-          y="32"
+          v-if="connectorTraitText(house) !== ''"
+          :x="house.w - 45"
+          y="18"
           text-anchor="end"
-          :fill="pal.faint"
+          :fill="pal.muted"
           font-size="8.2"
           :font-family="pal.font"
           pointer-events="none"
-        >{{ clipText(house.model, 11) }}</text>
+        >{{ clipText(connectorTraitText(house), 8) }}</text>
+        <g pointer-events="none">
+          <rect
+            :x="house.w - 39"
+            y="6"
+            width="30"
+            height="15"
+            rx="7.5"
+            :fill="genderBadgeFill(house)"
+            :stroke="genderBadgeStroke(house)"
+            stroke-width="0.9"
+          />
+          <text
+            :x="house.w - 24"
+            y="16.8"
+            text-anchor="middle"
+            :fill="genderBadgeText(house)"
+            font-size="8.2"
+            font-weight="700"
+            :font-family="pal.font"
+          >{{ genderLabel(house) }}</text>
+        </g>
+        <text x="11" y="33" :fill="pal.muted" font-size="9.2" :font-family="pal.font" pointer-events="none">
+          {{ clipText(house.name || '（未填名称）', 11) }}
+        </text>
+        <text
+          :x="house.w - 9"
+          y="33"
+          text-anchor="end"
+          :fill="house.model !== '' ? pal.muted : pal.faint"
+          font-size="8.2"
+          font-weight="600"
+          :font-family="pal.font"
+          pointer-events="none"
+        >{{ `型号 ${house.model !== '' ? clipText(house.model, 16) : '未填'}` }}</text>
 
-        <!-- 孔位行：全部显示，不折叠空置孔 -->
+        <!-- 孔位行：与原理图同款行高 / 孔格 / 线号胶囊，四向固定 6 行不折叠空置孔 -->
         <g
           v-for="(pin, index) in house.pins"
           :key="pin.no"
@@ -679,116 +729,108 @@ const legendItems: { label: string; kind: string }[] = [
           @pointerdown.stop
           @click.stop="onPinPick(house, pin)"
         >
+          <title>{{ `${pin.no} · ${pin.signal || '未填'} · ${pin.desc || '无功能说明'}` }}</title>
           <rect
-            x="5"
-            :y="rowTop(index, house) - 1"
-            :width="symW(house) - 10"
-            :height="house.rowH - 2"
-            rx="4"
-            :fill="pinSelected(house, pin) ? pal.accentSoft : pin.used ? pal.panelAlt : 'transparent'"
-            :stroke="pinSelected(house, pin) ? pal.accent : 'none'"
-            stroke-width="0.7"
+            x="0"
+            :y="rowTop(index, house)"
+            :width="house.w"
+            :height="house.rowH"
+            :fill="pinSelected(house, pin) ? pal.accentSoft : 'transparent'"
+            class="row-hit"
           />
           <!-- 孔格 -->
           <rect
             x="8"
-            :y="rowTop(index, house) + 1.5"
-            width="18"
-            :height="house.rowH - 4"
-            rx="3.5"
-            :fill="pal.paper"
-            :stroke="pin.used ? pal.borderStrong : pal.border"
-            stroke-width="0.8"
+            :y="rowTop(index, house) + 3"
+            width="19"
+            height="16"
+            rx="4"
+            :fill="pal.chipBg"
           />
           <text
             v-if="showPinLabels"
-            x="17"
-            :y="rowY(index, house) + 3"
+            x="17.5"
+            :y="rowTop(index, house) + 14.6"
             text-anchor="middle"
-            :fill="pin.used ? pal.text : pal.muted"
-            font-size="8.2"
-            font-weight="700"
+            :fill="pal.text"
+            font-size="9.5"
             :font-family="pal.mono"
           >{{ clipText(pin.no, 3) }}</text>
 
-          <!-- 端子代号 -->
+          <!-- 端子代号（信号） -->
           <text
             v-if="showPinLabels"
-            x="32"
-            :y="rowY(index, house) + 3"
-            text-anchor="start"
-            :fill="pin.signal || pin.desc ? pal.muted : pal.faint"
-            font-size="8.2"
+            x="33"
+            :y="rowTop(index, house) + 14.6"
+            :fill="pin.signal || pin.desc ? pal.text : pal.faint"
+            font-size="9.8"
             :font-family="pal.font"
-          >{{ clipText(pin.signal || pin.desc || (pin.used ? pin.state : '空置'), 6) }}</text>
+          >{{ clipText(pin.signal || pin.desc || (pin.used ? pin.state : '空置'), 14) }}</text>
 
-          <!-- 线号标签 -->
-          <g v-if="showPinLabels && pin.wireNo !== ''" class="hsl-wire-tag" @pointerdown.stop @click.stop="onWirePick(pin.wireId)">
+          <!-- 线号胶囊：与原理图一样右对齐 -->
+          <g
+            v-if="showPinLabels && pin.wireNo !== ''"
+            class="hsl-wire-tag pin-wire-tag"
+            :class="{ selected: pinSelected(house, pin), active: pinTagActive(pin) }"
+            :transform="`translate(${wireTagLeft(house, pin)} ${rowTop(index, house) + 3})`"
+            @pointerdown.stop
+            @click.stop="onWirePick(pin.wireId)"
+          >
+            <title>{{ pinTagActive(pin) ? '点击追踪' : '点击查看' }} {{ pin.wireNo }} 通路</title>
             <rect
-              x="96"
-              :y="rowTop(index, house) + 2"
-              width="56"
-              :height="house.rowH - 5"
-              rx="4"
-              :fill="pinTagActive(pin) ? pal.accent : pal.paper"
+              :width="wireTagWidth(pin.wireNo)"
+              height="16"
+              rx="8"
+              :fill="pinTagActive(pin) ? pal.accent : pal.chipBg"
               :stroke="pinTagActive(pin) ? pal.accent : pal.border"
-              stroke-width="0.6"
+              stroke-width="0.9"
             />
             <text
-              x="124"
-              :y="rowY(index, house) + 2.7"
+              :x="wireTagWidth(pin.wireNo) / 2"
+              y="11.3"
               text-anchor="middle"
-              :fill="pinTagActive(pin) ? pal.paper : pal.text"
-              font-size="8"
+              :fill="pinTagActive(pin) ? pal.paper : pal.muted"
+              font-size="8.6"
               font-weight="700"
               :font-family="pal.mono"
-            >{{ clipText(pin.wireNo, 8) }}</text>
+            >{{ clipText(pin.wireNo, 7) }}</text>
           </g>
-          <!-- 线色圆点 -->
-          <template v-if="pin.used && (pin.color || pin.color2)">
+          <!-- 彩色端点：四向只换端点位置，卡片与行内容不变。左 / 右出线在左右两侧，上 / 下出线沿顶 / 底边均布 -->
+          <template v-if="!isTopBottomExit(house)">
             <circle
-              :cx="pin.color2 ? 162 : 167"
+              class="hsl-endpoint"
+              cx="0"
               :cy="rowY(index, house)"
-              r="3"
-              :fill="wireHex(pin.color)"
-              :stroke="pal.paper"
-              stroke-width="0.7"
+              r="2.7"
+              :fill="endpointFill(pin)"
+              :stroke="endpointStroke(pin)"
+              stroke-width="1"
+              pointer-events="none"
             />
             <circle
-              v-if="pin.color2"
-              :cx="170"
+              class="hsl-endpoint"
+              :cx="house.w"
               :cy="rowY(index, house)"
-              r="3"
-              :fill="wireHex(pin.color2)"
-              :stroke="pal.paper"
-              stroke-width="0.7"
+              r="2.7"
+              :fill="endpointFill(pin)"
+              :stroke="endpointStroke(pin)"
+              stroke-width="1"
+              pointer-events="none"
             />
           </template>
-          <line
-            v-if="index < house.pins.length - 1"
-            x1="8"
-            :y1="rowTop(index + 1, house) - 1"
-            :x2="symW(house) - 8"
-            :y2="rowTop(index + 1, house) - 1"
-            :stroke="pal.border"
-            stroke-width="0.45"
-            opacity="0.55"
+          <circle
+            v-else
+            class="hsl-endpoint"
+            :cx="pin.x - house.x"
+            :cy="pin.y - house.y"
+            r="2.7"
+            :fill="endpointFill(pin)"
+            :stroke="endpointStroke(pin)"
+            stroke-width="1"
             pointer-events="none"
           />
         </g>
         </g>
-
-        <!-- 尾部端口（出线方向侧） -->
-        <circle
-          v-if="house.pins.some((pin) => pin.used)"
-          :cx="house.exitSide === 'left' ? 0 : house.exitSide === 'right' ? house.w : house.w / 2"
-          :cy="house.exitSide === 'up' ? 0 : house.exitSide === 'down' ? house.h : house.portY - house.y"
-          r="3"
-          :fill="pal.panel"
-          :stroke="pal.text"
-          stroke-width="1.3"
-          pointer-events="none"
-        />
       </g>
     </template>
 
@@ -974,7 +1016,7 @@ const legendItems: { label: string; kind: string }[] = [
       <template v-for="marker in soloPinMarkers" :key="marker.key">
         <circle :cx="marker.x" :cy="marker.y" r="4.8" :fill="marker.color" :stroke="pal.panel" stroke-width="1.4" />
         <rect
-          :x="marker.anchor === 'end' ? marker.tx - (marker.text.length * 5.2 + 10) : marker.tx - 4"
+          :x="marker.anchor === 'end' ? marker.tx - (marker.text.length * 5.2 + 10) : marker.anchor === 'middle' ? marker.tx - (marker.text.length * 5.2 + 10) / 2 : marker.tx - 4"
           :y="marker.ty - 10"
           :width="marker.text.length * 5.2 + 10"
           height="15"

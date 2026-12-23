@@ -136,10 +136,11 @@
   font-family: var(--font-mono);
 }
 .board-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr) 316px;
+  grid-template-columns: 252px minmax(0, 1fr);
 }
 .board-stage {
   position: relative;
@@ -205,7 +206,7 @@
 }
 @media (max-width: 1180px) {
   .board-body {
-    grid-template-columns: 218px minmax(0, 1fr) 272px;
+    grid-template-columns: 218px minmax(0, 1fr);
   }
   .view-title span {
     display: none;

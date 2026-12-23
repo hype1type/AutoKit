@@ -4,6 +4,7 @@
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import type { DeviceRow, HarnessDoc, PowerDoc, WireDoc } from '../src/api/harness'
 import type { SchematicBoardLayout } from '../src/api/schematic'
@@ -493,6 +494,29 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(Object.keys(layout.blocks).length).toBe(5)
     expect(Object.keys(layout.lanes).length).toBe(5)
     expect(mocks.toastOk).toHaveBeenCalled()
+  })
+
+  it('原理图检查器悬浮在工作区里：可隐藏，隐藏后保留恢复入口', async () => {
+    const wrapper = mount(SchematicView, { props: { initialMode: 'sheet' as const }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+
+    expect(wrapper.find('.board-right-host').exists()).toBe(true)
+    const panel = wrapper.find('.board-right')
+    expect(panel.exists()).toBe(true)
+    expect(panel.isVisible()).toBe(true)
+    expect(wrapper.find('.board-right .panel-head').attributes('title')).toContain('拖动')
+
+    await wrapper.find('.panel-hide-btn').trigger('click')
+    await nextTick()
+    expect((panel.element as HTMLElement).style.display).toBe('none')
+    const restore = wrapper.find('.floating-inspector-restore')
+    expect(restore.exists()).toBe(true)
+    expect(restore.text()).toContain('检查器')
+
+    await restore.trigger('click')
+    await nextTick()
+    expect((panel.element as HTMLElement).style.display).toBe('')
+    expect(wrapper.find('.floating-inspector-restore').exists()).toBe(false)
   })
 
   it('搜索能定位线号；锁定后方向键不移动，解锁后微调会让版面变脏', async () => {

@@ -23,6 +23,7 @@ import { readFlow } from './boardFlow'
 import { bundleDia, trunkWidth } from './boardMetrics'
 import { pinsOfSet } from './pinTable'
 import { routeOrthogonal, type OrthoBox } from '../orthoRoute'
+import { BOARD_CONN_PAD, BOARD_CONN_W, BOARD_HEADER_H, BOARD_ROW_H } from '../schematicBoardKeys'
 
 export interface SchematicPoint {
   x: number
@@ -77,14 +78,12 @@ export interface SchematicHouse {
   cy: number
   headerH: number
   rowH: number
-  /** 横放时的原始尺寸，旋转 / 竖放时用来换算包围盒。 */
+  /** 横放时的原始尺寸（线束图画板固定横放，不再旋转符号）。 */
   naturalW: number
   naturalH: number
-  /** true = 上 / 下出线，接插件符号竖放（孔位、文字一并旋转 -90°）。 */
-  vertical: boolean
   /** 出线方向：按接入方向自动在左 / 右 / 上 / 下里选，也允许手动覆盖。 */
   exitSide: SchematicExitSide
-  /** 横放时汇线在左 / 右侧；竖放时不再使用左右汇总，仅保留兼容字段。 */
+  /** 左 / 右出线时汇线在左 / 右侧；上 / 下出线时仅保留兼容字段。 */
   leadSide: SchematicLeadSide
   railX: number
   portX: number
@@ -295,11 +294,15 @@ export function normalizeHarnessBoardLayout(raw: unknown): HarnessBoardLayout {
     : { positions, spliceAnchors }
 }
 
-const CONNECTOR_W = 184
-const CONNECTOR_HEADER_H = 40
-const CONNECTOR_ROW_H = 19
-const CONNECTOR_PAD_BOTTOM = 6
-const CONNECTOR_RAIL_OFFSET = 96
+// 接插件尺寸与原理图接插件共用同一套常量，保证线束图 / 原理图外观一致。
+const CONNECTOR_W = BOARD_CONN_W
+const CONNECTOR_HEADER_H = BOARD_HEADER_H
+const CONNECTOR_ROW_H = BOARD_ROW_H
+const CONNECTOR_PAD_BOTTOM = BOARD_CONN_PAD
+const CONNECTOR_RAIL_SIDE = 78
+const CONNECTOR_RAIL_VERTICAL = 68
+/** 上 / 下出线时孔位端点沿卡片顶 / 底边的内侧留白与间距计算（方案 B）。 */
+const CONNECTOR_EDGE_PAD = 34
 const SPLICE_W = 88
 const SPLICE_H = 38
 const GROUND_W = 100
@@ -771,7 +774,6 @@ export function buildHarnessSchematicBoard(
       rowH: CONNECTOR_ROW_H,
       naturalW: CONNECTOR_W,
       naturalH: h,
-      vertical: false,
       exitSide: 'right',
       leadSide: 'right',
       railX: 0,
@@ -1186,12 +1188,12 @@ export function buildHarnessSchematicBoard(
     return side === 'left' || side === 'right' || side === 'up' || side === 'down' ? side : 'right'
   }
   const EXIT_DIRS: SchematicExitSide[] = ['left', 'right', 'up', 'down']
+  // 方案 B：卡片尺寸与内容排布四向完全一致，只有出线端点与汇总线随方向变化。
   const candidatePortOf = (house: SchematicHouse, dir: SchematicExitSide): SchematicPoint => {
-    // 上 / 下出线时符号旋转 -90°：包围盒宽 = naturalH，高 = naturalW，汇总线在顶 / 底外侧。
-    if (dir === 'left') return { x: house.cx - house.naturalW / 2 - CONNECTOR_RAIL_OFFSET, y: house.cy }
-    if (dir === 'right') return { x: house.cx + house.naturalW / 2 + CONNECTOR_RAIL_OFFSET, y: house.cy }
-    if (dir === 'up') return { x: house.cx, y: house.cy - house.naturalW / 2 - CONNECTOR_RAIL_OFFSET }
-    return { x: house.cx, y: house.cy + house.naturalW / 2 + CONNECTOR_RAIL_OFFSET }
+    if (dir === 'left') return { x: house.cx - house.naturalW / 2 - CONNECTOR_RAIL_SIDE, y: house.cy }
+    if (dir === 'right') return { x: house.cx + house.naturalW / 2 + CONNECTOR_RAIL_SIDE, y: house.cy }
+    if (dir === 'up') return { x: house.cx, y: house.cy - house.naturalH / 2 - CONNECTOR_RAIL_VERTICAL }
+    return { x: house.cx, y: house.cy + house.naturalH / 2 + CONNECTOR_RAIL_VERTICAL }
   }
   const leadBoxOf = (
     house: SchematicHouse,
@@ -1203,17 +1205,17 @@ export function buildHarnessSchematicBoard(
     const nh = house.naturalH
     if (dir === 'left' || dir === 'right') {
       return {
-        x1: dir === 'left' ? cx - nw / 2 - CONNECTOR_RAIL_OFFSET : cx - nw / 2,
+        x1: dir === 'left' ? cx - nw / 2 - CONNECTOR_RAIL_SIDE : cx - nw / 2,
         y1: cy - nh / 2,
-        x2: dir === 'left' ? cx + nw / 2 : cx + nw / 2 + CONNECTOR_RAIL_OFFSET,
+        x2: dir === 'left' ? cx + nw / 2 : cx + nw / 2 + CONNECTOR_RAIL_SIDE,
         y2: cy + nh / 2
       }
     }
     return {
-      x1: cx - nh / 2,
-      y1: dir === 'up' ? cy - nw / 2 - CONNECTOR_RAIL_OFFSET : cy - nw / 2,
-      x2: cx + nh / 2,
-      y2: dir === 'up' ? cy + nw / 2 : cy + nw / 2 + CONNECTOR_RAIL_OFFSET
+      x1: cx - nw / 2,
+      y1: dir === 'up' ? cy - nh / 2 - CONNECTOR_RAIL_VERTICAL : cy - nh / 2,
+      x2: cx + nw / 2,
+      y2: dir === 'up' ? cy + nh / 2 : cy + nh / 2 + CONNECTOR_RAIL_VERTICAL
     }
   }
   const overlapsOtherHouse = (box: { x1: number; y1: number; x2: number; y2: number }, self: SchematicHouse): number => {
@@ -1232,7 +1234,7 @@ export function buildHarnessSchematicBoard(
   }
   const chooseLeadSide = (house: SchematicHouse, dir: SchematicExitSide): SchematicLeadSide => {
     if (dir === 'left' || dir === 'right') return dir
-    // 上 / 下出线：符号竖放、汇总线在顶 / 底外侧，不再有左右侧汇线；leadSide 仅作兼容记录。
+    // 上 / 下出线：卡片不旋转，仅端点移到顶 / 底边；leadSide 供单线端点标注等兼容使用。
     const neighbors = adjacencyOfTree.get(house.key) ?? []
     let dx = 0
     for (const key of neighbors) {
@@ -1279,12 +1281,11 @@ export function buildHarnessSchematicBoard(
   }
   const applyOrientation = (house: SchematicHouse, dir: SchematicExitSide): void => {
     house.exitSide = dir
-    house.vertical = dir === 'up' || dir === 'down'
-    house.w = house.vertical ? house.naturalH : house.naturalW
-    house.h = house.vertical ? house.naturalW : house.naturalH
+    // 方案 B：四向共用同一张卡片，包围盒始终为自然尺寸，不旋转宽高。
+    house.w = house.naturalW
+    house.h = house.naturalH
   }
-  // 自动布局前先按初始位置定一轮方向，并切换包围盒（竖放时宽高互换），
-  // 让碰撞避让把接插件实体、汇总线与标注区一起算进去。
+  // 自动布局前先按初始位置定一轮方向，让碰撞避让把接插件实体、汇总线与标注区一起算进去。
   const initialExits = new Map<string, SchematicExitSide>()
   for (const house of houses) {
     initialExits.set(house.key, chooseExitSide(house))
@@ -1313,12 +1314,12 @@ export function buildHarnessSchematicBoard(
   }
   const boxes: BoxNode[] = [
     ...houses.map((item) => {
-      // 横放：避让框把左右侧汇总线一起包进去；竖放：汇总线在顶 / 底外侧。
-      const vertical = item.vertical
-      const extraX = vertical ? 0 : CONNECTOR_RAIL_OFFSET
-      const biasX = vertical ? 0 : item.exitSide === 'left' ? -extraX / 2 : extraX / 2
-      const extraY = vertical ? CONNECTOR_RAIL_OFFSET : 0
-      const biasY = vertical ? (item.exitSide === 'up' ? -extraY / 2 : extraY / 2) : 0
+      // 避让框把汇总线一起包进去：左 / 右出线加左右侧汇总线，上 / 下出线加顶 / 底汇总线。
+      const sideExit = item.exitSide === 'left' || item.exitSide === 'right'
+      const extraX = sideExit ? CONNECTOR_RAIL_SIDE : 0
+      const biasX = sideExit ? (item.exitSide === 'left' ? -extraX / 2 : extraX / 2) : 0
+      const extraY = sideExit ? 0 : CONNECTOR_RAIL_VERTICAL
+      const biasY = sideExit ? 0 : item.exitSide === 'up' ? -extraY / 2 : extraY / 2
       return {
         cx: item.cx + biasX,
         cy: item.cy + biasY,
@@ -1446,42 +1447,51 @@ export function buildHarnessSchematicBoard(
     return null
   }
 
-  // 位置（含人工覆盖）最终确定后，重新判定出线方向，并按方向决定接插件朝向：
-  // - 左 / 右出线：横放符号，孔位排成行，端子线水平收至左侧 / 右侧竖汇总线；
-  // - 上 / 下出线：符号旋转 -90° 竖放，孔位排成列，端子线竖直收至顶部 / 底部横汇总线，
-  //   连接器中心保持在原位置，竖放包围盒宽高互换。
+  // 位置（含人工覆盖）最终确定后，重新判定出线方向，并按方向决定端子线端点与汇总线位置：
+  // - 左 / 右出线：卡片横放，孔位端点位于左 / 右边缘，端子线水平收至左 / 右侧竖汇总线；
+  // - 上 / 下出线：卡片尺寸、6 行内容与文字方向完全不变，只有彩色端点沿顶 / 底边缘分布，
+  //   端子线竖直收至顶 / 底部横汇总线（方案 B）。
+  for (let pass = 0; pass < 4; pass += 1) {
+    let changed = false
+    for (const house of houses) {
+      const dir = chooseExitSide(house)
+      if (dir !== house.exitSide) changed = true
+      applyOrientation(house, dir)
+      house.leadSide = chooseLeadSide(house, dir)
+      house.x = house.cx - house.w / 2
+      house.y = house.cy - house.h / 2
+    }
+    if (!changed) break
+  }
+  // 朝向稳定后，按最终方向统一计算孔位端点、汇总线与端口坐标。
   for (const house of houses) {
-    const dir = chooseExitSide(house)
-    applyOrientation(house, dir)
-    house.leadSide = chooseLeadSide(house, dir)
-    house.x = house.cx - house.w / 2
-    house.y = house.cy - house.h / 2
-    if (house.vertical) {
-      const railY =
-        dir === 'up' ? house.y - CONNECTOR_RAIL_OFFSET : house.y + house.h + CONNECTOR_RAIL_OFFSET
-      const usedXs: number[] = []
-      for (let i = 0; i < house.pins.length; i += 1) {
+    const dir = house.exitSide
+    if (dir === 'up' || dir === 'down') {
+      const edgeY = dir === 'up' ? house.y : house.y + house.h
+      const railY = dir === 'up' ? house.y - CONNECTOR_RAIL_VERTICAL : house.y + house.h + CONNECTOR_RAIL_VERTICAL
+      const count = house.pins.length
+      for (let i = 0; i < count; i += 1) {
         const pin = house.pins[i]
-        // 原横放局部的行中心 v，经 rotate(-90°) 映射到世界 x = cx + (v - naturalH / 2)。
-        const vLocal = house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
-        const wx = house.cx + (vLocal - house.naturalH / 2)
-        const attachY = dir === 'up' ? house.y : house.y + house.h
+        // 方案 B：6 个端点沿卡片顶 / 底边均布，空置孔也占自己的位置（仅不接线）。
+        const wx =
+          count <= 1
+            ? house.cx
+            : house.x + CONNECTOR_EDGE_PAD + (i * (house.w - CONNECTOR_EDGE_PAD * 2)) / (count - 1)
         pin.x = wx
-        pin.y = attachY
+        pin.y = edgeY
         pin.railX = wx
         pin.railY = railY
-        if (pin.used) usedXs.push(wx)
       }
       house.railX = house.cx
       house.portX = house.cx
       house.portY = railY
     } else {
-      const railX = dir === 'left' ? house.x - CONNECTOR_RAIL_OFFSET : house.x + house.w + CONNECTOR_RAIL_OFFSET
+      const railX = dir === 'left' ? house.x - CONNECTOR_RAIL_SIDE : house.x + house.w + CONNECTOR_RAIL_SIDE
       house.railX = railX
       const usedYs: number[] = []
       for (let i = 0; i < house.pins.length; i += 1) {
         const pin = house.pins[i]
-        const rowY = house.y + house.headerH + CONNECTOR_PAD_BOTTOM + i * house.rowH + house.rowH / 2
+        const rowY = house.y + house.headerH + i * house.rowH + house.rowH / 2
         pin.y = rowY
         pin.railY = rowY
         pin.x = dir === 'left' ? house.x : house.x + house.w
@@ -1740,6 +1750,28 @@ export function buildHarnessSchematicBoard(
     pushPoint(path, { x: end.x, y: end.y })
   }
 
+  /**
+   * 并接点不是走向树节点，它的导线是「并接点 → 另一端点」的一段实线。
+   * 之前把并接点换成树锚点再套 findTreeRoute，会先绕回锚点分支点、再沿主干折返，
+   * 视觉上就是一个大回环。这里直接从并接点走到另一端：
+   * - 另一端是接插件时，先正交走到该接插件的汇总口，再沿端子线（汇总线 → 孔位汇总点 → 孔位）；
+   *   不能直接以孔位汇总点为终点，否则折线可能越过汇总点后再折返，分轨平移时会变成斜线；
+   * - 另一端是并接 / 搭铁 / 悬空等图元时，直接正交连过去。
+   */
+  const appendSpliceWirePath = (path: SchematicPoint[], from: SchematicWireEnd, to: SchematicWireEnd): void => {
+    const routePointOf = (
+      end: SchematicWireEnd
+    ): { x: number; y: number; side?: SchematicExitSide } => {
+      if (end.kind !== 'pin') return { x: end.x, y: end.y }
+      const house = houseByKey.get(end.nodeKey)
+      return { x: end.x, y: end.y, side: house?.exitSide }
+    }
+    // 接插件矩形全部保留为障碍：插件的出线侧短桩保证末端从孔位外侧垂直接入，
+    // 既不会穿卡片，也不会越过孔位后再折返（折返在追踪分轨平移时会变成斜线）。
+    const route = routeAvoiding(routePointOf(from), routePointOf(to), 'elbow', obstaclesExcept())
+    for (const p of route) pushPoint(path, p)
+  }
+
   const wirePaths: SchematicWirePath[] = []
   const wireById = new Map<string, SchematicWirePath>()
   for (const wire of usableWires) {
@@ -1752,49 +1784,53 @@ export function buildHarnessSchematicBoard(
     const toBasePort = portOfKey(toBase)
     if (fromBasePort === null || toBasePort === null) continue
     const path: SchematicPoint[] = []
-    // 起点：接插件从孔位经端子线到汇总口；并接 / 搭铁 / 悬空从自身到锚点。
-    if (from.kind === 'pin') {
-      appendLocalFromEnd(path, from)
-    } else if (from.nodeKey !== fromBase) {
-      const route = routeAvoiding(
-        { x: from.x, y: from.y },
-        { x: fromBasePort.x, y: fromBasePort.y, side: fromBasePort.side },
-        'elbow',
-        obstaclesExcept(fromBase)
-      )
-      for (const p of route) pushPoint(path, p)
-    } else {
-      pushPoint(path, { x: fromBasePort.x, y: fromBasePort.y })
-    }
-
-    // 束内：沿走向树从起点锚点走到终点锚点（与总线走同一路径）。
     const treeRoute = findTreeRoute(fromBase, toBase)
-    if (treeRoute !== null) {
-      for (const p of treeRoute.points) pushPoint(path, p)
-    } else if (fromBase !== toBase) {
-      const route = routeAvoiding(
-        fromBasePort,
-        toBasePort,
-        style,
-        obstaclesExcept(fromBase, toBase)
-      )
-      for (const p of route) pushPoint(path, p)
-    }
     const usedSegments = treeRoute?.segIds ?? []
-
-    // 终点：从终点锚点回接插件孔位，或引到并接 / 搭铁 / 悬空端。
-    if (to.kind === 'pin') {
-      appendLocalToEnd(path, to, null)
-    } else if (to.nodeKey !== toBase) {
-      const route = routeAvoiding(
-        { x: toBasePort.x, y: toBasePort.y, side: toBasePort.side },
-        { x: to.x, y: to.y },
-        'elbow',
-        obstaclesExcept(toBase)
-      )
-      for (const p of route) pushPoint(path, p)
+    if (from.kind === 'splice' || to.kind === 'splice') {
+      appendSpliceWirePath(path, from, to)
     } else {
-      pushPoint(path, { x: to.x, y: to.y })
+      // 起点：接插件从孔位经端子线到汇总口；并接 / 搭铁 / 悬空从自身到锚点。
+      if (from.kind === 'pin') {
+        appendLocalFromEnd(path, from)
+      } else if (from.nodeKey !== fromBase) {
+        const route = routeAvoiding(
+          { x: from.x, y: from.y },
+          { x: fromBasePort.x, y: fromBasePort.y, side: fromBasePort.side },
+          'elbow',
+          obstaclesExcept(fromBase)
+        )
+        for (const p of route) pushPoint(path, p)
+      } else {
+        pushPoint(path, { x: fromBasePort.x, y: fromBasePort.y })
+      }
+
+      // 束内：沿走向树从起点锚点走到终点锚点（与总线走同一路径）。
+      if (treeRoute !== null) {
+        for (const p of treeRoute.points) pushPoint(path, p)
+      } else if (fromBase !== toBase) {
+        const route = routeAvoiding(
+          fromBasePort,
+          toBasePort,
+          style,
+          obstaclesExcept(fromBase, toBase)
+        )
+        for (const p of route) pushPoint(path, p)
+      }
+
+      // 终点：从终点锚点回接插件孔位，或引到并接 / 搭铁 / 悬空端。
+      if (to.kind === 'pin') {
+        appendLocalToEnd(path, to, null)
+      } else if (to.nodeKey !== toBase) {
+        const route = routeAvoiding(
+          { x: toBasePort.x, y: toBasePort.y, side: toBasePort.side },
+          { x: to.x, y: to.y },
+          'elbow',
+          obstaclesExcept(toBase)
+        )
+        for (const p of route) pushPoint(path, p)
+      } else {
+        pushPoint(path, { x: to.x, y: to.y })
+      }
     }
 
     const simplified = simplifyPoints(path)

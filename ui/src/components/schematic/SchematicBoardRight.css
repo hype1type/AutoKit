@@ -1,32 +1,135 @@
+.board-right-host {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
 .board-right {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
   display: flex;
   flex-direction: column;
+  width: min(316px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
   min-height: 0;
-  height: 100%;
-  border-left: 1px solid var(--border);
+  height: auto;
+  max-height: calc(100% - 20px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--panel, var(--bg));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
   overflow: hidden;
+  pointer-events: auto;
+}
+.board-right.dragging,
+.board-right.resizing {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+}
+/* 左右边缘可拖动调宽 */
+.panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.panel-resize-left {
+  left: 0;
+  border-radius: 10px 0 0 10px;
+}
+.panel-resize-right {
+  right: 0;
+  border-radius: 0 10px 10px 0;
+}
+.panel-resize::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: var(--border);
+  opacity: 0.65;
+}
+.panel-resize:hover::after,
+.board-right.resizing .panel-resize::after {
+  background: var(--accent);
+  opacity: 0.95;
 }
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.board-right.dragging .panel-head {
+  cursor: grabbing;
 }
 .panel-head strong {
   font-size: 12px;
 }
-.clear-btn {
+.panel-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clear-btn,
+.panel-hide-btn {
   border: 0;
   background: transparent;
   color: var(--muted);
   font-size: 10.5px;
+  font-family: inherit;
   cursor: pointer;
+}
+.clear-btn:hover,
+.panel-hide-btn:hover {
+  color: var(--text);
+}
+.floating-inspector-restore {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel, var(--bg));
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.floating-inspector-restore:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.restore-grip {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
 }
 .panel-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: 10px;
   display: flex;

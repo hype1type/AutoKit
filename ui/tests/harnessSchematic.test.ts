@@ -12,6 +12,25 @@ import {
 import { diagramFrameOf } from '../src/ui/harnessBoard/diagramDocument'
 import HarnessSchematicLayer from '../src/components/harness/HarnessSchematicLayer.vue'
 
+/** 走线必须横平竖直，且不允许同一直线上掉头（分轨平移会把掉头变成斜线）。 */
+function orthogonalWithoutBacktrack(points: { x: number; y: number }[]): boolean {
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const dx = Math.abs(points[i + 1].x - points[i].x)
+    const dy = Math.abs(points[i + 1].y - points[i].y)
+    if (dx > 0.5 && dy > 0.5) return false
+  }
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const a = points[i - 1]
+    const b = points[i]
+    const c = points[i + 1]
+    const sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5
+    const sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5
+    if (sameX && (b.y - a.y) * (c.y - b.y) < -1e-6) return false
+    if (sameY && (b.x - a.x) * (c.x - b.x) < -1e-6) return false
+  }
+  return true
+}
+
 function connector(id: string, code: string, name: string, extra: Partial<ConnectorRow> = {}): ConnectorRow {
   return {
     id,
@@ -218,12 +237,65 @@ describe('原理图式线束图模型', () => {
     const cb = board.houses.find((item) => item.id === 'cB')!
     const pinA1 = ca.pins.find((pin) => pin.no === '1')!
     const pinB1 = cb.pins.find((pin) => pin.no === '1')!
-    expect(w1.points[0]).toEqual({ x: pinA1.x, y: pinA1.y })
+    expect(w1.points[0].x).toBeCloseTo(pinA1.x, 1)
+    expect(w1.points[0].y).toBeCloseTo(pinA1.y, 1)
     const last = w1.points[w1.points.length - 1]
     expect(last.x).toBeCloseTo(pinB1.x, 1)
     expect(last.y).toBeCloseTo(pinB1.y, 1)
     expect(w1.usedSegments).toEqual(['s1', 's2'])
     expect(w1.points.length).toBeGreaterThan(2)
+  })
+
+  it('并接点导线直接接到目标孔位，不绕回并接锚点分支', () => {
+    const source = fixture()
+    const board = buildHarnessSchematicBoard(source, {
+      positions: {
+        'house:cA': { x: 160, y: 180 },
+        'branch:nJ': { x: 500, y: 180 },
+        'house:cB': { x: 840, y: 180 },
+        'house:cC': { x: 500, y: 760 },
+        'house:cD': { x: 840, y: 760 },
+        'splice:sp-1': { x: 720, y: 820 }
+      },
+      spliceAnchors: { 'sp-1': 'nJ' }
+    })
+    const splice = board.splices.find((item) => item.id === 'sp-1')!
+    const cc = board.houses.find((item) => item.id === 'cC')!
+    const pin2 = cc.pins.find((item) => item.no === '2')!
+    const w5 = board.wireById.get('w5')!
+    expect(w5.points[0].x).toBeCloseTo(splice.x, 1)
+    expect(w5.points[0].y).toBeCloseTo(splice.y, 1)
+    const last = w5.points[w5.points.length - 1]
+    expect(last.x).toBeCloseTo(pin2.x, 1)
+    expect(last.y).toBeCloseTo(pin2.y, 1)
+    // 旧路径会先绕到上方 nJ 锚点再折返；新路径只在并接点与目标孔位附近走
+    expect(Math.min(...w5.points.map((point) => point.y))).toBeGreaterThanOrEqual(pin2.y - 30)
+    expect(w5.points.some((point) => Math.abs(point.x - 500) < 1 && Math.abs(point.y - 180) < 1)).toBe(false)
+    expect(orthogonalWithoutBacktrack(w5.points)).toBe(true)
+  })
+
+  it('并接点接往下出线孔位时从外侧接入，不越过孔位再折返', () => {
+    const board = buildHarnessSchematicBoard(fixture(), {
+      positions: {
+        'house:cA': { x: 160, y: 180 },
+        'branch:nJ': { x: 500, y: 180 },
+        'house:cB': { x: 840, y: 180 },
+        'house:cC': { x: 500, y: 760 },
+        'house:cD': { x: 840, y: 760 },
+        'splice:sp-1': { x: 220, y: 820 }
+      },
+      exits: { 'house:cC': 'down' },
+      spliceAnchors: { 'sp-1': 'nJ' }
+    })
+    const cc = board.houses.find((item) => item.id === 'cC')!
+    const pin2 = cc.pins.find((item) => item.no === '2')!
+    const w5 = board.wireById.get('w5')!
+    expect(cc.exitSide).toBe('down')
+    expect(pin2.y).toBeCloseTo(cc.y + cc.h, 1)
+    const last = w5.points[w5.points.length - 1]
+    expect(last.x).toBeCloseTo(pin2.x, 1)
+    expect(last.y).toBeCloseTo(pin2.y, 1)
+    expect(orthogonalWithoutBacktrack(w5.points)).toBe(true)
   })
 
   it('位置覆盖与并接锚点会进入版面，并可归一化保存', () => {
@@ -279,12 +351,11 @@ describe('原理图式线束图模型', () => {
     const auto = buildHarnessSchematicBoard(source, { positions: spread })
     const caAuto = auto.houses.find((item) => item.id === 'cA')!
     expect(caAuto.exitSide).toBe('down')
-    expect(caAuto.vertical).toBe(true)
-    // 竖放：包围盒宽高互换，孔位成列、端子线竖直，汇总线在底部外侧
-    expect(caAuto.w).toBe(caAuto.naturalH)
-    expect(caAuto.h).toBe(caAuto.naturalW)
+    // 方案 B：卡片尺寸不随方向变化，始终为自然宽高；仅端点与汇总线移到顶 / 底边
+    expect(caAuto.w).toBe(caAuto.naturalW)
+    expect(caAuto.h).toBe(caAuto.naturalH)
     expect(caAuto.portX).toBeCloseTo(caAuto.cx, 1)
-    expect(caAuto.portY).toBeCloseTo(caAuto.y + caAuto.h + 96, 1)
+    expect(caAuto.portY).toBeCloseTo(caAuto.y + caAuto.h + 68, 1)
     const caPins = caAuto.pins.filter((pin) => pin.used)
     expect(new Set(caPins.map((pin) => pin.y)).size).toBe(1)
     expect(caPins[0].y).toBeCloseTo(caAuto.y + caAuto.h, 1)
@@ -298,12 +369,10 @@ describe('原理图式线束图模型', () => {
     const caManual = manual.houses.find((item) => item.id === 'cA')!
     const cbManual = manual.houses.find((item) => item.id === 'cB')!
     expect(caManual.exitSide).toBe('up')
-    expect(caManual.vertical).toBe(true)
     expect(caManual.portX).toBeCloseTo(caManual.cx, 1)
-    expect(caManual.portY).toBeCloseTo(caManual.y - 96, 1)
+    expect(caManual.portY).toBeCloseTo(caManual.y - 68, 1)
     expect(caManual.pins[0].y).toBeCloseTo(caManual.y, 1)
     expect(cbManual.exitSide).toBe('left')
-    expect(cbManual.vertical).toBe(false)
     expect(cbManual.leadSide).toBe('left')
 
     const normalized = normalizeHarnessBoardLayout({
@@ -434,7 +503,27 @@ describe('原理图式线束图层', () => {
     expect(wrapper.findAll('.hsl-trace-leg')).toHaveLength(1)
   })
 
-  it('上 / 下出线时接插件竖放，孔位成列、端子线竖直、文字随符号旋转', () => {
+  it('单线追踪经过并接点时，隐藏其余 / 只留端点模式下并接点仍显示且只保留一套', async () => {
+    const board = buildHarnessSchematicBoard(fixture())
+    const frame = diagramFrameOf(board.bounds)
+    const wrapper = mount(HarnessSchematicLayer, {
+      props: { board, frame, selectedWireId: 'w4', wireMode: 'hide' }
+    })
+    await nextTick()
+    const splice = wrapper.find('.hsl-splice[data-node="splice:sp-1"]')
+    expect(splice.exists()).toBe(true)
+    expect(splice.attributes('opacity')).toBe('1')
+
+    await wrapper.setProps({ wireMode: 'solo' })
+    await nextTick()
+    const soloSplice = wrapper.find('.hsl-splice[data-node="splice:sp-1"]')
+    expect(soloSplice.exists()).toBe(true)
+    expect(soloSplice.attributes('opacity')).toBe('1')
+    // 只留端点模式给其它节点画的是圆点标记；并接点已显示完整卡片，不能再叠一个重复标记
+    expect(wrapper.find('.hsl-solo-markers').text()).not.toContain('SP1')
+  })
+
+  it('上 / 下出线时卡片不旋转，尺寸与行布局不变，只有端点移到顶 / 底边、端子线竖直', () => {
     const board = buildHarnessSchematicBoard(fixture(), {
       exits: { 'house:cA': 'up', 'house:cB': 'down' }
     })
@@ -446,30 +535,55 @@ describe('原理图式线束图层', () => {
     const cB = board.houses.find((item) => item.id === 'cB')!
     expect(cA.exitSide).toBe('up')
     expect(cB.exitSide).toBe('down')
-    expect(cA.vertical).toBe(true)
-    expect(cB.vertical).toBe(true)
-    // 孔位改为竖列（同一 x 上的孔线），端子线竖直从边缘到顶 / 底汇总线
+    // 方案 B：四向共用同一张卡片，宽高始终是自然尺寸，符号不做任何旋转
+    expect([cA.w, cA.h]).toEqual([cA.naturalW, cA.naturalH])
+    expect([cB.w, cB.h]).toEqual([cB.naturalW, cB.naturalH])
+    const houseA = wrapper.find('.hsl-house[data-node="house:cA"]')
+    expect(houseA.attributes('data-exit')).toBe('up')
+    expect(houseA.find('.hsl-house-symbol').attributes('transform')).toBeUndefined()
+    // 孔位端点沿顶 / 底边均布：不同 x、同一 y；端子线竖直从边缘到顶 / 底汇总线
     const usedA = cA.pins.filter((pin) => pin.used)
     expect(new Set(usedA.map((pin) => pin.x)).size).toBe(usedA.length)
     expect(new Set(usedA.map((pin) => pin.y)).size).toBe(1)
     expect(usedA[0].y).toBeCloseTo(cA.y, 1)
-    expect(usedA[0].railY).toBeCloseTo(cA.y - 96, 1)
+    expect(usedA[0].railY).toBeCloseTo(cA.y - 68, 1)
     const usedB = cB.pins.filter((pin) => pin.used)
     expect(usedB[0].y).toBeCloseTo(cB.y + cB.h, 1)
-    expect(usedB[0].railY).toBeCloseTo(cB.y + cB.h + 96, 1)
-
-    // 符号本体旋转 -90°，孔位 / 表头等文字随符号一起转向
-    const houseA = wrapper.find('.hsl-house[data-node="house:cA"]')
-    expect(houseA.attributes('data-vertical')).toBe('true')
-    expect(houseA.find('.hsl-house-symbol').attributes('transform')).toBe(`translate(0 ${cA.h}) rotate(-90)`)
-    // 端子线标注也竖排旋转
+    expect(usedB[0].railY).toBeCloseTo(cB.y + cB.h + 68, 1)
+    // 端子线标注沿竖直方向旋转
     const verticalSpecs = wrapper.findAll('.hsl-terminal-spec.vertical')
     expect(verticalSpecs.length).toBeGreaterThanOrEqual(2)
     expect(verticalSpecs[0].attributes('transform')).toMatch(/^rotate\(-90 /)
-    // 汇总线改为横向（y1 === y2）
+    // 汇总线横跨到最外侧端子线 / 端口为止，不再向两端多留多余线头
     const railA = wrapper.find('.hsl-summary-rail[data-node="house:cA"]')
     expect(railA.attributes('y1')).toBe(railA.attributes('y2'))
     expect(railA.attributes('x1')).not.toBe(railA.attributes('x2'))
+    const railXs = [cA.portX, ...usedA.map((pin) => pin.railX)]
+    expect(Number(railA.attributes('x1'))).toBeCloseTo(Math.min(...railXs), 1)
+    expect(Number(railA.attributes('x2'))).toBeCloseTo(Math.max(...railXs), 1)
+    const railB = wrapper.find('.hsl-summary-rail[data-node="house:cB"]')
+    const usedBxs = usedB.map((pin) => pin.railX)
+    const railBxs = [cB.portX, ...usedBxs]
+    expect(Number(railB.attributes('x1'))).toBeCloseTo(Math.min(...railBxs), 1)
+    expect(Number(railB.attributes('x2'))).toBeCloseTo(Math.max(...railBxs), 1)
+    expect(houseA.findAll('.hsl-pin-row')).toHaveLength(4)
+    expect(houseA.findAll('.hsl-endpoint')).toHaveLength(4)
+  })
+
+  it('表头清楚标注完整型号与公母头徽标', () => {
+    const board = buildHarnessSchematicBoard(fixture())
+    const frame = diagramFrameOf(board.bounds)
+    const wrapper = mount(HarnessSchematicLayer, { props: { board, frame } })
+    const ca = wrapper.find('.hsl-house[data-node="house:cA"]').html()
+    expect(ca).toContain('公头')
+    expect(ca).toContain('型号 CA-01-MODEL')
+    expect(ca).toContain('防呆 A')
+    // 每行只在边缘有一组彩色端点，不再卡片内重复画一套线色圆点
+    const caHouse = wrapper.find('.hsl-house[data-node="house:cA"]')
+    expect(caHouse.findAll('circle').length).toBe(caHouse.findAll('circle.hsl-endpoint').length)
+    const cb = wrapper.find('.hsl-house[data-node="house:cB"]').html()
+    expect(cb).toContain('母头')
+    expect(cb).toContain('锁扣 左')
   })
 
   it('同一电气网络追踪多根线时按束内通道并行分轨，选中线保持在中心', async () => {

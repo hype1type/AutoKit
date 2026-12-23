@@ -35,10 +35,12 @@ import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import { useTreeDraft } from '../../composables/useTreeDraft'
 import { useBoardViewport } from '../../composables/useBoardViewport'
 import { useBoardMarquee } from '../../composables/useBoardMarquee'
+import { useFloatingInspector } from '../../composables/useFloatingInspector'
 import { boardDrawingKind, resolveDrawingMeta, type DrawingMetaSource } from '../../ui/drawingSheet'
 import type { ContextMenuRow } from '../../ui/contextMenu'
 import { checkHarness, type CheckIssue } from '../../ui/harnessCheck'
 import { attachIssue, parentOf, TREE_KINDS } from '../../ui/harnessTree'
+import { buildTreeMindmap } from '../../ui/harnessMindmap'
 import { branchOptionsOf, featureOptionsOf } from '../../ui/harnessBoard/boardCanvasInfo'
 import { diagramFrameOf } from '../../ui/harnessBoard/diagramDocument'
 import { BOARD_GRID_STEP, computeGuideSnap, emptyGuides, gridSnapDelta, type BoardGuides, type BoardRect } from '../../ui/boardArrange'
@@ -66,6 +68,7 @@ import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../.
 import ContextMenu from '../common/ContextMenu.vue'
 import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
 import HarnessSchematicLayer from './HarnessSchematicLayer.vue'
+import HarnessMindmapNode from './HarnessMindmapNode.vue'
 import SchematicBoardMinimap from '../schematic/SchematicBoardMinimap.vue'
 import SchematicBoardRulers from '../schematic/SchematicBoardRulers.vue'
 
@@ -103,6 +106,21 @@ const showPinLabels = ref(true)
 const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
 /** 单线追踪时其它元素的处理方式：极浅淡显 / 隐藏其余 / 只留端点。 */
 const wireMode = ref<'faint' | 'hide' | 'solo'>('faint')
+/** 锁定当前单线显示：移动 / 选中节点时不清掉追踪，避免隐藏状态被反复打断。 */
+const displayLocked = ref(false)
+
+const inspectorHostRef = ref<HTMLElement | null>(null)
+const inspectorPanelRef = ref<HTMLElement | null>(null)
+const {
+  hidden: inspectorHidden,
+  dragging: inspectorDragging,
+  resizing: inspectorResizing,
+  panelStyle: inspectorPanelStyle,
+  startDrag: startInspectorDrag,
+  startResize: startInspectorResize,
+  hide: hideInspector,
+  show: showInspector
+} = useFloatingInspector({ hostRef: inspectorHostRef, panelRef: inspectorPanelRef }, { minWidth: 280, maxWidth: 760 })
 
 const connectors = ref<ConnectorRow[]>([])
 const pinRows = ref<PinSetRow[]>([])
@@ -197,6 +215,9 @@ const topoBoard = computed<HarnessSchematicBoard>(() =>
     }
   )
 )
+/** 左侧「特征栏」里的分支点 / 并接点定位清单。 */
+const branchPointList = computed(() => topoBoard.value.branches.filter((item) => item.kind === '分支点'))
+const splicePointList = computed(() => topoBoard.value.splices)
 const liveFrame = computed(() => diagramFrameOf(topoBoard.value.bounds))
 /** 拖动期间锁住图纸框，避免节点移动导致画幅伸缩时整张图在屏幕上来回跳。 */
 const dragFrame = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
@@ -245,6 +266,32 @@ const selectedTreeNode = computed<TreeNodeRow | null>(() => {
 const selectedTreeSegment = computed(() => {
   if (!selectedEdgeId.value) return null
   return segments.value.find((item) => item.id === selectedEdgeId.value) ?? null
+})
+
+/** 结构与相关信息只在结构编辑态可改；查看态一律只读。 */
+const editingStructure = computed(() => !props.readonly && editStructure.value)
+
+/** 当前选中树节点的上下级思维导图（上级链 → 当前节点 → 下级子树）。 */
+const selectedTreeMindmap = computed(() => {
+  const treeNode = selectedTreeNode.value
+  if (!treeNode) return null
+  return buildTreeMindmap(treeNode.id, nodes.value, segments.value, (item) => nodeDisplayName(item.id))
+})
+
+/** 查看态用的节点摘要文案（不渲染一堆禁用控件，避免挤占检查器）。 */
+const selectedConnectorText = computed(() => {
+  const treeNode = selectedTreeNode.value
+  if (!treeNode || treeNode.kind !== '接插件') return ''
+  if (!treeNode.connector) return '（未选）'
+  const connector = connectors.value.find((item) => item.id === treeNode.connector)
+  if (!connector) return treeNode.connector
+  return `${connector.code || ''} ${connector.name || ''}`.trim() || treeNode.connector
+})
+const selectedParentText = computed(() => {
+  const treeNode = selectedTreeNode.value
+  if (!treeNode) return '—'
+  const parentId = parentOf(segments.value, treeNode.id)
+  return parentId ? nodeDisplayName(parentId) : '（作为起点）'
 })
 
 const allIssues = computed(() =>
@@ -528,6 +575,7 @@ function sceneReset(): void {
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
   selectedWireId.value = ''
+  displayLocked.value = false
   contextMenu.value = null
   cancelReparentDrag()
   cancelNodeMove()
@@ -539,7 +587,25 @@ function clearSelection(clearWire = true): void {
   selectedNodeKeys.value = []
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  if (clearWire) selectedWireId.value = ''
+  if (clearWire && !displayLocked.value) selectedWireId.value = ''
+}
+
+/** 隐式选中变化时清追踪：锁定显示期间保持当前单线状态不动。 */
+function clearTraceUnlessLocked(): void {
+  if (!displayLocked.value) selectedWireId.value = ''
+}
+
+function cancelWireTrace(): void {
+  selectedWireId.value = ''
+  displayLocked.value = false
+}
+
+function toggleDisplayLock(): void {
+  if (!selectedWireId.value) {
+    displayLocked.value = false
+    return
+  }
+  displayLocked.value = !displayLocked.value
 }
 
 /** 新画板拾取 → 统一选中态（检查器 / 结构编辑 / 高亮共用）。 */
@@ -563,7 +629,7 @@ function selectTopoPick(pick: TopoPick): void {
     selectedNodeKeys.value = []
     selectedEdgeId.value = ''
     selectedPinKey.value = ''
-    selectedWireId.value = ''
+    clearTraceUnlessLocked()
     return
   }
   selectNodeByKey(key, true)
@@ -575,7 +641,7 @@ function selectNodeByKey(key: string, notify = true): void {
   selectedNodeKeys.value = [key]
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  selectedWireId.value = ''
+  clearTraceUnlessLocked()
   selection.value = { kind: 'node', key }
   if (notify && node.kind === 'connector') emit('pick', node.id)
 }
@@ -586,7 +652,7 @@ function selectNodeKeys(keys: string[], primary?: string): void {
   selectedNodeKeys.value = unique
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  selectedWireId.value = ''
+  clearTraceUnlessLocked()
   if (unique.length === 0) {
     selection.value = null
     return
@@ -604,17 +670,19 @@ function pickEdge(id: string): void {
   selectedNodeKeys.value = []
   selectedPinKey.value = ''
   selectedEdgeId.value = id
-  selectedWireId.value = ''
+  clearTraceUnlessLocked()
   selection.value = { kind: 'edge', id }
 }
 
 function traceWireId(id: string, center = true): void {
   if (!id) return
+  // 锁定显示期间不切换追踪对象，保证移动节点 / 浏览时当前显示状态不变。
+  if (displayLocked.value && selectedWireId.value !== '') return
   const wire = wireRows.value.find((item) => item.id === id)
   if (!wire) return
   // 重复点击同一根线 = 取消追踪（Esc / 空白同理）。
   if (selectedWireId.value === id) {
-    selectedWireId.value = ''
+    cancelWireTrace()
     return
   }
   selectedWireId.value = id
@@ -670,6 +738,29 @@ function focusConnector(connectorId: string): void {
   if (zoom.value < 0.7) zoom.value = 0.7
   centerOnPoint(topoLocal(house.cx, house.cy))
   emit('pick', connectorId)
+}
+
+/** 侧栏分支点 / 并接点定位：选中并把画布中心移到它上面。 */
+function focusBoardPoint(key: string): void {
+  const node = nodeByKey.value.get(key)
+  if (!node) return
+  if (node.kind === 'branch') {
+    selectTopoPick({ kind: 'branch', id: node.id })
+  } else if (node.kind === 'splice') {
+    selectTopoPick({ kind: 'splice', id: node.id })
+  } else {
+    return
+  }
+  if (zoom.value < 0.7) zoom.value = 0.7
+  centerOnPoint(topoLocal(node.cx, node.cy))
+}
+
+function focusBranchPoint(id: string): void {
+  focusBoardPoint(`branch:${id}`)
+}
+
+function focusSplicePoint(id: string): void {
+  focusBoardPoint(`splice:${id}`)
 }
 
 function selectAll(): void {
@@ -748,7 +839,7 @@ function exitDirectionLabel(side: SchematicExitSide): string {
 }
 
 async function setHouseExit(houseKey: string, value: string): Promise<void> {
-  if (!houseKey) return
+  if (!houseKey || !editingStructure.value) return
   const next = { ...exitOverrides.value }
   if (value === 'left' || value === 'right' || value === 'up' || value === 'down') {
     next[houseKey] = value
@@ -1035,7 +1126,7 @@ function onLayerPin(connectorId: string, pinNo: string): void {
   if (!house) return
   selectedNodeKeys.value = [house.key]
   selectedEdgeId.value = ''
-  selectedWireId.value = ''
+  clearTraceUnlessLocked()
   selectedPinKey.value = `${house.key}#${pinNo}`
   selection.value = { kind: 'pin', key: house.key, pin: pinNo }
   emit('pick', connectorId)
@@ -1138,7 +1229,7 @@ const contextItems = computed<ContextMenuRow[]>(() => {
     if (menu.nodeKey in layoutPositions.value) {
       items.push({ kind: 'reset-node-pos', label: '恢复自动位置' })
     }
-    if (!props.readonly && node?.kind === 'connector') {
+    if (editingStructure.value && node?.kind === 'connector') {
       const currentExit = exitOverrides.value[menu.nodeKey]
       const house = topoBoard.value.houses.find((item) => item.key === menu.nodeKey)
       const exitOptions: ContextMenuRow[] = [
@@ -1156,7 +1247,7 @@ const contextItems = computed<ContextMenuRow[]>(() => {
       ]
       items.push({ separator: true }, { kind: 'exit-menu', label: '出线方向', children: exitOptions })
     }
-    if (node?.kind === 'splice' && !props.readonly) {
+    if (editingStructure.value && node?.kind === 'splice') {
       const splice = topoBoard.value.splices.find((item) => item.id === node.id)
       const anchorOptions: ContextMenuRow[] = topoBoard.value.nodes
         .filter((item) => item.kind === 'branch' || (item.kind === 'connector' && item.treeNodeId !== ''))
@@ -1173,7 +1264,7 @@ const contextItems = computed<ContextMenuRow[]>(() => {
         )
       }
     }
-    if (!props.readonly && node && (node.kind === 'connector' || node.kind === 'branch')) {
+    if (editingStructure.value && node && (node.kind === 'connector' || node.kind === 'branch')) {
       const treeId = node.kind === 'connector' ? node.treeNodeId : node.id
       if (treeId !== '') {
         const currentParent = parentOf(segments.value, treeId)
@@ -1199,7 +1290,7 @@ const contextItems = computed<ContextMenuRow[]>(() => {
         )
       }
     }
-    if (editStructure.value && !props.readonly && node && (node.kind === 'connector' || node.kind === 'branch')) {
+    if (editingStructure.value && node && (node.kind === 'connector' || node.kind === 'branch')) {
       items.push(
         { separator: true },
         { kind: 'add-child', label: '加下级接插件' },
@@ -1212,7 +1303,7 @@ const contextItems = computed<ContextMenuRow[]>(() => {
   }
   if (menu.edgeId) {
     const items: ContextMenuRow[] = [{ kind: 'center-edge', label: '居中显示' }]
-    if (editStructure.value && !props.readonly) {
+    if (editingStructure.value) {
       items.push(
         { separator: true },
         { kind: 'split-edge', label: '段中插分支点' },
@@ -1254,6 +1345,7 @@ function onContextPick(id: string): void {
   contextMenu.value = null
   if (!menu) return
   if (id.startsWith('reparent:')) {
+    if (!editingStructure.value) return
     const [sourceId, targetId] = parseScopedId(id, 'reparent:')
     if (!sourceId) return
     const issue = targetId === '' ? unparent(sourceId) : move(sourceId, targetId)
@@ -1261,6 +1353,7 @@ function onContextPick(id: string): void {
     return
   }
   if (id.startsWith('reanchor:')) {
+    if (!editingStructure.value) return
     const [spliceId, treeId] = parseScopedId(id, 'reanchor:')
     if (!spliceId || !treeId) return
     spliceAnchors.value = { ...spliceAnchors.value, [spliceId]: treeId }
@@ -1272,6 +1365,7 @@ function onContextPick(id: string): void {
     return
   }
   if (id.startsWith('exit:')) {
+    if (!editingStructure.value) return
     const rest = id.slice('exit:'.length)
     const split = rest.lastIndexOf(':')
     if (split > 0) void setHouseExit(rest.slice(0, split), rest.slice(split + 1))
@@ -1312,7 +1406,7 @@ function onContextPick(id: string): void {
     return
   }
   if (id === 'cancel-wire-trace') {
-    selectedWireId.value = ''
+    cancelWireTrace()
     return
   }
   if (id === 'select-all') selectAll()
@@ -1431,7 +1525,7 @@ function addNode(nodeKind: string): void {
   const id = add(nodeKind, parentId)
   selectedEdgeId.value = ''
   selectedPinKey.value = ''
-  selectedWireId.value = ''
+  clearTraceUnlessLocked()
   editStructure.value = true
   void nextTick(() => {
     locateTreeNode(id)
@@ -1448,7 +1542,7 @@ function addNode(nodeKind: string): void {
 }
 
 function addChildNode(nodeKind: string): void {
-  if (props.readonly) return
+  if (!editingStructure.value) return
   const parentId = selectedTreeNode.value?.id ?? null
   if (!parentId) return
   addNode(nodeKind)
@@ -1456,7 +1550,7 @@ function addChildNode(nodeKind: string): void {
 
 async function deleteSelectedNode(): Promise<void> {
   const treeNode = selectedTreeNode.value
-  if (props.readonly || !treeNode) return
+  if (!editingStructure.value || !treeNode) return
   const name = treeNode.name || treeNode.id
   const ok = await confirmAction(
     `删除节点「${name}」？\n下级会挂到它的上级，段长相加；撤销可以恢复。`,
@@ -1469,7 +1563,7 @@ async function deleteSelectedNode(): Promise<void> {
 
 async function deleteSelectedEdge(): Promise<void> {
   const seg = selectedTreeSegment.value
-  if (props.readonly || !seg) return
+  if (!editingStructure.value || !seg) return
   const ok = await confirmAction('断开这条分支段？终点节点会保留并变成新的起点，撤销可以恢复。', {
     title: '断开分支段',
     danger: true,
@@ -1482,7 +1576,7 @@ async function deleteSelectedEdge(): Promise<void> {
 
 function splitSelectedEdge(): void {
   const seg = selectedTreeSegment.value
-  if (props.readonly || !seg) return
+  if (!editingStructure.value || !seg) return
   const at = Math.max(1, Math.round((seg.lengthMm ?? 300) / 2))
   const issue = split(seg.id, at)
   if (issue) {
@@ -1497,6 +1591,7 @@ function splitSelectedEdge(): void {
 }
 
 function onParentChange(nodeId: string, event: Event): void {
+  if (!editingStructure.value) return
   const parentId = (event.target as HTMLSelectElement).value
   if (!parentId) {
     unparent(nodeId)
@@ -1521,13 +1616,13 @@ const parentOptions = computed(() => {
 
 function updateNodeField(field: 'name' | 'remark' | 'connector', value: string): void {
   const treeNode = selectedTreeNode.value
-  if (!treeNode || props.readonly) return
+  if (!treeNode || !editingStructure.value) return
   patchNode(treeNode.id, { [field]: value })
 }
 
 function updateNodeKind(value: string): void {
   const treeNode = selectedTreeNode.value
-  if (!treeNode || props.readonly) return
+  if (!treeNode || !editingStructure.value) return
   patchNode(treeNode.id, { kind: value })
 }
 
@@ -1541,7 +1636,7 @@ function onNodeFieldChange(field: 'name' | 'remark' | 'connector', event: Event)
 
 function onEdgeLengthChange(event: Event): void {
   const seg = selectedTreeSegment.value
-  if (!seg || props.readonly) return
+  if (!seg || !editingStructure.value) return
   const raw = (event.target as HTMLInputElement).value.trim()
   const parsed = raw === '' ? null : Number(raw)
   if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) {
@@ -1553,13 +1648,13 @@ function onEdgeLengthChange(event: Event): void {
 
 function onEdgeSrcChange(event: Event): void {
   const seg = selectedTreeSegment.value
-  if (!seg || props.readonly) return
+  if (!seg || !editingStructure.value) return
   patchSegment(seg.id, seg.lengthMm ?? null, (event.target as HTMLSelectElement).value, seg.dir ?? '')
 }
 
 function onEdgeDirChange(event: Event): void {
   const seg = selectedTreeSegment.value
-  if (!seg || props.readonly) return
+  if (!seg || !editingStructure.value) return
   patchSegment(seg.id, seg.lengthMm ?? null, seg.lengthSrc, (event.target as HTMLSelectElement).value)
 }
 
@@ -1705,6 +1800,13 @@ function onKeyDown(event: KeyboardEvent): void {
       cancelNodeMove()
       return
     }
+    if (displayLocked.value) {
+      // 锁定显示时先 Esc 解锁（保持当前追踪），再按一次 Esc / 点空白才取消追踪。
+      displayLocked.value = false
+      clearSelection(false)
+      contextMenu.value = null
+      return
+    }
     clearSelection()
     contextMenu.value = null
     return
@@ -1754,7 +1856,8 @@ function onKeyDown(event: KeyboardEvent): void {
         v-if="selectedWireId"
         class="tb-select"
         v-model="wireMode"
-        title="单线追踪时其它元素的显示方式"
+        :disabled="displayLocked"
+        :title="displayLocked ? '已锁定显示：解锁后可切换单线显示方式' : '单线追踪时其它元素的显示方式'"
       >
         <option value="faint">单线：极浅淡显</option>
         <option value="hide">单线：隐藏其余</option>
@@ -1763,9 +1866,19 @@ function onKeyDown(event: KeyboardEvent): void {
       <button
         v-if="selectedWireId"
         type="button"
+        class="tb-btn"
+        :class="{ active: displayLocked }"
+        :title="displayLocked ? '已锁定显示：移动 / 选中节点不会改变当前单线追踪与隐藏状态；Esc 解锁' : '锁定当前单线显示：移动接插件、分支点等节点时不改变隐藏 / 淡显状态'"
+        @click="toggleDisplayLock"
+      >
+        {{ displayLocked ? '已锁定显示' : '锁定显示' }}
+      </button>
+      <button
+        v-if="selectedWireId"
+        type="button"
         class="tb-btn active"
         title="取消单线追踪（Esc / 空白点击 / 再点同一根线）"
-        @click="selectedWireId = ''"
+        @click="cancelWireTrace"
       >
         取消追踪
       </button>
@@ -1908,7 +2021,7 @@ function onKeyDown(event: KeyboardEvent): void {
           <span class="hb-count">{{ connectors.length }} 台 · {{ segments.length }} 段</span>
         </div>
         <div class="hb-search">
-          <input v-model="searchQuery" type="search" placeholder="搜索接插件 / 导线 / 分支段…" />
+          <input v-model="searchQuery" type="search" placeholder="搜索接插件 / 分支点 / 并接点 / 分支段 / 导线…" />
         </div>
         <div v-if="searchResults.length > 0" class="hb-list hb-search-list">
           <button
@@ -1938,6 +2051,44 @@ function onKeyDown(event: KeyboardEvent): void {
               <span class="hb-row-sub">{{ item.model || '未填型号' }}</span>
             </button>
             <p v-if="connectors.length === 0" class="hb-empty">这条线束还没有接插件。</p>
+          </div>
+        </div>
+
+        <div class="hb-section">
+          <div class="hb-section-title">分支点 <em>{{ branchPointList.length }}</em></div>
+          <div class="hb-list">
+            <button
+              v-for="item in branchPointList"
+              :key="item.id"
+              type="button"
+              class="hb-row"
+              :class="{ active: topoSelectedBranch?.id === item.id }"
+              @click="focusBranchPoint(item.id)"
+            >
+              <span class="hb-row-main">{{ item.name || item.id }}</span>
+              <span class="hb-row-sub">分 {{ item.own }} · 过 {{ item.along }} · 上 {{ item.pass }} 根</span>
+            </button>
+            <p v-if="branchPointList.length === 0" class="hb-empty">这条线束还没有分支点。</p>
+          </div>
+        </div>
+
+        <div class="hb-section">
+          <div class="hb-section-title">并接点 <em>{{ splicePointList.length }}</em></div>
+          <div class="hb-list">
+            <button
+              v-for="item in splicePointList"
+              :key="item.id"
+              type="button"
+              class="hb-row"
+              :class="{ active: topoSelectedSplice?.id === item.id }"
+              @click="focusSplicePoint(item.id)"
+            >
+              <span class="hb-row-main">{{ item.name || item.id }}</span>
+              <span class="hb-row-sub">
+                {{ item.at || '并接点' }} · 进 {{ item.incoming }} / 出 {{ item.outgoing }}
+              </span>
+            </button>
+            <p v-if="splicePointList.length === 0" class="hb-empty">这条线束还没有并接点。</p>
           </div>
         </div>
 
@@ -2196,6 +2347,7 @@ function onKeyDown(event: KeyboardEvent): void {
 
         <div class="stage-hint">
           <span>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
+          <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示（Esc 解锁）</span>
           <template v-if="editStructure">
             <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
             <span>拖空白平移 · 滚轮缩放</span>
@@ -2210,11 +2362,31 @@ function onKeyDown(event: KeyboardEvent): void {
         </div>
       </section>
 
-      <aside class="hb-side hb-right">
-        <div class="hb-side-head">
-          <strong>检查器</strong>
-          <span v-if="dirty" class="hb-dirty">未保存</span>
-        </div>
+      <div ref="inspectorHostRef" class="hb-inspector-host">
+        <aside
+          v-show="!inspectorHidden"
+          ref="inspectorPanelRef"
+          class="hb-side hb-right hb-inspector-panel"
+          :class="{ dragging: inspectorDragging, resizing: inspectorResizing }"
+          :style="inspectorPanelStyle"
+        >
+          <div
+            class="hb-inspector-resize hb-inspector-resize-left"
+            title="左右拖动调整检查器宽度"
+            @pointerdown="startInspectorResize($event, 'left')"
+          ></div>
+          <div class="hb-side-head" title="按住标题栏拖动检查器" @pointerdown="startInspectorDrag">
+            <strong>检查器</strong>
+            <div class="hb-side-head-actions">
+              <span v-if="dirty" class="hb-dirty">未保存</span>
+              <button
+                type="button"
+                class="hb-hide-btn"
+                title="隐藏检查器"
+                @click="hideInspector"
+              >隐藏</button>
+            </div>
+          </div>
 <div class="hb-inspector">
           <template v-if="topoSelectedHouse">
             <div class="hb-card">
@@ -2232,7 +2404,8 @@ function onKeyDown(event: KeyboardEvent): void {
                   <select
                     class="hb-exit-select"
                     :value="exitOverrides[topoSelectedHouse.key] ?? 'auto'"
-                    :disabled="readonly"
+                    :disabled="!editingStructure"
+                    :title="editingStructure ? '改接插件出线方向' : '进入结构编辑后可修改'"
                     @change="setHouseExit(topoSelectedHouse.key, ($event.target as HTMLSelectElement).value)"
                   >
                     <option value="auto">自动（{{ exitDirectionLabel(topoSelectedHouse.exitSide) }}）</option>
@@ -2261,7 +2434,7 @@ function onKeyDown(event: KeyboardEvent): void {
                     <tr v-for="row in selectedHousePinRows" :key="row.no">
                       <td class="mono">{{ row.no || '—' }}</td>
                       <td class="mono">{{ row.wireNo || '—' }}</td>
-                      <td>{{ row.signal || '—' }}</td>
+                      <td :title="row.signal">{{ row.signal || '—' }}</td>
                       <td>
                         <template v-if="row.wireNo">
                           <span
@@ -2273,14 +2446,13 @@ function onKeyDown(event: KeyboardEvent): void {
                         </template>
                         <template v-else>—</template>
                       </td>
-                      <td>{{ row.depart || '—' }}</td>
+                      <td :title="row.depart">{{ row.depart || '—' }}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             </div>
             <p v-else class="hb-note">这台接插件还没有孔位表。</p>
-            <p class="hb-note">普通拖动＝移动符号并保存位置；勾选「结构编辑」后拖到另一个节点上＝改上级。孔位标注可用工具栏开关显隐。</p>
           </template>
 
           <template v-else-if="topoSelectedBranch">
@@ -2357,14 +2529,14 @@ function onKeyDown(event: KeyboardEvent): void {
                     type="number"
                     min="0"
                     :value="selectedTreeSegment.lengthMm ?? ''"
-                    :disabled="readonly"
+                    :disabled="!editingStructure"
                     placeholder="未填"
                     @change="onEdgeLengthChange"
                   />
                 </label>
                 <label class="hb-field">
                   <span>长度来源</span>
-                  <select :value="selectedTreeSegment.lengthSrc || ''" :disabled="readonly" @change="onEdgeSrcChange">
+                  <select :value="selectedTreeSegment.lengthSrc || ''" :disabled="!editingStructure" @change="onEdgeSrcChange">
                     <option value="">未填</option>
                     <option value="图纸">图纸</option>
                     <option value="实测">实测</option>
@@ -2373,7 +2545,7 @@ function onKeyDown(event: KeyboardEvent): void {
                 </label>
                 <label class="hb-field">
                   <span>走向方向</span>
-                  <select :value="selectedTreeSegment.dir ?? ''" :disabled="readonly" @change="onEdgeDirChange">
+                  <select :value="selectedTreeSegment.dir ?? ''" :disabled="!editingStructure" @change="onEdgeDirChange">
                     <option value="">自动</option>
                     <option value="上">上</option>
                     <option value="下">下</option>
@@ -2381,7 +2553,7 @@ function onKeyDown(event: KeyboardEvent): void {
                   </select>
                 </label>
               </div>
-              <div v-if="!readonly" class="hb-actions">
+              <div v-if="editingStructure" class="hb-actions">
                 <button
                   type="button"
                   class="tb-btn"
@@ -2393,6 +2565,7 @@ function onKeyDown(event: KeyboardEvent): void {
                 </button>
                 <button type="button" class="tb-btn hb-danger" @click="deleteSelectedEdge">断开此段</button>
               </div>
+              <p v-else-if="!readonly" class="hb-note">查看模式：段长、长度来源与走向方向只读，进入「结构编辑」后可修改。</p>
             </template>
           </template>
 
@@ -2433,65 +2606,114 @@ function onKeyDown(event: KeyboardEvent): void {
             <p class="hb-note">当前分支 / 功能范围只筛显示；改结构、改段长会影响所有视图与出图。未保存前可按 Ctrl+Z 撤销。</p>
           </template>
 
-          <!-- 走向节点编辑表单：护套 / 分支点 / 固定点等共用 -->
+          <!-- 走向节点信息：护套 / 分支点 / 固定点等共用。查看态只读摘要，结构编辑态才展开表单 -->
           <template v-if="selectedTreeNode && !topoSelectedRun">
-            <div class="hb-form">
-              <label class="hb-field">
-                <span>名称</span>
-                <input
-                  type="text"
-                  :value="selectedTreeNode.name"
-                  :disabled="readonly"
-                  placeholder="如 分支点 A / 顶灯 1"
-                  @change="onNodeFieldChange('name', $event)"
-                />
-              </label>
-              <label
-                v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
-                class="hb-field"
-              >
-                <span>节点类型</span>
-                <select :value="selectedTreeNode.kind" :disabled="readonly" @change="onNodeKindChange">
-                  <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
-                </select>
-              </label>
-              <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
-                <span>接插件</span>
-                <select :value="selectedTreeNode.connector" :disabled="readonly" @change="onNodeFieldChange('connector', $event)">
-                  <option value="">（未选）</option>
-                  <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
-                </select>
-              </label>
-              <label class="hb-field">
-                <span>上级节点</span>
-                <select
-                  :value="parentOf(segments, selectedTreeNode.id) ?? ''"
-                  :disabled="readonly || parentOptions.length === 0"
-                  @change="onParentChange(selectedTreeNode.id, $event)"
-                >
-                  <option value="">（作为起点）</option>
-                  <option v-for="item in parentOptions" :key="item.id" :value="item.id">{{ item.name || item.id }}</option>
-                </select>
-              </label>
-              <label class="hb-field">
-                <span>备注</span>
-                <input
-                  type="text"
-                  :value="selectedTreeNode.remark ?? ''"
-                  :disabled="readonly"
-                  @change="onNodeFieldChange('remark', $event)"
-                />
-              </label>
+            <div class="hb-node-block">
+              <div class="hb-pin-title">
+                <span>节点信息</span>
+                <em v-if="editingStructure">编辑中</em>
+              </div>
+              <div class="hb-node-body">
+                <div v-if="editingStructure" class="hb-form">
+                  <label class="hb-field">
+                    <span>名称</span>
+                    <input
+                      type="text"
+                      :value="selectedTreeNode.name"
+                      placeholder="如 分支点 A / 顶灯 1"
+                      @change="onNodeFieldChange('name', $event)"
+                    />
+                  </label>
+                  <label
+                    v-if="selectedTreeNode.kind === '接插件' || selectedTreeNode.kind === '分支点' || selectedTreeNode.kind === '过孔' || selectedTreeNode.kind === '固定点'"
+                    class="hb-field"
+                  >
+                    <span>节点类型</span>
+                    <select :value="selectedTreeNode.kind" @change="onNodeKindChange">
+                      <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
+                    </select>
+                  </label>
+                  <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
+                    <span>接插件</span>
+                    <select :value="selectedTreeNode.connector" @change="onNodeFieldChange('connector', $event)">
+                      <option value="">（未选）</option>
+                      <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
+                    </select>
+                  </label>
+                  <label class="hb-field">
+                    <span>上级节点</span>
+                    <select
+                      :value="parentOf(segments, selectedTreeNode.id) ?? ''"
+                      :disabled="parentOptions.length === 0"
+                      @change="onParentChange(selectedTreeNode.id, $event)"
+                    >
+                      <option value="">（作为起点）</option>
+                      <option v-for="item in parentOptions" :key="item.id" :value="item.id">{{ item.name || item.id }}</option>
+                    </select>
+                  </label>
+                  <label class="hb-field">
+                    <span>备注</span>
+                    <input
+                      type="text"
+                      :value="selectedTreeNode.remark ?? ''"
+                      placeholder="选填"
+                      @change="onNodeFieldChange('remark', $event)"
+                    />
+                  </label>
+                </div>
+                <div v-else class="hb-node-summary">
+                  <div class="hb-kv"><span>名称</span><b>{{ selectedTreeNode.name || selectedTreeNode.id }}</b></div>
+                  <div class="hb-kv"><span>节点类型</span><b>{{ selectedTreeNode.kind }}</b></div>
+                  <div v-if="selectedTreeNode.kind === '接插件'" class="hb-kv">
+                    <span>接插件</span><b>{{ selectedConnectorText }}</b>
+                  </div>
+                  <div class="hb-kv"><span>上级节点</span><b>{{ selectedParentText }}</b></div>
+                  <div class="hb-kv"><span>备注</span><b>{{ selectedTreeNode.remark || '—' }}</b></div>
+                </div>
+              </div>
             </div>
-            <div v-if="!readonly" class="hb-actions">
+            <div v-if="editingStructure" class="hb-actions">
               <button type="button" class="tb-btn" @click="addChildNode('分支点')">加下级分支点</button>
               <button type="button" class="tb-btn" @click="addChildNode('接插件')">加下级接插件</button>
               <button type="button" class="tb-btn hb-danger" @click="deleteSelectedNode">删除节点</button>
             </div>
-            <p class="hb-note">勾选工具栏「结构编辑」后，也可以直接把节点拖到另一个节点上改上级；连线会实时重排。</p>
+            <p v-if="!readonly" class="hb-note">
+              <template v-if="!editingStructure">
+                查看模式：{{ topoSelectedHouse ? '出线方向、' : '' }}上下级与节点信息只读；进入「结构编辑」后可修改。
+              </template>
+              <template v-else>普通拖动＝移动符号并保存位置；拖到另一节点上＝改上级。出线方向、上下级与节点信息在此修改。</template>
+            </p>
           </template>
+
+          <!-- 分支点等树节点的上下级思维导图：放在详情之后，查看态也能看，编辑态可改 -->
+          <div v-if="selectedTreeMindmap && !topoSelectedRun" class="hb-mindmap">
+            <div class="hb-mindmap-head">
+              <span>上下级</span>
+              <em>思维导图</em>
+            </div>
+            <div class="hb-mindmap-body">
+              <HarnessMindmapNode :node="selectedTreeMindmap" />
+            </div>
+          </div>
         </div>
+        <div
+          class="hb-inspector-resize hb-inspector-resize-right"
+          title="左右拖动调整检查器宽度"
+          @pointerdown="startInspectorResize($event, 'right')"
+        ></div>
       </aside>
+
+        <button
+          v-if="inspectorHidden"
+          type="button"
+          class="hb-inspector-restore"
+          title="显示检查器"
+          @click="showInspector"
+        >
+          <span class="hb-restore-grip" aria-hidden="true">⋮⋮</span>
+          检查器
+        </button>
+      </div>
     </div>
 
     <ContextMenu

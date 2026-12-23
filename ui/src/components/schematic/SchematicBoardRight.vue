@@ -3,8 +3,9 @@
  * 原理图工作台右栏：当前选中对象的检查器 + 网络链路 + 校核问题。
  * 两种视图共用这一栏，只是默认提示与网络区显示不同。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
+import { useFloatingInspector } from '../../composables/useFloatingInspector'
 import type { BoardModel, BoardNode, BoardView } from '../../ui/schematicBoard'
 import { sizeLabel } from '../../ui/schematicBoard'
 import { fuseKey, groundKey } from '../../ui/schematicBoardKeys'
@@ -30,6 +31,19 @@ const emit = defineEmits<{
   (e: 'pick-net', id: string): void
   (e: 'navigate', target: BoardNavigate): void
 }>()
+
+const floatingHostRef = ref<HTMLElement | null>(null)
+const floatingPanelRef = ref<HTMLElement | null>(null)
+const {
+  hidden: inspectorHidden,
+  dragging: inspectorDragging,
+  resizing: inspectorResizing,
+  panelStyle: inspectorPanelStyle,
+  startDrag: startInspectorDrag,
+  startResize: startInspectorResize,
+  hide: hideInspector,
+  show: showInspector
+} = useFloatingInspector({ hostRef: floatingHostRef, panelRef: floatingPanelRef }, { minWidth: 260, maxWidth: 720 })
 
 const nodeMap = computed(() => new Map(props.model.nodes.map((node) => [node.key, node])))
 const wireMap = computed(() => new Map(props.model.wires.map((wire) => [wire.id, wire])))
@@ -113,18 +127,38 @@ const overviewTip = computed(() => {
 </script>
 
 <template>
-  <aside class="board-right">
-    <div class="panel-head">
-      <strong>检查器</strong>
-      <button
-        v-if="selection"
-        type="button"
-        class="clear-btn"
-        @click="emit('pick', null)"
-      >取消选中</button>
-    </div>
+  <div ref="floatingHostRef" class="board-right-host">
+    <aside
+      v-show="!inspectorHidden"
+      ref="floatingPanelRef"
+      class="board-right"
+      :class="{ dragging: inspectorDragging, resizing: inspectorResizing }"
+      :style="inspectorPanelStyle"
+    >
+      <div
+        class="panel-resize panel-resize-left"
+        title="左右拖动调整检查器宽度"
+        @pointerdown="startInspectorResize($event, 'left')"
+      ></div>
+      <div class="panel-head" title="按住标题栏拖动检查器" @pointerdown="startInspectorDrag">
+        <strong>检查器</strong>
+        <div class="panel-head-actions">
+          <button
+            v-if="selection"
+            type="button"
+            class="clear-btn"
+            @click="emit('pick', null)"
+          >取消选中</button>
+          <button
+            type="button"
+            class="panel-hide-btn"
+            title="隐藏检查器"
+            @click="hideInspector"
+          >隐藏</button>
+        </div>
+      </div>
 
-    <div class="panel-body">
+      <div class="panel-body">
       <!-- 选中导线 -->
       <section v-if="selectedWire" class="card inspector-card" data-card="wire">
         <div class="card-kicker">导线</div>
@@ -306,8 +340,25 @@ const overviewTip = computed(() => {
           </span>
         </button>
       </section>
-    </div>
-  </aside>
+      </div>
+      <div
+        class="panel-resize panel-resize-right"
+        title="左右拖动调整检查器宽度"
+        @pointerdown="startInspectorResize($event, 'right')"
+      ></div>
+    </aside>
+
+    <button
+      v-if="inspectorHidden"
+      type="button"
+      class="floating-inspector-restore"
+      title="显示检查器"
+      @click="showInspector"
+    >
+      <span class="restore-grip" aria-hidden="true">⋮⋮</span>
+      检查器
+    </button>
+  </div>
 </template>
 
 <style scoped src="./SchematicBoardRight.css"></style>
