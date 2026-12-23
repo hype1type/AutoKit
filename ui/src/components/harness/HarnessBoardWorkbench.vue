@@ -851,13 +851,16 @@ async function setHouseExit(houseKey: string, value: string): Promise<void> {
 }
 
 // ───────────────────────────── 普通拖动：移动节点（连线自动跟随重排） ─────────────────────────────
-interface MoveDragState {
+interface MoveDragItem {
   key: string
-  startX: number
-  startY: number
   origin: SchematicPoint
   width: number
   height: number
+}
+interface MoveDragState {
+  items: MoveDragItem[]
+  startX: number
+  startY: number
   active: boolean
 }
 let moveState: MoveDragState | null = null
@@ -877,23 +880,31 @@ function onNodeMove(event: PointerEvent): void {
   suppressBlankClick = true
   const dx = (event.clientX - state.startX) / zoom.value
   const dy = (event.clientY - state.startY) / zoom.value
-  const raw: SchematicPoint = { x: state.origin.x + dx, y: state.origin.y + dy }
+  const rawUpdates: Record<string, SchematicPoint> = {}
+  const movingRects: BoardRect[] = []
+  for (const item of state.items) {
+    const raw: SchematicPoint = { x: item.origin.x + dx, y: item.origin.y + dy }
+    rawUpdates[item.key] = raw
+    movingRects.push(dragRectOf(item.key, raw, item.width, item.height))
+  }
   // 与原理图画板同一套行为：拖动中靠近其它节点的左/中/右、顶/中/底时吸附加对齐参考线；Alt 绕过。
   if (event.altKey) {
     guides.value = emptyGuides()
-    layoutPositions.value = { ...layoutPositions.value, [state.key]: raw }
+    layoutPositions.value = { ...layoutPositions.value, ...rawUpdates }
     return
   }
-  const moving = dragRectOf(state.key, raw, state.width, state.height)
+  const movingKeys = new Set(state.items.map((item) => item.key))
   const stationary = topoBoard.value.nodes
-    .filter((node) => node.key !== state.key)
+    .filter((node) => !movingKeys.has(node.key))
     .map((node) => ({ key: node.key, x: node.x, y: node.y, width: node.w, height: node.h }))
-  const snap = computeGuideSnap([moving], stationary, 6 / Math.max(0.01, zoom.value))
+  const snap = computeGuideSnap(movingRects, stationary, 6 / Math.max(0.01, zoom.value))
   guides.value = snap.guides
-  layoutPositions.value = {
-    ...layoutPositions.value,
-    [state.key]: { x: raw.x + snap.dx, y: raw.y + snap.dy }
+  const nextPositions: Record<string, SchematicPoint> = { ...layoutPositions.value }
+  for (const item of state.items) {
+    const raw = rawUpdates[item.key]
+    nextPositions[item.key] = { x: raw.x + snap.dx, y: raw.y + snap.dy }
   }
+  layoutPositions.value = nextPositions
 }
 
 function onNodeMoveUp(event: PointerEvent): void {
@@ -903,16 +914,24 @@ function onNodeMoveUp(event: PointerEvent): void {
   window.removeEventListener('pointercancel', onNodeMoveUp)
   moveState = null
   if (state?.active) {
-    const point = layoutPositions.value[state.key]
-    if (point && !event.altKey) {
+    const finalRects: BoardRect[] = []
+    const finalPoints = new Map<string, SchematicPoint>()
+    for (const item of state.items) {
+      const point = layoutPositions.value[item.key] ?? item.origin
+      finalPoints.set(item.key, point)
+      finalRects.push(dragRectOf(item.key, point, item.width, item.height))
+    }
+    if (finalRects.length > 0 && !event.altKey) {
       // 松手按 5px 网格吸附（已经有对齐参考线的轴跳过，避免把刚对齐好的位置拽走）。
-      const finalRect = dragRectOf(state.key, point, state.width, state.height)
-      const adjust = gridSnapDelta([finalRect], BOARD_GRID_STEP, guides.value.x.length > 0, guides.value.y.length > 0)
+      // 多选整组只算一次修正量，相对间距保持不变。
+      const adjust = gridSnapDelta(finalRects, BOARD_GRID_STEP, guides.value.x.length > 0, guides.value.y.length > 0)
       if (adjust.dx !== 0 || adjust.dy !== 0) {
-        layoutPositions.value = {
-          ...layoutPositions.value,
-          [state.key]: { x: point.x + adjust.dx, y: point.y + adjust.dy }
+        const nextPositions: Record<string, SchematicPoint> = { ...layoutPositions.value }
+        for (const item of state.items) {
+          const point = finalPoints.get(item.key) ?? item.origin
+          nextPositions[item.key] = { x: point.x + adjust.dx, y: point.y + adjust.dy }
         }
+        layoutPositions.value = nextPositions
       }
     }
     guides.value = emptyGuides()
@@ -956,18 +975,26 @@ function cancelNodeMove(): void {
 }
 
 function startMoveNode(key: string, event: PointerEvent): void {
-  const node = nodeByKey.value.get(key)
-  if (!node) return
+  const keys = selectedNodeKeys.value.includes(key) ? selectedNodeKeys.value : [key]
+  const items: MoveDragItem[] = []
+  for (const itemKey of keys) {
+    const node = nodeByKey.value.get(itemKey)
+    if (!node) continue
+    items.push({
+      key: itemKey,
+      origin: { x: node.cx, y: node.cy },
+      width: node.w,
+      height: node.h
+    })
+  }
+  if (items.length === 0) return
   suppressBlankClick = true
   dragFrame.value = liveFrame.value
   guides.value = emptyGuides()
   moveState = {
-    key,
+    items,
     startX: event.clientX,
     startY: event.clientY,
-    origin: { x: node.cx, y: node.cy },
-    width: node.w,
-    height: node.h,
     active: false
   }
   window.addEventListener('pointermove', onNodeMove)
@@ -1147,7 +1174,19 @@ function onLayerNodePointerDown(payload: { key: string; event: PointerEvent }): 
   if (event.shiftKey || marqueeMode.value) return
   event.preventDefault()
   contextMenu.value = null
-  selectNodeByKey(key, true)
+  const node = nodeByKey.value.get(key)
+  const keepMulti = selectedNodeKeys.value.length > 1 && selectedNodeKeys.value.includes(key)
+  if (keepMulti) {
+    // 按住多选里的任一节点拖动：保留整个选区，只把按下的节点作为主选中给检查器。
+    selectedNodeKeys.value = [...selectedNodeKeys.value.filter((item) => item !== key), key]
+    selectedEdgeId.value = ''
+    selectedPinKey.value = ''
+    clearTraceUnlessLocked()
+    selection.value = { kind: 'node', key }
+    if (node?.kind === 'connector') emit('pick', node.id)
+  } else {
+    selectNodeByKey(key, true)
+  }
   if (editStructure.value && !props.readonly && treeIdOfNodeKey(key) !== '') {
     startDiagramReparent(key, event)
     return

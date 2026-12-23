@@ -3,8 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
-import { harnessTree, harnessWires } from '../src/api/harness'
-import { uiExtraSet } from '../src/api/uiExtra'
+import { harnessTree, harnessWires, loadHarness } from '../src/api/harness'
+import { uiExtraGet, uiExtraSet } from '../src/api/uiExtra'
 
 const connectors = [
   {
@@ -89,6 +89,7 @@ const stubs = {
   SchematicBoardMinimap: true,
   SchematicBoardRulers: true,
   HarnessSchematicLayer: {
+    name: 'HarnessSchematicLayer',
     props: [
       'board',
       'frame',
@@ -106,7 +107,7 @@ const stubs = {
       'dragGhost'
     ],
     template:
-      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-mode="wireMode"></g>'
+      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-selected="(selectedKeys || []).join(\',\')" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-mode="wireMode"></g>'
   }
 }
 
@@ -393,6 +394,80 @@ describe('线束图画板工作台', () => {
     expect(spliceSection.find('.hb-row').classes()).toContain('active')
     expect(wrapper.find('.hb-card-kicker').text()).toContain('并接点')
     expect(wrapper.find('.hb-card-title').text()).toContain('J1')
+  })
+
+  it('框选多选后拖动任一节点，整组一起平移并保持多选和连线重排', async () => {
+    fakeResizeObserver()
+    vi.mocked(loadHarness).mockResolvedValueOnce({
+      id: 'h-1',
+      code: 'H01',
+      name: '主线束',
+      connectors: [
+        connectors[0],
+        { ...connectors[0], id: 'c-2', code: 'HX02', name: '尾灯' }
+      ],
+      pins: [],
+      drawings: [],
+      drawingProps: {},
+      revisions: []
+    } as never)
+    vi.mocked(uiExtraGet).mockResolvedValueOnce({
+      positions: {
+        'house:c-1': { x: 100, y: 100 },
+        'house:c-2': { x: 300, y: 200 }
+      }
+    } as never)
+    vi.mocked(uiExtraSet).mockClear()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layer = () => wrapper.find('.diagram-layer-stub')
+    expect(Number(layer().attributes('data-houses'))).toBe(2)
+
+    // Ctrl+A 选中全部接插件
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }))
+    await nextTick()
+    expect(layer().attributes('data-selected')).toBe('house:c-1,house:c-2')
+
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('node-pointerdown', {
+      key: 'house:c-1',
+      event: {
+        button: 0,
+        shiftKey: false,
+        altKey: false,
+        clientX: 200,
+        clientY: 200,
+        preventDefault(): void {}
+      }
+    })
+    await nextTick()
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 237, clientY: 223, altKey: true }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 237, clientY: 223, altKey: true }))
+    await nextTick()
+    await flushPromises()
+
+    const saved = vi.mocked(uiExtraSet).mock.calls.at(-1)?.[1] as {
+      positions?: Record<string, { x: number; y: number }>
+    }
+    expect(saved?.positions).toBeTruthy()
+    const p1 = saved.positions!['house:c-1']
+    const p2 = saved.positions!['house:c-2']
+    expect(p1).toBeTruthy()
+    expect(p2).toBeTruthy()
+    // 两个节点平移量一致，且确实移动了
+    expect(p1.x - 100).toBeCloseTo(p2.x - 300, 3)
+    expect(p1.y - 100).toBeCloseTo(p2.y - 200, 3)
+    expect(Math.abs(p1.x - 100) + Math.abs(p1.y - 100)).toBeGreaterThan(0)
+    // 拖动后多选状态仍在
+    expect(layer().attributes('data-selected')).toContain('house:c-1')
+    expect(layer().attributes('data-selected')).toContain('house:c-2')
+    wrapper.unmount()
   })
 
   it('锁定显示后，选中节点与切换导线都不改变当前单线追踪状态', async () => {
