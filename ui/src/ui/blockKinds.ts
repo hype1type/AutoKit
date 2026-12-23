@@ -18,6 +18,7 @@ import type { BlockDef } from '../api/pages'
 import { bomStateKey } from './bomViewState'
 import AttachField from '../components/pages/AttachField.vue'
 import BomField from '../components/pages/BomField.vue'
+import Harness3DField from '../components/pages/Harness3DField.vue'
 import CatiaField from '../components/pages/CatiaField.vue'
 import CopyField from '../components/pages/CopyField.vue'
 import GroupField from '../components/pages/GroupField.vue'
@@ -187,6 +188,15 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
     })
   },
 
+  三维线束: {
+    component: Harness3DField,
+    props: (block, ctx) => ({
+      modelValue: ctx.blockOf(block.键),
+      readonly: ctx.readonly || undefined,
+      print: ctx.printing || undefined,
+      'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
+    })
+  },
   标准件: {
     component: PartsField,
     props: (block, ctx) => ({
@@ -287,3 +297,4 @@ export function specialField(kind: string): SpecialField | undefined {
  * 块组件，放在一起就成环。
  */
 export { COPY_EXCLUDED, TEXT_KINDS, TITLE_EXCLUDED } from './textKinds'
+

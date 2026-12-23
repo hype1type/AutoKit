@@ -1,0 +1,996 @@
+//! 读 CATIA **当前激活产品**里的三维线束（Electrical Harness Installation）。
+//!
+//! 结构是 CATIA 定死的四层：几何线束 → 多分支 → 分支 → 束段。这里只负责
+//! 从产品树 / `Publications` 里把节点和束段电气属性原样读出来，层级校验与
+//! 长度汇总在 `carre_core::harness3d`（纯逻辑，有单测）。
+//!
+//! 读取策略：
+//! * 几何线束、多分支优先读 `Product.Products` 里的产品节点；
+//! * 多分支下面的分支 / 束段，V5 的规范树常把它们挂在 `Publications` 下，所以
+//!   `Products` 里找不到分支时再按 `Publication.Name`（`Branchable*` /
+//!   `Bundle Segment*`）成组，并通过 `Publication.Valuation` 取对象读属性；
+//! * 零件号：几何线束 / 多分支走 `Product.PartNumber → ReferenceProduct →
+//!   文件名去后缀`；分支 / 束段只认自身 `PartNumber`，读不到留空让界面按示例
+//!   名称显示（不拿父级文件名硬顶，避免所有束段共用一个编号）；
+//! * 电气属性（直径 / 创造模式 / 弯曲半径 / 长度 / 灵活度）从三个地方探测：
+//!   对象直接属性 → 对象 `Parameters` → 多分支零件根参数表。读不到就留空并在
+//!   警告里报告缺了哪几项，**绝不编造值**。
+//!
+//! 同步 COM 调用，调用方必须在后台线程（见 `commands/harness3d.rs`）。
+
+use windows::Win32::System::Com::{IDispatch, DISPATCH_METHOD, DISPATCH_PROPERTYGET};
+use windows::Win32::System::Variant::{
+    VARIANT, VT_BSTR, VT_DISPATCH, VT_I2, VT_I4, VT_R4, VT_R8,
+};
+
+use carre_core::harness3d::{Level, RawNode};
+
+use crate::catia::Harness3DSnapshot;
+
+use super::bom::{file_stem_of, int_of, invoke, item_at, master_path_stem, name_of, text_of};
+
+const MAX_DEPTH: usize = 16;
+const MAX_NODES: usize = 20_000;
+
+const DIAMETER_NAMES: &[&str] = &[
+    "Elec_Diameter",
+    "Elec_DiameterOUT",
+    "Elec_Computed_Diameter",
+];
+const MODE_NAMES: &[&str] = &[
+    "Elec_Creation_Mode",
+    "Elec_CreationMode",
+    "Elec_CreationModeOUT",
+    "Elec_Construction_Mode",
+    "Creation_Mode",
+];
+const BEND_NAMES: &[&str] = &[
+    "Elec_Bend_Radius",
+    "Elec_BendRadius",
+    "Elec_Computed_Bend_Radius",
+    "Elec_BendRadiusOUT",
+];
+const LENGTH_NAMES: &[&str] = &[
+    "Elec_LengthOUT",
+    "Elec_Length",
+    "Elec_Computed_Length",
+    "Length",
+];
+const FLEX_NAMES: &[&str] = &[
+    "Elec_Flexibility",
+    "Elec_FlexibilityOUT",
+    "Elec_Flex",
+    "Elec_FlexibilityValue",
+    "Elec_FlexibilityRatio",
+    "Flexibility",
+];
+
+pub fn read() -> Result<Harness3DSnapshot, String> {
+    let _scope = super::ComScope::new()?;
+    let app = super::catia_app()?;
+    let doc = super::property_object(&app, "ActiveDocument").map_err(|_| {
+        "CATIA 里没有打开的文档。\n先在 CATIA 里打开包含几何线束的装配（.CATProduct）".to_string()
+    })?;
+    let file = text_of(&doc, "Name").unwrap_or_default();
+    if !file.to_lowercase().ends_with(".catproduct") {
+        let what = if file.is_empty() {
+            "未命名文档".to_string()
+        } else {
+            file
+        };
+        return Err(format!(
+            "当前激活的是「{what}」，不是产品（.CATProduct）。\n三维线束结构在几何线束所在的产品文档里，先切到装配再读。"
+        ));
+    }
+    let root = super::property_object(&doc, "Product")
+        .map_err(|_| format!("这个文档读不到产品结构：{file}"))?;
+
+    crate::log_info!("读三维线束：{file}");
+    let mut walk = Walk::default();
+    let mut roots = walk.find_bundles(&root, 0);
+    if roots.is_empty() {
+        // 兜底：当前文档本身就是多分支（有的用户会直接打开 Multi-Branchable 的 CATPart）
+        let reference = super::property_object(&root, "ReferenceProduct").ok();
+        let name = name_of(&root, reference.as_ref());
+        let label = format!("{name} {}", text_of(&root, "PartNumber").unwrap_or_default());
+        if Level::classify(&label) == Some(Level::MultiBranch) {
+            let stem = carre_core::bom::document_stem(&file);
+            let multi = walk.read_multi(&root, reference.as_ref(), &name, "", 0);
+            roots.push(RawNode::new(Level::GeometricalBundle, stem, "").with_children(vec![multi]));
+            walk.warnings.push(
+                "当前文档本身是多分支（Multi-Branchable），已补一层几何线束便于按四层展示"
+                    .to_string(),
+            );
+        }
+    }
+    if roots.is_empty() {
+        walk.warnings.push(
+            "当前激活产品里没有找到 Geometrical Bundle（几何线束）。\n请确认打开的是电气线束装配，且几何线束不是藏在未展开/脱载的引用里。"
+                .to_string(),
+        );
+    }
+
+    for line in &walk.trace {
+        crate::log_info!("三维线束诊断：{line}");
+    }
+    crate::log_info!(
+        "读三维线束完成：{} 个几何线束，{} 个束段",
+        roots.len(),
+        walk.segments
+    );
+    let mut warnings = walk.attr_warnings();
+    warnings.append(&mut walk.warnings);
+    Ok(Harness3DSnapshot {
+        product: file,
+        roots,
+        warnings,
+    })
+}
+
+#[derive(Default)]
+struct Walk {
+    visited: usize,
+    segments: usize,
+    got_diameter: usize,
+    got_mode: usize,
+    got_bend: usize,
+    got_length: usize,
+    got_flex: usize,
+    /// 完全读不到任何属性的束段样例（最多 3 个）
+    empty_samples: Vec<String>,
+    /// 诊断信息：写日志，也在「一个属性都没读到」时进警告
+    trace: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl Walk {
+    fn attr_warnings(&self) -> Vec<String> {
+        let mut list = Vec::new();
+        if self.segments == 0 {
+            return list;
+        }
+        let missing = [
+            ("直径", self.got_diameter),
+            ("创造模式", self.got_mode),
+            ("弯曲半径", self.got_bend),
+            ("长度", self.got_length),
+            ("灵活度", self.got_flex),
+        ];
+        let missing_text: Vec<String> = missing
+            .iter()
+            .filter_map(|(name, got)| {
+                let lack = self.segments.saturating_sub(*got);
+                (lack > 0).then(|| format!("{name}缺 {lack} 段"))
+            })
+            .collect();
+        if !missing_text.is_empty() {
+            list.push(format!(
+                "{} 个束段中有电气属性没读到：{}。读不到的项目留空（不编造值）；若 CATIA 属性框里明明有值，请把这条诊断发给开发者定位属性名。",
+                self.segments,
+                missing_text.join("、")
+            ));
+        }
+        if self.got_diameter + self.got_mode + self.got_bend + self.got_length + self.got_flex == 0 {
+            list.push(format!(
+                "所有束段的电气属性都读不到（如 {}）。已尝试直接属性、对象 Parameters、零件根 Parameters；请在 CATIA 里更新/计算一次线束后重读。",
+                self.empty_samples.join("、")
+            ));
+        }
+        list
+    }
+
+    fn note_trace(&mut self, line: String) {
+        if self.trace.len() < 6 {
+            self.trace.push(line);
+        }
+    }
+
+    fn find_bundles(&mut self, item: &IDispatch, depth: usize) -> Vec<RawNode> {
+        if depth > MAX_DEPTH || self.visited >= MAX_NODES {
+            self.warnings
+                .push("产品树层级过深或节点过多，更深处未继续查找几何线束".to_string());
+            return Vec::new();
+        }
+        self.visited += 1;
+        let reference = super::property_object(item, "ReferenceProduct").ok();
+        let name = name_of(item, reference.as_ref());
+        let part_number = product_number(item, reference.as_ref(), &name, true);
+        let label = format!("{name} {part_number}");
+        match Level::classify(&label) {
+            Some(Level::GeometricalBundle) => {
+                return vec![self.read_geo(item, reference.as_ref(), &name, &part_number, depth)];
+            }
+            Some(Level::MultiBranch) => {
+                // 根产品本身是多分支：交给上层兜底逻辑处理
+                return Vec::new();
+            }
+            Some(Level::Branch) | Some(Level::Segment) => return Vec::new(),
+            None => {}
+        }
+        let mut out = Vec::new();
+        for child in product_children(item) {
+            out.extend(self.find_bundles(&child, depth + 1));
+        }
+        out
+    }
+
+    fn read_geo(
+        &mut self,
+        item: &IDispatch,
+        _reference: Option<&IDispatch>,
+        name: &str,
+        part_number: &str,
+        depth: usize,
+    ) -> RawNode {
+        let mut children = Vec::new();
+        for child in product_children(item) {
+            self.collect_multis(&child, depth + 1, &mut children);
+        }
+        if children.is_empty() {
+            self.warnings.push(format!(
+                "几何线束「{}」下面没有找到多分支（Multi-Branchable）产品节点",
+                name.trim()
+            ));
+        }
+        RawNode::new(Level::GeometricalBundle, name, part_number).with_children(children)
+    }
+
+    fn collect_multis(&mut self, item: &IDispatch, depth: usize, out: &mut Vec<RawNode>) {
+        if depth > MAX_DEPTH || self.visited >= MAX_NODES {
+            return;
+        }
+        self.visited += 1;
+        let reference = super::property_object(item, "ReferenceProduct").ok();
+        let name = name_of(item, reference.as_ref());
+        let part_number = product_number(item, reference.as_ref(), &name, true);
+        match Level::classify(&format!("{name} {part_number}")) {
+            Some(Level::MultiBranch) => {
+                out.push(self.read_multi(item, reference.as_ref(), &name, &part_number, depth));
+            }
+            Some(Level::GeometricalBundle) | Some(Level::Branch) | Some(Level::Segment) => {}
+            None => {
+                // 中间可能有产品分组节点，继续往下找（连接器等没有线束子件，不会命中）
+                for child in product_children(item) {
+                    self.collect_multis(&child, depth + 1, out);
+                }
+            }
+        }
+    }
+
+    fn read_multi(
+        &mut self,
+        item: &IDispatch,
+        reference: Option<&IDispatch>,
+        name: &str,
+        part_number: &str,
+        depth: usize,
+    ) -> RawNode {
+        let params = collect_param_map(item, reference);
+        let mut branches = Vec::new();
+        for child in product_children(item) {
+            self.collect_branches(&child, depth + 1, &params, &mut branches);
+        }
+        if branches.is_empty() {
+            branches = self.read_branches_from_publications(item, reference, &params);
+        }
+        if branches.is_empty() {
+            self.warnings.push(format!(
+                "多分支「{}」下面没有找到分支/束段（已检查产品子件与 Publications）",
+                name.trim()
+            ));
+        }
+        RawNode::new(Level::MultiBranch, name, part_number).with_children(branches)
+    }
+
+    fn collect_branches(
+        &mut self,
+        item: &IDispatch,
+        depth: usize,
+        params: &ParamMap,
+        out: &mut Vec<RawNode>,
+    ) {
+        if depth > MAX_DEPTH || self.visited >= MAX_NODES {
+            return;
+        }
+        self.visited += 1;
+        let reference = super::property_object(item, "ReferenceProduct").ok();
+        let name = name_of(item, reference.as_ref());
+        let part_number = product_number(item, reference.as_ref(), &name, false);
+        match Level::classify(&format!("{name} {part_number}")) {
+            Some(Level::Branch) => {
+                let mut segments = Vec::new();
+                for child in product_children(item) {
+                    self.collect_segments(&child, depth + 1, params, &mut segments);
+                }
+                out.push(
+                    RawNode::new(Level::Branch, &name, &part_number).with_children(segments),
+                );
+            }
+            Some(Level::MultiBranch) | Some(Level::GeometricalBundle) | Some(Level::Segment) => {}
+            None => {
+                for child in product_children(item) {
+                    self.collect_branches(&child, depth + 1, params, out);
+                }
+            }
+        }
+    }
+
+    fn collect_segments(
+        &mut self,
+        item: &IDispatch,
+        depth: usize,
+        params: &ParamMap,
+        out: &mut Vec<RawNode>,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let reference = super::property_object(item, "ReferenceProduct").ok();
+        let name = name_of(item, reference.as_ref());
+        let part_number = product_number(item, reference.as_ref(), &name, false);
+        match Level::classify(&format!("{name} {part_number}")) {
+            Some(Level::Segment) => {
+                let mut segment = RawNode::new(Level::Segment, &name, &part_number);
+                self.read_segment_attrs(item, reference.as_ref(), &name, params, &mut segment);
+                out.push(segment);
+            }
+            Some(Level::Branch) => {
+                for child in product_children(item) {
+                    self.collect_segments(&child, depth + 1, params, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn read_branches_from_publications(
+        &mut self,
+        item: &IDispatch,
+        reference: Option<&IDispatch>,
+        params: &ParamMap,
+    ) -> Vec<RawNode> {
+        let pubs = match publications_of(item, reference) {
+            Some(pubs) => pubs,
+            None => {
+                self.note_trace("Publications 取不到（产品或引用件都没有 Publications）".to_string());
+                return Vec::new();
+            }
+        };
+        let count = int_of(&pubs, "Count").unwrap_or(0).clamp(0, 5_000);
+        let mut branches: Vec<RawNode> = Vec::new();
+        let mut seen = 0usize;
+        for index in 1..=count {
+            let Ok(pub_item) = item_at(&pubs, index) else {
+                continue;
+            };
+            let pub_name = text_of(&pub_item, "Name")
+                .map(|name| name.trim().to_string())
+                .unwrap_or_default();
+            let Some(level) = Level::classify(&pub_name) else {
+                continue;
+            };
+            if !matches!(level, Level::Branch | Level::Segment) {
+                continue;
+            }
+            seen += 1;
+            let valuation = publication_value(&pub_item);
+            match level {
+                Level::Branch => {
+                    let pn = valuation
+                        .as_ref()
+                        .and_then(direct_part_number)
+                        .unwrap_or_default();
+                    branches.push(RawNode::new(Level::Branch, &pub_name, pn));
+                }
+                Level::Segment => {
+                    let pn = valuation
+                        .as_ref()
+                        .and_then(direct_part_number)
+                        .unwrap_or_default();
+                    let mut segment = RawNode::new(Level::Segment, &pub_name, pn);
+                    if let Some(feature) = valuation.as_ref() {
+                        self.read_segment_attrs(
+                            feature,
+                            None,
+                            &pub_name,
+                            params,
+                            &mut segment,
+                        );
+                    } else {
+                        self.record_empty_segment(&pub_name, "Valuation 取不到对象");
+                    }
+                    if let Some(branch) = branches.last_mut() {
+                        branch.children.push(segment);
+                    } else {
+                        // 没有先碰到 Branchable：按束段名推出所属分支，保证四层结构不丢段
+                        let branch_name = implied_branch_name(&pub_name);
+                        let mut branch = RawNode::new(Level::Branch, branch_name, "");
+                        branch.children.push(segment);
+                        branches.push(branch);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if seen == 0 {
+            self.note_trace(format!(
+                "Publications 共 {count} 个，但没有 Branchable / Bundle Segment 发布的条目"
+            ));
+        }
+        branches
+    }
+
+    fn record_empty_segment(&mut self, name: &str, reason: &str) {
+        self.segments += 1;
+        if self.empty_samples.len() < 3 {
+            self.empty_samples.push(format!("{}（{reason}）", name.trim()));
+        }
+        self.note_trace(format!("{}：电气属性对象取不到（{reason}）", name.trim()));
+    }
+
+    fn read_segment_attrs(
+        &mut self,
+        obj: &IDispatch,
+        reference: Option<&IDispatch>,
+        name: &str,
+        params: &ParamMap,
+        segment: &mut RawNode,
+    ) {
+        self.segments += 1;
+        let diameter = measure_attr(obj, reference, DIAMETER_NAMES, name, params, "直径");
+        let bend = measure_attr(obj, reference, BEND_NAMES, name, params, "弯曲半径");
+        let length = measure_attr(obj, reference, LENGTH_NAMES, name, params, "长度");
+        let mode = text_attr(obj, reference, MODE_NAMES, name, params, "创造模式");
+        let flex = text_attr(obj, reference, FLEX_NAMES, name, params, "灵活度");
+
+        if diameter.is_some() {
+            self.got_diameter += 1;
+        }
+        if bend.is_some() {
+            self.got_bend += 1;
+        }
+        if length.is_some() {
+            self.got_length += 1;
+        }
+        if mode.is_some() {
+            self.got_mode += 1;
+        }
+        if flex.is_some() {
+            self.got_flex += 1;
+        }
+        if diameter.is_none() && bend.is_none() && length.is_none() && mode.is_none() && flex.is_none()
+        {
+            self.record_empty_segment(name, "直接属性/Parameters 都未命中");
+        } else if self.trace.len() < 3 {
+            self.note_trace(format!(
+                "{}：直径={:?}，弯曲半径={:?}，长度={:?}，模式={:?}，灵活度={:?}",
+                name.trim(),
+                diameter,
+                bend,
+                length,
+                mode,
+                flex
+            ));
+        }
+        segment.diameter_mm = diameter;
+        segment.bend_radius_mm = bend;
+        segment.length_mm = length;
+        segment.creation_mode = mode;
+        segment.flexibility = flex;
+    }
+}
+
+fn product_children(item: &IDispatch) -> Vec<IDispatch> {
+    let Ok(products) = super::property_object(item, "Products") else {
+        return Vec::new();
+    };
+    let count = int_of(&products, "Count").unwrap_or(0).clamp(0, 5_000);
+    let mut out = Vec::with_capacity(count as usize);
+    for index in 1..=count {
+        if let Ok(child) = item_at(&products, index) {
+            out.push(child);
+        }
+    }
+    out
+}
+
+/// 产品零件号：自身 `PartNumber` → 引用件 `PartNumber` →（可选）文件名去后缀。
+fn product_number(
+    item: &IDispatch,
+    reference: Option<&IDispatch>,
+    _name: &str,
+    allow_stem: bool,
+) -> String {
+    if let Some(text) = text_of(item, "PartNumber") {
+        let text = text.trim();
+        if !text.is_empty() {
+            return text.to_string();
+        }
+    }
+    if let Some(reference) = reference {
+        if let Some(text) = text_of(reference, "PartNumber") {
+            let text = text.trim();
+            if !text.is_empty() {
+                return text.to_string();
+            }
+        }
+        if allow_stem {
+            if let Some(stem) = file_stem_of(reference) {
+                return stem;
+            }
+        }
+    }
+    if allow_stem {
+        if let Some(stem) = master_path_stem(item) {
+            return stem;
+        }
+    }
+    String::new()
+}
+
+/// 发布特征自身的零件号：只认直接 `PartNumber`，读不到就空着（界面用示例名称）。
+fn direct_part_number(feature: &IDispatch) -> Option<String> {
+    let text = text_of(feature, "PartNumber")?;
+    let text = text.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
+    }
+}
+
+/// `Bundle Segment1.2` / `Bundle Segment1` → `Branchable1`（没有 Branch 发布时的兜底）。
+fn implied_branch_name(segment_name: &str) -> String {
+    let mut digits = String::new();
+    for ch in segment_name.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else if !digits.is_empty() {
+            break;
+        }
+    }
+    if digits.is_empty() {
+        "分支".to_string()
+    } else {
+        format!("Branchable{digits}")
+    }
+}
+
+// ------------------------------------------------------------------ Publications
+
+fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
+    if let Ok(collection) = super::property_object(item, "Publications") {
+        if int_of(&collection, "Count").unwrap_or(0) > 0 {
+            return Some(collection);
+        }
+    }
+    if let Some(reference) = reference {
+        if let Ok(collection) = super::property_object(reference, "Publications") {
+            if int_of(&collection, "Count").unwrap_or(0) > 0 {
+                return Some(collection);
+            }
+        }
+        if let Ok(parent) = super::property_object(reference, "Parent") {
+            if let Ok(part) = super::property_object(&parent, "Part") {
+                if let Ok(collection) = super::property_object(&part, "Publications") {
+                    if int_of(&collection, "Count").unwrap_or(0) > 0 {
+                        return Some(collection);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn publication_value(pub_item: &IDispatch) -> Option<IDispatch> {
+    if let Ok(object) = super::property_object(pub_item, "Valuation") {
+        return Some(object);
+    }
+    if let Ok(object) = super::property_object(pub_item, "Value") {
+        return Some(object);
+    }
+    for method in ["GetValuation", "ValuationObject"] {
+        if let Ok(value) = invoke(pub_item, method, DISPATCH_METHOD, Vec::new()) {
+            if let Some(object) = variant_object(&value) {
+                return Some(object);
+            }
+        }
+    }
+    None
+}
+
+fn variant_object(value: &VARIANT) -> Option<IDispatch> {
+    unsafe {
+        let inner = &*value.Anonymous.Anonymous;
+        if !inner.vt.contains(VT_DISPATCH) {
+            return None;
+        }
+        let dispatch: &Option<IDispatch> = &inner.Anonymous.pdispVal;
+        dispatch.clone()
+    }
+}
+
+// ------------------------------------------------------------------ 属性读取
+
+#[derive(Clone, Debug)]
+struct ParamVal {
+    text: String,
+    number: Option<f64>,
+}
+
+#[derive(Default)]
+struct ParamMap {
+    entries: Vec<(String, String, ParamVal)>,
+}
+
+impl ParamMap {
+    fn lookup(&self, segment: &str, tokens: &[&str]) -> Option<&ParamVal> {
+        let seg_key = normalize_key(segment);
+        let token_keys: Vec<String> = tokens.iter().map(|token| normalize_key(token)).collect();
+        let mut loose: Option<&ParamVal> = None;
+        let mut loose_count = 0usize;
+        for (key, _raw, value) in &self.entries {
+            if !token_keys.iter().any(|token| key.contains(token)) {
+                continue;
+            }
+            if !seg_key.is_empty() && key.contains(&seg_key) {
+                return Some(value);
+            }
+            loose = Some(value);
+            loose_count += 1;
+        }
+        if loose_count == 1 {
+            loose
+        } else {
+            None
+        }
+    }
+}
+
+fn normalize_key(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn collect_param_map(item: &IDispatch, reference: Option<&IDispatch>) -> ParamMap {
+    let Some(parameters) = find_parameters(item, reference) else {
+        return ParamMap::default();
+    };
+    let count = int_of(&parameters, "Count").unwrap_or(0).clamp(0, 3_000);
+    let mut map = ParamMap::default();
+    for index in 1..=count {
+        let Ok(param) = item_at(&parameters, index) else {
+            continue;
+        };
+        let Some(name) = text_of(&param, "Name") else {
+            continue;
+        };
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let text = text_of(&param, "ValueAsString").unwrap_or_default();
+        let number = invoke(&param, "Value", DISPATCH_PROPERTYGET, Vec::new())
+            .ok()
+            .and_then(|value| scalar_number(&value, 0));
+        map.entries
+            .push((normalize_key(&name), name, ParamVal { text, number }));
+    }
+    map
+}
+
+fn find_parameters(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
+    if let Ok(parameters) = super::property_object(item, "Parameters") {
+        return Some(parameters);
+    }
+    if let Some(reference) = reference {
+        if let Ok(parameters) = super::property_object(reference, "Parameters") {
+            return Some(parameters);
+        }
+        if let Ok(parent) = super::property_object(reference, "Parent") {
+            if let Ok(part) = super::property_object(&parent, "Part") {
+                if let Ok(parameters) = super::property_object(&part, "Parameters") {
+                    return Some(parameters);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 对象本身 + 引用件的直接属性、对象 Parameters、零件根 Parameters 四路探测。
+fn measure_attr(
+    obj: &IDispatch,
+    reference: Option<&IDispatch>,
+    names: &[&str],
+    segment: &str,
+    params: &ParamMap,
+    label: &str,
+) -> Option<f64> {
+    if let Some(value) = direct_measure(obj, names) {
+        return Some(value);
+    }
+    if let Some(reference) = reference {
+        if let Some(value) = direct_measure(reference, names) {
+            return Some(value);
+        }
+    }
+    if let Some(value) = param_measure(obj, names) {
+        return Some(value);
+    }
+    if let Some(value) = param_measure_from_map(params, segment, names) {
+        return Some(value);
+    }
+    let _ = label;
+    None
+}
+
+fn text_attr(
+    obj: &IDispatch,
+    reference: Option<&IDispatch>,
+    names: &[&str],
+    segment: &str,
+    params: &ParamMap,
+    label: &str,
+) -> Option<String> {
+    if let Some(value) = direct_text(obj, names) {
+        return Some(value);
+    }
+    if let Some(reference) = reference {
+        if let Some(value) = direct_text(reference, names) {
+            return Some(value);
+        }
+    }
+    if let Some(value) = param_text(obj, names) {
+        return Some(value);
+    }
+    if let Some(value) = params.lookup(segment, names) {
+        let text = value.text.trim();
+        if !text.is_empty() {
+            return Some(text.to_string());
+        }
+        if let Some(number) = value.number {
+            return Some(format_number(number));
+        }
+    }
+    let _ = label;
+    None
+}
+
+fn direct_measure(obj: &IDispatch, names: &[&str]) -> Option<f64> {
+    for name in names {
+        for flags in [DISPATCH_PROPERTYGET, DISPATCH_METHOD] {
+            if let Ok(value) = invoke(obj, name, flags, Vec::new()) {
+                if let Some(number) = measure_from_variant(&value, 0) {
+                    return Some(number);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn direct_text(obj: &IDispatch, names: &[&str]) -> Option<String> {
+    for name in names {
+        for flags in [DISPATCH_PROPERTYGET, DISPATCH_METHOD] {
+            if let Ok(value) = invoke(obj, name, flags, Vec::new()) {
+                if let Some(text) = text_from_variant(&value, 0) {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn param_measure(obj: &IDispatch, names: &[&str]) -> Option<f64> {
+    let parameters = super::property_object(obj, "Parameters").ok()?;
+    for name in names {
+        if let Some(param) = param_by_name(&parameters, name) {
+            if let Ok(value) = invoke(&param, "Value", DISPATCH_PROPERTYGET, Vec::new()) {
+                if let Some(number) = measure_from_variant(&value, 0) {
+                    return Some(number);
+                }
+            }
+            if let Some(text) = text_of(&param, "ValueAsString") {
+                if let Some(number) = parse_measure_mm(&text) {
+                    return Some(number);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn param_text(obj: &IDispatch, names: &[&str]) -> Option<String> {
+    let parameters = super::property_object(obj, "Parameters").ok()?;
+    for name in names {
+        if let Some(param) = param_by_name(&parameters, name) {
+            if let Some(text) = text_of(&param, "ValueAsString") {
+                let text = text.trim();
+                if !text.is_empty() {
+                    return Some(text.to_string());
+                }
+            }
+            if let Ok(value) = invoke(&param, "Value", DISPATCH_PROPERTYGET, Vec::new()) {
+                if let Some(text) = text_from_variant(&value, 0) {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn param_by_name(parameters: &IDispatch, name: &str) -> Option<IDispatch> {
+    for method in ["Item", "GetItem"] {
+        let Ok(value) = invoke(
+            parameters,
+            method,
+            DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+            vec![super::var_bstr(name)],
+        ) else {
+            continue;
+        };
+        if let Some(object) = variant_object(&value) {
+            return Some(object);
+        }
+    }
+    None
+}
+
+fn param_measure_from_map(params: &ParamMap, segment: &str, names: &[&str]) -> Option<f64> {
+    let value = params.lookup(segment, names)?;
+    let text = value.text.trim();
+    if !text.is_empty() {
+        if let Some(number) = parse_measure_mm(text) {
+            return Some(number);
+        }
+    }
+    value.number.map(|number| number * 1000.0)
+}
+
+fn measure_from_variant(value: &VARIANT, depth: usize) -> Option<f64> {
+    if depth > 2 {
+        return None;
+    }
+    unsafe {
+        let inner = &*value.Anonymous.Anonymous;
+        if inner.vt.contains(VT_R8) {
+            return Some(inner.Anonymous.dblVal * 1000.0);
+        }
+        if inner.vt.contains(VT_R4) {
+            return Some(f64::from(inner.Anonymous.fltVal) * 1000.0);
+        }
+        if inner.vt.contains(VT_I4) {
+            return Some(f64::from(inner.Anonymous.lVal) * 1000.0);
+        }
+        if inner.vt.contains(VT_I2) {
+            return Some(f64::from(inner.Anonymous.iVal) * 1000.0);
+        }
+        if inner.vt.contains(VT_BSTR) {
+            let text = inner.Anonymous.bstrVal.to_string();
+            return parse_measure_mm(&text);
+        }
+        if inner.vt.contains(VT_DISPATCH) {
+            let dispatch: &Option<IDispatch> = &inner.Anonymous.pdispVal;
+            let object = dispatch.clone()?;
+            for name in ["ValueAsString", "Value"] {
+                if let Ok(nested) = invoke(&object, name, DISPATCH_PROPERTYGET, Vec::new()) {
+                    if let Some(number) = measure_from_variant(&nested, depth + 1) {
+                        return Some(number);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn text_from_variant(value: &VARIANT, depth: usize) -> Option<String> {
+    if depth > 2 {
+        return None;
+    }
+    unsafe {
+        let inner = &*value.Anonymous.Anonymous;
+        if inner.vt.contains(VT_BSTR) {
+            let text = inner.Anonymous.bstrVal.to_string();
+            let text = text.trim();
+            return (!text.is_empty()).then(|| text.to_string());
+        }
+        if inner.vt.contains(VT_R8) {
+            return Some(format_number(inner.Anonymous.dblVal));
+        }
+        if inner.vt.contains(VT_R4) {
+            return Some(format_number(f64::from(inner.Anonymous.fltVal)));
+        }
+        if inner.vt.contains(VT_I4) {
+            return Some(inner.Anonymous.lVal.to_string());
+        }
+        if inner.vt.contains(VT_DISPATCH) {
+            let dispatch: &Option<IDispatch> = &inner.Anonymous.pdispVal;
+            let object = dispatch.clone()?;
+            for name in ["ValueAsString", "Value"] {
+                if let Ok(nested) = invoke(&object, name, DISPATCH_PROPERTYGET, Vec::new()) {
+                    if let Some(text) = text_from_variant(&nested, depth + 1) {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 只用于参数表的 `Value`：返回原始数值（不做米→毫米换算）。
+fn scalar_number(value: &VARIANT, depth: usize) -> Option<f64> {
+    if depth > 2 {
+        return None;
+    }
+    unsafe {
+        let inner = &*value.Anonymous.Anonymous;
+        if inner.vt.contains(VT_R8) {
+            return Some(inner.Anonymous.dblVal);
+        }
+        if inner.vt.contains(VT_R4) {
+            return Some(f64::from(inner.Anonymous.fltVal));
+        }
+        if inner.vt.contains(VT_I4) {
+            return Some(f64::from(inner.Anonymous.lVal));
+        }
+        if inner.vt.contains(VT_I2) {
+            return Some(f64::from(inner.Anonymous.iVal));
+        }
+        if inner.vt.contains(VT_BSTR) {
+            return inner.Anonymous.bstrVal.to_string().trim().parse::<f64>().ok();
+        }
+        if inner.vt.contains(VT_DISPATCH) {
+            let dispatch: &Option<IDispatch> = &inner.Anonymous.pdispVal;
+            let object = dispatch.clone()?;
+            let nested = invoke(&object, "Value", DISPATCH_PROPERTYGET, Vec::new()).ok()?;
+            return scalar_number(&nested, depth + 1);
+        }
+    }
+    None
+}
+
+/// 文本数值 → mm（兼容 `8mm` / `0.008 m` / `10`）：
+/// 显式单位按单位换算；**裸数字按 mm**（CATIA 显示的 `ValueAsString` 通常已经是
+/// 毫米）；对象 `Value` 那种纯数值走 `measure_from_variant`，按 SI 米 ×1000。
+fn parse_measure_mm(text: &str) -> Option<f64> {
+    let trimmed = text.trim().to_lowercase();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let split = trimmed
+        .char_indices()
+        .find(|(_, ch)| !(ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+' | 'e')))
+        .map(|(index, _)| index)
+        .unwrap_or(trimmed.len());
+    let number: f64 = trimmed[..split].parse().ok()?;
+    let unit = trimmed[split..].trim();
+    let mm = if unit.starts_with("mm") || unit.contains("毫米") {
+        number
+    } else if unit.starts_with("cm") || unit.contains("厘米") {
+        number * 10.0
+    } else if unit == "in" || unit == "inch" || unit == "\"" || unit.contains("英寸") {
+        number * 25.4
+    } else if unit == "m" || unit.starts_with('m') || unit.contains('米') {
+        number * 1000.0
+    } else {
+        number
+    };
+    mm.is_finite().then_some(mm)
+}
+
+fn format_number(number: f64) -> String {
+    if (number - number.round()).abs() < 1e-9 {
+        format!("{}", number.round() as i64)
+    } else {
+        let text = format!("{number:.4}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}

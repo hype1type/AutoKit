@@ -136,6 +136,11 @@ function onTypeChange(kind: string) {
     target.选项 = []
     target.选项文本 = ''
   }
+  if (kind === '三维线束') {
+    target.选项 = []
+    target.选项文本 = ''
+    setWidth(target, FULL)
+  }
   lastType = kind
   if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) setOption(0, props.macros[0])
   // 组合块占整栏；已有子块不动，避免误冲掉用户配置

@@ -277,7 +277,7 @@ fn walk_products(products: &IDispatch, depth: i32, walk: &mut Walk, expand: bool
 /// 都取不到就回空串：路径是补充信息，缺了不该让整份清单读不出来（界面上显示「—」）。
 /// 读失败也不进 `Walk` 的警告 —— 路径读不到的原因（脱载 / 无主表示）和零件号读不到
 /// 是同一批件，混进同一份清单会重复报。
-fn path_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
+pub(super) fn path_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
     // 1. 引用件所属文档的全路径
     if let Some(reference) = reference {
         if let Ok(parent) = super::property_object(reference, "Parent") {
@@ -303,7 +303,7 @@ fn path_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
 ///
 /// 实例名真的读不出来时才退到引用件名：名称列空着的话整个件在表里就是「— —」，
 /// 比「名字对了、编号缺着」更难查。**这条兜底只进名称列**，不参与零件号。
-fn name_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
+pub(super) fn name_of(item: &IDispatch, reference: Option<&IDispatch>) -> String {
     if let Some(name) = text_of(item, "Name").map(|name| name.trim().to_string()) {
         if !name.is_empty() {
             return name;
@@ -404,7 +404,7 @@ fn takes_stem(walk: &mut Walk, name: &str, stem: String) -> String {
 /// 两条路：先 `.Parent.Name`；取不到（个别 CATIA 版本、或引用件没有独立文档）时
 /// 再拿 `ReferenceProduct.Name` 试一次 —— **但它必须长得像 CATIA 文件名**才算数
 /// （`.CATPart` / `.CATProduct`），否则「支架总成」会顺着这条路混进编号列。
-fn file_stem_of(reference: &IDispatch) -> Option<String> {
+pub(super) fn file_stem_of(reference: &IDispatch) -> Option<String> {
     if let Ok(parent) = super::property_object(reference, "Parent") {
         if let Some(stem) =
             text_of(&parent, "Name").and_then(|name| carre_core::bom::document_stem_of(&name))
@@ -420,7 +420,7 @@ fn file_stem_of(reference: &IDispatch) -> Option<String> {
 /// `ReferenceProduct` 在「链接指向的文档没加载」时会直接报错（CATIA 的已知行为），
 /// 这时 `GetMasterShapeRepresentationPathName()` 仍然给得出
 /// `...\3D_5DA0-34552_000_FC303-034-1.CATPart`。老版本没有这个方法 → `None`。
-fn master_path_stem(item: &IDispatch) -> Option<String> {
+pub(super) fn master_path_stem(item: &IDispatch) -> Option<String> {
     let path = text_method(item, "GetMasterShapeRepresentationPathName").ok()?;
     // 这条给的是**文件路径**（`...\D015\34\3D_5DA0-34552_000_FC303-034-1.CATPart`），
     // 所以不管有没有扩展名都能取主干：取最后一段、去掉像扩展名的那一截。
@@ -443,7 +443,7 @@ fn display(instance: &str) -> String {
 // ------------------------------------------------------------------ COM 取值
 
 /// 读一个整数属性（`Products.Count`）。
-fn int_of(disp: &IDispatch, name: &str) -> Result<i32, String> {
+pub(super) fn int_of(disp: &IDispatch, name: &str) -> Result<i32, String> {
     let value = invoke(disp, name, DISPATCH_PROPERTYGET, Vec::new())?;
     unsafe {
         let inner = &*value.Anonymous.Anonymous;
@@ -455,27 +455,27 @@ fn int_of(disp: &IDispatch, name: &str) -> Result<i32, String> {
 }
 
 /// 读一个字符串属性；取不到 / 类型不对就是 `None`（名称这类字段本来就可能空）。
-fn text_of(disp: &IDispatch, name: &str) -> Option<String> {
+pub(super) fn text_of(disp: &IDispatch, name: &str) -> Option<String> {
     text_strict(disp, name).ok()
 }
 
 /// 和 `text_of` 一样，但**区分「空」和「读失败」**：
 /// 返回 `Ok("")` = 属性有、值是空；`Err` = 调用失败 / 类型不对。
-fn text_strict(disp: &IDispatch, name: &str) -> Result<String, String> {
+pub(super) fn text_strict(disp: &IDispatch, name: &str) -> Result<String, String> {
     let value = invoke(disp, name, DISPATCH_PROPERTYGET, Vec::new())?;
     text_in(&value)
 }
 
 /// 调一个**无参方法**取字符串（`GetMasterShapeRepresentationPathName`）。
 /// 方法不存在 / 版本没有就是 `Err`，由调用方继续兜底。
-fn text_method(disp: &IDispatch, name: &str) -> Result<String, String> {
+pub(super) fn text_method(disp: &IDispatch, name: &str) -> Result<String, String> {
     let value = invoke(disp, name, DISPATCH_METHOD, Vec::new())?;
     text_in(&value)
 }
 
 /// VARIANT → 字符串。不是字符串就当「没有值」（CATIA 对空字段返回 VT_EMPTY），
 /// 只有调用本身失败才算读取失败。
-fn text_in(value: &VARIANT) -> Result<String, String> {
+pub(super) fn text_in(value: &VARIANT) -> Result<String, String> {
     unsafe {
         let inner = &*value.Anonymous.Anonymous;
         if !inner.vt.contains(VT_BSTR) {
@@ -487,7 +487,7 @@ fn text_in(value: &VARIANT) -> Result<String, String> {
 }
 
 /// `collection.Item(i)`：集合的下标从 1 开始。
-fn item_at(collection: &IDispatch, index: i32) -> Result<IDispatch, String> {
+pub(super) fn item_at(collection: &IDispatch, index: i32) -> Result<IDispatch, String> {
     let value = invoke(
         collection,
         "Item",
@@ -509,7 +509,7 @@ fn item_at(collection: &IDispatch, index: i32) -> Result<IDispatch, String> {
 
 /// 通用的属性/方法调用。`args` 由调用方按**声明顺序**给，这里负责倒序摆放 ——
 /// IDispatch 的实参是反着的（`rgvarg[0]` 是最后一个参数）。
-fn invoke(
+pub(super) fn invoke(
     disp: &IDispatch,
     name: &str,
     flags: windows::Win32::System::Com::DISPATCH_FLAGS,
@@ -547,3 +547,4 @@ fn invoke(
     }
     Ok(out)
 }
+

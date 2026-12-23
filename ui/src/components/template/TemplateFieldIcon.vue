@@ -47,6 +47,7 @@ const ICONS: Record<string, Component> = {
   表格: Tickets,
   交叉引用: Share,
   BOM清单: List,
+  三维线束: Share,
   小标题: EditPen,
   分隔线: Minus,
   判断: Select,

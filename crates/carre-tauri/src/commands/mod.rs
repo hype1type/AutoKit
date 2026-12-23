@@ -15,6 +15,7 @@ pub mod connector;
 pub mod connector_code;
 pub mod electric;
 pub mod harness;
+pub mod harness3d;
 pub mod harness_code;
 pub mod image;
 pub mod image_history;
@@ -216,6 +217,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         kb::kb_read,
         bom::bom_read,
         bom::bom_open_dir,
+        harness3d::harness3d_read,
         kb::run_script,
         checks::check_list,
         checks::check_import,

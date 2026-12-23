@@ -51,6 +51,7 @@ pub const BLOCK_KINDS: &[&str] = &[
     "CATIA宏",
     "知识工程",
     "BOM清单",
+    "三维线束",
     // 引用：指向另一页某条目的某个块，读时取当前值
     "交叉引用",
     // 排版用的静态块
@@ -123,6 +124,8 @@ pub enum BlockKind {
     /// 子装配当作一行（数量=实例数），不往下钻 —— 一钻就是全量展平，
     /// 几十层的总成读一次要等很久，而多数时候核对的正是「总成下面装了什么」。
     Bom,
+    /// 动作块：读 CATIA 三维线束（几何线束 → 多分支 → 分支 → 束段）并汇总长度。
+    Harness3D,
     /// 排版块：只显示 `label` 作为分节标题，不占数据键、不进录入表单。
     Heading,
     /// 排版块：一条横线，把表单分成上下两段。
@@ -159,6 +162,7 @@ impl BlockKind {
             "CATIA宏" | "catia宏" | "宏" => Self::CatiaMacro,
             "知识工程" | "参数读取" => Self::Kb,
             "BOM清单" | "BOM" | "bom" | "BOM表" | "明细" | "物料清单" => Self::Bom,
+            "三维线束" | "3D线束" | "三维线束块" | "harness3d" | "Harness3D" => Self::Harness3D,
             "小标题" | "标题" | "分节" => Self::Heading,
             "分隔线" | "分割线" | "横线" => Self::Divider,
             other => Self::Unknown(other.to_string()),
@@ -187,6 +191,7 @@ impl BlockKind {
             Self::CatiaMacro => "CATIA宏",
             Self::Kb => "知识工程",
             Self::Bom => "BOM清单",
+            Self::Harness3D => "三维线束",
             Self::Heading => "小标题",
             Self::Divider => "分隔线",
             Self::Unknown(raw) => raw,
@@ -207,7 +212,7 @@ impl BlockKind {
     pub fn is_action(&self) -> bool {
         matches!(
             self,
-            Self::Judge | Self::Copy | Self::Script | Self::CatiaMacro | Self::Kb | Self::Bom
+            Self::Judge | Self::Copy | Self::Script | Self::CatiaMacro | Self::Kb | Self::Bom | Self::Harness3D
         )
     }
 
@@ -626,7 +631,7 @@ impl BlockDef {
             // 附件一行一个文件（文件名 + 类型 + 操作），半栏挤不下
             BlockKind::Attach => self.width = BlockWidth::FULL,
             // BOM 是四列表格（序号 / 零件号 / 名称 / 数量）
-            BlockKind::Bom => self.width = BlockWidth::FULL,
+            BlockKind::Bom | BlockKind::Harness3D => self.width = BlockWidth::FULL,
             // 表格块自己带表头，半栏横着放不下一张表
             BlockKind::Table => self.width = BlockWidth::FULL,
             // 组是一张卡片，挤半栏会把里面的下拉和附件压成一团
@@ -740,3 +745,4 @@ pub fn is_empty_value(value: Option<&Value>) -> bool {
 #[cfg(test)]
 #[path = "block_tests.rs"]
 mod tests;
+

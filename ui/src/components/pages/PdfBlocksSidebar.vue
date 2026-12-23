@@ -41,6 +41,7 @@ const KIND_META: Record<string, { cat: 'input' | 'compound' | 'action' | 'layout
   附件: { cat: 'compound', icon: '⊕' },
   知识工程: { cat: 'compound', icon: '◈' },
   BOM清单: { cat: 'compound', icon: '☰' },
+  三维线束: { cat: 'compound', icon: '⌁' },
   交叉引用: { cat: 'compound', icon: '⇄' },
   判断: { cat: 'action', icon: '✓' },
   复制: { cat: 'action', icon: '⧉' },
@@ -237,3 +238,4 @@ function hideLegacy() {
 </template>
 
 <style scoped src="./PdfBlocksSidebar.css"></style>
+

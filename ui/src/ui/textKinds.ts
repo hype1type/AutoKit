@@ -21,6 +21,7 @@ export const TITLE_EXCLUDED = [
   '脚本',
   'CATIA宏',
   'BOM清单',
+  '三维线束',
   // 结构化块：标题取出来会是一串花括号
   '组合块',
   '表格',
@@ -34,6 +35,8 @@ export const COPY_EXCLUDED = [
   '分隔线',
   '复制',
   'BOM清单',
+  '三维线束',
   '表格',
   '组合块'
 ]
+

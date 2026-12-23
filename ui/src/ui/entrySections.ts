@@ -22,7 +22,7 @@ function bucketOf(kind: string): Bucket | null {
   if (kind === '分隔线') return null
   if (kind === '图片' || kind === '附件') return 'attach'
   if (kind === '长文本' || kind === '小标题') return 'body'
-  if (kind === '表格' || kind === 'BOM清单') return 'data'
+  if (kind === '表格' || kind === 'BOM清单' || kind === '三维线束') return 'data'
   return 'basic'
 }
 

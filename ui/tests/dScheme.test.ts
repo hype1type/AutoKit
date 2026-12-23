@@ -17,12 +17,12 @@ const read = (relative: string) => readFileSync(resolve(root, relative), 'utf8')
 
 const KINDS = [
   '文字', '长文本', '数值', '日期', '下拉', '链接', '标签', '标准件', '组合块', '表格',
-  '图片', '附件', '知识工程', 'BOM清单', '交叉引用', '判断', '复制', '脚本', 'CATIA宏',
+  '图片', '附件', '知识工程', 'BOM清单', '三维线束', '交叉引用', '判断', '复制', '脚本', 'CATIA宏',
   '小标题', '分隔线'
 ]
 
 describe('方案 D · 块图标', () => {
-  it('21 种块都有图标，且各不相同', () => {
+  it('22 种块都有图标，且各不相同', () => {
     const icons = KINDS.map((kind) => blockIcon(kind))
     expect(icons.every((icon) => icon.length > 0)).toBe(true)
     expect(new Set(icons).size).toBe(KINDS.length)

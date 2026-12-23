@@ -33,6 +33,7 @@ pub mod export;
 mod export_group;
 pub mod find;
 pub mod harness;
+pub mod harness3d;
 pub mod harness_code;
 pub mod history;
 pub mod imaging;

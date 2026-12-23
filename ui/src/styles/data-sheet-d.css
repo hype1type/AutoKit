@@ -1552,6 +1552,55 @@
  * 改成块级流式布局（flex 容器在 Chromium 打印时不可靠地分页），只让
  * 单行 `trow / row / prow` 保持整体，不在行中间被切开。
  */
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] {
+  display: block;
+  grid-column: 1 / -1 !important;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] > .label {
+  margin-bottom: 3px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .harness3d {
+  display: block;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .harness3d > * + * {
+  margin-top: 5px;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .harness3d,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .table-wrap,
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .h3d-tree {
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .table-wrap {
+  display: block;
+  overflow: visible !important;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .h3d-row {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="三维线束"] .h3d-grid {
+  min-width: 0;
+  padding: 4px 6px;
+  gap: 4px;
+  grid-template-columns:
+    minmax(0, 1.9fr)
+    minmax(0, 0.7fr)
+    minmax(0, 0.75fr)
+    minmax(0, 0.75fr)
+    minmax(0, 0.75fr)
+    minmax(0, 0.65fr);
+}
+
 .print-overlay .sheet[data-scheme="D"].sheet .field[data-kind="BOM清单"] {
   display: block;
   grid-column: 1 / -1 !important;

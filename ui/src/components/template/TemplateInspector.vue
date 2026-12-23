@@ -165,6 +165,10 @@ function onTypeChange(event: Event) {
     target.显示名 = uniqueName(kind, otherTitles.value)
   }
   if (kind === 'BOM清单' && previous !== 'BOM清单') target.选项 = []
+  if (kind === '三维线束') {
+    target.选项 = []
+    setWidth(target, FULL)
+  }
   if (kind === 'CATIA宏' && !target.选项?.[0] && props.macros[0]) {
     target.选项 = [props.macros[0], target.选项?.[1] ?? '', target.选项?.[2] ?? '']
   }

@@ -41,6 +41,7 @@ function labelOf(block: BlockDef): string {
 const SPECIAL_TYPES = new Set([
   '组合块',
   'BOM清单',
+  '三维线束',
   '表格',
   '脚本',
   'CATIA宏',

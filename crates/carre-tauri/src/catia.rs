@@ -62,6 +62,14 @@ pub struct BomSnapshot {
     pub warnings: Vec<String>,
 }
 
+/// 一次三维线束读取的原始结果（层级校验、长度汇总在 core 里）。
+#[derive(Debug, Clone)]
+pub struct Harness3DSnapshot {
+    pub product: String,
+    pub roots: Vec<carre_core::harness3d::RawNode>,
+    pub warnings: Vec<String>,
+}
+
 /// 宏头里声明的一个参数 / 一个输出。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -312,6 +320,12 @@ pub fn read_bom(expand: bool) -> Result<BomSnapshot, String> {
     imp::read_bom(expand)
 }
 
+/// 读当前激活产品里的三维线束（几何线束 → 多分支 → 分支 → 束段）。
+/// 同步 COM 调用 —— command 层必须把它放进 `spawn_blocking`。
+pub fn read_harness3d() -> Result<Harness3DSnapshot, String> {
+    imp::read_harness3d()
+}
+
 /// 命令：读宏头里声明的参数与输出（`' @param` / `' @out`）。
 ///
 /// 纯文件读取，不碰 COM，所以是同步命令 —— 切宏时要立刻出参数表单，不该转后台。
@@ -346,7 +360,7 @@ mod imp {
         VARENUM, VARIANT, VT_ARRAY, VT_BSTR, VT_DISPATCH, VT_I4, VT_VARIANT,
     };
 
-    use super::{BomSnapshot, CatiaCenterResult, CatiaStatus};
+    use super::{BomSnapshot, CatiaCenterResult, CatiaStatus, Harness3DSnapshot};
 
     /// CATIA 的 ProgID。全大写 V5 就是这个。
     const PROGID: &str = "CATIA.Application";
@@ -360,10 +374,16 @@ mod imp {
     const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
 
     mod bom;
+    mod harness3d;
 
     /// 读当前激活产品的件（同步 COM，调用方负责放到后台线程）。
     pub fn read_bom(expand: bool) -> Result<BomSnapshot, String> {
         bom::read(expand)
+    }
+
+    /// 读当前激活产品里的三维线束（同步 COM，调用方负责放到后台线程）。
+    pub fn read_harness3d() -> Result<Harness3DSnapshot, String> {
+        harness3d::read()
     }
 
     pub fn status() -> CatiaStatus {
@@ -687,7 +707,7 @@ mod imp {
 
     // -------------------------------------------------------- VARIANT 构造
 
-    fn var_bstr(text: &str) -> VARIANT {
+    pub(super) fn var_bstr(text: &str) -> VARIANT {
         let mut value = VARIANT::default();
         unsafe {
             let inner = &mut *value.Anonymous.Anonymous;
@@ -802,6 +822,10 @@ mod imp {
     }
 
     pub fn read_bom(_expand: bool) -> Result<super::BomSnapshot, String> {
+        Err("CATIA 直连只支持 Windows".to_string())
+    }
+
+    pub fn read_harness3d() -> Result<super::Harness3DSnapshot, String> {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 }

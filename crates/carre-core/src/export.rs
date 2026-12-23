@@ -217,6 +217,7 @@ fn render_value(kind: BlockKind, value: Option<&Value>, dir: &Path) -> Option<St
         BlockKind::Kb => render_kb(value),
         // BOM 清单也是结构化值（零件行），导出成表比糊成一段文字有用得多
         BlockKind::Bom => render_bom(value),
+        BlockKind::Harness3D => render_harness3d(value),
         // 交叉引用：导出稿要写**当时读到的那段字**（不是「见某条目」——
         // 纸上没有链接可点，写个指路的话等于没写）
         BlockKind::Ref => {
@@ -296,6 +297,64 @@ fn render_bom(value: &Value) -> Option<String> {
         total
     ));
     Some(out)
+}
+
+/// 「三维线束」块 → 层级缩进表。
+///
+/// 值是 `{读取时间, 产品, 结构: [节点], 警告}`；节点是
+/// `{层级, 零件号, 名称, 直径, 创造模式, 弯曲半径, 长度, 灵活度, 子项}`。
+/// 树按深度压平成表，名称前用 `└` 标层级；空属性写空（父级只显示汇总长度）。
+fn render_harness3d(value: &Value) -> Option<String> {
+    let map = value.as_object()?;
+    let roots = map.get("结构").and_then(Value::as_array)?;
+    if roots.is_empty() {
+        return None;
+    }
+    let product = map.get("产品").and_then(Value::as_str).unwrap_or("").trim();
+    let mut rows: Vec<String> = Vec::new();
+    flatten_harness3d(roots, 0, &mut rows);
+    if rows.is_empty() {
+        return None;
+    }
+    let mut out = String::from("### 三维线束\n\n");
+    if !product.is_empty() {
+        out.push_str(&format!("_{product}_\n\n"));
+    }
+    out.push_str(
+        "| 层级 | 层级缩进 | 零件号 | 名称 | 直径 | 创造模式 | 弯曲半径 | 长度 | 灵活度 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+    );
+    for row in rows {
+        out.push_str(&row);
+        out.push('\n');
+    }
+    out.push('\n');
+    Some(out)
+}
+
+fn flatten_harness3d(nodes: &[Value], depth: usize, rows: &mut Vec<String>) {
+    for node in nodes {
+        let level = cell_text(node.get("层级"));
+        let indent = if depth == 0 {
+            String::new()
+        } else {
+            format!("{}└ ", "&nbsp;&nbsp;".repeat(depth - 1))
+        };
+        rows.push(format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            level,
+            indent,
+            cell_text(node.get("零件号")),
+            cell_text(node.get("名称")),
+            cell_text(node.get("直径")),
+            cell_text(node.get("创造模式")),
+            cell_text(node.get("弯曲半径")),
+            cell_text(node.get("长度")),
+            cell_text(node.get("灵活度")),
+        ));
+        if let Some(children) = node.get("子项").and_then(Value::as_array) {
+            flatten_harness3d(children, depth + 1, rows);
+        }
+    }
 }
 
 /// 表格单元格：空值写空，竖线转义（否则整张表会错位）。

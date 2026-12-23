@@ -22,6 +22,7 @@ export type BlockKind =
   | '表格'
   | '交叉引用'
   | 'BOM清单'
+  | '三维线束'
   | '小标题'
   | '分隔线'
   | string
@@ -294,3 +295,4 @@ export const purgeEntryTrash = () => call<number>('purge_entry_trash')
 export const blockKinds = () => call<string[]>('block_kinds')
 /** 组块的出厂子字段（选型 / 原理图 / 线束）。内容由 core 给，前端不另抄一份。 */
 export const blockPresets = () => call<BlockDef[]>('block_presets')
+

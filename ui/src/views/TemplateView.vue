@@ -624,6 +624,7 @@ onMounted(async () => {
     '附件',
     '标签',
     'BOM清单',
+    '三维线束',
     '小标题',
     '分隔线'
   ])
@@ -798,3 +799,4 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
   flex: 1;
 }
 </style>
+

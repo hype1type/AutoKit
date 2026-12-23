@@ -42,6 +42,7 @@ export const KEY_PREFIX: Record<string, string> = {
   CATIA宏: 'mac',
   知识工程: 'kb',
   BOM清单: 'bom',
+  三维线束: 'h3d',
   交叉引用: 'ref',
   小标题: 'hd',
   分隔线: 'hr'
@@ -80,3 +81,4 @@ export function nextKey(kind: string, taken: readonly string[]): string {
 export function keysOf(blocks: readonly BlockDef[]): string[] {
   return blocks.map((block) => block.键)
 }
+

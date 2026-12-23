@@ -118,6 +118,7 @@ fn block_kinds_covers_every_known_variant() {
         BlockKind::CatiaMacro,
         BlockKind::Kb,
         BlockKind::Bom,
+        BlockKind::Harness3D,
         BlockKind::Heading,
         BlockKind::Divider,
     ];
@@ -343,3 +344,4 @@ fn attach_mode_reads_first_option() {
     assert_eq!(AttachMode::parse("").as_str(), "链接");
     assert_eq!(AttachMode::Copy.as_str(), "复制");
 }
+
