@@ -434,76 +434,73 @@ impl Walk {
         reference: Option<&IDispatch>,
         params: &ParamMap,
     ) -> Vec<RawNode> {
-        let (pubs, pub_log) = publications_with_trace(item, reference);
-        let pubs = match pubs {
-            Some(pubs) => pubs,
-            None => {
-                self.note_trace(format!(
-                    "Publications 取不到：{}",
-                    pub_log.join("；")
-                ));
-                return Vec::new();
-            }
-        };
-        let count = int_of(&pubs, "Count").unwrap_or(0).clamp(0, 5_000);
-        if let Some(how) = pub_log.iter().find(|line| line.contains("Count=")) {
-            self.note_trace(format!("Publications 来源：{how}"));
+        let (pubs, pub_log) = publication_collections(item, reference);
+        if pubs.is_empty() {
+            self.note_trace(format!(
+                "Publications 取不到非空集合：{}",
+                pub_log.join("；")
+            ));
+            return Vec::new();
         }
+        let total: i32 = pubs
+            .iter()
+            .map(|(_, collection)| int_of(collection, "Count").unwrap_or(0).max(0))
+            .sum();
+        self.note_trace(format!(
+            "Publications 共 {total} 个（{} 个来源：{}）",
+            pubs.len(),
+            pub_log.join("；")
+        ));
+        let entries = published_names(&pubs);
         let mut names_sample = Vec::new();
         let mut branches: Vec<RawNode> = Vec::new();
         let mut seen = 0usize;
-        for index in 1..=count {
-            let Ok(pub_item) = item_at(&pubs, index) else {
-                continue;
-            };
-            let pub_name = text_of(&pub_item, "Name")
-                .map(|name| name.trim().to_string())
-                .unwrap_or_default();
-            if names_sample.len() < 8 {
+        for (pub_name, pub_item) in entries.iter() {
+            if names_sample.len() < 12 {
                 names_sample.push(if pub_name.is_empty() {
                     "<空>".to_string()
                 } else {
                     pub_name.clone()
                 });
             }
-            let Some(level) = Level::classify(&pub_name) else {
+            let Some(level) = Level::classify(pub_name) else {
                 continue;
             };
             if !matches!(level, Level::Branch | Level::Segment) {
                 continue;
             }
             seen += 1;
-            let valuation = publication_value(&pub_item);
+            let valuation = publication_value(pub_item);
             match level {
                 Level::Branch => {
                     let pn = valuation
                         .as_ref()
                         .and_then(direct_part_number)
                         .unwrap_or_default();
-                    branches.push(RawNode::new(Level::Branch, &pub_name, pn));
+                    branches.push(RawNode::new(Level::Branch, pub_name, pn));
                 }
                 Level::Segment => {
                     let pn = valuation
                         .as_ref()
                         .and_then(direct_part_number)
                         .unwrap_or_default();
-                    let mut segment = RawNode::new(Level::Segment, &pub_name, pn);
+                    let mut segment = RawNode::new(Level::Segment, pub_name, pn);
                     if let Some(feature) = valuation.as_ref() {
                         self.read_segment_attrs(
                             feature,
                             None,
-                            &pub_name,
+                            pub_name,
                             params,
                             &mut segment,
                         );
                     } else {
-                        self.record_empty_segment(&pub_name, "Valuation 取不到对象");
+                        self.record_empty_segment(pub_name, "Valuation 取不到对象");
                     }
                     if let Some(branch) = branches.last_mut() {
                         branch.children.push(segment);
                     } else {
                         // 没有先碰到 Branchable：按束段名推出所属分支，保证四层结构不丢段
-                        let branch_name = implied_branch_name(&pub_name);
+                        let branch_name = implied_branch_name(pub_name);
                         let mut branch = RawNode::new(Level::Branch, branch_name, "");
                         branch.children.push(segment);
                         branches.push(branch);
@@ -512,15 +509,15 @@ impl Walk {
                 _ => {}
             }
         }
-        if count > 0 {
+        if !names_sample.is_empty() {
             self.note_trace(format!(
-                "Publications 共 {count} 个，前几个：{}",
+                "Publications 前几个：{}",
                 names_sample.join("、")
             ));
         }
         if seen == 0 {
             self.note_trace(format!(
-                "Publications 共 {count} 个，但没有 Branchable / Bundle Segment 发布的条目"
+                "Publications 共 {total} 个，但没有 Branchable / Bundle Segment 发布的条目"
             ));
         }
         branches
@@ -700,25 +697,13 @@ fn user_prop_level(obj: &IDispatch) -> Option<String> {
 /// `Publications` 里是否有 Branchable / Bundle Segment 发布项 —— 多分支的 CATPart
 /// 参考件即使名字被改过，也能靠这个认出它是多分支。
 fn publications_look_like_harness(item: &IDispatch, reference: Option<&IDispatch>) -> bool {
-    let Some(pubs) = publications_of(item, reference) else {
-        return false;
-    };
-    let count = int_of(&pubs, "Count").unwrap_or(0).clamp(0, 5_000);
-    for index in 1..=count {
-        let Ok(pub_item) = item_at(&pubs, index) else {
-            continue;
-        };
-        let Some(name) = text_of(&pub_item, "Name") else {
-            continue;
-        };
-        if matches!(
-            Level::classify(&name),
+    let pubs = publications_of(item, reference);
+    published_names(&pubs).iter().any(|(name, _)| {
+        matches!(
+            Level::classify(name),
             Some(Level::Branch) | Some(Level::Segment)
-        ) {
-            return true;
-        }
-    }
-    false
+        )
+    })
 }
 
 fn product_children(item: &IDispatch) -> Vec<IDispatch> {
@@ -819,51 +804,44 @@ fn tidy_multi_name(raw: &str) -> String {
     base.to_string()
 }
 
-fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
-    publications_with_trace(item, reference).0
+fn publications_of(item: &IDispatch, reference: Option<&IDispatch>) -> Vec<(String, IDispatch)> {
+    publication_collections(item, reference).0
 }
 
-/// 依次探测 Publications 挂在哪儿，并返回每一步的结果（写进诊断日志）。
+/// 依次探测 Publications 挂在哪儿，把**所有**非空集合都收回来。
 ///
-/// 不只要读 `item.Publications`：在 CATIA 里这个产品可能是 CATPart 的实例，
-/// Publications 实际挂在 `ReferenceProduct`、`ReferenceProduct.Parent.Part`，
-/// 或者同一份 Part 的另一个 Product 包装上；多分支尤其常见。
-fn publications_with_trace(
+/// 不只读 `item.Publications`：实机上产品自己的 Publications 可能只有
+/// 段端点 / 柔性曲线 / 点这些底层发布，分支 / 束段挂在引用产品或其 Part 的
+/// Publications 里；只取第一个非空集合就会漏掉整棵分支树。
+fn publication_collections(
     item: &IDispatch,
     reference: Option<&IDispatch>,
-) -> (Option<IDispatch>, Vec<String>) {
+) -> (Vec<(String, IDispatch)>, Vec<String>) {
     let mut log: Vec<String> = Vec::new();
-    let probe = |label: &str, owner: &IDispatch, log: &mut Vec<String>| -> Option<IDispatch> {
-        for flags in [DISPATCH_PROPERTYGET, DISPATCH_METHOD] {
-            match invoke(owner, "Publications", flags, Vec::new()) {
-                Ok(value) => {
-                    let collection = dispatch_from_variant(&value).ok();
-                    if let Some(collection) = collection {
-                        let count = int_of(&collection, "Count").unwrap_or(-1);
-                        log.push(format!("{label}.Publications 取到，Count={count}"));
-                        if count > 0 {
-                            return Some(collection);
-                        }
-                        return None;
+    let mut found: Vec<(String, IDispatch)> = Vec::new();
+    let probe = |label: &str, owner: &IDispatch, log: &mut Vec<String>, found: &mut Vec<(String, IDispatch)>| {
+        match invoke(owner, "Publications", DISPATCH_PROPERTYGET, Vec::new())
+            .or_else(|_| invoke(owner, "Publications", DISPATCH_METHOD, Vec::new()))
+        {
+            Ok(value) => match dispatch_from_variant(&value) {
+                Ok(collection) => {
+                    let count = int_of(&collection, "Count").unwrap_or(-1);
+                    log.push(format!("{label}.Publications 取到，Count={count}"));
+                    if count > 0 {
+                        found.push((label.to_string(), collection));
                     }
-                    log.push(format!("{label}.Publications 不是对象"));
                 }
-                Err(error) => {
-                    log.push(format!("{label}.Publications 失败：{error}"));
-                }
-            }
+                Err(_) => log.push(format!("{label}.Publications 不是对象")),
+            },
+            Err(error) => log.push(format!("{label}.Publications 失败：{error}")),
         }
-        None
     };
 
-    if let Some(collection) = probe("产品", item, &mut log) {
-        return (Some(collection), log);
-    }
+    probe("产品", item, &mut log, &mut found);
     let mut refs: Vec<(&str, IDispatch)> = Vec::new();
     if let Some(reference) = reference {
         refs.push(("引用产品", reference.clone()));
     }
-    // 不依赖上层传进来的 ReferenceProduct：有时它没取到，但产品自己还拿得到
     if let Ok(own_ref) = super::property_object(item, "ReferenceProduct") {
         let duplicate = reference.is_some_and(|r| std::ptr::eq(r, &own_ref));
         if !duplicate {
@@ -871,9 +849,7 @@ fn publications_with_trace(
         }
     }
     for (label, reference) in refs.iter() {
-        if let Some(collection) = probe(label, reference, &mut log) {
-            return (Some(collection), log);
-        }
+        probe(label, reference, &mut log, &mut found);
         // 引用件的 Part 对象：ReferenceProduct.Parent.Part
         let mut current: Option<IDispatch> = Some(reference.clone());
         for depth in 0..3 {
@@ -881,20 +857,43 @@ fn publications_with_trace(
                 break;
             };
             let Ok(parent) = super::property_object(&product, "Parent") else {
-                log.push(format!("{label}.Parent 取不到"));
                 break;
             };
             if let Ok(part) = super::property_object(&parent, "Part") {
-                if let Some(collection) =
-                    probe(&format!("{label}.Parent{depth}..Part"), &part, &mut log)
-                {
-                    return (Some(collection), log);
-                }
+                probe(
+                    &format!("{label}.Parent{depth}..Part"),
+                    &part,
+                    &mut log,
+                    &mut found,
+                );
             }
             current = Some(parent);
         }
     }
-    (None, log)
+    (found, log)
+}
+
+/// 全部 Publications 里的发布项名字（跨多个集合合并，按名字去重）。
+fn published_names(collections: &[(String, IDispatch)]) -> Vec<(String, IDispatch)> {
+    let mut out: Vec<(String, IDispatch)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for (_, collection) in collections {
+        let count = int_of(collection, "Count").unwrap_or(0).clamp(0, 5_000);
+        for index in 1..=count {
+            let Ok(pub_item) = item_at(collection, index) else {
+                continue;
+            };
+            let pub_name = text_of(&pub_item, "Name")
+                .map(|name| name.trim().to_string())
+                .unwrap_or_default();
+            if pub_name.is_empty() || seen.contains(&pub_name) {
+                continue;
+            }
+            seen.push(pub_name.clone());
+            out.push((pub_name, pub_item));
+        }
+    }
+    out
 }
 
 fn dispatch_from_variant(value: &VARIANT) -> Result<IDispatch, String> {
