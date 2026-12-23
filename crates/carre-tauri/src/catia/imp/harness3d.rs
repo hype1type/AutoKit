@@ -866,11 +866,88 @@ fn publication_collections(
                     &mut log,
                     &mut found,
                 );
+                // PartDocument 的根 Product：分支 / 束段有时只发布在它身上
+                if let Ok(root_product) = super::property_object(&parent, "Product") {
+                    probe(
+                        &format!("{label}.Parent{depth}..Product"),
+                        &root_product,
+                        &mut log,
+                        &mut found,
+                    );
+                }
+                let part_names = part_tree_names(&part);
+                if !part_names.is_empty() {
+                    log.push(format!(
+                        "{label}.Parent{depth}..Part 特征：{}",
+                        part_names.join("、")
+                    ));
+                }
+            } else if let Ok(root_product) = super::property_object(&parent, "Product") {
+                probe(
+                    &format!("{label}.Parent{depth}..Product"),
+                    &root_product,
+                    &mut log,
+                    &mut found,
+                );
             }
             current = Some(parent);
         }
     }
     (found, log)
+}
+
+/// 列出 Part 下的 Body / HybridBody / 特征名，诊断分支与束段到底挂在哪个容器里。
+fn part_tree_names(part: &IDispatch) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(bodies) = super::property_object(part, "Bodies") {
+        let count = int_of(&bodies, "Count").unwrap_or(0).clamp(0, 200);
+        for index in 1..=count {
+            if let Ok(body) = item_at(&bodies, index) {
+                if let Some(name) = text_of(&body, "Name") {
+                    out.push(format!("Body:{}", name.trim()));
+                }
+            }
+        }
+    }
+    if let Ok(hybrid_bodies) = super::property_object(part, "HybridBodies") {
+        collect_hybrid_body_names(&hybrid_bodies, 0, &mut out);
+    }
+    out.truncate(30);
+    out
+}
+
+fn collect_hybrid_body_names(collection: &IDispatch, depth: usize, out: &mut Vec<String>) {
+    if depth > 3 || out.len() >= 30 {
+        return;
+    }
+    let count = int_of(collection, "Count").unwrap_or(0).clamp(0, 200);
+    for index in 1..=count {
+        if out.len() >= 30 {
+            return;
+        }
+        let Ok(body) = item_at(collection, index) else {
+            continue;
+        };
+        if let Some(name) = text_of(&body, "Name") {
+            out.push(format!("HybridBody:{}", name.trim()));
+        }
+        if let Ok(shapes) = super::property_object(&body, "HybridShapes") {
+            let shape_count = int_of(&shapes, "Count").unwrap_or(0).clamp(0, 200);
+            for shape_index in 1..=shape_count {
+                if out.len() >= 30 {
+                    return;
+                }
+                if let Ok(shape) = item_at(&shapes, shape_index) {
+                    if let Some(name) = text_of(&shape, "Name") {
+                        out.push(format!("Shape:{}", name.trim()));
+                    }
+                }
+            }
+        }
+        if let Ok(children) = super::property_object(&body, "HybridBodies") {
+            collect_hybrid_body_names(&children, depth + 1, out);
+        }
+    }
 }
 
 /// 全部 Publications 里的发布项名字（跨多个集合合并，按名字去重）。
