@@ -904,7 +904,22 @@ fn part_tree_names(part: &IDispatch) -> Vec<String> {
         for index in 1..=count {
             if let Ok(body) = item_at(&bodies, index) {
                 if let Some(name) = text_of(&body, "Name") {
-                    out.push(format!("Body:{}", name.trim()));
+                    let mut line = format!("Body:{}", name.trim());
+                    if let Ok(shapes) = super::property_object(&body, "Shapes") {
+                        let shape_count = int_of(&shapes, "Count").unwrap_or(0).clamp(0, 200);
+                        let mut shape_names = Vec::new();
+                        for shape_index in 1..=shape_count {
+                            if let Ok(shape) = item_at(&shapes, shape_index) {
+                                if let Some(shape_name) = text_of(&shape, "Name") {
+                                    shape_names.push(shape_name.trim().to_string());
+                                }
+                            }
+                        }
+                        if !shape_names.is_empty() {
+                            line.push_str(&format!("[{}]", shape_names.join("/")));
+                        }
+                    }
+                    out.push(line);
                 }
             }
         }
@@ -912,41 +927,45 @@ fn part_tree_names(part: &IDispatch) -> Vec<String> {
     if let Ok(hybrid_bodies) = super::property_object(part, "HybridBodies") {
         collect_hybrid_body_names(&hybrid_bodies, 0, &mut out);
     }
-    out.truncate(30);
+    out.truncate(120);
     out
 }
 
 fn collect_hybrid_body_names(collection: &IDispatch, depth: usize, out: &mut Vec<String>) {
-    if depth > 3 || out.len() >= 30 {
+    if depth > 3 || out.len() >= 120 {
         return;
     }
-    let count = int_of(collection, "Count").unwrap_or(0).clamp(0, 200);
+    let count = int_of(collection, "Count").unwrap_or(0).clamp(0, 300);
     for index in 1..=count {
-        if out.len() >= 30 {
+        if out.len() >= 120 {
             return;
         }
         let Ok(body) = item_at(collection, index) else {
             continue;
         };
-        if let Some(name) = text_of(&body, "Name") {
-            out.push(format!("HybridBody:{}", name.trim()));
-        }
+        let body_name = text_of(&body, "Name").unwrap_or_default();
+        let mut lines = Vec::new();
         if let Ok(shapes) = super::property_object(&body, "HybridShapes") {
-            let shape_count = int_of(&shapes, "Count").unwrap_or(0).clamp(0, 200);
+            let shape_count = int_of(&shapes, "Count").unwrap_or(0).clamp(0, 300);
             for shape_index in 1..=shape_count {
-                if out.len() >= 30 {
-                    return;
-                }
                 if let Ok(shape) = item_at(&shapes, shape_index) {
                     if let Some(name) = text_of(&shape, "Name") {
-                        out.push(format!("Shape:{}", name.trim()));
+                        lines.push(format!("Shape:{}", name.trim()));
                     }
                 }
             }
         }
         if let Ok(children) = super::property_object(&body, "HybridBodies") {
-            collect_hybrid_body_names(&children, depth + 1, out);
+            let child_count = int_of(&children, "Count").unwrap_or(0).clamp(0, 100);
+            for child_index in 1..=child_count {
+                if let Ok(child) = item_at(&children, child_index) {
+                    if let Some(name) = text_of(&child, "Name") {
+                        lines.push(format!("SubBody:{}", name.trim()));
+                    }
+                }
+            }
         }
+        out.push(format!("HybridBody:{}[{}]", body_name.trim(), lines.join("/")));
     }
 }
 
