@@ -34,6 +34,15 @@ fn classifies_catia_electrical_names() {
     // CATIA 中文界面 / 电气属性 Type 的原文（几何束 / 多段）
     assert_eq!(Level::classify("几何束1"), Some(Level::GeometricalBundle));
     assert_eq!(Level::classify("多段1"), Some(Level::MultiBranch));
+    // CATIA 默认给多分支起名「几何束2-多分支2」：同时含几何束和多分支，必须判多分支
+    assert_eq!(
+        Level::classify("几何束2-多分支2 (几何束2-多分支2.1)"),
+        Some(Level::MultiBranch)
+    );
+    assert_eq!(
+        Level::classify("GeometricalBundle2-MultiBranchable2"),
+        Some(Level::MultiBranch)
+    );
     assert_eq!(Level::classify("多分支1"), Some(Level::MultiBranch));
     assert_eq!(Level::classify("分支1"), Some(Level::Branch));
     assert_eq!(Level::classify("束段1"), Some(Level::Segment));

@@ -76,16 +76,18 @@ impl Level {
         }
         // 中文 CATIA 的电气属性叫法：几何束 / 多段 / 分支 / 束段。
         // 产品名可以被用户改掉，所以这些词既用于名称兜底，也用于电气属性 Type。
-        if text.contains("geometricalbundle") || text.contains("几何线束") || text.contains("几何束")
-        {
-            return Some(Level::GeometricalBundle);
-        }
+        // 注意顺序：CATIA 默认给多分支起名「几何束2-多分支2」，同时含「几何束」和
+        // 「多分支」两个词，必须先判多分支，否则会被误判成几何线束而漏掉整棵子树。
         if text.contains("multibranchable")
             || text.contains("multibranch")
             || text.contains("多分支")
             || text.contains("多段")
         {
             return Some(Level::MultiBranch);
+        }
+        if text.contains("geometricalbundle") || text.contains("几何线束") || text.contains("几何束")
+        {
+            return Some(Level::GeometricalBundle);
         }
         if text.contains("branchable") || text.contains("branch") || text.contains("分支") {
             return Some(Level::Branch);
