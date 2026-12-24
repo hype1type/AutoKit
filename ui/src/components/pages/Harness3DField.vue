@@ -1,7 +1,7 @@
 <!--
   「三维线束」块：读 CATIA 当前激活产品里的电气线束结构树。
 
-  四层固定为：几何线束 → 多分支 → 分支 → 束段。只有束段显示直径 / 创造模式 /
+  四层固定为：几何线束 → 多分支 → 分支 → 束段。只有束段显示直径 /
   弯曲半径 / 长度 / 灵活度；分支、多分支、几何线束只显示逐级汇总的长度。
   零件号读不到时：多分支 / 几何线束用文件名兜底，分支 / 束段退回示例名称。
 -->
@@ -325,7 +325,6 @@ function cell(text: string): string {
       <div class="h3d-grid h3d-headrow" role="row">
         <span>结构（零件号 / 名称）</span>
         <span>直径</span>
-        <span>创造模式</span>
         <span>弯曲半径</span>
         <span>长度</span>
         <span>灵活度</span>
@@ -358,7 +357,6 @@ function cell(text: string): string {
             </span>
           </span>
           <span class="attr mono" :class="{ muted: !row.node.直径 }">{{ cell(row.node.直径) }}</span>
-          <span class="attr" :class="{ muted: !row.node.创造模式 }">{{ cell(row.node.创造模式) }}</span>
           <span class="attr mono" :class="{ muted: !row.node.弯曲半径 }">{{ cell(row.node.弯曲半径) }}</span>
           <span class="attr mono length" :class="{ muted: !row.node.长度, strong: row.node.层级 !== '束段' }">{{ cell(row.node.长度) }}</span>
           <span class="attr" :class="{ muted: !row.node.灵活度 }">{{ cell(row.node.灵活度) }}</span>

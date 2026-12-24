@@ -12,7 +12,6 @@ export interface Harness3DNodeItem {
   名称: string
   标题: string
   直径: string
-  创造模式: string
   弯曲半径: string
   长度: string
   灵活度: string
@@ -127,7 +126,6 @@ function normalizeNodes(list: unknown): Harness3DNodeItem[] {
       名称: name,
       标题: text(node.标题) || titleOf(partNumber, name),
       直径: text(node.直径),
-      创造模式: text(node.创造模式),
       弯曲半径: text(node.弯曲半径),
       长度: text(node.长度),
       灵活度: text(node.灵活度),
@@ -160,7 +158,6 @@ function nodesFromWire(nodes: readonly Harness3DNode[]): Harness3DNodeItem[] {
       名称: name,
       标题: titleOf(partNumber, name),
       直径: formatMm(node.diameterMm),
-      创造模式: formatRaw(node.creationMode),
       弯曲半径: formatMm(node.bendRadiusMm),
       长度: formatMm(node.lengthMm),
       灵活度: formatRaw(node.flexibility),

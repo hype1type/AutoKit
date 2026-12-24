@@ -17,7 +17,6 @@ fn build_read_rolls_lengths_and_maps_wire_shape() {
         .with_children(vec![
             RawNode {
                 diameter_mm: Some(8.0),
-                creation_mode: Some("Slack".to_string()),
                 bend_radius_mm: Some(24.0),
                 flexibility: Some("3".to_string()),
                 ..RawNode::new(Level::Segment, "Bundle Segment1.1", "").with_length(Some(120.0))
@@ -41,7 +40,6 @@ fn build_read_rolls_lengths_and_maps_wire_shape() {
     assert_eq!(segment.level, "segment");
     assert_eq!(segment.diameter_mm, Some(8.0));
     assert_eq!(segment.bend_radius_mm, Some(24.0));
-    assert_eq!(segment.creation_mode.as_deref(), Some("Slack"));
     assert_eq!(segment.flexibility.as_deref(), Some("3"));
     assert_eq!(segment.length_mm, Some(120.0));
 }

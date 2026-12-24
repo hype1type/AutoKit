@@ -31,7 +31,6 @@ const sample: Harness3DRead = {
       name: 'Geometrical Bundle1',
       title: 'GB-01 Geometrical Bundle1',
       diameterMm: null,
-      creationMode: null,
       bendRadiusMm: null,
       lengthMm: 150.5,
       flexibility: null,
@@ -42,7 +41,6 @@ const sample: Harness3DRead = {
           name: 'Multi-Branchable1',
           title: 'MB-01 Multi-Branchable1',
           diameterMm: null,
-          creationMode: null,
           bendRadiusMm: null,
           lengthMm: 150.5,
           flexibility: null,
@@ -53,7 +51,6 @@ const sample: Harness3DRead = {
               name: 'Branchable1',
               title: 'Branchable1',
               diameterMm: null,
-              creationMode: null,
               bendRadiusMm: null,
               lengthMm: 150.5,
               flexibility: null,
@@ -64,7 +61,6 @@ const sample: Harness3DRead = {
                   name: 'Bundle Segment1.1',
                   title: 'Bundle Segment1.1',
                   diameterMm: 8,
-                  creationMode: 'Slack',
                   bendRadiusMm: 24,
                   lengthMm: 150.5,
                   flexibility: '3',
@@ -93,7 +89,6 @@ describe('harness3d 块值', () => {
     const seg = geo?.子项?.[0]?.子项?.[0]?.子项?.[0]
     expect(seg?.层级).toBe('束段')
     expect(seg?.直径).toBe('8 mm')
-    expect(seg?.创造模式).toBe('Slack')
     expect(seg?.弯曲半径).toBe('24 mm')
     expect(seg?.灵活度).toBe('3')
   })
@@ -122,7 +117,6 @@ describe('harness3d 块值', () => {
           名称: 'Multi-Branchable1',
           标题: '',
           直径: '',
-          创造模式: '',
           弯曲半径: '',
           长度: '150.5 mm',
           灵活度: '',

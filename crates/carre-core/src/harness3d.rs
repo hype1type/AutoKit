@@ -9,7 +9,7 @@
 //!             └─ 束段（Bundle Segment）
 //! ```
 //!
-//! 只有**束段**带电气属性（直径 / 创造模式 / 弯曲半径 / 长度 / 灵活度）；
+//! 只有**束段**带电气属性（直径 / 弯曲半径 / 长度 / 灵活度）；
 //! 分支、多分支、几何线束只做长度汇总 —— 多个束段相加 = 分支长度，多个分支
 //! 相加 = 多分支长度，再往上就是几何线束长度。父级不继承直径、弯曲半径这些
 //! 单段属性，免得界面上看起来像「整个多分支只有一根 8mm 的管子」。
@@ -115,7 +115,6 @@ pub struct RawNode {
     /// 零件号（读不到可为空；分支 / 束段为空时界面退回名称）。
     pub part_number: String,
     pub diameter_mm: Option<f64>,
-    pub creation_mode: Option<String>,
     pub bend_radius_mm: Option<f64>,
     pub length_mm: Option<f64>,
     pub flexibility: Option<String>,
@@ -156,7 +155,6 @@ pub struct Node {
     pub part_number: String,
     pub name: String,
     pub diameter_mm: Option<f64>,
-    pub creation_mode: Option<String>,
     pub bend_radius_mm: Option<f64>,
     pub length_mm: Option<f64>,
     pub flexibility: Option<String>,
@@ -213,7 +211,6 @@ fn build_geo(raw: &RawNode, warnings: &mut Vec<String>) -> Node {
         part_number: raw.part_number.trim().to_string(),
         name: raw.name.trim().to_string(),
         diameter_mm: None,
-        creation_mode: None,
         bend_radius_mm: None,
         length_mm,
         flexibility: None,
@@ -235,7 +232,6 @@ fn build_multi(raw: &RawNode, warnings: &mut Vec<String>) -> Node {
         part_number: raw.part_number.trim().to_string(),
         name: raw.name.trim().to_string(),
         diameter_mm: None,
-        creation_mode: None,
         bend_radius_mm: None,
         length_mm,
         flexibility: None,
@@ -257,7 +253,6 @@ fn build_branch(raw: &RawNode, warnings: &mut Vec<String>) -> Node {
         part_number: raw.part_number.trim().to_string(),
         name: raw.name.trim().to_string(),
         diameter_mm: None,
-        creation_mode: None,
         bend_radius_mm: None,
         length_mm,
         flexibility: None,
@@ -278,12 +273,6 @@ fn build_segment(raw: &RawNode, warnings: &mut Vec<String>) -> Node {
         part_number: raw.part_number.trim().to_string(),
         name: raw.name.trim().to_string(),
         diameter_mm: clean_num(raw.diameter_mm),
-        creation_mode: raw
-            .creation_mode
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string),
         bend_radius_mm: clean_num(raw.bend_radius_mm),
         length_mm: clean_num(raw.length_mm),
         flexibility: raw

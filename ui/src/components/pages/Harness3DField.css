@@ -226,13 +226,12 @@
   grid-template-columns:
     minmax(250px, 2.2fr)
     minmax(74px, 0.7fr)
-    minmax(88px, 0.8fr)
     minmax(86px, 0.8fr)
     minmax(92px, 0.8fr)
     minmax(78px, 0.7fr);
   gap: 8px;
   align-items: center;
-  min-width: 760px;
+  min-width: 670px;
   padding: 6px 14px;
 }
 

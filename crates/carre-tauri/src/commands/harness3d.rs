@@ -18,7 +18,6 @@ pub struct Harness3DNode {
     /// 界面显示名：有零件号时「零件号 名称」，否则示例名称。
     pub title: String,
     pub diameter_mm: Option<f64>,
-    pub creation_mode: Option<String>,
     pub bend_radius_mm: Option<f64>,
     pub length_mm: Option<f64>,
     pub flexibility: Option<String>,
@@ -94,7 +93,6 @@ fn node_to_wire(node: &carre_core::harness3d::Node) -> Harness3DNode {
         name: node.name.clone(),
         title: node.title(),
         diameter_mm: node.diameter_mm,
-        creation_mode: node.creation_mode.clone(),
         bend_radius_mm: node.bend_radius_mm,
         length_mm: node.length_mm,
         flexibility: node.flexibility.clone(),

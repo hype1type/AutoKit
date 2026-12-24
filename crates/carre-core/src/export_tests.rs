@@ -337,16 +337,16 @@ fn harness3d_renders_a_tree_table_with_rolled_up_lengths() {
     let value: Value = serde_json::from_str(
         r#"{"产品":"Harness.CATProduct","结构":[{
         "层级":"几何线束","零件号":"GB-01","名称":"Geometrical Bundle1",
-        "直径":"","创造模式":"","弯曲半径":"","长度":"150 mm","灵活度":"",
+        "直径":"","弯曲半径":"","长度":"150 mm","灵活度":"",
         "子项":[{
             "层级":"多分支","零件号":"MB-01","名称":"Multi-Branchable1",
-            "直径":"","创造模式":"","弯曲半径":"","长度":"150 mm","灵活度":"",
+            "直径":"","弯曲半径":"","长度":"150 mm","灵活度":"",
             "子项":[{
                 "层级":"分支","零件号":"","名称":"Branchable1",
-                "直径":"","创造模式":"","弯曲半径":"","长度":"150 mm","灵活度":"",
+                "直径":"","弯曲半径":"","长度":"150 mm","灵活度":"",
                 "子项":[{
                     "层级":"束段","零件号":"","名称":"Bundle Segment1.1",
-                    "直径":"8 mm","创造模式":"Slack","弯曲半径":"24 mm","长度":"150 mm","灵活度":"3",
+                    "直径":"8 mm","弯曲半径":"24 mm","长度":"150 mm","灵活度":"3",
                     "子项":[]
                 }]
             }]
@@ -358,7 +358,7 @@ fn harness3d_renders_a_tree_table_with_rolled_up_lengths() {
     assert!(text.contains("### 三维线束"), "{text}");
     assert!(text.contains("| 几何线束 |"), "{text}");
     assert!(text.contains("| 束段 | &nbsp;&nbsp;&nbsp;&nbsp;└  |"), "{text}");
-    assert!(text.contains("| 8 mm | Slack | 24 mm | 150 mm | 3 |"), "{text}");
+    assert!(text.contains("| 8 mm | 24 mm | 150 mm | 3 |"), "{text}");
 }
 
 #[test]

@@ -15,7 +15,6 @@ export interface Harness3DNode {
   /** 显示名：有零件号时「零件号 名称」，否则示例名称。 */
   title: string
   diameterMm: number | null
-  creationMode: string | null
   bendRadiusMm: number | null
   lengthMm: number | null
   flexibility: string | null

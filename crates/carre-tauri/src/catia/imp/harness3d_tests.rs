@@ -205,25 +205,58 @@ fn 点选结果保留真实几何线束与多分支归属且同名分支不合�
 }
 
 #[test]
+fn 批量分支查询名按树顺序映射且数量不符时回退() {
+    assert_eq!(
+        branch_batch_query(&["分支.1".to_string(), "分支.2".to_string()]),
+        "Name=分支.1 + Name=分支.2,all"
+    );
+
+    let names = vec!["分支.1".to_string(), "分支.2".to_string()];
+    let groups = vec![
+        ExpandedBranchGroup {
+            owner_key: "owner".to_string(),
+            ea_names: vec!["CATIAElectricalAttributeAccess2".to_string()],
+        },
+        ExpandedBranchGroup {
+            owner_key: "owner".to_string(),
+            ea_names: vec!["CATIAElectricalAttributeAccess0".to_string()],
+        },
+    ];
+    let mapped = candidate_ea_map_by_order(&names, &groups).expect("数量一致时应能映射");
+    assert_eq!(
+        mapped
+            .get("CATIAElectricalAttributeAccess2")
+            .map(String::as_str),
+        Some("分支.1")
+    );
+    assert_eq!(
+        mapped
+            .get("CATIAElectricalAttributeAccess0")
+            .map(String::as_str),
+        Some("分支.2")
+    );
+
+    // 展开组数量和候选分支数量对不上时不能硬按顺序配，必须回退逐分支识别。
+    assert!(candidate_ea_map_by_order(&names, &groups[..1]).is_none());
+}
+
+#[test]
 fn 束段直接属性可补齐参数表里缺的字段() {
     let mut attrs = SegmentAttrs {
         diameter: Some(8.0),
         bend: None,
         length: None,
-        mode: None,
         flex: None,
     };
     let direct = SegmentAttrs {
         diameter: Some(9.0),
         bend: Some(24.0),
         length: Some(150.0),
-        mode: Some("Slack".to_string()),
         flex: Some("3".to_string()),
     };
     attrs.fill_missing_from(&direct);
     assert_eq!(attrs.diameter, Some(8.0));
     assert_eq!(attrs.bend, Some(24.0));
     assert_eq!(attrs.length, Some(150.0));
-    assert_eq!(attrs.mode.as_deref(), Some("Slack"));
     assert_eq!(attrs.flex.as_deref(), Some("3"));
 }

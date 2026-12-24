@@ -3,7 +3,6 @@ use super::*;
 fn seg(name: &str, length: Option<f64>) -> RawNode {
     RawNode {
         diameter_mm: Some(8.0),
-        creation_mode: Some("Slack".to_string()),
         bend_radius_mm: Some(24.0),
         flexibility: Some("3".to_string()),
         ..RawNode::new(Level::Segment, name, "").with_length(length)
@@ -55,7 +54,6 @@ fn classifies_catia_electrical_names() {
 fn only_segments_keep_electrical_attributes() {
     let raw = vec![RawNode {
         diameter_mm: Some(99.0),
-        creation_mode: Some("Bend".to_string()),
         bend_radius_mm: Some(999.0),
         flexibility: Some("9".to_string()),
         ..RawNode::new(Level::GeometricalBundle, "Geometrical Bundle1", "GB-01")
@@ -75,7 +73,6 @@ fn only_segments_keep_electrical_attributes() {
     assert!(warnings.is_empty());
     let geo = &tree[0];
     assert_eq!(geo.diameter_mm, None);
-    assert_eq!(geo.creation_mode, None);
     assert_eq!(geo.bend_radius_mm, None);
     assert_eq!(geo.flexibility, None);
     let multi = &geo.children[0];
@@ -84,7 +81,6 @@ fn only_segments_keep_electrical_attributes() {
     assert_eq!(branch.diameter_mm, None);
     let segment = &branch.children[0];
     assert_eq!(segment.diameter_mm, Some(8.0));
-    assert_eq!(segment.creation_mode.as_deref(), Some("Slack"));
     assert_eq!(segment.bend_radius_mm, Some(24.0));
     assert_eq!(segment.flexibility.as_deref(), Some("3"));
     assert_eq!(segment.length_mm, Some(100.0));
@@ -183,7 +179,6 @@ fn title_prefers_part_number_and_falls_back_to_name() {
         part_number: "PN-01".to_string(),
         name: "Bundle Segment1.1".to_string(),
         diameter_mm: None,
-        creation_mode: None,
         bend_radius_mm: None,
         length_mm: None,
         flexibility: None,

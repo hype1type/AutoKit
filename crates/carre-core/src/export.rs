@@ -302,7 +302,7 @@ fn render_bom(value: &Value) -> Option<String> {
 /// 「三维线束」块 → 层级缩进表。
 ///
 /// 值是 `{读取时间, 产品, 结构: [节点], 警告}`；节点是
-/// `{层级, 零件号, 名称, 直径, 创造模式, 弯曲半径, 长度, 灵活度, 子项}`。
+/// `{层级, 零件号, 名称, 直径, 弯曲半径, 长度, 灵活度, 子项}`。
 /// 树按深度压平成表，名称前用 `└` 标层级；空属性写空（父级只显示汇总长度）。
 fn render_harness3d(value: &Value) -> Option<String> {
     let map = value.as_object()?;
@@ -321,7 +321,7 @@ fn render_harness3d(value: &Value) -> Option<String> {
         out.push_str(&format!("_{product}_\n\n"));
     }
     out.push_str(
-        "| 层级 | 层级缩进 | 零件号 | 名称 | 直径 | 创造模式 | 弯曲半径 | 长度 | 灵活度 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+        "| 层级 | 层级缩进 | 零件号 | 名称 | 直径 | 弯曲半径 | 长度 | 灵活度 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
     for row in rows {
         out.push_str(&row);
@@ -340,13 +340,12 @@ fn flatten_harness3d(nodes: &[Value], depth: usize, rows: &mut Vec<String>) {
             format!("{}└ ", "&nbsp;&nbsp;".repeat(depth - 1))
         };
         rows.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
             level,
             indent,
             cell_text(node.get("零件号")),
             cell_text(node.get("名称")),
             cell_text(node.get("直径")),
-            cell_text(node.get("创造模式")),
             cell_text(node.get("弯曲半径")),
             cell_text(node.get("长度")),
             cell_text(node.get("灵活度")),
