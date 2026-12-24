@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CarRe",
+  "productName": "AutoKit",
   "version": "1.30.27",
   "identifier": "com.carre.toolbox",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "CarRe 汽车标准件工具箱",
+        "title": "AutoKit 汽车标准件工具箱",
         "width": 1250,
         "height": 780,
         "minWidth": 860,
@@ -32,7 +32,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "icon": ["assets/carre.ico"],
+    "icon": ["assets/autokit.ico"],
     "windows": {
       "nsis": {
         "languages": ["SimpChinese"],

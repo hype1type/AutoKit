@@ -81,7 +81,7 @@ const footerY = computed(() => props.titleTop + 55)
       单位 mm · 第 1 页 / 共 1 页 · {{ summary.lines }} 根线
     </text>
     <text :x="width - 34" :y="footerY" text-anchor="end" :fill="p.faint" font-size="7.5" :font-family="p.mono">
-      CarRe · {{ doc.code || '—' }}
+      AutoKit · {{ doc.code || '—' }}
     </text>
   </g>
 </template>

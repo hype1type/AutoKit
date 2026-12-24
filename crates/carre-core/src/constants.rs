@@ -317,7 +317,7 @@ pub const CARD_WRAP_DEFAULT: f32 = 620.0;
 /// 主窗口默认尺寸与最小尺寸。
 pub const WINDOW_SIZE: (f32, f32) = (1250.0, 780.0);
 pub const WINDOW_MIN_SIZE: (f32, f32) = (860.0, 520.0);
-pub const APP_TITLE: &str = "CarRe 汽车标准件工具箱";
+pub const APP_TITLE: &str = "AutoKit 汽车标准件工具箱";
 
 /// 启动时启用的工具顺序。
 pub const ENABLED_TOOLS: &[&str] = &["parser", "quicklook", "catalog"];

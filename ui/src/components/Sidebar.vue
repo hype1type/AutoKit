@@ -59,9 +59,20 @@ function openTool(tool: ToolDef) {
 <template>
   <aside class="sidebar" :class="{ mini }">
     <div class="side-brand">
-      <span class="brand-logo">CR</span>
+      <svg class="brand-logo" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="8" y="8" width="240" height="240" rx="54" fill="#111a23" />
+        <rect x="8" y="8" width="240" height="240" rx="54" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="2" />
+        <path d="M70 188 L106 68 L142 188" fill="none" stroke="#f5f8fa" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M84 148 H128" fill="none" stroke="#f5f8fa" stroke-width="18" stroke-linecap="round" />
+        <path d="M162 72 V188" fill="none" stroke="#f5f8fa" stroke-width="20" stroke-linecap="round" />
+        <path d="M162 126 L204 74" fill="none" stroke="#39e0c6" stroke-width="20" stroke-linecap="round" />
+        <path d="M174 134 L208 186" fill="none" stroke="#ff8a3a" stroke-width="20" stroke-linecap="round" />
+        <circle cx="70" cy="188" r="8" fill="#ff8a3a" />
+        <circle cx="204" cy="74" r="8" fill="#39e0c6" />
+        <circle cx="208" cy="186" r="8" fill="#ff8a3a" />
+      </svg>
       <div v-if="!mini" class="brand-copy">
-        <span class="brand-name">CarRe</span>
+        <span class="brand-name">AutoKit</span>
         <span class="brand-sub">汽车标准件工具箱</span>
       </div>
       <span v-if="!mini && app.info" class="brand-ver">v{{ app.info.version }}</span>
@@ -186,15 +197,8 @@ function openTool(tool: ToolDef) {
   width: 28px;
   height: 28px;
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   border-radius: 8px;
-  background: var(--color-sidebar-brand-bg);
-  color: var(--color-sidebar-brand-fg);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
 }
 
 .brand-copy {

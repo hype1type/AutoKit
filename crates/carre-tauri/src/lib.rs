@@ -92,7 +92,7 @@ pub fn run(moved: Vec<String>) {
             }
         })
         .run(tauri::generate_context!())
-        .expect("CarRe 启动失败");
+        .expect("AutoKit 启动失败");
 }
 
 /// 去掉 Win11 给无边框窗口补的 1px 深色系统边框（浅色外壳上像一条黑线）。

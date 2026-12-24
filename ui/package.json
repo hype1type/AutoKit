@@ -1,9 +1,9 @@
 {
-  "name": "carre-ui",
+  "name": "autokit-ui",
   "private": true,
   "version": "1.30.27",
   "type": "module",
-  "description": "CarRe 汽车标准件工具箱前端（Vue 3 + Vite + @virt-table/vanilla）",
+  "description": "AutoKit 汽车标准件工具箱前端（Vue 3 + Vite + @virt-table/vanilla）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

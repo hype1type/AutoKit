@@ -3,7 +3,7 @@ name = "carre-tauri"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "CarRe 汽车标准件工具箱（Tauri 2 后端 + Vue 3 前端）"
+description = "AutoKit 汽车标准件工具箱（Tauri 2 后端 + Vue 3 前端）"
 
 [lib]
 # Tauri 2 的移动端要求 cdylib/staticlib；桌面构建用 rlib 即可，这里一并留着省得以后再改。
