@@ -54,7 +54,7 @@ pub struct CodeEntry {
     /// 别名 / 其它写法（`KL30` / `B+`）：检索和归一都认它们。
     #[serde(rename = "别名", default)]
     pub aliases: Vec<String>,
-    /// 分组（下拉里按它分段：`DIN 72552` / `通信总线` / `YX` …）。
+    /// 分组（下拉里按它分段：`DIN 72552` / `通信总线` / `电源与搭铁` …）。
     #[serde(rename = "分组", default)]
     pub group: String,
     /// 连带填的类型 / 方向 / 线径：**只填空位**，不覆盖手写的。

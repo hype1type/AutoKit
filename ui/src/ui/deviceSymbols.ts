@@ -83,7 +83,7 @@ export function resolveDeviceSymbol(
 /** 新建器件可选符号：排除已停用，按关键词 / 名称 / 类别过滤。 */
 export function pickerSymbols(symbols: SymbolDef[], query = ''): SymbolDef[] {
   return filterSymbols(
-    symbols.filter((item) => item.status !== '已停用'),
+    symbols.filter((item) => item.status !== '已停用' && item.category !== '图纸辅助'),
     { query }
   )
 }

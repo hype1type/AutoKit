@@ -31,21 +31,28 @@ const custom = (over: Partial<SymbolDef> = {}): SymbolDef => ({
 })
 
 describe('symbolLibrary 内置与合并', () => {
-  it('内置 20 个符号，id 唯一，且都有 svg 与端子', () => {
-    expect(BUILTIN_SYMBOLS.length).toBe(20)
-    expect(new Set(BUILTIN_SYMBOLS.map((s) => s.id)).size).toBe(20)
+  it('内置 97 个符号，id 唯一，均有 svg；电气符号都有端子', () => {
+    expect(BUILTIN_SYMBOLS.length).toBe(97)
+    expect(new Set(BUILTIN_SYMBOLS.map((s) => s.id)).size).toBe(97)
     for (const s of BUILTIN_SYMBOLS) {
       expect(s.svg && s.svg.length > 10).toBe(true)
-      expect(s.pins.length).toBeGreaterThan(0)
+      if (s.category !== '图纸辅助') expect(s.pins.length).toBeGreaterThan(0)
     }
+  })
+
+  it('内置符号覆盖电源、保护、开关、负载、传感器、电子、连接、通信与图纸辅助', () => {
+    for (const id of ['kl30', 'kl15', 'kl31', 'fusible-link', 'tvs', 'injector', 'hall-sensor', 'mosfet', 'can-node', 'harness-boundary']) {
+      expect(BUILTIN_SYMBOLS.some((s) => s.id === id)).toBe(true)
+    }
+    expect(new Set(BUILTIN_SYMBOLS.map((s) => s.category)).size).toBeGreaterThanOrEqual(10)
   })
 
   it('mergeSymbols 合并内置与自定义，同 id 时自定义覆盖', () => {
     const merged = mergeSymbols(BUILTIN_SYMBOLS, [custom({ id: 'fuse', name: '自定义保险丝' })])
-    expect(merged.length).toBe(20)
+    expect(merged.length).toBe(97)
     expect(merged.find((s) => s.id === 'fuse')!.name).toBe('自定义保险丝')
     const added = mergeSymbols(BUILTIN_SYMBOLS, [custom()])
-    expect(added.length).toBe(21)
+    expect(added.length).toBe(98)
   })
 
   it('normalizeCustomSymbol 给缺失字段补默认值', () => {
