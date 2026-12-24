@@ -7,14 +7,17 @@ import {
   formatMm,
   harness3dLevelOf,
   harness3dNodes,
+  harness3dPickValueFrom,
   harness3dValueFrom,
   harnessLevelName,
   harnessStats,
   levelLabel,
+  pickSummary,
   statsText,
   visibleRows,
   withChecked,
-  withHarness3dLevel
+  withHarness3dLevel,
+  withHarness3dPick
 } from '../src/ui/harness3d'
 import { clampLevel, openToLevel } from '../src/ui/expandLevel'
 
@@ -174,6 +177,45 @@ describe('harness3d 块值', () => {
     expect(next.已校对).toBe(true)
     expect(next.结构).toBe(value.结构)
     expect(value.展开级别).toBeUndefined()
+  })
+
+  it('点选读取：拆掉外层壳，保留分支与束段，汇总长度并单独保存', () => {
+    const geo = sample.tree[0]
+    const multi = geo.children[0]
+    const branch = {
+      ...multi.children[0],
+      name: '分支.2',
+      title: '分支.2',
+      lengthMm: 250
+    }
+    const read: Harness3DRead = {
+      product: 'Harness.CATProduct',
+      warnings: ['已跳过连接器'],
+      totalLengthMm: 250,
+      tree: [
+        {
+          ...geo,
+          name: '已选分支',
+          title: '已选分支',
+          children: [{ ...multi, name: '已选分支', title: '已选分支', children: [branch] }]
+        }
+      ]
+    }
+    const pick = harness3dPickValueFrom(read, new Date('2026-12-24T10:00:00+08:00'))
+    expect(pick.产品).toBe('Harness.CATProduct')
+    expect(pick.分支).toHaveLength(1)
+    expect(pick.分支?.[0].层级).toBe('分支')
+    expect(pick.分支?.[0].标题).toBe('分支.2')
+    expect(pick.分支?.[0].子项?.[0].层级).toBe('束段')
+    expect(pick.总长度).toBe('250 mm')
+    expect(pick.警告).toEqual(['已跳过连接器'])
+    expect(pickSummary(pick)).toBe('已选 1 个分支 · 1 个束段 · 合计长度 250 mm')
+
+    const value = harness3dValueFrom(sample)
+    const next = withHarness3dPick(value, pick)
+    expect(next.结构).toBe(value.结构)
+    expect(next.点选结果).toBe(pick)
+    expect(value.点选结果).toBeUndefined()
   })
 
   it('可见行随展开级别变化：层级 1 只看几何线束，层级 4 到束段', () => {

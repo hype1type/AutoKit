@@ -218,6 +218,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         bom::bom_read,
         bom::bom_open_dir,
         harness3d::harness3d_read,
+        harness3d::harness3d_read_selected,
         kb::run_script,
         checks::check_list,
         checks::check_import,

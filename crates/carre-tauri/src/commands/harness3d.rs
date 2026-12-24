@@ -31,6 +31,8 @@ pub struct Harness3DRead {
     pub product: String,
     pub tree: Vec<Harness3DNode>,
     pub warnings: Vec<String>,
+    /// 整棵树所有几何线束的合计长度（mm）；界面点选页显示合计用。
+    pub total_length_mm: Option<f64>,
 }
 
 #[tauri::command]
@@ -38,6 +40,20 @@ pub async fn harness3d_read() -> CmdResult<Harness3DRead> {
     let snapshot = tauri::async_runtime::spawn_blocking(crate::catia::read_harness3d)
         .await
         .map_err(|err| context("读取三维线束的后台线程异常退出", err))??;
+    Ok(build_read(
+        snapshot.product,
+        &snapshot.roots,
+        snapshot.warnings,
+    ))
+}
+
+/// 点选读取：读 CATIA 当前选择集里选中的分支 / 束段，并汇总长度。
+#[tauri::command]
+pub async fn harness3d_read_selected() -> CmdResult<Harness3DRead> {
+    let snapshot =
+        tauri::async_runtime::spawn_blocking(crate::catia::read_harness3d_selected)
+            .await
+            .map_err(|err| context("读取选中三维线束的后台线程异常退出", err))??;
     Ok(build_read(
         snapshot.product,
         &snapshot.roots,
@@ -53,10 +69,21 @@ fn build_read(
     let (tree, build_warnings) = carre_core::harness3d::build(raw);
     let mut warnings = read_warnings;
     warnings.extend(build_warnings);
+    let total_length_mm = if tree.is_empty() {
+        None
+    } else {
+        let values: Vec<f64> = tree.iter().filter_map(|node| node.length_mm).collect();
+        if values.is_empty() {
+            None
+        } else {
+            Some(values.into_iter().sum())
+        }
+    };
     Harness3DRead {
         product,
         tree: tree.iter().map(node_to_wire).collect(),
         warnings,
+        total_length_mm,
     }
 }
 

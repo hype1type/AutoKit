@@ -26,6 +26,11 @@ export interface Harness3DRead {
   product: string
   tree: Harness3DNode[]
   warnings: string[]
+  /** 整棵树 / 选中分支的合计长度（mm）。 */
+  totalLengthMm?: number | null
 }
 
 export const harness3dRead = () => call<Harness3DRead>('harness3d_read')
+
+/** 点选读取：读 CATIA 当前选择集里选中的分支 / 束段。 */
+export const harness3dReadSelected = () => call<Harness3DRead>('harness3d_read_selected')

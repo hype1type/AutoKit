@@ -326,6 +326,12 @@ pub fn read_harness3d() -> Result<Harness3DSnapshot, String> {
     imp::read_harness3d()
 }
 
+/// 读 CATIA 当前选择集里选中的分支 / 束段（点选读取）。
+/// 同步 COM 调用 —— command 层必须把它放进 `spawn_blocking`。
+pub fn read_harness3d_selected() -> Result<Harness3DSnapshot, String> {
+    imp::read_harness3d_selected()
+}
+
 /// 命令：读宏头里声明的参数与输出（`' @param` / `' @out`）。
 ///
 /// 纯文件读取，不碰 COM，所以是同步命令 —— 切宏时要立刻出参数表单，不该转后台。
@@ -384,6 +390,11 @@ mod imp {
     /// 读当前激活产品里的三维线束（同步 COM，调用方负责放到后台线程）。
     pub fn read_harness3d() -> Result<Harness3DSnapshot, String> {
         harness3d::read()
+    }
+
+    /// 读 CATIA 当前选择集里选中的分支 / 束段（同步 COM，调用方负责放到后台线程）。
+    pub fn read_harness3d_selected() -> Result<Harness3DSnapshot, String> {
+        harness3d::read_selected()
     }
 
     pub fn status() -> CatiaStatus {
@@ -826,6 +837,10 @@ mod imp {
     }
 
     pub fn read_harness3d() -> Result<super::Harness3DSnapshot, String> {
+        Err("CATIA 直连只支持 Windows".to_string())
+    }
+
+    pub fn read_harness3d_selected() -> Result<super::Harness3DSnapshot, String> {
         Err("CATIA 直连只支持 Windows".to_string())
     }
 }

@@ -18,6 +18,8 @@
 //!
 //! 同步 COM 调用，调用方必须在后台线程（见 `commands/harness3d.rs`）。
 
+use std::collections::BTreeMap;
+
 use windows::Win32::System::Com::{IDispatch, DISPATCH_METHOD, DISPATCH_PROPERTYGET};
 use windows::Win32::System::Variant::{
     VARIANT, VT_BSTR, VT_DISPATCH, VT_I2, VT_I4, VT_R4, VT_R8,
@@ -27,7 +29,9 @@ use carre_core::harness3d::{Level, RawNode};
 
 use crate::catia::Harness3DSnapshot;
 
-use super::bom::{file_stem_of, int_of, invoke, item_at, master_path_stem, name_of, text_of};
+use super::bom::{
+    file_stem_of, int_of, invoke, item_at, master_path_stem, name_of, text_of, var_dispatch,
+};
 
 const MAX_DEPTH: usize = 16;
 const MAX_NODES: usize = 20_000;
@@ -171,6 +175,1370 @@ pub fn read() -> Result<Harness3DSnapshot, String> {
         roots,
         warnings,
     })
+}
+
+/// 点选读取：只读 CATIA 当前选择集里选中的对象，并按四层结构包一层
+/// 「已选分支」的几何线束 / 多分支，方便前端复用同一套节点与长度汇总。
+///
+/// 各层级的语义：
+/// * 几何线束 / 多分支（如「底盘线」）：读它下面的全部产品子件；
+/// * 分支：读整条分支（它下面的全部束段）；
+/// * 束段：**只读选中的那几段**，挂回它真正所属的分支下面，同分支里没选的
+///   束段不出现，长度也只汇总选中的束段。
+///
+/// 选中的对象可能是 Product，也可能是 Part 里的 Branchable / Bundle Segment
+/// 特征（不同 CATIA 版本、不同树节点给出来的 `SelectedObject.Value` 不一样）。
+/// 束段的电气属性不在束段特征自己身上，而在所属多分支 / 分支产品的约束参数表里
+/// （`…\约束\束段.1\直径`），所以点选束段时要顺着 `LeafProduct` / `Parent` 找到
+/// 上级产品，从参数表里按名字只挑出选中的那一段。
+pub fn read_selected() -> Result<Harness3DSnapshot, String> {
+    let _scope = super::ComScope::new()?;
+    let app = super::catia_app()?;
+    let doc = super::property_object(&app, "ActiveDocument").map_err(|_| {
+        "CATIA 里没有打开的文档。\n先在 CATIA 里打开包含几何线束的装配（.CATProduct）".to_string()
+    })?;
+    let file = text_of(&doc, "Name").unwrap_or_default();
+    if !file.to_lowercase().ends_with(".catproduct") {
+        let what = if file.is_empty() {
+            "未命名文档".to_string()
+        } else {
+            file
+        };
+        return Err(format!(
+            "当前激活的是「{what}」，不是产品（.CATProduct）。\n点选分支要在几何线束所在的装配文档里进行。"
+        ));
+    }
+    let selection = super::property_object(&doc, "Selection")
+        .map_err(|_| "当前产品文档读不到选择集（Selection）".to_string())?;
+    let count = int_of(&selection, "Count").unwrap_or(0).clamp(0, 5_000);
+    if count == 0 {
+        return Err(
+            "CATIA 里还没有选中对象。\n在规格树里按住 Ctrl / Shift 多选分支、多分支或束段，再点「读取选中」。"
+                .to_string(),
+        );
+    }
+
+    let mut walk = Walk::default();
+    let mut picked = PickBranches::default();
+    let mut seen: Vec<String> = Vec::new();
+    let fallback_geo = carre_core::bom::document_stem(&file);
+
+    // 鼠标点分支时选择项会被 CATIA 报成所属「多分支」产品；先按子树电气属性
+    // 反查究竟选了哪些分支，避免把同一多分支下的全部分支都读出来。
+    let (branch_choices, choice_notes) = resolve_branch_choices(&selection, count, &fallback_geo);
+    for note in choice_notes {
+        walk.note_trace(note);
+    }
+
+    // CATIA 规格树里的束段节点在选择集中是 `ElectricalAttributeAccess`，对象的
+    // `Name` 只是自动编号（`CATIAElectricalAttributeAccessN`），树上的真实名字
+    // （`束段.1`）读不到。这里先通过 `Selection.Search` 把编号映射回束段名，并恢复
+    // 用户原来的选择；只有选中了这类对象时才会动选择集。
+    let (access_segment_names, mapping_notes) =
+        resolve_electrical_access_names(&selection, count);
+    for note in mapping_notes {
+        walk.note_trace(note);
+    }
+
+    for index in 1..=count {
+        let Ok(selected_item) = item_at(&selection, index) else {
+            walk.warnings.push(format!("选择集第 {index} 项取不到对象，已跳过"));
+            continue;
+        };
+        let selected_value = selected_value_object(&selected_item);
+        let access_name = selected_value
+            .as_ref()
+            .and_then(|value| electrical_access_name(&selected_item, value));
+        let (
+            obj,
+            is_product,
+            reference,
+            name,
+            part_number,
+            level,
+            elec,
+            params,
+        ) = if let Some(access_name) = access_name {
+            // 选中的是束段对应的 `ElectricalAttributeAccess`：拿映射回来的真实束段名，
+            // 参数表从 `LeafProduct`（所属多分支产品）的祖先链上取。
+            let Some(segment_name) = access_segment_names.get(&access_name) else {
+                walk.warnings.push(format!(
+                    "已选中束段（{access_name}），但没能从模型里定位到它在规格树里的名称，已跳过；请确认该束段已展开/计算。"
+                ));
+                continue;
+            };
+            let Some(value_obj) = selected_value.clone() else {
+                walk.warnings.push(format!("选择集第 {index} 项取不到束段对象，已跳过"));
+                continue;
+            };
+            let leaf = leaf_product_of(&selected_item);
+            let leaf_reference = leaf
+                .as_ref()
+                .and_then(|leaf| super::property_object(leaf, "ReferenceProduct").ok());
+            let params = match &leaf {
+                Some(leaf) => ancestor_param_map(leaf, leaf_reference.as_ref()),
+                None => ParamMap::default(),
+            };
+            (
+                value_obj,
+                false,
+                None,
+                segment_name.clone(),
+                String::new(),
+                Some(Level::Segment),
+                None,
+                params,
+            )
+        } else {
+            let Some(obj) = selected_object_dispatch(&selected_item) else {
+                walk.warnings.push(format!("选择集第 {index} 项不是可读取的对象，已跳过"));
+                continue;
+            };
+            let is_product = is_product_dispatch(&obj);
+            let reference = if is_product {
+                super::property_object(&obj, "ReferenceProduct").ok()
+            } else {
+                None
+            };
+            let name = if is_product {
+                name_of(&obj, reference.as_ref())
+            } else {
+                text_of(&obj, "Name").unwrap_or_default()
+            };
+            let name = name.trim().to_string();
+            let part_number = if is_product {
+                product_number(&obj, reference.as_ref(), &name, false)
+            } else {
+                text_of(&obj, "PartNumber").unwrap_or_default().trim().to_string()
+            };
+            let (level, elec) = if is_product {
+                classify_product(&obj, reference.as_ref(), &name, &part_number)
+            } else {
+                (
+                    Level::classify(&format!("{name} {part_number}")),
+                    None,
+                )
+            };
+            let params = ancestor_param_map(&obj, reference.as_ref());
+            (obj, is_product, reference, name, part_number, level, elec, params)
+        };
+        walk.note_trace(format!(
+            "选中对象：名称={name}，零件号={part_number}，是否产品={is_product}，电气类型={elec:?}，判定={level:?}"
+        ));
+
+        match level {
+            Some(Level::GeometricalBundle) => {
+                // 选中的是几何线束：把下面所有多分支 / 分支都读出来，并保留真实名称。
+                let src_key = format!("geo-src|{}|{}", name, part_number);
+                if seen.iter().any(|item| item == &src_key) {
+                    continue;
+                }
+                seen.push(src_key);
+                let geo = walk.read_geo(&obj, reference.as_ref(), &name, &part_number, 0);
+                let geo_name = geo.name.trim().to_string();
+                let geo_pn = geo.part_number.trim().to_string();
+                let mut count = 0usize;
+                for multi in geo.children {
+                    let multi_name = multi.name.trim().to_string();
+                    let multi_pn = multi.part_number.trim().to_string();
+                    for branch in multi.children {
+                        if picked.add_whole(
+                            &geo_name,
+                            &geo_pn,
+                            &multi_name,
+                            &multi_pn,
+                            branch,
+                        ) {
+                            count += 1;
+                        }
+                    }
+                }
+                if count == 0 {
+                    walk.warnings.push(format!(
+                        "选中的几何线束「{}」下面没有读到分支/束段；请确认它在 CATIA 里已经展开/计算。",
+                        name
+                    ));
+                }
+            }
+            Some(Level::MultiBranch) => {
+                // 用户点的是规格树里的「底盘线 / 多分支」节点，或点的是它下面某个分支：
+                // CATIA 对这两种选择都只报所属多分支产品，所以用展开选择集识别出的
+                // 分支集合决定读全部还是只读选中的分支。
+                let (geo_name, geo_pn) = geometrical_bundle_context(&[&obj], &fallback_geo);
+                let owner_key = product_identity_key(&obj);
+                let selected_names = branch_choices.get(&owner_key).cloned();
+                let src_key = format!(
+                    "multi-src|{}|{}|{}",
+                    name,
+                    part_number,
+                    selected_names
+                        .as_ref()
+                        .map(|list| list.join(","))
+                        .unwrap_or_default()
+                );
+                if seen.iter().any(|item| item == &src_key) {
+                    continue;
+                }
+                seen.push(src_key);
+                let (multi, selected_subset) = match selected_names {
+                    Some(names) => {
+                        let mut isolated = Walk::default();
+                        let multi = isolated.read_multi(
+                            &obj,
+                            reference.as_ref(),
+                            &name,
+                            &part_number,
+                            0,
+                            Some(&params),
+                        );
+                        let selected: Vec<RawNode> = multi
+                            .children
+                            .iter()
+                            .filter(|branch| {
+                                names.iter().any(|wanted| {
+                                    wanted.trim() == branch.name.trim()
+                                        || normalize_key(wanted.trim())
+                                            == normalize_key(branch.name.trim())
+                                })
+                            })
+                            .cloned()
+                            .collect();
+                        for branch in &selected {
+                            walk.absorb_branch(branch);
+                        }
+                        let mut kept = multi;
+                        kept.children = selected;
+                        (kept, Some(names))
+                    }
+                    None => (
+                        walk.read_multi(
+                            &obj,
+                            reference.as_ref(),
+                            &name,
+                            &part_number,
+                            0,
+                            Some(&params),
+                        ),
+                        None,
+                    ),
+                };
+                let mut count = 0usize;
+                for branch in multi.children {
+                    let branch_selected = selected_subset
+                        .as_ref()
+                        .map(|names| {
+                            names.iter().any(|wanted| {
+                                wanted.trim() == branch.name.trim()
+                                    || normalize_key(wanted.trim())
+                                        == normalize_key(branch.name.trim())
+                            })
+                        })
+                        .unwrap_or(true);
+                    if !branch_selected {
+                        continue;
+                    }
+                    if picked.add_whole(
+                        &geo_name,
+                        &geo_pn,
+                        &multi.name,
+                        &multi.part_number,
+                        branch,
+                    ) {
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    walk.warnings.push(format!(
+                        "选中的多分支「{}」下面没有读到分支/束段；请确认它在 CATIA 里已经展开/计算。",
+                        name
+                    ));
+                }
+            }
+            Some(Level::Branch) => {
+                let context = segment_context(&params, &[&obj], &fallback_geo);
+                let branch_name = if !context.branch_name.trim().is_empty() {
+                    context.branch_name.trim().to_string()
+                } else {
+                    name.clone()
+                };
+                let branch_pn = if !context.branch_pn.trim().is_empty() {
+                    context.branch_pn.trim().to_string()
+                } else {
+                    part_number.clone()
+                };
+                let key = pick_group_key(
+                    &context.geo_name,
+                    &context.geo_pn,
+                    &context.multi_name,
+                    &context.multi_pn,
+                    &branch_name,
+                    &branch_pn,
+                );
+                if seen.iter().any(|item| item == &key) {
+                    continue;
+                }
+                seen.push(key);
+                let mut segments = Vec::new();
+                if is_product {
+                    for child in product_children(&obj) {
+                        walk.collect_segments(&child, 1, &params, &mut segments);
+                    }
+                }
+                let mut branch = if segments.is_empty() {
+                    // 参数约束里的分支是「分支.1 + 它的束段」平铺的，按名字取回自己的那一条。
+                    let all = parse_branches_from_params_isolated(&params);
+                    let found = find_branch_by_name(&all, &branch_name);
+                    match found {
+                        Some(branch) => {
+                            walk.absorb_branch(&branch);
+                            branch
+                        }
+                        None => RawNode::new(Level::Branch, &branch_name, &branch_pn),
+                    }
+                } else {
+                    RawNode::new(Level::Branch, &branch_name, &branch_pn).with_children(segments)
+                };
+                if branch.name.trim().is_empty() {
+                    branch.name = branch_name.clone();
+                }
+                if branch.part_number.trim().is_empty() && !branch_pn.is_empty() {
+                    branch.part_number = branch_pn.clone();
+                }
+                if branch.children.is_empty() {
+                    walk.warnings.push(format!(
+                        "选中的分支「{}」下面没有读到束段；请确认它在 CATIA 里已经展开/计算，或直接多选束段再读。",
+                        if branch.name.trim().is_empty() { "未命名分支" } else { branch.name.trim() }
+                    ));
+                }
+                picked.add_whole(
+                    &context.geo_name,
+                    &context.geo_pn,
+                    &context.multi_name,
+                    &context.multi_pn,
+                    branch,
+                );
+            }
+            Some(Level::Segment) => {
+                // 选中的是束段：只读选中的那几段，并挂回它们真正所属的分支。
+                let leaf = if is_product {
+                    Some(obj.clone())
+                } else {
+                    leaf_product_of(&selected_item)
+                };
+                // 不同多分支下都可能有「束段.1」，去重键要带上所属产品，不能只按名字。
+                let leaf_key = leaf
+                    .as_ref()
+                    .map(|leaf| {
+                        let leaf_reference =
+                            super::property_object(leaf, "ReferenceProduct").ok();
+                        let leaf_name = name_of(leaf, leaf_reference.as_ref());
+                        let leaf_pn =
+                            product_number(leaf, leaf_reference.as_ref(), &leaf_name, false);
+                        format!("{}|{}", leaf_name.trim(), leaf_pn.trim())
+                    })
+                    .unwrap_or_default();
+                let key = format!("segment|{name}|{part_number}|{leaf_key}");
+                if seen.iter().any(|item| item == &key) {
+                    continue;
+                }
+                seen.push(key);
+                // 特征自己的祖先链 + LeafProduct 的祖先链一起收参数和上级产品名。
+                let starts: Vec<&IDispatch> = std::iter::once(&obj).chain(leaf.iter()).collect();
+                let context = segment_context(&params, &starts, &fallback_geo);
+                let parsed = parse_branches_from_params_isolated(&context.params);
+                let matched = find_picked_segment(&parsed, &name);
+                let parsed_branch = matched.as_ref().map(|(branch, _)| branch.clone());
+                let parsed_segment = matched.map(|(_, segment)| segment);
+
+                // 参数表里的那一段带完整电气属性；对象自身能直接读到的属性用来补缺。
+                let direct = probe_segment_attrs(&obj, reference.as_ref(), &name, &params);
+                let attrs = match parsed_segment {
+                    Some(segment) => {
+                        let mut attrs = SegmentAttrs {
+                            diameter: segment.diameter_mm,
+                            bend: segment.bend_radius_mm,
+                            length: segment.length_mm,
+                            mode: segment.creation_mode,
+                            flex: segment.flexibility,
+                        };
+                        attrs.fill_missing_from(&direct);
+                        attrs
+                    }
+                    None => direct,
+                };
+                let mut segment = RawNode::new(Level::Segment, &name, &part_number);
+                attrs.apply_to(&mut segment);
+
+                let branch_name = if !context.branch_name.trim().is_empty() {
+                    context.branch_name.trim().to_string()
+                } else {
+                    parsed_branch
+                        .as_ref()
+                        .map(|branch| branch.name.trim().to_string())
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| "已选束段".to_string())
+                };
+                let branch_pn = if !context.branch_pn.trim().is_empty() {
+                    context.branch_pn.trim().to_string()
+                } else {
+                    parsed_branch
+                        .as_ref()
+                        .map(|branch| branch.part_number.trim().to_string())
+                        .unwrap_or_default()
+                };
+                let group_key = pick_group_key(
+                    &context.geo_name,
+                    &context.geo_pn,
+                    &context.multi_name,
+                    &context.multi_pn,
+                    &branch_name,
+                    &branch_pn,
+                );
+                let counted = segment.clone();
+                if picked.add_segment(
+                    group_key,
+                    &context.geo_name,
+                    &context.geo_pn,
+                    &context.multi_name,
+                    &context.multi_pn,
+                    &branch_name,
+                    &branch_pn,
+                    segment,
+                ) {
+                    walk.absorb_segment(&counted);
+                    walk.note_trace(format!(
+                        "束段 {name}：已挂到分支「{branch_name}」（只读该束段）"
+                    ));
+                }
+            }
+            _ => {
+                let label = if name.is_empty() { "未命名对象" } else { name.as_str() };
+                walk.warnings.push(format!(
+                    "已跳过不支持的选择项：{label}（请选分支、多分支/底盘线、几何束或束段）"
+                ));
+            }
+        }
+    }
+
+    let roots = picked.into_roots();
+    if roots.is_empty() {
+        walk.warnings.push(
+            "选中的对象里没有识别到线束分支或束段。\n请在 CATIA 规格树里多选分支、多分支（底盘线）、几何束或束段后重试。"
+                .to_string(),
+        );
+    }
+
+    for line in &walk.trace {
+        crate::log_info!("三维线束点选诊断：{line}");
+    }
+    crate::log_info!(
+        "读三维线束点选完成：{} 个分支，{} 个束段",
+        roots
+            .first()
+            .map(|geo| {
+                geo.children
+                    .iter()
+                    .flat_map(|multi| multi.children.iter())
+                    .count()
+            })
+            .unwrap_or(0),
+        walk.segments
+    );
+    let mut warnings = walk.attr_warnings();
+    warnings.append(&mut walk.warnings);
+    Ok(Harness3DSnapshot {
+        product: file,
+        roots,
+        warnings,
+    })
+}
+
+/// 点选结果里的分支分组：同一分支下只挂用户点中的束段。
+///
+/// * 选中分支 / 多分支 / 几何束 → 整条分支（`whole = true`，带它自己的全部束段）；
+/// * 选中束段 → 只把选中的那几段挂进所属分支（`whole = false`），同分支里没选的
+///   束段不出现；
+/// * 同一个分支既读了整条又点了其中的束段时以整条为准，不重复挂。
+#[derive(Default)]
+struct PickBranches {
+    groups: Vec<PickGroup>,
+}
+
+struct PickGroup {
+    key: String,
+    /// 真实上层归属：几何线束 → 多分支 → 分支。
+    geo_name: String,
+    geo_pn: String,
+    multi_name: String,
+    multi_pn: String,
+    branch: RawNode,
+    whole: bool,
+}
+
+fn pick_group_key(geo_name: &str, geo_pn: &str, multi_name: &str, multi_pn: &str, branch: &str, branch_pn: &str) -> String {
+    format!(
+        "branch|{}|{}|{}|{}|{}|{}",
+        geo_name.trim(),
+        geo_pn.trim(),
+        multi_name.trim(),
+        multi_pn.trim(),
+        branch.trim(),
+        branch_pn.trim()
+    )
+}
+
+impl PickBranches {
+    fn add_whole(
+        &mut self,
+        geo_name: &str,
+        geo_pn: &str,
+        multi_name: &str,
+        multi_pn: &str,
+        branch: RawNode,
+    ) -> bool {
+        let key = pick_group_key(
+            geo_name,
+            geo_pn,
+            multi_name,
+            multi_pn,
+            &branch.name,
+            &branch.part_number,
+        );
+        if let Some(group) = self.groups.iter_mut().find(|group| group.key == key) {
+            if group.whole {
+                return false;
+            }
+            group.branch = branch;
+            group.whole = true;
+            return true;
+        }
+        self.groups.push(PickGroup {
+            key,
+            geo_name: geo_name.trim().to_string(),
+            geo_pn: geo_pn.trim().to_string(),
+            multi_name: multi_name.trim().to_string(),
+            multi_pn: multi_pn.trim().to_string(),
+            branch,
+            whole: true,
+        });
+        true
+    }
+
+    fn add_segment(
+        &mut self,
+        key: String,
+        geo_name: &str,
+        geo_pn: &str,
+        multi_name: &str,
+        multi_pn: &str,
+        branch_name: &str,
+        branch_pn: &str,
+        segment: RawNode,
+    ) -> bool {
+        let seg_key = normalize_key(segment.name.trim());
+        if let Some(group) = self.groups.iter_mut().find(|group| group.key == key) {
+            if group.whole {
+                return false;
+            }
+            if !seg_key.is_empty()
+                && group
+                    .branch
+                    .children
+                    .iter()
+                    .any(|child| normalize_key(child.name.trim()) == seg_key)
+            {
+                return false;
+            }
+            group.branch.children.push(segment);
+            return true;
+        }
+        let branch =
+            RawNode::new(Level::Branch, branch_name, branch_pn).with_children(vec![segment]);
+        self.groups.push(PickGroup {
+            key,
+            geo_name: geo_name.trim().to_string(),
+            geo_pn: geo_pn.trim().to_string(),
+            multi_name: multi_name.trim().to_string(),
+            multi_pn: multi_pn.trim().to_string(),
+            branch,
+            whole: false,
+        });
+        true
+    }
+
+    /// 按 几何线束 → 多分支 → 分支 的真实归属拼回四层结构。
+    fn into_roots(self) -> Vec<RawNode> {
+        let mut roots: Vec<RawNode> = Vec::new();
+        for group in self.groups {
+            let geo_index = if let Some(index) = roots.iter().position(|geo| {
+                geo.name.trim() == group.geo_name && geo.part_number.trim() == group.geo_pn
+            }) {
+                index
+            } else {
+                roots.push(
+                    RawNode::new(Level::GeometricalBundle, &group.geo_name, &group.geo_pn)
+                        .with_children(Vec::new()),
+                );
+                roots.len() - 1
+            };
+            let multi_index = if let Some(index) = roots[geo_index].children.iter().position(|multi| {
+                multi.name.trim() == group.multi_name
+                    && multi.part_number.trim() == group.multi_pn
+            }) {
+                index
+            } else {
+                roots[geo_index].children.push(
+                    RawNode::new(Level::MultiBranch, &group.multi_name, &group.multi_pn)
+                        .with_children(Vec::new()),
+                );
+                roots[geo_index].children.len() - 1
+            };
+            roots[geo_index].children[multi_index]
+                .children
+                .push(group.branch);
+        }
+        roots
+    }
+}
+
+/// `SelectedObject.LeafProduct`：选中 Part 特征时它指向该特征所属的产品实例。
+fn leaf_product_of(selected_item: &IDispatch) -> Option<IDispatch> {
+    let mut obj = invoke(selected_item, "LeafProduct", DISPATCH_PROPERTYGET, Vec::new())
+        .ok()
+        .and_then(|value| variant_object(&value))
+        .or_else(|| super::property_object(selected_item, "LeafProduct").ok())?;
+    if let Ok(valuation) = super::property_object(&obj, "Valuation") {
+        obj = valuation;
+    }
+    Some(obj)
+}
+
+/// CATIA 给规格树里束段节点生成的 `ElectricalAttributeAccess` 对象名前缀。
+/// 这类对象的 `Name` 是自动编号，真实树名（`束段.1`）只能靠 `Selection.Search` 反查。
+const ELEC_ACCESS_NAME_PREFIX: &str = "CATIAElectricalAttributeAccess";
+
+fn selected_value_object(selected_item: &IDispatch) -> Option<IDispatch> {
+    invoke(selected_item, "Value", DISPATCH_PROPERTYGET, Vec::new())
+        .ok()
+        .and_then(|value| variant_object(&value))
+        .or_else(|| super::property_object(selected_item, "Value").ok())
+}
+
+/// 选择集里的这一项是不是 CATIA 电气属性对象（树上的束段 / 分支节点）。
+fn electrical_access_name(selected_item: &IDispatch, value: &IDispatch) -> Option<String> {
+    let value_name = text_of(value, "Name").unwrap_or_default();
+    if value_name.starts_with(ELEC_ACCESS_NAME_PREFIX) {
+        return Some(value_name);
+    }
+    let kind = text_of(selected_item, "Type").unwrap_or_default();
+    if kind.contains("ElectricalAttributeAccess") && !value_name.is_empty() {
+        return Some(value_name);
+    }
+    None
+}
+
+/// 从束段所属多分支产品的参数约束里列出全部候选束段名（如 `束段.1`）。
+fn segment_name_candidates(leaf: &IDispatch) -> Vec<String> {
+    let reference = super::property_object(leaf, "ReferenceProduct").ok();
+    let params = ancestor_param_map(leaf, reference.as_ref());
+    let mut names = Vec::new();
+    for branch in parse_branches_from_params_isolated(&params) {
+        for segment in branch.children {
+            let name = segment.name.trim().to_string();
+            if !name.is_empty() && !names.iter().any(|item| item == &name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// 把选择集里的 `ElectricalAttributeAccess` 自动编号映射回规格树里的束段名。
+///
+/// CATIA 中选中树上「束段.1」后，`Selection.Item(i).Value` 是
+/// `CATIAElectricalAttributeAccess0`（`Name` 只有编号，`ReferenceDesignator`
+/// 等属性在 COM 里返回 E_NOTIMPL），直接读不出树上显示的名字。先用所属产品的
+/// 参数表列出候选束段名，再逐个 `Selection.Search("Name=束段.1,all")` 找到对应的
+/// 自动编号；`Search` 会覆盖当前选择集，所以调用前快照所有选中对象的 `Value`，
+/// 结束时用 `Clear` + `Add` 原样恢复。
+fn resolve_electrical_access_names(
+    selection: &IDispatch,
+    count: i32,
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut saved_values: Vec<IDispatch> = Vec::new();
+    let mut candidates: Vec<String> = Vec::new();
+    let mut access_count = 0usize;
+
+    for index in 1..=count {
+        let Ok(item) = item_at(selection, index) else {
+            continue;
+        };
+        let Some(value) = selected_value_object(&item) else {
+            continue;
+        };
+        saved_values.push(value.clone());
+        if electrical_access_name(&item, &value).is_none() {
+            continue;
+        }
+        access_count += 1;
+        let Some(leaf) = leaf_product_of(&item) else {
+            continue;
+        };
+        for name in segment_name_candidates(&leaf) {
+            if !candidates.iter().any(|item| item == &name) {
+                candidates.push(name);
+            }
+        }
+    }
+    if access_count == 0 || candidates.is_empty() {
+        return (BTreeMap::new(), Vec::new());
+    }
+
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut notes = Vec::new();
+    for candidate in &candidates {
+        let query = format!("Name={candidate},all");
+        if let Err(err) = invoke(
+            selection,
+            "Search",
+            DISPATCH_METHOD,
+            vec![super::var_bstr(&query)],
+        ) {
+            notes.push(format!("搜索束段「{candidate}」失败：{err}"));
+            continue;
+        }
+        let found = int_of(selection, "Count").unwrap_or(0).clamp(0, 5_000);
+        for index in 1..=found {
+            let Ok(item) = item_at(selection, index) else {
+                continue;
+            };
+            let Some(value) = selected_value_object(&item) else {
+                continue;
+            };
+            let value_name = text_of(&value, "Name").unwrap_or_default();
+            if value_name.starts_with(ELEC_ACCESS_NAME_PREFIX) {
+                names
+                    .entry(value_name)
+                    .or_insert_with(|| candidate.clone());
+            }
+        }
+    }
+
+    // 恢复用户原来的选择集（中途任何一步失败也要恢复）。
+    let mut clear_error = None;
+    if let Err(err) = invoke(selection, "Clear", DISPATCH_METHOD, Vec::new()) {
+        clear_error = Some(err);
+    }
+    let mut restored = 0usize;
+    for value in &saved_values {
+        if invoke(
+            selection,
+            "Add",
+            DISPATCH_METHOD,
+            vec![var_dispatch(value)],
+        )
+        .is_ok()
+        {
+            restored += 1;
+        }
+    }
+    let after = int_of(selection, "Count").unwrap_or(0);
+    notes.push(format!(
+        "束段名称映射：选中电气属性对象 {access_count} 个，候选束段名 {} 个，匹配到 {} 个；已恢复选择 {restored}/{}（当前 Count={after}）",
+        candidates.len(),
+        names.len(),
+        saved_values.len(),
+    ));
+    if let Some(err) = clear_error {
+        notes.push(format!("恢复选择前清空失败：{err}"));
+    }
+    (names, notes)
+}
+
+/// 点选分支时，CATIA 的 `SelectedObject.Value` 只给出所属「多分支」产品，
+/// 鼠标点的是「多分支」节点还是它下面某个「分支」节点，顶层属性完全一样。
+/// 这里用 `Selection.Search("Name=*,sel")` 展开当前选择：
+/// * 选中分支节点 → 只出现该分支组（Reference + 它的 ElectricalAttributeAccess）；
+/// * 选中多分支产品 → 出现产品 Publications + 全部分支组。
+/// 把每个分支组的电气属性对象集合与该多分支候选分支（逐个 `Name=<分支>,all`
+/// 反查）比对，就能知道用户到底选了哪几个分支，而不是把整个多分支都读出来。
+/// 展开选择集后，每组开头是分支所属的多分支 Product（有时包装成 Reference）。
+/// 用 Product 实例本身算稳定键：实例名 + 零件号 + 父产品链，避免两条不同
+/// 路径下同名多分支互相串组。
+fn product_identity_key(product: &IDispatch) -> String {
+    let mut names: Vec<String> = Vec::new();
+    let mut current = Some(product.clone());
+    for _ in 0..12 {
+        let Some(node) = current else { break };
+        let reference = super::property_object(&node, "ReferenceProduct").ok();
+        let is_product = reference.is_some() || is_product_dispatch(&node);
+        if is_product {
+            let name = name_of(&node, reference.as_ref()).trim().to_string();
+            if !name.is_empty() && !names.iter().any(|item| item == &name) {
+                names.push(name);
+            }
+        }
+        let Ok(parent) = super::property_object(&node, "Parent") else {
+            break;
+        };
+        current = Some(parent);
+    }
+    let reference = super::property_object(product, "ReferenceProduct").ok();
+    let name = name_of(product, reference.as_ref()).trim().to_string();
+    let pn = product_number(product, reference.as_ref(), &name, false)
+        .trim()
+        .to_string();
+    format!("{}|{}", names.join("/"), pn)
+}
+
+fn group_owner_key(item: &IDispatch) -> String {
+    let value = selected_value_object(item).or_else(|| selected_object_dispatch(item));
+    match value {
+        Some(value) => product_identity_key(&value),
+        None => String::new(),
+    }
+}
+
+#[derive(Default)]
+struct ExpandedBranchGroup {
+    owner_key: String,
+    ea_names: Vec<String>,
+}
+
+/// 解析 `Name=*,sel` 展开后的扁平结果：每个 `Product` / `Reference` 开始一个新的
+/// 分支组，后面跟的 `ElectricalAttributeAccess` 归这个分支组。
+fn parse_expanded_groups(selection: &IDispatch) -> (Vec<ExpandedBranchGroup>, bool, usize) {
+    let count = int_of(selection, "Count").unwrap_or(0).clamp(0, 5_000);
+    let mut groups: Vec<ExpandedBranchGroup> = Vec::new();
+    let mut saw_other = false;
+    let mut empty_ref_groups = 0usize;
+    for index in 1..=count {
+        let Ok(item) = item_at(selection, index) else {
+            continue;
+        };
+        let kind = text_of(&item, "Type").unwrap_or_default();
+        if kind == "Reference" || kind == "Product" {
+            if let Some(last) = groups.last() {
+                if last.ea_names.is_empty() {
+                    empty_ref_groups += 1;
+                }
+            }
+            let owner_key = group_owner_key(&item);
+            groups.push(ExpandedBranchGroup {
+                owner_key,
+                ea_names: Vec::new(),
+            });
+            continue;
+        }
+        if kind.contains("ElectricalAttributeAccess") {
+            let Some(value) = selected_value_object(&item) else {
+                continue;
+            };
+            let name = text_of(&value, "Name").unwrap_or_default();
+            if name.starts_with(ELEC_ACCESS_NAME_PREFIX) {
+                if let Some(last) = groups.last_mut() {
+                    last.ea_names.push(name);
+                }
+            }
+            continue;
+        }
+        saw_other = true;
+    }
+    if let Some(last) = groups.last() {
+        if last.ea_names.is_empty() {
+            empty_ref_groups += 1;
+        }
+    }
+    (groups, saw_other, empty_ref_groups)
+}
+
+fn sorted_ea_key(mut names: Vec<String>) -> String {
+    names.sort();
+    names.join("|")
+}
+
+fn choose_query(selection: &IDispatch, query: &str) -> Result<(), String> {
+    invoke(
+        selection,
+        "Search",
+        DISPATCH_METHOD,
+        vec![super::var_bstr(query)],
+    )
+    .map(|_| ())
+    .map_err(|err| format!("搜索「{query}」失败：{err}"))
+}
+
+/// 点选分支时解析出「每个多分支客户只读哪些分支」。返回值按
+/// `Reference.DisplayName`（没有路径时用 `name|pn`）索引；只有真正选中了
+/// 部分分支才入表，选中整个多分支 / 几何线束（应读全部）不在表里。
+fn resolve_branch_choices(
+    selection: &IDispatch,
+    count: i32,
+    _fallback_geo: &str,
+) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
+    struct OwnerInfo {
+        key: String,
+        name: String,
+        params: ParamMap,
+    }
+    let mut owners: BTreeMap<String, OwnerInfo> = BTreeMap::new();
+    let mut saved_values: Vec<IDispatch> = Vec::new();
+    let mut ambiguous_items = 0usize;
+    let mut total_items = 0usize;
+    for index in 1..=count {
+        let Ok(item) = item_at(selection, index) else {
+            continue;
+        };
+        total_items += 1;
+        let Some(value) = selected_value_object(&item) else {
+            continue;
+        };
+        saved_values.push(value.clone());
+        if electrical_access_name(&item, &value).is_some() {
+            continue;
+        }
+        let Some(obj) = selected_object_dispatch(&item) else {
+            continue;
+        };
+        let is_product = is_product_dispatch(&obj);
+        if !is_product {
+            continue;
+        }
+        let reference = super::property_object(&obj, "ReferenceProduct").ok();
+        let name = name_of(&obj, reference.as_ref()).trim().to_string();
+        let pn = product_number(&obj, reference.as_ref(), &name, false)
+            .trim()
+            .to_string();
+        let (level, _) = classify_product(&obj, reference.as_ref(), &name, &pn);
+        if level != Some(Level::MultiBranch) {
+            continue;
+        }
+        ambiguous_items += 1;
+        let key = product_identity_key(&obj);
+        owners.entry(key.clone()).or_insert_with(|| {
+            let params = ancestor_param_map(&obj, reference.as_ref());
+            OwnerInfo {
+                key,
+                name,
+                params,
+            }
+        });
+    }
+    if ambiguous_items == 0 || owners.is_empty() {
+        return (BTreeMap::new(), Vec::new());
+    }
+
+    let mut notes = Vec::new();
+    if let Err(err) = choose_query(selection, "Name=*,sel") {
+        notes.push(format!("展开当前选择集失败：{err}"));
+        return (BTreeMap::new(), notes);
+    }
+    let (expanded_groups, saw_other, empty_ref_groups) = parse_expanded_groups(selection);
+    let branch_only_selection = !saw_other && empty_ref_groups == 0;
+
+    let mut candidate_ea: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut candidate_total: BTreeMap<String, usize> = BTreeMap::new();
+    for owner in owners.values() {
+        let branches = parse_branches_from_params_isolated(&owner.params);
+        let names: Vec<String> = branches
+            .iter()
+            .map(|branch| branch.name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .collect();
+        candidate_total.insert(owner.key.clone(), names.len());
+        let mut ea_map: BTreeMap<String, String> = BTreeMap::new();
+        for candidate in &names {
+            if let Err(err) = choose_query(selection, &format!("Name={candidate},all")) {
+                notes.push(format!("搜索分支「{candidate}」失败：{err}"));
+                continue;
+            }
+            if let Err(err) = choose_query(selection, "Name=*,sel") {
+                notes.push(format!("展开分支「{candidate}」失败：{err}"));
+                continue;
+            }
+            let (groups, _, _) = parse_expanded_groups(selection);
+            for group in groups {
+                if group.ea_names.is_empty() || group.owner_key != owner.key {
+                    continue;
+                }
+                ea_map.entry(sorted_ea_key(group.ea_names)).or_insert_with(|| candidate.clone());
+            }
+        }
+        candidate_ea.insert(owner.key.clone(), ea_map);
+        notes.push(format!(
+            "分支归属候选：{}（{} 个），匹配到 {} 组电气属性",
+            owner.name,
+            names.len(),
+            candidate_ea
+                .get(&owner.key)
+                .map(|map| map.len())
+                .unwrap_or(0)
+        ));
+    }
+
+    let mut mapped_by_owner: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for group in &expanded_groups {
+        if group.ea_names.is_empty() {
+            continue;
+        }
+        let Some(owner) = owners.values().find(|owner| owner.key == group.owner_key) else {
+            continue;
+        };
+        let ea_key = sorted_ea_key(group.ea_names.clone());
+        if let Some(name) = candidate_ea
+            .get(&owner.key)
+            .and_then(|map| map.get(&ea_key))
+        {
+            let list = mapped_by_owner.entry(owner.key.clone()).or_default();
+            if !list.iter().any(|item| item == name) {
+                list.push(name.clone());
+            }
+        }
+    }
+
+    let mut choices = BTreeMap::new();
+    for owner in owners.values() {
+        let selected = mapped_by_owner
+            .get(&owner.key)
+            .cloned()
+            .unwrap_or_default();
+        let total = candidate_total.get(&owner.key).copied().unwrap_or(0);
+        if !selected.is_empty() && total > 0 && selected.len() < total {
+            notes.push(format!(
+                "点选分支识别：{} 只读取选中的 {} / {} 个分支（{}）",
+                owner.name,
+                selected.len(),
+                total,
+                selected.join("、")
+            ));
+            choices.insert(owner.key.clone(), selected);
+        } else {
+            notes.push(format!(
+                "点选分支识别：{} 读取全部 {} 个分支（识别到 {} 个）",
+                owner.name,
+                total,
+                selected.len()
+            ));
+        }
+    }
+
+    // 恢复用户原来的选择：分支节点靠 `+` 联合查询重建（Add 只能恢复成产品级选择）；
+    // 产品级选择 / 混合选择退回原来的 Add 方式。读数据本身不依赖这里的恢复结果。
+    let _ = invoke(selection, "Clear", DISPATCH_METHOD, Vec::new());
+    if branch_only_selection {
+        let names: Vec<String> = mapped_by_owner
+            .values()
+            .flat_map(|list| list.iter().cloned())
+            .collect();
+        if !names.is_empty() {
+            let query = format!(
+                "{},all",
+                names
+                    .iter()
+                    .map(|name| format!("Name={name}"))
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            );
+            if let Err(err) = choose_query(selection, &query) {
+                notes.push(format!("恢复分支选择失败：{err}"));
+            } else {
+                // 多几何束下同名分支可能被一起查出来；删掉不属于本次选中产品的项。
+                let mut index = int_of(selection, "Count").unwrap_or(0);
+                while index >= 1 {
+                    let keep = item_at(selection, index)
+                        .ok()
+                        .map(|item| {
+                            let key = group_owner_key(&item);
+                            !key.is_empty() && owners.values().any(|owner| owner.key == key)
+                        })
+                        .unwrap_or(false);
+                    if !keep {
+                        let _ = invoke(
+                            selection,
+                            "Remove",
+                            DISPATCH_METHOD,
+                            vec![super::var_i4(index)],
+                        );
+                    }
+                    index -= 1;
+                }
+            }
+        }
+    } else {
+        for value in &saved_values {
+            let _ = invoke(
+                selection,
+                "Add",
+                DISPATCH_METHOD,
+                vec![var_dispatch(value)],
+            );
+        }
+    }
+    if total_items == 0 {
+        notes.push("当前选择集为空".to_string());
+    }
+    (choices, notes)
+}
+
+/// 点选束段时收集到的上级信息：所属多分支 / 分支的名字、零件号和祖先参数表。
+#[derive(Default)]
+struct SegmentContext {
+    geo_name: String,
+    geo_pn: String,
+    multi_name: String,
+    multi_pn: String,
+    branch_name: String,
+    branch_pn: String,
+    params: ParamMap,
+}
+
+/// 沿起点对象（选中对象本身、LeafProduct）的 `Parent` 链向上：
+/// 认产品层级拿真实的多分支 / 分支名，同时把每一层的参数表都并进 `params`。
+fn segment_context(params: &ParamMap, starts: &[&IDispatch], fallback_geo: &str) -> SegmentContext {
+    let mut ctx = SegmentContext {
+        params: params.clone(),
+        ..SegmentContext::default()
+    };
+    for start in starts {
+        let mut current = Some((*start).clone());
+        for _ in 0..16 {
+            let Some(node) = current else { break };
+            let reference = super::property_object(&node, "ReferenceProduct").ok();
+            let is_product = reference.is_some() || is_product_dispatch(&node);
+            if is_product {
+                let name = name_of(&node, reference.as_ref());
+                let pn = product_number(&node, reference.as_ref(), &name, true);
+                let (level, _) = classify_product(&node, reference.as_ref(), &name, &pn);
+                match level {
+                    Some(Level::GeometricalBundle) if ctx.geo_name.is_empty() => {
+                        ctx.geo_name = name.trim().to_string();
+                        ctx.geo_pn = pn.trim().to_string();
+                    }
+                    Some(Level::MultiBranch) if ctx.multi_name.is_empty() => {
+                        ctx.multi_name = tidy_multi_name(&name);
+                        ctx.multi_pn = tidy_multi_name(&pn);
+                    }
+                    Some(Level::Branch) if ctx.branch_name.is_empty() => {
+                        ctx.branch_name = name.trim().to_string();
+                        ctx.branch_pn = pn.trim().to_string();
+                    }
+                    _ => {}
+                }
+            }
+            ctx.params
+                .merge_missing(&collect_param_map(&node, reference.as_ref()));
+            let Ok(parent) = super::property_object(&node, "Parent") else {
+                break;
+            };
+            current = Some(parent);
+        }
+    }
+    if ctx.geo_name.is_empty() {
+        ctx.geo_name = fallback_geo.trim().to_string();
+    }
+    ctx
+}
+
+/// 从产品 / 特征沿 `Parent` 链向上找真实的几何线束节点；找不到才退回文档名。
+fn geometrical_bundle_context(starts: &[&IDispatch], fallback_geo: &str) -> (String, String) {
+    for start in starts {
+        let mut current = Some((*start).clone());
+        for _ in 0..16 {
+            let Some(node) = current else { break };
+            let reference = super::property_object(&node, "ReferenceProduct").ok();
+            let is_product = reference.is_some() || is_product_dispatch(&node);
+            if is_product {
+                let name = name_of(&node, reference.as_ref());
+                let pn = product_number(&node, reference.as_ref(), &name, true);
+                let (level, _) = classify_product(&node, reference.as_ref(), &name, &pn);
+                if level == Some(Level::GeometricalBundle) {
+                    return (name.trim().to_string(), pn.trim().to_string());
+                }
+            }
+            let Ok(parent) = super::property_object(&node, "Parent") else {
+                break;
+            };
+            current = Some(parent);
+        }
+    }
+    (fallback_geo.trim().to_string(), String::new())
+}
+
+/// 在参数约束解析出的分支表里按名字找选中的束段，返回 `(所属分支, 束段)`。
+///
+/// 只返回匹配上的那一段，不展开同分支的其它束段；名字比较去掉空格 / 点号等
+/// 差异，并兼容选择集里的 `名称 (实例名)` 写法。
+fn find_picked_segment(all: &[RawNode], selected_name: &str) -> Option<(RawNode, RawNode)> {
+    let wanted = selected_name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    let base = wanted.split(" (").next().unwrap_or(wanted).trim();
+    let wanted_key = normalize_key(base);
+    for branch in all {
+        for segment in &branch.children {
+            let seg_name = segment.name.trim();
+            if seg_name == base || normalize_key(seg_name) == wanted_key {
+                return Some((branch.clone(), segment.clone()));
+            }
+        }
+    }
+    None
+}
+
+/// 束段的五项电气属性（直径 / 弯曲半径 / 长度 / 创造模式 / 灵活度）。
+struct SegmentAttrs {
+    diameter: Option<f64>,
+    bend: Option<f64>,
+    length: Option<f64>,
+    mode: Option<String>,
+    flex: Option<String>,
+}
+
+impl SegmentAttrs {
+    fn fill_missing_from(&mut self, other: &SegmentAttrs) {
+        if self.diameter.is_none() {
+            self.diameter = other.diameter;
+        }
+        if self.bend.is_none() {
+            self.bend = other.bend;
+        }
+        if self.length.is_none() {
+            self.length = other.length;
+        }
+        if self.mode.is_none() {
+            self.mode = other.mode.clone();
+        }
+        if self.flex.is_none() {
+            self.flex = other.flex.clone();
+        }
+    }
+
+    fn apply_to(&self, segment: &mut RawNode) {
+        segment.diameter_mm = self.diameter;
+        segment.bend_radius_mm = self.bend;
+        segment.length_mm = self.length;
+        segment.creation_mode = self.mode.clone();
+        segment.flexibility = self.flex.clone();
+    }
+}
+
+/// 探测一个束段的电气属性（不计数）：对象直接属性 → 对象 Parameters → 传入的参数表。
+fn probe_segment_attrs(
+    obj: &IDispatch,
+    reference: Option<&IDispatch>,
+    name: &str,
+    params: &ParamMap,
+) -> SegmentAttrs {
+    SegmentAttrs {
+        diameter: measure_attr(obj, reference, DIAMETER_NAMES, name, params, "直径"),
+        bend: measure_attr(obj, reference, BEND_NAMES, name, params, "弯曲半径"),
+        length: measure_attr(obj, reference, LENGTH_NAMES, name, params, "长度"),
+        mode: text_attr(obj, reference, MODE_NAMES, name, params, "创造模式"),
+        flex: text_attr(obj, reference, FLEX_NAMES, name, params, "灵活度"),
+    }
+}
+
+/// `SelectedObject.Value` → `SelectedObject.LeafProduct`；前者可能是 Product 或
+/// Part 特征，后者兜底取它所在的产品实例。
+///
+/// 优先返回能认出是「产品」或名字能认出线束层级的候选；如果 `Value` 只是
+/// 发布 / 底层几何特征（名字认不出），继续试 `LeafProduct`，避免明明选在分支上
+/// 却把整个选择项当成无关对象跳过。
+fn selected_object_dispatch(selected_item: &IDispatch) -> Option<IDispatch> {
+    let mut fallback: Option<IDispatch> = None;
+    for property in ["Value", "LeafProduct"] {
+        let mut obj = match invoke(selected_item, property, DISPATCH_PROPERTYGET, Vec::new())
+            .ok()
+            .and_then(|value| variant_object(&value))
+            .or_else(|| super::property_object(selected_item, property).ok())
+        {
+            Some(obj) => obj,
+            None => continue,
+        };
+        // 发布（Publication）本身不是产品/特征，取它的 Valuation 指向的真实对象。
+        if let Ok(valuation) = super::property_object(&obj, "Valuation") {
+            obj = valuation;
+        }
+        if is_product_dispatch(&obj) {
+            return Some(obj);
+        }
+        let name = text_of(&obj, "Name").unwrap_or_default();
+        if is_plausible_feature_name(&name) && Level::classify(&name).is_some() {
+            return Some(obj);
+        }
+        if fallback.is_none() {
+            fallback = Some(obj);
+        }
+    }
+    fallback
+}
+
+/// `Selection_RSur:(Face:(...EhiBundleSegmentRib.4...))` 这类是 CATIA 自动生成的
+/// 面/边选择名，不是真正的分支/束段特征名；按名字判定前必须排掉，否则会被
+/// 「BundleSegment」字样误认成束段。
+fn is_plausible_feature_name(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && name.chars().count() <= 80
+        && !name.starts_with("Selection_")
+        && !name.contains(":(Face:")
+        && !name.contains(":(Edge:")
+}
+
+fn is_product_dispatch(obj: &IDispatch) -> bool {
+    super::property_object(obj, "ReferenceProduct").is_ok()
+        || super::property_object(obj, "Products").is_ok()
+}
+
+/// 选中对象（Product 或 Part 特征）自身及祖先链上的全部 Parameters。
+/// 分支/束段的电气属性经常只挂在多分支 Part 的约束参数里，而选中的是子产品/特征，
+/// 所以必须一路往上收集，不能只看对象自己。
+fn ancestor_param_map(obj: &IDispatch, reference: Option<&IDispatch>) -> ParamMap {
+    let mut map = collect_param_map(obj, reference);
+    let mut current = Some(obj.clone());
+    for _ in 0..10 {
+        let Some(node) = current else { break };
+        let Ok(parent) = super::property_object(&node, "Parent") else {
+            break;
+        };
+        let parent_ref = super::property_object(&parent, "ReferenceProduct").ok();
+        let params = collect_param_map(&parent, parent_ref.as_ref());
+        map.merge_missing(&params);
+        current = Some(parent);
+    }
+    map
+}
+
+/// 在独立 Walk 里跑一次参数约束解析，避免把「全集」的计数重复累加到主 Walk。
+fn parse_branches_from_params_isolated(params: &ParamMap) -> Vec<RawNode> {
+    let mut temp = Walk::default();
+    temp.read_branches_from_params(params)
+}
+
+fn find_branch_by_name(all: &[RawNode], selected_name: &str) -> Option<RawNode> {
+    let wanted = selected_name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    let base = wanted.split(" (").next().unwrap_or(wanted).trim();
+    let wanted_key = normalize_key(base);
+    if let Some(found) = all
+        .iter()
+        .find(|branch| branch.name.trim() == wanted || branch.name.trim() == base)
+    {
+        return Some(found.clone());
+    }
+    if let Some(found) = all
+        .iter()
+        .find(|branch| normalize_key(branch.name.trim()) == wanted_key)
+    {
+        return Some(found.clone());
+    }
+    if all.len() == 1 {
+        return Some(all[0].clone());
+    }
+    None
 }
 
 #[derive(Default)]
@@ -779,6 +2147,7 @@ impl Walk {
                             &mut segment,
                         );
                     } else {
+                        self.segments += 1;
                         self.record_empty_segment(pub_name, "Valuation 取不到对象");
                     }
                     if let Some(branch) = branches.last_mut() {
@@ -808,12 +2177,48 @@ impl Walk {
         branches
     }
 
+    /// 记录一个「一项属性都没读到」的束段样例（调用方负责 `self.segments` 计数）。
     fn record_empty_segment(&mut self, name: &str, reason: &str) {
-        self.segments += 1;
         if self.empty_samples.len() < 3 {
             self.empty_samples.push(format!("{}（{reason}）", name.trim()));
         }
         self.note_trace(format!("{}：电气属性对象取不到（{reason}）", name.trim()));
+    }
+
+    /// 把一个束段并入主 Walk 的计数（点选读取用，保证缺属性警告基于本次读到的束段）。
+    fn absorb_segment(&mut self, segment: &RawNode) {
+        self.segments += 1;
+        if segment.diameter_mm.is_some() {
+            self.got_diameter += 1;
+        }
+        if segment.bend_radius_mm.is_some() {
+            self.got_bend += 1;
+        }
+        if segment.length_mm.is_some() {
+            self.got_length += 1;
+        }
+        if segment.creation_mode.is_some() {
+            self.got_mode += 1;
+        }
+        if segment.flexibility.is_some() {
+            self.got_flex += 1;
+        }
+        if segment.diameter_mm.is_none()
+            && segment.bend_radius_mm.is_none()
+            && segment.length_mm.is_none()
+            && segment.creation_mode.is_none()
+            && segment.flexibility.is_none()
+        {
+            self.record_empty_segment(&segment.name, "直接属性/Parameters 都未命中");
+        }
+    }
+
+    /// 点选读取回退到参数约束时，把已解析好的分支束段计数并入主 Walk，
+    /// 保证「缺属性」警告基于本次读到的全部束段。
+    fn absorb_branch(&mut self, branch: &RawNode) {
+        for segment in &branch.children {
+            self.absorb_segment(segment);
+        }
     }
 
     fn read_segment_attrs(
@@ -824,47 +2229,42 @@ impl Walk {
         params: &ParamMap,
         segment: &mut RawNode,
     ) {
+        let attrs = probe_segment_attrs(obj, reference, name, params);
         self.segments += 1;
-        let diameter = measure_attr(obj, reference, DIAMETER_NAMES, name, params, "直径");
-        let bend = measure_attr(obj, reference, BEND_NAMES, name, params, "弯曲半径");
-        let length = measure_attr(obj, reference, LENGTH_NAMES, name, params, "长度");
-        let mode = text_attr(obj, reference, MODE_NAMES, name, params, "创造模式");
-        let flex = text_attr(obj, reference, FLEX_NAMES, name, params, "灵活度");
-
-        if diameter.is_some() {
+        if attrs.diameter.is_some() {
             self.got_diameter += 1;
         }
-        if bend.is_some() {
+        if attrs.bend.is_some() {
             self.got_bend += 1;
         }
-        if length.is_some() {
+        if attrs.length.is_some() {
             self.got_length += 1;
         }
-        if mode.is_some() {
+        if attrs.mode.is_some() {
             self.got_mode += 1;
         }
-        if flex.is_some() {
+        if attrs.flex.is_some() {
             self.got_flex += 1;
         }
-        if diameter.is_none() && bend.is_none() && length.is_none() && mode.is_none() && flex.is_none()
+        if attrs.diameter.is_none()
+            && attrs.bend.is_none()
+            && attrs.length.is_none()
+            && attrs.mode.is_none()
+            && attrs.flex.is_none()
         {
             self.record_empty_segment(name, "直接属性/Parameters 都未命中");
         } else if self.trace.len() < 3 {
             self.note_trace(format!(
                 "{}：直径={:?}，弯曲半径={:?}，长度={:?}，模式={:?}，灵活度={:?}",
                 name.trim(),
-                diameter,
-                bend,
-                length,
-                mode,
-                flex
+                attrs.diameter,
+                attrs.bend,
+                attrs.length,
+                attrs.mode,
+                attrs.flex
             ));
         }
-        segment.diameter_mm = diameter;
-        segment.bend_radius_mm = bend;
-        segment.length_mm = length;
-        segment.creation_mode = mode;
-        segment.flexibility = flex;
+        attrs.apply_to(segment);
     }
 }
 
@@ -1329,7 +2729,7 @@ struct ParamVal {
     number: Option<f64>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ParamMap {
     entries: Vec<(String, String, ParamVal)>,
 }
@@ -1752,3 +3152,7 @@ fn format_number(number: f64) -> String {
         text.trim_end_matches('0').trim_end_matches('.').to_string()
     }
 }
+
+#[cfg(test)]
+#[path = "harness3d_tests.rs"]
+mod tests;

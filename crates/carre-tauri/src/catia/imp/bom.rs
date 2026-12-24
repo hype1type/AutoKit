@@ -507,6 +507,20 @@ pub(super) fn item_at(collection: &IDispatch, index: i32) -> Result<IDispatch, S
     }
 }
 
+/// 把 COM 对象包成 `VT_DISPATCH` 实参（用于 `Selection.Add(obj)` 这类方法）。
+///
+/// `obj.clone()` 会 AddRef 一次，VARIANT 析构时 `VariantClear` 会 Release 一次，
+/// 正好抵消；所有权交给 VARIANT 后不能再手动 Release。
+pub(super) fn var_dispatch(obj: &IDispatch) -> VARIANT {
+    let mut value = VARIANT::default();
+    unsafe {
+        let inner = &mut *value.Anonymous.Anonymous;
+        inner.vt = VT_DISPATCH;
+        inner.Anonymous.pdispVal = std::mem::ManuallyDrop::new(Some(obj.clone()));
+    }
+    value
+}
+
 /// 通用的属性/方法调用。`args` 由调用方按**声明顺序**给，这里负责倒序摆放 ——
 /// IDispatch 的实参是反着的（`rgvarg[0]` 是最后一个参数）。
 pub(super) fn invoke(

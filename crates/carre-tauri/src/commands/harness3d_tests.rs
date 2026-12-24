@@ -28,6 +28,7 @@ fn build_read_rolls_lengths_and_maps_wire_shape() {
     let read = build_read("Harness.CATProduct".to_string(), &raw, vec!["warning".to_string()]);
     assert_eq!(read.product, "Harness.CATProduct");
     assert_eq!(read.warnings, vec!["warning"]);
+    assert_eq!(read.total_length_mm, Some(150.0));
     let geo = &read.tree[0];
     assert_eq!(geo.level, "geometricalBundle");
     assert_eq!(geo.title, "GB-01 Geometrical Bundle1");

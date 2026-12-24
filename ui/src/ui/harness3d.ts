@@ -19,6 +19,17 @@ export interface Harness3DNodeItem {
   子项?: Harness3DNodeItem[]
 }
 
+export interface Harness3DPickValue {
+  读取时间?: string
+  产品?: string
+  /** 点选读取结果，保留「几何线束 → 多分支 → 分支 → 束段」真实归属。 */
+  结构?: Harness3DNodeItem[]
+  /** 兼容旧数据：只有分支的扁平列表（新结果以 `结构` 为准）。 */
+  分支?: Harness3DNodeItem[]
+  警告?: string[]
+  总长度?: string
+}
+
 export interface Harness3DValue {
   读取时间?: string
   产品?: string
@@ -27,6 +38,8 @@ export interface Harness3DValue {
   已校对?: boolean
   /** 结构树默认展开到第几层（根为第 1 层；老数据没有按 3 算）。 */
   展开级别?: number
+  /** 「点选」页读取到的选中分支，和整树结构分开保存，互不覆盖。 */
+  点选结果?: Harness3DPickValue
 }
 
 const LEVEL_LABELS: Record<Harness3DLevel, string> = {
@@ -154,6 +167,74 @@ function nodesFromWire(nodes: readonly Harness3DNode[]): Harness3DNodeItem[] {
       子项: nodesFromWire(node.children ?? [])
     }
   })
+}
+
+/** 点选结果清洗（老数据 / 手工改坏不炸）。 */
+export function harness3dPickOf(value: Harness3DValue): Harness3DPickValue {
+  const raw = value.点选结果
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return raw
+}
+
+/** 点选页要展示的层级节点：优先真实四层结构；旧数据退回扁平分支数组。 */
+export function harness3dPickNodes(value: Harness3DValue): Harness3DNodeItem[] {
+  const pick = harness3dPickOf(value)
+  const structure = normalizeNodes(pick.结构)
+  if (structure.length > 0) return structure
+  return normalizeNodes(pick.分支)
+}
+
+/** 点选页里的分支列表（兼容旧调用：返回可展示的层级节点）。 */
+export function harness3dPickBranches(value: Harness3DValue): Harness3DNodeItem[] {
+  return harness3dPickNodes(value)
+}
+
+/**
+ * 点选读取结果 → 点选页块值。
+ *
+ * 后端按真实「几何线束 → 多分支 → 分支」归属拼回四层树；这里保留完整结构，
+ * 不再拆成扁平分支（否则多个几何线束下的同名「分支.1」无法区分）。
+ * `分支` 仍写一份扁平分支列表，兼容旧数据读取。
+ */
+export function harness3dPickValueFrom(
+  read: Harness3DRead,
+  at: Date = new Date()
+): Harness3DPickValue {
+  const structure = nodesFromWire(read.tree ?? [])
+  const branches: Harness3DNodeItem[] = []
+  const collect = (nodes: Harness3DNodeItem[]) => {
+    for (const node of nodes) {
+      if (node.层级 === '分支') branches.push(node)
+      collect(node.子项 ?? [])
+    }
+  }
+  collect(structure)
+  const pick: Harness3DPickValue = {
+    读取时间: at.toLocaleString('zh-CN', { hour12: false }),
+    产品: text(read.product),
+    结构: structure,
+    分支: branches,
+    总长度: formatMm(read.totalLengthMm)
+  }
+  if (Array.isArray(read.warnings) && read.warnings.length > 0) {
+    pick.警告 = [...read.warnings]
+  }
+  return pick
+}
+
+/** 点选页头部汇总：`已选 2 个分支 · 3 个束段 · 合计长度 320.5 mm`。 */
+export function pickSummary(pick: Harness3DPickValue): string {
+  const nodes = normalizeNodes(pick.结构)
+  const roots = nodes.length > 0 ? nodes : normalizeNodes(pick.分支)
+  if (roots.length === 0) return ''
+  const stats = harnessStats(roots)
+  const branchCount = stats.branch || roots.length
+  return `已选 ${branchCount} 个分支 · ${stats.segment} 个束段 · 合计长度 ${pick.总长度 || '—'}`
+}
+
+/** 把点选结果写回块值（展开旧值，保留整树 / 展开级别 / 已校对）。 */
+export function withHarness3dPick(value: Harness3DValue, pick: Harness3DPickValue): Harness3DValue {
+  return { ...value, 点选结果: pick }
 }
 
 export function withChecked(value: Harness3DValue, checked: boolean): Harness3DValue {
