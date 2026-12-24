@@ -128,7 +128,7 @@ pub fn read() -> Result<Harness3DSnapshot, String> {
         Some(Level::MultiBranch) => {
             // 当前文档本身就是多分支（有的用户会直接打开 Multi-Branchable 的 CATPart/CATProduct）
             let stem = carre_core::bom::document_stem(&file);
-            let multi = walk.read_multi(&root, root_ref.as_ref(), &root_name, &root_pn, 0);
+            let multi = walk.read_multi(&root, root_ref.as_ref(), &root_name, &root_pn, 0, None);
             roots.push(RawNode::new(Level::GeometricalBundle, stem, "").with_children(vec![multi]));
             walk.warnings.push(
                 "当前文档本身是多分支（Multi-Branchable / 多段），已补一层几何线束便于按四层展示"
@@ -285,15 +285,48 @@ impl Walk {
     fn read_geo(
         &mut self,
         item: &IDispatch,
-        _reference: Option<&IDispatch>,
+        reference: Option<&IDispatch>,
         name: &str,
         part_number: &str,
         depth: usize,
     ) -> RawNode {
+        let params = collect_param_map(item, reference);
         let mut children = Vec::new();
         for child in product_children(item) {
-            self.collect_multis(&child, depth + 1, &mut children);
+            self.collect_multis(&child, depth + 1, &params, &mut children);
         }
+        // 个别模型（如 Product4.CATProduct）把束段直接挂在几何线束下，没有多分支/分支节点。
+        // 为了保持 CATIA 固定四层，把直挂束段收进默认分支；若已有空的多分支就挂到它下面。
+        let mut direct_segments = Vec::new();
+        let mut multis = Vec::new();
+        for node in children {
+            if node.level == Level::Segment {
+                direct_segments.push(node);
+            } else {
+                multis.push(node);
+            }
+        }
+        if !direct_segments.is_empty() {
+            let count = direct_segments.len();
+            let branch =
+                RawNode::new(Level::Branch, "默认分支", "").with_children(direct_segments);
+            if let Some(multi) = multis
+                .iter_mut()
+                .rev()
+                .find(|node| node.level == Level::MultiBranch && node.children.is_empty())
+            {
+                multi.children.push(branch);
+            } else {
+                multis.push(
+                    RawNode::new(Level::MultiBranch, "默认多分支", "")
+                        .with_children(vec![branch]),
+                );
+            }
+            self.note_trace(format!(
+                "几何线束下直接挂着 {count} 个束段，已补一层默认分支分组"
+            ));
+        }
+        let children = multis;
         if children.is_empty() {
             self.warnings.push(format!(
                 "几何线束「{}」下面没有找到多分支（Multi-Branchable）产品节点",
@@ -303,7 +336,13 @@ impl Walk {
         RawNode::new(Level::GeometricalBundle, name, part_number).with_children(children)
     }
 
-    fn collect_multis(&mut self, item: &IDispatch, depth: usize, out: &mut Vec<RawNode>) {
+    fn collect_multis(
+        &mut self,
+        item: &IDispatch,
+        depth: usize,
+        geo_params: &ParamMap,
+        out: &mut Vec<RawNode>,
+    ) {
         if depth > MAX_DEPTH || self.visited >= MAX_NODES {
             return;
         }
@@ -324,13 +363,35 @@ impl Walk {
         ));
         match level {
             Some(Level::MultiBranch) => {
-                out.push(self.read_multi(item, reference.as_ref(), &name, &part_number, depth));
+                out.push(self.read_multi(
+                    item,
+                    reference.as_ref(),
+                    &name,
+                    &part_number,
+                    depth,
+                    Some(geo_params),
+                ));
             }
-            Some(Level::GeometricalBundle) | Some(Level::Branch) | Some(Level::Segment) => {}
+            Some(Level::Segment) => {
+                // CATIA 的 Product4 等模型把束段直接挂在几何线束下，中间没有多分支/分支节点。
+                // 先保留束段，再由 read_geo 补一层分组，避免统计成 0 个束段。
+                let mut seg_params = collect_param_map(item, reference.as_ref());
+                seg_params.merge_missing(geo_params);
+                let mut segment = RawNode::new(Level::Segment, &name, &part_number);
+                self.read_segment_attrs(
+                    item,
+                    reference.as_ref(),
+                    &name,
+                    &seg_params,
+                    &mut segment,
+                );
+                out.push(segment);
+            }
+            Some(Level::GeometricalBundle) | Some(Level::Branch) => {}
             None => {
                 // 中间可能有产品分组节点，继续往下找（连接器等没有线束子件，不会命中）
                 for child in product_children(item) {
-                    self.collect_multis(&child, depth + 1, out);
+                    self.collect_multis(&child, depth + 1, geo_params, out);
                 }
             }
         }
@@ -343,8 +404,12 @@ impl Walk {
         name: &str,
         part_number: &str,
         depth: usize,
+        context: Option<&ParamMap>,
     ) -> RawNode {
-        let params = collect_param_map(item, reference);
+        let mut params = collect_param_map(item, reference);
+        if let Some(context) = context {
+            params.merge_missing(context);
+        }
         // CATIA 默认把多分支起成「几何束2-多分支2 (几何束2-多分支2.1)」：
         // 名称与零件号都去掉上级前缀和实例后缀，界面只留「多分支2」。
         let name = tidy_multi_name(name);
@@ -363,8 +428,9 @@ impl Walk {
             branches = self.read_branches_from_publications(item, reference, &params);
         }
         if branches.is_empty() {
-            self.warnings.push(format!(
-                "多分支「{}」下面没有找到分支/束段（已检查产品子件、Publications 与 Part 参数约束）",
+            // 不在这里急着报错：几何线束下可能直接挂束段，由 read_geo 补默认分支后再统计。
+            self.note_trace(format!(
+                "多分支「{}」没有从产品子件、Publications 或 Part 参数约束读到分支/束段",
                 name.trim()
             ));
         }
@@ -430,6 +496,12 @@ impl Walk {
                     self.collect_segments(&child, depth + 1, params, out);
                 }
             }
+            None => {
+                // 允许穿过无名中间分组节点，避免多包一层装配就漏掉整棵束段。
+                for child in product_children(item) {
+                    self.collect_segments(&child, depth + 1, params, out);
+                }
+            }
             _ => {}
         }
     }
@@ -445,6 +517,8 @@ impl Walk {
         let mut segment_owner: Vec<(String, usize, usize)> = Vec::new();
 
         for (_key, raw, value) in &params.entries {
+            // CATIA 不同版本的参数路径分隔符可能是 `\` 或 `/`，统一成 `\` 再拆。
+            let raw = raw.trim().replace('/', "\\");
             let mut parts = raw.rsplit('\\');
             let Some(prop) = parts.next() else {
                 continue;
@@ -762,25 +836,27 @@ fn product_electrical_type(item: &IDispatch, reference: Option<&IDispatch>) -> O
             return Some(text);
         }
     }
-    let parameters = find_parameters(item, reference)?;
-    let count = int_of(&parameters, "Count").unwrap_or(0).clamp(0, 2_000);
-    for index in 1..=count {
-        let Ok(param) = item_at(&parameters, index) else {
-            continue;
-        };
-        let Some(name) = text_of(&param, "Name") else {
-            continue;
-        };
-        let key = normalize_key(&name);
-        let looks_type = key.contains("type") && (key.contains("elec") || key.contains("harn"));
-        if !looks_type {
-            continue;
-        }
-        for field in ["ValueAsString", "Value"] {
-            if let Ok(value) = invoke(&param, field, DISPATCH_PROPERTYGET, Vec::new()) {
-                if let Some(text) = text_from_variant(&value, 0) {
-                    if Level::classify(&text).is_some() {
-                        return Some(text);
+    let sources = parameter_collections(item, reference);
+    for parameters in sources {
+        let count = int_of(&parameters, "Count").unwrap_or(0).clamp(0, 2_000);
+        for index in 1..=count {
+            let Ok(param) = item_at(&parameters, index) else {
+                continue;
+            };
+            let Some(name) = text_of(&param, "Name") else {
+                continue;
+            };
+            let key = normalize_key(&name);
+            let looks_type = key.contains("type") && (key.contains("elec") || key.contains("harn"));
+            if !looks_type {
+                continue;
+            }
+            for field in ["ValueAsString", "Value"] {
+                if let Ok(value) = invoke(&param, field, DISPATCH_PROPERTYGET, Vec::new()) {
+                    if let Some(text) = text_from_variant(&value, 0) {
+                        if Level::classify(&text).is_some() {
+                            return Some(text);
+                        }
                     }
                 }
             }
@@ -1189,6 +1265,20 @@ struct ParamMap {
 }
 
 impl ParamMap {
+    /// 合并另一份参数表：只补充当前表里没有的条目，保留自身参数优先级。
+    fn merge_missing(&mut self, other: &ParamMap) {
+        for (key, raw, value) in &other.entries {
+            if self
+                .entries
+                .iter()
+                .any(|(k, r, _)| k == key && r == raw)
+            {
+                continue;
+            }
+            self.entries.push((key.clone(), raw.clone(), value.clone()));
+        }
+    }
+
     fn lookup(&self, segment: &str, tokens: &[&str]) -> Option<&ParamVal> {
         let seg_key = normalize_key(segment);
         let token_keys: Vec<String> = tokens.iter().map(|token| normalize_key(token)).collect();
@@ -1232,49 +1322,71 @@ fn param_val_text(value: &ParamVal) -> String {
 }
 
 fn collect_param_map(item: &IDispatch, reference: Option<&IDispatch>) -> ParamMap {
-    let Some(parameters) = find_parameters(item, reference) else {
+    let sources = parameter_collections(item, reference);
+    if sources.is_empty() {
         return ParamMap::default();
-    };
-    let count = int_of(&parameters, "Count").unwrap_or(0).clamp(0, 3_000);
+    }
     let mut map = ParamMap::default();
-    for index in 1..=count {
-        let Ok(param) = item_at(&parameters, index) else {
-            continue;
-        };
-        let Some(name) = text_of(&param, "Name") else {
-            continue;
-        };
-        let name = name.trim().to_string();
-        if name.is_empty() {
-            continue;
+    for source in sources {
+        let count = int_of(&source, "Count").unwrap_or(0).clamp(0, 3_000);
+        for index in 1..=count {
+            let Ok(param) = item_at(&source, index) else {
+                continue;
+            };
+            let Some(name) = text_of(&param, "Name") else {
+                continue;
+            };
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let key = normalize_key(&name);
+            let text = text_of(&param, "ValueAsString").unwrap_or_default();
+            let number = invoke(&param, "Value", DISPATCH_PROPERTYGET, Vec::new())
+                .ok()
+                .and_then(|value| scalar_number(&value, 0));
+            // Product / ReferenceProduct / Part 的 Parameters 可能是同一份或互补的：
+            // 同名同值只留一份；某一处是空壳（没有 Value）时用后面的来源补值。
+            if let Some(existing) = map
+                .entries
+                .iter_mut()
+                .find(|(k, raw, _)| *k == key && *raw == name)
+            {
+                if existing.2.text.trim().is_empty() && existing.2.number.is_none() {
+                    existing.2 = ParamVal { text, number };
+                }
+                continue;
+            }
+            map.entries.push((
+                key,
+                name,
+                ParamVal { text, number },
+            ));
         }
-        let text = text_of(&param, "ValueAsString").unwrap_or_default();
-        let number = invoke(&param, "Value", DISPATCH_PROPERTYGET, Vec::new())
-            .ok()
-            .and_then(|value| scalar_number(&value, 0));
-        map.entries
-            .push((normalize_key(&name), name, ParamVal { text, number }));
     }
     map
 }
 
-fn find_parameters(item: &IDispatch, reference: Option<&IDispatch>) -> Option<IDispatch> {
+/// 收集 Product 本身、ReferenceProduct、ReferenceProduct.Parent.Part 三处 Parameters。
+/// 以前拿到第一个就返回；嵌套装配里 Product.Parameters 可能不含约束参数，必须合并。
+fn parameter_collections(item: &IDispatch, reference: Option<&IDispatch>) -> Vec<IDispatch> {
+    let mut out = Vec::new();
     if let Ok(parameters) = super::property_object(item, "Parameters") {
-        return Some(parameters);
+        out.push(parameters);
     }
     if let Some(reference) = reference {
         if let Ok(parameters) = super::property_object(reference, "Parameters") {
-            return Some(parameters);
+            out.push(parameters);
         }
         if let Ok(parent) = super::property_object(reference, "Parent") {
             if let Ok(part) = super::property_object(&parent, "Part") {
                 if let Ok(parameters) = super::property_object(&part, "Parameters") {
-                    return Some(parameters);
+                    out.push(parameters);
                 }
             }
         }
     }
-    None
+    out
 }
 
 /// 对象本身 + 引用件的直接属性、对象 Parameters、零件根 Parameters 四路探测。
