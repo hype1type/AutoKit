@@ -231,15 +231,32 @@ impl Walk {
         }
     }
 
+    /// 直接子件里是否有可识别的线束层级（不依赖父节点的电气属性）。
+    fn has_direct_harness_child(&self, item: &IDispatch) -> bool {
+        for child in product_children(item) {
+            let child_ref = super::property_object(&child, "ReferenceProduct").ok();
+            let name = name_of(&child, child_ref.as_ref());
+            let pn = product_number(&child, child_ref.as_ref(), &name, true);
+            if matches!(
+                classify_product(&child, child_ref.as_ref(), &name, &pn).0,
+                Some(Level::MultiBranch) | Some(Level::Branch) | Some(Level::Segment)
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// 某个产品下面是否挂着可识别的多分支（按电气类型/名称/Publications 判断）。
     fn has_branch_children(&self, item: &IDispatch, reference: Option<&IDispatch>) -> bool {
         for child in product_children(item) {
             let child_ref = super::property_object(&child, "ReferenceProduct").ok();
             let name = name_of(&child, child_ref.as_ref());
             let pn = product_number(&child, child_ref.as_ref(), &name, true);
-            if classify_product(&child, child_ref.as_ref(), &name, &pn).0
-                == Some(Level::MultiBranch)
-                || publications_look_like_harness(&child, child_ref.as_ref())
+            if matches!(
+                classify_product(&child, child_ref.as_ref(), &name, &pn).0,
+                Some(Level::MultiBranch) | Some(Level::Branch) | Some(Level::Segment)
+            ) || publications_look_like_harness(&child, child_ref.as_ref())
             {
                 return true;
             }
@@ -269,11 +286,27 @@ impl Walk {
                 return vec![self.read_geo(item, reference.as_ref(), &name, &part_number, depth)];
             }
             Some(Level::MultiBranch) => {
-                // 根产品本身是多分支：交给上层兜底逻辑处理
-                return Vec::new();
+                let multi = self.read_multi(
+                    item,
+                    reference.as_ref(),
+                    &name,
+                    &part_number,
+                    depth,
+                    None,
+                );
+                return vec![
+                    RawNode::new(Level::GeometricalBundle, "默认几何线束", "")
+                        .with_children(vec![multi]),
+                ];
             }
             Some(Level::Branch) | Some(Level::Segment) => return Vec::new(),
-            None => {}
+            None => {
+                // 几何线束 / 多分支本身可能读不到电气属性，名字也被改掉。
+                // 只要直接子件里出现了可识别的多分支、分支或束段，就把当前节点当几何线束继续读。
+                if self.has_direct_harness_child(item) {
+                    return vec![self.read_geo(item, reference.as_ref(), &name, &part_number, depth)];
+                }
+            }
         }
         let mut out = Vec::new();
         for child in product_children(item) {
@@ -295,35 +328,43 @@ impl Walk {
         for child in product_children(item) {
             self.collect_multis(&child, depth + 1, &params, &mut children);
         }
-        // 个别模型（如 Product4.CATProduct）把束段直接挂在几何线束下，没有多分支/分支节点。
-        // 为了保持 CATIA 固定四层，把直挂束段收进默认分支；若已有空的多分支就挂到它下面。
-        let mut direct_segments = Vec::new();
+        // 几何线束 / 多分支的电气属性可能读不到，层级不能只靠它判定：
+        // 把扫描到的 MultiBranch 保留，直挂的 Branch / Segment 收进默认分组。
+        let mut leading_segments = Vec::new();
+        let mut loose_branches = Vec::new();
         let mut multis = Vec::new();
         for node in children {
-            if node.level == Level::Segment {
-                direct_segments.push(node);
-            } else {
-                multis.push(node);
+            match node.level {
+                Level::MultiBranch => multis.push(node),
+                Level::Branch => loose_branches.push(node),
+                Level::Segment => leading_segments.push(node),
+                Level::GeometricalBundle => {}
             }
         }
-        if !direct_segments.is_empty() {
-            let count = direct_segments.len();
-            let branch =
-                RawNode::new(Level::Branch, "默认分支", "").with_children(direct_segments);
+        if !leading_segments.is_empty() {
+            loose_branches.push(
+                RawNode::new(Level::Branch, "默认分支", "").with_children(leading_segments),
+            );
+        }
+        if !loose_branches.is_empty() {
+            let count = loose_branches
+                .iter()
+                .map(|branch| branch.children.len())
+                .sum::<usize>();
             if let Some(multi) = multis
                 .iter_mut()
                 .rev()
                 .find(|node| node.level == Level::MultiBranch && node.children.is_empty())
             {
-                multi.children.push(branch);
+                multi.children.extend(loose_branches);
             } else {
                 multis.push(
                     RawNode::new(Level::MultiBranch, "默认多分支", "")
-                        .with_children(vec![branch]),
+                        .with_children(loose_branches),
                 );
             }
             self.note_trace(format!(
-                "几何线束下直接挂着 {count} 个束段，已补一层默认分支分组"
+                "几何线束下直接挂着未归入多分支的分支/束段（共 {count} 个束段），已补默认分组"
             ));
         }
         let children = multis;
@@ -387,7 +428,17 @@ impl Walk {
                 );
                 out.push(segment);
             }
-            Some(Level::GeometricalBundle) | Some(Level::Branch) => {}
+            Some(Level::Branch) => {
+                // 多分支本身识别不出（改名且读不到电气属性）时，它下面的分支会走到这里。
+                let mut segments = Vec::new();
+                for child in product_children(item) {
+                    self.collect_segments(&child, depth + 1, geo_params, &mut segments);
+                }
+                out.push(
+                    RawNode::new(Level::Branch, &name, &part_number).with_children(segments),
+                );
+            }
+            Some(Level::GeometricalBundle) => {}
             None => {
                 // 中间可能有产品分组节点，继续往下找（连接器等没有线束子件，不会命中）
                 for child in product_children(item) {
@@ -415,8 +466,20 @@ impl Walk {
         let name = tidy_multi_name(name);
         let part_number = tidy_multi_name(part_number);
         let mut branches = Vec::new();
+        let mut loose_segments = Vec::new();
         for child in product_children(item) {
-            self.collect_branches(&child, depth + 1, &params, &mut branches);
+            self.collect_branches(
+                &child,
+                depth + 1,
+                &params,
+                &mut branches,
+                &mut loose_segments,
+            );
+        }
+        if !loose_segments.is_empty() {
+            branches.push(
+                RawNode::new(Level::Branch, "默认分支", "").with_children(loose_segments),
+            );
         }
         // CATIA EHI 把分支/束段的约束与电气属性平铺在产品参数里：
         // `…\约束\分支.1\参考指示符`、`…\约束\束段.1\直径/弯曲半径/长度/灵活性`。
@@ -443,6 +506,7 @@ impl Walk {
         depth: usize,
         params: &ParamMap,
         out: &mut Vec<RawNode>,
+        loose_segments: &mut Vec<RawNode>,
     ) {
         if depth > MAX_DEPTH || self.visited >= MAX_NODES {
             return;
@@ -462,10 +526,16 @@ impl Walk {
                     RawNode::new(Level::Branch, &name, &part_number).with_children(segments),
                 );
             }
-            Some(Level::MultiBranch) | Some(Level::GeometricalBundle) | Some(Level::Segment) => {}
+            Some(Level::Segment) => {
+                // 束段可能直接挂在多分支下，或挂在名字识别不出的分组下：先收着，最后补默认分支。
+                let mut segment = RawNode::new(Level::Segment, &name, &part_number);
+                self.read_segment_attrs(item, reference.as_ref(), &name, params, &mut segment);
+                loose_segments.push(segment);
+            }
+            Some(Level::MultiBranch) | Some(Level::GeometricalBundle) => {}
             None => {
                 for child in product_children(item) {
-                    self.collect_branches(&child, depth + 1, params, out);
+                    self.collect_branches(&child, depth + 1, params, out, loose_segments);
                 }
             }
         }
