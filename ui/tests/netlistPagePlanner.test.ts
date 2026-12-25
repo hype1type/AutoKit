@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DeviceRow, HarnessDoc, PowerDoc, WireDoc } from '../src/api/harness'
-import { buildNetlistModel } from '../src/ui/netlistModel'
+import { buildElectricalModel } from '../src/ui/electricalModel'
 import { pageOfNet, planFunctionalPages } from '../src/ui/schematicPagePlanner'
 
 function pin(no: string, over: Record<string, unknown> = {}) {
@@ -117,9 +117,9 @@ function fixture() {
   return { harness, wires, power, devices }
 }
 
-describe('netlistModel', () => {
+describe('electricalModel', () => {
   it('并接点串起的两根线合并为同一网络，导线两端都记上线号', () => {
-    const model = buildNetlistModel(fixture())
+    const model = buildElectricalModel(fixture())
     const lampNet = model.nets.find((net) => net.label === 'S1' || net.label === 'LAMP')
     expect(lampNet).toBeTruthy()
     expect(lampNet!.wires.map((wire) => wire.no)).toEqual(expect.arrayContaining(['W02', 'W03']))
@@ -129,7 +129,7 @@ describe('netlistModel', () => {
   })
 
   it('孔上的保险丝 / 接地归入对应网络并按类别分类', () => {
-    const model = buildNetlistModel(fixture())
+    const model = buildElectricalModel(fixture())
     const fuseNet = model.nets.find((net) => net.kind === 'power' && net.endpoints.some((e) => e.kind === 'fuse'))
     expect(fuseNet).toBeTruthy()
     expect(fuseNet!.label).toBe('F01')
@@ -141,7 +141,7 @@ describe('netlistModel', () => {
 
 describe('schematicPagePlanner', () => {
   it('电源、搭铁、功能模块、针脚表分别成页，并有跨页引用', () => {
-    const model = buildNetlistModel(fixture())
+    const model = buildElectricalModel(fixture())
     const plan = planFunctionalPages(model)
     const kinds = plan.pages.map((page) => page.kind)
     expect(kinds).toContain('power')
@@ -168,7 +168,7 @@ describe('schematicPagePlanner', () => {
   })
 
   it('每页卡片不重叠，且都落在页宽内', () => {
-    const plan = planFunctionalPages(buildNetlistModel(fixture()))
+    const plan = planFunctionalPages(buildElectricalModel(fixture()))
     for (const page of plan.pages) {
       for (const symbol of page.symbols) {
         expect(symbol.x).toBeGreaterThanOrEqual(0)
@@ -186,3 +186,4 @@ describe('schematicPagePlanner', () => {
     }
   })
 })
+

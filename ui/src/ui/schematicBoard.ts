@@ -13,9 +13,10 @@ import type {
   WireRow
 } from '../api/harness'
 
+import type { ElectricalModel, NetKind } from './electricalModel'
+import { buildElectricalModel } from './electricalModel'
 import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
 import { resolveDeviceSymbol } from './deviceSymbols'
-import { buildBoardNets } from './schematicBoardNets'
 import { countSplicePorts, spliceBusHeight, type SplicePortCounts } from './schematicBoardSplice'
 import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
 import type { SymbolDef } from './symbolLibrary'
@@ -121,6 +122,8 @@ export interface BoardLink {
 export interface BoardNet {
   id: string
   label: string
+  /** 与电气连通模型一致：电源 / 搭铁 / 信号，不在视图层重复判断。 */
+  kind: NetKind
   wires: string[]
   nodes: string[]
   signals: string[]
@@ -156,6 +159,8 @@ export interface BoardInput {
   devices: DeviceRow[]
   /** 符号库（内置 + 自定义）：用于解析器件上显式指定的 `symbolId`。 */
   symbols?: SymbolDef[]
+  /** 已算好的统一电气连通模型；不传时内部只算一次，避免各视图各推一遍。 */
+  electrical?: ElectricalModel
 }
 
 function defaultPins(set: PinSetRow): PinRow[] {
@@ -174,8 +179,57 @@ export function sizeLabel(size: number | null): string {
   return size === null ? '?' : `${(size / 100).toFixed(size % 10 === 0 ? 1 : 2)}`
 }
 
+function wireEndKey(end: BoardEnd): string {
+  return end.pin ? `${end.nodeKey}#${end.pin}` : end.nodeKey
+}
+
+/**
+ * 把统一电气连通模型投影成画板用的网络：
+ * 只保留本图实际画了导线的网络，节点 / 信号仍按画板端点收拢，
+ * 但“哪些导线是一网”只由 `ElectricalModel` 决定。
+ */
+function boardNetsFromElectrical(
+  electrical: ElectricalModel,
+  wires: BoardWire[],
+  pinSignals: Record<string, string>
+): BoardNet[] {
+  const wireMap = new Map(wires.map((wire) => [wire.id, wire]))
+  const nets: BoardNet[] = []
+  for (const net of electrical.nets) {
+    const netWires = net.wires
+      .map((wire) => wireMap.get(wire.id))
+      .filter((wire): wire is BoardWire => Boolean(wire))
+    if (netWires.length === 0) continue
+    const nodes: string[] = []
+    const signals: string[] = []
+    const addNode = (key: string): void => {
+      if (key && !nodes.includes(key)) nodes.push(key)
+    }
+    const addSignal = (signal: string): void => {
+      if (signal && !signals.includes(signal)) signals.push(signal)
+    }
+    for (const wire of netWires) {
+      for (const end of [wire.from, wire.to]) {
+        addNode(end.nodeKey)
+        addSignal(pinSignals[wireEndKey(end)] ?? '')
+      }
+    }
+    nets.push({
+      id: net.id,
+      label: net.label,
+      kind: net.kind,
+      wires: netWires.map((wire) => wire.id),
+      nodes,
+      signals
+    })
+  }
+  return nets
+}
+
 export function buildBoardModel(input: BoardInput): BoardModel {
   const { harness, wires: wireDoc, power, devices, symbols = [] } = input
+  const electrical =
+    input.electrical ?? buildElectricalModel({ harness, wires: wireDoc, power, devices })
   const deviceMap = new Map(devices.map((item) => [item.id, item]))
   const pinMap = new Map<string, PinRow>()
   const pinConnector = new Map<string, string>()
@@ -566,10 +620,10 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     }
   }
 
-  // 连通分量 = 网络：导线把孔 / 并接点连在一起，同一分量里的线共享高亮。
+  // 连通分量来自统一电气模型：视图只投影，不再自己并查集算一遍。
   const pinSignals: Record<string, string> = {}
-  for (const [key, pin] of Object.entries(pinIndex)) pinSignals[key] = pin.signal
-  const nets: BoardNet[] = buildBoardNets(boardWires, links, nodes, pinSignals)
+  for (const key of Object.keys(pinIndex)) pinSignals[key] = pinIndex[key].signal
+  const nets: BoardNet[] = boardNetsFromElectrical(electrical, boardWires, pinSignals)
   const pageIndex = buildBoardPages(
     nodes,
     [

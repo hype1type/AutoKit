@@ -1,9 +1,10 @@
 /**
- * 网表模型：把线束 / 导线 / 孔位 / 电源 / 器件压成与画布无关的连通关系。
+ * 电气连通模型：把线束 / 导线 / 孔位 / 电源 / 器件压成与画布无关的一份连通关系。
  *
- * 后续功能分页原理图、跨页引用、接插件针脚表都只读这一层，不再各自从原始表推一遍。
- * 规则与整束画板一致：导线端点（接插件孔 / 并接点）连通为一网；孔上的保险丝 /
- * 接地点也算入同一网；孔绑定的器件功能端口作为该网的端点信息挂上，不把不同孔并成一网。
+ * 这是原理图相关视图的共同数据源：功能分页原理图、A3 图纸 / 泳道、网络表都只读这一层，
+ * 不再各自从原始表推一遍。规则：导线端点（接插件孔 / 并接点）连通为一网；孔上的
+ * 保险丝 / 接地点也算入同一网；孔绑定的器件功能端口作为该网的端点信息挂上，
+ * 不把不同孔并成一网。
  */
 
 import type {
@@ -18,7 +19,7 @@ import type {
 
 export type NetKind = 'power' | 'ground' | 'signal'
 
-export interface NetlistEndpoint {
+export interface ElectricalEndpoint {
   key: string
   kind: 'pin' | 'splice' | 'fuse' | 'ground'
   label: string
@@ -35,7 +36,7 @@ export interface NetlistEndpoint {
   netId?: string
 }
 
-export interface NetlistWire {
+export interface ElectricalNetWire {
   id: string
   no: string
   color: string
@@ -44,18 +45,18 @@ export interface NetlistWire {
   to: string
 }
 
-export interface NetlistNet {
+export interface ElectricalNet {
   id: string
   label: string
   kind: NetKind
-  endpoints: NetlistEndpoint[]
-  wires: NetlistWire[]
+  endpoints: ElectricalEndpoint[]
+  wires: ElectricalNetWire[]
   connectorIds: string[]
   deviceIds: string[]
   spliceNames: string[]
 }
 
-export interface NetlistConnectorPin {
+export interface ElectricalConnectorPin {
   no: string
   signal: string
   desc: string
@@ -68,7 +69,7 @@ export interface NetlistConnectorPin {
   deviceTag: string
 }
 
-export interface NetlistConnector {
+export interface ElectricalConnector {
   id: string
   code: string
   name: string
@@ -80,10 +81,10 @@ export interface NetlistConnector {
   deviceName: string
   category: string
   systemTag: string
-  pins: NetlistConnectorPin[]
+  pins: ElectricalConnectorPin[]
 }
 
-export interface NetlistFuse {
+export interface ElectricalFuse {
   id: string
   code: string
   upstream: string
@@ -94,7 +95,7 @@ export interface NetlistFuse {
   netIds: string[]
 }
 
-export interface NetlistGround {
+export interface ElectricalGround {
   id: string
   code: string
   place: string
@@ -102,7 +103,7 @@ export interface NetlistGround {
   netIds: string[]
 }
 
-export interface NetlistDevice {
+export interface ElectricalDevice {
   id: string
   tag: string
   name: string
@@ -111,26 +112,26 @@ export interface NetlistDevice {
   functional?: DeviceFunctional
 }
 
-export interface NetlistBox {
+export interface ElectricalBox {
   id: string
   code: string
   name: string
   supply: string
 }
 
-export interface NetlistModel {
+export interface ElectricalModel {
   harnessId: string
   harnessCode: string
   harnessName: string
-  nets: NetlistNet[]
-  connectors: NetlistConnector[]
-  devices: NetlistDevice[]
-  fuses: NetlistFuse[]
-  grounds: NetlistGround[]
-  boxes: NetlistBox[]
+  nets: ElectricalNet[]
+  connectors: ElectricalConnector[]
+  devices: ElectricalDevice[]
+  fuses: ElectricalFuse[]
+  grounds: ElectricalGround[]
+  boxes: ElectricalBox[]
 }
 
-export interface NetlistInput {
+export interface ElectricalInput {
   harness: HarnessDoc
   wires: WireDoc
   power: PowerDoc
@@ -155,7 +156,7 @@ function groundKey(id: string): string {
   return `ground:${id}`
 }
 
-export function buildNetlistModel(input: NetlistInput): NetlistModel {
+export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   const { harness, wires: wireDoc, power, devices } = input
   const connectorMap = new Map(harness.connectors.map((item) => [item.id, item]))
   const spliceMap = new Map(wireDoc.splices.map((item) => [item.id, item]))
@@ -233,7 +234,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     }
   }
 
-  const endpointOf = (key: string): NetlistEndpoint => {
+  const endpointOf = (key: string): ElectricalEndpoint => {
     const pin = pinMeta.get(key)
     if (pin) {
       const connector = connectorMap.get(pin.connector)
@@ -280,7 +281,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     groups.set(root, list)
   }
 
-  const nets: NetlistNet[] = []
+  const nets: ElectricalNet[] = []
   for (const keys of groups.values()) {
     const endpoints = keys.map(endpointOf)
     const pins = endpoints.filter((item) => item.kind === 'pin')
@@ -303,7 +304,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
       if (pin.connectorId && !connectorIds.includes(pin.connectorId)) connectorIds.push(pin.connectorId)
       if (pin.deviceId && !deviceIds.includes(pin.deviceId)) deviceIds.push(pin.deviceId)
     }
-    const wireList: NetlistWire[] = []
+    const wireList: ElectricalNetWire[] = []
     for (const wire of wireDoc.wires) {
       const a = endKey(wire.fromConnector, wire.fromPin, wire.fromNode)
       const b = endKey(wire.toConnector, wire.toPin, wire.toNode)
@@ -340,10 +341,10 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     }
   })
 
-  const connectors: NetlistConnector[] = harness.connectors.map((connector) => {
+  const connectors: ElectricalConnector[] = harness.connectors.map((connector) => {
     const device = connector.deviceId ? deviceMap.get(connector.deviceId) : undefined
     const set = harness.pins.find((item) => item.connector === connector.id)
-    const pins: NetlistConnectorPin[] = (set ? defaultPins(set) : []).map((row) => {
+    const pins: ElectricalConnectorPin[] = (set ? defaultPins(set) : []).map((row) => {
       const key = pinKey(connector.id, row.no)
       return {
         no: row.no,
@@ -374,7 +375,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     }
   })
 
-  const netIdsOf = (predicate: (endpoint: NetlistEndpoint) => boolean): string[] => {
+  const netIdsOf = (predicate: (endpoint: ElectricalEndpoint) => boolean): string[] => {
     const out: string[] = []
     for (const net of nets) {
       if (net.endpoints.some(predicate) && !out.includes(net.id)) out.push(net.id)
@@ -382,7 +383,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     return out
   }
 
-  const fuses: NetlistFuse[] = power.fuses.map((use) => ({
+  const fuses: ElectricalFuse[] = power.fuses.map((use) => ({
     id: use.fuse.id,
     code: use.fuse.code || use.fuse.id,
     upstream: use.fuse.upstream || '',
@@ -393,7 +394,7 @@ export function buildNetlistModel(input: NetlistInput): NetlistModel {
     netIds: netIdsOf((endpoint) => endpoint.key === fuseKey(use.fuse.id))
   }))
 
-  const grounds: NetlistGround[] = power.grounds.map((use) => ({
+  const grounds: ElectricalGround[] = power.grounds.map((use) => ({
     id: use.ground.id,
     code: use.ground.code || use.ground.id,
     place: use.ground.place || '',

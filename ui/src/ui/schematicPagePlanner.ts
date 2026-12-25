@@ -10,7 +10,7 @@
  * 纯函数，不依赖 Vue / DOM；页面坐标也在这里算好，渲染和导出共用同一份。
  */
 
-import type { NetKind, NetlistModel, NetlistNet } from './netlistModel'
+import type { NetKind, ElectricalModel, ElectricalNet } from './electricalModel'
 
 export const FUNC_PAGE_WIDTH = 1180
 export const FUNC_PAGE_MARGIN = 32
@@ -99,7 +99,7 @@ function emptyNetRow(label: string, signal = '', detail = ''): FunctionalRow {
   return { label, signal, detail, netId: '', netLabel: '', netKind: '', wires: [], crossPages: [] }
 }
 
-function netRow(label: string, signal: string, detail: string, net: NetlistNet | undefined): FunctionalRow {
+function netRow(label: string, signal: string, detail: string, net: ElectricalNet | undefined): FunctionalRow {
   if (!net) return emptyNetRow(label, signal, detail)
   return {
     label,
@@ -113,7 +113,7 @@ function netRow(label: string, signal: string, detail: string, net: NetlistNet |
   }
 }
 
-function moduleKeyOfNet(model: NetlistModel, net: NetlistNet): string {
+function moduleKeyOfNet(model: ElectricalModel, net: ElectricalNet): string {
   const connectorMap = new Map(model.connectors.map((item) => [item.id, item]))
   for (const endpoint of net.endpoints) {
     if (endpoint.kind !== 'pin' || !endpoint.connectorId) continue
@@ -128,10 +128,10 @@ function moduleKeyOfNet(model: NetlistModel, net: NetlistNet): string {
 }
 
 
-function fuseSymbols(model: NetlistModel, netMap: Map<string, NetlistNet>): RawSymbol[] {
+function fuseSymbols(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawSymbol[] {
   const symbols: RawSymbol[] = []
   for (const fuse of model.fuses) {
-    const nets = fuse.netIds.map((id) => netMap.get(id)).filter((net): net is NetlistNet => Boolean(net))
+    const nets = fuse.netIds.map((id) => netMap.get(id)).filter((net): net is ElectricalNet => Boolean(net))
     const relevant = nets.filter((net) => net.endpoints.some((item) => item.kind === 'fuse' && item.label === fuse.code))
     const rows: FunctionalRow[] = []
     for (const net of relevant.length > 0 ? relevant : nets) {
@@ -154,16 +154,16 @@ function fuseSymbols(model: NetlistModel, netMap: Map<string, NetlistNet>): RawS
   return symbols
 }
 
-function groundSymbols(model: NetlistModel, netMap: Map<string, NetlistNet>): RawSymbol[] {
+function groundSymbols(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawSymbol[] {
   return model.grounds.map((ground) => {
     const rows: FunctionalRow[] = []
-    const nets: NetlistNet[] = []
+    const nets: ElectricalNet[] = []
     for (const id of ground.netIds) {
       const net = netMap.get(id)
       if (!net) continue
       if (net.endpoints.some((item) => item.kind === 'ground' && item.label === ground.code)) nets.push(net)
     }
-    for (const net of nets.length > 0 ? nets : ground.netIds.map((id) => netMap.get(id)).filter((n): n is NetlistNet => Boolean(n))) {
+    for (const net of nets.length > 0 ? nets : ground.netIds.map((id) => netMap.get(id)).filter((n): n is ElectricalNet => Boolean(n))) {
       for (const endpoint of net.endpoints) {
         if (endpoint.kind !== 'pin') continue
         rows.push(netRow(endpoint.label, endpoint.signal || '', endpoint.desc || '', net))
@@ -180,8 +180,8 @@ function groundSymbols(model: NetlistModel, netMap: Map<string, NetlistNet>): Ra
   })
 }
 
-function modulePages(model: NetlistModel, netMap: Map<string, NetlistNet>): RawPage[] {
-  const groups = new Map<string, NetlistNet[]>()
+function modulePages(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawPage[] {
+  const groups = new Map<string, ElectricalNet[]>()
   for (const net of model.nets) {
     if (net.kind !== 'signal') continue
     const key = moduleKeyOfNet(model, net)
@@ -239,7 +239,7 @@ function modulePages(model: NetlistModel, netMap: Map<string, NetlistNet>): RawP
   return pages
 }
 
-function connectorPinoutPages(model: NetlistModel, netMap: Map<string, NetlistNet>): RawPage[] {
+function connectorPinoutPages(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawPage[] {
   const symbols: RawSymbol[] = model.connectors.map((connector) => {
     const rows: FunctionalRow[] = connector.pins.map((pin) => {
       const detail = [pin.desc, pin.devicePort ? `${pin.deviceTag || '器件'}.${pin.devicePort}` : ''].filter(Boolean).join(' · ')
@@ -350,7 +350,7 @@ function layoutPage(page: RawPage): FunctionalPage {
   }
 }
 
-export function planFunctionalPages(model: NetlistModel): FunctionalPagePlan {
+export function planFunctionalPages(model: ElectricalModel): FunctionalPagePlan {
   const netMap = new Map(model.nets.map((net) => [net.id, net]))
   const raw: RawPage[] = []
   const powerNets = model.nets.filter((net) => net.kind === 'power')
@@ -415,3 +415,4 @@ export function pageOfNet(plan: FunctionalPagePlan, netId: string): number {
   const first = plan.netPages[netId]?.[0]
   return first ? first.pageNo : 0
 }
+

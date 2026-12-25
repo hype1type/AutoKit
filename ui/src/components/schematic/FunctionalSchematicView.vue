@@ -9,7 +9,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { DrawingMeta } from '../../ui/drawingSheet'
-import type { NetKind, NetlistModel } from '../../ui/netlistModel'
+import type { NetKind, ElectricalModel } from '../../ui/electricalModel'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup, withDrawingFrame } from '../../ui/schematicExport'
 import {
   FUNC_PAGE_WIDTH,
@@ -22,7 +22,7 @@ import FunctionalPagePaper from './FunctionalPagePaper.vue'
 import FunctionalPageThumb from './FunctionalPageThumb.vue'
 
 const props = defineProps<{
-  model: NetlistModel
+  model: ElectricalModel
   meta: DrawingMeta
 }>()
 
@@ -535,3 +535,4 @@ async function exportPng(): Promise<void> {
 </template>
 
 <style scoped src="./FunctionalSchematicView.css"></style>
+

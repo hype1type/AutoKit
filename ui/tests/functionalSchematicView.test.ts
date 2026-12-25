@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import FunctionalSchematicView from '../src/components/schematic/FunctionalSchematicView.vue'
 import type { DrawingMeta } from '../src/ui/drawingSheet'
-import type { NetlistConnectorPin, NetlistModel, NetlistNet } from '../src/ui/netlistModel'
+import type { ElectricalConnectorPin, ElectricalModel, ElectricalNet } from '../src/ui/electricalModel'
 
 const mocks = vi.hoisted(() => ({
   exportSchematicSvg: vi.fn(async (_markup: string, _filename: string) => 'C:/out/HX01.svg'),
@@ -22,18 +22,18 @@ vi.mock('../src/ui/schematicExport', () => ({
 }))
 vi.mock('../src/ui/feedback', () => ({ toastOk: mocks.toastOk, toastError: mocks.toastError }))
 
-function pin(no: string, signal: string, netId: string): NetlistConnectorPin {
+function pin(no: string, signal: string, netId: string): ElectricalConnectorPin {
   return { no, signal, desc: `${signal} 功能`, kind: '信号', netId, wireNos: [], fuseCode: '', groundCode: '', devicePort: '', deviceTag: '' }
 }
 
-function endpoint(key: string, kind: 'pin' | 'fuse' | 'ground', label: string, connectorId = '', signal = ''): NetlistNet['endpoints'][number] {
+function endpoint(key: string, kind: 'pin' | 'fuse' | 'ground', label: string, connectorId = '', signal = ''): ElectricalNet['endpoints'][number] {
   return { key, kind, label, detail: '', connectorId, pin: '', signal, netId: '' }
 }
 
 const pinsC1 = [pin('1', 'KL30', 'net-bat'), pin('2', 'GND', 'net-gnd'), pin('5', 'LAMP_R_H', 'net-lamp')]
 const pinsC2 = [pin('1', 'LAMP_R_H', 'net-lamp')]
 
-const model: NetlistModel = {
+const model: ElectricalModel = {
   harnessId: 'h-1',
   harnessCode: 'HX01',
   harnessName: '测试线束',
@@ -263,3 +263,4 @@ describe('功能原理图 · 沉浸画布（B 方案）', () => {
     wrapper.unmount()
   })
 })
+

@@ -35,28 +35,18 @@ const emit = defineEmits<{
 const nodeMap = computed(() => new Map(props.model.nodes.map((node) => [node.key, node])))
 const wireMap = computed(() => new Map(props.model.wires.map((wire) => [wire.id, wire])))
 
-function netKind(net: BoardNet): 'power' | 'ground' | 'signal' {
-  const text = net.signals.join(' ').toUpperCase()
-  if (/GND|搭铁|接地|KL31/.test(text)) return 'ground'
-  if (/KL30|B\+|BAT|常电|电源|ACC/.test(text)) return 'power'
-  return 'signal'
-}
-
 function netColor(net: BoardNet): string {
-  const kind = netKind(net)
-  if (kind === 'power') return props.palette.warn
-  if (kind === 'ground') return props.palette.ok
+  if (net.kind === 'power') return props.palette.warn
+  if (net.kind === 'ground') return props.palette.ok
   return props.palette.accent
 }
 
 function netKindLabel(net: BoardNet): string {
-  const kind = netKind(net)
-  return kind === 'power' ? '电源' : kind === 'ground' ? '搭铁' : '信号'
+  return net.kind === 'power' ? '电源' : net.kind === 'ground' ? '搭铁' : '信号'
 }
 
 function netMark(net: BoardNet): string {
-  const kind = netKind(net)
-  return kind === 'power' ? '电' : kind === 'ground' ? '地' : '信'
+  return net.kind === 'power' ? '电' : net.kind === 'ground' ? '地' : '信'
 }
 
 function short(text: string, max: number): string {
@@ -92,9 +82,8 @@ function computeNetTitle(net: BoardNet): string {
     if (desc.startsWith(sig)) return desc
     return `${sig} ${desc}`.trim()
   }
-  const kind = netKind(net)
-  if (kind === 'power') return `${sig} 常电`
-  if (kind === 'ground') return `${sig} 搭铁`
+  if (net.kind === 'power') return `${sig} 常电`
+  if (net.kind === 'ground') return `${sig} 搭铁`
   return sig
 }
 

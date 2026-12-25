@@ -32,9 +32,10 @@ export function boardExportStem(
 }
 
 /** 范围声明（2.6）：图种的边界写清楚，避免把接线图当原理图出图。 */
-export const VIEW_SCOPE_NOTES: Record<'schematic' | 'harness' | 'export', string> = {
+export const VIEW_SCOPE_NOTES: Record<'schematic' | 'wire' | 'harness' | 'export', string> = {
   schematic:
-    '原理图 = 电气逻辑连接（线号 / 端子代号 / 供电与搭铁），不含物理走向与线长；物理分支看「线束图」，单插头孔位接线看「接线图」',
+    '原理图 = 整束电气逻辑连接（线号 / 端子代号 / 供电与搭铁），不含物理走向与线长；物理分支看「线束图」，单插头孔位接线看「接线图」',
+  wire: '接线图 = 单只接插件的孔位接线视图（孔位 / 线号 / 去向），不是整束原理图；物理分支与段长看「线束图」',
   harness: '线束图 = 物理走向（分支点 / 段长 / 固定点 / 包覆），不含孔位内部接线',
   export: '出图 = 图纸文档汇总（图框 / 图例 / 孔位 / 物料），以已保存数据为准'
 }

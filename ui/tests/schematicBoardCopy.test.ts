@@ -14,9 +14,11 @@ describe('原理图文案与视图边界（2.6）', () => {
     expect(boardExportStem('HX-0101', 'lanes', 'lanes')).toBe('HX-0101-原理图-泳道')
   })
 
-  it('三种图纸板块都明确写出范围，原理图 / 线束图互不冒充', () => {
+  it('四种图纸板块都明确写出范围，原理图 / 接线图 / 线束图互不冒充', () => {
     expect(VIEW_SCOPE_NOTES.schematic).toContain('不含物理走向与线长')
     expect(VIEW_SCOPE_NOTES.schematic).toContain('线束图')
+    expect(VIEW_SCOPE_NOTES.wire).toContain('单只接插件')
+    expect(VIEW_SCOPE_NOTES.wire).toContain('不是整束原理图')
     expect(VIEW_SCOPE_NOTES.harness).toContain('物理走向')
     expect(VIEW_SCOPE_NOTES.harness).toContain('不含孔位内部接线')
     expect(VIEW_SCOPE_NOTES.export).toContain('以已保存数据为准')

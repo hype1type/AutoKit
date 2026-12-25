@@ -389,7 +389,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(wrapper.find('.board-svg').text()).toContain('J1')
     expect(wrapper.findAll('.tb-btn').some((b) => b.text() === '自动排布')).toBe(false)
 
-    const wireBtn = wrapper.findAll('.sub-mode-switch button').find((b) => b.text() === '接线图')!
+    const wireBtn = wrapper.findAll('.mode-switch button').find((b) => b.text() === '接线图')!
     await wireBtn.trigger('click')
     await flushPromises()
     expect(mocks.harnessSchematic).toHaveBeenCalledTimes(1)
@@ -602,9 +602,10 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     await flushPromises()
     expect(wrapper.find('.func-view').exists()).toBe(true)
     expect(wrapper.find('.func-svg').exists()).toBe(true)
+    expect(wrapper.findAll('.mode-switch button').map((b) => b.text())).toEqual(['原理图', '接线图', '线束图', '出图'])
     const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
-    expect(labels[0]).toBe('功能原理图')
-    expect(labels).toEqual(['功能原理图', 'A3 图纸', '泳道', '接线图'])
+    expect(labels[0]).toBe('功能接口图')
+    expect(labels).toEqual(['功能接口图', 'A3 图纸', '泳道'])
     const firstRow = wrapper.find('.func-svg [data-fn-row="CN1.1"]')
     expect(firstRow.exists()).toBe(true)
     expect(firstRow.text()).toContain('CN1.1')

@@ -58,7 +58,7 @@
 
 - **背景**：整束画板在接插件多时自动走线会形成密集线束，读图困难；改为按“网表 → 功能分页 → 短线 + 网络标号 + 跨页引用”生成。
 - **新增**：
-  - `ui/src/ui/netlistModel.ts`：由线束 / 导线 / 配电 / 器件四份数据并查集合并端点（孔、并接点、保险丝、搭铁、器件端口），生成网表并分类 `power` / `ground` / `signal`。
+  - `ui/src/ui/electricalModel.ts`：由线束 / 导线 / 配电 / 器件四份数据并查集合并端点（孔、并接点、保险丝、搭铁、器件端口），生成统一电气连通模型并分类 `power` / `ground` / `signal`；画板、功能分页与网络表共用这一份模型。
   - `ui/src/ui/schematicPagePlanner.ts`：`planFunctionalPages()` 规划电源分配页、搭铁页、按模块分组的信号页、接插件针脚表页；支持单卡续页、每页 8 符号 / 46 行上限、跨页引用 `P<n>`。
   - `ui/src/components/schematic/FunctionalSchematicView.vue`：分页标签、SVG 卡片（复用 `SchematicSymbol`）、网络 chip 点击高亮、跨页引用可点击、当前页 SVG / PNG 导出（复用图框与图例）。
   - `ui/src/views/SchematicView.vue`：新增 `functional` 模式并设为默认；原“A3 图纸 / 模块 / 泳道 / 接线图”全部保留，整束画板作为物理连通视图。
@@ -164,3 +164,10 @@
 - **前端 A+ 工作台**：`DeviceView.vue` 保留左目录 + 右详情，头部显示符号头像 / 位号 / 名称 / 脏标记，下设四个页签 —— 概览（四张就绪卡 + 基本属性 + 器件符号 + 关联接插件）、引脚与连接（关联接插件胶囊 + 固定行高 SVG 符号映射图 + 当前端口条 + 绑定明细表，图 / 表选中联动，未绑定虚线警告，可筛选全部 / 未绑定，改绑 / 去绑定跳回孔位表）、功能定义（原 `DeviceFunctionalPanel`）、使用位置（按线束列出接插件）。新增 `ui/devicePins.ts`、`DeviceOverviewPanel.vue`、`DevicePinsPanel.vue`（样式拆到 `DevicePinsPanel.css`）、`DeviceUsagePanel.vue`。
 - **测试**：后端 `harness_tests.rs` 新增 `device_doc_carries_symbol_and_pin_bindings`；前端新增 `tests/devicePins.test.ts` 4 项、`tests/deviceSymbols.test.ts` 6 项，`deviceView.test.ts` 增至 6 项（引脚页签映射图 / 明细 / 未绑定跳转、打开符号库走 `setTool`）。
 - **检查**：完整 `./scripts/check.ps1` 全绿（core 528、command 228、端到端 228、前端 160 文件 1693 项、类型检查、vite build）。规模盘点非空：这轮只给 `ui/schematicBoard.ts` 增量加了可选的 `symbols` / `symbolDef` 解析，没有拆它，避免在器件页改造中牵动原理图布局；其余新增组件均在软上限内。
+
+### 原理图模块重整：统一接地模型、入口分层与工作台拆分（2026-12-25 补充）
+
+- **统一电气连通模型**：`ui/src/ui/netlistModel.ts` 更名为 `ui/src/ui/electricalModel.ts`（类型 `ElectricalModel` / `ElectricalNet`，入口 `buildElectricalModel`）。`SchematicView` 只算一次模型，同时喂给功能接口图、画板（`BoardInput.electrical` + `boardNetsFromElectrical` 投影）与网络表；画板网络直接带 `kind`，不再从线号正则猜类型。删除 `schematicBoardNets.ts` 里重复的 `buildBoardNets`，只保留走线追踪辅助。
+- **入口与命名**：顶部改为四个并列板块「原理图 / 接线图 / 线束图 / 出图」；原理图内只保留「功能接口图 / A3 图纸 / 泳道」三个视图，接线图从原理图模板中独立出来。范围提示写明「功能接口级原理图：只表达端口/网络连接，不画器件内部电路」，并补齐接线图/原理图/线束图边界。
+- **工作台拆分**：`SchematicBoardWorkbench.vue` 由 998 行降到 584 行（低于 600 行软上限）；版面、选中、右键菜单、导航、指针与导出各自成 composable：`useSchematicBoardLayout`、`useBoardSelection`、`useBoardContextMenu`、`useBoardNavigation`、`useBoardPointer`。舞台（SVG、标尺、框选层、搜索、小地图、对齐条）抽成 `SchematicBoardStage.vue`，父组件 scoped CSS 通过 `:deep()` 适配子组件内部。
+- **测试**：前端全量 193 文件 1942 项通过；`vue-tsc --noEmit` 通过；`vite build` 通过；`carre-core` 全绿；`carre-tauri --lib` 253 项、端到端全绿。
