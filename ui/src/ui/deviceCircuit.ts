@@ -383,7 +383,13 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   })
 
   // ---- 连接关系（外部连线 / 电源链路 / 搭铁 / 内部导通） ----
-  const links = buildCircuitLinks({ netSummaries, devices, fuses, grounds })
+  const links = buildCircuitLinks({
+    netSummaries,
+    devices,
+    fuses,
+    grounds,
+    logicalWires: model.logicalWires ?? []
+  })
 
   const portTotal = devices.reduce((sum, device) => sum + device.ports.length, 0)
   const boundTotal = devices.reduce((sum, device) => sum + device.boundCount, 0)

@@ -15,14 +15,17 @@ import { ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import {
+  harnessLogicalWires,
   harnessPower,
   harnessProject,
   harnessWires,
   listDevices,
   listHarness,
   loadHarness,
+  type DeviceRow,
   type HarnessDoc,
-  type HarnessRow
+  type HarnessRow,
+  type LogicalWireRow
 } from '../api/harness'
 import { openSchematicWindow, type SchematicWindowMode } from '../api/boardWindow'
 import { listCustomSymbols } from '../api/symbols'
@@ -39,6 +42,7 @@ import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
 import DeviceCircuitView from '../components/schematic/DeviceCircuitView.vue'
 import FunctionalSchematicView from '../components/schematic/FunctionalSchematicView.vue'
+import LogicalWireDialog from '../components/schematic/LogicalWireDialog.vue'
 import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
@@ -124,6 +128,10 @@ let indexSeq = 0
 // 整束原理图（A3 图纸含四区模块预设 / 泳道共用；泳道里再切网络优先）
 const board = ref<BoardModel | null>(null)
 const electrical = ref<ElectricalModel | null>(null)
+/** 器件原理图里「显式逻辑导线」管理用的原始数据。 */
+const logicalWires = ref<LogicalWireRow[]>([])
+const wireDevices = ref<DeviceRow[]>([])
+const wireDialogOpen = ref(false)
 const boardLayout = ref<SchematicBoardLayout>({ sheet: {}, blocks: {}, lanes: {} })
 const boardBusy = ref(false)
 const boardKey = ref(0)
@@ -256,15 +264,18 @@ async function loadBoard(id: string): Promise<void> {
   }
   boardBusy.value = true
   try {
-    const [harnessDoc, wireDoc, power, devices, saved, customSymbols] = await Promise.all([
+    const [harnessDoc, wireDoc, power, devices, saved, customSymbols, wires] = await Promise.all([
       loadHarness(id),
       harnessWires(id),
       harnessPower(),
       listDevices(),
       harnessSchematicLayout(id),
-      listCustomSymbols().catch(() => [])
+      listCustomSymbols().catch(() => []),
+      harnessLogicalWires().catch(() => [])
     ])
     if (seq !== boardSeq) return
+    wireDevices.value = devices
+    logicalWires.value = wires
     searchEntries.value = buildSchematicSearchIndex({
       connectors: harnessDoc.connectors,
       pins: harnessDoc.pins,
@@ -272,7 +283,7 @@ async function loadBoard(id: string): Promise<void> {
       splices: wireDoc.splices
     })
     const symbols = mergeSymbols(BUILTIN_SYMBOLS, customSymbols)
-    const model = buildElectricalModel({ harness: harnessDoc, wires: wireDoc, power, devices })
+    const model = buildElectricalModel({ harness: harnessDoc, wires: wireDoc, power, devices, logicalWires: wires })
     electrical.value = model
     board.value = buildBoardModel({ harness: harnessDoc, wires: wireDoc, power, devices, symbols, electrical: model })
     boardDoc.value = harnessDoc
@@ -493,6 +504,13 @@ function openPowerBox(boxId: string): void {
   void app.requestNav({ tool: 'power', boxId })
 }
 
+/** 显式逻辑导线保存成功：后端补好 id 的结果回填，并重读电气模型刷新器件原理图。 */
+function onWiresSaved(saved: LogicalWireRow[]): void {
+  logicalWires.value = saved
+  toastOk(`已保存 ${saved.length} 条显式逻辑导线`)
+  if (harnessId.value) void loadBoard(harnessId.value)
+}
+
 async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
   if (!harnessId.value) return
   layoutSaving.value = true
@@ -660,6 +678,7 @@ watch(
         v-if="mode === 'device' && electrical"
         :model="electrical"
         @open-box="openPowerBox"
+        @manage-wires="wireDialogOpen = true"
       />
 
       <FunctionalSchematicView
@@ -694,6 +713,12 @@ watch(
         :revisions="boardDoc?.revisions"
         @close="metaOpen = false"
         @saved="(next) => (boardDoc = next)"
+      />
+      <LogicalWireDialog
+        v-model="wireDialogOpen"
+        :devices="wireDevices"
+        :wires="logicalWires"
+        @saved="onWiresSaved"
       />
     </template>
 

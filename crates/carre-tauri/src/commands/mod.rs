@@ -131,6 +131,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         harness::harness_devices,
         harness::harness_device_doc,
         harness::harness_save_device,
+        harness::harness_logical_wires,
+        harness::harness_save_logical_wires,
         harness::harness_remove_device,
         image_history::image_history_stats,
         image_history::image_history_usage,

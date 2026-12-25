@@ -13,6 +13,7 @@ import type {
   DeviceFunctional,
   DeviceRow,
   HarnessDoc,
+  LogicalWireRow,
   PinRow,
   PinSetRow,
   PowerDoc,
@@ -150,6 +151,8 @@ export interface ElectricalModel {
   fuses: ElectricalFuse[]
   grounds: ElectricalGround[]
   boxes: ElectricalBox[]
+  /** 原理图显式逻辑导线（已在连通关系里把这些端口并网）。 */
+  logicalWires?: LogicalWireRow[]
 }
 
 export interface ElectricalInput {
@@ -157,6 +160,8 @@ export interface ElectricalInput {
   wires: WireDoc
   power: PowerDoc
   devices: DeviceRow[]
+  /** 显式逻辑导线：两端器件端口直接并网，并在器件原理图里单独画成显式连线。 */
+  logicalWires?: LogicalWireRow[]
 }
 
 function defaultPins(set: PinSetRow): PinRow[] {
@@ -244,6 +249,17 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     if (key && !parent.has(key)) parent.set(key, key)
     if (key) touched.add(key)
     return key
+  }
+
+  // 显式逻辑导线：两端都是已定义的器件端口时，直接并网并留下 touched，
+  // 这样即使端口没绑孔位，也会形成一条可被器件原理图看到的连接。
+  for (const wire of input.logicalWires ?? []) {
+    const a = devicePortKey(wire.fromDevice, wire.fromPort)
+    const b = devicePortKey(wire.toDevice, wire.toPort)
+    if (!portMeta.has(a) || !portMeta.has(b)) continue
+    touch(a)
+    touch(b)
+    union(a, b)
   }
 
   const endKey = (connector: string, pin: string, node: string): string => {
@@ -546,6 +562,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     })),
     fuses,
     grounds,
-    boxes
+    boxes,
+    logicalWires: (input.logicalWires ?? []).map((wire) => ({ ...wire }))
   }
 }

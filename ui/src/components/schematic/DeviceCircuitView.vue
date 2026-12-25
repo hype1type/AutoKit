@@ -21,7 +21,10 @@ const props = defineProps<{
   model: ElectricalModel
 }>()
 
-const emit = defineEmits<{ (e: 'open-box', boxId: string): void }>()
+const emit = defineEmits<{
+  (e: 'open-box', boxId: string): void
+  (e: 'manage-wires'): void
+}>()
 
 type LinkFilter = CircuitLinkKind | 'all'
 
@@ -34,6 +37,7 @@ const linkFilters = computed<{ id: LinkFilter; label: string; count: number }[]>
   return [
     { id: 'all', label: '全部', count: links.length },
     { id: 'wire', label: '物理连线', count: links.filter((l) => l.kind === 'wire').length },
+    { id: 'logical', label: '显式导线', count: links.filter((l) => l.kind === 'logical').length },
     { id: 'supply', label: '电源链路', count: links.filter((l) => l.kind === 'supply').length },
     { id: 'ground', label: '搭铁', count: links.filter((l) => l.kind === 'ground').length },
     { id: 'internal', label: '内部导通', count: links.filter((l) => l.kind === 'internal').length }
@@ -117,6 +121,7 @@ function focusFeedUpstream(feed: CircuitBoxFeed): void {
 
 const LINK_KIND_LABEL: Record<CircuitLinkKind, string> = {
   wire: '物理连线',
+  logical: '显式导线',
   supply: '电源链路',
   ground: '搭铁',
   internal: '内部导通'
@@ -181,6 +186,9 @@ function scrollToDevice(deviceId: string): void {
             <span class="stat-label">检查提示</span>
           </div>
         </div>
+        <button type="button" class="dc-wire-manage" @click="emit('manage-wires')">
+          显式逻辑导线
+        </button>
       </header>
 
       <p v-if="circuit.stats.devices === 0" class="dc-empty">
@@ -473,6 +481,7 @@ function scrollToDevice(deviceId: string): void {
                 :class="[`link-${link.kind}`, { active: isNetActive(link.netId) }]"
               >
                 <div class="link-main">
+                  <span v-if="link.kind === 'logical'" class="link-code">{{ link.label.split('：')[0] }}</span>
                   <span class="terminal" :class="`t-${link.from.kind}`">
                     <small>{{ TERMINAL_TAG[link.from.kind] }}</small>{{ link.from.label }}
                   </span>

@@ -7,7 +7,7 @@
 
 import type { NetKind } from './electricalModel'
 
-export type CircuitLinkKind = 'wire' | 'supply' | 'ground' | 'internal'
+export type CircuitLinkKind = 'wire' | 'logical' | 'supply' | 'ground' | 'internal'
 export type CircuitTerminalKind = 'port' | 'fuse' | 'rail' | 'ground' | 'net'
 export type CircuitInternalKind = 'contact' | 'coil' | 'path' | 'diode'
 

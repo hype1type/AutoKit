@@ -67,6 +67,83 @@ fn save_assigns_ids_and_codes() {
 }
 
 #[test]
+fn logical_wires_round_trip_validate_and_survive_device_save() {
+    let _guard = root();
+    let port = |id: &str| harness::FunctionalPort {
+        id: id.into(),
+        name: id.into(),
+        role: "in".into(),
+    };
+    let mut devices = vec![
+        harness::Device {
+            id: "d-lw1".into(),
+            tag: "S1".into(),
+            functional: harness::DeviceFunctional {
+                kind: "switch".into(),
+                ports: vec![port("1"), port("2")],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        harness::Device {
+            id: "d-lw2".into(),
+            tag: "F1".into(),
+            functional: harness::DeviceFunctional {
+                kind: "fuse".into(),
+                ports: vec![port("IN"), port("OUT")],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    ];
+    harness::save_devices(PROJECT, &mut devices).expect("存测试器件");
+
+    let saved = super::super::logical_wires::save_logical_wires(
+        PROJECT,
+        vec![super::super::LogicalWireRow {
+            code: "W01".into(),
+            from_device: "d-lw1".into(),
+            from_port: "1".into(),
+            to_device: "d-lw2".into(),
+            to_port: "IN".into(),
+            remark: "开关输出 → 保险丝输入".into(),
+            ..Default::default()
+        }],
+    )
+    .expect("存逻辑导线");
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, "lw-0001");
+    assert_eq!(saved[0].code, "W01");
+
+    // 读回一致
+    let back = harness::load_logical_wires(PROJECT);
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].from_port, "1");
+    assert_eq!(back[0].to_port, "IN");
+
+    // 再存器件不能把逻辑导线弄丢
+    let mut again = harness::load_devices(PROJECT);
+    harness::save_devices(PROJECT, &mut again).expect("再存器件");
+    assert_eq!(harness::load_logical_wires(PROJECT).len(), 1);
+
+    // 端口不存在 → 拒绝
+    let err = super::super::logical_wires::save_logical_wires(
+        PROJECT,
+        vec![super::super::LogicalWireRow {
+            from_device: "d-lw1".into(),
+            from_port: "NOPE".into(),
+            to_device: "d-lw2".into(),
+            to_port: "IN".into(),
+            ..Default::default()
+        }],
+    )
+    .unwrap_err();
+    assert!(err.contains("端口") && err.contains("NOPE"), "{err}");
+    // 被拒后磁盘上的旧数据不变
+    assert_eq!(harness::load_logical_wires(PROJECT).len(), 1);
+}
+
+#[test]
 fn duplicate_codes_are_rejected() {
     let _guard = root();
     clear_power();

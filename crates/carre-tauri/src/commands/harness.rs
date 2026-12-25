@@ -15,6 +15,7 @@ mod harness_power_rows;
 mod harness_rows;
 mod harness_schematic_rows;
 mod history;
+mod logical_wires;
 mod power;
 mod project;
 mod recycle;
@@ -27,6 +28,7 @@ pub use harness_power_rows::*;
 pub use harness_rows::*;
 pub use harness_schematic_rows::*;
 pub use history::*;
+pub use logical_wires::*;
 pub use power::*;
 pub use project::*;
 pub use recycle::*;
@@ -637,6 +639,8 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     problems.extend(harness::device_problems(&book, &devices));
     let power = harness::load_power(project.trim());
     problems.extend(harness::box_binding_problems(&devices, &power.boxes));
+    let wires = harness::load_logical_wires(project.trim());
+    problems.extend(harness::logical_wire_problems(&wires, &devices));
     let (groups, orphans) = harness::device_groups(&book, &devices);
     Ok(DeviceDoc {
         devices: groups

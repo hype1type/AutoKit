@@ -3,7 +3,7 @@
  * 只被 `deviceCircuit.ts` 使用，外部请从 `deviceCircuit.ts` 导入。
  */
 
-import type { DeviceFunctional, FunctionalPort } from '../api/harness'
+import type { DeviceFunctional, FunctionalPort, LogicalWireRow } from '../api/harness'
 import type { ElectricalNet } from './electricalModel'
 import { devicePortKey } from './electricalModel'
 import { PORT_ROLES } from './deviceFunctional'
@@ -161,9 +161,37 @@ export function buildCircuitLinks(input: {
   devices: CircuitDevice[]
   fuses: CircuitFuse[]
   grounds: CircuitGround[]
+  logicalWires?: LogicalWireRow[]
 }): CircuitLink[] {
-  const { netSummaries, devices, fuses, grounds } = input
+  const { netSummaries, devices, fuses, grounds, logicalWires = [] } = input
   const links: CircuitLink[] = []
+  const usedLogical = new Set<string>()
+  const pairKey = (aDevice: string, aPort: string, bDevice: string, bPort: string): string => {
+    const a = `${aDevice}.${aPort}`
+    const b = `${bDevice}.${bPort}`
+    return a <= b ? `${a}|${b}` : `${b}|${a}`
+  }
+  const logicalByPair = new Map<string, LogicalWireRow>()
+  for (const wire of logicalWires) {
+    if (!wire.fromDevice || !wire.fromPort || !wire.toDevice || !wire.toPort) continue
+    logicalByPair.set(pairKey(wire.fromDevice, wire.fromPort, wire.toDevice, wire.toPort), wire)
+  }
+  const logicalLabel = (wire: LogicalWireRow): string => wire.code || wire.id
+  const logicalTerminal = (
+    deviceId: string,
+    portId: string
+  ): CircuitTerminal => {
+    const device = devices.find((item) => item.id === deviceId)
+    const tag = device?.tag || deviceId || '器件'
+    return {
+      key: devicePortKey(deviceId, portId),
+      label: `${tag}.${portId}`,
+      kind: 'port',
+      deviceId,
+      deviceTag: tag,
+      portId
+    }
+  }
   let linkSeq = 0
   const pushLink = (
     kind: CircuitLinkKind,
@@ -196,16 +224,45 @@ export function buildCircuitLinks(input: {
       for (let j = i + 1; j < ports.length; j += 1) {
         const a = ports[i]
         const b = ports[j]
+        const from: CircuitTerminal = { key: a.key, label: `${a.deviceTag}.${a.portId}`, kind: 'port', deviceId: a.deviceId, deviceTag: a.deviceTag, portId: a.portId }
+        const to: CircuitTerminal = { key: b.key, label: `${b.deviceTag}.${b.portId}`, kind: 'port', deviceId: b.deviceId, deviceTag: b.deviceTag, portId: b.portId }
+        const key = pairKey(a.deviceId, a.portId, b.deviceId, b.portId)
+        const explicit = logicalByPair.get(key)
+        if (explicit) {
+          usedLogical.add(key)
+          pushLink(
+            'logical',
+            from,
+            to,
+            `${logicalLabel(explicit)}：${a.deviceTag}.${a.portId} ↔ ${b.deviceTag}.${b.portId}`,
+            [explicit.remark || '显式逻辑导线', `网络 ${summary.net.label}`].filter(Boolean).join(' · '),
+            { netId: summary.net.id, netLabel: summary.net.label, wires: summary.wires, pins: summary.pins }
+          )
+          continue
+        }
         pushLink(
           'wire',
-          { key: a.key, label: `${a.deviceTag}.${a.portId}`, kind: 'port', deviceId: a.deviceId, deviceTag: a.deviceTag, portId: a.portId },
-          { key: b.key, label: `${b.deviceTag}.${b.portId}`, kind: 'port', deviceId: b.deviceId, deviceTag: b.deviceTag, portId: b.portId },
+          from,
+          to,
           `${a.deviceTag}.${a.portId} ↔ ${b.deviceTag}.${b.portId}`,
           summary.pins.length ? `孔位 ${summary.pins.join('、')}` : '同一物理网络',
           { netId: summary.net.id, netLabel: summary.net.label, wires: summary.wires, pins: summary.pins }
         )
       }
     }
+  }
+
+  // 显式逻辑导线但两端没出现在同一网络里（老数据 / 未并网兜底），仍画出来
+  for (const [key, wire] of logicalByPair) {
+    if (usedLogical.has(key)) continue
+    pushLink(
+      'logical',
+      logicalTerminal(wire.fromDevice, wire.fromPort),
+      logicalTerminal(wire.toDevice, wire.toPort),
+      `${logicalLabel(wire)}：${wire.fromDevice}.${wire.fromPort} ↔ ${wire.toDevice}.${wire.toPort}`,
+      wire.remark || '显式逻辑导线（端口尚未并网）',
+      {}
+    )
   }
 
   // 电源轨（盒内馈电实际跟随的上一级）→ 保险丝 IN → 下游网络 / 端口

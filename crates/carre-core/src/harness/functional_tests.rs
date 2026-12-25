@@ -660,3 +660,66 @@ fn box_binding_checks_kind_existence_and_single_owner() {
         "{problems:?}"
     );
 }
+
+#[test]
+fn logical_wire_checks_endpoints_ports_self_and_duplicates() {
+    let device = |id: &str, tag: &str, ports: &[&str]| Device {
+        id: id.into(),
+        tag: tag.into(),
+        functional: DeviceFunctional {
+            kind: "switch".into(),
+            ports: ports
+                .iter()
+                .map(|id| port(id, "in"))
+                .collect(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let devices = vec![
+        device("d-1", "F1", &["IN", "OUT"]),
+        device("d-2", "S1", &["1", "2"]),
+    ];
+    let wire = |id: &str, fd: &str, fp: &str, td: &str, tp: &str| LogicalWire {
+        id: id.into(),
+        code: id.into(),
+        from_device: fd.into(),
+        from_port: fp.into(),
+        to_device: td.into(),
+        to_port: tp.into(),
+        ..Default::default()
+    };
+
+    let ok = vec![wire("W1", "d-1", "OUT", "d-2", "1")];
+    assert!(logical_wire_problems(&ok, &devices).is_empty());
+
+    // 自己连自己
+    let self_wire = vec![wire("W1", "d-1", "OUT", "d-1", "OUT")];
+    assert!(logical_wire_problems(&self_wire, &devices)
+        .iter()
+        .any(|p| p.contains("同一个器件端口")));
+
+    // 器件 / 端口不存在
+    let missing = vec![
+        wire("W1", "d-9", "OUT", "d-2", "1"),
+        wire("W2", "d-1", "NOPE", "d-2", "1"),
+    ];
+    let problems = logical_wire_problems(&missing, &devices);
+    assert!(problems.iter().any(|p| p.contains("器件不存在")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("NOPE") && p.contains("F1")), "{problems:?}");
+
+    // 反向重复也拦截
+    let duplicate = vec![
+        wire("W1", "d-1", "OUT", "d-2", "1"),
+        wire("W2", "d-2", "1", "d-1", "OUT"),
+    ];
+    let problems = logical_wire_problems(&duplicate, &devices);
+    assert!(
+        problems.iter().any(|p| p.contains("重复连接")),
+        "{problems:?}"
+    );
+
+    // id 生成从已有最大号 + 1
+    assert_eq!(next_logical_wire_id(["lw-0002", "lw-0009", "other"]), "lw-0010");
+    assert_eq!(next_logical_wire_id(Vec::<&str>::new()), "lw-0001");
+}

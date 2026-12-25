@@ -667,6 +667,23 @@ export interface DeviceDoc {
   problems: string[]
 }
 
+/** 原理图显式逻辑导线：连两个器件功能端口（`deviceId + portId`），不是物理线束导线。 */
+export interface LogicalWireRow {
+  id: string
+  code: string
+  fromDevice: string
+  fromPort: string
+  toDevice: string
+  toPort: string
+  remark: string
+}
+
+export const harnessLogicalWires = () =>
+  harnessCall<LogicalWireRow[]>('harness_logical_wires')
+
+export const saveHarnessLogicalWires = (wires: LogicalWireRow[]) =>
+  harnessCall<LogicalWireRow[]>('harness_save_logical_wires', { wires })
+
 /** 全路径上的一站。 */
 export interface TraceHopRow {
   harness: string

@@ -173,11 +173,46 @@ pub fn load_devices(project: &str) -> Vec<Device> {
         .collect()
 }
 
+/// 读本项目 `devices.json` 里的「逻辑导线」；读不出来就当空。
+pub fn load_logical_wires(project: &str) -> Vec<LogicalWire> {
+    let Ok(text) = std::fs::read_to_string(devices_path(project)) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    list_at(&doc, "逻辑导线")
+        .iter()
+        .filter_map(|raw| serde_json::from_value::<LogicalWire>(raw.clone()).ok())
+        .map(|mut item| {
+            item.normalize();
+            item
+        })
+        .filter(|item| !item.id.is_empty())
+        .collect()
+}
+
 pub fn save_devices(project: &str, devices: &mut [Device]) -> Result<(), String> {
     require_project(project)?;
     devices.sort_by(|a, b| a.tag.cmp(&b.tag).then(a.id.cmp(&b.id)));
+    let wires = load_logical_wires(project);
     let doc = serde_json::json!({
         "器件": devices.iter().map(Device::to_json).collect::<Vec<_>>(),
+        "逻辑导线": wires,
+    });
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化器件失败：{e}"))?;
+    std::fs::create_dir_all(project_dir(project)).map_err(|e| format!("项目目录建不出来：{e}"))?;
+    crate::catalog::write_atomic(&devices_path(project), text.as_bytes())
+}
+
+/// 写本项目 `devices.json` 里的「逻辑导线」，器件原样保留。
+pub fn save_logical_wires(project: &str, wires: &mut [LogicalWire]) -> Result<(), String> {
+    require_project(project)?;
+    let devices = load_devices(project);
+    wires.sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    let doc = serde_json::json!({
+        "器件": devices.iter().map(Device::to_json).collect::<Vec<_>>(),
+        "逻辑导线": wires,
     });
     let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化器件失败：{e}"))?;
     std::fs::create_dir_all(project_dir(project)).map_err(|e| format!("项目目录建不出来：{e}"))?;

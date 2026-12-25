@@ -207,7 +207,7 @@ function fixture() {
     { id: 'd-ignored', tag: 'X9', name: '未参与器件', category: '', systemTag: '', location: '', coord: '', remark: '' }
   ]
   const electrical = buildElectricalModel({ harness, wires, power, devices })
-  return { electrical, devices }
+  return { electrical, devices, harness, wires, power }
 }
 
 describe('器件原理图模型', () => {
@@ -783,5 +783,48 @@ describe('器件原理图视图', () => {
     const openBtn = deviceCard.findAll('.link-btn').find((btn) => btn.text().includes('在电源页打开'))!
     await openBtn.trigger('click')
     expect(wrapper.emitted('open-box')?.[0]).toEqual(['b-1'])
+  })
+
+  it('显式逻辑导线把两个器件端口并网，并在器件原理图里标成「显式导线」', () => {
+    const { harness, wires, power, devices } = fixture()
+    const logicalWires = [
+      {
+        id: 'lw-0001',
+        code: 'W-LOG1',
+        fromDevice: 'd-src',
+        fromPort: 'B-',
+        toDevice: 'd-sw',
+        toPort: '3',
+        remark: '负极跨接到开关备用脚'
+      }
+    ]
+    const electrical = buildElectricalModel({ harness, wires, power, devices, logicalWires })
+    expect(electrical.logicalWires).toHaveLength(1)
+    const circuit = buildDeviceCircuit(electrical)
+    const logical = circuit.links.filter((link) => link.kind === 'logical')
+    expect(logical).toHaveLength(1)
+    expect(logical[0].label).toContain('W-LOG1')
+    expect(logical[0].detail).toContain('负极跨接到开关备用脚')
+    expect(logical[0].from.portId === 'B-' || logical[0].to.portId === 'B-').toBe(true)
+    // 同一对端口不再重复生成普通物理连线
+    const wireBetweenPair = circuit.links.filter(
+      (link) =>
+        link.kind === 'wire' &&
+        [link.from.portId, link.to.portId].includes('B-') &&
+        [link.from.portId, link.to.portId].includes('3')
+    )
+    expect(wireBetweenPair).toHaveLength(0)
+    // 两端端口都能看到对端（并网 + connected）
+    const sw = circuit.devices.find((device) => device.id === 'd-sw')!
+    const port3 = sw.ports.find((port) => port.id === '3')!
+    expect(port3.bound).toBe(true)
+    expect(port3.connected).toBe(true)
+    expect(port3.peers.some((peer) => peer.deviceId === 'd-src' && peer.portId === 'B-')).toBe(true)
+
+    const wrapper = mount(DeviceCircuitView, { props: { model: electrical } })
+    const filter = wrapper.findAll('.link-filters button, .link-filters .link-btn, .link-filters span')
+    expect(wrapper.text()).toContain('显式导线')
+    expect(wrapper.find('.link-logical').text()).toContain('W-LOG1')
+    expect(filter.length).toBeGreaterThan(0)
   })
 })

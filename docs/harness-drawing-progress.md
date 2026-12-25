@@ -179,3 +179,11 @@
 - **视图与入口**：新增 `components/schematic/DeviceCircuitView.vue` + `DeviceCircuitView.css`（只读），展示统计、电源链路、器件卡与内部导通、连接关系筛选（全部 / 物理连线 / 电源链路 / 搭铁 / 内部导通）、搭铁汇总与检查提示；点网络标号可高亮并淡化无关器件，点检查项可定位器件卡。`SchematicView.vue` 新增 `device` 模式并设为默认，入口顺序为「器件原理图 / 功能接口图 / A3 图纸 / 泳道」；`SchematicWindow.vue`、`api/boardWindow.ts` 与 `commands/board_window.rs` 的窗口模式白名单同步加入 `device` / `functional`。
 - **已知边界**：`power.json` 的保险丝上游只有 `BAT` / `IG` / `ACC` 标签，没有与源器件端口建立显式串联；当前链路按上游标签把电源轨接到保险丝 `IN`，再接到下游网络端口。器件的 `IN → OUT` 内部导通规则已支持，后续要表达「电池 B+ → 保险丝 → 开关」需在器件数据中补充电源端口串联字段或用导线/孔位绑定接入。
 - **测试**：新增 `ui/tests/deviceCircuit.test.ts` 7 项（端口并网、电源→保险丝→开关→负载→搭铁、内部导通规则、问题聚合、器件级保险丝 `IN→OUT`、视图渲染/筛选/高亮、空态）；`schematicBoard.test.ts` 默认视图断言改为 `device` 并验证可切到功能接口图。6 个相关测试文件共 55 项通过，`vue-tsc --noEmit` 通过。
+
+### 原理图显式逻辑导线（2026-12-25 补充）
+
+- **数据结构**：`carre-core` 新增 `harness/logical_wire.rs` 的 `LogicalWire`（`id / code / fromDevice / fromPort / toDevice / toPort / remark`），落盘在项目 `devices.json` 的「逻辑导线」数组里，和器件一起走项目派生 / 回收；`save_devices` 与 `save_logical_wires` 互不覆盖对方的数据。
+- **校验**：保存时后端自动补 `lw-0001` 起的 id；`logical_wire_problems` 校验两端器件存在、端口在该器件 `functional.ports` 中存在、不能自己连自己、不能重复连接同一对端口（方向不敏感）；`harness_device_doc` 的问题列表也会带上逻辑导线问题。只读模式下只放行 `harness_logical_wires`，`harness_save_logical_wires` 按写命令拦截。
+- **电气并网与原理图**：`buildElectricalModel` 接收 `logicalWires`，把两端器件端口 `devicePort` 直接并网（即使端口未绑孔位也会出现在网络里）；`deviceCircuit` 生成新的 `logical` 连接类型，在器件原理图连接关系里单独显示「显式导线」并带编号 / 备注，同一对端口不再重复画普通物理连线。
+- **界面**：`SchematicView` 读取逻辑导线并喂给电气模型；`DeviceCircuitView` 头部新增「显式逻辑导线」入口，打开 `LogicalWireDialog.vue` 增删改起点 / 终点器件端口、编号与备注，保存成功后重读模型并重绘；连接关系筛选新增「显式导线」。
+- **测试**：core 新增 `logical_wire_checks_endpoints_ports_self_and_duplicates`；命令层新增 `logical_wires_round_trip_validate_and_survive_device_save`（id 分配、读回、再存器件不丢线、坏端口拒存且旧数据不变）；前端 `deviceCircuit.test.ts` 新增显式导线并网 / 视图显示用例。
