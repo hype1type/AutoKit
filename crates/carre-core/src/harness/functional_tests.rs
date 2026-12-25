@@ -404,3 +404,110 @@ fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
     assert_eq!(doc.fuses[1].feed_code, "IG");
     assert_eq!(doc.fuses[1].feed_upstream, "IG");
 }
+
+#[test]
+fn cross_box_feed_from_another_box_fuse_is_allowed() {
+    let boxes = vec![
+        DistributionBox {
+            id: "box-0001".into(),
+            code: "FB-1".into(),
+            feeds: vec![BoxFeed {
+                code: "BAT".into(),
+                upstream: "BAT".into(),
+            }],
+            ..Default::default()
+        },
+        DistributionBox {
+            id: "box-0002".into(),
+            code: "FB-2".into(),
+            feeds: vec![
+                BoxFeed {
+                    code: "BAT".into(),
+                    upstream: "f-0001".into(),
+                },
+                BoxFeed {
+                    code: "IG".into(),
+                    upstream: "f-0003".into(),
+                },
+            ],
+            ..Default::default()
+        },
+    ];
+    let fuses = vec![
+        Fuse {
+            id: "f-0001".into(),
+            code: "F01".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0001".into(),
+            ..Default::default()
+        },
+        Fuse {
+            id: "f-0002".into(),
+            code: "F02".into(),
+            upstream: "f-0001".into(),
+            box_id: "box-0002".into(),
+            ..Default::default()
+        },
+        Fuse {
+            id: "f-0003".into(),
+            code: "F03".into(),
+            upstream: "IG".into(),
+            ..Default::default()
+        },
+    ];
+    let problems = power_box_problems(&fuses, &boxes);
+    assert!(problems.is_empty(), "{problems:?}");
+
+    let doc = build_power_with_boxes(&[], &fuses, &[], &boxes);
+    assert!(doc.problems.is_empty(), "{:?}", doc.problems);
+    // 下游盒里的保险丝按上游 f-0001 自动落到 FB-2 的 BAT 馈电上。
+    assert_eq!(doc.fuses[1].feed_code, "BAT");
+    assert_eq!(doc.fuses[1].feed_upstream, "f-0001");
+}
+
+#[test]
+fn cross_box_feed_cycle_is_blocked() {
+    let boxes = vec![
+        DistributionBox {
+            id: "box-0001".into(),
+            code: "FB-1".into(),
+            feeds: vec![BoxFeed {
+                code: "BAT".into(),
+                upstream: "f-0002".into(),
+            }],
+            ..Default::default()
+        },
+        DistributionBox {
+            id: "box-0002".into(),
+            code: "FB-2".into(),
+            feeds: vec![BoxFeed {
+                code: "BAT".into(),
+                upstream: "box-0001".into(),
+            }],
+            ..Default::default()
+        },
+    ];
+    let fuses = vec![
+        Fuse {
+            id: "f-0001".into(),
+            code: "F01".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0001".into(),
+            ..Default::default()
+        },
+        Fuse {
+            id: "f-0002".into(),
+            code: "F02".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0002".into(),
+            ..Default::default()
+        },
+    ];
+    let problems = power_box_problems(&fuses, &boxes);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("绕回了自己") && p.contains("成环")),
+        "{problems:?}"
+    );
+}

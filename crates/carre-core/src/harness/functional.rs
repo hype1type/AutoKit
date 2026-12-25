@@ -453,11 +453,76 @@ pub fn next_box_id(boxes: &[DistributionBox]) -> String {
     format!("box-{:04}", max + 1)
 }
 
+/// 一条保险丝装在哪个配电盒里：优先 `box_id`，老数据才按 `place` 对盒体编号。
+fn box_owner_of_fuse<'a>(fuse: &Fuse, boxes: &'a [DistributionBox]) -> Option<&'a DistributionBox> {
+    let box_id = fuse.box_id.trim();
+    if !box_id.is_empty() {
+        return boxes.iter().find(|item| item.id == box_id);
+    }
+    let place = fuse.place.trim();
+    if place.is_empty() {
+        return None;
+    }
+    boxes
+        .iter()
+        .find(|item| !item.code.trim().is_empty() && item.code.trim().eq_ignore_ascii_case(place))
+}
+
+/// 一路馈电的 `upstream` 最终挂到哪只盒子上；常量 / 独立保险丝 / 不存在返回 `None`。
+fn feed_upstream_box_index(
+    source: &str,
+    fuses: &[Fuse],
+    boxes: &[DistributionBox],
+) -> Option<usize> {
+    let key = source.trim();
+    if key.is_empty() || super::is_constant_source(key) {
+        return None;
+    }
+    if let Some(fuse) = super::find_fuse(fuses, key) {
+        return box_owner_of_fuse(fuse, boxes).and_then(|owner| boxes.iter().position(|b| b.id == owner.id));
+    }
+    boxes
+        .iter()
+        .position(|other| other.id == key || other.code.trim().eq_ignore_ascii_case(key))
+}
+
+/// 从 `cur` 沿「上游盒体 / 上游保险丝所属盒体」往上游走，能不能走回 `start`。
+fn box_path_reaches(
+    start: usize,
+    cur: usize,
+    path: &mut Vec<usize>,
+    seen: &mut BTreeSet<usize>,
+    fuses: &[Fuse],
+    boxes: &[DistributionBox],
+) -> bool {
+    if cur == start {
+        return true;
+    }
+    if !seen.insert(cur) {
+        return false;
+    }
+    path.push(cur);
+    for feed in boxes[cur].effective_feeds() {
+        let Some(next) = feed_upstream_box_index(&feed.upstream, fuses, boxes) else {
+            continue;
+        };
+        if box_path_reaches(start, next, path, seen, fuses, boxes) {
+            return true;
+        }
+    }
+    path.pop();
+    seen.remove(&cur);
+    false
+}
+
 /// 配电盒校验（挡保存）：编号必填且唯一、上游不能指向不存在的东西、不能自己供自己。
+///
+/// 盒内保险丝不能反过来给同一个盒子馈电（成环）；跨盒引用另一只盒子的保险丝或盒体
+/// 是允许的，但整条「盒 → 盒」链路绕回自己同样拦住。
 pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    for item in boxes {
+    for (index, item) in boxes.iter().enumerate() {
         let code = item.code.trim();
         if code.is_empty() {
             out.push("有一个配电盒没填编号：先给它盒体上的记号（IP-1）".to_string());
@@ -492,37 +557,49 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
                 continue;
             }
             let fuse = super::find_fuse(fuses, supply);
-            let box_ref = boxes
-                .iter()
-                .find(|other| other.id == supply || other.code.trim().eq_ignore_ascii_case(supply));
+            let box_ref = boxes.iter().position(|other| {
+                other.id == supply || other.code.trim().eq_ignore_ascii_case(supply)
+            });
             if fuse.is_none() && box_ref.is_none() {
                 out.push(format!(
                     "配电盒 {code}{feed_label} 的上游 {supply} 不存在"
                 ));
                 continue;
             }
-            if box_ref.is_some_and(|other| !other.id.is_empty() && other.id == item.id) {
+            if box_ref == Some(index) {
                 out.push(format!(
                     "配电盒 {code}{feed_label} 的上游指向了自己"
                 ));
+                continue;
             }
             if let Some(fuse) = fuse {
-                let place = fuse.place.trim();
-                let box_id = fuse.box_id.trim();
-                let belongs = if !box_id.is_empty() {
-                    box_id == item.id
-                } else {
-                    place.eq_ignore_ascii_case(code)
-                };
-                if belongs {
+                let belongs_here = box_owner_of_fuse(fuse, boxes)
+                    .is_some_and(|owner| !owner.id.is_empty() && owner.id == item.id);
+                if belongs_here {
                     out.push(format!(
                         "配电盒 {code}{feed_label} 的上游 {} 属于这个盒体自身（盒内上游成环）",
                         fuse.code.trim()
                     ));
-                } else {
+                    continue;
+                }
+            }
+            // 跨盒引用（无论指到上游盒体还是上游盒内的保险丝）允许，但不能绕回自己。
+            if let Some(next) = feed_upstream_box_index(supply, fuses, boxes) {
+                if next == index {
                     out.push(format!(
-                        "配电盒 {code}{feed_label} 的上游 {} 不属于这个盒体（跨盒引用或盒内上游成环）",
-                        fuse.code.trim()
+                        "配电盒 {code}{feed_label} 的上游 {supply} 属于这个盒体自身（盒内上游成环）"
+                    ));
+                    continue;
+                }
+                let mut path = Vec::new();
+                let mut seen_boxes = BTreeSet::new();
+                if box_path_reaches(index, next, &mut path, &mut seen_boxes, fuses, boxes) {
+                    let names: Vec<String> = std::iter::once(code.to_string())
+                        .chain(path.iter().filter_map(|&i| boxes.get(i).map(|b| b.code.trim().to_string())))
+                        .collect();
+                    out.push(format!(
+                        "配电盒 {code}{feed_label} 的上游经 {} 绕回了自己（成环）",
+                        names.join(" → ")
                     ));
                 }
             }

@@ -36,12 +36,12 @@ function upstreamOptions(box: BoxRow, current: string): Array<{ value: string; l
     if (out.some((item) => item.value === other.id)) continue
     out.push({ value: other.id, label: `上游盒体 ${other.code || '未编号'}` })
   }
-  if (box.id) {
-    for (const fuse of props.fuses) {
-      if (fuse.boxId !== box.id || !fuse.id) continue
-      if (out.some((item) => item.value === fuse.id)) continue
-      out.push({ value: fuse.id, label: `上游保险丝 ${fuse.code || '未编号'}` })
-    }
+  for (const fuse of props.fuses) {
+    if (!fuse.id || (box.id && fuse.boxId === box.id)) continue
+    if (out.some((item) => item.value === fuse.id)) continue
+    const owner = fuse.boxId ? props.boxes.find((item) => item.id === fuse.boxId) : null
+    const suffix = owner?.code ? `（${owner.code}）` : ''
+    out.push({ value: fuse.id, label: `上游保险丝 ${fuse.code || '未编号'}${suffix}` })
   }
   const raw = (current ?? '').trim()
   if (raw && !out.some((item) => item.value === raw)) {
