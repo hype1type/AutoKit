@@ -23,6 +23,7 @@ fn fuse_row(code: &str, rating_ma: Option<u32>, upstream: &str) -> FuseRow {
         upstream: upstream.to_string(),
         place: String::new(),
         box_id: String::new(),
+        feed: String::new(),
         slot: String::new(),
         remark: String::new(),
     }
@@ -245,6 +246,7 @@ fn boxes_round_trip_and_fuse_slot_is_kept() {
             code: "IP-1".into(),
             name: "仪表板保险丝盒".into(),
             supply: "BAT".into(),
+            feeds: Vec::new(),
             remark: String::new(),
         }],
     )
@@ -267,4 +269,56 @@ fn boxes_round_trip_and_fuse_slot_is_kept() {
     let err =
         save_power_with_boxes(PROJECT, vec![dangling], vec![], saved.boxes.clone()).unwrap_err();
     assert!(err.contains("配电盒"), "{err}");
+}
+
+#[test]
+fn box_multi_feeds_and_fuse_feed_round_trip() {
+    let _guard = root();
+    clear_power();
+    let doc = save_power_with_boxes(
+        PROJECT,
+        vec![fuse_row("F01", Some(15000), "IG")],
+        vec![],
+        vec![BoxRow {
+            id: String::new(),
+            code: "FB-1".into(),
+            name: "前舱配电盒".into(),
+            supply: "BAT".into(),
+            feeds: vec![
+                BoxFeedRow {
+                    code: "BAT".into(),
+                    upstream: "BAT".into(),
+                },
+                BoxFeedRow {
+                    code: "IG".into(),
+                    upstream: "IG".into(),
+                },
+                BoxFeedRow {
+                    code: "ACC".into(),
+                    upstream: "ACC".into(),
+                },
+            ],
+            remark: String::new(),
+        }],
+    )
+    .expect("存多路馈电配电盒");
+    assert_eq!(doc.boxes.len(), 1);
+    assert_eq!(doc.boxes[0].feeds.len(), 3);
+    let box_id = doc.boxes[0].id.clone();
+
+    let mut fuse = doc.fuses[0].fuse.clone();
+    fuse.box_id = box_id.clone();
+    fuse.feed = "ACC".into();
+    let saved =
+        save_power_with_boxes(PROJECT, vec![fuse], vec![], doc.boxes.clone()).expect("存指定馈电");
+    assert_eq!(saved.fuses[0].fuse.feed, "ACC");
+
+    let back = harness::load_power(PROJECT);
+    assert_eq!(back.boxes[0].feeds.len(), 3);
+    assert_eq!(back.boxes[0].feeds[1].code, "IG");
+    assert_eq!(back.fuses[0].feed, "ACC");
+    assert_eq!(
+        harness::resolve_fuse_feed(&back.fuses[0], &back.boxes).map(|feed| feed.code),
+        Some("ACC".to_string())
+    );
 }

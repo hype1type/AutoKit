@@ -419,6 +419,86 @@ describe('器件原理图模型', () => {
     expect(fuse.internalEdges[0].label).toContain('IN ↔ OUT')
     expect(circuit.links.some((link) => link.kind === 'internal' && link.from.key === 'port:d-fuse:IN')).toBe(true)
   })
+
+  it('配电盒多路馈电把 BAT / IG / ACC 分开，未匹配的不静默并网', () => {
+    const harness: HarnessDoc = {
+      id: 'h-feed',
+      code: 'HX-FEED',
+      name: '多路馈电测试',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const use = (id: string, code: string, upstream: string, feed?: string) => ({
+      fuse: {
+        id,
+        code,
+        ratingMa: 10000,
+        kind: '片式',
+        upstream,
+        place: '',
+        boxId: 'b-1',
+        feed,
+        slot: code.slice(1),
+        remark: ''
+      },
+      members: [],
+      loadMa: 0,
+      chain: [code],
+      sourceText: upstream,
+      overload: false
+    })
+    const power: PowerDoc = {
+      fuses: [
+        use('f-bat', 'F01', 'BAT'),
+        use('f-ig', 'F02', 'IG'),
+        use('f-acc', 'F03', 'ACC'),
+        use('f-miss', 'F04', 'KL15')
+      ],
+      grounds: [],
+      boxes: [
+        {
+          id: 'b-1',
+          code: 'FB-1',
+          name: '前舱配电盒',
+          supply: 'BAT',
+          feeds: [
+            { code: 'BAT', upstream: 'BAT' },
+            { code: 'IG', upstream: 'IG' },
+            { code: 'ACC', upstream: 'ACC' }
+          ],
+          remark: ''
+        }
+      ],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const electrical = buildElectricalModel({ harness, wires, power, devices: [] })
+    expect(electrical.boxes[0].feeds?.map((feed) => feed.code)).toEqual(['BAT', 'IG', 'ACC'])
+    expect(electrical.fuses.map((fuse) => fuse.feedCode)).toEqual(['BAT', 'IG', 'ACC', ''])
+
+    const circuit = buildDeviceCircuit(electrical)
+    expect(circuit.boxes).toHaveLength(1)
+    const box = circuit.boxes[0]
+    expect(box.feeds.map((feed) => feed.code)).toEqual(['BAT', 'IG', 'ACC'])
+    expect(box.feeds.map((feed) => feed.fuseIds)).toEqual([['f-bat'], ['f-ig'], ['f-acc']])
+    expect(box.unmatchedFuseIds).toEqual(['f-miss'])
+    // 三路各自在对应电源轨下，F04 没有馈电所以按自己的上游 KL15 单独成轨
+    expect(circuit.rails.map((rail) => rail.label).sort()).toEqual(['ACC', 'BAT', 'IG', 'KL15'])
+    expect(circuit.rails.find((rail) => rail.label === 'IG')!.fuseIds).toEqual(['f-ig'])
+    expect(circuit.issues.some((issue) => issue.title === '保险丝对不上盒内馈电')).toBe(true)
+  })
 })
 
 describe('器件原理图视图', () => {

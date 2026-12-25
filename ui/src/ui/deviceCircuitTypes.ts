@@ -99,6 +99,24 @@ export interface CircuitFuseDownstream {
   ports: CircuitNetPort[]
 }
 
+export interface CircuitBoxFeed {
+  code: string
+  upstream: string
+  upstreamLabel: string
+  /** 落在这路盒内母线上的保险丝 id。 */
+  fuseIds: string[]
+}
+
+export interface CircuitBox {
+  id: string
+  code: string
+  name: string
+  /** 盒内多路馈电 / 虚拟母线；每路独立，绝不把 BAT / IG / ACC 并成一根。 */
+  feeds: CircuitBoxFeed[]
+  /** 在盒里但对不上任何馈电的保险丝：只提示，不静默并到别的母线。 */
+  unmatchedFuseIds: string[]
+}
+
 export interface CircuitFuse {
   id: string
   code: string
@@ -107,6 +125,11 @@ export interface CircuitFuse {
   rating: string
   boxCode: string
   slot: string
+  /** 所属配电盒 id（空 = 未进盒）。 */
+  boxId?: string
+  /** 解析到的盒内馈电代号 / 上游；空 = 未归属任何馈电。 */
+  feedCode?: string
+  feedUpstream?: string
   /** 绑在保险丝 IN 虚拟端子上的物理孔位 / 导线（蓄电池进线或上一级保险丝）。 */
   inPins: string[]
   inWires: string[]
@@ -161,6 +184,8 @@ export interface DeviceCircuitModel {
   harnessLabel: string
   devices: CircuitDevice[]
   fuses: CircuitFuse[]
+  /** 配电盒及其多路馈电 / 虚拟母线。 */
+  boxes: CircuitBox[]
   grounds: CircuitGround[]
   rails: CircuitRail[]
   nets: CircuitNet[]

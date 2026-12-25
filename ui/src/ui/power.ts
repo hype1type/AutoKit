@@ -9,7 +9,7 @@
  * （`harness/power.rs`）算好 —— 前端再算一遍就是两个真相。
  */
 
-import type { FuseRow, FuseUseRow, GroundRow, PinUseRow } from '../api/harness'
+import type { BoxFeedRow, BoxRow, FuseRow, FuseUseRow, GroundRow, PinUseRow } from '../api/harness'
 
 /** 保险丝型式。**不是白名单**：盒子里还有 MIDI / 螺栓式，允许自己填。 */
 export const FUSE_KINDS = ['片式', '方体', 'MEGA', '主保险']
@@ -260,6 +260,52 @@ export function groundSummary(members: PinUseRow[]): string {
   const count = (members ?? []).length
   if (!count) return '还没接孔'
   return `${count} 根线（${harnessCount(members)} 条线束）`
+}
+
+/** 盒体真正生效的馈电列表：显式 `feeds` 优先；老数据为空时把 `supply` 合成一路。 */
+export function effectiveBoxFeeds(box: BoxRow | null | undefined): BoxFeedRow[] {
+  if (!box) return []
+  const feeds = (box.feeds ?? [])
+    .map((feed) => ({
+      code: (feed.code ?? '').trim(),
+      upstream: (feed.upstream ?? '').trim()
+    }))
+    .filter((feed) => feed.code || feed.upstream)
+  if (feeds.length) return feeds
+  const legacy = (box.supply ?? '').trim()
+  return legacy ? [{ code: legacy, upstream: legacy }] : []
+}
+
+/**
+ * 盒内保险丝解析到哪一路馈电（与后端 `resolve_fuse_feed` 同一套规则）：
+ * 显式 `fuse.feed` 优先；否则按 `upstream` 匹配馈电代号 / 上游；匹配不到或
+ * 命中多路都不猜，返回 null。
+ */
+export function resolveFuseBoxFeed(
+  fuse: FuseRow | null | undefined,
+  box: BoxRow | null | undefined
+): BoxFeedRow | null {
+  if (!fuse || !box) return null
+  const feeds = effectiveBoxFeeds(box)
+  const explicit = (fuse.feed ?? '').trim().toLowerCase()
+  if (explicit) {
+    return feeds.find((feed) => feed.code.toLowerCase() === explicit) ?? null
+  }
+  const upstream = (fuse.upstream ?? '').trim().toLowerCase()
+  if (!upstream) return feeds.length === 1 ? feeds[0] : null
+  const matches = feeds.filter(
+    (feed) =>
+      feed.code.toLowerCase() === upstream ||
+      (!!feed.upstream && feed.upstream.toLowerCase() === upstream)
+  )
+  return matches.length === 1 ? matches[0] : null
+}
+
+/** 一路馈电上游的显示写法。 */
+export function feedUpstreamText(feed: BoxFeedRow, fuses: FuseRow[]): string {
+  const raw = (feed.upstream ?? '').trim()
+  if (!raw) return '未填'
+  return sourceText(raw, fuses)
 }
 
 /**

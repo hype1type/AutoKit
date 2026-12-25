@@ -229,6 +229,151 @@
   color: var(--color-text-muted);
 }
 
+.fuse-unmatched {
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: 9.5px;
+  line-height: 16px;
+}
+
+/* ---------- 配电盒 / 盒内母线 ---------- */
+
+.box-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.box-card {
+  padding: 7px 9px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 7px;
+  background: var(--color-surface-subtle);
+}
+
+.box-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+.box-head strong {
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.box-head span {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.box-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+
+.box-feeds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.box-feed {
+  padding: 5px 7px;
+  border: 1px solid var(--color-border-subtle);
+  border-left: 3px solid var(--color-warning);
+  border-radius: 5px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.box-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.box-feed-head strong {
+  color: var(--color-warning);
+}
+
+.box-feed-up {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.box-feed-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+
+.box-feed-fuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.box-feed-empty {
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+
+.box-fuse-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.box-fuse-pill b {
+  color: var(--color-warning);
+}
+
+.box-fuse-pill small {
+  font-size: 9px;
+  color: var(--color-text-faint);
+}
+
+.box-fuse-pill.warn {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.box-unmatched {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--color-border-subtle);
+  font-size: 10.5px;
+  color: var(--color-danger);
+}
+
+.box-unmatched-note {
+  color: var(--color-text-faint);
+  font-size: 10px;
+}
+
 .fuse-empty {
   font-size: 11px;
   color: var(--color-text-faint);

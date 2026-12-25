@@ -844,17 +844,31 @@ export interface FuseRow {
   place: string
   /** 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体。 */
   boxId?: string
+  /** 所属盒内馈电 / 母线代号；空 = 按上游自动匹配（匹配不到不猜）。 */
+  feed?: string
   /** 盒内槽位号。 */
   slot?: string
   remark: string
 }
 
-/** 配电盒 / 保险丝盒（2.2）：盒体、上游进线；保险丝通过 `boxId` / `slot` 落槽。 */
+/** 配电盒的一路盒内馈电 / 虚拟母线。 */
+export interface BoxFeedRow {
+  /** 盒内唯一的馈电代号（`BAT` / `IG` / `ACC`）。 */
+  code: string
+  /** 这一路电从哪来：常量、保险丝或上游盒体。 */
+  upstream: string
+}
+
+/**
+ * 配电盒 / 保险丝盒（2.2）：盒体、盒内多路馈电；保险丝通过 `boxId` / `feed` / `slot`
+ * 落到具体一路母线和槽位。`feeds` 为空时沿用旧版单路 `supply`。
+ */
 export interface BoxRow {
   id: string
   code: string
   name: string
   supply: string
+  feeds?: BoxFeedRow[]
   remark: string
 }
 

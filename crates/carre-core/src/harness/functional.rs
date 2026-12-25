@@ -238,6 +238,27 @@ impl DeviceFunctional {
     }
 }
 
+/// 配电盒的一路盒内馈电 / 虚拟母线。
+///
+/// 同一只保险丝盒里常有多路进线（`BAT` / `IG` / `ACC` 各一路），它们**不能并成
+/// 一根母线**。`code` 是盒内唯一的馈电代号，保险丝用 `Fuse.feed` 引用它；
+/// `upstream` 是这一路电从哪来（常量、保险丝或上游盒体）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoxFeed {
+    /// 馈电代号（盒内唯一，如 `BAT` / `IG` / `ACC`）。
+    pub code: String,
+    /// 上游来源：`BAT` / `IG` / `ACC`、上游保险丝 id，或上游配电盒 id。
+    pub upstream: String,
+}
+
+impl BoxFeed {
+    pub fn normalize(&mut self) {
+        self.code = self.code.trim().to_string();
+        self.upstream = self.upstream.trim().to_string();
+    }
+}
+
 /// 配电盒 / 保险丝盒（`power.json` 的「配电盒」）。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -248,8 +269,13 @@ pub struct DistributionBox {
     pub code: String,
     /// 名称（仪表板保险丝盒）。
     pub name: String,
-    /// 上游进线：`BAT` / `IG` / `ACC` 或上游保险丝 id / 配电盒 id。
+    /// 旧版单路进线：`BAT` / `IG` / `ACC` 或上游保险丝 / 配电盒 id。
+    ///
+    /// 只为了让老数据 / 老版本软件还能读。新版以 `feeds` 为准；`feeds` 为空时
+    /// 把 `supply` 当作唯一一路馈电（`effective_feeds`）。
     pub supply: String,
+    /// 多路盒内馈电 / 虚拟母线。空 = 老数据，按 `supply` 合成一路。
+    pub feeds: Vec<BoxFeed>,
     pub remark: String,
 }
 
@@ -260,7 +286,158 @@ impl DistributionBox {
         self.name = self.name.trim().to_string();
         self.supply = self.supply.trim().to_string();
         self.remark = self.remark.trim().to_string();
+        for feed in &mut self.feeds {
+            feed.normalize();
+        }
+        // 有 feeds 时把旧的单路 `supply` 同步成第一路的上游，老版本读到的至少不是空。
+        if let Some(first) = self.effective_feeds().into_iter().next() {
+            if !self.feeds.is_empty() {
+                self.supply = if first.upstream.is_empty() {
+                    first.code
+                } else {
+                    first.upstream
+                };
+            }
+        }
     }
+
+    /// 真正生效的馈电列表：显式 `feeds` 优先；老数据没写 `feeds` 时把 `supply`
+    /// 合成唯一一路 `{ code: supply, upstream: supply }`。
+    pub fn effective_feeds(&self) -> Vec<BoxFeed> {
+        let feeds: Vec<BoxFeed> = self
+            .feeds
+            .iter()
+            .filter(|feed| !feed.code.trim().is_empty() || !feed.upstream.trim().is_empty())
+            .map(|feed| {
+                let mut feed = feed.clone();
+                feed.normalize();
+                feed
+            })
+            .collect();
+        if !feeds.is_empty() {
+            return feeds;
+        }
+        let legacy = self.supply.trim();
+        if legacy.is_empty() {
+            Vec::new()
+        } else {
+            vec![BoxFeed {
+                code: legacy.to_string(),
+                upstream: legacy.to_string(),
+            }]
+        }
+    }
+}
+
+/// 在盒内按代号找馈电（忽略大小写）。
+pub fn find_box_feed(target: &DistributionBox, key: &str) -> Option<BoxFeed> {
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    target
+        .effective_feeds()
+        .into_iter()
+        .find(|feed| feed.code.trim().eq_ignore_ascii_case(key))
+}
+
+/// 一条盒内保险丝解析到哪一路馈电 / 母线。
+///
+/// - 显式写了 `fuse.feed`：按馈电代号找；找不到就是没归属（不改绑）。
+/// - 没写 `feed`：按 `fuse.upstream` 去匹配馈电的 `code` 或 `upstream`；匹配不到
+///   或匹配到多路都不猜，返回 `None` —— 宁可提示，不能悄悄并到别的母线。
+pub fn resolve_fuse_feed(fuse: &Fuse, boxes: &[DistributionBox]) -> Option<BoxFeed> {
+    let box_id = fuse.box_id.trim();
+    if box_id.is_empty() {
+        return None;
+    }
+    let box_found = boxes.iter().find(|item| item.id == box_id)?;
+    let feeds = box_found.effective_feeds();
+    let explicit = fuse.feed.trim();
+    if !explicit.is_empty() {
+        return feeds
+            .into_iter()
+            .find(|feed| feed.code.eq_ignore_ascii_case(explicit));
+    }
+    let upstream = fuse.upstream.trim();
+    if upstream.is_empty() {
+        return if feeds.len() == 1 {
+            feeds.into_iter().next()
+        } else {
+            None
+        };
+    }
+    let mut matches: Vec<BoxFeed> = feeds
+        .into_iter()
+        .filter(|feed| {
+            feed.code.eq_ignore_ascii_case(upstream)
+                || (!feed.upstream.is_empty() && feed.upstream.eq_ignore_ascii_case(upstream))
+        })
+        .collect();
+    if matches.len() == 1 {
+        matches.pop()
+    } else {
+        None
+    }
+}
+
+/// 多路馈电 / 盒内母线的**只提示**问题：保险丝没落进任何一路馈电、显式写的
+/// 馈电不在盒里、馈电没填上游。
+pub fn power_feed_notes(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in boxes {
+        let code = item.code.trim();
+        if code.is_empty() {
+            continue;
+        }
+        for feed in item.effective_feeds() {
+            if feed.upstream.is_empty() {
+                out.push(format!(
+                    "配电盒 {code} 的馈电 {} 没填上游：它从哪一路电来？",
+                    if feed.code.is_empty() { "（未命名）" } else { feed.code.trim() }
+                ));
+            }
+        }
+    }
+    for fuse in fuses {
+        let box_id = fuse.box_id.trim();
+        if box_id.is_empty() {
+            continue;
+        }
+        let Some(box_found) = boxes.iter().find(|item| item.id == box_id) else {
+            continue;
+        };
+        if resolve_fuse_feed(fuse, boxes).is_some() {
+            continue;
+        }
+        let label = fuse.code.trim();
+        let label = if label.is_empty() { fuse.id.trim() } else { label };
+        let box_code = box_found.code.trim();
+        let feeds: Vec<String> = box_found
+            .effective_feeds()
+            .into_iter()
+            .map(|feed| feed.code)
+            .filter(|code| !code.is_empty())
+            .collect();
+        let feed_text = if feeds.is_empty() {
+            "还没有馈电".to_string()
+        } else {
+            format!("馈电列表是 {}", feeds.join(" / "))
+        };
+        let explicit = fuse.feed.trim();
+        if !explicit.is_empty() {
+            out.push(format!(
+                "保险丝 {label} 指定的馈电 {explicit} 不在配电盒 {box_code} 里（{feed_text}）：保存后它不会并到任何母线"
+            ));
+        } else {
+            let upstream = fuse.upstream.trim();
+            let up_text = if upstream.is_empty() { "未填" } else { upstream };
+            out.push(format!(
+                "保险丝 {label} 在配电盒 {box_code} 里，上游 {up_text} 对不上任何馈电（{feed_text}）：补一路馈电或明确指定所属馈电，别让它悄悄并到别的母线上"
+            ));
+        }
+    }
+    out
 }
 
 /// 下一个配电盒 id（`box-0001`）。
@@ -289,39 +466,65 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
         if !seen.insert(code.to_lowercase()) {
             out.push(format!("配电盒编号 {code} 重复了"));
         }
-        let supply = item.supply.trim();
-        if supply.is_empty() || super::is_constant_source(supply) {
+        let feeds = item.effective_feeds();
+        if feeds.is_empty() {
             continue;
         }
-        let fuse = super::find_fuse(fuses, supply);
-        let box_ref = boxes
-            .iter()
-            .find(|other| other.id == supply || other.code.trim().eq_ignore_ascii_case(supply));
-        if fuse.is_none() && box_ref.is_none() {
-            out.push(format!("配电盒 {code} 的上游 {supply} 不存在"));
-            continue;
-        }
-        if box_ref.is_some_and(|other| !other.id.is_empty() && other.id == item.id) {
-            out.push(format!("配电盒 {code} 的上游指向了自己"));
-        }
-        if let Some(fuse) = fuse {
-            let place = fuse.place.trim();
-            let box_id = fuse.box_id.trim();
-            let belongs = if !box_id.is_empty() {
-                box_id == item.id
+        let mut feed_codes = BTreeSet::new();
+        for feed in &feeds {
+            let feed_code = feed.code.trim();
+            let feed_label = if feed_code.is_empty() {
+                "（未命名馈电）".to_string()
             } else {
-                place.eq_ignore_ascii_case(code)
+                format!("的馈电 {feed_code}")
             };
-            if belongs {
+            if feed_code.is_empty() {
                 out.push(format!(
-                    "配电盒 {code} 的上游 {} 属于这个盒体自身（盒内上游成环）",
-                    fuse.code.trim()
+                    "配电盒 {code} 有一路馈电没填代号：给它一个盒内唯一的记号（BAT / IG / ACC）"
                 ));
-            } else {
+            } else if !feed_codes.insert(feed_code.to_lowercase()) {
                 out.push(format!(
-                    "配电盒 {code} 的上游 {} 不属于这个盒体（跨盒引用或盒内上游成环）",
-                    fuse.code.trim()
+                    "配电盒 {code} 的馈电代号 {feed_code} 重复了：同盒内每一路母线必须有不同代号"
                 ));
+            }
+            let supply = feed.upstream.trim();
+            if supply.is_empty() || super::is_constant_source(supply) {
+                continue;
+            }
+            let fuse = super::find_fuse(fuses, supply);
+            let box_ref = boxes
+                .iter()
+                .find(|other| other.id == supply || other.code.trim().eq_ignore_ascii_case(supply));
+            if fuse.is_none() && box_ref.is_none() {
+                out.push(format!(
+                    "配电盒 {code}{feed_label} 的上游 {supply} 不存在"
+                ));
+                continue;
+            }
+            if box_ref.is_some_and(|other| !other.id.is_empty() && other.id == item.id) {
+                out.push(format!(
+                    "配电盒 {code}{feed_label} 的上游指向了自己"
+                ));
+            }
+            if let Some(fuse) = fuse {
+                let place = fuse.place.trim();
+                let box_id = fuse.box_id.trim();
+                let belongs = if !box_id.is_empty() {
+                    box_id == item.id
+                } else {
+                    place.eq_ignore_ascii_case(code)
+                };
+                if belongs {
+                    out.push(format!(
+                        "配电盒 {code}{feed_label} 的上游 {} 属于这个盒体自身（盒内上游成环）",
+                        fuse.code.trim()
+                    ));
+                } else {
+                    out.push(format!(
+                        "配电盒 {code}{feed_label} 的上游 {} 不属于这个盒体（跨盒引用或盒内上游成环）",
+                        fuse.code.trim()
+                    ));
+                }
             }
         }
     }

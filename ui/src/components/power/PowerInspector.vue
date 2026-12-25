@@ -20,12 +20,14 @@ import {
   GROUND_MOUNTS,
   SOURCE_CONSTANTS,
   ampText,
+  effectiveBoxFeeds,
   emptyFuse,
   emptyGround,
   fuseTitle,
   groundCapacity,
   harnessCount,
   parseAmp,
+  resolveFuseBoxFeed,
   sourceText
 } from '../../ui/power'
 import type { PowerTab } from '../../ui/powerWorkbench'
@@ -164,6 +166,29 @@ const boxOptions = computed(() => {
   return out
 })
 
+const selectedBox = computed<BoxRow | null>(
+  () => props.boxes.find((box) => box.id === (fm.value.boxId ?? '')) ?? null
+)
+const resolvedFeed = computed(() => resolveFuseBoxFeed(fm.value, selectedBox.value))
+const feedOptions = computed(() => {
+  const box = selectedBox.value
+  if (!box) return []
+  const out = effectiveBoxFeeds(box).map((feed) => ({
+    value: feed.code,
+    label: `${feed.code || '—'} ← ${sourceText(feed.upstream, props.fuses)}`
+  }))
+  const current = (fm.value.feed ?? '').trim()
+  if (current && !out.some((item) => item.value.toLowerCase() === current.toLowerCase())) {
+    out.push({ value: current, label: `${current}（不在盒内）` })
+  }
+  return out
+})
+const feedWarning = computed(() => {
+  const box = selectedBox.value
+  if (!box || resolvedFeed.value) return ''
+  return `在配电盒 ${box.code || '未编号'} 里对不上任何馈电：补一路馈电或指定所属馈电`
+})
+
 const groundCap = computed(() => groundCapacity(gm.value.mount))
 const groundCount = computed(() => props.members.length)
 const groundOver = computed(() => groundCount.value > groundCap.value)
@@ -214,7 +239,7 @@ function onRatingBlur(): void {
 }
 
 function onBoxChange(value: string): void {
-  patchFuse({ boxId: value || undefined })
+  patchFuse({ boxId: value || undefined, feed: undefined })
 }
 
 function isSourceChip(index: number): boolean {
@@ -274,6 +299,7 @@ function isSourceChip(index: number): boolean {
 
         <div class="sec-head"><b>属性</b></div>
         <div v-if="duplicate" class="pw-warn-line">编号与另一条重复：孔会指混，保存前先改开。</div>
+        <div v-if="feedWarning" class="pw-warn-line">{{ feedWarning }}</div>
         <div class="pw-form">
           <label class="fld">
             <span>编号</span>
@@ -334,6 +360,20 @@ function isSourceChip(index: number): boolean {
               @update:model-value="onBoxChange"
             >
               <el-option v-for="item in boxOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </label>
+          <label class="fld">
+            <span>盒内馈电</span>
+            <el-select
+              :model-value="fm.feed ?? ''"
+              size="small"
+              clearable
+              filterable
+              :disabled="!selectedBox"
+              :placeholder="selectedBox ? '自动按上游匹配' : '先选配电盒'"
+              @update:model-value="(value: string) => patchFuse({ feed: value || undefined })"
+            >
+              <el-option v-for="item in feedOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </label>
           <label class="fld">

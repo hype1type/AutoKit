@@ -222,3 +222,185 @@ fn next_box_id_never_reuses_gaps() {
     ];
     assert_eq!(next_box_id(&boxes), "box-0004");
 }
+
+#[test]
+fn multi_feed_box_resolves_fuses_without_merging_bats() {
+    let box_item = DistributionBox {
+        id: "box-0002".into(),
+        code: "FB-1".into(),
+        name: "前舱配电盒".into(),
+        supply: "BAT".into(),
+        feeds: vec![
+            BoxFeed {
+                code: "BAT".into(),
+                upstream: "BAT".into(),
+            },
+            BoxFeed {
+                code: "IG".into(),
+                upstream: "IG".into(),
+            },
+            BoxFeed {
+                code: "ACC".into(),
+                upstream: "ACC".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let boxes = vec![box_item];
+    let make = |id: &str, code: &str, upstream: &str, feed: &str| Fuse {
+        id: id.into(),
+        code: code.into(),
+        upstream: upstream.into(),
+        box_id: "box-0002".into(),
+        feed: feed.into(),
+        ..Default::default()
+    };
+    let fuses = vec![
+        make("f-0001", "F01", "IG", ""),
+        make("f-0002", "F02", "BAT", ""),
+        make("f-0003", "F03", "ACC", "acc"),
+        // 显式指定了馈电时，以显式选择为准（这里故意和上游不同）。
+        make("f-0004", "F04", "BAT", "IG"),
+    ];
+    assert_eq!(
+        resolve_fuse_feed(&fuses[0], &boxes).map(|f| f.code),
+        Some("IG".to_string())
+    );
+    assert_eq!(
+        resolve_fuse_feed(&fuses[1], &boxes).map(|f| f.code),
+        Some("BAT".to_string())
+    );
+    assert_eq!(
+        resolve_fuse_feed(&fuses[2], &boxes).map(|f| f.code),
+        Some("ACC".to_string())
+    );
+    assert_eq!(
+        resolve_fuse_feed(&fuses[3], &boxes).map(|f| f.code),
+        Some("IG".to_string())
+    );
+    assert!(power_box_problems(&fuses, &boxes).is_empty());
+    assert!(power_feed_notes(&fuses, &boxes).is_empty());
+}
+
+#[test]
+fn old_single_supply_box_does_not_silently_merge_other_upstreams() {
+    // 老数据只有 supply=BAT，但盒内 F01 的上游是 IG：不能悄悄算到 BAT 母线上。
+    let boxes = vec![DistributionBox {
+        id: "box-0002".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        ..Default::default()
+    }];
+    let fuse = Fuse {
+        id: "f-0001".into(),
+        code: "F01".into(),
+        upstream: "IG".into(),
+        box_id: "box-0002".into(),
+        ..Default::default()
+    };
+    assert_eq!(boxes[0].effective_feeds().len(), 1);
+    assert_eq!(boxes[0].effective_feeds()[0].code, "BAT");
+    assert!(resolve_fuse_feed(&fuse, &boxes).is_none());
+    let notes = power_feed_notes(&[fuse], &boxes);
+    assert!(
+        notes.iter().any(|note| note.contains("对不上任何馈电") && note.contains("IG")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn feed_duplicate_or_empty_code_is_a_blocking_problem() {
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "IP-1".into(),
+        feeds: vec![
+            BoxFeed {
+                code: "IG".into(),
+                upstream: "IG".into(),
+            },
+            BoxFeed {
+                code: "ig".into(),
+                upstream: "ACC".into(),
+            },
+            BoxFeed {
+                code: "".into(),
+                upstream: "BAT".into(),
+            },
+        ],
+        ..Default::default()
+    }];
+    let problems = power_box_problems(&[], &boxes);
+    assert!(
+        problems.iter().any(|p| p.contains("馈电代号 ig 重复")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|p| p.contains("没填代号")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn explicit_missing_feed_is_reported_but_not_merged() {
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "IP-1".into(),
+        supply: "BAT".into(),
+        ..Default::default()
+    }];
+    let fuse = Fuse {
+        id: "f-0001".into(),
+        code: "F01".into(),
+        upstream: "BAT".into(),
+        box_id: "box-0001".into(),
+        feed: "IG".into(),
+        ..Default::default()
+    };
+    assert!(resolve_fuse_feed(&fuse, &boxes).is_none());
+    let notes = power_feed_notes(&[fuse], &boxes);
+    assert!(
+        notes.iter().any(|note| note.contains("指定的馈电 IG 不在配电盒 IP-1 里")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
+    let harness_list = vec![Harness::new("h-0001", "HX-0101")];
+    let boxes = vec![DistributionBox {
+        id: "box-0002".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        feeds: vec![
+            BoxFeed {
+                code: "BAT".into(),
+                upstream: "BAT".into(),
+            },
+            BoxFeed {
+                code: "IG".into(),
+                upstream: "IG".into(),
+            },
+        ],
+        ..Default::default()
+    }];
+    let fuses = vec![
+        Fuse {
+            id: "f-0001".into(),
+            code: "F01".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0002".into(),
+            ..Default::default()
+        },
+        Fuse {
+            id: "f-0002".into(),
+            code: "F02".into(),
+            upstream: "IG".into(),
+            box_id: "box-0002".into(),
+            ..Default::default()
+        },
+    ];
+    let doc = build_power_with_boxes(&harness_list, &fuses, &[], &boxes);
+    assert_eq!(doc.fuses[0].feed_code, "BAT");
+    assert_eq!(doc.fuses[1].feed_code, "IG");
+    assert_eq!(doc.fuses[1].feed_upstream, "IG");
+}

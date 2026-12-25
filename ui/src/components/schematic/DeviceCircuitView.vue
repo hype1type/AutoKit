@@ -78,6 +78,15 @@ function railFuses(rail: CircuitRail) {
   return rail.fuseIds.map((id) => fuseById.value.get(id)).filter((fuse): fuse is NonNullable<typeof fuse> => !!fuse)
 }
 
+function circuitFuses(ids: string[]) {
+  return ids.map((id) => fuseById.value.get(id)).filter((fuse): fuse is NonNullable<typeof fuse> => !!fuse)
+}
+
+function focusFuse(fuseId: string): void {
+  const host = document.querySelector(`[data-fuse="${fuseId}"]`) as HTMLElement | null
+  host?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
 const LINK_KIND_LABEL: Record<CircuitLinkKind, string> = {
   wire: '物理连线',
   supply: '电源链路',
@@ -168,11 +177,14 @@ function scrollToDevice(deviceId: string): void {
                   </span>
                 </div>
                 <div class="rail-body">
-                  <div v-for="fuse in railFuses(rail)" :key="fuse.id" class="fuse-card">
+                  <div v-for="fuse in railFuses(rail)" :key="fuse.id" class="fuse-card" :data-fuse="fuse.id">
                     <div class="fuse-head">
                       <strong class="fuse-code">{{ fuse.code }}</strong>
                       <span v-if="fuse.rating" class="fuse-rating">{{ fuse.rating }}</span>
-                      <span v-if="fuse.boxCode" class="fuse-box">{{ fuse.boxCode }}<template v-if="fuse.slot"> / {{ fuse.slot }}</template></span>
+                      <span v-if="fuse.boxCode" class="fuse-box">
+                        {{ fuse.boxCode }}<template v-if="fuse.feedCode"> / 馈电 {{ fuse.feedCode }}</template><template v-if="fuse.slot"> / {{ fuse.slot }}</template>
+                      </span>
+                      <span v-if="fuse.boxId && !fuse.feedCode" class="fuse-unmatched">未归属馈电</span>
                     </div>
                     <div class="fuse-terms">
                       <span class="term-chip in">IN 虚拟端子</span>
@@ -195,6 +207,60 @@ function scrollToDevice(deviceId: string): void {
                       <span v-for="port in down.ports" :key="port.key" class="port-chip">{{ port.label }}</span>
                     </div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="circuit.boxes.length" class="dc-section">
+            <div class="section-head">
+              <h3>配电盒 / 盒内母线</h3>
+              <span class="section-note">电源轨 → 盒内馈电 → 保险丝 IN → OUT → 下游；多路进线分开显示，不并成一根</span>
+            </div>
+            <div class="box-list">
+              <div v-for="box in circuit.boxes" :key="box.id" class="box-card">
+                <div class="box-head">
+                  <strong>{{ box.code }}</strong>
+                  <span>{{ box.name || '未命名盒体' }}</span>
+                  <em>{{ box.feeds.length }} 路馈电</em>
+                </div>
+                <div class="box-feeds">
+                  <div v-for="feed in box.feeds" :key="`${box.id}-${feed.code}`" class="box-feed">
+                    <div class="box-feed-head">
+                      <span class="rail-dot" />
+                      <strong>{{ feed.code || '未命名馈电' }}</strong>
+                      <span class="box-feed-up">← {{ feed.upstreamLabel }}</span>
+                      <em>{{ feed.fuseIds.length }} 条</em>
+                    </div>
+                    <div class="box-feed-fuses">
+                      <button
+                        v-for="fuse in circuitFuses(feed.fuseIds)"
+                        :key="fuse.id"
+                        type="button"
+                        class="box-fuse-pill"
+                        @click="focusFuse(fuse.id)"
+                      >
+                        <b>{{ fuse.code }}</b>
+                        <small v-if="fuse.slot">槽 {{ fuse.slot }}</small>
+                      </button>
+                      <span v-if="!feed.fuseIds.length" class="box-feed-empty">暂无保险丝</span>
+                    </div>
+                  </div>
+                  <div v-if="!box.feeds.length" class="box-feed-empty">还没有馈电 / 虚拟母线</div>
+                </div>
+                <div v-if="box.unmatchedFuseIds.length" class="box-unmatched">
+                  <span>未归属馈电：</span>
+                  <button
+                    v-for="fuse in circuitFuses(box.unmatchedFuseIds)"
+                    :key="fuse.id"
+                    type="button"
+                    class="box-fuse-pill warn"
+                    @click="focusFuse(fuse.id)"
+                  >
+                    <b>{{ fuse.code }}</b>
+                    <small>{{ fuse.upstream || '上游未填' }}</small>
+                  </button>
+                  <span class="box-unmatched-note">在配电页补馈电或指定所属馈电，别静默并网</span>
                 </div>
               </div>
             </div>

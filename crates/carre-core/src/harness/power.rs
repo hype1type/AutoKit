@@ -302,6 +302,10 @@ pub struct FuseUse {
     pub load_ma: u64,
     /// 上游链路：`[F02, F01, 常电 BAT]`。
     pub chain: Vec<String>,
+    /// 解析到的盒内馈电代号（没进盒 / 对不上任何馈电时为空）。
+    pub feed_code: String,
+    /// 解析到的馈电上游（盒内虚拟母线的来源）。
+    pub feed_upstream: String,
 }
 
 impl FuseUse {
@@ -378,9 +382,20 @@ pub fn pin_uses(harnesses: &[Harness]) -> Vec<PinUse> {
 
 /// 汇总：每条保险丝挂谁、每个接地点压谁，以及两档问题。
 pub fn build_power(harnesses: &[Harness], fuses: &[Fuse], grounds: &[GroundPoint]) -> PowerDoc {
+    build_power_with_boxes(harnesses, fuses, grounds, &[])
+}
+
+/// 带配电盒的汇总：除了 [`build_power`] 的内容，还解析每条盒内保险丝落在哪一路
+/// 馈电上，并对「对不上任何馈电」给出只提示不挡保存的说明。
+pub fn build_power_with_boxes(
+    harnesses: &[Harness],
+    fuses: &[Fuse],
+    grounds: &[GroundPoint],
+    boxes: &[DistributionBox],
+) -> PowerDoc {
     let uses = pin_uses(harnesses);
     let mut doc = PowerDoc {
-        problems: power_problems(fuses, grounds),
+        problems: power_problems_with_boxes(fuses, grounds, boxes),
         ..PowerDoc::default()
     };
 
@@ -399,11 +414,14 @@ pub fn build_power(harnesses: &[Harness], fuses: &[Fuse], grounds: &[GroundPoint
             .filter_map(|item| item.current_ma)
             .map(u64::from)
             .sum();
+        let feed = resolve_fuse_feed(fuse, boxes).unwrap_or_default();
         doc.fuses.push(FuseUse {
             fuse: fuse.clone(),
             members,
             load_ma,
             chain: fuse_chain(fuse, fuses),
+            feed_code: feed.code.trim().to_string(),
+            feed_upstream: feed.upstream.trim().to_string(),
         });
     }
 
@@ -435,6 +453,7 @@ pub fn build_power(harnesses: &[Harness], fuses: &[Fuse], grounds: &[GroundPoint
         .collect();
 
     doc.notes = power_notes(&doc);
+    doc.notes.extend(power_feed_notes(fuses, boxes));
     doc
 }
 

@@ -18,6 +18,7 @@ import type {
   PowerDoc,
   WireDoc
 } from '../api/harness'
+import { effectiveBoxFeeds, resolveFuseBoxFeed } from './power'
 
 export type NetKind = 'power' | 'ground' | 'signal'
 export type FuseTerminal = 'IN' | 'OUT'
@@ -98,6 +99,10 @@ export interface ElectricalFuse {
   boxId: string
   boxCode: string
   slot: string
+  /** 解析到的盒内馈电 / 虚拟母线代号；空 = 未归属任何馈电。 */
+  feedCode?: string
+  /** 这一路馈电的上游来源。 */
+  feedUpstream?: string
   /** 下游 OUT 网络。保险丝符号 / 下游负载只认这里，避免把进线也当成保险丝下游。 */
   netIds: string[]
   /** 上游 IN 网络（孔位绑定 `fuseTerminal:'IN'` 时出现）。 */
@@ -121,11 +126,18 @@ export interface ElectricalDevice {
   functional?: DeviceFunctional
 }
 
+export interface ElectricalBoxFeed {
+  code: string
+  upstream: string
+}
+
 export interface ElectricalBox {
   id: string
   code: string
   name: string
+  /** 旧版单路进线，保留兼容；多路以 `feeds` 为准。 */
   supply: string
+  feeds?: ElectricalBoxFeed[]
 }
 
 export interface ElectricalModel {
@@ -478,22 +490,36 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     return out
   }
 
-  const fuses: ElectricalFuse[] = power.fuses.map((use) => ({
-    id: use.fuse.id,
-    code: use.fuse.code || use.fuse.id,
-    upstream: use.fuse.upstream || '',
-    ratingMa: use.fuse.ratingMa,
-    boxId: use.fuse.boxId || '',
-    boxCode: (power.boxes ?? []).find((box) => box.id === use.fuse.boxId)?.code || '',
-    slot: use.fuse.slot || '',
-    netIds: netIdsOf(
-      (endpoint) =>
-        endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'OUT')
-    ),
-    inNetIds: netIdsOf(
-      (endpoint) =>
-        endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'IN')
-    )
+  const fuses: ElectricalFuse[] = power.fuses.map((use) => {
+    const box = (power.boxes ?? []).find((item) => item.id === use.fuse.boxId) ?? null
+    const feed = resolveFuseBoxFeed(use.fuse, box)
+    return {
+      id: use.fuse.id,
+      code: use.fuse.code || use.fuse.id,
+      upstream: use.fuse.upstream || '',
+      ratingMa: use.fuse.ratingMa,
+      boxId: use.fuse.boxId || '',
+      boxCode: box?.code || '',
+      slot: use.fuse.slot || '',
+      feedCode: feed?.code || '',
+      feedUpstream: feed?.upstream || '',
+      netIds: netIdsOf(
+        (endpoint) =>
+          endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'OUT')
+      ),
+      inNetIds: netIdsOf(
+        (endpoint) =>
+          endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'IN')
+      )
+    }
+  })
+
+  const boxes: ElectricalBox[] = (power.boxes ?? []).map((box) => ({
+    id: box.id,
+    code: box.code || '',
+    name: box.name || '',
+    supply: box.supply || '',
+    feeds: effectiveBoxFeeds(box)
   }))
 
   const grounds: ElectricalGround[] = power.grounds.map((use) => ({
@@ -520,11 +546,6 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     })),
     fuses,
     grounds,
-    boxes: (power.boxes ?? []).map((box) => ({
-      id: box.id,
-      code: box.code || box.id,
-      name: box.name || '',
-      supply: box.supply || ''
-    }))
+    boxes
   }
 }

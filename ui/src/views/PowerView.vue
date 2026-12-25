@@ -39,7 +39,8 @@ import {
   emptyFuse,
   emptyGround,
   fuseTitle,
-  groundTitle
+  groundTitle,
+  resolveFuseBoxFeed
 } from '../ui/power'
 import {
   NO_BOX,
@@ -141,7 +142,8 @@ const localAlerts = computed<PowerAlert[]>(() => {
     doc.value?.fuses ?? [],
     doc.value?.grounds ?? [],
     doc.value?.barePower.length ?? 0,
-    doc.value?.bareGround.length ?? 0
+    doc.value?.bareGround.length ?? 0,
+    boxes.value
   )
   const out: PowerAlert[] = []
   for (const code of dupFuses.value) {
@@ -205,10 +207,12 @@ const boxIssues = computed<Record<string, boolean>>(() => {
     const base = fuse.id ? fuseUseMap.value.get(fuse.id) ?? null : null
     const use = localFuseUse(fuses.value, fuse, base)
     const code = (fuse.code ?? '').trim().toLowerCase()
+    const box = fuse.boxId ? boxes.value.find((item) => item.id === fuse.boxId) ?? null : null
     const bad =
       use.overload ||
       !use.members.length ||
-      (Boolean(code) && dupFuses.value.includes(code))
+      (Boolean(code) && dupFuses.value.includes(code)) ||
+      (!!box && !resolveFuseBoxFeed(fuse, box))
     if (!bad) continue
     const key = fuse.boxId ? byId.get(fuse.boxId) ?? NO_BOX : NO_BOX
     out[key] = true
@@ -374,6 +378,7 @@ function addBox(): void {
     code: `IP-${boxes.value.length + 1}`,
     name: '',
     supply: 'BAT',
+    feeds: [{ code: 'BAT', upstream: 'BAT' }],
     remark: ''
   })
   mark()
@@ -392,7 +397,10 @@ function removeBox(index: number): void {
   // 去掉盒体时顺手清掉保险丝上的盒引用，避免保存时被后端悬空引用挡住
   if (row.id) {
     for (const fuse of fuses.value) {
-      if (fuse.boxId === row.id) fuse.boxId = undefined
+      if (fuse.boxId === row.id) {
+        fuse.boxId = undefined
+        fuse.feed = undefined
+      }
     }
   }
   const wasUnsavedFilter = boxFilter.value.startsWith(UNSAVED_BOX_PREFIX)

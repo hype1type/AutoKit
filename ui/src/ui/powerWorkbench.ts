@@ -14,7 +14,15 @@ import type {
   GroundUseRow,
   PinUseRow
 } from '../api/harness'
-import { ampText, findFuse, fuseTitle, groundCapacity, groundTitle, sourceText } from './power'
+import {
+  ampText,
+  findFuse,
+  fuseTitle,
+  groundCapacity,
+  groundTitle,
+  resolveFuseBoxFeed,
+  sourceText
+} from './power'
 
 export type PowerTab = 'fuse' | 'ground'
 export type PowerFilter = 'all' | 'warn' | 'empty'
@@ -103,10 +111,12 @@ export function workbenchAlerts(
   baseFuses: FuseUseRow[],
   baseGrounds: GroundUseRow[],
   barePowerCount: number,
-  bareGroundCount: number
+  bareGroundCount: number,
+  boxes: BoxRow[] = []
 ): PowerAlert[] {
   const out: PowerAlert[] = []
   const fuseBase = new Map(baseFuses.map((item) => [item.fuse.id, item]))
+  const boxById = new Map(boxes.filter((box) => !!box.id).map((box) => [box.id, box]))
 
   fuses.forEach((fuse, index) => {
     const base = fuse.id ? fuseBase.get(fuse.id) ?? null : null
@@ -128,6 +138,15 @@ export function workbenchAlerts(
     }
     if (!(fuse.upstream ?? '').trim()) {
       out.push({ tone: 'warn', text: `${label} 没写上游`, kind: 'fuse', index })
+    }
+    const box = fuse.boxId ? boxById.get(fuse.boxId) : undefined
+    if (box && !resolveFuseBoxFeed(fuse, box)) {
+      out.push({
+        tone: 'warn',
+        text: `${label} 在配电盒 ${box.code || '未编号'} 里对不上任何馈电：补一路馈电或指定所属馈电`,
+        kind: 'fuse',
+        index
+      })
     }
   })
 
@@ -174,6 +193,7 @@ export function fuseMatches(
     fuse.place,
     fuse.kind,
     fuse.remark,
+    fuse.feed,
     sourceText(fuse.upstream, []),
     use.sourceText,
     box ? `${box.code} ${box.name}` : '未进配电盒',

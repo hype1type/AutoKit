@@ -28,6 +28,9 @@ pub struct FuseRow {
     pub place: String,
     #[serde(default)]
     pub box_id: String,
+    /// 所属盒内馈电 / 母线代号；空 = 按上游自动匹配。
+    #[serde(default)]
+    pub feed: String,
     #[serde(default)]
     pub slot: String,
     #[serde(default)]
@@ -44,6 +47,7 @@ impl FuseRow {
             upstream: fuse.upstream.clone(),
             place: fuse.place.clone(),
             box_id: fuse.box_id.clone(),
+            feed: fuse.feed.clone(),
             slot: fuse.slot.clone(),
             remark: fuse.remark.clone(),
         }
@@ -58,9 +62,36 @@ impl FuseRow {
             upstream: self.upstream.trim().to_string(),
             place: self.place.trim().to_string(),
             box_id: self.box_id.trim().to_string(),
+            feed: self.feed.trim().to_string(),
             slot: self.slot.trim().to_string(),
             remark: self.remark,
         }
+    }
+}
+
+/// 配电盒的一路盒内馈电 / 虚拟母线。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoxFeedRow {
+    pub code: String,
+    pub upstream: String,
+}
+
+impl BoxFeedRow {
+    fn of(feed: &harness::BoxFeed) -> Self {
+        Self {
+            code: feed.code.clone(),
+            upstream: feed.upstream.clone(),
+        }
+    }
+
+    fn into_feed(self) -> harness::BoxFeed {
+        let mut feed = harness::BoxFeed {
+            code: self.code,
+            upstream: self.upstream,
+        };
+        feed.normalize();
+        feed
     }
 }
 
@@ -72,6 +103,8 @@ pub struct BoxRow {
     pub code: String,
     pub name: String,
     pub supply: String,
+    /// 多路盒内馈电 / 虚拟母线；老数据为空时由 `supply` 合成一路。
+    pub feeds: Vec<BoxFeedRow>,
     pub remark: String,
 }
 
@@ -82,6 +115,7 @@ impl Default for BoxRow {
             code: String::new(),
             name: String::new(),
             supply: String::new(),
+            feeds: Vec::new(),
             remark: String::new(),
         }
     }
@@ -94,6 +128,11 @@ impl BoxRow {
             code: item.code.clone(),
             name: item.name.clone(),
             supply: item.supply.clone(),
+            feeds: item
+                .effective_feeds()
+                .iter()
+                .map(BoxFeedRow::of)
+                .collect(),
             remark: item.remark.clone(),
         }
     }
@@ -104,6 +143,7 @@ impl BoxRow {
             code: self.code,
             name: self.name,
             supply: self.supply,
+            feeds: self.feeds.into_iter().map(BoxFeedRow::into_feed).collect(),
             remark: self.remark,
         };
         item.normalize();
@@ -259,8 +299,7 @@ impl PowerDocRow {
         boxes: &[carre_core::harness::DistributionBox],
         unreadable: Vec<String>,
     ) -> Self {
-        let mut problems = doc.problems.clone();
-        problems.extend(harness::power_box_problems(fuses, boxes));
+        let problems = doc.problems.clone();
         Self {
             fuses: doc
                 .fuses

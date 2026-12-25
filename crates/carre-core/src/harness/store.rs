@@ -205,6 +205,10 @@ pub fn load_power(project: &str) -> PowerSet {
         boxes: list_at(&doc, "配电盒")
             .iter()
             .filter_map(|raw| serde_json::from_value::<DistributionBox>(raw.clone()).ok())
+            .map(|mut item| {
+                item.normalize();
+                item
+            })
             .filter(|item| !item.id.trim().is_empty())
             .collect(),
     }

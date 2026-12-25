@@ -22,7 +22,7 @@ use super::{bad, load_all, problems_message, BoxRow, FuseRow, GroundRow, PowerDo
 pub fn power_doc(project: &str) -> CmdResult<PowerDocRow> {
     let (list, unreadable) = load_all(project);
     let saved = harness::load_power(project.trim());
-    let doc = harness::build_power(&list, &saved.fuses, &saved.grounds);
+    let doc = harness::build_power_with_boxes(&list, &saved.fuses, &saved.grounds, &saved.boxes);
     Ok(PowerDocRow::of(
         &doc,
         &saved.fuses,
@@ -175,7 +175,7 @@ pub fn save_power_with_boxes(
         boxes,
     };
     harness::save_power(project.trim(), &mut next).map_err(|err| invalid(&err))?;
-    let doc = harness::build_power(&list, &next.fuses, &next.grounds);
+    let doc = harness::build_power_with_boxes(&list, &next.fuses, &next.grounds, &next.boxes);
     Ok(PowerDocRow::of(&doc, &next.fuses, &next.boxes, unreadable))
 }
 

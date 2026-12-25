@@ -532,6 +532,8 @@ pub struct Fuse {
     pub place: String,
     /// 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体，沿用 `place`。
     pub box_id: String,
+    /// 所属盒内馈电 / 母线代号（`BAT` / `IG` / `ACC`）；空 = 按上游自动匹配。
+    pub feed: String,
     /// 盒内槽位号（`12` / `A3`）。
     pub slot: String,
     pub remark: String,
@@ -547,6 +549,7 @@ impl Fuse {
             "上游": self.upstream,
             "位置": self.place,
             "配电盒": self.box_id,
+            "馈电": self.feed,
             "槽位": self.slot,
             "备注": self.remark,
         })
@@ -565,6 +568,7 @@ impl Fuse {
             upstream: text_at(value, "上游"),
             place: text_at(value, "位置"),
             box_id: text_at(value, "配电盒"),
+            feed: text_at(value, "馈电"),
             slot: text_at(value, "槽位"),
             remark: text_at(value, "备注"),
         })

@@ -18,10 +18,11 @@ import type {
 } from '../../api/harness'
 import {
   GROUND_KINDS,
+  effectiveBoxFeeds,
   groundCapacity,
   harnessCount,
   loadText,
-  sourceText
+  resolveFuseBoxFeed
 } from '../../ui/power'
 import {
   NO_BOX,
@@ -162,8 +163,15 @@ const visibleGrounds = computed(() =>
 
 function boxGroupTitle(box: BoxRow): string {
   const name = box.name || '未命名盒体'
-  const supply = box.supply ? ` · 上游 ${sourceText(box.supply, props.fuses)}` : ''
+  const feeds = effectiveBoxFeeds(box)
+  const supply = feeds.length ? ` · 馈电 ${feeds.map((feed) => feed.code || '—').join(' / ')}` : ''
   return `${name}${supply}`
+}
+
+function fuseFeedText(view: FuseView): string {
+  if (!view.box) return ''
+  const feed = resolveFuseBoxFeed(view.fuse, view.box)
+  return feed ? `馈电 ${feed.code || '—'}` : '馈电未归属'
 }
 
 const fuseGroups = computed<FuseGroup[]>(() => {
@@ -383,7 +391,7 @@ function onQuery(value: string): void {
                   <span class="pw-up">← {{ view.use.sourceText }}</span>
                 </div>
                 <div class="pw-row-sub">
-                  {{ view.box ? `${view.box.code}${view.fuse.slot ? ` · 槽 ${view.fuse.slot}` : ''}` : '未进配电盒' }}
+                  {{ view.box ? `${view.box.code}${view.fuse.slot ? ` · 槽 ${view.fuse.slot}` : ''}` : '未进配电盒' }}<template v-if="view.box"> · {{ fuseFeedText(view) }}</template>
                   · {{ view.use.members.length }} 个孔
                 </div>
               </div>
