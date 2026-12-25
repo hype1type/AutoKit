@@ -5,6 +5,8 @@
  * （§5.4）。组件那边只负责把它摆出来。
  */
 
+import type { PlatformCapabilities } from '../api/system'
+
 export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'clean' | 'about'
 
 export interface TabDef {
@@ -23,6 +25,14 @@ export interface TabDef {
  * 文案跟着条目走（不再在 `SettingsView.vue` 里另写两张 `Record`）：
  * 加一页只改这里一处，漏写会被类型检查当场拦住。
  */
+export function visibleTabs(caps: PlatformCapabilities | null | undefined): readonly TabDef[] {
+  if (caps?.platform !== 'android') return TABS
+  // Android 设置只保留通用外观、线束颜色（电气绘图用）和关于/数据根：
+  // 外部程序（Python/CATIA）、代号册、备份清理属于桌面工具链，不提供。
+  const allowed = new Set<SettingsTab>(['look', 'harness-colors', 'about'])
+  return TABS.filter((tab) => allowed.has(tab.value))
+}
+
 export const TABS: readonly TabDef[] = [
   {
     value: 'look',

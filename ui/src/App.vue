@@ -19,6 +19,7 @@ import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
 import { useReadonlyGuard } from './composables/useReadonlyGuard'
 import { useHotkeys } from './ui/hotkeys'
+import { isStandardPartsTool, standardPartsReadOnly } from './ui/platform'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
@@ -28,7 +29,12 @@ const readOnlyText = computed(() =>
     ? '注册码跟这台机器对不上，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
     : '尚未注册，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
 )
-const current = computed(() => findTool(app.activeTool) ?? null)
+const standardReadOnly = computed(
+  () => !app.readOnly && standardPartsReadOnly(app.capabilities) && isStandardPartsTool(app.activeTool)
+)
+const standardReadOnlyText =
+  '本平台的汽车标准件为只读：可以查看、检索和导出，不能编辑或保存；电气模块仍可编辑。'
+const current = computed(() => findTool(app.activeTool, app.capabilities) ?? null)
 const showHelp = ref(false)
 const showFind = ref(false)
 
@@ -113,11 +119,13 @@ onMounted(() => void app.boot())
 
     <div class="main-col">
       <TitleBar />
-      <div v-if="app.readOnly" class="ro-banner" role="status">
+      <div v-if="app.readOnly || standardReadOnly" class="ro-banner" role="status">
         <span class="ro-badge">只读</span>
-        <span class="ro-text">{{ readOnlyText }}</span>
+        <span class="ro-text">{{ app.readOnly ? readOnlyText : standardReadOnlyText }}</span>
         <span class="fill" />
-        <button type="button" class="ro-link" @click="app.setTool('settings')">去「设置 → 注册」</button>
+        <button v-if="app.readOnly" type="button" class="ro-link" @click="app.setTool('settings')">
+          去「设置 → 注册」
+        </button>
       </div>
       <div class="workspace-row">
         <main class="content">
@@ -135,7 +143,7 @@ onMounted(() => void app.boot())
           </div>
         </main>
         <!-- 数据工具台停靠在主内容右侧（方案 B）：标题栏仍在它上面，状态栏仍在它下面 -->
-        <DataToolsBench />
+        <DataToolsBench v-if="app.capabilities.dataTools" />
       </div>
       <footer class="statusbar" :class="app.statusKind">
         <span class="text" :title="app.status">{{ app.status }}</span>

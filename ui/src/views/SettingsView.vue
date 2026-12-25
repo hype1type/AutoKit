@@ -33,9 +33,11 @@ import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
 import { resetUi, saveUi, settingsView, type SettingsView, type UiPatch } from '../api/settings'
 import { copyText } from '../api/clipboard'
+import { dataRootSet, dataRootView, type DataRootView, type PlatformCapabilities } from '../api/system'
+import { capabilitiesOf } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
-import { TABS, type SettingsTab } from '../ui/settingsForm'
+import { visibleTabs, type SettingsTab } from '../ui/settingsForm'
 import CleanPane from '../components/settings/CleanPane.vue'
 import ConnectorCodePane from '../components/settings/ConnectorCodePane.vue'
 import HarnessCodePane from '../components/settings/HarnessCodePane.vue'
@@ -67,14 +69,20 @@ const paneScroll = ref<HTMLElement | null>(null)
 const scriptDir = ref('')
 /** 宏目录（「CATIA宏」块用的 .catvbs；没单独配就跟脚本文件夹走）。 */
 const macroDir = ref('')
+/** 数据根目录（Android 通过全文件权限选真实目录；Windows 也可自定义）。 */
+const dataRoot = ref<DataRootView | null>(null)
+const dataRootBusy = ref(false)
 
+const caps = computed(() =>
+  capabilitiesOf({ capabilities: (app as unknown as { capabilities?: PlatformCapabilities }).capabilities })
+)
+const availableTabs = computed(() => visibleTabs(caps.value))
 const limits = computed(() => settings.value?.limits)
 const ui = computed(() => settings.value?.ui)
 
-const TABLE = TABS
 const heading = computed(() => ({
-  title: TABLE.find((item) => item.value === tab.value)?.label ?? '设置',
-  desc: TABLE.find((item) => item.value === tab.value)?.pageDesc ?? ''
+  title: availableTabs.value.find((item) => item.value === tab.value)?.label ?? '设置',
+  desc: availableTabs.value.find((item) => item.value === tab.value)?.pageDesc ?? ''
 }))
 
 function setTab(next: SettingsTab) {
@@ -121,6 +129,7 @@ async function reload() {
     license.value = await licenseStatus()
     licenseInput.value = license.value.code
     app.applyLicense(license.value)
+    dataRoot.value = await dataRootView().catch(() => null)
   } catch (err) {
     toastError(err, '读取设置失败')
   }
@@ -382,12 +391,31 @@ async function testKbRead() {
   }
 }
 
+async function pickDataRoot() {
+  try {
+    const picked = await openDialog({ directory: true, multiple: false })
+    if (!picked || Array.isArray(picked)) return
+    dataRootBusy.value = true
+    try {
+      dataRoot.value = await dataRootSet(picked)
+      toastOk(dataRoot.value.restartRequired ? '数据根目录已保存，重启后生效' : '数据根目录已保存')
+    } finally {
+      dataRootBusy.value = false
+    }
+  } catch (err) {
+    toastError(err, '保存数据根目录失败')
+  }
+}
+
 onMounted(async () => {
   await reload()
-  await reloadBackups()
-  await loadKb()
-  await loadScriptDir()
-  await loadMacroDir()
+  if (caps.value.dataTools) await reloadBackups()
+  // Android 没有 Python/CATIA，跳过这些桌面命令，避免一进设置就弹错。
+  if (caps.value.pythonKb) {
+    await loadKb()
+    await loadScriptDir()
+    await loadMacroDir()
+  }
 })
 </script>
 
@@ -400,7 +428,7 @@ onMounted(async () => {
         <span>界面与工具偏好</span>
       </div>
       <button
-        v-for="item in TABS"
+        v-for="item in availableTabs"
         :key="item.value"
         class="nav-item"
         :class="{ active: tab === item.value }"
@@ -554,6 +582,36 @@ onMounted(async () => {
 
           <!-- ------------------------------ 关于 ------------------------------ -->
           <template v-else-if="tab === 'about'">
+            <SettingGroup
+              v-if="dataRoot?.customizable"
+              title="数据根目录"
+              desc="自定义数据存放位置（配置、数据、日志、备份都在根目录下）；修改后需要重启应用才生效。"
+            >
+              <template #icon>
+                <svg viewBox="0 0 16 16">
+                  <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+                  <path d="m5 7 2 2-2 2M8.5 11H11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </template>
+              <div class="path-line">
+                <span class="path-label">当前根目录</span>
+                <span class="mono selectable path-value">{{ dataRoot.currentRoot }}</span>
+              </div>
+              <div v-if="dataRoot.configuredRoot" class="path-line">
+                <span class="path-label">下次启动</span>
+                <span class="mono selectable path-value">{{ dataRoot.configuredRoot }}</span>
+                <el-tag v-if="dataRoot.restartRequired" size="small" type="warning" effect="plain">重启后生效</el-tag>
+              </div>
+              <template #foot>
+                <div class="foot-actions">
+                  <el-button size="small" type="primary" :loading="dataRootBusy" @click="pickDataRoot">
+                    更改数据根目录
+                  </el-button>
+                  <span class="hint">配置文件：{{ dataRoot.bootstrapFile }}</span>
+                </div>
+              </template>
+            </SettingGroup>
+
             <SettingGroup title="版本与目录" :desc="`当前版本 ${app.info?.version ?? '—'}`">
               <template #icon>
                 <svg viewBox="0 0 16 16">

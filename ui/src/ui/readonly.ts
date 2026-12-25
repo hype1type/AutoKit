@@ -13,6 +13,10 @@
 export const READONLY_MESSAGE =
   '未注册或注册码无效：软件当前为只读模式，不能修改内容。请到「设置 → 注册」填写有效注册码。'
 
+/** 平台范围只读（Android 汽车标准件）的提示，不能误报成未注册。 */
+export const PLATFORM_READONLY_MESSAGE =
+  '当前平台的汽车标准件为只读：可以查看、检索和导出，不能编辑或保存。'
+
 /** 显式放行的区域（注册码输入框和「保存注册码」按钮）。 */
 export const READONLY_ALLOW_ATTR = 'data-readonly-allow'
 

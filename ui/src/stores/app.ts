@@ -25,6 +25,7 @@ import {
   type ProjectRow
 } from '../api/projects'
 import { setHarnessProject } from '../api/harness'
+import { capabilitiesOf, toolAllowed } from '../ui/platform'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
@@ -42,9 +43,9 @@ import {
 /** 上次选的项目存在 `ui_extra` 的这个键里（纯界面状态，不进 core 的 config）。 */
 const PROJECT_KEY = 'harnessProject'
 
-/** 这个 id 在这版里有没有对应的工具页。 */
-function resolveTool(id: string): boolean {
-  return Boolean(findTool(id))
+/** 这个 id 在这版、这个平台上有没有对应的工具页。 */
+function resolveTool(id: string, caps: ReturnType<typeof capabilitiesOf>): boolean {
+  return Boolean(findTool(id, caps))
 }
 
 /** 跨工具跳转意图（全库搜索 / 目录跳转用）。 */
@@ -164,6 +165,10 @@ export const useAppStore = defineStore('app', {
     projectsLoaded: false
   }),
   getters: {
+    /** 当前平台能力（Android 只读标准件、无数据工具/多窗口等）。 */
+    capabilities(state) {
+      return capabilitiesOf(state.info)
+    },
     /** 当前页面内容区的字号缩放比（设置页固定 1，因为字就在这一页调）。 */
     contentZoom(state): number {
       return toolFontZoom(state.fontSettings, state.activeTool)
@@ -241,9 +246,11 @@ export const useAppStore = defineStore('app', {
             this.sidebarMode = restoreSidebarMode(mode)
           })
           .catch(() => undefined)
+        const caps = this.capabilities
+        if (!caps.dataTools) this.dataBenchOpen = false
         void uiExtraGet<boolean>('dataBenchOpen')
           .then((open) => {
-            if (typeof open === 'boolean') this.dataBenchOpen = open
+            if (caps.dataTools && typeof open === 'boolean') this.dataBenchOpen = open
           })
           .catch(() => undefined)
         // 字体大小要在页面挂载前读回来，否则会先按 13px 画一帧再跳一下
@@ -257,7 +264,7 @@ export const useAppStore = defineStore('app', {
         // 项目是电气模块的入口：读不到（后端还没就绪）时留空，之后由标题栏手动点一次
         await this.loadProjects()
         // 上次停在一个这一版还没实现的工具页上时，回到解析页而不是空白页
-        this.activeTool = resolveTool(ui.activeTool) ? ui.activeTool : 'parser'
+        this.activeTool = resolveTool(ui.activeTool, this.capabilities) ? ui.activeTool : 'parser'
         this.applyTheme(ui.themeDark)
         this.applyColorScheme(ui.colorScheme)
         this.catalogSplit = ui.catalogSplit
@@ -290,6 +297,10 @@ export const useAppStore = defineStore('app', {
       this.licenseLoaded = true
     },
     async loadPageTools() {
+      if (!this.capabilities.dataTools) {
+        setPageTools([])
+        return
+      }
       try {
         const pages = await listPages()
         setPageTools(
@@ -472,7 +483,7 @@ export const useAppStore = defineStore('app', {
      * 真正切过去（不做任何询问）。只给下面两个入口用。
      */
     goTool(id: string) {
-      if (this.activeTool === id) return
+      if (this.activeTool === id || !toolAllowed(id, this.capabilities)) return
       this.activeTool = id
       // 记到 core 里（下次启动回到这一页）；失败不影响使用
       void saveUi({ activeTool: id }).catch(() => undefined)

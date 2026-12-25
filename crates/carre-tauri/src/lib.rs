@@ -19,6 +19,7 @@ pub mod catalog_edits;
 pub mod catia;
 pub mod clipboard;
 pub mod commands;
+pub mod data_root;
 pub mod error;
 pub mod history_trash;
 pub mod jobs;
@@ -32,18 +33,20 @@ pub mod stitch;
 pub mod test_support;
 pub mod xlsx;
 
-use tauri::Manager;
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::state::AppState;
 
-/// 启动 Tauri 应用。
-///
-/// `moved` 是 `paths::migrate_legacy()` 的返回值，只在启动日志里用。
-pub fn run(moved: Vec<String>) {
+/// 启动 Tauri 应用（桌面从 `main` 调用，Android 由 Tauri 移动端入口调用）。
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    logging::install_panic_logger();
     let builder = tauri::Builder::default();
 
     // 单实例：两个进程一起写 config / specs / history，后写的会把先写的盖掉。
-    // 第二个实例负责把已经开着的窗口叫到前面，然后自己退出。
+    // 第二个实例负责把已经开着的窗口叫到前面，然后自己退出。Android 没有这个桌面概念，
+    // 也不引桌面专属插件。
+    #[cfg(not(target_os = "android"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
@@ -56,22 +59,31 @@ pub fn run(moved: Vec<String>) {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(AppState::new())
         .invoke_handler(commands::handler())
         .setup(move |app| {
+            // 路径初始化必须在任何 paths::* 调用（迁移、日志、AppState）之前。
+            let root_warning = init_data_root(app.handle());
+            let moved = carre_core::paths::migrate_legacy();
+            logging::init();
+            if let Some(warning) = root_warning {
+                log_warn!("{warning}");
+            }
+            if !moved.is_empty() {
+                log_info!("老布局已迁移：{}", moved.join("、"));
+            }
             log_info!(
                 "启动 · 版本 {} · 数据目录 {}",
                 env!("CARGO_PKG_VERSION"),
                 carre_core::paths::base_dir().display()
             );
-            if !moved.is_empty() {
-                log_info!("老布局已迁移：{}", moved.join("、"));
-            }
             // 线束项目化：老版本把线束直接摊在 harness/ 下，启动时收进 p-0001。
             // 幂等；只在第一次启动（或者刚从老版本升上来）会真的搬东西。
             if let Some(created) = carre_core::harness::migrate_legacy() {
                 log_info!("线束已按项目归档：{}（{}）", created.label(), created.id);
             }
+            // 状态在路径定下来之后再建：AppState::new 会读历史 / 标记 / 目录快照。
+            app.manage(AppState::new());
+            #[cfg(not(target_os = "android"))]
             state::restore_window(app.handle())?;
             // 主窗口是无边框透明窗口：圆角由 CSS 外壳裁出；Win11 另把系统 1px
             // 深色边框去掉（Win10 不认识该属性，黑线靠关闭隐藏阴影框解决）。
@@ -84,6 +96,7 @@ pub fn run(moved: Vec<String>) {
                 // 关窗前把窗口几何写回 core 的 UiState（数据目录兼容：还是 ui.json 里的 geometry）。
                 // 只记主窗口：PDF 取图是临时窗口，它的尺寸不该覆盖主窗口的位置。
                 if window.label() == "main" {
+                    #[cfg(not(target_os = "android"))]
                     state::remember_geometry(window);
                     // 主窗口就是程序本体：连同 PDF 取图窗口一起退出，
                     // 否则会留下一个没有外壳的孤儿窗口（进程还在，却看不到主界面）。
@@ -93,6 +106,52 @@ pub fn run(moved: Vec<String>) {
         })
         .run(tauri::generate_context!())
         .expect("AutoKit 启动失败");
+}
+
+/// 在首次读取 `carre_core::paths` 之前确定数据根。
+///
+/// 优先级：
+/// 1. `bootstrap.json` 里配置的数据根（双端都支持，必须存在且是目录）；
+/// 2. Android 默认：Tauri 的 `app_data_dir()`（其下仍是 `carre/` 布局）；
+/// 3. 桌面默认：不设置 override，沿用 `CARRE_HOME` / 可执行文件目录探测。
+fn init_data_root<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let mut warning = None;
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        match data_root::read_config(&config_dir) {
+            Ok(Some(_)) => {
+                if let Some(root) = data_root::configured_root(&config_dir) {
+                    if root.is_dir() {
+                        carre_core::paths::init_with(root);
+                        return None;
+                    }
+                    warning = Some(format!(
+                        "配置的数据根目录不存在：{}，已回退默认数据目录",
+                        root.display()
+                    ));
+                }
+            }
+            Err(err) => warning = Some(format!("{err}，已回退默认数据目录")),
+            Ok(None) => {}
+        }
+    } else {
+        warning = Some("取不到应用配置目录，已回退默认数据目录".to_string());
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        if !carre_core::paths::is_initialized() {
+            match app.path().app_data_dir() {
+                Ok(root) => {
+                    let _ = std::fs::create_dir_all(&root);
+                    carre_core::paths::init_with(root);
+                }
+                Err(err) => {
+                    warning = Some(format!("取不到 Android 应用数据目录：{err}"));
+                }
+            }
+        }
+    }
+    warning
 }
 
 /// 去掉 Win11 给无边框窗口补的 1px 深色系统边框（浅色外壳上像一条黑线）。

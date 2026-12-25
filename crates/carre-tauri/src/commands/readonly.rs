@@ -19,6 +19,8 @@ const ALLOWED: &[&str] = &[
     // ---- 系统 / 打开目录 / 剪贴板复制 ----
     "ping",
     "app_info",
+    "data_root_view",
+    "data_root_set",
     "open_data_dir",
     "open_dir",
     "read_text_file",

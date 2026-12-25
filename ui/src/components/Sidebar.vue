@@ -20,7 +20,7 @@ const app = useAppStore()
 const mini = computed(() => app.sidebarMini)
 // 展开态底部是一横排，提示放右侧会盖住旁边的按钮；改成向上显示（收起态是竖排，仍放右侧）
 const footerTipPlacement = computed(() => (mini.value ? 'right' : 'top'))
-const bottom = computed(() => bottomTools())
+const bottom = computed(() => bottomTools(app.capabilities))
 
 /** 主侧栏只有两个程序内置组；折叠状态留在这个组件里（切页不卸载）。 */
 const collapsed = reactive<Record<string, boolean>>({})
@@ -133,6 +133,7 @@ function openTool(tool: ToolDef) {
         </div>
       </el-tooltip>
       <el-tooltip
+        v-if="app.capabilities.desktopWindow"
         :content="`窗口置顶（Ctrl+T）· 现在${app.topmost ? '已置顶' : '不置顶'}`"
         :placement="footerTipPlacement"
         popper-class="sidebar-tip"

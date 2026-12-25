@@ -12,7 +12,9 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
 import { useAppStore } from '../stores/app'
+import { isStandardPartsTool, standardPartsReadOnly } from '../ui/platform'
 import {
+  PLATFORM_READONLY_MESSAGE,
   READONLY_MESSAGE,
   blockedFloatingValueOf,
   blockedInputAffixOf,
@@ -49,14 +51,18 @@ export function useReadonlyGuard() {
   let lastNotice = 0
 
   function active(): boolean {
-    return app.readOnly
+    // 注册只读是全站；Android 的标准件只读只作用于标准件组，电气页照常编辑。
+    return (
+      app.readOnly ||
+      (standardPartsReadOnly(app.capabilities) && isStandardPartsTool(app.activeTool))
+    )
   }
 
   function notify(): void {
     const now = Date.now()
     if (now - lastNotice < 1200) return
     lastNotice = now
-    app.setStatus(READONLY_MESSAGE, 'error')
+    app.setStatus(app.readOnly ? READONLY_MESSAGE : PLATFORM_READONLY_MESSAGE, 'error')
   }
 
   function swallow(event: Event): void {

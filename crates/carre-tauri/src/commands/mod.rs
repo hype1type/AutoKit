@@ -27,6 +27,7 @@ pub mod pages;
 pub mod parser;
 pub mod parts;
 pub mod pdf;
+pub mod platform_guard;
 pub mod print;
 pub mod python_env;
 pub mod readonly;
@@ -50,6 +51,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
     let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![
         system::ping,
         system::app_info,
+        system::data_root_view,
+        system::data_root_set,
         system::open_data_dir,
         catalog::list_catalog,
         catalog::search_catalog,
@@ -355,6 +358,15 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
     // 离线注册的只读闸门：注册码没通过时，业务写命令一律在派发前拦下。
     // 挂在这里而不是逐个命令体里判断，是为了以后新增命令默认受保护（白名单见 readonly.rs）。
     move |invoke: tauri::ipc::Invoke<R>| {
+        // Android 平台范围闸门：标准件写操作、桌面专属能力在进命令前拦下。
+        if platform_guard::blocked_on_android(invoke.message.command()) {
+            invoke
+                .resolver
+                .respond::<()>(Err(tauri::ipc::InvokeError::from(platform_guard::MESSAGE)));
+            return true;
+        }
+        // 离线注册的只读闸门：注册码没通过时，业务写命令一律在派发前拦下。
+        // 挂在这里而不是逐个命令体里判断，是为了以后新增命令默认受保护（白名单见 readonly.rs）。
         if readonly::blocked_when_readonly(invoke.message.command()) {
             invoke
                 .resolver

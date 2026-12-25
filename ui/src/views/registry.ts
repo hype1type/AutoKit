@@ -11,6 +11,8 @@
 
 import { defineAsyncComponent, ref, type Component } from 'vue'
 
+import type { PlatformCapabilities } from '../api/system'
+import { desktopCapabilities, toolAllowed } from '../ui/platform'
 import { GROUP_ELEC_ID, GROUP_PARTS_ID } from '../ui/sidebarLayout'
 
 export interface ToolDef {
@@ -247,11 +249,15 @@ export function pageToolIds(): string[] {
   return pageTools.value.map((tool) => tool.id)
 }
 
-/** 侧栏最下面那几个全局入口（设置 / 回收站）。 */
-export function bottomTools(): ToolDef[] {
-  return builtinTools.filter((tool) => tool.bottom)
+/** 侧栏最下面那几个全局入口（设置 / 回收站）；回收站随数据工具在 Android 隐藏。 */
+export function bottomTools(caps: PlatformCapabilities = desktopCapabilities): ToolDef[] {
+  return builtinTools.filter((tool) => tool.bottom && toolAllowed(tool.id, caps))
 }
 
-export function findTool(id: string): ToolDef | undefined {
+export function findTool(
+  id: string,
+  caps: PlatformCapabilities = desktopCapabilities
+): ToolDef | undefined {
+  if (!toolAllowed(id, caps)) return undefined
   return builtinTools.find((tool) => tool.id === id) ?? pageTools.value.find((tool) => tool.id === id)
 }

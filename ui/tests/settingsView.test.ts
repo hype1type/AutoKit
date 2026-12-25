@@ -50,7 +50,9 @@ const mocks = vi.hoisted(() => ({
   toggleTopmost: vi.fn(),
   setDefaultFontSize: vi.fn(),
   setPageFontSize: vi.fn(),
-  resetFontSizes: vi.fn()
+  resetFontSizes: vi.fn(),
+  dataRootView: vi.fn(),
+  dataRootSet: vi.fn()
 }))
 
 vi.mock('../src/api/settings', () => ({
@@ -88,6 +90,10 @@ vi.mock('../src/api/catia', () => ({
   catiaMacroDirSet: mocks.catiaMacroDirSet
 }))
 vi.mock('../src/api/clipboard', () => ({ copyText: mocks.copyText }))
+vi.mock('../src/api/system', () => ({
+  dataRootView: mocks.dataRootView,
+  dataRootSet: mocks.dataRootSet
+}))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
   toastOk: mocks.toastOk,
@@ -182,6 +188,14 @@ beforeEach(() => {
   mocks.uiExtraGet.mockResolvedValue(null)
   mocks.uiExtraSet.mockResolvedValue(undefined)
   mocks.catiaMacroDirGet.mockResolvedValue('')
+  mocks.dataRootView.mockResolvedValue({
+    currentRoot: 'C:/c',
+    configuredRoot: null,
+    bootstrapFile: 'C:/config/bootstrap.json',
+    restartRequired: false,
+    customizable: true,
+    platform: 'windows'
+  })
 })
 
 describe('设置页的分组', () => {

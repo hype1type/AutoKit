@@ -1,7 +1,10 @@
 //! 系统级 command：连通性探测、应用信息、打开数据目录。
 
+use std::path::PathBuf;
+
+use carre_core::platform::{PlatformCapabilities, PlatformKind};
 use serde::Serialize;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::CmdResult;
@@ -59,6 +62,8 @@ pub struct AppInfo {
     pub data_dir: String,
     pub logs_dir: String,
     pub backups_dir: String,
+    pub platform: PlatformKind,
+    pub capabilities: PlatformCapabilities,
 }
 
 #[tauri::command]
@@ -70,7 +75,72 @@ pub fn app_info() -> AppInfo {
         data_dir: carre_core::paths::data_dir().display().to_string(),
         logs_dir: carre_core::paths::logs_dir().display().to_string(),
         backups_dir: carre_core::paths::backups_dir().display().to_string(),
+        platform: PlatformKind::current(),
+        capabilities: PlatformCapabilities::current(),
     }
+}
+
+/// 数据根目录设置页需要的状态。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataRootView {
+    /// 当前进程实际使用的数据根。
+    pub current_root: String,
+    /// `bootstrap.json` 里保存的数据根；没配就是 `None`。
+    pub configured_root: Option<String>,
+    /// 启动配置文件路径，方便用户/诊断查看。
+    pub bootstrap_file: String,
+    /// 配置值和当前值不一致：需要重启才生效。
+    pub restart_required: bool,
+    pub customizable: bool,
+    pub platform: PlatformKind,
+}
+
+fn app_config_dir<R: Runtime>(app: &AppHandle<R>) -> CmdResult<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .map_err(|e| crate::error::context("取不到应用配置目录", e))
+}
+
+fn read_data_root_view<R: Runtime>(app: &AppHandle<R>) -> CmdResult<DataRootView> {
+    let config_dir = app_config_dir(app)?;
+    let config = crate::data_root::read_config(&config_dir)?;
+    let configured_root = config
+        .and_then(|cfg| cfg.data_root)
+        .filter(|s| !s.trim().is_empty());
+    let current = carre_core::paths::base_dir();
+    let restart_required = configured_root
+        .as_deref()
+        .is_some_and(|s| PathBuf::from(s) != current);
+    Ok(DataRootView {
+        current_root: current.display().to_string(),
+        configured_root,
+        bootstrap_file: crate::data_root::bootstrap_file(&config_dir)
+            .display()
+            .to_string(),
+        restart_required,
+        customizable: PlatformCapabilities::current().custom_data_root,
+        platform: PlatformKind::current(),
+    })
+}
+
+/// 读取数据根目录设置。
+#[tauri::command]
+pub fn data_root_view<R: Runtime>(app: AppHandle<R>) -> CmdResult<DataRootView> {
+    read_data_root_view(&app)
+}
+
+/// 保存新的数据根目录。先校验目录可写，写 `bootstrap.json`，重启后生效。
+#[tauri::command]
+pub fn data_root_set<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<DataRootView> {
+    if !PlatformCapabilities::current().custom_data_root {
+        return Err("当前平台不支持自定义数据根目录".to_string());
+    }
+    let config_dir = app_config_dir(&app)?;
+    let root = crate::data_root::validate_root(&path)?;
+    crate::data_root::write_root(&config_dir, &root)?;
+    crate::log_info!("数据根目录配置改为：{}（重启后生效）", root.display());
+    read_data_root_view(&app)
 }
 
 /// 在资源管理器里打开数据目录（旧版 Win32 的 `open_dir` 补丁，现在走 opener 插件）。

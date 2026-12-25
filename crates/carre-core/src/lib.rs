@@ -45,6 +45,7 @@ pub mod parser;
 pub mod partcode;
 pub mod paths;
 pub mod pdf;
+pub mod platform;
 pub mod report;
 pub mod schema;
 pub mod specs;
