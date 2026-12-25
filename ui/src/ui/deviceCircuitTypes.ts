@@ -36,6 +36,11 @@ export interface CircuitPort {
   name: string
   role: string
   roleLabel: string
+  /** `fuseBox` 端口绑定的配电盒槽位（正整数，空 = 未指定）。 */
+  slot?: string
+  /** 该槽位实际占用的保险丝（没找到留空）。 */
+  slotFuseId?: string
+  slotFuseCode?: string
   netId: string
   netLabel: string
   netKind: NetKind | ''

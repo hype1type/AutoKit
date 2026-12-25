@@ -150,6 +150,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
         name: port.name || port.id,
         role: port.role || '',
         roleLabel: roleLabelOf(port.role || ''),
+        slot: kind === 'fuseBox' ? (port.slot ?? '').trim() : '',
         netId: net?.id || '',
         netLabel: net?.label || '',
         netKind: net?.kind || '',
@@ -188,7 +189,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     } else if (kind !== 'fuseBox' && kind !== 'module' && definedPorts.length === 0) {
       addIssue('warn', '器件没有功能端口', `${device.tag || device.id} ${device.name} 已定义为${functionalKindLabel(kind)}，但没有配置对外端口。`, device.id)
     }
-    const unboundPorts = ports.filter((port) => !port.bound)
+    const unboundPorts = ports.filter((port) => !port.bound && !port.slot)
     if (unboundPorts.length > 0) {
       const preview = unboundPorts.slice(0, 6).map((port) => port.label).join('、')
       const more = unboundPorts.length > 6 ? ` 等 ${unboundPorts.length} 个端口` : ''
@@ -249,6 +250,46 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     box.deviceId = device.id
     box.deviceTag = device.tag
     device.boundBoxId = box.id
+  }
+
+  // fuseBox 器件的槽位级绑定：端口槽位 → 盒内该槽位的保险丝。
+  for (const device of devices) {
+    if (!device.boundBoxId) continue
+    const box = boxById.get(device.boundBoxId)
+    if (!box) continue
+    for (const port of device.ports) {
+      const slot = (port.slot ?? '').trim()
+      if (!slot) continue
+      if (!/^[1-9]\d*$/.test(slot)) continue // 格式问题由功能定义校验提示
+      const slotNumber = Number(slot)
+      const slotCount = model.boxes.find((item) => item.id === box.id)?.slotCount ?? 0
+      if (slotCount > 0 && slotNumber > slotCount) {
+        addIssue(
+          'error',
+          '槽位超出配电盒范围',
+          `${port.label} 绑定了槽位 ${slot}，但 ${box.code} 只有 1~${slotCount} 槽。`,
+          device.id
+        )
+        continue
+      }
+      const fuse = model.fuses.find(
+        (item) => (item.boxId ?? '').trim() === box.id && (item.slot ?? '').trim() === slot
+      )
+      if (!fuse) {
+        addIssue(
+          'warn',
+          '槽位里没有保险丝',
+          `${port.label} 绑定了 ${box.code} 的槽位 ${slot}，但该槽位目前没有保险丝；在电源页给它放一条保险丝。`,
+          device.id
+        )
+        continue
+      }
+      port.slotFuseId = fuse.id
+      port.slotFuseCode = fuse.code || fuse.id
+      port.connected = true
+    }
+    device.boundCount = device.ports.filter((port) => port.bound).length
+    device.connectedCount = device.ports.filter((port) => port.connected).length
   }
 
   // ---- 保险丝与电源链路 ----

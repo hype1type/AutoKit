@@ -435,21 +435,25 @@ fn device_doc_carries_symbol_and_pin_bindings() {
                         id: "86".into(),
                         name: "线圈+".into(),
                         role: "coil+".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "85".into(),
                         name: "线圈-".into(),
                         role: "coil-".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "30".into(),
                         name: "公共".into(),
                         role: "common".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "87".into(),
                         name: "常开".into(),
                         role: "no".into(),
+                        slot: String::new(),
                     },
                 ],
                 links: vec![carre_core::harness::RelayLink {
@@ -1286,21 +1290,25 @@ fn functional_definition_is_validated_and_saved() {
                 id: "86".into(),
                 name: "线圈+".into(),
                 role: "coil+".into(),
+                        slot: String::new(),
             },
             carre_core::harness::FunctionalPort {
                 id: "85".into(),
                 name: "线圈-".into(),
                 role: "coil-".into(),
+                        slot: String::new(),
             },
             carre_core::harness::FunctionalPort {
                 id: "30".into(),
                 name: "公共".into(),
                 role: "common".into(),
+                        slot: String::new(),
             },
             carre_core::harness::FunctionalPort {
                 id: "87".into(),
                 name: "常开".into(),
                 role: "no".into(),
+                        slot: String::new(),
             },
         ],
         links: vec![carre_core::harness::RelayLink {
@@ -1351,21 +1359,25 @@ fn pin_binding_rejects_unknown_port_on_save() {
                         id: "86".into(),
                         name: "线圈+".into(),
                         role: "coil+".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "85".into(),
                         name: "线圈-".into(),
                         role: "coil-".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "30".into(),
                         name: "公共".into(),
                         role: "common".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "87".into(),
                         name: "常开".into(),
                         role: "no".into(),
+                        slot: String::new(),
                     },
                 ],
                 links: vec![carre_core::harness::RelayLink {
@@ -1417,21 +1429,25 @@ fn pins_inherit_connector_device_until_port_is_bound() {
                         id: "86".into(),
                         name: "线圈+".into(),
                         role: "coil+".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "85".into(),
                         name: "线圈-".into(),
                         role: "coil-".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "30".into(),
                         name: "公共".into(),
                         role: "common".into(),
+                        slot: String::new(),
                     },
                     carre_core::harness::FunctionalPort {
                         id: "87".into(),
                         name: "常开".into(),
                         role: "no".into(),
+                        slot: String::new(),
                     },
                 ],
                 links: vec![carre_core::harness::RelayLink {

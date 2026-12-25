@@ -220,6 +220,71 @@ describe('电源分配页（方案 A）', () => {
     wrapper.unmount()
   })
 
+  it('槽位网格空槽可直接新建保险丝，拖动保险丝可调整槽位，保存带的是新槽位', async () => {
+    mocks.saveHarnessPower.mockClear()
+    mocks.harnessPower.mockResolvedValue(
+      doc({
+        boxes: [
+          {
+            id: 'box-0001',
+            code: 'IP-1',
+            name: '仪表板保险丝盒',
+            supply: 'BAT',
+            feeds: [{ code: 'BAT', upstream: 'BAT' }],
+            slotCount: 3,
+            remark: ''
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const openSlots = async () => {
+      const slotBtn = wrapper.findAll('.nav-item').find((item) => item.text().includes('配电盒槽位'))
+      await slotBtn!.trigger('click')
+      await flushPromises()
+    }
+    await openSlots()
+    const emptyCells = () => wrapper.findAll('.sb-cell.empty')
+    expect(emptyCells().length).toBe(2)
+
+    // 点空槽「新建」：在槽位 2 落一条新保险丝，并跳到保险丝详情
+    await emptyCells()[0].find('.sb-empty').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.pw-inspector').text()).toContain('F02')
+    expect(wrapper.text()).toContain('有未保存的改动')
+    const created = wrapper.find('.pw-inspector')
+    expect(created.text()).toContain('槽位')
+    expect((created.find('input[placeholder="12"]').element as HTMLInputElement).value).toBe('2')
+
+    // 回槽位视图：把槽位 2 的 F02 拖到槽位 3
+    await openSlots()
+    const slotCell = (slot: number) => wrapper.find(`.sb-cell[data-slot="${slot}"]`)
+    expect(slotCell(2).text()).toContain('F02')
+    const dragging = slotCell(2).find('.sb-fuse')
+    await dragging.trigger('dragstart')
+    await slotCell(3).trigger('dragenter')
+    expect(slotCell(3).classes()).toContain('drop-over')
+    await slotCell(3).trigger('drop')
+    await flushPromises()
+    expect(slotCell(2).classes()).toContain('empty')
+    expect(slotCell(3).text()).toContain('F02')
+
+    // 拖动到当前同一个槽位不产生改动；保存时带的是槽位 3
+    const save = wrapper.findAll('button').find((item) => item.text() === '保存')
+    await save!.trigger('click')
+    await flushPromises()
+    expect(mocks.saveHarnessPower).toHaveBeenCalled()
+    const savedFuses = mocks.saveHarnessPower.mock.calls.at(-1)![0] as Array<{ code: string; slot?: string; boxId?: string; feed?: string }>
+    expect(savedFuses.find((item) => item.code === 'F02')).toMatchObject({
+      boxId: 'box-0001',
+      slot: '3',
+      feed: 'BAT'
+    })
+    wrapper.unmount()
+  })
+
   it('改额定值后本地负载提示即时更新，不必先保存', async () => {
     const wrapper = mountView()
     await flushPromises()

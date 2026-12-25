@@ -5,7 +5,63 @@ fn port(id: &str, role: &str) -> FunctionalPort {
         id: id.into(),
         name: id.into(),
         role: role.into(),
+        slot: String::new(),
     }
+}
+
+#[test]
+fn fusebox_port_slot_validation() {
+    let mut fb = DeviceFunctional {
+        kind: "fuseBox".into(),
+        box_id: "box-0001".into(),
+        ports: vec![port("P1", "supply"), port("P2", "supply")],
+        ..Default::default()
+    };
+    assert!(fb.problems().is_empty(), "{:?}", fb.problems());
+    // 未绑盒体时报错
+    fb.box_id.clear();
+    fb.ports[0].slot = "3".into();
+    assert!(fb.problems().iter().any(|p| p.contains("还没绑定配电盒")));
+    fb.box_id = "box-0001".into();
+    assert!(fb.problems().is_empty(), "{:?}", fb.problems());
+    // 非正整数 / 重复槽位
+    fb.ports[1].slot = "3".into();
+    assert!(fb.problems().iter().any(|p| p.contains("重复绑定")));
+    fb.ports[1].slot = "x".into();
+    assert!(fb.problems().iter().any(|p| p.contains("不是正整数")));
+    fb.ports[1].slot = "0".into();
+    assert!(fb.problems().iter().any(|p| p.contains("不是正整数")));
+    // 非 fuseBox 带槽位：normalize 清掉，直接校验也会报错
+    let mut sw = DeviceFunctional {
+        kind: "switch".into(),
+        ports: vec![port("1", "in"), port("2", "out")],
+        positions: vec![SwitchPosition {
+            id: "on".into(),
+            name: "闭合".into(),
+            closed: vec![["1".into(), "2".into()]],
+        }],
+        ..Default::default()
+    };
+    sw.ports[0].slot = "2".into();
+    assert!(sw.problems().iter().any(|p| p.contains("才能给端口绑定槽位")));
+    assert!(sw.normalize());
+    assert!(sw.ports.iter().all(|p| p.slot.is_empty()));
+    assert!(sw.problems().is_empty(), "{:?}", sw.problems());
+}
+
+#[test]
+fn fusebox_port_slot_round_trips_json() {
+    let json = r#"{"kind":"fuseBox","boxId":"box-0001","ports":[{"id":"P1","name":"进线","role":"supply","slot":"3"}],"links":[],"positions":[]}"#;
+    let parsed: DeviceFunctional = serde_json::from_str(json).unwrap();
+    assert_eq!(parsed.ports[0].slot, "3");
+    let out = serde_json::to_string(&parsed).unwrap();
+    assert!(out.contains("\"slot\":\"3\""), "{out}");
+    // 老数据没有 slot 也能读
+    let legacy: DeviceFunctional = serde_json::from_str(
+        r#"{"kind":"fuseBox","boxId":"box-0001","ports":[{"id":"P1","role":"supply"}]}"#,
+    )
+    .unwrap();
+    assert!(legacy.ports[0].slot.is_empty());
 }
 
 fn relay_ok() -> DeviceFunctional {
@@ -659,6 +715,49 @@ fn box_binding_checks_kind_existence_and_single_owner() {
         problems.iter().any(|p| p.contains("不是配电盒")),
         "{problems:?}"
     );
+}
+
+#[test]
+fn box_binding_checks_port_slot_range() {
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        slot_count: 5,
+        ..Default::default()
+    }];
+    let make = |ports: Vec<FunctionalPort>| Device {
+        id: "d-1".into(),
+        tag: "A1".into(),
+        functional: DeviceFunctional {
+            kind: "fuseBox".into(),
+            box_id: "box-0001".into(),
+            ports,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let with_slot = |slot: &str| {
+        let mut p = port("P1", "supply");
+        p.slot = slot.into();
+        p
+    };
+    assert!(box_binding_problems(&[make(vec![with_slot("5")])], &boxes).is_empty());
+    let out = box_binding_problems(&[make(vec![with_slot("6")])], &boxes);
+    assert!(
+        out.iter().any(|p| p.contains("越界") && p.contains("P1")),
+        "{out:?}"
+    );
+    let zero = box_binding_problems(&[make(vec![with_slot("0")])], &boxes);
+    assert!(zero.iter().any(|p| p.contains("越界")), "{zero:?}");
+    // 盒体没设槽位总数（slot_count = 0）时不校验越界，交给功能定义本身的正整数校验
+    let loose = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        ..Default::default()
+    }];
+    assert!(box_binding_problems(&[make(vec![with_slot("99")])], &loose).is_empty());
 }
 
 #[test]

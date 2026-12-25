@@ -69,6 +69,32 @@ describe('deviceFunctional', () => {
     expect(functionalProblems(wrong).some((item) => item.includes('配电盒'))).toBe(true)
   })
 
+  it('fuseBox ports can bind slots: format / duplicate / requires box / cleared on kind change', () => {
+    const box = functionalTemplate('fuseBox')
+    box.boxId = 'box-0001'
+    box.ports = [
+      { id: 'P1', name: '进线1', role: 'supply', slot: '3' },
+      { id: 'P2', name: '进线2', role: 'supply', slot: '5' }
+    ]
+    expect(functionalProblems(box)).toEqual([])
+    expect(cloneFunctional(box).ports[0].slot).toBe('3')
+    const dup = cloneFunctional(box)
+    dup.ports[1].slot = '3'
+    expect(functionalProblems(dup).some((item) => item.includes('重复绑定'))).toBe(true)
+    const bad = cloneFunctional(box)
+    bad.ports[0].slot = '0'
+    expect(functionalProblems(bad).some((item) => item.includes('不是正整数'))).toBe(true)
+    bad.ports[0].slot = 'x'
+    expect(functionalProblems(bad).some((item) => item.includes('不是正整数'))).toBe(true)
+    const noBox = cloneFunctional(box)
+    noBox.boxId = ''
+    expect(functionalProblems(noBox).some((item) => item.includes('还没绑定配电盒'))).toBe(true)
+    // 切到别的类型：槽位清掉，不会带过去，也不报错
+    const switched = functionalTemplate('fuse', box)
+    expect(switched.ports.every((port) => !port.slot)).toBe(true)
+    expect(functionalProblems(switched)).toEqual([])
+  })
+
   it('functional block reserves height only when a kind is set', () => {
     expect(functionalBlockHeight(undefined)).toBe(0)
     expect(functionalBlockHeight(emptyFunctional())).toBe(0)

@@ -43,6 +43,7 @@ import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
   duplicateCodes,
   duplicateSlotKeys,
+  effectiveBoxFeeds,
   emptyFuse,
   emptyGround,
   fuseTitle,
@@ -359,6 +360,32 @@ function pickSlotFuse(index: number): void {
   picked.value = { kind: 'fuse', id: row.id, index }
 }
 
+/** 槽位网格内拖动：把保险丝调到目标盒体的目标槽位（跨盒时清掉旧盒的馈电归属）。 */
+function onSlotMove(payload: { index: number; boxId: string; slot: string }): void {
+  const row = fuses.value[payload.index]
+  const box = boxes.value.find((item) => item.id === payload.boxId)
+  if (!row || !box) return
+  const changedBox = row.boxId !== payload.boxId
+  row.boxId = payload.boxId
+  row.slot = payload.slot
+  if (changedBox) row.feed = undefined
+  mark()
+}
+
+/** 空槽直接新建：在该盒该槽位落一条新保险丝（单馈电盒顺手归属馈电），随后跳去编辑详情。 */
+function onSlotCreate(payload: { boxId: string; slot: string }): void {
+  const box = boxes.value.find((item) => item.id === payload.boxId)
+  if (!box) return
+  const row = emptyFuse(fuses.value)
+  row.boxId = box.id
+  row.slot = payload.slot
+  const feeds = effectiveBoxFeeds(box)
+  if (feeds.length === 1) row.feed = feeds[0].code
+  fuses.value.push(row)
+  mark()
+  pickSlotFuse(fuses.value.length - 1)
+}
+
 function pickGround(index: number): void {
   const row = grounds.value[index]
   if (!row) return
@@ -645,6 +672,8 @@ onMounted(async () => {
         :boxes="boxes"
         :fuses="fuses"
         @pick-fuse="pickSlotFuse"
+        @move-fuse="onSlotMove"
+        @create-fuse="onSlotCreate"
         @manage="showBoxes = true"
       />
 

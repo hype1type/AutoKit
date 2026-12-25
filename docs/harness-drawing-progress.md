@@ -187,3 +187,10 @@
 - **电气并网与原理图**：`buildElectricalModel` 接收 `logicalWires`，把两端器件端口 `devicePort` 直接并网（即使端口未绑孔位也会出现在网络里）；`deviceCircuit` 生成新的 `logical` 连接类型，在器件原理图连接关系里单独显示「显式导线」并带编号 / 备注，同一对端口不再重复画普通物理连线。
 - **界面**：`SchematicView` 读取逻辑导线并喂给电气模型；`DeviceCircuitView` 头部新增「显式逻辑导线」入口，打开 `LogicalWireDialog.vue` 增删改起点 / 终点器件端口、编号与备注，保存成功后重读模型并重绘；连接关系筛选新增「显式导线」。
 - **测试**：core 新增 `logical_wire_checks_endpoints_ports_self_and_duplicates`；命令层新增 `logical_wires_round_trip_validate_and_survive_device_save`（id 分配、读回、再存器件不丢线、坏端口拒存且旧数据不变）；前端 `deviceCircuit.test.ts` 新增显式导线并网 / 视图显示用例。
+
+### 显式导线全视图 / fuseBox 槽位级绑定 / 槽位网格拖拽与空槽新建（2026-12-25 补充）
+
+- **显式逻辑导线全视图**：`schematicBoard.ts` 接入 `logicalWires`，参与显式导线的孔位绑定接插件会进入 A3 图纸节点；`logicalEnd` 依次按「端口绑定孔位 → fuseBox 器件端口槽位对应保险丝 → fuse 器件同编号保险丝」解析端点，落不到图上时给出告警；A3 / 泳道新增 `logical` 边（紫色虚线 `10 4 2 4`、始终带编号标签）。`schematicPagePlanner.ts` 生成「显式逻辑导线」功能接口页（每条导线一张卡，列出起止端口与网络），器件卡补充 `显式导线 <编号>` 与 `devicePort` 端点；`FunctionalPagePaper.vue` / `FunctionalSchematicView.vue` / `FunctionalPageThumb.vue` 增加 `logical` 图标、色调与文案。`PowerView` 与 `DeviceView` 头部新增「显式逻辑导线」入口（懒加载器件与导线后打开 `LogicalWireDialog`）。
+- **fuseBox 槽位级绑定**：`FunctionalPort` 新增可选 `slot`（camelCase），后端 `DeviceFunctional::normalize` 对非 `fuseBox` 清空槽位；`problems` 校验正整数、同器件端口不重复、绑定槽位前必须先绑定配电盒；`box_binding_problems` 再校验槽位号不超过绑定盒的 `slot_count`。前端 `deviceFunctional.ts` 同口径校验，`DeviceFunctionalPanel.vue` 在 `fuseBox` 端口行增加「槽位」输入；`ElectricalBox` 透传 `slotCount`，`buildDeviceCircuit` 把端口槽位解析到盒内同槽保险丝（`slotFuseId` / `slotFuseCode`、计入已连接），空槽 warn、越界 error；`DeviceCircuitView.vue` 端口行显示 `槽 N · 保险丝编号`（空槽标黄），盒卡片标题显示绑定器件的槽位绑定摘要。
+- **槽位网格拖拽与空槽新建**：`PowerSlotBoard.vue` 支持把保险丝（格内 / 未指定槽位 / 未进配电盒）拖到任意盒体的格子调整槽位（跨盒时清掉旧盒的显式馈电），拖动时目标格高亮；空槽显示「＋新建」按钮，点击后在当前草稿 `fuses` 中按 `emptyFuse` 生成保险丝并写入 `boxId` / `slot`（单馈电盒自动归属馈电），随后跳到保险丝详情编辑，未保存盒体（无 id）禁用新建。
+- **测试**：core 新增 `fusebox_port_slot_validation`、`fusebox_port_slot_round_trips_json`、`box_binding_checks_port_slot_range`；前端新增 `logicalWireViews.test.ts`（3 项）、`deviceFunctional.test.ts` 槽位校验用例、`deviceCircuit.test.ts` 槽位解析与空槽 / 越界提示用例、`powerView.test.ts` 空槽新建 + 拖拽调槽 + 保存带回槽位用例。

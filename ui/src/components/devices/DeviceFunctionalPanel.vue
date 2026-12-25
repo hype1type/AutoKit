@@ -276,6 +276,14 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
                   :value="role.value"
                 />
               </el-select>
+              <el-input
+                v-if="value.kind === 'fuseBox'"
+                v-model="port.slot"
+                class="w-slot"
+                placeholder="槽位"
+                title="绑定配电盒里的槽位号（正整数，可空）；接插件导线经这个端口落到该槽位的保险丝上"
+                @change="touched"
+              />
               <button
                 type="button"
                 class="icon-del"
@@ -440,7 +448,7 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
       <div v-else-if="value.kind === 'fuseBox'" class="section-card">
         <div class="section-head">
           <b>绑定配电盒</b>
-          <span class="note">一只盒体只能绑定一台器件；原理图会直接展开盒内馈电与保险丝</span>
+          <span class="note">一只盒体只能绑定一台器件；端口行可再填槽位号，原理图按槽位关联盒内保险丝</span>
           <span class="push">
             <button type="button" class="btn sm" @click="emit('open-power')">去电源页</button>
           </span>

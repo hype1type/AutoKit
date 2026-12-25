@@ -652,6 +652,93 @@ describe('器件原理图模型', () => {
     expect(dup.devices.find((d) => d.id === 'd-b')?.boundBoxId).toBeUndefined()
     expect(dup.issues.some((issue) => issue.title === '配电盒被多个器件绑定')).toBe(true)
   })
+
+  it('配电盒器件端口绑定槽位后解析到盒内保险丝，空槽/越界给出检查提示', () => {
+    const harness: HarnessDoc = {
+      id: 'h-slot',
+      code: 'HX-SLOT',
+      name: '槽位绑定测试',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const power: PowerDoc = {
+      fuses: [
+        {
+          fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-1', slot: '3', feed: 'BAT', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: [],
+          sourceText: '',
+          overload: false
+        },
+        {
+          fuse: { id: 'f-2', code: 'F02', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-1', slot: '5', feed: 'BAT', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: [],
+          sourceText: '',
+          overload: false
+        }
+      ],
+      grounds: [],
+      boxes: [
+        { id: 'b-1', code: 'FB-1', name: '主配电盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], slotCount: 10, remark: '' }
+      ],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const device: DeviceRow = {
+      id: 'd-fb',
+      tag: 'KF1',
+      name: '配电盒器件',
+      category: '电源',
+      systemTag: '',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'fuseBox',
+        boxId: 'b-1',
+        ports: [
+          { id: 'P1', name: '进线1', role: 'supply', slot: '3' },
+          { id: 'P2', name: '进线2', role: 'supply', slot: '5' },
+          { id: 'P3', name: '空槽', role: 'supply', slot: '9' },
+          { id: 'P4', name: '越界', role: 'supply', slot: '11' }
+        ],
+        links: [],
+        positions: []
+      }
+    }
+    const circuit = buildDeviceCircuit(buildElectricalModel({ harness, wires, power, devices: [device] }))
+    const fb = circuit.devices.find((item) => item.id === 'd-fb')!
+    const port = (id: string) => fb.ports.find((item) => item.id === id)!
+    expect(port('P1')).toMatchObject({ slot: '3', slotFuseId: 'f-1', slotFuseCode: 'F01', connected: true, bound: false })
+    expect(port('P2')).toMatchObject({ slot: '5', slotFuseId: 'f-2', slotFuseCode: 'F02', connected: true })
+    expect(port('P3').slotFuseId).toBeUndefined()
+    expect(port('P3').connected).toBe(false)
+    expect(circuit.boxes[0]).toMatchObject({ deviceId: 'd-fb', deviceTag: 'KF1' })
+    const issueText = circuit.issues.map((item) => `${item.title}|${item.detail}`).join('\n')
+    expect(issueText).toContain('槽位里没有保险丝')
+    expect(issueText).toContain('槽位 9')
+    expect(issueText).toContain('槽位超出配电盒范围')
+    expect(issueText).toContain('槽位 11')
+    // 已绑定槽位的端口不再按「未绑定孔位」重复告警
+    const unboundIssues = circuit.issues.filter((item) => item.title === '端口未绑定孔位')
+    expect(unboundIssues.every((item) => !item.detail.includes('KF1.P1'))).toBe(true)
+    expect(fb.connectedCount).toBe(2)
+  })
 })
 
 describe('器件原理图视图', () => {

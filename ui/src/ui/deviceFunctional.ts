@@ -77,7 +77,7 @@ export function emptyFunctional(): DeviceFunctional {
 }
 
 function port(id: string, name: string, role: string): FunctionalPort {
-  return { id, name, role }
+  return { id, name, role, slot: '' }
 }
 
 /**
@@ -136,7 +136,11 @@ export function cloneFunctional(input: DeviceFunctional): DeviceFunctional {
   return {
     kind: input.kind ?? '',
     boxId: input.boxId ?? '',
-    ports: (input.ports ?? []).map((item) => ({ ...item })),
+    ports: (input.ports ?? []).map((item) => ({
+      ...item,
+      // 槽位只对配电盒有意义：换类型时由模板 / 后端兜底清掉，前端克隆时顺手清理。
+      slot: (input.kind ?? '').trim() === 'fuseBox' ? (item.slot ?? '') : ''
+    })),
     links: (input.links ?? []).map((item) => ({ ...item })),
     positions: (input.positions ?? []).map((item) => ({
       ...item,
@@ -170,6 +174,9 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
   }
   if ((value.boxId ?? '').trim() && kind !== 'fuseBox') {
     out.push('只有功能类型为「配电盒」的器件才能绑定配电盒')
+  }
+  if (kind !== 'fuseBox' && ports.some((item) => (item.slot ?? '').trim())) {
+    out.push('只有功能类型为「配电盒」的器件才能给端口绑定槽位')
   }
   if (kind === 'relay') {
     const links = value.links ?? []
@@ -212,6 +219,23 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
     })
   } else if (kind === 'fuseBox') {
     if (!ports.length) out.push('配电盒功能至少需要一个输入 / 输出端口')
+    const boxId = (value.boxId ?? '').trim()
+    const slots = new Set<number>()
+    for (const item of ports) {
+      const slot = (item.slot ?? '').trim()
+      if (!slot) continue
+      if (!boxId) {
+        out.push(`端口 ${(item.id ?? '').trim()} 绑定了槽位 ${slot}，但还没绑定配电盒`)
+        continue
+      }
+      if (!/^[1-9]\d*$/.test(slot)) {
+        out.push(`端口 ${(item.id ?? '').trim()} 的槽位 ${slot} 不是正整数槽位号`)
+        continue
+      }
+      const number = Number(slot)
+      if (slots.has(number)) out.push(`槽位 ${number} 被多个端口重复绑定`)
+      slots.add(number)
+    }
   } else if (kind === 'fuse') {
     if (ports.length < 2) out.push('保险丝功能至少需要输入、输出两个端口')
   } else if (kind === 'diode') {

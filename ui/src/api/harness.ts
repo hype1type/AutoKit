@@ -380,6 +380,8 @@ export interface FunctionalPort {
   id: string
   name: string
   role: string
+  /** 仅 fuseBox 使用：端口落在绑定配电盒的哪个槽位（正整数，空 = 未指定）。 */
+  slot?: string
 }
 
 /** 继电器：线圈驱动触点。 */

@@ -57,6 +57,17 @@ function boxOfDevice(device: CircuitDevice) {
   return device.boundBoxId ? boxById.value.get(device.boundBoxId) : undefined
 }
 
+/** 盒体绑定器件的端口槽位绑定摘要：`槽3→P1(F1)`。 */
+function boxSlotBindings(boxId: string): string[] {
+  const box = boxById.value.get(boxId)
+  if (!box?.deviceId) return []
+  const device = circuit.value.devices.find((item) => item.id === box.deviceId)
+  if (!device) return []
+  return device.ports
+    .filter((port) => port.slot)
+    .map((port) => `槽${port.slot}→${port.id}${port.slotFuseCode ? `(${port.slotFuseCode})` : '（空槽）'}`)
+}
+
 function openBox(boxId: string): void {
   emit('open-box', boxId)
 }
@@ -267,6 +278,11 @@ function scrollToDevice(deviceId: string): void {
                     @click="scrollToDevice(box.deviceId)"
                   >绑定器件 {{ box.deviceTag }}</button>
                   <span v-else class="box-unbound">未绑定器件</span>
+                  <span
+                    v-if="boxSlotBindings(box.id).length"
+                    class="box-slots"
+                    :title="`绑定器件 ${box.deviceTag} 的端口槽位绑定`"
+                  >槽位绑定：{{ boxSlotBindings(box.id).join('、') }}</span>
                 </div>
                 <div class="box-feeds">
                   <div v-for="feed in box.feeds" :key="`${box.id}-${feed.code}`" class="box-feed">
@@ -412,8 +428,14 @@ function scrollToDevice(deviceId: string): void {
                       <span v-if="port.roleLabel" class="port-role">{{ port.roleLabel }}</span>
                     </div>
                     <div class="port-net">
+                      <span
+                        v-if="port.slot"
+                        class="badge slot"
+                        :class="{ warn: !port.slotFuseCode }"
+                        :title="port.slotFuseCode ? `槽位 ${port.slot} → 保险丝 ${port.slotFuseCode}` : `槽位 ${port.slot} 里还没有保险丝`"
+                      >槽 {{ port.slot }}<template v-if="port.slotFuseCode"> · {{ port.slotFuseCode }}</template><template v-else> · 空槽</template></span>
                       <template v-if="!port.bound">
-                        <span class="badge warn">未绑定孔位</span>
+                        <span v-if="!port.slot" class="badge warn">未绑定孔位</span>
                       </template>
                       <template v-else>
                         <button

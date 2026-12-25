@@ -132,6 +132,11 @@
   flex: none;
 }
 
+.w-slot {
+  width: 64px;
+  flex: none;
+}
+
 .edit-port :deep(.el-input__wrapper),
 .link-card :deep(.el-input__wrapper) {
   min-height: 28px;

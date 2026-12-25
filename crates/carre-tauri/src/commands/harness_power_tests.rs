@@ -73,6 +73,7 @@ fn logical_wires_round_trip_validate_and_survive_device_save() {
         id: id.into(),
         name: id.into(),
         role: "in".into(),
+                        slot: String::new(),
     };
     let mut devices = vec![
         harness::Device {
@@ -438,6 +439,7 @@ fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
                 id: "B+".into(),
                 name: "电池正".into(),
                 role: "supply".into(),
+                        slot: String::new(),
             }],
             links: vec![],
             positions: vec![],

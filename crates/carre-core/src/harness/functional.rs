@@ -30,6 +30,11 @@ pub struct FunctionalPort {
     pub name: String,
     /// 角色：coil+ / coil- / common / no / nc / in / out / supply / load。
     pub role: String,
+    /// 仅 `fuseBox` 使用：这个对外端口落在绑定配电盒的哪个槽位（正整数，空 = 未指定）。
+    ///
+    /// 槽位级的物理含义：接插件导线经该端口进盒、落到这个槽位的保险丝上；
+    /// 一只盒体里同一槽位只能被一个端口绑定。
+    pub slot: String,
 }
 
 /// 继电器：一个线圈驱动一组触点（common 接 no 或 nc）。
@@ -95,6 +100,11 @@ impl DeviceFunctional {
             port.id = port.id.trim().to_string();
             port.name = port.name.trim().to_string();
             port.role = port.role.trim().to_string();
+            port.slot = port.slot.trim().to_string();
+            // 槽位只对配电盒有意义：别的类型清掉，别把旧槽位带到无关器件上。
+            if self.kind != "fuseBox" {
+                port.slot.clear();
+            }
         }
         self.ports.retain(|port| !port.id.is_empty());
         self.links.truncate(16);
@@ -140,6 +150,9 @@ impl DeviceFunctional {
                 "只有功能类型为「配电盒」的器件才能绑定配电盒，当前类型是 {}",
                 kind
             ));
+        }
+        if kind != "fuseBox" && self.ports.iter().any(|port| !port.slot.trim().is_empty()) {
+            out.push("只有功能类型为「配电盒」的器件才能给端口绑定槽位".to_string());
         }
         let mut ids = BTreeSet::new();
         for port in &self.ports {
@@ -212,6 +225,31 @@ impl DeviceFunctional {
             "fuseBox" => {
                 if self.ports.is_empty() {
                     out.push("配电盒功能至少需要一个输入 / 输出端口".to_string());
+                }
+                let mut slots: BTreeSet<u32> = BTreeSet::new();
+                for port in &self.ports {
+                    let slot = port.slot.trim();
+                    if slot.is_empty() {
+                        continue;
+                    }
+                    if self.box_id.trim().is_empty() {
+                        out.push(format!(
+                            "端口 {} 绑定了槽位 {slot}，但还没绑定配电盒",
+                            port.id
+                        ));
+                        continue;
+                    }
+                    match slot.parse::<u32>() {
+                        Ok(number) if number >= 1 => {
+                            if !slots.insert(number) {
+                                out.push(format!("槽位 {number} 被多个端口重复绑定"));
+                            }
+                        }
+                        _ => out.push(format!(
+                            "端口 {} 的槽位 {slot} 不是正整数槽位号",
+                            port.id
+                        )),
+                    }
                 }
             }
             "fuse" => {
@@ -712,11 +750,29 @@ pub fn box_binding_problems(devices: &[Device], boxes: &[DistributionBox]) -> Ve
             out.push(format!("器件 {label} 的功能类型不是配电盒，不能绑定配电盒"));
             continue;
         }
-        if !boxes.iter().any(|item| item.id == box_id) {
+        let Some(target_box) = boxes.iter().find(|item| item.id == box_id) else {
             out.push(format!(
                 "器件 {label} 绑定的配电盒不存在：去电源页选一只盒体或清空绑定"
             ));
             continue;
+        };
+        // 槽位级绑定：端口填了槽位号时必须落在盒体槽位范围内（盒体未设槽位总数时不限）。
+        if target_box.slot_count > 0 {
+            let box_code = target_box.code.trim();
+            for port in &device.functional.ports {
+                let slot = port.slot.trim();
+                if slot.is_empty() {
+                    continue;
+                }
+                if let Ok(number) = slot.parse::<u32>() {
+                    if number == 0 || number > target_box.slot_count {
+                        out.push(format!(
+                            "器件 {label} 的端口 {} 绑定槽位 {slot} 越界：配电盒 {box_code} 只有 1~{} 槽",
+                            port.id, target_box.slot_count
+                        ));
+                    }
+                }
+            }
         }
         owners.entry(box_id).or_default().push(device);
     }

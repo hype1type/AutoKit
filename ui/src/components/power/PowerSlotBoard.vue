@@ -5,7 +5,7 @@
  * 按盒体画槽位网格：已占 / 空槽 / 重复占用 / 越界槽位 / 未指定槽位 /
  * 未归属馈电；点任意保险丝跳回保险丝详情。槽位总数在「管理」弹窗里改。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { BoxRow, FuseRow } from '../../api/harness'
 import { buildSlotBoard } from '../../ui/powerSlots'
@@ -18,9 +18,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   'pick-fuse': [index: number]
   manage: []
+  /** 把 `fuses[index]` 挪到某只盒的某个槽位（同一盒内调槽 / 跨盒拖动都一样）。 */
+  'move-fuse': [payload: { index: number; boxId: string; slot: string }]
+  /** 在空槽上新建一条保险丝并落到该槽位。 */
+  'create-fuse': [payload: { boxId: string; slot: string }]
 }>()
 
 const model = computed(() => buildSlotBoard(props.boxes, props.fuses))
+/** 正在拖动的保险丝在 `fuses` 里的下标；-1 = 没在拖。 */
+const dragIndex = ref(-1)
+const dragOverKey = ref('')
 
 function feedText(feed: string): string {
   return feed || '未填馈电'
@@ -28,6 +35,52 @@ function feedText(feed: string): string {
 
 function jump(index: number): void {
   emit('pick-fuse', index)
+}
+
+function cellKey(boxKey: string, slot: number): string {
+  return `${boxKey}#${slot}`
+}
+
+function startDrag(index: number, event: DragEvent): void {
+  dragIndex.value = index
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(index))
+  }
+}
+
+function endDrag(): void {
+  dragIndex.value = -1
+  dragOverKey.value = ''
+}
+
+function dragEnterCell(key: string, event: DragEvent): void {
+  if (dragIndex.value < 0) return
+  event.preventDefault()
+  dragOverKey.value = key
+}
+
+function dragLeaveCell(key: string): void {
+  if (dragOverKey.value === key) dragOverKey.value = ''
+}
+
+function dropOnCell(boxId: string, slot: number, event: DragEvent): void {
+  event.preventDefault()
+  let index = dragIndex.value
+  if (index < 0 && event.dataTransfer) {
+    const raw = event.dataTransfer.getData('text/plain')
+    if (/^\d+$/.test(raw)) index = Number(raw)
+  }
+  endDrag()
+  if (!boxId || index < 0 || !props.fuses[index]) return
+  const current = props.fuses[index]
+  if (current.boxId === boxId && (current.slot ?? '').trim() === String(slot)) return
+  emit('move-fuse', { index, boxId, slot: String(slot) })
+}
+
+function createInCell(boxId: string, slot: number): void {
+  if (!boxId) return
+  emit('create-fuse', { boxId, slot: String(slot) })
 }
 </script>
 
@@ -54,6 +107,7 @@ function jump(index: number): void {
         <span><i class="dot conflict" />重复</span>
         <span><i class="dot out" />越界</span>
         <span><i class="dot warn" />馈电未归属</span>
+        <span class="sb-drag-hint">拖动保险丝调槽 · 点空槽新建</span>
       </div>
       <button type="button" class="sb-manage" @click="emit('manage')">管理配电盒</button>
     </header>
@@ -89,7 +143,19 @@ function jump(index: number): void {
               v-for="cell in box.cells"
               :key="cell.slot"
               class="sb-cell"
-              :class="[cell.status, { warn: cell.feedMissing }]"
+              :class="[
+                cell.status,
+                {
+                  warn: cell.feedMissing,
+                  'drop-ok': dragIndex >= 0,
+                  'drop-over': dragOverKey === cellKey(box.key, cell.slot)
+                }
+              ]"
+              :data-slot="cell.slot"
+              @dragenter="dragEnterCell(cellKey(box.key, cell.slot), $event)"
+              @dragover="dragEnterCell(cellKey(box.key, cell.slot), $event)"
+              @dragleave="dragLeaveCell(cellKey(box.key, cell.slot))"
+              @drop="dropOnCell(box.boxId, cell.slot, $event)"
             >
               <span class="sb-slot">{{ cell.label }}</span>
               <template v-if="cell.fuses.length">
@@ -98,15 +164,26 @@ function jump(index: number): void {
                   :key="item.index"
                   type="button"
                   class="sb-fuse"
-                  :class="{ bad: item.feedMissing }"
-                  :title="`${item.label} · ${feedText(item.feed)}${item.feedMissing ? '（馈电未归属）' : ''}`"
+                  :class="{ bad: item.feedMissing, dragging: dragIndex === item.index }"
+                  draggable="true"
+                  :title="`${item.label} · ${feedText(item.feed)}${item.feedMissing ? '（馈电未归属）' : ''}；拖到别的槽位可调整`"
+                  @dragstart="startDrag(item.index, $event)"
+                  @dragend="endDrag"
                   @click="jump(item.index)"
                 >
                   <b>{{ item.label }}</b>
                   <em>{{ feedText(item.feed) }}</em>
                 </button>
               </template>
-              <span v-else class="sb-empty">空</span>
+              <button
+                v-else
+                type="button"
+                class="sb-empty"
+                :class="{ disabled: !box.boxId }"
+                :disabled="!box.boxId"
+                :title="box.boxId ? `在槽位 ${cell.slot} 新建保险丝` : '盒体还没保存，保存后才能往槽位里放保险丝'"
+                @click="createInCell(box.boxId, cell.slot)"
+              ><i class="sb-plus">＋</i>新建</button>
             </div>
           </div>
           <div v-if="box.extras.length || box.unassignedCount" class="sb-extra">
@@ -134,8 +211,11 @@ function jump(index: number): void {
                 :key="item.index"
                 type="button"
                 class="sb-chip"
-                :class="{ bad: item.feedMissing }"
-                :title="`${item.label} 没填槽位`"
+                :class="{ bad: item.feedMissing, dragging: dragIndex === item.index }"
+                draggable="true"
+                :title="`${item.label} 没填槽位；可拖到上方槽位里`"
+                @dragstart="startDrag(item.index, $event)"
+                @dragend="endDrag"
                 @click="jump(item.index)"
               >
                 <b>{{ item.label }}</b>
@@ -169,7 +249,11 @@ function jump(index: number): void {
                 :key="item.index"
                 type="button"
                 class="sb-chip"
-                :class="{ bad: item.feedMissing }"
+                :class="{ bad: item.feedMissing, dragging: dragIndex === item.index }"
+                draggable="true"
+                :title="`${item.label} 没填槽位`"
+                @dragstart="startDrag(item.index, $event)"
+                @dragend="endDrag"
                 @click="jump(item.index)"
               >
                 <b>{{ item.label }}</b>
@@ -195,7 +279,11 @@ function jump(index: number): void {
           :key="item.index"
           type="button"
           class="sb-chip"
-          :title="`${item.label} 没有归属配电盒`"
+          :class="{ dragging: dragIndex === item.index }"
+          draggable="true"
+          :title="`${item.label} 没有归属配电盒；可拖到盒体槽位里`"
+          @dragstart="startDrag(item.index, $event)"
+          @dragend="endDrag"
           @click="jump(item.index)"
         >
           <b>{{ item.label }}</b>
@@ -376,6 +464,7 @@ function jump(index: number): void {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  transition: border-color 0.12s, background 0.12s;
 }
 
 .sb-cell.empty {
@@ -398,6 +487,18 @@ function jump(index: number): void {
   box-shadow: inset 3px 0 0 var(--pw-warn);
 }
 
+.sb-cell.drop-ok {
+  border-style: dashed;
+  border-color: var(--pw-accent-border);
+}
+
+.sb-cell.drop-over {
+  border-style: solid;
+  border-color: var(--pw-accent);
+  background: var(--pw-accent-soft);
+  box-shadow: 0 0 0 2px var(--pw-accent-border);
+}
+
 .sb-slot {
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -406,8 +507,41 @@ function jump(index: number): void {
 
 .sb-empty {
   margin: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   font-size: 10px;
   color: var(--pw-faint);
+  cursor: pointer;
+}
+
+.sb-empty:hover:not(:disabled) {
+  color: var(--pw-accent-ink);
+  background: var(--pw-accent-soft);
+}
+
+.sb-empty.disabled,
+.sb-empty:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.sb-plus {
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.sb-drag-hint {
+  color: var(--pw-faint);
+}
+
+.dragging {
+  opacity: 0.45;
 }
 
 .sb-fuse {

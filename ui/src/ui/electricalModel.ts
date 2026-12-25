@@ -139,6 +139,8 @@ export interface ElectricalBox {
   /** 旧版单路进线，保留兼容；多路以 `feeds` 为准。 */
   supply: string
   feeds?: ElectricalBoxFeed[]
+  /** 槽位总数；0 / 缺省 = 未设置，不枚举空槽。 */
+  slotCount?: number
 }
 
 export interface ElectricalModel {
@@ -535,7 +537,8 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     code: box.code || '',
     name: box.name || '',
     supply: box.supply || '',
-    feeds: effectiveBoxFeeds(box)
+    feeds: effectiveBoxFeeds(box),
+    slotCount: box.slotCount ?? 0
   }))
 
   const grounds: ElectricalGround[] = power.grounds.map((use) => ({
