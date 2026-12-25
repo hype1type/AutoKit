@@ -862,6 +862,11 @@ export interface FuseRow {
   kind: string
   /** `BAT` / `IG` / `ACC`，或上游保险丝 id。 */
   upstream: string
+  /**
+   * 结构化上游端口引用（`器件id:端口id`）。填了优先于 `upstream`：
+   * 原理图直接把「器件端口 → 保险丝 IN」画成一条电源边。
+   */
+  upstreamPort?: string
   place: string
   /** 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体。 */
   boxId?: string
@@ -878,6 +883,8 @@ export interface BoxFeedRow {
   code: string
   /** 这一路电从哪来：常量、保险丝或上游盒体。 */
   upstream: string
+  /** 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。 */
+  upstreamPort?: string
 }
 
 /**

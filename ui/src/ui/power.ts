@@ -287,9 +287,10 @@ export function effectiveBoxFeeds(box: BoxRow | null | undefined): BoxFeedRow[] 
   const feeds = (box.feeds ?? [])
     .map((feed) => ({
       code: (feed.code ?? '').trim(),
-      upstream: (feed.upstream ?? '').trim()
+      upstream: (feed.upstream ?? '').trim(),
+      upstreamPort: (feed.upstreamPort ?? '').trim()
     }))
-    .filter((feed) => feed.code || feed.upstream)
+    .filter((feed) => feed.code || feed.upstream || feed.upstreamPort)
   if (feeds.length) return feeds
   const legacy = (box.supply ?? '').trim()
   return legacy ? [{ code: legacy, upstream: legacy }] : []

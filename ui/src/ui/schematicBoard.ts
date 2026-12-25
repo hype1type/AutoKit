@@ -17,6 +17,7 @@ import type {
 import type { ElectricalModel, NetKind } from './electricalModel'
 import { buildElectricalModel } from './electricalModel'
 import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
+import { parsePortRef } from './powerPorts'
 import { resolveDeviceSymbol } from './deviceSymbols'
 import { countSplicePorts, spliceBusHeight, type SplicePortCounts } from './schematicBoardSplice'
 import { buildBoardPages, type BoardPageIndex } from './schematicPaging'
@@ -367,12 +368,17 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     const placement = box
       ? `${box.code || box.id}${fuse.slot ? ` · 槽 ${fuse.slot}` : ''}`
       : fuse.place || ''
+    const sourceRef = parsePortRef(fuse.upstreamPort)
+    const sourceDevice = sourceRef ? deviceMap.get(sourceRef.deviceId) : undefined
+    const sourceText = sourceDevice
+      ? `端口 ${sourceDevice.tag || sourceDevice.id}.${sourceRef?.portId || ''}`
+      : ''
     nodes.push({
       key: fuseKey(id),
       kind: 'fuse',
       id,
       code: fuse.code || '保险丝',
-      name: use.sourceText && use.sourceText !== '未填' ? use.sourceText : fuse.upstream || '电源',
+      name: sourceText || (use.sourceText && use.sourceText !== '未填' ? use.sourceText : fuse.upstream || '电源'),
       sub: `${rating}${fuse.kind ? ` · ${fuse.kind}` : ''}`,
       width: BOARD_FUSE_W,
       height: BOARD_FUSE_H,
@@ -538,6 +544,59 @@ export function buildBoardModel(input: BoardInput): BoardModel {
         })
       }
     }
+  }
+
+  // 显式电源边：保险丝的上游端口（显式 upstreamPort 或 fuseBox 槽位端口）绑了孔位时，
+  // 从那个孔所在的接插件节点直接拉一条 supply 到保险丝，电源 → 保险丝不再只是文字标签。
+  for (const use of fuseMap.values()) {
+    const fuse = use.fuse
+    if (!nodeMap.has(fuseKey(fuse.id))) continue
+    let sourceDeviceId = ''
+    let sourcePortId = ''
+    let sourceTag = ''
+    const explicit = parsePortRef(fuse.upstreamPort)
+    if (explicit) {
+      const device = deviceMap.get(explicit.deviceId)
+      const port = device?.functional?.ports?.find((item) => item.id === explicit.portId)
+      if (device && port) {
+        sourceDeviceId = device.id
+        sourcePortId = port.id
+        sourceTag = `上游端口 ${device.tag || device.id}.${port.id}`
+      }
+    }
+    if (!sourceDeviceId && fuse.boxId && fuse.slot) {
+      const slot = fuse.slot.trim()
+      const boxDevice = devices.find(
+        (item) => item.functional?.kind === 'fuseBox' && (item.functional.boxId ?? '').trim() === fuse.boxId
+      )
+      const slotPort = boxDevice?.functional?.ports?.find((port) => (port.slot ?? '').trim() === slot)
+      if (boxDevice && slotPort) {
+        sourceDeviceId = boxDevice.id
+        sourcePortId = slotPort.id
+        sourceTag = `槽位端口 ${boxDevice.tag || boxDevice.id}.${slotPort.id}（槽 ${slot}）`
+      }
+    }
+    if (!sourceDeviceId || !sourcePortId) continue
+    let sourceEnd: BoardEnd | null = null
+    for (const set of harness.pins) {
+      if (!nodeMap.has(connKey(set.connector))) continue
+      for (const pin of defaultPins(set)) {
+        if (pin.deviceId === sourceDeviceId && pin.devicePort === sourcePortId) {
+          sourceEnd = { nodeKey: connKey(set.connector), pin: pin.no }
+          break
+        }
+      }
+      if (sourceEnd) break
+    }
+    if (!sourceEnd) continue
+    const fuseNode = nodeMap.get(fuseKey(fuse.id))
+    links.push({
+      id: `supply-src:${fuse.id}`,
+      kind: 'supply',
+      from: sourceEnd,
+      to: { nodeKey: fuseKey(fuse.id) },
+      label: sourceTag || fuseNode?.code || '电源'
+    })
   }
 
   // 显式逻辑导线：器件功能端口 → 画板节点。

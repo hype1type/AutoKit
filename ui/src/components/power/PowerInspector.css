@@ -340,6 +340,17 @@
   color: var(--pw-warn);
 }
 
+.chain-port-line {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--pw-text2);
+}
+
+.chain-port-line b {
+  color: var(--pw-accent-ink);
+  font-weight: 600;
+}
+
 .pw-warn-line {
   padding: 6px 8px;
   border-radius: 7px;

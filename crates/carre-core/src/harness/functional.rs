@@ -305,12 +305,15 @@ pub struct BoxFeed {
     pub code: String,
     /// 上游来源：`BAT` / `IG` / `ACC`、上游保险丝 id，或上游配电盒 id。
     pub upstream: String,
+    /// 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。
+    pub upstream_port: String,
 }
 
 impl BoxFeed {
     pub fn normalize(&mut self) {
         self.code = self.code.trim().to_string();
         self.upstream = self.upstream.trim().to_string();
+        self.upstream_port = self.upstream_port.trim().to_string();
     }
 }
 
@@ -382,6 +385,7 @@ impl DistributionBox {
             vec![BoxFeed {
                 code: legacy.to_string(),
                 upstream: legacy.to_string(),
+                upstream_port: String::new(),
             }]
         }
     }
@@ -800,6 +804,77 @@ pub fn box_binding_problems(devices: &[Device], boxes: &[DistributionBox]) -> Ve
             "配电盒 {box_code} 被多个器件绑定：{}；一只盒体只能绑定一台配电盒器件",
             names.join("、")
         ));
+    }
+    out
+}
+
+/// 拆一条端口引用 `器件id:端口id`；格式不对（缺冒号 / 任一段为空）返回 `None`。
+pub fn split_port_ref(raw: &str) -> Option<(&str, &str)> {
+    let (device_id, port_id) = raw.trim().split_once(':')?;
+    let device_id = device_id.trim();
+    let port_id = port_id.trim();
+    if device_id.is_empty() || port_id.is_empty() {
+        None
+    } else {
+        Some((device_id, port_id))
+    }
+}
+
+/// 结构化上游端口引用校验（挡保存）：格式必须对、器件与端口必须存在。
+///
+/// 端口角色不符（例如把负载端当地源）不在这里挡：老数据 / 临时定义都可能先填后改，
+/// 由界面给提示；这里只拦「引用本身不存在」这种会让图画不出来的错。
+pub fn upstream_port_problems(
+    fuses: &[Fuse],
+    boxes: &[DistributionBox],
+    devices: &[Device],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let device_label = |device: &Device| {
+        if device.tag.trim().is_empty() {
+            device.id.trim().to_string()
+        } else {
+            device.tag.trim().to_string()
+        }
+    };
+    let mut check = |owner: String, raw: &str| {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return;
+        }
+        let Some((device_id, port_id)) = split_port_ref(raw) else {
+            out.push(format!(
+                "{owner} 的上游端口「{raw}」格式不对：应为 器件id:端口id"
+            ));
+            return;
+        };
+        let Some(device) = devices.iter().find(|item| item.id == device_id) else {
+            out.push(format!(
+                "{owner} 的上游端口指向不存在的器件：{device_id}"
+            ));
+            return;
+        };
+        if device.functional.port(port_id).is_none() {
+            out.push(format!(
+                "{owner} 的上游端口 {port_id} 在器件 {} 的功能定义里不存在",
+                device_label(device)
+            ));
+        }
+    };
+    for fuse in fuses {
+        check(format!("保险丝 {}", fuse.code.trim()), &fuse.upstream_port);
+    }
+    for item in boxes {
+        let code = item.code.trim();
+        for feed in item.effective_feeds() {
+            let feed_code = feed.code.trim();
+            let owner = if feed_code.is_empty() {
+                format!("配电盒 {code} 的馈电")
+            } else {
+                format!("配电盒 {code} 的馈电 {feed_code}")
+            };
+            check(owner, &feed.upstream_port);
+        }
     }
     out
 }

@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue'
 
 import type {
   BoxRow,
+  DeviceRow,
   FuseRow,
   FuseUseRow,
   GroundRow,
@@ -30,6 +31,12 @@ import {
   resolveFuseBoxFeed,
   sourceText
 } from '../../ui/power'
+import {
+  rawPortRefWarning,
+  resolveSourcePort,
+  sourcePortLabel,
+  sourcePortOptions
+} from '../../ui/powerPorts'
 import type { PowerTab } from '../../ui/powerWorkbench'
 
 const props = defineProps<{
@@ -40,6 +47,8 @@ const props = defineProps<{
   members: PinUseRow[]
   boxes: BoxRow[]
   fuses: FuseRow[]
+  /** 器件清单：给「上游端口」下拉列器件端口，并解析已选端口。 */
+  devices?: DeviceRow[]
   duplicate?: boolean
 }>()
 
@@ -69,6 +78,28 @@ const ratingText = computed(() =>
     ? ''
     : String(fm.value.ratingMa / 1000)
 )
+
+const deviceList = computed<DeviceRow[]>(() => props.devices ?? [])
+const upstreamPortOptions = computed(() => sourcePortOptions(deviceList.value, { includeNonSource: true }))
+const upstreamPortLabel = computed(() => sourcePortLabel(fm.value.upstreamPort, deviceList.value))
+const upstreamPortWarning = computed(() => {
+  const raw = (fm.value.upstreamPort ?? '').trim()
+  if (!raw) return ''
+  const broken = rawPortRefWarning(raw, deviceList.value)
+  if (broken) return broken
+  return resolveSourcePort(raw, deviceList.value)?.warning ?? ''
+})
+const upstreamPortSelectOptions = computed(() => {
+  const out = upstreamPortOptions.value.map((item) => ({
+    value: item.value,
+    label: item.roleOk ? item.label : `${item.label} · 非电源端`
+  }))
+  const raw = (fm.value.upstreamPort ?? '').trim()
+  if (raw && !out.some((item) => item.value === raw)) {
+    out.unshift({ value: raw, label: `${sourcePortLabel(raw, deviceList.value) || raw}（无法解析）` })
+  }
+  return out
+})
 
 /**
  * 输入框自己的文本草稿：不能在 `:model-value` 上直接绑 `ratingText`，
@@ -294,8 +325,12 @@ function isSourceChip(index: number): boolean {
               {{ item }}
             </span>
           </template>
-          <span v-if="!fm.upstream.trim()" class="chain-none">未写上游</span>
+          <span v-if="!fm.upstream.trim() && !(fm.upstreamPort ?? '').trim()" class="chain-none">未写上游</span>
         </div>
+        <div v-if="(fm.upstreamPort ?? '').trim()" class="chain-port-line">
+          上游端口：<b>{{ upstreamPortLabel || fm.upstreamPort }}</b>
+        </div>
+        <div v-if="upstreamPortWarning" class="pw-warn-line">{{ upstreamPortWarning }}</div>
 
         <div class="sec-head"><b>属性</b></div>
         <div v-if="duplicate" class="pw-warn-line">编号与另一条重复：孔会指混，保存前先改开。</div>
@@ -347,6 +382,24 @@ function isSourceChip(index: number): boolean {
               @update:model-value="(value: string) => patchFuse({ upstream: value })"
             >
               <el-option v-for="item in upstreamOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </label>
+          <label class="fld span2">
+            <span>上游端口</span>
+            <el-select
+              :model-value="fm.upstreamPort ?? ''"
+              size="small"
+              clearable
+              filterable
+              placeholder="可选：从器件供电端口直接取电（优先于上游标签）"
+              @update:model-value="(value: string) => patchFuse({ upstreamPort: value || undefined })"
+            >
+              <el-option
+                v-for="item in upstreamPortSelectOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
             </el-select>
           </label>
           <label class="fld">

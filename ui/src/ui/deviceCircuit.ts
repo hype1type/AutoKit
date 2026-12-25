@@ -13,6 +13,7 @@ import type { ElectricalModel } from './electricalModel'
 import { devicePortKey } from './electricalModel'
 import { functionalKindLabel, functionalProblems } from './deviceFunctional'
 import { resolveFeedUpstream } from './power'
+import { isSourceRole, parsePortRef, portRoleLabel } from './powerPorts'
 import type {
   CircuitBox,
   CircuitBoxFeed,
@@ -41,6 +42,39 @@ import {
 } from './deviceCircuitParts'
 
 export * from './deviceCircuitTypes'
+
+interface ResolvedCircuitPort {
+  key: string
+  label: string
+  deviceId: string
+  deviceTag: string
+  deviceName: string
+  portId: string
+  role: string
+  roleOk: boolean
+}
+
+/** 在已建好的器件端口里解析 `器件id:端口id`；找不到返回 null。 */
+function resolveSourcePortInDevices(
+  raw: string | null | undefined,
+  devices: ReadonlyArray<CircuitDevice>
+): ResolvedCircuitPort | null {
+  const ref = parsePortRef(raw)
+  if (!ref) return null
+  const device = devices.find((item) => item.id === ref.deviceId)
+  const port = device?.ports.find((item) => item.id === ref.portId)
+  if (!device || !port) return null
+  return {
+    key: port.key,
+    label: port.label,
+    deviceId: device.id,
+    deviceTag: device.tag,
+    deviceName: device.name,
+    portId: port.id,
+    role: port.role,
+    roleOk: isSourceRole(port.role)
+  }
+}
 
 export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   const deviceById = new Map<string, DeviceLite>()
@@ -225,6 +259,30 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   const boxes: CircuitBox[] = buildCircuitBoxes(model.boxes, model.fuses)
   const boxById = new Map(boxes.map((box) => [box.id, box]))
 
+  // 盒内馈电的显式上游端口：能解析就直接用端口标签（优先于文字上游）。
+  for (const box of boxes) {
+    for (const feed of box.feeds) {
+      const raw = (feed.upstreamPort ?? '').trim()
+      if (!raw) {
+        feed.sourceKind = 'label'
+        continue
+      }
+      const hit = resolveSourcePortInDevices(raw, devices)
+      if (!hit) {
+        feed.sourceKind = 'label'
+        continue
+      }
+      feed.sourceKind = 'port'
+      feed.sourcePortKey = hit.key
+      feed.sourcePortLabel = hit.label
+      feed.sourcePortDeviceId = hit.deviceId
+      feed.sourcePortDeviceTag = hit.deviceTag
+      feed.sourcePortId = hit.portId
+      feed.upstreamLabel = hit.label
+      feed.upstreamKind = undefined
+    }
+  }
+
   // 配电盒器件 ↔ 盒体绑定：解析到盒体后双向挂上，供原理图卡片互相定位。
   for (const device of devices) {
     if (!device.boxId) continue
@@ -293,8 +351,27 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   }
 
   // ---- 保险丝与电源链路 ----
+  /** 保险丝 IN 所在网络里的供电 / 输出源端口（同网兜底）。 */
+  const findNetSupplyPort = (inNetIds: string[]): ResolvedCircuitPort | null => {
+    let fallback: ResolvedCircuitPort | null = null
+    for (const netId of inNetIds) {
+      const summary = netSummaryById.get(netId)
+      if (!summary) continue
+      for (const peer of summary.ports) {
+        const hit = resolveSourcePortInDevices(`${peer.deviceId}:${peer.portId}`, devices)
+        if (!hit || !hit.roleOk) continue
+        if (hit.role === 'supply') return hit
+        if (!fallback) fallback = hit
+      }
+    }
+    return fallback
+  }
+
   const fuses: CircuitFuse[] = []
-  const railsMap = new Map<string, { fuseIds: string[]; label: string }>()
+  const railsMap = new Map<
+    string,
+    { fuseIds: string[]; label: string; sourceDevices: CircuitRail['sourceDevices'] }
+  >()
   for (const fuse of model.fuses) {
     const box = fuse.boxId ? boxById.get(fuse.boxId) : undefined
     const feedCode = (fuse.feedCode || '').trim()
@@ -331,11 +408,110 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       for (const pin of summary.pins) inPins.add(pin)
       for (const wire of summary.wires) inWires.add(wire)
     }
+
+    // 上游来源解析：显式端口 > fuseBox 槽位端口 > 盒内馈电显式端口 > 同网 supply 端口 > 文字标签
+    const boxFeed =
+      box && feedCode
+        ? box.feeds.find((item) => item.code.toLowerCase() === feedCode.toLowerCase())
+        : undefined
+    const explicitRaw = (fuse.upstreamPort ?? '').trim()
+    const explicitHit = explicitRaw ? resolveSourcePortInDevices(explicitRaw, devices) : null
+    const slotText = (fuse.slot ?? '').trim()
+    const boxDevice = box?.deviceId ? devices.find((item) => item.id === box.deviceId) : undefined
+    const slotPort = boxDevice && slotText
+      ? boxDevice.ports.find((item) => (item.slot ?? '').trim() === slotText)
+      : undefined
+    const slotHit: ResolvedCircuitPort | null = boxDevice && slotPort
+      ? {
+          key: slotPort.key,
+          label: slotPort.label,
+          deviceId: boxDevice.id,
+          deviceTag: boxDevice.tag,
+          deviceName: boxDevice.name,
+          portId: slotPort.id,
+          role: slotPort.role,
+          roleOk: isSourceRole(slotPort.role)
+        }
+      : null
+    const feedPortHit: ResolvedCircuitPort | null =
+      boxFeed?.sourceKind === 'port' && boxFeed.sourcePortKey
+        ? {
+            key: boxFeed.sourcePortKey,
+            label: boxFeed.sourcePortLabel || boxFeed.upstreamLabel,
+            deviceId: boxFeed.sourcePortDeviceId || '',
+            deviceTag: boxFeed.sourcePortDeviceTag || '',
+            deviceName: '',
+            portId: boxFeed.sourcePortId || '',
+            role: '',
+            roleOk: true
+          }
+        : null
+    const notes: string[] = []
+    if (explicitRaw && !explicitHit) {
+      notes.push(`上游端口「${explicitRaw}」解析不到器件端口，已退回上游标签`)
+    }
+    if (explicitHit && !explicitHit.roleOk) {
+      notes.push(
+        `上游端口 ${explicitHit.label} 的角色是「${portRoleLabel(explicitHit.role) || '未设'}」，不是供电 / 输出端`
+      )
+    }
+    if (slotHit) {
+      const feedDesc = boxFeed?.sourceKind === 'port'
+        ? boxFeed.sourcePortLabel || boxFeed.upstreamLabel
+        : feedUpstream || boxFeed?.upstream || ''
+      const slotRef = `${slotHit.deviceId}:${slotHit.portId}`
+      const same =
+        !feedDesc ||
+        feedDesc === slotHit.label ||
+        feedDesc === slotRef ||
+        feedDesc === slotHit.deviceTag
+      if (!same) {
+        notes.push(`槽位端口 ${slotHit.label} 与盒内馈电上游 ${feedDesc} 来源不同；原理图按槽位端口画`)
+      }
+    }
+    let sourceKind: CircuitFuse['upstreamSourceKind'] = 'label'
+    let sourcePort: ResolvedCircuitPort | null = null
+    if (explicitHit) {
+      sourceKind = 'port'
+      sourcePort = explicitHit
+    } else if (slotHit) {
+      sourceKind = 'slot'
+      sourcePort = slotHit
+    } else if (feedPortHit) {
+      sourceKind = 'feed-port'
+      sourcePort = feedPortHit
+    } else {
+      const netHit = findNetSupplyPort(fuse.inNetIds)
+      if (netHit) {
+        sourceKind = 'net'
+        sourcePort = netHit
+      }
+    }
+    const upstreamLabel = sourcePort
+      ? sourcePort.label
+      : feedUpstream
+        ? feedUpstreamInfo?.label || feedUpstream
+        : fuse.upstream
+          ? upstreamInfo.label
+          : '未标注上游'
+    const upstreamNote = notes.join('；') || undefined
+    if (upstreamNote) {
+      addIssue('warn', '保险丝上游来源提示', `${fuse.code || fuse.id}：${upstreamNote}`)
+    }
+
     fuses.push({
       id: fuse.id,
       code: fuse.code,
       upstream: fuse.upstream,
-      upstreamLabel: fuse.upstream ? upstreamInfo.label : '未标注上游',
+      upstreamLabel,
+      upstreamPort: explicitRaw || undefined,
+      upstreamSourceKind: sourceKind,
+      upstreamSourceKey: sourcePort?.key,
+      upstreamSourceLabel: sourcePort?.label,
+      upstreamSourceDeviceId: sourcePort?.deviceId,
+      upstreamSourceDeviceTag: sourcePort?.deviceTag,
+      upstreamSourcePortId: sourcePort?.portId,
+      upstreamNote,
       rating: formatRating(fuse.ratingMa),
       boxId: fuse.boxId,
       boxCode: fuse.boxCode,
@@ -368,11 +544,27 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       }
     }
 
-    // 归属了盒内馈电的保险丝跟随该路的实际上游；老数据 / 未归属仍按 fuse.upstream。
-    const railKey = feedUpstream || upstream
+    // 有结构化来源端口时按端口成轨，不再把同名标签的保险丝混在一起。
+    const railKey = sourcePort
+      ? `port:${sourcePort.key}`
+      : feedUpstream || upstream
+    const railLabel = sourcePort
+      ? sourcePort.label
+      : feedUpstream
+        ? feedUpstreamInfo?.label || feedUpstream
+        : upstreamInfo.label
     const rail = railsMap.get(railKey) ?? {
       fuseIds: [],
-      label: resolveFeedUpstream(railKey, model.boxes, model.fuses).label
+      label: railLabel,
+      sourceDevices: []
+    }
+    if (sourcePort && rail.sourceDevices.length === 0) {
+      rail.sourceDevices.push({
+        deviceId: sourcePort.deviceId,
+        deviceTag: sourcePort.deviceTag,
+        deviceName: sourcePort.deviceName,
+        portLabel: sourcePort.label
+      })
     }
     rail.fuseIds.push(fuse.id)
     railsMap.set(railKey, rail)
@@ -380,18 +572,20 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
 
   const rails: CircuitRail[] = []
   for (const [upstream, info] of railsMap) {
-    const sourceDevices: CircuitRail['sourceDevices'] = []
-    for (const device of devices) {
-      if (device.functionalKind !== 'source') continue
-      for (const port of device.ports) {
-        if (port.role !== 'supply') continue
-        if (upstream && (port.netLabel === upstream || port.netLabel.includes(upstream))) {
-          sourceDevices.push({
-            deviceId: device.id,
-            deviceTag: device.tag,
-            deviceName: device.name,
-            portLabel: port.label
-          })
+    const sourceDevices: CircuitRail['sourceDevices'] = [...info.sourceDevices]
+    if (sourceDevices.length === 0) {
+      for (const device of devices) {
+        if (device.functionalKind !== 'source') continue
+        for (const port of device.ports) {
+          if (port.role !== 'supply') continue
+          if (upstream && (port.netLabel === upstream || port.netLabel.includes(upstream))) {
+            sourceDevices.push({
+              deviceId: device.id,
+              deviceTag: device.tag,
+              deviceName: device.name,
+              portLabel: port.label
+            })
+          }
         }
       }
     }

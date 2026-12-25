@@ -96,6 +96,8 @@ export interface ElectricalFuse {
   id: string
   code: string
   upstream: string
+  /** 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。 */
+  upstreamPort?: string
   ratingMa: number | null
   boxId: string
   boxCode: string
@@ -130,6 +132,8 @@ export interface ElectricalDevice {
 export interface ElectricalBoxFeed {
   code: string
   upstream: string
+  /** 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。 */
+  upstreamPort?: string
 }
 
 export interface ElectricalBox {
@@ -515,6 +519,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
       id: use.fuse.id,
       code: use.fuse.code || use.fuse.id,
       upstream: use.fuse.upstream || '',
+      upstreamPort: use.fuse.upstreamPort || '',
       ratingMa: use.fuse.ratingMa,
       boxId: use.fuse.boxId || '',
       boxCode: box?.code || '',

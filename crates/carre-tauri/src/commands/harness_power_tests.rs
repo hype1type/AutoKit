@@ -21,6 +21,7 @@ fn fuse_row(code: &str, rating_ma: Option<u32>, upstream: &str) -> FuseRow {
         rating_ma,
         kind: "片式".to_string(),
         upstream: upstream.to_string(),
+        upstream_port: String::new(),
         place: String::new(),
         box_id: String::new(),
         feed: String::new(),
@@ -367,14 +368,17 @@ fn box_multi_feeds_and_fuse_feed_round_trip() {
                 BoxFeedRow {
                     code: "BAT".into(),
                     upstream: "BAT".into(),
+                    upstream_port: String::new(),
                 },
                 BoxFeedRow {
                     code: "IG".into(),
                     upstream: "IG".into(),
+                    upstream_port: String::new(),
                 },
                 BoxFeedRow {
                     code: "ACC".into(),
                     upstream: "ACC".into(),
+                    upstream_port: String::new(),
                 },
             ],
             slot_count: 0,
@@ -462,4 +466,62 @@ fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
     save_device(PROJECT, unbound).expect("解绑");
     save_power_with_boxes(PROJECT, vec![], vec![], vec![]).expect("解绑后才能删盒");
     remove_device(PROJECT, &device.id).expect("清理器件");
+}
+
+#[test]
+fn upstream_port_round_trip_and_validation() {
+    let _guard = root();
+    clear_power();
+    let mut devices = vec![harness::Device {
+        id: "d-src".into(),
+        tag: "BAT1".into(),
+        functional: harness::DeviceFunctional {
+            kind: "source".into(),
+            ports: vec![harness::FunctionalPort {
+                id: "B+".into(),
+                name: "正极".into(),
+                role: "supply".into(),
+                slot: String::new(),
+            }],
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
+    harness::save_devices(PROJECT, &mut devices).expect("存电源器件");
+
+    let mut row = fuse_row("F01", Some(10000), "BAT");
+    row.upstream_port = "d-src:B+".into();
+    save_power_with_boxes(
+        PROJECT,
+        vec![row.clone()],
+        vec![],
+        vec![BoxRow {
+            id: String::new(),
+            code: "FB-1".into(),
+            name: "前舱盒".into(),
+            supply: "BAT".into(),
+            feeds: vec![BoxFeedRow {
+                code: "BAT".into(),
+                upstream: "BAT".into(),
+                upstream_port: "d-src:B+".into(),
+            }],
+            slot_count: 0,
+            remark: String::new(),
+        }],
+    )
+    .expect("上游端口合法时能存");
+
+    let back = harness::load_power(PROJECT);
+    assert_eq!(back.fuses[0].upstream_port, "d-src:B+");
+    assert_eq!(back.boxes[0].feeds[0].upstream_port, "d-src:B+");
+
+    let doc = power_doc(PROJECT).expect("重新读电源页");
+    assert_eq!(doc.fuses[0].fuse.upstream_port, "d-src:B+");
+    assert_eq!(doc.boxes[0].feeds[0].upstream_port, "d-src:B+");
+
+    // 不存在的器件 → 挡保存
+    row.upstream_port = "d-nope:B+".into();
+    let err = save_power_with_boxes(PROJECT, vec![row], vec![], vec![]).unwrap_err();
+    assert!(err.contains("上游端口") && err.contains("d-nope"), "{err}");
+    clear_power();
 }

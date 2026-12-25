@@ -140,6 +140,7 @@ fn box_supply_must_exist_and_not_self_loop() {
         id: "f-0001".into(),
         code: "F01".into(),
         upstream: "BAT".into(),
+        upstream_port: String::new(),
         box_id: "box-0001".into(),
         slot: "1".into(),
         ..Default::default()
@@ -291,14 +292,17 @@ fn multi_feed_box_resolves_fuses_without_merging_bats() {
             BoxFeed {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
+                upstream_port: String::new(),
             },
             BoxFeed {
                 code: "IG".into(),
                 upstream: "IG".into(),
+                upstream_port: String::new(),
             },
             BoxFeed {
                 code: "ACC".into(),
                 upstream: "ACC".into(),
+                upstream_port: String::new(),
             },
         ],
         ..Default::default()
@@ -308,6 +312,7 @@ fn multi_feed_box_resolves_fuses_without_merging_bats() {
         id: id.into(),
         code: code.into(),
         upstream: upstream.into(),
+        upstream_port: String::new(),
         box_id: "box-0002".into(),
         feed: feed.into(),
         ..Default::default()
@@ -352,6 +357,7 @@ fn old_single_supply_box_does_not_silently_merge_other_upstreams() {
         id: "f-0001".into(),
         code: "F01".into(),
         upstream: "IG".into(),
+        upstream_port: String::new(),
         box_id: "box-0002".into(),
         ..Default::default()
     };
@@ -376,14 +382,17 @@ fn feed_duplicate_or_empty_code_is_a_blocking_problem() {
             BoxFeed {
                 code: "IG".into(),
                 upstream: "IG".into(),
+                upstream_port: String::new(),
             },
             BoxFeed {
                 code: "ig".into(),
                 upstream: "ACC".into(),
+                upstream_port: String::new(),
             },
             BoxFeed {
                 code: "".into(),
                 upstream: "BAT".into(),
+                upstream_port: String::new(),
             },
         ],
         ..Default::default()
@@ -411,6 +420,7 @@ fn explicit_missing_feed_is_reported_but_not_merged() {
         id: "f-0001".into(),
         code: "F01".into(),
         upstream: "BAT".into(),
+        upstream_port: String::new(),
         box_id: "box-0001".into(),
         feed: "IG".into(),
         ..Default::default()
@@ -436,10 +446,12 @@ fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
             BoxFeed {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
+                upstream_port: String::new(),
             },
             BoxFeed {
                 code: "IG".into(),
                 upstream: "IG".into(),
+                upstream_port: String::new(),
             },
         ],
         ..Default::default()
@@ -449,6 +461,7 @@ fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
             id: "f-0001".into(),
             code: "F01".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0002".into(),
             ..Default::default()
         },
@@ -456,6 +469,7 @@ fn build_power_with_boxes_exposes_resolved_feed_and_notes() {
             id: "f-0002".into(),
             code: "F02".into(),
             upstream: "IG".into(),
+            upstream_port: String::new(),
             box_id: "box-0002".into(),
             ..Default::default()
         },
@@ -475,6 +489,7 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
             feeds: vec![BoxFeed {
                 code: "BAT".into(),
                 upstream: "BAT".into(),
+                upstream_port: String::new(),
             }],
             ..Default::default()
         },
@@ -485,10 +500,12 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
                 BoxFeed {
                     code: "BAT".into(),
                     upstream: "f-0001".into(),
+                    upstream_port: String::new(),
                 },
                 BoxFeed {
                     code: "IG".into(),
                     upstream: "f-0003".into(),
+                    upstream_port: String::new(),
                 },
             ],
             ..Default::default()
@@ -499,6 +516,7 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
             id: "f-0001".into(),
             code: "F01".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0001".into(),
             ..Default::default()
         },
@@ -506,6 +524,7 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
             id: "f-0002".into(),
             code: "F02".into(),
             upstream: "f-0001".into(),
+            upstream_port: String::new(),
             box_id: "box-0002".into(),
             ..Default::default()
         },
@@ -513,6 +532,7 @@ fn cross_box_feed_from_another_box_fuse_is_allowed() {
             id: "f-0003".into(),
             code: "F03".into(),
             upstream: "IG".into(),
+            upstream_port: String::new(),
             ..Default::default()
         },
     ];
@@ -535,6 +555,7 @@ fn cross_box_feed_cycle_is_blocked() {
             feeds: vec![BoxFeed {
                 code: "BAT".into(),
                 upstream: "f-0002".into(),
+                upstream_port: String::new(),
             }],
             ..Default::default()
         },
@@ -544,6 +565,7 @@ fn cross_box_feed_cycle_is_blocked() {
             feeds: vec![BoxFeed {
                 code: "BAT".into(),
                 upstream: "box-0001".into(),
+                upstream_port: String::new(),
             }],
             ..Default::default()
         },
@@ -553,6 +575,7 @@ fn cross_box_feed_cycle_is_blocked() {
             id: "f-0001".into(),
             code: "F01".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0001".into(),
             ..Default::default()
         },
@@ -560,6 +583,7 @@ fn cross_box_feed_cycle_is_blocked() {
             id: "f-0002".into(),
             code: "F02".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0002".into(),
             ..Default::default()
         },
@@ -594,6 +618,7 @@ fn duplicate_slot_in_same_box_is_blocked_but_other_box_is_fine() {
             id: "f-1".into(),
             code: "F01".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0001".into(),
             slot: "2".into(),
             ..Default::default()
@@ -602,6 +627,7 @@ fn duplicate_slot_in_same_box_is_blocked_but_other_box_is_fine() {
             id: "f-2".into(),
             code: "F02".into(),
             upstream: "BAT".into(),
+            upstream_port: String::new(),
             box_id: "box-0001".into(),
             slot: " 2 ".into(),
             ..Default::default()
@@ -634,6 +660,7 @@ fn box_slot_count_blocks_out_of_range_slots() {
         id: format!("f-{code}"),
         code: code.into(),
         upstream: "BAT".into(),
+        upstream_port: String::new(),
         box_id: "box-0001".into(),
         slot: slot.into(),
         ..Default::default()
@@ -821,4 +848,66 @@ fn logical_wire_checks_endpoints_ports_self_and_duplicates() {
     // id 生成从已有最大号 + 1
     assert_eq!(next_logical_wire_id(["lw-0002", "lw-0009", "other"]), "lw-0010");
     assert_eq!(next_logical_wire_id(Vec::<&str>::new()), "lw-0001");
+}
+
+#[test]
+fn upstream_port_refs_validation() {
+    let devices = vec![Device {
+        id: "d-0001".into(),
+        tag: "BAT1".into(),
+        functional: DeviceFunctional {
+            kind: "source".into(),
+            ports: vec![port("B+", "supply")],
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
+    let mut fuse = Fuse {
+        id: "f-0001".into(),
+        code: "F01".into(),
+        upstream_port: "d-0001:B+".into(),
+        ..Default::default()
+    };
+    assert!(upstream_port_problems(std::slice::from_ref(&fuse), &[], &devices).is_empty());
+
+    // 格式不对
+    fuse.upstream_port = "d-0001".into();
+    assert!(upstream_port_problems(std::slice::from_ref(&fuse), &[], &devices)
+        .iter()
+        .any(|p| p.contains("格式不对")));
+
+    // 器件不存在
+    fuse.upstream_port = "d-9999:B+".into();
+    assert!(upstream_port_problems(std::slice::from_ref(&fuse), &[], &devices)
+        .iter()
+        .any(|p| p.contains("不存在的器件")));
+
+    // 端口不存在
+    fuse.upstream_port = "d-0001:NOPE".into();
+    assert!(upstream_port_problems(std::slice::from_ref(&fuse), &[], &devices)
+        .iter()
+        .any(|p| p.contains("NOPE") && p.contains("BAT1")));
+
+    // 盒内馈电的上游端口同样校验
+    fuse.upstream_port = String::new();
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "IP-1".into(),
+        feeds: vec![BoxFeed {
+            code: "BAT".into(),
+            upstream: "BAT".into(),
+            upstream_port: "d-404:B+".into(),
+        }],
+        ..Default::default()
+    }];
+    let problems = upstream_port_problems(std::slice::from_ref(&fuse), &boxes, &devices);
+    assert!(problems.iter().any(|p| p.contains("馈电 BAT") && p.contains("d-404")), "{problems:?}");
+}
+
+#[test]
+fn split_port_ref_handles_bad_input() {
+    assert_eq!(split_port_ref(" d-1 : B+ "), Some(("d-1", "B+")));
+    assert_eq!(split_port_ref("d-1"), None);
+    assert_eq!(split_port_ref(":B+"), None);
+    assert_eq!(split_port_ref("d-1:"), None);
 }

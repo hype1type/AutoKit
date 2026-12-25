@@ -268,19 +268,29 @@ export function buildCircuitLinks(input: {
   // 电源轨（盒内馈电实际跟随的上一级）→ 保险丝 IN → 下游网络 / 端口
   for (const fuse of fuses) {
     const supplyRaw = (fuse.feedUpstream || fuse.upstream || '').trim() || 'unknown'
-    const supplyLabel = fuse.feedUpstream
+    const supplyLabel = fuse.upstreamSourceLabel || (fuse.feedUpstream
       ? fuse.feedUpstreamLabel || fuse.feedUpstream
-      : fuse.upstreamLabel
+      : fuse.upstreamLabel)
     const boxText = fuse.boxCode
       ? `${fuse.boxCode}${fuse.slot ? ` / ${fuse.slot}` : ''}`
       : ''
     const feedText = fuse.boxCode && fuse.feedCode ? `馈电 ${fuse.feedCode}` : ''
+    const sourceTerminal: CircuitTerminal = fuse.upstreamSourceKey
+      ? {
+          key: fuse.upstreamSourceKey,
+          label: supplyLabel,
+          kind: 'port',
+          deviceId: fuse.upstreamSourceDeviceId,
+          deviceTag: fuse.upstreamSourceDeviceTag,
+          portId: fuse.upstreamSourcePortId
+        }
+      : { key: `rail:${supplyRaw}`, label: supplyLabel, kind: 'rail' }
     pushLink(
       'supply',
-      { key: `rail:${supplyRaw}`, label: supplyLabel, kind: 'rail' },
+      sourceTerminal,
       { key: `fuse:${fuse.id}:in`, label: `${fuse.code} IN`, kind: 'fuse' },
       `${supplyLabel} → ${fuse.code}`,
-      [fuse.rating, boxText, feedText].filter(Boolean).join(' · ') || '保险丝上游',
+      [fuse.rating, boxText, feedText, fuse.upstreamNote].filter(Boolean).join(' · ') || '保险丝上游',
       { netId: '', netLabel: '' }
     )
     if (fuse.downstream.length === 0) {
@@ -360,7 +370,7 @@ export function buildCircuitLinks(input: {
   return links
 }
 
-type UpstreamBox = { id: string; code: string; name?: string; feeds?: Array<{ code: string; upstream: string }> }
+type UpstreamBox = { id: string; code: string; name?: string; feeds?: Array<{ code: string; upstream: string; upstreamPort?: string }> }
 type UpstreamFuse = { id: string; code: string; boxId?: string; place?: string }
 
 /** 一路盒内馈电的电路节点：把上游内部 id 翻成人能读的来源。 */
@@ -368,12 +378,14 @@ export function makeCircuitBoxFeed(
   code: string,
   upstream: string,
   boxes: ReadonlyArray<UpstreamBox>,
-  fuses: ReadonlyArray<UpstreamFuse>
+  fuses: ReadonlyArray<UpstreamFuse>,
+  upstreamPort = ''
 ): CircuitBoxFeed {
   const info = resolveFeedUpstream(upstream, boxes, fuses)
   return {
     code,
     upstream,
+    upstreamPort: (upstreamPort ?? '').trim(),
     upstreamLabel: info.label,
     upstreamKind: info.kind,
     upstreamBoxId: info.boxId,
@@ -393,7 +405,9 @@ export function buildCircuitBoxes(
     id: box.id,
     code: box.code || box.id,
     name: box.name || '',
-    feeds: (box.feeds ?? []).map((feed) => makeCircuitBoxFeed(feed.code, feed.upstream, rawBoxes, fuses)),
+    feeds: (box.feeds ?? []).map((feed) =>
+      makeCircuitBoxFeed(feed.code, feed.upstream, rawBoxes, fuses, feed.upstreamPort ?? '')
+    ),
     unmatchedFuseIds: []
   }))
 }

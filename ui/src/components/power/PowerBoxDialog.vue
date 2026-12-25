@@ -6,13 +6,16 @@
  * 一只盒可以有**多路盒内馈电 / 虚拟母线**（BAT / IG / ACC），每路自己填上游；
  * 保险丝再按「配电盒 + 馈电 + 槽位」落位，避免把多路进线错误并成一根。
  */
-import type { BoxFeedRow, BoxRow, FuseRow } from '../../api/harness'
+import type { BoxFeedRow, BoxRow, DeviceRow, FuseRow } from '../../api/harness'
 import { SOURCE_CONSTANTS, effectiveBoxFeeds, sourceText } from '../../ui/power'
+import { resolveSourcePort, sourcePortOptions } from '../../ui/powerPorts'
 
 const props = defineProps<{
   modelValue: boolean
   boxes: BoxRow[]
   fuses: FuseRow[]
+  /** 器件清单：给每路馈电的「上游端口」下拉列源端口。 */
+  devices?: DeviceRow[]
 }>()
 
 const emit = defineEmits<{
@@ -69,11 +72,24 @@ function patchSlotCount(index: number, raw: string): void {
 function commitFeeds(index: number, next: BoxFeedRow[]): void {
   const clean = next.map((feed) => ({
     code: (feed.code ?? '').trim(),
-    upstream: (feed.upstream ?? '').trim()
+    upstream: (feed.upstream ?? '').trim(),
+    upstreamPort: (feed.upstreamPort ?? '').trim()
   }))
-  const first = clean.find((feed) => feed.code || feed.upstream)
+  const first = clean.find((feed) => feed.code || feed.upstream || feed.upstreamPort)
   const supply = first ? first.upstream || first.code : ''
   emit('patch', index, { feeds: clean, supply })
+}
+
+const deviceList = (): DeviceRow[] => props.devices ?? []
+const feedPortOptions = () =>
+  sourcePortOptions(deviceList(), { includeNonSource: true }).map((item) => ({
+    value: item.value,
+    label: item.roleOk ? item.label : `${item.label} · 非电源端`
+  }))
+const feedPortWarning = (raw?: string): string => {
+  const text = (raw ?? '').trim()
+  if (!text) return ''
+  return resolveSourcePort(text, deviceList())?.warning ?? ''
 }
 
 function patchFeed(
@@ -104,7 +120,7 @@ function addFeed(box: BoxRow, index: number): void {
     while (taken.has(`feed-${number}`)) number += 1
     code = `FEED-${number}`
   }
-  feeds.push({ code, upstream: code })
+  feeds.push({ code, upstream: code, upstreamPort: '' })
   commitFeeds(index, feeds)
 }
 </script>
@@ -196,6 +212,21 @@ function addFeed(box: BoxRow, index: number): void {
                 :value="item.value"
               />
             </el-select>
+            <el-select
+              :model-value="feed.upstreamPort ?? ''"
+              size="small"
+              clearable
+              filterable
+              placeholder="上游端口（可选，优先）"
+              @update:model-value="(value: string) => patchFeed(box, index, feedIndex, { upstreamPort: value || '' })"
+            >
+              <el-option
+                v-for="item in feedPortOptions()"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
             <button
               type="button"
               class="feed-del"
@@ -204,6 +235,9 @@ function addFeed(box: BoxRow, index: number): void {
             >
               ✕
             </button>
+            <div v-if="feedPortWarning(feed.upstreamPort)" class="feed-port-note">
+              {{ feedPortWarning(feed.upstreamPort) }}
+            </div>
           </div>
         </div>
         <div v-else class="feed-empty">
@@ -329,9 +363,16 @@ function addFeed(box: BoxRow, index: number): void {
 
 .feed-row {
   display: grid;
-  grid-template-columns: 150px 18px minmax(160px, 1fr) 26px;
+  grid-template-columns: 150px 18px minmax(140px, 1fr) minmax(160px, 1fr) 26px;
   gap: 6px;
   align-items: center;
+}
+
+.feed-port-note {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  font-size: 10px;
+  color: var(--pw-warn, #b26a00);
 }
 
 .arrow {

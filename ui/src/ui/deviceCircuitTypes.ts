@@ -112,6 +112,15 @@ export interface CircuitBoxFeed {
   code: string
   upstream: string
   upstreamLabel: string
+  /** 显式结构化上游端口引用（`器件id:端口id`）。 */
+  upstreamPort?: string
+  /** 上游解析方式：显式端口 / 退回文字标签。 */
+  sourceKind?: 'port' | 'label'
+  sourcePortKey?: string
+  sourcePortLabel?: string
+  sourcePortDeviceId?: string
+  sourcePortDeviceTag?: string
+  sourcePortId?: string
   /** 上游来源类型（常量 / 保险丝 / 盒体 / 认不出）与跨盒引用到的盒 id。 */
   upstreamKind?: 'constant' | 'fuse' | 'box' | 'unknown'
   upstreamBoxId?: string
@@ -140,6 +149,22 @@ export interface CircuitFuse {
   code: string
   upstream: string
   upstreamLabel: string
+  /** 显式结构化上游端口引用（`器件id:端口id`）。 */
+  upstreamPort?: string
+  /**
+   * 上游最终解析方式（优先级）：
+   * `port` 保险丝自带显式端口 → `slot` fuseBox 槽位端口 → `feed-port` 盒内馈电显式端口
+   * → `net` 同网 supply 源端口兜底 → `label` 文字标签。
+   */
+  upstreamSourceKind?: 'port' | 'slot' | 'feed-port' | 'net' | 'label'
+  /** 解析到的来源端口节点（用于画显式电源边）；文字标签时为空。 */
+  upstreamSourceKey?: string
+  upstreamSourceLabel?: string
+  upstreamSourceDeviceId?: string
+  upstreamSourceDeviceTag?: string
+  upstreamSourcePortId?: string
+  /** 槽位端口与盒内馈电上游来源不同等只提示说明。 */
+  upstreamNote?: string
   rating: string
   boxCode: string
   slot: string

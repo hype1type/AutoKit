@@ -134,6 +134,10 @@ pub fn save_power_with_boxes(
     if !binding.is_empty() {
         return Err(invalid(&problems_message(&binding)));
     }
+    let upstream_ports = harness::upstream_port_problems(&fuses, &boxes, &devices);
+    if !upstream_ports.is_empty() {
+        return Err(invalid(&problems_message(&upstream_ports)));
+    }
 
     // 删掉的保险丝 / 接地点上还挂着孔：挡，并说清楚是谁
     let old = harness::load_power(project.trim());

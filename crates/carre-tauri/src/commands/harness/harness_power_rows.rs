@@ -25,6 +25,9 @@ pub struct FuseRow {
     pub kind: String,
     /// `BAT` / `IG` / `ACC`，或上游保险丝 id。
     pub upstream: String,
+    /// 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。
+    #[serde(default)]
+    pub upstream_port: String,
     pub place: String,
     #[serde(default)]
     pub box_id: String,
@@ -45,6 +48,7 @@ impl FuseRow {
             rating_ma: fuse.rating_ma,
             kind: fuse.kind.clone(),
             upstream: fuse.upstream.clone(),
+            upstream_port: fuse.upstream_port.clone(),
             place: fuse.place.clone(),
             box_id: fuse.box_id.clone(),
             feed: fuse.feed.clone(),
@@ -60,6 +64,7 @@ impl FuseRow {
             rating_ma: self.rating_ma,
             kind: self.kind.trim().to_string(),
             upstream: self.upstream.trim().to_string(),
+            upstream_port: self.upstream_port.trim().to_string(),
             place: self.place.trim().to_string(),
             box_id: self.box_id.trim().to_string(),
             feed: self.feed.trim().to_string(),
@@ -75,6 +80,8 @@ impl FuseRow {
 pub struct BoxFeedRow {
     pub code: String,
     pub upstream: String,
+    /// 结构化上游端口引用（`器件id:端口id`）；填了优先于 `upstream`。
+    pub upstream_port: String,
 }
 
 impl BoxFeedRow {
@@ -82,6 +89,7 @@ impl BoxFeedRow {
         Self {
             code: feed.code.clone(),
             upstream: feed.upstream.clone(),
+            upstream_port: feed.upstream_port.clone(),
         }
     }
 
@@ -89,6 +97,7 @@ impl BoxFeedRow {
         let mut feed = harness::BoxFeed {
             code: self.code,
             upstream: self.upstream,
+            upstream_port: self.upstream_port,
         };
         feed.normalize();
         feed

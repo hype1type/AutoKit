@@ -10,11 +10,12 @@ import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PowerDoc } from '../src/api/harness'
+import type { DeviceRow, PowerDoc } from '../src/api/harness'
 
 const mocks = vi.hoisted(() => ({
   harnessPower: vi.fn(),
   saveHarnessPower: vi.fn(),
+  listDevices: vi.fn(async (): Promise<DeviceRow[]> => []),
   confirmAction: vi.fn(),
   toastOk: vi.fn(),
   toastError: vi.fn(),
@@ -26,7 +27,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../src/api/harness', () => ({
   harnessPower: mocks.harnessPower,
-  saveHarnessPower: mocks.saveHarnessPower
+  saveHarnessPower: mocks.saveHarnessPower,
+  listDevices: mocks.listDevices
 }))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
@@ -123,6 +125,7 @@ beforeEach(() => {
   mocks.harnessPower.mockResolvedValue(doc())
   // 返回真接口的形状（`FuseUseRow[]`），不是传进去的那个数组
   mocks.saveHarnessPower.mockResolvedValue(doc())
+  mocks.listDevices.mockResolvedValue([])
   mocks.confirmAction.mockResolvedValue(true)
 })
 
@@ -318,6 +321,35 @@ describe('电源分配页（方案 A）', () => {
     expect(fuses[1].code).toBe('F02')
     expect(fuses[1].id).toBe('')
     expect(mocks.toastOk).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('首屏加载器件清单并传给检查器，用于选择上游端口', async () => {
+    mocks.listDevices.mockResolvedValue([
+      {
+        id: 'd-src',
+        tag: 'BAT1',
+        name: '蓄电池',
+        category: '电源',
+        systemTag: '',
+        location: '',
+        coord: '',
+        remark: '',
+        functional: {
+          kind: 'source',
+          ports: [{ id: 'B+', name: '正极', role: 'supply' }],
+          links: [],
+          positions: []
+        }
+      }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+    expect(mocks.listDevices).toHaveBeenCalled()
+    const inspector = wrapper.findComponent({ name: 'PowerInspector' })
+    expect(inspector.exists()).toBe(true)
+    expect((inspector.props('devices') as unknown[]).length).toBe(1)
+    expect(wrapper.text()).toContain('上游端口')
     wrapper.unmount()
   })
 

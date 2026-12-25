@@ -130,6 +130,18 @@ function focusFeedUpstream(feed: CircuitBoxFeed): void {
   else if (feed.upstreamKind === 'box' && feed.upstreamBoxId) focusBox(feed.upstreamBoxId)
 }
 
+const SOURCE_KIND_LABEL: Record<string, string> = {
+  port: '显式上游端口',
+  slot: '槽位端口直供',
+  'feed-port': '盒内馈电端口',
+  net: '同网供电端口',
+  label: '文字标签'
+}
+
+function sourceKindLabel(kind?: string): string {
+  return kind ? SOURCE_KIND_LABEL[kind] || '' : ''
+}
+
 const LINK_KIND_LABEL: Record<CircuitLinkKind, string> = {
   wire: '物理连线',
   logical: '显式导线',
@@ -240,6 +252,11 @@ function scrollToDevice(deviceId: string): void {
                       <span class="term-arrow">→</span>
                       <span class="term-chip out">OUT 虚拟端子</span>
                     </div>
+                    <div class="fuse-upstream">
+                      上游来源：<b>{{ fuse.upstreamLabel }}</b>
+                      <span v-if="sourceKindLabel(fuse.upstreamSourceKind)"> · {{ sourceKindLabel(fuse.upstreamSourceKind) }}</span>
+                    </div>
+                    <div v-if="fuse.upstreamNote" class="fuse-upstream-note">{{ fuse.upstreamNote }}</div>
                     <div v-if="fuse.downstream.length === 0" class="fuse-empty">尚未连接下游孔位</div>
                     <div v-for="down in fuse.downstream" :key="down.netId" class="fuse-down">
                       <button
@@ -325,7 +342,7 @@ function scrollToDevice(deviceId: string): void {
                     @click="focusFuse(fuse.id)"
                   >
                     <b>{{ fuse.code }}</b>
-                    <small>{{ fuse.upstream || '上游未填' }}</small>
+                    <small>{{ fuse.upstreamLabel || fuse.upstream || '上游未填' }}</small>
                   </button>
                   <span class="box-unmatched-note">在配电页补馈电或指定所属馈电，别静默并网</span>
                 </div>

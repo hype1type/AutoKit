@@ -528,6 +528,11 @@ pub struct Fuse {
     /// 不建一棵单独的「电源树」实体：上游就是这个字段，链路是顺着它走出来的
     /// （`fuse_chain`）。树和边表两处存，必然有一处先过期。
     pub upstream: String,
+    /// 结构化上游端口引用（`器件id:端口id`，如电源的 `B+` 端口）。
+    ///
+    /// 填了它时优先于 `upstream` 标签：原理图上直接画「器件端口 → 保险丝 IN」的边；
+    /// 空 = 沿用 `upstream` 常量 / 上游保险丝 / 同网 supply 端口兜底。
+    pub upstream_port: String,
     /// 装在哪个保险丝盒（`IP-1` / `发动机舱 R/B`）。自由文本。
     pub place: String,
     /// 所属配电盒 id（`box-0001`）；空 = 未挂到结构化盒体，沿用 `place`。
@@ -547,6 +552,7 @@ impl Fuse {
             "额定电流": self.rating_ma,
             "型式": self.kind,
             "上游": self.upstream,
+            "上游端口": self.upstream_port,
             "位置": self.place,
             "配电盒": self.box_id,
             "馈电": self.feed,
@@ -566,6 +572,7 @@ impl Fuse {
             rating_ma: number_at(value, "额定电流").map(|n| n as u32),
             kind: text_at(value, "型式"),
             upstream: text_at(value, "上游"),
+            upstream_port: text_at(value, "上游端口"),
             place: text_at(value, "位置"),
             box_id: text_at(value, "配电盒"),
             feed: text_at(value, "馈电"),

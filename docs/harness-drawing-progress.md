@@ -194,3 +194,12 @@
 - **fuseBox 槽位级绑定**：`FunctionalPort` 新增可选 `slot`（camelCase），后端 `DeviceFunctional::normalize` 对非 `fuseBox` 清空槽位；`problems` 校验正整数、同器件端口不重复、绑定槽位前必须先绑定配电盒；`box_binding_problems` 再校验槽位号不超过绑定盒的 `slot_count`。前端 `deviceFunctional.ts` 同口径校验，`DeviceFunctionalPanel.vue` 在 `fuseBox` 端口行增加「槽位」输入；`ElectricalBox` 透传 `slotCount`，`buildDeviceCircuit` 把端口槽位解析到盒内同槽保险丝（`slotFuseId` / `slotFuseCode`、计入已连接），空槽 warn、越界 error；`DeviceCircuitView.vue` 端口行显示 `槽 N · 保险丝编号`（空槽标黄），盒卡片标题显示绑定器件的槽位绑定摘要。
 - **槽位网格拖拽与空槽新建**：`PowerSlotBoard.vue` 支持把保险丝（格内 / 未指定槽位 / 未进配电盒）拖到任意盒体的格子调整槽位（跨盒时清掉旧盒的显式馈电），拖动时目标格高亮；空槽显示「＋新建」按钮，点击后在当前草稿 `fuses` 中按 `emptyFuse` 生成保险丝并写入 `boxId` / `slot`（单馈电盒自动归属馈电），随后跳到保险丝详情编辑，未保存盒体（无 id）禁用新建。
 - **测试**：core 新增 `fusebox_port_slot_validation`、`fusebox_port_slot_round_trips_json`、`box_binding_checks_port_slot_range`；前端新增 `logicalWireViews.test.ts`（3 项）、`deviceFunctional.test.ts` 槽位校验用例、`deviceCircuit.test.ts` 槽位解析与空槽 / 越界提示用例、`powerView.test.ts` 空槽新建 + 拖拽调槽 + 保存带回槽位用例。
+
+### 电源链路结构化上游端口与原理图显式电源边（2026-12-25 补充）
+
+- **字段与落盘**：保险丝新增可选 `upstreamPort`（`power.json` 中文键 `"上游端口"`）；配电盒每路馈电 `BoxFeed` 同样新增 `upstreamPort`（`feeds` 内 camelCase，旧数据缺省为空串）。格式统一为 `器件id:端口id`（如 `d-0001:B+`）；老 `upstream` 字段完整保留，只作常量 / 上游保险丝 / 标签兜底。
+- **校验**：`carre-core` 新增 `split_port_ref` 与 `upstream_port_problems`，保存电源时校验引用格式、器件存在、端口在该器件功能定义里存在；格式或引用不存在挡保存，端口角色不合适（非供电 / 输出 / 双向）只在界面与原理图提示、不硬挡，避免先填后改被卡死。
+- **解析优先级**：器件原理图与电气模型执行「保险丝自身显式端口 > fuseBox 槽位端口（槽位保险丝 IN 的直接上游）> 盒内馈电显式端口 > 同网 supply 源端口兜底 > 文字标签」。槽位端口与盒内馈电上游来源不同时给出「来源不同；原理图按槽位端口画」提示；显式端口解析不到时退回标签并提示。
+- **电源页**：`PowerInspector` 新增「上游端口」下拉（列出器件端口，非电源端标注「非电源端」并可选中提示），显示已选端口标签与链路提示；`PowerBoxDialog` 每路馈电新增「上游端口」下拉并在 `commitFeeds` 保留 / 清理该字段；`PowerView` 首屏并行加载器件清单传给检查器与配电盒对话框。
+- **原理图**：`buildDeviceCircuit` 输出 `upstreamSourceKind / upstreamSourceKey / upstreamSourceLabel / upstreamSourceDeviceId / upstreamSourceDeviceTag / upstreamSourcePortId / upstreamNote`，来源为端口时按端口成轨；连接关系里 `supply` 边改为「器件端口 → 保险丝 IN」的显式端口端子，不再只从文字电源轨出发；器件卡显示「上游来源 + 解析方式 + 提示」。A3 图纸 / 泳道 / 模块视图的 `buildBoardModel` 在保险丝显式端口或 fuseBox 槽位端口绑定了孔位时，从孔位接插件节点追加 `supply` 边到保险丝，并将保险丝节点名显示为「端口 器件.端口」。
+- **测试**：core 新增 `upstream_port_refs_validation`、`split_port_ref_handles_bad_input`；命令层新增 `upstream_port_round_trip_and_validation`（落盘往返、`power.json` 读回、非法引用拒存）；前端新增 `tests/powerPorts.test.ts`（4 项）、`tests/schematicSupplyEdge.test.ts`（1 项），`deviceCircuit.test.ts` 增至 18 项（显式端口优先与电源边、同网兜底、槽位端口优先与来源不同提示、盒内馈电端口），`powerView.test.ts` 增至 10 项（首屏加载器件并传给检查器）。

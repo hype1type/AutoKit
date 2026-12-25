@@ -915,3 +915,189 @@ describe('器件原理图视图', () => {
     expect(filter.length).toBeGreaterThan(0)
   })
 })
+function miniDevice(id: string, tag: string, functional: NonNullable<DeviceRow['functional']>): DeviceRow {
+  return {
+    id,
+    tag,
+    name: tag,
+    category: '',
+    systemTag: '',
+    location: '',
+    coord: '',
+    remark: '',
+    functional
+  }
+}
+
+function miniHarness(): HarnessDoc {
+  return {
+    id: 'h-u',
+    code: 'HX-U',
+    name: '上游端口测试',
+    remark: '',
+    drawings: [],
+    progress: { connectors: 1, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+    connectors: [
+      { id: 'c-1', code: 'X1', name: '电源插头', deviceId: 'd-src', role: '插头', model: 'M1', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' }
+    ],
+    pins: [
+      {
+        connector: 'c-1',
+        configs: {
+          标准: [
+            { no: '1', state: '已用', signal: 'KL30', code: '', desc: '', descSrc: '', kind: '电源', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', ground: '', remark: '' },
+            { no: '2', state: '已用', signal: 'KL30', code: '', desc: '', descSrc: '', kind: '信号', dir: '', currentMa: null, wire: 75, terminal: '', fuse: '', ground: '', remark: '' }
+          ]
+        }
+      }
+    ]
+  }
+}
+
+const emptyWireDoc: WireDoc = {
+  wires: [],
+  splices: [],
+  stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+  history: []
+}
+
+function miniPower(over: Partial<PowerDoc> = {}): PowerDoc {
+  return {
+    fuses: [
+      {
+        fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', remark: '' },
+        members: [],
+        loadMa: 0,
+        chain: ['F01', '常电 BAT'],
+        sourceText: '常电 BAT',
+        overload: false
+      }
+    ],
+    grounds: [],
+    boxes: [],
+    barePower: [],
+    bareGround: [],
+    problems: [],
+    notes: [],
+    unreadable: [],
+    ...over
+  }
+}
+
+const sourceDevice = miniDevice('d-src', 'BAT1', {
+  kind: 'source',
+  ports: [
+    { id: 'B+', name: '正极', role: 'supply' },
+    { id: 'B-', name: '负极', role: 'ground' }
+  ],
+  links: [],
+  positions: []
+})
+
+describe('电源链路结构化上游端口', () => {
+  it('显式 upstreamPort 优先于标签，并画成从端口到保险丝 IN 的电源边', () => {
+    const power = miniPower()
+    power.fuses[0].fuse.upstreamPort = 'd-src:B+'
+    const electrical = buildElectricalModel({
+      harness: miniHarness(),
+      wires: emptyWireDoc,
+      power,
+      devices: [sourceDevice]
+    })
+    const circuit = buildDeviceCircuit(electrical)
+    const fuse = circuit.fuses[0]
+    expect(fuse.upstreamSourceKind).toBe('port')
+    expect(fuse.upstreamSourceKey).toBe('port:d-src:B+')
+    expect(fuse.upstreamLabel).toBe('BAT1.B+')
+    expect(circuit.rails[0].label).toBe('BAT1.B+')
+    expect(circuit.rails[0].sourceDevices[0].deviceTag).toBe('BAT1')
+    const edge = circuit.links.find((link) => link.kind === 'supply' && link.to.key === 'fuse:f-1:in')
+    expect(edge?.from.kind).toBe('port')
+    expect(edge?.from.key).toBe('port:d-src:B+')
+    expect(edge?.from.deviceId).toBe('d-src')
+    expect(edge?.from.portId).toBe('B+')
+  })
+
+  it('同网 supply 源端口兜底：保险丝 IN 孔绑了电源端口时自动认出上游', () => {
+    const harness = miniHarness()
+    const pin1 = harness.pins[0].configs['标准'][0] as unknown as Record<string, unknown>
+    pin1.fuse = 'f-1'
+    pin1.fuseTerminal = 'IN'
+    pin1.deviceId = 'd-src'
+    pin1.devicePort = 'B+'
+    const electrical = buildElectricalModel({
+      harness,
+      wires: emptyWireDoc,
+      power: miniPower(),
+      devices: [sourceDevice]
+    })
+    const circuit = buildDeviceCircuit(electrical)
+    const fuse = circuit.fuses[0]
+    expect(fuse.upstreamSourceKind).toBe('net')
+    expect(fuse.upstreamSourceKey).toBe('port:d-src:B+')
+    expect(fuse.upstreamLabel).toBe('BAT1.B+')
+  })
+
+  it('fuseBox 槽位端口优先于盒内馈电上游，并提示来源不同', () => {
+    const fb = miniDevice('d-fb', 'FB1', {
+      kind: 'fuseBox',
+      boxId: 'b-1',
+      ports: [{ id: 'P1', name: '槽3进线', role: 'supply', slot: '3' }],
+      links: [],
+      positions: []
+    })
+    const power = miniPower({
+      boxes: [{ id: 'b-1', code: 'IP-1', name: '前舱盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' }]
+    })
+    power.fuses[0].fuse.boxId = 'b-1'
+    power.fuses[0].fuse.slot = '3'
+    power.fuses[0].fuse.feed = 'BAT'
+    const electrical = buildElectricalModel({
+      harness: miniHarness(),
+      wires: emptyWireDoc,
+      power,
+      devices: [sourceDevice, fb]
+    })
+    const circuit = buildDeviceCircuit(electrical)
+    const fuse = circuit.fuses[0]
+    expect(fuse.upstreamSourceKind).toBe('slot')
+    expect(fuse.upstreamSourceKey).toBe('port:d-fb:P1')
+    expect(fuse.upstreamLabel).toBe('FB1.P1')
+    expect(fuse.upstreamNote).toContain('来源不同')
+    const edge = circuit.links.find((link) => link.kind === 'supply' && link.to.key === 'fuse:f-1:in')
+    expect(edge?.from.kind).toBe('port')
+    expect(edge?.from.deviceId).toBe('d-fb')
+  })
+
+  it('盒内馈电显式上游端口解析到器件端口', () => {
+    const power = miniPower({
+      boxes: [
+        {
+          id: 'b-1',
+          code: 'IP-1',
+          name: '前舱盒',
+          supply: 'BAT',
+          feeds: [{ code: 'BAT', upstream: 'BAT', upstreamPort: 'd-src:B+' }],
+          remark: ''
+        }
+      ]
+    })
+    power.fuses[0].fuse.boxId = 'b-1'
+    power.fuses[0].fuse.slot = '3'
+    power.fuses[0].fuse.feed = 'BAT'
+    const electrical = buildElectricalModel({
+      harness: miniHarness(),
+      wires: emptyWireDoc,
+      power,
+      devices: [sourceDevice]
+    })
+    const circuit = buildDeviceCircuit(electrical)
+    const feed = circuit.boxes[0].feeds[0]
+    expect(feed.sourceKind).toBe('port')
+    expect(feed.upstreamKind).toBeUndefined()
+    expect(feed.sourcePortLabel).toBe('BAT1.B+')
+    expect(feed.upstreamLabel).toBe('BAT1.B+')
+    expect(circuit.fuses[0].upstreamSourceKind).toBe('feed-port')
+    expect(circuit.fuses[0].upstreamLabel).toBe('BAT1.B+')
+  })
+})

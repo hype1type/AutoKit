@@ -279,11 +279,22 @@ function apply(next: PowerDoc): void {
   }
 }
 
+/** 首屏拉器件清单（上游端口下拉要用）；读不到不挡电源页，只是端口下拉为空。 */
+async function loadDevices(): Promise<DeviceRow[]> {
+  try {
+    return await listDevices()
+  } catch {
+    return []
+  }
+}
+
 async function load(): Promise<void> {
   if (busy.value) return
   busy.value = true
   try {
-    apply(await harnessPower())
+    const [next, devices] = await Promise.all([harnessPower(), loadDevices()])
+    wireDevices.value = devices
+    apply(next)
   } catch (err) {
     toastError(err, '读电源分配')
   } finally {
@@ -708,6 +719,7 @@ onMounted(async () => {
         :members="selectedMembers"
         :boxes="boxes"
         :fuses="fuses"
+        :devices="wireDevices"
         :duplicate="selectedFuseDup"
         @patch-fuse="patchFuse"
         @delete="onDeleteFuse"
@@ -732,6 +744,7 @@ onMounted(async () => {
       v-model="showBoxes"
       :boxes="boxes"
       :fuses="fuses"
+      :devices="wireDevices"
       @add="addBox"
       @patch="patchBox"
       @remove="removeBox"
