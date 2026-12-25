@@ -19,6 +19,7 @@ function pageTone(kind: string): string {
   if (kind === 'power') return p.value.warn
   if (kind === 'ground') return p.value.ok
   if (kind === 'connector') return p.value.junction
+  if (kind === 'logical') return p.value.dark ? '#c4b5fd' : '#7c3aed'
   return p.value.accent
 }
 

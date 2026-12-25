@@ -76,6 +76,7 @@ function iconKind(symbol: FunctionalSymbol): 'connector' | 'relay' | 'switch' | 
   if (symbol.kind === 'connector') return 'connector'
   if (symbol.kind === 'fuse') return 'fuse'
   if (symbol.kind === 'ground') return 'ground'
+  if (symbol.kind === 'logical') return 'connector'
   if (symbol.subtitle.includes('继电器')) return 'relay'
   if (symbol.subtitle.includes('开关')) return 'switch'
   if (symbol.subtitle.includes('fuseBox')) return 'fuse'
@@ -86,6 +87,7 @@ function pageTone(kind: string): string {
   if (kind === 'power') return p.value.warn
   if (kind === 'ground') return p.value.ok
   if (kind === 'connector') return p.value.muted
+  if (kind === 'logical') return p.value.dark ? '#c4b5fd' : '#7c3aed'
   return p.value.accent
 }
 

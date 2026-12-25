@@ -47,7 +47,7 @@ export interface BoardGeometry {
 
 export interface RenderedBoardEdge {
   key: string
-  kind: 'wire' | 'supply' | 'ground'
+  kind: 'wire' | 'supply' | 'ground' | 'logical'
   wireId: string
   fromKey: string
   toKey: string

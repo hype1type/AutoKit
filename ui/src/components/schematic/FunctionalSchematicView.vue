@@ -239,6 +239,7 @@ function pageTone(kind: string): string {
   if (kind === 'power') return p.value.warn
   if (kind === 'ground') return p.value.ok
   if (kind === 'connector') return p.value.junction
+  if (kind === 'logical') return p.value.dark ? '#c4b5fd' : '#7c3aed'
   return p.value.accent
 }
 
@@ -252,6 +253,7 @@ function pageKindText(kind: string): string {
   if (kind === 'power') return '电源'
   if (kind === 'ground') return '搭铁'
   if (kind === 'connector') return '针脚表'
+  if (kind === 'logical') return '显式导线'
   return '信号'
 }
 

@@ -25,8 +25,8 @@ const MAX_ROWS_PER_PAGE = 46
 const MAX_ROWS_PER_CARD = 36
 const MAX_CONNECTORS_PER_PINOUT_PAGE = 5
 
-export type FunctionalPageKind = 'power' | 'ground' | 'module' | 'connector'
-export type FunctionalSymbolKind = 'connector' | 'device' | 'fuse' | 'ground'
+export type FunctionalPageKind = 'power' | 'ground' | 'logical' | 'module' | 'connector'
+export type FunctionalSymbolKind = 'connector' | 'device' | 'fuse' | 'ground' | 'logical'
 
 export interface FunctionalRow {
   label: string
@@ -206,16 +206,40 @@ function modulePages(model: ElectricalModel, netMap: Map<string, ElectricalNet>)
       symbols.push({ id: `conn:${connector.id}`, kind: 'connector', title: connector.code, subtitle: sub, rows })
     }
     // 带功能定义的器件在模块页单独画一张功能卡（端口 → 绑定孔位所在网络）
+    const allEndpoints = model.nets.flatMap((net) => net.endpoints)
+    const portEndKey = (deviceId: string, portId: string): string => `port:${deviceId}:${portId}`
     for (const device of model.devices) {
       if (!device.functional?.kind) continue
       const ports = device.functional.ports ?? []
       const rows: FunctionalRow[] = []
       for (const port of ports) {
-        const endpoint = model.nets
-        .flatMap((net) => net.endpoints)
-        .find((item) => item.kind === 'pin' && item.deviceId === device.id && item.devicePort === port.id)
-        const net = endpoint?.netId ? netMap.get(endpoint.netId) : undefined
-        rows.push(netRow(port.id, port.name || port.role || '', endpoint ? `${port.role || ''} · 绑定 ${endpoint.label}` : port.role || '未绑定孔位', net))
+        const endpoint = allEndpoints.find(
+          (item) => item.kind === 'pin' && item.deviceId === device.id && item.devicePort === port.id
+        )
+        const portEndpoint = allEndpoints.find(
+          (item) => item.kind === 'devicePort' && item.key === portEndKey(device.id, port.id)
+        )
+        const net = netMap.get(portEndpoint?.netId || endpoint?.netId || '')
+        const wireCodes = (model.logicalWires ?? [])
+          .filter(
+            (wire) =>
+              (wire.fromDevice === device.id && wire.fromPort === port.id) ||
+              (wire.toDevice === device.id && wire.toPort === port.id)
+          )
+          .map((wire) => wire.code || wire.id)
+          .filter(Boolean)
+        const detail = [
+          port.role || '',
+          endpoint ? `绑定 ${endpoint.label}` : '',
+          wireCodes.length ? `显式导线 ${wireCodes.join('/')}` : ''
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        const row = netRow(port.id, port.name || port.role || '', detail || '未绑定孔位', net)
+        for (const code of wireCodes) {
+          if (!row.wires.includes(code)) row.wires.push(code)
+        }
+        rows.push(row)
       }
       if (rows.length === 0) continue
       symbols.push({
@@ -237,6 +261,46 @@ function modulePages(model: ElectricalModel, netMap: Map<string, ElectricalNet>)
   }
   pages.sort((a, b) => a.id.localeCompare(b.id, 'zh-Hans-CN'))
   return pages
+}
+
+/** 显式逻辑导线单独成页：每条线一张卡，列出起点 / 终点端口与所在网络标号。 */
+function logicalPages(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawPage[] {
+  const wires = model.logicalWires ?? []
+  if (wires.length === 0) return []
+  const deviceMap = new Map(model.devices.map((item) => [item.id, item]))
+  const endpoints = model.nets.flatMap((net) => net.endpoints)
+  const portLabel = (deviceId: string, portId: string): string =>
+    `${deviceMap.get(deviceId)?.tag || deviceId}.${portId}`
+  const netOf = (deviceId: string, portId: string): ElectricalNet | undefined => {
+    const endpoint = endpoints.find(
+      (item) => item.kind === 'devicePort' && item.key === `port:${deviceId}:${portId}`
+    )
+    return endpoint?.netId ? netMap.get(endpoint.netId) : undefined
+  }
+  const symbols: RawSymbol[] = wires.map((wire) => {
+    const code = wire.code || wire.id
+    const fromName = deviceMap.get(wire.fromDevice)?.name || ''
+    const toName = deviceMap.get(wire.toDevice)?.name || ''
+    return {
+      id: `logical:${wire.id || code}`,
+      kind: 'logical',
+      title: code,
+      subtitle: ['显式逻辑导线', wire.remark].filter(Boolean).join(' · '),
+      rows: [
+        netRow('起点', portLabel(wire.fromDevice, wire.fromPort), fromName, netOf(wire.fromDevice, wire.fromPort)),
+        netRow('终点', portLabel(wire.toDevice, wire.toPort), toName, netOf(wire.toDevice, wire.toPort))
+      ]
+    }
+  })
+  return [
+    {
+      id: 'logical',
+      title: '显式逻辑导线',
+      subtitle: '器件端口之间的显式逻辑连接 · 两端直接并网',
+      kind: 'logical',
+      symbols
+    }
+  ]
 }
 
 function connectorPinoutPages(model: ElectricalModel, netMap: Map<string, ElectricalNet>): RawPage[] {
@@ -375,6 +439,7 @@ export function planFunctionalPages(model: ElectricalModel): FunctionalPagePlan 
       symbols: groundSymbolsList
     })
   }
+  raw.push(...logicalPages(model, netMap))
   raw.push(...modulePages(model, netMap))
   raw.push(...connectorPinoutPages(model, netMap))
 

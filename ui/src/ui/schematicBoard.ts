@@ -5,6 +5,7 @@ import type {
   DeviceFunctional,
   DeviceRow,
   HarnessDoc,
+  LogicalWireRow,
   PinRow,
   PinSetRow,
   PowerDoc,
@@ -113,7 +114,7 @@ export interface BoardWire {
 
 export interface BoardLink {
   id: string
-  kind: 'supply' | 'ground'
+  kind: 'supply' | 'ground' | 'logical'
   from: BoardEnd
   to: BoardEnd
   label: string
@@ -161,6 +162,8 @@ export interface BoardInput {
   symbols?: SymbolDef[]
   /** 已算好的统一电气连通模型；不传时内部只算一次，避免各视图各推一遍。 */
   electrical?: ElectricalModel
+  /** 显式逻辑导线（`electrical` 未带时兜底）；画成 `logical` 归属线。 */
+  logicalWires?: LogicalWireRow[]
 }
 
 function defaultPins(set: PinSetRow): PinRow[] {
@@ -228,8 +231,9 @@ function boardNetsFromElectrical(
 
 export function buildBoardModel(input: BoardInput): BoardModel {
   const { harness, wires: wireDoc, power, devices, symbols = [] } = input
+  const logicalWires = input.electrical?.logicalWires ?? input.logicalWires ?? []
   const electrical =
-    input.electrical ?? buildElectricalModel({ harness, wires: wireDoc, power, devices })
+    input.electrical ?? buildElectricalModel({ harness, wires: wireDoc, power, devices, logicalWires })
   const deviceMap = new Map(devices.map((item) => [item.id, item]))
   const pinMap = new Map<string, PinRow>()
   const pinConnector = new Map<string, string>()
@@ -290,6 +294,22 @@ export function buildBoardModel(input: BoardInput): BoardModel {
     for (const end of [item.from, item.to]) {
       if (end.nodeKey.startsWith('conn:')) addUnique(connectorIds, end.nodeKey.slice(5))
       else if (end.nodeKey.startsWith('node:')) addUnique(spliceIds, end.nodeKey.slice(5))
+    }
+  }
+  // 显式逻辑导线落在孔位上的器件：即使这个接插件没有普通导线，也要画出来承载归属线。
+  const logicalPairs = new Set<string>()
+  for (const wire of logicalWires) {
+    logicalPairs.add(`${wire.fromDevice}:${wire.fromPort}`)
+    logicalPairs.add(`${wire.toDevice}:${wire.toPort}`)
+  }
+  if (logicalPairs.size > 0) {
+    for (const set of harness.pins) {
+      if (logicalPairs.size === 0) break
+      for (const pin of defaultPins(set)) {
+        if (pin.deviceId && pin.devicePort && logicalPairs.has(`${pin.deviceId}:${pin.devicePort}`)) {
+          addUnique(connectorIds, set.connector)
+        }
+      }
     }
   }
 
@@ -518,6 +538,61 @@ export function buildBoardModel(input: BoardInput): BoardModel {
         })
       }
     }
+  }
+
+  // 显式逻辑导线：器件功能端口 → 画板节点。
+  // 优先落到端口绑定的接插件节点；保险丝 / 配电盒类器件再退到对应保险丝节点。
+  const logicalEnd = (deviceId: string, portId: string): BoardEnd | null => {
+    for (const set of harness.pins) {
+      if (!nodeMap.has(connKey(set.connector))) continue
+      for (const pin of defaultPins(set)) {
+        if (pin.deviceId === deviceId && pin.devicePort === portId) {
+          return { nodeKey: connKey(set.connector), pin: pin.no }
+        }
+      }
+    }
+    const device = deviceMap.get(deviceId)
+    const fn = device?.functional
+    if (!fn) return null
+    if (fn.kind === 'fuseBox' && fn.boxId) {
+      for (const node of nodes) {
+        if (node.kind !== 'fuse') continue
+        const fuse = fuseMap.get(node.id)?.fuse
+        if (!fuse || fuse.boxId !== fn.boxId) continue
+        if (fuse.slot === portId || fuse.code === portId || fuse.id === portId) {
+          return { nodeKey: node.key }
+        }
+      }
+    }
+    if (fn.kind === 'fuse') {
+      const tag = (device?.tag || '').trim()
+      const hit = nodes.find((node) => node.kind === 'fuse' && tag && node.code === tag)
+      if (hit) return { nodeKey: hit.key }
+    }
+    return null
+  }
+  for (const wire of logicalWires) {
+    const from = logicalEnd(wire.fromDevice, wire.fromPort)
+    const to = logicalEnd(wire.toDevice, wire.toPort)
+    const code = (wire.code || wire.id || '').trim() || '显式导线'
+    if (!from || !to) {
+      issues.push({
+        id: `logical:${wire.id || code}:endpoint`,
+        severity: 'warn',
+        title: '显式导线端点没落到图上',
+        detail: `${code} 的起点或终点没有绑定可画的接插件孔 / 保险丝，A3 图纸与泳道里暂不绘制这条线`,
+        targetKind: 'node',
+        target: from?.nodeKey ?? to?.nodeKey ?? ''
+      })
+      continue
+    }
+    links.push({
+      id: `logical:${wire.id || code}`,
+      kind: 'logical',
+      from,
+      to,
+      label: wire.remark ? `${code} · ${wire.remark}` : code
+    })
   }
 
   // 2.2 功能回路校验：绑定悬空、功能定义自相矛盾、器件功能端口没绑孔。

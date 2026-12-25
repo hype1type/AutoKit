@@ -27,11 +27,13 @@ const emit = defineEmits<{
 const kindColor = computed(() => {
   if (props.edge.kind === 'supply') return props.palette.warn
   if (props.edge.kind === 'ground') return props.palette.ok
+  if (props.edge.kind === 'logical') return props.palette.dark ? '#c4b5fd' : '#7c3aed'
   return props.color || props.palette.wireFallback
 })
 const dash = computed(() => {
   if (props.edge.kind === 'supply') return '6 4'
   if (props.edge.kind === 'ground') return '2 4'
+  if (props.edge.kind === 'logical') return '10 4 2 4'
   return undefined
 })
 const active = computed(() => props.selected || props.focused)
@@ -54,7 +56,7 @@ const labelBaselines = computed(() =>
 const issueY = computed(
   () => props.edge.labelPoint.y - (showLabel.value ? labelHeight.value / 2 + 5 : 0)
 )
-const showLabel = computed(() => props.edge.kind === 'wire' && (props.labelVisible || active.value))
+const showLabel = computed(() => props.edge.kind === 'logical' || (props.edge.kind === 'wire' && (props.labelVisible || active.value)))
 const interactive = computed(() => props.edge.kind === 'wire')
 </script>
 
@@ -93,7 +95,7 @@ const interactive = computed(() => props.edge.kind === 'wire')
       :d="edge.d"
       fill="none"
       :stroke="issue ? palette.error : kindColor"
-      :stroke-width="selected ? 2.7 : active ? 2.2 : edge.kind === 'wire' ? 1.6 : 1.2"
+      :stroke-width="selected ? 2.7 : active ? 2.2 : edge.kind === 'wire' ? 1.6 : edge.kind === 'logical' ? 1.8 : 1.2"
       :stroke-dasharray="dash"
       stroke-linecap="round"
       stroke-linejoin="round"

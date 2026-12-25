@@ -51,7 +51,7 @@ function dedupe(points: BoardPoint[]): BoardPoint[] {
 
 export interface EdgeInput {
   key: string
-  kind: 'wire' | 'supply' | 'ground'
+  kind: 'wire' | 'supply' | 'ground' | 'logical'
   wireId: string
   from: BoardEnd
   to: BoardEnd

@@ -18,16 +18,21 @@ import { computed, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 
 import {
+  harnessLogicalWires,
   harnessPower,
+  listDevices,
   saveHarnessPower,
   type BoxRow,
+  type DeviceRow,
   type FuseRow,
   type FuseUseRow,
   type GroundRow,
   type GroundUseRow,
+  type LogicalWireRow,
   type PinUseRow,
   type PowerDoc
 } from '../api/harness'
+import LogicalWireDialog from '../components/schematic/LogicalWireDialog.vue'
 import PowerBoxDialog from '../components/power/PowerBoxDialog.vue'
 import PowerInspector from '../components/power/PowerInspector.vue'
 import PowerList from '../components/power/PowerList.vue'
@@ -74,6 +79,10 @@ const showBoxes = ref(false)
 const issuesExpanded = ref(false)
 /** 右栏检查器看的是哪一行；新加的行还没有 id，用 `index` 兜底定位。 */
 const picked = ref<{ kind: PowerTab; id: string; index: number } | null>(null)
+/** 显式逻辑导线入口：电源 / 保险丝 / 开关之间的逻辑连接在这里也能直接维护。 */
+const wireDialogOpen = ref(false)
+const wireDevices = ref<DeviceRow[]>([])
+const logicalWires = ref<LogicalWireRow[]>([])
 
 const problems = computed(() => doc.value?.problems ?? [])
 const unreadable = computed(() => doc.value?.unreadable ?? [])
@@ -279,6 +288,22 @@ async function load(): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+async function openWireDialog(): Promise<void> {
+  try {
+    const [devices, wires] = await Promise.all([listDevices(), harnessLogicalWires()])
+    wireDevices.value = devices
+    logicalWires.value = wires
+    wireDialogOpen.value = true
+  } catch (err) {
+    toastError(err, '读显式逻辑导线')
+  }
+}
+
+function onWiresSaved(saved: LogicalWireRow[]): void {
+  logicalWires.value = saved
+  toastOk('显式逻辑导线已保存')
 }
 
 async function save(): Promise<void> {
@@ -540,6 +565,7 @@ onMounted(async () => {
         <span v-if="dirty" class="pw-dirty"><i />有未保存的改动</span>
       </div>
       <span class="fill" />
+      <button type="button" class="pw-topbtn" :disabled="busy" @click="openWireDialog">显式逻辑导线</button>
       <button type="button" class="pw-topbtn" :disabled="busy" @click="load">
         <el-icon :class="{ spinning: busy }"><Refresh /></el-icon>
         <span>刷新</span>
@@ -680,6 +706,12 @@ onMounted(async () => {
       @add="addBox"
       @patch="patchBox"
       @remove="removeBox"
+    />
+    <LogicalWireDialog
+      v-model="wireDialogOpen"
+      :devices="wireDevices"
+      :wires="logicalWires"
+      @saved="onWiresSaved"
     />
   </div>
 </template>
