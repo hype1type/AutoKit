@@ -103,6 +103,11 @@ export interface CircuitBoxFeed {
   code: string
   upstream: string
   upstreamLabel: string
+  /** 上游来源类型（常量 / 保险丝 / 盒体 / 认不出）与跨盒引用到的盒 id。 */
+  upstreamKind?: 'constant' | 'fuse' | 'box' | 'unknown'
+  upstreamBoxId?: string
+  upstreamBoxCode?: string
+  upstreamFuseCode?: string
   /** 落在这路盒内母线上的保险丝 id。 */
   fuseIds: string[]
 }

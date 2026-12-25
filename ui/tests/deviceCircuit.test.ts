@@ -258,7 +258,7 @@ describe('器件原理图模型', () => {
     // 上游电源轨 → 保险丝 IN
     const railLink = circuit.links.find((link) => link.kind === 'supply' && link.to.key === 'fuse:f-1:in')
     expect(railLink).toBeTruthy()
-    expect(railLink!.from.label).toBe('BAT')
+    expect(railLink!.from.label).toBe('常电 BAT')
     expect(railLink!.detail).toContain('10A')
     expect(railLink!.detail).toContain('IP-1 / 3')
 
@@ -275,7 +275,7 @@ describe('器件原理图模型', () => {
 
     // 电源轨与搭铁汇总
     expect(circuit.rails).toHaveLength(1)
-    expect(circuit.rails[0].label).toBe('BAT')
+    expect(circuit.rails[0].label).toBe('常电 BAT')
     expect(circuit.rails[0].fuseIds).toEqual(['f-1'])
     const g1 = circuit.grounds.find((ground) => ground.code === 'G1')
     expect(g1!.uses[0].ports.map((port) => port.label)).toContain('L1.-')
@@ -495,9 +495,82 @@ describe('器件原理图模型', () => {
     expect(box.feeds.map((feed) => feed.fuseIds)).toEqual([['f-bat'], ['f-ig'], ['f-acc']])
     expect(box.unmatchedFuseIds).toEqual(['f-miss'])
     // 三路各自在对应电源轨下，F04 没有馈电所以按自己的上游 KL15 单独成轨
-    expect(circuit.rails.map((rail) => rail.label).sort()).toEqual(['ACC', 'BAT', 'IG', 'KL15'])
-    expect(circuit.rails.find((rail) => rail.label === 'IG')!.fuseIds).toEqual(['f-ig'])
+    expect(circuit.rails.map((rail) => rail.label).sort()).toEqual(['KL15', '常电 BAT', '点火 IG', '附件 ACC'])
+    expect(circuit.rails.find((rail) => rail.label === '点火 IG')!.fuseIds).toEqual(['f-ig'])
     expect(circuit.issues.some((issue) => issue.title === '保险丝对不上盒内馈电')).toBe(true)
+  })
+
+  it('跨盒馈电能识别上游保险丝与盒体，不把内部 id 当显示名', () => {
+    const harness: HarnessDoc = {
+      id: 'h-cross',
+      code: 'HX-CROSS',
+      name: '跨盒馈电测试',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const power: PowerDoc = {
+      fuses: [
+        {
+          fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-1', slot: '1', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: ['F01', '常电 BAT'],
+          sourceText: '常电 BAT',
+          overload: false
+        },
+        {
+          fuse: { id: 'f-2', code: 'F02', ratingMa: 10000, kind: '片式', upstream: 'f-1', place: '', boxId: 'b-2', slot: '1', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: ['F02', 'F01'],
+          sourceText: '上游 F01',
+          overload: false
+        }
+      ],
+      grounds: [],
+      boxes: [
+        { id: 'b-1', code: 'FB-1', name: '主配电盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' },
+        {
+          id: 'b-2',
+          code: 'FB-2',
+          name: '副配电盒',
+          supply: 'f-1',
+          feeds: [
+            { code: 'BAT', upstream: 'f-1' },
+            { code: 'IG', upstream: 'b-1' },
+            { code: 'ACC', upstream: 'IG' }
+          ],
+          remark: ''
+        }
+      ],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const electrical = buildElectricalModel({ harness, wires, power, devices: [] })
+    const circuit = buildDeviceCircuit(electrical)
+    const second = circuit.boxes.find((box) => box.id === 'b-2')!
+    expect(second.feeds.map((feed) => feed.upstreamLabel)).toEqual([
+      '上游保险丝 F01（FB-1）',
+      '上游盒体 FB-1',
+      '点火 IG'
+    ])
+    expect(second.feeds[0]).toMatchObject({ upstreamKind: 'fuse', upstreamBoxId: 'b-1', upstreamBoxCode: 'FB-1', upstreamFuseCode: 'F01' })
+    expect(second.feeds[1]).toMatchObject({ upstreamKind: 'box', upstreamBoxId: 'b-1', upstreamBoxCode: 'FB-1' })
+    expect(second.feeds[0].fuseIds).toEqual(['f-2'])
+    const crossRail = circuit.rails.find((rail) => rail.label === '上游保险丝 F01（FB-1）')
+    expect(crossRail?.fuseIds).toEqual(['f-2'])
   })
 })
 

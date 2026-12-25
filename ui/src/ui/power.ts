@@ -301,11 +301,76 @@ export function resolveFuseBoxFeed(
   return matches.length === 1 ? matches[0] : null
 }
 
+/** 一路馈电上游解析后的展示信息。 */
+export interface FeedUpstreamRef {
+  kind: 'constant' | 'fuse' | 'box' | 'unknown'
+  raw: string
+  label: string
+  fuseId?: string
+  fuseCode?: string
+  boxId?: string
+  boxCode?: string
+}
+
+/**
+ * 把馈电 / 保险丝的上游写法解析成看得懂的来源，规则与后端一致：
+ * 常量优先；否则先认保险丝（id 或编号），再认配电盒（id 或编号）。
+ * 上游是别的盒里的保险丝时，同时带上那只盒的 id / 编号，方便界面画出跨盒关系。
+ */
+export function resolveFeedUpstream(
+  raw: string,
+  boxes: ReadonlyArray<{ id: string; code: string }>,
+  fuses: ReadonlyArray<{ id: string; code: string; boxId?: string; place?: string }>
+): FeedUpstreamRef {
+  const text = (raw ?? '').trim()
+  if (!text) return { kind: 'unknown', raw: '', label: '未填' }
+  const upper = text.toUpperCase()
+  const constants: Record<string, string> = {
+    BAT: '常电 BAT',
+    IG: '点火 IG',
+    ACC: '附件 ACC'
+  }
+  if (constants[upper]) {
+    return { kind: 'constant', raw: text, label: constants[upper] }
+  }
+  const fuse = fuses.find((item) => item.id === text) ??
+    fuses.find((item) => !!item.code.trim() && item.code.trim().toLowerCase() === text.toLowerCase())
+  if (fuse) {
+    const owner = fuse.boxId
+      ? boxes.find((box) => box.id === fuse.boxId)
+      : boxes.find((box) => !!box.code.trim() && !!fuse.place?.trim() && box.code.trim().toLowerCase() === fuse.place.trim().toLowerCase())
+    const code = fuse.code.trim() || fuse.id
+    return {
+      kind: 'fuse',
+      raw: text,
+      label: `上游保险丝 ${code}${owner?.code ? `（${owner.code}）` : ''}`,
+      fuseId: fuse.id,
+      fuseCode: code,
+      boxId: owner?.id,
+      boxCode: owner?.code
+    }
+  }
+  const box = boxes.find((item) => item.id === text) ??
+    boxes.find((item) => !!item.code.trim() && item.code.trim().toLowerCase() === text.toLowerCase())
+  if (box) {
+    return {
+      kind: 'box',
+      raw: text,
+      label: `上游盒体 ${box.code.trim() || box.id}`,
+      boxId: box.id,
+      boxCode: box.code.trim() || box.id
+    }
+  }
+  return { kind: 'unknown', raw: text, label: text }
+}
+
 /** 一路馈电上游的显示写法。 */
-export function feedUpstreamText(feed: BoxFeedRow, fuses: FuseRow[]): string {
-  const raw = (feed.upstream ?? '').trim()
-  if (!raw) return '未填'
-  return sourceText(raw, fuses)
+export function feedUpstreamText(
+  feed: BoxFeedRow,
+  fuses: FuseRow[],
+  boxes: BoxRow[] = []
+): string {
+  return resolveFeedUpstream(feed.upstream ?? '', boxes, fuses).label
 }
 
 /**

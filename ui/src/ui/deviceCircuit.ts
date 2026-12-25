@@ -12,6 +12,7 @@ import type { FunctionalPort } from '../api/harness'
 import type { ElectricalModel } from './electricalModel'
 import { devicePortKey } from './electricalModel'
 import { functionalKindLabel, functionalProblems } from './deviceFunctional'
+import { resolveFeedUpstream } from './power'
 import type {
   CircuitBox,
   CircuitBoxFeed,
@@ -28,9 +29,11 @@ import type {
   DeviceCircuitModel
 } from './deviceCircuitTypes'
 import {
+  buildCircuitBoxes,
   buildCircuitLinks,
   buildInternalEdges,
   formatRating,
+  makeCircuitBoxFeed,
   roleLabelOf,
   summarizeNet,
   type DeviceLite,
@@ -217,23 +220,12 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   }
 
   // ---- 配电盒 / 多路盒内馈电（虚拟母线） ----
-  const boxes: CircuitBox[] = model.boxes.map((box) => ({
-    id: box.id,
-    code: box.code || box.id,
-    name: box.name || '',
-    feeds: (box.feeds ?? []).map((feed) => ({
-      code: feed.code,
-      upstream: feed.upstream,
-      upstreamLabel: feed.upstream || '未填',
-      fuseIds: []
-    })),
-    unmatchedFuseIds: []
-  }))
+  const boxes: CircuitBox[] = buildCircuitBoxes(model.boxes, model.fuses)
   const boxById = new Map(boxes.map((box) => [box.id, box]))
 
   // ---- 保险丝与电源链路 ----
   const fuses: CircuitFuse[] = []
-  const railsMap = new Map<string, { fuseIds: string[] }>()
+  const railsMap = new Map<string, { fuseIds: string[]; label: string }>()
   for (const fuse of model.fuses) {
     const box = fuse.boxId ? boxById.get(fuse.boxId) : undefined
     const feedCode = (fuse.feedCode || '').trim()
@@ -258,6 +250,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       })
     }
     const upstream = fuse.upstream || '未标注上游'
+    const upstreamInfo = resolveFeedUpstream(fuse.upstream || '', model.boxes, model.fuses)
     const inPins = new Set<string>()
     const inWires = new Set<string>()
     for (const netId of fuse.inNetIds) {
@@ -270,7 +263,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       id: fuse.id,
       code: fuse.code,
       upstream: fuse.upstream,
-      upstreamLabel: upstream,
+      upstreamLabel: fuse.upstream ? upstreamInfo.label : '未标注上游',
       rating: formatRating(fuse.ratingMa),
       boxId: fuse.boxId,
       boxCode: fuse.boxCode,
@@ -288,12 +281,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
           (item) => item.code.toLowerCase() === feedCode.toLowerCase()
         )
         if (!feed) {
-          feed = {
-            code: feedCode,
-            upstream: feedUpstream,
-            upstreamLabel: feedUpstream || '未填',
-            fuseIds: []
-          }
+          feed = makeCircuitBoxFeed(feedCode, feedUpstream, model.boxes, model.fuses)
           box.feeds.push(feed)
         }
         feed.fuseIds.push(fuse.id)
@@ -309,7 +297,10 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
 
     // 归属了盒内馈电的保险丝跟随该路的实际上游；老数据 / 未归属仍按 fuse.upstream。
     const railKey = feedUpstream || upstream
-    const rail = railsMap.get(railKey) ?? { fuseIds: [] }
+    const rail = railsMap.get(railKey) ?? {
+      fuseIds: [],
+      label: resolveFeedUpstream(railKey, model.boxes, model.fuses).label
+    }
     rail.fuseIds.push(fuse.id)
     railsMap.set(railKey, rail)
   }
@@ -331,7 +322,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
         }
       }
     }
-    rails.push({ id: `rail:${upstream}`, label: upstream, sourceDevices, fuseIds: info.fuseIds })
+    rails.push({ id: `rail:${upstream}`, label: info.label, sourceDevices, fuseIds: info.fuseIds })
   }
   rails.sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
 

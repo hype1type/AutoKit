@@ -20,6 +20,7 @@ import {
   nextGroundCode,
   overloadTone,
   parseAmp,
+  resolveFeedUpstream,
   sourceOptions,
   sourceText
 } from '../src/ui/power'
@@ -225,5 +226,42 @@ describe('搭铁点的固定形式（§49）', () => {
 
   it('新加一个接地点默认是螺栓搭铁', () => {
     expect(emptyGround([]).mount).toBe('螺栓搭铁')
+  })
+})
+
+describe('馈电上游显示', () => {
+  const boxes = [
+    { id: 'b-1', code: 'FB-1' },
+    { id: 'b-2', code: 'FB-2' }
+  ]
+  const fuses = [fuse({ id: 'f-1', code: 'F01', boxId: 'b-1' })]
+
+  it('常量、保险丝、盒体和未知来源各自给出可读文案', () => {
+    expect(resolveFeedUpstream('bat', boxes, fuses)).toMatchObject({
+      kind: 'constant',
+      label: '常电 BAT'
+    })
+    expect(resolveFeedUpstream('f-1', boxes, fuses)).toMatchObject({
+      kind: 'fuse',
+      label: '上游保险丝 F01（FB-1）',
+      fuseId: 'f-1',
+      fuseCode: 'F01',
+      boxId: 'b-1',
+      boxCode: 'FB-1'
+    })
+    expect(resolveFeedUpstream('fb-2', boxes, fuses)).toMatchObject({
+      kind: 'box',
+      label: '上游盒体 FB-2',
+      boxId: 'b-2',
+      boxCode: 'FB-2'
+    })
+    expect(resolveFeedUpstream('不在册', boxes, fuses)).toMatchObject({
+      kind: 'unknown',
+      label: '不在册'
+    })
+    expect(resolveFeedUpstream('', boxes, fuses)).toMatchObject({
+      kind: 'unknown',
+      label: '未填'
+    })
   })
 })

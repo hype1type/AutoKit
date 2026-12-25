@@ -7,7 +7,10 @@ import type { DeviceFunctional, FunctionalPort } from '../api/harness'
 import type { ElectricalNet } from './electricalModel'
 import { devicePortKey } from './electricalModel'
 import { PORT_ROLES } from './deviceFunctional'
+import { resolveFeedUpstream } from './power'
 import type {
+  CircuitBox,
+  CircuitBoxFeed,
   CircuitDevice,
   CircuitFuse,
   CircuitGround,
@@ -292,4 +295,41 @@ export function buildCircuitLinks(input: {
   }
 
   return links
+}
+
+type UpstreamBox = { id: string; code: string; name?: string; feeds?: Array<{ code: string; upstream: string }> }
+type UpstreamFuse = { id: string; code: string; boxId?: string; place?: string }
+
+/** 一路盒内馈电的电路节点：把上游内部 id 翻成人能读的来源。 */
+export function makeCircuitBoxFeed(
+  code: string,
+  upstream: string,
+  boxes: ReadonlyArray<UpstreamBox>,
+  fuses: ReadonlyArray<UpstreamFuse>
+): CircuitBoxFeed {
+  const info = resolveFeedUpstream(upstream, boxes, fuses)
+  return {
+    code,
+    upstream,
+    upstreamLabel: info.label,
+    upstreamKind: info.kind,
+    upstreamBoxId: info.boxId,
+    upstreamBoxCode: info.boxCode,
+    upstreamFuseCode: info.fuseCode,
+    fuseIds: []
+  }
+}
+
+/** 配电盒 / 盒内多路馈电（虚拟母线）节点；`unmatchedFuseIds` 由调用方挂上。 */
+export function buildCircuitBoxes(
+  rawBoxes: ReadonlyArray<UpstreamBox>,
+  fuses: ReadonlyArray<UpstreamFuse>
+): CircuitBox[] {
+  return rawBoxes.map((box) => ({
+    id: box.id,
+    code: box.code || box.id,
+    name: box.name || '',
+    feeds: (box.feeds ?? []).map((feed) => makeCircuitBoxFeed(feed.code, feed.upstream, rawBoxes, fuses)),
+    unmatchedFuseIds: []
+  }))
 }
