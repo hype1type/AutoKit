@@ -1,0 +1,331 @@
+/**
+ * 器件级原理图模型：从电气连通模型再往前一步，把「器件功能端口」当成正式节点，
+ * 把端口之间的物理网络、电源 → 保险丝 → 下游网络、搭铁，以及器件内部导通规则
+ * （开关档位、继电器线圈/触点、保险丝 IN→OUT、二极管 A→K）整理成可渲染的图数据。
+ *
+ * 这一层不改后端存储，也不把内部导通强行并进物理网络：物理网络仍由
+ * `buildElectricalModel` 的并查集决定，内部导通只表达「满足条件时这两个端口会通」。
+ * 数据类型在 `deviceCircuitTypes.ts`，网络摘要 / 内部导通 / 连接关系在 `deviceCircuitParts.ts`。
+ */
+
+import type { FunctionalPort } from '../api/harness'
+import type { ElectricalModel } from './electricalModel'
+import { devicePortKey } from './electricalModel'
+import { functionalKindLabel, functionalProblems } from './deviceFunctional'
+import type {
+  CircuitDevice,
+  CircuitFuse,
+  CircuitFuseDownstream,
+  CircuitGround,
+  CircuitGroundUse,
+  CircuitIssue,
+  CircuitNet,
+  CircuitPort,
+  CircuitPortPeer,
+  CircuitRail,
+  DeviceCircuitModel
+} from './deviceCircuitTypes'
+import {
+  buildCircuitLinks,
+  buildInternalEdges,
+  formatRating,
+  roleLabelOf,
+  summarizeNet,
+  type DeviceLite,
+  type NetSummary
+} from './deviceCircuitParts'
+
+export * from './deviceCircuitTypes'
+
+export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
+  const deviceById = new Map<string, DeviceLite>()
+  for (const item of model.devices) {
+    deviceById.set(item.id, {
+      id: item.id,
+      tag: item.tag,
+      name: item.name,
+      category: item.category,
+      functional: item.functional
+    })
+  }
+
+  const portNameByKey = new Map<string, string>()
+  for (const device of model.devices) {
+    for (const port of device.functional?.ports ?? []) {
+      portNameByKey.set(devicePortKey(device.id, port.id), port.name || port.id)
+    }
+  }
+
+  const netSummaries: NetSummary[] = model.nets.map((net) => summarizeNet(net, deviceById, portNameByKey))
+  const netSummaryById = new Map<string, NetSummary>()
+  for (const summary of netSummaries) netSummaryById.set(summary.net.id, summary)
+
+  // 端口 → 所在网络（同一个端口出现在多张网里时，合并字段并保留所有孔/线）
+  const portNetByKey = new Map<string, { summary: NetSummary }>()
+  for (const summary of netSummaries) {
+    for (const port of summary.ports) {
+      if (!portNetByKey.has(port.key)) portNetByKey.set(port.key, { summary })
+    }
+  }
+
+  const nets: CircuitNet[] = netSummaries.map((item) => ({
+    id: item.net.id,
+    label: item.net.label,
+    kind: item.net.kind,
+    pins: item.pins,
+    wires: item.wires,
+    ports: item.ports.map((port) => ({
+      key: port.key,
+      label: `${port.deviceTag}.${port.portId}`,
+      deviceId: port.deviceId,
+      deviceTag: port.deviceTag,
+      portId: port.portId,
+      portName: port.portName
+    })),
+    fuseCodes: item.fuseCodes,
+    groundCodes: item.groundCodes
+  }))
+
+  // 器件集合：有功能定义、或至少有一个端口被孔位绑定的器件才进入器件原理图
+  const boundPortIds = new Set<string>(portNetByKey.keys())
+  const devices: CircuitDevice[] = []
+  const issues: CircuitIssue[] = []
+  let issueSeq = 0
+  const addIssue = (severity: 'warn' | 'error', title: string, detail: string, deviceId?: string) => {
+    issueSeq += 1
+    issues.push({ id: `issue-${issueSeq}`, severity, title, detail, deviceId })
+  }
+
+  for (const device of model.devices) {
+    const fn = device.functional
+    const kind = fn?.kind || ''
+    const definedPorts = fn?.ports ?? []
+    const extraPortIds: string[] = []
+    for (const key of boundPortIds) {
+      if (!key.startsWith(`port:${device.id}:`)) continue
+      const portId = key.slice(`port:${device.id}:`.length)
+      if (!definedPorts.some((port) => port.id === portId) && !extraPortIds.includes(portId)) extraPortIds.push(portId)
+    }
+    const participates = !!kind || extraPortIds.length > 0
+    if (!participates) continue
+
+    const ports: CircuitPort[] = []
+    const basePorts: FunctionalPort[] = [...definedPorts]
+    for (const portId of extraPortIds) {
+      basePorts.push({ id: portId, name: '未定义端口', role: '' })
+    }
+    const portIds = new Set(basePorts.map((port) => port.id))
+    for (const port of basePorts) {
+      const key = devicePortKey(device.id, port.id)
+      portNameByKey.set(key, port.name || port.id)
+      const summary = portNetByKey.get(key)?.summary
+      const net = summary?.net
+      const peers: CircuitPortPeer[] = []
+      if (summary) {
+        for (const peer of summary.ports) {
+          if (peer.key === key) continue
+          peers.push({
+            key: peer.key,
+            label: `${peer.deviceTag}.${peer.portId}`,
+            deviceId: peer.deviceId,
+            deviceTag: peer.deviceTag,
+            portId: peer.portId,
+            portName: peer.portName
+          })
+        }
+      }
+      const pins = summary?.pins ?? []
+      const wires = summary?.wires ?? []
+      const fuseCodes = summary?.fuseCodes ?? []
+      const groundCodes = summary?.groundCodes ?? []
+      ports.push({
+        id: port.id,
+        key,
+        label: `${device.tag || device.id}.${port.id}`,
+        name: port.name || port.id,
+        role: port.role || '',
+        roleLabel: roleLabelOf(port.role || ''),
+        netId: net?.id || '',
+        netLabel: net?.label || '',
+        netKind: net?.kind || '',
+        pins,
+        wires,
+        fuseCodes,
+        groundCodes,
+        peers,
+        bound: !!net,
+        connected: peers.length > 0 || wires.length > 0 || fuseCodes.length > 0 || groundCodes.length > 0
+      })
+    }
+
+    const internalEdges = buildInternalEdges(device, kind, basePorts, portIds)
+    devices.push({
+      id: device.id,
+      tag: device.tag || device.id,
+      name: device.name,
+      category: device.category,
+      functionalKind: kind,
+      functionalLabel: kind ? functionalKindLabel(kind) : '未定义功能',
+      ports,
+      internalEdges,
+      boundCount: ports.filter((port) => port.bound).length,
+      connectedCount: ports.filter((port) => port.connected).length
+    })
+
+    if (fn) {
+      for (const problem of functionalProblems(fn)) {
+        addIssue('warn', '器件功能定义有问题', `${device.tag || device.id} ${device.name}：${problem}`, device.id)
+      }
+    }
+    if (!kind) {
+      addIssue('warn', '器件未定义功能', `${device.tag || device.id} ${device.name} 被孔位绑定，但没有功能类型；端口连接只能按孔位显示。`, device.id)
+    } else if (kind !== 'fuseBox' && kind !== 'module' && definedPorts.length === 0) {
+      addIssue('warn', '器件没有功能端口', `${device.tag || device.id} ${device.name} 已定义为${functionalKindLabel(kind)}，但没有配置对外端口。`, device.id)
+    }
+    const unboundPorts = ports.filter((port) => !port.bound)
+    if (unboundPorts.length > 0) {
+      const preview = unboundPorts.slice(0, 6).map((port) => port.label).join('、')
+      const more = unboundPorts.length > 6 ? ` 等 ${unboundPorts.length} 个端口` : ''
+      addIssue(
+        'warn',
+        '端口未绑定孔位',
+        `${device.tag || device.id} ${device.name}：${preview}${more}还没有在孔位表里绑定，原理图上无法接线。`,
+        device.id
+      )
+    }
+    for (const port of ports) {
+      if (port.bound && !port.connected) {
+        addIssue(
+          'warn',
+          '端口悬空',
+          `${port.label} 已绑定孔位（${port.pins.join('、') || '无孔号'}），但没有导线、保险丝或搭铁连接。`,
+          device.id
+        )
+      }
+    }
+  }
+
+  // 孔位绑定了不存在的器件
+  for (const summary of netSummaries) {
+    for (const port of summary.ports) {
+      if (!deviceById.has(port.deviceId)) {
+        addIssue('error', '孔位指向不存在的器件', `孔位绑定了器件 id「${port.deviceId}」的端口 ${port.portId}，但器件清单里找不到它。`)
+      }
+    }
+  }
+
+  // ---- 保险丝与电源链路 ----
+  const fuses: CircuitFuse[] = []
+  const railsMap = new Map<string, { fuseIds: string[] }>()
+  for (const fuse of model.fuses) {
+    const downstream: CircuitFuseDownstream[] = []
+    for (const netId of fuse.netIds) {
+      const summary = netSummaryById.get(netId)
+      if (!summary) continue
+      downstream.push({
+        netId,
+        netLabel: summary.net.label,
+        netKind: summary.net.kind,
+        pins: summary.pins,
+        ports: summary.ports.map((port) => ({
+          key: port.key,
+          label: `${port.deviceTag}.${port.portId}`,
+          deviceId: port.deviceId,
+          deviceTag: port.deviceTag,
+          portId: port.portId,
+          portName: port.portName
+        }))
+      })
+    }
+    const upstream = fuse.upstream || '未标注上游'
+    fuses.push({
+      id: fuse.id,
+      code: fuse.code,
+      upstream: fuse.upstream,
+      upstreamLabel: upstream,
+      rating: formatRating(fuse.ratingMa),
+      boxCode: fuse.boxCode,
+      slot: fuse.slot,
+      downstream
+    })
+    const rail = railsMap.get(upstream) ?? { fuseIds: [] }
+    rail.fuseIds.push(fuse.id)
+    railsMap.set(upstream, rail)
+  }
+
+  const rails: CircuitRail[] = []
+  for (const [upstream, info] of railsMap) {
+    const sourceDevices: CircuitRail['sourceDevices'] = []
+    for (const device of devices) {
+      if (device.functionalKind !== 'source') continue
+      for (const port of device.ports) {
+        if (port.role !== 'supply') continue
+        if (upstream && (port.netLabel === upstream || port.netLabel.includes(upstream))) {
+          sourceDevices.push({
+            deviceId: device.id,
+            deviceTag: device.tag,
+            deviceName: device.name,
+            portLabel: port.label
+          })
+        }
+      }
+    }
+    rails.push({ id: `rail:${upstream}`, label: upstream, sourceDevices, fuseIds: info.fuseIds })
+  }
+  rails.sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
+
+  // ---- 接地点 ----
+  const grounds: CircuitGround[] = model.grounds.map((ground) => {
+    const uses: CircuitGroundUse[] = []
+    for (const netId of ground.netIds) {
+      const summary = netSummaryById.get(netId)
+      if (!summary) continue
+      uses.push({
+        netId,
+        netLabel: summary.net.label,
+        netKind: summary.net.kind,
+        pins: summary.pins,
+        ports: summary.ports.map((port) => ({
+          key: port.key,
+          label: `${port.deviceTag}.${port.portId}`,
+          deviceId: port.deviceId,
+          deviceTag: port.deviceTag,
+          portId: port.portId,
+          portName: port.portName
+        }))
+      })
+    }
+    return { id: ground.id, code: ground.code, place: ground.place, kind: ground.kind, uses }
+  })
+
+  // ---- 连接关系（外部连线 / 电源链路 / 搭铁 / 内部导通） ----
+  const links = buildCircuitLinks({ netSummaries, devices, fuses, grounds })
+
+  const portTotal = devices.reduce((sum, device) => sum + device.ports.length, 0)
+  const boundTotal = devices.reduce((sum, device) => sum + device.boundCount, 0)
+  const connectedTotal = devices.reduce((sum, device) => sum + device.connectedCount, 0)
+  const externalLinks = links.filter((link) => link.kind !== 'internal').length
+  const internalEdges = links.filter((link) => link.kind === 'internal').length
+
+  return {
+    harnessLabel: [model.harnessCode, model.harnessName].filter(Boolean).join(' · ') || model.harnessId,
+    devices,
+    fuses,
+    grounds,
+    rails,
+    nets,
+    links,
+    issues,
+    stats: {
+      devices: devices.length,
+      ports: portTotal,
+      boundPorts: boundTotal,
+      connectedPorts: connectedTotal,
+      externalLinks,
+      internalEdges,
+      fuses: fuses.length,
+      grounds: grounds.length,
+      issues: issues.length
+    }
+  }
+}

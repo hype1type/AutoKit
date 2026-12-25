@@ -37,6 +37,7 @@ import BoardCanvas from '../components/harness/BoardCanvas.vue'
 import DrawingMetaDialog from '../components/common/DrawingMetaDialog.vue'
 import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
+import DeviceCircuitView from '../components/schematic/DeviceCircuitView.vue'
 import FunctionalSchematicView from '../components/schematic/FunctionalSchematicView.vue'
 import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
@@ -53,7 +54,7 @@ import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSear
 import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 
-type ViewMode = 'functional' | 'sheet' | 'lanes'
+type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes'
 type InitialViewMode = ViewMode | 'wire' | 'blocks'
 type Section = 'schematic' | 'wire' | 'harness' | 'export'
 
@@ -67,19 +68,20 @@ const props = withDefaults(
     /** 独立窗口重新获得焦点时 +1：只重读当前视图数据，不重置缩放。 */
     reloadKey?: number
   }>(),
-  { initialMode: 'functional', initialHarness: '', standalone: false, reloadKey: 0 }
+  { initialMode: 'device', initialHarness: '', standalone: false, reloadKey: 0 }
 )
 
 const app = useAppStore()
 
 const sections: { id: Section; label: string; title: string }[] = [
-  { id: 'schematic', label: '原理图', title: '原理图：功能接口级 / 整束 A3 图纸 / 泳道' },
+  { id: 'schematic', label: '原理图', title: '原理图：器件原理图 / 功能接口级 / 整束 A3 图纸 / 泳道' },
   { id: 'wire', label: '接线图', title: '接线图：按单只接插件查看孔位 / 线号 / 去向' },
   { id: 'harness', label: '线束图', title: '线束图：总图 / 分支 / 功能、走线追踪与结构编辑' },
   { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
 ]
 
 const modes: { id: ViewMode; label: string; title: string }[] = [
+  { id: 'device', label: '器件原理图', title: '器件级原理图：电源 / 保险丝 / 开关 / 继电器 / 负载按功能端口连通，并显示器件内部导通规则' },
   { id: 'functional', label: '功能接口图', title: '功能接口级原理图：按网络分页，元件只画到端口 / 网络标号，不画器件内部电路' },
   { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台（含四区模块布局预设）' },
   { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' }
@@ -92,7 +94,9 @@ const mode = ref<ViewMode>(
     ? props.initialMode === 'blocks'
       ? 'sheet'
       : props.initialMode
-    : 'functional'
+    : props.initialMode === 'functional'
+      ? 'functional'
+      : 'device'
 )
 const initialSheetPreset = ref<SheetLayoutPreset>(props.initialMode === 'blocks' ? 'blocks' : 'standard')
 const harnesses = ref<HarnessRow[]>([])
@@ -103,6 +107,7 @@ const doc = ref<SchematicDoc | null>(null)
 const boardDoc = ref<HarnessDoc | null>(null)
 const metaOpen = ref(false)
 const boardKind = computed(() => {
+  if (mode.value === 'device') return '线束器件原理图'
   if (mode.value === 'functional') return '线束功能原理图（分页）'
   if (mode.value === 'lanes') return '线束电气原理图（泳道）'
   return '线束电气原理图（A3 图纸）'
@@ -129,6 +134,8 @@ let boardSeq = 0
 function isBoardMode(value: ViewMode): value is 'sheet' | 'lanes' {
   return value === 'sheet' || value === 'lanes'
 }
+/** A3 / 泳道工作台只吃这两种视图；器件原理图 / 功能接口图不是画板模式。 */
+const boardView = computed<'sheet' | 'lanes'>(() => (mode.value === 'lanes' ? 'lanes' : 'sheet'))
 async function confirmDiscardBoard(
   message = '原理图版面有未保存的改动，离开后这些改动会丢失。'
 ): Promise<boolean> {
@@ -163,6 +170,9 @@ const scopeNote = computed(() => {
   if (section.value === 'wire') {
     return VIEW_SCOPE_NOTES.wire
   }
+  if (section.value === 'schematic' && mode.value === 'device') {
+    return '器件级原理图：电源 / 保险丝 / 开关 / 继电器 / 负载按功能端口并网，并显示器件内部导通规则；端口未绑定孔位或悬空会在卡片和右侧提示'
+  }
   if (section.value === 'schematic' && mode.value === 'functional') {
     return '功能接口级原理图：按网络分页，只表达端口 / 网络连接，不画器件内部电路；物理分支与段长看「线束图」，单插头孔位接线看「接线图」'
   }
@@ -177,6 +187,9 @@ const hintText = computed(() => {
   }
   if (section.value === 'wire') {
     return '只读视图 · 单只接插件的孔位 / 线号 / 去向，改线请回导线表'
+  }
+  if (mode.value === 'device') {
+    return '只读视图 · 器件功能端口并网：电源 / 保险丝 / 开关 / 继电器 / 负载按端口连线，点网络标号高亮相关连接'
   }
   return mode.value === 'functional'
     ? '只读视图 · 功能接口级分页（电源 / 搭铁 / 功能模块 / 针脚表），点网络标号高亮、点 →Pn 跳页'
@@ -637,8 +650,13 @@ watch(
     </template>
 
     <template v-else-if="section === 'schematic'">
+      <DeviceCircuitView
+        v-if="mode === 'device' && electrical"
+        :model="electrical"
+      />
+
       <FunctionalSchematicView
-        v-if="mode === 'functional' && electrical"
+        v-else-if="mode === 'functional' && electrical"
         :model="electrical"
         :meta="drawingMeta"
       />
@@ -647,7 +665,7 @@ watch(
         v-else-if="board"
         :key="boardKey"
         :model="board"
-        :view="mode === 'functional' ? 'sheet' : mode"
+        :view="boardView"
         :initial-sheet-preset="initialSheetPreset"
         :saved-layout="boardLayout"
         :saving="layoutSaving"

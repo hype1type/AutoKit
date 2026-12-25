@@ -597,15 +597,21 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     wrapper.unmount()
   })
 
-  it('默认进入网表驱动的功能分页原理图，并保留旧走线模式入口', async () => {
+  it('默认进入器件原理图，可切功能接口图 / A3 图纸 / 泳道', async () => {
     const wrapper = mount(SchematicView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.find('.dc-view').exists()).toBe(true)
+    expect(wrapper.find('.dc-empty').text()).toContain('还没有带功能定义的器件')
+    expect(wrapper.findAll('.mode-switch button').map((b) => b.text())).toEqual(['原理图', '接线图', '线束图', '出图'])
+    const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
+    expect(labels[0]).toBe('器件原理图')
+    expect(labels).toEqual(['器件原理图', '功能接口图', 'A3 图纸', '泳道'])
+
+    const functionalBtn = wrapper.findAll('.sub-mode-switch button').find((b) => b.text() === '功能接口图')!
+    await functionalBtn.trigger('click')
     await flushPromises()
     expect(wrapper.find('.func-view').exists()).toBe(true)
     expect(wrapper.find('.func-svg').exists()).toBe(true)
-    expect(wrapper.findAll('.mode-switch button').map((b) => b.text())).toEqual(['原理图', '接线图', '线束图', '出图'])
-    const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
-    expect(labels[0]).toBe('功能接口图')
-    expect(labels).toEqual(['功能接口图', 'A3 图纸', '泳道'])
     const firstRow = wrapper.find('.func-svg [data-fn-row="CN1.1"]')
     expect(firstRow.exists()).toBe(true)
     expect(firstRow.text()).toContain('CN1.1')

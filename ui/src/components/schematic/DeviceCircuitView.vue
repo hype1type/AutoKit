@@ -1,0 +1,392 @@
+<script setup lang="ts">
+/**
+ * 器件原理图（只读）：把器件功能端口当正式电气节点，显示
+ * 电源轨 / 保险丝 → 器件端口 → 物理网络 → 搭铁，以及器件内部导通规则。
+ *
+ * 数据全部来自 `buildDeviceCircuit`（纯函数），本组件只负责展示 / 高亮 / 筛选 / 滚动定位。
+ */
+import { computed, ref } from 'vue'
+
+import type { ElectricalModel } from '../../ui/electricalModel'
+import {
+  buildDeviceCircuit,
+  type CircuitDevice,
+  type CircuitLinkKind,
+  type CircuitRail,
+  type CircuitTerminalKind
+} from '../../ui/deviceCircuit'
+
+const props = defineProps<{
+  model: ElectricalModel
+}>()
+
+type LinkFilter = CircuitLinkKind | 'all'
+
+const circuit = computed(() => buildDeviceCircuit(props.model))
+const activeNet = ref('')
+const linkFilter = ref<LinkFilter>('all')
+
+const linkFilters = computed<{ id: LinkFilter; label: string; count: number }[]>(() => {
+  const links = circuit.value.links
+  return [
+    { id: 'all', label: '全部', count: links.length },
+    { id: 'wire', label: '物理连线', count: links.filter((l) => l.kind === 'wire').length },
+    { id: 'supply', label: '电源链路', count: links.filter((l) => l.kind === 'supply').length },
+    { id: 'ground', label: '搭铁', count: links.filter((l) => l.kind === 'ground').length },
+    { id: 'internal', label: '内部导通', count: links.filter((l) => l.kind === 'internal').length }
+  ]
+})
+
+const filteredLinks = computed(() => {
+  const filter = linkFilter.value
+  const links = circuit.value.links
+  return filter === 'all' ? links : links.filter((link) => link.kind === filter)
+})
+
+const fuseById = computed(() => new Map(circuit.value.fuses.map((fuse) => [fuse.id, fuse])))
+
+// 大器件（如 BCM 的 30+ 端口）默认只展开前 6 个未绑定端口，避免一张卡撑满整屏
+const UNBOUND_PREVIEW = 6
+const expandedDevices = ref<Set<string>>(new Set())
+
+function visiblePorts(device: CircuitDevice) {
+  if (expandedDevices.value.has(device.id)) return device.ports
+  let shownUnbound = 0
+  return device.ports.filter((port) => {
+    if (port.bound) return true
+    if (shownUnbound < UNBOUND_PREVIEW) {
+      shownUnbound += 1
+      return true
+    }
+    return false
+  })
+}
+
+function hiddenUnboundCount(device: CircuitDevice): number {
+  if (expandedDevices.value.has(device.id)) return 0
+  return Math.max(0, device.ports.filter((port) => !port.bound).length - UNBOUND_PREVIEW)
+}
+
+function toggleDevicePorts(device: CircuitDevice): void {
+  const next = new Set(expandedDevices.value)
+  if (next.has(device.id)) next.delete(device.id)
+  else next.add(device.id)
+  expandedDevices.value = next
+}
+
+function railFuses(rail: CircuitRail) {
+  return rail.fuseIds.map((id) => fuseById.value.get(id)).filter((fuse): fuse is NonNullable<typeof fuse> => !!fuse)
+}
+
+const LINK_KIND_LABEL: Record<CircuitLinkKind, string> = {
+  wire: '物理连线',
+  supply: '电源链路',
+  ground: '搭铁',
+  internal: '内部导通'
+}
+
+const TERMINAL_TAG: Record<CircuitTerminalKind, string> = {
+  port: '端口',
+  fuse: '保险丝',
+  rail: '电源',
+  ground: '搭铁',
+  net: '网络'
+}
+
+function toggleNet(netId: string): void {
+  if (!netId) return
+  activeNet.value = activeNet.value === netId ? '' : netId
+}
+
+function setLinkFilter(id: LinkFilter): void {
+  linkFilter.value = id
+}
+
+function isNetActive(netId: string): boolean {
+  return !!activeNet.value && activeNet.value === netId
+}
+
+function scrollToDevice(deviceId: string): void {
+  const host = document.querySelector(`[data-device="${deviceId}"]`) as HTMLElement | null
+  host?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+</script>
+
+<template>
+  <div class="dc-view">
+    <div class="dc-scroll">
+      <header class="dc-head">
+        <div>
+          <h2>器件原理图</h2>
+          <p class="dc-sub">
+            {{ circuit.harnessLabel }} · 电源 / 保险丝 / 开关 / 继电器 / 负载按功能端口连通；点网络标号可在连接关系里联动高亮
+          </p>
+        </div>
+        <div class="dc-stats">
+          <div class="stat">
+            <span class="stat-num">{{ circuit.stats.devices }}</span>
+            <span class="stat-label">器件</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">{{ circuit.stats.boundPorts }}<small>/{{ circuit.stats.ports }}</small></span>
+            <span class="stat-label">端口已绑定</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">{{ circuit.stats.externalLinks }}</span>
+            <span class="stat-label">外部连接</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">{{ circuit.stats.internalEdges }}</span>
+            <span class="stat-label">内部导通</span>
+          </div>
+          <div class="stat" :class="{ warn: circuit.stats.issues > 0 }">
+            <span class="stat-num">{{ circuit.stats.issues }}</span>
+            <span class="stat-label">检查提示</span>
+          </div>
+        </div>
+      </header>
+
+      <p v-if="circuit.stats.devices === 0" class="dc-empty">
+        这条线束还没有带功能定义的器件，或者没有孔位绑定到器件端口。
+        先到「器件」页给器件选功能类型、配置端口（如电源 B+/B-、开关 1/2/3），再到孔位表里把孔位绑定到器件端口，这里会自动画出连接。
+      </p>
+
+      <div v-else class="dc-layout">
+        <main class="dc-main">
+          <section v-if="circuit.rails.length" class="dc-section">
+            <div class="section-head">
+              <h3>电源链路</h3>
+              <span class="section-note">保险丝上游 → 保险丝 → 下游网络 / 器件端口</span>
+            </div>
+            <div class="rail-list">
+              <div v-for="rail in circuit.rails" :key="rail.id" class="rail-row">
+                <div class="rail-tag">
+                  <span class="rail-dot" />
+                  <strong>{{ rail.label }}</strong>
+                  <span v-if="rail.sourceDevices.length" class="rail-source">
+                    {{ rail.sourceDevices.map((item) => item.deviceTag).join('、') }}
+                  </span>
+                </div>
+                <div class="rail-body">
+                  <div v-for="fuse in railFuses(rail)" :key="fuse.id" class="fuse-card">
+                    <div class="fuse-head">
+                      <strong class="fuse-code">{{ fuse.code }}</strong>
+                      <span v-if="fuse.rating" class="fuse-rating">{{ fuse.rating }}</span>
+                      <span v-if="fuse.boxCode" class="fuse-box">{{ fuse.boxCode }}<template v-if="fuse.slot"> / {{ fuse.slot }}</template></span>
+                    </div>
+                    <div v-if="fuse.downstream.length === 0" class="fuse-empty">尚未连接下游孔位</div>
+                    <div v-for="down in fuse.downstream" :key="down.netId" class="fuse-down">
+                      <button
+                        type="button"
+                        class="net-chip"
+                        :class="[`kind-${down.netKind}`, { active: isNetActive(down.netId) }]"
+                        :title="`点击高亮网络 ${down.netLabel}`"
+                        @click="toggleNet(down.netId)"
+                      >{{ down.netLabel }}</button>
+                      <span v-if="down.pins.length" class="fuse-pins">{{ down.pins.join('、') }}</span>
+                      <span v-if="down.ports.length === 0" class="fuse-noports">未绑定器件端口</span>
+                      <span v-for="port in down.ports" :key="port.key" class="port-chip">{{ port.label }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="dc-section">
+            <div class="section-head">
+              <h3>器件与内部导通</h3>
+              <span class="section-note">端口所在网络 / 绑定孔位 / 对端端口，以及器件内部按条件导通的路径</span>
+            </div>
+            <div class="device-grid">
+              <article
+                v-for="device in circuit.devices"
+                :key="device.id"
+                class="device-card"
+                :class="{ dim: activeNet && !device.ports.some((port) => port.netId === activeNet) }"
+                :data-device="device.id"
+              >
+                <header class="device-head">
+                  <span class="device-tag">{{ device.tag }}</span>
+                  <div class="device-title">
+                    <strong>{{ device.name || '未命名器件' }}</strong>
+                    <span class="device-meta">{{ device.category || '未分类' }}</span>
+                  </div>
+                  <span class="kind-pill" :class="{ unknown: !device.functionalKind }">{{ device.functionalLabel }}</span>
+                </header>
+
+                <div class="port-list">
+                  <div
+                    v-for="port in visiblePorts(device)"
+                    :key="port.key"
+                    class="port-row"
+                    :class="{
+                      unbound: !port.bound,
+                      dangling: port.bound && !port.connected,
+                      active: isNetActive(port.netId)
+                    }"
+                  >
+                    <div class="port-id">
+                      <strong>{{ port.id }}</strong>
+                      <span class="port-name">{{ port.name }}</span>
+                      <span v-if="port.roleLabel" class="port-role">{{ port.roleLabel }}</span>
+                    </div>
+                    <div class="port-net">
+                      <template v-if="!port.bound">
+                        <span class="badge warn">未绑定孔位</span>
+                      </template>
+                      <template v-else>
+                        <button
+                          type="button"
+                          class="net-chip"
+                          :class="[`kind-${port.netKind}`, { active: isNetActive(port.netId) }]"
+                          :title="`点击高亮网络 ${port.netLabel}`"
+                          @click="toggleNet(port.netId)"
+                        >{{ port.netLabel }}</button>
+                        <span v-if="port.pins.length" class="port-pins">孔位 {{ port.pins.join('、') }}</span>
+                        <span v-if="port.peers.length" class="port-peers">
+                          <span v-for="peer in port.peers" :key="peer.key" class="port-chip">{{ peer.label }}</span>
+                        </span>
+                        <span v-else-if="port.fuseCodes.length" class="port-pins">保险丝 {{ port.fuseCodes.join('、') }}</span>
+                        <span v-else-if="port.groundCodes.length" class="port-pins">搭铁 {{ port.groundCodes.join('、') }}</span>
+                        <span v-if="!port.connected" class="badge warn">悬空</span>
+                      </template>
+                    </div>
+                  </div>
+                  <button
+                    v-if="hiddenUnboundCount(device) > 0 || expandedDevices.has(device.id)"
+                    type="button"
+                    class="ports-toggle"
+                    @click="toggleDevicePorts(device)"
+                  >
+                    {{ expandedDevices.has(device.id) ? '收起未绑定端口' : `还有 ${hiddenUnboundCount(device)} 个未绑定端口，展开` }}
+                  </button>
+                </div>
+
+                <div v-if="device.internalEdges.length" class="internal-list">
+                  <div class="internal-title">内部导通（条件生效）</div>
+                  <div
+                    v-for="edge in device.internalEdges"
+                    :key="edge.id"
+                    class="internal-row"
+                  >
+                    <span class="internal-kind" :class="`edge-${edge.kind}`">{{ edge.condition }}</span>
+                    <span class="internal-path">{{ edge.label }}</span>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="dc-section">
+            <div class="section-head">
+              <h3>连接关系</h3>
+              <div class="link-filters">
+                <button
+                  v-for="item in linkFilters"
+                  :key="item.id"
+                  type="button"
+                  class="filter-chip"
+                  :class="{ active: linkFilter === item.id }"
+                  @click="setLinkFilter(item.id)"
+                >{{ item.label }} <span>{{ item.count }}</span></button>
+              </div>
+            </div>
+            <p v-if="filteredLinks.length === 0" class="dc-empty small">当前筛选下没有连接关系。</p>
+            <div v-else class="link-list">
+              <div
+                v-for="link in filteredLinks"
+                :key="link.id"
+                class="link-row"
+                :class="[`link-${link.kind}`, { active: isNetActive(link.netId) }]"
+              >
+                <div class="link-main">
+                  <span class="terminal" :class="`t-${link.from.kind}`">
+                    <small>{{ TERMINAL_TAG[link.from.kind] }}</small>{{ link.from.label }}
+                  </span>
+                  <span class="link-line" :class="`l-${link.kind}`">
+                    <small>{{ LINK_KIND_LABEL[link.kind] }}</small>
+                  </span>
+                  <span class="terminal" :class="`t-${link.to.kind}`">
+                    <small>{{ TERMINAL_TAG[link.to.kind] }}</small>{{ link.to.label }}
+                  </span>
+                </div>
+                <div class="link-meta">
+                  <button
+                    v-if="link.netId"
+                    type="button"
+                    class="net-chip small"
+                    :class="{ active: isNetActive(link.netId) }"
+                    @click="toggleNet(link.netId)"
+                  >{{ link.netLabel }}</button>
+                  <span v-if="link.wires.length">线号 {{ link.wires.join('、') }}</span>
+                  <span v-if="link.pins.length">孔位 {{ link.pins.join('、') }}</span>
+                  <span v-if="link.detail" class="link-detail">{{ link.detail }}</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="circuit.grounds.length" class="dc-section">
+            <div class="section-head">
+              <h3>搭铁汇总</h3>
+              <span class="section-note">按接地点列出挂在上面的孔位与器件端口</span>
+            </div>
+            <div class="ground-grid">
+              <div v-for="ground in circuit.grounds" :key="ground.id" class="ground-card">
+                <div class="ground-head">
+                  <strong>{{ ground.code }}</strong>
+                  <span v-if="ground.place" class="ground-place">{{ ground.place }}</span>
+                  <span v-if="ground.kind" class="ground-kind">{{ ground.kind }}</span>
+                </div>
+                <div v-if="ground.uses.length === 0" class="fuse-empty">没有孔位挂在这个接地点下面</div>
+                <div v-for="use in ground.uses" :key="use.netId" class="fuse-down">
+                  <button
+                    type="button"
+                    class="net-chip"
+                    :class="[`kind-${use.netKind}`, { active: isNetActive(use.netId) }]"
+                    @click="toggleNet(use.netId)"
+                  >{{ use.netLabel }}</button>
+                  <span v-if="use.pins.length" class="fuse-pins">{{ use.pins.join('、') }}</span>
+                  <span v-for="port in use.ports" :key="port.key" class="port-chip">{{ port.label }}</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <aside class="dc-side">
+          <div class="side-card">
+            <h4>图例</h4>
+            <div class="legend-row"><span class="legend-swatch l-wire" />物理连线</div>
+            <div class="legend-row"><span class="legend-swatch l-supply" />电源链路 / 保险丝</div>
+            <div class="legend-row"><span class="legend-swatch l-ground" />搭铁</div>
+            <div class="legend-row"><span class="legend-swatch l-internal" />器件内部导通</div>
+            <div class="legend-sep" />
+            <div class="legend-row"><span class="net-chip kind-power">网络</span>电源网络</div>
+            <div class="legend-row"><span class="net-chip kind-ground">网络</span>搭铁网络</div>
+            <div class="legend-row"><span class="net-chip kind-signal">网络</span>信号网络</div>
+          </div>
+
+          <div class="side-card">
+            <h4>检查提示 <span class="side-count">{{ circuit.issues.length }}</span></h4>
+            <p v-if="circuit.issues.length === 0" class="side-ok">没有发现未绑定端口、悬空端口或功能定义问题。</p>
+            <div
+              v-for="issue in circuit.issues"
+              :key="issue.id"
+              class="issue"
+              :class="issue.severity"
+              :title="issue.deviceId ? '点击定位到器件卡片' : ''"
+              @click="issue.deviceId && scrollToDevice(issue.deviceId)"
+            >
+              <strong>{{ issue.title }}</strong>
+              <p>{{ issue.detail }}</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped src="./DeviceCircuitView.css"></style>

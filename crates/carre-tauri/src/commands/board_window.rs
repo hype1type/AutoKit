@@ -153,6 +153,8 @@ pub fn schematic_window_context(state: State<'_, AppState>) -> SchematicCtx {
 
 fn normalize_schematic_mode(mode: Option<String>) -> String {
     match mode.unwrap_or_default().trim() {
+        "device" => "device".to_string(),
+        "functional" => "functional".to_string(),
         "blocks" => "blocks".to_string(),
         "lanes" => "lanes".to_string(),
         "wire" => "wire".to_string(),

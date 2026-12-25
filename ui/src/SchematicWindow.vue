@@ -37,7 +37,8 @@ const sessionKey = ref(0)
 const reloadKey = ref(0)
 
 function normalizeMode(value: string): SchematicWindowMode {
-  return value === 'lanes' || value === 'wire' ? value : 'sheet'
+  if (value === 'device' || value === 'functional' || value === 'lanes' || value === 'wire') return value
+  return 'sheet'
 }
 
 const initialMode = computed<SchematicWindowMode>(() =>

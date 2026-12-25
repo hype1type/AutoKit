@@ -171,3 +171,11 @@
 - **入口与命名**：顶部改为四个并列板块「原理图 / 接线图 / 线束图 / 出图」；原理图内只保留「功能接口图 / A3 图纸 / 泳道」三个视图，接线图从原理图模板中独立出来。范围提示写明「功能接口级原理图：只表达端口/网络连接，不画器件内部电路」，并补齐接线图/原理图/线束图边界。
 - **工作台拆分**：`SchematicBoardWorkbench.vue` 由 998 行降到 584 行（低于 600 行软上限）；版面、选中、右键菜单、导航、指针与导出各自成 composable：`useSchematicBoardLayout`、`useBoardSelection`、`useBoardContextMenu`、`useBoardNavigation`、`useBoardPointer`。舞台（SVG、标尺、框选层、搜索、小地图、对齐条）抽成 `SchematicBoardStage.vue`，父组件 scoped CSS 通过 `:deep()` 适配子组件内部。
 - **测试**：前端全量 193 文件 1942 项通过；`vue-tsc --noEmit` 通过；`vite build` 通过；`carre-core` 全绿；`carre-tauri --lib` 253 项、端到端全绿。
+
+### 器件级电路模型与器件原理图（2026-12-25 补充）
+
+- **问题**：原「器件」只是挂在接插件上的功能说明，不是电气网络节点，电源、开关、保险丝之间没有可连通的端口关系。本轮把器件功能端口升级为正式节点 `devicePort`（`electricalModel.ts` 的 `devicePortKey(deviceId, portId)`），孔位同时带 `deviceId` 与 `devicePort` 时把孔位网络与端口并网；端口角色 `supply` 归电源网络、`ground` 归搭铁网络，网络默认标签与 `deviceIds` 也纳入端口。
+- **器件级模型**：新增 `ui/src/ui/deviceCircuit.ts`（拆分为 `deviceCircuit.ts` 编排 331 行 + `deviceCircuitTypes.ts` 类型 177 行 + `deviceCircuitParts.ts` 摘要/内部导通/连接关系 295 行）。按器件生成端口、网络、对端与绑定状态，输出电源链路（按 `BAT` / `IG` / `ACC` 上游聚合保险丝及下游网络/端口）、器件内部导通（开关档位 `positions[].closed`、继电器 `links[]` 线圈/常开/常闭、保险丝 `IN ↔ OUT`、二极管 `A → K`）、外部连接（`wire` 物理线、`supply` 电源链路、`ground` 搭铁）与内部导通 `internal` 连接；检查提示覆盖功能定义问题、未定义功能、无功能端口、按器件聚合的端口未绑定孔位（最多列 6 个）、端口悬空、孔位指向不存在器件。
+- **视图与入口**：新增 `components/schematic/DeviceCircuitView.vue` + `DeviceCircuitView.css`（只读），展示统计、电源链路、器件卡与内部导通、连接关系筛选（全部 / 物理连线 / 电源链路 / 搭铁 / 内部导通）、搭铁汇总与检查提示；点网络标号可高亮并淡化无关器件，点检查项可定位器件卡。`SchematicView.vue` 新增 `device` 模式并设为默认，入口顺序为「器件原理图 / 功能接口图 / A3 图纸 / 泳道」；`SchematicWindow.vue`、`api/boardWindow.ts` 与 `commands/board_window.rs` 的窗口模式白名单同步加入 `device` / `functional`。
+- **已知边界**：`power.json` 的保险丝上游只有 `BAT` / `IG` / `ACC` 标签，没有与源器件端口建立显式串联；当前链路按上游标签把电源轨接到保险丝 `IN`，再接到下游网络端口。器件的 `IN → OUT` 内部导通规则已支持，后续要表达「电池 B+ → 保险丝 → 开关」需在器件数据中补充电源端口串联字段或用导线/孔位绑定接入。
+- **测试**：新增 `ui/tests/deviceCircuit.test.ts` 7 项（端口并网、电源→保险丝→开关→负载→搭铁、内部导通规则、问题聚合、器件级保险丝 `IN→OUT`、视图渲染/筛选/高亮、空态）；`schematicBoard.test.ts` 默认视图断言改为 `device` 并验证可切到功能接口图。6 个相关测试文件共 55 项通过，`vue-tsc --noEmit` 通过。

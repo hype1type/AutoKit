@@ -1,10 +1,12 @@
 /**
  * 电气连通模型：把线束 / 导线 / 孔位 / 电源 / 器件压成与画布无关的一份连通关系。
  *
- * 这是原理图相关视图的共同数据源：功能分页原理图、A3 图纸 / 泳道、网络表都只读这一层，
- * 不再各自从原始表推一遍。规则：导线端点（接插件孔 / 并接点）连通为一网；孔上的
- * 保险丝 / 接地点也算入同一网；孔绑定的器件功能端口作为该网的端点信息挂上，
- * 不把不同孔并成一网。
+ * 这是原理图相关视图的共同数据源：功能分页原理图、器件原理图、A3 图纸 / 泳道、网络表
+ * 都只读这一层，不再各自从原始表推一遍。规则：导线端点（接插件孔 / 并接点）连通为一网；
+ * 孔上的保险丝 / 接地点也算入同一网；孔绑定的器件功能端口（`devicePort`）是正式电气节点，
+ * 孔位绑定 `pin ↔ devicePort` 并网 —— 所以绑定到同一个功能端口的多个孔、以及端口对端口的
+ * 物理连接，能在同一张网络里被看见。器件内部导通（开关档位 / 继电器等）不在这里并网，
+ * 由 `deviceCircuit.ts` 按条件表达。
  */
 
 import type {
@@ -21,7 +23,7 @@ export type NetKind = 'power' | 'ground' | 'signal'
 
 export interface ElectricalEndpoint {
   key: string
-  kind: 'pin' | 'splice' | 'fuse' | 'ground'
+  kind: 'pin' | 'splice' | 'fuse' | 'ground' | 'devicePort'
   label: string
   detail: string
   connectorId?: string
@@ -156,6 +158,11 @@ function groundKey(id: string): string {
   return `ground:${id}`
 }
 
+/** 器件功能端口在网络里的节点 key：端口成为正式电气节点，不只是一段挂接说明。 */
+export function devicePortKey(deviceId: string, portId: string): string {
+  return `port:${deviceId}:${portId}`
+}
+
 export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   const { harness, wires: wireDoc, power, devices } = input
   const connectorMap = new Map(harness.connectors.map((item) => [item.id, item]))
@@ -167,6 +174,29 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   const pinMeta = new Map<string, { connector: string; row: PinRow }>()
   for (const set of harness.pins) {
     for (const row of defaultPins(set)) pinMeta.set(pinKey(set.connector, row.no), { connector: set.connector, row })
+  }
+  const portMeta = new Map<string, { device?: DeviceRow; portId: string; name: string; role: string }>()
+  for (const device of devices) {
+    for (const port of device.functional?.ports ?? []) {
+      portMeta.set(devicePortKey(device.id, port.id), {
+        device,
+        portId: port.id,
+        name: port.name || port.id,
+        role: port.role || ''
+      })
+    }
+  }
+  for (const { row } of pinMeta.values()) {
+    if (!row.deviceId || !row.devicePort) continue
+    const key = devicePortKey(row.deviceId, row.devicePort)
+    if (!portMeta.has(key)) {
+      portMeta.set(key, {
+        device: deviceMap.get(row.deviceId),
+        portId: row.devicePort,
+        name: row.devicePort,
+        role: ''
+      })
+    }
   }
 
   const parent = new Map<string, string>()
@@ -204,6 +234,10 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
   }
   for (const [key, meta] of pinMeta) {
     const { row, connector } = meta
+    if (row.deviceId && row.devicePort) {
+      touch(key)
+      union(key, touch(devicePortKey(row.deviceId, row.devicePort)))
+    }
     if (row.fuse) {
       touch(key)
       union(key, touch(fuseKey(row.fuse)))
@@ -270,6 +304,19 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
       const ground = groundMap.get(id)
       return { key, kind: 'ground', label: ground?.code || id, detail: ground?.place || '接地点' }
     }
+    if (key.startsWith('port:')) {
+      const meta = portMeta.get(key)
+      const device = meta?.device
+      return {
+        key,
+        kind: 'devicePort',
+        label: `${device?.tag || meta?.device?.id || key.split(':')[1] || '器件'}.${meta?.portId || key.split(':')[2] || ''}`,
+        detail: [device?.name, meta?.name && meta.name !== meta.portId ? meta.name : ''].filter(Boolean).join(' · ') || meta?.role || '器件端口',
+        deviceId: device?.id || key.split(':')[1] || '',
+        deviceTag: device?.tag || '',
+        devicePort: meta?.portId || key.split(':')[2] || ''
+      }
+    }
     return { key, kind: 'splice', label: key, detail: '' }
   }
 
@@ -288,21 +335,38 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     const splices = endpoints.filter((item) => item.kind === 'splice')
     const fuses = endpoints.filter((item) => item.kind === 'fuse')
     const grounds = endpoints.filter((item) => item.kind === 'ground')
+    const devicePorts = endpoints.filter((item) => item.kind === 'devicePort')
     const spliceNames = splices.map((item) => item.label)
     const signals: string[] = []
     for (const pin of pins) {
       if (pin.signal && !signals.includes(pin.signal)) signals.push(pin.signal)
     }
     const label =
-      spliceNames[0] || fuses[0]?.label || grounds[0]?.label || signals[0] || `网络 ${nets.length + 1}`
-    const isGround = grounds.length > 0 || pins.some((pin) => (pin.pinKind || '').includes('接地'))
-    const isPower = fuses.length > 0 || pins.some((pin) => (pin.pinKind || '').includes('电源'))
+      spliceNames[0] ||
+      fuses[0]?.label ||
+      grounds[0]?.label ||
+      signals[0] ||
+      devicePorts[0]?.label ||
+      `网络 ${nets.length + 1}`
+    const portRoles = devicePorts.map((item) => portMeta.get(item.key)?.role || '')
+    const isGround =
+      grounds.length > 0 ||
+      pins.some((pin) => (pin.pinKind || '').includes('接地')) ||
+      portRoles.includes('ground')
+    const isPower =
+      fuses.length > 0 ||
+      pins.some((pin) => (pin.pinKind || '').includes('电源')) ||
+      portRoles.includes('supply')
     const kind: NetKind = isGround ? 'ground' : isPower ? 'power' : 'signal'
     const connectorIds: string[] = []
     const deviceIds: string[] = []
     for (const pin of pins) {
       if (pin.connectorId && !connectorIds.includes(pin.connectorId)) connectorIds.push(pin.connectorId)
       if (pin.deviceId && !deviceIds.includes(pin.deviceId)) deviceIds.push(pin.deviceId)
+    }
+    for (const port of devicePorts) {
+      const deviceId = port.deviceId || port.key.split(':')[1] || ''
+      if (deviceId && !deviceIds.includes(deviceId)) deviceIds.push(deviceId)
     }
     const wireList: ElectricalNetWire[] = []
     for (const wire of wireDoc.wires) {

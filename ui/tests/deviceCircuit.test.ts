@@ -1,0 +1,421 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+
+import type { DeviceRow, HarnessDoc, PowerDoc, WireDoc } from '../src/api/harness'
+import { buildElectricalModel } from '../src/ui/electricalModel'
+import { buildDeviceCircuit } from '../src/ui/deviceCircuit'
+import DeviceCircuitView from '../src/components/schematic/DeviceCircuitView.vue'
+
+function pin(no: string, over: Record<string, unknown> = {}) {
+  return {
+    no,
+    state: '已用',
+    signal: '',
+    code: '',
+    desc: '',
+    descSrc: '',
+    kind: '信号',
+    dir: '',
+    currentMa: null,
+    wire: 75,
+    terminal: '',
+    fuse: '',
+    ground: '',
+    remark: '',
+    ...over
+  }
+}
+
+function fixture() {
+  const harness: HarnessDoc = {
+    id: 'h-1',
+    code: 'HX-01',
+    name: '器件原理图测试线束',
+    remark: '',
+    drawings: [],
+    progress: { connectors: 3, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+    connectors: [
+      { id: 'c-src', code: 'X1', name: '电源插头', deviceId: 'd-src', role: '插头', model: 'M1', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
+      { id: 'c-sw', code: 'X2', name: '开关插头', deviceId: 'd-sw', role: '插头', model: 'M2', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' },
+      { id: 'c-load', code: 'X3', name: '灯插头', deviceId: 'd-load', role: '插头', model: 'M3', cavities: 4, mate: '', pinMap: '', sheets: [], remark: '' }
+    ],
+    pins: [
+      {
+        connector: 'c-src',
+        configs: {
+          标准: [
+            pin('1', { signal: 'KL30', kind: '电源', fuse: 'f-1', deviceId: 'd-src', devicePort: 'B+' }),
+            pin('2', { signal: 'GND', kind: '接地', ground: 'g-2', deviceId: 'd-src', devicePort: 'B-' }),
+            pin('3', { signal: 'SPARE' })
+          ]
+        }
+      },
+      {
+        connector: 'c-sw',
+        configs: {
+          标准: [
+            pin('1', { signal: 'SW_IN', deviceId: 'd-sw', devicePort: '1' }),
+            pin('2', { signal: 'SW_OUT', deviceId: 'd-sw', devicePort: '2' })
+          ]
+        }
+      },
+      {
+        connector: 'c-load',
+        configs: {
+          标准: [
+            pin('1', { signal: 'LAMP_P', deviceId: 'd-load', devicePort: '+' }),
+            pin('2', { signal: 'LAMP_N', kind: '接地', ground: 'g-1', deviceId: 'd-load', devicePort: '-' })
+          ]
+        }
+      }
+    ]
+  }
+  const wires: WireDoc = {
+    wires: [
+      { id: 'w-1', no: 'W01', fromConnector: 'c-src', fromPin: '1', fromNode: '', toConnector: 'c-sw', toPin: '1', toNode: '', wire: 75, color: '红', color2: '', lengthMm: null, lengthSrc: '', group: '', segments: [], remark: '' },
+      { id: 'w-2', no: 'W02', fromConnector: 'c-sw', fromPin: '2', fromNode: '', toConnector: 'c-load', toPin: '1', toNode: '', wire: 75, color: '蓝', color2: '', lengthMm: null, lengthSrc: '', group: '', segments: [], remark: '' }
+    ],
+    splices: [],
+    stats: { total: 2, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+    history: []
+  }
+  const power: PowerDoc = {
+    fuses: [
+      {
+        fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-1', slot: '3', remark: '' },
+        members: [],
+        loadMa: 0,
+        chain: ['F01', '常电 BAT'],
+        sourceText: '常电 BAT',
+        overload: false
+      }
+    ],
+    grounds: [
+      { ground: { id: 'g-1', code: 'G1', place: '左塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] },
+      { ground: { id: 'g-2', code: 'G2', place: '右塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] }
+    ],
+    boxes: [{ id: 'b-1', code: 'IP-1', name: '仪表板保险丝盒', supply: 'BAT', remark: '' }],
+    barePower: [],
+    bareGround: [],
+    problems: [],
+    notes: [],
+    unreadable: []
+  }
+  const devices: DeviceRow[] = [
+    {
+      id: 'd-src',
+      tag: 'BAT1',
+      name: '蓄电池',
+      category: '电源',
+      systemTag: '电源',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'source',
+        ports: [
+          { id: 'B+', name: '正极', role: 'supply' },
+          { id: 'B-', name: '负极', role: 'ground' }
+        ],
+        links: [],
+        positions: []
+      }
+    },
+    {
+      id: 'd-sw',
+      tag: 'S1',
+      name: '灯光开关',
+      category: '开关',
+      systemTag: '灯光',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'switch',
+        ports: [
+          { id: '1', name: '公共端', role: 'common' },
+          { id: '2', name: '近光', role: 'out' },
+          { id: '3', name: '远光', role: 'out' }
+        ],
+        links: [],
+        positions: [
+          { id: 'p1', name: '近光档', closed: [['1', '2']] },
+          { id: 'p2', name: '远光档', closed: [['1', '3']] }
+        ]
+      }
+    },
+    {
+      id: 'd-load',
+      tag: 'L1',
+      name: '左前灯',
+      category: '灯具',
+      systemTag: '灯光',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'lamp',
+        ports: [
+          { id: '+', name: '正极', role: 'supply' },
+          { id: '-', name: '负极', role: 'ground' }
+        ],
+        links: [],
+        positions: []
+      }
+    },
+    {
+      id: 'd-relay',
+      tag: 'K1',
+      name: '主继电器',
+      category: '继电器',
+      systemTag: '灯光',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'relay',
+        ports: [
+          { id: '86', name: '线圈+', role: 'coil+' },
+          { id: '85', name: '线圈-', role: 'coil-' },
+          { id: '30', name: '公共端', role: 'common' },
+          { id: '87', name: '常开', role: 'no' },
+          { id: '87a', name: '常闭', role: 'nc' }
+        ],
+        links: [{ id: 'K1', coilA: '86', coilB: '85', common: '30', no: '87', nc: '87a' }],
+        positions: []
+      }
+    },
+    {
+      id: 'd-diode',
+      tag: 'D1',
+      name: '续流二极管',
+      category: '二极管',
+      systemTag: '灯光',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'diode',
+        ports: [
+          { id: 'A', name: '阳极', role: 'anode' },
+          { id: 'K', name: '阴极', role: 'cathode' }
+        ],
+        links: [],
+        positions: []
+      }
+    },
+    { id: 'd-ignored', tag: 'X9', name: '未参与器件', category: '', systemTag: '', location: '', coord: '', remark: '' }
+  ]
+  const electrical = buildElectricalModel({ harness, wires, power, devices })
+  return { electrical, devices }
+}
+
+describe('器件原理图模型', () => {
+  it('器件端口成为正式网络节点，孔位绑定把端口并进同一物理网络', () => {
+    const { electrical } = fixture()
+    const powerNet = electrical.nets.find((net) => net.endpoints.some((ep) => ep.kind === 'devicePort' && ep.devicePort === 'B+'))
+    expect(powerNet).toBeTruthy()
+    expect(powerNet!.kind).toBe('power')
+    const portKeys = powerNet!.endpoints.filter((ep) => ep.kind === 'devicePort').map((ep) => ep.key).sort()
+    // 电源 B+ 和开关 1 号端口在同一张网里（W01 + F01 都挂在这张网上）
+    expect(portKeys).toEqual(['port:d-src:B+', 'port:d-sw:1'])
+    expect(powerNet!.deviceIds).toEqual(expect.arrayContaining(['d-src', 'd-sw']))
+    expect(powerNet!.endpoints.some((ep) => ep.kind === 'fuse' && ep.label === 'F01')).toBe(true)
+
+    const groundNet = electrical.nets.find((net) => net.endpoints.some((ep) => ep.kind === 'devicePort' && ep.devicePort === '-'))
+    expect(groundNet).toBeTruthy()
+    expect(groundNet!.kind).toBe('ground')
+    expect(groundNet!.endpoints.some((ep) => ep.kind === 'ground' && ep.label === 'G1')).toBe(true)
+  })
+
+  it('电源 → 保险丝 → 开关 → 负载 → 搭铁形成器件端口级连接关系', () => {
+    const { electrical } = fixture()
+    const circuit = buildDeviceCircuit(electrical)
+
+    expect(circuit.devices.map((d) => d.id)).not.toContain('d-ignored')
+    expect(circuit.stats.devices).toBe(5)
+
+    const wireLinks = circuit.links.filter((link) => link.kind === 'wire')
+    // 电源 B+ ↔ 开关 1 号（同一物理网络，经过 W01 与 F01）
+    expect(
+      wireLinks.some(
+        (link) =>
+          [link.from.key, link.to.key].includes('port:d-src:B+') &&
+          [link.from.key, link.to.key].includes('port:d-sw:1')
+      )
+    ).toBe(true)
+    expect(wireLinks.find((link) => link.netLabel === 'F01')!.wires).toContain('W01')
+
+    // 开关 2 号 ↔ 负载正极（W02）
+    const switchToLoad = wireLinks.find(
+      (link) =>
+        [link.from.key, link.to.key].includes('port:d-sw:2') &&
+        [link.from.key, link.to.key].includes('port:d-load:+')
+    )
+    expect(switchToLoad).toBeTruthy()
+    expect(switchToLoad!.wires).toContain('W02')
+
+    // 上游电源轨 → 保险丝 IN
+    const railLink = circuit.links.find((link) => link.kind === 'supply' && link.to.key === 'fuse:f-1:in')
+    expect(railLink).toBeTruthy()
+    expect(railLink!.from.label).toBe('BAT')
+    expect(railLink!.detail).toContain('10A')
+    expect(railLink!.detail).toContain('IP-1 / 3')
+
+    // 保险丝 OUT → 下游端口（开关 1 号、电源 B+）
+    const downstreamKeys = circuit.links
+      .filter((link) => link.kind === 'supply' && link.from.key === 'fuse:f-1:out')
+      .map((link) => link.to.key)
+    expect(downstreamKeys).toEqual(expect.arrayContaining(['port:d-sw:1', 'port:d-src:B+']))
+
+    // 负载负极 → 搭铁 G1，电源负极 → 搭铁 G2
+    const groundLinks = circuit.links.filter((link) => link.kind === 'ground')
+    expect(groundLinks.some((link) => link.from.key === 'port:d-load:-' && link.to.key === 'ground:g-1')).toBe(true)
+    expect(groundLinks.some((link) => link.from.key === 'port:d-src:B-' && link.to.key === 'ground:g-2')).toBe(true)
+
+    // 电源轨与搭铁汇总
+    expect(circuit.rails).toHaveLength(1)
+    expect(circuit.rails[0].label).toBe('BAT')
+    expect(circuit.rails[0].fuseIds).toEqual(['f-1'])
+    const g1 = circuit.grounds.find((ground) => ground.code === 'G1')
+    expect(g1!.uses[0].ports.map((port) => port.label)).toContain('L1.-')
+  })
+
+  it('开关档位、继电器线圈/触点、二极管方向作为内部导通规则输出', () => {
+    const { electrical } = fixture()
+    const circuit = buildDeviceCircuit(electrical)
+    const sw = circuit.devices.find((d) => d.id === 'd-sw')!
+    expect(sw.internalEdges.map((edge) => `${edge.from}>${edge.to}:${edge.label}`)).toEqual([
+      '1>2:近光档：1 ↔ 2',
+      '1>3:远光档：1 ↔ 3'
+    ])
+    const relay = circuit.devices.find((d) => d.id === 'd-relay')!
+    const labels = relay.internalEdges.map((edge) => edge.label)
+    expect(labels).toContain('线圈 86 ↔ 85')
+    expect(labels).toContain('常开 30 ↔ 87')
+    expect(labels).toContain('常闭 30 ↔ 87a')
+    const diode = circuit.devices.find((d) => d.id === 'd-diode')!
+    expect(diode.internalEdges).toHaveLength(1)
+    expect(diode.internalEdges[0].label).toContain('A → K')
+    const internalLinks = circuit.links.filter((link) => link.kind === 'internal')
+    expect(internalLinks.length).toBe(sw.internalEdges.length + relay.internalEdges.length + diode.internalEdges.length)
+  })
+
+  it('端口未绑定 / 悬空会给出问题提示，不会静默漏掉', () => {
+    const { electrical } = fixture()
+    const circuit = buildDeviceCircuit(electrical)
+    const sw = circuit.devices.find((d) => d.id === 'd-sw')!
+    const port3 = sw.ports.find((port) => port.id === '3')!
+    expect(port3.bound).toBe(false)
+    expect(port3.connected).toBe(false)
+    const unbound = circuit.issues.filter((issue) => issue.title === '端口未绑定孔位')
+    expect(unbound.some((issue) => issue.detail.includes('S1.3'))).toBe(true)
+    // 未绑定孔的继电器/二极管端口也各有一条提示
+    expect(unbound.some((issue) => issue.detail.includes('K1.86'))).toBe(true)
+    expect(unbound.some((issue) => issue.detail.includes('D1.A'))).toBe(true)
+    // 电源 B- 与负载负极都有搭铁，不应报悬空
+    const dangling = circuit.issues.filter((issue) => issue.title === '端口悬空')
+    expect(dangling.some((issue) => issue.detail.includes('BAT1.B-'))).toBe(false)
+    expect(dangling.some((issue) => issue.detail.includes('L1.-'))).toBe(false)
+    // 统计
+    expect(circuit.stats.ports).toBe(sw.ports.length + 2 + 2 + 5 + 2)
+    expect(circuit.stats.boundPorts).toBe(6) // B+/B-、开关1/2、负载+/-
+  })
+
+  it('器件级保险丝也有 IN→OUT 内部熔断通路', () => {
+    const circuit = buildDeviceCircuit({
+      harnessId: 'h-x',
+      harnessCode: 'HX-X',
+      harnessName: '保险丝测试',
+      nets: [],
+      connectors: [],
+      devices: [
+        {
+          id: 'd-fuse',
+          tag: 'FU1',
+          name: '片式保险丝',
+          category: '保险丝',
+          systemTag: '',
+          functional: {
+            kind: 'fuse',
+            ports: [
+              { id: 'IN', name: '输入', role: 'in' },
+              { id: 'OUT', name: '输出', role: 'out' }
+            ],
+            links: [],
+            positions: []
+          }
+        }
+      ],
+      fuses: [],
+      grounds: [],
+      boxes: []
+    })
+    const fuse = circuit.devices.find((device) => device.id === 'd-fuse')!
+    expect(fuse.functionalLabel).toBe('保险丝 / 熔断器')
+    expect(fuse.internalEdges).toHaveLength(1)
+    expect(fuse.internalEdges[0]).toMatchObject({ from: 'IN', to: 'OUT', kind: 'path' })
+    expect(fuse.internalEdges[0].label).toContain('IN ↔ OUT')
+    expect(circuit.links.some((link) => link.kind === 'internal' && link.from.key === 'port:d-fuse:IN')).toBe(true)
+  })
+})
+
+describe('器件原理图视图', () => {
+  it('渲染电源链路、器件内部导通与连接关系，并可筛选 / 高亮网络', async () => {
+    const { electrical } = fixture()
+    const wrapper = mount(DeviceCircuitView, { props: { model: electrical } })
+
+    expect(wrapper.find('.dc-head h2').text()).toBe('器件原理图')
+    expect(wrapper.findAll('.device-card')).toHaveLength(5)
+    const railText = wrapper.find('.rail-row').text()
+    expect(railText).toContain('BAT')
+    expect(railText).toContain('F01')
+    expect(railText).toContain('10A')
+    expect(railText).toContain('BAT1.B+')
+
+    // 开关档位与继电器内部导通展示在器件卡片内
+    const swCard = wrapper.findAll('.device-card').find((card) => card.text().includes('灯光开关'))!
+    expect(swCard.text()).toContain('近光档：1 ↔ 2')
+    expect(swCard.text()).toContain('远光档：1 ↔ 3')
+    const relayCard = wrapper.findAll('.device-card').find((card) => card.text().includes('主继电器'))!
+    expect(relayCard.text()).toContain('常开 30 ↔ 87')
+    expect(relayCard.text()).toContain('常闭 30 ↔ 87a')
+
+    // 连接关系：全部 → 物理连线 / 电源链路 / 搭铁 / 内部导通
+    const allCount = wrapper.findAll('.link-row').length
+    expect(allCount).toBeGreaterThan(5)
+    const internalFilter = wrapper.findAll('.filter-chip').find((btn) => btn.text().startsWith('内部导通'))!
+    await internalFilter.trigger('click')
+    const internalRows = wrapper.findAll('.link-row')
+    expect(internalRows.length).toBe(6) // 开关 2 + 继电器 3 + 二极管 1
+    expect(internalRows.every((row) => row.classes('link-internal'))).toBe(true)
+    const allFilter = wrapper.findAll('.filter-chip').find((btn) => btn.text().startsWith('全部'))!
+    await allFilter.trigger('click')
+    expect(wrapper.findAll('.link-row')).toHaveLength(allCount)
+
+    // 点端口网络标号：该网络相关的连接行与端口行高亮
+    const swPortNet = swCard.findAll('.port-row')[0].find('.net-chip')
+    await swPortNet.trigger('click')
+    expect(wrapper.findAll('.link-row.active').length).toBeGreaterThan(0)
+    expect(wrapper.findAll('.device-card').find((card) => card.text().includes('蓄电池'))!.classes('dim')).toBe(false)
+    expect(relayCard.classes('dim')).toBe(true)
+    await swPortNet.trigger('click')
+    expect(wrapper.findAll('.link-row.active')).toHaveLength(0)
+
+    // 检查提示里有未绑定端口，点击不报错
+    expect(wrapper.findAll('.side-card').at(-1)!.text()).toContain('检查提示')
+    const issue = wrapper.find('.issue')
+    expect(issue.exists()).toBe(true)
+    expect(issue.text()).toContain('端口未绑定孔位')
+    await issue.trigger('click')
+  })
+
+  it('没有器件功能数据时给出空态说明', () => {
+    const { electrical } = fixture()
+    // 把功能全部去掉，只保留一个无线束数据的空模型
+    const empty = { ...electrical, devices: [], nets: [], fuses: [], grounds: [] }
+    const wrapper = mount(DeviceCircuitView, { props: { model: empty } })
+    expect(wrapper.find('.dc-empty').text()).toContain('还没有带功能定义的器件')
+    expect(wrapper.find('.dc-layout').exists()).toBe(false)
+  })
+})
