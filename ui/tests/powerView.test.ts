@@ -18,7 +18,10 @@ const mocks = vi.hoisted(() => ({
   confirmAction: vi.fn(),
   toastOk: vi.fn(),
   toastError: vi.fn(),
-  requestNav: vi.fn()
+  requestNav: vi.fn(),
+  consumeNav: vi.fn(
+    (_tool: string): { tool: string; boxId?: string } | null => null
+  )
 }))
 
 vi.mock('../src/api/harness', () => ({
@@ -33,6 +36,7 @@ vi.mock('../src/ui/feedback', () => ({
 vi.mock('../src/stores/app', () => ({
   useAppStore: () => ({
     requestNav: mocks.requestNav,
+    consumeNav: mocks.consumeNav,
     setStatus: vi.fn()
   })
 }))
@@ -132,6 +136,18 @@ describe('电源分配页（方案 A）', () => {
     // 提示不挡保存，但要看得见（本地重算的简洁提示）
     expect(wrapper.text()).toContain('超过额定 10 A')
     expect(wrapper.find('.pw-issues').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('跨页导航带盒体 id 时，首屏过滤到对应配电盒', async () => {
+    mocks.consumeNav.mockReturnValueOnce({ tool: 'power', boxId: 'box-0001' })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(mocks.consumeNav).toHaveBeenCalledWith('power')
+    const active = wrapper.find('.box-btn.on')
+    expect(active.exists()).toBe(true)
+    expect(active.text()).toContain('IP-1')
+    expect(wrapper.find('.pw-list').text()).toContain('F01')
     wrapper.unmount()
   })
 

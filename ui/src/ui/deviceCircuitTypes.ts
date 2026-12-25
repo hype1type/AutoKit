@@ -65,6 +65,10 @@ export interface CircuitDevice {
   category: string
   functionalKind: string
   functionalLabel: string
+  /** `fuseBox` 器件功能里填的配电盒 id。 */
+  boxId?: string
+  /** 实际解析到、确实存在的绑定盒 id（绑定失效时留空）。 */
+  boundBoxId?: string
   ports: CircuitPort[]
   internalEdges: CircuitInternalEdge[]
   boundCount: number
@@ -121,6 +125,9 @@ export interface CircuitBox {
   feeds: CircuitBoxFeed[]
   /** 在盒里但对不上任何馈电的保险丝：只提示，不静默并到别的母线。 */
   unmatchedFuseIds: string[]
+  /** 绑定这只盒的配电盒器件（一只盒最多一台器件）。 */
+  deviceId?: string
+  deviceTag?: string
 }
 
 export interface CircuitFuse {

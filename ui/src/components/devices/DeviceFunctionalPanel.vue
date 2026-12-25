@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import { Delete, Plus } from '@element-plus/icons-vue'
 
-import type { DeviceFunctional, FunctionalPort } from '../../api/harness'
+import type { BoxRow, DeviceFunctional, FunctionalPort } from '../../api/harness'
 import {
   FUNCTIONAL_KINDS,
   PORT_ROLES,
@@ -26,8 +26,39 @@ const props = defineProps<{
   symbolLabel?: string
   deviceTag?: string
   deviceName?: string
+  /** 当前项目电源分配里的配电盒（`fuseBox` 绑定下拉用）。 */
+  boxes?: BoxRow[]
+  /** 已被其他器件绑定的盒体：boxId → 占用它的器件 id。 */
+  boxOwners?: Record<string, string>
+  /** 当前器件 id（新器件为空）；自己的绑定可选，别人占用的禁用。 */
+  deviceId?: string
 }>()
-const emit = defineEmits<{ (e: 'update:modelValue', value: DeviceFunctional): void }>()
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: DeviceFunctional): void
+  (e: 'open-power'): void
+}>()
+
+const boxOptions = computed(() => props.boxes ?? [])
+const currentBoxId = computed(() => (value.value.boxId ?? '').trim())
+const boxMissing = computed(
+  () => !!currentBoxId.value && !boxOptions.value.some((box) => box.id === currentBoxId.value)
+)
+
+function boxLabel(box: BoxRow): string {
+  const name = (box.name ?? '').trim()
+  return name ? `${box.code || box.id} · ${name}` : box.code || box.id
+}
+
+function boxDisabled(box: BoxRow): boolean {
+  const owner = (props.boxOwners ?? {})[box.id]
+  return !!owner && owner !== (props.deviceId ?? '')
+}
+
+function syncBoxId(next: string): void {
+  const copy = cloneFunctional(value.value)
+  copy.boxId = (next ?? '').trim()
+  commit(copy)
+}
 
 const value = computed<DeviceFunctional>(() => props.modelValue ?? emptyFunctional())
 const problems = computed(() => functionalProblems(value.value))
@@ -405,7 +436,45 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
         <div v-else class="a-empty-block">开关至少要定义一个档位。</div>
       </div>
 
-      <!-- 配电盒 / 保险丝 / 负载 / 电源 / 控制器 / 传感器 / 二极管：对外端口 + 端口角色 -->
+      <!-- 配电盒：绑定电源分配页已经建好的盒体 -->
+      <div v-else-if="value.kind === 'fuseBox'" class="section-card">
+        <div class="section-head">
+          <b>绑定配电盒</b>
+          <span class="note">一只盒体只能绑定一台器件；原理图会直接展开盒内馈电与保险丝</span>
+          <span class="push">
+            <button type="button" class="btn sm" @click="emit('open-power')">去电源页</button>
+          </span>
+        </div>
+        <div class="box-bind-row">
+          <el-select
+            :model-value="currentBoxId"
+            class="box-select"
+            clearable
+            filterable
+            placeholder="选择电源页里已建的配电盒"
+            @update:model-value="syncBoxId"
+          >
+            <el-option
+              v-for="box in boxOptions"
+              :key="box.id"
+              :label="boxDisabled(box) ? `${boxLabel(box)}（已被其他器件绑定）` : boxLabel(box)"
+              :value="box.id"
+              :disabled="boxDisabled(box)"
+            />
+          </el-select>
+          <span v-if="!boxOptions.length" class="box-bind-hint">
+            电源页还没有配电盒：先去「电源分配 / 接地」建一只盒体，再回来绑定。
+          </span>
+          <span v-else-if="boxMissing" class="box-bind-hint warn">
+            当前绑定的配电盒已经不存在，请重新选择或清空。
+          </span>
+          <span v-else-if="!currentBoxId" class="box-bind-hint">
+            未绑定盒体：这台器件在原理图里只显示对外端口，不展开盒内馈电。
+          </span>
+        </div>
+      </div>
+
+      <!-- 保险丝 / 负载 / 电源 / 控制器 / 传感器 / 二极管：对外端口 + 端口角色 -->
       <div v-else class="section-card">
         <div class="section-head">
           <b>行为定义</b>

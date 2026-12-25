@@ -322,3 +322,62 @@ fn box_multi_feeds_and_fuse_feed_round_trip() {
         Some("ACC".to_string())
     );
 }
+
+#[test]
+fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
+    let _guard = root();
+    clear_power();
+    let doc = save_power_with_boxes(
+        PROJECT,
+        vec![],
+        vec![],
+        vec![BoxRow {
+            id: String::new(),
+            code: "FB-BIND".into(),
+            name: "绑定测试盒".into(),
+            supply: "BAT".into(),
+            feeds: vec![],
+            remark: String::new(),
+        }],
+    )
+    .expect("建绑定的配电盒");
+    let box_id = doc.boxes[0].id.clone();
+
+    let make = |tag: &str, box_id: &str| DeviceRow {
+        id: String::new(),
+        tag: tag.into(),
+        name: "配电盒器件".into(),
+        category: "电源".into(),
+        system_tag: String::new(),
+        location: String::new(),
+        coord: String::new(),
+        functional: carre_core::harness::DeviceFunctional {
+            kind: "fuseBox".into(),
+            box_id: box_id.into(),
+            ports: vec![carre_core::harness::FunctionalPort {
+                id: "B+".into(),
+                name: "电池正".into(),
+                role: "supply".into(),
+            }],
+            links: vec![],
+            positions: vec![],
+        },
+        symbol_id: String::new(),
+        remark: String::new(),
+    };
+
+    let device = save_device(PROJECT, make("KF-BIND-1", &box_id)).expect("绑定配电盒");
+    assert_eq!(device.functional.box_id, box_id, "绑定要能读回");
+
+    let duplicate = save_device(PROJECT, make("KF-BIND-2", &box_id)).unwrap_err();
+    assert!(duplicate.contains("FB-BIND"), "{duplicate}");
+
+    let err = save_power_with_boxes(PROJECT, vec![], vec![], vec![]).unwrap_err();
+    assert!(err.contains("KF-BIND-1"), "{err}");
+
+    let mut unbound = device.clone();
+    unbound.functional.box_id.clear();
+    save_device(PROJECT, unbound).expect("解绑");
+    save_power_with_boxes(PROJECT, vec![], vec![], vec![]).expect("解绑后才能删盒");
+    remove_device(PROJECT, &device.id).expect("清理器件");
+}

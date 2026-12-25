@@ -308,6 +308,28 @@
   padding: 18px 12px;
 }
 
+.box-bind-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.box-select {
+  width: 360px;
+  max-width: 100%;
+}
+
+.box-bind-hint {
+  font-size: 11px;
+  color: var(--color-text-faint);
+  line-height: 1.5;
+}
+
+.box-bind-hint.warn {
+  color: var(--color-danger);
+}
+
 .a-alert {
   display: flex;
   gap: 8px;

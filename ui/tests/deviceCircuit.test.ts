@@ -579,6 +579,79 @@ describe('器件原理图模型', () => {
     expect(supplyLink?.detail).toContain('FB-2 / 1')
     expect(supplyLink?.detail).toContain('馈电 BAT')
   })
+
+  it('配电盒器件绑定盒体后双向挂上，缺盒/重复绑定给出检查提示', () => {
+    const harness: HarnessDoc = {
+      id: 'h-bind',
+      code: 'HX-BIND',
+      name: '绑定测试',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const power: PowerDoc = {
+      fuses: [],
+      grounds: [],
+      boxes: [
+        { id: 'b-1', code: 'FB-1', name: '主配电盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' }
+      ],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const fuseBox = (id: string, tag: string, boxId: string): DeviceRow => ({
+      id,
+      tag,
+      name: '配电盒器件',
+      category: '电源',
+      systemTag: '',
+      location: '',
+      coord: '',
+      remark: '',
+      functional: {
+        kind: 'fuseBox',
+        boxId,
+        ports: [{ id: 'IN', name: '进线', role: 'supply' }],
+        links: [],
+        positions: []
+      }
+    })
+
+    const bound = buildDeviceCircuit(
+      buildElectricalModel({ harness, wires, power, devices: [fuseBox('d-fb', 'KF1', 'b-1')] })
+    )
+    expect(bound.devices.find((d) => d.id === 'd-fb')?.boundBoxId).toBe('b-1')
+    expect(bound.boxes[0]).toMatchObject({ deviceId: 'd-fb', deviceTag: 'KF1' })
+    expect(bound.issues.some((issue) => issue.title === '器件绑定的配电盒不存在')).toBe(false)
+
+    const missing = buildDeviceCircuit(
+      buildElectricalModel({ harness, wires, power, devices: [fuseBox('d-fb2', 'KF2', 'b-404')] })
+    )
+    expect(missing.boxes[0].deviceId).toBeUndefined()
+    expect(missing.issues.some((issue) => issue.title === '器件绑定的配电盒不存在')).toBe(true)
+
+    const dup = buildDeviceCircuit(
+      buildElectricalModel({
+        harness,
+        wires,
+        power,
+        devices: [fuseBox('d-a', 'KF1', 'b-1'), fuseBox('d-b', 'KF2', 'b-1')]
+      })
+    )
+    expect(dup.boxes[0].deviceId).toBe('d-a')
+    expect(dup.devices.find((d) => d.id === 'd-b')?.boundBoxId).toBeUndefined()
+    expect(dup.issues.some((issue) => issue.title === '配电盒被多个器件绑定')).toBe(true)
+  })
 })
 
 describe('器件原理图视图', () => {
@@ -638,5 +711,77 @@ describe('器件原理图视图', () => {
     const wrapper = mount(DeviceCircuitView, { props: { model: empty } })
     expect(wrapper.find('.dc-empty').text()).toContain('还没有带功能定义的器件')
     expect(wrapper.find('.dc-layout').exists()).toBe(false)
+  })
+
+  it('绑定配电盒的器件卡片展示盒内馈电 / 保险丝，双向定位并支持跳电源页', async () => {
+    const harness: HarnessDoc = {
+      id: 'h-bind-view',
+      code: 'HX-BIND',
+      name: '绑定视图',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 0, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [],
+      pins: []
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const power: PowerDoc = {
+      fuses: [
+        {
+          fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: 'b-1', slot: '3', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: ['F01', '常电 BAT'],
+          sourceText: '常电 BAT',
+          overload: false
+        }
+      ],
+      grounds: [],
+      boxes: [
+        { id: 'b-1', code: 'FB-1', name: '主配电盒', supply: 'BAT', feeds: [{ code: 'BAT', upstream: 'BAT' }], remark: '' }
+      ],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const devices: DeviceRow[] = [
+      {
+        id: 'd-fb',
+        tag: 'KF1',
+        name: '前舱配电盒器件',
+        category: '电源',
+        systemTag: '',
+        location: '',
+        coord: '',
+        remark: '',
+        functional: {
+          kind: 'fuseBox',
+          boxId: 'b-1',
+          ports: [{ id: 'IN', name: '进线', role: 'supply' }],
+          links: [],
+          positions: []
+        }
+      }
+    ]
+    const electrical = buildElectricalModel({ harness, wires, power, devices })
+    const wrapper = mount(DeviceCircuitView, { props: { model: electrical } })
+
+    const deviceCard = wrapper.find('.device-card')
+    expect(deviceCard.find('.device-box').text()).toContain('FB-1')
+    expect(deviceCard.find('.device-box').text()).toContain('BAT')
+    expect(deviceCard.find('.device-box').text()).toContain('F01')
+    const boxCard = wrapper.find('.box-card')
+    expect(boxCard.find('.box-bind').text()).toContain('KF1')
+
+    const openBtn = deviceCard.findAll('.link-btn').find((btn) => btn.text().includes('在电源页打开'))!
+    await openBtn.trigger('click')
+    expect(wrapper.emitted('open-box')?.[0]).toEqual(['b-1'])
   })
 })

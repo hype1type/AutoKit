@@ -171,6 +171,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       category: device.category,
       functionalKind: kind,
       functionalLabel: kind ? functionalKindLabel(kind) : '未定义功能',
+      boxId: (fn?.boxId ?? '').trim() || undefined,
       ports,
       internalEdges,
       boundCount: ports.filter((port) => port.bound).length,
@@ -222,6 +223,33 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
   // ---- 配电盒 / 多路盒内馈电（虚拟母线） ----
   const boxes: CircuitBox[] = buildCircuitBoxes(model.boxes, model.fuses)
   const boxById = new Map(boxes.map((box) => [box.id, box]))
+
+  // 配电盒器件 ↔ 盒体绑定：解析到盒体后双向挂上，供原理图卡片互相定位。
+  for (const device of devices) {
+    if (!device.boxId) continue
+    const box = boxById.get(device.boxId)
+    if (!box) {
+      addIssue(
+        'error',
+        '器件绑定的配电盒不存在',
+        `${device.tag} 绑定的配电盒「${device.boxId}」在电源页里找不到；请重新选择盒体或清空绑定。`,
+        device.id
+      )
+      continue
+    }
+    if (box.deviceId && box.deviceId !== device.id) {
+      addIssue(
+        'error',
+        '配电盒被多个器件绑定',
+        `${box.code} 已经绑定器件 ${box.deviceTag}，又被 ${device.tag} 绑定；一只盒体只能绑定一台器件。`,
+        device.id
+      )
+      continue
+    }
+    box.deviceId = device.id
+    box.deviceTag = device.tag
+    device.boundBoxId = box.id
+  }
 
   // ---- 保险丝与电源链路 ----
   const fuses: CircuitFuse[] = []

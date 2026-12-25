@@ -67,6 +67,8 @@ export interface NavIntent {
   wireId?: string
   /** 器件页命中：要选中的器件 id */
   deviceId?: string
+  /** 电源分配页命中：要定位 / 过滤的配电盒 id */
+  boxId?: string
   /**
    * 反查页命中：要预先填进搜索框的关键词。
    *

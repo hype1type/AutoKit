@@ -21,6 +21,8 @@ const props = defineProps<{
   model: ElectricalModel
 }>()
 
+const emit = defineEmits<{ (e: 'open-box', boxId: string): void }>()
+
 type LinkFilter = CircuitLinkKind | 'all'
 
 const circuit = computed(() => buildDeviceCircuit(props.model))
@@ -45,6 +47,15 @@ const filteredLinks = computed(() => {
 })
 
 const fuseById = computed(() => new Map(circuit.value.fuses.map((fuse) => [fuse.id, fuse])))
+const boxById = computed(() => new Map(circuit.value.boxes.map((box) => [box.id, box])))
+
+function boxOfDevice(device: CircuitDevice) {
+  return device.boundBoxId ? boxById.value.get(device.boundBoxId) : undefined
+}
+
+function openBox(boxId: string): void {
+  emit('open-box', boxId)
+}
 
 // 大器件（如 BCM 的 30+ 端口）默认只展开前 6 个未绑定端口，避免一张卡撑满整屏
 const UNBOUND_PREVIEW = 6
@@ -240,6 +251,14 @@ function scrollToDevice(deviceId: string): void {
                   <strong>{{ box.code }}</strong>
                   <span>{{ box.name || '未命名盒体' }}</span>
                   <em>{{ box.feeds.length }} 路馈电</em>
+                  <button
+                    v-if="box.deviceId"
+                    type="button"
+                    class="box-bind link"
+                    :title="`定位到绑定器件 ${box.deviceTag}`"
+                    @click="scrollToDevice(box.deviceId)"
+                  >绑定器件 {{ box.deviceTag }}</button>
+                  <span v-else class="box-unbound">未绑定器件</span>
                 </div>
                 <div class="box-feeds">
                   <div v-for="feed in box.feeds" :key="`${box.id}-${feed.code}`" class="box-feed">
@@ -311,6 +330,62 @@ function scrollToDevice(deviceId: string): void {
                   </div>
                   <span class="kind-pill" :class="{ unknown: !device.functionalKind }">{{ device.functionalLabel }}</span>
                 </header>
+
+                <div v-if="boxOfDevice(device)" class="device-box">
+                  <div class="device-box-head">
+                    <span class="device-box-label">绑定配电盒</span>
+                    <strong>{{ boxOfDevice(device)!.code }}</strong>
+                    <span v-if="boxOfDevice(device)!.name" class="device-box-name">{{ boxOfDevice(device)!.name }}</span>
+                    <span class="fill" />
+                    <button
+                      type="button"
+                      class="link-btn"
+                      @click="focusBox(boxOfDevice(device)!.id)"
+                    >定位盒体</button>
+                    <button
+                      type="button"
+                      class="link-btn"
+                      @click="openBox(boxOfDevice(device)!.id)"
+                    >在电源页打开</button>
+                  </div>
+                  <div class="device-box-body">
+                    <div
+                      v-for="feed in boxOfDevice(device)!.feeds"
+                      :key="`${device.id}-${feed.code}`"
+                      class="device-box-feed"
+                    >
+                      <strong>{{ feed.code || '未命名馈电' }}</strong>
+                      <span class="device-box-up">← {{ feed.upstreamLabel }}</span>
+                      <button
+                        v-for="fuse in circuitFuses(feed.fuseIds)"
+                        :key="fuse.id"
+                        type="button"
+                        class="box-fuse-pill"
+                        @click="focusFuse(fuse.id)"
+                      >
+                        <b>{{ fuse.code }}</b>
+                        <small v-if="fuse.slot">槽 {{ fuse.slot }}</small>
+                      </button>
+                      <span v-if="!feed.fuseIds.length" class="box-feed-empty">暂无保险丝</span>
+                    </div>
+                    <div v-if="!boxOfDevice(device)!.feeds.length" class="box-feed-empty">
+                      盒内还没有馈电 / 虚拟母线
+                    </div>
+                    <div v-if="boxOfDevice(device)!.unmatchedFuseIds.length" class="device-box-warn">
+                      未归属馈电：
+                      <button
+                        v-for="fuse in circuitFuses(boxOfDevice(device)!.unmatchedFuseIds)"
+                        :key="fuse.id"
+                        type="button"
+                        class="box-fuse-pill warn"
+                        @click="focusFuse(fuse.id)"
+                      >{{ fuse.code }}</button>
+                    </div>
+                  </div>
+                </div>
+                <div v-else-if="device.boxId" class="device-box missing">
+                  绑定的配电盒在电源页里找不到（{{ device.boxId }}）
+                </div>
 
                 <div class="port-list">
                   <div

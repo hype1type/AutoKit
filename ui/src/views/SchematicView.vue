@@ -487,6 +487,12 @@ function navigateEdit(target: SchematicEditTarget): void {
   })
 }
 
+/** 器件原理图里点配电盒卡片：跳到电源分配页并过滤到那只盒体。 */
+function openPowerBox(boxId: string): void {
+  if (!boxId) return
+  void app.requestNav({ tool: 'power', boxId })
+}
+
 async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
   if (!harnessId.value) return
   layoutSaving.value = true
@@ -653,6 +659,7 @@ watch(
       <DeviceCircuitView
         v-if="mode === 'device' && electrical"
         :model="electrical"
+        @open-box="openPowerBox"
       />
 
       <FunctionalSchematicView

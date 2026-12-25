@@ -62,6 +62,11 @@ pub struct SwitchPosition {
 pub struct DeviceFunctional {
     /// `FUNCTIONAL_KINDS` 里的值，空 = 未定义。
     pub kind: String,
+    /// 仅 `fuseBox` 使用：绑定的配电盒 id（`power.json` 的 `DistributionBox.id`）。
+    ///
+    /// 一台器件最多绑定一只盒体，一只盒体也只能被一台器件绑定；绑定后原理图在
+    /// 这台器件卡片上直接展开盒内馈电与保险丝，并可从盒卡片反跳回器件。
+    pub box_id: String,
     pub ports: Vec<FunctionalPort>,
     pub links: Vec<RelayLink>,
     pub positions: Vec<SwitchPosition>,
@@ -70,6 +75,7 @@ pub struct DeviceFunctional {
 impl DeviceFunctional {
     pub fn is_empty(&self) -> bool {
         self.kind.trim().is_empty()
+            && self.box_id.trim().is_empty()
             && self.ports.is_empty()
             && self.links.is_empty()
             && self.positions.is_empty()
@@ -79,6 +85,11 @@ impl DeviceFunctional {
     pub fn normalize(&mut self) -> bool {
         let before = self.clone();
         self.kind = self.kind.trim().to_string();
+        self.box_id = self.box_id.trim().to_string();
+        // 绑定只对配电盒有意义：换了别的类型就清掉，别把旧绑定带到无关器件上。
+        if self.kind != "fuseBox" {
+            self.box_id.clear();
+        }
         self.ports.truncate(64);
         for port in &mut self.ports {
             port.id = port.id.trim().to_string();
@@ -123,6 +134,12 @@ impl DeviceFunctional {
         if !FUNCTIONAL_KINDS.contains(&kind) {
             out.push(format!("未知的功能类型：{kind}"));
             return out;
+        }
+        if !self.box_id.trim().is_empty() && kind != "fuseBox" {
+            out.push(format!(
+                "只有功能类型为「配电盒」的器件才能绑定配电盒，当前类型是 {}",
+                kind
+            ));
         }
         let mut ids = BTreeSet::new();
         for port in &self.ports {
@@ -656,6 +673,64 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
                 fuse.code.trim()
             ));
         }
+    }
+    out
+}
+
+/// 器件功能 ↔ 配电盒绑定校验（挡保存 + 器件页提示）。
+///
+/// 规则：只有 `fuseBox` 能绑定；一只盒体最多被一台器件绑定；绑定的盒体必须存在。
+/// 删除被绑定的盒体同样会被这里拦住，先把器件解绑再删。
+pub fn box_binding_problems(devices: &[Device], boxes: &[DistributionBox]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut owners: std::collections::BTreeMap<&str, Vec<&Device>> =
+        std::collections::BTreeMap::new();
+    for device in devices {
+        let box_id = device.functional.box_id.trim();
+        if box_id.is_empty() {
+            continue;
+        }
+        let label = if device.tag.trim().is_empty() {
+            device.id.trim()
+        } else {
+            device.tag.trim()
+        };
+        if device.functional.kind.trim() != "fuseBox" {
+            out.push(format!("器件 {label} 的功能类型不是配电盒，不能绑定配电盒"));
+            continue;
+        }
+        if !boxes.iter().any(|item| item.id == box_id) {
+            out.push(format!(
+                "器件 {label} 绑定的配电盒不存在：去电源页选一只盒体或清空绑定"
+            ));
+            continue;
+        }
+        owners.entry(box_id).or_default().push(device);
+    }
+    for (box_id, list) in owners {
+        if list.len() < 2 {
+            continue;
+        }
+        let box_code = boxes
+            .iter()
+            .find(|item| item.id == box_id)
+            .map(|item| item.code.trim())
+            .filter(|code| !code.is_empty())
+            .unwrap_or(box_id);
+        let names: Vec<&str> = list
+            .iter()
+            .map(|device| {
+                if device.tag.trim().is_empty() {
+                    device.id.trim()
+                } else {
+                    device.tag.trim()
+                }
+            })
+            .collect();
+        out.push(format!(
+            "配电盒 {box_code} 被多个器件绑定：{}；一只盒体只能绑定一台配电盒器件",
+            names.join("、")
+        ));
     }
     out
 }

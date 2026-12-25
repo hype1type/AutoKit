@@ -11,6 +11,7 @@ fn port(id: &str, role: &str) -> FunctionalPort {
 fn relay_ok() -> DeviceFunctional {
     DeviceFunctional {
         kind: "relay".into(),
+        box_id: String::new(),
         ports: vec![
             port("86", "coil+"),
             port("85", "coil-"),
@@ -562,4 +563,53 @@ fn duplicate_slot_in_same_box_is_blocked_but_other_box_is_fine() {
     fuses[1].box_id = "box-0002".into();
     let problems = power_box_problems(&fuses, &boxes);
     assert!(!problems.iter().any(|p| p.contains("槽位")), "{problems:?}");
+}
+
+#[test]
+fn box_binding_checks_kind_existence_and_single_owner() {
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        ..Default::default()
+    }];
+    let device = |id: &str, tag: &str, kind: &str, box_id: &str| Device {
+        id: id.into(),
+        tag: tag.into(),
+        functional: DeviceFunctional {
+            kind: kind.into(),
+            box_id: box_id.into(),
+            ports: vec![port("IN", "supply")],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let a1 = device("d-1", "A1", "fuseBox", "box-0001");
+    assert!(box_binding_problems(std::slice::from_ref(&a1), &boxes).is_empty());
+
+    // 同一只盒体被两台器件绑定 → 拦截
+    let a2 = device("d-2", "A2", "fuseBox", "box-0001");
+    let problems = box_binding_problems(&[a1.clone(), a2], &boxes);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("FB-1") && p.contains("A1") && p.contains("A2")),
+        "{problems:?}"
+    );
+
+    // 绑定的盒体不存在 → 拦截
+    let missing = device("d-3", "A3", "fuseBox", "box-9999");
+    let problems = box_binding_problems(&[missing], &boxes);
+    assert!(
+        problems.iter().any(|p| p.contains("不存在")),
+        "{problems:?}"
+    );
+
+    // 非配电盒类型带 boxId → 拦截
+    let wrong = device("d-4", "A4", "load", "box-0001");
+    let problems = box_binding_problems(&[wrong], &boxes);
+    assert!(
+        problems.iter().any(|p| p.contains("不是配电盒")),
+        "{problems:?}"
+    );
 }

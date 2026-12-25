@@ -56,6 +56,19 @@ describe('deviceFunctional', () => {
     expect(cleared.links).toEqual([])
   })
 
+  it('boxId stays on fuseBox, survives clone and is cleared when kind changes', () => {
+    const box = functionalTemplate('fuseBox')
+    box.boxId = 'box-0001'
+    expect(cloneFunctional(box).boxId).toBe('box-0001')
+    expect(functionalProblems(box)).toEqual([])
+    // 切到别的类型：旧绑定清掉，不会把 boxId 带过去
+    const switched = functionalTemplate('fuse', box)
+    expect(switched.boxId).toBe('')
+    const wrong = cloneFunctional(functionalTemplate('load'))
+    wrong.boxId = 'box-0001'
+    expect(functionalProblems(wrong).some((item) => item.includes('配电盒'))).toBe(true)
+  })
+
   it('functional block reserves height only when a kind is set', () => {
     expect(functionalBlockHeight(undefined)).toBe(0)
     expect(functionalBlockHeight(emptyFunctional())).toBe(0)

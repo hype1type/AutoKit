@@ -73,7 +73,7 @@ export function functionalKindLabel(kind: string): string {
 }
 
 export function emptyFunctional(): DeviceFunctional {
-  return { kind: '', ports: [], links: [], positions: [] }
+  return { kind: '', boxId: '', ports: [], links: [], positions: [] }
 }
 
 function port(id: string, name: string, role: string): FunctionalPort {
@@ -87,6 +87,8 @@ function port(id: string, name: string, role: string): FunctionalPort {
 export function functionalTemplate(kind: string, current?: DeviceFunctional): DeviceFunctional {
   const base = current && current.kind === kind ? cloneFunctional(current) : emptyFunctional()
   base.kind = kind
+  // 绑定只对配电盒有意义：切到别的类型就清掉，避免把旧绑定带过去。
+  if (kind !== 'fuseBox') base.boxId = ''
   if (kind === 'relay') {
     if (base.ports.length === 0) {
       base.ports = [
@@ -133,6 +135,7 @@ export function functionalTemplate(kind: string, current?: DeviceFunctional): De
 export function cloneFunctional(input: DeviceFunctional): DeviceFunctional {
   return {
     kind: input.kind ?? '',
+    boxId: input.boxId ?? '',
     ports: (input.ports ?? []).map((item) => ({ ...item })),
     links: (input.links ?? []).map((item) => ({ ...item })),
     positions: (input.positions ?? []).map((item) => ({
@@ -164,6 +167,9 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
   if (!FUNCTIONAL_KINDS.some((item) => item.value === kind)) {
     out.push(`未知的功能类型：${kind}`)
     return out
+  }
+  if ((value.boxId ?? '').trim() && kind !== 'fuseBox') {
+    out.push('只有功能类型为「配电盒」的器件才能绑定配电盒')
   }
   if (kind === 'relay') {
     const links = value.links ?? []

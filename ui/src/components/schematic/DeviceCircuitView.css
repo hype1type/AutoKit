@@ -278,6 +278,116 @@
   color: var(--color-text-faint);
 }
 
+.box-bind.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 10px;
+  color: var(--color-accent, #2563eb);
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.box-bind.link:hover {
+  color: var(--color-accent-strong, #1d4ed8);
+}
+
+.box-unbound {
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+
+.device-box {
+  margin: 6px 0 2px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border-subtle);
+  border-left: 3px solid var(--color-warning);
+  border-radius: 5px;
+  background: var(--color-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.device-box.missing {
+  font-size: 10px;
+  color: var(--color-danger);
+  border-left-color: var(--color-danger);
+}
+
+.device-box-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.device-box-label {
+  color: var(--color-text-faint);
+  font-size: 10px;
+}
+
+.device-box-head strong {
+  color: var(--color-warning);
+}
+
+.device-box-name {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.device-box-head .fill {
+  flex: 1;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 10px;
+  color: var(--color-accent, #2563eb);
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.link-btn:hover {
+  color: var(--color-accent-strong, #1d4ed8);
+}
+
+.device-box-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.device-box-feed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.device-box-feed strong {
+  color: var(--color-warning);
+}
+
+.device-box-up {
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+
+.device-box-warn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--color-danger);
+}
+
 .box-feeds {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

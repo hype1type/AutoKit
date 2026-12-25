@@ -484,7 +484,22 @@ function openMember(item: PinUseRow): void {
   })
 }
 
-onMounted(load)
+async function applyPowerNav(): Promise<void> {
+  const intent = app.consumeNav('power')
+  const boxId = intent?.boxId
+  if (!boxId) return
+  const index = boxes.value.findIndex((box) => box.id === boxId)
+  if (index < 0) return
+  boxFilter.value = boxFilterKey(boxes.value[index], index)
+  tab.value = 'fuse'
+  filter.value = 'all'
+  query.value = ''
+}
+
+onMounted(async () => {
+  await load()
+  await applyPowerNav()
+})
 </script>
 
 <template>

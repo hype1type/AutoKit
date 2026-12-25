@@ -129,6 +129,11 @@ pub fn save_power_with_boxes(
     if !problems.is_empty() {
         return Err(invalid(&problems_message(&problems)));
     }
+    let devices = harness::load_devices(project.trim());
+    let binding = harness::box_binding_problems(&devices, &boxes);
+    if !binding.is_empty() {
+        return Err(invalid(&problems_message(&binding)));
+    }
 
     // 删掉的保险丝 / 接地点上还挂着孔：挡，并说清楚是谁
     let old = harness::load_power(project.trim());

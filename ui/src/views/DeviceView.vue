@@ -12,8 +12,10 @@ import { Delete, Refresh } from '@element-plus/icons-vue'
 import {
   harnessDeviceDoc,
   harnessImpact,
+  harnessPower,
   removeDevice,
   saveDevice,
+  type BoxRow,
   type DeviceConnRow,
   type DeviceDoc,
   type DeviceRow,
@@ -47,6 +49,17 @@ const connectorTotal = computed(() =>
 )
 
 const symbols = ref<SymbolDef[]>(BUILTIN_SYMBOLS)
+/** 电源分配页的配电盒（`fuseBox` 器件绑定下拉用）。 */
+const powerBoxes = ref<BoxRow[]>([])
+/** boxId → 占用它的器件 id（一只盒最多一台器件绑定）。 */
+const boxOwners = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {}
+  for (const row of rows.value) {
+    const boxId = (row.functional?.boxId ?? '').trim()
+    if (boxId) out[boxId] = row.id
+  }
+  return out
+})
 
 const activeTab = ref<DeviceTab>('overview')
 const activeId = ref('')
@@ -132,10 +145,19 @@ async function fetchAndSelect(keepId: string): Promise<void> {
   }
 }
 
+async function loadBoxes(): Promise<void> {
+  try {
+    const doc = await harnessPower()
+    powerBoxes.value = doc.boxes ?? []
+  } catch {
+    powerBoxes.value = []
+  }
+}
+
 async function refreshFromServer(keepId = activeId.value): Promise<void> {
   busy.value = true
   try {
-    await Promise.all([fetchAndSelect(keepId), loadSymbols()])
+    await Promise.all([fetchAndSelect(keepId), loadSymbols(), loadBoxes()])
   } catch (err) {
     toastError(err, '读器件')
   } finally {
@@ -238,6 +260,10 @@ function openConnector(item: MateRow): void {
 
 function openSymbolLibrary(): void {
   void app.setTool('symbols')
+}
+
+function openPowerPage(): void {
+  void app.requestNav({ tool: 'power' })
 }
 
 async function applyNav(): Promise<void> {
@@ -428,6 +454,10 @@ watch(
             :symbol-label="headResolution.symbol?.name ?? '自动匹配'"
             :device-tag="isNew ? '新器件' : draft.tag || activeId"
             :device-name="draft.name.trim() || '未命名器件'"
+            :boxes="powerBoxes"
+            :box-owners="boxOwners"
+            :device-id="draft.id"
+            @open-power="openPowerPage"
           />
 
           <DeviceUsagePanel

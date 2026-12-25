@@ -614,10 +614,17 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
             }
         )));
     }
-    match all.iter_mut().find(|item| item.id == device.id) {
+    let mut candidate = all.clone();
+    match candidate.iter_mut().find(|item| item.id == device.id) {
         Some(slot) => *slot = device.clone(),
-        None => all.push(device.clone()),
+        None => candidate.push(device.clone()),
     }
+    let boxes = harness::load_power(project.trim()).boxes;
+    let binding = harness::box_binding_problems(&candidate, &boxes);
+    if !binding.is_empty() {
+        return Err(bad(problems_message(&binding)));
+    }
+    all = candidate;
     harness::save_devices(project.trim(), &mut all).map_err(invalid_owned)?;
     Ok(DeviceRow::of(&device))
 }
@@ -628,6 +635,8 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     let book = harness::MateCatalog::of(&all);
     let devices = harness::load_devices(project.trim());
     problems.extend(harness::device_problems(&book, &devices));
+    let power = harness::load_power(project.trim());
+    problems.extend(harness::box_binding_problems(&devices, &power.boxes));
     let (groups, orphans) = harness::device_groups(&book, &devices);
     Ok(DeviceDoc {
         devices: groups
