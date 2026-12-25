@@ -596,7 +596,8 @@ carre/data/harness/
 | 前端 | `components/harness/ConnectionPanel.vue` | 连接分区：配对表 + 全路径 + 器件视角 |
 | 前端 | `views/DeviceView.vue` | 器件页（电气侧栏）：器件目录 + A+ 页签详情（概览 / 引脚与连接 / 功能定义 / 使用位置） |
 | 前端 | `components/devices/DeviceList.vue` | 器件目录：筛选 / 分组 / 未挂器件与失效引用 / 点击跳转 |
-| 前端 | `components/devices/DeviceOverviewPanel.vue` | 概览页签：就绪卡 + 基本属性 + 符号选择 + 关联接插件 |
+| 前端 | `components/devices/DeviceOverviewPanel.vue` | 概览页签：就绪卡 + 基本属性 + 符号选择 + 电气信息 + 关联接插件 |
+| 前端 | `components/devices/DeviceElectricalCard.vue` | 电气信息卡：展示由现有关系自动推导的供电方式 / 功率电流 / 接地位置 / 通信协议 |
 | 前端 | `components/devices/DevicePinsPanel.vue` | 引脚与连接：符号映射图 + 当前端口条 + 绑定明细表联动（样式在同目录 `.css`） |
 | 前端 | `components/devices/DeviceSymbolPicker.vue` | 器件符号选择器（符号库内置 + 自定义、预览、打开符号库） |
 | 前端 | `components/devices/DeviceUsagePanel.vue` | 使用位置页签：按线束列出挂接接插件 |
@@ -604,8 +605,10 @@ carre/data/harness/
 | 前端 | `ui/deviceList.ts` | 器件筛选、分组、接插件按线束分组、孤立项拆分（纯函数） |
 | 前端 | `ui/devicePins.ts` | 端口行 / 绑定计数 / 筛选 / 线色线径文案 / 跳转目标（纯函数） |
 | 前端 | `ui/deviceSymbols.ts` | 器件符号解析、自动匹配、失效 / 停用回退、可选列表（纯函数） |
-| core | `harness/device_view.rs` | 从线束接插件孔位与导线表汇总器件端口绑定 `device_bindings()` |
-| 命令 | `commands/harness.rs` 的 `harness_device_doc` / `connections` | 器件总览：全部器件 + 跨线束挂接 + 端口绑定 + 符号 + 孤立项 + 问题；`save_device` 校验位号项目内唯一 |
+| 前端 | `ui/deviceElectrical.ts` | 把后端推导的电气信息整理成概览 5 格文案（纯函数，只展示不重算） |
+| core | `harness/device_view.rs` | 从线束接插件孔位与导线表汇总器件端口绑定 `device_bindings()`（含孔位电气类型 / 电流 / 保险丝 / 接地点） |
+| core | `harness/device_info.rs` | 器件电气信息自动推导 `device_electrical_info()`：供电链路 / 孔位电流 / 接地位置 / 信号协议识别（不落盘） |
+| 命令 | `commands/harness.rs` 的 `harness_device_doc` / `connections` | 器件总览：全部器件 + 跨线束挂接 + 端口绑定 + 推导电气信息 + 符号 + 孤立项 + 问题；`save_device` 校验位号项目内唯一 |
 | core | `harness/sheets.rs` | 图页解析 / 校验 / 继承（`wire_sheets`）+ 反向索引（`build_index`） |
 | 命令 | `commands/harness.rs` 的 `index` | 一次建全量索引；导线要读盘，所以只建一次 |
 | 前端 | `ui/src/ui/harnessIndex.ts` | 过滤、图页文案、分类计数（纯函数） |

@@ -22,6 +22,18 @@ pub struct DeviceBinding {
     pub pin: String,
     /// 网络名：优先孔上的信号名，没有就退回规范代号。
     pub signal: String,
+    /// 规范代号（信号规则解析后的归一键；空 = 未归类）。
+    pub code: String,
+    /// 孔位电气类型：电源 / 接地 / 信号。
+    pub pin_kind: String,
+    /// 孔位额定电流，mA。
+    pub current_ma: Option<u32>,
+    /// 孔位指定的保险丝 id（空 = 未指定）。
+    pub fuse: String,
+    /// 保险丝虚拟端子：`IN` / `OUT`（空 = 按 `OUT` 处理）。
+    pub fuse_terminal: String,
+    /// 孔位指定的接地点 id（空 = 未指定）。
+    pub ground: String,
     /// 孔里穿过的导线（没有导线时以下四项为空）。
     pub wire_no: String,
     pub wire_color: String,
@@ -80,6 +92,12 @@ pub fn device_bindings(harnesses: &[Harness], device_id: &str) -> Vec<DeviceBind
                     connector_name: connector.name.trim().to_string(),
                     pin: pin.no.trim().to_string(),
                     signal,
+                    code: pin.code.trim().to_string(),
+                    pin_kind: pin.kind.trim().to_string(),
+                    current_ma: pin.current_ma,
+                    fuse: pin.fuse.trim().to_string(),
+                    fuse_terminal: pin.fuse_terminal.trim().to_string(),
+                    ground: pin.ground.trim().to_string(),
                     wire_no: wire.map(|w| w.no.clone()).unwrap_or_default(),
                     wire_color: wire.map(|w| w.color.clone()).unwrap_or_default(),
                     wire_color2: wire.map(|w| w.color2.clone()).unwrap_or_default(),

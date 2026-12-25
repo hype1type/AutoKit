@@ -694,6 +694,9 @@ pub struct DeviceConnRow {
     /// 从各线束孔位表汇总的端口绑定：图与表共用这一份。
     #[serde(default)]
     pub bindings: Vec<DeviceBindingRow>,
+    /// 由现有绑定关系推导的电气信息（不落盘，每次读取现算）。
+    #[serde(default)]
+    pub electrical: carre_core::harness::DeviceElectricalInfo,
 }
 
 /// 器件端口绑定（只读汇总：来自孔位上的「器件 / 功能端口」与导线表）。
@@ -708,6 +711,18 @@ pub struct DeviceBindingRow {
     pub connector_name: String,
     pub pin: String,
     pub signal: String,
+    /// 规范代号（信号规则解析后的归一键；空 = 未归类）。
+    pub code: String,
+    /// 孔位电气类型：电源 / 接地 / 信号。
+    pub pin_kind: String,
+    /// 孔位额定电流，mA。
+    pub current_ma: Option<u32>,
+    /// 孔位指定的保险丝 id。
+    pub fuse: String,
+    /// 保险丝虚拟端子：`IN` / `OUT`。
+    pub fuse_terminal: String,
+    /// 孔位指定的接地点 id。
+    pub ground: String,
     pub wire_no: String,
     pub wire_color: String,
     pub wire_color2: String,
@@ -726,6 +741,12 @@ impl DeviceBindingRow {
             connector_name: value.connector_name.clone(),
             pin: value.pin.clone(),
             signal: value.signal.clone(),
+            code: value.code.clone(),
+            pin_kind: value.pin_kind.clone(),
+            current_ma: value.current_ma,
+            fuse: value.fuse.clone(),
+            fuse_terminal: value.fuse_terminal.clone(),
+            ground: value.ground.clone(),
             wire_no: value.wire_no.clone(),
             wire_color: value.wire_color.clone(),
             wire_color2: value.wire_color2.clone(),

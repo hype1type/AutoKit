@@ -646,10 +646,16 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
         devices: groups
             .into_iter()
             .map(|group| {
-                let bindings = harness::device_bindings(&all, &group.device.id)
-                    .iter()
-                    .map(DeviceBindingRow::of)
-                    .collect();
+                let core_bindings = harness::device_bindings(&all, &group.device.id);
+                let electrical = harness::device_electrical_info(
+                    &group.device,
+                    &core_bindings,
+                    &devices,
+                    &power.fuses,
+                    &power.grounds,
+                    &power.boxes,
+                );
+                let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
                 DeviceConnRow {
                     id: group.device.id,
                     tag: group.device.tag,
@@ -667,6 +673,7 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
                         .map(|entry| MateRow::of(entry, &book))
                         .collect(),
                     bindings,
+                    electrical,
                 }
             })
             .collect(),
@@ -961,6 +968,7 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
     problems.extend(harness::mate_problems(&harness, &book));
     let devices = harness::load_devices(project.trim());
     problems.extend(harness::device_problems(&book, &devices));
+    let power = harness::load_power(project.trim());
     let (groups, orphans) = harness::device_groups(&book, &devices);
 
     Ok(ConnectionsDoc {
@@ -974,10 +982,16 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
         devices: groups
             .into_iter()
             .map(|group| {
-                let bindings = harness::device_bindings(&all, &group.device.id)
-                    .iter()
-                    .map(DeviceBindingRow::of)
-                    .collect();
+                let core_bindings = harness::device_bindings(&all, &group.device.id);
+                let electrical = harness::device_electrical_info(
+                    &group.device,
+                    &core_bindings,
+                    &devices,
+                    &power.fuses,
+                    &power.grounds,
+                    &power.boxes,
+                );
+                let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
                 DeviceConnRow {
                     id: group.device.id,
                     tag: group.device.tag,
@@ -995,6 +1009,7 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
                         .map(|entry| MateRow::of(entry, &book))
                         .collect(),
                     bindings,
+                    electrical,
                 }
             })
             .collect(),

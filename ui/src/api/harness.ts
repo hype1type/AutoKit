@@ -640,6 +640,59 @@ export interface DeviceConnRow {
   connectors: MateRow[]
   /** 从各线束孔位表汇总的端口绑定：映射图与绑定表共用。 */
   bindings?: DeviceBindingRow[]
+  /** 由现有绑定关系推导的电气信息（不落盘，后端每次读取现算）。 */
+  electrical?: DeviceElectricalInfo
+}
+
+/** 器件一条供电路径：端口 → 接插件孔位 → 保险丝 → 配电盒馈电 / 上游。 */
+export interface DeviceSupplyInfo {
+  port: string
+  portName: string
+  connectorCode: string
+  pin: string
+  fuseId: string
+  fuseCode: string
+  /** 保险丝额定电流，mA；null = 未填。 */
+  fuseRatingMa: number | null
+  /** 孔位在保险丝哪一侧：IN / OUT。 */
+  terminal: string
+  /** 供电方式：常电 KL30 / 点火 KL15 / ACC 附件 / 上游保险丝 / 上游电源。 */
+  mode: string
+  /** 上游来源文本：如 BAT1.B+ / BAT / F01。 */
+  source: string
+  boxCode: string
+  boxName: string
+  slot: string
+  place: string
+}
+
+/** 器件一条接地路径：端口 → 接插件孔位 → 接地点。 */
+export interface DeviceGroundInfo {
+  port: string
+  portName: string
+  connectorCode: string
+  pin: string
+  groundId: string
+  groundCode: string
+  place: string
+  kind: string
+}
+
+/** 器件电气信息汇总（全部由现有关系推导）。 */
+export interface DeviceElectricalInfo {
+  isSource: boolean
+  sourceOutputs: string[]
+  supplies: DeviceSupplyInfo[]
+  grounds: DeviceGroundInfo[]
+  currentMa: number | null
+  /** supply = 供电孔最大值；pin = 绑定孔最大值；空 = 无数据。 */
+  currentBasis: string
+  currentRefs: string[]
+  wireGauge: number | null
+  protocols: string[]
+  hasSignalPins: boolean
+  drivenByPeer: boolean
+  notes: string[]
 }
 
 /** 器件一个功能端口在接插件孔位上的绑定（后端从孔位 + 导线汇总，只读）。 */
@@ -653,6 +706,18 @@ export interface DeviceBindingRow {
   pin: string
   /** 网络名：优先孔上的信号名，没有退回规范代号。 */
   signal: string
+  /** 规范代号（信号规则解析后的归一键；空 = 未归类）。 */
+  code?: string
+  /** 孔位电气类型：电源 / 接地 / 信号。 */
+  pinKind?: string
+  /** 孔位额定电流，mA。 */
+  currentMa?: number | null
+  /** 孔位指定的保险丝 id。 */
+  fuse?: string
+  /** 保险丝虚拟端子：IN / OUT。 */
+  fuseTerminal?: string
+  /** 孔位指定的接地点 id。 */
+  ground?: string
   wireNo: string
   wireColor: string
   wireColor2: string

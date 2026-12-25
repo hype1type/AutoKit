@@ -525,3 +525,100 @@ fn upstream_port_round_trip_and_validation() {
     assert!(err.contains("上游端口") && err.contains("d-nope"), "{err}");
     clear_power();
 }
+
+#[test]
+fn device_doc_derives_electrical_info_from_bound_pins() {
+    let _guard = root();
+    clear_power();
+    let device = save_device(
+        PROJECT,
+        DeviceRow {
+            id: String::new(),
+            tag: "DCM-INFO".into(),
+            name: "带电气推导的控制器".into(),
+            category: "控制器".into(),
+            system_tag: "电源".into(),
+            location: "仪表台".into(),
+            coord: String::new(),
+            functional: harness::DeviceFunctional {
+                kind: "module".into(),
+                ports: vec![
+                    harness::FunctionalPort {
+                        id: "B+".into(),
+                        name: "常电输入".into(),
+                        role: "supply".into(),
+                        slot: String::new(),
+                    },
+                    harness::FunctionalPort {
+                        id: "GND".into(),
+                        name: "搭铁".into(),
+                        role: "ground".into(),
+                        slot: String::new(),
+                    },
+                ],
+                ..Default::default()
+            },
+            symbol_id: String::new(),
+            remark: String::new(),
+        },
+    )
+    .expect("存器件");
+    let power = save_power(
+        PROJECT,
+        vec![fuse_row("F01", Some(20000), "BAT")],
+        vec![ground_row("G2")],
+    )
+    .expect("存电源");
+    let fuse_id = power.fuses[0].fuse.id.clone();
+    let ground_id = power.grounds[0].ground.id.clone();
+
+    let (harness_id, first, _second) = wired_harness("T-DEV-INFO");
+    let mut set = pins(PROJECT, &harness_id, &first).expect("读孔位");
+    {
+        let table = set.configs.get_mut("标准").expect("标准配置");
+        table[0].device_id = device.id.clone();
+        table[0].device_port = "B+".into();
+        table[0].kind = "电源".into();
+        table[0].current_ma = Some(12000);
+        table[0].wire = Some(250);
+        table[0].fuse = fuse_id.clone();
+        table[0].fuse_terminal = "OUT".into();
+        table[1].device_id = device.id.clone();
+        table[1].device_port = "GND".into();
+        table[1].kind = "接地".into();
+        table[1].current_ma = Some(30000);
+        table[1].ground = ground_id.clone();
+    }
+    save_pins(PROJECT, &harness_id, set).expect("存孔位");
+
+    let doc = device_doc(PROJECT).expect("读器件页");
+    let row = doc
+        .devices
+        .iter()
+        .find(|item| item.id == device.id)
+        .expect("器件在列表里");
+    let first_bind = row
+        .bindings
+        .iter()
+        .find(|item| item.port == "B+")
+        .expect("供电绑定");
+    assert_eq!(first_bind.pin_kind, "电源");
+    assert_eq!(first_bind.current_ma, Some(12000));
+    assert_eq!(first_bind.fuse, fuse_id);
+    assert_eq!(first_bind.fuse_terminal, "OUT");
+
+    let info = &row.electrical;
+    assert!(!info.is_source);
+    assert_eq!(info.supplies.len(), 1);
+    assert_eq!(info.supplies[0].fuse_code, "F01");
+    assert_eq!(info.supplies[0].fuse_rating_ma, Some(20000));
+    assert_eq!(info.supplies[0].mode, "常电 KL30");
+    assert_eq!(info.grounds.len(), 1);
+    assert_eq!(info.grounds[0].ground_code, "G2");
+    assert_eq!(info.current_ma, Some(12000));
+    assert_eq!(info.current_basis, "supply");
+
+    let _ = remove_device(PROJECT, &device.id);
+    let _ = delete(PROJECT, &harness_id);
+    clear_power();
+}

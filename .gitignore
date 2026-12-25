@@ -1,25 +1,52 @@
-# 构建产物
-/target
-/crates/*/target
-/crates/carre-tauri/gen/schemas
+# ===== Rust / Tauri 构建产物 =====
+/target/
+/crates/*/target/
+/crates/carre-tauri/gen/schemas/
+**/*.rs.bk
+*.pdb
 
-# 前端
-/ui/node_modules
-/ui/dist
-/ui/.vite
+# ===== 前端 =====
+node_modules/
+/ui/dist/
+/ui/.vite/
+*.tsbuildinfo
+coverage/
 
-# 用户数据（运行期产生，不进版本库）
-/carre
+# ===== 运行期用户数据 =====
+/carre/
 
-# 杂项
+# ===== 内置 Python 环境 =====
+/python-3.10.2/
+/python-3.10.2-embed-amd64/
+/python-3.10.2.zip
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ===== 日志与临时文件 =====
 *.log
+/logs/
+/tmp/
+*.tmp
+*.bak
+*.old
+*~
+*.swp
+
+# ===== 打包 / 编译二进制 =====
+*.exe
+*.dll
+*.msi
+
+# ===== 本地工具与协作数据 =====
+/.workbuddy/
+/.codemap/
+/.ref/
+
+# ===== IDE / 系统 =====
+.idea/
+.vscode/
 .DS_Store
 Thumbs.db
-.codemap
-# AI 协作上下文（会话记忆、任务数据），不进版本库
-/.workbuddy/
-# 临时 git worktree（对照旧版源码用）
-.ref/
-python-3.10.2/*
-python-3.10.2-embed-amd64/*
-python-3.10.2.zip
+desktop.ini

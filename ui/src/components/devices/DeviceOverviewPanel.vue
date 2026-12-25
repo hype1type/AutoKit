@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 器件概览页签：方案 A+ 的四张就绪卡 + 基本信息 + 符号 + 关联接插件。
+ * 器件概览页签：方案 A+ 的四张就绪卡 + 基本信息 + 符号 + 电气信息 + 关联接插件。
  *
  * 草稿由父级 `DeviceView` 持有，这里只就地改 `draft` 的字段（保存单位就是整条 draft）。
  * 视觉对齐 docs/device-page-demo-a-plus.html 的 `.readiness` / `.section-card` / `.a-conns`。
@@ -13,6 +13,7 @@ import { DEVICE_CATEGORIES, DEVICE_SYSTEMS, groupConnectors } from '../../ui/dev
 import { buildPinRows, pinCounts } from '../../ui/devicePins'
 import { resolveDeviceSymbol } from '../../ui/deviceSymbols'
 import type { SymbolDef } from '../../ui/symbolLibrary'
+import DeviceElectricalCard from './DeviceElectricalCard.vue'
 import DeviceSymbolPicker from './DeviceSymbolPicker.vue'
 
 const props = defineProps<{
@@ -217,6 +218,12 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
         </label>
       </div>
     </section>
+
+    <DeviceElectricalCard
+      :info="saved?.electrical ?? null"
+      :location="draft.location"
+      :ready="!isNew && !!saved"
+    />
 
     <section class="section-card">
       <div class="section-head">

@@ -32,6 +32,7 @@
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
 
 mod bom;
+mod device_info;
 mod device_view;
 mod drawing;
 mod extras;
@@ -56,6 +57,7 @@ mod types;
 mod wires;
 
 pub use bom::*;
+pub use device_info::*;
 pub use device_view::*;
 pub use drawing::*;
 pub use extras::*;
