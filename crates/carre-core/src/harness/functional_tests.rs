@@ -566,6 +566,53 @@ fn duplicate_slot_in_same_box_is_blocked_but_other_box_is_fine() {
 }
 
 #[test]
+fn box_slot_count_blocks_out_of_range_slots() {
+    let boxes = vec![DistributionBox {
+        id: "box-0001".into(),
+        code: "FB-1".into(),
+        supply: "BAT".into(),
+        slot_count: 4,
+        ..Default::default()
+    }];
+    let fuse = |code: &str, slot: &str| Fuse {
+        id: format!("f-{code}"),
+        code: code.into(),
+        upstream: "BAT".into(),
+        box_id: "box-0001".into(),
+        slot: slot.into(),
+        ..Default::default()
+    };
+
+    // 1..=4 与未指定槽位都合法
+    let ok = vec![fuse("F01", "1"), fuse("F02", "4"), fuse("F03", "")];
+    assert!(power_box_problems(&ok, &boxes).is_empty());
+
+    // 0 和 >4 越界，报出盒体代号与允许范围
+    let bad = vec![fuse("F01", "0"), fuse("F02", "5")];
+    let problems = power_box_problems(&bad, &boxes);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("F01") && p.contains("槽位 0") && p.contains("1~4")),
+        "{problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("F02") && p.contains("槽位 5") && p.contains("FB-1")),
+        "{problems:?}"
+    );
+
+    // 未设置槽位总数时不判越界
+    let boxes_unset = vec![DistributionBox {
+        slot_count: 0,
+        ..boxes[0].clone()
+    }];
+    assert!(power_box_problems(&bad, &boxes_unset).is_empty());
+}
+
+#[test]
 fn box_binding_checks_kind_existence_and_single_owner() {
     let boxes = vec![DistributionBox {
         id: "box-0001".into(),

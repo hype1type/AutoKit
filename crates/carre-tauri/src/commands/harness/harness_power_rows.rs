@@ -105,6 +105,8 @@ pub struct BoxRow {
     pub supply: String,
     /// 多路盒内馈电 / 虚拟母线；老数据为空时由 `supply` 合成一路。
     pub feeds: Vec<BoxFeedRow>,
+    /// 槽位总数；`0` = 未设置，不枚举空槽。
+    pub slot_count: u32,
     pub remark: String,
 }
 
@@ -116,6 +118,7 @@ impl Default for BoxRow {
             name: String::new(),
             supply: String::new(),
             feeds: Vec::new(),
+            slot_count: 0,
             remark: String::new(),
         }
     }
@@ -133,6 +136,7 @@ impl BoxRow {
                 .iter()
                 .map(BoxFeedRow::of)
                 .collect(),
+            slot_count: item.slot_count,
             remark: item.remark.clone(),
         }
     }
@@ -144,6 +148,7 @@ impl BoxRow {
             name: self.name,
             supply: self.supply,
             feeds: self.feeds.into_iter().map(BoxFeedRow::into_feed).collect(),
+            slot_count: self.slot_count,
             remark: self.remark,
         };
         item.normalize();

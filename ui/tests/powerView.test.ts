@@ -185,6 +185,41 @@ describe('电源分配页（方案 A）', () => {
     wrapper.unmount()
   })
 
+  it('配电盒槽位 tab 展示槽位网格，点保险丝切回保险丝并定位到所属盒', async () => {
+    mocks.harnessPower.mockResolvedValue(
+      doc({
+        boxes: [
+          {
+            id: 'box-0001',
+            code: 'IP-1',
+            name: '仪表板保险丝盒',
+            supply: 'BAT',
+            feeds: [{ code: 'BAT', upstream: 'BAT' }],
+            slotCount: 3,
+            remark: ''
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const slotBtn = wrapper.findAll('.nav-item').find((item) => item.text().includes('配电盒槽位'))
+    expect(slotBtn, '左栏应有配电盒槽位入口').toBeTruthy()
+    await slotBtn!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.slot-board').exists()).toBe(true)
+    expect(wrapper.findAll('.sb-cell').length).toBe(3)
+    expect(wrapper.find('.sb-cell.used').text()).toContain('F01')
+
+    await wrapper.find('.sb-fuse').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.pw-list').exists()).toBe(true)
+    expect(wrapper.find('.box-btn.on').text()).toContain('IP-1')
+    expect(wrapper.find('.pw-inspector').text()).toContain('F01')
+    wrapper.unmount()
+  })
+
   it('改额定值后本地负载提示即时更新，不必先保存', async () => {
     const wrapper = mountView()
     await flushPromises()

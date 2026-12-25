@@ -271,6 +271,12 @@
   grid-template-columns: 205px minmax(0, 1fr) 322px;
 }
 
+.pw-slot-board {
+  grid-column: 2 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .pw-insp-empty {
   display: grid;
   place-items: center;

@@ -55,6 +55,16 @@ function fuseCount(box: BoxRow): number {
   return props.fuses.filter((fuse) => fuse.boxId === box.id).length
 }
 
+function slotCountText(box: BoxRow): string {
+  const count = Number(box.slotCount ?? 0) || 0
+  return count > 0 ? String(Math.floor(count)) : ''
+}
+
+function patchSlotCount(index: number, raw: string): void {
+  const parsed = Math.floor(Number(raw) || 0)
+  emit('patch', index, { slotCount: Math.max(0, Math.min(200, parsed)) })
+}
+
 /** 每次改馈电都顺手同步旧版单路 `supply`，老数据/老版本读到的不至于为空。 */
 function commitFeeds(index: number, next: BoxFeedRow[]): void {
   const clean = next.map((feed) => ({
@@ -133,6 +143,16 @@ function addFeed(box: BoxRow, index: number): void {
             size="small"
             placeholder="仪表板保险丝盒"
             @update:model-value="(value: string) => emit('patch', index, { name: value })"
+          />
+          <el-input
+            :model-value="slotCountText(box)"
+            size="small"
+            type="number"
+            min="0"
+            max="200"
+            title="槽位总数：填 10 就按 1~10 排槽位网格；0 = 不设"
+            placeholder="槽位总数"
+            @update:model-value="(value: string) => patchSlotCount(index, value)"
           />
           <span class="slot-count">
             {{ box.id ? `${fuseCount(box)} 条保险丝` : '保存后挂保险丝' }}
@@ -269,7 +289,7 @@ function addFeed(box: BoxRow, index: number): void {
 
 .box-top {
   display: grid;
-  grid-template-columns: 92px minmax(140px, 1fr) 92px 28px;
+  grid-template-columns: 92px minmax(120px, 1fr) 104px 92px 28px;
   gap: 6px;
   align-items: center;
 }

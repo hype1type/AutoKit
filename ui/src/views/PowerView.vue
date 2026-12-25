@@ -32,6 +32,7 @@ import PowerBoxDialog from '../components/power/PowerBoxDialog.vue'
 import PowerInspector from '../components/power/PowerInspector.vue'
 import PowerList from '../components/power/PowerList.vue'
 import PowerNav from '../components/power/PowerNav.vue'
+import PowerSlotBoard from '../components/power/PowerSlotBoard.vue'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
@@ -211,12 +212,21 @@ const boxIssues = computed<Record<string, boolean>>(() => {
     const use = localFuseUse(fuses.value, fuse, base)
     const code = (fuse.code ?? '').trim().toLowerCase()
     const box = fuse.boxId ? boxes.value.find((item) => item.id === fuse.boxId) ?? null : null
+    const numericSlot = /^-?\d+$/.test((fuse.slot ?? '').trim())
+      ? Number((fuse.slot ?? '').trim())
+      : NaN
+    const slotOut =
+      !!box &&
+      (box.slotCount ?? 0) > 0 &&
+      numericSlot === numericSlot &&
+      (numericSlot < 1 || numericSlot > (box.slotCount ?? 0))
     const bad =
       use.overload ||
       !use.members.length ||
       (Boolean(code) && dupFuses.value.includes(code)) ||
       dupSlots.value.includes(slotKey(fuse.boxId, fuse.slot)) ||
-      (!!box && !resolveFuseBoxFeed(fuse, box))
+      (!!box && !resolveFuseBoxFeed(fuse, box)) ||
+      slotOut
     if (!bad) continue
     const key = fuse.boxId ? byId.get(fuse.boxId) ?? NO_BOX : NO_BOX
     out[key] = true
@@ -288,6 +298,8 @@ function selectTab(next: PowerTab): void {
   tab.value = next
   boxFilter.value = ''
   filter.value = 'all'
+  // 槽位视图占满中右两栏，不进入列表/检查器；
+  if (next === 'slots') return
   if (picked.value?.kind === next) return
   const rows = next === 'fuse' ? fuses.value : grounds.value
   picked.value = rows[0] ? { kind: next, id: rows[0].id, index: 0 } : null
@@ -309,6 +321,19 @@ function pickFuse(index: number): void {
   picked.value = { kind: 'fuse', id: row.id, index }
 }
 
+/** 槽位视图点保险丝：切回保险丝 tab，并过滤到它所属配电盒。 */
+function pickSlotFuse(index: number): void {
+  const row = fuses.value[index]
+  if (!row) return
+  const boxIndex = row.boxId ? boxes.value.findIndex((box) => box.id === row.boxId) : -1
+  boxFilter.value =
+    boxIndex >= 0 ? boxFilterKey(boxes.value[boxIndex], boxIndex) : NO_BOX
+  tab.value = 'fuse'
+  filter.value = 'all'
+  query.value = ''
+  picked.value = { kind: 'fuse', id: row.id, index }
+}
+
 function pickGround(index: number): void {
   const row = grounds.value[index]
   if (!row) return
@@ -317,7 +342,8 @@ function pickGround(index: number): void {
 }
 
 function pickAlert(alert: PowerAlert): void {
-  if (alert.kind === undefined || alert.index === undefined) return
+  if (alert.kind !== 'fuse' && alert.kind !== 'ground') return
+  if (alert.index === undefined) return
   const rows = alert.kind === 'fuse' ? fuses.value : grounds.value
   const index = Math.min(Math.max(alert.index, 0), rows.length - 1)
   if (index < 0 || !rows[index]) return
@@ -383,6 +409,7 @@ function addBox(): void {
     name: '',
     supply: 'BAT',
     feeds: [{ code: 'BAT', upstream: 'BAT' }],
+    slotCount: 0,
     remark: ''
   })
   mark()
@@ -586,7 +613,17 @@ onMounted(async () => {
         @manage="showBoxes = true"
       />
 
+      <PowerSlotBoard
+        v-if="tab === 'slots'"
+        class="pw-slot-board"
+        :boxes="boxes"
+        :fuses="fuses"
+        @pick-fuse="pickSlotFuse"
+        @manage="showBoxes = true"
+      />
+
       <PowerList
+        v-if="tab !== 'slots'"
         :tab="tab"
         :fuses="fuses"
         :grounds="grounds"
@@ -609,7 +646,7 @@ onMounted(async () => {
       />
 
       <PowerInspector
-        v-if="selectedFuseRow"
+        v-if="tab !== 'slots' && selectedFuseRow"
         kind="fuse"
         :fuse="selectedFuseRow"
         :use="selectedFuseUse"
@@ -622,7 +659,7 @@ onMounted(async () => {
         @jump="openMember"
       />
       <PowerInspector
-        v-else-if="selectedGroundRow"
+        v-else-if="tab !== 'slots' && selectedGroundRow"
         kind="ground"
         :ground="selectedGroundRow"
         :members="selectedMembers"
@@ -633,7 +670,7 @@ onMounted(async () => {
         @delete="onDeleteGround"
         @jump="openMember"
       />
-      <aside v-else class="pw-insp-empty">在左边选一条保险丝或接地点，看负载、上游与挂着的孔。</aside>
+      <aside v-else-if="tab !== 'slots'" class="pw-insp-empty">在左边选一条保险丝或接地点，看负载、上游与挂着的孔。</aside>
     </div>
 
     <PowerBoxDialog

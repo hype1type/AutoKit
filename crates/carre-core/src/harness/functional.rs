@@ -293,6 +293,9 @@ pub struct DistributionBox {
     pub supply: String,
     /// 多路盒内馈电 / 虚拟母线。空 = 老数据，按 `supply` 合成一路。
     pub feeds: Vec<BoxFeed>,
+    /// 槽位总数（如 10 槽的盒体填 10）；`0` = 未设置，不枚举空槽。
+    /// 槽位号是 1..=slot_count 的数字，落在这之外算越界（挡保存）。
+    pub slot_count: u32,
     pub remark: String,
 }
 
@@ -648,6 +651,16 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
             } else {
                 fuse.code.trim().to_string()
             };
+            if item.slot_count > 0 {
+                if let Ok(number) = slot.parse::<u32>() {
+                    if number == 0 || number > item.slot_count {
+                        out.push(format!(
+                            "保险丝 {label} 在配电盒 {code} 的槽位 {slot} 越界：槽位号只能是 1~{}",
+                            item.slot_count
+                        ));
+                    }
+                }
+            }
             let entry = slots
                 .entry(slot.to_lowercase())
                 .or_insert_with(|| (slot.to_string(), Vec::new()));

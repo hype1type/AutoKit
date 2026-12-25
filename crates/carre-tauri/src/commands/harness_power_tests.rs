@@ -247,6 +247,7 @@ fn boxes_round_trip_and_fuse_slot_is_kept() {
             name: "仪表板保险丝盒".into(),
             supply: "BAT".into(),
             feeds: Vec::new(),
+            slot_count: 0,
             remark: String::new(),
         }],
     )
@@ -298,6 +299,7 @@ fn box_multi_feeds_and_fuse_feed_round_trip() {
                     upstream: "ACC".into(),
                 },
             ],
+            slot_count: 0,
             remark: String::new(),
         }],
     )
@@ -337,6 +339,7 @@ fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
             name: "绑定测试盒".into(),
             supply: "BAT".into(),
             feeds: vec![],
+            slot_count: 0,
             remark: String::new(),
         }],
     )

@@ -48,6 +48,16 @@ const emit = defineEmits<{
       <span>接地点</span>
       <em>{{ groundCount }}</em>
     </button>
+    <button
+      type="button"
+      class="nav-item"
+      :class="{ on: tab === 'slots' }"
+      @click="emit('update:tab', 'slots')"
+    >
+      <span class="nav-dot slots" />
+      <span>配电盒槽位</span>
+      <em>{{ boxes.length }}</em>
+    </button>
 
     <div class="nav-divider" />
     <div class="nav-title row">
@@ -197,6 +207,10 @@ const emit = defineEmits<{
 
 .nav-dot.ground {
   background: var(--pw-ok);
+}
+
+.nav-dot.slots {
+  background: var(--pw-warn);
 }
 
 .nav-divider {

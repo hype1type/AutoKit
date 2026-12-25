@@ -26,7 +26,7 @@ import {
   sourceText
 } from './power'
 
-export type PowerTab = 'fuse' | 'ground'
+export type PowerTab = 'fuse' | 'ground' | 'slots'
 export type PowerFilter = 'all' | 'warn' | 'empty'
 
 /** 左栏「按配电盒」筛子的固定键。 */

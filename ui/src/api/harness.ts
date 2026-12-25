@@ -871,6 +871,8 @@ export interface BoxRow {
   name: string
   supply: string
   feeds?: BoxFeedRow[]
+  /** 槽位总数；0 / 缺省 = 未设置，不枚举空槽。 */
+  slotCount?: number
   remark: string
 }
 
