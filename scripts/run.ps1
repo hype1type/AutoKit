@@ -26,9 +26,9 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 if ($Release) {
-    $exe = Join-Path $root 'target\release\carre-tauri.exe'
+    $exe = Join-Path $root 'target\release\AutoKit.exe'
 } else {
-    $exe = Join-Path $root 'target\debug\carre-tauri.exe'
+    $exe = Join-Path $root 'target\debug\AutoKit.exe'
 }
 
 if (-not (Test-Path $exe)) {

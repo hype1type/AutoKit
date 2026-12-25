@@ -20,7 +20,7 @@
 param(
     [int]$Wait = 6,
     [string]$Out = "D:\CarRe\target\shot.png",
-    [string]$Exe = "D:\CarRe\target\debug\carre-tauri.exe",
+    [string]$Exe = "D:\CarRe\target\debug\AutoKit.exe",
     [string]$Steps = "",
     # Some hosts report window rects in virtualized coords while SetCursorPos uses
     # physical ones; calibrate the constant offset once and pass it here.

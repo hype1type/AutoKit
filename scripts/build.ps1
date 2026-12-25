@@ -85,7 +85,7 @@ Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan
 if ((Invoke-Native $tauri @tauriArgs) -ne 0) { throw 'Tauri 构建失败' }
 
 $profile = if ($DebugBuild) { 'debug' } else { 'release' }
-$exe = Join-Path $root "target\$profile\carre-tauri.exe"
+$exe = Join-Path $root "target\$profile\AutoKit.exe"
 if (Test-Path $exe) {
     $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
     Write-Host "==> exe: $exe ($size MB)" -ForegroundColor Green

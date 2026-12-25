@@ -76,7 +76,7 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 
 | 产物 | 大小 |
 |---|---|
-| `target\release\carre-tauri.exe` | 14.1 MB |
+| `target\release\AutoKit.exe` | 14.1 MB |
 | `target\release\bundle\nsis\CarRe_1.3.0_x64-setup.exe` | 5.01 MB |
 | 前端 `ui/dist` | JS 1.09 MB（gzip 358 KB）+ CSS 377 KB（gzip 52 KB） |
 
@@ -85,7 +85,7 @@ ui\node_modules\.bin\tauri.cmd build --config crates/carre-tauri/tauri.conf.json
 > ② `$ErrorActionPreference='Stop'` 下原生程序往 stderr 写一行就会被当终止错误，
 > 所以脚本里所有外部命令都走 `Invoke-Native`，只认退出码。
 >
-> 另外：构建前要确认没有正在运行的 `carre-tauri.exe` —— 否则链接器会报
+> 另外：构建前要确认没有正在运行的 `AutoKit.exe` —— 否则链接器会报
 > `failed to remove file ... 拒绝访问 (os error 5)`。
 
 改了前端之后**必须重新 `cargo build`**：`crates/carre-tauri/build.rs` 盯着
