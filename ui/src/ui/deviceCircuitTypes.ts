@@ -107,6 +107,7 @@ export interface CircuitBoxFeed {
   upstreamKind?: 'constant' | 'fuse' | 'box' | 'unknown'
   upstreamBoxId?: string
   upstreamBoxCode?: string
+  upstreamFuseId?: string
   upstreamFuseCode?: string
   /** 落在这路盒内母线上的保险丝 id。 */
   fuseIds: string[]
@@ -135,6 +136,8 @@ export interface CircuitFuse {
   /** 解析到的盒内馈电代号 / 上游；空 = 未归属任何馈电。 */
   feedCode?: string
   feedUpstream?: string
+  /** 这个馈电上游的可读标签（如「上游保险丝 F01（FB-1）」）；由调用方解析。 */
+  feedUpstreamLabel?: string
   /** 绑在保险丝 IN 虚拟端子上的物理孔位 / 导线（蓄电池进线或上一级保险丝）。 */
   inPins: string[]
   inWires: string[]

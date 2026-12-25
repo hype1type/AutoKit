@@ -208,16 +208,22 @@ export function buildCircuitLinks(input: {
     }
   }
 
-  // 电源轨 → 保险丝 IN → 下游网络 / 端口
+  // 电源轨（盒内馈电实际跟随的上一级）→ 保险丝 IN → 下游网络 / 端口
   for (const fuse of fuses) {
+    const supplyRaw = (fuse.feedUpstream || fuse.upstream || '').trim() || 'unknown'
+    const supplyLabel = fuse.feedUpstream
+      ? fuse.feedUpstreamLabel || fuse.feedUpstream
+      : fuse.upstreamLabel
+    const boxText = fuse.boxCode
+      ? `${fuse.boxCode}${fuse.slot ? ` / ${fuse.slot}` : ''}`
+      : ''
+    const feedText = fuse.boxCode && fuse.feedCode ? `馈电 ${fuse.feedCode}` : ''
     pushLink(
       'supply',
-      { key: `rail:${fuse.upstream || 'unknown'}`, label: fuse.upstreamLabel, kind: 'rail' },
+      { key: `rail:${supplyRaw}`, label: supplyLabel, kind: 'rail' },
       { key: `fuse:${fuse.id}:in`, label: `${fuse.code} IN`, kind: 'fuse' },
-      `${fuse.upstreamLabel} → ${fuse.code}`,
-      [fuse.rating, fuse.boxCode ? `${fuse.boxCode}${fuse.slot ? ` / ${fuse.slot}` : ''}` : '']
-        .filter(Boolean)
-        .join(' · ') || '保险丝上游',
+      `${supplyLabel} → ${fuse.code}`,
+      [fuse.rating, boxText, feedText].filter(Boolean).join(' · ') || '保险丝上游',
       { netId: '', netLabel: '' }
     )
     if (fuse.downstream.length === 0) {
@@ -315,6 +321,7 @@ export function makeCircuitBoxFeed(
     upstreamKind: info.kind,
     upstreamBoxId: info.boxId,
     upstreamBoxCode: info.boxCode,
+    upstreamFuseId: info.fuseId,
     upstreamFuseCode: info.fuseCode,
     fuseIds: []
   }

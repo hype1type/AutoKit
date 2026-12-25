@@ -22,7 +22,8 @@ import {
   groundCapacity,
   harnessCount,
   loadText,
-  resolveFuseBoxFeed
+  resolveFuseBoxFeed,
+  slotKey
 } from '../../ui/power'
 import {
   NO_BOX,
@@ -80,6 +81,7 @@ const props = defineProps<{
   selectedIndex: number
   dupFuses: string[]
   dupGrounds: string[]
+  dupSlots?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -305,6 +307,11 @@ function isDupFuse(fuse: FuseRow): boolean {
   return Boolean(code) && props.dupFuses.includes(code)
 }
 
+function isDupSlot(fuse: FuseRow): boolean {
+  const key = slotKey(fuse.boxId, fuse.slot)
+  return Boolean(key) && (props.dupSlots ?? []).includes(key)
+}
+
 function isDupGround(ground: GroundRow): boolean {
   const code = (ground.code ?? '').trim().toLowerCase()
   return Boolean(code) && props.dupGrounds.includes(code)
@@ -372,7 +379,7 @@ function onQuery(value: string): void {
               :class="{
                 active: selectedKind === 'fuse' && selectedIndex === view.index,
                 over: view.use.overload,
-                dup: isDupFuse(view.fuse)
+                dup: isDupFuse(view.fuse) || isDupSlot(view.fuse)
               }"
               @click="emit('pick-fuse', view.index)"
             >
@@ -392,6 +399,7 @@ function onQuery(value: string): void {
                 </div>
                 <div class="pw-row-sub">
                   {{ view.box ? `${view.box.code}${view.fuse.slot ? ` · 槽 ${view.fuse.slot}` : ''}` : '未进配电盒' }}<template v-if="view.box"> · {{ fuseFeedText(view) }}</template>
+                  <em v-if="isDupSlot(view.fuse)" class="pw-slot-dup">槽位重复</em>
                   · {{ view.use.members.length }} 个孔
                 </div>
               </div>

@@ -311,6 +311,22 @@
   font-size: 10px;
 }
 
+.box-feed-up.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 10px;
+  color: var(--color-accent, #2563eb);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.box-feed-up.link:hover {
+  color: var(--color-accent-strong, #1d4ed8);
+}
+
 .box-feed-head em {
   margin-left: auto;
   font-style: normal;

@@ -154,6 +154,19 @@ describe('workbenchAlerts', () => {
     const alerts = workbenchAlerts([f1], [], [], [], 0, 0)
     expect(alerts.some((item) => item.text.includes('没写上游'))).toBe(true)
   })
+
+  it('同盒槽位重复会立刻标红，换到不同盒子的同一槽位不冲突', () => {
+    const box: BoxRow = { id: 'box-0001', code: 'FB-1', name: '前舱盒', supply: 'BAT', remark: '' }
+    const other: BoxRow = { id: 'box-0002', code: 'FB-2', name: '后舱盒', supply: 'BAT', remark: '' }
+    const f1 = fuse({ id: 'f1', code: 'F01', boxId: 'box-0001', slot: '2', upstream: 'BAT' })
+    const f2 = fuse({ id: 'f2', code: 'F02', boxId: 'box-0001', slot: ' 2 ', upstream: 'BAT' })
+    const alerts = workbenchAlerts([f1, f2], [], [], [], 0, 0, [box, other])
+    const dup = alerts.find((item) => item.text.includes('槽位 2 重复'))
+    expect(dup).toMatchObject({ tone: 'danger', kind: 'fuse' })
+    // 一条挪去另一只盒子的同一个槽位号就合法
+    const moved = { ...f2, boxId: 'box-0002' }
+    expect(workbenchAlerts([f1, moved], [], [], [], 0, 0, [box, other]).some((item) => item.text.includes('槽位 2 重复'))).toBe(false)
+  })
 })
 
 describe('搜索与配电盒本地键', () => {

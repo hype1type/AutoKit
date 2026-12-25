@@ -566,11 +566,18 @@ describe('器件原理图模型', () => {
       '上游盒体 FB-1',
       '点火 IG'
     ])
-    expect(second.feeds[0]).toMatchObject({ upstreamKind: 'fuse', upstreamBoxId: 'b-1', upstreamBoxCode: 'FB-1', upstreamFuseCode: 'F01' })
+    expect(second.feeds[0]).toMatchObject({ upstreamKind: 'fuse', upstreamBoxId: 'b-1', upstreamBoxCode: 'FB-1', upstreamFuseId: 'f-1', upstreamFuseCode: 'F01' })
     expect(second.feeds[1]).toMatchObject({ upstreamKind: 'box', upstreamBoxId: 'b-1', upstreamBoxCode: 'FB-1' })
     expect(second.feeds[0].fuseIds).toEqual(['f-2'])
     const crossRail = circuit.rails.find((rail) => rail.label === '上游保险丝 F01（FB-1）')
     expect(crossRail?.fuseIds).toEqual(['f-2'])
+    // 电源链路走的是盒内馈电的实际上一级，而不是保险丝上随手写的上游
+    const supplyLink = circuit.links.find(
+      (link) => link.kind === 'supply' && link.to.key === 'fuse:f-2:in'
+    )
+    expect(supplyLink?.from).toMatchObject({ key: 'rail:f-1', label: '上游保险丝 F01（FB-1）' })
+    expect(supplyLink?.detail).toContain('FB-2 / 1')
+    expect(supplyLink?.detail).toContain('馈电 BAT')
   })
 })
 

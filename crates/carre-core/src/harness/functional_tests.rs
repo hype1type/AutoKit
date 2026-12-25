@@ -303,7 +303,9 @@ fn old_single_supply_box_does_not_silently_merge_other_upstreams() {
     assert!(resolve_fuse_feed(&fuse, &boxes).is_none());
     let notes = power_feed_notes(&[fuse], &boxes);
     assert!(
-        notes.iter().any(|note| note.contains("对不上任何馈电") && note.contains("IG")),
+        notes
+            .iter()
+            .any(|note| note.contains("对不上任何馈电") && note.contains("IG")),
         "{notes:?}"
     );
 }
@@ -359,7 +361,9 @@ fn explicit_missing_feed_is_reported_but_not_merged() {
     assert!(resolve_fuse_feed(&fuse, &boxes).is_none());
     let notes = power_feed_notes(&[fuse], &boxes);
     assert!(
-        notes.iter().any(|note| note.contains("指定的馈电 IG 不在配电盒 IP-1 里")),
+        notes
+            .iter()
+            .any(|note| note.contains("指定的馈电 IG 不在配电盒 IP-1 里")),
         "{notes:?}"
     );
 }
@@ -510,4 +514,52 @@ fn cross_box_feed_cycle_is_blocked() {
             .any(|p| p.contains("绕回了自己") && p.contains("成环")),
         "{problems:?}"
     );
+}
+
+#[test]
+fn duplicate_slot_in_same_box_is_blocked_but_other_box_is_fine() {
+    let boxes = vec![
+        DistributionBox {
+            id: "box-0001".into(),
+            code: "FB-1".into(),
+            supply: "BAT".into(),
+            ..Default::default()
+        },
+        DistributionBox {
+            id: "box-0002".into(),
+            code: "FB-2".into(),
+            supply: "BAT".into(),
+            ..Default::default()
+        },
+    ];
+    let mut fuses = vec![
+        Fuse {
+            id: "f-1".into(),
+            code: "F01".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0001".into(),
+            slot: "2".into(),
+            ..Default::default()
+        },
+        Fuse {
+            id: "f-2".into(),
+            code: "F02".into(),
+            upstream: "BAT".into(),
+            box_id: "box-0001".into(),
+            slot: " 2 ".into(),
+            ..Default::default()
+        },
+    ];
+    let problems = power_box_problems(&fuses, &boxes);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("槽位 2") && p.contains("F01") && p.contains("F02")),
+        "{problems:?}"
+    );
+
+    // 换到另一只盒子的同一个槽位号是允许的
+    fuses[1].box_id = "box-0002".into();
+    let problems = power_box_problems(&fuses, &boxes);
+    assert!(!problems.iter().any(|p| p.contains("槽位")), "{problems:?}");
 }

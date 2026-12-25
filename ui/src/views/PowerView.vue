@@ -36,11 +36,13 @@ import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import {
   duplicateCodes,
+  duplicateSlotKeys,
   emptyFuse,
   emptyGround,
   fuseTitle,
   groundTitle,
-  resolveFuseBoxFeed
+  resolveFuseBoxFeed,
+  slotKey
 } from '../ui/power'
 import {
   NO_BOX,
@@ -77,6 +79,7 @@ const unreadable = computed(() => doc.value?.unreadable ?? [])
 /** 编号重复当场标红（等到点保存才报，人得回头找是哪一条）。 */
 const dupFuses = computed(() => duplicateCodes(fuses.value.map((fuse) => fuse.code)))
 const dupGrounds = computed(() => duplicateCodes(grounds.value.map((ground) => ground.code)))
+const dupSlots = computed(() => duplicateSlotKeys(fuses.value))
 
 /** id → 后端汇总（负载 / 成员是后端算的，这里只查）。 */
 const fuseUseMap = computed(() => {
@@ -212,6 +215,7 @@ const boxIssues = computed<Record<string, boolean>>(() => {
       use.overload ||
       !use.members.length ||
       (Boolean(code) && dupFuses.value.includes(code)) ||
+      dupSlots.value.includes(slotKey(fuse.boxId, fuse.slot)) ||
       (!!box && !resolveFuseBoxFeed(fuse, box))
     if (!bad) continue
     const key = fuse.boxId ? byId.get(fuse.boxId) ?? NO_BOX : NO_BOX
@@ -581,6 +585,7 @@ onMounted(load)
         :selected-index="picked?.index ?? -1"
         :dup-fuses="dupFuses"
         :dup-grounds="dupGrounds"
+        :dup-slots="dupSlots"
         @update:query="query = $event"
         @update:filter="filter = $event"
         @pick-fuse="pickFuse"

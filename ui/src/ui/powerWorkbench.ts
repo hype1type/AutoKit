@@ -16,11 +16,13 @@ import type {
 } from '../api/harness'
 import {
   ampText,
+  duplicateSlotKeys,
   findFuse,
   fuseTitle,
   groundCapacity,
   groundTitle,
   resolveFuseBoxFeed,
+  slotKey,
   sourceText
 } from './power'
 
@@ -117,6 +119,7 @@ export function workbenchAlerts(
   const out: PowerAlert[] = []
   const fuseBase = new Map(baseFuses.map((item) => [item.fuse.id, item]))
   const boxById = new Map(boxes.filter((box) => !!box.id).map((box) => [box.id, box]))
+  const dupSlots = new Set(duplicateSlotKeys(fuses))
 
   fuses.forEach((fuse, index) => {
     const base = fuse.id ? fuseBase.get(fuse.id) ?? null : null
@@ -140,6 +143,14 @@ export function workbenchAlerts(
       out.push({ tone: 'warn', text: `${label} 没写上游`, kind: 'fuse', index })
     }
     const box = fuse.boxId ? boxById.get(fuse.boxId) : undefined
+    if (box && dupSlots.has(slotKey(fuse.boxId, fuse.slot))) {
+      out.push({
+        tone: 'danger',
+        text: `${label} 在配电盒 ${box.code || '未编号'} 里的槽位 ${fuse.slot?.trim() || ''} 重复了：一个槽位只能放一条保险丝`,
+        kind: 'fuse',
+        index
+      })
+    }
     if (box && !resolveFuseBoxFeed(fuse, box)) {
       out.push({
         tone: 'warn',

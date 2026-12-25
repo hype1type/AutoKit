@@ -11,6 +11,25 @@
 
 import type { BoxFeedRow, BoxRow, FuseRow, FuseUseRow, GroundRow, PinUseRow } from '../api/harness'
 
+/** 配电盒槽位键：盒 + 槽位号（大小写 / 空格不敏感），缺一返回空串。 */
+export function slotKey(boxId: string | null | undefined, slot: string | null | undefined): string {
+  const box = (boxId ?? '').trim().toLowerCase()
+  const cell = (slot ?? '').trim().toLowerCase()
+  return box && cell ? `${box}|${cell}` : ''
+}
+
+/** 同一只配电盒里被两条以上保险丝占用的槽位键（空槽位不算）。 */
+export function duplicateSlotKeys(
+  fuses: ReadonlyArray<{ boxId?: string | null; slot?: string | null }>
+): string[] {
+  const counts = new Map<string, number>()
+  for (const fuse of fuses) {
+    const key = slotKey(fuse.boxId, fuse.slot)
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts.entries()].filter(([, count]) => count > 1).map(([key]) => key)
+}
+
 /** 保险丝型式。**不是白名单**：盒子里还有 MIDI / 螺栓式，允许自己填。 */
 export const FUSE_KINDS = ['片式', '方体', 'MEGA', '主保险']
 

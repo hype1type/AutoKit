@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import type { ElectricalModel } from '../../ui/electricalModel'
 import {
   buildDeviceCircuit,
+  type CircuitBoxFeed,
   type CircuitDevice,
   type CircuitLinkKind,
   type CircuitRail,
@@ -85,6 +86,22 @@ function circuitFuses(ids: string[]) {
 function focusFuse(fuseId: string): void {
   const host = document.querySelector(`[data-fuse="${fuseId}"]`) as HTMLElement | null
   host?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
+function focusBox(boxId: string): void {
+  const host = document.querySelector(`[data-box="${boxId}"]`) as HTMLElement | null
+  host?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
+function feedUpstreamTarget(feed: CircuitBoxFeed): string {
+  if (feed.upstreamKind === 'fuse' && feed.upstreamFuseId) return feed.upstreamFuseId
+  if (feed.upstreamKind === 'box' && feed.upstreamBoxId) return feed.upstreamBoxId
+  return ''
+}
+
+function focusFeedUpstream(feed: CircuitBoxFeed): void {
+  if (feed.upstreamKind === 'fuse' && feed.upstreamFuseId) focusFuse(feed.upstreamFuseId)
+  else if (feed.upstreamKind === 'box' && feed.upstreamBoxId) focusBox(feed.upstreamBoxId)
 }
 
 const LINK_KIND_LABEL: Record<CircuitLinkKind, string> = {
@@ -218,7 +235,7 @@ function scrollToDevice(deviceId: string): void {
               <span class="section-note">电源轨 → 盒内馈电 → 保险丝 IN → OUT → 下游；多路进线分开显示，不并成一根</span>
             </div>
             <div class="box-list">
-              <div v-for="box in circuit.boxes" :key="box.id" class="box-card">
+              <div v-for="box in circuit.boxes" :key="box.id" class="box-card" :data-box="box.id">
                 <div class="box-head">
                   <strong>{{ box.code }}</strong>
                   <span>{{ box.name || '未命名盒体' }}</span>
@@ -229,7 +246,14 @@ function scrollToDevice(deviceId: string): void {
                     <div class="box-feed-head">
                       <span class="rail-dot" />
                       <strong>{{ feed.code || '未命名馈电' }}</strong>
-                      <span class="box-feed-up">← {{ feed.upstreamLabel }}</span>
+                      <button
+                        v-if="feedUpstreamTarget(feed)"
+                        type="button"
+                        class="box-feed-up link"
+                        :title="`定位到 ${feed.upstreamLabel}`"
+                        @click="focusFeedUpstream(feed)"
+                      >← {{ feed.upstreamLabel }}</button>
+                      <span v-else class="box-feed-up">← {{ feed.upstreamLabel }}</span>
                       <em>{{ feed.fuseIds.length }} 条</em>
                     </div>
                     <div class="box-feed-fuses">

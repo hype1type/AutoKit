@@ -394,7 +394,11 @@ pub fn power_feed_notes(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String
             if feed.upstream.is_empty() {
                 out.push(format!(
                     "配电盒 {code} 的馈电 {} 没填上游：它从哪一路电来？",
-                    if feed.code.is_empty() { "（未命名）" } else { feed.code.trim() }
+                    if feed.code.is_empty() {
+                        "（未命名）"
+                    } else {
+                        feed.code.trim()
+                    }
                 ));
             }
         }
@@ -411,7 +415,11 @@ pub fn power_feed_notes(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String
             continue;
         }
         let label = fuse.code.trim();
-        let label = if label.is_empty() { fuse.id.trim() } else { label };
+        let label = if label.is_empty() {
+            fuse.id.trim()
+        } else {
+            label
+        };
         let box_code = box_found.code.trim();
         let feeds: Vec<String> = box_found
             .effective_feeds()
@@ -431,7 +439,11 @@ pub fn power_feed_notes(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<String
             ));
         } else {
             let upstream = fuse.upstream.trim();
-            let up_text = if upstream.is_empty() { "未填" } else { upstream };
+            let up_text = if upstream.is_empty() {
+                "未填"
+            } else {
+                upstream
+            };
             out.push(format!(
                 "保险丝 {label} 在配电盒 {box_code} 里，上游 {up_text} 对不上任何馈电（{feed_text}）：补一路馈电或明确指定所属馈电，别让它悄悄并到别的母线上"
             ));
@@ -479,7 +491,8 @@ fn feed_upstream_box_index(
         return None;
     }
     if let Some(fuse) = super::find_fuse(fuses, key) {
-        return box_owner_of_fuse(fuse, boxes).and_then(|owner| boxes.iter().position(|b| b.id == owner.id));
+        return box_owner_of_fuse(fuse, boxes)
+            .and_then(|owner| boxes.iter().position(|b| b.id == owner.id));
     }
     boxes
         .iter()
@@ -532,76 +545,103 @@ pub fn power_box_problems(fuses: &[Fuse], boxes: &[DistributionBox]) -> Vec<Stri
             out.push(format!("配电盒编号 {code} 重复了"));
         }
         let feeds = item.effective_feeds();
-        if feeds.is_empty() {
-            continue;
-        }
-        let mut feed_codes = BTreeSet::new();
-        for feed in &feeds {
-            let feed_code = feed.code.trim();
-            let feed_label = if feed_code.is_empty() {
-                "（未命名馈电）".to_string()
-            } else {
-                format!("的馈电 {feed_code}")
-            };
-            if feed_code.is_empty() {
-                out.push(format!(
+        if !feeds.is_empty() {
+            let mut feed_codes = BTreeSet::new();
+            for feed in &feeds {
+                let feed_code = feed.code.trim();
+                let feed_label = if feed_code.is_empty() {
+                    "（未命名馈电）".to_string()
+                } else {
+                    format!("的馈电 {feed_code}")
+                };
+                if feed_code.is_empty() {
+                    out.push(format!(
                     "配电盒 {code} 有一路馈电没填代号：给它一个盒内唯一的记号（BAT / IG / ACC）"
                 ));
-            } else if !feed_codes.insert(feed_code.to_lowercase()) {
-                out.push(format!(
+                } else if !feed_codes.insert(feed_code.to_lowercase()) {
+                    out.push(format!(
                     "配电盒 {code} 的馈电代号 {feed_code} 重复了：同盒内每一路母线必须有不同代号"
                 ));
-            }
-            let supply = feed.upstream.trim();
-            if supply.is_empty() || super::is_constant_source(supply) {
-                continue;
-            }
-            let fuse = super::find_fuse(fuses, supply);
-            let box_ref = boxes.iter().position(|other| {
-                other.id == supply || other.code.trim().eq_ignore_ascii_case(supply)
-            });
-            if fuse.is_none() && box_ref.is_none() {
-                out.push(format!(
-                    "配电盒 {code}{feed_label} 的上游 {supply} 不存在"
-                ));
-                continue;
-            }
-            if box_ref == Some(index) {
-                out.push(format!(
-                    "配电盒 {code}{feed_label} 的上游指向了自己"
-                ));
-                continue;
-            }
-            if let Some(fuse) = fuse {
-                let belongs_here = box_owner_of_fuse(fuse, boxes)
-                    .is_some_and(|owner| !owner.id.is_empty() && owner.id == item.id);
-                if belongs_here {
-                    out.push(format!(
-                        "配电盒 {code}{feed_label} 的上游 {} 属于这个盒体自身（盒内上游成环）",
-                        fuse.code.trim()
-                    ));
+                }
+                let supply = feed.upstream.trim();
+                if supply.is_empty() || super::is_constant_source(supply) {
                     continue;
                 }
-            }
-            // 跨盒引用（无论指到上游盒体还是上游盒内的保险丝）允许，但不能绕回自己。
-            if let Some(next) = feed_upstream_box_index(supply, fuses, boxes) {
-                if next == index {
-                    out.push(format!(
+                let fuse = super::find_fuse(fuses, supply);
+                let box_ref = boxes.iter().position(|other| {
+                    other.id == supply || other.code.trim().eq_ignore_ascii_case(supply)
+                });
+                if fuse.is_none() && box_ref.is_none() {
+                    out.push(format!("配电盒 {code}{feed_label} 的上游 {supply} 不存在"));
+                    continue;
+                }
+                if box_ref == Some(index) {
+                    out.push(format!("配电盒 {code}{feed_label} 的上游指向了自己"));
+                    continue;
+                }
+                if let Some(fuse) = fuse {
+                    let belongs_here = box_owner_of_fuse(fuse, boxes)
+                        .is_some_and(|owner| !owner.id.is_empty() && owner.id == item.id);
+                    if belongs_here {
+                        out.push(format!(
+                            "配电盒 {code}{feed_label} 的上游 {} 属于这个盒体自身（盒内上游成环）",
+                            fuse.code.trim()
+                        ));
+                        continue;
+                    }
+                }
+                // 跨盒引用（无论指到上游盒体还是上游盒内的保险丝）允许，但不能绕回自己。
+                if let Some(next) = feed_upstream_box_index(supply, fuses, boxes) {
+                    if next == index {
+                        out.push(format!(
                         "配电盒 {code}{feed_label} 的上游 {supply} 属于这个盒体自身（盒内上游成环）"
                     ));
-                    continue;
+                        continue;
+                    }
+                    let mut path = Vec::new();
+                    let mut seen_boxes = BTreeSet::new();
+                    if box_path_reaches(index, next, &mut path, &mut seen_boxes, fuses, boxes) {
+                        let names: Vec<String> =
+                            std::iter::once(code.to_string())
+                                .chain(path.iter().filter_map(|&i| {
+                                    boxes.get(i).map(|b| b.code.trim().to_string())
+                                }))
+                                .collect();
+                        out.push(format!(
+                            "配电盒 {code}{feed_label} 的上游经 {} 绕回了自己（成环）",
+                            names.join(" → ")
+                        ));
+                    }
                 }
-                let mut path = Vec::new();
-                let mut seen_boxes = BTreeSet::new();
-                if box_path_reaches(index, next, &mut path, &mut seen_boxes, fuses, boxes) {
-                    let names: Vec<String> = std::iter::once(code.to_string())
-                        .chain(path.iter().filter_map(|&i| boxes.get(i).map(|b| b.code.trim().to_string())))
-                        .collect();
-                    out.push(format!(
-                        "配电盒 {code}{feed_label} 的上游经 {} 绕回了自己（成环）",
-                        names.join(" → ")
-                    ));
-                }
+            }
+        }
+        // 槽位占用：同一只盒里的槽位号不能重复（大小写 / 空格不敏感）；空槽位不参与。
+        let mut slots: std::collections::BTreeMap<String, (String, Vec<String>)> =
+            std::collections::BTreeMap::new();
+        for fuse in fuses {
+            if !box_owner_of_fuse(fuse, boxes).is_some_and(|owner| std::ptr::eq(owner, item)) {
+                continue;
+            }
+            let slot = fuse.slot.trim();
+            if slot.is_empty() {
+                continue;
+            }
+            let label = if fuse.code.trim().is_empty() {
+                fuse.id.trim().to_string()
+            } else {
+                fuse.code.trim().to_string()
+            };
+            let entry = slots
+                .entry(slot.to_lowercase())
+                .or_insert_with(|| (slot.to_string(), Vec::new()));
+            entry.1.push(label);
+        }
+        for (_, (slot, codes)) in slots {
+            if codes.len() > 1 {
+                out.push(format!(
+                    "配电盒 {code} 的槽位 {slot} 被 {} 重复占用：同一个槽位只能放一条保险丝",
+                    codes.join("、")
+                ));
             }
         }
     }

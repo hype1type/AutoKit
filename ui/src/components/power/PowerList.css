@@ -188,6 +188,12 @@
   color: var(--pw-danger);
 }
 
+.pw-slot-dup {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--pw-danger);
+}
+
 .pw-row-code {
   display: flex;
   align-items: center;

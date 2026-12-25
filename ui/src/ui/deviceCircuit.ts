@@ -251,6 +251,9 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     }
     const upstream = fuse.upstream || '未标注上游'
     const upstreamInfo = resolveFeedUpstream(fuse.upstream || '', model.boxes, model.fuses)
+    const feedUpstreamInfo = feedUpstream
+      ? resolveFeedUpstream(feedUpstream, model.boxes, model.fuses)
+      : null
     const inPins = new Set<string>()
     const inWires = new Set<string>()
     for (const netId of fuse.inNetIds) {
@@ -270,6 +273,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       slot: fuse.slot,
       feedCode: feedCode || undefined,
       feedUpstream: feedUpstream || undefined,
+      feedUpstreamLabel: feedUpstreamInfo?.label,
       inPins: [...inPins],
       inWires: [...inWires],
       downstream
