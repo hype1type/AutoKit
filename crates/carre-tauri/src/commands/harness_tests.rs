@@ -251,6 +251,7 @@ fn shrinking_cavities_rejects_wired_pin_even_if_blank() {
         wire: None,
         terminal: String::new(),
         fuse: String::new(),
+        fuse_terminal: String::new(),
         ground: String::new(),
         device_id: String::new(),
         device_port: String::new(),

@@ -234,6 +234,37 @@
   color: var(--color-text-faint);
 }
 
+.fuse-terms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.term-chip {
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 9.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.term-chip.in {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+}
+
+.term-chip.out {
+  border-color: color-mix(in srgb, var(--color-success, #2f855a) 45%, var(--color-border));
+}
+
+.term-arrow {
+  color: var(--color-text-faint);
+  font-size: 10px;
+}
+
 .fuse-noports {
   font-size: 10px;
   color: var(--color-warning);

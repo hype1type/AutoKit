@@ -174,6 +174,13 @@ function scrollToDevice(deviceId: string): void {
                       <span v-if="fuse.rating" class="fuse-rating">{{ fuse.rating }}</span>
                       <span v-if="fuse.boxCode" class="fuse-box">{{ fuse.boxCode }}<template v-if="fuse.slot"> / {{ fuse.slot }}</template></span>
                     </div>
+                    <div class="fuse-terms">
+                      <span class="term-chip in">IN 虚拟端子</span>
+                      <span v-if="fuse.inPins.length" class="fuse-pins">{{ fuse.inPins.join('、') }}</span>
+                      <span v-if="fuse.inWires.length" class="fuse-pins">线 {{ fuse.inWires.join('、') }}</span>
+                      <span class="term-arrow">→</span>
+                      <span class="term-chip out">OUT 虚拟端子</span>
+                    </div>
                     <div v-if="fuse.downstream.length === 0" class="fuse-empty">尚未连接下游孔位</div>
                     <div v-for="down in fuse.downstream" :key="down.netId" class="fuse-down">
                       <button

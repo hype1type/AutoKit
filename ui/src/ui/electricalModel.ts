@@ -20,12 +20,15 @@ import type {
 } from '../api/harness'
 
 export type NetKind = 'power' | 'ground' | 'signal'
+export type FuseTerminal = 'IN' | 'OUT'
 
 export interface ElectricalEndpoint {
   key: string
   kind: 'pin' | 'splice' | 'fuse' | 'ground' | 'devicePort'
   label: string
   detail: string
+  /** 保险丝 / 配电盒等虚拟逻辑端子；真实接插件孔位没有这一项。 */
+  terminal?: FuseTerminal
   connectorId?: string
   pin?: string
   signal?: string
@@ -66,6 +69,7 @@ export interface ElectricalConnectorPin {
   netId: string
   wireNos: string[]
   fuseCode: string
+  fuseTerminal?: FuseTerminal | ''
   groundCode: string
   devicePort: string
   deviceTag: string
@@ -94,7 +98,10 @@ export interface ElectricalFuse {
   boxId: string
   boxCode: string
   slot: string
+  /** 下游 OUT 网络。保险丝符号 / 下游负载只认这里，避免把进线也当成保险丝下游。 */
   netIds: string[]
+  /** 上游 IN 网络（孔位绑定 `fuseTerminal:'IN'` 时出现）。 */
+  inNetIds: string[]
 }
 
 export interface ElectricalGround {
@@ -151,11 +158,17 @@ function pinKey(connector: string, pin: string): string {
 function spliceKey(id: string): string {
   return `splice:${id}`
 }
-function fuseKey(id: string): string {
-  return `fuse:${id}`
-}
 function groundKey(id: string): string {
   return `ground:${id}`
+}
+
+/** 保险丝虚拟端子 key：IN / OUT 分开，老数据（未写端子）一律按 OUT。 */
+export function fuseTerminalKey(fuseId: string, terminal: FuseTerminal): string {
+  return `fuse:${fuseId}:${terminal}`
+}
+
+export function normalizeFuseTerminal(raw?: string | null): FuseTerminal {
+  return (raw || '').trim().toUpperCase() === 'IN' ? 'IN' : 'OUT'
 }
 
 /** 器件功能端口在网络里的节点 key：端口成为正式电气节点，不只是一段挂接说明。 */
@@ -240,7 +253,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     }
     if (row.fuse) {
       touch(key)
-      union(key, touch(fuseKey(row.fuse)))
+      union(key, touch(fuseTerminalKey(row.fuse, normalizeFuseTerminal(row.fuseTerminal))))
     }
     if (row.ground) {
       touch(key)
@@ -295,9 +308,26 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
       return { key, kind: 'splice', label: spliceMap.get(id)?.name || id, detail: '并接点' }
     }
     if (key.startsWith('fuse:')) {
-      const id = key.slice(5)
+      const rest = key.slice(5)
+      const sep = rest.lastIndexOf(':')
+      let id = rest
+      let terminal: FuseTerminal = 'OUT'
+      if (sep > 0) {
+        const side = rest.slice(sep + 1).toUpperCase()
+        if (side === 'IN' || side === 'OUT') {
+          id = rest.slice(0, sep)
+          terminal = side
+        }
+      }
       const fuse = fuseMap.get(id)
-      return { key, kind: 'fuse', label: fuse?.code || id, detail: fuse?.upstream || '保险丝' }
+      const code = fuse?.code || id
+      return {
+        key,
+        kind: 'fuse',
+        label: terminal === 'IN' ? `${code} IN` : code,
+        detail: fuse?.upstream || '保险丝',
+        terminal
+      }
     }
     if (key.startsWith('ground:')) {
       const id = key.slice(7)
@@ -418,6 +448,7 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
         netId: netIdByKey.get(key) || '',
         wireNos: wireNoByEndpoint.get(key) ?? [],
         fuseCode: row.fuse ? fuseMap.get(row.fuse)?.code || row.fuse : '',
+        fuseTerminal: row.fuse ? normalizeFuseTerminal(row.fuseTerminal) : '',
         groundCode: row.ground ? groundMap.get(row.ground)?.code || row.ground : '',
         devicePort: row.devicePort || '',
         deviceTag: row.deviceId ? deviceMap.get(row.deviceId)?.tag || '' : ''
@@ -455,7 +486,14 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     boxId: use.fuse.boxId || '',
     boxCode: (power.boxes ?? []).find((box) => box.id === use.fuse.boxId)?.code || '',
     slot: use.fuse.slot || '',
-    netIds: netIdsOf((endpoint) => endpoint.key === fuseKey(use.fuse.id))
+    netIds: netIdsOf(
+      (endpoint) =>
+        endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'OUT')
+    ),
+    inNetIds: netIdsOf(
+      (endpoint) =>
+        endpoint.kind === 'fuse' && endpoint.key === fuseTerminalKey(use.fuse.id, 'IN')
+    )
   }))
 
   const grounds: ElectricalGround[] = power.grounds.map((use) => ({

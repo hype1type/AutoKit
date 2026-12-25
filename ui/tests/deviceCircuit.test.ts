@@ -322,6 +322,67 @@ describe('器件原理图模型', () => {
     expect(circuit.stats.boundPorts).toBe(6) // B+/B-、开关1/2、负载+/-
   })
 
+  it('保险丝 IN / OUT 虚拟端子分成两张网，老数据空端子仍按 OUT', () => {
+    const harness: HarnessDoc = {
+      id: 'h-fuse',
+      code: 'HX-FUSE',
+      name: '保险丝端子测试',
+      remark: '',
+      drawings: [],
+      progress: { connectors: 2, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [
+        { id: 'c-in', code: 'X1', name: '进线插头', deviceId: '', role: '', model: '', cavities: 1, mate: '', pinMap: '', sheets: [], remark: '' },
+        { id: 'c-out', code: 'X2', name: '出线插头', deviceId: '', role: '', model: '', cavities: 1, mate: '', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        { connector: 'c-in', configs: { 标准: [pin('1', { signal: 'KL30', kind: '电源', fuse: 'f-1', fuseTerminal: 'IN' })] } },
+        { connector: 'c-out', configs: { 标准: [pin('1', { signal: 'KL30_LOAD', kind: '电源', fuse: 'f-1' })] } }
+      ]
+    }
+    const wires: WireDoc = {
+      wires: [],
+      splices: [],
+      stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 },
+      history: []
+    }
+    const power: PowerDoc = {
+      fuses: [
+        {
+          fuse: { id: 'f-1', code: 'F01', ratingMa: 10000, kind: '片式', upstream: 'BAT', place: '', boxId: '', slot: '', remark: '' },
+          members: [],
+          loadMa: 0,
+          chain: ['F01', '常电 BAT'],
+          sourceText: '常电 BAT',
+          overload: false
+        }
+      ],
+      grounds: [],
+      boxes: [],
+      barePower: [],
+      bareGround: [],
+      problems: [],
+      notes: [],
+      unreadable: []
+    }
+    const electrical = buildElectricalModel({ harness, wires, power, devices: [] })
+    const fuse = electrical.fuses[0]
+    expect(fuse.inNetIds).toHaveLength(1)
+    expect(fuse.netIds).toHaveLength(1)
+    expect(fuse.inNetIds[0]).not.toBe(fuse.netIds[0])
+    const inNet = electrical.nets.find((net) => net.id === fuse.inNetIds[0])!
+    const outNet = electrical.nets.find((net) => net.id === fuse.netIds[0])!
+    expect(inNet.endpoints.some((ep) => ep.kind === 'fuse' && ep.terminal === 'IN' && ep.label === 'F01 IN')).toBe(true)
+    expect(inNet.endpoints.some((ep) => ep.kind === 'pin' && ep.pin === '1' && ep.connectorId === 'c-in')).toBe(true)
+    expect(outNet.endpoints.some((ep) => ep.kind === 'fuse' && ep.terminal === 'OUT' && ep.label === 'F01')).toBe(true)
+    expect(outNet.endpoints.some((ep) => ep.kind === 'pin' && ep.connectorId === 'c-out')).toBe(true)
+    expect(inNet.endpoints.some((ep) => ep.connectorId === 'c-out')).toBe(false)
+    expect(outNet.endpoints.some((ep) => ep.connectorId === 'c-in')).toBe(false)
+
+    const circuit = buildDeviceCircuit(electrical)
+    expect(circuit.fuses[0].inPins).toEqual(['X1.1'])
+    expect(circuit.fuses[0].downstream[0].pins).toEqual(['X2.1'])
+  })
+
   it('器件级保险丝也有 IN→OUT 内部熔断通路', () => {
     const circuit = buildDeviceCircuit({
       harnessId: 'h-x',

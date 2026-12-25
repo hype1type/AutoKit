@@ -186,6 +186,22 @@ function onDesc(pin: PinRow, value: unknown): void {
   emit('dirty')
 }
 
+function fuseTerminalOf(pin: PinRow): 'IN' | 'OUT' {
+  return pin.fuseTerminal === 'IN' ? 'IN' : 'OUT'
+}
+
+function onFuse(pin: PinRow, value: unknown): void {
+  pin.fuse = String(value ?? '')
+  if (!pin.fuse) pin.fuseTerminal = ''
+  else if (pin.fuseTerminal !== 'IN' && pin.fuseTerminal !== 'OUT') pin.fuseTerminal = 'OUT'
+  emit('dirty')
+}
+
+function onFuseTerminal(pin: PinRow, value: unknown): void {
+  pin.fuseTerminal = value === 'IN' ? 'IN' : 'OUT'
+  emit('dirty')
+}
+
 /** 电源孔没选保险丝 / 接地孔没选接地点 —— 提示用，不挡保存（还没填完）。 */
 const noSource = computed(
   () =>
@@ -308,7 +324,7 @@ function toneOf(state: string): string {
         <colgroup>
           <col class="c-no" /><col class="c-state" /><col class="c-signal" /><col class="c-desc" />
           <col class="c-kind" /><col class="c-dir" /><col class="c-amp" /><col class="c-wire" />
-          <col class="c-term" /><col class="c-bind" /><col class="c-src" /><col class="c-src" /><col class="c-remark" />
+          <col class="c-term" /><col class="c-bind" /><col class="c-fuse" /><col class="c-src" /><col class="c-remark" />
         </colgroup>
         <thead>
           <tr>
@@ -322,7 +338,7 @@ function toneOf(state: string): string {
             <th class="c-wire num">线径 mm²</th>
             <th class="c-term">端子系列</th>
             <th class="c-bind">器件功能端口</th>
-            <th class="c-src">保险丝</th>
+            <th class="c-fuse">保险丝 / 端子</th>
             <th class="c-src">接地点</th>
             <th class="c-remark">备注</th>
           </tr>
@@ -463,26 +479,38 @@ function toneOf(state: string): string {
                 </el-select>
               </div>
             </td>
-            <td class="c-src">
-              <el-select
-                v-model="pin.fuse"
-                size="small"
-                clearable
-                filterable
-                placeholder="—"
-                :disabled="pin.kind !== '电源'"
-                @update:model-value="emit('dirty')"
-              >
-                <el-option
-                  v-for="fuse in fuses ?? []"
-                  :key="fuse.id"
-                  :label="`${fuseTitle(fuse)} ${ampOf(fuse.ratingMa)}`"
-                  :value="fuse.id"
-                />
-                <template #empty>
-                  <span class="pick-empty">还没有保险丝：去「电源接地」加一条</span>
-                </template>
-              </el-select>
+            <td class="c-fuse">
+              <div class="fuse-cell">
+                <el-select
+                  :model-value="pin.fuse"
+                  size="small"
+                  clearable
+                  filterable
+                  placeholder="—"
+                  :disabled="pin.kind !== '电源'"
+                  @update:model-value="(value: unknown) => onFuse(pin, value)"
+                >
+                  <el-option
+                    v-for="fuse in fuses ?? []"
+                    :key="fuse.id"
+                    :label="`${fuseTitle(fuse)} ${ampOf(fuse.ratingMa)}`"
+                    :value="fuse.id"
+                  />
+                  <template #empty>
+                    <span class="pick-empty">还没有保险丝：去「电源接地」加一条</span>
+                  </template>
+                </el-select>
+                <el-select
+                  :model-value="fuseTerminalOf(pin)"
+                  size="small"
+                  :disabled="pin.kind !== '电源' || !pin.fuse"
+                  :title="fuseTerminalOf(pin) === 'IN' ? '保险丝虚拟输入端子：进线侧，不计入下游负载' : '保险丝虚拟输出端子：下游负载侧'"
+                  @update:model-value="(value: unknown) => onFuseTerminal(pin, value)"
+                >
+                  <el-option label="OUT" value="OUT" />
+                  <el-option label="IN" value="IN" />
+                </el-select>
+              </div>
             </td>
             <td class="c-src">
               <el-select
@@ -858,6 +886,24 @@ td.c-no {
 
 .c-src {
   width: 96px;
+}
+
+.c-fuse {
+  width: 132px;
+}
+
+.fuse-cell {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.fuse-cell > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.fuse-cell > :last-child {
+  flex: 0 0 58px;
+  width: 58px;
 }
 
 .c-remark {

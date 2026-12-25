@@ -275,6 +275,8 @@ pub struct PinUse {
     pub kind: String,
     pub current_ma: Option<u32>,
     pub fuse: String,
+    /// 保险丝虚拟端子（`IN` / `OUT` / 空）。空按 `OUT`；`IN` 是进线，不算保险丝下游负载。
+    pub fuse_terminal: String,
     pub ground: String,
 }
 
@@ -365,6 +367,7 @@ pub fn pin_uses(harnesses: &[Harness]) -> Vec<PinUse> {
                     kind: kind.to_string(),
                     current_ma: pin.current_ma,
                     fuse: pin.fuse.trim().to_string(),
+                    fuse_terminal: pin.fuse_terminal.trim().to_ascii_uppercase(),
                     ground: pin.ground.trim().to_string(),
                 });
             }
@@ -386,6 +389,7 @@ pub fn build_power(harnesses: &[Harness], fuses: &[Fuse], grounds: &[GroundPoint
             .iter()
             .filter(|item| {
                 !item.fuse.is_empty()
+                    && item.fuse_terminal != "IN"
                     && find_fuse(fuses, &item.fuse).map(|hit| hit.id == fuse.id) == Some(true)
             })
             .cloned()
@@ -505,6 +509,13 @@ pub fn pin_ref_problems(pin: &Pin, fuses: &[Fuse], grounds: &[GroundPoint]) -> V
     let fuse = pin.fuse.trim();
     if !fuse.is_empty() && find_fuse(fuses, fuse).is_none() {
         problems.push(format!("{no} 号孔指向的保险丝 {fuse} 不存在"));
+    }
+    let terminal = pin.fuse_terminal.trim();
+    let upper = terminal.to_ascii_uppercase();
+    if !terminal.is_empty() && upper != "IN" && upper != "OUT" {
+        problems.push(format!(
+            "{no} 号孔的保险丝端子 {terminal} 认不出：只能是 IN 或 OUT"
+        ));
     }
     let ground = pin.ground.trim();
     if !ground.is_empty() && find_ground(grounds, ground).is_none() {

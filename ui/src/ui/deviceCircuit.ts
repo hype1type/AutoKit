@@ -238,6 +238,14 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       })
     }
     const upstream = fuse.upstream || '未标注上游'
+    const inPins = new Set<string>()
+    const inWires = new Set<string>()
+    for (const netId of fuse.inNetIds) {
+      const summary = netSummaryById.get(netId)
+      if (!summary) continue
+      for (const pin of summary.pins) inPins.add(pin)
+      for (const wire of summary.wires) inWires.add(wire)
+    }
     fuses.push({
       id: fuse.id,
       code: fuse.code,
@@ -246,6 +254,8 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       rating: formatRating(fuse.ratingMa),
       boxCode: fuse.boxCode,
       slot: fuse.slot,
+      inPins: [...inPins],
+      inWires: [...inWires],
       downstream
     })
     const rail = railsMap.get(upstream) ?? { fuseIds: [] }

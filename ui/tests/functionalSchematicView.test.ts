@@ -39,7 +39,7 @@ const model: ElectricalModel = {
   harnessName: '测试线束',
   devices: [],
   boxes: [],
-  fuses: [{ id: 'f1', code: 'F01', upstream: 'BAT', ratingMa: 15000, boxId: '', boxCode: 'FB', slot: '1', netIds: ['net-bat'] }],
+  fuses: [{ id: 'f1', code: 'F01', upstream: 'BAT', ratingMa: 15000, boxId: '', boxCode: 'FB', slot: '1', netIds: ['net-bat'], inNetIds: [] }],
   grounds: [{ id: 'g1', code: 'G1', place: '左前轮罩', kind: '车身搭铁', netIds: ['net-gnd'] }],
   connectors: [
     {

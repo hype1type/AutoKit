@@ -107,6 +107,9 @@ export interface CircuitFuse {
   rating: string
   boxCode: string
   slot: string
+  /** 绑在保险丝 IN 虚拟端子上的物理孔位 / 导线（蓄电池进线或上一级保险丝）。 */
+  inPins: string[]
+  inWires: string[]
   downstream: CircuitFuseDownstream[]
 }
 

@@ -136,6 +136,8 @@ export interface PinRow {
   terminal: string
   /** 供电来源：保险丝 id（`f-0001`），空 = 没指定。只有「电源」孔用（§21）。 */
   fuse: string
+  /** 保险丝虚拟端子：`IN` / `OUT`，空 = 老数据按 `OUT`（保险丝下游负载孔）。 */
+  fuseTerminal?: string
   /** 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。 */
   ground: string
   /** 绑定的器件 id（`d-0001`）与器件功能端口（86 / 30 / 87）。 */

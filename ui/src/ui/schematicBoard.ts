@@ -505,7 +505,7 @@ export function buildBoardModel(input: BoardInput): BoardModel {
           kind: 'supply',
           from: { nodeKey: fuseKey(pin.fuse) },
           to,
-          label: pin.signal || '供电'
+          label: pin.signal || (pin.fuseTerminal === 'IN' ? '保险丝进线' : '供电')
         })
       }
       if (pin.ground && nodeMap.has(groundKey(pin.ground))) {

@@ -363,6 +363,38 @@ fn dangling_refs_are_blocked() {
 }
 
 #[test]
+fn fuse_in_pin_is_not_counted_as_downstream_load() {
+    let dir = TempDir::new("fuse-in");
+    let fuses = vec![fuse("f-0001", "F01", Some(15000), "BAT")];
+    let mut feed = pin("1", "电源", Some(10000), "f-0001", "");
+    feed.fuse_terminal = "IN".to_string();
+    let mut load = pin("2", "电源", Some(5000), "f-0001", "");
+    load.fuse_terminal = "OUT".to_string();
+    let doc = build_power(
+        &[harness(&dir.0, "h-0001", "HX-0101", vec![feed, load])],
+        &fuses,
+        &[],
+    );
+    let item = &doc.fuses[0];
+    assert_eq!(item.members.len(), 1, "{:?}", item.members);
+    assert_eq!(item.members[0].pin, "2");
+    assert_eq!(item.load_ma, 5000);
+}
+
+#[test]
+fn bad_fuse_terminal_is_reported() {
+    let fuses = vec![fuse("f-0001", "F01", None, "BAT")];
+    let mut bad = pin("1", "电源", None, "f-0001", "");
+    bad.fuse_terminal = "BOTH".to_string();
+    let problems = pin_ref_problems(&bad, &fuses, &[]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("BOTH"), "{problems:?}");
+    assert_eq!(Pin::normalize_fuse_terminal(" in "), "IN");
+    assert_eq!(Pin::normalize_fuse_terminal("输出"), "OUT");
+    assert_eq!(Pin::normalize_fuse_terminal("nope"), "");
+}
+
+#[test]
 fn empty_pins_are_not_checked() {
     let mut blank = pin("1", "电源", None, "F07", "G9");
     blank.state = PinState::Blank.as_str().to_string();

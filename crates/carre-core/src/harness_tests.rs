@@ -545,6 +545,38 @@ fn pins_round_trip_and_missing_file_is_not_an_error() {
     assert_eq!(pins[0].terminal, "6.3");
 }
 
+#[test]
+fn fuse_terminal_round_trips_and_old_data_defaults_to_empty() {
+    let temp = TempDir::new("fuse-term");
+    let mut harness = Harness::new("h-0001", "HX-0101");
+    harness.path = Some(temp.0.clone());
+    let mut set = PinSet {
+        connector: "c-0001".to_string(),
+        configs: BTreeMap::new(),
+    };
+    set.ensure_pins(PinSet::DEFAULT_CONFIG, 1);
+    set.configs.get_mut(PinSet::DEFAULT_CONFIG).unwrap()[0] = Pin {
+        state: PinState::Used.as_str().to_string(),
+        signal: "KL30".to_string(),
+        kind: "电源".to_string(),
+        fuse: "f-0001".to_string(),
+        fuse_terminal: "IN".to_string(),
+        ..pin("1", PinState::Used, "KL30")
+    };
+    harness.save_pins(&set).expect("写孔位");
+    let loaded = harness.load_pins("c-0001");
+    assert_eq!(
+        loaded.pins(PinSet::DEFAULT_CONFIG)[0].fuse_terminal,
+        "IN"
+    );
+
+    let old = serde_json::json!({
+        "孔号": "1", "状态": "已用", "信号名": "KL30", "类型": "电源", "保险丝": "f-0001"
+    });
+    let parsed = Pin::from_json(&old).expect("老数据没有保险丝端子也能读");
+    assert_eq!(parsed.fuse_terminal, "");
+}
+
 /// 坏文件不许把整个页面带崩：读不出来就当空表（人还能重新填）。
 #[test]
 fn broken_pins_file_degrades_to_empty() {

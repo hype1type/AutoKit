@@ -58,6 +58,9 @@ pub struct PinRow {
     pub terminal: String,
     /// 供电来源：保险丝 id（`f-0001`），空 = 没指定。只有「电源」孔用（§21）。
     pub fuse: String,
+    /// 保险丝虚拟端子：`IN` / `OUT`，空 = 老数据按 `OUT`。
+    #[serde(default)]
+    pub fuse_terminal: String,
     /// 接地点 id（`gp-0001`），空 = 没指定。只有「接地」孔用（§21）。
     pub ground: String,
     #[serde(default)]
@@ -82,6 +85,7 @@ impl PinRow {
             wire: pin.wire,
             terminal: pin.terminal.clone(),
             fuse: pin.fuse.clone(),
+            fuse_terminal: pin.fuse_terminal.clone(),
             ground: pin.ground.clone(),
             device_id: pin.device_id.clone(),
             device_port: pin.device_port.clone(),
@@ -103,6 +107,7 @@ impl PinRow {
             wire: self.wire,
             terminal: self.terminal,
             fuse: self.fuse.trim().to_string(),
+            fuse_terminal: Pin::normalize_fuse_terminal(&self.fuse_terminal),
             ground: self.ground.trim().to_string(),
             device_id: self.device_id.trim().to_string(),
             device_port: self.device_port.trim().to_string(),

@@ -277,6 +277,11 @@ pub struct Pin {
     ///
     /// 存在孔上而不是另建一张「分配表」：一个孔只有一个供电来源，两处写必然对不上。
     pub fuse: String,
+    /// 保险丝的虚拟端子：`IN` / `OUT`，空 = 老数据按 `OUT`（保险丝下游负载孔）算。
+    ///
+    /// 保险丝没有真实接插件孔位，所以 `IN` / `OUT` 只是逻辑端子：同一个保险丝
+    /// 的 IN 和 OUT 必须是两个网络，否则进线和出线在电气模型里会被并成一点。
+    pub fuse_terminal: String,
     /// 接地点 id（`gp-0001`），空 = 没指定。**只有「接地」孔用**（§21）。
     pub ground: String,
     /// 绑定的器件 id（`d-0001`）：说明「这个孔接在哪个器件的功能端口上」。
@@ -287,6 +292,16 @@ pub struct Pin {
 }
 
 impl Pin {
+    /// 保险丝虚拟端子的规范写法：`IN` / `OUT`，空串表示老数据（按 `OUT` 处理）。
+    /// 兼容常见中文输入；认不出的值一律当空，不把脏字写进模型。
+    pub fn normalize_fuse_terminal(raw: &str) -> String {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "IN" | "输入" => "IN".to_string(),
+            "OUT" | "输出" => "OUT".to_string(),
+            _ => String::new(),
+        }
+    }
+
     pub(super) fn to_json(&self) -> Value {
         serde_json::json!({
             "孔号": self.no,
@@ -301,6 +316,7 @@ impl Pin {
             "线径": self.wire,
             "端子系列": self.terminal,
             "保险丝": self.fuse,
+            "保险丝端子": self.fuse_terminal,
             "接地点": self.ground,
             "器件": self.device_id,
             "功能端口": self.device_port,
@@ -329,6 +345,7 @@ impl Pin {
             wire: number_at(value, "线径").map(|n| n as u32),
             terminal: text_at(value, "端子系列"),
             fuse: text_at(value, "保险丝"),
+            fuse_terminal: Self::normalize_fuse_terminal(&text_at(value, "保险丝端子")),
             ground: text_at(value, "接地点"),
             device_id: text_at(value, "器件"),
             device_port: text_at(value, "功能端口"),
