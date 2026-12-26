@@ -53,6 +53,11 @@
   flex: none;
 }
 
+html.is-android .catalog-search {
+  width: 177px;
+  max-width: 177px;
+}
+
 .catalog-search :deep(.el-input__wrapper) {
   height: 30px;
   border-radius: 8px;

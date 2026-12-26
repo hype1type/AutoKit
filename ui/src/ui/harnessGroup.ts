@@ -108,7 +108,7 @@ export function duplicateCodes(groups: WireGroupRow[]): string[] {
       const code = (group.code ?? '').trim().toLowerCase()
       return code !== '' && (seen.get(code) ?? 0) > 1
     })
-    .map((group) => group.code.trim().toLowerCase())
+    .map((group) => String(group.code ?? '').trim().toLowerCase())
 }
 
 /** 这个组能删吗：删了成员线会变成未分组，得先问一句。 */

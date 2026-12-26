@@ -13,6 +13,7 @@ import type { NetTableLayout } from '../../ui/schematicBoardNetTable'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
 import type { SchematicPalette } from '../../ui/schematicStyle'
 import type { DrawingMeta } from '../../ui/drawingSheet'
+import { isAndroidClient } from '../../ui/platform'
 import SchematicBoardArrangeBar from './SchematicBoardArrangeBar.vue'
 import SchematicBoardMinimap from './SchematicBoardMinimap.vue'
 import SchematicBoardRulers from './SchematicBoardRulers.vue'
@@ -80,6 +81,7 @@ const emit = defineEmits<{
 }>()
 
 const stage = ref<HTMLElement | null>(null)
+const android = isAndroidClient()
 const svg = ref<SVGSVGElement | null>(null)
 const marqueeBox = ref<HTMLElement | null>(null)
 const searchRef = ref<InstanceType<typeof SchematicBoardSearch> | null>(null)
@@ -198,7 +200,23 @@ defineExpose({ stage, svg, marqueeBox, focusSearch })
     />
 
     <div class="stage-hint">
-      <template v-if="isNetTable">
+      <!-- 平板端没有 Alt / Shift / 滚轮 / 方向键 / 右键，提示换成触屏说法 -->
+      <template v-if="android">
+        <template v-if="isNetTable">
+          <span>点网络定位并高亮</span>
+          <span>点导线 / 端点看详情</span>
+          <span>拖动空白平移</span>
+          <span>双指缩放</span>
+        </template>
+        <template v-else>
+          <span>拖动元件调整位置</span>
+          <span>拖动空白平移</span>
+          <span>双指缩放</span>
+          <span>长按更多操作</span>
+          <span v-if="dirty" class="dirty-dot">版面有改动，记得保存</span>
+        </template>
+      </template>
+      <template v-else-if="isNetTable">
         <span>点网络定位并高亮</span>
         <span>点导线 / 端点看详情</span>
         <span>拖动空白平移</span>

@@ -190,3 +190,179 @@ textarea,
 .err-copy:hover {
   opacity: 1;
 }
+
+/* ── Android 平板 ───────────────────────────────────────────────────────────
+ * 长按由 ui/touch.ts 合成为右键菜单，这里压掉 WebView 自带的长按呼出菜单 / 点击高亮，
+ * 避免和合成的右键菜单打架。输入框的「选择 / 粘贴」不受影响（user-select 见上）。 */
+html.is-android body {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 整页只允许平移 / 滚动，不允许 WebView 捏合缩放整页；画布自身的双指缩放由
+ * ui/pinch.ts 接管（对应画布元素单独 `touch-action: none`）。 */
+html.is-android,
+html.is-android body {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+}
+
+/* Android 原生 select：统一成浅色圆角胶囊 + 自绘箭头，避免 WebView / 系统主题下的
+ * 巨大白底列表和黑底白字。弹层颜色同时由 Android 浅色主题锁住（themes.xml）。 */
+html.is-android select {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 32px;
+  padding-right: 26px !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: 9px !important;
+  background-color: var(--color-surface) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75l3.5-3.5' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 9px center !important;
+  background-size: 12px 12px !important;
+  color: var(--color-text) !important;
+  font-family: inherit;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+  color-scheme: light;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  outline: none;
+}
+html.is-android select:focus {
+  border-color: var(--color-accent) !important;
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+html.is-android select:disabled {
+  opacity: 0.55;
+}
+html.is-android select option {
+  background-color: #ffffff;
+  color: #1f2430;
+  font-size: 14px;
+}
+html.is-android[data-theme='dark'] select option {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* Element Plus 下拉框（器件 / 电器库 / 线束清单 / 电源 / 图纸工具栏等大量页面都在用）：
+ * 统一成和原生 select 一致的浅色圆角胶囊 + 紧凑字号，弹层也一起收拾，
+ * 避免同一台平板上几种下拉风格混在一起。数据页 D 方案的自定义下划线样式
+ * 优先级更高，不受这里影响。 */
+html.is-android .el-select__wrapper {
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: 9px;
+  background-color: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--color-border) inset,
+    0 1px 2px rgba(15, 23, 42, 0.06);
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+html.is-android .el-select__wrapper.is-focused {
+  box-shadow:
+    0 0 0 1px var(--color-accent) inset,
+    0 0 0 3px var(--color-accent-soft);
+}
+html.is-android .el-select__placeholder,
+html.is-android .el-select__selected-item {
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+html.is-android .el-select__placeholder.is-transparent {
+  color: var(--color-text-faint);
+}
+html.is-android .el-select__caret {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+html.is-android .el-select-dropdown__item {
+  height: 34px;
+  line-height: 34px;
+  font-size: 13px;
+  color: var(--color-text);
+}
+html.is-android .el-select-dropdown__item.is-hovering {
+  background-color: var(--color-surface-hover);
+}
+html.is-android .el-select-dropdown__item.is-selected {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+html.is-android .el-popper.is-light {
+  border-radius: 10px;
+  border-color: var(--color-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+html.is-android .el-select-dropdown__empty {
+  font-size: 12.5px;
+  color: var(--color-text-faint);
+}
+
+/* 原生 select 的页面内替代弹层（ui/androidSelect.ts）：所有页面共用一套浅色圆角列表，
+ * 不再出现 WebView 系统弹层的黑底白字。 */
+html.is-android .asel-panel {
+  position: fixed;
+  z-index: 4500;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.is-android .asel-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+html.is-android .asel-item + .asel-item {
+  margin-top: 1px;
+}
+
+html.is-android .asel-item:active {
+  background: var(--color-surface-hover);
+}
+
+html.is-android .asel-item.selected {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+html.is-android .asel-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+html.is-android .asel-group {
+  padding: 6px 10px 2px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}

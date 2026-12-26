@@ -155,6 +155,9 @@ function stateText(book: { id: string; current: boolean }): string {
 
 .rail-search {
   flex: none;
+  /* el-input 默认 width:100%，叠加左右外边距就会超出册架右边缘；改成自动拉伸。 */
+  width: auto;
+  align-self: stretch;
   margin: 0 10px 9px;
 }
 
@@ -341,5 +344,41 @@ function stateText(book: { id: string; current: boolean }): string {
 .rail-foot :deep(.el-button) {
   flex: 1;
   margin-left: 0;
+}
+
+html.is-android .rail-head {
+  padding: 8px 10px 4px;
+}
+html.is-android .rail-search {
+  margin: 0 8px 6px;
+  width: auto;
+}
+html.is-android .rail-list {
+  gap: 5px;
+  padding: 2px 7px 8px;
+}
+html.is-android .book-card {
+  padding: 6px 8px 5px;
+}
+html.is-android .bc-name {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+html.is-android .bc-meta {
+  margin-top: 3px;
+}
+html.is-android .bc-foot {
+  min-height: 22px;
+  margin-top: 4px;
+  padding-top: 4px;
+}
+html.is-android .rail-foot {
+  padding: 6px 8px 8px;
+}
+html.is-android .rail-foot :deep(.el-button) {
+  padding: 0 6px;
+  font-size: 12px;
 }
 </style>

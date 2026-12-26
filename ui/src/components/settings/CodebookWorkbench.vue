@@ -557,4 +557,115 @@ defineProps<{ ready: boolean }>()
     grid-template-columns: 210px minmax(0, 1fr);
   }
 }
+
+/* Android 平板：代号册页优先把纵向空间留给表格。
+ * 1) 册头压成单行：只保留册名 + 操作按钮，隐藏说明输入与元信息（桌面端仍可编辑）；
+ * 2) 筛选分组改为单行横滑，不再折成三行高；
+ * 3) 行高、单元格、表头整体收紧，底部说明条隐藏。 */
+:global(html.is-android .cbw) {
+  grid-template-columns: 196px minmax(0, 1fr);
+  height: calc(100dvh - 136px);
+  min-height: 0;
+  max-height: none;
+}
+:global(html.is-android .cbw-rail) {
+  background: var(--color-surface-subtle);
+}
+:global(html.is-android .cb-head) {
+  padding: 5px 10px 3px;
+}
+:global(html.is-android .cb-head-top) {
+  align-items: center;
+  gap: 6px;
+}
+:global(html.is-android .cb-title-box) {
+  gap: 0;
+}
+:global(html.is-android .cb-title-input) {
+  height: 28px;
+  font-size: 15px;
+}
+:global(html.is-android .cb-desc-input),
+:global(html.is-android .cb-meta) {
+  display: none;
+}
+:global(html.is-android .cb-actions) {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+:global(html.is-android .cb-actions .el-button) {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+:global(html.is-android .cb-toolbar) {
+  gap: 4px 6px;
+  padding: 4px 10px 4px;
+}
+:global(html.is-android .cb-toolbar > .cb-search) {
+  order: 1;
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 120px;
+}
+:global(html.is-android .cb-toolbar > .cb-count) {
+  order: 2;
+  font-size: 10.5px;
+}
+:global(html.is-android .cb-toolbar > .el-button) {
+  order: 3;
+  margin-left: 0;
+}
+:global(html.is-android .cb-chips) {
+  order: 4;
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+:global(html.is-android .cb-chips::-webkit-scrollbar) {
+  display: none;
+}
+:global(html.is-android .cb-chip) {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+:global(html.is-android .cb-table-wrap) {
+  padding: 0 4px 4px;
+}
+:global(html.is-android .cb-table thead th) {
+  padding: 5px 4px;
+  font-size: 10.5px;
+}
+:global(html.is-android .cb-table tbody td) {
+  padding: 1px 2px;
+}
+:global(html.is-android .cb-cell) {
+  height: 26px;
+  padding: 0 4px;
+  font-size: 11.5px;
+}
+:global(html.is-android .cb-del) {
+  width: 22px;
+  height: 22px;
+}
+:global(html.is-android .cb-table.terminal) {
+  min-width: 720px;
+}
+:global(html.is-android .cb-table.harness) {
+  min-width: 640px;
+}
+:global(html.is-android .cb-table.connector) {
+  min-width: 680px;
+}
+:global(html.is-android .cb-foot) {
+  display: none;
+}
 </style>

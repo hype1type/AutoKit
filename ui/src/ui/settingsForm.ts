@@ -27,9 +27,16 @@ export interface TabDef {
  */
 export function visibleTabs(caps: PlatformCapabilities | null | undefined): readonly TabDef[] {
   if (caps?.platform !== 'android') return TABS
-  // Android 设置只保留通用外观、线束颜色（电气绘图用）和关于/数据根：
-  // 外部程序（Python/CATIA）、代号册、备份清理属于桌面工具链，不提供。
-  const allowed = new Set<SettingsTab>(['look', 'harness-colors', 'about'])
+  // Android 与桌面共用同一套端子 / 线束 / 接插件代号册（都在数据目录里，
+  // 平板端也要能查、能改）；只有外部程序（Python/CATIA）、备份清理属桌面工具链，不提供。
+  const allowed = new Set<SettingsTab>([
+    'look',
+    'terminal',
+    'harness-code',
+    'connector-code',
+    'harness-colors',
+    'about'
+  ])
   return TABS.filter((tab) => allowed.has(tab.value))
 }
 

@@ -40,7 +40,14 @@ import SlotPane from './SlotPane.vue'
 import SlotThumb from './SlotThumb.vue'
 import type { CropMark } from '../../ui/imageDraw'
 
-const props = defineProps<{ code: string }>()
+const props = withDefaults(
+  defineProps<{
+    code: string
+    /** Android 隐藏「框选裁剪」：false 时不进裁剪模式，也不给画布显示裁剪按钮。 */
+    canCrop?: boolean
+  }>(),
+  { canCrop: true }
+)
 const emit = defineEmits<{
   (e: 'changed'): void
   (e: 'preview', paths: string[], start: number): void
@@ -49,6 +56,9 @@ const emit = defineEmits<{
 }>()
 
 const app = useAppStore()
+const canPreview = computed(() => app.capabilities.multiWindow)
+const canRevealFolder = computed(() => app.capabilities.folderReveal)
+const canClipboardImage = computed(() => app.capabilities.clipboardImage)
 const slots = ref<SlotInfo[]>([])
 const loading = ref(false)
 /** 当前画布看的是哪个槽位（默认标准件，和旧版左栏一致）。 */
@@ -122,6 +132,7 @@ function setSlot(name: string) {
 
 /** 进 / 出裁剪模式。默认裁当前槽位；那槽是空的就自动挪到有图的那槽。 */
 function toggleCrop() {
+  if (!props.canCrop) return
   if (cropOn.value) {
     crop.stop()
     return
@@ -144,6 +155,7 @@ function switchCropSource(slot: string) {
 
 /** 在资源管理器里打开这个编号的图片文件夹（旧版图片工具条的「打开文件夹」）。 */
 async function openFolder() {
+  if (!canRevealFolder.value) return
   try {
     const dir = await openImageFolder(props.code, currentInfo.value?.slot)
     app.setStatus(`已打开 ${dir}`, 'ok')
@@ -170,6 +182,7 @@ async function pickFile(slot: SlotInfo | null) {
 
 /** 把剪贴板里的图贴到**当前槽位**（旧版 Ctrl+V）。读剪贴板交给后端，见 api/clipboard.ts。 */
 async function pasteToActive() {
+  if (!canClipboardImage.value) return
   const slot = currentInfo.value
   if (!slot) return
   try {
@@ -211,6 +224,7 @@ async function detach(slot: SlotInfo) {
 }
 
 async function copyImage(slot: SlotInfo) {
+  if (!canClipboardImage.value) return
   if (!slot.path) return
   try {
     const { imageBytes } = await import('../../api/image')
@@ -259,6 +273,7 @@ async function undo() {
 
 /** 看大图：把当前槽位那张图交给目录页开独立窗口。 */
 function previewCurrent() {
+  if (!canPreview.value) return
   const slot = currentInfo.value
   if (!slot) return
   const index = allPaths.value.indexOf(slot.path ?? '')
@@ -347,6 +362,7 @@ defineExpose({
       <span class="fill" />
       <span class="slot-count">已挂 {{ filled }} / {{ slots.length }}</span>
       <el-button
+        v-if="canPreview"
         size="small"
         :icon="Picture"
         :disabled="!currentInfo?.path"
@@ -368,6 +384,9 @@ defineExpose({
       :crop-marks="marksOf(currentSlot)"
       :revision="revision"
       :code="code"
+      :allow-preview="canPreview"
+      :allow-clipboard-image="canClipboardImage"
+      :allow-crop="canCrop"
       @preview="previewCurrent"
       @rotate="currentInfo && rotate(currentInfo, $event)"
       @crop="crop.addRect(currentSlot, $event)"
@@ -432,6 +451,10 @@ defineExpose({
   gap: 4px;
   height: 30px;
   min-width: 0;
+}
+
+html.is-android .vtabs {
+  display: none;
 }
 
 .vtabs {

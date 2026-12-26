@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
 import { boardViewTitle } from '../../ui/schematicBoardCopy'
+import { isAndroidClient } from '../../ui/platform'
+import type { ToolbarAction } from '../../ui/toolbarActions'
+import MoreSheet from '../common/MoreSheet.vue'
 import SchematicBoardPages from './SchematicBoardPages.vue'
 
 type LanesMode = 'lanes' | 'nets'
@@ -26,9 +29,14 @@ const props = defineProps<{
   selectedCount: number
   lockedCount: number
   hasAutoBackup: boolean
+  /** 画板是否处于全屏（平板端用）。 */
+  fullscreen?: boolean
+  /** 左侧元件 / 网络列表是否展开；不传按展开处理（兼容旧调用与单测）。 */
+  leftOpen?: boolean
 }>()
 
 const emit = defineEmits<{
+  (e: 'toggle-left'): void
   (e: 'update:lanesMode', value: LanesMode): void
   (e: 'update:sheetLayout', value: SheetLayoutPreset): void
   (e: 'pick-page', key: string): void
@@ -53,9 +61,72 @@ const emit = defineEmits<{
   (e: 'export-svg'): void
   (e: 'export-png'): void
   (e: 'export-pages', kind: 'svg' | 'png'): void
+  (e: 'toggle-full'): void
 }>()
 
 const viewTitle = computed(() => boardViewTitle(props.view, props.lanesMode))
+const leftVisible = computed(() => props.leftOpen !== false)
+/** 平板端（Android）：工具栏收成单行常用按钮 + 「更多」底部面板，按钮加大。 */
+const android = isAndroidClient()
+const moreOpen = ref(false)
+
+const moreActions = computed<ToolbarAction[]>(() => {
+  const list: ToolbarAction[] = []
+  if (!props.isNetTable) {
+    list.push(
+      { key: 'select-all', label: '全选', title: '全选当前页元件', run: () => emit('select-all') },
+      {
+        key: 'lock',
+        label: `锁定/解锁${props.selectedCount ? ` (${props.selectedCount})` : ''}`,
+        title: '锁定 / 解锁选中元件',
+        disabled: props.selectedCount === 0,
+        run: () => emit('toggle-lock')
+      }
+    )
+    if (props.lockedCount > 0) {
+      list.push({
+        key: 'unlock-all',
+        label: `解锁全部 (${props.lockedCount})`,
+        run: () => emit('unlock-all')
+      })
+    }
+    list.push(
+      { key: 'search', label: '搜索', title: '搜索线号 / 接插件 / 孔位 / 网络', run: () => emit('focus-search') },
+      { key: 'marquee', label: '框选', active: props.marqueeMode, run: () => emit('toggle-marquee') },
+      { key: 'grid', label: '网格', active: props.showGrid, run: () => emit('toggle-grid') },
+      { key: 'rulers', label: '标尺', active: props.showRulers, run: () => emit('toggle-rulers') },
+      { key: 'minimap', label: '小地图', active: props.showMinimap, run: () => emit('toggle-minimap') }
+    )
+  }
+  list.push({ key: 'meta', label: '图纸属性', run: () => emit('open-meta') })
+  if (!props.isNetTable) {
+    list.push({ key: 'templates', label: '版面模板', run: () => emit('open-templates') })
+    if (props.hasAutoBackup) {
+      list.push({ key: 'restore-auto', label: '撤销排布', run: () => emit('restore-auto') })
+    }
+    list.push(
+      { key: 'restore-saved', label: '恢复版面', disabled: !props.dirty, run: () => emit('restore-saved') },
+      { key: 'auto-layout', label: '自动排布', run: () => emit('reset') },
+      {
+        key: 'save',
+        label: props.dirty ? '保存版面' : '版面已保存',
+        disabled: !props.dirty || props.saving,
+        run: () => emit('save')
+      }
+    )
+  }
+  list.push(
+    { key: 'export-svg', label: '导出 SVG', run: () => emit('export-svg') },
+    { key: 'export-png', label: '导出 PNG', run: () => emit('export-png') }
+  )
+  if (props.model.pageIndex.pages.length > 1) {
+    list.push(
+      { key: 'export-pages-svg', label: '分页 SVG', title: '按图页逐张导出 SVG', run: () => emit('export-pages', 'svg') },
+      { key: 'export-pages-png', label: '分页 PNG', title: '按图页逐张导出 PNG', run: () => emit('export-pages', 'png') }
+    )
+  }
+  return list
+})
 
 function onKindPick(event: Event): void {
   const el = event.target as HTMLSelectElement
@@ -65,11 +136,96 @@ function onKindPick(event: Event): void {
 </script>
 
 <template>
-  <div class="board-toolbar">
+  <template v-if="android">
+    <!-- 平板端：一行常用按钮（放不下可横滑），长尾动作进「更多」底部面板，避免折成三四行吃掉画布 -->
+    <div class="board-toolbar is-touch">
+      <div class="view-title">
+        <strong>{{ viewTitle.strong }}</strong>
+      </div>
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ active: !leftVisible }"
+        :aria-pressed="!leftVisible"
+        :title="leftVisible ? '折叠左侧元件 / 网络列表，把宽度让给图纸' : '展开左侧元件 / 网络列表'"
+        @click="emit('toggle-left')"
+      >{{ leftVisible ? '收起列表' : '展开列表' }}</button>
+      <div v-if="view === 'lanes'" class="sub-switch" role="group" aria-label="泳道视图模式">
+        <button
+          type="button"
+          :class="{ active: lanesMode === 'lanes' }"
+          :aria-pressed="lanesMode === 'lanes'"
+          @click="emit('update:lanesMode', 'lanes')"
+        >泳道</button>
+        <button
+          type="button"
+          :class="{ active: lanesMode === 'nets' }"
+          :aria-pressed="lanesMode === 'nets'"
+          @click="emit('update:lanesMode', 'nets')"
+        >网络优先</button>
+      </div>
+      <div v-if="sheetLayout" class="sub-switch" role="group" aria-label="A3 布局预设">
+        <button
+          type="button"
+          :class="{ active: sheetLayout === 'standard' }"
+          :aria-pressed="sheetLayout === 'standard'"
+          @click="emit('update:sheetLayout', 'standard')"
+        >标准横向</button>
+        <button
+          type="button"
+          :class="{ active: sheetLayout === 'blocks' }"
+          :aria-pressed="sheetLayout === 'blocks'"
+          @click="emit('update:sheetLayout', 'blocks')"
+        >四区模块</button>
+      </div>
+      <SchematicBoardPages
+        :index="model.pageIndex"
+        :active="activePage"
+        :node-label="nodeLabel"
+        @pick="emit('pick-page', $event)"
+      />
+      <button
+        v-if="!isNetTable && dirty"
+        type="button"
+        class="tb-btn primary"
+        :disabled="saving"
+        @click="emit('save')"
+      >{{ saving ? '保存中…' : '保存版面' }}</button>
+      <span class="fill" />
+      <button type="button" class="tb-btn" title="缩小" @click="emit('zoom-out')">−</button>
+      <span class="zoom-text mono">{{ Math.round(zoom * 100) }}%</span>
+      <button type="button" class="tb-btn" title="放大" @click="emit('zoom-in')">+</button>
+      <button type="button" class="tb-btn" title="适应窗口" @click="emit('fit')">适应</button>
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ active: moreOpen }"
+        title="更多图纸操作"
+        @click="moreOpen = true"
+      >更多</button>
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ primary: !fullscreen }"
+        title="全屏画板：隐藏外壳与左侧列表，只看图纸"
+        @click="emit('toggle-full')"
+      >{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+    </div>
+    <MoreSheet :open="moreOpen" title="图纸操作" :actions="moreActions" @close="moreOpen = false" />
+  </template>
+  <div v-else class="board-toolbar">
     <div class="view-title">
       <strong>{{ viewTitle.strong }}</strong>
       <span>{{ viewTitle.text }}</span>
     </div>
+    <button
+      type="button"
+      class="tb-btn"
+      :class="{ active: !leftVisible }"
+      :aria-pressed="!leftVisible"
+      :title="leftVisible ? '折叠左侧元件 / 网络列表，把宽度让给图纸' : '展开左侧元件 / 网络列表'"
+      @click="emit('toggle-left')"
+    >{{ leftVisible ? '收起列表' : '展开列表' }}</button>
     <div v-if="view === 'lanes'" class="sub-switch" role="group" aria-label="泳道视图模式">
       <button
         type="button"
@@ -338,6 +494,48 @@ function onKindPick(event: Event): void {
 .mono {
   font-family: var(--font-mono);
 }
+
+/* 平板端：单行横滑 + 大按钮（见 styles/base.css 的触屏工具栏规则） */
+html.is-android .board-toolbar.is-touch {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 6px 10px;
+}
+html.is-android .board-toolbar.is-touch::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .board-toolbar.is-touch > * {
+  flex: 0 0 auto;
+}
+html.is-android .board-toolbar.is-touch .fill {
+  display: none;
+}
+html.is-android .board-toolbar.is-touch .tb-btn,
+html.is-android .board-toolbar.is-touch .tb-select,
+html.is-android .board-toolbar.is-touch .sub-switch button {
+  height: 34px;
+  font-size: 12.5px;
+}
+html.is-android .board-toolbar.is-touch .tb-btn {
+  padding: 0 12px;
+}
+html.is-android .board-toolbar.is-touch .sub-switch button {
+  padding: 0 12px;
+}
+html.is-android .board-toolbar.is-touch .tb-select {
+  height: 34px;
+  max-width: 120px;
+  font-size: 12.5px;
+}
+html.is-android .board-toolbar.is-touch .zoom-text {
+  min-width: 44px;
+  font-size: 12px;
+}
+
 @media (max-width: 1180px) {
   .view-title span {
     display: none;

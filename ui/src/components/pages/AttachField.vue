@@ -20,7 +20,7 @@ import { Link, Plus, Document } from '@element-plus/icons-vue'
 import { attachAdd, attachCheck, attachOpen, attachReveal } from '../../api/attach'
 import { toastError } from '../../ui/feedback'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** 块里的值：文件路径数组。 */
   paths: string[]
   /** 模板配的模式（`链接` / `复制`）。 */
@@ -29,8 +29,10 @@ const props = defineProps<{
   readonly?: boolean
   /** 当前工具页名 —— 复制模式落到 `media/<页名>/` 下。 */
   pageName: string
+  /** 桌面端才支持本机打开/定位文件；Android WebView 不能直接拉起本地程序。 */
+  allowOpen?: boolean
   onChange: (list: string[]) => void
-}>()
+}>(), { allowOpen: true })
 
 /** 逐个文件的「还在不在」，与 `paths` 等长。 */
 const alive = ref<boolean[]>([])
@@ -102,6 +104,7 @@ function remove(index: number) {
 }
 
 async function reveal(path: string) {
+  if (props.allowOpen === false) return
   try {
     await attachReveal(path)
   } catch (err) {
@@ -111,6 +114,7 @@ async function reveal(path: string) {
 
 /** 打开文件；打不开（多半是链接失效）就顺手重查一遍，把那一行标红。 */
 async function show(path: string) {
+  if (props.allowOpen === false) return
   try {
     await attachOpen(path)
   } catch (err) {
@@ -130,15 +134,27 @@ async function show(path: string) {
     >
       <span class="ext mono">{{ extOf(path) }}</span>
       <el-icon class="icon"><Document /></el-icon>
-      <button class="name" :title="path" @click="show(path)">
+      <button
+        class="name"
+        :title="allowOpen === false ? path : `${path}（点击打开）`"
+        :disabled="allowOpen === false"
+        @click="allowOpen !== false && show(path)"
+      >
         {{ nameOf(path) }}
       </button>
       <span v-if="missingAt(index)" class="flag">文件不在了</span>
       <span class="fill" />
-      <el-button v-if="missingAt(index)" link size="small" @click="reveal(path)">
+      <el-button
+        v-if="missingAt(index) && allowOpen !== false"
+        link
+        size="small"
+        @click="reveal(path)"
+      >
         在文件夹找
       </el-button>
-      <el-button v-else link size="small" @click="show(path)">打开</el-button>
+      <el-button v-else-if="allowOpen !== false" link size="small" @click="show(path)">
+        打开
+      </el-button>
       <el-button
         v-if="!readonly"
         link

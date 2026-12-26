@@ -16,15 +16,18 @@ import { partImages } from '../../api/image'
 import { openImageWindow } from '../../api/imageWindow'
 import { toast, toastError } from '../../ui/feedback'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** 零件编号（`Q11000`）；落到哪个目录由后端归一。 */
   code: string
-}>()
+  /** Android 没有独立窗口：false 时隐藏「产品」大图入口。 */
+  allowWindow?: boolean
+}>(), { allowWindow: true })
 
 const busy = ref(false)
 
 /** 取图 → 有就开大图；一张都没有就明说，别开了个空框让人以为坏了。 */
 async function show() {
+  if (props.allowWindow === false) return
   const code = props.code.trim()
   if (!code || busy.value) return
   busy.value = true
@@ -49,7 +52,7 @@ async function show() {
 
 <template>
   <el-button
-    v-if="code"
+    v-if="code && allowWindow !== false"
     size="small"
     text
     class="product"

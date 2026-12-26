@@ -53,12 +53,14 @@ export function groupNamesOf(book: TerminalBook | null): string[] {
  * 纯字典序会把 `15` 排到 `2` 前面（看着像没排序），按数字段比才像人排的。
  */
 export function compareCode(a: string, b: string): number {
-  const pa = a.match(/^(\d*)(.*)$/)
-  const pb = b.match(/^(\d*)(.*)$/)
+  const sa = String(a ?? '')
+  const sb = String(b ?? '')
+  const pa = sa.match(/^(\d*)(.*)$/)
+  const pb = sb.match(/^(\d*)(.*)$/)
   const na = pa?.[1] ? Number(pa[1]) : Number.POSITIVE_INFINITY
   const nb = pb?.[1] ? Number(pb[1]) : Number.POSITIVE_INFINITY
   if (na !== nb) return na - nb
-  return (pa?.[2] ?? a).localeCompare(pb?.[2] ?? b, 'zh-Hans-CN', { numeric: true })
+  return (pa?.[2] ?? sa).localeCompare(pb?.[2] ?? sb, 'zh-Hans-CN', { numeric: true })
 }
 
 /** 排过序的一份副本（不动入参：那是 store 里缓存的那份）。 */
@@ -84,27 +86,29 @@ export interface EntryHit {
  */
 export function searchEntries(book: TerminalBook | null, query: string): EntryHit[] {
   const list = sortedEntries(book)
-  const raw = (query ?? '').trim()
-  if (!raw) return list.map((entry) => ({ entry, how: 'code', hit: entry.code }))
+  const raw = String(query ?? '').trim()
+  if (!raw) return list.map((entry) => ({ entry, how: 'code', hit: entry.code ?? '' }))
   const key = normSignal(raw)
   const lower = raw.toLowerCase()
   const out: EntryHit[] = []
   for (const entry of list) {
-    if (normSignal(entry.code) === key) {
-      out.push({ entry, how: 'code', hit: entry.code })
+    const code = String(entry.code ?? '')
+    if (normSignal(code) === key) {
+      out.push({ entry, how: 'code', hit: code })
       continue
     }
-    const alias = (entry.aliases ?? []).find((a) => normSignal(a) === key)
+    const aliases = (entry.aliases ?? []).filter((a): a is string => typeof a === 'string')
+    const alias = aliases.find((a) => normSignal(a) === key)
     if (alias) {
       out.push({ entry, how: 'alias', hit: alias })
       continue
     }
     if (
-      (entry.name ?? '').toLowerCase().includes(lower) ||
-      entry.code.toLowerCase().includes(lower) ||
-      (entry.aliases ?? []).some((a) => a.toLowerCase().includes(lower))
+      String(entry.name ?? '').toLowerCase().includes(lower) ||
+      code.toLowerCase().includes(lower) ||
+      aliases.some((a) => a.toLowerCase().includes(lower))
     ) {
-      out.push({ entry, how: 'name', hit: entry.name ?? entry.code })
+      out.push({ entry, how: 'name', hit: entry.name ?? code })
     }
   }
   return out

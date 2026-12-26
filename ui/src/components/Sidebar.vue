@@ -14,9 +14,11 @@ import { Grid, Moon, Sunny, Top } from '@element-plus/icons-vue'
 import { useAppStore } from '../stores/app'
 import { bottomTools, builtinGroups, type ToolDef } from '../views/registry'
 import { iconOf } from '../ui/toolIcons'
+import { isAndroidClient } from '../ui/platform'
 import SidebarGroup from './sidebar/SidebarGroup.vue'
 
 const app = useAppStore()
+const android = isAndroidClient()
 const mini = computed(() => app.sidebarMini)
 // 展开态底部是一横排，提示放右侧会盖住旁边的按钮；改成向上显示（收起态是竖排，仍放右侧）
 const footerTipPlacement = computed(() => (mini.value ? 'right' : 'top'))
@@ -47,6 +49,11 @@ const groups = computed(() =>
  * 只说「折叠」会让人以为点一下到底、结果先到图标栏再点到全隐藏。
  */
 const sidebarHint = computed(() => {
+  if (isAndroidClient()) {
+    return app.sidebarMode === 'full'
+      ? '收起一档：图标栏'
+      : '展开侧栏 · 再收一档就全隐藏（点左侧把手找回）'
+  }
   if (app.sidebarMode === 'full') return '收起一档：图标栏（Ctrl+\）'
   return '展开侧栏（Ctrl+\）· 再收一档就全隐藏'
 })
@@ -107,6 +114,7 @@ function openTool(tool: ToolDef) {
         :placement="footerTipPlacement"
         popper-class="sidebar-tip"
         :show-after="300"
+        :disabled="android"
       >
         <div
           class="item ui-nav-item"
@@ -122,6 +130,7 @@ function openTool(tool: ToolDef) {
         :placement="footerTipPlacement"
         popper-class="sidebar-tip"
         :show-after="300"
+        :disabled="android"
       >
         <div
           class="item ui-nav-item"
@@ -138,6 +147,7 @@ function openTool(tool: ToolDef) {
         :placement="footerTipPlacement"
         popper-class="sidebar-tip"
         :show-after="300"
+        :disabled="android"
       >
         <div
           class="item ui-nav-item"
@@ -153,6 +163,7 @@ function openTool(tool: ToolDef) {
         :placement="footerTipPlacement"
         popper-class="sidebar-tip"
         :show-after="300"
+        :disabled="android"
       >
         <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>

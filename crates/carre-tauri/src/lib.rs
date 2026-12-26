@@ -24,6 +24,7 @@ pub mod error;
 pub mod history_trash;
 pub mod jobs;
 pub mod logging;
+pub mod mobile;
 pub mod orphan_trash;
 pub mod query;
 pub mod state;
@@ -59,8 +60,15 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(mobile::init())
         .invoke_handler(commands::handler())
         .setup(move |app| {
+            // Android 机器码依赖 Kotlin 在启动初期写进应用私有目录的 ANDROID_ID；
+            // 必须在任何 license 判断之前设置好，否则已保存的注册码会被误判失效。
+            #[cfg(target_os = "android")]
+            if let Some(id) = mobile::read_device_id(app.handle()) {
+                carre_core::license::set_platform_device_id(&id);
+            }
             // 路径初始化必须在任何 paths::* 调用（迁移、日志、AppState）之前。
             let root_warning = init_data_root(app.handle());
             let moved = carre_core::paths::migrate_legacy();

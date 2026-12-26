@@ -755,3 +755,59 @@
     max-width: calc(100% - 330px);
   }
 }
+/* ---------- Android 平板：顶部悬浮工具条单行横滑、按钮加大 ---------- */
+html.is-android .fn-top {
+  left: 8px;
+  right: auto;
+  transform: none;
+  max-width: calc(100% - 142px);
+  height: 46px;
+  padding: 0 6px;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+html.is-android .fn-top::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .fn-top > * {
+  flex: 0 0 auto;
+}
+html.is-android .fn-title {
+  max-width: 150px;
+}
+html.is-android .fn-title small {
+  display: none;
+}
+html.is-android .fn-top-sep {
+  display: none;
+}
+html.is-android .fn-icon-btn {
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+}
+html.is-android .fn-zoom .fn-icon-btn {
+  width: 34px;
+  height: 34px;
+}
+html.is-android .fn-zoom-label {
+  height: 34px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+html.is-android .fn-btn {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+html.is-android .fn-rail-page {
+  min-width: 34px;
+  min-height: 40px;
+}
+html.is-android .fn-toggle {
+  height: 38px;
+  font-size: 12px;
+}

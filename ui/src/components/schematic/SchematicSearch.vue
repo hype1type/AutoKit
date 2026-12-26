@@ -56,7 +56,7 @@ function focusSearch(): void {
 }
 
 function onGlobalKey(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  if ((event.ctrlKey || event.metaKey) && String(event.key ?? '').toLowerCase() === 'k') {
     event.preventDefault()
     focusSearch()
     return

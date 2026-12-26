@@ -193,7 +193,7 @@ export function findFuse(fuses: FuseRow[], key: string): FuseRow | null {
   if (!raw) return null
   const byId = fuses.find((fuse) => fuse.id === raw)
   if (byId) return byId
-  const lower = raw.toLowerCase()
+  const lower = (raw ?? '').toLowerCase()
   return (
     fuses.find((fuse) => (fuse.code ?? '').trim().toLowerCase() === lower) ?? null
   )
@@ -205,7 +205,7 @@ export function findGround(grounds: GroundRow[], key: string): GroundRow | null 
   if (!raw) return null
   const byId = grounds.find((ground) => ground.id === raw)
   if (byId) return byId
-  const lower = raw.toLowerCase()
+  const lower = (raw ?? '').toLowerCase()
   return (
     grounds.find((ground) => (ground.code ?? '').trim().toLowerCase() === lower) ?? null
   )
@@ -232,7 +232,7 @@ export function duplicateCodes(codes: string[]): string[] {
       const key = (code ?? '').trim().toLowerCase()
       return key !== '' && (seen.get(key) ?? 0) > 1
     })
-    .map((code) => code.trim().toLowerCase())
+    .map((code) => String(code ?? '').trim().toLowerCase())
 }
 
 /** 这条保险丝的负载写法：`12 A / 10 A`（已用 / 额定）。 */
@@ -309,14 +309,14 @@ export function resolveFuseBoxFeed(
   const feeds = effectiveBoxFeeds(box)
   const explicit = (fuse.feed ?? '').trim().toLowerCase()
   if (explicit) {
-    return feeds.find((feed) => feed.code.toLowerCase() === explicit) ?? null
+    return feeds.find((feed) => String(feed.code ?? '').toLowerCase() === explicit) ?? null
   }
   const upstream = (fuse.upstream ?? '').trim().toLowerCase()
   if (!upstream) return feeds.length === 1 ? feeds[0] : null
   const matches = feeds.filter(
     (feed) =>
-      feed.code.toLowerCase() === upstream ||
-      (!!feed.upstream && feed.upstream.toLowerCase() === upstream)
+      String(feed.code ?? '').toLowerCase() === upstream ||
+      (!!feed.upstream && String(feed.upstream).toLowerCase() === upstream)
   )
   return matches.length === 1 ? matches[0] : null
 }
@@ -354,12 +354,12 @@ export function resolveFeedUpstream(
     return { kind: 'constant', raw: text, label: constants[upper] }
   }
   const fuse = fuses.find((item) => item.id === text) ??
-    fuses.find((item) => !!item.code.trim() && item.code.trim().toLowerCase() === text.toLowerCase())
+    fuses.find((item) => !!String(item.code ?? '').trim() && String(item.code).trim().toLowerCase() === text.toLowerCase())
   if (fuse) {
     const owner = fuse.boxId
       ? boxes.find((box) => box.id === fuse.boxId)
-      : boxes.find((box) => !!box.code.trim() && !!fuse.place?.trim() && box.code.trim().toLowerCase() === fuse.place.trim().toLowerCase())
-    const code = fuse.code.trim() || fuse.id
+      : boxes.find((box) => !!String(box.code ?? '').trim() && !!String(fuse.place ?? '').trim() && String(box.code).trim().toLowerCase() === String(fuse.place).trim().toLowerCase())
+    const code = String(fuse.code ?? '').trim() || fuse.id
     return {
       kind: 'fuse',
       raw: text,
@@ -371,14 +371,15 @@ export function resolveFeedUpstream(
     }
   }
   const box = boxes.find((item) => item.id === text) ??
-    boxes.find((item) => !!item.code.trim() && item.code.trim().toLowerCase() === text.toLowerCase())
+    boxes.find((item) => !!String(item.code ?? '').trim() && String(item.code).trim().toLowerCase() === text.toLowerCase())
   if (box) {
+    const boxCode = String(box.code ?? '').trim()
     return {
       kind: 'box',
       raw: text,
-      label: `上游盒体 ${box.code.trim() || box.id}`,
+      label: `上游盒体 ${boxCode || box.id}`,
       boxId: box.id,
-      boxCode: box.code.trim() || box.id
+      boxCode: boxCode || box.id
     }
   }
   return { kind: 'unknown', raw: text, label: text }

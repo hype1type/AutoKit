@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
 import HarnessBoardWorkbench from '../src/components/harness/HarnessBoardWorkbench.vue'
@@ -119,6 +120,10 @@ function fakeResizeObserver(): void {
 }
 
 describe('线束图画板工作台', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
   it('原理图式线束图为唯一主视图：孔位标注开关 + 结构编辑并入同一画板', async () => {
     fakeResizeObserver()
     const wrapper = mount(HarnessBoardWorkbench, {

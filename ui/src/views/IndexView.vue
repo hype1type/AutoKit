@@ -43,7 +43,7 @@ const sheets = computed(() => {
   const word = query.value.trim().toLowerCase()
   const list = doc.value?.sheets ?? []
   if (!word) return list
-  return list.filter((sheet) => sheet.code.toLowerCase().includes(word))
+  return list.filter((sheet) => String(sheet.code ?? '').toLowerCase().includes(word))
 })
 
 const problems = computed(() => doc.value?.problems ?? [])

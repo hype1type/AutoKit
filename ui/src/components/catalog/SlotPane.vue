@@ -15,7 +15,7 @@ import type { SlotInfo } from '../../api/image'
 import ImageCanvas from '../ImageCanvas.vue'
 import type { CropMark } from '../../ui/imageDraw'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   slot: SlotInfo | null
   /** 这个槽位还没读到信息时，标题用这个名字（右栏是「技术条件 / 规格」里的当前那个）。 */
   fallbackName: string
@@ -30,7 +30,13 @@ const props = defineProps<{
    * 并把自己包成一张圆角卡片（`SlotPanel` 传 true）。
    */
   bare?: boolean
-}>()
+  /** Android 没有独立大图窗口：false 时隐藏「看大图」并忽略双击预览。 */
+  allowPreview?: boolean
+  /** Android 暂不支持 Win32 剪贴板图片：false 时隐藏粘贴 / 复制图片入口。 */
+  allowClipboardImage?: boolean
+  /** Android 隐藏框选裁剪：false 时 HUD 不显示裁剪按钮，也不响应裁剪事件。 */
+  allowCrop?: boolean
+}>(), { allowPreview: true, allowClipboardImage: true, allowCrop: true })
 
 const emit = defineEmits<{
   (e: 'focus'): void
@@ -68,6 +74,7 @@ defineExpose({
       </slot>
       <span class="fill" />
       <el-button
+        v-if="allowPreview !== false"
         size="small"
         text
         :icon="Picture"
@@ -86,11 +93,12 @@ defineExpose({
       :crop-marks="cropMarks"
       :revision="revision"
       :state-key="`${code}/${name}`"
+      :allow-crop="allowCrop !== false"
       @rotate="emit('rotate', $event)"
       @crop="emit('crop', $event)"
       @crop-badge="emit('crop-badge', $event)"
       @toggle-crop="emit('toggle-crop')"
-      @preview="emit('preview')"
+      @preview="allowPreview !== false && emit('preview')"
       @status="emit('status', $event)"
       @error="emit('error', $event)"
     >
@@ -99,11 +107,24 @@ defineExpose({
           <el-button size="small" type="primary" plain :icon="Plus" @click.stop="emit('pick')">
             选文件挂图
           </el-button>
-          <el-button size="small" :icon="CopyDocument" @click.stop="emit('paste')">粘贴</el-button>
+          <el-button
+            v-if="allowClipboardImage !== false"
+            size="small"
+            :icon="CopyDocument"
+            @click.stop="emit('paste')"
+          >
+            粘贴
+          </el-button>
         </div>
       </template>
       <template #tools>
-        <button class="hbtn" title="复制这张图到剪贴板" :disabled="!slot?.path" @click.stop="emit('copy')">
+        <button
+          v-if="allowClipboardImage !== false"
+          class="hbtn"
+          title="复制这张图到剪贴板"
+          :disabled="!slot?.path"
+          @click.stop="emit('copy')"
+        >
           ⧉
         </button>
         <button class="hbtn" title="换一张（选文件）" @click.stop="emit('pick')">＋</button>

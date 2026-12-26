@@ -24,7 +24,9 @@ use crate::error::{context, invalid, CmdResult};
 const PRINT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// A4 的英寸尺寸（WebView2 的打印设置只认英寸）。
+#[cfg(windows)]
 const A4_WIDTH_IN: f64 = 8.27;
+#[cfg(windows)]
 const A4_HEIGHT_IN: f64 = 11.69;
 
 /// 把当前 WebView 的内容导出成 PDF，写到 `path`。
@@ -49,6 +51,7 @@ pub async fn page_print_pdf<R: Runtime>(window: WebviewWindow<R>, path: String) 
             }
             #[cfg(not(windows))]
             {
+                let _ = &webview;
                 let _ = &target;
                 let _ = tx.send(Err("只有 Windows 版支持直接导出 PDF".to_string()));
             }

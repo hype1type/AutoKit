@@ -16,10 +16,12 @@ import {
   estimateMenuHeight,
   isContextMenuAction,
   placeMenu,
+  placeTouchMenu,
   type ContextMenuAction,
   type ContextMenuHeader,
   type ContextMenuRow
 } from '../../ui/contextMenu'
+import { isAndroidClient } from '../../ui/platform'
 
 const props = withDefaults(
   defineProps<{
@@ -53,16 +55,30 @@ const subActive = ref(0)
 /** 渲染后量到的真实高度：估高只用于首帧，贴底时不能让估高把菜单顶偏。 */
 const measuredHeight = ref<number | null>(null)
 
-const pos = computed(() =>
-  placeMenu(
-    { x: props.x, y: props.y },
-    {
-      width: props.width,
-      height: measuredHeight.value ?? estimateMenuHeight(props.items, Boolean(props.header))
-    },
-    { width: window.innerWidth, height: window.innerHeight }
-  )
-)
+/** 触摸端（Android 平板长按）：菜单要让开触点，不能压在手指底下。 */
+const touchMode = isAndroidClient()
+
+const pos = computed(() => {
+  const pointer = { x: props.x, y: props.y }
+  const size = {
+    width: props.width,
+    height: measuredHeight.value ?? estimateMenuHeight(props.items, Boolean(props.header))
+  }
+  const viewport = { width: window.innerWidth, height: window.innerHeight }
+  return touchMode ? placeTouchMenu(pointer, size, viewport) : placeMenu(pointer, size, viewport)
+})
+
+/**
+ * 刚弹出的一小段时间里忽略遮罩上的关闭：长按抬手 / 原生长按右键可能正好落在刚铺开的遮罩上，
+ * 那一下不是「点外面关菜单」，而是弹出手势自己的尾巴。
+ */
+const JUST_OPENED_MS = 350
+let openedAt = 0
+function dismissFromMask(): void {
+  // 只有触摸长按弹出菜单才有「抬手尾巴落在遮罩上」的问题；桌面鼠标点击立刻生效。
+  if (touchMode && Date.now() - openedAt < JUST_OPENED_MS) return
+  emit('close')
+}
 
 async function measure(): Promise<void> {
   await nextTick()
@@ -233,6 +249,7 @@ watch(
       detach()
       return
     }
+    openedAt = Date.now()
     attach()
     await nextTick()
     root.value?.focus()
@@ -249,8 +266,8 @@ onBeforeUnmount(detach)
     <div
       v-if="open"
       class="ctx-mask"
-      @click="emit('close')"
-      @contextmenu.prevent="emit('close')"
+      @click="dismissFromMask"
+      @contextmenu.prevent="dismissFromMask"
     />
     <ul
       v-if="open"
@@ -549,5 +566,19 @@ onBeforeUnmount(detach)
   right: 100%;
   margin-left: 0;
   margin-right: 5px;
+}
+
+/* Android 平板：手指点按热区加高，长按弹出的菜单也更好认 */
+html.is-android .ctx {
+  font-size: 13.5px;
+}
+html.is-android .ctx .item {
+  min-height: 40px;
+}
+html.is-android .ctx .hint-item {
+  min-height: 36px;
+}
+html.is-android .ctx .section {
+  padding-top: 9px;
 }
 </style>

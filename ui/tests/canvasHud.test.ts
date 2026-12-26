@@ -53,6 +53,12 @@ describe('CanvasHud', () => {
     expect(wrapper.emitted('toggle-crop')).toHaveLength(1)
   })
 
+  it('allowCrop=false 时裁剪按钮隐藏，其余按钮不动', () => {
+    const wrapper = mountHud({ allowCrop: false })
+    expect(wrapper.findAll('.hbtn')).toHaveLength(5)
+    expect(wrapper.text()).not.toContain('框选裁剪')
+  })
+
   it('裁剪模式时那颗按钮高亮', () => {
     const buttons = mountHud({ cropMode: true }).findAll('.hbtn')
     expect(buttons[5].classes()).toContain('on')

@@ -10,7 +10,9 @@
 
 use std::path::Path;
 
-use crate::error::{context, CmdResult};
+#[cfg(windows)]
+use crate::error::context;
+use crate::error::CmdResult;
 
 #[cfg(windows)]
 mod imp {

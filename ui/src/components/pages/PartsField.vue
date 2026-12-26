@@ -79,6 +79,10 @@ const { picked, imageUrl, openPreview } = usePartImage(
   }
 )
 
+/** Android 没有独立大图窗口：缩略图只显示图，不提供放大入口。 */
+const canPreview = computed(() => app.capabilities?.multiWindow !== false)
+const canPreviewImage = computed(() => Boolean(imageUrl.value) && canPreview.value)
+
 watch(
   rows,
   (list) => {
@@ -430,17 +434,17 @@ onMounted(() => {
             <template v-if="pickedAssist?.standard">{{ pickedAssist.standard }} · </template>
             页次 {{ pickedAssist?.page || '—' }}
           </div>
-          <div class="thumb" :class="{ clickable: Boolean(imageUrl) }">
+          <div class="thumb" :class="{ clickable: canPreviewImage }">
             <img
               v-if="imageUrl"
               :src="imageUrl"
               class="thumb-img"
-              :title="`点一下放大：${pickedRow.model}`"
-              @click="openPreview"
+              :title="canPreview ? `点一下放大：${pickedRow.model}` : pickedRow.model"
+              @click="canPreview && openPreview()"
             />
             <span v-else class="hint small">这件还没有标准件图（去目录挂「标准件」图）</span>
           </div>
-          <div v-if="imageUrl" class="hint small center">点图放大</div>
+          <div v-if="canPreviewImage" class="hint small center">点图放大</div>
         </template>
         <div v-else class="hint small empty-right">点左边一条，这里显示它的标准件图</div>
       </div>

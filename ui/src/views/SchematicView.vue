@@ -57,6 +57,7 @@ import type { SchematicEditTarget, SchematicFilters, SchematicSelection } from '
 import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSearch'
 import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
+import { isAndroidClient } from '../ui/platform'
 
 type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes'
 type InitialViewMode = ViewMode | 'wire' | 'blocks'
@@ -76,6 +77,8 @@ const props = withDefaults(
 )
 
 const app = useAppStore()
+/** Android 单窗口：没有 multiWindow 能力时不显示 / 不执行独立窗口入口。 */
+const allowMultiWindow = computed(() => app.capabilities?.multiWindow !== false)
 
 const sections: { id: Section; label: string; title: string }[] = [
   { id: 'schematic', label: '原理图', title: '原理图：器件原理图 / 功能接口级 / 整束 A3 图纸 / 泳道' },
@@ -83,6 +86,12 @@ const sections: { id: Section; label: string; title: string }[] = [
   { id: 'harness', label: '线束图', title: '线束图：总图 / 分支 / 功能、走线追踪与结构编辑' },
   { id: 'export', label: '出图', title: '出图：图纸文档预览、勾选块、导出单文件 HTML' }
 ]
+/** 安卓 WebView 的 iframe 预览（srcdoc）渲染不出左侧图纸，内嵌文档的孔位表 / 物料清单页签也点不动：
+ * 整个「出图」板块在安卓直接屏蔽，桌面端原样保留。 */
+const android = isAndroidClient()
+const visibleSections = computed(() =>
+  android ? sections.filter((item) => item.id !== 'export') : sections
+)
 
 const modes: { id: ViewMode; label: string; title: string }[] = [
   { id: 'device', label: '器件原理图', title: '器件级原理图：电源 / 保险丝 / 开关 / 继电器 / 负载按功能端口连通，并显示器件内部导通规则' },
@@ -118,6 +127,9 @@ const boardKind = computed(() => {
 })
 const drawingMeta = computed(() => resolveDrawingMeta(boardDoc.value ?? {}, boardKind.value))
 const connectorId = ref('')
+/** 接线图两侧信息栏：非全屏时也能独立折叠，把宽度让给画布。 */
+const wireLeftOpen = ref(true)
+const wireRightOpen = ref(true)
 const selection = ref<SchematicSelection>(null)
 const filters = ref<SchematicFilters>({ query: '', issueOnly: false, kind: '' })
 const history = ref<{ connectorId: string; code: string }[]>([])
@@ -333,7 +345,7 @@ async function boot(): Promise<void> {
  * 项目 id 必须显式传过去：独立窗口是新的 JS 上下文，当前项目带不过去。
  */
 async function openInWindow(): Promise<void> {
-  if (props.standalone) return
+  if (props.standalone || !allowMultiWindow.value) return
   const project = harnessProject()
   if (project === '') {
     toastError('还没有选中项目：先在标题栏选一个项目', '打开原理图窗口')
@@ -367,9 +379,17 @@ function ensureSchematic(): void {
   }
 }
 
+/** 画板全屏开关（原理图 / 接线图的画板工具栏按钮都走这里）。 */
+function toggleBoardFullscreen(): void {
+  app.setBoardFullscreen(!app.boardFullscreen)
+}
+
 /** 切换板块：当前线束不变；切到原理图 / 接线图时按需补读，线束图 / 出图由子组件按 harnessId 自己读。 */
 async function setSection(next: Section): Promise<void> {
   if (section.value === next) return
+  if (android && next === 'export') return
+  // 换板块一定退出全屏（页头隐藏时切不过去，程序化跳转也不能把全屏状态带到别的板块）
+  app.setBoardFullscreen(false)
   if (section.value === 'schematic' && isBoardMode(mode.value) && boardDirty.value) {
     if (!(await confirmDiscardBoard())) return
     boardDirty.value = false
@@ -381,6 +401,7 @@ async function setSection(next: Section): Promise<void> {
 /** 切换原理图子视图：当前视图数据没读过才补读，重复切换不重读。 */
 async function setMode(next: ViewMode): Promise<void> {
   if (mode.value === next) return
+  app.setBoardFullscreen(false)
   const leavingBoard = isBoardMode(mode.value) && !isBoardMode(next)
   if (leavingBoard && boardDirty.value) {
     if (!(await confirmDiscardBoard())) return
@@ -540,7 +561,11 @@ onMounted(() => {
   setLeaveGuard(boardLeaveGuard)
   void boot()
 })
-onBeforeUnmount(() => clearLeaveGuard(boardLeaveGuard))
+onBeforeUnmount(() => {
+  // 离开图纸页别把全屏状态留在外壳上，否则别的页面会看不到侧栏和标题栏
+  app.setBoardFullscreen(false)
+  clearLeaveGuard(boardLeaveGuard)
+})
 // 独立窗口：切回窗口时重读当前视图（版面有未保存改动时不覆盖草稿，也不动缩放 / 模式）
 watch(
   () => props.reloadKey,
@@ -553,12 +578,12 @@ watch(
 </script>
 
 <template>
-  <div class="view">
-    <header class="toolbar">
+  <div class="view" :class="{ 'is-fullscreen': app.boardFullscreen }">
+    <header v-show="!app.boardFullscreen" class="toolbar">
       <strong>图纸</strong>
       <div class="mode-switch" role="tablist" aria-label="图纸板块">
         <button
-          v-for="item in sections"
+          v-for="item in visibleSections"
           :key="item.id"
           type="button"
           role="tab"
@@ -587,6 +612,28 @@ watch(
       </div>
       <span class="hint">{{ hintText }}</span>
       <SchematicSearch v-if="section === 'wire'" :entries="searchEntries" @pick="onSearchPick" />
+      <template v-if="section === 'wire' && doc && !app.boardFullscreen">
+        <button
+          type="button"
+          class="side-toggle"
+          :class="{ on: wireLeftOpen }"
+          :aria-pressed="wireLeftOpen"
+          title="折叠 / 展开左侧接插件目录"
+          @click="wireLeftOpen = !wireLeftOpen"
+        >
+          目录
+        </button>
+        <button
+          type="button"
+          class="side-toggle"
+          :class="{ on: wireRightOpen }"
+          :aria-pressed="wireRightOpen"
+          title="折叠 / 展开右侧孔位信息"
+          @click="wireRightOpen = !wireRightOpen"
+        >
+          信息
+        </button>
+      </template>
       <span class="fill" />
       <el-button
         v-if="section === 'wire' && history.length > 0"
@@ -611,23 +658,8 @@ watch(
           :value="item.id"
         />
       </el-select>
-      <el-select
-        v-if="section === 'wire'"
-        v-model="connectorId"
-        size="small"
-        class="pick wide"
-        placeholder="接插件"
-        @change="pickConnector"
-      >
-        <el-option
-          v-for="item in doc?.outline ?? []"
-          :key="item.id"
-          :label="`${item.code}${item.name ? ` · ${item.name}` : ''}`"
-          :value="item.id"
-        />
-      </el-select>
       <el-button
-        v-if="(section === 'schematic' || section === 'wire') && !standalone"
+        v-if="(section === 'schematic' || section === 'wire') && !standalone && allowMultiWindow"
         size="small"
         title="在单独一个窗口里打开当前图（可拖到副屏，主窗口继续填数据）"
         @click="openInWindow"
@@ -640,15 +672,24 @@ watch(
       >刷新</el-button>
     </header>
 
-    <p class="scope-note" role="note">{{ scopeNote }}</p>
+    <p v-show="!app.boardFullscreen" class="scope-note" role="note">{{ scopeNote }}</p>
 
     <p v-if="!harnesses.length && !busy && !boardBusy" class="empty">
       还没有线束。先去「线束清单」建一条，再把导线录进去。
     </p>
 
     <template v-else-if="section === 'wire'">
-      <div v-if="doc" class="workspace">
+      <div
+        v-if="doc"
+        class="workspace"
+        :class="{
+          'is-full': app.boardFullscreen,
+          'is-left-off': !wireLeftOpen,
+          'is-right-off': !wireRightOpen
+        }"
+      >
         <ConnectorDirectory
+          v-if="!app.boardFullscreen && wireLeftOpen"
           :outline="doc.outline"
           :current="doc.connector"
           :loading="busy"
@@ -658,10 +699,13 @@ watch(
           v-model:filters="filters"
           :doc="doc"
           :selection="selection"
+          :fullscreen="app.boardFullscreen"
           @select="onSelect"
           @drill="drill"
+          @toggle-full="toggleBoardFullscreen"
         />
         <SchematicInspector
+          v-if="!app.boardFullscreen && wireRightOpen"
           :doc="doc"
           :selection="selection"
           @select="onSelect"
@@ -696,10 +740,12 @@ watch(
         :saved-layout="boardLayout"
         :saving="layoutSaving"
         :meta="drawingMeta"
+        :fullscreen="app.boardFullscreen"
         @save-layout="onSaveLayout"
         @dirty-change="boardDirty = $event"
         @navigate="navigateEdit"
         @open-meta="metaOpen = true"
+        @toggle-full="toggleBoardFullscreen"
       />
       <p v-else-if="loading" class="empty">读取原理图数据…</p>
       <p v-else class="empty">这条线束暂时画不出整束原理图。</p>
@@ -729,6 +775,7 @@ watch(
         :title="harnessTitle"
         :reload-key="harnessBoardKey"
         :standalone="standalone"
+        :allow-multi-window="allowMultiWindow"
       />
       <p v-else class="empty">先选一条线束。</p>
     </div>
@@ -831,11 +878,44 @@ watch(
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
+.side-toggle {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.side-toggle.on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  font-weight: 600;
+}
 .workspace {
+  --wire-left: 248px;
+  --wire-right: 312px;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 312px;
+  grid-template-columns: var(--wire-left) minmax(0, 1fr) var(--wire-right);
+}
+.workspace.is-left-off {
+  grid-template-columns: minmax(0, 1fr) var(--wire-right);
+}
+.workspace.is-right-off {
+  grid-template-columns: var(--wire-left) minmax(0, 1fr);
+}
+.workspace.is-left-off.is-right-off {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 全屏接线图：左右面板都收起，整块宽度给接线画布 */
+.workspace.is-full {
+  grid-template-columns: minmax(0, 1fr);
 }
 .harness-board,
 .export-sheet {
@@ -855,9 +935,60 @@ watch(
   color: var(--muted);
   font-size: 13px;
 }
+/* Android 平板：页头不再摆说明文字和「图纸」标题，切换按钮与下拉加大点按热区 */
+html.is-android .toolbar {
+  gap: 6px;
+  padding: 6px 10px;
+  /* 平板宽度仍不够把所有下拉一行摆完：改单行横滑，别让刷新按钮孤零零掉到第二行 */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+html.is-android .toolbar::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .toolbar > * {
+  flex: none;
+}
+html.is-android .toolbar > strong,
+html.is-android .toolbar .hint {
+  display: none;
+}
+html.is-android .mode-switch button,
+html.is-android .sub-mode-switch button {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+html.is-android .toolbar .pick {
+  width: 150px;
+}
+html.is-android .toolbar .pick.wide {
+  width: 190px;
+}
+html.is-android .toolbar :deep(.el-select__wrapper),
+html.is-android .toolbar :deep(.el-button) {
+  min-height: 34px;
+}
+html.is-android .scope-note {
+  padding: 5px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 1180px) {
   .workspace {
-    grid-template-columns: 216px minmax(0, 1fr) 272px;
+    --wire-left: 216px;
+    --wire-right: 272px;
   }
+}
+
+html.is-android .side-toggle {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 9px;
 }
 </style>

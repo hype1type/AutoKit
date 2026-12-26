@@ -66,7 +66,12 @@ vi.mock('../src/ui/schematicExport', () => ({
   schematicSvgMarkup: vi.fn(() => '<svg/>')
 }))
 vi.mock('../src/stores/app', () => ({
-  useAppStore: () => ({ requestNav: mocks.requestNav, setStatus: vi.fn() })
+  useAppStore: () => ({
+    requestNav: mocks.requestNav,
+    setStatus: vi.fn(),
+    boardFullscreen: false,
+    setBoardFullscreen: vi.fn()
+  })
 }))
 vi.mock('../src/components/harness/BoardCanvas.vue', async () => {
   const { defineComponent, h } = await import('vue')

@@ -1062,7 +1062,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
    */
   const fuseNameOf = (raw: string): string => {
     const hit = (input.fuses ?? []).find(
-      (fuse) => fuse.id === raw || fuse.code.trim().toLowerCase() === raw.toLowerCase()
+      (fuse) => fuse.id === raw || String(fuse.code ?? '').trim().toLowerCase() === String(raw ?? '').toLowerCase()
     )
     return hit === undefined ? raw : hit.code.trim() || hit.id
   }
@@ -1189,7 +1189,7 @@ export function checkHarness(input: CheckInput): CheckIssue[] {
   for (const fuse of input.fuses ?? []) {
     const rating = fuse.ratingMa ?? null
     if (rating === null || rating <= 0) continue
-    const code = fuse.code.trim()
+    const code = String(fuse.code ?? '').trim()
     const name = code || fuse.id
     // 认得宽一点：旧数据里孔上写的是编号（`F1`），新的是 id（`f-0001`）
     const feeds: string[] = []

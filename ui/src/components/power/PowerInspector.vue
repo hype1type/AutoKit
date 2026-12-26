@@ -209,7 +209,7 @@ const feedOptions = computed(() => {
     label: `${feed.code || '—'} ← ${sourceText(feed.upstream, props.fuses)}`
   }))
   const current = (fm.value.feed ?? '').trim()
-  if (current && !out.some((item) => item.value.toLowerCase() === current.toLowerCase())) {
+  if (current && !out.some((item) => String(item.value ?? '').toLowerCase() === current.toLowerCase())) {
     out.push({ value: current, label: `${current}（不在盒内）` })
   }
   return out

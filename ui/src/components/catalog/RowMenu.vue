@@ -25,13 +25,15 @@ import type { RowMenuKind } from '../../ui/catalogPick'
 import type { ContextMenuRow } from '../../ui/contextMenu'
 import ContextMenu from '../common/ContextMenu.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** 菜单开着的位置；`null` 表示没开。 */
   menu: { row: CatalogRow; x: number; y: number } | null
   /** 右键这一条是否已在选型夹里。 */
   picked: boolean
   pickedCount: number
-}>()
+  /** Android 没有独立大图窗口：传 false 时不显示「看大图」。 */
+  showPreview?: boolean
+}>(), { showPreview: true })
 
 const emit = defineEmits<{
   (e: 'act', kind: RowMenuKind): void
@@ -46,7 +48,9 @@ const items = computed<ContextMenuRow[]>(() => [
   },
   { kind: 'copy', label: '复制编号', icon: CopyDocument },
   { separator: true },
-  { kind: 'preview', label: '看大图', icon: Picture },
+  ...(props.showPreview === false
+    ? []
+    : [{ kind: 'preview', label: '看大图', icon: Picture }]),
   { kind: 'edit', label: '编辑目录条目…', icon: EditPen },
   { separator: true },
   {

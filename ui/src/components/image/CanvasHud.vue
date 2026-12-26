@@ -6,7 +6,7 @@
  * （指针、缩放、裁剪）没有关系 —— 但样式占了几十行，混在画布组件里读不下去。
  * 父组件用 `#tools` 插槽往里加自己的按钮（图片区那边挂的是「借用 / 换图」之类）。
  */
-defineProps<{
+withDefaults(defineProps<{
   title: string
   /** 已格式化的缩放比例（`78%`）。 */
   zoom: string
@@ -15,7 +15,9 @@ defineProps<{
   /** 有图才能点旋转 / 适应 / 1:1。 */
   hasImage: boolean
   cropMode: boolean
-}>()
+  /** Android 隐藏「框选裁剪」：只有显式为 false 才不显示那颗按钮。 */
+  allowCrop?: boolean
+}>(), { allowCrop: true })
 
 const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
@@ -44,6 +46,7 @@ const emit = defineEmits<{
       1:1
     </button>
     <button
+      v-if="allowCrop !== false"
       class="hbtn"
       :class="{ on: cropMode }"
       title="框选裁剪：进裁剪模式后拖几块，再「生成并挂图」"

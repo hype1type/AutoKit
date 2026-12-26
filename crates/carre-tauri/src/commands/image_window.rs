@@ -99,6 +99,8 @@ pub async fn open_image_window<R: Runtime>(
     state.set_image_context(ctx.clone());
 
     if let Some(window) = app.get_webview_window(IMAGE_WINDOW) {
+        // Android 是单窗口，桌面窗口控制方法在移动端不存在；平台闸门也会拦下此命令。
+        #[cfg(not(target_os = "android"))]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -108,11 +110,13 @@ pub async fn open_image_window<R: Runtime>(
     }
 
     let (width, height) = window_size(&app);
-    WebviewWindowBuilder::new(&app, IMAGE_WINDOW, same_url(&app))
+    let builder = WebviewWindowBuilder::new(&app, IMAGE_WINDOW, same_url(&app))
         .title(window_title(&ctx))
         .inner_size(width, height)
-        .min_inner_size(820.0, 620.0)
-        .center()
+        .min_inner_size(820.0, 620.0);
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.center();
+    builder
         .build()
         .map_err(|e| context("创建看大图窗口失败", e))?;
     crate::log_info!("打开看大图窗口：{} 张", ctx.paths.len());

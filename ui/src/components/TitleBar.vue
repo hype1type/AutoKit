@@ -6,39 +6,71 @@
  * `data-tauri-drag-region`。拖动区只打在外层空白条上：按钮上不能再打，
  * 否则点按钮会被当成拖窗口。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { Close, FullScreen, Minus } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../stores/app'
+import { isAndroidClient } from '../ui/platform'
 import ProjectPicker from './ProjectPicker.vue'
 
 const app = useAppStore()
 const win = getCurrentWindow()
 const maximized = ref(false)
+let unlistenResize: UnlistenFn | null = null
+
+/**
+ * Android 没有桌面窗口控制（最小化 / 最大化 / 关闭）和置顶快捷键。
+ * 能力表在启动时由 app_info 异步下发，这里再加一层 UA 兜底，避免首帧闪出控制按钮。
+ */
+const desktop = computed(() => app.capabilities.desktopWindow && !isAndroidClient())
 
 async function refresh() {
+  if (!desktop.value) return
   maximized.value = await win.isMaximized()
 }
 
-onMounted(() => {
-  void refresh()
-  void win.onResized(() => void refresh())
+watch(
+  desktop,
+  async (enabled) => {
+    if (!enabled) {
+      unlistenResize?.()
+      unlistenResize = null
+      return
+    }
+    try {
+      await refresh()
+      const off = await win.onResized(() => void refresh())
+      if (desktop.value) unlistenResize = off
+      else off()
+    } catch {
+      /* 窗口 API 不可用不影响页面其它功能 */
+    }
+  },
+  { immediate: true }
+)
+
+onBeforeUnmount(() => {
+  unlistenResize?.()
+  unlistenResize = null
 })
 </script>
 
 <template>
-  <header class="titlebar" data-tauri-drag-region>
+  <!-- Tauri 的拖动区会在触摸时调用 `plugin:window|start_dragging`，Android 没有这个原生插件，
+       会报「Plugin window not initialized」。所以拖动区属性只在桌面端挂上。 -->
+  <header class="titlebar" :data-tauri-drag-region="desktop ? '' : null">
     <!-- 品牌已收进侧栏顶部，顶栏只留项目切换、拖动提示与窗口控制 -->
     <ProjectPicker />
 
-    <div class="spacer" data-tauri-drag-region>
-      <span class="tip" data-tauri-drag-region>
+    <div class="spacer" :data-tauri-drag-region="desktop ? '' : null">
+      <span v-if="desktop" class="tip" data-tauri-drag-region>
         {{ app.topmost ? '已置顶 · Ctrl+T 取消' : 'Ctrl+T 置顶 · Ctrl+, 设置 · F1 快捷键' }}
       </span>
     </div>
 
-    <div class="controls">
+    <div v-if="desktop" class="controls">
       <button class="ctl" title="最小化" @click="win.minimize()">
         <el-icon><Minus /></el-icon>
       </button>

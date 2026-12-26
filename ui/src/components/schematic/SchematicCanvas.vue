@@ -18,6 +18,7 @@ import {
 } from '../../ui/schematic'
 import { SHEET, buildSchematicSheet } from '../../ui/schematicSheet'
 import { exportSchematicPng, exportSchematicSvg, schematicSvgMarkup } from '../../ui/schematicExport'
+import { usePinchZoom } from '../../composables/usePinchZoom'
 import SchematicExtrasSvg from './SchematicExtrasSvg.vue'
 import SchematicHeaderSvg from './SchematicHeaderSvg.vue'
 import SchematicSheetTitleBlockSvg from './SchematicSheetTitleBlockSvg.vue'
@@ -29,11 +30,14 @@ import SchematicWireRow from './SchematicWireRow.vue'
 const props = defineProps<{
   doc: SchematicDoc
   selection: SchematicSelection
+  /** 画板全屏（平板端）。 */
+  fullscreen?: boolean
 }>()
 
 const emit = defineEmits<{
   select: [sel: SchematicSelection]
   drill: [connectorId: string]
+  'toggle-full': []
 }>()
 
 const filters = defineModel<SchematicFilters>('filters', { required: true })
@@ -100,17 +104,22 @@ function fit(): void {
   pan.value = { x: Math.max(20, (cw - W * z) / 2), y: Math.max(14, (ch - h * z) / 2) }
 }
 
+/** 缩放到绝对值 next 并保持视口内点 (px, py) 下的图面不动。 */
+function zoomTo(next: number, px: number, py: number): void {
+  const before = zoom.value
+  const z = clamp(next, 0.3, 3)
+  if (z === before) return
+  const wx = (px - pan.value.x) / before
+  const wy = (py - pan.value.y) / before
+  zoom.value = z
+  pan.value = { x: px - wx * z, y: py - wy * z }
+}
+
 function zoomAt(factor: number, cx?: number, cy?: number): void {
   const { w: cw, h: ch } = measureViewport()
   const px = cx ?? cw / 2
   const py = cy ?? ch / 2
-  const before = zoom.value
-  const next = clamp(before * factor, 0.3, 3)
-  if (next === before) return
-  const wx = (px - pan.value.x) / before
-  const wy = (py - pan.value.y) / before
-  zoom.value = next
-  pan.value = { x: px - wx * next, y: py - wy * next }
+  zoomTo(zoom.value * factor, px, py)
 }
 
 function actualSize(): void {
@@ -147,6 +156,32 @@ function onPointerUp(event: PointerEvent): void {
   const el = event.currentTarget as HTMLElement | null
   el?.releasePointerCapture?.(event.pointerId)
 }
+
+// 平板触摸：双指捏合缩放 / 平移（没有滚轮）
+/** 直接写入视口：双指捏合期间由手势层直接改 DOM，松手后一次性同步到这里。 */
+function setViewport(nextZoom: number, nextPan: { x: number; y: number }): void {
+  zoom.value = clamp(nextZoom, 0.3, 3)
+  pan.value = nextPan
+}
+
+usePinchZoom({
+  target: () => viewportRef.value,
+  enabled: () => !exporting.value,
+  getZoom: () => zoom.value,
+  getPan: () => pan.value,
+  minZoom: 0.3,
+  maxZoom: 3,
+  zoomAtPoint: zoomTo,
+  panBy: (dx, dy) => {
+    pan.value = { x: pan.value.x + dx, y: pan.value.y + dy }
+  },
+  setViewport,
+  previewEl: () => viewportRef.value?.querySelector('.world-layer') ?? null,
+  onPinchStart: () => {
+    drag = null
+    dragging.value = false
+  }
+})
 
 // ── 导出（先把浅色纸版本序列化下来，再弹保存框） ──
 async function doExport(kind: 'svg' | 'png'): Promise<void> {
@@ -321,6 +356,7 @@ watch(
       :exporting="exporting"
       :issue-total="issueTotal"
       :filters-active="filtersActive"
+      :fullscreen="Boolean(fullscreen)"
       @zoom-in="zoomAt(1.15)"
       @zoom-out="zoomAt(1 / 1.15)"
       @fit="fit"
@@ -328,6 +364,7 @@ watch(
       @export-svg="doExport('svg')"
       @export-png="doExport('png')"
       @clear="clearFilters"
+      @toggle-full="emit('toggle-full')"
     />
     <div
       ref="viewportRef"

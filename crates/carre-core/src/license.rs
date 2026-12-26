@@ -17,6 +17,7 @@
 //! 生成注册码在开发者这边：`cargo run -p carre-core --example gen_license -- 机器码`。
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
@@ -31,11 +32,32 @@ const UNIVERSAL_CODE: &str = "WLD1661267808";
 /// 机器码里用到的字母表（去掉 I/O/0/1 这类容易抄错的字符）。
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+/// Android 启动时从 Kotlin 拿到的设备标识（ANDROID_ID）。其他平台不设置。
+static PLATFORM_DEVICE_ID: OnceLock<String> = OnceLock::new();
+
+/// 由平台启动层补充设备指纹。只接受第一次设置；空值忽略。
+pub fn set_platform_device_id(id: &str) {
+    let trimmed = id.trim();
+    if !trimmed.is_empty() {
+        let _ = PLATFORM_DEVICE_ID.set(trimmed.to_string());
+    }
+}
+
+#[cfg(target_os = "android")]
+fn platform_device_id() -> String {
+    PLATFORM_DEVICE_ID.get().cloned().unwrap_or_default()
+}
+
 /// 机器码的原始指纹（按顺序拼起来算哈希）。任何一项变了机器码就变。
 fn fingerprint() -> String {
     let mut parts: Vec<String> = Vec::new();
 
-    // 1. 卷序列号（系统盘）：换硬盘/重装系统都会变
+    // 1. 卷序列号（系统盘）：换硬盘/重装系统都会变。
+    //    Android 没有卷序列号，用 Kotlin 读取的 ANDROID_ID 代替；Windows 保持原算法不变，
+    //    否则已经发出去的注册码会全部失效。
+    #[cfg(target_os = "android")]
+    parts.push(platform_device_id());
+    #[cfg(not(target_os = "android"))]
     parts.push(volume_serial(&system_drive()));
 
     // 2. 计算机名 + 用户名（重装系统常常保留，作辅助）
@@ -63,7 +85,7 @@ fn system_drive() -> String {
     std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string())
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn system_drive() -> String {
     "/".to_string()
 }
@@ -98,7 +120,7 @@ fn volume_serial(drive: &str) -> String {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn volume_serial(_drive: &str) -> String {
     String::new()
 }

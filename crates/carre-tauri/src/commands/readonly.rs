@@ -18,9 +18,13 @@ pub const MESSAGE: &str =
 const ALLOWED: &[&str] = &[
     // ---- 系统 / 打开目录 / 剪贴板复制 ----
     "ping",
+    "app_ready",
     "app_info",
     "data_root_view",
     "data_root_set",
+    "android_all_files_granted",
+    "android_request_all_files",
+    "android_pick_data_root",
     "open_data_dir",
     "open_dir",
     "read_text_file",
@@ -231,6 +235,7 @@ mod tests {
     fn read_commands_survive_readonly() {
         for cmd in [
             "ping",
+            "app_ready",
             "app_info",
             "license_status",
             "harness_list",

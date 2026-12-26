@@ -224,6 +224,7 @@ pub(crate) fn is_macro_file(path: &std::path::Path) -> bool {
 ///
 /// 保留键是这套机制自己用的协议字段（`ok=1`、`count=3`、`sel=1` 之类），
 /// 它们不该被当成业务数据写回块 —— 否则条目里会冒出一个叫 `ok` 的块。
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) fn collect_outputs(report: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     const RESERVED: &[&str] = &["ok", "err", "count", "by", "sel", "cmd", "ms"];
     report

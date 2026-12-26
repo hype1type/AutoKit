@@ -18,7 +18,7 @@ import { Crop, Edit, FolderOpened, Picture, Refresh, Switch } from '@element-plu
 import type { CatalogDetail, CatalogRow } from '../../api/catalog'
 import type { GroupContext } from '../../api/catalogGroup'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   detail: CatalogDetail | null
   /** 当前编号的同组上下文（成员跳转 / 「整组用本编号」）。 */
   group: GroupContext | null
@@ -27,7 +27,13 @@ const props = defineProps<{
   loading: boolean
   /** 当前编号在不在选型夹里。 */
   picked: boolean
-}>()
+  /** Android 没有独立窗口：false 时隐藏「PDF 取图」。 */
+  canPdf?: boolean
+  /** Android 隐藏「框选裁剪」入口：false 时不显示裁剪按钮。 */
+  canCrop?: boolean
+  /** Android 没有资源管理器定位：false 时隐藏「打开文件夹」。 */
+  canRevealFolder?: boolean
+}>(), { canPdf: true, canCrop: true, canRevealFolder: true })
 
 const emit = defineEmits<{
   (e: 'edit', row: CatalogRow): void
@@ -160,10 +166,17 @@ const members = computed(() => props.group?.members ?? [])
       <div class="ins-sec">
         <label>操作</label>
         <div class="act-grid">
-          <el-button size="small" :icon="Crop" @click="emit('crop')">框选裁剪</el-button>
-          <el-button size="small" :icon="Picture" @click="emit('pdf')">PDF 取图</el-button>
+          <el-button v-if="canCrop !== false" size="small" :icon="Crop" @click="emit('crop')">框选裁剪</el-button>
+          <el-button v-if="canPdf !== false" size="small" :icon="Picture" @click="emit('pdf')">PDF 取图</el-button>
           <el-button size="small" :icon="Switch" @click="emit('swap')">交换槽位</el-button>
-          <el-button size="small" :icon="FolderOpened" @click="emit('folder')">打开文件夹</el-button>
+          <el-button
+            v-if="canRevealFolder !== false"
+            size="small"
+            :icon="FolderOpened"
+            @click="emit('folder')"
+          >
+            打开文件夹
+          </el-button>
           <el-button size="small" :icon="Refresh" @click="emit('refresh')">刷新</el-button>
           <el-button size="small" :icon="Edit" @click="emit('edit', detail.row)">编辑条目</el-button>
         </div>

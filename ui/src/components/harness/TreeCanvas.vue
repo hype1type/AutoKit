@@ -25,6 +25,7 @@ import {
   type FlowEdge,
   type Point
 } from '../../ui/harnessTree'
+import { usePinchZoom } from '../../composables/usePinchZoom'
 const props = defineProps<{
   nodes: TreeNodeRow[]
   segments: TreeSegmentRow[]
@@ -106,16 +107,19 @@ function fit(): void {
   ty.value = (view.h - h * k.value) / 2
 }
 
-function zoomAt(factor: number, atX?: number, atY?: number): void {
+/** 缩放到绝对值 next，并保持屏幕点 (px, py) 下的内容不动。 */
+function zoomTo(next: number, px: number, py: number): void {
   touched.value = true
-  const next = Math.min(MAX_K, Math.max(MIN_K, k.value * factor))
-  const px = atX ?? usable.value.w / 2
-  const py = atY ?? usable.value.h / 2
+  const target = Math.min(MAX_K, Math.max(MIN_K, next))
   const cx = (px - tx.value) / k.value
   const cy = (py - ty.value) / k.value
-  tx.value = px - cx * next
-  ty.value = py - cy * next
-  k.value = next
+  tx.value = px - cx * target
+  ty.value = py - cy * target
+  k.value = target
+}
+
+function zoomAt(factor: number, atX?: number, atY?: number): void {
+  zoomTo(k.value * factor, atX ?? usable.value.w / 2, atY ?? usable.value.h / 2)
 }
 
 /** 屏幕 → 内容坐标（`tx` / `ty` 是屏幕像素，先减掉再除以倍数）。 */
@@ -332,6 +336,35 @@ function onCanvasDown(event: PointerEvent): void {
   svg.value?.setPointerCapture(event.pointerId)
 }
 
+// 平板触摸：没有滚轮，双指捏合缩放 / 平移；捏合开始时取消单指的拖节点 / 平移。
+function setViewport(nextZoom: number, nextPan: { x: number; y: number }): void {
+  touched.value = true
+  k.value = nextZoom
+  tx.value = nextPan.x
+  ty.value = nextPan.y
+}
+
+usePinchZoom({
+  target: () => svg.value,
+  getZoom: () => k.value,
+  getPan: () => ({ x: tx.value, y: ty.value }),
+  minZoom: MIN_K,
+  maxZoom: MAX_K,
+  zoomAtPoint: zoomTo,
+  setViewport,
+  previewEl: () => svg.value?.querySelector('.tree-viewport') ?? null,
+  panBy: (dx, dy) => {
+    touched.value = true
+    tx.value += dx
+    ty.value += dy
+  },
+  onPinchStart: () => {
+    drag.value = null
+    panStart = null
+    panning.value = false
+  }
+})
+
 function onPointerMove(event: PointerEvent): void {
   const current = drag.value
   if (current) {
@@ -506,7 +539,7 @@ watch(
       >
         <rect class="backdrop" x="0" y="0" :width="size.w" :height="size.h" />
 
-        <g :transform="`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(3)})`">
+        <g class="tree-viewport" :transform="`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(3)})`">
           <!-- 分支段：主干画粗、吊线画细 -->
           <g
             v-for="edge in layout.edges"

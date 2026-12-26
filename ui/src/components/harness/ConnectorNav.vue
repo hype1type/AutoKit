@@ -361,6 +361,17 @@ function add(): void {
   opacity: 1;
 }
 
+/* Android 平板没有 hover：操作按钮常显；字号 / 热区放大到手指能点中 */
+html.is-android .entry .acts {
+  opacity: 1;
+  gap: 6px;
+}
+
+html.is-android .act {
+  font-size: 12.5px;
+  padding: 4px 5px;
+}
+
 .act {
   font-size: 11px;
   color: var(--hint-text);

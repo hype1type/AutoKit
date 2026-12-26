@@ -1,20 +1,14 @@
 use super::*;
 
 #[test]
-fn android_blocks_standard_part_writes_and_desktop_only_commands() {
+fn android_blocks_desktop_only_commands() {
     for cmd in [
-        "merge_group",
-        "update_catalog_entry",
-        "crop_to_slot",
-        "attach_image_file",
-        "set_marked",
-        "clear_history",
-        "check_import",
-        "terminal_book_save",
-        "catia_status",
-        "kb_read",
         "open_image_window",
         "page_print_pdf",
+        "copy_image_to_clipboard",
+        "catia_status",
+        "kb_read",
+        "run_script",
     ] {
         assert!(
             blocked_for(PlatformKind::Android, cmd),
@@ -24,8 +18,59 @@ fn android_blocks_standard_part_writes_and_desktop_only_commands() {
 }
 
 #[test]
-fn android_keeps_read_only_search_and_all_electrical_edits() {
+fn android_allows_standard_part_and_electrical_edits() {
     for cmd in [
+        // 标准件写操作：目录分组 / 编辑历史
+        "merge_group",
+        "split_group",
+        "clear_group",
+        "set_group_share",
+        "clear_group_share",
+        "group_dedupe_apply",
+        "update_catalog_entry",
+        "revert_catalog_edit",
+        "clear_catalog_edits",
+        // 标准件写操作：图片 / 附件
+        "crop_to_slot",
+        "crop_rects_to_slot",
+        "set_rotation",
+        "attach_image_file",
+        "attach_image_data",
+        "detach_image",
+        "swap_image_slots",
+        "image_trash",
+        "restore_trashed_image",
+        "purge_trashed_image",
+        "attach_add",
+        "pdf_crop_to_slot",
+        "pdf_attach_rects",
+        "pdf_set_offset",
+        // 标准件写操作：解析配置 / 标记 / 历史 / 录入
+        "save_parser_config",
+        "set_marked",
+        "undo_marks",
+        "clear_marks",
+        "remove_history",
+        "clear_history",
+        "restore_history_trash",
+        "purge_history_trash",
+        "purge_all_history_trash",
+        "import_entries",
+        // 标准件写操作：校核文件
+        "check_import",
+        "check_delete",
+        "check_verify",
+        "check_set_match_param",
+        // 标准件写操作：代号册
+        "terminal_book_save",
+        "terminal_book_delete",
+        "terminal_book_import",
+        "connector_code_book_save",
+        "connector_code_book_delete",
+        "connector_code_book_import",
+        "harness_code_book_save",
+        "harness_code_book_delete",
+        "harness_code_book_import",
         // 标准件查看 / 检索
         "list_catalog",
         "search_catalog",

@@ -97,6 +97,16 @@ describe('分发', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it('key 缺失的事件不抛错，也不误触快捷键', () => {
+    const handler = vi.fn()
+    wrappers.push(mountHotkeys([{ key: 'enter', handler }]))
+
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'key', { value: undefined })
+    expect(() => window.dispatchEvent(event)).not.toThrow()
+    expect(handler).not.toHaveBeenCalled()
+  })
+
   it('焦点在输入框里时，无修饰键的快捷键让位给打字', () => {
     const handler = vi.fn()
     wrappers.push(mountHotkeys([{ key: 'arrowdown', handler }]))

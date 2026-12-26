@@ -20,6 +20,9 @@ import './styles/components.css'
 import './styles/paper-workspace.css'
 import './styles/data-sheet-d.css'
 import { installErrorHandlers } from './ui/errors'
+import { isAndroidClient } from './ui/platform'
+import { installAndroidSelectMenu } from './ui/androidSelect'
+import { installLongPressContextMenu, markAndroidDocument } from './ui/touch'
 
 /**
  * 六个入口共用一份产物，按**窗口 label** 分流：
@@ -34,6 +37,13 @@ const label = getCurrentWindow().label
 // 主窗口是透明窗口（Win10 没有 DWM 圆角，窗口外轮廓由 CSS 的 .shell 圆角裁出来），
 // 页面底色必须透掉；其他窗口仍是系统普通窗口，保持不透明底色，不能一起变透明。
 if (label === 'main') document.documentElement.classList.add('win-main')
+// Android 平板没有右键：给 <html> 挂标记（样式用），并把长按不动合成为右键菜单
+if (isAndroidClient()) {
+  markAndroidDocument(document, true)
+  installLongPressContextMenu(document)
+  // 原生 select 的系统弹层改不了样式：统一换成页面内浅色面板（所有页面一次生效）
+  installAndroidSelectMenu(document)
+}
 const root =
   label === 'pdf'
     ? PdfWindow

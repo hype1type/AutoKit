@@ -12,7 +12,7 @@
 import type { CatalogRow } from '../../api/catalog'
 import type { CatalogFilter } from '../../ui/catalogPick'
 
-defineProps<{
+withDefaults(defineProps<{
   /** 已经筛过的行（筛选规则在 `ui/catalogPick.ts`，这里不再判断一次）。 */
   rows: CatalogRow[]
   /** 未筛选的总条数 / 缺图条数 / 选型夹条数：只看数字，不看内容。 */
@@ -23,7 +23,9 @@ defineProps<{
   slotNames: string[]
   active: string
   pickedCodes: ReadonlySet<string>
-}>()
+  /** Android 没有独立大图窗口：false 时双击不再触发「看大图」。 */
+  allowPreview?: boolean
+}>(), { allowPreview: true })
 
 const emit = defineEmits<{
   (e: 'update:filter', value: CatalogFilter): void
@@ -73,7 +75,7 @@ const emit = defineEmits<{
         :data-code="row.code"
         :title="`${row.code} ${row.name}`"
         @click="emit('select', row.code)"
-        @dblclick="emit('preview')"
+        @dblclick="allowPreview !== false && emit('preview')"
         @contextmenu.prevent="emit('menu', row, $event)"
       >
         <span

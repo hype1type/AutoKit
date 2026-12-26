@@ -13,7 +13,7 @@ const OR_SEPARATORS = /[，,、]/
 
 /** 解析成「或的组」×「且的词」（词已转小写）。 */
 export function parseQuery(input: string): string[][] {
-  return input
+  return String(input ?? '')
     .split(OR_SEPARATORS)
     .map((part) =>
       part
@@ -27,9 +27,9 @@ export function parseQuery(input: string): string[][] {
 
 /** 一段文本是否命中：任意一组里的词全都出现。 */
 export function matchesQuery(text: string, groups: string[][]): boolean {
-  if (regexMode) return matchesRegex(text, groups.flat().join(' '))
+  if (regexMode) return matchesRegex(String(text ?? ''), groups.flat().join(' '))
   if (groups.length === 0) return true
-  const hay = text.toLowerCase()
+  const hay = String(text ?? '').toLowerCase()
   return groups.some((group) => group.every((term) => hay.includes(term)))
 }
 

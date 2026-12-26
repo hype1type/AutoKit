@@ -142,6 +142,11 @@
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
 }
+/* 全屏画板 / 手动折叠左侧列表：整块宽度都给画布 */
+.board-body.is-full,
+.board-body.is-left-off {
+  grid-template-columns: minmax(0, 1fr);
+}
 .board-stage {
   position: relative;
   min-width: 0;
@@ -158,6 +163,9 @@
   width: 100%;
   height: 100%;
   user-select: none;
+  /* 双指捏合由 usePinchZoom 接管，别让浏览器拿去缩放页面。
+     只加在 SVG 上：搜索框 / 小地图这些浮层还要能正常滚动。 */
+  touch-action: none;
 }
 .board-stage :deep(.board-svg text) {
   font-family: var(--font-ui, 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif);

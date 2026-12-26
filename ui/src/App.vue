@@ -19,7 +19,7 @@ import TitleBar from './components/TitleBar.vue'
 import { useAppStore } from './stores/app'
 import { useReadonlyGuard } from './composables/useReadonlyGuard'
 import { useHotkeys } from './ui/hotkeys'
-import { isStandardPartsTool, standardPartsReadOnly } from './ui/platform'
+import { isAndroidClient } from './ui/platform'
 import { findTool } from './views/registry'
 
 const app = useAppStore()
@@ -29,11 +29,6 @@ const readOnlyText = computed(() =>
     ? '注册码跟这台机器对不上，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
     : '尚未注册，当前为只读模式：可以查看、搜索和导出，不能编辑或保存。'
 )
-const standardReadOnly = computed(
-  () => !app.readOnly && standardPartsReadOnly(app.capabilities) && isStandardPartsTool(app.activeTool)
-)
-const standardReadOnlyText =
-  '本平台的汽车标准件为只读：可以查看、检索和导出，不能编辑或保存；电气模块仍可编辑。'
 const current = computed(() => findTool(app.activeTool, app.capabilities) ?? null)
 const showHelp = ref(false)
 const showFind = ref(false)
@@ -68,13 +63,17 @@ const viewHostStyle = computed(() => ({ zoom: app.contentZoom }))
 
 /** 侧栏全隐藏了：左边缘留一条把手，状态栏也给一句话，否则就是「侧栏不见了」。 */
 const sidebarHidden = computed(() => app.sidebarMode === 'hidden')
+/** Android 平板：没有 Ctrl 组合键和 F1，状态栏提示改成触屏能看懂的写法。 */
+const android = isAndroidClient()
 
 useHotkeys(() => [
   {
     key: 't',
     ctrl: true,
     inEditable: true,
-    handler: () => void app.toggleTopmost()
+    handler: () => {
+      if (app.capabilities.desktopWindow) void app.toggleTopmost()
+    }
   },
   {
     key: 'comma',
@@ -111,57 +110,61 @@ onMounted(() => void app.boot())
 </script>
 
 <template>
-  <div class="shell" :class="{ 'is-readonly': app.readOnly }">
-    <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
-         卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
-    <Sidebar v-show="!sidebarHidden" />
-    <SidebarHandle v-if="sidebarHidden" />
+  <div class="shell" :class="{ 'is-readonly': app.readOnly, 'is-board-full': app.boardFullscreen }">
+    <template v-if="app.booted">
+      <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
+           卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
+      <Sidebar v-show="!sidebarHidden && !app.boardFullscreen" />
+      <SidebarHandle v-if="sidebarHidden && !app.boardFullscreen" />
 
-    <div class="main-col">
-      <TitleBar />
-      <div v-if="app.readOnly || standardReadOnly" class="ro-banner" role="status">
-        <span class="ro-badge">只读</span>
-        <span class="ro-text">{{ app.readOnly ? readOnlyText : standardReadOnlyText }}</span>
-        <span class="fill" />
-        <button v-if="app.readOnly" type="button" class="ro-link" @click="app.setTool('settings')">
-          去「设置 → 注册」
-        </button>
+      <div class="main-col">
+        <TitleBar v-if="!app.boardFullscreen" />
+        <div v-if="app.readOnly && !app.boardFullscreen" class="ro-banner" role="status">
+          <span class="ro-badge">只读</span>
+          <span class="ro-text">{{ readOnlyText }}</span>
+          <span class="fill" />
+          <button type="button" class="ro-link" @click="app.setTool('settings')">
+            去「设置 → 注册」
+          </button>
+        </div>
+        <div class="workspace-row">
+          <main class="content">
+            <div class="view-host" :style="viewHostStyle">
+              <template v-if="current">
+                <ProjectWelcome v-if="awaitingProject" />
+                <component
+                  v-else
+                  :is="current.component"
+                  :key="viewKey"
+                  v-bind="current.props ?? {}"
+                />
+              </template>
+              <el-empty v-else description="这个工具还没实现" />
+            </div>
+          </main>
+          <!-- 数据工具台停靠在主内容右侧（方案 B）：标题栏仍在它上面，状态栏仍在它下面 -->
+          <DataToolsBench v-if="app.capabilities.dataTools && !app.boardFullscreen" />
+        </div>
+        <footer v-if="!app.boardFullscreen" class="statusbar" :class="app.statusKind">
+          <span class="text" :title="app.status">{{ app.status }}</span>
+          <span class="fill" />
+          <span v-if="sidebarHidden" class="tip">{{ android ? '侧栏已隐藏 · 点左侧「侧栏」把手展开' : '侧栏已隐藏 · Ctrl+\\ 展开' }}</span>
+          <button v-if="android" type="button" class="tip tip-btn" @click="showHelp = true">帮助</button>
+          <span v-else class="tip">F1 快捷键</span>
+          <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
+            {{ app.info.dataDir }}
+          </span>
+        </footer>
       </div>
-      <div class="workspace-row">
-        <main class="content">
-          <div class="view-host" :style="viewHostStyle">
-            <template v-if="current">
-              <ProjectWelcome v-if="awaitingProject" />
-              <component
-                v-else
-                :is="current.component"
-                :key="viewKey"
-                v-bind="current.props ?? {}"
-              />
-            </template>
-            <el-empty v-else description="这个工具还没实现" />
-          </div>
-        </main>
-        <!-- 数据工具台停靠在主内容右侧（方案 B）：标题栏仍在它上面，状态栏仍在它下面 -->
-        <DataToolsBench v-if="app.capabilities.dataTools" />
-      </div>
-      <footer class="statusbar" :class="app.statusKind">
-        <span class="text" :title="app.status">{{ app.status }}</span>
-        <span class="fill" />
-        <span v-if="sidebarHidden" class="tip">侧栏已隐藏 · Ctrl+\ 展开</span>
-        <span class="tip">F1 快捷键</span>
-        <span v-if="app.info" class="tip mono" :title="app.info.dataDir">
-          {{ app.info.dataDir }}
-        </span>
-      </footer>
-    </div>
 
-    <!-- 长任务进度（备份 / 还原 / 扫孤儿）挂在外壳上：
-         任务跑的时候用户可能已经切到别的页面了 -->
-    <JobBar />
+      <!-- 长任务进度（备份 / 还原 / 扫孤儿）挂在外壳上：
+           任务跑的时候用户可能已经切到别的页面了 -->
+      <JobBar />
 
-    <HelpDialog v-model="showHelp" />
-    <FindDialog v-model="showFind" />
+      <HelpDialog v-model="showHelp" />
+      <FindDialog v-model="showFind" />
+    </template>
+    <div v-else class="boot-mask" role="status">正在加载…</div>
   </div>
 </template>
 
@@ -175,6 +178,29 @@ onMounted(() => void app.boot())
   /* Win10 没有系统级窗口圆角：主窗口设为透明窗口，由外壳自己裁出圆角 */
   border-radius: var(--radius-window);
   overflow: hidden;
+}
+
+/* 画板全屏：外壳去掉边距与卡片边框，只留当前画板铺满整屏 */
+.shell.is-board-full {
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+}
+
+.shell.is-board-full .main-col {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 冷启动等后端 AppState 就绪时的占位：避免工具页抢跑调用带 State 的命令 */
+.boot-mask {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted, #8a8a8a);
+  font-size: 13px;
 }
 
 /* 右侧主卡片：标题栏 / 内容 / 状态栏收在同一张圆角卡片里，
@@ -308,6 +334,15 @@ onMounted(() => void app.boot())
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 45%;
+}
+
+/* Android 状态栏上的「帮助」：没有 F1 键，改成一个可点的入口 */
+.tip-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font: inherit;
+  cursor: pointer;
 }
 
 .fill {

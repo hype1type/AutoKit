@@ -11,7 +11,7 @@ export type BoardShortcut =
 
 export function boardShortcut(event: KeyboardEvent, options: { isNetTable: boolean; hasSelection: boolean }): BoardShortcut | null {
   const mod = event.ctrlKey || event.metaKey
-  const key = event.key.toLowerCase()
+  const key = String(event.key ?? '').toLowerCase()
   if (mod && key === 'a' && !options.isNetTable) return { kind: 'select-all' }
   if (mod && key === 'f') return { kind: 'search' }
   if (mod && key === 'l' && !options.isNetTable) return { kind: 'toggle-lock' }

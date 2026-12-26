@@ -112,7 +112,7 @@ function removeFeed(box: BoxRow, index: number, feedIndex: number): void {
 
 function addFeed(box: BoxRow, index: number): void {
   const feeds = feedsOf(box).map((feed) => ({ ...feed }))
-  const taken = new Set(feeds.map((feed) => feed.code.trim().toLowerCase()))
+  const taken = new Set(feeds.map((feed) => String(feed.code ?? '').trim().toLowerCase()))
   const preferred = SOURCE_CONSTANTS.find((code) => !taken.has(code.toLowerCase()))
   let code = preferred ?? ''
   if (!code) {

@@ -88,14 +88,11 @@ function onInput(e: Event) {
         <span class="page-badge">{{ pageText(group) }}</span>
         <div class="main">
           <div class="l1">
-            <span class="code">{{ group.codes[0] }}</span>
+            <span v-for="code in group.codes" :key="code" class="code">{{ code }}</span>
             <span v-if="group.manual" class="tag manual">手动</span>
             <span v-if="checkedKeys.has(group.key)" class="tag ok">校核</span>
           </div>
-          <div class="name">
-            {{ group.title || group.key
-            }}<template v-if="group.codes.length > 1"> · {{ group.codes.length }} 个编号</template>
-          </div>
+          <div class="name">{{ group.title || group.key }}</div>
         </div>
         <div class="dots" :title="slotNames.join(' / ')">
           <i v-for="(slot, i) in slotNames" :key="slot" :class="{ off: !slotOn(group, i) }" />
@@ -337,7 +334,8 @@ function onInput(e: Event) {
 .l1 {
   display: flex;
   align-items: center;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 2px 5px;
   min-width: 0;
 }
 

@@ -1,14 +1,19 @@
 <script setup lang="ts">
 /** 回路图工具栏：行内搜索 / 类型 / 仅看问题、缩放、导出。 */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { SchematicFilters } from '../../ui/schematic'
+import { isAndroidClient } from '../../ui/platform'
+import type { ToolbarAction } from '../../ui/toolbarActions'
+import MoreSheet from '../common/MoreSheet.vue'
 
 const props = defineProps<{
   zoom: number
   exporting: boolean
   issueTotal: number
   filtersActive: boolean
+  /** 画板全屏（平板端）。 */
+  fullscreen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,6 +24,7 @@ const emit = defineEmits<{
   'export-svg': []
   'export-png': []
   clear: []
+  'toggle-full': []
 }>()
 
 const filters = defineModel<SchematicFilters>('filters', { required: true })
@@ -46,10 +52,66 @@ function setKind(event: Event): void {
 function toggleIssues(): void {
   filters.value = { ...filters.value, issueOnly: !filters.value.issueOnly }
 }
+
+/** 平板端：搜索占一行、缩放与全屏占一行，导出 / 原始大小收进「更多」面板。 */
+const android = isAndroidClient()
+const moreOpen = ref(false)
+const moreActions = computed<ToolbarAction[]>(() => [
+  { key: 'actual', label: '原始大小 100%', run: () => emit('actual') },
+  { key: 'export-svg', label: '导出 SVG', disabled: props.exporting, run: () => emit('export-svg') },
+  { key: 'export-png', label: '导出 PNG', disabled: props.exporting, run: () => emit('export-png') }
+])
 </script>
 
 <template>
-  <div class="canvas-toolbar">
+  <template v-if="android">
+    <div class="canvas-toolbar is-touch">
+      <div class="ct-row">
+        <div class="search-box">
+          <span class="search-ico" aria-hidden="true">⌕</span>
+          <input
+            v-model="query"
+            class="search-input"
+            type="search"
+            placeholder="筛选线号 / 孔号 / 端子代号…"
+            aria-label="搜索当前回路图"
+          />
+        </div>
+        <button
+          class="tool-btn toggle"
+          :class="{ active: filters.issueOnly }"
+          type="button"
+          :disabled="issueTotal === 0"
+          @click="toggleIssues"
+        >
+          仅看问题 <span v-if="issueTotal > 0" class="badge">{{ issueTotal }}</span>
+        </button>
+        <button v-if="filtersActive" class="tool-btn ghost" type="button" @click="emit('clear')">清除</button>
+      </div>
+      <div class="ct-row">
+        <select class="kind-select" :value="filters.kind" aria-label="按信号类型筛选" @change="setKind">
+          <option v-for="opt in kindOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        </select>
+        <span class="spacer" />
+        <div class="zoom-group">
+          <button class="tool-btn icon" type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">−</button>
+          <span class="zoom-label">{{ Math.round(zoom * 100) }}%</span>
+          <button class="tool-btn icon" type="button" title="放大" aria-label="放大" @click="emit('zoom-in')">+</button>
+          <button class="tool-btn" type="button" title="适应窗口" @click="emit('fit')">适应</button>
+        </div>
+        <button type="button" class="tool-btn" title="更多接线图操作" @click="moreOpen = true">更多</button>
+        <button
+          type="button"
+          class="tool-btn"
+          :class="{ primary: !fullscreen }"
+          title="全屏画板：隐藏外壳与左右面板，只看接线图"
+          @click="emit('toggle-full')"
+        >{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+      </div>
+    </div>
+    <MoreSheet :open="moreOpen" title="接线图操作" :actions="moreActions" @close="moreOpen = false" />
+  </template>
+  <div v-else class="canvas-toolbar">
     <div class="search-box">
       <span class="search-ico" aria-hidden="true">⌕</span>
       <input
@@ -206,5 +268,40 @@ function toggleIssues(): void {
   font-size: 11.5px;
   color: var(--muted);
   font-family: var(--font-mono);
+}
+
+/* 平板端：两行布局 —— 第一行搜索 / 问题筛选，第二行类型 + 缩放 + 更多 + 全屏 */
+html.is-android .canvas-toolbar.is-touch {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 10px;
+}
+html.is-android .canvas-toolbar.is-touch .ct-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+html.is-android .canvas-toolbar.is-touch .search-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  height: 36px;
+}
+html.is-android .canvas-toolbar.is-touch .search-input {
+  font-size: 13px;
+}
+html.is-android .canvas-toolbar.is-touch .tool-btn,
+html.is-android .canvas-toolbar.is-touch .kind-select {
+  height: 34px;
+  font-size: 12.5px;
+}
+html.is-android .canvas-toolbar.is-touch .tool-btn {
+  padding: 0 11px;
+}
+html.is-android .canvas-toolbar.is-touch .tool-btn.icon {
+  width: 34px;
+  padding: 0;
 }
 </style>

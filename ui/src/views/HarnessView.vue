@@ -68,6 +68,8 @@ import { signalUsageOf } from '../ui/signalRules'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
+/** Android 单窗口：没有 multiWindow 能力时不显示 / 不执行独立窗口入口。 */
+const allowMultiWindow = computed(() => app.capabilities?.multiWindow !== false)
 
 const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
@@ -1031,6 +1033,7 @@ watch(
                 :connectors="draft.connectors"
                 :reload-key="reloadKey"
                 :active="tab === 'tree'"
+                :allow-multi-window="allowMultiWindow"
                 @summary="treeSummary = $event"
               />
             </div>

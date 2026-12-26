@@ -2,7 +2,11 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 平板端画布自己处理双指捏合缩放（ui/pinch.ts），禁掉 WebView 的整页缩放 -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
     <title>AutoKit 汽车标准件工具箱</title>
   </head>
   <body>

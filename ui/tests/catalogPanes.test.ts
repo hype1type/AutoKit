@@ -211,6 +211,7 @@ describe('CatalogDetail', () => {
       detail?: CatalogDetail | null
       group?: GroupContext | null
       picked?: boolean
+      canCrop?: boolean
     } = {}
   ) {
     return mountIn(CatalogDetailPane, {
@@ -219,7 +220,8 @@ describe('CatalogDetail', () => {
       active: 'Q1001',
       slotNames: ['标准件', '技术条件', '规格'],
       loading: false,
-      picked: patch.picked ?? false
+      picked: patch.picked ?? false,
+      canCrop: patch.canCrop
     })
   }
 
@@ -260,6 +262,14 @@ describe('CatalogDetail', () => {
       await byText(label)?.trigger('click')
       expect(wrapper.emitted(event)).toHaveLength(1)
     }
+  })
+
+  it('canCrop=false 时隐藏「框选裁剪」，其它操作保留', () => {
+    const wrapper = mountDetail({ canCrop: false })
+    const labels = wrapper.findAll('.el-button').map((item) => item.text())
+    expect(labels).not.toContain('框选裁剪')
+    expect(labels).toContain('交换槽位')
+    expect(labels).toContain('刷新')
   })
 
   it('借用来源和规格核对说明都显示出来', () => {

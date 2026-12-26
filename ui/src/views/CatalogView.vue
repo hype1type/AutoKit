@@ -60,6 +60,7 @@ import { useAppStore } from '../stores/app'
 import { useCatalogPick } from '../composables/useCatalogPick'
 import { openImageWindow } from '../api/imageWindow'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { isAndroidClient } from '../ui/platform'
 import { useHotkeys } from '../ui/hotkeys'
 import { filterRows, groupTargets, missingCountOf, neighborCode, type RowMenuKind } from '../ui/catalogPick'
 import AuditDialog from '../components/catalog/AuditDialog.vue'
@@ -76,6 +77,12 @@ import RowMenu from '../components/catalog/RowMenu.vue'
 import SlotPanel from '../components/catalog/SlotPanel.vue'
 
 const app = useAppStore()
+/** 标准件图片框选裁剪是桌面能力；能力表回来前用 UA 兜底，Android 首帧也不闪按钮。 */
+const canCrop = computed(() => app.capabilities.imageCrop && !isAndroidClient())
+const androidLayout = isAndroidClient()
+/** Android 平板：左右两栏可折叠，把宽度让给中间大图与缩略图。 */
+const leftOpen = ref(true)
+const rightOpen = ref(true)
 
 /**
  * 校核文件：目录里直接看 / 导入。
@@ -185,6 +192,8 @@ let pdfSyncTimer = 0
  */
 function syncPdfWindowWith(code: string) {
   window.clearTimeout(pdfSyncTimer)
+  // Android 没有独立窗口，不向后面发桌面窗口同步命令。
+  if (!app.capabilities.multiWindow) return
   pdfSyncTimer = window.setTimeout(() => {
     void syncPdfWindow(code).catch(() => {
       /* 窗口没开或事件不可用都不影响目录本身 */
@@ -301,6 +310,7 @@ function focusSearch() {
 }
 
 async function pasteImage() {
+  if (!app.capabilities.clipboardImage) return
   await slotPanel.value?.pasteToActive()
 }
 
@@ -338,6 +348,7 @@ function closeMenu() {
  * 窗口只开一个：已经开着时后端换内容并叫到前面，不会越点越多。
  */
 function openPreview(paths: string[], start: number) {
+  if (!app.capabilities.multiWindow) return
   if (paths.length === 0) {
     app.setStatus(`${active.value} 三栏都还没挂图`, 'error')
     return
@@ -362,6 +373,7 @@ async function onEdited(code: string) {
 
 /** PDF 取图走独立窗口（旧版就是单独一个窗口，尺寸按屏幕 74%×88%）。 */
 async function openPdf() {
+  if (!app.capabilities.multiWindow) return
   if (!active.value) {
     app.setStatus('先在左边挑一个编号，再从 PDF 取图', 'error')
     return
@@ -379,6 +391,7 @@ async function menuAct(kind: RowMenuKind) {
   menu.value = null
   if (!target) return
   const row = target.row
+  if (kind === 'preview' && !app.capabilities.multiWindow) return
   switch (kind) {
     case 'pick':
       await pick.toggle(row.code)
@@ -551,11 +564,31 @@ watch(
         placeholder="搜索编号 / 品名（空格=且）"
         clearable
       />
+      <template v-if="androidLayout">
+        <button
+          type="button"
+          class="pane-toggle"
+          :class="{ on: leftOpen }"
+          :aria-pressed="leftOpen"
+          @click="leftOpen = !leftOpen"
+        >
+          目录
+        </button>
+        <button
+          type="button"
+          class="pane-toggle"
+          :class="{ on: rightOpen }"
+          :aria-pressed="rightOpen"
+          @click="rightOpen = !rightOpen"
+        >
+          详情
+        </button>
+      </template>
       <el-button :icon="View" @click="showAudit = true">体检</el-button>
       <el-button @click="moreOpen = !moreOpen">更多 ▾</el-button>
       <div v-if="moreOpen" class="menu-mask" @click="moreOpen = false" />
       <div v-if="moreOpen" class="more-menu">
-        <button type="button" @click="moreOpen = false; previewActive()">看大图</button>
+        <button v-if="app.capabilities.multiWindow" type="button" @click="moreOpen = false; previewActive()">看大图</button>
         <button type="button" @click="moreOpen = false; openCheckDoc()">校核文件</button>
         <button type="button" @click="moreOpen = false; showHistory = true">图片历史</button>
         <button type="button" @click="moreOpen = false; showEditHistory = true">条目历史</button>
@@ -583,7 +616,7 @@ watch(
 
     <div class="b-body">
       <!-- 左：272px 窄清单（两行式：编号+挂图点 / 品名；行首勾选 = 选型） -->
-      <div class="b-left">
+      <div v-show="!androidLayout || leftOpen" class="b-left">
         <CatalogList
           :rows="shown"
           :total="rows.length"
@@ -593,6 +626,7 @@ watch(
           :slot-names="slotNames"
           :active="active"
           :picked-codes="pickSet"
+          :allow-preview="app.capabilities.multiWindow"
           @update:filter="(value) => (filter = value)"
           @select="selectCode"
           @toggle-pick="(code: string) => pick.toggle(code)"
@@ -608,6 +642,7 @@ watch(
           v-if="active"
           ref="slotPanel"
           :code="active"
+          :can-crop="canCrop"
           @changed="refreshDetail"
           @preview="openPreview"
           @pdf="openPdf"
@@ -616,7 +651,7 @@ watch(
       </div>
 
       <!-- 右：268px 检查器 + 右下角选型夹摘要条 -->
-      <div class="b-right">
+      <div v-show="!androidLayout || rightOpen" class="b-right">
         <CatalogDetailPane
           :detail="detail"
           :group="groupCtx"
@@ -624,6 +659,9 @@ watch(
           :slot-names="slotNames"
           :loading="loadingDetail"
           :picked="pickSet.has(active)"
+          :can-pdf="app.capabilities.multiWindow"
+          :can-crop="canCrop"
+          :can-reveal-folder="app.capabilities.folderReveal"
           @edit="openEdit"
           @share="shareGroupWithActive"
           @jump="jumpMember"
@@ -690,6 +728,7 @@ watch(
       :menu="menu"
       :picked="menu ? pickSet.has(menu.row.code) : false"
       :picked-count="picks.length"
+      :show-preview="app.capabilities.multiWindow"
       @act="menuAct"
       @close="closeMenu"
     />
@@ -698,4 +737,27 @@ watch(
 
 <style scoped>
 @import '../components/catalog/catalogShell.css';
+
+.pane-toggle {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+.pane-toggle.on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  font-weight: 600;
+}
 </style>

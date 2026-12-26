@@ -143,7 +143,7 @@ export function matchesFilter(row: ConnectorRow, filter: ConnectorFilter): boole
 export function matchesQuery(row: ConnectorRow, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return row.model.toLowerCase().includes(q) || row.conclusion.toLowerCase().includes(q)
+  return String(row.model ?? '').toLowerCase().includes(q) || String(row.conclusion ?? '').toLowerCase().includes(q)
 }
 
 /** 结果头那行统计：`8 条 · 认得出 6 条`。 */

@@ -33,7 +33,9 @@ import { openBoardWindow } from '../../api/boardWindow'
 import { listElectric, type PartRow } from '../../api/electric'
 import { uiExtraGet, uiExtraSet } from '../../api/uiExtra'
 import { useTreeDraft } from '../../composables/useTreeDraft'
+import { isAndroidClient } from '../../ui/platform'
 import { useBoardViewport } from '../../composables/useBoardViewport'
+import { usePinchZoom } from '../../composables/usePinchZoom'
 import { useBoardMarquee } from '../../composables/useBoardMarquee'
 import { useFloatingInspector } from '../../composables/useFloatingInspector'
 import { boardDrawingKind, resolveDrawingMeta, type DrawingMetaSource } from '../../ui/drawingSheet'
@@ -69,16 +71,20 @@ import ContextMenu from '../common/ContextMenu.vue'
 import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
 import HarnessSchematicLayer from './HarnessSchematicLayer.vue'
 import HarnessMindmapNode from './HarnessMindmapNode.vue'
+import HarnessBoardToolbar from './HarnessBoardToolbar.vue'
+import { useAppStore } from '../../stores/app'
 import SchematicBoardMinimap from '../schematic/SchematicBoardMinimap.vue'
 import SchematicBoardRulers from '../schematic/SchematicBoardRulers.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   harnessId: string
   title?: string
   standalone?: boolean
   readonly?: boolean
   reloadKey?: number
-}>()
+  /** 是否允许「独立窗口」入口（Android 单窗口传 false）。 */
+  allowMultiWindow?: boolean
+}>(), { allowMultiWindow: true })
 
 const emit = defineEmits<{
   pick: [id: string]
@@ -90,9 +96,13 @@ const sceneSvgRef = ref<SVGSVGElement | null>(null)
 const marqueeBoxRef = ref<HTMLDivElement | null>(null)
 
 const loading = ref(false)
+const app = useAppStore()
+/** Android 平板：舞台底部提示换成触屏说法（没有滚轮 / 右键 / Esc）。 */
+const android = isAndroidClient()
 const saving = ref(false)
 const exporting = ref(false)
 const dark = ref(false)
+/** 线束图全屏：同时收起外壳（侧栏 / 标题栏）与图纸页页头，退出按钮留在工具栏上。 */
 const full = ref(false)
 const metaOpen = ref(false)
 const showRulers = ref(true)
@@ -101,6 +111,8 @@ const showMinimap = ref(true)
 /** 拖动节点时的对齐参考线（画板世界坐标，由拖动逻辑实时更新）。 */
 const guides = ref<BoardGuides>(emptyGuides())
 const editStructure = ref(false)
+/** 左侧结构/搜索栏可折叠（全屏仍由 full 状态控制）。 */
+const leftHidden = ref(false)
 /** 孔位标注：控制孔号 / 线号 / 端子代号文字，关闭只保留孔格、线色和端子线。 */
 const showPinLabels = ref(true)
 const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
@@ -423,6 +435,9 @@ const {
   measureStage,
   fitView,
   zoomBy,
+  zoomAtPoint,
+  setViewport,
+  panBy,
   onWheel,
   startPan,
   cancelPan,
@@ -494,6 +509,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (full.value) app.setBoardFullscreen(false)
   themeObserver?.disconnect()
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onKeyDown)
@@ -1465,6 +1481,25 @@ function onStagePointerDown(event: PointerEvent): void {
   startPan(event)
 }
 
+// 平板触摸：没有滚轮，双指捏合缩放 / 平移。捏合开始时取消单指平移 / 框选 / 拖节点。
+usePinchZoom({
+  target: () => stageRef.value,
+  enabled: () => !exporting.value,
+  getZoom: () => zoom.value,
+  getPan: () => pan.value,
+  zoomAtPoint,
+  panBy,
+  setViewport,
+  previewEl: () => stageRef.value?.querySelector('.hb-viewport') ?? null,
+  onPinchStart: () => {
+    cancelPan()
+    cancelMarquee()
+    cancelNodeMove()
+    cancelReparentDrag()
+    contextMenu.value = null
+  }
+})
+
 // ───────────────────────────── 范围 / 搜索 ─────────────────────────────
 function onKindChange(): void {
   branchId.value = ''
@@ -1474,8 +1509,8 @@ function onKindChange(): void {
   void nextTick(() => measureAndFit())
 }
 
-function onKindSelect(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value
+function onKindSelect(input: Event | string): void {
+  const value = typeof input === 'string' ? input : (input.target as HTMLSelectElement).value
   kind.value = value === 'branch' || value === 'feature' ? value : 'all'
   onKindChange()
 }
@@ -1514,7 +1549,7 @@ const searchResults = computed(() => {
     })
   }
   for (const option of branchOptions.value) {
-    if (!option.label.toLowerCase().includes(query)) continue
+    if (!String(option.label ?? '').toLowerCase().includes(query)) continue
     out.push({ key: `edge:${option.id}`, label: option.label, sub: '分支段', edgeId: option.id })
   }
   for (const wire of wireRows.value) {
@@ -1774,7 +1809,7 @@ function onMetaSaved(doc: HarnessDoc): void {
 }
 
 async function openInWindow(): Promise<void> {
-  if (props.standalone) return
+  if (props.standalone || props.allowMultiWindow === false) return
   const project = harnessProject()
   if (!project) {
     toastError('还没有选中项目：先在标题栏选一个项目', '打开线束图窗口')
@@ -1789,6 +1824,7 @@ async function openInWindow(): Promise<void> {
 
 async function toggleFull(): Promise<void> {
   full.value = !full.value
+  app.setBoardFullscreen(full.value)
   await nextTick()
   measureAndFit()
 }
@@ -1823,13 +1859,13 @@ async function exportFile(kindOut: 'svg' | 'png'): Promise<void> {
 function isEditableTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el) return false
-  const tag = el.tagName.toLowerCase()
+  const tag = String(el.tagName ?? '').toLowerCase()
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true
 }
 
 function onKeyDown(event: KeyboardEvent): void {
   if (exporting.value || isEditableTarget(event.target)) return
-  const key = event.key.toLowerCase()
+  const key = String(event.key ?? '').toLowerCase()
   if (key === 'escape') {
     if (reparentState) {
       cancelReparentDrag()
@@ -1885,149 +1921,50 @@ function onKeyDown(event: KeyboardEvent): void {
 
 <template>
   <div class="board-workbench hb-workbench" :class="{ 'hb-full': full }">
-    <div class="board-toolbar hb-main-toolbar">
-      <div class="view-title">
-        <strong>{{ title || drawingSource.name || '线束图' }}</strong>
-        <span>{{ summaryText }}</span>
-      </div>
-
-      <select
-        v-if="selectedWireId"
-        class="tb-select"
-        v-model="wireMode"
-        :disabled="displayLocked"
-        :title="displayLocked ? '已锁定显示：解锁后可切换单线显示方式' : '单线追踪时其它元素的显示方式'"
-      >
-        <option value="faint">单线：极浅淡显</option>
-        <option value="hide">单线：隐藏其余</option>
-        <option value="solo">单线：只留端点</option>
-      </select>
-      <button
-        v-if="selectedWireId"
-        type="button"
-        class="tb-btn"
-        :class="{ active: displayLocked }"
-        :title="displayLocked ? '已锁定显示：移动 / 选中节点不会改变当前单线追踪与隐藏状态；Esc 解锁' : '锁定当前单线显示：移动接插件、分支点等节点时不改变隐藏 / 淡显状态'"
-        @click="toggleDisplayLock"
-      >
-        {{ displayLocked ? '已锁定显示' : '锁定显示' }}
-      </button>
-      <button
-        v-if="selectedWireId"
-        type="button"
-        class="tb-btn active"
-        title="取消单线追踪（Esc / 空白点击 / 再点同一根线）"
-        @click="cancelWireTrace"
-      >
-        取消追踪
-      </button>
-
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: showPinLabels }"
-        title="孔位标注：显示 / 隐藏孔号、线号、端子代号与线色文字；关闭后仍保留孔位和线色"
-        @click="showPinLabels = !showPinLabels"
-      >
-        孔位标注
-      </button>
-      <button
-        type="button"
-        class="tb-btn"
-        :title="linkStyle === 'diagonal' ? '当前：斜线走线（分支点直接斜插吊件）；点击改为折线' : '当前：折线走线（先横向再垂直）；点击改为斜线'"
-        @click="linkStyle = linkStyle === 'elbow' ? 'diagonal' : 'elbow'"
-      >
-        {{ linkStyle === 'diagonal' ? '斜线走线' : '折线走线' }}
-      </button>
-
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: editStructure }"
-        :disabled="readonly"
-        title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点，全部在端子接线视图完成"
-        @click="toggleEditStructure"
-      >
-        {{ editStructure ? '退出编辑' : '结构编辑' }}
-      </button>
-      <button
-        v-if="dirty"
-        type="button"
-        class="tb-btn primary"
-        :disabled="readonly || saving"
-        @click="saveTree"
-      >
-        {{ saving ? '保存中…' : '保存结构' }}
-      </button>
-
-      <span class="tb-sep" />
-      <select class="tb-select" :value="kind" title="画图范围" @change="onKindSelect">
-        <option value="all">总图</option>
-        <option value="branch">分支</option>
-        <option value="feature">功能</option>
-      </select>
-      <select
-        v-if="kind === 'branch'"
-        class="tb-select"
-        :value="branchId"
-        title="选一段分支"
-        @change="pickBranch(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="" disabled>选一段分支</option>
-        <option v-for="item in branchOptions" :key="item.id" :value="item.id">{{ item.label }}</option>
-      </select>
-      <template v-if="kind === 'feature' && featureValue !== ''">
-        <select
-          class="tb-select"
-          :value="featureValue"
-          title="选一个功能 / 信号"
-          @change="pickFeature(($event.target as HTMLSelectElement).value)"
-        >
-          <option value="" disabled>选一个功能 / 信号</option>
-          <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
-        </select>
-        <label class="hb-check" title="只留这条回路走到的接插件和束段，其余整块隐藏">
-          <input v-model="onlyPath" type="checkbox" @change="onOnlyPathChange()" />
-          只看此回路
-        </label>
-      </template>
-      <select
-        v-else-if="kind === 'feature'"
-        class="tb-select"
-        :value="featureValue"
-        title="选一个功能 / 信号"
-        @change="pickFeature(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="" disabled>选一个功能 / 信号</option>
-        <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
-      </select>
-
-      <span class="tb-sep" />
-      <button
-        type="button"
-        class="tb-btn"
-        title="框选模式：开着时拖空白就能框选；关闭时按住 Shift 拖空白也能框选"
-        :class="{ active: marqueeMode }"
-        @click="marqueeMode = !marqueeMode"
-      >
-        框选
-      </button>
-      <button type="button" class="tb-btn" title="显示 / 隐藏标尺" :class="{ active: showRulers }" @click="showRulers = !showRulers">标尺</button>
-      <button type="button" class="tb-btn" title="显示 / 隐藏网格（拖动松手时按 5px 网格吸附，按住 Alt 绕过）" :class="{ active: showGrid }" @click="showGrid = !showGrid">网格</button>
-      <button type="button" class="tb-btn" title="显示 / 隐藏小地图" :class="{ active: showMinimap }" @click="showMinimap = !showMinimap">小地图</button>
-      <span class="tb-sep" />
-      <button type="button" class="tb-btn" title="缩小" @click="zoomBy(1 / 1.15)">−</button>
-      <span class="zoom-text">{{ Math.round(zoom * 100) }}%</span>
-      <button type="button" class="tb-btn" title="放大" @click="zoomBy(1.15)">＋</button>
-      <button type="button" class="tb-btn" title="适应窗口（0）" @click="measureAndFit">适应</button>
-      <span class="tb-sep" />
-      <button type="button" class="tb-btn" @click="metaOpen = true">图纸属性</button>
-      <button type="button" class="tb-btn" :disabled="exporting" @click="exportFile('svg')">导出 SVG</button>
-      <button type="button" class="tb-btn" :disabled="exporting" @click="exportFile('png')">导出 PNG</button>
-      <button v-if="!standalone" type="button" class="tb-btn" @click="openInWindow">独立窗口</button>
-      <button type="button" class="tb-btn" @click="toggleFull">{{ full ? '退出全屏' : '全屏' }}</button>
-    </div>
-
+    <HarnessBoardToolbar
+      :title="title || drawingSource.name || '线束图'"
+      :summary-text="summaryText"
+      :selected-wire-id="selectedWireId"
+      :display-locked="displayLocked"
+      :edit-structure="editStructure"
+      :readonly="Boolean(readonly)"
+      :dirty="dirty"
+      :saving="saving"
+      :kind="kind"
+      :branch-id="branchId"
+      :branch-options="branchOptions"
+      :feature-value="featureValue"
+      :feature-options="featureOptions"
+      :zoom="zoom"
+      :exporting="exporting"
+      :standalone="Boolean(standalone)"
+      :allow-multi-window="allowMultiWindow"
+      :full="full"
+      v-model:wireMode="wireMode"
+      v-model:showPinLabels="showPinLabels"
+      v-model:linkStyle="linkStyle"
+      v-model:onlyPath="onlyPath"
+      v-model:marqueeMode="marqueeMode"
+      v-model:showRulers="showRulers"
+      v-model:showGrid="showGrid"
+      v-model:showMinimap="showMinimap"
+      @toggle-display-lock="toggleDisplayLock"
+      @cancel-wire-trace="cancelWireTrace"
+      @toggle-edit-structure="toggleEditStructure"
+      @save-tree="saveTree"
+      @kind-change="onKindSelect"
+      @pick-branch="pickBranch"
+      @feature-change="pickFeature"
+      @only-path-change="onOnlyPathChange"
+      @zoom-out="zoomBy(1 / 1.15)"
+      @zoom-in="zoomBy(1.15)"
+      @fit="measureAndFit"
+      @open-meta="metaOpen = true"
+      @export-svg="exportFile('svg')"
+      @export-png="exportFile('png')"
+      @open-window="openInWindow"
+      @toggle-full="toggleFull"
+    />
     <div v-if="editStructure" class="hb-editbar">
       <span class="hb-edit-tag">结构编辑</span>
       <button type="button" class="tb-btn" :disabled="readonly" title="加在当前选中节点下面；没选中就加在根上" @click="addNode('分支点')">加分支点</button>
@@ -2053,11 +1990,14 @@ function onKeyDown(event: KeyboardEvent): void {
       <span class="hb-edit-hint">拖节点到另一个节点上＝挂到它下面（改上级）· 连线实时重排 · 拖空白平移</span>
     </div>
 
-    <div class="board-body">
-      <aside class="hb-side hb-left">
+    <div class="board-body" :class="{ 'left-collapsed': leftHidden }">
+      <aside v-show="!leftHidden" class="hb-side hb-left">
         <div class="hb-side-head">
           <strong>结构 / 搜索</strong>
-          <span class="hb-count">{{ connectors.length }} 台 · {{ segments.length }} 段</span>
+          <span class="hb-side-head-actions">
+            <span class="hb-count">{{ connectors.length }} 台 · {{ segments.length }} 段</span>
+            <button type="button" class="hb-left-collapse" title="收起左侧结构栏" @click="leftHidden = true">收起</button>
+          </span>
         </div>
         <div class="hb-search">
           <input v-model="searchQuery" type="search" placeholder="搜索接插件 / 分支点 / 并接点 / 分支段 / 导线…" />
@@ -2183,6 +2123,17 @@ function onKeyDown(event: KeyboardEvent): void {
         @wheel.prevent="onWheel"
         @contextmenu="onStageContextMenu($event)"
       >
+        <button
+          v-if="leftHidden && !full && !exporting"
+          type="button"
+          class="hb-side-restore hb-left-restore"
+          title="展开左侧结构栏"
+          @pointerdown.stop
+          @click.stop="leftHidden = false"
+        >
+          <span class="hb-restore-grip" aria-hidden="true">⋮⋮</span>
+          结构栏
+        </button>
         <template v-if="!exporting">
           <div v-if="loading" class="hb-mask">正在读线束…</div>
           <div
@@ -2231,7 +2182,7 @@ function onKeyDown(event: KeyboardEvent): void {
             :fill="palette.canvas"
             @click="clearSelectionOnBlank()"
           />
-          <g :transform="exporting ? undefined : viewportTransform">
+          <g :transform="exporting ? undefined : viewportTransform" class="hb-viewport">
             <!-- 图纸纸面 -->
             <rect
               x="0"
@@ -2385,19 +2336,29 @@ function onKeyDown(event: KeyboardEvent): void {
         />
 
         <div class="stage-hint">
-          <span>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
-          <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示（Esc 解锁）</span>
-          <template v-if="editStructure">
-            <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
-            <span>拖空白平移 · 滚轮缩放</span>
-            <span>空白 / Esc / 再点同线取消追踪</span>
+          <template v-if="android">
+            <span>原理图式线束图 · 点导线看单线走向</span>
+            <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示</span>
+            <span v-if="editStructure">拖节点到另一节点上＝改上级 / 改并接锚点</span>
+            <span>拖空白平移 · 双指缩放</span>
+            <span>长按节点改上级 / 并接锚点 / 恢复自动位置</span>
+            <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
           </template>
           <template v-else>
-            <span>拖节点自由排版 · 连线自动重排</span>
-            <span>拖空白平移 · 滚轮缩放</span>
-            <span>右键节点改上级 / 并接锚点 / 恢复自动位置</span>
+            <span>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
+            <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示（Esc 解锁）</span>
+            <template v-if="editStructure">
+              <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
+              <span>拖空白平移 · 滚轮缩放</span>
+              <span>空白 / Esc / 再点同线取消追踪</span>
+            </template>
+            <template v-else>
+              <span>拖节点自由排版 · 连线自动重排</span>
+              <span>拖空白平移 · 滚轮缩放</span>
+              <span>右键节点改上级 / 并接锚点 / 恢复自动位置</span>
+            </template>
+            <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
           </template>
-          <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
         </div>
       </section>
 

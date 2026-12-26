@@ -66,17 +66,33 @@ export function useBoardViewport(opts: UseBoardViewportOptions) {
     zoom.value = Math.round(nextZoom * 100) / 100
   }
 
+  /** 以 stage 内坐标 (px, py) 为锚点缩放到 nextZoom：锚点下的图上内容保持不动。 */
+  function zoomAtPoint(nextZoom: number, px: number, py: number): void {
+    const clamped = Math.min(2.6, Math.max(0.2, nextZoom))
+    const worldX = (px - pan.value.x) / zoom.value
+    const worldY = (py - pan.value.y) / zoom.value
+    pan.value = { x: px - worldX * clamped, y: py - worldY * clamped }
+    zoom.value = Math.round(clamped * 100) / 100
+  }
+
+  /** 直接写入视口（双指缩放手势用，不再按两位小数取整，避免小倍率下一格一格跳）。 */
+  function setViewport(nextZoom: number, nextPan: BoardPoint): void {
+    zoom.value = Math.min(2.6, Math.max(0.2, nextZoom))
+    pan.value = { x: nextPan.x, y: nextPan.y }
+  }
+
+  /** 双指平移：按屏幕像素平移视图。 */
+  function panBy(dx: number, dy: number): void {
+    pan.value = { x: pan.value.x + dx, y: pan.value.y + dy }
+  }
+
   function onWheel(event: WheelEvent): void {
     const stage = opts.stage()
     if (!stage) return
     const rect = stage.getBoundingClientRect()
     const px = event.clientX - rect.left
     const py = event.clientY - rect.top
-    const nextZoom = Math.min(2.6, Math.max(0.2, zoom.value * (event.deltaY < 0 ? 1.1 : 1 / 1.1)))
-    const worldX = (px - pan.value.x) / zoom.value
-    const worldY = (py - pan.value.y) / zoom.value
-    pan.value = { x: px - worldX * nextZoom, y: py - worldY * nextZoom }
-    zoom.value = Math.round(nextZoom * 100) / 100
+    zoomAtPoint(zoom.value * (event.deltaY < 0 ? 1.1 : 1 / 1.1), px, py)
   }
 
   let panState: { startX: number; startY: number; origX: number; origY: number; moved: boolean } | null = null
@@ -116,6 +132,9 @@ export function useBoardViewport(opts: UseBoardViewportOptions) {
     measureStage,
     fitView,
     zoomBy,
+    zoomAtPoint,
+    setViewport,
+    panBy,
     onWheel,
     startPan,
     cancelPan: onPanEnd

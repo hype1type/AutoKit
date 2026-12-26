@@ -1,15 +1,47 @@
 .hb-workbench {
   position: relative;
 }
+/* 全屏时外壳（侧栏 / 标题栏 / 状态栏）与图纸页页头都由 store 的 boardFullscreen 收起，
+   这里不再用 fixed 叠层（页面字号缩放 zoom 会把 fixed 尺寸算歪），只保留背景色。 */
 .hb-workbench.hb-full {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
   background: var(--bg);
+}
+/* 全屏时收起左侧结构栏，整块宽度交给画布（与原理图板全屏一致） */
+.hb-workbench.hb-full .board-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hb-workbench.hb-full .hb-left {
+  display: none;
 }
 .hb-workbench .board-body {
   position: relative;
   grid-template-columns: 236px minmax(0, 1fr);
+}
+.hb-workbench .board-body.left-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hb-side-restore {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel, var(--bg));
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.hb-side-restore:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .hb-main-toolbar {
   gap: 6px;
@@ -59,6 +91,32 @@
   white-space: nowrap;
   font-size: 10px;
   color: var(--muted);
+}
+
+/* Android 平板：结构编辑条也收成单行横滑 + 大按钮，说明文字（带滚轮 / Shift 说法）不占位置 */
+html.is-android .hb-editbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 6px 10px;
+}
+html.is-android .hb-editbar::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .hb-editbar > * {
+  flex: 0 0 auto;
+}
+html.is-android .hb-editbar .tb-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+html.is-android .hb-editbar .tb-sep,
+html.is-android .hb-edit-hint {
+  display: none;
 }
 
 /* 三栏 */
@@ -138,6 +196,16 @@
   background: var(--accent);
   opacity: 0.95;
 }
+
+/* Android 平板：7px 的拖边手指捏不住，热区加宽并让指示条更明显 */
+html.is-android .hb-inspector-resize {
+  width: 14px;
+}
+html.is-android .hb-inspector-resize::after {
+  width: 4px;
+  height: 46px;
+  opacity: 0.9;
+}
 .hb-side-head {
   display: flex;
   align-items: center;
@@ -174,6 +242,21 @@
 .hb-hide-btn:hover {
   color: var(--text);
 }
+.hb-left-collapse {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel, var(--bg));
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.hb-left-collapse:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .hb-inspector-restore {
   position: absolute;
   top: 10px;
@@ -197,6 +280,23 @@
 .hb-inspector-restore:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+html.is-android .hb-hide-btn,
+html.is-android .hb-left-collapse {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel, var(--bg));
+  font-size: 11.5px;
+}
+html.is-android .hb-side-restore,
+html.is-android .hb-inspector-restore {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  z-index: 10;
 }
 .hb-restore-grip {
   color: var(--muted);

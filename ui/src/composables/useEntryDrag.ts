@@ -34,6 +34,12 @@ export interface EntryDragOptions<E extends DraggableEntry> {
 /** 手指/鼠标要移动多少像素才算「开始拖」，避免把点击误判成拖动。 */
 const THRESHOLD = 5
 
+/**
+ * 触摸屏上要先按住这么久才进入拖动（长按拖动）：
+ * 手指直接划列表是**滚动**，不是拖条目；长按 320ms 后仍未移动才认为想排序。
+ */
+const TOUCH_HOLD_MS = 320
+
 /** 拖完之后紧接着的那次 click 要吞掉，否则会顺手把条目打开。 */
 const CLICK_QUIET_MS = 120
 
@@ -124,9 +130,43 @@ export function useEntryDrag<E extends DraggableEntry>(options: EntryDragOptions
     if (event.button !== 0 || target?.closest('.pick, .el-checkbox, .group-head')) return
     const startX = event.clientX
     const startY = event.clientY
+    const touch = event.pointerType === 'touch'
+    // 鼠标 / 触控笔可以立刻拖；手指必须先长按，否则和列表滚动打架
+    let ready = !touch
     let active = false
+    let holdTimer: ReturnType<typeof setTimeout> | undefined
+    // 长按进入拖动后，用非 passive 的 touchmove 阻止浏览器接管成滚动
+    const blockScroll = (e: TouchEvent) => e.preventDefault()
+
+    const cleanup = () => {
+      if (holdTimer !== undefined) clearTimeout(holdTimer)
+      holdTimer = undefined
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('touchmove', blockScroll)
+    }
+
+    const enterDrag = () => {
+      ready = true
+      active = true
+      dragId.value = entry.id
+      window.addEventListener('touchmove', blockScroll, { passive: false })
+      try {
+        navigator.vibrate?.(8)
+      } catch {
+        /* 没有震动能力不影响拖动 */
+      }
+    }
 
     const move = (moveEvent: PointerEvent) => {
+      if (!ready) {
+        // 长按还没到时间就动了：当成滚动 / 点击，直接放弃这次拖动
+        if (Math.abs(moveEvent.clientY - startY) + Math.abs(moveEvent.clientX - startX) >= THRESHOLD) {
+          cleanup()
+        }
+        return
+      }
       if (!active) {
         if (Math.abs(moveEvent.clientY - startY) + Math.abs(moveEvent.clientX - startX) < THRESHOLD) {
           return
@@ -137,8 +177,7 @@ export function useEntryDrag<E extends DraggableEntry>(options: EntryDragOptions
       track(moveEvent, entry)
     }
     const up = async () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
+      cleanup()
       if (!active) {
         reset()
         return
@@ -148,8 +187,17 @@ export function useEntryDrag<E extends DraggableEntry>(options: EntryDragOptions
       quietTimer = setTimeout(() => (suppressClick = false), CLICK_QUIET_MS)
       await drop(entry)
     }
+    const cancel = () => {
+      cleanup()
+      reset()
+      active = false
+    }
+    if (!ready) {
+      holdTimer = setTimeout(enterDrag, TOUCH_HOLD_MS)
+    }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
   }
 
   return { dragId, dragOverId, dragAfter, dragOverGroup, startDrag, clickSuppressed }

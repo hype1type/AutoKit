@@ -10,7 +10,7 @@
 
 import { defineStore } from 'pinia'
 
-import { appInfo, openDataDir, ping, type AppInfo } from '../api/system'
+import { appInfo, appReady, openDataDir, ping, type AppInfo } from '../api/system'
 import { saveUi, setTopmost, uiState } from '../api/settings'
 import { uiExtraGet, uiExtraSet } from '../api/uiExtra'
 import { setRegexSearch } from '../ui/query'
@@ -25,7 +25,7 @@ import {
   type ProjectRow
 } from '../api/projects'
 import { setHarnessProject } from '../api/harness'
-import { capabilitiesOf, toolAllowed } from '../ui/platform'
+import { capabilitiesOf, toolAllowed, waitForBackendReady } from '../ui/platform'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
@@ -125,6 +125,12 @@ export const useAppStore = defineStore('app', {
      */
     entryListMini: false,
     /**
+     * 画板全屏：把画布铺满整屏（平板端看原理图 / 线束图用）。
+     * 为 true 时外壳隐藏侧栏、标题栏、状态栏，图纸页也收起自己的页头；只留画板工具栏上的「退出全屏」。
+     * 不落盘：切页 / 退出页面时自动收起，避免下次进软件看不见导航。
+     */
+    boardFullscreen: false,
+    /**
      * 各工具页左侧「目录栏」收起来了（按工具 id 记：`harness` / `electric` / `index` …）。
      *
      * 和 `entryListMini` 分开：那个是数据页的条目栏（一份），这里是每个工具自己的一块
@@ -134,6 +140,8 @@ export const useAppStore = defineStore('app', {
     paneFolded: {} as Record<string, boolean>,
     /** 后端连通（ping 通且 app_info 拿到）。 */
     ready: false,
+    /** 启动流程（含等待 AppState 就绪）是否已经走完；false 时不挂载工具页，避免抢跑调命令。 */
+    booted: false,
     /** 目录工具两栏比例（左栏占比）。 */
     catalogSplit: 0.34,
     /** 解析工具输入栏宽度（像素）。 */
@@ -165,7 +173,7 @@ export const useAppStore = defineStore('app', {
     projectsLoaded: false
   }),
   getters: {
-    /** 当前平台能力（Android 只读标准件、无数据工具/多窗口等）。 */
+    /** 当前平台能力（Android 无数据工具/多窗口、桌面专属能力关闭等）。 */
     capabilities(state) {
       return capabilitiesOf(state.info)
     },
@@ -221,6 +229,9 @@ export const useAppStore = defineStore('app', {
   actions: {
     async boot() {
       try {
+        // Android 冷启动时 WebView 可能早于 Rust setup 完成：先等 AppState 注册好，
+        // 否则解析页一挂载就会调 parser_config 并拿到 “state not managed”。
+        await waitForBackendReady(() => appReady())
         const pong = await ping()
         this.info = await appInfo()
         this.ready = pong === 'pong'
@@ -276,6 +287,8 @@ export const useAppStore = defineStore('app', {
       } catch (err) {
         this.ready = false
         this.setStatus(`后端未就绪：${errorText(err)}`, 'error')
+      } finally {
+        this.booted = true
       }
     },
     /**
@@ -484,6 +497,8 @@ export const useAppStore = defineStore('app', {
      */
     goTool(id: string) {
       if (this.activeTool === id || !toolAllowed(id, this.capabilities)) return
+      // 切页一定先退出画板全屏：别的页面没有「退出全屏」按钮，留着就找不到导航了
+      this.boardFullscreen = false
       this.activeTool = id
       // 记到 core 里（下次启动回到这一页）；失败不影响使用
       void saveUi({ activeTool: id }).catch(() => undefined)
@@ -568,6 +583,11 @@ export const useAppStore = defineStore('app', {
     toggleEntryList() {
       this.entryListMini = !this.entryListMini
     },
+    /** 画板全屏开关（外壳据此隐藏侧栏 / 标题栏 / 状态栏）。 */
+    setBoardFullscreen(value: boolean) {
+      if (this.boardFullscreen === value) return
+      this.boardFullscreen = value
+    },
     /** 解析页输入栏展开/收起（Ctrl+I）。 */
     async toggleInputPane() {
       this.inputPaneVisible = !this.inputPaneVisible
@@ -639,3 +659,4 @@ export const useAppStore = defineStore('app', {
     }
   }
 })
+

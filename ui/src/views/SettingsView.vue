@@ -33,7 +33,15 @@ import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
 import { resetUi, saveUi, settingsView, type SettingsView, type UiPatch } from '../api/settings'
 import { copyText } from '../api/clipboard'
-import { dataRootSet, dataRootView, type DataRootView, type PlatformCapabilities } from '../api/system'
+import {
+  androidAllFilesGranted,
+  androidPickDataRoot,
+  androidRequestAllFiles,
+  dataRootSet,
+  dataRootView,
+  type DataRootView,
+  type PlatformCapabilities
+} from '../api/system'
 import { capabilitiesOf } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -72,6 +80,9 @@ const macroDir = ref('')
 /** 数据根目录（Android 通过全文件权限选真实目录；Windows 也可自定义）。 */
 const dataRoot = ref<DataRootView | null>(null)
 const dataRootBusy = ref(false)
+const isAndroid = computed(
+  () => dataRoot.value?.platform === 'android' || app.info?.platform === 'android'
+)
 
 const caps = computed(() =>
   capabilitiesOf({ capabilities: (app as unknown as { capabilities?: PlatformCapabilities }).capabilities })
@@ -393,8 +404,19 @@ async function testKbRead() {
 
 async function pickDataRoot() {
   try {
-    const picked = await openDialog({ directory: true, multiple: false })
-    if (!picked || Array.isArray(picked)) return
+    let picked: string | null = null
+    if (isAndroid.value) {
+      if (!(await androidAllFilesGranted())) {
+        await androidRequestAllFiles()
+        toastOk('请打开“允许访问所有文件”，返回后再点一次“更改数据根目录”')
+        return
+      }
+      picked = await androidPickDataRoot()
+    } else {
+      const res = await openDialog({ directory: true, multiple: false })
+      picked = !res || Array.isArray(res) ? null : res
+    }
+    if (!picked) return
     dataRootBusy.value = true
     try {
       dataRoot.value = await dataRootSet(picked)
@@ -414,8 +436,8 @@ onMounted(async () => {
   if (caps.value.pythonKb) {
     await loadKb()
     await loadScriptDir()
-    await loadMacroDir()
   }
+  if (caps.value.catia) await loadMacroDir()
 })
 </script>
 
@@ -485,7 +507,7 @@ onMounted(async () => {
 
     <!-- 设置内容 -->
     <div class="settings-main">
-      <div class="settings-top">
+      <div class="settings-top" :class="{ 'look-only': tab === 'look' }">
         <div class="page-heading">
           <h2>{{ heading.title }}</h2>
           <p>{{ heading.desc }}</p>
@@ -511,6 +533,7 @@ onMounted(async () => {
             :dark="app.dark"
             :topmost="app.topmost"
             :follow-cursor="app.followCursor"
+            :desktop-window="caps.desktopWindow"
             @patch="updateUi"
             @toggle-topmost="app.toggleTopmost()"
             @toggle-follow-cursor="app.toggleFollowCursor()"
@@ -559,7 +582,7 @@ onMounted(async () => {
               </svg>
             </template>
             <template #actions>
-              <el-button size="small" :icon="FolderOpened" @click="openDir('backups')">打开备份目录</el-button>
+              <el-button v-if="caps.folderReveal" size="small" :icon="FolderOpened" @click="openDir('backups')">打开备份目录</el-button>
               <el-button size="small" type="primary" :loading="busy" @click="doBackup">立即备份</el-button>
             </template>
             <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
@@ -607,6 +630,7 @@ onMounted(async () => {
                   <el-button size="small" type="primary" :loading="dataRootBusy" @click="pickDataRoot">
                     更改数据根目录
                   </el-button>
+                  <span v-if="isAndroid" class="hint">需在系统设置中允许“所有文件访问权限”后才能选目录</span>
                   <span class="hint">配置文件：{{ dataRoot.bootstrapFile }}</span>
                 </div>
               </template>
@@ -641,9 +665,9 @@ onMounted(async () => {
               </div>
               <template #foot>
                 <div class="foot-actions">
-                  <el-button size="small" :icon="FolderOpened" @click="openDir('data')">打开数据目录</el-button>
-                  <el-button size="small" :icon="FolderOpened" @click="openDir('config')">打开配置目录</el-button>
-                  <el-button size="small" :icon="FolderOpened" @click="openDir('logs')">打开日志目录</el-button>
+                  <el-button v-if="caps.folderReveal" size="small" :icon="FolderOpened" @click="openDir('data')">打开数据目录</el-button>
+                  <el-button v-if="caps.folderReveal" size="small" :icon="FolderOpened" @click="openDir('config')">打开配置目录</el-button>
+                  <el-button v-if="caps.folderReveal" size="small" :icon="FolderOpened" @click="openDir('logs')">打开日志目录</el-button>
                   <el-button size="small" @click="copyLogs">复制最近日志</el-button>
                   <el-button size="small" type="primary" @click="copyDiag">复制诊断信息</el-button>
                   <el-button size="small" :icon="Refresh" @click="app.boot()">重新连接后端</el-button>
@@ -985,5 +1009,77 @@ onMounted(async () => {
   .top-actions .search-box {
     width: 150px;
   }
+}
+
+/* ── Android 平板：设置分类改成顶部横滑胶囊，把整块宽度让给右侧代号册表格 ── */
+html.is-android .settings {
+  flex-direction: column;
+}
+html.is-android .settings-nav {
+  width: auto;
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-right: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+html.is-android .settings-nav::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .nav-head {
+  display: none;
+}
+html.is-android .nav-item {
+  width: auto;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+html.is-android .nav-item + .nav-item {
+  margin-top: 0;
+}
+html.is-android .nav-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+html.is-android .nav-text {
+  flex-direction: row;
+  align-items: center;
+}
+html.is-android .nav-label {
+  font-size: 12px;
+  white-space: nowrap;
+}
+html.is-android .nav-desc {
+  display: none;
+}
+/* Android 平板：顶部分组胶囊已经标出当前页，不再重复 h2 标题和页内搜索框，
+ * 释放纵向空间给代号册表格；只有「外观与布局」保留右上角的恢复默认按钮。 */
+html.is-android .settings-top {
+  display: none;
+}
+html.is-android .settings-top.look-only {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 12px 0;
+}
+html.is-android .page-heading,
+html.is-android .search-box {
+  display: none;
+}
+html.is-android .pane-scroll {
+  padding: 2px 10px 10px;
+}
+html.is-android .pane {
+  gap: 8px;
 }
 </style>

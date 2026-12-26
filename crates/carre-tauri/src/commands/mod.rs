@@ -50,9 +50,13 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
     // 显式标成函数指针/`Fn` 类型，给 `generate_handler!` 生成的闭包推断泛型 `R`
     let dispatch: fn(tauri::ipc::Invoke<R>) -> bool = tauri::generate_handler![
         system::ping,
+        system::app_ready,
         system::app_info,
         system::data_root_view,
         system::data_root_set,
+        system::android_all_files_granted,
+        system::android_request_all_files,
+        system::android_pick_data_root,
         system::open_data_dir,
         catalog::list_catalog,
         catalog::search_catalog,

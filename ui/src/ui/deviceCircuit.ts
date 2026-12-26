@@ -412,7 +412,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     // 上游来源解析：显式端口 > fuseBox 槽位端口 > 盒内馈电显式端口 > 同网 supply 端口 > 文字标签
     const boxFeed =
       box && feedCode
-        ? box.feeds.find((item) => item.code.toLowerCase() === feedCode.toLowerCase())
+        ? box.feeds.find((item) => String(item.code ?? '').toLowerCase() === feedCode.toLowerCase())
         : undefined
     const explicitRaw = (fuse.upstreamPort ?? '').trim()
     const explicitHit = explicitRaw ? resolveSourcePortInDevices(explicitRaw, devices) : null
@@ -527,7 +527,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     if (box) {
       if (feedCode) {
         let feed: CircuitBoxFeed | undefined = box.feeds.find(
-          (item) => item.code.toLowerCase() === feedCode.toLowerCase()
+          (item) => String(item.code ?? '').toLowerCase() === feedCode.toLowerCase()
         )
         if (!feed) {
           feed = makeCircuitBoxFeed(feedCode, feedUpstream, model.boxes, model.fuses)

@@ -201,7 +201,7 @@ async function requestClose(): Promise<void> {
 function onKeydown(e: KeyboardEvent): void {
   const target = e.target as HTMLElement | null
   if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+  if ((e.ctrlKey || e.metaKey) && String(e.key ?? '').toLowerCase() === 's') {
     e.preventDefault()
     save()
     return
@@ -226,11 +226,11 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'ArrowRight') { e.preventDefault(); nudge(step, 0); return }
   if (e.key === 'ArrowUp') { e.preventDefault(); nudge(0, -step); return }
   if (e.key === 'ArrowDown') { e.preventDefault(); nudge(0, step); return }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+  if ((e.ctrlKey || e.metaKey) && String(e.key ?? '').toLowerCase() === 'z') {
     e.preventDefault()
     if (e.shiftKey) redo()
     else undo()
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+  } else if ((e.ctrlKey || e.metaKey) && String(e.key ?? '').toLowerCase() === 'y') {
     e.preventDefault()
     redo()
   }

@@ -12,6 +12,10 @@ import { ArrowDown } from '@element-plus/icons-vue'
 import type { ToolDef } from '../../views/registry'
 import type { SidebarGroupNode } from '../../ui/sidebarLayout'
 import { iconOf } from '../../ui/toolIcons'
+import { isAndroidClient } from '../../ui/platform'
+
+/** 安卓触屏没有「移开鼠标」：el-tooltip / title 悬浮提示点一下就常驻，直接关掉。 */
+const touch = isAndroidClient()
 
 const props = defineProps<{
   group: SidebarGroupNode
@@ -56,7 +60,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   <div class="sb-group" :data-group="group.id" :class="{ blocked: dropBlocked }">
     <div
       class="sb-group-head"
-      :title="mini ? group.title : undefined"
+      :title="mini && !touch ? group.title : undefined"
       @click="emit('toggle')"
       @contextmenu.prevent.stop="emit('groupContext', $event)"
     >
@@ -71,7 +75,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
     <template v-if="open">
       <template v-for="tool in all" :key="tool.id">
         <div v-if="dropHere && dropBefore === tool.id" class="drop-line" />
-        <el-tooltip :content="tool.title" placement="right" :disabled="!mini" :show-after="300">
+        <el-tooltip :content="tool.title" placement="right" :disabled="!mini || touch" :show-after="300">
           <div
             class="item sb-item ui-nav-item"
             :data-tool="tool.id"

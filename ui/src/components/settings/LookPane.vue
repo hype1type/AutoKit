@@ -14,13 +14,15 @@ import FontSizeGroup from './FontSizeGroup.vue'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   ui?: UiState
   limits?: Limits
   dark: boolean
   topmost: boolean
   followCursor: boolean
-}>()
+  /** 桌面窗口专属开关（置顶 / 跟随鼠标屏幕 / 剪贴板编号监听）；Android 传 false 隐藏。 */
+  desktopWindow?: boolean
+}>(), { desktopWindow: true })
 
 const emit = defineEmits<{
   patch: [patch: UiPatch]
@@ -100,7 +102,10 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
     </div>
   </SettingGroup>
 
-  <SettingGroup title="主题与窗口" desc="配色和窗口行为，只改界面，不动数据。">
+  <SettingGroup
+    title="主题与窗口"
+    :desc="desktopWindow === false ? '只改界面，不动数据。' : '配色和窗口行为，只改界面，不动数据。'"
+  >
     <template #icon>
       <svg viewBox="0 0 16 16">
         <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
@@ -113,19 +118,28 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
            它不会更新，开关就停在旧状态 —— 看起来像「主题没切过去」。 -->
       <el-switch :model-value="dark" @change="emit('patch', { themeDark: Boolean($event) })" />
     </SettingRow>
-    <SettingRow label="窗口置顶" desc="总浮在别的程序前面，方便对着 CATIA 抄参数（Ctrl+T 也能切）">
+    <SettingRow
+      v-if="desktopWindow !== false"
+      label="窗口置顶"
+      desc="总浮在别的程序前面，方便对着 CATIA 抄参数（Ctrl+T 也能切）"
+    >
       <!-- 绑 store 而不是 `ui`：`ui` 是进页面时的快照，Ctrl+T 或侧栏按钮改完之后
            它不会更新，开关就停在未选中 —— 看起来像「置顶没生效」。 -->
       <el-switch :model-value="topmost" @change="emit('toggleTopmost')" />
     </SettingRow>
     <SettingRow
+      v-if="desktopWindow !== false"
       label="启动时跟随鼠标屏幕"
       desc="开在哪块屏，就看启动时鼠标在哪块屏（窗口居中）。关掉则记住上次关闭时的位置"
     >
       <!-- 同样绑 store：这个值只在下次启动生效，改完开关要立刻反映出来 -->
       <el-switch :model-value="followCursor" @change="emit('toggleFollowCursor')" />
     </SettingRow>
-    <SettingRow label="监听剪贴板里的编号" desc="复制一段编号就自动填进查询框，省一次粘贴">
+    <SettingRow
+      v-if="desktopWindow !== false"
+      label="监听剪贴板里的编号"
+      desc="复制一段编号就自动填进查询框，省一次粘贴"
+    >
       <el-switch
         :model-value="ui?.clipboardWatch"
         @change="emit('patch', { clipboardWatch: Boolean($event) })"

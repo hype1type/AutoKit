@@ -25,13 +25,16 @@ export interface HotkeySpec {
 }
 
 function normalizeKey(event: KeyboardEvent): string {
-  switch (event.key) {
+  // Android WebView / 输入法补全偶尔派发 key 为 undefined 的 keydown；
+  // 直接调用 toLowerCase 会抛未捕获异常打断全局快捷键层。
+  const raw = String(event.key ?? '')
+  switch (raw) {
     case ',':
       return 'comma'
     case ' ':
       return 'space'
     default:
-      return event.key.toLowerCase()
+      return raw.toLowerCase()
   }
 }
 

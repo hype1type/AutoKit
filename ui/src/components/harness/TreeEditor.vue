@@ -31,7 +31,7 @@ import TreeCanvas from './TreeCanvas.vue'
 import TreeInspector from './TreeInspector.vue'
 import TreeExtrasPanel from './TreeExtrasPanel.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   harnessId: string
   /** 线束「编号 + 名称」：独立窗口的标题用它，空就只写「走向」。 */
   title?: string
@@ -43,7 +43,9 @@ const props = defineProps<{
   active?: boolean
   /** 本编辑器已经跑在独立窗口里：不再显示「独立窗口」按钮（避免自己再开自己）。 */
   standalone?: boolean
-}>()
+  /** 是否允许「独立窗口」入口（Android 单窗口传 false）。 */
+  allowMultiWindow?: boolean
+}>(), { allowMultiWindow: true })
 
 const emit = defineEmits<{
   saved: []
@@ -194,11 +196,11 @@ watch(() => [props.harnessId, props.reloadKey], reload)
 function onKeyDown(event: KeyboardEvent): void {
   if (props.active === false) return
   const target = event.target as HTMLElement | null
-  const tag = target?.tagName.toLowerCase() ?? ''
+  const tag = String(target?.tagName ?? '').toLowerCase()
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) {
     return
   }
-  const key = event.key.toLowerCase()
+  const key = String(event.key ?? '').toLowerCase()
   if (event.ctrlKey && (key === 'z' || key === 'y')) {
     event.preventDefault()
     if (key === 'y' || event.shiftKey) redo()
@@ -349,7 +351,7 @@ function move(payload: { id: string; parentId: string }): void {
  * 项目 id 必须显式传过去：独立窗口是新的 JS 上下文，当前项目带不过去。
  */
 async function openInWindow(): Promise<void> {
-  if (props.standalone) return
+  if (props.standalone || props.allowMultiWindow === false) return
   const project = harnessProject()
   if (project === '') {
     toastError('还没有选中项目：先在标题栏选一个项目', '打开走向窗口')
@@ -469,7 +471,7 @@ async function removeNodeAt(id: string): Promise<void> {
         />
         <el-button size="small" :icon="Plus" @click="addRoot">加节点</el-button>
         <el-button
-          v-if="!standalone"
+          v-if="!standalone && allowMultiWindow !== false"
           size="small"
           title="在单独一个窗口里打开走向（可拖到副屏，主窗口继续填数据）"
           @click="openInWindow"
@@ -619,6 +621,11 @@ async function removeNodeAt(id: string): Promise<void> {
   background: var(--panel);
   cursor: row-resize;
   touch-action: none;
+}
+
+/* Android 平板：横向分割条加高，手指才捏得住 */
+html.is-android .hsplit {
+  flex-basis: 20px;
 }
 
 .hsplit::before {

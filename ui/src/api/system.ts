@@ -18,6 +18,7 @@ export interface PlatformCapabilities {
   nativePrint: boolean
   folderReveal: boolean
   clipboardImage: boolean
+  imageCrop: boolean
   desktopWindow: boolean
 }
 
@@ -45,11 +46,23 @@ export interface DataRootView {
 /** 阶段 0 的验收：必须拿到 `"pong"`。 */
 export const ping = () => call<string>('ping')
 
+/** 后端 AppState 已注册完成（命令带 State 参数成功返回即说明可以挂载工具页）。 */
+export const appReady = () => call<boolean>('app_ready')
+
 export const appInfo = () => call<AppInfo>('app_info')
 
 export const dataRootView = () => call<DataRootView>('data_root_view')
 
 export const dataRootSet = (path: string) => call<DataRootView>('data_root_set', { path })
+
+/** Android：是否已授予“所有文件访问权限”。 */
+export const androidAllFilesGranted = () => call<boolean>('android_all_files_granted')
+
+/** Android：打开系统“所有文件访问权限”设置页。 */
+export const androidRequestAllFiles = () => call<void>('android_request_all_files')
+
+/** Android：调起系统目录选择器，返回真实路径；取消返回 null。 */
+export const androidPickDataRoot = () => call<string | null>('android_pick_data_root')
 
 export const openDataDir = () => call<void>('open_data_dir')
 

@@ -500,6 +500,7 @@ pub fn restore_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std:
             }
         }
     }
+    #[cfg(not(target_os = "android"))]
     let _ = window.set_always_on_top(cfg.ui.window_topmost);
     Ok(())
 }

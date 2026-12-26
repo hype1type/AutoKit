@@ -12,9 +12,7 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
 import { useAppStore } from '../stores/app'
-import { isStandardPartsTool, standardPartsReadOnly } from '../ui/platform'
 import {
-  PLATFORM_READONLY_MESSAGE,
   READONLY_MESSAGE,
   blockedFloatingValueOf,
   blockedInputAffixOf,
@@ -51,18 +49,15 @@ export function useReadonlyGuard() {
   let lastNotice = 0
 
   function active(): boolean {
-    // 注册只读是全站；Android 的标准件只读只作用于标准件组，电气页照常编辑。
-    return (
-      app.readOnly ||
-      (standardPartsReadOnly(app.capabilities) && isStandardPartsTool(app.activeTool))
-    )
+    // 只读只由注册状态决定：Android 的标准件与电气都照常编辑。
+    return app.readOnly
   }
 
   function notify(): void {
     const now = Date.now()
     if (now - lastNotice < 1200) return
     lastNotice = now
-    app.setStatus(app.readOnly ? READONLY_MESSAGE : PLATFORM_READONLY_MESSAGE, 'error')
+    app.setStatus(READONLY_MESSAGE, 'error')
   }
 
   function swallow(event: Event): void {
@@ -83,7 +78,7 @@ export function useReadonlyGuard() {
     if (event.key === 'Tab' || event.key === 'Escape') return true
     if (!isTextLike(el)) return false
     // 复制、全选不影响内容
-    if ((event.ctrlKey || event.metaKey) && ['c', 'a'].includes(event.key.toLowerCase())) return true
+    if ((event.ctrlKey || event.metaKey) && ['c', 'a'].includes(String(event.key ?? '').toLowerCase())) return true
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
       return true
     }

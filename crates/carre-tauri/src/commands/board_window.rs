@@ -71,6 +71,7 @@ fn clean(project: String, harness: String) -> CmdResult<(String, String)> {
 /// 已经开着就前置、改标题，并通过事件让窗口里的页面换上下文；返回 `true` = 复用了。
 fn reuse_window<R: Runtime>(app: &AppHandle<R>, label: &str, title: &str) -> bool {
     if let Some(window) = app.get_webview_window(label) {
+        #[cfg(not(target_os = "android"))]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -89,11 +90,13 @@ fn build_window<R: Runtime>(
     error_title: &str,
 ) -> CmdResult<()> {
     let (width, height) = window_size(app);
-    WebviewWindowBuilder::new(app, label, same_url(app))
+    let builder = WebviewWindowBuilder::new(app, label, same_url(app))
         .title(title)
         .inner_size(width, height)
-        .min_inner_size(900.0, 620.0)
-        .center()
+        .min_inner_size(900.0, 620.0);
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.center();
+    builder
         .build()
         .map(|_| ())
         .map_err(|e| context(error_title, e))

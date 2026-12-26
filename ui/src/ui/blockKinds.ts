@@ -45,6 +45,10 @@ export interface BlockFieldContext {
   pageName: string
   /** 当前条目 id（BOM 的界面状态按条目隔离，导出纸面按它读回当前看法）。 */
   entryId: string
+  /** 当前平台能不能开独立窗口 / 大图窗口（Android 为 false）。 */
+  allowWindow?: boolean
+  /** 当前平台能不能拉起本机文件或定位文件夹（Android 为 false）。 */
+  allowLocalOpen?: boolean
   /** 取块的值，读成一行文字。 */
   textOf: (key: string) => string
   /** 取块的列表值（图片 / 标准件那种）。 */
@@ -167,6 +171,7 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
       modelValue: ctx.blockOf(block.键),
       readonly: ctx.readonly || undefined,
       standardParts: ctx.standardPartLines,
+      allowProductWindow: ctx.allowWindow !== false,
       'onUpdate:modelValue': (value: unknown) => ctx.setBlock(block.键, value)
     })
   },
@@ -220,6 +225,7 @@ export const SPECIAL_FIELDS: Record<string, SpecialField> = {
       mode: (block.选项 ?? [])[0] || '链接',
       readonly: ctx.readonly || undefined,
       pageName: ctx.pageName,
+      allowOpen: ctx.allowLocalOpen !== false,
       onChange: (list: string[]) => ctx.setList(block.键, list)
     })
   },

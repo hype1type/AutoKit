@@ -33,6 +33,8 @@ import {
 } from '../ui/imageDraw'
 import {
   clampPan as clampPanTo,
+  MAX_SCALE,
+  MIN_SCALE,
   clampToImage,
   clientToCanvas,
   fitView,
@@ -47,8 +49,9 @@ import {
   type ViewFrame
 } from '../ui/imageView'
 import { switchCursorPin } from '../ui/imageCursor'
+import { usePinchZoom } from '../composables/usePinchZoom'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** 图片文件路径；空 = 这个槽位还没有图。 */
   src: string | null
   /** 存在 core 里的旋转角（0/90/180/270）。 */
@@ -63,6 +66,8 @@ const props = defineProps<{
    * 这里只负责「拖一块出来，把框交给父组件」。
    */
   cropMode?: boolean
+  /** 平台不允许框选裁剪时传 false：HUD 不显示裁剪按钮，画布上的拖拽也不再出框。 */
+  allowCrop?: boolean
   /**
    * 重新读盘的信号。
    *
@@ -78,7 +83,7 @@ const props = defineProps<{
    * 同一张画布切槽位时，钉住的十字必须各槽位分开；不传时退回按图片路径分开。
    */
   stateKey?: string
-}>()
+}>(), { allowCrop: true })
 
 const emit = defineEmits<{
   (e: 'rotate', degrees: number): void
@@ -204,6 +209,13 @@ function zoomAt(factor: number, atX: number, atY: number) {
   tx.value = next.tx
   ty.value = next.ty
   schedule()
+}
+
+/** 缩放到绝对值 nextScale，并保持画布内点 (atX, atY) 下的图像不动（双指捏合用）。 */
+function zoomTo(nextScale: number, atX: number, atY: number) {
+  if (!bitmap || scale.value <= 0) return
+  manualZoom.value = true
+  zoomAt(nextScale / scale.value, atX, atY)
 }
 
 /** 屏幕坐标 → 源图像素坐标（已按旋转角反算）。 */
@@ -342,7 +354,7 @@ function onPointerDown(event: PointerEvent) {
   if (!bitmap) return
   const p = localPoint(event)
   dragDist = 0
-  if (event.button === 0 && cropMode.value) {
+  if (event.button === 0 && cropMode.value && props.allowCrop !== false) {
     // 点在组号徽章上 = 换组，不另起一个框
     const badge = badgeAt(p.x, p.y)
     if (badge >= 0) {
@@ -455,6 +467,39 @@ function resize() {
   schedule()
 }
 
+// 平板触摸：双指捏合缩放 / 平移；捏合开始时取消单指拖图 / 裁剪框选。
+function setImageViewport(nextScale: number, nextPan: { x: number; y: number }): void {
+  manualZoom.value = true
+  scale.value = nextScale
+  tx.value = nextPan.x
+  ty.value = nextPan.y
+  schedule()
+}
+
+usePinchZoom({
+  target: () => host.value,
+  enabled: () => Boolean(bitmap),
+  getZoom: () => scale.value,
+  getPan: () => ({ x: tx.value, y: ty.value }),
+  minZoom: MIN_SCALE,
+  maxZoom: MAX_SCALE,
+  zoomAtPoint: zoomTo,
+  setViewport: setImageViewport,
+  panBy: (dx, dy) => {
+    tx.value += dx
+    ty.value += dy
+    clampPan()
+    schedule()
+  },
+  onPinchStart: () => {
+    dragging.value = false
+    selecting.value = false
+    selStart.value = null
+    selEnd.value = null
+    pointer.value = null
+  }
+})
+
 onMounted(() => {
   const cv = canvas.value
   if (cv) ctx = cv.getContext('2d')
@@ -539,7 +584,8 @@ defineExpose({ fit, actualSize, resetSelection, zoomBy, rotateBy, reload: load }
       :zoom="zoomText"
       :readout="readout"
       :has-image="hasImage"
-      :crop-mode="cropMode"
+      :crop-mode="cropMode && allowCrop !== false"
+      :allow-crop="allowCrop !== false"
       @rotate="rotateBy"
       @fit="fit()"
       @actual-size="actualSize()"
@@ -566,6 +612,8 @@ canvas {
   position: absolute;
   inset: 0;
   cursor: grab;
+  /* 双指缩放由 usePinchZoom 接管，不让 WebView 把整页拿去捏合缩放 */
+  touch-action: none;
 }
 
 canvas:active {

@@ -35,6 +35,7 @@ import {
   type RowLayout
 } from '../../ui/blockWidth'
 import { buildEntrySections } from '../../ui/entrySections'
+import { desktopCapabilities, isAndroidClient } from '../../ui/platform'
 
 const props = defineProps<{
   pageName: string
@@ -73,6 +74,10 @@ const scriptsLoading = ref(false)
 
 /** 列一遍脚本目录。往目录里新拷了 .py 时，点脚本块上的刷新按钮就走这里。 */
 async function loadScripts() {
+  if (!(app.capabilities?.pythonKb ?? true) || isAndroidClient()) {
+    scripts.value = []
+    return
+  }
   scriptsLoading.value = true
   try {
     scripts.value = await scriptList()
@@ -83,7 +88,7 @@ async function loadScripts() {
   }
 }
 // 脚本块改成条目里配之后，脚本列表要在这里自己列一遍
-void loadScripts()
+if ((app.capabilities?.pythonKb ?? true) && !isAndroidClient()) void loadScripts()
 
 /** 宏目录里的 CATIA 宏（「CATIA宏」块的下拉框）。 */
 const macros = ref<string[]>([])
@@ -91,6 +96,10 @@ const macrosLoading = ref(false)
 
 /** 重列宏目录：往宏文件夹里新拷了 .catvbs 之后不用重开条目。 */
 async function loadMacros() {
+  if (!(app.capabilities?.catia ?? true) || isAndroidClient()) {
+    macros.value = []
+    return
+  }
   macrosLoading.value = true
   try {
     macros.value = await catiaMacroList()
@@ -100,11 +109,33 @@ async function loadMacros() {
     macrosLoading.value = false
   }
 }
-void loadMacros()
+if ((app.capabilities?.catia ?? true) && !isAndroidClient()) void loadMacros()
+
+/**
+ * 只渲染当前平台能用的块：Android 不显示依赖桌面专属命令的块类型
+ * （脚本 / CATIA 宏 / BOM 清单 / 三维线束 / 知识工程），避免点开就是报错。
+ */
+const visibleBlocks = computed(() => {
+  const caps = app.capabilities ?? desktopCapabilities
+  return props.blocks.filter((block) => {
+    switch (block.类型) {
+      case '脚本':
+        return caps.pythonKb
+      case '知识工程':
+        return caps.pythonKb && caps.catia
+      case 'CATIA宏':
+      case 'BOM清单':
+      case '三维线束':
+        return caps.catia
+      default:
+        return true
+    }
+  })
+})
 
 const groups = computed(() => {
   const map = new Map<string, BlockDef[]>()
-  for (const block of props.blocks) {
+  for (const block of visibleBlocks.value) {
     if (block.类型 === '分隔线') continue
     const key = block.分组 || ''
     const list = map.get(key)
@@ -124,7 +155,7 @@ interface LayoutSection {
 /** 分节模式走 `buildEntrySections`；普通模式还是原来的「按分组名」一节。 */
 const sections = computed<LayoutSection[]>(() => {
   if (props.sectioned) {
-    return buildEntrySections(props.blocks).map((section) => ({
+    return buildEntrySections(visibleBlocks.value).map((section) => ({
       key: section.key,
       title: section.title,
       hint: section.hint,
@@ -257,6 +288,8 @@ function fieldContext(): BlockFieldContext {
     printing: props.printing === true,
     pageName: props.pageName,
     entryId: props.entry.id,
+    allowWindow: (app.capabilities?.multiWindow ?? true) && !isAndroidClient(),
+    allowLocalOpen: (app.capabilities?.folderReveal ?? true) && !isAndroidClient(),
     textOf,
     listOf,
     blockOf,

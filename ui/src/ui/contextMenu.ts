@@ -82,6 +82,38 @@ export function placeMenu(
   return { x, y }
 }
 
+/** 触摸（长按）菜单与触点之间的间隙：别让菜单压在手指下面，也避开圆角外的透明区。 */
+export const TOUCH_MENU_GAP = 16
+
+/**
+ * 触摸端（长按）菜单摆位。
+ *
+ * 没鼠标指针可贴，所以以触点为基准把菜单让开一段：
+ * - 水平方向以触点居中，左右夹在窗口内；
+ * - 竖直方向优先放触点下方 gap 处（手指通常按在条目上半部，菜单跟着往下露）；
+ *   下方放不下就翻到触点上方 gap 处；上下都放不下就贴着空间更大的一侧收进窗口。
+ *
+ * 关键点：触点绝不能落在菜单左上圆角外的透明像素上 —— 那里会命中菜单遮罩，
+ * 抬手 / 原生长按右键一到就把刚弹出来的菜单关掉（上半屏高发）。
+ */
+export function placeTouchMenu(
+  pointer: { x: number; y: number },
+  size: MenuSize,
+  viewport: Viewport,
+  gap = TOUCH_MENU_GAP
+): { x: number; y: number } {
+  const maxX = Math.max(EDGE, viewport.width - size.width - EDGE)
+  const maxY = Math.max(EDGE, viewport.height - size.height - EDGE)
+  const x = Math.round(Math.max(EDGE, Math.min(pointer.x - size.width / 2, maxX)))
+  const below = pointer.y + gap
+  const above = pointer.y - gap - size.height
+  let y: number
+  if (below <= maxY) y = Math.max(EDGE, below)
+  else if (above >= EDGE) y = above
+  else y = Math.min(Math.max(EDGE, below), maxY)
+  return { x, y: Math.round(y) }
+}
+
 /** 按方案 A 的尺寸估算菜单高度，只用于贴边翻转，误差不影响交互。 */
 export function estimateMenuHeight(rows: readonly ContextMenuRow[], header = false): number {
   let height = 12 // 上下内边距 6px × 2

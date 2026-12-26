@@ -102,6 +102,7 @@ pub async fn open_pdf_window<R: Runtime>(
     state.set_pdf_context(&code, slot.as_deref());
 
     if let Some(window) = app.get_webview_window(PDF_WINDOW) {
+        #[cfg(not(target_os = "android"))]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -124,11 +125,13 @@ pub async fn open_pdf_window<R: Runtime>(
         .unwrap_or_default();
 
     let (width, height) = pdf_window_size(&app);
-    WebviewWindowBuilder::new(&app, PDF_WINDOW, url)
+    let builder = WebviewWindowBuilder::new(&app, PDF_WINDOW, url)
         .title(format!("PDF 取图 · {code}"))
         .inner_size(width, height)
-        .min_inner_size(760.0, 560.0)
-        .center()
+        .min_inner_size(760.0, 560.0);
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.center();
+    builder
         .build()
         .map_err(|e| context("创建 PDF 取图窗口失败", e))?;
     crate::log_info!("打开 PDF 取图窗口：{code}");

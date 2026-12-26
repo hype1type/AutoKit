@@ -50,7 +50,7 @@ function commitAlias(raw: string = aliasInput.value) {
   const aliases = props.entry.aliases
   let added = false
   for (const part of parts) {
-    if (!aliases.some((a) => a.toLowerCase() === part.toLowerCase())) {
+    if (!aliases.some((a) => String(a ?? '').toLowerCase() === part.toLowerCase())) {
       aliases.push(part)
       added = true
     }

@@ -200,9 +200,13 @@ pub fn set_topmost<R: tauri::Runtime>(
     window: tauri::Window<R>,
     topmost: bool,
 ) -> CmdResult<UiStateDto> {
+    // Android 不支持桌面窗口置顶，且该命令已被平台闸门拦截；这里只为跨平台编译。
+    #[cfg(not(target_os = "android"))]
     window
         .set_always_on_top(topmost)
         .map_err(|e| context("设置置顶失败", e))?;
+    #[cfg(target_os = "android")]
+    let _ = (&window, topmost);
     apply_patch(
         &state,
         UiPatch {

@@ -1,0 +1,8 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. 夜间资源也保持浅色控件主题（应用内深色主题由页面 CSS 控制）。 -->
+    <style name="Theme.carre_tauri" parent="Theme.Material3.Light.NoActionBar">
+        <!-- 平板全屏工作台：从窗口创建起就不占顶部状态栏，避免启动闪一下。 -->
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

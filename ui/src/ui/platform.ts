@@ -17,6 +17,7 @@ export const desktopCapabilities: PlatformCapabilities = {
   nativePrint: true,
   folderReveal: true,
   clipboardImage: true,
+  imageCrop: true,
   desktopWindow: true
 }
 
@@ -44,22 +45,43 @@ export function toolAllowed(
   return true
 }
 
-/** 汽车标准件组的工具页 id（Android 这些页只读，电气组不在此列）。 */
-export const STANDARD_PARTS_TOOL_IDS: readonly string[] = [
-  'parser',
-  'quicklook',
-  'catalog',
-  'coverage',
-  'connector',
-  'terminal'
-]
-
-/** 当前工具页是否属于「汽车标准件」只读范围。 */
-export function isStandardPartsTool(id: string): boolean {
-  return STANDARD_PARTS_TOOL_IDS.includes(id)
+/** 运行时是否 Android WebView：启动秒级窗口内 `app_info` 还没回来时，用于压住桌面入口。 */
+export function isAndroidClient(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')
 }
 
-/** 汽车标准件是否只读（Android 只查不改）。 */
-export function standardPartsReadOnly(caps: PlatformCapabilities | null | undefined): boolean {
-  return caps?.standardParts === 'readOnly'
+/**
+ * 等后端把 `AppState` 注册好再启动界面。
+ *
+ * Android 上 WebView 可能早于 Rust setup 完成就开始加载；此时调用带 `State<AppState>`
+ * 的命令会得到 `state not managed`。任何错误都重试到成功或超时，最后一次错误原样抛出。
+ */
+export async function waitForBackendReady(
+  probe: () => Promise<unknown>,
+  attempts = 150,
+  delayMs = 40
+): Promise<void> {
+  let lastError: unknown = new Error('后端尚未就绪')
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      await probe()
+      return
+    } catch (err) {
+      lastError = err
+      if (i < attempts - 1 && delayMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs))
+      }
+    }
+  }
+  throw lastError
+}
+
+/** 目录本身使用的分隔符（Windows 反斜杠，Android/Unix 斜杠）。 */
+export function pathSepOf(dir: string): string {
+  return dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
+}
+
+/** 按目录本身的分隔符拼展示用路径。 */
+export function joinDisplayPath(dir: string, ...parts: string[]): string {
+  return [dir.replace(/[\\/]+$/, ''), ...parts].join(pathSepOf(dir))
 }

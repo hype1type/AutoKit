@@ -23,7 +23,7 @@
  *    比给一张空表有用。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowDown, Check } from '@element-plus/icons-vue'
+import { Check } from '@element-plus/icons-vue'
 
 import * as api from '../api/terminal'
 import type { TerminalBook, TerminalEntry } from '../api/terminal'
@@ -126,8 +126,8 @@ async function copyCode(entry: TerminalEntry | null) {
   toastOk(`已复制 ${entry.code}`)
 }
 
-function onBookSelect(event: Event) {
-  bookId.value = (event.target as HTMLSelectElement).value
+function onBookSelect(value: string) {
+  if (value) bookId.value = value
 }
 
 function onPick(code: string) {
@@ -197,14 +197,20 @@ onMounted(async () => {
       <div class="bar-actions">
         <label class="book-pick">
           <span class="label">代号表</span>
-          <span class="select-wrap">
-            <select class="select" :value="bookId" aria-label="代号表" @change="onBookSelect">
-              <option v-for="item in summaries" :key="item.id" :value="item.id">
-                {{ item.name }}（{{ item.count }} 条）
-              </option>
-            </select>
-            <el-icon class="sel-arrow"><ArrowDown /></el-icon>
-          </span>
+          <el-select
+            :model-value="bookId"
+            class="select"
+            aria-label="代号表"
+            placeholder="选择代号表"
+            @update:model-value="onBookSelect"
+          >
+            <el-option
+              v-for="item in summaries"
+              :key="item.id"
+              :value="item.id"
+              :label="`${item.name}（${item.count} 条）`"
+            />
+          </el-select>
         </label>
         <span v-if="bookId && bookId === currentId" class="current-badge" title="孔位表按这一册识别">
           <el-icon class="cb-ico"><Check /></el-icon>
@@ -344,44 +350,33 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-.select-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.sel-arrow {
-  position: absolute;
-  right: 8px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  pointer-events: none;
-}
-
+/* 代号表选择器改用 Element Plus 下拉：原生 select 在 Android WebView 里会弹系统
+ * 黑底白字列表，且无法用 CSS 改弹层；这里统一走页面内浅色弹层。 */
 .select {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 28px;
-  max-width: 250px;
-  padding: 0 26px 0 9px;
-  border: 1px solid var(--color-border);
+  width: 240px;
+}
+
+.select :deep(.el-select__wrapper) {
+  min-height: 28px;
+  padding: 0 9px;
   border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: 600 12px/1 var(--font-ui);
-  cursor: pointer;
-  outline: none;
-  text-overflow: ellipsis;
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.select:hover {
-  border-color: var(--color-border-strong);
+.select :deep(.el-select__wrapper:hover) {
+  box-shadow: 0 0 0 1px var(--color-border-strong) inset;
 }
 
-.select:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
+.select :deep(.el-select__wrapper.is-focused) {
+  box-shadow:
+    0 0 0 1px var(--color-accent) inset,
+    0 0 0 3px var(--color-accent-soft);
+}
+
+html.is-android .select :deep(.el-select__wrapper) {
+  min-height: 32px;
 }
 
 .current-badge {

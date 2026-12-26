@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { placeMenu } from '../src/ui/contextMenu'
+import { TOUCH_MENU_GAP, placeMenu, placeTouchMenu } from '../src/ui/contextMenu'
 
 const SIZE = { width: 200, height: 300 }
 const VIEW = { width: 1200, height: 800 }
@@ -38,5 +38,31 @@ describe('placeMenu', () => {
 
   it('左上角点右键也留 8px 边距', () => {
     expect(placeMenu({ x: 0, y: 0 }, SIZE, VIEW)).toEqual({ x: 8, y: 8 })
+  })
+})
+
+describe('placeTouchMenu（长按菜单让开触点）', () => {
+  it('触点在屏幕上半屏：菜单摆在触点下方 gap 处并水平居中，不与触点重合', () => {
+    const at = placeTouchMenu({ x: 600, y: 100 }, SIZE, VIEW)
+    expect(at).toEqual({ x: 500, y: 100 + TOUCH_MENU_GAP })
+    // 触点不在菜单矩形内：不会压在手指下面，也不会命中圆角外的遮罩
+    expect(at.y).toBeGreaterThan(100)
+  })
+
+  it('触点在屏幕下半屏：下方放不下就翻到触点上方', () => {
+    const at = placeTouchMenu({ x: 600, y: 700 }, SIZE, VIEW)
+    expect(at.y).toBe(700 - TOUCH_MENU_GAP - SIZE.height)
+    expect(at.y + SIZE.height).toBeLessThan(700)
+    expect(at.y).toBeGreaterThanOrEqual(8)
+  })
+
+  it('左右边缘夹进窗口内', () => {
+    expect(placeTouchMenu({ x: 10, y: 100 }, SIZE, VIEW).x).toBe(8)
+    expect(placeTouchMenu({ x: 1190, y: 100 }, SIZE, VIEW).x).toBe(992)
+  })
+
+  it('窗口比菜单还矮也至少让菜单头留在窗口里', () => {
+    const at = placeTouchMenu({ x: 100, y: 200 }, SIZE, { width: 1200, height: 240 })
+    expect(at.y).toBe(8)
   })
 })

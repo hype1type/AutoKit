@@ -21,6 +21,7 @@ import { useBoardPointer } from '../../composables/useBoardPointer'
 import { useBoardSelection } from '../../composables/useBoardSelection'
 import { useBoardTemplateActions } from '../../composables/useBoardTemplateActions'
 import { useBoardViewport } from '../../composables/useBoardViewport'
+import { usePinchZoom } from '../../composables/usePinchZoom'
 import { useSchematicBoardExport } from '../../composables/useSchematicBoardExport'
 import { useSchematicBoardLayout } from '../../composables/useSchematicBoardLayout'
 import { alignRects, distributeRects, type AlignMode, type BoardRect, type DistributeAxis } from '../../ui/boardArrange'
@@ -52,6 +53,8 @@ const props = defineProps<{
   saving?: boolean
   /** 图纸属性 / 修订记录（1.1 / 1.2）：不传时按线束号/名称+默认值回退（单测/旧入口兼容）。 */
   meta?: DrawingMeta
+  /** 画板全屏（平板端）：隐藏左侧元件 / 网络列表，把整块宽度让给画布。 */
+  fullscreen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -59,9 +62,16 @@ const emit = defineEmits<{
   (e: 'navigate', target: BoardNavigate): void
   (e: 'open-meta'): void
   (e: 'dirty-change', value: boolean): void
+  (e: 'toggle-full'): void
 }>()
 
 const activePage = ref('')
+/** 左侧元件 / 网络列表是否展开；A3 图纸与泳道都可以收起，给图纸腾出宽度。 */
+const leftOpen = ref(true)
+function toggleLeft(): void {
+  leftOpen.value = !leftOpen.value
+  void nextTick(fitView)
+}
 const baseSheetMeta = computed<DrawingMeta>(
   () =>
     props.meta ??
@@ -176,7 +186,7 @@ const { exporting, exportFile, exportPages } = useSchematicBoardExport({
   activePage: () => activePage.value, setPage: (key) => { activePage.value = key },
   baseMeta: () => baseSheetMeta.value, stem: () => exportStem.value
 })
-const { zoom, pan, panning, stageSize, viewportTransform, measureStage, fitView, zoomBy, onWheel, startPan, cancelPan } =
+const { zoom, pan, panning, stageSize, viewportTransform, measureStage, fitView, zoomBy, zoomAtPoint, setViewport, panBy, onWheel, startPan, cancelPan } =
   useBoardViewport({
     stage: () => stageComp.value?.stage ?? null, bounds: () => activeBounds.value,
     isNetTable: () => isNetTable.value, exporting: () => exporting.value,
@@ -300,6 +310,24 @@ const { contextMenu, contextItems, openNodeContextMenu, openBlankContextMenu, on
   nodeCenter: (key) => nodeCenter(key), onCenterPoint: (point) => centerOnPoint(point),
   onFit: () => fitView(), onToggleMinimap: () => { showMinimap.value = !showMinimap.value },
   onOpenTemplates: () => openTemplates()
+})
+
+// 平板触摸：没有滚轮，双指捏合缩放 / 平移。捏合一开始就取消单指的平移 / 拖节点 / 框选。
+usePinchZoom({
+  target: () => stageComp.value?.stage ?? null,
+  enabled: () => !exporting.value,
+  getZoom: () => zoom.value,
+  getPan: () => pan.value,
+  zoomAtPoint,
+  panBy,
+  setViewport,
+  previewEl: () => stageComp.value?.stage?.querySelector('.viewport') ?? null,
+  onPinchStart: () => {
+    cancelPan()
+    cancelNodeDrag()
+    cancelMarquee()
+    contextMenu.value = null
+  }
 })
 
 function openTemplates(): void {
@@ -449,6 +477,9 @@ onBeforeUnmount(() => {
       :selected-count="selectedNodeKeys.length"
       :locked-count="lockedCount"
       :has-auto-backup="hasAutoBackup"
+      :fullscreen="Boolean(fullscreen)"
+      :left-open="leftOpen"
+      @toggle-left="toggleLeft"
       @update:lanes-mode="lanesMode = $event"
       @update:sheet-layout="sheetLayout = $event"
       @pick-page="pickPage"
@@ -473,10 +504,12 @@ onBeforeUnmount(() => {
       @export-svg="exportFile('svg')"
       @export-png="exportFile('png')"
       @export-pages="exportPages"
+      @toggle-full="emit('toggle-full')"
     />
 
-    <div class="board-body">
+    <div class="board-body" :class="{ 'is-full': fullscreen, 'is-left-off': !fullscreen && !leftOpen }">
       <SchematicBoardLeft
+        v-if="!fullscreen && leftOpen"
         :model="model"
         :view="activeView"
         :selection="selection"

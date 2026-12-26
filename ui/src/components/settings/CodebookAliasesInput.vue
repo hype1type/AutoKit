@@ -26,7 +26,7 @@ function dedupe(parts: string[]): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   for (const part of parts) {
-    const key = part.toLowerCase()
+    const key = String(part ?? '').toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
     out.push(part)

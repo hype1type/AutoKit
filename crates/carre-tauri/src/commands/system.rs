@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use carre_core::platform::{PlatformCapabilities, PlatformKind};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::CmdResult;
+use crate::state::AppState;
 
 /// 读一个**文本文件**（CSV 导入用：前端拿不到文件系统，只能借后端读）。
 ///
@@ -48,6 +49,16 @@ pub fn write_text_file(path: String, text: String) -> CmdResult<()> {
 #[tauri::command]
 pub fn ping() -> String {
     "pong".to_string()
+}
+
+/// 后端状态（路径初始化 + `AppState` 注册）已经就绪。
+///
+/// Android 的 WebView 可能早于 `setup` 结束就开始加载界面；这时前端直接挂载解析页会
+/// 调用 `parser_config` 等带 `State<AppState>` 的命令，拿到 `state not managed`。
+/// 前端启动时先轮询这个命令，成功后再挂载工具页，避免冷启动竞态。
+#[tauri::command]
+pub fn app_ready(_state: State<'_, AppState>) -> bool {
+    true
 }
 
 /// 前端启动时拿一次的基础信息（标题、版本、数据目录都在 core 里定义）。
@@ -141,6 +152,48 @@ pub fn data_root_set<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<D
     crate::data_root::write_root(&config_dir, &root)?;
     crate::log_info!("数据根目录配置改为：{}（重启后生效）", root.display());
     read_data_root_view(&app)
+}
+
+/// Android：是否已授予“所有文件访问权限”。桌面端固定返回错误（界面不会调用）。
+#[tauri::command]
+pub async fn android_all_files_granted<R: Runtime>(app: AppHandle<R>) -> CmdResult<bool> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::all_files_granted(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("只有 Android 版支持此操作".to_string())
+    }
+}
+
+/// Android：打开系统“所有文件访问权限”页面。
+#[tauri::command]
+pub async fn android_request_all_files<R: Runtime>(app: AppHandle<R>) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::request_all_files(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("只有 Android 版支持此操作".to_string())
+    }
+}
+
+/// Android：调用系统目录选择器并返回真实文件系统路径；取消返回 `null`。
+#[tauri::command]
+pub async fn android_pick_data_root<R: Runtime>(app: AppHandle<R>) -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::pick_directory(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("只有 Android 版支持此操作".to_string())
+    }
 }
 
 /// 在资源管理器里打开数据目录（旧版 Win32 的 `open_dir` 补丁，现在走 opener 插件）。

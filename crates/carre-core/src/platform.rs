@@ -1,7 +1,7 @@
 //! 平台能力模型（纯数据，不依赖任何 UI / 系统 API）。
 //!
 //! 范围约定见 `docs/platform-scope.md`：
-//! - 汽车标准件：Windows 可编辑，Android 只读查看 / 检索；
+//! - 汽车标准件：双端可编辑；
 //! - 电气：双端可编辑；
 //! - 数据工具：仅 Windows；
 //! - 独立窗口：仅 Windows；
@@ -54,6 +54,7 @@ pub struct PlatformCapabilities {
     pub native_print: bool,
     pub folder_reveal: bool,
     pub clipboard_image: bool,
+    pub image_crop: bool,
     pub desktop_window: bool,
 }
 
@@ -62,7 +63,7 @@ impl PlatformCapabilities {
         match platform {
             PlatformKind::Android => Self {
                 platform,
-                standard_parts: AccessMode::ReadOnly,
+                standard_parts: AccessMode::ReadWrite,
                 electrical: AccessMode::ReadWrite,
                 data_tools: false,
                 multi_window: false,
@@ -72,6 +73,7 @@ impl PlatformCapabilities {
                 native_print: false,
                 folder_reveal: false,
                 clipboard_image: false,
+                image_crop: false,
                 desktop_window: false,
             },
             PlatformKind::Windows => Self {
@@ -86,6 +88,7 @@ impl PlatformCapabilities {
                 native_print: true,
                 folder_reveal: true,
                 clipboard_image: true,
+                image_crop: true,
                 desktop_window: true,
             },
             // 其他桌面平台暂按“没有 Windows 外部集成的桌面端”处理，后续真要支持时再细化。
@@ -101,6 +104,7 @@ impl PlatformCapabilities {
                 native_print: false,
                 folder_reveal: false,
                 clipboard_image: false,
+                image_crop: true,
                 desktop_window: true,
             },
         }

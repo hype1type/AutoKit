@@ -30,7 +30,7 @@ import {
   type KbValue
 } from '../../ui/kb'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: unknown
   /** 只读（查看视图）：不给「读取」按钮，勾选框也不能点 */
   readonly?: boolean
@@ -40,7 +40,9 @@ const props = defineProps<{
    * 不传就不校验：这两块本来就是两套数据，只在同一页都有的时候才有「对不上」这回事。
    */
   standardParts?: string[]
-}>()
+  /** Android 没有独立窗口：false 时隐藏零件行上的「产品」大图按钮。 */
+  allowProductWindow?: boolean
+}>(), { allowProductWindow: true })
 
 const emit = defineEmits<{
   'update:modelValue': [value: unknown]
@@ -396,7 +398,7 @@ async function readNow() {
           <div class="name-row">
             <span class="name mono" :class="{ done: part.已校对 === true }">{{ part.文件名 }}</span>
             <!-- 名字旁边看这个编号挂的产品图：同一行的 text 按钮，不额外占高度 -->
-            <KbProductButton :code="codeOf(part)" />
+            <KbProductButton :code="codeOf(part)" :allow-window="allowProductWindow !== false" />
           </div>
           <!-- 目录里的标准件名称：块头的一行小字（文件名的注解），比塞进表格里当一行更像回事 -->
           <span v-if="nameOf(part)" class="part-name" :title="nameOf(part)">{{ nameOf(part) }}</span>

@@ -5,13 +5,15 @@
  */
 import HarnessBoardWorkbench from './HarnessBoardWorkbench.vue'
 
-defineProps<{
+withDefaults(defineProps<{
   harnessId: string
   title?: string
   standalone?: boolean
   readonly?: boolean
   reloadKey?: number
-}>()
+  /** 是否允许「独立窗口」入口（Android 单窗口传 false）。 */
+  allowMultiWindow?: boolean
+}>(), { allowMultiWindow: true })
 
 const emit = defineEmits<{
   pick: [id: string]
@@ -26,6 +28,7 @@ const emit = defineEmits<{
     :standalone="standalone"
     :readonly="readonly"
     :reload-key="reloadKey"
+    :allow-multi-window="allowMultiWindow"
     @pick="emit('pick', $event)"
     @split="emit('split', $event)"
   />

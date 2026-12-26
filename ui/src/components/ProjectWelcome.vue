@@ -13,6 +13,7 @@ import { computed, ref } from 'vue'
 
 import { useAppStore } from '../stores/app'
 import { toastError, toastOk } from '../ui/feedback'
+import { joinDisplayPath, pathSepOf } from '../ui/platform'
 
 const app = useAppStore()
 
@@ -22,6 +23,10 @@ const busy = ref(false)
 
 /** 数据目录（让人知道东西会落到哪），后端给的是绝对路径。 */
 const dataDir = computed(() => app.info?.dataDir ?? '')
+/** 按当前平台的分隔符拼项目示例路径，避免 Android 上出现 `...\harness\...`。 */
+const projectPath = computed(
+  () => joinDisplayPath(dataDir.value, 'harness', 'p-0001') + pathSepOf(dataDir.value)
+)
 
 async function submit() {
   if (busy.value) return
@@ -71,7 +76,7 @@ async function submit() {
       <div class="tips">
         <div><b>代号</b>是图纸和文件里认的那个（<code>P01</code>），<b>名称</b>写给几个月后的自己看。</div>
         <div v-if="dataDir">
-          数据会落在 <code>{{ dataDir }}\harness\p-0001\</code> —— 一个项目一棵子树。
+          数据会落在 <code>{{ projectPath }}</code> —— 一个项目一棵子树。
         </div>
         <div>已经建过项目？左上角「选择项目」里切过来即可。</div>
       </div>

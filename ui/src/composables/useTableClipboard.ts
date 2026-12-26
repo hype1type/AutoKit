@@ -129,7 +129,7 @@ export function useTableClipboard(options: TableClipboardOptions) {
   /** Ctrl+V：焦点不在输入框里就把剪贴板文本盖进表格。 */
   function onKeydown(event: KeyboardEvent) {
     if (!options.editable()) return
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'v') return
+    if (!(event.ctrlKey || event.metaKey) || String(event.key ?? '').toLowerCase() !== 'v') return
     const active = document.activeElement as HTMLElement | null
     const typing =
       active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA' || active?.isContentEditable

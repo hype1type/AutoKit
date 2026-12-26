@@ -78,4 +78,21 @@ function reveal() {
 .handle:hover .hint {
   opacity: 1;
 }
+
+/* Android 平板没有 hover：把手常显并加宽，否则「全隐藏」后触摸屏上找不回来 */
+html.is-android .handle {
+  width: 30px;
+}
+
+html.is-android .bar {
+  width: 4px;
+  opacity: 0.55;
+}
+
+html.is-android .hint {
+  left: 30px;
+  opacity: 1;
+  font-size: 12px;
+  padding: 5px 8px;
+}
 </style>
