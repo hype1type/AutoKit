@@ -103,7 +103,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   background: var(--panel, #fff);
   color: var(--accent, #4a69bd);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-sm);
 }
 .cnt {
   margin-left: 3px;

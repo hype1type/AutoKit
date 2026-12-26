@@ -34,7 +34,7 @@
   border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--text);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-overlay);
   font-size: 11px;
   font-family: inherit;
   cursor: pointer;
@@ -155,12 +155,12 @@ html.is-android .hb-edit-hint {
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--panel, var(--bg));
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-lg);
   pointer-events: auto;
 }
 .hb-inspector-panel.dragging,
 .hb-inspector-panel.resizing {
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+  box-shadow: var(--shadow-lg);
 }
 .hb-inspector-resize {
   position: absolute;
@@ -271,7 +271,7 @@ html.is-android .hb-inspector-resize::after {
   border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--text);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-overlay);
   font-size: 11px;
   font-family: inherit;
   cursor: pointer;

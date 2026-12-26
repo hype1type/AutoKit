@@ -240,7 +240,7 @@ async function save(): Promise<void> {
   color: var(--text, #1f2430);
   border: 1px solid var(--border, #c8d0de);
   border-radius: var(--radius-panel);
-  box-shadow: 0 18px 48px rgba(10, 18, 35, 0.24);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .dm-head {

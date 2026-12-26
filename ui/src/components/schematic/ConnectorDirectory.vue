@@ -283,7 +283,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 .dir-item.active {
   background: var(--panel);
   border-color: var(--accent-border, var(--accent));
-  box-shadow: 0 1px 6px var(--shadow);
+  box-shadow: var(--shadow-sm);
 }
 .dir-item.active::before {
   content: '';

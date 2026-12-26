@@ -846,7 +846,7 @@ watch(
   background: var(--panel, #fff);
   color: var(--accent, #4a69bd);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-sm);
 }
 .hint {
   min-width: 0;

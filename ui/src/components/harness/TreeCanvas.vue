@@ -758,7 +758,7 @@ watch(
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--shadow-overlay);
   padding: 4px 0;
 }
 
@@ -991,7 +991,7 @@ watch(
   background: rgba(255, 255, 255, 0.93);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-md);
   z-index: 3;
 }
 

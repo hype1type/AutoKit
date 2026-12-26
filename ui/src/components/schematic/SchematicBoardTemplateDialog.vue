@@ -174,7 +174,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   border-radius: var(--radius-panel);
   background: var(--panel, #fff);
   color: var(--text, #1c2430);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
   font-size: 11.5px;
 }
 .tpl-head {

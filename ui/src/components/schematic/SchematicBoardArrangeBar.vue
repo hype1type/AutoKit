@@ -42,7 +42,7 @@ const emit = defineEmits<{
   border-radius: var(--radius-control);
   border: 1px solid var(--border, #3a4655);
   background: color-mix(in srgb, var(--panel, #1e242c) 94%, transparent);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-overlay);
   backdrop-filter: blur(6px);
   font-size: 11px;
   white-space: nowrap;

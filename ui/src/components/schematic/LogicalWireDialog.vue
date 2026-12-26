@@ -257,7 +257,7 @@ async function save(): Promise<void> {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 

@@ -137,7 +137,7 @@ defineExpose({ focus })
   border: 1px solid var(--border, #d0d7e2);
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--panel, #fff) 94%, transparent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-md);
 }
 .search-box:focus-within {
   border-color: var(--accent, #4a69bd);
@@ -188,7 +188,7 @@ defineExpose({ focus })
   border: 1px solid var(--border, #d0d7e2);
   border-radius: var(--radius-control);
   background: var(--panel, #fff);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-overlay);
   padding: 3px;
 }
 .search-hit {

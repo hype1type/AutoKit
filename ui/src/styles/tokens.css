@@ -131,10 +131,13 @@
   --control-h-lg: 28px;
   --control-h-xl: 32px;
 
+  /* 阴影层级：卡片/静置面 → 小型浮层 → 悬浮条/下拉/浮窗 → 弹窗/大抽屉；
+   * 底部弹层向上投影用 --shadow-sheet，避免方向被通用阴影覆盖。 */
   --shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.04);
   --shadow-md: 0 2px 8px rgba(20, 22, 26, 0.08);
-  --shadow-lg: 0 12px 34px rgba(31, 36, 48, 0.14), 0 2px 8px rgba(31, 36, 48, 0.06);
   --shadow-overlay: 0 6px 20px rgba(20, 22, 26, 0.12);
+  --shadow-lg: 0 12px 34px rgba(31, 36, 48, 0.14), 0 2px 8px rgba(31, 36, 48, 0.06);
+  --shadow-sheet: 0 -10px 30px rgba(0, 0, 0, 0.24);
 
   --transition-fast: 120ms ease;
   --transition-base: 160ms ease;
@@ -248,6 +251,14 @@
   --font-mono: Consolas, 'Courier New', monospace;
 }
 
+/* Android 平板：控件统一按触控尺寸放大，页面里已有的紧凑布局可继续用局部样式覆盖。 */
+html.is-android {
+  --control-h-sm: 28px;
+  --control-h-md: 32px;
+  --control-h-lg: 34px;
+  --control-h-xl: 36px;
+}
+
 :root[data-theme='dark'] {
   color-scheme: dark;
 
@@ -322,9 +333,11 @@
   --color-diff-add-bg: #1d3227;
 
   --shadow: rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 38px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-overlay: 0 6px 20px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 16px 38px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-sheet: 0 -12px 34px rgba(0, 0, 0, 0.5);
 
   --row-mark: #7f9be0;
   --sep-text: #848c99;
@@ -403,6 +416,7 @@
   --el-border-radius-small: var(--radius-micro);
   --el-border-radius-round: var(--radius-pill);
   --el-border-radius-circle: 100%;
+  --el-component-size: var(--control-h-xl);
   --el-font-size-base: var(--font-size-md);
   --el-font-family: var(--font-ui);
   --el-box-shadow-light: var(--shadow-md);

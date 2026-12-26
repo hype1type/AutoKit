@@ -155,7 +155,7 @@ function countOf(kind: string): number {
   background: var(--panel-2);
   color: var(--accent-deep, var(--accent));
   font-weight: 650;
-  box-shadow: 0 1px 2px rgba(25, 35, 55, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .tab em {

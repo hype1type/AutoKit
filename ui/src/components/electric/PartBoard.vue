@@ -155,7 +155,7 @@ function footText(part: PartRow): string {
 
 .card:hover {
   border-color: var(--border-strong, var(--line-strong));
-  box-shadow: 0 1px 3px rgba(25, 35, 55, 0.08);
+  box-shadow: var(--shadow-sm);
   transform: translateY(-1px);
 }
 

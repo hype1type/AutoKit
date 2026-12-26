@@ -184,7 +184,7 @@ onBeforeUnmount(stopDrag)
 .minimap-inner {
   overflow: hidden;
   border-radius: var(--radius-panel);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--shadow-overlay);
   opacity: 0.56;
   transition: opacity 0.35s ease, transform 0.25s ease, box-shadow 0.25s ease;
   transform-origin: right bottom;
@@ -193,7 +193,7 @@ onBeforeUnmount(stopDrag)
 .board-minimap.dragging .minimap-inner {
   opacity: 1;
   transform: scale(1.04);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+  box-shadow: var(--shadow-lg);
 }
 .board-minimap svg {
   display: block;

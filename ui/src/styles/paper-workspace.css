@@ -965,7 +965,7 @@
   background: var(--dw-panel);
   border: 1px solid var(--dw-line);
   border-radius: var(--radius-panel);
-  box-shadow: 0 8px 22px rgba(25, 35, 55, 0.08);
+  box-shadow: var(--shadow-overlay);
   padding: 16px 14px 12px;
   min-height: 100%;
   position: relative;

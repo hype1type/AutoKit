@@ -473,7 +473,7 @@ html.is-android .board-toolbar.is-touch .tb-btn {
   border: 1px solid var(--color-border, var(--border));
   border-radius: var(--radius-control);
   background: var(--color-surface, var(--panel, #fff));
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text, var(--text));
   font-size: 12.5px;
   font-weight: 500;
@@ -506,7 +506,7 @@ html.is-android .board-toolbar.is-touch .tb-select {
   border: 1px solid var(--color-border, var(--border));
   border-radius: var(--radius-control);
   background-color: var(--color-surface, var(--panel, #fff));
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text, var(--text));
   font-size: 12.5px;
 }

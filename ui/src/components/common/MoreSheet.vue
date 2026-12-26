@@ -87,7 +87,7 @@ function pick(action: ToolbarAction): void {
   border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   background: var(--panel, var(--color-surface));
   color: var(--text);
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--shadow-sheet);
 }
 .more-head {
   display: flex;

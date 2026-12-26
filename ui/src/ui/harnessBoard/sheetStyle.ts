@@ -28,6 +28,9 @@ export function sheetCss(): string {
     --radius-control: 6px;
     --radius-panel: 12px;
     --radius-pill: 999px;
+    --shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.04);
+    --shadow-md: 0 2px 8px rgba(20, 22, 26, 0.08);
+    --shadow-lg: 0 12px 34px rgba(31, 36, 48, 0.14), 0 2px 8px rgba(31, 36, 48, 0.06);
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -42,7 +45,7 @@ export function sheetCss(): string {
   .topbar {
     flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
     padding: 7px 14px; background: #ffffff; border-bottom: 1px solid #d9dee5;
-    box-shadow: 0 1px 3px rgba(31, 36, 48, .05); position: relative; z-index: 5;
+    box-shadow: var(--shadow-sm); position: relative; z-index: 5;
   }
   .brand { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
   .brand b { font-size: 14px; letter-spacing: .4px; }
@@ -110,7 +113,7 @@ export function sheetCss(): string {
   .stage {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform;
     background: var(--sheet-bg); border-radius: var(--radius-micro);
-    box-shadow: 0 1px 3px rgba(31, 36, 48, .12), 0 16px 40px -22px rgba(31, 36, 48, .55);
+    box-shadow: var(--shadow-lg);
   }
   .stage svg { display: block; max-width: none; }
   .viewer-hint {
@@ -136,7 +139,7 @@ export function sheetCss(): string {
   .doc-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 16px 26px; scroll-behavior: smooth; }
   .paper {
     max-width: 980px; margin: 0 auto; background: var(--chrome-panel); padding: 18px 20px 24px;
-    border-radius: var(--radius-micro); box-shadow: 0 1px 3px rgba(31, 36, 48, .08), 0 10px 28px -18px rgba(31, 36, 48, .35);
+    border-radius: var(--radius-micro); box-shadow: var(--shadow-md);
   }
 
   table.titleblock { width: 100%; border-collapse: collapse; }

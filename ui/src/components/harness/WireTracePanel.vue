@@ -166,7 +166,7 @@ function pickSignal(name: string): void {
   border: 1px solid var(--border, #d9dee5);
   border-radius: var(--radius-panel);
   background: var(--panel, #fff);
-  box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
+  box-shadow: var(--shadow-overlay);
   font-size: 12px;
   color: var(--text, #1f2430);
   overflow: hidden;

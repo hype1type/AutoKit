@@ -19,13 +19,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--panel, var(--bg));
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   pointer-events: auto;
 }
 .board-right.dragging,
 .board-right.resizing {
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+  box-shadow: var(--shadow-lg);
 }
 /* 左右边缘可拖动调宽 */
 .panel-resize {
@@ -122,7 +122,7 @@ html.is-android .panel-resize::after {
   border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--text);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-overlay);
   font-size: 11px;
   font-family: inherit;
   cursor: pointer;
