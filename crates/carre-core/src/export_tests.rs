@@ -270,7 +270,7 @@ fn single_entry_merge_dedupes() {
 #[test]
 fn foreign_format_is_rejected() {
     let err = read_import("{\"格式\": \"something-else\"}").expect_err("该拒绝");
-    assert!(err.contains("不是 AutoKit 页面数据"), "{err}");
+    assert!(err.contains("不是汽车工具箱页面数据"), "{err}");
     assert!(read_import("不是 json").is_err());
 }
 

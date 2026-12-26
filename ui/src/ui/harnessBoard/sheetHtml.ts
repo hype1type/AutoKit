@@ -307,7 +307,7 @@ export function buildSheetHtml(input: SheetInput): string {
   const topbar = embed
     ? ''
     : `<header class="topbar">
-  <div class="brand"><b>线束图纸文档</b><span>AutoKit · 线束设计</span></div>
+  <div class="brand"><b>线束图纸文档</b><span>汽车工具箱 · 线束设计</span></div>
   <div class="top-title">
     <b>${esc(title || '未命名线束')}</b>
     <em>${esc(input.drawings.length > 0 ? `图页 ${input.drawings.join(' / ')}` : '')}</em>
@@ -378,7 +378,7 @@ ${topbar}
         ${revHtml}
 ${docBody}
         <footer class="doc-foot">
-          <span>AutoKit 自动生成 · 数据以保存时为准</span>
+          <span>汽车工具箱 自动生成 · 数据以保存时为准</span>
           <span>${esc(title)}</span>
         </footer>
       </article>

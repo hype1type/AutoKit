@@ -284,7 +284,7 @@ pub fn save(code: &str) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|err| format!("建不了目录：{err}"))?;
     }
     let body = json!({
-        "_meta": {"名称": "AutoKit 注册信息", "说明": "机器码是硬件算出来的，换机器就得重新注册"},
+        "_meta": {"名称": "汽车工具箱（AutoKit）注册信息", "说明": "机器码是硬件算出来的，换机器就得重新注册"},
         "机器码": machine_code(),
         "注册码": normalize(code),
         "注册时间": chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),

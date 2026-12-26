@@ -26,7 +26,7 @@ pub const PAGE_VERSION: u32 = 1;
 pub fn check(file: &str, found: u32, current: u32) -> Result<(), String> {
     if found > current {
         return Err(format!(
-            "{file} 是更新版 AutoKit 存的（格式版本 {found}，本机只认到 {current}）。\
+            "{file} 是更新版汽车工具箱（AutoKit）存的（格式版本 {found}，本机只认到 {current}）。\
              用旧版打开再保存会丢掉新字段，所以先升级程序，再来打开这个文件。"
         ));
     }
@@ -63,7 +63,7 @@ pub fn refuse_downgrade(path: &std::path::Path, current: u32) -> Result<(), Stri
     let found = found as u32;
     if found > current {
         return Err(format!(
-            "磁盘上这份是更新版 AutoKit 存的（格式版本 {found}，本机只认到 {current}），\
+            "磁盘上这份是更新版汽车工具箱（AutoKit）存的（格式版本 {found}，本机只认到 {current}），\
              不能覆盖。先升级程序。"
         ));
     }

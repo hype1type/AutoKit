@@ -193,7 +193,7 @@ impl PdfPrefs {
             map.insert(key.clone(), json!(offset));
         }
         let value = json!({
-            "_meta": {"名称": "AutoKit PDF 取图偏好", "说明": "最近打开的手册与每份文件的页码偏移"},
+            "_meta": {"名称": "汽车工具箱（AutoKit）PDF 取图偏好", "说明": "最近打开的手册与每份文件的页码偏移"},
             "最近文件": self.last,
             "页偏移": Value::Object(map),
         });

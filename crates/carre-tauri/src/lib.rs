@@ -122,7 +122,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("AutoKit 启动失败");
+        .expect("汽车工具箱（AutoKit）启动失败");
 }
 
 /// 在首次读取 `carre_core::paths` 之前确定数据根。

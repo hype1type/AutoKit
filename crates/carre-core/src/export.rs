@@ -501,7 +501,7 @@ pub fn read_import(text: &str) -> Result<Imported, String> {
     if let Some(mark) = value.get("格式").and_then(Value::as_str) {
         if !mark.trim().is_empty() && mark.trim() != DATA_FORMAT {
             return Err(format!(
-                "这个文件的格式是「{}」，不是 AutoKit 页面数据",
+                "这个文件的格式是「{}」，不是汽车工具箱页面数据",
                 mark.trim()
             ));
         }

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.30.27",
   "type": "module",
-  "description": "AutoKit 汽车标准件工具箱前端（Vue 3 + Vite + @virt-table/vanilla）",
+  "description": "汽车工具箱（AutoKit）前端（Vue 3 + Vite + @virt-table/vanilla）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

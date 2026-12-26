@@ -1,4 +1,4 @@
-//! AutoKit 汽车标准件工具箱 —— Tauri 2 入口。
+//! 汽车工具箱（AutoKit）—— Tauri 2 入口。
 //!
 //! release 构建不带控制台窗口（双击 exe 不会弹黑框）；debug 构建保留控制台，
 //! 方便看 `dbg!` / panic 信息。

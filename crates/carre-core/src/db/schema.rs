@@ -440,7 +440,7 @@ pub fn ensure_schema(conn: &mut Connection) -> Result<(), String> {
         .map_err(|e| format!("读取数据库版本失败：{e}"))?;
     if version > SCHEMA_VERSION {
         return Err(format!(
-            "数据库版本 {version} 比当前程序支持的 {SCHEMA_VERSION} 新，请升级 AutoKit 后再打开，避免写坏数据"
+            "数据库版本 {version} 比当前程序支持的 {SCHEMA_VERSION} 新，请升级汽车工具箱（AutoKit）后再打开，避免写坏数据"
         ));
     }
     if version == 0 {

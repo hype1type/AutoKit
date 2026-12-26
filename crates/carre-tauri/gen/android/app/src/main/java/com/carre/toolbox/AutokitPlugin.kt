@@ -19,7 +19,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * AutoKit Android 薄桥：
+ * 汽车工具箱（AutoKit）Android 薄桥：
  * - 所有文件访问权限查询 / 申请（Android 11+ MANAGE_EXTERNAL_STORAGE）
  * - 系统目录选择器，把 SAF tree URI 还原成真实文件系统路径（core 继续用 std::fs）
  *
@@ -54,7 +54,7 @@ class AutokitPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun pickDirectory(invoke: Invoke) {
     if (!Environment.isExternalStorageManager()) {
-      invoke.reject("请先允许 AutoKit 访问所有文件，再选择数据根目录")
+      invoke.reject("请先允许汽车工具箱访问所有文件，再选择数据根目录")
       return
     }
     try {

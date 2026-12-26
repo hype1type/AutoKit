@@ -3,7 +3,7 @@ name = "carre-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "AutoKit 汽车标准件工具箱核心逻辑（解析 / 目录 / 存储 / 表格 / 规格）"
+description = "汽车工具箱（AutoKit）核心逻辑（解析 / 目录 / 存储 / 表格 / 规格）"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

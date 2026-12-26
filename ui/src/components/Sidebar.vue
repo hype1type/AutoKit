@@ -79,8 +79,8 @@ function openTool(tool: ToolDef) {
         <circle cx="208" cy="186" r="8" fill="#ff8a3a" />
       </svg>
       <div v-if="!mini" class="brand-copy">
-        <span class="brand-name">AutoKit</span>
-        <span class="brand-sub">汽车标准件工具箱</span>
+        <span class="brand-name">汽车工具箱</span>
+        <span class="brand-sub">AutoKit</span>
       </div>
       <span v-if="!mini && app.info" class="brand-ver">v{{ app.info.version }}</span>
     </div>

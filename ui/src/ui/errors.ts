@@ -81,7 +81,7 @@ export async function copyDiagnosis(): Promise<boolean> {
     logs = '（读日志失败）'
   }
   const head = [
-    `AutoKit ${info?.version ?? '?'}`,
+    `汽车工具箱 AutoKit ${info?.version ?? '?'}`,
     `时间：${stamp()}`,
     `工具页：${currentTool()}`,
     `数据目录：${info?.baseDir ?? '?'}`,

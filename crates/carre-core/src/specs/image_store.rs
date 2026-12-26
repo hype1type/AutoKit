@@ -180,7 +180,7 @@ fn resolve_file_name(
 fn load_shard(code: &str, shard: &Path) -> Result<Value, String> {
     if !shard.is_file() {
         return Ok(serde_json::json!({
-            "_meta": {"名称": "AutoKit 标准件规格", "说明": "由界面「导入图片」或命令行工具生成"},
+            "_meta": {"名称": "汽车工具箱（AutoKit）标准件规格", "说明": "由界面「导入图片」或命令行工具生成"},
             "部件": {}
         }));
     }
