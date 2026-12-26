@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoKit · UI 圆角风格审计</title>
+<style>
+  :root{
+    --bg:#edf1f7;
+    --surface:#ffffff;
+    --surface-2:#f8fafc;
+    --surface-3:#f1f4f9;
+    --ink:#182230;
+    --ink-2:#3b4758;
+    --muted:#6e7b8f;
+    --line:#dfe5ee;
+    --line-strong:#cbd4e1;
+    --blue:#4a69bd;
+    --blue-deep:#324e9a;
+    --blue-soft:#e8edf9;
+    --blue-border:#c7d3f0;
+    --green:#2f855a;
+    --green-soft:#e9f5ee;
+    --amber:#b87313;
+    --amber-soft:#fdf3e2;
+    --amber-border:#f0d4a6;
+    --slate:#526074;
+    --slate-soft:#eef1f5;
+    --red:#c3443a;
+    --red-soft:#fbecea;
+    --r-window:14px;
+    --r-card:12px;
+    --r-xl:11px;
+    --r-lg:9px;
+    --r-md:6px;
+    --r-sm:4px;
+    --r-xs:3px;
+    --pill:999px;
+    --shadow:0 10px 30px rgba(27,42,68,.07),0 2px 6px rgba(27,42,68,.04);
+    --shadow-sm:0 2px 8px rgba(27,42,68,.06);
+    --mono:"Cascadia Code","JetBrains Mono",Consolas,monospace;
+    --sans:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1100px 500px at 85% -10%,rgba(74,105,189,.13),transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    font-family:var(--sans);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{max-width:1240px;margin:0 auto;padding:22px 22px 64px}
+
+  /* ---------- Hero ---------- */
+  .hero{
+    position:relative;
+    overflow:hidden;
+    border-radius:22px;
+    background:
+      linear-gradient(135deg,rgba(255,255,255,.06),transparent 45%),
+      linear-gradient(120deg,#151f33 0%,#1d2a45 56%,#26365b 100%);
+    color:#fff;
+    padding:34px 38px 30px;
+    box-shadow:0 18px 50px rgba(19,31,56,.22);
+  }
+  .hero::before{
+    content:"";
+    position:absolute;inset:0;
+    background-image:
+      linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);
+    background-size:38px 38px;
+    mask-image:linear-gradient(to left,black,transparent 78%);
+    pointer-events:none;
+  }
+  .hero::after{
+    content:"";
+    position:absolute;
+    right:-90px;top:-110px;width:380px;height:380px;border-radius:50%;
+    border:1px solid rgba(137,166,240,.22);
+    box-shadow:0 0 0 46px rgba(137,166,240,.05),0 0 0 92px rgba(137,166,240,.035);
+    pointer-events:none;
+  }
+  .hero-inner{position:relative;z-index:1}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#b7c6ee;
+    text-transform:uppercase;
+  }
+  .eyebrow::before{content:"";width:18px;height:1px;background:#8099db}
+  h1{font-size:38px;line-height:1.18;margin:12px 0 10px;letter-spacing:-.02em;font-weight:700}
+  h1 em{font-style:normal;color:#9fb8ff}
+  .hero-sub{max-width:760px;margin:0;color:#c6d0e5;font-size:14px;line-height:1.8}
+  .hero-sub b{color:#fff;font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:26px}
+  .stat{
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:12px;
+    background:rgba(255,255,255,.055);
+    padding:12px 14px;
+    backdrop-filter:blur(4px);
+  }
+  .stat b{display:block;font-size:24px;line-height:1.15;letter-spacing:-.02em;font-weight:700}
+  .stat span{display:block;margin-top:4px;font-size:11.5px;color:#aebbd7}
+  .hero-meta{
+    display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;
+    font-family:var(--mono);font-size:10.5px;color:#9faed0;
+  }
+  .hero-meta span{border:1px solid rgba(255,255,255,.1);padding:4px 8px;border-radius:999px;background:rgba(0,0,0,.12)}
+
+  /* ---------- Section ---------- */
+  section{margin-top:34px}
+  .sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:0 2px 14px}
+  .sec-kicker{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--blue);text-transform:uppercase;margin-bottom:4px}
+  h2{margin:0;font-size:22px;line-height:1.3;letter-spacing:-.01em}
+  .sec-desc{margin:5px 0 0;color:var(--muted);font-size:12.5px;max-width:820px}
+  .tag{
+    display:inline-flex;align-items:center;gap:5px;
+    padding:2px 8px;border-radius:999px;
+    font-size:10.5px;font-weight:600;line-height:1.7;white-space:nowrap;
+    border:1px solid transparent;
+  }
+  .tag.blue{background:var(--blue-soft);color:var(--blue-deep);border-color:var(--blue-border)}
+  .tag.slate{background:var(--slate-soft);color:var(--slate);border-color:#dbe1e9}
+  .tag.amber{background:var(--amber-soft);color:var(--amber);border-color:var(--amber-border)}
+  .tag.green{background:var(--green-soft);color:var(--green);border-color:#cce6d6}
+  .tag.red{background:var(--red-soft);color:var(--red);border-color:#f3cec9}
+  .tag.mono{font-family:var(--mono);font-weight:500;background:#fff;border-color:var(--line);color:var(--ink-2)}
+
+  /* ---------- Map ---------- */
+  .map-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,.75fr);gap:16px}
+  .card{
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:16px;
+    box-shadow:var(--shadow-sm);
+  }
+  .map-card{padding:18px}
+  .map-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .map-card-head h3{margin:0;font-size:14px}
+  .map-card-head span{font-size:11px;color:var(--muted)}
+
+  .app-frame{
+    border-radius:14px;
+    background:#e7ecf4;
+    padding:7px;
+    border:1px solid #d5deeb;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.6);
+  }
+  .wf-shell{display:grid;grid-template-columns:138px minmax(0,1fr);gap:7px;min-height:370px}
+  .wf-side{
+    background:#fbfcfd;border:1px solid #e0e6ef;border-radius:12px;
+    padding:10px 8px;display:flex;flex-direction:column;gap:8px;
+    position:relative;
+  }
+  .wf-brand{
+    display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:#273445;
+    padding:3px 4px 8px;border-bottom:1px solid #eef1f6;
+  }
+  .wf-brand i{width:22px;height:22px;border-radius:8px;background:#273445;display:block;position:relative}
+  .wf-brand i::after{content:"";position:absolute;inset:6px;border-radius:3px;border:1.5px solid #9fb2ce}
+  .wf-nav{
+    height:29px;border-radius:9px;background:#eaf0f7;display:flex;align-items:center;gap:7px;
+    padding:0 8px;font-size:10.5px;font-weight:600;color:#182230;
+  }
+  .wf-nav i{width:11px;height:11px;border-radius:3px;background:#8fa1b8;display:block}
+  .wf-nav.sub{height:25px;border-radius:9px;background:transparent;font-weight:400;color:#566273}
+  .wf-side-note{position:absolute;right:5px;bottom:5px}
+  .wf-main{
+    background:#fff;border:1px solid #dfe5ed;border-radius:12px;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .wf-title{
+    height:34px;background:#f9fbfc;border-bottom:1px solid #e8ecf1;
+    display:flex;align-items:center;justify-content:space-between;padding:0 10px;
+    font-size:10.5px;color:#5d6878;
+  }
+  .wf-title .dots{display:flex;gap:4px}
+  .wf-title .dots i{width:7px;height:7px;border-radius:50%;background:#c5cedb;display:block}
+  .wf-toolbar{
+    min-height:38px;background:#fafbfc;border-bottom:1px solid #e6e9ef;
+    display:flex;align-items:center;gap:6px;padding:5px 9px;position:relative;
+  }
+  .wf-content{flex:1;display:grid;grid-template-columns:1fr 1.1fr;min-height:0}
+  .wf-pane-left{border-right:1px solid #e6e9ef;padding:9px;background:#fff;display:flex;flex-direction:column;gap:6px}
+  .wf-pane-right{padding:9px;background:#fcfdfe;display:flex;flex-direction:column;gap:7px}
+  .wf-label{font-size:9px;color:#97a2b2;font-weight:600;letter-spacing:.04em}
+  .wf-input{height:24px;border-radius:8px;border:1px solid #dbe1e9;background:#f7f9fc;display:flex;align-items:center;padding:0 7px;font-size:9.5px;color:#99a4b5}
+  .wf-row{height:25px;display:grid;grid-template-columns:1.2fr .7fr .7fr;align-items:center;gap:5px;border-bottom:1px solid #edf0f4;font-size:9px;color:#7b8799;padding:0 2px}
+  .wf-row.head{background:#f4f6f9;font-weight:600;color:#5a6678;border-bottom-color:#e2e7ee}
+  .wf-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wf-card{
+    border:1px solid #e2e7ee;border-radius:11px;background:#fff;padding:8px;
+    font-size:9.5px;color:#667386;box-shadow:0 1px 2px rgba(31,36,48,.04);
+  }
+  .wf-card b{display:block;color:#263245;font-size:10px;margin-bottom:2px}
+  .wf-btns{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .wf-btn{height:22px;border-radius:4px;border:1px solid #cfd7e3;background:#f6f8fb;display:inline-flex;align-items:center;padding:0 7px;font-size:9px;color:#4f5c6e}
+  .wf-btn.primary{background:#4a69bd;border-color:#4a69bd;color:#fff}
+  .wf-btn.pill{border-radius:999px;background:#e8edf9;border-color:#c7d3f0;color:#324e9a}
+  .wf-status{
+    height:22px;border-top:1px solid #e7ebf1;background:#f7f9fb;
+    display:flex;align-items:center;padding:0 9px;font-size:9px;color:#8a96a8;
+    justify-content:space-between;
+  }
+  .pin{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:34px;height:19px;padding:0 6px;border-radius:999px;
+    font-family:var(--mono);font-size:9.5px;font-weight:600;color:#fff;
+    background:#4a69bd;box-shadow:0 0 0 2px #fff;
+    white-space:nowrap;
+  }
+  .pin.sq{background:#526074}
+  .pin.am{background:#b87313}
+  .pin.float{position:absolute;z-index:3}
+
+  .legend{padding:18px;display:flex;flex-direction:column;gap:14px}
+  .legend h3{margin:0;font-size:14px}
+  .legend-item{display:flex;gap:11px;align-items:flex-start}
+  .swatch{
+    flex:none;width:34px;height:34px;border:1px solid var(--line-strong);background:#f6f8fb;
+    display:grid;place-items:center;font-family:var(--mono);font-size:9px;color:#556276;
+  }
+  .swatch.r14{border-radius:14px;background:#eef2f9}
+  .swatch.r12{border-radius:12px;background:#eef2f9}
+  .swatch.r9{border-radius:9px;background:#eef2f9}
+  .swatch.r4{border-radius:4px;background:#eef2f9}
+  .swatch.r0{border-radius:0;background:#edf0f5}
+  .swatch.rpill{border-radius:999px;background:#e8edf9}
+  .legend-item b{display:block;font-size:12px;line-height:1.4}
+  .legend-item p{margin:2px 0 0;font-size:11.5px;color:var(--muted);line-height:1.55}
+  .legend-call{
+    margin-top:auto;background:var(--amber-soft);border:1px solid var(--amber-border);
+    border-radius:12px;padding:11px 12px;font-size:11.5px;color:#6e4b12;line-height:1.6;
+  }
+  .legend-call b{color:#56390b}
+
+  /* ---------- Tiers ---------- */
+  .tier-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+  .tier{
+    background:var(--surface);border:1px solid var(--line);border-radius:14px;
+    padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm);
+    position:relative;overflow:hidden;
+  }
+  .tier::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tier-color,#4a69bd)}
+  .tier .num{font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.08em}
+  .tier h3{margin:0;font-size:13.5px;line-height:1.35}
+  .tier .demo{height:62px;border:1px solid var(--line);background:#f7f9fc;display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:#4d5a6d}
+  .tier p{margin:0;font-size:11.5px;color:var(--muted);line-height:1.6}
+  .tier ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+  .tier li{font-size:10.5px;color:var(--ink-2);padding-left:11px;position:relative}
+  .tier li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--tier-color,#4a69bd)}
+
+  /* ---------- Filters + Gallery ---------- */
+  .filter-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .filters{display:flex;flex-wrap:wrap;gap:6px}
+  .filter{
+    border:1px solid var(--line);background:#fff;border-radius:999px;
+    padding:6px 12px;font-family:var(--sans);font-size:11.5px;color:var(--ink-2);
+    cursor:pointer;transition:all .15s ease;
+  }
+  .filter:hover{border-color:#b9c6dc;background:#f8fafd}
+  .filter.active{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:600}
+  .filter small{opacity:.6;margin-left:3px;font-family:var(--mono);font-size:9.5px}
+  .filter-note{font-size:11px;color:var(--muted)}
+
+  .gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .page-card{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    overflow:hidden;box-shadow:var(--shadow-sm);
+    display:flex;flex-direction:column;
+    transition:opacity .18s ease,transform .18s ease;
+  }
+  .page-card.hidden{display:none}
+  .pc-head{padding:13px 15px 11px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border-bottom:1px solid #edf1f6}
+  .pc-head h3{margin:0;font-size:13.5px}
+  .pc-head p{margin:2px 0 0;font-size:11px;color:var(--muted)}
+  .pc-body{padding:13px 15px 14px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(145px,.75fr);gap:13px;align-items:start}
+  .mini{
+    background:#e9eef5;border:1px solid #d8e0ec;border-radius:11px;padding:6px;
+    min-height:170px;display:flex;flex-direction:column;overflow:hidden;
+  }
+  .mini-inner{background:#fff;border:1px solid #e1e7f0;border-radius:8px;overflow:hidden;flex:1;display:flex;flex-direction:column}
+  .mini-top{height:25px;background:#fafbfc;border-bottom:1px solid #e7ebf1;display:flex;align-items:center;gap:5px;padding:0 7px}
+  .mini-top .msearch{flex:1;height:17px;border-radius:8px;border:1px solid #d8e0ea;background:#f7f9fc;display:flex;align-items:center;padding:0 5px;font-size:8px;color:#a2acba}
+  .mini-top .mchip{height:15px;padding:0 5px;border-radius:999px;background:#e8edf9;color:#3b58a5;font-size:7px;display:flex;align-items:center;border:1px solid #cbd7f0}
+  .mini-top .mtoggle{height:17px;border-radius:8px;border:1px solid #d8e0ea;padding:0 5px;font-size:7px;color:#5b6778;display:flex;align-items:center;background:#fff}
+  .mini-cols{display:grid;grid-template-columns:1fr 1.15fr;flex:1;min-height:0}
+  .mini-col{padding:5px;border-right:1px solid #edf0f4;display:flex;flex-direction:column;gap:3px}
+  .mini-col:last-child{border-right:0;background:#fcfdfe}
+  .mini-line{height:13px;display:flex;align-items:center;gap:4px;font-size:7.5px;color:#7b8798;border-bottom:1px solid #f0f3f7;white-space:nowrap;overflow:hidden}
+  .mini-line.head{background:#f4f6f9;font-weight:600;color:#59667a;padding:0 3px}
+  .mini-btn{height:17px;border-radius:6px;border:1px solid #d5dde8;background:#fff;padding:0 5px;display:inline-flex;align-items:center;font-size:7.5px;color:#495669;white-space:nowrap}
+  .mini-btn.pill{border-radius:999px}
+  .mini-btn.sq{border-radius:0}
+  .mini-btn.ep{border-radius:4px;background:#4a69bd;border-color:#4a69bd;color:#fff}
+  .mini-card{border:1px solid #e1e7ef;background:#fff;border-radius:11px;padding:5px 6px;font-size:7.5px;color:#798698}
+  .mini-card b{display:block;font-size:8.5px;color:#2d394a;margin-bottom:1px}
+  .mini-foot{height:17px;border-top:1px solid #e8ecf1;background:#f8fafc;display:flex;align-items:center;padding:0 6px;justify-content:space-between;font-size:7px;color:#98a3b3}
+  .mini-note{padding:3px 6px 0;font-size:8px;color:#8a96a8;text-align:center}
+  .mini-paper{background:#fff;border:1px solid #dfe5ed;border-radius:0;flex:1;margin:4px;box-shadow:0 3px 10px rgba(27,42,68,.08);padding:9px}
+  .mini-paper h4{margin:0 0 4px;font-size:9px;color:#273245;text-align:center;letter-spacing:.06em}
+  .mini-paper .p-rule{height:1px;background:#4c586b;margin:4px 0}
+  .mini-paper .p-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .mini-paper .p-cell{border:1px solid #cfd6e0;border-radius:0;min-height:20px;padding:2px 4px;font-size:7px;color:#8b96a6}
+  .mini-paper .p-tag{display:inline-block;border-radius:3px;background:#eef2f9;padding:0 4px;font-size:7px;color:#53627a;border:1px solid #d8e0ec}
+
+  .notes{display:flex;flex-direction:column;gap:7px}
+  .note{display:flex;align-items:flex-start;gap:6px;font-size:10.5px;color:var(--ink-2);line-height:1.5}
+  .note .rbadge{
+    flex:none;min-width:34px;text-align:center;font-family:var(--mono);font-size:9px;font-weight:600;
+    padding:1px 5px;border-radius:999px;border:1px solid transparent;margin-top:1px;
+  }
+  .rbadge.blue{background:var(--blue-soft);border-color:var(--blue-border);color:var(--blue-deep)}
+  .rbadge.slate{background:var(--slate-soft);border-color:#dcd6c900;color:var(--slate);border-color:#dbe2eb}
+  .rbadge.amber{background:var(--amber-soft);border-color:var(--amber-border);color:var(--amber)}
+  .note code{font-family:var(--mono);font-size:9.5px;color:#3c4a5e;background:#f2f5f9;padding:0 3px;border-radius:3px}
+
+  /* ---------- Ladder ---------- */
+  .ladder{
+    background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow-sm);
+  }
+  .ladder-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .ladder-head h3{margin:0;font-size:14px}
+  .ladder-head span{font-size:11px;color:var(--muted)}
+  .ladder-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+  .spec{
+    border:1px solid #e4e9f1;border-radius:12px;background:#fbfcfe;padding:11px 10px 10px;
+    display:flex;flex-direction:column;gap:8px;position:relative;min-height:136px;
+  }
+  .spec .shape{
+    height:46px;border:1.5px solid #98a8bf;background:linear-gradient(145deg,#eef3fb,#e2e9f4);
+    display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:#43526a;
+  }
+  .spec b{font-size:11px;line-height:1.35;color:var(--ink)}
+  .spec p{margin:0;font-size:10px;line-height:1.45;color:var(--muted)}
+  .spec .token{position:absolute;top:8px;right:8px;font-family:var(--mono);font-size:8.5px;padding:1px 5px;border-radius:999px}
+  .token.sys{background:var(--green-soft);color:var(--green);border:1px solid #cbe5d5}
+  .token.hard{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-border)}
+  .token.zero{background:var(--slate-soft);color:var(--slate);border:1px solid #d9e0e9}
+
+  /* ---------- Table ---------- */
+  .issue-card{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow-sm)}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid #edf1f6}
+  th{font-size:10.5px;font-weight:600;color:var(--muted);letter-spacing:.04em;background:#fafbfd}
+  td{font-size:11.5px;line-height:1.6;color:var(--ink-2)}
+  td:first-child{font-weight:600;color:var(--ink);white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  .vals{display:flex;flex-wrap:wrap;gap:4px}
+  .v{
+    font-family:var(--mono);font-size:9.5px;padding:1px 6px;border-radius:999px;
+    background:#f1f4f9;color:#405067;border:1px solid #dfe5ee;white-space:nowrap;
+  }
+  .v.hot{background:var(--amber-soft);border-color:var(--amber-border);color:#7a4d0d}
+  .v.sq{background:var(--slate-soft);border-color:#d9e0e9;color:#46546a}
+
+  /* ---------- Recommendation ---------- */
+  .rec{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;
+  }
+  .rec-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:17px;box-shadow:var(--shadow-sm)}
+  .rec-card h3{margin:0 0 4px;font-size:14px}
+  .rec-card > p{margin:0 0 12px;font-size:11.5px;color:var(--muted);line-height:1.6}
+  .scale{display:flex;align-items:stretch;gap:7px;margin:12px 0 10px}
+  .scale > div{
+    flex:1;border:1px solid var(--line);background:#f8fafc;padding:9px 6px;text-align:center;
+    font-family:var(--mono);font-size:10px;color:#3e4d62;
+  }
+  .scale .s0{border-radius:0;background:#eef1f6}
+  .scale .s4{border-radius:4px;background:#eef3fb}
+  .scale .s6{border-radius:6px;background:#eaf0f9}
+  .scale .s9{border-radius:9px;background:#e4ecf8}
+  .scale .s12{border-radius:12px;background:#dce7f7}
+  .scale .s999{border-radius:999px;background:#e8edf9}
+  .rec-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+  .rec-list li{display:flex;gap:9px;font-size:11.5px;line-height:1.55;color:var(--ink-2)}
+  .rec-list li b{flex:none;width:72px;color:var(--ink);font-size:11px}
+  .rule-box{background:#f8fafc;border:1px dashed #cdd8e7;border-radius:10px;padding:11px 12px;font-size:11px;color:var(--ink-2);line-height:1.65}
+  .rule-box b{color:var(--ink)}
+  .rule-box code{font-family:var(--mono);font-size:10px;background:#eef2f8;padding:1px 4px;border-radius:3px}
+
+  footer{margin-top:36px;padding-top:16px;border-top:1px solid #d5deea;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;font-size:10.5px;color:#7c899c}
+  footer code{font-family:var(--mono);font-size:10px;color:#566478}
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1080px){
+    .tier-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .ladder-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+  }
+  @media (max-width:900px){
+    .map-grid,.rec{grid-template-columns:1fr}
+    .gallery{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .tier-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .ladder-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  }
+  @media (max-width:640px){
+    .page{padding:12px 12px 44px}
+    .hero{padding:24px 20px 22px;border-radius:18px}
+    h1{font-size:28px}
+    .tier-grid{grid-template-columns:1fr}
+    .ladder-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .pc-body{grid-template-columns:1fr}
+    .wf-shell{grid-template-columns:1fr}
+    .wf-side{display:none}
+    .table-wrap{overflow-x:auto}
+    table{min-width:700px}
+  }
+  @media print{
+    body{background:#fff}
+    .page{max-width:none;padding:0}
+    .hero{box-shadow:none}
+    .filter-bar{display:none}
+    .page-card.hidden{display:flex}
+  }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <!-- ===== Hero ===== -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="eyebrow">AutoKit · UI Style Audit · v1.30.27</div>
+      <h1>一套界面，<em>几套圆角？</em></h1>
+      <p class="hero-sub">
+        同一个 AutoKit 里，<b>外壳和卡片用 11–14px 大圆角</b>，<b>按钮和输入框混着 4 / 5 / 6 / 7 / 8 / 9px</b>，
+        <b>表格、纸面、分栏和画布则是 0px 直角</b>。这不是简单的“圆 vs 方”，而是
+        <b>结构面直角 + 控件小圆角 + 容器大圆角 + 胶囊</b> 四套语言叠在一起。
+      </p>
+      <div class="stats">
+        <div class="stat"><b>1,013</b><span>ui/src 中的 border-radius 声明</span></div>
+        <div class="stat"><b>13 档</b><span>非圆形半径：3 → 16px</span></div>
+        <div class="stat"><b>6 个</b><span>语义令牌：3 / 4 / 6 / 9 / 11 / 999</span></div>
+        <div class="stat"><b>0px</b><span>工具栏、表格、纸面、画布等结构面</span></div>
+      </div>
+      <div class="hero-meta">
+        <span>扫描范围 ui/src · 539 个文件</span>
+        <span>依据 tokens.css / base.css / components.css / 各页面样式</span>
+        <span>2026-12-26</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== 1. 布局地图 ===== -->
+  <section id="map">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">01 · Layout Map</div>
+        <h2>先看一张窗口地图：哪里圆，哪里直</h2>
+        <p class="sec-desc">蓝色标注为圆角，灰色标注为直角。外壳和卡片是“悬浮圆角卡片”，进入卡片内部后，标题栏、工具栏、分栏、表格和状态栏全部回到直角。</p>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag blue">圆角族</span><span class="tag slate">直角族</span><span class="tag amber">混用点</span></div>
+    </div>
+
+    <div class="map-grid">
+      <div class="card map-card">
+        <div class="map-card-head">
+          <h3>桌面端主窗口 · 结构示意</h3>
+          <span>数值取自真实 CSS</span>
+        </div>
+        <div class="app-frame">
+          <div class="wf-shell">
+            <aside class="wf-side">
+              <span class="pin float" style="right:-5px;top:12px">12px</span>
+              <div class="wf-brand"><i></i><span>AutoKit</span></div>
+              <div class="wf-nav" style="position:relative"><i></i>标准件目录<span class="pin float" style="right:-2px;top:3px;min-width:28px;height:17px;font-size:8px">9px</span></div>
+              <div class="wf-nav sub"><i style="background:#b6c1ce"></i>器件原理图</div>
+              <div class="wf-nav sub"><i style="background:#b6c1ce"></i>线束清单</div>
+              <div class="wf-nav sub"><i style="background:#b6c1ce"></i>资料进度</div>
+              <div class="wf-nav sub"><i style="background:#b6c1ce"></i>设置</div>
+              <div class="wf-card" style="margin-top:auto;padding:7px;border-radius:9px">
+                <b style="font-size:9px">底部入口</b>
+                <span style="font-size:8px;color:#94a0b1">8px 圆角</span>
+              </div>
+            </aside>
+
+            <div class="wf-main">
+              <div class="wf-title" style="position:relative">
+                <span>标准件目录</span>
+                <div class="dots"><i></i><i></i><i></i></div>
+                <span class="pin sq float" style="right:110px;top:7px;height:17px;font-size:8px">0px</span>
+                <span class="pin float" style="right:8px;top:7px;min-width:29px;height:17px;font-size:8px">12px</span>
+              </div>
+              <div class="wf-toolbar">
+                <span class="pin sq float" style="left:7px;bottom:-9px;height:17px;font-size:8px">0px</span>
+                <div class="wf-input" style="flex:1;max-width:160px;position:relative">搜索标准件<div class="pin float" style="right:-3px;top:3px;min-width:24px;height:16px;font-size:8px">8px</div></div>
+                <div class="wf-btn pill">筛选</div>
+                <div class="wf-btn">折叠</div>
+                <div class="wf-btn primary">保存</div>
+                <span class="pin float" style="right:8px;top:11px;height:16px;font-size:8px">6–7px</span>
+              </div>
+              <div class="wf-content">
+                <div class="wf-pane-left">
+                  <div class="wf-label">左侧目录 · 直角分栏</div>
+                  <div class="wf-row head"><span>编号</span><span>类别</span><span>状态</span></div>
+                  <div class="wf-row"><span>QJ-1001</span><span>紧固</span><span>已选</span></div>
+                  <div class="wf-row"><span>DJ-701</span><span>端子</span><span>缺图</span></div>
+                  <div class="wf-row"><span>HX-0201</span><span>线束</span><span>正常</span></div>
+                  <div class="wf-row"><span>CA-01</span><span>护套</span><span>正常</span></div>
+                  <span class="pin sq" style="align-self:flex-start;margin-top:4px">表格 / 行 0px</span>
+                </div>
+                <div class="wf-pane-right">
+                  <div class="wf-label">右侧详情</div>
+                  <div class="wf-card">
+                    <b>标准件图像</b>
+                    <div style="height:48px;border-radius:4px;border:1px dashed #d5dde9;display:grid;place-items:center;font-size:8.5px;color:#98a4b5">图片区域</div>
+                  </div>
+                  <div class="wf-btns">
+                    <div class="wf-btn" style="border-radius:4px">Element 按钮 4px</div>
+                    <div class="wf-btn pill">自定义胶囊 999px</div>
+                  </div>
+                  <div style="position:relative">
+                    <div class="wf-card" style="margin-top:1px"><b>详情卡片</b>11px / 12px 大圆角</div>
+                    <span class="pin float" style="right:5px;bottom:-6px;min-width:30px;height:16px;font-size:8px">11px</span>
+                  </div>
+                </div>
+              </div>
+              <div class="wf-status">
+                <span>状态栏：贴边直角，由主卡片底部裁切</span>
+                <span class="pin sq" style="height:15px;min-width:24px;font-size:8px">0px</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:11px;font-size:10.5px;color:var(--muted)">
+          <span>外壳 <code style="font-family:var(--mono)">14px</code></span>
+          <span>· 左侧栏 / 主卡片 <code style="font-family:var(--mono)">12px</code></span>
+          <span>· 内部卡片 <code style="font-family:var(--mono)">11px</code></span>
+          <span>· 工具栏 / 分栏 / 表格 <code style="font-family:var(--mono)">0px</code></span>
+        </div>
+      </div>
+
+      <div class="card legend">
+        <h3>四种圆角语言并行</h3>
+        <div class="legend-item">
+          <div class="swatch r14">14</div>
+          <div><b>窗口外壳 · 14px</b><p><code>.shell</code> 使用 <code>--radius-window</code>；画板全屏时直接降为 <code>0</code>，退成整屏平面。</p></div>
+        </div>
+        <div class="legend-item">
+          <div class="swatch r12">12</div>
+          <div><b>悬浮卡片 · 11–12px</b><p><code>.main-col</code>、<code>Sidebar</code> 为 12px；<code>.ui-card</code> 是 11px；部分页面卡片又是 12px / 14px。</p></div>
+        </div>
+        <div class="legend-item">
+          <div class="swatch r9">9</div>
+          <div><b>交互控件 · 4–9px 混用</b><p>侧栏导航 9px、Android 下拉 9px、目录搜索 8px、图纸按钮 6–7px、模式切换 5px、Element Plus 基础按钮 4px。</p></div>
+        </div>
+        <div class="legend-item">
+          <div class="swatch r0">0</div>
+          <div><b>结构面 · 0px 直角</b><p>标题栏、工具栏、状态栏、左右分栏、表格行、数据纸面、画板画布，以及全屏画板外壳。</p></div>
+        </div>
+        <div class="legend-item">
+          <div class="swatch rpill">∞</div>
+          <div><b>胶囊与圆点 · 999px / 50%</b><p>筛选 chip、自定义 <code>.ui-btn</code>、数量徽章、状态点；但代码里同时存在 <code>999px</code>、<code>99px</code>、<code>50%</code> 三种写法。</p></div>
+        </div>
+        <div class="legend-call">
+          <b>核心判断：</b>直角并不是错，AutoKit 的“纸面 / 工程图”气质本来就依赖直角结构面；
+          真正的问题是<b>同一层级的同类控件</b>出现了 4 / 5 / 6 / 7 / 8 / 9px 六种按钮圆角，以及 10 / 11 / 12 / 14 / 16px 五种容器圆角。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 2. Tiers ===== -->
+  <section id="tiers">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">02 · Radius Tiers</div>
+        <h2>当前圆角分成五档，但每档内部不统一</h2>
+        <p class="sec-desc">下面按“圆角大小 + 承担的角色”归类。每张卡里的数值都来自真实样式，不是设计稿里的理想值。</p>
+      </div>
+    </div>
+    <div class="tier-grid">
+      <article class="tier" style="--tier-color:#526074">
+        <div class="num">TIER 01</div>
+        <h3>0px · 结构直角</h3>
+        <div class="demo" style="border-radius:0;background:#eef1f6;border-color:#ccd5e2">border-radius: 0</div>
+        <ul>
+          <li>标题栏 / 工具栏 / 状态栏</li>
+          <li>左右分栏、面板贴边</li>
+          <li>表格、表头、单元格、行</li>
+          <li>数据页 D 方案纸面</li>
+          <li>画板 / 图纸画布、全屏外壳</li>
+        </ul>
+        <p><span class="tag slate">合理直角</span> 结构面切得干净，靠 1px 边框和间距分区。</p>
+      </article>
+      <article class="tier" style="--tier-color:#6f87bd">
+        <div class="num">TIER 02</div>
+        <h3>3–4px · 微圆角</h3>
+        <div class="demo" style="border-radius:4px;background:#eef3fb;border-color:#c6d2ea">3 / 4px</div>
+        <ul>
+          <li>Element Plus 按钮 / 输入框：4px</li>
+          <li><code>--radius-xs</code>：3px</li>
+          <li>错误复制按钮 / 小徽章：3px</li>
+          <li>快捷键 Kbd：4px</li>
+          <li>纸面内标签：3–4px</li>
+        </ul>
+        <p><span class="tag blue">系统基础</span> 主要来自 Element Plus 主题映射，页面自己很少遵守。</p>
+      </article>
+      <article class="tier" style="--tier-color:#b87313">
+        <div class="num">TIER 03</div>
+        <h3>5–9px · 小中圆角（最乱）</h3>
+        <div class="demo" style="border-radius:7px;background:#fdf6e9;border-color:#e9c98f">5 / 6 / 7 / 8 / 9px</div>
+        <ul>
+          <li>5px：模式切换、只读徽章</li>
+          <li>6px：<code>.panel</code>、右键菜单项、工具按钮</li>
+          <li>7px：图纸工具栏、功能图按钮、设置按钮</li>
+          <li>8px：目录搜索、折叠按钮、替代下拉项</li>
+          <li>9px：侧栏导航、Android 原生下拉</li>
+        </ul>
+        <p><span class="tag amber">混用重灾区</span> 同样是“按钮”，可以出现 4 / 5 / 6 / 7 / 8 / 9 / 999 七种值。</p>
+      </article>
+      <article class="tier" style="--tier-color:#4a69bd">
+        <div class="num">TIER 04</div>
+        <h3>10–14px · 容器大圆角</h3>
+        <div class="demo" style="border-radius:12px;background:#e9effa;border-color:#bccbea">10 / 11 / 12 / 14px</div>
+        <ul>
+          <li>10px：右键菜单、代号册卡片</li>
+          <li>11px：<code>.ui-card</code>、底部浮动操作条</li>
+          <li>12px：主卡片、侧栏、弹窗、代号册工作台</li>
+          <li>14px：窗口外壳、部分空态图标</li>
+          <li>16px：MoreSheet 底部抽屉</li>
+        </ul>
+        <p><span class="tag blue">悬浮卡片</span> 大框架统一 12–14px，但 10/11/12 只差 1px，视觉上“像一样又不一样”。</p>
+      </article>
+      <article class="tier" style="--tier-color:#2f855a">
+        <div class="num">TIER 05</div>
+        <h3>胶囊 / 圆形 · 999px、99px、50%</h3>
+        <div class="demo" style="border-radius:999px;background:#e9f5ee;border-color:#bfdfcc;padding:0 18px">pill &amp; circle</div>
+        <ul>
+          <li><code>.ui-btn</code>、筛选 chip：999px</li>
+          <li>符号库部分胶囊：99px</li>
+          <li>状态点、圆图标、圆形按钮：50%</li>
+          <li>侧栏 / 编号计数徽章：胶囊</li>
+        </ul>
+        <p><span class="tag green">形态明确</span> 功能上没问题，但 999 与 99 是重复写法，应收敛成一个 pill 令牌。</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===== 3. Page gallery ===== -->
+  <section id="pages">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">03 · Page by Page</div>
+        <h2>具体到页面：哪些地方是圆角，哪些地方是直角</h2>
+        <p class="sec-desc">下面用真实页面结构做缩略示意。每一张卡片右侧标出该页面最明显的圆角 / 直角位置；点击上方筛选可以只看某类风格。</p>
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="filters" role="group" aria-label="按风格筛选">
+        <button class="filter active" data-filter="all">全部 <small>7</small></button>
+        <button class="filter" data-filter="mixed">圆角与直角混用 <small>6</small></button>
+        <button class="filter" data-filter="rounded">圆角为主 <small>1</small></button>
+        <button class="filter" data-filter="square">直角为主 <small>1</small></button>
+      </div>
+      <span class="filter-note" id="filterNote">当前显示全部 7 个页面区域</span>
+    </div>
+
+    <div class="gallery" id="gallery">
+
+      <!-- 标准件目录 -->
+      <article class="page-card" data-kind="mixed">
+        <div class="pc-head">
+          <div><h3>标准件目录</h3><p>三栏工作台 · 搜索、筛选、左右栏与详情图</p></div>
+          <span class="tag amber">混用</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini">
+            <div class="mini-inner">
+              <div class="mini-top">
+                <div class="msearch">搜索编号 / 名称</div>
+                <div class="mtoggle">目录</div>
+                <div class="mchip">全部</div>
+                <div class="mchip">缺图</div>
+              </div>
+              <div class="mini-cols">
+                <div class="mini-col">
+                  <div class="mini-line head">编号</div>
+                  <div class="mini-line">QJ-1001</div>
+                  <div class="mini-line">DJ-701</div>
+                  <div class="mini-line">HX-0201</div>
+                </div>
+                <div class="mini-col">
+                  <div class="mini-card"><b>标准件详情</b>图像与规格信息</div>
+                  <div style="display:flex;gap:4px;margin-top:4px">
+                    <span class="mini-btn">编辑</span>
+                    <span class="mini-btn ep">保存</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="mini-note">左栏 / 中栏 / 右栏均为 0px 直角分栏</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge blue">8px</span><span>顶部搜索框 <code>.catalog-search</code> 固定 8px；Android 下宽度压到 177px，圆角不变。</span></div>
+            <div class="note"><span class="rbadge blue">8px</span><span>目录 / 详情折叠按钮 <code>.pane-toggle</code> 8px。</span></div>
+            <div class="note"><span class="rbadge blue">999</span><span>筛选 chip <code>.cat</code> 胶囊，数量角标也是 pill。</span></div>
+            <div class="note"><span class="rbadge slate">0px</span><span><code>.b-left</code> / <code>.b-right</code> 分栏背景直接贴边，不用圆角。</span></div>
+            <div class="note"><span class="rbadge amber">11–12px</span><span>详情卡片 / 页面外层容器回到 11–12px 大圆角。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 资料进度 -->
+      <article class="page-card" data-kind="mixed">
+        <div class="pc-head">
+          <div><h3>资料进度 / 覆盖度</h3><p>卡片列表 + 清单 + 底部浮动操作条</p></div>
+          <span class="tag amber">混用</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini">
+            <div class="mini-inner">
+              <div class="mini-top">
+                <span class="mini-btn">刷新</span>
+                <span class="mini-btn">分组</span>
+                <span style="margin-left:auto;font-size:7.5px;color:#8e99aa">12 / 42 已覆盖</span>
+              </div>
+              <div class="mini-cols">
+                <div class="mini-col">
+                  <div class="mini-card" style="border-radius:11px"><b>BOM 清单</b>已覆盖 18 项</div>
+                  <div class="mini-card" style="border-radius:11px;margin-top:4px"><b>线束数据</b>已覆盖 6 项</div>
+                </div>
+                <div class="mini-col">
+                  <div class="mini-line head">编号</div>
+                  <div class="mini-line">QJ-1001</div>
+                  <div class="mini-line">DJ-701</div>
+                  <div class="mini-line">CA-01</div>
+                </div>
+              </div>
+              <div style="height:22px;background:#fff;border-top:1px solid #edf0f4;display:flex;align-items:center;justify-content:center">
+                <span style="height:16px;border-radius:11px;background:#fff;border:1px solid #dbe2ec;box-shadow:0 2px 7px rgba(27,42,68,.14);display:inline-flex;align-items:center;padding:0 7px;font-size:7px;color:#5d6a7c">已选 3 项 · 操作条 11px</span>
+              </div>
+            </div>
+            <div class="mini-note">卡片 11px · 按钮 6px · 清单 0px · 浮条 11px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge blue">11px</span><span><code>.ui-card</code> 与底部 <code>.selbar</code> 都是 11px，属于当前 token 的 <code>--radius-xl</code>。</span></div>
+            <div class="note"><span class="rbadge blue">6px</span><span>工具按钮 <code>.hbtn</code> / <code>.sbtn</code> 6px。</span></div>
+            <div class="note"><span class="rbadge slate">0px</span><span>中间清单与分组树行保持直角，仅靠细分隔线区分。</span></div>
+            <div class="note"><span class="rbadge amber">6px vs 11px</span><span>同页的按钮与卡片相差近一倍，看起来是两套组件库。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 代号册 / 设置 -->
+      <article class="page-card" data-kind="mixed">
+        <div class="pc-head">
+          <div><h3>设置 / 代号册</h3><p>左侧册列表 + 右侧表格 + （Android）胶囊导航</p></div>
+          <span class="tag amber">混用</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini">
+            <div class="mini-inner">
+              <div class="mini-top">
+                <div class="mchip">端子代号</div>
+                <div class="mchip" style="background:#fff;color:#5d6a7c;border-color:#dbe2ec">线束代号</div>
+                <div class="mchip" style="background:#fff;color:#5d6a7c;border-color:#dbe2ec">接插件</div>
+              </div>
+              <div class="mini-cols">
+                <div class="mini-col">
+                  <div class="mini-card" style="border-radius:10px"><b>YX</b>端子代号册</div>
+                  <div class="mini-card" style="border-radius:10px;margin-top:4px"><b>JL</b>吉利代号册</div>
+                </div>
+                <div class="mini-col">
+                  <div class="mini-line head">代号</div>
+                  <div class="mini-line">A01</div>
+                  <div class="mini-line">A02</div>
+                  <div class="mini-line">B12</div>
+                </div>
+              </div>
+            </div>
+            <div class="mini-note">工作台 12px · 册卡片 10px · 搜索 6px · 表格 0px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge blue">12px</span><span><code>CodebookWorkbench</code> 外层工作台 12px；<code>CodebookRail</code> 册卡片 10px。</span></div>
+            <div class="note"><span class="rbadge blue">6px</span><span>轨道搜索框 6px；标题输入框 6px；描述/次输入框 5px。</span></div>
+            <div class="note"><span class="rbadge blue">999</span><span>Android 顶部横向胶囊导航 999px。</span></div>
+            <div class="note"><span class="rbadge slate">0px</span><span>代号表格本体、表头、单元格 0px。</span></div>
+            <div class="note"><span class="rbadge amber">5 / 6 / 10 / 12</span><span>同一工作台内出现四档半径，是“圆角不统一”最直观的页面之一。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 图纸工作台 -->
+      <article class="page-card" data-kind="mixed">
+        <div class="pc-head">
+          <div><h3>图纸 · 原理 / 接线 / 线束 / 出图</h3><p>顶部工具栏 + 画布 + 属性面板 + 右键菜单</p></div>
+          <span class="tag amber">混用</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini" style="background:#dfe6f0;border-color:#ccd6e4">
+            <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:4px">
+              <span class="mini-btn" style="border-radius:5px;background:#fff;color:#324e9a;border-color:#c7d3f0;font-weight:600">原理图</span>
+              <span class="mini-btn" style="border-radius:5px">接线图</span>
+              <span class="mini-btn" style="border-radius:6px">工具</span>
+              <span class="mini-btn" style="border-radius:7px">线束图</span>
+            </div>
+            <div style="flex:1;border-radius:0;background:#fff;border:1px solid #d7dfea;position:relative;min-height:100px;overflow:hidden">
+              <div style="position:absolute;inset:9px;border:1px dashed #cbd5e3;border-radius:0"></div>
+              <div style="position:absolute;left:15px;top:16px;width:38px;height:24px;border:1px solid #9babc3;border-radius:0;background:#f8fafc"></div>
+              <div style="position:absolute;left:72px;top:28px;width:64px;height:1px;background:#4a69bd"></div>
+              <div style="position:absolute;right:12px;bottom:9px;font-size:7px;color:#94a0b1">画布 0px</div>
+            </div>
+            <div class="mini-note" style="color:#7a8799">工具栏 0px · 模式切换 5px · 工具按钮 6/7px · 画布 0px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge slate">0px</span><span>画布、图纸纸面、左右面板贴边分栏，以及全屏画板时的外壳（<code>.shell.is-board-full</code>）。</span></div>
+            <div class="note"><span class="rbadge blue">5px</span><span>原理图模式切换 <code>.mode-switch button</code> 5px。</span></div>
+            <div class="note"><span class="rbadge blue">6px</span><span><code>.tool-btn</code>、<code>.panel</code>、属性面板 6px。</span></div>
+            <div class="note"><span class="rbadge blue">7px</span><span>线束图 <code>.tb-btn</code>、功能接口图 <code>.fn-btn</code> 7px。</span></div>
+            <div class="note"><span class="rbadge amber">10 / 6</span><span>右键菜单外框 10px、菜单项 6px；菜单是圆角，画布是直角。</span></div>
+            <div class="note"><span class="rbadge blue">9px</span><span>Android 端原生 select 与 ElSelect 统一 9px，和桌面工具栏按钮又不同。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 器件 / 线束清单 -->
+      <article class="page-card" data-kind="mixed">
+        <div class="pc-head">
+          <div><h3>器件 / 线束清单</h3><p>左侧列表 + 右侧编辑面板 + 标签/状态点</p></div>
+          <span class="tag amber">混用</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini">
+            <div class="mini-inner">
+              <div class="mini-top">
+                <div class="msearch" style="border-radius:6px">搜索器件</div>
+                <div class="mchip">全部</div>
+              </div>
+              <div class="mini-cols">
+                <div class="mini-col">
+                  <div class="mini-line" style="border-radius:7px 7px 0 0;background:#eef2f9;padding:0 4px;color:#324e9a;font-weight:600">BAT1 · 蓄电池</div>
+                  <div class="mini-line">F01 · 保险丝</div>
+                  <div class="mini-line">K01 · 继电器</div>
+                </div>
+                <div class="mini-col">
+                  <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                    <span style="width:7px;height:7px;border-radius:50%;background:#2f855a"></span>
+                    <span style="font-size:7.5px;color:#5e6b7d">正常</span>
+                    <span style="margin-left:auto;font-size:7px;color:#95a0b0">状态点 50%</span>
+                  </div>
+                  <div class="mini-card" style="border-radius:9px"><b>器件信息</b>名称 / 型号 / 位置</div>
+                  <div style="display:flex;gap:4px;margin-top:4px">
+                    <span class="mini-btn">保存</span>
+                    <span class="mini-btn ep">应用</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="mini-note">列表 0px · 选中条 7px 顶角 · 卡片 9px · 按钮 4/6px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge blue">9px</span><span><code>DeviceView</code> 部分控件 / 卡片 9px；与侧栏导航同值。</span></div>
+            <div class="note"><span class="rbadge blue">6 / 5px</span><span>卡片与次级按钮 6px / 5px 并存。</span></div>
+            <div class="note"><span class="rbadge blue">7px</span><span>选中条目顶部圆角 <code>7px 7px 0 0</code>，做成“页签”形态。</span></div>
+            <div class="note"><span class="rbadge blue">999</span><span>标签、状态胶囊 999px；状态点为 50%。</span></div>
+            <div class="note"><span class="rbadge slate">0px</span><span>列表行本体仍为直角，只有选中项加顶角。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 数据页 / 纸面 -->
+      <article class="page-card" data-kind="square">
+        <div class="pc-head">
+          <div><h3>数据页 / 模板 · D 方案纸面</h3><p>“页面渲染 = PDF 纸面”，最彻底的直角体系</p></div>
+          <span class="tag slate">直角为主</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini" style="background:#dfe6ef;border-color:#ccd6e4">
+            <div class="mini-paper">
+              <h4>零件检查记录表</h4>
+              <div class="p-rule"></div>
+              <div class="p-grid">
+                <div class="p-cell">名称：支架</div>
+                <div class="p-cell">编号：QJ-1001</div>
+                <div class="p-cell">数量：2</div>
+                <div class="p-cell">状态：<span class="p-tag">已校对</span></div>
+              </div>
+              <div class="p-rule" style="opacity:.5"></div>
+              <div style="display:flex;justify-content:space-between;font-size:7px;color:#8f9aaa">
+                <span>表头 / 单元格：0px</span><span>标签：3px</span>
+              </div>
+            </div>
+            <div class="mini-note" style="color:#7c899c">纸面 0px · 表格 0px · 内部小控件 3–5px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge slate">0px</span><span><code>data-sheet-d.css</code> 与 <code>paper-workspace.css</code> 中大量 <code>border-radius:0</code>：纸张、表格、分区线全部直角。</span></div>
+            <div class="note"><span class="rbadge slate">0px</span><span>页面模式下的 <code>.dw-paper.entry-paper.sheet</code> 与打印纸面共用 D 方案样式。</span></div>
+            <div class="note"><span class="rbadge blue">3–5px</span><span>标签、按钮、输入框保留 3 / 4 / 5px 微圆角，属于“纸面内的小控件”。</span></div>
+            <div class="note"><span class="rbadge blue">4px</span><span><code>--radius-sm</code> 与 <code>--radius-xl</code> 在 D 方案中被覆写为 4px，和主界面的 4 / 11px 不同。</span></div>
+            <div class="note"><span class="rbadge green">风格统一</span><span>这是最自洽的一套：直角是明确选择，不是遗漏。</span></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Android 覆盖层 -->
+      <article class="page-card" data-kind="rounded">
+        <div class="pc-head">
+          <div><h3>Android 平板 · 系统化覆盖层</h3><p>下拉、弹层、底部抽屉、胶囊导航</p></div>
+          <span class="tag blue">圆角为主</span>
+        </div>
+        <div class="pc-body">
+          <div class="mini" style="background:#e6ecf4;border-color:#d2dce9">
+            <div class="mini-inner" style="border-radius:8px">
+              <div class="mini-top" style="height:29px">
+                <div class="mchip" style="height:21px;padding:0 9px;border-radius:999px">全部</div>
+                <div class="mchip" style="height:21px;padding:0 9px;border-radius:999px;background:#fff;color:#5d6a7c;border-color:#dbe2ec">端子</div>
+                <div style="flex:1;height:21px;border-radius:9px;border:1px solid #d5dde8;background:#fff;display:flex;align-items:center;padding:0 7px;font-size:7.5px;color:#6f7b8c">选择代号册</div>
+              </div>
+              <div style="padding:5px;display:flex;flex-direction:column;gap:4px">
+                <div style="border:1px solid #d5dde8;background:#fff;border-radius:9px;height:22px;display:flex;align-items:center;padding:0 7px;font-size:7.5px;color:#5d6a7c">当前下拉框 9px</div>
+                <div style="border:1px solid #d5dde8;background:#fff;border-radius:10px;height:20px;display:flex;align-items:center;padding:0 7px;font-size:7.5px;color:#5d6a7c">下拉弹层 10px</div>
+                <div style="border:1px solid #d5dde8;background:#f8fafc;border-radius:12px;padding:4px 7px">
+                  <div style="background:#fff;border-radius:8px;height:18px;display:flex;align-items:center;padding:0 6px;font-size:7.5px;color:#3e4d62;border:1px solid #e3e8f0">替代下拉面板 12px · 选项 8px</div>
+                </div>
+              </div>
+            </div>
+            <div class="mini-note">原生 select 9px · popper 10px · asel 12/8px · 导航 999px</div>
+          </div>
+          <div class="notes">
+            <div class="note"><span class="rbadge blue">9px</span><span><code>html.is-android select</code> 与 <code>.el-select__wrapper</code> 强制 9px。</span></div>
+            <div class="note"><span class="rbadge blue">10px</span><span><code>.el-popper.is-light</code> 10px。</span></div>
+            <div class="note"><span class="rbadge blue">12 / 8px</span><span>自绘替代下拉 <code>.asel-panel</code> 12px，选项 <code>.asel-item</code> 8px。</span></div>
+            <div class="note"><span class="rbadge blue">999px</span><span>设置页顶部横向胶囊导航；<code>.ui-btn</code> 同为胶囊。</span></div>
+            <div class="note"><span class="rbadge blue">16px</span><span>底部 <code>MoreSheet</code> 顶部圆角 16px，是全局最大的圆角值。</span></div>
+            <div class="note"><span class="rbadge amber">9 / 10 / 12 / 16</span><span>Android 已经形成一套“浅色圆角体系”，但与桌面端 4–8px 控件并不对齐。</span></div>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ===== 4. Ladder ===== -->
+  <section id="ladder">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">04 · Value Ladder</div>
+        <h2>把代码里出现的圆角值全部摊开</h2>
+        <p class="sec-desc">绿色 = 已进入 tokens.css 的语义令牌；橙色 = 页面里硬编码；灰色 = 结构直角。注意同一语义经常同时存在令牌和硬编码两种写法。</p>
+      </div>
+    </div>
+    <div class="ladder">
+      <div class="ladder-head">
+        <h3>半径阶梯 · 0px → 16px → 胶囊</h3>
+        <span>非圆形共 13 档：0 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 14 / 16</span>
+      </div>
+      <div class="ladder-grid">
+        <div class="spec">
+          <span class="token zero">结构</span>
+          <div class="shape" style="border-radius:0">0px</div>
+          <b>结构直角</b>
+          <p>顶栏、工具栏、状态栏、分栏、表格、纸面、画布、全屏外壳</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:3px">3px</div>
+          <b><code>--radius-xs</code></b>
+          <p>错误复制按钮、小徽章、纸面标签</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:4px">4px</div>
+          <b><code>--radius-sm</code></b>
+          <p>Element Plus 基础按钮 / 输入框；Kbd 键帽</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">硬编码</span>
+          <div class="shape" style="border-radius:5px">5px</div>
+          <b>5px</b>
+          <p>模式切换按钮、只读徽章、描述输入框</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:6px">6px</div>
+          <b><code>--radius-md</code></b>
+          <p><code>.panel</code>、右键菜单项、图纸工具按钮</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">硬编码</span>
+          <div class="shape" style="border-radius:7px">7px</div>
+          <b>7px</b>
+          <p>线束图工具栏、功能图按钮、设置按钮</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">硬编码</span>
+          <div class="shape" style="border-radius:8px">8px</div>
+          <b>8px</b>
+          <p>目录搜索、折叠按钮、侧栏品牌块、Android 选项</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:9px">9px</div>
+          <b><code>--radius-lg</code></b>
+          <p>侧栏导航、Android 原生下拉 / ElSelect 包装器</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">硬编码</span>
+          <div class="shape" style="border-radius:10px">10px</div>
+          <b>10px</b>
+          <p>右键菜单外框、代号册卡片、Android popper</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:11px">11px</div>
+          <b><code>--radius-xl</code></b>
+          <p><code>.ui-card</code>、底部浮动操作条</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:12px">12px</div>
+          <b><code>--radius-card</code></b>
+          <p>主卡片、侧栏、弹窗、代号册工作台；另有大量硬编码 12px</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">token</span>
+          <div class="shape" style="border-radius:14px">14px</div>
+          <b><code>--radius-window</code></b>
+          <p>应用外壳；以及少量空态图标 / 弹窗</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">硬编码</span>
+          <div class="shape" style="border-radius:16px">16px</div>
+          <b>16px</b>
+          <p>MoreSheet 底部抽屉顶部两角</p>
+        </div>
+        <div class="spec">
+          <span class="token hard">混用</span>
+          <div class="shape" style="border-radius:999px;padding:0 12px">pill</div>
+          <b>999px / 99px</b>
+          <p>按钮、筛选 chip、计数徽章；符号库部分用 99px</p>
+        </div>
+        <div class="spec">
+          <span class="token sys">几何</span>
+          <div class="shape" style="border-radius:50%;width:46px;margin:0 auto">50%</div>
+          <b>50%</b>
+          <p>状态点、圆形图标按钮、头像 / 指示器</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 5. Issues ===== -->
+  <section id="issues">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">05 · Inconsistencies</div>
+        <h2>真正需要收口的 5 个混用点</h2>
+        <p class="sec-desc">不是主张“全部改圆”或“全部改方”，而是同类元素应该讲同一种圆角语言。下面按影响面排序。</p>
+      </div>
+    </div>
+    <div class="issue-card table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:130px">层级</th>
+            <th style="width:240px">当前出现的值</th>
+            <th>真实位置</th>
+            <th style="width:230px">判断</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>按钮 / 工具栏</td>
+            <td>
+              <div class="vals">
+                <span class="v">4px</span><span class="v hot">5px</span><span class="v">6px</span><span class="v hot">7px</span><span class="v hot">8px</span><span class="v">9px</span><span class="v">999px</span>
+              </div>
+            </td>
+            <td>ElButton 4px；原理图模式切换 5px；<code>.tool-btn</code> 6px；<code>.tb-btn</code> / <code>.fn-btn</code> 7px；<code>.pane-toggle</code> 8px；部分导航 / 控件 9px；<code>.ui-btn</code> 999px。</td>
+            <td><span class="tag amber">最明显</span> 同为 26–32px 高的小按钮，出现 7 种轮廓。</td>
+          </tr>
+          <tr>
+            <td>输入框 / 下拉</td>
+            <td>
+              <div class="vals">
+                <span class="v">4px</span><span class="v hot">6px</span><span class="v hot">8px</span><span class="v">9px</span>
+              </div>
+            </td>
+            <td>Element Plus 输入框 4px；代号册轨道搜索 6px；标准件目录搜索 8px；Android 原生 select / ElSelect 9px；自绘 asel 选项 8px。</td>
+            <td><span class="tag amber">跨端差异</span> 同一搜索 / 选择动作在不同页面换了 4 种边框。</td>
+          </tr>
+          <tr>
+            <td>卡片 / 弹层 / 容器</td>
+            <td>
+              <div class="vals">
+                <span class="v">6px</span><span class="v hot">10px</span><span class="v">11px</span><span class="v">12px</span><span class="v">14px</span><span class="v hot">16px</span>
+              </div>
+            </td>
+            <td><code>.panel</code> 6px；右键菜单 / 代号册卡片 10px；<code>.ui-card</code> 11px；主卡片 / 侧栏 / 弹窗 12px；外壳 14px；MoreSheet 16px。</td>
+            <td><span class="tag blue">层级过密</span> 10 / 11 / 12 只差 1px，却分属不同组件来源。</td>
+          </tr>
+          <tr>
+            <td>同一圆角两种写法</td>
+            <td>
+              <div class="vals">
+                <span class="v hot">999px vs 99px</span><span class="v hot">var(--radius-md) vs 6px</span><span class="v hot">11px vs 12px</span>
+              </div>
+            </td>
+            <td>大部分胶囊写 999px，<code>SymbolLibraryView.css</code> 写 99px；组件中同时散落 <code>var(--radius-*)</code> 和硬编码 4/5/6/7/8/9/10/11/12px。</td>
+            <td><span class="tag red">维护风险</span> 改 tokens 改不到硬编码，视觉会继续漂移。</td>
+          </tr>
+          <tr>
+            <td>直角面边界</td>
+            <td>
+              <div class="vals">
+                <span class="v sq">0px 合理</span><span class="v hot">圆角里嵌直角</span>
+              </div>
+            </td>
+            <td>工具栏、状态栏被主卡片的 12px 圆角裁切，本身是 0px；分栏、表格、纸面、画布也全是 0px；但部分卡片 / 弹窗内部又用 0px 表格贴着 12px 容器。</td>
+            <td><span class="tag slate">设计选择</span> 直角本身统一，需明确“结构面 0px”的规则，避免被当成漏改。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== 6. Recommendation ===== -->
+  <section id="recommend">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">06 · Suggested System</div>
+        <h2>建议：保留“直角 + 五档圆角”，把中间值收敛掉</h2>
+        <p class="sec-desc">AutoKit 的 UI 同时承担“桌面工具、工程图、纸面表单、平板触控”四种气质，不需要强行全圆角。建议按角色固定 1 套 6 档规则。</p>
+      </div>
+    </div>
+
+    <div class="rec">
+      <div class="rec-card">
+        <h3>一套可执行的半径表</h3>
+        <p>保留直角作为结构面，把 5 / 7 / 8 / 10 / 11 / 16 按语义映射到最近的档位；胶囊只保留一个写法。</p>
+        <div class="scale">
+          <div class="s0"><b>0</b><br>结构</div>
+          <div class="s4"><b>4</b><br>小控件</div>
+          <div class="s6"><b>6</b><br>面板</div>
+          <div class="s9"><b>9</b><br>导航</div>
+          <div class="s12"><b>12</b><br>卡片</div>
+          <div class="s999"><b>999</b><br>胶囊</div>
+        </div>
+        <ul class="rec-list">
+          <li><b>0px</b><span>标题栏、工具栏、状态栏、左右分栏、表格 / 行、数据纸面、画板画布、全屏画板外壳。</span></li>
+          <li><b>4px</b><span>高密度表单控件：按钮、输入框、下拉、标签；合并现有 3 / 4 / 5px 的小控件。</span></li>
+          <li><b>6px</b><span>内部面板与菜单项：<code>.panel</code>、右键菜单项、图纸工具按钮、卡片内分组；合并现有 6 / 7px。</span></li>
+          <li><b>9px</b><span>导航与大控件：侧栏导航、Android 下拉、目录搜索、折叠按钮；合并现有 8 / 9px。</span></li>
+          <li><b>12px</b><span>所有卡片 / 弹窗 / 抽屉：<code>.ui-card</code> 11px、主卡片 / 侧栏 12px、代号册工作台、MoreSheet 16px 统一到 12px（外壳仍保留 14px）。</span></li>
+          <li><b>999px</b><span>只给胶囊按钮、筛选 chip、计数徽章；清理 99px，圆形仍用 50%。</span></li>
+        </ul>
+      </div>
+      <div class="rec-card">
+        <h3>落地顺序（不改布局，只改观感）</h3>
+        <p>先清重复写法，再按页面替换硬编码，避免一次性改动全部页面导致视觉回归。</p>
+        <div class="rule-box" style="margin-bottom:10px">
+          <b>第一步 · 补令牌：</b>在 <code>tokens.css</code> 明确 <code>--radius-control:4px</code>、<code>--radius-panel:6px</code>、<code>--radius-nav:9px</code>、<code>--radius-card:12px</code>，并保留 <code>--radius-window:14px</code>、<code>--radius-pill:999px</code>。<br>
+          <b>第二步 · 清硬编码：</b>把 <code>5 / 7 / 8 / 10 / 11 / 16px</code> 按上表映射，优先处理 <code>views/*.vue</code> 和 <code>components/**/*.vue</code>。<br>
+          <b>第三步 · 分清边界：</b>在样式注释里写死“结构面 0px / 纸面 0px”；D 方案纸面保持独立，不强行套主界面圆角。
+        </div>
+        <div class="rule-box">
+          <b>验收口径：</b>同一类组件（按钮、搜索框、下拉、卡片、弹窗）在桌面端与 Android 端只允许出现表中对应的一档；<code>grep -R "border-radius" ui/src</code> 不再出现未登记的硬编码中间值。
+        </div>
+        <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">
+          <span class="tag slate">直角 = 结构面</span>
+          <span class="tag blue">圆角 = 交互容器</span>
+          <span class="tag green">胶囊 = 选中 / 状态</span>
+          <span class="tag amber">中间值 = 待收口</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>AutoKit UI 圆角审计 · 基于 <code>ui/src</code> 539 个文件中的 1,013 条 <code>border-radius</code> 声明</span>
+    <span>关键文件：<code>tokens.css</code> / <code>base.css</code> / <code>components.css</code> / <code>App.vue</code> / <code>data-sheet-d.css</code> / <code>paper-workspace.css</code></span>
+  </footer>
+</main>
+
+<script>
+  (function(){
+    const filters = Array.from(document.querySelectorAll('.filter'));
+    const cards = Array.from(document.querySelectorAll('.page-card'));
+    const note = document.getElementById('filterNote');
+
+    function applyFilter(kind){
+      let visible = 0;
+      cards.forEach(card => {
+        const show = kind === 'all' || card.dataset.kind === kind;
+        card.classList.toggle('hidden', !show);
+        if (show) visible += 1;
+      });
+      const label = kind === 'all' ? '全部' : filters.find(f => f.dataset.filter === kind).textContent.replace(/\s*\d+\s*$/, '').trim();
+      note.textContent = '当前显示' + (kind === 'all' ? '全部 ' : '「' + label + '」') + visible + ' 个页面区域';
+      filters.forEach(f => f.classList.toggle('active', f.dataset.filter === kind));
+    }
+
+    filters.forEach(btn => {
+      btn.addEventListener('click', () => applyFilter(btn.dataset.filter));
+    });
+  })();
+</script>
+</body>
+</html>
