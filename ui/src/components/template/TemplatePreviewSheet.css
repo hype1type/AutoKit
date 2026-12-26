@@ -14,7 +14,7 @@
   border-radius: var(--radius-panel);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 /* 排版预览弹窗里块之间的拖宽手柄：平时不露出来，hover / 拖动才亮强调色 */
@@ -270,7 +270,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
 
 .add-field:hover:not(:disabled),
@@ -303,7 +303,7 @@
   border-radius: var(--radius-panel);
   background: var(--dw-panel);
   cursor: pointer;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .tblock:hover {

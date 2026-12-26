@@ -17,7 +17,7 @@
   font-weight: var(--font-weight-semibold);
   line-height: 1;
   vertical-align: -2px;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .dw-tpl-link:hover {

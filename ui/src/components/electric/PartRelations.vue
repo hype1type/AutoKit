@@ -185,7 +185,7 @@ function countOf(kind: string): number {
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
 .rel-row:hover {

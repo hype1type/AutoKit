@@ -152,7 +152,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   font-size: var(--font-size-xs);
   flex: none;
   opacity: 0.72;
-  transition: transform 0.12s ease;
+  transition: transform var(--transition-fast);
 }
 
 .caret.folded {

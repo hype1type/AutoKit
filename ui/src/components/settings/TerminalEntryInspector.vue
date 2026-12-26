@@ -319,7 +319,7 @@ defineExpose({ commitAlias, focusCode })
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface);
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .chips-edit:focus-within {

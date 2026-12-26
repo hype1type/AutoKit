@@ -552,7 +552,7 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
 .btn:hover {

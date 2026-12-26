@@ -130,7 +130,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .a-usage-row:hover {

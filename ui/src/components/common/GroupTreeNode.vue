@@ -298,7 +298,7 @@ function nameTip(): string {
   border-radius: var(--radius-micro);
   cursor: pointer;
   color: var(--muted);
-  transition: transform 0.14s ease, background-color 0.12s linear, color 0.12s linear;
+  transition: transform 0.14s ease, background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .group-head .caret svg {

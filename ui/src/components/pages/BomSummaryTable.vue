@@ -65,7 +65,7 @@ const props = defineProps<{
   min-height: 38px;
   font-size: var(--font-size-sm);
   border-top: 1px solid var(--b-line, var(--border));
-  transition: background 0.12s ease;
+  transition: background var(--transition-fast);
 }
 
 /* 第一行是表头：不画上边框，用面板色和数据行区分 */

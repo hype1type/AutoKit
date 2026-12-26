@@ -165,7 +165,7 @@ text {
   cursor: pointer;
 }
 .edge-line {
-  transition: opacity 0.12s ease, stroke-width 0.12s ease;
+  transition: opacity var(--transition-fast), stroke-width var(--transition-fast);
 }
 .interactive:hover .edge-line {
   stroke-width: 2.4;

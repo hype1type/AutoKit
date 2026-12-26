@@ -507,7 +507,7 @@ async function submit(): Promise<void> {
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .code-trigger.has-code {

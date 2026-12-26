@@ -179,7 +179,7 @@
   font-size: 10.8px;
   color: var(--dw-text);
   min-width: 0;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .inp:focus-within {
@@ -293,7 +293,7 @@
   padding: 2px;
   display: flex;
   align-items: center;
-  transition: background 0.12s;
+  transition: background var(--transition-fast);
 }
 
 .switch i {
@@ -302,7 +302,7 @@
   border-radius: 50%;
   background: var(--dw-panel);
   display: block;
-  transition: transform 0.12s;
+  transition: transform var(--transition-fast);
   box-shadow: var(--shadow-sm);
 }
 
@@ -449,7 +449,7 @@
   border-radius: var(--radius-control);
   background: var(--dw-panel);
   color: var(--dw-muted);
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
 
 .reload-btn svg {

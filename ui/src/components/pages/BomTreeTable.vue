@@ -154,7 +154,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   padding: 0 10px;
   border-top: 1px solid var(--b-line, var(--border));
   font-size: var(--font-size-sm);
-  transition: background 0.12s ease;
+  transition: background var(--transition-fast);
 }
 
 .tree.has-tag .trow {

@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
   color: var(--b-faint, var(--muted));
   font-size: inherit;
   opacity: 0.72;
-  transition: opacity 0.12s ease, color 0.12s ease;
+  transition: opacity var(--transition-fast), color var(--transition-fast);
   white-space: nowrap;
   min-width: 0;
 }

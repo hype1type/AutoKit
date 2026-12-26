@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--panel);
-  transition: border-color 0.12s;
+  transition: border-color var(--transition-fast);
 }
 .ss-box.focused {
   border-color: var(--accent);

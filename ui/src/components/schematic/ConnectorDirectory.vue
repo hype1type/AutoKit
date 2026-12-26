@@ -274,7 +274,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   cursor: pointer;
   color: var(--text);
   font-family: inherit;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 .dir-item:hover {
   background: var(--panel);

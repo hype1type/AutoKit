@@ -294,7 +294,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
 .ready-card:hover {
@@ -514,7 +514,7 @@ div.ready-card {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .a-conn:hover {

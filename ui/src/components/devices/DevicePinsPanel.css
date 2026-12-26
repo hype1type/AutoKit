@@ -104,7 +104,7 @@
   font-size: var(--font-size-xs);
   line-height: 1.35;
   cursor: pointer;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 .a-conn-pill:hover {
   border-color: var(--color-accent);
@@ -362,7 +362,7 @@
   font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 .btn:hover:not(:disabled) {
   border-color: var(--color-border);

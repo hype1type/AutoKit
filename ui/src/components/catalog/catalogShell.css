@@ -146,7 +146,7 @@ html.is-android .catalog-search {
   font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.12s linear, color 0.12s linear, border-color 0.12s linear;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .cat b {

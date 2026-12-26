@@ -172,7 +172,7 @@ const availableSeries = computed(
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .cat:hover {
@@ -251,7 +251,7 @@ const availableSeries = computed(
   font: inherit;
   font-size: var(--font-size-xs);
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s, color 0.12s, opacity 0.12s;
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
 }
 
 .chip:hover {

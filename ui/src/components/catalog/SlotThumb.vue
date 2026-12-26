@@ -93,8 +93,8 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
   cursor: pointer;
   transition:
-    border-color 0.12s linear,
-    box-shadow 0.12s linear;
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .thumb:hover {

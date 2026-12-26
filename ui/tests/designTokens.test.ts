@@ -46,6 +46,8 @@ describe('UI 设计令牌守卫', () => {
     expect(tokens).toContain('--font-weight-semibold: 600')
     expect(tokens).toContain('--font-weight-bold: 700')
     expect(tokens).toContain('--line-height-ui: 1.5')
+    expect(tokens).toContain('--transition-fast: 120ms ease')
+    expect(tokens).toContain('--transition-base: 160ms ease')
     expect(tokens).toMatch(/html\.is-android\s*\{[^}]*--control-h-xl:\s*36px/s)
   })
 
@@ -84,6 +86,24 @@ describe('UI 设计令牌守卫', () => {
       for (const match of css.matchAll(/font-weight\s*:\s*([^;}]+)/g)) {
         const value = match[1].replace(/!important/g, '').trim()
         if (/^(?:400|500|600|700)$/.test(value)) bad.push(`${rel}: font-weight: ${value}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('主界面过渡时长使用令牌', () => {
+    const bad: string[] = []
+    const paperFiles = new Set([
+      'styles/data-sheet-d.css',
+      'styles/paper-workspace.css',
+      'ui/harnessBoard/sheetStyle.ts',
+    ])
+    for (const file of walk(srcRoot)) {
+      const rel = relative(srcRoot, file).replaceAll('\\', '/')
+      if (paperFiles.has(rel)) continue
+      const css = readFileSync(file, 'utf8')
+      for (const match of css.matchAll(/transition(?:-duration)?\s*:\s*([^;}]+)/g)) {
+        if (/(?<![\w.])0\.12s(?![\w.])/.test(match[1])) bad.push(`${rel}: transition: ${match[1].trim()}`)
       }
     }
     expect(bad).toEqual([])

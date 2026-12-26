@@ -146,7 +146,7 @@ function footText(part: PartRow): string {
   background: var(--panel);
   padding: 9px;
   cursor: pointer;
-  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s, transform 0.12s;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
   min-width: 0;
   display: flex;
   flex-direction: column;

@@ -485,8 +485,8 @@ html.is-android .vtabs {
   cursor: pointer;
   flex: none;
   transition:
-    background-color 0.12s linear,
-    color 0.12s linear;
+    background-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .btab em {

@@ -374,9 +374,9 @@ const moreActions = computed<ToolbarAction[]>(() => {
   white-space: nowrap;
   cursor: pointer;
   transition:
-    border-color var(--transition-fast, 0.12s ease),
-    background var(--transition-fast, 0.12s ease),
-    color var(--transition-fast, 0.12s ease);
+    border-color var(--transition-fast, var(--transition-fast)),
+    background var(--transition-fast, var(--transition-fast)),
+    color var(--transition-fast, var(--transition-fast));
 }
 .tb-btn:hover:not(:disabled) {
   border-color: var(--accent);

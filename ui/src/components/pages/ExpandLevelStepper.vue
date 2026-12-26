@@ -119,7 +119,7 @@ function levelTitle(value: number): string {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
 
 .step-btn:hover:not(:disabled) {
