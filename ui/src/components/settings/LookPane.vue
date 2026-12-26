@@ -399,7 +399,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .scheme-card.active .sc-check {
   background: var(--sc-accent);
   border-color: var(--sc-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 
 .sc-swatches {

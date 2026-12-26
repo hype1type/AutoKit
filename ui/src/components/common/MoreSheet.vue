@@ -68,7 +68,7 @@ function pick(action: ToolbarAction): void {
   position: fixed;
   inset: 0;
   z-index: 4600;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--color-backdrop-soft);
 }
 .more-sheet {
   position: fixed;

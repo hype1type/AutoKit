@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 22px;
-  background: rgba(15, 20, 30, 0.45);
+  background: var(--color-backdrop);
   backdrop-filter: blur(3px);
 }
 .editor-shell {
@@ -67,7 +67,7 @@
 .btn.primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-weight: 600;
 }
 .btn.primary:hover { background: var(--color-accent-deep); }

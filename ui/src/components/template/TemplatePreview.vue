@@ -154,16 +154,16 @@ const hasContent = computed(
 <style scoped>
 .tip {
   margin: 0 0 10px;
-  color: #5b6270;
+  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
 /* 和条目页导出 PDF 预览同一种灰底画布（颜色写死：弹窗 teleport 到 body，不依赖页面主题变量） */
 .preview-stage {
-  border: 1px solid #d5dae3;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  background: #e9ecf1;
+  background: var(--color-surface-muted);
   padding: 12px;
   max-height: 68vh;
   overflow: auto;

@@ -61,6 +61,8 @@
   --color-hud-bg: #1f2430;
   --color-hud-fg: #dfe3ea;
   --color-on-accent-soft: rgba(255, 255, 255, 0.26);
+  --color-backdrop: rgba(15, 20, 30, 0.44);
+  --color-backdrop-soft: rgba(0, 0, 0, 0.28);
 
   /* BOM 多选标签的固定色调 */
   --tag-tone-0-bg: #eaf0fc; --tag-tone-0-fg: #3e5fa8;

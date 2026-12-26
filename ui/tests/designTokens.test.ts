@@ -33,6 +33,8 @@ describe('UI 设计令牌守卫', () => {
     expect(tokens).toContain('--shadow-md:')
     expect(tokens).toContain('--shadow-overlay:')
     expect(tokens).toContain('--shadow-lg:')
+    expect(tokens).toContain('--color-backdrop:')
+    expect(tokens).toContain('--color-backdrop-soft:')
     for (const size of ['2xs: 10px', 'xs: 11px', 'sm: 12px', 'md: 13px', 'lg: 14px', 'xl: 18px', '2xl: 20px']) {
       expect(tokens).toContain(`--font-size-${size}`)
     }
@@ -58,6 +60,43 @@ describe('UI 设计令牌守卫', () => {
         const value = match[1].replace(/!important/g, '').trim()
         const pixels = value.match(/^\d+(?:\.\d+)?px/)
         if (pixels && legacy.test(pixels[0])) bad.push(`${rel}: font-size: ${value}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('公共界面不再写死十六进制颜色', () => {
+    const bad: string[] = []
+    const files: string[] = []
+    for (const dir of ['components/common', 'components/settings', 'components/template']) {
+      for (const file of walk(resolve(srcRoot, dir))) files.push(file)
+    }
+    for (const file of [
+      'App.vue',
+      'components/Sidebar.vue',
+      'components/TitleBar.vue',
+      'components/JobBar.vue',
+      'components/FindDialog.vue',
+      'components/HelpDialog.vue',
+      'components/ProjectPicker.vue',
+      'components/ProjectWelcome.vue',
+      'styles/base.css',
+      'styles/components.css',
+    ]) {
+      files.push(resolve(srcRoot, file))
+    }
+    for (const file of files) {
+      const rel = relative(srcRoot, file).replaceAll('\\', '/')
+      const text = readFileSync(file, 'utf8')
+      let css = file.endsWith('.vue')
+        ? [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n')
+        : text
+      // var(--color-*, #hex) 是兜底值，不算硬编码；安卓原生 option 的浅底深字是刻意覆盖。
+      css = css
+        .replace(/var\([^()]*\)/g, 'var(--token)')
+        .replace(/html\.is-android\s+select\s+option\s*\{[^}]*\}/g, '')
+      for (const match of css.matchAll(/(?<![\w-])((?:background(?:-color)?|color|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?)\s*:\s*)([^;}]+)/g)) {
+        if (/#[0-9a-f]{3,8}\b/i.test(match[2])) bad.push(`${rel}: ${match[1].trim()} ${match[2].trim()}`)
       }
     }
     expect(bad).toEqual([])

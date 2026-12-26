@@ -225,7 +225,7 @@ async function save(): Promise<void> {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(15, 20, 30, 0.42);
+  background: var(--color-backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -387,7 +387,7 @@ async function save(): Promise<void> {
 .dm-btn.primary {
   background: var(--accent, #3b58a5);
   border-color: var(--accent, #3b58a5);
-  color: #fff;
+  color: var(--color-text-on-accent);
 }
 .dm-btn:disabled {
   opacity: 0.55;

@@ -274,7 +274,7 @@ onMounted(() => void app.boot())
   font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.4px;
-  color: #fff;
+  color: var(--color-text-on-accent);
   background: var(--color-warning);
 }
 

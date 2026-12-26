@@ -71,7 +71,7 @@
   border: none;
   border-radius: var(--radius-control);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text-on-accent);
   font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
@@ -462,7 +462,7 @@
   white-space: nowrap;
 }
 .btn:hover { background: var(--color-surface-hover); }
-.btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: #fff; font-weight: 600; }
+.btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-text-on-accent); font-weight: 600; }
 .btn.primary:hover { background: var(--color-accent-deep); }
 .btn.danger { color: var(--color-danger); border-color: var(--color-border); }
 .btn.danger:hover { background: var(--color-surface-hover); border-color: var(--color-danger); }
