@@ -758,6 +758,6 @@ watch(
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 </style>

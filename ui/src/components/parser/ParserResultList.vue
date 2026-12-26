@@ -280,7 +280,7 @@ function dotTitle(row: TableRow): string {
 .fbtn.on {
   background: var(--color-surface);
   color: var(--color-accent-soft-fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 
@@ -436,7 +436,7 @@ function dotTitle(row: TableRow): string {
 
 .cr-code {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-sm);
   color: var(--color-accent-soft-fg);
   overflow: hidden;
@@ -509,7 +509,7 @@ function dotTitle(row: TableRow): string {
 
 .c-empty b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
 }
 

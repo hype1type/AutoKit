@@ -218,7 +218,7 @@ html.is-android .panel-resize::after {
 .chain em {
   color: var(--accent);
   font-style: normal;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 .node-name {
   margin: 4px 0 0;
@@ -420,7 +420,7 @@ html.is-android .panel-resize::after {
   background: var(--color-warning-soft, rgba(178, 106, 0, 0.18));
   color: var(--color-warning, #b26a00);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   flex: 0 0 auto;
   margin-top: 1px;
 }

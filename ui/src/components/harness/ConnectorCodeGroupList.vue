@@ -73,7 +73,7 @@ const emit = defineEmits<{
   width: 26px;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-accent-soft-fg);
 }
 

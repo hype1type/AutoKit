@@ -265,7 +265,7 @@ function historyText(item: HarnessVersionInfo): string {
 
 .insp-head .t {
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .insp-head .code {
@@ -309,7 +309,7 @@ function historyText(item: HarnessVersionInfo): string {
 .sec h5 {
   margin: 0 0 9px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.4px;
   color: var(--color-text-muted);
 }
@@ -336,14 +336,14 @@ function historyText(item: HarnessVersionInfo): string {
   align-items: center;
   justify-content: center;
   font-size: 17px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text);
 }
 
 .pct small {
   margin-left: 1px;
   font-size: 9px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-faint);
 }
 
@@ -377,7 +377,7 @@ function historyText(item: HarnessVersionInfo): string {
 
 .parts b {
   margin-left: 3px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
 }
 
@@ -431,12 +431,12 @@ function historyText(item: HarnessVersionInfo): string {
   flex: none;
   width: 12px;
   text-align: center;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .todo .ic.clock {
   color: var(--color-text-muted);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .todo .tx {
@@ -498,7 +498,7 @@ function historyText(item: HarnessVersionInfo): string {
 .srow.on {
   background: var(--color-accent-soft-subtle);
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .srow .nm {

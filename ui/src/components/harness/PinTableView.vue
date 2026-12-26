@@ -302,7 +302,7 @@ function colorTitle(row: PinViewRow): string {
   border-bottom: 1px solid var(--border, #d9dee5);
   background: var(--panel, #fff);
   color: var(--muted, #6b7280);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   text-align: left;
   white-space: nowrap;
 }
@@ -345,7 +345,7 @@ function colorTitle(row: PinViewRow): string {
 }
 
 .b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .desc {

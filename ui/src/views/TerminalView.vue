@@ -314,7 +314,7 @@ onMounted(async () => {
 .title-text h1 {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.3;
   color: var(--color-text);
   white-space: nowrap;
@@ -362,7 +362,7 @@ onMounted(async () => {
   border-radius: var(--radius-md);
   box-shadow: 0 0 0 1px var(--color-border) inset;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .select :deep(.el-select__wrapper:hover) {
@@ -389,7 +389,7 @@ html.is-android .select :deep(.el-select__wrapper) {
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 

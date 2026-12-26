@@ -32,7 +32,7 @@
 .page-title h1 {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.2px;
 }
 
@@ -42,7 +42,7 @@
 }
 
 .page-title b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
 }
@@ -150,7 +150,7 @@ html.is-android .catalog-search {
 }
 
 .cat b {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-faint);
   font-size: var(--font-size-2xs);
   font-family: var(--font-mono);
@@ -164,7 +164,7 @@ html.is-android .catalog-search {
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .cat.on b {
@@ -260,7 +260,7 @@ html.is-android .catalog-search {
 
 .b-tray b {
   font-family: var(--font-mono);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text);
 }
 

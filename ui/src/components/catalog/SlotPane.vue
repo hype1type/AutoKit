@@ -188,7 +188,7 @@ defineExpose({
 
 .label {
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--text);
 }
 

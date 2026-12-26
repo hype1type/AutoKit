@@ -276,7 +276,7 @@ function nameTip(): string {
 
 .group-head.none .group-name {
   color: var(--hint-text);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .group-head.drop-target {
@@ -321,7 +321,7 @@ function nameTip(): string {
   flex: 0 1 auto;
   min-width: 0;
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--text);
   letter-spacing: 0.02em;
   overflow: hidden;
@@ -331,7 +331,7 @@ function nameTip(): string {
 
 /* 根组加粗、深层正常：一眼分出「总成级」和「零件级」 */
 .group-head.root .group-name {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .group-head:not(.root) .group-name {

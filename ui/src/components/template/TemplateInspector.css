@@ -89,7 +89,7 @@
 
 .mini-ico {
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .hero-copy {
@@ -131,7 +131,7 @@
 
 .sec-title {
   font-size: 9px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.4px;
   color: var(--dw-faint);
   text-transform: uppercase;
@@ -273,7 +273,7 @@
 .switch-row b {
   display: block;
   font-size: 10.2px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .switch-row span {
@@ -420,7 +420,7 @@
 
 .pair-row .vs {
   font-size: 8.8px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--dw-faint);
   text-transform: uppercase;
 }
@@ -760,7 +760,7 @@
   border-color: var(--dw-danger-border);
   background: var(--dw-danger-soft);
   color: var(--dw-danger);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .wide-btn.danger:hover:not(:disabled) {
@@ -806,7 +806,7 @@
   flex: 1;
   min-width: 0;
   text-align: right;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--dw-text2);
   font-size: 9.4px;
   white-space: nowrap;

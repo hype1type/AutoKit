@@ -96,6 +96,6 @@ async function submit() {
 <style scoped>
 .code {
   color: var(--accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 </style>

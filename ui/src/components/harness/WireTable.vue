@@ -410,7 +410,7 @@ function stampText(item: WireHistoryRow): string {
   font-family: var(--font-mono);
   font-size: var(--font-size-md);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .statbar .s.bad b {
@@ -502,7 +502,7 @@ function stampText(item: WireHistoryRow): string {
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
   text-align: left;
   white-space: nowrap;

@@ -243,7 +243,7 @@ async function create(): Promise<void> {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
@@ -344,7 +344,7 @@ async function create(): Promise<void> {
   display: inline-block;
   min-width: 28px;
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 

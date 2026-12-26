@@ -170,7 +170,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 
 .trow.head .head-cell {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .trow:not(.head):hover {
@@ -225,7 +225,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   background: var(--b-accent-soft, var(--accent-soft));
   font-size: var(--font-size-2xs);
   line-height: 1.35;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 /* 零件号格：缩进 + caret + 可省略的编号 */
@@ -295,7 +295,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-sm);
 }
 
@@ -381,7 +381,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 /* 累计列再重一点：本层是备料数，累计才是整台要几个 */
 .total {
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .tag-col {

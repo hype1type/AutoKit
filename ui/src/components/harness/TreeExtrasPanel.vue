@@ -304,7 +304,7 @@ async function exportSegmentCsv(): Promise<void> {
   justify-content: space-between;
   gap: 6px;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-xs);
 }
 .row {

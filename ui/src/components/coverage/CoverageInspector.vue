@@ -238,7 +238,7 @@ function chipTitle(code: string): string {
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .tag {
@@ -285,14 +285,14 @@ function chipTitle(code: string): string {
   gap: 6px;
   font-family: var(--font-mono);
   font-size: 17px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: -0.2px;
 }
 
 .ins-head h2 small {
   font-family: var(--font-ui);
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-muted);
   letter-spacing: 0;
   min-width: 0;
@@ -318,13 +318,13 @@ function chipTitle(code: string): string {
   justify-content: space-between;
   margin-bottom: 7px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
 }
 
 .sec-t span {
   font-size: var(--font-size-xs);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-faint);
 }
 
@@ -358,7 +358,7 @@ function chipTitle(code: string): string {
   background: var(--color-success-soft);
   color: var(--color-success);
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-family: var(--font-mono);
 }
 
@@ -382,7 +382,7 @@ function chipTitle(code: string): string {
 
 .is-main b {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .is-main span {
@@ -501,7 +501,7 @@ function chipTitle(code: string): string {
 
 .sb-main b {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .sb-main span {
@@ -550,7 +550,7 @@ function chipTitle(code: string): string {
   background: var(--color-accent);
   border-color: var(--color-accent);
   color: var(--color-text-on-accent);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .act.primary:hover {

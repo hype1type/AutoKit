@@ -203,7 +203,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   justify-content: space-between;
   padding: 10px 12px 6px;
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--muted);
   letter-spacing: 0.04em;
   flex: 0 0 auto;
@@ -269,12 +269,12 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   justify-content: space-between;
   margin: 8px 4px 4px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
 }
 .catalog-group h4 span {
   font-family: var(--font-mono);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 .catalog-item {
   display: flex;
@@ -306,7 +306,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   height: 20px;
   border-radius: var(--radius-control);
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-family: var(--font-mono);
   background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);

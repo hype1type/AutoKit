@@ -107,14 +107,14 @@ const emit = defineEmits<{
   gap: 6px;
   padding: 11px 12px 7px;
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.04em;
 }
 
 .rail-on {
   color: var(--color-accent-soft-fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0;
 }
 
@@ -148,7 +148,7 @@ const emit = defineEmits<{
 .rail-item.on {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .rail-dot {
@@ -192,7 +192,7 @@ const emit = defineEmits<{
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -209,7 +209,7 @@ const emit = defineEmits<{
   padding-top: 10px;
   border-top: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-faint);
   letter-spacing: 0.05em;
 }
@@ -244,7 +244,7 @@ const emit = defineEmits<{
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-soft-fg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .rail-tip {

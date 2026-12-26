@@ -166,7 +166,7 @@ function show(value: string): string {
 
 .code {
   color: var(--accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   flex: none;
 }
 

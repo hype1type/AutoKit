@@ -504,7 +504,7 @@ html.is-android .vtabs {
   background: var(--color-surface);
   border-color: var(--color-border-subtle);
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 

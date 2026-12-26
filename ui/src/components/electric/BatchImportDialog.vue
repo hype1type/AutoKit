@@ -290,7 +290,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 }
 
 .summary b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .add {

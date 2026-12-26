@@ -26,7 +26,7 @@
   color: var(--dw-accent-ink);
   border: 1px solid var(--dw-accent-border);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .doc-copy {

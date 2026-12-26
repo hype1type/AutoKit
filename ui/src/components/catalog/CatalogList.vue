@@ -175,7 +175,7 @@ const emit = defineEmits<{
 .seg button.on {
   background: var(--color-surface);
   color: var(--color-accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 
@@ -228,7 +228,7 @@ const emit = defineEmits<{
 
 .code {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
 }

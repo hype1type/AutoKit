@@ -108,7 +108,7 @@ function textOf(row: Record<string, unknown>, key: string, kind: string): string
 }
 
 .key {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--accent-deep, var(--accent));
 }
 </style>

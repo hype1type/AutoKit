@@ -297,7 +297,7 @@ onMounted(() => {
 
 .hc-tab b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 
@@ -374,7 +374,7 @@ onMounted(() => {
 
 .color-row .label {
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text);
 }
 

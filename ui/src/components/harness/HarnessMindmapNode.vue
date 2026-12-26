@@ -50,7 +50,7 @@ function relationLabel(relation: MindmapNode['relation']): string {
 .mm-item.is-current > .mm-row {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--color-surface-subtle, var(--bg)));
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .mm-dot {
@@ -101,7 +101,7 @@ function relationLabel(relation: MindmapNode['relation']): string {
   border-radius: var(--radius-micro);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-size: 8.5px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--accent);
 }
 

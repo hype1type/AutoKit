@@ -318,7 +318,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
 .seg-control button.on {
   background: var(--accent, #3b6fd4);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .badge {
   font-size: var(--font-size-xs);

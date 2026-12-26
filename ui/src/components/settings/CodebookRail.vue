@@ -143,7 +143,7 @@ function stateText(book: { id: string; current: boolean }): string {
 .rail-head h3 {
   margin: 0;
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 
@@ -218,7 +218,7 @@ function stateText(book: { id: string; current: boolean }): string {
 .bc-name {
   min-width: 0;
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.4;
   color: var(--color-text);
   overflow-wrap: anywhere;
@@ -240,7 +240,7 @@ function stateText(book: { id: string; current: boolean }): string {
   background: var(--color-success-soft);
   color: var(--color-success);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1;
   white-space: nowrap;
 }
@@ -305,7 +305,7 @@ function stateText(book: { id: string; current: boolean }): string {
 
 .bc-link.primary {
   color: var(--color-accent-soft-fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .bc-link.primary:hover {

@@ -194,7 +194,7 @@ function footText(part: PartRow): string {
   background: var(--panel-2);
   color: var(--muted);
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .kind {
@@ -205,7 +205,7 @@ function footText(part: PartRow): string {
   padding: 0 6px;
   border-radius: var(--radius-micro);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -235,7 +235,7 @@ function footText(part: PartRow): string {
 
 .code {
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.3;
   color: var(--text);
   white-space: nowrap;
@@ -291,7 +291,7 @@ function footText(part: PartRow): string {
   margin-left: auto;
   flex: none;
   color: var(--accent-deep, var(--accent));
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .empty {

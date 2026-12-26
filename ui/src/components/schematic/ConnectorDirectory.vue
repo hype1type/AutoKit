@@ -143,7 +143,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 }
 .dir-title {
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--text);
 }
 .dir-sub {
@@ -173,7 +173,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   line-height: 1.15;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 .dir-sum span {
@@ -240,13 +240,13 @@ function dots(item: ConnectorOutlineRow): string[] {
 .chip span {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .chip.active {
   background: var(--accent-soft);
   border-color: var(--accent-border, var(--accent));
   color: var(--accent-deep, var(--accent));
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .chip.danger.active {
   background: var(--color-danger-soft, var(--danger-soft));
@@ -303,7 +303,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 }
 .item-code {
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-family: var(--font-mono);
   color: var(--text);
   letter-spacing: 0.2px;
@@ -315,7 +315,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   padding: 0 5px;
   border-radius: var(--radius-micro);
   font-size: 9px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1;
   border: 1px solid var(--border);
   color: var(--muted);
@@ -337,7 +337,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   align-items: center;
   gap: 3px;
   font-size: 9px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--danger);
   white-space: nowrap;
 }
@@ -351,7 +351,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 .item-name {
   margin-top: 3px;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -429,7 +429,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 }
 .warn-text {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dir-empty {
   padding: 24px 8px;

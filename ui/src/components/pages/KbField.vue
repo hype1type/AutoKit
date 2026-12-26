@@ -575,7 +575,7 @@ async function readNow() {
 /* 加粗文件名；超长省略 */
 .part-head .name {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;

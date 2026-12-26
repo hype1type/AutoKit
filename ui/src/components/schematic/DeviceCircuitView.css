@@ -51,7 +51,7 @@
   background: #f5f3ff;
   color: #6d28d9;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -81,7 +81,7 @@
 
 .stat-num small {
   font-size: var(--font-size-xs);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-faint);
 }
 
@@ -194,7 +194,7 @@
 
 .rail-source {
   font-size: var(--font-size-2xs);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   opacity: 0.85;
   text-align: center;
 }
@@ -544,7 +544,7 @@
 .fuse-upstream b {
   color: var(--color-accent-soft-fg, var(--color-text));
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .fuse-upstream-note {
@@ -997,7 +997,7 @@
 .link-code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: #6d28d9;
   padding: 1px 5px;
   border-radius: var(--radius-micro);
@@ -1040,14 +1040,14 @@
   background: var(--color-surface);
   color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   line-height: 18px;
   word-break: break-word;
 }
 
 .terminal small {
   font-size: 9px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-faint);
 }
 

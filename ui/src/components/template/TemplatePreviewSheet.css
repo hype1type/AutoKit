@@ -73,7 +73,7 @@
 
 .fname {
   font-size: 10.2px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--dw-text2);
   white-space: nowrap;
   overflow: hidden;
@@ -89,7 +89,7 @@
 
 .fname .unit {
   font-style: normal;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--dw-faint);
 }
 
@@ -126,7 +126,7 @@
 }
 
 .tag-pill b {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   opacity: 0.65;
 }
 
@@ -227,7 +227,7 @@
 
 .paper-subtitle b {
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .paper-empty {
@@ -344,7 +344,7 @@
   color: var(--dw-teal);
   border: 1px solid var(--dw-teal-border);
   font-size: 8.2px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
   flex: none;
 }
@@ -409,7 +409,7 @@
 .tg-row.head span {
   background: var(--dw-panel-2);
   color: var(--dw-text2);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .tblock-grid .tg-row:last-child span {

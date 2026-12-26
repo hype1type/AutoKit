@@ -845,7 +845,7 @@ watch(
 .sub-mode-switch button.active {
   background: var(--panel, #fff);
   color: var(--accent, #4a69bd);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   box-shadow: var(--shadow-sm);
 }
 .hint {
@@ -894,7 +894,7 @@ watch(
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .workspace {
   --wire-left: 248px;

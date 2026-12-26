@@ -98,7 +98,7 @@ function subtitleOf(tool: ToolDef): string {
   color: var(--color-text-muted);
   font: inherit;
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.3px;
   text-align: left;
   cursor: pointer;
@@ -127,7 +127,7 @@ function subtitleOf(tool: ToolDef): string {
 .grp-head em {
   margin-left: auto;
   font-style: normal;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--color-text-faint);

@@ -261,7 +261,7 @@ const wireText = computed(() => {
 .name-big {
   margin-top: 8px;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.5;
   color: var(--color-text);
 }
@@ -321,7 +321,7 @@ const wireText = computed(() => {
 .stat .v {
   display: block;
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
@@ -338,14 +338,14 @@ const wireText = computed(() => {
   gap: 6px;
   margin: 0 0 7px;
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
 }
 
 .section h3 em {
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-xs);
   padding: 1px 6px;
   border-radius: var(--radius-pill);
@@ -439,7 +439,7 @@ const wireText = computed(() => {
   max-width: 62px;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.3;
   color: var(--color-accent-soft-fg);
   overflow: hidden;
@@ -504,7 +504,7 @@ const wireText = computed(() => {
 
 .empty b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 

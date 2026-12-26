@@ -130,7 +130,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .ring-in b {
   font-family: var(--font-mono);
   font-size: var(--font-size-lg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text);
   letter-spacing: -0.3px;
 }
@@ -142,7 +142,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .ov-t b {
   display: block;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .ov-t span {
@@ -172,7 +172,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .ds-top b {
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .track {
@@ -200,7 +200,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .df-h {
   padding: 5px 7px 4px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-faint);
 }
 
@@ -226,7 +226,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .df-item.on {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .dot {

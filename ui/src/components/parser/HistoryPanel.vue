@@ -166,7 +166,7 @@ watch(visible, (open) => {
 }
 
 .code {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--accent-deep);
 }
 

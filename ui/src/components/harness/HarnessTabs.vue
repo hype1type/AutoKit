@@ -76,7 +76,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
 
 .tab.active {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .tab.active::after {

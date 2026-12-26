@@ -114,13 +114,13 @@ async function submit() {
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 h2 {
   margin: var(--space-4) 0 var(--space-2);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 

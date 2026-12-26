@@ -102,7 +102,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
 .pg-btn.active {
   background: var(--panel, #fff);
   color: var(--accent, #4a69bd);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   box-shadow: var(--shadow-sm);
 }
 .cnt {

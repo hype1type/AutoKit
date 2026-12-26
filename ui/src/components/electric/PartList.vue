@@ -152,7 +152,7 @@ const availableSeries = computed(
 
 .nav-title {
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--hint-text, var(--muted));
   letter-spacing: 0.5px;
   padding: 3px 6px 5px;

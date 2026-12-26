@@ -129,7 +129,7 @@ function pathTitle(row: PathRow): string {
 .head-cell {
   font-size: var(--font-size-xs);
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .no {

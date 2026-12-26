@@ -181,7 +181,7 @@ const emit = defineEmits<{
 
 .code {
   flex: none;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--accent-deep);
 }
 

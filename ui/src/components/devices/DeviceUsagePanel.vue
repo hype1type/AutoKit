@@ -146,7 +146,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 

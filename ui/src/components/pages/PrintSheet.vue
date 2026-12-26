@@ -155,7 +155,7 @@ const allBlocksHidden = computed(() => {
 
 .print-stage-meta b {
   color: #3b4557;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .print-stage-meta i {
@@ -251,7 +251,7 @@ const allBlocksHidden = computed(() => {
 .print-overlay .head h1 {
   margin: 0;
   font-size: 19px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.3;
 }
 
@@ -290,7 +290,7 @@ const allBlocksHidden = computed(() => {
   align-items: baseline;
   margin: 0 0 6px;
   font-size: var(--font-size-lg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   /* 标题不能落在页底孤零零一行 */
   break-after: avoid;
   page-break-after: avoid;
@@ -299,7 +299,7 @@ const allBlocksHidden = computed(() => {
 .print-overlay .entry h2 .no {
   min-width: 18px;
   color: #5b6270;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: right;
 }
 
@@ -327,13 +327,13 @@ const allBlocksHidden = computed(() => {
 
 .print-overlay .tbl th {
   background: #f2f4f7;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .print-overlay .tbl th small {
   margin-left: 2px;
   color: #5b6270;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .print-overlay .tbl tr {

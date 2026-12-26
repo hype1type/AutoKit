@@ -249,14 +249,14 @@ function onInput(event: Event) {
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .count-pill .of {
   color: var(--color-text-muted);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .list-scroll {
@@ -276,7 +276,7 @@ function onInput(event: Event) {
   padding: 9px 8px 5px;
   background: var(--color-surface);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.03em;
 }
@@ -289,7 +289,7 @@ function onInput(event: Event) {
 }
 
 .gh-count {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -387,7 +387,7 @@ function onInput(event: Event) {
   border: 1px solid var(--color-accent-border);
   color: var(--color-accent-soft-fg);
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   white-space: nowrap;
 }
 
@@ -416,7 +416,7 @@ function onInput(event: Event) {
 
 .empty b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 

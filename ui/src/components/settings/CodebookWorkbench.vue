@@ -119,7 +119,7 @@ defineProps<{ ready: boolean }>()
   background: transparent;
   font: inherit;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   color: var(--color-text);
   outline: none;
@@ -142,7 +142,7 @@ defineProps<{ ready: boolean }>()
 
 :deep(.cb-title-input::placeholder) {
   color: var(--color-text-faint);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 :deep(.cb-desc-input) {
@@ -222,7 +222,7 @@ defineProps<{ ready: boolean }>()
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 
@@ -244,7 +244,7 @@ defineProps<{ ready: boolean }>()
   border: 1px solid color-mix(in srgb, var(--color-success) 26%, transparent);
   color: var(--color-success);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -322,7 +322,7 @@ defineProps<{ ready: boolean }>()
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-soft-fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 :deep(.cb-chip em) {
@@ -405,7 +405,7 @@ defineProps<{ ready: boolean }>()
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: left;
   white-space: nowrap;
 }
@@ -460,13 +460,13 @@ defineProps<{ ready: boolean }>()
 
 :deep(.cb-cell.mono) {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-accent-soft-fg);
 }
 
 :deep(.cb-cell::placeholder) {
   color: var(--color-text-placeholder);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 :deep(.cb-del) {
@@ -516,7 +516,7 @@ defineProps<{ ready: boolean }>()
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.5;
   white-space: nowrap;
 }

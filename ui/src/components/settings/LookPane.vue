@@ -364,7 +364,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 
 .sc-name {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 
@@ -436,7 +436,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 
 .scheme-foot b {
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 @media (max-width: 900px) {

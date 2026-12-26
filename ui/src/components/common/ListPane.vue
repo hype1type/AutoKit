@@ -101,7 +101,7 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 }
 
 .pane-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-md);
 }
 

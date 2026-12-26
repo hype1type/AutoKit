@@ -248,7 +248,7 @@ defineExpose({ commitAlias, focusCode })
   min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--font-size-2xl);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.1;
   color: var(--color-text);
   overflow: hidden;
@@ -387,6 +387,6 @@ defineExpose({ commitAlias, focusCode })
 
 .mono :deep(input) {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 </style>

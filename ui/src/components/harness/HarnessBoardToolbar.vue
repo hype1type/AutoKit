@@ -386,7 +386,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent, #4a69bd) 16%, transparent);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tb-btn.primary {
   border-color: var(--accent);
@@ -476,7 +476,7 @@ html.is-android .board-toolbar.is-touch .tb-btn {
   box-shadow: var(--shadow-sm);
   color: var(--color-text, var(--text));
   font-size: var(--font-size-md);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 html.is-android .board-toolbar.is-touch .tb-btn:active:not(:disabled) {
   transform: translateY(1px);
@@ -486,7 +486,7 @@ html.is-android .board-toolbar.is-touch .tb-btn.active {
   background: var(--color-accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
   box-shadow: none;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 html.is-android .board-toolbar.is-touch .tb-btn.primary {
   border-color: var(--accent);

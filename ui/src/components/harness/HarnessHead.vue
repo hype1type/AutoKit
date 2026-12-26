@@ -115,7 +115,7 @@ function applyInfo(info: {
 
 .code {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.2px;
   cursor: pointer;
   white-space: nowrap;
@@ -168,7 +168,7 @@ function applyInfo(info: {
 
 .hb-stats b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }

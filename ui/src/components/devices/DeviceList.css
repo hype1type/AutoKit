@@ -167,14 +167,14 @@
   justify-content: space-between;
   padding: 7px 5px 4px;
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.4px;
   color: var(--color-text-muted);
 }
 
 .ghead em {
   font-style: normal;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-faint);
   font-family: var(--font-mono);
 }
@@ -212,7 +212,7 @@
   flex: none;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-accent-soft-fg);
 }
 
@@ -224,13 +224,13 @@
   white-space: nowrap;
   text-align: left;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 
 .sa-card .card-name.empty {
   color: var(--color-text-faint);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .sa-card .card-line2 {

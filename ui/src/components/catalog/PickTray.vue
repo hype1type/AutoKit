@@ -177,7 +177,7 @@ function startDrag(event: MouseEvent) {
   flex: none;
   font-size: var(--font-size-xs);
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -211,7 +211,7 @@ function startDrag(event: MouseEvent) {
 .pick-line1 .model {
   flex: none;
   color: var(--accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
 

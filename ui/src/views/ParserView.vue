@@ -706,7 +706,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   align-items: center;
   gap: 7px;
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
 }
@@ -770,7 +770,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 .in-head b {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
 }

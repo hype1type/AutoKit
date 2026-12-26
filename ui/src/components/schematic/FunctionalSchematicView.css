@@ -80,7 +80,7 @@
 }
 .fn-rail-no {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1;
 }
 .fn-rail-dot {
@@ -151,7 +151,7 @@
   flex: none;
   padding: 0 5px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
 }
 .fn-title {
@@ -164,7 +164,7 @@
 .fn-title b {
   display: block;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
@@ -271,7 +271,7 @@
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .fn-toggle-caret {
   transition: transform 0.15s;
@@ -298,7 +298,7 @@
   white-space: nowrap;
 }
 .fn-active-badge b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .fn-active-badge button {
   padding: 1px 5px;
@@ -382,7 +382,7 @@
 .fn-panel-head b {
   display: block;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 .fn-panel-head small {
@@ -449,7 +449,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 .fn-net-item small {
@@ -562,7 +562,7 @@
 .fn-ep-main b {
   display: block;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -707,7 +707,7 @@
 .fn-film-no {
   flex: none;
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-faint);
 }
 .fn-film-meta b {
@@ -716,7 +716,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-secondary);
 }
 .fn-film-item.active .fn-film-no,

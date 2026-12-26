@@ -420,7 +420,7 @@ function shortTime(text: string): string {
   background: var(--dw-warn-soft);
   color: var(--dw-warn);
   font-size: 8.6px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 

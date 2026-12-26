@@ -120,7 +120,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   padding: 0 10px;
   border-radius: var(--radius-control);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.25px;
   color: var(--color-sidebar-muted);
   cursor: pointer;

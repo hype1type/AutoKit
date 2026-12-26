@@ -225,7 +225,7 @@ defineExpose({ focus })
 }
 .hit-text strong {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

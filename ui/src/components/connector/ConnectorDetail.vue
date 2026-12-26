@@ -179,7 +179,7 @@ const emit = defineEmits<{
   padding: 0 7px;
   border-radius: var(--radius-control);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
   white-space: nowrap;
 }
@@ -253,7 +253,7 @@ const emit = defineEmits<{
 .title-line {
   margin-top: 7px;
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.5;
   color: var(--color-text);
 }
@@ -307,7 +307,7 @@ const emit = defineEmits<{
   display: inline;
   min-width: 0;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
@@ -333,14 +333,14 @@ const emit = defineEmits<{
   gap: 6px;
   margin: 0 0 7px;
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
 }
 
 .section h3 em {
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-xs);
   padding: 1px 6px;
   border-radius: var(--radius-pill);
@@ -370,7 +370,7 @@ const emit = defineEmits<{
 .seg-tr.hd {
   background: var(--color-surface-subtle);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
 }
@@ -479,7 +479,7 @@ const emit = defineEmits<{
 
 .empty b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 

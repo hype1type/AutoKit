@@ -84,7 +84,7 @@
 }
 .a-conn-row .lbl {
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.4px;
   white-space: nowrap;
@@ -117,13 +117,13 @@
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 .a-conn-pill .code {
   flex: none;
   font-family: var(--font-mono);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-size: var(--font-size-xs);
   color: var(--color-text);
   white-space: nowrap;
@@ -158,7 +158,7 @@
 }
 .a-conn-row .no-conn {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-warning);
 }
 
@@ -210,7 +210,7 @@
 .port-id {
   fill: var(--color-accent-soft-fg);
   font-family: var(--font-mono) !important;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 .port-text {
   fill: var(--color-text-secondary);
@@ -221,7 +221,7 @@
   stroke: var(--color-surface);
   stroke-width: 4px;
   stroke-linejoin: round;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .map-row {
   cursor: pointer;
@@ -264,7 +264,7 @@
   font-size: 9px;
 }
 .net-label.strong {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 .pin-dot {
   stroke: var(--color-surface);
@@ -293,7 +293,7 @@
 }
 .selected-bar .sb-label {
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-muted);
   letter-spacing: 0.4px;
   white-space: nowrap;
@@ -310,7 +310,7 @@
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-size: var(--font-size-xs);
 }
 .selected-bar .sb-name {
@@ -476,11 +476,11 @@
 }
 .pin-stat.ok {
   color: var(--color-success);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .pin-stat.miss {
   color: var(--color-warning);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .table-wrap {
@@ -503,7 +503,7 @@
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: left;
   white-space: nowrap;
 }
@@ -571,7 +571,7 @@
 }
 .a-pin-miss {
   color: var(--color-warning);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 .a-muted {

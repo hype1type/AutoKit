@@ -269,7 +269,7 @@ function rename(line: SpliceLine, text: string): void {
   background: var(--toolbar-bg);
   font-size: var(--font-size-sm);
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .row.empty {

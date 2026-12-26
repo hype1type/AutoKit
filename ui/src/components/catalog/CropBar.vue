@@ -124,7 +124,7 @@ function colorOfGroup(id: number): string {
 .crop-count {
   font-size: var(--font-size-xs);
   color: var(--accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -152,7 +152,7 @@ function colorOfGroup(id: number): string {
 }
 
 .group-name {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 

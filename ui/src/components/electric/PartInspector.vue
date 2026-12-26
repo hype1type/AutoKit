@@ -322,7 +322,7 @@ const fits = computed<string>({
   padding: 0 6px;
   border-radius: var(--radius-micro);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .tag.new {
@@ -344,12 +344,12 @@ const fits = computed<string>({
   background: var(--panel);
   color: var(--muted);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .req {
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--accent-deep, var(--accent));
 }
 
@@ -433,7 +433,7 @@ const fits = computed<string>({
 .section-title {
   margin: 13px 0 7px;
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.5px;
   color: var(--hint-text, var(--muted));
 }

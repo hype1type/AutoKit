@@ -327,7 +327,7 @@ td {
 .c-no {
   width: 80px;
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 有问题的格子：底色轻轻标出来，悬停 title 给具体原因 */
@@ -353,7 +353,7 @@ td.cell-warn {
   padding: 0 3px;
   border-radius: var(--radius-control);
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-style: normal;
   line-height: 1;
 }

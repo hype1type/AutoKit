@@ -251,12 +251,12 @@ watch(
   justify-content: space-between;
   padding: 2px 4px 8px;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
 }
 
 .list-head .count {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--hint-text);
 }
 
@@ -375,7 +375,7 @@ watch(
 
 .cmp-arrow {
   align-self: center;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--muted);
 }
 

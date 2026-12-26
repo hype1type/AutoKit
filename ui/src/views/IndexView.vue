@@ -279,7 +279,7 @@ watch(
 }
 
 .pane-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
@@ -317,7 +317,7 @@ watch(
 }
 
 .code {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 

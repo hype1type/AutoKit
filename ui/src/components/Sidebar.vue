@@ -222,7 +222,7 @@ function openTool(tool: ToolDef) {
 
 .brand-name {
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.15;
   letter-spacing: 0.1px;
   color: var(--color-sidebar-active-fg);
@@ -245,7 +245,7 @@ function openTool(tool: ToolDef) {
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-mark);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 

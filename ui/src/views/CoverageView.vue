@@ -443,7 +443,7 @@ onMounted(() => {
 .cov-head h1 {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -574,7 +574,7 @@ onMounted(() => {
   background: var(--color-accent);
   border-color: var(--color-accent);
   color: var(--color-text-on-accent);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .sbtn.primary:hover:not(:disabled) {

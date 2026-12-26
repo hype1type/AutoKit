@@ -134,7 +134,7 @@
   gap: 6px;
   padding: 7px 5px 4px;
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--pw-muted);
   letter-spacing: 0.2px;
 }
@@ -146,7 +146,7 @@
 
 .pw-group-label em {
   font-style: normal;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--pw-faint);
   margin-left: auto;
   font-family: var(--font-mono);
@@ -190,7 +190,7 @@
 
 .pw-slot-dup {
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--pw-danger);
 }
 
@@ -204,7 +204,7 @@
 .pw-row-code b {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -295,7 +295,7 @@
 }
 
 .pw-meter .nums b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--pw-text2);
 }
 
@@ -358,7 +358,7 @@
   background: var(--pw-ok-soft);
   color: var(--pw-ok);
   border-color: var(--pw-ok-border);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pw-pill.muted {
@@ -371,14 +371,14 @@
   background: var(--pw-warn-soft);
   color: var(--pw-warn);
   border-color: var(--pw-warn-border);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pw-pill.danger {
   background: var(--pw-danger-soft);
   color: var(--pw-danger);
   border-color: var(--pw-danger-border);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pw-empty {
@@ -395,5 +395,5 @@
 
 .pw-empty b {
   color: var(--pw-muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }

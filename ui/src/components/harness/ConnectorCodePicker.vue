@@ -325,13 +325,13 @@ onBeforeUnmount(() => {
 
 .picker-title {
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .picker-sub {
   margin-right: auto;
   font-size: var(--font-size-sm);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-muted);
 }
 
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-accent-soft-fg);
   white-space: nowrap;
 }
@@ -482,7 +482,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 12px;
 }
 
@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
   border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-text-on-accent);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .btn.primary:hover {

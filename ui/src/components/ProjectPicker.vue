@@ -367,7 +367,7 @@ async function remove(id: string) {
 
 .pp-list .code {
   grid-area: code;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 

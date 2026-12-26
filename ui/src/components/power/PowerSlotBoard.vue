@@ -412,7 +412,7 @@ function createInCell(boxId: string, slot: number): void {
 .sb-code {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--pw-accent-ink);
   padding: 1px 6px;
   border-radius: var(--radius-micro);
@@ -422,7 +422,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-name {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--pw-text);
 }
 
@@ -648,7 +648,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-chip.bad i {
   color: var(--pw-danger);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .sb-box-empty,

@@ -860,7 +860,7 @@ watch(
 
 .seg.on .seglab {
   fill: var(--accent-deep);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .ghost {

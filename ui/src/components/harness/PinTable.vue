@@ -652,7 +652,7 @@ function toneOf(state: string): string {
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
   text-align: left;
   white-space: nowrap;

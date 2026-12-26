@@ -222,7 +222,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tool-btn.ghost {
   border-style: dashed;

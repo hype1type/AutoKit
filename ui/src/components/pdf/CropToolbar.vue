@@ -88,7 +88,7 @@ const emit = defineEmits<{
 .title {
   flex: none;
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .file {

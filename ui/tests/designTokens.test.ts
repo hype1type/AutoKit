@@ -41,6 +41,11 @@ describe('UI 设计令牌守卫', () => {
     for (const space of ['1: 4px', '2: 6px', '3: 8px', '4: 10px', '5: 12px', '6: 16px', '8: 24px']) {
       expect(tokens).toContain(`--space-${space}`)
     }
+    expect(tokens).toContain('--font-weight-normal: 400')
+    expect(tokens).toContain('--font-weight-medium: 500')
+    expect(tokens).toContain('--font-weight-semibold: 600')
+    expect(tokens).toContain('--font-weight-bold: 700')
+    expect(tokens).toContain('--line-height-ui: 1.5')
     expect(tokens).toMatch(/html\.is-android\s*\{[^}]*--control-h-xl:\s*36px/s)
   })
 
@@ -60,6 +65,25 @@ describe('UI 设计令牌守卫', () => {
         const value = match[1].replace(/!important/g, '').trim()
         const pixels = value.match(/^\d+(?:\.\d+)?px/)
         if (pixels && legacy.test(pixels[0])) bad.push(`${rel}: font-size: ${value}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('主界面标准字重使用令牌', () => {
+    const bad: string[] = []
+    const paperFiles = new Set([
+      'styles/data-sheet-d.css',
+      'styles/paper-workspace.css',
+      'ui/harnessBoard/sheetStyle.ts',
+    ])
+    for (const file of walk(srcRoot)) {
+      const rel = relative(srcRoot, file).replaceAll('\\', '/')
+      if (paperFiles.has(rel)) continue
+      const css = readFileSync(file, 'utf8')
+      for (const match of css.matchAll(/font-weight\s*:\s*([^;}]+)/g)) {
+        const value = match[1].replace(/!important/g, '').trim()
+        if (/^(?:400|500|600|700)$/.test(value)) bad.push(`${rel}: font-weight: ${value}`)
       }
     }
     expect(bad).toEqual([])

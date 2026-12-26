@@ -87,7 +87,7 @@ const props = defineProps<{
 .head-cell {
   font-size: var(--font-size-xs);
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .no {
@@ -139,7 +139,7 @@ const props = defineProps<{
 }
 
 .qty {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }

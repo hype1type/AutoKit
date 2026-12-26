@@ -76,7 +76,7 @@ const emit = defineEmits<{
 .cr-main b {
   display: block;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .cr-main span {

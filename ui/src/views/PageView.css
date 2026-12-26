@@ -14,7 +14,7 @@
   background: var(--dw-accent-soft);
   color: var(--dw-accent-ink);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1;
   vertical-align: -2px;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
@@ -36,7 +36,7 @@
   background: var(--dw-warn-soft);
   color: var(--dw-warn);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -77,7 +77,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dw-muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pa-crumb .crumb-sep {
@@ -96,7 +96,7 @@
   border: 1px solid var(--dw-accent-border);
   color: var(--dw-accent-ink);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .crumb-index {
@@ -185,7 +185,7 @@
 }
 
 .meta-v {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--dw-text2);
 }
 
@@ -275,7 +275,7 @@
   color: var(--dw-accent-ink);
   font-family: var(--dw-mono);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
 }
 
@@ -314,7 +314,7 @@
 .sheet-body :deep(.pa-fields .field .label) {
   min-height: 0;
   font-size: 9.8px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--dw-muted);
 }
 
@@ -353,14 +353,14 @@
 
 .sheet-body :deep(.field .label) {
   font-size: 10.2px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--dw-text2);
   gap: 3px;
   min-height: 16px;
 }
 
 .sheet-body :deep(.field .label .unit) {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--dw-faint);
 }
 
@@ -540,7 +540,7 @@
   border-color: var(--dw-accent-border);
   background: var(--dw-accent-soft);
   color: var(--dw-accent-ink);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pt-body {

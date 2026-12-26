@@ -224,7 +224,7 @@ function barColor(tone: string): string {
   padding-right: 14px;
   border-right: 1px solid var(--border);
   font-size: 32px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
   color: var(--card-title-warn);
   font-variant-numeric: tabular-nums;
@@ -239,13 +239,13 @@ function barColor(tone: string): string {
   margin-left: 4px;
   font-size: var(--font-size-xs);
   font-style: normal;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--muted);
 }
 
 .big {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--card-title-warn);
 }
 
@@ -285,7 +285,7 @@ function barColor(tone: string): string {
 
 .ph b {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -354,7 +354,7 @@ function barColor(tone: string): string {
 .todo h4 .n {
   margin-left: 6px;
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .todo h4 .n.ok {

@@ -162,7 +162,7 @@ function pick(value: unknown): void {
   padding: 1px 6px;
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-warning);
   background: var(--color-warning-soft);
   border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);

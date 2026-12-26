@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
 }
 
 .title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-md);
   max-width: 26%;
   overflow: hidden;

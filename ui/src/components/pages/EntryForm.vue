@@ -553,7 +553,7 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   margin: 0 0 6px;
   font-size: var(--font-size-sm);
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   border-bottom: 1px solid var(--border);
   padding-bottom: 4px;
 }

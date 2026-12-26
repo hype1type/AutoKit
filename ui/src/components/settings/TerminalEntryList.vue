@@ -124,7 +124,7 @@ function onKeydown(ev: KeyboardEvent) {
 .li-code {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -149,7 +149,7 @@ function onKeydown(ev: KeyboardEvent) {
 
 .li.on .li-name {
   color: var(--color-text);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .li-count {

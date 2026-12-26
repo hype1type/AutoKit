@@ -272,7 +272,7 @@ onMounted(() => void app.boot())
   padding: 1px 6px;
   border-radius: var(--radius-control);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.4px;
   color: var(--color-text-on-accent);
   background: var(--color-warning);

@@ -181,7 +181,7 @@ async function runTrace(): Promise<void> {
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -236,6 +236,6 @@ async function runTrace(): Promise<void> {
 }
 
 .tip .ic {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 </style>

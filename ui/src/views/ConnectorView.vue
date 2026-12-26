@@ -309,7 +309,7 @@ onMounted(() => void run())
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text);
   background: var(--color-surface-subtle);
 }
@@ -333,7 +333,7 @@ onMounted(() => void run())
 
 .tip {
   font-size: var(--font-size-xs);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-muted);
   white-space: nowrap;
 }

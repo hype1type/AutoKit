@@ -76,7 +76,7 @@ defineProps<{
 .title {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.45;
   color: var(--color-text);
 }

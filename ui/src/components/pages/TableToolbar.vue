@@ -169,12 +169,12 @@ function onFilter(key: string, value: string) {
   align-items: baseline;
   gap: 6px;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
 .pane-title .hint {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   font-size: var(--font-size-xs);
 }
 

@@ -116,7 +116,7 @@
 
 .mode-tab.active {
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .mode-tab.active::after {
@@ -142,7 +142,7 @@
 
 .pick-empty-title {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
@@ -239,7 +239,7 @@
   background: var(--color-surface-subtle);
   border-bottom: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
 }
 
@@ -299,7 +299,7 @@
   padding: 1px 5px;
   border-radius: var(--radius-micro);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   background: var(--color-chip-bg);
   color: var(--color-chip-text);
 }
@@ -324,7 +324,7 @@
 
 .pn {
   flex: none;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
@@ -354,7 +354,7 @@
 }
 
 .length.strong {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .mono {

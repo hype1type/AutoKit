@@ -134,7 +134,7 @@ function onInput(e: Event) {
 .mid-head h3 {
   margin: 0;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .cnt {
@@ -320,7 +320,7 @@ function onInput(e: Event) {
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .main {
@@ -342,7 +342,7 @@ function onInput(e: Event) {
 .code {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .name {

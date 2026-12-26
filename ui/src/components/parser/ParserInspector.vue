@@ -125,7 +125,7 @@ const errorReason = computed(() => {
   min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--font-size-xl);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.2;
   color: var(--color-text);
   overflow: hidden;
@@ -213,7 +213,7 @@ const errorReason = computed(() => {
 
 .ci-sec-t {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.4px;
   color: var(--color-text-faint);
   margin-bottom: -5px;
@@ -254,7 +254,7 @@ const errorReason = computed(() => {
 }
 
 .ci-err b {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .ci-empty {

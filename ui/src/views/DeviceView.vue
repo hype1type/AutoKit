@@ -596,7 +596,7 @@ watch(
 .tag-big {
   font-family: var(--font-mono);
   font-size: 19px;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-accent-soft-fg);
   line-height: 1.2;
 }
@@ -708,7 +708,7 @@ watch(
   background: var(--color-success-soft);
   color: var(--color-success);
   border-color: color-mix(in srgb, var(--color-success) 25%, transparent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pill.accent {
@@ -722,7 +722,7 @@ watch(
   background: var(--color-warning-soft);
   color: var(--color-warning);
   border-color: color-mix(in srgb, var(--color-warning) 25%, transparent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pill.issue,
@@ -730,7 +730,7 @@ watch(
   background: var(--color-danger-soft);
   color: var(--color-danger);
   border-color: color-mix(in srgb, var(--color-danger) 25%, transparent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .sa-badges {

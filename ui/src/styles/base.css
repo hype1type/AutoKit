@@ -24,7 +24,7 @@ body,
 body {
   font-family: var(--font-ui);
   font-size: var(--font-size-md);
-  line-height: 1.5;
+  line-height: var(--line-height-ui);
   color: var(--color-text);
   background: var(--color-bg);
   /* 桌面软件不该有网页那种「选中一片蓝」的观感，只有输入框和明确的文本区可选 */
@@ -144,7 +144,7 @@ textarea,
 
 /* Element Plus 细节微调：桌面软件不需要那么大的留白 */
 .el-button {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .el-button + .el-button {
@@ -198,7 +198,7 @@ textarea,
   display: flex;
   align-items: flex-start;
   gap: var(--space-4);
-  line-height: 1.5;
+  line-height: var(--line-height-ui);
 }
 
 .err-copy {
@@ -316,7 +316,7 @@ html.is-android .el-select-dropdown__item.is-hovering {
 }
 html.is-android .el-select-dropdown__item.is-selected {
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 html.is-android .el-popper.is-light {
   border-radius: var(--radius-panel);
@@ -378,7 +378,7 @@ html.is-android .asel-item:active {
 html.is-android .asel-item.selected {
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 html.is-android .asel-item:disabled {
@@ -390,6 +390,6 @@ html.is-android .asel-group {
   padding: 6px 10px 2px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.2px;
 }

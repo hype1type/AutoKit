@@ -306,7 +306,7 @@ function columnCount(block: BlockDef): number {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .fill {

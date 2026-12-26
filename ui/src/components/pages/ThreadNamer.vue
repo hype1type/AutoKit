@@ -102,7 +102,7 @@ const emit = defineEmits<{
 }
 
 .preview {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-size: var(--font-size-sm);
   color: var(--text);
 }

@@ -64,7 +64,7 @@
 .sub-switch button.active {
   background: var(--accent, #4a69bd);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tb-btn {
   height: 25px;
@@ -98,7 +98,7 @@
   border-color: var(--accent, #4a69bd);
   background: color-mix(in srgb, var(--accent, #4a69bd) 16%, transparent);
   color: var(--accent, #4a69bd);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tb-btn:disabled {
   opacity: 0.45;
@@ -210,7 +210,7 @@
 }
 .board-stage :deep(.dirty-dot) {
   color: var(--color-warning, #b26a00);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 @media (max-width: 1180px) {
   .board-body {

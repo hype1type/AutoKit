@@ -175,7 +175,7 @@ function countText(items: MaterialRow[]): string {
   font-family: var(--font-mono);
   font-size: var(--font-size-md);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .bom-head .muted {
@@ -218,7 +218,7 @@ function countText(items: MaterialRow[]): string {
 }
 
 .gapbar .ic {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .bom-wrap {
@@ -243,7 +243,7 @@ function countText(items: MaterialRow[]): string {
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
   text-align: left;
   white-space: nowrap;
@@ -279,7 +279,7 @@ tr.cat td {
 
 tr.cat td b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 tr.cat td:hover {

@@ -110,7 +110,7 @@ function percent(ratio: number): string {
 
 .section-title {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
 }
 
@@ -139,7 +139,7 @@ function percent(ratio: number): string {
 }
 
 .chip.active {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .dot {

@@ -210,7 +210,7 @@
 }
 
 .branch-panel.check li .bp-name {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -226,7 +226,7 @@
   background: rgba(140, 160, 190, 0.18);
   color: var(--muted, #6b7280);
   font-size: 9px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   vertical-align: 1px;
 }
 
@@ -240,7 +240,7 @@
 }
 
 .bp-name {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .bp-mm,

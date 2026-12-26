@@ -533,7 +533,7 @@ async function submit(): Promise<void> {
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 16px;
 }
 
@@ -560,7 +560,7 @@ async function submit(): Promise<void> {
   display: inline-flex;
   align-items: center;
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--accent);
   pointer-events: none;
 }

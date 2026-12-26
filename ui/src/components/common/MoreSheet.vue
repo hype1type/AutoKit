@@ -132,7 +132,7 @@ function pick(action: ToolbarAction): void {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .more-btn.danger {
   color: var(--danger);

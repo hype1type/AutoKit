@@ -124,7 +124,7 @@ const emit = defineEmits<{
 
 .nav-title {
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--pw-faint);
   letter-spacing: 0.5px;
   padding: 5px 6px 4px;
@@ -253,7 +253,7 @@ const emit = defineEmits<{
 .bcode {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--pw-text2);
   white-space: nowrap;
 }
@@ -281,7 +281,7 @@ const emit = defineEmits<{
 
 .box-btn.warn .bnum {
   color: var(--pw-danger);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .nav-tip {

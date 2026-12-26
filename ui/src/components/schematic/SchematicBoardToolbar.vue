@@ -423,7 +423,7 @@ function onKindPick(event: Event): void {
 .sub-switch button.active {
   background: var(--accent, #4a69bd);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tb-btn {
   height: 25px;
@@ -457,7 +457,7 @@ function onKindPick(event: Event): void {
   border-color: var(--accent, #4a69bd);
   background: color-mix(in srgb, var(--accent, #4a69bd) 16%, transparent);
   color: var(--accent, #4a69bd);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tb-btn:disabled {
   opacity: 0.45;

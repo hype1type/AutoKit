@@ -1222,7 +1222,7 @@ watch(
 .pin-viewbar .seg button.on {
   background: var(--accent-soft, #eef2fb);
   color: var(--accent, #3b58a5);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .pin-viewbar .tip {

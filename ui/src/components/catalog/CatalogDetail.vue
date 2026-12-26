@@ -219,7 +219,7 @@ const members = computed(() => props.group?.members ?? [])
 .ins-code-row .code {
   margin: 0;
   font-size: var(--font-size-xl);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.3px;
   color: var(--color-accent-deep);
   line-height: 1.15;
@@ -227,7 +227,7 @@ const members = computed(() => props.group?.members ?? [])
 
 .ins-code-row .name {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   min-width: 0;
   word-break: break-all;
 }
@@ -327,7 +327,7 @@ const members = computed(() => props.group?.members ?? [])
 }
 
 .chk {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
@@ -342,7 +342,7 @@ const members = computed(() => props.group?.members ?? [])
 
 .chk.muted {
   color: var(--color-text-faint);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .note-line {
@@ -401,7 +401,7 @@ const members = computed(() => props.group?.members ?? [])
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-deep);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   cursor: default;
 }
 
@@ -418,7 +418,7 @@ const members = computed(() => props.group?.members ?? [])
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-deep);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .act-grid {

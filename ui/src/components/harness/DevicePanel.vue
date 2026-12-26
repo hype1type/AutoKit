@@ -150,7 +150,7 @@ function isDangling(item: MateRow): boolean {
 
 .dg1 b {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .dg1 b.plain {
@@ -223,6 +223,6 @@ function isDangling(item: MateRow): boolean {
 }
 
 .tip .ic {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 </style>

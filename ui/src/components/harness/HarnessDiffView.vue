@@ -201,7 +201,7 @@ const removedGroups = computed(() => buildGroups('del'))
 }
 
 .summary-title {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--text);
 }
 
@@ -220,7 +220,7 @@ const removedGroups = computed(() => buildGroups('del'))
   align-items: center;
   padding: 0 7px;
   border-radius: var(--radius-micro);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 19px;
   white-space: nowrap;
 }
@@ -311,7 +311,7 @@ const removedGroups = computed(() => buildGroups('del'))
 
 .col-title {
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .diff-col.add .col-title {
@@ -350,7 +350,7 @@ const removedGroups = computed(() => buildGroups('del'))
 .group-title {
   padding: 2px 2px 0;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--muted);
 }
 
@@ -384,7 +384,7 @@ const removedGroups = computed(() => buildGroups('del'))
   padding: 1px 6px;
   border-radius: var(--radius-micro);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 17px;
 }
 

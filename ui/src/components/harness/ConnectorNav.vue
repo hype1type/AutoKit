@@ -264,7 +264,7 @@ function add(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text);
 }
 
@@ -284,7 +284,7 @@ function add(): void {
 .name {
   margin-top: 2px;
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -292,7 +292,7 @@ function add(): void {
 }
 
 .name.empty {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--hint-text);
 }
 

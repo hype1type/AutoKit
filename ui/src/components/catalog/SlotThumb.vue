@@ -144,7 +144,7 @@ onBeforeUnmount(() => {
 
 .t-txt b {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .st-txt.ok {

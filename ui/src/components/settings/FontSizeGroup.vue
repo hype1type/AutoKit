@@ -229,7 +229,7 @@ function onPageChange(key: string, value: unknown) {
 
 .group-name {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 
@@ -308,7 +308,7 @@ function onPageChange(key: string, value: unknown) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--color-text);
 }
 

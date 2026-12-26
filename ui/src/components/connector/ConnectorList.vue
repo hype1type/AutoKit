@@ -236,12 +236,12 @@ function onInput(event: Event) {
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-soft-fg);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .chip-btn .cn {
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
 }
@@ -345,7 +345,7 @@ function onInput(event: Event) {
   padding: 0 7px;
   border-radius: var(--radius-control);
   font-size: var(--font-size-xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
   white-space: nowrap;
 }
@@ -375,7 +375,7 @@ function onInput(event: Event) {
 
 .l2.bad {
   color: var(--card-error);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .seg {
@@ -402,7 +402,7 @@ function onInput(event: Event) {
 
 .empty b {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
 }
 

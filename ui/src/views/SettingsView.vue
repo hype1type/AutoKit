@@ -731,7 +731,7 @@ onMounted(async () => {
   padding: 2px 8px 12px;
 }
 
-.nav-head b { display: block; font-size: var(--font-size-lg); font-weight: 600; letter-spacing: 0.2px; color: var(--color-text); }
+.nav-head b { display: block; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: 0.2px; color: var(--color-text); }
 .nav-head span { display: block; margin-top: 2px; font-size: var(--font-size-xs); color: var(--color-text-faint); }
 
 .nav-item {
@@ -791,7 +791,7 @@ onMounted(async () => {
 
 .nav-label {
   font-size: var(--font-size-md);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   line-height: 1.45;
 }
 
@@ -833,7 +833,7 @@ onMounted(async () => {
 .page-heading h2 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text);
   line-height: 1.35;
 }

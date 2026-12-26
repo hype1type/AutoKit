@@ -219,7 +219,7 @@ function pickSignal(name: string): void {
   border-color: var(--accent, #3b58a5);
   background: var(--accent-soft, #eef2fb);
   color: var(--accent, #3b58a5);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .tp-search {
@@ -299,7 +299,7 @@ function pickSignal(name: string): void {
 }
 
 .no {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;

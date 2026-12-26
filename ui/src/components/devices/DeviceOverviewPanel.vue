@@ -420,13 +420,13 @@ div.ready-card {
   align-items: center;
   gap: 5px;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
 }
 
 .fld em {
   font-style: normal;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
@@ -529,7 +529,7 @@ div.ready-card {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
@@ -542,7 +542,7 @@ div.ready-card {
 
 .a-conn .code {
   font-family: var(--font-mono);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-size: var(--font-size-sm);
 }
 

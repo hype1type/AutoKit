@@ -116,7 +116,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 
 .label {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary);
 }
 

@@ -105,7 +105,7 @@ canvas {
   padding: 0 4px;
   font-family: inherit;
   font-size: var(--font-size-2xs);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 16px;
   color: var(--text-on-accent);
   white-space: nowrap;
