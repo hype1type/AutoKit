@@ -223,7 +223,7 @@ function rename(line: SpliceLine, text: string): void {
 }
 
 .hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--hint-text);
 }
@@ -237,7 +237,7 @@ function rename(line: SpliceLine, text: string): void {
 }
 
 .s {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -267,7 +267,7 @@ function rename(line: SpliceLine, text: string): void {
   top: 0;
   z-index: 1;
   background: var(--toolbar-bg);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -285,7 +285,7 @@ function rename(line: SpliceLine, text: string): void {
   width: 64px;
   flex: none;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -298,7 +298,7 @@ function rename(line: SpliceLine, text: string): void {
 }
 
 .chip {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 0 5px;
   border-radius: var(--radius-micro);
   background: var(--accent-soft);
@@ -318,13 +318,13 @@ function rename(line: SpliceLine, text: string): void {
 }
 
 .muted {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
 .close {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -336,7 +336,7 @@ function rename(line: SpliceLine, text: string): void {
   margin: 0;
   padding: 20px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.8;
   color: var(--muted);
 }
@@ -344,6 +344,6 @@ function rename(line: SpliceLine, text: string): void {
 .note {
   flex: 0 0 auto;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

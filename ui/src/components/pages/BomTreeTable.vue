@@ -153,7 +153,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   min-height: 38px;
   padding: 0 10px;
   border-top: 1px solid var(--b-line, var(--border));
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   transition: background 0.12s ease;
 }
 
@@ -190,7 +190,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 }
 
 .head-cell {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -223,7 +223,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   border-radius: var(--radius-micro);
   color: var(--b-accent, var(--accent));
   background: var(--b-accent-soft, var(--accent-soft));
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.35;
   font-weight: 500;
 }
@@ -296,7 +296,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   white-space: nowrap;
   min-width: 0;
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .name-cell {
@@ -317,7 +317,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 .name-cell :deep(.el-button) {
   padding: 0 4px;
   height: 20px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* 装配标记：小标签，跟在名称后面（不是列，不占宽度）；和汇总 / 路径页同一字号 */
@@ -369,7 +369,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 
 .mark .dash {
   color: var(--b-faint, var(--muted));
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .qty {
@@ -392,6 +392,6 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 
 .tag-col .dash {
   color: var(--b-faint, var(--muted));
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 </style>

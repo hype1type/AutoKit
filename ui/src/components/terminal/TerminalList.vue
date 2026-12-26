@@ -198,7 +198,7 @@ function onInput(event: Event) {
 
 .sb-ico {
   flex: none;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--color-text-muted);
 }
 
@@ -230,7 +230,7 @@ function onInput(event: Event) {
   display: grid;
   place-items: center;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .sb-clear:hover {
@@ -248,7 +248,7 @@ function onInput(event: Event) {
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -275,7 +275,7 @@ function onInput(event: Event) {
   gap: 6px;
   padding: 9px 8px 5px;
   background: var(--color-surface);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--color-text-muted);
   letter-spacing: 0.03em;
@@ -372,7 +372,7 @@ function onInput(event: Event) {
 .row-name {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
@@ -386,7 +386,7 @@ function onInput(event: Event) {
   background: var(--color-accent-soft);
   border: 1px solid var(--color-accent-border);
   color: var(--color-accent-soft-fg);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -415,7 +415,7 @@ function onInput(event: Event) {
 }
 
 .empty b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -423,7 +423,7 @@ function onInput(event: Event) {
 .empty p {
   margin: 0;
   max-width: 290px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.75;
   color: var(--color-text-muted);
 }
@@ -434,7 +434,7 @@ function onInput(event: Event) {
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .empty-actions {

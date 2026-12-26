@@ -242,7 +242,7 @@ function historyText(item: HarnessVersionInfo): string {
   background: var(--color-toolbar);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   letter-spacing: 1px;
   writing-mode: vertical-rl;
   cursor: pointer;
@@ -264,12 +264,12 @@ function historyText(item: HarnessVersionInfo): string {
 }
 
 .insp-head .t {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 700;
 }
 
 .insp-head .code {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -308,7 +308,7 @@ function historyText(item: HarnessVersionInfo): string {
 
 .sec h5 {
   margin: 0 0 9px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.4px;
   color: var(--color-text-muted);
@@ -349,7 +349,7 @@ function historyText(item: HarnessVersionInfo): string {
 
 .brief {
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: var(--color-text-muted);
 }
@@ -360,7 +360,7 @@ function historyText(item: HarnessVersionInfo): string {
 }
 
 .brief .note {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -371,7 +371,7 @@ function historyText(item: HarnessVersionInfo): string {
   margin-top: 9px;
   padding-top: 8px;
   border-top: 1px dashed var(--color-border-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -399,7 +399,7 @@ function historyText(item: HarnessVersionInfo): string {
   background: var(--color-surface-subtle);
   border-color: var(--color-border-subtle);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.45;
   text-align: left;
   color: var(--color-text-secondary);
@@ -449,14 +449,14 @@ function historyText(item: HarnessVersionInfo): string {
 
 .todo .go {
   flex: none;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   opacity: 0.8;
   white-space: nowrap;
 }
 
 .calm {
   padding: 2px 2px 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
   color: var(--color-text-faint);
 }
@@ -486,7 +486,7 @@ function historyText(item: HarnessVersionInfo): string {
   border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   cursor: pointer;
 }
@@ -511,7 +511,7 @@ function historyText(item: HarnessVersionInfo): string {
 }
 
 .srow .n {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -539,7 +539,7 @@ function historyText(item: HarnessVersionInfo): string {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   cursor: pointer;
 }

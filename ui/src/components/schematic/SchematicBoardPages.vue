@@ -91,7 +91,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -107,7 +107,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
 }
 .cnt {
   margin-left: 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   opacity: 0.65;
 }
 .xrefs {
@@ -119,12 +119,12 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   overflow: hidden;
 }
 .xref-title {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted, #6b7280);
   white-space: nowrap;
 }
 .xref-empty {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint, #9ca3af);
   white-space: nowrap;
 }
@@ -137,12 +137,12 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #1f2937);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   white-space: nowrap;
 }
 .xref-more {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted, #6b7280);
 }
 </style>

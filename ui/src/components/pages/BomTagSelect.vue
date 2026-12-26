@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
   color: currentColor;
   opacity: 0.55;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1;
 }
 

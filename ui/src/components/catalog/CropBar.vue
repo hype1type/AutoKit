@@ -116,13 +116,13 @@ function colorOfGroup(id: number): string {
 
 .crop-hint,
 .crop-sub {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
 }
 
 .crop-count {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--accent-deep);
   font-weight: 600;
   white-space: nowrap;
@@ -136,7 +136,7 @@ function colorOfGroup(id: number): string {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 

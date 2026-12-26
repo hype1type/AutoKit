@@ -326,7 +326,7 @@ async function save(): Promise<void> {
 }
 
 .hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--hint-text);
 }
@@ -339,7 +339,7 @@ async function save(): Promise<void> {
 }
 
 .s {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -368,7 +368,7 @@ async function save(): Promise<void> {
   top: 0;
   z-index: 1;
   background: var(--toolbar-bg);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -430,7 +430,7 @@ async function save(): Promise<void> {
 }
 
 .members {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -439,12 +439,12 @@ async function save(): Promise<void> {
 
 .muted {
   color: var(--hint-text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .close {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -456,7 +456,7 @@ async function save(): Promise<void> {
   margin: 0;
   padding: 18px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--muted);
 }
@@ -464,14 +464,14 @@ async function save(): Promise<void> {
 .note {
   flex: 0 0 auto;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .issues {
   flex: 0 0 auto;
   margin: 0;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 

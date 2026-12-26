@@ -9,7 +9,7 @@
   border-radius: var(--radius-panel);
   background: var(--panel, #fff);
   box-shadow: var(--shadow-overlay);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text, #1f2430);
 }
 
@@ -21,13 +21,13 @@
 }
 
 .spot-head b {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 .chip {
   padding: 1px 6px;
   border-radius: var(--radius-control);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   background: #eef2f8;
   color: #4a5568;
 }
@@ -67,7 +67,7 @@
 
 dl dt {
   color: var(--muted, #6b7280);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 dl dd {
@@ -81,7 +81,7 @@ dl dd {
 
 .spot-note {
   margin: 8px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--danger, #c62828);
 }
 

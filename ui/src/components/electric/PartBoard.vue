@@ -100,7 +100,7 @@ function footText(part: PartRow): string {
 }
 
 .board-head b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 650;
   color: var(--text);
 }
@@ -110,7 +110,7 @@ function footText(part: PartRow): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text, var(--muted));
 }
 
@@ -125,7 +125,7 @@ function footText(part: PartRow): string {
   border-radius: var(--radius-pill);
   background: var(--panel);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   white-space: nowrap;
 }
 
@@ -204,7 +204,7 @@ function footText(part: PartRow): string {
   height: 19px;
   padding: 0 6px;
   border-radius: var(--radius-micro);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -234,7 +234,7 @@ function footText(part: PartRow): string {
 }
 
 .code {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   line-height: 1.3;
   color: var(--text);
@@ -245,7 +245,7 @@ function footText(part: PartRow): string {
 
 .name {
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.35;
   color: var(--text2, var(--text));
   white-space: nowrap;
@@ -276,7 +276,7 @@ function footText(part: PartRow): string {
   gap: 5px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text, var(--muted));
 }
 
@@ -304,12 +304,12 @@ function footText(part: PartRow): string {
   padding: 30px 16px;
   text-align: center;
   color: var(--hint-text, var(--muted));
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
 .empty b {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--text2, var(--text));
 }
 </style>

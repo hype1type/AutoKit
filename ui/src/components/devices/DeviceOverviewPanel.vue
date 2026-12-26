@@ -306,12 +306,12 @@ div.ready-card {
 }
 
 .ready-card .rt {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
 .ready-card .rv {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 650;
   color: var(--color-text);
   white-space: nowrap;
@@ -332,7 +332,7 @@ div.ready-card {
 }
 
 .ready-card .hint {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -353,7 +353,7 @@ div.ready-card {
   padding: 9px 12px;
   border-bottom: 1px solid var(--color-border-lighter);
   background: var(--color-surface-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .section-head b {
@@ -361,7 +361,7 @@ div.ready-card {
 }
 
 .section-head .note {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -379,7 +379,7 @@ div.ready-card {
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
 }
@@ -419,7 +419,7 @@ div.ready-card {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -427,7 +427,7 @@ div.ready-card {
 .fld em {
   font-style: normal;
   font-weight: 400;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
 
@@ -442,7 +442,7 @@ div.ready-card {
   background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   outline: none;
   transition: border-color 0.1s, box-shadow 0.1s;
 }
@@ -478,7 +478,7 @@ div.ready-card {
   border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   color: var(--color-warning);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
 }
 
@@ -528,7 +528,7 @@ div.ready-card {
   border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -543,11 +543,11 @@ div.ready-card {
 .a-conn .code {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .a-conn .nm {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -555,7 +555,7 @@ div.ready-card {
 }
 
 .a-conn .md {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -565,13 +565,13 @@ div.ready-card {
 .a-conn .go {
   flex: none;
   color: var(--color-text-faint);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .a-empty-block {
   margin: 0;
   padding: 12px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-faint);
 }
 

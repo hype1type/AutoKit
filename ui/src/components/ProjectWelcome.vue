@@ -90,7 +90,7 @@ async function submit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-8);
   overflow: auto;
 }
 
@@ -113,29 +113,29 @@ async function submit() {
   border-radius: var(--radius-control);
   background: var(--accent-soft);
   color: var(--accent-deep);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
 }
 
 h2 {
-  margin: 10px 0 6px;
+  margin: var(--space-4) 0 var(--space-2);
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
 
 .lead {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-6);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   line-height: 1.75;
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-3);
+  padding: var(--space-5);
   background: var(--toolbar-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -145,20 +145,20 @@ h2 {
   display: grid;
   grid-template-columns: 40px 1fr;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   color: var(--hint-text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .primary {
   align-self: flex-end;
   height: 28px;
-  padding: 0 16px;
+  padding: 0 var(--space-6);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--color-text-on-accent);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   cursor: pointer;
 }
 
@@ -168,9 +168,9 @@ h2 {
 }
 
 .tips {
-  margin-top: 12px;
+  margin-top: var(--space-5);
   color: var(--hint-text);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 

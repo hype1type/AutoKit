@@ -93,7 +93,7 @@ async function pick(value: string) {
 }
 
 .hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 

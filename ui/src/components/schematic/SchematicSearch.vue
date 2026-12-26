@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
 }
 .ss-ico {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
 }
 .ss-input {
@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
   outline: none;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-family: inherit;
 }
 .ss-input::-webkit-search-cancel-button {
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -251,7 +251,7 @@ onBeforeUnmount(() => {
   background: var(--bg);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.5;
 }
 .ss-panel {
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-lg, 0 12px 34px rgba(31, 36, 48, 0.16));
   z-index: 40;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .ss-head {
   display: flex;
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg, var(--bg));
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .ss-head-tip {
   white-space: nowrap;
@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
   padding: 2px 5px;
   border-radius: var(--radius-micro);
   text-align: center;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   background: var(--color-accent-soft, var(--accent-soft));
   color: var(--color-accent-soft-fg, var(--accent));
@@ -331,14 +331,14 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .ss-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ss-sub {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
   max-width: 130px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -359,13 +359,13 @@ onBeforeUnmount(() => {
 }
 .ss-empty-title {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
 }
 .ss-empty-sub {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 .ss-tips {
@@ -375,7 +375,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 .ss-tips b {

@@ -87,7 +87,7 @@ const emit = defineEmits<{
 
 .title {
   flex: none;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
 }
 
@@ -95,7 +95,7 @@ const emit = defineEmits<{
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -104,7 +104,7 @@ const emit = defineEmits<{
 .page {
   flex: none;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
 }
 
@@ -117,7 +117,7 @@ const emit = defineEmits<{
 }
 
 .tip {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text);
   white-space: nowrap;
 }
@@ -126,7 +126,7 @@ const emit = defineEmits<{
   flex: none;
   max-width: 50%;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;

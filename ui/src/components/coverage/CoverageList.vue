@@ -133,13 +133,13 @@ function onInput(e: Event) {
 
 .mid-head h3 {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
 .cnt {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -154,7 +154,7 @@ function onInput(e: Event) {
   left: 7px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   pointer-events: none;
 }
@@ -167,7 +167,7 @@ function onInput(e: Event) {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   outline: none;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
 }
@@ -192,7 +192,7 @@ function onInput(e: Event) {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
@@ -277,7 +277,7 @@ function onInput(e: Event) {
   background: var(--color-surface);
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .rowck .el-icon {
@@ -319,7 +319,7 @@ function onInput(e: Event) {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
@@ -341,12 +341,12 @@ function onInput(e: Event) {
 
 .code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
 }
 
 .name {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   overflow: hidden;
   white-space: nowrap;
@@ -408,7 +408,7 @@ function onInput(e: Event) {
   justify-content: space-between;
   padding: 6px 10px;
   border-top: 1px solid var(--color-border-lighter);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 </style>

@@ -155,7 +155,7 @@ const hasContent = computed(
 .tip {
   margin: 0 0 10px;
   color: #5b6270;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 

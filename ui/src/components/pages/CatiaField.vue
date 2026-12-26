@@ -382,7 +382,7 @@ async function run() {
   flex: 0 0 auto;
   min-width: 76px;
   max-width: 148px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -408,7 +408,7 @@ async function run() {
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   max-height: 160px;
   overflow: auto;
   white-space: pre-wrap;

@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
 
 .title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   max-width: 26%;
   overflow: hidden;
   white-space: nowrap;
@@ -433,14 +433,14 @@ onBeforeUnmount(() => {
 
 .counter,
 .zoom {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   min-width: 44px;
   text-align: center;
 }
 
 .path {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   max-width: 32%;
   overflow: hidden;
   white-space: nowrap;
@@ -448,7 +448,7 @@ onBeforeUnmount(() => {
 }
 
 .tip {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .fill {

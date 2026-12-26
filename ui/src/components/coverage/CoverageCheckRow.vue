@@ -59,7 +59,7 @@ const emit = defineEmits<{
   place-items: center;
   background: var(--color-success-soft);
   color: var(--color-success);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .cr-ico.miss {
@@ -75,13 +75,13 @@ const emit = defineEmits<{
 
 .cr-main b {
   display: block;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
 .cr-main span {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   overflow: hidden;
   white-space: nowrap;
@@ -96,7 +96,7 @@ const emit = defineEmits<{
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -116,7 +116,7 @@ const emit = defineEmits<{
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .ibtn.danger:hover {

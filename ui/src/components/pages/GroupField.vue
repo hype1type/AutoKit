@@ -188,7 +188,7 @@ function setNumber(key: string, text: string) {
 }
 
 .sub-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -204,7 +204,7 @@ function setNumber(key: string, text: string) {
 }
 
 .sub-value {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text);
   word-break: break-word;
 }
@@ -214,7 +214,7 @@ function setNumber(key: string, text: string) {
 }
 
 .sub-hint {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   line-height: 1.4;
 }

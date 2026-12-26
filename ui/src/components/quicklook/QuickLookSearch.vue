@@ -206,7 +206,7 @@ defineExpose({ focus: () => inputRef.value?.focus() })
   outline: none;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 14.5px;
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.5px;
   color: var(--color-text);

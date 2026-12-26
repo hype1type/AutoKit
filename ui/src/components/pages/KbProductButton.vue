@@ -69,6 +69,6 @@ async function show() {
 .product {
   flex: none;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

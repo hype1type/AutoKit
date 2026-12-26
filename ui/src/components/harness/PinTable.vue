@@ -582,7 +582,7 @@ function toneOf(state: string): string {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -591,7 +591,7 @@ function toneOf(state: string): string {
 
 .ctx b {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--text);
 }
 
@@ -607,7 +607,7 @@ function toneOf(state: string): string {
 }
 
 .tip {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -620,7 +620,7 @@ function toneOf(state: string): string {
   border-bottom: 1px solid var(--card-bg-warn);
   background: var(--card-bg-warn);
   color: var(--card-title-warn);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .pin-scroll {
@@ -651,7 +651,7 @@ function toneOf(state: string): string {
   padding: 0 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -720,7 +720,7 @@ tr.blank :deep(.el-select__placeholder) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .st i {
@@ -917,7 +917,7 @@ td.c-no {
   padding: 6px 12px;
   border-top: 1px solid var(--border);
   background: var(--toolbar-bg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
 }
 
@@ -927,7 +927,7 @@ td.c-no {
 
 .pick-empty {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
 }
 </style>

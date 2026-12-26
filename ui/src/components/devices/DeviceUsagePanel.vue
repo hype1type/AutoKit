@@ -91,7 +91,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   padding: 9px 12px;
   border-bottom: 1px solid var(--color-border-lighter);
   background: var(--color-surface-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .section-head b {
@@ -99,13 +99,13 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 }
 
 .section-head .note {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
 .section-head .push {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -127,7 +127,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
@@ -145,7 +145,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -153,7 +153,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .nm {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 650;
   color: var(--color-text);
   white-space: nowrap;
@@ -162,7 +162,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .dt {
   flex: 1;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -171,7 +171,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 
 .a-usage-row .go {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-accent);
   white-space: nowrap;
 }
@@ -181,7 +181,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   border-top: 1px solid var(--color-border-lighter);
   border-radius: 0 0 var(--radius-panel) var(--radius-panel);
   background: var(--color-surface-subtle);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
   color: var(--color-text-faint);
 }
@@ -190,12 +190,12 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   padding: 34px 16px;
   text-align: center;
   color: var(--color-text-faint);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 
 .hint {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 </style>

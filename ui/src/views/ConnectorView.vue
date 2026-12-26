@@ -237,7 +237,7 @@ onMounted(() => void run())
 }
 
 .hint {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -254,7 +254,7 @@ onMounted(() => void run())
   border: 1px solid var(--color-border);
   border-radius: 50%;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 16px;
   text-align: center;
   cursor: help;
@@ -266,7 +266,7 @@ onMounted(() => void run())
 }
 
 .rule-sum {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -308,7 +308,7 @@ onMounted(() => void run())
   min-height: 38px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-text);
   background: var(--color-surface-subtle);
@@ -332,7 +332,7 @@ onMounted(() => void run())
 }
 
 .tip {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 400;
   color: var(--color-text-muted);
   white-space: nowrap;
@@ -347,7 +347,7 @@ onMounted(() => void run())
 .input :deep(.el-textarea__inner) {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   line-height: 1.85;
   border: none;
   box-shadow: none;

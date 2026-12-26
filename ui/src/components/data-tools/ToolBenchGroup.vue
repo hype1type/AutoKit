@@ -97,7 +97,7 @@ function subtitleOf(tool: ToolDef): string {
   border-radius: var(--radius-control);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   letter-spacing: 0.3px;
   text-align: left;
@@ -113,7 +113,7 @@ function subtitleOf(tool: ToolDef): string {
   width: 11px;
   height: 11px;
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
 
@@ -136,7 +136,7 @@ function subtitleOf(tool: ToolDef): string {
 
 .group-empty {
   padding: 7px 8px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 

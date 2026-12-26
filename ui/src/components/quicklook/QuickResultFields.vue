@@ -124,7 +124,7 @@ const columns = computed(() => {
 }
 
 .segment .seg-cap {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.2;
   opacity: 0.82;
   white-space: nowrap;
@@ -209,7 +209,7 @@ const columns = computed(() => {
 
 .group-count {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
 

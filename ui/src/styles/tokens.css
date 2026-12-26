@@ -115,11 +115,13 @@
   --radius-lg: var(--radius-control);
   --radius-xl: var(--radius-panel);
 
+  --font-size-2xs: 10px;
   --font-size-xs: 11px;
   --font-size-sm: 12px;
   --font-size-md: 13px;
   --font-size-lg: 14px;
   --font-size-xl: 18px;
+  --font-size-2xl: 20px;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;

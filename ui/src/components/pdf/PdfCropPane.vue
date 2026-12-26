@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 /* ---------- 主体：画布 + 右侧面板 ---------- */
@@ -568,7 +568,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   background: var(--panel);
   border-top: 1px solid var(--border);

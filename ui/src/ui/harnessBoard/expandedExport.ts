@@ -199,12 +199,12 @@ export function buildExpandedReportHtml(input: {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>${esc(meta.harnessCode)} 线束报表</title>
 <style>
-body{font-family:'Microsoft YaHei',sans-serif;margin:24px;color:#243447;font-size:12px}
-h1{font-size:18px;margin:0 0 6px}h2{font-size:14px;margin:20px 0 6px;border-left:3px solid #3b6fd4;padding-left:6px}
+body{font-family:'Microsoft YaHei',sans-serif;margin:24px;color:#243447;font-size:var(--font-size-sm)}
+h1{font-size:var(--font-size-xl);margin:0 0 6px}h2{font-size:var(--font-size-lg);margin:20px 0 6px;border-left:3px solid #3b6fd4;padding-left:6px}
 table{border-collapse:collapse;width:100%;margin-bottom:10px}
 th,td{border:1px solid #c9d2dd;padding:4px 6px;text-align:left;vertical-align:top}
 th{background:#f1f5fa}
-.meta{color:#5b6b7d;font-size:11px;margin-bottom:10px}
+.meta{color:#5b6b7d;font-size:var(--font-size-xs);margin-bottom:10px}
 li.warn{color:#8a4d00}li.info{color:#2b4a6f}
 @media print{body{margin:10mm}}
 </style></head><body>

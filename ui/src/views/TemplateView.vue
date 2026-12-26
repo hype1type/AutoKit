@@ -787,7 +787,7 @@ onBeforeUnmount(() => clearLeaveGuard(leaveGuard))
 }
 
 .starter-label {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--text);
 }
 

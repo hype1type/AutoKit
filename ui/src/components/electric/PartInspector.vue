@@ -291,7 +291,7 @@ const fits = computed<string>({
   height: 19px;
   padding: 0 6px;
   border-radius: var(--radius-micro);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 650;
 }
 
@@ -321,7 +321,7 @@ const fits = computed<string>({
   height: 19px;
   padding: 0 6px;
   border-radius: var(--radius-micro);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
 }
 
@@ -343,7 +343,7 @@ const fits = computed<string>({
   border-radius: var(--radius-micro);
   background: var(--panel);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
 }
 
@@ -366,7 +366,7 @@ const fits = computed<string>({
   background: var(--panel);
   color: var(--muted);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -394,7 +394,7 @@ const fits = computed<string>({
 }
 
 .hero-name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 650;
   line-height: 1.3;
   color: var(--text);
@@ -405,7 +405,7 @@ const fits = computed<string>({
 
 .hero-code {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--accent-deep, var(--accent));
   white-space: nowrap;
   overflow: hidden;
@@ -414,7 +414,7 @@ const fits = computed<string>({
 
 .hero-hint {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.4;
   color: var(--hint-text, var(--muted));
   display: -webkit-box;
@@ -432,7 +432,7 @@ const fits = computed<string>({
 
 .section-title {
   margin: 13px 0 7px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--hint-text, var(--muted));
@@ -460,7 +460,7 @@ const fits = computed<string>({
 }
 
 .field > span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   line-height: 1.2;
 }
@@ -499,7 +499,7 @@ const fits = computed<string>({
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--panel-2);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--text2, var(--text));
 }

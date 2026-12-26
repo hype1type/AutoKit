@@ -152,7 +152,7 @@ async function doCopy() {
   padding: 6px 10px;
   border: 1px dashed var(--line);
   border-radius: var(--radius-control);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   max-height: 120px;
   overflow: auto;

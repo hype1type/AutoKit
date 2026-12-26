@@ -256,7 +256,7 @@ function add(): void {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 .code {
@@ -276,14 +276,14 @@ function add(): void {
   border-radius: var(--radius-control);
   background: var(--row-hover);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 15px;
   font-variant-numeric: tabular-nums;
 }
 
 .name {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--text);
   white-space: nowrap;
@@ -297,7 +297,7 @@ function add(): void {
 }
 
 .l2 {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -323,7 +323,7 @@ function add(): void {
   display: flex;
   gap: 6px;
   margin-top: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   white-space: nowrap;
   overflow: hidden;
@@ -368,12 +368,12 @@ html.is-android .entry .acts {
 }
 
 html.is-android .act {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   padding: 4px 5px;
 }
 
 .act {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   cursor: pointer;
 }
@@ -388,7 +388,7 @@ html.is-android .act {
 
 .empty {
   margin: 10px 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--muted);
 }
@@ -409,7 +409,7 @@ html.is-android .act {
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
   cursor: pointer;
 }
@@ -436,7 +436,7 @@ html.is-android .act {
 }
 
 .add-label {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -457,7 +457,7 @@ html.is-android .act {
 
 .pick-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--hint-text);
 }

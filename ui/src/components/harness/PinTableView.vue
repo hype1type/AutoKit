@@ -211,7 +211,7 @@ function colorTitle(row: PinViewRow): string {
 }
 
 .title .name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text, #1f2430);
   white-space: nowrap;
   overflow: hidden;
@@ -219,7 +219,7 @@ function colorTitle(row: PinViewRow): string {
 }
 
 .title .model {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
 }
 
@@ -234,7 +234,7 @@ function colorTitle(row: PinViewRow): string {
   border-radius: var(--radius-micro);
   background: var(--row-hover, #f3f6fb);
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .ptv-ops {
@@ -249,7 +249,7 @@ function colorTitle(row: PinViewRow): string {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
   white-space: nowrap;
 }
@@ -262,7 +262,7 @@ function colorTitle(row: PinViewRow): string {
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .op.check {
@@ -276,7 +276,7 @@ function colorTitle(row: PinViewRow): string {
 }
 
 .counts {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
   font-variant-numeric: tabular-nums;
 }
@@ -291,7 +291,7 @@ function colorTitle(row: PinViewRow): string {
   width: 100%;
   min-width: 760px;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .ptv-table th {
@@ -341,7 +341,7 @@ function colorTitle(row: PinViewRow): string {
 
 .mono {
   font-family: Consolas, 'Cascadia Mono', monospace;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .b {
@@ -368,7 +368,7 @@ function colorTitle(row: PinViewRow): string {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .st i {

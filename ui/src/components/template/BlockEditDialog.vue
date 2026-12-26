@@ -559,7 +559,7 @@ function confirm() {
 
 .attach-tip {
   line-height: 1.6;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* 占宽：档位按钮 + 步进器同一行 */

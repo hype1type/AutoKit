@@ -125,7 +125,7 @@ defineExpose({ focus })
   left: 27px;
   z-index: 9;
   width: 224px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text);
 }
 .search-box {
@@ -144,7 +144,7 @@ defineExpose({ focus })
 }
 .search-icon {
   color: var(--muted, #7a8599);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
 }
 .search-input {
@@ -154,7 +154,7 @@ defineExpose({ focus })
   outline: 0;
   background: transparent;
   color: var(--text, #1c2430);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
 }
 .search-input::placeholder {
@@ -224,7 +224,7 @@ defineExpose({ focus })
   gap: 1px;
 }
 .hit-text strong {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -240,7 +240,7 @@ defineExpose({ focus })
 .search-empty {
   padding: 10px 8px;
   color: var(--muted, #7a8599);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   text-align: center;
 }
 </style>

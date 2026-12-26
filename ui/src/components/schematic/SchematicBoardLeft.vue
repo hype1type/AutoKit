@@ -191,7 +191,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   outline: none;
 }
 .search-box input:focus {
@@ -202,7 +202,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -213,7 +213,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   border-radius: var(--radius-control);
   background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 17px;
   font-family: var(--font-mono);
 }
@@ -226,14 +226,14 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   flex: 0 0 auto;
 }
 .sheet-card-title {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   margin-bottom: 4px;
   letter-spacing: 0.06em;
 }
 .sheet-card strong {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   line-height: 1.35;
 }
 .sheet-meta {
@@ -241,7 +241,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   grid-template-columns: 42px 1fr;
   gap: 3px 6px;
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .sheet-meta dt {
   color: var(--muted);
@@ -256,7 +256,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   margin-top: 8px;
   padding-top: 7px;
   border-top: 1px dashed var(--border);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .catalog {
@@ -268,7 +268,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   display: flex;
   justify-content: space-between;
   margin: 8px 4px 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -305,7 +305,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   width: 20px;
   height: 20px;
   border-radius: var(--radius-control);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   font-family: var(--font-mono);
   background: var(--color-chip-bg, var(--color-surface-muted));
@@ -336,21 +336,21 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   gap: 1px;
 }
 .item-main strong {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .item-main small {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .item-extra {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   flex: 0 0 auto;
 }
@@ -393,20 +393,20 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   gap: 1px;
 }
 .net-main strong {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .net-main small {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .net-count {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   font-family: var(--font-mono);
   flex: 0 0 auto;
@@ -426,11 +426,11 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   gap: 6px;
 }
 .net-current-head strong {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .net-current p {
   margin: 3px 0 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .link-btn {
@@ -438,7 +438,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   padding: 0;
   background: transparent;
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 .chip-row {
@@ -465,7 +465,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
 }
 .empty-hint {
   margin: 4px 12px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 </style>

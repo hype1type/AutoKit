@@ -551,7 +551,7 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
 
 .group h4 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-weight: 600;
   border-bottom: 1px solid var(--border);
@@ -628,6 +628,6 @@ onBeforeUnmount(() => releaseBlobUrls(thumbs.value))
   padding: 4px 8px;
   border: 1px dashed var(--card-warn);
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 </style>

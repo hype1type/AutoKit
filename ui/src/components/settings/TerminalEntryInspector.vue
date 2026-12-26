@@ -247,7 +247,7 @@ defineExpose({ commitAlias, focusCode })
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 20px;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   line-height: 1.1;
   color: var(--color-text);
@@ -257,7 +257,7 @@ defineExpose({ commitAlias, focusCode })
 }
 
 .ins-pos {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -286,7 +286,7 @@ defineExpose({ commitAlias, focusCode })
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -294,7 +294,7 @@ defineExpose({ commitAlias, focusCode })
 
 .fld-l i {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -336,7 +336,7 @@ defineExpose({ commitAlias, focusCode })
   border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -351,7 +351,7 @@ defineExpose({ commitAlias, focusCode })
   background: transparent;
   color: inherit;
   opacity: 0.65;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -370,7 +370,7 @@ defineExpose({ commitAlias, focusCode })
   outline: 0;
   background: transparent;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
 }
 

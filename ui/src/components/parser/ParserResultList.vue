@@ -246,7 +246,7 @@ function dotTitle(row: TableRow): string {
   border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   cursor: pointer;
   white-space: nowrap;
@@ -268,7 +268,7 @@ function dotTitle(row: TableRow): string {
   text-align: center;
   border-radius: var(--radius-control);
   background: var(--color-surface);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -323,7 +323,7 @@ function dotTitle(row: TableRow): string {
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
 }
 
@@ -342,7 +342,7 @@ function dotTitle(row: TableRow): string {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-faint);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -353,7 +353,7 @@ function dotTitle(row: TableRow): string {
 }
 
 .c-sum {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -376,7 +376,7 @@ function dotTitle(row: TableRow): string {
   margin-left: 0;
   height: 24px;
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 
@@ -411,7 +411,7 @@ function dotTitle(row: TableRow): string {
   padding: 0 12px 0 10px;
   border-bottom: 1px solid var(--color-border-lighter);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
   transition: background var(--transition-fast);
 }
@@ -437,7 +437,7 @@ function dotTitle(row: TableRow): string {
 .cr-code {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-accent-soft-fg);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -472,7 +472,7 @@ function dotTitle(row: TableRow): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-faint);
 }
 
@@ -487,7 +487,7 @@ function dotTitle(row: TableRow): string {
   gap: 5px;
   padding: 30px 16px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -508,7 +508,7 @@ function dotTitle(row: TableRow): string {
 }
 
 .c-empty b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -523,7 +523,7 @@ function dotTitle(row: TableRow): string {
   padding: 10px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;

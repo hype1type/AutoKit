@@ -187,7 +187,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-ui);
   box-shadow: 0 1px 0 var(--color-border);
 }

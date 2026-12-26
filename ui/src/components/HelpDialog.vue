@@ -189,26 +189,26 @@ const footHint = computed(() =>
 }
 
 h4 {
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
   color: var(--muted);
   border-bottom: 1px solid var(--border);
-  padding-bottom: 4px;
+  padding-bottom: var(--space-1);
 }
 
 .row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--space-4);
   padding: 3px 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 kbd {
   flex: none;
   min-width: 170px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-bottom-width: 2px;
@@ -224,7 +224,7 @@ kbd {
 .foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-4);
 }
 
 .feat {

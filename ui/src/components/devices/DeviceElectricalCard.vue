@@ -59,7 +59,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
   padding: 9px 12px;
   border-bottom: 1px solid var(--color-border-lighter);
   background: var(--color-surface-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .section-head b {
@@ -67,7 +67,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 }
 
 .section-head .note {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -85,7 +85,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
 }
@@ -115,7 +115,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 }
 
 .label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -132,7 +132,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 }
 
 .value {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 650;
   color: var(--color-text);
   overflow-wrap: anywhere;
@@ -148,13 +148,13 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 }
 
 .hint {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
 .line {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
@@ -165,7 +165,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
   border-top: 1px solid var(--color-border-lighter);
   background: var(--color-warning-soft);
   color: var(--color-warning);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
 }
 </style>

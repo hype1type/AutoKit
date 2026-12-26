@@ -88,7 +88,7 @@ html.is-android .panel-resize::after {
   cursor: grabbing;
 }
 .panel-head strong {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .panel-head-actions {
   display: flex;
@@ -100,7 +100,7 @@ html.is-android .panel-resize::after {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
 }
@@ -123,7 +123,7 @@ html.is-android .panel-resize::after {
   background: var(--panel, var(--bg));
   color: var(--text);
   box-shadow: var(--shadow-overlay);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
   pointer-events: auto;
@@ -134,7 +134,7 @@ html.is-android .panel-resize::after {
 }
 .restore-grip {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1;
 }
 .panel-body {
@@ -157,7 +157,7 @@ html.is-android .panel-resize::after {
   background: var(--panel, var(--bg));
 }
 .card-kicker {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
   letter-spacing: 0.05em;
   margin-bottom: 4px;
@@ -169,7 +169,7 @@ html.is-android .panel-resize::after {
   gap: 6px;
 }
 .card-title-row strong {
-  font-size: 13.5px;
+  font-size: var(--font-size-lg);
   line-height: 1.3;
   word-break: break-word;
 }
@@ -179,7 +179,7 @@ html.is-android .panel-resize::after {
   border-radius: var(--radius-pill);
   background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-mono);
 }
 .pill.bad {
@@ -194,7 +194,7 @@ html.is-android .panel-resize::after {
   grid-template-columns: 54px minmax(0, 1fr);
   gap: 4px 6px;
   margin: 9px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .kv dt {
   color: var(--muted);
@@ -212,7 +212,7 @@ html.is-android .panel-resize::after {
   padding: 6px 8px;
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--text);
 }
 .chain em {
@@ -222,18 +222,18 @@ html.is-android .panel-resize::after {
 }
 .node-name {
   margin: 4px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .node-detail {
   margin: 4px 0 0;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--muted);
 }
 .sub-title {
   margin-top: 10px;
   margin-bottom: 5px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .pin-table {
@@ -270,11 +270,11 @@ html.is-android .panel-resize::after {
   text-align: center;
   border-radius: var(--radius-control);
   background: var(--color-chip-bg, var(--color-surface-muted));
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 .pin-signal,
 .pin-desc {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -285,7 +285,7 @@ html.is-android .panel-resize::after {
 .primary-btn,
 .ghost-btn {
   border-radius: var(--radius-control);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 6px 9px;
   cursor: pointer;
   font-family: inherit;
@@ -318,7 +318,7 @@ html.is-android .panel-resize::after {
 }
 .overview-tip {
   margin: 4px 0 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
   color: var(--muted);
 }
@@ -335,7 +335,7 @@ html.is-android .panel-resize::after {
 }
 .overview-stats strong {
   display: block;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-family: var(--font-mono);
 }
 .overview-stats span {
@@ -344,7 +344,7 @@ html.is-android .panel-resize::after {
 }
 .net-signals {
   margin: 4px 0 7px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .chip-row,
@@ -363,7 +363,7 @@ html.is-android .panel-resize::after {
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-mono);
   cursor: pointer;
 }
@@ -380,15 +380,15 @@ html.is-android .panel-resize::after {
   margin-bottom: 6px;
 }
 .issue-head strong {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .issue-summary {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
 }
 .no-issue {
   margin: 2px 0;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-success, #1f7a3d);
 }
 .issue-item {

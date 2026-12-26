@@ -90,7 +90,7 @@ function onKeydown(ev: KeyboardEvent) {
   padding: 0 10px;
   background: var(--color-surface-subtle);
   border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -123,7 +123,7 @@ function onKeydown(ev: KeyboardEvent) {
 
 .li-code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-secondary);
   overflow: hidden;
@@ -136,7 +136,7 @@ function onKeydown(ev: KeyboardEvent) {
 }
 
 .li-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -153,7 +153,7 @@ function onKeydown(ev: KeyboardEvent) {
 }
 
 .li-count {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   text-align: right;
   white-space: nowrap;

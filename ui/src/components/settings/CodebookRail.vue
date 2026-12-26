@@ -142,13 +142,13 @@ function stateText(book: { id: string; current: boolean }): string {
 
 .rail-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
 
 .rail-head span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -217,7 +217,7 @@ function stateText(book: { id: string; current: boolean }): string {
 
 .bc-name {
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-text);
@@ -239,7 +239,7 @@ function stateText(book: { id: string; current: boolean }): string {
   border-radius: var(--radius-pill);
   background: var(--color-success-soft);
   color: var(--color-success);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -257,7 +257,7 @@ function stateText(book: { id: string; current: boolean }): string {
   align-items: center;
   gap: 5px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -281,7 +281,7 @@ function stateText(book: { id: string; current: boolean }): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -297,7 +297,7 @@ function stateText(book: { id: string; current: boolean }): string {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
@@ -328,7 +328,7 @@ function stateText(book: { id: string; current: boolean }): string {
 .rail-empty {
   padding: 30px 8px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--color-text-faint);
 }
@@ -379,6 +379,6 @@ html.is-android .rail-foot {
 }
 html.is-android .rail-foot :deep(.el-button) {
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

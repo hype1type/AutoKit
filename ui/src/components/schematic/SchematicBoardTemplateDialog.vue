@@ -175,7 +175,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   background: var(--panel, #fff);
   color: var(--text, #1c2430);
   box-shadow: var(--shadow-lg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .tpl-head {
   display: flex;
@@ -189,17 +189,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   gap: 2px;
 }
 .tpl-head strong {
-  font-size: 13.5px;
+  font-size: var(--font-size-lg);
 }
 .tpl-head span {
   color: var(--muted, #7a8599);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 .tpl-close {
   border: 0;
   background: transparent;
   color: var(--muted, #7a8599);
-  font-size: 20px;
+  font-size: var(--font-size-2xl);
   line-height: 1;
   cursor: pointer;
 }
@@ -216,7 +216,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, #f6f8fb);
   color: var(--text, #1c2430);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-family: inherit;
   outline: none;
 }
@@ -228,7 +228,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   border-radius: var(--radius-control);
   background: color-mix(in srgb, #c0392b 12%, transparent);
   color: #c0392b;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 .tpl-list {
   flex: 1 1 auto;
@@ -262,14 +262,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   gap: 2px;
 }
 .tpl-info strong {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tpl-info span {
   color: var(--muted, #7a8599);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 .tpl-foot {
   display: flex;
@@ -280,7 +280,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 .tpl-note {
   margin-left: auto;
   color: var(--muted, #7a8599);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 .tpl-btn {
   height: 27px;
@@ -289,7 +289,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, #f6f8fb);
   color: var(--text, #1c2430);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;

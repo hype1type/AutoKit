@@ -330,7 +330,7 @@ function selectTone(text: string): 'ok' | 'warn' | 'bad' | 'accent' {
   border-radius: 50%;
   border: 1px solid var(--border);
   color: var(--hint-text);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: help;
 }
 
@@ -381,7 +381,7 @@ function selectTone(text: string): 'ok' | 'warn' | 'bad' | 'accent' {
 }
 
 .chip {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .parts-select {

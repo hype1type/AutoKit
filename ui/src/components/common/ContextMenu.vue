@@ -371,7 +371,7 @@ onBeforeUnmount(detach)
   z-index: 4001;
   box-sizing: border-box;
   margin: 0;
-  padding: 6px;
+  padding: var(--space-2);
   list-style: none;
   outline: none;
   border: 1px solid var(--color-border);
@@ -383,7 +383,7 @@ onBeforeUnmount(detach)
   );
   box-shadow: var(--shadow-lg);
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-family: var(--font-ui);
   line-height: 1.35;
   user-select: none;
@@ -392,7 +392,7 @@ onBeforeUnmount(detach)
 .ctx-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   margin: 0 2px 5px;
   padding: 5px 8px 9px;
   border-bottom: 1px solid var(--color-border-subtle);
@@ -404,7 +404,7 @@ onBeforeUnmount(detach)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.4px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -414,7 +414,7 @@ onBeforeUnmount(detach)
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10.4px;
+  font-size: var(--font-size-2xs);
   white-space: nowrap;
 }
 
@@ -422,7 +422,7 @@ onBeforeUnmount(detach)
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   min-height: 30px;
   padding: 0 9px;
   border-radius: var(--radius-control);
@@ -437,7 +437,7 @@ onBeforeUnmount(detach)
   flex: none;
   width: 14px;
   height: 14px;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--color-text-muted);
   transition: color var(--transition-fast);
 }
@@ -454,7 +454,7 @@ onBeforeUnmount(detach)
   flex: none;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   letter-spacing: 0.02em;
 }
@@ -463,7 +463,7 @@ onBeforeUnmount(detach)
   flex: none;
   width: 11px;
   height: 11px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -534,7 +534,7 @@ onBeforeUnmount(detach)
 
 .section {
   padding: 7px 9px 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   letter-spacing: 0.06em;
   cursor: default;
@@ -545,7 +545,7 @@ onBeforeUnmount(detach)
   align-items: center;
   min-height: 30px;
   padding: 0 9px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   cursor: default;
 }
@@ -570,7 +570,7 @@ onBeforeUnmount(detach)
 
 /* Android 平板：手指点按热区加高，长按弹出的菜单也更好认 */
 html.is-android .ctx {
-  font-size: 13.5px;
+  font-size: var(--font-size-lg);
 }
 html.is-android .ctx .item {
   min-height: 40px;

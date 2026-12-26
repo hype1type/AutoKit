@@ -102,7 +102,7 @@ function onKeydown(event: KeyboardEvent) {
   border-radius: 0;
   background: var(--sheet-bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 18px;
   cursor: pointer;
 }
@@ -115,7 +115,7 @@ function onKeydown(event: KeyboardEvent) {
 
 /* 复制图标平时淡一点，别让一排标签看着像一排按钮 */
 .icon {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   opacity: 0.55;
 }

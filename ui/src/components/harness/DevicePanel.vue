@@ -119,16 +119,16 @@ function isDangling(item: MateRow): boolean {
 }
 
 .blk-head b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .blk-head .note {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
 .blk-head .cnt2 {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -145,7 +145,7 @@ function isDangling(item: MateRow): boolean {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .dg1 b {
@@ -158,7 +158,7 @@ function isDangling(item: MateRow): boolean {
 }
 
 .dg1 .h {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -174,7 +174,7 @@ function isDangling(item: MateRow): boolean {
   border: none;
   border-radius: var(--radius-micro);
   background: var(--row-hover);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   cursor: pointer;
 }
@@ -194,7 +194,7 @@ function isDangling(item: MateRow): boolean {
 }
 
 .items .h {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -206,7 +206,7 @@ function isDangling(item: MateRow): boolean {
 .hint {
   margin: 0;
   padding: 10px 12px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.8;
   color: var(--hint-text);
 }
@@ -218,7 +218,7 @@ function isDangling(item: MateRow): boolean {
   border-top: 1px solid var(--border);
   background: var(--sheet-bg);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 

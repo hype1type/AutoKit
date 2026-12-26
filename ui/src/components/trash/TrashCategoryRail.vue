@@ -96,7 +96,7 @@ const ICONS: Record<TrashTab, Component> = {
 
 .rail-sub {
   margin-top: 3px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   line-height: 1.5;
 }
@@ -114,7 +114,7 @@ const ICONS: Record<TrashTab, Component> = {
 }
 
 .rail-total .big {
-  font-size: 20px;
+  font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-bold);
   line-height: 1;
   color: var(--color-text);
@@ -123,13 +123,13 @@ const ICONS: Record<TrashTab, Component> = {
 
 .rail-total .big small {
   margin-left: 3px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: var(--font-weight-normal);
   color: var(--color-text-muted);
 }
 
 .rail-total .size {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -142,7 +142,7 @@ const ICONS: Record<TrashTab, Component> = {
 
 .rail-label {
   padding: 2px 8px 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   letter-spacing: 0.3px;
 }
@@ -171,7 +171,7 @@ const ICONS: Record<TrashTab, Component> = {
 
 .rail-ico {
   flex: none;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--color-text-faint);
 }
 
@@ -191,7 +191,7 @@ const ICONS: Record<TrashTab, Component> = {
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 17px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -229,14 +229,14 @@ const ICONS: Record<TrashTab, Component> = {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
 }
 
 .rail-note-ico {
   flex: none;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--color-accent);
 }
 </style>

@@ -184,7 +184,7 @@ async function create(): Promise<void> {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .icon-btn:hover {
@@ -242,7 +242,7 @@ async function create(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -257,7 +257,7 @@ async function create(): Promise<void> {
   border-radius: var(--radius-pill);
   background: var(--row-hover);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 15px;
   font-variant-numeric: tabular-nums;
 }
@@ -272,7 +272,7 @@ async function create(): Promise<void> {
 .name {
   margin-top: 1px;
   padding-right: 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -295,7 +295,7 @@ async function create(): Promise<void> {
   padding: 6px 8px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
   cursor: pointer;
   text-align: center;
@@ -321,7 +321,7 @@ async function create(): Promise<void> {
 
 .pick-hint {
   padding: 0 2px 2px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--muted);
   overflow: hidden;
@@ -350,6 +350,6 @@ async function create(): Promise<void> {
 
 .opt-name {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

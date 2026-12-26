@@ -176,7 +176,7 @@ const emit = defineEmits<{
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   background: var(--color-surface);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: var(--color-text-muted);
 }
@@ -206,7 +206,7 @@ const emit = defineEmits<{
   border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 </style>

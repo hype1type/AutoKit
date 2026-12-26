@@ -157,7 +157,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 8px;
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   /* 窄的时候让它换行（按钮掉到下一行），而不是把名称挤没 */
   flex-wrap: wrap;
@@ -176,7 +176,7 @@ const emit = defineEmits<{
 /* 「整串加进来」那一行末尾的目录编号：小一号、压暗，别和名称抢注意力 */
 .via {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .code {

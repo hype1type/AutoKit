@@ -65,7 +65,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--muted);
   cursor: pointer;
 }
@@ -97,7 +97,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
   border-radius: var(--radius-control);
   background: var(--row-hover);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-style: normal;
   display: inline-flex;
   align-items: center;

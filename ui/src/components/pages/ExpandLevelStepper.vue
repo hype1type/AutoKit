@@ -90,7 +90,7 @@ function levelTitle(value: number): string {
 }
 
 .ctrl-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted, #7a8494);
   white-space: nowrap;
 }
@@ -186,7 +186,7 @@ function levelTitle(value: number): string {
   min-width: 42px;
   padding-right: 5px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary, var(--text, #4b5565));
   white-space: nowrap;
 }

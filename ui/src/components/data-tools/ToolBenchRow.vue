@@ -96,7 +96,7 @@ function tintClass(tool: ToolDef): string {
   flex: none;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   background: var(--color-chip-bg);
   color: var(--color-chip-text);
@@ -136,7 +136,7 @@ function tintClass(tool: ToolDef): string {
 
 .tool-main b {
   display: block;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;

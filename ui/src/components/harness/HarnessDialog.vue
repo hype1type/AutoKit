@@ -119,7 +119,7 @@ function submit(): void {
 }
 
 .field > span {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -131,7 +131,7 @@ function submit(): void {
 .warn {
   margin: 12px 0 0;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--card-warn);
   background: var(--panel);

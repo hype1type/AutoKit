@@ -304,7 +304,7 @@ function columnCount(block: BlockDef): number {
 
 .section h4 {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -315,7 +315,7 @@ function columnCount(block: BlockDef): number {
 
 .tbl {
   --el-table-border-color: var(--border);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .tbl :deep(.el-table__row) {
@@ -372,18 +372,18 @@ function columnCount(block: BlockDef): number {
   height: 18px;
   min-height: 18px;
   padding: 0 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .key-under {
   margin-left: 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 
 /* 没有显示名：键本身就是表单上会显示的字，所以不打折扣地用正文色阶的灰，
    再加一条虚线下划线提示「这是兜底值，不是人起的名字」。 */
 .key-only {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   border-bottom: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent);
   cursor: help;
@@ -445,7 +445,7 @@ function columnCount(block: BlockDef): number {
 
 .wtext {
   margin-left: 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }

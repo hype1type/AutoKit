@@ -329,7 +329,7 @@ function unlink() {
 }
 
 .value {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   word-break: break-word;
 }
 
@@ -347,7 +347,7 @@ function unlink() {
 }
 
 .from {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -362,7 +362,7 @@ function unlink() {
   padding: 6px 8px;
   border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .mono {

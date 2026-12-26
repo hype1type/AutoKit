@@ -64,6 +64,6 @@ defineEmits<{
 .tip {
   margin-right: 4px;
   color: var(--color-hud-fg);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

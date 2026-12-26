@@ -401,14 +401,14 @@ function stampText(item: WireHistoryRow): string {
 }
 
 .statbar .s {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
 
 .statbar .s b {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--text);
   font-weight: 600;
 }
@@ -448,7 +448,7 @@ function stampText(item: WireHistoryRow): string {
 }
 
 .ctx {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -468,7 +468,7 @@ function stampText(item: WireHistoryRow): string {
   flex: 0 0 auto;
   margin: 0;
   padding: 6px 12px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--card-title-warn);
   background: var(--card-bg-warn);
   border-bottom: 1px solid var(--card-bg-warn);
@@ -501,7 +501,7 @@ function stampText(item: WireHistoryRow): string {
   padding: 0 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -614,7 +614,7 @@ tr.pad td {
   padding: 18px;
   text-align: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .wire-foot {
@@ -622,13 +622,13 @@ tr.pad td {
   padding: 6px 12px;
   border-top: 1px solid var(--border);
   background: var(--toolbar-bg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
 }
 
 .close {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 

@@ -229,7 +229,7 @@ async function save(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-8);
 }
 .dm-dialog {
   width: min(860px, 100%);
@@ -246,7 +246,7 @@ async function save(): Promise<void> {
 .dm-head {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-6);
   padding: 16px 20px 12px;
   border-bottom: 1px solid var(--border, #dde3ee);
 }
@@ -255,8 +255,8 @@ async function save(): Promise<void> {
   font-size: 15px;
 }
 .dm-head p {
-  margin: 4px 0 0;
-  font-size: 12px;
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
 }
 .dm-x {
@@ -271,17 +271,17 @@ async function save(): Promise<void> {
   padding: 14px 20px;
   overflow: auto;
   display: grid;
-  gap: 16px;
+  gap: var(--space-6);
 }
 .dm-sec h3 {
-  margin: 0 0 10px;
-  font-size: 13px;
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-md);
 }
 .dm-sec-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-3);
 }
 .dm-sec-head h3 {
   margin: 0;
@@ -289,12 +289,12 @@ async function save(): Promise<void> {
 .dm-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 12px;
+  gap: var(--space-4) var(--space-5);
 }
 .dm-grid label {
   display: grid;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
   min-width: 0;
 }
@@ -304,16 +304,16 @@ async function save(): Promise<void> {
   width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border, #c8d0de);
   border-radius: var(--radius-control);
   background: var(--input-bg, #fff);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .dm-inline {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .dm-inline input {
   flex: 1;
@@ -321,26 +321,26 @@ async function save(): Promise<void> {
 .dm-mini {
   flex: none;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border, #c8d0de);
   border-radius: var(--radius-control);
   background: var(--panel-soft, #f4f7fc);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .dm-revs {
   display: grid;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .dm-rev {
   display: grid;
   grid-template-columns: 64px 112px minmax(0, 1fr) 90px 28px;
-  gap: 6px;
+  gap: var(--space-2);
   align-items: center;
 }
 .dm-rev-head {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted, #6b7280);
   padding: 0 2px;
 }
@@ -355,22 +355,22 @@ async function save(): Promise<void> {
 }
 .dm-empty {
   margin: 0;
-  padding: 12px;
+  padding: var(--space-5);
   border: 1px dashed var(--border, #c8d0de);
   border-radius: var(--radius-control);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted, #6b7280);
 }
 .dm-err {
   margin: 0;
   color: var(--danger, #d93b30);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: pre-wrap;
 }
 .dm-foot {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-3);
   padding: 12px 20px;
   border-top: 1px solid var(--border, #dde3ee);
 }
@@ -381,7 +381,7 @@ async function save(): Promise<void> {
   border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .dm-btn.primary {

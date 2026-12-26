@@ -161,21 +161,21 @@ function matchCount(shown: number, total: number): string {
 }
 
 .img-section-head .count {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
 .img-section-head .hint {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
 .img-empty {
   padding: 18px 12px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-faint);
 }
 
@@ -201,7 +201,7 @@ function matchCount(shown: number, total: number): string {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .strong {
@@ -210,7 +210,7 @@ function matchCount(shown: number, total: number): string {
 }
 
 .sub {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 

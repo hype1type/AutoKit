@@ -155,12 +155,12 @@ function show(value: string): string {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .at {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex: none;
 }
 
@@ -182,7 +182,7 @@ function show(value: string): string {
   flex-wrap: wrap;
   gap: 4px 12px;
   padding: 3px 0 0 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .change {

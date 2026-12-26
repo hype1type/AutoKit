@@ -43,14 +43,14 @@ const cancelling = computed(() => jobState.cancelling)
   z-index: 2500;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   max-width: min(560px, 70vw);
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-4);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-overlay);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
 }
 
@@ -95,7 +95,7 @@ const cancelling = computed(() => jobState.cancelling)
   flex: none;
   width: 26px;
   text-align: right;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -107,7 +107,7 @@ const cancelling = computed(() => jobState.cancelling)
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 

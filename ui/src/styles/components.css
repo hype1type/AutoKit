@@ -131,7 +131,7 @@
   border-radius: var(--radius-pill);
   background: var(--color-chip-bg);
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-medium);
 }
 
@@ -142,9 +142,9 @@
 .ui-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-4);
   height: 35px;
-  padding: 0 10px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-control);
   color: var(--color-sidebar-fg);
   font-size: var(--font-size-md);

@@ -200,7 +200,7 @@ onMounted(() => void app.boot())
   align-items: center;
   justify-content: center;
   color: var(--color-text-muted, #8a8a8a);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 /* 右侧主卡片：标题栏 / 内容 / 状态栏收在同一张圆角卡片里，
@@ -258,10 +258,10 @@ onMounted(() => void app.boot())
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   min-height: 30px;
-  padding: 4px 12px;
-  font-size: 12px;
+  padding: var(--space-1) var(--space-5);
+  font-size: var(--font-size-sm);
   color: var(--color-warning);
   background: var(--color-warning-soft);
   border-bottom: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
@@ -271,7 +271,7 @@ onMounted(() => void app.boot())
   flex: none;
   padding: 1px 6px;
   border-radius: var(--radius-control);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.4px;
   color: #fff;
@@ -292,7 +292,7 @@ onMounted(() => void app.boot())
   color: var(--color-warning);
   border-radius: var(--radius-control);
   padding: 2px 9px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -305,9 +305,9 @@ onMounted(() => void app.boot())
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  font-size: 11px;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   background: var(--color-statusbar-bg);
   border-top: 1px solid var(--color-sidebar-sep);

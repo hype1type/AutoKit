@@ -142,17 +142,17 @@ function dots(item: ConnectorOutlineRow): string[] {
   padding: 11px 11px 7px;
 }
 .dir-title {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   color: var(--text);
 }
 .dir-sub {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
 }
 .dir-loading {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--accent);
   white-space: nowrap;
 }
@@ -171,7 +171,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 .dir-sum b {
   display: block;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.15;
   font-weight: 600;
   color: var(--text);
@@ -207,7 +207,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   outline: none;
   background: transparent;
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
 }
 .dir-search-input::placeholder {
@@ -215,7 +215,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 }
 .search-ico {
   color: var(--color-text-faint, var(--muted));
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1;
 }
 .dir-chips {
@@ -233,7 +233,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   border-radius: var(--radius-pill);
   background: var(--panel);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: pointer;
   font-family: inherit;
 }
@@ -302,7 +302,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   min-width: 0;
 }
 .item-code {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   font-family: var(--font-mono);
   color: var(--text);
@@ -350,7 +350,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 }
 .item-name {
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -435,6 +435,6 @@ function dots(item: ConnectorOutlineRow): string[] {
   padding: 24px 8px;
   text-align: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

@@ -166,14 +166,14 @@ function countText(items: MaterialRow[]): string {
 }
 
 .bom-head .s {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
 
 .bom-head .s b {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--text);
   font-weight: 600;
 }
@@ -197,7 +197,7 @@ function countText(items: MaterialRow[]): string {
   background: var(--card-bg-warn);
   border-bottom: 1px solid var(--card-bg-warn);
   color: var(--card-title-warn);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
 }
 
@@ -242,7 +242,7 @@ function countText(items: MaterialRow[]): string {
   padding: 0 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -257,7 +257,7 @@ function countText(items: MaterialRow[]): string {
   height: 28px;
   padding: 0 8px;
   border-bottom: 1px solid var(--row-hover);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   vertical-align: middle;
   white-space: nowrap;
   overflow: hidden;
@@ -273,7 +273,7 @@ tr.cat td {
   height: 24px;
   background: var(--sheet-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -343,7 +343,7 @@ tr.cat td:hover {
   padding: 6px 12px;
   border-top: 1px solid var(--border);
   background: var(--toolbar-bg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
   line-height: 1.55;
 }

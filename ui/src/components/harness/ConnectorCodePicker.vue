@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.5;
 }
 
@@ -324,13 +324,13 @@ onBeforeUnmount(() => {
 }
 
 .picker-title {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
 }
 
 .picker-sub {
   margin-right: auto;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--color-text-muted);
 }
@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .search-box input::placeholder {
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 0 8px 5px;
   border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-accent-soft-fg);
   white-space: nowrap;
@@ -490,7 +490,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--color-text-secondary);
 }
 
@@ -498,7 +498,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -509,7 +509,7 @@ onBeforeUnmount(() => {
 .empty {
   padding: 28px 12px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-faint);
 }
 
@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;

@@ -479,7 +479,7 @@ html.is-android .vtabs {
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   cursor: pointer;
@@ -491,7 +491,7 @@ html.is-android .vtabs {
 
 .btab em {
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   opacity: 0.72;
 }
 
@@ -523,7 +523,7 @@ html.is-android .vtabs {
 
 .slot-count {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }

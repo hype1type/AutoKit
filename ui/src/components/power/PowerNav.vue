@@ -123,7 +123,7 @@ const emit = defineEmits<{
 }
 
 .nav-title {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   color: var(--pw-faint);
   letter-spacing: 0.5px;
@@ -141,7 +141,7 @@ const emit = defineEmits<{
   border: 1px solid transparent;
   background: transparent;
   color: var(--pw-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   padding: 1px 5px;
   border-radius: var(--radius-micro);
   cursor: pointer;
@@ -163,7 +163,7 @@ const emit = defineEmits<{
   border: 1px solid transparent;
   background: transparent;
   color: var(--pw-text2);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
   transition: background var(--transition-fast);
@@ -185,7 +185,7 @@ const emit = defineEmits<{
   margin-left: auto;
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--pw-faint);
 }
 
@@ -252,14 +252,14 @@ const emit = defineEmits<{
 
 .bcode {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--pw-text2);
   white-space: nowrap;
 }
 
 .bname {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--pw-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -287,7 +287,7 @@ const emit = defineEmits<{
 .nav-tip {
   margin-top: auto;
   padding: 7px 6px 0;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.55;
   color: var(--pw-faint);
   border-top: 1px solid var(--pw-line-soft);

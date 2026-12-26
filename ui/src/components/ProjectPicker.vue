@@ -247,7 +247,7 @@ async function remove(id: string) {
 .pp-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   width: 286px;
   max-width: 38vw;
   height: 27px;
@@ -290,7 +290,7 @@ async function remove(id: string) {
   border-radius: var(--radius-control);
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-mark);
-  font-size: 9px;
+  font-size: var(--font-size-2xs);
   flex: none;
 }
 
@@ -305,7 +305,7 @@ async function remove(id: string) {
 
 .caret {
   flex: none;
-  font-size: 9px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
 
@@ -319,7 +319,7 @@ async function remove(id: string) {
   position: fixed;
   z-index: 3801;
   width: 292px;
-  padding: 8px;
+  padding: var(--space-3);
   background: var(--color-popover);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -349,7 +349,7 @@ async function remove(id: string) {
     'code name'
     'meta acts';
   align-items: center;
-  column-gap: 8px;
+  column-gap: var(--space-3);
   row-gap: 3px;
   min-height: 48px;
   padding: 7px 8px;
@@ -382,7 +382,7 @@ async function remove(id: string) {
 .pp-list .meta {
   grid-area: meta;
   color: var(--color-text-faint);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -392,11 +392,11 @@ async function remove(id: string) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .mini {
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   height: 20px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xs);
@@ -427,21 +427,21 @@ async function remove(id: string) {
 }
 
 .pp-empty {
-  padding: 10px 6px;
+  padding: var(--space-4) var(--space-2);
   color: var(--color-text-faint);
   line-height: 1.6;
 }
 
 .pp-foot {
-  padding-top: 8px;
-  margin-top: 6px;
+  padding-top: var(--space-3);
+  margin-top: var(--space-2);
   border-top: 1px solid var(--color-border);
 }
 
 .pp-foot.row {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .wide {
@@ -484,7 +484,7 @@ async function remove(id: string) {
 
 .ghost {
   height: 26px;
-  padding: 0 12px;
+  padding: 0 var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -502,7 +502,7 @@ async function remove(id: string) {
 .pp-form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   padding: 2px 2px 0;
 }
 
@@ -510,7 +510,7 @@ async function remove(id: string) {
   display: grid;
   grid-template-columns: 34px 1fr;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
 }
@@ -521,8 +521,8 @@ async function remove(id: string) {
 }
 
 .pp-warn {
-  margin-top: 6px;
-  padding: 4px 6px;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-micro);
   background: var(--color-danger-soft);
   color: var(--color-danger);

@@ -340,7 +340,7 @@ watch(
   padding: 5px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .item:hover {
@@ -353,7 +353,7 @@ watch(
 }
 
 .time {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .detail {
@@ -395,13 +395,13 @@ watch(
   grid-template-columns: 108px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding-bottom: 6px;
   border-bottom: 1px dashed var(--border);
 }
 
 .key {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   word-break: break-all;
   display: flex;
@@ -412,7 +412,7 @@ watch(
 .tag {
   flex: none;
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   padding: 0 4px;
   border-radius: var(--radius-micro);
   border: 1px solid var(--border);

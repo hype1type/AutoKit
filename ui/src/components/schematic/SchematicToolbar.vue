@@ -173,7 +173,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
 }
 .search-ico {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
 }
 .search-input {
@@ -181,7 +181,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   outline: none;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   width: 100%;
   font-family: inherit;
 }
@@ -191,7 +191,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 0 6px;
   font-family: inherit;
 }
@@ -202,7 +202,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
@@ -250,7 +250,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   border-radius: var(--radius-control);
   background: var(--danger);
   color: var(--color-text-on-accent);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 16px;
   text-align: center;
 }
@@ -265,7 +265,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
 .zoom-label {
   min-width: 42px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-family: var(--font-mono);
 }
@@ -290,12 +290,12 @@ html.is-android .canvas-toolbar.is-touch .search-box {
   height: 36px;
 }
 html.is-android .canvas-toolbar.is-touch .search-input {
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 html.is-android .canvas-toolbar.is-touch .tool-btn,
 html.is-android .canvas-toolbar.is-touch .kind-select {
   height: 34px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .canvas-toolbar.is-touch .tool-btn {
   padding: 0 11px;

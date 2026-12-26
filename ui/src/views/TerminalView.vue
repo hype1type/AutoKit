@@ -313,7 +313,7 @@ onMounted(async () => {
 
 .title-text h1 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 700;
   line-height: 1.3;
   color: var(--color-text);
@@ -322,7 +322,7 @@ onMounted(async () => {
 
 .title-text p {
   margin: 1px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -345,7 +345,7 @@ onMounted(async () => {
 }
 
 .book-pick .label {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -361,7 +361,7 @@ onMounted(async () => {
   padding: 0 9px;
   border-radius: var(--radius-md);
   box-shadow: 0 0 0 1px var(--color-border) inset;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -388,13 +388,13 @@ html.is-android .select :deep(.el-select__wrapper) {
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .cb-ico {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-success);
 }
 

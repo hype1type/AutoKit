@@ -63,7 +63,7 @@ const props = defineProps<{
   padding: 0 10px;
   min-width: 480px;
   min-height: 38px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-top: 1px solid var(--b-line, var(--border));
   transition: background 0.12s ease;
 }
@@ -85,14 +85,14 @@ const props = defineProps<{
 }
 
 .head-cell {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-weight: 500;
 }
 
 .no {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .no,
@@ -123,7 +123,7 @@ const props = defineProps<{
 .name-cell :deep(.el-button) {
   padding: 0 4px;
   height: 20px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* 装配标记：小标签，跟在名称后面（不是列，不占宽度） */

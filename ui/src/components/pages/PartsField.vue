@@ -502,7 +502,7 @@ onMounted(() => {
 }
 
 .meta {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -531,7 +531,7 @@ onMounted(() => {
 }
 
 .small {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 
 .center {

@@ -218,7 +218,7 @@ const members = computed(() => props.group?.members ?? [])
 
 .ins-code-row .code {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   font-weight: 700;
   letter-spacing: 0.3px;
   color: var(--color-accent-deep);
@@ -226,7 +226,7 @@ const members = computed(() => props.group?.members ?? [])
 }
 
 .ins-code-row .name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   min-width: 0;
   word-break: break-all;
@@ -246,7 +246,7 @@ const members = computed(() => props.group?.members ?? [])
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -263,11 +263,11 @@ const members = computed(() => props.group?.members ?? [])
   grid-template-columns: 54px minmax(0, 1fr);
   gap: 7px 8px;
   align-items: start;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .dl .k {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   padding-top: 1px;
   white-space: nowrap;
@@ -295,14 +295,14 @@ const members = computed(() => props.group?.members ?? [])
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
 
 .st-row em {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 
 .st-row em.ok {
@@ -328,7 +328,7 @@ const members = computed(() => props.group?.members ?? [])
 
 .chk {
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
@@ -346,7 +346,7 @@ const members = computed(() => props.group?.members ?? [])
 }
 
 .note-line {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   line-height: 1.5;
 }
@@ -361,7 +361,7 @@ const members = computed(() => props.group?.members ?? [])
 
 .ins-sec > label,
 .sec-head label {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -386,7 +386,7 @@ const members = computed(() => props.group?.members ?? [])
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 19px;
   cursor: pointer;
 }
@@ -431,7 +431,7 @@ const members = computed(() => props.group?.members ?? [])
   width: 100%;
   margin: 0;
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .fill {

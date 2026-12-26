@@ -324,12 +324,12 @@ function createInCell(boxId: string, slot: number): void {
 }
 
 .sb-title b {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 650;
 }
 
 .sb-title span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--pw-faint);
 }
 
@@ -341,7 +341,7 @@ function createInCell(boxId: string, slot: number): void {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--pw-muted);
   flex-wrap: wrap;
 }
@@ -372,7 +372,7 @@ function createInCell(boxId: string, slot: number): void {
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -411,7 +411,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--pw-accent-ink);
   padding: 1px 6px;
@@ -421,13 +421,13 @@ function createInCell(boxId: string, slot: number): void {
 }
 
 .sb-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--pw-text);
 }
 
 .sb-stat {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--pw-muted);
   padding: 1px 6px;
   border-radius: var(--radius-pill);
@@ -514,7 +514,7 @@ function createInCell(boxId: string, slot: number): void {
   border: 0;
   border-radius: var(--radius-micro);
   background: transparent;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--pw-faint);
   cursor: pointer;
 }
@@ -532,7 +532,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-plus {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1;
 }
 
@@ -565,7 +565,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-fuse b {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--pw-text);
   max-width: 100%;
   overflow: hidden;
@@ -604,7 +604,7 @@ function createInCell(boxId: string, slot: number): void {
 }
 
 .sb-extra-title {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--pw-muted);
   min-width: 86px;
 }
@@ -619,7 +619,7 @@ function createInCell(boxId: string, slot: number): void {
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   max-width: 100%;
 }
@@ -631,7 +631,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-chip b {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--pw-text);
 }
 
@@ -657,7 +657,7 @@ function createInCell(boxId: string, slot: number): void {
   border: 1px dashed var(--pw-line);
   border-radius: var(--radius-panel);
   color: var(--pw-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   text-align: center;
 }
@@ -677,7 +677,7 @@ function createInCell(boxId: string, slot: number): void {
 }
 
 .sb-loose-head {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 650;
   color: var(--pw-muted);
   margin-bottom: 6px;

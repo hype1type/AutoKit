@@ -72,7 +72,7 @@ const emit = defineEmits<{
   flex: none;
   width: 26px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-accent-soft-fg);
 }
@@ -95,13 +95,13 @@ const emit = defineEmits<{
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 
 .g-count {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }

@@ -72,7 +72,7 @@ const emit = defineEmits<{
   padding: 0 6px;
   background: color-mix(in srgb, var(--panel) 82%, transparent);
   border-top: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .tag {
@@ -95,7 +95,7 @@ const emit = defineEmits<{
   height: 18px;
   min-width: 22px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   border-radius: var(--radius-micro);
   background: transparent;

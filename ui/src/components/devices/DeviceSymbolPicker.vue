@@ -141,7 +141,7 @@ function pick(value: unknown): void {
 }
 .sym-empty {
   color: var(--color-text-faint);
-  font-size: 18px;
+  font-size: var(--font-size-xl);
 }
 .sym-copy {
   min-width: 0;
@@ -151,7 +151,7 @@ function pick(value: unknown): void {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 650;
   color: var(--color-text);
 }
@@ -161,7 +161,7 @@ function pick(value: unknown): void {
   gap: 3px;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-warning);
   background: var(--color-warning-soft);
@@ -174,7 +174,7 @@ function pick(value: unknown): void {
 }
 .sym-status {
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 .sym-status.warn {
@@ -182,7 +182,7 @@ function pick(value: unknown): void {
 }
 .sym-hint {
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--color-text-faint);
 }
@@ -197,13 +197,13 @@ function pick(value: unknown): void {
 }
 .sym-select :deep(.el-select__wrapper) {
   min-height: 29px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: var(--radius-control);
   box-shadow: 0 0 0 1px var(--color-border) inset;
 }
 .sym-lib-btn {
   height: 29px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: var(--radius-control);
 }
 .sym-option {
@@ -217,7 +217,7 @@ function pick(value: unknown): void {
   min-width: 0;
 }
 .sym-option-meta {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 </style>

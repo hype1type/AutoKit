@@ -206,7 +206,7 @@ function nameTip(): string {
    线的颜色比 `--border` 深一档：侧栏只有 215px，`#d9dee5` 那么淡的线在
    白底上基本看不出三层结构，得刻意找才找得到。 */
 .g-children {
-  margin-left: 10px;
+  margin-left: var(--space-4);
   border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
 }
 
@@ -238,11 +238,11 @@ function nameTip(): string {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   margin: 0;
   min-height: 30px;
   box-sizing: border-box;
-  padding: 4px 8px 4px 4px;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
   min-width: 0;
   border: none;
   border-radius: 0;
@@ -252,7 +252,7 @@ function nameTip(): string {
   background: transparent;
   cursor: pointer;
   user-select: none;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   transition: background-color 0.1s linear, border-color 0.1s linear;
 }
@@ -260,7 +260,7 @@ function nameTip(): string {
 /* 只有根组之间画分隔线：深层的分隔交给引导线，不然一路横线像表格。
    间距给到 4px，让几个根组看起来是分开的几块，而不是一条连续的清单。 */
 .group-head.root {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border-top-color: color-mix(in srgb, var(--border) 55%, transparent);
 }
 
@@ -320,7 +320,7 @@ function nameTip(): string {
 .group-head .group-name {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--text);
   letter-spacing: 0.02em;
@@ -347,7 +347,7 @@ function nameTip(): string {
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--muted) 13%, transparent);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 15px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -362,7 +362,7 @@ function nameTip(): string {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding-left: 12px;
+  padding-left: var(--space-5);
   border-radius: var(--radius-micro);
   background: linear-gradient(
     to right,
@@ -385,7 +385,7 @@ function nameTip(): string {
   border: none;
   background: transparent;
   padding: 0 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 16px;
   color: var(--muted);
   cursor: pointer;

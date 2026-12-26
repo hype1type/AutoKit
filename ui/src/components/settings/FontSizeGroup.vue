@@ -201,7 +201,7 @@ function onPageChange(key: string, value: unknown) {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .font-groups {
@@ -228,7 +228,7 @@ function onPageChange(key: string, value: unknown) {
 }
 
 .group-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -244,12 +244,12 @@ function onPageChange(key: string, value: unknown) {
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-variant-numeric: tabular-nums;
 }
 
 .group-override {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-accent-soft-fg);
   white-space: nowrap;
 }
@@ -307,7 +307,7 @@ function onPageChange(key: string, value: unknown) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text);
 }
@@ -319,7 +319,7 @@ function onPageChange(key: string, value: unknown) {
 
 .page-select :deep(.el-select__wrapper) {
   border-radius: var(--radius-control);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 900px) {

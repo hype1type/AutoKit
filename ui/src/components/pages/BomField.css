@@ -68,14 +68,14 @@
 
 .card-title h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1.2;
 }
 
 .meta {
   display: block;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   min-width: 0;
 }
@@ -87,7 +87,7 @@
 
 /* 产品名是这份清单的出处，等宽字；太长就省略，悬停看全名 */
 .product {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   max-width: 240px;
   overflow: hidden;
@@ -99,7 +99,7 @@
 /* 读取时间：快照，超过一天标黄提醒 */
 .read-time {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -124,7 +124,7 @@
   border: 0;
   background: transparent;
   padding: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning);
   cursor: pointer;
   min-width: 0;
@@ -159,7 +159,7 @@
 /* 警告：整条，左侧一条提示色竖线（和知识工程块的「对不上」同一套视觉）。
    展开后允许换行 —— 折起时省地方，展开时就要能读完整，不再靠悬停 */
 .warn {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning);
   border-left: 2px solid var(--color-warning);
   padding-left: 6px;
@@ -198,7 +198,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 /* 数量角标用伪元素画：视觉上在标签文字后面，又不污染按钮文本 */
@@ -232,14 +232,14 @@
 }
 
 .view-bar .hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
 /* 已校对进度：挤在工具栏里不撑高 */
 .marks-progress {
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .table-wrap {
@@ -251,7 +251,7 @@
 .head .done,
 .head .expand {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* 头部控件沿用 Demo 的轻量胶囊观感（仍保留原生的 input，测试与交互不变） */
@@ -271,7 +271,7 @@
 }
 
 .head :deep(.el-checkbox__label) {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding-left: 4px;
   color: inherit;
 }
@@ -283,7 +283,7 @@
   border-radius: var(--radius-pill);
   background: var(--b-sheet);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .head-right :deep(.el-button:hover) {

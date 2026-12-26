@@ -107,7 +107,7 @@ function pathTitle(row: PathRow): string {
   /* 窗口太窄时保底横滚；正常宽度下路径列拿最多的余量 */
   min-width: 760px;
   min-height: 38px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-top: 1px solid var(--b-line, var(--border));
 }
 
@@ -127,7 +127,7 @@ function pathTitle(row: PathRow): string {
 }
 
 .head-cell {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-weight: 500;
 }
@@ -135,7 +135,7 @@ function pathTitle(row: PathRow): string {
 .no {
   text-align: right;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .pcode {
@@ -219,11 +219,11 @@ function pathTitle(row: PathRow): string {
 .act :deep(.el-button) {
   padding: 0 4px;
   height: 20px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .dash {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 </style>

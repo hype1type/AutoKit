@@ -248,17 +248,17 @@ function toneOf(row: MateRow): string {
 }
 
 .blk-head b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .blk-head .note {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   white-space: nowrap;
 }
 
 .blk-head .cnt2 {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -280,7 +280,7 @@ function toneOf(row: MateRow): string {
   padding: 0 8px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -291,7 +291,7 @@ function toneOf(row: MateRow): string {
   height: 30px;
   padding: 1px 8px;
   border-bottom: 1px solid var(--row-hover);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   vertical-align: middle;
   white-space: nowrap;
   overflow: hidden;
@@ -360,7 +360,7 @@ function toneOf(row: MateRow): string {
   height: 18px;
   padding: 0 6px;
   border-radius: var(--radius-micro);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .pill i {
@@ -398,7 +398,7 @@ function toneOf(row: MateRow): string {
   border-top: 1px solid var(--card-bg-warn);
   background: var(--card-bg-warn);
   color: var(--card-title-warn);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 

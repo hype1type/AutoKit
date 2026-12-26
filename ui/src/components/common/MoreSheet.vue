@@ -78,7 +78,7 @@ function pick(action: ToolbarAction): void {
   z-index: 4601;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-4);
   max-height: 72vh;
   overflow: auto;
   padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
@@ -93,10 +93,10 @@ function pick(action: ToolbarAction): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-4);
 }
 .more-head strong {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
 }
 .more-close {
   min-height: 36px;
@@ -106,25 +106,25 @@ function pick(action: ToolbarAction): void {
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   cursor: pointer;
 }
 .more-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-  gap: 8px;
+  gap: var(--space-3);
 }
 .more-btn {
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 var(--space-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   text-align: left;
   cursor: pointer;
 }

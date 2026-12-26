@@ -731,8 +731,8 @@ onMounted(async () => {
   padding: 2px 8px 12px;
 }
 
-.nav-head b { display: block; font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: var(--color-text); }
-.nav-head span { display: block; margin-top: 2px; font-size: 11px; color: var(--color-text-faint); }
+.nav-head b { display: block; font-size: var(--font-size-lg); font-weight: 600; letter-spacing: 0.2px; color: var(--color-text); }
+.nav-head span { display: block; margin-top: 2px; font-size: var(--font-size-xs); color: var(--color-text-faint); }
 
 .nav-item {
   width: 100%;
@@ -790,13 +790,13 @@ onMounted(async () => {
 }
 
 .nav-label {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   line-height: 1.45;
 }
 
 .nav-desc {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   line-height: 1.4;
   white-space: nowrap;
@@ -840,7 +840,7 @@ onMounted(async () => {
 
 .page-heading p {
   margin: 3px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   line-height: 1.5;
 }
@@ -880,7 +880,7 @@ onMounted(async () => {
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
 }
 
@@ -895,7 +895,7 @@ onMounted(async () => {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -939,7 +939,7 @@ onMounted(async () => {
   gap: 10px;
   min-height: 36px;
   padding: 7px 16px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .path-line + .path-line {
@@ -950,13 +950,13 @@ onMounted(async () => {
   width: 64px;
   flex: none;
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .path-value {
   flex: 1;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -999,7 +999,7 @@ onMounted(async () => {
   padding: 38px 16px;
   text-align: center;
   color: var(--color-text-faint);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 920px) {
@@ -1055,7 +1055,7 @@ html.is-android .nav-text {
   align-items: center;
 }
 html.is-android .nav-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 html.is-android .nav-desc {

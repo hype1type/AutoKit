@@ -475,7 +475,7 @@ async function submit(): Promise<void> {
 }
 
 .field > span {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -503,7 +503,7 @@ async function submit(): Promise<void> {
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
   user-select: none;
@@ -532,7 +532,7 @@ async function submit(): Promise<void> {
   background: var(--accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 16px;
 }
@@ -543,12 +543,12 @@ async function submit(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
 }
 
 .code-trigger.empty .code-text {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-placeholder);
 }
 
@@ -559,7 +559,7 @@ async function submit(): Promise<void> {
   height: 22px;
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--accent);
   pointer-events: none;
@@ -579,7 +579,7 @@ async function submit(): Promise<void> {
   border-radius: 50%;
   background: transparent;
   color: var(--hint-text);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
   transform: translateY(-50%);
@@ -597,7 +597,7 @@ async function submit(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -611,13 +611,13 @@ async function submit(): Promise<void> {
 .code-mode :deep(.el-button) {
   padding: 0;
   height: auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .warn {
   margin: 12px 0 0;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--card-warn);
   background: var(--panel);
@@ -641,7 +641,7 @@ async function submit(): Promise<void> {
 
 .tip {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
 }
 
@@ -662,7 +662,7 @@ async function submit(): Promise<void> {
 .create-note {
   flex-basis: 100%;
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 </style>

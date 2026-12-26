@@ -237,7 +237,7 @@ function chipTitle(code: string): string {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
@@ -250,7 +250,7 @@ function chipTitle(code: string): string {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -291,7 +291,7 @@ function chipTitle(code: string): string {
 
 .ins-head h2 small {
   font-family: var(--font-ui);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text-muted);
   letter-spacing: 0;
@@ -303,7 +303,7 @@ function chipTitle(code: string): string {
 
 .ih-sub {
   margin-top: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -317,13 +317,13 @@ function chipTitle(code: string): string {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 7px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
 
 .sec-t span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 400;
   color: var(--color-text-faint);
 }
@@ -357,13 +357,13 @@ function chipTitle(code: string): string {
   place-items: center;
   background: var(--color-success-soft);
   color: var(--color-success);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   font-family: var(--font-mono);
 }
 
 .is-ico .el-icon {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .ins-slot.miss .is-ico {
@@ -381,12 +381,12 @@ function chipTitle(code: string): string {
 }
 
 .is-main b {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
 .is-main span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -405,7 +405,7 @@ function chipTitle(code: string): string {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .ibtn:hover {
@@ -422,7 +422,7 @@ function chipTitle(code: string): string {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -448,7 +448,7 @@ function chipTitle(code: string): string {
   background: var(--color-surface-subtle);
   color: var(--color-text);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   white-space: nowrap;
   transition: all var(--transition-fast);
@@ -488,7 +488,7 @@ function chipTitle(code: string): string {
 }
 
 .source-box > .el-icon {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--color-text-faint);
 }
 
@@ -500,12 +500,12 @@ function chipTitle(code: string): string {
 }
 
 .sb-main b {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
 .sb-main span {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
   overflow: hidden;
   white-space: nowrap;
@@ -533,7 +533,7 @@ function chipTitle(code: string): string {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
@@ -543,7 +543,7 @@ function chipTitle(code: string): string {
 }
 
 .act .el-icon {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .act.primary {

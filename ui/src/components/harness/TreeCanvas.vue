@@ -698,7 +698,7 @@ watch(
   padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   z-index: 2;
 }
 
@@ -708,7 +708,7 @@ watch(
 
 .note {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -723,7 +723,7 @@ watch(
   background: var(--panel);
   color: var(--muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -770,14 +770,14 @@ watch(
 .plist li {
   list-style: none;
   padding: 5px 12px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--danger);
 }
 
 .empty {
   padding: 18px 14px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   line-height: 1.8;
 }
@@ -1003,7 +1003,7 @@ watch(
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -1016,7 +1016,7 @@ watch(
 .zoombar .fit {
   width: auto;
   padding: 0 7px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .zoombar .z {

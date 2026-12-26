@@ -491,7 +491,7 @@ defineExpose({
   --vt-density-cell-padding-x: 8px;
   --vt-density-cell-padding-y: 5px;
   --vt-density-header-padding-y: 5px;
-  --vt-density-font-size: 12px;
+  --vt-density-font-size: var(--font-size-sm);
   --vt-density-line-height: 20px;
 }
 

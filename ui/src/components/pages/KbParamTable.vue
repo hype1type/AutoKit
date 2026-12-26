@@ -113,13 +113,13 @@ function rangeTitle(name: string): string {
 }
 
 .row .key {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   white-space: nowrap;
 }
 
 .row .val {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -129,7 +129,7 @@ function rangeTitle(name: string): string {
 
 /* 表头一行：参数 / 数值 / 范围（浅色小字，别抢数据） */
 .row .head-cell {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text);
   letter-spacing: 0.04em;
   padding-bottom: 2px;
@@ -139,7 +139,7 @@ function rangeTitle(name: string): string {
 
 /* 范围：直接写出来，不用悬停（悬停提示保留，鼠标停上去还是能看到原文） */
 .row .range {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--accent-deep, var(--accent));
   white-space: nowrap;
   overflow: hidden;
@@ -151,7 +151,7 @@ function rangeTitle(name: string): string {
   flex: none;
   width: 12px;
   height: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .mark.ok {

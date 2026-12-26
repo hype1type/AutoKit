@@ -138,11 +138,11 @@ async function runTrace(): Promise<void> {
 }
 
 .blk-head b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .blk-head .note {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   white-space: nowrap;
 }
@@ -158,7 +158,7 @@ async function runTrace(): Promise<void> {
 .summary {
   margin: 0;
   padding: 8px 10px 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -180,7 +180,7 @@ async function runTrace(): Promise<void> {
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent-deep);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -188,11 +188,11 @@ async function runTrace(): Promise<void> {
 }
 
 .hop .t {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .hop .s {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -200,7 +200,7 @@ async function runTrace(): Promise<void> {
   margin: 3px 0 3px 8px;
   padding-left: 14px;
   border-left: 1px dashed var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   line-height: 1.9;
 }
@@ -208,7 +208,7 @@ async function runTrace(): Promise<void> {
 .notes {
   margin: 0;
   padding: 0 12px 8px 30px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.7;
   color: var(--danger);
 }
@@ -216,7 +216,7 @@ async function runTrace(): Promise<void> {
 .hint {
   margin: 0;
   padding: 10px 12px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.8;
   color: var(--hint-text);
 }
@@ -225,7 +225,7 @@ async function runTrace(): Promise<void> {
   display: flex;
   gap: 7px;
   padding: 7px 10px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 

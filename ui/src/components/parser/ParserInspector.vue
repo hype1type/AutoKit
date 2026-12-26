@@ -124,7 +124,7 @@ const errorReason = computed(() => {
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   font-weight: 700;
   line-height: 1.2;
   color: var(--color-text);
@@ -137,7 +137,7 @@ const errorReason = computed(() => {
   display: flex;
   gap: 6px;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--color-text-secondary);
   line-height: 1.5;
   overflow: hidden;
@@ -163,7 +163,7 @@ const errorReason = computed(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-text-faint);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .ci-meta {
@@ -174,7 +174,7 @@ const errorReason = computed(() => {
 }
 
 .ci-pos {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -187,7 +187,7 @@ const errorReason = computed(() => {
   height: 20px;
   padding: 0 8px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
@@ -212,7 +212,7 @@ const errorReason = computed(() => {
 }
 
 .ci-sec-t {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.4px;
   color: var(--color-text-faint);
@@ -224,7 +224,7 @@ const errorReason = computed(() => {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
   gap: 4px 10px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
 }
 
@@ -248,7 +248,7 @@ const errorReason = computed(() => {
   background: var(--card-bg-error);
   color: var(--card-error);
   border: 1px solid var(--color-border-subtle);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   word-break: break-word;
 }
@@ -259,7 +259,7 @@ const errorReason = computed(() => {
 
 .ci-empty {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-faint);
 }
 

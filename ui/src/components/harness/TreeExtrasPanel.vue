@@ -275,7 +275,7 @@ async function exportSegmentCsv(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .ex-head {
   display: flex;
@@ -286,12 +286,12 @@ async function exportSegmentCsv(): Promise<void> {
 .ex-seg {
   color: var(--muted);
   font-family: var(--font-mono, Consolas, monospace);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 .ex-muted,
 .ex-empty {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 .ex-sec {
   display: flex;
@@ -305,7 +305,7 @@ async function exportSegmentCsv(): Promise<void> {
   gap: 6px;
   color: var(--text);
   font-weight: 600;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .row {
   display: flex;
@@ -323,7 +323,7 @@ async function exportSegmentCsv(): Promise<void> {
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
 }
 .row input.narrow {
@@ -336,7 +336,7 @@ async function exportSegmentCsv(): Promise<void> {
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -351,7 +351,7 @@ async function exportSegmentCsv(): Promise<void> {
 .seg-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   table-layout: fixed;
 }
 .seg-table th,

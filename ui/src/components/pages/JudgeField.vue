@@ -72,7 +72,7 @@ const same = computed(() => !bothEmpty.value && left.value === right.value)
 }
 
 .name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
   max-width: 12em;
   overflow: hidden;
@@ -98,7 +98,7 @@ const same = computed(() => !bothEmpty.value && left.value === right.value)
 }
 
 .verdict {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex: none;
 }
 </style>

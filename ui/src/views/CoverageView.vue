@@ -442,13 +442,13 @@ onMounted(() => {
 
 .cov-head h1 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .head-sub {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -472,7 +472,7 @@ onMounted(() => {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
@@ -494,7 +494,7 @@ onMounted(() => {
 }
 
 .hbtn .el-icon {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .cov-skel {
@@ -533,7 +533,7 @@ onMounted(() => {
 }
 
 .sel-txt {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   margin-right: 2px;
 }
@@ -541,7 +541,7 @@ onMounted(() => {
 .sel-txt b {
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   margin: 0 2px;
 }
 
@@ -561,7 +561,7 @@ onMounted(() => {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 

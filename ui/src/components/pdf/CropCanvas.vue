@@ -104,7 +104,7 @@ canvas {
   height: 16px;
   padding: 0 4px;
   font-family: inherit;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   line-height: 16px;
   color: var(--text-on-accent);
@@ -126,7 +126,7 @@ canvas {
   align-items: center;
   justify-content: center;
   padding: 0 24px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--muted);
   text-align: center;

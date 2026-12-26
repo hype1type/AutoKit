@@ -637,7 +637,7 @@ canvas.crop {
 
 .empty.err {
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 20px;
   text-align: center;
 }

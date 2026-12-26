@@ -231,14 +231,14 @@ async function doPurgeImage(row: TrashRow) {
   align-items: center;
   justify-content: center;
   border: 1px dashed var(--border);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .trash-info {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex: 1;
   min-width: 0;
 }

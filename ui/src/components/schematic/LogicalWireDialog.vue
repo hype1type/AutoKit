@@ -276,7 +276,7 @@ async function save(): Promise<void> {
 
 .lw-head p {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
   line-height: 1.6;
 }
@@ -286,7 +286,7 @@ async function save(): Promise<void> {
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 20px;
+  font-size: var(--font-size-2xl);
   line-height: 1;
   cursor: pointer;
   padding: 0 4px;
@@ -307,7 +307,7 @@ async function save(): Promise<void> {
   border: 1px dashed var(--color-border);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   text-align: center;
 }
@@ -336,7 +336,7 @@ async function save(): Promise<void> {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-danger);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -355,14 +355,14 @@ async function save(): Promise<void> {
 }
 
 .lw-tag {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-secondary);
 }
 
 .lw-arrow {
   text-align: center;
   color: var(--color-text-secondary);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
 }
 
 .lw-foot {
@@ -381,7 +381,7 @@ async function save(): Promise<void> {
 .lw-error {
   margin: 0;
   color: var(--color-danger);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   max-width: 55%;
   white-space: pre-wrap;
@@ -393,7 +393,7 @@ async function save(): Promise<void> {
   height: 28px;
   padding: 0 12px;
   border-radius: var(--radius-control);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   border: 1px solid var(--color-border);
   background: var(--color-surface);

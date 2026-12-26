@@ -126,7 +126,7 @@ watch(
 }
 
 .members {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   word-break: break-all;
   margin-bottom: 8px;

@@ -271,12 +271,12 @@ function addFeed(box: BoxRow, index: number): void {
 }
 
 .dlg-head b {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--color-text);
 }
 
 .dlg-head span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -291,7 +291,7 @@ function addFeed(box: BoxRow, index: number): void {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -334,7 +334,7 @@ function addFeed(box: BoxRow, index: number): void {
   justify-content: space-between;
   padding-top: 2px;
   border-top: 1px dashed var(--color-border-subtle);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -345,7 +345,7 @@ function addFeed(box: BoxRow, index: number): void {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -371,14 +371,14 @@ function addFeed(box: BoxRow, index: number): void {
 .feed-port-note {
   grid-column: 1 / -1;
   margin-top: -2px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--pw-warn, #b26a00);
 }
 
 .arrow {
   text-align: center;
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .feed-empty {
@@ -386,14 +386,14 @@ function addFeed(box: BoxRow, index: number): void {
   border: 1px dashed var(--color-border-subtle);
   border-radius: var(--radius-control);
   color: var(--color-text-faint);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 
 .box-card :deep(.el-input__wrapper),
 .box-card :deep(.el-select__wrapper) {
   border-radius: var(--radius-control);
   min-height: 27px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .box-card :deep(.el-select) {
@@ -401,7 +401,7 @@ function addFeed(box: BoxRow, index: number): void {
 }
 
 .slot-count {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -416,7 +416,7 @@ function addFeed(box: BoxRow, index: number): void {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 
@@ -433,7 +433,7 @@ function addFeed(box: BoxRow, index: number): void {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   text-align: center;
 }

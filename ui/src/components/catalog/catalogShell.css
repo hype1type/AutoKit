@@ -31,13 +31,13 @@
 
 .page-title h1 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
   letter-spacing: 0.2px;
 }
 
 .page-title span {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -103,7 +103,7 @@ html.is-android .catalog-search {
   border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -143,7 +143,7 @@ html.is-android .catalog-search {
   border: 1px solid transparent;
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.12s linear, color 0.12s linear, border-color 0.12s linear;
@@ -152,7 +152,7 @@ html.is-android .catalog-search {
 .cat b {
   font-weight: 500;
   color: var(--color-text-faint);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-mono);
 }
 
@@ -225,7 +225,7 @@ html.is-android .catalog-search {
   padding: 0 12px;
   border-top: 1px solid var(--color-border-subtle);
   background: var(--color-surface-subtle);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -240,7 +240,7 @@ html.is-android .catalog-search {
   border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -254,7 +254,7 @@ html.is-android .catalog-search {
 }
 
 .tray-ico {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--color-accent);
 }
 

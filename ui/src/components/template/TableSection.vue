@@ -265,7 +265,7 @@ header.sub {
 
 .section h4 {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -305,7 +305,7 @@ header.sub {
 }
 
 .field > span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -317,7 +317,7 @@ header.sub {
 
 .tbl {
   --el-table-border-color: var(--border);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .tbl :deep(.el-table__row) {
@@ -369,6 +369,6 @@ header.sub {
   height: 18px;
   min-height: 18px;
   padding: 0 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

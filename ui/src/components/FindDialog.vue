@@ -214,16 +214,16 @@ function onKeydown(event: KeyboardEvent) {
 .bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .hits {
-  margin-top: 8px;
+  margin-top: var(--space-3);
   max-height: 56vh;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 4px;
+  padding: var(--space-1);
 }
 
 .find-hit {
@@ -244,7 +244,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .kind {
   grid-area: kind;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--text-on-accent);
   border-radius: var(--radius-micro);
   text-align: center;
@@ -268,9 +268,9 @@ function onKeydown(event: KeyboardEvent) {
 
 .title {
   grid-area: title;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   display: flex;
-  gap: 8px;
+  gap: var(--space-3);
   align-items: baseline;
   overflow: hidden;
 }
@@ -284,14 +284,14 @@ function onKeydown(event: KeyboardEvent) {
 
 .field {
   grid-area: field;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
   white-space: nowrap;
 }
 
 .line {
   grid-area: line;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -299,7 +299,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .empty {
-  padding: 24px 12px;
+  padding: var(--space-8) var(--space-5);
   text-align: center;
   line-height: 1.7;
 }

@@ -155,7 +155,7 @@ const emit = defineEmits<{
   gap: 6px;
   margin-bottom: 6px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -178,7 +178,7 @@ const emit = defineEmits<{
   height: 20px;
   padding: 0 7px;
   border-radius: var(--radius-control);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -239,20 +239,20 @@ const emit = defineEmits<{
 .btn-copy.sm {
   height: 25px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .btn-ico {
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .btn-copy.sm .btn-ico {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .title-line {
   margin-top: 7px;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
   line-height: 1.5;
   color: var(--color-text);
@@ -298,7 +298,7 @@ const emit = defineEmits<{
   flex: none;
   display: inline;
   margin: 0;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -306,7 +306,7 @@ const emit = defineEmits<{
 .stat .v {
   display: inline;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
@@ -316,7 +316,7 @@ const emit = defineEmits<{
 
 .stat .v.mono {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .stat .v.no {
@@ -332,7 +332,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 6px;
   margin: 0 0 7px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
@@ -341,7 +341,7 @@ const emit = defineEmits<{
 .section h3 em {
   font-style: normal;
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   padding: 1px 6px;
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
@@ -360,7 +360,7 @@ const emit = defineEmits<{
   gap: 8px;
   align-items: center;
   padding: 6px 9px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .seg-tr + .seg-tr {
@@ -369,7 +369,7 @@ const emit = defineEmits<{
 
 .seg-tr.hd {
   background: var(--color-surface-subtle);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
@@ -422,7 +422,7 @@ const emit = defineEmits<{
   background: var(--color-warning-soft);
   border: 1px solid var(--color-border-subtle);
   border-left: 3px solid var(--card-warn);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: var(--color-text-secondary);
   word-break: break-word;
@@ -449,7 +449,7 @@ const emit = defineEmits<{
 }
 
 .spec-hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -478,7 +478,7 @@ const emit = defineEmits<{
 }
 
 .empty b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -486,7 +486,7 @@ const emit = defineEmits<{
 .empty p {
   margin: 0;
   max-width: 280px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.75;
   color: var(--color-text-muted);
 }

@@ -63,7 +63,7 @@ function reveal() {
   position: absolute;
   left: 8px;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   color: var(--color-text);
   background: var(--color-popover);
@@ -92,7 +92,7 @@ html.is-android .bar {
 html.is-android .hint {
   left: 30px;
   opacity: 1;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 5px 8px;
 }
 </style>

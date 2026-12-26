@@ -560,7 +560,7 @@ async function removeNodeAt(id: string): Promise<void> {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -580,7 +580,7 @@ async function removeNodeAt(id: string): Promise<void> {
 }
 
 .dcount {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -48,14 +48,14 @@
 
 .card-title h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1.2;
 }
 
 .meta {
   display: block;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   min-width: 0;
 }
@@ -65,7 +65,7 @@
 }
 
 .product {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   max-width: 240px;
   overflow: hidden;
@@ -75,7 +75,7 @@
 }
 
 .read-time {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -105,7 +105,7 @@
   border: 0;
   background: transparent;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   cursor: pointer;
 }
@@ -141,13 +141,13 @@
 }
 
 .pick-empty-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text);
 }
 
 .pick-empty-hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -159,7 +159,7 @@
   border: 0;
   background: transparent;
   padding: 0 16px 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning);
   cursor: pointer;
 }
@@ -186,7 +186,7 @@
 }
 
 .warn {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning);
   border-left: 2px solid var(--color-warning);
   padding-left: 6px;
@@ -206,7 +206,7 @@
 }
 
 .view-bar .hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -238,7 +238,7 @@
 .h3d-headrow {
   background: var(--color-surface-subtle);
   border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -250,7 +250,7 @@
 
 .h3d-row {
   border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.45;
 }
 
@@ -285,7 +285,7 @@
   padding: 0;
   color: var(--color-caret);
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .caret:hover {
@@ -298,7 +298,7 @@
   align-items: center;
   padding: 1px 5px;
   border-radius: var(--radius-micro);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   background: var(--color-chip-bg);
   color: var(--color-chip-text);

@@ -136,7 +136,7 @@ function save() {
   align-items: center;
   gap: 4px;
   padding: 1px 8px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 .item:nth-child(odd) {

@@ -175,7 +175,7 @@ function startDrag(event: MouseEvent) {
 
 .pick-title {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
@@ -204,7 +204,7 @@ function startDrag(event: MouseEvent) {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   min-width: 0;
 }
 
@@ -224,7 +224,7 @@ function startDrag(event: MouseEvent) {
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .pick-line2 {
@@ -235,13 +235,13 @@ function startDrag(event: MouseEvent) {
 
 .pick-label {
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text);
 }
 
 .pick-note {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   overflow: hidden;
   white-space: nowrap;

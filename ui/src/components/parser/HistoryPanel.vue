@@ -148,7 +148,7 @@ watch(visible, (open) => {
   align-items: center;
   gap: 8px;
   padding: 3px 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   border-bottom: 1px solid var(--border-lighter, var(--border));
 }
 
@@ -160,7 +160,7 @@ watch(visible, (open) => {
   position: sticky;
   top: 0;
   background: var(--toolbar-bg);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   z-index: 1;
 }
@@ -176,7 +176,7 @@ watch(visible, (open) => {
 }
 
 .time {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .op {

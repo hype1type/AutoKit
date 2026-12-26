@@ -382,11 +382,11 @@ function onKindPick(event: Event): void {
   margin-right: 4px;
 }
 .view-title strong {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   white-space: nowrap;
 }
 .view-title span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -412,7 +412,7 @@ function onKindPick(event: Event): void {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
@@ -432,7 +432,7 @@ function onKindPick(event: Event): void {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
@@ -471,7 +471,7 @@ function onKindPick(event: Event): void {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   outline: none;
 }
@@ -488,7 +488,7 @@ function onKindPick(event: Event): void {
 .zoom-text {
   min-width: 38px;
   text-align: center;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .mono {
@@ -518,7 +518,7 @@ html.is-android .board-toolbar.is-touch .tb-btn,
 html.is-android .board-toolbar.is-touch .tb-select,
 html.is-android .board-toolbar.is-touch .sub-switch button {
   height: 34px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .tb-btn {
   padding: 0 12px;
@@ -529,11 +529,11 @@ html.is-android .board-toolbar.is-touch .sub-switch button {
 html.is-android .board-toolbar.is-touch .tb-select {
   height: 34px;
   max-width: 120px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .zoom-text {
   min-width: 44px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 1180px) {

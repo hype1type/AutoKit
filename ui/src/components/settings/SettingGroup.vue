@@ -75,7 +75,7 @@ defineProps<{
 
 .title {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
   line-height: 1.45;
   color: var(--color-text);
@@ -83,7 +83,7 @@ defineProps<{
 
 .desc {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
   color: var(--color-text-muted);
 }
@@ -108,7 +108,7 @@ defineProps<{
   padding: 10px 16px 12px;
   border-top: 1px solid var(--color-border-subtle);
   background: var(--color-surface-subtle);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--color-text-muted);
 }
@@ -118,7 +118,7 @@ defineProps<{
   border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 </style>

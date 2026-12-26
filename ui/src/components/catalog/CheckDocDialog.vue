@@ -99,11 +99,11 @@ function textOf(row: Record<string, unknown>, key: string, kind: string): string
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent-deep, var(--accent));
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .notes {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 

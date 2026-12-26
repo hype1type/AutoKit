@@ -151,7 +151,7 @@ const availableSeries = computed(
 }
 
 .nav-title {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   color: var(--hint-text, var(--muted));
   letter-spacing: 0.5px;
@@ -169,7 +169,7 @@ const availableSeries = computed(
   background: transparent;
   color: var(--text2, var(--text));
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
@@ -191,7 +191,7 @@ const availableSeries = computed(
   margin-left: auto;
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text, var(--faint));
 }
 
@@ -249,7 +249,7 @@ const availableSeries = computed(
   background: var(--panel);
   color: var(--muted);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s, opacity 0.12s;
 }
@@ -272,7 +272,7 @@ const availableSeries = computed(
 
 .stats {
   padding: 2px 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.8;
   color: var(--muted);
 }

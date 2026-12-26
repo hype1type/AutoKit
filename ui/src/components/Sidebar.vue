@@ -221,7 +221,7 @@ function openTool(tool: ToolDef) {
 }
 
 .brand-name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: 0.1px;
@@ -229,7 +229,7 @@ function openTool(tool: ToolDef) {
 }
 
 .brand-sub {
-  font-size: 9.5px;
+  font-size: var(--font-size-2xs);
   line-height: 1.2;
   color: var(--color-sidebar-muted);
   white-space: nowrap;
@@ -244,7 +244,7 @@ function openTool(tool: ToolDef) {
   border-radius: var(--radius-control);
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-mark);
-  font-size: 9.5px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -346,7 +346,7 @@ function openTool(tool: ToolDef) {
   flex-direction: column;
   gap: 2px;
   margin: 0 5px 6px;
-  padding: 6px 0 0;
+  padding: var(--space-2) 0 0;
 }
 
 .mini .footer .item {

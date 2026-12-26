@@ -44,7 +44,7 @@ const emit = defineEmits<{
   background: color-mix(in srgb, var(--panel, #1e242c) 94%, transparent);
   box-shadow: var(--shadow-overlay);
   backdrop-filter: blur(6px);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 .ab-count {
@@ -65,7 +65,7 @@ const emit = defineEmits<{
   border: 1px solid transparent;
   background: transparent;
   color: var(--text, #dce3ec);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 .ab-btn:hover:not(:disabled) {

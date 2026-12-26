@@ -81,7 +81,7 @@ function relationLabel(relation: MindmapNode['relation']): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--text);
 }
 

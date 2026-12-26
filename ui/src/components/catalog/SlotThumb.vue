@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
 }
 
 .t-ico {
-  font-size: 18px;
+  font-size: var(--font-size-xl);
 }
 
 .t-txt {
@@ -143,14 +143,14 @@ onBeforeUnmount(() => {
 }
 
 .t-txt b {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
 
 .st-txt {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -368,7 +368,7 @@ defineExpose({ reload })
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -376,7 +376,7 @@ defineExpose({ reload })
 
 .page-heading p {
   margin: 3px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   line-height: 1.5;
 }
@@ -413,7 +413,7 @@ defineExpose({ reload })
 
 .search-ico {
   flex: none;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
 }
 
 .search-box input {
@@ -452,7 +452,7 @@ defineExpose({ reload })
 }
 
 .search-clear .el-icon {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .head-btn {
@@ -495,7 +495,7 @@ defineExpose({ reload })
 }
 
 .head-btn .el-icon {
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .spinning {

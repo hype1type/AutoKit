@@ -196,7 +196,7 @@ const removedGroups = computed(() => buildGroups('del'))
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--toolbar-bg);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -249,7 +249,7 @@ const removedGroups = computed(() => buildGroups('del'))
 
 .empty-tip {
   padding: 10px 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--muted);
 }
@@ -259,7 +259,7 @@ const removedGroups = computed(() => buildGroups('del'))
   border: 1px dashed var(--border);
   border-radius: var(--radius-panel);
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--ok);
 }
 
@@ -310,7 +310,7 @@ const removedGroups = computed(() => buildGroups('del'))
 }
 
 .col-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
 }
 
@@ -323,13 +323,13 @@ const removedGroups = computed(() => buildGroups('del'))
 }
 
 .col-count {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
 }
 
 .col-sub {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -343,13 +343,13 @@ const removedGroups = computed(() => buildGroups('del'))
 .col-empty {
   padding: 16px 8px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
 }
 
 .group-title {
   padding: 2px 2px 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -383,7 +383,7 @@ const removedGroups = computed(() => buildGroups('del'))
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: var(--radius-micro);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 17px;
 }
@@ -407,14 +407,14 @@ const removedGroups = computed(() => buildGroups('del'))
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
   word-break: break-all;
 }
 
 .note {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   word-break: break-all;
 }
@@ -432,7 +432,7 @@ const removedGroups = computed(() => buildGroups('del'))
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr);
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .f-name {

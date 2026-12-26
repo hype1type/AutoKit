@@ -155,7 +155,7 @@ const emit = defineEmits<{
   border: 0;
   border-radius: var(--radius-control);
   background: none;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   cursor: pointer;
@@ -164,7 +164,7 @@ const emit = defineEmits<{
 .seg button i {
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   opacity: 0.75;
 }
 
@@ -227,7 +227,7 @@ const emit = defineEmits<{
 }
 
 .code {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
@@ -238,7 +238,7 @@ const emit = defineEmits<{
 }
 
 .b-l2 {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;

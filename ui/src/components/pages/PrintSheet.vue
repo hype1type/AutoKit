@@ -187,7 +187,7 @@ const allBlocksHidden = computed(() => {
   color: #34509b;
   box-shadow: var(--shadow-overlay);
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
@@ -221,7 +221,7 @@ const allBlocksHidden = computed(() => {
   padding: 14mm 15mm;
   background: #fff;
   box-shadow: var(--shadow-lg);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
 }
 
@@ -261,13 +261,13 @@ const allBlocksHidden = computed(() => {
   gap: 4px 14px;
   margin-top: 4px;
   color: #5b6270;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .print-overlay .note {
   margin: 6px 0 0;
   color: #5b6270;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: pre-wrap;
 }
 
@@ -289,7 +289,7 @@ const allBlocksHidden = computed(() => {
   gap: 6px;
   align-items: baseline;
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 700;
   /* 标题不能落在页底孤零零一行 */
   break-after: avoid;
@@ -313,7 +313,7 @@ const allBlocksHidden = computed(() => {
   margin-top: 8px;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .print-overlay .tbl th,
@@ -359,7 +359,7 @@ const allBlocksHidden = computed(() => {
   background: #1f2430;
   box-shadow: var(--shadow-overlay);
   color: #fff;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 @media print {

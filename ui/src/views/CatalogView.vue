@@ -747,7 +747,7 @@ watch(
   background: var(--color-surface);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition:
     border-color var(--transition-fast),

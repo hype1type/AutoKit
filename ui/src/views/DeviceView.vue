@@ -533,7 +533,7 @@ watch(
   grid-template-columns: 286px minmax(0, 1fr);
   background: var(--color-bg);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .sa-rail {
@@ -554,12 +554,12 @@ watch(
 
 .sa-rail-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 650;
 }
 
 .sa-rail-head span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
 }
@@ -627,7 +627,7 @@ watch(
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -642,7 +642,7 @@ watch(
 .btn.sm {
   height: 25px;
   padding: 0 9px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   border-radius: var(--radius-control);
 }
 
@@ -699,7 +699,7 @@ watch(
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
 }
@@ -739,7 +739,7 @@ watch(
   gap: 6px;
   flex-wrap: wrap;
   margin: 8px 0 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -766,7 +766,7 @@ watch(
   border-radius: var(--radius-control) var(--radius-control) 0 0;
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -788,7 +788,7 @@ watch(
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: var(--font-mono);
 }
 
@@ -823,7 +823,7 @@ watch(
   border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   color: var(--color-warning);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
 }
 
@@ -846,7 +846,7 @@ watch(
   justify-content: center;
   gap: 12px;
   color: var(--color-text-faint);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .sa-empty-main p {

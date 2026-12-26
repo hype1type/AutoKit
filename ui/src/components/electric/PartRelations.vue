@@ -107,7 +107,7 @@ function countOf(kind: string): number {
 }
 
 .rel-head b {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-weight: 650;
   color: var(--text);
 }
@@ -115,7 +115,7 @@ function countOf(kind: string): number {
 .rel-count {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text, var(--muted));
 }
 
@@ -138,7 +138,7 @@ function countOf(kind: string): number {
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -205,7 +205,7 @@ function countOf(kind: string): number {
 }
 
 .rel-text b {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -213,7 +213,7 @@ function countOf(kind: string): number {
 }
 
 .rel-text span {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--hint-text, var(--muted));
   white-space: nowrap;
   overflow: hidden;
@@ -223,7 +223,7 @@ function countOf(kind: string): number {
 .rel-arrow {
   margin-left: auto;
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text, var(--muted));
 }
 
@@ -232,7 +232,7 @@ function countOf(kind: string): number {
   border: 1px dashed var(--border);
   border-radius: var(--radius-control);
   text-align: center;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--hint-text, var(--muted));
 }

@@ -365,11 +365,11 @@ function metersText(): string {
 }
 
 .ihead b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .kind {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--accent-deep);
   background: var(--accent-soft);
   border-radius: var(--radius-micro);
@@ -396,13 +396,13 @@ function metersText(): string {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .field > span {
   flex: 0 0 52px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .field .ctl {
@@ -424,7 +424,7 @@ function metersText(): string {
 
 .ihint {
   margin-top: 9px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.8;
   color: var(--hint-text);
 }
@@ -437,7 +437,7 @@ function metersText(): string {
 
 .iempty {
   padding: 10px 2px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.95;
   color: var(--muted);
 }
@@ -453,7 +453,7 @@ function metersText(): string {
   gap: 8px;
   margin: 0 0 10px;
   padding: 6px 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   background: var(--accent-soft);
   border-radius: var(--radius-control);
   overflow: hidden;

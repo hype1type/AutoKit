@@ -229,7 +229,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 }
 
 .hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -242,7 +242,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 }
 
 .group-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -256,7 +256,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 }
 
 .group-hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text, var(--muted));
 }
 
@@ -267,7 +267,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 }
 
 .count {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -285,7 +285,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
   display: flex;
   align-items: center;
   gap: 14px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -311,7 +311,7 @@ function tagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .foot {

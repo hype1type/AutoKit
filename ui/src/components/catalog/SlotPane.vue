@@ -187,7 +187,7 @@ defineExpose({
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--text);
 }
@@ -216,7 +216,7 @@ defineExpose({
 .borrow {
   flex: none;
   padding: 2px 6px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   background: var(--accent-soft);
   color: var(--accent-deep);
 }
@@ -231,7 +231,7 @@ defineExpose({
   height: 18px;
   min-width: 20px;
   padding: 0 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   border-radius: var(--radius-micro);
   background: transparent;

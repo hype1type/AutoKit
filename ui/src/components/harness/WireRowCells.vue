@@ -440,13 +440,13 @@ td.cell-warn {
 .opt-note {
   float: right;
   margin-left: 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
 .close {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 

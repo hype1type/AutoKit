@@ -41,7 +41,7 @@
   box-shadow: 2px 0 10px rgba(25, 35, 55, 0.03);
   color: var(--text);
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.5;
   text-align: left;
 }
@@ -100,7 +100,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   padding: 0;
   cursor: pointer;
@@ -392,7 +392,7 @@
 }
 
 .row-label {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--text2);
   white-space: nowrap;
@@ -439,7 +439,7 @@
 .empty-hint {
   padding: 28px 12px;
   text-align: center;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--faint);
   line-height: 1.7;
 }

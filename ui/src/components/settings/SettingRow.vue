@@ -36,7 +36,7 @@ defineProps<{
   align-items: center;
   gap: 18px;
   padding: 12px 16px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .s-row + .s-row {
@@ -57,20 +57,20 @@ defineProps<{
 
 .label {
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 500;
 }
 
 .desc {
   margin: 3px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--color-text-muted);
 }
 
 .desc :deep(code) {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .control {

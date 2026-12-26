@@ -35,7 +35,7 @@
   background: var(--panel, var(--bg));
   color: var(--text);
   box-shadow: var(--shadow-overlay);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
 }
@@ -52,7 +52,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -79,7 +79,7 @@
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--accent, #4a69bd) 16%, transparent);
   color: var(--accent, #4a69bd);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -89,7 +89,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
 }
 
@@ -112,7 +112,7 @@ html.is-android .hb-editbar > * {
 html.is-android .hb-editbar .tb-btn {
   height: 34px;
   padding: 0 12px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .hb-editbar .tb-sep,
 html.is-android .hb-edit-hint {
@@ -213,7 +213,7 @@ html.is-android .hb-inspector-resize::after {
   gap: 8px;
   padding: 8px 11px;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text);
   flex: 0 0 auto;
 }
@@ -235,7 +235,7 @@ html.is-android .hb-inspector-resize::after {
   padding: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-family: inherit;
   cursor: pointer;
 }
@@ -250,7 +250,7 @@ html.is-android .hb-inspector-resize::after {
   background: var(--panel, var(--bg));
   color: var(--muted);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: pointer;
 }
 .hb-left-collapse:hover {
@@ -272,7 +272,7 @@ html.is-android .hb-inspector-resize::after {
   background: var(--panel, var(--bg));
   color: var(--text);
   box-shadow: var(--shadow-overlay);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   cursor: pointer;
   pointer-events: auto;
@@ -288,24 +288,24 @@ html.is-android .hb-left-collapse {
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 html.is-android .hb-side-restore,
 html.is-android .hb-inspector-restore {
   height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-control);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   z-index: 10;
 }
 .hb-restore-grip {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1;
 }
 .hb-count,
 .hb-dirty {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
 }
 .hb-dirty {
@@ -325,7 +325,7 @@ html.is-android .hb-inspector-restore {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   outline: none;
 }
@@ -345,7 +345,7 @@ html.is-android .hb-inspector-restore {
   align-items: center;
   justify-content: space-between;
   padding: 0 2px 6px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--muted);
@@ -409,7 +409,7 @@ html.is-android .hb-inspector-restore {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .hb-row-sub {
   width: 100%;
@@ -442,7 +442,7 @@ html.is-android .hb-inspector-restore {
 }
 .hb-empty {
   margin: 4px 2px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -450,7 +450,7 @@ html.is-android .hb-inspector-restore {
   border-left: 2px solid var(--color-warning, #b26a00);
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-warning, #b26a00) 7%, transparent);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.45;
   white-space: pre-wrap;
   cursor: default;
@@ -484,14 +484,14 @@ html.is-android .hb-inspector-restore {
 }
 .hb-card-title {
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   color: var(--text);
   word-break: break-word;
 }
 .hb-card-sub {
   margin-top: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -504,7 +504,7 @@ html.is-android .hb-inspector-restore {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
 }
 .hb-field input,
@@ -515,7 +515,7 @@ html.is-android .hb-inspector-restore {
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: inherit;
   outline: none;
 }
@@ -533,7 +533,7 @@ html.is-android .hb-inspector-restore {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 .hb-kv b {
@@ -550,7 +550,7 @@ html.is-android .hb-inspector-restore {
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
 }
 .hb-actions {
@@ -571,7 +571,7 @@ html.is-android .hb-inspector-restore {
   padding: 7px 9px;
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1.55;
   color: var(--muted);
 }
@@ -589,7 +589,7 @@ html.is-android .hb-inspector-restore {
   gap: 6px;
   padding: 7px 9px;
   border-bottom: 1px solid var(--border);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   color: var(--text);
 }
@@ -646,7 +646,7 @@ html.is-android .hb-inspector-restore {
   padding: 6px 8px;
   background: var(--color-surface-subtle, var(--bg));
   border-bottom: 1px solid var(--border);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   color: var(--muted);
 }
@@ -739,7 +739,7 @@ html.is-android .hb-inspector-restore {
   align-items: center;
   justify-content: center;
   background: color-mix(in srgb, var(--bg) 68%, transparent);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   pointer-events: none;
 }
@@ -753,10 +753,10 @@ html.is-android .hb-inspector-restore {
 }
 .hb-mask-card strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .hb-mask-card span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   max-width: 360px;
   line-height: 1.5;
 }

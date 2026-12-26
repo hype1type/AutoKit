@@ -156,7 +156,7 @@ const viewKey = computed(() => `${props.pageName}#${props.block.键}`)
 }
 
 .value {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--muted);
 }
 
@@ -167,7 +167,7 @@ const viewKey = computed(() => `${props.pageName}#${props.block.键}`)
 }
 
 .empty {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
   padding: 6px 2px;
 }

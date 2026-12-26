@@ -146,7 +146,7 @@ watch(visible, (open) => {
 .title {
   display: flex;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   align-items: baseline;
 }
 

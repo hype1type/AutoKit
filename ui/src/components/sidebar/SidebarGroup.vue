@@ -119,7 +119,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   height: 25px;
   padding: 0 10px;
   border-radius: var(--radius-control);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.25px;
   color: var(--color-sidebar-muted);
@@ -149,7 +149,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 /* 描边箭头在 10–12px 下不糊成一团（原来实心三角缩到 10px 只剩一个点） */
 .caret {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex: none;
   opacity: 0.72;
   transition: transform 0.12s ease;
@@ -167,7 +167,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 .group-count {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-sidebar-count);
   font-variant-numeric: tabular-nums;
 }
@@ -181,7 +181,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 
 .group-empty {
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-sidebar-muted);
   opacity: 0.7;
 }

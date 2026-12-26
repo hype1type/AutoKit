@@ -94,19 +94,19 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 .pane-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
   min-height: 32px;
 }
 
 .pane-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .count {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -115,7 +115,7 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint, var(--muted));
 }
 
@@ -149,8 +149,8 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -163,19 +163,19 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
 }
 
 .rail-arrow {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 /* 竖着写：横排会把这个宽度占成两行 */
 .rail-title {
   writing-mode: vertical-rl;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   letter-spacing: 2px;
 }
 
 .rail-count {
   writing-mode: vertical-rl;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text, var(--muted));
 }
 </style>

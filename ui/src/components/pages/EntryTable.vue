@@ -573,7 +573,7 @@ defineExpose({ importCsv })
 }
 
 .hint.small {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .fill {

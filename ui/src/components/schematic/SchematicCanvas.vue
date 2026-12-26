@@ -570,7 +570,7 @@ watch(
   border-top: 1px solid var(--border);
   background: var(--toolbar-bg);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex-wrap: wrap;
 }
 .status-stats {

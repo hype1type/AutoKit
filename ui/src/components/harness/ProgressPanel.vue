@@ -237,7 +237,7 @@ function barColor(tone: string): string {
 
 .vnum em {
   margin-left: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-style: normal;
   font-weight: 400;
   color: var(--muted);
@@ -255,7 +255,7 @@ function barColor(tone: string): string {
 
 .sub {
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -279,7 +279,7 @@ function barColor(tone: string): string {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -291,13 +291,13 @@ function barColor(tone: string): string {
 }
 
 .unit {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
 .ph .r {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -324,7 +324,7 @@ function barColor(tone: string): string {
 
 .foot {
   margin-top: 5px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--hint-text);
 }
 
@@ -348,7 +348,7 @@ function barColor(tone: string): string {
   padding: 8px 11px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .todo h4 .n {
@@ -399,7 +399,7 @@ function barColor(tone: string): string {
   border: 1.5px solid var(--card-warn);
   border-radius: 50%;
   color: var(--card-title-warn);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -411,7 +411,7 @@ function barColor(tone: string): string {
 }
 
 .tx {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.55;
 }
 
@@ -422,26 +422,26 @@ function barColor(tone: string): string {
 .go {
   margin-left: 6px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .why {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .calm {
   margin: 0;
   padding: 10px 11px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--hint-text);
   line-height: 1.6;
 }
 
 .footnote {
   margin-top: 12px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--hint-text);
 }

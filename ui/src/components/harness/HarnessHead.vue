@@ -126,7 +126,7 @@ function applyInfo(info: {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--muted);
   cursor: pointer;
 }
@@ -141,7 +141,7 @@ function applyInfo(info: {
   border: 1px solid var(--border);
   border-radius: var(--radius-micro);
   background: var(--toolbar-bg);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 17px;
   color: var(--muted);
   white-space: nowrap;
@@ -162,12 +162,12 @@ function applyInfo(info: {
 }
 
 .hb-stats span {
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
 .hb-stats b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -184,7 +184,7 @@ function applyInfo(info: {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   white-space: nowrap;
 }

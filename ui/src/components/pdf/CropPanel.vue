@@ -109,7 +109,7 @@ function percent(ratio: number): string {
 }
 
 .section-title {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -126,7 +126,7 @@ function percent(ratio: number): string {
   gap: 4px;
   padding: 3px 8px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text);
   cursor: pointer;
   background: var(--panel);
@@ -152,7 +152,7 @@ function percent(ratio: number): string {
 .chip-count {
   min-width: 14px;
   padding: 0 3px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 14px;
   color: var(--text-on-accent);
   text-align: center;
@@ -160,7 +160,7 @@ function percent(ratio: number): string {
 }
 
 .count {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -178,7 +178,7 @@ function percent(ratio: number): string {
 
 .rect-empty {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--hint-text);
 }
@@ -202,7 +202,7 @@ function percent(ratio: number): string {
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -213,7 +213,7 @@ function percent(ratio: number): string {
   height: 16px;
   padding: 0;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1;
   color: var(--muted);
   cursor: pointer;

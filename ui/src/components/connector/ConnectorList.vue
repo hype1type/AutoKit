@@ -163,7 +163,7 @@ function onInput(event: Event) {
 
 .sb-ico {
   flex: none;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--color-text-muted);
 }
 
@@ -195,7 +195,7 @@ function onInput(event: Event) {
   display: grid;
   place-items: center;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .sb-clear:hover {
@@ -240,7 +240,7 @@ function onInput(event: Event) {
 }
 
 .chip-btn .cn {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
@@ -249,7 +249,7 @@ function onInput(event: Event) {
 .count {
   margin-left: auto;
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -344,7 +344,7 @@ function onInput(event: Event) {
   height: 20px;
   padding: 0 7px;
   border-radius: var(--radius-control);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -366,7 +366,7 @@ function onInput(event: Event) {
 }
 
 .l2 {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -401,7 +401,7 @@ function onInput(event: Event) {
 }
 
 .empty b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -409,7 +409,7 @@ function onInput(event: Event) {
 .empty p {
   margin: 0;
   max-width: 240px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--color-text-muted);
 }

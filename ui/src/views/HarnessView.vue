@@ -1211,7 +1211,7 @@ watch(
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -1231,6 +1231,6 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 </style>

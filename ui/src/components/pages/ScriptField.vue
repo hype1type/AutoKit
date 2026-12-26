@@ -194,7 +194,7 @@ async function run() {
 }
 
 .name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -208,7 +208,7 @@ async function run() {
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   max-height: 220px;
   overflow: auto;
   white-space: pre-wrap;

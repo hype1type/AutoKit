@@ -299,7 +299,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   padding: 6px 10px;
   border-bottom: 1px solid var(--border, #d7dde5);
   background: var(--toolbar-bg, #f5f7fa);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .seg-control {
   display: inline-flex;
@@ -311,7 +311,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   border: 0;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   color: var(--muted, #5b6b7d);
 }
@@ -321,7 +321,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   font-weight: 600;
 }
 .badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 7px;
   border-radius: var(--radius-pill);
   background: #e8f2ff;
@@ -341,7 +341,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #243447);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .ex-btn:hover:not(:disabled) {
@@ -356,7 +356,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   padding: 36px 20px;
   text-align: center;
   color: var(--muted, #5b6b7d);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .ex-body {
   flex: 1 1 auto;
@@ -377,11 +377,11 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   align-items: baseline;
   gap: 10px;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted, #5b6b7d);
 }
 .sheet-title b {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   color: var(--text, #243447);
 }
 .sheet {
@@ -393,13 +393,13 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   display: block;
 }
 .seg-label {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   fill: #435468;
   font-family: Consolas, 'Microsoft YaHei', monospace;
 }
 .fp-label,
 .node-label {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   fill: #243447;
   paint-order: stroke;
   stroke: #fbfcfe;
@@ -414,7 +414,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   flex-wrap: wrap;
   gap: 6px 16px;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted, #5b6b7d);
 }
 .legend i {
@@ -446,11 +446,11 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   padding: 12px 14px;
   border-left: 1px solid var(--border, #d7dde5);
   background: var(--color-surface-subtle, #f8fafc);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .notes h4 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text, #243447);
 }
 .notes h4:not(:first-child) {

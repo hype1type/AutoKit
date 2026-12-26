@@ -250,7 +250,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   padding: 6px 12px;
   border-bottom: 1px solid var(--border, #d9dee5);
   background: var(--panel, #fff);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .opt {
@@ -270,7 +270,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 
 .opt .dim {
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -286,7 +286,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 
 .tip {
   color: var(--muted, #6b7280);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
@@ -298,7 +298,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -344,7 +344,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   padding: 48px 16px;
   text-align: center;
   color: var(--muted, #6b7280);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .state.err {

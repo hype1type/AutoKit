@@ -106,7 +106,7 @@ const emit = defineEmits<{
   justify-content: space-between;
   gap: 6px;
   padding: 11px 12px 7px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--color-text-muted);
   letter-spacing: 0.04em;
@@ -191,7 +191,7 @@ const emit = defineEmits<{
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -208,7 +208,7 @@ const emit = defineEmits<{
   margin: 9px 7px 6px;
   padding-top: 10px;
   border-top: 1px solid var(--color-border-subtle);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--color-text-faint);
   letter-spacing: 0.05em;
@@ -249,7 +249,7 @@ const emit = defineEmits<{
 
 .rail-tip {
   padding: 8px 12px 0;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--color-text-faint);
 }

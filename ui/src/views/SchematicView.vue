@@ -808,7 +808,7 @@ watch(
   flex-wrap: wrap;
 }
 .toolbar strong {
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   white-space: nowrap;
 }
 .mode-switch,
@@ -832,7 +832,7 @@ watch(
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
@@ -853,7 +853,7 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted, #6b7280);
 }
 .scope-note {
@@ -861,7 +861,7 @@ watch(
   padding: 5px 14px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--color-text-muted);
 }
@@ -876,7 +876,7 @@ watch(
 }
 .back-btn {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 .side-toggle {
   flex: none;
@@ -887,7 +887,7 @@ watch(
   background: var(--color-surface);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 .side-toggle.on {
@@ -933,7 +933,7 @@ watch(
   margin: 0;
   padding: 32px 20px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 /* Android 平板：页头不再摆说明文字和「图纸」标题，切换按钮与下拉加大点按热区 */
 html.is-android .toolbar {
@@ -959,7 +959,7 @@ html.is-android .mode-switch button,
 html.is-android .sub-mode-switch button {
   height: 34px;
   padding: 0 12px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .toolbar .pick {
   width: 150px;
@@ -988,7 +988,7 @@ html.is-android .scope-note {
 html.is-android .side-toggle {
   height: 34px;
   padding: 0 12px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   border-radius: var(--radius-control);
 }
 </style>

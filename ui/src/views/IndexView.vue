@@ -225,7 +225,7 @@ watch(
 .count,
 .hint-inline {
   color: var(--hint-text);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .body {
@@ -240,7 +240,7 @@ watch(
   margin: 0;
   padding: 6px 10px;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--card-error);
   background: var(--card-bg-warn);
@@ -275,7 +275,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .pane-title {
@@ -307,12 +307,12 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .line.sub {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -330,7 +330,7 @@ watch(
 }
 
 .kind {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 0 5px;
   border-radius: var(--radius-micro);
   border: 1px solid var(--border);
@@ -348,7 +348,7 @@ watch(
 }
 
 .sheets {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .sheets.muted {

@@ -167,7 +167,7 @@ function pickSignal(name: string): void {
   border-radius: var(--radius-panel);
   background: var(--panel, #fff);
   box-shadow: var(--shadow-overlay);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text, #1f2430);
   overflow: hidden;
   z-index: 6;
@@ -183,7 +183,7 @@ function pickSignal(name: string): void {
 
 .tp-head .em {
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .tp-head .x {
@@ -194,7 +194,7 @@ function pickSignal(name: string): void {
   background: transparent;
   color: var(--muted, #6b7280);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--font-size-lg);
 }
 
 .tp-tabs {
@@ -211,7 +211,7 @@ function pickSignal(name: string): void {
   background: transparent;
   color: var(--muted, #6b7280);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -231,7 +231,7 @@ function pickSignal(name: string): void {
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   outline: none;
 }
 
@@ -242,7 +242,7 @@ function pickSignal(name: string): void {
 .tp-tip {
   margin: 6px 10px;
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
 }
 
@@ -250,7 +250,7 @@ function pickSignal(name: string): void {
   margin: 0;
   padding: 14px 10px 16px;
   color: var(--muted, #6b7280);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-align: center;
 }
 
@@ -300,7 +300,7 @@ function pickSignal(name: string): void {
 
 .no {
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -308,7 +308,7 @@ function pickSignal(name: string): void {
 
 .ends {
   color: var(--muted, #6b7280);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   /* 接插件名称跟在编号-孔号后面，两端加起来一行放不下：允许换行，不截断 */
   white-space: normal;
@@ -321,7 +321,7 @@ function pickSignal(name: string): void {
   align-items: flex-end;
   gap: 2px;
   color: var(--muted, #6b7280);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

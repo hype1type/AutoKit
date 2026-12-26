@@ -186,12 +186,12 @@ watch(visible, (open) => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 .line2 {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -199,15 +199,15 @@ watch(visible, (open) => {
 
 .slot {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .time {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .delta {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--accent-deep);
   margin-left: auto;
 }

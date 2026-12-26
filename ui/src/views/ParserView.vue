@@ -705,7 +705,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
@@ -735,7 +735,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 .p-hint {
   padding-right: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -769,14 +769,14 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 }
 
 .in-head b {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
 }
 
 .in-head span {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -800,7 +800,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   box-shadow: none;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   line-height: 1.72;
   color: var(--color-text);
   resize: none;
@@ -826,7 +826,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 
 .in-count {
   padding-left: 2px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

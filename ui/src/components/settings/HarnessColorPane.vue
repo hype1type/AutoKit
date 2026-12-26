@@ -296,13 +296,13 @@ onMounted(() => {
 }
 
 .hc-tab b {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
 
 .hc-tab span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
 }
 
@@ -333,7 +333,7 @@ onMounted(() => {
   padding: 4px 9px;
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -373,13 +373,13 @@ onMounted(() => {
 }
 
 .color-row .label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text);
 }
 
 .color-row .desc {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--color-text-muted);
 }
@@ -404,7 +404,7 @@ onMounted(() => {
   padding: 2px 3px;
   background: transparent;
   color: var(--color-accent);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 

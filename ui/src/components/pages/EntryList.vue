@@ -396,7 +396,7 @@ function shortTime(text: string): string {
 
 .mini-count {
   writing-mode: vertical-rl;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 1;
   color: inherit;
   letter-spacing: 1px;

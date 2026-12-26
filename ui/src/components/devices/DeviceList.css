@@ -39,7 +39,7 @@
   background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   outline: none;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
@@ -80,7 +80,7 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -146,7 +146,7 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   outline: none;
 }
 
@@ -166,7 +166,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 5px 4px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 700;
   letter-spacing: 0.4px;
   color: var(--color-text-muted);
@@ -211,7 +211,7 @@
 .sa-card .card-tag {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-accent-soft-fg);
 }
@@ -223,7 +223,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -241,7 +241,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -263,7 +263,7 @@
   margin-top: 6px;
   padding-top: 5px;
   border-top: 1px dashed var(--color-border-lighter);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
 }
 
@@ -295,7 +295,7 @@
 .list-empty {
   padding: 36px 10px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--color-text-faint);
 }
@@ -312,7 +312,7 @@
 
 .onote {
   margin: 0 6px 5px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--color-text-faint);
 }
@@ -328,7 +328,7 @@
   background: transparent;
   color: var(--color-text);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   text-align: left;
   cursor: pointer;
 }
@@ -374,7 +374,7 @@
   background: var(--color-accent);
   color: var(--color-text-on-accent);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;
 }

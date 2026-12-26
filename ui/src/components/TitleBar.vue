@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   background: var(--color-titlebar-bg);
   border-bottom: 1px solid var(--color-sidebar-sep);
   padding-left: 14px;
@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
 }
 
 .tip {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   height: 100%;
-  padding: 6px 6px 6px 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
 }
 
 .ctl {

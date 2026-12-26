@@ -79,7 +79,7 @@
   color: var(--color-accent-soft-fg);
 }
 .fn-rail-no {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
 }
@@ -90,7 +90,7 @@
 }
 .fn-rail-empty {
   color: var(--color-text-faint);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 /* ---------- 主舞台 ---------- */
@@ -135,7 +135,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -150,7 +150,7 @@
 .fn-pageno {
   flex: none;
   padding: 0 5px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text-muted);
 }
@@ -163,7 +163,7 @@
 }
 .fn-title b {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
@@ -173,7 +173,7 @@
 .fn-title small {
   display: block;
   margin-top: 2px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -198,7 +198,7 @@
 .fn-zoom .fn-icon-btn {
   width: 22px;
   height: 22px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .fn-zoom-label {
   height: 22px;
@@ -207,7 +207,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
 }
 .fn-zoom-label:hover {
@@ -222,7 +222,7 @@
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
@@ -251,7 +251,7 @@
   border-radius: var(--radius-control);
   background: var(--color-popover);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
@@ -270,7 +270,7 @@
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: 600;
 }
 .fn-toggle-caret {
@@ -293,7 +293,7 @@
   border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   box-shadow: var(--shadow-sm);
   white-space: nowrap;
 }
@@ -306,7 +306,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-accent-soft-fg);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: pointer;
 }
 
@@ -346,7 +346,7 @@
   padding: 18px 22px;
   text-align: center;
   color: var(--color-text-muted);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   line-height: 1.6;
 }
 .fn-empty-canvas {
@@ -381,14 +381,14 @@
 }
 .fn-panel-head b {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text);
 }
 .fn-panel-head small {
   display: block;
   margin-top: 2px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -401,7 +401,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   cursor: pointer;
 }
 .fn-clear:hover {
@@ -448,7 +448,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -461,7 +461,7 @@
   margin: 0;
   padding: 14px 8px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 .fn-net-detail {
@@ -487,7 +487,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   color: var(--color-text);
 }
 .fn-kind-tag {
@@ -501,7 +501,7 @@
 }
 .fn-hero-meta {
   margin-top: 5px;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
 }
 .fn-wires {
@@ -561,7 +561,7 @@
 }
 .fn-ep-main b {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text);
   overflow: hidden;
@@ -589,7 +589,7 @@
   padding: 28px 12px;
   text-align: center;
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.75;
 }
 .fn-empty-detail p {
@@ -619,7 +619,7 @@
   background: var(--color-popover);
   box-shadow: var(--shadow-md);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   white-space: nowrap;
 }
@@ -715,7 +715,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -796,12 +796,12 @@ html.is-android .fn-zoom .fn-icon-btn {
 html.is-android .fn-zoom-label {
   height: 34px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 html.is-android .fn-btn {
   height: 36px;
   padding: 0 12px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .fn-rail-page {
   min-width: 34px;
@@ -809,5 +809,5 @@ html.is-android .fn-rail-page {
 }
 html.is-android .fn-toggle {
   height: 38px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }

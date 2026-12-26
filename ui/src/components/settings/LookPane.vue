@@ -363,7 +363,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 }
 
 .sc-name {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text);
 }
@@ -430,7 +430,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 
 .scheme-foot {
   margin: 10px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -460,7 +460,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .preview-box {
@@ -480,7 +480,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   display: flex;
   justify-content: space-between;
   margin-bottom: 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 
@@ -523,7 +523,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 }
 
 .fixed-val {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   padding-right: 4px;
 }

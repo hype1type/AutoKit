@@ -191,7 +191,7 @@ function choose(command: string) {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--dw-muted);
 }
 
@@ -204,7 +204,7 @@ function choose(command: string) {
   padding-left: 18px;
   max-height: 116px;
   overflow: auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--dw-muted);
 }
@@ -215,7 +215,7 @@ function choose(command: string) {
 
 .vstrip-empty {
   margin-top: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--dw-faint);
 }
 

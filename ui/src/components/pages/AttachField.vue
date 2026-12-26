@@ -195,7 +195,7 @@ async function show(path: string) {
   min-height: 24px;
   padding: 0 4px;
   border-bottom: 1px dashed var(--border);
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 
 .row:last-of-type {
@@ -215,7 +215,7 @@ async function show(path: string) {
   border-radius: 0;
   background: var(--sheet-bg);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   line-height: 15px;
   text-align: center;
   text-transform: uppercase;
@@ -224,7 +224,7 @@ async function show(path: string) {
 .icon {
   flex: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .name {
@@ -250,7 +250,7 @@ async function show(path: string) {
 
 .flag {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--danger);
 }
 
@@ -259,7 +259,7 @@ async function show(path: string) {
 }
 
 .empty {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 2px 4px;
 }
 
@@ -272,10 +272,10 @@ async function show(path: string) {
 
 .mode-icon {
   color: var(--hint-text);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .small {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 </style>

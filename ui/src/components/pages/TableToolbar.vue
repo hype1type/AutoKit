@@ -168,14 +168,14 @@ function onFilter(key: string, value: string) {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text);
 }
 
 .pane-title .hint {
   font-weight: 400;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .pane-row {
@@ -192,7 +192,7 @@ function onFilter(key: string, value: string) {
 .col-name {
   flex: none;
   width: 92px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -203,7 +203,7 @@ function onFilter(key: string, value: string) {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .pane-foot {
@@ -227,7 +227,7 @@ function onFilter(key: string, value: string) {
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent-deep, var(--accent));
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .pill-x {
@@ -235,7 +235,7 @@ function onFilter(key: string, value: string) {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1;
   padding: 0 2px;
 }

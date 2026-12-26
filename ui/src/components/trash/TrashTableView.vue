@@ -338,7 +338,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -348,7 +348,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
 
 .summary {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -394,7 +394,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 
 .strong {
@@ -403,7 +403,7 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
 }
 
 .sub {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
 }
 

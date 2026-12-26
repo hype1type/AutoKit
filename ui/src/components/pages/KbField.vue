@@ -511,7 +511,7 @@ async function readNow() {
 }
 
 .check-line {
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -526,7 +526,7 @@ async function readNow() {
 /* 读取时间：一份参数是快照，超过一天标黄提醒 */
 .read-time {
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   white-space: nowrap;
 }
 
@@ -536,7 +536,7 @@ async function readNow() {
 
 /* 与「标准件」块对不上：整条提示，跨所有零件 */
 .mismatch {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning);
   border-left: 2px solid var(--color-warning);
   padding-left: 6px;
@@ -552,7 +552,7 @@ async function readNow() {
 }
 
 .part-head :deep(.el-checkbox__label) {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding-left: 4px;
 }
 
@@ -574,7 +574,7 @@ async function readNow() {
 }
 /* 加粗文件名；超长省略 */
 .part-head .name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -587,7 +587,7 @@ async function readNow() {
    放在表头外面而不是表格第一行 —— 表格里那一行会把「参数 / 数值」表头和数据隔开，很突兀。
    `--muted` 而不是 `--hint-text`：浅色主题下后者太淡，产品名是要读的。 */
 .part-head .part-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
   /* 单个零件时整块宽度是 fit-content：不限宽的话长名字会把块撑到 520px，表只有 200px */
   max-width: 320px;

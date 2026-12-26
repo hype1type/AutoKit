@@ -283,7 +283,7 @@ onMounted(async () => {
 }
 
 .field > span {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--muted);
 }
 
@@ -301,7 +301,7 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   margin: 12px 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 

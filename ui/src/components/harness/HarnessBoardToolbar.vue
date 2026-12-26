@@ -352,13 +352,13 @@ const moreActions = computed<ToolbarAction[]>(() => {
   margin-right: 4px;
 }
 .view-title strong {
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   white-space: nowrap;
 }
 .view-title span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -370,7 +370,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -412,7 +412,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   outline: none;
 }
 .tb-select:hover,
@@ -428,7 +428,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
 .zoom-text {
   min-width: 38px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -461,7 +461,7 @@ html.is-android .board-toolbar.is-touch .view-title {
   margin-right: 2px;
 }
 html.is-android .board-toolbar.is-touch .view-title strong {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   white-space: nowrap;
 }
 html.is-android .board-toolbar.is-touch .view-title span {
@@ -475,7 +475,7 @@ html.is-android .board-toolbar.is-touch .tb-btn {
   background: var(--color-surface, var(--panel, #fff));
   box-shadow: var(--shadow-sm);
   color: var(--color-text, var(--text));
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   font-weight: 500;
 }
 html.is-android .board-toolbar.is-touch .tb-btn:active:not(:disabled) {
@@ -508,12 +508,12 @@ html.is-android .board-toolbar.is-touch .tb-select {
   background-color: var(--color-surface, var(--panel, #fff));
   box-shadow: var(--shadow-sm);
   color: var(--color-text, var(--text));
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .zoom-text {
   min-width: 42px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 html.is-android .board-toolbar.is-touch .tb-sep {
@@ -523,7 +523,7 @@ html.is-android .board-toolbar.is-touch .hb-check {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--font-size-md);
   white-space: nowrap;
 }
 </style>

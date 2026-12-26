@@ -82,7 +82,7 @@ defineProps<{ ready: boolean }>()
   gap: 6px;
   padding: 32px 20px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--color-text-faint);
 }
@@ -154,7 +154,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   outline: none;
   transition:
@@ -197,7 +197,7 @@ defineProps<{ ready: boolean }>()
   align-items: center;
   gap: 8px;
   margin-top: 7px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -207,7 +207,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-micro);
   background: var(--color-surface-subtle);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   overflow-wrap: anywhere;
 }
@@ -221,7 +221,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-pill);
   background: var(--color-warning-soft);
   color: var(--color-warning);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -243,7 +243,7 @@ defineProps<{ ready: boolean }>()
   background: var(--color-success-soft);
   border: 1px solid color-mix(in srgb, var(--color-success) 26%, transparent);
   color: var(--color-success);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -263,7 +263,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
@@ -301,7 +301,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-pill);
   background: var(--color-surface);
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -327,7 +327,7 @@ defineProps<{ ready: boolean }>()
 
 :deep(.cb-chip em) {
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   opacity: 0.72;
   font-variant-numeric: tabular-nums;
 }
@@ -337,7 +337,7 @@ defineProps<{ ready: boolean }>()
 }
 
 :deep(.cb-count) {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -358,7 +358,7 @@ defineProps<{ ready: boolean }>()
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   background: var(--color-warning-soft);
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--color-text-secondary);
 }
@@ -380,7 +380,7 @@ defineProps<{ ready: boolean }>()
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 :deep(.cb-table.terminal) {
@@ -404,7 +404,7 @@ defineProps<{ ready: boolean }>()
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
@@ -438,7 +438,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text);
   outline: none;
   transition:
@@ -497,7 +497,7 @@ defineProps<{ ready: boolean }>()
   padding: 44px 16px;
   text-align: center;
   color: var(--color-text-faint);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 
@@ -515,7 +515,7 @@ defineProps<{ ready: boolean }>()
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
@@ -530,7 +530,7 @@ defineProps<{ ready: boolean }>()
   gap: 6px 12px;
   padding: 8px 18px 10px;
   border-top: 1px solid var(--color-border-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
   color: var(--color-text-faint);
 }
@@ -548,7 +548,7 @@ defineProps<{ ready: boolean }>()
   border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 
@@ -596,7 +596,7 @@ defineProps<{ ready: boolean }>()
 :global(html.is-android .cb-actions .el-button) {
   height: 28px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 :global(html.is-android .cb-toolbar) {
   gap: 4px 6px;
@@ -611,7 +611,7 @@ defineProps<{ ready: boolean }>()
 }
 :global(html.is-android .cb-toolbar > .cb-count) {
   order: 2;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 :global(html.is-android .cb-toolbar > .el-button) {
   order: 3;
@@ -635,14 +635,14 @@ defineProps<{ ready: boolean }>()
   flex: 0 0 auto;
   height: 24px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 :global(html.is-android .cb-table-wrap) {
   padding: 0 4px 4px;
 }
 :global(html.is-android .cb-table thead th) {
   padding: 5px 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 :global(html.is-android .cb-table tbody td) {
   padding: 1px 2px;
@@ -650,7 +650,7 @@ defineProps<{ ready: boolean }>()
 :global(html.is-android .cb-cell) {
   height: 26px;
   padding: 0 4px;
-  font-size: 11.5px;
+  font-size: var(--font-size-sm);
 }
 :global(html.is-android .cb-del) {
   width: 22px;
