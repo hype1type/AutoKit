@@ -1,7 +1,8 @@
-//! 前端自己的一点界面状态（不属于 core 的 `UiState`，core 每次保存会丢掉不认识的字段）。
+//! 前端自己的一点状态（不属于 core 的 `UiState`，core 每次保存会丢掉不认识的字段）。
 //!
-//! 目前只有一项：标准件目录里「左栏（标准件）↔ 右栏（技术条件/规格）」的分割比例。
-//! 存 `carre/data/ui_extra.json`，形状就是一层扁平 `{ 键: 值 }`，加新键不用改代码。
+//! 业务状态（当前项目、条目/模板分组、图纸布局与锁定、线束领域颜色等）由
+//! `carre_core::db::ui_extra_key_is_db` 判定，直接存 SQLite 的 `ui_kv`，可跨端共享；
+//! 本机界面偏好（侧栏折叠、字号、脚本/宏目录等）继续存 `carre/data/ui_extra.json`。
 
 use std::collections::BTreeMap;
 
@@ -26,18 +27,33 @@ fn store(map: &BTreeMap<String, Value>) -> CmdResult<()> {
         std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;
     }
     let text = serde_json::to_string_pretty(map).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(config_path(), text).map_err(|e| format!("保存失败：{e}"))
+    carre_core::catalog::write_atomic(&config_path(), text.as_bytes())?;
+    Ok(())
 }
 
 /// 读一个键（没有就返回 null）。
 #[tauri::command]
 pub fn ui_extra_get(key: String) -> Value {
+    if carre_core::db::ui_extra_key_is_db(&key) {
+        return carre_core::db::ui_kv_get(&key)
+            .ok()
+            .flatten()
+            .unwrap_or(Value::Null);
+    }
     load().remove(&key).unwrap_or(Value::Null)
 }
 
 /// 写一个键；`value` 传 null 等于删掉它。
 #[tauri::command]
 pub fn ui_extra_set(key: String, value: Value) -> CmdResult<Value> {
+    if carre_core::db::ui_extra_key_is_db(&key) {
+        if value.is_null() {
+            carre_core::db::ui_kv_delete(&key)?;
+        } else {
+            carre_core::db::ui_kv_set(&key, &value)?;
+        }
+        return Ok(json!(value));
+    }
     let mut map = load();
     if value.is_null() {
         map.remove(&key);

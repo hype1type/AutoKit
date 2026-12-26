@@ -8,8 +8,7 @@ pub(super) const PROJECT: &str = "p-0001";
 
 /// 保证测试项目在清单里（清单没了就补一份，已有的不动）。
 fn ensure_project() {
-    let path = carre_core::harness::projects_path();
-    if path.exists() {
+    if carre_core::harness::project_exists(PROJECT) {
         return;
     }
     let mut list = vec![carre_core::harness::Project {
@@ -18,7 +17,7 @@ fn ensure_project() {
         name: "测试项目".to_string(),
         ..Default::default()
     }];
-    let _ = carre_core::harness::save_projects(&mut list);
+    carre_core::harness::save_projects(&mut list).expect("准备测试项目");
 }
 
 /// 每个用例第一行：定数据根（临时目录）+ 拿到串行锁 + 保证测试项目在。
@@ -894,20 +893,32 @@ fn tree_keeps_segment_dir() {
     assert_eq!(loaded.segments[0].dir, "上");
     assert_eq!(loaded.segments[1].dir, "");
 
-    // 老数据：把「方向」整栏摘掉，应当读成空而不是报错
-    let dir = carre_core::harness::harness_dir(&id).expect("线束目录");
-    let text = std::fs::read_to_string(dir.join("meta.json")).expect("读 meta");
-    let mut doc: serde_json::Value = serde_json::from_str(&text).expect("解析 meta");
-    for segment in doc["分支段"].as_array_mut().expect("分支段是数组") {
-        segment.as_object_mut().expect("段是对象").remove("方向");
-    }
+    // 老数据：旧目录 meta.json 里没有「方向」栏，也应当读成空而不是报错
+    let dir = carre_core::harness::harness_root().join("legacy-meta-check");
+    std::fs::create_dir_all(&dir).expect("建旧数据目录");
+    let legacy = serde_json::json!({
+        "id": id,
+        "线束号": "T-TREE-006",
+        "接插件": [],
+        "节点": [
+            {"id": "n-0001", "类型": "接插件"},
+            {"id": "n-0002", "类型": "分支点"},
+            {"id": "n-0003", "类型": "接插件"}
+        ],
+        "分支段": [
+            {"id": "s-0001", "起点": "n-0001", "终点": "n-0002"},
+            {"id": "s-0002", "起点": "n-0002", "终点": "n-0003"}
+        ]
+    });
     std::fs::write(
         dir.join("meta.json"),
-        serde_json::to_string_pretty(&doc).expect("写回"),
+        serde_json::to_string_pretty(&legacy).expect("写旧 meta"),
     )
-    .expect("写回 meta");
-    let again = tree(PROJECT, &id).expect("老数据也要读得回来");
-    assert_eq!(again.segments[0].dir, "");
+    .expect("写 meta.json");
+    let loaded_legacy =
+        carre_core::harness::Harness::load_at(&dir, &id).expect("老数据也要读得回来");
+    assert_eq!(loaded_legacy.segments[0].dir, "");
+    assert_eq!(loaded_legacy.segments.len(), 2);
 }
 
 /// 环必须挡在保存前：布局递归遇到环会直接崩。

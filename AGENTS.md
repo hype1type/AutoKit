@@ -150,7 +150,7 @@
 | `composables/useEntryDrag.ts` | 侧栏拖动的全部指针判定（阈值、组标题优先、落点前后、吞 click） |
 | `composables/useEntrySelection.ts` | 多选模式、勾了哪些、Shift 连选、点一下是打开还是勾 |
 | `composables/useTableLayout.ts` | 表格显示参数：列 / 行 / 列宽 / 行高 / 对齐 / 合并相同 |
-| `composables/useTitleBlock.ts` | 条目标题取自哪个块（整页统一，存 `ui_extra.json`） |
+| `composables/useTitleBlock.ts` | 条目标题取自哪个块（整页统一，`ui_extra` 的 `titleBlock:<页名>`，落数据库 `ui_kv`） |
 | `composables/usePageIo.ts` | 导出 / 导入 / 删整页（弹框 → command → 提示） |
 | `ui/entrySelect.ts` | 多选的集合运算（纯函数） |
 | `ui/entryTitle.ts` | 块值 → 标题那一行字（纯函数，三种值形态） |
@@ -316,7 +316,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
 （未分组的组 id 就是空串），两者必须能区分，否则拖到「未分组」标题上会被当成「没拖到组上」。
 这条已经被 `ui/tests/entryDrag.test.ts` 钉住（把 `?? ''` 写成 `|| null` 会当场变红），
 同一份用例还守住了「5px 才算拖」「落在别的组的条目上要先归组再排序」「拖完那一下 click 要吞掉」。
-另外 `ui_extra` 里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项由
+另外 `ui_extra`（业务键落数据库 `ui_kv`）里存的分组只认 `entryId`，条目删掉后残留的 `assign` 项由
 `saveGroups` 里的 `pruneAssign` 顺手剔掉（`entries()` 为空时跳过，否则会清空整页分组）。
 
 ### 1.3.1 分组是一棵树，引用一律用组 id
@@ -358,7 +358,7 @@ emit 回父：数据页的保存单位就是整条 `draft`，子组件再持一�
   `EntryList` 内 —— 条目栏只在数据页存在）。**不要下放到组件局部状态**：切页会
   重建 `EntryList`，状态留在组件里每换一页就弹回来。收起态必须留一条能点开的窄边，
   这是「收起后还能不能回来」的唯一入口。
-- 排序偏好按页存（`ui_extra` 的 `entryGroupsSort:<页名>`），读写都在
+- 排序偏好按页存（`ui_extra` 的 `entryGroupsSort:<页名>`，落数据库 `ui_kv`），读写都在
   `composables/useEntrySort`。**排序作用在树上，不参与建树**：
   `ui/groupTree.sortTreeByTitle` 只重排每个节点的 `entries`，组的先后和 `total` 都不动。
   别改成「先排 entries 再 buildTree」——那也能work，但会把「组顺序」和「组内顺序」
@@ -705,6 +705,30 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 > 护栏：`crates/carre-tauri/tests/write_lock_guard.rs`。
 > 命令层出现「load + save」又没有 `update` 直接红；`update` 里少了 `write_guard()` 也红。
 > 并发正确性由 `crates/carre-core/tests/concurrent_write.rs` 守（多线程加条目，一条不许少）。
+
+### 4.2.1 SQLite 存储边界（`carre/data/autokit.db`）
+
+- **进数据库**：线束项目（项目 / 器件 / 逻辑导线 / 电源分配 / 线束 / 孔位 / 导线 / 版面）、
+  标准件库 + 分组覆盖 + 目录编辑历史、电器件库、三类代号册（端子 / 线束 / 接插件，
+  `code_book` + `code_book_entry`）、`ui_extra` 的业务状态（`ui_kv`：当前项目、
+  条目/模板分组与排序、标题块、图纸布局/锁定/版面模板、线束领域颜色）。
+  运行期以 SQLite 为唯一权威来源；`ui_extra` 中哪些键进库统一由
+  `db::ui_extra_key_is_db()` 判定，本机界面偏好（侧栏折叠、字号、脚本/宏目录等）仍留 JSON。
+- **仍走文件 / JSON**：配置 / 授权 / 历史 / 录入标记、模板、符号库、数据页、
+  校核表（`checks/` 保持文件存储）、规格分片与图片、回收站快照、日志、旧 JSON 备份。
+- 首次启动 `db::init()` 在 `harness::migrate_legacy()` 之后、`AppState::new()` 之前执行，
+  把旧 JSON 一次性导入并写 `meta.legacy_imported=1`；后续补迁项（`codebooks_imported`、
+  `catalog_edits_imported`、`ui_extra_split_imported`）由 `db::import::import_extended()`
+  按标记各跑一次，兼容「旧库已迁移、升级后才有新表」；旧 JSON 文件保留作备份，不再回写。
+- SQLite 用 `rusqlite` 的 bundled 特性（Windows / Android 同一份 schema）；schema 版本放
+  `PRAGMA user_version`（当前 v2，v1 旧库在打开时补建代号册与 `ui_kv` 表），高于当前版本必须拒绝打开/写入。
+- 所有写事务用 `BEGIN IMMEDIATE`（`transaction_with_behavior(Immediate)`）+ `busy_timeout`，
+  避免两个 DEFERRED 事务同时读后升级写锁直接报 `database is locked`。
+- 备份前先 `db::checkpoint_at()` 把 WAL 并回主库；恢复时把旧库 `-wal/-shm/-journal`
+  挪进 `.trash`，恢复「迁移前旧备份（无 autokit.db）」时把当前库也挪进 `.trash`，
+  让还原后的旧 JSON 在下次 `ensure_ready()` 重新导入。
+- 不允许对网盘/共享目录里正在被另一台设备打开的 `.db` 双端并发修改；删除用户数据仍遵守
+  §0 第 3 条（只能进回收站）。
 
 ### 4.3 格式版本（读不许读新的、写不许覆盖新的）
 

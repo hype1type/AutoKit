@@ -349,8 +349,11 @@ pub struct PowerDoc {
 pub fn pin_uses(harnesses: &[Harness]) -> Vec<PinUse> {
     let mut uses = Vec::new();
     for harness in harnesses {
+        let sets = harness.load_all_pins();
         for connector in &harness.connectors {
-            let set = harness.load_pins(&connector.id);
+            let Some(set) = sets.get(&connector.id) else {
+                continue;
+            };
             let config = set.active_config();
             for pin in set.pins(&config) {
                 if PinState::parse(&pin.state) != PinState::Used {

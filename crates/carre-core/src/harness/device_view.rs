@@ -4,7 +4,7 @@
 //! 器件文档不另存一份绑定清单，否则拔掉孔位后器件页还会显示旧连接。
 //! 符号映射图与绑定表都吃这里的结果，保证图和表说的是同一件事。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Connector, Harness, Node, Wire};
 
@@ -53,8 +53,32 @@ pub fn device_bindings(harnesses: &[Harness], device_id: &str) -> Vec<DeviceBind
     if target.is_empty() {
         return Vec::new();
     }
-    let mut out = Vec::new();
+    device_bindings_many(harnesses, &[target.to_string()])
+        .remove(target)
+        .unwrap_or_default()
+}
+
+/// 一次收集多台器件在全部线束里的端口绑定。
+///
+/// 每条线束只读一次孔位表与导线表（数据库模式下只开一次连接），再按孔位上的
+/// `device_id` 分到各台器件名下。器件页一次要所有器件，逐台调
+/// [`device_bindings`] 会把同样的孔位表重复读 N 遍。
+pub fn device_bindings_many(
+    harnesses: &[Harness],
+    device_ids: &[String],
+) -> HashMap<String, Vec<DeviceBinding>> {
+    let targets: HashSet<&str> = device_ids
+        .iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .collect();
+    let mut out: HashMap<String, Vec<DeviceBinding>> = HashMap::new();
+    if targets.is_empty() {
+        return out;
+    }
+
     for harness in harnesses {
+        let tables = harness.load_tables();
         let connectors: HashMap<&str, &Connector> = harness
             .connectors
             .iter()
@@ -65,51 +89,64 @@ pub fn device_bindings(harnesses: &[Harness], device_id: &str) -> Vec<DeviceBind
             .iter()
             .map(|item| (item.id.as_str(), item))
             .collect();
-        let wires = harness.load_wires();
         for connector in &harness.connectors {
-            let set = harness.load_pins(&connector.id);
+            let Some(set) = tables.pins.get(&connector.id) else {
+                continue;
+            };
             let pins = set.pins(&set.active_config());
             for pin in pins {
-                if pin.device_id.trim() != target || pin.device_port.trim().is_empty() {
+                let target = pin.device_id.trim();
+                let port = pin.device_port.trim();
+                if port.is_empty() || !targets.contains(target) {
                     continue;
                 }
-                let wire = wire_of_pin(&wires, &connector.id, &pin.no);
+                let wire = wire_of_pin(&tables.wires, &connector.id, &pin.no);
                 let signal = if pin.signal.trim().is_empty() {
                     pin.code.trim().to_string()
                 } else {
                     pin.signal.trim().to_string()
                 };
-                out.push(DeviceBinding {
-                    port: pin.device_port.trim().to_string(),
-                    harness_id: harness.id.clone(),
-                    harness_code: harness.code.clone(),
-                    connector_id: connector.id.clone(),
-                    connector_code: if connector.code.trim().is_empty() {
-                        connector.id.clone()
-                    } else {
-                        connector.code.trim().to_string()
-                    },
-                    connector_name: connector.name.trim().to_string(),
-                    pin: pin.no.trim().to_string(),
-                    signal,
-                    code: pin.code.trim().to_string(),
-                    pin_kind: pin.kind.trim().to_string(),
-                    current_ma: pin.current_ma,
-                    fuse: pin.fuse.trim().to_string(),
-                    fuse_terminal: pin.fuse_terminal.trim().to_string(),
-                    ground: pin.ground.trim().to_string(),
-                    wire_no: wire.map(|w| w.no.clone()).unwrap_or_default(),
-                    wire_color: wire.map(|w| w.color.clone()).unwrap_or_default(),
-                    wire_color2: wire.map(|w| w.color2.clone()).unwrap_or_default(),
-                    wire_gauge: wire.and_then(|w| w.wire),
-                    peer: wire
-                        .map(|w| peer_label(w, &connector.id, &pin.no, &connectors, &nodes))
-                        .unwrap_or_default(),
-                });
+                out.entry(target.to_string())
+                    .or_default()
+                    .push(DeviceBinding {
+                        port: port.to_string(),
+                        harness_id: harness.id.clone(),
+                        harness_code: harness.code.clone(),
+                        connector_id: connector.id.clone(),
+                        connector_code: if connector.code.trim().is_empty() {
+                            connector.id.clone()
+                        } else {
+                            connector.code.trim().to_string()
+                        },
+                        connector_name: connector.name.trim().to_string(),
+                        pin: pin.no.trim().to_string(),
+                        signal,
+                        code: pin.code.trim().to_string(),
+                        pin_kind: pin.kind.trim().to_string(),
+                        current_ma: pin.current_ma,
+                        fuse: pin.fuse.trim().to_string(),
+                        fuse_terminal: pin.fuse_terminal.trim().to_string(),
+                        ground: pin.ground.trim().to_string(),
+                        wire_no: wire.map(|w| w.no.clone()).unwrap_or_default(),
+                        wire_color: wire.map(|w| w.color.clone()).unwrap_or_default(),
+                        wire_color2: wire.map(|w| w.color2.clone()).unwrap_or_default(),
+                        wire_gauge: wire.and_then(|w| w.wire),
+                        peer: wire
+                            .map(|w| peer_label(w, &connector.id, &pin.no, &connectors, &nodes))
+                            .unwrap_or_default(),
+                    });
             }
         }
     }
-    out.sort_by(|a, b| {
+
+    for list in out.values_mut() {
+        sort_bindings(list);
+    }
+    out
+}
+
+fn sort_bindings(list: &mut [DeviceBinding]) {
+    list.sort_by(|a, b| {
         (
             a.port.as_str(),
             a.harness_code.as_str(),
@@ -123,7 +160,6 @@ pub fn device_bindings(harnesses: &[Harness], device_id: &str) -> Vec<DeviceBind
                 b.pin.as_str(),
             ))
     });
-    out
 }
 
 fn wire_of_pin<'a>(wires: &'a [Wire], connector_id: &str, pin: &str) -> Option<&'a Wire> {
@@ -171,3 +207,7 @@ fn peer_label(
     }
     String::new()
 }
+
+#[cfg(test)]
+#[path = "device_view_tests.rs"]
+mod tests;

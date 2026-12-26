@@ -77,6 +77,22 @@ pub fn state() -> crate::state::AppState {
 ///
 /// 锁放在这里而不是各测试文件里：`harness_tests` 与 `harness::project::tests`
 /// 共用同一棵 `harness/`，各拿各的锁等于没锁（项目那组还会整棵清空）。
+/// 清掉测试进程内的 SQLite 主库及 WAL/SHM 旁文件（等价于旧版清空 `harness/`）。
+///
+/// 调用方必须持有 [`harness_lock`]；只给需要「从零开始」的项目级用例使用。
+pub fn reset_db() {
+    home();
+    let db = carre_core::db::db_file();
+    for path in [
+        db.clone(),
+        db.with_file_name("autokit.db-wal"),
+        db.with_file_name("autokit.db-shm"),
+        db.with_file_name("autokit.db-journal"),
+    ] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 pub fn harness_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(|err| err.into_inner())

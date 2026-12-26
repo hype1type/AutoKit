@@ -5,7 +5,7 @@
  * 器件只记 `symbolId`；留空 = 按功能 / 类别自动匹配。符号库里新建 / 改图形
  * 走「打开符号库」入口，器件页不再造第二套绘图器。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { CirclePlus, WarningFilled } from '@element-plus/icons-vue'
 
 import type { DeviceRow } from '../../api/harness'
@@ -27,6 +27,16 @@ const model = defineModel<string>({ default: '' })
 
 const resolution = computed(() => resolveDeviceSymbol(model.value, props.device, props.symbols))
 const options = computed(() => pickerSymbols(props.symbols))
+// 符号库有 90 个内置符号，每一项都带一个 SymbolGlyph。下拉收起时只需要渲染
+// 当前选中的那一项，否则每次进器件页 / 切回概览都要白挂 90 个 SVG 选项。
+const optionsOpen = ref(false)
+const selectedOption = computed(
+  () => options.value.find((item) => item.id === model.value) ?? null
+)
+const visibleOptions = computed(() => {
+  if (optionsOpen.value) return options.value
+  return selectedOption.value ? [selectedOption.value] : []
+})
 const autoName = computed(() => {
   const kind = autoSymbolId(props.device)
   return symbolLabel(kind as Parameters<typeof symbolLabel>[0]) || kind
@@ -74,10 +84,11 @@ function pick(value: unknown): void {
         placeholder="自动（按功能 / 类别）"
         class="sym-select"
         @update:model-value="pick"
+        @visible-change="optionsOpen = $event"
       >
         <el-option label="自动匹配（按功能 / 类别）" value="" />
         <el-option
-          v-for="item in options"
+          v-for="item in visibleOptions"
           :key="item.id"
           :value="item.id"
           :label="`${item.name} · ${item.category}`"

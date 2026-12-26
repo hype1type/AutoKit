@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::collections::HashMap;
+
 // ---------------------------------------------------------------------------
 // 挂图进度看板
 // ---------------------------------------------------------------------------
@@ -44,12 +46,25 @@ pub fn coverage_board(state: State<'_, AppState>) -> CoverageBoard {
     let catalog = state.catalog();
     let book = state.specs();
     let codes: Vec<String> = catalog.entries.keys().cloned().collect();
-    let coverage = carre_core::standards::coverage_of_effective(&catalog, &book, &codes);
+    // 全目录只算一次：每条编号的 effective_slots 只取决于它自己，与同批其它编号无关，
+    // 分组统计直接从这份结果汇总，别再对每个分组重跑一遍全表借用。
+    let slots = carre_core::standards::effective_slots_batch(&catalog, &book, &codes);
+    let coverage = carre_core::standards::coverage_of_slots(slots.iter());
+    let slot_of: HashMap<&str, [bool; 3]> = codes
+        .iter()
+        .zip(slots.iter())
+        .map(|(code, slot)| (code.as_str(), *slot))
+        .collect();
 
     let groups = carre_core::standards::groups(&catalog)
         .into_iter()
         .map(|group| {
-            let cov = carre_core::standards::coverage_of_effective(&catalog, &book, &group.codes);
+            let cov = carre_core::standards::coverage_of_slots(
+                group
+                    .codes
+                    .iter()
+                    .filter_map(|code| slot_of.get(code.as_str())),
+            );
             let title = group
                 .codes
                 .iter()
@@ -111,6 +126,12 @@ pub fn missing_list_text(state: State<'_, AppState>) -> String {
     let catalog = state.catalog();
     let book = state.specs();
     let codes: Vec<String> = catalog.entries.keys().cloned().collect();
+    let slots = carre_core::standards::effective_slots_batch(&catalog, &book, &codes);
+    let slot_of: HashMap<&str, [bool; 3]> = codes
+        .iter()
+        .zip(slots.iter())
+        .map(|(code, slot)| (code.as_str(), *slot))
+        .collect();
     let mut lines: Vec<String> = Vec::new();
     for group in carre_core::standards::groups(&catalog) {
         let page = if group.page > 0 {
@@ -119,9 +140,9 @@ pub fn missing_list_text(state: State<'_, AppState>) -> String {
             "无页次".to_string()
         };
         for code in &group.codes {
-            let has_any = carre_core::standards::effective_slots(&catalog, &book, code)
-                .iter()
-                .any(|on| *on);
+            let has_any = slot_of
+                .get(code.as_str())
+                .is_some_and(|slot| slot.iter().any(|on| *on));
             if has_any {
                 continue;
             }
@@ -132,7 +153,6 @@ pub fn missing_list_text(state: State<'_, AppState>) -> String {
             lines.push(format!("{code}\t{name}\t{page}\t标准件/规格/技术条件 都缺"));
         }
     }
-    let _ = codes;
     if lines.is_empty() {
         return String::new();
     }

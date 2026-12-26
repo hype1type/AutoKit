@@ -231,7 +231,7 @@ fn restore_project(dir: &str) -> Result<String, String> {
         return Err(format!("回收站里已经没有 {dir} 了"));
     }
     let (original, _, _) = split_dir(dir);
-    let mut all = load_projects();
+    let all = load_projects();
     let taken: Vec<String> = all.iter().map(|item| item.id.clone()).collect();
     let id =
         if taken.iter().any(|item| item == &original) || harness_root().join(&original).is_dir() {
@@ -251,8 +251,10 @@ fn restore_project(dir: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(target.join(META));
 
     project.id = id.clone();
-    all.push(project);
-    save_projects(&mut all)?;
+    if let Err(err) = db::restore_project_snapshot(&project, &target) {
+        let _ = std::fs::rename(&target, &snapshot);
+        return Err(err);
+    }
     Ok(id)
 }
 
@@ -294,10 +296,10 @@ fn restore_harness(project: &str, dir: &str) -> Result<String, String> {
     }
 
     let harness = Harness::load_at(&target, &id)?;
-    let mut heads = load_index(project);
-    heads.retain(|head| head.id != id);
-    heads.push(harness.head());
-    save_index(project, &mut heads)?;
+    if let Err(err) = db::restore_harness_snapshot(project, &harness, &target) {
+        let _ = std::fs::rename(&target, &snapshot);
+        return Err(err);
+    }
     Ok(id)
 }
 

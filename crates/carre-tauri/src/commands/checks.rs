@@ -11,7 +11,7 @@
 //! 存放：`carre/data/checks/<组键>.json`（**同一组共用一份**，和挂图共用一套图的思路一致），
 //! 文件里再记一份 `品种代号`，方便列表显示。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -673,20 +673,28 @@ pub fn check_overview(state: tauri::State<'_, crate::state::AppState>) -> Vec<Ch
         });
         row.codes += 1;
     }
+    // 目录只列一次：总览有几百个品种，逐个 `is_file()` 在 Android 共享存储上
+    // 就是几百次 FUSE stat，打开页面会明显卡一下。
+    let files: HashSet<String> = std::fs::read_dir(checks_dir())
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.file_type().map(|t| t.is_file()).unwrap_or(false))
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(|name| name.ends_with(".json"))
+                .collect()
+        })
+        .unwrap_or_default();
     for row in map.values_mut() {
         // 和 `find_for` 同一个口径：组文件 → 品种文件（哪个在就算有）
-        let group_file = checks_dir().join(format!("{}.json", safe_name(&row.group)));
-        let variety_file = checks_dir().join(format!("{}.json", safe_name(&row.variety)));
-        let hit = [group_file, variety_file]
+        let group_file = format!("{}.json", safe_name(&row.group));
+        let variety_file = format!("{}.json", safe_name(&row.variety));
+        if let Some(name) = [group_file, variety_file]
             .into_iter()
-            .find(|path| path.is_file());
-        if let Some(path) = hit {
+            .find(|name| files.contains(name))
+        {
             row.has_file = true;
-            row.file = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("")
-                .to_string();
+            row.file = name;
         }
     }
     map.into_values().collect()

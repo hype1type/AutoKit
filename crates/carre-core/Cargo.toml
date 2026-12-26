@@ -18,7 +18,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 # PDF 渲染（纯 Rust，无 MuPDF/Poppler 之类的外部依赖）
 hayro = { version = "0.8", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+# 跨端统一本地数据库（bundled：Windows / Android 自带同一版 SQLite，不依赖系统库）
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # 只为了取卷序列号（注册用的机器码），别的平台用不到
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+

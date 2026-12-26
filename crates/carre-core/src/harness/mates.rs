@@ -108,18 +108,24 @@ pub struct MateCatalog {
 }
 
 impl MateCatalog {
-    /// 从**已加载**的线束建索引。孔位与导线要读文件，所以这一步会访问磁盘 ——
-    /// 命令层统一在建目录时读一次，别在循环里一条条读。
+    /// 从**已加载**的线束建索引。孔位与导线要读存储，所以这一步会访问磁盘 ——
+    /// 命令层统一在建目录时读一次，别在循环里一条条读。每条线束的孔位 / 导线
+    /// 走 `load_tables()` 一次读完，数据库模式下只开一次连接。
     pub fn of(harnesses: &[Harness]) -> Self {
         let mut entries = BTreeMap::new();
         let mut pins = BTreeMap::new();
         let mut wires = BTreeMap::new();
 
         for harness in harnesses {
+            let tables = harness.load_tables();
             for connector in &harness.connectors {
                 let key = mate_ref(&harness.id, &connector.id);
-                let set = harness.load_pins(&connector.id);
-                pins.insert(key.clone(), set.pins(PinSet::DEFAULT_CONFIG).to_vec());
+                let connector_pins = tables
+                    .pins
+                    .get(&connector.id)
+                    .map(|set| set.pins(PinSet::DEFAULT_CONFIG).to_vec())
+                    .unwrap_or_default();
+                pins.insert(key.clone(), connector_pins);
                 entries.insert(
                     key,
                     MateEntry {
@@ -137,7 +143,7 @@ impl MateCatalog {
                     },
                 );
             }
-            wires.insert(harness.id.clone(), harness.load_wires());
+            wires.insert(harness.id.clone(), tables.wires);
         }
 
         Self {

@@ -32,6 +32,9 @@ fn root(tag: &str) -> std::sync::MutexGuard<'static, ()> {
     home();
     let guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
     let _ = std::fs::remove_dir_all(harness_root());
+    for name in ["autokit.db", "autokit.db-wal", "autokit.db-shm", "autokit.db-journal"] {
+        let _ = std::fs::remove_file(crate::paths::data_dir().join(name));
+    }
     std::fs::create_dir_all(harness_root()).expect("建 harness 根");
     let _ = tag;
     guard
@@ -257,33 +260,374 @@ fn derive_skips_trash() {
 // ───────────────────────────── 重复 id ─────────────────────────────
 
 #[test]
-fn duplicate_harness_ids_are_reported() {
+fn duplicate_harness_ids_are_empty_with_db_primary_key() {
     let _guard = root("dup");
     let a = create_project("P01", "A", "").expect("建 A");
     let b = create_project("P02", "B", "").expect("建 B");
-    let in_a = create(&a.id, "HX-0101", "").expect("建线束");
+    let in_a = create(&a.id, "HX-0101", "").expect("A 里建线束");
+    let in_b = create(&b.id, "HX-0101", "").expect("B 里建同号线束");
 
-    // 手工复制整个项目目录（做「派生」时最常见的手法）
-    let copy = project_dir(&b.id).join(&in_a.id);
-    std::fs::create_dir_all(&copy).expect("建目录");
-    std::fs::copy(
-        project_dir(&a.id).join(&in_a.id).join("meta.json"),
-        copy.join("meta.json"),
+    assert_ne!(in_a.id, in_b.id);
+    assert!(duplicate_harness_ids().is_empty());
+    let ids = all_harness_ids();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&in_a.id) && ids.contains(&in_b.id));
+}
+// ───────────────────────────── SQLite 迁移 ─────────────────────────────
+
+#[test]
+fn legacy_json_is_imported_once_and_round_trips_through_db() {
+    let _guard = root("db-import");
+    // 标准件库 + 分组覆盖
+    std::fs::write(
+        crate::paths::catalog_file(),
+        serde_json::json!({
+            "_meta": {"说明": "legacy"},
+            "条目": [{
+                "代号": "Q320",
+                "产品名称": "六角法兰面螺栓",
+                "采用标准": "Q320",
+                "备注": "旧数据",
+                "页次": 123
+            }]
+        })
+        .to_string(),
     )
-    .expect("拷 meta");
-    save_index(
-        &b.id,
-        &mut [HarnessHead {
-            id: in_a.id.clone(),
-            code: "HX-0201".to_string(),
-            name: String::new(),
-            connector_count: 0,
-            remark: String::new(),
+    .expect("写标准件库");
+    std::fs::write(
+        crate::paths::data_dir().join("page_groups.json"),
+        serde_json::json!({
+            "编号组": {"Q320": "P999"},
+            "组共用": {"P999": {"标准件": "Q320"}}
+        })
+        .to_string(),
+    )
+    .expect("写分组覆盖");
+    // 电器件库
+    std::fs::write(
+        crate::paths::electric_file(),
+        serde_json::json!({
+            "_meta": {"说明": "legacy"},
+            "条目": [{
+                "件号": "DJ7021-6.3-21",
+                "名称": "护套",
+                "类别": "接插件",
+                "分组": "默认",
+                "孔数": 2,
+                "公母": "母"
+            }]
+        })
+        .to_string(),
+    )
+    .expect("写电器件库");
+
+    // 旧布局项目 + 一条带孔位和导线的线束
+    let project = Project {
+        id: "p-0001".to_string(),
+        code: "P01".to_string(),
+        name: "旧项目".to_string(),
+        note: String::new(),
+        created: "2026-01-01".to_string(),
+    };
+    let dir = project_dir(&project.id);
+    std::fs::create_dir_all(&dir).expect("建旧项目目录");
+    std::fs::write(
+        projects_path(),
+        serde_json::json!({"项目": [project.to_json()]}).to_string(),
+    )
+    .expect("写旧项目清单");
+    std::fs::write(
+        dir.join("devices.json"),
+        serde_json::json!({"器件": [{
+            "id": "d-0001",
+            "位号": "BAT1",
+            "名称": "蓄电池",
+            "类别": "电源"
+        }]}).to_string(),
+    )
+    .expect("写旧器件");
+
+    let mut harness = Harness::new("h-0001", "HX-0101");
+    harness.name = "旧线束".to_string();
+    harness.place_at(dir.join("h-0001"));
+    let plug = harness.add_connector(Connector {
+        model: "DJ7021-6.3-21".to_string(),
+        cavities: 2,
+        ..Default::default()
+    });
+    harness.save().expect("写旧 meta.json");
+    let mut configs = std::collections::BTreeMap::new();
+    configs.insert(
+        "标准".to_string(),
+        vec![
+            Pin {
+                no: "1".to_string(),
+                state: "已用".to_string(),
+                signal: "KL30".to_string(),
+                ..Default::default()
+            },
+            Pin {
+                no: "2".to_string(),
+                state: "已用".to_string(),
+                signal: "GND".to_string(),
+                ..Default::default()
+            },
+        ],
+    );
+    harness
+        .save_pins(&PinSet {
+            connector: plug.id.clone(),
+            configs,
+        })
+        .expect("写旧孔位");
+    harness
+        .save_wires(&[Wire {
+            id: "w-0001".to_string(),
+            no: "W0001".to_string(),
+            from_connector: plug.id.clone(),
+            from_pin: "1".to_string(),
+            to_connector: plug.id.clone(),
+            to_pin: "2".to_string(),
+            wire: Some(75),
+            color: "红".to_string(),
+            length_src: "估算".to_string(),
+            ..Default::default()
+        }])
+        .expect("写旧导线");
+
+    let first = crate::db::init().expect("首次初始化");
+    assert!(first.contains("标准件 1 条"), "{first}");
+    assert!(first.contains("电器件 1 条"), "{first}");
+    assert!(first.contains("项目 1 个、线束 1 条"), "{first}");
+    assert!(crate::db::db_file().is_file());
+    // 再初始化一次不能重复导入
+    let second = crate::db::init().expect("第二次初始化");
+    assert!(second.contains("数据库已就绪"), "{second}");
+    assert!(!second.contains("首次迁移"), "{second}");
+    assert_eq!(crate::catalog::Catalog::load_default().len(), 1);
+
+    let catalog = crate::catalog::Catalog::load_default();
+    assert_eq!(catalog.len(), 1);
+    let entry = catalog.get("Q320").expect("Q320 已入库");
+    assert_eq!(entry.name, "六角法兰面螺栓");
+    assert_eq!(catalog.group_key("Q320"), "P999");
+    assert_eq!(catalog.group_share("Q320", "标准件").map(String::as_str), Some("Q320"));
+    // DB 模式就地编辑 + 分组保存
+    let mut catalog = catalog;
+    catalog
+        .update_entry("Q320", "新名称", "Q320", "新备注", 124)
+        .expect("DB 模式改条目");
+    catalog.save_groups().expect("DB 模式存分组");
+    let catalog = crate::catalog::Catalog::load_default();
+    assert_eq!(catalog.get("Q320").expect("还在").name, "新名称");
+    assert_eq!(catalog.group_key("Q320"), "P999");
+
+    let mut electric = crate::electric::Electric::load_default();
+    assert_eq!(electric.len(), 1);
+    assert!(electric.get("DJ7021-6.3-21").is_some());
+    let mut extra = crate::electric::ElectricPart::new(
+        "CAP-001",
+        crate::electric::PartKind::Terminal,
+    );
+    extra.name = "端子".to_string();
+    electric.upsert(extra);
+    electric.save().expect("DB 模式存电器库");
+    let electric = crate::electric::Electric::load_default();
+    assert_eq!(electric.len(), 2);
+    assert!(electric.get("CAP-001").is_some());
+
+    let projects = load_projects();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].code, "P01");
+    assert_eq!(load_devices(&project.id).len(), 1);
+    let loaded = load_in(&project.id, &harness.id).expect("DB 读线束");
+    assert_eq!(loaded.name, "旧线束");
+    assert_eq!(loaded.connectors.len(), 1);
+    assert_eq!(loaded.connectors[0].id, "c-0001");
+    let pins = loaded.load_pins("c-0001");
+    assert_eq!(pins.pins("标准")[0].signal, "KL30");
+    let wires = loaded.load_wires();
+    assert_eq!(wires.len(), 1);
+    assert_eq!(wires[0].no, "W0001");
+    assert_eq!(wires[0].from_pin, "1");
+}
+
+// ───────────────────────────── 扩展数据迁移（代号册 / 编辑历史 / ui_extra） ─────────────────────────────
+
+#[test]
+fn extended_legacy_json_imports_into_db_and_runtime_reads_db() {
+    let _guard = root("db-extra-import");
+    let data_dir = crate::paths::data_dir();
+    for dir in [
+        crate::paths::terminal_dir(),
+        crate::paths::harness_code_dir(),
+        crate::paths::connector_code_dir(),
+    ] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_file(crate::catalog_edit::file_path());
+    let _ = std::fs::remove_file(data_dir.join("ui_extra.json"));
+
+    // 三类代号册的旧 JSON 文件
+    std::fs::create_dir_all(crate::paths::terminal_dir()).expect("建端子目录");
+    std::fs::write(
+        crate::paths::terminal_dir().join("special.json"),
+        serde_json::json!({
+            "格式版本": 1,
+            "id": "special",
+            "名称": "专用端子表",
+            "来源": "自定义",
+            "条目": [{
+                "代号": "K1",
+                "名称": "外部代号",
+                "别名": ["EXT1"],
+                "分组": "外部",
+                "类型": "信号",
+                "方向": "出",
+                "线径": 0.75,
+                "备注": "示例"
+            }]
+        })
+        .to_string(),
+    )
+    .expect("写端子册");
+    std::fs::create_dir_all(crate::paths::harness_code_dir()).expect("建线束代号目录");
+    std::fs::write(
+        crate::paths::harness_code_dir().join("custom-h.json"),
+        serde_json::json!({
+            "格式版本": 1,
+            "id": "custom-h",
+            "名称": "自定义线束代号",
+            "条目": [{"代号": "EN", "名称": "发动机线束"}]
+        })
+        .to_string(),
+    )
+    .expect("写线束册");
+    std::fs::create_dir_all(crate::paths::connector_code_dir()).expect("建接插件代号目录");
+    std::fs::write(
+        crate::paths::connector_code_dir().join("custom-c.json"),
+        serde_json::json!({
+            "格式版本": 1,
+            "id": "custom-c",
+            "名称": "自定义接插件代号",
+            "条目": [{"代号": "CA01", "分组": "CA", "名称": "发动机连接器"}]
+        })
+        .to_string(),
+    )
+    .expect("写接插件册");
+
+    // 目录编辑历史旧 JSON
+    std::fs::write(
+        crate::catalog_edit::file_path(),
+        serde_json::json!([{
+            "at": "2026-11-01 22:31:05",
+            "code": "Q320",
+            "changes": [{"field": "备注", "from": "旧", "to": "新"}],
+            "before": {"name": "螺栓", "standard": "Q320", "remark": "旧", "page": 24}
+        }])
+        .to_string(),
+    )
+    .expect("写编辑历史");
+
+    // ui_extra：业务键进库、本机偏好留 JSON
+    std::fs::write(
+        data_dir.join("ui_extra.json"),
+        serde_json::json!({
+            "harnessProject": "p-0001",
+            "entryGroups:demo": {"v": 2, "groups": [], "assign": {}},
+            "searchRegex": true,
+            "fontSizes": {"body": 14}
+        })
+        .to_string(),
+    )
+    .expect("写 ui_extra");
+
+    let first = crate::db::init().expect("首次初始化");
+    assert!(first.contains("代号册 3 册"), "{first}");
+    assert!(first.contains("目录编辑历史 1 条"), "{first}");
+    assert!(first.contains("ui_extra 业务键 2 项"), "{first}");
+
+    // 代号册：迁移后可读、可写，且不再依赖旧文件
+    let terminal = crate::terminal::load("special").expect("读端子册");
+    assert_eq!(terminal.name, "专用端子表");
+    assert_eq!(terminal.entries[0].aliases, vec!["EXT1".to_string()]);
+    assert_eq!(terminal.entries[0].wire, Some(0.75));
+    let extra = crate::terminal::CodeBook {
+        version: crate::terminal::BOOK_VERSION,
+        id: "new-book".to_string(),
+        name: "新建端子册".to_string(),
+        source: "自定义".to_string(),
+        note: String::new(),
+        entries: vec![crate::terminal::CodeEntry {
+            code: "30".to_string(),
+            name: "常电".to_string(),
+            aliases: Vec::new(),
+            group: String::new(),
+            kind: String::new(),
+            dir: String::new(),
+            wire: None,
+            note: String::new(),
         }],
-    )
-    .expect("写 B 的清单");
+    };
+    crate::terminal::save(&extra).expect("DB 存端子册");
+    assert!(crate::terminal::list()
+        .expect("列端子册")
+        .iter()
+        .any(|item| item.id == "new-book"));
+    assert!(
+        !crate::paths::terminal_dir().join("new-book.json").exists(),
+        "DB 模式下不该再往旧目录写 JSON"
+    );
 
-    let problems = duplicate_harness_ids();
-    assert_eq!(problems.len(), 1);
-    assert!(problems[0].contains(&in_a.id), "{}", problems[0]);
+    let harness_book = crate::harness_code::load("custom-h").expect("读线束册");
+    assert_eq!(harness_book.entries[0].code, "EN");
+    let connector_book = crate::connector_code::load("custom-c").expect("读接插件册");
+    assert_eq!(connector_book.entries[0].group, "CA");
+
+    // 编辑历史：迁移一条，新增一条，清空返回 2
+    let edits = crate::catalog_edit::load();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].code, "Q320");
+    assert_eq!(edits[0].changes[0].field, "备注");
+    crate::catalog_edit::record(crate::catalog_edit::EntryEdit {
+        at: crate::catalog_edit::now(),
+        code: "Q321".to_string(),
+        changes: vec![crate::catalog_edit::FieldChange {
+            field: "备注".to_string(),
+            from: "a".to_string(),
+            to: "b".to_string(),
+        }],
+        before: crate::catalog_edit::EntrySnapshot {
+            name: "n".to_string(),
+            standard: "s".to_string(),
+            remark: "a".to_string(),
+            page: 1,
+        },
+    })
+    .expect("记录编辑");
+    assert_eq!(crate::catalog_edit::load().len(), 2);
+    assert_eq!(crate::catalog_edit::clear().expect("清空编辑历史"), 2);
+    assert!(crate::catalog_edit::load().is_empty());
+
+    // ui_extra：业务键在库，本机键仍在 JSON
+    assert_eq!(
+        crate::db::ui_kv_get("harnessProject").expect("读业务键"),
+        Some(serde_json::json!("p-0001"))
+    );
+    assert!(crate::db::ui_kv_get("entryGroups:demo").expect("读分组").is_some());
+    let local: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(data_dir.join("ui_extra.json")).expect("读本地偏好"),
+    )
+    .expect("解析本地偏好");
+    assert!(local.get("harnessProject").is_none(), "业务键不该留在 JSON");
+    assert!(local.get("searchRegex").is_some(), "本机偏好应留在 JSON");
+    assert!(local.get("fontSizes").is_some());
+    assert!(data_dir.join(".migrate_backup/ui_extra.json").is_file());
+    assert!(crate::db::ui_extra_key_is_db("harness-board-layout-v2:h-1"));
+    assert!(crate::db::ui_extra_key_is_db("schematicBoardLocks:p-1:h-1"));
+    assert!(!crate::db::ui_extra_key_is_db("sidebarMode"));
+
+    let second = crate::db::init().expect("第二次初始化");
+    assert!(second.contains("数据库已就绪"), "{second}");
+    assert!(!second.contains("首次迁移"), "{second}");
 }

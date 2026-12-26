@@ -84,11 +84,7 @@ pub fn list(project: &str) -> Vec<HarnessRow> {
 /// 打开一条线束：meta + 每个接插件的孔位表 + 完成度。
 pub fn load(project: &str, id: &str) -> CmdResult<HarnessDoc> {
     let harness = harness::load_in(project.trim(), id.trim()).map_err(invalid_owned)?;
-    let sets: Vec<PinSet> = harness
-        .connectors
-        .iter()
-        .map(|connector| harness.load_pins(&connector.id))
-        .collect();
+    let sets = harness.load_pin_sets_in_order();
     let progress = harness::progress_of(&harness.connectors, &sets);
     Ok(HarnessDoc {
         id: harness.id.clone(),
@@ -234,14 +230,8 @@ pub fn save_drawing_meta(
         before.snapshot_before_change().map_err(invalid_owned)?;
     }
     harness::save(project.trim(), &harness).map_err(invalid_owned)?;
-    let progress = {
-        let sets: Vec<PinSet> = harness
-            .connectors
-            .iter()
-            .map(|connector| harness.load_pins(&connector.id))
-            .collect();
-        harness::progress_of(&harness.connectors, &sets)
-    };
+    let sets = harness.load_pin_sets_in_order();
+    let progress = harness::progress_of(&harness.connectors, &sets);
     Ok(HarnessDoc {
         id: harness.id.clone(),
         code: harness.code.clone(),
@@ -251,11 +241,7 @@ pub fn save_drawing_meta(
         drawing_props: harness.drawing_props.clone(),
         revisions: harness.revisions.clone(),
         connectors: harness.connectors.iter().map(ConnectorRow::of).collect(),
-        pins: harness
-            .connectors
-            .iter()
-            .map(|connector| PinSetRow::of(&harness.load_pins(&connector.id)))
-            .collect(),
+        pins: sets.iter().map(PinSetRow::of).collect(),
         progress: ProgressRow::of(&progress),
     })
 }
@@ -439,11 +425,7 @@ fn collect_bom(harness: &Harness, electric: &Electric) -> BomRow {
 
 /// 各接插件的孔位表（按接插件顺序，没建过的也在里面但内容为空）。
 fn load_sets(harness: &Harness) -> Vec<PinSet> {
-    harness
-        .connectors
-        .iter()
-        .map(|connector| harness.load_pins(&connector.id))
-        .collect()
+    harness.load_pin_sets_in_order()
 }
 
 /// 走向树（节点 + 分支段 + 能不能画）。布局不在这里算。
@@ -642,41 +624,44 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     let wires = harness::load_logical_wires(project.trim());
     problems.extend(harness::logical_wire_problems(&wires, &devices));
     let (groups, orphans) = harness::device_groups(&book, &devices);
+    let device_ids: Vec<String> = devices.iter().map(|item| item.id.clone()).collect();
+    let mut bindings_by_device = harness::device_bindings_many(&all, &device_ids);
+    let mut rows = Vec::with_capacity(groups.len());
+    for group in groups {
+        let core_bindings = bindings_by_device
+            .remove(&group.device.id)
+            .unwrap_or_default();
+        let electrical = harness::device_electrical_info(
+            &group.device,
+            &core_bindings,
+            &devices,
+            &power.fuses,
+            &power.grounds,
+            &power.boxes,
+        );
+        let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
+        rows.push(DeviceConnRow {
+            id: group.device.id,
+            tag: group.device.tag,
+            name: group.device.name,
+            category: group.device.category,
+            system_tag: group.device.system_tag,
+            location: group.device.location,
+            coord: group.device.coord,
+            functional: group.device.functional,
+            symbol_id: group.device.symbol_id,
+            remark: group.device.remark,
+            connectors: group
+                .connectors
+                .iter()
+                .map(|entry| MateRow::of(entry, &book))
+                .collect(),
+            bindings,
+            electrical,
+        });
+    }
     Ok(DeviceDoc {
-        devices: groups
-            .into_iter()
-            .map(|group| {
-                let core_bindings = harness::device_bindings(&all, &group.device.id);
-                let electrical = harness::device_electrical_info(
-                    &group.device,
-                    &core_bindings,
-                    &devices,
-                    &power.fuses,
-                    &power.grounds,
-                    &power.boxes,
-                );
-                let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
-                DeviceConnRow {
-                    id: group.device.id,
-                    tag: group.device.tag,
-                    name: group.device.name,
-                    category: group.device.category,
-                    system_tag: group.device.system_tag,
-                    location: group.device.location,
-                    coord: group.device.coord,
-                    functional: group.device.functional,
-                    symbol_id: group.device.symbol_id,
-                    remark: group.device.remark,
-                    connectors: group
-                        .connectors
-                        .iter()
-                        .map(|entry| MateRow::of(entry, &book))
-                        .collect(),
-                    bindings,
-                    electrical,
-                }
-            })
-            .collect(),
+        devices: rows,
         orphans: orphans
             .iter()
             .map(|entry| MateRow::of(entry, &book))
@@ -970,6 +955,42 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
     problems.extend(harness::device_problems(&book, &devices));
     let power = harness::load_power(project.trim());
     let (groups, orphans) = harness::device_groups(&book, &devices);
+    let device_ids: Vec<String> = devices.iter().map(|item| item.id.clone()).collect();
+    let mut bindings_by_device = harness::device_bindings_many(&all, &device_ids);
+    let mut device_rows = Vec::with_capacity(groups.len());
+    for group in groups {
+        let core_bindings = bindings_by_device
+            .remove(&group.device.id)
+            .unwrap_or_default();
+        let electrical = harness::device_electrical_info(
+            &group.device,
+            &core_bindings,
+            &devices,
+            &power.fuses,
+            &power.grounds,
+            &power.boxes,
+        );
+        let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
+        device_rows.push(DeviceConnRow {
+            id: group.device.id,
+            tag: group.device.tag,
+            name: group.device.name,
+            category: group.device.category,
+            system_tag: group.device.system_tag,
+            location: group.device.location,
+            coord: group.device.coord,
+            functional: group.device.functional,
+            symbol_id: group.device.symbol_id,
+            remark: group.device.remark,
+            connectors: group
+                .connectors
+                .iter()
+                .map(|entry| MateRow::of(entry, &book))
+                .collect(),
+            bindings,
+            electrical,
+        });
+    }
 
     Ok(ConnectionsDoc {
         mates: harness
@@ -979,40 +1000,7 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
             .map(|entry| MateRow::of(entry, &book))
             .collect(),
         problems,
-        devices: groups
-            .into_iter()
-            .map(|group| {
-                let core_bindings = harness::device_bindings(&all, &group.device.id);
-                let electrical = harness::device_electrical_info(
-                    &group.device,
-                    &core_bindings,
-                    &devices,
-                    &power.fuses,
-                    &power.grounds,
-                    &power.boxes,
-                );
-                let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
-                DeviceConnRow {
-                    id: group.device.id,
-                    tag: group.device.tag,
-                    name: group.device.name,
-                    category: group.device.category,
-                    system_tag: group.device.system_tag,
-                    location: group.device.location,
-                    coord: group.device.coord,
-                    functional: group.device.functional,
-                    symbol_id: group.device.symbol_id,
-                    remark: group.device.remark,
-                    connectors: group
-                        .connectors
-                        .iter()
-                        .map(|entry| MateRow::of(entry, &book))
-                        .collect(),
-                    bindings,
-                    electrical,
-                }
-            })
-            .collect(),
+        devices: device_rows,
         orphans: orphans
             .iter()
             .map(|entry| MateRow::of(entry, &book))

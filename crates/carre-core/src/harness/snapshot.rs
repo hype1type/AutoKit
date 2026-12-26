@@ -279,14 +279,21 @@ impl Harness {
         // 恢复前留当前快照；如果目标正好是最旧那份，别在淘汰时把它裁掉。
         self.snapshot_before_change_keep(&[stamp.trim()])?;
 
+        let db_mode = self.db_backed;
         let mut next = target.meta;
         next.id = self.id.clone();
+        next.db_backed = db_mode;
         next.place_at(self.dir());
         next.save()?;
+        if db_mode {
+            db::clear_pins(&self.id)?;
+        }
         for set in &target.pins {
             next.save_pins(set)?;
         }
-        self.move_stale_pins(&target.pins, stamp)?;
+        if !db_mode {
+            self.move_stale_pins(&target.pins, stamp)?;
+        }
         next.save_wires(&target.wires)?;
         Ok(next)
     }

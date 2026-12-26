@@ -89,6 +89,15 @@ pub fn run() {
             if let Some(created) = carre_core::harness::migrate_legacy() {
                 log_info!("线束已按项目归档：{}（{}）", created.label(), created.id);
             }
+            // 数据库初始化必须在项目归档之后、AppState 读取数据之前：
+            // 首次启动会把旧 JSON（标准件 / 电器件 / 线束项目）一次性导入 SQLite。
+            match carre_core::db::init() {
+                Ok(summary) => log_info!("{summary}"),
+                Err(err) => {
+                    log_error!("数据库初始化失败：{err}");
+                    return Err(std::io::Error::other(err).into());
+                }
+            }
             // 状态在路径定下来之后再建：AppState::new 会读历史 / 标记 / 目录快照。
             app.manage(AppState::new());
             #[cfg(not(target_os = "android"))]

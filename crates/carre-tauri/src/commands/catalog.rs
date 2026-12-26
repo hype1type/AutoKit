@@ -75,10 +75,19 @@ pub fn list_catalog(state: State<'_, AppState>) -> CatalogListing {
 pub fn listing(state: &AppState) -> CatalogListing {
     let catalog = state.catalog();
     let book = state.specs();
-    let rows: Vec<CatalogRow> = catalog
-        .entries
-        .values()
-        .map(|entry| row_of(entry, &catalog, &book))
+    // 一次算完所有条目的槽位：逐条 `effective_slots` 会为每条编号各扫一遍全目录
+    // （同组 + 同标准两趟、三个槽位各一次），和资料进度看板是同一种 O(N²) 热点。
+    let codes: Vec<String> = catalog.entries.keys().cloned().collect();
+    let slots = standards::effective_slots_batch(&catalog, &book, &codes);
+    let rows: Vec<CatalogRow> = codes
+        .iter()
+        .zip(slots.iter())
+        .filter_map(|(code, slot)| {
+            catalog
+                .entries
+                .get(code)
+                .map(|entry| row_of_with_slots(entry, &catalog, *slot))
+        })
         .collect();
     CatalogListing {
         total: rows.len(),
@@ -96,8 +105,7 @@ fn category_of(code: &str) -> String {
         .unwrap_or_else(|| "?".to_string())
 }
 
-fn row_of(entry: &CatalogEntry, catalog: &Catalog, book: &SpecBook) -> CatalogRow {
-    let slots = standards::effective_slots(catalog, book, &entry.code);
+fn row_of_with_slots(entry: &CatalogEntry, catalog: &Catalog, slots: [bool; 3]) -> CatalogRow {
     CatalogRow {
         category: category_of(&entry.code),
         code: entry.code.clone(),
@@ -108,6 +116,22 @@ fn row_of(entry: &CatalogEntry, catalog: &Catalog, book: &SpecBook) -> CatalogRo
         group: catalog.group_key(&entry.code),
         slots,
     }
+}
+
+/// 一批命中条目统一转成行：槽位用一次批量计算，别逐条扫全目录。
+fn rows_of<'a>(
+    entries: impl IntoIterator<Item = &'a CatalogEntry>,
+    catalog: &Catalog,
+    book: &SpecBook,
+) -> Vec<CatalogRow> {
+    let entries: Vec<&CatalogEntry> = entries.into_iter().collect();
+    let codes: Vec<String> = entries.iter().map(|entry| entry.code.clone()).collect();
+    let slots = standards::effective_slots_batch(catalog, book, &codes);
+    entries
+        .into_iter()
+        .zip(slots)
+        .map(|(entry, slot)| row_of_with_slots(entry, catalog, slot))
+        .collect()
 }
 
 fn group_rows(catalog: &Catalog, groups: &[CatalogGroup]) -> Vec<GroupRow> {
@@ -183,21 +207,17 @@ pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<Cata
     let query = crate::query::parse(keyword);
     if query.is_empty() {
         // 空关键字 = 全部（沿用 core 的语义，前端清空搜索框时会用到）
-        return catalog
-            .search("", limit)
-            .into_iter()
-            .map(|entry| row_of(entry, &catalog, &book))
-            .collect();
+        return rows_of(catalog.search("", limit), &catalog, &book);
     }
     let cap = limit.unwrap_or(usize::MAX);
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut out: Vec<CatalogRow> = Vec::new();
-    for terms in query.group_terms() {
+    let mut hits: Vec<&CatalogEntry> = Vec::new();
+    'groups: for terms in query.group_terms() {
         // core 的 `Catalog::search` 把标准号、备注、页次也算进匹配；
         // 需求是「只搜产品名称和编号」，所以拿全量再按 code + name 过滤一遍。
         for entry in catalog.search(&terms, None) {
-            if out.len() >= cap {
-                return out;
+            if hits.len() >= cap {
+                break 'groups;
             }
             let hay = format!(
                 "{} {}",
@@ -213,10 +233,10 @@ pub fn search(state: &AppState, keyword: &str, limit: Option<usize>) -> Vec<Cata
             if !seen.insert(entry.code.clone()) {
                 continue;
             }
-            out.push(row_of(entry, &catalog, &book));
+            hits.push(entry);
         }
     }
-    out
+    rows_of(hits, &catalog, &book)
 }
 
 /// 目录详情：条目 + 规格视图 + 借用来源 + 每栏有没有文件。
@@ -275,7 +295,11 @@ pub fn detail(state: &AppState, code: &str) -> CmdResult<CatalogDetail> {
     }
 
     Ok(CatalogDetail {
-        row: row_of(entry, &catalog, &book),
+        row: row_of_with_slots(
+            entry,
+            &catalog,
+            standards::effective_slots_of_sources(&book, &sources),
+        ),
         spec: spec_of(&code, &catalog, &book),
         sources: source_map,
         has_file,
@@ -463,6 +487,21 @@ mod tests {
         for row in listing(&state).rows {
             assert!(!row.group.is_empty(), "{} 没有分组键", row.code);
             assert_eq!(row.slots.len(), 3);
+        }
+    }
+
+    #[test]
+    fn listing_slots_match_single_code_path() {
+        let state = crate::test_support::state();
+        let catalog = state.catalog();
+        let book = state.specs();
+        for row in listing(&state).rows {
+            assert_eq!(
+                row.slots,
+                standards::effective_slots(&catalog, &book, &row.code),
+                "{} 的目录行槽位与单条计算不一致",
+                row.code
+            );
         }
     }
 

@@ -17,7 +17,7 @@
 //! `source_for_image` / `source_for_tables`）：指定之后整组都读它的，
 //! 自己另外存的那份不再压在上面 —— 这才是真的借用。
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -308,6 +308,11 @@ pub fn effective_part<'a>(book: &'a SpecBook, catalog: &Catalog, code: &str) -> 
 /// 挂图进度看板要的就是这个口径：一个组只挂一套图，组内每个编号都该显示「有」。
 pub fn effective_slots(catalog: &Catalog, book: &SpecBook, code: &str) -> [bool; 3] {
     let sources = sources_for(catalog, book, code);
+    effective_slots_of_sources(book, &sources)
+}
+
+/// 已知 `sources_for` 的结果时直接换算槽位，别再重算一遍借用来源。
+pub fn effective_slots_of_sources(book: &SpecBook, sources: &Sources) -> [bool; 3] {
     let mut out = [false; 3];
     for (i, slot) in IMAGE_SLOTS.iter().enumerate() {
         out[i] = sources
@@ -322,14 +327,125 @@ pub fn effective_slots(catalog: &Catalog, book: &SpecBook, code: &str) -> [bool;
     out
 }
 
-/// 按「有效覆盖」统计一组编号（同组/同标准借用算自己也有）。
-pub fn coverage_of_effective(catalog: &Catalog, book: &SpecBook, codes: &[String]) -> Coverage {
-    let mut out = Coverage {
-        total: codes.len(),
-        ..Coverage::default()
-    };
-    for code in codes {
-        let s = effective_slots(catalog, book, code);
+/// 批量统计覆盖度时用的借用索引。
+///
+/// 单条 `group_members_of` / `group_members` 每次都要扫全目录并重复做
+/// `group_key`（大写化 + 查页次）与 `normalize_standard`（多重字符串分配）。
+/// 看板一次要算三百多个编号、每个编号三个槽位，逐条走就会变成
+/// 「编号数 × 编号数 × 槽位」的重复扫描 —— Android debug 包上能卡好几秒。
+/// 先把「组 → 成员」「标准 → 成员」各建一次表，之后每条编号都只是查表。
+struct BorrowIndex {
+    page: HashMap<String, Vec<String>>,
+    standard: HashMap<String, Vec<String>>,
+}
+
+impl BorrowIndex {
+    fn new(catalog: &Catalog) -> Self {
+        let sort_members =
+            |members: &mut Vec<String>| members.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+
+        let mut page: HashMap<String, Vec<String>> = HashMap::new();
+        for code in catalog.entries.keys() {
+            page.entry(catalog.group_key(code))
+                .or_default()
+                .push(code.clone());
+        }
+        for members in page.values_mut() {
+            sort_members(members);
+        }
+
+        let mut standard: HashMap<String, Vec<String>> = HashMap::new();
+        for entry in catalog.entries.values() {
+            let key = normalize_standard(&entry.standard);
+            if key.is_empty() {
+                continue;
+            }
+            standard.entry(key).or_default().push(entry.code.clone());
+        }
+        for members in standard.values_mut() {
+            sort_members(members);
+        }
+
+        Self { page, standard }
+    }
+
+    /// 与 `borrow_candidates(catalog, code, true)` 等价，只是查预建索引。
+    fn candidates(&self, catalog: &Catalog, code: &str) -> Vec<String> {
+        let page = self
+            .page
+            .get(&catalog.group_key(code))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let standard_key = catalog
+            .get(code)
+            .map(|entry| normalize_standard(&entry.standard))
+            .unwrap_or_default();
+        let standard = if standard_key.is_empty() {
+            &[][..]
+        } else {
+            self.standard
+                .get(&standard_key)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+        };
+        let mut out: Vec<String> = Vec::new();
+        for item in page.iter().chain(standard.iter()) {
+            if item != code && !out.contains(item) {
+                out.push(item.clone());
+            }
+        }
+        out
+    }
+}
+
+fn effective_slots_indexed(
+    catalog: &Catalog,
+    book: &SpecBook,
+    index: &BorrowIndex,
+    code: &str,
+) -> [bool; 3] {
+    let mut out = [false; 3];
+    if code.is_empty() {
+        return out;
+    }
+    let candidates = index.candidates(catalog, code);
+    for (i, slot) in IMAGE_SLOTS.iter().enumerate() {
+        let source = shared_source(catalog, book, code, slot, |part| has_image(part, slot))
+            .or_else(|| has_image(book.get(code), slot).then(|| code.to_string()))
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .find(|member| has_image(book.get(member), slot))
+                    .cloned()
+            });
+        out[i] = source
+            .as_deref()
+            .and_then(|src| book.get(src))
+            .and_then(|part| part_image_decl(part, slot))
+            .and_then(|decl| decl.get("文件"))
+            .and_then(Value::as_str)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+    }
+    out
+}
+
+/// 一批编号各自三个槽位的有效挂图情况（顺序与 `codes` 一致）。
+///
+/// 看板一次统计全目录时用它：借用索引只建一次，避免逐条编号扫全表。
+pub fn effective_slots_batch(catalog: &Catalog, book: &SpecBook, codes: &[String]) -> Vec<[bool; 3]> {
+    let index = BorrowIndex::new(catalog);
+    codes
+        .iter()
+        .map(|code| effective_slots_indexed(catalog, book, &index, code))
+        .collect()
+}
+
+/// 把若干条「三个槽位的有效挂图情况」汇总成 `Coverage`。
+pub fn coverage_of_slots<'a>(slots: impl IntoIterator<Item = &'a [bool; 3]>) -> Coverage {
+    let mut out = Coverage::default();
+    for s in slots {
+        out.total += 1;
         if s[0] {
             out.part += 1;
         }
@@ -346,6 +462,12 @@ pub fn coverage_of_effective(catalog: &Catalog, book: &SpecBook, codes: &[String
     out
 }
 
+/// 按「有效覆盖」统计一组编号（同组/同标准借用算自己也有）。
+pub fn coverage_of_effective(catalog: &Catalog, book: &SpecBook, codes: &[String]) -> Coverage {
+    let slots = effective_slots_batch(catalog, book, codes);
+    coverage_of_slots(slots.iter())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +479,31 @@ mod tests {
             normalize_standard("GB/T9074.16-1988")
         );
         assert_eq!(normalize_standard("QC/T 870—2011"), "QC/T870-2011");
+    }
+
+    /// 看板用的批量索引必须和逐条路径给出完全一样的槽位：性能优化不能改口径。
+    #[test]
+    fn batch_effective_slots_matches_single_code_path() {
+        let catalog = Catalog::load_default();
+        if catalog.is_empty() {
+            return;
+        }
+        let book = SpecBook::load_default();
+        let codes: Vec<String> = catalog.entries.keys().cloned().collect();
+        let batch = effective_slots_batch(&catalog, &book, &codes);
+        assert_eq!(batch.len(), codes.len());
+        for (code, got) in codes.iter().zip(batch.iter()) {
+            assert_eq!(
+                got,
+                &effective_slots(&catalog, &book, code),
+                "{code} 的批量槽位与单条路径不一致"
+            );
+        }
+        assert_eq!(
+            coverage_of_slots(batch.iter()),
+            coverage_of_effective(&catalog, &book, &codes),
+            "批量覆盖统计与逐条统计不一致"
+        );
     }
 
     /// 同一页的几个编号要能互相借用图片（P29：Q120 / Q121 / Q121B）。

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
+pub(crate) mod db;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CatalogEntry {
     pub code: String,
@@ -47,6 +49,7 @@ pub struct Catalog {
     /// 手动分组覆盖（`page_groups.json`，与对照表同目录）
     pub groups: GroupOverrides,
     pub groups_path: PathBuf,
+    pub(super) db_backed: bool,
 }
 
 impl Catalog {
@@ -59,6 +62,7 @@ impl Catalog {
             meta: serde_json::Value::Null,
             groups: GroupOverrides::default(),
             groups_path: PathBuf::new(),
+            db_backed: false,
         }
     }
 
@@ -78,6 +82,7 @@ impl Catalog {
             meta: serde_json::Value::Null,
             groups: read_groups(&groups_path),
             groups_path,
+            db_backed: false,
         };
         let Ok(text) = std::fs::read_to_string(&path) else {
             return catalog;
@@ -94,9 +99,9 @@ impl Catalog {
         catalog
     }
 
-    /// 默认路径加载（`carre/data/standard_parts.json`）。
+    /// 默认加载：生产环境走 SQLite（`carre/data/autokit.db`）。
     pub fn load_default() -> Self {
-        Self::load(paths::catalog_file())
+        db::load_default()
     }
 
     fn load_entries(&mut self, items: &[serde_json::Value]) {
@@ -378,6 +383,9 @@ impl Catalog {
 
     /// 把分组覆盖写回 `page_groups.json`。
     pub fn save_groups(&self) -> Result<(), String> {
+        if self.db_backed {
+            return db::save_groups(self);
+        }
         if self.groups_path.as_os_str().is_empty() {
             return Err("没有分组文件路径".into());
         }
@@ -425,6 +433,9 @@ impl Catalog {
         remark: &str,
         page: i64,
     ) -> Result<(), String> {
+        if self.db_backed {
+            return db::update_entry(self, code, name, standard, remark, page);
+        }
         if self.path.as_os_str().is_empty() {
             return Err("没有打开对照表文件".into());
         }
@@ -586,3 +597,4 @@ mod tests {
         assert_eq!(catalog.search("", Some(2)).len(), 2);
     }
 }
+

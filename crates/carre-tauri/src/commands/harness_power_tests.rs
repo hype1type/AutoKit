@@ -10,8 +10,8 @@ use super::*;
 
 /// `power.json` 是本项目的，用例之间会互相看见 —— 每次先清空。
 fn clear_power() {
-    let path = carre_core::harness::project_dir(PROJECT).join("power.json");
-    let _ = std::fs::remove_file(path);
+    let mut empty = harness::PowerSet::default();
+    harness::save_power(PROJECT, &mut empty).expect("清空测试电源数据");
 }
 
 fn fuse_row(code: &str, rating_ma: Option<u32>, upstream: &str) -> FuseRow {

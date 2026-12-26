@@ -33,6 +33,8 @@ use serde::{Serialize, Serializer};
 
 use crate::paths;
 
+pub(crate) mod db;
+
 mod guess;
 pub use guess::{apply_guess, guess_lines, guess_parsed, guess_part, Guess};
 
@@ -263,6 +265,7 @@ pub struct Electric {
     parts: BTreeMap<String, ElectricPart>,
     /// 文件里的 `_meta`（写回时原样带上，别把用户的手写说明弄丢）。
     meta: serde_json::Value,
+    pub(super) db_backed: bool,
 }
 
 impl Electric {
@@ -271,6 +274,7 @@ impl Electric {
             path: PathBuf::new(),
             parts: BTreeMap::new(),
             meta: serde_json::Value::Null,
+            db_backed: false,
         }
     }
 
@@ -281,6 +285,7 @@ impl Electric {
             path: path.clone(),
             parts: BTreeMap::new(),
             meta: serde_json::Value::Null,
+            db_backed: false,
         };
         let Ok(text) = std::fs::read_to_string(&path) else {
             return electric;
@@ -302,7 +307,7 @@ impl Electric {
     }
 
     pub fn load_default() -> Self {
-        Self::load(paths::electric_file())
+        db::load_default()
     }
 
     pub fn len(&self) -> usize {
@@ -486,6 +491,9 @@ impl Electric {
     /// 落盘。走 `catalog::write_atomic`：AGENTS §4.2 要求所有 JSON 落盘都走它，
     /// 直接 `fs::write` 会在断电/崩溃时留下半份文件。
     pub fn save(&self) -> Result<(), String> {
+        if self.db_backed {
+            return db::save_default(self);
+        }
         let target = if self.path.as_os_str().is_empty() {
             paths::electric_file()
         } else {

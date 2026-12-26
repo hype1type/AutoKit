@@ -33,7 +33,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::code_book_db;
 use crate::paths;
+mod db;
 
 /// 当前的文件格式版本。读到更高的版本直接报错（见 `schema` 同一套口径）。
 pub const BOOK_VERSION: u32 = 1;
@@ -111,6 +113,8 @@ pub struct Store {
     pub dir: PathBuf,
     /// 「当前册」那个小文件（`config/terminal.json`）。
     pub current_file: PathBuf,
+    /// 正式运行时走 SQLite；`Store::new` 走临时目录文件，保住单测语义。
+    pub(crate) db: bool,
 }
 
 impl Store {
@@ -119,6 +123,7 @@ impl Store {
         Store {
             dir: paths::terminal_dir(),
             current_file: paths::terminal_current_file(),
+            db: true,
         }
     }
 
@@ -127,6 +132,7 @@ impl Store {
         Store {
             dir: dir.into(),
             current_file: current_file.into(),
+            db: false,
         }
     }
 
@@ -142,6 +148,9 @@ impl Store {
     ///
     /// 幂等：两册都在时什么也不做（每次启动都会调一次）。
     pub fn ensure_seeded(&self) -> Result<(), String> {
+        if self.db {
+            return db::ensure_seeded(self);
+        }
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("代号表目录建不出来：{e}"))?;
         for (id, text) in [("din", SEED_DIN), ("yx", SEED_YX)] {
             let path = self.book_path(id);
@@ -155,6 +164,9 @@ impl Store {
 
     /// 目录里所有册子的摘要，按名称排。
     pub fn list(&self) -> Result<Vec<BookSummary>, String> {
+        if self.db {
+            return db::list_books(self);
+        }
         self.ensure_seeded()?;
         let current = self.current_id();
         let mut out: Vec<BookSummary> = Vec::new();
@@ -184,6 +196,9 @@ impl Store {
 
     /// 读一册。`id` 认不出时报错（界面上就是「这本没了，刷新一下」）。
     pub fn load(&self, id: &str) -> Result<CodeBook, String> {
+        if self.db {
+            return db::load_book(self, id);
+        }
         self.ensure_seeded()?;
         let id = sanitize_id(id);
         if id.is_empty() {
@@ -211,6 +226,10 @@ impl Store {
         if book.entries.is_empty() {
             return Err("这册一条代号都没有，存下去没有意义".to_string());
         }
+        if self.db {
+            db::save_book(&book)?;
+            return Ok((book.id, warnings));
+        }
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("代号表目录建不出来：{e}"))?;
         let text = serde_json::to_string_pretty(&book).map_err(|e| format!("序列化失败：{e}"))?;
         crate::catalog::write_atomic(&self.book_path(&book.id), text.as_bytes())?;
@@ -225,6 +244,9 @@ impl Store {
         }
         if id == self.current_id() {
             return Err("这一册正在用，先切到别的册子再删".to_string());
+        }
+        if self.db {
+            return db::delete_book(self, &id);
         }
         let path = self.book_path(&id);
         if !path.is_file() {
@@ -252,7 +274,7 @@ impl Store {
         let base = if base.is_empty() { new_id() } else { base };
         let mut candidate = base.clone();
         let mut n = 2;
-        while self.book_path(&candidate).is_file() {
+        while self.book_exists(&candidate) {
             candidate = format!("{base}-{n}");
             n += 1;
             if n > 200 {
@@ -278,28 +300,42 @@ impl Store {
                 .and_then(|v| v.as_str())
                 .unwrap_or_default(),
         );
-        if !id.is_empty() && self.book_path(&id).is_file() {
+        if !id.is_empty() && self.book_exists(&id) {
             return id;
         }
         // 退回第一册（目录里第一个 json，按名字排 —— 内置两册里 `din` 在前）
-        let mut names: Vec<String> = std::fs::read_dir(&self.dir)
-            .map(|read| {
-                read.flatten()
-                    .filter_map(|e| {
-                        let p = e.path();
-                        (p.extension().and_then(|s| s.to_str()) == Some("json"))
-                            .then(|| p.file_stem().and_then(|s| s.to_str()).map(str::to_string))
-                            .flatten()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut names: Vec<String> = if self.db {
+            code_book_db::ids(code_book_db::KIND_TERMINAL).unwrap_or_default()
+        } else {
+            std::fs::read_dir(&self.dir)
+                .map(|read| {
+                    read.flatten()
+                        .filter_map(|e| {
+                            let p = e.path();
+                            (p.extension().and_then(|s| s.to_str()) == Some("json"))
+                                .then(|| {
+                                    p.file_stem().and_then(|s| s.to_str()).map(str::to_string)
+                                })
+                                .flatten()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         names.sort();
         let fallback = names.first().cloned().unwrap_or_default();
         if !fallback.is_empty() {
             let _ = self.write_current(&fallback);
         }
         fallback
+    }
+
+    fn book_exists(&self, id: &str) -> bool {
+        if self.db {
+            code_book_db::exists(code_book_db::KIND_TERMINAL, id).unwrap_or(false)
+        } else {
+            self.book_path(id).is_file()
+        }
     }
 
     fn write_current(&self, id: &str) -> Result<(), String> {
@@ -310,12 +346,17 @@ impl Store {
     /// 切换当前册。指向不存在的册子直接拒（不能让界面以为切成功了）。
     pub fn set_current(&self, id: &str) -> Result<String, String> {
         let id = sanitize_id(id);
-        if id.is_empty() || !self.book_path(&id).is_file() {
+        if id.is_empty() || !self.book_exists(&id) {
             return Err(format!("找不到代号表「{id}」"));
         }
         self.write_current(&id)?;
         Ok(id)
     }
+}
+
+/// 首次升级时把旧 JSON 册子导入数据库（由 `db::import` 调用）。
+pub(crate) fn import_legacy(conn: &mut rusqlite::Connection, dir: &Path) -> Result<usize, String> {
+    db::import_legacy(conn, dir)
 }
 
 fn load_file(path: &Path) -> Result<CodeBook, String> {

@@ -59,8 +59,11 @@ impl Harness {
         self.wires_dir().join(".trash")
     }
 
-    /// 读全表：按分片序号拼起来。目录不存在 = 还没录过导线（空表，不是错误）。
+    /// 读全表：数据库模式直接查表；文件模式（测试 / 导入）按分片序号拼起来。
     pub fn load_wires(&self) -> Vec<Wire> {
+        if self.db_backed {
+            return db::load_wires_by_id(&self.id).unwrap_or_default();
+        }
         let Ok(entries) = std::fs::read_dir(self.wires_dir()) else {
             return Vec::new();
         };
@@ -97,6 +100,15 @@ impl Harness {
         let before = self.load_wires();
         if before == wires {
             return Ok(false);
+        }
+
+        if self.db_backed {
+            // 历史快照仍写在线束目录下；主数据写 SQLite。
+            if !before.is_empty() {
+                self.snapshot_wires(&before)?;
+            }
+            db::save_wires(&self.id, wires)?;
+            return Ok(true);
         }
 
         let dir = self.wires_dir();

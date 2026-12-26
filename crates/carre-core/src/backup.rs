@@ -54,8 +54,8 @@ const LEGACY_ROOT_FILES: [&str; 3] = ["config.json", "marks.json", "history.json
 /// 复制时整目录跳过的名字。
 const SKIP_DIRS: [&str; 2] = [".trash", "backups"];
 
-/// 复制时跳过的文件后缀：写到一半的临时文件没有备份价值。
-const SKIP_SUFFIX: [&str; 2] = [".tmp", ".importing"];
+/// 复制时跳过的文件后缀：写到一半的临时文件、SQLite 侧车文件都没有备份价值。
+const SKIP_SUFFIX: [&str; 5] = [".tmp", ".importing", "-wal", "-shm", "-journal"];
 
 /// 复制时跳过的**具体文件名**（哪怕在 `config/` 里）。
 ///
@@ -116,6 +116,9 @@ pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
 /// 复制前先数一遍文件总数（只 `read_dir`，不读内容，几百毫秒），这样进度条从
 /// 一开始就是确定的；数不出来（权限问题）就当 0，界面退化成不确定进度。
 pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<BackupInfo, String> {
+    let db_path = base.join("carre").join("data").join("autokit.db");
+    // SQLite 用 WAL 时只拷 .db 会丢最近的提交；备份前先并回主库。
+    crate::db::checkpoint_at(&db_path)?;
     let root = backup_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
 
@@ -237,6 +240,39 @@ pub fn restore_with(
         total,
         on,
     };
+    let backup_has_db = backup.join("data").join("autokit.db").is_file();
+    let backup_has_data = backup.join("data").is_dir();
+    if backup_has_data {
+        // 旧库的 -wal/-shm 不能跟着新 .db 一起用，否则会回放旧事务；挪进回收站保留。
+        let data_dir = base.join("carre").join("data");
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+        let sidecar_trash = data_dir.join(".trash").join(format!("db-sidecars-{stamp}"));
+        let mut trash_ready = false;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let sidecar = data_dir.join(format!("autokit.db{suffix}"));
+            if sidecar.exists() {
+                if !trash_ready {
+                    let _ = fs::create_dir_all(&sidecar_trash);
+                    trash_ready = true;
+                }
+                let target = sidecar_trash.join(format!("autokit.db{suffix}"));
+                let _ = fs::rename(&sidecar, target);
+            }
+        }
+        if !backup_has_db {
+            // 这是数据库迁移前的旧备份：把当前 autokit.db 挪进回收站，
+            // 让还原后的旧 JSON 在下一次 ensure_ready 时重新导入成新库。
+            let db = data_dir.join("autokit.db");
+            if db.exists() {
+                if !trash_ready {
+                    let _ = fs::create_dir_all(&sidecar_trash);
+                }
+                let target = sidecar_trash.join("autokit.db");
+                fs::rename(&db, &target)
+                    .map_err(|e| format!("旧数据库挪进回收目录失败：{e}"))?;
+            }
+        }
+    }
     for tree in TREES {
         let src = backup.join(tree);
         if src.is_dir() {
@@ -515,6 +551,40 @@ mod tests {
 
         assert_eq!(err, CANCELLED);
         assert!(seen > 0, "取消前应该至少汇报过一次进度");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn restoring_a_pre_database_backup_moves_current_db_aside() {
+        let tmp = std::env::temp_dir().join(format!("carre-oldbk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+        // 当前机器已经迁到 SQLite
+        let db = tmp.join("carre/data/autokit.db");
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+        }
+        // 旧版备份里只有 JSON，没有 autokit.db
+        let old = backup_root(&tmp).join("旧版-20260101-000000.000");
+        fs::create_dir_all(old.join("data")).unwrap();
+        fs::write(
+            old.join("data/standard_parts.json"),
+            "{\"条目\":[{\"代号\":\"Q1\",\"产品名称\":\"旧螺栓\"}]}",
+        )
+        .unwrap();
+
+        let (_, safety) = restore(&old, &tmp).unwrap();
+        assert!(safety.is_dir());
+        assert!(!db.exists(), "旧备份还原后要让旧 JSON 重新迁移");
+        assert!(tmp.join("carre/data/standard_parts.json").is_file());
+        let trashed = tmp.join("carre/data/.trash");
+        let found = fs::read_dir(&trashed)
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.path().join("autokit.db").is_file());
+        assert!(found, "当前数据库应挪进回收站保留");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

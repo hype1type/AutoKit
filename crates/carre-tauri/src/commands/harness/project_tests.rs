@@ -15,6 +15,7 @@ fn root() -> std::sync::MutexGuard<'static, ()> {
     let harness_root = carre_core::harness::harness_root();
     let _ = std::fs::remove_dir_all(&harness_root);
     let _ = std::fs::create_dir_all(&harness_root);
+    crate::test_support::reset_db();
     guard
 }
 

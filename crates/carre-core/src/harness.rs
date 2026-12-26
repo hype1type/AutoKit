@@ -32,6 +32,7 @@
 //! 换存储形态动 `store`。全挤在一个 900 行的文件里，改哪一条都要读完全文。
 
 mod bom;
+pub(crate) mod db;
 mod device_info;
 mod device_view;
 mod drawing;
@@ -115,8 +116,28 @@ pub struct Harness {
     pub node_seq: u32,
     /// 分支段 id 的序号游标，同上。
     pub segment_seq: u32,
-    /// 这份是从哪个目录读的（`None` = 用默认根）。
+    /// 这份是从哪个目录读的（`None` = 用默认根；数据库模式下也保存虚拟目录供历史用）。
     path: Option<PathBuf>,
+    /// 是否走 SQLite（生产默认）；`place_at(temp)` 的文件级测试保持 false。
+    pub(super) db_backed: bool,
+}
+
+/// 一条线束的孔位表与导线表（只读批量结果）。
+///
+/// 器件页 / 配对索引 / 电源汇总都要一次看全束的孔位和导线；以前每个接插件
+/// 各调一次 `load_pins()`，数据库模式下等于每个接插件重开一次连接。安卓的
+/// 共享存储上这一步很贵，所以统一走 [`Harness::load_tables`] 一次读完。
+#[derive(Debug, Clone, Default)]
+pub struct HarnessTables {
+    pub pins: std::collections::BTreeMap<String, PinSet>,
+    pub wires: Vec<Wire>,
+}
+
+fn empty_pins(connector: &str) -> PinSet {
+    PinSet {
+        connector: connector.to_string(),
+        configs: std::collections::BTreeMap::new(),
+    }
 }
 
 impl Harness {
@@ -139,6 +160,7 @@ impl Harness {
             node_seq: 0,
             segment_seq: 0,
             path: None,
+            db_backed: false,
         }
     }
 
@@ -238,8 +260,11 @@ impl Harness {
         doc
     }
 
-    /// 落盘 `meta.json`。
+    /// 落盘 `meta.json`（数据库模式下写 SQLite）。
     pub fn save(&self) -> Result<(), String> {
+        if self.db_backed {
+            return db::save_harness_self(self);
+        }
         let dir = self.dir();
         std::fs::create_dir_all(dir.join("pins")).map_err(|e| format!("线束目录建不出来：{e}"))?;
         let text = serde_json::to_string_pretty(&self.meta_json())
@@ -250,13 +275,17 @@ impl Harness {
     /// 从目录读（目录名 = id）。**扫全部项目目录找它** —— 只有 id 时用这个；
     /// 知道项目的地方走 `store::load_in`，不多扫一遍。
     pub fn load(id: &str) -> Result<Self, String> {
+        if let Ok(harness) = db::load_harness_any(id) {
+            return Ok(harness);
+        }
         match harness_dir(id) {
             Some(dir) => Self::load_at(&dir, id),
-            None => Err(format!("没有线束 {id}：任何项目里都找不到这个目录")),
+            None => Err(format!("没有线束 {id}：任何项目里都找不到它")),
         }
     }
 
-    fn load_at(dir: &std::path::Path, id: &str) -> Result<Self, String> {
+    /// 从旧目录（`meta.json`）读线束；回收站快照与旧数据兼容走它。
+    pub fn load_at(dir: &std::path::Path, id: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("meta.json"))
             .map_err(|e| format!("读不到线束 {id}：{e}"))?;
         let doc: Value =
@@ -331,6 +360,7 @@ impl Harness {
             node_seq: number_at(doc, "节点序号").map(|n| n as u32).unwrap_or(0),
             segment_seq: number_at(doc, "段序号").map(|n| n as u32).unwrap_or(0),
             path,
+            db_backed: false,
         })
     }
 
@@ -338,12 +368,12 @@ impl Harness {
         self.dir().join("pins").join(format!("{connector}.json"))
     }
 
-    /// 读一个接插件的孔位表。没有文件 = 空表（不是错误：还没开始填）。
+    /// 读一个接插件的孔位表。没有记录 = 空表（不是错误：还没开始填）。
     pub fn load_pins(&self, connector: &str) -> PinSet {
-        let empty = || PinSet {
-            connector: connector.to_string(),
-            configs: std::collections::BTreeMap::new(),
-        };
+        let empty = || empty_pins(connector);
+        if self.db_backed {
+            return db::load_pins_by_id(&self.id, connector).unwrap_or_else(|_| empty());
+        }
         let Ok(text) = std::fs::read_to_string(self.pins_path(connector)) else {
             return empty();
         };
@@ -357,10 +387,70 @@ impl Harness {
         set
     }
 
+    /// 一次读回全部接插件的孔位表（数据库模式共用一个连接）。
+    pub fn load_all_pins(&self) -> std::collections::BTreeMap<String, PinSet> {
+        if self.db_backed {
+            let ids: Vec<String> = self.connectors.iter().map(|item| item.id.clone()).collect();
+            if let Ok(pins) = db::load_all_pins_by_id(&self.id, &ids) {
+                return pins;
+            }
+            return self
+                .connectors
+                .iter()
+                .map(|item| (item.id.clone(), empty_pins(&item.id)))
+                .collect();
+        }
+        self.connectors
+            .iter()
+            .map(|item| (item.id.clone(), self.load_pins(&item.id)))
+            .collect()
+    }
+
+    /// 按接插件顺序返回孔位表（没建过的给空表）。
+    pub fn load_pin_sets_in_order(&self) -> Vec<PinSet> {
+        let mut sets = self.load_all_pins();
+        self.connectors
+            .iter()
+            .map(|item| {
+                sets.remove(&item.id)
+                    .unwrap_or_else(|| empty_pins(&item.id))
+            })
+            .collect()
+    }
+
+    /// 一次读回本条线束的孔位表与导线表。
+    pub fn load_tables(&self) -> HarnessTables {
+        if self.db_backed {
+            let ids: Vec<String> = self.connectors.iter().map(|item| item.id.clone()).collect();
+            return match db::load_tables_by_id(&self.id, &ids) {
+                Ok((pins, wires)) => HarnessTables { pins, wires },
+                Err(_) => HarnessTables {
+                    pins: self
+                        .connectors
+                        .iter()
+                        .map(|item| (item.id.clone(), empty_pins(&item.id)))
+                        .collect(),
+                    wires: Vec::new(),
+                },
+            };
+        }
+        HarnessTables {
+            pins: self
+                .connectors
+                .iter()
+                .map(|item| (item.id.clone(), self.load_pins(&item.id)))
+                .collect(),
+            wires: self.load_wires(),
+        }
+    }
+
     /// 写一个接插件的孔位表。
     pub fn save_pins(&self, set: &PinSet) -> Result<(), String> {
         if set.connector.trim().is_empty() {
             return Err("孔位表没有接插件 id".to_string());
+        }
+        if self.db_backed {
+            return db::save_pins(&self.id, set);
         }
         let dir = self.dir().join("pins");
         std::fs::create_dir_all(&dir).map_err(|e| format!("孔位目录建不出来：{e}"))?;
