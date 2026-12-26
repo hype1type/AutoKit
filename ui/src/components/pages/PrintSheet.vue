@@ -144,7 +144,7 @@ const allBlocksHidden = computed(() => {
   margin: 0 0 6px 16px;
   padding: 0 8px;
   border: 1px solid #e0e5ee;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 1px 3px rgba(25, 35, 55, 0.04);
   color: #697589;
@@ -182,7 +182,7 @@ const allBlocksHidden = computed(() => {
   height: 32px;
   padding: 0 10px;
   border: 1px solid #c6d5f3;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: #fff;
   color: #34509b;
   box-shadow: 0 4px 14px rgba(25, 35, 55, 0.1);
@@ -199,7 +199,7 @@ const allBlocksHidden = computed(() => {
   height: 16px;
   padding: 0 4px;
   border: 1px solid #c6d5f3;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: #eaf0fb;
   color: #34509b;
   font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
@@ -355,7 +355,7 @@ const allBlocksHidden = computed(() => {
   bottom: 24px;
   z-index: 4005;
   padding: 8px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: #1f2430;
   box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
   color: #fff;

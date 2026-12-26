@@ -162,7 +162,7 @@ const hasContent = computed(
 /* 和条目页导出 PDF 预览同一种灰底画布（颜色写死：弹窗 teleport 到 body，不依赖页面主题变量） */
 .preview-stage {
   border: 1px solid #d5dae3;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: #e9ecf1;
   padding: 12px;
   max-height: 68vh;

@@ -94,7 +94,7 @@ function subtitleOf(tool: ToolDef): string {
   height: 26px;
   padding: 0 4px;
   margin-top: 4px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   color: var(--color-text-muted);
   font: inherit;
   font-size: 10px;
@@ -143,13 +143,13 @@ function subtitleOf(tool: ToolDef): string {
 .drop-line {
   height: 2px;
   margin: 1px 4px 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent);
 }
 
 .bench-group.blocked {
   outline: 1px dashed var(--color-danger);
   outline-offset: 1px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 </style>

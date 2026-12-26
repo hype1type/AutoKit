@@ -367,7 +367,7 @@ function shortTime(text: string): string {
   user-select: none;
   background: var(--dw-panel);
   border: 1px solid var(--dw-line-soft);
-  border-radius: 11px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--dw-shadow-sm);
   color: var(--dw-muted);
 }
@@ -382,7 +382,7 @@ function shortTime(text: string): string {
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   display: grid;
@@ -415,7 +415,7 @@ function shortTime(text: string): string {
   flex: none;
   align-self: center;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--dw-warn-border);
   background: var(--dw-warn-soft);
   color: var(--dw-warn);
@@ -442,7 +442,7 @@ function shortTime(text: string): string {
   display: grid;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--dw-muted);
 }

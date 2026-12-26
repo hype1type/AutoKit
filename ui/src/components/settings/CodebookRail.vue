@@ -162,7 +162,7 @@ function stateText(book: { id: string; current: boolean }): string {
 }
 
 .rail-search :deep(.el-input__wrapper) {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .rail-list {
@@ -178,7 +178,7 @@ function stateText(book: { id: string; current: boolean }): string {
 .book-card {
   padding: 9px 10px 7px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   cursor: pointer;
   outline: none;
@@ -236,7 +236,7 @@ function stateText(book: { id: string; current: boolean }): string {
   height: 19px;
   padding: 0 7px;
   border: 1px solid color-mix(in srgb, var(--color-success) 26%, transparent);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-success-soft);
   color: var(--color-success);
   font-size: 10px;

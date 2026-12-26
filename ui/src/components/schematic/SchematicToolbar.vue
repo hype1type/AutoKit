@@ -165,7 +165,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   min-width: 190px;
   flex: 1 1 220px;
@@ -188,7 +188,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
 .kind-select {
   height: 28px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 12px;
@@ -199,7 +199,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 12px;
@@ -247,7 +247,7 @@ const moreActions = computed<ToolbarAction[]>(() => [
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--danger);
   color: var(--color-text-on-accent);
   font-size: 10px;

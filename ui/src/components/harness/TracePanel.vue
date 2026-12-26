@@ -122,7 +122,7 @@ async function runTrace(): Promise<void> {
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--panel);
   overflow: hidden;
 }

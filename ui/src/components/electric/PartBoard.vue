@@ -87,7 +87,7 @@ function footText(part: PartRow): string {
   flex-direction: column;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 
@@ -142,7 +142,7 @@ function footText(part: PartRow): string {
 
 .card {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 9px);
+  border-radius: var(--radius-panel);
   background: var(--panel);
   padding: 9px;
   cursor: pointer;
@@ -190,7 +190,7 @@ function footText(part: PartRow): string {
   height: 18px;
   padding: 0 5px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--panel-2);
   color: var(--muted);
   font-size: 9.5px;
@@ -203,7 +203,7 @@ function footText(part: PartRow): string {
   align-items: center;
   height: 19px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -265,7 +265,7 @@ function footText(part: PartRow): string {
   color: var(--muted);
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   padding: 1px 5px;
   white-space: nowrap;
 }

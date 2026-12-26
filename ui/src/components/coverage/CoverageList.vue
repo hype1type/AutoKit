@@ -118,7 +118,7 @@ function onInput(e: Event) {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -164,7 +164,7 @@ function onInput(e: Event) {
   height: 26px;
   padding: 0 8px 0 24px;
   border: 1px solid var(--color-border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text);
   font-size: 11px;
@@ -189,7 +189,7 @@ function onInput(e: Event) {
   height: 26px;
   padding: 0 7px;
   border: 1px solid var(--color-border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11.5px;
@@ -203,7 +203,7 @@ function onInput(e: Event) {
 .mode-toggle .sw {
   width: 24px;
   height: 14px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-border-strong);
   position: relative;
   transition: background var(--transition-fast);
@@ -262,7 +262,7 @@ function onInput(e: Event) {
   top: 7px;
   bottom: 7px;
   width: 2.5px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent);
 }
 
@@ -272,7 +272,7 @@ function onInput(e: Event) {
   flex: none;
   margin-left: 1px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   border: 1.4px solid var(--color-border-strong);
   background: var(--color-surface);
   display: grid;
@@ -303,7 +303,7 @@ function onInput(e: Event) {
   content: '';
   width: 7px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent);
 }
 
@@ -315,7 +315,7 @@ function onInput(e: Event) {
   height: 20px;
   padding: 0 5px;
   flex: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
@@ -359,7 +359,7 @@ function onInput(e: Event) {
   height: 16px;
   padding: 0 3px;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   font-size: 9.5px;
   line-height: 1;
   white-space: nowrap;

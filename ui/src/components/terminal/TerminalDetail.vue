@@ -164,7 +164,7 @@ const wireText = computed(() => {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -348,7 +348,7 @@ const wireText = computed(() => {
   font-weight: 600;
   font-size: 10.5px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }

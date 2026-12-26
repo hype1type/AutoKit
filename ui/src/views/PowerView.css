@@ -91,7 +91,7 @@
 .pw-topbtn {
   height: 28px;
   padding: 0 11px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
@@ -189,7 +189,7 @@
   height: 23px;
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--pw-warn-border) 80%, transparent);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-surface) 50%, transparent);
   color: inherit;
   font-size: 10.5px;
@@ -239,7 +239,7 @@
   font-family: var(--font-mono);
   font-size: 10px;
   padding: 2px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   white-space: nowrap;
   flex: none;

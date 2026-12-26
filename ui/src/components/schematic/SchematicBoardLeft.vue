@@ -188,7 +188,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   height: 30px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 12px;
@@ -210,7 +210,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
 }
 .badge {
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-chip-bg, var(--color-surface-muted));
   color: var(--muted);
   font-size: 10px;
@@ -221,7 +221,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   margin: 10px 10px 0;
   padding: 10px 11px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle, var(--bg));
   flex: 0 0 auto;
 }
@@ -284,7 +284,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   padding: 6px 7px;
   margin-bottom: 3px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -304,7 +304,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   justify-content: center;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   font-size: 10px;
   font-weight: 700;
   font-family: var(--font-mono);
@@ -368,7 +368,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   padding: 8px 8px;
   margin-bottom: 4px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .net-list li:hover {
@@ -415,7 +415,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   margin: 0 10px 8px;
   padding: 9px 10px;
   border: 1px solid var(--color-accent-border, var(--accent));
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--accent-soft, rgba(74, 105, 189, 0.1));
   flex: 0 0 auto;
 }
@@ -451,7 +451,7 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
 .wire-chip {
   padding: 2px 6px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 9.5px;

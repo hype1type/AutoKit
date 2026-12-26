@@ -224,7 +224,7 @@ function onFilter(key: string, value: string) {
   gap: 4px;
   height: 24px;
   padding: 0 6px 0 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent-deep, var(--accent));
   font-size: 11px;

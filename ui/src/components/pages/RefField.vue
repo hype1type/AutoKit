@@ -360,7 +360,7 @@ function unlink() {
   gap: 6px;
   align-items: baseline;
   padding: 6px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-size: 12px;
 }

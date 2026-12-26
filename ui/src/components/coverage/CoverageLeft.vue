@@ -92,7 +92,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
   flex: none;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -177,7 +177,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 
 .track {
   height: 5px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   overflow: hidden;
 }
@@ -185,7 +185,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
 .track > i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-success);
 }
 
@@ -212,7 +212,7 @@ const items = computed<{ value: CoverageFilter; label: string; tone: string; n: 
   height: 29px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 11.5px;

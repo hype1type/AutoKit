@@ -51,7 +51,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 6px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -113,7 +113,7 @@ const emit = defineEmits<{
 
 .picker-groups::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-border);
   background-clip: content-box;
 }

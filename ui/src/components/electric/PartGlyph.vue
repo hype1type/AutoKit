@@ -87,7 +87,7 @@ const cavityDots = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--kind-border, var(--border));
   background: var(--kind-bg, var(--panel-2));
   color: var(--kind-fg, var(--accent));
@@ -96,7 +96,7 @@ const cavityDots = computed(() => {
 .glyph.sm {
   width: 34px;
   height: 29px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
 }
 
 .glyph.sm svg {

@@ -61,7 +61,7 @@ function tintClass(tool: ToolDef): string {
   align-items: center;
   gap: 8px;
   padding: 6px 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   text-align: left;
@@ -92,7 +92,7 @@ function tintClass(tool: ToolDef): string {
 .tool-ico {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   flex: none;
   display: grid;
   place-items: center;
@@ -173,7 +173,7 @@ function tintClass(tool: ToolDef): string {
   color: var(--color-accent-soft-fg);
   background: var(--color-accent-soft);
   border: 1px solid var(--color-accent-border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 0 4px;
   line-height: 15px;
   white-space: nowrap;

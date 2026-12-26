@@ -118,7 +118,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   gap: 5px;
   height: 25px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.25px;
@@ -202,7 +202,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .need-proj {
   margin-left: auto;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--color-sidebar-group-hover);
   color: var(--color-sidebar-muted);
   font-size: 9.5px;
@@ -244,7 +244,7 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .drop-line {
   height: 2px;
   margin: 1px 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--color-sidebar-mark);
 }
 

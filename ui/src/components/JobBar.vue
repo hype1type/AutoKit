@@ -74,7 +74,7 @@ const cancelling = computed(() => jobState.cancelling)
   flex: none;
   width: 120px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--border);
   overflow: hidden;
 }
@@ -103,7 +103,7 @@ const cancelling = computed(() => jobState.cancelling)
   flex: none;
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: var(--text);
   font: inherit;

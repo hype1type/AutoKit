@@ -817,7 +817,7 @@ watch(
   align-items: center;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel-alt, var(--bg));
   flex: 0 0 auto;
 }
@@ -829,7 +829,7 @@ watch(
   height: 24px;
   padding: 0 11px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   font-size: 11.5px;
@@ -883,7 +883,7 @@ watch(
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font: inherit;
@@ -989,6 +989,6 @@ html.is-android .side-toggle {
   height: 34px;
   padding: 0 12px;
   font-size: 12.5px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
 </style>

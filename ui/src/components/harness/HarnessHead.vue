@@ -139,7 +139,7 @@ function applyInfo(info: {
 .chip {
   padding: 0 6px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--toolbar-bg);
   font-size: 10.5px;
   line-height: 17px;

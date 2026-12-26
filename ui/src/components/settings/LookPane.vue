@@ -213,7 +213,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   width: 100%;
   padding: 0;
   border: 1.5px solid var(--color-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   text-align: left;
   overflow: hidden;
@@ -242,7 +242,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .sc-side {
   width: 24%;
   flex: none;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--sc-side);
   border: 1px solid var(--sc-line);
   padding: 4px 3px;
@@ -254,7 +254,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .sc-dot {
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--sc-accent);
   margin-bottom: 1px;
 }
@@ -262,7 +262,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .sc-line {
   display: block;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--sc-line);
 }
 
@@ -285,7 +285,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 
 .sc-bar {
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--sc-surface);
   border: 1px solid var(--sc-line);
   display: flex;
@@ -298,7 +298,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .sc-tile i {
   display: block;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--sc-line);
 }
 
@@ -324,7 +324,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 
 .sc-tile {
   flex: 1;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--sc-surface);
   border: 1px solid var(--sc-line);
   padding: 4px;
@@ -373,7 +373,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   padding: 0 5px;
   height: 16px;
   line-height: 16px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
@@ -457,7 +457,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   justify-content: flex-end;
   padding: 0 7px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   font-size: 11.5px;
@@ -490,14 +490,14 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
 }
 
 .mini-pane {
   background: var(--color-accent-soft-subtle);
   border: 1px solid var(--color-accent-border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .mini-catalog-left {
@@ -519,7 +519,7 @@ const pickPct = computed(() => clampNum(Math.round((props.ui?.pickRatio ?? 0.28)
 .mini-catalog-right {
   flex: 1;
   background: var(--color-surface-muted);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .fixed-val {

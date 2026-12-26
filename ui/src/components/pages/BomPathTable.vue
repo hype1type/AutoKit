@@ -90,7 +90,7 @@ function pathTitle(row: PathRow): string {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--b-line, var(--border));
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   overflow-x: auto;
   overflow-y: hidden;
   min-width: 0;
@@ -172,7 +172,7 @@ function pathTitle(row: PathRow): string {
   font-size: inherit;
   line-height: 1.2;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   color: var(--muted);
   background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;
@@ -203,7 +203,7 @@ function pathTitle(row: PathRow): string {
   font-size: 9px;
   line-height: 1;
   padding: 2px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 12%, transparent);
   white-space: nowrap;

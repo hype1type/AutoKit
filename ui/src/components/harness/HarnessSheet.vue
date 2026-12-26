@@ -294,7 +294,7 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
   height: 26px;
   padding: 0 12px;
   border: 1px solid var(--border, #d9dee5);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;

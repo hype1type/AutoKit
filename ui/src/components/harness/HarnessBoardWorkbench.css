@@ -31,7 +31,7 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--text);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
@@ -76,7 +76,7 @@
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--accent, #4a69bd) 16%, transparent);
   color: var(--accent, #4a69bd);
   font-size: 10px;
@@ -153,7 +153,7 @@ html.is-android .hb-edit-hint {
   height: auto;
   max-height: calc(100% - 20px);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--panel, var(--bg));
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
   pointer-events: auto;
@@ -173,11 +173,11 @@ html.is-android .hb-edit-hint {
 }
 .hb-inspector-resize-left {
   left: 0;
-  border-radius: 10px 0 0 10px;
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
 }
 .hb-inspector-resize-right {
   right: 0;
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
 }
 .hb-inspector-resize::after {
   content: '';
@@ -187,7 +187,7 @@ html.is-android .hb-edit-hint {
   width: 3px;
   height: 34px;
   transform: translate(-50%, -50%);
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--border);
   opacity: 0.65;
 }
@@ -246,7 +246,7 @@ html.is-android .hb-inspector-resize::after {
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--muted);
   font: inherit;
@@ -268,7 +268,7 @@ html.is-android .hb-inspector-resize::after {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   color: var(--text);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
@@ -286,7 +286,7 @@ html.is-android .hb-left-collapse {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel, var(--bg));
   font-size: 11.5px;
 }
@@ -294,7 +294,7 @@ html.is-android .hb-side-restore,
 html.is-android .hb-inspector-restore {
   height: 36px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   font-size: 12.5px;
   z-index: 10;
 }
@@ -322,7 +322,7 @@ html.is-android .hb-inspector-restore {
   height: 27px;
   padding: 0 9px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 11px;
@@ -372,7 +372,7 @@ html.is-android .hb-inspector-restore {
   max-height: 188px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle, var(--bg));
 }
 .hb-wire-list {
@@ -386,7 +386,7 @@ html.is-android .hb-inspector-restore {
   width: 100%;
   padding: 5px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -448,7 +448,7 @@ html.is-android .hb-inspector-restore {
 }
 .hb-issue-row {
   border-left: 2px solid var(--color-warning, #b26a00);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-warning, #b26a00) 7%, transparent);
   font-size: 10px;
   line-height: 1.45;
@@ -474,7 +474,7 @@ html.is-android .hb-inspector-restore {
 .hb-card {
   padding: 10px 11px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle, var(--bg));
 }
 .hb-card-kicker {
@@ -512,7 +512,7 @@ html.is-android .hb-inspector-restore {
   height: 27px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 11px;
@@ -547,7 +547,7 @@ html.is-android .hb-inspector-restore {
   height: 22px;
   padding: 0 4px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 10.5px;
@@ -569,7 +569,7 @@ html.is-android .hb-inspector-restore {
 .hb-note {
   margin: 0;
   padding: 7px 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   font-size: 10px;
   line-height: 1.55;
@@ -579,7 +579,7 @@ html.is-android .hb-inspector-restore {
 /* 上下级思维导图（检查器） */
 .hb-mindmap {
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle, var(--bg));
   overflow: hidden;
 }
@@ -610,7 +610,7 @@ html.is-android .hb-inspector-restore {
 /* 走向节点信息块（检查器：查看态摘要 / 编辑态表单） */
 .hb-node-block {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 .hb-node-body {
@@ -636,7 +636,7 @@ html.is-android .hb-inspector-restore {
 /* 护套孔位表（检查器只读） */
 .hb-pin-block {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 .hb-pin-title {

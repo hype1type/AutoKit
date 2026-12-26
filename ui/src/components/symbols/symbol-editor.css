@@ -17,7 +17,7 @@
   overflow: hidden;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-radius: 14px;
+  border-radius: var(--radius-window);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
 }
 .editor-head {
@@ -35,7 +35,7 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-weight: 700;
@@ -47,7 +47,7 @@
 .dirty-tag {
   font-size: 11px;
   padding: 2px 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   color: var(--color-warning);
   background: var(--color-surface-muted);
 }
@@ -56,7 +56,7 @@
   align-items: center;
   gap: 5px;
   padding: 6px 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -94,13 +94,13 @@
   padding: 6px 8px;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
 .tool-group { display: flex; align-items: center; gap: 4px; }
 .tool-divider { width: 1px; height: 20px; background: var(--color-border-subtle); }
 .tool-btn {
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   color: var(--color-text-muted);
@@ -122,7 +122,7 @@
   height: 28px;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 12px;
@@ -148,14 +148,14 @@
   color: var(--color-text-muted);
   background: var(--color-accent-soft-subtle);
   border: 1px solid var(--color-accent-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .text-row label { display: inline-flex; align-items: center; gap: 6px; }
 .mini-input {
   width: 64px;
   padding: 3px 6px;
   border: 1px solid var(--color-border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   font-size: 12px;
@@ -174,7 +174,7 @@
   width: 100%;
   height: 100%;
   padding: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: linear-gradient(135deg, var(--color-surface-muted), var(--color-surface-subtle));
   border: 1px solid var(--color-border-subtle);
 }
@@ -185,7 +185,7 @@
   max-width: 100%;
   aspect-ratio: 1;
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   box-shadow: 0 4px 18px rgba(30, 45, 80, 0.08);
@@ -236,7 +236,7 @@
   height: 64px;
   flex: none;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-subtle);
   color: var(--color-text);
@@ -273,7 +273,7 @@
   box-sizing: border-box;
   padding: 6px 8px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   font-size: 12px;
@@ -296,7 +296,7 @@
   color: var(--color-text-faint);
   padding: 6px 8px;
   border: 1px dashed var(--color-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 .pin-row {
   display: grid;

@@ -97,7 +97,7 @@ const emit = defineEmits<{
   padding: 0 4px;
   font-size: 11px;
   line-height: 1;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);

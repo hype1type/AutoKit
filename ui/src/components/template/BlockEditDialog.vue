@@ -509,7 +509,7 @@ function confirm() {
 .block-tip code,
 .attach-tip code {
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
 }

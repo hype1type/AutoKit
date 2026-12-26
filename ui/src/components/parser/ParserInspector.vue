@@ -186,7 +186,7 @@ const errorReason = computed(() => {
   gap: 5px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   white-space: nowrap;
   background: var(--color-surface-muted);
@@ -244,7 +244,7 @@ const errorReason = computed(() => {
 
 .ci-err {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card-bg-error);
   color: var(--card-error);
   border: 1px solid var(--color-border-subtle);

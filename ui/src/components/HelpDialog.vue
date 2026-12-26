@@ -212,7 +212,7 @@ kbd {
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--sheet-bg);
   color: var(--accent-deep);
 }

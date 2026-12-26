@@ -86,7 +86,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
   right: 10px;
   bottom: -1px;
   height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--radius-micro) var(--radius-micro) 0 0;
   background: var(--accent);
 }
 
@@ -94,7 +94,7 @@ const emit = defineEmits<{ pick: [id: string] }>()
   min-width: 16px;
   height: 15px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--row-hover);
   color: var(--muted);
   font-size: 10.5px;

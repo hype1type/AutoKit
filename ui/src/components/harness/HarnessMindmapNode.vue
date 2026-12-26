@@ -43,7 +43,7 @@ function relationLabel(relation: MindmapNode['relation']): string {
   min-height: 24px;
   padding: 3px 5px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
 }
 
@@ -98,7 +98,7 @@ function relationLabel(relation: MindmapNode['relation']): string {
 .mm-rel {
   flex: none;
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-size: 8.5px;
   font-weight: 600;

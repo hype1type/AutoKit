@@ -332,7 +332,7 @@ watch(
 .kind {
   font-size: 11px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   border: 1px solid var(--border);
   color: var(--muted);
 }

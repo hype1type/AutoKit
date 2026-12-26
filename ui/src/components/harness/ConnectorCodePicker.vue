@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
   background: var(--color-surface);
   color: var(--color-text);
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-ui);
   font-size: 13px;
@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 18px;
@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
   height: 30px;
   padding: 0 8px 0 27px;
   border: 1px solid var(--color-border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   outline: none;
   background: var(--color-surface);
   color: var(--color-text);
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
   align-items: center;
   min-height: 34px;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   user-select: none;
 }
@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 1px 3px;
   border: 1px solid var(--color-accent-border);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
@@ -545,7 +545,7 @@ onBeforeUnmount(() => {
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--color-border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font: inherit;
@@ -584,7 +584,7 @@ onBeforeUnmount(() => {
 
 .picker-list::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-border);
   background-clip: content-box;
 }

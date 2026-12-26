@@ -156,7 +156,7 @@ function percent(ratio: number): string {
   line-height: 14px;
   color: var(--text-on-accent);
   text-align: center;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
 }
 
 .count {
@@ -194,7 +194,7 @@ function percent(ratio: number): string {
   flex: none;
   width: 3px;
   height: 14px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
 }
 
 .rect-text {

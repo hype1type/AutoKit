@@ -216,7 +216,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
   justify-content: center;
   gap: 8px;
   border: 1px dashed var(--color-border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   padding: 36px 20px;
   text-align: center;
@@ -225,7 +225,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 .empty-ico {
   width: 46px;
   height: 46px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -264,7 +264,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 .skeleton-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   padding: 18px;
   box-shadow: var(--shadow-sm);
 }
@@ -276,7 +276,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 }
 
 .sk {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: linear-gradient(
     90deg,
     var(--color-surface-muted) 25%,
@@ -299,7 +299,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
 .sk-badge {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
 }
 
 .sk-code {

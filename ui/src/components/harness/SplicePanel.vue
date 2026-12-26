@@ -300,7 +300,7 @@ function rename(line: SpliceLine, text: string): void {
 .chip {
   font-size: 11px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--accent-soft);
   color: var(--accent-deep);
   white-space: nowrap;

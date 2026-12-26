@@ -119,7 +119,7 @@ function pick(value: unknown): void {
   align-items: center;
   padding: 8px 10px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   min-height: 62px;
   box-sizing: border-box;
@@ -160,7 +160,7 @@ function pick(value: unknown): void {
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   font-weight: 600;
   color: var(--color-warning);
@@ -198,13 +198,13 @@ function pick(value: unknown): void {
 .sym-select :deep(.el-select__wrapper) {
   min-height: 29px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   box-shadow: 0 0 0 1px var(--color-border) inset;
 }
 .sym-lib-btn {
   height: 29px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 .sym-option {
   display: flex;

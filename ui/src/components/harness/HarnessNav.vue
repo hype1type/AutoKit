@@ -254,7 +254,7 @@ async function create(): Promise<void> {
 .pill {
   flex: none;
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: var(--row-hover);
   color: var(--muted);
   font-size: 10.5px;

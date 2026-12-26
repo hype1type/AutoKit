@@ -299,7 +299,7 @@ onMounted(async () => {
   width: 30px;
   height: 30px;
   flex: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   display: grid;
   place-items: center;
   background: var(--color-accent-soft);

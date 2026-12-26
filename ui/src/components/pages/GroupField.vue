@@ -169,7 +169,7 @@ function setNumber(key: string, text: string) {
   gap: 8px 14px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--panel-2, transparent);
 }
 

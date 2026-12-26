@@ -273,7 +273,7 @@ function add(): void {
   flex: none;
   margin-left: auto;
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--row-hover);
   color: var(--muted);
   font-size: 10.5px;
@@ -308,7 +308,7 @@ function add(): void {
 .bar {
   height: 3px;
   margin-top: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--row-hover);
   overflow: hidden;
 }

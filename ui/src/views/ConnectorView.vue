@@ -290,7 +290,7 @@ onMounted(() => void run())
   min-height: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }

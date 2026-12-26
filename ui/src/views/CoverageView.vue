@@ -469,7 +469,7 @@ onMounted(() => {
   padding: 0 8px;
   flex: none;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11.5px;
@@ -527,7 +527,7 @@ onMounted(() => {
   padding: 0 8px 0 12px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 11px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-overlay);
   white-space: nowrap;
 }
@@ -558,7 +558,7 @@ onMounted(() => {
   height: 25px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11.5px;

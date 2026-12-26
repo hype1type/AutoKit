@@ -198,7 +198,7 @@ function onPageChange(key: string, value: unknown) {
   justify-content: flex-end;
   padding: 0 7px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   font-size: 11.5px;
@@ -213,7 +213,7 @@ function onPageChange(key: string, value: unknown) {
 
 .font-group {
   border: 1px solid var(--color-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   overflow: hidden;
 }
@@ -240,7 +240,7 @@ function onPageChange(key: string, value: unknown) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   color: var(--color-text-muted);
@@ -272,7 +272,7 @@ function onPageChange(key: string, value: unknown) {
   min-width: 0;
   padding: 7px 9px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
@@ -318,7 +318,7 @@ function onPageChange(key: string, value: unknown) {
 }
 
 .page-select :deep(.el-select__wrapper) {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 11.5px;
 }
 

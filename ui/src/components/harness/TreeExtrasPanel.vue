@@ -320,7 +320,7 @@ async function exportSegmentCsv(): Promise<void> {
   height: 22px;
   padding: 0 4px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 10.5px;
@@ -333,7 +333,7 @@ async function exportSegmentCsv(): Promise<void> {
   height: 20px;
   padding: 0 6px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font-size: 10.5px;

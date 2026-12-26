@@ -422,7 +422,7 @@ function columnCount(block: BlockDef): number {
   display: inline-block;
   width: 5px;
   height: 13px;
-  border-radius: 1px;
+  border-radius: var(--radius-micro);
   background: color-mix(in srgb, var(--muted) 20%, transparent);
   cursor: pointer;
 }

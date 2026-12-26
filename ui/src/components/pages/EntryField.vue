@@ -277,7 +277,7 @@ function selectTone(text: string): 'ok' | 'warn' | 'bad' | 'accent' {
   content: '';
   position: absolute;
   inset: 0 5px;
-  border-radius: 1px;
+  border-radius: var(--radius-micro);
   background: transparent;
 }
 

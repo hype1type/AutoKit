@@ -104,7 +104,7 @@ function onKeydown(ev: KeyboardEvent) {
   height: 32px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   text-align: left;
   cursor: pointer;

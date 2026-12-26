@@ -244,7 +244,7 @@ const members = computed(() => props.group?.members ?? [])
   height: 20px;
   padding: 0 7px;
   border: 1px solid var(--color-border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   font-size: 10.5px;
   color: var(--color-text-muted);

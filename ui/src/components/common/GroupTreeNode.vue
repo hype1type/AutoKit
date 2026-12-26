@@ -295,7 +295,7 @@ function nameTip(): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   cursor: pointer;
   color: var(--muted);
   transition: transform 0.14s ease, background-color 0.12s linear, color 0.12s linear;
@@ -344,7 +344,7 @@ function nameTip(): string {
   flex: none;
   min-width: 17px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--muted) 13%, transparent);
   color: var(--muted);
   font-size: 10.5px;
@@ -363,7 +363,7 @@ function nameTip(): string {
   align-items: center;
   gap: 2px;
   padding-left: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: linear-gradient(
     to right,
     transparent 0,

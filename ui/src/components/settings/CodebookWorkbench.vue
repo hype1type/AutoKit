@@ -47,7 +47,7 @@ defineProps<{ ready: boolean }>()
   max-height: 740px;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
@@ -115,7 +115,7 @@ defineProps<{ ready: boolean }>()
   padding: 0 6px;
   margin-left: -6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: 17px;
@@ -151,7 +151,7 @@ defineProps<{ ready: boolean }>()
   padding: 0 6px;
   margin-left: -6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: 11.5px;
@@ -204,7 +204,7 @@ defineProps<{ ready: boolean }>()
 :deep(.cb-path) {
   padding: 2px 6px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-subtle);
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -218,7 +218,7 @@ defineProps<{ ready: boolean }>()
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: 11px;
@@ -239,7 +239,7 @@ defineProps<{ ready: boolean }>()
   gap: 4px;
   height: 22px;
   padding: 0 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-success-soft);
   border: 1px solid color-mix(in srgb, var(--color-success) 26%, transparent);
   color: var(--color-success);
@@ -260,7 +260,7 @@ defineProps<{ ready: boolean }>()
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: 11px;
@@ -298,7 +298,7 @@ defineProps<{ ready: boolean }>()
   height: 25px;
   padding: 0 9px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: 11px;
@@ -356,7 +356,7 @@ defineProps<{ ready: boolean }>()
   margin: 0 18px 8px;
   padding: 8px 10px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   font-size: 11.5px;
   line-height: 1.6;
@@ -435,7 +435,7 @@ defineProps<{ ready: boolean }>()
   min-width: 0;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: 12px;
@@ -474,7 +474,7 @@ defineProps<{ ready: boolean }>()
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-faint);
   font-size: 15px;
@@ -511,7 +511,7 @@ defineProps<{ ready: boolean }>()
 :deep(.cb-auto-chip) {
   padding: 1px 5px;
   border: 1px solid var(--color-accent-border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
@@ -545,7 +545,7 @@ defineProps<{ ready: boolean }>()
 
 :deep(.cb-foot code) {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
   font-size: 10.5px;

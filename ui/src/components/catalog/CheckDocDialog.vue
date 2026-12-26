@@ -96,7 +96,7 @@ function textOf(row: Record<string, unknown>, key: string, kind: string): string
 
 .tag {
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent-deep, var(--accent));
   font-size: 11px;

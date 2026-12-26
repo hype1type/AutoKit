@@ -304,7 +304,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
 .seg-control {
   display: inline-flex;
   border: 1px solid var(--border, #c9d2dd);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .seg-control button {
@@ -323,7 +323,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
 .badge {
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: #e8f2ff;
   color: #24538f;
 }
@@ -338,7 +338,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   height: 24px;
   padding: 0 9px;
   border: 1px solid var(--border, #c9d2dd);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #243447);
   font-size: 11.5px;
@@ -388,7 +388,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   width: 100%;
   height: auto;
   border: 1px solid var(--border, #cfd8e3);
-  border-radius: 6px;
+  border-radius: var(--radius-panel);
   background: #fbfcfe;
   display: block;
 }
@@ -426,13 +426,13 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
   width: 22px;
   height: 4px;
   background: #3b4a5a;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
 }
 .sw-band {
   width: 22px;
   height: 9px;
   background: rgba(74, 111, 165, 0.45);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
 }
 .sw-fixed {
   width: 9px;
@@ -466,7 +466,7 @@ function badgeText(lenMm: number | null, proportional: boolean): string {
 }
 .notes li {
   padding: 5px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   line-height: 1.45;
   background: #eef5ff;
   color: #2b4a6f;

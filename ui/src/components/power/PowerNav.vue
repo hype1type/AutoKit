@@ -143,7 +143,7 @@ const emit = defineEmits<{
   color: var(--pw-muted);
   font-size: 10px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   cursor: pointer;
 }
 
@@ -159,7 +159,7 @@ const emit = defineEmits<{
   gap: 8px;
   height: 33px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   color: var(--pw-text2);
@@ -196,7 +196,7 @@ const emit = defineEmits<{
 .nav-dot {
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   flex: none;
   background: var(--pw-muted);
 }
@@ -231,7 +231,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 6px;
   padding: 5px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   text-align: left;

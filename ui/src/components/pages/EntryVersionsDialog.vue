@@ -414,7 +414,7 @@ watch(
   font-style: normal;
   font-size: 10px;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   border: 1px solid var(--border);
   color: var(--hint-text);
 }
@@ -435,13 +435,13 @@ watch(
   color: var(--diff-del);
   text-decoration: line-through;
   background: var(--diff-del-bg);
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
 }
 
 .seg.add {
   color: var(--diff-add);
   background: var(--diff-add-bg);
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
 }
 
 .arrow {

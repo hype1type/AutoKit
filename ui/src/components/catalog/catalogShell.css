@@ -60,7 +60,7 @@ html.is-android .catalog-search {
 
 .catalog-search :deep(.el-input__wrapper) {
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   box-shadow: 0 0 0 1px var(--color-border) inset;
 }
@@ -88,7 +88,7 @@ html.is-android .catalog-search {
   flex-direction: column;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
 }
 
@@ -100,7 +100,7 @@ html.is-android .catalog-search {
   height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -139,7 +139,7 @@ html.is-android .catalog-search {
   gap: 5px;
   height: 24px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid transparent;
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
@@ -237,7 +237,7 @@ html.is-android .catalog-search {
   height: 26px;
   padding: 0 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   font-size: 11.5px;

@@ -194,7 +194,7 @@ function chipTitle(code: string): string {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -233,7 +233,7 @@ function chipTitle(code: string): string {
   min-width: 32px;
   height: 20px;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
@@ -247,7 +247,7 @@ function chipTitle(code: string): string {
   height: 19px;
   padding: 0 6px;
   border: 1px solid var(--color-border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: 10.5px;
@@ -335,7 +335,7 @@ function chipTitle(code: string): string {
   padding: 6px 8px;
   margin-bottom: 5px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
 }
 
@@ -402,7 +402,7 @@ function chipTitle(code: string): string {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 12px;
@@ -419,7 +419,7 @@ function chipTitle(code: string): string {
   flex: none;
   padding: 0 7px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -444,7 +444,7 @@ function chipTitle(code: string): string {
   height: 23px;
   padding: 0 6px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text);
   font-family: var(--font-mono);
@@ -483,7 +483,7 @@ function chipTitle(code: string): string {
   gap: 7px;
   padding: 7px 9px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
 }
 
@@ -530,7 +530,7 @@ function chipTitle(code: string): string {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11.5px;

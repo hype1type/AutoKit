@@ -375,7 +375,7 @@ onBeforeUnmount(detach)
   list-style: none;
   outline: none;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--color-surface) 96%, var(--color-accent) 4%),
@@ -411,7 +411,7 @@ onBeforeUnmount(detach)
 .ctx-badge {
   flex: none;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: 10.4px;
@@ -425,7 +425,7 @@ onBeforeUnmount(detach)
   gap: 8px;
   min-height: 30px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   cursor: default;
   color: var(--color-text);
   transition:

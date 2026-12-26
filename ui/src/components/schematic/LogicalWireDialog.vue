@@ -256,7 +256,7 @@ async function save(): Promise<void> {
   flex-direction: column;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28);
   overflow: hidden;
 }
@@ -305,7 +305,7 @@ async function save(): Promise<void> {
 .lw-empty {
   padding: 20px 14px;
   border: 1px dashed var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.7;
@@ -314,7 +314,7 @@ async function save(): Promise<void> {
 
 .lw-card {
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   padding: 8px 10px 10px;
   display: flex;
@@ -332,7 +332,7 @@ async function save(): Promise<void> {
 .lw-del {
   height: 24px;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-danger);
@@ -392,7 +392,7 @@ async function save(): Promise<void> {
 .lw-save {
   height: 28px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   cursor: pointer;
   border: 1px solid var(--color-border);

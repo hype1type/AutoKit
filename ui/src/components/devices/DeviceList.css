@@ -35,7 +35,7 @@
   height: 29px;
   padding: 0 9px 0 27px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
@@ -76,7 +76,7 @@
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-family: inherit;
@@ -142,7 +142,7 @@
   height: 27px;
   padding: 0 6px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-family: inherit;
@@ -184,7 +184,7 @@
   margin-bottom: 6px;
   padding: 8px 9px 7px;
   border: 1px solid var(--color-border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   cursor: pointer;
   transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
@@ -370,7 +370,7 @@
   height: 29px;
   padding: 0 11px;
   border: 1px solid var(--color-accent);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-accent);
   color: var(--color-text-on-accent);
   font-family: inherit;

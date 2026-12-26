@@ -230,7 +230,7 @@ function dotTitle(row: TableRow): string {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   flex-wrap: wrap;
   max-width: 100%;
@@ -243,7 +243,7 @@ function dotTitle(row: TableRow): string {
   height: 23px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: 11.5px;
@@ -266,7 +266,7 @@ function dotTitle(row: TableRow): string {
   height: 15px;
   line-height: 15px;
   text-align: center;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   font-size: 10px;
   color: var(--color-text-muted);
@@ -298,7 +298,7 @@ function dotTitle(row: TableRow): string {
   height: 28px;
   padding: 0 4px 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-faint);
   transition:
@@ -339,7 +339,7 @@ function dotTitle(row: TableRow): string {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-faint);
   font-size: 14px;
@@ -494,7 +494,7 @@ function dotTitle(row: TableRow): string {
 .c-empty .e-ico {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   display: grid;
   place-items: center;
   background: var(--color-surface-muted);

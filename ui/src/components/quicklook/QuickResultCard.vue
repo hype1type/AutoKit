@@ -120,7 +120,7 @@ const view = computed(() => quickViewOf(props.result))
 .result-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
   animation: rise 0.18s ease both;
@@ -150,7 +150,7 @@ const view = computed(() => quickViewOf(props.result))
   width: 34px;
   height: 34px;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -347,7 +347,7 @@ const view = computed(() => quickViewOf(props.result))
   margin: 12px 18px 0;
   padding: 9px 11px;
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   font-size: var(--font-size-sm);
   line-height: 1.55;
 }
@@ -389,7 +389,7 @@ const view = computed(() => quickViewOf(props.result))
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   font-family: var(--font-mono);

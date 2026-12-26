@@ -231,7 +231,7 @@ function colorTitle(row: PinViewRow): string {
 
 .tag {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--row-hover, #f3f6fb);
   color: var(--muted, #6b7280);
   font-size: 11px;
@@ -258,7 +258,7 @@ function colorTitle(row: PinViewRow): string {
   height: 24px;
   padding: 0 5px;
   border: 1px solid var(--border, #d9dee5);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;
@@ -400,7 +400,7 @@ function colorTitle(row: PinViewRow): string {
   display: inline-block;
   width: 16px;
   height: 12px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   border: 1px solid rgba(0, 0, 0, 0.18);
 }
 

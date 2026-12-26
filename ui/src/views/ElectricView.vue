@@ -568,7 +568,7 @@ watch(
   min-height: 0;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .list-pane {

@@ -10,7 +10,7 @@
   padding: 8px 10px;
   background: var(--dw-panel);
   border: 1px solid var(--dw-line-soft);
-  border-radius: 11px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--dw-shadow-sm);
   min-width: 0;
 }
@@ -21,7 +21,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--dw-accent-soft);
   color: var(--dw-accent-ink);
   border: 1px solid var(--dw-accent-border);
@@ -57,7 +57,7 @@
   display: inline-grid;
   place-items: center;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--dw-faint);
   padding: 0;
@@ -113,7 +113,7 @@
 
 .filechip {
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-3);
   border: 1px solid var(--dw-line-soft);
   color: var(--dw-muted);

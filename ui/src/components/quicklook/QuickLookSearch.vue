@@ -93,7 +93,7 @@ defineExpose({ focus: () => inputRef.value?.focus() })
 .search-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   padding: 12px 16px 11px;
   box-shadow: var(--shadow-sm);
 }
@@ -120,7 +120,7 @@ defineExpose({ focus: () => inputRef.value?.focus() })
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-accent-soft);
   color: var(--color-accent);
 }
@@ -170,7 +170,7 @@ defineExpose({ focus: () => inputRef.value?.focus() })
   align-items: center;
   height: 38px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   transition:
@@ -253,7 +253,7 @@ defineExpose({ focus: () => inputRef.value?.focus() })
   flex: none;
   height: 38px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font: inherit;

@@ -825,7 +825,7 @@ td.c-no {
   left: 1px;
   bottom: -1px;
   padding: 0 3px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--row-hover);
   font-family: var(--font-mono);
   font-size: 9.5px;

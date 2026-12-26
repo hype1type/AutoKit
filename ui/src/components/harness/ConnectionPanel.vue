@@ -232,7 +232,7 @@ function toneOf(row: MateRow): string {
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--panel);
   overflow: hidden;
 }
@@ -359,7 +359,7 @@ function toneOf(row: MateRow): string {
   gap: 4px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   font-size: 11px;
 }
 

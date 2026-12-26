@@ -226,7 +226,7 @@ function toggleNet(netId: string): void {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   box-shadow: var(--shadow-lg, 0 8px 28px rgba(24, 38, 66, 0.14));
 }
 .func-svg .mono {

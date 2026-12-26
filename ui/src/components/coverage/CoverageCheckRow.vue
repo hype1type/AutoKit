@@ -54,7 +54,7 @@ const emit = defineEmits<{
   width: 18px;
   height: 18px;
   flex: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   display: grid;
   place-items: center;
   background: var(--color-success-soft);
@@ -93,7 +93,7 @@ const emit = defineEmits<{
   flex: none;
   padding: 0 7px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -113,7 +113,7 @@ const emit = defineEmits<{
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 12px;

@@ -136,7 +136,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   display: flex;
   flex-direction: column;
   border: 1px solid var(--b-line, var(--border));
-  border-radius: 7px;
+  border-radius: var(--radius-panel);
   overflow-x: auto;
   overflow-y: hidden;
   min-width: 0;
@@ -220,7 +220,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   flex: none;
   padding: 1px 5px;
   border: 1px solid var(--b-accent-border, color-mix(in srgb, var(--accent) 35%, var(--border)));
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   color: var(--b-accent, var(--accent));
   background: var(--b-accent-soft, var(--accent-soft));
   font-size: 10px;
@@ -247,7 +247,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: var(--b-caret, var(--muted));
   opacity: 0.72;
@@ -326,7 +326,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
   font-size: inherit;
   line-height: 1.2;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   color: var(--muted);
   background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;
@@ -348,7 +348,7 @@ const MARKS: MarkKind[] = ['图纸', '数模']
 .mark :deep(.el-checkbox__inner) {
   width: 17px;
   height: 17px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   border-color: var(--b-line-strong, var(--border));
   background: var(--panel);
 }

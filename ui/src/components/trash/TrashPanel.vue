@@ -400,7 +400,7 @@ defineExpose({ reload })
   height: 32px;
   padding: 0 9px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-faint);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -459,7 +459,7 @@ defineExpose({ reload })
   height: 32px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
@@ -516,7 +516,7 @@ defineExpose({ reload })
   flex-direction: column;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   overflow: hidden;
   box-shadow: var(--shadow-sm);
 }

@@ -20,7 +20,7 @@
 .insp-badge {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   display: grid;
   place-items: center;
   flex: none;
@@ -81,7 +81,7 @@
 .insp-del {
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   color: var(--pw-faint);
@@ -109,7 +109,7 @@
 
 .load-card {
   border: 1px solid var(--pw-line-soft);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   padding: 8px 9px;
 }
@@ -169,7 +169,7 @@
 
 .pw-bar {
   height: 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--pw-panel-3);
   overflow: hidden;
   margin: 6px 0 5px;
@@ -178,7 +178,7 @@
 .pw-bar i {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--pw-accent);
 }
 
@@ -201,7 +201,7 @@
 .pip {
   width: 18px;
   height: 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--pw-panel-3);
   border: 1px solid var(--pw-line-soft);
 }
@@ -296,7 +296,7 @@
   padding: 7px 8px;
   border: 1px solid var(--pw-line-soft);
   background: var(--color-surface-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .chain-chip {
@@ -304,7 +304,7 @@
   align-items: center;
   height: 22px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
@@ -353,7 +353,7 @@
 
 .pw-warn-line {
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--pw-danger-soft);
   border: 1px solid var(--pw-danger-border);
   color: var(--pw-danger);
@@ -394,7 +394,7 @@
 
 .pw-form :deep(.el-input__wrapper),
 .pw-form :deep(.el-select__wrapper) {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   min-height: 29px;
   font-size: 11.5px;
 }
@@ -422,7 +422,7 @@
   min-width: 0;
   padding: 6px 7px;
   border: 1px solid var(--pw-line-soft);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   text-align: left;
   cursor: pointer;
@@ -484,7 +484,7 @@
   font-family: var(--font-mono);
   font-size: 9px;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--pw-panel-3);
   color: var(--pw-muted);
   white-space: nowrap;
@@ -502,7 +502,7 @@
 .pw-empty-mini {
   padding: 9px;
   border: 1px dashed var(--pw-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--pw-faint);
   font-size: 10.5px;
@@ -523,7 +523,7 @@
   justify-content: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
   line-height: 1;
   border: 1px solid transparent;

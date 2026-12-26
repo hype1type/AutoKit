@@ -84,7 +84,7 @@ function pick(action: ToolbarAction): void {
   padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
   border-top: 1px solid var(--border);
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   background: var(--panel, var(--color-surface));
   color: var(--text);
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.24);
@@ -102,7 +102,7 @@ function pick(action: ToolbarAction): void {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   font: inherit;
@@ -120,7 +120,7 @@ function pick(action: ToolbarAction): void {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;

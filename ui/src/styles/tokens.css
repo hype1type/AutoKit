@@ -96,12 +96,24 @@
   --space-6: 16px;
   --space-8: 24px;
 
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 9px;
-  --radius-xl: 11px;
+  /* ---------- 圆角：主界面语义令牌 ----------
+   * 主界面只允许：结构面 0 / 控件 6 / 容器 12 / 胶囊 999，窗口外壳 14。
+   * 4px 仅给纸面内部小标签、键帽等微件；D 方案纸面仍可覆盖旧别名。
+   * 页面和公共组件必须引用语义令牌，不要再写 3/5/7/8/9/10/11/16px 等硬编码。 */
+  --radius-none: 0;
+  --radius-micro: 4px;
+  --radius-control: 6px;
+  --radius-panel: 12px;
+  --radius-window: 14px;
   --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  /* 旧名兼容映射（迁移期保留，页面迁移完成后删除；不要再新增引用） */
+  --radius-xs: var(--radius-micro);
+  --radius-sm: var(--radius-micro);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-control);
+  --radius-xl: var(--radius-panel);
 
   --font-size-xs: 11px;
   --font-size-sm: 12px;
@@ -224,15 +236,14 @@
   --spec-attention: var(--color-spec-attention);
 
   /* 兼容：尺寸与布局 */
-  --radius: var(--radius-md);
+  --radius: var(--radius-control);
   --titlebar-h: 46px;
   --statusbar-h: 26px;
   --sidebar-w: 208px;
   --sidebar-w-mini: 56px;
   --shell-pad: 6px;
   --shell-gap: 8px;
-  --radius-card: 12px;
-  --radius-window: 14px;
+  --radius-card: var(--radius-panel);
   --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: Consolas, 'Courier New', monospace;
 }
@@ -388,8 +399,10 @@
   --el-bg-color-page: var(--color-bg);
   --el-bg-color-overlay: var(--color-surface);
 
-  --el-border-radius-base: var(--radius-sm);
-  --el-border-radius-small: var(--radius-xs);
+  --el-border-radius-base: var(--radius-control);
+  --el-border-radius-small: var(--radius-micro);
+  --el-border-radius-round: var(--radius-pill);
+  --el-border-radius-circle: 100%;
   --el-font-size-base: var(--font-size-md);
   --el-font-family: var(--font-ui);
   --el-box-shadow-light: var(--shadow-md);

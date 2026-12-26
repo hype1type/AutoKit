@@ -741,7 +741,7 @@ onMounted(async () => {
   gap: 9px;
   padding: 8px 9px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   text-align: left;
   color: var(--color-text-secondary);
@@ -770,7 +770,7 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
@@ -861,7 +861,7 @@ onMounted(async () => {
   height: 32px;
   padding: 0 9px;
   border: 1px solid var(--color-border);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-faint);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -892,7 +892,7 @@ onMounted(async () => {
   height: 32px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 12px;
@@ -970,7 +970,7 @@ onMounted(async () => {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-faint);
   cursor: pointer;
@@ -1040,7 +1040,7 @@ html.is-android .nav-item {
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 html.is-android .nav-item + .nav-item {
   margin-top: 0;
@@ -1048,7 +1048,7 @@ html.is-android .nav-item + .nav-item {
 html.is-android .nav-ico {
   width: 22px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
 }
 html.is-android .nav-text {
   flex-direction: row;

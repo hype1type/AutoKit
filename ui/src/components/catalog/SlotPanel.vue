@@ -477,7 +477,7 @@ html.is-android .vtabs {
   align-items: center;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   font-size: 12px;
   color: var(--color-text-muted);

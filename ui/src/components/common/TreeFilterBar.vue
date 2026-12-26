@@ -70,7 +70,7 @@ const emit = defineEmits<{
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   font-size: 13px;

@@ -210,7 +210,7 @@ function openTool(tool: ToolDef) {
   height: 28px;
   flex: none;
   display: block;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .brand-copy {
@@ -241,7 +241,7 @@ function openTool(tool: ToolDef) {
   margin-left: auto;
   flex: none;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-mark);
   font-size: 9.5px;
@@ -279,7 +279,7 @@ function openTool(tool: ToolDef) {
 
 .nav::-webkit-scrollbar-thumb {
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background-clip: content-box;
   background-color: var(--color-sidebar-scroll);
 }
@@ -329,7 +329,7 @@ function openTool(tool: ToolDef) {
   gap: 0;
   height: 32px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .footer .item.on {

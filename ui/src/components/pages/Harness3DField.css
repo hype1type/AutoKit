@@ -32,7 +32,7 @@
 .doc-icon {
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -126,7 +126,7 @@
   right: 8px;
   bottom: 0;
   height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--radius-micro) var(--radius-micro) 0 0;
   background: var(--color-accent);
 }
 
@@ -297,7 +297,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   font-size: 10px;
   font-weight: 600;
   background: var(--color-chip-bg);

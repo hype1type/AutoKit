@@ -401,7 +401,7 @@ function onKindPick(event: Event): void {
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   flex: 0 0 auto;
 }
@@ -409,7 +409,7 @@ function onKindPick(event: Event): void {
   height: 21px;
   padding: 0 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   font-size: 10.5px;
@@ -429,7 +429,7 @@ function onKindPick(event: Event): void {
   height: 25px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 10.5px;
@@ -468,7 +468,7 @@ function onKindPick(event: Event): void {
   max-width: 98px;
   padding: 0 5px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font-size: 10.5px;

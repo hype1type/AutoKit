@@ -239,7 +239,7 @@ async function save(): Promise<void> {
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   border: 1px solid var(--border, #c8d0de);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   box-shadow: 0 18px 48px rgba(10, 18, 35, 0.24);
   overflow: hidden;
 }
@@ -306,7 +306,7 @@ async function save(): Promise<void> {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border, #c8d0de);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--input-bg, #fff);
   color: inherit;
   font-size: 12px;
@@ -323,7 +323,7 @@ async function save(): Promise<void> {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border, #c8d0de);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel-soft, #f4f7fc);
   color: inherit;
   font-size: 12px;
@@ -348,7 +348,7 @@ async function save(): Promise<void> {
   width: 26px;
   height: 26px;
   border: 1px solid var(--border, #c8d0de);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--danger, #d93b30);
   cursor: pointer;
@@ -357,7 +357,7 @@ async function save(): Promise<void> {
   margin: 0;
   padding: 12px;
   border: 1px dashed var(--border, #c8d0de);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--muted, #6b7280);
 }
@@ -378,7 +378,7 @@ async function save(): Promise<void> {
   height: 32px;
   padding: 0 14px;
   border: 1px solid var(--border, #c8d0de);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: inherit;
   font-size: 12px;

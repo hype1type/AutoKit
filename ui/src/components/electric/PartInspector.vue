@@ -263,7 +263,7 @@ const fits = computed<string>({
   flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 
@@ -290,7 +290,7 @@ const fits = computed<string>({
   align-items: center;
   height: 19px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   font-size: 10.5px;
   font-weight: 650;
 }
@@ -320,7 +320,7 @@ const fits = computed<string>({
   align-items: center;
   height: 19px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   font-size: 10px;
   font-weight: 600;
 }
@@ -340,7 +340,7 @@ const fits = computed<string>({
   height: 19px;
   padding: 0 6px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--panel);
   color: var(--muted);
   font-size: 10px;
@@ -362,7 +362,7 @@ const fits = computed<string>({
   height: 22px;
   padding: 0 7px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--muted);
   font: inherit;
@@ -497,7 +497,7 @@ const fits = computed<string>({
   margin: 8px 0 0;
   padding: 7px 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel-2);
   font-size: 10.5px;
   line-height: 1.5;

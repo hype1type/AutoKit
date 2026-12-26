@@ -94,7 +94,7 @@ function countOf(kind: string): number {
 <style scoped>
 .relations {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 9px);
+  border-radius: var(--radius-panel);
   background: var(--panel-2);
   padding: 10px;
 }
@@ -126,7 +126,7 @@ function countOf(kind: string): number {
   margin-bottom: 8px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
 }
 
 .tab {
@@ -134,7 +134,7 @@ function countOf(kind: string): number {
   min-width: 0;
   height: 25px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -180,7 +180,7 @@ function countOf(kind: string): number {
   width: 100%;
   padding: 5px 7px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   text-align: left;
   font: inherit;
@@ -230,7 +230,7 @@ function countOf(kind: string): number {
 .rel-empty {
   padding: 16px 8px;
   border: 1px dashed var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   text-align: center;
   font-size: 10.5px;
   line-height: 1.6;

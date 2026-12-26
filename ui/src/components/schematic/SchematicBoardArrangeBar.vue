@@ -39,7 +39,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 4px;
   padding: 4px 7px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border, #3a4655);
   background: color-mix(in srgb, var(--panel, #1e242c) 94%, transparent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
@@ -61,7 +61,7 @@ const emit = defineEmits<{
 .ab-btn {
   height: 23px;
   padding: 0 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text, #dce3ec);

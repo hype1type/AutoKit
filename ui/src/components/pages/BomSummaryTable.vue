@@ -48,7 +48,7 @@ const props = defineProps<{
   display: flex;
   flex-direction: column;
   border: 1px solid var(--b-line, var(--border));
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   overflow-x: auto;
   overflow-y: hidden;
   min-width: 0;
@@ -132,7 +132,7 @@ const props = defineProps<{
   font-size: inherit;
   line-height: 1.2;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   color: var(--muted);
   background: var(--b-chip-bg, var(--row-hover));
   white-space: nowrap;

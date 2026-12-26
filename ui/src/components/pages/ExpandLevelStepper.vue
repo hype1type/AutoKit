@@ -101,7 +101,7 @@ function levelTitle(value: number): string {
   gap: 7px;
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--color-border-subtle, #e6e8ee);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-subtle, #f8f9fb);
 }
 

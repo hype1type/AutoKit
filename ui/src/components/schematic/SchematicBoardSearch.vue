@@ -135,7 +135,7 @@ defineExpose({ focus })
   height: 28px;
   padding: 0 7px;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--panel, #fff) 94%, transparent);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
@@ -164,7 +164,7 @@ defineExpose({ focus })
   flex: 0 0 auto;
   padding: 1px 4px;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--faint, #98a2b3);
   font-size: 9px;
   font-family: var(--font-mono, monospace);
@@ -186,7 +186,7 @@ defineExpose({ focus })
   max-height: 264px;
   overflow: auto;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
   padding: 3px;
@@ -198,7 +198,7 @@ defineExpose({ focus })
   width: 100%;
   padding: 5px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   text-align: left;
@@ -212,7 +212,7 @@ defineExpose({ focus })
 .hit-kind {
   flex: 0 0 auto;
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, #eef2f8);
   color: var(--muted, #7a8599);
   font-size: 9px;

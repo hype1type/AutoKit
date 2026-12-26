@@ -31,7 +31,7 @@
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--dw-warn-border);
   background: var(--dw-warn-soft);
   color: var(--dw-warn);
@@ -43,7 +43,7 @@
 .paper-empty-box {
   flex: 1;
   border: 1px dashed var(--dw-line);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--dw-panel-2);
 }
 
@@ -91,7 +91,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-accent-soft);
   border: 1px solid var(--dw-accent-border);
   color: var(--dw-accent-ink);
@@ -211,7 +211,7 @@
   max-width: 132px;
   padding: 0 5px;
   border: 1px solid var(--dw-line);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel);
   font-size: 9.4px;
   color: var(--dw-text2);
@@ -270,7 +270,7 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--dw-accent-border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--dw-accent-soft);
   color: var(--dw-accent-ink);
   font-family: var(--dw-mono);
@@ -322,7 +322,7 @@
   min-height: 32px;
   padding: 7px 9px;
   border: 1px solid var(--dw-line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-2);
   font-size: 11.5px;
   line-height: 1.65;
@@ -411,7 +411,7 @@
   min-height: 30px;
   height: 30px;
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel);
   box-shadow: 0 0 0 1px var(--dw-line) inset;
   font-size: 11px;
@@ -433,7 +433,7 @@
 .sheet-body :deep(.el-textarea__inner) {
   min-height: 64px;
   padding: 7px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel);
   box-shadow: 0 0 0 1px var(--dw-line) inset;
   font-size: 11px;
@@ -448,7 +448,7 @@
 .sheet-body :deep(.el-button) {
   height: 26px;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   font-size: 10px;
   border-color: var(--dw-line);
   background: var(--dw-panel);
@@ -471,7 +471,7 @@
   padding: 4px;
   gap: 3px;
   border: 1px solid var(--dw-line);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-2);
 }
 
@@ -479,7 +479,7 @@
 .sheet-body :deep(.thumb-empty) {
   width: 108px;
   height: 78px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-3);
 }
 
@@ -520,7 +520,7 @@
   height: 22px;
   padding: 0 7px;
   border: 1px solid var(--dw-line);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-2);
   color: var(--dw-muted);
   font-size: 8.8px;
@@ -547,7 +547,7 @@
   margin-top: 2px;
   overflow: hidden;
   border: 1px solid var(--dw-line);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel);
 }
 
@@ -581,7 +581,7 @@
 .paper-table :deep(.table-head .el-button) {
   height: 22px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border-color: var(--dw-line);
   background: var(--dw-panel);
   font-size: 8.8px;

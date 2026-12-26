@@ -103,7 +103,7 @@ function isDangling(item: MateRow): boolean {
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--panel);
   overflow: hidden;
 }
@@ -172,7 +172,7 @@ function isDangling(item: MateRow): boolean {
 .items .it {
   padding: 1px 6px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--row-hover);
   font-size: 11px;
   color: var(--muted);

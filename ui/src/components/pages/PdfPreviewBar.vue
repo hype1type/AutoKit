@@ -55,7 +55,7 @@ defineEmits<{
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-hud-bg);
   box-shadow: var(--shadow-overlay);
   transform: translateX(-50%);

@@ -142,7 +142,7 @@ const emit = defineEmits<{
   flex: none;
   padding: 2px;
   gap: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
 }
 
@@ -153,7 +153,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: none;
   font-size: 11.5px;
   color: var(--color-text-muted);
@@ -197,7 +197,7 @@ const emit = defineEmits<{
   gap: 8px;
   padding: 6px 10px 6px 9px;
   margin: 1px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: default;
   min-width: 0;
 }
@@ -258,7 +258,7 @@ const emit = defineEmits<{
   display: inline-grid;
   place-items: center;
   border: 1.3px solid var(--color-border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface);
   color: var(--color-text-on-accent);
   cursor: pointer;

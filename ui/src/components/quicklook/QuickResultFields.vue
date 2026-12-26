@@ -110,7 +110,7 @@ const columns = computed(() => {
   align-items: center;
   gap: 2px;
   padding: 7px 10px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--seg-bg);
   border: 1px solid var(--seg-bd);
   color: var(--seg-fg);
@@ -187,7 +187,7 @@ const columns = computed(() => {
 
 .field-group {
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
 }

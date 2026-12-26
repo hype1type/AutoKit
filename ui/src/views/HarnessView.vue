@@ -1200,7 +1200,7 @@ watch(
 .pin-viewbar .seg {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 

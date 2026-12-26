@@ -138,7 +138,7 @@ const emit = defineEmits<{
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -177,7 +177,7 @@ const emit = defineEmits<{
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -343,14 +343,14 @@ const emit = defineEmits<{
   font-weight: 600;
   font-size: 10.5px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
 
 .seg-table {
   border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 
@@ -418,7 +418,7 @@ const emit = defineEmits<{
 
 .note-item {
   padding: 7px 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   border: 1px solid var(--color-border-subtle);
   border-left: 3px solid var(--card-warn);
@@ -434,7 +434,7 @@ const emit = defineEmits<{
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-subtle);
 }
@@ -444,7 +444,7 @@ const emit = defineEmits<{
   color: var(--color-accent-soft-fg);
   background: var(--color-accent-soft);
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   word-break: break-all;
 }
 

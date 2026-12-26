@@ -155,7 +155,7 @@ defineExpose({
 /* 方案 B：单画布卡片（槽位页签在画布外面，不再自己画标题条） */
 .cell.bare {
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
   min-height: 0;
@@ -177,7 +177,7 @@ defineExpose({
 .bar {
   width: 3px;
   height: 13px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--border);
   flex: none;
 }
@@ -233,7 +233,7 @@ defineExpose({
   padding: 0 3px;
   font-size: 11px;
   line-height: 1;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);

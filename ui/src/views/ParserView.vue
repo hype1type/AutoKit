@@ -714,7 +714,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
 .p-title .ico {
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: grid;
   place-items: center;
   background: var(--color-accent-soft);

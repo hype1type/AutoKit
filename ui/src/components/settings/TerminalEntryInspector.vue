@@ -317,7 +317,7 @@ defineExpose({ commitAlias, focusCode })
   min-height: 28px;
   padding: 3px 6px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   transition: border-color 0.12s, box-shadow 0.12s;
 }
@@ -333,7 +333,7 @@ defineExpose({ commitAlias, focusCode })
   gap: 2px;
   height: 20px;
   padding: 0 2px 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: 11px;
@@ -347,7 +347,7 @@ defineExpose({ commitAlias, focusCode })
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: inherit;
   opacity: 0.65;

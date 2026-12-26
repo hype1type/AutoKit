@@ -253,7 +253,7 @@ async function remove(id: string) {
   height: 27px;
   padding: 0 9px;
   border: 1px solid var(--color-sidebar-sep);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-sidebar-fg);
   font-size: var(--font-size-sm);
@@ -287,7 +287,7 @@ async function remove(id: string) {
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-sidebar-active-bg);
   color: var(--color-sidebar-mark);
   font-size: 9px;
@@ -523,7 +523,7 @@ async function remove(id: string) {
 .pp-warn {
   margin-top: 6px;
   padding: 4px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--color-danger-soft);
   color: var(--color-danger);
   font-size: var(--font-size-xs);

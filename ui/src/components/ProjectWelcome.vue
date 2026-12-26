@@ -100,7 +100,7 @@ async function submit() {
   padding: 22px 24px 18px;
   background: var(--card-bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   box-shadow: var(--el-box-shadow-light);
 }
 
@@ -110,7 +110,7 @@ async function submit() {
   justify-content: center;
   width: 26px;
   height: 26px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-size: 12px;
@@ -176,7 +176,7 @@ h2 {
 
 .tips code {
   padding: 0 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--accent-soft);
   color: var(--accent-deep);
 }

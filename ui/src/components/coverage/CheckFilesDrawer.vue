@@ -122,7 +122,7 @@ function onOpen() {
 }
 
 :global(.check-files-dialog) {
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 :global(.check-files-dialog .el-dialog__header) {

@@ -270,7 +270,7 @@ onMounted(() => void app.boot())
 .ro-badge {
   flex: none;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.4px;
@@ -290,7 +290,7 @@ onMounted(() => void app.boot())
   border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
   background: var(--color-surface);
   color: var(--color-warning);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 2px 9px;
   font-size: 11.5px;
   cursor: pointer;

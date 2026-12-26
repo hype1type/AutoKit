@@ -79,7 +79,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 
 .section-card {
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
 }
@@ -123,7 +123,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
   width: 100%;
   padding: 8px 9px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
@@ -142,7 +142,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-usage-row .ty {
   flex: none;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: 10px;
@@ -179,7 +179,7 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .a-foot-note {
   padding: 8px 12px;
   border-top: 1px solid var(--color-border-lighter);
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 var(--radius-panel) var(--radius-panel);
   background: var(--color-surface-subtle);
   font-size: 10.5px;
   line-height: 1.55;

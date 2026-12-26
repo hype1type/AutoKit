@@ -47,7 +47,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
 <style scoped>
 .section-card {
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
 }
@@ -84,7 +84,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
   height: 20px;
   padding: 0 7px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   line-height: 1;
   white-space: nowrap;

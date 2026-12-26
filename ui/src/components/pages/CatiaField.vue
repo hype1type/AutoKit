@@ -406,7 +406,7 @@ async function run() {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   font-size: 12px;
   max-height: 160px;

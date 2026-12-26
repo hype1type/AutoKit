@@ -164,7 +164,7 @@ function pickSignal(name: string): void {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border, #d9dee5);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--panel, #fff);
   box-shadow: 0 6px 20px var(--shadow, rgba(31, 36, 48, 0.12));
   font-size: 12px;
@@ -207,7 +207,7 @@ function pickSignal(name: string): void {
   flex: 1;
   height: 26px;
   border: 1px solid var(--border, #d9dee5);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted, #6b7280);
   font: inherit;
@@ -227,7 +227,7 @@ function pickSignal(name: string): void {
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--border, #d9dee5);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #1f2430);
   font: inherit;
@@ -283,7 +283,7 @@ function pickSignal(name: string): void {
 .sw {
   width: 8px;
   height: 22px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   border: 1px solid rgba(0, 0, 0, 0.12);
 }
 

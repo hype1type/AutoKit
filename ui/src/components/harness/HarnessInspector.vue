@@ -278,7 +278,7 @@ function historyText(item: HarnessVersionInfo): string {
   width: 24px;
   height: 24px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 15px;
@@ -395,7 +395,7 @@ function historyText(item: HarnessVersionInfo): string {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   border-color: var(--color-border-subtle);
   font: inherit;
@@ -463,7 +463,7 @@ function historyText(item: HarnessVersionInfo): string {
 
 .calm.ok {
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-success-soft);
   color: var(--color-success);
 }
@@ -483,7 +483,7 @@ function historyText(item: HarnessVersionInfo): string {
   padding: 0 6px;
   margin: 0 -4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: 12px;
@@ -536,7 +536,7 @@ function historyText(item: HarnessVersionInfo): string {
   margin-top: 8px;
   height: 27px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   font: inherit;
   font-size: 11.5px;

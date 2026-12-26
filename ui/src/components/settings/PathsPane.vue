@@ -174,7 +174,7 @@ const emit = defineEmits<{
   gap: 8px;
   padding: 9px 11px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   font-size: 11.5px;
   line-height: 1.65;
@@ -203,7 +203,7 @@ const emit = defineEmits<{
 
 .notes code {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
   font-size: 11px;

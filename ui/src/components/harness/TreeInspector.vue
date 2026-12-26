@@ -372,7 +372,7 @@ function metersText(): string {
   font-size: 10px;
   color: var(--accent-deep);
   background: var(--accent-soft);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   padding: 1px 5px;
 }
 
@@ -455,7 +455,7 @@ function metersText(): string {
   padding: 6px 10px;
   font-size: 12.5px;
   background: var(--accent-soft);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 

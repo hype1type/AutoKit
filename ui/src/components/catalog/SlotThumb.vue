@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   cursor: pointer;
   transition:
@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
   width: 66px;
   height: 46px;
   flex: none;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--color-surface-muted);
   display: grid;

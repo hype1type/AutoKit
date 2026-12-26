@@ -85,7 +85,7 @@ textarea,
 .panel {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 /* 每个视图顶部那条工具栏（组件库按钮 + 分隔线 + 右侧提示） */
@@ -127,7 +127,7 @@ textarea,
 
 ::-webkit-scrollbar-thumb {
   background: var(--color-text-faint);
-  border-radius: 5px;
+  border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -159,6 +159,18 @@ textarea,
   padding-top: 8px;
 }
 
+.el-dialog {
+  --el-dialog-border-radius: var(--radius-panel);
+}
+
+.el-message-box {
+  --el-messagebox-border-radius: var(--radius-panel);
+}
+
+.el-popper.is-light {
+  --el-popper-border-radius: var(--radius-panel);
+}
+
 .el-table {
   --el-table-border-color: var(--color-border);
   --el-table-header-bg-color: var(--color-toolbar);
@@ -178,7 +190,7 @@ textarea,
   margin-top: 1px;
   padding: 0 6px;
   border: 1px solid currentColor;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -215,7 +227,7 @@ html.is-android select {
   min-height: 32px;
   padding-right: 26px !important;
   border: 1px solid var(--color-border) !important;
-  border-radius: 9px !important;
+  border-radius: var(--radius-control) !important;
   background-color: var(--color-surface) !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75l3.5-3.5' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
@@ -253,7 +265,7 @@ html.is-android[data-theme='dark'] select option {
 html.is-android .el-select__wrapper {
   min-height: 32px;
   padding: 2px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background-color: var(--color-surface);
   box-shadow:
     0 0 0 1px var(--color-border) inset,
@@ -292,7 +304,7 @@ html.is-android .el-select-dropdown__item.is-selected {
   font-weight: 600;
 }
 html.is-android .el-popper.is-light {
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   border-color: var(--color-border);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
 }
@@ -309,7 +321,7 @@ html.is-android .asel-panel {
   box-sizing: border-box;
   padding: 4px;
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
@@ -329,7 +341,7 @@ html.is-android .asel-item {
   min-height: 38px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text);
   font: inherit;

@@ -202,7 +202,7 @@ const availableSeries = computed(
 .dot {
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   flex: none;
   background: var(--muted);
 }

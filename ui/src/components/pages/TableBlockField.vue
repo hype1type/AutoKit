@@ -150,7 +150,7 @@ const viewKey = computed(() => `${props.pageName}#${props.block.键}`)
 <style scoped>
 .table-block {
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-panel);
   padding: 6px 8px;
   overflow-x: auto;
 }

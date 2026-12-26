@@ -190,7 +190,7 @@ onBeforeUnmount(cancelDrawing)
   aspect-ratio: 1;
   background: var(--color-surface);
   color: var(--color-text);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   touch-action: none;
   user-select: none;
   cursor: crosshair;

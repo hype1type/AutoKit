@@ -234,7 +234,7 @@ function onKeydown(event: KeyboardEvent) {
     'kind line line';
   gap: 2px 8px;
   padding: 5px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -246,7 +246,7 @@ function onKeydown(event: KeyboardEvent) {
   grid-area: kind;
   font-size: 10px;
   color: var(--text-on-accent);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   text-align: center;
   padding: 1px 0;
   height: 16px;

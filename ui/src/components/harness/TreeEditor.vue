@@ -642,7 +642,7 @@ html.is-android .hsplit {
   content: '';
   width: 34px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: var(--border);
 }
 

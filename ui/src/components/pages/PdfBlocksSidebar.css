@@ -93,7 +93,7 @@
 .icon-btn {
   width: 26px;
   height: 26px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--line);
   background: #fff;
   color: var(--muted);
@@ -119,7 +119,7 @@
   margin-top: 8px;
   padding: 6px 7px;
   border: 1px solid var(--line-soft);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--panel-2);
   font-size: 9.4px;
   color: var(--muted);
@@ -151,7 +151,7 @@
 
 .stat-card {
   border: 1px solid var(--line-soft);
-  border-radius: 4px;
+  border-radius: var(--radius-panel);
   padding: 6px 8px 5px;
   background: var(--panel-2);
 }
@@ -191,14 +191,14 @@
   padding: 2px;
   background: var(--panel-3);
   border: 1px solid var(--line-soft);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .filter-tabs button {
   flex: 1;
   height: 25px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: var(--muted);
   font-size: 9.5px;
@@ -289,7 +289,7 @@
   cursor: pointer;
   min-width: 0;
   padding: 6px 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   transition: background 0.1s, border-color 0.1s;
 }
@@ -309,7 +309,7 @@
   width: 15px;
   height: 15px;
   border: 1.5px solid #c2cbda;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: #fff;
   margin: 0 1px 0 0;
   flex: none;
@@ -347,7 +347,7 @@
 .row-ico {
   width: 21px;
   height: 21px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   display: grid;
   place-items: center;
   font-family: var(--mono);
@@ -426,7 +426,7 @@
   color: var(--warn);
   background: var(--warn-soft);
   border: 1px solid var(--warn-border);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   height: 17px;
   padding: 0 4px;
   display: inline-flex;
@@ -456,7 +456,7 @@
   height: 24px;
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text2);
   font-size: 9.5px;

@@ -11,7 +11,7 @@
   position: relative;
   min-width: 0;
   padding: 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-panel);
   border: 1px solid transparent;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
@@ -33,7 +33,7 @@
   content: '';
   position: absolute;
   inset: 0 5px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   background: transparent;
 }
 
@@ -117,7 +117,7 @@
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-accent-soft);
   color: var(--dw-accent-ink);
   border: 1px solid var(--dw-accent-border);
@@ -181,7 +181,7 @@
 .att-act {
   margin-left: auto;
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--dw-panel-3);
   border: 1px solid var(--dw-line-soft);
   color: var(--dw-text2);
@@ -262,7 +262,7 @@
   height: 30px;
   margin-top: 10px;
   border: 1px dashed var(--dw-line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--dw-muted);
   font-size: 10px;
@@ -300,7 +300,7 @@
   margin-top: 12px;
   padding: 8px;
   border: 1px solid var(--dw-line);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--dw-panel);
   cursor: pointer;
   transition: border-color 0.12s, box-shadow 0.12s;
@@ -339,7 +339,7 @@
 
 .tblock-tag {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--dw-teal-soft);
   color: var(--dw-teal);
   border: 1px solid var(--dw-teal-border);
@@ -361,7 +361,7 @@
   height: 22px;
   padding: 0 7px;
   border: 1px solid var(--dw-line);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--dw-panel-2);
   color: var(--dw-text2);
   font-size: 9px;
@@ -381,7 +381,7 @@
 .tblock-grid {
   margin-top: 7px;
   border: 1px solid var(--dw-line-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
   display: grid;
 }
@@ -420,7 +420,7 @@
   margin-top: 7px;
   padding: 12px 6px;
   border: 1px dashed var(--dw-line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   text-align: center;
   font-size: 9.5px;
   color: var(--dw-faint);

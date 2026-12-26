@@ -231,7 +231,7 @@ watch(
   height: 64vh;
   min-height: 420px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--panel);
 }
@@ -267,7 +267,7 @@ watch(
   padding: 8px 10px;
   text-align: left;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--text);
   cursor: pointer;
@@ -293,7 +293,7 @@ watch(
 
 .tag.latest {
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-size: 10px;
@@ -338,7 +338,7 @@ watch(
   gap: 2px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-panel);
   background: var(--toolbar-bg);
 }
 

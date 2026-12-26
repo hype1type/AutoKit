@@ -81,14 +81,14 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel-alt, var(--bg));
 }
 .pg-btn {
   height: 22px;
   padding: 0 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted, #6b7280);
   font-size: 11px;
@@ -134,7 +134,7 @@ function refText(item: ReturnType<typeof refsForPage>[number]): string {
   height: 20px;
   padding: 0 6px;
   border: 1px solid var(--border, #d1d5db);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--panel, #fff);
   color: var(--text, #1f2937);
   font-size: 10px;

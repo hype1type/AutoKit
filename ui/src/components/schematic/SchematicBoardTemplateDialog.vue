@@ -171,7 +171,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--panel, #fff);
   color: var(--text, #1c2430);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
@@ -213,7 +213,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   height: 29px;
   padding: 0 9px;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, #f6f8fb);
   color: var(--text, #1c2430);
   font-size: 11.5px;
@@ -225,7 +225,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 }
 .tpl-error {
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, #c0392b 12%, transparent);
   color: #c0392b;
   font-size: 10.5px;
@@ -236,7 +236,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   max-height: 360px;
   overflow: auto;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   padding: 4px;
 }
 .tpl-empty {
@@ -249,7 +249,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   align-items: center;
   gap: 7px;
   padding: 6px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 .tpl-row:hover {
   background: var(--color-surface-subtle, #f6f8fb);
@@ -286,7 +286,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   height: 27px;
   padding: 0 9px;
   border: 1px solid var(--border, #d0d7e2);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, #f6f8fb);
   color: var(--text, #1c2430);
   font-size: 10.5px;

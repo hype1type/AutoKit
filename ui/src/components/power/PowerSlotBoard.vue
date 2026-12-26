@@ -355,7 +355,7 @@ function createInCell(boxId: string, slot: number): void {
 .dot {
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--radius-micro);
   display: inline-block;
 }
 
@@ -368,7 +368,7 @@ function createInCell(boxId: string, slot: number): void {
 .sb-manage {
   height: 26px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
@@ -394,7 +394,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-box {
   border: 1px solid var(--pw-line);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   padding: 9px 10px 10px;
   display: flex;
@@ -415,7 +415,7 @@ function createInCell(boxId: string, slot: number): void {
   font-weight: 700;
   color: var(--pw-accent-ink);
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--pw-accent-soft);
   border: 1px solid var(--pw-accent-border);
 }
@@ -430,7 +430,7 @@ function createInCell(boxId: string, slot: number): void {
   font-size: 10px;
   color: var(--pw-muted);
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--pw-line-soft);
   background: var(--color-surface);
   white-space: nowrap;
@@ -456,7 +456,7 @@ function createInCell(boxId: string, slot: number): void {
 
 .sb-cell {
   min-height: 54px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   padding: 5px 6px;
@@ -512,7 +512,7 @@ function createInCell(boxId: string, slot: number): void {
   gap: 2px;
   padding: 1px 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: transparent;
   font-size: 10px;
   color: var(--pw-faint);
@@ -550,7 +550,7 @@ function createInCell(boxId: string, slot: number): void {
   align-items: flex-start;
   gap: 1px;
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   border: 1px solid transparent;
   background: transparent;
   cursor: pointer;
@@ -615,7 +615,7 @@ function createInCell(boxId: string, slot: number): void {
   gap: 5px;
   height: 24px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
@@ -655,7 +655,7 @@ function createInCell(boxId: string, slot: number): void {
 .sb-empty-all {
   padding: 13px 12px;
   border: 1px dashed var(--pw-line);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   color: var(--pw-muted);
   font-size: 11.5px;
   line-height: 1.7;

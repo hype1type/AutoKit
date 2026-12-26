@@ -288,7 +288,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--color-border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
@@ -341,7 +341,7 @@ div.ready-card {
 
 .section-card {
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
 }
@@ -378,7 +378,7 @@ div.ready-card {
   height: 20px;
   padding: 0 7px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   line-height: 1;
   white-space: nowrap;
@@ -438,7 +438,7 @@ div.ready-card {
   height: 31px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
@@ -475,7 +475,7 @@ div.ready-card {
   align-items: flex-start;
   padding: 9px 11px;
   border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: 11.5px;
@@ -508,7 +508,7 @@ div.ready-card {
   gap: 9px;
   padding: 8px 9px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: inherit;
   font: inherit;
@@ -525,7 +525,7 @@ div.ready-card {
 .a-conn .harness {
   flex: none;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-fg);
   font-size: 10px;

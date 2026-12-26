@@ -287,7 +287,7 @@ onMounted(() => {
   gap: 3px;
   padding: 9px 11px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-muted);
   text-align: left;
@@ -323,13 +323,13 @@ onMounted(() => {
 .theme-switch {
   display: inline-flex;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-muted);
 }
 
 .theme-switch button {
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 4px 9px;
   background: transparent;
   color: var(--color-text-muted);
@@ -395,7 +395,7 @@ onMounted(() => {
   width: 20px;
   height: 20px;
   border: 1px solid var(--color-border-strong);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 

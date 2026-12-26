@@ -287,7 +287,7 @@ function addFeed(box: BoxRow, index: number): void {
 .add-btn {
   height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
@@ -317,7 +317,7 @@ function addFeed(box: BoxRow, index: number): void {
   gap: 7px;
   padding: 8px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
 }
 
@@ -341,7 +341,7 @@ function addFeed(box: BoxRow, index: number): void {
 .feed-add {
   height: 24px;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
@@ -384,14 +384,14 @@ function addFeed(box: BoxRow, index: number): void {
 .feed-empty {
   padding: 6px 8px;
   border: 1px dashed var(--color-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--color-text-faint);
   font-size: 10.5px;
 }
 
 .box-card :deep(.el-input__wrapper),
 .box-card :deep(.el-select__wrapper) {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   min-height: 27px;
   font-size: 11.5px;
 }
@@ -412,7 +412,7 @@ function addFeed(box: BoxRow, index: number): void {
 .feed-del {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text-faint);
@@ -430,7 +430,7 @@ function addFeed(box: BoxRow, index: number): void {
 .dlg-empty {
   padding: 20px 14px;
   border: 1px dashed var(--color-border);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: 11.5px;

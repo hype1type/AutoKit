@@ -351,7 +351,7 @@ td.cell-warn {
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 9.5px;
   font-weight: 700;
   font-style: normal;

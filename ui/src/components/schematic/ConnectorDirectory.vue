@@ -165,7 +165,7 @@ function dots(item: ConnectorOutlineRow): string[] {
 .dir-sum {
   padding: 5px 7px;
   border: 1px solid var(--color-border-soft, var(--border));
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
 }
 .dir-sum b {
@@ -193,7 +193,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
 }
 .dir-search:focus-within {
@@ -230,7 +230,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--panel);
   color: var(--muted);
   font-size: 10px;
@@ -268,7 +268,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   width: 100%;
   text-align: left;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   padding: 8px 9px 7px 11px;
   cursor: pointer;
@@ -292,7 +292,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   top: 9px;
   bottom: 9px;
   width: 2.5px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0 var(--radius-micro) var(--radius-micro) 0;
   background: var(--accent);
 }
 .item-top {
@@ -313,7 +313,7 @@ function dots(item: ConnectorOutlineRow): string[] {
   align-items: center;
   height: 17px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   font-size: 9px;
   font-weight: 600;
   line-height: 1;
@@ -375,13 +375,13 @@ function dots(item: ConnectorOutlineRow): string[] {
 .meter-track {
   flex: 1 1 auto;
   height: 3px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted, var(--border));
   overflow: hidden;
 }
 .meter-fill {
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
 }
 .meter-text {

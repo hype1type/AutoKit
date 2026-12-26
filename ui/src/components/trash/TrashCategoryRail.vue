@@ -108,7 +108,7 @@ const ICONS: Record<TrashTab, Component> = {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
   box-shadow: var(--shadow-sm);
 }
@@ -152,7 +152,7 @@ const ICONS: Record<TrashTab, Component> = {
   height: 30px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
@@ -226,7 +226,7 @@ const ICONS: Record<TrashTab, Component> = {
   gap: 7px;
   padding: 9px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   font-size: 10.5px;

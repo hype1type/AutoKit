@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   transition: border-color 0.12s;
 }
@@ -247,7 +247,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   padding: 1px 5px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--bg);
   color: var(--muted);
   font-family: var(--font-mono);
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
   max-height: min(440px, calc(100vh - 120px));
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   background: var(--panel);
   box-shadow: var(--shadow-lg, 0 12px 34px rgba(31, 36, 48, 0.16));
   z-index: 40;
@@ -304,7 +304,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   min-width: 44px;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   text-align: center;
   font-size: 10.5px;
   font-weight: 600;

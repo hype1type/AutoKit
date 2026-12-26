@@ -208,7 +208,7 @@ function barColor(tone: string): string {
   gap: 14px;
   padding: 12px 14px;
   border: 1px solid var(--card-bg-warn);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--card-bg-warn);
 }
 
@@ -271,7 +271,7 @@ function barColor(tone: string): string {
 .prog .p {
   padding: 9px 11px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--panel);
 }
 
@@ -312,7 +312,7 @@ function barColor(tone: string): string {
 .bar {
   height: 5px;
   margin-top: 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--row-hover);
   overflow: hidden;
 }
@@ -338,7 +338,7 @@ function barColor(tone: string): string {
 
 .todo {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--panel);
 }

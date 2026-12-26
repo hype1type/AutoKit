@@ -624,7 +624,7 @@ watch(
   height: 29px;
   padding: 0 11px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -643,7 +643,7 @@ watch(
   height: 25px;
   padding: 0 9px;
   font-size: 11.5px;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
 }
 
 .btn.primary {
@@ -698,7 +698,7 @@ watch(
   height: 20px;
   padding: 0 7px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   line-height: 1;
   white-space: nowrap;
@@ -763,7 +763,7 @@ watch(
   margin-bottom: -1px;
   border: none;
   border-bottom: 2px solid transparent;
-  border-radius: 7px 7px 0 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
   background: transparent;
   color: var(--color-text-muted);
   font-size: 12px;
@@ -785,7 +785,7 @@ watch(
 
 .sa-tab .cnt {
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: 10px;
@@ -820,7 +820,7 @@ watch(
   align-items: flex-start;
   padding: 9px 11px;
   border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: 11.5px;

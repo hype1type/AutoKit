@@ -39,7 +39,7 @@ defineProps<{
 .group {
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
@@ -58,7 +58,7 @@ defineProps<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft-subtle);
   color: var(--color-accent);
 }
@@ -115,7 +115,7 @@ defineProps<{
 
 .foot :deep(code) {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-micro);
   background: var(--color-surface-muted);
   font-family: var(--font-mono);
   font-size: 11px;

@@ -163,7 +163,7 @@ function onInput(event: Event) {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-sm);
 }
 
@@ -245,7 +245,7 @@ function onInput(event: Event) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
   font-size: 11.5px;
@@ -354,7 +354,7 @@ function onInput(event: Event) {
   top: 8px;
   bottom: 8px;
   width: 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent);
 }
 

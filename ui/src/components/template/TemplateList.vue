@@ -318,7 +318,7 @@ function rowGlyph(meta: TemplateMeta): string {
   display: grid;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--dw-muted);
 }

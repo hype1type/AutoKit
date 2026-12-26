@@ -47,14 +47,14 @@
 }
 
 .pw-search :deep(.el-input__wrapper) {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   min-height: 29px;
 }
 
 .pw-add {
   height: 29px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-text2);
@@ -83,7 +83,7 @@
 .pw-chip {
   height: 24px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--pw-line);
   background: var(--color-surface);
   color: var(--pw-muted);
@@ -161,7 +161,7 @@
   margin-bottom: 4px;
   background: var(--color-surface);
   border: 1px solid var(--pw-line-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   min-width: 0;
@@ -213,7 +213,7 @@
 .pw-code-badge {
   width: 29px;
   height: 29px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   display: grid;
   place-items: center;
   flex: none;
@@ -306,7 +306,7 @@
 
 .pw-meter .track {
   height: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--pw-panel-3);
   overflow: hidden;
   margin-top: 3px;
@@ -315,7 +315,7 @@
 .pw-meter .track i {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--pw-ok);
 }
 
@@ -347,7 +347,7 @@
   justify-content: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   line-height: 1;
   border: 1px solid transparent;
@@ -389,7 +389,7 @@
   font-size: 11.5px;
   line-height: 1.7;
   border: 1px dashed var(--pw-line);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   background: var(--color-surface-subtle);
 }
 

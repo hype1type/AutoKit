@@ -366,7 +366,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
   height: 26px;
   padding: 0 9px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;
@@ -408,7 +408,7 @@ const moreActions = computed<ToolbarAction[]>(() => {
   max-width: 110px;
   padding: 0 6px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-surface-subtle, var(--bg));
   color: var(--text);
   font: inherit;
@@ -471,7 +471,7 @@ html.is-android .board-toolbar.is-touch .tb-btn {
   height: 36px;
   padding: 0 13px;
   border: 1px solid var(--color-border, var(--border));
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--color-surface, var(--panel, #fff));
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   color: var(--color-text, var(--text));
@@ -504,7 +504,7 @@ html.is-android .board-toolbar.is-touch .tb-select {
   max-width: 132px;
   padding-right: 26px !important;
   border: 1px solid var(--color-border, var(--border));
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background-color: var(--color-surface, var(--panel, #fff));
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   color: var(--color-text, var(--text));

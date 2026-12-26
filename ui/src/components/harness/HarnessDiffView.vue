@@ -219,7 +219,7 @@ const removedGroups = computed(() => buildGroups('del'))
   display: inline-flex;
   align-items: center;
   padding: 0 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   font-weight: 600;
   line-height: 19px;
   white-space: nowrap;
@@ -257,7 +257,7 @@ const removedGroups = computed(() => buildGroups('del'))
 .same-box {
   padding: 18px;
   border: 1px dashed var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-panel);
   text-align: center;
   font-size: 12.5px;
   color: var(--ok);
@@ -273,7 +273,7 @@ const removedGroups = computed(() => buildGroups('del'))
 .diff-col {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--panel);
 }
@@ -358,7 +358,7 @@ const removedGroups = computed(() => buildGroups('del'))
   min-width: 0;
   padding: 7px 8px;
   border-left: 3px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-panel);
 }
 
 .diff-col.add .diff-card {
@@ -382,7 +382,7 @@ const removedGroups = computed(() => buildGroups('del'))
 .badge {
   flex: 0 0 auto;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 17px;
@@ -441,7 +441,7 @@ const removedGroups = computed(() => buildGroups('del'))
 
 .f-val {
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   word-break: break-all;
 }
 

@@ -528,7 +528,7 @@ async function submit(): Promise<void> {
   flex: none;
   padding: 0 4px;
   border: 1px solid var(--color-accent-border);
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: var(--accent-soft);
   color: var(--color-accent-soft-fg);
   font-family: var(--font-mono);
