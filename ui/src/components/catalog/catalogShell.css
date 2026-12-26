@@ -292,3 +292,70 @@ html.is-android .catalog-search {
 .fill {
   flex: 1;
 }
+
+/* 竖屏平板：目录/详情改为覆盖在画布上的侧抽屉，不再挤压中间图片区。 */
+@media (max-width: 900px) {
+  .b-body {
+    position: relative;
+  }
+
+  .b-left,
+  .b-right {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 20;
+    width: min(300px, 82vw);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .b-left {
+    left: 0;
+  }
+
+  .b-right {
+    right: 0;
+  }
+}
+
+/* Android 平板触控按钮放大。 */
+html.is-android .topbar .el-button,
+html.is-android .topbar .pane-toggle {
+  height: 36px;
+}
+
+/* 竖屏平板：顶栏折成两行，标题和操作按钮一行，搜索框独占下一行。 */
+@media (max-width: 900px) {
+  html.is-android .topbar {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 6px 10px;
+  }
+
+  html.is-android .topbar > .fill {
+    display: none;
+  }
+
+  html.is-android .topbar > .page-title {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  html.is-android .topbar > .page-title span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html.is-android .topbar > .catalog-search {
+    order: 5;
+    flex: 1 1 100%;
+    width: auto;
+    max-width: none;
+  }
+
+  html.is-android .more-menu {
+    top: calc(100% + 4px);
+  }
+}

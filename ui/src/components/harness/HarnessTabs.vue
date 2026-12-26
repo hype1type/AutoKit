@@ -115,4 +115,14 @@ const emit = defineEmits<{ pick: [id: string] }>()
   background: var(--card-bg-error);
   color: var(--danger);
 }
+
+html.is-android .tabs {
+  flex-basis: 44px;
+  padding: 0 6px;
+}
+
+html.is-android .tab {
+  padding: 0 13px;
+  font-size: var(--font-size-md);
+}
 </style>

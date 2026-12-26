@@ -397,3 +397,22 @@
   color: var(--pw-muted);
   font-weight: var(--font-weight-semibold);
 }
+
+/* Android 平板：列表头允许换行，搜索框按可用宽度收缩；按钮放大到触控尺寸。 */
+html.is-android .pw-main-head {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 10px 6px;
+}
+
+html.is-android .pw-search {
+  flex: 1 1 150px;
+  width: auto;
+  min-width: 120px;
+}
+
+html.is-android .pw-add {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--font-size-md);
+}

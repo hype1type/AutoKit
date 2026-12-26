@@ -65,6 +65,7 @@ import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
 import { metersText } from '../ui/harnessWire'
 import { signalUsageOf } from '../ui/signalRules'
+import { isAndroidClient } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
@@ -136,8 +137,8 @@ const editIndex = ref(-1)
 const showConnector = ref(false)
 /** 整束版本历史弹窗。 */
 const showHistory = ref(false)
-/** 检查器收起（把 304px 还给表格）；展开入口是右边缘那条窄轨。 */
-const inspFold = ref(false)
+/** 检查器收起（把 304px 还给表格）；展开入口是右边缘那条窄轨。Android 默认收起。 */
+const inspFold = ref(isAndroidClient())
 
 /** 检查器右栏那几条历史摘要（完整列表 / 对比 / 恢复在弹窗里）。 */
 const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory.value)
@@ -1232,5 +1233,24 @@ watch(
   white-space: nowrap;
   color: var(--muted);
   font-size: var(--font-size-sm);
+}
+
+/* Android 平板：编辑 / 只读切换条换行，按钮放大到触控高度。 */
+html.is-android .pin-viewbar {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 10px;
+}
+
+html.is-android .pin-viewbar .seg button {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .pin-viewbar .tip {
+  flex: 1 1 100%;
+  white-space: normal;
+  line-height: 1.4;
 }
 </style>

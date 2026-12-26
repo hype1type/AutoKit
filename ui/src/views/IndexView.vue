@@ -16,6 +16,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import { harnessIndex, type IndexDoc, type IndexEntryRow } from '../api/harness'
 import ListPane from '../components/common/ListPane.vue'
 import { useAppStore } from '../stores/app'
+import { isAndroidClient } from '../ui/platform'
 import { toastError } from '../ui/feedback'
 import {
   INDEX_KINDS,
@@ -85,6 +86,10 @@ function applyNav(): void {
 }
 
 onMounted(async () => {
+  // 竖屏平板：先把左侧「图纸」栏收成窄轨，把宽度让给右边的反查结果表。
+  if (isAndroidClient() && window.innerWidth <= 900 && app.paneFolded.index !== true) {
+    void app.setPaneFolded('index', true)
+  }
   await load()
   applyNav()
 })

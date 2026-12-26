@@ -443,4 +443,31 @@ html.is-android .select :deep(.el-select__wrapper) {
     grid-template-columns: 150px 260px minmax(0, 1fr);
   }
 }
+
+/* 竖屏平板：详情不再挤在第三列，改到下半屏整行显示；筛选栏和列表并排在上半屏。 */
+@media (max-width: 900px) {
+  .terms-body {
+    grid-template-columns: 150px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 46%) minmax(0, 54%);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .terms-body > :nth-child(1) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .terms-body > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .terms-body > :nth-child(3) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 0;
+    overflow: auto;
+  }
+}
 </style>

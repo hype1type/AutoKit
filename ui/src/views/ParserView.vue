@@ -831,4 +831,32 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* Android 平板：顶栏折成两行，竖屏时输入栏改到上方、结果区占满宽度。 */
+html.is-android .parse-top {
+  height: auto;
+  min-height: 44px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+}
+
+@media (max-width: 900px) {
+  html.is-android .p-hint {
+    order: 5;
+    flex: 1 1 100%;
+    padding: 0 2px;
+  }
+
+  .p-body {
+    flex-direction: column;
+  }
+
+  .in-pane {
+    width: 100%;
+    flex: 0 0 38%;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+}
 </style>

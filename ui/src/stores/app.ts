@@ -245,11 +245,18 @@ export const useAppStore = defineStore('app', {
         void uiExtraGet<Record<string, boolean>>('paneFolded')
           .then((map) => {
             // 只收布尔值：手工改坏的配置不该把某个目录卡成「永久收起」
-            if (map && typeof map === 'object') {
-              this.paneFolded = Object.fromEntries(
-                Object.entries(map).filter(([, on]) => typeof on === 'boolean')
-              )
-            }
+            const stored =
+              map && typeof map === 'object'
+                ? Object.fromEntries(
+                    Object.entries(map).filter(([, on]) => typeof on === 'boolean')
+                  )
+                : {}
+            // Android 平板：线束清单和接插件目录默认收成窄轨，把宽度让给孔位表。
+            // 每次启动都从窄轨开始，用户点开后再临时展开，不把主屏挤成窄条。
+            const androidDefault: Record<string, boolean> = isAndroidClient()
+              ? { harness: true, 'harness.connector': true }
+              : {}
+            this.paneFolded = { ...stored, ...androidDefault }
           })
           .catch(() => undefined)
         void uiExtraGet<string>('sidebarMode')

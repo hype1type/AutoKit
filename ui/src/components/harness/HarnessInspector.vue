@@ -548,4 +548,38 @@ function historyText(item: HarnessVersionInfo): string {
   background: var(--color-surface-hover);
   border-color: var(--color-border-strong);
 }
+
+/* Android 平板：检查器打开时浮在右侧，不再把孔位表挤窄；收起态给 44px 把手。 */
+html.is-android .rail {
+  width: 44px;
+  font-size: var(--font-size-md);
+  letter-spacing: 2px;
+  background: var(--color-surface-subtle);
+}
+
+html.is-android .insp {
+  position: fixed;
+  top: var(--titlebar-h);
+  bottom: var(--statusbar-h);
+  right: 0;
+  z-index: 1250;
+  width: min(84vw, 340px);
+  border-left: 1px solid var(--color-border);
+  box-shadow: var(--shadow-overlay);
+}
+
+html.is-android .insp-head {
+  height: 48px;
+}
+
+html.is-android .fold {
+  width: 40px;
+  height: 40px;
+  font-size: var(--font-size-lg);
+  background: var(--color-surface-subtle);
+}
+
+html.is-android .all-history {
+  height: 40px;
+}
 </style>

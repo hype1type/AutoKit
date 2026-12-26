@@ -292,4 +292,16 @@ const emit = defineEmits<{
   color: var(--pw-faint);
   border-top: 1px solid var(--pw-line-soft);
 }
+
+/* Android 平板：配电盒按钮放大到触控尺寸。 */
+html.is-android .box-btn {
+  min-height: 42px;
+  padding: 6px 8px;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .nav-tab {
+  min-height: 40px;
+  font-size: var(--font-size-md);
+}
 </style>

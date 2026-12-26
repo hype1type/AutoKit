@@ -7,7 +7,7 @@
  * 器件符号优先使用符号库（内置 + 自定义）；绑定 / 解绑仍在线束孔位表里做。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Delete, Refresh } from '@element-plus/icons-vue'
+import { DArrowLeft, Delete, Refresh } from '@element-plus/icons-vue'
 
 import {
   harnessDeviceDoc,
@@ -87,6 +87,8 @@ const boxOwners = computed<Record<string, string>>(() => {
 
 const activeTab = ref<DeviceTab>('overview')
 const activeId = ref('')
+/** Android：左侧器件目录可收成窄轨，把宽度让给编辑区。桌面端隐藏折叠按钮。 */
+const railFolded = ref(false)
 const draft = ref<DeviceRow>(emptyDevice())
 const baseline = ref<DeviceRow>(emptyDevice())
 const isNew = ref(false)
@@ -323,19 +325,42 @@ watch(
 
 <template>
   <div class="sa">
-    <aside class="sa-rail">
-      <div class="sa-rail-head">
-        <h3>器件</h3>
-        <span>{{ rows.length }} 个器件 · {{ connectorTotal }} 个关联接插件</span>
-      </div>
-      <DeviceList
-        :rows="rows"
-        :orphans="orphanRows"
-        :active-id="activeId"
-        @pick="pick"
-        @new="startNew"
-        @open-connector="openConnector"
-      />
+    <aside class="sa-rail" :class="{ folded: railFolded }">
+      <template v-if="!railFolded">
+        <div class="sa-rail-head">
+          <h3>器件</h3>
+          <span>{{ rows.length }} 个器件 · {{ connectorTotal }} 个关联接插件</span>
+          <button
+            type="button"
+            class="sa-rail-fold"
+            title="收起器件列表"
+            aria-label="收起器件列表"
+            @click="railFolded = true"
+          >
+            <el-icon><DArrowLeft /></el-icon>
+          </button>
+        </div>
+        <DeviceList
+          :rows="rows"
+          :orphans="orphanRows"
+          :active-id="activeId"
+          @pick="pick"
+          @new="startNew"
+          @open-connector="openConnector"
+        />
+      </template>
+      <button
+        v-else
+        type="button"
+        class="sa-rail-restore"
+        title="展开器件列表"
+        aria-label="展开器件列表"
+        @click="railFolded = false"
+      >
+        <span class="sa-rail-arrow">›</span>
+        <span class="sa-rail-title">器件</span>
+        <span class="sa-rail-count">{{ rows.length }}</span>
+      </button>
     </aside>
 
     <main class="sa-main">
@@ -865,5 +890,116 @@ watch(
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+}
+
+/* 折叠入口只在 Android 显示，桌面端保持原来的固定左栏。 */
+.sa-rail-fold,
+.sa-rail-restore {
+  display: none;
+}
+
+html.is-android .sa {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+html.is-android .sa.rail-folded {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+html.is-android .sa-rail-head {
+  justify-content: flex-start;
+  padding: 10px 8px 8px 12px;
+}
+
+html.is-android .sa-rail-head > span {
+  margin-left: auto;
+}
+
+html.is-android .sa-rail-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  margin-left: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+}
+
+html.is-android .sa-rail-restore {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+html.is-android .sa-rail-arrow {
+  font-size: var(--font-size-xl);
+  line-height: 1;
+}
+
+html.is-android .sa-rail-title {
+  writing-mode: vertical-rl;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 3px;
+}
+
+html.is-android .sa-rail-count {
+  writing-mode: vertical-rl;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+html.is-android .sa-head {
+  padding: 10px 12px 0;
+}
+
+html.is-android .sa-head-top {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+html.is-android .sa-head-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+html.is-android .btn,
+html.is-android .btn.sm {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .sa-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.is-android .sa-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-android .sa-tab {
+  height: 42px;
+  padding: 0 14px;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .sa-content {
+  padding: 12px;
 }
 </style>

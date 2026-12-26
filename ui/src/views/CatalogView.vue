@@ -80,9 +80,19 @@ const app = useAppStore()
 /** 标准件图片框选裁剪是桌面能力；能力表回来前用 UA 兜底，Android 首帧也不闪按钮。 */
 const canCrop = computed(() => app.capabilities.imageCrop && !isAndroidClient())
 const androidLayout = isAndroidClient()
-/** Android 平板：左右两栏可折叠，把宽度让给中间大图与缩略图。 */
-const leftOpen = ref(true)
-const rightOpen = ref(true)
+/** Android 平板：左右两栏可折叠，把宽度让给中间大图与缩略图；竖屏默认先收起成抽屉。 */
+const narrowAndroid = androidLayout && window.innerWidth <= 900
+const leftOpen = ref(!narrowAndroid)
+const rightOpen = ref(!narrowAndroid)
+const narrowMq = window.matchMedia('(max-width: 900px)')
+function onNarrowMq(event: MediaQueryListEvent) {
+  if (event.matches) {
+    leftOpen.value = false
+    rightOpen.value = false
+  }
+}
+narrowMq.addEventListener('change', onNarrowMq)
+onBeforeUnmount(() => narrowMq.removeEventListener('change', onNarrowMq))
 
 /**
  * 校核文件：目录里直接看 / 导入。

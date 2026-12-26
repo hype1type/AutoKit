@@ -204,4 +204,34 @@ function applyInfo(info: {
 .savemark.dirty i {
   background: var(--card-warn);
 }
+
+/* Android 平板：标题、统计和操作分两行排，避免窄屏互相覆盖。 */
+html.is-android .headbelt {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 10px;
+}
+
+html.is-android .hb-id {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+html.is-android .name {
+  max-width: 46vw;
+}
+
+html.is-android .hb-stats {
+  order: 3;
+  width: 100%;
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+  gap: 12px;
+}
+
+html.is-android .hb-ops {
+  flex-wrap: wrap;
+  gap: 4px;
+}
 </style>

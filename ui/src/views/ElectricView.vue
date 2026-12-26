@@ -575,4 +575,58 @@ watch(
   width: 190px;
   flex: none;
 }
+
+/* Android 平板：工具栏按钮放大到触控尺寸。 */
+html.is-android .toolbar :deep(.el-button) {
+  height: 36px;
+  font-size: var(--font-size-md);
+}
+
+/* 竖屏平板：搜索框独占一行，下面一排完整放下全部操作按钮。 */
+@media (max-width: 900px) {
+  html.is-android .toolbar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px;
+  }
+
+  html.is-android .toolbar .search {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+  }
+
+  html.is-android .toolbar .fill {
+    display: none;
+  }
+}
+
+/* 竖屏平板：筛选栏 + 器件卡片并排在上半屏，右侧编辑检查器整行移到下半屏。 */
+@media (max-width: 900px) {
+  .body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 55%) minmax(0, 45%);
+    gap: 8px;
+  }
+
+  .body > :nth-child(1) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .body > .board {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .body > .inspector {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: auto;
+    min-height: 0;
+    overflow: auto;
+  }
+}
 </style>
