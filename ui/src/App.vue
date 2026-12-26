@@ -115,6 +115,12 @@ onMounted(() => void app.boot())
       <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
            卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
       <Sidebar v-show="!sidebarHidden && !app.boardFullscreen" />
+      <div
+        v-if="android && app.sidebarMode === 'full' && !app.boardFullscreen"
+        class="sidebar-backdrop"
+        aria-hidden="true"
+        @click="app.setSidebarMode('mini')"
+      />
       <SidebarHandle v-if="sidebarHidden && !app.boardFullscreen" />
 
       <div class="main-col">
@@ -191,6 +197,27 @@ onMounted(() => void app.boot())
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* Android 平板：内容区铺满屏幕，不再套桌面悬浮窗口的外边距和圆角。 */
+html.is-android .shell {
+  padding: 0;
+  gap: 0;
+  background: var(--color-surface);
+  border-radius: 0;
+}
+
+html.is-android .main-col {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  background: var(--color-backdrop-soft);
 }
 
 /* 冷启动等后端 AppState 就绪时的占位：避免工具页抢跑调用带 State 的命令 */

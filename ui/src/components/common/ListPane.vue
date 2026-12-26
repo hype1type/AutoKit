@@ -21,6 +21,7 @@ import { DArrowLeft, DArrowRight } from '@element-plus/icons-vue'
 
 import { useAppStore } from '../../stores/app'
 import { useHotkeys } from '../../ui/hotkeys'
+import { isAndroidClient } from '../../ui/platform'
 
 const props = withDefaults(
   defineProps<{
@@ -44,10 +45,13 @@ const props = withDefaults(
 )
 
 const app = useAppStore()
+const android = isAndroidClient()
 
 const folded = computed(() => app.paneFolded[props.toolId] === true)
+/** 平板竖条要能一指按住，26px 太细，Android 至少留 44px。 */
+const foldedWidth = computed(() => (android ? Math.max(props.foldWidth, 44) : props.foldWidth))
 const style = computed(() =>
-  folded.value ? { width: `${props.foldWidth}px`, padding: '0', gap: '0' } : undefined
+  folded.value ? { width: `${foldedWidth.value}px`, padding: '0', gap: '0' } : undefined
 )
 
 function toggle() {
@@ -177,5 +181,37 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
   writing-mode: vertical-rl;
   font-size: var(--font-size-xs);
   color: var(--hint-text, var(--muted));
+}
+
+/* ── Android 平板：展开/收起都是 44px 触控目标 ─────────────────────────── */
+html.is-android .pane-head {
+  min-height: 48px;
+  padding: 4px 8px 4px 12px;
+}
+
+html.is-android .fold {
+  width: 40px;
+  height: 40px;
+  font-size: var(--font-size-lg);
+  background: var(--color-surface-subtle);
+  color: var(--muted);
+}
+
+html.is-android .fold:active {
+  background: var(--color-surface-hover);
+}
+
+html.is-android .rail {
+  padding: 12px 0;
+  gap: 10px;
+}
+
+html.is-android .rail-arrow {
+  font-size: var(--font-size-lg);
+}
+
+html.is-android .rail-title {
+  font-size: var(--font-size-md);
+  letter-spacing: 3px;
 }
 </style>

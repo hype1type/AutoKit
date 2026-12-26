@@ -255,12 +255,14 @@
   --font-mono: Consolas, 'Courier New', monospace;
 }
 
-/* Android 平板：控件统一按触控尺寸放大，页面里已有的紧凑布局可继续用局部样式覆盖。 */
+/* Android 平板：控件统一按触控尺寸放大，窗口壳层高度收紧。 */
 html.is-android {
   --control-h-sm: 28px;
   --control-h-md: 32px;
   --control-h-lg: 34px;
   --control-h-xl: 36px;
+  --titlebar-h: 38px;
+  --statusbar-h: 26px;
 }
 
 :root[data-theme='dark'] {

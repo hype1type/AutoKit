@@ -252,4 +252,26 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
 .sb-group.blocked .sb-group-head {
   opacity: 0.5;
 }
+
+/* ── Android 平板：分组头和导航项都按手指尺寸放大 ─────────────────────── */
+html.is-android .sb-group-head {
+  height: 34px;
+  padding: 0 8px;
+  font-size: var(--font-size-sm);
+}
+
+html.is-android .mini .sb-group-head {
+  height: 28px;
+}
+
+html.is-android .item {
+  height: 44px;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0 10px;
+}
+
+html.is-android .mini .item {
+  padding: 0;
+}
 </style>

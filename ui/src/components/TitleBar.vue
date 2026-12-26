@@ -97,6 +97,10 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
+html.is-android .titlebar {
+  padding-left: var(--space-4);
+}
+
 .spacer {
   flex: 1;
   height: 100%;

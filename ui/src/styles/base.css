@@ -227,6 +227,20 @@ html.is-android body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 表单控件统一到触控高度；弹窗宽度不超过屏幕，竖屏留出边距。 */
+html.is-android .el-input__wrapper {
+  min-height: var(--control-h-xl);
+}
+
+html.is-android .el-dialog,
+html.is-android .el-message-box {
+  max-width: calc(100vw - 24px);
+}
+
+html.is-android .el-dialog {
+  margin-top: 4vh;
+}
+
 /* 整页只允许平移 / 滚动，不允许 WebView 捏合缩放整页；画布自身的双指缩放由
  * ui/pinch.ts 接管（对应画布元素单独 `touch-action: none`）。 */
 html.is-android,

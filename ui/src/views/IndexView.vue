@@ -252,6 +252,10 @@ watch(
   grid-template-columns: 26px 1fr;
 }
 
+html.is-android .panes.pane-folded {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
 .panes {
   flex: 1;
   min-height: 0;

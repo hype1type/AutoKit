@@ -49,22 +49,38 @@ const groups = computed(() =>
  * 只说「折叠」会让人以为点一下到底、结果先到图标栏再点到全隐藏。
  */
 const sidebarHint = computed(() => {
-  if (isAndroidClient()) {
-    return app.sidebarMode === 'full'
-      ? '收起一档：图标栏'
-      : '展开侧栏 · 再收一档就全隐藏（点左侧把手找回）'
+  if (android) {
+    return app.sidebarMode === 'full' ? '关闭侧栏抽屉' : '展开侧栏抽屉'
   }
   if (app.sidebarMode === 'full') return '收起一档：图标栏（Ctrl+\）'
   return '展开侧栏（Ctrl+\）· 再收一档就全隐藏'
 })
 
+/** Android：展开态是覆盖在内容上的抽屉，点完工具就收起，不继续挤占主区。 */
+const drawerOpen = computed(() => android && app.sidebarMode === 'full')
+
 function openTool(tool: ToolDef) {
   void app.setTool(tool.id)
+  if (drawerOpen.value) void app.setSidebarMode('mini')
+}
+
+function pickBottom(id: string) {
+  void app.setTool(id)
+  if (drawerOpen.value) void app.setSidebarMode('mini')
+}
+
+/** 桌面保留「展开 → 图标 → 隐藏」三档；Android 只在抽屉和图标窄轨之间切换。 */
+function toggleSidebar() {
+  if (!android) {
+    void app.toggleSidebar()
+    return
+  }
+  void app.setSidebarMode(drawerOpen.value ? 'mini' : 'full')
 }
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ mini }">
+  <aside class="sidebar" :class="{ mini, drawer: drawerOpen }">
     <div class="side-brand">
       <svg class="brand-logo" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <rect x="8" y="8" width="240" height="240" rx="54" fill="#111a23" />
@@ -120,7 +136,7 @@ function openTool(tool: ToolDef) {
           class="item ui-nav-item"
           :class="{ on: app.activeTool === tool.id }"
           :aria-label="tool.title"
-          @click.stop="app.setTool(tool.id)"
+          @click.stop="pickBottom(tool.id)"
         >
           <el-icon class="icon"><component :is="iconOf(tool)" /></el-icon>
         </div>
@@ -165,7 +181,7 @@ function openTool(tool: ToolDef) {
         :show-after="300"
         :disabled="android"
       >
-        <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="app.toggleSidebar()">
+        <div class="item ui-nav-item" :aria-label="`收起侧栏：${sidebarHint}`" @click.stop="toggleSidebar()">
           <el-icon class="icon"><Grid /></el-icon>
         </div>
       </el-tooltip>
@@ -364,5 +380,62 @@ function openTool(tool: ToolDef) {
 /* 底部工具提示只做说明，不接收鼠标事件，避免挡住按钮点击 */
 :global(.sidebar-tip) {
   pointer-events: none;
+}
+
+/* ── Android 平板：窄轨常驻，展开态改覆盖式抽屉 ───────────────────────── */
+html.is-android .sidebar {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html.is-android .sidebar.drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 1400;
+  width: min(78vw, 272px);
+  border-right: 1px solid var(--color-sidebar-sep);
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
+  box-shadow: var(--shadow-overlay);
+}
+
+html.is-android .side-brand {
+  height: 48px;
+}
+
+html.is-android .nav {
+  padding: 6px 6px 4px;
+}
+
+html.is-android .mini .nav {
+  padding: 6px 4px 4px;
+}
+
+html.is-android .footer .item {
+  height: 42px;
+  min-height: 42px;
+  border-radius: var(--radius-control);
+}
+
+html.is-android .footer {
+  gap: 4px;
+  margin: 0 6px 6px;
+}
+
+html.is-android .mini .footer {
+  margin: 0 4px 6px;
+}
+
+html.is-android .mini .footer .item {
+  width: 42px;
+  height: 42px;
+  margin: 0 auto;
+}
+
+html.is-android .drawer .footer .item {
+  height: 44px;
+  flex: 1;
 }
 </style>

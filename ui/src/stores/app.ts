@@ -25,7 +25,7 @@ import {
   type ProjectRow
 } from '../api/projects'
 import { setHarnessProject } from '../api/harness'
-import { capabilitiesOf, toolAllowed, waitForBackendReady } from '../ui/platform'
+import { capabilitiesOf, isAndroidClient, toolAllowed, waitForBackendReady } from '../ui/platform'
 import { findTool, setPageTools } from '../views/registry'
 import { askLeave } from '../ui/leaveGuard'
 import { nextSidebarMode, restoreSidebarMode, type SidebarMode } from '../ui/sidebarLayout'
@@ -254,7 +254,9 @@ export const useAppStore = defineStore('app', {
           .catch(() => undefined)
         void uiExtraGet<string>('sidebarMode')
           .then((mode) => {
-            this.sidebarMode = restoreSidebarMode(mode)
+            // Android 平板默认只留图标窄轨：展开态是覆盖式抽屉，不能一启动就把
+            // 主内容压成一条缝。桌面端仍按用户上次选择恢复。
+            this.sidebarMode = isAndroidClient() ? 'mini' : restoreSidebarMode(mode)
           })
           .catch(() => undefined)
         const caps = this.capabilities
