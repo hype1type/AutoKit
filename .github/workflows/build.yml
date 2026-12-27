@@ -126,3 +126,124 @@ jobs:
           name: AutoKit-Android
           path: dist-android/*.apk
           if-no-files-found: error
+
+  release:
+    name: 发布 GitHub Release（仅 v* tag）
+    needs: [windows, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 校验 tag 与应用版本号一致
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, tomllib
+          tag_version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          conf = json.load(open("crates/carre-tauri/tauri.conf.json", encoding="utf-8"))["version"]
+          ui = json.load(open("ui/package.json", encoding="utf-8"))["version"]
+          cargo = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
+          if not (tag_version == conf == ui == cargo):
+              print(f"::error::版本号不一致：tag={tag_version}，tauri.conf.json={conf}，ui/package.json={ui}，Cargo.toml={cargo}")
+              sys.exit(1)
+          print(f"版本号一致：{tag_version}")
+          PY
+
+      - name: 下载双端构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: 整理 Release 资产
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release-assets
+          test -f "dist/AutoKit-Windows/AutoKit.exe"
+          cp "dist/AutoKit-Windows/AutoKit.exe" "release-assets/AutoKit_${VERSION}_windows_x64_portable.exe"
+          SETUP=$(find "dist/AutoKit-Windows/bundle/nsis" -maxdepth 1 -type f -name '*.exe' | sort | tail -n 1)
+          test -n "$SETUP"
+          cp "$SETUP" "release-assets/AutoKit_${VERSION}_windows_x64_setup.exe"
+          test -f "dist/AutoKit-Android/AutoKit-android-arm64-release-signed.apk"
+          cp "dist/AutoKit-Android/AutoKit-android-arm64-release-signed.apk" "release-assets/AutoKit_${VERSION}_android_arm64.apk"
+          ls -lh release-assets
+
+      - name: 生成更新说明
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          PREV=$(git tag --sort=-creatordate | grep -E '^v[0-9]' | grep -vx "$TAG" | head -n 1 || true)
+          TAG_NOTES=""
+          if [ "$(git cat-file -t "$TAG")" = "tag" ]; then
+            TAG_NOTES=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG")
+          fi
+          {
+            if [ -n "$TAG_NOTES" ]; then
+              case "$TAG_NOTES" in
+                \#*) printf '%s\n' "$TAG_NOTES" ;;
+                *) printf '## 更新说明\n\n%s\n' "$TAG_NOTES" ;;
+              esac
+            else
+              echo "## 更新说明"
+              echo
+              if [ -z "$PREV" ]; then
+                echo "AutoKit 首个发布版本。"
+              fi
+            fi
+            echo
+            if [ -n "$PREV" ]; then
+              echo "### 提交记录（${PREV}..${TAG}）"
+              echo
+              git log --no-merges --pretty=format:'- %s (%h)' "$PREV..$TAG"
+              echo
+            elif [ -z "$TAG_NOTES" ]; then
+              echo "### 最近提交"
+              echo
+              git log --no-merges -n 20 --pretty=format:'- %s (%h)' "$TAG"
+              echo
+            fi
+            echo
+            echo "### 下载"
+            echo
+            echo "- Windows 安装版：\`AutoKit_${VERSION}_windows_x64_setup.exe\`"
+            echo "- Windows 免安装版：\`AutoKit_${VERSION}_windows_x64_portable.exe\`"
+            echo "- Android（arm64）：\`AutoKit_${VERSION}_android_arm64.apk\`"
+            echo
+            echo "---"
+            echo "**构建信息**：\`${TAG}\` · 提交 \`${SHORT_SHA}\` · GitHub Actions 自动构建"
+            if [ -n "$PREV" ]; then
+              echo
+              echo "**完整变更**：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREV}...${TAG}"
+            fi
+          } > "$NOTES"
+          cat "$NOTES"
+
+      - name: 创建或更新 GitHub Release 并上传资产
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "AutoKit ${TAG}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" \
+              --title "AutoKit ${TAG}" \
+              --notes-file "$NOTES" \
+              --verify-tag
+          fi
+          gh release upload "$TAG" release-assets/* --clobber

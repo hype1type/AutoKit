@@ -1,0 +1,44 @@
+# 发布流程（构建产物 + 更新说明）
+
+推送到 `master` 只会自动构建双端并把产物上传到该次 Actions 的 Artifacts，**不会创建 Release**。  
+正式发版只需要推送一个 `v*` 标签，`.github/workflows/build.yml` 会在双端构建成功后自动创建/更新 GitHub Release。
+
+## 1. 统一版本号
+
+以下三处版本号必须一致（不一致时 Release job 会直接失败并列出差异）：
+
+- `Cargo.toml` 的 `[workspace.package] version`
+- `crates/carre-tauri/tauri.conf.json` 的 `version`
+- `ui/package.json` 的 `version`
+
+## 2. 写更新说明并打标签
+
+用附注标签（`-a`）写更新说明，`--cleanup=verbatim` 用来保留 Markdown 标题前的 `#`（Git 默认会把它当注释删掉）：
+
+```powershell
+git tag -a v1.30.28 --cleanup=verbatim -m "## 更新说明
+- 线束页支持双指缩放
+- 修复电源页放弃修改后未恢复原值的问题
+
+## 修复
+- 修复某个已知问题"
+git push origin v1.30.28
+```
+
+说明可以只写要点；如果只是轻量标签（没写说明），工作流会自动用「上一个 `v*` 标签..当前标签」的提交标题生成更新说明。首个版本没有上一个标签时，最多列出最近 20 条提交。
+
+## 3. Release 页面会自动包含
+
+- **更新说明**：附注标签正文（没有正文时自动生成）+ 上一个版本以来的提交记录
+- **下载列表**：
+  - `AutoKit_<版本>_windows_x64_setup.exe` — Windows 安装版（NSIS）
+  - `AutoKit_<版本>_windows_x64_portable.exe` — Windows 免安装版
+  - `AutoKit_<版本>_android_arm64.apk` — Android 签名版 APK（arm64）
+- **构建信息**：标签、提交短哈希、对比链接
+
+如果已有同名 Release，重新运行该标签的 workflow 会更新说明并覆盖上传同名资产（`gh release upload --clobber`）。
+
+## 注意
+
+- 只推 `master` 不会发 Release；需要发 Release 时再推 `v*` 标签。
+- 删除或移动已发布标签不会自动删除 Release，需要在 GitHub Releases 页面手动处理。
