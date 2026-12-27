@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 器件目录（左侧）：方案 A+ 的卡片式侧栏。
  *
@@ -90,11 +91,11 @@ function connectorCode(row: DeviceConnRow): string {
         </button>
       </div>
       <div class="select-row">
-        <select v-model="groupBy" aria-label="分组方式">
+        <AppSelect v-model="groupBy" aria-label="分组方式">
           <option value="category">按类别分组</option>
           <option value="systemTag">按系统分组</option>
           <option value="">平铺列表</option>
-        </select>
+        </AppSelect>
       </div>
     </div>
 

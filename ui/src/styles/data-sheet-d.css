@@ -281,7 +281,7 @@
   color: var(--d-faint);
 }
 
-.sheet[data-scheme="D"].sheet .st-source select {
+.sheet[data-scheme="D"].sheet .st-source .app-select {
   height: 24px;
   border-color: var(--d-line);
   border-radius: 4px;

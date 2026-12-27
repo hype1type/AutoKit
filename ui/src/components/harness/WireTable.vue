@@ -432,6 +432,35 @@ function stampText(item: WireHistoryRow): string {
   color: var(--accent);
 }
 
+/* Android 窄屏：统计项与工具栏允许换行，避免右侧内容被裁掉 */
+html.is-android .statbar {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 9px;
+  overflow: visible;
+}
+
+html.is-android .pane-bar {
+  height: auto;
+  min-height: 40px;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  padding: 5px 9px;
+}
+
+html.is-android .pane-bar .ctx {
+  white-space: normal;
+}
+
+html.is-android .pane-bar .ops {
+  margin-left: 0;
+  flex-wrap: wrap;
+}
+
+html.is-android .wire-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
 .fill {
   flex: 1;
 }

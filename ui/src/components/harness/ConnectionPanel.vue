@@ -429,6 +429,16 @@ function toneOf(row: MateRow): string {
   min-width: 0;
 }
 
+html.is-android .link-bottom {
+  flex-direction: column;
+  min-height: 0;
+}
+
+html.is-android .link-wrap {
+  padding: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
 .empty {
   height: auto;
   padding: 14px 8px;

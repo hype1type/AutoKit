@@ -198,7 +198,7 @@
 }
 
 .inp input,
-.inp select {
+.inp .app-select {
   width: 100%;
   height: 100%;
   border: none;
@@ -215,13 +215,14 @@
 }
 
 .inp input:disabled,
-.inp select:disabled {
+.inp .app-select:disabled {
   color: var(--dw-muted);
   cursor: default;
 }
 
-.inp select {
+.inp .app-select {
   cursor: pointer;
+  min-height: 0;
 }
 
 .seg {
@@ -598,7 +599,7 @@
 }
 
 .sub-row .inp input,
-.sub-row .inp select {
+.sub-row .inp .app-select {
   font-size: var(--font-size-2xs);
 }
 

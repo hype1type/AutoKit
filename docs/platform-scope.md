@@ -127,6 +127,10 @@
        不再用 `position: fixed` 以避开祖先 zoom 尺寸问题。
      - **平板工具栏**：原理图板 / 回路图 / 线束图工具栏在 Android 下改为单行横滑（或两行）大按钮，
        低频操作收进底部「更多」面板（`MoreSheet.vue` + `ui/toolbarActions.ts`）；桌面模板保持原样。
+     - **Android UI 回归门**：原生 `<select>` / `<datalist>` 禁止回归（`appSelect.test.ts`），
+       高 z-index 浮层里的 Element Plus 下拉必须抬高层级（`androidUiGuard.test.ts`），
+       线束清单滚动高度链由同一守卫覆盖；每次打 APK / Release 前按
+       `docs/android-ui-checklist.md` 在真机竖屏、横屏、小高度窗口逐项过一遍。
 - **尚未完成（后续阶段）**
   1. **Kotlin 薄桥扩展**：系统分享、系统打印、URI 复制到本地临时文件；解析配置 / 附件导入等
      仍使用桌面文件对话框的入口在 Android 上需要改走 SAF。

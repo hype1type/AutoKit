@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 符号绘制编辑器（全屏叠层工作台）。
  *
@@ -311,11 +312,11 @@ function setPin(index: number, key: keyof SymbolPin, value: string): void {
               <input v-model="textContent" class="mini-input" maxlength="4" placeholder="如 M / K1" />
             </label>
             <label>字号
-              <select v-model.number="textSize" class="mini-input">
+              <AppSelect v-model.number="textSize" class="mini-input">
                 <option :value="4">小 4</option>
                 <option :value="5">中 5</option>
                 <option :value="7">大 7</option>
-              </select>
+              </AppSelect>
             </label>
             <span class="hint">选「文字」工具后在画布上点一下放置</span>
           </div>
@@ -370,18 +371,25 @@ function setPin(index: number, key: keyof SymbolPin, value: string): void {
             <div class="field-grid">
               <label class="field">
                 <span>分类</span>
-                <input v-model="form.category" class="text-input" list="symbol-category-list" placeholder="自定义" />
+                <el-select
+                  v-model="form.category"
+                  class="text-input"
+                  filterable
+                  allow-create
+                  default-first-option
+                  clearable
+                  placeholder="自定义"
+                >
+                  <el-option v-for="c in SYMBOL_CATEGORIES" :key="c" :label="c" :value="c" />
+                </el-select>
               </label>
               <label class="field">
                 <span>状态</span>
-                <select v-model="form.status" class="text-input">
+                <AppSelect v-model="form.status" class="text-input">
                   <option v-for="s in STATUS_OPTIONS" :key="s" :value="s">{{ s }}</option>
-                </select>
+                </AppSelect>
               </label>
             </div>
-            <datalist id="symbol-category-list">
-              <option v-for="c in SYMBOL_CATEGORIES" :key="c" :value="c" />
-            </datalist>
             <div class="field-grid">
               <label class="field">
                 <span>标准</span>
@@ -404,11 +412,11 @@ function setPin(index: number, key: keyof SymbolPin, value: string): void {
             </div>
             <label class="field">
               <span>参数化画法模板</span>
-              <select v-model="form.template" class="text-input">
+              <AppSelect v-model="form.template" class="text-input">
                 <option v-for="item in SYMBOL_TEMPLATES" :key="item.value" :value="item.value">
                   {{ item.label }}
                 </option>
-              </select>
+              </AppSelect>
             </label>
             <label class="field">
               <span>关键词（顿号 / 逗号分隔）</span>

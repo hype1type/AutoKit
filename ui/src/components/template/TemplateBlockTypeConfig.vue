@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 检查器里的「类型专属设置」：原来 BlockEditDialog 按类型展开的那些字段。
  *
@@ -285,21 +286,21 @@ function onSubUnit(sub: BlockDef, event: Event) {
         <label>比较哪两个块</label>
         <div class="pair-row">
           <div class="inp">
-            <select :value="block.选项?.[0] ?? ''" :disabled="readonly" @change="setOptionFromEvent(0, $event)">
+            <AppSelect :value="block.选项?.[0] ?? ''" :disabled="readonly" @change="setOptionFromEvent(0, $event)">
               <option value="">块 A</option>
               <option v-for="other in candidates" :key="other.键" :value="other.键">
                 {{ other.显示名 || other.键 }}
               </option>
-            </select>
+            </AppSelect>
           </div>
           <span class="vs">vs</span>
           <div class="inp">
-            <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
+            <AppSelect :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
               <option value="">块 B</option>
               <option v-for="other in candidates" :key="other.键" :value="other.键">
                 {{ other.显示名 || other.键 }}
               </option>
-            </select>
+            </AppSelect>
           </div>
         </div>
       </div>
@@ -358,23 +359,23 @@ function onSubUnit(sub: BlockDef, event: Event) {
       <div class="field">
         <label>目标值取哪个块</label>
         <div class="inp">
-          <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
+          <AppSelect :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
             <option value="">（零件号 / 实例名所在的块）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
               {{ other.显示名 || other.键 }}（{{ other.键 }}）
             </option>
-          </select>
+          </AppSelect>
         </div>
       </div>
       <div class="field">
         <label>状态写回哪个块</label>
         <div class="inp">
-          <select :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
+          <AppSelect :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
             <option value="">（不写回，只在块里显示）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
               {{ other.显示名 || other.键 }}（{{ other.键 }}）
             </option>
-          </select>
+          </AppSelect>
         </div>
       </div>
       <p class="field-hint">
@@ -414,23 +415,23 @@ function onSubUnit(sub: BlockDef, event: Event) {
       <div class="field">
         <label>参数取哪个块</label>
         <div class="inp">
-          <select :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
+          <AppSelect :value="block.选项?.[1] ?? ''" :disabled="readonly" @change="setOptionFromEvent(1, $event)">
             <option value="">（不传参）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
               {{ other.显示名 || other.键 }}（{{ other.键 }}）
             </option>
-          </select>
+          </AppSelect>
         </div>
       </div>
       <div class="field">
         <label>结果写回哪个块</label>
         <div class="inp">
-          <select :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
+          <AppSelect :value="block.选项?.[2] ?? ''" :disabled="readonly" @change="setOptionFromEvent(2, $event)">
             <option value="">（只在本块显示）</option>
             <option v-for="other in candidates" :key="other.键" :value="other.键">
               {{ other.显示名 || other.键 }}（{{ other.键 }}）
             </option>
-          </select>
+          </AppSelect>
         </div>
       </div>
     </template>
@@ -465,9 +466,9 @@ function onSubUnit(sub: BlockDef, event: Event) {
           </div>
           <div class="sub-row">
             <div class="inp sub-kind">
-              <select :value="sub.类型" :disabled="readonly" @change="onSubKind(sub, $event)">
+              <AppSelect :value="sub.类型" :disabled="readonly" @change="onSubKind(sub, $event)">
                 <option v-for="item in SUB_KINDS" :key="item" :value="item">{{ item }}</option>
-              </select>
+              </AppSelect>
             </div>
             <div class="inp sub-param">
               <input

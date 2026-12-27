@@ -192,17 +192,31 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
         </label>
         <label class="fld">
           <span>类别</span>
-          <input v-model="draft.category" list="device-categories" placeholder="开关 / 电机 / 传感器 / ECU …" />
-          <datalist id="device-categories">
-            <option v-for="item in DEVICE_CATEGORIES" :key="item" :value="item" />
-          </datalist>
+          <el-select
+            v-model="draft.category"
+            class="fld-select"
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            placeholder="开关 / 电机 / 传感器 / ECU …"
+          >
+            <el-option v-for="item in DEVICE_CATEGORIES" :key="item" :label="item" :value="item" />
+          </el-select>
         </label>
         <label class="fld">
           <span>所属系统</span>
-          <input v-model="draft.systemTag" list="device-systems" placeholder="电源 / 灯光 / 信号 …" />
-          <datalist id="device-systems">
-            <option v-for="item in DEVICE_SYSTEMS" :key="item" :value="item" />
-          </datalist>
+          <el-select
+            v-model="draft.systemTag"
+            class="fld-select"
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            placeholder="电源 / 灯光 / 信号 …"
+          >
+            <el-option v-for="item in DEVICE_SYSTEMS" :key="item" :label="item" :value="item" />
+          </el-select>
         </label>
         <label class="fld">
           <span>安装位置</span>
@@ -445,6 +459,14 @@ div.ready-card {
   font-size: var(--font-size-sm);
   outline: none;
   transition: border-color 0.1s, box-shadow 0.1s;
+}
+
+.fld .fld-select {
+  width: 100%;
+}
+
+.fld :deep(.el-select__wrapper) {
+  min-height: 31px;
 }
 
 .fld textarea {

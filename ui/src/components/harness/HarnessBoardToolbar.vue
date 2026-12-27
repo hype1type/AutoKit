@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 线束图工作台的顶部工具栏（从 HarnessBoardWorkbench 拆出）。
  *
@@ -346,7 +347,7 @@ function runMore(item: MoreItem): void {
       <span>{{ summaryText }}</span>
     </div>
 
-    <select
+    <AppSelect
       v-if="selectedWireId"
       class="tb-select"
       v-model="wireMode"
@@ -356,7 +357,7 @@ function runMore(item: MoreItem): void {
       <option value="faint">单线：极浅淡显</option>
       <option value="hide">单线：隐藏其余</option>
       <option value="solo">单线：只留端点</option>
-    </select>
+    </AppSelect>
     <button
       v-if="selectedWireId"
       type="button"
@@ -416,12 +417,12 @@ function runMore(item: MoreItem): void {
     </button>
 
     <span class="tb-sep" />
-    <select class="tb-select" :value="kind" title="画图范围" @change="onKindSelect">
+    <AppSelect class="tb-select" :value="kind" title="画图范围" @change="onKindSelect">
       <option value="all">总图</option>
       <option value="branch">分支</option>
       <option value="feature">功能</option>
-    </select>
-    <select
+    </AppSelect>
+    <AppSelect
       v-if="kind === 'branch'"
       class="tb-select"
       :value="branchId"
@@ -430,9 +431,9 @@ function runMore(item: MoreItem): void {
     >
       <option value="" disabled>选一段分支</option>
       <option v-for="item in branchOptions" :key="item.id" :value="item.id">{{ item.label }}</option>
-    </select>
+    </AppSelect>
     <template v-if="kind === 'feature'">
-      <select
+      <AppSelect
         class="tb-select"
         :value="featureValue"
         title="选一个功能 / 信号"
@@ -440,7 +441,7 @@ function runMore(item: MoreItem): void {
       >
         <option value="" disabled>选一个功能 / 信号</option>
         <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
-      </select>
+      </AppSelect>
       <label v-if="featureValue !== ''" class="hb-check" title="只留这条回路走到的接插件和束段，其余整块隐藏">
         <input :checked="onlyPath" type="checkbox" @change="onOnlyPathChange" />
         只看此回路
@@ -546,6 +547,7 @@ function runMore(item: MoreItem): void {
 }
 .tb-select {
   height: 26px;
+  min-height: 0;
   max-width: 110px;
   padding: 0 6px;
   border: 1px solid var(--border);

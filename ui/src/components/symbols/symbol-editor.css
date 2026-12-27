@@ -281,6 +281,7 @@
 }
 .text-input:focus, .text-area:focus { outline: none; border-color: var(--color-accent); }
 .text-input:disabled { background: var(--color-surface-muted); color: var(--color-text-muted); }
+.text-input.app-select { min-height: 31px; padding: 0 8px; }
 .text-area { resize: vertical; min-height: 60px; }
 .link-btn {
   border: none;

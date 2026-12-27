@@ -202,12 +202,27 @@ function rename(line: SpliceLine, text: string): void {
 
 <style scoped>
 .pane {
+  flex: 1;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 0 2px 6px;
+}
+
+html.is-android .bar {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+html.is-android .ops {
+  flex-wrap: wrap;
+}
+
+html.is-android .pane {
+  padding: 6px 8px 10px;
 }
 
 .bar {

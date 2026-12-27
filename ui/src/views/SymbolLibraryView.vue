@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../components/common/AppSelect.vue'
 /**
  * 符号库（方案 B「检视工作台」）。
  *
@@ -216,15 +217,15 @@ function statusText(sym: SymbolDef): string {
           <span class="search-ico">⌕</span>
           <input v-model="query" type="search" placeholder="搜索名称 / 关键词 / 标准号" />
         </div>
-        <select v-model="statusFilter" class="filter-select" title="按状态筛选">
+        <AppSelect v-model="statusFilter" class="filter-select" title="按状态筛选">
           <option value="全部">全部状态</option>
           <option v-for="s in STATUS_OPTIONS" :key="s" :value="s">{{ s }}</option>
-        </select>
-        <select v-model="sort" class="filter-select" title="排序方式">
+        </AppSelect>
+        <AppSelect v-model="sort" class="filter-select" title="排序方式">
           <option value="usage">按使用频次</option>
           <option value="name">按名称</option>
           <option value="standard">按标准号</option>
-        </select>
+        </AppSelect>
         <button class="new-btn" type="button" @click="openNew">＋ 绘制新符号</button>
       </div>
     </header>

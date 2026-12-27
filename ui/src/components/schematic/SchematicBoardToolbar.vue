@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 import { computed, ref } from 'vue'
 
 import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
@@ -314,13 +315,13 @@ function onKindPick(event: Event): void {
     <template v-if="!isNetTable">
       <span class="tb-sep" />
       <button type="button" class="tb-btn" title="全选当前页元件（Ctrl+A）" @click="emit('select-all')">全选</button>
-      <select class="tb-select" title="按类型选择当前页元件" aria-label="按类型选择" @change="onKindPick">
+      <AppSelect class="tb-select" title="按类型选择当前页元件" aria-label="按类型选择" @change="onKindPick">
         <option value="">按类型选…</option>
         <option value="connector">接插件</option>
         <option value="splice">并接点</option>
         <option value="fuse">保险丝</option>
         <option value="ground">搭铁点</option>
-      </select>
+      </AppSelect>
       <button
         type="button"
         class="tb-btn"
@@ -512,6 +513,7 @@ function onKindPick(event: Event): void {
 }
 .tb-select {
   height: 25px;
+  min-height: 0;
   max-width: 98px;
   padding: 0 5px;
   border: 1px solid var(--border);

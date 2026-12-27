@@ -7,6 +7,8 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 
@@ -100,5 +102,24 @@ describe('线束目录', () => {
 
     expect(store.paneFolded['harness']).toBe(true)
     expect(wrapper.find('.item').exists()).toBe(false)
+  })
+
+  it('平板抽屉里的目录必须自己形成可滚动高度链，不能被浮层裁掉', () => {
+    const nav = readFileSync(resolve(__dirname, '../src/components/harness/HarnessNav.vue'), 'utf8')
+    const navCss = nav.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    const navRule = navCss.match(/\.nav\s*\{([^}]*)\}/)?.[1] ?? ''
+    const listRule = navCss.match(/\.list\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(navRule).toMatch(/display:\s*flex/)
+    expect(navRule).toMatch(/flex-direction:\s*column/)
+    expect(navRule).toMatch(/min-height:\s*0/)
+    expect(listRule).toMatch(/flex:\s*1/)
+    expect(listRule).toMatch(/min-height:\s*0/)
+    expect(listRule).toMatch(/overflow-y:\s*auto/)
+
+    const view = readFileSync(resolve(__dirname, '../src/views/HarnessView.vue'), 'utf8')
+    const viewCss = view.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    const panelRule = viewCss.match(/\.tabpanel\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(panelRule).toMatch(/min-height:\s*0/)
+    expect(panelRule).toMatch(/overflow:\s*hidden/)
   })
 })

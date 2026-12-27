@@ -508,8 +508,9 @@ html.is-android .hb-inspector-restore {
   color: var(--muted);
 }
 .hb-field input,
-.hb-field select {
+.hb-field .app-select {
   height: 27px;
+  min-height: 0;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -520,12 +521,12 @@ html.is-android .hb-inspector-restore {
   outline: none;
 }
 .hb-field input:focus,
-.hb-field select:focus {
+.hb-field .app-select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .hb-field input:disabled,
-.hb-field select:disabled {
+.hb-field .app-select:disabled {
   opacity: 0.6;
 }
 .hb-kv {

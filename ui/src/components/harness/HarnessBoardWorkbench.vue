@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 线束图画板（现代线束图 · 单一 SVG 画板引擎）：
  *
@@ -2469,7 +2470,7 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv">
                 <span>出线方向</span>
                 <b>
-                  <select
+                  <AppSelect
                     class="hb-exit-select"
                     :value="exitOverrides[topoSelectedHouse.key] ?? 'auto'"
                     :disabled="!editingStructure"
@@ -2481,7 +2482,7 @@ function onKeyDown(event: KeyboardEvent): void {
                     <option value="right">向右</option>
                     <option value="up">向上</option>
                     <option value="down">向下</option>
-                  </select>
+                  </AppSelect>
                 </b>
               </div>
             </div>
@@ -2604,21 +2605,21 @@ function onKeyDown(event: KeyboardEvent): void {
                 </label>
                 <label class="hb-field">
                   <span>长度来源</span>
-                  <select :value="selectedTreeSegment.lengthSrc || ''" :disabled="!editingStructure" @change="onEdgeSrcChange">
+                  <AppSelect :value="selectedTreeSegment.lengthSrc || ''" :disabled="!editingStructure" @change="onEdgeSrcChange">
                     <option value="">未填</option>
                     <option value="图纸">图纸</option>
                     <option value="实测">实测</option>
                     <option value="估算">估算</option>
-                  </select>
+                  </AppSelect>
                 </label>
                 <label class="hb-field">
                   <span>走向方向</span>
-                  <select :value="selectedTreeSegment.dir ?? ''" :disabled="!editingStructure" @change="onEdgeDirChange">
+                  <AppSelect :value="selectedTreeSegment.dir ?? ''" :disabled="!editingStructure" @change="onEdgeDirChange">
                     <option value="">自动</option>
                     <option value="上">上</option>
                     <option value="下">下</option>
                     <option value="右">右</option>
-                  </select>
+                  </AppSelect>
                 </label>
               </div>
               <div v-if="editingStructure" class="hb-actions">
@@ -2697,27 +2698,27 @@ function onKeyDown(event: KeyboardEvent): void {
                     class="hb-field"
                   >
                     <span>节点类型</span>
-                    <select :value="selectedTreeNode.kind" @change="onNodeKindChange">
+                    <AppSelect :value="selectedTreeNode.kind" @change="onNodeKindChange">
                       <option v-for="item in TREE_KINDS" :key="item" :value="item">{{ item }}</option>
-                    </select>
+                    </AppSelect>
                   </label>
                   <label v-if="selectedTreeNode.kind === '接插件'" class="hb-field">
                     <span>接插件</span>
-                    <select :value="selectedTreeNode.connector" @change="onNodeFieldChange('connector', $event)">
+                    <AppSelect :value="selectedTreeNode.connector" @change="onNodeFieldChange('connector', $event)">
                       <option value="">（未选）</option>
                       <option v-for="item in connectors" :key="item.id" :value="item.id">{{ item.code }} {{ item.name }}</option>
-                    </select>
+                    </AppSelect>
                   </label>
                   <label class="hb-field">
                     <span>上级节点</span>
-                    <select
+                    <AppSelect
                       :value="parentOf(segments, selectedTreeNode.id) ?? ''"
                       :disabled="parentOptions.length === 0"
                       @change="onParentChange(selectedTreeNode.id, $event)"
                     >
                       <option value="">（作为起点）</option>
                       <option v-for="item in parentOptions" :key="item.id" :value="item.id">{{ item.name || item.id }}</option>
-                    </select>
+                    </AppSelect>
                   </label>
                   <label class="hb-field">
                     <span>备注</span>

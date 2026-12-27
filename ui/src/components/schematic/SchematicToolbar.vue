@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /** 回路图工具栏：行内搜索 / 类型 / 仅看问题、缩放、导出。 */
 import { computed, ref } from 'vue'
 
@@ -215,9 +216,9 @@ function toggleMore(): void {
     <button class="tool-btn" type="button" :disabled="exporting" @click="emit('export-svg')">导出 SVG</button>
     <button class="tool-btn primary" type="button" :disabled="exporting" @click="emit('export-png')">导出 PNG</button>
     <div class="filter-group" role="search" aria-label="接线图筛选">
-      <select class="kind-select" :value="filters.kind" aria-label="按信号类型筛选" @change="setKind">
+      <AppSelect class="kind-select" :value="filters.kind" aria-label="按信号类型筛选" @change="setKind">
         <option v-for="opt in kindOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
+      </AppSelect>
       <div class="search-box">
         <span class="search-ico" aria-hidden="true">⌕</span>
         <input

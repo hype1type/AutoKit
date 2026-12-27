@@ -823,7 +823,7 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 | 新增纯规则（解析、校验、筛选、导出列） | 单测，输入输出各覆盖边界与错误分支 |
 | 改搜索语法 / 筛选语义 | 同步 `testdata/query_cases.json` 用例，前后端都要跑 |
 | 改 CATIA 宏协议 | `catia.rs` 里的解析单测 + 一个宏文件样例 |
-| 只改 UI 样式 / 文案 | 不需要测试，但要人工过一遍查看态 + 编辑态 |
+| 只改 UI 样式 / 文案 | 常规纯样式不用新增单测；涉及下拉 / 浮层 / 滚动必须过对应源码守卫，并人工过查看态 + 编辑态与安卓清单 |
 
 **"编译过了"不等于验证过。** 交付说明里必须写清"跑了哪几条命令、结果如何"。
 
@@ -895,6 +895,25 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 4. 改完用 `git diff --stat` 核对行数变化是否符合预期（拆 200 行进去、出来只少了 30
    行，基本可以肯定是锚点没匹配上）。
 
+### 5.7 安卓 UI 回归门（下拉 / 浮层 / 滚动）
+
+这三类问题在 jsdom 单测里会“假绿”，必须同时有源码守卫和真机检查：
+
+1. **下拉**：Android 端禁止原生 `<select>` / `<datalist>`（系统弹层是黑底白字，CSS 改不了）。
+   统一用 `components/common/AppSelect.vue` 或 `el-select`；`tests/appSelect.test.ts` 会扫描所有
+   `.vue` 模板，出现原生控件直接红。
+2. **浮层**：自定义遮罩的 `z-index` 一旦 ≥ Element Plus 的 `zIndex`（`main.ts` 当前 3000），
+   里面的下拉 / 日期 / 气泡必须显式 `popper-class` 并在样式里把层级抬到遮罩之上，
+   下拉再加 `:teleported="true"` + `strategy: 'fixed'`。`tests/androidUiGuard.test.ts` 会扫出来。
+   - 例：显式逻辑导线弹窗 `.lw-mask` 是 4000，`.lw-select-popper` 必须 5000。
+3. **滚动**：列表页容器高度链必须是 `flex: 1; min-height: 0; overflow-y: auto`，
+   外层抽屉 / 页签根节点也要 `display: flex; flex-direction: column; min-height: 0; overflow: hidden`；
+   抽屉里的子组件不能依赖父页面的 scoped `.pane` 才变成列布局。
+   `tests/androidUiGuard.test.ts` 会检查线束导航、页签和各列表滚动容器。
+4. **真机清单**：动了 Android 下拉 / 浮层 / 滚动或打 APK / Release 前，必须按
+   `docs/android-ui-checklist.md` 在竖屏、横屏、小高度窗口各过一遍；自动守卫全绿也不能省这一步。
+   记录设备型号、Android / WebView 版本、APK commit 和失败截图。
+
 ---
 
 ## 6. 双仓库同步（本项目特有，最容易出"功能没出现"）
@@ -964,3 +983,4 @@ cd ui; node ./node_modules/vite/bin/vite.js build
 11. 这次改动让某个文件变得更长了吗？它超 §1.2 的上限了吗？超了就说明理由，或者先拆。
 12. 新加的测试，我把被测逻辑改坏时真的会红吗？（§5.5）
 13. 这份规则里有没有被这次改动推翻的条目？该删的删了吗？
+14. 动了 Android 下拉 / 浮层 / 滚动或打 APK / Release，过 `docs/android-ui-checklist.md` 了吗？

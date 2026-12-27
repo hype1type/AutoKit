@@ -178,6 +178,11 @@ async function create(): Promise<void> {
 .nav {
   width: 236px;
   flex: none;
+  /* 桌面端由父级 .pane 提供列布局；抽屉里单独渲染时必须自己撑开，
+     否则 .list 的 flex:1 失效，列表会按内容无限长并被浮层裁掉、无法滚动。 */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   /* 方案 A：左栏是一张独立圆角卡片，浮在工作区底色上 */
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
@@ -219,8 +224,11 @@ async function create(): Promise<void> {
 .list {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 4px 6px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 6px 10px;
 }
 
 /*

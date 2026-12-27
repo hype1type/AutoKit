@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../components/common/AppSelect.vue'
 /**
  * 数据页（旧版 tools/pages）：左条目列表、右条目表单 + 表格。
  *
@@ -836,7 +837,7 @@ onBeforeUnmount(() => {
                   <div class="st-side">
                     <label v-if="titleCandidates.length" class="st-source">
                       <span>标题来源</span>
-                      <select
+                      <AppSelect
                         :value="titleBlock"
                         @change="
                           pickTitleBlock(($event.target as HTMLSelectElement).value)
@@ -849,7 +850,7 @@ onBeforeUnmount(() => {
                         >
                           {{ block.显示名 || block.键 }}
                         </option>
-                      </select>
+                      </AppSelect>
                     </label>
                   </div>
                 </div>

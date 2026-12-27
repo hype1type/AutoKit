@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 接插件孔位表的**只读样式视图**（和编辑用的 12 列孔位表分开）。
  *
@@ -115,11 +116,11 @@ function colorTitle(row: PinViewRow): string {
       <div class="ptv-ops">
         <label class="op">
           <span>线色</span>
-          <select v-model="colorMode">
+          <AppSelect v-model="colorMode">
             <option value="text">中文</option>
             <option value="code">代号</option>
             <option value="chip">色块</option>
-          </select>
+          </AppSelect>
         </label>
         <label class="op check">
           <input v-model="hideEmpty" type="checkbox" />
@@ -296,8 +297,9 @@ function colorTitle(row: PinViewRow): string {
   white-space: nowrap;
 }
 
-.op select {
+.op .app-select {
   height: 24px;
+  min-height: 0;
   padding: 0 5px;
   border: 1px solid var(--border, #d9dee5);
   border-radius: var(--radius-control);
@@ -365,8 +367,9 @@ html.is-android .ptv-ops {
   gap: 7px 9px;
 }
 
-html.is-android .ptv-ops .op select {
+html.is-android .ptv-ops .op .app-select {
   height: 36px;
+  min-height: 36px;
   padding: 0 26px 0 9px;
   font-size: var(--font-size-md);
 }

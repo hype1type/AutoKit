@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 走向属性下方的「工艺与附件」面板（阶段 3）。
  *
@@ -157,9 +158,9 @@ async function exportSegmentCsv(): Promise<void> {
         </div>
         <div v-if="fixedRows.length === 0" class="ex-empty">本段还没有固定点</div>
         <div v-for="{ item, index } in fixedRows" :key="`${item.id}-${index}`" class="row">
-          <select :value="item.kind" title="类型" @change="patchFixed(index, { kind: text($event) })">
+          <AppSelect :value="item.kind" title="类型" @change="patchFixed(index, { kind: text($event) })">
             <option v-for="kind in FIXED_KINDS" :key="kind" :value="kind">{{ kind }}</option>
-          </select>
+          </AppSelect>
           <input
             :value="item.positionMm ?? ''"
             type="number"
@@ -183,9 +184,9 @@ async function exportSegmentCsv(): Promise<void> {
         </div>
         <div v-if="protectionRows.length === 0" class="ex-empty">本段还没有包覆</div>
         <div v-for="{ item, index } in protectionRows" :key="`${item.id}-${index}`" class="row">
-          <select :value="item.material" title="材料" @change="patchProtection(index, { material: text($event) })">
+          <AppSelect :value="item.material" title="材料" @change="patchProtection(index, { material: text($event) })">
             <option v-for="mat in MATERIALS" :key="mat" :value="mat">{{ mat }}</option>
-          </select>
+          </AppSelect>
           <input :value="item.spec" placeholder="规格" @change="patchProtection(index, { spec: text($event) })" />
           <input :value="item.color" placeholder="颜色" class="narrow" @change="patchProtection(index, { color: text($event) })" />
           <input
@@ -225,9 +226,9 @@ async function exportSegmentCsv(): Promise<void> {
       </div>
       <div v-if="attachments.length === 0" class="ex-empty">还没有手工附件</div>
       <div v-for="(item, index) in attachments" :key="`${item.id}-${index}`" class="row">
-        <select :value="item.kind" title="类型" @change="patchAttachment(index, { kind: text($event) })">
+        <AppSelect :value="item.kind" title="类型" @change="patchAttachment(index, { kind: text($event) })">
           <option v-for="kind in ATTACH_KINDS" :key="kind" :value="kind">{{ kind }}</option>
-        </select>
+        </AppSelect>
         <input :value="item.code" placeholder="件号" @change="patchAttachment(index, { code: text($event) })" />
         <input :value="item.name" placeholder="名称" @change="patchAttachment(index, { name: text($event) })" />
         <input
@@ -314,10 +315,11 @@ async function exportSegmentCsv(): Promise<void> {
   align-items: center;
 }
 .row input,
-.row select {
+.row .app-select {
   min-width: 0;
   flex: 1 1 68px;
   height: 22px;
+  min-height: 0;
   padding: 0 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);

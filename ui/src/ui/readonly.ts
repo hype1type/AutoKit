@@ -35,6 +35,7 @@ export const VALUE_CONTROL_SELECTOR = [
   '.el-switch',
   '.el-checkbox',
   '.el-checkbox-button',
+  '.app-select',
   '.el-radio',
   '.el-radio-button',
   '.el-color-picker',
@@ -123,7 +124,7 @@ export function blockedFloatingValueOf(target: EventTarget | null): Element | nu
   if (!(target instanceof Element)) return null
   if (inReadonlyAllowArea(target)) return null
   return target.closest(
-    '.el-select-dropdown__item, .el-cascader-node, .el-picker-panel, .el-autocomplete-suggestion li'
+    '.el-select-dropdown__item, .el-cascader-node, .el-picker-panel, .el-autocomplete-suggestion li, .app-select-option'
   )
 }
 

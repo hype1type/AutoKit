@@ -189,6 +189,27 @@ function countText(items: MaterialRow[]): string {
   gap: 6px;
 }
 
+/* Android 窄屏：顶部统计与按钮允许换行，避免被 detail-pane 裁掉 */
+html.is-android .bom-head {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 9px;
+}
+
+html.is-android .bom-head .ops {
+  margin-left: 0;
+  flex-wrap: wrap;
+}
+
+html.is-android .gapbar {
+  flex-wrap: wrap;
+  padding: 6px 9px;
+}
+
+html.is-android .bom-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
 .gapbar {
   flex: 0 0 auto;
   display: flex;

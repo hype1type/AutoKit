@@ -28,6 +28,8 @@ const emit = defineEmits<{
 const draft = ref<LogicalWireRow[]>([])
 const busy = ref(false)
 const error = ref('')
+/** 弹窗挂到 body 且遮罩 z-index 为 4000，下拉必须显式用 fixed 策略并抬高 z-index。 */
+const selectPopperOptions = { strategy: 'fixed' as const }
 
 watch(
   () => props.modelValue,
@@ -156,6 +158,9 @@ async function save(): Promise<void> {
                   :model-value="wire.fromDevice"
                   size="small"
                   filterable
+                  :teleported="true"
+                  :popper-options="selectPopperOptions"
+                  popper-class="lw-select-popper"
                   placeholder="选择器件"
                   class="lw-device"
                   @update:model-value="(value: string) => patch(index, { fromDevice: value, fromPort: '' })"
@@ -171,6 +176,9 @@ async function save(): Promise<void> {
                   :model-value="wire.fromPort"
                   size="small"
                   filterable
+                  :teleported="true"
+                  :popper-options="selectPopperOptions"
+                  popper-class="lw-select-popper"
                   placeholder="选择端口"
                   class="lw-port"
                   :disabled="!wire.fromDevice"
@@ -191,6 +199,9 @@ async function save(): Promise<void> {
                   :model-value="wire.toDevice"
                   size="small"
                   filterable
+                  :teleported="true"
+                  :popper-options="selectPopperOptions"
+                  popper-class="lw-select-popper"
                   placeholder="选择器件"
                   class="lw-device"
                   @update:model-value="(value: string) => patch(index, { toDevice: value, toPort: '' })"
@@ -206,6 +217,9 @@ async function save(): Promise<void> {
                   :model-value="wire.toPort"
                   size="small"
                   filterable
+                  :teleported="true"
+                  :popper-options="selectPopperOptions"
+                  popper-class="lw-select-popper"
                   placeholder="选择端口"
                   class="lw-port"
                   :disabled="!wire.toDevice"
@@ -418,5 +432,12 @@ async function save(): Promise<void> {
 .lw-del:disabled {
   opacity: 0.55;
   cursor: default;
+}
+</style>
+
+<style>
+/* Teleport 到 body 的下拉浮层默认 z-index 从 3000 起，会落在 4000 的弹窗遮罩下面。 */
+.lw-select-popper {
+  z-index: 5000 !important;
 }
 </style>

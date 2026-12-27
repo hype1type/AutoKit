@@ -209,25 +209,29 @@ describe('线束图画板工作台', () => {
     await houseRow.trigger('click')
     await nextTick()
     await nextTick()
-    const select = wrapper.find('select.hb-exit-select')
+    const findExitSelect = () =>
+      wrapper
+        .findAllComponents({ name: 'AppSelect' })
+        .find((s) => s.find('button.app-select').classes().includes('hb-exit-select'))!
+    const select = findExitSelect()
     expect(select.exists()).toBe(true)
-    expect((select.element as HTMLSelectElement).value).toBe('auto')
+    expect(select.props('value')).toBe('auto')
     // 查看态不准直接改：必须进入结构编辑
-    expect((select.element as HTMLSelectElement).disabled).toBe(true)
+    expect(select.props('disabled')).toBe(true)
     const editBtn = wrapper.findAll('button').find((b) => b.text() === '结构编辑')!
     await editBtn.trigger('click')
     await nextTick()
-    const editSelect = wrapper.find('select.hb-exit-select')
-    expect((editSelect.element as HTMLSelectElement).disabled).toBe(false)
-    await editSelect.setValue('up')
+    const editSelect = findExitSelect()
+    expect(editSelect.props('disabled')).toBe(false)
+    editSelect.vm.$emit('change', { target: { value: 'up' } })
     await flushPromises()
     await nextTick()
     expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', {
       exits: { 'house:c-1': 'up' }
     })
-    expect((wrapper.find('select.hb-exit-select').element as HTMLSelectElement).value).toBe('up')
+    expect(findExitSelect().props('value')).toBe('up')
 
-    await wrapper.find('select.hb-exit-select').setValue('auto')
+    findExitSelect().vm.$emit('change', { target: { value: 'auto' } })
     await flushPromises()
     expect(vi.mocked(uiExtraSet)).toHaveBeenLastCalledWith('harness-board-layout-v2:h-1', null)
   })
@@ -295,8 +299,8 @@ describe('线束图画板工作台', () => {
     const editParent = wrapper
       .findAll('.hb-field')
       .find((field) => field.find('span').text() === '上级节点')!
-      .find('select')
-    expect((editParent.element as HTMLSelectElement).disabled).toBe(false)
+      .findComponent({ name: 'AppSelect' })
+    expect(editParent.props('disabled')).toBe(false)
     expect(wrapper.findAll('.hb-actions').some((el) => el.text().includes('加下级分支点'))).toBe(true)
   })
 
@@ -310,11 +314,13 @@ describe('线束图画板工作台', () => {
     await nextTick()
     await flushPromises()
 
-    const kindSelect = wrapper.findAll('select.tb-select')[0]
-    await kindSelect.setValue('feature')
+    const kindSelect = wrapper.findAllComponents({ name: 'AppSelect' })[0]
+    kindSelect.vm.$emit('change', { target: { value: 'feature' } })
     await nextTick()
-    const featureSelect = wrapper.findAll('select.tb-select').find((s) => s.text().includes('30'))!
-    await featureSelect.setValue('30')
+    const featureSelect = wrapper
+      .findAllComponents({ name: 'AppSelect' })
+      .find((s) => s.find('button.app-select').attributes('title') === '选一个功能 / 信号')!
+    featureSelect.vm.$emit('change', { target: { value: '30' } })
     await nextTick()
     expect(wrapper.find('.hb-check').exists()).toBe(true)
     const box = wrapper.find('.hb-check input[type="checkbox"]')
@@ -323,8 +329,10 @@ describe('线束图画板工作台', () => {
     await flushPromises()
     // 复选框还留着、功能值没被清空
     expect(wrapper.find('.hb-check').exists()).toBe(true)
-    const selected = wrapper.findAll('select.tb-select').find((s) => s.text().includes('30'))!
-    expect((selected.element as HTMLSelectElement).value).toBe('30')
+    const selected = wrapper
+      .findAllComponents({ name: 'AppSelect' })
+      .find((s) => s.find('button.app-select').attributes('title') === '选一个功能 / 信号')!
+    expect(selected.props('value')).toBe('30')
     expect((box.element as HTMLInputElement).checked).toBe(true)
   })
 
@@ -512,8 +520,14 @@ describe('线束图画板工作台', () => {
     await nextTick()
     const layer = () => wrapper.find('.diagram-layer-stub')
     expect(layer().attributes('data-wire')).toBe('w-1')
-    const wireSelect = () => wrapper.find('select.tb-select')
-    await wireSelect().setValue('hide')
+    const wireSelect = () =>
+      wrapper
+        .findAllComponents({ name: 'AppSelect' })
+        .find((s) => {
+          const button = s.find('button.app-select')
+          return button.classes().includes('tb-select') && button.text().includes('单线')
+        })!
+    wireSelect().vm.$emit('update:modelValue', 'hide')
     await nextTick()
     expect(layer().attributes('data-mode')).toBe('hide')
 
@@ -522,7 +536,7 @@ describe('线束图画板工作台', () => {
     await nextTick()
     expect(lockBtn.text()).toBe('已锁定显示')
     expect(lockBtn.classes()).toContain('active')
-    expect(wireSelect().attributes('disabled')).toBeDefined()
+    expect(wireSelect().props('disabled')).toBe(true)
     expect(wrapper.text()).toContain('显示已锁定')
 
     // 选中 / 拖动节点（走 selectNodeByKey）：追踪与隐藏模式保持不变

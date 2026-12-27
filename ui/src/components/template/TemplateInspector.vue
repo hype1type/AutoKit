@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../common/AppSelect.vue'
 /**
  * 数据模板页右侧检查器（方案 A）：顶部「字段属性 / 模板设置」页签。
  *
@@ -325,11 +326,11 @@ function canMove(delta: number): boolean {
               <div class="field">
                 <label>类型</label>
                 <div class="inp">
-                  <select :value="block.类型" :disabled="readonly" @change="onTypeChange">
+                  <AppSelect :value="block.类型" :disabled="readonly" @change="onTypeChange">
                     <option v-for="kind in typeOptions" :key="kind" :value="kind">
                       {{ kind }}
                     </option>
-                  </select>
+                  </AppSelect>
                 </div>
               </div>
             </div>

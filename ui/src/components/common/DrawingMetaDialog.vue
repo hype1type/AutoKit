@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from './AppSelect.vue'
 /**
  * 图纸属性与修订记录（1.1 / 1.2）。
  *
@@ -133,23 +134,23 @@ async function save(): Promise<void> {
               </label>
               <label>
                 <span>图幅</span>
-                <select v-model="form.sheetSize">
+                <AppSelect v-model="form.sheetSize">
                   <option v-for="item in SHEETS" :key="item" :value="item">{{ item }}</option>
-                </select>
+                </AppSelect>
               </label>
               <label>
                 <span>比例</span>
-                <select v-model="form.scale">
+                <AppSelect v-model="form.scale">
                   <option v-for="item in SCALES" :key="item" :value="item">{{ item }}</option>
-                </select>
+                </AppSelect>
               </label>
               <label>
                 <span>单位</span>
-                <select v-model="form.unit">
+                <AppSelect v-model="form.unit">
                   <option value="mm">mm</option>
                   <option value="cm">cm</option>
                   <option value="m">m</option>
-                </select>
+                </AppSelect>
               </label>
               <label>
                 <span>版本</span>
@@ -164,9 +165,9 @@ async function save(): Promise<void> {
               </label>
               <label>
                 <span>状态</span>
-                <select v-model="form.status">
+                <AppSelect v-model="form.status">
                   <option v-for="item in STATUSES" :key="item" :value="item">{{ item }}</option>
-                </select>
+                </AppSelect>
               </label>
               <label>
                 <span>设计</span>
@@ -299,7 +300,7 @@ async function save(): Promise<void> {
   min-width: 0;
 }
 .dm-grid input,
-.dm-grid select,
+.dm-grid .app-select,
 .dm-rev input {
   width: 100%;
   min-width: 0;
