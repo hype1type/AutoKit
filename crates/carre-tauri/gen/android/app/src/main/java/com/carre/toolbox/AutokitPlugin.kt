@@ -3,14 +3,19 @@ package com.carre.toolbox
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
+import androidx.core.content.ContextCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -21,12 +26,54 @@ import java.io.File
 /**
  * 汽车工具箱（AutoKit）Android 薄桥：
  * - 所有文件访问权限查询 / 申请（Android 11+ MANAGE_EXTERNAL_STORAGE）
+ * - 本地网络权限查询 / 申请（Android 17+ ACCESS_LOCAL_NETWORK，局域网双端同步必需）
  * - 系统目录选择器，把 SAF tree URI 还原成真实文件系统路径（core 继续用 std::fs）
  *
  * 业务规则不在这里实现。
  */
-@TauriPlugin
+@TauriPlugin(
+  permissions = [
+    Permission(
+      strings = ["android.permission.ACCESS_LOCAL_NETWORK"],
+      alias = "localNetwork"
+    )
+  ]
+)
 class AutokitPlugin(private val activity: Activity) : Plugin(activity) {
+  companion object {
+    private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+    private const val LOCAL_NETWORK_MIN_SDK = 37
+  }
+
+  private fun localNetworkGranted(): Boolean {
+    if (Build.VERSION.SDK_INT < LOCAL_NETWORK_MIN_SDK) return true
+    return ContextCompat.checkSelfPermission(activity, LOCAL_NETWORK_PERMISSION) ==
+      PackageManager.PERMISSION_GRANTED
+  }
+
+  @Command
+  fun localNetworkGranted(invoke: Invoke) {
+    invoke.resolve(JSObject().put("granted", localNetworkGranted()))
+  }
+
+  @Command
+  fun requestLocalNetworkAccess(invoke: Invoke) {
+    if (localNetworkGranted()) {
+      invoke.resolve(JSObject().put("granted", true))
+      return
+    }
+    try {
+      requestPermissionForAlias("localNetwork", invoke, "localNetworkPermissionResult")
+    } catch (ex: Exception) {
+      invoke.reject(ex.message ?: "申请本地网络权限失败")
+    }
+  }
+
+  @PermissionCallback
+  fun localNetworkPermissionResult(invoke: Invoke) {
+    invoke.resolve(JSObject().put("granted", localNetworkGranted()))
+  }
+
   @Command
   fun allFilesAccessGranted(invoke: Invoke) {
     invoke.resolve(JSObject().put("granted", Environment.isExternalStorageManager()))

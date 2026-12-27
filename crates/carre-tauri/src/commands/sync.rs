@@ -38,12 +38,63 @@ pub fn sync_device_info() -> SyncDeviceInfo {
     }
 }
 
+/// 当前是否具备局域网访问权限。
+///
+/// Android 17（API 37）起，targetSdk 37 的应用默认被系统拦在局域网外：
+/// UDP 广播返回 `EPERM`、TCP 连接直接超时。桌面端固定为已授权。
+#[tauri::command]
+pub async fn sync_local_network_granted<R: Runtime>(app: AppHandle<R>) -> CmdResult<bool> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::local_network_granted(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(true)
+    }
+}
+
+/// 申请本地网络权限（Android 17+ 会弹出「附近的设备」授权框），返回最终是否已授权。
+/// 桌面端无需授权，固定返回 `true`。
+#[tauri::command]
+pub async fn sync_request_local_network<R: Runtime>(app: AppHandle<R>) -> CmdResult<bool> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::request_local_network(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(true)
+    }
+}
+
+/// 同步的网络动作前先确认本地网络权限；未授权时直接给出可操作的中文提示。
+async fn ensure_local_network<R: Runtime>(app: &AppHandle<R>) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        if !crate::mobile::local_network_granted(app).await? {
+            return Err(
+                "Android 17 需要允许「附近的设备」权限才能访问局域网：请在双端同步页点「去授权」，或在系统设置 → 应用 → 汽车工具箱 → 权限 中开启"
+                    .to_string(),
+            );
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+    }
+    Ok(())
+}
+
 /// 开启本机共享：生成 `carre/data/` 的一致性快照并启动 HTTP + UDP 发现服务。
 #[tauri::command]
 pub async fn sync_host_start<R: Runtime>(
     app: AppHandle<R>,
     device_name: Option<String>,
 ) -> CmdResult<HostStatus> {
+    ensure_local_network(&app).await?;
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<HostStatus> {
         let state = handle.state::<AppState>();
@@ -111,7 +162,11 @@ pub fn sync_host_status(state: State<'_, AppState>) -> HostStatus {
 
 /// 扫描同一局域网内正在共享的设备（UDP 广播，等不到响应就返回空列表）。
 #[tauri::command]
-pub async fn sync_discover(timeout_ms: Option<u64>) -> CmdResult<Vec<PeerInfo>> {
+pub async fn sync_discover<R: Runtime>(
+    app: AppHandle<R>,
+    timeout_ms: Option<u64>,
+) -> CmdResult<Vec<PeerInfo>> {
+    ensure_local_network(&app).await?;
     let timeout = timeout_ms.unwrap_or(2500);
     let result = tauri::async_runtime::spawn_blocking(move || carre_core::sync::discover(timeout))
         .await
@@ -121,7 +176,8 @@ pub async fn sync_discover(timeout_ms: Option<u64>) -> CmdResult<Vec<PeerInfo>> 
 
 /// 只读取共享端摘要，不写入本机任何数据（用户确认同步前的预览）。
 #[tauri::command]
-pub async fn sync_preview(address: String) -> CmdResult<PeerInfo> {
+pub async fn sync_preview<R: Runtime>(app: AppHandle<R>, address: String) -> CmdResult<PeerInfo> {
+    ensure_local_network(&app).await?;
     let result = tauri::async_runtime::spawn_blocking(move || carre_core::sync::preview(&address))
         .await
         .map_err(|e| format!("读取共享端信息线程异常：{e}"))?;
@@ -139,6 +195,7 @@ pub async fn sync_pull<R: Runtime>(
     mode: String,
     job_id: Option<String>,
 ) -> CmdResult<PullSummary> {
+    ensure_local_network(&app).await?;
     let job = Job::attach("sync", job_id);
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<PullSummary> {

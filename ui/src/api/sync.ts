@@ -47,6 +47,10 @@ export interface SyncSummary {
 }
 
 export const syncDeviceInfo = () => call<SyncDeviceInfo>('sync_device_info')
+/** 当前是否具备局域网访问权限（Android 17+ 需要运行时授权；桌面端恒为 true）。 */
+export const syncLocalNetworkGranted = () => call<boolean>('sync_local_network_granted')
+/** 申请本地网络权限（Android 17+ 弹系统授权框），返回最终是否已授权。 */
+export const syncRequestLocalNetwork = () => call<boolean>('sync_request_local_network')
 export const syncHostStatus = () => call<SyncHostStatus>('sync_host_status')
 export const syncHostStart = (deviceName?: string) =>
   call<SyncHostStatus>('sync_host_start', { deviceName: deviceName?.trim() || null })

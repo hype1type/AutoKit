@@ -23,8 +23,10 @@ import {
   syncHostStart,
   syncHostStatus,
   syncHostStop,
+  syncLocalNetworkGranted,
   syncPreview,
   syncPull,
+  syncRequestLocalNetwork,
   type SyncDeviceInfo,
   type SyncHostStatus,
   type SyncMode,
@@ -63,8 +65,45 @@ const lastError = ref('')
 const backups = ref<BackupRow[]>([])
 const backupBusy = ref(false)
 
+// Android 17 起，targetSdk 37 的应用默认无法访问局域网（广播 EPERM、连接超时）。
+// 桌面端这两个接口恒返回 true，不显示任何提示。
+const localNetworkGranted = ref(true)
+const localNetworkBusy = ref(false)
+
 const sharing = computed(() => Boolean(host.value?.active))
 const canReveal = computed(() => app.capabilities.folderReveal)
+
+async function refreshLocalNetwork(): Promise<boolean> {
+  try {
+    localNetworkGranted.value = await syncLocalNetworkGranted()
+  } catch {
+    // 旧版本后端没有该命令时按已授权处理，不阻断同步。
+    localNetworkGranted.value = true
+  }
+  return localNetworkGranted.value
+}
+
+async function requestLocalNetwork(): Promise<boolean> {
+  if (localNetworkBusy.value) return localNetworkGranted.value
+  localNetworkBusy.value = true
+  try {
+    localNetworkGranted.value = await syncRequestLocalNetwork()
+    if (!localNetworkGranted.value) {
+      toast('需要允许「附近的设备」权限才能访问局域网，请到系统设置中为汽车工具箱开启', 'error')
+    }
+    return localNetworkGranted.value
+  } catch (err) {
+    toastError(err, '申请本地网络权限失败')
+    return false
+  } finally {
+    localNetworkBusy.value = false
+  }
+}
+
+async function ensureLocalNetwork(): Promise<boolean> {
+  if (await refreshLocalNetwork()) return true
+  return requestLocalNetwork()
+}
 
 function readSavedName(): string {
   try {
@@ -95,10 +134,19 @@ onMounted(async () => {
   device.value = info
   host.value = status
   deviceName.value = readSavedName() || status?.deviceName || info?.deviceName || ''
+  // 进入同步页时如果还没授权，直接把系统授权框弹出来（用户拒绝后由顶部提示条再引导）。
+  if (!(await refreshLocalNetwork())) {
+    try {
+      localNetworkGranted.value = await syncRequestLocalNetwork()
+    } catch {
+      localNetworkGranted.value = false
+    }
+  }
   await reloadBackups()
 })
 
 async function toggleHost(): Promise<void> {
+  if (!sharing.value && !(await ensureLocalNetwork())) return
   hostBusy.value = true
   try {
     if (sharing.value) {
@@ -136,6 +184,7 @@ async function openBackupsDir(): Promise<void> {
 }
 
 async function scanLan(): Promise<void> {
+  if (!(await ensureLocalNetwork())) return
   scanBusy.value = true
   try {
     peers.value = await syncDiscover(2500)
@@ -156,6 +205,7 @@ async function loadPreview(address: string): Promise<void> {
     toast('请先填写共享端地址，例如 192.168.1.8:47821', 'error')
     return
   }
+  if (!(await ensureLocalNetwork())) return
   previewBusy.value = true
   preview.value = null
   previewAddress.value = ''
@@ -191,6 +241,7 @@ async function startSync(): Promise<void> {
     toast('请先扫描选择设备或手动连接共享端', 'error')
     return
   }
+  if (!(await ensureLocalNetwork())) return
   const who = preview.value.name
   const overwrite = mode.value === 'overwrite'
   const message = overwrite
@@ -264,6 +315,10 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
 </script>
 
 <template>
+  <div v-if="!localNetworkGranted" class="sync-perm-banner">
+    <span>安卓 17 默认禁止访问局域网，需要允许「附近的设备」权限才能扫描和连接共享端。</span>
+    <el-button size="small" :loading="localNetworkBusy" @click="requestLocalNetwork">去授权</el-button>
+  </div>
   <SyncShareGroup
     v-model:device-name="deviceName"
     :host="host"
@@ -300,3 +355,20 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     @restore="restoreFromBackup"
   />
 </template>
+
+<style scoped>
+.sync-perm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+</style>

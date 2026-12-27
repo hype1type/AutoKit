@@ -34,6 +34,40 @@ fn bridge<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<&AndroidBridge
         .ok_or_else(|| "Android 本地插件尚未初始化".to_string())
 }
 
+/// Android 17+ 本地网络权限是否已授予。更低版本或非 Android 端不需要该权限，返回 `true`。
+#[cfg(target_os = "android")]
+pub async fn local_network_granted<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Response {
+        granted: bool,
+    }
+    let res: Response = bridge(app)?
+        .0
+        .run_mobile_plugin_async("localNetworkGranted", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(res.granted)
+}
+
+/// 弹出系统授权框申请本地网络权限（Android 17+ 的 `ACCESS_LOCAL_NETWORK`），返回最终是否已授权。
+#[cfg(target_os = "android")]
+pub async fn request_local_network<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Response {
+        granted: bool,
+    }
+    let res: Response = bridge(app)?
+        .0
+        .run_mobile_plugin_async("requestLocalNetworkAccess", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(res.granted)
+}
+
 /// 是否已授予“所有文件访问权限”（Android 11+）。
 #[cfg(target_os = "android")]
 pub async fn all_files_granted<R: tauri::Runtime>(
