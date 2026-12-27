@@ -811,3 +811,45 @@ html.is-android .fn-toggle {
   height: 38px;
   font-size: var(--font-size-sm);
 }
+/* 安卓平板（方案 B）：左侧图册已经能翻页，底部缩略图胶片收起，把画布高度让给图纸 */
+html.is-android .fn-film {
+  display: none;
+}
+html.is-android .fn-main.with-panel .fn-film {
+  display: none;
+}
+
+/* 方案 B：原理图子视图胶囊在顶部占一行，功能接口图自己的工具条 / 图例 / 面板整体下移 */
+html.is-android .fn-scroll-inner {
+  /* 外层子视图胶囊 + 功能图工具条 + 图例三行都要让出来；底部胶片已收起，只留少量边距 */
+  padding: 132px 24px 28px;
+}
+html.is-android .fn-scroll.with-panel .fn-scroll-inner {
+  padding-right: 24px;
+}
+html.is-android .fn-legend {
+  top: 104px;
+  left: 10px;
+  height: 34px;
+}
+html.is-android .fn-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--color-backdrop);
+}
+html.is-android .fn-panel {
+  top: 102px;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  width: min(320px, 86%);
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-panel) 0 0 0;
+  box-shadow: var(--shadow-lg);
+}
+html.is-android .fn-main.with-panel .fn-film {
+  left: 50%;
+  max-width: calc(100% - 20px);
+}

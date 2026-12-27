@@ -18,6 +18,8 @@ import {
 } from '../../ui/schematicPagePlanner'
 import { schematicPalette } from '../../ui/schematicStyle'
 import { toastError, toastOk } from '../../ui/feedback'
+import { isAndroidClient } from '../../ui/platform'
+import HigIcon from '../common/HigIcon.vue'
 import FunctionalPagePaper from './FunctionalPagePaper.vue'
 import FunctionalPageThumb from './FunctionalPageThumb.vue'
 
@@ -42,6 +44,8 @@ const plan = computed(() => planFunctionalPages(props.model))
 const pageIndex = ref(0)
 const activeNet = ref('')
 const exporting = ref('')
+/** 安卓平板底部 Dock 的「导出」浮层开关（导出 SVG / 导出 PNG 收进右下角）。 */
+const exportOpen = ref(false)
 const page = computed(() => plan.value.pages[pageIndex.value] ?? null)
 const paperRef = ref<InstanceType<typeof FunctionalPagePaper> | null>(null)
 const scroller = ref<HTMLElement | null>(null)
@@ -55,13 +59,17 @@ const palSignal = computed(() => (p.value.dark ? p.value.accent : '#1d4ed8'))
 const ZOOM_STEPS = [0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6]
 const zoomMode = ref<'fit' | number>('fit')
 const viewportWidth = ref(0)
-const panelOpen = ref(true)
+/** 安卓平板（方案 B）：画布优先，本页网络默认收起，点右上角按钮再从右侧抽屉展开。 */
+const android = isAndroidClient()
+const panelOpen = ref(!android)
 
 const fitScale = computed(() => {
   const width = viewportWidth.value || 1000
-  const sides = 34 + (panelOpen.value ? 304 : 34)
+  // 安卓平板：纸面在画布区水平居中（左右对称留出页签轨的安全边距，不再为右侧面板硬留 390）
+  const sides = android ? 82 * 2 : 34 + (panelOpen.value ? 304 : 34)
   const avail = Math.max(320, width - sides)
-  return Math.min(1, Math.max(0.45, avail / FUNC_PAGE_WIDTH))
+  const fitWidth = android ? Math.min(820, avail) : avail
+  return Math.min(1, Math.max(0.45, fitWidth / FUNC_PAGE_WIDTH))
 })
 const scale = computed(() => (zoomMode.value === 'fit' ? fitScale.value : zoomMode.value))
 const paperWidth = computed(() => Math.round(FUNC_PAGE_WIDTH * scale.value))
@@ -406,6 +414,15 @@ async function exportPng(): Promise<void> {
       <!-- 可滚动画布 -->
       <div ref="scroller" class="fn-scroll" :class="{ 'with-panel': panelOpen }">
         <div class="fn-scroll-inner">
+          <!-- 安卓平板：图例跟着纸面走（Demo 里在纸面内部上方），不再独立浮条压在画布上 -->
+          <div v-if="android" class="fn-legend" aria-label="图例">
+            <div class="fn-legend-items">
+              <span><i class="fn-dot" :style="{ background: p.warn }" />电源</span>
+              <span><i class="fn-dot" :style="{ background: p.ok }" />搭铁</span>
+              <span><i class="fn-dot" :style="{ background: palSignal }" />信号</span>
+            </div>
+            <span class="fn-legend-tip">点标号高亮 · →Pn 跳页</span>
+          </div>
           <template v-if="page">
             <div class="fn-paper-col">
               <div class="fn-paper" :style="{ width: `${paperWidth}px` }">
@@ -428,6 +445,8 @@ async function exportPng(): Promise<void> {
         </div>
       </div>
 
+      <!-- 安卓平板：网络面板为浮层抽屉，带遮罩，点空白处收起 -->
+      <div v-if="android && panelOpen" class="fn-scrim" @click="panelOpen = false"></div>
       <!-- 右侧本页网络面板 -->
       <aside v-if="panelOpen" class="fn-panel" aria-label="本页网络">
         <div class="fn-panel-head">
@@ -435,7 +454,12 @@ async function exportPng(): Promise<void> {
             <b>本页网络</b>
             <small>{{ page?.title || '—' }} · {{ currentNets.length }} 个</small>
           </div>
-          <button v-if="activeNet" type="button" class="fn-clear" @click="activeNet = ''">清除高亮</button>
+          <div v-if="android || activeNet" class="fn-panel-actions">
+            <button v-if="activeNet" type="button" class="fn-clear" @click="activeNet = ''">清除高亮</button>
+            <button v-if="android" type="button" class="fn-panel-close" title="关闭网络面板" aria-label="关闭网络面板" @click="panelOpen = false">
+              <HigIcon name="close" :size="20" />
+            </button>
+          </div>
         </div>
 
         <div class="fn-net-list">
@@ -500,8 +524,8 @@ async function exportPng(): Promise<void> {
         </div>
       </aside>
 
-      <!-- 左下角图例 -->
-      <div class="fn-legend" aria-label="图例">
+      <!-- 左下角图例（桌面端；安卓端已随纸面放进滚动区） -->
+      <div v-if="!android" class="fn-legend" aria-label="图例">
         <div class="fn-legend-items">
           <span><i class="fn-dot" :style="{ background: p.warn }" />电源</span>
           <span><i class="fn-dot" :style="{ background: p.ok }" />搭铁</span>
@@ -509,6 +533,55 @@ async function exportPng(): Promise<void> {
         </div>
         <span class="fn-legend-tip">点标号高亮 · →Pn 跳页</span>
       </div>
+
+      <!-- 安卓平板：底部玻璃 Dock（缩放 / 适应 / 导出），导出选项收在右下角浮层 -->
+      <template v-if="android">
+        <div class="fn-dock glass" role="toolbar" aria-label="功能图操作">
+          <button type="button" class="fn-dock-btn ibtn" title="缩小" aria-label="缩小" @click="zoomOut">
+            <HigIcon name="minus" :size="19" />
+          </button>
+          <span class="fn-dock-zoom mono">{{ Math.round(scale * 100) }}%</span>
+          <button type="button" class="fn-dock-btn ibtn" title="放大" aria-label="放大" @click="zoomIn">
+            <HigIcon name="plus" :size="19" />
+          </button>
+          <span class="fn-dock-sep" />
+          <button type="button" class="fn-dock-btn" title="适应窗口" @click="zoomFit">适应</button>
+          <span class="fn-dock-sep" />
+          <button
+            type="button"
+            class="fn-dock-btn"
+            :class="{ on: exportOpen }"
+            title="导出当前页"
+            :aria-expanded="exportOpen"
+            aria-haspopup="menu"
+            @click="exportOpen = !exportOpen"
+          ><HigIcon name="download" :size="17" />导出 <HigIcon name="chev" :size="15" /></button>
+          <template v-if="exportOpen">
+            <div class="fn-export-pop glass" role="menu" aria-label="导出当前页">
+              <div class="menu-title">导出当前页</div>
+              <button
+                type="button"
+                class="menu-item"
+                :disabled="!page || !!exporting"
+                @click="exportOpen = false; exportSvg()"
+              >
+                <HigIcon name="download" :size="18" />
+                <span>{{ exporting === 'svg' ? '导出中…' : '导出 SVG' }}</span>
+              </button>
+              <button
+                type="button"
+                class="menu-item"
+                :disabled="!page || !!exporting"
+                @click="exportOpen = false; exportPng()"
+              >
+                <HigIcon name="image" :size="18" />
+                <span>{{ exporting === 'png' ? '导出中…' : '导出 PNG' }}</span>
+              </button>
+            </div>
+          </template>
+        </div>
+        <div v-if="exportOpen" class="fn-export-mask" @click="exportOpen = false"></div>
+      </template>
 
       <!-- 底部缩略图胶片 -->
       <div class="fn-film" role="tablist" aria-label="页面缩略图">

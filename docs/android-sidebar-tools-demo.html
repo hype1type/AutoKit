@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>侧栏工具导航 · 安卓平板优化 Demo</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --showcase-bg: #eae6de;
+    --showcase-ink: #241f19;
+    --showcase-muted: rgba(36, 31, 25, 0.58);
+    --showcase-line: rgba(36, 31, 25, 0.12);
+    --showcase-surface: rgba(255, 255, 255, 0.62);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--font);
+    background:
+      radial-gradient(1100px 520px at 78% -8%, rgba(255, 255, 255, 0.72), transparent 62%),
+      radial-gradient(900px 500px at -10% 110%, rgba(203, 180, 150, 0.28), transparent 60%),
+      var(--showcase-bg);
+    color: var(--showcase-ink);
+    overflow: hidden;
+  }
+  .showcase {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 18px 24px 14px;
+    gap: 12px;
+  }
+  .chrome {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex: none;
+    min-height: 48px;
+  }
+  .chrome-copy { min-width: 0; }
+  .chrome-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.1px;
+    line-height: 1.25;
+    color: var(--showcase-ink);
+  }
+  .chrome-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--showcase-muted);
+    letter-spacing: 0.1px;
+  }
+  .chrome-spacer { flex: 1; }
+  .chrome-badges { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+  .chip {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--showcase-surface);
+    border: 1px solid var(--showcase-line);
+    color: var(--showcase-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid var(--showcase-line);
+    flex: none;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    height: 28px;
+    padding: 0 13px;
+    border-radius: 999px;
+    color: var(--showcase-muted);
+    font: 600 12px/1 var(--font);
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: #fffdf9;
+    color: #7c3b0d;
+    box-shadow: 0 1px 2px rgba(50, 36, 20, 0.14), 0 3px 10px rgba(50, 36, 20, 0.06);
+  }
+  .stage-wrap {
+    position: relative;
+    flex: none;
+    margin: 0 auto;
+  }
+  .stage-foot {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 14px;
+    font-size: 11.5px;
+    color: var(--showcase-muted);
+    min-height: 18px;
+    text-align: center;
+  }
+  .stage-foot b { color: #6f3a12; font-weight: 650; }
+  .stage-foot .dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.5; }
+
+  /* ====== 平板屏幕 ====== */
+  .tablet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1069px;
+    height: 668px;
+    transform-origin: 0 0;
+    border-radius: 22px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    box-shadow:
+      0 0 0 1px rgba(40, 30, 18, 0.16),
+      0 24px 60px rgba(38, 28, 16, 0.24),
+      0 3px 10px rgba(38, 28, 16, 0.12);
+    user-select: none;
+    font-size: 14px;
+
+    --bg: #f2f0ec;
+    --paper: #f8f7f3;
+    --ink: #241f1a;
+    --muted: #7d7469;
+    --faint: #a69c90;
+    --line: rgba(52, 39, 25, 0.095);
+    --line-strong: rgba(52, 39, 25, 0.16);
+    --panel: rgba(253, 252, 250, 0.93);
+    --panel-edge: rgba(255, 255, 255, 0.82);
+    --rail: rgba(252, 251, 249, 0.88);
+    --surface: #ffffff;
+    --surface-2: #f5f2ed;
+    --icon-bg: #f0ece5;
+    --icon-ink: #6e6458;
+    --accent: #9a4a0f;
+    --accent-ink: #7a370a;
+    --accent-soft: rgba(154, 74, 15, 0.105);
+    --accent-soft-strong: rgba(154, 74, 15, 0.15);
+    --accent-line: rgba(154, 74, 15, 0.24);
+    --drawer-shadow: 0 22px 56px rgba(46, 32, 17, 0.19), 0 2px 8px rgba(46, 32, 17, 0.09);
+    --wire: #3f3830;
+    --card-border: #cdc5b9;
+    --grid-dot: rgba(58, 45, 30, 0.12);
+    --scroll: rgba(70, 55, 38, 0.18);
+  }
+  .tablet[data-theme="dark"] {
+    --bg: #1a1815;
+    --paper: #211e1b;
+    --ink: #f3eee6;
+    --muted: #a89e91;
+    --faint: #7b7267;
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --panel: rgba(34, 31, 28, 0.94);
+    --panel-edge: rgba(255, 255, 255, 0.09);
+    --rail: rgba(31, 28, 25, 0.9);
+    --surface: #2b2723;
+    --surface-2: #24211d;
+    --icon-bg: #312c27;
+    --icon-ink: #c9bfb1;
+    --accent: #ffb37a;
+    --accent-ink: #ffc090;
+    --accent-soft: rgba(255, 159, 90, 0.13);
+    --accent-soft-strong: rgba(255, 159, 90, 0.2);
+    --accent-line: rgba(255, 179, 122, 0.3);
+    --drawer-shadow: 0 26px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+    --wire: #d8cfc2;
+    --card-border: rgba(255, 255, 255, 0.22);
+    --grid-dot: rgba(255, 255, 255, 0.085);
+    --scroll: rgba(255, 255, 255, 0.18);
+  }
+
+  /* ====== 内容区 ====== */
+  .app-main {
+    position: absolute;
+    inset: 0 0 0 64px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--bg);
+  }
+  .topbar {
+    flex: none;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px 4px 8px;
+  }
+  .project-pill {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 0 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 2px rgba(40, 30, 16, 0.04);
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink);
+    white-space: nowrap;
+    max-width: 330px;
+  }
+  .project-pill .tag {
+    width: 21px;
+    height: 21px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .project-pill svg { color: var(--faint); flex: none; }
+  .topbar-spacer { flex: 1; }
+  .page-title-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+  .page-title-mini i {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0.75;
+  }
+  .workspace {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin: 0 8px 0 0;
+    border-radius: 18px;
+    overflow: hidden;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.1px);
+    background-size: 18px 18px;
+    border: 1px solid var(--line);
+  }
+  .statusbar {
+    flex: none;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .statusbar .fill { flex: 1; }
+  .statusbar .mono { font-family: var(--mono); font-size: 10px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
+  .statusbar .ok { color: var(--muted); }
+
+  /* ====== 窄轨 ====== */
+  .rail {
+    position: absolute;
+    left: 7px;
+    top: 7px;
+    bottom: 7px;
+    width: 52px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 5px 6px 6px;
+    border-radius: 19px;
+    background: var(--rail);
+    border: 1px solid var(--panel-edge);
+    box-shadow: 0 8px 26px rgba(45, 32, 17, 0.1), 0 1px 2px rgba(45, 32, 17, 0.07);
+    backdrop-filter: blur(22px) saturate(1.14);
+    -webkit-backdrop-filter: blur(22px) saturate(1.14);
+  }
+  .rail-brand {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 3px;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #171b1f;
+    color: #f7f4ef;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .rail-nav {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    width: 100%;
+  }
+  .rail-sep {
+    width: 22px;
+    height: 1px;
+    flex: none;
+    margin: 4px 0;
+    background: var(--line-strong);
+  }
+  .rail-spacer { flex: 1; min-height: 2px; }
+  .rail-btn {
+    position: relative;
+    width: 40px;
+    height: 36px;
+    flex: none;
+    border: 0;
+    padding: 0;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: var(--icon-ink);
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  }
+  .rail-btn svg { width: 18px; height: 18px; display: block; }
+  .rail-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .rail-btn:active { transform: scale(0.94); }
+  .rail-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+  .rail-foot {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding-top: 5px;
+    border-top: 1px solid var(--line);
+    width: 100%;
+  }
+
+  /* ====== 透明点击层（无灰罩） ====== */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: transparent;
+    display: none;
+  }
+  .tablet.drawer-open .scrim { display: block; }
+
+  /* ====== 侧栏抽屉 ====== */
+  .drawer {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    bottom: 8px;
+    width: 286px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    box-shadow: var(--drawer-shadow);
+    backdrop-filter: blur(26px) saturate(1.16);
+    -webkit-backdrop-filter: blur(26px) saturate(1.16);
+    transform: translateX(calc(-100% - 18px));
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease, width 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    overflow: hidden;
+  }
+  .tablet.drawer-open .drawer {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .tablet[data-layout="grid"] .drawer { width: 326px; }
+
+  .drawer-head {
+    flex: none;
+    height: 49px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 9px 0 13px;
+    border-bottom: 1px solid var(--line);
+  }
+  .drawer-logo {
+    width: 29px;
+    height: 29px;
+    flex: none;
+    border-radius: 9px;
+    background: #171b1f;
+    color: #f7f4ef;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .brand-name { font-size: 14px; font-weight: 700; letter-spacing: 0.15px; line-height: 1.15; color: var(--ink); }
+  .brand-sub { font-size: 10px; line-height: 1.15; color: var(--muted); letter-spacing: 0.25px; }
+  .drawer-ver {
+    margin-left: auto;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.1px;
+  }
+  .icon-close {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .icon-close svg { width: 17px; height: 17px; }
+  .icon-close:hover { background: var(--surface-2); color: var(--ink); }
+  .icon-close:active { transform: scale(0.94); }
+
+  .drawer-nav {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 8px 4px;
+    scrollbar-width: none;
+  }
+  .drawer-nav::-webkit-scrollbar { display: none; }
+
+  .side-group + .side-group { margin-top: 7px; }
+  .group-head {
+    width: 100%;
+    height: 25px;
+    border: 0;
+    padding: 0 7px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    color: var(--muted);
+    font: 650 11.5px/1 var(--font);
+    letter-spacing: 0.35px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .group-head:hover { background: var(--surface-2); color: var(--ink); }
+  .group-head .caret {
+    width: 12px; height: 12px; flex: none;
+    transition: transform 0.18s ease;
+    opacity: 0.7;
+  }
+  .side-group.collapsed .group-head .caret { transform: rotate(-90deg); }
+  .group-head .count {
+    margin-left: auto;
+    height: 18px;
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+  .group-body { margin-top: 1px; display: flex; flex-direction: column; gap: 1px; }
+  .side-group.collapsed .group-body { display: none; }
+
+  .tool-row {
+    position: relative;
+    width: 100%;
+    height: 37px;
+    border: 0;
+    border-radius: 11px;
+    padding: 0 9px 0 7px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: transparent;
+    color: var(--ink);
+    font: 500 13.5px/1 var(--font);
+    letter-spacing: 0.1px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.14s ease;
+  }
+  .tool-row:hover { background: var(--surface-2); }
+  .tool-row:active { transform: scale(0.985); }
+  .tool-row .tile {
+    width: 27px;
+    height: 27px;
+    flex: none;
+    border-radius: 8.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--icon-bg);
+    color: var(--icon-ink);
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .tool-row .tile svg { width: 16px; height: 16px; display: block; }
+  .tool-row .t-name { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool-row .t-hint { display: none; }
+  .tool-row.active {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-weight: 650;
+  }
+  .tool-row.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+  .tool-row.active .tile { background: var(--accent-soft-strong); color: var(--accent); }
+
+  /* 双列宫格：一屏也能放完 13 个入口，触控块更大 */
+  .tablet[data-layout="grid"] .drawer-nav { padding-top: 8px; }
+  .tablet[data-layout="grid"] .group-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 5px;
+  }
+  .tablet[data-layout="grid"] .side-group.collapsed .group-body { display: none; }
+  .tablet[data-layout="grid"] .side-group + .side-group { margin-top: 11px; }
+  .tablet[data-layout="grid"] .tool-row {
+    height: 45px;
+    padding: 0 10px;
+    gap: 8px;
+    background: var(--surface-2);
+    border: 1px solid transparent;
+    font-size: 13px;
+  }
+  .tablet[data-layout="grid"] .tool-row:hover { border-color: var(--line-strong); }
+  .tablet[data-layout="grid"] .tool-row.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+  }
+  .tablet[data-layout="grid"] .tool-row.active::before { display: none; }
+  .tablet[data-layout="grid"] .tool-row .tile { width: 25px; height: 25px; border-radius: 8px; background: transparent; }
+  .tablet[data-layout="grid"] .tool-row .tile svg { width: 17px; height: 17px; }
+  .tablet[data-layout="grid"] .tool-row .t-name { font-size: 13px; }
+
+  .drawer-foot {
+    flex: none;
+    height: 47px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 7px 6px;
+    border-top: 1px solid var(--line);
+  }
+  .foot-btn {
+    flex: 1;
+    height: 36px;
+    border: 0;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: transparent;
+    color: var(--muted);
+    font: 600 11.5px/1 var(--font);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .foot-btn svg { width: 16px; height: 16px; flex: none; }
+  .foot-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .foot-btn:active { transform: scale(0.97); }
+  .foot-btn.on { background: var(--accent-soft); color: var(--accent); }
+  .foot-btn.primary { color: var(--ink); background: var(--surface-2); }
+  .foot-btn.primary:hover { background: var(--accent-soft); color: var(--accent); }
+
+  /* ====== 画布页（背景，模拟当前图纸页） ====== */
+  .ws-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .schematic-wrap {
+    position: absolute;
+    inset: 40px 24px 36px 66px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .tablet.drawer-open .schematic-wrap { transform: translateX(92px); }
+  .schematic-wrap svg { width: 100%; height: 100%; max-height: 520px; display: block; overflow: visible; }
+  .diagram-label { font-family: var(--font); }
+  .ws-tools {
+    position: absolute;
+    top: 10px;
+    left: 74px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    box-shadow: 0 4px 16px rgba(45, 32, 17, 0.08);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    transition: left 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .tablet.drawer-open .ws-tools { left: 320px; }
+  .ws-tools span {
+    height: 27px;
+    padding: 0 11px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .ws-tools span.on { background: var(--accent-soft); color: var(--accent-ink); }
+  .ws-hint {
+    position: absolute;
+    left: 74px;
+    bottom: 10px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    font-size: 10.5px;
+    color: var(--muted);
+    box-shadow: 0 2px 10px rgba(45, 32, 17, 0.06);
+    transition: left 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .tablet.drawer-open .ws-hint { left: 320px; }
+  .ws-hint i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0.8; }
+
+  /* 非图纸页：原页面保留，仅示意 */
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 40px;
+    text-align: center;
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .tablet.drawer-open .placeholder { transform: translateX(80px); }
+  .ph-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 17px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: 0 10px 24px rgba(45, 32, 17, 0.07);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+  }
+  .ph-icon svg { width: 26px; height: 26px; }
+  .ph-title { font-size: 21px; font-weight: 700; letter-spacing: 0.2px; color: var(--ink); }
+  .ph-group { font-size: 12px; color: var(--muted); margin-top: -6px; }
+  .ph-note {
+    margin-top: 4px;
+    max-width: 390px;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--muted);
+  }
+  .ph-skeleton {
+    width: min(430px, 76%);
+    margin-top: 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    opacity: 0.82;
+  }
+  .ph-skeleton span {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+<div class="showcase">
+  <header class="chrome">
+    <div class="chrome-copy">
+      <div class="chrome-title">侧栏工具导航 · 安卓平板优化 Demo</div>
+      <div class="chrome-sub">保留原有 2 组 13 个工具入口与顺序 · 8.8″ 平板横屏 1069 × 668 dp</div>
+    </div>
+    <div class="chrome-spacer"></div>
+    <div class="seg" role="tablist" aria-label="侧栏布局方案">
+      <button type="button" data-layout="list" class="active" role="tab" aria-selected="true">紧凑列表</button>
+      <button type="button" data-layout="grid" role="tab" aria-selected="false">双列宫格</button>
+    </div>
+    <div class="chrome-badges">
+      <span class="chip">一屏放完 13 项</span>
+      <span class="chip">无灰色遮罩</span>
+      <span class="chip">中性暖色</span>
+    </div>
+  </header>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="tablet drawer-open" id="tablet" data-theme="light" data-layout="list">
+      <!-- 窄轨 -->
+      <aside class="rail" aria-label="工具快捷栏">
+        <div class="rail-brand">
+          <div class="brand-mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 18 9.6 6 14.2 18M7 14h5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 6v12l4-5.5" stroke="#e29a61" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        </div>
+        <nav class="rail-nav" id="railNav" aria-label="工具快捷入口"></nav>
+        <div class="rail-foot" id="railFoot"></div>
+      </aside>
+
+      <!-- 主内容区 -->
+      <div class="app-main">
+        <header class="topbar">
+          <div class="project-pill">
+            <span class="tag">项</span>
+            <span>P02 · 左前门车窗模块</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="topbar-spacer"></div>
+          <div class="page-title-mini"><i></i><span id="topPageTitle">图纸</span></div>
+        </header>
+
+        <section class="workspace" id="workspace" aria-live="polite"></section>
+
+        <footer class="statusbar">
+          <span class="ok">已连接后端 · v1.30.27</span>
+          <span class="fill"></span>
+          <span>帮助</span>
+          <span class="mono">/storage/emulated/0/AutoKitData/carre/data</span>
+        </footer>
+      </div>
+
+      <!-- 透明点击层 -->
+      <div class="scrim" id="scrim" aria-hidden="true"></div>
+
+      <!-- 抽屉 -->
+      <aside class="drawer" id="drawer" aria-label="工具导航">
+        <div class="drawer-head">
+          <div class="drawer-logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 18 9.6 6 14.2 18M7 14h5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 6v12l4-5.5" stroke="#e29a61" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="brand-copy">
+            <span class="brand-name">汽车工具箱</span>
+            <span class="brand-sub">AutoKit</span>
+          </div>
+          <span class="drawer-ver">v1.30.27</span>
+          <button class="icon-close" type="button" id="headClose" title="收起侧栏" aria-label="收起侧栏">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 6-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <nav class="drawer-nav" id="drawerNav" aria-label="全部工具"></nav>
+        <div class="drawer-foot">
+          <button class="foot-btn" type="button" id="footSettings" aria-label="设置">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.8"/><path d="M19 13.4v-2.8l-2-.6a7.7 7.7 0 0 0-.7-1.6l.9-1.9-2-2-1.9.9a7.7 7.7 0 0 0-1.6-.7L11 2.7H8.2l-.6 2a7.7 7.7 0 0 0-1.6.7L4.1 4.5l-2 2 .9 1.9a7.7 7.7 0 0 0-.7 1.6l-2 .6v2.8l2 .6c.17.57.4 1.1.7 1.6l-.9 1.9 2 2 1.9-.9c.5.3 1.03.53 1.6.7l.6 2H11l.6-2c.57-.17 1.1-.4 1.6-.7l1.9.9 2-2-.9-1.9c.3-.5.53-1.03.7-1.6l2-.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+            <span>设置</span>
+          </button>
+          <button class="foot-btn" type="button" id="footTheme" aria-label="切换深色 / 浅色主题">
+            <span id="themeIcon"></span>
+            <span id="themeLabel">深色</span>
+          </button>
+          <button class="foot-btn primary" type="button" id="footClose" aria-label="收起侧栏">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/></svg>
+            <span>收起</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <footer class="stage-foot">
+    <span>点工具切换并自动收起</span><span class="dot"></span>
+    <span>点组标题折叠</span><span class="dot"></span>
+    <span>点左下 <b>▦</b> 或空白处收起 / 展开</span><span class="dot"></span>
+    <span>原工具页面的结构和功能保持不变</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  /* ===== 图标（内联 SVG，避免外部资源） ===== */
+  const I = {
+    parser: '<svg viewBox="0 0 24 24" fill="none"><rect x="5" y="4" width="14" height="16" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M9 9h6M9 12.5h4M15.3 15.6l.7-1.8.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    quicklook: '<svg viewBox="0 0 24 24" fill="none"><circle cx="10.6" cy="10.6" r="5.3" stroke="currentColor" stroke-width="1.8"/><path d="m14.7 14.7 4 4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M8.6 10.6h4M10.6 8.6v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    catalog: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="6.5" height="6.5" rx="1.7" stroke="currentColor" stroke-width="1.75"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.7" stroke="currentColor" stroke-width="1.75"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.7" stroke="currentColor" stroke-width="1.75"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.7" stroke="currentColor" stroke-width="1.75"/></svg>',
+    coverage: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><circle cx="8.6" cy="9.4" r="1.4" stroke="currentColor" stroke-width="1.5"/><path d="m5.6 16.6 4-4 3 2.7 2.5-2.1 3.3 3.4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    connector: '<svg viewBox="0 0 24 24" fill="none"><path d="M8 4v3.2M12 4v3.2M16 4v3.2M6 7.2h12v4.2a6 6 0 0 1-6 6 6 6 0 0 1-6-6V7.2Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 17.4V21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    terminal: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M8 9.2h8M8 12h5.5M8 14.8h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    harness: '<svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="7" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="7" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="17" r="2.2" stroke="currentColor" stroke-width="1.7"/><path d="M8.2 7h7.6M7.3 8.8l3.6 6.2M16.7 8.8l-3.6 6.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
+    schematic: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="5" height="4" rx="1.4" stroke="currentColor" stroke-width="1.65"/><rect x="15" y="4" width="5" height="4" rx="1.4" stroke="currentColor" stroke-width="1.65"/><rect x="14.5" y="15.5" width="5" height="4" rx="1.4" stroke="currentColor" stroke-width="1.65"/><path d="M9 7h6M6.5 9v5.5h13V15.5M17.5 8v7.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    devices: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="13" rx="2.6" stroke="currentColor" stroke-width="1.7"/><path d="M9 21h6M12 18v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 9.4h3M8 12.4h6" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/></svg>',
+    electric: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="7" width="16" height="11" rx="2.8" stroke="currentColor" stroke-width="1.7"/><path d="M8 7V5.6h8V7M8 11v3M12 11v3M16 11v3" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
+    symbols: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 4.5 19 17H5L12 4.5Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><circle cx="7.2" cy="7" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M14 17.6h5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
+    index: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 20s6-4.8 6-10a6 6 0 1 0-12 0c0 5.2 6 10 6 10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.1" stroke="currentColor" stroke-width="1.6"/></svg>',
+    power: '<svg viewBox="0 0 24 24" fill="none"><path d="M13.4 3.6 5.8 13h5.1l-1 7.4L18.2 11h-5.1l.3-7.4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.8"/><path d="M19 13.4v-2.8l-2-.6a7.7 7.7 0 0 0-.7-1.6l.9-1.9-2-2-1.9.9a7.7 7.7 0 0 0-1.6-.7L11 2.7H8.2l-.6 2a7.7 7.7 0 0 0-1.6.7L4.1 4.5l-2 2 .9 1.9a7.7 7.7 0 0 0-.7 1.6l-2 .6v2.8l2 .6c.17.57.4 1.1.7 1.6l-.9 1.9 2 2 1.9-.9c.5.3 1.03.53 1.6.7l.6 2H11l.6-2c.57-.17 1.1-.4 1.6-.7l1.9.9 2-2-.9-1.9c.3-.5.53-1.03.7-1.6l2-.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none"><path d="M19.4 14.2A7.7 7.7 0 0 1 9.8 4.6 7.7 7.7 0 1 0 19.4 14.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M18.5 5.5l-1.4 1.4M6.9 17.1l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.6" stroke="currentColor" stroke-width="1.8"/></svg>',
+    caret: '<svg class="caret" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
+  /* ===== 真实工具结构：分组、名称、顺序来自 ui/src/views/registry.ts ===== */
+  const groups = [
+    {
+      id: 'parts',
+      title: '汽车标准件',
+      tools: [
+        { id: 'parser', title: '标准件解析', group: '汽车标准件' },
+        { id: 'quicklook', title: '编号查询', group: '汽车标准件' },
+        { id: 'catalog', title: '标准件目录', group: '汽车标准件' },
+        { id: 'coverage', title: '资料进度', group: '汽车标准件' },
+        { id: 'connector', title: '接插件解析', group: '汽车标准件' },
+        { id: 'terminal', title: '端子查询', group: '汽车标准件' }
+      ]
+    },
+    {
+      id: 'elec',
+      title: '电气',
+      tools: [
+        { id: 'harness', title: '线束清单', group: '电气' },
+        { id: 'schematic', title: '图纸', group: '电气' },
+        { id: 'devices', title: '器件', group: '电气' },
+        { id: 'electric', title: '电器库', group: '电气' },
+        { id: 'symbols', title: '符号库', group: '电气' },
+        { id: 'index', title: '反查', group: '电气' },
+        { id: 'power', title: '电源接地', group: '电气' }
+      ]
+    }
+  ];
+  const settingsTool = { id: 'settings', title: '设置', group: '' };
+  const flat = [...groups.flatMap(g => g.tools), settingsTool];
+  const byId = Object.fromEntries(flat.map(t => [t.id, t]));
+
+  const state = {
+    drawerOpen: true,
+    active: 'schematic',
+    layout: 'list',
+    dark: false,
+    collapsed: {}
+  };
+
+  const tablet = document.getElementById('tablet');
+  const railNav = document.getElementById('railNav');
+  const railFoot = document.getElementById('railFoot');
+  const drawerNav = document.getElementById('drawerNav');
+  const workspace = document.getElementById('workspace');
+  const topPageTitle = document.getElementById('topPageTitle');
+
+  /* ===== 图纸背景（静态 SVG，仅作演示背景） ===== */
+  function schematicSvg() {
+    const card = (x, y, w, h, code, name, pins) => {
+      const rows = pins.map((p, i) => {
+        const yy = y + 34 + i * 15;
+        return `<circle cx="${x + 12}" cy="${yy}" r="2.1" fill="#9a4a0f" opacity=".72"/>
+          <text x="${x + 21}" y="${yy + 3.4}" class="diagram-label" font-size="9.5" fill="#6a6054">${p}</text>
+          <path d="M${x + w - 12} ${yy} h7" stroke="#b8ad9f" stroke-width="1.3"/>`;
+      }).join('');
+      return `<g>
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="var(--surface)" stroke="var(--card-border)" stroke-width="1.4"/>
+        <rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="23" rx="7" fill="var(--surface-2)" opacity=".78"/>
+        <text x="${x + 11}" y="${y + 16.2}" class="diagram-label" font-size="10.5" font-weight="700" fill="#9a4a0f">${code}</text>
+        <text x="${x + w - 10}" y="${y + 16}" text-anchor="end" class="diagram-label" font-size="9" fill="#81776b">${name}</text>
+        ${rows}
+      </g>`;
+    };
+    return `<svg viewBox="0 0 880 540" preserveAspectRatio="xMidYMid meet" aria-label="图纸背景示意">
+      <defs>
+        <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#3a2c1d" flood-opacity=".1"/>
+        </filter>
+      </defs>
+      <g filter="url(#softShadow)">
+        ${card(55, 92, 150, 88, 'X01', '蓄电池插头', ['BAT+', 'GND'])}
+        ${card(360, 58, 178, 104, 'X02', '左前门控制模块', ['BAT', 'GND', 'LIN', 'OUT'])}
+        ${card(690, 108, 140, 88, 'X03', '窗控开关', ['UP', 'DOWN'])}
+        ${card(320, 352, 168, 104, 'X04', '车门线束插头', ['BAT', 'LIN', 'MOT+', 'MOT-'])}
+        ${card(630, 364, 132, 88, 'X05', '搭铁点', ['GND'])}
+      </g>
+      <g fill="none" stroke="var(--wire)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M205 132 H300 V365 H320"/>
+        <path d="M300 132 V100 H360"/>
+        <path d="M538 132 V266 H720 V364"/>
+        <path d="M720 222 H300"/>
+        <path d="M488 420 H630"/>
+        <path d="M720 266 V197"/>
+      </g>
+      <g fill="#9a4a0f">
+        <circle cx="300" cy="132" r="4.2"/>
+        <circle cx="300" cy="365" r="4.2"/>
+        <circle cx="300" cy="266" r="4.2"/>
+        <circle cx="720" cy="266" r="4.2"/>
+        <circle cx="720" cy="197" r="4.2"/>
+      </g>
+      <g font-family="var(--mono)" font-size="9.5" fill="#8a7f72">
+        <text x="312" y="122">W001 2.5</text>
+        <text x="312" y="378">W003 1.5</text>
+        <text x="590" y="258">W004 0.75</text>
+        <text x="612" y="412">W006 1.5</text>
+      </g>
+      <g>
+        <rect x="678" y="498" width="152" height="30" rx="6" fill="var(--surface)" stroke="var(--card-border)" stroke-width="1"/>
+        <text x="690" y="511" class="diagram-label" font-size="9" font-weight="700" fill="#6f6559">HX-0201-00</text>
+        <text x="690" y="522" class="diagram-label" font-size="7.5" fill="#94897c">左前门车窗线束 · A3</text>
+      </g>
+      <text x="56" y="508" class="diagram-label" font-size="10" fill="#94897c">当前背景仅作工作区示意</text>
+    </svg>`;
+  }
+
+  function placeholderHtml(tool) {
+    return `<div class="placeholder">
+      <div class="ph-icon">${I[tool.id] || I.catalog}</div>
+      <div class="ph-title">${tool.title}</div>
+      <div class="ph-group">${tool.group ? tool.group + ' · 工具页' : '全局入口'}</div>
+      <div class="ph-note">原页面的布局与功能保持不变，本 Demo 只优化侧栏导航的密度、材质和抽屉交互。</div>
+      <div class="ph-skeleton"><span style="width:46%"></span><span style="width:78%"></span><span style="width:64%"></span></div>
+    </div>`;
+  }
+
+  function renderWorkspace() {
+    const tool = byId[state.active];
+    topPageTitle.textContent = tool.title;
+    if (state.active === 'schematic') {
+      workspace.innerHTML = `<div class="ws-layer">
+        <div class="schematic-wrap">${schematicSvg()}</div>
+        <div class="ws-tools"><span class="on">孔位标注</span><span>结构编辑</span><span>总图</span></div>
+        <div class="ws-hint"><i></i>HX-0201 左前门车窗线束</div>
+      </div>`;
+    } else {
+      workspace.innerHTML = placeholderHtml(tool);
+    }
+  }
+
+  function renderRail() {
+    let html = '';
+    groups.forEach((g, gi) => {
+      if (gi > 0) html += '<div class="rail-sep"></div>';
+      g.tools.forEach(t => {
+        html += `<button class="rail-btn${state.active === t.id ? ' active' : ''}" type="button" data-tool="${t.id}" title="${t.title}" aria-label="${t.title}">${I[t.id]}</button>`;
+      });
+    });
+    railNav.innerHTML = html;
+
+    const isDark = state.dark;
+    railFoot.innerHTML = `
+      <button class="rail-btn${state.active === 'settings' ? ' active' : ''}" type="button" data-tool="settings" title="设置" aria-label="设置">${I.settings}</button>
+      <button class="rail-btn" type="button" id="railTheme" title="切换深色 / 浅色主题" aria-label="切换深色 / 浅色主题">${isDark ? I.sun : I.moon}</button>
+      <button class="rail-btn" type="button" id="railExpand" title="展开侧栏抽屉" aria-label="展开侧栏抽屉">${I.grid}</button>`;
+  }
+
+  function renderDrawer() {
+    drawerNav.innerHTML = groups.map(g => {
+      const collapsed = Boolean(state.collapsed[g.id]);
+      const rows = g.tools.map(t => `
+        <button class="tool-row${state.active === t.id ? ' active' : ''}" type="button" data-tool="${t.id}">
+          <span class="tile">${I[t.id]}</span>
+          <span class="t-name">${t.title}</span>
+        </button>`).join('');
+      return `<section class="side-group${collapsed ? ' collapsed' : ''}" data-group="${g.id}">
+        <button class="group-head" type="button" data-toggle="${g.id}" aria-expanded="${!collapsed}">
+          ${I.caret}
+          <span>${g.title}</span>
+          <span class="count">${g.tools.length}</span>
+        </button>
+        <div class="group-body">${rows}</div>
+      </section>`;
+    }).join('');
+
+    const footSettings = document.getElementById('footSettings');
+    footSettings.classList.toggle('on', state.active === 'settings');
+    document.getElementById('themeIcon').innerHTML = state.dark ? I.sun : I.moon;
+    document.getElementById('themeLabel').textContent = state.dark ? '浅色' : '深色';
+  }
+
+  function syncChrome() {
+    tablet.dataset.theme = state.dark ? 'dark' : 'light';
+    tablet.dataset.layout = state.layout;
+    tablet.classList.toggle('drawer-open', state.drawerOpen);
+    document.querySelectorAll('.seg button').forEach(b => {
+      const on = b.dataset.layout === state.layout;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  function render() {
+    syncChrome();
+    renderWorkspace();
+    renderRail();
+    renderDrawer();
+  }
+
+  function selectTool(id) {
+    if (!byId[id]) return;
+    state.active = id;
+    state.drawerOpen = false; // 与 Android 实际行为一致：点完工具自动收起抽屉
+    render();
+  }
+
+  /* ===== 事件 ===== */
+  tablet.addEventListener('click', (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+
+    const layoutBtn = target.closest('.seg button');
+    if (layoutBtn) { state.layout = layoutBtn.dataset.layout; state.drawerOpen = true; render(); return; }
+
+    const toolBtn = target.closest('[data-tool]');
+    if (toolBtn) { selectTool(toolBtn.dataset.tool); return; }
+
+    const toggle = target.closest('[data-toggle]');
+    if (toggle) {
+      const id = toggle.dataset.toggle;
+      state.collapsed[id] = !state.collapsed[id];
+      renderDrawer();
+      return;
+    }
+
+    if (target.closest('#headClose') || target.closest('#footClose') || target.closest('#scrim')) {
+      state.drawerOpen = false; syncChrome(); return;
+    }
+
+    if (target.closest('#railExpand')) { state.drawerOpen = true; syncChrome(); return; }
+
+    if (target.closest('#footSettings')) { selectTool('settings'); return; }
+
+    if (target.closest('#footTheme') || target.closest('#railTheme')) {
+      state.dark = !state.dark;
+      render();
+      return;
+    }
+  });
+
+  document.querySelectorAll('.seg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.layout = btn.dataset.layout;
+      state.drawerOpen = true;
+      render();
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.drawerOpen) { state.drawerOpen = false; syncChrome(); }
+  });
+
+  /* ===== 自适应缩放展示平板尺寸 ===== */
+  const wrap = document.getElementById('stageWrap');
+  const chromeEl = document.querySelector('.chrome');
+  const footEl = document.querySelector('.stage-foot');
+  function fitStage() {
+    const padX = 48;
+    const availW = Math.max(320, window.innerWidth - padX);
+    const availH = Math.max(260, window.innerHeight - chromeEl.offsetHeight - footEl.offsetHeight - 18 * 2 - 12 * 2 - 8);
+    const scale = Math.max(0.42, Math.min(1, availW / 1069, availH / 668));
+    wrap.style.width = `${1069 * scale}px`;
+    wrap.style.height = `${668 * scale}px`;
+    tablet.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+  render();
+})();
+</script>
+</body>
+</html>

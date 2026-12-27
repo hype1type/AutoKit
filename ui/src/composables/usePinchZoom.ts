@@ -47,6 +47,8 @@ export interface PinchZoomOptions {
   setViewport?: (zoom: number, pan: ViewPoint) => void
   /** 可选：手势期间直接写 transform 的元素（如画板的 `.viewport` <g>），绕开 Vue 重渲染。 */
   previewEl?: () => Element | null
+  /** `true` 时手势帧写元素 CSS `transform`（配合 GPU 合成层，避免整棵 SVG 逐帧重绘）；默认写 SVG transform 属性。 */
+  previewStyle?: boolean
 }
 
 interface TrackedPointer {
@@ -75,10 +77,15 @@ interface PinchSession {
   result: { zoom: number; pan: ViewPoint } | null
 }
 
-function writePreviewTransform(el: Element, zoom: number, pan: ViewPoint): void {
-  const text = `translate(${pan.x} ${pan.y}) scale(${zoom})`
-  if (el.namespaceURI === 'http://www.w3.org/2000/svg') el.setAttribute('transform', text)
-  else (el as HTMLElement).style.transform = text
+function writePreviewTransform(el: Element, zoom: number, pan: ViewPoint, useStyle = false): void {
+  const text = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
+  if (useStyle) {
+    ;(el as HTMLElement).style.transform = text
+    return
+  }
+  const svgText = `translate(${pan.x} ${pan.y}) scale(${zoom})`
+  if (el.namespaceURI === 'http://www.w3.org/2000/svg') el.setAttribute('transform', svgText)
+  else (el as HTMLElement).style.transform = svgText
 }
 
 export function usePinchZoom(options: PinchZoomOptions): void {
@@ -162,7 +169,7 @@ export function usePinchZoom(options: PinchZoomOptions): void {
       }
       p.result = { zoom: nextZoom, pan }
       const el = options.previewEl?.() ?? null
-      if (el) writePreviewTransform(el, nextZoom, pan)
+      if (el) writePreviewTransform(el, nextZoom, pan, options.previewStyle === true)
       else options.setViewport(nextZoom, pan)
       return
     }

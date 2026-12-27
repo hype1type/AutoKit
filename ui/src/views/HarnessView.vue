@@ -104,8 +104,11 @@ const bom = ref<BomRow | null>(null)
 const reloadKey = ref(0)
 // 默认进「接插件 / 孔位」：线束清单只做前期数据准备，图纸统一去「图纸」工作台
 const tab = ref('pins')
-/** 接插件 / 孔位分区里：编辑孔位表，还是只读「孔位表视图」（打印口径）。 */
-const pinView = ref<'edit' | 'sheet'>('edit')
+/**
+ * 接插件 / 孔位分区：默认展示只读「孔位表视图」，只有点「编辑孔位」才进入
+ * `PinTable` 编辑态；保存、取消或切换接插件后都回到只读态。
+ */
+const pinEditing = ref(false)
 
 /**
  * 导线草稿 + 撤销栈。**只有它持导线**，视图和 `WireTable` 都用这一份
@@ -204,6 +207,7 @@ const connectorCtx = computed(() =>
   connector.value
     ? {
         code: connector.value.code || '新接插件',
+        name: connector.value.name || '',
         model: connector.value.model || '未绑定型号',
         cavities: connector.value.cavities,
         role: connector.value.role,
@@ -341,6 +345,7 @@ async function open(id: string): Promise<void> {
     draft.value = doc
     baseline.value = JSON.stringify(doc)
     activeIndex.value = doc.connectors.length ? 0 : -1
+    pinEditing.value = false
     // 并行取：这五项各自 try/catch，互不依赖，串行等只是白等一圈 IPC
     await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
     // 子面板（走向 / 配对 / 线组）靠 `harnessId` 变化或挂载时自己读盘，
@@ -505,6 +510,7 @@ async function onVersionRestored(): Promise<void> {
     if (activeIndex.value >= fresh.connectors.length) {
       activeIndex.value = fresh.connectors.length ? 0 : -1
     }
+    pinEditing.value = false
     await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), loadList(), history.load()])
     reloadKey.value += 1
   } catch (err) {
@@ -586,6 +592,7 @@ function addConnector(model: string, cavities: number): void {
   activeIndex.value = draft.value.connectors.length - 1
   pinSet.value = null
   pinDirty.value = false
+  pinEditing.value = false
 }
 
 /**
@@ -620,6 +627,7 @@ async function removeConnector(index: number): Promise<void> {
   if (index === activeIndex.value) {
     // 删的是当前这条：落到它前一条；删最后一条就落到新的最后一条
     activeIndex.value = doc.connectors.length ? Math.min(index, doc.connectors.length - 1) : -1
+    pinEditing.value = false
     void loadPins()
   } else if (index < activeIndex.value) {
     // 删的是它前面那条：后面全往前挪一位，下标不跟着减，选中的人会悄悄换掉
@@ -627,11 +635,43 @@ async function removeConnector(index: number): Promise<void> {
   }
 }
 
+/** 从只读孔位表进入编辑：先清掉上一轮残留的脏标记。 */
+function startPinEdit(): void {
+  pinDirty.value = false
+  pinEditing.value = true
+}
+
+/** 退出编辑并丢弃改动：编辑是就地改 `pins`，必须重读磁盘那份才会真的还原。 */
+async function discardPinEdit(): Promise<void> {
+  pinEditing.value = false
+  if (pinDirty.value) await loadPins()
+  pinDirty.value = false
+}
+
+/** 取消编辑：有改动先确认，确认后回到只读并重新读盘。 */
+async function cancelPins(): Promise<void> {
+  if (pinBusy.value) return
+  if (pinDirty.value) {
+    const ok = await confirmAction('孔位有未保存的改动，返回只读视图后这些改动会丢失。继续吗？', {
+      danger: true,
+      confirmText: '放弃修改'
+    })
+    if (!ok) return
+  }
+  await discardPinEdit()
+}
+
 async function pickConnector(index: number): Promise<void> {
   if (index < 0 || index === activeIndex.value) return
-  if (pinDirty.value && !(await confirmAction('孔位有未保存的改动，换一个接插件就丢了。继续吗？', { danger: true }))) {
-    return
+  if (pinEditing.value && pinDirty.value) {
+    const ok = await confirmAction('孔位有未保存的改动，换一个接插件就丢了。继续吗？', {
+      danger: true,
+      confirmText: '放弃修改'
+    })
+    if (!ok) return
   }
+  // 切换接插件统一回到只读视图：另一条默认先看孔位表，再决定要不要编辑。
+  pinEditing.value = false
   activeIndex.value = index
   await loadPins()
 }
@@ -820,6 +860,7 @@ async function savePins(): Promise<void> {
   try {
     await saveHarnessPins(draft.value.id, pinSet.value)
     pinDirty.value = false
+    pinEditing.value = false
     // 完成度是后端算的，存完重读一次才准
     const doc = await loadHarness(draft.value.id)
     draft.value = { ...doc, connectors: draft.value.connectors }
@@ -869,6 +910,7 @@ async function applyNav(): Promise<void> {
   const at = target ? draft.value?.connectors.findIndex((item) => item.id === target) ?? -1 : -1
   if (at >= 0) {
     activeIndex.value = at
+    pinEditing.value = false
     // 原理图跳过来会带 `wires` / `pins` / `connectors`：落到对应分区；
     // 没带或带了不存在的页签仍按老习惯落到「接插件 / 孔位」。
     const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
@@ -926,15 +968,8 @@ watch(
               />
 
               <div class="pin-pane">
-                <div class="pin-viewbar">
-                  <div class="seg">
-                    <button type="button" :class="{ on: pinView === 'edit' }" @click="pinView = 'edit'">编辑孔位</button>
-                    <button type="button" :class="{ on: pinView === 'sheet' }" @click="pinView = 'sheet'">孔位表视图</button>
-                  </div>
-                  <span v-if="pinView === 'sheet'" class="tip">只读 · 一行一个孔，含线色与去向；可在「图纸 → 出图」里导出 / 打印</span>
-                </div>
                 <PinTable
-                  v-if="pinView === 'edit' && connector && connector.id && pins.length"
+                  v-if="pinEditing && connector && connector.id && pins.length"
                   :pins="pins"
                   :cavities="connector.cavities"
                   :ctx="connectorCtx"
@@ -945,11 +980,13 @@ watch(
                   :usage="pinUsage"
                   :padded="pinPadded"
                   :busy="pinBusy"
+                  :dirty="pinDirty"
                   @dirty="pinDirty = true"
                   @save="savePins"
+                  @cancel="cancelPins"
                 />
                 <PinTableView
-                  v-else-if="pinView === 'sheet' && connector && connector.id && pins.length"
+                  v-else-if="connector && connector.id && pins.length"
                   :connector="connector"
                   :pins="pins"
                   :wires="wires.rows.value"
@@ -957,6 +994,7 @@ watch(
                   :splices="wires.splices.value"
                   :pin-sets="draft.pins"
                   :housing="connectorHousing"
+                  @edit="startPinEdit"
                 />
                 <el-empty
                   v-else-if="draft.connectors.length"
@@ -1177,80 +1215,12 @@ watch(
   flex-direction: row;
 }
 
-/* 左：接插件目录（可收起）；右：孔位表 */
+/* 左：接插件目录（可收起）；右：孔位表（默认只读，编辑入口在只读页右上） */
 .pin-pane {
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-/* 编辑 / 只读孔位表 的切换条：薄薄一行，不抢表格高度 */
-.pin-viewbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: 3px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.pin-viewbar .seg {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  overflow: hidden;
-}
-
-.pin-viewbar .seg button {
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.pin-viewbar .seg button + button {
-  border-left: 1px solid var(--border);
-}
-
-.pin-viewbar .seg button.on {
-  background: var(--accent-soft, #eef2fb);
-  color: var(--accent, #3b58a5);
-  font-weight: var(--font-weight-semibold);
-}
-
-.pin-viewbar .tip {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-}
-
-/* Android 平板：编辑 / 只读切换条换行，按钮放大到触控高度。 */
-html.is-android .pin-viewbar {
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 10px;
-}
-
-html.is-android .pin-viewbar .seg button {
-  height: 36px;
-  padding: 0 12px;
-  font-size: var(--font-size-md);
-}
-
-html.is-android .pin-viewbar .tip {
-  flex: 1 1 100%;
-  white-space: normal;
-  line-height: 1.4;
 }
 </style>

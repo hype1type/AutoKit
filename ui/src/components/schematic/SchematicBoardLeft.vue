@@ -54,17 +54,6 @@ const filteredNets = computed(() => {
   )
 })
 
-const counts = computed(() => {
-  const by = (kind: string) => props.model.nodes.filter((node) => node.kind === kind).length
-  return {
-    fuse: by('fuse'),
-    connector: by('connector'),
-    splice: by('splice'),
-    ground: by('ground'),
-    wire: props.model.wires.length
-  }
-})
-
 const currentNet = computed(() => props.model.nets.find((net) => net.id === props.focusNet) ?? null)
 </script>
 
@@ -120,24 +109,8 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
       <p v-if="filteredNets.length === 0" class="empty-hint">没有匹配的网络</p>
     </template>
 
-    <!-- A3 图纸（含四区模块预设）：图纸信息 + 元件目录 -->
+    <!-- A3 图纸（含四区模块预设）：图纸信息已移到右侧属性检查器，这里只留元件目录 -->
     <template v-else>
-      <section class="sheet-card">
-        <div class="sheet-card-title">{{ view === 'blocks' ? 'A3 图纸 · 四区模块' : 'A3 图纸' }}</div>
-        <strong>{{ model.harnessCode }} {{ model.harnessName }}</strong>
-        <dl class="sheet-meta">
-          <dt>版式</dt><dd>{{ view === 'blocks' ? '四区模块预设 · 自动布局' : '标准横向 · 电气原理图' }}</dd>
-          <dt>导线</dt><dd>{{ counts.wire }} 根</dd>
-          <dt>元件</dt><dd>{{ model.nodes.length }} 个</dd>
-        </dl>
-        <div class="stat-row">
-          <span>保险丝 {{ counts.fuse }}</span>
-          <span>接插件 {{ counts.connector }}</span>
-          <span>并接点 {{ counts.splice }}</span>
-          <span>接地点 {{ counts.ground }}</span>
-        </div>
-      </section>
-
       <div class="section-title">
         <span>元件目录</span>
         <span class="badge">{{ filteredNodes.length }}</span>
@@ -216,48 +189,6 @@ const currentNet = computed(() => props.model.nets.find((net) => net.id === prop
   font-size: var(--font-size-2xs);
   line-height: 17px;
   font-family: var(--font-mono);
-}
-.sheet-card {
-  margin: 10px 10px 0;
-  padding: 10px 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--color-surface-subtle, var(--bg));
-  flex: 0 0 auto;
-}
-.sheet-card-title {
-  font-size: var(--font-size-2xs);
-  color: var(--muted);
-  margin-bottom: 4px;
-  letter-spacing: 0.06em;
-}
-.sheet-card strong {
-  display: block;
-  font-size: var(--font-size-md);
-  line-height: 1.35;
-}
-.sheet-meta {
-  display: grid;
-  grid-template-columns: 42px 1fr;
-  gap: 3px 6px;
-  margin: 8px 0 0;
-  font-size: var(--font-size-xs);
-}
-.sheet-meta dt {
-  color: var(--muted);
-}
-.sheet-meta dd {
-  margin: 0;
-}
-.stat-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 8px;
-  padding-top: 7px;
-  border-top: 1px dashed var(--border);
-  font-size: var(--font-size-xs);
-  color: var(--muted);
 }
 .catalog {
   flex: 1 1 auto;

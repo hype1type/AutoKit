@@ -1,0 +1,2682 @@
+/* 图纸模块 · 安卓平板 Apple HIG 重设计（画布优先 / 浮层工作台）
+ *
+ * 只作用于 SchematicView 根节点 `.view.drawing-view` 以及它打开的 MoreSheet，
+ * 桌面端布局与其它页面一律不变。
+ *
+ * 设计口径（对齐 docs/android-drawing-apple-hig-demo.html）：
+ * - 顶栏一行（页签 + 面板开关 / 线束选择 / 三点菜单）；顶栏下 contextbar 单行三段；
+ * - 画布占满整页，工作台 / 检查器是从 64px 起浮在画布上的 324px 玻璃卡片；
+ * - 底部 Dock（缩放 / 适应 / 更多 / 全屏），「更多」是底部居中的两列分组浮层；
+ * - 容器用半透明玻璃材质（blur + saturate + 顶部高光），纸面保持实底；
+ * - 强调色跟随全局配色方案（data-scheme / data-theme），中性石墨底；
+ * - 触控尺寸分三档：顶栏/次级按钮 36、二级胶囊 40/34、Dock 46/38；
+ * - 面板统一 22px 圆角、距边 10/12px、顶栏下方 64px 起。
+ */
+
+html.is-android .view.drawing-view {
+  /* ---------- 尺寸：圆角与字号（仅图纸模块覆盖） ---------- */
+  --radius-xs: 8px;
+  --radius-seg: 9px;
+  --radius-control: 10px;
+  --radius-btn: 11px;
+  --radius-card: 12px;
+  --radius-float: 14px;
+  --radius-rail: 15px;
+  --radius-panel: 16px;
+  --radius-window: 18px;
+  --radius-dock: 18px;
+  --radius-panel-lg: 22px;
+  --radius-pill: 999px;
+  --font-size-2xs: 10.5px;
+  --font-size-xs: 11.5px;
+  --font-size-sm: 12.5px;
+  --font-size-md: 14px;
+  --font-size-lg: 15px;
+  --dw-font-10-5: 10.5px;
+  --dw-font-11: 11px;
+  --dw-font-11-5: 11.5px;
+  --dw-font-12: 12px;
+  --dw-font-12-5: 12.5px;
+  --dw-font-13: 13px;
+  --dw-font-13-5: 13.5px;
+
+  /* ---------- 颜色：中性石墨 + 铜色强调 ---------- */
+  --color-bg: #f2f2f5;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafafa;
+  --color-surface-muted: #ececf0;
+  --color-surface-hover: rgba(60, 60, 67, 0.07);
+  --color-toolbar: rgba(255, 255, 255, 0.68);
+  --color-row-hover: rgba(60, 60, 67, 0.06);
+  --color-popover: #ffffff;
+
+  --color-text: #1c1c1e;
+  --color-text-secondary: #3a3a3c;
+  --color-text-muted: #636366;
+  --color-text-faint: #8e8e93;
+  --color-text-placeholder: #98989d;
+  --color-text-on-accent: #ffffff;
+
+  --color-border: rgba(60, 60, 67, 0.18);
+  --color-border-subtle: rgba(60, 60, 67, 0.11);
+  --color-border-strong: rgba(60, 60, 67, 0.26);
+  --color-border-light: rgba(60, 60, 67, 0.11);
+  --color-border-lighter: rgba(60, 60, 67, 0.07);
+
+  /* 强调色系列不在这里钉死：继承全局 :root[data-scheme] 的 --color-accent*，
+     只保留图纸模块自己的中性石墨表面，这样设置里的配色方案能实时生效。 */
+  --color-backdrop: rgba(20, 20, 24, 0.28);
+  --color-backdrop-soft: rgba(20, 20, 24, 0.16);
+
+  /* 旧版兼容别名：覆盖根节点上已经解析好的值 */
+  --bg: #f2f2f5;
+  --panel: #ffffff;
+  --panel-alt: #f4f4f6;
+  --border: rgba(60, 60, 67, 0.18);
+  --text: #1c1c1e;
+  --muted: #636366;
+  --faint: #8e8e93;
+  --accent-border: var(--color-accent-border);
+  --accent-soft-fg: var(--color-accent-soft-fg);
+  --toolbar-bg: rgba(255, 255, 255, 0.68);
+  --sheet-bg: #ffffff;
+  --row-hover: rgba(60, 60, 67, 0.06);
+
+  /* Element Plus（顶栏线束选择等会读）：主色继承全局方案，仅覆盖中性表面 */
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
+  --el-border-color: rgba(60, 60, 67, 0.18);
+  --el-text-color-primary: #1c1c1e;
+  --el-text-color-regular: #3a3a3c;
+
+  /* ---------- HIG 材质与分层 ---------- */
+  --dw-glass-bg: rgba(255, 255, 255, 0.68);
+  --dw-glass-border: rgba(255, 255, 255, 0.72);
+  --dw-glass-highlight: rgba(255, 255, 255, 0.95);
+  --dw-panel-bg: rgba(248, 248, 250, 0.93);
+  --dw-panel-border: rgba(255, 255, 255, 0.82);
+  --dw-card-bg: rgba(255, 255, 255, 0.78);
+  --dw-shadow: 0 10px 32px rgba(0, 0, 0, 0.13), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --dw-panel-shadow: 0 24px 64px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.1);
+  --dw-fill-2: rgba(120, 120, 128, 0.12);
+  --dw-fill: rgba(120, 120, 128, 0.2);
+  --dw-track: rgba(118, 118, 128, 0.14);
+  --dw-seg-selected: #ffffff;
+  --dw-seg-ink: var(--color-accent);
+  --dw-seg-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.08);
+  --dw-label: #1c1c1e;
+  --dw-label-2: #636366;
+  --dw-accent: var(--color-accent);
+  --dw-accent-tint: color-mix(in srgb, var(--color-accent) 11%, transparent);
+  --dw-separator: rgba(60, 60, 67, 0.18);
+
+  position: relative;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+}
+
+:root[data-theme='dark'] .view.drawing-view {
+  color-scheme: dark;
+
+  --color-bg: #121214;
+  --color-surface: #1c1c1e;
+  --color-surface-subtle: #18181a;
+  --color-surface-muted: #2c2c2e;
+  --color-surface-hover: rgba(255, 255, 255, 0.08);
+  --color-toolbar: rgba(28, 28, 30, 0.72);
+  --color-row-hover: rgba(255, 255, 255, 0.07);
+  --color-popover: #1c1c1e;
+
+  --color-text: #f5f5f7;
+  --color-text-secondary: #e5e5ea;
+  --color-text-muted: #aeaeb2;
+  --color-text-faint: #8e8e93;
+  --color-text-placeholder: #7c7c80;
+  --color-text-on-accent: #ffffff;
+
+  --color-border: rgba(255, 255, 255, 0.16);
+  --color-border-subtle: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.24);
+  --color-border-light: rgba(255, 255, 255, 0.09);
+  --color-border-lighter: rgba(255, 255, 255, 0.06);
+
+  /* 深色下 --color-accent* 继续继承全局深色配色方案，不在这里写死 */
+  --color-backdrop: rgba(0, 0, 0, 0.42);
+  --color-backdrop-soft: rgba(0, 0, 0, 0.3);
+
+  --bg: #121214;
+  --panel: #1c1c1e;
+  --panel-alt: #242427;
+  --border: rgba(255, 255, 255, 0.16);
+  --text: #f5f5f7;
+  --muted: #aeaeb2;
+  --faint: #8e8e93;
+  --accent-border: var(--color-accent-border);
+  --accent-soft-fg: var(--color-accent-soft-fg);
+  --toolbar-bg: rgba(28, 28, 30, 0.72);
+  --sheet-bg: #1c1c1e;
+  --row-hover: rgba(255, 255, 255, 0.07);
+
+  --el-bg-color: #1c1c1e;
+  --el-bg-color-overlay: #242427;
+  --el-border-color: rgba(255, 255, 255, 0.16);
+  --el-text-color-primary: #f5f5f7;
+  --el-text-color-regular: #e5e5ea;
+
+  --dw-glass-bg: rgba(30, 30, 32, 0.66);
+  --dw-glass-border: rgba(255, 255, 255, 0.14);
+  --dw-glass-highlight: rgba(255, 255, 255, 0.16);
+  --dw-panel-bg: rgba(34, 34, 37, 0.92);
+  --dw-panel-border: rgba(255, 255, 255, 0.14);
+  --dw-card-bg: rgba(44, 44, 46, 0.82);
+  --dw-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --dw-panel-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --dw-fill-2: rgba(120, 120, 128, 0.28);
+  --dw-fill: rgba(120, 120, 128, 0.4);
+  --dw-track: rgba(120, 120, 128, 0.26);
+  --dw-seg-selected: rgba(255, 255, 255, 0.22);
+  --dw-seg-ink: var(--color-accent-soft-fg);
+  --dw-seg-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --dw-label: #f5f5f7;
+  --dw-label-2: #aeaeb2;
+  --dw-accent: var(--color-accent);
+  --dw-accent-tint: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  --dw-separator: rgba(255, 255, 255, 0.16);
+}
+
+/* ============================================================
+ * 0. 公共：玻璃容器 / 图标按钮 / 工具按钮 / 浮层菜单项
+ * ============================================================ */
+html.is-android .view.drawing-view .glass {
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .mono {
+  font-family: var(--font-mono);
+}
+
+html.is-android .view.drawing-view .ibtn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view .ibtn:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view .ibtn.on {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+}
+
+html.is-android .view.drawing-view .tbtn {
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view .tbtn:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view .tbtn.on {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+}
+
+html.is-android .view.drawing-view .tbtn.pri {
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-weight: 650;
+  padding: 0 13px;
+}
+
+/* 浮层菜单（导出 / 更多 / 三点菜单）公共项 */
+html.is-android .view.drawing-view .menu-title {
+  padding: 8px 10px 4px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .menu-item {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view .menu-item:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view .menu-item:disabled {
+  opacity: 0.45;
+}
+
+html.is-android .view.drawing-view .menu-item .hint {
+  margin-left: auto;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  font-family: var(--font-mono);
+}
+
+html.is-android .view.drawing-view .menu-item .mcheck {
+  margin-left: auto;
+  color: var(--dw-accent);
+}
+
+/* ============================================================
+ * 1. 顶部一级页签：整条玻璃顶栏（页签 + 面板开关 + 线束 + 三点菜单）
+ * ============================================================ */
+html.is-android .view.drawing-view > .toolbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 30;
+  height: 46px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: var(--radius-window);
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view > .toolbar > * {
+  flex: 0 0 auto;
+}
+
+html.is-android .view.drawing-view > .toolbar > strong,
+html.is-android .view.drawing-view > .toolbar > .hint {
+  display: none;
+}
+
+html.is-android .view.drawing-view > .toolbar > .fill {
+  flex: 1 1 auto;
+  min-width: 4px;
+}
+
+/* 页签下的范围说明条：平板布局没有它的位置（Demo 里也没有），收起 */
+html.is-android .view.drawing-view > .scope-note {
+  display: none;
+}
+
+html.is-android .view.drawing-view > .toolbar .mode-switch {
+  height: 36px;
+  box-sizing: border-box;
+  padding: 3px;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-float);
+  background: var(--dw-track);
+}
+
+html.is-android .view.drawing-view > .toolbar .mode-switch button {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-seg);
+  background: transparent;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  box-shadow: none;
+}
+
+html.is-android .view.drawing-view > .toolbar .mode-switch button.active {
+  background: var(--dw-seg-selected);
+  color: var(--dw-seg-ink);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+/* 顶栏上下文面板开关（工作台 / 属性 / 目录 / 信息 / 结构） */
+html.is-android .view.drawing-view > .toolbar .tp-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+html.is-android .view.drawing-view > .toolbar .tp-btn {
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view > .toolbar .tp-btn:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view > .toolbar .tp-btn.on {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view > .toolbar .pick {
+  width: 176px;
+  margin-left: 0;
+}
+
+html.is-android .view.drawing-view > .toolbar .pick.wide {
+  width: 195px;
+}
+
+html.is-android .view.drawing-view > .toolbar .el-select__wrapper {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--dw-fill-2);
+  box-shadow: none !important;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view > .toolbar .el-select__wrapper.is-focused {
+  box-shadow: inset 0 0 0 1.5px var(--dw-accent) !important;
+}
+
+html.is-android .view.drawing-view > .toolbar .el-select__caret {
+  color: var(--dw-label-2);
+}
+
+html.is-android .view.drawing-view > .toolbar .android-more-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view > .toolbar .android-more-btn:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view > .toolbar .android-more-btn.on {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+}
+
+/* 右上角三点菜单（取代 MoreSheet） */
+html.is-android .view.drawing-view .top-more-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .top-more-pop {
+  position: absolute;
+  top: 62px;
+  right: 12px;
+  z-index: 70;
+  width: min(300px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-window);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+}
+
+html.is-android .view.drawing-view .top-more-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .top-more-item:active {
+  background: var(--dw-fill-2);
+}
+
+html.is-android .view.drawing-view .top-more-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--dw-separator);
+}
+
+html.is-android .view.drawing-view .top-more-note {
+  margin: 0;
+  padding: 4px 10px 8px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  line-height: 1.45;
+}
+
+/* ============================================================
+ * 2. 二级子视图切换（原理图 4 个子视图）：contextbar 居中玻璃胶囊
+ * ============================================================ */
+html.is-android .view.drawing-view .android-sub-float {
+  top: 64px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 29;
+  max-width: calc(100% - 20px);
+  gap: 6px;
+  align-items: center;
+}
+
+html.is-android .view.drawing-view .android-sub-float .android-sub-pill {
+  height: 40px;
+  box-sizing: border-box;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .android-sub-float .android-sub-pill button {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  box-shadow: none;
+}
+
+html.is-android .view.drawing-view .android-sub-float .android-sub-pill button.active {
+  background: var(--dw-seg-selected);
+  color: var(--dw-seg-ink);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+/* ============================================================
+ * 3. 接线图：contextbar 搜索 + 只看问题；底部玻璃 Dock；浮层抽屉
+ * ============================================================ */
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top {
+  top: 64px;
+  left: 12px;
+  right: 12px;
+  height: auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .search-box {
+  flex: 0 1 280px;
+  min-width: 160px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 11px;
+  gap: 7px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: none;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .search-ico {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dw-label-2);
+  font-size: 17px;
+  line-height: 1;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .search-ico .hig-ic {
+  display: block;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .search-input {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: var(--dw-font-13-5);
+  line-height: normal;
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .tool-btn {
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: none;
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .tool-btn.active {
+  background: var(--dw-accent-tint);
+  border-color: color-mix(in srgb, var(--dw-accent) 34%, transparent);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-top .tool-btn .badge {
+  background: #d93b30;
+  color: #ffffff;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock {
+  bottom: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  scrollbar-width: none;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .tool-btn,
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .kind-select {
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .tool-btn.icon {
+  width: 38px;
+  padding: 0;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .tool-btn.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .tool-btn.primary {
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .zoom-group {
+  gap: 0;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .zoom-label,
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .zoom-text {
+  min-width: 42px;
+  text-align: center;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12-5);
+  font-weight: 650;
+}
+
+/* 浮层抽屉（接线图）：与其余面板统一的 22px 浮层卡片 */
+html.is-android .view.drawing-view .android-drawer-backdrop {
+  inset: 0;
+  z-index: 40;
+  background: var(--color-backdrop);
+}
+
+html.is-android .view.drawing-view .android-drawer {
+  top: 64px;
+  bottom: 10px;
+  width: min(324px, 86%);
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view .android-drawer.left {
+  left: 12px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+}
+
+html.is-android .view.drawing-view .android-drawer.right {
+  right: 12px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+}
+
+html.is-android .view.drawing-view .android-drawer-head {
+  min-height: 54px;
+  padding: 10px 10px 8px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+html.is-android .view.drawing-view .android-drawer-head b {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+html.is-android .view.drawing-view .android-drawer-head button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+html.is-android .view.drawing-view .android-drawer-body > * {
+  border-left: 0;
+  border-right: 0;
+  background: transparent;
+}
+
+/* ============================================================
+ * 4. A3 图纸 / 泳道画板
+ * ============================================================ */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top {
+  top: 64px;
+  left: 12px;
+  height: 40px;
+  max-width: calc(100% - 280px);
+  box-sizing: border-box;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top::-webkit-scrollbar,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock {
+  bottom: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .sub-switch {
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .sub-switch button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  box-shadow: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .sub-switch button.active {
+  background: var(--dw-seg-selected);
+  color: var(--dw-seg-ink);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .page-bar .pages {
+  padding: 0 2px;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .page-bar .pg-btn,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .page-bar button {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12-5);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .page-bar .pg-btn.active,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .page-bar button.active {
+  background: var(--dw-seg-selected);
+  color: var(--dw-accent);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top .tb-btn.bt-save {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-size: var(--dw-font-13-5);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock .tb-btn {
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock .tb-btn.ibtn {
+  width: 38px;
+  padding: 0;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock .tb-btn.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock .tb-btn.primary {
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-weight: 650;
+  padding: 0 13px;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock .zoom-text {
+  min-width: 42px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12-5);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--dw-separator);
+  flex: none;
+}
+
+/* A3 底部「更多」：两列分组玻璃浮层（对齐 Demo .board-more） */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 58;
+  background: transparent;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 59;
+  width: min(540px, calc(100% - 20px));
+  max-height: 78%;
+  box-sizing: border-box;
+  padding: 8px 10px 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more .mgroup {
+  min-width: 0;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more .mgroup-title {
+  padding: 4px 8px 3px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more .menu-item {
+  min-height: 38px;
+  padding: 0 8px;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more .menu-item.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent-border);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-more .menu-item.disabled {
+  opacity: 0.4;
+}
+
+/* 画板搜索：contextbar 右侧玻璃搜索胶囊 */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search {
+  top: 64px;
+  left: auto;
+  right: 12px;
+  width: 232px;
+  z-index: 28;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-box {
+  height: 40px;
+  box-sizing: border-box;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-box:focus-within {
+  border-color: color-mix(in srgb, var(--dw-accent) 45%, transparent);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-icon {
+  color: var(--dw-label-2);
+  font-size: 17px;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-input {
+  font-size: var(--dw-font-13-5);
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-hint {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-panel {
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-window);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .search-hit {
+  min-height: 44px;
+  padding: 7px 8px;
+  border-radius: var(--radius-control);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .hit-text strong {
+  font-size: var(--dw-font-13);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .board-search .hit-text small {
+  font-size: var(--dw-font-11);
+}
+
+/* 左侧页面 / 元件抽屉 */
+html.is-android .view.drawing-view .android-board-backdrop,
+html.is-android .view.drawing-view .board-right-backdrop,
+html.is-android .view.drawing-view .android-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .android-board-head {
+  position: absolute;
+  top: 64px;
+  left: 12px;
+  width: min(324px, calc(100% - 24px));
+  height: 56px;
+  padding: 10px 10px 8px 16px;
+  box-sizing: border-box;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--dw-panel-border);
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel-lg) var(--radius-panel-lg) 0 0;
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+}
+
+html.is-android .view.drawing-view .android-board-head strong {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--dw-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.is-android .view.drawing-view .android-board-head .android-board-tag {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-size: var(--dw-font-12);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .android-board-head > button {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .board-left {
+  top: 64px;
+  bottom: 10px;
+  left: 12px;
+  width: min(324px, calc(100% - 24px));
+  height: auto;
+  padding-top: 56px;
+  border: 1px solid var(--dw-panel-border);
+  border-top: 0;
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+}
+
+html.is-android .view.drawing-view .board-left .search-box {
+  padding: 10px 12px 6px;
+  border-bottom: 0;
+}
+
+html.is-android .view.drawing-view .board-left .search-box input {
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--dw-card-bg);
+  color: var(--dw-label);
+  font-size: var(--font-size-md);
+}
+
+html.is-android .view.drawing-view .board-left .search-box input:focus {
+  border-color: var(--color-accent-border);
+  outline: none;
+}
+
+html.is-android .view.drawing-view .board-left .section-title {
+  padding: 8px 18px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .board-left .section-title .badge {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .board-left .catalog {
+  padding: 0 12px 12px;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-group {
+  margin-bottom: 10px;
+  border-radius: var(--radius-float);
+  background: var(--dw-card-bg);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-group h4 {
+  margin: 0;
+  padding: 8px 12px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-label);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  font: inherit;
+  position: relative;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item + .catalog-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 0;
+  height: 1px;
+  background: var(--dw-separator);
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item.active {
+  background: var(--dw-accent-tint);
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item .kind-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-seg);
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item.active .kind-dot {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item .item-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item .item-main strong {
+  font-size: var(--font-size-md);
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item .item-main small {
+  margin-top: 1px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.is-android .view.drawing-view .board-left .catalog-item .item-extra {
+  flex: none;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  font-family: var(--font-mono);
+}
+
+/* 泳道 / 网络列表：卡片化行 */
+html.is-android .view.drawing-view .board-left .net-list {
+  margin: 0 12px 12px;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius-float);
+  background: var(--dw-card-bg);
+  overflow-x: hidden;
+  overflow-y: auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+html.is-android .view.drawing-view .board-left .net-list li {
+  min-height: 50px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 0;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .view.drawing-view .board-left .net-list li + li {
+  border-top: 1px solid var(--dw-separator);
+}
+
+html.is-android .view.drawing-view .board-left .net-list li.active {
+  background: var(--dw-accent-tint);
+}
+
+html.is-android .view.drawing-view .board-left .net-current {
+  margin: 0 12px 10px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--radius-float);
+  background: var(--dw-card-bg);
+}
+
+/* 右侧检查器抽屉 */
+html.is-android .view.drawing-view .board-right.is-android-drawer {
+  top: 64px;
+  right: 12px;
+  bottom: 10px;
+  width: min(324px, calc(100% - 24px));
+  height: auto;
+  max-height: none;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .panel-head {
+  min-height: 56px;
+  padding: 10px 10px 8px 16px;
+  box-sizing: border-box;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .panel-head strong {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .panel-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .clear-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-size: var(--dw-font-12);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .panel-hide-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.is-android .view.drawing-view .board-right.is-android-drawer .panel-body {
+  padding: 4px 12px 16px;
+}
+
+/* 泳道 / 网络模式左侧列表容器与图纸一致 */
+html.is-android .view.drawing-view .board-stage .stage-hint {
+  bottom: 18px;
+  left: 82px;
+  right: auto;
+  max-width: 228px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--dw-font-11);
+  line-height: 1.45;
+}
+
+/* ============================================================
+ * 5. 功能接口图：contextbar 翻页胶囊 + 本页网络开关 / 底部 Dock / 纸面内图例
+ * ============================================================ */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-main {
+  margin-left: 0;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top {
+  top: 64px;
+  left: 12px;
+  right: auto;
+  transform: none;
+  max-width: calc(100% - 176px);
+  height: 40px;
+  box-sizing: border-box;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top > * {
+  flex: 0 0 auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-icon-btn {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-pageno {
+  height: 34px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-title {
+  max-width: 190px;
+  display: flex;
+  align-items: center;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-title strong,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-title b {
+  color: var(--dw-label);
+  font-size: var(--font-size-md);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-title small {
+  display: none;
+}
+
+/* 缩放 / 适应 / 导出都搬到 Dock，contextbar 左胶囊只留翻页 */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-zoom,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-top-sep,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-top .fn-btn {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-toggle {
+  top: 64px;
+  right: 12px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  gap: 6px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-toggle.open {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-toggle .fn-toggle-caret {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-toggle b {
+  color: var(--dw-accent);
+  font-size: var(--dw-font-12);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-rail {
+  top: 124px;
+  bottom: 74px;
+  left: 12px;
+  width: 58px;
+  box-sizing: border-box;
+  padding: 7px 5px;
+  gap: 2px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-rail::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-rail-page {
+  width: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label-2);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-rail-page.active {
+  background: var(--dw-accent-tint);
+  border-color: transparent;
+  color: var(--dw-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent-border);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll {
+  padding: 0;
+  background-image: none;
+  background-color: var(--color-bg);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll-inner {
+  /* 内层必须按「纸面实际宽度 + 两侧留白」撑开，不能写 width:100%：
+   * 写死 100% 时放大后的纸面只在居中列里溢出，左侧溢出一开始就在滚动原点之外，
+   * 手指左右拖根本滚不动。改为 max-content + min-width:100% 后，
+   * 纸面放得下时仍居中，放大后两侧留白都能滚出来。 */
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 124px 82px 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll.with-panel .fn-scroll-inner {
+  padding-right: 82px;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-paper-col {
+  /* 宽度跟随纸面，不再锁 820：放大时纸面本体撑开滚动区，才能左右平移。 */
+  width: auto;
+  max-width: none;
+  flex: none;
+  align-items: center;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll-inner > .fn-legend {
+  width: 100%;
+  max-width: 820px;
+}
+
+/* 图例放进滚动区、贴着纸面顶部（Demo 是纸面内部一条细图例） */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll-inner > .fn-legend {
+  position: static;
+  flex: none;
+  width: 100%;
+  max-width: 820px;
+  height: auto;
+  margin: 0 auto 12px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--color-text-muted);
+  font-size: var(--dw-font-12);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scroll-inner > .fn-legend .fn-legend-tip {
+  border-left: 0;
+  color: var(--color-text-faint);
+}
+
+/* 底部 Dock */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 30;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 3px 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-btn {
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--dw-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font: inherit;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-btn.ibtn {
+  width: 38px;
+  padding: 0;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-btn:active,
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-btn.on {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-zoom {
+  min-width: 42px;
+  text-align: center;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12-5);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-dock .fn-dock-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--dw-separator);
+  flex: none;
+}
+
+/* 导出浮层：贴在底部 Dock 的「导出」按钮上方（不再贴整个舞台的右下角） */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-export-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  background: transparent;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-export-pop {
+  position: absolute;
+  right: 4px;
+  bottom: calc(100% + 8px);
+  z-index: 61;
+  min-width: 186px;
+  max-width: min(340px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-export-pop .menu-title {
+  padding: 8px 10px 4px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-export-pop .menu-item {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 9px;
+  gap: 9px;
+  justify-content: flex-start;
+  border-radius: var(--radius-control);
+  color: var(--dw-label);
+  font-size: var(--dw-font-14);
+  font-weight: 550;
+  text-align: left;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-export-pop .menu-item .hig-ic {
+  color: var(--dw-label-2);
+}
+
+/* 右侧本页网络面板 */
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background: var(--color-backdrop);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel {
+  top: 64px;
+  right: 12px;
+  bottom: 10px;
+  z-index: 45;
+  width: min(324px, calc(100% - 24px));
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-head {
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 12px 10px 8px 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-head b {
+  display: block;
+  color: var(--dw-label);
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-panel-head .fn-clear {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-size: var(--dw-font-12);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .schematic-stage.is-android-stage .fn-active-badge {
+  top: 112px;
+  right: 12px;
+  height: 36px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-pill);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: var(--dw-shadow);
+  color: var(--dw-label);
+  font-size: var(--dw-font-12);
+}
+
+/* ============================================================
+ * 6. 器件原理图：内容让出顶栏与二级胶囊
+ * ============================================================ */
+html.is-android .view.drawing-view .dc-scroll {
+  padding: 108px 12px 20px;
+}
+
+html.is-android .view.drawing-view .dc-view {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(var(--color-border-subtle) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+html.is-android .view.drawing-view .dc-head {
+  padding: 0 4px;
+}
+
+html.is-android .view.drawing-view .dc-head h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+html.is-android .view.drawing-view .stat {
+  border-radius: var(--radius-float);
+}
+
+html.is-android .view.drawing-view .dc-wire-manage {
+  height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-size: var(--dw-font-13);
+  font-weight: 650;
+}
+
+/* ============================================================
+ * 7. 线束图：contextbar 标题 / 工具胶囊 / Dock / 编辑条 / 左右抽屉
+ * ============================================================ */
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-top {
+  top: 64px;
+  left: 12px;
+  height: 40px;
+  box-sizing: border-box;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-top .ctx-title {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--dw-label);
+  font-size: var(--font-size-md);
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 27;
+  height: 40px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center > * {
+  flex: 0 0 auto;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-seg-btn {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label-2);
+  font: inherit;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-seg-btn.on {
+  background: var(--dw-seg-selected);
+  color: var(--dw-seg-ink);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-seg-btn:disabled {
+  opacity: 0.45;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dw-label-2);
+  flex: none;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-wrap .hb-kind-select {
+  height: 34px;
+  max-width: 150px;
+  padding: 0 26px 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label);
+  font: inherit;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-wrap > svg {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-save-btn {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--dw-accent);
+  color: #ffffff;
+  font: inherit;
+  font-size: var(--dw-font-13-5);
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-center .hb-save-btn:disabled {
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock {
+  bottom: 10px;
+  min-height: 46px;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock .tbtn,
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock .tb-btn {
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock .ibtn {
+  width: 38px;
+  padding: 0;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock .tbtn.pri {
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-weight: 650;
+  padding: 0 13px;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-float-dock .dock-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--dw-separator);
+  flex: none;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hello,
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .zoom-text {
+  min-width: 42px;
+  text-align: center;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12-5);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-check {
+  height: 34px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dw-label);
+  font-size: var(--dw-font-12-5);
+  white-space: nowrap;
+}
+
+html.is-android .view.drawing-view .hb-editbar {
+  top: 112px;
+  height: 40px;
+  box-sizing: border-box;
+  gap: 3px;
+  padding: 3px 4px;
+  border: 1px solid var(--dw-glass-border);
+  border-radius: var(--radius-float);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--dw-shadow), inset 0 1px 0 var(--dw-glass-highlight);
+}
+
+html.is-android .view.drawing-view .hb-editbar .hb-edit-tag {
+  color: var(--dw-accent);
+  font-size: var(--dw-font-13);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .hb-editbar .tb-btn {
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-label);
+  font-size: var(--dw-font-13);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .hb-editbar .tb-btn.primary {
+  padding: 0 12px;
+  background: var(--dw-accent);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .hb-drawer-backdrop {
+  background: transparent;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left {
+  top: 64px;
+  bottom: 10px;
+  left: 12px;
+  width: min(324px, calc(100% - 24px));
+  height: auto;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+  overflow-y: auto;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-side-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 10px 10px 8px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--dw-panel-bg);
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-side-head strong,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer .hb-side-head strong {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--dw-label);
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-count {
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+  font-weight: 550;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-left-collapse,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer .hb-hide-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dw-fill-2);
+  color: var(--dw-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-search {
+  padding: 10px 12px 6px;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-search input {
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--dw-card-bg);
+  color: var(--dw-label);
+  font-size: var(--font-size-md);
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-list {
+  height: auto;
+  max-height: none;
+  margin: 0 12px 10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-float);
+  background: var(--dw-card-bg);
+  overflow: visible;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left .hb-search-list {
+  margin: 0 12px 10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-float);
+  background: var(--dw-card-bg);
+  overflow: auto;
+  max-height: 240px;
+}
+
+/* 平板侧栏：只让抽屉本身滚动，隐藏滚动条（Demo 为触摸滚动、无可见滚动条） */
+html.is-android .view.drawing-view .hb-workbench .hb-left,
+html.is-android .view.drawing-view .board-left,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer,
+html.is-android .view.drawing-view .android-drawer {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-left::-webkit-scrollbar,
+html.is-android .view.drawing-view .board-left::-webkit-scrollbar,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer::-webkit-scrollbar,
+html.is-android .view.drawing-view .android-drawer::-webkit-scrollbar,
+html.is-android .view.drawing-view .board-left *::-webkit-scrollbar,
+html.is-android .view.drawing-view .board-right *::-webkit-scrollbar,
+html.is-android .view.drawing-view .hb-left *::-webkit-scrollbar,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer *::-webkit-scrollbar,
+html.is-android .view.drawing-view .android-drawer *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+html.is-android .view.drawing-view .board-left *,
+html.is-android .view.drawing-view .board-right *,
+html.is-android .view.drawing-view .hb-left *,
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer *,
+html.is-android .view.drawing-view .android-drawer * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-row {
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 0;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-row + .hb-row {
+  border-top: 1px solid var(--dw-separator);
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-row.active {
+  background: var(--dw-accent-tint);
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-row-main {
+  font-size: var(--font-size-md);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .hb-workbench .hb-row-sub {
+  font-size: var(--dw-font-12);
+  color: var(--dw-label-2);
+}
+
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer {
+  top: 64px;
+  right: 12px;
+  bottom: 10px;
+  width: min(324px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  height: auto;
+  max-height: none;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: var(--dw-panel-shadow);
+  overflow: hidden;
+}
+
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer .hb-side-head {
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 10px 10px 8px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  cursor: default;
+  touch-action: auto;
+}
+
+html.is-android .view.drawing-view .hb-inspector-panel.is-android-drawer .hb-hide-btn:hover {
+  color: var(--dw-label);
+}
+
+/* 全屏画板：顶栏 / contextbar 隐藏，浮层控件回到顶部 */
+html.is-android .view.drawing-view.is-fullscreen > .toolbar,
+html.is-android .view.drawing-view.is-fullscreen .android-sub-float,
+html.is-android .view.drawing-view.is-fullscreen .board-search,
+html.is-android .view.drawing-view.is-fullscreen .fn-top,
+html.is-android .view.drawing-view.is-fullscreen .fn-toggle,
+html.is-android .view.drawing-view.is-fullscreen .hb-float-top,
+html.is-android .view.drawing-view.is-fullscreen .hb-float-center,
+html.is-android .view.drawing-view.is-fullscreen .canvas-toolbar.is-touch .ct-float-top,
+html.is-android .view.drawing-view.is-fullscreen .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-top {
+  display: none;
+}
+
+html.is-android .view.drawing-view.is-fullscreen .schematic-stage.is-android-stage .board-toolbar.is-touch .bt-float-dock {
+  bottom: 10px;
+}
+
+html.is-android .view.drawing-view.is-fullscreen .schematic-stage.is-android-stage .fn-scroll-inner {
+  padding-top: 24px;
+}
+
+html.is-android .view.drawing-view.is-fullscreen .schematic-stage.is-android-stage .fn-rail {
+  top: 24px;
+}
+
+/* ============================================================
+ * 8. 「更多」底部面板（Teleport 到 body，仅图纸模块传 hig 时生效）
+ * ============================================================ */
+html.is-android .more-mask.is-hig {
+  background: rgba(20, 20, 24, 0.28);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+html.is-android .more-sheet.is-hig {
+  --radius-panel-lg: 22px;
+  --radius-pill: 999px;
+  --radius-card: 12px;
+  --dw-font-13-5: 13.5px;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  gap: 10px;
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: var(--radius-panel-lg);
+  background: rgba(248, 248, 250, 0.94);
+  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  backdrop-filter: blur(32px) saturate(1.3);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
+  color: #1c1c1e;
+}
+
+html.is-android .more-sheet.is-hig .more-head strong {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+html.is-android .more-sheet.is-hig .more-close {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(120, 120, 128, 0.12);
+  color: #1c1c1e;
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+}
+
+html.is-android .more-sheet.is-hig .more-grid {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+html.is-android .more-sheet.is-hig .more-btn {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: rgba(120, 120, 128, 0.09);
+  color: #1c1c1e;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+html.is-android .more-sheet.is-hig .more-btn.active {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+html.is-android .more-sheet.is-hig .more-btn.danger {
+  color: #d93b30;
+}
+
+:root[data-theme='dark'] .more-sheet.is-hig {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(34, 34, 37, 0.94);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
+  color: #f5f5f7;
+}
+
+:root[data-theme='dark'] .more-sheet.is-hig .more-close {
+  background: rgba(120, 120, 128, 0.28);
+  color: #f5f5f7;
+}
+
+:root[data-theme='dark'] .more-sheet.is-hig .more-btn {
+  background: rgba(120, 120, 128, 0.22);
+  color: #f5f5f7;
+}
+
+:root[data-theme='dark'] .more-sheet.is-hig .more-btn.active {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+/* ============================================================
+ * 9. 接线图 / 线束图：与 A3 一致的两列分组「更多」浮层 + 自绘下拉
+ * ============================================================ */
+html.is-android .view.drawing-view .canvas-toolbar.is-touch > .board-more-mask,
+html.is-android .view.drawing-view .board-toolbar.hb-main-toolbar.is-touch .board-more-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 58;
+  background: transparent;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch > .board-more,
+html.is-android .view.drawing-view .board-toolbar.hb-main-toolbar.is-touch .board-more {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 59;
+  width: min(540px, calc(100% - 20px));
+  max-height: 78%;
+  box-sizing: border-box;
+  padding: 8px 10px 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-panel-lg);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .board-more .mgroup {
+  min-width: 0;
+}
+
+html.is-android .view.drawing-view .board-more .mgroup-title {
+  padding: 4px 8px 3px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .board-more .menu-item {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 8px;
+  gap: 8px;
+  justify-content: flex-start;
+  border-radius: var(--radius-control);
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  text-align: left;
+}
+
+html.is-android .view.drawing-view .board-more .menu-item.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent-border);
+}
+
+html.is-android .view.drawing-view .board-more .menu-item.disabled {
+  opacity: 0.4;
+}
+
+html.is-android .view.drawing-view .board-more .menu-item .hint {
+  margin-left: auto;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-12);
+}
+
+html.is-android .view.drawing-view .board-more .menu-item .mcheck {
+  margin-left: auto;
+  color: var(--dw-accent);
+  flex: none;
+}
+
+/* 接线图：底部 Dock 的「全部类型」自绘按钮 + 上方浮层 */
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .ct-float-dock .tool-btn.kind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dw-label);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .wire-kind-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 58;
+  background: transparent;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .wire-kind-pop {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(calc(-50% - 175px));
+  z-index: 59;
+  min-width: 186px;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .wire-kind-pop .menu-title {
+  padding: 8px 10px 4px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .wire-kind-pop .menu-item {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 9px;
+  gap: 8px;
+  justify-content: flex-start;
+  border-radius: var(--radius-control);
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  text-align: left;
+}
+
+html.is-android .view.drawing-view .canvas-toolbar.is-touch .wire-kind-pop .menu-item.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .wire-kind-pop .menu-item .mcheck {
+  margin-left: auto;
+  color: var(--dw-accent);
+  flex: none;
+}
+
+/* 线束图：contextbar 的自绘下拉按钮 + 拾取浮层 */
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-btn {
+  height: 34px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-btn.on {
+  background: var(--dw-seg-selected);
+  color: var(--dw-accent);
+  font-weight: 650;
+  box-shadow: var(--dw-seg-shadow);
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-select-btn .hig-ic {
+  flex: none;
+  opacity: 0.72;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-pick-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 58;
+  background: transparent;
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-pick-pop {
+  position: absolute;
+  left: 50%;
+  top: 112px;
+  transform: translateX(-50%);
+  z-index: 59;
+  min-width: 206px;
+  max-width: min(320px, calc(100% - 24px));
+  max-height: 60%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--dw-panel-border);
+  border-radius: var(--radius-dock);
+  background: var(--dw-panel-bg);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow: var(--dw-panel-shadow);
+  pointer-events: auto;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-pick-pop .menu-title {
+  padding: 8px 10px 4px;
+  color: var(--dw-label-2);
+  font-size: var(--dw-font-11-5);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-pick-pop .menu-item {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 9px;
+  gap: 8px;
+  justify-content: flex-start;
+  border-radius: var(--radius-control);
+  color: var(--dw-label);
+  font-size: var(--dw-font-13-5);
+  font-weight: 550;
+  text-align: left;
+}
+
+html.is-android .view.drawing-view .hb-main-toolbar.is-touch .hb-pick-pop .menu-item.active {
+  background: var(--dw-accent-tint);
+  color: var(--dw-accent);
+  font-weight: 650;
+}
+
+html.is-android .view.drawing-view .hb-pick-pop .menu-item .mcheck {
+  margin-left: auto;
+  color: var(--dw-accent);
+  flex: none;
+}

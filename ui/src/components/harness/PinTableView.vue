@@ -25,6 +25,11 @@ const props = defineProps<{
   housing?: PartRow | null
 }>()
 
+const emit = defineEmits<{
+  /** 点「编辑孔位」：由父组件切进可编辑的孔位表。 */
+  (e: 'edit'): void
+}>()
+
 /** 线色显示：中文色名 / IEC 代号 / 色块。 */
 const colorMode = ref<'text' | 'code' | 'chip'>('text')
 const hideEmpty = ref(false)
@@ -95,12 +100,16 @@ function colorTitle(row: PinViewRow): string {
           <b>{{ connector.code || '未编号' }}</b>
           <span v-if="connector.name" class="name">{{ connector.name }}</span>
           <span class="model">{{ connector.model || '未绑定型号' }}</span>
+          <span class="mode-pill">只读</span>
         </div>
         <div class="tags">
           <span class="tag">{{ genderText }}</span>
           <span class="tag">{{ cavities }} 孔</span>
           <span v-if="connector.role" class="tag">{{ connector.role }}</span>
           <span v-for="sheet in connector.sheets" :key="sheet" class="tag">{{ sheet }}</span>
+          <span class="counts">
+            已用 {{ stats.used }} · 空置 {{ stats.blank }} · 预留 {{ stats.reserved }} / 共 {{ stats.total }}
+          </span>
         </div>
       </div>
       <div class="ptv-ops">
@@ -116,9 +125,7 @@ function colorTitle(row: PinViewRow): string {
           <input v-model="hideEmpty" type="checkbox" />
           隐藏空孔
         </label>
-        <span class="counts">
-          已用 {{ stats.used }} · 空置 {{ stats.blank }} · 预留 {{ stats.reserved }} / 共 {{ stats.total }}
-        </span>
+        <el-button type="primary" size="small" @click="emit('edit')">编辑孔位</el-button>
       </div>
     </div>
 
@@ -170,6 +177,16 @@ function colorTitle(row: PinViewRow): string {
         </tbody>
       </table>
     </div>
+    <div class="ptv-foot">
+      <span class="foot-hint">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="11" width="14" height="9" rx="2" />
+          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+        </svg>
+        只读视图 · 点右上角「编辑孔位」修改
+      </span>
+      <span>孔号由护套孔数生成，不可修改</span>
+    </div>
   </div>
 </template>
 
@@ -187,12 +204,13 @@ function colorTitle(row: PinViewRow): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border, #d9dee5);
+  gap: 8px 12px;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid var(--color-border-lighter, #eef1f5);
 }
 
 .head-main {
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -201,40 +219,64 @@ function colorTitle(row: PinViewRow): string {
 
 .title {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
   min-width: 0;
 }
 
 .title b {
+  font-family: Consolas, 'Cascadia Mono', monospace;
   font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }
 
 .title .name {
   font-size: var(--font-size-md);
-  color: var(--text, #1f2430);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text, #1f2430);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .title .model {
-  font-size: var(--font-size-sm);
-  color: var(--muted, #6b7280);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted, #6b7280);
+}
+
+.mode-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted, #f0f2f6);
+  color: var(--color-text-muted, #6b7280);
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .tags {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 4px 7px;
 }
 
 .tag {
   padding: 1px 6px;
   border-radius: var(--radius-micro);
-  background: var(--row-hover, #f3f6fb);
-  color: var(--muted, #6b7280);
-  font-size: var(--font-size-xs);
+  background: var(--color-surface-muted, #f0f2f6);
+  color: var(--color-text-muted, #6b7280);
+  font-size: var(--font-size-2xs);
+  line-height: 17px;
+  white-space: nowrap;
 }
 
 .ptv-ops {
@@ -242,7 +284,7 @@ function colorTitle(row: PinViewRow): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 7px 9px;
 }
 
 .op {
@@ -276,9 +318,86 @@ function colorTitle(row: PinViewRow): string {
 }
 
 .counts {
-  font-size: var(--font-size-sm);
-  color: var(--muted, #6b7280);
+  margin-left: 3px;
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted, #6b7280);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.ptv-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--color-border-lighter, #eef1f5);
+  background: var(--color-surface-subtle, #fbfcfd);
+  color: var(--color-text-muted, #6b7280);
+  font-size: var(--font-size-2xs);
+}
+
+.foot-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.foot-hint svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Android 平板：只读页右上「编辑孔位」和筛选控件放大到触控高度。 */
+html.is-android .ptv-head {
+  padding: 10px 12px;
+  gap: 7px 10px;
+}
+
+html.is-android .ptv-ops {
+  gap: 7px 9px;
+}
+
+html.is-android .ptv-ops .op select {
+  height: 36px;
+  padding: 0 26px 0 9px;
+  font-size: var(--font-size-md);
+}
+
+html.is-android .ptv-ops .op.check input {
+  width: 17px;
+  height: 17px;
+}
+
+html.is-android .ptv-ops :deep(.el-button) {
+  height: 36px;
+  padding: 0 15px;
+  font-size: var(--font-size-md);
+  border-radius: var(--radius-control);
+}
+
+html.is-android .ptv-head .tags {
+  gap: 4px 7px;
+}
+
+html.is-android .ptv-head .counts {
+  font-size: var(--font-size-xs);
+  white-space: normal;
+}
+
+html.is-android .ptv-foot {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 7px 12px;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
 }
 
 .ptv-scroll {

@@ -107,6 +107,7 @@
   --radius-control: 6px;
   --radius-panel: 12px;
   --radius-window: 14px;
+  --radius-float: 20px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -255,14 +256,20 @@
   --font-mono: Consolas, 'Courier New', monospace;
 }
 
-/* Android 平板：控件统一按触控尺寸放大，窗口壳层高度收紧。 */
+/* Android 平板：控件统一按触控尺寸放大，窗口壳层高度收紧。
+   项目切换入口已并入底部状态栏，顶部不再保留独立标题栏（titlebar-h = 0）。 */
 html.is-android {
   --control-h-sm: 28px;
   --control-h-md: 32px;
   --control-h-lg: 34px;
   --control-h-xl: 36px;
-  --titlebar-h: 38px;
-  --statusbar-h: 26px;
+  --titlebar-h: 0px;
+  --statusbar-h: 30px;
+  --color-and-shell-bg: #f2f0ec;
+}
+
+html.is-android[data-theme='dark'] {
+  --color-and-shell-bg: #1a1815;
 }
 
 :root[data-theme='dark'] {

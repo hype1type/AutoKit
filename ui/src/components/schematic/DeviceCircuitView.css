@@ -1316,3 +1316,57 @@
     justify-content: flex-start;
   }
 }
+
+/* ============ 安卓平板（方案 B）：内容区让出顶部浮层胶囊，卡片单列更好读 ============ */
+html.is-android .dc-scroll {
+  padding: 56px 10px 18px;
+}
+html.is-android .dc-head {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+html.is-android .dc-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html.is-android .dc-head h2 {
+  font-size: var(--font-size-lg);
+}
+html.is-android .dc-sub {
+  display: none;
+}
+html.is-android .dc-stats {
+  order: 3;
+  flex: 1 0 100%;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+html.is-android .dc-stats::-webkit-scrollbar {
+  display: none;
+}
+html.is-android .stat {
+  flex: 0 0 auto;
+  min-width: 62px;
+  padding: 5px 8px;
+}
+html.is-android .stat-num {
+  font-size: 15px;
+}
+html.is-android .dc-wire-manage {
+  height: 32px;
+}
+html.is-android .dc-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+html.is-android .dc-side {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+html.is-android .dc-section {
+  padding: 8px 10px 10px;
+}

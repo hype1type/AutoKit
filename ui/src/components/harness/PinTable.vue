@@ -36,6 +36,7 @@ const props = defineProps<{
   /** 这个接插件的身份（顶部那条上下文）。 */
   ctx?: {
     code: string
+    name?: string
     model: string
     cavities: number
     role: string
@@ -66,6 +67,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'dirty'): void
   (e: 'save'): void
+  (e: 'cancel'): void
 }>()
 
 const STATES = ['已用', '空置', '预留']
@@ -286,6 +288,7 @@ function toneOf(state: string): string {
     <div class="pane-bar">
       <div class="ctx">
         <b>{{ ctx?.code || '—' }}</b>
+        <span v-if="ctx?.name" class="ctx-name">{{ ctx.name }}</span>
         <span class="sep">·</span>{{ ctx?.model || '未绑定型号' }}
         <span class="sep">·</span>{{ ctx?.cavities ?? cavities }} 孔
         <template v-if="ctx?.role"><span class="sep">·</span>{{ ctx.role }}</template>
@@ -294,7 +297,9 @@ function toneOf(state: string): string {
         </template>
       </div>
       <div class="ops">
+        <span v-if="dirty" class="dirty-tip">有未保存的改动</span>
         <span class="tip">空置要配盲堵，预留不用</span>
+        <el-button size="small" :disabled="busy" @click="emit('cancel')">取消</el-button>
         <el-button size="small" type="primary" :loading="busy" @click="emit('save')">
           保存孔位
         </el-button>
@@ -595,6 +600,14 @@ function toneOf(state: string): string {
   color: var(--text);
 }
 
+.ctx-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
 .sep {
   color: var(--sep-text);
 }
@@ -609,6 +622,31 @@ function toneOf(state: string): string {
 .tip {
   font-size: var(--font-size-xs);
   color: var(--hint-text);
+}
+
+.dirty-tip {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--card-title-warn);
+}
+
+/* Android 平板：编辑态页头按钮放大到触控高度，表格保持横滚。 */
+html.is-android .pane-bar {
+  height: auto;
+  min-height: 48px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+}
+
+html.is-android .ops {
+  gap: 6px;
+}
+
+html.is-android .ops :deep(.el-button) {
+  height: 36px;
+  padding: 0 14px;
+  font-size: var(--font-size-md);
 }
 
 .warnbar {

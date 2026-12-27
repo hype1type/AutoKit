@@ -220,3 +220,136 @@
     display: none;
   }
 }
+
+/* ============ 安卓平板（方案 B：画布优先 · 浮层工作台） ============ */
+html.is-android .board-workbench {
+  position: relative;
+}
+html.is-android .board-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 左侧页面 / 元件列表改为覆盖式抽屉，默认收起 */
+html.is-android .board-left {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 41;
+  box-sizing: border-box;
+  width: min(310px, 82%);
+  height: 100%;
+  padding-top: 46px;
+  border-right: 1px solid var(--color-border);
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+}
+html.is-android .board-left .search-box input {
+  height: 36px;
+  font-size: var(--font-size-md);
+}
+.android-board-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(310px, 82%);
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0 var(--radius-panel) 0 0;
+  background: var(--color-popover);
+}
+.android-board-head strong {
+  font-size: var(--font-size-md);
+  color: var(--color-text);
+}
+.android-board-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+}
+.android-board-head button {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.android-board-head button:active {
+  background: var(--color-surface-hover);
+}
+.android-board-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: var(--color-backdrop);
+}
+.edge-rail {
+  position: absolute;
+  top: 72px;
+  z-index: 33;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.edge-rail.left {
+  left: 10px;
+}
+.edge-rail.right {
+  right: 10px;
+}
+.rail-btn {
+  width: 48px;
+  min-height: 62px;
+  padding: 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--color-popover) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-2xs);
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rail-btn.on,
+.rail-btn:active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
+  font-weight: var(--font-weight-semibold);
+}
+.rail-ico {
+  font-size: 17px;
+  line-height: 1;
+}
+/* 左侧抽屉打开时，右边检查器 / 边缘按钮让位 */
+html.is-android .board-body.is-left-drawer-open .edge-rail,
+html.is-android .board-body.is-left-drawer-open :deep(.board-right-host) {
+  visibility: hidden;
+}
+html.is-android .board-stage :deep(.stage-hint) {
+  bottom: 70px;
+  left: 68px;
+  max-width: calc(100% - 136px);
+}

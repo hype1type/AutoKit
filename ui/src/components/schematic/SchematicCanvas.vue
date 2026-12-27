@@ -529,6 +529,7 @@ watch(
 
 <style scoped>
 .schematic-canvas {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -576,5 +577,9 @@ watch(
 .status-stats {
   font-family: var(--font-mono);
   white-space: nowrap;
+}
+/* 安卓平板：底部操作条已悬浮，状态栏文案不占画布高度 */
+html.is-android .status-bar {
+  display: none;
 }
 </style>

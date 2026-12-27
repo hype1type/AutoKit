@@ -12,6 +12,8 @@ const props = withDefaults(
     open: boolean
     title?: string
     actions: ToolbarAction[]
+    /** 图纸模块使用：平板端 HIG 玻璃材质外观（不影响其他页面的底部面板）。 */
+    hig?: boolean
   }>(),
   { title: '更多操作' }
 )
@@ -32,12 +34,14 @@ function pick(action: ToolbarAction): void {
     <div
       v-if="props.open"
       class="more-mask"
+      :class="{ 'is-hig': props.hig }"
       @click="emit('close')"
       @contextmenu.prevent="emit('close')"
     />
     <section
       v-if="props.open"
       class="more-sheet"
+      :class="{ 'is-hig': props.hig }"
       role="dialog"
       aria-modal="true"
       :aria-label="props.title"

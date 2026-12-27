@@ -98,6 +98,48 @@ class AutokitPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("path", path))
   }
 
+  /**
+   * 把 Rust 侧准备好的临时文件写到系统「另存为」返回的 content:// URI。
+   *
+   * Android 的 SAF 只给 content URI（形如 content://com.android.externalstorage.documents/...），
+   * 它不能当普通文件路径交给 std::fs::write；必须由 ContentResolver 打开输出流。
+   */
+  @Command
+  fun copyFileToUri(invoke: Invoke) {
+    try {
+      val args = invoke.getArgs()
+      val uriText = args.optString("uri", "")
+      val sourcePath = args.optString("path", "")
+      if (uriText.isEmpty() || sourcePath.isEmpty()) {
+        invoke.reject("缺少目标 URI 或临时文件路径")
+        return
+      }
+      val source = File(sourcePath)
+      if (!source.exists()) {
+        invoke.reject("导出临时文件不存在")
+        return
+      }
+      val resolver = activity.contentResolver
+      val uri = Uri.parse(uriText)
+      // "wt" 会截断旧内容；个别文档提供方不认 "wt"，退回默认 "w" 再试一次。
+      val out = try {
+        resolver.openOutputStream(uri, "wt")
+      } catch (_: Exception) {
+        null
+      } ?: resolver.openOutputStream(uri)
+        ?: throw IllegalStateException("打不开导出位置")
+      out.use { stream ->
+        source.inputStream().use { input -> input.copyTo(stream) }
+        stream.flush()
+      }
+      val result = JSObject()
+      result.put("bytes", source.length())
+      invoke.resolve(result)
+    } catch (ex: Exception) {
+      invoke.reject(ex.message ?: "写入导出位置失败")
+    }
+  }
+
   private fun cancelled(): JSObject {
     val result = JSObject()
     result.put("path", JSONObject.NULL)

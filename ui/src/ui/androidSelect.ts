@@ -166,12 +166,57 @@ export function installAndroidSelectMenu(doc: Document): () => void {
   function onClickCapture(event: Event): void {
     const target = event.target as Node | null
     if (panel && panel.style.display !== 'none' && target && panel.contains(target)) return
-    if (currentSelect) close()
     const select = selectOf(event.target)
-    if (!select) return
+    if (!select) {
+      if (currentSelect) close()
+      return
+    }
     // 在捕获阶段同时掐掉默认弹层与父级 click（select 可能包在 label 里）。
     event.preventDefault()
     event.stopPropagation()
+    if (currentSelect === select && panel && panel.style.display !== 'none') return
+    open(select)
+  }
+
+  /**
+   * 触屏上原生 select 在 `touchstart` / `pointerdown` 就唤起系统弹层，等 click 再
+   * preventDefault 已经晚了 —— 系统黑底白字会和我们自绘的浅色面板同时出现。
+   * 所以必须在触摸按下阶段就拦住默认行为，并直接打开自绘面板。
+   */
+  function onTouchStartCapture(event: TouchEvent): void {
+    const target = event.target as Node | null
+    if (panel && panel.style.display !== 'none' && target && panel.contains(target)) return
+    const select = selectOf(event.target)
+    if (!select) {
+      if (currentSelect) close()
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    if (currentSelect === select && panel && panel.style.display !== 'none') {
+      close()
+      return
+    }
+    open(select)
+  }
+
+  function onPointerDownCapture(event: PointerEvent): void {
+    // 触摸由 touchstart 统一处理（pointerdown 先触发，两者只处理一次）；
+    // 鼠标 / 触控笔走这里，避免等 click 时原生弹层已经弹出来。
+    if (event.pointerType === 'touch') return
+    const target = event.target as Node | null
+    if (panel && panel.style.display !== 'none' && target && panel.contains(target)) return
+    const select = selectOf(event.target)
+    if (!select) {
+      if (currentSelect) close()
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    if (currentSelect === select && panel && panel.style.display !== 'none') {
+      close()
+      return
+    }
     open(select)
   }
 
@@ -194,6 +239,8 @@ export function installAndroidSelectMenu(doc: Document): () => void {
   }
 
   doc.addEventListener('click', onClickCapture, true)
+  doc.addEventListener('touchstart', onTouchStartCapture, { capture: true, passive: false })
+  doc.addEventListener('pointerdown', onPointerDownCapture, true)
   doc.addEventListener('scroll', onScroll, true)
   view.addEventListener('resize', onResize)
   doc.addEventListener('keydown', onKeyDown, true)
@@ -201,6 +248,8 @@ export function installAndroidSelectMenu(doc: Document): () => void {
   return () => {
     close()
     doc.removeEventListener('click', onClickCapture, true)
+    doc.removeEventListener('touchstart', onTouchStartCapture, true)
+    doc.removeEventListener('pointerdown', onPointerDownCapture, true)
     doc.removeEventListener('scroll', onScroll, true)
     view.removeEventListener('resize', onResize)
     doc.removeEventListener('keydown', onKeyDown, true)

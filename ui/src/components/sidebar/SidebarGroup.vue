@@ -253,25 +253,196 @@ function startDrag(tool: ToolDef, event: PointerEvent) {
   opacity: 0.5;
 }
 
-/* ── Android 平板：分组头和导航项都按手指尺寸放大 ─────────────────────── */
+/* ── Android 平板：抽屉里紧凑列表（一屏放完 13 项），窄轨里纯图标 + 细分隔线 ──
+   图标组件沿用 Windows 同一套（iconOf）；这里只统一尺寸、圆角和暖色选中态。 */
+html.is-android .sb-group + .sb-group {
+  margin-top: 6px;
+}
+
 html.is-android .sb-group-head {
-  height: 34px;
-  padding: 0 8px;
+  height: 25px;
+  padding: 0 7px;
+  gap: 6px;
+  border-radius: var(--radius-control);
   font-size: var(--font-size-sm);
+  font-weight: 650;
+  letter-spacing: 0.35px;
+  color: var(--and-muted);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.is-android .sb-group-head:hover {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+html.is-android .caret {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+html.is-android .group-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--and-surface-2);
+  color: var(--and-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+html.is-android .group-dash {
+  width: 20px;
+  height: 1px;
+  background: var(--and-line-strong);
+}
+
+html.is-android .group-empty {
+  padding: 6px 8px;
+  font-size: var(--font-size-sm);
+  color: var(--and-muted);
+}
+
+/* 抽屉条目：36px 高，左侧 27px 暖色图标块，选中项带 3px 暖色竖条 */
+html.is-android .sidebar.drawer .item {
+  position: relative;
+  height: 36px;
+  min-height: 36px;
+  margin-top: 1px;
+  padding: 0 8px 0 6px;
+  gap: 9px;
+  border-radius: var(--radius-panel);
+  color: var(--and-ink);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.1px;
+}
+
+html.is-android .sidebar.drawer .item:hover {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+html.is-android .sidebar.drawer .item .icon {
+  width: 27px;
+  height: 27px;
+  border-radius: var(--radius-control);
+  background: var(--and-icon-bg);
+  color: var(--and-icon-ink);
+  font-size: 16px;
+}
+
+html.is-android .sidebar.drawer .item:hover .icon {
+  color: var(--and-ink);
+}
+
+html.is-android .sidebar.drawer .item.active {
+  background: var(--and-accent-soft);
+  color: var(--and-accent-ink);
+  font-weight: var(--font-weight-semibold);
+}
+
+html.is-android .sidebar.drawer .item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--and-accent);
+}
+
+html.is-android .sidebar.drawer .item.active .icon {
+  background: var(--and-accent-soft-strong);
+  color: var(--and-accent);
+}
+
+html.is-android .sidebar.drawer .item.locked {
+  color: var(--and-muted);
+}
+
+html.is-android .sidebar.drawer .item.locked .icon {
+  opacity: 0.6;
+}
+
+html.is-android .sidebar.drawer .need-proj {
+  border-radius: var(--radius-pill);
+  background: var(--and-surface-2);
+  color: var(--and-muted);
+}
+
+/* 窄轨：一枚图标占 34px 高，组间用细线分隔，13 项全部落在屏内 */
+html.is-android .mini .sb-group + .sb-group {
+  margin-top: 3px;
 }
 
 html.is-android .mini .sb-group-head {
-  height: 28px;
+  height: 7px;
+  margin: 3px 0;
+  padding: 0;
+  justify-content: center;
 }
 
-html.is-android .item {
-  height: 44px;
-  min-height: 44px;
-  margin-top: 2px;
-  padding: 0 10px;
+html.is-android .mini .sb-group-head:hover {
+  background: transparent;
 }
 
 html.is-android .mini .item {
+  position: relative;
+  justify-content: center;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  margin-top: 1px;
   padding: 0;
+  gap: 0;
+  border-radius: var(--radius-control);
+  color: var(--and-icon-ink);
+  font-size: 13px;
+}
+
+html.is-android .mini .item:hover {
+  background: var(--and-surface-2);
+  color: var(--and-ink);
+}
+
+html.is-android .mini .item .icon {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  background: transparent;
+  color: var(--and-icon-ink);
+}
+
+html.is-android .mini .item:hover .icon {
+  color: var(--and-ink);
+}
+
+html.is-android .mini .item.active {
+  background: var(--and-accent-soft);
+  color: var(--and-accent);
+}
+
+html.is-android .mini .item.active::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--and-accent);
+}
+
+html.is-android .mini .item.active .icon {
+  background: transparent;
+  color: var(--and-accent);
 }
 </style>

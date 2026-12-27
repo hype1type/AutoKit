@@ -12,6 +12,7 @@ import DataToolsBench from './components/DataToolsBench.vue'
 import FindDialog from './components/FindDialog.vue'
 import HelpDialog from './components/HelpDialog.vue'
 import JobBar from './components/JobBar.vue'
+import ProjectPicker from './components/ProjectPicker.vue'
 import ProjectWelcome from './components/ProjectWelcome.vue'
 import Sidebar from './components/Sidebar.vue'
 import SidebarHandle from './components/sidebar/SidebarHandle.vue'
@@ -110,7 +111,14 @@ onMounted(() => void app.boot())
 </script>
 
 <template>
-  <div class="shell" :class="{ 'is-readonly': app.readOnly, 'is-board-full': app.boardFullscreen }">
+  <div
+    class="shell"
+    :class="{
+      'is-readonly': app.readOnly,
+      'is-board-full': app.boardFullscreen,
+      'sidebar-drawer-open': android && app.sidebarMode === 'full' && !app.boardFullscreen
+    }"
+  >
     <template v-if="app.booted">
       <!-- 用 v-show 不用 v-if：侧栏的分组布局是组件内状态（从 ui_extra 读回来），
            卸载一次就要重读一次，收起来再展开会先闪一下默认布局 -->
@@ -124,7 +132,7 @@ onMounted(() => void app.boot())
       <SidebarHandle v-if="sidebarHidden && !app.boardFullscreen" />
 
       <div class="main-col">
-        <TitleBar v-if="!app.boardFullscreen" />
+        <TitleBar v-if="!android && !app.boardFullscreen" />
         <div v-if="app.readOnly && !app.boardFullscreen" class="ro-banner" role="status">
           <span class="ro-badge">只读</span>
           <span class="ro-text">{{ readOnlyText }}</span>
@@ -152,6 +160,7 @@ onMounted(() => void app.boot())
           <DataToolsBench v-if="app.capabilities.dataTools && !app.boardFullscreen" />
         </div>
         <footer v-if="!app.boardFullscreen" class="statusbar" :class="app.statusKind">
+          <ProjectPicker v-if="android" variant="status" />
           <span class="text" :title="app.status">{{ app.status }}</span>
           <span class="fill" />
           <span v-if="sidebarHidden" class="tip">{{ android ? '侧栏已隐藏 · 点左侧「侧栏」把手展开' : '侧栏已隐藏 · Ctrl+\\ 展开' }}</span>
@@ -199,12 +208,27 @@ onMounted(() => void app.boot())
   box-shadow: none;
 }
 
-/* Android 平板：内容区铺满屏幕，不再套桌面悬浮窗口的外边距和圆角。 */
+/* Android 平板：内容区铺满屏幕，不再套桌面悬浮窗口的外边距和圆角。
+   左侧常驻窄轨是悬浮玻璃胶囊：shell 留出暖灰底，抽屉打开时用 padding-left
+   保持主区位置不变（不再因为抽屉 fixed 而整页重排）。 */
 html.is-android .shell {
   padding: 0;
-  gap: 0;
-  background: var(--color-surface);
+  gap: 5px;
+  background: var(--color-and-shell-bg, #f2f0ec);
   border-radius: 0;
+}
+
+html.is-android[data-theme='dark'] .shell {
+  background: var(--color-and-shell-bg, #1a1815);
+}
+
+html.is-android .shell.sidebar-drawer-open {
+  padding-left: 64px;
+}
+
+html.is-android .shell.is-board-full {
+  padding: 0;
+  gap: 0;
 }
 
 html.is-android .main-col {
@@ -213,11 +237,12 @@ html.is-android .main-col {
   box-shadow: none;
 }
 
+/* 只做点击层（收起抽屉），不再整屏盖一层灰色蒙层。 */
 .sidebar-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1300;
-  background: var(--color-backdrop-soft);
+  background: transparent;
 }
 
 /* 冷启动等后端 AppState 就绪时的占位：避免工具页抢跑调用带 State 的命令 */
@@ -370,6 +395,23 @@ html.is-android .main-col {
   padding: 2px 4px;
   font: inherit;
   cursor: pointer;
+}
+
+/* Android 平板：项目切换入口并入状态栏左侧，38px 顶栏整条去掉；
+   状态文字与提示各自可收缩，项目胶囊始终完整显示。 */
+html.is-android .statusbar {
+  gap: 8px;
+  padding: 0 10px;
+}
+
+html.is-android .statusbar .text {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+html.is-android .statusbar .tip-btn {
+  flex: none;
 }
 
 .fill {

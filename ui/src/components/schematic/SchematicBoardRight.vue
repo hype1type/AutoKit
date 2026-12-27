@@ -11,6 +11,7 @@ import { sizeLabel } from '../../ui/schematicBoard'
 import { fuseKey, groundKey } from '../../ui/schematicBoardKeys'
 import type { BoardSelection } from '../../ui/schematicBoardPick'
 import { colorText } from '../../ui/schematicStyle'
+import HigIcon from '../common/HigIcon.vue'
 
 const props = defineProps<{
   model: BoardModel
@@ -18,6 +19,9 @@ const props = defineProps<{
   netMode?: boolean
   selection: BoardSelection
   focusNet: string
+  /** 安卓平板：检查器不再自由浮动，改为受父组件控制的右侧抽屉。 */
+  android?: boolean
+  open?: boolean
 }>()
 
 interface BoardNavigate {
@@ -30,6 +34,7 @@ const emit = defineEmits<{
   (e: 'pick', selection: BoardSelection): void
   (e: 'pick-net', id: string): void
   (e: 'navigate', target: BoardNavigate): void
+  (e: 'close'): void
 }>()
 
 const floatingHostRef = ref<HTMLElement | null>(null)
@@ -107,6 +112,16 @@ function wireLabel(id: string): string {
 const issueCount = computed(() => props.model.issues.length)
 const errorCount = computed(() => props.model.issues.filter((item) => item.severity === 'error').length)
 const pinCount = computed(() => props.model.nodes.filter((n) => n.kind === 'connector').reduce((sum, n) => sum + n.rows.filter((r) => r.pin).length, 0))
+const isSheetView = computed(() => props.view === 'sheet' || props.view === 'blocks')
+const kindCounts = computed(() => {
+  const by = (kind: BoardNode['kind']) => props.model.nodes.filter((node) => node.kind === kind).length
+  return {
+    fuse: by('fuse'),
+    connector: by('connector'),
+    splice: by('splice'),
+    ground: by('ground')
+  }
+})
 const overviewTitle = computed(() => {
   if (props.view === 'sheet') return '图纸工作台'
   if (props.view === 'blocks') return 'A3 图纸 · 四区模块'
@@ -127,20 +142,26 @@ const overviewTip = computed(() => {
 </script>
 
 <template>
-  <div ref="floatingHostRef" class="board-right-host">
+  <div ref="floatingHostRef" class="board-right-host" :class="{ 'is-android': android, 'is-open': open }">
+    <div
+      v-if="android && open"
+      class="board-right-backdrop"
+      @click="emit('close')"
+    ></div>
     <aside
-      v-show="!inspectorHidden"
+      v-show="android ? open : !inspectorHidden"
       ref="floatingPanelRef"
       class="board-right"
-      :class="{ dragging: inspectorDragging, resizing: inspectorResizing }"
-      :style="inspectorPanelStyle"
+      :class="{ dragging: inspectorDragging, resizing: inspectorResizing, 'is-android-drawer': android }"
+      :style="android ? undefined : inspectorPanelStyle"
     >
       <div
+        v-if="!android"
         class="panel-resize panel-resize-left"
         title="左右拖动调整检查器宽度"
         @pointerdown="startInspectorResize($event, 'left')"
       ></div>
-      <div class="panel-head" title="按住标题栏拖动检查器" @pointerdown="startInspectorDrag">
+      <div class="panel-head" title="按住标题栏拖动检查器" @pointerdown="!android && startInspectorDrag($event)">
         <strong>检查器</strong>
         <div class="panel-head-actions">
           <button
@@ -152,9 +173,10 @@ const overviewTip = computed(() => {
           <button
             type="button"
             class="panel-hide-btn"
-            title="隐藏检查器"
-            @click="hideInspector"
-          >隐藏</button>
+            :title="android ? '关闭检查器' : '隐藏检查器'"
+            :aria-label="android ? '关闭检查器' : '隐藏检查器'"
+            @click="android ? emit('close') : hideInspector()"
+          ><HigIcon v-if="android" name="close" :size="18" /><template v-else>隐藏</template></button>
         </div>
       </div>
 
@@ -274,16 +296,37 @@ const overviewTip = computed(() => {
         >定位到导线</button>
       </section>
 
-      <!-- 未选中：概览 -->
+      <!-- 未选中：概览（A3 图纸视图展示图纸信息与数量，泳道视图展示统计） -->
       <section v-else class="card overview-card">
-        <div class="card-kicker">{{ overviewTitle }}</div>
-        <p class="overview-tip">{{ overviewTip }}</p>
-        <div class="overview-stats">
-          <div><strong>{{ model.wires.length }}</strong><span>导线</span></div>
-          <div><strong>{{ model.nodes.length }}</strong><span>元件</span></div>
-          <div><strong>{{ pinCount }}</strong><span>已画孔位</span></div>
-          <div><strong>{{ issueCount }}</strong><span>校核问题</span></div>
-        </div>
+        <template v-if="isSheetView">
+          <div class="card-kicker">{{ view === 'blocks' ? 'A3 图纸 · 四区模块' : 'A3 图纸' }}</div>
+          <div class="card-title-row">
+            <strong>{{ model.harnessCode }} {{ model.harnessName }}</strong>
+          </div>
+          <dl class="kv">
+            <dt>版式</dt><dd>{{ view === 'blocks' ? '四区模块预设 · 自动布局' : '标准横向 · 电气原理图' }}</dd>
+            <dt>导线</dt><dd>{{ model.wires.length }} 根</dd>
+            <dt>元件</dt><dd>{{ model.nodes.length }} 个</dd>
+            <dt>孔位</dt><dd>{{ pinCount }} 个已画</dd>
+          </dl>
+          <div class="sheet-types">
+            <span>保险丝 {{ kindCounts.fuse }}</span>
+            <span>接插件 {{ kindCounts.connector }}</span>
+            <span>并接点 {{ kindCounts.splice }}</span>
+            <span>接地点 {{ kindCounts.ground }}</span>
+          </div>
+          <p class="overview-tip">{{ overviewTip }}</p>
+        </template>
+        <template v-else>
+          <div class="card-kicker">{{ overviewTitle }}</div>
+          <p class="overview-tip">{{ overviewTip }}</p>
+          <div class="overview-stats">
+            <div><strong>{{ model.wires.length }}</strong><span>导线</span></div>
+            <div><strong>{{ model.nodes.length }}</strong><span>元件</span></div>
+            <div><strong>{{ pinCount }}</strong><span>已画孔位</span></div>
+            <div><strong>{{ issueCount }}</strong><span>校核问题</span></div>
+          </div>
+        </template>
       </section>
 
       <!-- 当前高亮网络 -->
@@ -342,6 +385,7 @@ const overviewTip = computed(() => {
       </section>
       </div>
       <div
+        v-if="!android"
         class="panel-resize panel-resize-right"
         title="左右拖动调整检查器宽度"
         @pointerdown="startInspectorResize($event, 'right')"
@@ -349,7 +393,7 @@ const overviewTip = computed(() => {
     </aside>
 
     <button
-      v-if="inspectorHidden"
+      v-if="!android && inspectorHidden"
       type="button"
       class="floating-inspector-restore"
       title="显示检查器"

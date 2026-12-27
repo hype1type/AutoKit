@@ -812,6 +812,8 @@ onMounted(async () => {
 .settings-main {
   flex: 1;
   min-width: 0;
+  /* Android 改为纵向布局后，这里必须允许收缩，否则 pane-scroll 会被内容撑开而无法滚动 */
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--color-bg);

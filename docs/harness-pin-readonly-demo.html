@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>线束接插件孔位 · 只读 / 编辑 双端 Demo</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(1100px 520px at 18% -10%, rgba(255,255,255,.85), transparent 62%),
+      #e9e5de;
+    color: #2a251f;
+    font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  button:active { transform: scale(.985); }
+
+  /* ===== 展台外壳 ===== */
+  .showcase { max-width: 1260px; margin: 0 auto; padding: 22px 22px 36px; }
+  .chrome { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chrome-copy { min-width: 280px; flex: 1; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #7b6aa8; margin-bottom: 5px; }
+  .chrome-title { font-size: 21px; font-weight: 750; letter-spacing: -.01em; color: #221d18; }
+  .chrome-sub { margin-top: 6px; font-size: 12.5px; color: #6f6559; line-height: 1.6; max-width: 680px; }
+  .chrome-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+  .ctrl-label { font-size: 10.5px; color: #8a8073; margin-right: 2px; }
+  .seg {
+    display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+    background: rgba(255,255,255,.66); border: 1px solid rgba(52,39,25,.10);
+    border-radius: 999px; box-shadow: 0 1px 2px rgba(46,32,17,.04);
+  }
+  .seg button {
+    border: 0; background: transparent; color: #6c6257;
+    height: 28px; padding: 0 12px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    transition: background .15s, color .15s, box-shadow .15s;
+  }
+  .seg button.on { background: #7357c2; color: #fff; box-shadow: 0 1px 4px rgba(93,66,176,.28); }
+
+  .flowbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+    padding: 9px 13px; margin-bottom: 14px;
+    background: rgba(255,255,255,.52); border: 1px solid rgba(52,39,25,.08);
+    border-radius: 14px;
+  }
+  .flow-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .flow-step {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: #8b8175;
+    transition: color .18s;
+  }
+  .flow-step i {
+    width: 17px; height: 17px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(52,39,25,.08); color: #8b8175; font-style: normal; font-size: 10px; font-weight: 700;
+    transition: background .18s, color .18s;
+  }
+  .flow-step.on { color: #4b3b7e; }
+  .flow-step.on i { background: #7357c2; color: #fff; }
+  .flow-arrow { color: #b6ad9f; font-size: 11px; }
+  .now-state {
+    display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px;
+    border-radius: 999px; background: rgba(115,87,194,.10); color: #5f45ad;
+    font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .now-state i { width: 6px; height: 6px; border-radius: 50%; background: #7357c2; }
+  .now-state.editing { background: rgba(154,107,22,.13); color: #855b13; }
+  .now-state.editing i { background: #b27a1b; }
+
+  .stage-wrap { position: relative; width: 100%; margin: 0 auto; }
+  .stage {
+    position: absolute; top: 0; left: 50%; transform-origin: top center;
+    box-shadow: 0 26px 70px rgba(52,38,20,.18), 0 4px 14px rgba(52,38,20,.08);
+    border-radius: 22px; overflow: hidden;
+  }
+  .stage-note {
+    margin-top: 16px; display: flex; gap: 7px 18px; flex-wrap: wrap;
+    font-size: 11.5px; color: #786e62; line-height: 1.7;
+  }
+  .stage-note b { color: #463d34; font-weight: 700; }
+  .stage-note span { white-space: normal; }
+  .stage-note .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%; margin-right: 4px;
+    background: rgba(115,87,194,.14); color: #5d45a5; font-size: 9.5px; font-weight: 700;
+  }
+  .sample-note { margin-top: 10px; font-size: 10.5px; color: #9a9083; }
+
+  /* ===== 应用窗口令牌 ===== */
+  .stage {
+    --canvas: #f2f0ec;
+    --surface: #ffffff;
+    --surface-2: #f7f5f1;
+    --surface-3: #efebe4;
+    --surface-4: #e8e3da;
+    --ink: #26221d;
+    --ink-2: #4f4840;
+    --muted: #7d7469;
+    --faint: #a1988c;
+    --line: rgba(52,39,25,.105);
+    --line-soft: rgba(52,39,25,.065);
+    --accent: #7357c2;
+    --accent-deep: #5f45ad;
+    --accent-soft: rgba(115,87,194,.105);
+    --accent-soft-2: rgba(115,87,194,.17);
+    --accent-line: rgba(115,87,194,.30);
+    --ok: #2f7a55;
+    --ok-soft: #eef6f0;
+    --warn: #946414;
+    --warn-soft: #fbf3e5;
+    --warn-line: #ead9b8;
+    --danger: #c23b33;
+    --danger-soft: #fbeeed;
+    --shadow: 0 1px 2px rgba(46,32,17,.045), 0 5px 16px rgba(46,32,17,.035);
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 12.5px;
+    line-height: 1.45;
+    transition: background .18s ease;
+  }
+  .stage[data-theme="dark"] {
+    --canvas: #1a1815;
+    --surface: #211e1a;
+    --surface-2: #28241f;
+    --surface-3: #302b25;
+    --surface-4: #39322b;
+    --ink: #f2ede6;
+    --ink-2: #d3cbc0;
+    --muted: #a59b8f;
+    --faint: #80766a;
+    --line: rgba(255,255,255,.095);
+    --line-soft: rgba(255,255,255,.06);
+    --accent: #a48be6;
+    --accent-deep: #b9a3ee;
+    --accent-soft: rgba(164,139,230,.16);
+    --accent-soft-2: rgba(164,139,230,.24);
+    --accent-line: rgba(164,139,230,.36);
+    --ok: #7fca9f;
+    --ok-soft: rgba(80,160,115,.16);
+    --warn: #e4b770;
+    --warn-soft: rgba(200,150,70,.14);
+    --warn-line: rgba(200,150,70,.26);
+    --danger: #ef8079;
+    --danger-soft: rgba(210,85,75,.14);
+    --shadow: 0 1px 2px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.22);
+  }
+  .stage[data-platform="tablet"] { width: 1069px; height: 668px; font-size: 12.5px; }
+  .stage[data-platform="desktop"] { width: 1440px; height: 880px; font-size: 12px; }
+
+  /* ===== 应用骨架 ===== */
+  .app { width: 100%; height: 100%; display: flex; align-items: stretch; gap: 8px; padding: 7px; }
+  .stage[data-platform="desktop"] .app { gap: 8px; padding: 8px; }
+
+  .app-rail {
+    flex: none; width: 46px; border-radius: 16px; background: var(--surface);
+    display: flex; flex-direction: column; align-items: center; padding: 8px 0 7px; gap: 3px;
+    box-shadow: var(--shadow);
+  }
+  .stage[data-platform="desktop"] .app-rail { width: 50px; border-radius: 12px; }
+  .ak-logo {
+    width: 28px; height: 28px; border-radius: 8px; background: #1c1a17; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px;
+    letter-spacing: -.04em; margin-bottom: 6px; position: relative; flex: none;
+  }
+  .ak-logo::after {
+    content: ''; position: absolute; right: 5px; top: 6px; width: 5px; height: 5px;
+    border-right: 1.5px solid #e6a05c; border-bottom: 1.5px solid #e6a05c; transform: rotate(-12deg);
+  }
+  .rail-btn {
+    width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent;
+    color: var(--muted); display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .rail-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-btn:hover { background: var(--surface-2); color: var(--ink-2); }
+  .rail-btn.active { background: var(--accent-soft); color: var(--accent-deep); }
+  .rail-sep { width: 18px; height: 1px; background: var(--line); margin: 4px 0; }
+  .rail-spacer { flex: 1; }
+
+  .harness-list {
+    flex: none; width: 230px; border-radius: 16px; background: var(--surface);
+    box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .stage[data-platform="desktop"] .harness-list { width: 224px; border-radius: 12px; }
+  .hl-head {
+    flex: none; display: flex; align-items: center; gap: 6px; padding: 11px 12px 8px;
+  }
+  .hl-head b { font-size: 14px; font-weight: 750; }
+  .hl-head .hl-count { font-size: 11px; color: var(--muted); }
+  .hl-head .hl-ops { margin-left: auto; display: flex; gap: 2px; }
+  .icon-btn {
+    width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--muted); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .icon-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .hl-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
+  .hl-item {
+    border: 1px solid transparent; border-radius: 12px; padding: 10px 11px; margin-bottom: 7px;
+    background: var(--accent-soft); border-color: var(--accent-line); cursor: pointer;
+  }
+  .hl-item .l1 { display: flex; align-items: center; gap: 6px; }
+  .hl-item .code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 13px; letter-spacing: .01em; }
+  .hl-item .pill { margin-left: auto; font-size: 10px; color: var(--muted); background: var(--surface); border-radius: 999px; padding: 1px 7px; }
+  .hl-item .name { margin-top: 3px; font-size: 11.5px; color: var(--ink-2); }
+  .hl-new {
+    width: 100%; height: 34px; border: 1px dashed var(--line); border-radius: 10px;
+    background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600;
+  }
+  .hl-new:hover { background: var(--surface-2); color: var(--ink-2); }
+
+  .detail-card {
+    flex: 1; min-width: 0; min-height: 0; background: var(--surface); border-radius: 16px;
+    box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .stage[data-platform="desktop"] .detail-card { border-radius: 12px; }
+
+  /* ===== 线束页头 ===== */
+  .headbelt {
+    flex: none; display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px 8px; border-bottom: 1px solid var(--line-soft); min-width: 0;
+  }
+  .stage[data-platform="desktop"] .headbelt { padding: 9px 14px 8px; gap: 14px; }
+  .stage[data-platform="tablet"] .headbelt { flex-wrap: wrap; gap: 6px 12px; padding: 11px 14px 8px; }
+  .hb-id { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
+  .hb-code { font-family: ui-monospace, Consolas, monospace; font-size: 16px; font-weight: 750; letter-spacing: .01em; white-space: nowrap; }
+  .hb-name { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hb-chip {
+    padding: 0 6px; border: 1px dashed var(--line); border-radius: 5px;
+    font-size: 10px; line-height: 18px; color: var(--faint); white-space: nowrap; background: var(--surface-2);
+  }
+  .hb-stats { display: flex; align-items: baseline; gap: 12px; margin-left: 4px; white-space: nowrap; }
+  .stage[data-platform="tablet"] .hb-stats { order: 6; flex: 1 1 100%; gap: 14px; padding-top: 2px; }
+  .hb-stats span { font-size: 11px; color: var(--muted); }
+  .hb-stats b { font-size: 15px; font-weight: 750; color: var(--ink); margin-right: 2px; font-variant-numeric: tabular-nums; }
+  .stage[data-platform="tablet"] .hb-stats span { font-size: 12px; }
+  .hb-ops { margin-left: auto; display: flex; align-items: center; gap: 3px; flex: none; }
+  .savemark { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
+  .savemark i { width: 6px; height: 6px; border-radius: 50%; background: #8eb49f; }
+  .text-btn {
+    height: 26px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--muted); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .text-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .text-btn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .text-btn.danger { color: var(--danger); }
+  .btn {
+    height: 30px; padding: 0 13px; border-radius: 9px; border: 1px solid transparent;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    font-size: 12px; font-weight: 700; white-space: nowrap; transition: background .15s, border-color .15s, color .15s, opacity .15s;
+  }
+  .btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(93,66,176,.22); }
+  .btn.primary:hover { background: var(--accent-deep); }
+  .btn.ghost { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
+  .btn.ghost:hover { background: var(--surface-2); }
+  .btn:disabled { opacity: .42; box-shadow: none; pointer-events: none; }
+  .stage[data-platform="tablet"] .btn { height: 36px; padding: 0 15px; font-size: 13px; border-radius: 10px; }
+  .stage[data-platform="tablet"] .text-btn { height: 32px; padding: 0 8px; font-size: 12.5px; }
+
+  /* ===== 分区标签条 ===== */
+  .tabs {
+    flex: none; display: flex; align-items: stretch; gap: 2px; padding: 0 10px;
+    height: 36px; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  }
+  .stage[data-platform="tablet"] .tabs { height: 42px; padding: 0 8px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px;
+    padding: 0 10px; border: 0; background: transparent; color: var(--muted);
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .stage[data-platform="tablet"] .tab { padding: 0 12px; font-size: 13px; }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--ink); font-weight: 750; }
+  .tab.active::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+  .cnt {
+    min-width: 16px; height: 15px; padding: 0 4px; border-radius: 999px;
+    background: var(--surface-3); color: var(--muted); font-size: 10px; font-style: normal;
+    display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums;
+  }
+  .cnt.warn { background: var(--warn-soft); color: var(--warn); }
+  .cnt.info { background: var(--accent-soft); color: var(--accent-deep); }
+
+  /* ===== 孔位工作区 ===== */
+  .pin-layout { flex: 1; min-height: 0; display: flex; position: relative; }
+  .cnav {
+    flex: none; width: 208px; border-right: 1px solid var(--line-soft);
+    display: flex; flex-direction: column; min-height: 0; background: var(--surface);
+  }
+  .stage[data-platform="desktop"] .cnav { width: 208px; }
+  .stage[data-platform="tablet"] .cnav { width: 188px; }
+  .pin-layout[data-cnav="collapsed"] .cnav { display: none; }
+  .cnav-rail {
+    flex: none; width: 30px; border: 0; border-right: 1px solid var(--line-soft);
+    background: var(--surface-2); color: var(--muted); padding: 12px 0 10px;
+    display: none; flex-direction: column; align-items: center; gap: 7px; cursor: pointer;
+  }
+  .pin-layout[data-cnav="collapsed"] .cnav-rail { display: flex; }
+  .cnav-rail .chev { font-size: 13px; line-height: 1; color: var(--muted); }
+  .cnav-rail .vt { writing-mode: vertical-rl; font-size: 12px; font-weight: 650; letter-spacing: .12em; color: var(--ink-2); }
+  .cnav-rail .sub { margin-top: auto; font-size: 10px; color: var(--faint); padding-bottom: 4px; }
+  .cnav-head { flex: none; display: flex; align-items: center; gap: 5px; padding: 10px 10px 6px 12px; }
+  .cnav-head b { font-size: 13px; font-weight: 750; }
+  .cnav-head .num { font-size: 11px; color: var(--muted); }
+  .cnav-head .fold { margin-left: auto; }
+  .cnav-list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 7px 8px; scrollbar-width: thin; }
+  .cn-item {
+    position: relative; padding: 9px 9px 8px; border: 1px solid transparent; border-radius: 11px;
+    margin-bottom: 4px; cursor: pointer; transition: background .12s, border-color .12s;
+  }
+  .cn-item:hover { background: var(--surface-2); }
+  .cn-item.active { background: var(--accent-soft); border-color: var(--accent-line); }
+  .cn-item .row1 { display: flex; align-items: center; gap: 5px; }
+  .cn-item .code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; font-weight: 750; }
+  .cn-item .cav { font-size: 10px; color: var(--muted); background: var(--surface); padding: 0 5px; border-radius: 999px; line-height: 16px; }
+  .cn-item .pencil { margin-left: auto; color: var(--faint); font-size: 11px; opacity: 0; transition: opacity .12s; padding: 2px; display: inline-flex; align-items: center; justify-content: center; }
+  .cn-item .pencil svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .cn-item:hover .pencil { opacity: .8; }
+  .cn-item .cn-name { margin-top: 3px; font-size: 11.5px; color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cn-item .cn-model { margin-top: 1px; font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cn-item .bar { height: 3px; border-radius: 999px; background: var(--surface-3); margin-top: 6px; overflow: hidden; }
+  .cn-item .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .cn-item .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; margin-top: 5px; font-size: 10px; color: var(--muted); }
+  .cn-item .meta .fill { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .cn-item .meta .rest { color: var(--warn); }
+  .cnav-add { flex: none; padding: 7px 8px 9px; border-top: 1px solid var(--line-soft); }
+  .cnav-add button {
+    width: 100%; height: 32px; border: 1px dashed var(--line); border-radius: 9px;
+    background: var(--surface-2); color: var(--ink-2); font-size: 11.5px; font-weight: 650;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .cnav-add button:hover { background: var(--surface-3); }
+  .cnav-add button svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .stage[data-platform="tablet"] .cnav-add button { height: 38px; font-size: 12.5px; }
+
+  .pin-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+  .pin-head {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 11px 14px 10px; border-bottom: 1px solid var(--line-soft); background: var(--surface);
+  }
+  .pin-head.is-editing { background: linear-gradient(180deg, var(--accent-soft) 0%, var(--surface) 140%); }
+  .ptv-id { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .ptv-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; min-width: 0; }
+  .ptv-title b { font-family: ui-monospace, Consolas, monospace; font-size: 15px; font-weight: 800; letter-spacing: .01em; }
+  .ptv-name { font-size: 13.5px; font-weight: 650; color: var(--ink); white-space: nowrap; }
+  .ptv-model { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .mode-pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px;
+    font-size: 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
+  }
+  .mode-pill svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-pill.readonly { background: var(--surface-3); color: var(--muted); }
+  .mode-pill.editing { background: var(--accent); color: #fff; }
+  .ptv-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; }
+  .tag { padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--muted); font-size: 10.5px; white-space: nowrap; line-height: 17px; }
+  .ptv-counts { margin-left: 3px; font-size: 10.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ptv-ops { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 9px; }
+  .mini-field { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .sel { position: relative; display: inline-flex; align-items: center; }
+  .sel select {
+    appearance: none; -webkit-appearance: none; height: 28px; padding: 0 22px 0 9px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+    font-size: 11.5px; font-weight: 600; outline: none; cursor: pointer;
+  }
+  .sel::after { content: ''; position: absolute; right: 9px; top: 50%; width: 5px; height: 5px; border-right: 1.4px solid var(--muted); border-bottom: 1.4px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  .stage[data-platform="tablet"] .sel select { height: 36px; font-size: 13px; border-radius: 9px; }
+  .stage[data-platform="tablet"] .mini-field { font-size: 12px; }
+  .check { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+  .check input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
+  .stage[data-platform="tablet"] .check { font-size: 12px; }
+  .stage[data-platform="tablet"] .check input { width: 17px; height: 17px; }
+  .edit-status {
+    flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px;
+    padding: 6px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2);
+    font-size: 11px; color: var(--muted);
+  }
+  .edit-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+  .edit-status.dirty { color: var(--warn); }
+  .edit-status.dirty .dot { background: var(--warn); }
+  .edit-status b { font-weight: 700; }
+  .edit-status .sep { color: var(--faint); }
+  .edit-status .hint { color: var(--muted); }
+  .warnbar {
+    flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px;
+    padding: 6px 14px; background: var(--warn-soft); border-bottom: 1px solid var(--warn-line);
+    color: var(--warn); font-size: 11px; line-height: 1.45;
+  }
+  .warnbar .soft { opacity: .86; }
+
+  /* ===== 只读孔位表 ===== */
+  .ro-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ro-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .ro-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .stage[data-platform="tablet"] .pin-layout[data-cnav="open"] .ro-table { min-width: 760px; }
+  .ro-table th {
+    position: sticky; top: 0; z-index: 1; text-align: left; font-weight: 650;
+    font-size: 11px; color: var(--muted); background: var(--surface);
+    padding: 8px 9px 6px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  .stage[data-platform="tablet"] .ro-table th { font-size: 12px; padding: 9px 10px 7px; }
+  .ro-table td {
+    padding: 9px 9px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--ink-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+  }
+  .stage[data-platform="tablet"] .ro-table td { font-size: 13.5px; padding: 12px 10px; }
+  .ro-table tbody tr:hover td { background: var(--surface-2); }
+  .ro-table .mono { font-family: ui-monospace, Consolas, monospace; }
+  .ro-table .c-no { width: 40px; color: var(--ink); font-weight: 650; }
+  .ro-table .c-state { width: 62px; }
+  .ro-table .c-signal { width: 82px; color: var(--ink); font-weight: 650; }
+  .ro-table .c-desc { width: auto; }
+  .ro-table .c-color { width: 54px; }
+  .ro-table .c-gauge { width: 72px; }
+  .ro-table .c-term { width: 60px; }
+  .ro-table .c-wireno { width: 58px; color: var(--ink); font-weight: 600; }
+  .ro-table .c-depart { width: 122px; }
+  .ro-table td.c-desc, .ro-table td.c-depart { overflow: hidden; text-overflow: ellipsis; }
+  .st { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 11.5px; }
+  .stage[data-platform="tablet"] .st { font-size: 13px; }
+  .st i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .st.used { color: var(--ok); }
+  .st.used i { background: var(--ok); }
+  .st.res { color: var(--warn); }
+  .st.res i { background: var(--warn); }
+  .st.blank { color: var(--muted); }
+  .st.blank i { background: var(--faint); }
+  .ro-table tr.res td { background: color-mix(in srgb, var(--warn-soft) 45%, transparent); }
+  .ro-table tr.blank td { color: var(--faint); }
+  .color-cell { display: inline-flex; align-items: center; gap: 5px; }
+  .chip-dot { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.14); display: inline-block; flex: none; }
+  .em { color: var(--faint); }
+  .ro-empty { padding: 28px 14px; text-align: center; color: var(--muted); font-size: 12px; }
+  .ro-foot {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 14px; border-top: 1px solid var(--line-soft); background: var(--surface-2);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .ro-foot .hint { display: inline-flex; align-items: center; gap: 5px; }
+  .ro-foot .hint svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ===== 编辑孔位表 ===== */
+  .edit-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .edit-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .edit-table { border-collapse: separate; border-spacing: 0; min-width: 1410px; width: 100%; table-layout: fixed; }
+  .edit-table th {
+    position: sticky; top: 0; z-index: 3; height: 34px; padding: 0 6px; text-align: left;
+    font-size: 11px; font-weight: 650; color: var(--muted); background: var(--surface-2);
+    border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  .stage[data-platform="tablet"] .edit-table th { height: 40px; font-size: 12px; }
+  .edit-table td {
+    height: 42px; padding: 4px 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle;
+    background: var(--surface);
+  }
+  .stage[data-platform="tablet"] .edit-table td { height: 50px; padding: 5px 5px; }
+  .edit-table tbody tr:hover td { background: var(--surface-2); }
+  .edit-table .e-no {
+    position: sticky; left: 0; z-index: 2; width: 46px; text-align: center;
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--ink);
+    background: var(--surface); border-right: 1px solid var(--line-soft);
+  }
+  .edit-table thead .e-no { z-index: 4; background: var(--surface-2); }
+  .stage[data-platform="tablet"] .edit-table .e-no { font-size: 13px; }
+  .edit-table tr.res td { background: var(--warn-soft); }
+  .edit-table tr.res td.e-no { background: var(--warn-soft); }
+  .edit-table tr.blank td.e-no { color: var(--faint); }
+  .e-state { display: flex; align-items: center; gap: 4px; }
+  .e-state .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .e-state.used .dot { background: var(--ok); }
+  .e-state.res .dot { background: var(--warn); }
+  .e-state.blank .dot { background: var(--faint); }
+  .e-state .sel { flex: 1; min-width: 0; }
+  .e-input, .edit-table .sel select {
+    width: 100%; height: 28px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--surface); color: var(--ink); font-size: 11.5px; font-weight: 500;
+    padding: 0 7px; outline: none; min-width: 0;
+  }
+  .edit-table .sel { width: 100%; }
+  .edit-table .sel select { padding-right: 20px; font-weight: 600; }
+  .e-input:focus, .edit-table .sel select:focus { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .e-input::placeholder { color: var(--faint); font-weight: 400; }
+  .e-input:disabled, .edit-table .sel select:disabled { background: var(--surface-2); color: var(--faint); opacity: .75; }
+  .e-input.mono, .edit-table .sel select.mono { font-family: ui-monospace, Consolas, monospace; }
+  .stage[data-platform="tablet"] .e-input, .stage[data-platform="tablet"] .edit-table .sel select { height: 36px; font-size: 13px; border-radius: 9px; }
+  .e-duo { display: flex; flex-direction: column; gap: 3px; }
+  .e-duo .e-input, .e-duo .sel select { height: 24px; font-size: 10.5px; padding: 0 6px; }
+  .stage[data-platform="tablet"] .e-duo .e-input, .stage[data-platform="tablet"] .e-duo .sel select { height: 31px; font-size: 11.5px; }
+  .edit-foot {
+    flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+    padding: 7px 14px; border-top: 1px solid var(--line-soft); background: var(--surface-2);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .edit-foot .hot { color: var(--warn); font-weight: 700; }
+  .edit-foot .sep { color: var(--faint); }
+
+  /* ===== 底部状态栏 ===== */
+  .statusbar {
+    flex: none; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    border-top: 1px solid var(--line-soft); font-size: 10.5px; color: var(--muted); background: var(--surface);
+  }
+  .stage[data-platform="tablet"] .statusbar { height: 32px; font-size: 11px; }
+  .proj-pill { padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep); font-weight: 650; white-space: nowrap; }
+  .prog { color: var(--ok); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .statusbar .right { margin-left: auto; display: flex; gap: 10px; white-space: nowrap; }
+  .statusbar .path { font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: var(--faint); }
+  .stage[data-platform="tablet"] .statusbar .path { display: none; }
+
+  /* ===== 弹层 / Toast（只在舞台内部） ===== */
+  .overlay {
+    position: absolute; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+    background: rgba(30,25,18,.34); padding: 16px;
+  }
+  .overlay.show { display: flex; }
+  .dialog {
+    width: min(360px, 100%); background: var(--surface); color: var(--ink);
+    border-radius: 16px; box-shadow: 0 18px 50px rgba(20,15,8,.28); padding: 18px 18px 15px;
+  }
+  .dialog h3 { margin: 0 0 6px; font-size: 15px; font-weight: 750; }
+  .dialog p { margin: 0 0 16px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .dialog .dlg-ops { display: flex; justify-content: flex-end; gap: 8px; }
+  .toast {
+    position: absolute; left: 50%; bottom: 46px; z-index: 40; transform: translate(-50%, 8px);
+    background: #2b2620; color: #fff; font-size: 12px; font-weight: 600; padding: 8px 15px; border-radius: 999px;
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div class="showcase">
+  <header class="chrome">
+    <div class="chrome-copy">
+      <div class="eyebrow">CarRe · 线束 / 接插件 / 孔位</div>
+      <div class="chrome-title">孔位视图：默认只读，只在编辑时进入编辑态</div>
+      <div class="chrome-sub">进入「接插件 / 孔位」先看到只读孔位表；点右上角「编辑孔位」才出现输入控件与保存 / 取消。保存或取消后回到只读，桌面端与平板端共用同一套状态。</div>
+    </div>
+    <div class="chrome-tools">
+      <span class="ctrl-label">视图</span>
+      <div class="seg" id="platformSeg">
+        <button type="button" data-platform="tablet" class="on">平板端</button>
+        <button type="button" data-platform="desktop">桌面端</button>
+      </div>
+      <div class="seg" id="themeSeg">
+        <button type="button" data-theme="light" class="on">浅色</button>
+        <button type="button" data-theme="dark">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="flowbar">
+    <div class="flow-steps">
+      <span class="flow-step" id="flowRead"><i>1</i>进入页面 · 默认只读</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" id="flowEdit"><i>2</i>点「编辑孔位」· 进入编辑态</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" id="flowBack"><i>3</i>保存 / 取消 · 回到只读</span>
+    </div>
+    <span class="now-state" id="nowState"><i></i><span>当前：只读视图</span></span>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage" data-platform="tablet" data-theme="light">
+      <div id="appRoot" style="width:100%;height:100%;"></div>
+      <div class="overlay" id="overlay"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+  <div class="stage-note">
+    <span><span class="num">1</span><b>默认只读</b>：删掉原来的「编辑孔位 / 孔位表视图」常驻切换，普通查看时没有任何输入框。</span>
+    <span><span class="num">2</span><b>编辑入口唯一</b>：只读页右上保留一个「编辑孔位」主按钮；编辑态才出现表格输入、警告条与保存 / 取消。</span>
+    <span><span class="num">3</span><b>返回闭环</b>：保存后写回并回到只读；有改动时取消或切换接插件都会先确认，防止丢改动。</span>
+    <span><span class="num">4</span><b>双端适配</b>：桌面端接插件目录常驻，平板端默认收成「接插件」窄条，点开即可切换；触控控件按 8.8 寸平板控高。</span>
+  </div>
+  <div class="sample-note">示例数据基于 HX-0201 左前门车窗线束，仅用于展示布局与交互；可点击左侧接插件、右上「编辑孔位」、修改单元格、保存或取消。</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ===== 数据（示例，结构对齐真实 PinRow / ConnectorRow） ===== */
+  const CONNECTORS = [
+    { id: 'X01', name: '蓄电池插头', model: 'DJ7021-6.3-21', cavities: 2, role: '插座', gender: '插座', note: '2 个端子代号在「YX」里认不出：代号留空，描述要自己写' },
+    { id: 'X02', name: '前舱配电盒插头', model: 'DJ7041-6.3-10', cavities: 4, role: '插头', gender: '插头', note: '' },
+    { id: 'X03', name: '左前门车窗开关插头', model: 'DJ7031-1.5-21', cavities: 3, role: '插头', gender: '插头', note: '' },
+    { id: 'X04', name: '左前门控制模块插头', model: 'DJ7061-6.3-21', cavities: 6, role: '插头', gender: '插头', note: '' },
+    { id: 'X05', name: '左前门车窗电机插头', model: 'DJ7021-6.3-21', cavities: 2, role: '插头', gender: '插头', note: '' },
+    { id: 'X06', name: '车身搭铁端子', model: '—', cavities: 2, role: '搭铁', gender: '端子', note: '' }
+  ];
+
+  function pin(no, state, signal, desc, kind, dir, amp, wire, terminal, device, port, fuse, fuseSide, ground, remark, color, color2, wireNo, depart) {
+    return { no, state, signal, desc, kind, dir, amp, wire, terminal, device, port, fuse: fuse || '', fuseSide: fuseSide || '', ground: ground || '', remark: remark || '', color: color || '', color2: color2 || '', wireNo: wireNo || '', depart: depart || '' };
+  }
+
+  const SAVED = {
+    X01: [
+      pin(1, '已用', 'BAT_B+', '蓄电池正极常电，送前舱配电盒 F01/F02', '电源', '出', '120', 6.0, '6.3', 'BAT1', 'B+', '', '', '', '', '红', '', 'W001', '前舱配电盒 F01/F02'),
+      pin(2, '已用', 'GND_BAT', '蓄电池负极，经 W009 压接到车身搭铁', '接地', '出', '', 6.0, '6.3', 'BAT1', 'B-', '', '', 'G01', '', '黑', '', 'W009', '车身搭铁 G01')
+    ],
+    X02: [
+      pin(1, '已用', 'F01_IN', '前舱保险丝 F01 输入（30 A）', '电源', '入', '30', 6.0, '6.3', 'FB-1', 'F01 IN', 'F01', 'IN', '', '', '红', '', 'W001', 'F01 上游'),
+      pin(2, '已用', 'F02_IN', '前舱保险丝 F02 输入（10 A）', '电源', '入', '10', 1.5, '6.3', 'FB-1', 'F02 IN', 'F02', 'IN', '', '', '红', '白', 'W002', 'F02 上游'),
+      pin(3, '已用', 'F01_OUT', '前舱保险丝 F01 输出，送左前门控制模块', '电源', '出', '30', 1.5, '6.3', 'FB-1', 'F01 OUT', 'F01', 'OUT', '', '', '红', '', 'W003', 'X04 · 1'),
+      pin(4, '已用', 'F02_OUT', '前舱保险丝 F02 输出，送左前门车窗开关', '电源', '出', '10', 0.5, '6.3', 'FB-1', 'F02 OUT', 'F02', 'OUT', '', '', '红', '黑', 'W004', 'X03 · 1')
+    ],
+    X03: [
+      pin(1, '已用', 'SW_PWR', '车窗开关供电', '电源', '入', '10', 0.5, '1.5', 'S1', '电源输入', '', '', '', '', '红', '黑', 'W004', 'X02 · 4'),
+      pin(2, '已用', 'SW_UP', '车窗上升信号', '信号', '出', '', 0.5, '1.5', 'S1', '上升', '', '', '', '', '棕', '白', 'W005', 'X04 · 3'),
+      pin(3, '已用', 'SW_DOWN', '车窗下降信号', '信号', '出', '', 0.5, '1.5', 'S1', '下降', '', '', '', '', '灰', '白', 'W006', 'X04 · 4')
+    ],
+    X04: [
+      pin(1, '已用', 'DCU_BAT', '左前门控制模块常电', '电源', '入', '30', 1.5, '6.3', 'DCM1', 'BAT', 'F01', 'OUT', '', '', '红', '', 'W003', 'X02 · 3'),
+      pin(2, '已用', 'DCU_GND', '左前门控制模块搭铁', '接地', '出', '', 1.5, '6.3', 'DCM1', 'GND', '', '', 'G02', '', '黑', '', 'W010', '车身搭铁 G02'),
+      pin(3, '已用', 'DCU_UP', '来自车窗开关的上升信号', '信号', '入', '', 0.5, '1.5', 'DCM1', 'UP', '', '', '', '', '棕', '白', 'W005', 'X03 · 2'),
+      pin(4, '已用', 'DCU_DOWN', '来自车窗开关的下降信号', '信号', '入', '', 0.5, '1.5', 'DCM1', 'DOWN', '', '', '', '', '灰', '白', 'W006', 'X03 · 3'),
+      pin(5, '已用', 'DCU_MOTOR_P', '驱动左前门车窗电机正端', '信号', '出', '', 1.0, '1.5', 'DCM1', 'MOTOR+', '', '', '', '', '蓝', '', 'W007', 'X05 · 1'),
+      pin(6, '已用', 'DCU_MOTOR_N', '驱动左前门车窗电机负端', '信号', '出', '', 1.0, '1.5', 'DCM1', 'MOTOR-', '', '', '', '', '蓝', '白', 'W008', 'X05 · 2')
+    ],
+    X05: [
+      pin(1, '已用', 'MOTOR_P', '车窗电机正端', '信号', '入', '', 1.0, '1.5', 'DCM1', 'MOTOR+', '', '', '', '', '蓝', '', 'W007', 'X04 · 5'),
+      pin(2, '已用', 'MOTOR_N', '车窗电机负端', '信号', '入', '', 1.0, '1.5', 'DCM1', 'MOTOR-', '', '', '', '', '蓝', '白', 'W008', 'X04 · 6')
+    ],
+    X06: [
+      pin(1, '已用', 'GND_BAT', '蓄电池负极搭铁点', '接地', '入', '', 6.0, '6.3', 'BAT1', 'B-', '', '', 'G01', '', '黑', '', 'W009', 'G01 接地点'),
+      pin(2, '已用', 'GND_DCU', '左前门控制模块搭铁点', '接地', '入', '', 1.5, '6.3', 'DCM1', 'GND', '', '', 'G02', '', '黑', '', 'W010', 'G02 接地点')
+    ]
+  };
+
+  const COLORS = {
+    '红': '#c8473f', '黑': '#2e2b27', '白': '#f2eee8', '棕': '#8a5a33', '灰': '#8c8c8c',
+    '蓝': '#3f6bb5', '黄': '#d8a51f', '橙': '#d97a2b', '绿': '#3d8b5a', '紫': '#7357c2'
+  };
+  const COLOR_CODE = { '红': 'R', '黑': 'Bk', '白': 'W', '棕': 'Br', '灰': 'Gr', '蓝': 'Bl', '黄': 'Y', '橙': 'O', '绿': 'G' };
+
+  const state = {
+    platform: 'tablet',
+    theme: 'light',
+    activeId: 'X01',
+    mode: 'readonly', // readonly | edit
+    draft: null,
+    cnavOpen: false,
+    colorMode: 'text',
+    hideEmpty: false,
+    modal: null
+  };
+
+  const stage = document.getElementById('stage');
+  const stageWrap = document.getElementById('stageWrap');
+  const appRoot = document.getElementById('appRoot');
+  const overlay = document.getElementById('overlay');
+  const toastEl = document.getElementById('toast');
+  let toastTimer = 0;
+
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function activeConnector() { return CONNECTORS.find(c => c.id === state.activeId) || CONNECTORS[0]; }
+  function savedPins() { return SAVED[state.activeId] || []; }
+  function isDirty() {
+    if (state.mode !== 'edit' || !state.draft) return false;
+    return JSON.stringify(state.draft) !== JSON.stringify(SAVED[state.activeId]);
+  }
+  function dirtyCells() {
+    if (!state.draft) return 0;
+    const saved = SAVED[state.activeId] || [];
+    let n = 0;
+    state.draft.forEach((row, i) => {
+      const base = saved[i] || {};
+      ['state', 'signal', 'desc', 'kind', 'dir', 'amp', 'wire', 'terminal', 'device', 'port', 'fuse', 'fuseSide', 'ground', 'remark'].forEach(k => {
+        if (String(row[k] ?? '') !== String(base[k] ?? '')) n++;
+      });
+    });
+    return n;
+  }
+  function toneOf(s) { return s === '已用' ? 'used' : s === '预留' ? 'res' : 'blank'; }
+  function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function gaugeText(w) {
+    if (w === null || w === undefined || w === '') return '—';
+    const n = Number(w);
+    if (!Number.isFinite(n)) return '—';
+    return n.toFixed(2).replace(/0$/, '') + ' mm²';
+  }
+  function colorLabel(color, color2) {
+    if (!color) return '—';
+    if (state.colorMode === 'code') {
+      const a = COLOR_CODE[color] || color;
+      const b = color2 ? (COLOR_CODE[color2] || color2) : '';
+      return b ? a + '-' + b : a;
+    }
+    return color2 ? color + '/' + color2 : color;
+  }
+
+  /* ===== 图标 ===== */
+  const ICONS = {
+    book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16"/>',
+    image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.4"/><path d="M21 16l-5-5-7 7"/>',
+    chip: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
+    doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    box: '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
+    battery: '<rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3M7 11v3M11 11v3"/>',
+    zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M8.5 11h5M11 8.5v5"/>',
+    bolt: '<path d="M13 2L5 13h6l-1 9 8-11h-6z"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2.1-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2.1 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2.1 1.2L10 21h4l.5-2.6a7 7 0 0 0 2.1-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.6 6.6 0 0 0 10.5 10.5z"/>',
+    refresh: '<path d="M20 6v5h-5"/><path d="M19.3 11a7.5 7.5 0 1 0 .4 4"/>',
+    fold: '<path d="M13 6l-6 6 6 6"/><path d="M19 6l-6 6 6 6"/>',
+    edit: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 7.5l3 3"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    save: '<path d="M5 4h12l2 2v14H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>'
+  };
+  function icon(name) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  /* ===== 小控件 ===== */
+  const STATE_OPTS = ['已用', '空置', '预留'];
+  const KIND_OPTS = ['电源', '接地', '信号', '总线', '模拟', '屏蔽'];
+  const DIR_OPTS = ['入', '出', '双向'];
+  const FUSE_OPTS = ['', 'F01', 'F02'];
+  const GROUND_OPTS = ['', 'G01', 'G02'];
+  const FUSE_SIDE_OPTS = ['OUT', 'IN'];
+
+  function selectHtml(attrs, value, options, extraClass) {
+    const opts = options.map(o => {
+      const val = typeof o === 'object' ? o.value : o;
+      const label = typeof o === 'object' ? o.label : (o === '' ? '—' : o);
+      return '<option value="' + esc(val) + '"' + (String(val) === String(value ?? '') ? ' selected' : '') + '>' + esc(label) + '</option>';
+    }).join('');
+    return '<span class="sel"><select ' + attrs + (extraClass ? ' class="' + extraClass + '"' : '') + '>' + opts + '</select></span>';
+  }
+
+  function connectorCounts(c) {
+    const rows = SAVED[c.id] || [];
+    const used = rows.filter(r => r.state === '已用').length;
+    const rest = rows.filter(r => r.state !== '已用').length;
+    return { used, rest, total: rows.length };
+  }
+
+  /* ===== 页面模板 ===== */
+  function railHtml() {
+    const items = ['book', 'search', 'panel', 'image', 'chip', 'doc', '', 'link', 'monitor', 'box', 'battery', 'zoom', 'bolt'];
+    let html = '<aside class="app-rail"><div class="ak-logo">AK</div>';
+    items.forEach((name, i) => {
+      if (!name) { html += '<div class="rail-sep"></div>'; return; }
+      html += '<button type="button" class="rail-btn' + (name === 'link' ? ' active' : '') + '" title="' + name + '">' + icon(name) + '</button>';
+    });
+    html += '<div class="rail-spacer"></div>';
+    html += '<button type="button" class="rail-btn" title="设置">' + icon('gear') + '</button>';
+    html += '<button type="button" class="rail-btn" title="深色">' + icon('moon') + '</button>';
+    html += '</aside>';
+    return html;
+  }
+
+  function harnessListHtml() {
+    return '<aside class="harness-list">' +
+      '<div class="hl-head"><b>线束</b><span class="hl-count">1</span>' +
+        '<div class="hl-ops"><button class="icon-btn" title="刷新">' + icon('refresh') + '</button><button class="icon-btn" title="收起">' + icon('fold') + '</button></div>' +
+      '</div>' +
+      '<div class="hl-body">' +
+        '<div class="hl-item"><div class="l1"><span class="code">HX-0201</span><span class="pill">6 接插件</span></div><div class="name">左前门车窗线束</div></div>' +
+        '<button class="hl-new">+ 新建线束</button>' +
+      '</div>' +
+    '</aside>';
+  }
+
+  function headbeltHtml() {
+    return '<header class="headbelt">' +
+      '<div class="hb-id"><span class="hb-code">HX-0201</span><span class="hb-name">左前门车窗线束</span><span class="hb-chip">还没有图号</span></div>' +
+      '<div class="hb-stats"><span><b>6</b>接插件</span><span><b>19</b>孔</span><span><b>10</b>导线</span><span><b>9.62</b> m</span></div>' +
+      '<div class="hb-ops">' +
+        '<span class="savemark"><i></i>已保存</span>' +
+        '<button class="text-btn">' + icon('clock') + '版本历史</button>' +
+        '<button class="text-btn">' + icon('edit') + '编辑</button>' +
+        '<button class="btn primary" style="height:28px;padding:0 12px;">保存</button>' +
+        '<button class="text-btn danger">删除</button>' +
+      '</div>' +
+    '</header>';
+  }
+
+  function tabsHtml() {
+    const tabs = [
+      { label: '接插件 / 孔位', count: 6, cls: '', active: true },
+      { label: '导线', count: 10, cls: '' },
+      { label: '并接点', count: 0, cls: '' },
+      { label: '线组', count: 1, cls: '' },
+      { label: '连接', count: 6, cls: 'warn' },
+      { label: '物料', count: 10, cls: 'warn' },
+      { label: '完成度', count: 0, cls: 'warn' },
+      { label: '走向', count: 8, cls: '' }
+    ];
+    return '<nav class="tabs">' + tabs.map(t =>
+      '<button type="button" class="tab' + (t.active ? ' active' : '') + '">' + t.label +
+      (t.count !== null ? '<i class="cnt ' + (t.cls || '') + '">' + t.count + '</i>' : '') + '</button>'
+    ).join('') + '</nav>';
+  }
+
+  function cnavItemHtml(c) {
+    const counts = connectorCounts(c);
+    const pct = counts.total ? Math.round(counts.used / counts.total * 100) : 0;
+    return '<div class="cn-item' + (c.id === state.activeId ? ' active' : '') + '" data-connector="' + c.id + '">' +
+      '<div class="row1"><span class="code">' + c.id + '</span><span class="cav">' + c.cavities + ' 孔</span>' +
+        '<span class="pencil" title="编辑接插件属性（不是孔位）">' + icon('edit') + '</span></div>' +
+      '<div class="cn-name">' + esc(c.name) + '</div>' +
+      '<div class="cn-model">' + esc(c.model) + '</div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="meta"><span>' + esc(c.role) + ' · ' + c.cavities + ' 孔</span>' +
+        '<span class="fill">已填 ' + counts.used + '/' + counts.total + '</span>' +
+        (counts.rest ? '<span class="rest">' + counts.rest + ' 空置/预留</span>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function cnavHtml() {
+    const collapsed = !state.cnavOpen;
+    let html = '<div class="pin-layout" data-cnav="' + (collapsed ? 'collapsed' : 'open') + '">';
+    html += '<button type="button" class="cnav-rail" data-act="toggle-cnav" title="展开接插件目录">' +
+      '<span class="chev">»</span><span class="vt">接插件</span></button>';
+    html += '<aside class="cnav">' +
+      '<div class="cnav-head"><b>接插件</b><span class="num">' + CONNECTORS.length + '</span>' +
+        '<button type="button" class="icon-btn fold" data-act="toggle-cnav" title="收起接插件目录">' + icon('fold') + '</button>' +
+      '</div>' +
+      '<div class="cnav-list">' + CONNECTORS.map(cnavItemHtml).join('') + '</div>' +
+      '<div class="cnav-add"><button type="button">' + icon('plus') + '加接插件</button></div>' +
+    '</aside>';
+    html += '<section class="pin-pane" id="pinPane"></section>';
+    html += '<button type="button" class="cnav-rail" style="border-right:0;border-left:1px solid var(--line-soft);" title="检查器">' +
+      '<span class="chev">»</span><span class="vt">检查器</span></button>';
+    html += '</div>';
+    return html;
+  }
+
+  function connectorTagsHtml(c) {
+    return '<span class="tag">' + esc(c.gender) + '</span><span class="tag">' + c.cavities + ' 孔</span><span class="tag">' + esc(c.role) + '</span>';
+  }
+
+  function readonlyPaneHtml() {
+    const c = activeConnector();
+    let rows = savedPins();
+    const used = rows.filter(r => r.state === '已用').length;
+    const blank = rows.filter(r => r.state === '空置').length;
+    const res = rows.filter(r => r.state === '预留').length;
+    const shown = state.hideEmpty ? rows.filter(r => r.state === '已用') : rows;
+
+    const colorOpts = [{ value: 'text', label: '中文' }, { value: 'code', label: '代号' }, { value: 'chip', label: '色块' }];
+    const head = '<div class="pin-head">' +
+      '<div class="ptv-id">' +
+        '<div class="ptv-title"><b>' + c.id + '</b><span class="ptv-name">' + esc(c.name) + '</span><span class="ptv-model">' + esc(c.model) + '</span>' +
+          '<span class="mode-pill readonly">' + icon('lock') + '只读</span></div>' +
+        '<div class="ptv-sub">' + connectorTagsHtml(c) +
+          '<span class="ptv-counts">已用 ' + used + ' · 空置 ' + blank + ' · 预留 ' + res + ' / 共 ' + rows.length + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ptv-ops">' +
+        '<label class="mini-field"><span>线色</span>' + selectHtml('data-ctrl="colorMode"', state.colorMode, colorOpts) + '</label>' +
+        '<label class="check"><input type="checkbox" data-ctrl="hideEmpty"' + (state.hideEmpty ? ' checked' : '') + '> 隐藏空孔</label>' +
+        '<button type="button" class="btn primary" data-act="enter-edit">' + icon('edit') + '编辑孔位</button>' +
+      '</div>' +
+    '</div>';
+
+    const bodyRows = shown.map(row => {
+      let colorCell;
+      if (!row.color) colorCell = '<span class="em">—</span>';
+      else if (state.colorMode === 'chip') {
+        colorCell = '<span class="color-cell">' +
+          '<i class="chip-dot" style="background:' + (COLORS[row.color] || '#999') + '"></i>' +
+          (row.color2 ? '<i class="chip-dot" style="background:' + (COLORS[row.color2] || '#999') + '"></i>' : '') +
+        '</span>';
+      } else {
+        colorCell = '<span>' + esc(colorLabel(row.color, row.color2)) + '</span>';
+      }
+      return '<tr class="' + toneOf(row.state) + '">' +
+        '<td class="c-no mono">' + row.no + '</td>' +
+        '<td class="c-state"><span class="st ' + toneOf(row.state) + '"><i></i>' + (row.state || '—') + '</span></td>' +
+        '<td class="c-signal">' + esc(row.signal || '—') + '</td>' +
+        '<td class="c-desc" title="' + esc(row.desc || '') + '">' + esc(row.desc || '—') + '</td>' +
+        '<td class="c-color" title="' + esc(row.color ? row.color + (row.color2 ? '/' + row.color2 : '') : '') + '">' + colorCell + '</td>' +
+        '<td class="c-gauge mono">' + gaugeText(row.wire) + '</td>' +
+        '<td class="c-term">' + esc(row.terminal || '—') + '</td>' +
+        '<td class="c-wireno mono">' + esc(row.wireNo || '—') + '</td>' +
+        '<td class="c-depart" title="' + esc(row.depart || '') + '">' + esc(row.depart || '—') + '</td>' +
+      '</tr>';
+    }).join('');
+
+    const empty = '<tr><td colspan="9"><div class="ro-empty">' + (state.hideEmpty && rows.length > 0 ? '没有已用孔（取消「隐藏空孔」查看全部）' : '这张孔位表还没有孔') + '</div></td></tr>';
+
+    return head +
+      '<div class="ro-body">' +
+        '<div class="ro-scroll"><table class="ro-table"><colgroup><col class="c-no"><col class="c-state"><col class="c-signal"><col class="c-desc"><col class="c-color"><col class="c-gauge"><col class="c-term"><col class="c-wireno"><col class="c-depart"></colgroup>' +
+          '<thead><tr><th>孔号</th><th>状态</th><th>端子代号</th><th>功能描述</th><th>线色</th><th>线径</th><th>端子系列</th><th>线号</th><th>去向</th></tr></thead>' +
+          '<tbody>' + (bodyRows || empty) + '</tbody>' +
+        '</table></div>' +
+        '<div class="ro-foot"><span class="hint">' + icon('lock') + '只读视图 · 点右上角「编辑孔位」修改</span><span>孔号由护套孔数生成，不可修改</span></div>' +
+      '</div>';
+  }
+
+  function editRowHtml(row, index) {
+    const tone = toneOf(row.state);
+    const stateOptions = STATE_OPTS.map(s => ({ value: s, label: s }));
+    const deviceOpts = [{ value: '', label: '器件' }, 'BAT1', 'FB-1', 'S1', 'DCM1'];
+    const portOpts = [{ value: '', label: '端口' }, row.port || 'B+'];
+    return '<tr class="' + tone + '">' +
+      '<td class="e-no">' + row.no + '</td>' +
+      '<td><div class="e-state ' + tone + '"><i class="dot"></i>' + selectHtml('data-row="' + index + '" data-field="state"', row.state, stateOptions) + '</div></td>' +
+      '<td>' + '<input class="e-input mono" data-row="' + index + '" data-field="signal" value="' + esc(row.signal) + '" placeholder="30 / 15 / 77">' + '</td>' +
+      '<td><input class="e-input" data-row="' + index + '" data-field="desc" value="' + esc(row.desc) + '" placeholder="左前门升降开关电源"></td>' +
+      '<td>' + selectHtml('data-row="' + index + '" data-field="kind"', row.kind, [{ value: '', label: '—' }].concat(KIND_OPTS)) + '</td>' +
+      '<td>' + selectHtml('data-row="' + index + '" data-field="dir"', row.dir, [{ value: '', label: '—' }].concat(DIR_OPTS)) + '</td>' +
+      '<td><input class="e-input" data-row="' + index + '" data-field="amp" value="' + esc(row.amp) + '" placeholder="8" inputmode="decimal"></td>' +
+      '<td><input class="e-input" data-row="' + index + '" data-field="wire" value="' + esc(row.wire === null ? '' : row.wire) + '" placeholder="0.5" inputmode="decimal"></td>' +
+      '<td>' + selectHtml('data-row="' + index + '" data-field="terminal"', row.terminal, [{ value: '', label: '—' }, '1.5', '2.8', '6.3']) + '</td>' +
+      '<td><div class="e-duo">' + selectHtml('data-row="' + index + '" data-field="device"', row.device, deviceOpts) +
+        selectHtml('data-row="' + index + '" data-field="port"', row.port, portOpts) + '</div></td>' +
+      '<td><div class="e-duo">' +
+        selectHtml('data-row="' + index + '" data-field="fuse"' + (row.kind !== '电源' ? ' disabled' : ''), row.fuse, FUSE_OPTS) +
+        selectHtml('data-row="' + index + '" data-field="fuseSide"' + (row.kind !== '电源' || !row.fuse ? ' disabled' : ''), row.fuseSide || 'OUT', FUSE_SIDE_OPTS) +
+      '</div></td>' +
+      '<td>' + selectHtml('data-row="' + index + '" data-field="ground"' + (row.kind !== '接地' ? ' disabled' : ''), row.ground, GROUND_OPTS) + '</td>' +
+      '<td><input class="e-input" data-row="' + index + '" data-field="remark" value="' + esc(row.remark) + '" placeholder="双绞 / 屏蔽"></td>' +
+    '</tr>';
+  }
+
+  function editPaneHtml() {
+    const c = activeConnector();
+    const draft = state.draft || [];
+    const dirty = isDirty();
+    const cells = dirtyCells();
+    const cols = [
+      ['孔号', 'width:48px'], ['状态', 'width:96px'], ['端子代号', 'width:124px'], ['功能描述', 'width:280px'],
+      ['类型', 'width:86px'], ['方向', 'width:78px'], ['额定 A', 'width:74px'], ['线径 mm²', 'width:86px'],
+      ['端子系列', 'width:82px'], ['器件功能端口', 'width:178px'], ['保险丝 / 端子', 'width:148px'],
+      ['接地点', 'width:98px'], ['备注', 'width:132px']
+    ];
+    const head = '<div class="pin-head is-editing">' +
+      '<div class="ptv-id">' +
+        '<div class="ptv-title"><b>' + c.id + '</b><span class="ptv-name">' + esc(c.name) + '</span><span class="ptv-model">' + esc(c.model) + '</span>' +
+          '<span class="mode-pill editing">' + icon('edit') + '编辑中</span></div>' +
+        '<div class="ptv-sub">' + connectorTagsHtml(c) + '</div>' +
+      '</div>' +
+      '<div class="ptv-ops">' +
+        '<button type="button" class="btn ghost" data-act="cancel-edit">取消</button>' +
+        '<button type="button" class="btn primary" id="btnSavePin" data-act="save-edit"' + (dirty ? '' : ' disabled') + '>' + icon('save') + '保存孔位</button>' +
+      '</div>' +
+    '</div>';
+
+    const status = '<div class="edit-status' + (dirty ? ' dirty' : '') + '" id="editStatus">' +
+      '<i class="dot"></i><b id="editStatusText">' + (dirty ? '已修改 ' + cells + ' 处 · 尚未保存' : '尚未修改') + '</b>' +
+      '<span class="sep">·</span><span class="hint">孔号由护套孔数生成，不可修改</span>' +
+    '</div>';
+
+    const warn = c.note ? '<div class="warnbar"><span class="soft">' + esc(c.note) + '</span></div>' : '';
+
+    const table = '<div class="edit-body">' +
+      '<div class="edit-scroll"><table class="edit-table"><colgroup>' +
+        cols.map(col => '<col style="' + col[1] + '">').join('') +
+      '</colgroup><thead><tr>' +
+        cols.map((col, i) => '<th' + (i === 0 ? ' class="e-no"' : '') + '>' + col[0] + '</th>').join('') +
+      '</tr></thead><tbody>' + draft.map(editRowHtml).join('') + '</tbody></table></div>' +
+      '<div class="edit-foot">已用 ' + draft.filter(r => r.state === '已用').length + ' · 预留 ' + draft.filter(r => r.state === '预留').length +
+        ' · 空置 ' + draft.filter(r => r.state === '空置').length + '（要盲堵）' +
+        '<span class="sep">|</span><span class="' + (dirty ? 'hot' : '') + '" id="footDirty">' + (dirty ? '改动还没落盘' : '与磁盘一致') + '</span>' +
+        '<span class="sep">|</span>预留孔 <b>不装</b> 盲堵' +
+      '</div>' +
+    '</div>';
+
+    return head + status + warn + table;
+  }
+
+  function renderStage() {
+    const pane = state.mode === 'edit' ? editPaneHtml() : readonlyPaneHtml();
+    appRoot.innerHTML = '<div class="app">' + railHtml() + harnessListHtml() +
+      '<section class="detail-card">' + headbeltHtml() + tabsHtml() + cnavHtml() + '<div class="statusbar">' +
+        '<span class="proj-pill">项 P02 · 左前门车窗模块</span>' +
+        '<span class="prog">挂图进度：321/321 条至少有图（99%）</span>' +
+        '<span class="right"><span>帮助</span><span class="path">/storage/emulated/0/AutoKitData/carre/data</span></span>' +
+      '</div></section></div>';
+    const pinPane = q('#pinPane');
+    if (pinPane) pinPane.innerHTML = pane;
+    updateChromeState();
+    bindStageEvents();
+    renderOverlay();
+    layoutStage();
+  }
+
+  function updateChromeState() {
+    document.querySelectorAll('#platformSeg button').forEach(b => b.classList.toggle('on', b.dataset.platform === state.platform));
+    document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.theme === state.theme));
+    const flowRead = document.getElementById('flowRead');
+    const flowEdit = document.getElementById('flowEdit');
+    const flowBack = document.getElementById('flowBack');
+    const now = document.getElementById('nowState');
+    flowRead.classList.remove('on'); flowEdit.classList.remove('on'); flowBack.classList.remove('on');
+    if (state.mode === 'edit') {
+      flowEdit.classList.add('on');
+      now.classList.add('editing');
+      now.innerHTML = '<i></i><span>当前：编辑视图' + (isDirty() ? ' · 未保存' : '') + '</span>';
+    } else {
+      flowRead.classList.add('on');
+      now.classList.remove('editing');
+      now.innerHTML = '<i></i><span>当前：只读视图</span>';
+    }
+  }
+
+  function renderOverlay() {
+    if (!state.modal) {
+      overlay.classList.remove('show');
+      overlay.innerHTML = '';
+      return;
+    }
+    const isSwitch = state.modal.kind === 'switch';
+    const title = isSwitch ? '放弃孔位修改并切换？' : '放弃未保存的孔位修改？';
+    const desc = isSwitch
+      ? '当前接插件孔位还有未保存的修改，切换到 ' + esc(state.modal.target) + ' 后这些修改会丢失。'
+      : '当前孔位表还有未保存的修改，返回只读视图后这些修改会丢失。';
+    overlay.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' +
+      '<h3>' + title + '</h3><p>' + desc + '</p>' +
+      '<div class="dlg-ops"><button type="button" class="btn ghost" data-modal="stay">继续编辑</button>' +
+      '<button type="button" class="btn primary" data-modal="discard">放弃修改</button></div></div>';
+    overlay.classList.add('show');
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+  }
+
+  /* ===== 交互 ===== */
+  function enterEdit() {
+    state.draft = clone(savedPins());
+    state.mode = 'edit';
+    renderStage();
+  }
+  function exitEdit() {
+    state.mode = 'readonly';
+    state.draft = null;
+    renderStage();
+  }
+  function saveEdit() {
+    if (!state.draft) return;
+    // 归一化数字字段
+    state.draft.forEach(r => {
+      const w = String(r.wire ?? '').trim();
+      r.wire = w === '' ? null : (Number.isFinite(Number(w)) ? Number(w) : r.wire);
+    });
+    SAVED[state.activeId] = clone(state.draft);
+    state.mode = 'readonly';
+    state.draft = null;
+    renderStage();
+    showToast('孔位已保存（演示）');
+  }
+  function requestCancel() {
+    if (isDirty()) { state.modal = { kind: 'cancel' }; renderOverlay(); }
+    else exitEdit();
+  }
+  function requestSwitch(id) {
+    if (id === state.activeId) return;
+    if (state.mode === 'edit' && isDirty()) {
+      state.modal = { kind: 'switch', target: id };
+      renderOverlay();
+      return;
+    }
+    state.activeId = id;
+    state.mode = 'readonly';
+    state.draft = null;
+    renderStage();
+  }
+  function applyDirtyUI() {
+    const dirty = isDirty();
+    const cells = dirtyCells();
+    const status = q('#editStatus');
+    const statusText = q('#editStatusText');
+    const foot = q('#footDirty');
+    const saveBtn = q('#btnSavePin');
+    if (status) status.classList.toggle('dirty', dirty);
+    if (statusText) statusText.textContent = dirty ? '已修改 ' + cells + ' 处 · 尚未保存' : '尚未修改';
+    if (foot) { foot.textContent = dirty ? '改动还没落盘' : '与磁盘一致'; foot.className = dirty ? 'hot' : ''; }
+    if (saveBtn) saveBtn.disabled = !dirty;
+    updateChromeState();
+  }
+
+  function onFieldInput(target) {
+    if (!state.draft || target.dataset.row === undefined) return;
+    const idx = Number(target.dataset.row);
+    const field = target.dataset.field;
+    const row = state.draft[idx];
+    if (!row || !field) return;
+    const value = target.value;
+    if (field === 'wire') row.wire = value === '' ? null : value;
+    else if (field === 'fuse' && value === '') { row.fuse = ''; row.fuseSide = ''; }
+    else row[field] = value;
+    applyDirtyUI();
+  }
+
+  function bindStageEvents() {
+    // 事件统一委托在舞台根节点，只绑一次
+  }
+
+  document.getElementById('platformSeg').addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-platform]');
+    if (!btn) return;
+    const p = btn.dataset.platform;
+    if (p === state.platform) return;
+    state.platform = p;
+    state.mode = 'readonly';
+    state.draft = null;
+    state.modal = null;
+    state.cnavOpen = p === 'desktop';
+    layoutStage();
+    renderStage();
+  });
+
+  document.getElementById('themeSeg').addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-theme]');
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    stage.dataset.theme = state.theme;
+    updateChromeState();
+  });
+
+  stage.addEventListener('click', function (e) {
+    const modalBtn = e.target.closest('[data-modal]');
+    if (modalBtn) {
+      const act = modalBtn.dataset.modal;
+      if (act === 'stay') { state.modal = null; renderOverlay(); return; }
+      if (act === 'discard') {
+        const modal = state.modal;
+        state.modal = null;
+        if (modal.kind === 'switch') {
+          state.activeId = modal.target;
+          state.mode = 'readonly';
+          state.draft = null;
+          renderStage();
+        } else {
+          exitEdit();
+        }
+        return;
+      }
+    }
+    const conn = e.target.closest('.cn-item');
+    if (conn) { requestSwitch(conn.dataset.connector); return; }
+    const actBtn = e.target.closest('[data-act]');
+    if (!actBtn) return;
+    const act = actBtn.dataset.act;
+    if (act === 'toggle-cnav') {
+      state.cnavOpen = !state.cnavOpen;
+      renderStage();
+    } else if (act === 'enter-edit') {
+      enterEdit();
+    } else if (act === 'cancel-edit') {
+      requestCancel();
+    } else if (act === 'save-edit') {
+      saveEdit();
+    }
+  });
+
+  stage.addEventListener('input', function (e) {
+    const t = e.target;
+    if (t.dataset && t.dataset.field && t.dataset.row !== undefined) onFieldInput(t);
+  });
+
+  stage.addEventListener('change', function (e) {
+    const t = e.target;
+    if (!t.dataset) return;
+    if (t.dataset.ctrl === 'colorMode') {
+      state.colorMode = t.value;
+      renderStage();
+      return;
+    }
+    if (t.dataset.ctrl === 'hideEmpty') {
+      state.hideEmpty = t.checked;
+      renderStage();
+      return;
+    }
+    if (t.dataset.field && t.dataset.row !== undefined) {
+      onFieldInput(t);
+      // 改变状态 / 类型 / 保险丝 / 接地点会影响可用性，重绘编辑表（草稿保留）
+      const field = t.dataset.field;
+      if (['state', 'kind', 'fuse', 'fuseSide', 'ground', 'device'].includes(field)) {
+        renderStage();
+      }
+    }
+  });
+
+  /* ===== 舞台缩放 ===== */
+  function layoutStage() {
+    const w = state.platform === 'desktop' ? 1440 : 1069;
+    const h = state.platform === 'desktop' ? 880 : 668;
+    stage.dataset.platform = state.platform;
+    stage.dataset.theme = state.theme;
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+    const avail = stageWrap.clientWidth || 1200;
+    const scale = Math.min(1, avail / w);
+    stage.style.transform = 'translateX(-50%) scale(' + scale + ')';
+    stageWrap.style.height = (h * scale) + 'px';
+  }
+  window.addEventListener('resize', layoutStage);
+
+  renderStage();
+})();
+</script>
+</body>
+</html>

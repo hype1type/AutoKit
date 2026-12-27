@@ -80,6 +80,52 @@ pub async fn pick_directory<R: tauri::Runtime>(
     Ok(res.path)
 }
 
+/// 把字节写到 Android SAF 返回的 `content://` 文档 URI。
+///
+/// Kotlin 侧从临时文件流式复制到 `ContentResolver` 输出流，避免把大段 base64
+/// 再经一次移动桥 JSON 传过去；临时文件放在应用 cacheDir，结束后立刻删除。
+#[cfg(target_os = "android")]
+pub async fn write_content_uri<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    uri: &str,
+    bytes: &[u8],
+) -> Result<usize, String> {
+    use serde::{Deserialize, Serialize};
+    use tauri::Manager;
+
+    #[derive(Serialize)]
+    struct Request<'a> {
+        uri: &'a str,
+        path: String,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        #[serde(default)]
+        bytes: Option<usize>,
+    }
+
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("取不到缓存目录：{e}"))?;
+    std::fs::create_dir_all(&cache).map_err(|e| format!("建缓存目录失败：{e}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp = cache.join(format!("carre-export-{}-{stamp}.tmp", std::process::id()));
+    std::fs::write(&temp, bytes).map_err(|e| format!("写导出临时文件失败：{e}"))?;
+    let path = temp.to_string_lossy().to_string();
+    let result: Result<Response, String> = bridge(app)?
+        .0
+        .run_mobile_plugin_async("copyFileToUri", Request { uri, path })
+        .await
+        .map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&temp);
+    let res = result?;
+    Ok(res.bytes.unwrap_or(bytes.len()))
+}
+
 /// 读取 Kotlin 在启动初期写入的应用私有设备标识，用于 Android 机器码。
 #[cfg(target_os = "android")]
 pub fn read_device_id<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {

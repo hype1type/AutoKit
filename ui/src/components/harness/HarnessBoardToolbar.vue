@@ -8,8 +8,7 @@
 import { computed, ref } from 'vue'
 
 import { isAndroidClient } from '../../ui/platform'
-import type { ToolbarAction } from '../../ui/toolbarActions'
-import MoreSheet from '../common/MoreSheet.vue'
+import HigIcon from '../common/HigIcon.vue'
 
 type WireMode = 'faint' | 'hide' | 'solo'
 type Kind = 'all' | 'branch' | 'feature'
@@ -82,121 +81,263 @@ function onOnlyPathChange(event: Event): void {
 
 const android = isAndroidClient()
 const moreOpen = ref(false)
-const moreActions = computed<ToolbarAction[]>(() => {
-  const list: ToolbarAction[] = []
+type PickerKey = 'kind' | 'branch' | 'feature'
+const picker = ref<'' | PickerKey>('')
+const kindLabel = computed(() => (props.kind === 'branch' ? '分支' : props.kind === 'feature' ? '功能' : '总图'))
+const branchLabel = computed(() => props.branchOptions.find((item) => item.id === props.branchId)?.label ?? '选一段分支')
+const featureLabel = computed(() => props.featureValue || '功能 / 信号')
+function togglePicker(key: PickerKey): void {
+  moreOpen.value = false
+  picker.value = picker.value === key ? '' : key
+}
+function toggleMore(): void {
+  picker.value = ''
+  moreOpen.value = !moreOpen.value
+}
+function pickKind(value: string): void {
+  picker.value = ''
+  emit('kind-change', value as Kind)
+}
+function pickBranch(id: string): void {
+  picker.value = ''
+  emit('pick-branch', id)
+}
+function pickFeature(value: string): void {
+  picker.value = ''
+  emit('feature-change', value)
+}
+interface MoreItem {
+  key: string
+  label: string
+  icon: string
+  active?: boolean
+  disabled?: boolean
+  hint?: string
+  run: () => void
+}
+interface MoreGroup {
+  title: string
+  items: MoreItem[]
+}
+const moreGroups = computed<MoreGroup[]>(() => {
+  const groups: MoreGroup[] = []
   if (props.selectedWireId) {
-    list.push(
+    groups.push({
+      title: '单线显示',
+      items: [
+        {
+          key: 'display-lock',
+          label: props.displayLocked ? '解除显示锁定' : '锁定显示',
+          icon: 'lock',
+          active: props.displayLocked,
+          run: () => emit('toggle-display-lock')
+        },
+        { key: 'cancel-trace', label: '取消单线追踪', icon: 'close', run: () => emit('cancel-wire-trace') }
+      ]
+    })
+  }
+  groups.push({
+    title: '显示与编辑',
+    items: [
       {
-        key: 'display-lock',
-        label: props.displayLocked ? '解除显示锁定' : '锁定显示',
-        title: '锁定当前单线显示：移动 / 选中节点时不改变隐藏 / 淡显状态',
-        active: props.displayLocked,
-        run: () => emit('toggle-display-lock')
+        key: 'link-style',
+        label: linkStyle.value === 'diagonal' ? '切换：折线走线' : '切换：斜线走线',
+        icon: 'refresh',
+        run: () => {
+          linkStyle.value = linkStyle.value === 'elbow' ? 'diagonal' : 'elbow'
+        }
       },
-      {
-        key: 'cancel-trace',
-        label: '取消单线追踪',
-        run: () => emit('cancel-wire-trace')
-      }
-    )
-  }
-  list.push(
-    {
-      key: 'link-style',
-      label: linkStyle.value === 'diagonal' ? '当前：斜线走线' : '当前：折线走线',
-      title: '点击切换斜线 / 折线走线',
-      run: () => {
-        linkStyle.value = linkStyle.value === 'elbow' ? 'diagonal' : 'elbow'
-      }
-    },
-    { key: 'marquee', label: '框选', active: marqueeMode.value, run: () => (marqueeMode.value = !marqueeMode.value) },
-    { key: 'rulers', label: '标尺', active: showRulers.value, run: () => (showRulers.value = !showRulers.value) },
-    { key: 'grid', label: '网格', active: showGrid.value, run: () => (showGrid.value = !showGrid.value) },
-    { key: 'minimap', label: '小地图', active: showMinimap.value, run: () => (showMinimap.value = !showMinimap.value) },
-    { key: 'meta', label: '图纸属性', run: () => emit('open-meta') },
-    { key: 'export-svg', label: '导出 SVG', disabled: props.exporting, run: () => emit('export-svg') },
-    { key: 'export-png', label: '导出 PNG', disabled: props.exporting, run: () => emit('export-png') }
-  )
+      { key: 'marquee', label: '框选', icon: 'select', active: marqueeMode.value, run: () => (marqueeMode.value = !marqueeMode.value) },
+      { key: 'rulers', label: '标尺', icon: 'ruler', active: showRulers.value, run: () => (showRulers.value = !showRulers.value) },
+      { key: 'grid', label: '网格', icon: 'grid', active: showGrid.value, run: () => (showGrid.value = !showGrid.value) },
+      { key: 'minimap', label: '小地图', icon: 'map', active: showMinimap.value, run: () => (showMinimap.value = !showMinimap.value) }
+    ]
+  })
+  const extra: MoreItem[] = [{ key: 'meta', label: '图纸属性', icon: 'info', run: () => emit('open-meta') }]
   if (!props.standalone && props.allowMultiWindow !== false) {
-    list.push({ key: 'window', label: '独立窗口', run: () => emit('open-window') })
+    extra.push({ key: 'window', label: '独立窗口', icon: 'expand', run: () => emit('open-window') })
   }
-  return list
+  groups.push({ title: '图纸', items: extra })
+  groups.push({
+    title: '导出',
+    items: [
+      { key: 'export-svg', label: '导出 SVG', icon: 'download', disabled: props.exporting, run: () => emit('export-svg') },
+      { key: 'export-png', label: '导出 PNG', icon: 'image', disabled: props.exporting, run: () => emit('export-png') }
+    ]
+  })
+  return groups
 })
+function runMore(item: MoreItem): void {
+  if (item.disabled) return
+  moreOpen.value = false
+  item.run()
+}
 </script>
 
 <template>
   <template v-if="android">
-    <!-- 平板端：常用按钮一行横滑，其余进「更多」底部面板 -->
+    <!-- 平板端（Apple HIG）：顶栏下 contextbar —— 左标题胶囊、中工具胶囊；底部缩放 Dock -->
     <div class="board-toolbar hb-main-toolbar is-touch">
-      <div class="view-title">
-        <strong>{{ props.title || '线束图' }}</strong>
+      <div class="hb-float-top glass">
+        <strong class="ctx-title">{{ props.title || '线束图' }}</strong>
       </div>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: showPinLabels }"
-        title="孔位标注：显示 / 隐藏孔号、线号、端子代号与线色文字"
-        @click="showPinLabels = !showPinLabels"
-      >孔位标注</button>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: editStructure }"
-        :disabled="readonly"
-        title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点"
-        @click="emit('toggle-edit-structure')"
-      >{{ editStructure ? '退出编辑' : '结构编辑' }}</button>
-      <button
-        v-if="dirty"
-        type="button"
-        class="tb-btn primary"
-        :disabled="readonly || saving"
-        @click="emit('save-tree')"
-      >{{ saving ? '保存中…' : '保存结构' }}</button>
-      <select class="tb-select" :value="kind" title="画图范围" @change="onKindSelect">
-        <option value="all">总图</option>
-        <option value="branch">分支</option>
-        <option value="feature">功能</option>
-      </select>
-      <select
-        v-if="kind === 'branch'"
-        class="tb-select"
-        :value="branchId"
-        title="选一段分支"
-        @change="onBranchPick"
-      >
-        <option value="" disabled>选一段分支</option>
-        <option v-for="item in branchOptions" :key="item.id" :value="item.id">{{ item.label }}</option>
-      </select>
-      <template v-if="kind === 'feature'">
-        <select
-          class="tb-select"
-          :value="featureValue"
-          title="选一个功能 / 信号"
-          @change="onFeaturePick"
-        >
-          <option value="" disabled>选一个功能 / 信号</option>
-          <option v-for="item in featureOptions" :key="item" :value="item">{{ item }}</option>
-        </select>
-        <label v-if="featureValue !== ''" class="hb-check" title="只留这条回路走到的接插件和束段">
-          <input :checked="onlyPath" type="checkbox" @change="onOnlyPathChange" />
-          只看此回路
-        </label>
+      <div class="hb-float-center glass">
+        <div class="hb-seg" role="group" aria-label="线束图模式">
+          <button
+            type="button"
+            class="hb-seg-btn"
+            :class="{ on: showPinLabels }"
+            title="孔位标注：显示 / 隐藏孔号、线号、端子代号与线色文字"
+            @click="showPinLabels = !showPinLabels"
+          >孔位标注</button>
+          <button
+            type="button"
+            class="hb-seg-btn"
+            :class="{ on: editStructure }"
+            :disabled="readonly"
+            title="结构编辑：加节点、拖节点改上级、改段长、段中插分支点"
+            @click="emit('toggle-edit-structure')"
+          >{{ editStructure ? '退出编辑' : '结构编辑' }}</button>
+          <button
+            type="button"
+            class="hb-select-btn"
+            :class="{ on: picker === 'kind' }"
+            title="画图范围"
+            aria-haspopup="menu"
+            :aria-expanded="picker === 'kind'"
+            @click="togglePicker('kind')"
+          >{{ kindLabel }} <HigIcon name="chev" :size="15" /></button>
+        </div>
+        <button
+          v-if="dirty"
+          type="button"
+          class="hb-save-btn"
+          :disabled="readonly || saving"
+          @click="emit('save-tree')"
+        >{{ saving ? '保存中…' : '保存结构' }}</button>
+        <button
+          v-if="kind === 'branch'"
+          type="button"
+          class="hb-select-btn"
+          :class="{ on: picker === 'branch' }"
+          title="选一段分支"
+          aria-haspopup="menu"
+          :aria-expanded="picker === 'branch'"
+          @click="togglePicker('branch')"
+        >{{ branchLabel }} <HigIcon name="chev" :size="15" /></button>
+        <template v-if="kind === 'feature'">
+          <button
+            type="button"
+            class="hb-select-btn"
+            :class="{ on: picker === 'feature' }"
+            title="选一个功能 / 信号"
+            aria-haspopup="menu"
+            :aria-expanded="picker === 'feature'"
+            @click="togglePicker('feature')"
+          >{{ featureLabel }} <HigIcon name="chev" :size="15" /></button>
+          <label v-if="featureValue !== ''" class="hb-check" title="只留这条回路走到的接插件和束段">
+            <input :checked="onlyPath" type="checkbox" @change="onOnlyPathChange" />
+            只看此回路
+          </label>
+        </template>
+      </div>
+      <div class="hb-float-dock glass" role="toolbar" aria-label="线束图视图">
+        <button type="button" class="ibtn" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
+          <HigIcon name="minus" :size="19" />
+        </button>
+        <span class="zoom-text mono">{{ Math.round(zoom * 100) }}%</span>
+        <button type="button" class="ibtn" title="放大" aria-label="放大" @click="emit('zoom-in')">
+          <HigIcon name="plus" :size="19" />
+        </button>
+        <span class="dock-sep" />
+        <button type="button" class="tbtn" title="适应窗口" @click="emit('fit')">适应</button>
+        <button
+          type="button"
+          class="tbtn"
+          :class="{ active: moreOpen }"
+          title="更多线束图操作"
+          aria-haspopup="menu"
+          :aria-expanded="moreOpen"
+          @click="toggleMore"
+        >更多</button>
+        <span class="dock-sep" />
+        <button
+          type="button"
+          class="tbtn pri"
+          title="全屏画板"
+          @click="emit('toggle-full')"
+        ><HigIcon :name="full ? 'collapse' : 'expand'" :size="18" />{{ full ? '退出全屏' : '全屏' }}</button>
+      </div>
+      <template v-if="picker">
+        <div class="hb-pick-mask" @click="picker = ''"></div>
+        <div class="hb-pick-pop glass" role="menu" :aria-label="picker === 'kind' ? '画图范围' : picker === 'branch' ? '选择分支' : '选择功能 / 信号'">
+          <div class="menu-title">{{ picker === 'kind' ? '画图范围' : picker === 'branch' ? '选择分支' : '选择功能 / 信号' }}</div>
+          <template v-if="picker === 'kind'">
+            <button type="button" class="menu-item" :class="{ active: kind === 'all' }" role="menuitemradio" :aria-checked="kind === 'all'" @click="pickKind('all')">
+              <span>总图</span><HigIcon v-if="kind === 'all'" name="check" :size="18" class="mcheck" />
+            </button>
+            <button type="button" class="menu-item" :class="{ active: kind === 'branch' }" role="menuitemradio" :aria-checked="kind === 'branch'" @click="pickKind('branch')">
+              <span>分支</span><HigIcon v-if="kind === 'branch'" name="check" :size="18" class="mcheck" />
+            </button>
+            <button type="button" class="menu-item" :class="{ active: kind === 'feature' }" role="menuitemradio" :aria-checked="kind === 'feature'" @click="pickKind('feature')">
+              <span>功能</span><HigIcon v-if="kind === 'feature'" name="check" :size="18" class="mcheck" />
+            </button>
+          </template>
+          <template v-else-if="picker === 'branch'">
+            <button
+              v-for="item in branchOptions"
+              :key="item.id"
+              type="button"
+              class="menu-item"
+              :class="{ active: item.id === branchId }"
+              role="menuitemradio"
+              :aria-checked="item.id === branchId"
+              @click="pickBranch(item.id)"
+            >
+              <span>{{ item.label }}</span>
+              <HigIcon v-if="item.id === branchId" name="check" :size="18" class="mcheck" />
+            </button>
+          </template>
+          <template v-else>
+            <button
+              v-for="item in featureOptions"
+              :key="item"
+              type="button"
+              class="menu-item"
+              :class="{ active: item === featureValue }"
+              role="menuitemradio"
+              :aria-checked="item === featureValue"
+              @click="pickFeature(item)"
+            >
+              <span>{{ item }}</span>
+              <HigIcon v-if="item === featureValue" name="check" :size="18" class="mcheck" />
+            </button>
+          </template>
+        </div>
       </template>
-      <button type="button" class="tb-btn" title="缩小" @click="emit('zoom-out')">−</button>
-      <span class="zoom-text">{{ Math.round(zoom * 100) }}%</span>
-      <button type="button" class="tb-btn" title="放大" @click="emit('zoom-in')">＋</button>
-      <button type="button" class="tb-btn" title="适应窗口" @click="emit('fit')">适应</button>
-      <button type="button" class="tb-btn" title="更多线束图操作" @click="moreOpen = true">更多</button>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ primary: !full }"
-        title="全屏画板"
-        @click="emit('toggle-full')"
-      >{{ full ? '退出全屏' : '全屏' }}</button>
+      <template v-if="moreOpen">
+        <div class="board-more-mask" @click="moreOpen = false"></div>
+        <div class="board-more glass" role="menu" aria-label="更多线束图操作">
+          <div v-for="group in moreGroups" :key="group.title" class="mgroup">
+            <div class="mgroup-title">{{ group.title }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="menu-item"
+              :class="{ active: item.active, disabled: item.disabled }"
+              :disabled="item.disabled"
+              role="menuitem"
+              @click="runMore(item)"
+            >
+              <HigIcon :name="item.icon" :size="18" />
+              <span>{{ item.label }}</span>
+              <HigIcon v-if="item.active" name="check" :size="18" class="mcheck" />
+            </button>
+          </div>
+        </div>
+      </template>
     </div>
-    <MoreSheet :open="moreOpen" title="线束图操作" :actions="moreActions" @close="moreOpen = false" />
   </template>
 
   <div v-else class="board-toolbar hb-main-toolbar">
@@ -433,53 +574,82 @@ const moreActions = computed<ToolbarAction[]>(() => {
   text-align: center;
 }
 
-/* 平板端：单行横滑 + 大按钮 */
-html.is-android .board-toolbar.is-touch {
+/* 平板端（方案 B）：工具栏脱离文档流，上下两组悬浮胶囊 */
+html.is-android .board-toolbar.hb-main-toolbar.is-touch {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+html.is-android .board-toolbar.is-touch .hb-float-top,
+html.is-android .board-toolbar.is-touch .hb-float-dock {
+  position: absolute;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 7px;
-  padding: 7px 10px;
+  gap: 5px;
+  max-width: calc(100% - 136px);
+  padding: 4px 6px;
+  border: 1px solid var(--color-border, var(--border));
+  border-radius: var(--radius-panel);
+  background: var(--color-popover, var(--panel, #fff));
+  box-shadow: var(--shadow-md);
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel, var(--bg));
-  flex: 0 0 auto;
+  pointer-events: auto;
 }
-html.is-android .board-toolbar.is-touch::-webkit-scrollbar {
+html.is-android .board-toolbar.is-touch .hb-float-top::-webkit-scrollbar,
+html.is-android .board-toolbar.is-touch .hb-float-dock::-webkit-scrollbar {
   display: none;
 }
-html.is-android .board-toolbar.is-touch > * {
+html.is-android .board-toolbar.is-touch .hb-float-top {
+  top: 12px;
+  left: 68px;
+}
+html.is-android .board-toolbar.is-touch .hb-float-dock {
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+html.is-android .board-toolbar.is-touch .hb-float-top > *,
+html.is-android .board-toolbar.is-touch .hb-float-dock > * {
   flex: 0 0 auto;
 }
 html.is-android .board-toolbar.is-touch .view-title {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
   margin-right: 2px;
 }
 html.is-android .board-toolbar.is-touch .view-title strong {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary, var(--muted));
   white-space: nowrap;
 }
 html.is-android .board-toolbar.is-touch .view-title span {
   display: none;
 }
 html.is-android .board-toolbar.is-touch .tb-btn {
-  height: 36px;
-  padding: 0 13px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--color-border, var(--border));
   border-radius: var(--radius-control);
   background: var(--color-surface, var(--panel, #fff));
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   color: var(--color-text, var(--text));
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-medium);
 }
 html.is-android .board-toolbar.is-touch .tb-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+html.is-android .board-toolbar.is-touch .hb-float-dock .tb-btn {
+  border-color: transparent;
+  background: transparent;
 }
 html.is-android .board-toolbar.is-touch .tb-btn.active {
   border-color: var(--accent);
@@ -500,18 +670,18 @@ html.is-android .board-toolbar.is-touch .tb-btn.primary:disabled {
   border-color: var(--border);
 }
 html.is-android .board-toolbar.is-touch .tb-select {
-  height: 36px;
-  max-width: 132px;
-  padding-right: 26px !important;
+  height: 32px;
+  max-width: 120px;
+  padding-right: 24px !important;
   border: 1px solid var(--color-border, var(--border));
   border-radius: var(--radius-control);
   background-color: var(--color-surface, var(--panel, #fff));
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   color: var(--color-text, var(--text));
   font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .zoom-text {
-  min-width: 42px;
+  min-width: 40px;
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--muted);
@@ -523,7 +693,7 @@ html.is-android .board-toolbar.is-touch .hb-check {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 </style>

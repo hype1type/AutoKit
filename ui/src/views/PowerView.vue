@@ -189,7 +189,6 @@ const localAlerts = computed<PowerAlert[]>(() => {
   return [...out, ...base]
 })
 
-const hasDanger = computed(() => localAlerts.value.some((alert) => alert.tone === 'danger'))
 
 const boxCounts = computed<Record<string, number>>(() => {
   const out: Record<string, number> = { [NO_BOX]: 0 }
@@ -597,9 +596,7 @@ onMounted(async () => {
     <div class="pw-top">
       <div class="pw-top-title">
         <b>电源分配 / 接地</b>
-        <span>
-          {{ fuses.length }} 条保险丝 · {{ boxes.length }} 个配电盒 · {{ grounds.length }} 个接地点 · 汇总跨全部线束
-        </span>
+        <span v-if="doc && !localAlerts.length" class="pw-ok-inline"><i />全部电源与接地检查通过</span>
         <span v-if="dirty" class="pw-dirty"><i />有未保存的改动</span>
       </div>
       <span class="fill" />
@@ -619,9 +616,9 @@ onMounted(async () => {
     </p>
 
     <section
-      v-if="doc"
+      v-if="doc && localAlerts.length"
       class="pw-issues"
-      :class="{ info: !hasDanger && !localAlerts.length, expanded: issuesExpanded }"
+      :class="{ expanded: issuesExpanded }"
     >
       <template v-if="localAlerts.length">
         <template v-if="!issuesExpanded">
@@ -660,7 +657,6 @@ onMounted(async () => {
           <button type="button" class="pw-more" @click="issuesExpanded = false">收起</button>
         </template>
       </template>
-      <span v-else class="pw-ok-line"><i />全部电源与接地检查通过</span>
     </section>
 
     <div class="pw-body">

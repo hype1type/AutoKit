@@ -30,8 +30,10 @@ import { boardShortcut } from '../../ui/boardShortcuts'
 import { selectedNodeRects } from '../../ui/boardGeometry'
 import type { BoardPoint } from '../../ui/schematicBoardLayout'
 import { pageMetaFor } from '../../ui/schematicPaging'
+import { isAndroidClient } from '../../ui/platform'
 import { schematicPalette } from '../../ui/schematicStyle'
 import ContextMenu from '../common/ContextMenu.vue'
+import HigIcon from '../common/HigIcon.vue'
 import SchematicBoardLeft from './SchematicBoardLeft.vue'
 import SchematicBoardRight from './SchematicBoardRight.vue'
 import SchematicBoardStage from './SchematicBoardStage.vue'
@@ -66,10 +68,22 @@ const emit = defineEmits<{
 }>()
 
 const activePage = ref('')
-/** 左侧元件 / 网络列表是否展开；A3 图纸与泳道都可以收起，给图纸腾出宽度。 */
-const leftOpen = ref(true)
+/** 安卓平板（方案 B）：左侧元件 / 网络列表默认收起为边缘窄轨抽屉；桌面端保持默认展开。 */
+const android = isAndroidClient()
+const leftOpen = ref(!android)
+const rightOpen = ref(false)
 function toggleLeft(): void {
+  if (android) rightOpen.value = false
   leftOpen.value = !leftOpen.value
+  void nextTick(fitView)
+}
+function toggleRight(): void {
+  rightOpen.value = !rightOpen.value
+  if (rightOpen.value) leftOpen.value = false
+}
+function closeLeftDrawer(): void {
+  if (!leftOpen.value) return
+  leftOpen.value = false
   void nextTick(fitView)
 }
 const baseSheetMeta = computed<DrawingMeta>(
@@ -507,16 +521,29 @@ onBeforeUnmount(() => {
       @toggle-full="emit('toggle-full')"
     />
 
-    <div class="board-body" :class="{ 'is-full': fullscreen, 'is-left-off': !fullscreen && !leftOpen }">
+    <div class="board-body" :class="{ 'is-full': fullscreen, 'is-left-off': !fullscreen && !leftOpen, 'is-android-body': android, 'is-left-drawer-open': android && !fullscreen && leftOpen }">
+      <div
+        v-if="android && !fullscreen && leftOpen"
+        class="android-board-backdrop"
+        @click="closeLeftDrawer"
+      ></div>
+      <div
+        v-if="android && !fullscreen && leftOpen"
+        class="android-board-head"
+      >
+        <strong>图纸工作台</strong>
+        <span class="android-board-tag">{{ activeView === 'lanes' ? '网络' : '页面' }}</span>
+        <button type="button" title="关闭工作台" aria-label="关闭工作台" @click="closeLeftDrawer"><HigIcon name="close" :size="18" /></button>
+      </div>
       <SchematicBoardLeft
         v-if="!fullscreen && leftOpen"
         :model="model"
         :view="activeView"
         :selection="selection"
         :focus-net="focusNet"
-        @pick-node="onSidePickNode"
-        @pick-wire="selectWire"
-        @focus-net="pickNet"
+        @pick-node="(key) => { onSidePickNode(key); if (android) closeLeftDrawer() }"
+        @pick-wire="(id) => { selectWire(id); if (android) closeLeftDrawer() }"
+        @focus-net="(id) => { pickNet(id); if (android) closeLeftDrawer() }"
       />
 
       <SchematicBoardStage
@@ -583,10 +610,38 @@ onBeforeUnmount(() => {
         :net-mode="isNetTable"
         :selection="selection"
         :focus-net="focusNet"
+        :android="android"
+        :open="rightOpen"
+        @close="rightOpen = false"
         @pick="onPick"
         @pick-net="pickNet"
         @navigate="(target) => emit('navigate', target)"
       />
+
+      <Teleport v-if="android && !fullscreen" to="#drawing-topbar-actions">
+        <button
+          type="button"
+          class="tp-btn"
+          :class="{ on: leftOpen }"
+          title="打开或关闭图纸工作台"
+          :aria-pressed="leftOpen"
+          @click="toggleLeft"
+        >
+          <HigIcon name="sidebar" :size="19" />
+          <span>工作台</span>
+        </button>
+        <button
+          type="button"
+          class="tp-btn"
+          :class="{ on: rightOpen }"
+          title="打开或关闭属性检查器"
+          :aria-pressed="rightOpen"
+          @click="toggleRight"
+        >
+          <HigIcon name="info" :size="19" />
+          <span>属性</span>
+        </button>
+      </Teleport>
     </div>
 
     <ContextMenu

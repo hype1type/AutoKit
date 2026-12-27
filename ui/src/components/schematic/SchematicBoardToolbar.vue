@@ -4,8 +4,7 @@ import { computed, ref } from 'vue'
 import type { BoardModel, BoardView, SheetLayoutPreset } from '../../ui/schematicBoard'
 import { boardViewTitle } from '../../ui/schematicBoardCopy'
 import { isAndroidClient } from '../../ui/platform'
-import type { ToolbarAction } from '../../ui/toolbarActions'
-import MoreSheet from '../common/MoreSheet.vue'
+import HigIcon from '../common/HigIcon.vue'
 import SchematicBoardPages from './SchematicBoardPages.vue'
 
 type LanesMode = 'lanes' | 'nets'
@@ -70,63 +69,87 @@ const leftVisible = computed(() => props.leftOpen !== false)
 const android = isAndroidClient()
 const moreOpen = ref(false)
 
-const moreActions = computed<ToolbarAction[]>(() => {
-  const list: ToolbarAction[] = []
+interface MoreItem {
+  key: string
+  label: string
+  icon: string
+  active?: boolean
+  disabled?: boolean
+  hint?: string
+  run: () => void
+}
+interface MoreGroup {
+  title: string
+  items: MoreItem[]
+}
+const moreGroups = computed<MoreGroup[]>(() => {
+  const groups: MoreGroup[] = []
   if (!props.isNetTable) {
-    list.push(
-      { key: 'select-all', label: '全选', title: '全选当前页元件', run: () => emit('select-all') },
+    const editItems: MoreItem[] = [
+      { key: 'select-all', label: '全选', icon: 'select', run: () => emit('select-all') },
       {
         key: 'lock',
-        label: `锁定/解锁${props.selectedCount ? ` (${props.selectedCount})` : ''}`,
-        title: '锁定 / 解锁选中元件',
+        label: '锁定 / 解锁',
+        icon: 'lock',
         disabled: props.selectedCount === 0,
+        hint: props.selectedCount ? `${props.selectedCount}` : '',
         run: () => emit('toggle-lock')
-      }
-    )
+      },
+      { key: 'marquee', label: '框选', icon: 'select', active: props.marqueeMode, hint: props.marqueeMode ? '开' : '', run: () => emit('toggle-marquee') }
+    ]
     if (props.lockedCount > 0) {
-      list.push({
-        key: 'unlock-all',
-        label: `解锁全部 (${props.lockedCount})`,
-        run: () => emit('unlock-all')
-      })
+      editItems.push({ key: 'unlock-all', label: `解锁全部 (${props.lockedCount})`, icon: 'lock', run: () => emit('unlock-all') })
     }
-    list.push(
-      { key: 'search', label: '搜索', title: '搜索线号 / 接插件 / 孔位 / 网络', run: () => emit('focus-search') },
-      { key: 'marquee', label: '框选', active: props.marqueeMode, run: () => emit('toggle-marquee') },
-      { key: 'grid', label: '网格', active: props.showGrid, run: () => emit('toggle-grid') },
-      { key: 'rulers', label: '标尺', active: props.showRulers, run: () => emit('toggle-rulers') },
-      { key: 'minimap', label: '小地图', active: props.showMinimap, run: () => emit('toggle-minimap') }
-    )
+    groups.push({ title: '选择与编辑', items: editItems })
+    groups.push({
+      title: '显示',
+      items: [
+        { key: 'grid', label: '网格', icon: 'grid', active: props.showGrid, run: () => emit('toggle-grid') },
+        { key: 'rulers', label: '标尺', icon: 'ruler', active: props.showRulers, run: () => emit('toggle-rulers') },
+        { key: 'minimap', label: '小地图', icon: 'map', active: props.showMinimap, run: () => emit('toggle-minimap') }
+      ]
+    })
   }
-  list.push({ key: 'meta', label: '图纸属性', run: () => emit('open-meta') })
+  const layoutItems: MoreItem[] = [
+    { key: 'meta', label: '图纸属性', icon: 'info', run: () => emit('open-meta') }
+  ]
   if (!props.isNetTable) {
-    list.push({ key: 'templates', label: '版面模板', run: () => emit('open-templates') })
+    layoutItems.push({ key: 'templates', label: '版面模板', icon: 'layers', run: () => emit('open-templates') })
     if (props.hasAutoBackup) {
-      list.push({ key: 'restore-auto', label: '撤销排布', run: () => emit('restore-auto') })
+      layoutItems.push({ key: 'restore-auto', label: '撤销排布', icon: 'undo', run: () => emit('restore-auto') })
     }
-    list.push(
-      { key: 'restore-saved', label: '恢复版面', disabled: !props.dirty, run: () => emit('restore-saved') },
-      { key: 'auto-layout', label: '自动排布', run: () => emit('reset') },
+    layoutItems.push(
+      { key: 'restore-saved', label: '恢复版面', icon: 'undo', disabled: !props.dirty, run: () => emit('restore-saved') },
+      { key: 'auto-layout', label: '自动排布', icon: 'bolt', run: () => emit('reset') },
       {
         key: 'save',
         label: props.dirty ? '保存版面' : '版面已保存',
+        icon: 'check',
         disabled: !props.dirty || props.saving,
         run: () => emit('save')
       }
     )
   }
-  list.push(
-    { key: 'export-svg', label: '导出 SVG', run: () => emit('export-svg') },
-    { key: 'export-png', label: '导出 PNG', run: () => emit('export-png') }
-  )
+  groups.push({ title: '版面', items: layoutItems })
+  const exportItems: MoreItem[] = [
+    { key: 'export-svg', label: '导出 SVG', icon: 'download', run: () => emit('export-svg') },
+    { key: 'export-png', label: '导出 PNG', icon: 'image', run: () => emit('export-png') }
+  ]
   if (props.model.pageIndex.pages.length > 1) {
-    list.push(
-      { key: 'export-pages-svg', label: '分页 SVG', title: '按图页逐张导出 SVG', run: () => emit('export-pages', 'svg') },
-      { key: 'export-pages-png', label: '分页 PNG', title: '按图页逐张导出 PNG', run: () => emit('export-pages', 'png') }
+    exportItems.push(
+      { key: 'export-pages-svg', label: '分页 SVG', icon: 'layers', run: () => emit('export-pages', 'svg') },
+      { key: 'export-pages-png', label: '分页 PNG', icon: 'layers', run: () => emit('export-pages', 'png') }
     )
   }
-  return list
+  groups.push({ title: '导出', items: exportItems })
+  return groups
 })
+
+function runMore(item: MoreItem): void {
+  if (item.disabled) return
+  moreOpen.value = false
+  item.run()
+}
 
 function onKindPick(event: Event): void {
   const el = event.target as HTMLSelectElement
@@ -137,81 +160,105 @@ function onKindPick(event: Event): void {
 
 <template>
   <template v-if="android">
-    <!-- 平板端：一行常用按钮（放不下可横滑），长尾动作进「更多」底部面板，避免折成三四行吃掉画布 -->
+    <!-- 平板端：contextbar 左 = 版面 / 模式切换；底部 Dock = 缩放 / 适应 / 更多 / 全屏 -->
     <div class="board-toolbar is-touch">
-      <div class="view-title">
-        <strong>{{ viewTitle.strong }}</strong>
+      <div class="bt-float-top glass">
+        <div v-if="view === 'lanes'" class="sub-switch" role="group" aria-label="泳道视图模式">
+          <button
+            type="button"
+            :class="{ active: lanesMode === 'lanes' }"
+            :aria-pressed="lanesMode === 'lanes'"
+            @click="emit('update:lanesMode', 'lanes')"
+          >泳道</button>
+          <button
+            type="button"
+            :class="{ active: lanesMode === 'nets' }"
+            :aria-pressed="lanesMode === 'nets'"
+            @click="emit('update:lanesMode', 'nets')"
+          >网络优先</button>
+        </div>
+        <div v-if="sheetLayout" class="sub-switch" role="group" aria-label="A3 布局预设">
+          <button
+            type="button"
+            :class="{ active: sheetLayout === 'standard' }"
+            :aria-pressed="sheetLayout === 'standard'"
+            @click="emit('update:sheetLayout', 'standard')"
+          >标准横向</button>
+          <button
+            type="button"
+            :class="{ active: sheetLayout === 'blocks' }"
+            :aria-pressed="sheetLayout === 'blocks'"
+            @click="emit('update:sheetLayout', 'blocks')"
+          >四区模块</button>
+        </div>
+        <SchematicBoardPages
+          v-if="model.pageIndex.pages.length > 1"
+          :index="model.pageIndex"
+          :active="activePage"
+          :node-label="nodeLabel"
+          @pick="emit('pick-page', $event)"
+        />
+        <button
+          v-if="!isNetTable && dirty"
+          type="button"
+          class="tb-btn primary bt-save"
+          :disabled="saving"
+          @click="emit('save')"
+        >{{ saving ? '保存中…' : '保存版面' }}</button>
       </div>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: !leftVisible }"
-        :aria-pressed="!leftVisible"
-        :title="leftVisible ? '折叠左侧元件 / 网络列表，把宽度让给图纸' : '展开左侧元件 / 网络列表'"
-        @click="emit('toggle-left')"
-      >{{ leftVisible ? '收起列表' : '展开列表' }}</button>
-      <div v-if="view === 'lanes'" class="sub-switch" role="group" aria-label="泳道视图模式">
+      <div class="bt-float-dock glass">
+        <button type="button" class="tb-btn ibtn" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
+          <HigIcon name="minus" :size="19" />
+        </button>
+        <span class="zoom-text mono">{{ Math.round(zoom * 100) }}%</span>
+        <button type="button" class="tb-btn ibtn" title="放大" aria-label="放大" @click="emit('zoom-in')">
+          <HigIcon name="plus" :size="19" />
+        </button>
+        <span class="bt-divider" />
+        <button type="button" class="tb-btn" title="适应窗口" @click="emit('fit')">适应</button>
         <button
           type="button"
-          :class="{ active: lanesMode === 'lanes' }"
-          :aria-pressed="lanesMode === 'lanes'"
-          @click="emit('update:lanesMode', 'lanes')"
-        >泳道</button>
+          class="tb-btn"
+          :class="{ active: moreOpen }"
+          title="更多图纸操作"
+          :aria-expanded="moreOpen"
+          @click="moreOpen = !moreOpen"
+        >更多</button>
+        <span class="bt-divider" />
         <button
           type="button"
-          :class="{ active: lanesMode === 'nets' }"
-          :aria-pressed="lanesMode === 'nets'"
-          @click="emit('update:lanesMode', 'nets')"
-        >网络优先</button>
+          class="tb-btn primary"
+          title="全屏画板：隐藏外壳与左侧列表，只看图纸"
+          @click="emit('toggle-full')"
+        >
+          <HigIcon :name="fullscreen ? 'collapse' : 'expand'" :size="18" />
+          <span>{{ fullscreen ? '退出全屏' : '全屏' }}</span>
+        </button>
       </div>
-      <div v-if="sheetLayout" class="sub-switch" role="group" aria-label="A3 布局预设">
-        <button
-          type="button"
-          :class="{ active: sheetLayout === 'standard' }"
-          :aria-pressed="sheetLayout === 'standard'"
-          @click="emit('update:sheetLayout', 'standard')"
-        >标准横向</button>
-        <button
-          type="button"
-          :class="{ active: sheetLayout === 'blocks' }"
-          :aria-pressed="sheetLayout === 'blocks'"
-          @click="emit('update:sheetLayout', 'blocks')"
-        >四区模块</button>
-      </div>
-      <SchematicBoardPages
-        :index="model.pageIndex"
-        :active="activePage"
-        :node-label="nodeLabel"
-        @pick="emit('pick-page', $event)"
-      />
-      <button
-        v-if="!isNetTable && dirty"
-        type="button"
-        class="tb-btn primary"
-        :disabled="saving"
-        @click="emit('save')"
-      >{{ saving ? '保存中…' : '保存版面' }}</button>
-      <span class="fill" />
-      <button type="button" class="tb-btn" title="缩小" @click="emit('zoom-out')">−</button>
-      <span class="zoom-text mono">{{ Math.round(zoom * 100) }}%</span>
-      <button type="button" class="tb-btn" title="放大" @click="emit('zoom-in')">+</button>
-      <button type="button" class="tb-btn" title="适应窗口" @click="emit('fit')">适应</button>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ active: moreOpen }"
-        title="更多图纸操作"
-        @click="moreOpen = true"
-      >更多</button>
-      <button
-        type="button"
-        class="tb-btn"
-        :class="{ primary: !fullscreen }"
-        title="全屏画板：隐藏外壳与左侧列表，只看图纸"
-        @click="emit('toggle-full')"
-      >{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+      <template v-if="moreOpen">
+        <div class="board-more-mask" @click="moreOpen = false"></div>
+        <div class="board-more glass" role="menu" aria-label="更多图纸操作">
+          <div v-for="group in moreGroups" :key="group.title" class="mgroup">
+            <div class="mgroup-title">{{ group.title }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="menu-item"
+              :class="{ active: item.active, disabled: item.disabled }"
+              :disabled="item.disabled"
+              role="menuitem"
+              @click="runMore(item)"
+            >
+              <HigIcon :name="item.icon" :size="18" />
+              <span>{{ item.label }}</span>
+              <span v-if="item.hint" class="hint">{{ item.hint }}</span>
+              <HigIcon v-else-if="item.active" name="check" :size="18" class="mcheck" />
+            </button>
+          </div>
+        </div>
+      </template>
     </div>
-    <MoreSheet :open="moreOpen" title="图纸操作" :actions="moreActions" @close="moreOpen = false" />
   </template>
   <div v-else class="board-toolbar">
     <div class="view-title">
@@ -495,21 +542,57 @@ function onKindPick(event: Event): void {
   font-family: var(--font-mono);
 }
 
-/* 平板端：单行横滑 + 大按钮（见 styles/base.css 的触屏工具栏规则） */
+/* 平板端（方案 B）：工具条脱离文档流，上下两组悬浮胶囊 */
 html.is-android .board-toolbar.is-touch {
-  flex-wrap: nowrap;
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+html.is-android .board-toolbar.is-touch .bt-float-top,
+html.is-android .board-toolbar.is-touch .bt-float-dock {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 136px);
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  gap: 6px;
-  padding: 6px 10px;
 }
-html.is-android .board-toolbar.is-touch::-webkit-scrollbar {
+html.is-android .board-toolbar.is-touch .bt-float-top::-webkit-scrollbar,
+html.is-android .board-toolbar.is-touch .bt-float-dock::-webkit-scrollbar {
   display: none;
 }
-html.is-android .board-toolbar.is-touch > * {
+html.is-android .board-toolbar.is-touch .bt-float-top {
+  top: 12px;
+  left: 68px;
+}
+html.is-android .board-toolbar.is-touch .bt-float-dock {
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+html.is-android .board-toolbar.is-touch .bt-float-top > *,
+html.is-android .board-toolbar.is-touch .bt-float-dock > * {
   flex: 0 0 auto;
+}
+html.is-android .board-toolbar.is-touch .view-title strong {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 html.is-android .board-toolbar.is-touch .fill {
   display: none;
@@ -517,23 +600,45 @@ html.is-android .board-toolbar.is-touch .fill {
 html.is-android .board-toolbar.is-touch .tb-btn,
 html.is-android .board-toolbar.is-touch .tb-select,
 html.is-android .board-toolbar.is-touch .sub-switch button {
-  height: 34px;
+  height: 32px;
   font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .tb-btn {
-  padding: 0 12px;
+  padding: 0 10px;
+}
+html.is-android .board-toolbar.is-touch .sub-switch {
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
 }
 html.is-android .board-toolbar.is-touch .sub-switch button {
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--font-size-sm);
 }
 html.is-android .board-toolbar.is-touch .tb-select {
-  height: 34px;
+  height: 32px;
   max-width: 120px;
   font-size: var(--font-size-md);
 }
 html.is-android .board-toolbar.is-touch .zoom-text {
-  min-width: 44px;
+  min-width: 40px;
   font-size: var(--font-size-sm);
+}
+html.is-android .board-toolbar.is-touch .bt-float-dock .tb-btn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+html.is-android .board-toolbar.is-touch .bt-float-dock .tb-btn.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+html.is-android .board-toolbar.is-touch .bt-float-dock .tb-btn.active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
 }
 
 @media (max-width: 1180px) {

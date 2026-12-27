@@ -36,10 +36,22 @@ pub fn read_text_file(path: String, max_bytes: Option<u64>) -> CmdResult<String>
 /// 和读一样收紧：只收文本、限个大小。路径由对话框给，后端不自己拼路径 ——
 /// 这样「写到哪儿」永远是用户的动作，不是程序的决定。
 #[tauri::command]
-pub fn write_text_file(path: String, text: String) -> CmdResult<()> {
+pub async fn write_text_file<R: Runtime>(app: AppHandle<R>, path: String, text: String) -> CmdResult<()> {
     const LIMIT: usize = 64 * 1024 * 1024;
     if text.len() > LIMIT {
         return Err(format!("内容太大（{} 字节，上限 {LIMIT}）", text.len()));
+    }
+    if path.starts_with("content://") {
+        #[cfg(target_os = "android")]
+        {
+            crate::mobile::write_content_uri(&app, &path, text.as_bytes()).await?;
+            return Ok(());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = &app;
+            return Err(format!("当前平台不能直接写入 {path}"));
+        }
     }
     std::fs::write(&path, text.as_bytes()).map_err(|e| format!("写不进 {path}：{e}"))?;
     Ok(())

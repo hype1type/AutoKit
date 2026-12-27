@@ -1,8 +1,9 @@
 # 构建 Android APK（默认 arm64 Debug）。
 #
 # 用法：
-#   ./scripts/android.ps1            # arm64 Debug APK
-#   ./scripts/android.ps1 -Release   # arm64 Release APK
+#   ./scripts/android.ps1                    # arm64 Debug APK
+#   ./scripts/android.ps1 -Release           # arm64 Release APK
+#   ./scripts/android.ps1 -Release -Fast     # Release 快速验证（关闭 LTO / 并行代码生成）
 #
 # 说明：Windows 未开启“开发人员模式”时，Tauri CLI 在把 Rust .so 链接进
 # gen/android/app/src/main/jniLibs 时会因没有创建符号链接的权限而失败。
@@ -11,6 +12,7 @@
 
 param(
     [switch]$Release,
+    [switch]$Fast,
     [string]$Target = 'aarch64'
 )
 
@@ -40,19 +42,90 @@ function Find-Toolchain {
     $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
 }
 
+function Get-ApkVariant {
+    param([string]$TargetName)
+    switch ($TargetName) {
+        'aarch64' { return 'arm64' }
+        'armv7'   { return 'arm' }
+        'i686'    { return 'x86' }
+        'x86_64'  { return 'x86_64' }
+        default   { throw "不支持的 target：$TargetName" }
+    }
+}
+
+function Sign-ReleaseApk {
+    param([Parameter(Mandatory = $true)][string]$ApkPath)
+    $buildTools = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $buildTools) { throw '找不到 Android build-tools（需要 zipalign / apksigner）' }
+
+    $keystore = if ($env:AUTOKIT_ANDROID_KEYSTORE) { $env:AUTOKIT_ANDROID_KEYSTORE } else { Join-Path $env:USERPROFILE '.android\debug.keystore' }
+    if (-not (Test-Path $keystore)) {
+        throw "找不到签名 keystore：$keystore（可设置 AUTOKIT_ANDROID_KEYSTORE）"
+    }
+    $usingDebugKey = ($keystore -like '*debug.keystore')
+    $alias = if ($env:AUTOKIT_ANDROID_KEY_ALIAS) { $env:AUTOKIT_ANDROID_KEY_ALIAS } elseif ($usingDebugKey) { 'androiddebugkey' } else { throw '请设置 AUTOKIT_ANDROID_KEY_ALIAS' }
+    $ksPass = if ($env:AUTOKIT_ANDROID_KS_PASS) { $env:AUTOKIT_ANDROID_KS_PASS } elseif ($usingDebugKey) { 'android' } else { throw '请设置 AUTOKIT_ANDROID_KS_PASS' }
+    $keyPass = if ($env:AUTOKIT_ANDROID_KEY_PASS) { $env:AUTOKIT_ANDROID_KEY_PASS } else { $ksPass }
+
+    $dir = Split-Path -Parent $ApkPath
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($ApkPath) -replace '-unsigned$', ''
+    $aligned = Join-Path $dir "$base-aligned.apk"
+    $signed = Join-Path $dir "$base-signed.apk"
+    & (Join-Path $buildTools.FullName 'zipalign.exe') -f -p 4 $ApkPath $aligned
+    if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
+    & (Join-Path $buildTools.FullName 'apksigner.bat') sign `
+        --ks $keystore --ks-key-alias $alias `
+        --ks-pass "pass:$ksPass" --key-pass "pass:$keyPass" `
+        --v2-signing-enabled true --v3-signing-enabled true `
+        --out $signed $aligned
+    $signCode = $LASTEXITCODE
+    Remove-Item $aligned -Force -ErrorAction SilentlyContinue
+    if ($signCode -ne 0) { throw "apksigner 签名失败（退出码 $signCode）" }
+    if ($usingDebugKey) {
+        Write-Host '==> Release APK 使用 Android debug keystore 签名（可安装测试；正式发布请设置 AUTOKIT_ANDROID_KEYSTORE / KEY_ALIAS / KS_PASS）' -ForegroundColor Yellow
+    }
+    return $signed
+}
+
 Find-Toolchain
 
 $tauri = Join-Path $root 'ui\node_modules\.bin\tauri.cmd'
 if (-not (Test-Path $tauri)) { throw "找不到 Tauri CLI：$tauri（先在 ui/ 下执行 pnpm install）" }
+$apkVariant = Get-ApkVariant $Target
+$apkDir = Join-Path $root "crates\carre-tauri\gen\android\app\build\outputs\apk\$apkVariant"
 $config = 'crates/carre-tauri/tauri.conf.json'
 $tauriArgs = @('android', 'build', '--apk', '--target', $Target, '--config', $config)
 if (-not $Release) { $tauriArgs = @('android', 'build', '--debug') + $tauriArgs[2..($tauriArgs.Count - 1)] }
+if ($Fast -and -not $Release) {
+    Write-Host '==> -Fast 只影响 release；当前是 Debug 构建，已忽略' -ForegroundColor Yellow
+}
+# 快速 release：保留优化，但关闭最耗时的 LTO、恢复并行代码生成、去掉行号表。
+# 用环境变量覆盖 profile，不需要改 Cargo.toml；正式发版不要带 -Fast。
+if ($Fast -and $Release) {
+    $env:CARGO_PROFILE_RELEASE_LTO = 'false'
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+    $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
+    $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
+    Write-Host '==> Fast release：lto=false / codegen-units=16 / opt-level=2 / debug=0' -ForegroundColor Cyan
+}
 
 Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan
 $output = & $tauri @tauriArgs 2>&1
 $code = $LASTEXITCODE
 $output | ForEach-Object { Write-Host $_ }
 if ($code -eq 0) {
+    if ($Release) {
+        $apk = Get-ChildItem $apkDir -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($apk) {
+            $signed = Sign-ReleaseApk $apk.FullName
+            $signedItem = Get-Item $signed
+            Write-Host "APK：$($signedItem.FullName)（$([math]::Round($signedItem.Length / 1MB, 1)) MB）" -ForegroundColor Green
+        } else {
+            Write-Host '==> Tauri CLI 构建完成，但没有找到 APK 用于签名' -ForegroundColor Yellow
+        }
+    }
     Write-Host 'Android APK 构建完成（Tauri CLI）' -ForegroundColor Green
     exit 0
 }
@@ -77,12 +150,7 @@ $abi = switch ($Target) {
     'i686'    { 'x86' }
     'x86_64'  { 'x86_64' }
 }
-$apkVariant = switch ($Target) {
-    'aarch64' { 'arm64' }
-    'armv7'   { 'arm' }
-    'i686'    { 'x86' }
-    'x86_64'  { 'x86_64' }
-}
+$apkVariant = Get-ApkVariant $Target
 $rustTarget = switch ($Target) {
     'aarch64' { 'aarch64-linux-android' }
     'armv7'   { 'armv7-linux-androideabi' }
@@ -94,7 +162,18 @@ $lib = Join-Path $root "target\$rustTarget\$profileName\libcarre_tauri_lib.so"
 if (-not (Test-Path $lib)) { throw "Rust 动态库不存在：$lib（tauri 构建阶段失败）" }
 $jniDir = Join-Path $root "crates\carre-tauri\gen\android\app\src\main\jniLibs\$abi"
 New-Item -ItemType Directory -Force -Path $jniDir | Out-Null
-Copy-Item $lib (Join-Path $jniDir 'libcarre_tauri_lib.so') -Force
+$jniLib = Join-Path $jniDir 'libcarre_tauri_lib.so'
+if ($Release) {
+    $strip = Get-ChildItem (Join-Path $env:NDK_HOME 'toolchains\llvm\prebuilt') -Recurse -Filter 'llvm-strip.exe' -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $strip) { throw '找不到 NDK llvm-strip.exe，无法 strip release 动态库' }
+    Copy-Item $lib $jniLib -Force
+    & $strip.FullName --strip-unneeded $jniLib
+    if ($LASTEXITCODE -ne 0) { throw "llvm-strip 失败（退出码 $LASTEXITCODE）" }
+    Write-Host "==> 已 strip release .so：$([math]::Round((Get-Item $lib).Length / 1MB, 1)) MB -> $([math]::Round((Get-Item $jniLib).Length / 1MB, 1)) MB" -ForegroundColor Cyan
+} else {
+    Copy-Item $lib $jniLib -Force
+}
 Write-Host "==> 已复制 .so 到 jniLibs/$abi" -ForegroundColor Cyan
 
 $gradleDir = Join-Path $root 'crates\carre-tauri\gen\android'
@@ -112,6 +191,9 @@ try {
 $apk = Get-ChildItem (Join-Path $gradleDir "app\build\outputs\apk\$apkVariant") -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($apk) {
+    if ($Release) {
+        $apk = Get-Item (Sign-ReleaseApk $apk.FullName)
+    }
     Write-Host "APK：$($apk.FullName)（$([math]::Round($apk.Length / 1MB, 1)) MB）" -ForegroundColor Green
 } else {
     throw "没有找到生成的 APK（输出目录：app/build/outputs/apk）"

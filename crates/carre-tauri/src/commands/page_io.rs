@@ -468,11 +468,28 @@ pub fn page_titles() -> Vec<(String, String)> {
 /// WebView2 里 `<a download>` 不弹框也不落盘，所以出图必须走这条命令：
 /// 前端用 `plugin-dialog` 选路径，这里只管解码写盘。
 #[tauri::command]
-pub fn export_png_file(data_base64: String, path: String) -> CmdResult<usize> {
+pub async fn export_png_file<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    data_base64: String,
+    path: String,
+) -> CmdResult<usize> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64.as_bytes())
         .map_err(|error| format!("PNG 数据解不开：{error}"))?;
+    if path.starts_with("content://") {
+        #[cfg(target_os = "android")]
+        {
+            crate::mobile::write_content_uri(&app, &path, &bytes).await?;
+            crate::log_info!("导出 PNG：{path}");
+            return Ok(bytes.len());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = &app;
+            return Err(format!("当前平台不能直接写入 {path}"));
+        }
+    }
     std::fs::write(&path, &bytes).map_err(|error| context(&format!("写 {path} 失败"), error))?;
     crate::log_info!("导出 PNG：{path}");
     Ok(bytes.len())

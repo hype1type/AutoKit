@@ -727,6 +727,11 @@ html.is-android .hb-inspector-restore {
   user-select: none;
   touch-action: none;
 }
+.hb-viewport {
+  transform-origin: 0 0;
+  transform-box: view-box;
+  will-change: transform;
+}
 .hb-scene-svg text {
   font-family: var(--font-ui, 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif);
   user-select: none;
@@ -787,4 +792,130 @@ html.is-android .hb-inspector-restore {
   .hb-edit-hint {
     display: none;
   }
+}
+
+/* ============ 安卓平板（方案 B：画布优先 · 浮层工作台） ============ */
+html.is-android .hb-workbench .board-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 左侧结构栏改为覆盖式抽屉 */
+html.is-android .hb-workbench .hb-left {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 41;
+  width: min(310px, 82%);
+  height: 100%;
+  border-right: 1px solid var(--color-border);
+  border-left: 0;
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+}
+.hb-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: var(--color-backdrop);
+}
+.hb-inspector-host .hb-drawer-backdrop {
+  z-index: 1;
+  pointer-events: auto;
+}
+html.is-android .hb-inspector-host.is-android-open {
+  z-index: 41;
+}
+html.is-android .hb-inspector-panel.is-android-drawer {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: min(330px, 86%);
+  max-width: 86%;
+  height: 100%;
+  max-height: none;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+}
+html.is-android .hb-inspector-panel.is-android-drawer .hb-side-head {
+  min-height: 46px;
+  padding: 6px 10px 6px 14px;
+  cursor: default;
+  touch-action: auto;
+}
+html.is-android .hb-inspector-panel.is-android-drawer .hb-side-head strong {
+  font-size: var(--font-size-md);
+}
+html.is-android .board-body.is-left-drawer-open .edge-rail,
+html.is-android .board-body.is-left-drawer-open .hb-inspector-host {
+  visibility: hidden;
+}
+.edge-rail {
+  position: absolute;
+  top: 72px;
+  z-index: 33;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.edge-rail.left {
+  left: 10px;
+}
+.edge-rail.right {
+  right: 10px;
+}
+.rail-btn {
+  width: 48px;
+  min-height: 62px;
+  padding: 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--color-popover) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-2xs);
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rail-btn.on,
+.rail-btn:active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-soft-fg);
+  font-weight: var(--font-weight-semibold);
+}
+.rail-ico {
+  font-size: 17px;
+  line-height: 1;
+}
+/* 结构编辑条也改为顶部悬浮胶囊，不占画布高度 */
+html.is-android .hb-editbar {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  z-index: 27;
+  width: max-content;
+  max-width: calc(100% - 140px);
+  transform: translateX(-50%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-md);
+}
+html.is-android .hb-editbar .tb-btn {
+  height: 32px;
+  padding: 0 10px;
+}
+html.is-android .hb-stage .stage-hint {
+  display: none;
 }

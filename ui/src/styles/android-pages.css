@@ -1,0 +1,282 @@
+/*
+ * 安卓平板 · 侧边工具页圆角卡片外壳（13 个工具页，不含图纸）。
+ *
+ * 口径对齐 docs/android-side-pages-corners-demo.html：
+ *   - 工作区露出暖灰画布（--color-and-shell-bg），所有页面统一留白；
+ *   - 顶栏是独立圆角工具条（12px），左 / 中 / 右分栏各是一张浮层卡片（14px）；
+ *   - 卡片底色跟全局 --color-surface / 强调色走，不写死品牌色；
+ *   - 只作用于 html.is-android，桌面窗口保持原样；图纸 .drawing-view 与
+ *     .shell.is-board-full 不在选择器内。
+ */
+html.is-android {
+  --radius-and-card: 14px;
+  --radius-and-bar: 12px;
+  --and-page-gap: 8px;
+  --and-card-line: rgba(52, 39, 25, 0.105);
+  --and-card-shadow: 0 1px 2px rgba(46, 32, 17, 0.045), 0 5px 16px rgba(46, 32, 17, 0.035);
+}
+
+html.is-android[data-theme='dark'] {
+  --and-card-line: rgba(255, 255, 255, 0.095);
+  --and-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+/* ── 应用外壳：主内容区不再自带白色背景，让页面根节点露出画布 ── */
+html.is-android .shell > .main-col {
+  background: transparent;
+}
+
+html.is-android .shell > .main-col .content {
+  background: transparent;
+}
+
+html.is-android .shell > .main-col > .statusbar {
+  background: transparent;
+  border-top: 0;
+  padding: 0 10px 0 3px;
+}
+
+/* ── 13 个侧边工具页的根容器：留白 + 统一间距 ── */
+html.is-android .view-host > .view:not(.drawing-view),
+html.is-android .view-host > .term-view,
+html.is-android .view-host > .sa,
+html.is-android .view-host > .settings {
+  padding: 7px 7px 3px 2px;
+  gap: var(--and-page-gap);
+  background: transparent !important;
+  box-sizing: border-box;
+}
+
+/* 页面内部的布局壳（分栏行 / 滚动体）不再铺底色，避免圆角留白处出现冷灰块 */
+html.is-android .view-host .p-body,
+html.is-android .view-host .b-body,
+html.is-android .view-host .cov-body,
+html.is-android .view-host .body,
+html.is-android .view-host .terms-body,
+html.is-android .view-host .panes,
+html.is-android .view-host .pw-body,
+html.is-android .view-host .sym-body,
+html.is-android .view-host .page-body,
+html.is-android .view-host .wrap,
+html.is-android .view-host .sa,
+html.is-android .view-host .settings {
+  background: transparent !important;
+}
+
+/* 分栏行：页面外沿的 7px 留白已经由根容器承担，行内不再叠 padding */
+html.is-android .view-host .p-body,
+html.is-android .view-host .b-body,
+html.is-android .view-host .cov-body,
+html.is-android .view-host .body,
+html.is-android .view-host .terms-body,
+html.is-android .view-host .panes,
+html.is-android .view-host .pw-body,
+html.is-android .view-host .sym-body {
+  padding: 0;
+  gap: var(--and-page-gap);
+}
+
+/* ── 顶栏：独立圆角工具条 ── */
+html.is-android .view-host .parse-top,
+html.is-android .view-host .cov-head,
+html.is-android .view-host .topbar,
+html.is-android .view-host .toolbar,
+html.is-android .view-host .page-bar,
+html.is-android .view-host .pw-top,
+html.is-android .view-host .sym-top,
+html.is-android .settings .settings-nav {
+  flex: none;
+  height: auto;
+  min-height: 43px;
+  padding: 5px 11px;
+  background: var(--color-surface);
+  border: 1px solid var(--and-card-line);
+  border-radius: var(--radius-and-bar);
+  box-shadow: var(--and-card-shadow);
+  box-sizing: border-box;
+}
+
+html.is-android .view-host .parse-top {
+  height: 43px;
+  min-height: 43px;
+}
+
+/* 端子的页头带两行标题，保留稍高一点的触控高度 */
+html.is-android .view-host .page-bar {
+  min-height: 46px;
+}
+
+/* 标准件目录的分类胶囊行：单独一条细圆角条 */
+html.is-android .view-host .catbar {
+  flex: none;
+  margin: 0;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--and-card-line);
+  border-radius: var(--radius-and-bar);
+  box-shadow: var(--and-card-shadow);
+  box-sizing: border-box;
+}
+
+/* ── 浮层卡片：左右中分栏、检查器、列表与详情 ── */
+html.is-android .view-host .p-body > .in-pane,
+html.is-android .view-host .p-body > .c-res,
+html.is-android .view-host .p-body > .c-insp,
+html.is-android .view-host .b-body > .b-left,
+html.is-android .view-host .b-body > .pane-center,
+html.is-android .view-host .b-body > .b-right,
+html.is-android .view-host .cov-body > .cov-mid,
+html.is-android .view-host .cov-body > .cov-right,
+html.is-android .view-host .cov-left > .panel,
+html.is-android .view-host .body > .pane,
+html.is-android .view-host .body > .conn-list,
+html.is-android .view-host .body > .conn-detail,
+html.is-android .view-host .body > .rail,
+html.is-android .view-host .body > .insp,
+html.is-android .view-host .terms-body > *,
+html.is-android .view-host .panes > .pane,
+html.is-android .view-host .pw-body > *,
+html.is-android .view-host .sym-body > .sym-list,
+html.is-android .view-host .sym-body > .sym-stage,
+html.is-android .view-host .sym-body > .sym-inspector,
+html.is-android .view-host .sa > .sa-rail,
+html.is-android .view-host .sa > .sa-main,
+html.is-android .view-host .settings > .settings-main,
+html.is-android .view-host .wrap > .search-card,
+html.is-android .view-host .wrap > .result-card,
+html.is-android .view-host .wrap > .skeleton-card,
+html.is-android .view-host .wrap > .empty-card {
+  min-height: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--and-card-line);
+  border-radius: var(--radius-and-card);
+  box-shadow: var(--and-card-shadow);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* 去掉原来左右贴边的分隔线：卡片之间的 8px 画布间隙已经承担分隔 */
+html.is-android .view-host .p-body > .in-pane,
+html.is-android .view-host .p-body > .c-res,
+html.is-android .view-host .p-body > .c-insp,
+html.is-android .view-host .b-body > .b-left,
+html.is-android .view-host .b-body > .pane-center,
+html.is-android .view-host .b-body > .b-right,
+html.is-android .view-host .cov-body > .cov-mid,
+html.is-android .view-host .cov-body > .cov-right,
+html.is-android .view-host .body > .pane,
+html.is-android .view-host .body > .conn-list,
+html.is-android .view-host .body > .conn-detail,
+html.is-android .view-host .terms-body > *,
+html.is-android .view-host .panes > .pane,
+html.is-android .view-host .pw-body > *,
+html.is-android .view-host .sym-body > *,
+html.is-android .view-host .sa > .sa-rail,
+html.is-android .view-host .sa > .sa-main {
+  border-left-color: var(--and-card-line);
+  border-right-color: var(--and-card-line);
+  border-top-color: var(--and-card-line);
+  border-bottom-color: var(--and-card-line);
+}
+
+/* 目录左 / 右栏用 surface，中间画布区域也用卡片底，避免视觉割裂 */
+html.is-android .view-host .b-body > .pane-center {
+  background: var(--color-surface);
+}
+
+/* 资料进度左栏本身不是卡片，三块 .panel 各自成卡，间距收成 8px */
+html.is-android .view-host .cov-left {
+  gap: var(--and-page-gap);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* 筛选卡是左栏最后一块：撑满剩余高度，和中间 / 右侧卡片的底边齐平 */
+html.is-android .view-host .cov-left > .filter {
+  flex: 1;
+}
+
+/* 电源页：左侧导航保留 surface-subtle 作为层级区分，但外框仍是圆角卡片 */
+html.is-android .view-host .pw-body > .pw-nav {
+  background: var(--color-surface-subtle);
+}
+
+html.is-android .view-host .pw-body > .pw-main {
+  background: var(--color-surface);
+}
+
+html.is-android .view-host .pw-body > .pw-insp-empty {
+  border-left: 1px solid var(--and-card-line);
+}
+
+/* 电源页：检查通过提示在标题旁，不再占一整行 */
+html.is-android .view-host .pw-issues {
+  border: 1px solid var(--and-card-line);
+  border-radius: var(--radius-and-bar);
+  box-shadow: var(--and-card-shadow);
+}
+
+/* 编号查询：搜索卡与结果卡撑满工作区内部高度 */
+html.is-android .view-host .quicklook .page-body {
+  flex: 1;
+  min-height: 0;
+}
+
+html.is-android .view-host .quicklook .wrap {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: var(--and-page-gap);
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+html.is-android .view-host .quicklook .empty-card {
+  flex: 1;
+  min-height: 0;
+  border-style: solid;
+  background: var(--color-surface);
+  border-radius: var(--radius-and-card);
+  padding: 24px 20px;
+}
+
+/* 端子 / 器件 / 设置：页面根已改列布局，间距统一 */
+html.is-android .view-host .terms-body {
+  grid-gap: var(--and-page-gap);
+}
+
+html.is-android .view-host .sa.rail-folded {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+/* 设置页顶部的胶囊导航是工具条卡片，不再保留底部直角分隔线 */
+html.is-android .view-host .settings .settings-nav {
+  border-bottom: 1px solid var(--and-card-line);
+}
+
+/* 线束检查器在安卓上是 fixed 浮层：加圆角卡片后留出与工作区一致的边距 */
+html.is-android .view-host .body > .insp {
+  top: 7px;
+  right: 7px;
+  bottom: calc(var(--statusbar-h) + 3px);
+  width: min(84vw, 340px);
+  border-radius: var(--radius-and-card);
+  border: 1px solid var(--and-card-line);
+  box-shadow: var(--shadow-overlay);
+}
+
+/* 竖屏平板（≤900px）：分栏已经改上下堆叠，卡片间距保持 8px */
+@media (max-width: 900px) {
+  html.is-android .view-host .p-body,
+  html.is-android .view-host .b-body,
+  html.is-android .view-host .cov-body,
+  html.is-android .view-host .body,
+  html.is-android .view-host .terms-body,
+  html.is-android .view-host .panes,
+  html.is-android .view-host .pw-body,
+  html.is-android .view-host .sym-body {
+    gap: var(--and-page-gap);
+  }
+}

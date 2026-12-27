@@ -37,6 +37,7 @@ import {
   type SchematicDoc
 } from '../api/schematic'
 import BoardCanvas from '../components/harness/BoardCanvas.vue'
+import HigIcon from '../components/common/HigIcon.vue'
 import DrawingMetaDialog from '../components/common/DrawingMetaDialog.vue'
 import HarnessSheet from '../components/harness/HarnessSheet.vue'
 import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
@@ -58,6 +59,7 @@ import { buildSchematicSearchIndex, type SearchEntry } from '../ui/schematicSear
 import { BUILTIN_SYMBOLS, mergeSymbols } from '../ui/symbolLibrary'
 import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { isAndroidClient } from '../ui/platform'
+import type { ToolbarAction } from '../ui/toolbarActions'
 
 type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes'
 type InitialViewMode = ViewMode | 'wire' | 'blocks'
@@ -130,6 +132,10 @@ const connectorId = ref('')
 /** 接线图两侧信息栏：非全屏时也能独立折叠，把宽度让给画布。 */
 const wireLeftOpen = ref(true)
 const wireRightOpen = ref(true)
+/** 安卓平板（方案 B）：接线图左右栏改为浮层抽屉，这里记录当前打开的抽屉；空串表示都收起。 */
+const androidDrawer = ref<'left' | 'right' | ''>('')
+/** 安卓平板：顶栏只保留一级页签与常用动作，其余动作走「更多」底部面板。 */
+const androidMoreOpen = ref(false)
 const selection = ref<SchematicSelection>(null)
 const filters = ref<SchematicFilters>({ query: '', issueOnly: false, kind: '' })
 const history = ref<{ connectorId: string; code: string }[]>([])
@@ -218,6 +224,44 @@ const hintText = computed(() => {
 
 function freshFilters(): SchematicFilters {
   return { query: '', issueOnly: false, kind: '' }
+}
+
+/** 安卓平板顶栏「更多」：把返回、独立窗口、刷新等低频动作收进底部面板。 */
+const androidMoreActions = computed<ToolbarAction[]>(() => {
+  const list: ToolbarAction[] = [
+    {
+      key: 'refresh',
+      label: loading.value ? '刷新中…' : '刷新当前图',
+      disabled: loading.value,
+      run: () => void refresh()
+    }
+  ]
+  if (section.value === 'wire' && history.value.length > 0) {
+    list.unshift({
+      key: 'back',
+      label: `返回 ${history.value[history.value.length - 1]?.code || '上一个接插件'}`,
+      run: () => back()
+    })
+  }
+  if ((section.value === 'schematic' || section.value === 'wire') && !props.standalone && allowMultiWindow.value) {
+    list.push({ key: 'window', label: '独立窗口', run: () => void openInWindow() })
+  }
+  return list
+})
+
+/** 安卓平板：接线图左 / 右抽屉互斥，点同一按钮再收起。 */
+function toggleAndroidDrawer(side: 'left' | 'right'): void {
+  androidDrawer.value = androidDrawer.value === side ? '' : side
+}
+
+function closeAndroidDrawer(): void {
+  androidDrawer.value = ''
+}
+
+/** 顶栏右上角三点菜单：执行后立即收起浮层。 */
+function runAndroidMore(action: ToolbarAction): void {
+  androidMoreOpen.value = false
+  action.run()
 }
 
 /** 读整条线束的接插件 / 孔位 / 导线，拼出全束搜索索引。失败就空索引，不挡图。 */
@@ -395,6 +439,8 @@ async function setSection(next: Section): Promise<void> {
     boardDirty.value = false
   }
   section.value = next
+  androidDrawer.value = ''
+  androidMoreOpen.value = false
   if (next === 'schematic' || next === 'wire') ensureSchematic()
 }
 
@@ -408,6 +454,7 @@ async function setMode(next: ViewMode): Promise<void> {
     boardDirty.value = false
   }
   mode.value = next
+  androidDrawer.value = ''
   ensureSchematic()
 }
 
@@ -424,6 +471,7 @@ async function onHarness(id: string): Promise<void> {
   committedHarnessId = id
   harnessId.value = id
   history.value = []
+  androidDrawer.value = ''
   doc.value = null
   board.value = null
   electrical.value = null
@@ -432,6 +480,7 @@ async function onHarness(id: string): Promise<void> {
 
 /** 左侧目录点选接插件：直接切，不记返回栈。 */
 function pickConnector(id: string): void {
+  androidDrawer.value = ''
   if (!doc.value || id === doc.value.connector || busy.value) return
   history.value = []
   void load(harnessId.value, id)
@@ -439,6 +488,7 @@ function pickConnector(id: string): void {
 
 /** 对端 / 并接点分支下钻：把当前接插件压栈，返回时回到这里。 */
 function drill(connectorIdTarget: string): void {
+  if (android) androidDrawer.value = ''
   const current = doc.value
   if (!current || busy.value || connectorIdTarget === current.connector) return
   if (!current.outline.some((item) => item.id === connectorIdTarget)) return
@@ -506,6 +556,10 @@ async function onSearchPick(entry: SearchEntry): Promise<void> {
 
 function onSelect(sel: SchematicSelection): void {
   selection.value = sel
+  // 安卓平板：画布上点中导线 / 孔位后直接把右侧信息抽屉呼出来，省一次边缘按钮点击
+  if (android && section.value === 'wire' && sel && androidDrawer.value !== 'left') {
+    androidDrawer.value = 'right'
+  }
 }
 
 /** 「去导线表 / 孔位表 / 接插件属性修改」：跳回线束清单并定位到对应页签。 */
@@ -578,8 +632,8 @@ watch(
 </script>
 
 <template>
-  <div class="view" :class="{ 'is-fullscreen': app.boardFullscreen }">
-    <header v-show="!app.boardFullscreen" class="toolbar">
+  <div class="view drawing-view" :class="{ 'is-fullscreen': app.boardFullscreen }">
+    <header v-show="!app.boardFullscreen" class="toolbar" :class="{ 'is-android-bar': android }">
       <strong>图纸</strong>
       <div class="mode-switch" role="tablist" aria-label="图纸板块">
         <button
@@ -594,7 +648,7 @@ watch(
         >{{ item.label }}</button>
       </div>
       <div
-        v-if="section === 'schematic'"
+        v-if="section === 'schematic' && !android"
         class="sub-mode-switch"
         role="tablist"
         aria-label="原理图视图切换"
@@ -611,8 +665,8 @@ watch(
         >{{ item.label }}</button>
       </div>
       <span class="hint">{{ hintText }}</span>
-      <SchematicSearch v-if="section === 'wire'" :entries="searchEntries" @pick="onSearchPick" />
-      <template v-if="section === 'wire' && doc && !app.boardFullscreen">
+      <SchematicSearch v-if="section === 'wire' && !android" :entries="searchEntries" @pick="onSearchPick" />
+      <template v-if="section === 'wire' && doc && !app.boardFullscreen && !android">
         <button
           type="button"
           class="side-toggle"
@@ -635,8 +689,32 @@ watch(
         </button>
       </template>
       <span class="fill" />
+      <div id="drawing-topbar-actions" class="tp-actions">
+        <template v-if="android && section === 'wire' && doc && !app.boardFullscreen">
+          <button
+            type="button"
+            class="tp-btn"
+            :class="{ on: androidDrawer === 'left' }"
+            title="打开接插件目录"
+            @click="toggleAndroidDrawer('left')"
+          >
+            <HigIcon name="sidebar" :size="19" />
+            <span>目录</span>
+          </button>
+          <button
+            type="button"
+            class="tp-btn"
+            :class="{ on: androidDrawer === 'right' }"
+            title="打开孔位信息"
+            @click="toggleAndroidDrawer('right')"
+          >
+            <HigIcon name="info" :size="19" />
+            <span>信息</span>
+          </button>
+        </template>
+      </div>
       <el-button
-        v-if="section === 'wire' && history.length > 0"
+        v-if="section === 'wire' && history.length > 0 && !android"
         size="small"
         class="back-btn"
         title="回到上一个接插件"
@@ -659,18 +737,50 @@ watch(
         />
       </el-select>
       <el-button
-        v-if="(section === 'schematic' || section === 'wire') && !standalone && allowMultiWindow"
+        v-if="(section === 'schematic' || section === 'wire') && !standalone && allowMultiWindow && !android"
         size="small"
         title="在单独一个窗口里打开当前图（可拖到副屏，主窗口继续填数据）"
         @click="openInWindow"
       >独立窗口</el-button>
       <el-button
+        v-if="!android"
         size="small"
         :icon="Refresh"
         :loading="loading"
         @click="refresh"
       >刷新</el-button>
+      <button
+        v-if="android"
+        type="button"
+        class="android-more-btn"
+        :class="{ on: androidMoreOpen }"
+        title="更多图纸操作"
+        aria-label="更多图纸操作"
+        :aria-expanded="androidMoreOpen"
+        @click="androidMoreOpen = !androidMoreOpen"
+      >
+        <HigIcon name="more" :size="20" />
+      </button>
     </header>
+    <template v-if="android">
+      <div v-if="androidMoreOpen" class="top-more-mask" @click="androidMoreOpen = false"></div>
+      <div v-if="androidMoreOpen" class="top-more-pop" role="menu" aria-label="更多图纸操作">
+        <button
+          v-for="action in androidMoreActions"
+          :key="action.key"
+          type="button"
+          class="top-more-item"
+          role="menuitem"
+          :disabled="action.disabled"
+          @click="runAndroidMore(action)"
+        >
+          <HigIcon :name="action.key === 'refresh' ? 'refresh' : 'arrowL'" :size="18" />
+          <span>{{ action.label }}</span>
+        </button>
+        <div class="top-more-sep"></div>
+        <p class="top-more-note">图纸数据更新后，点这里重新读取当前图。</p>
+      </div>
+    </template>
 
     <p v-show="!app.boardFullscreen" class="scope-note" role="note">{{ scopeNote }}</p>
 
@@ -685,70 +795,129 @@ watch(
         :class="{
           'is-full': app.boardFullscreen,
           'is-left-off': !wireLeftOpen,
-          'is-right-off': !wireRightOpen
+          'is-right-off': !wireRightOpen,
+          'is-android-wire': android
         }"
       >
-        <ConnectorDirectory
-          v-if="!app.boardFullscreen && wireLeftOpen"
-          :outline="doc.outline"
-          :current="doc.connector"
-          :loading="busy"
-          @pick="pickConnector"
-        />
-        <SchematicCanvas
-          v-model:filters="filters"
-          :doc="doc"
-          :selection="selection"
-          :fullscreen="app.boardFullscreen"
-          @select="onSelect"
-          @drill="drill"
-          @toggle-full="toggleBoardFullscreen"
-        />
-        <SchematicInspector
-          v-if="!app.boardFullscreen && wireRightOpen"
-          :doc="doc"
-          :selection="selection"
-          @select="onSelect"
-          @drill="drill"
-          @navigate="navigateEdit"
-        />
+        <template v-if="android">
+          <SchematicCanvas
+            v-model:filters="filters"
+            :doc="doc"
+            :selection="selection"
+            :fullscreen="app.boardFullscreen"
+            @select="onSelect"
+            @drill="drill"
+            @toggle-full="toggleBoardFullscreen"
+          />
+          <template v-if="!app.boardFullscreen">
+            <template v-if="androidDrawer">
+              <div class="android-drawer-backdrop" @click="closeAndroidDrawer"></div>
+              <aside class="android-drawer" :class="androidDrawer">
+                <header class="android-drawer-head">
+                  <b>{{ androidDrawer === 'left' ? '接插件目录' : '孔位信息' }}</b>
+                  <button type="button" title="关闭" aria-label="关闭" @click="closeAndroidDrawer"><HigIcon name="close" :size="18" /></button>
+                </header>
+                <div class="android-drawer-body">
+                  <ConnectorDirectory
+                    v-if="androidDrawer === 'left'"
+                    :outline="doc.outline"
+                    :current="doc.connector"
+                    :loading="busy"
+                    @pick="pickConnector"
+                  />
+                  <SchematicInspector
+                    v-else
+                    :doc="doc"
+                    :selection="selection"
+                    @select="onSelect"
+                    @drill="drill"
+                    @navigate="navigateEdit"
+                  />
+                </div>
+              </aside>
+            </template>
+          </template>
+        </template>
+        <template v-else>
+          <ConnectorDirectory
+            v-if="!app.boardFullscreen && wireLeftOpen"
+            :outline="doc.outline"
+            :current="doc.connector"
+            :loading="busy"
+            @pick="pickConnector"
+          />
+          <SchematicCanvas
+            v-model:filters="filters"
+            :doc="doc"
+            :selection="selection"
+            :fullscreen="app.boardFullscreen"
+            @select="onSelect"
+            @drill="drill"
+            @toggle-full="toggleBoardFullscreen"
+          />
+          <SchematicInspector
+            v-if="!app.boardFullscreen && wireRightOpen"
+            :doc="doc"
+            :selection="selection"
+            @select="onSelect"
+            @drill="drill"
+            @navigate="navigateEdit"
+          />
+        </template>
       </div>
       <p v-else-if="loading" class="empty">读取接线图…</p>
       <p v-else class="empty">这条线束暂时画不出接线图。</p>
     </template>
 
     <template v-else-if="section === 'schematic'">
-      <DeviceCircuitView
-        v-if="mode === 'device' && electrical"
-        :model="electrical"
-        @open-box="openPowerBox"
-        @manage-wires="wireDialogOpen = true"
-      />
+      <div class="schematic-stage" :class="{ 'is-android-stage': android }">
+        <div v-if="android && !app.boardFullscreen" class="android-sub-float">
+          <div class="sub-mode-switch android-sub-pill" role="tablist" aria-label="原理图视图切换">
+            <button
+              v-for="item in modes"
+              :key="item.id"
+              type="button"
+              role="tab"
+              :aria-selected="mode === item.id"
+              :class="{ active: mode === item.id }"
+              :title="item.title"
+              @click="setMode(item.id)"
+            >{{ item.label }}</button>
+          </div>
+        </div>
 
-      <FunctionalSchematicView
-        v-else-if="mode === 'functional' && electrical"
-        :model="electrical"
-        :meta="drawingMeta"
-      />
+        <DeviceCircuitView
+          v-if="mode === 'device' && electrical"
+          :model="electrical"
+          @open-box="openPowerBox"
+          @manage-wires="wireDialogOpen = true"
+        />
 
-      <SchematicBoardWorkbench
-        v-else-if="board"
-        :key="boardKey"
-        :model="board"
-        :view="boardView"
-        :initial-sheet-preset="initialSheetPreset"
-        :saved-layout="boardLayout"
-        :saving="layoutSaving"
-        :meta="drawingMeta"
-        :fullscreen="app.boardFullscreen"
-        @save-layout="onSaveLayout"
-        @dirty-change="boardDirty = $event"
-        @navigate="navigateEdit"
-        @open-meta="metaOpen = true"
-        @toggle-full="toggleBoardFullscreen"
-      />
-      <p v-else-if="loading" class="empty">读取原理图数据…</p>
-      <p v-else class="empty">这条线束暂时画不出整束原理图。</p>
+        <FunctionalSchematicView
+          v-else-if="mode === 'functional' && electrical"
+          :model="electrical"
+          :meta="drawingMeta"
+        />
+
+        <SchematicBoardWorkbench
+          v-else-if="board"
+          :key="boardKey"
+          :model="board"
+          :view="boardView"
+          :initial-sheet-preset="initialSheetPreset"
+          :saved-layout="boardLayout"
+          :saving="layoutSaving"
+          :meta="drawingMeta"
+          :fullscreen="app.boardFullscreen"
+          @save-layout="onSaveLayout"
+          @dirty-change="boardDirty = $event"
+          @navigate="navigateEdit"
+          @open-meta="metaOpen = true"
+          @toggle-full="toggleBoardFullscreen"
+        />
+        <p v-else-if="loading" class="empty">读取原理图数据…</p>
+        <p v-else class="empty">这条线束暂时画不出整束原理图。</p>
+      </div>
       <DrawingMetaDialog
         :open="metaOpen"
         :harness-id="harnessId"
@@ -935,47 +1104,119 @@ watch(
   color: var(--muted);
   font-size: var(--font-size-md);
 }
-/* Android 平板：页头不再摆说明文字和「图纸」标题，切换按钮与下拉加大点按热区 */
-html.is-android .toolbar {
+/* Android 平板（Apple HIG）的顶栏 / contextbar / 面板样式统一在 styles/drawing-hig.css */
+
+.schematic-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.schematic-stage > :not(.android-sub-float) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.android-sub-float {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 29;
+  max-width: calc(100% - 20px);
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  /* 平板宽度仍不够把所有下拉一行摆完：改单行横滑，别让刷新按钮孤零零掉到第二行 */
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  overflow: visible;
 }
-html.is-android .toolbar::-webkit-scrollbar {
-  display: none;
-}
-html.is-android .toolbar > * {
+.android-sub-pill {
   flex: none;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  padding: 3px;
 }
-html.is-android .toolbar > strong,
-html.is-android .toolbar .hint {
-  display: none;
+.android-sub-pill button {
+  border-radius: var(--radius-control);
 }
-html.is-android .mode-switch button,
-html.is-android .sub-mode-switch button {
-  height: 34px;
-  padding: 0 12px;
-  font-size: var(--font-size-md);
-}
-html.is-android .toolbar .pick {
-  width: 150px;
-}
-html.is-android .toolbar .pick.wide {
-  width: 190px;
-}
-html.is-android .toolbar :deep(.el-select__wrapper),
-html.is-android .toolbar :deep(.el-button) {
-  min-height: 34px;
-}
-html.is-android .scope-note {
-  padding: 5px 12px;
-  white-space: nowrap;
+
+/* ---------- 接线图（安卓）：整块画布 + 两侧窄轨 + 浮层抽屉 ---------- */
+html.is-android .workspace.is-android-wire {
+  position: relative;
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+html.is-android .workspace.is-android-wire :deep(.schematic-canvas) {
+  height: 100%;
+}
+.android-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: var(--color-backdrop);
+}
+.android-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 41;
+  width: min(310px, 82%);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+}
+.android-drawer.left {
+  left: 0;
+  border-right: 1px solid var(--color-border);
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
+}
+.android-drawer.right {
+  right: 0;
+  border-left: 1px solid var(--color-border);
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+}
+.android-drawer-head {
+  flex: 0 0 auto;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.android-drawer-head b {
+  flex: 1;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+.android-drawer-head button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+.android-drawer-head button:active {
+  background: var(--color-surface-hover);
+}
+.android-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.android-drawer-body > :deep(*) {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  border-left: 0;
+  border-right: 0;
+  background: transparent;
 }
 
 @media (max-width: 1180px) {
@@ -984,11 +1225,7 @@ html.is-android .scope-note {
     --wire-right: 272px;
   }
 }
-
-html.is-android .side-toggle {
-  height: 34px;
-  padding: 0 12px;
-  font-size: var(--font-size-md);
-  border-radius: var(--radius-control);
-}
 </style>
+
+<!-- 安卓平板图纸模块：Apple HIG 风格浮层材质 / 铜色强调 / 紧凑触控尺寸，只在截图页面生效 -->
+<style src="../styles/drawing-hig.css"></style>

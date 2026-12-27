@@ -6,6 +6,7 @@
 # 用法（仓库根）：
 #   & .\scripts\build.ps1                  # 前端 + release + NSIS 安装包
 #   & .\scripts\build.ps1 -NoBundle        # 只出 exe
+#   & .\scripts\build.ps1 -Fast            # release 快速验证（关闭 LTO、自动跳过 NSIS）
 #   & .\scripts\build.ps1 -DebugBuild      # debug 构建（带控制台，便于看 panic）
 #
 # 两个 PowerShell 5.1 的坑（都踩过了）：
@@ -15,7 +16,8 @@
 #     只认退出码。
 param(
     [switch]$NoBundle,
-    [switch]$DebugBuild
+    [switch]$DebugBuild,
+    [switch]$Fast
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,7 +81,19 @@ $tauriArgs = @('build', '--config', 'crates/carre-tauri/tauri.conf.json')
 # （本项目没配 devUrl）—— 窗口能开、后端能连，界面就是一片白，且不报错。
 # 所以 debug 必须显式带上这个 feature，把 ui/dist 打进 exe。
 if ($DebugBuild) { $tauriArgs += '--debug'; $tauriArgs += '--features'; $tauriArgs += 'custom-protocol' }
-if ($NoBundle) { $tauriArgs += '--no-bundle' }
+if ($NoBundle -or $Fast) { $tauriArgs += '--no-bundle' }
+if ($Fast -and $DebugBuild) {
+    Write-Host '==> -Fast 只影响 release；DebugBuild 本身已经跳过 LTO' -ForegroundColor Yellow
+}
+# 快速 release：保留优化，但关闭最耗时的 LTO、恢复并行代码生成、去掉行号表。
+# 用环境变量覆盖 profile，不需要改 Cargo.toml；正式发版不要带 -Fast。
+if ($Fast -and -not $DebugBuild) {
+    $env:CARGO_PROFILE_RELEASE_LTO = 'false'
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+    $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
+    $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
+    Write-Host '==> Fast release：lto=false / codegen-units=16 / opt-level=2 / debug=0 / 跳过 NSIS' -ForegroundColor Cyan
+}
 
 Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan
 if ((Invoke-Native $tauri @tauriArgs) -ne 0) { throw 'Tauri 构建失败' }
@@ -90,7 +104,7 @@ if (Test-Path $exe) {
     $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
     Write-Host "==> exe: $exe ($size MB)" -ForegroundColor Green
 }
-if (-not $NoBundle) {
+if (-not ($NoBundle -or $Fast)) {
     $nsis = Join-Path $root "target\$profile\bundle\nsis"
     if (Test-Path $nsis) {
         Get-ChildItem $nsis -Filter *.exe | ForEach-Object {

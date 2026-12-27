@@ -18,10 +18,18 @@
  * 3. **切项目要过离开守卫**（`app.pickProject` 里问）：草稿没存时切过去，
  *    等于把 A 项目的改动丢掉再换成 B 的数据。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
+
+const props = withDefaults(
+  defineProps<{
+    /** `titlebar`：Windows 顶栏；`status`：Android 底部状态栏左侧的紧凑入口。 */
+    variant?: 'titlebar' | 'status'
+  }>(),
+  { variant: 'titlebar' }
+)
 
 const app = useAppStore()
 const PANEL_WIDTH = 292
@@ -30,6 +38,8 @@ const PANEL_WIDTH = 292
 const open = ref(false)
 /** 面板左上角（`fixed`，按按钮的位置算）。 */
 const at = ref({ left: 0, top: 0 })
+/** 面板本体：状态栏入口要把面板摆在按钮上方，得先量到实际高度。 */
+const panelEl = ref<HTMLElement | null>(null)
 /** `list` 看清单，`new` / `edit` 是内嵌表单。 */
 const mode = ref<'list' | 'new' | 'edit'>('list')
 const busy = ref(false)
@@ -46,10 +56,18 @@ function place() {
   const el = document.getElementById('pp-button')
   const rect = el?.getBoundingClientRect()
   if (!rect) return
-  const maxLeft = Math.max(8, window.innerWidth - PANEL_WIDTH - 8)
+  const panelH = panelEl.value?.offsetHeight ?? 0
+  const gap = 4
+  const margin = 8
+  const maxLeft = Math.max(margin, window.innerWidth - PANEL_WIDTH - margin)
+  let top = rect.bottom + gap
+  if (props.variant === 'status' || (panelH > 0 && top + panelH > window.innerHeight - margin)) {
+    top = rect.top - panelH - gap
+  }
+  const maxTop = Math.max(margin, window.innerHeight - Math.max(panelH, 60) - margin)
   at.value = {
-    left: Math.min(Math.max(8, rect.left), maxLeft),
-    top: Math.min(Math.max(8, rect.bottom + 4), Math.max(8, window.innerHeight - 60))
+    left: Math.min(Math.max(margin, rect.left), maxLeft),
+    top: Math.min(Math.max(margin, top), maxTop)
   }
 }
 
@@ -58,10 +76,15 @@ function toggle() {
     open.value = false
     return
   }
-  place()
   mode.value = 'list'
   open.value = true
 }
+
+watch([open, mode], async ([isOpen]) => {
+  if (!isOpen) return
+  await nextTick()
+  place()
+})
 
 onMounted(() => window.addEventListener('resize', place))
 onBeforeUnmount(() => window.removeEventListener('resize', place))
@@ -155,7 +178,7 @@ async function remove(id: string) {
     <button
       id="pp-button"
       class="pp-btn"
-      :class="{ empty: !app.project }"
+      :class="{ empty: !app.project, 'pp-btn-status': variant === 'status' }"
       :title="app.project ? '切换项目（电气数据按项目隔离）' : '还没有项目：点这里建一个'"
       @click.stop="toggle"
     >
@@ -166,7 +189,7 @@ async function remove(id: string) {
 
     <teleport to="body">
       <div v-if="open" class="pp-mask" @click="close" @contextmenu.prevent="close" />
-      <div v-if="open" class="pp-panel" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
+      <div v-if="open" ref="panelEl" class="pp-panel" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
         <template v-if="mode === 'list'">
           <div class="pp-head">电气数据按项目隔离：换项目就是换一整套数据</div>
 
@@ -307,6 +330,39 @@ async function remove(id: string) {
   flex: none;
   font-size: var(--font-size-2xs);
   color: var(--color-text-faint);
+}
+
+/* Android 底部状态栏入口：与顶部那枚 27px 按钮同一套内容，只是压成紧凑胶囊。 */
+.pp-btn-status {
+  width: auto;
+  max-width: 210px;
+  height: 24px;
+  padding: 0 6px 0 4px;
+  gap: 5px;
+  border-color: color-mix(in srgb, var(--color-accent) 28%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-statusbar-bg));
+}
+
+.pp-btn-status .pico {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-micro);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent-deep);
+  font-size: 8px;
+}
+
+.pp-btn-status .ptext {
+  flex: 0 1 auto;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.pp-btn-status .caret {
+  font-size: 9px;
+  color: var(--color-accent);
 }
 
 .pp-mask {
