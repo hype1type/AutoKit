@@ -17,6 +17,7 @@
 
 - **会同步**：`<数据目录>/data/`（`autokit.db`、页面、模板、线束项目、标准件/电器件库、规格图片等）。
 - **不会同步**：`carre/config/`（授权、界面偏好、外部程序路径、数据根配置）、日志、`backups/`、`.trash/`、`sync/`、`ai.json`、以及 `.tmp` / `.importing` / SQLite `-wal` / `-shm` / `-journal` 临时文件。
+- **`.trash` 不是同步来的**：两端各自的 `data/.trash/` 都不进清单；覆盖同步写入本机前，会把本机独有的旧文件挪进本机 `data/.trash/sync-overwrite-<时间>/`。Windows 与 Android 的「回收站 → 同步覆盖」都能看到这些快照（还原只补回当前不存在的路径，同名文件跳过不覆盖；也可以彻底删除 / 清空这一栏）。
 - 共享端生成快照前会先 `wal_checkpoint(TRUNCATE)` 把 WAL 并回主库。
 
 ## 协议要点

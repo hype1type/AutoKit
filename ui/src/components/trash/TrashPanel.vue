@@ -35,6 +35,7 @@ const {
   harnessRows,
   projectRows,
   projectLabel,
+  syncRows,
   TABS,
   currentCount,
   reload,
@@ -51,6 +52,8 @@ const {
   restoreProjectRow,
   purgeHarnessRow,
   purgeProjectRow,
+  restoreSyncRow,
+  purgeSyncRow,
   emptyTab
 } = useTrashActions(() => emit('changed'))
 
@@ -61,13 +64,18 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
   pages: { desc: '删除的数据页面文件', search: '搜索页面名或说明' },
   templates: { desc: '删除的模板文件', search: '搜索模板名或说明' },
   entries: { desc: '从页面里删除的单条数据记录', search: '搜索条目文件或来源页' },
-  history: { desc: '接插件解析历史里删除的编号', search: '搜索编号或录入时间' }
+  history: { desc: '接插件解析历史里删除的编号', search: '搜索编号或录入时间' },
+  sync: {
+    desc: '覆盖同步前本机独有的旧文件；还原只补回当前不存在的路径，不覆盖同名文件',
+    search: '搜索快照名、同步方式或时间'
+  }
 }
 
 const RAIL_GROUPS: { title: string; ids: TrashTab[] }[] = [
   { title: '结构数据', ids: ['harnesses', 'projects'] },
   { title: '页面内容', ids: ['pages', 'templates', 'entries'] },
-  { title: '媒体与记录', ids: ['images', 'history'] }
+  { title: '媒体与记录', ids: ['images', 'history'] },
+  { title: '同步与备份', ids: ['sync'] }
 ]
 
 const query = ref('')
@@ -128,6 +136,11 @@ const filteredHistory = computed(() =>
     trashMatch(needle.value, row.code, row.count, row.first, row.at)
   )
 )
+const filteredSync = computed(() =>
+  syncRows.value.filter((row) =>
+    trashMatch(needle.value, row.dir, row.mode, row.time, row.files, row.sizeText)
+  )
+)
 
 const visibleCount = computed(() => {
   switch (tab.value) {
@@ -143,8 +156,10 @@ const visibleCount = computed(() => {
       return filteredTemplates.value.length
     case 'entries':
       return filteredEntries.value.length
-    default:
+    case 'history':
       return filteredHistory.value.length
+    default:
+      return filteredSync.value.length
   }
 })
 
@@ -184,6 +199,9 @@ function onRestore(target: TrashActionRow) {
     case 'history':
       void restoreHistoryRow(target.row)
       break
+    case 'sync':
+      void restoreSyncRow(target.row)
+      break
   }
 }
 
@@ -212,6 +230,9 @@ function onPurge(target: TrashActionRow) {
       break
     case 'history':
       void purgeHistoryRow(target.row)
+      break
+    case 'sync':
+      void purgeSyncRow(target.row)
       break
   }
 }
@@ -304,6 +325,7 @@ defineExpose({ reload })
           :templates="filteredTemplates"
           :entries="filteredEntries"
           :history-rows="filteredHistory"
+          :sync-rows="filteredSync"
           :project-label="projectLabel"
           @restore="onRestore"
           @purge="onPurge"

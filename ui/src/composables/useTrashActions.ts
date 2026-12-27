@@ -24,6 +24,7 @@ import {
 } from '../api/parser'
 import {
   emptyHarnessTrash,
+  emptySyncTrash,
   harnessTrash,
   orphanTrash,
   pageTrash,
@@ -32,14 +33,18 @@ import {
   purgeHarnessTrash,
   purgeOrphanTrash,
   purgePageTrash,
+  purgeSyncTrash,
   purgeTemplateTrash,
   restoreHarnessTrash,
   restoreOrphanTrash,
   restorePageTrash,
+  restoreSyncTrash,
   restoreTemplateTrash,
+  syncTrash,
   templateTrash,
   type HarnessTrashRow,
   type OrphanTrashRow,
+  type SyncTrashRow,
   type TrashFileRow
 } from '../api/maintenance'
 import { listProjects } from '../api/projects'
@@ -55,6 +60,7 @@ export type TrashTab =
   | 'templates'
   | 'entries'
   | 'history'
+  | 'sync'
 
 /** 线束 / 项目那两栏用的是同一种行，只是 `kind` 不同。 */
 export interface HarnessTrashView extends HarnessTrashRow {
@@ -78,6 +84,8 @@ export function useTrashActions(onChanged: () => void) {
   const projectRows = ref<HarnessTrashView[]>([])
   /** 项目 id → `P01 甲方车型`，线束那栏要显示它；项目本身被删了就退回 id。 */
   const projectNames = ref<Record<string, string>>({})
+  /** 覆盖同步留下的本机旧文件快照（`data/.trash/sync-*`）。 */
+  const syncRows = ref<SyncTrashRow[]>([])
 
   const TABS: { id: TrashTab; label: string; count: () => number }[] = [
     { id: 'harnesses', label: '线束', count: () => harnessRows.value.length },
@@ -86,7 +94,8 @@ export function useTrashActions(onChanged: () => void) {
     { id: 'pages', label: '页面', count: () => pages.value.length },
     { id: 'templates', label: '模板', count: () => templates.value.length },
     { id: 'entries', label: '条目', count: () => entries.value.length },
-    { id: 'history', label: '解析历史', count: () => historyRows.value.length }
+    { id: 'history', label: '解析历史', count: () => historyRows.value.length },
+    { id: 'sync', label: '同步覆盖', count: () => syncRows.value.length }
   ]
 
   /** 当前栏的数量（「清空这一栏」按它决定能不能点）。 */
@@ -95,7 +104,7 @@ export function useTrashActions(onChanged: () => void) {
   async function reload() {
     loading.value = true
     try {
-      const [dirs, projects, img, orph, pg, tpl, ent, hist] = await Promise.all([
+      const [dirs, projects, img, orph, pg, tpl, ent, hist, sync] = await Promise.all([
         harnessTrash().catch(() => []),
         listProjects()
           .then((doc) => doc.projects)
@@ -105,7 +114,8 @@ export function useTrashActions(onChanged: () => void) {
         pageTrash().catch(() => []),
         templateTrash().catch(() => []),
         entryTrash().catch(() => []),
-        historyTrash().catch(() => [])
+        historyTrash().catch(() => []),
+        syncTrash().catch(() => [])
       ])
       const rows = dirs.map((row) => ({ ...row, sizeText: bytesText(row.bytes) }))
       harnessRows.value = rows.filter((row) => row.kind === 'harness')
@@ -119,6 +129,7 @@ export function useTrashActions(onChanged: () => void) {
       templates.value = tpl
       entries.value = ent
       historyRows.value = hist
+      syncRows.value = sync
     } catch (err) {
       toastError(err, '读取回收站失败')
     } finally {
@@ -299,6 +310,32 @@ export function useTrashActions(onChanged: () => void) {
     }
   }
 
+  async function restoreSyncRow(row: SyncTrashRow) {
+    try {
+      const text = await restoreSyncTrash(row.dir)
+      await reload()
+      onChanged()
+      toastOk(text)
+    } catch (err) {
+      toastError(err, '还原同步覆盖失败')
+    }
+  }
+
+  async function purgeSyncRow(row: SyncTrashRow) {
+    const ok = await confirmAction(
+      `彻底删除同步覆盖快照「${row.dir}」（${row.files} 份文件）？不可恢复。`,
+      { title: '彻底删除', danger: true, confirmText: '删除' }
+    )
+    if (!ok) return
+    try {
+      await purgeSyncTrash(row.dir)
+      await reload()
+      toastOk('已彻底删除')
+    } catch (err) {
+      toastError(err, '删除失败')
+    }
+  }
+
   async function emptyTab() {
     const labels: Record<TrashTab, string> = {
       harnesses: '全部线束（所有项目）',
@@ -307,7 +344,8 @@ export function useTrashActions(onChanged: () => void) {
       pages: '全部页面',
       templates: '全部模板',
       entries: '全部条目',
-      history: '全部解析历史'
+      history: '全部解析历史',
+      sync: '全部同步覆盖快照'
     }
     const ok = await confirmAction(
       `清空${labels[tab.value]}（${currentCount.value} 项）？不可恢复。`,
@@ -327,6 +365,8 @@ export function useTrashActions(onChanged: () => void) {
         await purgeAllTemplateTrash()
       } else if (tab.value === 'entries') {
         await purgeEntryTrash()
+      } else if (tab.value === 'sync') {
+        await emptySyncTrash()
       } else {
         await purgeAllHistoryTrash()
       }
@@ -353,6 +393,7 @@ export function useTrashActions(onChanged: () => void) {
     harnessRows,
     projectRows,
     projectLabel,
+    syncRows,
     TABS,
     currentCount,
     reload,
@@ -369,6 +410,8 @@ export function useTrashActions(onChanged: () => void) {
     restoreProjectRow,
     purgeHarnessRow,
     purgeProjectRow,
+    restoreSyncRow,
+    purgeSyncRow,
     emptyTab
   }
 }

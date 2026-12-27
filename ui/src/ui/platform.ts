@@ -29,7 +29,8 @@ export function capabilitiesOf(
 
 /**
  * 某个工具页入口在当前平台是否可见。
- * - 数据工具（数据模板、回收站、运行时自建页）只在 dataTools 开启时出现；
+ * - 数据工具（数据模板、运行时自建页）只在 dataTools 开启时出现；
+ * - 回收站跨端保留（Android 也能查看 / 还原同步覆盖留下的 `.trash`）；
  * - 设置永远保留（Android 需要在设置里改数据根目录）；
  * - 标准件/电气工具页由各自页面按读写能力处理，不在这里隐藏。
  */
@@ -38,8 +39,8 @@ export function toolAllowed(
   caps: PlatformCapabilities | null | undefined = desktopCapabilities
 ): boolean {
   const c = caps ?? desktopCapabilities
-  if (id === 'settings') return true
-  if (!c.dataTools && (id === 'template' || id === 'recycle' || id.startsWith('page:'))) {
+  if (id === 'settings' || id === 'recycle') return true
+  if (!c.dataTools && (id === 'template' || id.startsWith('page:'))) {
     return false
   }
   return true

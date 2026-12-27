@@ -6,7 +6,7 @@
  * 这里不读盘、不复制任何状态。
  */
 import type { Component } from 'vue'
-import { Box, Document, Files, Folder, InfoFilled, List, Picture, Timer } from '@element-plus/icons-vue'
+import { Box, Document, Files, Folder, InfoFilled, List, Picture, Refresh, Timer } from '@element-plus/icons-vue'
 
 import type { TrashTab } from '../../composables/useTrashActions'
 
@@ -31,7 +31,8 @@ const ICONS: Record<TrashTab, Component> = {
   pages: Document,
   templates: Files,
   entries: List,
-  history: Timer
+  history: Timer,
+  sync: Refresh
 }
 </script>
 
@@ -39,12 +40,12 @@ const ICONS: Record<TrashTab, Component> = {
   <aside class="cat-rail" aria-label="回收站分类">
     <div class="rail-head">
       <div class="rail-title">回收站</div>
-      <div class="rail-sub">七类本地回收站，还原后放回原位置</div>
+      <div class="rail-sub">八类本地回收站，还原后放回原位置</div>
     </div>
 
     <div class="rail-total">
       <div class="big">{{ total }}<small>项</small></div>
-      <div class="size">共 7 类</div>
+      <div class="size">共 8 类</div>
     </div>
 
     <div v-for="group in groups" :key="group.title" class="rail-group">

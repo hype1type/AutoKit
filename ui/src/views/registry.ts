@@ -249,7 +249,7 @@ export function pageToolIds(): string[] {
   return pageTools.value.map((tool) => tool.id)
 }
 
-/** 侧栏最下面那几个全局入口（设置 / 回收站）；回收站随数据工具在 Android 隐藏。 */
+/** 侧栏最下面那几个全局入口（设置 / 回收站）；回收站双端都保留。 */
 export function bottomTools(caps: PlatformCapabilities = desktopCapabilities): ToolDef[] {
   return builtinTools.filter((tool) => tool.bottom && toolAllowed(tool.id, caps))
 }

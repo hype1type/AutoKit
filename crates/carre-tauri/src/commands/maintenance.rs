@@ -456,6 +456,71 @@ pub fn purge_all_template_trash() -> CmdResult<(usize, u64)> {
 }
 
 // ---------------------------------------------------------------------------
+// 回收站：同步覆盖时移进 `data/.trash/sync-*` 的本机旧文件
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncTrashRow {
+    pub dir: String,
+    pub mode: String,
+    pub time: String,
+    pub files: usize,
+    pub size_text: String,
+}
+
+fn bytes_label(bytes: u64) -> String {
+    let mb = bytes as f64 / 1024.0 / 1024.0;
+    if mb >= 1.0 {
+        format!("{mb:.1} MB")
+    } else {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    }
+}
+
+#[tauri::command]
+pub fn sync_trash() -> Vec<SyncTrashRow> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::list_in(&data)
+        .into_iter()
+        .map(|row| SyncTrashRow {
+            dir: row.dir,
+            mode: row.mode,
+            time: row.time,
+            files: row.files,
+            size_text: bytes_label(row.bytes),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn restore_sync_trash(state: State<'_, AppState>, dir: String) -> CmdResult<String> {
+    let data = carre_core::paths::data_dir();
+    let (restored, skipped) = carre_core::sync::trash::restore_in(&data, &dir)?;
+    if restored > 0 {
+        state.reload();
+    }
+    crate::log_info!("从同步回收站还原 {restored} 份文件（跳过已存在 {skipped} 份）：{dir}");
+    Ok(if skipped > 0 {
+        format!("已还原 {restored} 份；{skipped} 份因当前已存在同名文件而跳过")
+    } else {
+        format!("已还原 {restored} 份")
+    })
+}
+
+#[tauri::command]
+pub fn purge_sync_trash(dir: String) -> CmdResult<()> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::purge_in(&data, &dir)
+}
+
+#[tauri::command]
+pub fn empty_sync_trash() -> CmdResult<(usize, u64)> {
+    let data = carre_core::paths::data_dir();
+    carre_core::sync::trash::empty_in(&data)
+}
+
+// ---------------------------------------------------------------------------
 // 日志 / 注册
 // ---------------------------------------------------------------------------
 

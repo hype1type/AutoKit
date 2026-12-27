@@ -38,9 +38,9 @@ describe('平台能力过滤', () => {
     expect(toolAllowed('page:my-tool', desktopCapabilities)).toBe(true)
   })
 
-  it('Android 隐藏数据工具，但设置、标准件与电气入口保留', () => {
+  it('Android 隐藏数据工具，但保留设置、回收站、标准件与电气入口', () => {
     expect(toolAllowed('template', android)).toBe(false)
-    expect(toolAllowed('recycle', android)).toBe(false)
+    expect(toolAllowed('recycle', android)).toBe(true)
     expect(toolAllowed('page:my-tool', android)).toBe(false)
     expect(toolAllowed('settings', android)).toBe(true)
     expect(toolAllowed('parser', android)).toBe(true)

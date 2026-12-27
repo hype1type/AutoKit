@@ -11,7 +11,7 @@ import EmptyState from '../common/EmptyState.vue'
 import type { TrashTab, HarnessTrashView } from '../../composables/useTrashActions'
 import type { EntryTrashRow } from '../../api/pages'
 import type { HistoryTrashRow } from '../../api/parser'
-import type { TrashFileRow } from '../../api/maintenance'
+import type { TrashFileRow, SyncTrashRow } from '../../api/maintenance'
 import type { TrashActionRow } from './trashRows'
 
 type DataTab = Exclude<TrashTab, 'images'>
@@ -28,6 +28,7 @@ defineProps<{
   templates: TrashFileRow[]
   entries: EntryTrashRow[]
   historyRows: HistoryTrashRow[]
+  syncRows: SyncTrashRow[]
   projectLabel: (id: string) => string
 }>()
 
@@ -260,6 +261,58 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
         <EmptyState
           compact
           :title="hasQuery ? '没有匹配的条目' : '条目回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 同步覆盖：覆盖同步前被移出的本机旧文件快照 -->
+    <template v-else-if="tab === 'sync'">
+      <el-table v-if="syncRows.length" :data="syncRows" size="small" height="100%">
+        <el-table-column label="同步方式" width="120">
+          <template #default="{ row }">
+            <span class="strong">{{ row.mode }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="快照目录" min-width="280" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono">{{ row.dir }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="文件" width="90" align="right">
+          <template #default="{ row }">{{ row.files }} 份</template>
+        </el-table-column>
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column label="同步时间" width="150">
+          <template #default="{ row }">{{ row.time || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'sync', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'sync', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的同步覆盖快照' : '没有同步覆盖留下的旧文件'"
           :description="hasQuery ? NO_MATCH_HINT : ''"
         />
       </div>

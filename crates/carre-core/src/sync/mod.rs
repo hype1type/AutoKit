@@ -20,6 +20,7 @@ pub mod dbmerge;
 pub mod http;
 pub mod qr;
 pub mod snapshot;
+pub mod trash;
 
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
