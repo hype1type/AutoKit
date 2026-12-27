@@ -430,14 +430,15 @@ pub fn migrate_storage_layout() -> Vec<String> {
     migrate_storage_layout_at(base_dir())
 }
 
+const DB_FILES: &[&str] = &[
+    "autokit.db",
+    "autokit.db-wal",
+    "autokit.db-shm",
+    "autokit.db-journal",
+];
+
 /// 对指定项目根执行目录布局迁移（返回被移动的条目，供启动日志记录）。
 pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
-    const DB_NAMES: &[&str] = &[
-        "autokit.db",
-        "autokit.db-wal",
-        "autokit.db-shm",
-        "autokit.db-journal",
-    ];
     const LIBRARY_NAMES: &[&str] = &[
         "standard_parts.json",
         "page_groups.json",
@@ -472,17 +473,40 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let mut moved = Vec::new();
     for (category, names) in [
-        (DB_DIR_NAME, DB_NAMES),
+        (DB_DIR_NAME, DB_FILES),
         (LIBRARY_DIR_NAME, LIBRARY_NAMES),
         (JSON_DIR_NAME, JSON_NAMES),
     ] {
         let category_dir = data.join(category);
-        for name in names {
+        for &name in names {
             let src = data.join(name);
             if !src.exists() {
                 continue;
             }
             let dst = category_dir.join(name);
+            // 数据库冲突不能只看「目标文件是否存在」：目标可能是新版本刚建的空库，
+            // 而旧版摊在 data/ 下的 autokit.db 才是用户真正的数据。按业务行数取舍，
+            // 空目标挪进回收站，旧库顶上来；两者都有数据时仍保留目标，旧库进回收站。
+            if category == DB_DIR_NAME && name == "autokit.db" && dst.is_file() && src.is_file() {
+                let src_rows = sqlite_user_rows(&src);
+                let dst_rows = sqlite_user_rows(&dst);
+                if src_rows > dst_rows {
+                    let replaced_dir = data
+                        .join(".trash")
+                        .join(format!("storage-legacy-{stamp}"))
+                        .join("db-replaced");
+                    if move_files(&category_dir, &replaced_dir, DB_FILES)
+                        && move_files(&data, &category_dir, DB_FILES)
+                    {
+                        moved.push(format!(
+                            "db/autokit.db（保留旧库 {src_rows} 行业务数据，空目标 {dst_rows} 行已进回收站）"
+                        ));
+                        continue;
+                    }
+                    // 顶替失败：把目标库搬回来，避免当前库消失。
+                    let _ = move_files(&replaced_dir, &category_dir, DB_FILES);
+                }
+            }
             if !dst.exists()
                 && std::fs::create_dir_all(&category_dir).is_ok()
                 && std::fs::rename(&src, &dst).is_ok()
@@ -502,6 +526,11 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
             }
         }
     }
+
+    // 已经升级过 1.30.28/1.30.29 的机器：空库已经生效，旧的真库被前一轮冲突规则
+    // 挪进了 .trash/storage-legacy-*/db/。如果当前库仍没有任何业务行，自动从回收站
+    // 找回数据最多的一份副本；当前空库备份到单独的回收站目录，避免再次覆盖。
+    recover_trashed_db_if_current_empty(&data, &stamp, &mut moved);
 
     // 余下无法归类的旧条目（早期遗留的 config.json / 未知文件）收进 json/_legacy，
     // 保证迁移完成后 data 顶层只剩 db / json / library / .trash。
@@ -524,6 +553,123 @@ pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
         }
     }
     moved
+}
+
+/// 统计 SQLite 文件里业务表的行数；文件不存在、损坏或还没建表都算 0。
+/// 迁移冲突时用它判断哪一份才是真正有数据的库，而不是按文件时间/newer 盲选。
+fn sqlite_user_rows(path: &Path) -> u64 {
+    if !path.is_file() {
+        return 0;
+    }
+    let Ok(conn) = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return 0;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('meta', 'sqlite_sequence')",
+    ) else {
+        return 0;
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for name in rows.flatten() {
+        let escaped = name.replace('"', "\"\"");
+        if let Ok(n) = conn.query_row(
+            &format!("SELECT count(*) FROM \"{escaped}\""),
+            [],
+            |row| row.get::<_, i64>(0),
+        ) {
+            total = total.saturating_add(n.max(0) as u64);
+        }
+    }
+    total
+}
+
+/// 把一组已知文件名从源目录搬到目标目录；任一已存在文件搬失败都返回 false。
+fn move_files(src_dir: &Path, dst_dir: &Path, names: &[&str]) -> bool {
+    if std::fs::create_dir_all(dst_dir).is_err() {
+        return false;
+    }
+    for name in names {
+        let src = src_dir.join(name);
+        if !src.exists() {
+            continue;
+        }
+        if std::fs::rename(&src, dst_dir.join(name)).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// 当前数据库为空时，从回收站的旧布局冲突目录恢复业务数据最多的那份库。
+fn recover_trashed_db_if_current_empty(data: &Path, stamp: &str, moved: &mut Vec<String>) {
+    let active_dir = data.join(DB_DIR_NAME);
+    let active = active_dir.join("autokit.db");
+    let active_rows = sqlite_user_rows(&active);
+    if active_rows > 0 {
+        return;
+    }
+    let trash = data.join(".trash");
+    let Ok(entries) = std::fs::read_dir(&trash) else {
+        return;
+    };
+    let mut candidates: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("storage-legacy-")
+        })
+        .map(|e| e.path().join(DB_DIR_NAME).join("autokit.db"))
+        .filter(|p| p.is_file())
+        .collect();
+    // 目录名带时间戳，倒序优先最新一份。
+    candidates.sort();
+    candidates.reverse();
+    let Some(candidate) = candidates
+        .into_iter()
+        .find(|p| sqlite_user_rows(p) > active_rows)
+    else {
+        return;
+    };
+    let Some(candidate_dir) = candidate.parent() else {
+        return;
+    };
+    let replaced_dir = trash.join(format!("storage-legacy-{stamp}-empty-db"));
+    if !move_files(&active_dir, &replaced_dir, DB_FILES) {
+        return;
+    }
+    let mut copied = true;
+    for name in DB_FILES {
+        let src = candidate_dir.join(name);
+        if !src.exists() {
+            continue;
+        }
+        if std::fs::create_dir_all(&active_dir).is_err()
+            || std::fs::copy(&src, active_dir.join(name)).is_err()
+        {
+            copied = false;
+            break;
+        }
+    }
+    let restored_rows = if copied { sqlite_user_rows(&active) } else { 0 };
+    if restored_rows > active_rows {
+        moved.push(format!(
+            "从回收站恢复旧数据库（{active_rows} 行 → {restored_rows} 行业务数据）"
+        ));
+        return;
+    }
+    // 恢复失败就退回原状，不留下一个半成品库。
+    for name in DB_FILES {
+        let _ = std::fs::remove_file(active_dir.join(name));
+    }
+    let _ = move_files(&replaced_dir, &active_dir, DB_FILES);
 }
 
 /// 搬一个文件：源在、目标不在才动。父目录顺手建出来。
@@ -623,6 +769,86 @@ mod tests {
         assert!(templates_dir().starts_with(json_dir()));
         assert!(checks_dir().starts_with(json_dir()));
         assert!(db_file().starts_with(db_dir()));
+    }
+
+    fn test_db(path: &Path, rows: usize) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS catalog_part (id INTEGER PRIMARY KEY)")
+            .unwrap();
+        for i in 0..rows {
+            conn.execute("INSERT INTO catalog_part (id) VALUES (?1)", [i as i64])
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn migration_keeps_nonempty_old_db_over_empty_new_db() {
+        let dir = temp_home("layout-db-conflict");
+        let data = dir.join("carre/data");
+        test_db(&data.join("autokit.db"), 3);
+        test_db(&data.join("db/autokit.db"), 0);
+
+        let moved = migrate_storage_layout_at(&dir);
+        assert!(
+            moved.iter().any(|m| m.contains("保留旧库")),
+            "迁移日志应明确记录保留了有数据的旧库：{moved:?}"
+        );
+        let conn = rusqlite::Connection::open(data.join("db/autokit.db")).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM catalog_part", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 3, "旧库数据不能被空目标库顶掉");
+        assert!(!data.join("autokit.db").exists());
+
+        let replaced = std::fs::read_dir(data.join(".trash"))
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("storage-legacy-")
+            })
+            .any(|e| e.path().join("db-replaced/autokit.db").is_file());
+        assert!(replaced, "被替换的空目标库应备份在回收站");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovers_nonempty_old_db_from_trash_when_current_db_is_empty() {
+        let dir = temp_home("layout-db-recover");
+        let data = dir.join("carre/data");
+        test_db(&data.join("db/autokit.db"), 0);
+        let legacy = data.join(".trash/storage-legacy-20261227-223057/db/autokit.db");
+        test_db(&legacy, 4);
+
+        let moved = migrate_storage_layout_at(&dir);
+        assert!(
+            moved.iter().any(|m| m.contains("从回收站恢复旧数据库")),
+            "应从回收站恢复业务库：{moved:?}"
+        );
+        let conn = rusqlite::Connection::open(data.join("db/autokit.db")).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM catalog_part", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 4, "恢复后应找回旧库数据");
+        assert!(legacy.is_file(), "回收站里的旧库副本不能删除");
+
+        let empty_backup = std::fs::read_dir(data.join(".trash"))
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("storage-legacy-")
+            })
+            .any(|e| e.path().join("autokit.db").is_file()
+                && e.file_name().to_string_lossy().contains("empty-db"));
+        assert!(empty_backup, "恢复前的空库应单独备份");
+        assert!(migrate_storage_layout_at(&dir).is_empty(), "恢复后再跑应幂等");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
