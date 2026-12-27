@@ -72,7 +72,7 @@ jobs:
           echo "依赖方向正确 ✓"
       - name: "core 源码里不许出现 tauri:: 调用"
         run: |
-          hits=$(grep -rn 'tauri::' crates/carre-core/src crates/carre-core/tests || true)
+          hits=$(grep -rn 'tauri::' crates/carre-core/src crates/carre-core/tests | grep -vE ':[0-9]+:[[:space:]]*//' || true)
           if [ -n "$hits" ]; then
             echo "::error::core 源码引用了 tauri，应下沉到 command 层或改成纯函数"
             echo "$hits"
