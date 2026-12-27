@@ -704,7 +704,7 @@ onMounted(async () => {
                   {{ license?.hint }}
                 </el-tag>
               </div>
-              <SettingRow label="注册码" block desc="粘贴新的注册码后点击保存即可更新授权信息">
+              <SettingRow v-if="!license?.ok" label="注册码" block desc="粘贴新的注册码后点击保存即可更新授权信息">
                 <div class="row-line" data-readonly-allow>
                   <el-input v-model="licenseInput" class="mono license-input" placeholder="粘贴注册码" />
                   <el-button type="primary" @click="doSaveLicense">保存注册码</el-button>
