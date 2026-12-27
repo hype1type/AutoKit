@@ -820,12 +820,33 @@ html.is-android .fn-main.with-panel .fn-film {
 }
 
 /* 方案 B：原理图子视图胶囊在顶部占一行，功能接口图自己的工具条 / 图例 / 面板整体下移 */
+html.is-android .fn-scroll {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+html.is-android .fn-scroll.dragging {
+  cursor: grabbing;
+}
 html.is-android .fn-scroll-inner {
-  /* 外层子视图胶囊 + 功能图工具条 + 图例三行都要让出来；底部胶片已收起，只留少量边距 */
-  padding: 132px 24px 28px;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
 }
 html.is-android .fn-scroll.with-panel .fn-scroll-inner {
-  padding-right: 24px;
+  padding: 0;
+}
+html.is-android .fn-paper-col {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 html.is-android .fn-legend {
   top: 104px;

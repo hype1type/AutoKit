@@ -44,10 +44,12 @@ import ConnectionPanel from '../components/harness/ConnectionPanel.vue'
 import ConnectorDialog from '../components/harness/ConnectorDialog.vue'
 import ConnectorNav from '../components/harness/ConnectorNav.vue'
 import GroupPanel from '../components/harness/GroupPanel.vue'
+import HarnessConnectorStrip from '../components/harness/HarnessConnectorStrip.vue'
 import HarnessHead from '../components/harness/HarnessHead.vue'
 import HarnessHistoryDialog from '../components/harness/HarnessHistoryDialog.vue'
 import HarnessInspector from '../components/harness/HarnessInspector.vue'
 import HarnessNav from '../components/harness/HarnessNav.vue'
+import HarnessTabletSheets from '../components/harness/HarnessTabletSheets.vue'
 import HarnessTabs from '../components/harness/HarnessTabs.vue'
 import PinTable from '../components/harness/PinTable.vue'
 import PinTableView from '../components/harness/PinTableView.vue'
@@ -63,6 +65,7 @@ import { useWireTable } from '../composables/useWireTable'
 import { writeTextFile } from '../api/system'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { impactMessage, needsImpactConfirm } from '../ui/harnessImpact'
+import { harnessScore, harnessTodos } from '../ui/harnessScore'
 import { metersText } from '../ui/harnessWire'
 import { signalUsageOf } from '../ui/signalRules'
 import { isAndroidClient } from '../ui/platform'
@@ -71,6 +74,11 @@ import { useAppStore } from '../stores/app'
 const app = useAppStore()
 /** Android 单窗口：没有 multiWindow 能力时不显示 / 不执行独立窗口入口。 */
 const allowMultiWindow = computed(() => app.capabilities?.multiWindow !== false)
+/**
+ * 方案 A：平板端不再常驻三栏，而是单栏详情 + 按需浮层（线束清单 / 接插件管理 / 检查器）。
+ * 桌面端仍是左清单 + 详情 + 右检查器的三栏工作台。
+ */
+const tablet = isAndroidClient()
 
 const rows = ref<HarnessRow[]>([])
 /** 打开着的那条线束（草稿；`baseline` 是它的原样，用来判断有没有改动）。 */
@@ -140,8 +148,48 @@ const editIndex = ref(-1)
 const showConnector = ref(false)
 /** 整束版本历史弹窗。 */
 const showHistory = ref(false)
-/** 检查器收起（把 304px 还给表格）；展开入口是右边缘那条窄轨。Android 默认收起。 */
-const inspFold = ref(isAndroidClient())
+/** 桌面端检查器收起（把右栏宽度还给表格）；展开入口是右边缘那条窄轨。 */
+const inspFold = ref(false)
+/** 平板端按需浮层：同一时刻只开一个，点击空白处全部收起。 */
+const navOpen = ref(false)
+const inspOpen = ref(false)
+const connManageOpen = ref(false)
+
+function closeOverlays(): void {
+  navOpen.value = false
+  inspOpen.value = false
+  connManageOpen.value = false
+}
+
+function openNav(): void {
+  inspOpen.value = false
+  connManageOpen.value = false
+  navOpen.value = true
+}
+
+function openInspect(): void {
+  navOpen.value = false
+  connManageOpen.value = false
+  inspOpen.value = true
+}
+
+function openConnManage(): void {
+  navOpen.value = false
+  inspOpen.value = false
+  connManageOpen.value = true
+}
+
+/** 浮层里切分区：切完收起检查器，让内容直接露出来。 */
+function goTabFromSheet(id: string): void {
+  tab.value = id
+  inspOpen.value = false
+}
+
+/** 检查器里的历史入口：先收起浮层，避免历史弹窗和浮层叠在一起。 */
+function openHistory(): void {
+  inspOpen.value = false
+  showHistory.value = true
+}
 
 /** 检查器右栏那几条历史摘要（完整列表 / 对比 / 恢复在弹窗里）。 */
 const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory.value)
@@ -239,6 +287,28 @@ const headStats = computed(() => ({
   wires: wires.stats.value?.total ?? wires.rows.value.length,
   meters: metersText(bom.value?.wireLengthMm ?? 0)
 }))
+
+/**
+ * 平板页头第二行的完成度胶囊。
+ *
+ * 与检查器 / 完成度页完全同一份口径（`harnessScore` 四项均值 + `harnessTodos`），
+ * 这里只是提前算好给页头用，不另写一套判定。
+ */
+const headScore = computed(() => {
+  const doc = draft.value
+  if (!doc) return { pct: 0, todos: 0 }
+  const extra = {
+    pins: pinCount.value,
+    matesOpen: mateSummary.value.open,
+    matesTotal: mateSummary.value.total,
+    treeNodes: treeSummary.value.nodes,
+    treeConnectors: doc.connectors.length
+  }
+  return {
+    pct: harnessScore(doc.progress, wires.stats.value, extra).pct,
+    todos: harnessTodos(doc.progress, wires.stats.value, extra).length + (bom.value?.gaps.length ?? 0)
+  }
+})
 
 /**
  * 标签条的计数与角标色。
@@ -346,6 +416,7 @@ async function open(id: string): Promise<void> {
     baseline.value = JSON.stringify(doc)
     activeIndex.value = doc.connectors.length ? 0 : -1
     pinEditing.value = false
+    closeOverlays()
     // 并行取：这五项各自 try/catch，互不依赖，串行等只是白等一圈 IPC
     await Promise.all([loadPins(), loadWires(), loadGroups(), loadBom(), history.load()])
     // 子面板（走向 / 配对 / 线组）靠 `harnessId` 变化或挂载时自己读盘，
@@ -544,6 +615,7 @@ async function remove(): Promise<void> {
     baseline.value = ''
     pinSet.value = null
     activeIndex.value = -1
+    closeOverlays()
     wires.load([], [], null, [])
     bom.value = null
     history.clear()
@@ -674,6 +746,26 @@ async function pickConnector(index: number): Promise<void> {
   pinEditing.value = false
   activeIndex.value = index
   await loadPins()
+}
+
+async function openFromDrawer(id: string): Promise<void> {
+  navOpen.value = false
+  await open(id)
+}
+
+async function createdFromDrawer(id: string): Promise<void> {
+  navOpen.value = false
+  await created(id)
+}
+
+async function pickFromConnManage(index: number): Promise<void> {
+  connManageOpen.value = false
+  await pickConnector(index)
+}
+
+function editFromConnManage(index: number): void {
+  connManageOpen.value = false
+  openConnector(index)
 }
 
 /**
@@ -930,9 +1022,10 @@ watch(
 </script>
 
 <template>
-  <div class="view">
+  <div class="view" :class="{ tablet }">
     <div class="body">
       <HarnessNav
+        v-if="!tablet"
         :rows="rows"
         :active-id="draft?.id ?? ''"
         @open="open"
@@ -947,16 +1040,30 @@ watch(
             :dirty="docDirty"
             :busy="busy"
             :stats="headStats"
+            :tablet="tablet"
+            :score="headScore"
             @save="saveDoc"
             @remove="remove"
-            @history="showHistory = true"
+            @history="openHistory"
+            @nav="openNav"
+            @inspect="openInspect"
           />
 
           <HarnessTabs :tabs="tabs" :active="tab" @pick="tab = $event" />
 
           <div class="tabbody">
-            <div v-show="tab === 'pins'" class="tabpanel pins">
+            <div v-show="tab === 'pins'" class="tabpanel pins" :class="{ 'pins-tablet': tablet }">
+              <!-- 平板：接插件目录压成横向胶囊条，宽度还给孔位表；新增 / 编辑 / 删除进「管理」浮层 -->
+              <HarnessConnectorStrip
+                v-if="tablet"
+                :connectors="draft.connectors"
+                :active="activeIndex"
+                @pick="pickConnector"
+                @manage="openConnManage"
+              />
+
               <ConnectorNav
+                v-if="!tablet"
                 :connectors="draft.connectors"
                 :active="activeIndex"
                 :housings="housings"
@@ -1109,12 +1216,63 @@ watch(
           </div>
         </template>
 
-        <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
+        <template v-else>
+          <div v-if="tablet" class="empty-tablet">
+            <el-empty description="打开线束清单，选一条或新建一条" :image-size="80" />
+            <button type="button" class="empty-action" @click="openNav">打开线束清单</button>
+          </div>
+          <el-empty v-else description="左边选一条线束，或者新建一条" :image-size="80" />
+        </template>
+
+        <!-- 平板按需浮层（方案 A）：不遮整屏蒙层，只放一层点击空白收起的透明层 -->
+        <div
+          v-if="tablet && (navOpen || inspOpen || connManageOpen)"
+          class="pop-catch"
+          @click="closeOverlays"
+        />
+
+        <HarnessTabletSheets
+          v-if="tablet"
+          :rows="rows"
+          :active-id="draft?.id ?? ''"
+          :connectors="draft?.connectors ?? []"
+          :active="activeIndex"
+          :housings="housings"
+          :pin-sets="draft?.pins ?? []"
+          :nav-open="navOpen"
+          :conn-open="connManageOpen && !!draft"
+          @close="closeOverlays"
+          @refresh="loadList"
+          @open="openFromDrawer"
+          @created="createdFromDrawer"
+          @pick="pickFromConnManage"
+          @add="addConnector"
+          @remove="removeConnector"
+          @edit="editFromConnManage"
+        />
+
+        <HarnessInspector
+          v-if="tablet && draft && inspOpen"
+          sheet
+          :doc="draft"
+          :stats="headStats"
+          :tabs="tabs"
+          :active-tab="tab"
+          :wires="wires.stats.value"
+          :tree="treeSummary"
+          :mates="mateSummary"
+          :bom="bom"
+          :history="history.entries.value"
+          :history-loading="history.loading.value"
+          @goto="goTabFromSheet"
+          @history="openHistory"
+          @close="inspOpen = false"
+        />
       </section>
 
-      <!-- 第三栏：线束检查器（方案 B）。收起后留一条窄轨，随时展开 -->
+      <!-- 桌面端第三栏：线束检查器（方案 A 仍保留三栏，收起是独立圆角窄轨） -->
       <HarnessInspector
-        v-if="draft"
+        v-if="!tablet && draft"
         v-model:folded="inspFold"
         :doc="draft"
         :stats="headStats"
@@ -1127,7 +1285,7 @@ watch(
         :history="history.entries.value"
         :history-loading="history.loading.value"
         @goto="goTab"
-        @history="showHistory = true"
+        @history="openHistory"
       />
     </div>
 
@@ -1155,23 +1313,28 @@ watch(
 </template>
 
 <style scoped>
+/*
+ * 方案 A · 清爽工作台
+ * 桌面：保留三栏（左清单卡片 + 中央详情卡片 + 右检查器卡片），卡片之间露出工作区底色；
+ * 平板：单栏详情铺满宽度，线束清单 / 接插件管理 / 检查器都改成卡片内按需浮层。
+ */
 .view {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  padding: 8px 10px;
+  gap: var(--space-3);
+  background: var(--color-bg);
+  box-sizing: border-box;
 }
 
-/*
- * 整页铺满，不再垫 8px 灰底 + 两张圆角卡片。
- *
- * 这一页是「左目录 + 表」的工作台：卡片边框会把本来就不宽的表再压掉两层边距，
- * 而且六个分区里每个都在卡片里再画一张表 —— 三层边框。改成左目录一条竖线到底。
- */
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
 }
 
 .pane {
@@ -1180,15 +1343,21 @@ watch(
   min-height: 0;
 }
 
-/* 这两个类靠父的 scoped 样式生效：`ListPane` 的根节点带着父的 data-v */
-.list-pane {
-  border-right: 1px solid var(--border);
+/* 桌面端接插件目录：贴在详情卡片左侧，保留细分隔线，不再自己套一层圆角 */
+.cnav {
+  background: var(--color-surface-subtle);
+  border-right: 1px solid var(--color-border-subtle);
 }
 
 .detail-pane {
+  position: relative;
   flex: 1;
   min-width: 0;
-  background: var(--panel);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 /*
@@ -1215,6 +1384,11 @@ watch(
   flex-direction: row;
 }
 
+/* 平板：接插件横条在上、孔位表在下，目录宽度全还给表 */
+.tabpanel.pins-tablet {
+  flex-direction: column;
+}
+
 /* 左：接插件目录（可收起）；右：孔位表（默认只读，编辑入口在只读页右上） */
 .pin-pane {
   flex: 1;
@@ -1222,5 +1396,37 @@ watch(
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* 平板按需浮层的透明点击层：清单 / 接插件管理 / 检查器共用，其余浮层样式在各自组件 */
+.pop-catch {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+/* ── 平板空态：没有常驻清单时，给一个明确的打开入口 ─────────────────── */
+.empty-tablet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px;
+}
+
+.empty-action {
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
 }
 </style>

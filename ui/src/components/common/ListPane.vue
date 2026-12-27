@@ -40,14 +40,19 @@ const props = withDefaults(
      * 这条键 —— 两个都收 `Ctrl+B` 会连着把两块都收掉，看着像界面崩了。
      */
     hotkey?: boolean
+    /**
+     * 嵌进浮层（抽屉 / 管理面板）时用：不画目录头、不显示收起按钮，也不读
+     * `paneFolded` —— 抽屉里必须是完整列表，不能因为主界面曾经收起就只剩一条窄轨。
+     */
+    embedded?: boolean
   }>(),
-  { count: undefined, note: undefined, foldWidth: 26, hotkey: true }
+  { count: undefined, note: undefined, foldWidth: 26, hotkey: true, embedded: false }
 )
 
 const app = useAppStore()
 const android = isAndroidClient()
 
-const folded = computed(() => app.paneFolded[props.toolId] === true)
+const folded = computed(() => !props.embedded && app.paneFolded[props.toolId] === true)
 /** 平板竖条要能一指按住，26px 太细，Android 至少留 44px。 */
 const foldedWidth = computed(() => (android ? Math.max(props.foldWidth, 44) : props.foldWidth))
 const style = computed(() =>
@@ -59,11 +64,11 @@ function toggle() {
 }
 
 // 和数据页条目栏同一条键：Ctrl+B 收 / 展「当前页的左侧目录」
-useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }] : []))
+useHotkeys(() => (props.hotkey && !props.embedded ? [{ key: 'b', ctrl: true, inEditable: true, handler: toggle }] : []))
 </script>
 
 <template>
-  <section class="pane list-pane" :class="{ folded }" :style="style">
+  <section class="pane list-pane" :class="{ folded, embedded }" :style="style">
     <!-- 收起态：竖排的标题 + 条数，点哪儿都能展开 -->
     <button
       v-if="folded"
@@ -78,7 +83,7 @@ useHotkeys(() => (props.hotkey ? [{ key: 'b', ctrl: true, inEditable: true, hand
     </button>
 
     <template v-else>
-      <header class="pane-head">
+      <header v-if="!embedded" class="pane-head">
         <span class="pane-title">{{ title }}</span>
         <span v-if="note" class="note">{{ note }}</span>
         <span v-else-if="count !== undefined" class="count">{{ count }}</span>

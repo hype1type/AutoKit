@@ -114,6 +114,16 @@
   cursor: default;
 }
 
+.pw-topbtn.discard {
+  color: var(--pw-warn);
+  border-color: var(--pw-warn-border);
+}
+
+.pw-topbtn.discard:hover:not(:disabled) {
+  background: var(--pw-warn-soft);
+  border-color: var(--pw-warn);
+}
+
 .pw-topbtn.primary {
   background: var(--pw-accent);
   border-color: var(--pw-accent);

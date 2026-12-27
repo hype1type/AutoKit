@@ -31,6 +31,8 @@ const props = defineProps<{
   housings: PartRow[]
   /** 全部孔位表（`draft.pins`）：目录上用来看「这个头填了几孔」。 */
   pinSets?: PinSetRow[]
+  /** 放进平板端「管理接插件」浮层：不画目录头，也不沿用主界面折叠状态。 */
+  embedded?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -106,10 +108,12 @@ function add(): void {
 <template>
   <ListPane
     class="cnav"
+    :class="{ embedded }"
     tool-id="harness.connector"
     title="接插件"
     :count="connectors.length"
     :hotkey="false"
+    :embedded="embedded"
   >
     <div class="list">
       <div
@@ -217,6 +221,13 @@ function add(): void {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+/* 平板管理浮层里：占满抽屉宽度，去掉自身的栏宽与底色 */
+.cnav.embedded {
+  flex: 1;
+  width: 100%;
+  background: transparent;
 }
 
 .list {

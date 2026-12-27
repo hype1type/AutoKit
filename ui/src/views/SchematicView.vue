@@ -665,7 +665,6 @@ watch(
         >{{ item.label }}</button>
       </div>
       <span class="hint">{{ hintText }}</span>
-      <SchematicSearch v-if="section === 'wire' && !android" :entries="searchEntries" @pick="onSearchPick" />
       <template v-if="section === 'wire' && doc && !app.boardFullscreen && !android">
         <button
           type="button"
@@ -689,6 +688,7 @@ watch(
         </button>
       </template>
       <span class="fill" />
+      <SchematicSearch v-if="section === 'wire' && !android" :entries="searchEntries" @pick="onSearchPick" />
       <div id="drawing-topbar-actions" class="tp-actions">
         <template v-if="android && section === 'wire' && doc && !app.boardFullscreen">
           <button

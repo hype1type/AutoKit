@@ -12,6 +12,7 @@
  * 纯展示：只发 `goto`（切分区）、`history`（开历史弹窗）、`collapse`（收起，把宽度还给表格）。
  */
 import { computed } from 'vue'
+import { Close } from '@element-plus/icons-vue'
 
 import type {
   BomRow,
@@ -36,12 +37,16 @@ const props = defineProps<{
   historyLoading?: boolean
   /** 收起成右边缘的一条窄轨（`v-model:folded`）。 */
   folded?: boolean
+  /** 平板端按需浮层（方案 A）：忽略 folded，右上角是关闭按钮，由父组件绝对定位。 */
+  sheet?: boolean
 }>()
 
 const emit = defineEmits<{
   goto: [tab: string]
   history: []
   'update:folded': [boolean]
+  /** 浮层关闭（平板端）。 */
+  close: []
 }>()
 
 const extra = computed(() => ({
@@ -95,20 +100,36 @@ function historyText(item: HarnessVersionInfo): string {
 
 <template>
   <!-- 收起后是贴着右边缘的一条窄轨：点一下展开（表头 / 标签条不被它占到） -->
-  <button
-    v-if="folded"
-    type="button"
-    class="rail"
-    title="展开线束检查器"
-    @click="emit('update:folded', false)"
-  >
-    « 检查器
-  </button>
-  <aside v-else class="insp" aria-label="线束检查器">
+  <template v-if="folded && !sheet">
+    <button
+      type="button"
+      class="rail"
+      title="展开线束检查器"
+      @click="emit('update:folded', false)"
+    >
+      « 检查器
+    </button>
+  </template>
+  <aside v-else class="insp" :class="{ sheet }" aria-label="线束检查器">
     <div class="insp-head">
       <span class="t">线束检查器</span>
       <span class="code mono">{{ doc.code || '新线束' }}</span>
-      <button type="button" class="fold" title="收起检查器（表格变宽）" @click="emit('update:folded', true)">
+      <button
+        v-if="sheet"
+        type="button"
+        class="fold"
+        title="关闭检查器"
+        @click="emit('close')"
+      >
+        <el-icon><Close /></el-icon>
+      </button>
+      <button
+        v-else
+        type="button"
+        class="fold"
+        title="收起检查器（表格变宽）"
+        @click="emit('update:folded', true)"
+      >
         »
       </button>
     </div>
@@ -221,25 +242,29 @@ function historyText(item: HarnessVersionInfo): string {
 <style scoped>
 .insp {
   flex: none;
-  width: 304px;
+  width: 276px;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--color-surface);
-  border-left: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
-/* 收起后的窄轨：竖排文字，整条可点 */
+/* 收起后的窄轨：独立的圆角卡片，竖排文字，整条可点 */
 .rail {
   flex: none;
-  width: 26px;
+  width: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 0;
-  border-left: 1px solid var(--color-border);
-  background: var(--color-toolbar);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text-muted);
   font: inherit;
   font-size: var(--font-size-sm);
@@ -275,13 +300,16 @@ function historyText(item: HarnessVersionInfo): string {
 
 .fold {
   margin-left: auto;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
-  font-size: 15px;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -549,6 +577,31 @@ function historyText(item: HarnessVersionInfo): string {
   border-color: var(--color-border-strong);
 }
 
+/* 平板端：从页头完成度胶囊打开的右侧浮层（方案 A），不再常驻挤占表格宽度 */
+.insp.sheet {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 36;
+  width: min(86%, 366px);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-lg);
+}
+
+.insp.sheet .insp-head {
+  height: 48px;
+  padding: 0 8px 0 16px;
+}
+
+.insp.sheet .fold {
+  width: 36px;
+  height: 36px;
+  font-size: var(--font-size-lg);
+  background: var(--color-surface-subtle);
+}
+
 /* Android 平板：检查器打开时浮在右侧，不再把孔位表挤窄；收起态给 44px 把手。 */
 html.is-android .rail {
   width: 44px;
@@ -566,6 +619,19 @@ html.is-android .insp {
   width: min(84vw, 340px);
   border-left: 1px solid var(--color-border);
   box-shadow: var(--shadow-overlay);
+}
+
+/* 方案 A 的检查器浮层挂在详情卡片内部：覆盖上面的旧 fixed 位置，跟随卡片留边 */
+html.is-android .insp.sheet {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 36;
+  width: min(86%, 366px);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lg);
 }
 
 html.is-android .insp-head {

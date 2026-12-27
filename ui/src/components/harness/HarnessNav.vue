@@ -23,6 +23,8 @@ const props = defineProps<{
   rows: HarnessRow[]
   /** 当前打开的那条（高亮用）。 */
   activeId: string
+  /** 放进平板端浮层抽屉：去掉自己的目录头与收起逻辑，铺满抽屉内容区。 */
+  drawer?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -95,7 +97,14 @@ async function create(): Promise<void> {
 </script>
 
 <template>
-  <ListPane class="nav" tool-id="harness" title="线束" :count="props.rows.length">
+  <ListPane
+    class="nav"
+    :class="{ drawer }"
+    tool-id="harness"
+    title="线束"
+    :count="props.rows.length"
+    :embedded="drawer"
+  >
     <template #actions>
       <button type="button" class="icon-btn" title="重新读清单" @click="emit('refresh')">
         <el-icon><Refresh /></el-icon>
@@ -169,7 +178,22 @@ async function create(): Promise<void> {
 .nav {
   width: 236px;
   flex: none;
-  background: var(--sheet-bg);
+  /* 方案 A：左栏是一张独立圆角卡片，浮在工作区底色上 */
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.nav.drawer {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .icon-btn {

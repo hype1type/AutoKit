@@ -14,7 +14,7 @@
  * 本地编辑副本只有这一份（`fuses` / `grounds` / `boxes`），子组件全部只 emit；
  * 行内显示的负载 / 超载 / 上游链由 `localFuseUse` 在本地行上重算，不等存盘。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 
 import {
@@ -39,7 +39,8 @@ import PowerList from '../components/power/PowerList.vue'
 import PowerNav from '../components/power/PowerNav.vue'
 import PowerSlotBoard from '../components/power/PowerSlotBoard.vue'
 import { useAppStore } from '../stores/app'
-import { confirmAction, toastError, toastOk } from '../ui/feedback'
+import { askSaveChanges, confirmAction, toastError, toastOk } from '../ui/feedback'
+import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import {
   duplicateCodes,
   duplicateSlotKeys,
@@ -317,17 +318,55 @@ function onWiresSaved(saved: LogicalWireRow[]): void {
   toastOk('显式逻辑导线已保存')
 }
 
-async function save(): Promise<void> {
-  if (busy.value) return
+async function save(): Promise<boolean> {
+  if (busy.value) return false
   busy.value = true
   try {
     apply(await saveHarnessPower(fuses.value, grounds.value, boxes.value))
     toastOk('电源分配已保存')
+    return true
   } catch (err) {
     toastError(err, '保存电源分配')
+    return false
   } finally {
     busy.value = false
   }
+}
+
+/** 放弃草稿：用最近一次读到的 `doc` 重填三份表（不重新请求后端）。 */
+async function discard(): Promise<void> {
+  if (busy.value || !dirty.value) return
+  const ok = await confirmAction('放弃当前所有未保存的改动，恢复到最近一次保存的内容？', {
+    title: '放弃修改',
+    danger: true,
+    confirmText: '放弃修改'
+  })
+  if (!ok) return
+  if (doc.value) apply(doc.value)
+  else await load()
+  toastOk('已放弃未保存的改动')
+}
+
+/** 刷新按钮：有草稿时先问「保存 / 不保存 / 取消」，不能直接覆盖。 */
+async function refresh(): Promise<void> {
+  if (busy.value) return
+  if (dirty.value) {
+    const choice = await askSaveChanges('刷新')
+    if (choice === 'cancel') return
+    if (choice === 'save') {
+      await save()
+      return
+    }
+  }
+  await load()
+}
+
+/** 离开本页（切工具 / 切项目 / 点成员跳线束）之前先把草稿处理掉。 */
+async function leaveGuard(): Promise<boolean> {
+  if (!dirty.value) return true
+  const choice = await askSaveChanges('离开')
+  if (choice === 'save') return save()
+  return choice === 'discard'
 }
 
 function selectTab(next: PowerTab): void {
@@ -586,8 +625,13 @@ async function applyPowerNav(): Promise<void> {
 }
 
 onMounted(async () => {
+  setLeaveGuard(leaveGuard)
   await load()
   await applyPowerNav()
+})
+
+onBeforeUnmount(() => {
+  clearLeaveGuard(leaveGuard)
 })
 </script>
 
@@ -601,10 +645,17 @@ onMounted(async () => {
       </div>
       <span class="fill" />
       <button type="button" class="pw-topbtn" :disabled="busy" @click="openWireDialog">显式逻辑导线</button>
-      <button type="button" class="pw-topbtn" :disabled="busy" @click="load">
+      <button type="button" class="pw-topbtn" :disabled="busy" @click="refresh">
         <el-icon :class="{ spinning: busy }"><Refresh /></el-icon>
         <span>刷新</span>
       </button>
+      <button
+        type="button"
+        class="pw-topbtn discard"
+        :disabled="busy || !dirty"
+        title="放弃未保存的改动，恢复上次保存的内容"
+        @click="discard"
+      >放弃修改</button>
       <button type="button" class="pw-topbtn primary" :disabled="busy" @click="save">保存</button>
     </div>
 

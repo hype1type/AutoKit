@@ -190,9 +190,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .ss-root {
   position: relative;
-  flex: 1 1 280px;
+  flex: 0 1 360px;
   max-width: 480px;
-  min-width: 220px;
+  min-width: 200px;
 }
 .ss-box {
   display: flex;
@@ -257,7 +257,8 @@ onBeforeUnmount(() => {
 .ss-panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
+  left: auto;
   width: 560px;
   max-width: min(560px, calc(100vw - 32px));
   max-height: min(440px, calc(100vh - 120px));

@@ -204,29 +204,6 @@ function toggleMore(): void {
     </div>
   </template>
   <div v-else class="canvas-toolbar">
-    <div class="search-box">
-      <span class="search-ico" aria-hidden="true">⌕</span>
-      <input
-        v-model="query"
-        class="search-input"
-        type="search"
-        placeholder="当前图内筛选线号 / 孔号 / 端子代号…"
-        aria-label="搜索当前回路图"
-      />
-    </div>
-    <select class="kind-select" :value="filters.kind" aria-label="按信号类型筛选" @change="setKind">
-      <option v-for="opt in kindOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-    </select>
-    <button
-      class="tool-btn toggle"
-      :class="{ active: filters.issueOnly }"
-      type="button"
-      :disabled="issueTotal === 0"
-      @click="toggleIssues"
-    >
-      仅看问题 <span v-if="issueTotal > 0" class="badge">{{ issueTotal }}</span>
-    </button>
-    <button v-if="filtersActive" class="tool-btn ghost" type="button" @click="emit('clear')">清除筛选</button>
     <span class="spacer" />
     <div class="zoom-group">
       <button class="tool-btn icon" type="button" title="缩小（-）" aria-label="缩小" @click="emit('zoom-out')">−</button>
@@ -237,6 +214,31 @@ function toggleMore(): void {
     </div>
     <button class="tool-btn" type="button" :disabled="exporting" @click="emit('export-svg')">导出 SVG</button>
     <button class="tool-btn primary" type="button" :disabled="exporting" @click="emit('export-png')">导出 PNG</button>
+    <div class="filter-group" role="search" aria-label="接线图筛选">
+      <select class="kind-select" :value="filters.kind" aria-label="按信号类型筛选" @change="setKind">
+        <option v-for="opt in kindOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+      </select>
+      <div class="search-box">
+        <span class="search-ico" aria-hidden="true">⌕</span>
+        <input
+          v-model="query"
+          class="search-input"
+          type="search"
+          placeholder="当前图内筛选线号 / 孔号 / 端子代号…"
+          aria-label="搜索当前回路图"
+        />
+      </div>
+      <button
+        class="tool-btn toggle"
+        :class="{ active: filters.issueOnly }"
+        type="button"
+        :disabled="issueTotal === 0"
+        @click="toggleIssues"
+      >
+        仅看问题 <span v-if="issueTotal > 0" class="badge">{{ issueTotal }}</span>
+      </button>
+      <button v-if="filtersActive" class="tool-btn ghost" type="button" @click="emit('clear')">清除筛选</button>
+    </div>
   </div>
 </template>
 
@@ -259,9 +261,16 @@ function toggleMore(): void {
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--panel);
-  min-width: 190px;
-  flex: 1 1 220px;
+  min-width: 170px;
+  flex: 0 1 250px;
   max-width: 320px;
+}
+.filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .search-ico {
   color: var(--muted);
@@ -395,7 +404,7 @@ html.is-android .canvas-toolbar.is-touch .ct-float-top {
   top: 10px;
   left: 68px;
   right: 68px;
-  justify-content: flex-start;
+  justify-content: flex-end;
 }
 html.is-android .canvas-toolbar.is-touch .ct-float-dock {
   position: absolute;

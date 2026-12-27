@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   saveHarnessPower: vi.fn(),
   listDevices: vi.fn(async (): Promise<DeviceRow[]> => []),
   confirmAction: vi.fn(),
+  askSaveChanges: vi.fn(),
   toastOk: vi.fn(),
   toastError: vi.fn(),
   requestNav: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('../src/api/harness', () => ({
 }))
 vi.mock('../src/ui/feedback', () => ({
   confirmAction: mocks.confirmAction,
+  askSaveChanges: mocks.askSaveChanges,
   toastOk: mocks.toastOk,
   toastError: mocks.toastError
 }))
@@ -44,6 +46,7 @@ vi.mock('../src/stores/app', () => ({
 }))
 
 import PowerView from '../src/views/PowerView.vue'
+import { askLeave } from '../src/ui/leaveGuard'
 
 function doc(over: Partial<PowerDoc> = {}): PowerDoc {
   return {
@@ -127,6 +130,7 @@ beforeEach(() => {
   mocks.saveHarnessPower.mockResolvedValue(doc())
   mocks.listDevices.mockResolvedValue([])
   mocks.confirmAction.mockResolvedValue(true)
+  mocks.askSaveChanges.mockResolvedValue('cancel')
 })
 
 describe('电源分配页（方案 A）', () => {
@@ -300,6 +304,59 @@ describe('电源分配页（方案 A）', () => {
     expect(wrapper.text()).not.toContain('超过额定 10 A')
     expect(wrapper.text()).toContain('12 A / 15 A')
     expect(wrapper.text()).toContain('有未保存的改动')
+    wrapper.unmount()
+  })
+
+  it('放弃修改恢复上次保存的内容；放弃前先确认，取消则保留草稿', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const ratingInput = () => wrapper.find('.pw-form input[placeholder="空 = 没填"]')
+    const discard = () => wrapper.findAll('button').find((item) => item.text() === '放弃修改')!
+
+    expect((discard().element as HTMLButtonElement).disabled).toBe(true)
+    await ratingInput().setValue('15')
+    await flushPromises()
+    expect(wrapper.text()).toContain('有未保存的改动')
+    expect((discard().element as HTMLButtonElement).disabled).toBe(false)
+
+    mocks.confirmAction.mockResolvedValueOnce(false)
+    await discard().trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('有未保存的改动')
+    expect((ratingInput().element as HTMLInputElement).value).toBe('15')
+
+    mocks.confirmAction.mockResolvedValueOnce(true)
+    await discard().trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('有未保存的改动')
+    expect((ratingInput().element as HTMLInputElement).value).toBe('10')
+    wrapper.unmount()
+  })
+
+  it('有未保存改动时离开 / 刷新都先问：取消不走、不保存放行、保存后放行', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('.pw-form input[placeholder="空 = 没填"]').setValue('15')
+    await flushPromises()
+
+    mocks.askSaveChanges.mockResolvedValueOnce('cancel')
+    expect(await askLeave()).toBe(false)
+
+    mocks.askSaveChanges.mockResolvedValueOnce('discard')
+    expect(await askLeave()).toBe(true)
+
+    mocks.askSaveChanges.mockResolvedValueOnce('cancel')
+    const before = mocks.harnessPower.mock.calls.length
+    const refresh = wrapper.findAll('button').find((item) => item.text().includes('刷新'))!
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(mocks.harnessPower.mock.calls.length).toBe(before)
+
+    mocks.saveHarnessPower.mockClear()
+    mocks.askSaveChanges.mockResolvedValueOnce('save')
+    expect(await askLeave()).toBe(true)
+    expect(mocks.saveHarnessPower).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('有未保存的改动')
     wrapper.unmount()
   })
 

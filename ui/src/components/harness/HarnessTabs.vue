@@ -7,8 +7,8 @@
  * Element Plus 的标签只收一段文字，塞不进这个语义；而计数是「哪里要看一眼」
  * 的唯一指示灯，不能省。
  *
- * 条高 35px、选中只加一条 2px 下划线：标签是目录，不是工具栏，视线最终要落在
- * 下面的表上（`el-tabs` 默认 40px + 主题色粗条，像一排按钮）。
+ * 条高 44px、选中是一颗浅色胶囊（方案 A）：标签是目录，不是工具栏，视线最终要落在
+ * 下面的表上；胶囊只做轻量分组提示，不抢主按钮的视觉权重。
  */
 defineProps<{
   tabs: { id: string; label: string; count: number | null; tone: string; hint?: string }[]
@@ -36,14 +36,15 @@ const emit = defineEmits<{ pick: [id: string] }>()
 </template>
 
 <style scoped>
+/* 方案 A：胶囊式分区标签（保留计数角标语义），选中整颗浅色底，不再只画下划线 */
 .tabs {
-  flex: 0 0 35px;
+  flex: 0 0 44px;
   display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
   /* 分区变多后窄窗口里横向滚动，而不是把标签挤成两行字或裁掉 */
   overflow-x: auto;
   overflow-y: hidden;
@@ -57,52 +58,50 @@ const emit = defineEmits<{ pick: [id: string] }>()
 .tab {
   position: relative;
   flex: 0 0 auto;
+  height: 32px;
   white-space: nowrap;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
+  padding: 0 11px;
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
   font: inherit;
   font-size: var(--font-size-md);
-  color: var(--muted);
+  color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .tab:hover {
-  color: var(--text);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 
 .tab.active {
-  color: var(--text);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
   font-weight: var(--font-weight-semibold);
 }
 
-.tab.active::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: var(--radius-micro) var(--radius-micro) 0 0;
-  background: var(--accent);
-}
-
 .cnt {
-  min-width: 16px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: var(--radius-control);
-  background: var(--row-hover);
-  color: var(--muted);
+  min-width: 17px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-style: normal;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-variant-numeric: tabular-nums;
+}
+
+.tab.active .cnt {
+  background: var(--color-surface);
+  color: var(--color-accent-soft-fg);
 }
 
 /* 角标是「哪里有事」的指示灯：黄 = 缺东西但存得下，红 = 挡事 */
@@ -117,12 +116,14 @@ const emit = defineEmits<{ pick: [id: string] }>()
 }
 
 html.is-android .tabs {
-  flex-basis: 44px;
-  padding: 0 6px;
+  flex-basis: 48px;
+  padding: 0 8px;
+  gap: 3px;
 }
 
 html.is-android .tab {
-  padding: 0 13px;
+  height: 36px;
+  padding: 0 12px;
   font-size: var(--font-size-md);
 }
 </style>

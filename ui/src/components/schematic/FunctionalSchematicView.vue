@@ -19,6 +19,7 @@ import {
 import { schematicPalette } from '../../ui/schematicStyle'
 import { toastError, toastOk } from '../../ui/feedback'
 import { isAndroidClient } from '../../ui/platform'
+import { usePinchZoom } from '../../composables/usePinchZoom'
 import HigIcon from '../common/HigIcon.vue'
 import FunctionalPagePaper from './FunctionalPagePaper.vue'
 import FunctionalPageThumb from './FunctionalPageThumb.vue'
@@ -49,14 +50,25 @@ const exportOpen = ref(false)
 const page = computed(() => plan.value.pages[pageIndex.value] ?? null)
 const paperRef = ref<InstanceType<typeof FunctionalPagePaper> | null>(null)
 const scroller = ref<HTMLElement | null>(null)
+const paperCol = ref<HTMLElement | null>(null)
 const svgEl = computed<SVGSVGElement | null>(() => paperRef.value?.svgEl ?? null)
+
+/** 安卓平板：画布不是滚动容器，而是「固定自然尺寸纸面 + 平移/缩放变换」，双指捏合直接改视口。 */
+const MIN_TOUCH_SCALE = 0.35
+const MAX_TOUCH_SCALE = 3
+/** 纸面顶部起点：让出顶部工具条（至 104）与图例（116–128）。 */
+const PAPER_TOP = 148
+const pan = ref({ x: 0, y: 0 })
+const dragging = ref(false)
+let drag: { id: number; x: number; y: number; px: number; py: number; moved: boolean } | null = null
+let suppressClick = false
 
 /** 屏幕跟随界面主题切换浅/深纸；导出时固定浅色纸（与图纸导出口径一致）。 */
 const p = computed(() => schematicPalette(dark.value && !exporting.value))
 const palSignal = computed(() => (p.value.dark ? p.value.accent : '#1d4ed8'))
 
 // ---------- 缩放：适应画布 / 手动档位 ----------
-const ZOOM_STEPS = [0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6]
+const ZOOM_STEPS = [0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 2, 2.4, 2.8]
 const zoomMode = ref<'fit' | number>('fit')
 const viewportWidth = ref(0)
 /** 安卓平板（方案 B）：画布优先，本页网络默认收起，点右上角按钮再从右侧抽屉展开。 */
@@ -75,22 +87,148 @@ const scale = computed(() => (zoomMode.value === 'fit' ? fitScale.value : zoomMo
 const paperWidth = computed(() => Math.round(FUNC_PAGE_WIDTH * scale.value))
 const zoomLabel = computed(() => `${zoomMode.value === 'fit' ? '适应 ' : ''}${Math.round(scale.value * 100)}%`)
 
+/** 平移边界：纸面最少留 96px 在视口里，免得一把拖飞找不回来。 */
+function clampPan(pos: { x: number; y: number }): { x: number; y: number } {
+  const el = scroller.value
+  if (!android || !el) return pos
+  const w = el.clientWidth
+  const h = el.clientHeight
+  const pw = FUNC_PAGE_WIDTH * scale.value
+  const ph = (page.value?.height ?? 800) * scale.value
+  const margin = 96
+  return {
+    x: Math.min(w - margin, Math.max(margin - pw, pos.x)),
+    y: Math.min(h - margin, Math.max(margin - ph, pos.y))
+  }
+}
+
+function centerPaper(): void {
+  if (!android) return
+  const el = scroller.value
+  const width = el?.clientWidth || viewportWidth.value || 1000
+  const k = scale.value
+  pan.value = clampPan({
+    x: Math.round((width - FUNC_PAGE_WIDTH * k) / 2),
+    y: PAPER_TOP
+  })
+}
+
+/** 缩放锚点：点 (px, py) 下的纸面内容保持不动。桌面端仍交给外层滚动容器按宽度布局。 */
+function zoomTo(next: number, px?: number, py?: number): void {
+  if (!android) {
+    zoomMode.value = next
+    return
+  }
+  const el = scroller.value
+  const before = scale.value
+  const z = Math.min(MAX_TOUCH_SCALE, Math.max(MIN_TOUCH_SCALE, next))
+  if (Math.abs(z - before) < 1e-4) return
+  const width = el?.clientWidth || viewportWidth.value || 1000
+  const height = el?.clientHeight || 800
+  const cx = px ?? width / 2
+  const cy = py ?? height / 2
+  const wx = (cx - pan.value.x) / before
+  const wy = (cy - pan.value.y) / before
+  zoomMode.value = z
+  pan.value = clampPan({ x: cx - wx * z, y: cy - wy * z })
+}
+
 function zoomIn(): void {
   const next = ZOOM_STEPS.find((v) => v > scale.value + 0.01)
-  if (next !== undefined) zoomMode.value = next
+  if (next !== undefined) zoomTo(next)
 }
 
 function zoomOut(): void {
   const prev = [...ZOOM_STEPS].reverse().find((v) => v < scale.value - 0.01)
-  if (prev !== undefined) zoomMode.value = prev
+  if (prev !== undefined) zoomTo(prev)
 }
 
 function zoomFit(): void {
   zoomMode.value = 'fit'
+  centerPaper()
 }
 
+// ── 安卓触摸：单指平移 + 双指捏合缩放（没有滚轮） ──
+function onScrollerDown(event: PointerEvent): void {
+  if (!android || event.pointerType !== 'touch' || !event.isPrimary) return
+  drag = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    px: pan.value.x,
+    py: pan.value.y,
+    moved: false
+  }
+  suppressClick = false
+}
+
+function onScrollerMove(event: PointerEvent): void {
+  if (drag === null || drag.id !== event.pointerId) return
+  const dx = event.clientX - drag.x
+  const dy = event.clientY - drag.y
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return
+  drag.moved = true
+  dragging.value = true
+  pan.value = clampPan({ x: drag.px + dx, y: drag.py + dy })
+}
+
+function onScrollerUp(event: PointerEvent): void {
+  if (drag === null || drag.id !== event.pointerId) return
+  if (drag.moved) {
+    // 拖动结束后的那一下 click 不能当成点网络标号
+    suppressClick = true
+    window.setTimeout(() => {
+      suppressClick = false
+    }, 0)
+  }
+  drag = null
+  dragging.value = false
+}
+
+function onScrollerClickCapture(event: MouseEvent): void {
+  if (!suppressClick) return
+  suppressClick = false
+  event.stopPropagation()
+  event.preventDefault()
+}
+
+usePinchZoom({
+  target: () => scroller.value,
+  enabled: () => android && !exporting.value && !!page.value,
+  getZoom: () => scale.value,
+  getPan: () => pan.value,
+  minZoom: MIN_TOUCH_SCALE,
+  maxZoom: MAX_TOUCH_SCALE,
+  zoomAtPoint: (next, px, py) => zoomTo(next, px, py),
+  panBy: (dx, dy) => {
+    pan.value = clampPan({ x: pan.value.x + dx, y: pan.value.y + dy })
+  },
+  setViewport: (nextZoom, nextPan) => {
+    zoomMode.value = Math.min(MAX_TOUCH_SCALE, Math.max(MIN_TOUCH_SCALE, nextZoom))
+    pan.value = clampPan(nextPan)
+  },
+  previewEl: () => paperCol.value,
+  previewStyle: true,
+  onPinchStart: () => {
+    drag = null
+    dragging.value = false
+  }
+})
+
+const paperColStyle = computed(() =>
+  android
+    ? { transform: `translate(${pan.value.x}px, ${pan.value.y}px) scale(${scale.value})` }
+    : undefined
+)
+
 function measure(): void {
-  if (scroller.value) viewportWidth.value = scroller.value.clientWidth
+  if (!scroller.value) return
+  const width = scroller.value.clientWidth
+  const changed = width !== viewportWidth.value
+  viewportWidth.value = width
+  if (android && (changed || zoomMode.value === 'fit')) {
+    if (zoomMode.value === 'fit') centerPaper()
+  }
 }
 
 onMounted(() => {
@@ -122,6 +260,11 @@ watch(
 )
 
 function resetScroll(): void {
+  if (android) {
+    // 安卓用变换视口：换页后把纸面重新对齐到顶部居中，缩放档位保留
+    void nextTick(centerPaper)
+    return
+  }
   void nextTick(() => {
     if (!scroller.value) return
     scroller.value.scrollTop = 0
@@ -411,8 +554,17 @@ async function exportPng(): Promise<void> {
         <button type="button" @click="activeNet = ''">清除</button>
       </div>
 
-      <!-- 可滚动画布 -->
-      <div ref="scroller" class="fn-scroll" :class="{ 'with-panel': panelOpen }">
+      <!-- 可滚动画布（桌面滚动；安卓为平移/缩放画布） -->
+      <div
+        ref="scroller"
+        class="fn-scroll"
+        :class="{ 'with-panel': panelOpen, dragging }"
+        @pointerdown="onScrollerDown"
+        @pointermove="onScrollerMove"
+        @pointerup="onScrollerUp"
+        @pointercancel="onScrollerUp"
+        @click.capture="onScrollerClickCapture"
+      >
         <div class="fn-scroll-inner">
           <!-- 安卓平板：图例跟着纸面走（Demo 里在纸面内部上方），不再独立浮条压在画布上 -->
           <div v-if="android" class="fn-legend" aria-label="图例">
@@ -424,8 +576,8 @@ async function exportPng(): Promise<void> {
             <span class="fn-legend-tip">点标号高亮 · →Pn 跳页</span>
           </div>
           <template v-if="page">
-            <div class="fn-paper-col">
-              <div class="fn-paper" :style="{ width: `${paperWidth}px` }">
+            <div ref="paperCol" class="fn-paper-col" :style="paperColStyle">
+              <div class="fn-paper" :style="{ width: `${android ? FUNC_PAGE_WIDTH : paperWidth}px` }">
                 <FunctionalPagePaper
                   ref="paperRef"
                   :page="page"
