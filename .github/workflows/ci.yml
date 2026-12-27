@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -11,6 +11,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: 构建前端（Tauri 编译期要内嵌 ui/dist）
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: core 单测（领域层，153 条）
@@ -19,8 +32,6 @@ jobs:
         run: cargo test -p carre-tauri --lib
       - name: 端到端（临时 CARRE_HOME，不碰真实数据目录）
         run: cargo test -p carre-tauri --tests
-      - name: release 构建
-        run: cargo build --release -p carre-tauri
 
   ui:
     name: 前端（Vue 3 + Vite）
