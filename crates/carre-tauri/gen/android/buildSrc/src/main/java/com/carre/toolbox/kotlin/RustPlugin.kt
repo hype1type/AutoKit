@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.ApplicationExtension
+import java.io.File
 import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -46,6 +47,11 @@ open class RustPlugin : Plugin<Project> {
             }
         }
 
+        // Tauri CLI 生成的 BuildTask 原本写死了相对命令 `node tauri`，在 CI 的工作目录里找不到。
+        // 这里在配置阶段从仓库根解析 ui 下的 JS 入口，并作为任务输入传入（兼容 Gradle 配置缓存）。
+        val tauriCliPath = File(project.rootDir, "../../../../ui/node_modules/@tauri-apps/cli/tauri.js")
+            .canonicalFile.absolutePath
+
         afterEvaluate {
             for (profile in listOf("debug", "release")) {
                 val profileCapitalized = profile.replaceFirstChar { it.uppercase() }
@@ -73,6 +79,7 @@ open class RustPlugin : Plugin<Project> {
                         projectDir = project.projectDir.path
                         target = targetName
                         release = profile == "release"
+                        tauriCli = tauriCliPath
                     }
 
                     buildTask.dependsOn(targetBuildTask)
