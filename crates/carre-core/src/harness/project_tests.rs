@@ -20,7 +20,9 @@ fn home() -> PathBuf {
     HOME.get_or_init(|| {
         let base = std::env::temp_dir().join(format!("carre-project-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("carre/data")).expect("建临时数据根");
+        std::fs::create_dir_all(base.join("carre/data/library")).expect("建临时数据根");
+        std::fs::create_dir_all(base.join("carre/data/json")).expect("建临时数据根");
+        std::fs::create_dir_all(base.join("carre/data/db")).expect("建临时数据根");
         assert!(crate::paths::init_with(&base), "数据根已由别处指定");
         base
     })
@@ -32,8 +34,14 @@ fn root(tag: &str) -> std::sync::MutexGuard<'static, ()> {
     home();
     let guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
     let _ = std::fs::remove_dir_all(harness_root());
-    for name in ["autokit.db", "autokit.db-wal", "autokit.db-shm", "autokit.db-journal"] {
-        let _ = std::fs::remove_file(crate::paths::data_dir().join(name));
+    let db = crate::paths::db_file();
+    for path in [
+        db.clone(),
+        db.with_file_name("autokit.db-wal"),
+        db.with_file_name("autokit.db-shm"),
+        db.with_file_name("autokit.db-journal"),
+    ] {
+        let _ = std::fs::remove_file(path);
     }
     std::fs::create_dir_all(harness_root()).expect("建 harness 根");
     let _ = tag;
@@ -295,7 +303,7 @@ fn legacy_json_is_imported_once_and_round_trips_through_db() {
     )
     .expect("写标准件库");
     std::fs::write(
-        crate::paths::data_dir().join("page_groups.json"),
+        crate::paths::page_groups_file(),
         serde_json::json!({
             "编号组": {"Q320": "P999"},
             "组共用": {"P999": {"标准件": "Q320"}}
@@ -466,7 +474,7 @@ fn extended_legacy_json_imports_into_db_and_runtime_reads_db() {
         let _ = std::fs::remove_dir_all(&dir);
     }
     let _ = std::fs::remove_file(crate::catalog_edit::file_path());
-    let _ = std::fs::remove_file(data_dir.join("ui_extra.json"));
+    let _ = std::fs::remove_file(crate::paths::json_file("ui_extra.json"));
 
     // 三类代号册的旧 JSON 文件
     std::fs::create_dir_all(crate::paths::terminal_dir()).expect("建端子目录");
@@ -531,7 +539,7 @@ fn extended_legacy_json_imports_into_db_and_runtime_reads_db() {
 
     // ui_extra：业务键进库、本机偏好留 JSON
     std::fs::write(
-        data_dir.join("ui_extra.json"),
+        crate::paths::json_file("ui_extra.json"),
         serde_json::json!({
             "harnessProject": "p-0001",
             "entryGroups:demo": {"v": 2, "groups": [], "assign": {}},
@@ -616,13 +624,13 @@ fn extended_legacy_json_imports_into_db_and_runtime_reads_db() {
     );
     assert!(crate::db::ui_kv_get("entryGroups:demo").expect("读分组").is_some());
     let local: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(data_dir.join("ui_extra.json")).expect("读本地偏好"),
+        &std::fs::read_to_string(crate::paths::json_file("ui_extra.json")).expect("读本地偏好"),
     )
     .expect("解析本地偏好");
     assert!(local.get("harnessProject").is_none(), "业务键不该留在 JSON");
     assert!(local.get("searchRegex").is_some(), "本机偏好应留在 JSON");
     assert!(local.get("fontSizes").is_some());
-    assert!(data_dir.join(".migrate_backup/ui_extra.json").is_file());
+    assert!(crate::paths::json_dir().join(".migrate_backup/ui_extra.json").is_file());
     assert!(crate::db::ui_extra_key_is_db("harness-board-layout-v2:h-1"));
     assert!(crate::db::ui_extra_key_is_db("schematicBoardLocks:p-1:h-1"));
     assert!(!crate::db::ui_extra_key_is_db("sidebarMode"));

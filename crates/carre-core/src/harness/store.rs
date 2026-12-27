@@ -1,6 +1,6 @@
 //! 项目 / 清单 / 器件 / 电源 / 线束的持久化入口。
 //!
-//! 运行期主数据统一走 SQLite（`carre/data/autokit.db`）；这里保留原有函数名，
+//! 运行期主数据统一走 SQLite（`carre/data/db/autokit.db`）；这里保留原有函数名，
 //! 命令层与领域层不需要感知底层从文件切到了数据库。删除时的回收站快照仍然
 //! 导出成旧目录结构，保证「删之前留一份」和旧版本恢复逻辑可用。
 
@@ -8,9 +8,9 @@ use std::path::PathBuf;
 
 use super::*;
 
-/// `carre/data/harness/`（快照 / 历史 / 回收站目录的根）。
+/// `carre/data/json/harness/`（快照 / 历史 / 回收站目录的根）。
 pub fn harness_root() -> PathBuf {
-    crate::paths::data_dir().join("harness")
+    crate::paths::harness_dir()
 }
 
 /// 按 id 找线束目录（数据库模式下返回由项目 id 拼出的虚拟目录，供历史/回收站用）。

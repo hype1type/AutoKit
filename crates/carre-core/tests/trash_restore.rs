@@ -7,7 +7,7 @@ use carre_core::specs::{self, part_image_name, trash_items};
 fn temp_home(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-trash-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let specs = dir.join("carre").join("data").join("specs");
+    let specs = dir.join("carre").join("data").join("library").join("specs");
     std::fs::create_dir_all(specs.join("images").join("Q126")).unwrap();
     std::fs::create_dir_all(specs.join("parts")).unwrap();
     dir
@@ -16,6 +16,7 @@ fn temp_home(tag: &str) -> std::path::PathBuf {
 fn image(home: &std::path::Path, name: &str) -> std::path::PathBuf {
     home.join("carre")
         .join("data")
+        .join("library")
         .join("specs")
         .join("images")
         .join("Q126")
@@ -25,6 +26,7 @@ fn image(home: &std::path::Path, name: &str) -> std::path::PathBuf {
 fn shard(home: &std::path::Path) -> std::path::PathBuf {
     home.join("carre")
         .join("data")
+        .join("library")
         .join("specs")
         .join("parts")
         .join("Q126.json")

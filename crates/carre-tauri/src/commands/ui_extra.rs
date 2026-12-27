@@ -2,7 +2,7 @@
 //!
 //! 业务状态（当前项目、条目/模板分组、图纸布局与锁定、线束领域颜色等）由
 //! `carre_core::db::ui_extra_key_is_db` 判定，直接存 SQLite 的 `ui_kv`，可跨端共享；
-//! 本机界面偏好（侧栏折叠、字号、脚本/宏目录等）继续存 `carre/data/ui_extra.json`。
+//! 本机界面偏好（侧栏折叠、字号、脚本/宏目录等）继续存 `carre/data/json/ui_extra.json`。
 
 use std::collections::BTreeMap;
 
@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 
 use crate::error::CmdResult;
 
-/// 配置文件：`carre/data/ui_extra.json`。
+/// 配置文件：`carre/data/json/ui_extra.json`。
 pub fn config_path() -> std::path::PathBuf {
-    carre_core::paths::data_dir().join("ui_extra.json")
+    carre_core::paths::json_file("ui_extra.json")
 }
 
 fn load() -> BTreeMap<String, Value> {

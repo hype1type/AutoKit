@@ -17,7 +17,7 @@
 
 ### 0.1 电气模块的项目维度（第二条硬边界）
 
-线束 / 器件 / 电源分配**都挂在项目下**，项目之间零共用文件（`data/harness/p-0001/`）。
+线束 / 器件 / 电源分配**都挂在项目下**，项目之间零共用文件（`data/json/harness/p-0001/`）。
 所以：
 
 - **不许写 `harness_root().join(id)`**。路径一律走 `project_dir(project)` 或
@@ -706,7 +706,20 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 > 命令层出现「load + save」又没有 `update` 直接红；`update` 里少了 `write_guard()` 也红。
 > 并发正确性由 `crates/carre-core/tests/concurrent_write.rs` 守（多线程加条目，一条不许少）。
 
-### 4.2.1 SQLite 存储边界（`carre/data/autokit.db`）
+### 4.2.1 SQLite 存储边界（`carre/data/db/autokit.db`）
+
+- **数据目录三类分放（不要再往 `data/` 顶层摊文件）**：
+  - `data/db/`：`autokit.db` 及 `-wal/-shm`。
+  - `data/json/`：文件型内容与小 JSON —— `pages/`、`templates/`、`checks/`、
+    `harness/`、三类代号册目录、`pyscript/`、`vbscript/`、`catia-macros/`、
+    `ui_extra.json`、`kb_python.json`、`trash_orphans.json`、`catalog_edits.json`、
+    `history_trash.json`。
+  - `data/library/`：基本不改的大数据 —— `standard_parts.json`、`page_groups.json`、
+    `electric.json`、`symbol_library.json`、`specs/`（规格分片与图片）、`part_specs.json`。
+  - `data/.trash/` 仍在顶层。启动时 `paths::migrate_storage_layout()` 把旧摊平布局幂等迁入
+    三类目录；冲突旧文件进 `data/.trash/storage-legacy-<时间>/`，未知条目进
+    `data/json/_legacy/`，不直接删除。代码里一律用 `paths::db_file()` / `json_file(name)` /
+    `library_dir()` / `pages_dir()` 等访问器，不要手拼 `carre/data/xxx`。
 
 - **进数据库**：线束项目（项目 / 器件 / 逻辑导线 / 电源分配 / 线束 / 孔位 / 导线 / 版面）、
   标准件库 + 分组覆盖 + 目录编辑历史、电器件库、三类代号册（端子 / 线束 / 接插件，
@@ -725,8 +738,8 @@ const next = { 读取时间: data.value.读取时间, 零件: list }
 - 所有写事务用 `BEGIN IMMEDIATE`（`transaction_with_behavior(Immediate)`）+ `busy_timeout`，
   避免两个 DEFERRED 事务同时读后升级写锁直接报 `database is locked`。
 - 备份前先 `db::checkpoint_at()` 把 WAL 并回主库；恢复时把旧库 `-wal/-shm/-journal`
-  挪进 `.trash`，恢复「迁移前旧备份（无 autokit.db）」时把当前库也挪进 `.trash`，
-  让还原后的旧 JSON 在下次 `ensure_ready()` 重新导入。
+  挪进 `.trash`，恢复旧布局备份（顶层 `autokit.db` 或没有数据库）时按新三类目录映射并
+  把当前库也挪进 `.trash`，让还原后的旧 JSON 在下次 `ensure_ready()` 重新导入。
 - 不允许对网盘/共享目录里正在被另一台设备打开的 `.db` 双端并发修改；删除用户数据仍遵守
   §0 第 3 条（只能进回收站）。
 

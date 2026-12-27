@@ -39,14 +39,53 @@ pub fn resolve(stored: &str) -> PathBuf {
         return PathBuf::new();
     }
     let path = Path::new(text);
+    let flat = text.replace('\\', "/");
     if path.is_absolute() {
+        // 老数据里存过数据目录的绝对路径；目录布局迁到 json/pages、library/specs
+        // 之后要改指新位置，否则升级前挂的图片全部打不开。
+        if let Some(pos) = flat.find("/carre/data/") {
+            if let Some(mapped) = map_legacy_data_rel(&flat[pos + "/carre/data/".len()..]) {
+                return mapped;
+            }
+        }
         return path.to_path_buf();
     }
-    let flat = text.replace('\\', "/");
     if flat.starts_with("media/") {
         return paths::pages_dir().join(flat);
     }
+    if let Some(rest) = flat.strip_prefix("carre/data/") {
+        if let Some(mapped) = map_legacy_data_rel(rest) {
+            return mapped;
+        }
+    }
     paths::base_dir().join(flat)
+}
+
+/// 旧布局 `carre/data/<rest>` → 新三类目录（页面 / 规格分片 / 其它内容）。
+fn map_legacy_data_rel(rest: &str) -> Option<PathBuf> {
+    if let Some(tail) = rest.strip_prefix("pages/") {
+        return Some(paths::pages_dir().join(tail));
+    }
+    if let Some(tail) = rest.strip_prefix("specs/") {
+        return Some(paths::specs_dir().join(tail));
+    }
+    if rest.starts_with("templates/")
+        || rest.starts_with("checks/")
+        || rest.starts_with("harness/")
+        || rest.starts_with("terminal-codes/")
+        || rest.starts_with("harness-codes/")
+        || rest.starts_with("connector-codes/")
+    {
+        return Some(paths::json_dir().join(rest));
+    }
+    if rest.starts_with("standard_parts.json")
+        || rest.starts_with("page_groups.json")
+        || rest.starts_with("electric.json")
+        || rest.starts_with("symbol_library.json")
+    {
+        return Some(paths::library_dir().join(rest));
+    }
+    None
 }
 
 /// 真实路径 → 该写进块里的值（相对 `pages/`，实在不在里面才退回相对项目根）。

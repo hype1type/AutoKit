@@ -10,7 +10,7 @@ use carre_core::specs::{attach_image, detach_image, shard_path};
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("specs").join("parts")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("library").join("specs").join("parts")).unwrap();
     dir
 }
 
@@ -34,7 +34,7 @@ fn detach_moves_the_file_into_trash() {
     assert!(trashed.is_file(), "回收站里应当有这份文件");
     assert_eq!(
         trashed.parent().unwrap(),
-        home.join("carre").join("data").join("specs").join(".trash")
+        home.join("carre").join("data").join("library").join("specs").join(".trash")
     );
     let name = trashed.file_name().unwrap().to_string_lossy().to_string();
     assert!(name.contains("Q110"), "回收站文件名要能认出编号：{name}");

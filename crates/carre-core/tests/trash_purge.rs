@@ -9,8 +9,8 @@ use std::path::PathBuf;
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre/data/pages")).unwrap();
-    std::fs::create_dir_all(dir.join("carre/data/templates")).unwrap();
+    std::fs::create_dir_all(dir.join("carre/data/json/pages")).unwrap();
+    std::fs::create_dir_all(dir.join("carre/data/json/templates")).unwrap();
     dir
 }
 
@@ -28,12 +28,12 @@ fn page_json(name: &str) -> String {
 fn purging_the_trash_actually_deletes() {
     let home = temp_home("trash-purge");
     std::env::set_var("CARRE_HOME", &home);
-    let media_trash = home.join("carre/data/pages/media/.trash");
-    let tpl_trash = home.join("carre/data/templates/.trash");
+    let media_trash = home.join("carre/data/json/pages/media/.trash");
+    let tpl_trash = home.join("carre/data/json/templates/.trash");
 
     // ---- 1. 删页 → 页面 + 图片目录一起进回收站，名字是**同一个** ----
-    std::fs::write(home.join("carre/data/pages/甲页.json"), page_json("甲页")).unwrap();
-    let media = home.join("carre/data/pages/media/甲页");
+    std::fs::write(home.join("carre/data/json/pages/甲页.json"), page_json("甲页")).unwrap();
+    let media = home.join("carre/data/json/pages/media/甲页");
     std::fs::create_dir_all(&media).unwrap();
     std::fs::write(media.join("a.png"), b"x").unwrap();
 
@@ -61,7 +61,7 @@ fn purging_the_trash_actually_deletes() {
     // ---- 3. 清空整栏：剩下的全删，不相干的文件不碰 ----
     for name in ["乙页", "丙页"] {
         std::fs::write(
-            home.join(format!("carre/data/pages/{name}.json")),
+            home.join(format!("carre/data/json/pages/{name}.json")),
             page_json(name),
         )
         .unwrap();

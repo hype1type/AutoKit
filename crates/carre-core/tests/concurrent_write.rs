@@ -16,8 +16,8 @@ use carre_core::{page, template};
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-concurrent-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("pages")).unwrap();
-    std::fs::create_dir_all(dir.join("carre").join("data").join("templates")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("json").join("pages")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("json").join("templates")).unwrap();
     dir
 }
 

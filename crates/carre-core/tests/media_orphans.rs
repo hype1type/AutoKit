@@ -9,7 +9,7 @@ use carre_core::media;
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("pages")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("json").join("pages")).unwrap();
     dir
 }
 
@@ -24,7 +24,7 @@ fn scan_reports_only_unreferenced_files() {
     let home = temp_home("media-orphan");
     std::env::set_var("CARRE_HOME", &home);
 
-    let pages = home.join("carre").join("data").join("pages");
+    let pages = home.join("carre").join("data").join("json").join("pages");
     let dir = media::media_dir("甲页");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("在用.png"), png_bytes()).unwrap();

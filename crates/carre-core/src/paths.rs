@@ -2,7 +2,7 @@
 //!
 //! 早期实现把 BASE_DIR 定成「包的上一级目录」。Rust 二进制位于
 //! `rust/target/debug|release/`，因此这里从**可执行文件所在目录**向上找
-//! 「含 `carre/data/standard_parts.json` 的目录」，找到即视为项目根。
+//! 「含 `carre/data/library/standard_parts.json` 的目录」，找到即视为项目根。
 //! 环境变量 `CARRE_HOME` 可显式覆盖（打包/便携使用时最省事）。
 //!
 //! ## 目录布局
@@ -15,8 +15,14 @@
 //! ├── config/    设置类：config.json、config.bak.json、ui.json、
 //! │              marks.json、history.json、license.json、
 //! │              pdf_prefs.json、image_rotation.json
-//! ├── data/      内容数据：standard_parts.json、page_groups.json、
-//! │              specs/（分片+图片）、pages/、templates/
+//! ├── data/      内容数据，按存储形态分三类：
+//! │   ├── db/       SQLite：autokit.db（主库 + WAL/SHM 侧车）
+//! │   ├── json/     文件型内容：pages/、templates/、checks/、三类代号册、
+//! │   │             harness/、ui_extra.json 等小 JSON
+//! │   ├── library/  大体积 / 基本不改的领域资料：standard_parts.json、
+//! │   │             electric.json、symbol_library.json、specs/（分片+图片）、
+//! │   │             page_groups.json
+//! │   └── .trash/   回收站（保留在 data 顶层）
 //! ├── logs/      运行日志 app-YYYY-MM-DD.log + crash.log
 //! ├── assets/    运行期读的资源（窗口图标）
 //! └── backups/   整库备份
@@ -29,6 +35,10 @@
 //!
 //! 1.3.x 及更早版本配置直接写在项目根。启动时 [`migrate_legacy`] 会把这些
 //! 文件搬到新位置，**只搬目标不存在的那几个**，重复调用无副作用。
+//!
+//! 1.30.28 及更早版本把 `autokit.db` / 页面 / 标准件目录都摊在 `data/` 顶层。
+//! 启动时 [`migrate_storage_layout`] 按上述三类目录一次性归档；冲突项与无法
+//! 归类的旧条目挪进 `data/.trash/storage-legacy-<时间>/`，不直接删除。
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -76,7 +86,12 @@ fn resolve_base_dir() -> PathBuf {
         }
     }
 
-    let marker = Path::new("carre").join("data").join("standard_parts.json");
+    // 同时认新布局（library/）与尚未迁移的旧布局（顶层），升级后首次启动仍能找到项目根。
+    let new_marker = Path::new("carre")
+        .join("data")
+        .join("library")
+        .join("standard_parts.json");
+    let old_marker = Path::new("carre").join("data").join("standard_parts.json");
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -91,7 +106,7 @@ fn resolve_base_dir() -> PathBuf {
         let mut cur: Option<&Path> = Some(start.as_path());
         for _ in 0..8 {
             let Some(dir) = cur else { break };
-            if dir.join(&marker).is_file() {
+            if dir.join(&new_marker).is_file() || dir.join(&old_marker).is_file() {
                 return dir.to_path_buf();
             }
             cur = dir.parent();
@@ -118,9 +133,49 @@ pub fn config_dir() -> PathBuf {
     root_dir().join("config")
 }
 
-/// 内容数据目录：`carre/data/`。
+/// 内容数据目录：`carre/data/`（其下再分 db / json / library 三类）。
 pub fn data_dir() -> PathBuf {
     root_dir().join("data")
+}
+
+/// `data/` 下按存储形态划分的三类目录名。
+pub const DB_DIR_NAME: &str = "db";
+pub const JSON_DIR_NAME: &str = "json";
+pub const LIBRARY_DIR_NAME: &str = "library";
+
+/// SQLite 目录：`carre/data/db/`。
+pub fn db_dir() -> PathBuf {
+    data_dir().join(DB_DIR_NAME)
+}
+
+/// JSON 内容目录：`carre/data/json/`。
+pub fn json_dir() -> PathBuf {
+    data_dir().join(JSON_DIR_NAME)
+}
+
+/// 领域资料库目录：`carre/data/library/`。
+pub fn library_dir() -> PathBuf {
+    data_dir().join(LIBRARY_DIR_NAME)
+}
+
+/// 指定项目根下的 `carre/data/`（备份 / 同步等拿到显式 `base` 时用）。
+pub fn data_dir_at(base: &Path) -> PathBuf {
+    base.join("carre").join("data")
+}
+
+/// 指定项目根下的 SQLite 主库：`carre/data/db/autokit.db`。
+pub fn db_file_at(base: &Path) -> PathBuf {
+    data_dir_at(base)
+        .join(DB_DIR_NAME)
+        .join("autokit.db")
+}
+
+/// 同步清单里数据库的固定相对路径（相对 `data/`，统一 `/` 分隔）。
+pub const DB_REL_PATH: &str = "db/autokit.db";
+
+/// 默认 SQLite 主库：`carre/data/db/autokit.db`。
+pub fn db_file() -> PathBuf {
+    db_dir().join("autokit.db")
 }
 
 /// 运行日志目录：`carre/logs/`。
@@ -206,9 +261,9 @@ pub fn crash_file() -> PathBuf {
 // 内容数据
 // ---------------------------------------------------------------------------
 
-/// 标准件编号对照表（只读静态数据）。
+/// 标准件编号对照表（基本不改的大数据）：`data/library/standard_parts.json`。
 pub fn catalog_file() -> PathBuf {
-    data_dir().join("standard_parts.json")
+    library_dir().join("standard_parts.json")
 }
 
 /// 手动分组覆盖表（可写，界面上分组后落盘）。
@@ -216,7 +271,7 @@ pub fn catalog_file() -> PathBuf {
 /// 跟对照表**同目录**：`Catalog` 是按「对照表所在目录」找覆盖表的，
 /// 两份文件必须住一起，挪走就丢分组。
 pub fn page_groups_file() -> PathBuf {
-    data_dir().join("page_groups.json")
+    library_dir().join("page_groups.json")
 }
 
 /// 电器库（可写）：厂家件 —— 护套 / 端子 / 防水栓 / 盲堵。
@@ -224,17 +279,17 @@ pub fn page_groups_file() -> PathBuf {
 /// 刻意与 `standard_parts.json` 分开：标准件是国标/行标件、按编号前缀查，
 /// 电器件是厂家件、按「系列 + 线径」查适配关系，两种用法混一张表会互相拖累。
 pub fn electric_file() -> PathBuf {
-    data_dir().join("electric.json")
+    library_dir().join("electric.json")
 }
 
 /// 原理图自定义符号库（可写，跨项目共用）：用户绘制的符号。
 pub fn symbol_library_file() -> PathBuf {
-    data_dir().join("symbol_library.json")
+    library_dir().join("symbol_library.json")
 }
 
-/// 规格分片目录：`data/specs/parts/<编号>.json`。
+/// 规格分片目录：`data/library/specs/parts/<编号>.json`。
 pub fn specs_dir() -> PathBuf {
-    data_dir().join("specs")
+    library_dir().join("specs")
 }
 
 /// 图片目录：`data/specs/images/<编号>/`。
@@ -244,7 +299,7 @@ pub fn images_dir() -> PathBuf {
 
 /// 老的单文件布局（只读兼容）。
 pub fn legacy_specs_file() -> PathBuf {
-    data_dir().join("part_specs.json")
+    library_dir().join("part_specs.json")
 }
 
 /// 数据模板目录：`data/templates/<模板名>.json`。
@@ -252,7 +307,7 @@ pub fn legacy_specs_file() -> PathBuf {
 /// 一个模板一个文件（跟 `specs/parts` 一个风格）：改一个不会牵连别的，
 /// 也不会因为一处写坏就整表打不开。
 pub fn templates_dir() -> PathBuf {
-    data_dir().join("templates")
+    json_dir().join("templates")
 }
 
 /// 端子代号书目录：`data/terminal-codes/<公司id>.json`。
@@ -260,7 +315,7 @@ pub fn templates_dir() -> PathBuf {
 /// 一册一个文件（跟模板同一个理由）。内置两册（通用 DIN / YX）在首启时从这里
 /// 落盘 —— 落过之后用户改的就是他的那份，不再被内置内容覆盖。
 pub fn terminal_dir() -> PathBuf {
-    data_dir().join("terminal-codes")
+    json_dir().join("terminal-codes")
 }
 
 /// 「当前用哪一本代号书」：`config/terminal.json`。
@@ -275,7 +330,7 @@ pub fn terminal_current_file() -> PathBuf {
 ///
 /// 和端子代号书一样按公司分册，一册一个文件；首启落内置的吉利册。
 pub fn harness_code_dir() -> PathBuf {
-    data_dir().join("harness-codes")
+    json_dir().join("harness-codes")
 }
 
 /// 「当前用哪本线束代号书」：`config/harness-code.json`。
@@ -287,7 +342,7 @@ pub fn harness_code_current_file() -> PathBuf {
 ///
 /// 按公司分册，一册一个文件；首启落内置的吉利册（238 条）。
 pub fn connector_code_dir() -> PathBuf {
-    data_dir().join("connector-codes")
+    json_dir().join("connector-codes")
 }
 
 /// 「当前用哪本接插件代号书」：`config/connector-code.json`。
@@ -300,7 +355,22 @@ pub fn connector_code_current_file() -> PathBuf {
 /// 一个工具页一个文件，页面里自带条目与它用的模板名；
 /// 侧栏扫这个目录得到「有哪些页」，加一页不用改 Rust。
 pub fn pages_dir() -> PathBuf {
-    data_dir().join("pages")
+    json_dir().join("pages")
+}
+
+/// 检查表目录：`data/json/checks/<组键>.json`。
+pub fn checks_dir() -> PathBuf {
+    json_dir().join("checks")
+}
+
+/// 线束快照 / 回收站目录根：`data/json/harness/`。
+pub fn harness_dir() -> PathBuf {
+    json_dir().join("harness")
+}
+
+/// 通用 JSON 内容文件：`data/json/<name>`。
+pub fn json_file(name: &str) -> PathBuf {
+    json_dir().join(name)
 }
 
 // ---------------------------------------------------------------------------
@@ -349,6 +419,110 @@ pub fn migrate_legacy() -> Vec<String> {
         moved.push("backups/".to_string());
     }
 
+    moved
+}
+
+/// 把旧版摊在 `carre/data/` 顶层的条目迁入 `db/`、`json/`、`library/`。
+///
+/// 幂等：目标已存在就不覆盖旧文件；重名冲突项和无法归类的未知条目分别挪进
+/// `data/.trash/storage-legacy-<时间>/` 与 `data/json/_legacy/`，都不直接删除。
+pub fn migrate_storage_layout() -> Vec<String> {
+    migrate_storage_layout_at(base_dir())
+}
+
+/// 对指定项目根执行目录布局迁移（返回被移动的条目，供启动日志记录）。
+pub fn migrate_storage_layout_at(base: &Path) -> Vec<String> {
+    const DB_NAMES: &[&str] = &[
+        "autokit.db",
+        "autokit.db-wal",
+        "autokit.db-shm",
+        "autokit.db-journal",
+    ];
+    const LIBRARY_NAMES: &[&str] = &[
+        "standard_parts.json",
+        "page_groups.json",
+        "electric.json",
+        "symbol_library.json",
+        "specs",
+        "part_specs.json",
+    ];
+    const JSON_NAMES: &[&str] = &[
+        "pages",
+        "templates",
+        "checks",
+        "terminal-codes",
+        "harness-codes",
+        "connector-codes",
+        "harness",
+        "ui_extra.json",
+        "kb_python.json",
+        "trash_orphans.json",
+        "catalog_edits.json",
+        "history_trash.json",
+        "pyscript",
+        "vbscript",
+        "catia-macros",
+        ".migrate_backup",
+    ];
+
+    let data = data_dir_at(base);
+    if !data.is_dir() {
+        return Vec::new();
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let mut moved = Vec::new();
+    for (category, names) in [
+        (DB_DIR_NAME, DB_NAMES),
+        (LIBRARY_DIR_NAME, LIBRARY_NAMES),
+        (JSON_DIR_NAME, JSON_NAMES),
+    ] {
+        let category_dir = data.join(category);
+        for name in names {
+            let src = data.join(name);
+            if !src.exists() {
+                continue;
+            }
+            let dst = category_dir.join(name);
+            if !dst.exists()
+                && std::fs::create_dir_all(&category_dir).is_ok()
+                && std::fs::rename(&src, &dst).is_ok()
+            {
+                moved.push(format!("{category}/{name}"));
+                continue;
+            }
+            // 目标已存在（或改名失败）：旧条目挪进回收站，不能盖掉新数据，也不直接删。
+            let conflict = data
+                .join(".trash")
+                .join(format!("storage-legacy-{stamp}"))
+                .join(category);
+            if std::fs::create_dir_all(&conflict).is_ok()
+                && std::fs::rename(&src, conflict.join(name)).is_ok()
+            {
+                moved.push(format!("旧冲突项 {category}/{name}"));
+            }
+        }
+    }
+
+    // 余下无法归类的旧条目（早期遗留的 config.json / 未知文件）收进 json/_legacy，
+    // 保证迁移完成后 data 顶层只剩 db / json / library / .trash。
+    if let Ok(entries) = std::fs::read_dir(&data) {
+        let legacy = data.join(JSON_DIR_NAME).join("_legacy");
+        for entry in entries.flatten() {
+            let name_os = entry.file_name();
+            let name = name_os.to_string_lossy().to_string();
+            if matches!(
+                name.as_str(),
+                ".trash" | DB_DIR_NAME | JSON_DIR_NAME | LIBRARY_DIR_NAME
+            ) {
+                continue;
+            }
+            let src = entry.path();
+            let dst = legacy.join(format!("{stamp}-{name}"));
+            if std::fs::create_dir_all(&legacy).is_ok() && std::fs::rename(&src, &dst).is_ok() {
+                moved.push(format!("json/_legacy/{stamp}-{name}"));
+            }
+        }
+    }
     moved
 }
 
@@ -443,5 +617,88 @@ mod tests {
         assert!(config_file().starts_with(config_dir()));
         assert!(crash_file().starts_with(logs_dir()));
         assert!(catalog_file().starts_with(data_dir()));
+        assert!(catalog_file().starts_with(library_dir()));
+        assert!(specs_dir().starts_with(library_dir()));
+        assert!(pages_dir().starts_with(json_dir()));
+        assert!(templates_dir().starts_with(json_dir()));
+        assert!(checks_dir().starts_with(json_dir()));
+        assert!(db_file().starts_with(db_dir()));
+    }
+
+    #[test]
+    fn migrates_flat_data_into_three_buckets_once() {
+        let dir = temp_home("layout-migrate");
+        let data = dir.join("carre/data");
+        std::fs::create_dir_all(data.join("pages")).unwrap();
+        std::fs::create_dir_all(data.join("specs/parts")).unwrap();
+        std::fs::create_dir_all(data.join("harness/h-1")).unwrap();
+        std::fs::create_dir_all(data.join("db")).unwrap();
+        std::fs::create_dir_all(data.join(".trash")).unwrap();
+        std::fs::write(data.join("autokit.db"), b"db").unwrap();
+        std::fs::write(data.join("autokit.db-wal"), b"wal").unwrap();
+        std::fs::write(data.join("pages/a.json"), "{}").unwrap();
+        std::fs::write(data.join("specs/parts/Q1.json"), "{}").unwrap();
+        std::fs::write(data.join("harness/h-1/meta.json"), "{}").unwrap();
+        std::fs::write(data.join("ui_extra.json"), r#"{"new":true}"#).unwrap();
+        std::fs::write(data.join("electric.json"), "{}").unwrap();
+        std::fs::write(data.join("history_trash.json"), "[]").unwrap();
+        std::fs::write(data.join("mystery.bin"), b"unknown").unwrap();
+        // 目标已存在：旧文件必须进回收站而不是覆盖
+        std::fs::create_dir_all(data.join("json")).unwrap();
+        std::fs::write(data.join("json/ui_extra.json"), r#"{"keep":true}"#).unwrap();
+        std::fs::write(data.join(".trash/old.txt"), "old").unwrap();
+
+        let moved = migrate_storage_layout_at(&dir);
+        assert!(moved.len() >= 8, "{moved:?}");
+        assert!(data.join("db/autokit.db").is_file());
+        assert!(data.join("db/autokit.db-wal").is_file());
+        assert!(data.join("json/pages/a.json").is_file());
+        assert!(data.join("json/harness/h-1/meta.json").is_file());
+        assert!(data.join("json/history_trash.json").is_file());
+        assert!(data.join("library/specs/parts/Q1.json").is_file());
+        assert!(data.join("library/electric.json").is_file());
+        assert!(!data.join("autokit.db").exists(), "旧位置不能留一份");
+        assert!(!data.join("pages").exists());
+        assert!(!data.join("specs").exists());
+        assert!(!data.join("electric.json").exists());
+
+        // 冲突：新文件保留，旧文件进回收站
+        assert_eq!(
+            std::fs::read_to_string(data.join("json/ui_extra.json")).unwrap(),
+            r#"{"keep":true}"#
+        );
+        let trashed = std::fs::read_dir(data.join(".trash"))
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("storage-legacy-")
+            })
+            .any(|e| e.path().join("json/ui_extra.json").is_file());
+        assert!(trashed, "冲突的旧文件应进回收站");
+
+        // 未知条目收进 json/_legacy，原有 .trash 不动
+        let legacy_has_mystery = std::fs::read_dir(data.join("json/_legacy"))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with("mystery.bin"));
+        assert!(legacy_has_mystery, "未知旧条目不能直接丢");
+        assert_eq!(
+            std::fs::read_to_string(data.join(".trash/old.txt")).unwrap(),
+            "old"
+        );
+
+        // 幂等：第二次没有可搬的东西
+        assert!(migrate_storage_layout_at(&dir).is_empty());
+        let leftover: Vec<String> = std::fs::read_dir(&data)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|name| !matches!(name.as_str(), "db" | "json" | "library" | ".trash"))
+            .collect();
+        assert!(leftover.is_empty(), "data 顶层应只剩三类目录与 .trash：{leftover:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -47,7 +47,7 @@ const MAX_EDITS: usize = 500;
 
 /// 旧版 JSON 文件位置（导入迁移用；运行期不再写它）。
 pub fn file_path() -> PathBuf {
-    crate::paths::data_dir().join("catalog_edits.json")
+    crate::paths::json_file("catalog_edits.json")
 }
 
 /// 读出最近的记录（新的在前）。

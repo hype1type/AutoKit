@@ -38,10 +38,12 @@ fn temp_home(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("carre-pdf-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let data = base.join("carre").join("data");
-    std::fs::create_dir_all(data.join("specs").join("parts")).unwrap();
+    std::fs::create_dir_all(data.join("db")).unwrap();
+    std::fs::create_dir_all(data.join("json").join("pages")).unwrap();
+    std::fs::create_dir_all(data.join("library").join("specs").join("parts")).unwrap();
     std::fs::create_dir_all(base.join("carre").join("config")).unwrap();
     std::fs::write(
-        data.join("standard_parts.json"),
+        data.join("library").join("standard_parts.json"),
         r#"{"条目":[{"代号":"Q676","采用标准":"QC/T 619","产品名称":"测试环箍","备注":"","页次":503}]}"#,
     )
     .unwrap();
@@ -98,6 +100,7 @@ fn pdf_render_and_crop_to_slot() {
     let images = base
         .join("carre")
         .join("data")
+        .join("library")
         .join("specs")
         .join("images")
         .join("Q676");

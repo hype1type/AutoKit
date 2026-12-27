@@ -11,7 +11,7 @@ use carre_core::parser::parse_code;
 
 #[test]
 fn parse_matches_baseline() {
-    // 对照表用仓库里的 fixture（`testdata/carre/data/standard_parts.json`），
+    // 对照表用仓库里的 fixture（`testdata/carre/data/library/standard_parts.json`），
     // 不再依赖本机是否装了运行期数据 —— 以前这条测试在干净机器上必红。
     // 只读不写，直接指到仓库目录，不用拷临时目录。
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
@@ -23,7 +23,7 @@ fn parse_matches_baseline() {
         serde_json::from_str(&text).expect("解析基准数据");
 
     // 直接读 fixture 文件：不要走 load_default，避免在仓库 fixture 里建 autokit.db。
-    let catalog = Catalog::load(fixture.join("carre/data/standard_parts.json"));
+    let catalog = Catalog::load(fixture.join("carre/data/library/standard_parts.json"));
     assert!(
         catalog.len() >= 300,
         "对照表应加载到 321 条，实际 {}",

@@ -8,7 +8,7 @@ use carre_core::specs::{load_rotations, rotation_key, rotation_of, set_rotation}
 fn temp_home(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-rot-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("specs").join("images")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("library").join("specs").join("images")).unwrap();
     dir
 }
 
@@ -19,6 +19,7 @@ fn rotation_is_remembered_per_image_file() {
     let image = home
         .join("carre")
         .join("data")
+        .join("library")
         .join("specs")
         .join("images")
         .join("Q126-规格.png");

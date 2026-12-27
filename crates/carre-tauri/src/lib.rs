@@ -72,12 +72,16 @@ pub fn run() {
             // 路径初始化必须在任何 paths::* 调用（迁移、日志、AppState）之前。
             let root_warning = init_data_root(app.handle());
             let moved = carre_core::paths::migrate_legacy();
+            let layout_moved = carre_core::paths::migrate_storage_layout();
             logging::init();
             if let Some(warning) = root_warning {
                 log_warn!("{warning}");
             }
             if !moved.is_empty() {
                 log_info!("老布局已迁移：{}", moved.join("、"));
+            }
+            if !layout_moved.is_empty() {
+                log_info!("数据目录已按 db/json/library 归档：{} 项", layout_moved.len());
             }
             log_info!(
                 "启动 · 版本 {} · 数据目录 {}",

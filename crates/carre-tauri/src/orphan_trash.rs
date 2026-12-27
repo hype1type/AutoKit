@@ -27,7 +27,7 @@ pub struct OrphanTrashItem {
 const MAX_ITEMS: usize = 5000;
 
 pub fn file_path() -> PathBuf {
-    carre_core::paths::data_dir().join("trash_orphans.json")
+    carre_core::paths::json_file("trash_orphans.json")
 }
 
 /// 两个「只挪文件」的回收目录。

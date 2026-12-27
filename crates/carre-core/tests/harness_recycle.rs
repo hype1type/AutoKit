@@ -10,7 +10,7 @@ use carre_core::harness;
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre/data/harness")).unwrap();
+    std::fs::create_dir_all(dir.join("carre/data/json/harness")).unwrap();
     dir
 }
 
@@ -52,7 +52,7 @@ fn harness_and_project_trash_round_trip() {
     let back = harness::restore(harness::KIND_HARNESS, &p1.id, &snapshot).unwrap();
     assert_ne!(back, b.id, "目标 id 已被占，必须另给一个号");
     assert_eq!(
-        read_id(home.join("carre/data/harness").join(&p1.id).join(&back)),
+        read_id(home.join("carre/data/json/harness").join(&p1.id).join(&back)),
         back,
         "换号之后 meta.json 里的 id 也要跟着改，否则目录一个号、文件一个号"
     );
@@ -101,7 +101,7 @@ fn harness_and_project_trash_round_trip() {
     assert_eq!(restored.name, "甲方车型");
     // `.project.json` 只是还原用的，不该留在项目目录里
     assert!(!home
-        .join("carre/data/harness")
+        .join("carre/data/json/harness")
         .join(&project_back)
         .join(".project.json")
         .exists());

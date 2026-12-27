@@ -116,7 +116,7 @@ pub fn make(base: &Path, tag: &str) -> Result<BackupInfo, String> {
 /// 复制前先数一遍文件总数（只 `read_dir`，不读内容，几百毫秒），这样进度条从
 /// 一开始就是确定的；数不出来（权限问题）就当 0，界面退化成不确定进度。
 pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<BackupInfo, String> {
-    let db_path = base.join("carre").join("data").join("autokit.db");
+    let db_path = crate::paths::db_file_at(base);
     // SQLite 用 WAL 时只拷 .db 会丢最近的提交；备份前先并回主库。
     crate::db::checkpoint_at(&db_path)?;
     let root = backup_root(base);
@@ -168,19 +168,19 @@ pub(crate) fn unique_slot(root: &Path, tag: &str) -> Result<(String, PathBuf), S
 }
 
 /// 把 `carre/data/` 里的现有内容整体移进一份备份（同一卷 rename，不复制），
-/// 仅留在原地的 `keep` 顶层名字与 `.trash` 不动。
+/// 仅留在原地的 `keep` 路径（相对 `data/`，如 `library/standard_parts.json`）与
+/// 顶层 `.trash` 不动。
 ///
 /// 「清空数据」用：移动本身就是一份可在备份列表里还原的备份 —— 几百 MB 的
 /// 图库不用先复制再删，省掉双份空间，也避免「复制到一半」留下半份备份。
 /// 移动失败会把已移走的条目原样搬回去，不会留下删一半的库。
 pub fn move_data_aside(base: &Path, tag: &str, keep: &[&str]) -> Result<BackupInfo, String> {
-    let data = base.join("carre").join("data");
+    let data = crate::paths::data_dir_at(base);
     if !data.is_dir() {
         return Err("数据目录不存在".into());
     }
-    let db_path = data.join("autokit.db");
     // 同 make_with：先把 WAL 并回主库，再整体挪走。
-    crate::db::checkpoint_at(&db_path)?;
+    crate::db::checkpoint_at(&crate::paths::db_file_at(base))?;
     let root = backup_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
     let (name, dir) = unique_slot(&root, tag)?;
@@ -189,35 +189,14 @@ pub fn move_data_aside(base: &Path, tag: &str, keep: &[&str]) -> Result<BackupIn
 
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut stats = Stats::default();
-    let entries = fs::read_dir(&data).map_err(|e| format!("读数据目录失败：{e}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("读数据目录失败：{e}"))?;
-        let file_name = entry.file_name();
-        let name_str = file_name.to_string_lossy();
-        // `.trash` 是回收站，不是在用数据；`keep` 里的文件是下次启动需要的根标记 /
-        // 基础对照表，清空后新库还要靠它重新导入。
-        if name_str == ".trash" || keep.iter().any(|k| *k == name_str.as_ref()) {
-            continue;
+    if let Err(err) = move_dir_contents(&data, &dst_data, "", keep, &mut moved, &mut stats) {
+        // 回滚已移走的条目：宁可维持原样，也不能只清了一半
+        for (orig, moved_to) in moved.iter().rev() {
+            let _ = fs::rename(moved_to, orig);
         }
-        let from = entry.path();
-        let to = dst_data.join(&file_name);
-        let (files, bytes) = if from.is_dir() {
-            measure(&from)
-        } else {
-            (1, entry.metadata().map(|m| m.len()).unwrap_or(0))
-        };
-        if let Err(err) = fs::rename(&from, &to) {
-            // 回滚已移走的条目：宁可维持原样，也不能只清了一半
-            for (orig, moved_to) in moved.iter().rev() {
-                let _ = fs::rename(moved_to, orig);
-            }
-            let _ = fs::remove_dir(&dst_data);
-            let _ = fs::remove_dir(&dir);
-            return Err(format!("把 {} 移入备份失败：{err}", name_str));
-        }
-        moved.push((from, to));
-        stats.files += files;
-        stats.bytes += bytes;
+        let _ = fs::remove_dir(&dst_data);
+        let _ = fs::remove_dir(&dir);
+        return Err(err);
     }
     if moved.is_empty() {
         let _ = fs::remove_dir(&dst_data);
@@ -230,6 +209,61 @@ pub fn move_data_aside(base: &Path, tag: &str, keep: &[&str]) -> Result<BackupIn
         files: stats.files,
         bytes: stats.bytes,
     })
+}
+
+/// 逐项搬走 `src` 的内容到 `dst`；`rel_prefix` 是相对 `data/` 的路径（统一 `/`）。
+/// `keep` 里的文件不搬；若某个目录里还有保留项，只递归搬走同级的其它内容。
+fn move_dir_contents(
+    src: &Path,
+    dst: &Path,
+    rel_prefix: &str,
+    keep: &[&str],
+    moved: &mut Vec<(PathBuf, PathBuf)>,
+    stats: &mut Stats,
+) -> Result<(), String> {
+    let entries = fs::read_dir(src).map_err(|e| format!("读数据目录失败：{e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("读数据目录失败：{e}"))?;
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
+        let rel = if rel_prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{rel_prefix}/{name}")
+        };
+        if rel_prefix.is_empty() && name == ".trash" {
+            continue;
+        }
+        if keep.iter().any(|k| *k == rel) {
+            continue;
+        }
+        let from = entry.path();
+        let ty = entry
+            .file_type()
+            .map_err(|e| format!("读取文件类型失败：{e}"))?;
+        let has_kept_child = ty.is_dir()
+            && keep
+                .iter()
+                .any(|k| k.starts_with(&format!("{rel}/")));
+        if has_kept_child {
+            move_dir_contents(&from, dst, &rel, keep, moved, stats)?;
+            continue;
+        }
+        let to = dst.join(&rel);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建备份子目录失败：{e}"))?;
+        }
+        let (files, bytes) = if ty.is_dir() {
+            measure(&from)
+        } else {
+            (1, entry.metadata().map(|m| m.len()).unwrap_or(0))
+        };
+        fs::rename(&from, &to).map_err(|err| format!("把 {rel} 移入备份失败：{err}"))?;
+        moved.push((from, to));
+        stats.files += files;
+        stats.bytes += bytes;
+    }
+    Ok(())
 }
 
 /// 列出已有备份（按名字倒序＝最新在前）。
@@ -310,16 +344,18 @@ pub fn restore_with(
         total,
         on,
     };
-    let backup_has_db = backup.join("data").join("autokit.db").is_file();
+    let backup_has_db = backup.join("data").join("db").join("autokit.db").is_file()
+        || backup.join("data").join("autokit.db").is_file();
     let backup_has_data = backup.join("data").is_dir();
     if backup_has_data {
         // 旧库的 -wal/-shm 不能跟着新 .db 一起用，否则会回放旧事务；挪进回收站保留。
-        let data_dir = base.join("carre").join("data");
+        let data_dir = crate::paths::data_dir_at(base);
+        let db_dir = data_dir.join(crate::paths::DB_DIR_NAME);
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
         let sidecar_trash = data_dir.join(".trash").join(format!("db-sidecars-{stamp}"));
         let mut trash_ready = false;
         for suffix in ["-wal", "-shm", "-journal"] {
-            let sidecar = data_dir.join(format!("autokit.db{suffix}"));
+            let sidecar = db_dir.join(format!("autokit.db{suffix}"));
             if sidecar.exists() {
                 if !trash_ready {
                     let _ = fs::create_dir_all(&sidecar_trash);
@@ -332,7 +368,7 @@ pub fn restore_with(
         if !backup_has_db {
             // 这是数据库迁移前的旧备份：把当前 autokit.db 挪进回收站，
             // 让还原后的旧 JSON 在下一次 ensure_ready 时重新导入成新库。
-            let db = data_dir.join("autokit.db");
+            let db = db_dir.join("autokit.db");
             if db.exists() {
                 if !trash_ready {
                     let _ = fs::create_dir_all(&sidecar_trash);
@@ -347,7 +383,13 @@ pub fn restore_with(
         let src = backup.join(tree);
         if src.is_dir() {
             let dst = base.join("carre").join(tree);
-            copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
+            if tree == "data" {
+                // 兼容 1.30.28 及以前的旧备份：按映射落到新的 db/json/library 布局。
+                copy_tree_mapped(&src, &dst, &mut stats, &mut ctx)
+                    .map_err(|e| copy_error(e, tree))?;
+            } else {
+                copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
+            }
         }
     }
     // 1.3.x 的备份：三个 json 摊在顶层，还原时落回 carre/config/
@@ -366,6 +408,89 @@ pub fn restore_with(
     (ctx.on)(done, total, "还原完成");
 
     Ok((stats.files, safety.dir))
+}
+
+/// 旧版备份 `data/<相对路径>` 到新版三类目录的映射；已经是新布局的原样保留。
+fn map_backup_data_rel(rel: &str) -> PathBuf {
+    let first = rel.split('/').next().unwrap_or(rel);
+    let category = if matches!(first, "db" | "json" | "library") {
+        return PathBuf::from(rel);
+    } else if matches!(
+        first,
+        "autokit.db" | "autokit.db-wal" | "autokit.db-shm" | "autokit.db-journal"
+    ) {
+        "db"
+    } else if matches!(
+        first,
+        "standard_parts.json"
+            | "page_groups.json"
+            | "electric.json"
+            | "symbol_library.json"
+            | "specs"
+            | "part_specs.json"
+    ) {
+        "library"
+    } else {
+        "json"
+    };
+    PathBuf::from(category).join(rel)
+}
+
+/// 还原备份里的 `data/`：按 [`map_backup_data_rel`] 落到新布局。
+fn copy_tree_mapped(
+    src: &Path,
+    dst_root: &Path,
+    stats: &mut Stats,
+    ctx: &mut CopyCtx<'_>,
+) -> io::Result<()> {
+    copy_tree_mapped_inner(src, dst_root, "", stats, ctx)
+}
+
+fn copy_tree_mapped_inner(
+    dir: &Path,
+    dst_root: &Path,
+    rel_prefix: &str,
+    stats: &mut Stats,
+    ctx: &mut CopyCtx<'_>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let ty = entry.file_type()?;
+        let rel = if rel_prefix.is_empty() {
+            name_str.to_string()
+        } else {
+            format!("{rel_prefix}/{name_str}")
+        };
+        if ty.is_dir() {
+            if SKIP_DIRS.iter().any(|s| *s == name_str) {
+                continue;
+            }
+            copy_tree_mapped_inner(&entry.path(), dst_root, &rel, stats, ctx)?;
+        } else if ty.is_file() {
+            if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s))
+                || SKIP_FILES.iter().any(|s| *s == name_str)
+            {
+                continue;
+            }
+            let to = dst_root.join(map_backup_data_rel(&rel));
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(entry.path(), &to)?;
+            stats.files += 1;
+            stats.bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            ctx.done += 1;
+            if ctx.done % 20 == 0 || ctx.done >= ctx.total {
+                let (done, total, label) = (ctx.done, ctx.total, rel);
+                if !(ctx.on)(done, total, &label) {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, CANCELLED));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 复制失败的文案：被取消不是「失败」，别让用户以为数据出问题了。
@@ -482,17 +607,17 @@ mod tests {
     fn fake_library(root: &Path) {
         let data = root.join("carre").join("data");
         let config = root.join("carre").join("config");
-        fs::create_dir_all(data.join("specs").join("parts")).unwrap();
-        fs::create_dir_all(data.join("specs").join("images").join("Q320")).unwrap();
+        fs::create_dir_all(data.join("library").join("specs").join("parts")).unwrap();
+        fs::create_dir_all(data.join("library").join("specs").join("images").join("Q320")).unwrap();
         fs::create_dir_all(data.join(".trash")).unwrap();
         fs::create_dir_all(&config).unwrap();
         fs::write(
-            data.join("specs").join("parts").join("Q320.json"),
+            data.join("library").join("specs").join("parts").join("Q320.json"),
             "{\"部件\":{}}",
         )
         .unwrap();
         fs::write(
-            data.join("specs").join("images").join("Q320").join("a.png"),
+            data.join("library").join("specs").join("images").join("Q320").join("a.png"),
             b"png",
         )
         .unwrap();
@@ -513,8 +638,8 @@ mod tests {
             "至少要备到分片、图片、marks，实际 {}",
             info.files
         );
-        assert!(info.dir.join("data/specs/parts/Q320.json").is_file());
-        assert!(info.dir.join("data/specs/images/Q320/a.png").is_file());
+        assert!(info.dir.join("data/library/specs/parts/Q320.json").is_file());
+        assert!(info.dir.join("data/library/specs/images/Q320/a.png").is_file());
         assert!(info.dir.join("config/marks.json").is_file());
         assert!(
             !info.dir.join("data/.trash/dead.png").exists(),
@@ -556,7 +681,7 @@ mod tests {
         let info = make(&tmp, "库").unwrap();
 
         // 改坏现场：覆盖一个分片、删掉 marks
-        let shard = tmp.join("carre/data/specs/parts/Q320.json");
+        let shard = tmp.join("carre/data/library/specs/parts/Q320.json");
         let marks = tmp.join("carre/config/marks.json");
         fs::write(&shard, "{\"部件\":{\"Q320\":{}}}").unwrap();
         fs::remove_file(&marks).unwrap();
@@ -630,13 +755,14 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fake_library(&tmp);
         // 当前机器已经迁到 SQLite
-        let db = tmp.join("carre/data/autokit.db");
+        let db = tmp.join("carre/data/db/autokit.db");
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
         {
             let conn = rusqlite::Connection::open(&db).unwrap();
             conn.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);")
                 .unwrap();
         }
-        // 旧版备份里只有 JSON，没有 autokit.db
+        // 旧版备份里只有 JSON，没有 autokit.db（故意保留旧布局验证还原映射）
         let old = backup_root(&tmp).join("旧版-20260101-000000.000");
         fs::create_dir_all(old.join("data")).unwrap();
         fs::write(
@@ -648,7 +774,10 @@ mod tests {
         let (_, safety) = restore(&old, &tmp).unwrap();
         assert!(safety.is_dir());
         assert!(!db.exists(), "旧备份还原后要让旧 JSON 重新迁移");
-        assert!(tmp.join("carre/data/standard_parts.json").is_file());
+        assert!(
+            tmp.join("carre/data/library/standard_parts.json").is_file(),
+            "旧备份的顶层 JSON 要映射进 library/"
+        );
         let trashed = tmp.join("carre/data/.trash");
         let found = fs::read_dir(&trashed)
             .unwrap()

@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 pub const APP_ID: &str = "autokit-sync";
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 同步协议版本。v2：数据目录改为 db/json/library 三类，清单路径随之改变。
+pub const PROTOCOL_VERSION: u32 = 2;
 /// 共享端默认 TCP 端口（被占用时自动改用系统分配的端口，并在界面上显示实际值）。
 pub const DEFAULT_PORT: u16 = 47821;
 /// UDP 广播发现端口。

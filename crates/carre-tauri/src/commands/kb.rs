@@ -20,10 +20,10 @@ const DEFAULT_PYTHON: &str = r"D:\CarRe\python-3.10.2\python.exe";
 /// 脚本文件名（固定在解释器同目录）。
 const SCRIPT_NAME: &str = "read_current_admin.py";
 
-/// 配置文件：`carre/data/kb_python.json`（我们自己的小配置，不塞进 config.json ——
+/// 配置文件：`carre/data/json/kb_python.json`（我们自己的小配置，不塞进 config.json ——
 /// core 每次保存都会重写 config.json 并丢掉不认识的字段）。
 pub fn config_path() -> PathBuf {
-    carre_core::paths::data_dir().join("kb_python.json")
+    carre_core::paths::json_file("kb_python.json")
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]

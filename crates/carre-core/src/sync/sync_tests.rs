@@ -133,8 +133,8 @@ fn parse_address_accepts_lan_forms_and_rejects_garbage() {
 
 #[test]
 fn safe_paths_and_manifest_validation() {
-    assert!(snapshot::safe_relative("specs/parts/Q320.json").is_ok());
-    assert!(snapshot::safe_relative("autokit.db").is_ok());
+    assert!(snapshot::safe_relative("library/specs/parts/Q320.json").is_ok());
+    assert!(snapshot::safe_relative("db/autokit.db").is_ok());
     for bad in [
         "",
         "/etc/passwd",
@@ -154,9 +154,9 @@ fn safe_paths_and_manifest_validation() {
     }
 
     assert!(snapshot::validate_manifest(&manifest_with(&[
-        "autokit.db",
-        "pages/a.json",
-        "specs/images/a.png"
+        "db/autokit.db",
+        "json/pages/a.json",
+        "library/specs/images/a.png"
     ]))
     .is_ok());
 
@@ -198,24 +198,24 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     let b = temp_root("b");
 
     // 共享端 A：两份文本 + 一个 SQLite 库；另有不应被同步的回收站 / ai.json / config。
-    write_data(&a, "shared.txt", "from A");
-    write_data(&a, "sub/info.txt", "nested");
+    write_data(&a, "json/shared.txt", "from A");
+    write_data(&a, "json/sub/info.txt", "nested");
     write_data(&a, ".trash/dead.txt", "dead");
     write_data(&a, "ai.json", "{\"api_key\":\"secret\"}");
     let a_config = a.join("carre/config/config.json");
     fs::create_dir_all(a_config.parent().unwrap()).unwrap();
     fs::write(&a_config, "{}").unwrap();
     seed_db(
-        &data_file(&a, "autokit.db"),
+        &data_file(&a, "db/autokit.db"),
         &[("k_shared", "A"), ("k_a_only", "A")],
         2,
     );
 
     // 本机 B：shared.txt 是旧值，另有一个本机独有文件与独有数据库行。
-    write_data(&b, "shared.txt", "from B");
-    write_data(&b, "local-only.txt", "only B");
+    write_data(&b, "json/shared.txt", "from B");
+    write_data(&b, "json/local-only.txt", "only B");
     seed_db(
-        &data_file(&b, "autokit.db"),
+        &data_file(&b, "db/autokit.db"),
         &[("k_shared", "B"), ("k_b_only", "B")],
         2,
     );
@@ -233,7 +233,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     let err = pull(&b, &addr, SyncMode::Incremental, &mut |_, _, _| false).unwrap_err();
     assert_eq!(err, CANCELLED);
     assert_eq!(
-        fs::read_to_string(data_file(&b, "shared.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
         "from B"
     );
     assert!(backup::list(&b).is_empty(), "取消后不应产生备份");
@@ -259,20 +259,20 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     assert_eq!(backup::list(&b).len(), 1, "同步前必须自动备份");
 
     assert_eq!(
-        fs::read_to_string(data_file(&b, "shared.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
         "from A"
     );
     assert_eq!(
-        fs::read_to_string(data_file(&b, "sub/info.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/sub/info.txt")).unwrap(),
         "nested"
     );
     assert_eq!(
-        fs::read_to_string(data_file(&b, "local-only.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/local-only.txt")).unwrap(),
         "only B",
         "增量模式保留本机独有文件"
     );
     assert_eq!(
-        read_ui_kv(&data_file(&b, "autokit.db")),
+        read_ui_kv(&data_file(&b, "db/autokit.db")),
         vec![
             ("k_a_only".to_string(), "\"A\"".to_string()),
             ("k_b_only".to_string(), "\"B\"".to_string()),
@@ -301,7 +301,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     assert_eq!(again.skipped, 2);
     assert_eq!(backup::list(&b).len(), 2);
     assert_eq!(
-        read_ui_kv(&data_file(&b, "autokit.db")).len(),
+        read_ui_kv(&data_file(&b, "db/autokit.db")).len(),
         3,
         "幂等合并不应多出或丢掉行"
     );
@@ -313,7 +313,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
     assert!(overwrite.trashed >= 1);
     assert_eq!(backup::list(&b).len(), 3);
     assert!(
-        !data_file(&b, "local-only.txt").exists(),
+        !data_file(&b, "json/local-only.txt").exists(),
         "覆盖模式本机独有文件不留在 data 根下"
     );
     assert!(
@@ -321,7 +321,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
         "被覆盖掉的本机独有文件必须进回收站"
     );
     assert_eq!(
-        read_ui_kv(&data_file(&b, "autokit.db")),
+        read_ui_kv(&data_file(&b, "db/autokit.db")),
         vec![
             ("k_a_only".to_string(), "\"A\"".to_string()),
             ("k_shared".to_string(), "\"A\"".to_string()),
@@ -329,7 +329,7 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
         "覆盖模式数据库应与 A 一致"
     );
     assert_eq!(
-        fs::read_to_string(data_file(&b, "shared.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
         "from A"
     );
 
@@ -342,17 +342,17 @@ fn incremental_then_overwrite_roundtrip_with_backup_and_trash() {
 fn schema_mismatch_is_rejected_before_touching_local_files() {
     let a = temp_root("mismatch-a");
     let b = temp_root("mismatch-b");
-    write_data(&a, "shared.txt", "from new A");
-    seed_db(&data_file(&a, "autokit.db"), &[("k", "A")], 3);
-    write_data(&b, "shared.txt", "old B");
-    seed_db(&data_file(&b, "autokit.db"), &[("k", "B")], 2);
+    write_data(&a, "json/shared.txt", "from new A");
+    seed_db(&data_file(&a, "db/autokit.db"), &[("k", "A")], 3);
+    write_data(&b, "json/shared.txt", "old B");
+    seed_db(&data_file(&b, "db/autokit.db"), &[("k", "B")], 2);
 
     let host = Host::start_named(&a, Some("新版本端")).unwrap();
     let addr = test_addr(&host);
     let err = pull(&b, &addr, SyncMode::Incremental, &mut |_, _, _| true).unwrap_err();
     assert!(err.contains("版本不一致"), "错误应说明版本不一致：{err}");
     assert_eq!(
-        fs::read_to_string(data_file(&b, "shared.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
         "old B",
         "版本不兼容时不能先写非数据库文件"
     );
@@ -361,7 +361,7 @@ fn schema_mismatch_is_rejected_before_touching_local_files() {
         "兼容性检查在备份之前，失败不应留下空备份"
     );
     assert_eq!(
-        read_ui_kv(&data_file(&b, "autokit.db")),
+        read_ui_kv(&data_file(&b, "db/autokit.db")),
         vec![("k".to_string(), "\"B\"".to_string())]
     );
 
@@ -435,8 +435,8 @@ fn merge_database_handles_composite_primary_key_and_keeps_local_rows() {
 fn cancelled_after_download_does_not_modify_local_data() {
     let a = temp_root("cancel-a");
     let b = temp_root("cancel-b");
-    write_data(&a, "shared.txt", "from A");
-    write_data(&b, "shared.txt", "old B");
+    write_data(&a, "json/shared.txt", "from A");
+    write_data(&b, "json/shared.txt", "old B");
     let host = Host::start_named(&a, Some("A")).unwrap();
     let addr = test_addr(&host);
 
@@ -452,7 +452,7 @@ fn cancelled_after_download_does_not_modify_local_data() {
     assert_eq!(err, CANCELLED);
     assert!(saw_download, "应在下载完成后取消");
     assert_eq!(
-        fs::read_to_string(data_file(&b, "shared.txt")).unwrap(),
+        fs::read_to_string(data_file(&b, "json/shared.txt")).unwrap(),
         "old B"
     );
     assert!(backup::list(&b).is_empty(), "取消发生在备份前");

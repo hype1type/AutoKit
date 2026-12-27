@@ -1,4 +1,4 @@
-//! AutoKit 本地 SQLite 数据库（`carre/data/autokit.db`）。
+//! AutoKit 本地 SQLite 数据库（`carre/data/db/autokit.db`）。
 //!
 //! 跨端约定：Windows 与 Android 共用同一份 schema 与 bundled SQLite。
 //! 数据库是线束项目、标准件库与电器件库的唯一权威来源；配置 / 页面 / 模板 /
@@ -17,14 +17,16 @@ pub use schema::SCHEMA_VERSION;
 /// 初始化 / 首次导入互斥：多个线程同时第一次打开时只能有一个执行建表与导入。
 static INIT_LOCK: Mutex<()> = Mutex::new(());
 
-/// 默认数据库文件：`carre/data/autokit.db`。
+/// 默认数据库文件：`carre/data/db/autokit.db`。
 pub fn db_file() -> PathBuf {
-    crate::paths::data_dir().join("autokit.db")
+    crate::paths::db_file()
 }
 
-/// 把 `autokit.db` 放到指定数据目录（备份 / 测试辅助）。
+/// 把 `autokit.db` 放到指定 data 目录下的 `db/`（备份 / 测试辅助）。
 pub fn db_file_in(data_dir: &Path) -> PathBuf {
-    data_dir.join("autokit.db")
+    data_dir
+        .join(crate::paths::DB_DIR_NAME)
+        .join("autokit.db")
 }
 
 pub(crate) fn db_err(context: &str, err: rusqlite::Error) -> String {

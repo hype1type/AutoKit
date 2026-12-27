@@ -1,7 +1,7 @@
 //! 清空业务数据。
 //!
 //! 只动 `carre/data/`，保留 `carre/config/`（注册信息 / 界面设置 / 历史库 / 录入标记）：
-//! - `standard_parts.json` 必须留下 —— 它既是 Windows 探测项目根的标记
+//! - `library/standard_parts.json` 必须留下 —— 它既是 Windows 探测项目根的标记
 //!   （见 `paths::resolve_base_dir`），也是新空库重新导入标准件对照表的来源；
 //! - 其余内容（SQLite 库、页面、模板、线束项目、规格图、代号册、检查表、脚本）
 //!   整体挪进 `carre/backups/清空数据前-<时间>/data/`，移动即备份，不直接删除；
@@ -11,8 +11,8 @@ use std::path::Path;
 
 use crate::backup::{self, BackupInfo};
 
-/// 清空时留在 `carre/data/` 里的顶层文件名。
-pub const KEEP: &[&str] = &["standard_parts.json"];
+/// 清空时留在 `carre/data/` 里的相对路径（相对 `data/`）。
+pub const KEEP: &[&str] = &["library/standard_parts.json"];
 
 /// 清空前自动生成的那份备份的目录名前缀。
 pub const BACKUP_TAG: &str = "清空数据前";

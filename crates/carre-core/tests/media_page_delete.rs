@@ -9,7 +9,7 @@ use carre_core::media;
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("pages")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("json").join("pages")).unwrap();
     dir
 }
 
@@ -34,7 +34,7 @@ fn deleting_a_page_takes_its_images_along() {
         "条目": [{ "id": "1", "标题": "x", "块": { "照片": [stored] } }],
     });
     std::fs::write(
-        home.join("carre/data/pages/甲页.json"),
+        home.join("carre/data/json/pages/甲页.json"),
         serde_json::to_string_pretty(&page).unwrap(),
     )
     .unwrap();
@@ -46,10 +46,10 @@ fn deleting_a_page_takes_its_images_along() {
     assert!(note.contains("图片目录"), "{note}");
     assert!(!dir.exists(), "原图片目录不该还在");
     assert!(
-        !home.join("carre/data/pages/甲页.json").exists(),
+        !home.join("carre/data/json/pages/甲页.json").exists(),
         "页面文件该挪走了"
     );
-    let trash = home.join("carre/data/pages/media/.trash");
+    let trash = home.join("carre/data/json/pages/media/.trash");
     let moved: Vec<_> = std::fs::read_dir(&trash)
         .map(|entries| entries.flatten().collect())
         .unwrap_or_default();

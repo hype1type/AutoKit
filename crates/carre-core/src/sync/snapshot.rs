@@ -186,7 +186,7 @@ fn build_manifest_from_dir(
 /// 生成一份新的共享快照（`carre/sync/share-<时间>-<pid>/`），返回快照目录和清单。
 pub fn build_snapshot(base: &Path, device_name: String) -> Result<(PathBuf, Manifest), String> {
     let data_dir = base.join("carre").join("data");
-    crate::db::checkpoint_at(&data_dir.join("autokit.db"))?;
+    crate::db::checkpoint_at(&crate::paths::db_file_at(base))?;
 
     let root = sync_root(base);
     if root.exists() {
@@ -353,7 +353,7 @@ fn apply_incremental(
 ) -> Result<(), String> {
     for (_, file, rel) in files {
         let file = *file;
-        if file.path == "autokit.db" {
+        if file.path == crate::paths::DB_REL_PATH {
             continue;
         }
         let staged = staging.join(rel);
@@ -368,23 +368,24 @@ fn apply_incremental(
         fs::copy(&staged, &dst).map_err(|e| format!("写入本地文件失败（{}）：{e}", file.path))?;
         stats.copied += 1;
     }
-    if !manifest.files.iter().any(|file| file.path == "autokit.db") {
+    if !manifest.files.iter().any(|file| file.path == crate::paths::DB_REL_PATH) {
         return Ok(());
     }
-    let staged_db = staging.join("autokit.db");
+    let staged_db = staging.join(crate::paths::DB_REL_PATH);
     if !staged_db.is_file() {
         // 数据库内容一致（哈希相同）被跳过，无需合并。
         return Ok(());
     }
-    let local_db = data_dir.join("autokit.db");
+    let local_db = data_dir.join(crate::paths::DB_REL_PATH);
     if local_db.is_file() {
         stats.merged_rows = dbmerge::merge_database(&local_db, &staged_db)?;
     } else {
         ensure_parent(&local_db)?;
+        let db_dir = data_dir.join(crate::paths::DB_DIR_NAME);
         for suffix in ["-wal", "-shm", "-journal"] {
-            let sidecar = data_dir.join(format!("autokit.db{suffix}"));
+            let sidecar = db_dir.join(format!("autokit.db{suffix}"));
             if sidecar.exists() {
-                let rel = PathBuf::from(format!("autokit.db{suffix}"));
+                let rel = PathBuf::from(format!("db/autokit.db{suffix}"));
                 if move_to_trash(data_dir, trash_root, &rel)? {
                     stats.trashed += 1;
                 }
@@ -408,7 +409,7 @@ pub(crate) fn pull_verified(
 ) -> Result<PullSummary, String> {
     let data_dir = base.join("carre").join("data");
     fs::create_dir_all(&data_dir).map_err(|e| format!("创建数据目录失败：{e}"))?;
-    crate::db::checkpoint_at(&data_dir.join("autokit.db"))?;
+    crate::db::checkpoint_at(&crate::paths::db_file_at(base))?;
 
     let root = sync_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("创建同步暂存目录失败：{e}"))?;
@@ -470,8 +471,8 @@ pub(crate) fn pull_verified(
 
         // 3. 写入前先做兼容性检查，再自动备份（任何本机字节都还没改）。
         if mode == SyncMode::Incremental {
-            let staged_db = staging.join("autokit.db");
-            let local_db = data_dir.join("autokit.db");
+            let staged_db = staging.join(crate::paths::DB_REL_PATH);
+            let local_db = data_dir.join(crate::paths::DB_REL_PATH);
             if staged_db.is_file() && local_db.is_file() {
                 dbmerge::check_compatible(&local_db, &staged_db)?;
             }

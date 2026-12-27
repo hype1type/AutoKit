@@ -9,9 +9,10 @@ fn clear_data_then_db_init_rebuilds_empty_schema_with_catalog_baseline() {
     let home = std::env::temp_dir().join(format!("carre-reset-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     let data = home.join("carre/data");
-    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(data.join("library")).unwrap();
+    std::fs::create_dir_all(data.join("db")).unwrap();
     std::fs::write(
-        data.join("standard_parts.json"),
+        data.join("library").join("standard_parts.json"),
         r#"{"条目":[{"代号":"Q1","产品名称":"测试螺栓","采用标准":"GB/T 1","备注":""}]}"#,
     )
     .unwrap();
@@ -20,7 +21,7 @@ fn clear_data_then_db_init_rebuilds_empty_schema_with_catalog_baseline() {
     db::init().expect("首次建库失败");
     page::save_page(&page::Page::new("清空前页面", "")).expect("建页失败");
     {
-        let conn = rusqlite::Connection::open(data.join("autokit.db")).unwrap();
+        let conn = rusqlite::Connection::open(data.join("db").join("autokit.db")).unwrap();
         conn.execute(
             "INSERT INTO harness_project(id, code, name, note, created)
              VALUES ('p-0001', 'P01', '清空前的项目', '', '')",
@@ -30,16 +31,16 @@ fn clear_data_then_db_init_rebuilds_empty_schema_with_catalog_baseline() {
     }
 
     let outcome = reset::clear_data(&home).expect("清空失败");
-    assert!(outcome.backup.dir.join("data/autokit.db").is_file());
-    assert!(outcome.backup.dir.join("data/pages/清空前页面.json").is_file());
-    assert!(!data.join("autokit.db").exists(), "清空后旧库应被移走");
-    assert!(data.join("standard_parts.json").is_file(), "基础对照表要留下");
+    assert!(outcome.backup.dir.join("data/db/autokit.db").is_file());
+    assert!(outcome.backup.dir.join("data/json/pages/清空前页面.json").is_file());
+    assert!(!data.join("db").join("autokit.db").exists(), "清空后旧库应被移走");
+    assert!(data.join("library").join("standard_parts.json").is_file(), "基础对照表要留下");
 
     let summary = db::init().expect("清空后重建空库失败");
     assert!(summary.contains("数据库已就绪"), "实际：{summary}");
 
     // 新库：项目表为空，标准件目录从 standard_parts.json 重新导入
-    let conn = rusqlite::Connection::open(data.join("autokit.db")).unwrap();
+    let conn = rusqlite::Connection::open(data.join("db").join("autokit.db")).unwrap();
     let projects: i64 = conn
         .query_row("SELECT COUNT(*) FROM harness_project", [], |row| row.get(0))
         .unwrap();

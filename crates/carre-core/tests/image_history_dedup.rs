@@ -9,10 +9,10 @@ fn temp_home(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-dedup-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for code in ["Q1", "Q2"] {
-        std::fs::create_dir_all(dir.join("carre/data/specs/images").join(code)).unwrap();
-        std::fs::create_dir_all(dir.join("carre/data/specs/parts")).unwrap();
+        std::fs::create_dir_all(dir.join("carre/data/library/specs/images").join(code)).unwrap();
+        std::fs::create_dir_all(dir.join("carre/data/library/specs/parts")).unwrap();
         std::fs::write(
-            dir.join("carre/data/specs/parts")
+            dir.join("carre/data/library/specs/parts")
                 .join(format!("{code}.json")),
             format!(
                 r#"{{
@@ -29,7 +29,7 @@ fn temp_home(tag: &str) -> std::path::PathBuf {
         .unwrap();
         // 两份**逐字节相同**的图（同页扫描件被复制了几份的真实情况）
         std::fs::write(
-            dir.join("carre/data/specs/images")
+            dir.join("carre/data/library/specs/images")
                 .join(code)
                 .join(format!("{code}-规格.png")),
             b"SAME-CONTENT",
@@ -40,7 +40,7 @@ fn temp_home(tag: &str) -> std::path::PathBuf {
 }
 
 fn backup_files(home: &std::path::Path) -> Vec<String> {
-    let dir = home.join("carre/data/specs/_history/files");
+    let dir = home.join("carre/data/library/specs/_history/files");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };
@@ -75,7 +75,7 @@ fn identical_images_share_one_backup() {
     // 回滚第一个编号：文件要从那份共用备份里复原出来
     history::rollback(1).expect("回滚应成功"); // index 1 = Q1 那条（最新在前）
     assert!(
-        home.join("carre/data/specs/images/Q1/Q1-规格.png")
+        home.join("carre/data/library/specs/images/Q1/Q1-规格.png")
             .is_file(),
         "回滚要从共用备份把图写回去"
     );

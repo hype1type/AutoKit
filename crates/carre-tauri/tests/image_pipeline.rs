@@ -20,19 +20,21 @@ fn temp_home(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("carre-e2e-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let data = base.join("carre").join("data");
-    std::fs::create_dir_all(data.join("specs").join("parts")).unwrap();
-    std::fs::create_dir_all(data.join("specs").join("images")).unwrap();
+    std::fs::create_dir_all(data.join("db")).unwrap();
+    std::fs::create_dir_all(data.join("json").join("pages")).unwrap();
+    std::fs::create_dir_all(data.join("library").join("specs").join("parts")).unwrap();
+    std::fs::create_dir_all(data.join("library").join("specs").join("images")).unwrap();
     std::fs::create_dir_all(base.join("carre").join("config")).unwrap();
 
     // 目录对照表（core 只认 _meta / 条目 这两个键）
     std::fs::write(
-        data.join("standard_parts.json"),
+        data.join("library").join("standard_parts.json"),
         r#"{"_meta":{"名称":"测试目录"},"条目":[{"代号":"Q676","采用标准":"QC/T 619","产品名称":"测试环箍","备注":"","页次":503}]}"#,
     )
     .unwrap();
     // 规格分片：声明两张图，第三个槽位故意留空（验证「缺图」）
     std::fs::write(
-        data.join("specs").join("parts").join("Q676.json"),
+        data.join("library").join("specs").join("parts").join("Q676.json"),
         r#"{"_meta":{"格式版本":1},"部件":{"Q676":{"编号":"Q676","产品名称":"测试环箍","采用标准":"QC/T 619","来源页次":503,"单位":"mm","表":[],"图":{"标准件":{"文件":"Q676.png","页次":503},"技术条件":{"文件":"Q676-技术条件-裁剪.png","页次":503,"说明":"PDF 裁剪（1 块）"}}}}}"#,
     )
     .unwrap();
@@ -69,7 +71,12 @@ fn image_pipeline_round_trip() {
     // 必须在任何 core 路径函数之前设好
     std::env::set_var("CARRE_HOME", &base);
 
-    let images = base.join("carre").join("data").join("specs").join("images");
+    let images = base
+        .join("carre")
+        .join("data")
+        .join("library")
+        .join("specs")
+        .join("images");
     let part_img = images.join("Q676").join("Q676.png");
     make_png(&part_img);
     // 技术条件那张也建出来，否则「三栏」只剩一栏有图，测不出借用/缺图的区别

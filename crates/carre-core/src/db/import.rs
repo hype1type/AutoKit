@@ -54,7 +54,7 @@ pub(super) fn import_extended(conn: &mut Connection) -> Result<String, String> {
 
 /// 把 `ui_extra.json` 里的业务键搬进 `ui_kv`，本机界面偏好留在原 JSON。
 fn import_ui_extra(conn: &mut Connection) -> Result<usize, String> {
-    let path = crate::paths::data_dir().join("ui_extra.json");
+    let path = crate::paths::json_file("ui_extra.json");
     let Ok(original) = std::fs::read_to_string(&path) else {
         return Ok(0);
     };
@@ -84,7 +84,7 @@ fn import_ui_extra(conn: &mut Connection) -> Result<usize, String> {
         .map_err(|e| super::db_err("提交 ui_extra 导入失败", e))?;
 
     // 迁移前留一份原文件备份，再把本机偏好写回原 JSON（业务键不再留在文件里）。
-    let backup = crate::paths::data_dir().join(".migrate_backup");
+    let backup = crate::paths::json_dir().join(".migrate_backup");
     std::fs::create_dir_all(&backup).map_err(|e| format!("建迁移备份目录失败：{e}"))?;
     let backup_file = backup.join("ui_extra.json");
     if !backup_file.exists() {

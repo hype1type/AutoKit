@@ -12,8 +12,8 @@ use std::path::PathBuf;
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre/data/pages")).unwrap();
-    std::fs::create_dir_all(dir.join("carre/data/templates")).unwrap();
+    std::fs::create_dir_all(dir.join("carre/data/json/pages")).unwrap();
+    std::fs::create_dir_all(dir.join("carre/data/json/templates")).unwrap();
     dir
 }
 
@@ -24,7 +24,7 @@ fn locked_files_in_the_media_trash_are_reported_not_swallowed() {
 
     let home = temp_home("trash-purge-locked");
     std::env::set_var("CARRE_HOME", &home);
-    let media_trash = home.join("carre/data/pages/media/.trash");
+    let media_trash = home.join("carre/data/json/pages/media/.trash");
 
     // 一份「删页时整目录挪进来」的图片目录，里面有一张被占用的图
     let folder = media_trash.join("甲页-20261031-120000.000");

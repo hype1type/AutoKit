@@ -58,7 +58,7 @@ pub struct CheckResult {
 
 /// `carre/data/checks/`
 pub fn checks_dir() -> PathBuf {
-    carre_core::paths::data_dir().join("checks")
+    carre_core::paths::checks_dir()
 }
 
 fn safe_name(text: &str) -> String {

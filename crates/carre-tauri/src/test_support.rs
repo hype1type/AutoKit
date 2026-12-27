@@ -41,8 +41,9 @@ pub fn home() -> &'static Path {
         // 运行期会往这几个目录写东西，fixture 里没有就先建出来
         for sub in [
             "carre/config",
-            "carre/data/pages",
-            "carre/data/templates",
+            "carre/data/db",
+            "carre/data/json/pages",
+            "carre/data/json/templates",
             "carre/logs",
         ] {
             let _ = std::fs::create_dir_all(base.join(sub));
@@ -125,7 +126,7 @@ mod tests {
     #[test]
     fn fixture_has_catalog_and_one_spec_part() {
         let base = super::home();
-        assert!(base.join("carre/data/standard_parts.json").is_file());
-        assert!(base.join("carre/data/specs/parts/Q320.json").is_file());
+        assert!(base.join("carre/data/library/standard_parts.json").is_file());
+        assert!(base.join("carre/data/library/specs/parts/Q320.json").is_file());
     }
 }

@@ -174,7 +174,7 @@ pub struct ClearDataResult {
 ///
 /// **必须是 `async`**：移动几百 MB 的数据目录并重建 SQLite，放在主线程会卡死窗口。
 /// 保留 `carre/config/`（注册信息、界面设置、历史库、录入标记）与
-/// `carre/data/standard_parts.json`（项目根标记 + 标准件基础对照表）。
+/// `carre/data/library/standard_parts.json`（项目根标记 + 标准件基础对照表）。
 #[tauri::command]
 pub async fn clear_data<R: Runtime>(
     app: AppHandle<R>,

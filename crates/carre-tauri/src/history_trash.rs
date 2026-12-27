@@ -1,7 +1,7 @@
 //! 解析历史库的**回收站**（这一轮补的）。
 //!
 //! 以前「历史库」里删掉一条就是真删（`HistoryManager::remove` 直接落盘），删错了只能
-//! 重新解析一遍让程序再记一次。这里把删掉的条目先挪进 `carre/data/history_trash.json`，
+//! 重新解析一遍让程序再记一次。这里把删掉的条目先挪进 `carre/data/json/history_trash.json`，
 //! 回收站里能还原 / 彻底删。
 //!
 //! 为什么放在 command 层：core 是冻结的迁移基线（文档 §1），历史库的删改 API 只有
@@ -29,7 +29,7 @@ pub struct HistoryTrashItem {
 const MAX_ITEMS: usize = 2000;
 
 pub fn file_path() -> PathBuf {
-    carre_core::paths::data_dir().join("history_trash.json")
+    carre_core::paths::json_file("history_trash.json")
 }
 
 pub fn load() -> Vec<HistoryTrashItem> {

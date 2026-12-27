@@ -11,9 +11,15 @@ fn temp_home(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("carre-maint-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let data = base.join("carre").join("data");
-    std::fs::create_dir_all(data.join("pages")).unwrap();
+    std::fs::create_dir_all(data.join("db")).unwrap();
+    std::fs::create_dir_all(data.join("json").join("pages")).unwrap();
+    std::fs::create_dir_all(data.join("library")).unwrap();
     std::fs::create_dir_all(base.join("carre").join("config")).unwrap();
-    std::fs::write(data.join("standard_parts.json"), r#"{"条目":[]}"#).unwrap();
+    std::fs::write(
+        data.join("library").join("standard_parts.json"),
+        r#"{"条目":[]}"#,
+    )
+    .unwrap();
     base
 }
 
@@ -26,6 +32,7 @@ fn backup_restore_and_orphans() {
     let page = base
         .join("carre")
         .join("data")
+        .join("json")
         .join("pages")
         .join("测试页.json");
     std::fs::write(
@@ -58,6 +65,7 @@ fn backup_restore_and_orphans() {
     let media = base
         .join("carre")
         .join("data")
+        .join("json")
         .join("pages")
         .join("media")
         .join("测试页");

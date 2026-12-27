@@ -9,7 +9,7 @@ use carre_core::specs::{attach_image, shard_path, swap_slots};
 fn temp_home(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("carre-{}-{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("carre").join("data").join("specs").join("parts")).unwrap();
+    std::fs::create_dir_all(dir.join("carre").join("data").join("library").join("specs").join("parts")).unwrap();
     dir
 }
 
