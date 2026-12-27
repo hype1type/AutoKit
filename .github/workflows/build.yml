@@ -85,12 +85,43 @@ jobs:
       - name: 构建前端（Tauri 编译期要内嵌 ui/dist）
         working-directory: ui
         run: pnpm build
-      - name: 构建 Android APK（arm64 debug）
+      - name: 构建 Android 签名 Release APK（arm64）
         shell: bash
-        run: ./ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --config crates/carre-tauri/tauri.conf.json --ci
+        env:
+          AUTOKIT_ANDROID_KEY_ALIAS: ${{ secrets.AUTOKIT_ANDROID_KEY_ALIAS }}
+          AUTOKIT_ANDROID_KS_PASS: ${{ secrets.AUTOKIT_ANDROID_KS_PASS }}
+          AUTOKIT_ANDROID_KEY_PASS: ${{ secrets.AUTOKIT_ANDROID_KEY_PASS }}
+          AUTOKIT_ANDROID_KEYSTORE_BASE64: ${{ secrets.AUTOKIT_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$AUTOKIT_ANDROID_KEYSTORE_BASE64"
+          test -n "$AUTOKIT_ANDROID_KEY_ALIAS"
+          test -n "$AUTOKIT_ANDROID_KS_PASS"
+          test -n "$AUTOKIT_ANDROID_KEY_PASS"
+          KEYSTORE="$RUNNER_TEMP/autokit-release.p12"
+          printf '%s' "$AUTOKIT_ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          trap 'rm -f "$KEYSTORE" "$RUNNER_TEMP/aligned.apk"' EXIT
+          ./ui/node_modules/.bin/tauri android build --apk --target aarch64 --config crates/carre-tauri/tauri.conf.json --ci
+          APK=$(find crates/carre-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' ! -name '*-aligned.apk' ! -name '*-signed.apk' | sort | tail -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::找不到 release APK"
+            find crates/carre-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk'
+            exit 1
+          fi
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p dist-android
+          OUT="dist-android/AutoKit-android-arm64-release-signed.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" --ks-key-alias "$AUTOKIT_ANDROID_KEY_ALIAS" \
+            --ks-pass "pass:$AUTOKIT_ANDROID_KS_PASS" --key-pass "pass:$AUTOKIT_ANDROID_KEY_PASS" \
+            --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT"
       - name: 上传 Android 产物
         uses: actions/upload-artifact@v4
         with:
           name: AutoKit-Android
-          path: crates/carre-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: dist-android/*.apk
           if-no-files-found: error
