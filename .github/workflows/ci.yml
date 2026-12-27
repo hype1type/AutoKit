@@ -70,7 +70,7 @@ jobs:
             exit 1
           fi
           echo "依赖方向正确 ✓"
-      - name: core 源码里不许出现 tauri:: 调用
+      - name: "core 源码里不许出现 tauri:: 调用"
         run: |
           hits=$(grep -rn 'tauri::' crates/carre-core/src crates/carre-core/tests || true)
           if [ -n "$hits" ]; then
