@@ -18,6 +18,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 # PDF 渲染（纯 Rust，无 MuPDF/Poppler 之类的外部依赖）
 hayro = { version = "0.8", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+# 局域网同步二维码：qrcode 只做编码（Windows 显示共享地址）；安卓端实时扫码在 Kotlin 侧用 ZXing 逐帧解码
+qrcode = { version = "0.14", default-features = false }
 # 跨端统一本地数据库（bundled：Windows / Android 自带同一版 SQLite，不依赖系统库）
 rusqlite = { version = "0.44", features = ["bundled"] }
 

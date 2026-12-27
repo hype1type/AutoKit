@@ -18,6 +18,7 @@
 
 pub mod dbmerge;
 pub mod http;
+pub mod qr;
 pub mod snapshot;
 
 use std::collections::HashSet;

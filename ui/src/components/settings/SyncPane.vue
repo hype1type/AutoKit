@@ -6,9 +6,11 @@
  * 三张卡片拆成纯展示子组件（`SyncShareGroup` / `SyncPullGroup` / `SyncBackupGroup`），
  * 选择同步方式用两张自绘卡片，不用原生 `<select>`（Android WebView 的系统弹层是黑底白字）。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import { copyText } from '../../ui/clipboard'
+import { isAndroidClient } from '../../ui/platform'
+import { parseQrAddress } from '../../ui/syncFormat'
 import { isCancelled } from '../../api/jobs'
 import {
   listBackups,
@@ -26,7 +28,9 @@ import {
   syncLocalNetworkGranted,
   syncPreview,
   syncPull,
+  syncQrMatrix,
   syncRequestLocalNetwork,
+  syncScanQr,
   type SyncDeviceInfo,
   type SyncHostStatus,
   type SyncMode,
@@ -51,6 +55,12 @@ const hostBusy = ref(false)
 const scanBusy = ref(false)
 const scanned = ref(false)
 const peers = ref<SyncPeer[]>([])
+const qrBusy = ref(false)
+
+// 只有 Windows 共享端显示二维码；安卓端提供「扫码添加」入口。
+const android = isAndroidClient()
+const qrMatrix = ref<boolean[][]>([])
+let qrToken = 0
 
 const manualAddress = ref('')
 const preview = ref<SyncPeer | null>(null)
@@ -172,6 +182,51 @@ async function copyAddress(address: string): Promise<void> {
     toastOk('已复制连接地址')
   } catch (err) {
     toastError(err, '复制失败')
+  }
+}
+
+/** 共享地址变化时重算二维码矩阵（仅 Windows 端）；请求号防止旧结果覆盖新地址。 */
+async function refreshQrMatrix(address: string): Promise<void> {
+  const token = ++qrToken
+  if (android || !address) {
+    qrMatrix.value = []
+    return
+  }
+  try {
+    const matrix = await syncQrMatrix(address)
+    if (token === qrToken) qrMatrix.value = matrix
+  } catch {
+    if (token === qrToken) qrMatrix.value = []
+  }
+}
+
+watch(
+  () => host.value?.addresses?.[0] ?? '',
+  (address) => {
+    void refreshQrMatrix(address)
+  },
+  { immediate: true }
+)
+
+/** 安卓端：打开实时扫码页，对准 Windows 端二维码自动识别 → 解出地址 → 填入并连接预览。 */
+async function scanQrAdd(): Promise<void> {
+  if (qrBusy.value) return
+  if (!(await ensureLocalNetwork())) return
+  qrBusy.value = true
+  try {
+    const raw = await syncScanQr()
+    if (raw == null) return
+    const addr = parseQrAddress(raw)
+    if (!addr) {
+      toast('二维码里不是有效的共享端地址，请确认扫的是 Windows 端「本机共享」里的二维码', 'error')
+      return
+    }
+    manualAddress.value = addr
+    await loadPreview(addr)
+  } catch (err) {
+    toastError(err, '扫码失败')
+  } finally {
+    qrBusy.value = false
   }
 }
 
@@ -324,6 +379,8 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     :host="host"
     :sharing="sharing"
     :host-busy="hostBusy"
+    :show-qr="!android"
+    :qr-matrix="qrMatrix"
     @toggle="toggleHost"
     @copy="copyAddress"
   />
@@ -333,6 +390,8 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     :peers="peers"
     :scanned="scanned"
     :scan-busy="scanBusy"
+    :can-scan-qr="android"
+    :qr-busy="qrBusy"
     :preview="preview"
     :preview-address="previewAddress"
     :preview-busy="previewBusy"
@@ -340,6 +399,7 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     :summary="summary"
     :last-error="lastError"
     @scan="scanLan"
+    @scan-qr="scanQrAdd"
     @select-peer="selectPeer"
     @connect="connectManual"
     @refresh-preview="refreshPreview"

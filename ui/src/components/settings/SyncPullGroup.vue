@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 双端同步 · 从共享端同步到本机（B 端）卡片：只展示，状态与动作都在 SyncPane。 */
 import { computed } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { Camera, Refresh } from '@element-plus/icons-vue'
 
 import type { SyncMode, SyncPeer, SyncSummary } from '../../api/sync'
 import { fmtBytes, syncModeLabel } from '../../ui/syncFormat'
@@ -12,6 +12,9 @@ const props = defineProps<{
   peers: SyncPeer[]
   scanned: boolean
   scanBusy: boolean
+  /** 安卓端才显示「扫码添加」（Windows 端没有相机扫码入口）。 */
+  canScanQr: boolean
+  qrBusy: boolean
   preview: SyncPeer | null
   previewAddress: string
   previewBusy: boolean
@@ -26,6 +29,7 @@ const emit = defineEmits<{
   (e: 'update:manualAddress', value: string): void
   (e: 'update:mode', value: SyncMode): void
   (e: 'scan'): void
+  (e: 'scanQr'): void
   (e: 'selectPeer', peer: SyncPeer): void
   (e: 'connect'): void
   (e: 'refreshPreview'): void
@@ -53,13 +57,33 @@ function isSelectedPeer(peer: SyncPeer): boolean {
       </svg>
     </template>
     <template #actions>
-      <el-button size="small" :icon="Refresh" :loading="scanBusy" @click="emit('scan')">扫描设备</el-button>
+      <div class="pull-actions">
+        <el-button
+          v-if="canScanQr"
+          size="small"
+          type="primary"
+          plain
+          :icon="Camera"
+          :loading="qrBusy"
+          :disabled="previewBusy"
+          @click="emit('scanQr')"
+        >
+          扫码添加
+        </el-button>
+        <el-button size="small" :icon="Refresh" :loading="scanBusy" :disabled="qrBusy" @click="emit('scan')">
+          扫描设备
+        </el-button>
+      </div>
     </template>
 
     <SettingRow
       block
       label="局域网设备"
-      desc="扫描不到时多半是路由器拦截了广播或设备不在同一网段，直接用下方地址连接即可。"
+      :desc="
+        canScanQr
+          ? '扫描同一局域网里的共享设备，或点右上角「扫码添加」对准 Windows 端「本机共享」里的二维码，识别后自动连接。'
+          : '扫描同一局域网里的共享设备；扫描不到时多半是路由器拦截了广播或设备不在同一网段，可直接用下方地址连接。'
+      "
     >
       <div v-if="peers.length" class="peer-list">
         <button
@@ -80,8 +104,12 @@ function isSelectedPeer(peer: SyncPeer): boolean {
       <div v-else class="empty-box row-empty">
         {{
           scanned
-            ? '没有扫描到共享设备。请确认共享端已开启、两台设备在同一 Wi-Fi / 局域网，或手动输入地址。'
-            : '点右上角「扫描设备」查找已开启共享的设备。'
+            ? canScanQr
+              ? '没有扫描到共享设备。请确认共享端已开启、两台设备在同一 Wi-Fi / 局域网；也可以点右上角「扫码添加」对准 Windows 端二维码。'
+              : '没有扫描到共享设备。请确认共享端已开启、两台设备在同一 Wi-Fi / 局域网，或手动输入地址。'
+            : canScanQr
+              ? '点右上角「扫描设备」查找已开启共享的设备，或点「扫码添加」对准 Windows 端「本机共享」里的二维码。'
+              : '点右上角「扫描设备」查找已开启共享的设备。'
         }}
       </div>
     </SettingRow>
@@ -198,6 +226,11 @@ function isSelectedPeer(peer: SyncPeer): boolean {
 </template>
 
 <style scoped>
+.pull-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .peer-list {
   display: flex;
   flex-direction: column;

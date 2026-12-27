@@ -316,6 +316,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync::sync_discover,
         sync::sync_preview,
         sync::sync_pull,
+        sync::sync_qr_matrix,
+        sync::sync_scan_qr,
         maintenance::scan_orphans,
         maintenance::trash_orphan,
         maintenance::trash_all_orphans,

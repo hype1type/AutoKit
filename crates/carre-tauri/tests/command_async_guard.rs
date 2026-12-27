@@ -82,6 +82,11 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
         "python_env_scan",
         "递归遍历程序目录 / 当前目录找 python.exe 与 .py 脚本文件夹",
     ),
+    (
+        "commands/sync.rs",
+        "sync_scan_qr",
+        "等待安卓端实时扫码页返回识别结果（跨端异步调用）",
+    ),
 ];
 
 /// 出现这些调用就说明是重活（自动检查用）。

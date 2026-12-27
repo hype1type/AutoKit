@@ -96,6 +96,25 @@ pub async fn request_all_files<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> 
     Ok(())
 }
 
+/// 调起安卓端实时扫码页（CameraX 预览 + 逐帧解二维码），识别成功返回地址文本；
+/// 用户取消或未识别返回 `None`。
+#[cfg(target_os = "android")]
+pub async fn live_scan_qr<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
+    #[derive(Deserialize)]
+    struct Response {
+        #[serde(default)]
+        text: Option<String>,
+    }
+    let res: Response = bridge(app)?
+        .0
+        .run_mobile_plugin_async("scanQrLive", ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(res.text.filter(|t| !t.trim().is_empty()))
+}
+
 /// 调起系统目录选择器并返回真实文件系统路径；用户取消返回 `None`。
 #[cfg(target_os = "android")]
 pub async fn pick_directory<R: tauri::Runtime>(

@@ -98,6 +98,36 @@ class AutokitPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /**
+   * 调起页面内实时扫码页（CameraX 预览 + 逐帧识别二维码），识别成功立即返回地址文本。
+   * 取消或未识别时返回 `{ text: null }`。
+   */
+  @Command
+  fun scanQrLive(invoke: Invoke) {
+    try {
+      val intent = Intent(activity, QrScanActivity::class.java)
+      startActivityForResult(invoke, intent, "qrScanResult")
+    } catch (ex: Exception) {
+      invoke.reject(ex.message ?: "打开扫码页面失败")
+    }
+  }
+
+  @ActivityCallback
+  fun qrScanResult(invoke: Invoke, result: ActivityResult) {
+    val text = if (result.resultCode == Activity.RESULT_OK) {
+      result.data?.getStringExtra(QrScanActivity.EXTRA_RESULT_TEXT)
+    } else {
+      null
+    }
+    val out = JSObject()
+    if (text.isNullOrBlank()) {
+      out.put("text", JSONObject.NULL)
+    } else {
+      out.put("text", text)
+    }
+    invoke.resolve(out)
+  }
+
   @Command
   fun pickDirectory(invoke: Invoke) {
     if (!Environment.isExternalStorageManager()) {

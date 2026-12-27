@@ -1,7 +1,7 @@
 /** 双端同步面板的纯展示换算。 */
 import { describe, expect, it } from 'vitest'
 
-import { fmtBytes, syncModeLabel } from '../src/ui/syncFormat'
+import { fmtBytes, parseQrAddress, syncModeLabel } from '../src/ui/syncFormat'
 
 describe('双端同步格式', () => {
   it('字节数按量级换单位', () => {
@@ -18,5 +18,17 @@ describe('双端同步格式', () => {
   it('同步方式标签', () => {
     expect(syncModeLabel('incremental')).toBe('增量同步')
     expect(syncModeLabel('overwrite')).toBe('覆盖同步')
+  })
+
+  it('二维码地址解析：只接受合法 IPv4 与端口', () => {
+    expect(parseQrAddress(' 192.168.31.16:47821 ')).toBe('192.168.31.16:47821')
+    expect(parseQrAddress('autokit-sync://192.168.31.16:47821')).toBe('192.168.31.16:47821')
+    expect(parseQrAddress('http://192.168.31.16:47821/')).toBe('192.168.31.16:47821')
+    expect(parseQrAddress('192.168.31.16')).toBe('192.168.31.16:47821')
+    expect(parseQrAddress('192.168.31.16:0')).toBe('')
+    expect(parseQrAddress('192.168.31.16:65536')).toBe('')
+    expect(parseQrAddress('999.168.31.16:47821')).toBe('')
+    expect(parseQrAddress('hello world')).toBe('')
+    expect(parseQrAddress('')).toBe('')
   })
 })

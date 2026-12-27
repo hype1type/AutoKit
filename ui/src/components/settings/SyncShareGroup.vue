@@ -6,12 +6,16 @@ import type { SyncHostStatus } from '../../api/sync'
 import { fmtBytes } from '../../ui/syncFormat'
 import SettingGroup from './SettingGroup.vue'
 import SettingRow from './SettingRow.vue'
+import SyncQrCode from './SyncQrCode.vue'
 
 const props = defineProps<{
   host: SyncHostStatus | null
   sharing: boolean
   deviceName: string
   hostBusy: boolean
+  /** 是否显示共享地址二维码（仅 Windows 共享端显示，安卓端用扫码入口）。 */
+  showQr: boolean
+  qrMatrix: boolean[][]
 }>()
 
 const emit = defineEmits<{
@@ -62,29 +66,44 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
     </SettingRow>
 
     <div v-if="sharing && host" class="share-card">
-      <div class="share-head">
-        <span class="pulse" aria-hidden="true" />
-        <b>{{ host.deviceName || deviceName || '本机' }} 正在共享</b>
-        <small>快照 {{ host.createdAt }}</small>
+      <div class="share-body">
+        <div class="share-info">
+          <div class="share-head">
+            <span class="pulse" aria-hidden="true" />
+            <b>{{ host.deviceName || deviceName || '本机' }} 正在共享</b>
+            <small>快照 {{ host.createdAt }}</small>
+          </div>
+          <div class="addr-line">
+            <span class="addr-label">连接地址</span>
+            <code class="addr">{{ host.addresses.join('  /  ') || '—' }}</code>
+            <el-button size="small" :disabled="!shareAddress" @click="emit('copy', shareAddress)">复制</el-button>
+          </div>
+          <div class="share-meta">
+            <span>{{ host.files }} 个文件</span>
+            <span>{{ fmtBytes(host.bytes) }}</span>
+            <span>端口 {{ host.port }}</span>
+          </div>
+          <p class="share-tip">
+            同一 Wi-Fi / 局域网里的设备打开「双端同步 → 从共享端同步到本机」，
+            <template v-if="showQr">
+              点「扫描设备」，或用安卓端点「扫码添加」对准右侧二维码；也可直接输入上面的地址。
+            </template>
+            <template v-else>扫描或输入上面的地址即可。</template>
+            离开设置页后共享会继续，直到点「停止共享」或退出程序；首次开启若系统弹出防火墙提示，请允许专用网络访问。
+          </p>
+        </div>
+        <div v-if="showQr && qrMatrix.length" class="qr-box">
+          <div class="qr-canvas"><SyncQrCode :matrix="qrMatrix" /></div>
+          <span>安卓端扫码添加</span>
+        </div>
       </div>
-      <div class="addr-line">
-        <span class="addr-label">连接地址</span>
-        <code class="addr">{{ host.addresses.join('  /  ') || '—' }}</code>
-        <el-button size="small" :disabled="!shareAddress" @click="emit('copy', shareAddress)">复制</el-button>
-      </div>
-      <div class="share-meta">
-        <span>{{ host.files }} 个文件</span>
-        <span>{{ fmtBytes(host.bytes) }}</span>
-        <span>端口 {{ host.port }}</span>
-      </div>
-      <p class="share-tip">
-        同一 Wi-Fi / 局域网里的设备打开「双端同步 → 从共享端同步到本机」，扫描或输入上面的地址即可。
-        离开设置页后共享会继续，直到点「停止共享」或退出程序；首次开启若系统弹出防火墙提示，请允许专用网络访问。
-      </p>
     </div>
     <div v-else class="share-empty">
       <b>还没有开启共享</b>
-      <span>填好设备名后点右上角「开始共享」，本机会为当前数据目录生成一份快照并开始监听局域网连接。</span>
+      <span>
+        填好设备名后点右上角「开始共享」，本机会为当前数据目录生成一份快照并开始监听局域网连接。
+        <template v-if="showQr">开启后这里会显示连接地址和二维码，安卓端点「扫码添加」对准二维码即可连接。</template>
+      </span>
     </div>
 
     <template #foot>
@@ -125,6 +144,37 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
   border: 1px solid color-mix(in srgb, var(--color-success) 35%, var(--color-border-subtle));
   border-radius: var(--radius-control);
   background: var(--color-success-soft);
+}
+.share-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.share-info {
+  flex: 1;
+  min-width: 0;
+}
+.qr-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 7px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+.qr-canvas {
+  width: 132px;
+  height: 132px;
+  overflow: hidden;
+}
+.qr-box span {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.2;
 }
 .share-head {
   display: flex;
@@ -218,6 +268,13 @@ const shareAddress = computed(() => props.host?.addresses[0] ?? '')
 @media (max-width: 720px) {
   .name-input {
     width: 100%;
+  }
+  .share-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .qr-box {
+    align-self: center;
   }
 }
 </style>

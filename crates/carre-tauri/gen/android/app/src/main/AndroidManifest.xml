@@ -5,6 +5,9 @@
     <!-- Android 17（API 37）起，targetSdk 37 的应用默认被禁止访问局域网（UDP 广播 EPERM、TCP 超时）；
          双端同步需要用户在运行时授予「附近的设备」组里的本地网络权限。 -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- 局域网同步「扫码添加」：页面内实时取景识别二维码，首次进入扫码页时运行时申请。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Android 11+ 所有文件访问权限：数据根可自定义为真实文件系统目录（方案 1）。 -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -31,6 +34,14 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 实时扫码页：CameraX 预览 + 逐帧解二维码，识别成功立即返回地址文本。 -->
+        <activity
+            android:name=".QrScanActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.carre_tauri" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

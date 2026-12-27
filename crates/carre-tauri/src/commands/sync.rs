@@ -150,6 +150,28 @@ pub async fn sync_host_stop<R: Runtime>(app: AppHandle<R>) -> CmdResult<HostStat
     result
 }
 
+/// 把文本（共享端 `IP:端口`）编码成二维码模块矩阵，供界面画成 SVG。
+/// 纯内存计算、很小，保持同步命令。
+#[tauri::command]
+pub fn sync_qr_matrix(text: String) -> CmdResult<Vec<Vec<bool>>> {
+    carre_core::sync::qr::encode_matrix(&text)
+}
+
+/// 安卓端扫码添加设备：调起实时扫码页，识别出二维码里的地址文本。
+/// 用户取消或未识别返回 `None`；桌面端不支持，返回中文提示。
+#[tauri::command]
+pub async fn sync_scan_qr<R: Runtime>(app: AppHandle<R>) -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        crate::mobile::live_scan_qr(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("扫码添加仅在安卓端可用；Windows 端请点「扫描设备」或输入地址".into())
+    }
+}
+
 /// 当前共享状态（界面轮询 / 初始化时调用；不碰磁盘）。
 #[tauri::command]
 pub fn sync_host_status(state: State<'_, AppState>) -> HostStatus {

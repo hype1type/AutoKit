@@ -59,5 +59,10 @@ export const syncDiscover = (timeoutMs = 2500) =>
   call<SyncPeer[]>('sync_discover', { timeoutMs })
 export const syncPreview = (address: string) =>
   call<SyncPeer>('sync_preview', { address: address.trim() })
+/** 把共享端地址编码成二维码模块矩阵（true = 黑块，不含静区）。 */
+export const syncQrMatrix = (text: string) =>
+  call<boolean[][]>('sync_qr_matrix', { text: text.trim() })
+/** 安卓端调起系统相机拍二维码并识别出文本；用户取消返回 null。 */
+export const syncScanQr = () => call<string | null>('sync_scan_qr')
 export const syncPull = (address: string, mode: SyncMode, jobId: string) =>
   call<SyncSummary>('sync_pull', { address: address.trim(), mode, jobId })
