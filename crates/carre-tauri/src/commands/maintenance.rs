@@ -116,6 +116,7 @@ pub async fn restore_backup<R: Runtime>(
         let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut on)?;
         // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
         state.reload();
+        state.reload_electric();
         crate::log_info!(
             "已还原备份 {}：{files} 个文件 → {}",
             info.name,
@@ -139,6 +140,7 @@ pub fn restore_impl(state: &AppState, name: &str) -> CmdResult<RestoreResult> {
     let (files, dir) = carre_core::backup::restore_with(&info.dir, base, &mut |_, _, _| true)?;
     // 还原之后所有「从磁盘读出来的东西」都要重读，否则界面还是旧的
     state.reload();
+    state.reload_electric();
     crate::log_info!(
         "已还原备份 {}：{files} 个文件 → {}",
         info.name,

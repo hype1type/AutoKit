@@ -125,6 +125,8 @@ pub struct AppState {
     schematic_context: Mutex<SchematicCtx>,
     /// 走向独立窗口看哪条线束。
     tree_context: Mutex<TreeCtx>,
+    /// 局域网双端同步的共享端句柄（开启共享时持有快照 + 监听线程）。
+    pub sync_host: Mutex<Option<carre_core::sync::Host>>,
 }
 
 impl AppState {
@@ -148,6 +150,7 @@ impl AppState {
             board_context: Mutex::new(BoardCtx::default()),
             schematic_context: Mutex::new(SchematicCtx::default()),
             tree_context: Mutex::new(TreeCtx::default()),
+            sync_host: Mutex::new(None),
         }
     }
 

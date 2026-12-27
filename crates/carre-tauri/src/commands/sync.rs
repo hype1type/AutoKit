@@ -1,0 +1,165 @@
+//! 局域网双端同步命令：本机共享（A 端）、扫描 / 预览、拉取同步（B 端）。
+//!
+//! 所有命令都是 core `carre_core::sync` 的薄包装；网络与磁盘遍历一律放进
+//! `spawn_blocking`，不占主线程。同步命令**不在** Android 拦截清单里，双端都可用。
+
+use carre_core::sync::{HostStatus, PeerInfo, PullSummary, SyncMode};
+use tauri::{AppHandle, Manager, Runtime, State};
+
+use crate::error::CmdResult;
+use crate::jobs::Job;
+use crate::state::AppState;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncDeviceInfo {
+    pub platform: String,
+    pub device_name: String,
+    pub data_dir: String,
+    pub default_port: u16,
+}
+
+/// 当前平台 / 数据目录信息（界面显示「共享的到底是哪个目录」）。
+#[tauri::command]
+pub fn sync_device_info() -> SyncDeviceInfo {
+    SyncDeviceInfo {
+        platform: if cfg!(target_os = "android") {
+            "android".to_string()
+        } else if cfg!(target_os = "windows") {
+            "windows".to_string()
+        } else if cfg!(target_os = "macos") {
+            "macos".to_string()
+        } else {
+            "linux".to_string()
+        },
+        device_name: carre_core::sync::default_device_name(),
+        data_dir: carre_core::paths::data_dir().display().to_string(),
+        default_port: carre_core::sync::DEFAULT_PORT,
+    }
+}
+
+/// 开启本机共享：生成 `carre/data/` 的一致性快照并启动 HTTP + UDP 发现服务。
+#[tauri::command]
+pub async fn sync_host_start<R: Runtime>(
+    app: AppHandle<R>,
+    device_name: Option<String>,
+) -> CmdResult<HostStatus> {
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<HostStatus> {
+        let state = handle.state::<AppState>();
+        let base = carre_core::paths::base_dir();
+        let old = state
+            .sync_host
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(old) = old {
+            old.stop();
+        }
+        let host = carre_core::sync::Host::start_named(&base, device_name.as_deref())?;
+        let status = host.status();
+        {
+            let mut guard = state.sync_host.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = guard.replace(host) {
+                prev.stop();
+            }
+        }
+        crate::log_info!(
+            "局域网同步共享已开启：{}（{} 个文件，{} 字节）",
+            status.addresses.join(", "),
+            status.files,
+            status.bytes
+        );
+        Ok(status)
+    })
+    .await
+    .map_err(|e| format!("开启共享线程异常：{e}"))?;
+    result
+}
+
+/// 停止本机共享并释放监听端口。
+#[tauri::command]
+pub async fn sync_host_stop<R: Runtime>(app: AppHandle<R>) -> CmdResult<HostStatus> {
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<HostStatus> {
+        let state = handle.state::<AppState>();
+        let old = state
+            .sync_host
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(old) = old {
+            old.stop();
+            crate::log_info!("局域网同步共享已停止");
+        }
+        Ok(HostStatus::inactive())
+    })
+    .await
+    .map_err(|e| format!("停止共享线程异常：{e}"))?;
+    result
+}
+
+/// 当前共享状态（界面轮询 / 初始化时调用；不碰磁盘）。
+#[tauri::command]
+pub fn sync_host_status(state: State<'_, AppState>) -> HostStatus {
+    let guard = state.sync_host.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .as_ref()
+        .map(|host| host.status())
+        .unwrap_or_else(HostStatus::inactive)
+}
+
+/// 扫描同一局域网内正在共享的设备（UDP 广播，等不到响应就返回空列表）。
+#[tauri::command]
+pub async fn sync_discover(timeout_ms: Option<u64>) -> CmdResult<Vec<PeerInfo>> {
+    let timeout = timeout_ms.unwrap_or(2500);
+    let result = tauri::async_runtime::spawn_blocking(move || carre_core::sync::discover(timeout))
+        .await
+        .map_err(|e| format!("扫描局域网线程异常：{e}"))?;
+    result
+}
+
+/// 只读取共享端摘要，不写入本机任何数据（用户确认同步前的预览）。
+#[tauri::command]
+pub async fn sync_preview(address: String) -> CmdResult<PeerInfo> {
+    let result = tauri::async_runtime::spawn_blocking(move || carre_core::sync::preview(&address))
+        .await
+        .map_err(|e| format!("读取共享端信息线程异常：{e}"))?;
+    result
+}
+
+/// 从共享端拉取并应用数据：`mode` 为 `incremental`（增量）或 `overwrite`（覆盖）。
+///
+/// 无论成功失败都不会跳过备份：core 在真正写入本地前调用 `backup::make(base, "同步前")`。
+/// 成功后重读内存快照（目录 / 规格 / 电器件库），并通知前端刷新。
+#[tauri::command]
+pub async fn sync_pull<R: Runtime>(
+    app: AppHandle<R>,
+    address: String,
+    mode: String,
+    job_id: Option<String>,
+) -> CmdResult<PullSummary> {
+    let job = Job::attach("sync", job_id);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<PullSummary> {
+        let mode = SyncMode::parse(&mode)?;
+        let base = carre_core::paths::base_dir();
+        let mut on = |done: u64, total: u64, text: &str| {
+            job.progress(&handle, done, total, text);
+            !job.cancelled()
+        };
+        let summary = carre_core::sync::pull(&base, &address, mode, &mut on)?;
+        let state = handle.state::<AppState>();
+        state.reload();
+        state.reload_electric();
+        crate::log_info!(
+            "局域网同步完成：{}；同步前备份：{}",
+            summary.message,
+            summary.backup_name
+        );
+        Ok(summary)
+    })
+    .await
+    .map_err(|e| format!("同步线程异常：{e}"))?;
+    result
+}

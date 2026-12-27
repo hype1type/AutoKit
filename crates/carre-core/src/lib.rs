@@ -56,6 +56,7 @@ pub mod standards;
 pub mod storage;
 mod store;
 pub mod symbol_library;
+pub mod sync;
 pub mod tabular;
 pub mod template;
 pub mod terminal;

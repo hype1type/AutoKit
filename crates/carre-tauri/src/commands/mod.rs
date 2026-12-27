@@ -34,6 +34,7 @@ pub mod readonly;
 pub mod search;
 pub mod settings;
 pub mod symbols;
+pub mod sync;
 pub mod system;
 pub mod terminal;
 pub mod ui_extra;
@@ -306,6 +307,13 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         maintenance::list_backups,
         maintenance::make_backup,
         maintenance::restore_backup,
+        sync::sync_device_info,
+        sync::sync_host_start,
+        sync::sync_host_stop,
+        sync::sync_host_status,
+        sync::sync_discover,
+        sync::sync_preview,
+        sync::sync_pull,
         maintenance::scan_orphans,
         maintenance::trash_orphan,
         maintenance::trash_all_orphans,

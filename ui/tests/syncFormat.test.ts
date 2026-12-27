@@ -1,0 +1,22 @@
+/** 双端同步面板的纯展示换算。 */
+import { describe, expect, it } from 'vitest'
+
+import { fmtBytes, syncModeLabel } from '../src/ui/syncFormat'
+
+describe('双端同步格式', () => {
+  it('字节数按量级换单位', () => {
+    expect(fmtBytes(0)).toBe('0 B')
+    expect(fmtBytes(-1)).toBe('0 B')
+    expect(fmtBytes(Number.NaN)).toBe('0 B')
+    expect(fmtBytes(512)).toBe('512 B')
+    expect(fmtBytes(1536)).toBe('1.5 KB')
+    expect(fmtBytes(20 * 1024)).toBe('20 KB')
+    expect(fmtBytes(3.5 * 1024 * 1024)).toBe('3.5 MB')
+    expect(fmtBytes(2 * 1024 * 1024 * 1024)).toBe('2.00 GB')
+  })
+
+  it('同步方式标签', () => {
+    expect(syncModeLabel('incremental')).toBe('增量同步')
+    expect(syncModeLabel('overwrite')).toBe('覆盖同步')
+  })
+})

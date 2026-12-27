@@ -7,7 +7,7 @@
 
 import type { PlatformCapabilities } from '../api/system'
 
-export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'clean' | 'about'
+export type SettingsTab = 'look' | 'terminal' | 'harness-code' | 'connector-code' | 'harness-colors' | 'paths' | 'data' | 'sync' | 'clean' | 'about'
 
 export interface TabDef {
   value: SettingsTab
@@ -28,13 +28,14 @@ export interface TabDef {
 export function visibleTabs(caps: PlatformCapabilities | null | undefined): readonly TabDef[] {
   if (caps?.platform !== 'android') return TABS
   // Android 与桌面共用同一套端子 / 线束 / 接插件代号册（都在数据目录里，
-  // 平板端也要能查、能改）；只有外部程序（Python/CATIA）、备份清理属桌面工具链，不提供。
+  // 平板端也要能查、能改）；局域网同步双端都有，备份清理仍属桌面工具链。
   const allowed = new Set<SettingsTab>([
     'look',
     'terminal',
     'harness-code',
     'connector-code',
     'harness-colors',
+    'sync',
     'about'
   ])
   return TABS.filter((tab) => allowed.has(tab.value))
@@ -86,6 +87,13 @@ export const TABS: readonly TabDef[] = [
     label: '备份与还原',
     navDesc: '整库快照与恢复',
     pageDesc: '备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。'
+  },
+  {
+    value: 'sync',
+    label: '双端同步',
+    navDesc: '局域网共享与覆盖 / 增量同步',
+    pageDesc:
+      '同一局域网内的 Windows 与 Android 可以互相同步内容数据：一端开启共享，另一端选择增量或覆盖同步；每次同步前自动备份，可随时还原。'
   },
   {
     value: 'clean',

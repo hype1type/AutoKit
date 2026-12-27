@@ -54,6 +54,7 @@ import LookPane from '../components/settings/LookPane.vue'
 import PathsPane from '../components/settings/PathsPane.vue'
 import SettingGroup from '../components/settings/SettingGroup.vue'
 import SettingRow from '../components/settings/SettingRow.vue'
+import SyncPane from '../components/settings/SyncPane.vue'
 import TerminalPane from '../components/settings/TerminalPane.vue'
 
 const app = useAppStore()
@@ -490,6 +491,12 @@ onMounted(async () => {
             <path d="M3 5.2c0-1 2.2-1.8 5-1.8s5 .8 5 1.8-2.2 1.8-5 1.8-5-.8-5-1.8Z" fill="none" stroke="currentColor" stroke-width="1.35" />
             <path d="M3 5.2v5.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V5.2M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" fill="none" stroke="currentColor" stroke-width="1.35" />
           </svg>
+          <svg v-else-if="item.value === 'sync'" viewBox="0 0 16 16">
+            <circle cx="8" cy="3.2" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <circle cx="3.4" cy="11.8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <circle cx="12.6" cy="11.8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <path d="M7.2 4.6 4.3 10.4M8.8 4.6l2.9 5.8M5 11.8h6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+          </svg>
           <svg v-else-if="item.value === 'clean'" viewBox="0 0 16 16">
             <path d="M2.8 4.6h10.4M6 4.6V3.2h4v1.4M4.3 4.6l.5 8.2h6.4l.5-8.2M6.7 7v3.4M9.3 7v3.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -599,6 +606,9 @@ onMounted(async () => {
               还原前建议先做一次新备份。
             </template>
           </SettingGroup>
+
+          <!-- 双端同步：本机共享、扫描 / 手动连接、增量 / 覆盖同步与同步前备份恢复 -->
+          <SyncPane v-else-if="tab === 'sync'" />
 
           <!-- 清理：孤儿扫描 + 图片回收站，两块自己读盘、自己回收缩略图 -->
           <CleanPane v-else-if="tab === 'clean'" />

@@ -53,13 +53,14 @@ describe('平台能力过滤', () => {
     expect(android.electrical).toBe('readWrite')
   })
 
-  it('Android 设置保留外观、三类代号册、线束颜色、关于；隐藏外部程序与备份清理', () => {
+  it('Android 设置保留外观、三类代号册、线束颜色、双端同步、关于；隐藏外部程序与备份清理', () => {
     expect(visibleTabs(android).map((tab) => tab.value)).toEqual([
       'look',
       'terminal',
       'harness-code',
       'connector-code',
       'harness-colors',
+      'sync',
       'about'
     ])
     expect(visibleTabs(android).map((tab) => tab.value)).not.toContain('paths')
