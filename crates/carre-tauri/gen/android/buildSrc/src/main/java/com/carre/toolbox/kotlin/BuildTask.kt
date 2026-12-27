@@ -55,7 +55,14 @@ abstract class BuildTask : DefaultTask() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val args = listOf("tauri", "android", "android-studio-script");
+        // Tauri CLI 初始化时会把当时的相对命令（node tauri）写死在这里，
+        // 在 Linux CI 或换了工作目录后就找不到 tauri。这里从仓库根解析 ui 下的 JS 入口。
+        val repoRoot = File(project.rootProject.projectDir, "../../../..").canonicalFile
+        val tauriCli = File(repoRoot, "ui/node_modules/@tauri-apps/cli/tauri.js")
+        if (!tauriCli.exists()) {
+            throw GradleException("找不到 Tauri CLI：${tauriCli.path}（先在 ui/ 下执行 pnpm install）")
+        }
+        val args = listOf(tauriCli.absolutePath, "android", "android-studio-script");
 
         execOperations.exec {
             workingDir(File(projectDir, rootDirRel))
