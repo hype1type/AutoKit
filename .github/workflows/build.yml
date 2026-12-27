@@ -184,6 +184,9 @@ jobs:
           VERSION="${TAG#v}"
           SHORT_SHA=$(git rev-parse --short HEAD)
           NOTES="$RUNNER_TEMP/release-notes.md"
+          # actions/checkout 检出 tag 时会把 refs/tags/<tag> 重写成指向 commit 的轻量标签，
+          # 这里从远端抓回真正的标签对象，才能读到附注标签里写的更新说明。
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
           PREV=$(git tag --sort=-creatordate | grep -E '^v[0-9]' | grep -vx "$TAG" | head -n 1 || true)
           TAG_NOTES=""
           if [ "$(git cat-file -t "$TAG")" = "tag" ]; then
