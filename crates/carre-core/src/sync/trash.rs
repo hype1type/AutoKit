@@ -20,6 +20,26 @@ pub struct Snapshot {
     pub time: String,
     pub files: usize,
     pub bytes: u64,
+    /// 快照里文件的相对 `data/` 路径（已排序，最多 [`MAX_PATHS`] 条），
+    /// 给界面展开查看「里面到底放了什么」。
+    pub paths: Vec<String>,
+}
+
+/// 列出到界面上的路径条数上限，避免一次同步移走成百上千文件时列表数据过大。
+pub const MAX_PATHS: usize = 100;
+
+/// 同步快照大小文案：0 字节 / 小文件按 B 显示，不再把几百字节四舍五入成「0 KB」。
+pub fn size_label(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    let b = bytes as f64;
+    if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn trash_root(data_dir: &Path) -> PathBuf {
@@ -103,6 +123,17 @@ pub fn list_in(data_dir: &Path) -> Vec<Snapshot> {
         if walk_files(&entry.path(), &entry.path(), &mut files).is_err() {
             continue;
         }
+        // 没有任何文件的空目录不是有效快照（比如上次还原已把文件搬空、只剩空壳）。
+        // 跳过而不删除，避免列表里出现「0 份 · 0 B」的无效行。
+        if files.is_empty() {
+            continue;
+        }
+        let mut paths: Vec<String> = files
+            .iter()
+            .map(|(rel, _)| rel.to_string_lossy().replace('\\', "/"))
+            .collect();
+        paths.sort();
+        paths.truncate(MAX_PATHS);
         let (mode, time) = parse_meta(&name);
         out.push(Snapshot {
             dir: name,
@@ -110,6 +141,7 @@ pub fn list_in(data_dir: &Path) -> Vec<Snapshot> {
             time,
             files: files.len(),
             bytes: files.iter().map(|(_, len)| *len).sum(),
+            paths,
         });
     }
     out.sort_by(|a, b| b.dir.cmp(&a.dir));

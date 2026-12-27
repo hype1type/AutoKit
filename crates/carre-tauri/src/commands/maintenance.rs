@@ -152,6 +152,21 @@ pub fn restore_impl(state: &AppState, name: &str) -> CmdResult<RestoreResult> {
     })
 }
 
+/// 彻底删除一份备份（不可恢复，界面负责二次确认）。
+///
+/// **必须是 `async`**：一份备份可能含数百 MB / 数百个文件，删除要走后台线程，
+/// 否则同步命令会卡住窗口。
+#[tauri::command]
+pub async fn delete_backup(name: String) -> CmdResult<()> {
+    let base = carre_core::paths::base_dir();
+    let to_log = name.clone();
+    tauri::async_runtime::spawn_blocking(move || carre_core::backup::delete(&base, &name))
+        .await
+        .map_err(|e| format!("删除备份线程异常：{e}"))??;
+    crate::log_info!("已删除备份：{to_log}");
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreResult {
@@ -466,16 +481,10 @@ pub struct SyncTrashRow {
     pub mode: String,
     pub time: String,
     pub files: usize,
+    pub bytes: u64,
     pub size_text: String,
-}
-
-fn bytes_label(bytes: u64) -> String {
-    let mb = bytes as f64 / 1024.0 / 1024.0;
-    if mb >= 1.0 {
-        format!("{mb:.1} MB")
-    } else {
-        format!("{:.0} KB", bytes as f64 / 1024.0)
-    }
+    /// 快照内文件的相对路径（最多 core 的 `MAX_PATHS` 条），界面展开查看内容用。
+    pub paths: Vec<String>,
 }
 
 #[tauri::command]
@@ -488,7 +497,9 @@ pub fn sync_trash() -> Vec<SyncTrashRow> {
             mode: row.mode,
             time: row.time,
             files: row.files,
-            size_text: bytes_label(row.bytes),
+            bytes: row.bytes,
+            size_text: carre_core::sync::trash::size_label(row.bytes),
+            paths: row.paths,
         })
         .collect()
 }

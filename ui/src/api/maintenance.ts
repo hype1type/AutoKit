@@ -74,7 +74,10 @@ export interface SyncTrashRow {
   mode: string
   time: string
   files: number
+  bytes: number
   sizeText: string
+  /** 快照内文件相对 `data/` 的路径（最多 100 条），回收站展开查看。 */
+  paths: string[]
 }
 
 export const syncTrash = () => call<SyncTrashRow[]>('sync_trash')
@@ -88,6 +91,7 @@ export const listBackups = () => call<BackupRow[]>('list_backups')
 // id 由前端先传进来（见 `api/jobs.ts` 的说明），不传也能跑，只是没有进度和取消。
 export const makeBackup = (jobId: string, tag?: string) =>
   call<BackupRow>('make_backup', { tag: tag ?? null, jobId })
+export const deleteBackup = (name: string) => call<void>('delete_backup', { name })
 export const restoreBackup = (name: string, jobId: string) =>
   call<RestoreResult>('restore_backup', { name, jobId })
 /** 清空全部业务数据；后端先把旧数据整份移入备份再重建空库。 */

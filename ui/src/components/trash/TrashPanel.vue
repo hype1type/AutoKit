@@ -66,8 +66,8 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
   entries: { desc: '从页面里删除的单条数据记录', search: '搜索条目文件或来源页' },
   history: { desc: '接插件解析历史里删除的编号', search: '搜索编号或录入时间' },
   sync: {
-    desc: '覆盖同步前本机独有的旧文件；还原只补回当前不存在的路径，不覆盖同名文件',
-    search: '搜索快照名、同步方式或时间'
+    desc: '覆盖同步前从本机独有路径移出的旧文件（不是共享端文件）；点行首箭头看清单，还原只补回当前不存在的路径',
+    search: '搜索快照名、同步方式、文件路径或时间'
   }
 }
 
@@ -138,7 +138,15 @@ const filteredHistory = computed(() =>
 )
 const filteredSync = computed(() =>
   syncRows.value.filter((row) =>
-    trashMatch(needle.value, row.dir, row.mode, row.time, row.files, row.sizeText)
+    trashMatch(
+      needle.value,
+      row.dir,
+      row.mode,
+      row.time,
+      row.files,
+      row.sizeText,
+      row.paths.join(' ')
+    )
   )
 )
 

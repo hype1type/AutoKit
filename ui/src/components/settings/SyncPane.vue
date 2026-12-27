@@ -13,6 +13,7 @@ import { isAndroidClient } from '../../ui/platform'
 import { parseQrAddress } from '../../ui/syncFormat'
 import { isCancelled } from '../../api/jobs'
 import {
+  deleteBackup,
   listBackups,
   makeBackup,
   openDir,
@@ -367,6 +368,24 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     backupBusy.value = false
   }
 }
+
+async function deleteFromBackup(row: BackupRow): Promise<void> {
+  const ok = await confirmAction(
+    `彻底删除备份「${row.name}」？\n\n删除后无法再用这份备份还原，但不会影响当前数据。`,
+    { title: '删除备份', danger: true, confirmText: '删除备份' }
+  )
+  if (!ok) return
+  backupBusy.value = true
+  try {
+    await deleteBackup(row.name)
+    await reloadBackups()
+    toastOk(`已删除备份：${row.name}`)
+  } catch (err) {
+    toastError(err, '删除备份失败')
+  } finally {
+    backupBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -413,6 +432,7 @@ async function restoreFromBackup(row: BackupRow): Promise<void> {
     @refresh="reloadBackups"
     @backup="doBackup"
     @restore="restoreFromBackup"
+    @delete="deleteFromBackup"
   />
 </template>
 

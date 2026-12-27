@@ -269,6 +269,19 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
     <!-- 同步覆盖：覆盖同步前被移出的本机旧文件快照 -->
     <template v-else-if="tab === 'sync'">
       <el-table v-if="syncRows.length" :data="syncRows" size="small" height="100%">
+        <el-table-column type="expand" width="36">
+          <template #default="{ row }">
+            <div class="sync-files">
+              <div class="sync-files-head">
+                覆盖前从本机独有的路径移出的旧文件（按相对 <code>data/</code> 的路径列出，共 {{ row.files }} 份）
+              </div>
+              <div v-for="path in row.paths" :key="path" class="sync-file mono">{{ path }}</div>
+              <div v-if="row.files > row.paths.length" class="sync-file-more">
+                …仅列出前 {{ row.paths.length }} 份，其余同在此快照目录中
+              </div>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="同步方式" width="120">
           <template #default="{ row }">
             <span class="strong">{{ row.mode }}</span>
@@ -458,6 +471,29 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
 .sub {
   font-size: var(--font-size-xs);
   color: var(--color-text-faint);
+}
+
+.sync-files {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 16px 8px 48px;
+}
+.sync-files-head {
+  margin-bottom: 4px;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+.sync-file {
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--color-text);
+  word-break: break-all;
+}
+.sync-file-more {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .row-actions {

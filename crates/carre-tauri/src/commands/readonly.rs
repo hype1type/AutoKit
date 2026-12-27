@@ -279,6 +279,7 @@ mod tests {
             "harness_code_book_save",
             "make_backup",
             "restore_backup",
+            "delete_backup",
             "trash_orphan",
             "crop_to_slot",
             "pdf_attach_rects",

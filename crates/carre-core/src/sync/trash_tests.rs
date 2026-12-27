@@ -28,6 +28,27 @@ fn lists_only_sync_snapshots_with_file_count_and_bytes() {
     assert_eq!(rows[0].time, "2026-12-27 20:30");
     assert_eq!(rows[0].files, 2);
     assert_eq!(rows[0].bytes, 8);
+    assert_eq!(rows[0].paths, vec!["b.txt", "pages/a.json"]);
+    assert_eq!(size_label(rows[0].bytes), "8 B");
+    assert_eq!(size_label(512), "512 B");
+    assert_eq!(size_label(1536), "1.5 KB");
+    let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn skips_empty_snapshots_and_caps_path_list() {
+    let data = temp_data("empty");
+    fs::create_dir_all(data.join(".trash/sync-overwrite-20261227-203000/pages")).unwrap();
+    let many = data.join(".trash/sync-incremental-20261227-203001");
+    fs::create_dir_all(&many).unwrap();
+    for i in 0..(MAX_PATHS + 5) {
+        fs::write(many.join(format!("f{i:03}.txt")), b"x").unwrap();
+    }
+    let rows = list_in(&data);
+    assert_eq!(rows.len(), 1, "空壳快照不显示");
+    assert_eq!(rows[0].dir, "sync-incremental-20261227-203001");
+    assert_eq!(rows[0].paths.len(), MAX_PATHS);
+    assert!(rows[0].files > MAX_PATHS);
     let _ = fs::remove_dir_all(&data);
 }
 

@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! carre/backups/20261031-053000/
-//! ├── data/      ← carre/data/ 整棵（规格分片、图片、页面、模板、分组）
+//! ├── data/      ← carre/data/ 中除 `.trash`、汽车标准件图片外的内容（规格分片、页面、模板、分组）
 //! └── config/    ← carre/config/ 整棵（界面设置、录入标记、历史库、注册码）
 //! ```
 //!
@@ -18,6 +18,10 @@
 //!   否则下一次备份会把上一次的备份也包进去，一次比一次大。
 //! - **跳过 `.trash`**：那是删图后的回收站，备份它等于把垃圾也存一份。
 //!   还原之后回收站是空的，但不影响任何在用的数据。
+//! - **跳过汽车标准件图片目录**（`data/library/specs/images/`，旧布局 `data/specs/images/`）：
+//!   约 300 MB 的静态图片，能从 PDF 重新裁取，不必每次备份 / 同步前备份都复制一份。
+//!   规格分片 `specs/parts`、标准件对照表等小数据照常备份；还原是合并覆盖，
+//!   备份里没有图片也不会删掉本机现有的图片。
 //! - 还原前**先把当前库也备一份**（`还原前-…`），选错备份也能退回来。
 //! - 还原是「覆盖」不是「清空重建」：备份里没有的文件保持原样。这样从旧备份
 //!   还原不会顺手删掉你后来新挂的图之外的东西 —— 该删的自己在界面上删。
@@ -53,6 +57,13 @@ const LEGACY_ROOT_FILES: [&str; 3] = ["config.json", "marks.json", "history.json
 
 /// 复制时整目录跳过的名字。
 const SKIP_DIRS: [&str; 2] = [".trash", "backups"];
+
+/// 常规备份跳过的数据目录（相对 `carre/data/`，统一 `/` 分隔）。
+///
+/// 汽车标准件图片是一份约 300 MB、可由 PDF 重新裁取的静态素材，备份 / 同步前备份
+/// 反复复制它既慢又占空间。只跳图片目录；`specs/parts` 分片、`standard_parts.json`、
+/// `page_groups.json` 等用户数据照常备份。
+const SKIP_DATA_DIRS: [&str; 2] = ["library/specs/images", "specs/images"];
 
 /// 复制时跳过的文件后缀：写到一半的临时文件、SQLite 侧车文件都没有备份价值。
 const SKIP_SUFFIX: [&str; 5] = [".tmp", ".importing", "-wal", "-shm", "-journal"];
@@ -129,7 +140,7 @@ pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<Backup
     for tree in TREES {
         let src = base.join("carre").join(tree);
         if src.is_dir() {
-            total += count_tree(&src);
+            total += count_tree(&src, tree, "", true);
         }
     }
     let mut ctx = CopyCtx { done: 0, total, on };
@@ -139,7 +150,8 @@ pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<Backup
         let src = base.join("carre").join(tree);
         if src.is_dir() {
             let dst = dir.join(tree);
-            copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
+            copy_tree(&src, &dst, tree, "", &mut stats, &mut ctx)
+                .map_err(|e| copy_error(e, tree))?;
         }
     }
     let (done, total) = (ctx.done, ctx.total.max(ctx.done));
@@ -290,6 +302,27 @@ pub fn list(base: &Path) -> Vec<BackupInfo> {
     out
 }
 
+/// 彻底删除一份备份（不可恢复，界面上必须先二次确认）。
+///
+/// 只接受 `list(base)` 能列出来的目录名，并再次核对其父目录就是 `carre/backups/`，
+/// 避免伪造目录名（如 `../data`）把删除引到备份目录之外。备份是副本，删除不会碰
+/// 当前数据目录；如果只是不想用它，放着不管也不会被还原，除非用户主动选择。
+pub fn delete(base: &Path, name: &str) -> Result<(), String> {
+    let info = list(base)
+        .into_iter()
+        .find(|info| info.name == name)
+        .ok_or_else(|| format!("找不到备份：{name}"))?;
+    let root = backup_root(base);
+    if info.dir.parent() != Some(root.as_path()) {
+        return Err("备份路径异常，已拒绝删除".into());
+    }
+    if info.dir.exists() {
+        fs::remove_dir_all(&info.dir)
+            .map_err(|e| format!("删不掉备份 {}：{e}", info.name))?;
+    }
+    Ok(())
+}
+
 /// 从某个备份还原。返回 `(还原了多少文件, 还原前的安全备份目录)`。
 ///
 /// 顺序是「先备份当前 → 再覆盖」，中途失败至少还有还原前那份。
@@ -317,14 +350,15 @@ pub fn restore_with(
     for tree in TREES {
         let src = backup.join(tree);
         if src.is_dir() {
-            incoming += count_tree(&src);
+            // 旧备份里可能仍有标准件图片，还原时会真的复制它们，所以源备份全数计入。
+            incoming += count_tree(&src, tree, "", false);
         }
     }
     let mut safety_total = 0;
     for tree in TREES {
         let src = base.join("carre").join(tree);
         if src.is_dir() {
-            safety_total += count_tree(&src);
+            safety_total += count_tree(&src, tree, "", true);
         }
     }
     let total = incoming + safety_total;
@@ -388,7 +422,8 @@ pub fn restore_with(
                 copy_tree_mapped(&src, &dst, &mut stats, &mut ctx)
                     .map_err(|e| copy_error(e, tree))?;
             } else {
-                copy_tree(&src, &dst, &mut stats, &mut ctx).map_err(|e| copy_error(e, tree))?;
+                copy_tree(&src, &dst, tree, "", &mut stats, &mut ctx)
+                    .map_err(|e| copy_error(e, tree))?;
             }
         }
     }
@@ -508,8 +543,28 @@ struct Stats {
     bytes: u64,
 }
 
+fn join_rel(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix}/{name}")
+    }
+}
+
+/// 这条相对路径（相对 `carre/<tree>`）是否属于常规备份跳过的大目录。
+fn skip_backup_dir(tree: &str, rel: &str) -> bool {
+    tree == "data" && SKIP_DATA_DIRS.iter().any(|p| *p == rel)
+}
+
 /// 递归复制目录。`dst` 不存在就建。每 20 个文件汇报一次进度并检查取消。
-fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats, ctx: &mut CopyCtx<'_>) -> io::Result<()> {
+fn copy_tree(
+    src: &Path,
+    dst: &Path,
+    tree: &str,
+    rel_prefix: &str,
+    stats: &mut Stats,
+    ctx: &mut CopyCtx<'_>,
+) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -521,7 +576,11 @@ fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats, ctx: &mut CopyCtx<'_>) -
             if SKIP_DIRS.iter().any(|s| *s == name_str) {
                 continue;
             }
-            copy_tree(&entry.path(), &dst.join(&name), stats, ctx)?;
+            let child_rel = join_rel(rel_prefix, &name_str);
+            if skip_backup_dir(tree, &child_rel) {
+                continue;
+            }
+            copy_tree(&entry.path(), &dst.join(&name), tree, &child_rel, stats, ctx)?;
         } else if ty.is_file() {
             if SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s)) {
                 continue;
@@ -552,7 +611,9 @@ fn copy_tree(src: &Path, dst: &Path, stats: &mut Stats, ctx: &mut CopyCtx<'_>) -
 }
 
 /// 数一遍要复制多少文件（跳过规则与 [`copy_tree`] 完全一致，否则进度条永远到不了 100%）。
-fn count_tree(dir: &Path) -> u64 {
+///
+/// `skip_ignored = false` 用于统计旧备份里待还原的全部文件（包括当年仍被备份的图片）。
+fn count_tree(dir: &Path, tree: &str, rel_prefix: &str, skip_ignored: bool) -> u64 {
     let mut total = 0;
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
@@ -567,7 +628,11 @@ fn count_tree(dir: &Path) -> u64 {
             if SKIP_DIRS.iter().any(|s| *s == name_str) {
                 continue;
             }
-            total += count_tree(&entry.path());
+            let child_rel = join_rel(rel_prefix, &name_str);
+            if skip_ignored && skip_backup_dir(tree, &child_rel) {
+                continue;
+            }
+            total += count_tree(&entry.path(), tree, &child_rel, skip_ignored);
         } else if ty.is_file()
             && !SKIP_SUFFIX.iter().any(|s| name_str.ends_with(s))
             && !SKIP_FILES.iter().any(|s| *s == name_str)
@@ -633,13 +698,16 @@ mod tests {
         fake_library(&tmp);
 
         let info = make(&tmp, "库").unwrap();
-        assert!(
-            info.files >= 3,
-            "至少要备到分片、图片、marks，实际 {}",
+        assert_eq!(
+            info.files, 3,
+            "只应备到规格分片与两个配置文件，图片不进入常规备份，实际 {}",
             info.files
         );
         assert!(info.dir.join("data/library/specs/parts/Q320.json").is_file());
-        assert!(info.dir.join("data/library/specs/images/Q320/a.png").is_file());
+        assert!(
+            !info.dir.join("data/library/specs/images").exists(),
+            "汽车标准件图片目录（约 300 MB）不进入常规备份"
+        );
         assert!(info.dir.join("config/marks.json").is_file());
         assert!(
             !info.dir.join("data/.trash/dead.png").exists(),
@@ -648,6 +716,45 @@ mod tests {
 
         // 备份目录不能落进 data 里（否则下次备份会把自己包进去）
         assert!(info.dir.starts_with(backup_root(&tmp)));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn restore_keeps_local_standard_part_images_untouched() {
+        let tmp = std::env::temp_dir().join(format!("carre-img-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+
+        let info = make(&tmp, "库").unwrap();
+        let img = tmp.join("carre/data/library/specs/images/Q320/a.png");
+        fs::write(&img, b"newer-image").unwrap();
+        restore(&info.dir, &tmp).unwrap();
+        assert_eq!(
+            fs::read(&img).unwrap(),
+            b"newer-image",
+            "备份不含图片，还原既不该覆盖也不该删掉本机图片"
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn delete_removes_only_named_backup_and_rejects_bad_names() {
+        let tmp = std::env::temp_dir().join(format!("carre-delbk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fake_library(&tmp);
+        let first = make(&tmp, "库").unwrap();
+        let second = make(&tmp, "库").unwrap();
+
+        delete(&tmp, &first.name).unwrap();
+        assert!(!first.dir.exists(), "选中的备份目录应被删除");
+        assert!(second.dir.is_dir(), "其它备份不受影响");
+        assert!(
+            tmp.join("carre/data/library/specs/parts/Q320.json").is_file(),
+            "删备份绝不能碰当前数据"
+        );
+
+        assert!(delete(&tmp, "../data").is_err());
+        assert!(delete(&tmp, "不存在的备份").is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 

@@ -16,13 +16,14 @@ const emit = defineEmits<{
   (e: 'refresh'): void
   (e: 'backup'): void
   (e: 'restore', row: BackupRow): void
+  (e: 'delete', row: BackupRow): void
 }>()
 </script>
 
 <template>
   <SettingGroup
     title="同步前备份与恢复"
-    desc="每次同步或还原前都会自动做一次整库备份，出问题可在这里回退。"
+    desc="每次同步或还原前都会自动做一次整库备份，出问题可在这里回退；不再重复备份汽车标准件图片（约 300 MB）。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -44,13 +45,16 @@ const emit = defineEmits<{
           <b>{{ row.name }}</b>
           <small>{{ row.summary }}</small>
         </div>
-        <el-button size="small" plain :disabled="backupBusy" @click="emit('restore', row)">还原</el-button>
+        <div class="backup-actions">
+          <el-button size="small" plain :disabled="backupBusy" @click="emit('restore', row)">还原</el-button>
+          <el-button size="small" plain type="danger" :disabled="backupBusy" @click="emit('delete', row)">删除</el-button>
+        </div>
       </div>
     </div>
     <div v-else class="backup-empty">暂无备份。点击右上角「立即备份」，或执行一次同步后会自动生成「同步前」备份。</div>
 
     <template #foot>
-      备份保存在数据目录下的 <code>carre/backups/</code>，还原前会自动再做一次安全备份。
+      备份保存在数据目录下的 <code>carre/backups/</code>，还原前会自动再做一次安全备份；「删除」会彻底移走这份备份（不影响当前数据）。
     </template>
   </SettingGroup>
 </template>
@@ -71,6 +75,11 @@ const emit = defineEmits<{
 }
 .backup-item + .backup-item {
   border-top: 1px solid var(--color-border-subtle);
+}
+.backup-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
 }
 .backup-main {
   display: flex;

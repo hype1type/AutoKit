@@ -307,6 +307,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         maintenance::list_backups,
         maintenance::make_backup,
         maintenance::restore_backup,
+        maintenance::delete_backup,
         maintenance::clear_data,
         sync::sync_device_info,
         sync::sync_local_network_granted,

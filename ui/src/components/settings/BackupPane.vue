@@ -9,6 +9,7 @@ import { onMounted, ref } from 'vue'
 import { FolderOpened } from '@element-plus/icons-vue'
 
 import {
+  deleteBackup,
   listBackups,
   makeBackup,
   openDir,
@@ -67,13 +68,31 @@ async function doRestore(row: BackupRow) {
   }
 }
 
+async function doDelete(row: BackupRow) {
+  const ok = await confirmAction(
+    `彻底删除备份「${row.name}」？\n\n删除后无法再用这份备份还原，但不会影响当前数据。`,
+    { title: '删除备份', danger: true, confirmText: '删除备份' }
+  )
+  if (!ok) return
+  busy.value = true
+  try {
+    await deleteBackup(row.name)
+    await reloadBackups()
+    toastOk(`已删除备份：${row.name}`)
+  } catch (err) {
+    toastError(err, '删除备份失败')
+  } finally {
+    busy.value = false
+  }
+}
+
 onMounted(reloadBackups)
 </script>
 
 <template>
   <SettingGroup
     title="备份与还原"
-    desc="备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。"
+    desc="备份数据目录（不含回收站与汽车标准件图片，约 300 MB）；还原会用备份内容合并覆盖当前数据。"
   >
     <template #icon>
       <svg viewBox="0 0 16 16">
@@ -88,9 +107,10 @@ onMounted(reloadBackups)
     <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
       <el-table-column prop="name" label="备份" min-width="200" />
       <el-table-column prop="summary" label="大小" width="160" />
-      <el-table-column width="90" align="right">
+      <el-table-column width="150" align="right">
         <template #default="{ row }">
           <el-button size="small" :disabled="busy" @click="doRestore(row)">还原</el-button>
+          <el-button size="small" type="danger" plain :disabled="busy" @click="doDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
