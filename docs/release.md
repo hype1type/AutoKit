@@ -41,4 +41,5 @@ git push origin v1.30.28
 ## 注意
 
 - 只推 `master` 不会发 Release；需要发 Release 时再推 `v*` 标签。
-- 删除或移动已发布标签不会自动删除 Release，需要在 GitHub Releases 页面手动处理。
+- 删除或移动已发布标签不会自动删除 GitHub Release，需要在 Releases 页面手动处理。
+- Android 发布构建通过环境变量 `CARGO_PROFILE_RELEASE_DEBUG=0`、`CARGO_PROFILE_RELEASE_STRIP=symbols` 关闭调试符号（CI 与 `scripts/android.ps1 -Release` 已内置）；直接手动执行 `tauri android build --apk` 时也要带上这两个变量，否则 `Cargo.toml` 中面向 Windows 崩溃定位的 `debug = "line-tables-only"` 会让原生库膨胀到约 128 MB。CI 会在签名前校验原生库体积，超过 60 MB 直接报错。

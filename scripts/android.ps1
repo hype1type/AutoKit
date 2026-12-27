@@ -97,17 +97,23 @@ $apkDir = Join-Path $root "crates\carre-tauri\gen\android\app\build\outputs\apk\
 $config = 'crates/carre-tauri/tauri.conf.json'
 $tauriArgs = @('android', 'build', '--apk', '--target', $Target, '--config', $config)
 if (-not $Release) { $tauriArgs = @('android', 'build', '--debug') + $tauriArgs[2..($tauriArgs.Count - 1)] }
+# Android 发布构建不需要 Windows 端崩溃行号表的调试信息；保留 Cargo.toml 的
+# debug="line-tables-only" 会把 .so 从约 18 MB 撑到 120 MB+。用环境变量只覆盖本次
+# Android 构建的 release profile，不影响桌面端配置。
+if ($Release) {
+    $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
+    $env:CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+}
 if ($Fast -and -not $Release) {
     Write-Host '==> -Fast 只影响 release；当前是 Debug 构建，已忽略' -ForegroundColor Yellow
 }
-# 快速 release：保留优化，但关闭最耗时的 LTO、恢复并行代码生成、去掉行号表。
+# 快速 release：保留优化，但关闭最耗时的 LTO、恢复并行代码生成。
 # 用环境变量覆盖 profile，不需要改 Cargo.toml；正式发版不要带 -Fast。
 if ($Fast -and $Release) {
     $env:CARGO_PROFILE_RELEASE_LTO = 'false'
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
     $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
-    $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
-    Write-Host '==> Fast release：lto=false / codegen-units=16 / opt-level=2 / debug=0' -ForegroundColor Cyan
+    Write-Host '==> Fast release：lto=false / codegen-units=16 / opt-level=2（debug=0 / strip=symbols 已默认开启）' -ForegroundColor Cyan
 }
 
 Write-Host "==> tauri $($tauriArgs -join ' ')" -ForegroundColor Cyan

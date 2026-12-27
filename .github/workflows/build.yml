@@ -93,6 +93,10 @@ jobs:
           AUTOKIT_ANDROID_KS_PASS: ${{ secrets.AUTOKIT_ANDROID_KS_PASS }}
           AUTOKIT_ANDROID_KEY_PASS: ${{ secrets.AUTOKIT_ANDROID_KEY_PASS }}
           AUTOKIT_ANDROID_KEYSTORE_BASE64: ${{ secrets.AUTOKIT_ANDROID_KEYSTORE_BASE64 }}
+          # Android 发布包不保留 Windows 端崩溃行号表所需的调试符号；否则原生库会从约 18 MB 涨到 120 MB+。
+          # 只覆盖本次 Android 构建的 Cargo release profile，不改 Cargo.toml 中桌面端的 debug="line-tables-only"。
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_PROFILE_RELEASE_STRIP: 'symbols'
         run: |
           set -euo pipefail
           test -n "$AUTOKIT_ANDROID_KEYSTORE_BASE64"
@@ -108,6 +112,13 @@ jobs:
           if [ -z "$APK" ]; then
             echo "::error::找不到 release APK"
             find crates/carre-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk'
+            exit 1
+          fi
+          NATIVE_BYTES=$(unzip -l "$APK" | awk '$1 ~ /^[0-9]+$/ && $4 ~ /^lib\/.*\.so$/ {sum += $1} END {print sum + 0}')
+          APK_BYTES=$(stat -c%s "$APK")
+          echo "未签名 APK：$((APK_BYTES / 1024 / 1024)) MB，原生库：$((NATIVE_BYTES / 1024 / 1024)) MB"
+          if [ "$NATIVE_BYTES" -gt $((60 * 1024 * 1024)) ]; then
+            echo "::error::原生库体积异常（$((NATIVE_BYTES / 1024 / 1024)) MB），疑似发布构建未剥离调试符号；检查 CARGO_PROFILE_RELEASE_DEBUG=0 与 CARGO_PROFILE_RELEASE_STRIP=symbols"
             exit 1
           fi
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
