@@ -73,6 +73,11 @@ const MUST_BE_ASYNC: &[(&str, &str, &str)] = &[
     ),
     ("commands/maintenance.rs", "restore_backup", "整库复制还原"),
     (
+        "commands/maintenance.rs",
+        "clear_data",
+        "移动整个 carre/data 到备份并重建 SQLite",
+    ),
+    (
         "commands/kb.rs",
         "kb_read",
         "起 Python 子进程 + 连 CATIA 的 COM，正常几秒、零件多时十几秒",

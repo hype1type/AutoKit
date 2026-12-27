@@ -50,6 +50,7 @@ pub mod paths;
 pub mod pdf;
 pub mod platform;
 pub mod report;
+pub mod reset;
 pub mod schema;
 pub mod specs;
 pub mod standards;

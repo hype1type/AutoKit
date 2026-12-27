@@ -159,6 +159,70 @@ pub struct RestoreResult {
     pub dir: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearDataResult {
+    pub backup_name: String,
+    pub backup_dir: String,
+    pub files: usize,
+    pub bytes: u64,
+    pub summary: String,
+    pub stopped_sharing: bool,
+}
+
+/// 清空全部业务数据；清空前先把现有 `carre/data/` 整份移进一份备份。
+///
+/// **必须是 `async`**：移动几百 MB 的数据目录并重建 SQLite，放在主线程会卡死窗口。
+/// 保留 `carre/config/`（注册信息、界面设置、历史库、录入标记）与
+/// `carre/data/standard_parts.json`（项目根标记 + 标准件基础对照表）。
+#[tauri::command]
+pub async fn clear_data<R: Runtime>(
+    app: AppHandle<R>,
+    job_id: Option<String>,
+) -> CmdResult<ClearDataResult> {
+    let job = crate::jobs::Job::attach("clear", job_id);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<ClearDataResult> {
+        let state = handle.state::<AppState>();
+        // 先停掉局域网共享，免得它继续把旧快照发给别的设备
+        let stopped_sharing = {
+            let mut guard = state.sync_host.lock().unwrap_or_else(|e| e.into_inner());
+            match guard.take() {
+                Some(host) => {
+                    host.stop();
+                    true
+                }
+                None => false,
+            }
+        };
+        let base = carre_core::paths::base_dir();
+        job.progress(&handle, 0, 0, "正在把旧数据移入备份…");
+        let outcome = carre_core::reset::clear_data(base)?;
+        job.progress(&handle, 0, 0, "正在重建空白数据库…");
+        if let Err(err) = carre_core::db::init() {
+            return Err(format!(
+                "旧数据已移入备份 {}，但重建空数据库失败：{err}",
+                outcome.backup.name
+            ));
+        }
+        state.reset_after_clear();
+        let info = outcome.backup;
+        let summary = info.summary();
+        crate::log_info!("已清空数据：旧数据备份为 {}（{}）", info.name, summary);
+        Ok(ClearDataResult {
+            backup_name: info.name,
+            backup_dir: info.dir.display().to_string(),
+            files: info.files,
+            bytes: info.bytes,
+            summary,
+            stopped_sharing,
+        })
+    })
+    .await
+    .map_err(|e| format!("清空数据线程异常：{e}"))?;
+    result
+}
+
 // ---------------------------------------------------------------------------
 // 孤儿图片（没有任何页面 / 规格引用的文件）
 // ---------------------------------------------------------------------------

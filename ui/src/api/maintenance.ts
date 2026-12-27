@@ -15,6 +15,15 @@ export interface RestoreResult {
   dir: string
 }
 
+export interface ClearDataResult {
+  backupName: string
+  backupDir: string
+  files: number
+  bytes: number
+  summary: string
+  stoppedSharing: boolean
+}
+
 export interface OrphanRow {
   path: string
   rel: string
@@ -64,6 +73,9 @@ export const makeBackup = (jobId: string, tag?: string) =>
   call<BackupRow>('make_backup', { tag: tag ?? null, jobId })
 export const restoreBackup = (name: string, jobId: string) =>
   call<RestoreResult>('restore_backup', { name, jobId })
+/** 清空全部业务数据；后端先把旧数据整份移入备份再重建空库。 */
+export const clearData = (jobId: string) =>
+  call<ClearDataResult>('clear_data', { jobId })
 
 export const scanOrphans = (jobId: string) => call<OrphanRow[]>('scan_orphans', { jobId })
 export const trashOrphan = (path: string) => call<string>('trash_orphan', { path })

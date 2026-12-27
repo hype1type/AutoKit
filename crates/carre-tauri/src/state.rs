@@ -359,6 +359,19 @@ impl AppState {
         *slot = Arc::new(Electric::load_default());
     }
 
+    /// 清空数据后：重读三份磁盘快照，并把内存里的本批解析结果 / 本批标记 /
+    /// 撤销栈一并丢掉。配置里的历史库与录入标记不归「清空数据」管，保持原样。
+    pub fn reset_after_clear(&self) {
+        self.reload();
+        self.reload_electric();
+        *self.parser.lock().unwrap_or_else(|e| e.into_inner()) = ParseState::default();
+        self.batch_marks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.undo.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     /// 只改 ui 段并落盘（`ConfigManager::save_ui` 会把其它键原样保留）。
     pub fn save_ui(&self, ui: &UiState) -> Result<(), String> {
         self.config.save_ui(ui)

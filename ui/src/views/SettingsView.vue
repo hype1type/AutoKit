@@ -14,21 +14,15 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
 import {
   licenseStatus,
-  listBackups,
-  makeBackup,
   openDir,
   pathsView,
   recentLogs,
-  restoreBackup,
   saveLicense,
-  type BackupRow,
   type LicenseView,
   type PathsView
 } from '../api/maintenance'
 import { kbRead, kbSetPython, kbStatus, pythonEnvScan, type KbStatus } from '../api/kb'
 import { copyDiagnosis } from '../ui/errors'
-import { isCancelled } from '../api/jobs'
-import { runJob } from '../composables/useJob'
 import { scriptDirGet, scriptDirSet } from '../api/uiExtra'
 import { catiaMacroDirGet, catiaMacroDirSet } from '../api/catia'
 import { resetUi, saveUi, settingsView, type SettingsView, type UiPatch } from '../api/settings'
@@ -46,8 +40,10 @@ import { capabilitiesOf } from '../ui/platform'
 import { useAppStore } from '../stores/app'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
 import { visibleTabs, type SettingsTab } from '../ui/settingsForm'
+import BackupPane from '../components/settings/BackupPane.vue'
 import CleanPane from '../components/settings/CleanPane.vue'
 import ConnectorCodePane from '../components/settings/ConnectorCodePane.vue'
+import ClearDataGroup from '../components/settings/ClearDataGroup.vue'
 import HarnessCodePane from '../components/settings/HarnessCodePane.vue'
 import HarnessColorPane from '../components/settings/HarnessColorPane.vue'
 import LookPane from '../components/settings/LookPane.vue'
@@ -60,11 +56,9 @@ import TerminalPane from '../components/settings/TerminalPane.vue'
 const app = useAppStore()
 
 const settings = ref<SettingsView | null>(null)
-const backups = ref<BackupRow[]>([])
 const paths = ref<PathsView | null>(null)
 const license = ref<LicenseView | null>(null)
 const licenseInput = ref('')
-const busy = ref(false)
 /** 知识工程：Python 解释器路径（脚本按约定放同目录）。 */
 const kb = ref<KbStatus | null>(null)
 const kbPython = ref('')
@@ -147,10 +141,6 @@ async function reload() {
   }
 }
 
-async function reloadBackups() {
-  backups.value = await listBackups().catch(() => [])
-}
-
 async function updateUi(patch: UiPatch) {
   try {
     const next = await saveUi(patch)
@@ -188,39 +178,6 @@ async function copyPath(value: string | undefined) {
     toastOk('已复制路径')
   } catch (err) {
     toastError(err, '复制失败')
-  }
-}
-
-async function doBackup() {
-  busy.value = true
-  try {
-    const row = await runJob('backup', '正在备份整库…', (id) => makeBackup(id, '手动'))
-    await reloadBackups()
-    toastOk(`备份完成：${row.name}（${row.summary}）`)
-  } catch (err) {
-    if (!isCancelled(err)) toastError(err, '备份失败')
-  } finally {
-    busy.value = false
-  }
-}
-
-async function doRestore(row: BackupRow) {
-  const ok = await confirmAction(
-    `还原备份「${row.name}」？\n\n当前的数据会被备份内容覆盖（建议先做一次新备份）。`,
-    { title: '还原备份', danger: true, confirmText: '还原' }
-  )
-  if (!ok) return
-  busy.value = true
-  try {
-    const result = await runJob('restore', '正在还原…', (id) => restoreBackup(row.name, id))
-    await reload()
-    await app.loadPageTools()
-    toastOk(`已还原 ${result.files} 个文件 → ${result.dir}`)
-  } catch (err) {
-    if (isCancelled(err)) app.setStatus('已取消还原', 'info')
-    else toastError(err, '还原失败')
-  } finally {
-    busy.value = false
   }
 }
 
@@ -432,7 +389,6 @@ async function pickDataRoot() {
 
 onMounted(async () => {
   await reload()
-  if (caps.value.dataTools) await reloadBackups()
   // Android 没有 Python/CATIA，跳过这些桌面命令，避免一进设置就弹错。
   if (caps.value.pythonKb) {
     await loadKb()
@@ -577,35 +533,11 @@ onMounted(async () => {
           />
 
           <!-- ------------------------------ 备份与还原 ------------------------------ -->
-          <SettingGroup
+          <BackupPane
             v-else-if="tab === 'data'"
-            title="备份与还原"
-            desc="备份是整个数据目录的副本；还原会用备份内容覆盖当前数据。"
-          >
-            <template #icon>
-              <svg viewBox="0 0 16 16">
-                <path d="M3 5.2c0-1 2.2-1.8 5-1.8s5 .8 5 1.8-2.2 1.8-5 1.8-5-.8-5-1.8Z" fill="none" stroke="currentColor" stroke-width="1.35" />
-                <path d="M3 5.2v5.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V5.2M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8" fill="none" stroke="currentColor" stroke-width="1.35" />
-              </svg>
-            </template>
-            <template #actions>
-              <el-button v-if="caps.folderReveal" size="small" :icon="FolderOpened" @click="openDir('backups')">打开备份目录</el-button>
-              <el-button size="small" type="primary" :loading="busy" @click="doBackup">立即备份</el-button>
-            </template>
-            <el-table :data="backups" size="small" height="320" empty-text="还没有备份">
-              <el-table-column prop="name" label="备份" min-width="200" />
-              <el-table-column prop="summary" label="大小" width="160" />
-              <el-table-column width="90" align="right">
-                <template #default="{ row }">
-                  <el-button size="small" :disabled="busy" @click="doRestore(row)">还原</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-            <template #foot>
-              共 {{ backups.length }} 份，放在 <code>carre/backups/&lt;时间戳&gt;/</code>。
-              还原前建议先做一次新备份。
-            </template>
-          </SettingGroup>
+            :folder-reveal="caps.folderReveal"
+            @restored="reload"
+          />
 
           <!-- 双端同步：本机共享、扫描 / 手动连接、增量 / 覆盖同步与同步前备份恢复 -->
           <SyncPane v-else-if="tab === 'sync'" />
@@ -711,6 +643,9 @@ onMounted(async () => {
                 </div>
               </SettingRow>
             </SettingGroup>
+
+            <!-- Android 没有「备份与还原」页签：清空数据放在关于页，备份提示按无还原入口说明 -->
+            <ClearDataGroup v-if="caps.platform === 'android'" :can-restore="false" />
           </template>
 
           <div v-if="noMatch" class="empty-filter">当前页没有匹配的设置项，换个关键词试试。</div>

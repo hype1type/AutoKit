@@ -121,18 +121,9 @@ pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<Backup
     crate::db::checkpoint_at(&db_path)?;
     let root = backup_root(base);
     fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
-
-    let mut name = format!("{tag}-{}", stamp());
-    let mut dir = root.join(&name);
-    let mut n = 2;
-    while dir.exists() {
-        name = format!("{tag}-{}-{n}", stamp());
-        dir = root.join(&name);
-        n += 1;
-    }
+    let (name, dir) = unique_slot(&root, tag)?;
 
     let mut stats = Stats::default();
-    fs::create_dir_all(&dir).map_err(|e| format!("备份目录建不出来：{e}"))?;
 
     let mut total = 0;
     for tree in TREES {
@@ -154,6 +145,85 @@ pub fn make_with(base: &Path, tag: &str, on: &mut Progress<'_>) -> Result<Backup
     let (done, total) = (ctx.done, ctx.total.max(ctx.done));
     (ctx.on)(done, total, "备份完成");
 
+    Ok(BackupInfo {
+        dir,
+        name,
+        files: stats.files,
+        bytes: stats.bytes,
+    })
+}
+
+/// 在 `carre/backups/` 下为新备份占一个不重名的空目录（`<tag>-<时间戳>`）。
+pub(crate) fn unique_slot(root: &Path, tag: &str) -> Result<(String, PathBuf), String> {
+    let mut name = format!("{tag}-{}", stamp());
+    let mut dir = root.join(&name);
+    let mut n = 2;
+    while dir.exists() {
+        name = format!("{tag}-{}-{n}", stamp());
+        dir = root.join(&name);
+        n += 1;
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("备份目录建不出来：{e}"))?;
+    Ok((name, dir))
+}
+
+/// 把 `carre/data/` 里的现有内容整体移进一份备份（同一卷 rename，不复制），
+/// 仅留在原地的 `keep` 顶层名字与 `.trash` 不动。
+///
+/// 「清空数据」用：移动本身就是一份可在备份列表里还原的备份 —— 几百 MB 的
+/// 图库不用先复制再删，省掉双份空间，也避免「复制到一半」留下半份备份。
+/// 移动失败会把已移走的条目原样搬回去，不会留下删一半的库。
+pub fn move_data_aside(base: &Path, tag: &str, keep: &[&str]) -> Result<BackupInfo, String> {
+    let data = base.join("carre").join("data");
+    if !data.is_dir() {
+        return Err("数据目录不存在".into());
+    }
+    let db_path = data.join("autokit.db");
+    // 同 make_with：先把 WAL 并回主库，再整体挪走。
+    crate::db::checkpoint_at(&db_path)?;
+    let root = backup_root(base);
+    fs::create_dir_all(&root).map_err(|e| format!("备份目录建不出来：{e}"))?;
+    let (name, dir) = unique_slot(&root, tag)?;
+    let dst_data = dir.join("data");
+    fs::create_dir_all(&dst_data).map_err(|e| format!("备份目录建不出来：{e}"))?;
+
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut stats = Stats::default();
+    let entries = fs::read_dir(&data).map_err(|e| format!("读数据目录失败：{e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("读数据目录失败：{e}"))?;
+        let file_name = entry.file_name();
+        let name_str = file_name.to_string_lossy();
+        // `.trash` 是回收站，不是在用数据；`keep` 里的文件是下次启动需要的根标记 /
+        // 基础对照表，清空后新库还要靠它重新导入。
+        if name_str == ".trash" || keep.iter().any(|k| *k == name_str.as_ref()) {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst_data.join(&file_name);
+        let (files, bytes) = if from.is_dir() {
+            measure(&from)
+        } else {
+            (1, entry.metadata().map(|m| m.len()).unwrap_or(0))
+        };
+        if let Err(err) = fs::rename(&from, &to) {
+            // 回滚已移走的条目：宁可维持原样，也不能只清了一半
+            for (orig, moved_to) in moved.iter().rev() {
+                let _ = fs::rename(moved_to, orig);
+            }
+            let _ = fs::remove_dir(&dst_data);
+            let _ = fs::remove_dir(&dir);
+            return Err(format!("把 {} 移入备份失败：{err}", name_str));
+        }
+        moved.push((from, to));
+        stats.files += files;
+        stats.bytes += bytes;
+    }
+    if moved.is_empty() {
+        let _ = fs::remove_dir(&dst_data);
+        let _ = fs::remove_dir(&dir);
+        return Err("当前没有可清空的数据".into());
+    }
     Ok(BackupInfo {
         dir,
         name,
