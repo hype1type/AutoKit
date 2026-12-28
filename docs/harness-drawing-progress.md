@@ -185,12 +185,12 @@
 - **数据结构**：`carre-core` 新增 `harness/logical_wire.rs` 的 `LogicalWire`（`id / code / fromDevice / fromPort / toDevice / toPort / remark`），落盘在项目 `devices.json` 的「逻辑导线」数组里，和器件一起走项目派生 / 回收；`save_devices` 与 `save_logical_wires` 互不覆盖对方的数据。
 - **校验**：保存时后端自动补 `lw-0001` 起的 id；`logical_wire_problems` 校验两端器件存在、端口在该器件 `functional.ports` 中存在、不能自己连自己、不能重复连接同一对端口（方向不敏感）；`harness_device_doc` 的问题列表也会带上逻辑导线问题。只读模式下只放行 `harness_logical_wires`，`harness_save_logical_wires` 按写命令拦截。
 - **电气并网与原理图**：`buildElectricalModel` 接收 `logicalWires`，把两端器件端口 `devicePort` 直接并网（即使端口未绑孔位也会出现在网络里）；`deviceCircuit` 生成新的 `logical` 连接类型，在器件原理图连接关系里单独显示「显式导线」并带编号 / 备注，同一对端口不再重复画普通物理连线。
-- **界面**：`SchematicView` 读取逻辑导线并喂给电气模型；`DeviceCircuitView` 头部新增「显式逻辑导线」入口，打开 `LogicalWireDialog.vue` 增删改起点 / 终点器件端口、编号与备注，保存成功后重读模型并重绘；连接关系筛选新增「显式导线」。
+- **界面**：`SchematicView` 读取逻辑导线并喂给电气模型；`DeviceCircuitView` 头部新增「显式逻辑导线」入口（2026-12-28 起统一跳到「电气 → 导线」的显式逻辑导线页签），增删改起点 / 终点器件端口、编号与备注，保存成功后重读模型并重绘；连接关系筛选新增「显式导线」。
 - **测试**：core 新增 `logical_wire_checks_endpoints_ports_self_and_duplicates`；命令层新增 `logical_wires_round_trip_validate_and_survive_device_save`（id 分配、读回、再存器件不丢线、坏端口拒存且旧数据不变）；前端 `deviceCircuit.test.ts` 新增显式导线并网 / 视图显示用例。
 
 ### 显式导线全视图 / fuseBox 槽位级绑定 / 槽位网格拖拽与空槽新建（2026-12-25 补充）
 
-- **显式逻辑导线全视图**：`schematicBoard.ts` 接入 `logicalWires`，参与显式导线的孔位绑定接插件会进入 A3 图纸节点；`logicalEnd` 依次按「端口绑定孔位 → fuseBox 器件端口槽位对应保险丝 → fuse 器件同编号保险丝」解析端点，落不到图上时给出告警；A3 / 泳道新增 `logical` 边（紫色虚线 `10 4 2 4`、始终带编号标签）。`schematicPagePlanner.ts` 生成「显式逻辑导线」功能接口页（每条导线一张卡，列出起止端口与网络），器件卡补充 `显式导线 <编号>` 与 `devicePort` 端点；`FunctionalPagePaper.vue` / `FunctionalSchematicView.vue` / `FunctionalPageThumb.vue` 增加 `logical` 图标、色调与文案。`PowerView` 与 `DeviceView` 头部新增「显式逻辑导线」入口（懒加载器件与导线后打开 `LogicalWireDialog`）。
+- **显式逻辑导线全视图**：`schematicBoard.ts` 接入 `logicalWires`，参与显式导线的孔位绑定接插件会进入 A3 图纸节点；`logicalEnd` 依次按「端口绑定孔位 → fuseBox 器件端口槽位对应保险丝 → fuse 器件同编号保险丝」解析端点，落不到图上时给出告警；A3 / 泳道新增 `logical` 边（紫色虚线 `10 4 2 4`、始终带编号标签）。`schematicPagePlanner.ts` 生成「显式逻辑导线」功能接口页（每条导线一张卡，列出起止端口与网络），器件卡补充 `显式导线 <编号>` 与 `devicePort` 端点；`FunctionalPagePaper.vue` / `FunctionalSchematicView.vue` / `FunctionalPageThumb.vue` 增加 `logical` 图标、色调与文案。`PowerView` 与 `DeviceView` 头部新增「显式逻辑导线」入口（2026-12-28 起统一跳到「电气 → 导线」的显式逻辑导线页签）。
 - **fuseBox 槽位级绑定**：`FunctionalPort` 新增可选 `slot`（camelCase），后端 `DeviceFunctional::normalize` 对非 `fuseBox` 清空槽位；`problems` 校验正整数、同器件端口不重复、绑定槽位前必须先绑定配电盒；`box_binding_problems` 再校验槽位号不超过绑定盒的 `slot_count`。前端 `deviceFunctional.ts` 同口径校验，`DeviceFunctionalPanel.vue` 在 `fuseBox` 端口行增加「槽位」输入；`ElectricalBox` 透传 `slotCount`，`buildDeviceCircuit` 把端口槽位解析到盒内同槽保险丝（`slotFuseId` / `slotFuseCode`、计入已连接），空槽 warn、越界 error；`DeviceCircuitView.vue` 端口行显示 `槽 N · 保险丝编号`（空槽标黄），盒卡片标题显示绑定器件的槽位绑定摘要。
 - **槽位网格拖拽与空槽新建**：`PowerSlotBoard.vue` 支持把保险丝（格内 / 未指定槽位 / 未进配电盒）拖到任意盒体的格子调整槽位（跨盒时清掉旧盒的显式馈电），拖动时目标格高亮；空槽显示「＋新建」按钮，点击后在当前草稿 `fuses` 中按 `emptyFuse` 生成保险丝并写入 `boxId` / `slot`（单馈电盒自动归属馈电），随后跳到保险丝详情编辑，未保存盒体（无 id）禁用新建。
 - **测试**：core 新增 `fusebox_port_slot_validation`、`fusebox_port_slot_round_trips_json`、`box_binding_checks_port_slot_range`；前端新增 `logicalWireViews.test.ts`（3 项）、`deviceFunctional.test.ts` 槽位校验用例、`deviceCircuit.test.ts` 槽位解析与空槽 / 越界提示用例、`powerView.test.ts` 空槽新建 + 拖拽调槽 + 保存带回槽位用例。
@@ -203,3 +203,11 @@
 - **电源页**：`PowerInspector` 新增「上游端口」下拉（列出器件端口，非电源端标注「非电源端」并可选中提示），显示已选端口标签与链路提示；`PowerBoxDialog` 每路馈电新增「上游端口」下拉并在 `commitFeeds` 保留 / 清理该字段；`PowerView` 首屏并行加载器件清单传给检查器与配电盒对话框。
 - **原理图**：`buildDeviceCircuit` 输出 `upstreamSourceKind / upstreamSourceKey / upstreamSourceLabel / upstreamSourceDeviceId / upstreamSourceDeviceTag / upstreamSourcePortId / upstreamNote`，来源为端口时按端口成轨；连接关系里 `supply` 边改为「器件端口 → 保险丝 IN」的显式端口端子，不再只从文字电源轨出发；器件卡显示「上游来源 + 解析方式 + 提示」。A3 图纸 / 泳道 / 模块视图的 `buildBoardModel` 在保险丝显式端口或 fuseBox 槽位端口绑定了孔位时，从孔位接插件节点追加 `supply` 边到保险丝，并将保险丝节点名显示为「端口 器件.端口」。
 - **测试**：core 新增 `upstream_port_refs_validation`、`split_port_ref_handles_bad_input`；命令层新增 `upstream_port_round_trip_and_validation`（落盘往返、`power.json` 读回、非法引用拒存）；前端新增 `tests/powerPorts.test.ts`（4 项）、`tests/schematicSupplyEdge.test.ts`（1 项），`deviceCircuit.test.ts` 增至 18 项（显式端口优先与电源边、同网兜底、槽位端口优先与来源不同提示、盒内馈电端口），`powerView.test.ts` 增至 10 项（首屏加载器件并传给检查器）。
+
+
+### 导线模块：物理导线与显式逻辑导线统一入口（2026-12-28 补充）
+
+- **入口合并、数据模型不合并**：新增一级模块「电气 → 导线」（`views/WireView.vue`），顶部两个页签承载两类导线：**物理导线** 属于单条线束（`WireDoc`，端点为接插件孔位 / 并接点，有编号 / 线径 / 颜色 / 长度来源 / 线组，继续参与线束图、BOM、线径与保险丝校核、长度对账、三维走向）；**显式逻辑导线** 属于整个项目（`LogicalWire`，端点为器件功能端口，仅编号 / 备注，服务器件原理图、电气连通模型和 A3 / 泳道逻辑连接，不进 BOM）。两者保留原有存储、校验与归属。
+- **物理页签搬迁**：原线束清单里的导线表、并接点、线组编辑区搬入「导线 → 物理导线」，顶部先选线束，再分导线 / 并接点 / 线组子页；保留草稿、历史恢复、撤销重做、完成度回跳与整束历史恢复。线束清单页头保留只读导线统计，新增「管理导线」入口带 `harnessId` 跳到新模块；旧导航意图中的 `wires/splices/groups` 也自动转到新模块。
+- **显式逻辑导线页签**：新增 `components/wires/LogicalWirePanel.vue` + `LogicalWireCard.vue` 与纯规则 `ui/logicalWires.ts`，支持加载器件与逻辑导线、单行编号 / 起止器件端口 / 备注编辑、逐行校验提示（与后端 `logical_wire_problems` 同口径）、关键字 / 按器件 / 只看异常筛选、删除确认、放弃修改与脏状态保护；器件页、电源接地页、原理图视图的入口统一改为跳到本模块（器件页带当前器件过滤），旧 `LogicalWireDialog.vue` 移除。
+- **测试与验证**：新增 `logicalWires.test.ts`（纯规则）与 `wireModule.test.ts`（逻辑页加载 / 保存失败与成功 / 筛选 / 跳转、导线模块按意图切换页签与线束加载、空态引导），并同步 `registryLayout` / `fontSize` / `deviceView` / `powerView` / `schematicView` / `harnessTabs` / `androidUiGuard` 测试；相关 11 个文件 82 项通过，`vue-tsc --noEmit` 通过。

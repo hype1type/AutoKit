@@ -421,4 +421,14 @@ describe('电源分配页（方案 A）', () => {
     expect(message).toContain('还挂着 2 个孔')
     wrapper.unmount()
   })
+
+  it('显式逻辑导线入口跳到导线模块的逻辑页签', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const btn = wrapper.findAll('button').find((node) => node.text() === '显式逻辑导线')
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    expect(mocks.requestNav).toHaveBeenCalledWith({ tool: 'wires', tab: 'logical' })
+    wrapper.unmount()
+  })
 })

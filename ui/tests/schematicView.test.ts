@@ -3,7 +3,7 @@
  *
  * 布局、筛选、统计在 `ui/schematic.ts` 测；这里只钉编译期看不出来的几件事：
  * 首屏自己去读、目录显示名称、画布画出行/备用虚线/并接点、点对象进检查器、
- * 能跳去导线表 / 孔位表、下钻对端后能返回、搜索与「仅看问题」真的收行。
+ * 能跳去导线模块 / 孔位表、下钻对端后能返回、搜索与「仅看问题」真的收行。
  */
 import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -275,7 +275,7 @@ describe('回路图三栏', () => {
     expect(wrapper.find('.insp-detail').text()).toContain('C1')
   })
 
-  it('点导线进检查器，能看到参数并能跳去导线表修改', async () => {
+  it('点导线进检查器，能看到参数并能跳去导线模块修改', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.findAll('rect.hit.near-hit')[0].trigger('click')
@@ -286,12 +286,11 @@ describe('回路图三栏', () => {
     expect(detail.text()).toContain('实测')
     expect(detail.text()).toContain('420 mm')
 
-    const go = wrapper.findAll('button').find((node) => node.text().includes('去导线表修改'))
+    const go = wrapper.findAll('button').find((node) => node.text().includes('去导线修改'))
     await go!.trigger('click')
     expect(mocks.requestNav).toHaveBeenCalledWith({
-      tool: 'harness',
+      tool: 'wires',
       harnessId: 'h-0003',
-      connector: 'c-0001',
       tab: 'wires',
       wireId: 'w-0001'
     })
@@ -310,8 +309,7 @@ describe('回路图三栏', () => {
       tool: 'harness',
       harnessId: 'h-0003',
       connector: 'c-0001',
-      tab: 'pins',
-      wireId: undefined
+      tab: 'pins'
     })
   })
 

@@ -162,13 +162,21 @@ describe('Android UI 守卫：浮层下拉层级', () => {
     expect(overlayProblems(fixed, baseZ)).toEqual([])
   })
 
-  it('显式逻辑导线弹窗仍保持 teleported + fixed + 抬高 popper 层级', () => {
-    const text = source('components/schematic/LogicalWireDialog.vue')
-    expect(text).toContain(':teleported="true"')
-    expect(text).toContain('popper-class="lw-select-popper"')
-    expect(text).toMatch(/strategy\s*:\s*'fixed'/)
-    expect(cssRule(styleBlocks(text), '.lw-mask')).toMatch(/z-index\s*:\s*4000\b/)
-    expect(cssRule(styleBlocks(text), '.lw-select-popper')).toMatch(/z-index\s*:\s*5000\b/)
+  it('导线模块的物理页与逻辑页保持安卓滚动高度链', () => {
+    const viewStyle = styleBlocks(source('views/WireView.vue'))
+    expect(cssRule(viewStyle, '.wire-page')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.wire-page')).toMatch(/flex-direction\s*:\s*column/)
+    expect(cssRule(viewStyle, '.wp-body')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.wp-pane')).toMatch(/overflow\s*:\s*hidden/)
+    expect(cssRule(viewStyle, '.wp-panel')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.wp-panel')).toMatch(/flex-direction\s*:\s*column/)
+
+    const panelStyle = styleBlocks(source('components/wires/LogicalWirePanel.vue'))
+    expect(cssRule(panelStyle, '.lw-page')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(panelStyle, '.lw-page')).toMatch(/flex-direction\s*:\s*column/)
+    const scroll = cssRule(panelStyle, '.lw-scroll')
+    expect(scroll).toMatch(/min-height\s*:\s*0/)
+    expect(scroll).toMatch(/overflow\s*:\s*auto/)
   })
 })
 

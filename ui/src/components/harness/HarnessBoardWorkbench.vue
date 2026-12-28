@@ -2542,7 +2542,7 @@ function onKeyDown(event: KeyboardEvent): void {
                 进 {{ topoSelectedSplice.incoming }} 根 · 出 {{ topoSelectedSplice.outgoing }} 根 · 位于 {{ topoSelectedSplice.at }}
               </div>
             </div>
-            <p class="hb-note">拖动可移动并接点位置；右键可改并接锚点，改锚点后从新锚点沿束中心线重排。并接点在导线页维护。</p>
+            <p class="hb-note">拖动可移动并接点位置；右键可改并接锚点，改锚点后从新锚点沿束中心线重排。并接点在「导线」模块的物理导线页维护。</p>
           </template>
 
           <template v-else-if="topoSelectedGround">
@@ -2572,7 +2572,7 @@ function onKeyDown(event: KeyboardEvent): void {
               <div class="hb-kv"><span>端侧</span><b>{{ topoSelectedFloat.side === 'from' ? '起点端' : '终点端' }}</b></div>
               <div class="hb-kv"><span>位置</span><b class="mono">{{ Math.round(topoSelectedFloat.x + topoSelectedFloat.w / 2) }}, {{ Math.round(topoSelectedFloat.y + topoSelectedFloat.h / 2) }}</b></div>
             </div>
-            <p class="hb-note">拖动可移动悬空端点位置并保存；端点关系在导线页维护。</p>
+            <p class="hb-note">拖动可移动悬空端点位置并保存；端点关系在「导线」模块的物理导线页维护。</p>
           </template>
 
           <template v-else-if="topoSelectedRun">

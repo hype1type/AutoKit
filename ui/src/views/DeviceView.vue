@@ -12,9 +12,7 @@ import { DArrowLeft, Delete, Refresh } from '@element-plus/icons-vue'
 import {
   harnessDeviceDoc,
   harnessImpact,
-  harnessLogicalWires,
   harnessPower,
-  listDevices,
   removeDevice,
   saveDevice,
   type BoxRow,
@@ -22,7 +20,6 @@ import {
   type DeviceDoc,
   type DeviceRow,
   type FuseRow,
-  type LogicalWireRow,
   type MateRow
 } from '../api/harness'
 import { listCustomSymbols } from '../api/symbols'
@@ -31,7 +28,6 @@ import DeviceList from '../components/devices/DeviceList.vue'
 import DeviceOverviewPanel from '../components/devices/DeviceOverviewPanel.vue'
 import DevicePinsPanel from '../components/devices/DevicePinsPanel.vue'
 import DeviceUsagePanel from '../components/devices/DeviceUsagePanel.vue'
-import LogicalWireDialog from '../components/schematic/LogicalWireDialog.vue'
 import { useAppStore } from '../stores/app'
 import { deviceStatusOf, deviceToDraft, emptyDevice } from '../ui/deviceList'
 import { buildPinRows, pinCounts } from '../ui/devicePins'
@@ -47,25 +43,13 @@ const app = useAppStore()
 
 const doc = ref<DeviceDoc | null>(null)
 const rows = computed(() => doc.value?.devices ?? [])
-/** 显式逻辑导线入口：器件页直接维护器件端口之间的显式连接。 */
-const wireDialogOpen = ref(false)
-const wireDevices = ref<DeviceRow[]>([])
-const logicalWires = ref<LogicalWireRow[]>([])
-
-async function openWireDialog(): Promise<void> {
-  try {
-    const [devices, wires] = await Promise.all([listDevices(), harnessLogicalWires()])
-    wireDevices.value = devices
-    logicalWires.value = wires
-    wireDialogOpen.value = true
-  } catch (err) {
-    toastError(err, '读显式逻辑导线')
-  }
-}
-
-function onWiresSaved(saved: LogicalWireRow[]): void {
-  logicalWires.value = saved
-  toastOk('显式逻辑导线已保存')
+/** 显式逻辑导线入口：跳到「导线 → 显式逻辑导线」，并带上当前器件过滤。 */
+function openLogicalWires(): void {
+  void app.requestNav({
+    tool: 'wires',
+    tab: 'logical',
+    deviceId: activeId.value
+  })
 }
 const problems = computed(() => doc.value?.problems ?? [])
 const orphanRows = computed(() => doc.value?.orphans ?? [])
@@ -397,7 +381,7 @@ watch(
                 title="在器件功能端口之间建立显式逻辑导线"
                 data-act="logical-wires"
                 :disabled="busy"
-                @click="openWireDialog"
+                @click="openLogicalWires"
               >
                 显式逻辑导线
               </button>
@@ -556,12 +540,6 @@ watch(
         </div>
       </div>
     </main>
-    <LogicalWireDialog
-      v-model="wireDialogOpen"
-      :devices="wireDevices"
-      :wires="logicalWires"
-      @saved="onWiresSaved"
-    />
   </div>
 </template>
 

@@ -258,7 +258,7 @@ function handleIssueAction(item: SchematicIssueRow): void {
       </div>
 
       <div class="insp-actions sticky">
-        <button class="btn primary" type="button" @click="goEdit">去导线表修改</button>
+        <button class="btn primary" type="button" @click="goEdit">去导线修改</button>
       </div>
     </template>
 
@@ -368,7 +368,7 @@ function handleIssueAction(item: SchematicIssueRow): void {
         <button v-if="issueWire" class="btn" type="button" @click="openWire(issueWire.wire.id)">查看导线 {{ issueWire.wire.no }}</button>
         <button v-if="issuePin" class="btn" type="button" @click="emit('select', { kind: 'pin', pin: issuePin.no })">查看孔位 {{ issuePin.no }}</button>
         <button class="btn primary" type="button" @click="handleIssueAction(issue)">
-          {{ issue.targetKind === 'pin' ? '去孔位表修改' : issue.targetKind === 'wire' ? '去导线表修改' : '去接插件属性' }}
+          {{ issue.targetKind === 'pin' ? '去孔位表修改' : issue.targetKind === 'wire' ? '去导线修改' : '去接插件属性' }}
         </button>
       </div>
     </template>

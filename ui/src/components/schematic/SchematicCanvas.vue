@@ -503,7 +503,7 @@ watch(
               这只接插件还没有接线
             </text>
             <text :x="W / 2" :y="sheet.bodyEmptyY + 12" text-anchor="middle" :fill="p.faint" font-size="10.5" :font-family="p.font">
-              在导线表里补线后刷新，接线图会自动更新
+              在「导线」模块补线后刷新，接线图会自动更新
             </text>
           </g>
 

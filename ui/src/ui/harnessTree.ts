@@ -1154,7 +1154,7 @@ export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = [])
   )
   if (splices.length > 0) {
     issues.push(
-      `结构里混了 ${splices.length} 个并接点节点：它们属于导线页、不参与走向（图上看不见，也不许在这里加）`
+      `结构里混了 ${splices.length} 个并接点节点：它们属于导线模块的物理导线页、不参与走向（图上看不见，也不许在这里加）`
     )
   }
   if (live.length <= 1) return issues
