@@ -452,7 +452,7 @@ async function removeNodeAt(id: string): Promise<void> {
       <div class="ops">
         <span class="dcount">
           {{ treeCount }} 节点 / {{ segments.length }} 段
-          <span v-if="spliceCount" class="dsub">（另有 {{ spliceCount }} 个并接点在导线页）</span>
+          <span v-if="spliceCount" class="dsub">（另有 {{ spliceCount }} 个并接点在导线模块）</span>
         </span>
         <span class="sep" />
         <el-button

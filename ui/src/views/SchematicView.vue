@@ -554,7 +554,7 @@ function onSelect(sel: SchematicSelection): void {
 }
 
 /**
- * 「去导线表 / 孔位表 / 接插件属性修改」：
+ * 「去导线 / 孔位表 / 接插件属性修改」：
  * 导线表已搬到电气「导线」模块的物理导线页签；孔位 / 接插件仍回线束清单。
  */
 function navigateEdit(target: SchematicEditTarget): void {
@@ -581,7 +581,7 @@ function openPowerBox(boxId: string): void {
   void app.requestNav({ tool: 'power', boxId })
 }
 
-/** 显式逻辑导线在独立模块维护；这里只负责跳转并带上当前线束上下文。 */
+/** 显式逻辑导线在独立模块维护，这里只负责跳转。 */
 function openLogicalWires(): void {
   void app.requestNav({ tool: 'wires', tab: 'logical' })
 }

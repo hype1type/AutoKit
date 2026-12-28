@@ -68,7 +68,7 @@ export interface NavIntent {
    * - 导线模块：`logical`（显式逻辑导线）或 `wires` / `splices` / `groups`（物理导线分区）。
    */
   tab?: string
-  /** 线束导线页命中：要定位的导线 id */
+  /** 导线模块物理导线页命中：要定位的导线 id */
   wireId?: string
   /** 器件页命中：要选中的器件 id */
   deviceId?: string

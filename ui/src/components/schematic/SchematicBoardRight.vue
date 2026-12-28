@@ -206,7 +206,7 @@ const overviewTip = computed(() => {
           type="button"
           class="primary-btn"
           @click="emit('navigate', { tab: 'wires', wireId: selectedWire.id, connectorId: selectedWire.from.nodeKey.startsWith('conn:') ? selectedWire.from.nodeKey.slice(5) : selectedWire.to.nodeKey.startsWith('conn:') ? selectedWire.to.nodeKey.slice(5) : '' })"
-        >去导线表修改</button>
+        >去导线修改</button>
       </section>
 
       <!-- 选中孔 -->

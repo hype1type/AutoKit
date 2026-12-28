@@ -299,7 +299,7 @@ BOM 完全从孔位 + 电器库推导，不落盘：
 ### 4.1 侧栏宽度三档（电气页吃宽度）
 
 侧栏只有**一份**（`components/Sidebar.vue`），三个内置组都由它渲染 ——
-「线束清单 / 电器库 / 反查」在 `views/registry.ts` 里只是三条
+「线束清单 / 导线 / 图纸 / 器件 / 电器库 / 反查」等在 `views/registry.ts` 里都只是
 `group: '电气'` 的数据行，没有各自的侧栏。所以宽度是全局行为，不做「只在电气页生效」：
 同一个组件在不同页表现不同，用户学不会，切页那一瞬侧栏自己弹出来更吓人。
 
@@ -910,7 +910,7 @@ carre/data/harness/
    但填了就必须落在本束「已用」孔上 —— 指错了等于屏蔽没接地，而这个错在图纸上
    完全看不出来。
 8. **删组顺手清引用**（`detach_missing`）。删组的场景通常是「这一组建错了」，拦着
-   不让删只会逼人先去导线表把几百根线一个个清空。清了几根要如实报回去，界面上
+   不让删只会逼人先去导线模块把几百根线一个个清空。清了几根要如实报回去，界面上
    写「3 根线变成了未分组」—— 静默改别人的数据比报错更坏。
 9. **不进 BOM**：屏蔽层（编织网 / 铝箔）在电器库里没有对应类别，硬加一行会是
    假数据。等有真实的屏蔽材料件号再加。
@@ -997,9 +997,10 @@ carre/data/harness/
 11. **三栏工作台**：左栏是接插件目录（搜索 / 仅看有问题 / 健康度），中栏是 SVG 画布
     （滚轮缩放、拖空白平移、适应、100%、图内搜索、按导线/并接点/备用等筛选、仅看问题），
     右栏是检查器（未选中时看接插件概览，选中导线/并接点/孔位/问题时看对应详情）。
-    画布仍只读；详情里的「去导线表修改 / 去孔位表修改」通过导航意图
-    `{ tool: 'harness', harnessId, connector, tab, wireId }` 跳到线束页对应页签。
-    `tab` 取 `wires` / `pins` / `splices`（`connectors` 在 HarnessView 映射到 `pins`）。
+    画布仍只读；详情里的「去导线修改」通过导航意图
+    `{ tool: 'wires', harnessId, tab: 'wires', wireId }` 跳到 **电气 → 导线** 的物理导线页签并定位该线；
+    「去孔位表修改」仍走 `{ tool: 'harness', harnessId, connector, tab: 'pins' }`。
+    旧链接若仍把 `tab: 'wires' / 'splices' / 'groups'` 指向 `harness`，HarnessView 会转成 `wires` 模块对应分区。
 12. **网表带足详情，前端不二次拼**：`SchematicDoc` 增加 `name / role / device_id / mate / issues`；
     `SchematicPin` 增加 `wire_req`；`SchematicWire` 增加
     `length_mm / length_src / remark / group_name / group_kind / group_pitch_mm / group_shield`；

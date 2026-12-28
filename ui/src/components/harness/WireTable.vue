@@ -55,6 +55,10 @@ const props = defineProps<{
   dirty?: boolean
   canUndo: boolean
   canRedo: boolean
+  /** 跨页跳转要定位的导线 id（原理图 / 历史问题点「去导线修改」时传入）。 */
+  focusWireId?: string
+  /** 同一条导线再次跳过来也要重新定位：父每次导航 +1。 */
+  focusKey?: number
 }>()
 
 const emit = defineEmits<{
@@ -162,6 +166,19 @@ function onScroll(): void {
 
 let resizeObserver: ResizeObserver | null = null
 
+async function focusRequestedWire(): Promise<void> {
+  const id = (props.focusWireId ?? '').trim()
+  if (!id) return
+  await nextTick()
+  const el = scroller.value
+  if (!el) return
+  const index = props.rows.findIndex((wire) => wire.id === id)
+  if (index < 0) return
+  const height = el.clientHeight || viewHeight.value || 420
+  el.scrollTop = Math.max(0, index * ROW_H - height / 2 + ROW_H / 2)
+  onScroll()
+}
+
 onMounted(() => {
   const el = scroller.value
   if (el) {
@@ -174,7 +191,17 @@ onMounted(() => {
     })
     resizeObserver.observe(el)
   }
+  void focusRequestedWire()
 })
+
+// 定位目标导线：行窗口化只渲染视口附近，先把它滚到视口中间再高亮。
+watch(
+  [() => props.focusWireId, () => props.focusKey, () => props.rows],
+  () => {
+    void focusRequestedWire()
+  },
+  { immediate: true, flush: 'post' }
+)
 
 onBeforeUnmount(() => {
   scroller.value?.removeEventListener('scroll', onScroll)
@@ -186,7 +213,8 @@ onBeforeUnmount(() => {
 watch(
   () => props.rows.length,
   (now, before) => {
-    if (now <= before) return
+    // `before === 0` 是首次读盘：不要一打开就滚到最底，否则长表看不到第一行，也会压过跨页定位。
+    if (now <= before || before === 0) return
     nextTick(() => {
       const el = scroller.value
       if (el) el.scrollTop = el.scrollHeight
@@ -342,7 +370,7 @@ function stampText(item: WireHistoryRow): string {
           <WireRowCells
             v-for="item in visibleRows"
             :key="rowKey(item)"
-            :class="{ join: item.join }"
+            :class="{ join: item.join, focus: item.wire.id === focusWireId }"
             :wire="item.wire"
             :index="item.index"
             :join="item.join"
@@ -636,6 +664,15 @@ tr.pad td {
   font-size: 9px;
   line-height: 1;
   color: var(--accent);
+}
+
+/* 从图纸 / 反查跳过来定位到的那一根线：整行浅强调底 + 左侧强调条 */
+.grid :deep(tr.wire-row.focus td) {
+  background: var(--color-accent-soft);
+}
+
+.grid :deep(tr.wire-row.focus td:first-child) {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .empty {

@@ -6,7 +6,7 @@ import ElementPlus from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DeviceRow, LogicalWireRow } from '../src/api/harness'
+import type { DeviceRow, LogicalWireRow, WireRow } from '../src/api/harness'
 
 const mocks = vi.hoisted(() => {
   const store: Record<string, unknown> = {
@@ -76,7 +76,9 @@ vi.mock('../src/stores/app', () => ({
 }))
 
 import LogicalWirePanel from '../src/components/wires/LogicalWirePanel.vue'
+import WireTable from '../src/components/harness/WireTable.vue'
 import WireView from '../src/views/WireView.vue'
+import { emptyWire } from '../src/ui/harnessWire'
 
 const DEVICES: DeviceRow[] = [
   {
@@ -254,6 +256,27 @@ describe('导线模块外壳', () => {
     expect(mocks.harnessWires).toHaveBeenCalledWith('h-0001')
   })
 
+  it('带 wireId 意图进入物理页签时把定位传给导线表', async () => {
+    const row: WireRow = {
+      ...emptyWire(),
+      id: 'w-0001',
+      no: 'W01',
+      fromConnector: 'c-0001',
+      fromPin: '1',
+      toConnector: 'c-0002',
+      toPin: '1'
+    }
+    mocks.listHarness.mockResolvedValue([HARNESS_ROW])
+    mocks.harnessWires.mockResolvedValue({ wires: [row], splices: [], stats: null, history: [] })
+    mocks.store.pendingNav = { tool: 'wires', harnessId: 'h-0001', tab: 'wires', wireId: 'w-0001' }
+    const wrapper = mountWireView()
+    await flushPromises()
+    const table = wrapper.findComponent(WireTable)
+    expect(table.exists()).toBe(true)
+    expect(table.props('focusWireId')).toBe('w-0001')
+    expect(table.props('focusKey')).toBe(1)
+  })
+
   it('没有线束时显示引导，点按钮走线束清单', async () => {
     mocks.listHarness.mockResolvedValueOnce([])
     const wrapper = mountWireView()
@@ -262,5 +285,53 @@ describe('导线模块外壳', () => {
     const go = wrapper.findAll('button').find((node) => node.text().includes('去线束清单'))
     await go!.trigger('click')
     expect(mocks.store.setTool).toHaveBeenCalledWith('harness')
+  })
+})
+
+describe('导线表跨页定位', () => {
+  it('目标导线在长表末尾时也能滚进渲染窗口并高亮', async () => {
+    const rows: WireRow[] = Array.from({ length: 40 }, (_, index) => ({
+      ...emptyWire(),
+      id: `w-${String(index + 1).padStart(4, '0')}`,
+      no: `W${String(index + 1).padStart(2, '0')}`
+    }))
+    const wrapper = mount(WireTable, {
+      props: {
+        rows,
+        splices: [],
+        groups: [],
+        wireGroups: [],
+        options: [],
+        history: [],
+        issues: [],
+        stats: {
+          total: rows.length,
+          noWire: 0,
+          noLength: 0,
+          noLengthSrc: 0,
+          duplicateNo: 0,
+          dangling: 0
+        },
+        canUndo: false,
+        canRedo: false,
+        focusWireId: 'w-0040',
+        focusKey: 1
+      },
+      global: {
+        plugins: [ElementPlus],
+        stubs: {
+          WireRowCells: {
+            props: ['wire'],
+            template: '<tr class="wire-row" v-bind="$attrs"><td class="cell-no">{{ wire.no }}</td></tr>'
+          }
+        }
+      }
+    })
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    const focused = wrapper.find('.wire-row.focus')
+    expect(focused.exists()).toBe(true)
+    expect(focused.find('.cell-no').text()).toBe('W40')
+    expect((wrapper.find('.wire-scroll').element as HTMLElement).scrollTop).toBeGreaterThan(0)
   })
 })

@@ -60,6 +60,10 @@ const logicalCount = ref(0)
 const logicalFocusDevice = ref('')
 const logicalFocusKey = ref(0)
 
+/** 物理导线跨页定位（原理图「去导线修改」等带 `wireId` 跳过来）。 */
+const wireFocusId = ref('')
+const wireFocusKey = ref(0)
+
 const wires = useWireTable()
 const power = usePowerOptions()
 
@@ -152,6 +156,7 @@ async function pickHarness(value: string | undefined): Promise<void> {
     if (!ok) return
   }
   harnessId.value = id
+  wireFocusId.value = ''
   await loadHarnessData(id)
 }
 
@@ -239,7 +244,7 @@ function openHarnessTool(): void {
 
 /**
  * 消费跨页跳转：`tab=logical` 进入显式逻辑导线（可带 `deviceId` 过滤），
- * 其余页签落到物理导线并选中目标线束。
+ * 其余页签落到物理导线并选中目标线束；带 `wireId` 时定位并高亮那一根线。
  */
 async function applyNav(): Promise<void> {
   const intent = app.consumeNav('wires')
@@ -262,6 +267,9 @@ async function applyNav(): Promise<void> {
   if (intent.tab === 'wires' || intent.tab === 'splices' || intent.tab === 'groups') {
     physicalTab.value = intent.tab
   }
+  const focusWire = (intent.wireId ?? '').trim()
+  wireFocusId.value = focusWire
+  if (focusWire) wireFocusKey.value += 1
 }
 
 const leaveGuard = async (): Promise<boolean> => {
@@ -399,6 +407,8 @@ watch(
               :dirty="wires.dirty.value"
               :can-undo="wires.canUndo.value"
               :can-redo="wires.canRedo.value"
+              :focus-wire-id="wireFocusId"
+              :focus-key="wireFocusKey"
               @checkpoint="wires.checkpoint()"
               @dirty="wires.touch()"
               @add="wires.add()"

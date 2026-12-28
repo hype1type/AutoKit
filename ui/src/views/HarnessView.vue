@@ -101,7 +101,7 @@ const tab = ref('pins')
 const pinEditing = ref(false)
 
 /**
- * 导线草稿 + 撤销栈。**只有它持导线**，视图和 `WireTable` 都用这一份
+ * 导线只读副本：给页头统计 / 完成度 / 孔位视图 / 配对用；编辑草稿在「导线」模块。
  * （保存单位是整张表，再持副本必然漏）。
  */
 const wires = useWireTable()
