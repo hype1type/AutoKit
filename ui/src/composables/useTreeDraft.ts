@@ -173,9 +173,9 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
     picked.value = { kind: 'node', id }
   }
 
-  /** 加一个下级并选中它（刚加完就该能改名 / 选接插件）。 */
-  function add(kind: string, parentId: string | null): string {
-    const { data: next, id } = addChild(data(), parentId, kind)
+  /** 加一个下级并选中它（刚加完就该能改名 / 选接插件）。`name` 用于节点模块一次建好名称。 */
+  function add(kind: string, parentId: string | null, name = ''): string {
+    const { data: next, id } = addChild(data(), parentId, kind, name)
     apply(next)
     picked.value = { kind: 'node', id }
     return id
@@ -191,8 +191,8 @@ export function useTreeDraft(connectors: () => ConnectorRow[] = () => []) {
    * 在段中间插一个分支点（图上双击主干走这条路）。返回拒绝理由；成功就把新节点选中，
    * 好让人接着改名 / 挂接插件。
    */
-  function split(segmentId: string, atMm: number): string | null {
-    const result = splitSegment(data(), segmentId, atMm)
+  function split(segmentId: string, atMm: number, name = ''): string | null {
+    const result = splitSegment(data(), segmentId, atMm, name)
     if (typeof result === 'string') return result
     apply(result.data)
     picked.value = { kind: 'node', id: result.id }

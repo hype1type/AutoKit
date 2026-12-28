@@ -3,7 +3,7 @@
  * 线束清单 + 线束详情（接插件/孔位、连接、物料、完成度、走向；导线编辑已搬到电气组的「导线」模块）。
  *
  * 线束清单内保留接插件/孔位 / 连接 / 物料 / 完成度 / 走向，仍围绕同一条线束；
- * 导线 / 并接点 / 线组与项目级的显式逻辑导线统一在「电气 → 导线」维护
+ * 导线 / 线组与项目级的显式逻辑导线统一在「电气 → 导线」维护，并接点迁到「电气 → 节点」
  * （`docs/harness-model.md` §4）。本页只保留只读导线统计与「管理导线」入口。
  *
  * 状态归属（AGENTS §1.2 的口径）：
@@ -154,7 +154,7 @@ function openConnManage(): void {
 }
 
 /** 导线类分区已搬到电气「导线」模块：从线束页的标签 / 检查器 / 完成度点过去时带上本束。 */
-function openWiresModule(tab: 'wires' | 'splices' | 'groups' = 'wires'): void {
+function openWiresModule(tab: 'wires' | 'groups' = 'wires'): void {
   void app.requestNav({
     tool: 'wires',
     harnessId: draft.value?.id ?? '',
@@ -162,13 +162,26 @@ function openWiresModule(tab: 'wires' | 'splices' | 'groups' = 'wires'): void {
   })
 }
 
-function isWireTab(id: string): id is 'wires' | 'splices' | 'groups' {
-  return id === 'wires' || id === 'splices' || id === 'groups'
+/** 并接点已迁到电气「节点」模块的并接点页签。 */
+function openNodesSplices(): void {
+  void app.requestNav({
+    tool: 'nodes',
+    harnessId: draft.value?.id ?? '',
+    tab: 'splices'
+  })
+}
+
+function isWireTab(id: string): id is 'wires' | 'groups' {
+  return id === 'wires' || id === 'groups'
 }
 
 /** 浮层里切分区：切完收起检查器，让内容直接露出来。 */
 function goTabFromSheet(id: string): void {
   inspOpen.value = false
+  if (id === 'splices') {
+    openNodesSplices()
+    return
+  }
   if (isWireTab(id)) {
     openWiresModule(id)
     return
@@ -187,6 +200,10 @@ const history = useHarnessHistory(() => draft.value?.id ?? '', () => showHistory
 
 /** 检查器 / 完成度里点分区：导线类跳新模块，其余切分区（不动草稿）。 */
 function goTab(id: string): void {
+  if (id === 'splices') {
+    openNodesSplices()
+    return
+  }
   if (isWireTab(id)) {
     openWiresModule(id)
     return
@@ -818,6 +835,15 @@ async function applyNav(): Promise<void> {
   const intent = app.consumeNav('harness')
   if (!intent?.harnessId) return
   const wants = intent.tab === 'connectors' ? 'pins' : (intent.tab ?? 'pins')
+  if (wants === 'splices') {
+    // 并接点已迁到节点模块；旧链接转过去，不在这里悄悄落空。
+    void app.requestNav({
+      tool: 'nodes',
+      harnessId: intent.harnessId,
+      tab: 'splices'
+    })
+    return
+  }
   if (isWireTab(wants)) {
     // 旧链接仍可能把导线分区指向线束页：转去「导线」模块，不在这里悄悄落空。
     void app.requestNav({

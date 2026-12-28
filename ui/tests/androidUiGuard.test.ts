@@ -162,6 +162,22 @@ describe('Android UI 守卫：浮层下拉层级', () => {
     expect(overlayProblems(fixed, baseZ)).toEqual([])
   })
 
+  it('节点模块的拓扑页签保持安卓滚动高度链', () => {
+    const viewStyle = styleBlocks(source('views/NodeView.vue'))
+    expect(cssRule(viewStyle, '.node-page')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.node-page')).toMatch(/flex-direction\s*:\s*column/)
+    expect(cssRule(viewStyle, '.np-body')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.np-pane')).toMatch(/overflow\s*:\s*hidden/)
+    expect(cssRule(viewStyle, '.np-panel')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(viewStyle, '.np-panel')).toMatch(/flex-direction\s*:\s*column/)
+
+    const panelStyle = styleBlocks(source('components/nodes/NodeTopologyPanel.vue'))
+    expect(cssRule(panelStyle, '.nt-pane')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(panelStyle, '.nt-pane')).toMatch(/flex-direction\s*:\s*column/)
+    expect(cssRule(panelStyle, '.nt-body')).toMatch(/min-height\s*:\s*0/)
+    expect(cssRule(panelStyle, '.nt-side')).toMatch(/min-height\s*:\s*0/)
+  })
+
   it('导线模块的物理页与逻辑页保持安卓滚动高度链', () => {
     const viewStyle = styleBlocks(source('views/WireView.vue'))
     expect(cssRule(viewStyle, '.wire-page')).toMatch(/min-height\s*:\s*0/)
@@ -215,7 +231,8 @@ describe('Android UI 守卫：线束清单滚动高度链', () => {
       ['components/harness/WireTable.vue', '.wire-scroll'],
       ['components/harness/BomTable.vue', '.bom-wrap'],
       ['components/harness/ConnectionPanel.vue', '.link-wrap'],
-      ['components/harness/ProgressPanel.vue', '.done-wrap']
+      ['components/harness/ProgressPanel.vue', '.done-wrap'],
+      ['components/nodes/NodeTopologyPanel.vue', '.nt-list']
     ]
     const problems = containers
       .map(([file, selector]) => scrollRuleProblem(styleBlocks(source(file)), selector, file))

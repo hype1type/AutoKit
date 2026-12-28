@@ -58,6 +58,7 @@ describe('字体大小纯函数', () => {
     expect(fontPageKeyOfTool('template')).toBe('template')
     expect(hasFontSizeSetting('page:anything')).toBe(true)
     expect(hasFontSizeSetting('template')).toBe(true)
+    expect(hasFontSizeSetting('nodes')).toBe(true)
     expect(hasFontSizeSetting('wires')).toBe(true)
     expect(hasFontSizeSetting('settings')).toBe(false)
     expect(hasFontSizeSetting('not-a-page')).toBe(false)

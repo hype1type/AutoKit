@@ -4,7 +4,8 @@
  *
  * 两个页签对应两套**不同数据模型**，只统一入口，不合并存储：
  * - 物理导线：挂在单条线束下（`WireDoc`），端点是接插件孔位 / 并接点，参与 BOM、
- *   线径与保险丝校核、长度对账和三维走向；原线束清单里的「导线 / 并接点 / 线组」搬到这里。
+ *   线径与保险丝校核、长度对账和三维走向；原线束清单里的「导线 / 线组」搬到这里，
+ *   并接点迁到「节点」模块维护（本页仍读 `WireDoc.splices` 供端点选择）。
  * - 显式逻辑导线：项目级（`LogicalWire`），端点是器件功能端口，用于器件原理图、
  *   电气连通模型与 A3 / 泳道逻辑连接，不进 BOM。
  */
@@ -17,7 +18,6 @@ import {
   listHarness,
   loadHarness,
   restoreHarnessWires,
-  saveHarnessSplices,
   saveHarnessWires,
   type HarnessDoc,
   type HarnessRow,
@@ -25,7 +25,6 @@ import {
   type WireGroupRow
 } from '../api/harness'
 import GroupPanel from '../components/harness/GroupPanel.vue'
-import SplicePanel from '../components/harness/SplicePanel.vue'
 import WireTable from '../components/harness/WireTable.vue'
 import LogicalWirePanel from '../components/wires/LogicalWirePanel.vue'
 import { usePowerOptions } from '../composables/usePowerOptions'
@@ -37,7 +36,7 @@ import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { isAndroidClient } from '../ui/platform'
 
 type TopTab = 'physical' | 'logical'
-type PhysicalTab = 'wires' | 'splices' | 'groups'
+type PhysicalTab = 'wires' | 'groups'
 
 const app = useAppStore()
 const tablet = isAndroidClient()
@@ -179,25 +178,6 @@ async function saveWires(): Promise<void> {
   }
 }
 
-async function saveSplices(): Promise<void> {
-  if (!harnessId.value || wireBusy.value) return
-  wireBusy.value = true
-  try {
-    const next = await saveHarnessSplices(harnessId.value, wires.splices.value)
-    if (wires.dirty.value) {
-      wires.adoptSplices(next.splices, next.stats, next.history)
-    } else {
-      wires.commit(next.wires, next.splices, next.stats, next.history)
-    }
-    reloadKey.value += 1
-    toastOk(`并接点已保存（${next.splices.length} 个）`)
-  } catch (err) {
-    toastError(err, '保存并接点')
-  } finally {
-    wireBusy.value = false
-  }
-}
-
 async function restoreWires(stamp: string): Promise<void> {
   if (!harnessId.value || wireBusy.value) return
   const ok = await confirmAction(
@@ -242,18 +222,33 @@ function openHarnessTool(): void {
   void app.setTool('harness')
 }
 
+/** 并接点已迁到「节点」模块，本页只负责带线束跳过去。 */
+function openSplicesNode(): void {
+  if (!harnessId.value) return
+  void app.requestNav({ tool: 'nodes', harnessId: harnessId.value, tab: 'splices' })
+}
+
 /**
  * 消费跨页跳转：`tab=logical` 进入显式逻辑导线（可带 `deviceId` 过滤），
- * 其余页签落到物理导线并选中目标线束；带 `wireId` 时定位并高亮那一根线。
+ * `tab=splices` 是旧入口，转发到「节点」模块；其余页签落到物理导线并选中目标线束，
+ * 带 `wireId` 时定位并高亮那一根线。返回 true 表示已经转去别的模块。
  */
-async function applyNav(): Promise<void> {
+async function applyNav(): Promise<boolean> {
   const intent = app.consumeNav('wires')
-  if (!intent) return
+  if (!intent) return false
   if (intent.tab === 'logical') {
     topTab.value = 'logical'
     logicalFocusDevice.value = intent.deviceId ?? ''
     logicalFocusKey.value += 1
-    return
+    return false
+  }
+  if (intent.tab === 'splices') {
+    await app.requestNav({
+      tool: 'nodes',
+      harnessId: intent.harnessId ?? '',
+      tab: 'splices'
+    })
+    return true
   }
   if (
     intent.harnessId &&
@@ -264,12 +259,13 @@ async function applyNav(): Promise<void> {
     await loadHarnessData(intent.harnessId)
   }
   topTab.value = 'physical'
-  if (intent.tab === 'wires' || intent.tab === 'splices' || intent.tab === 'groups') {
+  if (intent.tab === 'wires' || intent.tab === 'groups') {
     physicalTab.value = intent.tab
   }
   const focusWire = (intent.wireId ?? '').trim()
   wireFocusId.value = focusWire
   if (focusWire) wireFocusKey.value += 1
+  return false
 }
 
 const leaveGuard = async (): Promise<boolean> => {
@@ -280,7 +276,7 @@ const leaveGuard = async (): Promise<boolean> => {
 onMounted(async () => {
   setLeaveGuard(leaveGuard)
   await loadHarnessList()
-  await applyNav()
+  if (await applyNav()) return
   if (!harnessId.value && harnesses.value.length) {
     harnessId.value = harnesses.value[0].id
     await loadHarnessData(harnessId.value)
@@ -372,16 +368,6 @@ watch(
               type="button"
               role="tab"
               class="wp-subtab"
-              :class="{ active: physicalTab === 'splices' }"
-              @click="physicalTab = 'splices'"
-            >
-              并接点
-              <i>{{ wires.splices.value.length }}</i>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="wp-subtab"
               :class="{ active: physicalTab === 'groups' }"
               @click="physicalTab = 'groups'"
             >
@@ -413,29 +399,12 @@ watch(
               @dirty="wires.touch()"
               @add="wires.add()"
               @remove="wires.remove($event)"
-              @add-splice="wires.addSplice()"
-              @remove-splice="wires.removeSplice($event)"
               @undo="wires.undo()"
               @redo="wires.redo()"
               @save="saveWires"
               @restore="restoreWires"
               @groups="physicalTab = 'groups'"
-              @splices="physicalTab = 'splices'"
-            />
-          </div>
-
-          <div v-show="physicalTab === 'splices'" class="wp-panel">
-            <SplicePanel
-              :splices="wires.splices.value"
-              :wires="wires.rows.value"
-              :connectors="doc.connectors"
-              :dirty="wires.dirty.value"
-              :busy="wireBusy"
-              @add="wires.addSplice()"
-              @remove="wires.removeSplice($event)"
-              @dirty="wires.touch()"
-              @checkpoint="wires.checkpoint()"
-              @save="saveSplices"
+              @splices="openSplicesNode"
             />
           </div>
 

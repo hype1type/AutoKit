@@ -7,9 +7,9 @@
  * （一根地线压了五个点、某个点只进不出），名字本身不回答任何问题。
  * 这里按点列出来：进几根、出几根、具体是哪几根线，空着的点一眼就能看见。
  *
- * 数据上并接点仍挂在导线文档里（`WireDoc.splices`，借导线端点的节点 id 落地），
- * 但**保存是分开的**：这里点保存只写并接点，不校验整张导线表 —— 压接点名字写错，
- * 不该因为某根导线的孔位不对而被连带拒掉。
+ * 现在挂在「节点」模块的并接点页签；数据上仍存在导线文档里（`WireDoc.splices`，
+ * 借导线端点的节点 id 落地），但**保存是分开的**：这里点保存只写并接点，不校验
+ * 整张导线表 —— 压接点名字写错，不该因为某根导线的孔位不对而被连带拒掉。
  */
 import { computed } from 'vue'
 
@@ -17,7 +17,7 @@ import type { ConnectorRow, SpliceRow, WireRow } from '../../api/harness'
 import { confirmAction } from '../../ui/feedback'
 
 const props = defineProps<{
-  /** 并接点草稿（和导线同一份，一起存）。 */
+  /** 并接点草稿：节点模块持有；保存走 `saveHarnessSplices`，不动导线草稿。 */
   splices: SpliceRow[]
   /** 导线全表：进/出几根是**从这里数**的，不是另存一个数。 */
   wires: WireRow[]

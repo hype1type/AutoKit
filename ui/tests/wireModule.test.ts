@@ -246,14 +246,29 @@ describe('导线模块外壳', () => {
     expect(panel.props('focusKey')).toBe(1)
   })
 
-  it('带 harness + splices 意图进入时加载该线束并落到物理页签的并接点', async () => {
+  it('旧的 harness + splices 意图转发到节点模块，不在这里落空', async () => {
     mocks.store.pendingNav = { tool: 'wires', harnessId: 'h-0001', tab: 'splices' }
+    mountWireView()
+    await flushPromises()
+    expect(mocks.store.requestNav).toHaveBeenCalledWith({
+      tool: 'nodes',
+      harnessId: 'h-0001',
+      tab: 'splices'
+    })
+    expect(mocks.loadHarness).not.toHaveBeenCalledWith('h-0001')
+  })
+
+  it('物理导线页的并接点入口带线束跳到节点模块', async () => {
     const wrapper = mountWireView()
     await flushPromises()
-    expect(wrapper.find('.wp-tab.active').text()).toContain('物理导线')
-    expect(wrapper.find('.wp-subtab.active').text()).toContain('并接点')
-    expect(mocks.loadHarness).toHaveBeenCalledWith('h-0001')
-    expect(mocks.harnessWires).toHaveBeenCalledWith('h-0001')
+    const table = wrapper.findComponent(WireTable)
+    table.vm.$emit('splices')
+    await flushPromises()
+    expect(mocks.store.requestNav).toHaveBeenCalledWith({
+      tool: 'nodes',
+      harnessId: 'h-0001',
+      tab: 'splices'
+    })
   })
 
   it('带 wireId 意图进入物理页签时把定位传给导线表', async () => {

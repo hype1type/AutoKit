@@ -46,6 +46,7 @@ export const FONT_PAGES: FontPageDef[] = [
   { key: 'connector', label: '接插件解析', group: '汽车标准件' },
   { key: 'terminal', label: '端子查询', group: '汽车标准件' },
   { key: 'harness', label: '线束清单', group: '电气' },
+  { key: 'nodes', label: '节点', group: '电气' },
   { key: 'wires', label: '导线', group: '电气' },
   { key: 'schematic', label: '图纸', group: '电气' },
   { key: 'devices', label: '器件', group: '电气' },

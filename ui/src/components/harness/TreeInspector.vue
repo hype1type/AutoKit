@@ -32,6 +32,10 @@ const props = defineProps<{
   selectedId: string
   /** 选中的是边还是点（同一个 id 不会重，但类型不一样）。 */
   selectedKind: 'node' | 'edge' | ''
+  /** 只开放这些节点类型；不传 = `TREE_KINDS` 全部（走向页）。节点模块排除接插件。 */
+  allowedKinds?: string[]
+  /** 节点属性区的说明文案；不传沿用走向页的拖拽提示。 */
+  hint?: string
 }>()
 
 const emit = defineEmits<{
@@ -64,6 +68,12 @@ const kids = computed(() => (node.value ? childrenOf(props.segments, node.value.
 /** 下级写成一行：图上认名字，别在这里又抛一串 id。 */
 const kidsText = computed(() =>
   kids.value.length ? kids.value.map((id) => nameOf(id)).join('，') : '没有下级'
+)
+
+const kindOptions = computed(() =>
+  props.allowedKinds && props.allowedKinds.length
+    ? TREE_KINDS.filter((kind) => props.allowedKinds!.includes(kind))
+    : TREE_KINDS
 )
 
 /** 能当上级的节点：挂过去不会成环的那些（和拖拽同一套判断）。 */
@@ -193,7 +203,7 @@ function metersText(): string {
               :model-value="node.kind"
               @update:model-value="(value: string) => emit('patchNode', { kind: value })"
             >
-              <el-option v-for="kind in TREE_KINDS" :key="kind" :label="kind" :value="kind" />
+              <el-option v-for="kind in kindOptions" :key="kind" :label="kind" :value="kind" />
             </el-select>
           </div>
         </label>
@@ -247,7 +257,7 @@ function metersText(): string {
       </div>
 
       <div class="ihint">
-        把它的标记拖到另一个节点上＝改挂接，也可以直接改上级；拖错了按 Ctrl+Z。
+        {{ hint ?? '把它的标记拖到另一个节点上＝改挂接，也可以直接改上级；拖错了按 Ctrl+Z。' }}
       </div>
       <div class="iactions">
         <el-button size="small" :icon="Plus" @click="emit('addChild', '分支点')">
