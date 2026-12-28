@@ -283,6 +283,7 @@ BOM 完全从孔位 + 电器库推导，不落盘：
 | 电气 · 线束清单 | 线束主入口。详情分区：接插件/孔位 / 连接 / 物料 / 完成度 / 走向；页头保留只读导线统计和「管理导线」入口 |
 | 电气 · 节点 | 节点统一入口，两个页签：**拓扑节点**（走向树里的分支点 / 过孔 / 固定点）与**并接点**（线束压接点）；接插件节点只读计数并跳线束清单，搭铁点仍归电源接地，出线口不进入节点表 |
 | 电气 · 导线 | 导线统一入口，两个页签：**物理导线**（线束级：导线 / 线组；并接点已迁到节点模块）与**显式逻辑导线**（项目级：器件功能端口连接） |
+| 线束图 · 出线口 | 图纸 / 布局层锚点：默认每接插件一个，可新增多个；只画到分支点 / 并接点的图纸连线，独立 id `port-xxxx`，存在 `harness-board-layout-v2:<线束 id>` 的 `ui_extra` 版面里，不进节点模块、孔位表、导线端点和电气校验 |
 | 汽车标准件 | 不动。接插件解析留在那里，但结果要能**写入**孔位定义 |
 | 数据工具 | 不动。电气组同样 `acceptsPages = true`，可收用户自建页 |
 
@@ -602,6 +603,8 @@ carre/data/harness/
 | core | `harness/wires.rs` | 导线分片读写 + 历史快照（整份存，留 10 份） |
 | 命令 | `commands/harness.rs` 的 `wire_doc` / `save_wires` / `restore_wires` | 先补 id 与线号，再校验；恢复本身也留一份快照 |
 | 前端 | `ui/src/ui/harnessWire.ts` | 端点拼接、候选（**只有已用孔**）、即时问题与统计（纯函数） |
+| 前端 | `ui/src/components/harness/BundlePortEditor.vue` / `ui/src/ui/harnessBoard/bundlePorts.ts` | 线束图图纸层出线口：接插件默认一个、可新增多个；只保存图纸连到分支点 / 并接点的绘制关系，不进孔位表与导线模型 |
+| 前端 | `ui/src/ui/harnessBoard/schematicModel.ts` | 原理图式线束图布局与绘制：出线口 / 图纸连线、位置覆盖、四向出线方向与走线避障 |
 | 前端 | `composables/useWireTable.ts` | 导线草稿 + 撤销重做（内存，100 步） |
 | 前端 | `components/harness/WireTable.vue` | 导线表：端点下拉、就地改、撤销 / 历史 / 保存 |
 | 前端 | `components/harness/ProgressPanel.vue` | 完成度面板（纯展示，孔位 + 导线两段） |
@@ -660,6 +663,7 @@ carre/data/harness/
 3. **孔位表整份按孔数重铺**：改孔数时保留同号孔上填过的功能，多出来的裁掉。
 4. **删线束 = 目录挪进 `harness/.trash/`**，不是 `remove_dir_all`（AGENTS §0 第三条）。
 5. **完成度不算对错**，只数「还没建孔位表」「已用孔缺信号名」「空置 / 预留孔数」。
+6. **出线口是图纸层数据**：不进 `PinRow` / `WireRow` / 节点模块；默认口按接插件 `exitSide` 与符号边缘自动生成（id `port-<接插件 id>`），额外出线口与图纸连线只存 `ui_extra` 的 `harness-board-layout-v2:<线束 id>`；导线追踪、BOM、完成度与电气校验都不读取。
 
 ## 12. 导线表实现上定下来的事（阶段 3）
 

@@ -16,6 +16,7 @@ import { mm2Text } from '../../ui/electricForm'
 import {
   schematicWireTrace,
   type HarnessSchematicBoard,
+  type SchematicBundlePort,
   type SchematicEdge,
   type SchematicHouse,
   type SchematicPin,
@@ -460,6 +461,73 @@ const traceJunctionDots = computed(() => {
   return out
 })
 
+interface PortLabelLayout {
+  x: number
+  y: number
+  w: number
+  h: number
+  textX: number
+  textY: number
+  text: string
+}
+
+const portLabelByKey = computed<Map<string, PortLabelLayout>>(() => {
+  const out = new Map<string, PortLabelLayout>()
+  const counts = new Map<string, number>()
+  for (const port of props.board.bundlePorts) {
+    counts.set(port.connectorKey, (counts.get(port.connectorKey) ?? 0) + 1)
+  }
+  for (const port of props.board.bundlePorts) {
+    const show = isSelected(port.connectorKey) || (counts.get(port.connectorKey) ?? 0) > 1 || port.name !== '出线口'
+    if (!show) continue
+    const text = clipText(port.name || '出线口', 8)
+    const w = Math.max(24, text.length * 8.2 + 8)
+    const h = 13
+    let x = port.x - w / 2
+    let y = port.y + 10
+    if (port.side === 'left') {
+      x = port.x - 10 - w
+      y = port.y - h / 2
+    } else if (port.side === 'right') {
+      x = port.x + 10
+      y = port.y - h / 2
+    } else if (port.side === 'up') {
+      y = port.y - 10 - h
+    }
+    out.set(port.key, { x, y, w, h, textX: x + w / 2, textY: y + 9.6, text })
+  }
+  return out
+})
+
+const PORT_SIDE_LABELS: Record<SchematicBundlePort['side'], string> = {
+  left: '向左',
+  right: '向右',
+  up: '向上',
+  down: '向下'
+}
+
+function portSideLabel(side: SchematicBundlePort['side']): string {
+  return PORT_SIDE_LABELS[side] ?? side
+}
+
+function hasPortLabel(port: SchematicBundlePort): boolean {
+  return portLabelByKey.value.has(port.key)
+}
+
+function portLabel(port: SchematicBundlePort): PortLabelLayout {
+  return (
+    portLabelByKey.value.get(port.key) ?? {
+      x: port.x,
+      y: port.y,
+      w: 0,
+      h: 0,
+      textX: port.x,
+      textY: port.y,
+      text: ''
+    }
+  )
+}
+
 const reparentTarget = computed(() => {
   if (props.reparentTargetKey === '') return null
   return nodeByKey.value.get(props.reparentTargetKey) ?? null
@@ -563,6 +631,26 @@ const legendItems: { label: string; kind: string }[] = [
       </g>
     </g>
 
+    <!-- 出线口绘制关系：只表示图纸连接，不参与电气模型 -->
+    <g v-if="!traced" class="hsl-bundle-links">
+      <template v-for="link in board.bundlePortLinks" :key="link.id">
+        <g v-if="nodeVisible(link.connectorKey) && nodeVisible(link.targetKey)" class="hsl-bundle-link" :class="{ active: isSelected(link.connectorKey) }">
+          <polyline
+            :points="pointsAttr(link.points)"
+            fill="none"
+            :stroke="isSelected(link.connectorKey) ? pal.accent : pal.accentBorder"
+            :stroke-width="isSelected(link.connectorKey) ? 1.8 : 1.25"
+            stroke-dasharray="4 3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            opacity="0.76"
+            pointer-events="none"
+          />
+          <circle :cx="link.mid.x" :cy="link.mid.y" r="2.1" :fill="pal.panel" :stroke="pal.accentBorder" stroke-width="0.9" pointer-events="none" />
+        </g>
+      </template>
+    </g>
+
     <!-- 端子线：孔位 → 汇总线；汇总线再接入束边端口 -->
     <g v-if="!solo" class="hsl-terminals" :opacity="terminalGroupOpacity()">
       <template v-for="house in board.houses" :key="`term:${house.key}`">
@@ -631,7 +719,6 @@ const legendItems: { label: string; kind: string }[] = [
             stroke-linecap="round"
             opacity="0.9"
           />
-          <circle :cx="house.portX" :cy="house.portY" r="2.3" :fill="pal.text" />
         </g>
       </template>
     </g>
@@ -833,6 +920,47 @@ const legendItems: { label: string; kind: string }[] = [
         </g>
       </g>
     </template>
+
+    <!-- 出线口：默认每个接插件一个，额外口由图纸布局维护 -->
+    <g v-if="!traced" class="hsl-bundle-ports">
+      <template v-for="port in board.bundlePorts" :key="port.key">
+        <g
+          v-if="nodeVisible(port.connectorKey)"
+          class="hsl-port"
+          :class="{ active: isSelected(port.connectorKey), auto: port.auto }"
+          :transform="`translate(${port.x} ${port.y})`"
+          @pointerdown.stop
+          @click.stop="onNodeClick(port.connectorKey)"
+          @contextmenu.stop.prevent="onNodeContext(port.connectorKey, $event)"
+        >
+          <title>{{ port.name }}｜出线口｜{{ port.auto ? '默认跟随出线方向' : portSideLabel(port.side) }}{{ port.links.length > 0 ? `｜图纸连线 ${port.links.length}` : '' }}</title>
+          <circle r="5.2" fill="none" :stroke="isSelected(port.connectorKey) ? pal.accent : pal.accentBorder" stroke-width="1" :opacity="isSelected(port.connectorKey) ? 0.9 : 0.55" />
+          <circle r="2.6" :fill="isSelected(port.connectorKey) ? pal.accent : pal.panel" :stroke="pal.accentBorder" stroke-width="1" />
+          <template v-if="hasPortLabel(port)">
+            <g class="hsl-port-label" pointer-events="none">
+              <rect
+                :x="portLabel(port).x - port.x"
+                :y="portLabel(port).y - port.y"
+                :width="portLabel(port).w"
+                :height="portLabel(port).h"
+                rx="4"
+                :fill="pal.panel"
+                :stroke="isSelected(port.connectorKey) ? pal.accent : pal.border"
+                stroke-width="0.7"
+              />
+              <text
+                :x="portLabel(port).textX - port.x"
+                :y="portLabel(port).textY - port.y"
+                text-anchor="middle"
+                :fill="isSelected(port.connectorKey) ? pal.accent : pal.muted"
+                font-size="8.2"
+                :font-family="pal.font"
+              >{{ portLabel(port).text }}</text>
+            </g>
+          </template>
+        </g>
+      </template>
+    </g>
 
     <!-- 分支点 / 过孔 / 固定点 -->
     <template v-for="branch in board.branches" :key="branch.key">
@@ -1193,5 +1321,9 @@ const legendItems: { label: string; kind: string }[] = [
 .hsl-ghost,
 .hsl-drop {
   pointer-events: none;
+}
+
+.hsl-port {
+  cursor: pointer;
 }
 </style>

@@ -139,6 +139,7 @@ async function load(): Promise<void> {
           positions: layout.positions ?? {},
           spliceAnchors: layout.spliceAnchors ?? {},
           exits: layout.exits ?? {},
+          bundlePorts: layout.bundlePorts ?? [],
           grounds: powerDoc?.grounds.map((item) => ({ ...item.ground })) ?? []
         }
       )

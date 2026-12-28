@@ -119,7 +119,8 @@
   - 树固定点在一期作为拓扑节点维护；卡扣 / 扎带等段固定点仍留在「线束清单 → 走向」的段属性里，界面已写明口径。
 - 并接点页签复用 `SplicePanel.vue`，草稿与保存改由节点模块持有，走 `saveHarnessSplices`；`WireView.vue` 移除「物理导线 → 并接点」子页签，仍读取 `WireDoc.splices` 供导线端点候选，导线表的「并接点」入口改为带 `harnessId` 跳节点模块。
 - 跨模块导航收口：`WireView.vue` 和 `HarnessView.vue` 遇到旧 `splices` 意图时转发到 `{ tool: 'nodes', harnessId, tab: 'splices' }`；节点模块有独立未保存离开守卫和切换线束确认。
-- 一期未纳入：搭铁点只读总览（仍跳「电源接地」）、段固定点合并、线束图「出线口 / 束口」锚点（按设想一后续实现）。
+- 一期未纳入：搭铁点只读总览（仍跳「电源接地」）、段固定点合并。
+- 后续进展：线束图「出线口 / 束口」锚点已按设想一在分支 `feat/bundle-ports` 单独实现（见 `docs/schematic-editor/bundle-port.md`）：独立 `port-` 命名空间、存版面 `ui_extra`，**仍不并入节点模块**，所以节点模块的两页签和台账范围不变。
 
 ## 约束与风险
 

@@ -48,6 +48,14 @@ import { branchOptionsOf, featureOptionsOf } from '../../ui/harnessBoard/boardCa
 import { diagramFrameOf } from '../../ui/harnessBoard/diagramDocument'
 import { BOARD_GRID_STEP, computeGuideSnap, emptyGuides, gridSnapDelta, type BoardGuides, type BoardRect } from '../../ui/boardArrange'
 import {
+  addBundlePortRow,
+  removeBundlePortRow,
+  suggestBundlePortPlacement,
+  upsertBundlePortRow,
+  type BundlePortPatch,
+  type BundlePortRow
+} from '../../ui/harnessBoard/bundlePorts'
+import {
   buildHarnessSchematicBoard,
   harnessBoardLayoutKey,
   normalizeHarnessBoardLayout,
@@ -74,6 +82,7 @@ import DrawingMetaDialog from '../common/DrawingMetaDialog.vue'
 import HarnessSchematicLayer from './HarnessSchematicLayer.vue'
 import HarnessMindmapNode from './HarnessMindmapNode.vue'
 import HarnessBoardToolbar from './HarnessBoardToolbar.vue'
+import BundlePortEditor from './BundlePortEditor.vue'
 import { useAppStore } from '../../stores/app'
 import SchematicBoardMinimap from '../schematic/SchematicBoardMinimap.vue'
 import SchematicBoardRulers from '../schematic/SchematicBoardRulers.vue'
@@ -162,6 +171,8 @@ const layoutPositions = ref<Record<string, SchematicPoint>>({})
 const spliceAnchors = ref<Record<string, string>>({})
 /** 人工覆盖的接插件出线方向（缺省为自动四向判定）。 */
 const exitOverrides = ref<Record<string, SchematicExitSide>>({})
+/** 图纸层出线口：默认口自动生成，这里只存改过名 / 连线 / 额外新增的口。 */
+const bundlePorts = ref<BundlePortRow[]>([])
 
 const {
   nodes,
@@ -236,6 +247,7 @@ const topoBoard = computed<HarnessSchematicBoard>(() =>
       positions: layoutPositions.value,
       spliceAnchors: spliceAnchors.value,
       exits: exitOverrides.value,
+      bundlePorts: bundlePorts.value,
       grounds: grounds.value,
       linkStyle: linkStyle.value
     }
@@ -554,6 +566,7 @@ async function loadData(): Promise<void> {
     layoutPositions.value = {}
     spliceAnchors.value = {}
     exitOverrides.value = {}
+    bundlePorts.value = []
     sceneReset()
     return
   }
@@ -580,6 +593,7 @@ async function loadData(): Promise<void> {
     layoutPositions.value = loadedLayout.positions ?? {}
     spliceAnchors.value = loadedLayout.spliceAnchors ?? {}
     exitOverrides.value = loadedLayout.exits ?? {}
+    bundlePorts.value = loadedLayout.bundlePorts ?? []
     drawingSource.value = {
       code: doc.code,
       name: doc.name,
@@ -825,7 +839,9 @@ async function persistLayout(): Promise<void> {
   if (Object.keys(layoutPositions.value).length > 0) payload.positions = { ...layoutPositions.value }
   if (Object.keys(spliceAnchors.value).length > 0) payload.spliceAnchors = { ...spliceAnchors.value }
   if (Object.keys(exitOverrides.value).length > 0) payload.exits = { ...exitOverrides.value }
-  const value = payload.positions || payload.spliceAnchors || payload.exits ? payload : null
+  if (bundlePorts.value.length > 0) payload.bundlePorts = bundlePorts.value.map((row) => ({ ...row, links: [...row.links] }))
+  const value =
+    payload.positions || payload.spliceAnchors || payload.exits || payload.bundlePorts ? payload : null
   try {
     await uiExtraSet(harnessBoardLayoutKey(props.harnessId), value)
   } catch (err) {
@@ -837,12 +853,13 @@ const hasLayoutOverride = computed(
   () =>
     Object.keys(layoutPositions.value).length > 0 ||
     Object.keys(spliceAnchors.value).length > 0 ||
-    Object.keys(exitOverrides.value).length > 0
+    Object.keys(exitOverrides.value).length > 0 ||
+    bundlePorts.value.length > 0
 )
 
 async function resetLayout(): Promise<void> {
   if (!hasLayoutOverride.value) return
-  const ok = await confirmAction('恢复自动排版？\n人工拖动的节点位置与并接锚点会清空，可再手动拖回。', {
+  const ok = await confirmAction('恢复自动排版？\n人工拖动的节点位置、并接锚点、出线口定制会清空，可再手动拖回。', {
     title: '重置版面',
     confirmText: '恢复自动排版'
   })
@@ -850,6 +867,7 @@ async function resetLayout(): Promise<void> {
   layoutPositions.value = {}
   spliceAnchors.value = {}
   exitOverrides.value = {}
+  bundlePorts.value = []
   dragFrame.value = null
   await persistLayout()
   clearSelection()
@@ -886,6 +904,47 @@ async function setHouseExit(houseKey: string, value: string): Promise<void> {
     delete next[houseKey]
   }
   exitOverrides.value = next
+  await persistLayout()
+}
+
+const bundlePortTargets = computed<{ key: string; label: string; kind: 'branch' | 'splice' }[]>(() => [
+  ...topoBoard.value.branches.map((item) => ({
+    key: item.key,
+    label: `分支点 · ${item.short}${item.name ? ` ${item.name}` : ''}`,
+    kind: 'branch' as const
+  })),
+  ...topoBoard.value.splices.map((item) => ({
+    key: item.key,
+    label: `并接点 · ${item.name || item.id}`,
+    kind: 'splice' as const
+  }))
+])
+const selectedHouseBundlePorts = computed(() => {
+  const house = topoSelectedHouse.value
+  if (!house) return []
+  return topoBoard.value.bundlePorts.filter((port) => port.connectorId === house.id)
+})
+
+async function updateBundlePort(payload: { id: string; patch: BundlePortPatch }): Promise<void> {
+  const house = topoSelectedHouse.value
+  if (!house || !editingStructure.value) return
+  bundlePorts.value = upsertBundlePortRow(bundlePorts.value, payload.id, house.id, payload.patch)
+  await persistLayout()
+}
+
+async function addBundlePort(): Promise<void> {
+  const house = topoSelectedHouse.value
+  if (!house || !editingStructure.value) return
+  const placement = suggestBundlePortPlacement(bundlePorts.value, house.id, house.exitSide)
+  const result = addBundlePortRow(bundlePorts.value, house.id, placement.side, placement.offset)
+  bundlePorts.value = result.rows
+  await persistLayout()
+}
+
+async function removeBundlePort(id: string): Promise<void> {
+  const house = topoSelectedHouse.value
+  if (!house || !editingStructure.value) return
+  bundlePorts.value = removeBundlePortRow(bundlePorts.value, id, house.id)
   await persistLayout()
 }
 
@@ -2001,7 +2060,7 @@ function onKeyDown(event: KeyboardEvent): void {
         type="button"
         class="tb-btn"
         :disabled="readonly || !hasLayoutOverride"
-        title="清空人工拖动的位置与并接锚点，恢复自动排版"
+        title="清空人工拖动的位置、并接锚点与出线口定制，恢复自动排版"
         @click="resetLayout"
       >
         重置版面
@@ -2486,6 +2545,14 @@ function onKeyDown(event: KeyboardEvent): void {
                 </b>
               </div>
             </div>
+            <BundlePortEditor
+              :ports="selectedHouseBundlePorts"
+              :targets="bundlePortTargets"
+              :readonly="!editingStructure"
+              @update="updateBundlePort"
+              @add="addBundlePort"
+              @remove="removeBundlePort"
+            />
             <div v-if="selectedHousePinRows.length > 0" class="hb-pin-block">
               <div class="hb-pin-title">孔位表 <em>{{ selectedHousePinRows.length }}</em></div>
               <div class="hb-pin-table-wrap">
@@ -2748,9 +2815,9 @@ function onKeyDown(event: KeyboardEvent): void {
             </div>
             <p v-if="!readonly" class="hb-note">
               <template v-if="!editingStructure">
-                查看模式：{{ topoSelectedHouse ? '出线方向、' : '' }}上下级与节点信息只读；进入「结构编辑」后可修改。
+                查看模式：{{ topoSelectedHouse ? '出线方向、出线口、' : '' }}上下级与节点信息只读；进入「结构编辑」后可修改。
               </template>
-              <template v-else>普通拖动＝移动符号并保存位置；拖到另一节点上＝改上级。出线方向、上下级与节点信息在此修改。</template>
+              <template v-else>普通拖动＝移动符号并保存位置；拖到另一节点上＝改上级。出线方向、出线口、上下级与节点信息在此修改。</template>
             </p>
           </template>
 
