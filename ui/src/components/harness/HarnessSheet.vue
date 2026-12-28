@@ -24,6 +24,11 @@ import { uiExtraGet } from '../../api/uiExtra'
 import { toastError, toastOk } from '../../ui/feedback'
 import { metersText } from '../../ui/harnessWire'
 import {
+  readHarnessViewMode,
+  saveHarnessViewMode,
+  type HarnessViewMode
+} from '../../ui/harnessBoard/harnessViewMode'
+import {
   buildHarnessSchematicBoard,
   harnessBoardLayoutKey,
   normalizeHarnessBoardLayout,
@@ -48,6 +53,10 @@ const bom = ref<BomRow | null>(null)
 const svg = ref('')
 const pinTables = ref<SheetPinTable[]>([])
 const images = ref<SheetImage[]>([])
+const viewMode = ref<HarnessViewMode>(readHarnessViewMode())
+const sheetTree = ref<TreeDoc>({ nodes: [], segments: [], problems: [] })
+const sheetPower = ref<Awaited<ReturnType<typeof harnessPower>> | null>(null)
+const sheetLayout = ref<HarnessBoardLayout>({})
 
 const showDrawing = ref(true)
 const showPins = ref(true)
@@ -102,6 +111,49 @@ const html = computed(() =>
 const hasDrawing = computed(() => svg.value !== '')
 const drawingCount = computed(() => (svg.value !== '' ? 1 : 0))
 
+let drawingSeq = 0
+
+/** 用已加载的线束 / 走向 / 版面数据重建当前视图的线束图 SVG（不重新请求数据）。 */
+async function buildDrawing(): Promise<void> {
+  const seq = ++drawingSeq
+  const loadToken = loadSeq
+  const d = doc.value
+  if (d === null) {
+    svg.value = ''
+    return
+  }
+  try {
+    const board = buildHarnessSchematicBoard(
+      {
+        connectors: d.connectors,
+        pins: d.pins,
+        tree: sheetTree.value,
+        wires: wires.value?.wires ?? [],
+        splices: wires.value?.splices ?? []
+      },
+      {
+        scope: { kind: 'all' },
+        positions: sheetLayout.value.positions ?? {},
+        spliceAnchors: sheetLayout.value.spliceAnchors ?? {},
+        exits: sheetLayout.value.exits ?? {},
+        bundlePorts: sheetLayout.value.bundlePorts ?? [],
+        grounds: sheetPower.value?.grounds.map((item) => ({ ...item.ground })) ?? [],
+        viewMode: viewMode.value
+      }
+    )
+    const meta = drawingMeta.value
+    const title = `${d.code || '线束图'} · ${d.name || '线束图'}`
+    const viewLabel = viewMode.value === 'bundle' ? '束线图' : '原理图线束图'
+    const subtitle = `${meta.kind} · ${meta.sheetSize} · ${meta.scale} · 单位 ${meta.unit} · ${viewLabel}`
+    const next =
+      board.houses.length > 0 ? await renderHarnessSchematicSvg(board, meta, title, subtitle) : ''
+    if (seq !== drawingSeq || loadToken !== loadSeq) return
+    svg.value = next
+  } catch {
+    if (seq === drawingSeq && loadToken === loadSeq) svg.value = ''
+  }
+}
+
 async function load(): Promise<void> {
   const seq = ++loadSeq
   if (props.harnessId === '') return
@@ -124,6 +176,9 @@ async function load(): Promise<void> {
     doc.value = d
     wires.value = wireDoc
     bom.value = bomDoc
+    sheetTree.value = tree
+    sheetPower.value = powerDoc
+    sheetLayout.value = layout
     pinTables.value = d.connectors.map((connector) => {
       const set = d.pins.find((item) => item.connector === connector.id)
       return {
@@ -131,26 +186,7 @@ async function load(): Promise<void> {
         rows: pinViewRows(connector, pinsOfSet(set), wireList, d.connectors, spliceList, d.pins)
       }
     })
-    try {
-      const board = buildHarnessSchematicBoard(
-        { connectors: d.connectors, pins: d.pins, tree, wires: wireList, splices: spliceList },
-        {
-          scope: { kind: 'all' },
-          positions: layout.positions ?? {},
-          spliceAnchors: layout.spliceAnchors ?? {},
-          exits: layout.exits ?? {},
-          bundlePorts: layout.bundlePorts ?? [],
-          grounds: powerDoc?.grounds.map((item) => ({ ...item.ground })) ?? []
-        }
-      )
-      const meta = drawingMeta.value
-      const title = `${d.code || '线束图'} · ${d.name || '线束图'}`
-      const subtitle = `${meta.kind} · ${meta.sheetSize} · ${meta.scale} · 单位 ${meta.unit} · 原理图线束图`
-      svg.value =
-        board.houses.length > 0 ? await renderHarnessSchematicSvg(board, meta, title, subtitle) : ''
-    } catch {
-      svg.value = ''
-    }
+    await buildDrawing()
     if (seq !== loadSeq) return
     // 件图：只取物料清单里真的出现的标准件，去重后逐张缩成内联图（读不到就留占位）
     const partMap = new Map<string, { name: string; kind: string }>()
@@ -205,6 +241,10 @@ onBeforeUnmount(() => {
 })
 
 watch(() => [props.harnessId, props.reloadKey], () => void load())
+watch(viewMode, (mode) => {
+  saveHarnessViewMode(mode)
+  if (doc.value !== null) void buildDrawing()
+})
 </script>
 
 <template>
@@ -214,6 +254,27 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
       <label class="opt"><input v-model="showPins" type="checkbox" />孔位表<span class="dim">{{ pinTables.length }}</span></label>
       <label class="opt"><input v-model="showBom" type="checkbox" />物料清单<span class="dim">{{ bom?.materials.length ?? 0 }}</span></label>
       <label class="opt"><input v-model="showImages" type="checkbox" />件图<span class="dim">{{ images.length }}</span></label>
+      <span class="sep" />
+      <span class="view-seg" role="group" aria-label="线束图视图">
+        <button
+          type="button"
+          class="btn"
+          :class="{ on: viewMode === 'schematic' }"
+          title="原理图式线束图：接插件全孔位表 + 端子线"
+          @click="viewMode = 'schematic'"
+        >
+          原理图
+        </button>
+        <button
+          type="button"
+          class="btn"
+          :class="{ on: viewMode === 'bundle' }"
+          title="束线图：接插件简图 + 束线主干 / 分支"
+          @click="viewMode = 'bundle'"
+        >
+          束线图
+        </button>
+      </span>
       <span class="sep" />
       <label class="opt"><input v-model="hideEmpty" type="checkbox" />孔位表隐藏空孔</label>
       <span class="grow" />
@@ -309,6 +370,17 @@ watch(() => [props.harnessId, props.reloadKey], () => void load())
 }
 
 .btn.primary {
+  border-color: var(--accent, #3b58a5);
+  background: var(--accent, #3b58a5);
+  color: #fff;
+}
+
+.view-seg {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.view-seg .btn.on {
   border-color: var(--accent, #3b58a5);
   background: var(--accent, #3b58a5);
   color: #fff;

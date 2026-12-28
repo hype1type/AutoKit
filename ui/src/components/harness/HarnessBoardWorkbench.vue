@@ -56,6 +56,12 @@ import {
   type BundlePortRow
 } from '../../ui/harnessBoard/bundlePorts'
 import {
+  harnessViewLabel,
+  readHarnessViewMode,
+  saveHarnessViewMode,
+  type HarnessViewMode
+} from '../../ui/harnessBoard/harnessViewMode'
+import {
   buildHarnessSchematicBoard,
   harnessBoardLayoutKey,
   normalizeHarnessBoardLayout,
@@ -127,6 +133,8 @@ const leftHidden = ref(android)
 /** 孔位标注：控制孔号 / 线号 / 端子代号文字，关闭只保留孔格、线色和端子线。 */
 const showPinLabels = ref(true)
 const linkStyle = ref<'elbow' | 'diagonal'>('elbow')
+/** 视图模式：原理图（全孔位表 + 端子线）/ 束线图（接插件简图 + 束线），只保存为界面偏好。 */
+const viewMode = ref<HarnessViewMode>(readHarnessViewMode())
 /** 单线追踪时其它元素的处理方式：极浅淡显 / 隐藏其余 / 只留端点。 */
 const wireMode = ref<'faint' | 'hide' | 'solo'>('faint')
 /** 锁定当前单线显示：移动 / 选中节点时不清掉追踪，避免隐藏状态被反复打断。 */
@@ -249,7 +257,8 @@ const topoBoard = computed<HarnessSchematicBoard>(() =>
       exits: exitOverrides.value,
       bundlePorts: bundlePorts.value,
       grounds: grounds.value,
-      linkStyle: linkStyle.value
+      linkStyle: linkStyle.value,
+      viewMode: viewMode.value
     }
   )
 )
@@ -523,6 +532,14 @@ watch(
   () => [props.harnessId, props.reloadKey],
   () => void loadData()
 )
+watch(viewMode, (mode) => {
+  saveHarnessViewMode(mode)
+  if (mode === 'bundle') {
+    cancelWireTrace()
+    selectedPinKey.value = ''
+  }
+  void nextTick(() => measureAndFit())
+})
 
 let themeObserver: MutationObserver | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -728,7 +745,7 @@ function pickEdge(id: string): void {
 }
 
 function traceWireId(id: string, center = true): void {
-  if (!id) return
+  if (!id || viewMode.value === 'bundle') return
   // 锁定显示期间不切换追踪对象，保证移动节点 / 浏览时当前显示状态不变。
   if (displayLocked.value && selectedWireId.value !== '') return
   const wire = wireRows.value.find((item) => item.id === id)
@@ -1325,7 +1342,7 @@ function onLayerContextEdge(payload: { id: string; event: MouseEvent }): void {
 
 function onLayerContextWire(payload: { wireId: string; event: MouseEvent }): void {
   const { wireId, event } = payload
-  if (exporting.value) return
+  if (exporting.value || viewMode.value === 'bundle') return
   if (selectedWireId.value !== wireId) traceWireId(wireId, false)
   contextMenu.value = {
     x: event.clientX,
@@ -1635,10 +1652,12 @@ const searchResults = computed(() => {
     if (!String(option.label ?? '').toLowerCase().includes(query)) continue
     out.push({ key: `edge:${option.id}`, label: option.label, sub: '分支段', edgeId: option.id })
   }
-  for (const wire of wireRows.value) {
-    if (!`${wire.no} ${wire.color} ${wire.remark}`.toLowerCase().includes(query)) continue
-    out.push({ key: `wire:${wire.id}`, label: wire.no || '（缺线号）', sub: '导线', wireId: wire.id })
-    if (out.length > 60) break
+  if (viewMode.value === 'schematic') {
+    for (const wire of wireRows.value) {
+      if (!`${wire.no} ${wire.color} ${wire.remark}`.toLowerCase().includes(query)) continue
+      out.push({ key: `wire:${wire.id}`, label: wire.no || '（缺线号）', sub: '导线', wireId: wire.id })
+      if (out.length > 60) break
+    }
   }
   return out.slice(0, 40)
 })
@@ -2026,6 +2045,7 @@ function onKeyDown(event: KeyboardEvent): void {
       v-model:wireMode="wireMode"
       v-model:showPinLabels="showPinLabels"
       v-model:linkStyle="linkStyle"
+      v-model:viewMode="viewMode"
       v-model:onlyPath="onlyPath"
       v-model:marqueeMode="marqueeMode"
       v-model:showRulers="showRulers"
@@ -2091,7 +2111,11 @@ function onKeyDown(event: KeyboardEvent): void {
           </span>
         </div>
         <div class="hb-search">
-          <input v-model="searchQuery" type="search" placeholder="搜索接插件 / 分支点 / 并接点 / 分支段 / 导线…" />
+          <input
+            v-model="searchQuery"
+            type="search"
+            :placeholder="viewMode === 'bundle' ? '搜索接插件 / 分支点 / 并接点 / 分支段…' : '搜索接插件 / 分支点 / 并接点 / 分支段 / 导线…'"
+          />
         </div>
         <div v-if="searchResults.length > 0" class="hb-list hb-search-list">
           <button
@@ -2186,7 +2210,7 @@ function onKeyDown(event: KeyboardEvent): void {
           </div>
         </div>
 
-        <div class="hb-section">
+        <div v-if="viewMode === 'schematic'" class="hb-section">
           <div class="hb-section-title">导线走线 <em>{{ wireRows.length }}</em></div>
           <div class="hb-list hb-wire-list">
             <button
@@ -2302,7 +2326,7 @@ function onKeyDown(event: KeyboardEvent): void {
                 {{ drawingSource.code || '线束图' }} · {{ drawingSource.name || title || '线束图' }}
               </text>
               <text x="20" y="42" :fill="palette.muted" font-size="10">
-                {{ drawingMeta.kind }} · {{ drawingMeta.sheetSize }} · {{ drawingMeta.scale }} · 单位 {{ drawingMeta.unit }} · 原理图式线束图
+                {{ drawingMeta.kind }} · {{ drawingMeta.sheetSize }} · {{ drawingMeta.scale }} · 单位 {{ drawingMeta.unit }} · {{ harnessViewLabel(viewMode) }}
               </text>
             </g>
 
@@ -2348,6 +2372,7 @@ function onKeyDown(event: KeyboardEvent): void {
                 :selected-pin-key="exporting ? '' : selectedPinKey"
                 :selected-wire-id="exporting ? '' : selectedWireId"
                 :wire-mode="wireMode"
+                :view-mode="viewMode"
                 :show-pin-labels="exporting ? true : showPinLabels"
                 :edit-structure="editStructure && !readonly && !exporting"
                 :reparent-target-key="reparentTargetKey"
@@ -2428,7 +2453,8 @@ function onKeyDown(event: KeyboardEvent): void {
 
         <div class="stage-hint">
           <template v-if="android">
-            <span>原理图式线束图 · 点导线看单线走向</span>
+            <span v-if="viewMode === 'bundle'">束线图 · 点接插件看详情 / 出线口</span>
+            <span v-else>原理图式线束图 · 点导线看单线走向</span>
             <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示</span>
             <span v-if="editStructure">拖节点到另一节点上＝改上级 / 改并接锚点</span>
             <span>拖空白平移 · 双指缩放</span>
@@ -2436,7 +2462,8 @@ function onKeyDown(event: KeyboardEvent): void {
             <span v-if="dirty" class="dirty-dot">结构有改动，记得保存结构</span>
           </template>
           <template v-else>
-            <span>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
+            <span v-if="viewMode === 'bundle'">束线图 · 接插件简图与束线主干 / 分支，点接插件看详情 / 出线口</span>
+            <span v-else>原理图式线束图 · 默认整束端子线，点导线看单线走向</span>
             <span v-if="displayLocked" class="dirty-dot">显示已锁定：移动节点不改变当前单线显示（Esc 解锁）</span>
             <template v-if="editStructure">
               <span>拖节点到另一节点上＝改上级 / 改并接锚点</span>
@@ -2716,9 +2743,13 @@ function onKeyDown(event: KeyboardEvent): void {
           <template v-else>
             <div class="hb-card">
               <div class="hb-card-kicker">未选中</div>
-              <div class="hb-card-title">点接插件看全孔位，点导线看单线走向</div>
+              <div class="hb-card-title">{{ viewMode === 'bundle' ? '点接插件看连接器与出线口' : '点接插件看全孔位，点导线看单线走向' }}</div>
               <div class="hb-card-sub">
-                原理图式线束图：接插件按原理图符号画全孔位，默认端子线汇入汇总线与整束主线；点选导线后隐藏总线，从孔位沿束中心线追踪到终点。
+                {{
+                  viewMode === 'bundle'
+                    ? '束线图：接插件只画简图与孔号格，主线 / 分支按走向树自动出线；默认出线口贴接插件边缘，可进入结构编辑新增、改名或连到分支点 / 并接点。'
+                    : '原理图式线束图：接插件按原理图符号画全孔位，默认端子线汇入汇总线与整束主线；点选导线后隐藏总线，从孔位沿束中心线追踪到终点。'
+                }}
               </div>
             </div>
             <div class="hb-form">

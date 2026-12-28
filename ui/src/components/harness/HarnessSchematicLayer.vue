@@ -13,6 +13,7 @@ import { computed } from 'vue'
 import { pinKindColor, schematicPalette, wireColor } from '../../ui/schematicStyle'
 import { wireColorName } from '../../ui/domainColors'
 import { mm2Text } from '../../ui/electricForm'
+import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
 import {
   schematicWireTrace,
   type HarnessSchematicBoard,
@@ -36,6 +37,8 @@ const props = withDefaults(
     wireMode?: 'faint' | 'hide' | 'solo'
     showPinLabels?: boolean
     editStructure?: boolean
+    /** 线束图视图：schematic 原理图式全孔位卡片；bundle 紧凑接插件简图 + 束线。 */
+    viewMode?: HarnessViewMode
     reparentTargetKey?: string
     dragGhost?: SchematicPoint | null
     flagged?: string[]
@@ -69,7 +72,12 @@ const emit = defineEmits<{
 }>()
 
 const pal = computed(() => schematicPalette(props.dark))
-const trace = computed(() => (props.selectedWireId ? schematicWireTrace(props.board, props.selectedWireId) : null))
+const view = computed<HarnessViewMode>(() => props.viewMode ?? props.board.viewMode ?? 'schematic')
+const trace = computed(() =>
+  view.value === 'schematic' && props.selectedWireId
+    ? schematicWireTrace(props.board, props.selectedWireId)
+    : null
+)
 const traced = computed(() => trace.value !== null)
 const solo = computed(() => traced.value && props.wireMode === 'solo')
 const fadeOthers = computed(() => traced.value && props.wireMode === 'faint')
@@ -109,6 +117,24 @@ function rowTop(index: number, house: SchematicHouse): number {
 
 function rowY(index: number, house: SchematicHouse): number {
   return rowTop(index, house) + house.rowH / 2
+}
+
+/** 束线视图的接插件简图：孔号按 1 / 2 列排布，与模型里的 pin.x / pin.y 同几何。 */
+function bundleCols(house: SchematicHouse): number {
+  return house.pins.length > 2 ? 2 : 1
+}
+
+function bundleCellW(house: SchematicHouse): number {
+  return (house.w - 16) / bundleCols(house)
+}
+
+function bundleCellX(house: SchematicHouse, index: number): number {
+  const cols = bundleCols(house)
+  return 8 + (index % cols) * bundleCellW(house) + bundleCellW(house) / 2
+}
+
+function bundleCellY(house: SchematicHouse, index: number): number {
+  return house.headerH + Math.floor(index / bundleCols(house)) * house.rowH + house.rowH / 2
 }
 
 /** 接插件公母文字（表头胶囊徽标）。 */
@@ -533,19 +559,31 @@ const reparentTarget = computed(() => {
   return nodeByKey.value.get(props.reparentTargetKey) ?? null
 })
 
-const legendItems: { label: string; kind: string }[] = [
-  { label: '接插件', kind: 'connector' },
-  { label: '分支点', kind: 'branch' },
-  { label: '并接点', kind: 'splice' },
-  { label: '搭铁', kind: 'ground' },
-  { label: '悬空', kind: 'float' },
-  { label: '束 / 端子线', kind: 'bundle' },
-  { label: '单线追踪', kind: 'wire' }
-]
+const legendItems = computed<{ label: string; kind: string }[]>(() =>
+  view.value === 'bundle'
+    ? [
+        { label: '接插件', kind: 'connector' },
+        { label: '分支点', kind: 'branch' },
+        { label: '并接点', kind: 'splice' },
+        { label: '搭铁', kind: 'ground' },
+        { label: '悬空', kind: 'float' },
+        { label: '束线', kind: 'bundle' },
+        { label: '出线口', kind: 'port' }
+      ]
+    : [
+        { label: '接插件', kind: 'connector' },
+        { label: '分支点', kind: 'branch' },
+        { label: '并接点', kind: 'splice' },
+        { label: '搭铁', kind: 'ground' },
+        { label: '悬空', kind: 'float' },
+        { label: '束 / 端子线', kind: 'bundle' },
+        { label: '单线追踪', kind: 'wire' }
+      ]
+)
 </script>
 
 <template>
-  <g class="hsl-layer" :class="{ 'is-tracing': traced, [`wire-${wireMode}`]: traced }">
+  <g class="hsl-layer" :class="{ 'is-tracing': traced, 'view-bundle': view === 'bundle', [`wire-${wireMode}`]: traced }" :data-view-mode="view">
     <!-- 图例 -->
     <g v-if="!traced" class="hsl-legend" :transform="`translate(${frame.x1 + 24} ${frame.y2 - 42})`" pointer-events="none">
       <rect x="0" y="0" width="562" height="26" rx="6" :fill="pal.panel" :stroke="pal.border" stroke-width="0.8" />
@@ -574,6 +612,10 @@ const legendItems: { label: string; kind: string }[] = [
           </template>
           <template v-else-if="item.kind === 'bundle'">
             <line x1="0" y1="13" x2="16" y2="13" :stroke="pal.text" stroke-width="3" stroke-linecap="round" />
+          </template>
+          <template v-else-if="item.kind === 'port'">
+            <circle cx="8" cy="13" r="4" fill="none" :stroke="pal.accentBorder" stroke-width="0.9" />
+            <circle cx="8" cy="13" r="1.8" :fill="pal.accent" />
           </template>
           <template v-else>
             <line x1="0" y1="13" x2="16" y2="13" :stroke="pal.accent" stroke-width="2.2" stroke-linecap="round" />
@@ -652,7 +694,7 @@ const legendItems: { label: string; kind: string }[] = [
     </g>
 
     <!-- 端子线：孔位 → 汇总线；汇总线再接入束边端口 -->
-    <g v-if="!solo" class="hsl-terminals" :opacity="terminalGroupOpacity()">
+    <g v-if="!solo && view === 'schematic'" class="hsl-terminals" :opacity="terminalGroupOpacity()">
       <template v-for="house in board.houses" :key="`term:${house.key}`">
         <g v-if="houseHasTerminals(house)">
           <!-- 每根已用孔的端子线 -->
@@ -731,6 +773,7 @@ const legendItems: { label: string; kind: string }[] = [
         :class="{ selected: isSelected(house.key), flagged: isFlagged(house.id), dimmed: traced && fadeOthers && !traceNodes.has(house.key) }"
         :transform="`translate(${house.x} ${house.y})`"
         :data-exit="house.exitSide"
+        :data-view="view"
         :opacity="houseOpacity(house)"
         :data-node="house.key"
         @pointerdown.stop="onNodePointerDown(house.key, $event)"
@@ -740,7 +783,7 @@ const legendItems: { label: string; kind: string }[] = [
       >
         <title>{{ house.code }} · {{ house.name || house.model || '接插件' }}｜{{ house.gender === 'male' ? '公头' : house.gender === 'female' ? '母头' : '公母未填' }}｜防呆：{{ house.pinMap || house.latch || '未填' }}</title>
         <!-- 接插件符号本体：方案 B 四向共用同一张卡片（圆角卡片 + 表头 + 全孔位表），不旋转、不改变尺寸 -->
-        <g class="hsl-house-symbol">
+        <g v-if="view === 'schematic'" class="hsl-house-symbol">
         <rect
           :width="house.w"
           :height="house.h"
@@ -918,6 +961,76 @@ const legendItems: { label: string; kind: string }[] = [
           />
         </g>
         </g>
+        <!-- 束线视图：接插件简图（编号 / 型号 / 孔号格），不画端子线、汇总线与孔位表 -->
+        <g v-else class="hsl-house-symbol hsl-house-simple">
+          <rect
+            :width="house.w"
+            :height="house.h"
+            rx="6"
+            :fill="pal.panel"
+            :stroke="isSelected(house.key) ? pal.accent : isFlagged(house.id) ? pal.error : pal.borderStrong"
+            :stroke-width="isSelected(house.key) ? 2 : 1.2"
+            class="hsl-house-body"
+          />
+          <path
+            :d="`M 1 6 Q 1 1 6 1 H ${house.w - 6} Q ${house.w - 1} 1 ${house.w - 1} 6 V ${house.headerH} H 1 Z`"
+            :fill="isSelected(house.key) ? pal.accentSoft : pal.panelAlt"
+            pointer-events="none"
+          />
+          <line x1="1" :y1="house.headerH" :x2="house.w - 1" :y2="house.headerH" :stroke="pal.border" stroke-width="1" pointer-events="none" />
+          <text x="8" y="14" :fill="pal.text" font-size="10.8" font-weight="700" :font-family="pal.mono" pointer-events="none">
+            {{ clipText(house.code, 12) }}
+          </text>
+          <g pointer-events="none">
+            <rect
+              :x="house.w - 31"
+              y="5"
+              width="24"
+              height="13"
+              rx="6.5"
+              :fill="genderBadgeFill(house)"
+              :stroke="genderBadgeStroke(house)"
+              stroke-width="0.9"
+            />
+            <text
+              :x="house.w - 19"
+              y="14.4"
+              text-anchor="middle"
+              :fill="genderBadgeText(house)"
+              font-size="7.8"
+              font-weight="700"
+              :font-family="pal.font"
+            >{{ house.gender === 'male' ? '公头' : house.gender === 'female' ? '母头' : '未填' }}</text>
+          </g>
+          <text x="8" y="28" :fill="pal.muted" font-size="8.4" :font-family="pal.font" pointer-events="none">
+            {{ clipText(house.model || house.name || '（未填型号）', 23) }}
+          </text>
+          <g
+            v-for="(pin, index) in house.pins"
+            :key="`bp:${pin.no}`"
+            class="hsl-simple-pin"
+            :opacity="pin.used ? 1 : 0.38"
+            pointer-events="none"
+          >
+            <title>{{ `${pin.no} · ${pin.signal || '未填'} · ${pin.desc || '无功能说明'}` }}</title>
+            <rect
+              :x="bundleCellX(house, index) - bundleCellW(house) / 2 + 3"
+              :y="bundleCellY(house, index) - 7"
+              :width="bundleCellW(house) - 6"
+              height="14"
+              rx="3"
+              :fill="pal.chipBg"
+            />
+            <text
+              :x="bundleCellX(house, index)"
+              :y="bundleCellY(house, index) + 3.2"
+              text-anchor="middle"
+              :fill="pal.text"
+              font-size="8.8"
+              :font-family="pal.mono"
+            >{{ clipText(pin.no, 4) }}</text>
+          </g>
+        </g>
       </g>
     </template>
 
@@ -934,8 +1047,19 @@ const legendItems: { label: string; kind: string }[] = [
           @contextmenu.stop.prevent="onNodeContext(port.connectorKey, $event)"
         >
           <title>{{ port.name }}｜出线口｜{{ port.auto ? '默认跟随出线方向' : portSideLabel(port.side) }}{{ port.links.length > 0 ? `｜图纸连线 ${port.links.length}` : '' }}</title>
-          <circle r="5.2" fill="none" :stroke="isSelected(port.connectorKey) ? pal.accent : pal.accentBorder" stroke-width="1" :opacity="isSelected(port.connectorKey) ? 0.9 : 0.55" />
-          <circle r="2.6" :fill="isSelected(port.connectorKey) ? pal.accent : pal.panel" :stroke="pal.accentBorder" stroke-width="1" />
+          <circle
+            :r="view === 'bundle' ? 3.4 : 5.2"
+            fill="none"
+            :stroke="isSelected(port.connectorKey) ? pal.accent : pal.accentBorder"
+            stroke-width="1"
+            :opacity="isSelected(port.connectorKey) ? 0.9 : 0.55"
+          />
+          <circle
+            :r="view === 'bundle' ? 1.9 : 2.6"
+            :fill="isSelected(port.connectorKey) ? pal.accent : pal.panel"
+            :stroke="pal.accentBorder"
+            stroke-width="1"
+          />
           <template v-if="hasPortLabel(port)">
             <g class="hsl-port-label" pointer-events="none">
               <rect

@@ -31,6 +31,7 @@ import {
   type BundlePortSide
 } from './bundlePorts'
 import { BOARD_CONN_PAD, BOARD_CONN_W, BOARD_HEADER_H, BOARD_ROW_H } from '../schematicBoardKeys'
+import type { HarnessViewMode } from './harnessViewMode'
 
 export interface SchematicPoint {
   x: number
@@ -269,6 +270,8 @@ export interface HarnessSchematicBoard {
   runs: SchematicEdge[]
   wirePaths: SchematicWirePath[]
   wireById: Map<string, SchematicWirePath>
+  /** 构建时的视图模式：原理图式线束图 / 紧凑束线图。 */
+  viewMode: HarnessViewMode
   bounds: { x1: number; y1: number; x2: number; y2: number }
   trunk: { x1: number; x2: number; y: number }
   forks: []
@@ -295,6 +298,8 @@ export interface SchematicBuildOptions {
   bundlePorts?: BundlePortRow[]
   grounds?: GroundRow[]
   linkStyle?: 'elbow' | 'diagonal'
+  /** 默认 schematic（接插件全孔位表 + 端子线）；bundle 只画接插件简图与束线。 */
+  viewMode?: HarnessViewMode
 }
 
 export function harnessBoardLayoutKey(harnessId: string): string {
@@ -352,6 +357,17 @@ const GROUND_H = 38
 const FLOAT_W = 86
 const FLOAT_H = 30
 const BRANCH_SIZE = 24
+/** 束线视图的接插件简图尺寸：紧凑卡片，只放编号 / 型号和孔号格。 */
+const BUNDLE_CONN_W = 176
+const BUNDLE_CONN_HEADER_H = 34
+const BUNDLE_CONN_ROW_H = 18
+const BUNDLE_CONN_PAD = 8
+
+function bundleConnectorHeight(pinCount: number): number {
+  const cols = pinCount > 2 ? 2 : 1
+  const rows = Math.max(1, Math.ceil(Math.max(1, pinCount) / cols))
+  return BUNDLE_CONN_HEADER_H + rows * BUNDLE_CONN_ROW_H + BUNDLE_CONN_PAD
+}
 
 function sortPinNo<T extends { no: string }>(rows: T[]): T[] {
   const keyOf = (no: string): [string, number] => {
@@ -766,6 +782,10 @@ export function buildHarnessSchematicBoard(
 ): HarnessSchematicBoard {
   const scope = options.scope ?? { kind: 'all' }
   const style = options.linkStyle ?? 'elbow'
+  const viewMode: HarnessViewMode = options.viewMode === 'bundle' ? 'bundle' : 'schematic'
+  const bundleView = viewMode === 'bundle'
+  const railSide = bundleView ? 0 : CONNECTOR_RAIL_SIDE
+  const railVertical = bundleView ? 0 : CONNECTOR_RAIL_VERTICAL
   const featureValue = scope.kind === 'feature' ? scope.value : ''
   const oldBoard = buildBoard(source, scope)
   const visibility = computeVisibility(source, scope)
@@ -810,7 +830,12 @@ export function buildHarnessSchematicBoard(
     }
     const pins = buildPins(connector, pinSetByConnector.get(connector.id), source.wires, featureValue)
     const rows = Math.max(1, pins.length)
-    const h = CONNECTOR_HEADER_H + CONNECTOR_PAD_BOTTOM + rows * CONNECTOR_ROW_H
+    const naturalW = bundleView ? BUNDLE_CONN_W : CONNECTOR_W
+    const headerH = bundleView ? BUNDLE_CONN_HEADER_H : CONNECTOR_HEADER_H
+    const rowH = bundleView ? BUNDLE_CONN_ROW_H : CONNECTOR_ROW_H
+    const h = bundleView
+      ? bundleConnectorHeight(pins.length)
+      : CONNECTOR_HEADER_H + CONNECTOR_PAD_BOTTOM + rows * CONNECTOR_ROW_H
     const hitOn = featureValue !== ''
     const hit = hitOn ? pins.map((pin) => pin.hit) : null
     const gender: 'male' | 'female' | null =
@@ -834,13 +859,13 @@ export function buildHarnessSchematicBoard(
       pins,
       x: 0,
       y: 0,
-      w: CONNECTOR_W,
+      w: naturalW,
       h,
       cx: 0,
       cy: 0,
-      headerH: CONNECTOR_HEADER_H,
-      rowH: CONNECTOR_ROW_H,
-      naturalW: CONNECTOR_W,
+      headerH,
+      rowH,
+      naturalW,
       naturalH: h,
       exitSide: 'right',
       leadSide: 'right',
@@ -1258,10 +1283,10 @@ export function buildHarnessSchematicBoard(
   const EXIT_DIRS: SchematicExitSide[] = ['left', 'right', 'up', 'down']
   // 方案 B：卡片尺寸与内容排布四向完全一致，只有出线端点与汇总线随方向变化。
   const candidatePortOf = (house: SchematicHouse, dir: SchematicExitSide): SchematicPoint => {
-    if (dir === 'left') return { x: house.cx - house.naturalW / 2 - CONNECTOR_RAIL_SIDE, y: house.cy }
-    if (dir === 'right') return { x: house.cx + house.naturalW / 2 + CONNECTOR_RAIL_SIDE, y: house.cy }
-    if (dir === 'up') return { x: house.cx, y: house.cy - house.naturalH / 2 - CONNECTOR_RAIL_VERTICAL }
-    return { x: house.cx, y: house.cy + house.naturalH / 2 + CONNECTOR_RAIL_VERTICAL }
+    if (dir === 'left') return { x: house.cx - house.naturalW / 2 - railSide, y: house.cy }
+    if (dir === 'right') return { x: house.cx + house.naturalW / 2 + railSide, y: house.cy }
+    if (dir === 'up') return { x: house.cx, y: house.cy - house.naturalH / 2 - railVertical }
+    return { x: house.cx, y: house.cy + house.naturalH / 2 + railVertical }
   }
   const leadBoxOf = (
     house: SchematicHouse,
@@ -1273,17 +1298,17 @@ export function buildHarnessSchematicBoard(
     const nh = house.naturalH
     if (dir === 'left' || dir === 'right') {
       return {
-        x1: dir === 'left' ? cx - nw / 2 - CONNECTOR_RAIL_SIDE : cx - nw / 2,
+        x1: dir === 'left' ? cx - nw / 2 - railSide : cx - nw / 2,
         y1: cy - nh / 2,
-        x2: dir === 'left' ? cx + nw / 2 : cx + nw / 2 + CONNECTOR_RAIL_SIDE,
+        x2: dir === 'left' ? cx + nw / 2 : cx + nw / 2 + railSide,
         y2: cy + nh / 2
       }
     }
     return {
       x1: cx - nw / 2,
-      y1: dir === 'up' ? cy - nh / 2 - CONNECTOR_RAIL_VERTICAL : cy - nh / 2,
+      y1: dir === 'up' ? cy - nh / 2 - railVertical : cy - nh / 2,
       x2: cx + nw / 2,
-      y2: dir === 'up' ? cy + nh / 2 : cy + nh / 2 + CONNECTOR_RAIL_VERTICAL
+      y2: dir === 'up' ? cy + nh / 2 : cy + nh / 2 + railVertical
     }
   }
   const overlapsOtherHouse = (box: { x1: number; y1: number; x2: number; y2: number }, self: SchematicHouse): number => {
@@ -1329,7 +1354,7 @@ export function buildHarnessSchematicBoard(
         cost += Math.abs(port.x - neighbor.x) + Math.abs(port.y - neighbor.y)
       }
       if (neighbors.length === 0 && (dir === 'up' || dir === 'down')) cost += 40
-      if (dir === 'up' || dir === 'down') cost += 18
+      if (!bundleView && (dir === 'up' || dir === 'down')) cost += 18
       const roleBox = leadBoxOf(house, dir)
       cost += overlapsOtherHouse(roleBox, house) * 1.5
       // 端口正好落进别的接插件里，基本不能选。
@@ -1384,9 +1409,9 @@ export function buildHarnessSchematicBoard(
     ...houses.map((item) => {
       // 避让框把汇总线一起包进去：左 / 右出线加左右侧汇总线，上 / 下出线加顶 / 底汇总线。
       const sideExit = item.exitSide === 'left' || item.exitSide === 'right'
-      const extraX = sideExit ? CONNECTOR_RAIL_SIDE : 0
+      const extraX = sideExit ? railSide : 0
       const biasX = sideExit ? (item.exitSide === 'left' ? -extraX / 2 : extraX / 2) : 0
-      const extraY = sideExit ? 0 : CONNECTOR_RAIL_VERTICAL
+      const extraY = sideExit ? 0 : railVertical
       const biasY = sideExit ? 0 : item.exitSide === 'up' ? -extraY / 2 : extraY / 2
       return {
         cx: item.cx + biasX,
@@ -1534,6 +1559,26 @@ export function buildHarnessSchematicBoard(
   // 朝向稳定后，按最终方向统一计算孔位端点、汇总线与端口坐标。
   for (const house of houses) {
     const dir = house.exitSide
+    if (bundleView) {
+      // 束线图：出线口直接贴在接插件简图边缘中点；孔号格仅作识别，不再计算端子线 / 汇总线。
+      const port = candidatePortOf(house, dir)
+      house.portX = port.x
+      house.portY = port.y
+      house.railX = port.x
+      const count = house.pins.length
+      const cols = count > 2 ? 2 : 1
+      const cellW = (house.w - 16) / cols
+      for (let i = 0; i < count; i += 1) {
+        const pin = house.pins[i]
+        const col = i % cols
+        const row = Math.floor(i / cols)
+        pin.x = house.x + 8 + col * cellW + cellW / 2
+        pin.y = house.y + house.headerH + row * house.rowH + house.rowH / 2
+        pin.railX = port.x
+        pin.railY = port.y
+      }
+      continue
+    }
     if (dir === 'up' || dir === 'down') {
       const edgeY = dir === 'up' ? house.y : house.y + house.h
       const railY = dir === 'up' ? house.y - CONNECTOR_RAIL_VERTICAL : house.y + house.h + CONNECTOR_RAIL_VERTICAL
@@ -2078,12 +2123,14 @@ export function buildHarnessSchematicBoard(
       minY = Math.min(minY, edge.label.y - 12)
     }
   }
-  for (const wire of wirePaths) {
-    for (const p of wire.points) {
-      minX = Math.min(minX, p.x - 6)
-      minY = Math.min(minY, p.y - 6)
-      maxBX = Math.max(maxBX, p.x + 6)
-      maxBY = Math.max(maxBY, p.y + 6)
+  if (!bundleView) {
+    for (const wire of wirePaths) {
+      for (const p of wire.points) {
+        minX = Math.min(minX, p.x - 6)
+        minY = Math.min(minY, p.y - 6)
+        maxBX = Math.max(maxBX, p.x + 6)
+        maxBY = Math.max(maxBY, p.y + 6)
+      }
     }
   }
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
@@ -2123,6 +2170,7 @@ export function buildHarnessSchematicBoard(
     runs: edges,
     wirePaths,
     wireById,
+    viewMode,
     bounds,
     trunk,
     forks: [],

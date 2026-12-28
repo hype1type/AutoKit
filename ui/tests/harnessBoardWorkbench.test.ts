@@ -100,6 +100,7 @@ const stubs = {
       'selectedEdgeId',
       'selectedPinKey',
       'selectedWireId',
+      'viewMode',
       'wireMode',
       'flagged',
       'showPinLabels',
@@ -108,7 +109,7 @@ const stubs = {
       'dragGhost'
     ],
     template:
-      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-selected="(selectedKeys || []).join(\',\')" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-mode="wireMode"></g>'
+      '<g class="diagram-layer-stub" :data-houses="board.houses.length" :data-selected="(selectedKeys || []).join(\',\')" :data-runs="board.edges.length" :data-dark="String(Boolean(dark))" :data-labels="String(Boolean(showPinLabels))" :data-edit="String(Boolean(editStructure))" :data-wire="selectedWireId" :data-view="viewMode" :data-mode="wireMode"></g>'
   }
 }
 
@@ -122,6 +123,7 @@ function fakeResizeObserver(): void {
 describe('线束图画板工作台', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
   })
 
   it('原理图式线束图为唯一主视图：孔位标注开关 + 结构编辑并入同一画板', async () => {
@@ -606,6 +608,100 @@ describe('线束图画板工作台', () => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await nextTick()
     expect(layer().attributes('data-wire')).toBe('')
+    wrapper.unmount()
+  })
+
+  it('可切换原理图 / 束线图视图：隐藏孔位标注、保存本地偏好且不改版面数据', async () => {
+    fakeResizeObserver()
+    vi.mocked(uiExtraSet).mockClear()
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const layer = () => wrapper.find('.diagram-layer-stub')
+    expect(layer().attributes('data-view')).toBe('schematic')
+    expect(wrapper.findAll('button').some((b) => b.text() === '孔位标注')).toBe(true)
+
+    const bundleBtn = wrapper.findAll('button').find((b) => b.text() === '束线图')!
+    expect(bundleBtn.exists()).toBe(true)
+    await bundleBtn.trigger('click')
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(layer().attributes('data-view')).toBe('bundle')
+    expect(localStorage.getItem('carre-harness-view-mode')).toBe('bundle')
+    expect(wrapper.findAll('button').some((b) => b.text() === '孔位标注')).toBe(false)
+    expect(wrapper.text()).toContain('束线图')
+    // 视图只是界面偏好：不写版面数据
+    expect(vi.mocked(uiExtraSet)).not.toHaveBeenCalled()
+
+    const schematicBtn = wrapper.findAll('button').find((b) => b.text() === '原理图')!
+    await schematicBtn.trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(layer().attributes('data-view')).toBe('schematic')
+    expect(localStorage.getItem('carre-harness-view-mode')).toBe('schematic')
+    expect(wrapper.findAll('button').some((b) => b.text() === '孔位标注')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('束线图下左侧导线列表、搜索导线与单线追踪入口一并收起', async () => {
+    fakeResizeObserver()
+    vi.mocked(harnessWires).mockResolvedValueOnce({
+      wires: [
+        {
+          id: 'w-1',
+          no: 'W01',
+          fromConnector: 'c-1',
+          fromPin: '1',
+          fromNode: '',
+          toConnector: '',
+          toPin: '',
+          toNode: '',
+          wire: 100,
+          color: '红',
+          color2: '',
+          lengthMm: 300,
+          lengthSrc: '图纸',
+          group: '',
+          segments: [],
+          remark: ''
+        }
+      ],
+      splices: []
+    } as never)
+    const wrapper = mount(HarnessBoardWorkbench, {
+      props: { harnessId: 'h-1' },
+      global: { stubs }
+    })
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.findAll('.hb-wire-row')).toHaveLength(1)
+    const search = () => wrapper.find('input[type="search"]')
+    await search().setValue('W01')
+    await nextTick()
+    expect(wrapper.find('.hb-search-list').text()).toContain('W01')
+
+    const bundleBtn = wrapper.findAll('button').find((b) => b.text() === '束线图')!
+    await bundleBtn.trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.findAll('.hb-wire-row')).toHaveLength(0)
+    expect(wrapper.find('.hb-search-list').exists()).toBe(false)
+    expect(search().attributes('placeholder')).not.toContain('导线')
+    // 即使外部触发追踪也不会进入单线状态
+    const layerVm = wrapper.findComponent({ name: 'HarnessSchematicLayer' }).vm
+    layerVm.$emit('pick-wire', 'w-1')
+    await nextTick()
+    expect(wrapper.find('.diagram-layer-stub').attributes('data-wire')).toBe('')
+    expect(wrapper.findAll('button').some((b) => b.text() === '锁定显示')).toBe(false)
     wrapper.unmount()
   })
 })
