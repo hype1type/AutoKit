@@ -9,15 +9,15 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{Device, Fuse};
+use super::types::{Device, Fuse, GroundPoint};
 
 /// 器件功能类型。空串 = 未定义（按黑盒处理）。
 ///
-/// 接插件和搭铁点已有独立模型（Connector / GroundPoint），不在这里重复建模；
-/// 其余会在原理图里出现的器件都给一个对外功能类型。
-pub const FUNCTIONAL_KINDS: [&str; 14] = [
-    "relay", "switch", "fuseBox", "fuse", "load", "motor", "lamp", "horn", "heater", "valve",
-    "source", "module", "sensor", "diode",
+/// 接插件代表物理线束接口，不在这里重复建模；搭铁点作为独立器件功能类型
+/// （`ground`）与 `GroundPoint` 绑定，和保险丝 `fuse` 保持同一套模型。
+pub const FUNCTIONAL_KINDS: [&str; 15] = [
+    "relay", "switch", "fuseBox", "fuse", "ground", "load", "motor", "lamp", "horn", "heater",
+    "valve", "source", "module", "sensor", "diode",
 ];
 
 /// 器件的一个对外功能端口（不随接插件孔号变化）。
@@ -77,6 +77,11 @@ pub struct DeviceFunctional {
     /// 绑定后这台器件代表那条真实保险丝（额定 / 上游 / 配电盒槽位以电源页为准），
     /// A3 图纸与泳道按这个 id 落到保险丝节点；空 = 仅原理图示意，不参与电源分配。
     pub fuse_id: String,
+    /// 仅 `ground` 使用：绑定的电源分配页接地点 id（`GroundPoint.id`）。
+    ///
+    /// 绑定后这台器件代表那个真实搭铁点（位置 / 固定形式以电源页为准）；
+    /// 空 = 仅原理图示意，不参与物理搭铁汇总。
+    pub ground_id: String,
     pub ports: Vec<FunctionalPort>,
     pub links: Vec<RelayLink>,
     pub positions: Vec<SwitchPosition>,
@@ -87,6 +92,7 @@ impl DeviceFunctional {
         self.kind.trim().is_empty()
             && self.box_id.trim().is_empty()
             && self.fuse_id.trim().is_empty()
+            && self.ground_id.trim().is_empty()
             && self.ports.is_empty()
             && self.links.is_empty()
             && self.positions.is_empty()
@@ -105,6 +111,10 @@ impl DeviceFunctional {
         // 保险丝绑定只对 fuse 有意义：换了别的类型就清掉，别把旧绑定带到无关器件上。
         if self.kind != "fuse" {
             self.fuse_id.clear();
+        }
+        self.ground_id = self.ground_id.trim().to_string();
+        if self.kind != "ground" {
+            self.ground_id.clear();
         }
         self.ports.truncate(64);
         for port in &mut self.ports {
@@ -151,6 +161,7 @@ impl DeviceFunctional {
                 || !self.links.is_empty()
                 || !self.positions.is_empty()
                 || !self.fuse_id.trim().is_empty()
+                || !self.ground_id.trim().is_empty()
             {
                 out.push("填了功能端口 / 联动 / 绑定，但没选功能类型".to_string());
             }
@@ -169,6 +180,12 @@ impl DeviceFunctional {
         if !self.fuse_id.trim().is_empty() && kind != "fuse" {
             out.push(format!(
                 "只有功能类型为「保险丝 / 熔断器」的器件才能绑定电源页保险丝，当前类型是 {}",
+                kind
+            ));
+        }
+        if !self.ground_id.trim().is_empty() && kind != "ground" {
+            out.push(format!(
+                "只有功能类型为「搭铁点」的器件才能绑定电源页接地点，当前类型是 {}",
                 kind
             ));
         }
@@ -276,6 +293,13 @@ impl DeviceFunctional {
             "fuse" => {
                 if self.ports.len() < 2 {
                     out.push("保险丝功能至少需要输入、输出两个端口".to_string());
+                }
+            }
+            "ground" => {
+                if self.ports.is_empty() {
+                    out.push("搭铁功能至少需要一个接地端口".to_string());
+                } else if !self.ports.iter().any(|port| port.role.trim() == "ground") {
+                    out.push("搭铁功能至少需要一个角色为「地 / 搭铁」的端口".to_string());
                 }
             }
             "diode" => {
@@ -883,6 +907,66 @@ pub fn fuse_binding_problems(devices: &[Device], fuses: &[Fuse]) -> Vec<String> 
             .collect();
         out.push(format!(
             "保险丝 {fuse_code} 被多个器件绑定：{}；一条保险丝只能绑定一台保险丝器件",
+            names.join("、")
+        ));
+    }
+    out
+}
+
+/// 器件功能 ↔ 电源页接地点绑定校验（挡保存 + 器件页提示）。
+///
+/// 规则：只有 `ground` 能绑定；一个接地点最多被一台器件绑定；绑定接地点必须存在。
+/// 空绑定 = 仅原理图示意，不报错；删除被绑定的接地点同样会被这里拦住。
+pub fn ground_binding_problems(devices: &[Device], grounds: &[GroundPoint]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut owners: std::collections::BTreeMap<&str, Vec<&Device>> =
+        std::collections::BTreeMap::new();
+    for device in devices {
+        let ground_id = device.functional.ground_id.trim();
+        if ground_id.is_empty() {
+            continue;
+        }
+        let label = if device.tag.trim().is_empty() {
+            device.id.trim()
+        } else {
+            device.tag.trim()
+        };
+        if device.functional.kind.trim() != "ground" {
+            out.push(format!(
+                "器件 {label} 的功能类型不是搭铁点，不能绑定电源页接地点"
+            ));
+            continue;
+        }
+        if !grounds.iter().any(|item| item.id == ground_id) {
+            out.push(format!(
+                "器件 {label} 绑定的接地点不存在：去电源页选一个接地点或清空绑定"
+            ));
+            continue;
+        }
+        owners.entry(ground_id).or_default().push(device);
+    }
+    for (ground_id, list) in owners {
+        if list.len() < 2 {
+            continue;
+        }
+        let ground_code = grounds
+            .iter()
+            .find(|item| item.id == ground_id)
+            .map(super::power::ground_label)
+            .filter(|code| !code.trim().is_empty())
+            .unwrap_or_else(|| ground_id.to_string());
+        let names: Vec<&str> = list
+            .iter()
+            .map(|device| {
+                if device.tag.trim().is_empty() {
+                    device.id.trim()
+                } else {
+                    device.tag.trim()
+                }
+            })
+            .collect();
+        out.push(format!(
+            "接地点 {ground_code} 被多个器件绑定：{}；一个接地点只能绑定一台搭铁器件",
             names.join("、")
         ));
     }

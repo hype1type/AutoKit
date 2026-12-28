@@ -3,7 +3,7 @@ import AppSelect from '../common/AppSelect.vue'
 /**
  * 器件目录（左侧）：方案 A+ 的卡片式侧栏。
  *
- * 搜索 + 状态筛选（全部 / 需补全 / 未关联 / 已就绪）+ 分组方式，卡片上直接给出
+ * 搜索 + 状态筛选（全部 / 需补全 / 未连接 / 已就绪）+ 分组方式，卡片上直接给出
  * 类别 / 系统 / 接插件、就绪状态与接插件数；底部固定「新增器件」。
  * 未挂器件 / 失效引用的接插件仍保留在目录末尾，点一下跳到接插件。
  *
@@ -41,7 +41,7 @@ const groupBy = ref<DeviceGroupBy>('category')
 const STATUS_CHIPS: { key: DeviceStatusFilter; label: string; dot: string }[] = [
   { key: '', label: '全部', dot: '' },
   { key: 'warn', label: '需补全', dot: 'warn' },
-  { key: 'issue', label: '未关联', dot: 'issue' },
+  { key: 'issue', label: '未连接', dot: 'issue' },
   { key: 'ok', label: '已就绪', dot: 'ok' }
 ]
 
@@ -57,7 +57,9 @@ function labelOf(item: MateRow): string {
 }
 
 function connectorCode(row: DeviceConnRow): string {
-  return row.connectors[0]?.code || '未关联'
+  if (row.connectors[0]?.code) return row.connectors[0].code
+  if ((row.links ?? []).length) return `${row.links!.length} 条逻辑连接`
+  return '未关联（可选）'
 }
 </script>
 
@@ -71,7 +73,7 @@ function connectorCode(row: DeviceConnRow): string {
       <input
         v-model="query"
         type="search"
-        placeholder="搜位号 / 名称 / 接插件"
+        placeholder="搜位号 / 名称 / 接插件 / 逻辑连接"
         aria-label="搜索器件"
       />
     </div>

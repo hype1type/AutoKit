@@ -48,6 +48,7 @@ pub(crate) fn export_project_to_dir(project: &str, dir: &std::path::Path) -> Res
         let harness_dir = dir.join(&head.id);
         export_harness_to_dir(project, &head.id, &harness_dir)?;
     }
+    crate::schematic_editor::store::export_project_pages(project, &dir.join("schematic"))?;
     Ok(())
 }
 

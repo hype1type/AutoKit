@@ -570,9 +570,6 @@ pub fn devices(project: &str) -> Vec<DeviceRow> {
 /// 新增 / 覆写一个器件（按 id）。
 pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
     let mut device = row.into_device();
-    if device.tag.is_empty() {
-        return Err(invalid("器件位号不能空（A1 / K3 / M12）"));
-    }
     let mut functional = device.functional.clone();
     functional.normalize();
     device.functional = functional;
@@ -581,6 +578,12 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
         return Err(bad(problems_message(&problems)));
     }
     let mut all = harness::load_devices(project.trim());
+    if device.tag.is_empty() {
+        device.tag = harness::next_device_tag(
+            all.iter().map(|item| item.tag.as_str()),
+            &device.functional.kind,
+        );
+    }
     if device.id.is_empty() {
         device.id = harness::next_id(all.iter().map(|item| item.id.as_str()), "d-");
     }
@@ -606,6 +609,7 @@ pub fn save_device(project: &str, row: DeviceRow) -> CmdResult<DeviceRow> {
     let power = harness::load_power(project.trim());
     let mut binding = harness::box_binding_problems(&candidate, &power.boxes);
     binding.extend(harness::fuse_binding_problems(&candidate, &power.fuses));
+    binding.extend(harness::ground_binding_problems(&candidate, &power.grounds));
     if !binding.is_empty() {
         return Err(bad(problems_message(&binding)));
     }
@@ -623,6 +627,7 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
     let power = harness::load_power(project.trim());
     problems.extend(harness::box_binding_problems(&devices, &power.boxes));
     problems.extend(harness::fuse_binding_problems(&devices, &power.fuses));
+    problems.extend(harness::ground_binding_problems(&devices, &power.grounds));
     let wires = harness::load_logical_wires(project.trim());
     problems.extend(harness::logical_wire_problems(&wires, &devices));
     let (groups, orphans) = harness::device_groups(&book, &devices);
@@ -633,7 +638,15 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
         let core_bindings = bindings_by_device
             .remove(&group.device.id)
             .unwrap_or_default();
-        let electrical = harness::device_electrical_info(
+        let core_links = harness::device_links(
+            &group.device,
+            &devices,
+            &wires,
+            &power.fuses,
+            &power.grounds,
+            &power.boxes,
+        );
+        let mut electrical = harness::device_electrical_info(
             &group.device,
             &core_bindings,
             &devices,
@@ -641,7 +654,9 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
             &power.grounds,
             &power.boxes,
         );
+        harness::merge_logical_links(&group.device, &core_links, &mut electrical);
         let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
+        let links = core_links.iter().map(DeviceLinkRow::of).collect();
         rows.push(DeviceConnRow {
             id: group.device.id,
             tag: group.device.tag,
@@ -659,6 +674,7 @@ pub fn device_doc(project: &str) -> CmdResult<DeviceDoc> {
                 .map(|entry| MateRow::of(entry, &book))
                 .collect(),
             bindings,
+            links,
             electrical,
         });
     }
@@ -956,6 +972,11 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
     let devices = harness::load_devices(project.trim());
     problems.extend(harness::device_problems(&book, &devices));
     let power = harness::load_power(project.trim());
+    problems.extend(harness::box_binding_problems(&devices, &power.boxes));
+    problems.extend(harness::fuse_binding_problems(&devices, &power.fuses));
+    problems.extend(harness::ground_binding_problems(&devices, &power.grounds));
+    let wires = harness::load_logical_wires(project.trim());
+    problems.extend(harness::logical_wire_problems(&wires, &devices));
     let (groups, orphans) = harness::device_groups(&book, &devices);
     let device_ids: Vec<String> = devices.iter().map(|item| item.id.clone()).collect();
     let mut bindings_by_device = harness::device_bindings_many(&all, &device_ids);
@@ -964,7 +985,15 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
         let core_bindings = bindings_by_device
             .remove(&group.device.id)
             .unwrap_or_default();
-        let electrical = harness::device_electrical_info(
+        let core_links = harness::device_links(
+            &group.device,
+            &devices,
+            &wires,
+            &power.fuses,
+            &power.grounds,
+            &power.boxes,
+        );
+        let mut electrical = harness::device_electrical_info(
             &group.device,
             &core_bindings,
             &devices,
@@ -972,7 +1001,9 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
             &power.grounds,
             &power.boxes,
         );
+        harness::merge_logical_links(&group.device, &core_links, &mut electrical);
         let bindings = core_bindings.iter().map(DeviceBindingRow::of).collect();
+        let links = core_links.iter().map(DeviceLinkRow::of).collect();
         device_rows.push(DeviceConnRow {
             id: group.device.id,
             tag: group.device.tag,
@@ -990,6 +1021,7 @@ pub fn connections(project: &str, harness_id: &str) -> CmdResult<ConnectionsDoc>
                 .map(|entry| MateRow::of(entry, &book))
                 .collect(),
             bindings,
+            links,
             electrical,
         });
     }
@@ -1065,7 +1097,15 @@ pub fn impact(project: &str, kind: &str, id: &str, harness_id: &str) -> CmdResul
                 .into_iter()
                 .find(|item| item.id == id)
                 .ok_or_else(|| bad(format!("没有器件 {id}")))?;
-            harness::device_impact(&book, &device)
+            let wires = harness::load_logical_wires(project.trim());
+            let power = harness::load_power(project.trim());
+            harness::device_impact_full(
+                &book,
+                &device,
+                &wires,
+                &power.fuses,
+                &power.boxes,
+            )
         }
         "part" => harness::part_impact(id, &book),
         other => return Err(bad(format!("不认识的影响类型「{other}」"))),

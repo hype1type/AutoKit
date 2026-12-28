@@ -330,3 +330,52 @@ fn part_nobody_uses_is_clear() {
     let book = MateCatalog::of(std::slice::from_ref(&item));
     assert!(part_impact("DJ621", &book).is_clear());
 }
+
+#[test]
+fn device_impact_full_reports_logical_wires_and_upstream_refs() {
+    let dir = TempDir::new("device-full");
+    let item = harness(
+        "h-0001",
+        "HX-0101",
+        vec![connector("c-0001", "HX-0101.C01", "", "")],
+        &dir.0,
+    );
+    let book = MateCatalog::of(std::slice::from_ref(&item));
+    let device = Device {
+        id: "d-bat".into(),
+        tag: "BT1".into(),
+        name: "蓄电池".into(),
+        ..Device::default()
+    };
+    let wires = vec![LogicalWire {
+        id: "lw-1".into(),
+        code: "W01".into(),
+        from_device: "d-bat".into(),
+        from_port: "B+".into(),
+        to_device: "d-lamp".into(),
+        to_port: "+".into(),
+        remark: String::new(),
+    }];
+    let fuses = vec![Fuse {
+        id: "f-1".into(),
+        code: "F01".into(),
+        upstream_port: "d-bat:B+".into(),
+        ..Default::default()
+    }];
+    let boxes = vec![DistributionBox {
+        id: "box-1".into(),
+        code: "IP-1".into(),
+        feeds: vec![BoxFeed {
+            code: "BAT".into(),
+            upstream: "BAT".into(),
+            upstream_port: "d-bat:B+".into(),
+        }],
+        ..Default::default()
+    }];
+    let impact = device_impact_full(&book, &device, &wires, &fuses, &boxes);
+    assert_eq!(impact.broken_count(), 3);
+    assert!(impact.items.iter().any(|item| item.kind == "逻辑导线"));
+    assert!(impact.items.iter().any(|item| item.kind == "上游端口" && item.place.contains("F01")));
+    assert!(impact.items.iter().any(|item| item.kind == "上游端口" && item.place.contains("IP-1")));
+    assert!(device_impact_full(&book, &device, &[], &[], &[]).is_clear());
+}

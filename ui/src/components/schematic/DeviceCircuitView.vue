@@ -446,6 +446,22 @@ function scrollToDevice(deviceId: string): void {
                 <div v-else-if="device.functionalKind === 'fuse'" class="device-box muted">
                   未绑定电源页保险丝：仅原理图示意，不参与电源分配
                 </div>
+                <div v-if="device.boundGroundId" class="device-box device-fuse">
+                  <div class="device-box-head">
+                    <span class="device-box-label">绑定接地点</span>
+                    <strong>{{ device.boundGroundCode }}</strong>
+                    <span class="device-box-name">
+                      {{ [device.boundGroundKind, device.boundGroundPlace].filter(Boolean).join(' · ') || '电源页未填位置' }}
+                    </span>
+                    <span class="fill" />
+                  </div>
+                </div>
+                <div v-else-if="device.groundId" class="device-box missing">
+                  绑定的接地点在电源页里找不到（{{ device.groundId }}）
+                </div>
+                <div v-else-if="device.functionalKind === 'ground'" class="device-box muted">
+                  未绑定电源页接地点：仅原理图示意，不参与物理搭铁汇总
+                </div>
 
                 <div class="port-list">
                   <div

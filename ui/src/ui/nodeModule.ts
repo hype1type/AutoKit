@@ -48,7 +48,7 @@ function childrenMap(
   return kids
 }
 
-function shortLabel(
+export function topologyNodeLabel(
   node: TreeNodeRow,
   connectors: ConnectorRow[],
   labels: Map<string, string>
@@ -79,9 +79,9 @@ export function topologyRows(
       rows.push({
         id: node.id,
         kind: node.kind,
-        name: shortLabel(node, connectors, labels),
+        name: topologyNodeLabel(node, connectors, labels),
         parentId,
-        parentName: parent ? shortLabel(parent, connectors, labels) : '（起点）',
+        parentName: parent ? topologyNodeLabel(parent, connectors, labels) : '（起点）',
         childCount: (kids.get(node.id) ?? []).length,
         depth
       })
@@ -115,9 +115,9 @@ export function topologyParentChoices(
     const parent = parentOf(segments, node.id)
     const parentNode = parent ? byId.get(parent) : undefined
     const suffix = parentNode
-      ? `（上级：${shortLabel(parentNode, connectors, labels)}）`
+      ? `（上级：${topologyNodeLabel(parentNode, connectors, labels)}）`
       : '（起点）'
-    return { value: node.id, label: `${shortLabel(node, connectors, labels)}${suffix}` }
+    return { value: node.id, label: `${topologyNodeLabel(node, connectors, labels)}${suffix}` }
   })
 }
 

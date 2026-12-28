@@ -29,6 +29,7 @@ const {
   images,
   orphans,
   pages,
+  schematicRows,
   templates,
   entries,
   historyRows,
@@ -43,6 +44,8 @@ const {
   purgeImage,
   restoreFile,
   purgeFile,
+  restoreSchematicRow,
+  purgeSchematicRow,
   restoreEntryRow,
   restoreOrphanRow,
   purgeOrphanRow,
@@ -62,6 +65,10 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
   projects: { desc: '删除的整个项目目录，含线束与器件', search: '搜索项目代号或名称' },
   images: { desc: '挂图移除与清理时移出的图片', search: '搜索编号、槽位或文件名' },
   pages: { desc: '删除的数据页面文件', search: '搜索页面名或说明' },
+  schematics: {
+    desc: '原理图绘制模式删除的图纸（含器件、连线与回写绑定）',
+    search: '搜索图纸名、所属项目或时间'
+  },
   templates: { desc: '删除的模板文件', search: '搜索模板名或说明' },
   entries: { desc: '从页面里删除的单条数据记录', search: '搜索条目文件或来源页' },
   history: { desc: '接插件解析历史里删除的编号', search: '搜索编号或录入时间' },
@@ -73,7 +80,7 @@ const TAB_META: Record<TrashTab, { desc: string; search: string }> = {
 
 const RAIL_GROUPS: { title: string; ids: TrashTab[] }[] = [
   { title: '结构数据', ids: ['harnesses', 'projects'] },
-  { title: '页面内容', ids: ['pages', 'templates', 'entries'] },
+  { title: '页面内容', ids: ['pages', 'schematics', 'templates', 'entries'] },
   { title: '媒体与记录', ids: ['images', 'history'] },
   { title: '同步与备份', ids: ['sync'] }
 ]
@@ -121,6 +128,11 @@ const filteredOrphans = computed(() =>
 const filteredPages = computed(() =>
   pages.value.filter((row) => trashMatch(needle.value, row.name, row.note, row.sizeText, row.time))
 )
+const filteredSchematics = computed(() =>
+  schematicRows.value.filter((row) =>
+    trashMatch(needle.value, row.name, row.id, row.project, projectLabel(row.project), row.sizeText, row.time)
+  )
+)
 const filteredTemplates = computed(() =>
   templates.value.filter((row) =>
     trashMatch(needle.value, row.name, row.note, row.sizeText, row.time)
@@ -160,6 +172,8 @@ const visibleCount = computed(() => {
       return filteredImages.value.length + filteredOrphans.value.length
     case 'pages':
       return filteredPages.value.length
+    case 'schematics':
+      return filteredSchematics.value.length
     case 'templates':
       return filteredTemplates.value.length
     case 'entries':
@@ -198,6 +212,9 @@ function onRestore(target: TrashActionRow) {
     case 'pages':
       void restoreFile('pages', target.row)
       break
+    case 'schematics':
+      void restoreSchematicRow(target.row)
+      break
     case 'templates':
       void restoreFile('templates', target.row)
       break
@@ -229,6 +246,9 @@ function onPurge(target: TrashActionRow) {
       break
     case 'pages':
       void purgeFile('pages', target.row)
+      break
+    case 'schematics':
+      void purgeSchematicRow(target.row)
       break
     case 'templates':
       void purgeFile('templates', target.row)
@@ -330,6 +350,7 @@ defineExpose({ reload })
           :harness-rows="filteredHarness"
           :project-rows="filteredProjects"
           :pages="filteredPages"
+          :schematic-rows="filteredSchematics"
           :templates="filteredTemplates"
           :entries="filteredEntries"
           :history-rows="filteredHistory"

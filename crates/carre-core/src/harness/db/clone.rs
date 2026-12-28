@@ -39,7 +39,7 @@ pub(crate) fn clone_project(
         note: format!("派生自 {from}"),
         created: today(),
     };
-    let count = crate::db::with_conn(|conn| {
+    let (count, harness_map) = crate::db::with_conn(|conn| {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| crate::db::db_err("开始派生项目事务失败", e))?;
@@ -107,8 +107,9 @@ pub(crate) fn clone_project(
         }
         tx.commit()
             .map_err(|e| crate::db::db_err("提交派生项目失败", e))?;
-        Ok(old_ids.len())
+        Ok((old_ids.len(), map))
     })?;
+    crate::schematic_editor::store::copy_project_pages(from, &project.id, &harness_map)?;
     Ok((project, count))
 }
 

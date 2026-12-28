@@ -529,7 +529,7 @@ html.is-android .view.drawing-view .top-more-note {
 }
 
 /* ============================================================
- * 2. 二级子视图切换（原理图 4 个子视图）：contextbar 居中玻璃胶囊
+ * 2. 二级子视图切换（原理图 5 个子视图）：contextbar 居中玻璃胶囊
  * ============================================================ */
 html.is-android .view.drawing-view .android-sub-float {
   top: 64px;

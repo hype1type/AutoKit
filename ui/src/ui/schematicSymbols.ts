@@ -67,6 +67,7 @@ const FUNCTIONAL_SYMBOLS: Record<string, SymbolKind> = {
   switch: 'switch',
   fuseBox: 'fuse',
   fuse: 'fuse',
+  ground: 'ground',
   load: 'load',
   motor: 'motor',
   lamp: 'lamp',
@@ -87,6 +88,7 @@ const RULES: { kind: SymbolKind; words: string[] }[] = [
   { kind: 'controller', words: ['控制器', '控制单元', 'ecu', 'module', '模块', '电脑', '网关'] },
   { kind: 'battery', words: ['蓄电池', '电池', 'battery', '电源'] },
   { kind: 'fuse', words: ['保险丝', '保险', 'fuse'] },
+  { kind: 'ground', words: ['搭铁', '接地', 'ground'] },
   { kind: 'load', words: ['负载', 'load', '执行器'] }
 ]
 

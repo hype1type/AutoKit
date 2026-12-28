@@ -125,7 +125,7 @@ fn harness_exists_in_conn(conn: &Connection, id: &str) -> Result<bool, String> {
 
 /// 回收站还原项目：把快照目录里的内容导入数据库（项目行 + 器件/电源/线束）。
 pub(crate) fn restore_project_snapshot(project: &Project, dir: &Path) -> Result<usize, String> {
-    crate::db::with_conn(|conn| {
+    let count = crate::db::with_conn(|conn| {
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| crate::db::db_err("开始还原项目事务失败", e))?;
@@ -133,7 +133,9 @@ pub(crate) fn restore_project_snapshot(project: &Project, dir: &Path) -> Result<
         tx.commit()
             .map_err(|e| crate::db::db_err("提交还原项目失败", e))?;
         Ok(count)
-    })
+    })?;
+    crate::schematic_editor::store::import_project_pages(&project.id, &dir.join("schematic"))?;
+    Ok(count)
 }
 
 /// 回收站还原线束：把快照目录里的线束导入数据库。

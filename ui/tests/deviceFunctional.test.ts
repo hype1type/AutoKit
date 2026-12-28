@@ -9,7 +9,8 @@ import {
   functionalKindLabel,
   functionalProblems,
   functionalSummary,
-  functionalTemplate
+  functionalTemplate,
+  nextDeviceTag
 } from '../src/ui/deviceFunctional'
 import { classifyDevice } from '../src/ui/schematicSymbols'
 
@@ -181,5 +182,29 @@ describe('deviceFunctional', () => {
     expect(classifyDevice({ tag: 'ECU1', name: '动作件', functional: { kind: 'module' } })).toBe('controller')
     expect(classifyDevice({ tag: 'S2', name: '动作件', functional: { kind: 'sensor' } })).toBe('controller')
     expect(classifyDevice({ tag: 'D1', name: '动作件', functional: { kind: 'diode' } })).toBe('load')
+  })
+})
+
+describe('搭铁点功能与自动位号', () => {
+  it('ground 模板带 GND 搭铁端口，并校验至少一个 ground 角色端口', () => {
+    const tpl = functionalTemplate('ground')
+    expect(tpl.kind).toBe('ground')
+    expect(tpl.ports.map((p) => [p.id, p.role])).toEqual([['GND', 'ground']])
+    expect(functionalProblems(tpl)).toEqual([])
+    const bad = { ...tpl, ports: [{ id: 'P1', name: '信号', role: 'signal' }] }
+    expect(functionalProblems(bad).some((item) => item.includes('地 / 搭铁'))).toBe(true)
+    const wrongBind = { ...tpl, kind: 'load', groundId: 'gp-0001' }
+    expect(functionalProblems(wrongBind).some((item) => item.includes('搭铁点'))).toBe(true)
+  })
+
+  it('项目级位号：按功能类型前缀取最大流水号 + 1，跳过非纯数字', () => {
+    const existing = ['K1', 'K3', 'K3A', 'KA', 'FU2', 'G7', 'BT1', 'EL9']
+    expect(nextDeviceTag('relay', existing)).toBe('K4')
+    expect(nextDeviceTag('fuse', existing)).toBe('FU3')
+    expect(nextDeviceTag('ground', existing)).toBe('G8')
+    expect(nextDeviceTag('lamp', existing)).toBe('EL10')
+    expect(nextDeviceTag('heater', existing)).toBe('EH1')
+    expect(nextDeviceTag('valve', existing)).toBe('YV1')
+    expect(nextDeviceTag('', existing)).toBe('E1')
   })
 })

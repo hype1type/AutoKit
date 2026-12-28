@@ -408,6 +408,8 @@ export interface DeviceFunctional {
   boxId?: string
   /** 仅 `fuse`：绑定的电源分配页保险丝 id（`PowerDoc.fuses[].fuse.id`）；空 = 仅原理图示意。 */
   fuseId?: string
+  /** 仅 `ground`：绑定的电源分配页接地点 id（`PowerDoc.grounds[].ground.id`）；空 = 仅原理图示意。 */
+  groundId?: string
   ports: FunctionalPort[]
   links: RelayLink[]
   positions: SwitchPosition[]
@@ -642,8 +644,28 @@ export interface DeviceConnRow {
   connectors: MateRow[]
   /** 从各线束孔位表汇总的端口绑定：映射图与绑定表共用。 */
   bindings?: DeviceBindingRow[]
+  /** 逻辑连接：显式逻辑导线、电源上游端口、器件功能绑定的接地点（只读汇总）。 */
+  links?: DeviceLinkRow[]
   /** 由现有绑定关系推导的电气信息（不落盘，后端每次读取现算）。 */
   electrical?: DeviceElectricalInfo
+}
+
+/**
+ * 器件端口的一条逻辑连接（显式逻辑导线 / 保险丝或配电盒上游端口 / 功能绑定的接地点）。
+ * 与物理孔位绑定分开标注来源，不混进 `DeviceBindingRow`。
+ */
+export interface DeviceLinkRow {
+  port: string
+  /** `logical` | `upstream` | `ground`。 */
+  source: string
+  /** `out` | `in`。 */
+  direction: string
+  code: string
+  peerDevice?: string
+  peerDeviceLabel?: string
+  peerPort?: string
+  target: string
+  remark?: string
 }
 
 /** 器件一条供电路径：端口 → 接插件孔位 → 保险丝 → 配电盒馈电 / 上游。 */

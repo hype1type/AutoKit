@@ -440,6 +440,7 @@ fn fuse_box_device_binds_power_box_and_blocks_delete_until_unbound() {
             kind: "fuseBox".into(),
             box_id: box_id.into(),
             fuse_id: String::new(),
+            ground_id: String::new(),
             ports: vec![carre_core::harness::FunctionalPort {
                 id: "B+".into(),
                 name: "电池正".into(),
@@ -641,6 +642,7 @@ fn fuse_device_binds_power_fuse_and_delete_is_blocked() {
         functional: carre_core::harness::DeviceFunctional {
             kind: "fuse".into(),
             fuse_id: fuse_id.into(),
+            ground_id: String::new(),
             ports: vec![
                 carre_core::harness::FunctionalPort {
                     id: "IN".into(),

@@ -694,6 +694,9 @@ pub struct DeviceConnRow {
     /// 从各线束孔位表汇总的端口绑定：图与表共用这一份。
     #[serde(default)]
     pub bindings: Vec<DeviceBindingRow>,
+    /// 逻辑连接：来自显式逻辑导线与保险丝 / 配电盒上游端口引用（不落盘，每次读取现算）。
+    #[serde(default)]
+    pub links: Vec<DeviceLinkRow>,
     /// 由现有绑定关系推导的电气信息（不落盘，每次读取现算）。
     #[serde(default)]
     pub electrical: carre_core::harness::DeviceElectricalInfo,
@@ -752,6 +755,39 @@ impl DeviceBindingRow {
             wire_color2: value.wire_color2.clone(),
             wire_gauge: value.wire_gauge,
             peer: value.peer.clone(),
+        }
+    }
+}
+
+/// 器件的一条非物理连接汇总（显式逻辑导线 / 电源上游端口）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLinkRow {
+    pub port: String,
+    /// `logical` / `upstream`。
+    pub source: String,
+    /// `out` / `in`。
+    pub direction: String,
+    pub code: String,
+    pub peer_device: String,
+    pub peer_device_label: String,
+    pub peer_port: String,
+    pub target: String,
+    pub remark: String,
+}
+
+impl DeviceLinkRow {
+    pub(super) fn of(value: &harness::DeviceLink) -> Self {
+        Self {
+            port: value.port.clone(),
+            source: value.source.clone(),
+            direction: value.direction.clone(),
+            code: value.code.clone(),
+            peer_device: value.peer_device.clone(),
+            peer_device_label: value.peer_device_label.clone(),
+            peer_port: value.peer_port.clone(),
+            target: value.target.clone(),
+            remark: value.remark.clone(),
         }
     }
 }

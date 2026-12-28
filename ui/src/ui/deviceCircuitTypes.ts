@@ -78,6 +78,13 @@ export interface CircuitDevice {
   fuseId?: string
   /** 实际解析到、确实存在的绑定保险丝（绑定失效时留空）。 */
   boundFuseId?: string
+  /** `ground` 器件功能里填的电源页接地点 id。 */
+  groundId?: string
+  /** 实际解析到、确实存在的绑定接地点（绑定失效时留空）。 */
+  boundGroundId?: string
+  boundGroundCode?: string
+  boundGroundPlace?: string
+  boundGroundKind?: string
   boundFuseCode?: string
   boundFuseRating?: string
   boundFuseBoxCode?: string

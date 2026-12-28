@@ -34,7 +34,9 @@ const emit = defineEmits<{
 const connectorGroups = computed(() => groupConnectors(props.connectors))
 const connectorList = computed(() => connectorGroups.value.flatMap((group) => group.rows))
 const harnessCount = computed(() => connectorGroups.value.length)
-const pinRows = computed(() => buildPinRows(props.draft.functional, props.saved?.bindings))
+const pinRows = computed(() =>
+  buildPinRows(props.draft.functional, props.saved?.bindings, props.saved?.links)
+)
 const counts = computed(() => pinCounts(pinRows.value))
 const functionalText = computed(
   () =>
@@ -59,16 +61,18 @@ const symbolIdModel = computed({
 })
 
 const hasConn = computed(() => props.connectors.length > 0)
+const links = computed(() => props.saved?.links ?? [])
+const hasLinks = computed(() => links.value.length > 0)
 const portOk = computed(() => counts.value.total > 0 && counts.value.unbound === 0)
 const hasFunctional = computed(() => !!props.draft.functional?.kind)
-const hasUsage = computed(() => props.connectors.length > 0)
+const hasUsage = computed(() => hasConn.value || hasLinks.value)
 const firstConnector = computed(() => props.connectors[0] ?? null)
 const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | null>(() => {
   if (props.isNew) return null
-  if (!hasConn.value) {
+  if (!hasConn.value && !hasLinks.value) {
     return {
-      tone: 'danger',
-      text: '还没有关联接插件：先在线束详情的接插件属性里把「所属器件」设为当前器件'
+      tone: 'warn',
+      text: '还没有任何连接：接插件关联是可选的物理接口，也可以在「引脚与连接」用显式逻辑导线或电源上游端口建立逻辑连接'
     }
   }
   if (counts.value.total > 0 && counts.value.unbound > 0) {
@@ -80,7 +84,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
     const tail = counts.value.unbound > 3 ? ' 等' : ''
     return {
       tone: 'warn',
-      text: `端口 ${names}${tail} 还没有绑定到接插件孔位`
+      text: `端口 ${names}${tail} 还没有连接：可绑定接插件孔位，或用逻辑导线 / 上游端口接通`
     }
   }
   return null
@@ -117,16 +121,16 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
       <button
         type="button"
         class="ready-card"
-        :class="hasConn ? 'good' : 'bad'"
+        :class="hasConn ? 'good' : 'warn'"
         @click="emit('go-pins')"
       >
-        <span class="rt">接插件关联</span>
+        <span class="rt">接插件关联（可选）</span>
         <span class="rv">{{ hasConn ? `${connectors.length} 个已关联` : '未关联' }}</span>
         <span class="hint">
           {{
             hasConn
               ? `${harnessCount} 条线束 · ${firstConnector?.harnessCode ?? ''} · ${firstConnector?.code ?? firstConnector?.id ?? ''}`
-              : '先确认由哪条线束供电'
+              : '物理线束接口；电源直连 / 内部供电可只建逻辑连接'
           }}
         </span>
       </button>
@@ -137,15 +141,15 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
         :class="portOk ? 'good' : 'warn'"
         @click="emit('go-pins')"
       >
-        <span class="rt">端口绑定</span>
-        <span class="rv">{{ counts.bound }} / {{ counts.total }} 已绑定</span>
+        <span class="rt">端口连接</span>
+        <span class="rv">{{ counts.bound }} / {{ counts.total }} 已连接</span>
         <span class="hint">
           {{
             counts.total === 0
               ? '去「功能定义」声明端口'
               : portOk
-                ? '端口与孔位一一对应'
-                : `${counts.unbound} 个端口待绑定`
+                ? '物理孔位 + 逻辑连接'
+                : `${counts.unbound} 个端口待连接`
           }}
         </span>
       </button>
@@ -166,9 +170,13 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
 
       <div class="ready-card" :class="hasUsage ? 'good' : 'warn'">
         <span class="rt">设计引用</span>
-        <span class="rv">{{ hasUsage ? `${connectors.length} 处引用` : '尚未引用' }}</span>
+        <span class="rv">{{ hasUsage ? `${connectors.length + links.length} 处引用` : '尚未引用' }}</span>
         <span class="hint">
-          {{ hasUsage ? firstConnector?.name?.trim() || firstConnector?.code || '接插件' : '先关联接插件，再到原理图引用' }}
+          {{
+            hasUsage
+              ? firstConnector?.name?.trim() || firstConnector?.code || `${links.length} 条逻辑连接`
+              : '关联接插件或建立逻辑连接后引用'
+          }}
         </span>
       </div>
     </div>
@@ -184,7 +192,7 @@ const overviewWarning = computed<{ tone: 'warn' | 'danger'; text: string } | nul
       <div class="a-form-grid">
         <label class="fld">
           <span>位号 <em>唯一标识</em></span>
-          <input v-model="draft.tag" class="mono" placeholder="A1 / K3 / M12" />
+          <input v-model="draft.tag" class="mono" placeholder="自动：按功能类型生成（如 K1 / FU1 / G1）" />
         </label>
         <label class="fld">
           <span>名称</span>

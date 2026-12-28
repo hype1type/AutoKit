@@ -52,6 +52,7 @@ pub mod platform;
 pub mod report;
 pub mod reset;
 pub mod schema;
+pub mod schematic_editor;
 pub mod specs;
 pub mod standards;
 pub mod storage;

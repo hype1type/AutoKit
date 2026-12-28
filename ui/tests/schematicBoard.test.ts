@@ -612,7 +612,7 @@ describe('图纸 / 模块 / 泳道 / 接线图页面', () => {
     expect(wrapper.findAll('.mode-switch button').map((b) => b.text())).toEqual(['原理图', '接线图', '线束图', '出图'])
     const labels = wrapper.findAll('.sub-mode-switch button').map((b) => b.text())
     expect(labels[0]).toBe('器件原理图')
-    expect(labels).toEqual(['器件原理图', '功能接口图', 'A3 图纸', '泳道'])
+    expect(labels).toEqual(['器件原理图', '功能接口图', 'A3 图纸', '泳道', '绘制'])
 
     const functionalBtn = wrapper.findAll('.sub-mode-switch button').find((b) => b.text() === '功能接口图')!
     await functionalBtn.trigger('click')

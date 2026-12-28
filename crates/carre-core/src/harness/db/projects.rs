@@ -331,6 +331,26 @@ pub(crate) fn save_logical_wires(project: &str, wires: &mut [LogicalWire]) -> Re
     })
 }
 
+/// 器件与逻辑导线同事务落盘：绘制模式回写失败时两边一起回滚。
+pub(crate) fn save_devices_and_logical_wires(
+    project: &str,
+    devices: &mut [Device],
+    wires: &mut [LogicalWire],
+) -> Result<(), String> {
+    devices.sort_by(|a, b| a.tag.cmp(&b.tag).then(a.id.cmp(&b.id)));
+    wires.sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
+    crate::db::with_conn(|conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| crate::db::db_err("开始回写事务失败", e))?;
+        insert_devices_conn(&tx, project, devices)?;
+        insert_logical_wires_conn(&tx, project, wires)?;
+        tx.commit()
+            .map_err(|e| crate::db::db_err("提交回写事务失败", e))?;
+        Ok(())
+    })
+}
+
 pub(crate) fn write_projects_file(projects: &mut [Project]) -> Result<(), String> {
     projects.sort_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
     let doc = serde_json::json!({

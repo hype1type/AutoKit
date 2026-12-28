@@ -60,6 +60,25 @@ export const restorePageTrash = (path: string) => call<string>('restore_page_tra
 export const purgePageTrash = (path: string) => call<void>('purge_page_trash', { path })
 export const purgeAllPageTrash = () => call<[number, number]>('purge_all_page_trash')
 
+/** 原理图绘制模式删除的图纸（`.trash/schematic/<id>-<时间戳>.json`）。 */
+export interface SchematicTrashRow {
+  file: string
+  id: string
+  name: string
+  project: string
+  time: string
+  sizeBytes: number
+  sizeText: string
+}
+
+export const schematicTrash = () => call<SchematicTrashRow[]>('schematic_editor_trash_list')
+export const restoreSchematicTrash = (file: string) =>
+  call<unknown>('schematic_editor_trash_restore', { file })
+export const purgeSchematicTrash = (file: string) =>
+  call<boolean>('schematic_editor_trash_purge', { file })
+export const emptySchematicTrash = () =>
+  call<[number, number]>('schematic_editor_trash_empty')
+
 export const templateTrash = () => call<TrashFileRow[]>('template_trash')
 export const restoreTemplateTrash = (path: string) =>
   call<string>('restore_template_trash', { path })

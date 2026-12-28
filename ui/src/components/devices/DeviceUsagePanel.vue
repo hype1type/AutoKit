@@ -2,11 +2,13 @@
 /** 器件「使用位置」：列出挂接的接插件（单张 section-card），点击直达孔位表。 */
 import { computed } from 'vue'
 
-import type { MateRow } from '../../api/harness'
+import type { DeviceLinkRow, MateRow } from '../../api/harness'
 import { groupConnectors } from '../../ui/deviceList'
+import { linkLabel, linkSourceLabel } from '../../ui/devicePins'
 
 const props = defineProps<{
   connectors: MateRow[]
+  links?: DeviceLinkRow[]
   isNew: boolean
 }>()
 
@@ -16,19 +18,20 @@ const emit = defineEmits<{
 }>()
 
 const rows = computed(() => groupConnectors(props.connectors).flatMap((group) => group.rows))
+const links = computed(() => props.links ?? [])
 </script>
 
 <template>
   <section class="usage">
-    <div v-if="rows.length === 0" class="section-card">
+    <div v-if="rows.length === 0 && links.length === 0" class="section-card">
       <div class="a-empty-block">
         这台器件还没有被任何原理图、线束图或 BOM 引用
         <br />
         <span class="hint">
           {{
             isNew
-              ? '先保存器件，再到线束详情的接插件属性里把「所属器件」选成它。'
-              : '完成关联接插件与端口绑定后，在原理图中放置它即可建立引用'
+              ? '先保存器件，再到线束详情的接插件属性里把「所属器件」选成它，或用逻辑导线连接它。'
+              : '完成接插件关联或逻辑连接后，在原理图中放置它即可建立引用'
           }}
         </span>
       </div>
@@ -38,9 +41,16 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
       <div class="section-head">
         <b>使用位置</b>
         <span class="note">修改器件定义会影响以下内容</span>
-        <span class="push">{{ rows.length }} 处</span>
+        <span class="push">{{ rows.length + links.length }} 处</span>
       </div>
-      <div class="a-usage-list">
+      <div v-if="links.length" class="a-usage-list link-usage">
+        <div v-for="(link, index) in links" :key="index" class="a-usage-row link-row">
+          <span class="ty">{{ linkSourceLabel(link.source) }}</span>
+          <span class="nm mono">{{ linkLabel(link) }}</span>
+          <span class="dt">{{ link.remark || (link.direction === 'in' ? '进入本端口' : '从本端口出发') }}</span>
+        </div>
+      </div>
+      <div v-if="rows.length" class="a-usage-list">
         <button
           v-for="item in rows"
           :key="item.key"
@@ -59,7 +69,8 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
         </button>
       </div>
       <div class="a-foot-note">
-        器件是逻辑层主数据：这里只维护定义与引脚映射，物理长度、包覆、卡扣仍在线束图维护。
+        <template v-if="links.length">逻辑连接来自显式逻辑导线、保险丝 / 配电盒上游端口或器件功能绑定的接地点，只读展示。</template>
+        <template v-else>器件是逻辑层主数据：这里只维护定义与引脚映射，物理长度、包覆、卡扣仍在线束图维护。</template>
       </div>
     </div>
   </section>
@@ -197,5 +208,33 @@ const rows = computed(() => groupConnectors(props.connectors).flatMap((group) =>
 .hint {
   font-size: var(--font-size-xs);
   color: var(--color-text-faint);
+}
+
+.link-row {
+  cursor: default;
+}
+
+.link-row .ty {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-fg);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.link-row .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.link-row .dt {
+  margin-left: auto;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
 }
 </style>

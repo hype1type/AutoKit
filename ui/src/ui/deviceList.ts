@@ -23,15 +23,19 @@ export interface DeviceStatusInfo {
 
 /**
  * 目录卡片状态：
- * - issue：还没关联任何接插件；
- * - warn：有接插件，但端口未定义或有端口没绑孔位；
- * - ok：端口都已绑定（或本来就没有需要绑定的端口）。
+ * - issue：既没有关联接插件，也没有任何逻辑连接（物理 / 逻辑都为空）；
+ * - warn：功能端口未定义，或有端口既没绑孔位也没有逻辑连接；
+ * - ok：所有端口都已通过孔位绑定或逻辑连接接通（含功能绑定搭铁点）。
  */
 export function deviceStatusOf(row: DeviceConnRow): DeviceStatusInfo {
-  if (!(row.connectors ?? []).length) return { status: 'issue', text: '未关联接插件' }
-  const counts = pinCounts(buildPinRows(row.functional, row.bindings))
+  const connectors = row.connectors ?? []
+  const links = row.links ?? []
+  const counts = pinCounts(buildPinRows(row.functional, row.bindings, links))
   if (counts.total === 0) return { status: 'warn', text: '未定义功能端口' }
-  if (counts.unbound > 0) return { status: 'warn', text: `${counts.unbound} 孔未绑定` }
+  if (!connectors.length && !links.length && counts.bound === 0) {
+    return { status: 'issue', text: '未建立连接' }
+  }
+  if (counts.unbound > 0) return { status: 'warn', text: `${counts.unbound} 个端口未连接` }
   return { status: 'ok', text: '已就绪' }
 }
 
@@ -91,7 +95,8 @@ function searchText(row: DeviceConnRow): string {
     row.location,
     row.coord,
     row.remark,
-    ...row.connectors.flatMap((item) => [item.harnessCode, item.code, item.name, item.model])
+    ...row.connectors.flatMap((item) => [item.harnessCode, item.code, item.name, item.model]),
+    ...(row.links ?? []).flatMap((item) => [item.code, item.target, item.remark ?? ''])
   ]
   return parts.join(' ').toLowerCase()
 }

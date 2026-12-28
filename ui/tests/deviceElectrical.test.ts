@@ -30,6 +30,34 @@ function cell(
   return found!
 }
 
+describe('deviceElectrical 逻辑连接补位', () => {
+  it('逻辑供电路径不拼空孔位，接地逻辑连接不写成功能绑定', () => {
+    const info = emptyInfo({
+      supplies: [
+        {
+          port: 'PWR', portName: '供电', connectorCode: '', pin: '', fuseId: '', fuseCode: '',
+          fuseRatingMa: null, terminal: '', mode: '逻辑连接', source: 'BAT1.B+',
+          boxCode: '', boxName: '', slot: '', place: ''
+        }
+      ],
+      grounds: [
+        {
+          port: 'GND', portName: '搭铁', connectorCode: '', pin: '',
+          groundId: '', groundCode: 'G1.GND', place: '', kind: '逻辑连接'
+        }
+      ]
+    })
+    const cells = buildElectricalCells(info, '', true)
+    const supply = cell(cells, 'supply')
+    expect(supply.value).toBe('逻辑连接')
+    expect(supply.lines[0]).toBe('逻辑连接 · PWR · 来自 BAT1.B+')
+    expect(supply.lines[0]).not.toContain(' ·  · ')
+    const ground = cell(cells, 'ground')
+    expect(ground.lines[0]).toContain('逻辑连接 G1.GND')
+    expect(ground.lines[0]).not.toContain('功能绑定')
+  })
+})
+
 describe('deviceElectrical', () => {
   it('格式化电流与线径', () => {
     expect(formatAmp(12000)).toBe('12 A')

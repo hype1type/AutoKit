@@ -127,3 +127,46 @@ describe('A3 原理图显式电源边', () => {
     expect(endpointIssue?.detail).toContain('还没绑定电源页保险丝')
   })
 })
+
+describe('A3 原理图搭铁点器件绑定', () => {
+  it('搭铁点器件按 groundId 落到电源页接地点节点，逻辑导线端点可解析', () => {
+    const harness: HarnessDoc = {
+      id: 'h-g', code: 'HX-G', name: '搭铁绑定', remark: '', drawings: [],
+      progress: { connectors: 1, missingPins: 0, pinsWithoutSignal: 0, blankPins: 0, reservedPins: 0 },
+      connectors: [
+        { id: 'c-1', code: 'X1', name: '负载插头', deviceId: 'd-load', role: '插头', model: 'M1', cavities: 2, mate: '', pinMap: '', sheets: [], remark: '' }
+      ],
+      pins: [
+        { connector: 'c-1', configs: { 标准: [pin('1', { signal: 'GND', kind: '接地', deviceId: 'd-load', devicePort: 'GND' })] } }
+      ]
+    }
+    const wires: WireDoc = {
+      wires: [], splices: [], stats: { total: 0, noWire: 0, noLength: 0, noLengthSrc: 0, dangling: 0, duplicateNo: 0 }, history: []
+    }
+    const power: PowerDoc = {
+      fuses: [],
+      grounds: [{ ground: { id: 'gp-1', code: 'G1', place: '左塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] }],
+      boxes: [], barePower: [], bareGround: [], problems: [], notes: [], unreadable: []
+    }
+    const devices: DeviceRow[] = [
+      {
+        id: 'd-load', tag: 'L1', name: '负载', category: '负载', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'load', ports: [{ id: 'GND', name: '搭铁', role: 'ground' }], links: [], positions: [] }
+      },
+      {
+        id: 'd-g', tag: 'G1', name: '搭铁点', category: '电源', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'ground', groundId: 'gp-1', ports: [{ id: 'GND', name: '搭铁', role: 'ground' }], links: [], positions: [] }
+      }
+    ]
+    const logicalWires = [
+      { id: 'lw-g', code: 'LWG', fromDevice: 'd-load', fromPort: 'GND', toDevice: 'd-g', toPort: 'GND', remark: '' }
+    ]
+    const board = buildBoardModel({ harness, wires, power, devices, logicalWires })
+    expect(board.nodes.some((node) => node.key === 'ground:gp-1')).toBe(true)
+    const edge = board.links.find((link) => link.id === 'logical:lw-g')
+    expect(edge?.from.nodeKey).toBe('conn:c-1')
+    expect(edge?.to.nodeKey).toBe('ground:gp-1')
+    expect(board.issues.some((issue) => issue.id === 'logical:lw-g:endpoint')).toBe(false)
+    expect(board.issues.some((issue) => issue.id === 'func:d-g:port:GND')).toBe(false)
+  })
+})

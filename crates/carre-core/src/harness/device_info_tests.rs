@@ -261,3 +261,169 @@ fn notes_call_out_supply_or_ground_port_without_target() {
     assert!(info.notes[0].contains("供电端口 B+") && info.notes[0].contains("保险丝"));
     assert!(info.notes[1].contains("接地端口 GND") && info.notes[1].contains("接地点"));
 }
+
+#[test]
+fn logical_links_fill_missing_supply_load_ground_paths() {
+    use crate::harness::DeviceLink;
+    let (fuses, grounds, boxes) = sample_power();
+    let lamp = device(
+        "d-lamp",
+        "EL1",
+        "车灯",
+        "lamp",
+        vec![
+            port("PWR", "供电", "supply"),
+            port("SIG", "控制", "load"),
+            port("GND", "搭铁", "ground"),
+        ],
+    );
+    let info0 = device_electrical_info(
+        &lamp,
+        &[],
+        &[lamp.clone()],
+        &fuses,
+        &grounds,
+        &boxes,
+    );
+    assert!(info0.supplies.is_empty());
+    let links = vec![
+        DeviceLink {
+            port: "PWR".to_string(),
+            source: "logical".to_string(),
+            direction: "in".to_string(),
+            code: "W01".to_string(),
+            peer_device: "d-bat".to_string(),
+            peer_device_label: "BAT1".to_string(),
+            peer_port: "B+".to_string(),
+            target: "BAT1.B+".to_string(),
+            remark: String::new(),
+        },
+        DeviceLink {
+            port: "SIG".to_string(),
+            source: "logical".to_string(),
+            direction: "in".to_string(),
+            code: "W02".to_string(),
+            peer_device: "d-sw".to_string(),
+            peer_device_label: "S1".to_string(),
+            peer_port: "OUT".to_string(),
+            target: "S1.OUT".to_string(),
+            remark: String::new(),
+        },
+        DeviceLink {
+            port: "GND".to_string(),
+            source: "logical".to_string(),
+            direction: "in".to_string(),
+            code: "W03".to_string(),
+            peer_device: "d-g".to_string(),
+            peer_device_label: "G1".to_string(),
+            peer_port: "GND".to_string(),
+            target: "G1.GND".to_string(),
+            remark: String::new(),
+        },
+    ];
+    let mut info = info0;
+    merge_logical_links(&lamp, &links, &mut info);
+    assert_eq!(info.supplies.len(), 1);
+    assert_eq!(info.supplies[0].port, "PWR");
+    assert_eq!(info.supplies[0].mode, "逻辑连接");
+    assert_eq!(info.supplies[0].source, "BAT1.B+");
+    assert!(info.driven_by_peer);
+    assert_eq!(info.grounds.len(), 1);
+    assert_eq!(info.grounds[0].kind, "逻辑连接");
+    assert_eq!(info.grounds[0].ground_code, "G1.GND");
+}
+
+#[test]
+fn logical_links_dedupe_with_physical_supply_and_extend_source_outputs() {
+    use crate::harness::DeviceLink;
+    let (fuses, grounds, boxes) = sample_power();
+    let dcm = device(
+        "d-0003",
+        "DCM1",
+        "控制器",
+        "module",
+        vec![port("B+", "常电输入", "supply")],
+    );
+    let mut plus = binding("B+", "1");
+    plus.pin_kind = "电源".to_string();
+    plus.fuse = "f-0001".to_string();
+    let mut info = device_electrical_info(
+        &dcm,
+        &[plus],
+        &[dcm.clone()],
+        &fuses,
+        &grounds,
+        &boxes,
+    );
+    let links = vec![DeviceLink {
+        port: "B+".to_string(),
+        source: "logical".to_string(),
+        direction: "in".to_string(),
+        code: "W01".to_string(),
+        peer_device: "d-bat".to_string(),
+        peer_device_label: "BAT1".to_string(),
+        peer_port: "B+".to_string(),
+        target: "BAT1.B+".to_string(),
+        remark: String::new(),
+    }];
+    merge_logical_links(&dcm, &links, &mut info);
+    assert_eq!(info.supplies.len(), 1, "物理供电路径已存在时不重复补逻辑供电路径");
+
+    let bat = device(
+        "d-bat",
+        "BAT1",
+        "电源",
+        "source",
+        vec![port("B+", "正极", "supply")],
+    );
+    let mut bat_info = device_electrical_info(
+        &bat,
+        &[],
+        &[bat.clone()],
+        &[],
+        &grounds,
+        &[],
+    );
+    let out = vec![DeviceLink {
+        port: "B+".to_string(),
+        source: "logical".to_string(),
+        direction: "out".to_string(),
+        code: "W01".to_string(),
+        peer_device: "d-0003".to_string(),
+        peer_device_label: "DCM1".to_string(),
+        peer_port: "B+".to_string(),
+        target: "DCM1.B+".to_string(),
+        remark: String::new(),
+    }];
+    merge_logical_links(&bat, &out, &mut bat_info);
+    assert!(bat_info.is_source);
+    assert_eq!(bat_info.source_outputs.len(), 1);
+    assert!(bat_info.source_outputs[0].contains("DCM1.B+"));
+}
+
+#[test]
+fn ground_function_binding_dedupes_with_physical_ground_binding() {
+    let (fuses, grounds, boxes) = sample_power();
+    let mut gdev = device(
+        "d-g",
+        "G1",
+        "电源",
+        "ground",
+        vec![port("GND", "搭铁", "ground")],
+    );
+    gdev.functional.ground_id = "gp-0002".to_string();
+    let mut gnd = binding("GND", "1");
+    gnd.pin_kind = "接地".to_string();
+    gnd.ground = "gp-0002".to_string();
+    let info = device_electrical_info(
+        &gdev,
+        &[gnd],
+        &[gdev.clone()],
+        &fuses,
+        &grounds,
+        &boxes,
+    );
+    assert_eq!(info.grounds.len(), 1, "同一接地点只出现一次");
+    assert_eq!(info.grounds[0].connector_code, "X04", "保留带孔位的物理路径");
+    assert!(!info.notes.iter().any(|note| note.contains("尚未绑定")));
+}

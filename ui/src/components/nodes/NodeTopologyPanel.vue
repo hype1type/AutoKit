@@ -26,8 +26,13 @@ import {
   isTopologyKind,
   topologyRows
 } from '../../ui/nodeModule'
+import {
+  TOPOLOGY_VIEW_OPTIONS,
+  type TopologyViewMode
+} from '../../ui/nodeTopologyViews'
 import TreeInspector from '../harness/TreeInspector.vue'
 import NodeCreateForm from './NodeCreateForm.vue'
+import NodeTopologyViews from './NodeTopologyViews.vue'
 
 interface CreatePayload {
   mode: 'root' | 'parent' | 'segment'
@@ -77,6 +82,26 @@ const {
 const loading = ref(false)
 const busy = ref(false)
 const creating = ref(false)
+const viewMode = ref<TopologyViewMode>('list')
+const nonListView = computed<Exclude<TopologyViewMode, 'list'>>(() =>
+  viewMode.value === 'list' ? 'tree' : viewMode.value
+)
+const viewHint = computed(() => {
+  switch (viewMode.value) {
+    case 'tree':
+      return '树形图按走向层级展开；接插件只读，点节点选中'
+    case 'ortho':
+      return '正交拓扑用直角折线表示分支；点节点选中'
+    case 'table':
+      return '表格列出全部拓扑节点；点击行选中'
+    case 'paths':
+      return '每条路径从起点走到末端；按末端节点拆分路径链'
+    case 'cards':
+      return '按分支点 / 过孔 / 固定点分组展示；点卡片选中'
+    default:
+      return ''
+  }
+})
 
 const allowedKinds = [...TOPOLOGY_KINDS]
 const selectedId = computed(() => (picked.value?.kind === 'node' ? picked.value.id : ''))
@@ -304,6 +329,25 @@ async function save(): Promise<void> {
       </button>
     </div>
 
+    <div class="nt-viewbar">
+      <div class="nt-view-tabs" role="tablist" aria-label="拓扑节点视图">
+        <button
+          v-for="option in TOPOLOGY_VIEW_OPTIONS"
+          :key="option.id"
+          type="button"
+          role="tab"
+          class="nt-view-tab"
+          :class="{ active: viewMode === option.id }"
+          :aria-selected="viewMode === option.id"
+          @click="viewMode = option.id"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+      <span class="fill" />
+      <span v-if="viewHint" class="nt-view-hint">{{ viewHint }}</span>
+    </div>
+
     <NodeCreateForm
       v-if="creating"
       :nodes="nodes"
@@ -341,24 +385,36 @@ async function save(): Promise<void> {
 
     <div v-else class="nt-body">
       <div class="nt-list">
-        <button
-          v-for="row in rows"
-          :key="row.id"
-          type="button"
-          class="nt-row"
-          :class="{ active: selectedId === row.id }"
-          :style="{ paddingLeft: `${12 + row.depth * 14}px` }"
-          @click="selectNode(row.id)"
-        >
-          <span class="nt-kind">{{ row.kind }}</span>
-          <span class="nt-name">{{ row.name }}</span>
-          <span class="nt-subtext">
-            {{ row.parentId ? `上级：${row.parentName}` : '起点' }} · 下级 {{ row.childCount }}
-          </span>
-        </button>
-        <div v-if="!rows.length" class="nt-list-empty">
-          目前只有接插件节点，还没有分支点 / 过孔 / 固定点。点上方「新建节点」挂到接插件下面。
-        </div>
+        <template v-if="viewMode === 'list'">
+          <button
+            v-for="row in rows"
+            :key="row.id"
+            type="button"
+            class="nt-row"
+            :class="{ active: selectedId === row.id }"
+            :style="{ paddingLeft: `${12 + row.depth * 14}px` }"
+            @click="selectNode(row.id)"
+          >
+            <span class="nt-kind">{{ row.kind }}</span>
+            <span class="nt-name">{{ row.name }}</span>
+            <span class="nt-subtext">
+              {{ row.parentId ? `上级：${row.parentName}` : '起点' }} · 下级 {{ row.childCount }}
+            </span>
+          </button>
+          <div v-if="!rows.length" class="nt-list-empty">
+            目前只有接插件节点，还没有分支点 / 过孔 / 固定点。点上方「新建节点」挂到接插件下面。
+          </div>
+        </template>
+        <NodeTopologyViews
+          v-else
+          :view="nonListView"
+          :rows="rows"
+          :nodes="nodes"
+          :segments="segments"
+          :connectors="connectors"
+          :selected-id="selectedId"
+          @select="selectNode"
+        />
       </div>
 
       <aside class="nt-side">
@@ -378,7 +434,7 @@ async function save(): Promise<void> {
           @add-child="addChildNode"
         />
         <div v-else class="nt-side-empty">
-          点左侧节点查看 / 修改属性；节点按走向层级缩进，子节点排在上级下面。
+          在主视图点节点查看 / 修改属性；切换视图后选中状态保持同步。
         </div>
       </aside>
     </div>
@@ -396,6 +452,13 @@ async function save(): Promise<void> {
 .nt-sub { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface); color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .nt-link { padding: 0; border: 0; background: transparent; color: var(--color-accent); font: inherit; font-size: var(--font-size-xs); cursor: pointer; }
 .nt-link:hover { text-decoration: underline; }
+.nt-viewbar { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface-subtle); }
+.nt-view-tabs { display: flex; align-items: center; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.nt-view-tabs::-webkit-scrollbar { display: none; }
+.nt-view-tab { flex: 0 0 auto; height: var(--control-h-xl); padding: 0 var(--space-4); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text-muted); font: inherit; font-size: var(--font-size-xs); cursor: pointer; white-space: nowrap; transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast); }
+.nt-view-tab:hover { background: var(--color-surface-hover); color: var(--color-text); }
+.nt-view-tab.active { border-color: var(--color-accent-border); background: var(--color-surface); color: var(--color-accent-soft-fg); font-weight: var(--font-weight-semibold); }
+.nt-view-hint { color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .nt-issues { flex: 0 0 auto; max-height: 96px; overflow: auto; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-danger-soft); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--font-size-xs); line-height: var(--line-height-ui); }
 .nt-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); color: var(--color-text-secondary); font-size: var(--font-size-sm); text-align: center; }
 .nt-empty p { margin: 0; }
@@ -415,7 +478,9 @@ async function save(): Promise<void> {
 .nt-side-empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--space-4); color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: var(--line-height-ui); text-align: center; }
 @media (max-width: 900px) {
   .nt-bar,
-  .nt-sub { padding: var(--space-2) var(--space-3); }
+  .nt-sub,
+  .nt-viewbar { padding: var(--space-2) var(--space-3); }
+  .nt-view-hint { display: none; }
   .nt-body { flex-direction: column; gap: var(--space-2); padding: var(--space-2); }
   .nt-list { flex: 1 1 45%; }
   .nt-side { width: auto; flex: 1 1 55%; }

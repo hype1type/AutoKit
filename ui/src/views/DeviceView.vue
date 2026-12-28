@@ -20,6 +20,7 @@ import {
   type DeviceDoc,
   type DeviceRow,
   type FuseRow,
+  type GroundRow,
   type MateRow
 } from '../api/harness'
 import { listCustomSymbols } from '../api/symbols'
@@ -30,6 +31,7 @@ import DevicePinsPanel from '../components/devices/DevicePinsPanel.vue'
 import DeviceUsagePanel from '../components/devices/DeviceUsagePanel.vue'
 import { useAppStore } from '../stores/app'
 import { deviceStatusOf, deviceToDraft, emptyDevice } from '../ui/deviceList'
+import { nextDeviceTag } from '../ui/deviceFunctional'
 import { buildPinRows, pinCounts } from '../ui/devicePins'
 import { resolveDeviceSymbol } from '../ui/deviceSymbols'
 import { confirmAction, toastError, toastOk } from '../ui/feedback'
@@ -62,6 +64,8 @@ const symbols = ref<SymbolDef[]>(BUILTIN_SYMBOLS)
 const powerBoxes = ref<BoxRow[]>([])
 /** 电源分配页的真实保险丝（`fuse` 器件绑定下拉用）。 */
 const powerFuses = ref<FuseRow[]>([])
+/** 电源分配页的真实接地点（`ground` 器件绑定下拉用）。 */
+const powerGrounds = ref<GroundRow[]>([])
 /** boxId → 占用它的器件 id（一只盒最多一台器件绑定）。 */
 const boxOwners = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
@@ -78,6 +82,16 @@ const fuseOwners = computed<Record<string, string>>(() => {
     if ((row.functional?.kind ?? '').trim() !== 'fuse') continue
     const fuseId = (row.functional?.fuseId ?? '').trim()
     if (fuseId) out[fuseId] = row.id
+  }
+  return out
+})
+/** groundId → 占用它的器件 id（一个接地点最多一台搭铁器件绑定）。 */
+const groundOwners = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {}
+  for (const row of rows.value) {
+    if ((row.functional?.kind ?? '').trim() !== 'ground') continue
+    const groundId = (row.functional?.groundId ?? '').trim()
+    if (groundId) out[groundId] = row.id
   }
   return out
 })
@@ -99,7 +113,7 @@ const headResolution = computed(() =>
   resolveDeviceSymbol(draft.value.symbolId, draft.value, symbols.value)
 )
 const livePinCounts = computed(() =>
-  pinCounts(buildPinRows(draft.value.functional, activeRow.value?.bindings))
+  pinCounts(buildPinRows(draft.value.functional, activeRow.value?.bindings, activeRow.value?.links))
 )
 /** 新器件还没有保存：给引脚面板一份当前草稿形状的空壳（没有绑定）。 */
 const panelDevice = computed<DeviceConnRow>(() => {
@@ -117,14 +131,16 @@ const panelDevice = computed<DeviceConnRow>(() => {
     symbolId: row.symbolId,
     remark: row.remark,
     connectors: [],
-    bindings: []
+    bindings: [],
+    links: []
   }
 })
 const headStatus = computed(() =>
   deviceStatusOf({
     ...panelDevice.value,
     connectors: activeConnectors.value,
-    bindings: activeRow.value?.bindings ?? []
+    bindings: activeRow.value?.bindings ?? [],
+    links: activeRow.value?.links ?? []
   } as DeviceConnRow)
 )
 const headStatusIcon = computed(() =>
@@ -173,9 +189,11 @@ async function loadPowerRefs(): Promise<void> {
     const doc = await harnessPower()
     powerBoxes.value = doc.boxes ?? []
     powerFuses.value = (doc.fuses ?? []).map((item) => item.fuse)
+    powerGrounds.value = (doc.grounds ?? []).map((item) => item.ground)
   } catch {
     powerBoxes.value = []
     powerFuses.value = []
+    powerGrounds.value = []
   }
 }
 
@@ -220,15 +238,17 @@ async function startNew(): Promise<void> {
   activeTab.value = 'overview'
   draft.value = emptyDevice()
   baseline.value = emptyDevice()
+  tagTouched.value = false
 }
 
 async function save(): Promise<void> {
   if (busy.value) return
-  const tag = draft.value.tag.trim()
-  if (!tag) {
-    toastError('器件位号不能空（A1 / K3 / M12）', '保存器件')
-    return
-  }
+  const tag =
+    draft.value.tag.trim() ||
+    nextDeviceTag(
+      draft.value.functional?.kind ?? '',
+      rows.value.map((item) => item.tag)
+    )
   busy.value = true
   try {
     const saved = await saveDevice({
@@ -300,6 +320,30 @@ async function applyNav(): Promise<void> {
     await pick(row)
   }
 }
+
+/** 新建器件时位号随功能类型自动建议；用户手改后不再覆盖；保存空位号时由后端同口径兜底。 */
+const tagTouched = ref(false)
+let autoTagging = false
+watch(
+  () => draft.value.tag,
+  () => {
+    if (!autoTagging && isNew.value) tagTouched.value = true
+  },
+  { flush: 'sync' }
+)
+watch(
+  () => draft.value.functional?.kind ?? '',
+  (kind) => {
+    if (!isNew.value || tagTouched.value) return
+    autoTagging = true
+    draft.value.tag = nextDeviceTag(
+      kind,
+      rows.value.map((item) => item.tag)
+    )
+    autoTagging = false
+  },
+  { flush: 'sync' }
+)
 
 const leaveGuard = async (): Promise<boolean> => {
   if (!dirty.value) return true
@@ -419,7 +463,10 @@ watch(
               <span>{{ draft.location }}</span>
             </template>
             <span v-if="connectorBadge" class="pill accent">{{ connectorBadge }}</span>
-            <span v-else class="pill danger">未关联接插件</span>
+            <span v-else-if="(activeRow?.links?.length ?? 0) > 0" class="pill muted">
+              {{ activeRow?.links?.length }} 条逻辑连接
+            </span>
+            <span v-else class="pill muted">未关联接插件（可选）</span>
           </div>
           <nav class="sa-tabs" role="tablist" aria-label="器件详情页签">
             <button
@@ -445,7 +492,7 @@ watch(
               <span
                 v-if="livePinCounts.total > 0 && livePinCounts.unbound > 0"
                 class="tab-dot"
-                :title="`${livePinCounts.unbound} 个端口未绑定`"
+                :title="`${livePinCounts.unbound} 个端口未连接`"
               />
             </button>
             <button
@@ -516,6 +563,8 @@ watch(
             :box-owners="boxOwners"
             :fuses="powerFuses"
             :fuse-owners="fuseOwners"
+            :grounds="powerGrounds"
+            :ground-owners="groundOwners"
             :device-id="draft.id"
             @open-power="openPowerPage"
           />
@@ -524,6 +573,7 @@ watch(
             v-else
             :connectors="activeConnectors"
             :is-new="isNew"
+            :links="activeRow?.links ?? []"
             @open-connector="openConnector"
             @go-pins="activeTab = 'pins'"
           />

@@ -183,6 +183,27 @@ pub fn save_power_with_boxes(
         if grounds.iter().any(|ground| ground.id == gone.id) {
             continue;
         }
+        let bound: Vec<&str> = devices
+            .iter()
+            .filter(|device| {
+                device.functional.kind.trim() == "ground"
+                    && device.functional.ground_id.trim() == gone.id.trim()
+            })
+            .map(|device| {
+                if device.tag.trim().is_empty() {
+                    device.id.trim()
+                } else {
+                    device.tag.trim()
+                }
+            })
+            .collect();
+        if !bound.is_empty() {
+            blockers.push(format!(
+                "接地点 {} 被器件 {} 绑定",
+                harness::ground_label(gone),
+                bound.join("、")
+            ));
+        }
         let users = ground_users(&uses, &old, &gone.id);
         if !users.is_empty() {
             blockers.push(format!(
@@ -194,7 +215,7 @@ pub fn save_power_with_boxes(
     }
     if !blockers.is_empty() {
         return Err(bad(format!(
-            "{}\n先在器件页解绑绑定的保险丝，或在孔位表里把这几处改成别的保险丝 / 接地点，再删 —— 悄悄把别人的引用清掉，装车时才发现线没保险丝",
+            "{}\n先在器件页解绑绑定的保险丝 / 搭铁点，或在孔位表里把这几处改成别的保险丝 / 接地点，再删 —— 悄悄把别人的引用清掉，装车时才发现线没保险丝",
             blockers.join("\n")
         )));
     }
@@ -202,6 +223,10 @@ pub fn save_power_with_boxes(
     let fuse_binding = harness::fuse_binding_problems(&devices, &fuses);
     if !fuse_binding.is_empty() {
         return Err(invalid(&problems_message(&fuse_binding)));
+    }
+    let ground_binding = harness::ground_binding_problems(&devices, &grounds);
+    if !ground_binding.is_empty() {
+        return Err(invalid(&problems_message(&ground_binding)));
     }
 
     let mut next = PowerSet {

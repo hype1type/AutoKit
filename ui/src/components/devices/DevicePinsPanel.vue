@@ -2,8 +2,8 @@
 /**
  * 方案 A+「引脚与连接」：关联接插件 + 符号映射图 + 当前端口条 + 绑定明细表。
  *
- * 图与表共用 `buildPinRows()` 的结果；选中哪个端口，两侧同步高亮，未绑定走虚线警告。
- * 绑定 / 解绑仍在线束孔位表里做（唯一权威来源），这里只读 + 给跳转入口。
+ * 图与表共用 `buildPinRows()` 的结果；端口连接 = 物理孔位绑定（唯一权威来源）或逻辑连接
+ * （显式逻辑导线 / 上游端口 / 功能绑定搭铁点）；选中端口两侧同步高亮，未连接走虚线。
  */
 import { computed, ref, watch } from 'vue'
 
@@ -20,7 +20,10 @@ import {
   bindingTarget,
   buildPinRows,
   filterPinRows,
+  connectionSummary,
   gaugeText,
+  linkLabel,
+  linkSourceLabel,
   pinCounts,
   wireColorText,
   type DevicePinRow,
@@ -46,7 +49,9 @@ const emit = defineEmits<{
 const selected = ref('')
 const filter = ref<PinFilter>('all')
 
-const rows = computed(() => buildPinRows(props.functional, props.device.bindings))
+const rows = computed(() =>
+  buildPinRows(props.functional, props.device.bindings, props.device.links)
+)
 const counts = computed(() => pinCounts(rows.value))
 const visibleRows = computed(() => filterPinRows(rows.value, filter.value))
 const selectedRow = computed<DevicePinRow | null>(
@@ -147,11 +152,11 @@ const functionalText = computed(
     '未定义'
 )
 const mapSubtitle = computed(
-  () => `${functionalText.value} · ${rows.value.length} 端口 · ${counts.value.bound} 已绑定`
+  () => `${functionalText.value} · ${rows.value.length} 端口 · ${counts.value.bound} 已连接`
 )
 const mapConnTitle = computed(() => {
   const list = props.connectors
-  if (!list.length) return '未关联接插件'
+  if (!list.length) return '未关联接插件（可选）'
   if (list.length === 1) {
     const c = list[0]
     return c.name?.trim() ? `${c.code || c.id} · ${c.name.trim()}` : c.code || c.id
@@ -160,7 +165,7 @@ const mapConnTitle = computed(() => {
 })
 const mapConnSub = computed(() => {
   const list = props.connectors
-  if (!list.length) return '先在线束接插件属性里把「器件」设为当前器件'
+  if (!list.length) return '可用显式逻辑导线 / 上游端口建立连接'
   if (list.length > 1) return `${list[0].harnessCode} · 每个端口按绑定点对应接插件`
   const c = list[0]
   return [c.harnessCode, `${c.cavities} 孔`, c.role || '无线', c.model].filter(Boolean).join(' · ')
@@ -186,7 +191,12 @@ function rowRoleText(row: DevicePinRow): string {
 }
 
 function targetText(row: DevicePinRow): string {
-  if (!row.primary) return '待绑定'
+  if (!row.primary) {
+    if (!row.links.length) return '待连接'
+    const first = linkLabel(row.links[0])
+    const more = row.links.length > 1 ? ` +${row.links.length - 1}` : ''
+    return short(`${first}${more}`, 42)
+  }
   const base = `${row.primary.connectorCode} · 孔 ${row.primary.pin}`
   const peer = row.primary.peer ? ` → ${row.primary.peer}` : ''
   const more = row.extraCount > 0 ? ` +${row.extraCount}` : ''
@@ -201,8 +211,8 @@ function targetText(row: DevicePinRow): string {
         <b>符号与引脚映射</b>
         <span class="note">符号映射图 · 点击图中端口或下方表格行，两侧同步高亮</span>
         <span class="sb-diagram-legend">
-          <span class="legend-line"><i />已绑定</span>
-          <span class="legend-line"><i class="dash" />未绑定</span>
+          <span class="legend-line"><i />已连接</span>
+          <span class="legend-line"><i class="dash" />未连接</span>
         </span>
       </div>
 
@@ -224,7 +234,7 @@ function targetText(row: DevicePinRow): string {
             <span class="open-btn">打开</span>
           </button>
         </template>
-        <span v-else class="no-conn">⚠ 未关联接插件：先确认这台器件由哪条线束供电</span>
+        <span v-else class="no-conn">未关联接插件（可选）：电源直连、内部供电或搭铁点可用逻辑连接</span>
       </div>
 
       <div v-if="rows.length === 0" class="a-empty-block">
@@ -307,7 +317,7 @@ function targetText(row: DevicePinRow): string {
               class="map-row"
               @click="selectPort(row.port.id)"
             >
-              <title>{{ `${row.port.id} ${row.port.name || row.roleText} · ${bindingLabel(row)}` }}</title>
+              <title>{{ `${row.port.id} ${row.port.name || row.roleText} · ${connectionSummary(row)}` }}</title>
               <rect
                 :x="DEV_X + 6"
                 :y="rowY(index) - 14"
@@ -374,6 +384,24 @@ function targetText(row: DevicePinRow): string {
                   {{ short(wireSummary(row.primary) || '未布导线', 24) }}
                 </text>
               </template>
+              <template v-else-if="row.links.length">
+                <text
+                  :x="(DEV_X + DEV_W + CONN_X) / 2"
+                  :y="rowY(index) - 5"
+                  text-anchor="middle"
+                  class="net-label strong"
+                >
+                  {{ linkSourceLabel(row.links[0].source) }}
+                </text>
+                <text
+                  :x="(DEV_X + DEV_W + CONN_X) / 2"
+                  :y="rowY(index) + 10"
+                  text-anchor="middle"
+                  class="net-label"
+                >
+                  {{ short(linkLabel(row.links[0]), 26) }}
+                </text>
+              </template>
               <text
                 v-else
                 :x="(DEV_X + DEV_W + CONN_X) / 2"
@@ -382,7 +410,7 @@ function targetText(row: DevicePinRow): string {
                 font-size="9"
                 class="unbound-note"
               >
-                未绑定孔位
+                未连接
               </text>
 
               <rect
@@ -406,7 +434,7 @@ function targetText(row: DevicePinRow): string {
                 :class="row.bound ? 'bound' : 'miss'"
               />
               <text
-                v-if="row.primary"
+                v-if="row.primary || row.links.length"
                 :x="CONN_X + 13"
                 :y="rowY(index) + 3"
                 font-size="10.5"
@@ -421,7 +449,7 @@ function targetText(row: DevicePinRow): string {
                 font-size="10"
                 class="unbound-note"
               >
-                待绑定
+                待连接
               </text>
             </g>
           </svg>
@@ -448,8 +476,13 @@ function targetText(row: DevicePinRow): string {
                 <span>对端 {{ selectedRow.primary.peer }}</span>
               </template>
             </template>
+            <template v-else-if="selectedRow?.links.length">
+              <span v-for="(link, index) in selectedRow.links" :key="index" class="mono strong">
+                {{ index ? ' · ' : '' }}{{ linkLabel(link) }}
+              </span>
+            </template>
             <template v-else>
-              <span class="warn-text">尚未绑定接插件孔位 —— {{ targetHint }}</span>
+              <span class="warn-text">尚未连接 —— {{ targetHint }}</span>
             </template>
           </span>
           <button
@@ -458,26 +491,26 @@ function targetText(row: DevicePinRow): string {
             :disabled="!targetConnector"
             :title="targetHint"
             @click="targetConnector && emit('open-connector', targetConnector)"
-          >{{ selectedRow?.bound ? '去孔位表改绑' : '去孔位表绑定' }}</button>
+          >{{ selectedRow?.primary ? '去孔位表改绑' : '去孔位表绑定' }}</button>
         </div>
       </template>
     </section>
 
     <section v-if="rows.length > 0" class="section-card bind-table">
       <div class="section-head">
-        <b>绑定明细</b>
-        <span class="note">功能端口 ↔ 接插件孔位 ↔ 网络 ↔ 对端</span>
+        <b>连接明细</b>
+        <span class="note">功能端口 ↔ 接插件孔位或逻辑连接（逻辑导线 / 上游 / 搭铁点）↔ 网络 ↔ 对端</span>
         <span class="push table-tools">
           <span class="a-filter">
             <button type="button" class="chip" :class="{ on: filter === 'all' }" @click="setFilter('all')">
               全部 <em>{{ counts.total }}</em>
             </button>
             <button type="button" class="chip" :class="{ on: filter === 'unbound' }" @click="setFilter('unbound')">
-              未绑定 <em>{{ counts.unbound }}</em>
+              未连接 <em>{{ counts.unbound }}</em>
             </button>
           </span>
           <span class="pin-stat" :class="counts.bound === counts.total ? 'ok' : 'miss'">
-            {{ counts.bound }} / {{ counts.total }} 已绑定
+            {{ counts.bound }} / {{ counts.total }} 已连接
           </span>
         </span>
       </div>
@@ -521,10 +554,17 @@ function targetText(row: DevicePinRow): string {
                 </div>
               </td>
               <td>
-                <template v-if="row.bound">
+                <template v-if="row.primary">
                   <span class="mono b-conn">{{ bindingLabel(row) }}</span>
                 </template>
-                <span v-else class="a-pin-miss">未绑定</span>
+                <template v-else-if="row.links.length">
+                  <span
+                    v-for="(link, li) in row.links"
+                    :key="li"
+                    class="mono b-conn link-conn"
+                  >{{ linkLabel(link) }}</span>
+                </template>
+                <span v-else class="a-pin-miss">未连接</span>
               </td>
               <td>
                 <span v-if="row.primary" class="a-net">{{ row.primary.signal || '—' }}</span>
@@ -541,6 +581,9 @@ function targetText(row: DevicePinRow): string {
               </td>
               <td>
                 <span v-if="row.primary?.peer" class="a-peer mono">{{ row.primary.peer }}</span>
+                <span v-else-if="row.links.length" class="a-peer mono">
+                  {{ row.links.map((item) => item.target).join('、') }}
+                </span>
                 <span v-else class="a-muted">—</span>
               </td>
               <td class="col-act">
@@ -557,14 +600,14 @@ function targetText(row: DevicePinRow): string {
                   class="btn sm soft"
                   :disabled="!bindingTarget(connectors, row)"
                   @click.stop="openRow(row)"
-                >去绑定</button>
+                >去连接</button>
               </td>
             </tr>
           </tbody>
           <tbody v-else>
             <tr>
               <td colspan="7" class="empty-filter">
-                {{ filter === 'unbound' ? '这台器件没有未绑定的端口' : '还没有端口绑定记录' }}
+                {{ filter === 'unbound' ? '这台器件没有未连接的端口' : '还没有端口连接记录' }}
               </td>
             </tr>
           </tbody>

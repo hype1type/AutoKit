@@ -417,3 +417,47 @@ pub fn progress_of(connectors: &[Connector], sets: &[PinSet]) -> Progress {
     }
     out
 }
+
+/// 器件功能类型 → 自动位号前缀（项目级「前缀 + 数字流水号」）。
+///
+/// 前缀是跨入口的统一口径：器件页新建建议、后端保存兜底、原理图回写都要用
+/// 同一份映射，避免同一类器件在不同页面拿到互相冲突的位号。
+pub fn device_tag_prefix(kind: &str) -> &'static str {
+    match kind.trim() {
+        "source" => "BT",
+        "fuse" => "FU",
+        "fuseBox" => "FB",
+        "ground" => "G",
+        "relay" => "K",
+        "switch" => "S",
+        "motor" => "M",
+        "lamp" => "EL",
+        "horn" => "HA",
+        "heater" => "EH",
+        "valve" => "YV",
+        "sensor" => "B",
+        "module" => "ECU",
+        "diode" => "VD",
+        "load" => "R",
+        _ => "E",
+    }
+}
+
+/// 按项目已有位号分配下一个「前缀 + 数字」位号：只统计同前缀的纯数字位号，
+/// 取最大号 + 1；不把 `A1` / `K3A` 这类手写位号算进流水，避免把表格当数字解析。
+pub fn next_device_tag<'a>(existing: impl IntoIterator<Item = &'a str>, kind: &str) -> String {
+    let prefix = device_tag_prefix(kind);
+    let mut max = 0u32;
+    for tag in existing {
+        let Some(rest) = tag.trim().strip_prefix(prefix) else {
+            continue;
+        };
+        if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(number) = rest.parse::<u32>() {
+            max = max.max(number);
+        }
+    }
+    format!("{prefix}{}", max + 1)
+}
