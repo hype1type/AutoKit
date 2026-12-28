@@ -112,6 +112,16 @@ pub fn save_logical_wires(project: &str, wires: &mut [LogicalWire]) -> Result<()
     db::save_logical_wires(project, wires)
 }
 
+/// 器件与逻辑导线同事务保存（原理图绘制回写）。
+pub fn save_devices_and_logical_wires(
+    project: &str,
+    devices: &mut [Device],
+    wires: &mut [LogicalWire],
+) -> Result<(), String> {
+    require_project(project)?;
+    db::save_devices_and_logical_wires(project, devices, wires)
+}
+
 /// 保险丝 + 接地点 + 配电盒。
 pub fn load_power(project: &str) -> PowerSet {
     db::load_power(project)

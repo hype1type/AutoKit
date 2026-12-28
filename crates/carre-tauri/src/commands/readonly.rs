@@ -149,6 +149,9 @@ const ALLOWED: &[&str] = &[
     "harness_devices",
     "harness_device_doc",
     "harness_logical_wires",
+    "schematic_editor_list",
+    "schematic_editor_load",
+    "schematic_editor_preview_writeback",
     "electric_list",
     "electric_counts",
     "electric_groups",
@@ -249,6 +252,9 @@ mod tests {
             "ui_extra_get",
             "export_csv",
             "check_read",
+            "schematic_editor_list",
+            "schematic_editor_load",
+            "schematic_editor_preview_writeback",
         ] {
             assert!(allowed_when_readonly(cmd), "{cmd} 应该放行");
         }
@@ -286,6 +292,9 @@ mod tests {
             "kb_set_python",
             "run_script",
             "set_marked",
+            "schematic_editor_save",
+            "schematic_editor_delete",
+            "schematic_editor_apply_writeback",
         ] {
             assert!(!allowed_when_readonly(cmd), "{cmd} 应该被拦");
         }

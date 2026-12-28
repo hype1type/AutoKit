@@ -31,6 +31,7 @@ pub mod platform_guard;
 pub mod print;
 pub mod python_env;
 pub mod readonly;
+pub mod schematic_editor;
 pub mod search;
 pub mod settings;
 pub mod symbols;
@@ -142,6 +143,12 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         harness::harness_logical_wires,
         harness::harness_save_logical_wires,
         harness::harness_remove_device,
+        schematic_editor::schematic_editor_list,
+        schematic_editor::schematic_editor_load,
+        schematic_editor::schematic_editor_save,
+        schematic_editor::schematic_editor_delete,
+        schematic_editor::schematic_editor_preview_writeback,
+        schematic_editor::schematic_editor_apply_writeback,
         image_history::image_history_stats,
         image_history::image_history_usage,
         image_history::image_history_dir,

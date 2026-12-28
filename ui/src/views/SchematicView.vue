@@ -42,6 +42,7 @@ import ConnectorDirectory from '../components/schematic/ConnectorDirectory.vue'
 import DeviceCircuitView from '../components/schematic/DeviceCircuitView.vue'
 import FunctionalSchematicView from '../components/schematic/FunctionalSchematicView.vue'
 import SchematicBoardWorkbench from '../components/schematic/SchematicBoardWorkbench.vue'
+import SchematicEditorWorkbench from '../components/schematic-editor/SchematicEditorWorkbench.vue'
 import SchematicCanvas from '../components/schematic/SchematicCanvas.vue'
 import SchematicInspector from '../components/schematic/SchematicInspector.vue'
 import SchematicSearch from '../components/schematic/SchematicSearch.vue'
@@ -58,7 +59,7 @@ import { clearLeaveGuard, setLeaveGuard } from '../ui/leaveGuard'
 import { isAndroidClient } from '../ui/platform'
 import type { ToolbarAction } from '../ui/toolbarActions'
 
-type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes'
+type ViewMode = 'device' | 'functional' | 'sheet' | 'lanes' | 'draw'
 type InitialViewMode = ViewMode | 'wire' | 'blocks'
 type Section = 'schematic' | 'wire' | 'harness' | 'export'
 
@@ -96,13 +97,16 @@ const modes: { id: ViewMode; label: string; title: string }[] = [
   { id: 'device', label: '器件原理图', title: '器件级原理图：电源 / 保险丝 / 开关 / 继电器 / 负载按功能端口连通，并显示器件内部导通规则' },
   { id: 'functional', label: '功能接口图', title: '功能接口级原理图：按网络分页，元件只画到端口 / 网络标号，不画器件内部电路' },
   { id: 'sheet', label: 'A3 图纸', title: '整束电气原理图 · A3 图纸工作台（含四区模块布局预设）' },
-  { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' }
+  { id: 'lanes', label: '泳道', title: '整束电气原理图 · 泳道 / 网络优先' },
+  { id: 'draw', label: '绘制', title: '原理图绘制模式：手工放置符号、连线、推导网络并回写器件与逻辑导线' }
 ]
 
 const startWire = props.initialMode === 'wire'
 const section = ref<Section>(startWire ? 'wire' : 'schematic')
 const mode = ref<ViewMode>(
-  props.initialMode === 'sheet' || props.initialMode === 'lanes' || props.initialMode === 'blocks'
+  props.initialMode === 'draw'
+    ? 'draw'
+    : props.initialMode === 'sheet' || props.initialMode === 'lanes' || props.initialMode === 'blocks'
     ? props.initialMode === 'blocks'
       ? 'sheet'
       : props.initialMode
@@ -122,6 +126,7 @@ const boardKind = computed(() => {
   if (mode.value === 'device') return '线束器件原理图'
   if (mode.value === 'functional') return '线束功能原理图（分页）'
   if (mode.value === 'lanes') return '线束电气原理图（泳道）'
+  if (mode.value === 'draw') return '原理图绘制（手绘 A3）'
   return '线束电气原理图（A3 图纸）'
 })
 const drawingMeta = computed(() => resolveDrawingMeta(boardDoc.value ?? {}, boardKind.value))
@@ -148,10 +153,29 @@ const boardBusy = ref(false)
 const boardKey = ref(0)
 const layoutSaving = ref(false)
 const boardDirty = ref(false)
+/** 绘制模式未保存改动；由子工作台通过 dirty-change 回传。 */
+const editorDirty = ref(false)
+const editorKey = ref(0)
 let boardSeq = 0
 
 function isBoardMode(value: ViewMode): value is 'sheet' | 'lanes' {
   return value === 'sheet' || value === 'lanes'
+}
+async function confirmDiscardEditor(
+  message = '原理图绘制有未保存的改动，离开后这些改动会丢失。'
+): Promise<boolean> {
+  if (!editorDirty.value) return true
+  try {
+    await ElMessageBox.confirm(message, '未保存的图纸', {
+      confirmButtonText: '放弃改动并离开',
+      cancelButtonText: '留在这里',
+      type: 'warning'
+    })
+    editorDirty.value = false
+    return true
+  } catch {
+    return false
+  }
 }
 /** A3 / 泳道工作台只吃这两种视图；器件原理图 / 功能接口图不是画板模式。 */
 const boardView = computed<'sheet' | 'lanes'>(() => (mode.value === 'lanes' ? 'lanes' : 'sheet'))
@@ -195,6 +219,9 @@ const scopeNote = computed(() => {
   if (section.value === 'schematic' && mode.value === 'functional') {
     return '功能接口级原理图：按网络分页，只表达端口 / 网络连接，不画器件内部电路；物理分支与段长看「线束图」，单插头孔位接线看「接线图」'
   }
+  if (section.value === 'schematic' && mode.value === 'draw') {
+    return '原理图绘制模式：手工放置符号、连线 / 连接点、加网络标签，结构检查后预览并回写器件与显式逻辑导线；第一版不生成物理线束数据'
+  }
   return VIEW_SCOPE_NOTES[section.value]
 })
 const hintText = computed(() => {
@@ -209,6 +236,9 @@ const hintText = computed(() => {
   }
   if (mode.value === 'device') {
     return '只读视图 · 器件功能端口并网：电源 / 保险丝 / 开关 / 继电器 / 负载按端口连线，点网络标号高亮相关连接'
+  }
+  if (mode.value === 'draw') {
+    return '编辑视图 · 点引脚连线，R 旋转 / M 镜像 / Delete 删除 / Ctrl+Z 撤销 / Ctrl+S 保存'
   }
   return mode.value === 'functional'
     ? '只读视图 · 功能接口级分页（电源 / 搭铁 / 功能模块 / 针脚表），点网络标号高亮、点 →Pn 跳页'
@@ -236,7 +266,12 @@ const androidMoreActions = computed<ToolbarAction[]>(() => {
       run: () => back()
     })
   }
-  if ((section.value === 'schematic' || section.value === 'wire') && !props.standalone && allowMultiWindow.value) {
+  if (
+    (section.value === 'schematic' || section.value === 'wire') &&
+    !(section.value === 'schematic' && mode.value === 'draw') &&
+    !props.standalone &&
+    allowMultiWindow.value
+  ) {
     list.push({ key: 'window', label: '独立窗口', run: () => void openInWindow() })
   }
   return list
@@ -381,6 +416,10 @@ async function boot(): Promise<void> {
  */
 async function openInWindow(): Promise<void> {
   if (props.standalone || !allowMultiWindow.value) return
+  if (section.value === 'schematic' && mode.value === 'draw') {
+    toastError('原理图绘制模式暂不支持独立窗口，先切到 A3 图纸再开独立窗口', '打开原理图窗口')
+    return
+  }
   const project = harnessProject()
   if (project === '') {
     toastError('还没有选中项目：先在标题栏选一个项目', '打开原理图窗口')
@@ -409,7 +448,7 @@ function ensureSchematic(): void {
   if (section.value === 'wire') {
     if (!doc.value) void load(id)
     if (!searchEntries.value.length) void loadIndex(id)
-  } else if (section.value === 'schematic' && !board.value) {
+  } else if (section.value === 'schematic' && mode.value !== 'draw' && !board.value) {
     void loadBoard(id)
   }
 }
@@ -429,6 +468,9 @@ async function setSection(next: Section): Promise<void> {
     if (!(await confirmDiscardBoard())) return
     boardDirty.value = false
   }
+  if (section.value === 'schematic' && mode.value === 'draw' && editorDirty.value) {
+    if (!(await confirmDiscardEditor())) return
+  }
   section.value = next
   androidDrawer.value = ''
   androidMoreOpen.value = false
@@ -443,6 +485,9 @@ async function setMode(next: ViewMode): Promise<void> {
   if (leavingBoard && boardDirty.value) {
     if (!(await confirmDiscardBoard())) return
     boardDirty.value = false
+  }
+  if (mode.value === 'draw' && next !== 'draw' && editorDirty.value) {
+    if (!(await confirmDiscardEditor())) return
   }
   mode.value = next
   androidDrawer.value = ''
@@ -506,6 +551,8 @@ async function reloadCurrent(): Promise<void> {
   if (section.value === 'wire') {
     void loadIndex(harnessId.value)
     void load(harnessId.value, connectorId.value, { keepHistory: true, preserve: true })
+  } else if (section.value === 'schematic' && mode.value === 'draw') {
+    editorKey.value += 1
   } else {
     void loadBoard(harnessId.value)
   }
@@ -516,6 +563,10 @@ async function refresh(): Promise<void> {
     const ok = await confirmDiscardBoard('刷新会重新读取已保存的版面，未保存的版面改动会丢失。')
     if (!ok) return
     boardDirty.value = false
+  }
+  if (section.value === 'schematic' && mode.value === 'draw' && editorDirty.value) {
+    const ok = await confirmDiscardEditor('刷新会重新读取已保存的图纸，未保存的改动会丢失。')
+    if (!ok) return
   }
   await reloadCurrent()
 }
@@ -605,6 +656,9 @@ async function onSaveLayout(layout: SchematicBoardLayout): Promise<void> {
 }
 
 async function boardLeaveGuard(): Promise<boolean> {
+  if (section.value === 'schematic' && mode.value === 'draw' && editorDirty.value) {
+    return confirmDiscardEditor()
+  }
   if (!boardDirty.value) return true
   const ok = await confirmDiscardBoard()
   if (ok) boardDirty.value = false
@@ -737,7 +791,7 @@ watch(
         />
       </el-select>
       <el-button
-        v-if="(section === 'schematic' || section === 'wire') && !standalone && allowMultiWindow && !android"
+        v-if="(section === 'schematic' || section === 'wire') && !(section === 'schematic' && mode === 'draw') && !standalone && allowMultiWindow && !android"
         size="small"
         title="在单独一个窗口里打开当前图（可拖到副屏，主窗口继续填数据）"
         @click="openInWindow"
@@ -784,7 +838,7 @@ watch(
 
     <p v-show="!app.boardFullscreen" class="scope-note" role="note">{{ scopeNote }}</p>
 
-    <p v-if="!harnesses.length && !busy && !boardBusy" class="empty">
+    <p v-if="!harnesses.length && !busy && !boardBusy && !(section === 'schematic' && mode === 'draw')" class="empty">
       还没有线束。先去「线束清单」建一条，再把导线录进去。
     </p>
 
@@ -897,6 +951,15 @@ watch(
           v-else-if="mode === 'functional' && electrical"
           :model="electrical"
           :meta="drawingMeta"
+        />
+
+        <SchematicEditorWorkbench
+          v-else-if="mode === 'draw'"
+          :key="editorKey"
+          :harness-id="harnessId"
+          :harnesses="harnesses"
+          :fullscreen="app.boardFullscreen"
+          @dirty-change="editorDirty = $event"
         />
 
         <SchematicBoardWorkbench
