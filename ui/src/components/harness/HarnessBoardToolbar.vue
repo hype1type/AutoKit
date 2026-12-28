@@ -9,6 +9,7 @@ import AppSelect from '../common/AppSelect.vue'
 import { computed, ref } from 'vue'
 
 import { isAndroidClient } from '../../ui/platform'
+import type { HarnessViewMode } from '../../ui/harnessBoard/harnessViewMode'
 import HigIcon from '../common/HigIcon.vue'
 
 type WireMode = 'faint' | 'hide' | 'solo'
@@ -60,6 +61,7 @@ const emit = defineEmits<{
 const wireMode = defineModel<WireMode>('wireMode', { required: true })
 const showPinLabels = defineModel<boolean>('showPinLabels', { required: true })
 const linkStyle = defineModel<'elbow' | 'diagonal'>('linkStyle', { required: true })
+const viewMode = defineModel<HarnessViewMode>('viewMode', { required: true })
 const onlyPath = defineModel<boolean>('onlyPath', { required: true })
 const marqueeMode = defineModel<boolean>('marqueeMode', { required: true })
 const showRulers = defineModel<boolean>('showRulers', { required: true })
@@ -141,6 +143,15 @@ const moreGroups = computed<MoreGroup[]>(() => {
     title: '显示与编辑',
     items: [
       {
+        key: 'view-mode',
+        label: viewMode.value === 'bundle' ? '切换到原理图视图' : '切换到束线图视图',
+        icon: 'refresh',
+        active: viewMode.value === 'bundle',
+        run: () => {
+          viewMode.value = viewMode.value === 'bundle' ? 'schematic' : 'bundle'
+        }
+      },
+      {
         key: 'link-style',
         label: linkStyle.value === 'diagonal' ? '切换：折线走线' : '切换：斜线走线',
         icon: 'refresh',
@@ -185,6 +196,14 @@ function runMore(item: MoreItem): void {
       <div class="hb-float-center glass">
         <div class="hb-seg" role="group" aria-label="线束图模式">
           <button
+            type="button"
+            class="hb-seg-btn"
+            :class="{ on: viewMode === 'bundle' }"
+            title="切换视图：原理图式线束图（全孔位表 + 端子线）/ 束线图（接插件简图 + 束线）"
+            @click="viewMode = viewMode === 'schematic' ? 'bundle' : 'schematic'"
+          >{{ viewMode === 'bundle' ? '束线图' : '原理图' }}</button>
+          <button
+            v-if="viewMode === 'schematic'"
             type="button"
             class="hb-seg-btn"
             :class="{ on: showPinLabels }"
@@ -378,7 +397,28 @@ function runMore(item: MoreItem): void {
       取消追踪
     </button>
 
+    <span class="tb-view-seg" role="group" aria-label="线束图视图">
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ active: viewMode === 'schematic' }"
+        title="原理图视图：接插件全孔位表 + 端子线 + 单线追踪"
+        @click="viewMode = 'schematic'"
+      >
+        原理图
+      </button>
+      <button
+        type="button"
+        class="tb-btn"
+        :class="{ active: viewMode === 'bundle' }"
+        title="束线图视图：接插件简图 + 束线主干 / 分支（不画端子线）"
+        @click="viewMode = 'bundle'"
+      >
+        束线图
+      </button>
+    </span>
     <button
+      v-if="viewMode === 'schematic'"
       type="button"
       class="tb-btn"
       :class="{ active: showPinLabels }"
@@ -503,6 +543,10 @@ function runMore(item: MoreItem): void {
   font-size: var(--font-size-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.tb-view-seg {
+  display: inline-flex;
+  gap: 2px;
 }
 .tb-btn {
   height: 26px;

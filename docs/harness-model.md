@@ -604,7 +604,8 @@ carre/data/harness/
 | 命令 | `commands/harness.rs` 的 `wire_doc` / `save_wires` / `restore_wires` | 先补 id 与线号，再校验；恢复本身也留一份快照 |
 | 前端 | `ui/src/ui/harnessWire.ts` | 端点拼接、候选（**只有已用孔**）、即时问题与统计（纯函数） |
 | 前端 | `ui/src/components/harness/BundlePortEditor.vue` / `ui/src/ui/harnessBoard/bundlePorts.ts` | 线束图图纸层出线口：接插件默认一个、可新增多个；只保存图纸连到分支点 / 并接点的绘制关系，不进孔位表与导线模型 |
-| 前端 | `ui/src/ui/harnessBoard/schematicModel.ts` | 原理图式线束图布局与绘制：出线口 / 图纸连线、位置覆盖、四向出线方向与走线避障 |
+| 前端 | `ui/src/ui/harnessBoard/harnessViewMode.ts` | 线束图视图偏好：`schematic` 原理图视图 / `bundle` 束线图视图，仅存 `localStorage`，不写版面数据 |
+| 前端 | `ui/src/ui/harnessBoard/schematicModel.ts` | 线束图布局与绘制（双视图共用走向树与版面）：出线口 / 图纸连线、位置覆盖、四向出线方向与走线避障；束线图用紧凑接插件简图与边中点端口 |
 | 前端 | `composables/useWireTable.ts` | 导线草稿 + 撤销重做（内存，100 步） |
 | 前端 | `components/harness/WireTable.vue` | 导线表：端点下拉、就地改、撤销 / 历史 / 保存 |
 | 前端 | `components/harness/ProgressPanel.vue` | 完成度面板（纯展示，孔位 + 导线两段） |

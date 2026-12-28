@@ -1,8 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const renderMock = vi.hoisted(() =>
-  vi.fn(async (board: { bundlePorts: unknown[] }) => `<svg data-ports="${board.bundlePorts.length}"></svg>`)
+  vi.fn(
+    async (
+      board: { bundlePorts: unknown[]; viewMode?: string },
+      _meta?: unknown,
+      _title?: unknown,
+      _subtitle?: unknown
+    ) => `<svg data-ports="${board.bundlePorts.length}"></svg>`
+  )
 )
 
 vi.mock('../src/api/harness', () => ({
@@ -102,6 +109,11 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 import HarnessSheet from '../src/components/harness/HarnessSheet.vue'
 
 describe('线束出图读取版面出线口', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    renderMock.mockClear()
+  })
+
   it('出图构建线束图时传入已保存的 bundlePorts', async () => {
     const wrapper = mount(HarnessSheet, { props: { harnessId: 'h-1' } })
     await flushPromises()
@@ -112,5 +124,35 @@ describe('线束出图读取版面出线口', () => {
     expect(board.bundlePorts.map((port) => port.id)).toEqual(['port-c-1', 'port-c-1-2'])
     expect(board.bundlePorts[1]).toMatchObject({ name: '右侧出线', side: 'right', offset: 20 })
     expect(wrapper.find('.sheet-frame').attributes('srcdoc')).toContain('data-ports="2"')
+  })
+
+  it('出图页可切换原理图 / 束线图，并用缓存数据按当前视图重建图纸', async () => {
+    const wrapper = mount(HarnessSheet, { props: { harnessId: 'h-1' } })
+    await flushPromises()
+    expect(renderMock).toHaveBeenCalledTimes(1)
+    expect((renderMock.mock.calls[0][0] as { viewMode: string }).viewMode).toBe('schematic')
+
+    const bundleBtn = wrapper.findAll('button').find((b) => b.text() === '束线图')!
+    expect(bundleBtn.exists()).toBe(true)
+    await bundleBtn.trigger('click')
+    await flushPromises()
+    expect(renderMock).toHaveBeenCalledTimes(2)
+    const board = renderMock.mock.calls[1][0] as {
+      viewMode: string
+      bundlePorts: { id: string }[]
+    }
+    expect(board.viewMode).toBe('bundle')
+    // 视图切换不丢版面出线口，也不重新请求数据（mock 的 loadHarness 只应调一次）
+    expect(board.bundlePorts.map((port) => port.id)).toEqual(['port-c-1', 'port-c-1-2'])
+    expect(String(renderMock.mock.calls[1][3])).toContain('束线图')
+    expect(localStorage.getItem('carre-harness-view-mode')).toBe('bundle')
+    expect(wrapper.find('.view-seg button.on').text()).toBe('束线图')
+
+    const schematicBtn = wrapper.findAll('button').find((b) => b.text() === '原理图')!
+    await schematicBtn.trigger('click')
+    await flushPromises()
+    expect(renderMock).toHaveBeenCalledTimes(3)
+    expect((renderMock.mock.calls[2][0] as { viewMode: string }).viewMode).toBe('schematic')
+    expect(String(renderMock.mock.calls[2][3])).toContain('原理图线束图')
   })
 })

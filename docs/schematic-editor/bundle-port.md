@@ -68,4 +68,5 @@
 - **存储边界**：出线口与连线保存在 `harness-board-layout-v2:<线束 id>` 的 `ui_extra` 版面数据里（`bundlePorts` 字段）；「重置版面」会一起清空。默认口没有改名 / 连线时不落盘，只有定制过才写记录。
 - **渲染范围**：工作台画板与「出图」文档都读取同一份版面 `bundlePorts`，所以导出的图纸 / SVG / PNG 会带上已保存的出线口与图纸连线；只画当前视图里的接插件和分支点 / 并接点，单线追踪时隐藏出线口与连线，避免干扰单线阅读。指向当前视图外或已删除分支点 / 并接点的连线仍保留在版面数据里（检查器里标注「当前视图外或已删除」并可手动移除），不会因切换视图编辑时误丢。点击出线口等同于选中所属接插件。
 - **一期边界**：额外出线口目前按「所在边 + 沿边偏移（px）」定位，不提供自由拖拽到任意坐标；默认口继续跟随接插件出线方向。仍不把出线口放进「节点」模块，也不参与电气连接。
+- **双视图兼容**：原理图视图里默认口位于端子汇总线外侧；束线图视图里默认口直接贴接插件简图边缘中点。两种视图共用同一份 `bundlePorts` 与图纸连线，切换视图不改写版面数据（见 `harness-view-mode.md`）。
 - **实现落点**：`ui/src/ui/harnessBoard/bundlePorts.ts`（纯函数与归一化）、`ui/src/ui/harnessBoard/schematicModel.ts`（模型与绘制路径）、`ui/src/components/harness/BundlePortEditor.vue`（检查器编辑）、`HarnessSchematicLayer.vue`（绘制）、`HarnessBoardWorkbench.vue`（版面读写）；对应测试 `ui/tests/bundlePort.test.ts` 等。

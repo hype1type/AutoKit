@@ -55,7 +55,7 @@ const box = computed(() => ({
     </g>
 
     <g :transform="`translate(${-frame.x1} ${-frame.y1})`">
-      <HarnessSchematicLayer :board="board" :frame="frame" :dark="false" />
+      <HarnessSchematicLayer :board="board" :frame="frame" :dark="false" :view-mode="board.viewMode" />
     </g>
   </svg>
 </template>
