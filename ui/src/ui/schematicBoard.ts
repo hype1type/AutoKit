@@ -16,7 +16,7 @@ import type {
 
 import type { ElectricalModel, NetKind } from './electricalModel'
 import { buildElectricalModel } from './electricalModel'
-import { functionalBlockHeight, functionalProblems } from './deviceFunctional'
+import { functionalBlockHeight, functionalProblems, groundPortId } from './deviceFunctional'
 import { parsePortRef } from './powerPorts'
 import { resolveDeviceSymbol } from './deviceSymbols'
 import { countSplicePorts, spliceBusHeight, type SplicePortCounts } from './schematicBoardSplice'
@@ -371,10 +371,15 @@ export function buildBoardModel(input: BoardInput): BoardModel {
   }
   for (const device of devices) {
     const fn = device.functional
-    if (fn?.kind !== 'fuse') continue
-    const fuseId = (fn.fuseId ?? '').trim()
-    if (!fuseId || !fuseMap.has(fuseId) || !boardDeviceIds.has(device.id)) continue
-    addUnique(fuseRefs, fuseId)
+    if (fn?.kind === 'fuse') {
+      const fuseId = (fn.fuseId ?? '').trim()
+      if (!fuseId || !fuseMap.has(fuseId) || !boardDeviceIds.has(device.id)) continue
+      addUnique(fuseRefs, fuseId)
+    } else if (fn?.kind === 'ground') {
+      const groundId = (fn.groundId ?? '').trim()
+      if (!groundId || !groundMap.has(groundId) || !boardDeviceIds.has(device.id)) continue
+      addUnique(groundRefs, groundId)
+    }
   }
 
   // 2.2：按器件汇总「功能端口 → 接插件孔位」，让功能回路块能标出每个端口接到哪。
@@ -663,6 +668,12 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       const hit = nodeMap.get(fuseKey(fuseId))
       if (hit) return { nodeKey: hit.key }
     }
+    if (fn.kind === 'ground' && portId === groundPortId(fn)) {
+      const groundId = (fn.groundId ?? '').trim()
+      if (!groundId) return null
+      const hit = nodeMap.get(groundKey(groundId))
+      if (hit) return { nodeKey: hit.key }
+    }
     return null
   }
   const missingEndpointHint = (side: string, deviceId: string, portId: string): string => {
@@ -674,7 +685,12 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       if (!fuseId) return `${side}保险丝器件 ${tag} 还没绑定电源页保险丝（未绑定仅算原理图示意）`
       if (!fuseMap.has(fuseId)) return `${side}保险丝器件 ${tag} 绑定的保险丝已不存在`
     }
-    return `${side} ${tag}.${portId || '?'} 没有绑定本束可画的接插件孔 / 保险丝节点`
+    if (fn?.kind === 'ground' && portId === groundPortId(fn)) {
+      const groundId = (fn.groundId ?? '').trim()
+      if (!groundId) return `${side}搭铁点器件 ${tag} 还没绑定电源页接地点（未绑定仅算原理图示意）`
+      if (!groundMap.has(groundId)) return `${side}搭铁点器件 ${tag} 绑定的接地点已不存在`
+    }
+    return `${side} ${tag}.${portId || '?'} 没有绑定本束可画的接插件孔 / 保险丝 / 搭铁点节点`
   }
   for (const wire of logicalWires) {
     const from = logicalEnd(wire.fromDevice, wire.fromPort)
@@ -776,8 +792,13 @@ export function buildBoardModel(input: BoardInput): BoardModel {
       })
     }
     const bound = boundPorts.get(device.id) ?? new Set<string>()
+    const groundId = functional.kind === 'ground' ? (functional.groundId ?? '').trim() : ''
+    const groundFallback =
+      functional.kind === 'ground' && !!groundId && groundMap.has(groundId)
+      ? groundPortId(functional)
+      : ''
     for (const port of functional.ports ?? []) {
-      if (bound.has(port.id)) continue
+      if (bound.has(port.id) || port.id === groundFallback) continue
       issues.push({
         id: `func:${device.id}:port:${port.id}`,
         severity: 'warn',

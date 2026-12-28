@@ -119,3 +119,166 @@ pub fn next_logical_wire_id<'a>(existing: impl IntoIterator<Item = &'a str>) -> 
     }
     format!("lw-{:04}", max + 1)
 }
+/// 器件页「端口连接」里的一行非物理连接：显式逻辑导线，或电源上游端口引用。
+///
+/// 物理孔位绑定仍然走 `DeviceBinding`（孔位表是唯一权威来源）；这里把
+/// 逻辑导线、保险丝/配电盒上游端口这些「不算孔位但确实是连接」的关系单独列出，
+/// 不硬塞进孔位绑定字段，界面上可以明确标注来源。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeviceLink {
+    pub port: String,
+    /// `logical`（显式逻辑导线） / `upstream`（保险丝或配电盒上游端口）。
+    pub source: String,
+    /// `out`（本器件端口出发） / `in`（进入本器件端口）。
+    pub direction: String,
+    /// 逻辑导线编号，或保险丝编号 / 配电盒馈电代号。
+    pub code: String,
+    pub peer_device: String,
+    pub peer_device_label: String,
+    pub peer_port: String,
+    /// 直接显示的目标：`BT1.B+` / `保险丝 F01` / `配电盒 IP-1`。
+    pub target: String,
+    pub remark: String,
+}
+
+fn device_display_label(devices: &[Device], id: &str) -> String {
+    devices
+        .iter()
+        .find(|item| item.id == id)
+        .map(|item| {
+            if item.tag.trim().is_empty() {
+                item.id.clone()
+            } else {
+                item.tag.trim().to_string()
+            }
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// 汇总一台器件的逻辑连接（显式逻辑导线 + 电源上游端口引用）。
+pub fn device_links(
+    device: &Device,
+    devices: &[Device],
+    wires: &[LogicalWire],
+    fuses: &[super::types::Fuse],
+    grounds: &[super::types::GroundPoint],
+    boxes: &[super::functional::DistributionBox],
+) -> Vec<DeviceLink> {
+    let mut out = Vec::new();
+    let id = device.id.as_str();
+    for wire in wires {
+        if wire.from_device == id {
+            out.push(DeviceLink {
+                port: wire.from_port.clone(),
+                source: "logical".to_string(),
+                direction: "out".to_string(),
+                code: wire.label(),
+                peer_device: wire.to_device.clone(),
+                peer_device_label: device_display_label(devices, &wire.to_device),
+                peer_port: wire.to_port.clone(),
+                target: format!(
+                    "{}.{}",
+                    device_display_label(devices, &wire.to_device),
+                    wire.to_port
+                ),
+                remark: wire.remark.clone(),
+            });
+        }
+        if wire.to_device == id {
+            out.push(DeviceLink {
+                port: wire.to_port.clone(),
+                source: "logical".to_string(),
+                direction: "in".to_string(),
+                code: wire.label(),
+                peer_device: wire.from_device.clone(),
+                peer_device_label: device_display_label(devices, &wire.from_device),
+                peer_port: wire.from_port.clone(),
+                target: format!(
+                    "{}.{}",
+                    device_display_label(devices, &wire.from_device),
+                    wire.from_port
+                ),
+                remark: wire.remark.clone(),
+            });
+        }
+    }
+    let mut seen_upstream = std::collections::BTreeSet::new();
+    if device.functional.kind.trim() == "ground" {
+        let ground_id = device.functional.ground_id.trim();
+        if !ground_id.is_empty() {
+            if let Some(ground) = grounds.iter().find(|item| item.id == ground_id) {
+                let port = device
+                    .functional
+                    .ports
+                    .iter()
+                    .find(|item| item.role.trim() == "ground")
+                    .or_else(|| device.functional.ports.first())
+                    .map(|item| item.id.clone())
+                    .unwrap_or_else(|| "GND".to_string());
+                out.push(DeviceLink {
+                    port,
+                    source: "ground".to_string(),
+                    direction: "out".to_string(),
+                    code: super::power::ground_label(ground),
+                    peer_device: String::new(),
+                    peer_device_label: String::new(),
+                    peer_port: String::new(),
+                    target: format!("接地点 {}", super::power::ground_label(ground)),
+                    remark: "器件功能绑定的物理搭铁点".to_string(),
+                });
+            }
+        }
+    }
+    let mut add_upstream = |raw: &str, target: String, code: String, remark: String| {
+        let Some((device_id, port_id)) = super::functional::split_port_ref(raw) else {
+            return;
+        };
+        if device_id != id {
+            return;
+        }
+        if !seen_upstream.insert(format!("{port_id}|{target}")) {
+            return;
+        }
+        out.push(DeviceLink {
+            port: port_id.to_string(),
+            source: "upstream".to_string(),
+            direction: "out".to_string(),
+            code,
+            peer_device: String::new(),
+            peer_device_label: String::new(),
+            peer_port: String::new(),
+            target,
+            remark,
+        });
+    };
+    for fuse in fuses {
+        let fuse_code = super::power::fuse_label(fuse);
+        add_upstream(
+            &fuse.upstream_port,
+            format!("保险丝 {fuse_code}"),
+            fuse_code.clone(),
+            "保险丝上游端口".to_string(),
+        );
+        if let Some(feed) = super::functional::resolve_fuse_feed(fuse, boxes) {
+            let box_label = boxes
+                .iter()
+                .find(|item| item.id == fuse.box_id.trim())
+                .map(|item| {
+                    if item.code.trim().is_empty() {
+                        item.id.clone()
+                    } else {
+                        item.code.trim().to_string()
+                    }
+                })
+                .unwrap_or_else(|| fuse.box_id.clone());
+            add_upstream(
+                &feed.upstream_port,
+                format!("配电盒 {box_label}"),
+                feed.code.clone(),
+                "配电盒馈电上游端口".to_string(),
+            );
+        }
+    }
+    out
+}

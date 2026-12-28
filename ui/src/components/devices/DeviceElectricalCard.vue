@@ -21,7 +21,7 @@ const cells = computed(() => buildElectricalCells(props.info, props.location, pr
   <section class="section-card electrical-card">
     <div class="section-head">
       <b>电气信息</b>
-      <span class="note">由端口绑定 · 保险丝 · 接地点 · 信号名自动推导</span>
+      <span class="note">由端口绑定 · 逻辑连接 · 保险丝 · 接地点 · 信号名自动推导</span>
       <span class="push"><span class="pill accent">自动</span></span>
     </div>
     <div class="rows">

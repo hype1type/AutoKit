@@ -415,7 +415,7 @@ fn plan_wires(
                     .any(|node| node.id == member.node_id && !node.is_ground())
             }) {
                 preview.warnings.push(format!(
-                    "网络 {} 连接到搭铁符号：第一版只保留图纸标注，不生成物理搭铁数据",
+                    "网络 {} 连接到搭铁符号：保留图纸符号；需要物理搭铁点请在器件页新建「搭铁点」功能器件并绑定电源页接地点",
                     net.name
                 ));
             }

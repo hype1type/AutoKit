@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { listCustomSymbols } from '../../api/symbols'
-import { harnessProject, type HarnessRow } from '../../api/harness'
+import { harnessProject, listDevices, type HarnessRow } from '../../api/harness'
 import {
   applySchematicWriteback,
   deleteSchematicPage,
@@ -59,6 +59,8 @@ const emit = defineEmits<{ 'dirty-change': [dirty: boolean] }>()
 const mobile = isAndroidClient()
 const pages = ref<SchematicPageSummary[]>([])
 const customSymbols = ref<SymbolDef[]>([])
+/** 项目已有器件位号：新建原理图节点时按「前缀 + 项目最大流水号」避让，避免回写撞号。 */
+const deviceTags = ref<string[]>([])
 const current = ref<SchematicPage | null>(null)
 const selection = ref<EditorSelection | null>(null)
 const tool = ref<'select' | 'wire' | 'junction'>('select')
@@ -269,7 +271,7 @@ function placeSymbol(symbolId: string, x?: number, y?: number): void {
     : { x, y }
   let created = ''
   commit((target) => {
-    const node = createNodeFromSymbol(target, symbol, center.x, center.y)
+    const node = createNodeFromSymbol(target, symbol, center.x, center.y, deviceTags.value)
     target.nodes.push(node)
     created = node.id
   })
@@ -496,9 +498,15 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('beforeunload', onBeforeUnload)
   try {
-    customSymbols.value = (await listCustomSymbols().catch(() => [])) as SymbolDef[]
+    const [custom, devices] = await Promise.all([
+      listCustomSymbols().catch(() => []),
+      listDevices().catch(() => [])
+    ])
+    customSymbols.value = custom as SymbolDef[]
+    deviceTags.value = (devices ?? []).map((item) => item.tag).filter(Boolean)
   } catch {
     customSymbols.value = []
+    deviceTags.value = []
   }
   try {
     await refreshPages()

@@ -25,7 +25,10 @@ export function formatGauge(value: number | null | undefined): string {
 function supplyLine(
   supply: NonNullable<DeviceElectricalInfo['supplies']>[number]
 ): string {
-  const path = `${supply.port} → ${supply.connectorCode}.${supply.pin}`
+  const path =
+    supply.connectorCode || supply.pin
+      ? `${supply.port} → ${supply.connectorCode}.${supply.pin}`
+      : supply.port
   const parts = [path]
   if (supply.source) parts.push(`来自 ${supply.source}`)
   const box = [supply.boxCode, supply.slot ? `槽 ${supply.slot}` : '']
@@ -98,9 +101,9 @@ export function buildElectricalCells(
       value: info.supplies.length === 1 ? top.mode || '已配置保险丝' : `${modes[0] || '多路供电'} 等 ${info.supplies.length} 路`,
       lines: info.supplies.map((item) => {
         const fuse = item.fuseRatingMa != null ? `${item.fuseCode} ${formatAmp(item.fuseRatingMa)}` : item.fuseCode
-        return `${item.mode || '上游未指定'} · ${fuse} · ${supplyLine(item)}`
+        return [item.mode || '上游未指定', fuse, supplyLine(item)].filter(Boolean).join(' · ')
       }),
-      hint: '由供电端口绑定 → 孔位保险丝 → 配电盒馈电推导',
+      hint: '由供电端口绑定 / 逻辑连接 → 孔位保险丝 → 配电盒馈电推导',
       tone: 'ok'
     })
   } else if (info.drivenByPeer) {
@@ -158,11 +161,18 @@ export function buildElectricalCells(
       key: 'ground',
       label: '接地位置',
       value,
-      lines: info.grounds.map(
-        (item) =>
-          `${[item.groundCode, item.place].filter(Boolean).join(' · ')} · ${item.port} → ${item.connectorCode}.${item.pin}`
-      ),
-      hint: '由接地端口绑定 → 孔位接地点推导',
+      lines: info.grounds.map((item) => {
+        const label = [item.groundCode, item.place].filter(Boolean).join(' · ')
+        if (item.connectorCode || item.pin) {
+          return `${label} · ${item.port} → ${item.connectorCode}.${item.pin}`
+        }
+        return item.kind === '逻辑连接'
+          ? `${item.port} 逻辑连接 ${item.groundCode}`
+          : `${label} · 由器件功能绑定接地点`
+      }),
+      hint: info.grounds.some((item) => !item.connectorCode && !item.pin)
+        ? '由器件功能绑定接地点 / 接地孔推导'
+        : '由接地端口绑定 → 孔位接地点推导',
       tone: 'ok'
     })
   } else {
@@ -171,7 +181,9 @@ export function buildElectricalCells(
       label: '接地位置',
       value: '未配置',
       lines: [],
-      hint: info.notes.find((item) => item.includes('接地')) ?? '绑定接地孔并指定接地点后显示',
+      hint:
+        info.notes.find((item) => item.includes('接地') || item.includes('搭铁')) ??
+        '绑定接地孔并指定接地点后显示',
       tone: 'muted'
     })
   }

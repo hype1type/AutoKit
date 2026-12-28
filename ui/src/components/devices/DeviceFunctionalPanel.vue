@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import { Delete, Plus } from '@element-plus/icons-vue'
 
-import type { BoxRow, DeviceFunctional, FunctionalPort, FuseRow } from '../../api/harness'
+import type { BoxRow, DeviceFunctional, FunctionalPort, FuseRow, GroundRow } from '../../api/harness'
 import {
   FUNCTIONAL_KINDS,
   PORT_ROLES,
@@ -34,6 +34,10 @@ const props = defineProps<{
   fuses?: FuseRow[]
   /** 已被其他器件绑定的保险丝：fuseId → 占用它的器件 id。 */
   fuseOwners?: Record<string, string>
+  /** 当前项目电源分配里的接地点（`ground` 绑定下拉用）。 */
+  grounds?: GroundRow[]
+  /** 已被其他器件绑定的接地点：groundId → 占用它的器件 id。 */
+  groundOwners?: Record<string, string>
   /** 当前器件 id（新器件为空）；自己的绑定可选，别人占用的禁用。 */
   deviceId?: string
 }>()
@@ -99,6 +103,31 @@ function syncFuseId(next: string): void {
   commit(copy)
 }
 
+const groundOptions = computed(() => props.grounds ?? [])
+const currentGroundId = computed(() => (value.value.groundId ?? '').trim())
+const currentGround = computed(
+  () => groundOptions.value.find((ground) => ground.id === currentGroundId.value) ?? null
+)
+const groundMissing = computed(() => !!currentGroundId.value && !currentGround.value)
+
+function groundLabel(ground: GroundRow): string {
+  const code = (ground.code || ground.id).trim()
+  const where = (ground.place ?? '').trim()
+  const kind = (ground.kind ?? '').trim()
+  return [code, kind, where].filter(Boolean).join(' · ')
+}
+
+function groundDisabled(ground: GroundRow): boolean {
+  const owner = (props.groundOwners ?? {})[ground.id]
+  return !!owner && owner !== (props.deviceId ?? '')
+}
+
+function syncGroundId(next: string): void {
+  const copy = cloneFunctional(value.value)
+  copy.groundId = (next ?? '').trim()
+  commit(copy)
+}
+
 const value = computed<DeviceFunctional>(() => props.modelValue ?? emptyFunctional())
 const problems = computed(() => functionalProblems(value.value))
 const kindLabel = computed(
@@ -113,6 +142,8 @@ const simpleHint = computed(() => {
       return '配电盒本体在「电源分配 / 接地」页建盒体并挂槽位；这里只声明对外端口。'
     case 'fuse':
       return '这里声明输入 / 输出端；额定电流、所属配电盒与槽位在「电源分配 / 接地」页维护。'
+    case 'ground':
+      return '搭铁点与保险丝同级建模：声明搭铁端口，并绑定电源页里的物理接地点；也可留空仅作原理图示意。'
     case 'load':
       return '声明供电输入与回路 / 搭铁端；具体额定功率或电流可在备注里补充。'
     case 'motor':
@@ -563,6 +594,50 @@ function syncPair(positionIndex: number, pairIndex: number, side: 0 | 1, next: s
           <span v-if="currentFuse.kind" class="fuse-chip">{{ currentFuse.kind }}</span>
           <span class="fuse-chip">{{ boundFuseBox ? `配电盒 ${boundFuseBox.code || boundFuseBox.id}${currentFuse.slot ? ` · 槽 ${currentFuse.slot}` : ''}` : currentFuse.place || '未进盒' }}</span>
           <span class="fuse-chip">上游 {{ currentFuse.upstream || (currentFuse.upstreamPort ? currentFuse.upstreamPort : '未填') }}</span>
+        </div>
+      </div>
+
+      <!-- 搭铁点：绑定电源分配页已经建好的真实接地点（一个接地点只对应一台器件） -->
+      <div v-else-if="value.kind === 'ground'" class="section-card">
+        <div class="section-head">
+          <b>绑定电源页接地点</b>
+          <span class="note">绑定后位置 / 固定形式以电源页为准；一个接地点只能绑一台搭铁器件</span>
+          <span class="push">
+            <button type="button" class="btn sm" @click="emit('open-power')">去电源页</button>
+          </span>
+        </div>
+        <div class="box-bind-row">
+          <el-select
+            :model-value="currentGroundId"
+            class="box-select"
+            clearable
+            filterable
+            placeholder="选择电源页里已建的接地点"
+            @update:model-value="syncGroundId"
+          >
+            <el-option
+              v-for="ground in groundOptions"
+              :key="ground.id"
+              :label="groundDisabled(ground) ? `${groundLabel(ground)}（已被其他器件绑定）` : groundLabel(ground)"
+              :value="ground.id"
+              :disabled="groundDisabled(ground)"
+            />
+          </el-select>
+          <span v-if="!groundOptions.length" class="box-bind-hint">
+            电源页还没有接地点：先去「电源分配 / 接地」建一个接地点，再回来绑定。
+          </span>
+          <span v-else-if="groundMissing" class="box-bind-hint warn">
+            当前绑定的接地点已经不存在，请重新选择或清空。
+          </span>
+          <span v-else-if="!currentGroundId" class="box-bind-hint">
+            未绑定：仅原理图示意，不参与物理搭铁汇总，也不会在器件电气信息里显示接地位置。
+          </span>
+        </div>
+        <div v-if="currentGround" class="fuse-bind-detail">
+          <span class="fuse-chip">编号 {{ currentGround.code || currentGround.id }}</span>
+          <span v-if="currentGround.kind" class="fuse-chip">{{ currentGround.kind }}</span>
+          <span v-if="currentGround.place" class="fuse-chip">{{ currentGround.place }}</span>
+          <span v-if="currentGround.mount" class="fuse-chip">{{ currentGround.mount }}</span>
         </div>
       </div>
 

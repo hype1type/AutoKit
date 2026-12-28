@@ -7,10 +7,11 @@
 import type {
   DeviceBindingRow,
   DeviceFunctional,
+  DeviceLinkRow,
   FunctionalPort,
   MateRow
 } from '../api/harness'
-import { PORT_ROLES } from './deviceFunctional'
+import { PORT_ROLES, groundPortId } from './deviceFunctional'
 import { WIRE_COLOR_CODES } from './harnessWire'
 
 export interface DevicePinRow {
@@ -18,7 +19,10 @@ export interface DevicePinRow {
   roleText: string
   /** 该端口在孔位表里绑定的全部孔（一个端口可并多个孔）。 */
   bindings: DeviceBindingRow[]
+  /** 逻辑连接：显式逻辑导线、电源上游端口、功能绑定的接地点。 */
+  links: DeviceLinkRow[]
   primary: DeviceBindingRow | null
+  /** 有物理孔位绑定或逻辑连接即为已连接。 */
   bound: boolean
   extraCount: number
 }
@@ -33,20 +37,53 @@ export function roleLabel(role: string): string {
 
 export function buildPinRows(
   functional: DeviceFunctional | undefined,
-  bindings: DeviceBindingRow[] | undefined
+  bindings: DeviceBindingRow[] | undefined,
+  links: DeviceLinkRow[] | undefined = []
 ): DevicePinRow[] {
   const list = bindings ?? []
+  const linkList = links ?? []
+  const groundBound = (functional?.kind ?? '').trim() === 'ground' && !!groundPortId(functional)
+  const groundPort = groundBound ? groundPortId(functional) : ''
   return (functional?.ports ?? []).map((port) => {
     const matched = list.filter((item) => item.port === port.id)
+    const matchedLinks = linkList.filter((item) => item.port === port.id)
     return {
       port,
       roleText: roleLabel(port.role),
       bindings: matched,
+      links: matchedLinks,
       primary: matched[0] ?? null,
-      bound: matched.length > 0,
+      bound:
+        matched.length > 0 ||
+        matchedLinks.length > 0 ||
+        (groundBound && port.id === groundPort),
       extraCount: Math.max(0, matched.length - 1)
     }
   })
+}
+
+/** 逻辑连接来源的短标签。 */
+export function linkSourceLabel(source: string): string {
+  if (source === 'ground') return '搭铁点'
+  if (source === 'upstream') return '上游'
+  return '逻辑导线'
+}
+
+/** 「逻辑导线 W01 → FU1.IN」/「上游 → 保险丝 F01」/「搭铁点 → 接地点 G1」。 */
+export function linkLabel(link: DeviceLinkRow): string {
+  const arrow = link.direction === 'in' ? '←' : '→'
+  const head = link.code ? `${linkSourceLabel(link.source)} ${link.code}` : linkSourceLabel(link.source)
+  return `${head} ${arrow} ${link.target || '未命名目标'}`
+}
+
+/** 列表里的连接摘要：物理孔位优先，没有物理绑定时给逻辑连接。 */
+export function connectionSummary(row: DevicePinRow): string {
+  if (row.primary) return bindingLabel(row)
+  if (row.links.length) {
+    const first = linkLabel(row.links[0])
+    return row.links.length > 1 ? `${first} 等 ${row.links.length} 处` : first
+  }
+  return '未连接'
 }
 
 export function filterPinRows(rows: DevicePinRow[], filter: PinFilter): DevicePinRow[] {

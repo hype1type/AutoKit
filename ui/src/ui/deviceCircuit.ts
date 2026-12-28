@@ -208,6 +208,7 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
       functionalLabel: kind ? functionalKindLabel(kind) : '未定义功能',
       boxId: (fn?.boxId ?? '').trim() || undefined,
       fuseId: kind === 'fuse' ? (fn?.fuseId ?? '').trim() || undefined : undefined,
+      groundId: kind === 'ground' ? (fn?.groundId ?? '').trim() || undefined : undefined,
       ports,
       internalEdges,
       boundCount: ports.filter((port) => port.bound).length,
@@ -224,16 +225,19 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     } else if (kind !== 'fuseBox' && kind !== 'module' && definedPorts.length === 0) {
       addIssue('warn', '器件没有功能端口', `${device.tag || device.id} ${device.name} 已定义为${functionalKindLabel(kind)}，但没有配置对外端口。`, device.id)
     }
-    const unboundPorts = ports.filter((port) => !port.bound && !port.slot)
-    if (unboundPorts.length > 0) {
-      const preview = unboundPorts.slice(0, 6).map((port) => port.label).join('、')
-      const more = unboundPorts.length > 6 ? ` 等 ${unboundPorts.length} 个端口` : ''
-      addIssue(
-        'warn',
-        '端口未绑定孔位',
-        `${device.tag || device.id} ${device.name}：${preview}${more}还没有在孔位表里绑定，原理图上无法接线。`,
-        device.id
-      )
+    // 搭铁器件的「已绑定」来自功能绑定接地点（稍后解析），这里先不按孔位未绑定告警。
+    if (kind !== 'ground') {
+      const unboundPorts = ports.filter((port) => !port.bound && !port.slot)
+      if (unboundPorts.length > 0) {
+        const preview = unboundPorts.slice(0, 6).map((port) => port.label).join('、')
+        const more = unboundPorts.length > 6 ? ` 等 ${unboundPorts.length} 个端口` : ''
+        addIssue(
+          'warn',
+          '端口未绑定孔位',
+          `${device.tag || device.id} ${device.name}：${preview}${more}还没有在孔位表里绑定，原理图上无法接线。`,
+          device.id
+        )
+      }
     }
     for (const port of ports) {
       if (port.bound && !port.connected) {
@@ -569,6 +573,73 @@ export function buildDeviceCircuit(model: ElectricalModel): DeviceCircuitModel {
     }
     rail.fuseIds.push(fuse.id)
     railsMap.set(railKey, rail)
+  }
+
+  // 搭铁点器件 ↔ 电源页真实接地点绑定：与保险丝同口径，允许未绑定仅作原理图示意。
+  const groundById = new Map(model.grounds.map((ground) => [ground.id, ground]))
+  const groundOwners = new Map<string, CircuitDevice>()
+  for (const device of devices) {
+    if (device.functionalKind !== 'ground') continue
+    const groundId = (device.groundId ?? '').trim()
+    if (!groundId) {
+      addIssue(
+        'warn',
+        '搭铁点器件未绑定电源页接地点',
+        `${device.tag} 未绑定：仅作原理图示意，不参与物理搭铁汇总；去器件页选择对应接地点后，位置 / 固定形式以电源页为准。`,
+        device.id
+      )
+      continue
+    }
+    const ground = groundById.get(groundId)
+    if (!ground) {
+      addIssue(
+        'error',
+        '器件绑定的接地点不存在',
+        `${device.tag} 绑定的接地点「${groundId}」在电源页里找不到；请重新选择接地点或清空绑定。`,
+        device.id
+      )
+      continue
+    }
+    const owner = groundOwners.get(groundId)
+    if (owner && owner.id !== device.id) {
+      addIssue(
+        'error',
+        '接地点被多个器件绑定',
+        `${ground.code || ground.id} 已经绑定器件 ${owner.tag}，又被 ${device.tag} 绑定；一个接地点只能绑定一台搭铁器件。`,
+        device.id
+      )
+      continue
+    }
+    groundOwners.set(groundId, device)
+    device.boundGroundId = ground.id
+    device.boundGroundCode = ground.code || ground.id
+    device.boundGroundPlace = ground.place
+    device.boundGroundKind = ground.kind
+    const targetPort =
+      device.ports.find((port) => (port.role || '').trim() === 'ground') ?? device.ports[0]
+    if (targetPort) {
+      targetPort.bound = true
+      targetPort.connected = true
+      if (!targetPort.groundCodes.includes(device.boundGroundCode)) {
+        targetPort.groundCodes.push(device.boundGroundCode)
+      }
+    }
+  }
+  for (const device of devices) {
+    if (device.functionalKind !== 'ground') continue
+    device.boundCount = device.ports.filter((port) => port.bound).length
+    device.connectedCount = device.ports.filter((port) => port.connected).length
+    const unboundPorts = device.ports.filter((port) => !port.bound && !port.slot)
+    if (unboundPorts.length > 0) {
+      const preview = unboundPorts.slice(0, 6).map((port) => port.label).join('、')
+      const more = unboundPorts.length > 6 ? ` 等 ${unboundPorts.length} 个端口` : ''
+      addIssue(
+        'warn',
+        '端口未绑定孔位',
+        `${device.tag || device.name}：${preview}${more}还没有在孔位表里绑定，原理图上无法接线。`,
+        device.id
+      )
+    }
   }
 
   // 保险丝器件 ↔ 电源页真实保险丝绑定：解析后双向挂上，供器件原理图卡片展示。

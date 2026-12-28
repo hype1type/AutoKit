@@ -281,6 +281,22 @@ export function buildElectricalModel(input: ElectricalInput): ElectricalModel {
     }
   }
 
+  // 搭铁点器件绑定电源页接地点：把它的主搭铁端口与那个真实接地点并网，
+  // 和保险丝器件绑定保险丝同口径，孔位 / 逻辑导线 / 器件原理图看到的是同一个接地点。
+  for (const device of devices) {
+    const fn = device.functional
+    if (fn?.kind !== 'ground') continue
+    const groundId = (fn.groundId ?? '').trim()
+    if (!groundId || !groundMap.has(groundId)) continue
+    const ports = fn.ports ?? []
+    const groundPort =
+      ports.find((port) => (port.role ?? '').trim() === 'ground') ?? ports[0]
+    if (!groundPort?.id) continue
+    const key = devicePortKey(device.id, groundPort.id)
+    touch(key)
+    union(key, touch(groundKey(groundId)))
+  }
+
   // 显式逻辑导线：两端都是已定义的器件端口时，直接并网并留下 touched，
   // 这样即使端口没绑孔位，也会形成一条可被器件原理图看到的连接。
   for (const wire of input.logicalWires ?? []) {

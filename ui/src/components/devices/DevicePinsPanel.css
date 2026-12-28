@@ -158,8 +158,8 @@
 }
 .a-conn-row .no-conn {
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-warning);
+  font-weight: 500;
+  color: var(--color-text-muted);
 }
 
 /* ===== 映射图（对齐方案 A+ demo：960 宽 / 30 行距 / max-height 232） ===== */
@@ -568,6 +568,10 @@
   font-weight: 650;
   color: var(--color-text);
   white-space: nowrap;
+}
+.link-conn {
+  display: block;
+  color: var(--color-accent-soft-fg);
 }
 .a-pin-miss {
   color: var(--color-warning);

@@ -15,6 +15,7 @@ export const FUNCTIONAL_KINDS = [
   { value: 'switch', label: '开关' },
   { value: 'fuseBox', label: '配电盒' },
   { value: 'fuse', label: '保险丝 / 熔断器' },
+  { value: 'ground', label: '搭铁点' },
   { value: 'load', label: '负载' },
   { value: 'motor', label: '电机' },
   { value: 'lamp', label: '灯 / 灯泡' },
@@ -47,6 +48,7 @@ export const PORT_ROLES = [
 
 const SIMPLE_TEMPLATES: Record<string, () => FunctionalPort[]> = {
   fuse: () => [port('IN', '输入', 'in'), port('OUT', '输出', 'out')],
+  ground: () => [port('GND', '搭铁', 'ground')],
   load: () => [port('PWR', '供电输入', 'supply'), port('GND', '回路 / 搭铁', 'ground')],
   motor: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
   lamp: () => [port('+', '正极', 'supply'), port('-', '负极', 'ground')],
@@ -68,12 +70,19 @@ const SIMPLE_TEMPLATES: Record<string, () => FunctionalPort[]> = {
   diode: () => [port('A', '阳极 A', 'anode'), port('K', '阴极 K', 'cathode')]
 }
 
+/** 搭铁器件真正落到物理接地点上的端口：优先第一个 ground 角色端口，否则首个端口。 */
+export function groundPortId(input: DeviceFunctional | undefined | null): string {
+  const ports = input?.ports ?? []
+  const hit = ports.find((item) => (item.role ?? '').trim() === 'ground') ?? ports[0]
+  return (hit?.id ?? '').trim()
+}
+
 export function functionalKindLabel(kind: string): string {
   return FUNCTIONAL_KINDS.find((item) => item.value === kind)?.label ?? kind
 }
 
 export function emptyFunctional(): DeviceFunctional {
-  return { kind: '', boxId: '', fuseId: '', ports: [], links: [], positions: [] }
+  return { kind: '', boxId: '', fuseId: '', groundId: '', ports: [], links: [], positions: [] }
 }
 
 function port(id: string, name: string, role: string): FunctionalPort {
@@ -90,6 +99,7 @@ export function functionalTemplate(kind: string, current?: DeviceFunctional): De
   // 绑定只对配电盒 / 保险丝有意义：切到别的类型就清掉，避免把旧绑定带过去。
   if (kind !== 'fuseBox') base.boxId = ''
   if (kind !== 'fuse') base.fuseId = ''
+  if (kind !== 'ground') base.groundId = ''
   if (kind === 'relay') {
     if (base.ports.length === 0) {
       base.ports = [
@@ -138,6 +148,7 @@ export function cloneFunctional(input: DeviceFunctional): DeviceFunctional {
     kind: input.kind ?? '',
     boxId: input.boxId ?? '',
     fuseId: input.fuseId ?? '',
+    groundId: (input.kind ?? '').trim() === 'ground' ? (input.groundId ?? '') : '',
     ports: (input.ports ?? []).map((item) => ({
       ...item,
       // 槽位只对配电盒有意义：换类型时由模板 / 后端兜底清掉，前端克隆时顺手清理。
@@ -179,6 +190,9 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
   }
   if ((value.fuseId ?? '').trim() && kind !== 'fuse') {
     out.push('只有功能类型为「保险丝 / 熔断器」的器件才能绑定电源页保险丝')
+  }
+  if ((value.groundId ?? '').trim() && kind !== 'ground') {
+    out.push('只有功能类型为「搭铁点」的器件才能绑定电源页接地点')
   }
   if (kind !== 'fuseBox' && ports.some((item) => (item.slot ?? '').trim())) {
     out.push('只有功能类型为「配电盒」的器件才能给端口绑定槽位')
@@ -243,6 +257,11 @@ export function functionalProblems(input: DeviceFunctional | undefined | null): 
     }
   } else if (kind === 'fuse') {
     if (ports.length < 2) out.push('保险丝功能至少需要输入、输出两个端口')
+  } else if (kind === 'ground') {
+    if (!ports.length) out.push('搭铁功能至少需要一个接地端口')
+    else if (!ports.some((item) => (item.role ?? '').trim() === 'ground')) {
+      out.push('搭铁功能至少需要一个角色为「地 / 搭铁」的端口')
+    }
   } else if (kind === 'diode') {
     if (ports.length < 2) out.push('二极管功能至少需要阳极、阴极两个端口')
   } else if (kind === 'source') {
@@ -273,4 +292,38 @@ export function functionalSummary(input: DeviceFunctional | undefined | null): s
   const label = FUNCTIONAL_KINDS.find((item) => item.value === input.kind)?.label
   if (!label) return input.kind
   return `${label} · ${count} 端口`
+}
+
+/** 器件功能类型 → 自动位号前缀（与后端 `device_tag_prefix` 同口径）。 */
+export const DEVICE_TAG_PREFIX: Record<string, string> = {
+  source: 'BT',
+  fuse: 'FU',
+  fuseBox: 'FB',
+  ground: 'G',
+  relay: 'K',
+  switch: 'S',
+  motor: 'M',
+  lamp: 'EL',
+  horn: 'HA',
+  heater: 'EH',
+  valve: 'YV',
+  sensor: 'B',
+  module: 'ECU',
+  diode: 'VD',
+  load: 'R'
+}
+
+/** 项目级「功能类型前缀 + 数字流水号」：只看同前缀纯数字位号，取最大号 + 1。 */
+export function nextDeviceTag(kind: string, existingTags: Iterable<string>): string {
+  const prefix = DEVICE_TAG_PREFIX[(kind ?? '').trim()] ?? 'E'
+  let max = 0
+  for (const raw of existingTags) {
+    const tag = (raw ?? '').trim()
+    if (!tag.startsWith(prefix)) continue
+    const rest = tag.slice(prefix.length)
+    if (!/^\d+$/.test(rest)) continue
+    const number = Number(rest)
+    if (Number.isFinite(number)) max = Math.max(max, number)
+  }
+  return `${prefix}${max + 1}`
 }

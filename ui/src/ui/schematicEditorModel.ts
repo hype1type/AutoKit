@@ -300,12 +300,14 @@ const REF_PREFIX: Record<string, string> = {
   ground: 'GND'
 }
 
-export function nextRef(page: SchematicPage, kind: string): string {
+export function nextRef(page: SchematicPage, kind: string, existingTags: string[] = []): string {
   const prefix = REF_PREFIX[kind] ?? 'E'
-  const numbers = page.nodes
-    .map((node) => {
-      const match = new RegExp(`^${prefix}(\\d+)$`).exec(node.ref.trim())
-      return match ? Number(match[1]) : 0
+  const candidates = [...page.nodes.map((node) => node.ref.trim()), ...existingTags.map((tag) => (tag ?? '').trim())]
+  const numbers = candidates
+    .map((ref) => {
+      if (!ref.startsWith(prefix)) return 0
+      const rest = ref.slice(prefix.length)
+      return /^\d+$/.test(rest) ? Number(rest) : 0
     })
     .filter((value) => value > 0)
   return `${prefix}${Math.max(0, ...numbers) + 1}`
@@ -324,7 +326,8 @@ export function createNodeFromSymbol(
   page: SchematicPage,
   symbol: SymbolDef,
   x: number,
-  y: number
+  y: number,
+  existingTags: string[] = []
 ): SchematicNode {
   const kind = symbolKind(symbol)
   const id = nextId('node-', page.nodes.map((node) => node.id))
@@ -332,7 +335,7 @@ export function createNodeFromSymbol(
     id,
     symbolId: symbol.id,
     kind,
-    ref: kind === 'ground' ? 'GND' : nextRef(page, kind),
+    ref: kind === 'ground' ? 'GND' : nextRef(page, kind, existingTags),
     name: symbol.name,
     model: '',
     remark: '',

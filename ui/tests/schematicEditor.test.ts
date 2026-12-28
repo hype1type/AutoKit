@@ -198,3 +198,14 @@ describe('schematicEditorSvg', () => {
     expect(clean).toContain('svg')
   })
 })
+
+
+describe('项目级位号避让', () => {
+  it('nextRef 计入项目已有器件位号，避免原理图新建节点与器件撞号', () => {
+    const page = emptyPage('p', '', '图纸')
+    const lamp = baseSymbol({ id: 'lamp', name: '灯' })
+    page.nodes.push(createNodeFromSymbol(page, lamp, 80, 80))
+    expect(nextRef(page, 'lamp', ['EL5', 'EL9A'])).toBe('EL6')
+    expect(createNodeFromSymbol(page, lamp, 120, 80, ['EL7']).ref).toBe('EL8')
+  })
+})

@@ -191,6 +191,64 @@ pub fn device_impact(catalog: &MateCatalog, device: &Device) -> Impact {
     }
 }
 
+/// 器件被删除时在别处留下的断引用：除孔位绑定外，还包括显式逻辑导线、
+/// 保险丝 / 配电盒馈电的结构化上游端口引用。
+pub fn device_impact_full(
+    catalog: &MateCatalog,
+    device: &Device,
+    wires: &[LogicalWire],
+    fuses: &[Fuse],
+    boxes: &[DistributionBox],
+) -> Impact {
+    let mut impact = device_impact(catalog, device);
+    let id = device.id.as_str();
+    for wire in wires {
+        if wire.from_device.trim() != id && wire.to_device.trim() != id {
+            continue;
+        }
+        let side = if wire.from_device.trim() == id {
+            format!("{}:{}", device.tag.trim(), wire.from_port)
+        } else {
+            format!("{}:{}", device.tag.trim(), wire.to_port)
+        };
+        impact.items.push(ImpactItem {
+            kind: "逻辑导线".into(),
+            level: ImpactLevel::Broken,
+            place: wire.label(),
+            detail: format!("端点引用了器件端口 {side}，删了就悬空"),
+        });
+    }
+    let mut add_upstream = |raw: &str, owner: String| {
+        let Some((device_id, port_id)) = split_port_ref(raw) else {
+            return;
+        };
+        if device_id != id {
+            return;
+        }
+        impact.items.push(ImpactItem {
+            kind: "上游端口".into(),
+            level: ImpactLevel::Broken,
+            place: owner,
+            detail: format!(
+                "上游端口引用 {}:{port_id}，删了电源链路就断了",
+                device.tag.trim()
+            ),
+        });
+    };
+    for fuse in fuses {
+        add_upstream(&fuse.upstream_port, format!("保险丝 {}", fuse_label(fuse)));
+    }
+    for item in boxes {
+        for feed in &item.feeds {
+            add_upstream(
+                &feed.upstream_port,
+                format!("配电盒 {} · 馈电 {}", item.code, feed.code),
+            );
+        }
+    }
+    impact
+}
+
 /// 整条线束删掉（进回收站）会牵动谁。
 pub fn harness_impact(harness: &Harness, catalog: &MateCatalog) -> Impact {
     let mut items = Vec::new();

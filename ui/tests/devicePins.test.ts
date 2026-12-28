@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import type { DeviceBindingRow, DeviceFunctional, MateRow } from '../src/api/harness'
 import {
   bindingLabel,
+  connectionSummary,
+  linkLabel,
   bindingTarget,
   buildPinRows,
   filterPinRows,
@@ -87,6 +89,36 @@ describe('器件引脚纯逻辑', () => {
     expect(filterPinRows(rows, 'all')).toHaveLength(2)
   })
 
+  it('显式逻辑导线 / 上游端口算端口连接，与物理孔位分开标注', () => {
+    const rows = buildPinRows(functional(), [], [
+      {
+        port: 'p86',
+        source: 'logical',
+        direction: 'out',
+        code: 'W01',
+        target: 'FUSE1.IN',
+        peerDevice: 'd-fuse',
+        peerDeviceLabel: 'FUSE1',
+        peerPort: 'IN'
+      },
+      {
+        port: 'p85',
+        source: 'upstream',
+        direction: 'out',
+        code: 'F01',
+        target: '保险丝 F01',
+        remark: '保险丝上游端口'
+      }
+    ])
+    expect(rows[0].bound).toBe(true)
+    expect(rows[0].primary).toBeNull()
+    expect(rows[0].links).toHaveLength(1)
+    expect(linkLabel(rows[0].links[0])).toBe('逻辑导线 W01 → FUSE1.IN')
+    expect(linkLabel(rows[1].links[0])).toBe('上游 F01 → 保险丝 F01')
+    expect(connectionSummary(rows[0])).toBe('逻辑导线 W01 → FUSE1.IN')
+    expect(pinCounts(rows)).toEqual({ total: 2, bound: 2, unbound: 0 })
+  })
+
   it('角色 / 线色 / 线径文案', () => {
     expect(roleLabel('coil+')).toBe('线圈 +')
     expect(roleLabel('custom')).toBe('custom')
@@ -107,5 +139,22 @@ describe('器件引脚纯逻辑', () => {
     expect(bindingTarget([c1], rows[1])?.id).toBe('c-0001')
     expect(bindingTarget([c1, c2], rows[1])).toBeNull()
     expect(bindingTarget([], rows[0])).toBeNull()
+  })
+})
+describe('搭铁点端口连接', () => {
+  it('绑定接地点后只把主搭铁端口算已连接', () => {
+    const fn: DeviceFunctional = {
+      kind: 'ground',
+      groundId: 'gp-0001',
+      ports: [
+        { id: 'GND', name: '搭铁', role: 'ground' },
+        { id: 'EXTRA', name: '备选', role: 'ground' }
+      ],
+      links: [],
+      positions: []
+    }
+    const rows = buildPinRows(fn, [])
+    expect(rows[0].bound).toBe(true)
+    expect(rows[1].bound).toBe(false)
   })
 })

@@ -78,7 +78,7 @@ describe('器件目录纯逻辑', () => {
     expect(result.unassigned.map((item) => item.id)).toEqual(['c-0003'])
   })
 
-  it('目录状态分三档：未关联 / 需补全 / 已就绪', () => {
+  it('目录状态分三档：未建立连接 / 需补全 / 已就绪（接插件可选）', () => {
     const functional = {
       kind: 'switch',
       ports: [
@@ -103,7 +103,7 @@ describe('器件目录纯逻辑', () => {
       wireGauge: 100,
       peer: ''
     }
-    const noConn = device({ id: 'd-1', connectors: [] })
+    const noConn = device({ id: 'd-1', connectors: [], functional })
     const noPorts = device({ id: 'd-2', functional: undefined })
     const partial = device({
       id: 'd-3',
@@ -115,15 +115,39 @@ describe('器件目录纯逻辑', () => {
       functional: { ...functional, ports: [functional.ports[0]] },
       bindings: [binding]
     })
-    expect(deviceStatusOf(noConn)).toEqual({ status: 'issue', text: '未关联接插件' })
+    const linked = device({
+      id: 'd-5',
+      connectors: [],
+      functional: { ...functional, ports: [functional.ports[0]] },
+      links: [
+        {
+          port: 'p1',
+          source: 'logical',
+          direction: 'out',
+          code: 'W01',
+          target: 'FUSE1.IN',
+          peerDevice: 'd-fuse',
+          peerDeviceLabel: 'FUSE1',
+          peerPort: 'IN'
+        }
+      ]
+    })
+    const groundBound = device({
+      id: 'd-6',
+      connectors: [],
+      functional: { kind: 'ground', groundId: 'gp-0001', ports: [{ id: 'GND', name: '搭铁', role: 'ground' }], links: [], positions: [] }
+    })
+    expect(deviceStatusOf(noConn)).toEqual({ status: 'issue', text: '未建立连接' })
     expect(deviceStatusOf(noPorts).status).toBe('warn')
-    expect(deviceStatusOf(partial)).toEqual({ status: 'warn', text: '1 孔未绑定' })
+    expect(deviceStatusOf(partial)).toEqual({ status: 'warn', text: '1 个端口未连接' })
     expect(deviceStatusOf(ready)).toEqual({ status: 'ok', text: '已就绪' })
+    expect(deviceStatusOf(linked)).toEqual({ status: 'ok', text: '已就绪' })
+    expect(deviceStatusOf(groundBound)).toEqual({ status: 'ok', text: '已就绪' })
 
-    const rows = [noConn, noPorts, partial, ready]
-    expect(deviceStatusCounts(rows)).toEqual({ all: 4, ok: 1, warn: 2, issue: 1 })
+    const rows = [noConn, noPorts, partial, ready, linked, groundBound]
+    expect(deviceStatusCounts(rows)).toEqual({ all: 6, ok: 3, warn: 2, issue: 1 })
     expect(filterDevices(rows, '', '', '', 'issue').map((item) => item.id)).toEqual(['d-1'])
-    expect(filterDevices(rows, '', '', '', 'ok').map((item) => item.id)).toEqual(['d-4'])
+    expect(filterDevices(rows, '', '', '', 'ok').map((item) => item.id)).toEqual(['d-4', 'd-5', 'd-6'])
   })
 
   it('关联接插件按线束分组', () => {

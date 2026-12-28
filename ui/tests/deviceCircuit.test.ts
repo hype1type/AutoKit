@@ -1168,3 +1168,92 @@ describe('保险丝器件与电源页保险丝绑定', () => {
     expect(missing.issues.some((issue) => issue.title === '器件绑定的保险丝不存在')).toBe(true)
   })
 })
+
+
+describe('搭铁点器件与保险丝同口径绑定', () => {
+  const miniPower = (): PowerDoc => ({
+    fuses: [],
+    grounds: [
+      { ground: { id: 'gp-0001', code: 'G1', place: '左塔', kind: '车身搭铁', mount: '螺栓', remark: '' }, members: [] }
+    ],
+    boxes: [],
+    barePower: [],
+    bareGround: [],
+    problems: [],
+    notes: [],
+    unreadable: []
+  })
+  const groundDevice = (groundId: string): DeviceRow => ({
+    id: 'd-ground',
+    tag: 'G1',
+    name: '搭铁点',
+    category: '电源',
+    systemTag: '电源',
+    location: '',
+    coord: '',
+    remark: '',
+    functional: {
+      kind: 'ground',
+      groundId,
+      ports: [{ id: 'GND', name: '搭铁', role: 'ground' }],
+      links: [],
+      positions: []
+    }
+  })
+
+  it('绑定接地点后端口算已连接，并带出位置与编号', () => {
+    const circuit = buildDeviceCircuit(
+      buildElectricalModel({
+        harness: miniHarness(),
+        wires: emptyWireDoc,
+        power: miniPower(),
+        devices: [groundDevice('gp-0001')]
+      })
+    )
+    const device = circuit.devices.find((item) => item.id === 'd-ground')!
+    expect(device.functionalLabel).toBe('搭铁点')
+    expect(device.boundGroundId).toBe('gp-0001')
+    expect(device.boundGroundCode).toBe('G1')
+    expect(device.boundGroundPlace).toBe('左塔')
+    expect(device.ports[0].bound).toBe(true)
+    expect(device.ports[0].connected).toBe(true)
+    expect(device.ports[0].groundCodes).toContain('G1')
+    expect(circuit.issues.some((issue) => issue.title === '搭铁点器件未绑定电源页接地点')).toBe(false)
+    expect(circuit.issues.some((issue) => issue.title === '端口未绑定孔位')).toBe(false)
+    expect(device.boundCount).toBe(1)
+    expect(device.connectedCount).toBe(1)
+  })
+
+  it('未绑定仅提示，悬空绑定报错', () => {
+    const unbound = buildDeviceCircuit(
+      buildElectricalModel({ harness: miniHarness(), wires: emptyWireDoc, power: miniPower(), devices: [groundDevice('')] })
+    )
+    expect(unbound.issues.some((issue) => issue.title === '搭铁点器件未绑定电源页接地点')).toBe(true)
+    expect(unbound.issues.some((issue) => issue.title === '端口未绑定孔位')).toBe(true)
+    const missing = buildDeviceCircuit(
+      buildElectricalModel({ harness: miniHarness(), wires: emptyWireDoc, power: miniPower(), devices: [groundDevice('gp-999')] })
+    )
+    expect(missing.issues.some((issue) => issue.title === '器件绑定的接地点不存在')).toBe(true)
+  })
+})
+
+describe('电气连通模型：搭铁点器件绑定并网', () => {
+  it('搭铁点端口与电源页接地点并成同一个网络', async () => {
+    const { buildElectricalModel } = await import('../src/ui/electricalModel')
+    const harness = miniHarness()
+    const power = miniPower()
+    power.grounds = [
+      { ground: { id: 'gp-0001', code: 'G1', place: '左塔', kind: '车身搭铁', mount: '', remark: '' }, members: [] }
+    ]
+    const devices: DeviceRow[] = [
+      {
+        id: 'd-g', tag: 'G1', name: '搭铁点', category: '电源', systemTag: '', location: '', coord: '', remark: '',
+        functional: { kind: 'ground', groundId: 'gp-0001', ports: [{ id: 'GND', name: '搭铁', role: 'ground' }], links: [], positions: [] }
+      }
+    ]
+    const model = buildElectricalModel({ harness, wires: emptyWireDoc, power, devices })
+    const net = model.nets.find((item) => item.endpoints.some((ep) => ep.kind === 'ground' && ep.key === 'ground:gp-0001'))
+    expect(net, '接地点应形成一个网络').toBeTruthy()
+    expect(net!.endpoints.some((ep) => ep.kind === 'devicePort' && ep.key === 'port:d-g:GND')).toBe(true)
+  })
+})

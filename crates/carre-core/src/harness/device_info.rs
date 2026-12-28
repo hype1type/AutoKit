@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::device_view::DeviceBinding;
 use super::functional::{resolve_fuse_feed, DistributionBox};
+use super::logical_wire::DeviceLink;
 use super::power::{amp_text, find_fuse, find_ground, fuse_label, ground_label};
 use super::types::{Device, Fuse, GroundPoint, Pin};
 
@@ -133,6 +134,39 @@ pub fn device_electrical_info(
         });
     }
 
+    if device.functional.kind.trim() == "ground" {
+        let ground_id = device.functional.ground_id.trim();
+        let port = device
+            .functional
+            .ports
+            .iter()
+            .find(|item| item.role.trim() == "ground")
+            .or_else(|| device.functional.ports.first())
+            .map(|item| item.id.clone())
+            .unwrap_or_else(|| "GND".to_string());
+        if ground_id.is_empty() {
+            if info.grounds.is_empty() {
+                info.notes.push("搭铁功能尚未绑定电源页接地点（仅原理图示意）".to_string());
+            }
+        } else if let Some(ground) = find_ground(grounds, ground_id) {
+            // 同一条接地点可能已由物理孔位推导出来，功能绑定只补缺不重复。
+            if !info.grounds.iter().any(|item| item.ground_id == ground.id) {
+                info.grounds.push(DeviceGroundInfo {
+                    port_name: port_name(device, &port),
+                    port,
+                    connector_code: String::new(),
+                    pin: String::new(),
+                    ground_id: ground.id.clone(),
+                    ground_code: ground_label(ground),
+                    place: ground.place.trim().to_string(),
+                    kind: ground.kind.trim().to_string(),
+                });
+            }
+        } else {
+            info.notes.push("搭铁功能绑定的接地点在电源页里不存在".to_string());
+        }
+    }
+
     derive_current(device, bindings, &mut info);
     derive_protocols(bindings, &mut info);
     info.driven_by_peer = bindings
@@ -140,6 +174,64 @@ pub fn device_electrical_info(
         .any(|binding| port_role(device, &binding.port) == "load");
     derive_notes(device, bindings, is_source, &mut info);
     info
+}
+
+/// 把显式逻辑导线 / 上游端口连接补进电气推导：
+/// - 进入供电端口的逻辑连接补一条「逻辑连接」供电路径（已有同端口物理供电路径不重复）；
+/// - 进入负载端口的逻辑连接标记为「由前级驱动」；
+/// - 进入接地端口的逻辑连接补一条接地路径；
+/// - 电源端器件从供电端口出发的逻辑连接补进输出清单。
+///
+/// 物理孔位绑定仍是主来源；逻辑连接只在物理路径缺失时补位，避免同一端口出现两条重复供电。
+pub fn merge_logical_links(
+    device: &Device,
+    links: &[DeviceLink],
+    info: &mut DeviceElectricalInfo,
+) {
+    for link in links {
+        if link.source.trim() != "logical" {
+            continue;
+        }
+        let role = port_role(device, &link.port);
+        if link.direction == "in" {
+            if role == "supply" && !info.is_source {
+                if !info
+                    .supplies
+                    .iter()
+                    .any(|item| item.port == link.port)
+                {
+                    info.supplies.push(DeviceSupplyInfo {
+                        port: link.port.clone(),
+                        port_name: port_name(device, &link.port),
+                        mode: "逻辑连接".to_string(),
+                        source: link.target.clone(),
+                        ..DeviceSupplyInfo::default()
+                    });
+                }
+            } else if role == "load" {
+                info.driven_by_peer = true;
+            } else if role == "ground" {
+                if !info.grounds.iter().any(|item| item.port == link.port) {
+                    info.grounds.push(DeviceGroundInfo {
+                        port: link.port.clone(),
+                        port_name: port_name(device, &link.port),
+                        ground_code: link.target.clone(),
+                        kind: "逻辑连接".to_string(),
+                        ..DeviceGroundInfo::default()
+                    });
+                }
+            }
+        } else if link.direction == "out" && role == "supply" && info.is_source {
+            let label = format!("逻辑 {}（{}）", link.target, link.code);
+            if !info
+                .source_outputs
+                .iter()
+                .any(|item| item.contains(&link.target))
+            {
+                info.source_outputs.push(label);
+            }
+        }
+    }
 }
 
 fn port_name(device: &Device, port: &str) -> String {

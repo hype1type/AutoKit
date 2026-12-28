@@ -69,6 +69,7 @@ fn relay_ok() -> DeviceFunctional {
         kind: "relay".into(),
         box_id: String::new(),
         fuse_id: String::new(),
+        ground_id: String::new(),
         ports: vec![
             port("86", "coil+"),
             port("85", "coil-"),
@@ -991,4 +992,163 @@ fn split_port_ref_handles_bad_input() {
     assert_eq!(split_port_ref("d-1"), None);
     assert_eq!(split_port_ref(":B+"), None);
     assert_eq!(split_port_ref("d-1:"), None);
+}
+
+#[test]
+fn ground_functional_kind_normalize_and_problems() {
+    let mut ground = DeviceFunctional {
+        kind: "ground".into(),
+        ground_id: " gp-0001 ".into(),
+        ports: vec![port("GND", "ground")],
+        ..Default::default()
+    };
+    assert!(ground.normalize());
+    assert_eq!(ground.ground_id, "gp-0001");
+    assert!(ground.problems().is_empty(), "{:?}", ground.problems());
+
+    let mut wrong_role = ground.clone();
+    wrong_role.ports = vec![port("P1", "signal")];
+    assert!(wrong_role.problems().iter().any(|p| p.contains("地 / 搭铁")));
+
+    let mut wrong_kind = ground.clone();
+    wrong_kind.kind = "load".into();
+    assert!(wrong_kind.problems().iter().any(|p| p.contains("搭铁点")));
+    // normalize 会把非 ground 类型的 ground_id 清掉
+    assert!(wrong_kind.normalize());
+    assert!(wrong_kind.ground_id.is_empty());
+}
+
+#[test]
+fn ground_binding_is_one_to_one_and_allows_unbound() {
+    let grounds = vec![GroundPoint {
+        id: "gp-0001".into(),
+        code: "G1".into(),
+        place: "左塔".into(),
+        kind: "车身搭铁".into(),
+        mount: String::new(),
+        remark: String::new(),
+    }];
+    let device = |id: &str, tag: &str, kind: &str, ground_id: &str| Device {
+        id: id.into(),
+        tag: tag.into(),
+        name: "器件".into(),
+        category: String::new(),
+        system_tag: String::new(),
+        location: String::new(),
+        coord: String::new(),
+        functional: DeviceFunctional {
+            kind: kind.into(),
+            ground_id: ground_id.into(),
+            ports: vec![port("GND", "ground")],
+            ..Default::default()
+        },
+        symbol_id: String::new(),
+        remark: String::new(),
+    };
+    let unbound = device("d-1", "G1", "ground", "");
+    assert!(ground_binding_problems(&[unbound], &grounds).is_empty());
+    let bound = device("d-2", "G2", "ground", "gp-0001");
+    assert!(ground_binding_problems(&[bound.clone()], &grounds).is_empty());
+    // 未绑定不是错误；悬空引用报错
+    let missing = device("d-3", "G3", "ground", "gp-9999");
+    assert!(ground_binding_problems(&[missing], &grounds)
+        .iter()
+        .any(|p| p.contains("不存在")));
+    // 非 ground 类型不能占用
+    let wrong_kind = device("d-4", "K1", "relay", "gp-0001");
+    assert!(ground_binding_problems(&[wrong_kind], &grounds)
+        .iter()
+        .any(|p| p.contains("不能绑定电源页接地点")));
+    // 一台接地点只能绑定一台器件
+    let dup = device("d-5", "G5", "ground", "gp-0001");
+    let problems = ground_binding_problems(&[bound, dup], &grounds);
+    assert!(problems.iter().any(|p| p.contains("被多个器件绑定") && p.contains("G1")));
+}
+
+#[test]
+fn device_tag_prefix_and_next_number() {
+    assert_eq!(crate::harness::device_tag_prefix("ground"), "G");
+    assert_eq!(crate::harness::device_tag_prefix("heater"), "EH");
+    assert_eq!(crate::harness::device_tag_prefix("valve"), "YV");
+    assert_eq!(crate::harness::device_tag_prefix("fuseBox"), "FB");
+    assert_eq!(crate::harness::device_tag_prefix("unknown"), "E");
+    let existing = ["K1", "K3", "K3A", "KA", "FU2", "G7", "EL9", "BT1"];
+    assert_eq!(crate::harness::next_device_tag(existing, "relay"), "K4");
+    assert_eq!(crate::harness::next_device_tag(existing, "fuse"), "FU3");
+    assert_eq!(crate::harness::next_device_tag(existing, "ground"), "G8");
+    assert_eq!(crate::harness::next_device_tag(existing, "lamp"), "EL10");
+    assert_eq!(crate::harness::next_device_tag(existing, "heater"), "EH1");
+}
+
+#[test]
+fn device_links_collect_logical_upstream_and_ground() {
+    use crate::harness::logical_wire::{device_links, LogicalWire};
+    let devices = vec![
+        Device {
+            id: "d-bat".into(),
+            tag: "BT1".into(),
+            name: "蓄电池".into(),
+            category: "电源".into(),
+            system_tag: String::new(),
+            location: String::new(),
+            coord: String::new(),
+            functional: DeviceFunctional {
+                kind: "source".into(),
+                ports: vec![port("B+", "supply"), port("B-", "return")],
+                ..Default::default()
+            },
+            symbol_id: String::new(),
+            remark: String::new(),
+        },
+        Device {
+            id: "d-ground".into(),
+            tag: "G1".into(),
+            name: "搭铁点".into(),
+            category: "电源".into(),
+            system_tag: String::new(),
+            location: String::new(),
+            coord: String::new(),
+            functional: DeviceFunctional {
+                kind: "ground".into(),
+                ground_id: "gp-0001".into(),
+                ports: vec![port("GND", "ground")],
+                ..Default::default()
+            },
+            symbol_id: String::new(),
+            remark: String::new(),
+        },
+    ];
+    let wires = vec![LogicalWire {
+        id: "lw-1".into(),
+        code: "W01".into(),
+        from_device: "d-bat".into(),
+        from_port: "B+".into(),
+        to_device: "d-fuse".into(),
+        to_port: "IN".into(),
+        remark: String::new(),
+    }];
+    let fuses = vec![Fuse {
+        id: "f-1".into(),
+        code: "F01".into(),
+        upstream_port: "d-bat:B+".into(),
+        ..Default::default()
+    }];
+    let grounds = vec![GroundPoint {
+        id: "gp-0001".into(),
+        code: "G1".into(),
+        place: "左塔".into(),
+        kind: "车身搭铁".into(),
+        mount: String::new(),
+        remark: String::new(),
+    }];
+    let links = device_links(&devices[0], &devices, &wires, &fuses, &grounds, &[]);
+    assert!(links.iter().any(|l| l.source == "logical"
+        && l.port == "B+"
+        && l.target == "d-fuse.IN"
+        && l.code == "W01"));
+    assert!(links.iter().any(|l| l.source == "upstream"
+        && l.port == "B+"
+        && l.target == "保险丝 F01"));
+    let glinks = device_links(&devices[1], &devices, &wires, &fuses, &grounds, &[]);
+    assert!(glinks.iter().any(|l| l.source == "ground" && l.target == "接地点 G1"));
 }
