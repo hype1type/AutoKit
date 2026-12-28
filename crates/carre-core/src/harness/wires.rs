@@ -196,7 +196,16 @@ impl Harness {
         let dir = self.history_dir();
         std::fs::create_dir_all(&dir).map_err(|e| format!("导线历史目录建不出来：{e}"))?;
         let now = chrono::Local::now();
-        let stamp = now.format("%Y%m%d-%H%M%S%.3f").to_string();
+        let base = now.format("%Y%m%d-%H%M%S%.3f").to_string();
+        // 同一毫秒内连续保存会撞名，必须加后缀；否则后一份会覆盖前一份，历史份数变少。
+        let mut stamp = base.clone();
+        let mut suffix = 2;
+        while dir.join(format!("{stamp}.json")).exists() {
+            // 用 `_` 而不是 `-`：文件按名字排序时 `_` 排在 `.` 后面，同一毫秒的
+            // 后续快照才会被认为更新，不会把最新一份排到中间。
+            stamp = format!("{base}_{suffix:02}");
+            suffix += 1;
+        }
         let doc = serde_json::json!({
             "时间": now.format("%Y-%m-%d %H:%M:%S").to_string(),
             "线束": self.id,

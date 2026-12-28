@@ -471,6 +471,26 @@ pub fn coverage_of_effective(catalog: &Catalog, book: &SpecBook, codes: &[String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::CatalogEntry;
+
+    /// 固定的小型对照表：不读全局数据库 / 数据目录，避免与项目库单测抢占同一个
+    /// SQLite 文件（Windows 上并行删除会被打开中的句柄挡住，导致串库失败）。
+    fn fixture_catalog() -> Catalog {
+        let mut catalog = Catalog::empty();
+        for (code, page) in [("Q120", 29), ("Q121", 29), ("Q121B", 29), ("Q186", 94)] {
+            catalog.entries.insert(
+                code.to_string(),
+                CatalogEntry {
+                    code: code.to_string(),
+                    name: format!("测试件 {code}"),
+                    standard: "QC/T 870-2011".to_string(),
+                    remark: String::new(),
+                    page,
+                },
+            );
+        }
+        catalog
+    }
 
     #[test]
     fn standard_normalization() {
@@ -484,11 +504,11 @@ mod tests {
     /// 看板用的批量索引必须和逐条路径给出完全一样的槽位：性能优化不能改口径。
     #[test]
     fn batch_effective_slots_matches_single_code_path() {
-        let catalog = Catalog::load_default();
+        let catalog = fixture_catalog();
         if catalog.is_empty() {
             return;
         }
-        let book = SpecBook::load_default();
+        let book = SpecBook::default();
         let codes: Vec<String> = catalog.entries.keys().cloned().collect();
         let batch = effective_slots_batch(&catalog, &book, &codes);
         assert_eq!(batch.len(), codes.len());
@@ -509,7 +529,7 @@ mod tests {
     /// 同一页的几个编号要能互相借用图片（P29：Q120 / Q121 / Q121B）。
     #[test]
     fn page_group_shares_images() {
-        let catalog = Catalog::load_default();
+        let catalog = fixture_catalog();
         if catalog.get("Q120").is_none() || catalog.get("Q121").is_none() {
             return; // 没有数据目录就跳过
         }
@@ -522,7 +542,7 @@ mod tests {
         assert!(members.iter().all(|m| page_of(&catalog, m) == page));
 
         // Q120 挂了图、Q121 没挂：Q121 的有效槽位应当跟着有
-        let book = SpecBook::load_default();
+        let book = SpecBook::default();
         let mut probe = book.clone();
         let part = probe
             .parts
@@ -543,11 +563,11 @@ mod tests {
     /// 表格也按「同组」借：同页兄弟录了尺寸表，自己没录也能拿到同一份数据。
     #[test]
     fn page_group_shares_tables() {
-        let catalog = Catalog::load_default();
+        let catalog = fixture_catalog();
         if catalog.get("Q120").is_none() || catalog.get("Q121").is_none() {
             return;
         }
-        let mut probe = SpecBook::load_default();
+        let mut probe = SpecBook::default();
         probe.parts.insert(
             "Q120".to_string(),
             serde_json::json!({"编号": "Q120", "表": [{"名称": "尺寸", "行": []}], "图": {}}),
@@ -571,7 +591,7 @@ mod tests {
     /// （`groups`）必须给出**同一批编号**。
     #[test]
     fn page_members_agree_with_board_groups() {
-        let catalog = Catalog::load_default();
+        let catalog = fixture_catalog();
         if catalog.is_empty() {
             return; // 没有数据目录就跳过
         }
@@ -594,7 +614,7 @@ mod tests {
     /// 手动分组覆盖：并组能跨页、拆开能各成一组、删掉覆盖能恢复按页次。
     #[test]
     fn manual_grouping_overrides_page_groups() {
-        let catalog = Catalog::load_default();
+        let catalog = fixture_catalog();
         if catalog.get("Q120").is_none() || catalog.get("Q186").is_none() {
             return;
         }
@@ -628,7 +648,7 @@ mod tests {
     /// 「自己优先」永远压着共用那份，于是在 Q126 上裁的图，Q127 一点反应没有。
     #[test]
     fn shared_source_wins_over_own_image() {
-        let mut catalog = Catalog::load_default();
+        let mut catalog = fixture_catalog();
         let Some(group) = group_members_of(&catalog, "Q120")
             .into_iter()
             .find(|code| code != "Q120")
@@ -640,7 +660,7 @@ mod tests {
         // 不然它会被用户自己的配置顶掉，测的就不是这段逻辑了。
         let before = catalog.group_share(&group, "规格").cloned();
         catalog.clear_group_share(&group, Some("规格"));
-        let mut probe = SpecBook::load_default();
+        let mut probe = SpecBook::default();
         probe.parts.insert(
             "Q120".to_string(),
             serde_json::json!({"编号": "Q120", "表": [], "图": {"规格": {"文件": "Q120-规格.png"}}}),
@@ -681,7 +701,7 @@ mod tests {
     /// 都还没指定共用」的编号；找不到就跳过。
     #[test]
     fn shared_source_is_ignored_when_it_left_the_group() {
-        let mut catalog = Catalog::load_default();
+        let mut catalog = fixture_catalog();
         let mut pair: Option<(String, String)> = None;
         for a in catalog.codes() {
             if catalog.group_share(a, "规格").is_some() {
