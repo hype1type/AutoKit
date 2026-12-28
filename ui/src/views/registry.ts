@@ -104,7 +104,7 @@ const builtinTools: ToolDef[] = [
 
   {
     // 线束是「数据域」不是「工具」：接插件/孔位 / 连接 / 物料 / 完成度 / 走向都围绕同一条线束，
-    // 仍做成同一个主入口里的分区；导线 / 并接点 / 线组与项目级显式逻辑导线统一放到「导线」模块。
+    // 仍做成同一个主入口里的分区；并接点迁到「节点」模块，导线 / 线组与显式逻辑导线放到「导线」模块。
     id: 'harness',
     // 数据挂在项目下：没有项目时这页进不去（`needsProject`）
     needsProject: true,
@@ -114,8 +114,19 @@ const builtinTools: ToolDef[] = [
     component: defineAsyncComponent(() => import('./HarnessView.vue'))
   },
   {
+    // 节点：统一入口、不合并存储 ——
+    // 拓扑节点（分支点 / 过孔 / 固定点）走走向树；并接点走导线文档的 splices；
+    // 接插件节点留在「线束清单」，搭铁点留在「电源接地」，图纸出线口不进入节点表。
+    id: 'nodes',
+    needsProject: true,
+    title: '节点',
+    icon: '点',
+    group: GROUP_ELEC,
+    component: defineAsyncComponent(() => import('./NodeView.vue'))
+  },
+  {
     // 导线：统一出入口，两个页签分属两套模型 ——
-    // 物理导线挂单条线束（原线束清单里的导线 / 并接点 / 线组），
+    // 物理导线挂单条线束（原线束清单里的导线 / 线组；并接点已迁到节点模块），
     // 显式逻辑导线是项目级器件端口连接；只统一入口，不合并存储。
     id: 'wires',
     // 数据挂在项目下：没有项目时这页进不去（`needsProject`）

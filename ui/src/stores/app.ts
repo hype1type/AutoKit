@@ -65,7 +65,8 @@ export interface NavIntent {
   /**
    * 目标页签：
    * - 线束清单：`pins` / `link` / `bom` / `progress` / `tree` 等；
-   * - 导线模块：`logical`（显式逻辑导线）或 `wires` / `splices` / `groups`（物理导线分区）。
+   * - 节点模块：`topology`（拓扑节点）或 `splices`（并接点）；
+   * - 导线模块：`logical`（显式逻辑导线）或 `wires` / `groups`（物理导线分区；旧 `splices` 会转发到节点模块）。
    */
   tab?: string
   /** 导线模块物理导线页命中：要定位的导线 id */

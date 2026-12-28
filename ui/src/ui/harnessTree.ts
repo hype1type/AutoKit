@@ -984,10 +984,12 @@ export function detach(data: TreeData, id: string): TreeData {
 export function addChild(
   data: TreeData,
   parentId: string | null,
-  kind: string
+  kind: string,
+  name = ''
 ): { data: TreeData; id: string } {
   const id = nextNewId(data.nodes)
   const node = emptyNode(id, kind)
+  if (name.trim() !== '') node.name = name.trim()
   const nodes = [...data.nodes, node]
   if (!parentId) return { data: { nodes, segments: data.segments }, id }
   return { data: { nodes, segments: [...data.segments, link(parentId, id)] }, id }
@@ -1059,7 +1061,8 @@ export function removeNode(data: TreeData, id: string): TreeData {
 export function splitSegment(
   data: TreeData,
   segmentId: string,
-  atMm: number
+  atMm: number,
+  name = ''
 ): { data: TreeData; id: string } | string {
   const segment = data.segments.find((item) => item.id === segmentId)
   if (segment === undefined) return '这条分支段不在了（可能刚被删掉）'
@@ -1071,7 +1074,9 @@ export function splitSegment(
   if (!Number.isFinite(at) || at <= 0 || at >= total) return `拆分点要在 0~${total}mm 之间`
 
   const id = nextNewId(data.nodes)
-  const nodes = [...data.nodes, emptyNode(id, '分支点')]
+  const node = emptyNode(id, '分支点')
+  if (name.trim() !== '') node.name = name.trim()
+  const nodes = [...data.nodes, node]
   const segments: TreeSegmentRow[] = []
   for (const item of data.segments) {
     if (item.id !== segmentId) {
@@ -1154,7 +1159,7 @@ export function localTreeIssues(data: TreeData, connectors: ConnectorRow[] = [])
   )
   if (splices.length > 0) {
     issues.push(
-      `结构里混了 ${splices.length} 个并接点节点：它们属于导线模块的物理导线页、不参与走向（图上看不见，也不许在这里加）`
+      `结构里混了 ${splices.length} 个并接点节点：它们属于「节点 → 并接点」页签、不参与走向（图上看不见，也不许在这里加）`
     )
   }
   if (live.length <= 1) return issues
