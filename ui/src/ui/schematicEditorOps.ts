@@ -10,8 +10,14 @@ import type {
   SchematicPoint,
   SchematicWire
 } from '../api/schematicEditor'
-import type { SymbolDef } from './symbolLibrary'
-import { nextId, normalizeRotation, snap } from './schematicEditorModel'
+import { symbolInner, type SymbolDef } from './symbolLibrary'
+import {
+  distanceToSegment,
+  nextId,
+  normalizeRotation,
+  snap,
+  wirePolyline
+} from './schematicEditorModel'
 
 export interface EditorSelection {
   kind: 'node' | 'wire' | 'junction'
@@ -23,23 +29,109 @@ export function clonePage(page: SchematicPage): SchematicPage {
 }
 
 export function symbolMarkup(symbol: SymbolDef | undefined): string {
-  if (!symbol) return ''
-  if (symbol.svg) return symbol.svg
-  const elements = symbol.elements ?? []
-  return elements
-    .map((el) => {
-      const x = el.x ?? 0
-      const y = el.y ?? 0
-      if (el.kind === 'line') return `<line x1="${x}" y1="${y}" x2="${el.x2 ?? 0}" y2="${el.y2 ?? 0}"/>`
-      if (el.kind === 'rect') return `<rect x="${x}" y="${y}" width="${el.w ?? 0}" height="${el.h ?? 0}" rx="0.6"/>`
-      if (el.kind === 'circle') return `<circle cx="${x}" cy="${y}" r="${el.r ?? 0}"/>`
-      if (el.kind === 'polyline') {
-        const points = (el.points ?? []).map((p) => `${p[0]},${p[1]}`).join(' ')
-        return points ? `<polyline points="${points}" fill="none"/>` : ''
+  return symbol ? symbolInner(symbol) : ''
+}
+
+interface WireSegment {
+  a: SchematicPoint
+  b: SchematicPoint
+  wireIndex: number
+}
+
+function wireSegments(page: SchematicPage): WireSegment[] {
+  const out: WireSegment[] = []
+  page.wires.forEach((wire, wireIndex) => {
+    const points = wirePolyline(page, wire)
+    for (let i = 0; i < points.length - 1; i += 1) {
+      out.push({ a: points[i], b: points[i + 1], wireIndex })
+    }
+  })
+  return out
+}
+
+function closestOnSegment(
+  point: SchematicPoint,
+  a: SchematicPoint,
+  b: SchematicPoint
+): { point: SchematicPoint; distance: number } {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len2 = dx * dx + dy * dy
+  if (len2 < 1e-9) {
+    return { point: { ...a }, distance: Math.hypot(point.x - a.x, point.y - a.y) }
+  }
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / len2))
+  const projected = { x: a.x + t * dx, y: a.y + t * dy }
+  return { point: projected, distance: Math.hypot(point.x - projected.x, point.y - projected.y) }
+}
+
+function segmentIntersection(a: WireSegment, b: WireSegment): SchematicPoint | null {
+  const rx = a.b.x - a.a.x
+  const ry = a.b.y - a.a.y
+  const sx = b.b.x - b.a.x
+  const sy = b.b.y - b.a.y
+  const denom = rx * sy - ry * sx
+  if (Math.abs(denom) < 1e-9) return null
+  const t = ((b.a.x - a.a.x) * sy - (b.a.y - a.a.y) * sx) / denom
+  const u = ((b.a.x - a.a.x) * ry - (b.a.y - a.a.y) * rx) / denom
+  if (t < -1e-6 || t > 1 + 1e-6 || u < -1e-6 || u > 1 + 1e-6) return null
+  return { x: a.a.x + t * rx, y: a.a.y + t * ry }
+}
+
+/** 判断连接点是否落在某条导线上（与后端 0.8mm 容差一致）。 */
+export function pointOnPageWires(
+  page: SchematicPage,
+  point: SchematicPoint,
+  tolerance = 0.8
+): boolean {
+  return wireSegments(page).some(
+    (segment) => distanceToSegment(point, segment.a, segment.b) <= tolerance
+  )
+}
+
+/**
+ * 放置连接点时把点吸附到导线上：
+ * - 靠近两条导线交叉处时优先吸到交点，避免只并到其中一条；
+ * - 只靠近一条导线时吸到最近导线上的垂足；
+ * - 附近没有导线则返回最近导线垂足（没有就是 null，由调用方退回 5mm 网格）。
+ */
+export function nearestJunctionPoint(
+  page: SchematicPage,
+  point: SchematicPoint,
+  maxDistance = 6
+): SchematicPoint | null {
+  const segments = wireSegments(page)
+  let best: SchematicPoint | null = null
+  let bestDistance = maxDistance
+  const nearWires = new Set<number>()
+  for (const segment of segments) {
+    const hit = closestOnSegment(point, segment.a, segment.b)
+    if (hit.distance <= maxDistance) {
+      nearWires.add(segment.wireIndex)
+      if (hit.distance <= bestDistance) {
+        bestDistance = hit.distance
+        best = hit.point
       }
-      return ''
-    })
-    .join('')
+    }
+  }
+  if (nearWires.size >= 2) {
+    let crossing: SchematicPoint | null = null
+    let crossingDistance = maxDistance
+    for (let i = 0; i < segments.length; i += 1) {
+      for (let j = i + 1; j < segments.length; j += 1) {
+        if (segments[i].wireIndex === segments[j].wireIndex) continue
+        const hit = segmentIntersection(segments[i], segments[j])
+        if (!hit) continue
+        const distance = Math.hypot(point.x - hit.x, point.y - hit.y)
+        if (distance <= crossingDistance) {
+          crossingDistance = distance
+          crossing = hit
+        }
+      }
+    }
+    if (crossing) return crossing
+  }
+  return best
 }
 
 export function selectionExists(page: SchematicPage, selection: EditorSelection): boolean {

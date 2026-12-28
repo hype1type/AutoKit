@@ -113,6 +113,14 @@ pub fn save(project: &str, page: SchematicPage) -> Result<SchematicPage, String>
     save_at(&schematic_dir(), project, page)
 }
 
+pub(crate) fn save_at_for_trash(
+    dir: &Path,
+    project: &str,
+    page: SchematicPage,
+) -> Result<SchematicPage, String> {
+    save_at(dir, project, page)
+}
+
 fn save_at(dir: &Path, project: &str, mut page: SchematicPage) -> Result<SchematicPage, String> {
     if page.project_id.is_empty() {
         page.project_id = project.to_string();
@@ -123,14 +131,14 @@ fn save_at(dir: &Path, project: &str, mut page: SchematicPage) -> Result<Schemat
     page.normalize();
     let mut index = load_index_at(dir);
     if page.id.is_empty() {
-        page.id = next_page_id(&index);
-    } else if !index.pages.iter().any(|row| row.id == page.id) {
-        // 索引丢失时也不要复用已有文件 id 之外的空洞；允许显式 id。
-        if page_path(dir, &page.id)?.is_file() {
-            let existing = load_at(dir, project, &page.id)?;
-            if existing.project_id != project {
-                return Err(format!("图纸 id 已被其他项目占用：{}", page.id));
-            }
+        page.id = next_page_id(&index, dir)?;
+    } else {
+        let path = page_path(dir, &page.id)?;
+        if path.is_file() {
+            let existing = load_at(dir, project, &page.id).map_err(|_| {
+                format!("图纸 id 已被其他项目占用或文件损坏：{}", page.id)
+            })?;
+            let _ = existing;
         }
     }
     if page.name.is_empty() {
@@ -152,11 +160,28 @@ fn save_at(dir: &Path, project: &str, mut page: SchematicPage) -> Result<Schemat
     Ok(page)
 }
 
-fn next_page_id(index: &SchematicIndex) -> String {
-    crate::harness::next_id(
-        index.pages.iter().map(|row| row.id.as_str()),
-        "sch-",
-    )
+fn next_page_id(index: &SchematicIndex, dir: &Path) -> Result<String, String> {
+    let mut used: Vec<String> = index
+        .pages
+        .iter()
+        .map(|row| row.id.clone())
+        .collect();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if !entry.path().is_file() {
+                continue;
+            }
+            if entry.path().extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            if let Some(stem) = entry.path().file_stem().and_then(|stem| stem.to_str()) {
+                if stem.starts_with("sch-") {
+                    used.push(stem.to_string());
+                }
+            }
+        }
+    }
+    Ok(crate::harness::next_id(used.iter().map(String::as_str), "sch-"))
 }
 
 fn require_project(project: &str) -> Result<(), String> {
@@ -191,6 +216,121 @@ fn delete_at(dir: &Path, trash: &Path, project: &str, id: &str) -> Result<(), St
     let mut index = load_index_at(dir);
     index.pages.retain(|row| row.id != page.id);
     save_index_at(dir, index)
+}
+
+/// 把项目的图纸导出进项目快照目录（`<snapshot>/schematic/`）。
+pub fn export_project_pages(project: &str, dir: &Path) -> Result<usize, String> {
+    let rows = list(project);
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("图纸快照目录建不出来：{e}"))?;
+    let mut summaries = Vec::new();
+    for row in &rows {
+        let page = load(project, &row.id)?;
+        let text =
+            serde_json::to_string_pretty(&page).map_err(|e| format!("序列化图纸失败：{e}"))?;
+        crate::catalog::write_atomic(&dir.join(format!("{}.json", page.id)), text.as_bytes())?;
+        summaries.push(SchematicPageSummary::of(&page));
+    }
+    let doc = SchematicIndex { pages: summaries };
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| format!("序列化图纸索引失败：{e}"))?;
+    crate::catalog::write_atomic(&dir.join("index.json"), text.as_bytes())?;
+    Ok(rows.len())
+}
+
+/// 从项目快照目录导回图纸：项目 id 按落地后的 id 重写，撞号就分配新图纸 id。
+pub fn import_project_pages(project: &str, dir: &Path) -> Result<usize, String> {
+    import_project_pages_mapped(&schematic_dir(), project, dir, None)
+}
+
+fn import_project_pages_mapped(
+    store_dir: &Path,
+    project: &str,
+    dir: &Path,
+    harness_map: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<usize, String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .filter(|path| path.file_name().and_then(|name| name.to_str()) != Some("index.json"))
+        .collect();
+    files.sort();
+    let mut count = 0usize;
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut page) = serde_json::from_str::<SchematicPage>(&text) else {
+            continue;
+        };
+        page.project_id = project.to_string();
+        if let Some(map) = harness_map {
+            page.harness_id = map
+                .get(&page.harness_id)
+                .cloned()
+                .unwrap_or_default();
+        }
+        page.normalize();
+        let id_path = if page.id.is_empty() {
+            None
+        } else {
+            page_path(store_dir, &page.id).ok()
+        };
+        if id_path.map(|item| item.is_file()).unwrap_or(false) {
+            page.id.clear();
+        }
+        save_at(store_dir, project, page)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+/// 项目派生时复制图纸：图纸换新 id、项目改新项目，线束 id 按派生映射重写。
+pub fn copy_project_pages(
+    from: &str,
+    to: &str,
+    harness_map: &std::collections::BTreeMap<String, String>,
+) -> Result<usize, String> {
+    let rows = list(from);
+    let store_dir = schematic_dir();
+    let mut count = 0usize;
+    for row in rows {
+        let mut page = load(from, &row.id)?;
+        page.id.clear();
+        page.project_id = to.to_string();
+        page.harness_id = harness_map
+            .get(&page.harness_id)
+            .cloned()
+            .unwrap_or_default();
+        save_at(&store_dir, to, page)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+/// 删除项目前，把已导出过快照的图纸从正式存储里移除（不单独进图纸回收站）。
+pub fn remove_project_pages(project: &str) -> Result<usize, String> {
+    let dir = schematic_dir();
+    let rows = list(project);
+    for row in &rows {
+        let path = page_path(&dir, &row.id)?;
+        if path.is_file() {
+            fs::remove_file(&path).map_err(|e| format!("移除项目图纸失败：{e}"))?;
+        }
+    }
+    let mut index = load_index_at(&dir);
+    let before = index.pages.len();
+    index.pages.retain(|row| row.project_id != project);
+    if before != index.pages.len() || !rows.is_empty() {
+        save_index_at(&dir, index)?;
+    }
+    Ok(rows.len())
 }
 
 #[cfg(test)]
@@ -230,6 +370,72 @@ mod tests {
         assert!(fs::read_dir(&trash).expect("读回收站").next().is_some());
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(trash);
+    }
+
+    #[test]
+    fn next_id_skips_existing_unindexed_file_and_blocks_foreign_id() {
+        let dir = temp_dir("ids");
+        let mut first = SchematicPage::default();
+        first.project_id = "p-1".to_string();
+        let saved = save_at(&dir, "p-1", first).expect("保存");
+        // 索引丢了也不能复用磁盘上已有文件的 id。
+        let _ = fs::remove_file(index_path(&dir));
+        let mut second = SchematicPage::default();
+        second.project_id = "p-1".to_string();
+        let saved2 = save_at(&dir, "p-1", second).expect("保存第二张");
+        assert_ne!(saved2.id, saved.id);
+        // 其他项目不能借同 id 覆盖 p-1 的图纸。
+        let mut foreign = SchematicPage::default();
+        foreign.id = saved.id.clone();
+        foreign.project_id = "p-2".to_string();
+        let err = save_at(&dir, "p-2", foreign).expect_err("应阻止覆盖他项目图纸");
+        assert!(err.contains("已被其他项目占用"), "{err}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn project_snapshot_roundtrip_remaps_project_and_ids() {
+        let dir = temp_dir("snapshot");
+        let snapshot = temp_dir("snapshot-pages");
+        let mut page = SchematicPage::default();
+        page.project_id = "p-1".to_string();
+        page.harness_id = "h-0001".to_string();
+        page.name = "车门原理图".to_string();
+        let saved = save_at(&dir, "p-1", page).expect("保存");
+        // 导出到快照目录（这里用独立临时目录模拟，不触碰真实 data 目录）。
+        let mut summaries = Vec::new();
+        let page2 = load_at(&dir, "p-1", &saved.id).expect("读取");
+        let text = serde_json::to_string_pretty(&page2).expect("序列化");
+        crate::catalog::write_atomic(&snapshot.join(format!("{}.json", saved.id)), text.as_bytes())
+            .expect("写快照");
+        summaries.push(SchematicPageSummary::of(&page2));
+        let doc = SchematicIndex { pages: summaries };
+        crate::catalog::write_atomic(
+            &snapshot.join("index.json"),
+            serde_json::to_string_pretty(&doc).unwrap().as_bytes(),
+        )
+        .expect("写索引");
+        assert_eq!(list_at(&dir, "p-1").len(), 1);
+        let _ = fs::remove_file(dir.join(format!("{}.json", saved.id)));
+        let _ = fs::remove_file(index_path(&dir));
+        // 导回新项目：项目 id 重写，原图纸 id 空闲时保留。
+        let restored = import_project_pages_mapped(
+            &dir,
+            "p-2",
+            &snapshot,
+            Some(&std::collections::BTreeMap::from([(
+                "h-0001".to_string(),
+                "h-0009".to_string(),
+            )])),
+        )
+        .expect("导回");
+        assert_eq!(restored, 1);
+        let row = list_at(&dir, "p-2").pop().expect("列出一张");
+        let page3 = load_at(&dir, "p-2", &row.id).expect("读取导回");
+        assert_eq!(page3.project_id, "p-2");
+        assert_eq!(page3.harness_id, "h-0009");
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(snapshot);
     }
 
     #[test]

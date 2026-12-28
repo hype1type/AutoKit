@@ -11,7 +11,7 @@ import EmptyState from '../common/EmptyState.vue'
 import type { TrashTab, HarnessTrashView } from '../../composables/useTrashActions'
 import type { EntryTrashRow } from '../../api/pages'
 import type { HistoryTrashRow } from '../../api/parser'
-import type { TrashFileRow, SyncTrashRow } from '../../api/maintenance'
+import type { TrashFileRow, SchematicTrashRow, SyncTrashRow } from '../../api/maintenance'
 import type { TrashActionRow } from './trashRows'
 
 type DataTab = Exclude<TrashTab, 'images'>
@@ -25,6 +25,7 @@ defineProps<{
   harnessRows: HarnessTrashView[]
   projectRows: HarnessTrashView[]
   pages: TrashFileRow[]
+  schematicRows: SchematicTrashRow[]
   templates: TrashFileRow[]
   entries: EntryTrashRow[]
   historyRows: HistoryTrashRow[]
@@ -183,6 +184,54 @@ const NO_MATCH_HINT = '换个关键词试试，或清空搜索框查看全部。
         <EmptyState
           compact
           :title="hasQuery ? '没有匹配的页面' : '页面回收站是空的'"
+          :description="hasQuery ? NO_MATCH_HINT : ''"
+        />
+      </div>
+    </template>
+
+    <!-- 原理图：绘制模式删除的图纸 -->
+    <template v-else-if="tab === 'schematics'">
+      <el-table v-if="schematicRows.length" :data="schematicRows" size="small" height="100%">
+        <el-table-column label="图纸" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="strong">{{ row.name || '未命名原理图' }}</span>
+            <span class="sub"> · {{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="所属项目" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="sub">{{ projectLabel(row.project) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sizeText" label="大小" width="90" align="right" />
+        <el-table-column prop="time" label="删除时间" width="150" />
+        <el-table-column label="" width="176" align="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button
+                link
+                type="primary"
+                :icon="RefreshLeft"
+                @click="emit('restore', { kind: 'schematics', row })"
+              >
+                还原
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                @click="emit('purge', { kind: 'schematics', row })"
+              >
+                彻底删除
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-wrap">
+        <EmptyState
+          compact
+          :title="hasQuery ? '没有匹配的原理图' : '原理图回收站是空的'"
           :description="hasQuery ? NO_MATCH_HINT : ''"
         />
       </div>

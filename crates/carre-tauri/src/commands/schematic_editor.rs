@@ -3,7 +3,7 @@
 //! 业务规则全部在 `carre_core::schematic_editor`，这一层只做参数转换与错误包装。
 
 use carre_core::schematic_editor::{
-    self, SchematicPage, SchematicPageSummary, WritebackPreview,
+    self, trash::SchematicTrashRow, SchematicPage, SchematicPageSummary, WritebackPreview,
 };
 
 use crate::error::{invalid, CmdResult};
@@ -47,4 +47,25 @@ pub fn schematic_editor_apply_writeback(
     page: SchematicPage,
 ) -> CmdResult<SchematicPage> {
     schematic_editor::apply_writeback(project.trim(), &page).map_err(map_err)
+}
+
+#[tauri::command]
+pub fn schematic_editor_trash_list() -> CmdResult<Vec<SchematicTrashRow>> {
+    Ok(schematic_editor::trash::list())
+}
+
+#[tauri::command]
+pub fn schematic_editor_trash_restore(file: String) -> CmdResult<SchematicPage> {
+    schematic_editor::trash::restore(&file).map_err(map_err)
+}
+
+#[tauri::command]
+pub fn schematic_editor_trash_purge(file: String) -> CmdResult<bool> {
+    schematic_editor::trash::purge(&file).map_err(map_err)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn schematic_editor_trash_empty() -> CmdResult<(usize, u64)> {
+    schematic_editor::trash::empty().map_err(map_err)
 }

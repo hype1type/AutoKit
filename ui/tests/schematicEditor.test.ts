@@ -21,7 +21,7 @@ import {
   symbolPins,
   worldToLocal
 } from '../src/ui/schematicEditorModel'
-import { clonePage } from '../src/ui/schematicEditorOps'
+import { clonePage, nearestJunctionPoint, pointOnPageWires } from '../src/ui/schematicEditorOps'
 import { buildEditorSvg } from '../src/ui/schematicEditorSvg'
 import { summarizeIssues, validateEditorPage } from '../src/ui/schematicEditorValidate'
 import type { SymbolDef } from '../src/ui/symbolLibrary'
@@ -138,6 +138,32 @@ describe('schematicEditorValidate', () => {
     expect(issues.some((item) => item.message.includes('端点不存在'))).toBe(true)
     expect(issues.some((item) => item.message.includes('挂在不存在的导线上'))).toBe(true)
     expect(summarizeIssues(issues)).toContain('个错误')
+  })
+
+  it('检查重复功能端口与没落在导线上的连接点', () => {
+    const page = pageWith()
+    page.nodes[0].pinBindings['-'] = '+'
+    page.junctions.push({ id: 'junction-0001', x: 10, y: 10 })
+    const issues = validateEditorPage(page)
+    expect(issues.some((item) => item.message.includes('功能端口 + 被重复映射'))).toBe(true)
+    expect(issues.some((item) => item.message.includes('连接点 junction-0001 没有落在任何导线上'))).toBe(true)
+  })
+
+  it('连接点吸附到最近导线，交叉处优先吸到交点', () => {
+    const page = pageWith()
+    const other = createNodeFromSymbol(page, baseSymbol(), 220, 100)
+    page.nodes.push(other)
+    page.wires.push(createWire(page, page.nodes[0].id, '+', other.id, '+'))
+    page.wires.push(createWire(page, page.nodes[0].id, '-', other.id, '-'))
+    const polyline = page.wires[0].points.length ? page.wires[0].points : []
+    expect(polyline).toEqual([])
+    // 导线是无拐点的 (起点-终点) 自动竖线中段，直接取模型生成的点做验证。
+    const mid = { x: page.nodes[0].x + NODE_WIDTH / 2 + 5, y: page.nodes[0].y + 7 }
+    const snapped = nearestJunctionPoint(page, mid, 20)
+    expect(snapped).not.toBeNull()
+    expect(pointOnPageWires(page, snapped!, 0.8)).toBe(true)
+    const crossing = { x: (mid.x + 0.5), y: mid.y + 0.5 }
+    expect(pointOnPageWires(page, nearestJunctionPoint(page, crossing, 20)!, 0.8)).toBe(true)
   })
 
   it('悬空引脚只给警告，正常连线图纸结构检查通过', () => {

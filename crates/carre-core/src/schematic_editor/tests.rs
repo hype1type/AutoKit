@@ -90,6 +90,80 @@ fn validation_reports_duplicate_ref_and_power_ground_short() {
 }
 
 #[test]
+fn battery_negative_to_ground_is_not_a_power_short() {
+    let mut page = SchematicPage::default();
+    page.nodes = vec![
+        node("n1", "BT1", "battery", &["B+", "B-"], &[("B+", "B+"), ("B-", "B-")]),
+        node("g1", "GND", "ground", &["—"], &[]),
+    ];
+    page.wires = vec![wire("w1", ("n1", "B-"), ("g1", "—"))];
+    let report = validate_page(&page);
+    assert!(
+        !report.errors.iter().any(|item| item.contains("电源与搭铁直接短接")),
+        "{:?}",
+        report.errors
+    );
+    let derived = derive_nets(&page);
+    assert_eq!(derived.nets.len(), 1);
+    assert_ne!(derived.nets[0].kind, "power");
+}
+
+#[test]
+fn validation_reports_junction_off_wire() {
+    let mut page = SchematicPage::default();
+    page.nodes = vec![
+        node("n1", "BT1", "battery", &["B+", "B-"], &[("B+", "B+"), ("B-", "B-")]),
+        node("n2", "FU1", "fuse", &["A", "B"], &[("A", "IN"), ("B", "OUT")]),
+    ];
+    page.wires = vec![wire("w1", ("n1", "B+"), ("n2", "A"))];
+    page.junctions = vec![SchematicJunction {
+        id: "j1".to_string(),
+        x: 999.0,
+        y: 999.0,
+    }];
+    let report = validate_page(&page);
+    assert!(report
+        .errors
+        .iter()
+        .any(|item| item.contains("连接点 j1 没有落在任何导线上")));
+}
+
+#[test]
+fn writeback_reports_bound_duplicate_tag_and_syncs_pin_bindings() {
+    let mut page = SchematicPage::default();
+    page.nodes = vec![node(
+        "n1",
+        "BT1",
+        "battery",
+        &["B+", "B-"],
+        &[("B+", "B+"), ("B-", "B-")],
+    )];
+    let first = plan_writeback(&page, &[], &[]);
+    assert!(first.preview.errors.is_empty(), "{:?}", first.preview.errors);
+    assert_eq!(
+        first.bindings.pins.get("n1:B+").map(String::as_str),
+        Some("B+")
+    );
+    // 已绑定器件位号改成另一个现有器件的位号，必须在预览里报重复。
+    page.bindings = first.bindings.clone();
+    page.nodes[0].ref_name = "BT9".to_string();
+    let mut devices = first.devices.clone();
+    let mut other = crate::harness::Device::default();
+    other.id = "d-9999".to_string();
+    other.tag = "BT9".to_string();
+    devices.push(other);
+    let plan = plan_writeback(&page, &devices, &first.wires);
+    assert!(
+        plan.preview
+            .errors
+            .iter()
+            .any(|item| item.contains("器件位号 BT9 重复")),
+        "{:?}",
+        plan.preview.errors
+    );
+}
+
+#[test]
 fn writeback_creates_then_reuses_bindings_and_deletes_stale_wire() {
     let mut page = SchematicPage::default();
     page.project_id = "p-1".to_string();

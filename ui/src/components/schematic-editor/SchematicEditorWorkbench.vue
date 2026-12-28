@@ -390,6 +390,10 @@ async function confirmWriteback(): Promise<void> {
   try {
     const saved = await applySchematicWriteback(page)
     current.value = saved
+    // 回写已经改了数据库与图纸绑定，撤销不能跨过这次回写把绑定倒回去。
+    past.value = []
+    future.value = []
+    selection.value = null
     setDirty(false)
     await refreshPages()
     writebackOpen.value = false

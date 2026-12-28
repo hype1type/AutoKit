@@ -7,6 +7,7 @@ pub mod geometry;
 pub mod model;
 pub mod nets;
 pub mod store;
+pub mod trash;
 pub mod writeback;
 
 #[cfg(test)]
@@ -23,6 +24,7 @@ pub use nets::{
     ValidationReport,
 };
 pub use store::{delete, list, load, save};
+pub use trash::SchematicTrashRow;
 pub use writeback::{plan_writeback, WritebackDeviceChange, WritebackPlan, WritebackPreview, WritebackWireChange};
 
 /// 回写前检查目标线束（为空表示仅挂项目，不校验线束）。
@@ -35,14 +37,26 @@ fn check_target(project: &str, harness_id: &str) -> Result<(), String> {
         .map_err(|_| format!("回写目标线束不存在：{}", harness_id.trim()))
 }
 
+fn check_page_project(project: &str, page: &SchematicPage) -> Result<(), String> {
+    if !page.project_id.is_empty() && page.project_id != project {
+        return Err("图纸所属项目与当前项目不一致".to_string());
+    }
+    Ok(())
+}
+
 pub fn preview_writeback(
     project: &str,
     page: &SchematicPage,
 ) -> Result<WritebackPreview, String> {
+    check_page_project(project, page)?;
     check_target(project, &page.harness_id)?;
     let devices = crate::harness::load_devices(project);
     let wires = crate::harness::load_logical_wires(project);
-    Ok(plan_writeback(page, &devices, &wires).preview)
+    let mut plan = plan_writeback(page, &devices, &wires);
+    plan.preview
+        .errors
+        .extend(collect_apply_problems(page, &plan));
+    Ok(plan.preview)
 }
 
 /// 事务回写器件与逻辑导线，并把最新绑定写回图纸文件。
@@ -53,6 +67,7 @@ pub fn apply_writeback(
     if page.id.trim().is_empty() {
         return Err("请先保存图纸再回写数据".to_string());
     }
+    check_page_project(project, page)?;
     check_target(project, &page.harness_id)?;
     let devices = crate::harness::load_devices(project);
     let wires = crate::harness::load_logical_wires(project);
@@ -60,10 +75,9 @@ pub fn apply_writeback(
     if !plan.preview.errors.is_empty() {
         return Err(format!("回写前仍有错误：{}", plan.preview.errors.join("；")));
     }
-    check_planned_devices(page, &plan)?;
-    let wire_problems = crate::harness::logical_wire_problems(&plan.wires, &plan.devices);
-    if !wire_problems.is_empty() {
-        return Err(format!("逻辑导线校验失败：{}", wire_problems.join("；")));
+    let problems = collect_apply_problems(page, &plan);
+    if !problems.is_empty() {
+        return Err(format!("回写校验失败：{}", problems.join("；")));
     }
     let previous = page.clone();
     let mut document = page.clone();
@@ -77,7 +91,7 @@ pub fn apply_writeback(
     Ok(saved)
 }
 
-fn check_planned_devices(page: &SchematicPage, plan: &WritebackPlan) -> Result<(), String> {
+fn collect_apply_problems(page: &SchematicPage, plan: &WritebackPlan) -> Vec<String> {
     let mut problems = Vec::new();
     for node in &page.nodes {
         if node.is_ground() {
@@ -93,9 +107,8 @@ fn check_planned_devices(page: &SchematicPage, plan: &WritebackPlan) -> Result<(
             problems.push(format!("节点 {}：{problem}", node.label()));
         }
     }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("器件功能校验失败：{}", problems.join("；")))
+    for problem in crate::harness::logical_wire_problems(&plan.wires, &plan.devices) {
+        problems.push(format!("逻辑导线：{problem}"));
     }
+    problems
 }

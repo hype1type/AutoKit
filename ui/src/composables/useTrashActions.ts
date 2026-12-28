@@ -41,9 +41,14 @@ import {
   restoreSyncTrash,
   restoreTemplateTrash,
   syncTrash,
+  schematicTrash,
+  restoreSchematicTrash,
+  purgeSchematicTrash,
+  emptySchematicTrash,
   templateTrash,
   type HarnessTrashRow,
   type OrphanTrashRow,
+  type SchematicTrashRow,
   type SyncTrashRow,
   type TrashFileRow
 } from '../api/maintenance'
@@ -57,6 +62,7 @@ export type TrashTab =
   | 'projects'
   | 'images'
   | 'pages'
+  | 'schematics'
   | 'templates'
   | 'entries'
   | 'history'
@@ -74,6 +80,7 @@ export function useTrashActions(onChanged: () => void) {
   const loading = ref(false)
   const images = ref<TrashRow[]>([])
   const pages = ref<TrashFileRow[]>([])
+  const schematicRows = ref<SchematicTrashRow[]>([])
   const templates = ref<TrashFileRow[]>([])
   const entries = ref<EntryTrashRow[]>([])
   const historyRows = ref<HistoryTrashRow[]>([])
@@ -92,6 +99,7 @@ export function useTrashActions(onChanged: () => void) {
     { id: 'projects', label: '项目', count: () => projectRows.value.length },
     { id: 'images', label: '图片', count: () => images.value.length + orphans.value.length },
     { id: 'pages', label: '页面', count: () => pages.value.length },
+    { id: 'schematics', label: '原理图', count: () => schematicRows.value.length },
     { id: 'templates', label: '模板', count: () => templates.value.length },
     { id: 'entries', label: '条目', count: () => entries.value.length },
     { id: 'history', label: '解析历史', count: () => historyRows.value.length },
@@ -104,7 +112,7 @@ export function useTrashActions(onChanged: () => void) {
   async function reload() {
     loading.value = true
     try {
-      const [dirs, projects, img, orph, pg, tpl, ent, hist, sync] = await Promise.all([
+      const [dirs, projects, img, orph, pg, sch, tpl, ent, hist, sync] = await Promise.all([
         harnessTrash().catch(() => []),
         listProjects()
           .then((doc) => doc.projects)
@@ -112,6 +120,7 @@ export function useTrashActions(onChanged: () => void) {
         imageTrash().catch(() => []),
         orphanTrash().catch(() => []),
         pageTrash().catch(() => []),
+        schematicTrash().catch(() => []),
         templateTrash().catch(() => []),
         entryTrash().catch(() => []),
         historyTrash().catch(() => []),
@@ -126,6 +135,7 @@ export function useTrashActions(onChanged: () => void) {
       images.value = img
       orphans.value = orph
       pages.value = pg
+      schematicRows.value = sch
       templates.value = tpl
       entries.value = ent
       historyRows.value = hist
@@ -177,6 +187,33 @@ export function useTrashActions(onChanged: () => void) {
     if (!ok) return
     try {
       await purgeHarnessTrash(row.kind, row.project, row.dir)
+      await reload()
+      toastOk('已彻底删除')
+    } catch (err) {
+      toastError(err, '删除失败')
+    }
+  }
+
+  async function restoreSchematicRow(row: SchematicTrashRow) {
+    try {
+      await restoreSchematicTrash(row.file)
+      await reload()
+      onChanged()
+      toastOk(`已还原原理图：${row.name || row.id}`)
+    } catch (err) {
+      toastError(err, '还原原理图失败')
+    }
+  }
+
+  async function purgeSchematicRow(row: SchematicTrashRow) {
+    const ok = await confirmAction(`彻底删除原理图「${row.name || row.id}」？不可恢复。`, {
+      title: '彻底删除',
+      danger: true,
+      confirmText: '删除'
+    })
+    if (!ok) return
+    try {
+      await purgeSchematicTrash(row.file)
       await reload()
       toastOk('已彻底删除')
     } catch (err) {
@@ -342,6 +379,7 @@ export function useTrashActions(onChanged: () => void) {
       projects: '全部项目',
       images: '全部图片',
       pages: '全部页面',
+      schematics: '全部原理图',
       templates: '全部模板',
       entries: '全部条目',
       history: '全部解析历史',
@@ -361,6 +399,8 @@ export function useTrashActions(onChanged: () => void) {
         for (const row of orphans.value) await purgeOrphanTrash(row.file)
       } else if (tab.value === 'pages') {
         await purgeAllPageTrash()
+      } else if (tab.value === 'schematics') {
+        await emptySchematicTrash()
       } else if (tab.value === 'templates') {
         await purgeAllTemplateTrash()
       } else if (tab.value === 'entries') {
@@ -387,6 +427,7 @@ export function useTrashActions(onChanged: () => void) {
     images,
     orphans,
     pages,
+    schematicRows,
     templates,
     entries,
     historyRows,
@@ -401,6 +442,8 @@ export function useTrashActions(onChanged: () => void) {
     purgeImage,
     restoreFile,
     purgeFile,
+    restoreSchematicRow,
+    purgeSchematicRow,
     restoreEntryRow,
     restoreOrphanRow,
     purgeOrphanRow,

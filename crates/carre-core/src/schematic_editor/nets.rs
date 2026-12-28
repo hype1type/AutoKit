@@ -186,12 +186,31 @@ fn check_wires(page: &SchematicPage, report: &mut ValidationReport) {
 }
 
 fn check_page_objects(page: &SchematicPage, report: &mut ValidationReport) {
+    let junction_wires = page
+        .wires
+        .iter()
+        .filter_map(|wire| wire_polyline(&page.nodes, wire))
+        .collect::<Vec<_>>();
     let mut junction_ids = BTreeSet::new();
     for junction in &page.junctions {
         if junction.id.is_empty() || !junction_ids.insert(junction.id.as_str()) {
             report
                 .errors
                 .push(format!("连接点 id 为空或重复：{}", junction.id));
+        }
+        let point = super::model::Point {
+            x: junction.x,
+            y: junction.y,
+        };
+        let hits = junction_wires
+            .iter()
+            .filter(|polyline| point_on_polyline(&point, polyline, JUNCTION_TOLERANCE))
+            .count();
+        if hits == 0 {
+            report.errors.push(format!(
+                "连接点 {} 没有落在任何导线上（坐标 {}，{}）",
+                junction.id, junction.x, junction.y
+            ));
         }
     }
     let mut label_ids = BTreeSet::new();
@@ -340,28 +359,31 @@ fn net_kind(page: &SchematicPage, members: &[NetMember]) -> String {
     "signal".to_string()
 }
 
+/// 只有电源类器件的正极 / 电源输出端才算“电源”，
+/// 蓄电池 B-、设备 GND 接搭铁是正常回路，不能误判成电源搭铁短接。
 fn is_power_member(page: &SchematicPage, member: &NetMember) -> bool {
     let Some(node) = find_node(&page.nodes, &member.node_id) else {
         return false;
     };
-    let kind = node.kind.to_ascii_lowercase();
-    if matches!(kind.as_str(), "battery" | "alternator" | "dcdc" | "kl30" | "kl15") {
-        return true;
+    if node.is_ground() {
+        return false;
     }
+    let kind = node.kind.to_ascii_lowercase();
     let port = member.port_id.to_ascii_uppercase();
-    matches!(port.as_str(), "B+" | "KL30" | "KL15" | "PWR" | "+")
-        && matches!(kind.as_str(), "battery" | "source" | "alternator" | "dcdc")
+    match kind.as_str() {
+        "battery" | "source" | "kl30" | "kl15" => {
+            matches!(port.as_str(), "B+" | "KL30" | "KL15" | "+")
+        }
+        "alternator" => matches!(port.as_str(), "B+"),
+        "dcdc" => matches!(port.as_str(), "IN" | "OUT" | "B+" | "PWR" | "+"),
+        _ => false,
+    }
 }
 
 fn is_power_net(net: &DerivedNet, page: &SchematicPage) -> bool {
-    net.members.iter().any(|member| {
-        let Some(node) = find_node(&page.nodes, &member.node_id) else {
-            return false;
-        };
-        let kind = node.kind.to_ascii_lowercase();
-        matches!(kind.as_str(), "battery" | "alternator" | "dcdc" | "kl30" | "kl15")
-            && !node.is_ground()
-    })
+    net.members
+        .iter()
+        .any(|member| is_power_member(page, member))
 }
 
 fn net_name(

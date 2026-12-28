@@ -3,6 +3,7 @@
  */
 import type { SchematicPage } from '../api/schematicEditor'
 import { pinAnchor } from './schematicEditorModel'
+import { pointOnPageWires } from './schematicEditorOps'
 
 export interface EditorIssue {
   severity: 'error' | 'warn'
@@ -15,6 +16,7 @@ export function validateEditorPage(page: SchematicPage): EditorIssue[] {
   checkWireEndpoints(page, out)
   checkUnconnectedPins(page, out)
   checkNetLabels(page, out)
+  checkJunctions(page, out)
   return out
 }
 
@@ -35,6 +37,15 @@ function checkNodeRefs(page: SchematicPage, out: EditorIssue[]) {
     const emptyPort = node.pins.find((pin) => !(node.pinBindings[pin] ?? '').trim())
     if (emptyPort && node.kind !== 'ground') {
       out.push({ severity: 'error', message: `节点 ${ref} 的引脚 ${emptyPort} 还没映射功能端口` })
+    }
+    const ports = new Set<string>()
+    for (const pin of node.pins) {
+      const port = (node.pinBindings[pin] ?? '').trim()
+      if (!port) continue
+      if (ports.has(port)) {
+        out.push({ severity: 'error', message: `节点 ${ref} 的功能端口 ${port} 被重复映射` })
+      }
+      ports.add(port)
     }
   }
 }
@@ -89,6 +100,17 @@ function pinAnchorOfWire(page: SchematicPage, wire: SchematicPage['wires'][numbe
   const from = page.nodes.find((node) => node.id === wire.from.nodeId)
   const to = page.nodes.find((node) => node.id === wire.to.nodeId)
   return Boolean(from && to && pinAnchor(from, wire.from.pinId) && pinAnchor(to, wire.to.pinId))
+}
+
+function checkJunctions(page: SchematicPage, out: EditorIssue[]) {
+  for (const junction of page.junctions) {
+    if (!pointOnPageWires(page, junction, 0.8)) {
+      out.push({
+        severity: 'error',
+        message: `连接点 ${junction.id} 没有落在任何导线上（删除后重新点在导线上）`
+      })
+    }
+  }
 }
 
 export function summarizeIssues(issues: EditorIssue[]): string {

@@ -135,7 +135,14 @@ pub fn delete_project(id: &str) -> Result<PathBuf, String> {
         }
         return Err(err);
     }
-    db::delete_project_row(id)?;
+    if let Err(err) = crate::schematic_editor::store::remove_project_pages(id) {
+        return Err(format!("项目已导出快照，但移除项目图纸失败：{err}"));
+    }
+    if let Err(err) = db::delete_project_row(id) {
+        // 项目行删失败：把刚才移走的图纸照快照补回来，别让项目与图纸脱节。
+        let _ = crate::schematic_editor::store::import_project_pages(id, &target.join("schematic"));
+        return Err(err);
+    }
     Ok(target)
 }
 

@@ -110,15 +110,41 @@ fn plan_devices(
             ));
         }
     }
+    bindings.pins.clear();
     for node in &page.nodes {
         if node.is_ground() {
             continue;
+        }
+        for pin in &node.pins {
+            let port = node
+                .pin_bindings
+                .get(pin)
+                .map(|value| value.trim())
+                .unwrap_or("");
+            if !port.is_empty() {
+                bindings
+                    .pins
+                    .insert(format!("{}:{}", node.id, pin), port.to_string());
+            }
         }
         match plan_one_device(node, devices, bindings, &mut used_ids, preview) {
             Some(device_id) => {
                 node_to_device.insert(node.id.clone(), device_id);
             }
             None => continue,
+        }
+    }
+    let mut seen_tags: BTreeMap<&str, &str> = BTreeMap::new();
+    for device in devices.iter() {
+        let tag = device.tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if let Some(other) = seen_tags.insert(tag, device.id.as_str()) {
+            preview.errors.push(format!(
+                "器件位号 {} 重复（器件 {} 与 {}），回写前请调整位号或解除绑定",
+                tag, other, device.id
+            ));
         }
     }
     node_to_device

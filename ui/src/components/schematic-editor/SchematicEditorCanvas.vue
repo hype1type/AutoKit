@@ -18,7 +18,7 @@ import {
   snap,
   wirePolyline
 } from '../../ui/schematicEditorModel'
-import { symbolMarkup } from '../../ui/schematicEditorOps'
+import { nearestJunctionPoint, symbolMarkup } from '../../ui/schematicEditorOps'
 import type { SymbolDef } from '../../ui/symbolLibrary'
 
 export interface EditorSelection {
@@ -152,7 +152,8 @@ function onBackgroundDown(event: PointerEvent): void {
     return
   }
   if (props.tool === 'junction' && event.button === 0) {
-    emit('junction-create', { x: snap(point.x), y: snap(point.y) })
+    const hit = nearestJunctionPoint(props.page, point, 6)
+    if (hit) emit('junction-create', hit)
     return
   }
   if (event.button === 0 || event.button === 1) {
